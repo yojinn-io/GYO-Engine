@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Declared mutants of the kernel batches. kernel-scaffold (docs/architecture/plans/kernel/kernel-scaffold-declaration.zh-Hant.md, section 5; ids ks-): spec J-9 guard, target/naming DI 1 and 3 guard (the naming guard's mutants moved to docs/architecture/target/v2/scripts/naming_mutations.json with v8-arch-gyo2-naming-cleanup), Delta-1 link check. registry-schedule (docs/architecture/plans/kernel/registry-schedule-declaration.zh-Hant.md, sections 5 and 6; ids rs-): spec J-10 to J-47 of the batch, the J.3 priority mutants 2, 3, 4, 5, 6, 11 and 14, the compile-failure samples (a) of J-10 (replacing the scaffold's sample mutants), and the writable-symbol guard (judgement 9). A mutant is killed only when its check fails with the expected message (AGENTS 14.2); every check is a common test (no product test). Run from the repository root with python3 -I -B tests/common/mutation/run_mutations.py --catalog docs/architecture/plans/kernel/scripts/mutations.json --build-dir <build dir with tests> --cmake <cmake>; the rs-sym- command mutants read the newest libgyo_kernel.a under build/ (the one the runner just rebuilt) and need nm on PATH; they run on macOS and Linux only. Later kernel batches add their mutants here. Initial value (Registrar::InitialValue; v8-arch-gyo2-funnel-check, ids rs-iv-): step 5a of the sync point, the declaration checks, the zone rules through the funnel (FunnelWrites) and the fingerprint sections. hook-flush (docs/architecture/target/v2/hook-flush-declaration.zh-Hant.md, section 6 judgement 2; ids hf-): the hook rounds after the last sync point (spec F-12, J-54), the two-level limit, the fingerprint formats; plus the world-exec mutants (ids we-) of claude/arch-kernel-world-exec 50cb2050 whose find lies in the functions this batch changes, carried into gyo2 and re-run on its base (we-j7-despawn-reverse survives there: a known gap, reported). spawn-reject (docs/architecture/target/v2/spawn-reject-declaration.zh-Hant.md, section 6 judgement 2; ids sr-): the sync point drops the spawn records it cannot apply (spec F-13, J-55); it removed we-adv-spawn-alive-assert-removed and we-adv-spawnwithid-allotter-range-assert-removed, whose find was a removed GYO_ASSERT (sr-assert-alive and sr-assert-range replace them). kernel-subtract-structure (docs/architecture/target/v2/kernel-subtract-structure-declaration.zh-Hant.md, section 6; ids ks-s<item>-, ks-diks15-): segment 1 retired 48 mutants whose rule left the kernel (ambiguity D-E8, run-time interception F-10 / Z5 / W-6b, ExclusiveWorld write limits S-13 / S-14 / S-15 / S-16 / S-18, D-E18, thread roles D-E10 / D-E13 / X-E2 / X-E3, the untyped ExclusiveWorld::Spawn, and ns-plan-version-not-bumped as a duplicate) and rewrote the ones whose find or expect moved. orchestration-skeleton (docs/architecture/target/v2/orchestration-skeleton-declaration.zh-Hant.md, section 9): step 2 took the Startup schedule and the registration units (Plugin, Registry::Finish, R-E1/R-E3/R-E6) out of the kernel. Retired with their property: rs-j15-startup-counted, ns-startup-nestable, ns-startup-running-allows-nested, ns-st-clock-only, ns-st-tick-first-read, ns-st-tick-first-error, ns-st-tick-stamp, ns-st-running-not-cleared, ns-st-no-retake, ns-two-startups-allowed, ks-s2-re7-startup-schedule, ks-s2-re7-startup-mount, ks-s7-startup-change-same-run, ns-st-settings-after-startup, ks-s2-finish-not-first, rs-j18-plugins-reversed (rs-j18-plugins-reversed: ids are now taken in the Registrar call itself, there is no loop over registration units to reverse). Moved to the orchestration catalog docs/architecture/target/v2/scripts/orchestration_mutations.json (the mutant that guards the property there in brackets): ns-st-not-auto (or-runframe-no-gameinit, or-runschedule-no-gameinit); ns-st-not-marked-auto (or-gi-every-frame); ns-st-not-marked-explicit (or-gi-every-frame, g8-gi-flag-only-on-success); ns-st-explicit-again (g8-gameinit-twice-allowed); ns-st-after (or-runframe-no-gameinit); ns-st-error-ignored (or-gi-error-ignored); ns-st-error-not-reported (or-gi-error-ignored); rs-j19-duplicate-built (or-oe1-silent, g8-oe1-second-used); rs-j19-requires-unchecked (or-oe3-later-unseen, g8-oe3-missing-silent); rs-j24-re6-removed (or-oe4-silent); ks-s2-plugin-finish-again (or-insert-reruns-finish); ks-s3-version-before-finish (or-finish-before-plans). Rewritten for the new code: the fingerprint and export versions (Registry 4, Plan 6, C 8, export 4), rs-sym-* (anchor Registry::~Registry), ks-s7-first-run-only*, ks-diks15-code-without-text (DE5), ks-links-extra (the link now comes from the register). After the full run on cc5fe0e1 (steps 3 and 4 included): hf-startup-skipped (replace keyed on the clock flag), we-j1-insert-append (find now starts at ::Engine::, the kernel headers qualify Engine from the root), ks-s3-version-not-raised and ks-s3-failed-raises-version (cases follow the renamed DI-KS 25 case). mutation-prune (docs/architecture/target/v2/kernel-mutation-prune-report.zh-Hant.md): retired the duplicates ns-rebase-no-retake, we-j4-handle-check-off, ns-c-version-not-bumped, we-w11-mut-no-mark-j30, ks-s5-applies-level-records, rs-j12-bundle-dropped; the command mutants whose change another mutant already catches, we-k5-entity-store-dropped-selftest, rs-sym-elf-bss-unread; the old product aliases ks-k1-aliases-dropped, ks-adv-alias-dropped-fps-pvp, ks-adv-alias-dropped-pvp, ks-adv-alias-dropped-gyo-tools; guard detail mutants that never caught a real miss and are not the only mutant of a sub-rule, ks-k1-camel-dropped, ks-adv-registry-case-sensitive, ks-adv-role-player-case, ks-adv-k3-headers-shrunk, ks-adv-k3-names-shrunk, ks-k4-type-unchecked, rs-b8-k4-inline-const-pointee, ks-adv-standard-header-in-quotes, we-k5-entity-store-prefix-unbounded, we-k5-backslash-parent, ks-adv-log-headers-cstdio, ks-adv-k6-set-log-handler, ks-adv-line-comment-to-eof, ks-adv-block-comment-off, ks-adv-kernel-suffixes-shrunk, ks-adv-string-to-eof, ks-n1-prefix-loose, ks-n1-nested-lost, ks-n1-missing-reverse-root-fails, ks-n1-plugins-dropped, ks-adv-stack-never-pops, ks-adv-reverse-roots-shrunk, ks-adv-naming-suffixes-shrunk, ks-n3-suffix-dropped, ks-adv-n3-keywords-shrunk, ks-adv-n3-attributes-dropped, rs-sym-common-unread, rs-sym-tlv-kept, rs-b8-toolchain-any-format. Merged into the mutant with the same find and replace (cases and expects joined): sr-j8-allots-later into sr-dropped-made-alive, sr-j8-no-record into sr-no-record, sr-j8-no-count into sr-no-count, sr-j8-reason into sr-reason-range-as-alive, sr-j32-alive-applied into sr-alive-applied, sr-j32-no-record into sr-no-record, sr-j32-no-count into sr-no-count, sr-j32-reason into sr-reason-alive-as-twice, sr-range-removed-respawn into sr-range-removed, sr-range-removed-insert into sr-range-removed, we-j5-boundary-off into we-j4-boundary-off, ks-s9-set-order-dropped into rs-adv-set-order-dropped, ks-s7-removed-limit-one into hf-settings-absent-limit-one, ks-s7-first-run-only-limit into ks-s7-first-run-only, ns-nested-end-ready-overwrite into ns-nested-end-ready, ns-absent-resource-present into ns-absent-component-present, ks-s5-j45-spawn-deferred into ks-s5-change-deferred, ks-s5-detour-after-unchecked into ns-epoch-check-skipped-for-exclusive, ks-s6-hook-set-at-record-time into ks-s6-set-at-record-time, hf-c-version-kept into rs-b6-cfp-version-1, sr-c-version-not-bumped into rs-b6-cfp-version-1, hf-plan-version-kept into sr-plan-version-not-bumped. Rewritten: ks-real-product-name (role word), rs-sample-capture-accepted and rs-sample-return-accepted (expect names the marker). mutation-prune step 3 (docs/architecture/target/v2/kernel-mutation-subsumption-report.zh-Hant.md, section 3): every mutant run against all kernel tests; a mutant whose failure set contains a kept mutant's and whose expect fails at the same site in its via was merged into that via (cases joined, every sentence of the expect required): rs-j3-4-z1-removed into rs-j12-condition-reads-dropped, rs-j3-5-changed-allowed into rs-adv-condition-change-filter-dropped, rs-j12-write-term-dropped into rs-j11-self-conflict-off, rs-adv-assert-self-conflict-removed into rs-j11-self-conflict-off, rs-j24-de16-removed into rs-adv-derived-deferred-writer-counts, rs-adv-assert-condition-write-removed into rs-j13-condition-write-allowed, rs-b5-literal-counts-deferred into rs-b5-literal-counts-membership, rs-b3-trim-ignores-declared into rs-b3-trim-not-pinned, rs-iv-ff3-C-section-dropped into rs-iv-fb8-C-request-not-hashed, rs-iv-fn1-funnel-empty into rs-iv-fn4-system-Z6-without-funnel, rs-iv-fn7-zone-access-unchanged into rs-iv-fn4-system-Z6-without-funnel, rs-iv-fx15-funnel-zone-B-systems-only into rs-iv-fn4-system-Z6-without-funnel, rs-iv-fd4-resolver-insert-not-recorded into rs-iv-fn4-system-Z6-without-funnel, rs-iv-fn2-funnel-not-transitive into rs-iv-fx6-note-dropped-Z3-site, rs-iv-fn3-system-zone-without-funnel into rs-iv-fx6-note-dropped-Z3-site, rs-iv-fn8-funnel-note-empty into rs-iv-fx6-note-dropped-Z3-site, rs-iv-fd5-commandsfor-inserts-as-writes into rs-iv-fx14-funnel-zone-C-systems-only, hf-no-rounds into hf-verification-only, hf-first-queue into hf-verification-only, hf-limit-off-by-one into hf-default-limit-nine, hf-schedule-limit-ignored into hf-limit-check-before-empty, hf-only-with-trim into hf-startup-skipped, hf-limit-no-names into hf-limit-names-not-unique, we-j30-stamp-after-call into we-adv-tickstamp-never-recorded, we-j1-insert-append into we-j1-erase-swap-pop, we-j2-alive-append into we-j1-erase-swap-pop, we-j7-column-dtor-descending into we-j7-world-dtor-reverse, we-j5-layer1-off into we-j5-id-not-mode, we-j3-16-violations-dropped into we-j5-id-not-mode, hf-round-skips-despawn into hf-round-skips-onremove, sr-dropped-onadd-only into sr-dropped-cells-added, sr-range-removed into sr-dropped-made-alive, sr-emitter-by-planpos into sr-emitter-by-name, sr-tick-cached-for-world into sr-tick-one, sr-discard-clears-records into we-j35-diagnostics-dropped, ns-entry-violation-enters into ns-entry-retake-only, ks-s4-layer2-events-declared into ns-entry-retake-only, ns-left-error-not-listed into we-adv-dropped-err-beside-own-err-lost, ns-handle-epoch-not-renewed into ns-entry-no-compare-no-retake, ns-stamp-not-renewed into ns-modify-no-changed, ks-s10-bind-skipped into ks-s10-handles-unchecked, ks-s10-one-token-for-all-threads into ks-s10-handles-unchecked, ks-s10-check-ge into ks-s10-handles-unchecked, ks-s2-refusal-leaves-pending into ks-s2-empty-build-bumps, ks-s2-own-world-unchecked into ks-s2-register-while-running, ks-s6-set-not-recorded into ks-s6-plan-order-reversed, ks-s5-interrupted-still-changes into ks-s5-closure-refusal-not-interrupting, ks-s7-drop-every-run into we-adv-ready-window-compare-off, bs-thread-serial-not-thread-local into bs-thread-serial-issuer-per-thread, ns-rebase-no-retake-names-ping into ns-rebase-no-retake-on-throw, ks-s5-caller-error-recorded into ks-s5-spawn-alive-ends-run. empty-expect (v8-arch-gyo2-empty-expect, follow-up of kernel-mutation-subsumption-report.zh-Hant.md section 8 item 5): the expects of rs-iv-ff1-registry-section-dropped, rs-iv-fb5-sort-tiebreak-dropped, rs-iv-fb6-C-target-not-hashed, rs-iv-fb7-registry-target-not-hashed, rs-iv-fb8-C-request-not-hashed, rs-iv-fb9-C-filter-by-request-zone, rs-iv-fb11-C-count-dropped named a test case title that is printed every run (an unconditional MESSAGE), so they held whenever anything in their cases failed; each now names the CHECK expression its change breaks. drop-product-aliases (v8-arch-gyo2-drop-product-aliases, follow-up of kernel-mutation-prune-report.zh-Hant.md section 7 item 3): K1's alias list PRODUCT_ALIASES left kernel_guard.py with its two tests; ks-k1-roles-dropped's find and replace now name ROLE_WORDS alone. move-bs-mutants (v8-arch-gyo2-move-bs-mutants, follow-up of kernel-mutation-prune-report.zh-Hant.md): the 10 bs- mutants (Base's IdIssuer and CurrentThreadSerial, target gyo_base_tests) moved unchanged to Base's catalog docs/architecture/target/v2/scripts/base_mutations.json. time-events step 3 (v8-arch-gyo2-time-events, docs/architecture/target/v2/time-events-declaration.zh-Hant.md sections 6.1 G3 and 6.5; event cursor declaration section 8; ids msg-): retired rs-adv-event-trim-unknown (the eventTrim field and its D-E1 check left), rs-b3-trim-not-pinned (the trim is no Plan step), hf-rounds-follow-trim (no trim step follows a sync point; the rounds following the last sync point stay guarded by hf-first-sync-point and hf-rounds-every-sync), we-j36-no-same-tick and we-j36-swap-compare (a reader reads by cursor, not by tick and Plan position; the cursor read is guarded by msg-read-skips-first, msg-cursor-not-advanced and msg-seq-not-advanced); rewrote we-j36-trim-early, we-adv-event-trim-never, ns-nested-events-not-trimmed and hf-trim-before-rounds for the cursor trim at the end of the outermost Run; moved the find of the version mutants, rs-adv-hook-unchecked, we-j29-condition-cached, we-j29-set-once, ns-nested-end-ready, ks-s7-first-run-only and ks-s2-attach-events-first-only; retargeted we-j36-hook-writerpos-zero to J-55 (a hook's records still carry its sync point's position); followed C format 9 in the expect of rs-iv-fb11-C-count-dropped; added the msg- mutants of the retained messages read by cursor. time-events step 4 (v8-arch-gyo2-time-events, time-events-declaration sections 6.1 G1, G2, G4, G5, G8 and 6.2; the kernel keeps no clock, v8-arch-gyo2-clock-out-of-kernel): retired rs-j37-event-domain-unchecked and rs-j37-nonclock-allowed (G1: F-9/F-E1 left, a message is used in any schedule; J-37 now checks that), rs-j24-de12-removed (G2: D-E12 left; a missing mount target stays D-E1, a missing fixed-step schedule is WorldTimeModule::Check), rs-adv-domain-tick-is-zone-b (G4: no domain tick key; \"the tick only from one source\" is batch 4 authority), rs-j12-tick-one-mount (G4/G5: no CurrentTick access derivation), we-adv-tickstamp-never-recorded (G5: tickStamps left, not moved; no kernel judgement read them), ns-nested-tick-not-advanced (G5: the tick advancing in nested runs moved to the time Module, wt-run-one-step-no-tick in world_time_mutations.json); rewrote sr-tick-one and sr-tick-fixed-domain for the sync point number (G8), hf-startup-skipped (its replace keyed on the clock flag), and moved the find of the version mutants (Plan 8, Registry 6, C 10, export 6), we-j32-spawn-before-despawn, sr-no-record, sr-records-capped, sr-drop-takes-stamp, ks-s11-export-runner-back and ks-diks15-code-added-without-text. Registry fingerprint out of the kernel (docs/architecture/target/v2/registry-fingerprint-declaration.zh-Hant.md, section 8.2; ids rf-): the registry view's Effects, NamedSets, Allotter and Relationships (step 0); retired with the Plan's declared edges (step 0) rs-adv-declared-edge-not-deduped, rs-b5-literal-counts-membership, rs-b5-extended-is-literal and ks-s11-export-runner-back. Step 2 retired the 21 mutants whose find was the kernel's Registry and Plan fingerprints and ExportPlans in Fingerprint.cpp (the file left): hf-export-limit-line-moved, hf-export-no-limit, hf-export-version-kept, hf-plan-fp-no-limit, hf-plan-fp-presence-only, hf-plan-fp-unset-as-default, hf-plan-fp-value-shifted, hf-registry-fp-schedule-field-when-declared, hf-registry-schedule-field, ks-s11-annotated-writes-not-hashed, ks-s11-thread-bound-not-hashed, msg-capacity-not-in-registry-fp, obs-fingerprint-no-observers, obs-registry-fp-no-access, obs-registry-fp-no-events, rs-adv-fp-hook-access-dropped, rs-iv-fb7-registry-target-not-hashed, rs-iv-ff1-registry-section-dropped, rs-iv-ff2-registry-request-not-hashed, rs-iv-registry-version-1, sr-plan-version-not-bumped; rs-iv-fb5-sort-tiebreak-dropped's expect names the test-side RegistryFingerprintOf. v8-arch-gyo2-kernel-event-propagation (docs/architecture/target/v2/kernel-event-propagation-declaration.zh-Hant.md, section 7.2; ids prop-; prop-stop-ignored added by the design review): the propagation of a pushed event along a relationship (World::DeliverEvent), its stop, TriggerOptions on the three triggers, the cycle record, the Err, the registration (R-E4, EventInfo::propagateAlong) and the Add<T> observers that do not propagate.",
+  "description": "Declared mutants of the kernel batches. kernel-scaffold (docs/architecture/plans/kernel/kernel-scaffold-declaration.zh-Hant.md, section 5; ids ks-): spec J-9 guard, target/naming DI 1 and 3 guard (the naming guard's mutants moved to docs/architecture/target/v2/scripts/naming_mutations.json with v8-arch-gyo2-naming-cleanup), Delta-1 link check. registry-schedule (docs/architecture/plans/kernel/registry-schedule-declaration.zh-Hant.md, sections 5 and 6; ids rs-): spec J-10 to J-47 of the batch, the J.3 priority mutants 2, 3, 4, 5, 6, 11 and 14, the compile-failure samples (a) of J-10 (replacing the scaffold's sample mutants), and the writable-symbol guard (judgement 9). A mutant is killed only when its check fails with the expected message (AGENTS 14.2); every check is a common test (no product test). Run from the repository root with python3 -I -B tests/common/mutation/run_mutations.py --catalog docs/architecture/plans/kernel/scripts/mutations.json --build-dir <build dir with tests> --cmake <cmake>; the rs-sym- command mutants read the newest libgyo_kernel.a under build/ (the one the runner just rebuilt) and need nm on PATH; they run on macOS and Linux only. Later kernel batches add their mutants here. Initial value (Registrar::InitialValue; v8-arch-gyo2-funnel-check, ids rs-iv-): step 5a of the sync point, the declaration checks, the zone rules through the funnel (FunnelWrites) and the fingerprint sections. hook-flush (docs/architecture/target/v2/hook-flush-declaration.zh-Hant.md, section 6 judgement 2; ids hf-): the hook rounds after the last sync point (spec F-12, J-54), the two-level limit, the fingerprint formats; plus the world-exec mutants (ids we-) of claude/arch-kernel-world-exec 50cb2050 whose find lies in the functions this batch changes, carried into gyo2 and re-run on its base (we-j7-despawn-reverse survives there: a known gap, reported). spawn-reject (docs/architecture/target/v2/spawn-reject-declaration.zh-Hant.md, section 6 judgement 2; ids sr-): the sync point drops the spawn records it cannot apply (spec F-13, J-55); it removed we-adv-spawn-alive-assert-removed and we-adv-spawnwithid-allotter-range-assert-removed, whose find was a removed GYO_ASSERT (sr-assert-alive and sr-assert-range replace them). kernel-subtract-structure (docs/architecture/target/v2/kernel-subtract-structure-declaration.zh-Hant.md, section 6; ids ks-s<item>-, ks-diks15-): segment 1 retired 48 mutants whose rule left the kernel (ambiguity D-E8, run-time interception F-10 / Z5 / W-6b, ExclusiveWorld write limits S-13 / S-14 / S-15 / S-16 / S-18, D-E18, thread roles D-E10 / D-E13 / X-E2 / X-E3, the untyped ExclusiveWorld::Spawn, and ns-plan-version-not-bumped as a duplicate) and rewrote the ones whose find or expect moved. orchestration-skeleton (docs/architecture/target/v2/orchestration-skeleton-declaration.zh-Hant.md, section 9): step 2 took the Startup schedule and the registration units (Plugin, Registry::Finish, R-E1/R-E3/R-E6) out of the kernel. Retired with their property: rs-j15-startup-counted, ns-startup-nestable, ns-startup-running-allows-nested, ns-st-clock-only, ns-st-tick-first-read, ns-st-tick-first-error, ns-st-tick-stamp, ns-st-running-not-cleared, ns-st-no-retake, ns-two-startups-allowed, ks-s2-re7-startup-schedule, ks-s2-re7-startup-mount, ks-s7-startup-change-same-run, ns-st-settings-after-startup, ks-s2-finish-not-first, rs-j18-plugins-reversed (rs-j18-plugins-reversed: ids are now taken in the Registrar call itself, there is no loop over registration units to reverse). Moved to the orchestration catalog docs/architecture/target/v2/scripts/orchestration_mutations.json (the mutant that guards the property there in brackets): ns-st-not-auto (or-runframe-no-gameinit, or-runschedule-no-gameinit); ns-st-not-marked-auto (or-gi-every-frame); ns-st-not-marked-explicit (or-gi-every-frame, g8-gi-flag-only-on-success); ns-st-explicit-again (g8-gameinit-twice-allowed); ns-st-after (or-runframe-no-gameinit); ns-st-error-ignored (or-gi-error-ignored); ns-st-error-not-reported (or-gi-error-ignored); rs-j19-duplicate-built (or-oe1-silent, g8-oe1-second-used); rs-j19-requires-unchecked (or-oe3-later-unseen, g8-oe3-missing-silent); rs-j24-re6-removed (or-oe4-silent); ks-s2-plugin-finish-again (or-insert-reruns-finish); ks-s3-version-before-finish (or-finish-before-plans). Rewritten for the new code: the fingerprint and export versions (Registry 4, Plan 6, C 8, export 4), rs-sym-* (anchor Registry::~Registry), ks-s7-first-run-only*, ks-diks15-code-without-text (DE5), ks-links-extra (the link now comes from the register). After the full run on cc5fe0e1 (steps 3 and 4 included): hf-startup-skipped (replace keyed on the clock flag), we-j1-insert-append (find now starts at ::Engine::, the kernel headers qualify Engine from the root), ks-s3-version-not-raised and ks-s3-failed-raises-version (cases follow the renamed DI-KS 25 case). mutation-prune (docs/architecture/target/v2/kernel-mutation-prune-report.zh-Hant.md): retired the duplicates ns-rebase-no-retake, we-j4-handle-check-off, ns-c-version-not-bumped, we-w11-mut-no-mark-j30, ks-s5-applies-level-records, rs-j12-bundle-dropped; the command mutants whose change another mutant already catches, we-k5-entity-store-dropped-selftest, rs-sym-elf-bss-unread; the old product aliases ks-k1-aliases-dropped, ks-adv-alias-dropped-fps-pvp, ks-adv-alias-dropped-pvp, ks-adv-alias-dropped-gyo-tools; guard detail mutants that never caught a real miss and are not the only mutant of a sub-rule, ks-k1-camel-dropped, ks-adv-registry-case-sensitive, ks-adv-role-player-case, ks-adv-k3-headers-shrunk, ks-adv-k3-names-shrunk, ks-k4-type-unchecked, rs-b8-k4-inline-const-pointee, ks-adv-standard-header-in-quotes, we-k5-entity-store-prefix-unbounded, we-k5-backslash-parent, ks-adv-log-headers-cstdio, ks-adv-k6-set-log-handler, ks-adv-line-comment-to-eof, ks-adv-block-comment-off, ks-adv-kernel-suffixes-shrunk, ks-adv-string-to-eof, ks-n1-prefix-loose, ks-n1-nested-lost, ks-n1-missing-reverse-root-fails, ks-n1-plugins-dropped, ks-adv-stack-never-pops, ks-adv-reverse-roots-shrunk, ks-adv-naming-suffixes-shrunk, ks-n3-suffix-dropped, ks-adv-n3-keywords-shrunk, ks-adv-n3-attributes-dropped, rs-sym-common-unread, rs-sym-tlv-kept, rs-b8-toolchain-any-format. Merged into the mutant with the same find and replace (cases and expects joined): sr-j8-allots-later into sr-dropped-made-alive, sr-j8-no-record into sr-no-record, sr-j8-no-count into sr-no-count, sr-j8-reason into sr-reason-range-as-alive, sr-j32-alive-applied into sr-alive-applied, sr-j32-no-record into sr-no-record, sr-j32-no-count into sr-no-count, sr-j32-reason into sr-reason-alive-as-twice, sr-range-removed-respawn into sr-range-removed, sr-range-removed-insert into sr-range-removed, we-j5-boundary-off into we-j4-boundary-off, ks-s9-set-order-dropped into rs-adv-set-order-dropped, ks-s7-removed-limit-one into hf-settings-absent-limit-one, ks-s7-first-run-only-limit into ks-s7-first-run-only, ns-nested-end-ready-overwrite into ns-nested-end-ready, ns-absent-resource-present into ns-absent-component-present, ks-s5-j45-spawn-deferred into ks-s5-change-deferred, ks-s5-detour-after-unchecked into ns-epoch-check-skipped-for-exclusive, ks-s6-hook-set-at-record-time into ks-s6-set-at-record-time, hf-c-version-kept into rs-b6-cfp-version-1, sr-c-version-not-bumped into rs-b6-cfp-version-1, hf-plan-version-kept into sr-plan-version-not-bumped. Rewritten: ks-real-product-name (role word), rs-sample-capture-accepted and rs-sample-return-accepted (expect names the marker). mutation-prune step 3 (docs/architecture/target/v2/kernel-mutation-subsumption-report.zh-Hant.md, section 3): every mutant run against all kernel tests; a mutant whose failure set contains a kept mutant's and whose expect fails at the same site in its via was merged into that via (cases joined, every sentence of the expect required): rs-j3-4-z1-removed into rs-j12-condition-reads-dropped, rs-j3-5-changed-allowed into rs-adv-condition-change-filter-dropped, rs-j12-write-term-dropped into rs-j11-self-conflict-off, rs-adv-assert-self-conflict-removed into rs-j11-self-conflict-off, rs-j24-de16-removed into rs-adv-derived-deferred-writer-counts, rs-adv-assert-condition-write-removed into rs-j13-condition-write-allowed, rs-b5-literal-counts-deferred into rs-b5-literal-counts-membership, rs-b3-trim-ignores-declared into rs-b3-trim-not-pinned, rs-iv-ff3-C-section-dropped into rs-iv-fb8-C-request-not-hashed, rs-iv-fn1-funnel-empty into rs-iv-fn4-system-Z6-without-funnel, rs-iv-fn7-zone-access-unchanged into rs-iv-fn4-system-Z6-without-funnel, rs-iv-fx15-funnel-zone-B-systems-only into rs-iv-fn4-system-Z6-without-funnel, rs-iv-fd4-resolver-insert-not-recorded into rs-iv-fn4-system-Z6-without-funnel, rs-iv-fn2-funnel-not-transitive into rs-iv-fx6-note-dropped-Z3-site, rs-iv-fn3-system-zone-without-funnel into rs-iv-fx6-note-dropped-Z3-site, rs-iv-fn8-funnel-note-empty into rs-iv-fx6-note-dropped-Z3-site, rs-iv-fd5-commandsfor-inserts-as-writes into rs-iv-fx14-funnel-zone-C-systems-only, hf-no-rounds into hf-verification-only, hf-first-queue into hf-verification-only, hf-limit-off-by-one into hf-default-limit-nine, hf-schedule-limit-ignored into hf-limit-check-before-empty, hf-only-with-trim into hf-startup-skipped, hf-limit-no-names into hf-limit-names-not-unique, we-j30-stamp-after-call into we-adv-tickstamp-never-recorded, we-j1-insert-append into we-j1-erase-swap-pop, we-j2-alive-append into we-j1-erase-swap-pop, we-j7-column-dtor-descending into we-j7-world-dtor-reverse, we-j5-layer1-off into we-j5-id-not-mode, we-j3-16-violations-dropped into we-j5-id-not-mode, hf-round-skips-despawn into hf-round-skips-onremove, sr-dropped-onadd-only into sr-dropped-cells-added, sr-range-removed into sr-dropped-made-alive, sr-emitter-by-planpos into sr-emitter-by-name, sr-tick-cached-for-world into sr-tick-one, sr-discard-clears-records into we-j35-diagnostics-dropped, ns-entry-violation-enters into ns-entry-retake-only, ks-s4-layer2-events-declared into ns-entry-retake-only, ns-left-error-not-listed into we-adv-dropped-err-beside-own-err-lost, ns-handle-epoch-not-renewed into ns-entry-no-compare-no-retake, ns-stamp-not-renewed into ns-modify-no-changed, ks-s10-bind-skipped into ks-s10-handles-unchecked, ks-s10-one-token-for-all-threads into ks-s10-handles-unchecked, ks-s10-check-ge into ks-s10-handles-unchecked, ks-s2-refusal-leaves-pending into ks-s2-empty-build-bumps, ks-s2-own-world-unchecked into ks-s2-register-while-running, ks-s6-set-not-recorded into ks-s6-plan-order-reversed, ks-s5-interrupted-still-changes into ks-s5-closure-refusal-not-interrupting, ks-s7-drop-every-run into we-adv-ready-window-compare-off, bs-thread-serial-not-thread-local into bs-thread-serial-issuer-per-thread, ns-rebase-no-retake-names-ping into ns-rebase-no-retake-on-throw, ks-s5-caller-error-recorded into ks-s5-spawn-alive-ends-run. empty-expect (v8-arch-gyo2-empty-expect, follow-up of kernel-mutation-subsumption-report.zh-Hant.md section 8 item 5): the expects of rs-iv-ff1-registry-section-dropped, rs-iv-fb5-sort-tiebreak-dropped, rs-iv-fb6-C-target-not-hashed, rs-iv-fb7-registry-target-not-hashed, rs-iv-fb8-C-request-not-hashed, rs-iv-fb9-C-filter-by-request-zone, rs-iv-fb11-C-count-dropped named a test case title that is printed every run (an unconditional MESSAGE), so they held whenever anything in their cases failed; each now names the CHECK expression its change breaks. drop-product-aliases (v8-arch-gyo2-drop-product-aliases, follow-up of kernel-mutation-prune-report.zh-Hant.md section 7 item 3): K1's alias list PRODUCT_ALIASES left kernel_guard.py with its two tests; ks-k1-roles-dropped's find and replace now name ROLE_WORDS alone. move-bs-mutants (v8-arch-gyo2-move-bs-mutants, follow-up of kernel-mutation-prune-report.zh-Hant.md): the 10 bs- mutants (Base's IdIssuer and CurrentThreadSerial, target gyo_base_tests) moved unchanged to Base's catalog docs/architecture/target/v2/scripts/base_mutations.json. time-events step 3 (v8-arch-gyo2-time-events, docs/architecture/target/v2/time-events-declaration.zh-Hant.md sections 6.1 G3 and 6.5; event cursor declaration section 8; ids msg-): retired rs-adv-event-trim-unknown (the eventTrim field and its D-E1 check left), rs-b3-trim-not-pinned (the trim is no Plan step), hf-rounds-follow-trim (no trim step follows a sync point; the rounds following the last sync point stay guarded by hf-first-sync-point and hf-rounds-every-sync), we-j36-no-same-tick and we-j36-swap-compare (a reader reads by cursor, not by tick and Plan position; the cursor read is guarded by msg-read-skips-first, msg-cursor-not-advanced and msg-seq-not-advanced); rewrote we-j36-trim-early, we-adv-event-trim-never, ns-nested-events-not-trimmed and hf-trim-before-rounds for the cursor trim at the end of the outermost Run; moved the find of the version mutants, rs-adv-hook-unchecked, we-j29-condition-cached, we-j29-set-once, ns-nested-end-ready, ks-s7-first-run-only and ks-s2-attach-events-first-only; retargeted we-j36-hook-writerpos-zero to J-55 (a hook's records still carry its sync point's position); followed C format 9 in the expect of rs-iv-fb11-C-count-dropped; added the msg- mutants of the retained messages read by cursor. time-events step 4 (v8-arch-gyo2-time-events, time-events-declaration sections 6.1 G1, G2, G4, G5, G8 and 6.2; the kernel keeps no clock, v8-arch-gyo2-clock-out-of-kernel): retired rs-j37-event-domain-unchecked and rs-j37-nonclock-allowed (G1: F-9/F-E1 left, a message is used in any schedule; J-37 now checks that), rs-j24-de12-removed (G2: D-E12 left; a missing mount target stays D-E1, a missing fixed-step schedule is WorldTimeModule::Check), rs-adv-domain-tick-is-zone-b (G4: no domain tick key; \"the tick only from one source\" is batch 4 authority), rs-j12-tick-one-mount (G4/G5: no CurrentTick access derivation), we-adv-tickstamp-never-recorded (G5: tickStamps left, not moved; no kernel judgement read them), ns-nested-tick-not-advanced (G5: the tick advancing in nested runs moved to the time Module, wt-run-one-step-no-tick in world_time_mutations.json); rewrote sr-tick-one and sr-tick-fixed-domain for the sync point number (G8), hf-startup-skipped (its replace keyed on the clock flag), and moved the find of the version mutants (Plan 8, Registry 6, C 10, export 6), we-j32-spawn-before-despawn, sr-no-record, sr-records-capped, sr-drop-takes-stamp, ks-s11-export-runner-back and ks-diks15-code-added-without-text. Registry fingerprint out of the kernel (docs/architecture/target/v2/registry-fingerprint-declaration.zh-Hant.md, section 8.2; ids rf-): the registry view's Effects, NamedSets, Allotter and Relationships (step 0); retired with the Plan's declared edges (step 0) rs-adv-declared-edge-not-deduped, rs-b5-literal-counts-membership, rs-b5-extended-is-literal and ks-s11-export-runner-back. Step 2 retired the 21 mutants whose find was the kernel's Registry and Plan fingerprints and ExportPlans in Fingerprint.cpp (the file left): hf-export-limit-line-moved, hf-export-no-limit, hf-export-version-kept, hf-plan-fp-no-limit, hf-plan-fp-presence-only, hf-plan-fp-unset-as-default, hf-plan-fp-value-shifted, hf-registry-fp-schedule-field-when-declared, hf-registry-schedule-field, ks-s11-annotated-writes-not-hashed, ks-s11-thread-bound-not-hashed, msg-capacity-not-in-registry-fp, obs-fingerprint-no-observers, obs-registry-fp-no-access, obs-registry-fp-no-events, rs-adv-fp-hook-access-dropped, rs-iv-fb7-registry-target-not-hashed, rs-iv-ff1-registry-section-dropped, rs-iv-ff2-registry-request-not-hashed, rs-iv-registry-version-1, sr-plan-version-not-bumped; rs-iv-fb5-sort-tiebreak-dropped's expect names the test-side RegistryFingerprintOf. v8-arch-gyo2-kernel-event-propagation (docs/architecture/target/v2/kernel-event-propagation-declaration.zh-Hant.md, section 7.2; ids prop-; prop-stop-ignored added by the design review): the propagation of a pushed event along a relationship (World::DeliverEvent), its stop, TriggerOptions on the three triggers, the cycle record, the Err, the registration (R-E4, EventInfo::propagateAlong) and the Add<T> observers that do not propagate. kernel-net-result (docs/architecture/target/v2/kernel-net-result-declaration.zh-Hant.md, section 7.3; ids net-): the net result of one application; the mutants whose find was in steps 3 to 5 were rewritten onto the walk (NetOf), and seven retired as merged where two edits became one: sr-key-no-recseq (in we-j32-drop-recseq), sr-key-recseq-first (in we-adv-insert-key-recseq-first), sr-same-emitter-cells-added, sr-two-emitters-cells-added, sr-range-cells-added, sr-cross-phase-cells-added (in sr-dropped-cells-added), sr-both-applied (in sr-keep-last). net-ghost-notified was dropped after the design review: the same effect as net-ghost-spawned. hf-recseq-constant's expect follows the unique-key assert into NetOf (the full Linux run found it still naming insertKey). F-1 (the pure Code Review's item 1, HANDOFF v8-arch-gyo2-1213-498-f1-fix-in-card): step 2 reads Q3 on each relationship cell's net; kr-same-parent-rewired's find follows, kr-net-rewired-first-record and kr-net-replace-as-same added. we-j12-fetch-side-effect's expect takes either half of the J-12 case: clang builds a call's parameters left to right and fails at the Tag stamp, gcc right to left and fails at the Mode stamp.",
   "mutants": [
     {
       "id": "ks-k1-registry-ignored",
@@ -1616,7 +1616,7 @@
       "replace": "    record.recSeq = call.hook ? 0U : (*call.recSeq)++;",
       "target": "gyo_kernel_tests",
       "cases": "J-54: two hooks insert one cell*",
-      "expect": "GYO_ASSERT\\ failed:\\ insertKey"
+      "expect": "GYO_ASSERT\\ failed:\\ key\\(walk\\[i\\ \\-\\ 1\\]\\)\\ !=\\ key\\(walk\\[i\\]\\)"
     },
     {
       "id": "hf-round-error-unwrapped",
@@ -1934,23 +1934,23 @@
     },
     {
       "id": "td-adv-onremove-hooks-of-one-component-reversed",
-      "what": "F.4: the OnRemove hooks of one component run in reverse registration order (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts)",
+      "what": "F.4: the OnRemove hooks of one component run in reverse registration order (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (v8-arch-gyo2-kernel-net-result, 後續小事 173: expect follows the test's values, which moved from 1/2, 1/3, 1/7 to 1/4, 1/5, 1/9 before this batch; reproduced)",
       "file": "engine/ecs/kernel/src/World.cpp",
       "find": "    for (std::size_t h = 0; h < data_->hooks.size(); ++h) {\n        const Detail::HookRecord& hook = data_->hooks[h];\n        if (hook.trigger != trigger || !hook.componentId || *hook.componentId != component) continue;\n",
       "replace": "    for (std::size_t n = 0; n < data_->hooks.size(); ++n) {\n        const std::size_t h = trigger == HookTrigger::OnRemove ? data_->hooks.size() - 1 - n : n;\n        const Detail::HookRecord& hook = data_->hooks[h];\n        if (hook.trigger != trigger || !hook.componentId || *hook.componentId != component) continue;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
-      "expect": "values: CHECK\\( tag-removed-second:1/2 tag-removed:1/2 mode-removed:1/3 badge-removed:1/7 == "
+      "expect": "values: CHECK\\( tag-removed-second:1/4 tag-removed:1/4 mode-removed:1/5 badge-removed:1/9 == "
     },
     {
       "id": "td-adv-onremove-only-first-hook-of-a-component",
-      "what": "F.4: only the first OnRemove hook of a component runs (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts)",
+      "what": "F.4: only the first OnRemove hook of a component runs (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (v8-arch-gyo2-kernel-net-result, 後續小事 173: expect follows the test's values, which moved from 1/2, 1/3, 1/7 to 1/4, 1/5, 1/9 before this batch; reproduced)",
       "file": "engine/ecs/kernel/src/World.cpp",
       "find": "        auto result = RunHook(h, entity, component, planPos, schedule, stamp);\n        if (!result) return result;\n",
       "replace": "        auto result = RunHook(h, entity, component, planPos, schedule, stamp);\n        if (!result || trigger == HookTrigger::OnRemove) return result;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
-      "expect": "values: CHECK\\( tag-removed:1/2 mode-removed:1/3 badge-removed:1/7 == "
+      "expect": "values: CHECK\\( tag-removed:1/4 mode-removed:1/5 badge-removed:1/9 == "
     },
     {
       "id": "td-adv-onremove-hook-context-component-wrong",
@@ -2004,33 +2004,33 @@
     },
     {
       "id": "we-j32-winner-first",
-      "what": "J-32: the smallest (planPos, recSeq) of a key wins (carried from claude/arch-kernel-world-exec 50cb2050 by v8-arch-gyo2-hook-flush)",
+      "what": "J-32: the smallest (planPos, recSeq) of a key wins (carried from claude/arch-kernel-world-exec 50cb2050 by v8-arch-gyo2-hook-flush) (find rewritten by v8-arch-gyo2-kernel-net-result: the walk keeps a cell's last Insert; the first one now wins)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "            Record& winner = *inserts[end - 1];",
-      "replace": "            Record& winner = *inserts[i];",
+      "find": "                cellOf(r.id).insert = &r;\n",
+      "replace": "                if (cellOf(r.id).insert == nullptr && !cellOf(r.id).removed) cellOf(r.id).insert = &r;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "rig\\->world\\(\\)\\.Get<Tag>\\(3\\)\\->t\\ ==\\ 2"
     },
     {
       "id": "we-j32-drop-recseq",
-      "what": "J-32 (J.3 #13): the insert key drops recSeq (carried from claude/arch-kernel-world-exec 50cb2050 by v8-arch-gyo2-hook-flush)",
+      "what": "J-32 (J.3 #13): the insert key drops recSeq (carried from claude/arch-kernel-world-exec 50cb2050 by v8-arch-gyo2-hook-flush) (find rewritten by v8-arch-gyo2-kernel-net-result: one key for every record of an entity in place of insertKey and spawnKey; merged in sr-key-no-recseq, the same edit now)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "auto insertKey = [](const Record* r) { return std::make_tuple(r->entity, r->id, r->planPos, r->recSeq); };",
-      "replace": "auto insertKey = [](const Record* r) { return std::make_tuple(r->entity, r->id, r->planPos); };",
+      "find": "    auto key = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, r->recSeq); };\n",
+      "replace": "    auto key = [](const Record* r) { return std::make_tuple(r->entity, r->planPos); };\n",
       "target": "gyo_kernel_tests",
-      "cases": "J-32:*",
-      "expect": "GYO_ASSERT failed: insertKey"
+      "cases": "J-32:*,J-55: one emitter*",
+      "expect": "GYO_ASSERT failed: key\\(walk\\[i \\- 1\\]\\) != key\\(walk\\[i\\]\\)"
     },
     {
       "id": "we-adv-insert-key-recseq-first",
-      "what": "J-32 (Fable): the insert key orders recSeq before planPos (carried from claude/arch-kernel-world-exec 50cb2050 by v8-arch-gyo2-hook-flush)",
+      "what": "J-32 (Fable): the insert key orders recSeq before planPos (carried from claude/arch-kernel-world-exec 50cb2050 by v8-arch-gyo2-hook-flush) (find rewritten by v8-arch-gyo2-kernel-net-result: one key for every record of an entity; merged in sr-key-recseq-first, the same edit now)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "auto insertKey = [](const Record* r) { return std::make_tuple(r->entity, r->id, r->planPos, r->recSeq); };",
-      "replace": "auto insertKey = [](const Record* r) { return std::make_tuple(r->entity, r->id, r->recSeq, r->planPos); };",
+      "find": "    auto key = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, r->recSeq); };\n",
+      "replace": "    auto key = [](const Record* r) { return std::make_tuple(r->entity, r->recSeq, r->planPos); };\n",
       "target": "gyo_kernel_tests",
-      "cases": "J-32:*",
-      "expect": "rig\\->world\\(\\)\\.Get<Tag>\\(5\\)\\->t\\ ==\\ 3"
+      "cases": "J-32:*,J-55:*",
+      "expect": "(?=[\\s\\S]*rig\\->world\\(\\)\\.Get<Tag>\\(5\\)\\->t\\ ==\\ 3)[\\s\\S]*J\\-55\\ two\\-emitters:\\ records\\ in\\ Plan\\ order,\\ each\\ names\\ the\\ other"
     },
     {
       "id": "we-adv-overwrite-fires-onadd",
@@ -2233,7 +2233,7 @@
       "replace": "stamp_(call.stamp++), lastRun_(call.lastRun) {}\n\npublic:\n    [[nodiscard]] bool Present() const {\n        Check(\"ResMut\");",
       "target": "gyo_kernel_tests",
       "cases": "J-12:*",
-      "expect": "world\\.Stamps<Tag>\\(1\\)\\->second\\ ==\\ 1"
+      "expect": "world\\.Stamps<Tag>\\(1\\)\\->second\\ ==\\ 1|world\\.Stamps<Mode>\\(1\\)\\->second\\ ==\\ 3"
     },
     {
       "id": "we-sym-tlcurrent-renamed",
@@ -2448,10 +2448,10 @@
     },
     {
       "id": "we-j32-spawn-before-despawn",
-      "what": "J-32: spawn and remove applied before despawn (carried from claude/arch-kernel-world-exec 50cb2050 by v8-arch-gyo2-test-debts; find rebuilt from the post-K0 ApplySync: step 2 moved after step 4) (v8-arch-gyo2-time-events step 4: find and replace follow the sync point number in place of the tick) (find rewritten by v8-arch-gyo2-authority-rollback step 2: the code around it changed; the property is the same) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find/replace updated to the current code by v8-arch-gyo2-net-order-mutations; the property is the same) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: step 2 is the relationship table's despawn loop; replace follows (steps 3 and 4 before step 2))",
+      "what": "J-32: spawn and remove applied before despawn (carried from claude/arch-kernel-world-exec 50cb2050 by v8-arch-gyo2-test-debts; find rebuilt from the post-K0 ApplySync: step 2 moved after step 4) (v8-arch-gyo2-time-events step 4: find and replace follow the sync point number in place of the tick) (find rewritten by v8-arch-gyo2-authority-rollback step 2: the code around it changed; the property is the same) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find/replace updated to the current code by v8-arch-gyo2-net-order-mutations; the property is the same) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: step 2 is the relationship table's despawn loop; replace follows (steps 3 and 4 before step 2)) (find rewritten by v8-arch-gyo2-kernel-net-result: step 2 before step 4 is now a data dependency (the walk reads the state step 2 leaves), so the order cannot be swapped alone; the property, a despawn then a spawn of one id leaves the new entity, is the walk's E2; the mutant walks each Despawn after the entity's other records, as if the spawn were applied before it)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        // Step 2: despawn, ascending EntityId, only entities alive now, idempotent.\n        std::vector<EntityId> despawns;\n        // The user's Q3: a source whose relationship this phase removes or replaces is left alone by its target's\n        // despawn (not despawned with it, not detached); its cell stays until that record is applied (a\n        // replacement is then an overwrite).\n        for (const Record& r : records) {\n            if (r.kind == RecordKind::Despawn) despawns.push_back(r.entity);\n            if (r.kind != RecordKind::Remove && r.kind != RecordKind::Insert) continue;\n            if (Kind* kind = kindOf(r.id)) {\n                // The same target again is no detach (R-1, the user 2026-11-23): the source goes as its target does.\n                const std::optional<EntityId> now = kind->row->ops.targetOf(*columns_[r.id], r.entity);\n                const bool sameTarget = r.kind == RecordKind::Insert && now && kind->row->ops.targetIn(*r.value) == *now;\n                if (!sameTarget) kind->rewired.push_back(r.entity);\n            }\n        }\n        std::sort(despawns.begin(), despawns.end());\n        despawns.erase(std::unique(despawns.begin(), despawns.end()), despawns.end());\n        for (Kind& kind : kinds) std::sort(kind.rewired.begin(), kind.rewired.end());\n        const bool expandLinked = relationships.mode == Detail::Relationships::Mode::Change;\n        // A despawn's work, depth first: despawn id; or (detach), once the subtree of id is done, take the\n        // relationship of the sources it listed in its Detach relationships.\n        struct Pending {\n            EntityId id;\n            bool detach = false;\n            std::vector<std::pair<Kind*, EntityId>> detached;\n        };\n        std::vector<Pending> pending;\n        for (EntityId root : despawns) {\n            // DI-KS 32, 34 (the user's Q4; Bevy's on_despawn before on_discard): an entity, then the whole subtree of\n            // each source of its Despawn relationships in turn, depth first; then the sources of its Detach ones.\n            pending.assign(1, Pending{root, false, {}});\n            while (!pending.empty()) {\n                Pending next = std::move(pending.back());\n                pending.pop_back();\n                const EntityId id = next.id;\n                if (next.detach) {\n                    for (const auto& [kind, source] : next.detached) {\n                        // One despawned already was notified then, its whole entity readable (B3); one this phase\n                        // despawns itself keeps its relationship for its own despawn (S1).\n                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        columns_[kind->row->source]->Erase(source);\n                    }\n                    continue;\n                }\n                if (!alive(id)) continue;\n                // What it lists and names, per relationship, read before it is destroyed.\n                std::vector<std::vector<EntityId>> listed(kinds.size());\n                std::vector<std::optional<EntityId>> named(kinds.size());\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    const Detail::RelationshipRecord& row = *kinds[k].row;\n                    named[k] = row.ops.targetOf(*columns_[row.source], id);\n                    const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], id);\n                    if (cell.list != nullptr) listed[k].assign(cell.list->begin(), cell.list->end());\n                }\n                // OnRemove for every component first (ascending ComponentId), so each hook still reads the whole\n                // entity; then destroy in ascending ComponentId (W-7). (Decided by the user, v8-arch-gyo2-despawn-notify-all-then-destroy.)\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    if (!columns_[c]->Contains(id)) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                    if (!hooked) return hooked;\n                }\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    columns_[c]->Erase(id);\n                }\n                entities_.erase(std::lower_bound(entities_.begin(), entities_.end(), id));\n                ++entitiesEpoch_;\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    if (named[k]) detach(kinds[k], id, *named[k]);\n                }\n                std::vector<EntityId> linked;\n                Pending detached{id, true, {}};\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    Kind& kind = kinds[k];\n                    for (EntityId source : listed[k]) {\n                        // Only a source whose cell names this entity (a target a restore gives may say otherwise).\n                        if (kind.row->ops.targetOf(*columns_[kind.row->source], source) != id) continue;\n                        if (std::binary_search(kind.rewired.begin(), kind.rewired.end(), source)) continue;  // Q3: its record decides\n                        // A restore expands no Despawn: its sources lose their relationship, as Detach ones do.\n                        if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                            linked.push_back(source);\n                            continue;\n                        }\n                        detached.detached.emplace_back(&kind, source);\n                    }\n                }\n                if (!detached.detached.empty()) pending.push_back(std::move(detached));\n                for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n            }\n        }\n\n        // Step 3: remove, (EntityId, ComponentId) ascending; OnRemove while the cell is still readable.\n        std::vector<std::pair<EntityId, ComponentId>> removes;\n        for (const Record& r : records) {\n            if (r.kind == RecordKind::Remove) removes.emplace_back(r.entity, r.id);\n        }\n        std::sort(removes.begin(), removes.end());\n        removes.erase(std::unique(removes.begin(), removes.end()), removes.end());\n        for (const auto& [id, component] : removes) {\n            if (!columns_[component]->Contains(id)) continue;\n            auto hooked = RunHooks(HookTrigger::OnRemove, id, component, planPos, schedule, stamp);\n            if (!hooked) return hooked;\n            Kind* kind = kindOf(component);\n            std::optional<EntityId> target;\n            if (kind != nullptr) target = kind->row->ops.targetOf(*columns_[component], id);\n            columns_[component]->Erase(id);\n            if (target) detach(*kind, id, *target);\n        }\n\n        std::vector<NewCell> added;\n\n        // Step 4: spawn, (EntityId, planPos, recSeq) ascending, the key unique in a\n        // phase (F.1, F.6). A record that cannot spawn is dropped and recorded (spec\n        // F-13), not an error. Each record takes the first reason that holds of: its\n        // id is in this World's allotter range (SpawnWithId only); the id is spawned\n        // twice at this sync point; the id is alive. Of the records of one id left\n        // after the range check, those of one emitter keep the first (recSeq order);\n        // those of two or more emitters are all dropped, so the result never depends\n        // on the registration order of Systems or hooks that do not conflict.\n        std::vector<Record*> spawns;\n        for (Record& r : records) {\n            if (r.kind == RecordKind::Spawn) spawns.push_back(&r);\n        }\n        auto spawnKey = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, r->recSeq); };\n        std::sort(spawns.begin(), spawns.end(),\n                  [&](const Record* a, const Record* b) { return spawnKey(a) < spawnKey(b); });\n        for (std::size_t i = 1; i < spawns.size(); ++i) {\n            GYO_ASSERT(spawnKey(spawns[i - 1]) != spawnKey(spawns[i]));  // the key is unique in a phase (F.1)\n        }\n        auto reject = [&](const Record& spawn, SpawnRejectReason reason, std::string_view other) {\n            RejectedSpawn rejected;\n            rejected.entity = spawn.entity;\n            rejected.reason = reason;\n            rejected.emitter = std::string(spawn.emitter);\n            rejected.emitterIsHook = spawn.emitterHook;\n            rejected.fromAllotter = !spawn.withId;\n            rejected.schedule = std::string(schedule);\n            rejected.step = spawn.planPos;\n            rejected.appliedAt = planPos;\n            rejected.syncEpoch = syncEpoch_;\n            rejected.otherEmitter = std::string(other);\n            RecordRejectedSpawn(std::move(rejected));\n        };\n        std::vector<Record*> accepted;\n        for (std::size_t first = 0; first < spawns.size();) {\n            const EntityId id = spawns[first]->entity;\n            std::size_t end = first + 1;\n            while (end < spawns.size() && spawns[end]->entity == id) ++end;\n            // One verdict per record of the id; the dropped ones are recorded afterwards, in key order.\n            std::vector<std::optional<std::pair<SpawnRejectReason, std::string_view>>> dropped(end - first);\n            std::vector<std::size_t> candidates;\n            for (std::size_t i = first; i < end; ++i) {\n                if (spawns[i]->withId && !spawns[i]->restore && data_->allotter &&\n                    data_->allotterOps.owns(*resources_[*data_->allotter], id)) {\n                    dropped[i - first].emplace(SpawnRejectReason::IdInAllotterRange, std::string_view{});\n                } else {\n                    candidates.push_back(i);\n                }\n            }\n            if (!candidates.empty()) {\n                const auto here = std::lower_bound(spawnedHere.begin(), spawnedHere.end(), id,\n                                                   [](const std::pair<EntityId, std::string_view>& s, EntityId key) {\n                                                       return s.first < key;\n                                                   });\n                const bool spawnedAtThisSyncPoint = here != spawnedHere.end() && here->first == id;\n                const Record& head = *spawns[candidates.front()];\n                if (std::binary_search(entities_.begin(), entities_.end(), id)) {\n                    for (std::size_t c : candidates) {\n                        if (spawnedAtThisSyncPoint) {\n                            dropped[c - first].emplace(SpawnRejectReason::IdSpawnedTwice, here->second);\n                        } else {\n                            dropped[c - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});\n                        }\n                    }\n                } else if (std::all_of(candidates.begin(), candidates.end(),\n                                       [&](std::size_t c) { return spawns[c]->emitterKey == head.emitterKey; })) {\n                    for (std::size_t k = 1; k < candidates.size(); ++k) {\n                        dropped[candidates[k] - first].emplace(SpawnRejectReason::IdSpawnedTwice, head.emitter);\n                    }\n                    // An id spawned by step 0 and despawned by this phase is listed already.\n                    if (!spawnedAtThisSyncPoint) spawnedHere.insert(here, {id, head.emitter});\n                    accepted.push_back(spawns[candidates.front()]);\n                } else {\n                    for (std::size_t c : candidates) {\n                        std::string_view other;\n                        for (std::size_t o : candidates) {\n                            if (spawns[o]->emitterKey != spawns[c]->emitterKey) {\n                                other = spawns[o]->emitter;\n                                break;\n                            }\n                        }\n                        dropped[c - first].emplace(SpawnRejectReason::IdSpawnedTwice, other);\n                    }\n                }\n            }\n            for (std::size_t i = first; i < end; ++i) {\n                if (dropped[i - first]) reject(*spawns[i], dropped[i - first]->first, dropped[i - first]->second);\n            }\n            first = end;\n        }\n        for (Record* candidate : accepted) {\n            Record& spawn = *candidate;\n            MakeAlive(spawn.entity);\n            for (Detail::BundleValue& part : spawn.bundle) {\n                if (part.value->PutInto(*columns_[part.component], spawn.entity, stamp)) {\n                    added.push_back(NewCell{spawn.entity, part.component});\n                }\n                if (Kind* kind = kindOf(part.component)) kind->attaches[spawn.entity] = Attach{spawn.planPos, spawn.recSeq, &spawn};\n            }\n        }\n\n",
-      "replace": "        // Step 3: remove, (EntityId, ComponentId) ascending; OnRemove while the cell is still readable.\n        std::vector<std::pair<EntityId, ComponentId>> removes;\n        for (const Record& r : records) {\n            if (r.kind == RecordKind::Remove) removes.emplace_back(r.entity, r.id);\n        }\n        std::sort(removes.begin(), removes.end());\n        removes.erase(std::unique(removes.begin(), removes.end()), removes.end());\n        for (const auto& [id, component] : removes) {\n            if (!columns_[component]->Contains(id)) continue;\n            auto hooked = RunHooks(HookTrigger::OnRemove, id, component, planPos, schedule, stamp);\n            if (!hooked) return hooked;\n            Kind* kind = kindOf(component);\n            std::optional<EntityId> target;\n            if (kind != nullptr) target = kind->row->ops.targetOf(*columns_[component], id);\n            columns_[component]->Erase(id);\n            if (target) detach(*kind, id, *target);\n        }\n\n        std::vector<NewCell> added;\n\n        // Step 4: spawn, (EntityId, planPos, recSeq) ascending, the key unique in a\n        // phase (F.1, F.6). A record that cannot spawn is dropped and recorded (spec\n        // F-13), not an error. Each record takes the first reason that holds of: its\n        // id is in this World's allotter range (SpawnWithId only); the id is spawned\n        // twice at this sync point; the id is alive. Of the records of one id left\n        // after the range check, those of one emitter keep the first (recSeq order);\n        // those of two or more emitters are all dropped, so the result never depends\n        // on the registration order of Systems or hooks that do not conflict.\n        std::vector<Record*> spawns;\n        for (Record& r : records) {\n            if (r.kind == RecordKind::Spawn) spawns.push_back(&r);\n        }\n        auto spawnKey = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, r->recSeq); };\n        std::sort(spawns.begin(), spawns.end(),\n                  [&](const Record* a, const Record* b) { return spawnKey(a) < spawnKey(b); });\n        for (std::size_t i = 1; i < spawns.size(); ++i) {\n            GYO_ASSERT(spawnKey(spawns[i - 1]) != spawnKey(spawns[i]));  // the key is unique in a phase (F.1)\n        }\n        auto reject = [&](const Record& spawn, SpawnRejectReason reason, std::string_view other) {\n            RejectedSpawn rejected;\n            rejected.entity = spawn.entity;\n            rejected.reason = reason;\n            rejected.emitter = std::string(spawn.emitter);\n            rejected.emitterIsHook = spawn.emitterHook;\n            rejected.fromAllotter = !spawn.withId;\n            rejected.schedule = std::string(schedule);\n            rejected.step = spawn.planPos;\n            rejected.appliedAt = planPos;\n            rejected.syncEpoch = syncEpoch_;\n            rejected.otherEmitter = std::string(other);\n            RecordRejectedSpawn(std::move(rejected));\n        };\n        std::vector<Record*> accepted;\n        for (std::size_t first = 0; first < spawns.size();) {\n            const EntityId id = spawns[first]->entity;\n            std::size_t end = first + 1;\n            while (end < spawns.size() && spawns[end]->entity == id) ++end;\n            // One verdict per record of the id; the dropped ones are recorded afterwards, in key order.\n            std::vector<std::optional<std::pair<SpawnRejectReason, std::string_view>>> dropped(end - first);\n            std::vector<std::size_t> candidates;\n            for (std::size_t i = first; i < end; ++i) {\n                if (spawns[i]->withId && !spawns[i]->restore && data_->allotter &&\n                    data_->allotterOps.owns(*resources_[*data_->allotter], id)) {\n                    dropped[i - first].emplace(SpawnRejectReason::IdInAllotterRange, std::string_view{});\n                } else {\n                    candidates.push_back(i);\n                }\n            }\n            if (!candidates.empty()) {\n                const auto here = std::lower_bound(spawnedHere.begin(), spawnedHere.end(), id,\n                                                   [](const std::pair<EntityId, std::string_view>& s, EntityId key) {\n                                                       return s.first < key;\n                                                   });\n                const bool spawnedAtThisSyncPoint = here != spawnedHere.end() && here->first == id;\n                const Record& head = *spawns[candidates.front()];\n                if (std::binary_search(entities_.begin(), entities_.end(), id)) {\n                    for (std::size_t c : candidates) {\n                        if (spawnedAtThisSyncPoint) {\n                            dropped[c - first].emplace(SpawnRejectReason::IdSpawnedTwice, here->second);\n                        } else {\n                            dropped[c - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});\n                        }\n                    }\n                } else if (std::all_of(candidates.begin(), candidates.end(),\n                                       [&](std::size_t c) { return spawns[c]->emitterKey == head.emitterKey; })) {\n                    for (std::size_t k = 1; k < candidates.size(); ++k) {\n                        dropped[candidates[k] - first].emplace(SpawnRejectReason::IdSpawnedTwice, head.emitter);\n                    }\n                    // An id spawned by step 0 and despawned by this phase is listed already.\n                    if (!spawnedAtThisSyncPoint) spawnedHere.insert(here, {id, head.emitter});\n                    accepted.push_back(spawns[candidates.front()]);\n                } else {\n                    for (std::size_t c : candidates) {\n                        std::string_view other;\n                        for (std::size_t o : candidates) {\n                            if (spawns[o]->emitterKey != spawns[c]->emitterKey) {\n                                other = spawns[o]->emitter;\n                                break;\n                            }\n                        }\n                        dropped[c - first].emplace(SpawnRejectReason::IdSpawnedTwice, other);\n                    }\n                }\n            }\n            for (std::size_t i = first; i < end; ++i) {\n                if (dropped[i - first]) reject(*spawns[i], dropped[i - first]->first, dropped[i - first]->second);\n            }\n            first = end;\n        }\n        for (Record* candidate : accepted) {\n            Record& spawn = *candidate;\n            MakeAlive(spawn.entity);\n            for (Detail::BundleValue& part : spawn.bundle) {\n                if (part.value->PutInto(*columns_[part.component], spawn.entity, stamp)) {\n                    added.push_back(NewCell{spawn.entity, part.component});\n                }\n                if (Kind* kind = kindOf(part.component)) kind->attaches[spawn.entity] = Attach{spawn.planPos, spawn.recSeq, &spawn};\n            }\n        }\n\n        // Step 2: despawn, ascending EntityId, only entities alive now, idempotent.\n        std::vector<EntityId> despawns;\n        // The user's Q3: a source whose relationship this phase removes or replaces is left alone by its target's\n        // despawn (not despawned with it, not detached); its cell stays until that record is applied (a\n        // replacement is then an overwrite).\n        for (const Record& r : records) {\n            if (r.kind == RecordKind::Despawn) despawns.push_back(r.entity);\n            if (r.kind != RecordKind::Remove && r.kind != RecordKind::Insert) continue;\n            if (Kind* kind = kindOf(r.id)) {\n                // The same target again is no detach (R-1, the user 2026-11-23): the source goes as its target does.\n                const std::optional<EntityId> now = kind->row->ops.targetOf(*columns_[r.id], r.entity);\n                const bool sameTarget = r.kind == RecordKind::Insert && now && kind->row->ops.targetIn(*r.value) == *now;\n                if (!sameTarget) kind->rewired.push_back(r.entity);\n            }\n        }\n        std::sort(despawns.begin(), despawns.end());\n        despawns.erase(std::unique(despawns.begin(), despawns.end()), despawns.end());\n        for (Kind& kind : kinds) std::sort(kind.rewired.begin(), kind.rewired.end());\n        const bool expandLinked = relationships.mode == Detail::Relationships::Mode::Change;\n        // A despawn's work, depth first: despawn id; or (detach), once the subtree of id is done, take the\n        // relationship of the sources it listed in its Detach relationships.\n        struct Pending {\n            EntityId id;\n            bool detach = false;\n            std::vector<std::pair<Kind*, EntityId>> detached;\n        };\n        std::vector<Pending> pending;\n        for (EntityId root : despawns) {\n            // DI-KS 32, 34 (the user's Q4; Bevy's on_despawn before on_discard): an entity, then the whole subtree of\n            // each source of its Despawn relationships in turn, depth first; then the sources of its Detach ones.\n            pending.assign(1, Pending{root, false, {}});\n            while (!pending.empty()) {\n                Pending next = std::move(pending.back());\n                pending.pop_back();\n                const EntityId id = next.id;\n                if (next.detach) {\n                    for (const auto& [kind, source] : next.detached) {\n                        // One despawned already was notified then, its whole entity readable (B3); one this phase\n                        // despawns itself keeps its relationship for its own despawn (S1).\n                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        columns_[kind->row->source]->Erase(source);\n                    }\n                    continue;\n                }\n                if (!alive(id)) continue;\n                // What it lists and names, per relationship, read before it is destroyed.\n                std::vector<std::vector<EntityId>> listed(kinds.size());\n                std::vector<std::optional<EntityId>> named(kinds.size());\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    const Detail::RelationshipRecord& row = *kinds[k].row;\n                    named[k] = row.ops.targetOf(*columns_[row.source], id);\n                    const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], id);\n                    if (cell.list != nullptr) listed[k].assign(cell.list->begin(), cell.list->end());\n                }\n                // OnRemove for every component first (ascending ComponentId), so each hook still reads the whole\n                // entity; then destroy in ascending ComponentId (W-7). (Decided by the user, v8-arch-gyo2-despawn-notify-all-then-destroy.)\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    if (!columns_[c]->Contains(id)) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                    if (!hooked) return hooked;\n                }\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    columns_[c]->Erase(id);\n                }\n                entities_.erase(std::lower_bound(entities_.begin(), entities_.end(), id));\n                ++entitiesEpoch_;\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    if (named[k]) detach(kinds[k], id, *named[k]);\n                }\n                std::vector<EntityId> linked;\n                Pending detached{id, true, {}};\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    Kind& kind = kinds[k];\n                    for (EntityId source : listed[k]) {\n                        // Only a source whose cell names this entity (a target a restore gives may say otherwise).\n                        if (kind.row->ops.targetOf(*columns_[kind.row->source], source) != id) continue;\n                        if (std::binary_search(kind.rewired.begin(), kind.rewired.end(), source)) continue;  // Q3: its record decides\n                        // A restore expands no Despawn: its sources lose their relationship, as Detach ones do.\n                        if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                            linked.push_back(source);\n                            continue;\n                        }\n                        detached.detached.emplace_back(&kind, source);\n                    }\n                }\n                if (!detached.detached.empty()) pending.push_back(std::move(detached));\n                for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n            }\n        }\n\n",
+      "find": "    auto key = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, r->recSeq); };\n",
+      "replace": "    auto key = [](const Record* r) { return std::make_tuple(r->entity, r->kind == RecordKind::Despawn ? ~std::uint32_t{0} : r->planPos, r->recSeq); };\n",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "despawn then spawn with the same id: the new entity lives[^=]*CHECK\\( world\\.Alive\\(4\\) \\) is NOT correct"
@@ -2666,10 +2666,10 @@
       "id": "hf-round-skips-remove",
       "file": "engine/ecs/kernel/src/World.cpp",
       "target": "gyo_kernel_tests",
-      "find": "            if (r.kind == RecordKind::Remove) removes.emplace_back(r.entity, r.id);",
-      "replace": "            if (r.kind == RecordKind::Remove && !trackRoundRecorders_) removes.emplace_back(r.entity, r.id);",
+      "find": "        for (const auto& [id, component] : net.removes) {\n",
+      "replace": "        for (const auto& [id, component] : net.removes) {\n            if (trackRoundRecorders_) continue;\n",
       "expect": "JoinLog\\(\\)\\ ==\\ \"removed:3\\ removed:4\"",
-      "what": "a round applies no remove (declared: 輪的套用另寫一份只處理生成與插入) (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush)",
+      "what": "a round applies no remove (declared: 輪的套用另寫一份只處理生成與插入) (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush) (find rewritten by v8-arch-gyo2-kernel-net-result: step 3 reads the net result's removes)",
       "cases": "J-54: a round is a whole application*",
       "ran_as": "ck-decl-round-skips-remove",
       "note": "同上"
@@ -2739,10 +2739,10 @@
     },
     {
       "id": "sr-alive-applied",
-      "what": "F-13: a spawn into an alive id is applied (merged into the old entity) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in sr-j32-alive-applied: the same find and replace, so their cases and assertions now run here; every listed message must appear)",
+      "what": "F-13: a spawn into an alive id is applied (merged into the old entity) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in sr-j32-alive-applied: the same find and replace, so their cases and assertions now run here; every listed message must appear) (find rewritten by v8-arch-gyo2-kernel-net-result: an alive id is judged by the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                if (std::binary_search(entities_.begin(), entities_.end(), id)) {",
-      "replace": "                if (false) {",
+      "find": "                } else if (who == Who::Before) {\n",
+      "replace": "                } else if (false) {\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*,J-32:*",
       "expect": "(?=[\\s\\S]*J\\-55\\ player\\-7:\\ 7\\ keeps\\ Body\\ 1)[\\s\\S]*J\\-32:\\ the\\ dropped\\ spawn\\ wrote\\ no\\ bundle\\ component"
@@ -2769,160 +2769,120 @@
     },
     {
       "id": "sr-break-after-drop",
-      "what": "F-13: after a dropped spawn the step spawns no later id (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: after a dropped spawn the step spawns no later id (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the walk goes id by id)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "            first = end;\n        }\n",
-      "replace": "            first = std::any_of(dropped.begin(), dropped.end(), [](const auto& v) { return v.has_value(); }) ? spawns.size() : end;\n        }\n",
+      "find": "        for (std::size_t i = 0; i < of.size(); ++i) {\n            if (dropped[i]) net.rejects.push_back(NetReject{of[i], dropped[i]->first, dropped[i]->second});\n        }\n",
+      "replace": "        for (std::size_t i = 0; i < of.size(); ++i) {\n            if (dropped[i]) net.rejects.push_back(NetReject{of[i], dropped[i]->first, dropped[i]->second});\n        }\n        if (std::any_of(dropped.begin(), dropped.end(), [](const Dropped& v) { return v.has_value(); })) return net;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ player\\-7:\\ 8\\ spawns\\ with\\ Body\\ 80"
     },
     {
       "id": "sr-dropped-cells-added",
-      "what": "F-13: an alive id's dropped record still goes to step 5a and OnAdd (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune step 3, subsumption: merged in sr-dropped-onadd-only [F-13: an alive id's dropped record runs OnAdd (no initial value) (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)])",
+      "what": "F-13: an alive id's dropped record still goes to step 5a and OnAdd (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune step 3, subsumption: merged in sr-dropped-onadd-only [F-13: an alive id's dropped record runs OnAdd (no initial value) (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)]) (find rewritten by v8-arch-gyo2-kernel-net-result: every dropped record now passes one line, whatever the reason; merged in sr-same-emitter-cells-added, sr-two-emitters-cells-added, sr-range-cells-added, sr-cross-phase-cells-added (one line each before))",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                            dropped[c - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});",
-      "replace": "                            dropped[c - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});\n                            for (Detail::BundleValue& part : spawns[c]->bundle) added.push_back(NewCell{spawns[c]->entity, part.component});",
+      "find": "        for (const NetReject& dropped : net.rejects) reject(*dropped.record, dropped.reason, dropped.other);\n",
+      "replace": "        for (const NetReject& dropped : net.rejects) reject(*dropped.record, dropped.reason, dropped.other);\n        for (const NetReject& dropped : net.rejects) for (const Detail::BundleValue& part : dropped.record->bundle) added.push_back(NewCell{dropped.record->entity, part.component});\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
-      "expect": "(?=[\\s\\S]*(?:J\\-55\\ player\\-7:\\ 7\\ has\\ no\\ initial\\ value))[\\s\\S]*(?:J\\-55\\ player\\-7:\\ OnAdd\\ for\\ 8\\ and\\ 9\\ only)"
-    },
-    {
-      "id": "sr-same-emitter-cells-added",
-      "what": "F-13: one emitter's later record still goes to step 5a and OnAdd (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
-      "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                        dropped[candidates[k] - first].emplace(SpawnRejectReason::IdSpawnedTwice, head.emitter);",
-      "replace": "                        dropped[candidates[k] - first].emplace(SpawnRejectReason::IdSpawnedTwice, head.emitter);\n                        for (Detail::BundleValue& part : spawns[candidates[k]]->bundle) added.push_back(NewCell{spawns[candidates[k]]->entity, part.component});",
-      "target": "gyo_kernel_tests",
-      "cases": "J-55:*",
-      "expect": "J\\-55\\ no\\-onadd\\ same\\-emitter:\\ OnAdd\\ for\\ 9\\ once"
-    },
-    {
-      "id": "sr-two-emitters-cells-added",
-      "what": "F-13: two emitters' dropped records still go to step 5a and OnAdd (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
-      "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                        dropped[c - first].emplace(SpawnRejectReason::IdSpawnedTwice, other);",
-      "replace": "                        dropped[c - first].emplace(SpawnRejectReason::IdSpawnedTwice, other);\n                        for (Detail::BundleValue& part : spawns[c]->bundle) added.push_back(NewCell{spawns[c]->entity, part.component});",
-      "target": "gyo_kernel_tests",
-      "cases": "J-55:*",
-      "expect": "J\\-55\\ no\\-onadd\\ two\\-emitters:\\ OnAdd\\ for\\ 5\\ only"
-    },
-    {
-      "id": "sr-range-cells-added",
-      "what": "F-13: a record in the allotter range still goes to step 5a and OnAdd (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
-      "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                    dropped[i - first].emplace(SpawnRejectReason::IdInAllotterRange, std::string_view{});",
-      "replace": "                    dropped[i - first].emplace(SpawnRejectReason::IdInAllotterRange, std::string_view{});\n                    for (Detail::BundleValue& part : spawns[i]->bundle) added.push_back(NewCell{spawns[i]->entity, part.component});",
-      "target": "gyo_kernel_tests",
-      "cases": "J-55:*",
-      "expect": "J\\-55\\ no\\-onadd\\ range:\\ no\\ OnAdd"
-    },
-    {
-      "id": "sr-cross-phase-cells-added",
-      "what": "F-13: a record of an id step 0 spawned still goes to step 5a and OnAdd (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
-      "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                            dropped[c - first].emplace(SpawnRejectReason::IdSpawnedTwice, here->second);",
-      "replace": "                            dropped[c - first].emplace(SpawnRejectReason::IdSpawnedTwice, here->second);\n                            for (Detail::BundleValue& part : spawns[c]->bundle) added.push_back(NewCell{spawns[c]->entity, part.component});",
-      "target": "gyo_kernel_tests",
-      "cases": "J-55:*",
-      "expect": "J\\-55\\ no\\-onadd\\ cross\\-phase:\\ OnAdd\\ for\\ 11\\ once"
+      "expect": "(?=[\\s\\S]*J\\-55\\ player\\-7:\\ 7\\ has\\ no\\ initial\\ value)(?=[\\s\\S]*J\\-55\\ player\\-7:\\ OnAdd\\ for\\ 8\\ and\\ 9\\ only)(?=[\\s\\S]*J\\-55\\ no\\-onadd\\ same\\-emitter:\\ OnAdd\\ for\\ 9\\ once)(?=[\\s\\S]*J\\-55\\ no\\-onadd\\ two\\-emitters:\\ OnAdd\\ for\\ 5\\ only)(?=[\\s\\S]*J\\-55\\ no\\-onadd\\ range:\\ no\\ OnAdd)[\\s\\S]*J\\-55\\ no\\-onadd\\ cross\\-phase:\\ OnAdd\\ for\\ 11\\ once"
     },
     {
       "id": "sr-dropped-made-alive",
-      "what": "F-13: a dropped spawn's id still becomes alive (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in sr-j8-allots-later: the same find and replace, so their cases and assertions now run here; every listed message must appear) (v8-arch-gyo2-mutation-prune step 3, subsumption: merged in sr-range-removed [F-13: no range check (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in sr-range-removed-respawn, sr-range-removed-insert: the same find and replace, so their cases and assertions now run here; every listed message must appear)])",
+      "what": "F-13: a dropped spawn's id still becomes alive (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in sr-j8-allots-later: the same find and replace, so their cases and assertions now run here; every listed message must appear) (v8-arch-gyo2-mutation-prune step 3, subsumption: merged in sr-range-removed [F-13: no range check (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in sr-range-removed-respawn, sr-range-removed-insert: the same find and replace, so their cases and assertions now run here; every listed message must appear)]) (v8-arch-gyo2-kernel-net-result: the insert into the dropped id is judged by the walk before step 4, so this edit no longer reaches it; J-55 range-insert moved to net-dropped-spawn-begins-identity)",
       "file": "engine/ecs/kernel/src/World.cpp",
       "find": "            rejected.otherEmitter = std::string(other);\n            RecordRejectedSpawn(std::move(rejected));",
       "replace": "            rejected.otherEmitter = std::string(other);\n            RecordRejectedSpawn(std::move(rejected));\n            MakeAlive(spawn.entity);",
       "target": "gyo_kernel_tests",
-      "cases": "J-8:*,J-55: the allotter's range: despawn then spawn*,J-55: the allotter's range: an insert*",
-      "expect": "(?=[\\s\\S]*(?:(?=[\\s\\S]*J\\-8:\\ a\\ SpawnWithId\\ into\\ the\\ allotter\\ range\\ does\\ not\\ spawn)[\\s\\S]*J\\-8:\\ the\\ allotter\\ later\\ allots\\ 149,\\ 150\\ and\\ 151))[\\s\\S]*(?:(?=[\\s\\S]*J\\-8:\\ a\\ SpawnWithId\\ into\\ the\\ allotter\\ range\\ does\\ not\\ spawn)(?=[\\s\\S]*J\\-55\\ range\\-respawn:\\ 150\\ is\\ gone)[\\s\\S]*J\\-55\\ range\\-insert:\\ the\\ insert\\ is\\ dropped\\ and\\ counted)"
+      "cases": "J-8:*,J-55: the allotter's range: despawn then spawn*",
+      "expect": "(?=[\\s\\S]*J\\-8:\\ a\\ SpawnWithId\\ into\\ the\\ allotter\\ range\\ does\\ not\\ spawn)(?=[\\s\\S]*J\\-8:\\ the\\ allotter\\ later\\ allots\\ 149,\\ 150\\ and\\ 151)[\\s\\S]*J\\-55\\ range\\-respawn:\\ 150\\ is\\ gone"
     },
     {
       "id": "sr-assert-alive",
-      "what": "F-13: back to the GYO_ASSERT on an alive id (replaces we-adv-spawn-alive-assert-removed, whose find was that assert) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: back to the GYO_ASSERT on an alive id (replaces we-adv-spawn-alive-assert-removed, whose find was that assert) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: an alive id is judged by the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                            dropped[c - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});",
-      "replace": "                            GYO_ASSERT(false && \"alive, not despawned\");",
+      "find": "                    dropped[i].emplace(here ? SpawnRejectReason::IdSpawnedTwice : SpawnRejectReason::IdAlive,\n                                       here.value_or(std::string_view{}));\n",
+      "replace": "                    GYO_ASSERT(false && \"alive, not despawned\");\n                    static_cast<void>(here);\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "GYO_ASSERT\\ failed:\\ false\\ \\&\\&\\ \"alive,\\ not\\ despawned\"[\\s\\S]*TEST\\ CASE:\\ \\ J\\-55:\\ an\\ alive\\ id"
     },
     {
       "id": "sr-assert-range",
-      "what": "F-13: back to the GYO_ASSERT on an id of the allotter range (replaces we-adv-spawnwithid-allotter-range-assert-removed) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: back to the GYO_ASSERT on an id of the allotter range (replaces we-adv-spawnwithid-allotter-range-assert-removed) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the range is judged before the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                    dropped[i - first].emplace(SpawnRejectReason::IdInAllotterRange, std::string_view{});",
-      "replace": "                    GYO_ASSERT(false && \"in the allotter range\");",
+      "find": "                dropped[i].emplace(SpawnRejectReason::IdInAllotterRange, std::string_view{});\n",
+      "replace": "                GYO_ASSERT(false && \"in the allotter range\");\n",
       "target": "gyo_kernel_tests",
       "cases": "J-8:*",
       "expect": "GYO_ASSERT\\ failed:\\ false\\ \\&\\&\\ \"in\\ the\\ allotter\\ range\"[\\s\\S]*TEST\\ CASE:\\ \\ J\\-8:"
     },
     {
       "id": "sr-reason-alive-as-twice",
-      "what": "F-13: an alive id reported as spawned twice (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in sr-j32-reason: the same find and replace, so their cases and assertions now run here; every listed message must appear)",
+      "what": "F-13: an alive id reported as spawned twice (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in sr-j32-reason: the same find and replace, so their cases and assertions now run here; every listed message must appear) (find rewritten by v8-arch-gyo2-kernel-net-result: an alive id is judged by the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                            dropped[c - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});",
-      "replace": "                            dropped[c - first].emplace(SpawnRejectReason::IdSpawnedTwice, std::string_view{});",
+      "find": "                    dropped[i].emplace(here ? SpawnRejectReason::IdSpawnedTwice : SpawnRejectReason::IdAlive,\n                                       here.value_or(std::string_view{}));\n",
+      "replace": "                    dropped[i].emplace(SpawnRejectReason::IdSpawnedTwice,\n                                       here.value_or(std::string_view{}));\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*,J-32:*",
       "expect": "(?=[\\s\\S]*J\\-55\\ player\\-7:\\ reason\\ IdAlive)[\\s\\S]*J\\-32:\\ the\\ reason\\ is\\ IdAlive"
     },
     {
       "id": "sr-alive-second-as-twice",
-      "what": "F-13: the second record of an alive id reported as spawned twice (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: the second record of an alive id reported as spawned twice (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: an alive id is judged by the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                            dropped[c - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});",
-      "replace": "                            dropped[c - first].emplace(c == candidates.front() ? SpawnRejectReason::IdAlive : SpawnRejectReason::IdSpawnedTwice, std::string_view{});",
+      "find": "                    dropped[i].emplace(here ? SpawnRejectReason::IdSpawnedTwice : SpawnRejectReason::IdAlive,\n                                       here.value_or(std::string_view{}));\n",
+      "replace": "                    dropped[i].emplace(here || std::any_of(dropped.begin(), dropped.begin() + static_cast<std::ptrdiff_t>(i), [](const Dropped& v) { return v.has_value(); }) ? SpawnRejectReason::IdSpawnedTwice : SpawnRejectReason::IdAlive,\n                                       here.value_or(std::string_view{}));\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ alive\\-twice:\\ both\\ IdAlive"
     },
     {
       "id": "sr-reason-twice-as-alive",
-      "what": "F-13: a second record of one emitter reported as alive (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: a second record of one emitter reported as alive (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: one emitter's later record is judged by the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                        dropped[candidates[k] - first].emplace(SpawnRejectReason::IdSpawnedTwice, head.emitter);",
-      "replace": "                        dropped[candidates[k] - first].emplace(SpawnRejectReason::IdAlive, head.emitter);",
+      "find": "                    dropped[i].emplace(SpawnRejectReason::IdSpawnedTwice, spawn->emitter);\n",
+      "replace": "                    dropped[i].emplace(SpawnRejectReason::IdAlive, spawn->emitter);\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ one\\-call\\-twice:\\ reason\\ IdSpawnedTwice"
     },
     {
       "id": "sr-reason-range-as-alive",
-      "what": "F-13: an id of the allotter range reported as alive (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in sr-j8-reason: the same find and replace, so their cases and assertions now run here; every listed message must appear)",
+      "what": "F-13: an id of the allotter range reported as alive (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in sr-j8-reason: the same find and replace, so their cases and assertions now run here; every listed message must appear) (find rewritten by v8-arch-gyo2-kernel-net-result: the range is judged before the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                    dropped[i - first].emplace(SpawnRejectReason::IdInAllotterRange, std::string_view{});",
-      "replace": "                    dropped[i - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});",
+      "find": "                dropped[i].emplace(SpawnRejectReason::IdInAllotterRange, std::string_view{});\n",
+      "replace": "                dropped[i].emplace(SpawnRejectReason::IdAlive, std::string_view{});\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*,J-8:*",
       "expect": "(?=[\\s\\S]*J\\-55\\ range\\-first:\\ reason\\ IdInAllotterRange)[\\s\\S]*J\\-8:\\ the\\ reason\\ is\\ IdInAllotterRange"
     },
     {
       "id": "sr-range-after-alive",
-      "what": "F-13: the range is checked after alive (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: the range is checked after alive (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the range is judged before the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                if (spawns[i]->withId && !spawns[i]->restore && data_->allotter &&\n                    data_->allotterOps.owns(*resources_[*data_->allotter], id)) {",
-      "replace": "                if (spawns[i]->withId && data_->allotter && data_->allotterOps.owns(*resources_[*data_->allotter], id) &&\n                    !std::binary_search(entities_.begin(), entities_.end(), id)) {",
+      "find": "            if (world.inAllotterRange(*of[i])) {\n",
+      "replace": "            if (world.inAllotterRange(*of[i]) && !world.aliveNow(id)) {\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ range\\-first:\\ reason\\ IdInAllotterRange"
     },
     {
       "id": "sr-range-after-twice",
-      "what": "F-13: the range is checked only for an id recorded once (after spawned twice) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: the range is checked only for an id recorded once (after spawned twice) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the range is judged before the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                if (spawns[i]->withId && !spawns[i]->restore && data_->allotter &&\n                    data_->allotterOps.owns(*resources_[*data_->allotter], id)) {",
-      "replace": "                if (spawns[i]->withId && data_->allotter && data_->allotterOps.owns(*resources_[*data_->allotter], id) && end - first == 1) {",
+      "find": "            if (world.inAllotterRange(*of[i])) {\n",
+      "replace": "            if (world.inAllotterRange(*of[i]) && std::count_if(of.begin(), of.end(), [](const Record* s) { return s->kind == RecordKind::Spawn; }) == 1) {\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ range\\-before\\-twice:\\ 100\\ has\\ the\\ allotter's\\ spawn"
     },
     {
       "id": "sr-range-on-spawn",
-      "what": "F-13: the range check applies to Spawn (the allotter's own ids) too (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: the range check applies to Spawn (the allotter's own ids) too (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the allotter range is read through the walk's view)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                if (spawns[i]->withId && !spawns[i]->restore && data_->allotter &&\n                    data_->allotterOps.owns(*resources_[*data_->allotter], id)) {",
-      "replace": "                if (data_->allotter && data_->allotterOps.owns(*resources_[*data_->allotter], id)) {",
+      "find": "            return r.withId && !r.restore && data_->allotter &&\n",
+      "replace": "            return data_->allotter &&\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ range\\-spawn:\\ 100\\ and\\ 101\\ spawn"
@@ -2939,20 +2899,20 @@
     },
     {
       "id": "sr-range-recorded-first",
-      "what": "F-13: a record in the allotter range is recorded before the id's other records (not in key order) (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: a record in the allotter range is recorded before the id's other records (not in key order) (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the walk lists the dropped records of an id after it)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                    dropped[i - first].emplace(SpawnRejectReason::IdInAllotterRange, std::string_view{});",
-      "replace": "                    reject(*spawns[i], SpawnRejectReason::IdInAllotterRange, {});",
+      "find": "        for (std::size_t i = 0; i < of.size(); ++i) {\n            if (dropped[i]) net.rejects.push_back(NetReject{of[i], dropped[i]->first, dropped[i]->second});\n        }\n",
+      "replace": "        for (std::size_t i = 0; i < of.size(); ++i) {\n            if (dropped[i] && dropped[i]->first == SpawnRejectReason::IdInAllotterRange) net.rejects.push_back(NetReject{of[i], dropped[i]->first, dropped[i]->second});\n        }\n        for (std::size_t i = 0; i < of.size(); ++i) {\n            if (dropped[i] && dropped[i]->first != SpawnRejectReason::IdInAllotterRange) net.rejects.push_back(NetReject{of[i], dropped[i]->first, dropped[i]->second});\n        }\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ order\\-in\\-one\\-id:\\ the\\ records\\ are\\ in\\ \\(id,\\ planPos,\\ recSeq\\)\\ order"
     },
     {
       "id": "sr-alive-before-despawn",
-      "what": "F-13: alive judged before this phase's despawns (an id despawned in the phase counts as alive) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: alive judged before this phase's despawns (an id despawned in the phase counts as alive) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: an alive id is judged by the walk: alive when the walk reaches the record)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                if (std::binary_search(entities_.begin(), entities_.end(), id)) {",
-      "replace": "                if (std::binary_search(entities_.begin(), entities_.end(), id) ||\n                    std::any_of(records.begin(), records.end(), [&](const Record& d) { return d.kind == RecordKind::Despawn && d.entity == id; })) {",
+      "find": "                } else if (who == Who::Before) {\n",
+      "replace": "                } else if (who == Who::Before || world.aliveAtStart(id)) {\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ rejoin:\\ the\\ new\\ 7\\ lives"
@@ -2969,140 +2929,120 @@
     },
     {
       "id": "sr-dropped-counts-as-spawned",
-      "what": "F-13: a record dropped as alive is listed as spawned at this sync point (declared 「被丟的那筆算進生成過」) (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: a record dropped as alive is listed as spawned at this sync point (declared 「被丟的那筆算進生成過」) (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the spawns listed at this sync point are those step 4 makes)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                            dropped[c - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});",
-      "replace": "                            dropped[c - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});\n                            if (c == candidates.front() && !spawnedAtThisSyncPoint) spawnedHere.insert(here, {id, spawns[c]->emitter});",
+      "find": "        for (const NetReject& dropped : net.rejects) reject(*dropped.record, dropped.reason, dropped.other);\n",
+      "replace": "        for (const NetReject& dropped : net.rejects) reject(*dropped.record, dropped.reason, dropped.other);\n        for (const NetReject& dropped : net.rejects) if (dropped.reason == SpawnRejectReason::IdAlive) { const auto here = spawnedAt(dropped.record->entity); if (here == spawnedHere.end() || here->first != dropped.record->entity) spawnedHere.insert(here, {dropped.record->entity, dropped.record->emitter}); }\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ dropped\\-not\\-spawned:\\ both\\ IdAlive,\\ the\\ window's\\ names\\ no\\ other\\ emitter"
     },
     {
       "id": "sr-spawned-here-no-id-match",
-      "what": "F-13: the spawned-at-this-sync-point lookup does not compare the id (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: the spawned-at-this-sync-point lookup does not compare the id (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the lookup is the walk's view)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                const bool spawnedAtThisSyncPoint = here != spawnedHere.end() && here->first == id;",
-      "replace": "                const bool spawnedAtThisSyncPoint = here != spawnedHere.end();",
+      "find": "            if (here == spawnedHere.end() || here->first != id) return std::nullopt;\n",
+      "replace": "            if (here == spawnedHere.end()) return std::nullopt;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ smaller\\-alive\\-id:\\ 7\\ is\\ IdAlive\\ with\\ no\\ other\\ emitter"
     },
     {
       "id": "sr-cross-phase-as-alive",
-      "what": "F-13: an id spawned by step 0 and again by the window is reported as alive (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: an id spawned by step 0 and again by the window is reported as alive (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the spawns listed at this sync point are those step 4 makes)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                    if (!spawnedAtThisSyncPoint) spawnedHere.insert(here, {id, head.emitter});",
-      "replace": "                    (void)here;",
+      "find": "                spawnedHere.insert(here, {spawn.entity, spawn.emitter});\n",
+      "replace": "                static_cast<void>(here);\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ cross\\-phase:\\ reason\\ IdSpawnedTwice"
     },
     {
       "id": "sr-cross-phase-not-alive",
-      "what": "F-13: an id spawned by step 0 is dropped even when the window despawned it first (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: an id spawned by step 0 is dropped even when the window despawned it first (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: an alive id is judged by the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                if (std::binary_search(entities_.begin(), entities_.end(), id)) {",
-      "replace": "                if (spawnedAtThisSyncPoint || std::binary_search(entities_.begin(), entities_.end(), id)) {",
+      "find": "                } else if (who == Who::Before) {\n",
+      "replace": "                } else if (who == Who::Before || world.spawnedHere(id)) {\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ cross\\-phase\\-respawn:\\ 11\\ has\\ the\\ window's\\ value"
     },
     {
-      "id": "sr-key-no-recseq",
-      "what": "F-6: the spawn key misses recSeq (caught by the adjacent-key assert) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
-      "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        auto spawnKey = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, r->recSeq); };",
-      "replace": "        auto spawnKey = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, std::uint32_t{0}); };",
-      "target": "gyo_kernel_tests",
-      "cases": "J-55: one emitter*",
-      "expect": "GYO_ASSERT\\ failed:\\ spawnKey"
-    },
-    {
       "id": "sr-key-id-only",
-      "what": "F-6: the spawn key is the id alone, the old sort (caught by the adjacent-key assert) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-6: the spawn key is the id alone, the old sort (caught by the adjacent-key assert) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: one key for every record of an entity)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        auto spawnKey = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, r->recSeq); };",
-      "replace": "        auto spawnKey = [](const Record* r) { return std::make_tuple(r->entity, std::uint32_t{0}, std::uint32_t{0}); };",
+      "find": "    auto key = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, r->recSeq); };\n",
+      "replace": "    auto key = [](const Record* r) { return std::make_tuple(r->entity, std::uint32_t{0}, std::uint32_t{0}); };\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55: two emitters*",
-      "expect": "GYO_ASSERT\\ failed:\\ spawnKey"
-    },
-    {
-      "id": "sr-key-recseq-first",
-      "what": "F-6: recSeq before planPos in the spawn key (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
-      "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        auto spawnKey = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, r->recSeq); };",
-      "replace": "        auto spawnKey = [](const Record* r) { return std::make_tuple(r->entity, r->recSeq, r->planPos); };",
-      "target": "gyo_kernel_tests",
-      "cases": "J-55:*",
-      "expect": "J\\-55\\ two\\-emitters:\\ records\\ in\\ Plan\\ order,\\ each\\ names\\ the\\ other"
+      "expect": "GYO_ASSERT failed: key\\(walk\\[i \\- 1\\]\\) != key\\(walk\\[i\\]\\)"
     },
     {
       "id": "sr-key-no-recseq-no-assert",
-      "what": "F-6: the spawn key misses recSeq and the adjacent-key assert is gone (only the unspecified order of std::sort for equal keys can show it; run on macOS libc++ only) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-6: the spawn key misses recSeq and the adjacent-key assert is gone (only the unspecified order of std::sort for equal keys can show it; run on macOS libc++ only) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: one key for every record of an entity)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        auto spawnKey = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, r->recSeq); };\n        std::sort(spawns.begin(), spawns.end(),\n                  [&](const Record* a, const Record* b) { return spawnKey(a) < spawnKey(b); });\n        for (std::size_t i = 1; i < spawns.size(); ++i) {\n            GYO_ASSERT(spawnKey(spawns[i - 1]) != spawnKey(spawns[i]));  // the key is unique in a phase (F.1)\n        }",
-      "replace": "        auto spawnKey = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, std::uint32_t{0}); };\n        std::sort(spawns.begin(), spawns.end(),\n                  [&](const Record* a, const Record* b) { return spawnKey(a) < spawnKey(b); });",
+      "find": "    auto key = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, r->recSeq); };\n    std::sort(walk.begin(), walk.end(), [&](const Record* a, const Record* b) { return key(a) < key(b); });\n    for (std::size_t i = 1; i < walk.size(); ++i) {\n        GYO_ASSERT(key(walk[i - 1]) != key(walk[i]));  // the key is unique in an application (F.1)\n    }\n",
+      "replace": "    auto key = [](const Record* r) { return std::make_tuple(r->entity, r->planPos, std::uint32_t{0}); };\n    std::sort(walk.begin(), walk.end(), [&](const Record* a, const Record* b) { return key(a) < key(b); });\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55: many*",
       "expect": "J\\-55\\ many:\\ every\\ id\\ keeps\\ its\\ first\\ record"
     },
     {
       "id": "sr-keep-last",
-      "what": "F-13: one emitter's records of one id keep the last (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: one emitter's records of one id keep the last (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: one emitter's later record is judged by the walk; merged in sr-both-applied, the same edit now (the later spawn replaces the earlier))",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                    accepted.push_back(spawns[candidates.front()]);",
-      "replace": "                    accepted.push_back(spawns[candidates.back()]);",
+      "find": "                    dropped[i].emplace(SpawnRejectReason::IdSpawnedTwice, spawn->emitter);\n",
+      "replace": "                    spawn = &r;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ one\\-call\\-twice:\\ 9\\ keeps\\ the\\ first\\ value"
     },
     {
       "id": "sr-one-emitter-all-dropped",
-      "what": "F-13: one emitter's repeated records of one id are all dropped (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: one emitter's repeated records of one id are all dropped (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: one emitter's later record is judged by the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                                       [&](std::size_t c) { return spawns[c]->emitterKey == head.emitterKey; })) {",
-      "replace": "                                       [&](std::size_t c) { return spawns[c]->emitterKey == head.emitterKey; }) && candidates.size() == 1) {",
+      "find": "                    dropped[i].emplace(SpawnRejectReason::IdSpawnedTwice, spawn->emitter);\n",
+      "replace": "                    dropped[i].emplace(SpawnRejectReason::IdSpawnedTwice, spawn->emitter);\n                    who = Who::Nobody;\n                    spawn = nullptr;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ one\\-call\\-twice:\\ 9\\ keeps\\ the\\ first\\ value"
     },
     {
       "id": "sr-two-emitters-keep-first",
-      "what": "F-13: two emitters' records of one id keep the first (registration order decides) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: two emitters' records of one id keep the first (registration order decides) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the emitters are counted before the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                                       [&](std::size_t c) { return spawns[c]->emitterKey == head.emitterKey; })) {",
-      "replace": "                                       [&](std::size_t) { return true; })) {",
+      "find": "        const bool emitters = std::any_of(candidates.begin(), candidates.end(), [&](std::size_t c) {\n            return of[c]->emitterKey != of[candidates.front()]->emitterKey;\n",
+      "replace": "        const bool emitters = std::any_of(candidates.begin(), candidates.end(), [&](std::size_t c) {\n            static_cast<void>(c);\n            return false;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ registration\\-order\\-alone:\\ the\\ World\\ is\\ the\\ same\\ in\\ both\\ orders"
     },
     {
       "id": "sr-one-emitter-first-two-only",
-      "what": "F-13: one emitter judged from the first two records only (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: one emitter judged from the first two records only (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the emitters are counted before the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                } else if (std::all_of(candidates.begin(), candidates.end(),",
-      "replace": "                } else if (std::all_of(candidates.begin(), candidates.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(candidates.size(), 2)),",
+      "find": "        const bool emitters = std::any_of(candidates.begin(), candidates.end(), [&](std::size_t c) {\n            return of[c]->emitterKey != of[candidates.front()]->emitterKey;\n",
+      "replace": "        const bool emitters = std::any_of(candidates.begin(), candidates.begin() + static_cast<std::ptrdiff_t>(std::min<std::size_t>(candidates.size(), 2)), [&](std::size_t c) {\n            return of[c]->emitterKey != of[candidates.front()]->emitterKey;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ three\\-records:\\ 9\\ is\\ not\\ spawned\\ \\(the\\ System\\ with\\ two\\ records\\ first\\)"
     },
     {
       "id": "sr-one-emitter-head-tail-only",
-      "what": "F-13: one emitter judged from the first and last records only (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: one emitter judged from the first and last records only (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: the emitters are counted before the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                                       [&](std::size_t c) { return spawns[c]->emitterKey == head.emitterKey; })) {",
-      "replace": "                                       [&](std::size_t) { return spawns[candidates.back()]->emitterKey == head.emitterKey; })) {",
+      "find": "        const bool emitters = std::any_of(candidates.begin(), candidates.end(), [&](std::size_t c) {\n            return of[c]->emitterKey != of[candidates.front()]->emitterKey;\n",
+      "replace": "        const bool emitters = std::any_of(candidates.begin(), candidates.end(), [&](std::size_t c) {\n            static_cast<void>(c);\n            return of[candidates.back()]->emitterKey != of[candidates.front()]->emitterKey;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ hooks\\-a\\-b\\-a:\\ 30\\ is\\ not\\ spawned"
     },
     {
       "id": "sr-emitter-by-name",
-      "what": "F-13: one emitter judged by name (two hooks of one name count as one) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune step 3, subsumption: merged in sr-emitter-by-planpos [F-13: one emitter judged by planPos (every hook of a sync point counts as one) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)])",
+      "what": "F-13: one emitter judged by name (two hooks of one name count as one) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune step 3, subsumption: merged in sr-emitter-by-planpos [F-13: one emitter judged by planPos (every hook of a sync point counts as one) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)]) (find rewritten by v8-arch-gyo2-kernel-net-result: the emitters are counted before the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                                       [&](std::size_t c) { return spawns[c]->emitterKey == head.emitterKey; })) {",
-      "replace": "                                       [&](std::size_t c) { return spawns[c]->emitter == head.emitter; })) {",
+      "find": "        const bool emitters = std::any_of(candidates.begin(), candidates.end(), [&](std::size_t c) {\n            return of[c]->emitterKey != of[candidates.front()]->emitterKey;\n",
+      "replace": "        const bool emitters = std::any_of(candidates.begin(), candidates.end(), [&](std::size_t c) {\n            return of[c]->emitter != of[candidates.front()]->emitter;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ two\\-hooks:\\ 30\\ is\\ not\\ spawned"
@@ -3116,16 +3056,6 @@
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ one\\-hook\\-twice:\\ 30\\ keeps\\ the\\ first\\ call's\\ value"
-    },
-    {
-      "id": "sr-both-applied",
-      "what": "F-13: every record of one emitter is applied (the later overwrites) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
-      "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                    accepted.push_back(spawns[candidates.front()]);",
-      "replace": "                    for (std::size_t c : candidates) accepted.push_back(spawns[c]);",
-      "target": "gyo_kernel_tests",
-      "cases": "J-55:*",
-      "expect": "J\\-55\\ one\\-call\\-twice:\\ 9\\ keeps\\ the\\ first\\ value"
     },
     {
       "id": "sr-emitter-hook-name-lost",
@@ -3269,10 +3199,10 @@
     },
     {
       "id": "sr-drop-is-err",
-      "what": "F-13: a dropped spawn ends the sync point with an Err (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (replace rewritten for v8-arch-gyo2-kernel-subtract-structure: the kernelError helper is gone)",
+      "what": "F-13: a dropped spawn ends the sync point with an Err (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (replace rewritten for v8-arch-gyo2-kernel-subtract-structure: the kernelError helper is gone) (find rewritten by v8-arch-gyo2-kernel-net-result: step 4 records the walk's dropped records)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                if (dropped[i - first]) reject(*spawns[i], dropped[i - first]->first, dropped[i - first]->second);",
-      "replace": "                if (dropped[i - first]) return Engine::Base::Err(KernelError(KernelErrorCode::StructureBroken, \"F-13\", \"dropped\"));",
+      "find": "        for (const NetReject& dropped : net.rejects) reject(*dropped.record, dropped.reason, dropped.other);\n",
+      "replace": "        if (!net.rejects.empty()) return Engine::Base::Err(KernelError(KernelErrorCode::StructureBroken, \"F-13\", \"dropped\"));\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ player\\-7:\\ Run\\ ok"
@@ -3299,43 +3229,43 @@
     },
     {
       "id": "sr-records-unsorted",
-      "what": "F-13: spawns ordered by (planPos, recSeq) without the id (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "F-13: spawns ordered by (planPos, recSeq) without the id (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: one sort for every record of an entity)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                  [&](const Record* a, const Record* b) { return spawnKey(a) < spawnKey(b); });\n        for (std::size_t i = 1; i < spawns.size(); ++i) {\n            GYO_ASSERT(spawnKey",
-      "replace": "                  [&](const Record* a, const Record* b) { return std::make_tuple(a->planPos, a->recSeq) < std::make_tuple(b->planPos, b->recSeq); });\n        for (std::size_t i = 1; i < spawns.size(); ++i) {\n            GYO_ASSERT(spawnKey",
+      "find": "    std::sort(walk.begin(), walk.end(), [&](const Record* a, const Record* b) { return key(a) < key(b); });\n",
+      "replace": "    std::sort(walk.begin(), walk.end(), [&](const Record* a, const Record* b) { return std::make_tuple(a->planPos, a->recSeq) < std::make_tuple(b->planPos, b->recSeq); });\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ order:\\ 7\\ before\\ 9"
     },
     {
       "id": "sr-same-call-inserts-dropped",
-      "what": "3.2: inserts of the call whose spawn was dropped are dropped too (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "3.2: inserts of the call whose spawn was dropped are dropped too (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: an insert's entity is judged by the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "            if (!std::binary_search(entities_.begin(), entities_.end(), winner.entity)) {",
-      "replace": "            if (!std::binary_search(entities_.begin(), entities_.end(), winner.entity) ||\n                std::any_of(records.begin(), records.end(), [&](const Record& s) { return s.kind == RecordKind::Spawn && s.entity == winner.entity && s.planPos == winner.planPos; })) {",
+      "find": "            case RecordKind::Insert:\n                if (who == Who::Nobody) {\n",
+      "replace": "            case RecordKind::Insert:\n                if (who == Who::Nobody || (who == Who::Before && std::any_of(of.begin(), of.end(), [&](const Record* s) { return s->kind == RecordKind::Spawn && s->planPos == r.planPos; }))) {\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ same\\-call:\\ the\\ insert\\ lands\\ on\\ the\\ alive\\ 7"
     },
     {
       "id": "sr-same-call-removes-dropped",
-      "what": "3.2: removes of an id the window spawns are skipped (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "3.2: removes of an id the window spawns are skipped (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: step 3 reads the net result's removes)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        for (const auto& [id, component] : removes) {\n            if (!columns_[component]->Contains(id)) continue;",
-      "replace": "        for (const auto& [id, component] : removes) {\n            if (!columns_[component]->Contains(id)) continue;\n            if (std::any_of(records.begin(), records.end(), [&, target = id](const Record& s) { return s.kind == RecordKind::Spawn && s.entity == target; })) continue;",
+      "find": "        for (const auto& [id, component] : net.removes) {\n",
+      "replace": "        for (const auto& [id, component] : net.removes) {\n            if (std::any_of(records.begin(), records.end(), [&, target = id](const Record& s) { return s.kind == RecordKind::Spawn && s.entity == target; })) continue;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ same\\-call:\\ the\\ remove\\ lands\\ on\\ the\\ alive\\ 7"
     },
     {
       "id": "sr-allotter-collision-asserts",
-      "what": "2.5: a Spawn (allotter) id that collides fails a GYO_ASSERT (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2)",
+      "what": "2.5: a Spawn (allotter) id that collides fails a GYO_ASSERT (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: an alive id is judged by the walk)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                            dropped[c - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});",
-      "replace": "                            GYO_ASSERT(spawns[c]->withId);\n                            dropped[c - first].emplace(SpawnRejectReason::IdAlive, std::string_view{});",
+      "find": "                    dropped[i].emplace(here ? SpawnRejectReason::IdSpawnedTwice : SpawnRejectReason::IdAlive,\n                                       here.value_or(std::string_view{}));\n",
+      "replace": "                    GYO_ASSERT(r.withId);\n                    dropped[i].emplace(here ? SpawnRejectReason::IdSpawnedTwice : SpawnRejectReason::IdAlive,\n                                       here.value_or(std::string_view{}));\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55: an allotter id*",
-      "expect": "GYO_ASSERT\\ failed:\\ spawns\\[c\\]\\->withId"
+      "expect": "GYO_ASSERT failed: r\\.withId"
     },
     {
       "id": "sr-static-assert-removed",
@@ -4008,12 +3938,12 @@
     },
     {
       "id": "ks-diks15-code-without-text",
-      "what": "DI-KS 15: a StartupCode loses its case in ToString, so the compiler refuses the switch (the -Wswitch / C4062 error pragma around ToString, ac55aa12) (v8-arch-gyo2-kernel-subtract-structure, segment 1, declaration section 6) (rewritten by v8-arch-gyo2-orchestration-skeleton (step 2 follow-up))",
+      "what": "DI-KS 15: a StartupCode loses its case in ToString, so the compiler refuses the switch (the -Wswitch / C4062 error pragma around ToString, ac55aa12) (v8-arch-gyo2-kernel-subtract-structure, segment 1, declaration section 6) (rewritten by v8-arch-gyo2-orchestration-skeleton (step 2 follow-up)) (v8-arch-gyo2-kernel-net-result, 後續小事 173: expect takes either quote, as gcc in a UTF-8 locale writes ‘DE5’)",
       "file": "engine/ecs/kernel/src/Registry.cpp",
       "find": "    case StartupCode::DE5: return \"D-E5\";\n",
       "replace": "",
       "target": "gyo_kernel_tests",
-      "expect": "enumeration value 'DE5' not handled in switch",
+      "expect": "enumeration value .DE5. not handled in switch",
       "expect_build_failure": true,
       "cases": "DI-KS 15:*"
     },
@@ -4588,10 +4518,10 @@
     },
     {
       "id": "ks-s5-reject-not-read",
-      "what": "S5: SpawnWithId does not say why a spawn was dropped (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6)",
+      "what": "S5: SpawnWithId does not say why a spawn was dropped (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6) (find rewritten by v8-arch-gyo2-kernel-net-result: the reason is read before the hook rounds (後續小事 266) into ApplyImmediateRecords' AfterChange)",
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "        outcome.rejected = buffer->entries.back().record.reason;",
-      "replace": "        static_cast<void>(buffer);",
+      "find": "    outcome.rejected = after.rejectedSpawn;\n",
+      "replace": "    static_cast<void>(after.rejectedSpawn);\n",
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 18: ExclusiveWorld::SpawnWithId spawns now; an id in the allotter range or alive is not spawned*",
       "expect": "\\[ks\\-s5\\-spawn\\-with\\-id\\]"
@@ -5138,13 +5068,13 @@
     },
     {
       "id": "ks-s8-sync-despawn-vs-zone-c-insert-dropped",
-      "what": "C3 (19.1) rewritten without the zone: a despawn is skipped when the same entity also gets an insert or a spawn with its id at that sync point (J-55: the despawn applies first). Only it catches the despawn order against the same entity's insert",
+      "what": "C3 (19.1) rewritten without the zone: a despawn is skipped when the same entity also gets an insert or a spawn with its id at that sync point (J-55: the despawn applies first). Only it catches the despawn order against the same entity's insert (v8-arch-gyo2-kernel-net-result: expect follows the same case: the walk still ends the old 60 at its Despawn record, so the new 60 is spawned over the old cells the skipped step 2 left, and the old Tag stays)",
       "file": "engine/ecs/kernel/src/World.cpp",
       "find": "            if (r.kind == RecordKind::Despawn) despawns.push_back(r.entity);",
       "replace": "            if (r.kind != RecordKind::Despawn) continue;\n            bool insertToo = false;\n            for (const Record& other : records) {\n                if (other.entity == r.entity && (other.kind == RecordKind::Insert || (other.kind == RecordKind::Spawn && other.withId))) insertToo = true;\n            }\n            if (insertToo) continue;\n            despawns.push_back(r.entity);",
       "target": "gyo_kernel_tests",
-      "cases": "J-55: a despawn and a spawn of one id: the despawn applies first*",
-      "expect": "rig->world\\(\\)\\.Get<CPos>\\(60\\) != nullptr"
+      "cases": "J-55: a despawn and a spawn of one id: recorded first by registration order*",
+      "expect": "rig\\->world\\(\\)\\.Get<Tag>\\(60\\)\\ ==\\ nullptr"
     },
     {
       "id": "ks-s9-same-filters-no-conflict",
@@ -6555,13 +6485,13 @@
     },
     {
       "id": "obs-unregistered-silent",
-      "what": "an observer of a type that is not a registered event is accepted (it would never run). The only mutant of R-E4 for observers",
+      "what": "an observer of a type that is not a registered event is accepted (it would never run). The only mutant of R-E4 for observers (v8-arch-gyo2-kernel-net-result, 後續小事 173: replace no longer reads a null entry, which crashed the mutant with SIGSEGV; an unregistered type is accepted with no id)",
       "guards": [
         "kernel DI-KS 10"
       ],
       "file": "engine/ecs/kernel/src/Registry.cpp",
       "find": "        if (entry == nullptr || entry->role != wanted) {",
-      "replace": "        if (false) {",
+      "replace": "        if (entry == nullptr) {\n        } else if (entry->role != wanted) {",
       "target": "gyo_kernel_tests",
       "cases": "J-59: observer startup errors*",
       "expect": "\\[obs\\-startup\\-unregistered\\]"
@@ -7297,13 +7227,13 @@
     },
     {
       "id": "ks-restore-range-checked",
-      "what": "a restored entity whose id is in the allotter's range is refused as IdInAllotterRange again (primitive 3: the id was this World's). Only it catches the restore exemption",
+      "what": "a restored entity whose id is in the allotter's range is refused as IdInAllotterRange again (primitive 3: the id was this World's). Only it catches the restore exemption (find rewritten by v8-arch-gyo2-kernel-net-result: the allotter range is read through the walk's view)",
       "guards": [
         "authority-rollback-declaration 2.1"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "spawns[i]->withId && !spawns[i]->restore && data_->allotter &&",
-      "replace": "spawns[i]->withId && data_->allotter &&",
+      "find": "            return r.withId && !r.restore && data_->allotter &&\n",
+      "replace": "            return r.withId && data_->allotter &&\n",
       "target": "gyo_kernel_tests",
       "cases": "restore: Restore puts*",
       "expect": "\\[ks\\-restore\\-revive\\]"
@@ -7838,13 +7768,13 @@
     },
     {
       "id": "kr-children-stamp-always",
-      "what": "the same parent again also marks the parent's Children changed. Only it catches Children's stamp moving without a change (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the same target again writes the new value (S2); replace follows)",
+      "what": "the same parent again also marks the parent's Children changed. Only it catches Children's stamp moving without a change (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the same target again writes the new value (S2); replace follows) (find rewritten by v8-arch-gyo2-kernel-net-result: step 5 reads one insert per cell, no group index)",
       "guards": [
         "kernel DI-KS 30"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                        winner.value->PutInto(sources, winner.entity, stamp);\n                        i = end;\n                        continue;",
-      "replace": "                        winner.value->PutInto(sources, winner.entity, stamp);\n                        if (const Detail::TargetCell touched = ops.cellOf(*columns_[kind->row->target], target); touched.list != nullptr) *touched.changed = stamp;\n                        i = end;\n                        continue;",
+      "find": "                        winner.value->PutInto(sources, winner.entity, stamp);\n                        continue;\n",
+      "replace": "                        winner.value->PutInto(sources, winner.entity, stamp);\n                        if (const Detail::TargetCell touched = ops.cellOf(*columns_[kind->row->target], target); touched.list != nullptr) *touched.changed = stamp;\n                        continue;\n",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-children\\-changed\\]"
@@ -8123,13 +8053,13 @@
     },
     {
       "id": "kr-immediate-counts-rounds",
-      "what": "an immediate insert of ChildOf reports false when its hook round records a ChildOf that does not hold. Only it catches counting the rounds (code review S-1) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: an immediate insert of any relationship's source)",
+      "what": "an immediate insert of ChildOf reports false when its hook round records a ChildOf that does not hold. Only it catches counting the rounds (code review S-1) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: an immediate insert of any relationship's source) (find rewritten by v8-arch-gyo2-kernel-net-result: the count after the change itself comes from ApplyImmediateRecords' AfterChange (後續小事 266))",
       "guards": [
         "kernel DI-KS 31"
       ],
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "    if (insertsSource && relationshipsAfter > relationshipsBefore) outcome.changed = false;",
-      "replace": "    if (insertsSource && world.rejectedRelationships_ > relationshipsBefore) outcome.changed = false;",
+      "find": "    if (insertsSource && after.rejectedRelationships > relationshipsBefore) outcome.changed = false;\n",
+      "replace": "    if (insertsSource && world.rejectedRelationships_ > relationshipsBefore) outcome.changed = false;\n",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-immediate\\-hook\\-reject\\]"
@@ -8150,14 +8080,14 @@
     },
     {
       "id": "kr-same-parent-rewired",
-      "what": "an insert of the same parent counts as a detach: in the phase the parent dies the child stays without a parent. Only it catches the same-parent rule (R-1, the user 2026-11-23) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the rewired sources are per relationship)",
+      "what": "an insert of the same parent counts as a detach: in the phase the parent dies the child stays without a parent. Only it catches the same-parent rule (R-1, the user 2026-11-23) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the rewired sources are per relationship) (v8-arch-gyo2-kernel-net-result, F-1 (HANDOFF v8-arch-gyo2-1213-498-f1-fix-in-card): find follows the net read of the cell)",
       "guards": [
         "kernel DI-KS 32",
         "kernel-relationship-merge-approval R-1"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                if (!sameTarget) kind->rewired.push_back(r.entity);",
-      "replace": "                (void)sameTarget;\n                kind->rewired.push_back(r.entity);",
+      "find": "            if (!sameTarget) kind.rewired.push_back(last.entity);",
+      "replace": "            (void)sameTarget;\n            kind.rewired.push_back(last.entity);",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-same\\-parent\\-then\\-despawn\\]"
@@ -9327,6 +9257,156 @@
       "target": "gyo_kernel_tests",
       "cases": "propagation: Add<T> does not propagate*",
       "expect": "\\[prop\\-lifecycle\\]"
+    },
+    {
+      "id": "net-cell-remove-first",
+      "what": "a cell's Remove does not void the Insert before it (back to removes before inserts: the Insert wins) (v8-arch-gyo2-kernel-net-result, declaration section 7.3)",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "net cells: insert then remove*",
+      "find": "                    cell.removed = true;\n                    cell.insert = nullptr;\n",
+      "replace": "                    cell.removed = true;\n",
+      "expect": "\\[net\\-c1\\-insert\\-remove\\-absent\\]"
+    },
+    {
+      "id": "net-replace-as-overwrite",
+      "what": "a Remove then an Insert of a cell the entity had is an overwrite (no OnRemove, no OnAdd) (v8-arch-gyo2-kernel-net-result, declaration section 7.3)",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "net cells: remove then insert*",
+      "find": "                if (cell.before && cell.removed) net.removes.emplace_back(id, component);\n",
+      "replace": "                if (cell.before && cell.removed && cell.insert == nullptr) net.removes.emplace_back(id, component);\n",
+      "expect": "\\[net\\-c3\\-remove\\-insert\\-replaces\\]"
+    },
+    {
+      "id": "net-ghost-spawned",
+      "what": "a Despawn of an identity spawned in the same application is ignored (the ghost is spawned and stays) (v8-arch-gyo2-kernel-net-result, declaration section 7.3)",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "net entities: the four orders*",
+      "find": "            case RecordKind::Despawn:\n                // E2: the identity's records not yet applied go with it; nothing when none is alive.\n                who = Who::Nobody;\n                spawn = nullptr;\n                cells.clear();\n",
+      "replace": "            case RecordKind::Despawn:\n                // E2: the identity's records not yet applied go with it; nothing when none is alive.\n                if (who == Who::Spawned) break;\n                who = Who::Nobody;\n                spawn = nullptr;\n                cells.clear();\n",
+      "expect": "\\[net\\-e3\\-new\\-spawn\\-despawn\\]"
+    },
+    {
+      "id": "net-despawn-keeps-cells",
+      "what": "a Despawn does not void the cell records before it (an Insert lands on the identity spawned after it) (v8-arch-gyo2-kernel-net-result, declaration section 7.3)",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "net entities: an insert before a despawn*",
+      "find": "            case RecordKind::Despawn:\n                // E2: the identity's records not yet applied go with it; nothing when none is alive.\n                who = Who::Nobody;\n                spawn = nullptr;\n                cells.clear();\n",
+      "replace": "            case RecordKind::Despawn:\n                // E2: the identity's records not yet applied go with it; nothing when none is alive.\n                who = Who::Nobody;\n                spawn = nullptr;\n",
+      "expect": "\\[net\\-e9\\-insert\\-despawn\\-spawn\\]"
+    },
+    {
+      "id": "net-n1-no-record",
+      "what": "a spawn into an alive id that a later Despawn ends leaves no record (the user's N1: it keeps IdAlive) (v8-arch-gyo2-kernel-net-result, declaration section 7.3)",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "net entities: the four orders*",
+      "find": "            if (dropped[i]) net.rejects.push_back(NetReject{of[i], dropped[i]->first, dropped[i]->second});\n",
+      "replace": "            if (dropped[i] && !(dropped[i]->first == SpawnRejectReason::IdAlive && who == Who::Nobody)) net.rejects.push_back(NetReject{of[i], dropped[i]->first, dropped[i]->second});\n",
+      "expect": "\\[net\\-e7\\-old\\-spawn\\-despawn\\-id\\-alive\\]"
+    },
+    {
+      "id": "net-dropped-counts-voided",
+      "what": "DroppedMissingEntity counts the inserts a Despawn voids too (declaration 5.7: only those that found no entity) (v8-arch-gyo2-kernel-net-result, declaration section 7.3)",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "net entities: an insert before a despawn*",
+      "find": "            case RecordKind::Despawn:\n                // E2: the identity's records not yet applied go with it; nothing when none is alive.\n                who = Who::Nobody;\n                spawn = nullptr;\n                cells.clear();\n",
+      "replace": "            case RecordKind::Despawn:\n                // E2: the identity's records not yet applied go with it; nothing when none is alive.\n                for (const auto& [component, cell] : cells) net.droppedMissingEntity += cell.insert != nullptr ? 1 : 0;\n                who = Who::Nobody;\n                spawn = nullptr;\n                cells.clear();\n",
+      "expect": "\\[net\\-e9\\-insert\\-despawn\\-spawn\\]"
+    },
+    {
+      "id": "net-linked-start-alive",
+      "what": "an entity despawned at step 2 only with its parent begins the walk as alive (its own spawn is dropped as IdAlive) (v8-arch-gyo2-kernel-net-result, declaration section 7.3)",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "net entities: a child despawned with its parent*",
+      "find": "            return std::binary_search(aliveBefore.begin(), aliveBefore.end(), id) &&\n                   (alive(id) || std::binary_search(despawns.begin(), despawns.end(), id));\n",
+      "replace": "            return std::binary_search(aliveBefore.begin(), aliveBefore.end(), id);\n",
+      "expect": "\\[net\\-e11\\-linked\\-despawn\\-respawn\\]"
+    },
+    {
+      "id": "net-taken-written",
+      "what": "a bundle cell whose last record is a Remove is written by the spawn anyway (v8-arch-gyo2-kernel-net-result, declaration section 7.3)",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "net cells: a spawn's bundle cell removed after it*",
+      "find": "                if (std::find(kept.taken.begin(), kept.taken.end(), part.component) != kept.taken.end()) continue;\n",
+      "replace": "",
+      "expect": "\\[net\\-c7\\-spawn\\-remove\\-bundle\\-cell\\]"
+    },
+    {
+      "id": "net-dropped-spawn-begins-identity",
+      "what": "a dropped spawn begins an identity in the walk (an insert into the id lands on it) (v8-arch-gyo2-kernel-net-result, declaration section 7.3; takes J-55 range-insert from sr-dropped-made-alive)",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "J-55: the allotter's range: an insert*",
+      "find": "                if (dropped[i]) break;\n",
+      "replace": "",
+      "expect": "J\\-55\\ range\\-insert:\\ the\\ insert\\ is\\ dropped\\ and\\ counted"
+    },
+    {
+      "id": "net-cell-before-always",
+      "what": "a cell of the entity before step 2 counts as present whether or not it was (the start of the five results) (v8-arch-gyo2-kernel-net-result, design review N-2)",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "net cells: insert then remove*",
+      "find": "                at->second.before = who == Who::Before\n                                        ? world.has(id, component)\n",
+      "replace": "                at->second.before = who == Who::Before\n                                        ? true\n",
+      "expect": "\\[net\\-c1\\-insert\\-remove\\-absent\\]"
+    },
+    {
+      "id": "net-dropped-missing-not-counted",
+      "what": "an insert that finds no entity when the walk reaches it is dropped without being counted (E4) (v8-arch-gyo2-kernel-net-result, design review N-2)",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "net entities: an insert before the spawn*",
+      "find": "                    ++net.droppedMissingEntity;  // E4\n",
+      "replace": "",
+      "expect": "\\[net\\-e10\\-insert\\-before\\-spawn\\]"
+    },
+    {
+      "id": "ks-s5-reject-read-after-rounds",
+      "what": "an immediate SpawnWithId reports the last RejectedSpawn after its hook rounds, not its own (後續小事 266, the reason read after the rounds) (v8-arch-gyo2-kernel-net-result, design review S-2)",
+      "file": "engine/ecs/kernel/src/Executor.cpp",
+      "target": "gyo_kernel_tests",
+      "cases": "DI-KS 18: ExclusiveWorld::SpawnWithId says why its own spawn*",
+      "find": "    outcome.rejected = after.rejectedSpawn;\n",
+      "replace": "    if (const auto* buffer = static_cast<const Detail::DiagnosticsBuffer<RejectedSpawn>*>(Detail::FindDiagnostics(world, KeyOf<RejectedSpawn>())); buffer != nullptr && !buffer->entries.empty()) outcome.rejected = buffer->entries.back().record.reason;\n",
+      "expect": "\\[ks\\-s5\\-spawn\\-outcome\\-own\\-change\\]"
+    },
+    {
+      "id": "kr-net-rewired-first-record",
+      "what": "Q3 reads the cell's first record, not its net: a new parent and back again rewires the child, so it outlives its parent (v8-arch-gyo2-kernel-net-result, F-1 (HANDOFF v8-arch-gyo2-1213-498-f1-fix-in-card))",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-relationship-declaration Q3",
+        "kernel DI-KS 9"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            const Record& last = *touches[end - 1].record;",
+      "replace": "            const Record& last = *touches[first].record;",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[kr\\-net\\-back\\-then\\-despawn\\]"
+    },
+    {
+      "id": "kr-net-replace-as-same",
+      "what": "only the cell's last record decides, a remove before the same parent ignored: the replacement counts as the same parent, so the child is despawned with it (v8-arch-gyo2-kernel-net-result, F-1 (HANDOFF v8-arch-gyo2-1213-498-f1-fix-in-card))",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-relationship-declaration Q3",
+        "kernel DI-KS 9"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            const bool sameTarget = !removed && now && kind.row->ops.targetIn(*last.value) == *now;",
+      "replace": "            const bool sameTarget = last.kind == RecordKind::Insert && now && kind.row->ops.targetIn(*last.value) == *now;",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[kr\\-net\\-replace\\-then\\-despawn\\]"
     }
   ]
 }
