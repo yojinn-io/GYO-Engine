@@ -1,6 +1,6 @@
 # 合併前核准：player bundle 單一出處＋測試台收成 `PlayedMatch`（`v8-arch-gyo2-player-bundle`）
 
-更新：2026-12-13。**狀態：等合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#503](https://github.com/yojinn-io/GYO-Engine/pull/503)（draft，base `gyo2`）。宣告：[player-bundle-declaration.zh-Hant.md](player-bundle-declaration.zh-Hant.md) 修訂 6（動工前核准的對象是修訂 5）。dev_log：[2026_12_13_gyo2_player_bundle.zh-Hant.md](../../../dev_logs/2026_12_13_gyo2_player_bundle.zh-Hant.md)。
+更新：2026-12-14。**狀態：等合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#503](https://github.com/yojinn-io/GYO-Engine/pull/503)（draft，base `gyo2`）。宣告：[player-bundle-declaration.zh-Hant.md](player-bundle-declaration.zh-Hant.md) 修訂 6（動工前核准的對象是修訂 5）。dev_log：[2026_12_13_gyo2_player_bundle.zh-Hant.md](../../../dev_logs/2026_12_13_gyo2_player_bundle.zh-Hant.md)。
 
 純重構，遊戲行為不變：protocol hash 不變（`9b164f167dd51f9c`），核心 PvP 的 `net` 行逐位元組相同，測試名與判定沒改。要你看的是第 2 節的出入、第 3 節「審查提出、我建議不改的」、第 4 節的待開卡清單。
 
@@ -72,5 +72,7 @@
 - **核心 PvP**（`compare.py`，B0 對 B3）：`--report --check` 的 protocol hash 不變；`net` 1852 行逐位元組相同；改變的只有腳本 `Lone` 建的 World 的 digest（玩家多了 `PickupRecord`、`Searching`、`Revealed`），遮掉後一般輸出與 `--report --check` 都逐位元組相同。
 - **突變範圍 A**（Linux 主機，`docker --context gyo-linux`，`container_run.py`，`02757ee7a`）：150／150 killed，survived 0，VALID（`player-bundle/summary.txt`）。seed 4 CPU／8 GiB，3 段各 2 CPU／4 GiB，g++-14；每條約 85 s。跑完已 `clean`，主機上沒有留下本卡的容器或 volume。
   - 跑的是 B2 的 head。B3 之後的改動是型別清單改成明寫（型別與順序相同）、改名、helper 移到父類、補 `.active = {}`，測試的邏輯與判定沒動，所以沒有重跑。
-- **L1**（run 49119903940，`e946dcad0`）：（待填）
+- **L1**：
+  - run 49119903940（`e946dcad0`）：windows-x64、macos-arm64 success；linux-x64 failure。測試全過，失敗在警告閘：GCC 14 的 `-Wmissing-field-initializers` 2 條，是兩處測試的 `PlayerStart` 初始化沒寫 `.active`。`c5c8617dc` 補上 `.active = {}`（值與預設相同）。
+  - run 49129404831（`c5c8617dc`）：linux-x64／windows-x64／macos-arm64 都 success，CI gate success。之後的 `833a51a6c` 只改 docs。
 - **審查報告**：`design-review.md`（Opus 5.5／high）、`pure-code-review.md`（Opus 5.5／high）。

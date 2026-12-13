@@ -150,3 +150,7 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-
 - 結果：150／150 killed，survived 0、wrong_failure 0、stale 0，VALID（`player-bundle/summary.txt`）。g++-14、cmake 3.31.6；每條約 85 s。
 - 跑完 `clean`，`docker ps -a`／`volume ls` 以 label 查過，沒有殘留。
 - 跑的是 B2 的 head（`02757ee7a`）。B3 與 L1 修正的改動不動測試的邏輯與判定（見〈B3〉末段），不重跑。
+
+### L1 第二次（run 49129404831，`c5c8617dc`）
+
+linux-x64／windows-x64／macos-arm64 都 success，CI gate success。合併前核准頁的〈驗證〉已填。
