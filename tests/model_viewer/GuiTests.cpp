@@ -196,3 +196,26 @@ TEST_CASE("A document whose model is not there opens and is drawn without a Prog
     CHECK(uiPasses == 1);
     CHECK(previewDraws == 0);
 }
+
+TEST_CASE("A dialog for a sound starts in the document's folder until a sound is chosen") {
+    const auto work = std::filesystem::path(GYO_MODEL_VIEWER_WORK) / "dialogs";
+    std::filesystem::create_directories(work);
+    const auto path = work / "a.model_events.json";
+    {
+        std::ofstream file(path, std::ios::binary);
+        file << "{\"schema\": \"gyo.model_events\", \"version\": 1, \"clips\": [], \"sounds\": {}}";
+        REQUIRE(file.good());
+    }
+    const std::u8string utf8 = path.generic_u8string();
+    auto product = Make(std::string(utf8.begin(), utf8.end()));
+    Frames(*product, 1);
+    const model_viewer::Viewer& viewer = ViewerIn(*product);
+    REQUIRE(viewer.DocumentPath() == std::string(utf8.begin(), utf8.end()));
+    const std::u8string folder = work.generic_u8string();
+    using model_viewer::DialogPurpose;
+    CHECK(model_viewer::gui::DialogFor(DialogPurpose::Sound, viewer, "").defaultLocation ==
+          std::string(folder.begin(), folder.end()));
+    CHECK(model_viewer::gui::DialogFor(DialogPurpose::Sound, viewer, "/s/e.wav").defaultLocation == "/s/e.wav");
+    CHECK(model_viewer::gui::DialogFor(DialogPurpose::SaveDocumentAs, viewer, "").defaultLocation ==
+          viewer.DocumentPath());
+}

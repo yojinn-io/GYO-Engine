@@ -5,7 +5,7 @@
 
 #include "FileAccess.hpp"
 
-#include "engine/os/Files.hpp"
+#include "engine/io/fs/NativeFileSystem.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -126,6 +126,13 @@ Result<void> Viewer::SaveDocumentAs(const std::string& given) {
     }
     auto path = AbsolutePath(given);
     if (!path) return Base::Err(std::move(path).error());
+    // Its own file, however it is named (engine/io compares the names as the OS resolves them): a save, so what changed
+    // on disk is not saved over.
+    if (!documentPath_.empty()) {
+        if (const auto own = GYO::Engine::IO::FS::IsNativePathWithin(*path, documentPath_); own && *own) {
+            return SaveDocument();
+        }
+    }
     return WriteDocument(std::move(path).value());
 }
 

@@ -289,6 +289,26 @@ TEST_CASE("A file changed by someone else is not saved over") {
     CHECK(ReadText(path).ends_with("}\n "));
 }
 
+TEST_CASE("Saving as the document's own file by any name is a save") {
+    const Folder folder = WithTriangle("stale_as");
+    Viewer viewer = MakeViewer();
+    REQUIRE(viewer.OpenModel(folder.model));
+    REQUIRE(viewer.AddEvent("step", 0.05));
+    const auto path = folder.root / "t.model_events.json";
+    REQUIRE(viewer.SaveDocumentAs(Utf8(path)));
+    WriteText(path, ReadText(path) + " ");
+    REQUIRE(viewer.RenameEvent(0, "other"));
+    // The same file by its own name and by another: what changed on disk is not saved over.
+    for (const auto& named : {path, folder.root / "models" / ".." / "t.model_events.json"}) {
+        auto saved = viewer.SaveDocumentAs(Utf8(named));
+        REQUIRE_FALSE(saved);
+        CHECK(saved.error().code == ErrorCode::ChangedOnDisk);
+        CHECK(ReadText(path).ends_with("}\n "));
+    }
+    // Another file is written as asked.
+    REQUIRE(viewer.SaveDocumentAs(Utf8(folder.root / "u.model_events.json")));
+}
+
 TEST_CASE("A document that does not open leaves the one before; a model that does not open leaves none") {
     const Folder folder = WithTriangle("keep");
     Viewer viewer = MakeViewer();

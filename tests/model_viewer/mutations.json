@@ -287,6 +287,32 @@
    "target": "gyo_model_viewer_tests",
    "cases": "*held absolute*",
    "expect": "is NOT correct"
+  },
+  {
+   "id": "tools-model-save-as-own-skips-check",
+   "what": "Saving as the document's own file writes over what changed on disk instead of saving (no ChangedOnDisk)",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "IsNativePathWithin(*path, documentPath_); own && *own) {",
+   "replace": "IsNativePathWithin(*path, documentPath_); own && false) {",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*own file by any name*",
+   "expect": "REQUIRE_FALSE\\( saved \\) is NOT correct"
+  },
+  {
+   "id": "tools-model-sound-dialog-at-document",
+   "what": "The sound dialog starts at the document file instead of its folder when no sound is chosen",
+   "guards": [
+    "tools-port-declaration 7.7.6 T3"
+   ],
+   "file": "tools/model_viewer/src/gui/ViewerWindow.cpp",
+   "find": "sound.empty() ? GYO::Engine::IO::Path::Parent(viewer.DocumentPath()) : sound",
+   "replace": "sound.empty() ? viewer.DocumentPath() : sound",
+   "target": "gyo_model_viewer_gui_tests",
+   "cases": "*sound starts in the document's folder*",
+   "expect": "is NOT correct"
   }
  ]
 }

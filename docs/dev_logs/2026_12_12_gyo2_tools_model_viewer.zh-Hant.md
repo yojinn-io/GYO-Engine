@@ -294,6 +294,17 @@ L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux
 
 修正後本機 `ctest -L "cpu|shader"` 300/300；find 在改動檔案裡的工具突變 10 條重跑，10/10 killed（`mutations-rev6-review.log`）。
 
+## #502 審查轉來的兩件（主會話 12-13）
+
+#502（item_editor）的審查順帶看了 model_viewer，主會話轉來兩件：
+
+1. **`SaveDocumentAs` 存回自己的檔時不查磁碟上的變更（bug）**。`SaveDocument` 會比 stamp，`SaveDocumentAs` 直接寫：用另存新檔、指到自己的檔，就把別人改過的內容蓋掉。照順序處理：重現 → 失敗的測試（〈Saving as the document's own file by any name is a save〉，自己的名字與 `models/../` 兩種寫法，第一次跑停在 `REQUIRE_FALSE( saved )`）→ 修。修法和 #502 相同：目標是自己的檔（Engine 的 `IsNativePathWithin(目標, 文件)`，名字照 OS 解析後比）就走 `SaveDocument`。`Viewer.hpp` 的註解同時拿掉修訂 6 已不存在的「內容根」一句。
+2. **沒選聲音時，聲音對話框從文件本身開始**，應從文件的資料夾開始。把視窗的 `DialogFor` 抽成 `gui::DialogFor`（`ViewerAccess.hpp`，測試看得到），聲音那格改成 `Path::Parent(文件)`；GUI 測試加〈A dialog for a sound starts in the document's folder …〉。
+
+突變加兩條：`tools-model-save-as-own-skips-check`、`tools-model-sound-dialog-at-document`；連同 `tools-model-save-stale-accepted` 重跑，3/3 killed（`mutations-502-review.log`）；本機 `ctest -L "cpu|shader"` 303/303。
+
+順帶記一件：doctest 的 `-tc` 以逗號分隔名字，名字含逗號的測試用 `-tc` 或突變的 `cases` 都選不到（第一次「重現」其實跑到別的案而通過）；新測試的名字不放逗號。
+
 ## 改判定的檢證：修訂 6 改掉的路徑判定
 
 `DocumentTests.cpp` 的路徑測試改成〈How a path is written is not the document's rule …〉；`ReferenceTests.cpp` 重寫；`EditingTests.cpp` 拿掉〈A file outside the content root is refused …〉〈A new content root …〉；`OperationsTests.cpp` 拿掉 `model.set_content_root` 與「兩層下的文件被拒」的檢查；上面 4 條內容根的突變拿掉。

@@ -47,10 +47,10 @@ public:
     // Saves to the document's file: ChangedOnDisk when that file is no longer what was opened or last saved;
     // SaveDocumentAs's errors otherwise. A document never saved has no file: InvalidDocument.
     [[nodiscard]] Result<void> SaveDocument();
-    // Writes the document at path (its name ending in kDocumentSuffix; InvalidDocument otherwise; under the content
-    // root, InvalidReference otherwise) with its references relative to it (ReferencesTo): InvalidDocument when the
-    // document breaks CheckModelEvents or CheckAgainstModels, WriteFailed. The document's file is then path, and it is
-    // saved (Unsaved() false).
+    // Writes the document at path (its name ending in kDocumentSuffix; InvalidDocument otherwise) with its references
+    // relative to it (ReferencesTo: InvalidReference when they cannot be): InvalidDocument when the document breaks
+    // CheckModelEvents or CheckAgainstModels, WriteFailed. The document's own file, however path names it, is
+    // SaveDocument (ChangedOnDisk included). The document's file is then path, and it is saved (Unsaved() false).
     [[nodiscard]] Result<void> SaveDocumentAs(const std::string& path);
 
     // ---- what is shown

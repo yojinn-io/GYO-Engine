@@ -80,7 +80,7 @@
 - **修訂 5 期間**：L1 run 49008925621（`789edd6a5`）三平台通過；Package trial run 49008931188 通過。
 - **修訂 4 時**（以下是當時的紀錄）。本機（macOS arm64；gui 變體 `build/target/_build/model`，cli 變體 `build/target/_build/model-cli`）：`ctest -R "gyo_model_viewer|naming"` gui 5/5、cli 4/4；`gyo_model_viewer_tests` 48 案 511 條；`gyo_model_viewer_gui_tests` 4 案。
 - **本機突變**：22／22 killed（`mutations-all-22.log`）。本批新增：審查修正 6 條、修訂 4 (c) 4 條；改判定 1 條（第 3 節）。L1 修正後只改到標頭的那 1 條（`tools-model-doc-version`）重跑，killed。
-- **Linux 完整重跑**（D184，`container_run.py plan --scope changed-files`）：修訂 4 時的 plan（head `2661114da`，23 條）作廢；修訂 6 的 L1 綠了之後重新 plan（範圍多了 io 與 asset 的目錄），主會話排主機（最多 6 CPU／12 GiB）。**（跑完補）**。證據：主 checkout `build/evidence/v8-arch-gyo2-tools-model/linux-rerun/`。
+- **Linux 完整重跑**（D184，`container_run.py plan --scope changed-files`）：修訂 4 時的 plan（head `2661114da`，23 條）作廢。修訂 6 的 plan（`t3-rev6`，base `a4e9e5be6`＝origin/gyo2，head `47771167b`）：48 條，4 個 catalog：`tests/model_viewer/mutations.json` 21、IO 的 `io_user_files_mutations.json` 15、OS 子系統 `mutations.json` 11（本 PR 改了 `NativeFileSystem.cpp`）、`r0b3_mutations.json` 1（`config/tools.csv`）。另有 4 條只在 Windows（`io-within-case`、`io-relative-bytes`、`io-relative-any-root`、`io-w3-windows-text-ignored`），Linux 不跑。asset 的 catalog 因 E1、E2 撤回後和 gyo2 相同，不在範圍。主會話排主機（順序 container_run → AssetBuilder → T3，最多 6 CPU／12 GiB）。**（跑完補）**。證據：主 checkout `build/evidence/v8-arch-gyo2-tools-model/linux-rerun/`。
 - **L1**：
   - `aa9b240ce`：run 48967923282，macos-arm64 過；linux-x64 測試全過，但 GCC 14 新增 11 個 `-Wmissing-field-initializers`（警告 gate 紅）；windows-x64 fixture 被 checkout 成 CRLF、兩個逐位元組比較的案紅，另有 `fopen` 的 C4996。`bf5902e51` 改：aggregate 成員加 `{}`（在 `gyo-linux` 的 GCC 14 以最小重現確認）、fixture 加 `-text`、`std::ofstream`。沒改任何斷言或 `expect`。
   - `bf5902e51`：run 48975376069，三平台成功，CI gate 成功。
