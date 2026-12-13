@@ -322,6 +322,7 @@ L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux
   - `info` 列出壞引用；`roundtrip` 把壞引用照原文寫回，逐字比較照舊；`model.inspect` 加 `broken_references`；視窗在「Files not found」上面列「Broken references」。
   - 測試：`ReferenceTests`（六種壞引用的寫法在每個平台都保留原文、另存他處時壞引用不變）、`EditingTests`〈A document with a broken reference opens …〉、`CliTests.cmake` 的 `info_broken`、`roundtrip_broken`。
   - 突變：照新程式改寫 5 條的 `find`（`tools-model-absolute-reference-taken` 改成 `tools-model-broken-fails-document`），加 `tools-model-broken-rewritten`、`tools-model-broken-read`。改到的檔上的工具突變 14/14 killed（`mutations-rev7-tool.log`）。
+- **merge origin/gyo2**（`354a4ed1c`，含 #514，Linux 重跑要用 `start` 的資源參數）：沒有衝突，merge commit `56b24314c`。之後本機 `ctest -L "cpu|shader" -j 6` 300/303：`naming.guard`、`gyo_os_tests`、`os.wake_fallback` 在 60 秒逾時。單獨重跑 `naming.guard` 58 s 通過，另兩個仍逾時；當時機器負載平均 122～140（`uptime`，大部分是別的建置的 clang）。`gyo_os_tests -d` 直接跑：93 案全過，只有〈OS wake signal loses no signal sent while the waiter checks its flag〉用了 199 s（壓力測試，受負載影響），其他都在 0.2 s 以下。修訂 7 沒有動 OS 層；判定交 L1。
 
 ## 改判定的檢證：修訂 6 改掉的路徑判定
 
