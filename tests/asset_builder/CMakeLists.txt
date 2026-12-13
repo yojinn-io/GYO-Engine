@@ -10,6 +10,7 @@ target_compile_definitions(gyo_asset_builder_tests PRIVATE
     GYO_ASSET_BUILDER_MODEL="${GYO_REPOSITORY_ROOT}/tests/common/model/contract/skinned_bar.fbx"
     GYO_ASSET_BUILDER_WORK="${CMAKE_CURRENT_BINARY_DIR}/work"
     GYO_REPOSITORY_ASSETS="${GYO_REPOSITORY_ROOT}/assets"
+    GYO_ASSET_BUILDER_TWO_REGION_MAP="${GYO_REPOSITORY_ROOT}/tests/voxel_map_editor/fixtures/sample_map"
     GYO_ASSET_CONTRACT_CATALOG="${GYO_REPOSITORY_ROOT}/tests/common/asset/contract/valid/unknown-members-kept/asset_catalog.json")
 if(MSVC)
     target_compile_options(gyo_asset_builder_tests PRIVATE /W4 /permissive- /utf-8)

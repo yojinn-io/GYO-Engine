@@ -69,6 +69,22 @@ inline std::filesystem::path WorkDirectory(const std::string& name) {
     return path;
 }
 
+// Whether names in the folder are looked up ignoring case: the volume decides (macOS and Windows usually do, Linux
+// does not), so a CaseMismatch case expects the refusal there and expects none elsewhere.
+inline bool IgnoresCase(const std::filesystem::path& folder) {
+    WriteText(folder / "CaseProbe", "");
+    const bool ignores = std::filesystem::exists(folder / "caseprobe");
+    std::filesystem::remove(folder / "CaseProbe");
+    return ignores;
+}
+
+// Renames a file or folder to another spelling of its name (also where names ignore case).
+inline void Respell(const std::filesystem::path& from, const std::filesystem::path& to) {
+    const std::filesystem::path step = from.parent_path() / (from.filename().string() + ".respell");
+    std::filesystem::rename(from, step);
+    std::filesystem::rename(step, to);
+}
+
 // The text with the first `from` replaced by `to`; `from` must be there.
 inline std::string Replaced(std::string text, const std::string_view from, const std::string_view to) {
     const std::size_t at = text.find(from);

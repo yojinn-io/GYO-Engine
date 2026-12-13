@@ -513,39 +513,6 @@ Reply InspectMap(VoxelDocument&, const Shell::Arguments& arguments) {
     });
 }
 
-bool CatalogName(const std::string& text, const bool slash) {
-    if (text.empty()) return false;
-    for (const char c : text) {
-        const bool plain = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
-        if (!plain && !(slash && c == '/')) return false;
-    }
-    return true;
-}
-
-Reply Catalog(VoxelDocument&, const Shell::Arguments& arguments) {
-    const std::string id(arguments.String("id"));
-    const std::string path(arguments.String("path"));
-    if (!CatalogName(id, false) || !CatalogName(path, true)) {
-        return Base::Err(InvalidOption("catalog takes an <id> and a <path> of a-z, 0-9, _, ., - (and / in the path)"));
-    }
-    auto summary = ReadMapSummary(std::string(arguments.String("map_dir")));
-    if (!summary) return Base::Err(std::move(summary).error());
-    const auto entry = [](const std::string& entryId, const char* type, const std::string& entryPath) {
-        return "  {\"id\": \"" + entryId + "\", \"type\": \"" + type + "\", \"path\": \"" + entryPath + "\"}";
-    };
-    // The names take no character JSON escapes, so the entries are written as they read.
-    std::string text = "[\n" + entry(id, "voxel_map", path + "/map.json");
-    for (const auto& region : summary->index.regions) {
-        text += ",\n" + entry(id + ".r_" + std::to_string(region.at.x) + "_" + std::to_string(region.at.z),
-                              "voxel_region", path + "/" + region.file);
-    }
-    text += "\n]\n";
-    return Answer(std::move(text), [&](Json::Writer& writer) {
-        writer.Key("entries");
-        writer.Uint(summary->index.regions.size() + 1);
-    });
-}
-
 Reply ImportBoxesFile(VoxelDocument&, const Shell::Arguments& arguments) {
     const std::string grid(arguments.String("grid"));
     auto bytes = ReadFile(std::string(arguments.String("json")), kMaxFileBytes);
@@ -705,13 +672,6 @@ void AddOperations(OperationTable& table) {
                .parameters = {Positional("map_dir", "The map folder")},
                .effect = Effect::ReadOnly},
               &handlers::InspectMap);
-    table.Add({.name = "voxel.catalog",
-               .description = "The asset catalog entries of a map, as a JSON array.",
-               .parameters = {Positional("map_dir", "The map folder"),
-                              Positional("id", "The map's asset id (a-z, 0-9, _, ., -)"),
-                              Positional("path", "The map folder's content path (and /)")},
-               .effect = Effect::ReadOnly},
-              &handlers::Catalog);
     table.Add({.name = "voxel.import_boxes",
                .description = "Make a grid of cubes from the boxes at a JSON pointer.",
                .parameters = {Positional("json", "The JSON file"), Positional("pointer", "The JSON pointer of the boxes"),
@@ -744,7 +704,6 @@ std::string_view OperationForCommand(const std::string_view command) {
     if (command == "verify-map") return "voxel.verify_map";
     if (command == "inspect") return "voxel.inspect_grid";
     if (command == "inspect-map") return "voxel.inspect_map";
-    if (command == "catalog") return "voxel.catalog";
     if (command == "import-boxes") return "voxel.import_boxes";
     if (command == "import-gox") return "voxel.import_gox_file";
     if (command == "synthesize") return "voxel.synthesize";

@@ -7,7 +7,11 @@
 #include "engine/asset/ContentPath.hpp"
 
 #include <algorithm>
+#include <set>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace asset_builder::detail {
 namespace {
@@ -25,7 +29,39 @@ Result<Asset::Content> ReadContentRoot(const std::string& root) {
         return Base::Err(Error::Make(code, "the content root is not readable as asset content",
                                      Base::CauseDetail(content.error(), root)));
     }
+    std::vector<std::string> files{std::string(Asset::kContentManifestName)};
+    files.insert(files.end(), content->manifest.catalogs.begin(), content->manifest.catalogs.end());
+    if (auto spelled = CheckSpelling(root, files); !spelled) return Base::Err(std::move(spelled).error());
     return std::move(content).value();
+}
+
+std::string_view StoredContentPath(const std::string_view stored, const std::string_view contentPath) noexcept {
+    // The separator before each of the content path's components, from the last.
+    const auto components = static_cast<std::size_t>(std::count(contentPath.begin(), contentPath.end(), '/')) + 1;
+    std::size_t separator = stored.size();
+    for (std::size_t i = 0; i < components; ++i) {
+        separator = separator == 0 ? std::string_view::npos : stored.rfind('/', separator - 1);
+        if (separator == std::string_view::npos) return stored;
+    }
+    return stored.substr(separator + 1);
+}
+
+Result<void> CheckSpelling(const std::string& root, const std::span<const std::string> contentPaths) {
+    std::string mismatches;
+    std::set<std::string_view, std::less<>> seen;
+    for (const std::string& contentPath : contentPaths) {
+        if (!seen.insert(contentPath).second) continue;
+        auto stored = PathAsStored(Asset::JoinContentRoot(root, contentPath));
+        if (!stored) return Base::Err(std::move(stored).error());
+        const std::string_view spelled = StoredContentPath(*stored, contentPath);
+        if (spelled == contentPath) continue;
+        mismatches += (mismatches.empty() ? "" : "\n") + contentPath + " is stored as " + std::string(spelled);
+    }
+    if (mismatches.empty()) return {};
+    return Base::Err(Error::Make(ErrorCode::CaseMismatch,
+                                 "a file is stored under another spelling than its content path; a platform whose "
+                                 "names compare byte for byte will not find it",
+                                 std::move(mismatches)));
 }
 
 std::string_view AsText(const std::span<const std::byte> bytes) noexcept {
