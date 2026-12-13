@@ -29,7 +29,7 @@
 | S3 | 等的 #497 已合併（主會話 12-12 通知） | 12-12 S2 做完時 #497 仍是 draft（OPEN），照第 9 節停下過 |
 | 修訂 2 | 核准（12-12，第 16.9 節）；S1″ 起動工 |
 | S3～S6 | 完成（12-12） | 合併前核准頁 `item-editor-merge-approval.zh-Hant.md`；L1、打包、Linux 完整重跑都過 |
-| 修訂 3 | 12-13 主會話判可以；S7-base、S7、S8 完成（12-13） | merge `497fc559a`（`196a16271`）；路徑改用 Engine、`InputString` 換 `imgui_stdlib`；本機測試全過、突變 14／14 killed（dev_log〈S7-base、S7、S8〉）。S9（審查、L1、打包、Linux 完整重跑）待做 |
+| 修訂 3 | 12-13 主會話判可以；S7-base、S7、S8 完成（12-13） | merge `497fc559a`（`196a16271`）；路徑改用 Engine、`InputString` 換 `imgui_stdlib`；本機測試全過、突變 14／14 killed（dev_log〈S7-base、S7、S8〉）。S9：兩份審查修正、L1、打包完成（head `18428935e`，突變 18 條）。**12-13 使用者決定路徑部分先停**（HANDOFF `v8-arch-gyo2-1213-tools-interaction-research`）：E2、`CaseMismatch`、內容根併進研究卡「工具與 Engine 的交互模式」；Linux 完整重跑、合併前核准頁重寫等研究卡的結論 |
 | S1″ | 完成（12-12） | 中間文件 `gyo.item_db` 的讀寫與檢查（`ItemDocument`）、欄位表改寫（`ItemRecord`）、相對路徑（`References`，照 T3）、`ItemDatabase` 改成一份文件（undo 沿用、新增複製移動刪除紀錄、引用不在的標示、存檔前比對磁碟、另存）；v4 的讀寫、多檔存檔、讀遊戲的表全部拿掉。L1 第二次的兩個警告照修法寫進新程式（不再有遮住參數的變數、範圍 for 不接暫時物件） |
 | S2″ | 完成（12-12） | 測試 19 案、550 條（`DocumentTests`、`DatabaseTests`）；fixture 換成出貨 5 筆改寫的中間文件；對齊 target 與複製的遊戲資料拿掉；出貨的 5 個 `item.json` 還原成 `origin/gyo2` 的位元組；IE-6′ 證據 `build/evidence/v8-arch-gyo2-item-editor/ie6/`（5 筆 `ParseItem`／`ParseItemLook` 與 `ParseItemList` 都 `==`） | 主會話轉使用者決定：輸出改成中間文件（第 16 節）。S1、S2 的程式停在 `eda3cbb8e`，不再提交程式；留與丟見第 16.5 節。L1 第二次（run 48950857043）linux、windows 各一個新警告（都在要丟或改寫的程式裡，第 16.5 節末列），測試三平台都過、macos 綠 |
 
@@ -576,6 +576,8 @@ v8-arch-gyo2-item-editor（一個 PR，#502）
 | F-10 | **修訂 3 起不做（第 17.6 節）。** 工具共用的相對路徑函式庫：`tools/item_editor/src/References.cpp` 是從 T3 `tools/model_viewer/src/References.cpp`（#501）照搬的（`CheckReference`、`ReferenceTo`、`ResolveReference`、`NormalPath`），兩份相同（T3 多 `ModelEvents` 專用的兩個函式）。同樣兩份的還有 `FileAccess`（讀寫、原子替換、stamp）與視窗的 `InputString`（S6 純淨 Code Review 第 11 點） | #501 與 #502 都合併後；或 AssetBuilder 也要同一套解析時（它的宣告寫用 Engine 的 `ResolveReferencePath`，要不要讓兩個工具也改用它一起判） | 兩張卡並行、都沒合併，現在抽出來會讓兩個 PR 互相依賴；先各一份，F-10 收。**已漂移過一次**：T3 修訂 4 (c)（`aa9b240ce`）加了三條段規則與 `NormalPath`，本卡 S6 才跟上；`a:b.json` 被當成磁碟代號也是同一份規則，一起歸 F-10 |
 
 ## 17. 修訂 3：路徑全交 Engine（2026-12-13；**上段：資料形式的判定改變**；待動工前核准）
+
+> **12-13 暫停**：使用者決定 #501、#502 的路徑部分先停（HANDOFF `v8-arch-gyo2-1213-tools-interaction-research`；前提原話「獨立的工具沒有Engine asset 管理的能力」）。E1、E2、`CaseMismatch`、內容根都等研究卡「工具與 Engine 的交互模式」的結論；本節寫的路徑做法（已在 `18428935e` 實作）可能隨結論改。
 
 **使用者原話**（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`、`-1213-tools-paths-engine-only`、`-1213-t3-rev5-e1-e2`）：「可以就照這樣做。」；「媽的，路徑問題Engine都能處理的，tool也是用的Engine的文件載入過程為何會不一致？tool雖然是獨立的，但是基礎功能也是Engine提供的。Engine有就用呀。」；E1、E2 的形：「這裡不用所有都參考，看看那一個做法適合我們」→「可以。」。主會話 12-13 轉來對齊規格：照 T3 修訂 5（工具宣告 `tools-port-declaration.zh-Hant.md` 第 7.7 節修訂 5，T3 分支 `claude/gyo2-tools-model-viewer`），**工具裡不留自己的路徑演算法**。
 
