@@ -39,6 +39,9 @@ struct ItemFields final {
     std::optional<std::vector<ContainerSlot>> container; // the slots inside it
     Triple groundSize{};                                // the box it lies in on the ground
     std::optional<Triple> color;                        // red, green, blue in [0, 1]
+    // Set when the weapon is a reference read that names no file (kept, and written back, as the document has it):
+    // why. Setting the weapon takes it away. Not a member of the document.
+    std::optional<std::string> brokenWeapon;
     friend bool operator==(const ItemFields&, const ItemFields&) = default;
 };
 
@@ -59,7 +62,8 @@ struct FieldInfo final {
 // The field set to value, a JSON value of the field's form (null removes an optional one): name, description,
 // caliber a string; slots an array of strings; weapon a string; stack a whole number not negative; container an array
 // of { "name": string, "kind": string }; ground_size three numbers; color three numbers. The value is then checked by
-// CheckField. InvalidValue, with the field's name in the detail, for another value; fields is then unchanged.
+// CheckField. Setting the weapon, to any value, takes brokenWeapon away. InvalidValue, with the field's name in the
+// detail, for another value; fields is then unchanged.
 [[nodiscard]] Result<void> SetField(ItemFields& fields, Field field, GYO::Engine::Json::Value value);
 
 // The record's own rules on the field's value, whatever made it: a weapon not an empty path, ground_size finite,

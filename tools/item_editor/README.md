@@ -36,10 +36,10 @@ unknown command, and so is anything more.
   the files it names are the game's content is AssetBuilder's to judge, when
   it builds or checks them.
 - **Records** (left): each record's id and name; a record whose weapon file is
-  not there, or whose weapon reference names no file, is marked. Add a record (a plain one, or a copy of the one
-  selected), move it up or down, or remove it. Removing asks first: what else
-  names its id is not changed, and making the game's data without it is where
-  that shows.
+  not there, or whose weapon reference names no file, is marked. Add a record
+  (a plain one, or a copy of the one selected), move it up or down, or remove
+  it. Removing asks first: what else names its id is not changed, and making
+  the game's data without it is where that shows.
 - **Record** (right): name and description; ground size, color and the weapon
   file (chosen in a dialog, shown as the document writes it); stack and
   caliber; the slots it fits; whether it holds other items, and its container
@@ -94,12 +94,13 @@ unknown command, and so is anything more.
   with `ResolveNativeReference`
   (`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`; `..` first,
   then names), so a folder moved with its files still opens.
-- A reference that names no file (empty, starting with `/`, `\` or a drive
-  on any platform, or `..` above the file system's root) does not stop the
-  document from opening: it is kept as written, told (the window marks it,
-  `info` lists it with why), and written back as it was, until the weapon is
-  set anew. A document that is not JSON, or a field of the wrong form, is
-  still refused.
+- A reference that names no file (starting with `/` or a drive, a `\`
+  anywhere, on any platform, or `..` above the file system's root) does not
+  stop the document from opening: it is kept as written, told (the window
+  marks it, `info` and `inspect` say why), and written back as it was, until
+  the weapon is set anew. Saving it as another file is refused when, from
+  there, it would name a file. A document that is not JSON, or a field of the
+  wrong form (an empty weapon among them), is still refused.
 - Saving is refused only for a weapon with no path from the document's
   folder (another drive or share; the window marks it). Whether a reference
   is a content path under the content root (no `\`, `:`, control

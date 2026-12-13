@@ -904,14 +904,15 @@ v8-arch-gyo2-item-editor 修訂 4（同一個 PR，#502；在 #501 之後合併�
 
 - **判定**：
   - IE-7‴ 改成「讀、寫、判斷絕對路徑都經 Engine IO 那組函式」。
-  - 新增 **IE-8**：一筆引用壞掉，文件照開、原文保留並標出、照原文寫回；換掉後清單清空。
+  - 新增 **IE-11**：一筆引用壞掉，文件照開、原文保留並標出、照原文寫回；換掉後清單清空。
+    - 12-13 審查前稱 IE-8，和第 8 節既有的 IE-8（CLI 與操作表同一條路）重號，改稱 IE-11。
 - **測試**：
   - 拿掉工具自己的換算逐例，這些交 T3 的 Engine 測試：`AbsolutePath` 的逐例、絕對與超過根的拒絕、Windows 不同磁碟。
-  - 工具只測「有沒有呼叫、文件給得對不對、寫到別處時有沒有重算」（同修訂 4），加上 IE-8。
+  - 工具只測「有沒有呼叫、文件給得對不對、寫到別處時有沒有重算」（同修訂 4），加上 IE-11。
 - **突變**（18 → 約 16，照 T3 的函式落點再定）：
   - **拿掉 3 個**（邏輯移到 Engine）：`item-db-absolute-reference-taken`、`item-db-above-root-taken`、`item-ref-given-not-absolute`。
   - **改寫 find**：`-weapon-read-from-cwd`、`-weapon-written-as-host`、`-save-as-written-from-old-file`、`item-op-weapon-held-as-given`。
-  - **新加約 3 個**（IE-8）：
+  - **新加約 3 個**（IE-11）：
     - 壞的引用讓整份文件打不開；
     - 壞的引用不照原文寫回；
     - 換掉之後仍標成壞的。
@@ -944,7 +945,7 @@ v8-arch-gyo2-item-editor 修訂 5（同一個 PR，#502）
     - 或照舊 60 h，到了就停下回報。
     - 牆鐘：12-12 15:06 起至 12-13 19:32，含等 CI、等 T3、暫停。
   - 要用 T3 修訂 7 以外的新 Engine 介面。
-  - T3 對「壞的引用」的做法和第 19.2 節的初案對不上，要改格式或 IE-8。
+  - T3 對「壞的引用」的做法和第 19.2 節的初案對不上，要改格式或 IE-11。
   - 單一問題超過 2 小時。
 - **上段／下段：上段**。依據：資料形式的判定改變（壞的引用從拒絕變成照開）、用到 Engine 的新公開介面。
 - **模型／檔位**：實作者、設計審查、純淨 Code Review 都是 Opus／high；純淨審查報告寫明和實作者同模型。
@@ -959,12 +960,12 @@ v8-arch-gyo2-item-editor 修訂 5（同一個 PR，#502）
 - **放行**：修訂 5（`db7ad23f3`）在已核准的範圍內。
 - **Engine IO 的三個函式**（T3 修訂 7，已放行）：`AbsoluteNativePath`、`NativeReferenceTo`、`ResolveNativeReference`。
   - 「文件的資料夾」不另外成為公開函式，三個函式都直接收文件路徑。本卡照這三個函式對齊，`FolderOf` 跟著拿掉。
-- **IE-8 的範圍**：和 T3 對 model_viewer 一致，只放寬引用這一層。JSON、欄位這類格式錯誤，照舊讓開檔失敗（`InvalidDocument`）。
+- **IE-11 的範圍**：和 T3 對 model_viewer 一致，只放寬引用這一層。JSON、欄位這類格式錯誤，照舊讓開檔失敗（`InvalidDocument`）。
 - **上限**：主會話判 A，卡片總計提高到 **70 h**，仍是硬上限，到了就停下回報。
   - 理由：超出的部分來自使用者 12-13 新定的兩件事，不是返工，和定 60 h 時的範圍不同。
   - 主會話會告訴使用者。
 
-### 19.6 IE-8 的存法：按紀錄 id，不用文字比對（12-13 主會話判）
+### 19.6 IE-11 的存法：按紀錄 id，不用文字比對（12-13 主會話判）
 
 - **和 T3 的差異**：T3 在 model_viewer（`07eeda017`）用文字比對認出壞引用：路徑文字等於開檔時的壞引用原文，就當成壞的。
 - **文字比對的兩個問題**（主會話讀程式確認）：
@@ -975,4 +976,28 @@ v8-arch-gyo2-item-editor 修訂 5（同一個 PR，#502）
   - `item.set` 設過 weapon 就清掉標記，新值和原文同一字串也算，記成一步。
   - 複製紀錄時帶走，刪除紀錄時拿掉。
 - **主會話判**：保留按紀錄 id 記錄的做法；model_viewer 轉給 T3，照「按位置記錄＋設定過就清掉」修正。
+
+### 19.7 S16 兩份審查的處置（12-13）
+
+設計審查和純淨審查都用 Opus/high。Fable 停用中，所以純淨審查和實作者同模型。
+
+| 來源 | 指出 | 處置 |
+|---|---|---|
+| 純淨 1 | 壞的標記放在每一步狀態裡、和紀錄分開的 id 對照表，每個修改都要手動同步；`inspect` 看不出壞引用 | 改放進紀錄本身：`ItemFields::brokenWeapon`（原因）。`SetField` 設 weapon 時清掉；複製、刪除、移動、undo、`Unsaved` 都不必另寫程式。`State`、`weaponSet` 參數拿掉。`inspect` 加 `broken reference` 行與 `broken_reference` 鍵。仍是「按位置記錄＋設定過就清掉」（19.6） |
+| 純淨 2、設計 4 | 另存到別的資料夾時，超過根的壞引用照原文寫出，可能從那裡指到沒人選過的檔 | 寫入前用 `ResolveNativeReference(新文件, 原文)` 檢查：解得出來就拒絕（InvalidReference，什麼都不寫）；解不出來就照原文寫。絕對路徑、`\`、磁碟代號的壞引用在哪都解不出來，照寫 |
+| 純淨 3 | `ResolveNativeReference` 的任何錯誤都當成壞引用 | 只有 InvalidPath、PathEscapesRoot 算壞引用；其他錯誤（文件路徑本身的問題）讓開檔失敗（ReadFailed）。觸發不了，沒有測試也沒有突變 |
+| 純淨 4 | 壞引用的兩種形式、GUI 線性查找 | 隨純淨 1 解決：GUI 直接讀紀錄的 `brokenWeapon` |
+| 純淨 5 | 拿掉操作層級的空路徑測試 | 補 `item.open` 空路徑回 InvalidReference |
+| 設計 1～3 | 其他欄位的編輯、刪除後同 id 再加、同字串修好後的 `Unsaved`、undo、redo 沒有測試 | 新測試「a broken reference goes with its record through every step…」，另加突變 `item-rec-broken-cleared-by-any-field` |
+| 設計 5 | README 說空字串的引用算壞引用，實際上空的 weapon 是格式錯誤 | 改 README：空的 weapon 照舊讓開檔失敗 |
+| 設計 6 | 新的 IE-8 和第 8 節既有的 IE-8 重號 | 改稱 **IE-11**（第 19 節、mutations.json） |
+| 設計 7 | `roundtrip`（壞引用逐位元組）、CLI、GUI、設成 null、redo 沒有測試 | 都補上：OperationsTests 的 `roundtrip`，CliTests 的 `info_broken`，GuiTests 的開檔繪製（只驗證沒有 Programmer Error、有畫出來；看不到文字），DatabaseTests 的 null 與 redo |
+| 設計 8 | `inspect` 沒有標出壞引用 | 同純淨 1 |
+| 設計 9 | Operations.hpp 還寫 RelativeNativePath；行太長 | 改成 NativeReferenceTo，並重新折行 |
+
+- **突變**：20 → 21 條。
+  - 拿掉 `broken-not-undone`、`broken-repaired-only-if-changed`：標記放進紀錄以後，這兩條守的地方已經不存在。
+  - 改 3 條的 find。
+  - 新加 `item-rec-broken-cleared-by-any-field`、`item-db-broken-saved-elsewhere-unchecked`、`item-op-inspect-broken-unmarked`。
+- **IE-11 的存法有變**：19.6 寫的是「每一步的狀態記 id」，現在改成放在紀錄本身。判準（按位置記錄，設定過就清掉）不變。T3 對齊時以這一節為準。
 

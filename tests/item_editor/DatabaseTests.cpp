@@ -401,6 +401,90 @@ TEST_CASE("a weapon reference that names no file is kept as written and told, an
     CHECK(hostText.Text().value().find(R"j("weapon": "../weapons/w.json")j") != std::string::npos);
 }
 
+TEST_CASE("a broken reference goes with its record through every step, and only setting the weapon puts it right") {
+    const auto folder = WorkFolder("broken-steps");
+    const std::string file = Utf8(folder / "items" / "a.item_db.json");
+    const auto document = [&](const std::string& weapon) {
+        WriteText(file, R"j({"schema": "gyo.item_db", "version": 1, "items": [{"id": "rock", "name": "Rock", "slots": [], "weapon": ")j" +
+                            weapon + R"j(", "ground_size": [1, 1, 1]}, {"id": "gem", "name": "Gem", "slots": [], "weapon": "gem.json", "ground_size": [1, 1, 1]}]})j");
+        return Open(file);
+    };
+    const auto broken = [](const ItemDatabase& database) {
+        std::vector<std::string> ids;
+        for (const BrokenReference& reference : database.BrokenReferences()) ids.push_back(reference.id);
+        return ids;
+    };
+    using Ids = std::vector<std::string>;
+
+    // Edits of its other fields, and moving it, keep it as it was read.
+    ItemDatabase database = document("/w.json");
+    CHECK(Set(database, "rock", "name", "\"Big rock\""));
+    REQUIRE(database.InsertElement("rock", "slots", 0, JsonValue(R"j("hand")j").Get()).value());
+    REQUIRE(database.MoveItem("rock", 1).value());
+    CHECK(broken(database) == Ids{"rock"});
+    CHECK(database.Text().value().find(R"j("weapon": "/w.json")j") != std::string::npos);
+    // Removed, it goes; undone, it is back; a record made anew with its id is not broken.
+    REQUIRE(database.RemoveItem("rock").has_value());
+    CHECK(broken(database).empty());
+    CHECK(database.Undo());
+    CHECK(broken(database) == Ids{"rock"});
+    REQUIRE(database.RemoveItem("rock").has_value());
+    REQUIRE(database.AddItem("rock", "gem").has_value());
+    CHECK(broken(database).empty());
+    CHECK(database.Find("rock")->weapon == Utf8(folder / "items/gem.json"));
+    // No weapon puts it right too.
+    ItemDatabase cleared = document("/w.json");
+    CHECK(Set(cleared, "rock", "weapon", "null"));
+    CHECK(broken(cleared).empty());
+    CHECK_FALSE(cleared.Find("rock")->weapon.has_value());
+
+    // The file named by its own text, chosen: a change (unsaved), undone and redone as one.
+    const std::string asText = Utf8(folder / "weapons/w.json");
+    ItemDatabase same = document(asText);
+    CHECK(Set(same, "rock", "weapon", "\"" + asText + "\""));
+    CHECK(same.Unsaved());
+    CHECK(same.Undo());
+    CHECK_FALSE(same.Unsaved());
+    CHECK(broken(same) == Ids{"rock"});
+    CHECK(same.Redo());
+    CHECK(broken(same).empty());
+    CHECK(same.Unsaved());
+}
+
+TEST_CASE("a broken reference is saved elsewhere as it was read, unless from there it would name a file") {
+    const auto folder = WorkFolder("broken-elsewhere");
+    // As many '..' as the folder has names: from it, one more goes above the root.
+    const auto upFrom = [](const std::filesystem::path& at) {
+        std::string up;
+        for (const char name : Utf8(at)) {
+            if (name == '/') up += "../";
+        }
+        return up;
+    };
+    const auto from = folder / "a" / "b";
+    const std::string above = upFrom(from) + "../w.json";
+    WriteText(from / "x.item_db.json",
+              R"j({"schema": "gyo.item_db", "version": 1, "items": [{"id": "rock", "name": "Rock", "slots": [], "weapon": ")j" +
+                  above + R"j(", "ground_size": [1, 1, 1]}]})j");
+    ItemDatabase database = Open(Utf8(from / "x.item_db.json"));
+    REQUIRE(database.BrokenReferences().size() == 1);
+
+    // One folder deeper, the same text reaches a file: refused, nothing written.
+    const auto deeper = from / "c" / "x.item_db.json";
+    const auto refused = database.SaveAs(Utf8(deeper));
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().code == ErrorCode::InvalidReference);
+    CHECK(refused.error().detail.find("rock.weapon") != std::string::npos);
+    CHECK_FALSE(std::filesystem::exists(deeper));
+    CHECK(database.File() == Utf8(from / "x.item_db.json"));
+
+    // Nearer the root it still names no file: written as it was read.
+    const auto nearer = folder / "a" / "x.item_db.json";
+    REQUIRE(database.SaveAs(Utf8(nearer)).has_value());
+    CHECK(ReadText(nearer).find("\"weapon\": \"" + above + "\"") != std::string::npos);
+    CHECK(database.BrokenReferences().size() == 1);
+}
+
 TEST_CASE("a weapon with no path from where the document is saved is refused, and nothing is written") {
     // Only Windows has drives (asked at run time: "C:/x" is an absolute path there alone).
     if (!std::filesystem::path("C:/x").is_absolute()) return;

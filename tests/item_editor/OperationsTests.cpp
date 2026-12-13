@@ -202,6 +202,20 @@ TEST_CASE("info and roundtrip only read the document") {
     const Shell::Reply broken = Called(table, unused, "item.info", OnFile(folder));
     CHECK(broken.text.find("broken reference: rock: /w.json (") != std::string::npos);
     CHECK(broken.data.find("\"broken_references\":[{\"id\":\"rock\",\"reference\":\"/w.json\"") != std::string::npos);
+    // In this editor's layout it comes back byte for byte: written back as it was read.
+    auto layout = ItemDatabase::Open(DocumentOf(folder));
+    REQUIRE(layout.has_value());
+    WriteText(DocumentOf(folder), layout->Text().value());
+    CHECK(Called(table, unused, "item.roundtrip", OnFile(folder)).text.find("byte for byte the same") != std::string::npos);
+    // inspect tells it of the record, with why.
+    ItemDatabase opened;
+    Called(table, opened, "item.open", "{\"path\":" + Quoted(DocumentOf(folder)) + "}");
+    const Shell::Reply record = Called(table, opened, "item.inspect", R"j({"id": "rock"})j");
+    CHECK(record.text.find(R"j(  weapon: "/w.json")j") != std::string::npos);
+    CHECK(record.text.find("  broken reference: ") != std::string::npos);
+    CHECK(record.data.find("\"broken_reference\":\"") != std::string::npos);
+    // A path given to an operation that is no path is refused.
+    CHECK(HandlerError(table, opened, "item.open", R"j({"path": ""})j").code == ErrorCode::InvalidReference);
 }
 
 TEST_CASE("every operation has a JSON Schema and the command line's commands name operations of the table") {

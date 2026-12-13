@@ -217,6 +217,7 @@ Result<void> SetField(ItemFields& fields, const Field field, const Json::Value v
     ItemFields changed = fields;
     if (auto applied = Apply(changed, field, value); !applied) return Base::Err(std::move(applied).error());
     if (auto checked = CheckField(changed, field); !checked) return checked;
+    if (field == Field::Weapon) changed.brokenWeapon.reset();
     fields = std::move(changed);
     return {};
 }

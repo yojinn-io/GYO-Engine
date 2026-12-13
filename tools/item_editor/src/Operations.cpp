@@ -162,6 +162,7 @@ std::string RecordText(const ItemFields& fields) {
         if (!HasField(fields, info.field)) continue;
         text += "  " + std::string(info.name) + ": " + FieldText(fields, info.field) + "\n";
     }
+    if (fields.brokenWeapon) text += "  broken reference: " + *fields.brokenWeapon + "\n";
     return text;
 }
 
@@ -353,6 +354,13 @@ Reply Inspect(ItemDatabase& database, const Shell::Arguments& arguments) {
             for (const FieldInfo& info : Fields()) {
                 writer.Key(info.name);
                 WriteField(writer, *fields, info.field);
+            }
+            // A weapon kept as the document writes it, naming no file: why (null when it names one).
+            writer.Key("broken_reference");
+            if (fields->brokenWeapon) {
+                writer.String(*fields->brokenWeapon);
+            } else {
+                writer.Null();
             }
         });
     }

@@ -196,3 +196,22 @@ TEST_CASE("A document that does not open is drawn without a Programmer Error") {
         CHECK_FALSE(Closing(*product));
     }
 }
+
+TEST_CASE("A document with a weapon reference that names no file opens and is drawn without a Programmer Error") {
+    const std::filesystem::path work = std::filesystem::path(GYO_ITEM_EDITOR_WORK) / "gui";
+    std::filesystem::create_directories(work);
+    {
+        std::ofstream file(work / "broken.item_db.json", std::ios::binary);
+        file << R"j({"schema": "gyo.item_db", "version": 1, "items": [{"id": "rock", "name": "Rock", "slots": [], "weapon": "/w.json", "ground_size": [1, 1, 1]}]})j";
+        REQUIRE(file.good());
+    }
+    auto empty = Make({});
+    Frames(*empty, 3);
+    const std::size_t nothing = uiVertices;
+    // Its record is listed and selected, the weapon drawn with why it names no file.
+    auto product = Make(Utf8(work / "broken.item_db.json"));
+    Frames(*product, 3);
+    CHECK(uiPasses == 1);
+    CHECK(uiVertices > nothing);
+    CHECK_FALSE(Closing(*product));
+}
