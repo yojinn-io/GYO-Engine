@@ -468,8 +468,8 @@
     "asset-builder-bake-declaration 6"
    ],
    "file": "build/assemble_runtime.py",
-   "find": "        args.report.unlink(missing_ok=True)\n",
-   "replace": "        pass\n",
+   "find": "            args.report.unlink(missing_ok=True)\n",
+   "replace": "            pass\n",
    "command": [
     "{python}",
     "-B",

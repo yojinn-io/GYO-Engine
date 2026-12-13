@@ -79,7 +79,20 @@ std::optional<std::int64_t> VersionOf(const Json::ObjectView& object) {
     return *version;
 }
 
-Result<std::vector<std::string>> ReadCommand(const std::string& path) {
+// What bake.json names: the command that brings the content up to date and the report its assembly writes.
+struct BakeFile final {
+    std::vector<std::string> command;
+    std::string report;
+};
+
+std::optional<BakeResult> ResultOf(const std::string_view word) {
+    for (const BakeResult result : {BakeResult::Processed, BakeResult::Cached, BakeResult::Kept, BakeResult::Copied}) {
+        if (word == ToString(result)) return result;
+    }
+    return std::nullopt;
+}
+
+Result<BakeFile> ReadBakeFile(const std::string& path) {
     auto present = detail::Exists(path);
     if (!present) return Base::Err(std::move(present).error());
     if (!*present) {
@@ -90,15 +103,19 @@ Result<std::vector<std::string>> ReadCommand(const std::string& path) {
     if (!bytes) return Base::Err(std::move(bytes).error());
     const auto document = ObjectDocument(*bytes);
     std::optional<std::vector<std::string>> command;
+    std::optional<std::string> report;
     if (document) {
         const Json::ObjectView object = *document->Root().AsObject();
-        if (VersionOf(object) == kBakeVersion) command = StringsMember(object, "command");
+        if (VersionOf(object) == kBakeVersion) {
+            command = StringsMember(object, "command");
+            report = StringMember(object, "report");
+        }
     }
-    if (!command || command->empty()) {
+    if (!command || command->empty() || !report || report->empty()) {
         return Base::Err(Fail(ErrorCode::NotConfigured, "the build directory's bake.json is not one this version reads",
-                              path + " is not version 1 with a command of strings"));
+                              path + " is not version 1 with a command of strings and a report path"));
     }
-    return std::move(*command);
+    return BakeFile{std::move(*command), std::move(*report)};
 }
 
 std::string ExitText(const Process::RunExit& ended) {
@@ -118,11 +135,12 @@ std::optional<BakeEntry> EntryOf(const Json::Value& value) {
     BakeEntry entry;
     auto path = StringMember(*object, "path");
     auto ids = StringsMember(*object, "ids");
-    auto result = StringMember(*object, "result");
+    const auto word = StringMember(*object, "result");
+    const auto result = word ? ResultOf(*word) : std::nullopt;
     if (!path || !ids || !result) return std::nullopt;
     entry.path = std::move(*path);
     entry.ids = std::move(*ids);
-    entry.result = std::move(*result);
+    entry.result = *result;
     entry.processor = StringMember(*object, "processor");
     if (const auto cached = object->Find("cached")) {
         if (const auto flag = cached->AsBool()) entry.cached = *flag;
@@ -206,22 +224,33 @@ Result<std::string> ProductOf(const BakeRequest& request) {
 
 } // namespace
 
+const char* ToString(const BakeResult result) noexcept {
+    switch (result) {
+    case BakeResult::Processed: return "processed";
+    case BakeResult::Cached: return "cached";
+    case BakeResult::Kept: return "kept";
+    case BakeResult::Copied: return "copied";
+    }
+    return "unknown";
+}
+
 Result<BakeReport> Bake(const BakeRequest& request) {
     auto product = ProductOf(request);
     if (!product) return Base::Err(std::move(product).error());
     const std::string folder = request.buildDirectory + "/content/" + *product;
-    auto command = ReadCommand(folder + "/bake.json");
-    if (!command) return Base::Err(std::move(command).error());
+    auto bake = ReadBakeFile(folder + "/bake.json");
+    if (!bake) return Base::Err(std::move(bake).error());
+    const std::vector<std::string>& command = bake->command;
     // The assembly removes its own report first, but a build that fails before it runs would leave an earlier one.
-    const std::string reportPath = folder + "/report.json";
+    const std::string& reportPath = bake->report;
     if (auto removed = detail::RemoveIfPresent(reportPath); !removed) return Base::Err(std::move(removed).error());
 
     BakeReport report;
     report.product = *product;
-    auto ended = Process::Run(*command, [&](const std::string_view piece) { report.output += piece; });
+    auto ended = Process::Run(command, [&](const std::string_view piece) { report.output += piece; });
     if (!ended) {
         return Base::Err(Fail(ErrorCode::BakeFailed, "the build could not start",
-                              (*command)[0] + ": " + Base::Describe(ended.error())));
+                              command[0] + ": " + Base::Describe(ended.error())));
     }
     auto present = detail::Exists(reportPath);
     if (!present) return Base::Err(std::move(present).error());

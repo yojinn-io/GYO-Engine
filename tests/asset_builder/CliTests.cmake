@@ -85,7 +85,7 @@ file(WRITE "${WORK}/bake-report.json" [=[{"version": 1, "product": "sample", "su
   {"path": "a.txt", "ids": ["sample.a"], "result": "copied", "processor": null}], "failure": null}
 ]=])
 file(WRITE "${bake}/content/sample/bake.json"
-    "{\"version\": 1, \"product\": \"sample\", \"command\": [\"${CMAKE_COMMAND}\", \"-E\", \"copy\", \"${WORK}/bake-report.json\", \"${bake}/content/sample/report.json\"]}\n")
+    "{\"version\": 1, \"product\": \"sample\", \"command\": [\"${CMAKE_COMMAND}\", \"-E\", \"copy\", \"${WORK}/bake-report.json\", \"${bake}/content/sample/report.json\"], \"report\": \"${bake}/content/sample/report.json\"}\n")
 check(0 bake bake "${bake}" --product sample)
 expect_output(bake "copied    1 file without a processor")
 check(3 bake_unconfigured bake "${bake}" --product other)
@@ -94,6 +94,6 @@ file(WRITE "${bake}/content/other/bake.json" "{\"version\": 1, \"command\": [\"$
 check(3 bake_two_products bake "${bake}")
 expect_output(bake_two_products "products: other, sample")
 file(WRITE "${bake}/content/sample/bake.json"
-    "{\"version\": 1, \"product\": \"sample\", \"command\": [\"${CMAKE_COMMAND}\", \"-E\", \"false\"]}\n")
+    "{\"version\": 1, \"product\": \"sample\", \"command\": [\"${CMAKE_COMMAND}\", \"-E\", \"false\"], \"report\": \"${bake}/content/sample/report.json\"}\n")
 check(5 bake_failed bake "${bake}" --product sample)
 expect_output(bake_failed "BakeFailed")

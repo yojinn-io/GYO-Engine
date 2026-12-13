@@ -164,9 +164,10 @@ function(_gyo_content_target name python arguments depends)
     endif()
 endfunction()
 
-# bake.json (version 1) of one product: the command that brings its content up to date, so a tool runs it
-# without knowing where cmake is or how the content target is named (asset.zh-Hant.md section 10).
-function(_gyo_content_bake_file product path)
+# bake.json (version 1) of one product: the command that brings its content up to date and the report its assembly
+# writes, so a tool runs it without knowing where cmake is, how the content target is named or where the report goes
+# (asset.zh-Hant.md section 10).
+function(_gyo_content_bake_file product path report)
     set(command "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target "gyo_${product}--content")
     get_property(multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
     if(multi_config)
@@ -176,6 +177,8 @@ function(_gyo_content_bake_file product path)
     _gyo_content_json_string("${product}" quoted_product)
     set(document "{\"version\":1,\"command\":[]}")
     string(JSON document SET "${document}" product "${quoted_product}")
+    _gyo_content_json_string("${report}" quoted_report)
+    string(JSON document SET "${document}" report "${quoted_report}")
     set(index 0)
     foreach(part IN LISTS command)
         _gyo_content_json_string("${part}" quoted)
@@ -204,7 +207,7 @@ function(gyo_finalize_content)
             set(content_args --assets "${root}" --processors "${work}/processors.json" --cache "${work}/cache")
             # The product's own assembly reports what it did; bake.json names the target that runs it.
             set(report_args --report "${work}/report.json")
-            _gyo_content_bake_file("${product}" "${work}/bake.json")
+            _gyo_content_bake_file("${product}" "${work}/bake.json" "${work}/report.json")
         else()
             set(report_args "")
         endif()

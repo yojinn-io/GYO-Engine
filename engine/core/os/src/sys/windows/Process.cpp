@@ -13,6 +13,7 @@
 #include <ctime>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -58,6 +59,11 @@ std::wstring WithoutLongPathPrefix(std::wstring path) {
     if (std::wstring_view(path).starts_with(unc)) return L"\\\\" + path.substr(unc.size());
     if (std::wstring_view(path).starts_with(local)) return path.substr(local.size());
     return path;
+}
+
+std::mutex& StartLock() {
+    static std::mutex lock;
+    return lock;
 }
 
 // A handle closed when it goes out of scope.
@@ -119,44 +125,30 @@ bool IsBatchFile(const std::string_view program) {
     return extension == ".bat" || extension == ".cmd";
 }
 
-// One command line from the arguments, so that the MSVC runtime's parsing gives
-// them back as written; a batch file's line also escapes cmd's own characters.
-// SDL3's join_arguments (src/process/windows/SDL_windowsprocess.c), zlib licence.
+// One command line from the arguments, so that the MSVC runtime's parsing gives them back as written: an argument
+// that is empty or holds white space is quoted; a run of backslashes is doubled where a quote follows it (one inside
+// the argument, which is escaped too, or the closing one). Rust's std (sys/args/windows.rs, append_arg) and libuv's
+// quote_cmd_arg do the same; SDL3's join_arguments doubles only the last backslash of such a run.
 std::string CommandLine(const std::span<const std::string> command) {
-    const bool batch = IsBatchFile(command.front());
     std::string line;
     for (const std::string& argument : command) {
         if (!line.empty()) line += ' ';
         const bool quoted = argument.empty() || argument.find_first_of(" \t\n\r\v") != std::string::npos;
         if (quoted) line += '"';
-        for (std::size_t i = 0; i < argument.size(); ++i) {
-            const char c = argument[i];
-            switch (c) {
-            case '"':
-                line += batch ? '"' : '\\';
-                line += c;
-                break;
-            case '\\': {
-                line += c;
-                const bool beforeQuote = i + 1 < argument.size() ? argument[i + 1] == '"' : quoted;
-                if (beforeQuote) line += c;
-                break;
+        std::size_t backslashes = 0;
+        for (const char c : argument) {
+            if (c == '\\') {
+                ++backslashes;
+            } else {
+                if (c == '"') line.append(backslashes + 1, '\\');
+                backslashes = 0;
             }
-            case ' ':
-            case '^':
-            case '&':
-            case '|':
-            case '<':
-            case '>':
-                if (batch) line += '^';
-                line += c;
-                break;
-            default:
-                line += c;
-                break;
-            }
+            line += c;
         }
-        if (quoted) line += '"';
+        if (quoted) {
+            line.append(backslashes, '\\');
+            line += '"';
+        }
     }
     return line;
 }
@@ -174,10 +166,20 @@ OSError StartFailure(const DWORD error, const std::string& program) {
 Base::Result<RunExit, OSError> Run(const std::span<const std::string> command,
                                    const std::function<void(std::string_view)>& output) {
     if (auto checked = Detail::CheckCommand(command); !checked) return Base::Err(std::move(checked).error());
+    // CreateProcessW runs a batch file through cmd, which reads the line by its own rules (% expansion, ^): no quoting
+    // makes every argument arrive as written, so one is not started (as Rust refuses arguments it cannot quote for one).
+    if (IsBatchFile(command.front())) {
+        return Base::Err(Detail::RefusedArgument(OSErrorCode::Unsupported,
+                                                 "a batch file is run by cmd; start cmd /c with the line it should read",
+                                                 command.front().size()));
+    }
     auto line = Detail::Utf8ToWide(CommandLine(command));
     if (!line) return Base::Err(std::move(line).error());
     std::wstring commandLine = std::move(line).value();
 
+    // One Run makes its inheritable handles and starts its program at a time, so another Run's program does not
+    // inherit this write end (the handle list already keeps it from ours; this keeps the window to one start).
+    std::unique_lock starting(StartLock());
     SECURITY_ATTRIBUTES inheritable{};
     inheritable.nLength = sizeof(inheritable);
     inheritable.bInheritHandle = TRUE;
@@ -216,6 +218,7 @@ Base::Result<RunExit, OSError> Run(const std::span<const std::string> command,
     // The parent's copies: closed, so the reader sees the end of the output when the child is done.
     writer.Close();
     input.Close();
+    starting.unlock();
 
     // If output throws, the read end is closed first (the child's next write fails), then the child is waited for.
     struct Waiter final {

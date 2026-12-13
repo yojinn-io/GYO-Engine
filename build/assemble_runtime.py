@@ -227,7 +227,10 @@ def main():
     args = parser.parse_args()
     # The old report goes first: one left from an earlier run never stands for this one.
     if args.report is not None:
-        args.report.unlink(missing_ok=True)
+        try:
+            args.report.unlink(missing_ok=True)
+        except OSError as error:
+            parser.exit(1, f"Runtime assembly could not remove the earlier report {args.report}: {error}\n")
     entries, failed = [], None
     try:
         assemble(args.product, args.stage, args.assets, args.executable, args.processors, args.cache, entries)

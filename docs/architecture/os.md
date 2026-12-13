@@ -250,13 +250,21 @@ pressure, a Feature that needs it, or the user's owner decision (Replacement Cri
     arrives and returns how it ended (`RunExit`: `code` when it exited, `signal` when a POSIX signal ended it). An
     exit status other than 0 is an answer, not an error. No shell is involved: POSIX uses `posix_spawnp` (a name
     without `/` is looked up on `PATH`); Windows joins the arguments into one command line by the MSVC runtime's
-    rules (a `.bat` or `.cmd` program also escapes cmd's characters), as SDL3's `SDL_CreateProcess` does, and
-    `CreateProcessW` searches for the program. The program inherits the environment and the working directory,
+    rules (a run of backslashes is doubled where a quote follows it, as Rust's std `append_arg` and libuv's
+    `quote_cmd_arg` do; SDL3's `join_arguments` doubles only the last one, which the review found) and
+    `CreateProcessW` searches for the program. A `.bat` or `.cmd` program is refused with `Unsupported`: cmd reads
+    its line by its own rules (`%` expansion, `^`), no quoting brings every argument through as written (the
+    BatBadBut class of 2024; Rust refuses the arguments it cannot quote), so the caller starts `cmd /c` with the
+    line cmd should read. The program inherits the environment and the working directory,
     reads the null device, and writes standard output and standard error to one pipe, so `output` sees them in the
     order written, as bytes (no text conversion). The pipe is read to its end before the program is waited for, so
     a program that writes much does not block. The pipe's ends close on exec (Linux `pipe2`; macOS `pipe` then
-    `FD_CLOEXEC`, so a program another thread starts in between may inherit them), and on Windows only the pipe and
-    the null device reach the program (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`). If `output` throws, the pipe is closed
+    `FD_CLOEXEC`), and on Windows only the pipe and the null device reach the program
+    (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`). One `Run` makes its pipe and starts its program at a time (a lock held
+    until the parent's write end is closed, as Rust's std does on Windows), so one `Run`'s program does not inherit
+    another's write end and hold its reader from the end; a program something else in the process starts in that
+    window still may. When the OS cannot say how the program ended (`waitpid` fails, as with `SIGCHLD` ignored),
+    that is `IOFailed`, not an exit status. If `output` throws, the pipe is closed
     and the program waited for before the exception leaves. A command with no program, an argument with a NUL
     (`InvalidPath`) or one that is not UTF-8 (`InvalidEncoding`) is refused before anything starts; a program that
     is not there is `NotFound`, one that may not be run `AccessDenied`, other failures `IOFailed`, each with the

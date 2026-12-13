@@ -67,8 +67,9 @@ public:
         return 0;
     }
 
-    // No pipe2 on macOS: FD_CLOEXEC is set right after. A child another thread
-    // starts in between still inherits the ends (the caller's to avoid).
+    // No pipe2 on macOS: FD_CLOEXEC is set right after. Process::Run holds its
+    // start lock across this and the spawn; a child something else starts in
+    // between still inherits the ends.
     int OpenPipe(int (&ends)[2]) const override {
         if (::pipe(ends) != 0) return errno;
         for (const int end : ends) {

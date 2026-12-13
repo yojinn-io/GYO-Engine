@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -162,24 +163,31 @@ Reply CheckContent(Session&, const Shell::Arguments& arguments) {
     });
 }
 
-// One line per processed, cached or kept file, then how many were copied as they are.
+// One line per processed, cached or kept file, the results in a column as wide as the longest word, then how many
+// were copied as they are.
+constexpr std::size_t kResultColumn = std::string_view("processed").size();
+
+std::string ResultColumn(const BakeResult result) {
+    std::string word = ToString(result);
+    word.resize(std::max(word.size(), kResultColumn), ' ');
+    return word;
+}
+
 std::string BakeText(const BakeReport& report) {
     std::string text;
     std::size_t copied = 0;
     for (const BakeEntry& entry : report.entries) {
-        if (entry.result == "copied") {
+        if (entry.result == BakeResult::Copied) {
             ++copied;
             continue;
         }
-        std::string line = entry.result;
-        line.resize(std::max<std::size_t>(line.size(), 9), ' ');
-        line += " " + entry.path + " (";
+        std::string line = ResultColumn(entry.result) + " " + entry.path + " (";
         for (std::size_t i = 0; i < entry.ids.size(); ++i) line += (i == 0 ? "" : ", ") + entry.ids[i];
         line += ")";
-        if (entry.processor && entry.result != "cached") line += " with " + *entry.processor;
+        if (entry.processor && entry.result != BakeResult::Cached) line += " with " + *entry.processor;
         text += line + "\n";
     }
-    if (copied > 0) text += "copied    " + std::to_string(copied) + (copied == 1 ? " file" : " files") + " without a processor\n";
+    if (copied > 0) text += ResultColumn(BakeResult::Copied) + " " + std::to_string(copied) + (copied == 1 ? " file" : " files") + " without a processor\n";
     return text;
 }
 
@@ -201,7 +209,7 @@ Reply BakeContent(Session&, const Shell::Arguments& arguments) {
             writer.String(entry.path);
             Strings(writer, "ids", entry.ids);
             writer.Key("result");
-            writer.String(entry.result);
+            writer.String(ToString(entry.result));
             writer.Key("processor");
             if (entry.processor) {
                 writer.String(*entry.processor);

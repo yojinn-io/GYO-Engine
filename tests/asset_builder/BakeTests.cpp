@@ -46,7 +46,9 @@ Fixture BuildDirectory(const std::string& name, const std::string_view report, c
     Fixture fixture;
     fixture.build = WorkDirectory("bake-" + name);
     const auto folder = fixture.build / "content" / "sample";
-    fixture.report = folder / "report.json";
+    // Not beside bake.json: bake reads the report where bake.json says the assembly writes it.
+    fixture.report = fixture.build / "reports" / "sample.json";
+    std::filesystem::create_directories(fixture.report.parent_path());
     std::string given = "-";
     if (!report.empty()) {
         WriteText(fixture.build / "given-report.json", std::string(report));
@@ -67,6 +69,8 @@ Fixture BuildDirectory(const std::string& name, const std::string_view report, c
     }
     for (const std::string& line : lines) writer.String(line);
     writer.EndArray();
+    writer.Key("report");
+    writer.String(Utf8(fixture.report));
     writer.EndObject();
     REQUIRE(writer.Finish().has_value());
     WriteText(folder / "bake.json", text);
@@ -90,7 +94,10 @@ TEST_CASE("[ab-bake] bake runs bake.json's command and reads what became of each
     CHECK(baked->product == "sample");
     REQUIRE(baked->entries.size() == 5);
     CHECK(baked->entries[0].path == "shaders/tint.hlsl");
-    CHECK(baked->entries[0].result == "processed");
+    CHECK(baked->entries[0].result == BakeResult::Processed);
+    CHECK(baked->entries[1].result == BakeResult::Cached);
+    CHECK(baked->entries[2].result == BakeResult::Kept);
+    CHECK(baked->entries[3].result == BakeResult::Copied);
     CHECK(baked->entries[0].cached == false);
     CHECK(baked->entries[2].ids == std::vector<std::string>{"sample.image.title", "sample.image.title_alt"});
     CHECK(baked->entries[2].cached == true);
@@ -125,6 +132,13 @@ TEST_CASE("[ab-bake-no-report] a build that does not reach the assembly fails wi
     }
 }
 
+TEST_CASE("[ab-bake-unread] a report naming a result other than the four is not read") {
+    std::string report(kReport);
+    const std::string copied = R"("result": "copied")";
+    report.replace(report.find(copied), copied.size(), R"("result": "skipped")");
+    CHECK(Refused(RequestFor(BuildDirectory("unread", report, 0))).code == ErrorCode::BakeFailed);
+}
+
 TEST_CASE("[ab-bake-exit] a report that says it succeeded does not hide a build that failed after it") {
     const Error error = Refused(RequestFor(BuildDirectory("after", kReport, 1)));
     CHECK(error.code == ErrorCode::BakeFailed);
@@ -145,7 +159,12 @@ TEST_CASE("[ab-bake-config] bake needs a bake.json of the product it reads") {
         CHECK(Refused(RequestFor(fixture)).code == ErrorCode::NotConfigured);
     }
     SUBCASE("a command that is not strings") {
-        WriteText(fixture.build / "content/sample/bake.json", R"({"version": 1, "command": ["cmake", 2]})");
+        WriteText(fixture.build / "content/sample/bake.json",
+                  R"({"version": 1, "command": ["cmake", 2], "report": "report.json"})");
+        CHECK(Refused(RequestFor(fixture)).code == ErrorCode::NotConfigured);
+    }
+    SUBCASE("no report path") {
+        WriteText(fixture.build / "content/sample/bake.json", R"({"version": 1, "command": ["cmake"]})");
         CHECK(Refused(RequestFor(fixture)).code == ErrorCode::NotConfigured);
     }
 }
@@ -161,7 +180,9 @@ TEST_CASE("[ab-bake-product] without a product, bake takes the one the build dir
         CHECK(baked->product == "sample");
     }
     SUBCASE("two products") {
-        WriteText(fixture.build / "content/another/bake.json", R"({"version": 1, "command": ["cmake"]})");
+        // A bake.json this version reads, so only there being two products refuses it.
+        WriteText(fixture.build / "content/another/bake.json",
+                  R"({"version": 1, "command": ["cmake"], "report": "report.json"})");
         const Error error = Refused(request);
         CHECK(error.code == ErrorCode::NotConfigured);
         CHECK(error.detail == "products: another, sample");
@@ -175,7 +196,7 @@ TEST_CASE("[ab-bake-product] without a product, bake takes the one the build dir
 TEST_CASE("[ab-bake-start] a command that cannot start fails the bake") {
     const Fixture fixture = BuildDirectory("start", kReport, 0);
     WriteText(fixture.build / "content/sample/bake.json",
-              R"({"version": 1, "command": ["gyo-asset-builder-no-such-cmake"]})");
+              R"({"version": 1, "command": ["gyo-asset-builder-no-such-cmake"], "report": "report.json"})");
     CHECK(Refused(RequestFor(fixture)).code == ErrorCode::BakeFailed);
 }
 

@@ -2914,10 +2914,10 @@
       ],
       "file": "engine/core/os/src/sys/Process.cpp",
       "find": "    // Everything is read before waiting: a child that fills the pipe would otherwise never end.\n",
-      "replace": "    reaper.ended = Reap(child);\n",
+      "replace": "    (void)Reap(child);\n",
       "target": "gyo_os_tests",
       "cases": "OS run reads all of a large output*",
-      "expect": "REQUIRE\\( ran\\.output\\.size\\(\\) == static_cast<std::size_t>\\(kBytes\\) \\)"
+      "expect": "REQUIRE\\( "
     },
     {
       "id": "os-run-exit-dropped",
@@ -2955,7 +2955,7 @@
     },
     {
       "id": "os-run-backslash-before-quote",
-      "what": "Windows: a backslash before a quote is not doubled",
+      "what": "the backslashes before a quote in an argument are not doubled, only the quote is escaped",
       "guards": [
         "asset-builder-bake-declaration 6"
       ],
@@ -2963,15 +2963,15 @@
         "win32"
       ],
       "file": "engine/core/os/src/sys/windows/Process.cpp",
-      "find": "                if (beforeQuote) line += c;\n",
-      "replace": "",
+      "find": "                if (c == '\"') line.append(backslashes + 1, '\\\\');\n",
+      "replace": "                if (c == '\"') line.append(1, '\\\\');\n",
       "target": "gyo_os_tests",
       "cases": "OS run passes every argument*",
       "expect": "CHECK\\( ran\\.output == expected \\)"
     },
     {
       "id": "os-run-quote-unescaped",
-      "what": "Windows: a quote inside an argument is not escaped",
+      "what": "the backslashes ending a quoted argument are not doubled, so they escape its closing quote",
       "guards": [
         "asset-builder-bake-declaration 6"
       ],
@@ -2979,8 +2979,8 @@
         "win32"
       ],
       "file": "engine/core/os/src/sys/windows/Process.cpp",
-      "find": "                line += batch ? '\"' : '\\\\';\n",
-      "replace": "",
+      "find": "            line.append(backslashes, '\\\\');\n            line += '\"';\n",
+      "replace": "            line += '\"';\n",
       "target": "gyo_os_tests",
       "cases": "OS run passes every argument*",
       "expect": "CHECK\\( ran\\.output == expected \\)"
@@ -3018,6 +3018,23 @@
       "target": "gyo_os_tests",
       "cases": "OS files list the names in a folder*",
       "expect": "CHECK\\( "
+    },
+    {
+      "id": "os-run-wait-failure-taken",
+      "what": "a waitpid that cannot give the status is read as an exit with 0",
+      "guards": [
+        "asset-builder-bake-declaration 5.1"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Process.cpp",
+      "find": "        if (error != EINTR) return Base::Err(FromErrno(OSErrorCode::IOFailed, error, \"cannot learn how the program ended\"));\n",
+      "replace": "        if (error != EINTR) break;\n",
+      "target": "gyo_os_tests",
+      "cases": "OS run reports an end it cannot learn*",
+      "expect": "REQUIRE_FALSE\\( ended \\)"
     }
   ]
 }

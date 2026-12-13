@@ -12,6 +12,7 @@
 | 2026-12-13 | **動工前核准**（使用者「照建議」，回「AB-bake 動工核准（#515，`a87570021`）：要核准嗎？推薦核准」；主會話轉，HANDOFF `v8-arch-gyo2-1213-approve-ab-bake-start`）。範圍＝`a87570021` 的這份子宣告；估時 13 h，超過 19.5 h 停。S1 開始 |
 | 2026-12-14 | S1～S3 與文件寫完（未合併）。實作時發現兩處：(1) `bake` 跑命令前也要刪 `report.json`（組裝沒跑到時舊報告會留著），已補；(2) `product` 省略要列目錄，Engine 沒有公開函式，已問主會話，暫時必填。細節在 dev_log〈AB-bake〉 |
 | 2026-12-14 | **加 `OS::Files::ListDirectory`**（使用者「加」，選 A；主會話轉，HANDOFF `v8-arch-gyo2-1214-list-directory-a`）：只列一層、名字排序後回傳，錯誤以 `Result<…, OSError>` 說發生了什麼（第 5.1.1 節）。`product` 可省略照第 5.3 節原樣恢復。FileWatch 內部的列目錄能共用就共用，不能就寫明原因（第 5.1.1 節）。估時加 1.5 h：14.5 h，超過 21.75 h 停 |
+| 2026-12-14 | **純淨審查（Opus／high，Fable 暫停）後的修正，其中兩處和核准的文字不同，交主會話確認**：(1) Windows 的 `.bat`／`.cmd` 改成拒絕（`Unsupported`），不照 SDL3 跳脫：cmd 有 `%` 展開等自己的規則，沒有跳脫能讓每個參數照原樣到達（2024 BatBadBut；Rust 對跳脫不了的參數回錯誤）。SDL3 的反斜線規則也有錯（只加倍最後一個），改照 Rust `append_arg`／libuv。(2) `bake.json` 多一個 `report` 欄位（報告的絕對路徑）：原本報告位置由 CMake 與工具各自寫死，現在由建置層給。其他修正沒有改核准的內容（`waitpid` 失敗回 `IOFailed`、`Run` 建 pipe 到啟動程式之間加鎖、`result` 讀成列舉、未知的值不讀）。逐項取捨在 dev_log〈AB-bake〉 |
 
 ## 1. 先用例子講
 
@@ -76,7 +77,7 @@ struct RunExit final {
 
 - 錯誤：命令是空的、有參數不是 UTF-8、含 NUL → `InvalidPath`／`InvalidEncoding`；找不到程式 → `NotFound`；其他啟動失敗 → 原生錯誤。程式跑起來後回非 0 **不是錯誤**，照實放在 `RunExit`（AGENTS §1-9：只說發生了什麼）。
 - POSIX：`posix_spawnp`、一條 pipe 接 stdout 與 stderr（`adddup2` 兩次）、stdin 接 `/dev/null`，讀到 EOF 再 `waitpid`（先讀完再等，免得子程序寫滿 pipe 卡住）。
-- Windows：參數照 SDL3 的規則接成一條命令列，轉 UTF-16；可繼承的匿名 pipe 接 stdout 與 stderr、stdin 接 `NUL`；讀到 EOF 再 `WaitForSingleObject`、`GetExitCodeProcess`。
+- Windows：參數照 MSVC runtime 的解析規則接成一條命令列（一串反斜線後面接引號時整串加倍，照 Rust `append_arg`／libuv `quote_cmd_arg`；SDL3 `join_arguments` 只加倍最後一個，是錯的，12-14 審查找到），轉 UTF-16；`.bat`／`.cmd` 拒絕（`Unsupported`，cmd 的 `%` 展開沒有跳脫能擋，12-14 審查）；可繼承的匿名 pipe 接 stdout 與 stderr、stdin 接 `NUL`；讀到 EOF 再 `WaitForSingleObject`、`GetExitCodeProcess`。
 - 輸出是位元組照原樣交出；文字編碼是呼叫端的事（Windows 子程序的輸出可能是 ANSI code page，Godot `os_windows.cpp:1027` 會轉；這裡不轉，和 `Files` 不替呼叫端猜編碼一致）。
 - 不做（YAGNI）：環境變數、工作目錄、stdin 輸入、逾時、非同步。`bake` 用不到；要時再加。
 
@@ -95,7 +96,7 @@ struct RunExit final {
 
 建置層是 owner，AssetBuilder 是讀者；兩份都放在已有的 `<建置目錄>/content/<產品>/`（處理器表旁邊）。
 
-- **`bake.json`**（configure 時寫，`gyo_finalize_content` 在寫 `processors.json` 的同一處）：`{"version": 1, "product": "<產品>", "command": ["<CMAKE_COMMAND>", "--build", "<建置目錄>", "--target", "gyo_<產品>--content"]}`。命令由建置層給，所以 AssetBuilder 不知道 cmake 在哪、也不知道內容目標的命名慣例（總宣告第 4.12 節「不寫死」）。多設定的產生器（Visual Studio、Ninja Multi-Config）加 `--config <設定>`，用 configure 時的 `CMAKE_BUILD_TYPE`／第一個設定，寫進命令。
+- **`bake.json`**（configure 時寫，`gyo_finalize_content` 在寫 `processors.json` 的同一處）：`{"version": 1, "product": "<產品>", "command": ["<CMAKE_COMMAND>", "--build", "<建置目錄>", "--target", "gyo_<產品>--content"], "report": "<報告的絕對路徑>"}`（`report` 是 12-14 審查後加的）。命令由建置層給，所以 AssetBuilder 不知道 cmake 在哪、也不知道內容目標的命名慣例（總宣告第 4.12 節「不寫死」）。多設定的產生器（Visual Studio、Ninja Multi-Config）加 `--config <設定>`，用 configure 時的 `CMAKE_BUILD_TYPE`／第一個設定，寫進命令。
 - **`report.json`**（組裝每次跑都寫，成功、失敗都寫；由 `assemble_runtime.py` 的新參數 `--report` 指定，內容目標把它指到同一個資料夾）：
 
 ```json

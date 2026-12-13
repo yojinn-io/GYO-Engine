@@ -14,6 +14,7 @@
 #include <ctime>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -48,6 +49,11 @@ Base::Result<std::string, OSError> Utf8Only(std::string path) {
             Detail::RefusedArgument(OSErrorCode::InvalidEncoding, "executable path is not valid UTF-8", path.size()));
     }
     return path;
+}
+
+std::mutex& StartLock() {
+    static std::mutex lock;
+    return lock;
 }
 
 // One end of the pipe, closed when it goes out of scope.
@@ -87,10 +93,13 @@ OSError StartFailure(const int error, const std::string& program) {
     return MakeOSError(code, "cannot start the program", {NativeErrorDomain::Errno, error}, program.size());
 }
 
-// Waits for the child whatever happens to the caller: a child is never left unreaped.
-RunExit Reap(const pid_t child) {
+// How the child ended. IOFailed when waitpid cannot say: SIGCHLD ignored (the OS reaped it) or another waiter took it.
+Base::Result<RunExit, OSError> Reap(const pid_t child) {
     int status = 0;
-    while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+    while (::waitpid(child, &status, 0) < 0) {
+        const int error = errno;
+        if (error != EINTR) return Base::Err(FromErrno(OSErrorCode::IOFailed, error, "cannot learn how the program ended"));
+    }
     RunExit ended;
     if (WIFEXITED(status)) ended.code = WEXITSTATUS(status);
     if (WIFSIGNALED(status)) ended.signal = WTERMSIG(status);
@@ -107,6 +116,10 @@ Base::Result<RunExit, OSError> Run(const std::span<const std::string> command,
     for (const std::string& argument : command) arguments.push_back(const_cast<char*>(argument.c_str()));
     arguments.push_back(nullptr);
 
+    // One Run makes its pipe and starts its program at a time: where the pipe's ends are not made close-on-exec at
+    // once (macOS), another Run's program could otherwise inherit this write end and keep the reader from the end of
+    // the output. A program something else starts meanwhile is outside this lock.
+    std::unique_lock starting(StartLock());
     int ends[2] = {-1, -1};
     if (const int error = Detail::CurrentPlatform().OpenPipe(ends); error != 0) {
         return Base::Err(FromErrno(OSErrorCode::IOFailed, error, "cannot open a pipe for the program's output"));
@@ -129,19 +142,20 @@ Base::Result<RunExit, OSError> Run(const std::span<const std::string> command,
     }
     // The parent's copy of the write end: closed, so the reader sees the end of the output when the child is done.
     writer.Close();
+    starting.unlock();
 
     // If output throws, the read end is closed first (the child's next write fails and it ends), then the child is
     // reaped.
     struct Reaper final {
         PipeEnd& reader;
         pid_t child;
-        std::optional<RunExit> ended;
+        bool reaped = false;
         ~Reaper() {
-            if (ended) return;
+            if (reaped) return;
             reader.Close();
             (void)Reap(child);
         }
-    } reaper{reader, child, std::nullopt};
+    } reaper{reader, child};
     // Everything is read before waiting: a child that fills the pipe would otherwise never end.
     std::array<char, 65536> buffer{};
     std::optional<int> readError;
@@ -157,11 +171,12 @@ Base::Result<RunExit, OSError> Run(const std::span<const std::string> command,
         break;
     }
     reader.Close();
-    reaper.ended = Reap(child);
+    auto ended = Reap(child);
+    reaper.reaped = true;
     if (readError) {
         return Base::Err(FromErrno(OSErrorCode::IOFailed, *readError, "cannot read the program's output"));
     }
-    return *reaper.ended;
+    return ended;
 }
 
 Base::Result<std::string, OSError> ExecutablePath() {

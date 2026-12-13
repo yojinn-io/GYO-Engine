@@ -77,11 +77,29 @@ TEST_CASE("OS run tells a program a signal ended from one that exited") {
     CHECK_FALSE(ran.exit.code);
     CHECK(ran.exit.signal == SIGTERM);
 }
+
+TEST_CASE("OS run reports an end it cannot learn as an error, not as an exit status") {
+    // With SIGCHLD ignored the OS reaps the child itself, so waitpid has no status to give.
+    struct IgnoredChildSignal final {
+        void (*previous)(int) = std::signal(SIGCHLD, SIG_IGN);
+        ~IgnoredChildSignal() { std::signal(SIGCHLD, previous); }
+    } ignored;
+    auto ended = Process::Run(Probe({"exit", "3"}), [](std::string_view) {});
+    REQUIRE_FALSE(ended);
+    CHECK(ended.error().code == OSErrorCode::IOFailed);
+}
+#endif
+
+#if defined(_WIN32)
+TEST_CASE("OS run does not start a batch file, which cmd would read by its own rules") {
+    CHECK(RefusedWith({"build.bat", "50%OS%"}) == OSErrorCode::Unsupported);
+    CHECK(RefusedWith({"C:/tools/BUILD.CMD"}) == OSErrorCode::Unsupported);
+}
 #endif
 
 TEST_CASE("OS run passes every argument to the program as written") {
     const std::vector<std::string> arguments{"",       "two words", "say \"hi\"", "back\\slash", "\\\"",
-                                             "trail\\", "trail space\\", "\t", "a&b|c<d>e^f", "$HOME `x` %PATH%",
+                                             "trail\\", "trail space\\", "two\\\\\"quote", "C:\\my dir\\\\", "\t", "a&b|c<d>e^f", "$HOME `x` %PATH%",
                                              "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E"};
     std::vector<std::string> command{"args"};
     command.insert(command.end(), arguments.begin(), arguments.end());
