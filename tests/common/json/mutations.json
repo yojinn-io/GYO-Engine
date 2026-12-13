@@ -416,7 +416,7 @@
    ],
    "file": "engine/modules/json/src/Writer.cpp",
    "find": "        if (!AppendString(out_, text)) Fail(JsonErrorCode::NotRepresentable, \"invalid UTF-8\");\n    } catch (const std::bad_alloc&) {\n        Fail(JsonErrorCode::OutOfMemory, \"out of memory\");\n    }",
-   "replace": "        if (!AppendString(out_, text)) Fail(JsonErrorCode::NotRepresentable, \"invalid UTF-8\");\n    } catch (const std::logic_error&) {\n    }",
+   "replace": "        if (!AppendString(out_, text)) Fail(JsonErrorCode::NotRepresentable, \"invalid UTF-8\");\n    } catch (const std::bad_array_new_length&) {\n    }",
    "target": "gyo_json_tests",
    "cases": "Writer: an allocation failure*",
    "expect": "bad_alloc"
@@ -825,7 +825,7 @@
    ],
    "file": "engine/modules/json/src/Writer.cpp",
    "find": "    } catch (const std::bad_alloc&) {\n        writer.lost_ = lostBefore;",
-   "replace": "    } catch (const std::logic_error&) {\n        writer.lost_ = lostBefore;",
+   "replace": "    } catch (const std::bad_array_new_length&) {\n        writer.lost_ = lostBefore;",
    "target": "gyo_json_tests",
    "cases": "WriteValue: an allocation failure does not escape*",
    "expect": "CHECK_FALSE\\( threw \\)"
@@ -838,7 +838,7 @@
    ],
    "file": "engine/modules/json/src/adapters/yyjson/YyjsonDocument.cpp",
    "find": "    } catch (const std::bad_alloc&) {\n        return JsonError::Make(JsonErrorCode::OutOfMemory, \"out of memory\");",
-   "replace": "    } catch (const std::logic_error&) {\n        return JsonError::Make(JsonErrorCode::OutOfMemory, \"out of memory\");",
+   "replace": "    } catch (const std::bad_array_new_length&) {\n        return JsonError::Make(JsonErrorCode::OutOfMemory, \"out of memory\");",
    "target": "gyo_json_tests",
    "cases": "Value: building a WrongKind error under allocation failure*",
    "expect": "CHECK_FALSE\\( threw \\)"
@@ -852,7 +852,7 @@
    ],
    "file": "engine/modules/json/src/adapters/yyjson/YyjsonDocument.cpp",
    "find": "    } catch (const std::bad_alloc&) {\n        return Err(OutOfMemoryError());",
-   "replace": "    } catch (const std::logic_error&) {\n        return Err(OutOfMemoryError());",
+   "replace": "    } catch (const std::bad_array_new_length&) {\n        return Err(OutOfMemoryError());",
    "target": "gyo_json_tests",
    "cases": "Parse: an allocation failure in the adapter's own walk*",
    "expect": "CHECK_FALSE\\( threw \\)"
@@ -1299,7 +1299,7 @@
    ],
    "file": "engine/modules/json/src/Writer.cpp",
    "find": "        Push({container, true, false});\n        out_ += open;\n    } catch (const std::bad_alloc&) {",
-   "replace": "        Push({container, true, false});\n        out_ += open;\n    } catch (const std::logic_error&) {",
+   "replace": "        Push({container, true, false});\n        out_ += open;\n    } catch (const std::bad_array_new_length&) {",
    "target": "gyo_json_tests",
    "cases": "Writer: an allocation failure in any call*",
    "expect": "failure in BeginArray\\n"
@@ -1313,7 +1313,7 @@
    ],
    "file": "engine/modules/json/src/Writer.cpp",
    "find": "        out_ += close;\n    } catch (const std::bad_alloc&) {",
-   "replace": "        out_ += close;\n    } catch (const std::logic_error&) {",
+   "replace": "        out_ += close;\n    } catch (const std::bad_array_new_length&) {",
    "target": "gyo_json_tests",
    "cases": "Writer: an allocation failure in any call*",
    "expect": "failure in EndArray\\n"
@@ -1327,7 +1327,7 @@
    ],
    "file": "engine/modules/json/src/Writer.cpp",
    "find": "        out_ += layout_.indent == 0 ? \":\" : \": \";\n    } catch (const std::bad_alloc&) {",
-   "replace": "        out_ += layout_.indent == 0 ? \":\" : \": \";\n    } catch (const std::logic_error&) {",
+   "replace": "        out_ += layout_.indent == 0 ? \":\" : \": \";\n    } catch (const std::bad_array_new_length&) {",
    "target": "gyo_json_tests",
    "cases": "Writer: an allocation failure in any call*",
    "expect": "failure in Key\\n"
@@ -1341,7 +1341,7 @@
    ],
    "file": "engine/modules/json/src/Writer.cpp",
    "find": "void Writer::Int(const std::int64_t value) {\n    try {\n        BeforeValue();\n        char buffer[24];\n        const auto result = std::to_chars(buffer, buffer + sizeof buffer, value);\n        out_.append(buffer, result.ptr);\n    } catch (const std::bad_alloc&) {",
-   "replace": "void Writer::Int(const std::int64_t value) {\n    try {\n        BeforeValue();\n        char buffer[24];\n        const auto result = std::to_chars(buffer, buffer + sizeof buffer, value);\n        out_.append(buffer, result.ptr);\n    } catch (const std::logic_error&) {",
+   "replace": "void Writer::Int(const std::int64_t value) {\n    try {\n        BeforeValue();\n        char buffer[24];\n        const auto result = std::to_chars(buffer, buffer + sizeof buffer, value);\n        out_.append(buffer, result.ptr);\n    } catch (const std::bad_array_new_length&) {",
    "target": "gyo_json_tests",
    "cases": "Writer: an allocation failure in any call*",
    "expect": "failure in Int\\n"
@@ -1355,7 +1355,7 @@
    ],
    "file": "engine/modules/json/src/Writer.cpp",
    "find": "void Writer::Uint(const std::uint64_t value) {\n    try {\n        BeforeValue();\n        char buffer[24];\n        const auto result = std::to_chars(buffer, buffer + sizeof buffer, value);\n        out_.append(buffer, result.ptr);\n    } catch (const std::bad_alloc&) {",
-   "replace": "void Writer::Uint(const std::uint64_t value) {\n    try {\n        BeforeValue();\n        char buffer[24];\n        const auto result = std::to_chars(buffer, buffer + sizeof buffer, value);\n        out_.append(buffer, result.ptr);\n    } catch (const std::logic_error&) {",
+   "replace": "void Writer::Uint(const std::uint64_t value) {\n    try {\n        BeforeValue();\n        char buffer[24];\n        const auto result = std::to_chars(buffer, buffer + sizeof buffer, value);\n        out_.append(buffer, result.ptr);\n    } catch (const std::bad_array_new_length&) {",
    "target": "gyo_json_tests",
    "cases": "Writer: an allocation failure in any call*",
    "expect": "failure in Uint\\n"
@@ -1369,7 +1369,7 @@
    ],
    "file": "engine/modules/json/src/Writer.cpp",
    "find": "        out_.append(buffer, Detail::WriteDouble(value, buffer));\n    } catch (const std::bad_alloc&) {",
-   "replace": "        out_.append(buffer, Detail::WriteDouble(value, buffer));\n    } catch (const std::logic_error&) {",
+   "replace": "        out_.append(buffer, Detail::WriteDouble(value, buffer));\n    } catch (const std::bad_array_new_length&) {",
    "target": "gyo_json_tests",
    "cases": "Writer: an allocation failure in any call*",
    "expect": "failure in Double\\n"
@@ -1383,7 +1383,7 @@
    ],
    "file": "engine/modules/json/src/Writer.cpp",
    "find": "        out_ += value ? \"true\" : \"false\";\n    } catch (const std::bad_alloc&) {",
-   "replace": "        out_ += value ? \"true\" : \"false\";\n    } catch (const std::logic_error&) {",
+   "replace": "        out_ += value ? \"true\" : \"false\";\n    } catch (const std::bad_array_new_length&) {",
    "target": "gyo_json_tests",
    "cases": "Writer: an allocation failure in any call*",
    "expect": "failure in Bool\\n"
@@ -1397,7 +1397,7 @@
    ],
    "file": "engine/modules/json/src/Writer.cpp",
    "find": "        out_ += \"null\";\n    } catch (const std::bad_alloc&) {",
-   "replace": "        out_ += \"null\";\n    } catch (const std::logic_error&) {",
+   "replace": "        out_ += \"null\";\n    } catch (const std::bad_array_new_length&) {",
    "target": "gyo_json_tests",
    "cases": "Writer: an allocation failure in any call*",
    "expect": "failure in Null\\n"
