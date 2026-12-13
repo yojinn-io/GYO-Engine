@@ -54,6 +54,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -503,8 +504,11 @@ private:
     void RecordKernelDiagnostics(R record);
     // DI-KS 30 with verification on: every relationship's source and target agree (StructureProblem).
     [[nodiscard]] std::optional<std::string> RelationshipProblem() const;
-    // Spec E.5: discards every record not yet applied (hook queue included).
+    // Spec E.5: discards every record not yet applied (hook queue included), and the destroy log.
     void DiscardDeferred() noexcept;
+    // Kernel-follow-target declaration 3.2: whether id was destroyed after the window that starts at start
+    // (Detail::Record::windowStart), by any application since the destroy log was last cleared.
+    [[nodiscard]] bool DestroyedSince(EntityId id, std::uint64_t start) const;
     // Event cursor declaration 3.2: when the outermost Run ends, after the hook
     // rounds (not after a nested run, not after an Err), drops every record that
     // every cursor of its type has read (all of them when no reader has run);
@@ -614,6 +618,9 @@ private:
         // The membership epoch the running step started from (W-3): a System
         // call leaves it unchanged; a nested run sets a new one when it returns.
         std::uint64_t structure = 0;
+        // Where the window of this level's System records starts (Detail::Record::windowStart): the destroy
+        // count when the level began or its last sync point ended (kernel-follow-target declaration 3.2).
+        std::uint64_t windowStart = 0;
     };
     std::vector<RunLevel> runStack_;
     // K0 (spec E.5): the first error of a nested level, kept for the outermost
@@ -650,6 +657,15 @@ private:
     std::uint64_t droppedMissingEntity_ = 0;
     std::uint64_t rejectedSpawns_ = 0;
     std::uint64_t rejectedRelationships_ = 0;
+    // Kernel-follow-target declaration 3.2: the destroy log. Every entity an application destroys gets the
+    // next count; destroyedAt_ keeps each id's last one. Cleared (the count kept) when the outermost Run
+    // ends, when the records are discarded and after a restore; the count only grows, so a window start
+    // taken before a clear names no entity destroyed before it.
+    std::uint64_t destroyCount_ = 0;
+    std::map<EntityId, std::uint64_t> destroyedAt_;
+    // The window start of what a hook or an observer records now: the destroy count when the application
+    // (or the trigger) that runs it began.
+    std::uint64_t applicationStart_ = 0;
 
     // Layer 2: one snapshot per column, resource and message buffer; allocated
     // only with verification on (target/system-contract 2b condition 4).

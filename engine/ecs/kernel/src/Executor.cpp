@@ -152,7 +152,7 @@ class WorldExecutor::LevelGuard {
 public:
     LevelGuard(World& world, std::string_view schedule, bool nested)
         : world_(world), schedule_(schedule), nested_(nested), exceptions_(std::uncaught_exceptions()) {
-        world_.runStack_.push_back(World::RunLevel{schedule, world_.window_.size(), world_.MembershipEpoch()});
+        world_.runStack_.push_back(World::RunLevel{schedule, world_.window_.size(), world_.MembershipEpoch(), world_.destroyCount_});
     }
     ~LevelGuard() {
         world_.runStack_.pop_back();
@@ -411,6 +411,8 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunPlan(std::string_view 
             world.state_ = WorldState::Applying;
             Engine::Base::Result<void, KernelError> applied = world.ApplySync(position, scheduleName, stamp);
             world.state_ = WorldState::Running;
+            // Kernel-follow-target declaration 3.2: the next window of this level starts here.
+            world.runStack_[level].windowStart = world.destroyCount_;
             if (!applied) {
                 KernelError error = std::move(applied).error();
                 error.Wrap("Executor: " + StepText(scheduleName, position, step.name));
@@ -490,6 +492,8 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunPlan(std::string_view 
         // after a nested run (its outer System's Run trims), not after an Err
         // (Fail returned above).
         world.TrimMessages();
+        // Kernel-follow-target declaration 3.2: no record is left to look at the destroy log.
+        world.destroyedAt_.clear();
         world.state_ = WorldState::Ready;
     }
     return {};
@@ -636,6 +640,8 @@ Engine::Base::Result<Detail::ImmediateOutcome, KernelError> WorldExecutor::Immed
     record.emitter = call.name;
     record.emitterHook = false;
     record.emitterKey = call.access;
+    // Kernel-follow-target declaration 3.2: the System sees the World as it is now.
+    record.windowStart = world.destroyCount_;
 
     // The change itself, with the handle's stamp: one phase of the sync point's steps 2 to 7.
     // DI-KS 31: an insert of a relationship's source that does not hold reports false, like an entity that is not alive.
@@ -889,6 +895,8 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunTriggered(EventTypeId 
     } targetScope(world, pending);
     // Spec F-5: while the observers run and the records are applied, only observers and hooks record.
     world.state_ = WorldState::Applying;
+    // Kernel-follow-target declaration 3.2: the observers' records see the World from the trigger on.
+    world.applicationStart_ = world.destroyCount_;
     Engine::Base::Result<void, KernelError> ran =
         world.DeliverEvent(id, payload.Payload(), target, options, planPos, schedule, 0, true, emitter, false);
     if (!ran) {

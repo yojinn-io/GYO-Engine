@@ -14,6 +14,7 @@
 #include "engine/kernel/detail/Storage.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -126,6 +127,10 @@ struct Record {
     // One per System and per hook (its access description); compared for equality only
     // (spec F-13: records of one id from one emitter keep the first).
     const void* emitterKey = nullptr;
+    // Where the record's window starts (kernel-follow-target declaration 3.2): the World's destroy count
+    // (World::destroyCount_) when the recorder could first see the World it records against. A target
+    // destroyed after it lived in the window. The largest value: no window (nothing counts).
+    std::uint64_t windowStart = std::numeric_limits<std::uint64_t>::max();
     std::unique_ptr<ValueBox> value;
     std::vector<BundleValue> bundle;
 

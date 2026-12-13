@@ -651,7 +651,9 @@ TEST_CASE("relationship: the same parent again in the phase it dies is no detach
     CHECK(rig->world().RejectedRelationships() == 0U);
 }
 
-TEST_CASE("relationship: a child attached to a parent despawned in the same phase lives without a parent [kr-despawn-and-attach]") {
+// Kernel-follow-target (declaration 6.2): the parent lived in the window and is gone at the end, so the child
+// spawned with it goes as ChildOf says (a new follower), whichever was recorded first.
+TEST_CASE("relationship: a child attached to a parent despawned in the same phase goes with it [kr-despawn-and-attach]") {
     auto rig = Start();
     Early()[1] = [](Act& a) { Items(a, {10}); };
     Early()[2] = [](Act& a) {
@@ -660,9 +662,9 @@ TEST_CASE("relationship: a child attached to a parent despawned in the same phas
     };
     KERNEL_REQUIRE_RUN_OK(rig->Run());
     KERNEL_REQUIRE_RUN_OK(rig->Run());
-    CHECK(rig->world().Alive(20));
-    CHECK(ParentOf(rig->world(), 20) == std::nullopt);
-    CHECK(rig->world().RejectedRelationships() == 1U);
+    CHECK_FALSE(rig->world().Alive(10));
+    CHECK_FALSE(rig->world().Alive(20));
+    CHECK(rig->world().RejectedRelationships() == 0U);
 }
 
 // ---- Every application keeps them (DI-KS 30)
@@ -2071,8 +2073,9 @@ TEST_CASE("relationship: a new parent and back again in the phase the parent die
     }
 }
 
-TEST_CASE("relationship: a remove then the same parent in the phase it dies is a replacement: the child stays without a parent [kr-net-replace-then-despawn]") {
-    // Two Systems, and one System: a replacement (DI-KS 9) rewires the child (Q3); the insert finds its parent dead.
+TEST_CASE("relationship: a remove then the same parent in the phase it dies is a replacement: the child goes with its new parent [kr-net-replace-then-despawn]") {
+    // Two Systems, and one System: a replacement (DI-KS 9) rewires the child (Q3), so step 2 leaves it; its net
+    // parent lived in the window and is gone, so it follows at step 2b (kernel-follow-target declaration 6.2).
     Rewire two = RewireRun(false, [](Act& a) { a.commands.Remove<ChildOf>(20); },
                            [](Act& a) { a.commands.Insert(20, ChildOf{10}); });
     Rewire one = RewireRun(false, [](Act& a) {
@@ -2080,13 +2083,10 @@ TEST_CASE("relationship: a remove then the same parent in the phase it dies is a
         a.commands.Insert(20, ChildOf{10});
     }, Nothing);
     for (Rewire* run : {&two, &one}) {
-        CHECK(run->world().Alive(20));
-        CHECK(ParentOf(run->world(), 20) == std::nullopt);
-        const auto rejected = run->world().Diagnostics<RejectedRelationship>();
-        REQUIRE(rejected.size() == 1U);
-        CHECK(rejected[0].entity == 20U);
-        CHECK(rejected[0].target == 10U);
-        CHECK(rejected[0].reason == RelationshipRejectReason::TargetNotAlive);
+        CHECK_FALSE(run->world().Alive(10));
+        CHECK_FALSE(run->world().Alive(20));
+        CHECK(run->world().Diagnostics<RejectedRelationship>().empty());
+        CHECK(Kids(run->world(), 11).empty());
     }
 }
 
@@ -2105,7 +2105,8 @@ TEST_CASE("relationship: the same parent then a remove, or then a new parent, in
 
 TEST_CASE("relationship: a Detach source's records in the phase its target dies: the net decides, the source lives [krg-net-detach-records]") {
     // The same holder once, and a new holder and back: no detach at the records; the holder's despawn takes the
-    // relationship (OnRemove reads it), then the insert finds the holder dead.
+    // relationship (OnRemove reads it), then the insert finds the holder dead. The holder lived in the window, so
+    // that is no record (kernel-follow-target declaration 6.2; the user's Q2 A).
     Rewire once = RewireRun(true, Nothing, [](Act& a) { a.commands.Insert(20, ItemIn{10, 0}); });
     Rewire back = RewireRun(true, [](Act& a) { a.commands.Insert(20, ItemIn{11, 0}); },
                             [](Act& a) { a.commands.Insert(20, ItemIn{10, 0}); });
@@ -2115,7 +2116,7 @@ TEST_CASE("relationship: a Detach source's records in the phase its target dies:
         CHECK(run->world().Alive(20));
         CHECK(run->world().Get<ItemIn>(20) == nullptr);
         CHECK(Held(run->world(), 11).empty());
-        CHECK(run->world().RejectedRelationships() == 1U);
+        CHECK(run->world().RejectedRelationships() == 0U);
     }
     Rewire dropped = RewireRun(true, [](Act& a) { a.commands.Insert(20, ItemIn{10, 0}); },
                                [](Act& a) { a.commands.Remove<ItemIn>(20); });
