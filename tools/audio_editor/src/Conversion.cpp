@@ -76,8 +76,8 @@ QuantizedSamples Quantize(const std::vector<std::vector<double>>& planes, const 
     return result;
 }
 
-std::uint64_t DitherSeed(const std::string_view assetId) noexcept {
-    return GYO::Engine::Base::Fnv1a64(assetId);
+std::uint64_t DitherSeed(const std::string_view name) noexcept {
+    return GYO::Engine::Base::Fnv1a64(name);
 }
 
 } // namespace audio_editor

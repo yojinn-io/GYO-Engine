@@ -8,6 +8,7 @@
 #include <ostream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "engine/asset/Catalog.hpp"
@@ -177,6 +178,71 @@ TEST_CASE("catalog: what is written reads back equal") {
             auto again = Asset::WriteCatalog(*catalog);
             REQUIRE(again);
             CHECK(*again == *catalogText);
+        }
+    }
+}
+
+TEST_CASE("catalog: the Lines layout puts one entry on a line and writes its own text back byte for byte") {
+    constexpr std::string_view kCatalog =
+        "{\n"
+        "  \"version\": 1,\n"
+        "  \"assets\": [\n"
+        "    {\"id\": \"a\", \"type\": \"text\", \"path\": \"a.txt\"},\n"
+        "    {\"id\": \"m\", \"type\": \"model\", \"path\": \"m.fbx\", \"format\": \"fbx\", "
+        "\"settings\": {\"meshes\": false, \"textures\": false}, \"author\": {\"name\": \"x\"}}\n"
+        "  ],\n"
+        // A preserved top-level member is on the level of assets: its elements get lines of their own too.
+        "  \"note\": [\n    1,\n    2\n  ]\n"
+        "}\n";
+    auto catalog = Asset::ParseCatalog(kCatalog, "asset_catalog.json");
+    REQUIRE(catalog);
+    auto written = Asset::WriteCatalog(*catalog, Asset::CatalogLayout::Lines);
+    REQUIRE(written);
+    CHECK(*written == kCatalog);
+
+    // An entry added to it is one more line, nothing else changes.
+    catalog->assets.push_back(Asset::CatalogEntry{Asset::AssetId("b"), "sound", "b.wav", {}, {}, {}});
+    auto added = Asset::WriteCatalog(*catalog, Asset::CatalogLayout::Lines);
+    REQUIRE(added);
+    CHECK(*added == "{\n"
+                    "  \"version\": 1,\n"
+                    "  \"assets\": [\n"
+                    "    {\"id\": \"a\", \"type\": \"text\", \"path\": \"a.txt\"},\n"
+                    "    {\"id\": \"m\", \"type\": \"model\", \"path\": \"m.fbx\", \"format\": \"fbx\", "
+                    "\"settings\": {\"meshes\": false, \"textures\": false}, \"author\": {\"name\": \"x\"}},\n"
+                    "    {\"id\": \"b\", \"type\": \"sound\", \"path\": \"b.wav\"}\n"
+                    "  ],\n"
+                    "  \"note\": [\n    1,\n    2\n  ]\n"
+                    "}\n");
+
+    CHECK(Asset::WriteCatalog(Asset::Catalog{}, Asset::CatalogLayout::Lines).value() ==
+          "{\n  \"version\": 1,\n  \"assets\": []\n}\n");
+
+    constexpr std::string_view kManifest =
+        "{\n  \"version\": 1,\n  \"catalogs\": [\"asset_catalog.json\", \"audio.json\"],\n  \"shader_bundles\": []\n}\n";
+    auto manifest = Asset::ParseContentManifest(kManifest, "content.json");
+    REQUIRE(manifest);
+    auto manifestText = Asset::WriteContentManifest(*manifest, Asset::CatalogLayout::Lines);
+    REQUIRE(manifestText);
+    CHECK(*manifestText == kManifest);
+}
+
+TEST_CASE("catalog: every valid example written in the Lines layout reads back equal") {
+    for (const std::string name : kValid) {
+        CAPTURE(name);
+        const Asset::Content content = Read(name);
+        auto manifestText = Asset::WriteContentManifest(content.manifest, Asset::CatalogLayout::Lines);
+        REQUIRE(manifestText);
+        auto manifest = Asset::ParseContentManifest(*manifestText, "content.json");
+        REQUIRE(manifest);
+        CHECK(*manifest == content.manifest);
+        for (const Asset::Catalog& catalog : content.catalogs) {
+            auto text = Asset::WriteCatalog(catalog, Asset::CatalogLayout::Lines);
+            REQUIRE(text);
+            auto reread = Asset::ParseCatalog(*text);
+            REQUIRE_MESSAGE(reread, "a written catalog does not read back: " << *text);
+            CHECK(*reread == catalog);
+            CHECK(Asset::WriteCatalog(*reread, Asset::CatalogLayout::Lines).value() == *text);
         }
     }
 }

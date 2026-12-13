@@ -154,7 +154,7 @@ TEST_CASE("ui_contract: an interactive list template child is rejected") {
     UiElement& list = document.canvases[0].children[3];
     list.itemTemplate[0].type = UiElementType::Button;
     list.itemTemplate[0].action = "one";
-    list.itemTemplate[0].background = {"normal", "focused", "pressed"};
+    list.itemTemplate[0].background = {.normal = "normal", .focused = "focused", .pressed = "pressed", .hovered = {}};
     auto validation = UiDocumentCodec::Validate(document);
     REQUIRE_FALSE(validation);
     CHECK(validation.error().code == UiFailureCode::ValidationFailed);
@@ -196,8 +196,8 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(schemaResult.error().code == UiFailureCode::UnsupportedSchema);
     CHECK(schemaResult.error().jsonPointer == "/schema");
 
-    // Versions 2 to 4 are supported; 0, 5 and -1 are not.
-    for (const char* unsupported : {"\"version\": 0", "\"version\": 5", "\"version\": -1"}) {
+    // Versions 2 to 6 are supported; 0, 7 and -1 are not.
+    for (const char* unsupported : {"\"version\": 0", "\"version\": 7", "\"version\": -1"}) {
         CAPTURE(unsupported);
         auto versionResult = UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", unsupported));
         REQUIRE_FALSE(versionResult);
@@ -207,6 +207,7 @@ TEST_CASE("ui_contract: an unsupported schema or version is rejected") {
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 2")).has_value());
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 3")).has_value());
     CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 4")).has_value());
+    CHECK(UiDocumentCodec::Parse(Replace(Document(), "\"version\": 1", "\"version\": 5")).has_value());
 }
 
 TEST_CASE("ui_contract: duplicate public ids are rejected") {
@@ -672,6 +673,131 @@ TEST_CASE("ui_contract: a version 4 member in a document of version 3 is a versi
         CHECK_MESSAGE(parsed.error().code == UiFailureCode::UnsupportedVersion, "[ui-v4-version]");
         CHECK(parsed.error().jsonPointer == member.pointer);
     }
+}
+
+TEST_CASE("ui_contract: the golden of version 5 (pickable)") {
+    CheckGolden("golden_v5.json", "golden_v5_canonical.json");
+
+    const UiDocument parsed = ParseOrFail(ReadContractFile("golden_v5.json"), "golden_v5");
+    CHECK(parsed.version == 5U);
+    const UiElement& list = parsed.canvases[0].children[0];
+    CHECK_FALSE(list.pickable.has_value());
+    REQUIRE(list.itemTemplate[0].pickable.has_value());
+    CHECK(*list.itemTemplate[0].pickable);
+    const UiElement& frame = parsed.canvases[0].children[1];
+    REQUIRE(frame.pickable.has_value());
+    CHECK_FALSE(*frame.pickable);
+    CHECK_FALSE(frame.children[0].pickable.has_value());
+}
+
+TEST_CASE("ui_contract: pickable is written back only when written, needs version 5 and is a boolean") {
+    const std::string canonical = ReadContractFile("golden_v5_canonical.json");
+    // [ui-v5-pickable] not written: not written back; written true is kept (as written no_wrap is).
+    const std::string unwritten = SerializeParsed(Replace(canonical, R"(,
+          "pickable": false)", ""));
+    CHECK_MESSAGE(unwritten.find(R"("pickable": false)") == std::string::npos, "[ui-v5-pickable]");
+    CHECK_MESSAGE(unwritten.find(R"("pickable": true)") != std::string::npos, "[ui-v5-pickable]");
+
+    // A version 4 document writing it, true or false, is a version error at the member.
+    const std::string version4 = Replace(ReadContractFile("golden_v5.json"), "\"version\": 5", "\"version\": 4");
+    const std::string withoutTrue = Replace(version4, R"("pickable": true,)", "");
+    auto falseIn4 = UiDocumentCodec::Parse(withoutTrue, "v4");
+    REQUIRE_FALSE_MESSAGE(falseIn4, "[ui-v5-pickable] version 4 read pickable");
+    CHECK(falseIn4.error().code == UiFailureCode::UnsupportedVersion);
+    CHECK(falseIn4.error().jsonPointer == "/canvases/0/children/1/pickable");
+    auto trueIn4 = UiDocumentCodec::Parse(Replace(version4, R"("pickable": false,)", ""), "v4");
+    REQUIRE_FALSE_MESSAGE(trueIn4, "[ui-v5-pickable] version 4 read pickable");
+    CHECK(trueIn4.error().code == UiFailureCode::UnsupportedVersion);
+    CHECK(trueIn4.error().jsonPointer == "/canvases/0/children/0/template/0/pickable");
+    CHECK_MESSAGE(UiDocumentCodec::Parse(Replace(withoutTrue, R"("pickable": false,)", ""), "v4"),
+                  "version 4 without pickable reads");
+
+    // Not a boolean.
+    auto number = UiDocumentCodec::Parse(Replace(ReadContractFile("golden_v5.json"), R"("pickable": false)",
+                                                 R"("pickable": 0)"), "number");
+    REQUIRE_FALSE(number);
+    CHECK(number.error().code == UiFailureCode::ValidationFailed);
+    CHECK(number.error().jsonPointer == "/canvases/0/children/1/pickable");
+}
+
+TEST_CASE("ui_contract: the golden of version 6 (the pointer's fields)") {
+    CheckGolden("golden_v6.json", "golden_v6_canonical.json");
+
+    const UiDocument parsed = ParseOrFail(ReadContractFile("golden_v6.json"), "golden_v6");
+    CHECK(parsed.version == 6U);
+    REQUIRE(parsed.canvases[0].hoverMovesFocus.has_value());
+    CHECK(*parsed.canvases[0].hoverMovesFocus);
+    const UiElement& start = parsed.canvases[0].children[0];
+    REQUIRE(start.activateOn.has_value());
+    CHECK(*start.activateOn == UiActivateOn::Press);
+    CHECK(start.background.hovered == "hover");
+    const UiElement& quit = parsed.canvases[0].children[1];
+    CHECK_FALSE(quit.activateOn.has_value());
+    CHECK(quit.background.hovered.empty());
+
+    // [ui-v6-written-back] written: written back; none of the three, none written back.
+    const std::string canonical = ReadContractFile("golden_v6_canonical.json");
+    const std::string written = SerializeParsed(ReadContractFile("golden_v6.json"));
+    CHECK_MESSAGE(written.find(R"("activate_on": "press")") != std::string::npos, "[ui-v6-written-back]");
+    CHECK_MESSAGE(written.find(R"("hovered": "hover")") != std::string::npos, "[ui-v6-written-back]");
+    CHECK_MESSAGE(written.find(R"("hover_moves_focus": true)") != std::string::npos, "[ui-v6-written-back]");
+    const std::string unwritten = SerializeParsed(Replace(Replace(Replace(canonical, R"(,
+          "activate_on": "press")", ""), R"(,
+            "hovered": "hover")", ""), R"(
+      "hover_moves_focus": true,)", ""));
+    CHECK_MESSAGE(unwritten.find("activate_on") == std::string::npos, "[ui-v6-written-back]");
+    CHECK_MESSAGE(unwritten.find("hovered") == std::string::npos, "[ui-v6-written-back]");
+    CHECK_MESSAGE(unwritten.find("hover_moves_focus") == std::string::npos, "[ui-v6-written-back]");
+}
+
+TEST_CASE("ui_contract: the pointer's fields need version 6, a known activate_on on a button, a known colour") {
+    const std::string golden = ReadContractFile("golden_v6.json");
+    struct Member final {
+        std::string_view name;
+        std::string_view text;
+        std::string_view pointer;
+    };
+    const std::array<Member, 3> members{{
+        {"hover_moves_focus", R"(
+      "hover_moves_focus": true,)", "/canvases/0/hover_moves_focus"},
+        {"activate_on", R"(
+          "activate_on": "press",)", "/canvases/0/children/0/activate_on"},
+        {"hovered", R"(, "hovered": "hover")", "/canvases/0/children/0/background/hovered"},
+    }};
+    // Version 5 without them reads; with any one of them it is a version error at the member.
+    std::string bare = Replace(golden, "\"version\": 6", "\"version\": 5");
+    for (const Member& member : members) bare = Replace(bare, member.text, "");
+    REQUIRE_MESSAGE(UiDocumentCodec::Parse(bare, "v5"), "version 5 without the version 6 members reads");
+    for (const Member& member : members) {
+        INFO(member.name);
+        std::string only = Replace(golden, "\"version\": 6", "\"version\": 5");
+        for (const Member& other : members) {
+            if (other.name != member.name) only = Replace(only, other.text, "");
+        }
+        auto parsed = UiDocumentCodec::Parse(only, "v5");
+        REQUIRE_FALSE_MESSAGE(parsed, "[ui-v6-version] version 5 read a version 6 member");
+        CHECK_MESSAGE(parsed.error().code == UiFailureCode::UnsupportedVersion, "[ui-v6-version]");
+        CHECK_MESSAGE(parsed.error().jsonPointer == member.pointer, "[ui-v6-version]");
+    }
+
+    auto hold = UiDocumentCodec::Parse(Replace(golden, R"("activate_on": "press")", R"("activate_on": "hold")"), "hold");
+    REQUIRE_FALSE_MESSAGE(hold, "[ui-v6-activate-on]");
+    CHECK_MESSAGE(hold.error().code == UiFailureCode::ValidationFailed, "[ui-v6-activate-on]");
+    CHECK(hold.error().jsonPointer == "/canvases/0/children/0/activate_on");
+
+    const std::string panel = Replace(golden, R"(      "children": [
+        {)", R"(      "children": [
+        { "type": "panel", "id": "strip", "activate_on": "press", "color": { "color": "normal" } },
+        {)");
+    CHECK_MESSAGE(Rejected(panel).has_value(), "[ui-v6-activate-on] on a panel");
+    auto onPanel = UiDocumentCodec::Parse(panel, "panel");
+    REQUIRE_FALSE_MESSAGE(onPanel, "[ui-v6-activate-on] on a panel");
+    CHECK(onPanel.error().jsonPointer == "/canvases/0/children/0/activate_on");
+
+    auto unknown = UiDocumentCodec::Parse(Replace(golden, R"("hovered": "hover")", R"("hovered": "glow")"), "glow");
+    REQUIRE_FALSE_MESSAGE(unknown, "[ui-v6-hovered-color]");
+    CHECK_MESSAGE(unknown.error().code == UiFailureCode::MissingReference, "[ui-v6-hovered-color] as an unknown normal");
+    CHECK(unknown.error().jsonPointer == "/canvases/0/children/0/background/hovered");
 }
 
 TEST_CASE("ui_contract: a text field outside its contract is rejected") {

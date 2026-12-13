@@ -26,6 +26,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/GyoPackaging.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/GyoUnitRegistry.cmake")
 # Modules and Plugins register content processors while they are configured (asset.zh-Hant.md section 10).
 include("${CMAKE_CURRENT_LIST_DIR}/GyoContent.cmake")
+# Data files carried in the program as bytes (an engine Module's own defaults file).
+include("${CMAKE_CURRENT_LIST_DIR}/GyoEmbedText.cmake")
 # Design Invariant 11 of docs/architecture/os.md: every Windows executable of
 # the repository's own sources declares UTF-8 as its ANSI code page. The
 # directories added below are recorded; the manifest is applied once every

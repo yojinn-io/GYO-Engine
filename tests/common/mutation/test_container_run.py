@@ -1,6 +1,10 @@
 """container_run: which mutants a whole rerun selects, how they are split into segments, when a segment's run
-counts, and how a mutant that was not killed is classified. Nothing here starts Docker."""
+counts, how a mutant that was not killed is classified, what a run may take of the host and how its containers are
+named. Nothing here starts Docker: start and wait run against a Docker that only records the commands."""
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 import container_run
 
@@ -189,6 +193,161 @@ class Estimate(unittest.TestCase):
     def test_a_group_without_a_sample_takes_the_slowest_sample(self):
         seconds = container_run.estimate({"world": 60.0, "go": 20.0}, {"client": 2}, 1, 1.0)
         self.assertEqual(seconds, 120.0)
+
+
+GIB = 2**30
+
+
+class LimitsOfARun(unittest.TestCase):
+    def test_by_default_the_seed_builds_with_the_hosts_cpus_less_two_without_a_cap(self):
+        self.assertEqual(container_run.Limits().seed(16), (14, None, None))
+
+    def test_seed_jobs_and_the_seed_cap_are_set_apart(self):
+        self.assertEqual(container_run.Limits(seed_jobs=2).seed(16), (2, None, None))
+        self.assertEqual(container_run.Limits(seed_cpus=4.0, seed_memory_gib=8).seed(16), (14, 4.0, 8))
+
+    def test_by_default_segments_fit_at_two_cpus_and_four_gib_and_share_the_host(self):
+        limits = container_run.Limits()
+        self.assertEqual(limits.fit(16, 30.6, 12.0, 90.0), container_run.segment_count(16, 30.6))
+        self.assertEqual(limits.segment(16, 30.6, 3), (14 / 3, 8))
+
+    def test_an_asked_segment_size_sets_how_many_fit_and_what_each_gets(self):
+        limits = container_run.Limits(segment_cpus=4.0, segment_memory_gib=6)
+        self.assertEqual(limits.fit(16, 30.6, 12.0, 90.0), 3)
+        self.assertEqual(limits.segment(16, 30.6, 3), (4.0, 6))
+
+    def test_asked_segments_are_at_most_what_fits(self):
+        self.assertEqual(container_run.Limits(segments=2).wanted(6), 2)
+        self.assertEqual(container_run.Limits(segments=9).wanted(6), 6)
+        self.assertEqual(container_run.Limits().wanted(6), 6)
+
+    def test_one_asked_axis_leaves_the_other_to_the_default(self):
+        limits = container_run.Limits(segment_cpus=4.0)
+        self.assertEqual(limits.fit(16, 30.6, 12.0, 90.0), 3)
+        self.assertEqual(limits.segment(16, 30.6, 3), (4.0, 8))
+
+
+class RecordingDocker(container_run.Docker):
+    """A Docker that answers like a 16-CPU, 30 GiB host and records what it is asked to run."""
+
+    def __init__(self, wait_times_out=False):
+        super().__init__("test")
+        self.commands, self.wait_times_out = [], wait_times_out
+
+    def run(self, *arguments, **options):
+        self.commands.append(arguments)
+        if arguments[0] == "wait" and self.wait_times_out:
+            raise subprocess.TimeoutExpired(arguments, options.get("timeout"))
+
+    def output(self, *arguments):
+        self.commands.append(arguments)
+        if arguments[0] == "info":
+            return f"16 {30 * GIB}"
+        if option(arguments, "--name") == "gyo-mut-n-probe":
+            return f"{12 * 2**20}\n{90 * 2**20}"
+        raise AssertionError(arguments)
+
+    def succeeds(self, *arguments):
+        return True
+
+    def image(self, dockerfile):
+        return "image", "sha256:image"
+
+    def labelled(self, kind, name):
+        return []
+
+    def containers(self):
+        """{name: options} of every container it was asked to start; one without a name stands as None."""
+        return {option(command, "--name"): command for command in self.commands if command[0] == "run"}
+
+
+def option(command, flag):
+    return command[command.index(flag) + 1] if flag in command else None
+
+
+class StartAContainerRun(unittest.TestCase):
+    plan = {"name": "n", "head": "h", "base": "b", "scope": "all",
+            "selection": {"c.json": [f"m{i}" for i in range(6)]}, "groups": {}, "not_on_linux": {}}
+
+    def started(self, limits):
+        docker = RecordingDocker()
+        with tempfile.TemporaryDirectory() as root:
+            state = container_run.State(root, "n")
+            state.save("plan.json", self.plan)
+            container_run.start(docker, state, limits, "url")
+            return docker, state.load("run.json")
+
+    def test_every_container_is_named_and_labelled_for_clean(self):
+        docker, _ = self.started(container_run.Limits())
+        containers = docker.containers()
+        self.assertNotIn(None, containers)
+        self.assertIn("gyo-mut-n-seed", containers)
+        self.assertIn("gyo-mut-n-probe", containers)
+        for name, command in containers.items():
+            self.assertTrue(name.startswith("gyo-mut-n-"), name)
+            self.assertEqual(option(command, "--label"), "gyo.mutation.name=n", name)
+
+    def test_only_the_seed_has_a_network(self):
+        docker, _ = self.started(container_run.Limits())
+        for name, command in docker.containers().items():
+            self.assertEqual(option(command, "--network"), None if name == "gyo-mut-n-seed" else "none", name)
+
+    def test_by_default_the_seed_is_uncapped_and_builds_with_the_hosts_cpus_less_two(self):
+        docker, record = self.started(container_run.Limits())
+        seed = docker.containers()["gyo-mut-n-seed"]
+        self.assertEqual((option(seed, "--cpus"), option(seed, "--memory")), (None, None))
+        self.assertIn("CMAKE_BUILD_PARALLEL_LEVEL=14", seed)
+        self.assertEqual(len(record["segments"]), 6)
+        self.assertEqual(record["per_segment"], {"cpus": 2.3, "memory_gib": 4})
+
+    def test_the_asked_seed_and_segments_are_what_the_containers_get(self):
+        limits = container_run.Limits(seed_jobs=2, seed_cpus=4.0, seed_memory_gib=8, segments=2, segment_cpus=2.0,
+                                      segment_memory_gib=4)
+        docker, record = self.started(limits)
+        containers = docker.containers()
+        seed = containers["gyo-mut-n-seed"]
+        self.assertEqual((option(seed, "--cpus"), option(seed, "--memory")), ("4.0", "8g"))
+        self.assertIn("CMAKE_BUILD_PARALLEL_LEVEL=2", seed)
+        segments = {name: c for name, c in containers.items() if "segment" in c}
+        self.assertEqual(sorted(segments), ["gyo-mut-n-0", "gyo-mut-n-1"])
+        for command in segments.values():
+            self.assertEqual((option(command, "--cpus"), option(command, "--memory")), ("2.0", "4g"))
+            self.assertIn("--init", command)
+        self.assertEqual(record["seed"], {"jobs": 2, "cpus": 4.0, "memory_gib": 8})
+
+
+class Wait(unittest.TestCase):
+    def test_segments_past_the_timeout_are_stopped(self):
+        docker = RecordingDocker(wait_times_out=True)
+        with tempfile.TemporaryDirectory() as root:
+            state = container_run.State(root, "n")
+            state.save("run.json", {"segments": [{}, {}]})
+            with self.assertRaises(SystemExit):
+                container_run.wait(docker, state, 0.5)
+        self.assertEqual(docker.commands[-1], ("stop", "gyo-mut-n-0", "gyo-mut-n-1"))
+
+
+class SegmentUnderXvfb(unittest.TestCase):
+    def test_the_runner_runs_under_its_own_xvfb(self):
+        command = container_run.runner_command("c.json", ["m1", "m2"])
+        self.assertEqual(command[:2], ["xvfb-run", "-a"])
+        self.assertEqual(command[-5:], ["--catalog", "c.json", "--only", "m1", "m2"])
+
+    def test_lavapipe_is_the_one_vulkan_driver(self):
+        with tempfile.TemporaryDirectory() as icds:
+            Path(icds, "lvp_icd.x86_64.json").write_text("{}")
+            Path(icds, "radeon_icd.x86_64.json").write_text("{}")
+            environment = container_run.gpu_environment(icds, "/run")
+        self.assertTrue(environment["VK_DRIVER_FILES"].endswith("lvp_icd.x86_64.json"))
+        self.assertEqual(environment["SDL_VIDEODRIVER"], "x11")
+
+    def test_no_or_several_lavapipe_drivers_stop_the_segment(self):
+        for names in ((), ("lvp_icd.x86_64.json", "lvp_icd.i686.json")):
+            with tempfile.TemporaryDirectory() as icds:
+                for name in names:
+                    Path(icds, name).write_text("{}")
+                with self.assertRaises(SystemExit):
+                    container_run.gpu_environment(icds, "/run")
 
 
 if __name__ == "__main__":
