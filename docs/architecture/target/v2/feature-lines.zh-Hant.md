@@ -62,7 +62,6 @@
 ├─ 進行中
 │  └─ （無）
 ├─ 排隊
-│  ├─ GameFlow 3.2 補一句（E2 的 Q-E2-1 A 和 3.2 字面不同；主會話判「補」，文句先給使用者看）
 │  └─ 換掉 `legsPlayed`（小卡；等 Engine 的 World 世代閘門卡〔〈機制層總覽〉net〕合併；E2 先帶 `legsPlayed` 合併）
 └─ 更後面（正式地圖那一期，和怪物、AI、掉落、解謎一起）
    ├─ S5｜單人照同一份遠征走多段、單機存檔規則；生存撤離後的本機安全屋（D20 A 屬這批）
@@ -80,8 +79,8 @@
 - S3：#411 merge `52ac28627`（分支有 `5bcc33848` 實作）；`-1205-merge-411`。
 - S4：#448 merge `2275e05b4`；`-1206-merge-448`。
 - S0：#463 merge `4b23bb7d3`，分支 commit `af3c3df1f`（S0 測試 `LegSwitchTests.cpp`）；`-approve-463-safehouse-phase2`、`-1209-merge-463`。
-- E2：#469 OPEN、draft（gh）；PR 說明「前提：#463（S0）合併済み」。B4／B5 歸 E2：`safehouse-phase2-declaration.zh-Hant.md` 第 12 行（分支 `claude/gyo2-expedition-legs`）。
-- GameFlow 3.2：`-approve-463-safehouse-phase2` 末段。
+- E2：#469 merge `9093e8aec`（2026-12-10）；PR 說明「前提：#463（S0）合併済み」。B4／B5 歸 E2：`safehouse-phase2-declaration.zh-Hant.md` 第 12 行（分支 `claude/gyo2-expedition-legs`）。
+- GameFlow 3.2：`-approve-463-safehouse-phase2` 末段；已補（`8b508e6c8`）。
 - 換掉 `legsPlayed`：HANDOFF `v8-arch-gyo2-1210-469-world-generation-a2`（#469 Q1 定 A2）；批次表〈後續小事〉。
 - S5／S2 排程：`-safehouse-phase2-render-c4-cards`（S5 要 D20、S2 要正式地圖）；`-core-first-training-safehouse`。
 - Goxel 圖：批次表〈後續小事〉、`v8-research-art-gap-q1-q5` Q2 A。
