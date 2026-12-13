@@ -9,6 +9,7 @@
 | 2026-12-13 | 交主會話核對。**超出「一個公開介面」**：要新增 Engine 的公開介面（OS 層 `Process::Run`）與建置層的兩個資料格式，所以第 7 節的 Q-BK-1、Q-BK-2 要使用者定。動工等核准 |
 | 2026-12-13 | 主會話補兩個對照（Godot `OS::execute`、SDL3 `SDL_CreateProcess`）後，**Q-BK-2＝A 由主會話判**：使用者已核准的總宣告第 4.12 節 D 承諾逐項回報「處理、原樣部署、命中快取」，B 做不到，等於推翻已核准的內容。Q-BK-1 新增 Engine 公開介面，主會話已交使用者定。動工等 Q-BK-1 與核准 |
 | 2026-12-13 | **Q-BK-1＝A**（使用者「照建議」，主會話轉；HANDOFF `v8-arch-gyo2-1213-ab-bake-qbk1-a`）：Engine OS 層加 `OS::Process::Run`，各平台原生 API（Unix `posix_spawnp`、Windows `CreateProcessW`＋SDL3 的引號規則），不連 SDL；前例 Godot `OS::execute`、#403。**交動工前核准**（上段：新增 Engine 公開介面；使用者另外說）。估時 13 h，超過 19.5 h 停 |
+| 2026-12-13 | **動工前核准**（使用者「照建議」，回「AB-bake 動工核准（#515，`a87570021`）：要核准嗎？推薦核准」；主會話轉，HANDOFF `v8-arch-gyo2-1213-approve-ab-bake-start`）。範圍＝`a87570021` 的這份子宣告；估時 13 h，超過 19.5 h 停。S1 開始 |
 
 ## 1. 先用例子講
 
