@@ -174,8 +174,9 @@ class Judge(unittest.TestCase):
 
     def test_runs_that_leave_out_or_repeat_a_planned_mutant_do_not_count(self):
         for ids in ((["m1"],), (["m1"], ["m1", "m3"])):
-            runs = [self.run_entry("cpu", part, "c_cpu1.log") for part in ids]
-            self.assertFalse(self.judged([self.record(runs=runs), self.record(ids=["m2"])])["valid"], ids)
+            with self.subTest(ids=ids):
+                runs = [self.run_entry("cpu", part, "c_cpu1.log") for part in ids]
+                self.assertFalse(self.judged([self.record(runs=runs), self.record(ids=["m2"])])["valid"])
 
     def test_another_head_does_not_count(self):
         self.assertFalse(self.judged([self.record(), self.record(head="h2", ids=["m2"])])["valid"])
@@ -405,11 +406,12 @@ HOST_TOOLS = [ctest_test("process_texture_gap", "shader", "gyo_shader_host_tools
 
 class CaseFilters(unittest.TestCase):
     def test_filters_split_at_unescaped_commas(self):
-        self.assertEqual(container_run.case_filters(["-s", "-tc=a\\,b,c*", "--test-case=d"]), ["a,b", "c*", "d"])
+        self.assertEqual(container_run.doctest_filters_of(["-s", "-tc=a\\,b,c*", "--test-case=d"]),
+                         ["a,b", "c*", "d"])
 
     def test_no_filter_is_every_case(self):
-        self.assertIsNone(container_run.case_filters(["-s"]))
-        self.assertIsNone(container_run.case_filters(["-tc="]))
+        self.assertIsNone(container_run.doctest_filters_of(["-s"]))
+        self.assertIsNone(container_run.doctest_filters_of(["-tc="]))
 
     def test_filters_meet_when_a_name_matches_both(self):
         self.assertTrue(container_run.overlap("sdl_gpu shadow: the view's shadow fallbacks*", "sdl_gpu shadow:*"))
@@ -455,7 +457,7 @@ class SegmentEnvironment(unittest.TestCase):
                command=["ctest", "--test-dir", "{build}", "-R", "^sdl_window\\.events$"]),
         mutant("guard", command=["{python}", "-B", "tests/guard.py"])]}
 
-    def segment(self, ids):
+    def segment(self, ids, listing_exit=0):
         """{tuple of ids: (command, environment)} of each runner the segment starts for `ids` of c.json, and the
         segment's record."""
         started = {}
@@ -469,7 +471,8 @@ class SegmentEnvironment(unittest.TestCase):
                 return subprocess.CompletedProcess(command, 0, "h1\n")
             if command[0] == "ctest":
                 tests = HOST_TOOLS if command[command.index("--test-dir") + 1].endswith("host-tools") else CTEST
-                return subprocess.CompletedProcess(command, 0, json.dumps({"kind": "ctestInfo", "tests": tests}))
+                return subprocess.CompletedProcess(command, listing_exit,
+                                                   json.dumps({"kind": "ctestInfo", "tests": tests}))
             raise AssertionError(command)
 
         with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as icds:
@@ -482,8 +485,8 @@ class SegmentEnvironment(unittest.TestCase):
                     mock.patch.object(container_run, "ICD_DIRECTORY", Path(icds)), \
                     mock.patch.object(container_run.subprocess, "Popen", popen), \
                     mock.patch.object(container_run.subprocess, "run", run), \
-                    mock.patch.dict(os.environ, {"SDL_VIDEODRIVER": ""}):
-                del os.environ["SDL_VIDEODRIVER"]
+                    mock.patch.dict(os.environ):
+                os.environ.pop("SDL_VIDEODRIVER", None)
                 container_run.segment(0)
                 record = json.loads(Path(work, "out", "segment.json").read_text())
         return started, record
@@ -513,6 +516,15 @@ class SegmentEnvironment(unittest.TestCase):
         self.assertEqual([(r["catalog"], tuple(r["ids"])) for r in record["runs"]], [("c.json", cpu), ("c.json", gpu)])
         self.assertEqual(len({r["log"] for r in record["runs"]}), 2)
         self.assertTrue(record["finished"])
+
+    def test_the_record_names_the_tests_that_decided_each_step(self):
+        _, record = self.segment(["sw-held", "gp-frames", "guard"])
+        tests = {i: names for r in record["runs"] for i, names in r["tests"].items()}
+        self.assertEqual(tests, {"sw-held": ["sdl_window.events"], "gp-frames": ["sdl_gpu.frames"], "guard": []})
+
+    def test_a_failed_test_listing_stops_the_segment(self):
+        with self.assertRaises(SystemExit):
+            self.segment(["sw-held"], listing_exit=1)
 
 
 if __name__ == "__main__":

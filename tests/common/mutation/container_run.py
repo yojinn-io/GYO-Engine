@@ -671,12 +671,15 @@ def runner_command(catalog, ids, gpu):
             "--build-dir", BUILD_DIR, "--catalog", catalog, "--only", *ids]
 
 
-def case_filters(arguments):
-    """The doctest case filters of an executable's arguments, split at each comma not escaped with a backslash (as
-    doctest does), or None when they filter nothing (every case runs)."""
-    filters = [f.replace("\\,", ",") for a in arguments for o in CASE_OPTIONS if a.startswith(o)
-               for f in re.split(r"(?<!\\),", a[len(o):]) if f]
-    return filters or None
+def doctest_filters(text):
+    """The case filters of one -tc value, split at each comma not escaped with a backslash and unescaped, as doctest
+    matches them; empty ones dropped."""
+    return [f.replace("\\,", ",") for f in re.split(r"(?<!\\),", text) if f]
+
+
+def doctest_filters_of(arguments):
+    """The case filters of a doctest executable's arguments, or None when they filter nothing (every case runs)."""
+    return [f for a in arguments for o in CASE_OPTIONS if a.startswith(o) for f in doctest_filters(a[len(o):])] or None
 
 
 def overlap(first, second):
@@ -714,33 +717,35 @@ def checked_tests(mutant, tests_of):
     if command:
         if not (command[0].startswith("{exe:") and command[0].endswith("}")):
             return []
-        executable, filters = command[0][len("{exe:"):-1], case_filters(command[1:])
+        executable, filters = command[0][len("{exe:"):-1], doctest_filters_of(command[1:])
     else:
-        executable, filters = mutant["target"], case_filters(["-tc=" + mutant.get("cases", "")])
+        executable, filters = mutant["target"], doctest_filters(mutant.get("cases", "")) or None
 
     def meets(test):
         if "command" not in test or Path(test["command"][0]).stem != executable:
             return False
-        theirs = case_filters(test["command"][1:])
+        theirs = doctest_filters_of(test["command"][1:])
         return filters is None or theirs is None or any(overlap(a, b) for a in filters for b in theirs)
 
     return [t for t in tests_of("{build}") if meets(t)]
 
 
-def steps(ids, mutants, tests_of):
-    """[(gpu, ids)]: `ids` split by the L1 Linux step that runs the tests each one's check repeats (the GPU step when
-    one of them is labelled gpu), the CPU step's first, none empty."""
-    gpu = {i for i in ids if any(GPU_LABEL in labels(t) for t in checked_tests(mutants[i], tests_of))}
+def steps(ids, checked):
+    """[(gpu, ids)]: `ids` split by the L1 Linux step that runs the tests each one's check repeats (checked[id], the
+    GPU step when one of them is labelled gpu), the CPU step's first, none empty."""
+    gpu = {i for i in ids if any(GPU_LABEL in labels(t) for t in checked[i])}
     by_step = ((False, [i for i in ids if i not in gpu]), (True, [i for i in ids if i in gpu]))
     return [(on_gpu, part) for on_gpu, part in by_step if part]
 
 
 def ctest_tests(source, directory):
-    """The tests of a build directory ("{build}" for the build tree) as `ctest --show-only=json-v1` lists them; none
-    when ctest lists nothing there."""
-    listed = subprocess.run(["ctest", "--test-dir", directory.replace("{build}", BUILD_DIR), "--show-only=json-v1"],
-                            cwd=source, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    return json.loads(listed.stdout).get("tests", []) if listed.returncode == 0 else []
+    """The tests of a build directory ("{build}" for the build tree) as `ctest --show-only=json-v1` lists them; a
+    listing that fails stops the segment, which then does not finish."""
+    command = ["ctest", "--test-dir", directory.replace("{build}", BUILD_DIR), "--show-only=json-v1"]
+    listed = subprocess.run(command, cwd=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if listed.returncode != 0:
+        raise SystemExit(f"{' '.join(command)}: exit {listed.returncode}\n{listed.stdout[-2000:]}")
+    return json.loads(listed.stdout).get("tests", [])
 
 
 def segment(index):
@@ -755,10 +760,13 @@ def segment(index):
     record = {"index": index, "head": head, "runs": [], "finished": False}
     for catalog, ids in task["segments"][index].items():
         mutants = {m["id"]: m for m in json.loads((source / catalog).read_text(encoding="utf-8"))["mutants"]}
-        for gpu, part in steps(ids, mutants, tests_of):
+        checked = {i: checked_tests(mutants[i], tests_of) for i in ids}
+        for gpu, part in steps(ids, checked):
             environment = "gpu" if gpu else "cpu"
             log = re.sub(r"[^A-Za-z0-9]+", "_", catalog) + f"_{environment}.log"
-            entry = {"catalog": catalog, "environment": environment, "ids": part, "log": log, "start": stamp()}
+            # Which CTest tests decided each mutant's step (none: a script, or no test runs its executable).
+            entry = {"catalog": catalog, "environment": environment, "ids": part, "log": log, "start": stamp(),
+                     "tests": {i: [t["name"] for t in checked[i]] for i in part}}
             variables = {**os.environ, **(gpu_environment(ICD_DIRECTORY, runtime) if gpu else {})}
             with open(out / log, "w", encoding="utf-8") as file:
                 file.write(f"[{stamp()}] started {catalog} ({len(part)} mutants, {environment} step)\n")
