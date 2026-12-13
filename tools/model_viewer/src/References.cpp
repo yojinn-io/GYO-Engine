@@ -53,7 +53,13 @@ Result<ResolvedReferences> ResolveReferences(ModelEvents events, const std::stri
 Result<ModelEvents> ReferencesTo(ModelEvents events, const std::string_view documentPath,
                                  const BrokenFields& broken) {
     auto done = ForEachPathField(events, [&](std::string& path, const std::string& where, const PathField& field) -> Result<void> {
-        if (broken.ProblemOf(field)) return {};
+        if (broken.ProblemOf(field)) {
+            // As it was, while it names no file from here: else it would name a file the author never chose.
+            if (FS::ResolveNativeReference(documentPath, path)) {
+                return Base::Err(At(where, BadReference("a broken reference names a file from here", path)));
+            }
+            return {};
+        }
         auto reference = FS::NativeReferenceTo(path, documentPath);
         if (!reference) {
             return Base::Err(At(where, BadReference("no path from the document's folder",

@@ -380,6 +380,41 @@ TEST_CASE("A broken model reference opened again as the same file is no longer b
     CHECK(ReadText(path).find(written) != std::string::npos);
 }
 
+TEST_CASE("A broken reference that names a file from where it is saved as is refused") {
+    const Folder folder = WithTriangle("broken_deeper");
+    const auto path = folder.root / "t.model_events.json";
+    {
+        Viewer viewer = MakeViewer();
+        REQUIRE(viewer.OpenModel(folder.model));
+        REQUIRE(viewer.AddEvent("step", 0.05));
+        REQUIRE(viewer.SetSound("step", {.sound = Utf8(folder.root / "e.wav"), .gain = 1.0}));
+        REQUIRE(viewer.SaveDocumentAs(Utf8(path)));
+    }
+    // One '..' more than the document's folder has names: above the root from here, a file from one folder deeper.
+    std::string above;
+    for (const auto& name : std::filesystem::absolute(folder.root).relative_path()) {
+        static_cast<void>(name);
+        above += "../";
+    }
+    above += "../e.wav";
+    std::string text = ReadText(path);
+    const std::string written = "\"sound\": \"e.wav\"";
+    text.replace(text.find(written), written.size(), "\"sound\": \"" + above + "\"");
+    WriteText(path, text);
+
+    Viewer viewer = MakeViewer();
+    REQUIRE(viewer.OpenDocument(Utf8(path)));
+    REQUIRE(viewer.BrokenReferences().size() == 1);
+    REQUIRE(viewer.SaveDocument()); // where it was: still names no file, written as it was
+    CHECK(ReadText(path) == text);
+    std::filesystem::create_directories(folder.root / "deeper");
+    const auto deeper = folder.root / "deeper" / "t.model_events.json";
+    const auto saved = viewer.SaveDocumentAs(Utf8(deeper));
+    REQUIRE_FALSE(saved);
+    CHECK(saved.error().code == ErrorCode::InvalidReference);
+    CHECK_FALSE(std::filesystem::exists(deeper)); // nothing written
+}
+
 TEST_CASE("A document whose first model is a broken reference shows no model of the one before") {
     const Folder folder = WithTriangle("broken_first");
     const auto path = folder.root / "t.model_events.json";

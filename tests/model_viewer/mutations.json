@@ -321,8 +321,8 @@
     "tools-port-declaration 7.7 revision 7"
    ],
    "file": "tools/model_viewer/src/References.cpp",
-   "find": "        if (broken.ProblemOf(field)) return {};\n",
-   "replace": "",
+   "find": "        if (broken.ProblemOf(field)) {",
+   "replace": "        if (false) {",
    "target": "gyo_model_viewer_tests",
    "cases": "*written back as it was*",
    "expect": "is NOT correct"
@@ -390,6 +390,19 @@
    "replace": "    if (draft.events == states_[current_].events) return;",
    "target": "gyo_model_viewer_tests",
    "cases": "*model reference opened again*",
+   "expect": "is NOT correct"
+  },
+  {
+   "id": "tools-model-broken-names-another",
+   "what": "A broken reference is written as it was where its '..' name a file the author never chose",
+   "guards": [
+    "tools-port-declaration 7.7 revision 7"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "            if (FS::ResolveNativeReference(documentPath, path)) {",
+   "replace": "            if (false) {",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*from where it is saved as is refused*",
    "expect": "is NOT correct"
   }
  ]

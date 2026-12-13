@@ -39,7 +39,8 @@ struct ResolvedReferences final {
 
 // Every path of the document, an AbsolutePath, written relative to the folder of documentPath: the form its file
 // holds. A member marked in broken is written back as it holds it (the reference as written). InvalidReference with
-// where the path is when there is no relative path to it (another drive or share).
+// where the path is when there is no relative path to it (another drive or share), or when a broken reference names a
+// file from there (its '..' reach it from a deeper folder: a file the author never chose).
 [[nodiscard]] Result<ModelEvents> ReferencesTo(ModelEvents events, std::string_view documentPath,
                                                const BrokenFields& broken = {});
 

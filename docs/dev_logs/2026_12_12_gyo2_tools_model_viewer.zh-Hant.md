@@ -341,6 +341,12 @@ L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux
 
 突變：IO `io-reference-drive-taken`、`io-reference-backslash-taken`、`io-reference-to-unchecked` 的 `find` 跟著改，加 `io-reference-inner-backslash-taken`（每個平台）；本機 7/7 killed、`io-reference-share-left` 只在 Windows（`mutations-rev7-review-io.log`）。工具：`tools-model-broken-fails-document`、`tools-model-broken-rewritten`、`tools-model-broken-read`、`tools-model-chosen-stays-broken` 的 `find` 改到按欄位的程式；加 `tools-model-broken-first-keeps-model`、`tools-model-chosen-model-stays-broken`、`tools-model-marks-not-in-state`（只清標記的編輯不算一步 → 標記不跟 undo）；本機 23/23 killed（`mutations-rev7-review-tool.log`）。相關 ctest（model_viewer、io、boundary_guard、naming）8/8。
 
+### 另存到別的資料夾時的壞引用（主會話 12-13 轉來，#502 審查推出）
+
+- 問題（在 model_viewer 重現）：「走出根」的壞引用照原文寫進新文件；新文件在更深的資料夾時，同一串 `../..` 解得出來，指到作者沒選過的檔。測試〈A broken reference that names a file from where it is saved as is refused〉先失敗（另存成功）。
+- 修正（和 #502 同一條規則）：`ReferencesTo` 寫壞引用前先 `ResolveNativeReference(新文件, 原文)`：解得出來 → `InvalidReference`、什麼都不寫；解不出來 → 照原文。絕對、`\`、磁碟代號開頭的在哪裡都解不出來，照寫。存回原處照舊逐字相同。
+- 突變：加 `tools-model-broken-names-another`；`tools-model-broken-rewritten` 的 `find` 跟著改。`--only` 的清單檔沒寫成，runner 跑了整份目錄：30 條裡 29 killed、1 條是 `find` 過時（就是 `broken-rewritten`），改好單獨再跑 1/1 killed（`mutations-rev7-save-deeper*.log`）。相關 ctest 6/6。
+
 ## 改判定的檢證：修訂 6 改掉的路徑判定
 
 `DocumentTests.cpp` 的路徑測試改成〈How a path is written is not the document's rule …〉；`ReferenceTests.cpp` 重寫；`EditingTests.cpp` 拿掉〈A file outside the content root is refused …〉〈A new content root …〉；`OperationsTests.cpp` 拿掉 `model.set_content_root` 與「兩層下的文件被拒」的檢查；上面 4 條內容根的突變拿掉。
