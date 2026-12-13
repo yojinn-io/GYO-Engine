@@ -1012,7 +1012,8 @@ public:
     explicit NetEntry(Orchestration::WorldSetup& setup);
 
     // A component the server replicates (T is registered by the author). The codec writes each field; there is no
-    // byte copy. A type without a default codec (not a number or an enum) and no codec given is a GYO_ASSERT.
+    // byte copy. A type without a default codec (not a number, an enum or an aggregate the net Module makes a codec
+    // for, FieldEncodable) and no codec given is a GYO_ASSERT.
     // The server's value bytes per tick and Peer (step 5; 0: no limit, the default). Over it, the values that do not
     // fit wait for a later tick by accumulated priority (NetPriority); a simulating client is told which (NotSent).
     void ValueBytesPerTick(std::uint32_t bytes) { table_->valueBytesPerTick = bytes; }
@@ -1226,7 +1227,7 @@ public:
     // the author at both ends. Every tick the server sends V when R was written since that Peer last confirmed it
     // (its changed stamp), in the first value part, under the same confirmation as the components. The client
     // writes it with apply once the structure the part needs is applied (K1, K2; K3 is NT-E5 until step 4).
-    //   codec  how V goes on the wire (DefaultCodec<V> for a number or an enum);
+    //   codec  how V goes on the wire (DefaultCodec<V> for a number, an enum or a FieldEncodable aggregate);
     //   read   server: the value of R to send, nullopt for none; empty when V is R (R itself);
     //   apply  client: writes the value; empty when V is R: SetResource<R>, not written when the codec gives the
     //          same bytes as the value there (CCR-8). An apply of the author's own compares first as well (CCR-8).

@@ -6,12 +6,14 @@
 #include <cstring>
 #include <functional>
 #include <span>
+#include <string>
 #include <type_traits>
 #include <vector>
 
 // How a replicated value goes on the wire (declaration D-5): each field written on its own, little-endian, so
 // padding never goes on the wire and both ends read the same bytes on every platform. There is no "copy the
-// object's bytes" codec: a type that is not a number or an enum gets the author's encode and decode.
+// object's bytes" codec: a type that is not a number or an enum gets the author's encode and decode, or the one the
+// net Module makes from its fields (FieldCodec.hpp; the only one a Diffable type has, net-sync-diff-eb declaration 3.1).
 
 namespace GYO::Engine::Net {
 
@@ -111,15 +113,7 @@ struct Codec final {
     std::uint32_t version = 1;
 };
 
-// The default codec: numbers and enums only. Any other type has none (empty functions): the author gives one.
-template <class T>
-[[nodiscard]] Codec<T> DefaultCodec() {
-    Codec<T> codec;
-    if constexpr (std::is_arithmetic_v<T> || std::is_enum_v<T>) {
-        codec.encode = [](NetWriter& writer, const T& value) { writer.Value(value); };
-        codec.decode = [](NetReader& reader, T& value) { return reader.Value(value); };
-    }
-    return codec;
-}
-
 } // namespace GYO::Engine::Net
+
+// DefaultCodec, and the codec made from a type's fields, need the types above.
+#include "engine/net/FieldCodec.hpp"
