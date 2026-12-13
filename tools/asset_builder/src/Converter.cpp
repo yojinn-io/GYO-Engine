@@ -24,6 +24,9 @@ Error Unusable(std::string message, const std::string& where, const std::string_
 Result<std::span<const std::byte>> FileCache::Read(const std::string& contentPath) {
     auto found = files_.find(contentPath);
     if (found == files_.end()) {
+        if (auto spelled = CheckSpelling(root_, std::span(&contentPath, 1)); !spelled) {
+            return Base::Err(std::move(spelled).error());
+        }
         auto bytes = ReadFile(Asset::JoinContentRoot(root_, contentPath));
         if (!bytes) return Base::Err(std::move(bytes).error());
         found = files_.emplace(contentPath, std::move(bytes).value()).first;

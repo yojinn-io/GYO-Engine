@@ -3,6 +3,7 @@
 #include "engine/os/Files.hpp"
 
 #include "Platform.hpp"
+#include "../common/PathAsStored.hpp"
 #include "../common/Paths.hpp"
 
 #include "engine/base/Assert.hpp"
@@ -14,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -340,6 +342,24 @@ Base::Result<std::string, OSError> ResolvedPath(const std::string_view utf8Path)
         const std::size_t slash = path.rfind('/', end - 1);
         end = slash == 0 || slash == std::string::npos ? 1 : slash;
     }
+}
+
+Base::Result<std::string, OSError> PathAsStored(const std::string_view utf8Path) {
+    if (auto checked = Detail::CheckPath(utf8Path); !checked) return Base::Err(std::move(checked.error()));
+    return Detail::WalkPathAsStored(
+        utf8Path, utf8Path.front() == '/' ? 1 : 0,
+        [&](const std::string& entry, const std::string_view written)
+            -> Base::Result<std::optional<std::string>, OSError> {
+            std::string stored;
+            const int error = Detail::CurrentPlatform().StoredName(entry, written, stored);
+            if (error == ENOENT || error == ENOTDIR) return std::optional<std::string>{};
+            if (error != 0) return Base::Err(FromErrno(error, "cannot read the name stored on disk", utf8Path));
+            if (!Detail::IsValidUtf8(stored)) {
+                return Base::Err(Detail::RefusedArgument(OSErrorCode::InvalidEncoding,
+                                                         "the name stored on disk is not valid UTF-8", utf8Path.size()));
+            }
+            return std::optional<std::string>(std::move(stored));
+        });
 }
 
 Base::Result<bool, OSError> SamePathComponent(const std::string_view utf8Left, const std::string_view utf8Right) {

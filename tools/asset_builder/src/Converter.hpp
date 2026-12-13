@@ -36,7 +36,8 @@ class FileCache final {
 public:
     explicit FileCache(std::string root) : root_(std::move(root)) {}
 
-    // The bytes of the file at a content path. ReadFailed when it cannot be read.
+    // The bytes of the file at a content path. ReadFailed when it cannot be read; CaseMismatch when it is stored under
+    // another spelling (CheckSpelling).
     [[nodiscard]] Result<std::span<const std::byte>> Read(const std::string& contentPath);
 
 private:
