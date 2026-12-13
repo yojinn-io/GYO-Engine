@@ -1751,9 +1751,8 @@ TEST_CASE("client: G drops the item in hand at the Match; with the fists in hand
     }
     REQUIRE(inHand != 0);
     const auto asked = [&match]() -> std::size_t {
-        const auto& users = match.Resource<PW::ItemRequestLedger>()->users;
-        const auto found = users.find(1);
-        return found == users.end() ? 0 : found->second.size();
+        const auto* kept = match.Resource<PW::ItemRequestLedger>()->record.KeptOf(1);
+        return kept == nullptr ? 0 : kept->size();
     };
     REQUIRE(asked() == 0U);
     const auto pressG = [&setup] {
@@ -1765,7 +1764,7 @@ TEST_CASE("client: G drops the item in hand at the Match; with the fists in hand
     pressG();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::OnGround>(inHand) != nullptr; }), "[pvp-i4m-drop-key] G: the Match dropped it");
     CHECK_MESSAGE(asked() == 1U, "[pvp-i4m-drop-key] one request");
-    CHECK(!match.Resource<PW::ItemRequestLedger>()->users.at(1).front().refused);
+    CHECK(!match.Resource<PW::ItemRequestLedger>()->record.KeptOf(1)->front().refused);
     // The hand empties (S6'); then G asks nothing.
     REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::ActiveItem>(own)->slot == 0; }));
     setup.Frames(30);
@@ -5605,12 +5604,16 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
     };
     for (int round = 0; round < 6; ++round) {
         const bool want = round % 2 == 0;
-        // From the press (the UI acts on it): A's ready call, as A kept it, and the room as B reads it.
+        // From the click (the UI acts on the release): A's ready call, as A kept it, and the room as B reads it.
         (void)a.Frame().ResourceMut<PC::GatewayClient>()->TakeCalls();
         // The player comes to A's window from B's.
         b.Focus(false);
         a.Focus(true);
+        // Pressed in one frame, released in the next (picking's click goes to the hover of the frame before).
         a.Mouse(300.0F, 610.0F, true);
+        a.Step();
+        b.Step();
+        a.Mouse(300.0F, 610.0F, false);
         std::optional<std::int64_t> readyCall;
         const auto sent = [&] {
             for (const PC::GatewayCallRecord& call : a.Frame().ResourceMut<PC::GatewayClient>()->TakeCalls()) {
@@ -5624,7 +5627,6 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
         REQUIRE_MESSAGE(RunBoth(a, b, sent, 5).has_value(), "[pvp-room-ready-quick] round " << round << ": A's ready call was not answered");
         MESSAGE("round " << round << ": A's ready call answered " << static_cast<double>(*readyCall) / 1e9 << " s after it was asked");
         CHECK_MESSAGE(*readyCall < 500'000'000, "[pvp-room-ready-quick] round " << round);
-        a.Mouse(300.0F, 610.0F, false);
         const auto took = RunBoth(a, b, [&] { return a.Binding("ready") == (want ? "準備をやめる" : "準備する") && aReady() == want; }, 10);
         REQUIRE_MESSAGE(took.has_value(), "[pvp-room-ready-quick] round " << round << ": A's choice never reached the room: A shows '"
                                                                           << a.Binding("ready") << "', status '" << a.Binding("status") << "'");
@@ -6410,7 +6412,7 @@ TEST_CASE("client: resume: a drop that did not get through is sent again by the 
     REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
     K::World& match = GameWorld(*setup->match);
     const auto& results = match.Resource<ItemDriver>()->results;
-    const auto& users = match.Resource<PW::ItemRequestLedger>()->users;
+    const PW::ItemRequestRecord& record = match.Resource<PW::ItemRequestLedger>()->record;
     const K::EntityId player = PlayerOf(match, 1);
     REQUIRE(player != 0);
     const std::uint32_t slot = match.Get<PW::ActiveItem>(player)->slot;
@@ -6429,17 +6431,17 @@ TEST_CASE("client: resume: a drop that did not get through is sent again by the 
     setup->Frame();
     setup->Next().keys.push_back(Key(I::KeyCode::G, I::ButtonState::Released));
     setup->Frames(10);
-    REQUIRE_MESSAGE(users.find(1) == users.end(), "the drop did not get to the Match");
+    REQUIRE_MESSAGE(record.KeptOf(1) == nullptr, "the drop did not get to the Match");
     CutLink(*setup, true);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
     CutLink(*setup, false);
     REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup->Client()).playing; }, 2000));
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return match.Get<PW::OnGround>(inHand) != nullptr; }, 400),
                     "[pvp-i4m-resend] the next Sim World sent it again: the Match dropped it");
-    REQUIRE(users.find(1) != users.end());
-    CHECK_MESSAGE(users.at(1).size() == 1U, "[pvp-i4m-resend] one request, carried out once");
+    REQUIRE(record.KeptOf(1) != nullptr);
+    CHECK_MESSAGE(record.KeptOf(1)->size() == 1U, "[pvp-i4m-resend] one request, carried out once");
     REQUIRE(FramesUntil(*setup, [&] { return results.size() == 1U; }));
-    CHECK(results.front().request == users.at(1).front().request);
+    CHECK(results.front().request == record.KeptOf(1)->front().request);
     CHECK(!results.front().refused);
     setup->Frames(30);
     CHECK_MESSAGE(results.size() == 1U, "[pvp-i4m-resend] answered once: the result ended its wait");

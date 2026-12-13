@@ -38,7 +38,7 @@ primitives here.
 | Component | What it gives | Status |
 |---|---|---|
 | `OSError` | The layer's error; the detail keeps the native error code | os-skeleton (landed) |
-| Files | File primitives with UTF-8 paths (`FileReader`, `FileWriter`, `CreateDirectories`, `RenameReplacing`, `RemoveFile`, `Stat`, `Exists`, `MakeAbsolute`, `ResolvedPath`, `SamePathComponent`, `PathToUtf8`/`PathFromUtf8`), message text for a path (`PathForMessage`), the font directories (`FontDirectories`) and this user's data directory for an application (`UserDataDirectory`) | read: os-files-read; write: os-files-write; rename, resolve, compare, fonts: os-tool-files; message text: os-path-utf8-sweep; user data directory: v8-arch-gyo2-os-user-data (landed; brought in by the user's owner decision of 2026-11-22 for players' saves) |
+| Files | File primitives with UTF-8 paths (`FileReader`, `FileWriter`, `CreateDirectories`, `RenameReplacing`, `RemoveFile`, `Stat`, `Exists`, `MakeAbsolute`, `ResolvedPath`, `PathAsStored`, `SamePathComponent`, `PathToUtf8`/`PathFromUtf8`), message text for a path (`PathForMessage`), the font directories (`FontDirectories`) and this user's data directory for an application (`UserDataDirectory`) | read: os-files-read; write: os-files-write; rename, resolve, compare, fonts: os-tool-files; stored spelling: v8-arch-gyo2-asset-builder (AB-case-voxel); message text: os-path-utf8-sweep; user data directory: v8-arch-gyo2-os-user-data (landed; brought in by the user's owner decision of 2026-11-22 for players' saves) |
 | Process | Executable path, process and thread CPU time, resident memory, local calendar time, the process ANSI code page (`ExecutablePath`, `ProcessCpuTime`, `CurrentThreadCpuTime`, `ResidentMemoryBytes`, `ToLocalTime`, `AnsiCodePage`) | os-process-info; code page: os-utf8-codepage (landed); resident memory: v8-arch-gyo2-performance-overlay-restyle |
 | Machine | The machine's host name as the OS reports it (`HostName`) | v8-arch-gyo2-display-name (landed; the observed pressure of a Feature, D78: the player's display name, whose default is the host name, the user's decision of 2026-11-28; declaration `docs/architecture/target/v2/display-name-declaration.zh-Hant.md`) |
 | Process code page | The manifest that makes every Windows executable of the repository run with UTF-8 as its ANSI code page, and the CMake module that embeds it in one executable (`engine/core/os/cmake`); the build layer chooses the executables (`build/cmake/GyoCodePage.cmake`) | os-utf8-codepage (landed) |
@@ -128,6 +128,17 @@ pressure, a Feature that needs it, or the user's owner decision (Replacement Cri
     `\\?\GLOBALROOT\...` path (Invariant 5 keeps namespace forms out of results), and the rest after the prefix
     has `MakeAbsolute`'s normalization (Windows drops trailing dots and spaces). The guard test compares the result
     with `weakly_canonical` for the same inputs, including a root-only path, a `subst`-style drive and UNC.
+  - `PathAsStored` gives the path with each name that exists spelled as its directory stores it, so a caller can
+    tell a name that only works where lookups ignore case (asset-builder-case-voxel-declaration 3.1; AssetBuilder's
+    `CaseMismatch`). The components, separators and their count stay as written: the root, empty components, `.`
+    and `..` are kept, and from the first name that does not exist on, the rest. Each name is looked up under the
+    path written before it; the name itself is not followed when it is a link. Windows reads `cFileName` from
+    `FindFirstFileExW` per name, as Godot's `file_access_windows.cpp:138-195` does (a wildcard character and a
+    `\\?\` or `\\.\` path are `InvalidPath`); macOS reads `ATTR_CMN_NAME` with `getattrlist` and `FSOPT_NOFOLLOW`
+    per name (case and Unicode normalization as created); Linux answers the path as written without asking the OS.
+    Unlike Godot's Unix check (`realpath`, which replaces a link by its target and so skips a path with a link in
+    it), no link is resolved; unlike Godot, the function only answers and warns of nothing. The walk is shared in
+    `src/common/PathAsStored.hpp`; each OS gives the step that reads one name.
   - `SamePathComponent` compares two names (D56 ★): on Windows as NTFS does, ignoring case by the OS's uppercase
     table (`CompareStringOrdinal`), where the editor used the C runtime's `towlower`, whose result for letters
     outside ASCII depends on the locale; elsewhere byte for byte, macOS included, although `DefaultCaseSensitivePaths`

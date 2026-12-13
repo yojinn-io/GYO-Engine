@@ -1,7 +1,7 @@
 #pragma once
 
 // Engine kernel (docs/architecture/target/kernel.zh-Hant.md): the public
-// headers. System parameter types and their derived access (Params.hpp,
+// headers. System parameter types and their derived access (Params.hpp, ParamPacks.hpp,
 // SystemTraits.hpp), the Registry and its lifecycle (Registry.hpp), Plans
 // (Plan.hpp) since registry-schedule; the World (World.hpp) and
 // the WorldExecutor with its Serial Executor (WorldExecutor.hpp) since world-exec
@@ -16,6 +16,7 @@
 #include "engine/kernel/Declarations.hpp"
 #include "engine/kernel/Hash.hpp"
 #include "engine/kernel/KernelError.hpp"
+#include "engine/kernel/ParamPacks.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/Plan.hpp"
 #include "engine/kernel/Registry.hpp"

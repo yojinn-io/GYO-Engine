@@ -2804,6 +2804,86 @@
       "target": "gyo_os_tests",
       "cases": "Machine::HostName is the name the OS reports*",
       "expect": "nodename"
+    },
+    {
+      "id": "os-stored-written-back",
+      "what": "PathAsStored answers every name as written, not as its directory stores it",
+      "guards": [
+        "asset-builder-case-voxel-declaration 3.1"
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "file": "engine/core/os/src/sys/Files.cpp",
+      "find": "            return std::optional<std::string>(std::move(stored));",
+      "replace": "            return std::optional<std::string>(std::string(written));",
+      "target": "gyo_os_tests",
+      "cases": "OS files spell each existing name*",
+      "expect": "CHECK\\( stored\\.value\\(\\) == base\\.stored \\+ \"/SubDir/MyFile\\.Wav\" \\)"
+    },
+    {
+      "id": "os-stored-follows-link",
+      "what": "macOS reads a link's target's name for the link",
+      "guards": [
+        "asset-builder-case-voxel-declaration 3.1"
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "file": "engine/core/os/src/sys/macos/Platform.cpp",
+      "find": "&answer, sizeof(answer), FSOPT_NOFOLLOW)",
+      "replace": "&answer, sizeof(answer), 0)",
+      "target": "gyo_os_tests",
+      "cases": "OS files spell a link*",
+      "expect": "\"/LinkName\""
+    },
+    {
+      "id": "os-stored-drops-missing-rest",
+      "what": "The rest of a path after a missing name is dropped instead of kept as written",
+      "guards": [
+        "asset-builder-case-voxel-declaration 3.1"
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "file": "engine/core/os/src/common/PathAsStored.hpp",
+      "find": "                out.append(path.substr(at));\n                return out;",
+      "replace": "                return out;",
+      "target": "gyo_os_tests",
+      "cases": "OS files keep the components*",
+      "expect": "missing\\.value\\(\\) == base\\.stored"
+    },
+    {
+      "id": "os-stored-looks-up-dots",
+      "what": "'.' and '..' are looked up as names instead of kept",
+      "guards": [
+        "asset-builder-case-voxel-declaration 3.1"
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "file": "engine/core/os/src/common/PathAsStored.hpp",
+      "find": "if (written.empty() || written == \".\" || written == \"..\") {",
+      "replace": "if (written.empty()) {",
+      "target": "gyo_os_tests",
+      "cases": "OS files keep the components*",
+      "expect": "dotted\\.value\\(\\) == base\\.stored"
+    },
+    {
+      "id": "os-stored-error-as-missing",
+      "what": "A failure other than a missing name (no permission) is taken as missing",
+      "guards": [
+        "asset-builder-case-voxel-declaration 3.1"
+      ],
+      "platforms": [
+        "darwin"
+      ],
+      "file": "engine/core/os/src/sys/Files.cpp",
+      "find": "            if (error == ENOENT || error == ENOTDIR) return std::optional<std::string>{};",
+      "replace": "            if (error != 0) return std::optional<std::string>{};",
+      "target": "gyo_os_tests",
+      "cases": "OS files report a name they cannot read*",
+      "expect": "REQUIRE_FALSE\\( stored \\)"
     }
   ]
 }

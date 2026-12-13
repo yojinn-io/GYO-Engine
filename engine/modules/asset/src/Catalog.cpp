@@ -185,11 +185,19 @@ void WritePreserved(Json::Writer& writer, const std::vector<PreservedMember>& me
     }
 }
 
-CatalogResult<std::string> FinishWriting(Json::Writer& writer, std::string& text) {
+// The Writer's layout for a CatalogLayout; lines is where lists start to stay
+// on one line (1 for content.json's catalogs, 2 for a catalog's entries).
+Json::Layout WriterLayout(const CatalogLayout layout, const std::size_t lines) {
+    if (layout == CatalogLayout::Compact) return {};
+    return {.indent = 2, .character = Json::IndentCharacter::Space, .lines = lines};
+}
+
+CatalogResult<std::string> FinishWriting(Json::Writer& writer, std::string& text, const CatalogLayout layout) {
     if (auto finished = writer.Finish(); !finished) {
         return Base::Err(Fail(CatalogFailureCode::WriteFailed, "could not write the JSON",
                               Base::CauseDetail(finished.error())));
     }
+    if (layout == CatalogLayout::Lines) text += '\n';
     return std::move(text);
 }
 
@@ -363,13 +371,13 @@ CatalogResult<void> ValidateContent(const Content& content) {
     return {};
 }
 
-CatalogResult<std::string> WriteContentManifest(const ContentManifest& manifest) {
+CatalogResult<std::string> WriteContentManifest(const ContentManifest& manifest, const CatalogLayout layout) {
     if (auto valid = ValidateContentManifest(manifest); !valid) return Base::Err(std::move(valid).error());
     if (auto preserved = CheckPreserved(manifest.extra, kManifestKeys, kContentManifestName); !preserved) {
         return Base::Err(std::move(preserved).error());
     }
     std::string text;
-    Json::Writer writer(text);
+    Json::Writer writer(text, WriterLayout(layout, 1));
     writer.BeginObject();
     writer.Key("version");
     writer.Int(kContentManifestVersion);
@@ -379,10 +387,10 @@ CatalogResult<std::string> WriteContentManifest(const ContentManifest& manifest)
     writer.EndArray();
     WritePreserved(writer, manifest.extra);
     writer.EndObject();
-    return FinishWriting(writer, text);
+    return FinishWriting(writer, text, layout);
 }
 
-CatalogResult<std::string> WriteCatalog(const Catalog& catalog) {
+CatalogResult<std::string> WriteCatalog(const Catalog& catalog, const CatalogLayout layout) {
     if (auto valid = ValidateCatalog(catalog); !valid) return Base::Err(std::move(valid).error());
     if (auto preserved = CheckPreserved(catalog.extra, kCatalogKeys, "catalog"); !preserved) {
         return Base::Err(std::move(preserved).error());
@@ -393,7 +401,7 @@ CatalogResult<std::string> WriteCatalog(const Catalog& catalog) {
         }
     }
     std::string text;
-    Json::Writer writer(text);
+    Json::Writer writer(text, WriterLayout(layout, 2));
     writer.BeginObject();
     writer.Key("version");
     writer.Int(kCatalogVersion);
@@ -421,7 +429,7 @@ CatalogResult<std::string> WriteCatalog(const Catalog& catalog) {
     writer.EndArray();
     WritePreserved(writer, catalog.extra);
     writer.EndObject();
-    return FinishWriting(writer, text);
+    return FinishWriting(writer, text, layout);
 }
 
 CatalogResult<Content> ReadContent(const std::string_view contentRoot) {

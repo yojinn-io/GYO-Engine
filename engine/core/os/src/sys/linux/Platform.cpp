@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <unistd.h>
@@ -43,6 +44,12 @@ public:
     }
 
     bool CaseSensitivePaths() const noexcept override { return true; }
+
+    // As written, without asking the OS: names are bytes compared byte for byte.
+    int StoredName(const std::string&, const std::string_view written, std::string& stored) const override {
+        stored.assign(written);
+        return 0;
+    }
 
     Base::Result<std::string, OSError> NativeExecutablePath() const override {
         std::vector<char> buffer(1024);

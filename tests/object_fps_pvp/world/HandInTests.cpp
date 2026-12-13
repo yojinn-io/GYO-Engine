@@ -1311,24 +1311,36 @@ TEST_CASE("world: search: the codecs read back what they write; a Revealed not s
         return PW::RevealedCodec().decode(reader, back);
     };
     CHECK(reads({{1, 2}, {1, 3}}, 2));
+    CHECK_MESSAGE(reads({{1, 3}, {2, 1}}, 2), "[pvp-i4s-wire-sorted] by holder, then item");
     CHECK_MESSAGE(!reads({{1, 3}, {1, 2}}, 2), "[pvp-i4s-wire-sorted] not sorted");
     CHECK_MESSAGE(!reads({{1, 2}, {1, 2}}, 2), "[pvp-i4s-wire-sorted] a repeat");
     CHECK_MESSAGE(!reads({{1, 2}}, 2), "[pvp-i4s-wire-count] more than its bytes hold");
     CHECK_MESSAGE(!reads({}, 0xFFFFFFFFU), "[pvp-i4s-wire-count] a count past the bytes is not allocated");
 }
 
+TEST_CASE("world: item requests: a step queue gives what was put, in order, and only once") {
+    PW::StepQueue<int> queue;
+    CHECK(queue.Empty());
+    queue.Put(3);
+    queue.Put(1);
+    CHECK(!queue.Empty());
+    CHECK_MESSAGE((queue.TakeAll() == std::vector<int>{3, 1}), "[i4q-step-queue] in the order put");
+    CHECK_MESSAGE(queue.Empty(), "[i4q-step-queue] all taken: nothing left");
+    CHECK_MESSAGE(queue.TakeAll().empty(), "[i4q-step-queue] taken once");
+}
+
 TEST_CASE("world: item requests: the ledger keeps each user's latest 256 results, the oldest dropped first") {
-    PW::ItemRequestLedger ledger;
-    ledger.Keep(1, {500, PW::ItemRefusal::SlotTaken, 0});
-    ledger.Keep(2, {500, std::nullopt, 3});
-    REQUIRE(ledger.Find(1, 500) != nullptr);
-    CHECK(ledger.Find(1, 500)->refused == PW::ItemRefusal::SlotTaken);
-    CHECK_MESSAGE(ledger.Find(2, 500)->left == 3U, "each user its own numbers");
-    CHECK(ledger.Find(1, 501) == nullptr);
-    for (std::uint64_t n = 0; n < PW::kItemRequestsKept - 1; ++n) ledger.Keep(1, {1000 + n, std::nullopt, 0});
-    CHECK_MESSAGE(ledger.Find(1, 500) != nullptr, "[pvp-i4m-ledger-keep] 256 kept");
-    ledger.Keep(1, {9999, std::nullopt, 0});
-    CHECK_MESSAGE(ledger.Find(1, 500) == nullptr, "[pvp-i4m-ledger-keep] the 257th drops the oldest");
-    CHECK(ledger.Find(1, 1000) != nullptr);
-    CHECK(ledger.Find(2, 500) != nullptr);
+    PW::ItemRequestRecord record;
+    record.Keep(1, {500, PW::ItemRefusal::SlotTaken, 0});
+    record.Keep(2, {500, std::nullopt, 3});
+    REQUIRE(record.Find(1, 500) != nullptr);
+    CHECK(record.Find(1, 500)->refused == PW::ItemRefusal::SlotTaken);
+    CHECK_MESSAGE(record.Find(2, 500)->left == 3U, "each user its own numbers");
+    CHECK(record.Find(1, 501) == nullptr);
+    for (std::uint64_t n = 0; n < PW::kItemRequestsKept - 1; ++n) record.Keep(1, {1000 + n, std::nullopt, 0});
+    CHECK_MESSAGE(record.Find(1, 500) != nullptr, "[pvp-i4m-ledger-keep] 256 kept");
+    record.Keep(1, {9999, std::nullopt, 0});
+    CHECK_MESSAGE(record.Find(1, 500) == nullptr, "[pvp-i4m-ledger-keep] the 257th drops the oldest");
+    CHECK(record.Find(1, 1000) != nullptr);
+    CHECK(record.Find(2, 500) != nullptr);
 }

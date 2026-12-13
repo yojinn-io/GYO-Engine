@@ -293,30 +293,25 @@ TEST_CASE("ui_text_field: A text field discards its edit when the binding change
     CHECK_MESSAGE(overtaken.value().empty(), "an edit of a value that changed is not submitted");
     CHECK(ui.Editing().empty());
 
-    UiInput pressField;
-    pressField.pointerAvailable = true;
-    pressField.pointerPrimaryPressed = true;
-    pressField.pointerPixels = {10.0F, 10.0F};
-    REQUIRE(ui.Update(pressField, Bindings()));
+    REQUIRE(ui.Click(10.0F, 10.0F, Bindings()));
     CHECK_MESSAGE(ui.Editing() == "address_field", "a press on the field starts editing");
 
-    UiInput hoverButton;
-    hoverButton.pointerAvailable = true;
-    hoverButton.pointerPixels = {10.0F, 60.0F};
-    REQUIRE(ui.Update(hoverButton, Bindings()));
-    hoverButton.pointerPixels = {12.0F, 60.0F};
-    REQUIRE(ui.Update(hoverButton, Bindings()));
+    ui.Move(10.0F, 60.0F);
+    REQUIRE(ui.Update({}, Bindings()));
+    ui.Move(12.0F, 60.0F);
+    REQUIRE(ui.Update({}, Bindings()));
     CHECK_MESSAGE(ui.Editing() == "address_field",
                   "moving the pointer over another element does not end the edit");
     CHECK(ui.Focused() == "address_field");
 
-    UiInput pressButton = hoverButton;
-    pressButton.pointerPrimaryPressed = true;
-    auto pressed = ui.Update(pressButton, Bindings());
-    REQUIRE(pressed);
+    ui.Press(12.0F, 60.0F);
+    REQUIRE(ui.Update({}, Bindings()));
     CHECK(ui.Editing().empty());
-    REQUIRE(pressed.value().size() == 1U);
-    CHECK_MESSAGE(pressed.value()[0].action == "go", "a press elsewhere ends the edit and acts as usual");
+    ui.Release(12.0F, 60.0F);
+    auto clicked = ui.Update({}, Bindings());
+    REQUIRE(clicked);
+    REQUIRE(clicked.value().size() == 1U);
+    CHECK_MESSAGE(clicked.value()[0].action == "go", "a press elsewhere ends the edit and the button acts as usual");
 }
 
 TEST_CASE("ui_text_field: A text field shows its binding, or its placeholder when empty") {
@@ -369,11 +364,7 @@ TEST_CASE("ui_text_field: a field whose binding is gone is left out: no edit, no
     CHECK(FieldGlyphs(frame.value()).empty());
     CHECK_FALSE(GYO::Test::UiSupport::All<UiGlyphDraw>(frame.value().drawList).empty());
 
-    UiInput press;
-    press.pointerAvailable = true;
-    press.pointerPrimaryPressed = true;
-    press.pointerPixels = {40.0F, 10.0F};
-    REQUIRE(ui.Update(press, none));
+    REQUIRE(ui.Click(40.0F, 10.0F, none));
     CHECK_MESSAGE(ui.Editing().empty(), "[ui-skipped-no-hit]");
 
     UiInput next;
