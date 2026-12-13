@@ -234,9 +234,9 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - **S7-base**：一般 merge T3 的 `497fc559a`（E1 `Asset::ReferencePathTo`、E2 `IO::FS::NativePathWithin`），merge commit `196a16271`。只有 `config/tools.csv` 衝突（`item_editor` 與 `model_viewer` 各加一行），兩行都留。這個 commit 帶著 T3 的 model_viewer 全部程式，#501 合併前 PR 的 diff 會連 T3 一起顯示；審查與突變只算 `196a16271` 之後。
 - **S7**：
   - `References`：自寫的路徑運算（`Split`、`Append`、`Join`、`SameName`、`MadeAbsolute`、`CheckReference`、`ReferenceTo`、`ResolveReference`、`NormalPath`）全刪，只留 `ContentPathOf(contentRoot, file)`：E2＋`IsRelativeContentPath`，三種失敗換成 `InvalidReference`，原因留在 `detail`。`ItemDatabase.cpp` 的 `IsAbsolute` 刪掉。
-  - `ItemDatabase`：持有內容根；文件與武器都是內容路徑。開檔 `ResolveReferencePath`（`parentPath`＝文件的內容路徑），存檔 `ReferencePathTo`，讀寫與查檔在不在 `JoinContentRoot`。新增 `ContentRoot()`、`File()`、`Text()`。
+  - `ItemDatabase`：持有內容根；文件與武器都是內容路徑。讀中間文件用 `ResolveReferencePath`（`parentPath`＝文件的內容路徑），寫中間文件用 `ReferencePathTo`，讀寫與查檔在不在 `JoinContentRoot`。新增 `ContentRoot()`、`File()`、`Text()`。
   - `ItemDocument`：不再查 `weapon` 的寫法（只有對文件的內容路徑才判得了，交 `ItemDatabase`）。
-  - 操作表：加 `item.content_root`（共 19 個）；`item.file_*`、`info`、`roundtrip` 加必填的 `content`；`roundtrip` 改成開檔後比「資料庫會寫的文字」（武器照 E1 寫回）。CLI 與視窗的 `--content`。
+  - 操作表：加 `item.content_root`（共 19 個）；`item.file_*`、`info`、`roundtrip` 加必填的 `content`；`roundtrip` 改成讀入中間文件後比「資料庫會寫的文字」（武器照 E1 寫回）。CLI 與視窗的 `--content`。
   - 視窗：「Content root...」（資料夾對話框）；武器顯示改用 E1；對話框的起點改用 `JoinContentRoot`。
   - `InputString`：`plugins/imgui/CMakeLists.txt` 的 `gyo_imgui` 加 `misc/cpp/imgui_stdlib.cpp`、公開 `misc/cpp`（Dear ImGui 的檔照樣關警告）。item_editor 與 audio_editor 的 `InputString`、`ResizeString` 刪掉，改用 `ImGui::InputText(label, &text)`／`InputTextMultiline`。
   - `gyo_item_editor_core`、`gyo_item_editor_gui` 連 `GYO::Asset`。
@@ -258,7 +258,7 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 
 **改判定的檢證**（拿掉 6 個路徑突變，並拿掉 `DocumentTests` 的路徑寫法逐例）：
 
-1. **守著的性質**：工具自己判斷 `weapon` 的寫法（絕對、`\`、`.`、名字後面的 `..`、超過磁碟根的 `..`），以及開檔時把路徑統一成一種寫法。
+1. **守著的性質**：工具自己判斷 `weapon` 的寫法（絕對、`\`、`.`、名字後面的 `..`、超過磁碟根的 `..`），以及讀中間文件時把路徑統一成一種寫法。
 2. **放寬的地方**：`./x`、`a/../b` 這類寫法現在收（Engine 的 `ResolveReferencePath` 會把它們正規化）。工具不再自己判斷寫法。
 3. **收緊的地方**：含 `:` 或控制字元的寫法拒絕；`..` 超過內容根也拒絕（原本只查到磁碟根）。
 4. **放寬的性質由誰繼續守**：寫法的判斷由 Engine 的 `ContentPath` 守，有測試 `tests/common/asset/ContentPathTests.cpp`，也有突變 `tests/common/asset/mutations.json`：
@@ -318,3 +318,8 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - 停在 head `18428935e` 的程式（S7～S9 的路徑做法已實作，L1、打包通過）。路徑相關的程式不動。
 - Linux 18 條突變、合併前核准頁重寫，等研究卡的結論。
 - 用詞：工具這邊講「讀寫中間文件」，save／load 是遊戲那邊的詞。
+- 主會話判（12-13）：
+  - merge `origin/gyo2`（一般 merge，沒有衝突；本機 `ctest -L "cpu|shader"` 311 個全過）。
+  - 用詞 (a)：宣告第 17 節、dev_log〈修訂 3〉以後的中文敘述，「開檔／存檔／另存」改寫成「讀中間文件／寫中間文件」。
+  - 用詞 (b)：操作名 `item.save`、選單、程式註解這些介面上的詞，等研究卡。
+  - 非路徑的突變不先跑。

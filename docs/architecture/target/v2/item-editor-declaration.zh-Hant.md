@@ -589,7 +589,7 @@ v8-arch-gyo2-item-editor（一個 PR，#502）
 
 | 用到路徑的地方 | 用的 Engine 函式 | 現在的程式（拿掉） |
 |---|---|---|
-| **宿主路徑進來（唯一一處）**：開檔、另存、選武器檔時作者給的檔（對話框或命令列） | **E2** `GYO::Engine::IO::FS::NativePathWithin(utf8Candidate, utf8Root) -> IOResult<std::string>`（`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`，T3 `497fc559a`；`IsNativePathWithin` 抽出的同一份解析），再過 `IsRelativeContentPath` | `NormalPath`、`ItemDatabase.cpp` 的 `IsAbsolute` |
+| **宿主路徑進來（唯一一處）**：讀中間文件、寫到另一個路徑、選武器檔時作者給的檔（對話框或命令列） | **E2** `GYO::Engine::IO::FS::NativePathWithin(utf8Candidate, utf8Root) -> IOResult<std::string>`（`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`，T3 `497fc559a`；`IsNativePathWithin` 抽出的同一份解析），再過 `IsRelativeContentPath` | `NormalPath`、`ItemDatabase.cpp` 的 `IsAbsolute` |
 | 讀：文件裡的 `weapon` 換成內容路徑（`parentPath`＝文件的內容路徑） | `ResolveReferencePath` | `ResolveReference`、`CheckReference`（`ItemDocument.cpp:78` 的呼叫也拿掉） |
 | 寫：內容路徑換成文件裡的 `weapon` | **E1** `ReferencePathTo` | `ReferenceTo` |
 | 讀寫檔、查檔在不在（`MissingFile`） | `JoinContentRoot` | 直接用宿主路徑 |
@@ -606,7 +606,7 @@ v8-arch-gyo2-item-editor（一個 PR，#502）
 - **CLI**：`info`、`roundtrip`、`set`、`add`、`remove`（`item.file_*`）加必填參數 `--content <內容根>`；和 AssetBuilder 的 `--content` 是同一個資料夾。
 - **視窗**：「File」選單加「Content root...」（資料夾對話框）；啟動時也收 `--content`。換內容根等於換一個新的資料庫（卡片判 IR-4：內容路徑只在同一個根下有意義，留著舊資料庫換根會讓 `weapon` 指到別處）。**S7 實作時改**：原寫「未存時先問，同關窗」；但 `item.open`、`item.new` 現在未存時也不問（`imgui_tool_window` 只有關窗的提問），只給換根加提問會讓三個「換掉資料庫」的操作不一致，所以照 `item.open`、`item.new` 直接換。三者一起加提問列為後續（第 17.7 節）。
 - 操作表加 `item.content_root`（GUI 與測試用，`content` 必填；S9 審查後從 `path` 改名，和檔案命令的 `--content`、`item.inspect` 輸出的鍵一致）；`item.open`、`item.save`（給 `path` 時）、`item.set` 的 `weapon` 在沒有內容根時拒絕。
-- **沒有內容根，或檔不在內容根底下：開檔、選武器檔、存檔都拒絕並說明**（`InvalidReference`）。名字不是內容路徑的（含 `:`、`\`、控制字元；macOS、Linux 上存在得了）也拒絕。
+- **沒有內容根，或檔不在內容根底下：讀中間文件、選武器檔、寫中間文件都拒絕並說明**（`InvalidReference`）。名字不是內容路徑的（含 `:`、`\`、控制字元；macOS、Linux 上存在得了）也拒絕。
 - **`item.set` 的 `weapon` 值改成宿主路徑**（對話框給的、或命令列相對於工作資料夾的檔），照 T3 `model.set_sound` 的 `sound` 參數。原本相對路徑當「相對於文件」、絕對路徑當宿主路徑，要靠 `IsAbsolute` 分辨，那是工具自寫的路徑規則；改成只收宿主路徑，進來的地方只剩一處。新資料庫還沒有檔時也能選武器（內容路徑只要有根）。
 - 視窗顯示 `weapon`：有檔時顯示 E1 寫出的引用（文件裡的樣子），沒有檔時顯示內容路徑。
 
@@ -621,20 +621,20 @@ v8-arch-gyo2-item-editor（一個 PR，#502）
 | **收 → 拒** | 解析成內容根本身的：`..`（S6 收、解析成內容根資料夾，之後當「檔不在」標出；Engine 解析成空，拒） |
 | **不變（都拒）** | 空字串、以 `/` 開頭、含 `\`、有空段（`a//b`、結尾 `/`）、`C:/…` |
 | **寫出的形式不變** | 開頭的 `..` 加名字（現在由 E1 算），例 `../weapons/nailer_v2/weapon.json` |
-| **存檔新拒絕的** | 文件或武器檔在內容根外；名字不是內容路徑的檔 |
+| **寫中間文件時新拒絕的** | 文件或武器檔在內容根外；名字不是內容路徑的檔 |
 | **CLI 寫法的變更**（不是格式） | `info`、`roundtrip`、`set`、`add`、`remove` 都要 `--content <內容根>`；`set <文件> <id> weapon <值>` 的值改成**宿主路徑**（絕對、或相對於工作資料夾），原本的相對路徑是「相對於文件」——例：工作資料夾是內容根時，原本寫 `'"../weapons/a/weapon.json"'`，現在寫 `'"weapons/a/weapon.json"'`；文件裡寫出的仍是 `../weapons/a/weapon.json`。視窗啟動改成 `gyo_item_editor [[<文件>] --content <內容根>]`（S9：照命令的方式解析，`--content` 位置不拘） |
 
-- 同一個檔現在可以有幾種寫法（`../weapons/a.json` 與 `../weapons/./a.json`）。工具開檔時就解析成內容路徑，存檔一律寫 E1 的最短形，所以 `roundtrip` 對非最短形的手寫檔報「寫回不同」（退出碼 4），這是預期的（照第 16.2 節排版手寫的檔仍逐位元組相同）。
-- 第 16.4 節表的路徑一列改成：「`weapon` 由 `ResolveReferencePath` 解析（`parentPath`＝文件的內容路徑）｜✔（開檔與存檔時）｜✔（同一個函式、同一個 `parentPath`；內容根＝`--content`）」。AssetBuilder 讀中間文件時用同一個函式（F-8 抄過去時一起帶）。
+- 同一個檔現在可以有幾種寫法（`../weapons/a.json` 與 `../weapons/./a.json`）。工具讀中間文件時就解析成內容路徑，寫中間文件時一律寫 E1 的最短形，所以 `roundtrip` 對非最短形的手寫檔報「寫回不同」（退出碼 4），這是預期的（照第 16.2 節排版手寫的檔仍逐位元組相同）。
+- 第 16.4 節表的路徑一列改成：「`weapon` 由 `ResolveReferencePath` 解析（`parentPath`＝文件的內容路徑）｜✔（讀寫中間文件時）｜✔（同一個函式、同一個 `parentPath`；內容根＝`--content`）」。AssetBuilder 讀中間文件時用同一個函式（F-8 抄過去時一起帶）。
 
 ### 17.4 判定、測試、突變
 
-- **判定**：IE-1′～IE-5′ 不變，fixture 與測試放在一個內容根底下；加 **IE-7″**：開檔、另存、選武器檔，檔在內容根外或名字不是內容路徑時拒絕，檔案位元組不變；文件放在內容根下不同層，`weapon` 都照文件的內容路徑解析與寫出。
+- **判定**：IE-1′～IE-5′ 不變，fixture 與測試放在一個內容根底下；加 **IE-7″**：讀中間文件、寫到另一個路徑、選武器檔，檔在內容根外或名字不是內容路徑時拒絕，檔案位元組不變；文件放在內容根下不同層，`weapon` 都照文件的內容路徑解析與寫出。
 - **測試**：`tests/item_editor/fixtures/shipped/` 已是內容根的形（`items/`、`weapons/`），當內容根用；CLI 測試、打包驗收 `build/acceptance/item_editor/checks.json` 加 `--content`；GUI 測試先設內容根。只解析文字的 `DocumentTests` 不受影響。路徑寫法本身的逐例測試在 Engine（`ContentPath`、E1、E2 的測試屬 T3／#501），工具不重測。
 - **突變**（`tests/item_editor/mutations.json`，D184 範圍 A）：
   - **拿掉 6 個**（判斷搬到 Engine、程式刪掉）：`item-db-path-absolute`、`item-db-path-backslash`、`item-db-path-dot-kept`、`item-db-path-inner-up-kept`、`item-db-path-above-root`、`item-db-path-not-normal`。
   - **改寫 2 個**（find 換到新程式）：`item-db-weapon-relative-to-cwd` → 解析時 `parentPath` 用錯（給內容根而不是文件的內容路徑）；`item-db-missing-not-refreshed` 照舊判斷、find 換位置。（S8 實作：前者改名 `item-db-weapon-read-from-root`，舊名說的「工作資料夾」已不存在；後者 find 不變、殺它的案例換成新測試。）
-  - **新加 4 個**（工具自己的判斷）：`item-db-outside-root-accepted`（入口不擋根外的檔）、`item-db-host-name-accepted`（入口不過 `IsRelativeContentPath`）、`item-db-weapon-written-from-root`（存檔寫內容路徑而不是 E1）、`item-db-missing-not-joined`（查檔在不在時不接內容根）。
+  - **新加 4 個**（工具自己的判斷）：`item-db-outside-root-accepted`（入口不擋根外的檔）、`item-db-host-name-accepted`（入口不過 `IsRelativeContentPath`）、`item-db-weapon-written-from-root`（寫中間文件時寫內容路徑而不是 E1）、`item-db-missing-not-joined`（查檔在不在時不接內容根）。
   - **不變 8 個**（S8 實作：其中 `-missing-weapon-refused`、`-write-other-file` 的 find 跟著 `Write` 的新程式換位置，判斷不變）：`item-db-version`、`-unknown-field-kept`、`-id-duplicate`、`-color-range`、`-roundtrip-layout-accepted`、`-missing-weapon-refused`、`-undo-short`、`-write-other-file`（測試換成內容根下的 fixture，find 不變也重跑）。
   - 計 14 個，本機全跑。拿掉的 6 個與改寫的 2 個照「改判定的檢證」五點寫進 dev_log。（S9 審查後加 3 個，計 17 個，第 17.8 節。）
   - **Linux 完整重跑**（合併前）：範圍從 merge `497fc559a` 之後的 diff 判（第 17.5 節），E1／E2 的突變屬 #501；條數到時算出，**開跑前先問主會話**（條數、段數、資源）。
@@ -710,14 +710,14 @@ v8-arch-gyo2-item-editor 修訂 3（同一個 PR，#502；在 #501 之後合併�
 | 設計 3：core 還連 `GYO::OS` | 拿掉（core 已不用 OS 層） |
 | 設計 5：`Open` 註解說 `detail` 都以內容路徑開頭 | 改成只說 `InvalidDocument`、`InvalidReference` |
 | 設計 7：兩處重測 Engine 規則 | `./a/../b` 與三種寫法的迴圈拿掉，只留一種寫法與「超過根、錯誤帶紀錄 id」 |
-| 設計 10：另存成自己的檔時不查磁碟上的變更 | `SaveAs` 給自己的內容路徑時走 `Save`；加 `item-db-save-as-own-unchecked` |
+| 設計 10：寫到指定路徑、而那就是自己的檔時不查磁碟上的變更 | `SaveAs` 給自己的內容路徑時走 `Save`；加 `item-db-save-as-own-unchecked` |
 | 設計 13：用 `--content` 啟動但沒給文件時狀態列文字不準 | 有根、沒根各給一句 |
 | 設計 14、15：dev_log 的分類、README | 照指出改 |
 
 不改的（理由）：
 
-- **純淨 2（格式層再檢查 `weapon` 的寫法）**：使用者的決定是「工具裡不留自己的路徑演算法」，寫法的判斷只在 Engine 一份（第 17.1 節）。非最短形的手寫檔存檔時改寫成最短形、`roundtrip` 報不同，已在第 17.3 節寫明是預期。
+- **純淨 2（格式層再檢查 `weapon` 的寫法）**：使用者的決定是「工具裡不留自己的路徑演算法」，寫法的判斷只在 Engine 一份（第 17.1 節）。非最短形的手寫檔再寫出時改寫成最短形、`roundtrip` 報不同，已在第 17.3 節寫明是預期。
 - **純淨 5／設計 12（`roundtrip` 讀兩次檔）**：`roundtrip` 是「讀檔→寫回→比位元組」的檢查，第二次讀是比較的基準；兩次之間被改只會讓它報不同，不會寫壞檔。
-- **純淨 4 的其餘部分／設計 11（`item.content_root` 不檢查資料夾在不在）**：AGENTS §3 不加防誤用的守衛；給錯的根，開檔、存檔時由 `ContentPathOf` 或讀寫報錯。和 audio_editor 不一致的地方記在這裡。
+- **純淨 4 的其餘部分／設計 11（`item.content_root` 不檢查資料夾在不在）**：AGENTS §3 不加防誤用的守衛；給錯的根，讀寫中間文件時由 `ContentPathOf` 或讀寫報錯。和 audio_editor 不一致的地方記在這裡。
 - **設計 6（`-missing-not-joined` 靠工作資料夾不是內容根）**：unit test 在 build 目錄跑，穩定殺掉。
 - **設計 16（E2 對最後一個名字不解析大小寫）**：屬 E2 的契約（#501），轉主會話。主會話 12-13 判：轉 T3，照 Godot（`file_access_windows.cpp:192`、`file_access_unix.cpp:112`）在大小寫和磁碟不同時報錯、不自動改正；等使用者定 E2 的 A／B 後 T3 改。本卡等 T3 的新 commit 出來再 merge，把那個錯誤換成 `InvalidReference` 並補測試。
