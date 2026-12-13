@@ -24,8 +24,7 @@ constexpr std::string_view kHelp =
     "  gyo_audio_editor [<project.json> | <source.wav>]\n"
 #endif
     "  gyo_audio_editor info <source.wav>\n"
-    "  gyo_audio_editor convert <source.wav> --content <content root> --id <asset id>\n"
-    "                            --path <content path> [--catalog <catalog>]\n"
+    "  gyo_audio_editor convert <source.wav> --output <clip.wav>\n"
     "  gyo_audio_editor --help\n"
     "\n"
 #if GYO_AUDIO_EDITOR_GUI
@@ -34,14 +33,10 @@ constexpr std::string_view kHelp =
 #endif
     "info prints a WAV's rate, sample format, channels, length and peak.\n"
     "convert writes the source as a clip the audio Module plays (48000 Hz PCM16, the\n"
-    "same dither for the same id) at <content path> under the content root, and adds\n"
-    "or updates its \"sound\" entry. An id already registered keeps its catalog and\n"
-    "only its path changes; a new id goes to --catalog (a catalog content.json lists)\n"
-    "or to the first one listed. Every other byte of the catalog stays as it was.\n"
-    "The id takes a-z, 0-9, '.', '_' and '-'; the path ends in .wav. The source is\n"
-    "only read.\n"
+    "same dither for the same output file name) to <clip.wav>. The source is only\n"
+    "read. To bring the clip into a game's content, use AssetBuilder's import.\n"
     "Exit status: 0 done, 2 usage, 3 a file could not be read or written,\n"
-    "4 an invalid WAV, content root or registration.\n";
+    "4 an invalid WAV or output.\n";
 
 int ExitCode(const Error& error) {
     switch (error.code) {

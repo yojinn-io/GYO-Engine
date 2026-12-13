@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -47,9 +48,25 @@ enum class IndentCharacter : char { Space = ' ', Tab = '\t' };
 // closing bracket of a non-empty container has its own line, and an empty
 // container stays "{}" or "[]". Unlike nlohmann::json's dump(0), indent 0 does
 // not mean "new lines without indentation": it is the one-line form.
+//
+// lines limits the indented form to the outer levels: with indent n > 0, a
+// container opened at nesting level lines or deeper (the top-level value is
+// level 0) is written on the line it starts on, a ", " between its members or
+// elements and ": " after a key. For example lines 2 writes an object holding
+// an array of objects with one object per line:
+//
+//     {
+//       "assets": [
+//         {"id": "a", "path": "a.txt"},
+//         {"id": "b", "path": "b.txt"}
+//       ]
+//     }
+//
+// The default breaks every level; with indent 0 lines has no effect.
 struct Layout final {
     std::size_t indent = 0;
     IndentCharacter character = IndentCharacter::Space;
+    std::size_t lines = std::numeric_limits<std::size_t>::max();
 };
 
 class Writer final {
@@ -95,6 +112,9 @@ private:
     // Before a member or an element: the comma after the previous one and, when
     // indenting, the new line.
     void Separate(Frame& frame);
+    // Whether the members or elements of the container that brings the open
+    // containers to depth go on lines of their own.
+    [[nodiscard]] bool BreaksLines(std::size_t depth) const noexcept;
     void NewLine(std::size_t level);
     void BeginContainer(Container container, char open);
     void EndContainer(Container container, char close);
