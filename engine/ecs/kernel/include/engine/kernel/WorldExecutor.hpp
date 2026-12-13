@@ -173,14 +173,20 @@ private:
     // RunNestedFrom (hook, closure, Interrupted, W-3, A.6 layer 2). Err: refused.
     Engine::Base::Result<void, KernelError> RefuseImmediate(Detail::SystemContext& call, bool closureOpen,
                                                             const std::string& who, const std::string& where);
-    // The change itself and its hook rounds, as one immediate change with stamp.
-    // relationshipsAfterChange: when given, World::RejectedRelationships() right after the change itself,
-    // before its hook rounds (an immediate insert of a relationship's source reports only its own result, DI-KS 31).
+    // What the change itself left, read right after it and before its hook rounds: an immediate change
+    // reports only its own result (DI-KS 31 for a relationship's source; spec F-13 for a spawn).
+    struct AfterChange {
+        std::uint64_t rejectedRelationships = 0;
+        // The change's own RejectedSpawn, when it dropped one.
+        std::optional<SpawnRejectReason> rejectedSpawn;
+    };
+    // The change itself and its hook rounds, as one immediate change with stamp; afterChange, when given,
+    // is filled right after the change itself.
     Engine::Base::Result<void, KernelError> ApplyImmediateRecords(Detail::Derive derive, Detail::Relationships relationships,
                                                                   Detail::SystemContext& call,
                                                                   std::vector<Detail::Record> change, ChangeStamp stamp,
                                                                   const std::string& who, const std::string& where,
-                                                                  std::uint64_t* relationshipsAfterChange = nullptr);
+                                                                  AfterChange* afterChange = nullptr);
     // Detail::TriggerNow: ExclusiveWorld::Trigger of the running exclusive System call.
     Engine::Base::Result<void, KernelError> TriggerFrom(Detail::SystemContext& call, EventTypeId id,
                                                         std::unique_ptr<Detail::ValueBox> payload,

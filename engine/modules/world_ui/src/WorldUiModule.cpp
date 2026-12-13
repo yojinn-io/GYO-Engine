@@ -5,9 +5,12 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -19,12 +22,24 @@
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/World.hpp"
+#include "engine/base/Assert.hpp"
+#include "engine/picking/Events.hpp"
+#include "engine/picking/Hits.hpp"
+#include "engine/picking/PickingState.hpp"
+#include "engine/picking/Pointer.hpp"
+#include "engine/ui/UiAppearance.hpp"
+#include "engine/ui/UiAppearanceLoader.hpp"
 #include "engine/ui/UiDocumentCodec.hpp"
 #include "engine/ui/UiNode.hpp"
+#include "engine/ui/UiPointerDefaults.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/window/Window.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_asset/AssetView.hpp"
+#include "engine/world_picking/WorldPickingModule.hpp"
+
+#include "AppearanceText.hpp"
+#include "PointerDefaultsText.hpp"
 
 namespace GYO::Engine::WorldUi {
 
@@ -42,12 +57,26 @@ struct SyncUiNodesForLayoutSystem final {
 struct UpdateUiSystem final {
     static constexpr std::string_view kName = "UpdateUi";
 };
-struct LayoutUiNodesSystem final {
-    static constexpr std::string_view kName = "LayoutUiNodes";
+struct CollectUiPointerSystem final {
+    static constexpr std::string_view kName = "CollectUiPointer";
+};
+struct LayoutUiSystem final {
+    static constexpr std::string_view kName = "LayoutUi";
 };
 struct ComposeUiSystem final {
     static constexpr std::string_view kName = "ComposeUi";
 };
+struct LoadUiAppearanceSystem final {
+    static constexpr std::string_view kName = "LoadUiAppearance";
+};
+struct LoadUiPointerDefaultsSystem final {
+    static constexpr std::string_view kName = "LoadUiPointerDefaults";
+};
+
+struct PickUiNodesSystem final {
+    static constexpr std::string_view kName = "PickUiNodes";
+};
+
 
 // MapUiInput's memory between frames (a Local: nothing of the World's): whether the input method was composing when
 // the last frame ended (a key pressed while it composes is the input method's, UI-5).
@@ -83,13 +112,13 @@ struct TimedEvent final {
     const Input::TextCommitted* commit = nullptr;
 };
 
-bool AnyEditing(Kernel::Query<Kernel::Read<Ui::UiRootState>>& states) {
-    bool editing = false;
-    states.ForEach(
-        [&editing](Kernel::EntityId, const Ui::UiRootState& state) {
-            if (state.runtime && !state.runtime->InteractionState().editingElement.empty()) editing = true;
-        });
-    return editing;
+using EditingQuery = Kernel::Query<Kernel::Read<Ui::UiEditing>>;
+
+// A text field of some root is being edited.
+bool AnyEditing(EditingQuery& editing) {
+    bool any = false;
+    editing.ForEach([&any](Kernel::EntityId, const Ui::UiEditing&) { any = true; });
+    return any;
 }
 
 void MapKey(const Input::KeyboardInput& key, const bool editing, const Window::Clipboard* clipboard, Ui::UiInput& out) {
@@ -151,14 +180,12 @@ void MapKey(const Input::KeyboardInput& key, const bool editing, const Window::C
     }
 }
 
-// The default mapping (UI-6): input's Messages of the frame, merged by the time they happened (the types are read
-// apart and their order is not kept, IN-1), and its pointer state -> UiInput.
+// The default mapping (UI-6): input's keyboard and text Messages of the frame, merged by the time they happened (the
+// types are read apart and their order is not kept, IN-1) -> UiInput. The pointer is picking's (UpdateUi).
 SystemResult MapUiInput(Kernel::MessageReader<Input::KeyboardInput> keys,
                         Kernel::MessageReader<Input::TextComposition> compositions,
-                        Kernel::MessageReader<Input::TextCommitted> commits,
-                        Kernel::Res<Input::ButtonInput<Input::MouseButton>> buttons,
-                        Kernel::Res<Input::CursorPosition> cursor, Kernel::Res<Window::Clipboard> clipboard,
-                        Kernel::Query<Kernel::Read<Ui::UiRootState>> states, Kernel::Local<UiInputMapState> memory,
+                        Kernel::MessageReader<Input::TextCommitted> commits, Kernel::Res<Window::Clipboard> clipboard,
+                        EditingQuery editing, Kernel::Local<UiInputMapState> memory,
                         Kernel::ResMut<Ui::UiInput> out) {
     std::vector<TimedEvent> events;
     for (const Input::KeyboardInput* key : keys.Read()) {
@@ -171,7 +198,7 @@ SystemResult MapUiInput(Kernel::MessageReader<Input::KeyboardInput> keys,
         return a.rank < b.rank;
     });
 
-    const bool editing = AnyEditing(states);
+    const bool edited = AnyEditing(editing);
     const Window::Clipboard* paste = &*clipboard;
     Ui::UiInput input;
     bool composing = memory->composing;
@@ -185,16 +212,10 @@ SystemResult MapUiInput(Kernel::MessageReader<Input::KeyboardInput> keys,
             input.text.push_back(Ui::UiTextInput{Ui::UiTextInputKind::Insert, event.commit->text, -1});
         } else if (!composing) {
             // A key while the input method composes is the input method's (its Enter commits, its Escape cancels).
-            MapKey(*event.key, editing, paste, input);
+            MapKey(*event.key, edited, paste, input);
         }
     }
     memory->composing = composing;
-
-    input.pointerAvailable = cursor->position.has_value();
-    if (cursor->position) input.pointerPixels = *cursor->position;
-    input.pointerPrimaryPressed = buttons->JustPressed(Input::MouseButton::Left);
-    input.pointerPrimaryHeld = buttons->Pressed(Input::MouseButton::Left);
-    input.pointerPrimaryReleased = buttons->JustReleased(Input::MouseButton::Left);
     out.Get() = std::move(input);
     return {};
 }
@@ -246,40 +267,6 @@ std::shared_ptr<const Ui::UiDocument> DocumentOf(const Ui::UiDocumentRef& docume
     return nullptr;
 }
 
-// What a composition leaves in the state: nothing drawn, no field edited, none left out.
-void ClearFrame(Ui::UiRootState& state) {
-    state.drawList.commands.clear();
-    state.editArea.reset();
-    state.skipped.clear();
-}
-
-// Brings the root's runtime to its document and canvas. False: nothing to run this frame (not loaded, or failed).
-bool Prepare(const Ui::UiRoot& root, const std::shared_ptr<const Ui::UiDocument>& document, Ui::UiRootState& state) {
-    if (document == nullptr) {
-        state.runtime.reset();
-        ClearFrame(state);
-        return false;
-    }
-    if (!state.runtime || state.runtime->Document() != document) {
-        state.runtime.emplace();
-        auto initialized = state.runtime->Initialize(document);
-        if (!initialized) {
-            state.runtime.reset();
-            state.failure = std::move(initialized).error();
-            return false;
-        }
-    }
-    if (state.runtime->InteractionState().activeCanvas != root.canvas) {
-        auto activated = state.runtime->ActivateCanvas(root.canvas);
-        if (!activated) {
-            state.failure = std::move(activated).error();
-            return false;
-        }
-    }
-    state.runtime->SetTextFilter(root.filter);
-    return true;
-}
-
 void SetViewport(const CameraView& camera, Ui::UiRootState& state) {
     const Camera::Viewport& viewport = camera.computed->viewport;
     state.camera = camera.entity;
@@ -293,35 +280,204 @@ Ui::UiBindingTable BindingsOf(Kernel::Query<Kernel::Read<Ui::UiBindings>>& bindi
     return found != nullptr ? found->Table() : Ui::UiBindingTable{};
 }
 
+using ChildrenQuery = Kernel::Query<Kernel::Read<Kernel::Children>>;
+using NodesQuery = Kernel::Query<Kernel::Read<Ui::UiNode>>;
+using RowsQuery = Kernel::Query<Kernel::Read<Ui::UiListRow>>;
+using ListItemsQuery = Kernel::Query<Kernel::Read<Ui::UiListItems>>;
+using EditCommands = Kernel::CommandsFor<Kernel::Inserts<Ui::UiEditing>, Kernel::Removes<Ui::UiEditing>>;
+
+using ParentsQuery = Kernel::Query<Kernel::Read<Kernel::ChildOf>>;
+using BoundsQuery = Kernel::Query<Kernel::Read<Ui::UiComputedNode>>;
+
+// The interactive element entity an entity is or is under: start, then its ancestors along ChildOf, the first whose
+// element takes the pointer (Bevy's propagation up to the button); none when it is in no root or under no such element.
+std::optional<Kernel::EntityId> InteractiveOf(const Kernel::EntityId start, NodesQuery& nodes, ParentsQuery& parents) {
+    std::optional<Kernel::EntityId> at = start;
+    // ChildOf may hold a cycle: no more steps than there are entities walked (picking's path stops the same way).
+    std::unordered_set<Kernel::EntityId> seen;
+    while (at && seen.insert(*at).second) {
+        const Ui::UiNode* node = nodes.Get<Ui::UiNode>(*at);
+        if (node == nullptr) return std::nullopt;  // left the root's elements (the root itself, or none)
+        if (Ui::IsInteractive(node->element->type)) return at;
+        const Kernel::ChildOf* parent = parents.Get<Kernel::ChildOf>(*at);
+        at = parent != nullptr ? std::optional<Kernel::EntityId>(parent->parent) : std::nullopt;
+    }
+    return std::nullopt;
+}
+
+// The interactive elements pressed by some pointer (they, or an element under them; picking's IsPressed): what a
+// slider follows and what is drawn pressed. Read after this frame's picking ran.
+std::unordered_set<Kernel::EntityId> HeldElements(NodesQuery& nodes, ParentsQuery& parents,
+                                                  const Picking::PickingState& picking) {
+    std::unordered_set<Kernel::EntityId> held;
+    nodes.ForEach([&](const Kernel::EntityId id, const Ui::UiNode&) {
+        if (!picking.IsPressed(id)) return;
+        if (const std::optional<Kernel::EntityId> element = InteractiveOf(id, nodes, parents)) held.insert(*element);
+    });
+    return held;
+}
+
+// The frame's pointer as each root takes it (CollectUiPointer -> UpdateUi; world_ui's own, a Resource only because two
+// Systems share it).
+struct UiPointerFrames final {
+    static constexpr bool kInSummary = false;
+    // A root not in roots had no event this frame: it takes this (a press elsewhere, a cancelled drag).
+    Ui::UiPointerFrame none;
+    std::unordered_map<Kernel::EntityId, Ui::UiPointerFrame> roots;
+    // The sliders held once the last frame's picking ran: a release of this frame on one is its last move (picking
+    // lets the capture go before it moves a pointer released in the same frame).
+    std::unordered_set<Kernel::EntityId> heldSliders;
+};
+
+// The author's appearance and pointer defaults are ones to use: until both are, no root is laid out or takes input
+// (UI-11).
+bool DataUsable(const UiAppearanceState& appearance, const UiPointerDefaultsState& pointer) {
+    return appearance.Usable() && pointer.Usable();
+}
+
+// UpdateUi's run condition.
+bool UiDataUsable(Kernel::Res<UiAppearanceState> appearance, Kernel::Res<UiPointerDefaultsState> pointer) {
+    return DataUsable(*appearance, *pointer);
+}
+
+// Whether the canvas a root shows moves its focus with the pointer.
+bool HoverMovesFocus(const Ui::UiRootState& state, const Ui::UiPointerDefaults& defaults) {
+    const Ui::UiCanvas* canvas = Ui::FindCanvas(*state.spawnedDocument, state.spawnedCanvas);
+    return canvas != nullptr && Ui::HoverMovesFocus(*canvas, defaults);
+}
+
+using PointerRootsQuery = Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Read<Ui::UiRootState>>;
+
+// This frame's picking events put to the roots (UI-14), after PickingHoverSet: each event to the root its target is
+// in, on the first interactive element along its target and path (Bevy's propagation up to the button), in the
+// root's viewport pixels of the layout the hit was on (the last drawn, before UpdateUi takes this frame's camera); only
+// the primary button's presses and clicks, every move. A slider pressed and still held once picking ran is captured
+// by its pointer (it hovers the slider alone, so its moves reach it off its box); the release of a slider held the
+// frame before is its last move (where the pointer let go). The events are read even while UpdateUi does not run (the
+// appearance or the pointer defaults not read): a Message not read waits for its reader, and would be acted on late.
+SystemResult CollectUiPointer(Kernel::MessageReader<Picking::PickingMessage> pickingMessages,
+                              Kernel::MessageReader<Picking::PointerInput> pointerInputs,
+                              Kernel::ResMut<Picking::PickingState> picking, PointerRootsQuery roots,
+                              NodesQuery nodes, ParentsQuery parents, BoundsQuery bounds,
+                              Kernel::Res<UiAppearanceState> appearanceState,
+                              Kernel::Res<UiPointerDefaultsState> pointerState,
+                              Kernel::ResMut<UiPointerFrames> framesMut) {
+    const std::vector<const Picking::PickingMessage*> messages = pickingMessages.Read();
+    const std::vector<const Picking::PointerInput*> inputs = pointerInputs.Read();
+    UiPointerFrames& frames = framesMut.Get();
+    const std::unordered_set<Kernel::EntityId> heldBefore = std::move(frames.heldSliders);
+    frames = UiPointerFrames{};
+    if (!DataUsable(*appearanceState, *pointerState)) return {};
+    for (const Picking::PointerInput* input : inputs) {
+        if (input->action == Picking::PointerInput::Action::Press && input->button == Picking::PointerButton::Primary) {
+            frames.none.pressedElsewhere = true;
+        }
+    }
+    const std::unordered_set<Kernel::EntityId> held = HeldElements(nodes, parents, picking.Read());
+    const auto put = [&](const Ui::UiPointerEventKind kind, const Picking::PointerEventHead& head,
+                         const Picking::HitData& hit, const bool released = false) {
+        const std::optional<Kernel::EntityId> element = InteractiveOf(head.target, nodes, parents);
+        if (!element) return;
+        if (released && !heldBefore.contains(*element)) return;
+        const Kernel::EntityId rootId = nodes.Get<Ui::UiNode>(*element)->root;
+        const Ui::UiRoot* root = roots.Get<Ui::UiRoot>(rootId);
+        const Ui::UiRootState* state = roots.Get<Ui::UiRootState>(rootId);
+        const Ui::UiComputedNode* computed = bounds.Get<Ui::UiComputedNode>(*element);
+        if (root == nullptr || state == nullptr || state->spawnedDocument == nullptr || !root->acceptsInput ||
+            computed == nullptr) {
+            return;
+        }
+        Ui::UiPointerFrame& frame = frames.roots[rootId];
+        const bool stillHeld = released || held.contains(*element);
+        frame.events.push_back({kind, *element, Ui::ToViewportPixels(*state, head.location.position),
+                                computed->boundsPixels, stillHeld});
+        if (kind == Ui::UiPointerEventKind::Pressed && stillHeld &&
+            nodes.Get<Ui::UiNode>(*element)->element->type == Ui::UiElementType::HorizontalSlider) {
+            picking.Get().Capture(head.pointer, *element, hit);
+        }
+    };
+    for (const Picking::PickingMessage* message : messages) {
+        std::visit(
+            [&](const auto& event) {
+                using Event = std::decay_t<decltype(event)>;
+                if constexpr (std::is_same_v<Event, Picking::PointerPressed>) {
+                    if (event.button == Picking::PointerButton::Primary) put(Ui::UiPointerEventKind::Pressed, event, event.hit);
+                } else if constexpr (std::is_same_v<Event, Picking::PointerClicked>) {
+                    if (event.button == Picking::PointerButton::Primary) put(Ui::UiPointerEventKind::Clicked, event, event.hit);
+                } else if constexpr (std::is_same_v<Event, Picking::PointerMoved>) {
+                    put(Ui::UiPointerEventKind::Moved, event, event.hit);
+                } else if constexpr (std::is_same_v<Event, Picking::PointerReleased>) {
+                    if (event.button == Picking::PointerButton::Primary) {
+                        put(Ui::UiPointerEventKind::Moved, event, event.hit, true);
+                    }
+                } else if constexpr (std::is_same_v<Event, Picking::DragEnded>) {
+                    if (event.cancelled) frames.none.dragCancelled = true;
+                }
+            },
+            message->event);
+    }
+    // A press on an interactive element of a root is not elsewhere for that root.
+    for (auto& [root, frame] : frames.roots) {
+        const bool pressedHere = std::any_of(frame.events.begin(), frame.events.end(), [](const Ui::UiPointerEvent& e) {
+            return e.kind == Ui::UiPointerEventKind::Pressed;
+        });
+        frame.pressedElsewhere = frames.none.pressedElsewhere && !pressedHere;
+        frame.dragCancelled = frames.none.dragCancelled;
+    }
+    for (const Kernel::EntityId element : held) {
+        if (nodes.Get<Ui::UiNode>(element)->element->type == Ui::UiElementType::HorizontalSlider) {
+            frames.heldSliders.insert(element);
+        }
+    }
+    return {};
+}
+
+// Each root's interaction (Ui::InteractUiNodes) on its element entities, from UiInput and the frame's pointer
+// (CollectUiPointer), its edit on the focused field's entity (UiEditing, applied at the stage's end: composition in the
+// compose stage reads it), its actions as UiAction.
 SystemResult UpdateUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::UiRootState>> roots,
                       Kernel::Query<Kernel::Read<Ui::UiBindings>> bindings, CameraQuery cameras, TargetQuery targets,
-                      Kernel::Res<Ui::UiInput> input, Kernel::Res<WorldAsset::AssetView> assets,
-                      Kernel::ResMut<Ui::UiText> text, Kernel::MessageWriter<Ui::UiAction> actions) {
+                      Kernel::Res<Ui::UiInput> input, Kernel::ResMut<Ui::UiText> text,
+                      Kernel::MessageWriter<Ui::UiAction> actions, ChildrenQuery children, NodesQuery nodes,
+                      RowsQuery rows, ListItemsQuery listItems, EditingQuery editing, EditCommands edits,
+                      Kernel::Res<Ui::UiAppearance> appearance, Kernel::Res<UiPointerFrames> pointers,
+                      Kernel::Res<Ui::UiPointerDefaults> pointerDefaults) {
+    const Ui::UiNodeQueries queries{children, nodes, rows, listItems};
     roots.ForEach([&](const Kernel::EntityId id, const Ui::UiRoot& root, Kernel::Mut<Ui::UiRootState> stateMut) {
         Ui::UiRootState& state = stateMut.Get();
-        state.failure.reset();
-        if (!Prepare(root, DocumentOf(root.document, *assets), state)) return;
+        // No canvas spawned: the document is not loaded, or it failed (SyncUiNodes told why).
+        if (state.spawnedDocument == nullptr) return;
         const std::optional<CameraView> camera = CameraOf(root, cameras, targets);
         if (!camera) {
             state.camera.reset();
             return;
         }
         SetViewport(*camera, state);
-        // The frame's input in this root's viewport: logical pixels of the window -> physical pixels of the viewport.
-        Ui::UiInput local;
-        if (root.acceptsInput) {
-            local = *input;
-            local.pointerPixels = {local.pointerPixels.x * state.scaleFactor - state.viewportPosition.x,
-                                   local.pointerPixels.y * state.scaleFactor - state.viewportPosition.y};
+        const Ui::UiInput local = root.acceptsInput ? *input : Ui::UiInput{};
+        static const Ui::UiPointerFrame kNoPointer;
+        const auto found = pointers->roots.find(id);
+        const Ui::UiPointerFrame& pointer = !root.acceptsInput           ? kNoPointer
+                                            : found != pointers->roots.end() ? found->second
+                                                                             : pointers->none;
+        const std::optional<Kernel::EntityId> focused = state.focused;
+        std::optional<Ui::UiEditing> was;
+        if (focused) {
+            if (const Ui::UiEditing* edit = editing.Get<Ui::UiEditing>(*focused)) was = *edit;
         }
-        auto updated = state.runtime->Update(local, BindingsOf(bindings, id), state.viewport, text.Get());
+        std::optional<Ui::UiEditing> edit = was;
+        auto updated = Ui::InteractUiNodes(queries, id, state, BindingsOf(bindings, id), local, pointer, *pointerDefaults,
+                                           root.filter,
+                                           *appearance, text.Get(), edit);
+        // The edit as the interaction left it (a failure keeps what it did before it).
+        if (was && (!edit || state.focused != focused)) edits.Remove<Ui::UiEditing>(*focused);
+        if (edit && state.focused && (!was || state.focused != focused || !(*edit == *was))) {
+            edits.Insert(*state.focused, std::move(*edit));
+        }
         if (!updated) {
             state.failure = std::move(updated).error();
             return;
         }
-        for (Ui::UiActionEvent& event : updated.value()) {
-            actions.Send(Ui::UiAction{id, std::move(event.action), std::move(event.sourceElement), std::move(event.payload)});
-        }
+        for (Ui::UiAction& action : updated.value()) actions.Send(std::move(action));
     });
     return {};
 }
@@ -370,8 +526,18 @@ Input::TextInputRequest RequestFor(const Ui::UiRootState& state) {
 
 using LaidOutQuery = Kernel::Query<Kernel::Read<Ui::UiNode>, Kernel::Read<Ui::UiNodeReads>, Kernel::Read<Ui::UiComputedNode>>;
 
-// The element entities of root shown in the last layout, in draw order.
-std::vector<Ui::UiLaidOutElement> LaidOut(LaidOutQuery& nodes, const Ui::UiRootState& state) {
+// What composing reads of the pointer: picking's hover and the elements held.
+struct PointerLook final {
+    const Picking::PickingState& picking;
+    const std::unordered_set<Kernel::EntityId>& held;
+    bool hoverMovesFocus = false;
+};
+
+// The element entities of root shown in the last layout, in draw order, with the edit of the field being edited and
+// the pointer on each (UI-14): hovered unless the canvas's focus follows the pointer (that one shows the focus alone),
+// pressed while a pointer that pressed it is still on it (Godot's pressing_inside).
+std::vector<Ui::UiLaidOutElement> LaidOut(LaidOutQuery& nodes, EditingQuery& editing, const Ui::UiRootState& state,
+                                          const PointerLook& pointer) {
     std::vector<Ui::UiLaidOutElement> elements;
     elements.reserve(state.stack.size());
     for (const Kernel::EntityId id : state.stack) {
@@ -379,28 +545,36 @@ std::vector<Ui::UiLaidOutElement> LaidOut(LaidOutQuery& nodes, const Ui::UiRootS
         const auto* reads = nodes.Get<Ui::UiNodeReads>(id);
         const auto* computed = nodes.Get<Ui::UiComputedNode>(id);
         if (node == nullptr || reads == nullptr || computed == nullptr) continue;
-        elements.push_back({node->element.get(), computed->boundsPixels, computed->clipPixels, reads});
+        const bool hovered = pointer.picking.IsHovered(id);
+        elements.push_back({node->element.get(), computed->boundsPixels, computed->clipPixels, reads, id,
+                            editing.Get<Ui::UiEditing>(id), hovered && !pointer.hoverMovesFocus,
+                            hovered && pointer.held.contains(id)});
     }
     return elements;
 }
 
-SystemResult ComposeUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::UiRootState>> roots,
-                       LaidOutQuery nodes, Kernel::Res<WorldAsset::AssetView> assets,
+SystemResult ComposeUi(Kernel::Query<Kernel::Write<Ui::UiRootState>> roots, LaidOutQuery nodes, EditingQuery editing,
                        Kernel::Res<WorldAsset::AssetRequests> requests, Kernel::ResMut<Ui::UiText> textMut,
                        Kernel::Local<UiRequestState> requestState,
-                       Kernel::ResMut<Input::TextInputRequest> textInputRequest) {
+                       Kernel::ResMut<Input::TextInputRequest> textInputRequest,
+                       Kernel::Res<Ui::UiAppearance> appearance, Kernel::Res<Picking::PickingState> picking,
+                       NodesQuery elementNodes, ParentsQuery parents,
+                       Kernel::Res<Ui::UiPointerDefaults> pointerDefaults) {
     Ui::UiText& text = textMut.Get();
     std::optional<Input::TextInputRequest> wish;
-    roots.ForEach([&](Kernel::EntityId, const Ui::UiRoot& root, Kernel::Mut<Ui::UiRootState> stateMut) {
+    const std::unordered_set<Kernel::EntityId> held = HeldElements(elementNodes, parents, *picking);
+    roots.ForEach([&](Kernel::EntityId, Kernel::Mut<Ui::UiRootState> stateMut) {
         Ui::UiRootState& state = stateMut.Get();
-        // The skipped elements are the layout's (LayoutUiNodes, this frame).
+        // The skipped elements are the layout's (LayoutUi, this frame).
+        state.shown = false;
         state.drawList.commands.clear();
         state.editArea.reset();
-        if (!Prepare(root, DocumentOf(root.document, *assets), state)) return;
-        // LayoutUiNodes found no camera for the root this frame.
-        if (!state.camera) return;
-        const std::vector<Ui::UiLaidOutElement> elements = LaidOut(nodes, state);
-        auto composed = state.runtime->ComposeLaidOut(elements, state.viewport, text);
+        // No canvas spawned, or LayoutUi drew the root on no camera this frame (none found, or the author's appearance
+        // not read yet).
+        if (state.spawnedDocument == nullptr || !state.camera) return;
+        const std::vector<Ui::UiLaidOutElement> elements =
+            LaidOut(nodes, editing, state, PointerLook{*picking, held, HoverMovesFocus(state, *pointerDefaults)});
+        auto composed = Ui::ComposeUiNodes(state, elements, *appearance, text);
         if (!composed) {
             state.failure = std::move(composed).error();
             return;
@@ -410,6 +584,8 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui:
         state.editArea = frame.editArea;
         RequestTextures(state.drawList, *requests, state);
         if (state.editArea && !wish) wish = RequestFor(state);
+        // What ui_render draws: a draw list with no failure this frame.
+        state.shown = !state.failure;
     });
     text.EndFrame();
 
@@ -423,13 +599,8 @@ SystemResult ComposeUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui:
     return {};
 }
 
-// ---- LayoutUiNodes: where each element is, into its UiComputedNode (one layout: Ui::LayoutUiNodes, the same-frame
+// ---- LayoutUi: where each element is, into its UiComputedNode (one layout: Ui::LayoutUiNodes, the same-frame
 // query, UI-10)
-
-using ChildrenQuery = Kernel::Query<Kernel::Read<Kernel::Children>>;
-using NodesQuery = Kernel::Query<Kernel::Read<Ui::UiNode>>;
-using RowsQuery = Kernel::Query<Kernel::Read<Ui::UiListRow>>;
-using ListItemsQuery = Kernel::Query<Kernel::Read<Ui::UiListItems>>;
 
 [[nodiscard]] bool SameRect(const Math::Rect a, const Math::Rect b) noexcept {
     return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
@@ -440,12 +611,14 @@ using ListItemsQuery = Kernel::Query<Kernel::Read<Ui::UiListItems>>;
            SameRect(a.clipPixels, b.clipPixels);
 }
 
-SystemResult LayoutUiNodes(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::UiRootState>> roots,
+SystemResult LayoutUi(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write<Ui::UiRootState>> roots,
                            Kernel::Query<Kernel::Read<Ui::UiBindings>> bindings, CameraQuery cameras,
                            TargetQuery targets, Kernel::Res<WorldAsset::AssetView> assets,
                            Kernel::ResMut<Ui::UiText> text, ChildrenQuery children, NodesQuery nodes, RowsQuery rows,
                            ListItemsQuery listItems, Kernel::Query<Kernel::Write<Ui::UiComputedNode>> computed,
-                           Kernel::Query<Kernel::Write<Ui::UiNodeReads>> nodeReads) {
+                           Kernel::Query<Kernel::Write<Ui::UiNodeReads>> nodeReads,
+                           Kernel::Res<UiAppearanceState> appearanceState,
+                           Kernel::Res<UiPointerDefaultsState> pointerState) {
     const Ui::UiNodeQueries queries{children, nodes, rows, listItems};
     std::unordered_map<Kernel::EntityId, Ui::UiComputedNode> laidOut;
     std::vector<Ui::UiNodeReads> reads;
@@ -453,7 +626,10 @@ SystemResult LayoutUiNodes(Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Write
         Ui::UiRootState& state = stateMut.Get();
         state.skipped.clear();
         state.stack.clear();
-        const std::optional<CameraView> camera = CameraOf(root, cameras, targets);
+        // The author's appearance or pointer defaults not read yet: nothing is laid out and the root is drawn on no
+        // camera (UI-11).
+        const std::optional<CameraView> camera =
+            DataUsable(*appearanceState, *pointerState) ? CameraOf(root, cameras, targets) : std::nullopt;
         if (!camera) {
             state.camera.reset();
             return;
@@ -505,24 +681,6 @@ Base::Result<EntityList, Kernel::KernelError> ChildrenOf(Exclusive& world, const
     return std::move(read).value().value_or(EntityList{});
 }
 
-// The element of a document's canvas with this id, in the children and the list templates (the ids are unique in a
-// document that validated).
-const Ui::UiElement* FindElement(const std::vector<Ui::UiElement>& elements, const std::string_view id) {
-    for (const Ui::UiElement& element : elements) {
-        if (element.id == id) return &element;
-        if (const Ui::UiElement* found = FindElement(element.itemTemplate, id)) return found;
-        if (const Ui::UiElement* found = FindElement(element.children, id)) return found;
-    }
-    return nullptr;
-}
-
-const Ui::UiCanvas* FindCanvas(const Ui::UiDocument& document, const std::string_view id) {
-    for (const Ui::UiCanvas& canvas : document.canvases) {
-        if (canvas.id == id) return &canvas;
-    }
-    return nullptr;
-}
-
 // The rows a list shows: its binding's items, at most max_items. None when the binding does not resolve: the list is
 // left out of the frame and its rows stay as they are.
 std::optional<std::size_t> RowCount(const Ui::UiElement& list, const Ui::UiDocument& document,
@@ -537,43 +695,52 @@ std::optional<std::size_t> RowCount(const Ui::UiElement& list, const Ui::UiDocum
 // Spawns the elements of one root, now: each spawn is applied before the next, so a parent is alive before its
 // children name it and Children follows the spawn order, which is document order (the kernel's Children keeps the
 // attach order and is not reordered, kernel RC 27).
+// Picking's Pickable of an element that wrote "pickable": false, and of what is under it: neither hovered nor blocking
+// (Bevy's Pickable::IGNORE).
+constexpr Picking::Pickable kIgnoredByPointer{.blocksLower = false, .hoverable = false};
+
 struct Spawner final {
     Exclusive& world;
     Kernel::EntityId root;
     const Ui::UiDocument& document;
     const Ui::UiBindingTable& bindings;
 
-    // element and what is below it under parent; its id into nodes unless null (a list's rows).
+    // element and what is below it under parent; its id into nodes unless null (a list's rows). pickableAbove: false
+    // when an element above it wrote "pickable": false; such an element, and one that writes it, is kept out of the
+    // pointer's hits (kIgnoredByPointer).
     SystemResult Element(const Kernel::EntityId parent, const Ui::UiElement& element,
-                         const std::optional<std::size_t> row, NodeTable* nodes) {
-        auto spawned = world.Spawn(Ui::UiNode{root, Ui::NodeElementOf(element), row}, Ui::UiNodeReads{},
-                                   Ui::UiComputedNode{},
-                                   Kernel::ChildOf{parent});
+                         const std::optional<std::size_t> row, NodeTable* nodes, const bool pickableAbove) {
+        const bool pickable = pickableAbove && element.pickable.value_or(true);
+        Ui::UiNode node{root, Ui::NodeElementOf(element), row};
+        auto spawned = pickable ? world.Spawn(std::move(node), Ui::UiNodeReads{}, Ui::UiComputedNode{},
+                                              Kernel::ChildOf{parent})
+                                : world.Spawn(std::move(node), Ui::UiNodeReads{}, Ui::UiComputedNode{},
+                                              Kernel::ChildOf{parent}, kIgnoredByPointer);
         if (!spawned) return Base::Err(std::move(spawned).error());
         const Kernel::EntityId id = *spawned;
         if (nodes != nullptr) nodes->emplace_back(element.id, id);
         if (element.type == Ui::UiElementType::FixedStepList) {
             // The rows' container first, so the rows come before the list's own children.
-            auto container = world.Spawn(Ui::UiListItems{}, Kernel::ChildOf{id});
+            auto container = world.Spawn(Ui::UiListItems{.pickable = pickable}, Kernel::ChildOf{id});
             if (!container) return Base::Err(std::move(container).error());
             if (const std::optional<std::size_t> count = RowCount(element, document, bindings)) {
-                if (auto grown = Rows(*container, element, 0, *count); !grown) return grown;
+                if (auto grown = Rows(*container, element, 0, *count, pickable); !grown) return grown;
             }
         }
         for (const Ui::UiElement& child : element.children) {
-            if (auto done = Element(id, child, row, nodes); !done) return done;
+            if (auto done = Element(id, child, row, nodes, pickable); !done) return done;
         }
         return {};
     }
 
-    // Rows [from, to) of list at the tail of its container.
+    // Rows [from, to) of list at the tail of its container; pickable as its container's (UiListItems).
     SystemResult Rows(const Kernel::EntityId container, const Ui::UiElement& list, const std::size_t from,
-                      const std::size_t to) {
+                      const std::size_t to, const bool pickable) {
         for (std::size_t index = from; index < to; ++index) {
             auto row = world.Spawn(Ui::UiListRow{index}, Kernel::ChildOf{container});
             if (!row) return Base::Err(std::move(row).error());
             for (const Ui::UiElement& item : list.itemTemplate) {
-                if (auto done = Element(*row, item, index, nullptr); !done) return done;
+                if (auto done = Element(*row, item, index, nullptr, pickable); !done) return done;
             }
         }
         return {};
@@ -594,30 +761,73 @@ SystemResult DespawnElements(Exclusive& world, const Kernel::EntityId root) {
 }
 
 // A list's rows brought to its binding's length: added or despawned at the tail only, so row i stays the same entity.
+// element is the list's own (its UiNode's), which keeps the template.
 SystemResult SyncRows(Spawner& spawner, const Kernel::EntityId list, const Ui::UiElement& element) {
     const std::optional<std::size_t> count = RowCount(element, spawner.document, spawner.bindings);
     if (!count) return {};
     auto children = ChildrenOf(spawner.world, list);
     if (!children) return Base::Err(std::move(children).error());
     if (children.value().empty()) return {};
+    // The rows' container is the list's first child (Spawner::Element spawns it first).
     const Kernel::EntityId container = children.value().front();
+    auto items = spawner.world.Read<Ui::UiListItems>(container, [](const Ui::UiListItems& found) { return found; });
+    if (!items) return Base::Err(std::move(items).error());
+    if (!items.value()) return {};
     auto rows = ChildrenOf(spawner.world, container);
     if (!rows) return Base::Err(std::move(rows).error());
     const std::size_t have = rows.value().size();
-    if (*count > have) return spawner.Rows(container, element, have, *count);
+    if (*count > have) return spawner.Rows(container, element, have, *count, items.value()->pickable);
     for (std::size_t index = *count; index < have; ++index) {
         if (auto gone = spawner.world.Despawn(rows.value()[index]); !gone) return Base::Err(std::move(gone).error());
     }
     return {};
 }
 
-// SyncUiNodes (two Systems, one mount each: SyncUiNodes before UpdateUi, SyncUiNodesForLayout before LayoutUiNodes,
-// so the rows a list's binding asks for in Update are there when the frame is laid out): each root's elements spawned for its document and canvas, spawned
-// again whole when either changes (the document reloaded included; Bevy's world_asset_spawner despawns and spawns
-// again, bevy_world_serialization/src/world_asset_spawner.rs:365-372), despawned when the document is not loaded or
-// the entity is no longer a root; each list's rows brought to its binding. Its changes are made now (ExclusiveWorld):
-// a stage has no sync point of its own before its end, and the Systems after it in the stage read the entities.
-SystemResult SyncNodes(Exclusive& world) {
+// The entity of id in a root's table; none when it has none.
+std::optional<Kernel::EntityId> Lookup(const NodeTable& nodes, const std::string_view id) {
+    for (const auto& entry : nodes) {
+        if (entry.first == id) return entry.second;
+    }
+    return std::nullopt;
+}
+
+// Where the focus goes on a canvas spawned anew: its default_focus, else the first of its focus_order, else nowhere.
+std::optional<Kernel::EntityId> DefaultFocus(const Ui::UiCanvas& canvas, const NodeTable& nodes) {
+    if (canvas.defaultFocus) return Lookup(nodes, *canvas.defaultFocus);
+    if (!canvas.focusOrder.empty()) return Lookup(nodes, canvas.focusOrder.front());
+    return std::nullopt;
+}
+
+// What a root's interaction knew of the elements it spawned before: the focused element's id and its edit.
+struct Carried final {
+    std::optional<std::string> focused;
+    std::optional<Ui::UiEditing> edit;
+};
+
+Base::Result<Carried, Kernel::KernelError> CarriedFrom(Exclusive& world, const std::optional<Kernel::EntityId> focused) {
+    Carried carried;
+    if (!focused) return carried;
+    auto id = world.Read<Ui::UiNode>(*focused, [](const Ui::UiNode& node) { return node.element->id; });
+    if (!id) return Base::Err(std::move(id).error());
+    carried.focused = std::move(id).value();
+    auto edit = world.Read<Ui::UiEditing>(*focused, [](const Ui::UiEditing& editing) { return editing; });
+    if (!edit) return Base::Err(std::move(edit).error());
+    carried.edit = std::move(edit).value();
+    return carried;
+}
+
+// SyncUiNodes (two Systems, one mount each: SyncUiNodes before UpdateUi, SyncUiNodesForLayout before LayoutUi,
+// so the rows a list's binding asks for in Update are there when the frame is laid out): each root's elements spawned
+// for its document and canvas, spawned again whole when either changes (the document reloaded included; Bevy's
+// world_asset_spawner despawns and spawns again, bevy_world_serialization/src/world_asset_spawner.rs:365-372),
+// despawned when the document is not loaded or the entity is no longer a root; each list's rows brought to its
+// binding. A canvas spawned anew takes its default focus; the document reloaded on the same canvas takes the focus and
+// the edit back by the elements' ids (UI-9; the edit only while its binding is as it began, UI-4). A document that
+// does not validate, or a canvas it does not have, spawns nothing and is the root's failure (UI-3), tried again each
+// frame. Its changes are made now (ExclusiveWorld): a stage has no sync point of its own before its end, and the
+// Systems after it in the stage read the entities. frameStart: the first of the frame, which clears the roots'
+// failures of the last frame.
+SystemResult SyncNodes(Exclusive& world, const bool frameStart) {
     struct RootRef final {
         Kernel::EntityId id{};
         Ui::UiDocumentRef document;
@@ -629,13 +839,13 @@ SystemResult SyncNodes(Exclusive& world) {
     struct NodeRef final {
         Kernel::EntityId id{};
         Kernel::EntityId root{};
-        std::string list;
+        std::shared_ptr<const Ui::UiElement> list;  // the element when it is a fixed-step list
     };
     std::vector<NodeRef> nodes;
     world.ReadColumn<Ui::UiNode>([&nodes](const Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp,
                                           const Ui::UiNode& node) {
         const bool list = node.element->type == Ui::UiElementType::FixedStepList;
-        nodes.push_back({id, node.root, list ? node.element->id : std::string()});
+        nodes.push_back({id, node.root, list ? node.element : nullptr});
     });
 
     // The elements of an entity that is no longer a root (its UiRoot removed); a despawned root takes its own.
@@ -657,16 +867,29 @@ SystemResult SyncNodes(Exclusive& world) {
             state.spawnedDocument.reset();
             state.spawnedCanvas.clear();
             state.nodes.clear();
+            state.focused.reset();
+            state.focusVisible = true;
+            state.activated.reset();
         });
         if (!reset) return Base::Err(std::move(reset).error());
     }
 
     for (const RootRef& root : roots) {
+        struct Spawned final {
+            std::shared_ptr<const Ui::UiDocument> document;
+            std::string canvas;
+            std::optional<Kernel::EntityId> focused;
+            bool failed = false;
+        };
         auto spawned = world.Read<Ui::UiRootState>(root.id, [](const Ui::UiRootState& state) {
-            return std::make_pair(state.spawnedDocument, state.spawnedCanvas);
+            return Spawned{state.spawnedDocument, state.spawnedCanvas, state.focused, state.failure.has_value()};
         });
         if (!spawned) return Base::Err(std::move(spawned).error());
         if (!spawned.value()) continue;
+        if (frameStart && spawned.value()->failed) {
+            auto cleared = world.Modify<Ui::UiRootState>(root.id, [](Ui::UiRootState& state) { state.failure.reset(); });
+            if (!cleared) return Base::Err(std::move(cleared).error());
+        }
         auto shown = world.Read<WorldAsset::AssetView>([&root](const WorldAsset::AssetView& assets) {
             return DocumentOf(root.document, assets);
         });
@@ -676,44 +899,79 @@ SystemResult SyncNodes(Exclusive& world) {
         if (!table) return Base::Err(std::move(table).error());
         const Ui::UiBindingTable bindings = std::move(table).value().value_or(Ui::UiBindingTable{});
 
-        const auto& [spawnedDocument, spawnedCanvas] = *spawned.value();
-        if (document == spawnedDocument && (document == nullptr || root.canvas == spawnedCanvas)) {
-            if (document == nullptr) continue;
+        const Spawned& before = *spawned.value();
+        if (document != nullptr && document == before.document && root.canvas == before.canvas) {
             Spawner spawner{world, root.id, *document, bindings};
             for (const NodeRef& node : nodes) {
-                if (node.root != root.id || node.list.empty()) continue;
-                const Ui::UiCanvas* canvas = FindCanvas(*document, spawnedCanvas);
-                const Ui::UiElement* element = canvas != nullptr ? FindElement(canvas->children, node.list) : nullptr;
-                if (element == nullptr) continue;
-                if (auto synced = SyncRows(spawner, node.id, *element); !synced) return synced;
+                if (node.root != root.id || node.list == nullptr) continue;
+                if (auto synced = SyncRows(spawner, node.id, *node.list); !synced) return synced;
             }
             continue;
         }
+        // Nothing spawned and nothing to spawn.
+        if (document == nullptr && before.document == nullptr) continue;
 
+        // The document reloaded on the same canvas keeps what the interaction knew, by the elements' ids.
+        const bool reload = document != nullptr && before.document != nullptr && root.canvas == before.canvas;
+        Carried carried;
+        if (reload) {
+            auto from = CarriedFrom(world, before.focused);
+            if (!from) return Base::Err(std::move(from).error());
+            carried = std::move(from).value();
+        }
         if (auto gone = DespawnElements(world, root.id); !gone) return gone;
+
         NodeTable spawnedNodes;
-        // A document that does not validate, or a canvas it does not have, spawns nothing (UI-3); the failure is the
-        // runtime's to tell this frame (UiRootState::failure).
         const Ui::UiCanvas* canvas = nullptr;
-        if (document != nullptr && Ui::UiDocumentCodec::Validate(*document)) canvas = FindCanvas(*document, root.canvas);
+        std::optional<Ui::UiFailure> failure;
+        if (document != nullptr) {
+            if (auto validated = Ui::UiDocumentCodec::Validate(*document); !validated) {
+                failure = std::move(validated).error();
+            } else if (canvas = Ui::FindCanvas(*document, root.canvas); canvas == nullptr) {
+                failure = Ui::UiFailure(Ui::UiFailureCode::MissingReference, "unknown canvas '" + root.canvas + "'");
+            }
+        }
+        std::optional<Kernel::EntityId> focus;
         if (canvas != nullptr) {
             Spawner spawner{world, root.id, *document, bindings};
             for (const Ui::UiElement& element : canvas->children) {
-                if (auto done = spawner.Element(root.id, element, std::nullopt, &spawnedNodes); !done) return done;
+                if (auto done = spawner.Element(root.id, element, std::nullopt, &spawnedNodes, true); !done) return done;
+            }
+            if (carried.focused) focus = Lookup(spawnedNodes, *carried.focused);
+            if (!focus) focus = DefaultFocus(*canvas, spawnedNodes);
+            // The edit goes on with its field when the field is still a text field whose binding is as it began.
+            if (carried.edit && focus && focus == Lookup(spawnedNodes, *carried.focused)) {
+                auto element = world.Read<Ui::UiNode>(*focus, [](const Ui::UiNode& node) { return node.element; });
+                if (!element) return Base::Err(std::move(element).error());
+                const std::shared_ptr<const Ui::UiElement> field = element.value().value_or(nullptr);
+                if (field != nullptr && field->type == Ui::UiElementType::TextField) {
+                    auto reads = Ui::ResolveUiNodeReads(*field, nullptr, *document, bindings);
+                    const auto* value = reads && reads.value().value ? std::get_if<std::string>(&*reads.value().value) : nullptr;
+                    if (value != nullptr && *value == carried.edit->startValue) {
+                        if (auto put = world.Insert(*focus, std::move(*carried.edit)); !put) {
+                            return Base::Err(std::move(put).error());
+                        }
+                    }
+                }
             }
         }
         auto recorded = world.Modify<Ui::UiRootState>(root.id, [&](Ui::UiRootState& state) {
-            state.spawnedDocument = document;
-            state.spawnedCanvas = document != nullptr ? root.canvas : std::string();
+            state.spawnedDocument = canvas != nullptr ? document : nullptr;
+            state.spawnedCanvas = canvas != nullptr ? root.canvas : std::string();
             state.nodes = std::move(spawnedNodes);
+            state.focused = focus;
+            // A canvas shown anew shows its focus (a menu called up by the keys shows where it is).
+            state.focusVisible = true;
+            state.activated.reset();
+            if (failure) state.failure = std::move(failure);
         });
         if (!recorded) return Base::Err(std::move(recorded).error());
     }
     return {};
 }
 
-SystemResult SyncUiNodes(Exclusive world) { return SyncNodes(world); }
-SystemResult SyncUiNodesForLayout(Exclusive world) { return SyncNodes(world); }
+SystemResult SyncUiNodes(Exclusive world) { return SyncNodes(world, true); }
+SystemResult SyncUiNodesForLayout(Exclusive world) { return SyncNodes(world, false); }
 
 Kernel::SystemOptions InSet(std::string name, const std::string& schedule, const std::string& stage,
                             std::vector<Kernel::OrderTarget> after) {
@@ -726,6 +984,114 @@ Kernel::SystemOptions InSet(std::string name, const std::string& schedule, const
     mount.after = std::move(after);
     system.mounts.push_back(std::move(mount));
     return system;
+}
+
+
+// ---- PickUiNodes: the UI backend of picking (Bevy's ui_picking, bevy_ui/src/picking_backend.rs)
+
+// A root the pointers may be on this frame: it takes input and was drawn, on a camera that is still there.
+struct RootCandidate final {
+    Kernel::EntityId entity{};
+    const Ui::UiRootState* state = nullptr;
+    std::int32_t order = 0;
+    Kernel::EntityId camera{};
+    std::int32_t cameraOrder = 0;
+    Camera::CameraTarget target{};
+};
+
+// Roots of one camera and one order: one sorting group of picking, its roots in draw order reversed.
+struct RootGroup final {
+    std::span<const RootCandidate> roots;
+    Picking::PickOrder order;
+    Camera::CameraTarget target{};
+};
+
+using PickRootsQuery = Kernel::Query<Kernel::Read<Ui::UiRoot>, Kernel::Read<Ui::UiRootState>>;
+using PickCamerasQuery = Kernel::Query<Kernel::Read<Camera::Camera>>;
+using ComputedQuery = Kernel::Query<Kernel::Read<Ui::UiComputedNode>>;
+
+// The roots drawn over a camera's world are one layer above it (PickOrder::layer).
+constexpr std::int32_t kUiLayer = 1;
+
+// The roots in draw order reversed: by camera, then the one drawn on top first ((order, entity) larger, as ui_render
+// draws them).
+std::vector<RootCandidate> RootCandidates(PickRootsQuery& roots, PickCamerasQuery& cameras, TargetQuery& targets) {
+    std::vector<RootCandidate> candidates;
+    roots.ForEach([&](const Kernel::EntityId id, const Ui::UiRoot& root, const Ui::UiRootState& state) {
+        if (!root.acceptsInput || !state.shown || !state.camera) return;
+        const Camera::Camera* camera = cameras.Get<Camera::Camera>(*state.camera);
+        if (camera == nullptr) return;
+        const Camera::CameraTarget* target = targets.Get<Camera::CameraTarget>(*state.camera);
+        candidates.push_back({id, &state, root.order, *state.camera, camera->order,
+                              target != nullptr ? *target : Camera::kMainTarget});
+    });
+    std::sort(candidates.begin(), candidates.end(), [](const RootCandidate& a, const RootCandidate& b) {
+        if (a.camera != b.camera) return a.camera < b.camera;
+        if (a.order != b.order) return a.order > b.order;
+        return a.entity > b.entity;
+    });
+    return candidates;
+}
+
+// The candidates (sorted) cut into their groups.
+std::vector<RootGroup> GroupsOf(const std::vector<RootCandidate>& candidates) {
+    std::vector<RootGroup> groups;
+    for (std::size_t first = 0; first < candidates.size();) {
+        std::size_t end = first + 1;
+        while (end < candidates.size() && candidates[end].camera == candidates[first].camera &&
+               candidates[end].order == candidates[first].order) {
+            ++end;
+        }
+        const RootCandidate& head = candidates[first];
+        groups.push_back({std::span(candidates).subspan(first, end - first),
+                          Picking::PickOrder{head.cameraOrder, kUiLayer, head.order}, head.target});
+        first = end;
+    }
+    return groups;
+}
+
+// The elements of root under the pointer at position (logical pixels of the root's camera's target), the one on top
+// first, each with the next depth: those of the last layout (the frame the player saw) whose bounds and clip hold the
+// point. A clip is in the design canvas, which the layout fits in the viewport (scale_mode fit): a point outside the
+// viewport is in none.
+void PickRoot(const RootCandidate& root, const Math::Vec2 position, ComputedQuery& computed, float& depth,
+              std::vector<std::pair<Kernel::EntityId, Picking::HitData>>& picks) {
+    const Ui::UiRootState& state = *root.state;
+    const Math::Vec2 point = Ui::ToViewportPixels(state, position);
+    for (auto it = state.stack.rbegin(); it != state.stack.rend(); ++it) {
+        const Ui::UiComputedNode* node = computed.Get<Ui::UiComputedNode>(*it);
+        if (node == nullptr) continue;  // despawned since the layout
+        const Math::Rect bounds = node->boundsPixels;
+        if (!Ui::ContainsUiPoint(bounds, point) || !Ui::ContainsUiPoint(node->clipPixels, point)) continue;
+        Picking::HitData hit;
+        hit.camera = root.camera;
+        hit.depth = depth;
+        // Relative to the element: (-0.5, -0.5) its top-left, (0.5, 0.5) its bottom-right (Bevy's).
+        hit.position = Math::Vec3{(point.x - bounds.x) / bounds.width - 0.5F, (point.y - bounds.y) / bounds.height - 0.5F,
+                                  0.0F};
+        picks.emplace_back(*it, hit);
+        depth += 1.0F;
+    }
+}
+
+// Each pointer's hits on the roots: one PointerHits per group, the roots of one order in it in draw order (PickOrder
+// cannot tell them apart, the depth does).
+SystemResult PickUiNodes(Kernel::Res<WorldPicking::PointerLocations> pointers, PickRootsQuery roots,
+                         PickCamerasQuery cameras, TargetQuery targets, ComputedQuery computed,
+                         Kernel::MessageWriter<Picking::PointerHits> hits) {
+    if (pointers->All().empty()) return {};
+    const std::vector<RootCandidate> candidates = RootCandidates(roots, cameras, targets);
+    const std::vector<RootGroup> groups = GroupsOf(candidates);
+    for (const auto& [pointer, location] : pointers->All()) {
+        for (const RootGroup& group : groups) {
+            if (group.target != location.target) continue;
+            std::vector<std::pair<Kernel::EntityId, Picking::HitData>> picks;
+            float depth = 0.0F;
+            for (const RootCandidate& root : group.roots) PickRoot(root, location.position, computed, depth, picks);
+            if (!picks.empty()) hits.Send(Picking::PointerHits{pointer, group.order, std::move(picks)});
+        }
+    }
+    return {};
 }
 
 template <class T>
@@ -747,6 +1113,7 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Ui::UiListItems>({.name = "UiListItems"});
     r.Component<Ui::UiListRow>({.name = "UiListRow"});
     r.Component<Ui::UiComputedNode>({.name = "UiComputedNode"});
+    r.Component<Ui::UiEditing>({.name = "UiEditing"});
     r.Message<Ui::UiAction>({.name = "UiAction"});
     r.Resource<Ui::UiInput>({.name = "UiInput"});
     r.Resource<Ui::UiText>({.name = "UiText"});
@@ -754,30 +1121,93 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
     if (options.composeSchedule != options.inputSchedule) {
         r.Set({.name = std::string(UiSet::kName), .schedule = options.composeSchedule});
     }
+    // The engine's appearance: its own file, which writes every field.
+    auto parsed = Ui::ParseUiAppearance(Detail::EngineAppearanceText(), "world_ui/data/ui_appearance.defaults.json");
+    GYO_ASSERT(parsed.has_value() && "world_ui's own appearance file is a valid gyo.ui_appearance file");
+    auto engine = Ui::CompleteUiAppearance(*parsed);
+    GYO_ASSERT(engine.has_value() && "world_ui's own appearance file writes every field");
+    // The engine's pointer defaults: its own file, which writes every field.
+    auto pointerParsed =
+        Ui::ParseUiPointerDefaults(Detail::EnginePointerDefaultsText(), "world_ui/data/ui_pointer.defaults.json");
+    GYO_ASSERT(pointerParsed.has_value() && "world_ui's own pointer file is a valid gyo.ui_pointer file");
+    auto enginePointer = Ui::CompleteUiPointerDefaults(*pointerParsed);
+    GYO_ASSERT(enginePointer.has_value() && "world_ui's own pointer file writes every field");
     std::vector<Kernel::OrderTarget> afterInput{Input::InputSet{}};
     if (options.defaultInputMapping) {
         r.AddSystem<&MapUiInput>(InSet(std::string(MapUiInputSystem::kName), options.inputSchedule, options.inputStage, afterInput));
         afterInput.push_back(MapUiInputSystem{});
     }
-    // SyncUiNodes before UpdateUi, and again before LayoutUiNodes and ComposeUi.
-    Kernel::SystemOptions sync = InSet(std::string(SyncUiNodesSystem::kName), options.inputSchedule, options.inputStage, {});
-    sync.mounts.front().before.push_back(UpdateUiSystem{});
-    r.AddSystem<&SyncUiNodes>(std::move(sync));
-    Kernel::SystemOptions syncAgain = InSet(std::string(SyncUiNodesForLayoutSystem::kName), options.composeSchedule,
-                                            options.composeStage, {});
-    syncAgain.mounts.front().before.push_back(LayoutUiNodesSystem{});
-    r.AddSystem<&SyncUiNodesForLayout>(std::move(syncAgain));
-    r.AddSystem<&UpdateUi>(InSet(std::string(UpdateUiSystem::kName), options.inputSchedule, options.inputStage,
-                                 std::move(afterInput)));
-    Kernel::SystemOptions layout = InSet(std::string(LayoutUiNodesSystem::kName), options.composeSchedule,
-                                         options.composeStage, {Camera::UpdateSet{}, SyncUiNodesForLayoutSystem{}});
-    layout.mounts.front().before.push_back(ComposeUiSystem{});
-    r.AddSystem<&LayoutUiNodes>(std::move(layout));
+    // SyncUiNodes before UpdateUi, and again before LayoutUi and ComposeUi (each edge written once, as the later
+    // System's after).
+    r.AddSystem<&SyncUiNodes>(InSet(std::string(SyncUiNodesSystem::kName), options.inputSchedule, options.inputStage, {}));
+    afterInput.push_back(SyncUiNodesSystem{});
+    // The author's appearance and pointer defaults files read before UpdateUi.
+    WorldAsset::RegisterAuthorOverlay<Ui::UiAppearance, Ui::UiAppearancePatch, &Ui::ApplyUiAppearance>(
+        r, {.value = "UiAppearance", .state = "UiAppearanceState", .source = "UiAppearanceSource"}, options.appearance,
+        InSet(std::string(LoadUiAppearanceSystem::kName), options.inputSchedule, options.inputStage, {}));
+    if (!options.appearance.empty()) afterInput.push_back(LoadUiAppearanceSystem{});
+    WorldAsset::RegisterAuthorOverlay<Ui::UiPointerDefaults, Ui::UiPointerDefaultsPatch, &Ui::ApplyUiPointerDefaults>(
+        r, {.value = "UiPointerDefaults", .state = "UiPointerDefaultsState", .source = "UiPointerDefaultsSource"},
+        options.pointerDefaults,
+        InSet(std::string(LoadUiPointerDefaultsSystem::kName), options.inputSchedule, options.inputStage, {}));
+    if (!options.pointerDefaults.empty()) afterInput.push_back(LoadUiPointerDefaultsSystem{});
+    // The pointer's events of this frame: after picking's hover set when picking runs on the same stage. On an
+    // earlier stage UpdateUi reads this frame's events, on a later one the last frame's (a Message waits for its
+    // reader).
+    static const WorldPicking::PickingOptions pickingDefaults{};
+    const WorldPicking::PickingOptions* givenPicking = setup.Options<WorldPicking::PickingOptions>();
+    const WorldPicking::PickingOptions& picking = givenPicking != nullptr ? *givenPicking : pickingDefaults;
+    std::vector<Kernel::OrderTarget> afterPicking = afterInput;
+    if (picking.schedule == options.inputSchedule && picking.stage == options.inputStage) {
+        afterPicking.push_back(WorldPicking::PickingHoverSet{});
+    }
+    r.Resource<UiPointerFrames>({.name = "UiPointerFrames"});
+    r.AddSystem<&CollectUiPointer>(InSet(std::string(CollectUiPointerSystem::kName), options.inputSchedule,
+                                         options.inputStage, std::move(afterPicking)));
+    afterInput.push_back(CollectUiPointerSystem{});
+    // Until the author's appearance and pointer defaults are usable no root takes input (none is drawn).
+    Kernel::SystemOptions update =
+        InSet(std::string(UpdateUiSystem::kName), options.inputSchedule, options.inputStage, std::move(afterInput));
+    update.mounts.front().conditions.push_back(Kernel::Condition<&UiDataUsable>("UiDataUsable"));
+    r.AddSystem<&UpdateUi>(std::move(update));
+    // Input and composition in one stage (the author's choice): the second sync after the update, so the frame starts
+    // with SyncUiNodes and the update before the layout.
+    std::vector<Kernel::OrderTarget> beforeLayout;
+    if (options.inputSchedule == options.composeSchedule && options.inputStage == options.composeStage) {
+        beforeLayout.push_back(UpdateUiSystem{});
+    }
+    r.AddSystem<&SyncUiNodesForLayout>(InSet(std::string(SyncUiNodesForLayoutSystem::kName), options.composeSchedule,
+                                             options.composeStage, std::move(beforeLayout)));
+    r.AddSystem<&LayoutUi>(InSet(std::string(LayoutUiSystem::kName), options.composeSchedule, options.composeStage,
+                                 {Camera::UpdateSet{}, SyncUiNodesForLayoutSystem{}}));
     r.AddSystem<&ComposeUi>(InSet(std::string(ComposeUiSystem::kName), options.composeSchedule, options.composeStage,
-                                  {Camera::UpdateSet{}, LayoutUiNodesSystem{}}));
-    setup.Prepare([](Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
+                                  {Camera::UpdateSet{}, LayoutUiSystem{}}));
+    // The UI backend, in picking's backend set: after this frame's spawn and before UpdateUi writes the roots' camera
+    // and viewport again, so it reads one layout, the last one drawn; on the compose stage only, after it is drawn.
+    Kernel::SystemOptions pick;
+    pick.name = std::string(PickUiNodesSystem::kName);
+    Kernel::Mount pickMount;
+    pickMount.schedule = picking.schedule;
+    pickMount.stage = picking.stage;
+    pickMount.sets.push_back(WorldPicking::PickingBackendSet{});
+    if (picking.schedule == options.inputSchedule && picking.stage == options.inputStage) {
+        pickMount.after.push_back(SyncUiNodesSystem{});
+        pickMount.before.push_back(UpdateUiSystem{});
+    } else if (picking.schedule == options.composeSchedule && picking.stage == options.composeStage) {
+        pickMount.after.push_back(ComposeUiSystem{});
+    }
+    pick.mounts.push_back(std::move(pickMount));
+    r.AddSystem<&PickUiNodes>(std::move(pick));
+    setup.Prepare([appearance = std::move(engine).value(), asset = options.appearance,
+                   pointer = enginePointer.value(), pointerAsset = options.pointerDefaults](
+                      Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent(world, Ui::UiInput{});
         PutIfAbsent(world, Ui::UiText{});
+        // Without an author's file the engine's is what the roots are drawn with from the first frame (one the author
+        // put before stays, as UiInput and UiText do); the state and the source follow the options.
+        WorldAsset::PutAuthorOverlay(world, appearance, asset);
+        WorldAsset::PutAuthorOverlay(world, pointer, pointerAsset);
+        world.SetResource(UiPointerFrames{});
         return {};
     });
 }

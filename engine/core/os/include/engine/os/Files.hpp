@@ -145,6 +145,22 @@ private:
 // letter) is an error.
 [[nodiscard]] Base::Result<std::string, OSError> ResolvedPath(std::string_view utf8Path);
 
+// The path with each name that exists spelled as its directory stores it: what
+// a lookup that ignores case found, in the case (and on macOS the Unicode
+// normalization) it was created with, so a caller can tell a name that only
+// works where lookups ignore case. '/' form, with the components, the
+// separators and their count as written: the root, empty components, '.' and
+// '..' are kept, and from the first name that does not exist on, the rest is
+// kept. Each name is looked up under the path written before it, which the OS
+// resolves as usual; the name itself is not followed when it is a link.
+// Windows: FindFirstFileExW per name (an 8.3 short name answers the long one;
+// a name with a wildcard, * ? < > ", is InvalidPath; a \\?\ or \\.\ path is
+// InvalidPath). macOS: getattrlist's ATTR_CMN_NAME per name. Elsewhere: the
+// path as written, without asking the OS, since names compare byte for byte
+// (DefaultCaseSensitivePaths; a volume may differ). A failure other than a
+// missing name (no permission) is an error.
+[[nodiscard]] Base::Result<std::string, OSError> PathAsStored(std::string_view utf8Path);
+
 // Whether two path components (names, no separator) name the same entry under
 // this layer's comparison. Windows: as NTFS compares names, ignoring case by
 // the OS's uppercase table (CompareStringOrdinal). Elsewhere: byte for byte,

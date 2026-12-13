@@ -7,6 +7,7 @@
 
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include <filesystem>
@@ -134,7 +135,7 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     const auto& content = *ShippedContent();
     const std::string shippedMovement = R"({"version": 4, "gravity": 18, "hold_jump": true})";
     const std::string shippedDamage = R"({"version": 1, "fall_damage": {"safe_height": 4.0, "points_per_metre": 15}})";
-    const std::string shippedDeath = R"({"version": 1, "after_death": {"respawn": {"seconds": 3}}})";
+    const std::string shippedDeath = R"({"version": 2, "after_death": {"respawn": {"seconds": 3}}, "items": {"on_death": "keep"}})";
     const std::string shippedInteraction = R"({"version": 1, "reach": 1.5})";
     const std::string shippedGroundItems = R"({"version": 2, "reach": 2.0, "drop_distance": 0.6})";
     const std::string shippedSearch = R"({"version": 1, "seconds": 0.5, "order": "slots"})";
@@ -186,6 +187,8 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(digestOf(shippedMovement, std::nullopt, shipped) != base, "[pvp-rules-digest-fall] rulesDigest: no damage rules");
     CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "3}", "4}"), shippedInteraction, shippedGroundItems, shippedSearch}) != base,
                   "[pvp-rules-digest-death] rulesDigest: the death rules' respawn seconds");
+    CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, with(shippedDeath, "\"on_death\": \"keep\"", "\"on_death\": \"corpse\""), shippedInteraction, shippedGroundItems, shippedSearch}) != base,
+                  "[pvp-i4death-rules-digest] rulesDigest: where the items go at a death");
     CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, with(shippedInteraction, "1.5", "1.6"), shippedGroundItems, shippedSearch}) != base,
                   "[pvp-rules-digest-interaction] rulesDigest: the interaction reach");
     CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, Tables{content.weapons, content.items, shippedDeath, shippedInteraction, with(shippedGroundItems, "2.0", "2.5"), shippedSearch}) != base,
@@ -240,12 +243,39 @@ TEST_CASE("world: the rules digest follows each rule value: the movement, damage
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.stack = 30; }) != base, "[pvp-rules-digest-item] stack");
     CHECK_MESSAGE(item(1, [](sim::ItemDefinition& i) { i.ammoCaliber = "rivet"; }) != base, "[pvp-rules-digest-item] ammo caliber");
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.weapon.reset(); }) != base, "[pvp-rules-digest-item] weapon");
-    // The slots inside (inventory-i4-data declaration 4.1): their count, a name, a kind; the colour on the ground is
-    // the picture's, not the rules'.
+    // The slots inside (inventory-i4-data declaration 4.1): their count, a name, a kind.
     CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.container.push_back({"pack_1", "pack"}); }) != base, "[pvp-rules-digest-item-container] count");
     CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().name = "pack_9"; }) != base, "[pvp-rules-digest-item-container] a name");
     CHECK_MESSAGE(item(4, [](sim::ItemDefinition& i) { i.container.back().kind = "pouch"; }) != base, "[pvp-rules-digest-item-container] a kind");
-    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.ground.color.x = 0.9F; }) == base, "[pvp-rules-digest-item] the colour is not a rule");
+    // What it reads as (focus-card declaration 3.2): the name's line and text, whether it has a description, the
+    // description's line and text. (Its colour is the look's, which the definition does not hold: InventoryRulesTests
+    // [pvp-item-look-apart].)
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.name.text = "other"; }) != base, "[pvp-rules-digest-item-name] text");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.name.line = "item.other.name"; }) != base, "[pvp-rules-digest-item-name] line");
+    CHECK_MESSAGE(item(0, [](sim::ItemDefinition& i) { i.description = sim::ItemLine{"item.d", "d"}; }) != base,
+                  "[pvp-rules-digest-item-description] whether it has one");
+    {
+        Tables described = shipped;
+        described.items.at(0).description = sim::ItemLine{"item.d", "d"};
+        const auto withDescription = digestOf(shippedMovement, shippedDamage, described);
+        described.items.at(0).description->text = "e";
+        CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, described) != withDescription, "[pvp-rules-digest-item-description] text");
+        described.items.at(0).description = sim::ItemLine{"item.e", "d"};
+        CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, described) != withDescription, "[pvp-rules-digest-item-description] line");
+    }
+    // Each item's own digest (Q1 A): one item's change leaves the others'; the table's order is the rules digest's.
+    {
+        std::vector<std::uint64_t> before;
+        for (const sim::ItemDefinition& each : shipped.items) before.push_back(PW::ItemDigest(each));
+        sim::ItemDefinition changed = shipped.items.at(0);
+        changed.name.text = "other";
+        CHECK_MESSAGE(PW::ItemDigest(changed) != before.at(0), "[pvp-item-digest] its own change");
+        CHECK_MESSAGE(PW::ItemDigest(shipped.items.at(1)) == before.at(1), "[pvp-item-digest] another's stays");
+        CHECK_MESSAGE(before.at(0) != before.at(1), "[pvp-item-digest] two items, two digests");
+        Tables swapped = shipped;
+        std::swap(swapped.items.at(0), swapped.items.at(1));
+        CHECK_MESSAGE(digestOf(shippedMovement, shippedDamage, swapped) != base, "[pvp-rules-digest-item-order]");
+    }
     // The shipped survival on the shipped field is these tables (which layer names a kind does not change the digest).
     std::string error;
     const auto movement = sim::ParseMovementRules(shippedMovement, error);
@@ -332,9 +362,15 @@ TEST_CASE("world: stages: a list and its files read; the shipped ones are traini
     CHECK(content.FindStage("field") == std::optional<std::size_t>{1});
     CHECK(content.rules.stages[2].id == "safehouse");
     CHECK_FALSE(content.FindStage("no_such_stage").has_value());
-    // The same death rules on both: 3 s and back (map-is-map declaration 4: the field is the behaviour before stages).
-    CHECK(content.RulesOf(PW::WorldEnd::Match, 0, 0).tables.death.respawnSeconds == 3.0);
-    CHECK(content.RulesOf(PW::WorldEnd::Match, 0, 1).tables.death.respawnSeconds == 3.0);
+    // Back after 3 s on both (map-is-map declaration 4: the field is the behaviour before stages); the items differ
+    // (inventory-i4-death declaration 4.1): the training ground leaves a corpse at a death, the field keeps them on
+    // the player.
+    const sim::DeathRules training = content.RulesOf(PW::WorldEnd::Match, 0, 0).tables.death;
+    const sim::DeathRules field = content.RulesOf(PW::WorldEnd::Match, 0, 1).tables.death;
+    CHECK(training.respawnSeconds == 3.0);
+    CHECK(field.respawnSeconds == 3.0);
+    CHECK_MESSAGE(training.onDeath == sim::ItemsOnDeath::Corpse, "[pvp-i4death-stage-death] the training ground leaves a corpse");
+    CHECK_MESSAGE(field.onDeath == sim::ItemsOnDeath::Keep, "[pvp-i4death-stage-death] the field keeps the items on the player");
 }
 
 TEST_CASE("world: stages: a list or a stage file that says what the game does not take does not load, saying what") {
@@ -426,7 +462,7 @@ TEST_CASE("world: entry: carried is in the rules digest; a Client of a stage tha
     const auto contentWith = [](const bool carried) {
         RulesFolder folder;
         folder.Write("rules/entry.json", std::string(R"({"version": 1, "carried": )") + (carried ? "true" : "false") + "}");
-        folder.Write("stages/training.json", StageText("training", R"({"death": "rules/death_rules.json", "entry": "rules/entry.json"})"));
+        folder.Write("stages/training.json", StageText("training", R"({"death": "rules/death_training.json", "entry": "rules/entry.json"})"));
         std::string error;
         auto content = Load(folder, error);
         REQUIRE_MESSAGE(content != nullptr, error);

@@ -3,6 +3,7 @@
 # declaration, B').
 add_library(gyo_input STATIC
     src/InputModule.cpp
+    src/KeyCodeName.cpp
 )
 add_library(GYO::Input ALIAS gyo_input)
 

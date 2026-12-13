@@ -1,0 +1,1 @@
+{ "version": 2, "after_death": { "respawn": { "seconds": 3 } }, "items": { "on_death": "corpse" } }

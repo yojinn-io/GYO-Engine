@@ -40,10 +40,12 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/match/PlayerRoster.cpp
     src/present/Controls.cpp
     src/present/DoorPicture.cpp
+    src/present/FocusCard.cpp
     src/present/HitFeedback.cpp
     src/present/Interpolation.cpp
     src/present/Overhead.cpp
     src/present/SoundCues.cpp
+    src/present/UiLines.cpp
     src/sim/Arena.cpp
     src/sim/BodySize.cpp
     src/sim/CombatRules.cpp
@@ -83,6 +85,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Carried.cpp
     src/world/CarriedWire.cpp
     src/world/Config.cpp
+    src/world/Corpses.cpp
     src/world/ContentHash.cpp
     src/world/ContentText.cpp
     src/world/Doors.cpp
@@ -91,6 +94,9 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Targets.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
+    src/world/ItemPlans.cpp
+    src/world/ItemTree.cpp
+    src/world/MoveItems.cpp
     src/world/Search.cpp
     src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp
@@ -148,7 +154,7 @@ gyo_game_add_executable(main MAIN OUT_TARGET object_fps_pvp_main
     SOURCES
     src/client_main.cpp)
 gyo_product_units(${object_fps_pvp_main} MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
-    world_ui ui_render world_timeline world_performance_overlay performance_overlay_render
+    world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render
     PLUGINS sdl_window sdl_audio sdl_gpu)
 
 gyo_game_add_executable(match OUT_TARGET object_fps_pvp_match

@@ -139,8 +139,8 @@
     "picking-p1-declaration 第 4.3 節"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": "            released = released || input.action == PointerInput::Action::Release ||\n                       input.action == PointerInput::Action::Cancel;",
-   "replace": "            released = released || input.action == PointerInput::Action::Cancel;",
+   "find": "            frame.endsCapture = frame.endsCapture || cancel || leave || release;\n",
+   "replace": "            frame.endsCapture = frame.endsCapture || cancel || leave;\n",
    "target": "gyo_picking_tests",
    "cases": "*[pk-capture-ends]*",
    "expect": "\\[pk-capture-ends\\]"
@@ -152,8 +152,8 @@
     "picking-p1-declaration 第 4.3 節"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": "        if (!cancelled) {\n            HoverFromHits(pointer);",
-   "replace": "        {\n            HoverFromHits(pointer);",
+   "find": "            frame.cancelled = frame.cancelled || cancel || leave;\n",
+   "replace": "            frame.cancelled = frame.cancelled || leave;\n",
    "target": "gyo_picking_tests",
    "cases": "*[pk-cancel]*",
    "expect": "\\[pk-cancel\\]"
@@ -256,8 +256,8 @@
     "研究 Q1＝A（picking-p1-declaration Q1、D6）"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": "                if (IsDragPair(drag.entity, over.entity)) {\n                    events_.emplace_back(Dropped",
-   "replace": "                if (true) {\n                    events_.emplace_back(Dropped",
+   "find": "                if (IsDragPair(drag.entity, over.entity)) {\n                    events_.emplace_back(Make<Dropped>(",
+   "replace": "                if (true) {\n                    events_.emplace_back(Make<Dropped>(",
    "target": "gyo_picking_tests",
    "cases": "*[pk-not-onto-itself]*",
    "expect": "\\[pk-not-onto-itself\\]"
@@ -269,8 +269,8 @@
     "picking-p1-declaration D5"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": "                EndDrag(pointer, input, ButtonAt(b), drag, true);",
-   "replace": "",
+   "find": "        ButtonState& button = pointer.buttons[b];\n        for (const Drag& drag : button.dragging) {\n            EndDrag(pointer, input, ButtonAt(b), drag, true);\n        }\n",
+   "replace": "        ButtonState& button = pointer.buttons[b];\n",
    "target": "gyo_picking_tests",
    "cases": "*[pk-cancel]*",
    "expect": "\\[pk-cancel\\]"
@@ -282,8 +282,8 @@
     "picking-p1-declaration D5"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": "        for (const Hover& h : pointer.previousHovered) {\n            events_.emplace_back(PointerCancelled",
-   "replace": "        for (const Hover& h : pointer.hovered) {\n            events_.emplace_back(PointerCancelled",
+   "find": "        for (const Hover& h : pointer.previousHovered) {\n            events_.emplace_back(Make<PointerCancelled>(",
+   "replace": "        for (const Hover& h : pointer.hovered) {\n            events_.emplace_back(Make<PointerCancelled>(",
    "target": "gyo_picking_tests",
    "cases": "*[pk-cancel]*",
    "expect": "\\[pk-cancel\\]"
@@ -308,8 +308,8 @@
     "picking-p1-declaration D7"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": ".modifiers = input.modifiers});",
-   "replace": ".modifiers = {}});",
+   "find": "event.modifiers = input.modifiers;",
+   "replace": "event.modifiers = {};",
    "target": "gyo_picking_tests",
    "cases": "*[pk-modifiers]*",
    "expect": "\\[pk-modifiers\\]"
@@ -360,8 +360,8 @@
     "picking-p1-declaration D9"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": "        return std::ranges::any_of(input_.inputs, [&](const PointerInput& input) {\n            return input.pointer == pointer.id &&",
-   "replace": "        return false && std::ranges::any_of(input_.inputs, [&](const PointerInput& input) {\n            return input.pointer == pointer.id &&",
+   "find": "        return frame.endsDrags || frame.released[button];\n",
+   "replace": "        return false;\n",
    "target": "gyo_picking_tests",
    "cases": "*[pk-drop-previous]*",
    "expect": "\\[pk-drop-previous\\]"
@@ -412,8 +412,8 @@
     "picking-p1-declaration D10"
    ],
    "file": "engine/modules/picking/src/StepPicking.cpp",
-   "find": "                click->time = input.time;\n                click->count = press->count;\n                events_.emplace_back(PointerClicked{.head = Head(pointer.id, input.location, h.entity),\n                    .button = input.button,\n                    .hit = h.hit,\n                    .duration = input.time - press->time,\n                    .count = press->count});",
-   "replace": "                click->time = input.time;\n                events_.emplace_back(PointerClicked{.head = Head(pointer.id, input.location, h.entity),\n                    .button = input.button,\n                    .hit = h.hit,\n                    .duration = input.time - press->time,\n                    .count = click->count});",
+   "find": "                click->count = press->count;\n                events_.emplace_back(Make<PointerClicked>(Head(pointer.id, input.location, h.entity),\n                    [&](PointerClicked& event) {\n                        event.button = input.button;\n                        event.hit = h.hit;\n                        event.duration = input.time - press->time;\n                        event.count = press->count;",
+   "replace": "                events_.emplace_back(Make<PointerClicked>(Head(pointer.id, input.location, h.entity),\n                    [&](PointerClicked& event) {\n                        event.button = input.button;\n                        event.hit = h.hit;\n                        event.duration = input.time - press->time;\n                        event.count = click->count;",
    "target": "gyo_picking_tests",
    "cases": "*[pk-click-count-held]*",
    "expect": "\\[pk-click-count-held\\]"
@@ -430,6 +430,214 @@
    "target": "gyo_picking_tests",
    "cases": "*[pk-capture-unseen]*",
    "expect": "\\[pk-capture-unseen\\]"
+  },
+  {
+   "id": "pk-cancel-drag-ignored",
+   "what": "CancelDrag does nothing",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q2"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        case PointerInput::Action::CancelDrag:\n            CancelDrag(pointer, input);\n",
+   "replace": "        case PointerInput::Action::CancelDrag:\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-cancel-drag]*",
+   "expect": "\\[pk-cancel-drag\\]"
+  },
+  {
+   "id": "pk-cancel-drag-as-cancel",
+   "what": "CancelDrag cancels the whole pointer",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q2"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        case PointerInput::Action::CancelDrag:\n            CancelDrag(pointer, input);\n",
+   "replace": "        case PointerInput::Action::CancelDrag:\n            Cancel(pointer, input);\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-cancel-drag]*",
+   "expect": "\\[pk-cancel-drag\\]"
+  },
+  {
+   "id": "pk-cancel-drag-keeps-press",
+   "what": "after CancelDrag the release still clicks",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q2"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            if (!pointer.buttons[b].dragging.empty()) {\n                EndButton(pointer, input, b);\n            }\n",
+   "replace": "            for (const Drag& drag : pointer.buttons[b].dragging) {\n                EndDrag(pointer, input, ButtonAt(b), drag, true);\n            }\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-cancel-drag]*",
+   "expect": "\\[pk-cancel-drag\\]"
+  },
+  {
+   "id": "pk-cancel-drag-every-button",
+   "what": "CancelDrag forgets the presses of a button that does not drag",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q2"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            if (!pointer.buttons[b].dragging.empty()) {\n                EndButton(pointer, input, b);\n            }\n",
+   "replace": "            EndButton(pointer, input, b);\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-cancel-drag-no-drag]*",
+   "expect": "\\[pk-cancel-drag-no-drag\\]"
+  },
+  {
+   "id": "pk-cancel-drag-targets-now",
+   "what": "CancelDrag ends the drag on this frame's targets",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q2"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            frame.endsDrags = frame.endsDrags || cancel || leave || input.action == PointerInput::Action::CancelDrag;\n",
+   "replace": "            frame.endsDrags = frame.endsDrags || cancel || leave;\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-cancel-drag-targets]*",
+   "expect": "\\[pk-cancel-drag-targets\\]"
+  },
+  {
+   "id": "pk-leave-ignored",
+   "what": "Leave ends no drag",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q3"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        case PointerInput::Action::Leave:\n            EndGestures(pointer, input);\n",
+   "replace": "        case PointerInput::Action::Leave:\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-leave]*",
+   "expect": "\\[pk-leave\\]"
+  },
+  {
+   "id": "pk-leave-sends-cancel",
+   "what": "Leave sends PointerCancelled",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q3"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        case PointerInput::Action::Leave:\n            EndGestures(pointer, input);\n",
+   "replace": "        case PointerInput::Action::Leave:\n            Cancel(pointer, input);\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-leave]*",
+   "expect": "\\[pk-leave\\]"
+  },
+  {
+   "id": "pk-leave-keeps-place",
+   "what": "a pointer is still somewhere after its Leave",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q3"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            if (frames_[i].gone) {\n",
+   "replace": "            if (false) {\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-leave]*",
+   "expect": "\\[pk-leave\\]"
+  },
+  {
+   "id": "pk-leave-keeps-hits",
+   "what": "a pointer that left hovers from its hits that frame",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q3"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            frame.cancelled = frame.cancelled || cancel || leave;\n",
+   "replace": "            frame.cancelled = frame.cancelled || cancel;\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-leave]*",
+   "expect": "\\[pk-leave\\]"
+  },
+  {
+   "id": "pk-leave-keeps-capture",
+   "what": "a Leave does not end the capture",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q3"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            frame.endsCapture = frame.endsCapture || cancel || leave || release;\n",
+   "replace": "            frame.endsCapture = frame.endsCapture || cancel || release;\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-leave]*",
+   "expect": "\\[pk-leave\\]"
+  },
+  {
+   "id": "pk-leave-any",
+   "what": "a Leave followed by another input in the frame still takes the pointer away",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q3"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            frame.gone = leave;\n",
+   "replace": "            frame.gone = frame.gone || leave;\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-leave-then-back]*",
+   "expect": "\\[pk-leave-then-back\\]"
+  },
+  {
+   "id": "pk-location-of-unseen",
+   "what": "LocationOf gives a place for a pointer never seen",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q3"
+   ],
+   "file": "engine/modules/picking/src/PickingState.cpp",
+   "find": "    return state != nullptr ? state->location : std::nullopt;\n",
+   "replace": "    return state != nullptr ? state->location : std::optional<PointerLocation>(PointerLocation{});\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-location-of]*",
+   "expect": "\\[pk-location-of\\]"
+  },
+  {
+   "id": "pk-leave-drag-targets-now",
+   "what": "a Leave's drag ends on this frame's targets",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q3"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            frame.endsDrags = frame.endsDrags || cancel || leave || input.action == PointerInput::Action::CancelDrag;\n",
+   "replace": "            frame.endsDrags = frame.endsDrags || cancel || input.action == PointerInput::Action::CancelDrag;\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-leave-drag-targets]*",
+   "expect": "\\[pk-leave-drag-targets\\]"
+  },
+  {
+   "id": "pk-leave-ends-nothing",
+   "what": "a Leave does not end the presses",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q3"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "        case PointerInput::Action::Leave:\n            EndGestures(pointer, input);\n",
+   "replace": "        case PointerInput::Action::Leave:\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-leave-not-last]*",
+   "expect": "\\[pk-leave-not-last\\]"
+  },
+  {
+   "id": "pk-cancelled-last-only",
+   "what": "a Cancel or a Leave empties the hover only when it is the last input",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q3"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            frame.cancelled = frame.cancelled || cancel || leave;\n",
+   "replace": "            frame.cancelled = cancel || leave;\n",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-leave-then-back]*",
+   "expect": "\\[pk-leave-then-back\\]"
+  },
+  {
+   "id": "pk-cancel-pointers-mouse-only",
+   "what": "CancelPointers cancels only the mouse",
+   "guards": [
+    "picking-p2-declaration 第 12 節 Q5"
+   ],
+   "file": "engine/modules/picking/src/StepPicking.cpp",
+   "find": "            if (pointer.location.has_value()) {\n                // A Cancel",
+   "replace": "            if (pointer.location.has_value() && pointer.id.kind == PointerId::Kind::Mouse) {\n                // A Cancel",
+   "target": "gyo_picking_tests",
+   "cases": "*[pk-cancel-pointers]*",
+   "expect": "\\[pk-cancel-pointers\\]"
   }
  ]
 }

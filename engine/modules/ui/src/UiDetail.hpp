@@ -1,0 +1,57 @@
+#pragma once
+
+// What the ui Module's layout (UiLayout.cpp), composition (UiCompose.cpp) and interaction (UiInteract.cpp) share:
+// reading a binding, the canvas fit, placing a text in its bounds, the failure they tell. Not public.
+
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "engine/math/geometry/Rect.hpp"
+#include "engine/text/TextLayout.hpp"
+#include "engine/text/TextStyle.hpp"
+#include "engine/ui/UiDocument.hpp"
+#include "engine/ui/UiLayout.hpp"
+#include "engine/ui/UiText.hpp"
+
+namespace GYO::Engine::Ui::Detail {
+
+// A laid-out text aligned in its bounds: the layout's top-left corner on a whole pixel.
+struct PlacedText final {
+    const Text::TextLayout* layout{};
+    Math::Vec2 origin{};
+};
+
+[[nodiscard]] Text::HorizontalAlign ToTextAlign(UiHorizontalAlign align) noexcept;
+
+// Null layout: the font is not in text (the text is not drawn this frame). With wrapWidth the lines break to fit it
+// and are aligned within it (the text Module aligns them), so the block is wrapWidth wide.
+[[nodiscard]] PlacedText PlaceText(UiText& text, const std::string& fontAsset, float sizePx, std::string_view utf8,
+                                   UiHorizontalAlign horizontal, UiVerticalAlign vertical, Math::Rect bounds,
+                                   std::optional<float> wrapWidth = std::nullopt);
+
+// The bounds a text field's text is laid out in: insetShare of its width in from its left and right edges (the
+// appearance's text_field.inset).
+[[nodiscard]] Math::Rect FieldTextBounds(Math::Rect pixels, float insetShare) noexcept;
+
+[[nodiscard]] UiFailure RuntimeError(UiFailureCode code, std::string message, std::string path = {});
+
+[[nodiscard]] bool IsValidViewport(UiViewport viewport) noexcept;
+
+// The value bound to id, checked against its declaration.
+[[nodiscard]] UiResult<const UiBindingValue*> ResolveBinding(const UiDocument& document, const UiBindingTable& bindings,
+                                                             std::string_view id);
+
+[[nodiscard]] std::string FormatScalar(const UiScalarValue& value, UiNumberFormat format);
+
+// Validate guarantees every colour an element names exists.
+[[nodiscard]] UiColor NamedColor(const UiDocument& document, std::string_view id);
+
+[[nodiscard]] UiCanvasFit MakeFit(const UiDocument& document, UiViewport viewport) noexcept;
+
+// The font asset id an element's text uses. Validate guarantees the alias exists.
+[[nodiscard]] const std::string& FontAssetOf(const UiElement& element, const UiDocument& document);
+
+[[nodiscard]] bool Wraps(const UiElement& element) noexcept;
+
+} // namespace GYO::Engine::Ui::Detail

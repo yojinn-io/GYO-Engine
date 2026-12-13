@@ -23,8 +23,10 @@
 #include "engine/window_camera/WindowCameraModule.hpp"
 #include "engine/world_asset/WorldAssetModule.hpp"
 #include "engine/world_ui/WorldUiModule.hpp"
+#include "engine/world_picking/WorldPickingModule.hpp"
 
 #include "UiTestSupport.hpp"
+#include "UiWorldSupport.hpp"
 
 namespace C = GYO::Engine::Camera;
 namespace K = GYO::Kernel;
@@ -76,15 +78,14 @@ std::unique_ptr<O::Product> Make() {
     Add<GYO::Engine::Input::InputModule>(units, "input");
     Add<GYO::Engine::Window::WindowModule>(units, "window");
     Add<GYO::Engine::WindowCamera::WindowCameraModule>(units, "window_camera", {"window", "camera"});
-    Add<GYO::Engine::WorldUi::WorldUiModule>(units, "world_ui", {"ui", "input", "window", "camera", "world_asset"});
+    Add<GYO::Engine::WorldPicking::WorldPickingModule>(units, "world_picking", {"input", "world_asset"});
+    Add<GYO::Engine::WorldUi::WorldUiModule>(units, "world_ui", {"ui", "input", "window", "camera", "world_asset", "world_picking"});
     O::ProductDescription d;
     d.name = "ui_nodes";
     O::WorldDescription game;
     game.name = "Game";
-    game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_ui"};
-    // The test's own entities take small ids (put by the test as a host puts them); the allotter, which gives world_ui
-    // its element entities, takes ids above them (as a Product keeps its fixed ids out of its range).
-    game.options.Set(GYO::Engine::EntityIds::EntityIdsOptions{1'000'000, 0xFFFF'FFFFULL});
+    game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_picking", "world_ui"};
+    game.options.Set(GYO::Test::UiSupport::TestEntityIds());
     game.build = [](O::WorldSetup& s) {
         s.Registrar().Component<ByHand>({.name = "TestByHand"});
         s.Registrar().Component<Tagged>({.name = "TestTagged"});
@@ -239,7 +240,8 @@ TEST_CASE("ui_nodes: each element of the canvas is an entity under its parent, i
     CHECK_FALSE(node->listItem.has_value());
     const Ui::UiNode* listNode = game.Get<Ui::UiNode>(list);
     REQUIRE(listNode != nullptr);
-    CHECK(listNode->element->itemTemplate.empty());
+    // A list keeps its template: what its rows are spawned from.
+    CHECK(listNode->element->itemTemplate.size() == 1);
 }
 
 TEST_CASE("ui_nodes: a document that does not validate spawns no element") {

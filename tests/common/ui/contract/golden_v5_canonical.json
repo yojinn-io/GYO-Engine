@@ -1,0 +1,165 @@
+{
+  "schema": "gyo.ui",
+  "version": 5,
+  "design_canvas": {
+    "size": [
+      200.0,
+      100.0
+    ],
+    "scale_mode": "fit"
+  },
+  "fonts": {
+    "ui": "test.font"
+  },
+  "default_font": "ui",
+  "colors": {
+    "background": "#000000FF",
+    "panel": "#202020E0"
+  },
+  "actions": [],
+  "bindings": [
+    {
+      "id": "slots",
+      "type": "list<object>",
+      "item_fields": {
+        "used": "boolean"
+      },
+      "preview": [
+        {
+          "used": true
+        }
+      ]
+    }
+  ],
+  "canvases": [
+    {
+      "id": "inventory",
+      "backdrop_color": "background",
+      "focus_order": [],
+      "children": [
+        {
+          "type": "fixed_step_list",
+          "id": "slot_list",
+          "rect": {
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0
+            ],
+            "position": [
+              0.0,
+              0.0
+            ],
+            "size_delta": [
+              60.0,
+              20.0
+            ]
+          },
+          "binding": "slots",
+          "max_items": 4,
+          "item_step": [
+            0.0,
+            20.0
+          ],
+          "template": [
+            {
+              "type": "panel",
+              "id": "slot_cell",
+              "rect": {
+                "anchor_min": [
+                  0.0,
+                  0.0
+                ],
+                "anchor_max": [
+                  0.0,
+                  0.0
+                ],
+                "pivot": [
+                  0.0,
+                  0.0
+                ],
+                "position": [
+                  0.0,
+                  0.0
+                ],
+                "size_delta": [
+                  60.0,
+                  18.0
+                ]
+              },
+              "pickable": true,
+              "color": {
+                "color": "panel"
+              }
+            }
+          ]
+        },
+        {
+          "type": "container",
+          "id": "drag_frame",
+          "rect": {
+            "anchor_min": [
+              0.0,
+              0.0
+            ],
+            "anchor_max": [
+              0.0,
+              0.0
+            ],
+            "pivot": [
+              0.0,
+              0.0
+            ],
+            "position": [
+              80.0,
+              0.0
+            ],
+            "size_delta": [
+              40.0,
+              20.0
+            ]
+          },
+          "pickable": false,
+          "children": [
+            {
+              "type": "panel",
+              "id": "drag_icon",
+              "rect": {
+                "anchor_min": [
+                  0.0,
+                  0.0
+                ],
+                "anchor_max": [
+                  1.0,
+                  1.0
+                ],
+                "pivot": [
+                  0.5,
+                  0.5
+                ],
+                "position": [
+                  0.0,
+                  0.0
+                ],
+                "size_delta": [
+                  0.0,
+                  0.0
+                ]
+              },
+              "color": {
+                "color": "panel"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

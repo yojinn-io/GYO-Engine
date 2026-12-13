@@ -5,8 +5,16 @@
 // GpuFog (Lighting.hlsli), the distance from the camera by length (not the view's z), the colour towards each
 // directional light added by its alignment, times the camera's exposure. Linear light, after the lights and before the
 // curve. StandardMaterial's shaders mix it in when their fogEnabled is set; a game's shader includes this file for the
-// same. The directional lights' shadows do not yet take the inscattering away (RC-D1-2).
+// same. A shader that defines GYO_VIEW_SHADOWS before it includes this (StandardMaterial's, lit and unlit) reads the
+// view's shadows: each directional light's inscattering is taken away where the fragment is in its shadow (Bevy's
+// fetch_directional_shadow in apply_fog, pbr_functions.wesl:880-907; render-pipeline D declaration 6.3 point 1), by the
+// view direction as the normal and whatever the mesh's receivesShadows (the shadow is the air's between the light and
+// the camera, not the surface's). Without it, the inscattering is not shadowed.
 #include "Lighting.hlsli"
+#ifdef GYO_VIEW_SHADOWS
+#include "ViewTextures.hlsli"
+#include "Shadows.hlsli"
+#endif
 
 // fog.wesl:12-25.
 float4 FogColourWithScattering(GpuFog fog, float3 scattering)
@@ -37,7 +45,12 @@ float4 ApplyFog(float4 light, float3 worldPosition)
         for (uint i = 0u; i < view.counts.x; ++i)
         {
             const GpuDirectionalLight d = view.directional[i];
-            scattering += pow(max(dot(direction, d.towardLight.xyz), 0.0f), fog.beExponent.w) * d.colour.rgb * view.cameraPositionExposure.w;
+            float shadow = 1.0f;
+#ifdef GYO_VIEW_SHADOWS
+            // A light without a shadow has no cascades: DirectionalShadow gives 1.
+            shadow = DirectionalShadow(view, i, worldPosition, -direction);
+#endif
+            scattering += pow(max(dot(direction, d.towardLight.xyz), 0.0f), fog.beExponent.w) * d.colour.rgb * view.cameraPositionExposure.w * shadow;
         }
     }
     float4 colour = FogColourWithScattering(fog, scattering);

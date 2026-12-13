@@ -7,14 +7,41 @@
 #include "data/JsonFields.hpp"
 
 #include <algorithm>
+#include <map>
 #include <stdexcept>
 
 namespace object_fps_pvp::sim {
 
+namespace Json = GYO::Engine::Json;
+
 namespace {
 
-// The item.json version that brought container (an earlier item holds nothing).
-constexpr std::int64_t kContainersSince = 3;
+// The item.json version read (focus-card declaration 3.1: name came in it, and the colour went from ground to look).
+constexpr std::int64_t kItemVersion = 4;
+
+// The file's version and id (what both its definition and its look begin with), the file saying nothing else than an
+// item file of its version says (each reader reads its part of the one schema).
+std::string ReadVersionAndId(const Json::ObjectView& json) {
+    if (data::Integer(data::Member(json, "version"), "version") != kItemVersion) throw std::runtime_error("unsupported version");
+    data::OnlyMembers(json, {"version", "id", "name", "description", "slots", "weapon", "stack", "ammo", "container", "ground", "look"}, "the item");
+    std::string id = data::String(data::Member(json, "id"), "id");
+    if (id.empty() || id.size() > kMaxItemIdBytes) throw std::runtime_error("id is 1 to 64 bytes");
+    return id;
+}
+
+// A string of 1 to limit bytes.
+std::string ReadBounded(const Json::ObjectView& object, const std::string_view key, const std::string& what, const std::size_t limit) {
+    std::string value = data::String(data::Member(object, key), what);
+    if (value.empty() || value.size() > limit) throw std::runtime_error(what + " is 1 to " + std::to_string(limit) + " bytes");
+    return value;
+}
+
+// A text the player reads: { line, text }.
+ItemLine ReadLine(const Json::Value& value, const std::string& what, const std::size_t textLimit) {
+    const auto object = data::AsObject(value, what);
+    data::OnlyMembers(object, {"line", "text"}, what);
+    return ItemLine{ReadBounded(object, "line", what + ".line", kMaxLineBytes), ReadBounded(object, "text", what + ".text", textLimit)};
+}
 
 } // namespace
 
@@ -45,11 +72,10 @@ std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string
     try {
         const auto document = data::ParseDocument(text);
         const auto json = data::AsObject(document.Root(), "the item");
-        const std::int64_t version = data::Integer(data::Member(json, "version"), "version");
-        if (version != 2 && version != 3) throw std::runtime_error("unsupported version");
         ItemDefinition item;
-        item.id = data::String(data::Member(json, "id"), "id");
-        if (item.id.empty() || item.id.size() > kMaxItemIdBytes) throw std::runtime_error("id is 1 to 64 bytes");
+        item.id = ReadVersionAndId(json);
+        item.name = ReadLine(data::Member(json, "name"), "name", kMaxItemNameBytes);
+        if (data::HasMember(json, "description")) item.description = ReadLine(data::Member(json, "description"), "description", kMaxItemDescriptionBytes);
         const auto slots = data::Member(json, "slots").AsArray();
         if (!slots) throw std::runtime_error("slots is not an array");
         for (const auto slot : slots.value()) {
@@ -73,26 +99,56 @@ std::optional<ItemDefinition> ParseItem(const std::string_view text, std::string
         if (item.ammoCaliber && !item.stack) throw std::runtime_error("ammo without stack: ammunition stacks");
         if (item.weaponPath && item.stack) throw std::runtime_error("weapon with stack: a weapon does not stack");
         if (data::HasMember(json, "container")) {
-            if (version < kContainersSince) throw std::runtime_error("container in version 2: containers came with version 3");
             item.container = ReadEquipmentSlots(data::Member(json, "container"), "container");
             if (item.container.empty()) throw std::runtime_error("container names no slot");
             if (item.stack) throw std::runtime_error("container with stack: a stack holds nothing");
         }
         const auto ground = data::AsObject(data::Member(json, "ground"), "ground");
-        data::OnlyMembers(ground, {"size", "color"}, "ground");
+        data::OnlyMembers(ground, {"size"}, "ground");
         item.ground.size = data::Vector3(data::Member(ground, "size"), "ground.size");
         if (!(item.ground.size.x > 0.0F && item.ground.size.y > 0.0F && item.ground.size.z > 0.0F)) {
             throw std::runtime_error("ground.size is not three positive numbers");
-        }
-        if (data::HasMember(ground, "color")) item.ground.color = data::Vector3(data::Member(ground, "color"), "ground.color");
-        for (const float channel : {item.ground.color.x, item.ground.color.y, item.ground.color.z}) {
-            if (!(channel >= 0.0F && channel <= 1.0F)) throw std::runtime_error("a ground.color channel is not 0 to 1");
         }
         return item;
     } catch (const std::exception& exception) {
         error = exception.what();
         return std::nullopt;
     }
+}
+
+std::optional<ItemLook> ParseItemLook(const std::string_view text, std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the item");
+        ItemLook look;
+        look.id = ReadVersionAndId(json);
+        if (!data::HasMember(json, "look")) return look;
+        const auto object = data::AsObject(data::Member(json, "look"), "look");
+        data::OnlyMembers(object, {"color"}, "look");
+        if (data::HasMember(object, "color")) look.color = data::Vector3(data::Member(object, "color"), "look.color");
+        for (const float channel : {look.color.x, look.color.y, look.color.z}) {
+            if (!(channel >= 0.0F && channel <= 1.0F)) throw std::runtime_error("a look.color channel is not 0 to 1");
+        }
+        return look;
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return std::nullopt;
+    }
+}
+
+std::optional<std::string> LineWithTwoTexts(const std::vector<ItemDefinition>& items) {
+    std::map<std::string, std::string> texts;
+    // A line id met before with another text.
+    const auto conflicts = [&](const ItemLine& line) {
+        const auto [found, fresh] = texts.try_emplace(line.line, line.text);
+        return !fresh && found->second != line.text;
+    };
+    for (const ItemDefinition& item : items) {
+        if (conflicts(item.name)) return item.name.line;
+        if (item.description && conflicts(*item.description)) return item.description->line;
+    }
+    return std::nullopt;
 }
 
 } // namespace object_fps_pvp::sim
