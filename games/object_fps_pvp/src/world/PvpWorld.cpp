@@ -2,6 +2,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/ContentText.hpp"
@@ -52,6 +53,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -931,10 +933,13 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
 
 // ---- The Systems of the frame
 
-// A player keeps its default weapon's timing (WeaponTiming) itself: the default weapon is no item.
-// Every player carries its search's state (world/Search.hpp) from the start: no search, nothing revealed.
-using PlayerSpawn = K::Spawn<K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitRecord, PickupRecord, Owner, PlayerInput, PlayerMotion, ActiveItem,
-                                       WeaponTiming, Searching, Revealed>>;
+// A player's components: world/Player.hpp.
+using PlayerSpawn = K::Spawn<PlayerBundle>;
+
+// Spawns a player from what it starts from, with an id from the World's allotter.
+Base::Result<K::EntityId, K::KernelError> SpawnPlayer(PlayerSpawn& spawn, const PlayerStart& start) {
+    return std::apply([&](auto&&... parts) { return spawn.New(std::move(parts)...); }, PlayerParts(start));
+}
 using ItemSpawn = K::Spawn<K::Bundle<Item, ItemIn>>;
 
 // The entry (integration declaration S7): the items of a user's plan (TakeCarried), spawned in the new player's slots
@@ -1194,8 +1199,7 @@ Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, co
     // As it enters it has no items: its final values are the character's base values.
     PlayerCombat combat = FreshCombat(rules.stats, 1);
     combat.lifeTick = tick;
-    auto id = spawn.New(body, combat, ShotRecord{}, HitRecord{}, PickupRecord{}, Owner{user}, PlayerInput{}, PlayerMotion{},
-                        plan ? plan->active : ActiveItem::Holding(0), WeaponTiming{}, Searching{}, Revealed{});
+    auto id = SpawnPlayer(spawn, {.body = body, .combat = combat, .user = user, .active = plan ? plan->active : ActiveItem::Holding(0)});
     if (!id) return Base::Err(std::move(id).error());
     if (auto items = SpawnCarried(plan, *id, spawnItem, controls); !items) return Base::Err(std::move(items).error());
     controls.Insert(peer, N::PeerControls{*id});
@@ -1662,8 +1666,8 @@ K::SystemResult SpawnLocalPlayer(K::Query<K::Read<Owner>> players, K::Res<LocalU
     PlayerCombat combat = FreshCombat(rules->stats, 1);
     combat.lifeTick = tick->value;
     const std::optional<CarriedPlan> plan = TakeCarried(*rules, carried.Get(), user->userId);
-    auto id = spawn.New(BodyAt(point), combat, ShotRecord{}, HitRecord{}, PickupRecord{}, Owner{user->userId}, PlayerInput{}, PlayerMotion{},
-                        plan ? plan->active : ActiveItem::Holding(0), WeaponTiming{}, Searching{}, Revealed{});
+    auto id = SpawnPlayer(spawn, {.body = BodyAt(point), .combat = combat, .user = user->userId,
+                                  .active = plan ? plan->active : ActiveItem::Holding(0)});
     if (!id) return Base::Err(std::move(id).error());
     return SpawnCarried(plan, *id, spawnItem, commands);
 }

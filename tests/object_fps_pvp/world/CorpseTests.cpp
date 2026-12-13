@@ -37,21 +37,7 @@ struct CorpseMatch {
     K::World& World() { return GameWorld(*product); }
     K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw, const List& list = PlayerLoadout()) {
         const K::EntityId id = next++;
-        PW::PlayerBody body;
-        body.feet = feet;
-        body.yaw = yaw;
-        PW::PlayerCombat combat;
-        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitRecord{});
-        World().Insert(id, PW::PickupRecord{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
-        World().Insert(id, PW::ActiveItem{});
-        World().Insert(id, PW::WeaponTiming{});
+        PutPlayer(World(), id, feet, yaw);
         if (!list.empty()) Equip(World(), id, nextItem, list);
         return id;
     }

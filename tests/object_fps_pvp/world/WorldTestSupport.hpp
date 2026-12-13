@@ -10,6 +10,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/net/Link.hpp"
@@ -197,6 +198,17 @@ inline std::map<std::uint64_t, std::vector<PW::CarriedItem>> LoadoutForUsers() {
     std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried;
     for (std::uint64_t user = 1; user <= 8; ++user) carried[user] = PlayerLoadout();
     return carried;
+}
+
+// Puts in a player the test makes itself (no entry: world/Player.hpp): standing at feet, looking along yaw, its life
+// full, its own user (its id), nothing in hand yet (Equip gives it its items).
+inline void PutPlayer(K::World& world, const K::EntityId id, const Math::Vec3 feet, const float yaw = 0.0F) {
+    PW::PlayerBody body;
+    body.feet = feet;
+    body.yaw = yaw;
+    PW::PlayerCombat combat;
+    combat.hp = world.Resource<PW::GameRules>()->stats.maximumHp;
+    PW::InsertPlayer(world, id, {.body = body, .combat = combat, .user = id});
 }
 
 // Gives a player the test put in what the entry gives a seated player: the list's items, at ids from nextItem on.
@@ -874,22 +886,7 @@ struct PlayedMatch {
     // ... entering with the list given (the entry's list: world/Carried.hpp).
     K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw, const std::vector<PW::CarriedItem>& list) {
         const K::EntityId id = next++;
-        PW::PlayerBody body;
-        body.feet = feet;
-        body.yaw = yaw;
-        PW::PlayerCombat combat;
-        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitRecord{});
-        World().Insert(id, PW::PickupRecord{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
-        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
-        World().Insert(id, PW::Searching{});  // its search's state, as a spawned player has
-        World().Insert(id, PW::Revealed{});
+        PutPlayer(World(), id, feet, yaw);
         Equip(World(), id, nextItem, list);
         return id;
     }

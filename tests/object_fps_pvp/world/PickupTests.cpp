@@ -90,22 +90,7 @@ struct PickupMatch : PlayedMatch {
     // A player with what the list gives (none: empty-handed).
     K::EntityId AddBare(const Math::Vec3 feet, const std::vector<PW::CarriedItem>& list = {}) {
         const K::EntityId id = next++;
-        PW::PlayerBody body;
-        body.feet = feet;
-        PW::PlayerCombat combat;
-        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitRecord{});
-        World().Insert(id, PW::PickupRecord{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
-        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
-        World().Insert(id, PW::Searching{});  // its search's state, as a spawned player has
-        World().Insert(id, PW::Revealed{});
-        World().Insert(id, PW::ActiveItem{});
+        PutPlayer(World(), id, feet);
         if (!list.empty()) Equip(World(), id, nextItem, list);
         return id;
     }

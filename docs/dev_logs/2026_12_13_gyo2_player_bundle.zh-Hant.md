@@ -27,12 +27,12 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-
 | `PlayerSpawn` | `games/object_fps_pvp/src/world/PvpWorld.cpp:936-937` |
 | P1 `SpawnSeated` | `PvpWorld.cpp:1197-1198` |
 | P2 `SpawnLocalPlayer` | `PvpWorld.cpp:1665-1666` |
-| T1 `PlayedMatch::AddPlayer` | `tests/object_fps_pvp/world/WorldTestSupport.hpp:876-895` |
-| T2 `LoneMatch::AddPlayer` | `tests/object_fps_pvp/world/WorldTests.cpp:44-64` |
-| T3 `ItemMatch::AddPlayer`（`InventoryTests.cpp` 匿名 namespace） | `tests/object_fps_pvp/world/InventoryTests.cpp:41-60` |
-| T4 `PickupMatch::AddBare` | `tests/object_fps_pvp/world/PickupTests.cpp:90-110` |
-| T5 `CorpseMatch::AddPlayer` | `tests/object_fps_pvp/world/CorpseTests.cpp:37-56` |
-| T6 `Lone::Add`（核心 PvP 腳本） | `tests/object_fps_pvp/script/CorePvpScript.cpp:439-458` |
+| T1 `PlayedMatch::AddPlayer` | `tests/object_fps_pvp/world/WorldTestSupport.hpp:875-895` |
+| T2 `LoneMatch::AddPlayer` | `tests/object_fps_pvp/world/WorldTests.cpp:45-65` |
+| T3 `ItemMatch::AddPlayer`（`InventoryTests.cpp` 匿名 namespace） | `tests/object_fps_pvp/world/InventoryTests.cpp:41-61` |
+| T4 `PickupMatch::AddBare` | `tests/object_fps_pvp/world/PickupTests.cpp:91-111` |
+| T5 `CorpseMatch::AddPlayer` | `tests/object_fps_pvp/world/CorpseTests.cpp:38-57` |
+| T6 `Lone::Add`（核心 PvP 腳本） | `tests/object_fps_pvp/script/CorePvpScript.cpp:440-461` |
 
 #483 只動了 `PickupTests.cpp` 的案例（`AddBare` 本身已含 `Searching`、`Revealed`、`ActiveItem{}`）與 `ItemTestSupport.hpp` 的 `ItemAsked` 送法，fixture 的組法沒變。等價前提重核：
 
@@ -51,3 +51,32 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-
 `build/evidence/v8-arch-gyo2-player-bundle/scope_a.py`：`cases`（照 doctest `-tc`：逗號分隔、`*`／`?` 萬用字元、不分大小寫）命中 `WorldTests.cpp`、`InventoryTests.cpp`、`PickupTests.cpp`、`CorpseTests.cpp` 的測試名（92 個），且 `target` 是 `gyo_object_fps_pvp_world_tests` 的突變。結果 **150 條**（`b0-scope-a.txt`）；只算 `CorpseTests.cpp` 是 7 條。
 
 宣告寫的 196／55 條是數錯：當時把沒寫 `cases` 的突變當成「跑整個 target」算進去，但那 48 條都是 `command` 突變（gateway 的 go test，46 條沒有 `target`、2 條是 `gyo_object_fps_pvp-match`），不會執行這些 fixture。範圍的定義（宣告第 7.4 節「`cases` 命中被改 fixture 的測試」）沒變，只更正條數。
+
+## B1（2026-12-13）：玩家的 component 只寫一次
+
+模型／檔位 Opus 5.5／high。
+
+### 改了什麼
+
+- 新標頭 `games/object_fps_pvp/include/object_fps_pvp/world/Player.hpp`：
+  - `PlayerStart{body, combat, user, active}`；`PlayerParts(start)` 回傳 12 個 component 的 `std::tuple`（原本 `PlayerSpawn` 上方的兩行說明搬到這裡）。
+  - `PlayerBundle` 由 `PlayerParts` 的回傳型別推出（`K::Bundle<…>`），型別清單不再手寫第二份。
+  - `InsertPlayer(world, id, start)`：把 `PlayerParts` 逐個 `Insert` 到呼叫端指定的 id。
+- `PvpWorld.cpp`：`PlayerSpawn = K::Spawn<PlayerBundle>`；加 `SpawnPlayer(spawn, start)`（`std::apply` 一行膠水）；P1 `SpawnSeated`、P2 `SpawnLocalPlayer` 改呼叫它。
+- `WorldTestSupport.hpp`：加 `PutPlayer(world, id, feet, yaw)`（測試的玩家：滿血、`Owner{id}`、`ActiveItem{}`），T1～T5 的手抄都換成它，`Equip` 的呼叫照舊。
+- 核心 PvP 腳本 `Lone::Add`（T6）：改呼叫 `PW::InsertPlayer`，`PutCarried` 照舊。
+
+和宣告第 4.1 節不同的一處：`InsertPlayer` 放在 `Player.hpp`，不在 `WorldTestSupport.hpp`。理由：核心 PvP 腳本不 include 測試台（它不用 doctest），T6 要用同一個出處；`Carried.hpp` 的 `PutCarried`（「for a test or a script that puts its players in itself」）是同一種用途的先例。`WorldTestSupport.hpp` 只放測試自己的預設值（`PutPlayer`）。
+
+沒改的：`tests/object_fps_pvp/world/InteractionTests.cpp:151` 那個案例只插 `PlayerBody`、`PlayerCombat`、`PlayerInput` 三個（它測「開賽前按 E 無效」，自己的前提），不是 fixture，不在範圍。
+
+### 驗證
+
+- 建置：`cmake --build build/target/_build/test`，exit 0；本卡碰的檔沒有警告（`b1-build.log`）。
+- 測試：`ctest -R "^object_fps_pvp\." -L cpu`，11/11 通過（`b1-ctest.log`）。T5、T6 的玩家多了 `Searching`、`Revealed`（T6 還有 `PickupRecord`），沒有案例因此失敗。
+- 核心 PvP（`compare.py`）：
+  - `--report --check`：protocol hash 不變（`report match protocol 9b164f167dd51f9c`、client 相同），exit 0。
+  - `net` 行 1852 行逐位元組相同。
+  - 改變的只有 `Lone` 建的 World 的 digest（`d=`、`rest … x=`）1258 行；遮掉後一般輸出與 `--report --check` 都逐位元組相同（`masked identical`）。
+
+更正宣告第 7.1 節的寫法：digest 會變的不只標籤 `lone`，還有 `fall`、`land`。三者都是腳本的 `Lone`（`CorePvpScript.cpp:476` `PlayLone`、`:544`、`:555`），都經 T6 的 `Lone::Add` 放玩家，所以是同一個原因；宣告當時只看了 `lone` 這個名字。遮罩改成這三個標籤（`compare.py` 的 `LONE`），其餘行仍要求逐位元組相同。

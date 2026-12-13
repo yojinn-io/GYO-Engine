@@ -44,22 +44,7 @@ struct LoneMatch {
     // A seated player as SeatPlayers leaves it (its PlayerMotion carries the pose the shots meet).
     K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw = 0.0F) {
         const K::EntityId id = next++;
-        PW::PlayerBody body;
-        body.feet = feet;
-        body.yaw = yaw;
-        PW::PlayerCombat combat;
-        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitRecord{});
-        World().Insert(id, PW::PickupRecord{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
-        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
-        World().Insert(id, PW::Searching{});  // its search's state, as a spawned player has
-        World().Insert(id, PW::Revealed{});
+        PutPlayer(World(), id, feet, yaw);
         Equip(World(), id, nextItem);
         return id;
     }
