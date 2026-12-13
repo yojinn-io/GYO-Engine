@@ -780,24 +780,6 @@ Math::Vec2 AlignUiText(
     return position;
 }
 
-const UiEvaluatedElement* HitTestUiLayout(
-    std::span<const UiEvaluatedElement> layout,
-    Math::Vec2 pointPixels,
-    bool interactiveOnly) noexcept {
-    const UiEvaluatedElement* selected = nullptr;
-    for (const UiEvaluatedElement& element : layout) {
-        if (interactiveOnly && !element.interactive) continue;
-        if (!ContainsUiPoint(element.boundsPixels, pointPixels) ||
-            !ContainsUiPoint(element.clipPixels, pointPixels)) {
-            continue;
-        }
-        if (selected == nullptr || element.drawOrder >= selected->drawOrder) {
-            selected = &element;
-        }
-    }
-    return selected;
-}
-
 Math::Vec2 ToViewportPixels(const UiRootState& state, const Math::Vec2 logicalPixels) noexcept {
     return {logicalPixels.x * state.scaleFactor - state.viewportPosition.x,
             logicalPixels.y * state.scaleFactor - state.viewportPosition.y};

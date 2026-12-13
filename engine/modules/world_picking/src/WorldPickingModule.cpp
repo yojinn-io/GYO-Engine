@@ -76,22 +76,6 @@ struct UpdatePickingInteractionSystem final {
 // The mouse: the one pointer input's Messages are mapped to (input has one window, the main target).
 constexpr Picking::PointerId kMouse{Picking::PointerId::Kind::Mouse, 0};
 
-// What the author's settings file is read over (the engine's) and its asset id.
-struct SettingsSource final {
-    static constexpr bool kInSummary = false;
-    PickingSettings engine;
-    std::string asset;
-};
-
-// LoadPickingSettings' memory (a Local): the author's file asked for, and which of its values PickingSettings holds
-// (the asset's revision: one more per reload).
-struct SettingsLoad final {
-    std::optional<Asset::Handle<PickingSettingsPatch>> handle;
-    std::uint64_t revision = 0;
-    // The attempt of the failed reload last told; 0: none.
-    std::uint64_t toldReload = 0;
-};
-
 // MapPointerInput's memory (a Local): the mouse as input told it, read every frame whether picking runs or not.
 struct MouseMemory final {
     std::optional<Math::Vec2> position; // where the cursor is; none: never on the window, or it left
@@ -113,52 +97,9 @@ struct PickingRun final {
 // Picking runs this frame when its settings are read and it is switched on.
 SystemResult UpdatePickingRun(Kernel::Res<PickingSwitch> on, Kernel::Res<PickingSettingsState> settingsState,
                               Kernel::ResMut<PickingRun> run) {
-    const bool runs = settingsState->ready && on->enabled;
+    const bool runs = settingsState->Usable() && on->enabled;
     const bool ran = run.Read().runs;
     run.Get() = PickingRun{.runs = runs, .started = runs && !ran, .stopped = !runs && ran};
-    return {};
-}
-
-// ---- LoadPickingSettings
-
-// The author's file (PickingOptions::settings) applied over the engine's into PickingSettings once it is loaded, and
-// again after each reload (a new revision); PickingSettings is left as it is in between, so the author's own changes
-// to it hold. Not loaded (yet, or it failed): picking does not run, its first failure told (no falling back to the
-// engine's, PK-7). A reload that failed keeps the settings read before (world_asset keeps the value) and is told.
-SystemResult LoadPickingSettings(Kernel::Res<SettingsSource> source, Kernel::Res<WorldAsset::AssetRequests> requests,
-                                 Kernel::Res<WorldAsset::AssetView> assets, Kernel::Local<SettingsLoad> loadMemory,
-                                 Kernel::ResMut<PickingSettings> settings, Kernel::ResMut<PickingSettingsState> state) {
-    SettingsLoad& load = *loadMemory;
-    const Asset::AssetId id(source->asset);
-    if (!load.handle) load.handle = requests->Load<PickingSettingsPatch>(id);
-    const Asset::Handle<PickingSettingsPatch>& handle = *load.handle;
-    if (const PickingSettingsPatch* patch = assets->Get(handle)) {
-        if (const std::uint64_t revision = assets->Revision(handle); revision != load.revision) {
-            settings.Get() = ApplyPickingSettings(source->engine, *patch);
-            load.revision = revision;
-        }
-        const std::vector<Asset::FailureRecord> reloads = assets->ReloadFailures();
-        const auto reload = std::find_if(reloads.begin(), reloads.end(),
-                                         [&id](const Asset::FailureRecord& record) { return record.id == id; });
-        if (reload != reloads.end()) {
-            if (load.toldReload != reload->attempt) {
-                state.Get() = PickingSettingsState{
-                    .ready = true,
-                    .failure = Asset::AssetLoadFailure::Make(
-                        reload->code, "the reload failed; the settings read before are kept", id.Text())};
-                load.toldReload = reload->attempt;
-            }
-        } else if (!state.Read().ready || state.Read().failure) {
-            state.Get() = PickingSettingsState{.ready = true, .failure = {}};
-            load.toldReload = 0;
-        }
-        return {};
-    }
-    const Asset::AssetLoadFailure* failure = assets->Failure(handle);
-    if (state.Read().ready || (failure != nullptr && !state.Read().failure)) {
-        state.Get() = PickingSettingsState{.ready = false,
-                                           .failure = failure != nullptr ? std::optional(*failure) : std::nullopt};
-    }
     return {};
 }
 
@@ -414,8 +355,6 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Registrar& r = setup.Registrar();
 
     r.Resource<Picking::PickingState>({.name = "PickingState"});
-    r.Resource<PickingSettings>({.name = "PickingSettings"});
-    r.Resource<PickingSettingsState>({.name = "PickingSettingsState"});
     r.Resource<PickingSwitch>({.name = "PickingSwitch"});
     r.Resource<PickingRun>({.name = "PickingRun"});
     r.Resource<PointerLocations>({.name = "PointerLocations"});
@@ -437,11 +376,10 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
     auto engine = CompletePickingSettings(*parsed);
     GYO_ASSERT(engine.has_value() && "world_picking's own settings file writes every field");
 
-    if (!options.settings.empty()) {
-        r.Resource<SettingsSource>({.name = "PickingSettingsSource"});
-        r.AddSystem<&LoadPickingSettings>(At(LoadPickingSettingsSystem::kName, options,
-                                             {.before = {PickingInputSet{}, UpdatePickingRunSystem{}}}));
-    }
+    WorldAsset::RegisterAuthorOverlay<PickingSettings, PickingSettingsPatch, &ApplyPickingSettings>(
+        r, {.value = "PickingSettings", .state = "PickingSettingsState", .source = "PickingSettingsSource"},
+        options.settings,
+        At(LoadPickingSettingsSystem::kName, options, {.before = {PickingInputSet{}, UpdatePickingRunSystem{}}}));
     r.AddSystem<&UpdatePickingRun>(At(UpdatePickingRunSystem::kName, options, {.before = {PickingInputSet{}}}));
     if (options.defaultInputMapping) {
         r.AddSystem<&MapPointerInput>(At(MapPointerInputSystem::kName, options, {.sets = {PickingInputSet{}}}));
@@ -460,9 +398,7 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
         world.SetResource(PickingRun{});
         // Without an author's file the engine's settings run from the first frame (ones the author put before stay);
         // the state and the source follow the options.
-        PutIfAbsent(world, settings);
-        world.SetResource(PickingSettingsState{.ready = asset.empty(), .failure = {}});
-        if (!asset.empty()) world.SetResource(SettingsSource{settings, asset});
+        WorldAsset::PutAuthorOverlay(world, settings, asset);
         return {};
     });
 }
