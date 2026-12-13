@@ -5914,7 +5914,7 @@
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
-   "file": "games/object_fps_pvp/src/world/Wielding.hpp",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemTree.hpp",
    "find": "        if (in != nullptr && in->slot == slot) return id;",
    "replace": "        if (in != nullptr) return id;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -13216,8 +13216,8 @@
     "inventory-i4-move-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "                                  moved->in = place.holder;\n                                  moved->slot = place.slot;\n",
-   "replace": "                                  (void)moved;\n",
+   "find": "                                  into.Move(place.item, place.holder, place.slot);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: in one step each request sees*",
    "expect": "pvp-i4m-ledger"
@@ -13281,11 +13281,63 @@
     "inventory-i4-move-declaration 4.4, 9.2 (7)"
    ],
    "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
-   "find": "    for (const HeldEntry* container : containersIn(root_)) visit(visit, *container, depth_ + 1);\n    return places;",
-   "replace": "    for (const HeldEntry* container : containersIn(root_)) visit(visit, *container, depth_ + 1);\n    std::rotate(places.begin(), places.begin() + static_cast<std::ptrdiff_t>(own_.size()), places.end());\n    return places;",
+   "find": "    visit(visit, root_, depth_ + 1);\n    return places;",
+   "replace": "    visit(visit, root_, depth_ + 1);\n    std::rotate(places.begin(), places.begin() + static_cast<std::ptrdiff_t>(own_.size()), places.end());\n    return places;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup through a tree*",
    "expect": "i4m-places"
+  },
+  {
+   "id": "pvp-tree-move-no-unlink",
+   "what": "a move takes the item out of its old holder's list before putting it in the new one",
+   "guards": [
+    "item-executor-refactor-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
+   "find": "    Unlink(entry);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item tree: after its changes*",
+   "expect": "tree\\-index"
+  },
+  {
+   "id": "pvp-tree-link-as-read",
+   "what": "a holder's items are listed by slot, not in the order they are read or added",
+   "guards": [
+    "item-executor-refactor-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
+   "find": "std::upper_bound(list.begin(), list.end(), entry.slot,",
+   "replace": "std::upper_bound(list.end(), list.end(), entry.slot,",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item tree: after its changes*",
+   "expect": "tree\\-index"
+  },
+  {
+   "id": "pvp-tree-take-no-reindex",
+   "what": "taking a subtree indexes what is left anew",
+   "guards": [
+    "item-executor-refactor-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
+   "find": "    Index();\n    return taken;",
+   "replace": "    return taken;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item tree: after its changes*",
+   "expect": "tree\\-index"
+  },
+  {
+   "id": "pvp-tree-add-no-link",
+   "what": "an added item is listed in its holder",
+   "guards": [
+    "item-executor-refactor-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
+   "find": "    Link(entries_.back());\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item tree: after its changes*",
+   "expect": "tree\\-index"
   },
   {
    "id": "pvp-i4m-plan-flat",
@@ -14752,7 +14804,7 @@
     "item-funnel-refactor-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "                              if (*left.count == 0) from.Take(count.from);\n",
+   "find": "                              if (left == 0) from.Take(count.from);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: PlanMove's effects*",
@@ -14765,7 +14817,7 @@
     "item-funnel-refactor-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "                              *from.Find(split.from)->count -= split.count;\n",
+   "find": "                              from.SetCount(split.from, *from.Find(split.from)->count - split.count);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: PlanMove's effects*",

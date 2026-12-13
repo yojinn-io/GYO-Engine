@@ -37,7 +37,7 @@ std::optional<PW::ItemOp> TakeDrop(ClientItemRequests& requests, const Players& 
     if (player == 0 || info.phase != PW::MatchPhase::Playing || players.Get<PW::PlayerCombat>(player)->life != sim::LifeState::Alive) return std::nullopt;
     const std::uint32_t slot = players.Get<PW::ActiveItem>(player)->slot;
     if (slot == 0) return std::nullopt;
-    const K::EntityId inHand = PW::SlotItem(held, items, player, slot);
+    const K::EntityId inHand = PW::ItemTree::InSlot(held, items, player, slot);
     if (inHand == 0) return std::nullopt;
     return PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = inHand};
 }

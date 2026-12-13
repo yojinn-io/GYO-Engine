@@ -40,3 +40,22 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡「物品套用 executor �
 - 核心 PvP：一般輸出與 `--report --check` 都和 B0 **逐位元組相同**（`core_b1.txt`、`core_b1_report.txt`）。
 - ctest（`-L "cpu|shader" -j4`）：328/328（`b1_ctest.log`；最後一處修改後重建再跑一次）。
 - 相關突變（D184）：`find` 落在改動的檔（`ItemPlans.*`、`ItemTree.*`、`Wielding.hpp`、`CarriedPlacer.cpp`、`ItemRequestsSent.cpp`、`ItemRequests.hpp`，`PvpWorld.cpp` 的 `TakeOut`～`SwitchWeapons`、`GroundView.cpp` 改的那一條）共 57 條：第一輪 56 killed、1 build_failed（上面那條），改後 1/1 killed → **57/57**（`b1_mutations.log`、`b1_mutations_rerun.log`）。
+
+## B2（2026-12-13）：ItemTree 索引、InSlot／RootOf（#15）
+
+模型／檔位 Opus 5.5／high。
+
+- **兩個索引**（宣告第 4.3 節）：`at_`（id → entries 的位置）與 `children_`（holder → 子件，照格排序；同格照放進來的先後，`upper_bound`）。權威掃描 ZS7 不准 `unordered_*`，用 `std::map`。建構時 `Index()` 建一次。
+  - `Find` 查 `at_`；`In` 只看 holder 的子件；`HeightOf` 沿子件遞迴（O(子樹大小)）；`Places` 從根沿子件走（跳過未知定義、不是容器、超過 `kMaxCarriedDepth` 的件，和以前同一個判法）；`Take` 沿子件收子樹、刪掉後 `Index()` 重建（刪除會移動位置，重建比逐筆修正簡單）；`Graft` 改成逐件 `Add`。
+  - entries 的順序和以前一樣（`Add`／`Graft` 接在尾端、`Take` 保持其餘的先後）。唯一不同：`Take` 回傳的子樹裡，兄弟件的先後從「讀進來的順序」變成「格的順序」；它只影響接到另一棵樹後 entries 的排列，不影響任何讀法（`In`、`Places`、`InPlaceOrder` 都照格）。
+- **可改的 `Find`／`In` 拿掉**：外面改樹只能經 `Add`、`Move`（換 holder 與格）、`SetCount`、`Take`、`Graft`，索引不會被繞過。呼叫端：`ApplyToTree`（同一棵樹的 PlaceItem → `Move`；MoveCount、SplitNew → `SetCount`）、`MoveItems.cpp` 的 PickUp 併疊（`SetCount`）。
+- **ECS 上的走訪集中到 `ItemTree.hpp`**：`ItemTree::InSlot(held, items, holder, slot)`（原 `Wielding.hpp` 的 `SlotItem`）、`ItemTree::RootOf(items, item)`（原 `Search.cpp` 的 `rootOf`，以 `kMaxCarriedDepth` 為上限）。呼叫端：`Wielding.hpp`（`WeaponInSlot`）、`Search.cpp`、`PvpWorld.cpp`（`ItemInSlot`）、`ItemRequestsSent.cpp`。
+- **新測試**「world: item tree: after its changes a tree answers as one read anew from its entries」（`[tree-index]`）：同一個 holder 的件讀進來的順序和格序相反，`Move`、`SetCount`、`Add`、`Take`、`Graft` 之後，每一步都和「用同樣的 entries 重新讀一棵樹」比：`InPlaceOrder`、`Places`、每件的 `In`／`HeightOf`／`DepthOf`。
+- **突變**：
+  - `find` 改寫（守的性質不變）：`pvp-held-not-active-slot`（`file` 改成 `ItemTree.hpp`）、`pvp-i4m-no-ledger`（`find` 改成 `Move` 那一行）、`pvp-i4m-place-order`、`i4p-apply-empty-kept`、`i4p-apply-split-whole`。
+  - 新增 4 條（索引的維護，都由 `[tree-index]` 殺）：`pvp-tree-move-no-unlink`、`pvp-tree-link-as-read`、`pvp-tree-take-no-reindex`、`pvp-tree-add-no-link`。
+
+驗證：
+- 核心 PvP：一般輸出與 `--report --check` 都和 B0 **逐位元組相同**（`core_b2.txt`、`core_b2_report.txt`）。
+- ctest（`-L "cpu|shader" -j4`）：328/328（`b2_ctest.log`）。
+- 相關突變（D184）：`find` 落在 `ItemTree.*`、`ItemPlans.cpp`、`Wielding.hpp`、`Search.cpp` 的全部，`MoveItems.cpp`、`PvpWorld.cpp`、`ItemRequestsSent.cpp` 落在改動行的，加上 4 條新的，共 44 條：**44/44 killed**（`b2_mutations.log`）。

@@ -229,9 +229,9 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
     if (plan.refused) return;
     std::uint32_t merged = 0;
     for (const auto& [into, added] : plan.merges) {
-        HeldEntry& onto = *tree.Find(into);
-        *onto.count += added;
-        step.changes.Count(into, *onto.count);
+        const std::uint32_t now = *tree.Find(into)->count + added;
+        tree.SetCount(into, now);
+        step.changes.Count(into, now);
         merged += added;
     }
     if (merged != 0) step.changes.Count(target, *count - merged);

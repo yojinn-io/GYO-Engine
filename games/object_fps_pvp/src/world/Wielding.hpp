@@ -25,18 +25,6 @@ using ItemQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 // Each function reads through any source with Get<T>(entity) -> const T* (a System's K::Query, or a K::World): the
 // Systems and the World's readers (PvpWorld.hpp HeldWeapon, ItemInSlot) share one rule.
 
-// The item in a holder's slot (0: none): the held item whose ItemIn names the slot.
-template <class Held, class Items>
-K::EntityId SlotItem(Held& held, Items& items, const K::EntityId holder, const std::uint32_t slot) {
-    const HeldItems* list = held.template Get<HeldItems>(holder);
-    if (list == nullptr || slot == 0) return 0;
-    for (const K::EntityId id : *list) {
-        const ItemIn* in = items.template Get<ItemIn>(id);
-        if (in != nullptr && in->slot == slot) return id;
-    }
-    return 0;
-}
-
 template <class Items>
 StatView ViewOf(const GameRules& rules, Items& items) {
     return StatView{rules, [&items](const K::EntityId id) { return items.template Get<Item>(id); }};
@@ -47,7 +35,7 @@ StatView ViewOf(const GameRules& rules, Items& items) {
 template <class Held, class Items>
 std::optional<Wielded> WeaponInSlot(const GameRules& rules, Held& held, Items& items, const K::EntityId holder, const std::uint32_t slot) {
     if (slot == 0) return Wielded{0, holder, *FinalWeaponRules(ViewOf(rules, items), 0, holder), rules.defaultWeapon};
-    const K::EntityId item = SlotItem(held, items, holder, slot);
+    const K::EntityId item = ItemTree::InSlot(held, items, holder, slot);
     if (item == 0) return std::nullopt;
     auto final = FinalWeaponRules(ViewOf(rules, items), item, holder);
     if (!final) return std::nullopt;

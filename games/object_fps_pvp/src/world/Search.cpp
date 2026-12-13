@@ -128,17 +128,8 @@ K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, Picku
                             K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const std::uint64_t each = sim::TicksFor(rules->tables.search.seconds, static_cast<std::uint64_t>(time->delta));
-    // An item's outermost holder (a tree is no deeper than kMaxCarriedDepth).
-    const auto rootOf = [&](K::EntityId id) {
-        for (std::uint32_t depth = 0; depth <= kMaxCarriedDepth; ++depth) {
-            const ItemIn* up = items.Get<ItemIn>(id);
-            if (up == nullptr) break;
-            id = up->holder;
-        }
-        return id;
-    };
     const auto stale = [&](const RevealedItem& entry) {
-        return !Searchable(*rules, ground, entry.holder) || rootOf(entry.item) != entry.holder;
+        return !Searchable(*rules, ground, entry.holder) || ItemTree::RootOf(items, entry.item) != entry.holder;
     };
     for (const K::EntityId player : searchers.Entities()) {
         auto revealed = searchers.GetMut<Revealed>(player);
