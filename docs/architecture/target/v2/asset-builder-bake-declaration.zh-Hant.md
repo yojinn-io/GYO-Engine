@@ -46,7 +46,7 @@ HLSL 寫錯時，`bake` 回失敗，說出是哪一個來源、哪幾個 id、�
 | --- | --- | --- | --- |
 | Godot | `--import`：以編輯器模式啟動、等匯入做完就結束（命令列工具模式） | 編輯器內部的狀態；命令列只看輸出與結束碼 | `main/main.cpp:649`、`:1648-1652` |
 | Bevy | 處理器在同一個程序裡跑（`AssetProcessor`） | `ProcessResult::{Processed, SkippedNotChanged, Ignored}`、`ProcessStatus::{Processed, Failed, NonExistent}`；只寫進 log（`debug!`），沒有報告檔 | `crates/bevy_asset/src/processor/mod.rs:1512-1525`、`:1631-1680` |
-| 子程序：Godot | `OS::execute(path, arguments, r_pipe, r_exitcode, read_stderr)`：Unix 用 `fork`＋`execvp`、Windows 用 `CreateProcessW` | — | `core/os/os.h:219`、`drivers/unix/os_unix.cpp:883-901`、`platform/windows/os_windows.cpp:1421-1506` |
+| 子程序：Godot | `OS::execute(path, arguments, r_pipe, r_exitcode, read_stderr)`（OS 層）：Unix 要收輸出時用 `popen`（經 shell），不收時 `fork`＋`execvp`；Windows 用 `CreateProcessW` | — | `core/os/os.h:219`、`drivers/unix/os_unix.cpp:841-901`、`platform/windows/os_windows.cpp:1421-1506` |
 | 子程序：SDL3（3.4.0） | `SDL_CreateProcess`：POSIX 用 `posix_spawnp`（`posix_spawn_file_actions_adddup2` 接管 stdout），Windows 用 `CreateProcessW`；stderr 可併進 stdout | — | `src/process/posix/SDL_posixprocess.c:244-376`、`src/process/windows/SDL_windowsprocess.c:98-130`、`:454` |
 
 - **Windows 命令列的引號**：Godot 只在參數含空白或某些符號時整個加引號，不處理參數裡的 `"` 與它前面的反斜線（`os_windows.cpp:1014-1022`）；SDL3 照 MSVC CRT 的規則，只跳脫接在 `"` 前面的反斜線（`SDL_windowsprocess.c:122` 的註解）。這裡採 SDL3 的規則：建置目錄的路徑可能有空白，處理器的參數可能有引號。
@@ -151,6 +151,13 @@ struct RunExit final {
 ### Q-BK-1　Engine 加「啟動子程序並等它結束」（OS 層 `Process::Run`）？
 
 - **A（推薦）**：加（第 5.1 節）。`bake` 一定要啟動建置；依平台的程式只能在 OS 層（AGENTS §1-5），工具的基礎功能用 Engine 的（`tools-use-engine-base`）。代價：Engine 多一個公開介面與三平台的實作（Windows 的命令列引號要照 MSVC 的規則，第 4 節）。
+  - **前例：Godot 把它放在 OS 層。** `OS::execute(path, arguments, r_pipe, r_exitcode, read_stderr)` 是 `OS` 的虛擬函式（`core/os/os.h:219`），Unix 實作在 `drivers/unix/os_unix.cpp:841`，Windows 在 `platform/windows/os_windows.cpp:1421`：開子程序、收輸出（stderr 可併進來）、等它結束、交出結束碼，和第 5.1 節的 `Run` 是同一件事、同一層。和 Godot 不同的兩點：Godot 的 Unix 要收輸出時走 `popen`，把參數各加一對 `"` 接成 shell 命令（`os_unix.cpp:847-858`），參數裡的 `"`、`$`、反引號會被 shell 解讀；這裡照 SDL3 用 `posix_spawnp`，不經 shell。Godot 的 Windows 引號不跳脫參數裡的 `"`（`os_windows.cpp:1014-1022`）；這裡照 SDL3 的規則（第 4 節）。
+  - **為什麼不直接用 SDL3 的 `SDL_CreateProcess`**（`SDL3/SDL_process.h:106`；`SDL_ReadProcess` `:308`、`SDL_WaitProcess` `:414`；stderr 併進 stdout 用 `SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN` `:238`）。它做的正是這件事，也處理了 Windows 引號；SDL 也已經在建置裡。不用它的理由：
+    1. **依賴方向**：OS 層是 core，今天只連 `GYO::Base` 與系統函式庫（`engine/core/os/CMakeLists.txt:32-87`）；SDL 是 Plugin（第三方、官方維護）。core 連 Plugin 是下層參照上層（AGENTS §1-3）。
+    2. **拿掉 Plugin 照樣成立**：L1 有一個 job 把 SDL Plugin 整個移除後建置並測試 core（`.github/workflows/cross-platform.yml:236-242`，AGENTS §1-8）。OS 層用了 SDL，這個 job 就建不起來。
+    3. **AssetBuilder 是 CLI**：它今天只連 `GYO::OS` 等 core（`tools/asset_builder/CMakeLists.txt:25-33`），沒有視窗也沒有 SDL；為了一個函式把 SDL（與它的初始化）帶進命令列工具，不划算。
+    4. **前例 #403**：檔案監看選了 OS 原生 API（inotify／FSEvents／ReadDirectoryChangesW）包在 OS 層的 adapter 裡，不用第三方函式庫（efsw），理由是「三家都是 OS 原生 API，包在 OS 層 adapter 裡符合 AGENTS §1-4、§1-5」，以及使用者的「機制就是壓力」（HANDOFF `v8-arch-gyo2-render-b3-q1`）。子程序也是三平台各有原生 API（`posix_spawnp`、`CreateProcessW`），照同一個做法。
+    - 所以是自己實作，**取 SDL3 的做法、不連它**：`posix_spawnp`＋`posix_spawn_file_actions_adddup2`（`SDL_posixprocess.c:244-376`）、Windows 引號規則（`SDL_windowsprocess.c:98-130`）。SDL3 是 zlib 授權，照它的規則寫不受限制；照搬程式碼時在註解寫出處。
 - B：不加。`bake` 不跑建置，只印出要打的命令，作者自己跑完再用 `bake --report-only` 讀報告。沒有新的 Engine 介面，但和原話「這個工具提供…二進制化」、D 的「AssetBuilder 當入口」都不合。
 - C：AssetBuilder 自己用 `std::system`／`popen`。違反 AGENTS §1-4、§1-5 與 `tools-use-engine-base`，不列入。
 
