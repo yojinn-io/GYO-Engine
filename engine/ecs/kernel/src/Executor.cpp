@@ -646,8 +646,7 @@ Engine::Base::Result<Detail::ImmediateOutcome, KernelError> WorldExecutor::Immed
     std::vector<Detail::Record> change;
     change.push_back(std::move(record));
     Engine::Base::Result<void, KernelError> applied =
-        ApplyImmediateRecords(Detail::Derive::InitialValues, Detail::Relationships{}, call, std::move(change), stamp, who,
-                              where, &after);
+        ApplyImmediateRecords(Detail::Application{}, call, std::move(change), stamp, who, where, &after);
     if (!applied) return Engine::Base::Err(std::move(applied).error());
     if (insertsSource && after.rejectedRelationships > relationshipsBefore) outcome.changed = false;
     outcome.rejected = after.rejectedSpawn;
@@ -675,10 +674,9 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RestoreFrom(Detail::Syste
         record.emitterKey = call.access;
     }
     // DI-KS 33: a restore puts back as given each relationship target it names; the kernel keeps the others.
-    Detail::Relationships relationships{Detail::Relationships::Mode::Restore, {}};
-    for (const TypeKey key : targetsGiven) relationships.givenTargets.push_back(world_.data_->FindType(key)->id);
-    return ApplyImmediateRecords(Detail::Derive::Nothing, std::move(relationships), call,
-                                 std::move(records), stamp, who, where);
+    Detail::Application application{Detail::Application::Kind::Restore, {}};
+    for (const TypeKey key : targetsGiven) application.givenTargets.push_back(world_.data_->FindType(key)->id);
+    return ApplyImmediateRecords(std::move(application), call, std::move(records), stamp, who, where);
 }
 
 Engine::Base::Result<void, KernelError> WorldExecutor::RefuseImmediate(Detail::SystemContext& call, bool closureOpen,
@@ -741,8 +739,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RefuseImmediate(Detail::S
     return {};
 }
 
-Engine::Base::Result<void, KernelError> WorldExecutor::ApplyImmediateRecords(Detail::Derive derive,
-                                                                             Detail::Relationships relationships,
+Engine::Base::Result<void, KernelError> WorldExecutor::ApplyImmediateRecords(Detail::Application application,
                                                                              Detail::SystemContext& call,
                                                                              std::vector<Detail::Record> change,
                                                                              ChangeStamp stamp, const std::string& who,
@@ -805,7 +802,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::ApplyImmediateRecords(Det
 
     // The records themselves; the hook rounds below are changes (they derive).
     const std::uint64_t spawnsBefore = world.rejectedSpawns_;
-    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, derive, relationships);
+    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, std::move(application));
     if (!applied) return failed(std::move(applied), "Executor: immediate change by " + where);
     if (afterChange != nullptr) {
         afterChange->rejectedRelationships = world.rejectedRelationships_;

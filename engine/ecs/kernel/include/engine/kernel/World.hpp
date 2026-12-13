@@ -473,17 +473,13 @@ private:
     // stamp: the sync point's stamp. immediate (S5, WorldExecutor::ImmediateFrom):
     // applies only these records, as one phase of steps 2 to 7; the window, the
     // hook queue and the sync epoch are left alone.
-    // derive: whether the application derives data from the cells it adds (step 5a, Registrar::InitialValue).
-    // Applying records and notifying (OnAdd, OnRemove, observers) is one thing; deriving new data from a new
-    // cell is another, and belongs to a change. A restore puts back what it is given and derives nothing
-    // (DI-KS 12; user 2026-11-22, (a2)); every other application derives.
-    // relationships: how the relationships are kept (DI-KS 30 to 34): a change keeps every
-    // target and expands the Despawn relationships; a restore keeps the targets without
-    // the expansion, and puts back as given each target it names.
+    // application: a change, or a restore (Detail::Application). A restore puts back what it is given: it
+    // derives nothing (step 5a, Registrar::InitialValue; DI-KS 12; user 2026-11-22, (a2)), keeps the
+    // relationship targets without expanding the Despawn relationships, and puts back as given each target it
+    // names (DI-KS 30 to 34). Every other application is a change.
     Engine::Base::Result<void, KernelError> ApplySync(std::uint32_t planPos, std::string_view schedule,
                                                       ChangeStamp stamp, std::vector<Detail::Record>* immediate = nullptr,
-                                                      Detail::Derive derive = Detail::Derive::InitialValues,
-                                                      Detail::Relationships relationships = {});
+                                                      Detail::Application application = {});
     // Spec F-13: counts one dropped spawn and appends its diagnostics record.
     void RecordRejectedSpawn(RejectedSpawn rejected);
     // DI-KS 31: counts one relationship that did not hold and appends its diagnostics record.

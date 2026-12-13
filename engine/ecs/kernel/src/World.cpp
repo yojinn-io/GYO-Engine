@@ -1059,7 +1059,7 @@ NetResult NetOf(std::vector<Detail::Record>& records, const NetWorld& world) {
 
 Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, std::string_view schedule,
                                                          ChangeStamp stamp, std::vector<Detail::Record>* immediate,
-                                                         Detail::Derive derive, Detail::Relationships relationships) {
+                                                         Detail::Application application) {
     using Detail::Record;
     using Detail::RecordKind;
     using Result = Engine::Base::Result<void, KernelError>;
@@ -1105,8 +1105,8 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         };
         std::vector<Kind> kinds;
         for (const Detail::RelationshipRecord& row : data_->relationships) {
-            const bool given = std::find(relationships.givenTargets.begin(), relationships.givenTargets.end(),
-                                         row.target) != relationships.givenTargets.end();
+            const bool given = std::find(application.givenTargets.begin(), application.givenTargets.end(),
+                                         row.target) != application.givenTargets.end();
             kinds.push_back(Kind{&row, !given, {}, {}, {}, {}});
         }
         auto kindOf = [&](ComponentId component) -> Kind* {
@@ -1127,9 +1127,10 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             if (DetachSource(*kind.row, source, target, stamp) == Detached::Emptied) kind.emptied.push_back(target);
         };
         auto alive = [&](EntityId id) { return std::binary_search(entities_.begin(), entities_.end(), id); };
-        const RelationshipPath path = immediate == nullptr ? RelationshipPath::SyncPoint
-                                      : derive == Detail::Derive::Nothing ? RelationshipPath::Restore
-                                                                          : RelationshipPath::ImmediateChange;
+        const RelationshipPath path =
+            immediate == nullptr                                     ? RelationshipPath::SyncPoint
+            : application.kind == Detail::Application::Kind::Restore ? RelationshipPath::Restore
+                                                                     : RelationshipPath::ImmediateChange;
         auto rejectRelationship = [&](const Kind& kind, const Record& record, EntityId entity, EntityId target,
                                       std::optional<RelationshipRejectReason> reason = std::nullopt) {
             RejectedRelationship rejected = RejectedOf(*kind.row, entity, target, path);
@@ -1193,7 +1194,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         std::sort(despawns.begin(), despawns.end());
         despawns.erase(std::unique(despawns.begin(), despawns.end()), despawns.end());
         for (Kind& kind : kinds) std::sort(kind.rewired.begin(), kind.rewired.end());
-        const bool expandLinked = relationships.mode == Detail::Relationships::Mode::Change;
+        const bool expandLinked = application.kind == Detail::Application::Kind::Change;
         // A despawn's work, depth first: despawn id; or (detach), once the subtree of id is done, take the
         // relationship of the sources it listed in its Detach relationships.
         struct Pending {
@@ -1465,8 +1466,8 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         // cell this step adds is looked at in the next round, so a chain of
         // declarations completes at this sync point. A Target the entity
         // already has is left as it is, so a round adds each cell at most once
-        // and the rounds end. Only an application that derives (a change, not a restore: DI-KS 12).
-        if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty()) {
+        // and the rounds end. Only a change (a restore derives nothing: DI-KS 12).
+        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {
             const auto& rules = data_->initialValues;
             std::vector<NewCell> round = added;
             while (!round.empty()) {

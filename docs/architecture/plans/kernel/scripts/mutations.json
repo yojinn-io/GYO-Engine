@@ -1377,10 +1377,10 @@
     },
     {
       "id": "rs-iv-fc3-step0-skipped",
-      "what": "step 5a does not run for the hook records applied at step 0 (initial value, v8-arch-gyo2-funnel-check) (replace rewritten for v8-arch-gyo2-kernel-subtract-structure: the phase has no pending list; step 0's records are the hooks') (v8-arch-gyo2-batch4-followups: find follows the derive condition A3 put on step 5a)",
+      "what": "step 5a does not run for the hook records applied at step 0 (initial value, v8-arch-gyo2-funnel-check) (replace rewritten for v8-arch-gyo2-kernel-subtract-structure: the phase has no pending list; step 0's records are the hooks') (v8-arch-gyo2-batch4-followups: find follows the derive condition A3 put on step 5a) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty()) {",
-      "replace": "if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty() && (records.empty() || !records.front().emitterHook)) {",
+      "find": "if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {",
+      "replace": "if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty() && (records.empty() || !records.front().emitterHook)) {",
       "target": "gyo_kernel_tests",
       "cases": "initial value:*",
       "expect": "TEST CASE:\\s+initial value: a request recorded by a hook is filled at the next sync point",
@@ -2678,10 +2678,10 @@
       "id": "hf-round-skips-initial-values",
       "file": "engine/ecs/kernel/src/World.cpp",
       "target": "gyo_kernel_tests",
-      "find": "        if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty()) {",
-      "replace": "        if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty() && !trackRoundRecorders_) {",
+      "find": "        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {",
+      "replace": "        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty() && !trackRoundRecorders_) {",
       "expect": "rig\\->world\\(\\)\\.Get<Filled>\\(1\\)\\ !=\\ nullptr",
-      "what": "a round fills no initial value (declared: 輪的套用另寫一份只處理生成與插入) (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush) (v8-arch-gyo2-batch4-followups: find follows the derive condition A3 put on step 5a)",
+      "what": "a round fills no initial value (declared: 輪的套用另寫一份只處理生成與插入) (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush) (v8-arch-gyo2-batch4-followups: find follows the derive condition A3 put on step 5a) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "cases": "J-54: a round is a whole application*",
       "ran_as": "ck-decl-round-skips-initial-values",
       "note": "同上",
@@ -4482,10 +4482,10 @@
     },
     {
       "id": "ks-s5-change-deferred",
-      "what": "S5: the immediate change goes into the window and waits for the sync point (not applied now) (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6) (v8-arch-gyo2-mutation-prune merged in ks-s5-j45-spawn-deferred: the same find and replace, so their cases and assertions now run here; every listed message must appear) (v8-arch-gyo2-batch4-followups: find follows ApplySync's derive argument, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change)",
+      "what": "S5: the immediate change goes into the window and waits for the sync point (not applied now) (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6) (v8-arch-gyo2-mutation-prune merged in ks-s5-j45-spawn-deferred: the same find and replace, so their cases and assertions now run here; every listed message must appear) (v8-arch-gyo2-batch4-followups: find follows ApplySync's derive argument, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, derive, relationships);",
-      "replace": "    world.window_.push_back(std::move(change.front()));\n    change.clear();\n    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, derive, relationships);",
+      "find": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, std::move(application));",
+      "replace": "    world.window_.push_back(std::move(change.front()));\n    change.clear();\n    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, std::move(application));",
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 18: ExclusiveWorld::Spawn takes an id*,J-45:*",
       "expect": "(?=[\\s\\S]*\\[ks\\-s5\\-spawn\\])[\\s\\S]*J\\-45\\ spawn",
@@ -4495,10 +4495,10 @@
     },
     {
       "id": "ks-s5-change-stamp",
-      "what": "S5: the change carries a new stamp instead of the handle's (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6) (v8-arch-gyo2-batch4-followups: find follows ApplySync's derive argument, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change)",
+      "what": "S5: the change carries a new stamp instead of the handle's (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6) (v8-arch-gyo2-batch4-followups: find follows ApplySync's derive argument, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, derive, relationships);",
-      "replace": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, world.stamp_ + 1, &change, derive, relationships);",
+      "find": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, std::move(application));",
+      "replace": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, world.stamp_ + 1, &change, std::move(application));",
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 18: ExclusiveWorld::Spawn takes an id*",
       "expect": "\\[ks\\-s5\\-spawn\\-stamp\\]",
@@ -7475,13 +7475,13 @@
     },
     {
       "id": "ks-restore-record-by-record",
-      "what": "Restore applies record by record: an OnAdd of the first column does not see the later column (only scenario S5-5 caught it). Only it catches the one immediate change for the kernel (v8-arch-gyo2-batch4-followups: find follows ApplyImmediateRecords' derive parameter, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: RestoreFrom passes a Relationships value with the given targets; replace follows)",
+      "what": "Restore applies record by record: an OnAdd of the first column does not see the later column (only scenario S5-5 caught it). Only it catches the one immediate change for the kernel (v8-arch-gyo2-batch4-followups: find follows ApplyImmediateRecords' derive parameter, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: RestoreFrom passes a Relationships value with the given targets; replace follows) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "guards": [
         "authority-rollback-declaration 2.1"
       ],
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "    return ApplyImmediateRecords(Detail::Derive::Nothing, std::move(relationships), call,\n                                 std::move(records), stamp, who, where);",
-      "replace": "    for (Detail::Record& record : records) {\n        std::vector<Detail::Record> one;\n        one.push_back(std::move(record));\n        auto applied = ApplyImmediateRecords(Detail::Derive::Nothing, relationships, call, std::move(one), stamp, who, where);\n        if (!applied) return applied;\n    }\n    return {};",
+      "find": "    return ApplyImmediateRecords(std::move(application), call, std::move(records), stamp, who, where);",
+      "replace": "    for (Detail::Record& record : records) {\n        std::vector<Detail::Record> one;\n        one.push_back(std::move(record));\n        auto applied = ApplyImmediateRecords(application, call, std::move(one), stamp, who, where);\n        if (!applied) return applied;\n    }\n    return {};",
       "target": "gyo_kernel_tests",
       "cases": "restore: an OnAdd of the first*",
       "expect": "\\[ks\\-restore\\-hooks\\-after\\-any\\-column\\]"
@@ -7542,13 +7542,13 @@
     },
     {
       "id": "ks-restore-derives-initial-values",
-      "what": "Restore derives InitialValue targets from the request cells it puts back (DI-KS 12; user 2026-11-22 (a2): a restore puts back what it is given). Only it catches the restore's no-derive (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: RestoreFrom passes a Relationships value with the given targets)",
+      "what": "Restore derives InitialValue targets from the request cells it puts back (DI-KS 12; user 2026-11-22 (a2): a restore puts back what it is given). Only it catches the restore's no-derive (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: RestoreFrom passes a Relationships value with the given targets) (moved to the use by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application, so flipping the value at RestoreFrom would also turn the expansion on; the use of step 5a flips the initial values alone)",
       "guards": [
         "kernel DI-KS 12"
       ],
-      "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "    return ApplyImmediateRecords(Detail::Derive::Nothing, std::move(relationships), call,\n                                 std::move(records), stamp, who, where);",
-      "replace": "    return ApplyImmediateRecords(Detail::Derive::InitialValues, std::move(relationships), call,\n                                 std::move(records), stamp, who, where);",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {",
+      "replace": "        if (!data_->initialValues.empty()) {",
       "target": "gyo_kernel_tests",
       "cases": "restore: Restore puts back what it is given*",
       "expect": "\\[ks\\-restore\\-no\\-initial\\-value\\]"
@@ -7915,13 +7915,13 @@
     },
     {
       "id": "kr-restore-expands",
-      "what": "a restore expands linked despawns: a child alive at the saved state is despawned with a parent born later. Only it catches the restore's expansion being off. Caught where the restore does not name ChildOf: when it does, the RestoreSet's removal of the child's ChildOf already exempts the child (the user's Q3), so [kr-restore-no-expand] cannot tell (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: Relationships is a mode and the given targets)",
+      "what": "a restore expands linked despawns: a child alive at the saved state is despawned with a parent born later. Only it catches the restore's expansion being off. Caught where the restore does not name ChildOf: when it does, the RestoreSet's removal of the child's ChildOf already exempts the child (the user's Q3), so [kr-restore-no-expand] cannot tell (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: Relationships is a mode and the given targets) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "guards": [
         "kernel DI-KS 32",
         "kernel DI-KS 12"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        const bool expandLinked = relationships.mode == Detail::Relationships::Mode::Change;",
+      "find": "        const bool expandLinked = application.kind == Detail::Application::Kind::Change;",
       "replace": "        const bool expandLinked = true;",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
@@ -8222,14 +8222,14 @@
     },
     {
       "id": "krg-table-first-only",
-      "what": "the apply steps keep only the first row of the relationship table (ChildOf): an author's relationship is a plain component there (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "what": "the apply steps keep only the first row of the relationship table (ChildOf): an author's relationship is a plain component there (v8-arch-gyo2-kernel-relationship-general step 3) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "guards": [
         "kernel DI-KS 30",
         "kernel-relationship-general-declaration 9.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = std::find(relationships.givenTargets.begin(), relationships.givenTargets.end(),\n                                         row.target) != relationships.givenTargets.end();",
-      "replace": "        for (const Detail::RelationshipRecord& row : std::span(data_->relationships).first(1)) {\n            const bool given = std::find(relationships.givenTargets.begin(), relationships.givenTargets.end(),\n                                         row.target) != relationships.givenTargets.end();",
+      "find": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = std::find(application.givenTargets.begin(), application.givenTargets.end(),\n                                         row.target) != application.givenTargets.end();",
+      "replace": "        for (const Detail::RelationshipRecord& row : std::span(data_->relationships).first(1)) {\n            const bool given = std::find(application.givenTargets.begin(), application.givenTargets.end(),\n                                         row.target) != application.givenTargets.end();",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[krg\\-item\\-in\\-container\\]"
@@ -8250,15 +8250,15 @@
     },
     {
       "id": "krg-restore-flag-shared",
-      "what": "a restore that names one relationship's target puts back every target as given (one flag for the whole phase): HeldItems is not kept when only Children is named (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "what": "a restore that names one relationship's target puts back every target as given (one flag for the whole phase): HeldItems is not kept when only Children is named (v8-arch-gyo2-kernel-relationship-general step 3) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "guards": [
         "kernel DI-KS 12",
         "kernel DI-KS 33",
         "kernel-relationship-general-declaration 9.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = std::find(relationships.givenTargets.begin(), relationships.givenTargets.end(),\n                                         row.target) != relationships.givenTargets.end();",
-      "replace": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = !relationships.givenTargets.empty();",
+      "find": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = std::find(application.givenTargets.begin(), application.givenTargets.end(),\n                                         row.target) != application.givenTargets.end();",
+      "replace": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = !application.givenTargets.empty();",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[krg\\-restore\\-per\\-kind\\]"
