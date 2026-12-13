@@ -142,3 +142,11 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-
 - windows-x64、macos-arm64 success；linux-x64 failure：測試全過（328／12／29／283），失敗在警告閘：GCC 14 的 `-Wmissing-field-initializers` 2 條，`PlayerStart` 的 designated initializer 沒寫 `.active`（`WorldTestSupport.hpp` 的 `PlayedMatch::AddPlayer`、`CorePvpScript.cpp` 的 `Lone::Add`）。log：`l1-linux-failed.log`。本機 Clang 不報這條。
 - 修正：兩處補 `.active = {}`（值和預設相同）。正式程式的兩個生成點本來就寫了 `.active`。
 - 本機重驗：核心 PvP 一般輸出與 `--report --check` 都和 B3 逐位元組相同。ctest 那次 `object_fps_pvp.world` 在 120 s 逾時（`b3b-ctest.log`，本機 load average 194，client 測試也都比前次慢 40～60 s）；單獨經 ctest 再跑仍逾時（`b3b-ctest-world.log`），不經 ctest 直接跑 `--test-case=world:*`：324 個案例、362427 個斷言全過，55 s（`b3b-world-direct.log`，load 降到 87）。其餘 10 項通過。
+
+### 突變範圍 A（Linux 主機）
+
+主會話排時段（2026-12-13，上限 seed 4 CPU／8 GiB、3 段各 2 CPU／4 GiB；開跑前確認沒有別人的 seed，可用磁碟約 100 GiB）。`container_run.py --evidence build/evidence/v8-arch-gyo2-player-bundle plan --name player-bundle --head 02757ee7a --scope all --only-file scope-a-only.txt`，然後 `start`／`wait`／`collect`／`clean`。
+
+- 結果：150／150 killed，survived 0、wrong_failure 0、stale 0，VALID（`player-bundle/summary.txt`）。g++-14、cmake 3.31.6；每條約 85 s。
+- 跑完 `clean`，`docker ps -a`／`volume ls` 以 label 查過，沒有殘留。
+- 跑的是 B2 的 head（`02757ee7a`）。B3 與 L1 修正的改動不動測試的邏輯與判定（見〈B3〉末段），不重跑。
