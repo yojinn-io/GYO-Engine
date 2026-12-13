@@ -44,7 +44,7 @@ Owner：「任務卡」container_run 分段環境（GYO2 重建主會話開出�
   - `clean` 後以 label 與名字查容器與 volume，沒有殘留；主機上 #503（`gyo-mut-player-bundle-*`）與 T3 的 seed 沒動。
   - 證據：主 checkout `build/evidence/v8-arch-gyo2-container-run-step-env/`（`run.sh` 是這次的命令；`only.txt`、`plan.log`、`cse-live/`）。
   - 最終道具 `83f1e6813` 只多改了分類的兩處（腳本點名的執行檔、label 用正規式）；這 8 條沒有腳本包住的、label 都是 `cpu`／`gpu`，分類相同，主機沒有再跑一次。
-- L1：（待補）
+- L1：手動 dispatch run 49121094725（head `83f1e6813`）：`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64` 都 success。之後只改 dev_log。
 
 ## 審查
 
