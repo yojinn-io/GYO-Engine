@@ -339,3 +339,68 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - 主會話 12-13 核對修訂 4，放行（在 A 已核准的範圍內）。
 - 第 18.7 節由主會話判：操作名與選單照舊用 open／save；中文敘述照「讀寫中間文件」。
 
+### S10-base、S10、S11（12-13）
+
+- **S10-base**：一般 merge T3 修訂 6 兩次。
+  - 第一次 `724de583e`，merge commit `5c5f1703f`。衝突只有 `plugins/imgui/CMakeLists.txt`：兩邊都加了 `imgui_stdlib`，取 T3 的版本；三個工具改成 `#include <misc/cpp/imgui_stdlib.h>`，和 model_viewer 一致。
+  - 第二次是 T3 審查修正後的 head `c0aac5893`，merge commit `0fdfba957`，沒有衝突。
+- **S10**：照第 18.2 節拿掉內容根。
+  - 刪掉 `ContentPathOf`、`IsContentRoot`、`root_`、`item.content_root`、`--content` 與選單「Content root...」。操作表 19 → 18 個。
+  - `References` 只剩 `AbsolutePath`，和 T3 同形。
+  - `ItemDatabase` 持有文件的宿主路徑（`File()`）。
+  - 讀 `weapon`：`RemoveDotSegments(<文件>/.. + "/" + 引用)`，絕對路徑或超過檔案系統根時拒絕。
+  - 寫 `weapon`：`RelativeNativePath(武器, <文件>/..)`；算不出來回 `InvalidReference`，檔案不動。
+  - 文件的資料夾照 T3 審查修正用 `<文件>/..`，不用 `Path::Parent`：文件放在根目錄時，讀和寫才一致（主會話 12-13 轉）。
+  - core 改連 `GYO::OS`，不再連 `GYO::Asset`。
+- **S11**：
+  - 測試改成宿主路徑。
+  - 新增：
+    - 引用從文件的資料夾讀；
+    - 絕對引用和超過根的引用被拒；
+    - 內容根外的引用照讀，標成找不到；
+    - 另一個磁碟寫入被拒（只在 Windows，執行時判斷，不寫巨集）；
+    - 操作入口把 `.`、`..` 去掉；
+    - `AbsolutePath`。
+  - `ReferenceTests.cpp` 刪掉。
+  - CLI 拿掉 `--content`。同一個武器檔用絕對路徑或相對路徑給，只算一次（`set_weapon_again`）。視窗多給 `--content` 被拒。
+  - 打包驗收 `checks.json` 拿掉 `--content`。
+
+**突變 18 → 16**（宣告第 18.5 節原估 12，實際 16，理由如下）：
+
+- **拿掉 5 個**（判斷隨內容根拿掉）：`item-db-outside-root-accepted`、`-host-name-accepted`、`-missing-not-joined`、`item-op-new-drops-root`、`item-op-same-root-cleared`。
+- **改寫 2 個並改名**：`-weapon-read-from-root` → `-weapon-read-from-cwd`，`-weapon-written-from-root` → `-weapon-written-as-host`。
+- **保留 `item-op-weapon-held-as-given`**（宣告原列為拿掉）：`item.set` 仍然把宿主路徑轉成 `AbsolutePath`，「沒有轉」仍是一個獨立的錯判。
+- **新加 3 個**，對齊 T3 在 model_viewer 對同一組判斷的突變（`tools-model-absolute-reference-taken`、`tools-model-given-not-absolute`），加上 T3 沒有的超過根：
+  - `item-db-absolute-reference-taken`
+  - `item-db-above-root-taken`
+  - `item-ref-given-not-absolute`
+- **find 換位置的 3 個**：`-missing-weapon-refused`、`-save-as-own-unchecked`、`-missing-not-refreshed`（換 case 名）。
+- **缺口**：「算不出相對路徑時寫入被拒」只在 Windows 有測試，POSIX 殺不掉突變，所以不加突變（宣告第 18.5 節）。
+- `-weapon-read-from-cwd` 第一次跑是 `wrong_failure`：`./../weapons/x/../w.json` 不接資料夾時，`..` 會超過根，改由 `REQUIRE(opened)` 失敗。把 expect 改成那一條，重跑 killed。
+
+**改判定的檢證**（拿掉 5 個內容根突變；工具讀時拒絕的寫法改成照收）：
+
+1. **守著的性質**：
+   - 工具不收內容根外的檔，也不收不是內容路徑的名字（`:`、主機特有的名字）。
+   - 武器檔在不在，接上內容根再看。
+   - 同一個根不清空資料庫。
+   - `new` 保留內容根。
+2. **放寬的地方**：
+   - 工具讀寫內容根外的文件與武器。
+   - 讀時收含 `:`、`\`、控制字元的引用，以及 `..` 超過內容根（但不超過檔案系統根）的引用。
+3. **收緊的地方**：
+   - 引用超過檔案系統的根時拒絕。原本由內容根先擋，效果相同。
+   - 寫入時，算不出相對路徑就拒絕。
+4. **放寬的性質由誰繼續守**：
+   - 引用合不合法、有沒有走出內容根，由 AssetBuilder 讀中間文件時用 Engine 的 `ResolveReferencePath` 判（研究卡第 6.1 節「判斷的歸屬」）。`tests/common/asset/mutations.json` 的 `ar-ref-above-root`、`ar-ref-absolute`、`ar-ref-parent-directory`、`ar-ref-dotdot`、`as-path-backslash` 在 merge 後的樹裡都還在。
+   - AssetBuilder 讀 `gyo.item_db` 的那一段（AB-items）還沒開工；在那之前，這個性質只由 Engine 的函式守，沒有物品文件的端到端測試。
+   - 「同一個根不清空」「new 保留根」沒有內容根以後就不存在，不需要別處守。
+5. **證據**：本機 16／16 killed，在 `build/evidence/v8-arch-gyo2-item-editor/s11/mutations.log`（15 killed、1 wrong_failure）與 `mutations-read-from-cwd.log`（改 expect 後 killed）。
+
+### 驗證（本機，Intel macOS，`build/target/_build/item-editor`，gui 變體）
+
+- `gyo_item_editor_tests`：29 案 801 條。
+- `gyo_item_editor.gui`：4 案 62 條。
+- `gyo_item_editor.cli`：通過。
+- 編譯沒有警告。
+- 推送前的完整 `ctest -L "cpu|shader"`：311／311 通過。

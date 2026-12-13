@@ -7,7 +7,6 @@
 #include "item_editor/ItemDatabase.hpp"
 #include "item_editor/Operations.hpp"
 
-#include "engine/asset/ContentPath.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/base/Log.hpp"
 #include "engine/json/Writer.hpp"
@@ -22,7 +21,7 @@
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 
 #include <imgui.h>
-#include <imgui_stdlib.h>
+#include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
 #include <array>
@@ -46,8 +45,7 @@ namespace TW = GYO::Plugins::ImguiToolWindow;
 namespace W = GYO::Engine::Window;
 
 enum class DialogPurpose : std::uint8_t {
-    ContentRoot = 1,
-    Open,
+    Open = 1,
     SaveAs,
     Weapon,
 };
@@ -82,15 +80,11 @@ Shell::ShellResult<std::string> NoArguments() {
     return ArgumentsOf([](Json::Writer&) {});
 }
 
-Shell::ShellResult<std::string> ArgumentOf(const std::string_view name, const std::string_view text) {
-    return ArgumentsOf([&](Json::Writer& writer) {
-        writer.Key(name);
-        writer.String(text);
-    });
-}
-
 Shell::ShellResult<std::string> PathArgument(const std::string_view path) {
-    return ArgumentOf(key::kPath, path);
+    return ArgumentsOf([&](Json::Writer& writer) {
+        writer.Key(key::kPath);
+        writer.String(path);
+    });
 }
 
 // The value item.set takes for field: the record's own, after edit changed a copy of it.
@@ -148,10 +142,8 @@ public:
         Menu();
         Shortcuts();
         static_cast<void>(TW::DrawDialogWaiting(s_.dialogs));
-        const std::string& root = s_.database.ContentRoot();
-        const std::string& path = s_.database.Path();
-        ImGui::Text("%s  |  %s%s", root.empty() ? "(no content root)" : root.c_str(), path.empty() ? "(not saved)" : path.c_str(),
-                    s_.database.Unsaved() ? " *" : "");
+        const std::string& file = s_.database.File();
+        ImGui::Text("%s%s", file.empty() ? "(not saved)" : file.c_str(), s_.database.Unsaved() ? " *" : "");
         ImGui::TextWrapped("%s", s_.status.c_str());
         ImGui::BeginChild("records", ImVec2(300.0F, 0.0F), ImGuiChildFlags_Borders);
         Records();
@@ -170,13 +162,12 @@ public:
         }
         if (answer.outcome != W::FileDialogOutcome::Chosen) return;
         switch (answer.purpose) {
-        case DialogPurpose::ContentRoot: Call(op::kContentRoot, ArgumentOf(key::kContent, answer.path)); break;
         case DialogPurpose::Open: Call(op::kOpen, PathArgument(answer.path)); break;
         case DialogPurpose::SaveAs: Call(op::kSave, PathArgument(answer.path)); break;
         case DialogPurpose::Weapon: {
             const ItemFields* item = s_.database.Find(s_.weaponFor);
             if (item == nullptr) break;
-            // A file of this machine: item.set holds it as its content path.
+            // A file of this machine: item.set holds it as its absolute path.
             SetValue(*item, Field::Weapon, JsonText(answer.path));
             break;
         }
@@ -243,27 +234,17 @@ private:
 
     void Ask(const DialogPurpose purpose) {
         W::ShowFileDialog request;
-        const std::string& root = s_.database.ContentRoot();
-        if (purpose == DialogPurpose::ContentRoot) {
-            request.kind = W::FileDialogKind::OpenFolder;
-            request.defaultLocation = root;
-        } else {
-            request.kind = purpose == DialogPurpose::SaveAs ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
-            request.filters = {purpose == DialogPurpose::Weapon ? W::FileDialogFilter{"Weapon", {"json"}}
-                                                                : W::FileDialogFilter{"Item database", {"json"}}};
-            // Where the dialog opens: the weapon chosen before, else the database's file, else the content root.
-            const ItemFields* item = purpose == DialogPurpose::Weapon ? s_.database.Find(s_.weaponFor) : nullptr;
-            if (item != nullptr && item->weapon) {
-                request.defaultLocation = GYO::Engine::Asset::JoinContentRoot(root, *item->weapon);
-            } else {
-                request.defaultLocation = s_.database.Path().empty() ? root : s_.database.File();
-            }
-        }
+        request.kind = purpose == DialogPurpose::SaveAs ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
+        request.filters = {purpose == DialogPurpose::Weapon ? W::FileDialogFilter{"Weapon", {"json"}}
+                                                            : W::FileDialogFilter{"Item database", {"json"}}};
+        // Where the dialog opens: the weapon chosen before, else the database's file (else where the system chooses).
+        const ItemFields* item = purpose == DialogPurpose::Weapon ? s_.database.Find(s_.weaponFor) : nullptr;
+        request.defaultLocation = item != nullptr && item->weapon ? *item->weapon : s_.database.File();
         dialogs_.Send(s_.dialogs.Ask(tags_, purpose, std::move(request)));
     }
 
     void Save() {
-        if (s_.database.Path().empty()) {
+        if (s_.database.File().empty()) {
             Ask(DialogPurpose::SaveAs);
             return;
         }
@@ -273,7 +254,6 @@ private:
     void Menu() {
         if (!ImGui::BeginMenuBar()) return;
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("Content root...")) Ask(DialogPurpose::ContentRoot);
             if (ImGui::MenuItem("New database")) Call(op::kNew, NoArguments());
             if (ImGui::MenuItem("Open...", "Ctrl+O")) Ask(DialogPurpose::Open);
             ImGui::Separator();
@@ -619,7 +599,7 @@ ItemDatabase* gui::DatabaseOf(K::World& world) {
     return state != nullptr ? &state->database : nullptr;
 }
 
-O::ProductDescription DescribeEditor(const std::string& contentRoot, const std::string& file, const bool windowed) {
+O::ProductDescription DescribeEditor(const std::string& file, const bool windowed) {
     TW::ToolProductOptions toolWindow;
     toolWindow.name = "item_editor";
     toolWindow.title = "GYO Item Editor";
@@ -630,16 +610,13 @@ O::ProductDescription DescribeEditor(const std::string& contentRoot, const std::
         toolWindow.documentBackend = {"sdl_window"};
         toolWindow.renderBackend = {"sdl_gpu"};
     }
-    toolWindow.documentBuild = [contentRoot, file](O::WorldSetup& setup) {
+    toolWindow.documentBuild = [file](O::WorldSetup& setup) {
         K::Registrar& r = setup.Registrar();
         r.Resource<EditorState>({.name = "item_editor.EditorState"});
         r.AddSystem<&EditorUi>(InUpdate("item_editor.EditorUi"));
-        setup.Prepare([contentRoot, file](K::World& w) -> Base::Result<void, O::OrchestrationError> {
+        setup.Prepare([file](K::World& w) -> Base::Result<void, O::OrchestrationError> {
             EditorState state;
-            state.database = ItemDatabase(contentRoot);
-            state.status = contentRoot.empty()
-                               ? "No content root: File > Content root, then Open, or edit a new one and Save as."
-                               : "No document: File > Open, or edit a new one and Save as.";
+            state.status = "No document: File > Open, or edit a new one and Save as.";
             if (!file.empty()) {
                 if (const auto arguments = PathArgument(file); arguments) {
                     auto opened = state.operations.CallText(state.database, op::kOpen, *arguments);

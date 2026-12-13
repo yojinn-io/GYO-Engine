@@ -21,31 +21,31 @@ namespace Base = GYO::Engine::Base;
 constexpr std::string_view kHelp =
     "Usage:\n"
 #if GYO_ITEM_EDITOR_GUI
-    "  gyo_item_editor [[<document>] --content <content root>]\n"
+    "  gyo_item_editor [<document>]\n"
 #endif
-    "  gyo_item_editor info <document> --content <content root>\n"
-    "  gyo_item_editor roundtrip <document> --content <content root>\n"
-    "  gyo_item_editor set <document> <id> <field> <value> --content <content root>\n"
-    "  gyo_item_editor add <document> <id> [--from <id>] --content <content root>\n"
-    "  gyo_item_editor remove <document> <id> --content <content root>\n"
+    "  gyo_item_editor info <document>\n"
+    "  gyo_item_editor roundtrip <document>\n"
+    "  gyo_item_editor set <document> <id> <field> <value>\n"
+    "  gyo_item_editor add <document> <id> [--from <id>]\n"
+    "  gyo_item_editor remove <document> <id>\n"
     "  gyo_item_editor --help\n"
     "\n"
 #if GYO_ITEM_EDITOR_GUI
-    "Without a command the editor opens its window, under the content root and with\n"
-    "the document given. The commands below need no window.\n"
+    "Without a command the editor opens its window, with the document (.json) given.\n"
+    "The commands below need no window.\n"
 #endif
     "A document (gyo.item_db) is an item database: one record per item, its name,\n"
     "description, slots, weapon file, stack, caliber, container, ground size and color.\n"
-    "The document and the files it names are under a content root (the folder\n"
-    "AssetBuilder's --content names); it names the weapon file by a path relative to\n"
-    "itself. Making a game's data from it is AssetBuilder's; the editor writes nothing else.\n"
+    "It names the weapon file by a path relative to its own folder. Whether that file\n"
+    "is the game's content, and making a game's data from the document, is\n"
+    "AssetBuilder's; the editor writes nothing else.\n"
     "info lists the records and the files the document names that are not there.\n"
     "roundtrip reads a document and writes it again in memory: done when the text\n"
     "comes back byte for byte (the file is only read).\n"
     "set, add and remove open the document, make the one change and save it. A value\n"
     "is JSON: 90, '\"Nails\"' (a string in quotes), '[0.2, 0.1, 0.1]', null to remove;\n"
-    "a weapon is a file under the content root, named as on this machine (absolute, or\n"
-    "relative to the working folder), as '\"content/weapons/a/weapon.json\"'.\n"
+    "a weapon is a file named as on this machine (absolute, or relative to the working\n"
+    "folder), as '\"content/weapons/a/weapon.json\"'.\n"
     "remove does not change what else names the id.\n"
     "Exit status: 0 done, 2 usage, 3 a file could not be read or written,\n"
     "4 an invalid document, value or path, a document roundtrip does not write back\n"
@@ -93,7 +93,7 @@ int Command(const std::string_view operation, const std::span<const std::string>
 }
 
 #if GYO_ITEM_EDITOR_GUI
-// The window, its words read as a command's are: --content <content root> and, if given, a document under it.
+// The window, its words read as a command's are: a document (.json) to open.
 int Window(const std::span<const std::string> words) {
     namespace Shell = GYO::Engine::Shell;
     Shell::Parameter document = Shell::Positional(std::string(key::kDocument), "The document to open");
@@ -101,7 +101,7 @@ int Window(const std::span<const std::string> words) {
     const Shell::OperationInfo info{
         .name = "window",
         .description = "The editor's window.",
-        .parameters = {document, Shell::Required(std::string(key::kContent), Shell::ValueShape::String(), "The content root")}};
+        .parameters = {document}};
     auto text = Shell::ArgumentsFromCommandLine(info, words);
     if (!text) return Usage(Base::Describe(text.error()));
     // The JSON the command line was turned into: an object of strings.
@@ -116,9 +116,10 @@ int Window(const std::span<const std::string> words) {
         GYO_ASSERT(string.has_value());
         return std::string(*string);
     };
-    // The window is named by its --content; a first word without one is a command this editor does not have.
-    if (!object->Find(key::kContent)) return Usage("unknown command " + words.front());
-    return RunEditorWindow(member(key::kContent), member(key::kDocument));
+    // A document is a .json file; a first word that is not one is a command this editor does not have.
+    const std::string opened = member(key::kDocument);
+    if (!opened.ends_with(".json")) return Usage("unknown command " + words.front());
+    return RunEditorWindow(opened);
 }
 #endif
 
@@ -126,7 +127,7 @@ int Run(const std::span<const std::string> arguments) {
 #if GYO_ITEM_EDITOR_GUI
     // No command: the window. The commands are dispatched before anything touches a window or a device, so they run where
     // there is no display.
-    if (arguments.size() < 2) return RunEditorWindow({}, {});
+    if (arguments.size() < 2) return RunEditorWindow({});
 #endif
     if (arguments.size() < 2) return Usage("no command");
     const std::string_view command = arguments[1];

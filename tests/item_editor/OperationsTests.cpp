@@ -6,6 +6,7 @@
 
 #include "item_editor/ItemDocument.hpp"
 #include "item_editor/Operations.hpp"
+#include "item_editor/References.hpp"
 
 #include "engine/base/Error.hpp"
 #include "engine/json/Writer.hpp"
@@ -34,10 +35,9 @@ std::string DocumentOf(const std::filesystem::path& folder) {
     return Utf8(folder / "items" / "items.item_db.json");
 }
 
-// A file command's arguments: the document under the content root folder, then the rest of the object.
+// A file command's arguments: the document in folder, then the rest of the object.
 std::string OnFile(const std::filesystem::path& folder, const std::string_view rest = "}") {
-    return "{\"content\":" + Quoted(Utf8(folder)) + ",\"document\":" + Quoted(DocumentOf(folder)) +
-           (rest == "}" ? std::string("}") : "," + std::string(rest));
+    return "{\"document\":" + Quoted(DocumentOf(folder)) + (rest == "}" ? std::string("}") : "," + std::string(rest));
 }
 
 Shell::Reply Called(const OperationTable& table, ItemDatabase& database, const std::string_view name,
@@ -63,14 +63,9 @@ TEST_CASE("the database's operations open, edit, undo and save a document throug
     const auto folder = CopyOfShipped("operations");
     const OperationTable table = MakeOperationTable();
     ItemDatabase database;
-    // No content root yet: nothing can be opened.
-    CHECK(HandlerError(table, database, "item.open", "{\"path\":" + Quoted(DocumentOf(folder)) + "}").code ==
-          ErrorCode::InvalidReference);
-    Called(table, database, "item.content_root", "{\"content\":" + Quoted(Utf8(folder)) + "}");
-    CHECK(database.ContentRoot() == Utf8(folder));
     Called(table, database, "item.open", "{\"path\":" + Quoted(DocumentOf(folder)) + "}");
     CHECK(database.Items().size() == 5);
-    CHECK(database.Path() == "items/items.item_db.json");
+    CHECK(database.File() == DocumentOf(folder));
 
     Called(table, database, "item.set", R"j({"id": "nail_ammo", "field": "stack", "value": "90"})j");
     CHECK(database.Find("nail_ammo")->stack == 90U);
@@ -96,7 +91,7 @@ TEST_CASE("the database's operations open, edit, undo and save a document throug
 
     const Shell::Reply inspected = Called(table, database, "item.inspect", "{}");
     CHECK(inspected.data.find("\"unsaved\":true") != std::string::npos);
-    CHECK(inspected.data.find("\"path\":\"items/items.item_db.json\"") != std::string::npos);
+    CHECK(inspected.data.find("\"path\":" + Quoted(DocumentOf(folder))) != std::string::npos);
     const Shell::Reply record = Called(table, database, "item.inspect", R"j({"id": "nail_ammo"})j");
     CHECK(record.text.find("stack: 90") != std::string::npos);
     CHECK(record.data.find("\"color\":[0.75,0.6,0.2]") != std::string::npos);
@@ -109,7 +104,7 @@ TEST_CASE("the database's operations open, edit, undo and save a document throug
 TEST_CASE("an operation's failure is the database's error, and nothing changes") {
     const auto folder = CopyOfShipped("operations-failing");
     const OperationTable table = MakeOperationTable();
-    ItemDatabase database = ItemDatabase::Open(Utf8(folder), "items/items.item_db.json").value();
+    ItemDatabase database = ItemDatabase::Open(DocumentOf(folder)).value();
     CHECK(HandlerError(table, database, "item.set", R"j({"id": "none", "field": "stack", "value": "1"})j").code == ErrorCode::UnknownItem);
     CHECK(HandlerError(table, database, "item.set", R"j({"id": "nail_ammo", "field": "weight", "value": "1"})j").code == ErrorCode::UnknownField);
     CHECK(HandlerError(table, database, "item.set", R"j({"id": "nail_ammo", "field": "color", "value": "[2, 0, 0]"})j").code == ErrorCode::InvalidValue);
@@ -119,10 +114,8 @@ TEST_CASE("an operation's failure is the database's error, and nothing changes")
     CHECK(HandlerError(table, database, "item.inspect", R"j({"id": "none"})j").code == ErrorCode::UnknownItem);
     CHECK(HandlerError(table, database, "item.open", "{\"path\":" + Quoted(Utf8(folder / "none.item_db.json")) + "}").code ==
           ErrorCode::ReadFailed);
-    CHECK(HandlerError(table, database, "item.set",
-                       "{\"id\": \"nail_ammo\", \"field\": \"weapon\", \"value\":" +
-                           Quoted(Quoted(Utf8(WorkFolder("operations-outside") / "w.json"))) + "}")
-              .code == ErrorCode::InvalidReference);
+    CHECK(HandlerError(table, database, "item.set", R"j({"id": "nail_ammo", "field": "weapon", "value": "\"\""})j").code ==
+          ErrorCode::InvalidReference);
     CHECK(database.Items().size() == 5); // a failed open keeps the database
     CHECK_FALSE(database.Unsaved());
     CHECK_FALSE(database.CanUndo());
@@ -134,53 +127,44 @@ TEST_CASE("an operation's failure is the database's error, and nothing changes")
     CHECK_FALSE(table.CallText(database, "item.move", R"j({"id": "nail_ammo", "index": -1})j").has_value());
 }
 
-TEST_CASE("files of this machine are named by content paths at the operations; new and the same root keep it") {
+TEST_CASE("files of this machine are named by absolute host paths at the operations, wherever they are") {
     const auto folder = CopyOfShipped("operations-paths");
     const OperationTable table = MakeOperationTable();
     ItemDatabase database;
-    Called(table, database, "item.content_root", "{\"content\":" + Quoted(Utf8(folder)) + "}");
-    Called(table, database, "item.open", "{\"path\":" + Quoted(DocumentOf(folder)) + "}");
-    // A weapon given as a file of this machine is held as its content path; null takes it away.
+    // Named with '.' and '..': held without them, so one file is one path.
+    Called(table, database, "item.open", "{\"path\":" + Quoted(Utf8(folder / "items" / "." / "items.item_db.json")) + "}");
+    CHECK(database.File() == DocumentOf(folder));
     const std::string walked = Utf8(folder / "items" / ".." / "weapons" / "nailer_v2" / "weapon.json");
     Called(table, database, "item.set",
            "{\"id\": \"patchwood_ak\", \"field\": \"weapon\", \"value\":" + Quoted(Quoted(walked)) + "}");
-    CHECK(database.Find("patchwood_ak")->weapon == "weapons/nailer_v2/weapon.json");
+    CHECK(database.Find("patchwood_ak")->weapon == Utf8(folder / "weapons/nailer_v2/weapon.json"));
     Called(table, database, "item.set", R"j({"id": "patchwood_ak", "field": "weapon", "value": "null"})j");
     CHECK_FALSE(database.Find("patchwood_ak")->weapon.has_value());
 
-    // Outside the content root: saving there and opening from there are refused, nothing written.
-    const auto outside = WorkFolder("operations-outside-root");
-    CHECK(HandlerError(table, database, "item.save", "{\"path\":" + Quoted(Utf8(outside / "copy.item_db.json")) + "}").code ==
-          ErrorCode::InvalidReference);
-    CHECK(HandlerError(table, database, "item.open", "{\"path\":" + Quoted(Utf8(outside / "x.item_db.json")) + "}").code ==
-          ErrorCode::InvalidReference);
-    CHECK(std::filesystem::is_empty(outside));
-    CHECK(database.Path() == "items/items.item_db.json");
+    // Saved anywhere (whether it is content is AssetBuilder's): the weapons written relative to the new file.
+    const auto elsewhere = WorkFolder("operations-elsewhere");
+    Called(table, database, "item.save", "{\"path\":" + Quoted(Utf8(elsewhere / "copy.item_db.json")) + "}");
+    CHECK(database.File() == Utf8(elsewhere / "copy.item_db.json"));
+    const std::vector<ItemFields> written = ParseItemDocument(ReadText(elsewhere / "copy.item_db.json")).value();
+    CHECK(written[0].weapon == "../operations-paths/weapons/nailer_v2/weapon.json");
 
-    // new: an empty database under the same root, saved where a file under it is named.
+    // new: an empty database with no file.
     Called(table, database, "item.new", "{}");
-    CHECK(database.ContentRoot() == Utf8(folder));
     CHECK(database.Items().empty());
-    CHECK(database.Path().empty());
-    Called(table, database, "item.add", R"j({"id": "rock"})j");
-    Called(table, database, "item.save", "{\"path\":" + Quoted(Utf8(folder / "items" / "new.item_db.json")) + "}");
-    CHECK(database.Path() == "items/new.item_db.json");
+    CHECK(database.File().empty());
+}
 
-    // content_root: the root it works under already, written another way, keeps the database and its changes.
-    Called(table, database, "item.set", R"j({"id": "rock", "field": "stack", "value": "3"})j");
-    Called(table, database, "item.content_root", "{\"content\":" + Quoted(Utf8(folder / "items" / "..")) + "}");
-    CHECK(database.ContentRoot() == Utf8(folder));
-    CHECK(database.Path() == "items/new.item_db.json");
-    CHECK(database.Unsaved());
-    CHECK(database.CanUndo());
-
-    // Another root: a new database under it, nothing of the one before kept.
-    const auto other = WorkFolder("operations-other-root");
-    Called(table, database, "item.content_root", "{\"content\":" + Quoted(Utf8(other)) + "}");
-    CHECK(database.ContentRoot() == Utf8(other));
-    CHECK(database.Items().empty());
-    CHECK(database.Path().empty());
-    CHECK_FALSE(database.CanUndo());
+TEST_CASE("a file the author gives is held absolute, without '.' or '..'") {
+    const std::string root = Utf8(WorkFolder("absolute"));
+    CHECK(*AbsolutePath(root + "/a/./b/../c.json") == root + "/a/c.json");
+    auto relative = AbsolutePath("x/../y.json");
+    REQUIRE(relative);
+    CHECK(std::filesystem::path(*relative).is_absolute());
+    CHECK(relative->ends_with("/y.json"));
+    CHECK(relative->find("..") == std::string::npos);
+    auto empty = AbsolutePath("");
+    REQUIRE_FALSE(empty);
+    CHECK(empty.error().code == ErrorCode::InvalidReference);
 }
 
 TEST_CASE("a file command is the database's edit saved: the same bytes as the operations on an open database") {
@@ -194,7 +178,7 @@ TEST_CASE("a file command is the database's edit saved: the same bytes as the op
     CHECK(removed.text.find("is not changed") != std::string::npos);
     CHECK(unused.Items().empty());
 
-    ItemDatabase database(Utf8(byOperations));
+    ItemDatabase database;
     Called(table, database, "item.open", "{\"path\":" + Quoted(DocumentOf(byOperations)) + "}");
     Called(table, database, "item.set", R"j({"id": "nail_ammo", "field": "stack", "value": "90"})j");
     Called(table, database, "item.add", R"j({"id": "bolt_ammo", "from": "nail_ammo"})j");
@@ -216,7 +200,7 @@ TEST_CASE("info and roundtrip only read the document") {
     ItemDatabase unused;
     const Shell::Reply info = Called(table, unused, "item.info", OnFile(folder));
     CHECK(info.text.find("5 records") != std::string::npos);
-    CHECK(info.text.find("not found: patchwood_ak: weapons/patchwood_ak/weapon.json") != std::string::npos);
+    CHECK(info.text.find("not found: patchwood_ak: " + Utf8(folder / "weapons/patchwood_ak/weapon.json")) != std::string::npos);
     const Shell::Reply same = Called(table, unused, "item.roundtrip", OnFile(folder));
     CHECK(same.text.find("byte for byte the same") != std::string::npos);
     // Another layout of the same records is read, and refused: the text does not come back.
@@ -229,7 +213,7 @@ TEST_CASE("info and roundtrip only read the document") {
 
 TEST_CASE("every operation has a JSON Schema and the command line's commands name operations of the table") {
     const OperationTable table = MakeOperationTable();
-    CHECK(table.Infos().size() == 19);
+    CHECK(table.Infos().size() == 18);
     for (const Shell::OperationInfo& info : table.Infos()) {
         CAPTURE(info.name);
         CHECK(info.name.starts_with("item."));

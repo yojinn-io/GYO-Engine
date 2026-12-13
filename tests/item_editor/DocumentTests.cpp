@@ -185,7 +185,7 @@ TEST_CASE("a document is refused for what it must keep on its own, naming where"
     Refused(OneRecord(R"j({"id": "rock", "name": "Rock", "ground_size": [1, 1, 1]})j"), ErrorCode::InvalidDocument, "items[0].slots");
     Refused(OneRecord(R"j({"id": "rock", "name": "Rock", "slots": []})j"), ErrorCode::InvalidDocument, "items[0].ground_size");
     Refused(OneRecord(std::string(kPlain) + ", " + std::string(kPlain)), ErrorCode::InvalidDocument, "items[1].id");
-    // A weapon's reference is read against the document's content path (the database's: DatabaseTests), so the text
+    // A weapon's reference is read against the document's folder (the database's: DatabaseTests), so the text
     // alone takes any that is not empty.
     CHECK(ParseItemDocument(PlainWith(R"j("weapon": "../../weapons/w.json")j")).has_value());
 }

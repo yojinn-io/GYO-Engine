@@ -8,9 +8,8 @@
 include(FetchContent)
 
 # Dear ImGui 1.92.5 (master's version), pinned to the tag's commit so the fetched content cannot move. Its own build
-# files (examples) are not used: the four core sources are listed here, with misc/cpp/imgui_stdlib (InputText over a
-# std::string, which the tools' text fields use); no platform or renderer backend is built (world_imgui feeds input's
-# and window's data in, imgui_render turns the draw data into render's commands).
+# files (examples) are not used: the four core sources are listed here; no platform or renderer backend is built
+# (world_imgui feeds input's and window's data in, imgui_render turns the draw data into render's commands).
 FetchContent_Declare(imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
     GIT_TAG 6d910d5487d11ca567b61c7824b0c78c569d62f0
@@ -35,6 +34,7 @@ add_library(gyo_imgui STATIC
     ${imgui_SOURCE_DIR}/imgui_draw.cpp
     ${imgui_SOURCE_DIR}/imgui_tables.cpp
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    # ImGui::InputText over a std::string (misc/cpp/imgui_stdlib.h).
     ${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp
     src/ImguiFont.cpp
     src/ImguiCurrentContext.cpp
@@ -42,7 +42,7 @@ add_library(gyo_imgui STATIC
 )
 add_library(GYO::Imgui ALIAS gyo_imgui)
 target_include_directories(gyo_imgui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_include_directories(gyo_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/misc/cpp)
+target_include_directories(gyo_imgui SYSTEM PUBLIC ${imgui_SOURCE_DIR})
 # 32-bit indices (render's Pass2D::indices; declaration section 4.2, point 3, L-1): every unit that includes imgui.h
 # sees the same ImDrawIdx.
 target_compile_definitions(gyo_imgui PUBLIC "IMGUI_USER_CONFIG=\"plugins/imgui/ImguiConfig.hpp\"")

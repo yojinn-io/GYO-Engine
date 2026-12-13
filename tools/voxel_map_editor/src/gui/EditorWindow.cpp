@@ -40,7 +40,7 @@
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
 
 #include <imgui.h>
-#include <imgui_stdlib.h>
+#include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
 #include <array>

@@ -22,23 +22,19 @@ SDL or Dear ImGui.
 ## Window
 
 ```sh
-gyo_item_editor                                    # no content root yet
-gyo_item_editor --content assets/object_fps_pvp     # an empty database under it
-gyo_item_editor assets/object_fps_pvp/items/items.item_db.json --content assets/object_fps_pvp
+gyo_item_editor                                              # an empty database
+gyo_item_editor assets/object_fps_pvp/items/items.item_db.json
 ```
 
-The window's words are read as a command's (the document by position,
-`--content` anywhere); a first word that is no command and has no `--content`
-is refused as an unknown command. The examples name a document
-(`items/items.item_db.json`) that is there once one is saved.
+The window's words are read as a command's (the document by position); a
+first word that is no command and does not end in `.json` is refused as an
+unknown command, and so is anything more.
 
-- **File**: Content root, New database, Open, Save, Save as, Quit. Files are
-  chosen in the system's dialog; "Stop waiting" lets a dialog that never
-  answers go. Every file is under the content root (the folder AssetBuilder's
-  `--content` names): one outside it is refused when it is opened, chosen or
-  saved to. Choosing a content root starts a new database there, the same
-  root or another, as New database does: changes not saved are let go
-  without asking (closing asks).
+- **File**: New database, Open, Save, Save as, Quit. Files are chosen in the
+  system's dialog; "Stop waiting" lets a dialog that never answers go. A file
+  may be anywhere: the editor has no content root. Whether the document and
+  the files it names are the game's content is AssetBuilder's to judge, when
+  it builds or checks them.
 - **Records** (left): each record's id and name; a record whose weapon file is
   not there is marked. Add a record (a plain one, or a copy of the one
   selected), move it up or down, or remove it. Removing asks first: what else
@@ -93,15 +89,17 @@ is refused as an unknown command. The examples name a document
 
 - `id`, `name`, `slots` and `ground_size` are required; the others are not.
   Ids are not empty and appear once.
-- `weapon` is a reference from the document to a file under the content root,
-  read and written by the Engine's content paths
-  (`engine/modules/asset/include/engine/asset/ContentPath.hpp`), as AssetBuilder
-  and the game read them: relative to the document's folder, with `/`; `.` and
-  `..` are taken out; absolute paths, `\`, `:`, control characters, empty
-  names, `..` above the content root and a reference to the content root
-  itself are refused. The editor writes the shortest form (`..` first,
-  then names), so a content root moved with its files still opens. A weapon
-  file that is not there is told, not refused.
+- `weapon` is a path relative to the document's folder, with `/` (Blender's
+  `//`, glTF's URIs): written with the Engine's `RelativeNativePath`
+  (`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`, `..` first,
+  then names), read with `RemoveDotSegments` on `<document>/..`, so a folder
+  moved with its files still opens. The editor refuses only what names no
+  file at all: an absolute path, `..` above the file system's root, and when
+  saving, a weapon with no path from the document's folder (another drive or
+  share). Whether it is a content path under the content root (no `\`, `:`,
+  control characters, `..` above the root) is AssetBuilder's to check, as it
+  reads the document (`Asset::ResolveReferencePath`). A weapon file that is
+  not there is told, not refused.
 - `color` is three numbers from 0 to 1; `ground_size` three finite numbers;
   `stack` a whole number not below 0. `container` may be empty (the item holds
   things, none fit yet).
@@ -114,16 +112,15 @@ is refused as an unknown command. The examples name a document
 
 ```sh
 cd assets/object_fps_pvp
-gyo_item_editor info items/items.item_db.json --content .
-gyo_item_editor roundtrip items/items.item_db.json --content .
-gyo_item_editor set items/items.item_db.json nail_ammo stack 90 --content .
-gyo_item_editor set items/items.item_db.json nail_ammo name '"Nails"' --content .
-gyo_item_editor set items/items.item_db.json nailer_v2 weapon '"weapons/nailer_v2/weapon.json"' --content .
-gyo_item_editor add items/items.item_db.json bolt_ammo --from nail_ammo --content .
-gyo_item_editor remove items/items.item_db.json rifle_ammo --content .
+gyo_item_editor info items/items.item_db.json
+gyo_item_editor roundtrip items/items.item_db.json
+gyo_item_editor set items/items.item_db.json nail_ammo stack 90
+gyo_item_editor set items/items.item_db.json nail_ammo name '"Nails"'
+gyo_item_editor set items/items.item_db.json nailer_v2 weapon '"weapons/nailer_v2/weapon.json"'
+gyo_item_editor add items/items.item_db.json bolt_ammo --from nail_ammo
+gyo_item_editor remove items/items.item_db.json rifle_ammo
 ```
 
-- Every command is given the content root (`--content`); the document is under it.
 - `info` lists the records and the files the document names that are not
   there; `roundtrip` reads the document and writes it again in memory: done
   when the text comes back byte for byte, exit status 4 when it does not.
@@ -131,9 +128,8 @@ gyo_item_editor remove items/items.item_db.json rifle_ammo --content .
 - `set`, `add` and `remove` open the document, make the one change and save
   it. A value is JSON: `90`, `'"Nails"'` (a string in quotes),
   `'[0.2, 0.1, 0.1]'`, `null` to remove a field that is not required. A
-  weapon is a file of this machine under the content root (absolute, or
-  relative to the working folder); the document writes it as a reference from
-  itself.
+  weapon is a file of this machine (absolute, or relative to the working
+  folder); the document writes it relative to its own folder.
 
 Exit status: 0 done, 2 usage, 3 a file could not be read or written, 4 an
 invalid document, value or path, a document `roundtrip` does not write back
