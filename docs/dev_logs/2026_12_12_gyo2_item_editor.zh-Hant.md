@@ -510,4 +510,6 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
   - 單獨重跑仍然逾時。當時負載平均 300～425，其他會話正在建置。
   - 從 `c09307d51` 起 engine 和 OS 的程式都沒改，那時是 311/311。
   - 主會話說過，這兩個在高負載下會逾時。照它的指示記在這裡，交給 L1 判斷（`s16/ctest-after-t3*.log`）。
+- **L1 run 49114278890（`2acb35016`）**：windows-x64、linux-x64、macos-arm64 都成功，`gyo_os_tests` 和 `os.wake_fallback` 也都通過。本機的逾時是負載造成的。
+- **打包 run 49114283833**：toolchain、object_connect、object_fps_pvp 在三個平台都成功，CI validation 也成功。
 
