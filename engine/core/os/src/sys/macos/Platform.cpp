@@ -7,10 +7,14 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
+#include <sys/attr.h>
+#include <sys/syslimits.h>
+#include <unistd.h>
 
 namespace GYO::Engine::OS::Detail {
 namespace {
@@ -33,6 +37,25 @@ public:
     }
 
     bool CaseSensitivePaths() const noexcept override { return false; }
+
+    // getattrlist's ATTR_CMN_NAME without following a link: the name as the
+    // directory stores it (case and Unicode normalization as created).
+    int StoredName(const std::string& path, std::string_view, std::string& stored) const override {
+        struct NameAttributes {
+            std::uint32_t length;
+            attrreference_t name;
+            char bytes[(NAME_MAX + 1) * 3];
+        } __attribute__((aligned(4), packed));
+        attrlist request{};
+        request.bitmapcount = ATTR_BIT_MAP_COUNT;
+        request.commonattr = ATTR_CMN_NAME;
+        NameAttributes answer{};
+        if (::getattrlist(path.c_str(), &request, &answer, sizeof(answer), FSOPT_NOFOLLOW) != 0) return errno;
+        const char* name = reinterpret_cast<const char*>(&answer.name) + answer.name.attr_dataoffset;
+        // attr_length counts the terminating NUL.
+        stored.assign(name, answer.name.attr_length > 0 ? answer.name.attr_length - 1 : 0);
+        return 0;
+    }
 
     Base::Result<std::string, OSError> NativeExecutablePath() const override {
         std::vector<char> buffer(1024);
