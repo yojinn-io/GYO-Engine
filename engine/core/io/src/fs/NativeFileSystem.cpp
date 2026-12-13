@@ -1,6 +1,5 @@
 #include "engine/io/fs/NativeFileSystem.hpp"
 
-#include <cctype>
 #include <cstdint>
 #include <filesystem>
 #include <limits>
@@ -392,11 +391,13 @@ namespace GYO::Engine::IO::FS {
 
     namespace {
 
-        // Whether a reference starts as no relative path does on some platform: '/', '\', or a drive ("C:").
-        bool StartsAbsolute(const std::string_view reference) {
-            if (reference.starts_with('/') || reference.starts_with('\\')) return true;
-            const auto letter = static_cast<unsigned char>(reference.empty() ? 0 : reference.front());
-            return reference.size() >= 2 && std::isalpha(letter) != 0 && letter < 0x80 && reference[1] == ':';
+        // Whether a reference names the same path on every platform: relative everywhere (no '/' or drive, "C:", to
+        // start with) and its names separated by '/' only (a '\' separates names on Windows, is one elsewhere).
+        bool ReadsAnywhere(const std::string_view reference) {
+            if (reference.starts_with('/') || reference.find('\\') != std::string_view::npos) return false;
+            if (reference.size() < 2 || reference[1] != ':') return true;
+            const char letter = reference.front();
+            return !((letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z'));
         }
 
         // The document's folder, as a base for RelativeNativePath and for a reference's '..': "<document>/..".
@@ -408,7 +409,7 @@ namespace GYO::Engine::IO::FS {
         if (utf8Document.empty()) return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: an empty path"));
         auto reference = RelativeNativePath(utf8Target, FolderOf(utf8Document));
         if (!reference) return reference;
-        if (StartsAbsolute(reference.value())) {
+        if (!ReadsAnywhere(reference.value())) {
             return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: the path would not read back as a reference",
                                            reference.value()));
         }
@@ -417,9 +418,10 @@ namespace GYO::Engine::IO::FS {
 
     IOResult<std::string> ResolveNativeReference(const std::string_view utf8Document, const std::string_view reference) {
         if (reference.empty()) return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: an empty reference"));
-        if (StartsAbsolute(reference)) {
+        if (!ReadsAnywhere(reference)) {
             return Base::Err(IOError::Make(IOErrorCode::InvalidPath,
-                                           "NativeFS: a reference is relative to the document's folder",
+                                           "NativeFS: a reference is relative to the document's folder, its names "
+                                           "separated by '/'",
                                            std::string(reference)));
         }
         auto document = AbsoluteNativePath(utf8Document);

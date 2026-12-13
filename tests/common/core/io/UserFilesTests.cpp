@@ -402,7 +402,7 @@ TEST_CASE("ResolveNativeReference refuses what is not relative on some platform 
     const UserTree tree;
     const std::string document = tree.Native("doc/a.json");
     for (const std::string refused : {"", "/x.wav", "\\x.wav", "\\\\server\\share\\x.wav", "//server/share/x.wav",
-                                      "C:/x.wav", "c:x.wav", "Z:"}) {
+                                      "C:/x.wav", "c:x.wav", "Z:", "sub\\x.wav", "..\\..\\x.wav", "a/b\\"}) {
         const auto resolved = FS::ResolveNativeReference(document, refused);
         REQUIRE_MESSAGE(!resolved, refused);
         CHECK(resolved.error().code == IOErrorCode::InvalidPath);
@@ -463,7 +463,8 @@ TEST_CASE("NativeReferenceTo refuses what would not read back") {
         refused.push_back({"Q:/a.wav", "R:/doc/d.json"});                     // another drive
         refused.push_back({"//server/one/a.wav", "//server/two/d.json"});     // another share
     } else {
-        refused.push_back({tree.Native("C:/a.wav"), tree.Native("d.json")}); // a folder named as a drive
+        refused.push_back({tree.Native("C:/a.wav"), tree.Native("d.json")});   // a folder named as a drive
+        refused.push_back({tree.Native("sub\\a.wav"), tree.Native("d.json")}); // a name with '\', a separator on Windows
     }
     for (const auto& [target, document] : refused) {
         const auto reference = FS::NativeReferenceTo(target, document);

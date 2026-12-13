@@ -66,12 +66,13 @@ namespace GYO::Engine::IO::FS {
     /// document at utf8Document writes for the file at utf8Target: the path from the document's folder
     /// (RelativeNativePath), so that ResolveNativeReference(utf8Document, result) names AbsoluteNativePath(utf8Target)
     /// again. InvalidPath as RelativeNativePath (different drives or shares), for an empty document, and when the
-    /// result would not read back as a reference (it starts with a drive: a folder named "C:" on POSIX).
+    /// result would not read back as a reference on every platform (on POSIX: a folder named "C:", a name with '\').
     IOResult<std::string> NativeReferenceTo(std::string_view utf8Target, std::string_view utf8Document);
 
     /// The native path a reference in the document at utf8Document names: the document's folder joined with
-    /// reference, '.' and '..' removed as written (as AbsoluteNativePath). A reference is relative on every platform:
-    /// empty, or starting with '/', '\' or a drive ("C:", "c:x"), is InvalidPath; PathEscapesRoot when its '..' go
+    /// reference, '.' and '..' removed as written (as AbsoluteNativePath). A reference names the same path on every
+    /// platform: empty, starting with '/' or a drive ("C:", "c:x"), or with a '\' anywhere (a separator on Windows, a
+    /// name's character elsewhere), it is InvalidPath on every platform; PathEscapesRoot when its '..' go
     /// above the file system's root (a drive, a share, "/"). Whether it names a file, or content, is not judged.
     IOResult<std::string> ResolveNativeReference(std::string_view utf8Document, std::string_view reference);
 
