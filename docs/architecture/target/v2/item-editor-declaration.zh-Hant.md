@@ -879,7 +879,7 @@ v8-arch-gyo2-item-editor 修訂 4（同一個 PR，#502；在 #501 之後合併�
 - 使用者 12-13 定：兩個工具逐字重複的路徑換算，收進 Engine IO，做成一組公開函式。原話「照建議」，HANDOFF `v8-arch-gyo2-1213-tools-path-helpers-engine-io`。
 - 函式由 T3 在 #501 的修訂 7 寫並加測試。本卡只用，**不另寫**。
 - 主會話對第 18.8 節轉交的 4 件的判定：
-  - (1) 引用是不是絕對路徑，改成和平台無關：以 `/`、`\\`、磁碟代號開頭的，在所有平台上都不合法。這條規則放進 Engine 那組函式。
+  - (1) 引用是不是絕對路徑，改成和平台無關：以 `/`、`\`、磁碟代號開頭的，在所有平台上都不合法。這條規則放進 Engine 那組函式。
   - (2) 有一筆引用壞掉時，整份文件仍要能打開：壞的引用保留原文並標出來。
   - (3) 不做 `HostPath`。
   - (4) 不補副檔名檢查。
@@ -891,7 +891,7 @@ v8-arch-gyo2-item-editor 修訂 4（同一個 PR，#502；在 #501 之後合併�
 | 作者給的檔 → 宿主路徑 | 工具的 `AbsolutePath`（`References.cpp`） | Engine IO 的函式。`References.hpp/.cpp` 刪掉 |
 | 文件的資料夾、讀引用 | 工具的 `FolderOf`、`ResolvedWeapons` 裡的 `IsAbsolutePath`＋`RemoveDotSegments` | Engine IO 的函式。絕對路徑的判斷和平台無關（照 (1)） |
 | 寫引用 | `RelativeNativePath(武器, FolderOf(文件))` | Engine IO 那組函式裡寫的方向；照 T3 修訂 7 的簽名 |
-| 壞的引用（絕對、`\\` 或磁碟代號開頭、超過根） | 整份文件 `InvalidReference`，打不開 | **文件照開**。那筆的 `weapon` **保留原文**，列在「壞的引用」清單：紀錄 id、原文、原因，和 `MissingFiles` 並列。視窗標出來，`info` 列出來。寫中間文件時原文照寫，`roundtrip` 照樣逐位元組相同。作者用 `item.set` 換掉（或設 `null`）之後，就從清單拿掉 |
+| 壞的引用（絕對、`\` 或磁碟代號開頭、超過根） | 整份文件 `InvalidReference`，打不開 | **文件照開**。那筆的 `weapon` **保留原文**，列在「壞的引用」清單：紀錄 id、原文、原因，和 `MissingFiles` 並列。視窗標出來，`info` 列出來。寫中間文件時原文照寫，`roundtrip` 照樣逐位元組相同。作者用 `item.set` 換掉（或設 `null`）之後，就從清單拿掉 |
 | `item.save` 的副檔名、`HostPath` | 沒有 | 照舊沒有（(3)、(4)） |
 
 - **壞的引用怎麼存**：照 T3 修訂 7 對 model_viewer 的做法對齊（同一個概念、同一種標法）。T3 推出後，對到這裡；兩邊對不上時停下回報。
