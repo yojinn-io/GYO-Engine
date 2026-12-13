@@ -223,3 +223,7 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
   - 不改（9）Linux 照字面：主會話的指示「Linux 照字面」（子宣告第 1 節）。ext4 casefold 等卷上查不到拼法差，記在這裡。
   - 不改（11）用 Engine 的 `AssetLoaderRegistry` 取代型別分派：它是 store 的註冊介面，沒有「不經 store 讀一段位元組」的函式；工具這邊只是 Engine loader 的對照表。
   - 突變：加 `tools-ab-refs-made-id-twice`、`tools-ab-refs-kept-sought-in-inbox`、`tools-ab-case-outputs-unchecked`（darwin）；改寫造成 `find` 失效的 5 個改 `find`；2 個的 `expect` 改指真正抓到它的斷言。相關 22／22 killed（`mutations-review-fixes.log` 19 個＋`mutations-review-fixes-rerun.log` 3 個），os 的 5 個重跑 5／5（`mutations-review-fixes-os.log`）。Windows 萬用字元與 macOS 界限檢查沒有加突變：前者本機跑不到，後者正常的回答走不到。
+- S6 驗證（HEAD `4438bfa21`）：
+  - 本機全量 `cmake --preset test`、`ctest --preset test -L "cpu|shader"`：328／328，建置 0 個警告（`case-voxel/ctest.log`、`build.log`）。第一次全量跑到一半時，我在同一個建置目錄重建了修正後的測試，那一次停掉作廢，修正後重跑。
+  - L1 第二次（[run 49078623632](https://github.com/yojinn-io/GYO-Engine/actions/runs/49078623632)）三平台全過；第一次（49077397448，`2c23b4d6e`）被新的 dispatch 取消。Windows 的 `tests.xml`：`gyo_os_tests` 92 案例、`gyo_asset_builder_tests` 65 案例、`gyo_voxel_map_editor_tests` 105 案例全過；Windows 卷不分大小寫，所以 `CaseMismatch` 那幾個案例在那裡實際比到。
+  - Linux 相關突變（D184，`plan --scope changed-files`，`9e4e36e96..4438bfa21`，主會話排主機；包裝程式 `limited_container_run_8x16.py`，3 段各 2 CPU／4 GiB、`--network none`）：選出 102 條，Linux 上跑 60 條，`collect` 判 **VALID**，**60／60 killed**（os 27、asset_builder 23、voxel_map_editor 10），survived、wrong_failure、stale 都是 0；42 條是 darwin／Windows 專屬而 skipped（darwin 的在本機跑過）。跑完 `clean`，以 label 確認容器與 volume 都沒有殘留；主機上別的容器沒有碰（`case-voxel/linux/`）。
