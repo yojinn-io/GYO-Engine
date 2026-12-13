@@ -880,7 +880,7 @@ struct PlayedMatch {
         body.yaw = yaw;
         PW::PlayerCombat combat;
         combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
-        PW::PutPlayer(World(), id, {.body = body, .combat = combat, .user = id});  // its own user; its hand: Equip
+        PW::PutPlayer(World(), id, {.body = body, .combat = combat, .user = id, .active = {}});  // its hand: Equip
         Equip(World(), id, nextItem, list);
         return id;
     }
