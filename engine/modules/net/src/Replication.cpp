@@ -2291,6 +2291,11 @@ SystemResult SyncClock(Kernel::ExclusiveWorld<Kernel::Writes<WorldTime::Tick, Wo
         sync.synced = false;
         sync.consecutive = 0;
         sync.haveOffset = false;
+    } else if (client->Transport()->RttSamples() < sync.settings.handshakeSamples) {
+        // No estimate before the handshake's RTT samples: one made without the RTT is short by half of it, and the
+        // inputs sent on it come late.
+        sync.synced = false;
+        sync.consecutive = 0;
     } else {
         const Connection& connection = *client->Transport();
         const auto step = static_cast<double>(
@@ -2298,6 +2303,10 @@ SystemResult SyncClock(Kernel::ExclusiveWorld<Kernel::Writes<WorldTime::Tick, Wo
         const auto overstep = static_cast<double>(
             world.Read<WorldTime::FixedTime>([](const WorldTime::FixedTime& t) { return t.accumulator.Overstep(); })->value_or(0));
         const auto tick = static_cast<double>(world.Read<WorldTime::Tick>([](const WorldTime::Tick& t) { return t.value; })->value_or(0));
+        // The frame's time not taken by a fixed step (RunFixedSteps did not run: the World is generating, or a
+        // condition of its own held it; the next AdvanceTime discards it, NotDriven).
+        const bool driven =
+            world.Read<WorldTime::FixedTime>([](const WorldTime::FixedTime& t) { return t.pending; })->value_or(0) == 0;
         const NetTime now = service->Now();
         std::uint32_t base = 0;
         NetTime at{0};
@@ -2329,7 +2338,11 @@ SystemResult SyncClock(Kernel::ExclusiveWorld<Kernel::Writes<WorldTime::Tick, Wo
         sync.remoteTick = remote;
         sync.rttTicks = rtt / step;
         sync.jitterTicks = jitter / step;
-        if (!sync.synced || std::abs(error) > sync.settings.snapTicks) {
+        if (!driven) {
+            // A Tick that does not follow the time is not in sync: the first frame that steps again jumps.
+            sync.synced = false;
+            sync.consecutive = 0;
+        } else if (!sync.synced || std::abs(error) > sync.settings.snapTicks) {
             const auto k = static_cast<std::int64_t>(std::llround(error));
             if (k != 0) WorldTime::JumpFixedSteps(world, k);
             sync.synced = true;

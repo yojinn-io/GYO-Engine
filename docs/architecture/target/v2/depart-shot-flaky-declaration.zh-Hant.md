@@ -3,6 +3,8 @@
 批次代號：`v8-arch-gyo2-depart-shot-flaky`（上段：回歸／偶發缺陷；碰 net 的 clock sync＝時序）。
 證據：主 checkout `build/evidence/v8-arch-gyo2-depart-shot-flaky/`（診斷碼 `diag.patch` 沒有進 repo）。
 
+**核准（2026-12-13）**：主會話把「核准 A＋B（推薦），還是只核准 A」交給使用者，使用者回「照建議」→ A＋B 都核准，範圍＝本宣告（`8faac1df2`），停止條件照第 5 節（主會話 HANDOFF `v8-arch-gyo2-1213-depart-shot-fix-ab`）。
+
 ## 1. 重現方法與基準失敗率
 
 - 對象：`object_fps_pvp.client` 的 `client: departure cutscene: multiplayer: seen late …`（`ClientTests.cpp:7672`），單一 test case 重複執行（`repeat.py`，每次逾時 300 s）。

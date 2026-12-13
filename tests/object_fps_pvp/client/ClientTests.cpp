@@ -1466,6 +1466,40 @@ TEST_CASE("client: the loading screen waits for the Sim World's walls, not only 
     CHECK(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).ready; }));
 }
 
+// A Client whose Sim World still builds its walls (its fixed steps do not run) while its clock syncs, over a link of
+// eight frames each way: the walls come when it is 8 to 9.5 ticks behind the sync's target (under the snap margin;
+// a clock sync that kept syncing while the World did not step left it there to catch up at 1.05), or after 150
+// frames. E pressed as soon as the game shows must still reach the Match (the inputs it sends are not late).
+TEST_CASE("client: walls built while the clock syncs, latency eight frames: E pressed as the game shows reaches the Match") {
+    HeldJobs jobs;
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 8, {}, &jobs);
+    const auto behind = [&] {
+        const auto* clock = setup.Sim().Resource<N::ClockSync>();
+        return clock != nullptr && clock->lastError >= 8.0 && clock->lastError <= 9.5;
+    };
+    for (int i = 0; i < 150 && !behind(); ++i) setup.Frame();
+    REQUIRE(setup.client->Generating("Sim"));
+    REQUIRE(FramesUntil(setup, [&] {
+        while (jobs.RunOne()) {
+        }
+        return !setup.client->Generating("Sim") && !setup.client->Generating("Frame");
+    }));
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    std::set<std::uint64_t> pressedAt;
+    setup.afterMatchFrame = [&] {
+        const PW::PlayerInput* input = GameWorld(*setup.match).Get<PW::PlayerInput>(own);
+        if (input != nullptr && input->Pressed(PW::kPressInteract)) pressedAt.insert(TickOf(GameWorld(*setup.match)));
+    };
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    setup.Frames(40);
+    setup.afterMatchFrame = nullptr;
+    CHECK_MESSAGE(pressedAt.size() == 1, "[pvp-interact-after-walls] E pressed as the game shows is a press at the Match: " << pressedAt.size());
+}
+
 // The Match plays another arena than the one the Client starts with (a Match reached by its address): a World plays one
 // arena, so the game is built again on the Match's (big-map declaration 15.3).
 TEST_CASE("client: a game whose Match plays another arena is built again on it") {

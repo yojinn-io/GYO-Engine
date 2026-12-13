@@ -1334,7 +1334,13 @@ template <class T>
 //   |error| > 10: JumpFixedSteps(round(error)) (also the first sync after connecting);
 //   |error| > 1 three times in a row with one sign: speed 1.05 (behind) or 1 / 1.05 (ahead);
 //   |error| <= 1: speed 1.
+// Nothing is estimated before the connection has handshakeSamples RTT samples (lightyear's handshake_pings,
+// sync.rs:85). A frame whose time no fixed step took (the World generating, or its own fixed-step condition) leaves
+// the sync (synced false, Tick not moved); the first frame that steps again jumps to the target, as the first sync
+// does. lightyear has no World that stops stepping while connected: this is GYO's own.
 struct ClockSyncSettings final {
+    // The RTT samples the connection has before the first estimate.
+    std::uint8_t handshakeSamples = 3;
     double snapTicks = 10.0;
     double deadbandTicks = 1.0;
     std::uint8_t consecutive = 3;

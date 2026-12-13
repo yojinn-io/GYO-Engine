@@ -632,11 +632,39 @@
     "net-module-declaration 18"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (!sync.synced || std::abs(error) > sync.settings.snapTicks) {",
-   "replace": "        if (false) {",
+   "find": "        } else if (!sync.synced || std::abs(error) > sync.settings.snapTicks) {",
+   "replace": "        } else if (false) {",
    "target": "gyo_net_tests",
    "cases": "clock: a client at tick 0*",
    "expect": "the\\ first\\ sync\\ after\\ connecting\\ jumps\\ to\\ the\\ target"
+  },
+  {
+   "id": "nt-clock-sync-while-not-driven",
+   "what": "the clock sync goes on while the World's fixed steps do not run (generating, or its own condition): it stays in sync and does not jump when they run again, so the client catches up a few ticks at 1.05 and its inputs come late. Only it catches the NotDriven check (v8-arch-gyo2-depart-shot-flaky A)",
+   "guards": [
+    "net-module-declaration D-9",
+    "depart-shot-flaky-declaration A"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (!driven) {",
+   "replace": "        if (false) {",
+   "target": "gyo_net_tests",
+   "cases": "clock: a client whose fixed steps stopped*",
+   "expect": "a\\ World\\ that\\ does\\ not\\ step\\ is\\ not\\ in\\ sync"
+  },
+  {
+   "id": "nt-clock-no-handshake",
+   "what": "the clock sync estimates and jumps before the connection has its RTT samples: the first remote estimate is short by half the RTT. Only it catches the handshake (lightyear handshake_pings; v8-arch-gyo2-depart-shot-flaky B)",
+   "guards": [
+    "net-module-declaration D-9",
+    "depart-shot-flaky-declaration B"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    } else if (client->Transport()->RttSamples() < sync.settings.handshakeSamples) {",
+   "replace": "    } else if (false) {",
+   "target": "gyo_net_tests",
+   "cases": "clock: the first sync waits for the RTT*",
+   "expect": "the\\ first\\ sync\\ knows\\ the\\ RTT"
   },
   {
    "id": "nt-clock-speed-reversed",
