@@ -4,9 +4,8 @@
 
 #include "FileAccess.hpp"
 
+#include "engine/base/Error.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
-#include "engine/io/path/PathUtils.hpp"
-#include "engine/os/Files.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -31,34 +30,10 @@ Error NoFile() {
     return Error::Make(ErrorCode::InvalidDocument, "the database has no file yet", "save it to a path");
 }
 
-// The document's folder as engine/io takes it: "<document>/..", so a document at a root ("/x", "C:/x") has the root
-// for its folder on both sides, read and written.
-std::string FolderOf(const std::string& documentFile) { return documentFile + "/.."; }
-
-// The records with each weapon (the one field that names a file) read from the reference a document in folder holds:
-// joined to the folder, '.' and '..' removed as written. InvalidReference, named by its record, for a reference that is
-// absolute or climbs above the file system's root. Whether it names a content file is AssetBuilder's to judge.
-Result<std::vector<ItemFields>> ResolvedWeapons(std::vector<ItemFields> items, const std::string& folder) {
-    for (ItemFields& fields : items) {
-        if (!fields.weapon) continue;
-        const auto refuse = [&](const char* message) {
-            return Base::Err(Error::Make(ErrorCode::InvalidReference, message, fields.id + ".weapon: " + *fields.weapon));
-        };
-        if (GYO::Engine::OS::Files::IsAbsolutePath(*fields.weapon)) {
-            return refuse("a reference is relative to the document's folder");
-        }
-        bool aboveRoot = false;
-        std::string held = IO::Path::RemoveDotSegments(folder + "/" + *fields.weapon, aboveRoot);
-        if (aboveRoot) return refuse("a reference above the file system's root");
-        fields.weapon = std::move(held);
-    }
-    return items;
-}
-
-// The reference a document in folder writes for a weapon (RelativeNativePath). InvalidReference, its detail starting
-// with where, when there is no relative path to it (another drive or share).
-Result<std::string> ReferenceFrom(const std::string& folder, const std::string& weapon, const std::string& where) {
-    auto reference = IO::FS::RelativeNativePath(weapon, folder);
+// The reference a document at documentFile writes for a weapon (NativeReferenceTo). InvalidReference, its detail
+// starting with where, when there is none (another drive or share).
+Result<std::string> ReferenceFrom(const std::string& documentFile, const std::string& weapon, const std::string& where) {
+    auto reference = IO::FS::NativeReferenceTo(weapon, documentFile);
     if (!reference) {
         return Base::Err(Error::Make(ErrorCode::InvalidReference, "no path from the document's folder",
                                      where + Base::CauseDetail(reference.error(), weapon)));
@@ -71,28 +46,41 @@ Result<std::string> ReferenceFrom(const std::string& folder, const std::string& 
 Result<ItemDatabase> ItemDatabase::Open(std::string file) {
     ItemDatabase database;
     database.file_ = std::move(file);
-    const auto placed = [&](Error error) {
-        error.detail = database.file_ + ": " + error.detail;
-        return Base::Err(std::move(error));
-    };
     auto stamp = detail::StampOf(database.file_);
     if (!stamp) return Base::Err(std::move(stamp).error());
     auto text = detail::ReadText(database.file_);
     if (!text) return Base::Err(std::move(text).error());
     auto items = ParseItemDocument(*text);
-    if (!items) return placed(std::move(items).error());
-    auto held = ResolvedWeapons(std::move(items).value(), FolderOf(database.file_));
-    if (!held) return placed(std::move(held).error());
+    if (!items) {
+        Error error = std::move(items).error();
+        error.detail = database.file_ + ": " + error.detail;
+        return Base::Err(std::move(error));
+    }
+    // Each weapon (the one field that names a file) read from the reference the document holds. One that names no
+    // file (its form, or '..' above the root) is kept as written and told: the document opens, so it can be put right.
+    State opened{.records = std::move(items).value()};
+    for (ItemFields& fields : opened.records) {
+        if (!fields.weapon) continue;
+        auto held = IO::FS::ResolveNativeReference(database.file_, *fields.weapon);
+        if (!held) {
+            opened.broken.emplace(fields.id, Base::Describe(held.error()));
+            continue;
+        }
+        fields.weapon = std::move(held).value();
+    }
     database.stamp_ = *stamp;
-    database.saved_ = *held;
-    database.states_ = {std::move(held).value()};
+    database.saved_ = opened;
+    database.states_ = {std::move(opened)};
     database.Refresh();
     return database;
 }
 
-Result<std::string> ItemDatabase::WeaponReference(const std::string& weapon) const {
-    if (file_.empty()) return weapon;
-    return ReferenceFrom(FolderOf(file_), weapon, "");
+Result<std::string> ItemDatabase::WeaponReference(const std::string_view id) const {
+    const ItemFields* fields = Find(id);
+    if (fields == nullptr) return Base::Err(NoItem(id));
+    if (!fields->weapon) return std::string();
+    if (file_.empty() || states_[done_].broken.contains(fields->id)) return *fields->weapon;
+    return ReferenceFrom(file_, *fields->weapon, "");
 }
 
 Result<std::string> ItemDatabase::Text() const {
@@ -101,11 +89,11 @@ Result<std::string> ItemDatabase::Text() const {
 }
 
 Result<std::string> ItemDatabase::TextAt(const std::string& documentFile) const {
-    const std::string folder = FolderOf(documentFile);
     Records references = Now();
     for (ItemFields& fields : references) {
-        if (!fields.weapon) continue;
-        auto reference = ReferenceFrom(folder, *fields.weapon, fields.id + ".weapon: ");
+        // A broken reference is written back as it was read.
+        if (!fields.weapon || states_[done_].broken.contains(fields.id)) continue;
+        auto reference = ReferenceFrom(documentFile, *fields.weapon, fields.id + ".weapon: ");
         if (!reference) return Base::Err(std::move(reference).error());
         fields.weapon = std::move(reference).value();
     }
@@ -118,26 +106,35 @@ const ItemFields* ItemDatabase::Find(const std::string_view id) const noexcept {
     return found == items.end() ? nullptr : &*found;
 }
 
-void ItemDatabase::Step(Records records) {
+void ItemDatabase::Step(State state) {
     states_.resize(done_ + 1);
-    states_.push_back(std::move(records));
+    states_.push_back(std::move(state));
     ++done_;
     Refresh();
 }
 
 void ItemDatabase::Refresh() {
     missing_.clear();
-    for (const ItemFields& fields : Now()) {
+    broken_.clear();
+    const State& now = states_[done_];
+    for (const ItemFields& fields : now.records) {
         if (!fields.weapon) continue;
+        if (const auto broken = now.broken.find(fields.id); broken != now.broken.end()) {
+            broken_.push_back(BrokenReference{fields.id, *fields.weapon, broken->second});
+            continue;
+        }
         const auto there = detail::Exists(*fields.weapon);
         if (!there || !*there) missing_.push_back(MissingFile{fields.id, *fields.weapon});
     }
 }
 
-Result<bool> ItemDatabase::SetFields(const std::size_t index, ItemFields fields) {
-    if (fields == Now()[index]) return false;
-    Records next = Now();
-    next[index] = std::move(fields);
+Result<bool> ItemDatabase::SetFields(const std::size_t index, ItemFields fields, const bool weaponSet) {
+    State next = states_[done_];
+    // A weapon set is a file of this machine, even one whose host path is the text of the broken reference it replaces
+    // ("/x/w.json" read, then that file chosen): the reference is no longer the one read.
+    const bool repaired = weaponSet && next.broken.erase(fields.id) > 0;
+    if (!repaired && fields == Now()[index]) return false;
+    next.records[index] = std::move(fields);
     Step(std::move(next));
     return true;
 }
@@ -149,7 +146,7 @@ Result<bool> ItemDatabase::Set(const std::string_view id, const std::string_view
     if (info == nullptr) return Base::Err(NoField(field));
     ItemFields after = *current;
     if (auto set = SetField(after, info->field, value); !set) return Base::Err(std::move(set).error());
-    return SetFields(static_cast<std::size_t>(current - Now().data()), std::move(after));
+    return SetFields(static_cast<std::size_t>(current - Now().data()), std::move(after), info->field == Field::Weapon);
 }
 
 template <class Change>
@@ -198,8 +195,14 @@ Result<void> ItemDatabase::AddItem(const std::string_view id, const std::optiona
         fields.groundSize = Triple{0.2, 0.2, 0.2};
     }
     fields.id = std::string(id);
-    Records next = Now();
-    next.push_back(std::move(fields));
+    State next = states_[done_];
+    // A copy of a record whose reference is broken holds it as written too.
+    if (from) {
+        if (const auto broken = next.broken.find(*from); broken != next.broken.end()) {
+            next.broken.emplace(fields.id, broken->second);
+        }
+    }
+    next.records.push_back(std::move(fields));
     Step(std::move(next));
     return {};
 }
@@ -207,8 +210,9 @@ Result<void> ItemDatabase::AddItem(const std::string_view id, const std::optiona
 Result<void> ItemDatabase::RemoveItem(const std::string_view id) {
     const ItemFields* fields = Find(id);
     if (fields == nullptr) return Base::Err(NoItem(id));
-    Records next = Now();
-    next.erase(next.begin() + (fields - Now().data()));
+    State next = states_[done_];
+    next.broken.erase(fields->id);
+    next.records.erase(next.records.begin() + (fields - Now().data()));
     Step(std::move(next));
     return {};
 }
@@ -219,10 +223,10 @@ Result<bool> ItemDatabase::MoveItem(const std::string_view id, const std::size_t
     if (index >= Now().size()) return Base::Err(Error::Make(ErrorCode::InvalidValue, "the index is out of the records", std::string(id)));
     const auto from = static_cast<std::size_t>(fields - Now().data());
     if (from == index) return false;
-    Records next = Now();
-    ItemFields moved = std::move(next[from]);
-    next.erase(next.begin() + static_cast<std::ptrdiff_t>(from));
-    next.insert(next.begin() + static_cast<std::ptrdiff_t>(index), std::move(moved));
+    State next = states_[done_];
+    ItemFields moved = std::move(next.records[from]);
+    next.records.erase(next.records.begin() + static_cast<std::ptrdiff_t>(from));
+    next.records.insert(next.records.begin() + static_cast<std::ptrdiff_t>(index), std::move(moved));
     Step(std::move(next));
     return true;
 }
@@ -242,7 +246,7 @@ bool ItemDatabase::Redo() {
 }
 
 bool ItemDatabase::Unsaved() const noexcept {
-    return Now() != saved_;
+    return states_[done_] != saved_;
 }
 
 Result<void> ItemDatabase::Save() {
@@ -268,7 +272,7 @@ Result<void> ItemDatabase::Write(const std::string& file) {
     if (auto written = detail::WriteTextReplacing(file, *text); !written) return Base::Err(std::move(written).error());
     // The file is written: it is the database's file from here, whether its stamp reads or not.
     file_ = file;
-    saved_ = Now();
+    saved_ = states_[done_];
     auto stamp = detail::StampOf(file);
     if (!stamp) return Base::Err(std::move(stamp).error());
     stamp_ = *stamp;

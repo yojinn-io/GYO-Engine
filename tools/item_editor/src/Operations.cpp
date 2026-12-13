@@ -1,12 +1,12 @@
 #include "item_editor/Operations.hpp"
 
 #include "item_editor/ItemDocument.hpp"
-#include "item_editor/References.hpp"
 
 #include "FileAccess.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/base/Error.hpp"
+#include "engine/io/fs/NativeFileSystem.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/shell/ObjectText.hpp"
@@ -47,6 +47,8 @@ std::string Describe(const ItemDatabase& database) {
     if (database.Unsaved()) text += ", unsaved";
     const std::size_t missing = database.MissingFiles().size();
     if (missing > 0) text += ", " + std::to_string(missing) + " files not found";
+    const std::size_t broken = database.BrokenReferences().size();
+    if (broken > 0) text += ", " + std::to_string(broken) + " broken references";
     return text;
 }
 
@@ -88,6 +90,16 @@ Result<Json::Document> ValueOf(const Shell::Arguments& arguments, const std::str
     return std::move(document).value();
 }
 
+// A file the author gives, as the database names it: its host path (engine/io's AbsoluteNativePath), so one file is one
+// path however it was named. InvalidReference for what is not a path.
+Result<std::string> HostPath(const std::string_view file) {
+    auto path = GYO::Engine::IO::FS::AbsoluteNativePath(file);
+    if (!path) {
+        return Base::Err(Error::Make(ErrorCode::InvalidReference, "not a path", Base::CauseDetail(path.error(), file)));
+    }
+    return std::move(path).value();
+}
+
 std::size_t IndexOf(const Shell::Arguments& arguments, const std::string_view name) {
     return static_cast<std::size_t>(arguments.Integer(name));
 }
@@ -106,6 +118,9 @@ std::string Listing(const ItemDatabase& database) {
     std::string text;
     for (const ItemFields& fields : database.Items()) text += "  " + fields.id + "  " + fields.name + "\n";
     for (const MissingFile& file : database.MissingFiles()) text += "  not found: " + file.id + ": " + file.path + "\n";
+    for (const BrokenReference& broken : database.BrokenReferences()) {
+        text += "  broken reference: " + broken.id + ": " + broken.reference + " (" + broken.reason + ")\n";
+    }
     return text;
 }
 
@@ -125,6 +140,19 @@ void WriteListing(Json::Writer& writer, const ItemDatabase& database) {
         writer.EndObject();
     }
     writer.EndArray();
+    writer.Key("broken_references");
+    writer.BeginArray();
+    for (const BrokenReference& broken : database.BrokenReferences()) {
+        writer.BeginObject();
+        writer.Key("id");
+        writer.String(broken.id);
+        writer.Key("reference");
+        writer.String(broken.reference);
+        writer.Key("reason");
+        writer.String(broken.reason);
+        writer.EndObject();
+    }
+    writer.EndArray();
 }
 
 // A record as text: each field that it has, one a line.
@@ -137,7 +165,7 @@ std::string RecordText(const ItemFields& fields) {
     return text;
 }
 
-// The value of a field as the database holds it: a weapon, given as a file of this machine, as its AbsolutePath;
+// The value of a field as the database holds it: a weapon, given as a file of this machine, as its HostPath;
 // anything else as given (SetField judges it).
 Result<Json::Document> HeldValue(const Shell::Arguments& arguments) {
     auto value = ValueOf(arguments, key::kValue);
@@ -145,7 +173,7 @@ Result<Json::Document> HeldValue(const Shell::Arguments& arguments) {
     const FieldInfo* info = FindField(arguments.String(key::kField));
     const auto file = value->Root().AsString();
     if (info == nullptr || info->field != Field::Weapon || !file) return value;
-    auto path = AbsolutePath(*file);
+    auto path = HostPath(*file);
     if (!path) return Base::Err(std::move(path).error());
     std::string text;
     Json::Writer writer(text);
@@ -160,7 +188,7 @@ Result<Json::Document> HeldValue(const Shell::Arguments& arguments) {
 // ---- on files
 
 Result<ItemDatabase> OpenFile(const Shell::Arguments& arguments) {
-    auto file = AbsolutePath(arguments.String(key::kDocument));
+    auto file = HostPath(arguments.String(key::kDocument));
     if (!file) return Base::Err(std::move(file).error());
     return ItemDatabase::Open(std::move(file).value());
 }
@@ -230,7 +258,7 @@ Reply FileRemove(ItemDatabase&, const Shell::Arguments& arguments) {
 // ---- on the database
 
 Reply Open(ItemDatabase& database, const Shell::Arguments& arguments) {
-    auto file = AbsolutePath(arguments.String(key::kPath));
+    auto file = HostPath(arguments.String(key::kPath));
     if (!file) return Base::Err(std::move(file).error());
     auto opened = ItemDatabase::Open(std::move(file).value());
     if (!opened) return Base::Err(std::move(opened).error());
@@ -246,7 +274,7 @@ Reply New(ItemDatabase& database, const Shell::Arguments&) {
 Reply Save(ItemDatabase& database, const Shell::Arguments& arguments) {
     std::optional<Result<std::string>> file;
     if (arguments.Has(key::kPath)) {
-        file = AbsolutePath(arguments.String(key::kPath));
+        file = HostPath(arguments.String(key::kPath));
         if (!*file) return Base::Err(std::move(*file).error());
     }
     auto saved = file ? database.SaveAs(**file) : database.Save();

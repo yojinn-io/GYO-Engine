@@ -36,7 +36,7 @@ unknown command, and so is anything more.
   the files it names are the game's content is AssetBuilder's to judge, when
   it builds or checks them.
 - **Records** (left): each record's id and name; a record whose weapon file is
-  not there is marked. Add a record (a plain one, or a copy of the one
+  not there, or whose weapon reference names no file, is marked. Add a record (a plain one, or a copy of the one
   selected), move it up or down, or remove it. Removing asks first: what else
   names its id is not changed, and making the game's data without it is where
   that shows.
@@ -90,16 +90,22 @@ unknown command, and so is anything more.
 - `id`, `name`, `slots` and `ground_size` are required; the others are not.
   Ids are not empty and appear once.
 - `weapon` is a path relative to the document's folder, with `/` (Blender's
-  `//`, glTF's URIs): written with the Engine's `RelativeNativePath`
-  (`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`, `..` first,
-  then names), read with `RemoveDotSegments` on `<document>/..`, so a folder
-  moved with its files still opens. The editor refuses only what is no path
-  relative to the document's folder: an absolute reference, `..` above the
-  file system's root, and when saving, a weapon with no path from the
-  document's folder (another drive or share; the window marks it). Whether it is a content path under the content root (no `\`, `:`,
-  control characters, `..` above the root) is AssetBuilder's to check, as it
-  reads the document (`Asset::ResolveReferencePath`). A weapon file that is
-  not there is told, not refused.
+  `//`, glTF's URIs): written with the Engine's `NativeReferenceTo` and read
+  with `ResolveNativeReference`
+  (`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`; `..` first,
+  then names), so a folder moved with its files still opens.
+- A reference that names no file (empty, starting with `/`, `\` or a drive
+  on any platform, or `..` above the file system's root) does not stop the
+  document from opening: it is kept as written, told (the window marks it,
+  `info` lists it with why), and written back as it was, until the weapon is
+  set anew. A document that is not JSON, or a field of the wrong form, is
+  still refused.
+- Saving is refused only for a weapon with no path from the document's
+  folder (another drive or share; the window marks it). Whether a reference
+  is a content path under the content root (no `\`, `:`, control
+  characters, `..` above the root) is AssetBuilder's to check, as it reads
+  the document (`Asset::ResolveReferencePath`). A weapon file that is not
+  there is told, not refused.
 - `color` is three numbers from 0 to 1; `ground_size` three finite numbers;
   `stack` a whole number not below 0. `container` may be empty (the item holds
   things, none fit yet).

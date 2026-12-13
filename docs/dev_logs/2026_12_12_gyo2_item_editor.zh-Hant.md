@@ -442,3 +442,40 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - #514（container_run 的資源參數）、#513、#511 已合進 gyo2，下次 merge 時一起帶進來。
 - Linux 用 `start` 的參數跑，資源上限是 seed 4 CPU／8 GiB、3 段、每段 2 CPU／4 GiB。
 
+## S13～S15：路徑換算交給 Engine IO，壞的引用照開（2026-12-13）
+
+- **merge**：T3 的 `65c4e5fda`（Engine IO 的三個函式），以及 origin/gyo2（#511、#513、#514）。沒有衝突。
+- **S13：路徑換算交給 Engine IO**
+  - 刪掉 `References.hpp/.cpp`。
+  - 作者給的檔案經 `AbsoluteNativePath`，在 Operations 裡叫 `HostPath`，失敗回 InvalidReference。
+  - 讀 weapon 用 `ResolveNativeReference(文件, 引用)`，寫 weapon 用 `NativeReferenceTo(目標, 文件)`。
+  - 工具裡的 `FolderOf` 和 `IsAbsolutePath` 都拿掉了。
+- **S14：壞的引用照開（IE-8）**
+  - 每一步的狀態改成 `State{records, broken}`，`broken` 記紀錄 id 和原因，跟著 undo 走。
+  - `BrokenReferences()` 列出壞引用（id、原文、原因）。`MissingFiles` 不列壞引用。
+  - 存檔照原文寫回。`WeaponReference` 改成收紀錄 id。
+  - `item.set` 設過 weapon 就清掉標記，新值和原文同一字串也算（宣告 19.6）。
+  - 複製紀錄時帶走標記，刪除紀錄時拿掉。
+  - 視窗：紀錄列表標「(broken reference)」，Weapon 欄紅字顯示原因，對話框不從壞路徑開始。
+  - `info`：文字列出「broken reference」，資料加 `broken_references` 陣列。
+  - 格式錯誤照舊讓開檔失敗。
+- **S15：測試與突變**
+  - 讀引用的測試改寫。新增一個 IE-8 測試：絕對路徑、`C:/`、超過根；寫回；undo；複製；刪除；選回同一字串。
+  - `info` 的測試補上壞引用。
+  - 拿掉 `AbsolutePath` 的測試，那部分由 Engine 自己測。
+  - 突變 18 → 20：
+    - 拿掉 absolute-reference-taken、above-root-taken、item-ref-given-not-absolute；
+    - 改 read-from-cwd 的 find、cases、expect；
+    - 新增 broken-refuses-open、broken-written-relative、broken-kept-after-set、broken-not-undone、broken-repaired-only-if-changed。
+- **本機驗證**
+  - item_editor 三項測試都過。
+  - 突變 20/20 killed：`s15/mutations.log` 19/20 之後，修正 read-from-cwd 的 cases 和 expect，單獨重跑記在 `s15/mutations-read-from-cwd.log`。
+  - 完整 `ctest -L "cpu|shader"`：311/311 通過（`s15/ctest.log`），沒有碰到主會話提過的負載逾時。
+- **途中的狀況**
+  - 第一次背景跑突變時，我中途改了 `ItemDatabase.cpp`，只好中止。
+  - 中止後 `Operations.cpp` 留下一個突變（`if (false) {`），已改回原行，並逐條核對每條突變的 find 都只出現一次。
+  - 之後的突變都在原始碼不動的情況下跑完。
+- **規則對照**
+  - 「突變執行中不動原始碼」沒有寫成規則，這次是我自己抓到的。
+  - 原因是 runner 會原地改檔再還原；被中止時，就會留下突變。
+

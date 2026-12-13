@@ -10,7 +10,6 @@ add_library(gyo_item_editor_core STATIC
     src/ItemDocument.cpp
     src/ItemRecord.cpp
     src/Operations.cpp
-    src/References.cpp
 )
 target_include_directories(gyo_item_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_item_editor_core PUBLIC cxx_std_20)

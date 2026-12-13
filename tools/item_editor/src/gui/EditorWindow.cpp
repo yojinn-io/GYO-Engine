@@ -241,7 +241,7 @@ private:
         // Where the dialog opens: a weapon's, at the weapon chosen before, else in the document's folder; the document's,
         // at its file (with neither, where the system chooses).
         const ItemFields* item = purpose == DialogPurpose::Weapon ? s_.database.Find(s_.weaponFor) : nullptr;
-        if (item != nullptr && item->weapon) {
+        if (item != nullptr && item->weapon && Broken(item->id) == nullptr) {
             request.defaultLocation = *item->weapon;
         } else if (purpose == DialogPurpose::Weapon) {
             request.defaultLocation = GYO::Engine::IO::Path::Parent(s_.database.File());
@@ -296,6 +296,13 @@ private:
         return std::any_of(missing.begin(), missing.end(), [&](const MissingFile& file) { return file.id == id; });
     }
 
+    // The record's weapon reference when it names no file, else none.
+    const BrokenReference* Broken(const std::string_view id) const {
+        const std::vector<BrokenReference>& broken = s_.database.BrokenReferences();
+        const auto found = std::find_if(broken.begin(), broken.end(), [&](const BrokenReference& b) { return b.id == id; });
+        return found == broken.end() ? nullptr : &*found;
+    }
+
     void Records() {
         const std::span<const ItemFields> items = s_.database.Items();
         ImGui::Text("%zu records", items.size());
@@ -303,7 +310,9 @@ private:
         for (std::size_t i = 0; i < items.size(); ++i) {
             const ItemFields& item = items[i];
             ImGui::PushID(item.id.c_str());
-            const std::string label = item.id + "  " + item.name + (Missing(item.id) ? "  (file not found)" : "");
+            const std::string label = item.id + "  " + item.name +
+                                      (Broken(item.id) != nullptr ? "  (broken reference)"
+                                                                  : (Missing(item.id) ? "  (file not found)" : ""));
             if (ImGui::Selectable(label.c_str(), s_.selected == item.id)) s_.selected = item.id;
             ImGui::PopID();
         }
@@ -486,10 +495,13 @@ private:
         if (!item.weapon) {
             ImGui::TextDisabled("(none)");
         } else {
-            // As the document writes it; a weapon it cannot write (another drive) is shown by its host path, marked.
-            const auto reference = s_.database.WeaponReference(*item.weapon);
+            // As the document writes it; a broken reference as it was read, with why; a weapon it cannot write (another
+            // drive) by its host path, marked.
+            const auto reference = s_.database.WeaponReference(item.id);
             const std::string shown = reference ? *reference : *item.weapon;
-            if (!reference) {
+            if (const BrokenReference* broken = Broken(item.id); broken != nullptr) {
+                ImGui::TextColored(ImVec4(1.0F, 0.4F, 0.4F, 1.0F), "%s (names no file: %s)", shown.c_str(), broken->reason.c_str());
+            } else if (!reference) {
                 ImGui::TextColored(ImVec4(1.0F, 0.4F, 0.4F, 1.0F), "%s (no path from the document's folder)", shown.c_str());
             } else if (Missing(item.id)) {
                 ImGui::TextColored(ImVec4(1.0F, 0.7F, 0.3F, 1.0F), "%s (not found)", shown.c_str());

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the item editor (tools/item_editor: its document gyo.item_db, the paths it names, the database's steps and its saving); item-editor declaration sections 16.6 (revision 2) and 18.5 (revision 4: no content root; a weapon is held by its host path and written relative to the document's folder with engine/io's RelativeNativePath, whose own cases are the Engine's tests; item-op-* are the operations', where a file of this machine becomes an absolute path). A weapon with no relative path from the document (another drive) is tested on Windows only, at run time: no mutant, as no POSIX run can kill one. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/item_editor/mutations.json. The window and the command line have no mutant here: they call the operations and the database, whose decisions these are; the dialogs and the close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
+ "description": "Mutants of the item editor (tools/item_editor: its document gyo.item_db, the paths it names, the database's steps and its saving); item-editor declaration sections 16.6 (revision 2) and 18.5 and 19.3 (revisions 4 and 5: no content root; a weapon is held by its host path, read and written with engine/io's ResolveNativeReference and NativeReferenceTo, whose own cases are the Engine's tests; a reference that names no file is kept and told (IE-8); item-op-* are the operations', where a file of this machine becomes an absolute path). A weapon with no relative path from the document (another drive) is tested on Windows only, at run time: no mutant, as no POSIX run can kill one. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/item_editor/mutations.json. The window and the command line have no mutant here: they call the operations and the database, whose decisions these are; the dialogs and the close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
  "mutants": [
   {
    "id": "item-db-version",
@@ -60,17 +60,17 @@
   },
   {
    "id": "item-db-weapon-read-from-cwd",
-   "what": "a document's weapon reference is read without the document's folder before it (from the working folder)",
+   "what": "a document's weapon reference is resolved against no document (the working folder) instead of the document's file",
    "guards": [
     "item-editor-declaration IE-7‴",
-    "item-editor-declaration 18.5"
+    "item-editor-declaration 19.2"
    ],
    "file": "tools/item_editor/src/ItemDatabase.cpp",
-   "find": "        std::string held = IO::Path::RemoveDotSegments(folder + \"/\" + *fields.weapon, aboveRoot);\n",
-   "replace": "        std::string held = IO::Path::RemoveDotSegments(*fields.weapon, aboveRoot);\n",
+   "find": "        auto held = IO::FS::ResolveNativeReference(database.file_, *fields.weapon);\n",
+   "replace": "        auto held = IO::FS::ResolveNativeReference(\"x\", *fields.weapon);\n",
    "target": "gyo_item_editor_tests",
-   "cases": "a weapon reference is read relative to the document's folder; one absolute or above the file system's root is refused",
-   "expect": "CHECK\\( beside->Find\\(\"rock\"\\)->weapon == Utf8\\(folder / \"items/w\\.json\"\\) \\) is NOT correct!"
+   "cases": "a weapon reference is read relative to the document's folder",
+   "expect": "CHECK\\( document\\(\"w\\.json\"\\)\\.Find\\(\"rock\"\\)->weapon == Utf8\\(folder / \"items/w\\.json\"\\) \\) is NOT correct!"
   },
   {
    "id": "item-db-missing-not-refreshed",
@@ -142,7 +142,7 @@
    "what": "a weapon is written as it is held (its host path), not relative to the document's folder",
    "guards": [
     "item-editor-declaration IE-7‴",
-    "item-editor-declaration 18.5"
+    "item-editor-declaration 19.2"
    ],
    "file": "tools/item_editor/src/ItemDatabase.cpp",
    "find": "        fields.weapon = std::move(reference).value();\n",
@@ -153,7 +153,7 @@
   },
   {
    "id": "item-op-weapon-held-as-given",
-   "what": "item.set holds a weapon as the file of this machine it is given, not as its absolute path without '.' or '..'",
+   "what": "item.set holds a weapon as the file of this machine it is given, not as its AbsoluteNativePath",
    "guards": [
     "item-editor-declaration 17.7 (3)",
     "item-editor-declaration 18.2"
@@ -193,47 +193,6 @@
    "expect": "REQUIRE_FALSE\\( savedAs\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: own := [^\\n]*/items/\\.\\./items/"
   },
   {
-   "id": "item-db-absolute-reference-taken",
-   "what": "an absolute weapon reference in a document is taken as a file (a document's references are relative to its folder)",
-   "guards": [
-    "item-editor-declaration IE-7‴",
-    "item-editor-declaration 18.5"
-   ],
-   "file": "tools/item_editor/src/ItemDatabase.cpp",
-   "find": "        if (GYO::Engine::OS::Files::IsAbsolutePath(*fields.weapon)) {\n",
-   "replace": "        if (false) {\n",
-   "target": "gyo_item_editor_tests",
-   "cases": "a weapon reference is read relative to the document's folder; one absolute or above the file system's root is refused",
-   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: reference := ([A-Za-z]:)?/"
-  },
-  {
-   "id": "item-db-above-root-taken",
-   "what": "a weapon reference whose '..' go above the file system's root is taken as the root's file",
-   "guards": [
-    "item-editor-declaration IE-7‴",
-    "item-editor-declaration 18.5"
-   ],
-   "file": "tools/item_editor/src/ItemDatabase.cpp",
-   "find": "        if (aboveRoot) return refuse(",
-   "replace": "        if (false) return refuse(",
-   "target": "gyo_item_editor_tests",
-   "cases": "a weapon reference is read relative to the document's folder; one absolute or above the file system's root is refused",
-   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: reference := (\\.\\./)+\\.\\./w\\.json"
-  },
-  {
-   "id": "item-ref-given-not-absolute",
-   "what": "a file the author gives is held as made absolute, with its '.' and '..' kept (one file, two paths)",
-   "guards": [
-    "item-editor-declaration 18.2"
-   ],
-   "file": "tools/item_editor/src/References.cpp",
-   "find": "    return GYO::Engine::IO::Path::RemoveDotSegments(*absolute, aboveRoot);\n",
-   "replace": "    static_cast<void>(aboveRoot);\n    return *absolute;\n",
-   "target": "gyo_item_editor_tests",
-   "cases": "a file the author gives is held absolute\\, without '.' or '..'",
-   "expect": "CHECK\\( \\*AbsolutePath\\(root \\+ \"/a/\\./b/\\.\\./c\\.json\"\\) == root \\+ \"/a/c\\.json\" \\) is NOT correct!"
-  },
-  {
    "id": "item-db-save-as-written-from-old-file",
    "what": "saving to another file writes each weapon relative to the file it had before, not to the new one",
    "guards": [
@@ -246,6 +205,76 @@
    "target": "gyo_item_editor_tests",
    "cases": "saved to another folder\\, a weapon is written relative to the new file",
    "expect": "CHECK\\( written\\[0\\]\\.weapon == \"\\.\\./\\.\\./weapons/nailer_v2/weapon\\.json\" \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-broken-refuses-open",
+   "what": "a weapon reference that names no file refuses the whole document (IE-8: it is kept and told)",
+   "guards": [
+    "item-editor-declaration IE-8",
+    "item-editor-declaration 19.3"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "            opened.broken.emplace(fields.id, Base::Describe(held.error()));\n            continue;\n",
+   "replace": "            return Base::Err(Error::Make(ErrorCode::InvalidReference, \"names no file\", database.file_));\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon reference that names no file is kept as written and told\\, and the document opens",
+   "expect": "database\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-broken-written-relative",
+   "what": "a broken reference is written as a reference from the document to it, not as it was read",
+   "guards": [
+    "item-editor-declaration IE-8",
+    "item-editor-declaration 19.3"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "        if (!fields.weapon || states_[done_].broken.contains(fields.id)) continue;\n",
+   "replace": "        if (!fields.weapon) continue;\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon reference that names no file is kept as written and told\\, and the document opens",
+   "expect": "CHECK\\( database\\.Text\\(\\)\\.value\\(\\)\\.find\\([^\\n]*\\) != std::string::npos \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-broken-kept-after-set",
+   "what": "a broken reference stays told after the weapon is set anew to a file",
+   "guards": [
+    "item-editor-declaration IE-8",
+    "item-editor-declaration 19.3"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    const bool repaired = weaponSet && next.broken.erase(fields.id) > 0;\n",
+   "replace": "    const bool repaired = false;\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon reference that names no file is kept as written and told\\, and the document opens",
+   "expect": "CHECK\\( (database|hostText)\\.BrokenReferences\\(\\)\\.empty\\(\\) \\) is NOT correct!|CHECK\\( Set\\(hostText"
+  },
+  {
+   "id": "item-db-broken-not-undone",
+   "what": "setting a weapon anew drops the broken reference from the steps before it too: undone, it is not back",
+   "guards": [
+    "item-editor-declaration IE-8",
+    "item-editor-declaration 19.3"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    const bool repaired = weaponSet && next.broken.erase(fields.id) > 0;\n",
+   "replace": "    const bool repaired = weaponSet && next.broken.erase(fields.id) > 0;\n    if (repaired) {\n        for (State& state : states_) state.broken.erase(fields.id);\n    }\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon reference that names no file is kept as written and told\\, and the document opens",
+   "expect": "CHECK\\( database\\.BrokenReferences\\(\\)\\.size\\(\\) == 1 \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-broken-repaired-only-if-changed",
+   "what": "choosing the file whose host path is the broken reference's own text does not repair it (the value is the same, so nothing is set)",
+   "guards": [
+    "item-editor-declaration IE-8",
+    "item-editor-declaration 19.3"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    if (!repaired && fields == Now()[index]) return false;\n",
+   "replace": "    if (fields == Now()[index]) return false;\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon reference that names no file is kept as written and told\\, and the document opens",
+   "expect": "CHECK\\( Set\\(hostText, \"rock\", \"weapon\", [^\\n]*\\) \\) is NOT correct!"
   }
  ]
 }

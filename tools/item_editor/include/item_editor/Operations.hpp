@@ -51,7 +51,7 @@ inline constexpr std::string_view kElement = "element";
 // item.file_remove (open a document, make one change, save it). On the database: item.open, item.new, item.save,
 // item.add, item.remove, item.move, item.set, item.insert_element, item.remove_element, item.move_element, item.undo,
 // item.redo, item.inspect. A value is given as JSON text ("90", "\"釘\"", "[0.2, 0.1, 0.1]", "null"). Paths given to
-// an operation are paths of this machine (References.hpp's AbsolutePath). item.roundtrip is refused as InvalidDocument
+// an operation are paths of this machine (engine/io's AbsoluteNativePath). item.roundtrip is refused as InvalidDocument
 // when the text does not come back (a weapon is written back relative to the document's folder, as RelativeNativePath
 // writes it). Reply::text is for people; Reply::data a JSON object.
 void AddOperations(OperationTable& table);

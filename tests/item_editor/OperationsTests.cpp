@@ -6,7 +6,6 @@
 
 #include "item_editor/ItemDocument.hpp"
 #include "item_editor/Operations.hpp"
-#include "item_editor/References.hpp"
 
 #include "engine/base/Error.hpp"
 #include "engine/json/Writer.hpp"
@@ -154,19 +153,6 @@ TEST_CASE("files of this machine are named by absolute host paths at the operati
     CHECK(database.File().empty());
 }
 
-TEST_CASE("a file the author gives is held absolute, without '.' or '..'") {
-    const std::string root = Utf8(WorkFolder("absolute"));
-    CHECK(*AbsolutePath(root + "/a/./b/../c.json") == root + "/a/c.json");
-    auto relative = AbsolutePath("x/../y.json");
-    REQUIRE(relative);
-    CHECK(std::filesystem::path(*relative).is_absolute());
-    CHECK(relative->ends_with("/y.json"));
-    CHECK(relative->find("..") == std::string::npos);
-    auto empty = AbsolutePath("");
-    REQUIRE_FALSE(empty);
-    CHECK(empty.error().code == ErrorCode::InvalidReference);
-}
-
 TEST_CASE("a file command is the database's edit saved: the same bytes as the operations on an open database") {
     const auto byCommand = CopyOfShipped("file-command");
     const auto byOperations = CopyOfShipped("file-operations");
@@ -201,6 +187,7 @@ TEST_CASE("info and roundtrip only read the document") {
     const Shell::Reply info = Called(table, unused, "item.info", OnFile(folder));
     CHECK(info.text.find("5 records") != std::string::npos);
     CHECK(info.text.find("not found: patchwood_ak: " + Utf8(folder / "weapons/patchwood_ak/weapon.json")) != std::string::npos);
+    CHECK(info.data.find("\"broken_references\":[]") != std::string::npos);
     const Shell::Reply same = Called(table, unused, "item.roundtrip", OnFile(folder));
     CHECK(same.text.find("byte for byte the same") != std::string::npos);
     // Another layout of the same records is read, and refused: the text does not come back.
@@ -209,6 +196,12 @@ TEST_CASE("info and roundtrip only read the document") {
     CHECK(differs.code == ErrorCode::InvalidDocument);
     CHECK(ReadText(DocumentOf(folder)) == R"j({"schema": "gyo.item_db", "version": 1, "items": []})j");
     CHECK(before != ReadText(DocumentOf(folder)));
+
+    // A weapon reference that names no file is listed with why; the document is read all the same.
+    WriteText(DocumentOf(folder), R"j({"schema": "gyo.item_db", "version": 1, "items": [{"id": "rock", "name": "Rock", "slots": [], "weapon": "/w.json", "ground_size": [1, 1, 1]}]})j");
+    const Shell::Reply broken = Called(table, unused, "item.info", OnFile(folder));
+    CHECK(broken.text.find("broken reference: rock: /w.json (") != std::string::npos);
+    CHECK(broken.data.find("\"broken_references\":[{\"id\":\"rock\",\"reference\":\"/w.json\"") != std::string::npos);
 }
 
 TEST_CASE("every operation has a JSON Schema and the command line's commands name operations of the table") {
