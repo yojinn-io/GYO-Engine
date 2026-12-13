@@ -42,6 +42,12 @@ Result<void> WriteFileReplacing(const std::string& path, const std::span<const s
     return {};
 }
 
+Result<std::string> Absolute(const std::string& path) {
+    auto absolute = GYO::Engine::OS::Files::MakeAbsolute(path);
+    if (!absolute) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot make absolute", absolute.error(), path));
+    return std::move(*absolute);
+}
+
 Result<std::string> Resolved(const std::string& path) {
     auto resolved = GYO::Engine::OS::Files::ResolvedPath(path);
     if (!resolved) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot resolve", resolved.error(), path));

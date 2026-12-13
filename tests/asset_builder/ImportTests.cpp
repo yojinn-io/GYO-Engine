@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 using namespace asset_builder;
 using namespace asset_builder_tests;
@@ -238,4 +239,140 @@ TEST_CASE("AB-2: a file that would replace content.json, a catalog, the manifest
 TEST_CASE("AB-2: a file that cannot be read is ReadFailed") {
     const Fixture fixture("missing");
     CHECK(Refusal(fixture, fixture.Request("none.wav", "audio/none.wav", "game.audio.none", "sound")) == ErrorCode::ReadFailed);
+}
+
+// --- The files a loader names by path, imported with the file (asset-builder-case-voxel-declaration 3.3) ---
+
+namespace {
+
+constexpr const char* kRegion = "regions/r_0_0_bbd760b6722afc04.json";
+
+// The shipped biome map (one region) copied to the inbox.
+void CopyBiome(const Fixture& fixture) {
+    const fs::path from = fs::path(GYO_REPOSITORY_ASSETS) / "object_fps_pvp" / "maps" / "biome";
+    WriteBytes(fixture.inbox / "biome" / "map.json", ReadBytes(from / "map.json"));
+    WriteBytes(fixture.inbox / "biome" / kRegion, ReadBytes(from / kRegion));
+}
+
+ImportRequest BiomeRequest(const Fixture& fixture) {
+    return fixture.Request("biome/map.json", "maps/biome/map.json", "game.map.biome", "voxel_map");
+}
+
+} // namespace
+
+TEST_CASE("AB-refs: a voxel map comes with its regions, registered under ids made from their paths") {
+    const Fixture fixture("refs-map");
+    CopyBiome(fixture);
+    const auto imported = ImportAsset(BiomeRequest(fixture));
+    REQUIRE(imported.has_value());
+    CHECK(imported->added);
+    REQUIRE(imported->references.size() == 1);
+    const ImportedReference& region = imported->references.front();
+    CHECK(region.id == "game.map.biome.regions.r_0_0_bbd760b6722afc04");
+    CHECK(region.type == "voxel_region");
+    CHECK(region.path == std::string("maps/biome/") + kRegion);
+    CHECK(region.copied);
+    CHECK(region.added);
+    CHECK(imported->unresolved.empty());
+    CHECK(ReadBytes(fixture.root / "maps/biome" / kRegion) == ReadBytes(fixture.inbox / "biome" / kRegion));
+    const Asset::Content content = fixture.Content();
+    const Asset::CatalogEntry* entry = Entry(content, region.id);
+    REQUIRE(entry != nullptr);
+    CHECK(entry->type == "voxel_region");
+    CHECK(entry->path == region.path);
+    REQUIRE(Entry(content, "game.map.biome") != nullptr);
+}
+
+TEST_CASE("AB-refs: a region already registered at its path keeps its id, and the same bytes are not copied") {
+    const Fixture fixture("refs-kept");
+    CopyBiome(fixture);
+    const std::string path = std::string("maps/biome/") + kRegion;
+    WriteContent(fixture.root, {{"asset_catalog.json",
+                                 Replaced(kCatalog, "  ]\n", ",\n    {\"id\": \"game.map.biome.r_0_0\", \"type\": \"voxel_region\", "
+                                                             "\"path\": \"" + path + "\"}\n  ]\n")}});
+    WriteBytes(fixture.root / path, ReadBytes(fixture.inbox / "biome" / kRegion));
+    SUBCASE("the same bytes") {
+        const auto imported = ImportAsset(BiomeRequest(fixture));
+        REQUIRE(imported.has_value());
+        REQUIRE(imported->references.size() == 1);
+        CHECK(imported->references.front().id == "game.map.biome.r_0_0");
+        CHECK_FALSE(imported->references.front().added);
+        CHECK_FALSE(imported->references.front().copied);
+        CHECK(Entry(fixture.Content(), "game.map.biome.regions.r_0_0_bbd760b6722afc04") == nullptr);
+    }
+    SUBCASE("other bytes: that entry's file is not replaced") {
+        WriteText(fixture.root / path, "{}\n");
+        const auto before = Snapshot(fixture.root);
+        const auto imported = ImportAsset(BiomeRequest(fixture));
+        REQUIRE_FALSE(imported.has_value());
+        CHECK(imported.error().code == ErrorCode::ReplacesKeptFile);
+        CHECK(Snapshot(fixture.root) == before);
+    }
+}
+
+TEST_CASE("AB-refs: a referenced path registered as another type, or a made id taken by another path, is refused") {
+    const Fixture fixture("refs-refused");
+    CopyBiome(fixture);
+    SUBCASE("another type at the path") {
+        WriteContent(fixture.root, {{"asset_catalog.json",
+                                     Replaced(kCatalog, "  ]\n", std::string(",\n    {\"id\": \"game.text.r\", \"type\": \"text\", "
+                                                                             "\"path\": \"maps/biome/") + kRegion + "\"}\n  ]\n")}});
+    }
+    SUBCASE("the made id at another path") {
+        WriteContent(fixture.root, {{"asset_catalog.json",
+                                     Replaced(kCatalog, "  ]\n", ",\n    {\"id\": \"game.map.biome.regions.r_0_0_bbd760b6722afc04\", "
+                                                                 "\"type\": \"voxel_region\", \"path\": \"elsewhere.json\"}\n  ]\n")}});
+    }
+    const auto before = Snapshot(fixture.root);
+    const auto imported = ImportAsset(BiomeRequest(fixture));
+    REQUIRE_FALSE(imported.has_value());
+    CHECK(imported.error().code == ErrorCode::InvalidRegistration);
+    CHECK(Snapshot(fixture.root) == before);
+}
+
+TEST_CASE("AB-refs: a referenced file that is not there is reported, and the file is imported without it") {
+    const Fixture fixture("refs-missing");
+    CopyBiome(fixture);
+    fs::remove(fixture.inbox / "biome" / kRegion);
+    const auto imported = ImportAsset(BiomeRequest(fixture));
+    REQUIRE(imported.has_value());
+    CHECK(imported->references.empty());
+    REQUIRE(imported->unresolved.size() == 1);
+    CHECK(imported->unresolved.front().written == kRegion);
+    CHECK(imported->unresolved.front().reason.starts_with("no file at "));
+    CHECK(Entry(fixture.Content(), "game.map.biome") != nullptr);
+}
+
+TEST_CASE("AB-refs: a region its loader refuses refuses the import, and nothing is written") {
+    const Fixture fixture("refs-bad-region");
+    CopyBiome(fixture);
+    WriteText(fixture.inbox / "biome" / kRegion, "{}\n");
+    const auto before = Snapshot(fixture.root);
+    const auto imported = ImportAsset(BiomeRequest(fixture));
+    REQUIRE_FALSE(imported.has_value());
+    CHECK(imported.error().code == ErrorCode::InvalidImport);
+    CHECK(Snapshot(fixture.root) == before);
+}
+
+TEST_CASE("AB-refs: a model's textures come with it unless its settings turn them off") {
+    const Fixture fixture("refs-model");
+    WriteBytes(fixture.inbox / "textures" / "paint.png", std::vector<std::byte>{std::byte{1}, std::byte{2}});
+    SUBCASE("textures on (the loader's default)") {
+        const auto imported = ImportAsset(fixture.Request("bar.fbx", "models/bar.fbx", "game.model.bar", "model"));
+        REQUIRE(imported.has_value());
+        REQUIRE(imported->references.size() == 1);
+        CHECK(imported->references.front().id == "game.model.bar.textures.paint");
+        CHECK(imported->references.front().type == "image");
+        CHECK(imported->references.front().path == "models/textures/paint.png");
+        CHECK(fs::exists(fixture.root / "models/textures/paint.png"));
+    }
+    SUBCASE("textures off") {
+        ImportRequest request = fixture.Request("bar.fbx", "models/bar.fbx", "game.model.bar", "model");
+        request.settings = R"({"textures": false})";
+        const auto imported = ImportAsset(request);
+        REQUIRE(imported.has_value());
+        CHECK(imported->references.empty());
+        CHECK(imported->unresolved.empty());
+        CHECK_FALSE(fs::exists(fixture.root / "models/textures/paint.png"));
+    }
 }

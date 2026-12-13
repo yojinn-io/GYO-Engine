@@ -3,6 +3,7 @@
 #include "engine/asset/LoadContext.hpp"
 #include "engine/audio/WavLoader.hpp"
 #include "engine/model/FbxLoader.hpp"
+#include "engine/voxel_map/VoxelMapLoaders.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -17,6 +18,7 @@ namespace Asset = GYO::Engine::Asset;
 namespace Audio = GYO::Engine::Audio;
 namespace Base = GYO::Engine::Base;
 namespace Model = GYO::Engine::Model;
+namespace VoxelMap = GYO::Engine::VoxelMap;
 
 template <class Loader>
 Result<void> CheckFormat(const Asset::CatalogEntry& entry, const ErrorCode code) {
@@ -31,7 +33,7 @@ Result<void> CheckFormat(const Asset::CatalogEntry& entry, const ErrorCode code)
 
 template <class Loader>
 Result<typename Loader::Output> Load(const Asset::CatalogEntry& entry, const std::span<const std::byte> bytes,
-                                     const ErrorCode code) {
+                                     const ErrorCode code, Asset::LoadContext& context) {
     if (auto format = CheckFormat<Loader>(entry, code); !format) return Base::Err(std::move(format).error());
     const Loader loader;
     const std::optional<std::string_view> settingsJson =
@@ -40,7 +42,6 @@ Result<typename Loader::Output> Load(const Asset::CatalogEntry& entry, const std
     if (!settings) {
         return Base::Err(Error::Make(code, "the settings are not the loader's", Base::CauseDetail(settings.error(), entry.path)));
     }
-    Asset::LoadContext context(entry.id, entry.path, Loader::kDefaultMaxBytes);
     auto loaded = loader.Load(bytes, *settings, context);
     if (!loaded) {
         return Base::Err(Error::Make(code, "the " + std::string(Loader::kTypeName) + " loader refuses the file",
@@ -49,22 +50,33 @@ Result<typename Loader::Output> Load(const Asset::CatalogEntry& entry, const std
     return std::move(loaded).value();
 }
 
+// The references the loader declares while it loads the entry, the value it loads dropped.
+template <class Loader>
+Result<std::vector<Asset::DeclaredReference>> Declared(const Asset::CatalogEntry& entry,
+                                                       const std::span<const std::byte> bytes, const ErrorCode code) {
+    Asset::LoadContext context(entry.id, entry.path, Loader::kDefaultMaxBytes);
+    auto loaded = Load<Loader>(entry, bytes, code, context);
+    if (!loaded) return Base::Err(std::move(loaded).error());
+    return context.References();
+}
+
 } // namespace
 
-Result<void> CheckAsLoaded(const Asset::CatalogEntry& entry, const std::span<const std::byte> bytes, const ErrorCode code) {
-    if (entry.type == Audio::WavLoader::kTypeName) {
-        auto clip = Load<Audio::WavLoader>(entry, bytes, code);
-        if (!clip) return Base::Err(std::move(clip).error());
-    } else if (entry.type == Model::FbxLoader::kTypeName) {
-        auto model = Load<Model::FbxLoader>(entry, bytes, code);
-        if (!model) return Base::Err(std::move(model).error());
+Result<std::vector<Asset::DeclaredReference>> CheckAsLoaded(const Asset::CatalogEntry& entry,
+                                                            const std::span<const std::byte> bytes, const ErrorCode code) {
+    if (entry.type == Audio::WavLoader::kTypeName) return Declared<Audio::WavLoader>(entry, bytes, code);
+    if (entry.type == Model::FbxLoader::kTypeName) return Declared<Model::FbxLoader>(entry, bytes, code);
+    if (entry.type == VoxelMap::VoxelMapLoader::kTypeName) return Declared<VoxelMap::VoxelMapLoader>(entry, bytes, code);
+    if (entry.type == VoxelMap::VoxelRegionLoader::kTypeName) {
+        return Declared<VoxelMap::VoxelRegionLoader>(entry, bytes, code);
     }
-    return {};
+    return std::vector<Asset::DeclaredReference>{};
 }
 
 Result<Model::ModelData> LoadModel(const Asset::CatalogEntry& entry, const std::span<const std::byte> bytes,
                                    const ErrorCode code) {
-    return Load<Model::FbxLoader>(entry, bytes, code);
+    Asset::LoadContext context(entry.id, entry.path, Model::FbxLoader::kDefaultMaxBytes);
+    return Load<Model::FbxLoader>(entry, bytes, code, context);
 }
 
 } // namespace asset_builder::detail

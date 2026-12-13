@@ -76,6 +76,13 @@ Reply Import(Session&, const Shell::Arguments& arguments) {
     if (report.previousPath) {
         text += "warning: " + *report.previousPath + " is no longer registered; remove it if nothing else uses it\n";
     }
+    for (const ImportedReference& reference : report.references) {
+        text += std::string(reference.added ? "added " : "kept ") + reference.id + " (" + reference.type + ") at " +
+                reference.path + (reference.copied ? ", copied" : "") + "\n";
+    }
+    for (const UnresolvedReference& reference : report.unresolved) {
+        text += "not imported: " + reference.written + ": " + reference.reason + "\n";
+    }
     return Answer(std::move(text), [&](Json::Writer& writer) {
         writer.Key("output_path");
         writer.String(report.outputPath);
@@ -91,6 +98,34 @@ Reply Import(Session&, const Shell::Arguments& arguments) {
         } else {
             writer.Null();
         }
+        writer.Key("references");
+        writer.BeginArray();
+        for (const ImportedReference& reference : report.references) {
+            writer.BeginObject();
+            writer.Key("id");
+            writer.String(reference.id);
+            writer.Key("type");
+            writer.String(reference.type);
+            writer.Key("path");
+            writer.String(reference.path);
+            writer.Key("copied");
+            writer.Bool(reference.copied);
+            writer.Key("added");
+            writer.Bool(reference.added);
+            writer.EndObject();
+        }
+        writer.EndArray();
+        writer.Key("unresolved");
+        writer.BeginArray();
+        for (const UnresolvedReference& reference : report.unresolved) {
+            writer.BeginObject();
+            writer.Key("written");
+            writer.String(reference.written);
+            writer.Key("reason");
+            writer.String(reference.reason);
+            writer.EndObject();
+        }
+        writer.EndArray();
     });
 }
 

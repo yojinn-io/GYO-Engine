@@ -20,6 +20,9 @@ inline constexpr std::size_t kMaxReadBytes = std::size_t{64} * 1024U * 1024U;
 // folders above the target are created. WriteFailed when it cannot.
 [[nodiscard]] Result<void> WriteFileReplacing(const std::string& path, std::span<const std::byte> bytes);
 
+// The path made absolute the platform's way, in '/' form (OS::Files::MakeAbsolute). ReadFailed when it cannot be.
+[[nodiscard]] Result<std::string> Absolute(const std::string& path);
+
 // The path with links and '..' resolved (OS::Files::ResolvedPath), to tell whether two paths name one file.
 [[nodiscard]] Result<std::string> Resolved(const std::string& path);
 

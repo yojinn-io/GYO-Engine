@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of AssetBuilder (tools/asset_builder: the manifest, import, build and check, the registration in a content root moved from the audio editor, the model_events converter); asset-builder-declaration section 6 (AB-core). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/asset_builder/mutations.json. tools-ab-overwrite-other-asset needs a directory link (the test skips that check where one cannot be made). The tools-ab- mutants named after tools-audio- ones are the audio editor's, moved with Registration.cpp and ExportSound's refusals (asset-builder-declaration 4.10). Not added (with the reason): an output id or an output path that is a source, each also refused in ParseManifest (tools-ab-output-collides shows the uniqueness is checked, the same loop); the comparison after writing and the reading back of a build (both differ only when another writer changes the files in between); tools-ab-document-path-form was retired with the document's own path form (revision 4 (c) overturned, HANDOFF v8-arch-gyo2-1213-tools-use-content-path): a written path is held to asset's ContentPath only. tools-ab-catalog-reformat, tools-ab-update-drops-fields and tools-ab-crlf-ignored were retired with the catalog text editing they guarded (#428 Q4 overturned, HANDOFF v8-arch-gyo2-1213-508-catalog-write-a): a catalog that changes is written whole by asset's WriteCatalog, whose layout and kept members asset's own mutants guard.",
+ "description": "Mutants of AssetBuilder (tools/asset_builder: the manifest, import, build and check, the registration in a content root moved from the audio editor, the model_events converter); asset-builder-declaration section 6 (AB-core). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/asset_builder/mutations.json. tools-ab-overwrite-other-asset needs a directory link (the test skips that check where one cannot be made). The tools-ab- mutants named after tools-audio- ones are the audio editor's, moved with Registration.cpp and ExportSound's refusals (asset-builder-declaration 4.10). Not added (with the reason): an output id or an output path that is a source, each also refused in ParseManifest (tools-ab-output-collides shows the uniqueness is checked, the same loop); the comparison after writing and the reading back of a build (both differ only when another writer changes the files in between); tools-ab-document-path-form was retired with the document's own path form (revision 4 (c) overturned, HANDOFF v8-arch-gyo2-1213-tools-use-content-path): a written path is held to asset's ContentPath only. tools-ab-catalog-reformat, tools-ab-update-drops-fields and tools-ab-crlf-ignored were retired with the catalog text editing they guarded (#428 Q4 overturned, HANDOFF v8-arch-gyo2-1213-508-catalog-write-a): a catalog that changes is written whole by asset's WriteCatalog, whose layout and kept members asset's own mutants guard. Not added for the references imported with a file (asset-builder-case-voxel-declaration 3.3): the same content path named twice, a reference that is not a content path (BadReference) and one outside the file's folder, since no Engine loader declares such a reference from the fixtures (the voxel map contract refuses a repeated or climbing region file; the model fixture names one texture inside its folder).",
  "mutants": [
   {
    "id": "tools-ab-dup-id-accepted",
@@ -220,8 +220,8 @@
     "asset-builder-declaration AB-2"
    ],
    "file": "tools/asset_builder/src/Import.cpp",
-   "find": "if (auto checked = detail::CheckAsLoaded(*entry, *bytes, ErrorCode::InvalidImport); !checked)",
-   "replace": "if (auto checked = Result<void>{}; !checked)",
+   "find": "    auto declared = detail::CheckAsLoaded(*entry, *bytes, ErrorCode::InvalidImport);",
+   "replace": "    auto declared = Result<std::vector<Asset::DeclaredReference>>(std::vector<Asset::DeclaredReference>{});",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-2: a sound or a model the game would not read*",
    "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
@@ -585,11 +585,154 @@
     "darwin"
    ],
    "file": "tools/asset_builder/src/Import.cpp",
-   "find": "    if (auto spelled = detail::CheckSpelling(request.contentRoot, target); !spelled) {",
+   "find": "    if (auto spelled = detail::CheckSpelling(request.contentRoot, paths); !spelled) {",
    "replace": "    if (auto spelled = Result<void>{}; !spelled) {",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-case: a path whose folder*",
    "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-refs-not-followed",
+   "what": "the files a loader names are not imported with the file",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "        pending.emplace_back(0, std::move(first));\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a voxel map comes with*",
+   "expect": "REQUIRE\\( imported->references\\.size\\(\\) == 1 \\)"
+  },
+  {
+   "id": "tools-ab-refs-not-copied",
+   "what": "a referenced file is registered but its bytes are not copied",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "        if (file.copied) files.push_back({file.path, file.bytes});",
+   "replace": "        if (file.copied && &file == &incoming.front()) files.push_back({file.path, file.bytes});",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a voxel map comes with*",
+   "expect": "REQUIRE\\( imported\\.has_value\\(\\) \\) is NOT correct|ReadBytes"
+  },
+  {
+   "id": "tools-ab-refs-kept-id-ignored",
+   "what": "an entry already at a referenced path is not reused: an id is made for it",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "        if (entries.size() == 1) {",
+   "replace": "        if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a region already registered*",
+   "expect": "REQUIRE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-refs-missing-refused",
+   "what": "a referenced file that is not there refuses the import instead of being reported",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "            unresolved.push_back({reference.writtenPath, \"no file at \" + file.source});\n            return Taken{};",
+   "replace": "            return Base::Err(Error::Make(ErrorCode::ReadFailed, \"no file\", file.source));",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a referenced file that is not there*",
+   "expect": "REQUIRE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-refs-loader-skipped",
+   "what": "a referenced file is imported without its type's loader reading it",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "        auto declared = detail::CheckAsLoaded(entry, file.bytes, ErrorCode::InvalidImport);\n        if (!declared) return Base::Err(std::move(declared).error());\n        return Taken(std::pair(std::move(file), std::move(declared).value()));",
+   "replace": "        return Taken(std::pair(std::move(file), std::vector<Asset::DeclaredReference>{}));",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a region its loader refuses*",
+   "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-refs-same-bytes-copied",
+   "what": "a file already registered at a referenced path with the same bytes is replaced (refused) anyway",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "            if (*holds) file.copied = false;\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a region already registered*",
+   "expect": "REQUIRE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-refs-type-ignored",
+   "what": "a referenced path registered as another type is taken as that entry's",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "            if (entries.front()->type != file.type) {",
+   "replace": "            if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a referenced path registered as another type*",
+   "expect": "CHECK\\( imported\\.error\\(\\)\\.code == ErrorCode::InvalidRegistration \\)"
+  },
+  {
+   "id": "tools-ab-refs-made-id-taken",
+   "what": "a made id registered at another path is used anyway (that entry moved)",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "            if (const Asset::CatalogEntry* taken = detail::FindEntry(content_, *id)) {",
+   "replace": "            if (const Asset::CatalogEntry* taken = nullptr) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a referenced path registered as another type*",
+   "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-refs-id-whole-path",
+   "what": "the made id takes the whole content path, not the path from the file's folder",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "    std::string relative = folder.empty() ? path : path.substr(folder.size() + 1);",
+   "replace": "    std::string relative = path;",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a voxel map comes with*",
+   "expect": "CHECK\\( region\\.id =="
+  },
+  {
+   "id": "tools-ab-refs-id-extension",
+   "what": "the made id keeps the file's extension",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "    if (dot != std::string::npos && dot > name) relative.erase(dot);",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-refs: a voxel map comes with*",
+   "expect": "CHECK\\( region\\.id =="
+  },
+  {
+   "id": "tools-ab-refs-unresolved-silent",
+   "what": "asset.import does not say which referenced files were not imported",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.3"
+   ],
+   "file": "tools/asset_builder/src/Operations.cpp",
+   "find": "        text += \"not imported: \" + reference.written + \": \" + reference.reason + \"\\n\";",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "*ab-ops-import-refs*",
+   "expect": "not imported: textures/paint\\.png"
   }
  ]
 }
