@@ -269,11 +269,14 @@ TEST_CASE("a file changed on disk since it was opened is not saved over") {
     CHECK(saved.error().code == ErrorCode::ChangedOnDisk);
     CHECK(ReadText(DocumentOf(folder)) == theirs);
     CHECK(database.Unsaved());
-    // Saved as its own file, the same.
-    const auto savedAs = database.SaveAs(DocumentOf(folder));
-    REQUIRE_FALSE(savedAs.has_value());
-    CHECK(savedAs.error().code == ErrorCode::ChangedOnDisk);
-    CHECK(ReadText(DocumentOf(folder)) == theirs);
+    // Saved as its own file, the same, however the file is named.
+    for (const std::string& own : {DocumentOf(folder), Utf8(folder / "items" / ".." / "items" / "items.item_db.json")}) {
+        CAPTURE(own);
+        const auto savedAs = database.SaveAs(own);
+        REQUIRE_FALSE(savedAs.has_value());
+        CHECK(savedAs.error().code == ErrorCode::ChangedOnDisk);
+        CHECK(ReadText(DocumentOf(folder)) == theirs);
+    }
 }
 
 TEST_CASE("a new database has no file until it is saved to one") {
@@ -305,14 +308,14 @@ TEST_CASE("a weapon is held as its host path, with or without a file") {
     CHECK(database.Find("patchwood_ak")->weapon == nailer);
     CHECK(database.MissingFiles().empty());
     // Written as the document names it: relative to its folder.
-    CHECK(database.WeaponReference(nailer) == "../weapons/nailer_v2/weapon.json");
+    CHECK(database.WeaponReference(nailer).value() == "../weapons/nailer_v2/weapon.json");
 
     // A database with no file yet holds a weapon all the same, and shows it as its host path.
     ItemDatabase fresh;
     REQUIRE(fresh.AddItem("rock").has_value());
     CHECK(Set(fresh, "rock", "weapon", JsonPath(folder, "weapons/w.json")));
     CHECK(fresh.Find("rock")->weapon == Utf8(folder / "weapons/w.json"));
-    CHECK(fresh.WeaponReference(Utf8(folder / "weapons/w.json")) == Utf8(folder / "weapons/w.json"));
+    CHECK(fresh.WeaponReference(Utf8(folder / "weapons/w.json")).value() == Utf8(folder / "weapons/w.json"));
 }
 
 TEST_CASE("a weapon reference is read relative to the document's folder; one absolute or above the file system's root is refused") {
@@ -323,6 +326,9 @@ TEST_CASE("a weapon reference is read relative to the document's folder; one abs
                       weapon + R"j(", "ground_size": [1, 1, 1]}]})j");
         return ItemDatabase::Open(Utf8(folder / "items" / "a.item_db.json"));
     };
+    const auto beside = document("w.json");
+    REQUIRE(beside.has_value());
+    CHECK(beside->Find("rock")->weapon == Utf8(folder / "items/w.json"));
     const auto opened = document("./../weapons/x/../w.json");
     REQUIRE(opened.has_value());
     CHECK(opened->Find("rock")->weapon == Utf8(folder / "weapons/w.json"));
@@ -357,6 +363,7 @@ TEST_CASE("a weapon with no path from where the document is saved is refused, an
     const std::string root = Utf8(folder);
     const std::string other = std::string(1, root.front() == 'Q' ? 'R' : 'Q') + ":/weapons/w.json";
     CHECK(Set(database, "patchwood_ak", "weapon", "\"" + other + "\""));
+    CHECK(database.WeaponReference(other).error().code == ErrorCode::InvalidReference);
     const std::string before = ReadText(DocumentOf(folder));
     const auto saved = database.Save();
     REQUIRE_FALSE(saved.has_value());

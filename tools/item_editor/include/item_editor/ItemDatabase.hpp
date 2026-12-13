@@ -41,8 +41,9 @@ public:
     // InvalidDocument when it has no file yet, or ItemDocumentText refuses the records.
     [[nodiscard]] Result<std::string> Text() const;
     // How the document writes a weapon (an AbsolutePath): relative to its file's folder; the host path itself while
-    // there is no file, or when there is no relative path to it.
-    [[nodiscard]] std::string WeaponReference(const std::string& weapon) const;
+    // there is no file. InvalidReference when there is no relative path to it (another drive or share): saving is
+    // refused then.
+    [[nodiscard]] Result<std::string> WeaponReference(const std::string& weapon) const;
     // In the document's order.
     [[nodiscard]] std::span<const ItemFields> Items() const noexcept { return Now(); }
     [[nodiscard]] const ItemFields* Find(std::string_view id) const noexcept;

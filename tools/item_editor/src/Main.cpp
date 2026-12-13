@@ -45,7 +45,7 @@ constexpr std::string_view kHelp =
     "set, add and remove open the document, make the one change and save it. A value\n"
     "is JSON: 90, '\"Nails\"' (a string in quotes), '[0.2, 0.1, 0.1]', null to remove;\n"
     "a weapon is a file named as on this machine (absolute, or relative to the working\n"
-    "folder), as '\"content/weapons/a/weapon.json\"'.\n"
+    "folder), as '\"weapons/a/weapon.json\"'.\n"
     "remove does not change what else names the id.\n"
     "Exit status: 0 done, 2 usage, 3 a file could not be read or written,\n"
     "4 an invalid document, value or path, a document roundtrip does not write back\n"

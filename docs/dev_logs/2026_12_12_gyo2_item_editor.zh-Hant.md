@@ -404,3 +404,20 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - `gyo_item_editor.cli`：通過。
 - 編譯沒有警告。
 - 推送前的完整 `ctest -L "cpu|shader"`：311／311 通過。
+
+### S12（12-13）：merge gyo2 與 T3、審查修正
+
+- **merge origin/gyo2**（主會話判 A；`affbaef85`）：
+  - 衝突 `config/tools.csv`：兩邊的工具都留下。
+  - 衝突 `tools/audio_editor/src/gui/EditorWindow.cpp`：#508 改寫了 audio_editor，已不用 `InputString`，取 gyo2 的版本。
+  - merge 後完整 ctest 311／311 通過。
+- **merge T3 的新 head `47771167b`**（T3 也 merge 了 gyo2；`ce4586591`）：
+  - `config/tools.csv` 照 T3 的解法：voxel_map_editor、audio_editor（gyo2 的說明）、model_viewer、asset_builder，item_editor 接在最後。這樣 #501 先合之後，這裡不會再衝突。
+  - audio_editor 還原成 gyo2 的位元組。過時的那句註解，主會話已記進〈後續小事〉。
+- **兩份審查**（設計審查與純淨 Code Review，都是 Opus／high，範圍 `0fdfba957..f0257c1ef`）：修正與不改的理由在宣告第 18.8 節。
+- **突變 16 → 18**：
+  - 加 `item-db-save-as-own-by-text`、`item-db-save-as-written-from-old-file`。
+  - 改 `-weapon-read-from-cwd` 與 `-absolute-reference-taken` 的 expect，`-save-as-own-unchecked` 的 find 換位置。
+  - 本機 18／18 killed，證據在 `build/evidence/v8-arch-gyo2-item-editor/s12/mutations.log`。
+- **轉主會話**：和 T3、Engine 共有的五件（第 18.8 節「不改的」前四點與設計 12）。
+- 推送前的完整 `ctest -L "cpu|shader"`（含兩次 merge 與審查修正）：311／311 通過。

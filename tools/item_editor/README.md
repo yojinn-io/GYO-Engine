@@ -93,10 +93,10 @@ unknown command, and so is anything more.
   `//`, glTF's URIs): written with the Engine's `RelativeNativePath`
   (`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`, `..` first,
   then names), read with `RemoveDotSegments` on `<document>/..`, so a folder
-  moved with its files still opens. The editor refuses only what names no
-  file at all: an absolute path, `..` above the file system's root, and when
-  saving, a weapon with no path from the document's folder (another drive or
-  share). Whether it is a content path under the content root (no `\`, `:`,
+  moved with its files still opens. The editor refuses only what is no path
+  relative to the document's folder: an absolute reference, `..` above the
+  file system's root, and when saving, a weapon with no path from the
+  document's folder (another drive or share; the window marks it). Whether it is a content path under the content root (no `\`, `:`,
   control characters, `..` above the root) is AssetBuilder's to check, as it
   reads the document (`Asset::ResolveReferencePath`). A weapon file that is
   not there is told, not refused.

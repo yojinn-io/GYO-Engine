@@ -792,6 +792,11 @@ v8-arch-gyo2-item-editor 修訂 3（同一個 PR，#502；在 #501 之後合併�
     - `-missing-not-joined` 拿掉。
   - 文件的資料夾照 T3 審查修正用 `<文件>/..`（交給 `RemoveDotSegments`），不用 `Path::Parent`。
   - 兩件都沒有用到新的 Engine 介面。
+  - 設計審查補出的四件：
+    - `References.hpp/.cpp` 沒有刪，改成只放 `AbsolutePath`，和 T3 同形；
+    - core 多連 `PRIVATE GYO::OS`（`AbsolutePath` 與讀時判斷絕對路徑用 `OS::Files`）；
+    - `AbsolutePath` 的測試放在 `OperationsTests`；
+    - 「算不出相對路徑」照 T3 加了只在 Windows 跑的測試（執行時判斷），宣告原寫「記為缺口」。突變仍不加，因為 POSIX 殺不掉。
 - **重跑**：
   - 本機：推送前跑完整的 `ctest -L "cpu|shader"`。
   - L1、打包。
@@ -834,4 +839,35 @@ v8-arch-gyo2-item-editor 修訂 4（同一個 PR，#502；在 #501 之後合併�
    - 中文文件與回報的敘述，照「讀寫中間文件」寫。
    - 要不要改名，或交給 T3／工具宣告的共同條款一起定？
    - **主會話 12-13 判：照舊**。操作名 `item.open`、`item.save`、`item.new`，選單 Open／Save／Save as 都不改，也不必等工具宣告的共同條款。理由：這是工具介面的名字，Blender、Godot 編輯器、audio_editor 都用 open／save；使用者說的「讀寫中間文件」指中文敘述的用詞，不是操作名。中文文件照「讀寫中間文件」寫。
+
+### 18.8 S12 審查後的修正（12-13）
+
+設計審查與純淨 Code Review（都是 Opus／high；純淨審查和實作者同模型）看 `0fdfba957..f0257c1ef`。
+
+修正：
+
+| 審查的指出 | 改了什麼 |
+|---|---|
+| 設計 1／純淨 3 的一部分：`SaveAs` 用字面比對判斷「存回自己的檔」，同一個檔換一種寫法（大小寫、連結、`..`）就繞過磁碟變更檢查 | 改用 Engine 既有的 `IO::FS::IsNativePathWithin(file, file_)`，它照 OS 解析名字。測試加一種寫法（`items/../items/`），突變加 `item-db-save-as-own-by-text` |
+| 設計 3：武器對話框在沒有武器時，起始位置是文件檔本身 | 改成文件所在的資料夾（`IO::Path::Parent(File())`），照第 18.2 節 |
+| 設計 4：缺「寫到別處時引用沒重算」的突變 | 加 `item-db-save-as-written-from-old-file` |
+| 設計 5：偏離沒記全 | 補進第 18.5 節「實作時的偏離」 |
+| 設計 6／純淨 4：算不出相對路徑時，畫面默默顯示宿主路徑，存檔才被拒 | `WeaponReference` 改回 `Result`，和寫檔用同一個 `ReferenceFrom`；視窗在這種情況把武器標成「no path from the document's folder」 |
+| 設計 7：`-weapon-read-from-cwd` 其實是被「超過根」殺掉的 | 測試加同資料夾的引用 `w.json`，expect 改成比對解析出的值 |
+| 設計 8：`-absolute-reference-taken` 的 expect 只在 POSIX 成立 | 改成 `([A-Za-z]:)?/` |
+| 設計 11：help 範例和 README 的說法 | help 範例改 `weapons/a/weapon.json`；README 改成「拒的是不能當相對於文件資料夾的路徑的寫法」 |
+| 純淨 8 的一部分：`info`、`roundtrip`、`set` 等回報用原始參數 | 改用正規化後的 `File()` |
+
+不改的，以及理由：
+
+- **純淨 1／設計 13：`AbsolutePath`、`FolderOf`、讀寫的換算和 model_viewer 逐字重複，應該是 Engine 的一組公開函式。** 要新增 Engine 介面，超出 A 核准的範圍（第 18.1 節），兩個工具也要一起改。轉主會話。
+- **純淨 2／設計 2：讀時用 `OS::Files::IsAbsolutePath`，判斷依執行的平台而不同。** 例：`/x` 在 Windows 不算絕對路徑，`C:/x` 在 POSIX 不算。讀和寫也不是同一個核心（寫走 `RelativeNativePath` 的 `Lexical`）。這是 T3 的寫法，兩個工具共有。改法（和平台無關的格式規則，或完全不判、交 AssetBuilder）要一起定，轉主會話。
+- **設計 10：一筆引用是絕對路徑或超過根，整份文件就打不開。** 和 T3 共有，轉主會話。
+- **純淨 3 的其餘部分：用值型別（例 `HostPath`）讓 `ItemDatabase` 只收正規化過的路徑。** 正規化在操作層一處做，和 T3 同形；改型別要兩個工具一起，轉主會話一併看。
+- **純淨 5：用 `.json` 分辨命令和文件。** 這是第 18.3 節照修訂 2 與 audio_editor 定的。改成「不是命令就當文件」的話，打錯的命令會被當成要開的文件。
+- **純淨 6：只在 Windows 跑的測試，在其他平台算成通過。** doctest 沒有執行時的 skip；照 T3 的寫法在執行時判斷（AGENTS 不准在測試寫平台巨集）。
+- **純淨 7：`<misc/cpp/imgui_stdlib.h>` 綁 Dear ImGui 的目錄。** 主會話 12-13 定以 T3 的寫法為準。
+- **純淨 8 的其餘部分：輸出鍵 `path` 和 `File()` 名字不同。** `path` 是操作參數的鍵，`inspect` 的輸出沿用；不改名。
+- **設計 9：`Exists` 對資料夾也是真。** 引用指到資料夾屬於 AssetBuilder 要判的寫法。
+- **設計 12：`item.save` 不查副檔名，model_viewer 會查。** 修訂 4 之前就是這樣；要不要補（AGENTS §3 不加防誤用的守衛）一起轉主會話。
 

@@ -168,16 +168,16 @@ Result<ItemDatabase> OpenFile(const Shell::Arguments& arguments) {
 Reply Info(ItemDatabase&, const Shell::Arguments& arguments) {
     auto database = OpenFile(arguments);
     if (!database) return Base::Err(std::move(database).error());
-    std::string text = Text(arguments, key::kDocument) + ": " + std::to_string(database->Items().size()) + " records\n" +
+    std::string text = database->File() + ": " + std::to_string(database->Items().size()) + " records\n" +
                        Listing(*database);
     return Answer(std::move(text), [&](Json::Writer& writer) { WriteListing(writer, *database); });
 }
 
 Reply Roundtrip(ItemDatabase&, const Shell::Arguments& arguments) {
-    const std::string path = Text(arguments, key::kDocument);
     auto database = OpenFile(arguments);
     if (!database) return Base::Err(std::move(database).error());
-    auto text = detail::ReadText(database->File());
+    const std::string& path = database->File();
+    auto text = detail::ReadText(path);
     if (!text) return Base::Err(std::move(text).error());
     auto written = database->Text();
     if (!written) return Base::Err(std::move(written).error());
@@ -196,7 +196,7 @@ Reply EditFile(const Shell::Arguments& arguments, Change&& change) {
     auto changed = change(*database);
     if (!changed) return Base::Err(std::move(changed).error());
     if (auto saved = database->Save(); !saved) return Base::Err(std::move(saved).error());
-    return Answer(Text(arguments, key::kDocument) + ": " + *changed + "\n", [](Json::Writer&) {});
+    return Answer(database->File() + ": " + *changed + "\n", [](Json::Writer&) {});
 }
 
 Reply FileSet(ItemDatabase&, const Shell::Arguments& arguments) {

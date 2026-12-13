@@ -70,7 +70,7 @@
    "replace": "        std::string held = IO::Path::RemoveDotSegments(*fields.weapon, aboveRoot);\n",
    "target": "gyo_item_editor_tests",
    "cases": "a weapon reference is read relative to the document's folder; one absolute or above the file system's root is refused",
-   "expect": "REQUIRE\\( opened\\.has_value\\(\\) \\) is NOT correct!"
+   "expect": "CHECK\\( beside->Find\\(\"rock\"\\)->weapon == Utf8\\(folder / \"items/w\\.json\"\\) \\) is NOT correct!"
   },
   {
    "id": "item-db-missing-not-refreshed",
@@ -172,11 +172,25 @@
     "item-editor-declaration IE-5′"
    ],
    "file": "tools/item_editor/src/ItemDatabase.cpp",
-   "find": "    if (file == file_) return Save();\n",
+   "find": "    if (const auto own = IO::FS::IsNativePathWithin(file, file_); own && *own) return Save();\n",
    "replace": "",
    "target": "gyo_item_editor_tests",
    "cases": "a file changed on disk since it was opened is not saved over",
    "expect": "REQUIRE_FALSE\\( savedAs\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-save-as-own-by-text",
+   "what": "saving as its own file is told by the text of its name alone: the same file named another way is written over what changed on disk",
+   "guards": [
+    "item-editor-declaration IE-5′",
+    "item-editor-declaration 18.5"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    if (const auto own = IO::FS::IsNativePathWithin(file, file_); own && *own) return Save();\n",
+   "replace": "    if (file == file_) return Save();\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a file changed on disk since it was opened is not saved over",
+   "expect": "REQUIRE_FALSE\\( savedAs\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: own := [^\\n]*/items/\\.\\./items/"
   },
   {
    "id": "item-db-absolute-reference-taken",
@@ -190,7 +204,7 @@
    "replace": "        if (false) {\n",
    "target": "gyo_item_editor_tests",
    "cases": "a weapon reference is read relative to the document's folder; one absolute or above the file system's root is refused",
-   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: reference := /"
+   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: reference := ([A-Za-z]:)?/"
   },
   {
    "id": "item-db-above-root-taken",
@@ -218,6 +232,20 @@
    "target": "gyo_item_editor_tests",
    "cases": "a file the author gives is held absolute\\, without '.' or '..'",
    "expect": "CHECK\\( \\*AbsolutePath\\(root \\+ \"/a/\\./b/\\.\\./c\\.json\"\\) == root \\+ \"/a/c\\.json\" \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-save-as-written-from-old-file",
+   "what": "saving to another file writes each weapon relative to the file it had before, not to the new one",
+   "guards": [
+    "item-editor-declaration IE-7‴",
+    "item-editor-declaration 18.5"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    auto text = TextAt(file);\n",
+   "replace": "    auto text = TextAt(file_.empty() ? file : file_);\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "saved to another folder\\, a weapon is written relative to the new file",
+   "expect": "CHECK\\( written\\[0\\]\\.weapon == \"\\.\\./\\.\\./weapons/nailer_v2/weapon\\.json\" \\) is NOT correct!"
   }
  ]
 }

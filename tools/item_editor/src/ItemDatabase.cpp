@@ -55,13 +55,13 @@ Result<std::vector<ItemFields>> ResolvedWeapons(std::vector<ItemFields> items, c
     return items;
 }
 
-// The reference a document in folder writes for a file it names (RelativeNativePath). InvalidReference, named by its
-// record, when there is no relative path to it (another drive or share).
-Result<std::string> ReferenceFrom(const std::string& folder, const ItemFields& fields) {
-    auto reference = IO::FS::RelativeNativePath(*fields.weapon, folder);
+// The reference a document in folder writes for a weapon (RelativeNativePath). InvalidReference, its detail starting
+// with where, when there is no relative path to it (another drive or share).
+Result<std::string> ReferenceFrom(const std::string& folder, const std::string& weapon, const std::string& where) {
+    auto reference = IO::FS::RelativeNativePath(weapon, folder);
     if (!reference) {
         return Base::Err(Error::Make(ErrorCode::InvalidReference, "no path from the document's folder",
-                                     fields.id + ".weapon: " + Base::CauseDetail(reference.error(), *fields.weapon)));
+                                     where + Base::CauseDetail(reference.error(), weapon)));
     }
     return std::move(reference).value();
 }
@@ -90,10 +90,9 @@ Result<ItemDatabase> ItemDatabase::Open(std::string file) {
     return database;
 }
 
-std::string ItemDatabase::WeaponReference(const std::string& weapon) const {
+Result<std::string> ItemDatabase::WeaponReference(const std::string& weapon) const {
     if (file_.empty()) return weapon;
-    auto reference = IO::FS::RelativeNativePath(weapon, FolderOf(file_));
-    return reference ? std::move(reference).value() : weapon;
+    return ReferenceFrom(FolderOf(file_), weapon, "");
 }
 
 Result<std::string> ItemDatabase::Text() const {
@@ -106,7 +105,7 @@ Result<std::string> ItemDatabase::TextAt(const std::string& documentFile) const 
     Records references = Now();
     for (ItemFields& fields : references) {
         if (!fields.weapon) continue;
-        auto reference = ReferenceFrom(folder, fields);
+        auto reference = ReferenceFrom(folder, *fields.weapon, fields.id + ".weapon: ");
         if (!reference) return Base::Err(std::move(reference).error());
         fields.weapon = std::move(reference).value();
     }
@@ -257,8 +256,9 @@ Result<void> ItemDatabase::Save() {
 }
 
 Result<void> ItemDatabase::SaveAs(const std::string& file) {
-    // Its own file: what changed on disk is not saved over, as Save.
-    if (file == file_) return Save();
+    // Its own file, however it is named (engine/io compares the names as the OS resolves them): what changed on disk is
+    // not saved over, as Save.
+    if (const auto own = IO::FS::IsNativePathWithin(file, file_); own && *own) return Save();
     return Write(file);
 }
 

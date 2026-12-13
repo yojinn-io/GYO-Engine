@@ -9,6 +9,7 @@
 
 #include "engine/base/Error.hpp"
 #include "engine/base/Log.hpp"
+#include "engine/io/path/PathUtils.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -237,9 +238,16 @@ private:
         request.kind = purpose == DialogPurpose::SaveAs ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
         request.filters = {purpose == DialogPurpose::Weapon ? W::FileDialogFilter{"Weapon", {"json"}}
                                                             : W::FileDialogFilter{"Item database", {"json"}}};
-        // Where the dialog opens: the weapon chosen before, else the database's file (else where the system chooses).
+        // Where the dialog opens: a weapon's, at the weapon chosen before, else in the document's folder; the document's,
+        // at its file (with neither, where the system chooses).
         const ItemFields* item = purpose == DialogPurpose::Weapon ? s_.database.Find(s_.weaponFor) : nullptr;
-        request.defaultLocation = item != nullptr && item->weapon ? *item->weapon : s_.database.File();
+        if (item != nullptr && item->weapon) {
+            request.defaultLocation = *item->weapon;
+        } else if (purpose == DialogPurpose::Weapon) {
+            request.defaultLocation = GYO::Engine::IO::Path::Parent(s_.database.File());
+        } else {
+            request.defaultLocation = s_.database.File();
+        }
         dialogs_.Send(s_.dialogs.Ask(tags_, purpose, std::move(request)));
     }
 
@@ -478,8 +486,12 @@ private:
         if (!item.weapon) {
             ImGui::TextDisabled("(none)");
         } else {
-            const std::string shown = s_.database.WeaponReference(*item.weapon);
-            if (Missing(item.id)) {
+            // As the document writes it; a weapon it cannot write (another drive) is shown by its host path, marked.
+            const auto reference = s_.database.WeaponReference(*item.weapon);
+            const std::string shown = reference ? *reference : *item.weapon;
+            if (!reference) {
+                ImGui::TextColored(ImVec4(1.0F, 0.4F, 0.4F, 1.0F), "%s (no path from the document's folder)", shown.c_str());
+            } else if (Missing(item.id)) {
                 ImGui::TextColored(ImVec4(1.0F, 0.7F, 0.3F, 1.0F), "%s (not found)", shown.c_str());
             } else {
                 ImGui::TextUnformatted(shown.c_str());
