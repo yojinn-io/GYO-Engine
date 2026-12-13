@@ -347,6 +347,16 @@ L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux
 - 修正（和 #502 同一條規則）：`ReferencesTo` 寫壞引用前先 `ResolveNativeReference(新文件, 原文)`：解得出來 → `InvalidReference`、什麼都不寫；解不出來 → 照原文。絕對、`\`、磁碟代號開頭的在哪裡都解不出來，照寫。存回原處照舊逐字相同。
 - 突變：加 `tools-model-broken-names-another`；`tools-model-broken-rewritten` 的 `find` 跟著改。`--only` 的清單檔沒寫成，runner 跑了整份目錄：30 條裡 29 killed、1 條是 `find` 過時（就是 `broken-rewritten`），改好單獨再跑 1/1 killed（`mutations-rev7-save-deeper*.log`）。相關 ctest 6/6。
 
+## 改判定的檢證：修訂 7 改掉的開檔判定
+
+修訂 7（宣告第 7.7 節，「壞的引用不擋開檔」）改了測試的判定：`ReferenceTests` 原本斷言絕對引用讓 `ResolveReferences` 失敗，改成斷言保留原文、標成壞引用；突變 `tools-model-absolute-reference-taken` 改成 `tools-model-broken-fails-document`。
+
+1. **原本守的性質**：讀不出的引用（絕對、走出檔案系統的根）不會被當成某個檔：整份文件開檔失敗（`InvalidReference`），作者看到錯誤。
+2. **放寬的**：文件照開；讀不出的那一欄保留原文、標成壞引用。
+3. **收緊的**：引用裡任何位置的 `\` 在所有平台都讀不出（修訂 6 只看開頭）；`..` 不越過 Windows 共用的根；壞引用另存到別處時，在那裡讀得出來就拒絕存檔（`InvalidReference`、不寫）。
+4. **放寬的性質是否仍有判定守住**：「不把讀不出的引用當成某個檔」仍守住：壞引用不找檔、不載入、不試聽（`tools-model-broken-read`、〈A document with a broken reference opens …〉的 `MissingFiles` 斷言），存檔照原文寫、不換算（`tools-model-broken-rewritten`），在新位置讀得出來就拒存（`tools-model-broken-names-another`），作者在視窗、`info`、`inspect` 看到它（`info_broken`）。標記按欄位、跟著 undo（`tools-model-chosen-*`、`tools-model-marks-not-in-state`）。缺口：開檔本身不再報錯，只標出；引用是不是合法內容由 AssetBuilder 判（修訂 6 起，宣告第 5.0 節）。
+5. **證據**：主 checkout `build/evidence/v8-arch-gyo2-tools-model/` 的 `mutations-rev7-tool.log`、`mutations-rev7-review-tool.log`、`mutations-rev7-save-deeper*.log`（工具 30 條全 killed）、`mutations-rev7-io.log`、`mutations-rev7-review-io.log`（IO）。
+
 ## 改判定的檢證：修訂 6 改掉的路徑判定
 
 `DocumentTests.cpp` 的路徑測試改成〈How a path is written is not the document's rule …〉；`ReferenceTests.cpp` 重寫；`EditingTests.cpp` 拿掉〈A file outside the content root is refused …〉〈A new content root …〉；`OperationsTests.cpp` 拿掉 `model.set_content_root` 與「兩層下的文件被拒」的檢查；上面 4 條內容根的突變拿掉。
