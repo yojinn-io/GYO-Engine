@@ -323,3 +323,7 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
   - 用詞 (a)：宣告第 17 節、dev_log〈修訂 3〉以後的中文敘述，「開檔／存檔／另存」改寫成「讀中間文件／寫中間文件」。
   - 用詞 (b)：操作名 `item.save`、選單、程式註解這些介面上的詞，等研究卡。
   - 非路徑的突變不先跑。
+- head `a8179b176`（merge gyo2 之後）：
+  - L1 run 49057908686：三平台 success，CI gate success。
+  - 打包 run 49057912294：toolchain、object_fps_pvp、object_connect 三平台全部 success。
+  - 之後停下，等研究卡「工具與 Engine 的交互模式」的結論。
