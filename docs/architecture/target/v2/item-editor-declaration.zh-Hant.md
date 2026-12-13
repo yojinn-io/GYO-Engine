@@ -30,6 +30,7 @@
 | 修訂 2 | 核准（12-12，第 16.9 節）；S1″ 起動工 |
 | S3～S6 | 完成（12-12） | 合併前核准頁 `item-editor-merge-approval.zh-Hant.md`；L1、打包、Linux 完整重跑都過 |
 | 修訂 3 | 12-13 主會話判可以；S7-base、S7、S8 完成（12-13） | merge `497fc559a`（`196a16271`）；路徑改用 Engine、`InputString` 換 `imgui_stdlib`；本機測試全過、突變 14／14 killed（dev_log〈S7-base、S7、S8〉）。S9：兩份審查修正、L1、打包完成（head `18428935e`，突變 18 條）。**12-13 使用者決定路徑部分先停**（HANDOFF `v8-arch-gyo2-1213-tools-interaction-research`）：E2、`CaseMismatch`、內容根併進研究卡「工具與 Engine 的交互模式」；Linux 完整重跑、合併前核准頁重寫等研究卡的結論 |
+| 修訂 4 | **待主會話核對**（12-13，第 18 節）；程式等 T3 修訂 6 的 commit | 12-13 使用者選工具交互模式 A（HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`），解除暫停：拿掉內容根，`weapon` 引用改用 T3 修訂 6 的 IO 層相對化函式 |
 | S1″ | 完成（12-12） | 中間文件 `gyo.item_db` 的讀寫與檢查（`ItemDocument`）、欄位表改寫（`ItemRecord`）、相對路徑（`References`，照 T3）、`ItemDatabase` 改成一份文件（undo 沿用、新增複製移動刪除紀錄、引用不在的標示、存檔前比對磁碟、另存）；v4 的讀寫、多檔存檔、讀遊戲的表全部拿掉。L1 第二次的兩個警告照修法寫進新程式（不再有遮住參數的變數、範圍 for 不接暫時物件） |
 | S2″ | 完成（12-12） | 測試 19 案、550 條（`DocumentTests`、`DatabaseTests`）；fixture 換成出貨 5 筆改寫的中間文件；對齊 target 與複製的遊戲資料拿掉；出貨的 5 個 `item.json` 還原成 `origin/gyo2` 的位元組；IE-6′ 證據 `build/evidence/v8-arch-gyo2-item-editor/ie6/`（5 筆 `ParseItem`／`ParseItemLook` 與 `ParseItemList` 都 `==`） | 主會話轉使用者決定：輸出改成中間文件（第 16 節）。S1、S2 的程式停在 `eda3cbb8e`，不再提交程式；留與丟見第 16.5 節。L1 第二次（run 48950857043）linux、windows 各一個新警告（都在要丟或改寫的程式裡，第 16.5 節末列），測試三平台都過、macos 綠 |
 
@@ -721,3 +722,108 @@ v8-arch-gyo2-item-editor 修訂 3（同一個 PR，#502；在 #501 之後合併�
 - **純淨 4 的其餘部分／設計 11（`item.content_root` 不檢查資料夾在不在）**：AGENTS §3 不加防誤用的守衛；給錯的根，讀寫中間文件時由 `ContentPathOf` 或讀寫報錯。和 audio_editor 不一致的地方記在這裡。
 - **設計 6（`-missing-not-joined` 靠工作資料夾不是內容根）**：unit test 在 build 目錄跑，穩定殺掉。
 - **設計 16（E2 對最後一個名字不解析大小寫）**：屬 E2 的契約（#501），轉主會話。主會話 12-13 判：轉 T3，照 Godot（`file_access_windows.cpp:192`、`file_access_unix.cpp:112`）在大小寫和磁碟不同時報錯、不自動改正；等使用者定 E2 的 A／B 後 T3 改。本卡等 T3 的新 commit 出來再 merge，把那個錯誤換成 `InvalidReference` 並補測試。
+
+## 18. 修訂 4：交互模式 A，拿掉內容根（2026-12-13；**上段：資料形式的判定改變**；待主會話核對）
+
+### 18.1 依據
+
+- **使用者的決定**：12-13 選工具交互模式 A，原話「工具交互模式選 A」。HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`（gyo2 `7ec182f42`）。
+- **研究卡**：#511 的 `tools-interaction-research.zh-Hant.md` 第 6.1、7、8 節。
+- **前提**：使用者原話「獨立的工具沒有Engine asset 管理的能力」。素材管理（內容根、catalog、id、引用合不合法）只在 AssetBuilder 一處；其他工具只讀寫自己的中間文件，不知道內容根。
+- **核准的範圍**（主會話轉）：Engine 新增的公開介面只有兩個，IO 層的「宿主路徑相對化」與 OS 層的「取得磁碟上實際檔名」，後者歸 AssetBuilder 卡；撤回 E1、E2。本卡只用前者，**不另寫一份**。修訂 3（第 17 節）的路徑做法全部作廢；非路徑的部分保留（第 18.3 節）。
+
+### 18.2 改成什麼
+
+| 地方 | 修訂 3（`a8179b176`，拿掉） | 修訂 4 |
+|---|---|---|
+| 內容根 | CLI `--content`、選單「Content root...」、`item.content_root`、`ItemDatabase` 的 `root_`／`ContentRoot()`、`References.hpp/.cpp`（`ContentPathOf`、`IsContentRoot`） | **全部拿掉**。`References.hpp/.cpp` 與 `tests/item_editor/ReferenceTests.cpp` 刪掉 |
+| 文件 | 內容路徑；宿主路徑經 E2 換成內容路徑 | **宿主路徑**（作者從對話框或命令列給的檔）。`ItemDatabase` 持有文件的宿主檔，`Path()` 與 `File()` 合成一個 |
+| 讀 `weapon` | `ResolveReferencePath(文件的內容路徑, 引用)` | 文件所在的資料夾接上引用，用 Engine 既有的 `IO::Path::Parent`、`RemoveDotSegments`（`engine/core/io/include/engine/io/path/PathUtils.hpp:26`、`:30`）解析成宿主路徑。**和 T3 修訂 6 的 `ResolveReferences` 用同一組函式、同一種接法**；T3 推出後照它對齊 |
+| 寫 `weapon` | E1 `ReferencePathTo` | **T3 修訂 6 的 IO 層相對化函式**（研究卡暫名 `RelativeNativePath`）：從文件所在的資料夾到武器檔。算不出相對路徑時（例：Windows 上不同磁碟），寫中間文件被拒（`InvalidReference`，帶紀錄 id），檔案不動。S9 的 `GYO_ASSERT` 改回 `Result`：當時兩邊都是內容路徑、一定算得出，現在不是 |
+| `item.set` 的 `weapon` | 宿主路徑，經 `ContentPathOf` 換成內容路徑 | 宿主路徑（絕對、或相對於工作資料夾），**照收不換**。和 T3 `model.set_sound` 對齊（第 17.7 節第 3 點照舊）。如果相對化函式要求絕對路徑，入口用 T3 修訂 6 的同一種方式補成絕對路徑；那要用到 Engine 已有的函式以外的東西時，停下回報 |
+| 檔在不在 | `Exists(JoinContentRoot(根, 內容路徑))` | `Exists(宿主路徑)` |
+| 是不是同一個檔 | 比內容路徑 | 比解析後的宿主路徑，照 T3 修訂 6 的比較 |
+| 引用合不合法（`:`、`\`、走出內容根） | 工具讀寫時拒絕 | **工具不判**，交 AssetBuilder（研究卡第 6.1 節「判斷的歸屬」）。工具照接；接出的檔不在時，照 IE-3′ 標出、不拒。`..` 超過檔案系統的根（`RemoveDotSegments` 的 `escapedAboveRoot`）的照 T3 修訂 6 處理 |
+| 操作表 | 19 個，含 `item.content_root`；檔案命令與 `item.inspect` 有 `content` | **18 個**：拿掉 `item.content_root`；檔案命令與 `item.inspect` 拿掉 `content`；`item.new` 是一個沒有檔的新資料庫 |
+| 視窗 | 選單有「Content root...」；`gyo_item_editor [[<文件>] --content <內容根>]` | 選單拿掉「Content root...」；啟動 `gyo_item_editor [<文件>]`（仍用 Shell 的命令列解析，S9 的做法）。`weapon` 欄位旁顯示寫出的引用文字：有檔時是相對於文件的引用，沒檔時是宿主路徑。這是研究卡第 6.1 節對「錯誤晚發現」的減輕 |
+| 對話框的起始位置 | `JoinContentRoot` | 文件的宿主檔、武器的宿主檔、文件所在的資料夾 |
+
+- **Engine 依賴**：只用 T3 修訂 6 的相對化函式，加上既有的 `Parent`、`RemoveDotSegments`、`Exists` 與讀寫。**不新增 Engine 介面**。E1、E2 的撤回隨 merge T3 修訂 6 進來，本卡不另外 revert。
+- **`gyo_item_editor_core` 的連結**：不再用 `GYO::Asset`。core 只連 Base、Json、IO、Shell；如果相對化函式在 IO 以外，照它所在的層連。
+
+### 18.3 保留的（非路徑，S9 的修正）
+
+- 視窗參數照舊用 Shell 的命令列解析：文件是可省的位置參數，多給的字照樣拒。拿掉 `--content` 之後，「第一個字沒有 `--content` 就報 unknown command」的判斷，改回修訂 2 與 audio_editor 的判法：第一個字不是命令時，以 `.json` 結尾才當文件，否則報 unknown command（`tools/audio_editor/src/Main.cpp:85` 的 `ClassifyPath` 同類）。CLI 的 `unknown_command` 檢查保留。
+- 寫到指定路徑、而那就是自己的檔時，走 `Save` 的磁碟變更檢查（`item-db-save-as-own-unchecked`）。
+- `NoFile()`、`TextInput`、`imgui_stdlib`（三個工具），以及讀寫兩個方向分開。
+- 「相同的根不清空」（`IsContentRoot`）隨內容根一起拿掉。
+
+### 18.4 格式的變更（`gyo.item_db` 的 `weapon`）
+
+`version` 不升：修訂 3 的規則沒有出貨的文件。
+
+| 變化 | 說明 |
+|---|---|
+| **寫出的文字** | 文件和武器檔都在同一個資料夾樹下時，和修訂 3（E1）**逐字相同**，例 `../weapons/nailer_v2/weapon.json`。研究卡第 6.1 節：AssetBuilder 照舊用 `ResolveReferencePath` 解析 |
+| **工具讀時：拒 → 收** | 修訂 3 在工具裡拒絕的寫法（含 `:`、`\`、控制字元、`..` 超過內容根、指到內容根本身），工具不再判，交 AssetBuilder。接出的檔不在，就照 IE-3′ 標出 |
+| **工具寫時：新拒絕的** | 只有「算不出相對路徑」 |
+| **CLI 寫法** | 所有命令拿掉 `--content`。`set` 的 `weapon` 值仍是宿主路徑（同修訂 3）。視窗啟動 `gyo_item_editor [<文件>]` |
+
+### 18.5 判定、測試、突變
+
+- **判定**：撤 IE-7″（內容根）。改成 **IE-7‴**：`weapon` 的引用相對於文件本身。讀時以文件所在的資料夾解析；寫時從文件所在的資料夾相對化；寫到另一個位置時，引用跟著重算；算不出相對路徑時拒絕，檔案不動。IE-1′～IE-5′ 不變。
+- **測試**：
+  - fixture 不必是內容根的形（`shipped/` 的 `items/`、`weapons/` 照舊可用）。
+  - CLI 測試與打包驗收（`build/acceptance/item_editor/checks.json`）拿掉 `--content`；GUI 測試拿掉根。
+  - 刪 `ReferenceTests.cpp`。
+  - 相對化與解析的逐例屬 T3 修訂 6 的 Engine 測試，工具不重測。工具只測「有沒有呼叫、文件的資料夾有沒有給對、寫到別處時有沒有重算」。
+- **突變**（`tests/item_editor/mutations.json`，18 → 12）：
+  - **拿掉 6 個**（判斷隨內容根拿掉）：`item-db-outside-root-accepted`、`-host-name-accepted`、`-missing-not-joined`、`item-op-weapon-held-as-given`、`item-op-new-drops-root`、`item-op-same-root-cleared`。
+  - **改寫 2 個並改名**：
+    - `-weapon-read-from-root` → `item-db-weapon-read-from-cwd`：讀時不接文件的資料夾。
+    - `-weapon-written-from-root` → `item-db-weapon-written-as-host`：寫出宿主路徑，不相對化。
+  - **不變 10 個**（find 跟著程式換位置的照換）：`-version`、`-unknown-field-kept`、`-id-duplicate`、`-color-range`、`-missing-not-refreshed`、`-roundtrip-layout-accepted`、`-missing-weapon-refused`、`-undo-short`、`-write-other-file`、`-save-as-own-unchecked`。
+  - **算不出相對路徑**：要看 T3 函式在 POSIX 上有沒有失敗的例子。沒有的話測不到，不加突變，記為缺口（測試裡不寫平台巨集，S9 的教訓）。
+  - **改判定的檢證**照五點寫進 dev_log。「引用不走出內容根」改由兩處守：Engine `ResolveReferencePath` 的測試與突變（`tests/common/asset/mutations.json` 的 `ar-ref-above-root`、`ar-ref-absolute`），以及 AssetBuilder 讀 `gyo.item_db` 時（AB-items，未開工）。
+- **重跑**：
+  - 本機：推送前跑完整的 `ctest -L "cpu|shader"`。
+  - L1、打包。
+  - Linux 完整重跑：範圍從 merge T3 修訂 6 之後的 diff 判，**開跑前先問主會話**。
+  - 審查：設計審查與純淨 Code Review（都是 Opus／high）只看修訂 4 的 diff，不審 T3 的檔。
+  - 合併前核准頁：用最後的程式重寫第 2、3 節。
+
+### 18.6 拆步、估時、停止條件
+
+```text
+v8-arch-gyo2-item-editor 修訂 4（同一個 PR，#502；在 #501 之後合併）
+├─ S10-base 接 T3 ······ fetch＋一般 merge T3 修訂 6 的 commit（帶 E1／E2 撤回、相對化函式） ············· Opus／high
+├─ S10 拿掉內容根 ······ 第 18.2 節：References 刪、ItemDatabase 改宿主路徑、讀寫接相對化、操作表／CLI／視窗 ··· Opus／high
+├─ S11 測試與突變 ······ 第 18.5 節：測試改宿主路徑、CLI 與驗收拿掉 --content、突變 6 刪 2 改 ··················· Opus／high
+└─ S12 審查與重驗 ······ 兩份審查（diff）、本機全測、L1、打包、Linux 完整重跑（先問）、核准頁重寫 ·········· Opus／high
+```
+
+| 步 | 估時 |
+|---|---|
+| S10-base | 0.5 h（衝突預期只在 T3 撤回 E1／E2 的地方；本卡沒改 Engine） |
+| S10 | 2～3 h |
+| S11 | 2 h |
+| S12 | 3～4 h（含等 CI 與 Linux） |
+| **修訂 4 計** | **7.5～9.5 h** |
+| **卡片總計** | 修訂 3 為止的 34.5～45.5 h ＋ 修訂 4 ＝ **42～55 h**（中間值 48.5 h）；牆鐘至今約 24 h（12-12 15:06～12-13 14:53，含等 CI 與暫停） |
+
+- **停止條件**：
+  - 卡片總計超過 **60 h**（修訂 3 定的上限，照舊），或單一問題超過 2 小時。
+  - 要用到 T3 修訂 6 的相對化函式以外的新 Engine 介面。
+  - T3 的函式契約和第 18.2 節的接法對不上，要改格式或改 IE-7‴。
+  - merge T3 修訂 6 時，在 item_editor 以外有要判內容的衝突。
+- **上段／下段：上段**。根據：資料形式（工具讀 `weapon` 時收與拒的寫法改變）、CLI 介面改變、用到 Engine 的新公開介面。
+- **模型／檔位**：實作者、設計審查、純淨 Code Review 都是 Opus／high；純淨審查報告寫明和實作者同模型。
+- **先後**：程式等 T3 推出修訂 6 的 commit（主會話通知），merge 之後才動。#502 在 #501 之後合併。
+
+### 18.7 交主會話判的
+
+1. **用詞 (b)**：介面上的 save／open 字樣，目前有操作名 `item.open`、`item.save`、`item.new`，選單 Open、Save、Save as，以及程式註解。研究卡沒有談這件事。
+   - 卡片的建議：操作名與選單照舊。它們是編輯器對作者的介面，Blender、Godot 編輯器、audio_editor 都用 Open／Save。
+   - 中文文件與回報的敘述，照「讀寫中間文件」寫。
+   - 要不要改名，或交給 T3／工具宣告的共同條款一起定？
+

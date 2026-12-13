@@ -327,3 +327,13 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
   - L1 run 49057908686：三平台 success，CI gate success。
   - 打包 run 49057912294：toolchain、object_fps_pvp、object_connect 三平台全部 success。
   - 之後停下，等研究卡「工具與 Engine 的交互模式」的結論。
+
+## 修訂 4：交互模式 A（12-13，宣告第 18 節）
+
+- 使用者 12-13 選工具交互模式 A（HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`），物品編輯器解除暫停（主會話轉）。
+- 依據是研究卡 #511 `tools-interaction-research.zh-Hant.md` 第 7 節 #502 那一列：拿掉內容根，`weapon` 的引用改用 T3 修訂 6 的 IO 層相對化函式（不另寫）。
+- 宣告修訂 4 寫在第 18 節，交主會話核對：
+  - 突變 18 → 12（拿掉 6、改寫 2）。
+  - 估時 7.5～9.5 h，卡片總計 42～55 h，上限 60 h 照舊。
+- 程式等 T3 推出修訂 6 的 commit，merge 之後再動。
+
