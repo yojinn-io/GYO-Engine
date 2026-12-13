@@ -500,4 +500,14 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
   - 突變 21/21 killed（`s16/mutations.log`）。
   - 完整 `ctest -L "cpu|shader"` 311/311 通過（`s16/ctest.log`）。
 - **沒有驗證的**：開檔時文件路徑本身出錯（不是 InvalidPath、PathEscapesRoot），本機觸發不了，沒有測試也沒有突變。
+- **L1 run 49104143370（`c09307d51`）三個平台都失敗，都不是物品編輯器的問題**：
+  - macOS：T3 的 `Viewer.cpp:33` 有沒用到的函式 `PathsOf`。
+  - Windows：T3 的 `Commands.cpp` 有 C4457（區域變數遮住參數）。
+  - Linux：apt 從 `packages.microsoft.com` 拿到 403。
+  - 打包（run 49104137657）成功。
+- **merge T3 的 `84c8ffc58`**：兩個警告已在 T3 那邊修好，沒有衝突，也沒有改到 engine 和 tests/common。
+  - 完整 ctest：309/311。逾時的是 `gyo_os_tests`、`os.wake_fallback`（60 秒）。
+  - 單獨重跑仍然逾時。當時負載平均 300～425，其他會話正在建置。
+  - 從 `c09307d51` 起 engine 和 OS 的程式都沒改，那時是 311/311。
+  - 主會話說過，這兩個在高負載下會逾時。照它的指示記在這裡，交給 L1 判斷（`s16/ctest-after-t3*.log`）。
 
