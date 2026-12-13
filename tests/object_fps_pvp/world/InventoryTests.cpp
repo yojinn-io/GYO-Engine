@@ -24,33 +24,11 @@ namespace {
 
 using List = std::vector<PW::CarriedItem>;
 
-// A lone Match of a content: players put in by the test with the lists it gives, their input written directly.
-struct ItemMatch {
-    std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
-    std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
-    std::unique_ptr<O::Product> product;
-    K::EntityId next = 5'000'001;
-    K::EntityId nextItem = 6'000'001;
-
-    explicit ItemMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent(), const std::function<void(PW::WorldOptions&)>& adjust = {}) {
-        product = BuildMatch(std::move(content), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                             [c = clock] { return *c; }, 0, {}, 60, 0, {}, LoadoutForUsers(), adjust);
-        Run(1);
-    }
-    K::World& World() { return GameWorld(*product); }
-    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw, const std::vector<PW::CarriedItem>& list = PlayerLoadout()) {
-        const K::EntityId id = next++;
-        PutPlayer(World(), id, feet, yaw);
-        Equip(World(), id, nextItem, list);
-        return id;
-    }
-    void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
-    void Run(const int frames) {
-        for (int i = 0; i < frames; ++i) {
-            REQUIRE(static_cast<bool>(product->RunFrame()));
-            *clock += Ms(16);
-        }
-    }
+// A lone Match of a content, on the stage given (an index into its stages): players put in by the test with the lists it
+// gives, their input written directly.
+struct InventoryMatch : PlayedMatch {
+    explicit InventoryMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent(), const std::size_t stage = 0)
+        : PlayedMatch(std::move(content), 0, 0, {}, stage) {}
     void RunTo(const std::uint64_t tick) {
         while (TickOf(World()) < tick) Run(1);
     }
@@ -325,7 +303,7 @@ TEST_CASE("world: a character's default weapon is read from its file: missing, n
     const auto content = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(content.has_value(), error);
     CHECK_MESSAGE(content->defaultWeapon == 3U, "[pvp-default-weapon-read] the table's index");
-    ItemMatch match(std::make_shared<PW::GameContent>(*content));
+    InventoryMatch match(std::make_shared<PW::GameContent>(*content));
     const K::EntityId player = match.AddPlayer({5, 0, 3}, 0.0F, {});
     const std::optional<PW::Wielded> wielded = PW::WieldedOf(match.World(), player);
     REQUIRE(wielded.has_value());
@@ -479,7 +457,7 @@ TEST_CASE("world: the entry's plan refuses each bad entry with its reason and ma
 }
 
 TEST_CASE("world: an empty-handed player fires its default weapon: the fists' reach, damage and cooldown; no rounds; R ignored") {
-    ItemMatch match;
+    InventoryMatch match;
     const K::EntityId player = match.AddPlayer({5, 0, 3}, 0.0F, {});
     CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->slot == 0U, "[pvp-entry-empty]");
     CHECK(PW::HeldWeapon(match.World(), player) == 0);
@@ -556,7 +534,7 @@ TEST_CASE("world: the shot's clip picks an animation only: two punches of the tw
         std::uint32_t clip = 0;
     };
     const auto punch = [](const std::uint64_t user, const float distance) {
-        ItemMatch match;
+        InventoryMatch match;
         const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {});
         match.World().Insert(a, PW::Owner{user});
         const K::EntityId b = match.AddPlayer({5, 0, 3 + distance}, std::numbers::pi_v<float>);
@@ -586,7 +564,7 @@ TEST_CASE("world: the shot's clip picks an animation only: two punches of the tw
 TEST_CASE("world: a punch on the head deals the struck player's head share of the fists, at most their maximum; a punch on the last HP kills") {
     // A at (5, 0, 3) punches B a metre ahead, from its eye (1.6) at B's head (1.68) or chest (1.2).
     const auto punch = [](const std::shared_ptr<const PW::GameContent>& content, const float height, const std::optional<std::uint32_t> hp) {
-        ItemMatch match(content);
+        InventoryMatch match(content);
         const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {});
         const K::EntityId b = match.AddPlayer({5, 0, 4}, std::numbers::pi_v<float>);
         if (hp) match.World().GetMut<PW::PlayerCombat>(b)->hp = *hp;
@@ -705,7 +683,7 @@ TEST_CASE("world: a seated player's bad entries are told in CarriedAtEntry and t
 
 TEST_CASE("world: a second weapon fires, reloads, reaches and hurts by its own table") {
     auto content = WithAmmo(WithWeapon(Shipped(), "riveter", Riveter()), "rivet_ammo", "rivet", 30);
-    ItemMatch match(content);
+    InventoryMatch match(content);
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"riveter", "primary", 3, 0}, {"rivet_ammo", "pocket_1", 0, 30}, {"nail_ammo", "pocket_2", 0, 60}});
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);
     const std::uint32_t maximumHp = match.World().Resource<PW::GameRules>()->stats.maximumHp;
@@ -751,7 +729,7 @@ TEST_CASE("world: a second weapon fires, reloads, reaches and hurts by its own t
 
 TEST_CASE("world: a weapon without a magazine fires on its cooldown alone, has no Magazine, and does not reload") {
     auto content = WithWeapon(Shipped(), "knife", Knife());
-    ItemMatch match(content);
+    InventoryMatch match(content);
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"knife", "primary", 0, 0}, {"nail_ammo", "pocket_1", 0, 60}});
     const K::EntityId knife = PW::HeldWeapon(match.World(), a);
     REQUIRE(knife != 0);
@@ -788,7 +766,7 @@ TEST_CASE("world: a weapon without a magazine fires on its cooldown alone, has n
 
 TEST_CASE("world: a reload does not start without a stack of the weapon's caliber") {
     auto content = WithAmmo(Shipped(), "rivet_ammo", "rivet", 30);
-    ItemMatch match(content);
+    InventoryMatch match(content);
     const K::EntityId bare = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 0, 0}});
     const K::EntityId rivets = match.AddPlayer({7, 0, 3}, 0.0F, {{"nailer_v2", "primary", 0, 0}, {"rivet_ammo", "pocket_1", 0, 30}});
     const K::EntityId nails = match.AddPlayer({3, 0, 3}, 0.0F, {{"nailer_v2", "primary", 0, 0}, {"nail_ammo", "pocket_1", 0, 30}});
@@ -808,7 +786,7 @@ TEST_CASE("world: a reload does not start without a stack of the weapon's calibe
 }
 
 TEST_CASE("world: a reload short of rounds loads what there is; the emptied stack is gone in the same step") {
-    ItemMatch match;
+    InventoryMatch match;
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 0, 0}, {"nail_ammo", "pocket_1", 0, 5}});
     const K::EntityId stack = PW::ItemInSlot(match.World(), a, 3);
     REQUIRE(stack != 0);
@@ -835,7 +813,7 @@ TEST_CASE("world: a reload short of rounds loads what there is; the emptied stac
 }
 
 TEST_CASE("world: the weapon a player uses is the one in its ActiveItem's slot, whatever the order its items were put in") {
-    ItemMatch match;
+    InventoryMatch match;
     // A stack listed (and put in) before the weapon: the kernel's list has the stack first.
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nail_ammo", "pocket_1", 0, 10}, {"nailer_v2", "primary", 12, 0}});
     REQUIRE(match.World().Get<PW::ActiveItem>(a)->slot == 1);
@@ -850,7 +828,7 @@ TEST_CASE("world: the weapon a player uses is the one in its ActiveItem's slot, 
 }
 
 TEST_CASE("world: a reload takes from the lower slot's stack first, whatever the order the stacks were put in; the rounds add up") {
-    ItemMatch match;
+    InventoryMatch match;
     // Pocket 2 listed (and put in) before pocket 1.
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 4, 0}, {"nail_ammo", "pocket_2", 0, 10}, {"nail_ammo", "pocket_1", 0, 10}});
     const K::EntityId first = PW::ItemInSlot(match.World(), a, 3);
@@ -893,7 +871,7 @@ TEST_CASE("world: a reload takes from the lower slot's stack first, whatever the
 
 // The user's Q1 B (inventory-i4-move declaration 4.8): the character's slots first, then the worn containers'.
 TEST_CASE("world: a reload takes from the stacks on the body first, then from those in the worn pack") {
-    ItemMatch match;
+    InventoryMatch match;
     // The pack's stack listed (and put in) before the pocket's.
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F,
                                           {Entry("nailer_v2", "primary", 0, 0), Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_1", 0, 10)}),
@@ -916,7 +894,7 @@ TEST_CASE("world: a reload takes from the stacks on the body first, then from th
 }
 
 TEST_CASE("world: a respawn fills every magazine and takes nothing from the stacks; ActiveItem goes back to the first weapon slot") {
-    ItemMatch match;
+    InventoryMatch match;
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "primary", 3, 0}, {"nail_ammo", "pocket_1", 0, 40}});
     const K::EntityId nailer = PW::HeldWeapon(match.World(), a);
     REQUIRE(nailer != 0);
@@ -948,7 +926,7 @@ TEST_CASE("world: a shot deals the target's share of its character's health; the
     content->character = rig;
     // The death rules are each stage's (safehouse phase 1 declaration, T).
     for (PW::StageContent& stage : content->rules.stages) stage.layer.tables.death.respawnSeconds = 2.0;
-    ItemMatch match(content);
+    InventoryMatch match(content);
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);
     REQUIRE(match.Combat(b).hp == 80'000U);
@@ -975,7 +953,7 @@ TEST_CASE("world: a shot deals the target's share of its character's health; the
 
 TEST_CASE("world: a player who dies mid-reload loses the reload") {
     // On the field, where a dead player keeps its items (the training ground leaves them on a corpse: CorpseTests).
-    ItemMatch match(ShippedContent(), [](PW::WorldOptions& options) { options.stage = Field(); });
+    InventoryMatch match(ShippedContent(), Field());
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>,
                                           {{"nailer_v2", "primary", 5, 0}, {"nail_ammo", "pocket_1", 0, 60}});
@@ -1337,7 +1315,7 @@ TEST_CASE("world: the entry's plan refuses inside a container as at the top, num
 }
 
 TEST_CASE("world: a tree's items are made with their holders, each container first; CarriedOf gives the tree back in each holder's slots' order") {
-    ItemMatch match(WithPouch());
+    InventoryMatch match(WithPouch());
     K::World& world = match.World();
     const List list = {Entry("pack_basic", "backpack", 0, 0,
                              {Entry("pouch", "pack_4", 0, 0, {Entry("nail_ammo", "pouch_1", 0, 5)}), Entry("nail_ammo", "pack_2", 0, 30), Entry("patchwood_ak", "pack_1", 7, 0)}),
@@ -1380,7 +1358,7 @@ TEST_CASE("world: the Match keeps each player's fades from step to step: a crouc
     for (GYO::Engine::Animation::CompiledLayer& layer : rig->profile.layers) layer.fadeSeconds = 0.15F;
     for (GYO::Engine::Animation::CompiledRule& rule : rig->profile.rules) rule.fadeSeconds = 0.15F;
     content->character = rig;
-    ItemMatch match(content);
+    InventoryMatch match(content);
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
     match.Steer(a, Input(0.0F));
     match.Run(2);

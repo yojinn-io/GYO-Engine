@@ -80,3 +80,27 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-
   - 改變的只有 `Lone` 建的 World 的 digest（`d=`、`rest … x=`）1258 行；遮掉後一般輸出與 `--report --check` 都逐位元組相同（`masked identical`）。
 
 更正宣告第 7.1 節的寫法：digest 會變的不只標籤 `lone`，還有 `fall`、`land`。三者都是腳本的 `Lone`（`CorePvpScript.cpp:476` `PlayLone`、`:544`、`:555`），都經 T6 的 `Lone::Add` 放玩家，所以是同一個原因；宣告當時只看了 `lone` 這個名字。遮罩改成這三個標籤（`compare.py` 的 `LONE`），其餘行仍要求逐位元組相同。
+
+## B2（2026-12-13）：fixture 收成 `PlayedMatch`
+
+模型／檔位 Opus 5.5／high。
+
+### 改了什麼
+
+- `CorpseTests.cpp`：`struct CorpseMatch : PlayedMatch`，建構子收 `stage`（`PlayedMatch(ShippedContent(), 0, 0, {}, stage)`），只留 `FallOut`、`Combat`；`CorpseMatch match(Field())` 取代 `adjust` 回呼。
+- `WorldTests.cpp`：`struct LoneMatch : PlayedMatch`（`PlayedMatch(content, 0)`），只留 `SetWalls`、`Combat`、`Rounds`、`Timing`（`Body`、`Run`、`Steer`、`AddPlayer` 用 `PlayedMatch` 的）。
+- `InventoryTests.cpp`：匿名 namespace 的 `ItemMatch` 改名 `InventoryMatch : PlayedMatch`（和 `ItemTestSupport.hpp` 的 `ItemMatch : PlayedMatch` 不再同名），建構子收 `content`、`stage`；只留 `RunTo`、`Combat`、`Shot`、`Rounds`、`Timing`、`StackIn`。
+- `PickupTests.cpp`：刪掉 `PickupMatch::AddBare`，24 個呼叫改成 `AddPlayer(feet, 0.0F, list)`（空手的傳 `{}`）。
+
+更正宣告第 1.2 節：`InventoryTests` 的 `ItemMatch` 的 `adjust` 有一個呼叫端（`InventoryTests.cpp:978`，`options.stage = Field()`，I4-death `10ece7133` 加的），宣告寫「沒有任何呼叫端傳」是讀錯。改法和 `CorpseMatch` 相同（`stage` 參數），等價。
+
+測試名與判定都沒改：`git diff 665a279d2 -- tests` 裡 `TEST_CASE`／`CHECK`／`REQUIRE` 的增刪只有被刪的三份 `Run` 裡的 `REQUIRE(static_cast<bool>(product->RunFrame()))`（`PlayedMatch::Run` 是同一行）。
+
+### 驗證
+
+- 建置：exit 0，沒有新警告（`b2-build.log`）。
+- 測試：`ctest -R "^object_fps_pvp\." -L cpu`，10/11 通過；`object_fps_pvp.world` 通過（doctest 325 個案例）。失敗的是 `object_fps_pvp.client.4` 的 `client: departure cutscene: multiplayer: seen late …`（`ClientTests.cpp:7672` `[pvp-depart-shot-plays]`，120 幀內過場沒開始播）。
+  - B2 沒改 client 測試會編進去的任何檔，這次建置沒有重新連結 `gyo_object_fps_pvp_client_tests`；同一個 binary 在 B1 的 ctest 通過。
+  - 同一個 binary 單獨跑這一案 5 次：4 過 1 敗（`b2-client4-rerun.log`）。
+  - 這是〈後續小事〉已登記的偶發（`rebuild-batch-plan.zh-Hant.md` 第 177、197 行；#475、#496 的 L1 linux-x64 出現過，兩者都沒動 object_fps_pvp）。B1 對正式程式的改動只是生成點換成同一組值的呼叫方式，核心 PvP 的 `net` 行逐位元組相同，判斷不是本卡造成。登記的觸發條件是「再出現一次就開卡」，轉主會話；新的資訊是本機不加負載單獨跑也會重現（1/5）。
+- 核心 PvP：B2 對腳本沒有改動，`b2-core-plain.txt` 和 B1 逐位元組相同；和 B0 比，遮掉 `Lone` 的 digest 後一般輸出與 `--report --check` 都相同，protocol hash 不變。

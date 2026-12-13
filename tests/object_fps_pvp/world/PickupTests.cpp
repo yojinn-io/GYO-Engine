@@ -87,13 +87,6 @@ std::uint32_t CountOf(K::World& world, const K::EntityId item) {
 
 struct PickupMatch : PlayedMatch {
     explicit PickupMatch(const std::size_t arena = 0) : PlayedMatch(ShippedContent(), Survival(), arena) { Run(3); }
-    // A player with what the list gives (none: empty-handed).
-    K::EntityId AddBare(const Math::Vec3 feet, const std::vector<PW::CarriedItem>& list = {}) {
-        const K::EntityId id = next++;
-        PutPlayer(World(), id, feet);
-        if (!list.empty()) Equip(World(), id, nextItem, list);
-        return id;
-    }
     // Looks at a point and holds key for exactly one fixed step (players: each looks at its own point), then lets go.
     void Step(const std::vector<std::pair<K::EntityId, Math::Vec3>>& players, const PW::PressKey key = PW::kPressInteract) {
         for (const auto& [id, at] : players) {
@@ -157,7 +150,7 @@ TEST_CASE("world: pickups: each point places its item on the ground; an arena wi
 TEST_CASE("world: pickups: E at a gun on the ground picks it up into the first free slot and holds it; E at a box puts it in a pocket; a reload takes from it") {
     PickupMatch match;
     const K::EntityId gun = PointItem(match.World(), kGunPoint);
-    const K::EntityId player = match.AddBare({6.5F, 0.0F, 4.5F});
+    const K::EntityId player = match.AddPlayer({6.5F, 0.0F, 4.5F}, 0.0F, {});
     match.Run(2);
     match.PickAt(player, gun);
     REQUIRE_MESSAGE(match.World().Get<PW::ItemIn>(gun) != nullptr, "[pu-local-pickup] E at the gun 1.8 m from the eye (reach 2 m) picks it up");
@@ -194,7 +187,7 @@ TEST_CASE("world: pickups: an item beyond its reach, or behind a collider, is no
     SUBCASE("beyond the ground item reach") {
         PickupMatch match;
         const K::EntityId gun = PointItem(match.World(), kGunPoint);
-        const K::EntityId player = match.AddBare({6.5F, 0.0F, 3.9F});
+        const K::EntityId player = match.AddPlayer({6.5F, 0.0F, 3.9F}, 0.0F, {});
         match.Run(2);
         match.PickAt(player, gun);
         CHECK_MESSAGE(match.World().Get<PW::OnGround>(gun) != nullptr, "[pu-reach-ground] 2.2 m from the eye, beyond 2 m: it stays");
@@ -202,7 +195,7 @@ TEST_CASE("world: pickups: an item beyond its reach, or behind a collider, is no
     SUBCASE("a collider in between") {
         PickupMatch match;
         const K::EntityId gun = PointItem(match.World(), kGunPoint);
-        const K::EntityId player = match.AddBare({6.5F, 0.0F, 4.5F});
+        const K::EntityId player = match.AddPlayer({6.5F, 0.0F, 4.5F}, 0.0F, {});
         match.World().Insert(kScreen, P::Collider{P::Shape{P::Cuboid{{0.3F, 0.05F, 0.3F}}}});
         match.World().Insert(kScreen, T::Transform{Math::Vec3{6.5F, 0.9F, 5.0F}});
         match.Run(2);
@@ -217,7 +210,7 @@ TEST_CASE("world: interaction: a target's own reach decides; without one the rul
     SUBCASE("a door with a reach beyond the rules' turns from farther") {
         PickupMatch match;
         match.World().Insert(door, PW::InteractionReach{2.0F});
-        const K::EntityId player = match.AddBare({14.5F, 0.0F, 2.3F});
+        const K::EntityId player = match.AddPlayer({14.5F, 0.0F, 2.3F}, 0.0F, {});
         match.Run(2);
         match.Tap(player);
         CHECK_MESSAGE(open(match), "[pu-reach-own] 1.65 m away: within its own 2 m (the rules' 1.5 m would not)");
@@ -225,14 +218,14 @@ TEST_CASE("world: interaction: a target's own reach decides; without one the rul
     SUBCASE("a door with a reach short of the rules' does not turn within the rules'") {
         PickupMatch match;
         match.World().Insert(door, PW::InteractionReach{0.3F});
-        const K::EntityId player = match.AddBare({14.5F, 0.0F, 3.5F});
+        const K::EntityId player = match.AddPlayer({14.5F, 0.0F, 3.5F}, 0.0F, {});
         match.Run(2);
         match.Tap(player);
         CHECK_MESSAGE(!open(match), "[pu-reach-own] 0.45 m away: beyond its own 0.3 m, within the rules' 1.5 m");
     }
     SUBCASE("a door without one keeps the rules'") {
         PickupMatch match;
-        const K::EntityId player = match.AddBare({14.5F, 0.0F, 2.3F});
+        const K::EntityId player = match.AddPlayer({14.5F, 0.0F, 2.3F}, 0.0F, {});
         match.Run(2);
         match.Tap(player);
         CHECK_MESSAGE(!open(match), "[pu-reach-own] 1.65 m away, beyond the rules' 1.5 m");
@@ -245,7 +238,7 @@ TEST_CASE("world: interaction: a target's own reach decides; without one the rul
         match.World().Insert(kScreen, T::Transform{Math::Vec3{14.5F, eye, 3.0F}});
         match.World().Insert(kScreen, PW::Interactable{});
         match.World().Insert(kScreen, PW::InteractionReach{0.3F});
-        const K::EntityId player = match.AddBare({14.5F, 0.0F, 2.3F});
+        const K::EntityId player = match.AddPlayer({14.5F, 0.0F, 2.3F}, 0.0F, {});
         match.Run(2);
         match.Tap(player);
         CHECK_MESSAGE(!open(match), "[pu-reach-own] the screen 0.65 m away is beyond its 0.3 m: the view stops there");
@@ -256,7 +249,7 @@ TEST_CASE("world: pickups: an item on the ground stops neither a body nor a shot
     PickupMatch match;
     const K::EntityId gun = PointItem(match.World(), kGunPoint);
     // Walking +Z through where the gun lies.
-    const K::EntityId walker = match.AddBare({6.5F, 0.0F, 4.8F});
+    const K::EntityId walker = match.AddPlayer({6.5F, 0.0F, 4.8F}, 0.0F, {});
     PW::PlayerInput forward;
     forward.present = 1;
     forward.forward = 1.0F;
@@ -265,7 +258,7 @@ TEST_CASE("world: pickups: an item on the ground stops neither a body nor a shot
     CHECK_MESSAGE(match.Body(walker).feet.z > 6.0F, "[pu-ground-not-wall] the body walks over the gun: " << match.Body(walker).feet.z);
     CHECK(match.World().Get<PW::OnGround>(gun) != nullptr);
     // A shot at the gun meets the floor beyond it, not the gun.
-    const K::EntityId shooter = match.AddBare({6.5F, 0.0F, 4.5F}, {{"nailer_v2", "primary", 12, 0}});
+    const K::EntityId shooter = match.AddPlayer({6.5F, 0.0F, 4.5F}, 0.0F, {{"nailer_v2", "primary", 12, 0}});
     match.Run(2);
     const Math::Vec3 top = TopOf(match.World(), gun);
     match.Step({{shooter, top}}, PW::kPressFire);
@@ -417,8 +410,8 @@ TEST_CASE("world: pickups: PlanPickup skips a place an item's tree would go deep
 TEST_CASE("world: pickups: two players at one gun in one step: the smaller id has it; at one box: what each takes adds up to the box") {
     PickupMatch match;
     const K::EntityId gun = PointItem(match.World(), kGunPoint);
-    const K::EntityId first = match.AddBare({6.0F, 0.0F, 4.6F});
-    const K::EntityId second = match.AddBare({7.0F, 0.0F, 4.6F});
+    const K::EntityId first = match.AddPlayer({6.0F, 0.0F, 4.6F}, 0.0F, {});
+    const K::EntityId second = match.AddPlayer({7.0F, 0.0F, 4.6F}, 0.0F, {});
     match.Run(2);
     const Math::Vec3 top = TopOf(match.World(), gun);
     match.Step({{first, top}, {second, top}});
@@ -428,11 +421,11 @@ TEST_CASE("world: pickups: two players at one gun in one step: the smaller id ha
     CHECK(match.World().Get<PW::ActiveItem>(second)->slot == 0);
     // A box: the third player has room for 20 only (its first pocket holds 40, the others are full), the fourth for all.
     const K::EntityId box = PointItem(match.World(), kAmmoPointB);
-    const K::EntityId third = match.AddBare({7.4F, 0.0F, 4.0F}, {{"nail_ammo", "pocket_1", 0, 40},
+    const K::EntityId third = match.AddPlayer({7.4F, 0.0F, 4.0F}, 0.0F, {{"nail_ammo", "pocket_1", 0, 40},
                                                                   {"nail_ammo", "pocket_2", 0, 60},
                                                                   {"nail_ammo", "pocket_3", 0, 60},
                                                                   {"nail_ammo", "pocket_4", 0, 60}});
-    const K::EntityId fourth = match.AddBare({7.9F, 0.0F, 4.1F});
+    const K::EntityId fourth = match.AddPlayer({7.9F, 0.0F, 4.1F}, 0.0F, {});
     match.Run(2);
     const Math::Vec3 boxTop = TopOf(match.World(), box);
     match.Step({{third, boxTop}, {fourth, boxTop}});
@@ -446,7 +439,7 @@ TEST_CASE("world: pickups: a point places again its respawn time after its item 
     PickupMatch match;
     const K::EntityId first = PointItem(match.World(), kAmmoPointA);
     REQUIRE_MESSAGE(first != 0, "[pu-respawn] the point holds its item while it lies there");
-    const K::EntityId player = match.AddBare({7.0F, 0.0F, 4.0F});
+    const K::EntityId player = match.AddPlayer({7.0F, 0.0F, 4.0F}, 0.0F, {});
     match.Run(2);
     match.PickAt(player, first);
     REQUIRE(match.World().Get<PW::ItemIn>(first) != nullptr);
@@ -995,7 +988,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
 // picked up next to it.
 TEST_CASE("world: pickups: the training map's AK, picked up empty-handed, is changed to, fires and reloads from the rifle rounds beside it") {
     PickupMatch match;
-    const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F});
+    const K::EntityId player = match.AddPlayer({6.9F, 0.0F, 7.0F}, 0.0F, {});
     const K::EntityId ak = PointItem(match.World(), kRiflePoint);
     REQUIRE_MESSAGE(ak != 0, "[ws-pickup-ak] the AK's point placed it");
     CHECK(match.World().Get<PW::Item>(ak)->definition == Definition("patchwood_ak"));
@@ -1025,7 +1018,7 @@ TEST_CASE("world: pickups: the training map's AK, picked up empty-handed, is cha
 // (WeaponTaken); the step after, SwitchWeapons begins the change as of the pickup's step.
 TEST_CASE("world: pickups: a weapon picked up empty-handed: the hand is SwitchWeapons' the step after, as of the pickup's step") {
     PickupMatch match;
-    const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F});
+    const K::EntityId player = match.AddPlayer({6.9F, 0.0F, 7.0F}, 0.0F, {});
     const K::EntityId ak = PointItem(match.World(), kRiflePoint);
     REQUIRE(ak != 0);
     const auto [yaw, pitch] = Aim(match.World(), match.Body(player), TopOf(match.World(), ak));
@@ -1053,7 +1046,7 @@ TEST_CASE("world: pickups: a weapon picked up empty-handed: the hand is SwitchWe
 // after, SwitchWeapons finds that slot no longer holds it and leaves the hand alone.
 TEST_CASE("world: pickups: a weapon picked up and moved away in the same step is not taken out") {
     PickupMatch match;
-    const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F}, {{"pack_basic", "backpack", 0, 0}});
+    const K::EntityId player = match.AddPlayer({6.9F, 0.0F, 7.0F}, 0.0F, {{"pack_basic", "backpack", 0, 0}});
     const K::EntityId pack = match.InSlot(player, 7);
     REQUIRE(pack != 0);
     const K::EntityId ak = PointItem(match.World(), kRiflePoint);
@@ -1079,7 +1072,7 @@ TEST_CASE("world: pickups: a weapon picked up and moved away in the same step is
 // The default weapon in hand while changing to the Nailer: the AK picked up goes to its slot, the change goes on.
 TEST_CASE("world: pickups: a weapon picked up while changing from the default weapon leaves the change to finish") {
     PickupMatch match;
-    const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F}, {{"nailer_v2", "primary", 3, 0}});
+    const K::EntityId player = match.AddPlayer({6.9F, 0.0F, 7.0F}, 0.0F, {{"nailer_v2", "primary", 3, 0}});
     *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem{0, 1, TickOf(match.World()), 0};
     const K::EntityId ak = PointItem(match.World(), kRiflePoint);
     REQUIRE(ak != 0);
@@ -1097,7 +1090,7 @@ TEST_CASE("world: pickups: a weapon picked up while changing from the default we
 // being taken out (a holster just done): its draw is cut short as a select cuts it, not skipped.
 TEST_CASE("world: pickups: a weapon picked up empty-handed is put in hand by a change: the default weapon's hide, then its draw") {
     PickupMatch match;
-    const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F});
+    const K::EntityId player = match.AddPlayer({6.9F, 0.0F, 7.0F}, 0.0F, {});
     // The default weapon still being taken out (as after a holster).
     *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem{0, 0, TickOf(match.World()), TickOf(match.World()) + 200};
     const K::EntityId ak = PointItem(match.World(), kRiflePoint);
@@ -1132,7 +1125,7 @@ TEST_CASE("world: pickups: a weapon picked up empty-handed is put in hand by a c
 // the choice).
 TEST_CASE("world: pickups: a player that put its weapon away by choice changes to a weapon it picks up") {
     PickupMatch match;
-    const K::EntityId player = match.AddBare({6.9F, 0.0F, 7.0F}, {{"nailer_v2", "primary", 3, 0}});
+    const K::EntityId player = match.AddPlayer({6.9F, 0.0F, 7.0F}, 0.0F, {{"nailer_v2", "primary", 3, 0}});
     *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
     // The default weapon selected (the holster): the Nailer put away, the default weapon taken out.
     PW::PlayerInput holster;
@@ -1167,7 +1160,7 @@ TEST_CASE("world: pickups: a pickup that moves something writes the step's tick 
     SUBCASE("a gun, whole") {
         PickupMatch match;
         const K::EntityId gun = PointItem(match.World(), kGunPoint);
-        const K::EntityId player = match.AddBare({6.5F, 0.0F, 4.5F});
+        const K::EntityId player = match.AddPlayer({6.5F, 0.0F, 4.5F}, 0.0F, {});
         match.Run(2);
         REQUIRE(match.World().Get<PW::PickupRecord>(player)->tick == 0U);
         const std::uint64_t before = picked(match, player, gun);
@@ -1178,7 +1171,7 @@ TEST_CASE("world: pickups: a pickup that moves something writes the step's tick 
         PickupMatch match;
         const K::EntityId box = PointItem(match.World(), kAmmoPointA);
         match.World().GetMut<PW::Stack>(box)->count = 10;
-        const K::EntityId player = match.AddBare({7.0F, 0.0F, 4.0F}, {{"nail_ammo", "pocket_1", 0, 40}});
+        const K::EntityId player = match.AddPlayer({7.0F, 0.0F, 4.0F}, 0.0F, {{"nail_ammo", "pocket_1", 0, 40}});
         match.Run(2);
         const std::uint64_t before = picked(match, player, box);
         REQUIRE(CountOf(match.World(), match.InSlot(player, kPocket1)) == 50);
@@ -1188,7 +1181,7 @@ TEST_CASE("world: pickups: a pickup that moves something writes the step's tick 
     SUBCASE("a box, part of it into a stack held") {
         PickupMatch match;
         const K::EntityId box = PointItem(match.World(), kAmmoPointA);
-        const K::EntityId player = match.AddBare({7.0F, 0.0F, 4.0F}, {{"nail_ammo", "pocket_1", 0, 40},
+        const K::EntityId player = match.AddPlayer({7.0F, 0.0F, 4.0F}, 0.0F, {{"nail_ammo", "pocket_1", 0, 40},
                                                                        {"nail_ammo", "pocket_2", 0, 60},
                                                                        {"nail_ammo", "pocket_3", 0, 60},
                                                                        {"nail_ammo", "pocket_4", 0, 60}});
@@ -1201,7 +1194,7 @@ TEST_CASE("world: pickups: a pickup that moves something writes the step's tick 
     SUBCASE("refused: no room") {
         PickupMatch match;
         const K::EntityId box = PointItem(match.World(), kAmmoPointA);
-        const K::EntityId player = match.AddBare({7.0F, 0.0F, 4.0F}, {{"nail_ammo", "pocket_1", 0, 60},
+        const K::EntityId player = match.AddPlayer({7.0F, 0.0F, 4.0F}, 0.0F, {{"nail_ammo", "pocket_1", 0, 60},
                                                                        {"nail_ammo", "pocket_2", 0, 60},
                                                                        {"nail_ammo", "pocket_3", 0, 60},
                                                                        {"nail_ammo", "pocket_4", 0, 60}});
