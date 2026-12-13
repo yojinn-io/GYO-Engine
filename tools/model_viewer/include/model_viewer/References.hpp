@@ -8,8 +8,8 @@
 
 // How the viewer names files: by host paths, absolute and without '.' or '..', so one file is one path however it was
 // named. A document's references are paths relative to the folder the document is in, '/' separated (Blender's "//",
-// glTF's URIs): written with engine/io's RelativeNativePath and read with engine/io's Path::Parent and
-// RemoveDotSegments. Whether a reference is a content path, stays under a content root, or names a file that is there
+// glTF's URIs): written with engine/io's RelativeNativePath and read with engine/io's Path::RemoveDotSegments, both
+// from "<document>/.." (a document at a root has the root for its folder). Whether a reference is a content path, stays under a content root, or names a file that is there
 // is AssetBuilder's to judge, not the viewer's (tools-port declaration, section 5.0).
 namespace model_viewer {
 

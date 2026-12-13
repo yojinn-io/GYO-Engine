@@ -17,6 +17,8 @@ inline constexpr std::size_t kMaxReadBytes = std::size_t{64} * 1024U * 1024U;
 
 // ReadFailed when the file cannot be opened or read, or is larger than kMaxReadBytes.
 [[nodiscard]] Result<std::vector<std::byte>> ReadFile(const std::string& path);
+// Whether a file is at path (false also when it cannot be told).
+[[nodiscard]] bool FileExists(const std::string& path);
 
 // engine/io writes beside the target, then renames over it: a reader sees the old file or the new one. Missing
 // folders above the target are created. WriteFailed when it cannot.

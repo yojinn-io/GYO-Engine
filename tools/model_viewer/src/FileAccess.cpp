@@ -3,6 +3,7 @@
 #include "engine/io/fs/NativeFileSystem.hpp"
 #include "engine/io/helpers/ReadAllBytes.hpp"
 #include "engine/io/helpers/WriteFileAtomically.hpp"
+#include "engine/os/Files.hpp"
 
 #include <string_view>
 #include <utility>
@@ -19,6 +20,11 @@ Error FileError(const ErrorCode code, std::string message, const E& cause, const
 }
 
 } // namespace
+
+bool FileExists(const std::string& path) {
+    const auto exists = GYO::Engine::OS::Files::Exists(path);
+    return exists && *exists;
+}
 
 Result<std::vector<std::byte>> ReadFile(const std::string& path) {
     Io::FS::NativeFileSystem files;

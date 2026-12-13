@@ -7,8 +7,6 @@
 
 #include "FileAccess.hpp"
 
-#include "engine/os/Files.hpp"
-
 #include <string_view>
 #include <utility>
 
@@ -23,11 +21,6 @@ struct ReadDocument final {
     ModelEvents events;   // as written
     ModelEvents resolved; // the references resolved: absolute host paths
 };
-
-bool Exists(const std::string& path) {
-    const auto exists = GYO::Engine::OS::Files::Exists(path);
-    return exists && *exists;
-}
 
 // The document at file.
 Result<ReadDocument> Read(const std::string& file) {
@@ -72,11 +65,11 @@ std::string DocumentInfo(const std::string& path, const ReadDocument& document) 
     for (std::size_t s = 0; s < events.sounds.size(); ++s) {
         const NamedSound& named = events.sounds[s];
         out += "  sound " + named.event + ": " + named.sound.sound +
-               (Exists(document.resolved.sounds[s].sound.sound) ? "\n" : " (not found)\n");
+               (detail::FileExists(document.resolved.sounds[s].sound.sound) ? "\n" : " (not found)\n");
     }
     if (events.previewMesh) {
         out += "  preview mesh: " + *events.previewMesh +
-               (Exists(*document.resolved.previewMesh) ? "\n" : " (not found)\n");
+               (detail::FileExists(*document.resolved.previewMesh) ? "\n" : " (not found)\n");
     }
     return out;
 }

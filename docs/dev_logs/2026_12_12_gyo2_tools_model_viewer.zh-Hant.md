@@ -276,6 +276,24 @@ L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux
 - README：拿掉內容根，寫明引用的讀寫與「是不是遊戲能用的內容由 AssetBuilder 判」。
 - 本機（macOS）：`ctest -L "cpu|shader"` 第一輪 299/300，`os.boundary_guard` 擋下測試裡的 `#ifdef _WIN32`（R2：平台巨集只在 OS 層）。改成執行時判斷：io 的測試用 `OS::Files::IsAbsolutePath("C:/x")`，工具的測試用 `std::filesystem::path("C:/x").is_absolute()`（工具測試不直接連 `gyo_os`）。修正後 300/300。
 
+## 修訂 6 的純淨審查
+
+`pure-code-reviewer`，Opus／high（Fable 全停），範圍 `787f9de44..724de583e` 的程式與測試。9 項，處理如下：
+
+| # | 指出 | 處理 |
+|---|---|---|
+| 1 | 讀和寫對「文件的資料夾」用了不同的規則：寫用 `Path::Parent`（字串），文件在檔案系統根時給 `RelativeNativePath` 空字串（POSIX 存不下），在磁碟根時給 `C:`（Windows 被 `MakeAbsolute` 當成那個磁碟的目前目錄，寫出 `../../a.wav`，存得下卻打不開） | 改：兩邊都用 `<文件>/..`，由 Engine 的 `RemoveDotSegments` 處理根（`RelativeNativePath` 內也是它），不再用 `Parent`。測試加〈A document at the file system's root …〉。沒有新增 Engine 介面 |
+| 2 | 「轉絕對、去 `.`／`..`」工具與 Engine 各一份；工具的收 `//?/` 前綴，Engine 的拒；UNC 讀時 `..` 越過共用（`RemoveDotSegments` 的簡易 UNC 處理），寫時不越過 | 不改：Engine 的 `Lexical` 公開會多一個公開介面（修訂 6 的放行條件是只多一個）。前綴的檔開得了、存時被拒（錯誤看得到）；UNC 的不對稱只發生在手寫的引用，寫出的引用不會越過共用。列〈後續〉 |
+| 3 | 引用的文法由執行的平台決定（`C:/`、`\` 在 POSIX 與 Windows 意義不同） | 不改：使用者選 A，引用合不合法由 AssetBuilder 判（宣告第 5.0 節「判斷的歸屬」）；AssetBuilder 的 `ResolveReferencePath` 拒 `:`、`\` |
+| 4 | 「沒有相對路徑」與「不是路徑」共用 `InvalidPath` | 不改：修訂 6 寫明不加錯誤碼，主會話核對過；工具把兩者都報成 `InvalidReference`，訊息帶 Engine 的原因 |
+| 5 | IO 層用字串認 UNC 的共用 | 不改：要改 OS 層（`Files.hpp`，主會話交代先問）；同檔的 `HasNamespacePrefix` 也是字串規則。列〈後續〉 |
+| 6 | `IsNativePathWithin`（解析連結）與 `RelativeNativePath`（字面）並列；audio_editor 仍用內容根 | 不改：兩者的契約註解寫明比較方式；audio_editor 的內容根由 #508 拿掉（研究卡第 7 節） |
+| 7 | 檔的同一性逐位元組比，Windows 上大小寫只差的算兩個 | 不改：宣告修訂 6 寫明，和 AssetBuilder 一致；大小寫交 AssetBuilder（研究卡第 8 節） |
+| 8 | `Exists` 兩份 | 改：`detail::FileExists`（`FileAccess.hpp`）一份 |
+| 9 | GUI 測試用 `path.string()`（Windows 不是 UTF-8）；平台判斷兩種寫法；roundtrip 測試依賴 checkout 深度 | 第一項改（`generic_u8string`）。第二項不改：工具測試不連 `gyo_os`，用標準庫判斷。第三項不改：解析不要求檔存在，任何 checkout 的深度都超過 3 層 |
+
+修正後本機 `ctest -L "cpu|shader"` 300/300；find 在改動檔案裡的工具突變 10 條重跑，10/10 killed（`mutations-rev6-review.log`）。
+
 ## 改判定的檢證：修訂 6 改掉的路徑判定
 
 `DocumentTests.cpp` 的路徑測試改成〈How a path is written is not the document's rule …〉；`ReferenceTests.cpp` 重寫；`EditingTests.cpp` 拿掉〈A file outside the content root is refused …〉〈A new content root …〉；`OperationsTests.cpp` 拿掉 `model.set_content_root` 與「兩層下的文件被拒」的檢查；上面 4 條內容根的突變拿掉。
@@ -296,6 +314,7 @@ L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux
   - 路徑的文法放進 Engine（純 12）：修訂 5 已做（路徑全交 Engine）。
   - Windows 上大小寫不同的路徑仍算兩個（設 2）：內容路徑照 Engine 逐位元組比；要不要改由 Engine 定（〈後續〉T3-1）。
   - `ViewerWindow.cpp` 太長，可拆面板（純 8）。
-  - 內容路徑的強型別（修訂 5 純淨審查第 1 點）：Engine 的內容路徑也是字串，要一起改。
+  - 內容路徑的強型別（修訂 5 純淨審查第 1 點）：修訂 6 拿掉內容路徑，不再適用。
+  - IO 層的 `Lexical`（轉絕對、去 `.`／`..`、認共用）要不要公開給工具用，以及 UNC 的根由 OS 層回答（修訂 6 純淨審查第 2、5 點）：要多 Engine 公開介面、動 `Files.hpp`，另判。
   - New／Open 不問就丟掉沒存的改動：和 audio_editor 一起，在 `imgui_tool_window` 層處理比較一致。
   - 聲音時間的預期值是照遊戲的算式寫在測試裡（純 15）：遊戲的算式改了，測試不會自動跟著改；這是兩邊各自持有知識、以測試對齊的做法（工具與遊戲只以資料交接）。

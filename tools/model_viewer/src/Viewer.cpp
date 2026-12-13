@@ -45,10 +45,6 @@ Viewer::Viewer(PreviewSounds sounds) : sounds_(std::move(sounds)) {}
 
 // ---- files
 
-bool Viewer::Exists(const std::string& path) {
-    const auto exists = GYO::Engine::OS::Files::Exists(path);
-    return exists && *exists;
-}
 
 void Viewer::ResetDocument(EventHistory history, std::string path, const GYO::Engine::IO::Helpers::FileStamp stamp) {
     soundPlayback_.Stop(sounds_, lastUpdate_);
@@ -193,7 +189,7 @@ void Viewer::ShowClip() {
     if (!previewMesh || !model_) return;
     const ModelCache::Entry entry = models_.Get(*previewMesh);
     if (!entry.model) {
-        if (Exists(*previewMesh)) previewProblems_.push_back("preview mesh " + *previewMesh + ": " + entry.problem);
+        if (detail::FileExists(*previewMesh)) previewProblems_.push_back("preview mesh " + *previewMesh + ": " + entry.problem);
         return;
     }
     if (entry.model == model_) return; // the model itself
@@ -211,7 +207,7 @@ void Viewer::ShowClip() {
 void Viewer::LoadSounds() {
     for (const NamedSound& named : Events().sounds) {
         const std::string& path = named.sound.sound;
-        if (sounds_.Loaded(path) || !Exists(path)) continue;
+        if (sounds_.Loaded(path) || !detail::FileExists(path)) continue;
         if (auto loaded = sounds_.Load(path); !loaded) {
             previewProblems_.push_back("sound " + path + ": " + Base::Describe(loaded.error()));
         }
@@ -221,7 +217,7 @@ void Viewer::LoadSounds() {
 void Viewer::FindMissing() {
     missing_.clear();
     for (const std::string& path : PathsOf(Events())) {
-        if (!Exists(path)) missing_.push_back(path);
+        if (!detail::FileExists(path)) missing_.push_back(path);
     }
 }
 
@@ -233,7 +229,7 @@ void Viewer::CheckModels() {
         const ModelCache::Entry entry = models_.Get(clip.model);
         const std::string where = "clips[" + std::to_string(c) + "]";
         if (!entry.model) {
-            if (Exists(clip.model) && std::find(told.begin(), told.end(), clip.model) == told.end()) {
+            if (detail::FileExists(clip.model) && std::find(told.begin(), told.end(), clip.model) == told.end()) {
                 problems_.push_back("model " + clip.model + ": " + entry.problem);
                 told.push_back(clip.model);
             }
