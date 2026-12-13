@@ -26,7 +26,7 @@ container_run.py start --name X --seed-jobs 2 --segments 1 --segment-cpus 2 --se
    - `classify` 的單條重跑照樣用這些參數（現在固定一段、拿整台主機）。
    - 算法抽成不碰 Docker 的函式，單元測試直接測。
 2. **命名與 label**：工具開的每個容器都取 `gyo-mut-<名稱>-…` 的名字、帶 `gyo.mutation.name=<名稱>` 的 label，`clean` 收得到：seed（`-seed`）、量磁碟（`-probe`）、寫檔（`-put`）、複製（`-copy-<段>`）。只有 seed 要 clone，所以只有 seed 有網路；其他短命容器一律 `--network none`（分段本來就是）。寫進工具開頭的說明。
-3. **xvfb-run（併做）**：分段容器裡由 `segment` 自己在每次跑 runner 時用 `xvfb-run -a` 包住，而不是讓 `xvfb-run` 當 PID 1（12-12 卡死 23 h 的形狀：PID 1 只剩 `xvfb-run`＋`Xvfb`）；分段容器另加 `--init`。環境照 L1 Linux GPU 步驟（`cross-platform.yml` 的 `SDL_VIDEODRIVER=x11`、`SDL_AUDIODRIVER=dummy`、只認一個 Lavapipe ICD、`XDG_RUNTIME_DIR`）。`wait` 加 `--timeout-hours`：到時 `docker stop` 各段並以非 0 結束，`collect` 照常判成「沒跑完」。`segment` 一開始就寫 `segment.json`，`start` 最後確認每段都寫出來了（有上限的等待），沒有就停下報錯。
+3. **xvfb-run（併做）**：分段容器裡由 `segment` 自己在每次跑 runner 時用 `xvfb-run -a` 包住，而不是讓 `xvfb-run` 當 PID 1（12-12 卡死 23 h 的形狀：PID 1 只剩 `xvfb-run`＋`Xvfb`）；分段容器另加 `--init`。環境照 L1 Linux GPU 步驟（`cross-platform.yml` 的 `SDL_VIDEODRIVER=x11`、`SDL_AUDIODRIVER=dummy`、只認一個 Lavapipe ICD、`XDG_RUNTIME_DIR`）。`wait` 加 `--timeout-hours`：到時 `docker stop` 各段並以非 0 結束，`collect` 照常判成「沒跑完」。~~`segment` 一開始就寫 `segment.json`，`start` 最後確認每段都寫出來了~~（設計審查後撤回：`docker exec` 和段的結束競爭，同一個錯誤會因時序得到不同結果；段沒跑完由 `collect` 判、段卡住由 `wait --timeout-hours` 停，見第 4 節）。
    - 主機實跑驗不了 GPU 突變的話，這一項拆回〈後續小事〉，寫明原因。
 4. **不做**：不改選取（`select`）、判定（`judge`／`read_run`）、分類（`classify`）的規則；不改映像。
 
@@ -36,3 +36,16 @@ container_run.py start --name X --seed-jobs 2 --segments 1 --segment-cpus 2 --se
 - 工具自己的突變（`runner_mutations.json`，D184：新加的、`find` 在改動範圍內的）：本機跑，`-B`、先清 `__pycache__`。
 - 主機實跑（`docker --context gyo-linux`，先找主會話排時段；不 bind mount、不碰別張卡的容器）：一個小範圍（約 5 條 CPU 突變＋2 條 GPU 突變），帶上限參數跑 start → wait → collect → clean，確認：`docker ps` 只見 `gyo-mut-` 名字、`docker inspect` 的 `NanoCpus`／`Memory` 合參數、seed 的 `CMAKE_BUILD_PARALLEL_LEVEL` 合 `--seed-jobs`、GPU 突變判定有效、`clean` 後 label 查無殘留。證據放主 checkout `build/evidence/v8-arch-gyo2-container-run-limits/`。
 - L1。
+
+## 4. 設計審查（2026-12-13，`pure-code-reviewer` Opus／high，範圍 `e63179b13..4eb5ad428`）
+
+| 指摘 | 處置 |
+|---|---|
+| 1 `start` 的啟動確認與段的結束競爭，結果隨時序變；和 `collect` 重疊 | 採用：撤掉確認；`segment` 先定環境再寫 record（`4ba551ec6`） |
+| 2 `Limits` 手寫值物件、用 `or` 判未指定；沒有輸入檢查 | 前兩項採用（frozen dataclass、`is None`）；輸入檢查不加（AGENTS §3 不加防誤用的守衛） |
+| 3 GPU 環境（ICD、`SDL_*`、畫面）在工具與 CI 各寫一份 | 不採用：L1 不用這個 Dockerfile，放進映像也成不了單一來源，且改映像要在主機重建；兩份都照 `cross-platform.yml` 的 GPU 步驟 |
+| 4 預設時 fit 用 2 CPU／4 GiB、分配用均分 | 不採用：這是現在的預設行為，宣告要求不變；docstring 寫明每一軸的規則 |
+| 5 `resource` 的 part 混用段號與角色字串 | 不採用：分段的容器與 volume 名 `gyo-mut-<名稱>-<段>` 是各卡腳本與筆記已在用的名字 |
+| 6 位置布林、help 寫死數字 | 採用：`network` 以後改關鍵字參數；help 從常數產生 |
+| 7 測試以完整 shell 字串認 probe；`segment()` 傳 `env` 沒測 | 前者採用（改用名字認）；後者由主機實跑的 GPU 突變確認（第 3 節） |
+| 8 突變目錄的 `command` 重複 | 不採用：目錄格式的事，不在本卡範圍 |
