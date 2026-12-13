@@ -421,3 +421,4 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
   - 本機 18／18 killed，證據在 `build/evidence/v8-arch-gyo2-item-editor/s12/mutations.log`。
 - **轉主會話**：和 T3、Engine 共有的五件（第 18.8 節「不改的」前四點與設計 12）。
 - 推送前的完整 `ctest -L "cpu|shader"`（含兩次 merge 與審查修正）：311／311 通過。
+- `f514e749c`：L1 run 49078388958（手動 dispatch）三平台都過；打包 run 49078391668 全部成功。
