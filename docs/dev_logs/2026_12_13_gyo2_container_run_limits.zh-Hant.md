@@ -29,8 +29,8 @@ Owner：「任務卡」container_run 資源上限與命名（GYO2 重建主會�
   - `collect`：VALID，7/7 killed；GPU 的 `gt-target-not-kept`、`gt-srgb-as-unorm` 基點通過、killed（#488 時同一目錄在分段裡基點就失敗）。
   - `clean` 後以 label 與名字查容器、以 label 查 volume，都沒有殘留；主機上別人的 `gyo-perf-hud-restyle`、`ollama` 沒動。
   - 證據：主 checkout `build/evidence/v8-arch-gyo2-container-run-limits/run1/`。
-- 主機實跑 2（最終道具 `4ba551ec6`）：（待填）
-- L1：（待填）
+- 主機實跑 2（最終道具 `4ba551ec6`，同樣的 7 條與參數，`wait --timeout-hours 2`）：seed 建置 22 分（06:19:45～06:41:56Z）；分段的資源、網路、`Init`、程序樹與實跑 1 相同；VALID，7/7 killed；`clean` 後無殘留。證據 `run2/`（`run.sh` 是這次的全部命令）。`--timeout-hours` 到時停段的路徑只有單元測試（`Wait`）與突變 `cr-wait-timeout-keeps-running`，主機上沒觸發過。
+- L1：手動 dispatch run 49075943976（head `5e4781c0f`）：`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64` 都 success。之後只改 dev_log。
 
 ## 後續
 
