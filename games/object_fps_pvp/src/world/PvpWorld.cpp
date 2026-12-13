@@ -569,6 +569,13 @@ void Fire(WeaponTiming& timing, PlayerCombat& combat, const sim::WeaponRules& we
     ++combat.shots;
 }
 
+// The end of a change: the weapon in slot (0: the default weapon) is in hand and taken out over its drawSeconds from now.
+void TakeOut(ActiveItem& active, const std::uint32_t slot, const Wielded& weapon, const std::uint64_t now, const std::uint64_t step) {
+    active.slot = slot;
+    active.target = slot;
+    active.readyTick = now + sim::TicksFor(weapon.rules.drawSeconds, step);
+}
+
 // Both ends (the Client predicts its own player): a living player changes weapons (weapon-switch declaration 4.2). A
 // change begins when the player is not putting a weapon away (taking one out may be cut short: the user's decision,
 // v8-arch-gyo2-weapon-switch-draw-interrupt), and the step's select names another slot that holds a weapon, or the default weapon (kSelectDefaultWeapon, slot 0) when another is in hand (an empty slot, a slot holding no weapon, the slot in hand or one the character does not have: no
@@ -614,18 +621,14 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
             const auto hide = inHand ? std::optional<double>{inHand->rules.hideSeconds} : std::nullopt;
             if (now >= PutAwayTick(active.since, hide, step)) {
                 if (const std::optional<Wielded> next = WeaponInSlot(*rules, held, items, id, active.target)) {
-                    active.slot = active.target;
-                    active.readyTick = now + sim::TicksFor(next->rules.drawSeconds, step);
+                    TakeOut(active, active.target, *next, now, step);
                 } else if (active.slot == 0 || inHand) {
                     // The slot it goes to no longer holds a weapon: the change ends where it began.
                     active.target = active.slot;
                 } else {
-                    // Neither end holds a weapon: the default weapon is taken out from now.
-                    const std::optional<Wielded> fallback = WeaponInSlot(*rules, held, items, id, 0);
-                    active.slot = 0;
-                    active.target = 0;
+                    // Neither end holds a weapon: the default weapon is taken out, a change from now.
+                    TakeOut(active, 0, *WeaponInSlot(*rules, held, items, id, 0), now, step);
                     active.since = now;
-                    active.readyTick = now + sim::TicksFor(fallback->rules.drawSeconds, step);
                 }
             }
         }

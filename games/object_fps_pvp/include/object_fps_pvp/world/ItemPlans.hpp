@@ -4,9 +4,8 @@
 // an item up does, what a player's request to move an item does. None reads the World: the authority carries a plan out
 // (MoveItems); a Client's prompt, a merchant and the stash read the same plans.
 
-#include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/ItemOps.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
-#include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 
@@ -17,6 +16,10 @@
 #include <vector>
 
 namespace object_fps_pvp::world {
+
+// What has been revealed to a searcher (world/Search.hpp): read through a reference only, so the plans do not bring the
+// search's wire forms and registration with them.
+struct Revealed;
 
 // What goes into a place: the item, its id in the tree it is in (none: in no tree, an item on the ground), and how deep
 // its own tree goes (1: nothing inside it; ItemTree::HeightOf).
@@ -35,8 +38,7 @@ struct Placing final {
 enum class PlaceProblem : std::uint8_t { NoSuchSlot, WrongKind, Cycle, TooDeep, Taken };
 
 // The one check of a place: the first problem in the order above (none: the item goes there).
-[[nodiscard]] std::optional<PlaceProblem> CheckPlace(const GameRules& rules, const ItemTree& into, const Placing& what, K::EntityId holder,
-                                                     std::uint32_t slot);
+[[nodiscard]] std::optional<PlaceProblem> CheckPlace(const ItemTree& into, const Placing& what, K::EntityId holder, std::uint32_t slot);
 
 // Why an item stays on the ground: a weapon (an item that does not stack) has no free slot of its kinds; a stack fits
 // in no stack of its own kind and no free slot.
@@ -60,8 +62,7 @@ struct PickupPlan final {
     std::uint32_t left = 0;
     K::EntityId into = 0;
 };
-[[nodiscard]] PickupPlan PlanPickup(const GameRules& rules, const ItemTree& tree, const Item& item, std::optional<std::uint32_t> count,
-                                    std::uint32_t height);
+[[nodiscard]] PickupPlan PlanPickup(const ItemTree& tree, const Item& item, std::optional<std::uint32_t> count, std::uint32_t height);
 
 // The trees a player's request reaches: its own and (inventory-i4-search) the tree of the holder it searches, with what
 // has been revealed to it.
@@ -123,7 +124,7 @@ struct MovePlan final {
 struct NotHeld final {};
 // A request decided: not held, refused (the order of ItemRefusal's list from OutOfReach on), or its plan.
 using MoveDecision = std::variant<NotHeld, ItemRefusal, MovePlan>;
-[[nodiscard]] MoveDecision PlanMove(const GameRules& rules, const MoveReach& reach, const ItemOp& op);
+[[nodiscard]] MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op);
 
 // A plan's effect on the trees (from and into: the plan's; the same tree when they are): made is the id of a SplitNew's
 // new stack (unread for the other effects). Returns the items new to the tree into (a subtree from the other tree, a

@@ -67,6 +67,11 @@ public:
     }
 
     [[nodiscard]] K::EntityId Root() const noexcept { return root_; }
+    // The rules the tree is read by: the item rules over it read them from here (world/ItemPlans.hpp).
+    [[nodiscard]] const GameRules& Rules() const noexcept { return *rules_; }
+    // An item's definition (nullptr: one the rules do not know, as a save may name): the one place the item rules look
+    // a definition up. An item the rules do not know has no slots, goes into none and is no ammunition.
+    [[nodiscard]] const sim::ItemDefinition* DefinitionOf(const Item& item) const;
     [[nodiscard]] const std::vector<HeldEntry>& Entries() const noexcept { return entries_; }
     [[nodiscard]] const HeldEntry* Find(K::EntityId id) const;
     [[nodiscard]] HeldEntry* Find(K::EntityId id);

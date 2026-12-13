@@ -125,7 +125,7 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     ItemTree* searched = SearchedTree(step, actor);
     std::optional<SearchedReach> reach;
     if (searched != nullptr) reach.emplace(*searched, *step.players.Get<Revealed>(actor));
-    const MoveDecision decision = PlanMove(step.rules, MoveReach{own, reach}, op);
+    const MoveDecision decision = PlanMove(MoveReach{own, reach}, op);
     if (std::holds_alternative<NotHeld>(decision)) {
         // Held by another, on the ground or made in this step by another: out of reach; removed or never there: gone.
         const bool there = (step.items.Contains(op.item) || step.ground.Contains(op.item) || step.changes.made.contains(op.item)) &&
@@ -225,7 +225,7 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
     const ItemTree inside = searchedTree != step.searched.end()
                                 ? searchedTree->second
                                 : ItemTree::OfGround(step.rules, step.held, step.items, step.stacks, target, item.definition);
-    const PickupPlan plan = PlanPickup(step.rules, tree, item, count, inside.HeightOf(target));
+    const PickupPlan plan = PlanPickup(tree, item, count, inside.HeightOf(target));
     if (plan.refused) return;
     std::uint32_t merged = 0;
     for (const auto& [into, added] : plan.merges) {

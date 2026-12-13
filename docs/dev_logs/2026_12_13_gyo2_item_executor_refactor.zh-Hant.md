@@ -22,3 +22,21 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡「物品套用 executor �
   - 和 #483 的 `core_b6*.txt` 不同（行數不同）：#483 合併後 gyo2 又合了別的卡。本卡以 B0 為準。
 - **Q1＝A 的暫時量測**（宣告第 7.1 節的未確認項）：`ItemRefusal` 暫時加 `TakenThisStep = 12`、`kItemRefusals` 改成 13，重建後一般輸出與 `--report --check` 都和 B0 **逐位元組相同**，protocol hash 不變（`core_b0_q1a_probe*.txt`）。protocol hash 只算登記名與 codec 的版本（`engine/modules/net/src/Replication.cpp:23-45`），不算 enum 的值。codec 的版本照 #475 加 `NotRevealed` 的前例維持 1（升版本會改 protocol hash，就是第 9.2 節的停止條件）；舊版 Client 收到不認識的原因會把那則結果當壞資料丟掉（`ItemRequests.cpp:95`），Match 與 Client 本來就要同版本。暫時改動已還原。
 - **ctest**（`-L "cpu|shader" -j4`）：`b164f6513`，328/328 通過（`b0_ctest.log`）。
+
+## B1（2026-12-13）：移檔與小項（#9、#7、#13、#14）
+
+模型／檔位 Opus 5.5／medium。
+
+- **#9**：`ItemOpKind`、`ItemOp`、`ItemRefusal`（含說明）、兩個常數搬到新的 `world/ItemOps.hpp`（只 include `engine/kernel/Kernel.hpp`）；`ItemRequests.hpp` include 它，`ItemPlans.hpp` 改 include 它。
+  - **和宣告不同**：`ItemPlans.hpp` 還經 `Search.hpp` 帶進 `engine/net/Codec.hpp` 與 orchestration（`Search.hpp` 把 `Revealed` 和它的 codec、登記放在一起），只搬 `ItemOps.hpp` 的話 #9 沒有真的解決。`ItemPlans.hpp` 只經參考用到 `Revealed`，所以改成前置宣告 `struct Revealed;`，`Search.hpp` 只在 `ItemPlans.cpp` include。不另拆 `Search.hpp`（前置宣告就夠，拆檔是多出來的結構）。
+- **#7**：`CheckPlace`、`PlanPickup`、`PlanMove` 拿掉 `const GameRules&` 參數，從樹讀。`ItemTree` 加 `Rules()` 與 `DefinitionOf(const Item&)`（未知定義回 nullptr），`SlotsOf`、`Places`、`RoundStacks` 都經它判未知定義。`CheckPlace`、`PlanPickup`、`PlanMove` 讀「要放的件」與「被併的疊」的定義時直接解參考：這些件一定是規則認識的（地上的件、權威端樹裡的件；未知定義只會出現在 `CarriedPlacer` 讀的存檔樹裡，而它不經 `PlanMove`，被放進去的也是 `FindItem` 找到的件）。照 AGENTS §3 不為誤用加分支。
+  - 呼叫端：`CarriedPlacer.cpp`、`GroundView.cpp`、`MoveItems.cpp`，測試 `ItemPlanTests.cpp`（6 處）、`PickupTests.cpp`（17 處，`PlanPickup(rules, Worn(rules, …))` → `PlanPickup(Worn(rules, …))`）：只拿掉第一個參數，判定不變。
+- **#13**：`BuildItemRequests(setup)`（資源、兩個 System，Sim 與 Solo 都呼叫）與 `HandOverItemRequests(setup, ClientExchange&)`（Sim 才呼叫：Prepare 時接手、`ExchangeOut` 時交出）。Prepare 照登記順序執行（`Setup.hpp:267-268`、`Product.cpp:500-502`），交接的 Prepare 讀得到已設定的資源。`ClientWorld.cpp` 的兩個呼叫端照改。
+- **#14**：`TakeOut(active, slot, weapon, now, step)`（`slot = target = 那格`、`readyTick = now + draw`），換到目標格與退回預設武器兩個分支都呼叫；退回預設武器另設 `since = now`。寫入的值和以前逐欄相同。
+- **突變的 `find` 改寫**（守的性質不變，README「尋ねずに行い、事後に報告するもの」）：`pvp-reload-caliber-ignored`（`RoundStacks` 改經 `DefinitionOf`）、`pu-prompt-fits-ignored`、`mc-give-unseen-stacks`（少 `rules` 參數）、`pvp-ws-no-draw-time`（`readyTick` 移進 `TakeOut`；`what` 改寫：現在兩個分支都會被它打到）、`pvp-k3-put-away-not-changed`（`find` 改成 `TakeOut` 那一行，`replace` 不變）。新突變：0 條（四項都是移動或收斂，沒有新的決定）。
+  - `pu-merge-by-caliber`：`replace` 裡用到被拿掉的 `rules` 參數，第一輪 build_failed。`replace` 改成 `tree.DefinitionOf(entry->item)->ammoCaliber`（突變的內容不變：照口徑併疊），重跑 killed。
+
+驗證：
+- 核心 PvP：一般輸出與 `--report --check` 都和 B0 **逐位元組相同**（`core_b1.txt`、`core_b1_report.txt`）。
+- ctest（`-L "cpu|shader" -j4`）：328/328（`b1_ctest.log`；最後一處修改後重建再跑一次）。
+- 相關突變（D184）：`find` 落在改動的檔（`ItemPlans.*`、`ItemTree.*`、`Wielding.hpp`、`CarriedPlacer.cpp`、`ItemRequestsSent.cpp`、`ItemRequests.hpp`，`PvpWorld.cpp` 的 `TakeOut`～`SwitchWeapons`、`GroundView.cpp` 改的那一條）共 57 條：第一輪 56 killed、1 build_failed（上面那條），改後 1/1 killed → **57/57**（`b1_mutations.log`、`b1_mutations_rerun.log`）。

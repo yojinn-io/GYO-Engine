@@ -56,7 +56,7 @@ struct Plans {
     PW::MoveDecision Decide(const PW::ItemTree& own, const PW::ItemTree* searched, const PW::ItemOp& op) const {
         std::optional<PW::SearchedReach> reach;
         if (searched != nullptr) reach.emplace(*searched, revealed);
-        return PW::PlanMove(rules, PW::MoveReach{own, reach}, op);
+        return PW::PlanMove(PW::MoveReach{own, reach}, op);
     }
     std::optional<PW::ItemRefusal> Refused(const PW::ItemTree& own, const PW::ItemTree* searched, const PW::ItemOp& op) const {
         const PW::MoveDecision decision = Decide(own, searched, op);
@@ -183,13 +183,13 @@ TEST_CASE("world: item plans: CheckPlace gives PlanPickup and PlanMove the same 
     const PW::ItemTree own = p.Own();
     // A pouch: the character's slots are of other kinds; the pack's slot 1 and 2 are taken; its slot 3 is free.
     const PW::Placing pouch{p.pouch, std::nullopt, 1};
-    CHECK_MESSAGE(PW::CheckPlace(p.rules, own, pouch, Plans::kWearer, kPrimary) == PW::PlaceProblem::WrongKind, "[check-place]");
-    CHECK(PW::CheckPlace(p.rules, own, pouch, 10, 1) == PW::PlaceProblem::Taken);
-    CHECK(!PW::CheckPlace(p.rules, own, pouch, 10, 3));
-    const PW::PickupPlan pickup = PW::PlanPickup(p.rules, own, p.pouch, std::nullopt, 1);
+    CHECK_MESSAGE(PW::CheckPlace(own, pouch, Plans::kWearer, kPrimary) == PW::PlaceProblem::WrongKind, "[check-place]");
+    CHECK(PW::CheckPlace(own, pouch, 10, 1) == PW::PlaceProblem::Taken);
+    CHECK(!PW::CheckPlace(own, pouch, 10, 3));
+    const PW::PickupPlan pickup = PW::PlanPickup(own, p.pouch, std::nullopt, 1);
     CHECK_MESSAGE((pickup.into == 10 && pickup.slot == 3), "[check-place] the pickup's first free place");
     CHECK(std::holds_alternative<PW::PlaceItem>(p.Plan(own, nullptr, Move(15, 10, 3)).effect));
     CHECK(p.Refused(own, nullptr, Move(15, 10, 1)) == PW::ItemRefusal::SlotTaken);
     CHECK(p.Refused(own, nullptr, Move(15, Plans::kWearer, kPrimary)) == PW::ItemRefusal::WrongKind);
-    CHECK_MESSAGE(PW::CheckPlace(p.rules, own, PW::Placing{p.pouch, 14, 2}, 15, 1) == PW::PlaceProblem::Cycle, "[check-place] its own id");
+    CHECK_MESSAGE(PW::CheckPlace(own, PW::Placing{p.pouch, 14, 2}, 15, 1) == PW::PlaceProblem::Cycle, "[check-place] its own id");
 }

@@ -88,9 +88,9 @@ std::vector<K::EntityId> RoundStacks(const GameRules& rules, Held& held, Items& 
     std::vector<K::EntityId> found;
     const ItemTree tree = ItemTree::OfPlayer(rules, held, items, stacks, holder);
     for (const HeldEntry* entry : tree.InPlaceOrder()) {
-        if (!entry->count || entry->item.definition >= rules.items.size()) continue;
-        const std::optional<std::string>& ammo = rules.items[entry->item.definition].ammoCaliber;
-        if (ammo && *ammo == caliber) found.push_back(entry->id);
+        const sim::ItemDefinition* definition = tree.DefinitionOf(entry->item);
+        if (!entry->count || definition == nullptr) continue;
+        if (definition->ammoCaliber && *definition->ammoCaliber == caliber) found.push_back(entry->id);
     }
     return found;
 }

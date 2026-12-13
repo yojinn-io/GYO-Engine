@@ -55,7 +55,7 @@ PlacedItem CarriedPlacer::Place(const PW::PickupContent& item, const std::span<c
     const bool stacks = rules_.items[item.definition].stack.has_value();
     const auto height = static_cast<std::uint32_t>(1 + PW::CarriedHeight(contents));
     const PW::PickupPlan plan =
-        PW::PlanPickup(rules_, tree_, PW::Item{item.definition}, stacks ? std::optional<std::uint32_t>(item.count) : std::nullopt, height);
+        PW::PlanPickup(tree_, PW::Item{item.definition}, stacks ? std::optional<std::uint32_t>(item.count) : std::nullopt, height);
     PlacedItem placed;
     if (plan.refused) {
         placed.refused = plan.refused;

@@ -6058,8 +6058,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Wielding.hpp",
-   "find": "        if (ammo && *ammo == caliber) found.push_back(entry->id);",
-   "replace": "        if (ammo) found.push_back(entry->id);",
+   "find": "        if (definition->ammoCaliber && *definition->ammoCaliber == caliber) found.push_back(entry->id);",
+   "replace": "        if (definition->ammoCaliber) found.push_back(entry->id);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a reload does not start*",
    "expect": "pvp\\-reload\\-caliber"
@@ -6671,7 +6671,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
    "find": "            if (entry == nullptr || entry->item.definition != item.definition || !entry->count || *entry->count >= *definition.stack) continue;",
-   "replace": "            if (entry == nullptr || rules.items[entry->item.definition].ammoCaliber != definition.ammoCaliber || !entry->count || *entry->count >= *definition.stack) continue;",
+   "replace": "            if (entry == nullptr || tree.DefinitionOf(entry->item)->ammoCaliber != definition.ammoCaliber || !entry->count || *entry->count >= *definition.stack) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup*",
    "expect": "pu-plan-stack"
@@ -6839,7 +6839,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "            shown.fits = !PW::PlanPickup(*rules, tree, *item, shown.count, lying.HeightOf(id)).refused;",
+   "find": "            shown.fits = !PW::PlanPickup(tree, *item, shown.count, lying.HeightOf(id)).refused;",
    "replace": "            shown.fits = true;\n            (void)tree;\n            (void)lying;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
@@ -8242,13 +8242,13 @@
   },
   {
    "id": "pvp-ws-no-draw-time",
-   "what": "the new weapon is ready as soon as the old one is put away",
+   "what": "a weapon taken out is ready at once (TakeOut: the end of every change, to a slot or to the default weapon)",
    "guards": [
     "weapon-switch-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                    active.readyTick = now + sim::TicksFor(next->rules.drawSeconds, step);",
-   "replace": "                    active.readyTick = now;",
+   "find": "    active.readyTick = now + sim::TicksFor(weapon.rules.drawSeconds, step);",
+   "replace": "    active.readyTick = now;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a change of weapons puts*",
    "expect": "ws-put-away"
@@ -10175,7 +10175,7 @@
     "unarmed-punch-declaration 13.4 (K3′)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                    active.slot = active.target;\n",
+   "find": "                    TakeOut(active, active.target, *next, now, step);\n",
    "replace": "                    active.target = active.slot;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a change of weapons puts*",
@@ -11536,8 +11536,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "PW::PlanPickup(rules_, tree_, PW::Item{item.definition}",
-   "replace": "PW::PlanPickup(rules_, PW::ItemTree(rules_, kRoot, rules_.slots, 0, {}), PW::Item{item.definition}",
+   "find": "PW::PlanPickup(tree_, PW::Item{item.definition}",
+   "replace": "PW::PlanPickup(PW::ItemTree(rules_, kRoot, rules_.slots, 0, {}), PW::Item{item.definition}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a box fills the stacks*",
    "expect": "mc-give-merge"
