@@ -232,6 +232,13 @@ Engine（先寫、先過，commit `5a431c907`、`497fc559a`）：
 L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux-x64 的測試全過（325、12、29、280），但「和基準比編譯警告」失敗：GCC 的 `-Wmissing-field-initializers` 指出 `Commands.cpp` 的 `ReadDocument{.contentRoot = …}` 只給一個成員。改成先宣告再逐欄賦值。
 工具突變重跑 21/21 killed（`mutations-rev5-review.log`；`tools-model-root-keeps-document` 因重置抽成 `ResetDocument` 改了 `find`／`replace`，守的性質不變）。第 2、6 點與對話框回傳的路徑會不會解析連結（SDL 不解析，AppKit 未確認）已轉主會話，等使用者定。
 
+## 修訂 5 之後（12-13）
+
+- L1（run 49008925621，`789edd6a5`）三平台通過、CI gate 通過；Package trial（run 49008931188）通過。本機 `gyo_os_tests`、`os.wake_fallback` 逾時（上一節）：L1 三平台都過、這批沒改 engine/os，判為本機負載。
+- 宣告 §7.7 的 E2 段補上兩件待定（`05b78e20c`）：A（字面）／B（維持），與大小寫和磁碟不同時回報（`CaseMismatch` 暫定，照 Godot `drivers/windows/file_access_windows.cpp:192`、`drivers/unix/file_access_unix.cpp:112` 的偵測後警告）。
+- **路徑部分暫停**（使用者定，主會話轉達；HANDOFF `v8-arch-gyo2-1213-tools-interaction-research`，`2efc93c79`）：E1、E2、`CaseMismatch`、內容根併進研究卡「工具與 Engine 的交互模式」。使用者原話：「獨立的工具沒有Engine asset 管理的能力」「專業的工具有素材管理的概念，但是我們還沒到那個程度」。已推送的 commit 不 revert，去留等研究卡；路徑相關的程式不動，Linux 完整重跑與核准頁也等那之後。
+- 用詞：工具這邊講「讀寫中間文件」；save／load 是遊戲那邊的詞。
+
 ## 改判定的檢證：修訂 5 改掉的路徑判定
 
 `tests/model_viewer/DocumentTests.cpp` 的〈A path is refused when it is absolute, …〉改成〈A path is resolved by engine/asset …〉；突變 `tools-model-path-absolute`、`-path-backslash`、`-path-not-normal`、`-path-dot-kept`、`-path-inner-up-kept`、`-path-above-root` 拿掉，換成守工具接線的 5 條。
