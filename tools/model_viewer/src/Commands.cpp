@@ -70,16 +70,16 @@ std::string DocumentInfo(const std::string& path, const ReadDocument& document) 
     }
     for (std::size_t s = 0; s < events.sounds.size(); ++s) {
         const NamedSound& named = events.sounds[s];
-        const std::string& path = document.resolved.sounds[s].sound.sound;
+        const std::string& sound = document.resolved.sounds[s].sound.sound;
         const bool broken = document.broken.ProblemOf(PathField::OfSound(named.event)) != nullptr;
         out += "  sound " + named.event + ": " + named.sound.sound +
-               (broken ? " (broken reference)\n" : detail::FileExists(path) ? "\n" : " (not found)\n");
+               (broken ? " (broken reference)\n" : detail::FileExists(sound) ? "\n" : " (not found)\n");
     }
     if (events.previewMesh) {
-        const std::string& path = *document.resolved.previewMesh;
+        const std::string& mesh = *document.resolved.previewMesh;
         const bool broken = document.broken.ProblemOf(PathField::OfPreviewMesh()) != nullptr;
         out += "  preview mesh: " + *events.previewMesh +
-               (broken ? " (broken reference)\n" : detail::FileExists(path) ? "\n" : " (not found)\n");
+               (broken ? " (broken reference)\n" : detail::FileExists(mesh) ? "\n" : " (not found)\n");
     }
     for (const BrokenReference& broken : BrokenReferencesOf(document.resolved, document.broken)) {
         out += "  broken reference " + broken.where + ": " + broken.reference + " (" + broken.problem + ")\n";

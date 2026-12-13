@@ -74,9 +74,11 @@ struct PathField final {
     std::string event; // Sound
     [[nodiscard]] static PathField OfPreviewMesh() { return {}; }
     [[nodiscard]] static PathField OfClip(std::string model, std::string clip) {
-        return {.kind = Kind::ClipModel, .model = std::move(model), .clip = std::move(clip)};
+        return {.kind = Kind::ClipModel, .model = std::move(model), .clip = std::move(clip), .event = {}};
     }
-    [[nodiscard]] static PathField OfSound(std::string event) { return {.kind = Kind::Sound, .event = std::move(event)}; }
+    [[nodiscard]] static PathField OfSound(std::string event) {
+        return {.kind = Kind::Sound, .model = {}, .clip = {}, .event = std::move(event)};
+    }
     [[nodiscard]] bool operator==(const PathField&) const = default;
 };
 
