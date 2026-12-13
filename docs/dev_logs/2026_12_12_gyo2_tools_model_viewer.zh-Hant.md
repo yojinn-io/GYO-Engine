@@ -347,6 +347,15 @@ L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux
 - 修正（和 #502 同一條規則）：`ReferencesTo` 寫壞引用前先 `ResolveNativeReference(新文件, 原文)`：解得出來 → `InvalidReference`、什麼都不寫；解不出來 → 照原文。絕對、`\`、磁碟代號開頭的在哪裡都解不出來，照寫。存回原處照舊逐字相同。
 - 突變：加 `tools-model-broken-names-another`；`tools-model-broken-rewritten` 的 `find` 跟著改。`--only` 的清單檔沒寫成，runner 跑了整份目錄：30 條裡 29 killed、1 條是 `find` 過時（就是 `broken-rewritten`），改好單獨再跑 1/1 killed（`mutations-rev7-save-deeper*.log`）。相關 ctest 6/6。
 
+## Linux 完整重跑（修訂 7，`t3-rev7-final`）
+
+- plan：`container_run.py plan --head 84c8ffc58 --base-ref origin/gyo2 --scope changed-files`，base `354a4ed1c`；64 條（model_viewer 30、IO 22、OS 子系統 11、r0b3 1），5 條只在 Windows。沒有會開 SDL 視窗的測試（主會話問到分段容器的 `SDL_VIDEODRIVER=x11`）：GUI 測試以 `windowed=false` 建 Product，CLI 測試不跑開視窗的那條。
+- 開跑前：L1 run 49113500844（`84c8ffc58`）三平台成功；`docker --context gyo-linux ps --filter name=seed` 有 `cse-live` 的 seed，等它結束（1386 s）才開。磁碟一開始量錯地方（暫時容器的 `/` 是 overlay，52 GiB；volume 所在處由主會話量，83.5 GiB），之後以 container_run 自己的量為準。
+- `start --seed-jobs 4 --seed-cpus 4 --seed-memory 8 --segments 3 --segment-cpus 2 --segment-memory 4`：seed 14:50Z～15:20Z，tree 13.7 GiB、seed 後剩 70.9 GiB（夠 5 段，照上限 3 段）；三段 15:20Z～15:24Z。
+- `collect`：**VALID；執行 59、killed 58、survived 1、wrong_failure 0、stale 0、skipped 5**。
+- 存活 `io-within-trailing-kept`（`WithoutTrailingSeparator` 不去掉結尾的空名）：環境造成。殺它的測試〈IsNativePathWithin reads a trailing separator the same way when the OS cannot resolve the root〉把上層目錄的權限拿掉，讓 `OS::Files::ResolvedPath` 失敗、改走詞法比較；分段容器以 root（`id`：uid 0）跑，權限擋不住，兩邊都解析成功，走不到被突變的那一行（測試的註解寫明 superuser 下如此；framework-rework HANDOFF 記了這條測試為何而加）。本 PR 沒動這段程式，`UserFilesTests.cpp` 對 gyo2 只有新增；本機（macOS，非 root）同一條 1/1 killed（`mutations-within-trailing-local.log`）。不改測試、不改突變；分段容器以 root 跑會讓靠權限的測試失效，轉主會話（container_run 的事，不在本卡）。
+- 證據：主 checkout `build/evidence/v8-arch-gyo2-tools-model/linux-rerun/t3-rev7-final/`（`summary.txt`、各段 `out/`）。容器與 volume 已 `clean`。
+
 ## 改判定的檢證：修訂 7 改掉的開檔判定
 
 修訂 7（宣告第 7.7 節，「壞的引用不擋開檔」）改了測試的判定：`ReferenceTests` 原本斷言絕對引用讓 `ResolveReferences` 失敗，改成斷言保留原文、標成壞引用；突變 `tools-model-absolute-reference-taken` 改成 `tools-model-broken-fails-document`。
