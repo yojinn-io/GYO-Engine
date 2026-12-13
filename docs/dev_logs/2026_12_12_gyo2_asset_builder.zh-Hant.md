@@ -167,3 +167,20 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - 突變：加 `tools-ab-clip-listed-twice`、`tools-ab-clip-listed-by-spelling`。本機重跑 `ModelEvents.cpp` 上的 12 個（含新的 2 個）：12／12 killed（`mutations-round6-rev5.log`）。
 - 本機：`ctest -R "asset_builder|boundary"` 6／6、`gyo_asset_builder.alignment` 過。
 
+## 修訂 5：catalog 由 Engine 寫（2026-12-13）
+
+- 起因：主會話擋下合併（核准頁第 4 節 P7）：`Registration.cpp` 約 230 行自寫的 JSON 文字掃描，和使用者當天的原則「Engine 有就用、缺的補進 Engine」（HANDOFF `-1213-tools-paths-engine-only`）衝突。我先查三件（只改文件，`549c51d6b`）：Engine asset 已有 `WriteCatalog`（讀寫成對，只缺排版）；保留原文的出處是 #428 Q4＝A（理由「不動 Engine」）；Godot、Bevy 存檔都整份重寫成標準格式。查證筆記在共用筆記資料夾 `asset-builder-p7-catalog-write.md`。
+- 使用者選 A（HANDOFF `v8-arch-gyo2-1213-508-catalog-write-a`，`e301ee4cc`）。先 merge `origin/gyo2` `e301ee4cc`（一般 merge，`8488d284f`）。
+- 做法（宣告第 18 節）：
+  - Engine json：`Json::Layout` 加 `lines`。沒選「`WriteCatalog` 裡用緊湊 Writer 寫條目再拼」：出貨檔的條目逗號、冒號後有空格，緊湊 Writer 做不出相同位元組。
+  - Engine asset：`WriteCatalog`／`WriteContentManifest` 加 `CatalogLayout`（`Compact` 預設、`Lines`）。
+  - AssetBuilder：刪 `EditCatalogText`、`ReadCatalogText`；`PlanCatalogEdits` 沒變不寫、有變 `WriteCatalog(…, Lines)`；`PlanCatalogEdits` 的 `root` 參數隨之拿掉。`Registration.cpp` 377 → 119 行。
+- 改判定（測試）：
+  - `RegistrationTests.cpp` 原本比「其他位元組不變」的案例（C2、C3、E1、E3、CRLF／tab、多筆、settings），改成比資料（`PlannedCatalog`）與 `Lines` 文字。緩掉的性質「手排的 catalog 排版照原樣」是使用者推翻 Q4 時放掉的；剩下的「沒變的 catalog 不寫」由新案例 `ImportTests`「a registration the catalog already has…」守。
+  - 拿掉 E4（巢狀的 `path` 成員）、「Only the top-level assets array」、C6 的「文字不是 catalog」：守的是文字掃描的錯，掃描已不存在。
+  - 新：「The repository's content roots write back byte for byte」走訪 `assets/*/`（2 個內容根），比對前去 `\r`（Windows checkout）；`Lf` 從 `AlignmentTests.cpp` 移到 `TestSupport.hpp` 共用。
+- 突變：json 改 2 個的 `find`、加 3 個；asset 加 3 個；AssetBuilder 撤 3 個（守文字編輯）、加 2 個。本機相關 108 個：json 55（第一次 54，`jw-layout-inline-no-space` 的 `expect` 指錯斷言，改後 killed）、asset 19、AssetBuilder 34，全部 killed（`mutations-round7-p7-*.log`）。
+- 本機全量 `cmake --preset test`、`ctest --preset test`（`cpu|shader`）：328／328（`p7/ctest.log`）。
+- `d6abd6e54` 的 Linux 完整重跑 63／63 被修訂 5 取代。
+- L1、Linux 相關突變：（待補）
+

@@ -32,7 +32,7 @@ Result<ImportReport> ImportAsset(const ImportRequest& request) {
         if (!settings) return Base::Err(std::move(settings).error());
         registration.settings = std::move(settings).value();
     }
-    auto plan = detail::PlanCatalogEdits(request.contentRoot, *content, std::span(&registration, 1));
+    auto plan = detail::PlanCatalogEdits(*content, std::span(&registration, 1));
     if (!plan) return Base::Err(std::move(plan).error());
     RegistrationPlan& registered = plan->registrations.front();
 

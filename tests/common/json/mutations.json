@@ -1526,8 +1526,8 @@
     "json J-5"
    ],
    "file": "engine/modules/json/src/Writer.cpp",
-   "find": "    frame.first = false;\n    NewLine(depth_);",
-   "replace": "    frame.first = false;\n    NewLine(depth_ - 1);",
+   "find": "    if (BreaksLines(depth_)) {\n        NewLine(depth_);",
+   "replace": "    if (BreaksLines(depth_)) {\n        NewLine(depth_ - 1);",
    "target": "gyo_json_tests",
    "cases": "Writer: an indented layout puts every member*",
    "expect": "== kSampleTwoSpaces"
@@ -1539,11 +1539,50 @@
     "json J-5"
    ],
    "file": "engine/modules/json/src/Writer.cpp",
-   "find": "        if (!empty) NewLine(depth_);",
-   "replace": "        NewLine(depth_);",
+   "find": "        if (!empty && BreaksLines(depth_ + 1)) NewLine(depth_);",
+   "replace": "        if (BreaksLines(depth_ + 1)) NewLine(depth_);",
    "target": "gyo_json_tests",
    "cases": "Writer: an indented layout leaves a lone value*",
    "expect": "indented\\) == \\\"\\{\\}\\\""
+  },
+  {
+   "id": "jw-layout-lines-ignored",
+   "what": "J-5 layout: Layout::lines is ignored, every level of an indented layout breaks lines",
+   "guards": [
+    "json J-5"
+   ],
+   "file": "engine/modules/json/src/Writer.cpp",
+   "find": "    return layout_.indent > 0 && depth <= layout_.lines;",
+   "replace": "    return layout_.indent > 0;",
+   "target": "gyo_json_tests",
+   "cases": "Writer: lines keeps the containers*",
+   "expect": "\\.lines = 2\\}\\) =="
+  },
+  {
+   "id": "jw-layout-inline-no-space",
+   "what": "J-5 layout: the members of a container kept on one line are written without the space after the comma",
+   "guards": [
+    "json J-5"
+   ],
+   "file": "engine/modules/json/src/Writer.cpp",
+   "find": "    } else if (!first && layout_.indent > 0) {\n        out_ += ' ';\n    }",
+   "replace": "    }",
+   "target": "gyo_json_tests",
+   "cases": "Writer: lines keeps the containers*",
+   "expect": "\\.lines = 1\\}\\) =="
+  },
+  {
+   "id": "jw-layout-lines-close-off",
+   "what": "J-5 layout: the closing bracket of a container kept on one line goes on a line of its own",
+   "guards": [
+    "json J-5"
+   ],
+   "file": "engine/modules/json/src/Writer.cpp",
+   "find": "        if (!empty && BreaksLines(depth_ + 1)) NewLine(depth_);",
+   "replace": "        if (!empty && BreaksLines(depth_)) NewLine(depth_);",
+   "target": "gyo_json_tests",
+   "cases": "Writer: lines keeps the containers*",
+   "expect": "\\.lines = 2\\}\\) =="
   },
   {
    "id": "jw-layout-key-without-space",

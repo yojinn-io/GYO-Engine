@@ -23,13 +23,6 @@ using namespace asset_builder_tests;
 
 namespace {
 
-// The text with line ends as "\n": a checkout may give the repository's files "\r\n" (Git's autocrlf on Windows), and
-// the edits below name the lines of the files as committed. JSON reads the same either way.
-std::string Lf(std::string text) {
-    std::erase(text, '\r');
-    return text;
-}
-
 namespace Asset = GYO::Engine::Asset;
 namespace Json = GYO::Engine::Json;
 namespace Game = object_fps_pvp::present;

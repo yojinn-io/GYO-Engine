@@ -11,8 +11,8 @@
 #include <string_view>
 #include <vector>
 
-// What import and build share about a content root: reading it as asset content, the catalog text it was read from,
-// the files a write may not replace, and the index from paths to entries over what was read.
+// What import and build share about a content root: reading it as asset content, the files a write may not replace,
+// and the index from paths to entries over what was read.
 namespace asset_builder::detail {
 
 // asset's ReadContent: ReadFailed when a file cannot be read, InvalidCatalog when asset refuses what it reads.
@@ -20,11 +20,6 @@ namespace asset_builder::detail {
 
 [[nodiscard]] std::string_view AsText(std::span<const std::byte> bytes) noexcept;
 [[nodiscard]] std::span<const std::byte> AsBytes(std::string_view text) noexcept;
-
-// The text of content.manifest.catalogs[index] as it is on disk. InvalidCatalog when it no longer reads as the
-// catalog content holds (it changed since content was read).
-[[nodiscard]] Result<std::string> ReadCatalogText(const std::string& root, const GYO::Engine::Asset::Content& content,
-                                                  std::size_t index);
 
 // The files a write may not replace, resolved once as the file system resolves paths: content.json, the build manifest,
 // every catalog, every registered asset's file, and the content paths given (a build's sources).

@@ -10,9 +10,9 @@
 #include <string>
 #include <string_view>
 
-// Registering assets in a content root. The catalog's format and rules are asset's (engine/asset/Catalog.hpp);
-// where an entry goes and what is refused is the builder's policy, and the text is edited so that every byte other
-// than those entries stays as the author wrote it.
+// Registering assets in a content root. The catalog's format, its rules and how it is written are asset's
+// (engine/asset/Catalog.hpp); where an entry goes and what is refused is the builder's policy. The builder changes a
+// catalog as data (PlannedCatalog) and asset writes it whole.
 namespace asset_builder {
 
 struct RegistrationRequest final {
@@ -50,14 +50,5 @@ struct RegistrationPlan final {
                                                          std::span<const RegistrationRequest> requests);
 [[nodiscard]] GYO::Engine::Asset::Catalog PlannedCatalog(const GYO::Engine::Asset::Catalog& catalog,
                                                          const RegistrationRequest& request);
-
-// The catalog text after the requests, in order. An entry with a request's id gets only its path value and its
-// settings value replaced (settings it did not have follow its last member); a text whose entries already are so
-// comes back as it is. Without one, a new entry follows the last one on a line of its own, with its indentation and
-// line ending, or opens an empty array. The result is read again and must be PlannedCatalog of what the text read as.
-// InvalidCatalog when the text is not a catalog asset reads, or an entry or the assets array cannot be located in it;
-// InvalidRegistration when a value cannot be written as JSON.
-[[nodiscard]] Result<std::string> EditCatalogText(std::string_view text, std::span<const RegistrationRequest> requests);
-[[nodiscard]] Result<std::string> EditCatalogText(std::string_view text, const RegistrationRequest& request);
 
 } // namespace asset_builder

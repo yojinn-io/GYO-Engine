@@ -98,6 +98,21 @@ TEST_CASE("AB-2: a file already at its path is registered without a copy") {
     CHECK(Entry(fixture.Content(), "game.audio.a") != nullptr);
 }
 
+TEST_CASE("AB-2: a registration the catalog already has leaves the catalog's file as it is") {
+    const Fixture fixture("already-registered");
+    // Laid out by hand, not as asset writes it: rewriting it would change its bytes.
+    const std::string catalog = "{ \"version\": 1, \"assets\": [\r\n"
+                                "\t{ \"id\": \"game.text.settings\", \"type\": \"text\", \"path\": \"settings.json\" },\r\n"
+                                "\t{ \"id\": \"game.audio.a\", \"type\": \"sound\", \"path\": \"audio/a.wav\" }\r\n"
+                                "] }\r\n";
+    WriteText(fixture.root / "asset_catalog.json", catalog);
+    WriteBytes(fixture.root / "audio/a.wav", ReadBytes(fixture.inbox / "a.wav"));
+    const auto imported = ImportAsset(fixture.Request("a.wav", "audio/a.wav", "game.audio.a", "sound"));
+    REQUIRE(imported.has_value());
+    CHECK_FALSE(imported->added);
+    CHECK(ReadText(fixture.root / "asset_catalog.json") == catalog);
+}
+
 TEST_CASE("AB-2: a model is registered with its settings when it loads under them") {
     const Fixture fixture("model");
     ImportRequest request = fixture.Request("bar.fbx", "models/bar.fbx", "game.model.bar", "model");

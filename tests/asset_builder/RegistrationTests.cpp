@@ -1,12 +1,14 @@
-// Registering an asset in a content root: which catalog the entry goes to and what is refused (PlanRegistration), and
-// the catalog text edited so that only that entry changes (EditCatalogText). C2 to C7 and E1, E3, E4 are master's
-// tests/framework/CatalogStructureTests.cpp; the content-level cases are new (a content root lists several catalogs).
+// Registering an asset in a content root: which catalog the entry goes to and what is refused (PlanRegistration), the
+// catalog after it as data (PlannedCatalog), and that catalog written whole by asset in the Lines layout. C2 to C7, E1
+// and E3 come from master's tests/framework/CatalogStructureTests.cpp, which edited the text in place; the content-level
+// cases are new (a content root lists several catalogs).
 #include "TestSupport.hpp"
 
 #include "asset_builder/Registration.hpp"
 
 #include "engine/asset/Catalog.hpp"
 
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,6 +33,20 @@ constexpr const char* kCatalog = R"({
 }
 )";
 
+constexpr const char* kLines = "{\n"
+                               "  \"version\": 1,\n"
+                               "  \"assets\": [\n"
+                               "    {\"id\": \"game.text.settings\", \"type\": \"text\", \"path\": \"settings.json\"},\n"
+                               "    {\"id\": \"game.audio.shot\", \"type\": \"sound\", \"path\": \"audio/shot.wav\"},\n"
+                               "    {\"id\": \"game.font.ui\", \"type\": \"font\", \"path\": \"fonts/ui.ttf\"}\n"
+                               "  ]\n"
+                               "}\n";
+
+// A Lines text with that line before the closing of the assets array.
+std::string Appended(const std::string_view line) {
+    return Replaced(kLines, "\"fonts/ui.ttf\"}\n", "\"fonts/ui.ttf\"},\n    " + std::string(line) + "\n");
+}
+
 // A content root in memory: content.json lists the catalogs in order.
 Asset::Content ContentOf(const std::vector<std::pair<std::string, std::string>>& catalogs) {
     Asset::Content content;
@@ -50,16 +66,27 @@ RegistrationRequest Request(std::string id, std::string type, std::string path,
 
 struct Registered final {
     RegistrationPlan plan;
-    std::string text;
+    Asset::Catalog catalog; // PlannedCatalog of what the text read as
+    std::string text;       // that catalog as asset writes it for the content root
 };
 
-// One catalog: the plan for it and the edited text.
+// One catalog: the plan for it, the catalog after the request, and its text.
 Registered Register(const std::string_view text, const RegistrationRequest& request) {
     const auto plan = PlanRegistration(ContentOf({{"catalog.json", std::string(text)}}), request);
     REQUIRE(plan.has_value());
-    auto edited = EditCatalogText(text, request);
-    REQUIRE(edited.has_value());
-    return {*plan, std::move(edited).value()};
+    auto read = Asset::ParseCatalog(text);
+    REQUIRE(read.has_value());
+    Asset::Catalog planned = PlannedCatalog(*read, request);
+    auto written = Asset::WriteCatalog(planned, Asset::CatalogLayout::Lines);
+    REQUIRE(written.has_value());
+    return {*plan, std::move(planned), std::move(written).value()};
+}
+
+// What asset reads the catalog as.
+Asset::Catalog Read(const std::string_view text) {
+    auto catalog = Asset::ParseCatalog(text);
+    REQUIRE(catalog.has_value());
+    return std::move(catalog).value();
 }
 
 ErrorCode Refusal(const Asset::Content& content, const RegistrationRequest& request) {
@@ -74,25 +101,26 @@ ErrorCode Refusal(const std::string_view text, const RegistrationRequest& reques
 
 } // namespace
 
-TEST_CASE("C2: a new entry follows the last one and every other byte stays") {
+TEST_CASE("C2: a new entry follows the last one, and a hand-laid-out catalog is written whole in the Lines layout") {
     const Registered added = Register(kCatalog, Request("game.audio.reload", "sound", "audio/reload.wav"));
     CHECK_FALSE(added.plan.update);
     CHECK_FALSE(added.plan.previousPath.has_value());
-    CHECK(added.text == Replaced(kCatalog, "\"fonts/ui.ttf\" }",
-                                 "\"fonts/ui.ttf\" },\n    {\"id\": \"game.audio.reload\", \"type\": \"sound\", "
-                                 "\"path\": \"audio/reload.wav\"}"));
+    // kCatalog's spaces inside the braces, its two-line entry and its blank line are not kept.
+    CHECK(added.text == Appended(R"({"id": "game.audio.reload", "type": "sound", "path": "audio/reload.wav"})"));
+    // A catalog already in the Lines layout gets one more line and nothing else.
+    CHECK(Register(kLines, Request("game.audio.reload", "sound", "audio/reload.wav")).text == added.text);
 }
 
-TEST_CASE("C3: an existing entry changes only its path value, with its previous path") {
-    const Registered moved = Register(kCatalog, Request("game.audio.shot", "sound", "audio/shot_v2.wav"));
+TEST_CASE("C3: an existing entry changes only its path, with its previous path") {
+    const Registered moved = Register(kLines, Request("game.audio.shot", "sound", "audio/shot_v2.wav"));
     CHECK(moved.plan.update);
     CHECK(moved.plan.previousPath == std::optional<std::string>("audio/shot.wav"));
-    // Only the path value changes; the entry keeps its two-line layout.
-    CHECK(moved.text == Replaced(kCatalog, "\"audio/shot.wav\"", "\"audio/shot_v2.wav\""));
+    CHECK(moved.text == Replaced(kLines, "\"audio/shot.wav\"", "\"audio/shot_v2.wav\""));
 
+    // The same path: the catalog is the one read, so nothing is written (PlanCatalogEdits leaves its file alone).
     const Registered same = Register(kCatalog, Request("game.audio.shot", "sound", "audio/shot.wav"));
     CHECK_FALSE(same.plan.previousPath.has_value());
-    CHECK(same.text == kCatalog);
+    CHECK(same.catalog == Read(kCatalog));
 }
 
 TEST_CASE("C4: an empty assets array gets the entry on its own line") {
@@ -106,7 +134,7 @@ TEST_CASE("C5: another type for a registered id and a path registered under anot
     CHECK(Refusal(kCatalog, Request("game.audio.new", "sound", "fonts/ui.ttf")) == ErrorCode::InvalidRegistration);
 }
 
-TEST_CASE("C6: an entry the catalog rules refuse is not registered, and a text that is no catalog is not edited") {
+TEST_CASE("C6: an entry the catalog rules refuse is not registered") {
     CHECK(Refusal(kCatalog, Request("", "sound", "x.wav")) == ErrorCode::InvalidRegistration);
     CHECK(Refusal(kCatalog, Request("game.audio.new", "", "x.wav")) == ErrorCode::InvalidRegistration);
     // The id's form (rule (A) 4 of asset's catalog): ASCII [a-z0-9._-], 1 to 128 characters.
@@ -119,12 +147,6 @@ TEST_CASE("C6: an entry the catalog rules refuse is not registered, and a text t
                              "a\n.wav"}) {
         CAPTURE(path);
         CHECK(Refusal(kCatalog, Request("game.audio.new", "sound", path)) == ErrorCode::InvalidRegistration);
-    }
-    for (const char* text : {R"({"version": 2, "assets": []})", "not json"}) {
-        CAPTURE(text);
-        const auto edited = EditCatalogText(text, Request("a", "sound", "a.wav"));
-        REQUIRE_FALSE(edited.has_value());
-        CHECK(edited.error().code == ErrorCode::InvalidCatalog);
     }
 }
 
@@ -143,7 +165,7 @@ TEST_CASE("C7: the plan places the entry by its id") {
 }
 
 // An update keeps the entry's other fields: the catalog keeps members it does not know as written.
-TEST_CASE("E1: updating an entry changes only its path value") {
+TEST_CASE("E1: updating an entry changes only its path") {
     constexpr const char* catalog = R"({
   "version": 1,
   "assets": [
@@ -156,51 +178,47 @@ TEST_CASE("E1: updating an entry changes only its path value") {
     const Registered moved = Register(catalog, Request("fixture", "custom.designer-data", "data/v2 \"q\".txt"));
     CHECK(moved.plan.update);
     CHECK(moved.plan.previousPath == std::optional<std::string>("data.txt"));
-    CHECK(moved.text == Replaced(catalog, "\"data.txt\"", R"("data/v2 \"q\".txt")"));
+    Asset::Catalog expected = Read(catalog);
+    expected.assets[0].path = "data/v2 \"q\".txt";
+    CHECK(moved.catalog == expected);
+    CHECK(moved.text == "{\n  \"version\": 1,\n  \"assets\": [\n"
+                        R"(    {"id": "fixture", "type": "custom.designer-data", "path": "data/v2 \"q\".txt", )"
+                        R"("author": "fixture", "meta": {"path": "nested/keep.txt", "type": "keep"}},)"
+                        "\n"
+                        R"(    {"id": "other", "type": "text", "path": "other.txt"})"
+                        "\n  ]\n}\n");
+    CHECK(Read(moved.text) == expected);
 }
 
 TEST_CASE("E3: the asset contract's metadata case keeps its metadata through an update") {
     // asset's own contract case, written by hand with members asset does not know.
     const std::string text = ReadText(GYO_ASSET_CONTRACT_CATALOG);
     const Registered moved = Register(text, Request("sample.readme", "text", "docs/readme2.txt"));
-    CHECK(moved.text == Replaced(text, R"("path": "docs/readme.txt")", R"("path": "docs/readme2.txt")"));
-    const auto reread = Asset::ParseCatalog(moved.text);
-    REQUIRE(reread.has_value());
-    CHECK_FALSE(reread->extra.empty());
-    CHECK_FALSE(reread->assets.at(0).extra.empty());
+    const Asset::Catalog reread = Read(moved.text);
+    CHECK(reread == moved.catalog);
+    CHECK(reread.assets.at(0).path == "docs/readme2.txt");
+    CHECK(reread.extra == Read(text).extra);
+    CHECK(reread.assets.at(0).extra == Read(text).assets.at(0).extra);
+    CHECK_FALSE(reread.extra.empty());
+    CHECK_FALSE(reread.assets.at(0).extra.empty());
 }
 
-TEST_CASE("E4: a nested member named like path before the entry's own is left alone") {
-    constexpr const char* catalog =
-        R"({"version": 1, "assets": [{"meta": {"type": "keep", "path": "keep.txt"}, "id": "a", "type": "text", "path": "a.txt"}]})";
-    const Registered moved = Register(catalog, Request("a", "text", "b.txt"));
-    CHECK(moved.text ==
-          R"({"version": 1, "assets": [{"meta": {"type": "keep", "path": "keep.txt"}, "id": "a", "type": "text", "path": "b.txt"}]})");
-}
-
-TEST_CASE("A new line follows the text's line ending and indentation, and an unchanged path leaves the text") {
+TEST_CASE("Any line ending and indentation is written as the Lines layout, and an escaped path is the same path") {
+    const std::string expected = "{\n  \"version\": 1,\n  \"assets\": [\n    {\"id\": \"a\", \"type\": \"sound\", \"path\": \"a.wav\"},"
+                                 "\n    {\"id\": \"b\", \"type\": \"sound\", \"path\": \"b.wav\"}\n  ]\n}\n";
     const Registered crlf = Register("{\r\n  \"version\": 1,\r\n  \"assets\": [\r\n    {\"id\": \"a\", \"type\": \"sound\", "
                                      "\"path\": \"a.wav\"}\r\n  ]\r\n}\r\n",
                                      Request("b", "sound", "b.wav"));
-    CHECK(crlf.text == "{\r\n  \"version\": 1,\r\n  \"assets\": [\r\n    {\"id\": \"a\", \"type\": \"sound\", \"path\": \"a.wav\"},"
-                       "\r\n    {\"id\": \"b\", \"type\": \"sound\", \"path\": \"b.wav\"}\r\n  ]\r\n}\r\n");
-    const Registered tabs = Register("{\n\t\"version\": 1,\n\t\"assets\": []\n}\n", Request("a", "sound", "a.wav"));
-    CHECK(tabs.text == "{\n\t\"version\": 1,\n\t\"assets\": [\n\t\t{\"id\": \"a\", \"type\": \"sound\", \"path\": \"a.wav\"}\n\t]\n}\n");
+    CHECK(crlf.text == expected);
+    const Registered tabs = Register("{\n\t\"version\": 1,\n\t\"assets\": [\n\t\t{\"id\": \"a\", \"type\": \"sound\", "
+                                     "\"path\": \"a.wav\"}\n\t]\n}\n",
+                                     Request("b", "sound", "b.wav"));
+    CHECK(tabs.text == expected);
     // The path written with an escape is the same path: nothing to change.
     constexpr const char* escaped = R"({"version": 1, "assets": [{"id": "a", "type": "sound", "path": "s\/a.wav"}]})";
     const Registered same = Register(escaped, Request("a", "sound", "s/a.wav"));
     CHECK(same.plan.update);
-    CHECK(same.text == escaped);
-}
-
-// A one-line catalog: the new entry gets a line of its own, one level in.
-TEST_CASE("Only the top-level assets array is the one edited") {
-    constexpr const char* catalog =
-        R"({"version": 1, "note": "\"assets\": [", "meta": {"assets": [{"id": "x"}]}, "assets": [{"id": "a", "type": "text", "path": "a.txt"}]})";
-    const Registered added = Register(catalog, Request("b", "text", "b.txt"));
-    CHECK(added.text == Replaced(catalog, R"("path": "a.txt"})", R"("path": "a.txt"},)"
-                                                                   "\n  "
-                                                                   R"({"id": "b", "type": "text", "path": "b.txt"})"));
+    CHECK(same.catalog == Read(escaped));
 }
 
 TEST_CASE("A new id goes to the catalog named, or to the first one content.json lists") {
@@ -243,32 +261,27 @@ TEST_CASE("Another type and a taken path are refused across every catalog of the
     CHECK(Refusal(ContentOf({}), Request("n", "sound", "n.wav")) == ErrorCode::InvalidRegistration);
 }
 
-TEST_CASE("Several entries in one edit: each as alone, in order, every other byte as it was") {
+TEST_CASE("Several entries in one edit: each as alone, in order") {
     const std::vector<RegistrationRequest> requests{Request("game.text.a", "text", "a.json"),
                                                     Request("game.audio.shot", "sound", "audio/shot_v2.wav"),
                                                     Request("game.text.b", "text", "b.json")};
-    auto edited = EditCatalogText(kCatalog, requests);
-    REQUIRE(edited.has_value());
-    std::string expected = Replaced(kCatalog, "\"audio/shot.wav\"", "\"audio/shot_v2.wav\"");
-    expected = Replaced(expected, "\"fonts/ui.ttf\" }",
-                        "\"fonts/ui.ttf\" },\n    {\"id\": \"game.text.a\", \"type\": \"text\", \"path\": \"a.json\"},\n"
-                        "    {\"id\": \"game.text.b\", \"type\": \"text\", \"path\": \"b.json\"}");
-    CHECK(*edited == expected);
-    auto catalog = Asset::ParseCatalog(kCatalog);
-    REQUIRE(catalog.has_value());
-    auto reread = Asset::ParseCatalog(*edited);
-    REQUIRE(reread.has_value());
-    CHECK(*reread == PlannedCatalog(*catalog, requests));
-    CHECK(reread->assets.size() == 5);
+    const Asset::Catalog planned = PlannedCatalog(Read(kLines), requests);
+    auto written = Asset::WriteCatalog(planned, Asset::CatalogLayout::Lines);
+    REQUIRE(written.has_value());
+    std::string expected = Replaced(kLines, "\"audio/shot.wav\"", "\"audio/shot_v2.wav\"");
+    expected = Replaced(expected, "\"fonts/ui.ttf\"}\n",
+                        "\"fonts/ui.ttf\"},\n    {\"id\": \"game.text.a\", \"type\": \"text\", \"path\": \"a.json\"},\n"
+                        "    {\"id\": \"game.text.b\", \"type\": \"text\", \"path\": \"b.json\"}\n");
+    CHECK(*written == expected);
+    CHECK(planned.assets.size() == 5);
 }
 
 TEST_CASE("Settings: a new entry is written with them, a registered one gets them in place of its own") {
     RegistrationRequest added = Request("game.model.gun", "model", "models/gun.fbx");
     added.settings = R"({"meshes":false})";
-    const Registered withSettings = Register(kCatalog, added);
-    CHECK(withSettings.text == Replaced(kCatalog, "\"fonts/ui.ttf\" }",
-                                        "\"fonts/ui.ttf\" },\n    {\"id\": \"game.model.gun\", \"type\": \"model\", "
-                                        "\"path\": \"models/gun.fbx\", \"settings\": {\"meshes\":false}}"));
+    const Registered withSettings = Register(kLines, added);
+    CHECK(withSettings.text ==
+          Appended(R"({"id": "game.model.gun", "type": "model", "path": "models/gun.fbx", "settings": {"meshes": false}})"));
 
     constexpr std::string_view kWithSettings = R"({"version": 1, "assets": [
   {"id": "m", "type": "model", "path": "m.fbx", "settings": {"meshes": false, "textures": false}},
@@ -278,18 +291,22 @@ TEST_CASE("Settings: a new entry is written with them, a registered one gets the
     RegistrationRequest replaced = Request("m", "model", "m.fbx");
     replaced.settings = R"({"tangents":false})";
     const Registered changed = Register(kWithSettings, replaced);
-    CHECK(changed.text == Replaced(std::string(kWithSettings), R"({"meshes": false, "textures": false})", R"({"tangents":false})"));
+    CHECK(changed.catalog.assets[0].settings == std::optional<std::string>(R"({"tangents":false})"));
+    CHECK(changed.catalog.assets[1] == Read(kWithSettings).assets[1]);
 
     RegistrationRequest given = Request("n", "model", "n2.fbx");
     given.settings = R"({"meshes":false})";
     const Registered inserted = Register(kWithSettings, given);
-    CHECK(inserted.text == Replaced(std::string(kWithSettings), R"("path": "n.fbx")",
-                                    R"("path": "n2.fbx", "settings": {"meshes":false})"));
+    CHECK(inserted.text == "{\n  \"version\": 1,\n  \"assets\": [\n"
+                           R"(    {"id": "m", "type": "model", "path": "m.fbx", "settings": {"meshes": false, "textures": false}},)"
+                           "\n"
+                           R"(    {"id": "n", "type": "model", "path": "n2.fbx", "settings": {"meshes": false}})"
+                           "\n  ]\n}\n");
 
-    // Settings equal to the entry's own leave the text as it is.
+    // Settings equal to the entry's own leave the catalog as it is.
     RegistrationRequest same = Request("m", "model", "m.fbx");
     same.settings = R"({"meshes":false,"textures":false})";
-    CHECK(Register(kWithSettings, same).text == kWithSettings);
+    CHECK(Register(kWithSettings, same).catalog == Read(kWithSettings));
 }
 
 TEST_CASE("Settings that are not a compact JSON object are refused") {
@@ -304,4 +321,27 @@ TEST_CASE("Settings that are not a compact JSON object are refused") {
     RegistrationRequest spaced = Request("game.model.gun", "model", "gun.fbx");
     spaced.settings = R"({ "meshes": false })";
     CHECK(Refusal(kCatalog, spaced) == ErrorCode::InvalidRegistration);
+}
+
+// The content roots kept in the repository, whichever games there are: read and written again, every file is the
+// same bytes, so the first registration in one adds its line and nothing else.
+TEST_CASE("The repository's content roots write back byte for byte in the Lines layout") {
+    std::size_t roots = 0;
+    for (const auto& directory : std::filesystem::directory_iterator(GYO_REPOSITORY_ASSETS)) {
+        if (!std::filesystem::is_regular_file(directory.path() / "content.json")) continue;
+        CAPTURE(Utf8(directory.path()));
+        ++roots;
+        auto content = Asset::ReadContent(Utf8(directory.path()));
+        REQUIRE(content.has_value());
+        auto manifest = Asset::WriteContentManifest(content->manifest, Asset::CatalogLayout::Lines);
+        REQUIRE(manifest.has_value());
+        CHECK(*manifest == Lf(ReadText(directory.path() / "content.json")));
+        for (std::size_t index = 0; index < content->catalogs.size(); ++index) {
+            CAPTURE(content->manifest.catalogs[index]);
+            auto catalog = Asset::WriteCatalog(content->catalogs[index], Asset::CatalogLayout::Lines);
+            REQUIRE(catalog.has_value());
+            CHECK(*catalog == Lf(ReadText(directory.path() / content->manifest.catalogs[index])));
+        }
+    }
+    MESSAGE(roots << " content roots in the repository");
 }

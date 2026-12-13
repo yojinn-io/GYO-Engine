@@ -27,7 +27,7 @@ struct ImportReport final {
     std::optional<std::string> previousPath{};
 };
 
-// Registers the file (PlanRegistration, EditCatalogText) and copies it into the content root. A type a loader of the
+// Registers the file (PlanRegistration, PlannedCatalog, asset's WriteCatalog) and copies it into the content root. A type a loader of the
 // builder reads is checked as the game reads it: "sound" with the audio Module's WavLoader (48000 Hz PCM16), "model"
 // with the model Module's FbxLoader under the entry's settings; the path's format must be the loader's. Other types
 // are registered by the catalog's rules only. Nothing is written until all of that passes; then the file (unless it

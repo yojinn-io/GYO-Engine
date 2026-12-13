@@ -98,6 +98,10 @@ bool AppendString(std::string& out, const std::string_view text) {
 Writer::Writer(std::string& out, const Layout layout) noexcept
     : out_(out), layout_(layout), startLength_(out.size()) {}
 
+bool Writer::BreaksLines(const std::size_t depth) const noexcept {
+    return layout_.indent > 0 && depth <= layout_.lines;
+}
+
 void Writer::NewLine(const std::size_t level) {
     if (layout_.indent == 0) return;
     out_ += '\n';
@@ -105,9 +109,14 @@ void Writer::NewLine(const std::size_t level) {
 }
 
 void Writer::Separate(Frame& frame) {
-    if (!frame.first) out_ += ',';
+    const bool first = frame.first;
     frame.first = false;
-    NewLine(depth_);
+    if (!first) out_ += ',';
+    if (BreaksLines(depth_)) {
+        NewLine(depth_);
+    } else if (!first && layout_.indent > 0) {
+        out_ += ' ';
+    }
 }
 
 Writer::Frame& Writer::Top() {
@@ -183,7 +192,7 @@ void Writer::EndContainer(const Container container, const char close) {
     const bool empty = frame.first;
     Pop();
     try {
-        if (!empty) NewLine(depth_);
+        if (!empty && BreaksLines(depth_ + 1)) NewLine(depth_);
         out_ += close;
     } catch (const std::bad_alloc&) {
         Fail(JsonErrorCode::OutOfMemory, "out of memory");

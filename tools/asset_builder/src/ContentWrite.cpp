@@ -22,8 +22,7 @@ std::string Join(const std::vector<std::string>& paths) {
 
 } // namespace
 
-Result<CatalogPlan> PlanCatalogEdits(const std::string& root, const Asset::Content& content,
-                                     const std::span<const RegistrationRequest> requests) {
+Result<CatalogPlan> PlanCatalogEdits(const Asset::Content& content, const std::span<const RegistrationRequest> requests) {
     CatalogPlan plan;
     plan.planned = content;
     std::map<std::size_t, std::vector<RegistrationRequest>> byCatalog;
@@ -34,12 +33,15 @@ Result<CatalogPlan> PlanCatalogEdits(const std::string& root, const Asset::Conte
         plan.registrations.push_back(std::move(planned).value());
     }
     for (const auto& [catalog, going] : byCatalog) {
-        auto text = ReadCatalogText(root, content, catalog);
-        if (!text) return Base::Err(std::move(text).error());
-        auto edited = EditCatalogText(*text, going);
-        if (!edited) return Base::Err(std::move(edited).error());
-        plan.planned.catalogs[catalog] = PlannedCatalog(content.catalogs[catalog], going);
-        if (*edited != *text) plan.edits.push_back({catalog, std::move(edited).value()});
+        Asset::Catalog planned = PlannedCatalog(content.catalogs[catalog], going);
+        if (planned == content.catalogs[catalog]) continue; // nothing to register: the file is left as it is
+        auto text = Asset::WriteCatalog(planned, Asset::CatalogLayout::Lines);
+        if (!text) {
+            return Base::Err(Error::Make(ErrorCode::InvalidCatalog, "the catalog cannot be written",
+                                         content.manifest.catalogs[catalog] + ": " + Base::Describe(text.error())));
+        }
+        plan.edits.push_back({catalog, std::move(text).value()});
+        plan.planned.catalogs[catalog] = std::move(planned);
     }
     return plan;
 }

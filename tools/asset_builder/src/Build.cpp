@@ -200,7 +200,7 @@ Result<Plan> MakePlan(const BuildRequest& request) {
         }
     }
 
-    auto catalogs = detail::PlanCatalogEdits(request.contentRoot, plan.content, plan.registrations);
+    auto catalogs = detail::PlanCatalogEdits(plan.content, plan.registrations);
     if (!catalogs) return Base::Err(std::move(catalogs).error());
     plan.catalogs = std::move(catalogs).value();
     return plan;

@@ -26,7 +26,7 @@ constexpr std::string_view kHelp =
     "is that file) and adds or updates its entry. A sound must be 48000 Hz PCM16 and a\n"
     "model must load under its settings, as the game reads them; other types are only\n"
     "registered. A new id goes to --catalog or to the first catalog content.json lists;\n"
-    "every other byte of the catalog stays as it was.\n"
+    "a catalog that changes is written whole, one entry per line.\n"
     "build reads asset_build.json beside content.json and makes each build's outputs\n"
     "from its source, registering those no catalog has. Nothing is written unless\n"
     "every build passes. check says what a build would change, and writes nothing.\n"

@@ -18,13 +18,13 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 - 讀的檔：`content.json`、它列的 catalog、catalog 列的檔、`asset_build.json`、清單每一筆的 `source`（中間文件，不在 catalog，Q-AB-2）、轉換器參數指的檔（`sound_settings`），以及 `import` 的 `--file`（可在內容根外，只讀）。寫的檔：內容根裡的輸出與匯入的檔、catalog。catalog 的格式與規則是 asset 的（`ReadContent`、`ParseCatalog`、`ResolveReferencePath`）；聲音與模型照遊戲的讀法查，用 audio 的 `WavLoader`、model 的 `FbxLoader`。
 - **不連結任何遊戲**（AGENTS §1-7）。遊戲規則在轉換器裡寫一份，和遊戲的一致由對齊測試保證（第 4 節）。
 - 命令經 `shell` 的操作表（`asset.import`、`asset.build`、`asset.check`）：每個操作登記一次，CLI 與測試都經它。
-- catalog 的文字編輯（`Registration`）從 audio_editor 搬來（宣告第 4.10 節）；audio_editor 不再碰內容根，只把剪好的 WAV 寫到作者選的檔。
+- catalog 的登記（`Registration`）從 audio_editor 搬來（宣告第 4.10 節）；audio_editor 不再碰內容根，只把剪好的 WAV 寫到作者選的檔。登記改 catalog 的資料（`PlannedCatalog`），有變的 catalog 由 asset 的 `WriteCatalog`（`CatalogLayout::Lines`）整份寫回；工具不自己掃描或編輯 JSON 文字（`v8-arch-gyo2-1213-508-catalog-write-a`，推翻 #428 Q4＝A 的「只插入那一行」）。
 
 ## 2. 用法與後果
 
 ### 2.1 `import`
 
-- 把檔複製到內容根的那個路徑（已經是那個檔就不複製），登記或更新那個 id。新的 id 放進 `--catalog` 或 `content.json` 列的第一個 catalog；已登記的 id 留在原本的 catalog，只改 `path` 與 `settings`，catalog 其他位元組照原樣。
+- 把檔複製到內容根的那個路徑（已經是那個檔就不複製），登記或更新那個 id。新的 id 放進 `--catalog` 或 `content.json` 列的第一個 catalog；已登記的 id 留在原本的 catalog，只改 `path` 與 `settings`，其他欄位與保留成員照讀到的值。有變的 catalog 整份以 `Lines` 排版寫回（照 repo 的排版寫的檔只多或改那一行；手排的檔會改成 `Lines`）；沒變的 catalog 不寫，檔照原樣。
 - `--type` 必填，不從副檔名猜。`sound` 必須是 48 kHz PCM16、`model` 必須照 `--settings` 讀得開（遊戲的讀法）；其他型別只照 catalog 的規則登記。
 - 拒絕且什麼都不寫：id 不合 asset 的規則、id 已以別的型別登記、路徑已屬別的 id、catalog 規則拒絕的任何情況（`InvalidImport` 只用在讀法拒絕匯入的檔）；檔會蓋掉 `content.json`、`asset_build.json`、catalog 或別的資產的檔（`ReplacesKeptFile`，照檔案系統解析的結果比，所以別的拼法、連結也算）。
 

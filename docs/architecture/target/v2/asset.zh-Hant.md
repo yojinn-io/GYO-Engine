@@ -81,6 +81,7 @@ GYO::Base ◄── GYO::Asset ◄── GYO::WorldAsset ──► GYO::Kernel�
 
 - 讀到第一個違反就停，回那一條的碼。
 - 寫出（`WriteContentManifest`、`WriteCatalog`）前檢查同一組規則，所以寫出的東西讀得回來、而且相等；另外檢查保留欄位不和已知鍵重複、本身是 JSON（`WriteFailed`）。
+- 寫出的排版由呼叫者選（`CatalogLayout`）：`Compact`（預設，一行不加空白）；`Lines`（進 repo 的檔：兩格縮排、頂層一個成員一行、catalog 一個項目一行、`content.json` 的 `catalogs` 寫在鍵那一行、結尾換行）。成員順序固定：`version`、清單、保留成員；項目是 `id`、`type`、`path`、`format`、`settings`、保留成員。repo 裡的內容根用 `Lines` 讀進來再寫回逐位元組相同，加一個項目只多一行（`v8-arch-gyo2-1213-508-catalog-write-a`；守衛：`CatalogTests.cpp`「the Lines layout」兩案、AssetBuilder 的 `RegistrationTests.cpp`「The repository's content roots」）。
 - **刻意不查的**：沒有 loader 的型別（合法；請求時才是 `NoLoader`）；檔案存不存在（載入時才是 `NotFound`）；兩個 id 指向同一個檔（合法；經路徑反查遇到它才是 `AmbiguousReference`）；由副檔名推出的 `format` 的字元集。
 - **範例集**：`tests/common/asset/contract/`。`invalid/<規則>-<名字>` 各違反一條 (A) 規則（29 份）；`valid/` 是規則刻意收下的內容與 master 的原檔（5 份）。C++ 的驗證、日後的工具與組裝管線都對同一組。
 

@@ -4,6 +4,7 @@
 
 #include "doctest/doctest.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -32,6 +33,13 @@ inline std::vector<std::byte> ReadBytes(const std::filesystem::path& path) {
 inline std::string ReadText(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// The text with line ends as "\n": a checkout may give the repository's files "\r\n" (Git's autocrlf on Windows),
+// and the tests compare with the files as committed. JSON reads the same either way.
+inline std::string Lf(std::string text) {
+    std::erase(text, '\r');
+    return text;
 }
 
 inline void WriteBytes(const std::filesystem::path& path, const std::vector<std::byte>& bytes) {

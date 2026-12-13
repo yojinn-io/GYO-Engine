@@ -17,7 +17,7 @@
 | 步 | 狀態 | 備註 |
 |---|---|---|
 | 宣告 | **2026-12-12 動工前核准**（使用者本人在主會話：「AssetBuilder 照推薦，核准 AB-core 動工」，HANDOFF `v8-arch-gyo2-1212-approve-508-ab-core-start`，gyo2 `f7be99ae7`；核准的版本 `b0526e977`） | 初版 `9e0f33f13`；修訂 1 `c4f2b2869`（敵對式檢查 12 項，第 14 節）；Q-AB-1＝A、Q-AB-2＝A、Q-AB-3＝D（第 11 節）；AB-core 估時 26～34 h，超過 45 h 停 |
-| AB-core | 進行中（12-12 起） | 照第 7 節的步驟。第 1～6 步的程式與測試完成（本機 macOS arm64：`gyo_asset_builder_tests` 49 案例、`gyo_audio_editor_tests` 35 案例、兩個 cli 測試、audio_editor gui 測試全過）。順序調整：第 2 步（搬 `Registration`）與第 6 步（audio_editor 拿掉登記）放在同一個 commit，讓每個 commit 都建得起來。突變：asset_builder 30／30、audio_editor 範圍 A 15／15 killed。修訂 2（第 15 節）對齊 T3 修訂 4（主會話 12-12 核過，合併前核准時一起確認）。第 7 步對齊測試（本機 2 案例過，臨時突變 3／3）與 AB-9（不選遊戲，本機過）完成。第 8 步設計審查（Opus／high，blocker 0）與純淨 Code Review（Fable／high，16 項）的處理完成（dev_log〈第 8 步〉；改判定 5 處；突變重跑 asset 33／33、audio 38／38 killed）。L1 第二次（`a248cf5c3`）三平台過。12-13 修訂 3（第 16 節：路徑只照 `ContentPath`）完成，相關突變 15／15。12-13 T3 修訂 5 核准後做修訂 4（第 17 節：`(model, clip)` 比解析後的路徑）。最後的 HEAD `d6abd6e54`：L1 三平台過、Linux 完整重跑 63／63 killed。**交合併前核准**（[核准頁](asset-builder-merge-approval.zh-Hant.md)） |
+| AB-core | 進行中（12-12 起） | 照第 7 節的步驟。第 1～6 步的程式與測試完成（本機 macOS arm64：`gyo_asset_builder_tests` 49 案例、`gyo_audio_editor_tests` 35 案例、兩個 cli 測試、audio_editor gui 測試全過）。順序調整：第 2 步（搬 `Registration`）與第 6 步（audio_editor 拿掉登記）放在同一個 commit，讓每個 commit 都建得起來。突變：asset_builder 30／30、audio_editor 範圍 A 15／15 killed。修訂 2（第 15 節）對齊 T3 修訂 4（主會話 12-12 核過，合併前核准時一起確認）。第 7 步對齊測試（本機 2 案例過，臨時突變 3／3）與 AB-9（不選遊戲，本機過）完成。第 8 步設計審查（Opus／high，blocker 0）與純淨 Code Review（Fable／high，16 項）的處理完成（dev_log〈第 8 步〉；改判定 5 處；突變重跑 asset 33／33、audio 38／38 killed）。L1 第二次（`a248cf5c3`）三平台過。12-13 修訂 3（第 16 節：路徑只照 `ContentPath`）完成，相關突變 15／15。12-13 T3 修訂 5 核准後做修訂 4（第 17 節：`(model, clip)` 比解析後的路徑）。最後的 HEAD `d6abd6e54`：L1 三平台過、Linux 完整重跑 63／63 killed。**交合併前核准**（[核准頁](asset-builder-merge-approval.zh-Hant.md)）；**修訂 5（第 18 節，12-13 使用者選 A）：catalog 改由 Engine 的 `WriteCatalog` 寫，進行中**——程式、測試、突變目錄已改，本機全量 `ctest -L "cpu|shader"` 與相關突變、L1、Linux 待跑 |
 
 ---
 
@@ -184,7 +184,7 @@ AssetBuilder 產生的遊戲資料寫在內容根（`assets/<遊戲>/`），**�
 
 `tools/audio_editor` 的登記（`Registration.hpp/.cpp`：`PlanRegistration`、`PlannedCatalog`、`EditCatalogText`）**整份搬到 AssetBuilder**（`git mv`，保留歷史），測試 `RegistrationTests.cpp` 一起搬；`tests/audio_editor/mutations.json` 裡和登記、匯出有關的 13 個突變，11 個跟著搬、2 個留在 audio_editor（第 6 節）。
 
-- 規則照舊（#428 Q4＝A：只插入或改那一行，其他位元組照作者寫的；id 已屬別的型別、路徑已被別的 id 用、指定的 catalog 不是那個 id 所在的 → 拒絕）。
+- 規則照舊（id 已屬別的型別、路徑已被別的 id 用、指定的 catalog 不是那個 id 所在的 → 拒絕）。~~#428 Q4＝A：只插入或改那一行，其他位元組照作者寫的~~：**修訂 5 推翻**，改成 asset 的 `WriteCatalog` 整份寫回（第 18 節）。
 - 加的：一次編輯多個項目（`build` 一次登記兩個或更多輸出）；`import` 的 `--settings`（新項目寫、既有項目照給的換）。
 - `import` 對有 Engine loader 可查的型別**照遊戲的讀法查檔**：`sound` 用 `GYO::Audio` 的 `WavLoader`（48 kHz PCM16）、`model` 用 `GYO::Model` 的 `FbxLoader`（照給的 `settings` 讀得開）；查不過就拒絕、什麼都不寫。其他型別（`text`、`image`…）只照 catalog 規則登記，不查內容（卡片判：AB-core 只帶 `build` 本來就要連的兩個 Module，不為了 `import` 多連；要加時看用量）。
 - 不加的（AB-core）：拿掉項目（AB-items 刪物品時才需要，那時加）。
@@ -529,3 +529,29 @@ T3 修訂 5 使用者核准（主會話 2026-12-13 轉來，HANDOFF `v8-arch-gyo
 
 新子案例用 `./` 這種寫法，是因為 `ContentPath` 現在收它；T3 卡若改成拒絕 `./`，這個子案例要換一種 `ContentPath` 仍收的寫法（若沒有任何別的寫法，這條判定就只剩字串相同的情況）。
 
+## 18. 修訂 5：catalog 由 Engine 寫（2026-12-13）
+
+使用者選 A（主會話 2026-12-13 轉來，HANDOFF `v8-arch-gyo2-1213-508-catalog-write-a`，gyo2 `e301ee4cc`；原話「照建議，選A」），推翻 #428 Q4＝A（HANDOFF `v8-arch-gyo2-tools-port-q4-insert-line`）。起因：合併前核准頁第 4 節的 P7（`Registration.cpp` 約 230 行自寫的 JSON 文字掃描）和 `-1213-tools-paths-engine-only`「Engine 有就用、缺的補進 Engine」衝突；Engine 的 asset 已有 `WriteCatalog`，缺的是排版。
+
+| 之前 | 修訂 5 |
+|---|---|
+| `EditCatalogText`：掃描 catalog 文字，只插入或改那一行，保留 CRLF、tab、作者的排版 | 拿掉（`Registration.cpp` 377 → 119 行）。`PlanCatalogEdits` 用 `PlannedCatalog` 算出改後的資料，**沒變就不寫**（檔照原樣），有變就 `Asset::WriteCatalog(planned, CatalogLayout::Lines)` 整份寫回 |
+| `ReadCatalogText`（讀 catalog 文字、確認沒被改過） | 拿掉（不再需要文字）；寫完照舊整份讀回比對 |
+| Engine `Json::Layout` 只有「全部一行」與「每個成員一行」 | 加 `lines`：第 `lines` 層以下的容器寫在同一行（`", "`、`": "`） |
+| Engine `WriteCatalog`／`WriteContentManifest` 只寫緊湊一行 | 加 `CatalogLayout`（`Compact` 預設、`Lines`）：兩格縮排、一個項目一行、結尾換行；和 `assets/*/asset_catalog.json`、`content.json` 逐位元組相同 |
+
+做法的選擇（主會話給了兩個方向，照源碼判）：**擴充 `Json::Layout`**，不在 `WriteCatalog` 裡用緊湊 Writer 寫好每個條目再拼接。理由：出貨檔的條目是 `{"id": "a", "type": "t", "path": "p"}`（逗號、冒號後有空格），`settings` 也是 `{"meshes": false, "textures": false}`；緊湊 Writer 不加空格，拼接做不出相同的位元組，得另寫一套空格處理（又是自寫的 JSON 文字處理）。`lines` 是 Writer 已有排版的一般化（預設不限＝原行為），形取自 ron 的 `PrettyConfig::depth_limit`（未查證行號，本機無原始碼）。
+
+`WriteContentManifest` 一起加：同一組 API 成對；AssetBuilder 現在不寫 `content.json`，但 `content.json` 的 `Lines` 也釘住了出貨檔的位元組（「catalogs 寫在鍵那一行」用 `lines = 1`）。
+
+偏差與限制：
+- 手排的 catalog（CRLF、tab、別的空白）第一次登記會整份改成 `Lines`；沒有登記變動時不寫，檔不動。
+- catalog 頂層的保留成員若是物件或陣列，和 `assets` 同層，會一個元素一行（Writer 的 `lines` 以層為單位）；出貨檔沒有這種成員。
+- 保留成員與 `settings` 的內部排版照 `Lines` 重寫（值不變）。
+
+測試：
+- json `WriteTests.cpp`「lines keeps the containers…」：0／1／2／3 層、`indent = 0`、經 `WriteValue`。
+- asset `CatalogTests.cpp`：「the Lines layout…」（固定文字往返、加一筆只多一行、空 catalog、`content.json`），「every valid example written in the Lines layout…」（範例集）。
+- AssetBuilder `RegistrationTests.cpp`：改成資料＋`Lines` 文字；「The repository's content roots write back byte for byte」走訪 `assets/*/`（不寫死遊戲名，比對前去掉 `\r`，因 Windows checkout）。`ImportTests.cpp`「a registration the catalog already has leaves the catalog's file as it is」。
+
+突變：json 改 `jw-layout-level-off`、`jw-layout-empty-container-broken` 的 `find`，加 `jw-layout-lines-ignored`、`-inline-no-space`、`-lines-close-off`；asset 加 `as-write-lines-no-newline`、`-entry-level`、`-manifest-level`；AssetBuilder 撤 `tools-ab-catalog-reformat`、`-update-drops-fields`、`-crlf-ignored`（守的是文字編輯），加 `tools-ab-catalog-compact`、`-unchanged-catalog-rewritten`。

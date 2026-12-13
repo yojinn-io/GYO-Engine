@@ -36,18 +36,6 @@ std::span<const std::byte> AsBytes(const std::string_view text) noexcept {
     return std::as_bytes(std::span(text.data(), text.size()));
 }
 
-Result<std::string> ReadCatalogText(const std::string& root, const Asset::Content& content, const std::size_t index) {
-    const std::string path = Asset::JoinContentRoot(root, content.manifest.catalogs[index]);
-    auto bytes = ReadFile(path);
-    if (!bytes) return Base::Err(std::move(bytes).error());
-    std::string text(AsText(*bytes));
-    auto catalog = Asset::ParseCatalog(text);
-    if (!catalog || *catalog != content.catalogs[index]) {
-        return Base::Err(Error::Make(ErrorCode::InvalidCatalog, "the catalog changed while it was read", path));
-    }
-    return text;
-}
-
 Result<KeptFiles> KeptFiles::Of(const std::string& root, const Asset::Content& content,
                                 const std::span<const std::string> contentPaths) {
     KeptFiles files;

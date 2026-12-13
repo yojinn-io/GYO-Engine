@@ -1,8 +1,8 @@
 # 合併前核准：AssetBuilder AB-core（`v8-arch-gyo2-asset-builder`）
 
-更新：2026-12-13。**狀態：等使用者定 P7（第 4 節）；之後再交合併前核准（目前程式 HEAD `d6abd6e54`：L1 三平台過、Linux 完整重跑 63／63）。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#508](https://github.com/yojinn-io/GYO-Engine/pull/508)（開向 `gyo2`）。宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准）＋修訂 2（第 15 節）＋修訂 3（第 16 節）＋修訂 4（第 17 節）。架構頁：[asset-builder.zh-Hant.md](asset-builder.zh-Hant.md)。dev_log：[2026_12_12_gyo2_asset_builder.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md)。
+更新：2026-12-13。**狀態：P7 已定 A，修訂 5（第 7 節）實作中；L1 與 Linux 相關突變跑完後交合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#508](https://github.com/yojinn-io/GYO-Engine/pull/508)（開向 `gyo2`）。宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准）＋修訂 2（第 15 節）＋修訂 3（第 16 節）＋修訂 4（第 17 節）。架構頁：[asset-builder.zh-Hant.md](asset-builder.zh-Hant.md)。dev_log：[2026_12_12_gyo2_asset_builder.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md)。
 
-要你看的有六件。
+要你看的有七件。
 
 ## 1. Design Invariants 與 Replacement Criteria 的最終文字（架構頁第 3、6 節）
 
@@ -57,7 +57,8 @@
 | 項 | 內容 | 不改的理由 |
 |---|---|---|
 | P2-A | 遊戲規則做成資料（遊戲出一份規則檔，工具與遊戲都讀），取代對齊測試 | 推翻 Q-AB-1／AB-DI2（你選的 A）。RC-AB4 是它的觸發條件 |
-| P7、P9 的一部分 | `Registration` 的手寫 JSON 掃描換成 Engine json 的編輯 API；`Writer` 公開「照原文寫數字」 | ~~要改 Engine 的 json，不是這張卡~~ **P7 撤回此理由**（主會話 12-13：和 `-1213-tools-paths-engine-only`「Engine 有就用」衝突），**待使用者定**。保留原文排版的出處是 #428 Q4＝A（HANDOFF `v8-arch-gyo2-tools-port-q4-insert-line`，理由「不動 Engine」）；Engine 的 asset 已有 `WriteCatalog`。查證與別家對照交主會話 |
+| P7 | `Registration` 的手寫 JSON 文字掃描 | **已定 A**（使用者 12-13「照建議，選A」，HANDOFF `v8-arch-gyo2-1213-508-catalog-write-a`；推翻 #428 Q4＝A）：Engine 的 `WriteCatalog` 加排版、工具整份寫回，見第 7 節 |
+| P9 的一部分 | `Writer` 公開「照原文寫數字」 | 要改 Engine 的 json；AssetBuilder 現在不需要（產物的數字經 `WriteValue` 已照原文） |
 | P8 | audio_editor 與 AssetBuilder 的 CLI 骨架、檔案存取共用 | 跨工具的 shell 模組，另一張卡 |
 | P1 的一部分 | 非 JSON 的來源、二進位輸出 | 宣告範圍外；AB-bake 時再看 |
 | N11 | build 之間的依賴（一筆的來源引用另一筆的輸出要跑兩次） | AB-core 不會發生；AB-items 的子宣告判 |
@@ -68,10 +69,10 @@
 
 `tests/common/mutation/README.md` 第 8 點的門檻：改的 Design Invariants 條數 × 5＝6 × 5＝30。
 
-- `tests/asset_builder/mutations.json` 35 個：從 audio_editor 搬來 11 個（判定不變），新增 25 個、撤 1 個。新增的是第 1～7 步 19 個、審查後 3 個（`source-not-kept`、`no-groups-refused`、`sound-settings-outside`）、修訂 3 的 1 個（`preview-mesh-unresolved`）、修訂 4 的 2 個（`clip-listed-twice`、`clip-listed-by-spelling`）；撤的是修訂 3 的 `document-path-form`。新增 25 個在門檻 30 內。
+- `tests/asset_builder/mutations.json` 34 個：從 audio_editor 搬來 11 個（判定不變；其中 3 個守文字編輯，修訂 5 撤），新增 27 個、撤 1 個。新增的是第 1～7 步 19 個、審查後 3 個（`source-not-kept`、`no-groups-refused`、`sound-settings-outside`）、修訂 3 的 1 個（`preview-mesh-unresolved`）、修訂 4 的 2 個（`clip-listed-twice`、`clip-listed-by-spelling`）、修訂 5 的 2 個（`catalog-compact`、`unchanged-catalog-rewritten`）；撤的是修訂 3 的 `document-path-form`。新增 27 個在門檻 30 內。修訂 5 另在 Engine 的目錄加 json 3 個、asset 3 個（第 7 節）。
 - `tests/audio_editor/mutations.json` 38 個：審查後撤 1 個（`audio-editor-failure-writes-status`：`Editor` 沒有訊息了），加 1 個（`export-path-kept-on-failure`）。
 - 第 8 步的本機結果：全量重跑 asset_builder 30／33、audio_editor 38／38；沒殺的三個是目錄的寫法（期待的斷言、`replace` 跟著改名、案例名的逗號），改後 3／3 killed。判定都沒動（dev_log〈突變（第 8 步）〉）。
-- ~~Linux 完整重跑（D184，`plan --scope changed-files`，`a248cf5c3`）：61 條（asset_builder 33、audio_editor 27、r0b3 1），VALID，61／61 killed。~~ **已被修訂 3、修訂 5 取代，不當合併的依據。** 最後的 HEAD `d6abd6e54` 再跑一次（主會話排主機，和 #483 並行）：63 條（asset_builder 35、audio_editor 27、r0b3 1），**VALID，63／63 killed**。
+- ~~Linux 完整重跑（D184，`plan --scope changed-files`，`a248cf5c3`）：61 條（asset_builder 33、audio_editor 27、r0b3 1），VALID，61／61 killed。~~ **已被修訂 3、修訂 5 取代，不當合併的依據。** ~~最後的 HEAD `d6abd6e54` 再跑一次（主會話排主機，和 #483 並行）：63 條（asset_builder 35、audio_editor 27、r0b3 1），VALID，63／63 killed。~~ **已被修訂 5 取代**；修訂 5 之後的 Linux 相關突變見第 7 節。
 - 修訂 3（第 2 節）之後，本機重跑相關的 15 個（`find` 在 `ModelEvents.cpp`、`Converter.cpp`、`ContentAccess.cpp`，含新的 `tools-ab-preview-mesh-unresolved`）：15／15 killed（`mutations-round5-content-path.log`）；修訂 4 的見第 6 節。合併的依據是上面那條最後的 HEAD 的 Linux 完整重跑。
 
 ## 6. 修訂 4：對齊 T3 修訂 5（宣告第 17 節）
@@ -81,6 +82,26 @@ T3 修訂 5 已核准（HANDOFF `v8-arch-gyo2-1213-t3-rev5-e1-e2`，gyo2 `c938a6
 - 改了：`clips[]` 的 `(model, clip)` 不重複，原本在 `ReadDocument` 比 `model` 寫出的字串（`ModelEvents.cpp:206-207`）；現在移到 `Convert`，`model` 經 `ConvertInput::Path` 解析後再比，`clip` 照舊比字串。重複仍是 `InvalidDocument`。
 - 測試：`AB-5` 加「同一個模型換一種寫法（`./../../models/bar.fbx`）、同一個 clip」。這個子案例靠 `ContentPath` 現在收 `./`；T3 卡若改成拒絕，要換一種仍收的寫法（宣告第 17 節）。
 - 突變：加 `tools-ab-clip-listed-twice`、`tools-ab-clip-listed-by-spelling`（這條原本沒有突變守）。本機重跑 `ModelEvents.cpp` 上的 12 個（含新的 2 個）：12／12 killed（`mutations-round6-rev5.log`）。
+
+## 7. 修訂 5：catalog 由 Engine 寫（P7＝A，宣告第 18 節）
+
+使用者選 A（HANDOFF `v8-arch-gyo2-1213-508-catalog-write-a`）。
+
+- **Engine json**：`Json::Layout` 加 `lines`（預設不限＝原行為）：第 `lines` 層以下的容器寫在同一行，`", "`、`": "`。
+- **Engine asset**：`WriteCatalog`／`WriteContentManifest` 加 `CatalogLayout`（`Compact` 預設、`Lines`）。`Lines`＝兩格縮排、一個項目一行、`content.json` 的 `catalogs` 在鍵那一行、結尾換行；成員順序 `id`、`type`、`path`、`format`、`settings`、保留成員。repo 的 `assets/*/asset_catalog.json` 與 `content.json` 讀進來寫回逐位元組相同（測試釘住）。
+- **AssetBuilder**：刪掉 `EditCatalogText` 與 `ReadCatalogText`（`Registration.cpp` 377 → 119 行）；`PlannedCatalog` 算出改後的資料，沒變不寫，有變 `WriteCatalog(…, Lines)` 整份寫回。
+
+**做法的選擇（要你看）**：擴充 `Json::Layout`，不在 `WriteCatalog` 裡用緊湊 Writer 寫條目再拼。出貨檔的條目逗號、冒號後有空格（`{"id": "a", "type": "t", "path": "p"}`、`"settings": {"meshes": false, "textures": false}`），緊湊 Writer 不加空格，拼接要另寫空格處理（又一份自寫的 JSON 文字處理）。`lines` 的形取自 ron `PrettyConfig::depth_limit`（Bevy `.meta` 用的序列化器；本機無原始碼，未查證行號）。`WriteContentManifest` 一起加：API 成對，且釘住出貨 `content.json` 的位元組。
+
+**偏差（要你看）**：
+1. 手排的 catalog（CRLF、tab、別的空白）第一次登記會整份改成 `Lines`；沒有登記變動時檔不動。
+2. catalog 頂層的保留成員若是物件或陣列，和 `assets` 同層，會一個元素一行（`lines` 以層為單位）；出貨檔沒有這種成員，往返仍逐位元組相同。
+3. 保留成員與 `settings` 的內部空白照 `Lines` 重寫（值不變）。
+
+驗證：
+- 本機 macOS arm64 全量 `--preset test`（遊戲 AUTO、工具 AUTO、Plugin 全部，即 L1 的設定）：`ctest -L "cpu|shader"` **328／328**（含 `gyo_asset_builder.alignment`、`asset.catalog`、`gyo_json_tests`）。
+- 本機相關突變（`find` 在 `json/src/Writer.cpp`、`asset/src/Catalog.cpp`、`tools/asset_builder/src/`）：json 55、asset 19、AssetBuilder 34，**108／108 killed**。其中 `jw-layout-inline-no-space` 第一次是 wrong_failure（`expect` 指 `lines = 2` 的斷言，但那一案行內物件只有一個成員、沒有逗號），`expect` 改指 `lines = 1` 後 killed；判定沒動。
+- L1、Linux 相關突變：（待補）
 
 ## 不需要你核准、事後報告的
 

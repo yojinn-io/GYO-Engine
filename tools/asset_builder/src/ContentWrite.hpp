@@ -10,8 +10,9 @@
 #include <string>
 #include <vector>
 
-// How import and build change a content root: the registrations planned as catalog text edits over what was read, then
-// the files and the catalogs written, then everything read again.
+// How import and build change a content root: the registrations planned over the catalogs as read, each catalog that
+// changes written whole by asset (WriteCatalog, the Lines layout), then the files and the catalogs written, then
+// everything read again.
 namespace asset_builder::detail {
 
 struct CatalogEdit final {
@@ -25,10 +26,11 @@ struct CatalogPlan final {
     GYO::Engine::Asset::Content planned;         // the content as it must read after the edits
 };
 
-// Every request planned against content (PlanRegistration), then each catalog's text, as read from the root, edited
-// for the requests that go to it (EditCatalogText); the requests may go to more than one catalog. Their errors, and
-// ReadCatalogText's.
-[[nodiscard]] Result<CatalogPlan> PlanCatalogEdits(const std::string& root, const GYO::Engine::Asset::Content& content,
+// Every request planned against content (PlanRegistration), then each catalog the requests change (PlannedCatalog)
+// written whole in asset's Lines layout; a catalog they leave as it is has no edit, and its file is not rewritten.
+// The requests may go to more than one catalog. PlanRegistration's errors; InvalidCatalog when asset does not write
+// the planned catalog.
+[[nodiscard]] Result<CatalogPlan> PlanCatalogEdits(const GYO::Engine::Asset::Content& content,
                                                    std::span<const RegistrationRequest> requests);
 
 struct FileWrite final {
