@@ -102,3 +102,9 @@ Owner：「任務卡」Kernel SystemParam 打包（GYO2 重建主會話 `local_c
 - 和主會話條件不一樣的地方：seed 容器由工具以 `docker run --rm` 建立，沒有名稱、有網路（要 clone），跑完即刪。`clean` 後以 label 查過容器與 volume 都已刪除。
 - 規則對照：前一張卡（picking P3 的 dev_log）記過「`start` 照主機大小分配資源」；這次先讀 `start` 的分配程式（`docker info` 的 NCPU／MemTotal）再用替身限制，分配結果在跑之前用 `docker inspect` 確認過。
 
+## 合併前跟上 gyo2（使用者已說「合併」，#498、#509 先合進 gyo2）
+
+- `git merge origin/gyo2`（`c69e0ee4f`）：兩處衝突。`tests/common/kernel/CMakeLists.txt` 兩邊各加一個測試檔，兩個都留（`ParamPackTests.cpp`、`NetResultTests.cpp`）。`kernel/scripts/mutations.json` 用三方比對合併：description 兩邊都只在結尾加一段，依序接上；突變清單以 gyo2 為主（#498 新增、改寫、併掉 7 條），再放入本卡的 16 條 `pk-` 與 2 條改過的既有突變（兩邊沒有改同一條）。合併後 783 條，`find` 在合併後的樹上全部唯一；`find` 落在本卡改過的檔上的仍是那 27 條，#498 沒有帶進新的。
+- 本機 `test` preset：`ctest -L "cpu|shader"` 325／325 通過。
+- 本機突變（那 27 條，core 建置）：27／27 killed。
+
