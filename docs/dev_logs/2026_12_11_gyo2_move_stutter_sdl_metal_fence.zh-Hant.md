@@ -81,6 +81,28 @@ Owner：「任務卡」移動後卡頓（主會話 2026-12-11 開，`v8-arch-gyo
 - 新增 `sdl_window: a request SDL refuses is counted and told, and tried again the next frame`（純粹 Code Review 1）：dummy 上 `resizable` 被拒，計數加 1、留下 SDL 的訊息，下一幀再送一次（AppliedRequests 不更新，照 Bevy 的 CachedWindow）。新增突變 `sw-request-refused-not-counted`，killed。
 - 突變（D184，只跑相關的）：`window_input_mutations.json` 的 `sw-ime-units-as-bytes`、`sw-ime-selection-as-length`（find 跟著改）、`sw-ime-length-not-given`、`sw-ime-codepoint-as-byte`（新增），以及被改動的測試殺掉的 `sw-text-input-ignored`，**5/5 killed**。拿掉 `sw-ime-utf16-single`、`sw-ime-windows-codepoints`：它們突變的程式已經不存在。
 
+### 合併前完整重跑（D184，範圍 A）
+
+- 2026-12-13，head `fd0b9265d`（已合入 gyo2 `046638f16`），base `046638f16`，scope changed-files，選出 148 條，和合併前 `fa4c2d91d` 的 plan 一樣。
+- 在 Linux 主機上跑，全部經 `docker --context gyo-linux`：沒有 bind mount、沒有 `--device`，只用 named volume。用 gyo2 的 `container_run.py`（#514，分段加 `--init`、每次 run_mutations 包 xvfb-run），不另外包裝。
+  - 上限：seed 4 CPU／8 GiB，3 段，每段 2 CPU／4 GiB，`wait --timeout-hours 4.5`。
+  - 時間：seed 約 27 分鐘，3 段約 11 分鐘。
+  - 環境：Lavapipe（Mesa 25.2.8，與 L1 相同）。
+- 結果（`build/evidence/pr488-full-fd0b9265d/summary.txt`）：工具判定 NOT VALID，原因有下面三個，三個都不是本線的程式造成的。
+  - **GPU 126 條：125 killed，1 survived（`sdlg-ml-not-wired`）**。
+    - 這條在 Linux 上是等價突變：`MetalLayerNone.cpp` 的 `KeepComposited` 回 `NotApplicable`，和 `GPUDevice.cpp` 裡 `compositing` 的預設值一樣，拿掉那一行，行為不變。
+    - 它只在 macOS 殺得掉，但目錄沒有標 `platforms`。這條來自 client-flicker 線（`a685ec820`），因為本線改了 `GPUDevice.cpp`，才落進範圍 A。
+    - 沒有跑 classify：等價的根據在程式碼上已經確定，不再佔主機建 base。
+  - **視窗 20 條：3 段的基準都失敗（exit 2）**。
+    - 原因：工具的 `segment` 對每個 runner 都設 `SDL_VIDEODRIVER=x11`（`gpu_environment`），蓋掉了測試用 hint 選的 dummy driver。L1 跑這些測試時，標的是 cpu，ctest 設的是 dummy。
+    - 同一個 volume 上的對照（`videodriver-probe.txt`）：x11 時 `SetWindowMode makes*` 與 `a request SDL refuses*` 失敗，dummy 時都通過。
+    - 在 L1 的環境下（不設 `SDL_VIDEODRIVER`，用測試自己的 dummy hint）、xvfb 下，同一 head、同一 build tree 重跑：**20/20 killed**（`window-rerun-xvfb.log`）。
+    - 排除過的假設：Xvfb 連續起停（`xvfb-sequence-probe.txt`）、CPU 不足（`starvation-probe.txt`，0.1 CPU 也通過）、前一個 runner 的影響（`short-sequence-probe.txt`）。
+    - 用同樣的 volume 重播 3 段，可以重現基準失敗（`segment-rerun-same-volumes.txt`）。
+  - **`sdl_mutations.json` 在兩段 0/0**：那兩段分到的只有 Linux 上跳過的 d3d12 兩條，工具把這種情況當成「沒跑」。
+- 合起來：Linux 上能跑的 146 條，145 killed，1 條是 Linux 上的等價突變；另外 2 條 `d3d12-point-fallback-*` 只能在 Windows 跑。
+- 合併前（12-11）在 `fa4c2d91d` 先跑過一次 148 條，126 條 GPU 突變因為分段容器沒有 Xvfb 而基準失敗。用一次性包裝加 xvfb-run 重跑時，xvfb-run 當 PID 1 卡了 23 小時，跑出 0 條（`build/evidence/pr488-gpu-fa4c2d91d/hang-diagnosis/`）。這兩件後來都由 #514 修好。
+
 ### 改判定的檢證
 
 1. `sdl_window: the input method's positions become bytes of the composition`
@@ -129,6 +151,9 @@ Owner：「任務卡」移動後卡頓（主會話 2026-12-11 開，`v8-arch-gyo
 
 ## 不屬於本線（列後續）
 
-1. **D3D12 可能有同樣的洞**：3.4.22 與上游 main 的 D3D12 後端還是 3.4.0 的結構。`SubmitAndAcquireFence` 把 fence 的唯一參照交給呼叫端，放回池子後，下一次 submit 會設回 UNSIGNALED。Vulkan 的 command buffer 自己持有參照，不受影響。`sdl_gpu.fence_reuse` 不開視窗，Windows 的 L1（WARP）會跑到它。這點只讀過原始碼，還沒在實機上跑過。如果 L1 失敗，就停下回報。
+1. **D3D12 有沒有同樣的洞：沒有證實**。從原始碼讀起來，3.4.22 與上游 main 的 D3D12 後端還是 3.4.0 的結構：`SubmitAndAcquireFence` 把 fence 的唯一參照交給呼叫端，放回池子後，下一次 submit 會設回 UNSIGNALED。但 `sdl_gpu.fence_reuse` 在 Windows 的 L1（WARP）上通過，實際跑起來看不到這個洞。Vulkan 的 command buffer 自己持有參照，不受影響。
 2. `D3d12UploadReach` 在 3.4.22 上可能可以拿掉（要在 Windows 上驗）。
 3. macOS 的 L1 不跑 gpu 測試，Metal 上的回歸只有本機測得到。
+4. `container_run.py` 的 `segment` 對所有 runner 都設 GPU 的環境，其中 `SDL_VIDEODRIVER=x11` 會讓 cpu 標籤的視窗測試基準失敗（見〈合併前完整重跑〉）。應該只把 GPU 的環境給 gpu 的測試，或者不設 `SDL_VIDEODRIVER`。交給工具線。
+5. `sdl_mutations.json` 的 `sdlg-ml-not-wired` 缺 `platforms: ["darwin"]`，在 Linux 和 Windows 上都是等價突變。交給 client-flicker 線或工具線。
+6. `container_run.py` 把「分到的突變全部是跳過的」那一段判成 0/0 無效。交給工具線。
