@@ -1,6 +1,6 @@
 # 合併前核准：AssetBuilder AB-core（`v8-arch-gyo2-asset-builder`）
 
-更新：2026-12-13。**狀態：P7 已定 A，修訂 5（第 7 節）實作中；L1 與 Linux 相關突變跑完後交合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#508](https://github.com/yojinn-io/GYO-Engine/pull/508)（開向 `gyo2`）。宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准）＋修訂 2（第 15 節）＋修訂 3（第 16 節）＋修訂 4（第 17 節）。架構頁：[asset-builder.zh-Hant.md](asset-builder.zh-Hant.md)。dev_log：[2026_12_12_gyo2_asset_builder.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md)。
+更新：2026-12-13。**狀態：等使用者合併前核准（P7＝A 的修訂 5 已完成：L1 三平台過、Linux 相關突變 137／137）。合併要使用者另外說「合併」。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#508](https://github.com/yojinn-io/GYO-Engine/pull/508)（開向 `gyo2`）。宣告：[asset-builder-declaration.zh-Hant.md](asset-builder-declaration.zh-Hant.md) 修訂 1（2026-12-12 動工前核准）＋修訂 2（第 15 節）＋修訂 3（第 16 節）＋修訂 4（第 17 節）。架構頁：[asset-builder.zh-Hant.md](asset-builder.zh-Hant.md)。dev_log：[2026_12_12_gyo2_asset_builder.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md)。
 
 要你看的有七件。
 
@@ -101,7 +101,8 @@ T3 修訂 5 已核准（HANDOFF `v8-arch-gyo2-1213-t3-rev5-e1-e2`，gyo2 `c938a6
 驗證：
 - 本機 macOS arm64 全量 `--preset test`（遊戲 AUTO、工具 AUTO、Plugin 全部，即 L1 的設定）：`ctest -L "cpu|shader"` **328／328**（含 `gyo_asset_builder.alignment`、`asset.catalog`、`gyo_json_tests`）。
 - 本機相關突變（`find` 在 `json/src/Writer.cpp`、`asset/src/Catalog.cpp`、`tools/asset_builder/src/`）：json 55、asset 19、AssetBuilder 34，**108／108 killed**。其中 `jw-layout-inline-no-space` 第一次是 wrong_failure（`expect` 指 `lines = 2` 的斷言，但那一案行內物件只有一個成員、沒有逗號），`expect` 改指 `lines = 1` 後 killed；判定沒動。
-- L1、Linux 相關突變：（待補）
+- L1 三平台：`4751678f6` 全過（run 49060530794）；之後只改突變目錄（`9fd7d797d`）與文件。
+- Linux 相關突變（D184，`plan --scope changed-files`，`e301ee4cc..4751678f6`，主會話排主機；包裝程式 `limited_container_run_8x16.py` 讓 `docker info` 回 8 CPU／16 GiB，3 段各 2 CPU／4 GiB、`--network none`，seed 6 個 job）：137 條（asset_builder 34、audio_editor 27、asset 19、json 56、r0b3 1），`collect` 判 VALID，**127 killed、survived 0、build_failed 10**。10 條都是 json 的 `jw-oom-escapes*`：`replace` 用 `std::logic_error`，`Writer.cpp` 的 include 在 libstdc++（g++-14）看不到它（clang／libc++ 經 `<string>` 看得到，本機一直 killed；json 的完整突變過去只在本機跑過）。改用 `<new>` 的 `std::bad_array_new_length`（同樣接不到 `bad_alloc`，判定不變；同樣寫法的 `js-` 2 條一起改，`9fd7d797d`），本機 12／12、Linux 在同一個段的 volume 重跑 10／10 killed（`rerun-oom-linux.log`）。合計 **137／137 killed**。跑完 `clean`，無殘留。
 
 ## 不需要你核准、事後報告的
 

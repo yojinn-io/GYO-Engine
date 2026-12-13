@@ -182,5 +182,6 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - 突變：json 改 2 個的 `find`、加 3 個；asset 加 3 個；AssetBuilder 撤 3 個（守文字編輯）、加 2 個。本機相關 108 個：json 55（第一次 54，`jw-layout-inline-no-space` 的 `expect` 指錯斷言，改後 killed）、asset 19、AssetBuilder 34，全部 killed（`mutations-round7-p7-*.log`）。
 - 本機全量 `cmake --preset test`、`ctest --preset test`（`cpu|shader`）：328／328（`p7/ctest.log`）。
 - `d6abd6e54` 的 Linux 完整重跑 63／63 被修訂 5 取代。
-- L1、Linux 相關突變：（待補）
+- L1 第五次（`4751678f6`，[run 49060530794](https://github.com/yojinn-io/GYO-Engine/actions/runs/49060530794)）：三平台全過。
+- Linux 相關突變（D184，`plan --scope changed-files`，`e301ee4cc..4751678f6`，主會話排主機；包裝程式 `limited_container_run_8x16.py` 讓 `docker info` 回 8 CPU／16 GiB，3 段各 2 CPU／4 GiB、`--network none`，seed 6 個 job）：137 條（asset_builder 34、audio_editor 27、asset 19、json 56、r0b3 1），`collect` 判 VALID，**127 killed、survived 0、build_failed 10**。10 條都是 json 的 `jw-oom-escapes*`：`replace` 用 `std::logic_error`，`Writer.cpp` 的 include 在 libstdc++（g++-14）看不到它（clang／libc++ 經 `<string>` 看得到，本機一直 killed；json 的完整突變過去只在本機跑過）。改用 `<new>` 的 `std::bad_array_new_length`（同樣接不到 `bad_alloc`，判定不變；同樣寫法的 `js-` 2 條一起改，`9fd7d797d`），本機 12／12、Linux 在同一個段的 volume 重跑 10／10 killed（`rerun-oom-linux.log`）。合計 **137／137 killed**。跑完 `clean`，無殘留。 和主會話條件的差：主會話說 seed 用 4 個 job，`container_run` 的 seed 平行度固定是「CPU − 2」，回 8 CPU 就是 6，已照實回報。重跑那 10 條時用 `docker run` 掛 `gyo-mut-asset-builder-1` 的 volume（容器 `gyo-mut-asset-builder-oom`、`--network none`、2 CPU／4 GiB），只把修好的目錄送進去，跑完還原；不是 `container_run` 的流程。
 
