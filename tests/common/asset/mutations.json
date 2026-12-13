@@ -309,6 +309,48 @@
    "expect": "content\\.json\\ does\\ not\\ read\\ back\\ equal"
   },
   {
+   "id": "as-write-lines-no-newline",
+   "what": "AS-12 written layout: a catalog written in the Lines layout does not end with a new line, so a file kept in a repository changes on every write",
+   "guards": [
+    "asset AS-12",
+    "HANDOFF v8-arch-gyo2-1213-508-catalog-write-a"
+   ],
+   "file": "engine/modules/asset/src/Catalog.cpp",
+   "find": "    if (layout == CatalogLayout::Lines) text += '\\n';\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "catalog: the Lines layout*",
+   "expect": "CHECK\\( \\*written == kCatalog \\)"
+  },
+  {
+   "id": "as-write-lines-entry-level",
+   "what": "AS-12 written layout: a catalog's entries are broken over lines instead of one entry per line",
+   "guards": [
+    "asset AS-12",
+    "HANDOFF v8-arch-gyo2-1213-508-catalog-write-a"
+   ],
+   "file": "engine/modules/asset/src/Catalog.cpp",
+   "find": "    Json::Writer writer(text, WriterLayout(layout, 2));",
+   "replace": "    Json::Writer writer(text, WriterLayout(layout, 3));",
+   "target": "gyo_asset_tests",
+   "cases": "catalog: the Lines layout*",
+   "expect": "CHECK\\( \\*written == kCatalog \\)"
+  },
+  {
+   "id": "as-write-lines-manifest-level",
+   "what": "AS-12 written layout: content.json's catalogs are written one per line instead of on the line of their key",
+   "guards": [
+    "asset AS-12",
+    "HANDOFF v8-arch-gyo2-1213-508-catalog-write-a"
+   ],
+   "file": "engine/modules/asset/src/Catalog.cpp",
+   "find": "    Json::Writer writer(text, WriterLayout(layout, 1));",
+   "replace": "    Json::Writer writer(text, WriterLayout(layout, 2));",
+   "target": "gyo_asset_tests",
+   "cases": "catalog: the Lines layout*",
+   "expect": "CHECK\\( \\*manifestText == kManifest \\)"
+  },
+  {
    "id": "as-write-validates",
    "what": "5.3 (2): writing does not check the rules reading checks",
    "guards": [
