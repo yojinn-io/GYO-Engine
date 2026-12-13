@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Declared mutants of v8-engine-io-user-files (docs/architecture/io.md, \"User files\"). Run with docs/architecture/plans/time-threads-trace/scripts/run_mutations.py --catalog docs/architecture/plans/framework-rework/scripts/io_user_files_mutations.json --build-dir <a tree with BUILD_TESTING=ON>. io-within-case runs on Windows only (SamePathComponent ignores case there); io-within-lexical-dot-dot on macOS and Linux only (on Windows MakeAbsolute already removes '..' as written, as the OS does). The explicit regular-file check in ProbeFileStamp has no mutant: engine/os refuses the same paths with the same code and message when opening, so only the side effects of opening (a pipe, a device) tell them apart. A mutant is killed only when its check fails with the expected message.",
+  "description": "Declared mutants of v8-engine-io-user-files (docs/architecture/io.md, \"User files\"). Run with docs/architecture/plans/time-threads-trace/scripts/run_mutations.py --catalog docs/architecture/plans/framework-rework/scripts/io_user_files_mutations.json --build-dir <a tree with BUILD_TESTING=ON>. io-within-case, io-relative-bytes and io-relative-any-root run on Windows only (SamePathComponent ignores case there); io-within-lexical-dot-dot on macOS and Linux only (on Windows MakeAbsolute already removes '..' as written, as the OS does). The explicit regular-file check in ProbeFileStamp has no mutant: engine/os refuses the same paths with the same code and message when opening, so only the side effects of opening (a pipe, a device) tell them apart. A mutant is killed only when its check fails with the expected message.",
   "mutants": [
     {
       "id": "io-within-any-name",
@@ -157,6 +157,149 @@
       "replace": "            if (false) {",
       "target": "gyo_io_tests",
       "cases": "*ProbeFileStamp*,*WriteFileAtomically*,*IsNativePathWithin*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-relative-one-up-short",
+      "what": "One '..' fewer than the names the directory does not share",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        for (std::size_t up = shared; up < from.size(); ++up)",
+      "replace": "        for (std::size_t up = shared + 1; up < from.size(); ++up)",
+      "target": "gyo_io_tests",
+      "cases": "*RelativeNativePath*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-relative-skips-last",
+      "what": "The last name of the shorter path is never compared",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        while (shared < to.size() && shared < from.size() && SameComponent(to[shared], from[shared])) ++shared;",
+      "replace": "        while (shared + 1 < to.size() && shared + 1 < from.size() && SameComponent(to[shared], from[shared])) ++shared;",
+      "target": "gyo_io_tests",
+      "cases": "*RelativeNativePath*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-relative-bytes",
+      "what": "Names are compared byte for byte instead of by the platform rule",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "SameComponent(to[shared], from[shared])) ++shared;",
+      "replace": "to[shared] == from[shared]) ++shared;",
+      "target": "gyo_io_tests",
+      "cases": "*RelativeNativePath*",
+      "expect": "is NOT correct",
+      "platforms": [
+        "win32"
+      ]
+    },
+    {
+      "id": "io-relative-any-root",
+      "what": "A path is given between different drives or shares",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        if (!SameRoot(target.value().root, base.value().root)) {",
+      "replace": "        if (false) {",
+      "target": "gyo_io_tests",
+      "cases": "*RelativeNativePath*",
+      "expect": "is NOT correct",
+      "platforms": [
+        "win32"
+      ]
+    },
+    {
+      "id": "io-relative-dots-kept",
+      "what": "'.' and '..' stay in the names",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        return Path::RemoveDotSegments(absolute.value(), aboveRoot);",
+      "replace": "        return std::move(absolute.value());",
+      "target": "gyo_io_tests",
+      "cases": "*RelativeNativePath*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-relative-same-empty",
+      "what": "The directory itself is an empty path instead of '.'",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        if (relative.empty()) relative = \".\";",
+      "replace": "        // removed",
+      "target": "gyo_io_tests",
+      "cases": "*RelativeNativePath*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-reference-drive-taken",
+      "what": "A reference starting with a drive (\"C:\") is read as relative",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "            return !((letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z'));",
+      "replace": "            return true;",
+      "target": "gyo_io_tests",
+      "cases": "*refuses what is not relative*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-reference-backslash-taken",
+      "what": "A reference with a '\\' (at its start or between names) is read",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "if (reference.starts_with('/') || reference.find('\\\\') != std::string_view::npos) return false;",
+      "replace": "if (reference.starts_with('/')) return false;",
+      "target": "gyo_io_tests",
+      "cases": "*refuses what is not relative*,*refuses what would not read back*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-reference-above-root-taken",
+      "what": "A reference whose '..' go above the root names the root instead",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        if (aboveRoot) return above();\n",
+      "replace": "",
+      "target": "gyo_io_tests",
+      "cases": "*above the file system's root*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-reference-share-left",
+      "what": "A reference's '..' leave a Windows share",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        if (!SameRoot(to.value().root, from.value().root)) return above();\n",
+      "replace": "",
+      "target": "gyo_io_tests",
+      "cases": "*above the file system's root*",
+      "expect": "is NOT correct",
+      "platforms": [
+        "win32"
+      ]
+    },
+    {
+      "id": "io-reference-folder-is-document",
+      "what": "The document itself is taken for its folder",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "std::string FolderOf(const std::string_view document) { return std::string(document) + \"/..\"; }",
+      "replace": "std::string FolderOf(const std::string_view document) { return std::string(document); }",
+      "target": "gyo_io_tests",
+      "cases": "*names a file from the document's folder*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-reference-to-unchecked",
+      "what": "A reference written that would not read back (a folder named \"C:\") is given",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        if (!ReadsAnywhere(reference.value())) {",
+      "replace": "        if (false) {",
+      "target": "gyo_io_tests",
+      "cases": "*refuses what would not read back*",
+      "expect": "is NOT correct",
+      "platforms": [
+        "darwin",
+        "linux"
+      ]
+    },
+    {
+      "id": "io-reference-inner-backslash-taken",
+      "what": "A reference with a '\\' between names is read (one that starts with '\\' still refused)",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "reference.find('\\\\') != std::string_view::npos) return false;",
+      "replace": "reference.starts_with('\\\\')) return false;",
+      "target": "gyo_io_tests",
+      "cases": "*refuses what is not relative*,*refuses what would not read back*",
       "expect": "is NOT correct"
     }
   ]

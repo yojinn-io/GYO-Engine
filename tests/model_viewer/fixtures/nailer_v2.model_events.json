@@ -1,0 +1,30 @@
+{
+  "schema": "gyo.model_events",
+  "version": 1,
+  "preview_mesh": "models/Nailer_FPS.fbx",
+  "clips": [
+    {
+      "model": "animations/Nailer_FPS_Reload.fbx",
+      "clip": "Armature|Reload",
+      "events": [
+        {
+          "seconds": 1.8870078722635908,
+          "event": "magazine_in"
+        }
+      ]
+    }
+  ],
+  "sounds": {
+    "magazine_in": {
+      "sound": "../../../audio/gun_reload.wav",
+      "sync_seconds": 0.33,
+      "gain": 0.8,
+      "group": "effects"
+    },
+    "shoot": {
+      "sound": "../../../audio/gun_shoot.wav",
+      "gain": 1.0,
+      "group": "effects"
+    }
+  }
+}

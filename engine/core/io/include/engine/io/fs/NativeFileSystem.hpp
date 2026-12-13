@@ -47,4 +47,33 @@ namespace GYO::Engine::IO::FS {
     /// false; a path that is not UTF-8, or that has a Win32 namespace prefix ("//?/", "//./"), is InvalidPath.
     IOResult<bool> IsNativePathWithin(std::string_view utf8Candidate, std::string_view utf8Root);
 
+    /// The path from baseDirectory to target, '/' separated: "../" for each name of baseDirectory that target does
+    /// not share, then target's other names as written ("." when target is baseDirectory). Both are made absolute
+    /// (OS::Files::MakeAbsolute) and their '.' and '..' removed as written (Path::RemoveDotSegments; '..' at a root
+    /// stays there); links are not resolved, so that Path::RemoveDotSegments(baseDirectory + "/" + result) names
+    /// target again. Names are compared with OS::Files::SamePathComponent; a Windows share ("//server/share") is part
+    /// of the root. Neither needs to exist. InvalidPath when there is no such path (different drives or shares), for
+    /// an empty path, a Win32 namespace prefix ("//?/", "//./"), or a path or name with no UTF-8 form.
+    IOResult<std::string> RelativeNativePath(std::string_view utf8Target, std::string_view utf8BaseDirectory);
+
+    /// The native path made absolute (OS::Files::MakeAbsolute) with its '.' and '..' removed as written
+    /// (Path::RemoveDotSegments; '..' at a root stays there), '/' separated. Links are not resolved and it need not
+    /// exist. InvalidPath for an empty path, a Win32 namespace prefix ("//?/", "//./"), or one the OS cannot make
+    /// absolute.
+    IOResult<std::string> AbsoluteNativePath(std::string_view utf8Path);
+
+    /// A document's references name files relative to its folder, '/' separated (glTF's URIs). The reference a
+    /// document at utf8Document writes for the file at utf8Target: the path from the document's folder
+    /// (RelativeNativePath), so that ResolveNativeReference(utf8Document, result) names AbsoluteNativePath(utf8Target)
+    /// again. InvalidPath as RelativeNativePath (different drives or shares), for an empty document, and when the
+    /// result would not read back as a reference on every platform (on POSIX: a folder named "C:", a name with '\').
+    IOResult<std::string> NativeReferenceTo(std::string_view utf8Target, std::string_view utf8Document);
+
+    /// The native path a reference in the document at utf8Document names: the document's folder joined with
+    /// reference, '.' and '..' removed as written (as AbsoluteNativePath). A reference names the same path on every
+    /// platform: empty, starting with '/' or a drive ("C:", "c:x"), or with a '\' anywhere (a separator on Windows, a
+    /// name's character elsewhere), it is InvalidPath on every platform; PathEscapesRoot when its '..' go
+    /// above the file system's root (a drive, a share, "/"). Whether it names a file, or content, is not judged.
+    IOResult<std::string> ResolveNativeReference(std::string_view utf8Document, std::string_view reference);
+
 } // namespace GYO::Engine::IO::FS
