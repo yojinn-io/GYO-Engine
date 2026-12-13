@@ -2,6 +2,7 @@
 
 #include "model_viewer/Files.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace model_viewer {
@@ -44,9 +45,10 @@ Result<void> CheckClipAgainstModel(const ClipEvents& clip, const Model::ModelDat
     return {};
 }
 
-Result<void> CheckAgainstModels(const ModelEvents& events, ModelCache& models) {
+Result<void> CheckAgainstModels(const ModelEvents& events, ModelCache& models, const std::vector<std::string>& unread) {
     for (std::size_t c = 0; c < events.clips.size(); ++c) {
         const ClipEvents& clip = events.clips[c];
+        if (std::find(unread.begin(), unread.end(), clip.model) != unread.end()) continue;
         const ModelCache::Entry entry = models.Get(clip.model);
         if (!entry.model) continue;
         if (auto checked = CheckClipAgainstModel(clip, *entry.model, "clips[" + std::to_string(c) + "]"); !checked) {

@@ -402,6 +402,13 @@ private:
             const std::string label = clip.name + "  " + Format("%.3f s", clip.duration) + "##" + std::to_string(c);
             if (ImGui::Selectable(label.c_str(), viewer_.ClipIndex() == c)) SelectClip(&clip);
         }
+        if (!viewer_.BrokenReferences().empty()) {
+            ImGui::Separator();
+            ImGui::TextColored(ImVec4(1.0F, 0.5F, 0.4F, 1.0F), "Broken references (choose the file again):");
+            for (const BrokenReference& broken : viewer_.BrokenReferences()) {
+                ImGui::TextWrapped("%s: %s (%s)", broken.where.c_str(), broken.reference.c_str(), broken.problem.c_str());
+            }
+        }
         if (!viewer_.MissingFiles().empty()) {
             ImGui::Separator();
             ImGui::TextColored(ImVec4(1.0F, 0.7F, 0.3F, 1.0F), "Files not found:");

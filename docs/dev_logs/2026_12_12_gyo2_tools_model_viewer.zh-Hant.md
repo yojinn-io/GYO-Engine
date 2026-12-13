@@ -305,6 +305,42 @@ L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux
 
 順帶記一件：doctest 的 `-tc` 以逗號分隔名字，名字含逗號的測試用 `-tc` 或突變的 `cases` 都選不到（第一次「重現」其實跑到別的案而通過）；新測試的名字不放逗號。
 
+## 修訂 7 的實作（路徑換算收進 Engine IO）
+
+宣告第 7.7 節修訂 7、第 5.0 節（使用者核准 A，「照建議」，HANDOFF `v8-arch-gyo2-1213-tools-path-helpers-engine-io`；主會話核對放行）。12-13 開工。
+
+- **Engine（`65c4e5fda`，先推給 #502）**：`NativeFileSystem.hpp` 加 `AbsoluteNativePath`、`NativeReferenceTo`、`ResolveNativeReference`。
+  - `Lexical` 改成建在 `AbsoluteNativePath` 上（空字串、命名空間前綴兩邊一起拒）。
+  - 文件的資料夾是 `<文件>/..`，只在這三個函式裡算。
+  - 引用的「絕對」：開頭 `/`、`\`、ASCII 字母＋`:`，每個平台一樣（`StartsAbsolute`）。
+  - 宣告之外多做的一件：讀時 `..` 不越過 Windows 共用（`RemoveDotSegments` 只把 `//` 當根，`//server/share/doc/../../x` 會變成 `//server/x`）；解析後的根要和文件的根相同（`SameRoot`），否則 `PathEscapesRoot`。這補上修訂 6 純淨審查第 2 點裡 UNC 的讀寫不對稱，不加公開介面。
+  - 測試 5 件；突變 6 條（`io-reference-*`），`io-relative-dots-kept` 的 `find` 跟著搬到 `AbsoluteNativePath`。本機 6/6 killed；`io-reference-share-left` 只在 Windows（`mutations-rev7-io.log`）。
+- **model_viewer**：
+  - `References`：路徑運算全換成 Engine 的三個函式；`AbsolutePath` 只剩錯誤型別的轉換。
+  - **壞的引用不擋開檔**：`ResolveReferences` 回 `ResolvedReferences{events, broken}`；讀不出的引用保留原文、記下位置與原因。`ReferencesTo(events, document, broken)` 對壞引用照原文寫回（以文字比）。
+  - `Viewer`：`BrokenReferences()`（文件還留著的那些）；壞引用不找檔、不載入模型、不試聽，`CheckAgainstModels` 加 `unread` 參數跳過它們；開檔時第一個 clip 的模型是壞引用就不顯示。作者重選那一欄後就不再是壞引用。
+  - `info` 列出壞引用；`roundtrip` 把壞引用照原文寫回，逐字比較照舊；`model.inspect` 加 `broken_references`；視窗在「Files not found」上面列「Broken references」。
+  - 測試：`ReferenceTests`（六種壞引用的寫法在每個平台都保留原文、另存他處時壞引用不變）、`EditingTests`〈A document with a broken reference opens …〉、`CliTests.cmake` 的 `info_broken`、`roundtrip_broken`。
+  - 突變：照新程式改寫 5 條的 `find`（`tools-model-absolute-reference-taken` 改成 `tools-model-broken-fails-document`），加 `tools-model-broken-rewritten`、`tools-model-broken-read`。改到的檔上的工具突變 14/14 killed（`mutations-rev7-tool.log`）。
+- **merge origin/gyo2**（`354a4ed1c`，含 #514，Linux 重跑要用 `start` 的資源參數）：沒有衝突，merge commit `56b24314c`。之後本機 `ctest -L "cpu|shader" -j 6` 300/303：`naming.guard`、`gyo_os_tests`、`os.wake_fallback` 在 60 秒逾時。單獨重跑 `naming.guard` 58 s 通過，另兩個仍逾時；當時機器負載平均 122～140（`uptime`，大部分是別的建置的 clang）。`gyo_os_tests -d` 直接跑：93 案全過，只有〈OS wake signal loses no signal sent while the waiter checks its flag〉用了 199 s（壓力測試，受負載影響），其他都在 0.2 s 以下。修訂 7 沒有動 OS 層；判定交 L1。
+
+## 修訂 7 的純淨審查
+
+`pure-code-reviewer`，Opus／high（Fable 全停；有 Engine 公開介面，算機制級），範圍 `3fcf2d205..07eeda017` 的 engine／tools／tests（不含 merge 進來的 gyo2）。8 項。主會話從 #502 讀程式也發現第 1 項，並裁定第 3 項的做法（C）。bug 都先寫失敗的測試再修：
+
+| # | 指出 | 處理 |
+|---|---|---|
+| 1 | 壞引用以字串認，和宿主路徑在同一欄：(A) 文件裡手寫的絕對路徑被判成壞引用，作者照提示重選同一個檔，得到的字串和原文一樣，仍被當成壞引用、存檔照原文寫回；(B) 另一欄的好引用解析後剛好等於某個壞引用的原文，也被當成壞引用 | 改（bug，主會話 #502 也發現）：壞引用按欄位記（`PathField`：preview mesh、(model, clip) 的模型、事件的聲音），不按文字；標記放進 `EventHistory` 的每個狀態，跟著 undo 走；作者設定過那一欄（`SetSound`、`SetPreviewMesh`；模型是 `OpenModel` 選了同一個檔 → `ChooseModel`）就清掉，新值和原文一樣也清。`IsBroken`（文字比對）拿掉。測試〈A broken reference chosen again as the same file …〉（含 undo／redo）、〈A broken model reference opened again …〉、〈A path another member resolves to is not broken …〉 |
+| 2 | 第一個 clip 的模型是壞引用時，上一份文件或 `OpenModel` 的模型留著，`AddEvent` 會把事件加到舊模型 | 改（bug）：不讀，`ModelPath()` 是原文、沒有模型與 clip（和「讀不進來」同一種狀態）。測試〈A document whose first model is a broken reference …〉 |
+| 3 | Windows 上引用中間的 `\` 不被當分隔：`..\..\..\x.wav` 逃過 `PathEscapesRoot`，同一個檔有兩種字串 | 改（主會話裁定 C）：引用裡任何位置有 `\`，所有平台都是 InvalidPath（壞引用，文件照開）；`NativeReferenceTo` 不寫出含 `\` 的引用（POSIX 上名字含 `\` 的檔 → InvalidPath）。理由：文件是跨平台資料，看平台換 `\` 會讓同一份文件在 Windows 與 Linux 指向不同的檔；寫入端只產生 `/`；glTF 的 uri（RFC 3986）、Godot 的 `res://` 也只用 `/`。判斷不看平台，突變每個平台都跑 |
+| 4 | 壞引用三種形狀：`unread` 字串清單各複製一份、`CheckAgainstModels` 收清單、`broken_`／`brokenShown_` 的 `where` 會過時 | 改：只剩一種 `BrokenFields`；`CheckAgainstModels` 與 `ReferencesTo` 收它；顯示用的 `BrokenReference` 由 `BrokenReferencesOf(events, broken)` 當場算，`where` 不會過時 |
+| 5 | 「可攜的引用」政策放在 `Native` 名下；`std::isalpha` 依 locale；`"1:x.wav"` 照收 | `isalpha` 改成 ASCII 範圍比較。政策的位置不改：修訂 7 寫明、主會話核對過。`1:` 不是磁碟代號，是名字 |
+| 6 | UNC 的根是事後再比一次 | 不改：要 `RemoveDotSegments` 認共用才能一次算，動的是既有公開函式；多一次 `AbsoluteNativePath` 只在讀檔時 |
+| 7 | `PathsOf` 死碼、`FindMissing` 每次複製整份文件、`ResolveReferences` 永遠成立的檢查 | 改：三處都拿掉（`ForEachPath` 收 const） |
+| 8 | `BrokenReference::problem` 只存文字 | 不改：顯示與 `inspect` 只用文字；要依原因分支時再存錯誤碼 |
+
+突變：IO `io-reference-drive-taken`、`io-reference-backslash-taken`、`io-reference-to-unchecked` 的 `find` 跟著改，加 `io-reference-inner-backslash-taken`（每個平台）；本機 7/7 killed、`io-reference-share-left` 只在 Windows（`mutations-rev7-review-io.log`）。工具的突變見下一節的實作。
+
 ## 改判定的檢證：修訂 6 改掉的路徑判定
 
 `DocumentTests.cpp` 的路徑測試改成〈How a path is written is not the document's rule …〉；`ReferenceTests.cpp` 重寫；`EditingTests.cpp` 拿掉〈A file outside the content root is refused …〉〈A new content root …〉；`OperationsTests.cpp` 拿掉 `model.set_content_root` 與「兩層下的文件被拒」的檢查；上面 4 條內容根的突變拿掉。

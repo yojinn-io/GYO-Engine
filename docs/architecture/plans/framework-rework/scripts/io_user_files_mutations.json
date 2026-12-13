@@ -229,20 +229,20 @@
       "id": "io-reference-drive-taken",
       "what": "A reference starting with a drive (\"C:\") is read as relative",
       "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
-      "find": "&& letter < 0x80 && reference[1] == ':';",
-      "replace": "&& letter < 0x80 && false;",
+      "find": "            return !((letter >= 'A' && letter <= 'Z') || (letter >= 'a' && letter <= 'z'));",
+      "replace": "            return true;",
       "target": "gyo_io_tests",
       "cases": "*refuses what is not relative*",
       "expect": "is NOT correct"
     },
     {
       "id": "io-reference-backslash-taken",
-      "what": "A reference starting with '\\' is read as relative",
+      "what": "A reference with a '\\' (at its start or between names) is read",
       "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
-      "find": "if (reference.starts_with('/') || reference.starts_with('\\\\')) return true;",
-      "replace": "if (reference.starts_with('/')) return true;",
+      "find": "if (reference.starts_with('/') || reference.find('\\\\') != std::string_view::npos) return false;",
+      "replace": "if (reference.starts_with('/')) return false;",
       "target": "gyo_io_tests",
-      "cases": "*refuses what is not relative*",
+      "cases": "*refuses what is not relative*,*refuses what would not read back*",
       "expect": "is NOT correct"
     },
     {
@@ -282,7 +282,7 @@
       "id": "io-reference-to-unchecked",
       "what": "A reference written that would not read back (a folder named \"C:\") is given",
       "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
-      "find": "        if (StartsAbsolute(reference.value())) {",
+      "find": "        if (!ReadsAnywhere(reference.value())) {",
       "replace": "        if (false) {",
       "target": "gyo_io_tests",
       "cases": "*refuses what would not read back*",
@@ -291,6 +291,16 @@
         "darwin",
         "linux"
       ]
+    },
+    {
+      "id": "io-reference-inner-backslash-taken",
+      "what": "A reference with a '\\' between names is read (one that starts with '\\' still refused)",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "reference.find('\\\\') != std::string_view::npos) return false;",
+      "replace": "reference.starts_with('\\\\')) return false;",
+      "target": "gyo_io_tests",
+      "cases": "*refuses what is not relative*,*refuses what would not read back*",
+      "expect": "is NOT correct"
     }
   ]
 }

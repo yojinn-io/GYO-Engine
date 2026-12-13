@@ -82,11 +82,13 @@ gyo_model_viewer viewmodel.model_events.json  # a document (a path ending in .js
 ```
 
 - Paths are relative to the document's folder, with `/`. The viewer writes
-  them with engine/io's `RelativeNativePath` and reads them against the
-  folder with `.` and `..` taken out (engine/io's `Path::RemoveDotSegments`);
-  an absolute path, or one whose `..` go above the file system's root, is
-  refused. A folder moved with its files still opens. A file on another drive
-  has no such path, and the document is not saved there.
+  them with engine/io's `NativeReferenceTo` and reads them with
+  `ResolveNativeReference`. A folder moved with its files still opens. A file
+  on another drive has no such path, and the document is not saved there.
+- A path that starts with `/`, `\` or a drive (`C:`), on any system, or whose
+  `..` go above the file system's root, names no file: the document still
+  opens, the path is shown as a broken reference, is not read, and is written
+  back as it was until the file is chosen again.
 - Whether a path is content the game can load (under the content root, no
   `\` or `:`, the file there, its case right on a case-sensitive system) is
   AssetBuilder's to check when it builds, not the viewer's.

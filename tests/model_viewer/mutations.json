@@ -230,21 +230,21 @@
     "tools-port-declaration 7.7 revision 6"
    ],
    "file": "tools/model_viewer/src/References.cpp",
-   "find": "    if (auto checked = CheckModelEvents(*resolved); !checked) return Base::Err(std::move(checked).error());\n    return resolved;",
-   "replace": "    return resolved;",
+   "find": "    if (auto checked = CheckModelEvents(events); !checked) return Base::Err(std::move(checked).error());",
+   "replace": "",
    "target": "gyo_model_viewer_tests",
    "cases": "*named two ways*",
    "expect": "REQUIRE_FALSE\\(\\ resolved\\ \\)\\ is\\ NOT\\ correct"
   },
   {
    "id": "tools-model-resolve-ignores-folder",
-   "what": "A reference is resolved without the document's folder before it",
+   "what": "A reference is kept as written instead of resolved against the document's folder",
    "guards": [
     "tools-port-declaration 7.7 revision 6"
    ],
    "file": "tools/model_viewer/src/References.cpp",
-   "find": "        std::string path = IO::Path::RemoveDotSegments(folder + \"/\" + reference, aboveRoot);",
-   "replace": "        std::string path = IO::Path::RemoveDotSegments(reference, aboveRoot);",
+   "find": "            reference = std::move(path).value();",
+   "replace": "",
    "target": "gyo_model_viewer_tests",
    "cases": "*resolves against the document's folder*",
    "expect": "is NOT correct"
@@ -256,23 +256,23 @@
     "tools-port-declaration 7.7 revision 6"
    ],
    "file": "tools/model_viewer/src/References.cpp",
-   "find": "        return std::move(reference).value();\n    });",
-   "replace": "        return path;\n    });",
+   "find": "        path = std::move(reference).value();",
+   "replace": "",
    "target": "gyo_model_viewer_tests",
    "cases": "*relative path with '/'*",
    "expect": "is NOT correct"
   },
   {
-   "id": "tools-model-absolute-reference-taken",
-   "what": "An absolute reference is taken as a file",
+   "id": "tools-model-broken-fails-document",
+   "what": "A reference that names no file makes the whole document fail instead of being kept as written",
    "guards": [
-    "tools-port-declaration 7.7 revision 6"
+    "tools-port-declaration 7.7 revision 7"
    ],
    "file": "tools/model_viewer/src/References.cpp",
-   "find": "        if (GYO::Engine::OS::Files::IsAbsolutePath(reference)) {",
-   "replace": "        if (false) {",
+   "find": "            resolved.broken.push_back({where, reference, Base::Describe(path.error())});",
+   "replace": "            return Base::Err(BadReference(Base::Describe(path.error()), where));",
    "target": "gyo_model_viewer_tests",
-   "cases": "*reference that is absolute*",
+   "cases": "*kept as written and told*",
    "expect": "is NOT correct"
   },
   {
@@ -282,7 +282,7 @@
     "tools-port-declaration 7.7 revision 6"
    ],
    "file": "tools/model_viewer/src/References.cpp",
-   "find": "    return IO::Path::RemoveDotSegments(*absolute, aboveRoot);",
+   "find": "    return std::move(absolute).value();",
    "replace": "    return std::string(file);",
    "target": "gyo_model_viewer_tests",
    "cases": "*held absolute*",
@@ -312,6 +312,32 @@
    "replace": "sound.empty() ? viewer.DocumentPath() : sound",
    "target": "gyo_model_viewer_gui_tests",
    "cases": "*sound starts in the document's folder*",
+   "expect": "is NOT correct"
+  },
+  {
+   "id": "tools-model-broken-rewritten",
+   "what": "A broken reference is written from the document's folder instead of as it was",
+   "guards": [
+    "tools-port-declaration 7.7 revision 7"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "        if (IsBroken(broken, path)) return {};\n",
+   "replace": "",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*written back as it was*",
+   "expect": "is NOT correct"
+  },
+  {
+   "id": "tools-model-broken-read",
+   "what": "The Viewer reads a broken reference as a file (looked for, not told as broken)",
+   "guards": [
+    "tools-port-declaration 7.7 revision 7"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "        if (!Broken(path)) {",
+   "replace": "        if (true) {",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*broken reference opens*",
    "expect": "is NOT correct"
   }
  ]
