@@ -19,7 +19,9 @@ struct ReadDocument final {
     std::string path; // its AbsolutePath
     std::string text;
     ModelEvents events;   // as written
-    ModelEvents resolved; // the references resolved: absolute host paths
+    ModelEvents resolved; // the references resolved: absolute host paths, the broken ones as written
+    std::vector<BrokenReference> broken;
+    std::vector<std::string> unread; // the broken references, not to be read
 };
 
 // The document at file.
@@ -36,7 +38,9 @@ Result<ReadDocument> Read(const std::string& file) {
     document.events = std::move(parsed).value();
     auto resolved = ResolveReferences(document.events, document.path);
     if (!resolved) return Base::Err(At(document.path, std::move(resolved).error()));
-    document.resolved = std::move(resolved).value();
+    document.resolved = std::move(resolved->events);
+    document.broken = std::move(resolved->broken);
+    for (const BrokenReference& broken : document.broken) document.unread.push_back(broken.reference);
     return document;
 }
 
@@ -51,6 +55,10 @@ std::string DocumentInfo(const std::string& path, const ReadDocument& document) 
         const ClipEvents& clip = events.clips[c];
         const ClipEvents& resolved = document.resolved.clips[c];
         out += "  " + clip.model + " " + clip.clip + ": " + std::to_string(clip.events.size()) + " events";
+        if (IsBroken(document.broken, resolved.model)) {
+            out += ", model not read: a broken reference\n";
+            continue;
+        }
         const ModelCache::Entry entry = models.Get(resolved.model);
         if (!entry.model) {
             out += ", model not loaded: " + entry.problem + "\n";
@@ -64,12 +72,17 @@ std::string DocumentInfo(const std::string& path, const ReadDocument& document) 
     }
     for (std::size_t s = 0; s < events.sounds.size(); ++s) {
         const NamedSound& named = events.sounds[s];
+        const std::string& path = document.resolved.sounds[s].sound.sound;
         out += "  sound " + named.event + ": " + named.sound.sound +
-               (detail::FileExists(document.resolved.sounds[s].sound.sound) ? "\n" : " (not found)\n");
+               (IsBroken(document.broken, path) ? " (broken reference)\n" : detail::FileExists(path) ? "\n" : " (not found)\n");
     }
     if (events.previewMesh) {
+        const std::string& path = *document.resolved.previewMesh;
         out += "  preview mesh: " + *events.previewMesh +
-               (detail::FileExists(*document.resolved.previewMesh) ? "\n" : " (not found)\n");
+               (IsBroken(document.broken, path) ? " (broken reference)\n" : detail::FileExists(path) ? "\n" : " (not found)\n");
+    }
+    for (const BrokenReference& broken : document.broken) {
+        out += "  broken reference " + broken.where + ": " + broken.reference + " (" + broken.problem + ")\n";
     }
     return out;
 }
@@ -100,11 +113,11 @@ Result<std::string> RoundtripText(const std::string& path) {
     auto document = Read(path);
     if (!document) return Base::Err(std::move(document).error());
     ModelCache models;
-    if (auto checked = CheckAgainstModels(document->resolved, models); !checked) {
+    if (auto checked = CheckAgainstModels(document->resolved, models, document->unread); !checked) {
         return Base::Err(At(path, std::move(checked).error()));
     }
     // What the viewer writes for it: its paths resolved, then written relative to its folder again.
-    auto references = ReferencesTo(document->resolved, document->path);
+    auto references = ReferencesTo(document->resolved, document->path, document->broken);
     if (!references) return Base::Err(At(path, std::move(references).error()));
     auto written = ModelEventsText(*references);
     if (!written) return Base::Err(At(path, std::move(written).error()));

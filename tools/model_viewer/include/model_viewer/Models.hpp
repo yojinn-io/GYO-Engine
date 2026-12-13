@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 // The models a document names, and the rules the document keeps against them.
 namespace model_viewer {
@@ -35,8 +36,9 @@ private:
                                                  const std::string& where);
 
 // CheckClipAgainstModel for each clip whose model loads; the first that breaks it. A model that does not load is not
-// a reason to refuse (the document may be saved before its files are in place). The document's paths are absolute
-// (the Viewer's form).
-[[nodiscard]] Result<void> CheckAgainstModels(const ModelEvents& events, ModelCache& models);
+// a reason to refuse (the document may be saved before its files are in place), nor is a model in unread (a broken
+// reference: not read at all). The document's paths are absolute (the Viewer's form).
+[[nodiscard]] Result<void> CheckAgainstModels(const ModelEvents& events, ModelCache& models,
+                                             const std::vector<std::string>& unread = {});
 
 } // namespace model_viewer

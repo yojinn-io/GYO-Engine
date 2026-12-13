@@ -1,6 +1,7 @@
 // A document names files by paths relative to its folder: written from absolute host paths when it is saved
-// (engine/io's RelativeNativePath), resolved again when it is opened, and a folder moved with its files still opens.
-// The document may be anywhere: whether its files are content is AssetBuilder's to check.
+// (engine/io's NativeReferenceTo), resolved again when it is opened (ResolveNativeReference), and a folder moved with
+// its files still opens. The document may be anywhere: whether its files are content is AssetBuilder's to check. A
+// reference that names no file is kept as written, so the document still opens.
 #include "TestSupport.hpp"
 
 #include "model_viewer/References.hpp"
@@ -42,15 +43,16 @@ TEST_CASE("A reference resolves against the document's folder and back") {
     const std::string document = root + "/weapons/nailer/viewmodel/viewmodel.model_events.json";
     auto resolved = ResolveReferences(Naming("./models/../a.fbx", "../../../audio/gun_reload.wav"), document);
     REQUIRE(resolved);
-    CHECK(resolved->clips[0].model == root + "/weapons/nailer/viewmodel/a.fbx");
-    CHECK(resolved->sounds[0].sound.sound == root + "/audio/gun_reload.wav");
-    auto back = ReferencesTo(*resolved, document);
+    CHECK(resolved->broken.empty());
+    CHECK(resolved->events.clips[0].model == root + "/weapons/nailer/viewmodel/a.fbx");
+    CHECK(resolved->events.sounds[0].sound.sound == root + "/audio/gun_reload.wav");
+    auto back = ReferencesTo(resolved->events, document);
     REQUIRE(back);
-    CHECK(back->clips[0].model == "a.fbx"); // written again as RelativeNativePath gives it
+    CHECK(back->clips[0].model == "a.fbx"); // written again as NativeReferenceTo gives it
     CHECK(back->sounds[0].sound.sound == "../../../audio/gun_reload.wav");
 }
 
-TEST_CASE("A reference that is absolute, or whose '..' go above the file system's root, is refused") {
+TEST_CASE("A reference that is absolute on some platform or above the root is kept as written and told") {
     const std::string root = Utf8(WorkDirectory("references"));
     const std::string document = root + "/a.model_events.json";
     std::string up;
@@ -60,13 +62,37 @@ TEST_CASE("A reference that is absolute, or whose '..' go above the file system'
     // As many '..' as root has names reaches the file system's root; one more goes above it.
     auto top = ResolveReferences(Naming("a.fbx", up + "a.wav"), document);
     REQUIRE(top);
-    CHECK(top->sounds[0].sound.sound.ends_with("/a.wav"));
-    for (const std::string& reference : {up + "../a.wav", root + "/a.wav"}) {
-        auto refused = ResolveReferences(Naming("a.fbx", reference), document);
-        REQUIRE_FALSE(refused);
-        CHECK(refused.error().code == ErrorCode::InvalidReference);
-        CHECK(refused.error().detail.starts_with("sounds.e.sound")); // where it is
+    CHECK(top->broken.empty());
+    CHECK(top->events.sounds[0].sound.sound.ends_with("/a.wav"));
+    // Absolute on every platform alike: "C:/" on POSIX too, "/" on Windows too.
+    for (const std::string& reference : {up + "../a.wav", root + "/a.wav", std::string("/a.wav"), std::string("\\a.wav"),
+                                         std::string("C:/a.wav"), std::string("c:a.wav")}) {
+        auto resolved = ResolveReferences(Naming("a.fbx", reference), document);
+        REQUIRE_MESSAGE(resolved, reference);
+        REQUIRE(resolved->broken.size() == 1);
+        CHECK(resolved->broken[0].where == "sounds.e.sound");
+        CHECK(resolved->broken[0].reference == reference);
+        CHECK_FALSE(resolved->broken[0].problem.empty());
+        CHECK(resolved->events.sounds[0].sound.sound == reference); // kept as written
+        CHECK(resolved->events.clips[0].model == root + "/a.fbx");   // the others resolved
     }
+}
+
+TEST_CASE("A broken reference is written back as it was") {
+    const std::string root = Utf8(WorkDirectory("references"));
+    const std::string document = root + "/docs/a.model_events.json";
+    const ModelEvents written = Naming("C:/a.fbx", "../audio/e.wav");
+    auto resolved = ResolveReferences(written, document);
+    REQUIRE(resolved);
+    REQUIRE(resolved->broken.size() == 1);
+    auto back = ReferencesTo(resolved->events, document, resolved->broken);
+    REQUIRE(back);
+    CHECK(*back == written);
+    // Saved elsewhere, it is still as it was; the others are written from there.
+    auto elsewhere = ReferencesTo(resolved->events, root + "/a.model_events.json", resolved->broken);
+    REQUIRE(elsewhere);
+    CHECK(elsewhere->clips[0].model == "C:/a.fbx");
+    CHECK(elsewhere->sounds[0].sound.sound == "audio/e.wav");
 }
 
 TEST_CASE("A document's paths go relative to where it is saved, wherever that is") {
@@ -81,7 +107,7 @@ TEST_CASE("A document's paths go relative to where it is saved, wherever that is
     CHECK(elsewhere->clips[0].model == "models/a.fbx");
     auto back = ResolveReferences(*here, root + "/docs/a.model_events.json");
     REQUIRE(back);
-    CHECK(*back == events);
+    CHECK(back->events == events);
 }
 
 TEST_CASE("A document at the file system's root names its files from the root") {
@@ -95,7 +121,7 @@ TEST_CASE("A document at the file system's root names its files from the root") 
     CHECK(written->sounds[0].sound.sound == "audio/e.wav");
     auto back = ResolveReferences(*written, document);
     REQUIRE(back);
-    CHECK(*back == events);
+    CHECK(back->events == events);
 }
 
 TEST_CASE("One model named two ways is one model once resolved") {

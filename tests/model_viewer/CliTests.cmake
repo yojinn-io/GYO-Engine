@@ -25,6 +25,9 @@ file(CONFIGURE OUTPUT "${WORK}/compact.model_events.json" CONTENT "${compact_tex
 # A path the viewer would write shorter: it reads, but does not come back byte for byte.
 string(REPLACE "\"models/t.fbx\"" "\"./models/t.fbx\"" dotted_text "${document_text}")
 file(CONFIGURE OUTPUT "${WORK}/dotted.model_events.json" CONTENT "${dotted_text}" @ONLY NEWLINE_STYLE LF)
+# A reference absolute on every platform: the document opens, and the reference is kept and written back as it was.
+string(REPLACE "\"audio/step.wav\"" "\"C:/audio/step.wav\"" broken_text "${document_text}")
+file(CONFIGURE OUTPUT "${WORK}/broken.model_events.json" CONTENT "${broken_text}" @ONLY NEWLINE_STYLE LF)
 file(GLOB before RELATIVE "${WORK}" "${WORK}/*" "${WORK}/models/*")
 
 check(0 help --help)
@@ -63,6 +66,11 @@ check(4 roundtrip_late roundtrip "${WORK}/late.model_events.json")
 check(4 roundtrip_other_layout roundtrip "${WORK}/compact.model_events.json")
 check(0 info_other_layout info "${WORK}/compact.model_events.json")
 check(4 roundtrip_longer_path roundtrip "${WORK}/dotted.model_events.json")
+check(0 info_broken info "${WORK}/broken.model_events.json")
+if(NOT last_output MATCHES "broken reference sounds\\.step\\.sound: C:/audio/step\\.wav")
+    message(FATAL_ERROR "info: the broken reference is not told\n${last_output}")
+endif()
+check(0 roundtrip_broken roundtrip "${WORK}/broken.model_events.json")
 check(0 info_longer_path info "${WORK}/dotted.model_events.json")
 check(4 roundtrip_not_a_document roundtrip "${WORK}/models/t.fbx")
 # Nothing the viewer did wrote a file.

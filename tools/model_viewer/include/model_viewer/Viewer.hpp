@@ -3,6 +3,7 @@
 #include "model_viewer/Error.hpp"
 #include "model_viewer/EventHistory.hpp"
 #include "model_viewer/Models.hpp"
+#include "model_viewer/References.hpp"
 #include "model_viewer/ModelEvents.hpp"
 #include "model_viewer/Playback.hpp"
 #include "model_viewer/Sounds.hpp"
@@ -37,7 +38,8 @@ public:
     // The document is opened once its file reads and parses (ReadFailed, InvalidDocument or InvalidReference
     // otherwise; the document before stays). Its models are read anew. Files it names that are not there are in
     // MissingFiles(), and a clip that does not fit its model in Problems(): not errors, so the author can put them
-    // right. The model of its first clip is shown, with that clip.
+    // right. A reference that names no file from the document's folder is kept as written in BrokenReferences(): the
+    // document still opens, and the file is not read. The model of its first clip is shown, with that clip.
     [[nodiscard]] Result<void> OpenDocument(const std::string& path);
     // Shows the model, read anew, with its first clip (the rest pose when it has none); the loop and speed stay. The
     // model before goes whether this one loads or not (InvalidModel).
@@ -105,6 +107,9 @@ public:
     [[nodiscard]] const std::vector<std::size_t>& Crossed() const noexcept { return crossed_; }
     // The files the document names that are not there.
     [[nodiscard]] const std::vector<std::string>& MissingFiles() const noexcept { return missing_; }
+    // The references of the document opened that name no file, as long as the document still has them (chosen again,
+    // a path is no longer one): kept as written, written back as written, and not read.
+    [[nodiscard]] const std::vector<BrokenReference>& BrokenReferences() const noexcept { return brokenShown_; }
     // What does not fit, one line each: a clip against its model (CheckAgainstModels), a model or sound that is there
     // but does not load, a preview mesh the clip cannot move onto.
     [[nodiscard]] const std::vector<std::string>& Problems() const noexcept { return problems_; }
@@ -118,7 +123,10 @@ private:
     // SaveDocumentAs by AbsolutePath.
     [[nodiscard]] Result<void> WriteDocument(std::string path);
     // The document replaced: playback and sounds stopped and let go, its models to be read anew.
-    void ResetDocument(EventHistory history, std::string path, GYO::Engine::IO::Helpers::FileStamp stamp);
+    void ResetDocument(EventHistory history, std::string path, GYO::Engine::IO::Helpers::FileStamp stamp,
+                       std::vector<BrokenReference> broken);
+    // Whether path is a broken reference of the document (not to be read).
+    [[nodiscard]] bool Broken(const std::string& path) const;
     void ShowClip();
     void LoadSounds();
     void FindMissing();
@@ -146,6 +154,8 @@ private:
     SoundSchedule schedule_;
     GYO::Engine::Time::TimePoint lastUpdate_{}; // the time of the last Update; sounds are stopped at it
 
+    std::vector<BrokenReference> broken_;      // as the document opened had them
+    std::vector<BrokenReference> brokenShown_; // those the document still has
     std::vector<std::string> missing_;
     std::vector<std::string> previewProblems_; // ShowClip's and LoadSounds'
     std::vector<std::string> problems_;

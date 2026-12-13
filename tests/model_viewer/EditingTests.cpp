@@ -289,6 +289,39 @@ TEST_CASE("A file changed by someone else is not saved over") {
     CHECK(ReadText(path).ends_with("}\n "));
 }
 
+TEST_CASE("A document with a broken reference opens and keeps it until the file is chosen again") {
+    const Folder folder = WithTriangle("broken");
+    const auto path = folder.root / "t.model_events.json";
+    {
+        Viewer viewer = MakeViewer();
+        REQUIRE(viewer.OpenModel(folder.model));
+        REQUIRE(viewer.AddEvent("step", 0.05));
+        REQUIRE(viewer.SetSound("step", {.sound = Utf8(folder.root / "e.wav"), .gain = 1.0}));
+        REQUIRE(viewer.SaveDocumentAs(Utf8(path)));
+    }
+    std::string text = ReadText(path);
+    const std::string written = "\"sound\": \"e.wav\"";
+    REQUIRE(text.find(written) != std::string::npos);
+    text.replace(text.find(written), written.size(), "\"sound\": \"C:/e.wav\""); // absolute on every platform
+    WriteText(path, text);
+
+    Viewer viewer = MakeViewer();
+    REQUIRE(viewer.OpenDocument(Utf8(path)));
+    REQUIRE(viewer.BrokenReferences().size() == 1);
+    CHECK(viewer.BrokenReferences()[0].where == "sounds.step.sound");
+    CHECK(viewer.BrokenReferences()[0].reference == "C:/e.wav");
+    CHECK(viewer.MissingFiles().empty()); // a broken reference is not looked for
+    CHECK(viewer.ModelPath() == folder.model);
+    // Saved, it is written back as it was.
+    REQUIRE(viewer.SaveDocument());
+    CHECK(ReadText(path) == text);
+    // Chosen again, it is a host path like the others.
+    REQUIRE(viewer.SetSound("step", {.sound = Utf8(folder.root / "e.wav"), .gain = 1.0}));
+    CHECK(viewer.BrokenReferences().empty());
+    REQUIRE(viewer.SaveDocument());
+    CHECK(ReadText(path).find(written) != std::string::npos);
+}
+
 TEST_CASE("Saving as the document's own file by any name is a save") {
     const Folder folder = WithTriangle("stale_as");
     Viewer viewer = MakeViewer();

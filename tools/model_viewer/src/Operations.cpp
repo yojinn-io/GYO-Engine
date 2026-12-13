@@ -37,13 +37,17 @@ Reply Answer(std::string text, Write&& write) {
     return Shell::Reply{.text = std::move(text), .data = std::move(data).value()};
 }
 
-// What the preview cannot show, after a change: the files not found and the problems (Viewer::Problems()).
+// What the preview cannot show, after a change: the broken references, the files not found and the problems
+// (Viewer::Problems()).
 std::string Notes(const Viewer& viewer) {
     std::string notes;
     const auto count = [](const std::size_t n, const char* what) {
         return std::to_string(n) + " " + what + (n == 1 ? "" : "s");
     };
-    if (!viewer.MissingFiles().empty()) notes += count(viewer.MissingFiles().size(), "file") + " not found";
+    if (!viewer.BrokenReferences().empty()) notes += count(viewer.BrokenReferences().size(), "broken reference");
+    if (!viewer.MissingFiles().empty()) {
+        notes += (notes.empty() ? "" : "; ") + count(viewer.MissingFiles().size(), "file") + " not found";
+    }
     if (!viewer.Problems().empty()) notes += (notes.empty() ? "" : "; ") + count(viewer.Problems().size(), "problem");
     return notes.empty() ? notes : " (" + notes + ")";
 }
@@ -235,6 +239,19 @@ Reply Inspect(Viewer& viewer, const Shell::Arguments&) {
         writer.Key("missing_files");
         writer.BeginArray();
         for (const std::string& file : viewer.MissingFiles()) writer.String(file);
+        writer.EndArray();
+        writer.Key("broken_references");
+        writer.BeginArray();
+        for (const BrokenReference& broken : viewer.BrokenReferences()) {
+            writer.BeginObject();
+            writer.Key("where");
+            writer.String(broken.where);
+            writer.Key("reference");
+            writer.String(broken.reference);
+            writer.Key("problem");
+            writer.String(broken.problem);
+            writer.EndObject();
+        }
         writer.EndArray();
         writer.Key("problems");
         writer.BeginArray();

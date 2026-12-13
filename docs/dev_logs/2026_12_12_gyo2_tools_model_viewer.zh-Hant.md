@@ -305,6 +305,24 @@ L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux
 
 順帶記一件：doctest 的 `-tc` 以逗號分隔名字，名字含逗號的測試用 `-tc` 或突變的 `cases` 都選不到（第一次「重現」其實跑到別的案而通過）；新測試的名字不放逗號。
 
+## 修訂 7 的實作（路徑換算收進 Engine IO）
+
+宣告第 7.7 節修訂 7、第 5.0 節（使用者核准 A，「照建議」，HANDOFF `v8-arch-gyo2-1213-tools-path-helpers-engine-io`；主會話核對放行）。12-13 開工。
+
+- **Engine（`65c4e5fda`，先推給 #502）**：`NativeFileSystem.hpp` 加 `AbsoluteNativePath`、`NativeReferenceTo`、`ResolveNativeReference`。
+  - `Lexical` 改成建在 `AbsoluteNativePath` 上（空字串、命名空間前綴兩邊一起拒）。
+  - 文件的資料夾是 `<文件>/..`，只在這三個函式裡算。
+  - 引用的「絕對」：開頭 `/`、`\`、ASCII 字母＋`:`，每個平台一樣（`StartsAbsolute`）。
+  - 宣告之外多做的一件：讀時 `..` 不越過 Windows 共用（`RemoveDotSegments` 只把 `//` 當根，`//server/share/doc/../../x` 會變成 `//server/x`）；解析後的根要和文件的根相同（`SameRoot`），否則 `PathEscapesRoot`。這補上修訂 6 純淨審查第 2 點裡 UNC 的讀寫不對稱，不加公開介面。
+  - 測試 5 件；突變 6 條（`io-reference-*`），`io-relative-dots-kept` 的 `find` 跟著搬到 `AbsoluteNativePath`。本機 6/6 killed；`io-reference-share-left` 只在 Windows（`mutations-rev7-io.log`）。
+- **model_viewer**：
+  - `References`：路徑運算全換成 Engine 的三個函式；`AbsolutePath` 只剩錯誤型別的轉換。
+  - **壞的引用不擋開檔**：`ResolveReferences` 回 `ResolvedReferences{events, broken}`；讀不出的引用保留原文、記下位置與原因。`ReferencesTo(events, document, broken)` 對壞引用照原文寫回（以文字比）。
+  - `Viewer`：`BrokenReferences()`（文件還留著的那些）；壞引用不找檔、不載入模型、不試聽，`CheckAgainstModels` 加 `unread` 參數跳過它們；開檔時第一個 clip 的模型是壞引用就不顯示。作者重選那一欄後就不再是壞引用。
+  - `info` 列出壞引用；`roundtrip` 把壞引用照原文寫回，逐字比較照舊；`model.inspect` 加 `broken_references`；視窗在「Files not found」上面列「Broken references」。
+  - 測試：`ReferenceTests`（六種壞引用的寫法在每個平台都保留原文、另存他處時壞引用不變）、`EditingTests`〈A document with a broken reference opens …〉、`CliTests.cmake` 的 `info_broken`、`roundtrip_broken`。
+  - 突變：照新程式改寫 5 條的 `find`（`tools-model-absolute-reference-taken` 改成 `tools-model-broken-fails-document`），加 `tools-model-broken-rewritten`、`tools-model-broken-read`。改到的檔上的工具突變 14/14 killed（`mutations-rev7-tool.log`）。
+
 ## 改判定的檢證：修訂 6 改掉的路徑判定
 
 `DocumentTests.cpp` 的路徑測試改成〈How a path is written is not the document's rule …〉；`ReferenceTests.cpp` 重寫；`EditingTests.cpp` 拿掉〈A file outside the content root is refused …〉〈A new content root …〉；`OperationsTests.cpp` 拿掉 `model.set_content_root` 與「兩層下的文件被拒」的檢查；上面 4 條內容根的突變拿掉。
