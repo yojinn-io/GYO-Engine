@@ -1,5 +1,13 @@
 # 事前宣告：Kernel 子實體跟著關係目標消失（`v8-arch-gyo2-kernel-follow-target`）
 
+**修訂 4**（2026-12-13，實作開始時）：#498 合併後，F-1 與兩個測試的判定要改寫。
+
+- **S0b（F-1）取消**：#498 在合併前已經修了 F-1（commit `84925596f`，主會話判的 B 案，HANDOFF `v8-arch-gyo2-1213-498-f1-fix-in-card`）。做法是格裡只要有一筆 Remove 就算拿掉或替換，有測試也有突變。本宣告第 5.8 節的 (b)「Remove 再 Insert 同一個目標不進 `rewired`」和 #498 的突變 `kr-net-replace-as-same` 相反，也和 `NetOf` 的規則（Remove＋Insert 算替換：先 OnRemove 再 OnAdd）不一致，所以不做。(a) 已由 `[kr-net-back-then-despawn]` 守。第 5.8 節改成只記這件事。
+- **第 6.2 節補兩個改判定**：#498 為了 F-1 新加的 `[kr-net-replace-then-despawn]`，以及 `[krg-net-detach-records]` 的 once、back、replaced 三個子案。照已核准的語意（Q1＝C、Q2＝A、Q5＝A），它們要改判定；它們是在本宣告寫完之後才加的，所以碰到停止條件第 2 條。主會話 2026-12-13 判 A：照已核准的語意改判定，補進第 6.2 節，用五點檢證。不採 B（排除「拿掉後又掛回同一個要被刪的目標」）：B 會讓同一個淨結果目標，因為中間有沒有一筆 Remove 而有兩種結果，等於替 Q1＝C 開例外。
+- **估時**：53 h → **50 h（43～58）**，停止的時間 80 h → **75 h**（1.5 倍）。新案 34 → 33 個，突變少 `ktf-f1-raw-records` 一條。
+- 第 5.5 節的旗標名定為 `Detail::Application`（`Kind::Change`／`Kind::Restore`、`givenTargets`）。
+- 本文的行號仍指修訂 2 時讀的版本。合併後的 `World.cpp` 行號已變，實作時照實際位置。
+
 **修訂 3**（2026-12-12）：記錄使用者的決定，語意與做法和修訂 2（`52c536c3f`＋F-1 `e34bf7f85`）相同。
 
 - 使用者 2026-12-12 選 Q2＝A、Q4＝A、Q5＝A，並核准動工（HANDOFF `v8-arch-gyo2-1212-approve-505-start`；原話「A，核准動工，下一件」，回應「要核准 Q2 A、Q4 A、Q5 A，並核准動工嗎？」）。
@@ -430,45 +438,12 @@ Kernel 告知的是「它照宣告替作者做了什麼」，不是「哪些實�
   - `engine/modules/authority/src/ServerAuthorityStrategy.cpp:401`～`:411`：把 `observer.trigger` 以整數寫進登記的比對資料。新值加在列舉最後，既有的值不變。實作時讀過確認不用改；要改就停下（停止條件第 9 條）。
 - Host 路（`World.cpp:172` 起）不改（P12）。
 
-### 5.8 F-1：第 2 步的 `rewired` 照淨結果判（#498 的待開卡，本卡做）
+### 5.8 F-1：第 2 步的 `rewired` 照淨結果判（修訂 4：取消，#498 已做）
 
-**出處**：#498 合併前核准頁 `kernel-net-result-merge-approval.zh-Hant.md` 第 5 節 F-1（純淨 Code Review 1）；〈後續小事〉gyo2 `65bcbc291`。觸發條件寫「#505 宣告時判，或下一次改 `World.cpp` 第 2 步」，本卡兩者都是。
-
-**問題**：
-- 第 2 步收 `rewired` 的迴圈（`World.cpp:1161`～`:1170`）逐筆看原始紀錄。只要有任何一筆 Remove，或換到別的目標的 Insert，來源就進 `rewired`，不跟著目標被刪（KR Q3 第 1 點）。
-- 淨結果（#498）裡，同一格只有最後一筆算數（`NetOf` 的格淨結果）。
-- 例：舊 C 掛 `ChildOf(P)`，這次依序記 `Insert(C, ChildOf(Q))`、`Insert(C, ChildOf(P))`，P 被刪。
-  - 淨結果：C 的 `ChildOf` 仍是 P（R-1：再插入同一個目標，照常連帶）。
-  - 但第一筆讓 C 進了 `rewired`，所以 C 不跟著 P 被刪。
-  - #498 之後：第 5 步寫 `ChildOf(P)` 時 P 已不在，C 留下、沒有父、一筆 `TargetNotAlive`。這是孤兒。
-  - 只有本卡、沒有 F-1 時：C 在第 2b 步成為舊跟隨者被刪，最後的結果對。但 C 排在第 2 步全部的根之後，不在 P 的子樹位置（Q3＝A）；和「上一步就掛好」的先後不同，只是因為一筆被作廢的紀錄。
-- `Remove` 再 `Insert` 同一個目標也一樣：淨結果是同一個目標，卻進了 `rewired`。
-
-**為什麼本卡做**：
-- 本卡的事件條件 1 和跟隨的判斷，都用「淨結果那一筆」決定來源的目標（第 3.5.3 節、第 5.2 節第 3 步）。第 2 步若用原始紀錄，同一次套用裡會有兩種讀法。
-- 本卡已經要把第 2 步的展開抽成函式（第 5.2 節第 1 步），改的是同一段。
-- 觸發條件寫的就是本卡。
-
-**做法**：
-- `rewired` 改成照每一格（來源, 關係的來源元件）的最後一筆判，依 (planPos, recSeq)，和 `NetOf` 的格淨結果同一個規則：
-  - 最後一筆是 Remove → 進 `rewired`。
-  - 最後一筆是 Insert、目標和現在的格不同 → 進 `rewired`。
-  - 最後一筆是 Insert、目標相同 → 不進（R-1）。
-- 只看格的最後一筆，不看實體層的作廢（Despawn 作廢之前的 Insert，#498 E1、E2）：
-  - 來源自己有 Despawn 紀錄時，它是第 2 步的根，`rewired` 不影響它。
-  - 被連帶刪、自己沒有紀錄的來源，它的 Insert 照 E1 的例外作廢；但它要不要被連帶，正是由 `rewired` 決定。若先看實體層作廢，就會循環。格的最後一筆不依賴第 2 步，沒有循環。
-- KR Q3 第 1 點的規則（有拿掉或換目標紀錄的來源由紀錄決定）本身不改，改的是「紀錄」照淨結果讀（#498 N7）。所以不碰停止條件第 3 條。
-- **獨立一個 commit**：放在 S0 的旗標整理之後、跟隨的行為變更之前（S0b）。
-
-**測試**：
-- `ktf-f1-voided-rewire`：舊 C 掛 `ChildOf(P)`，依序記 (a) `Insert(C, ChildOf(Q))`、`Insert(C, ChildOf(P))`；(b) `Remove<ChildOf>(C)`、`Insert(C, ChildOf(P))`。都刪 P。
-  - 斷言：C 在 P 的子樹位置被刪（照 KR Q4 的深度優先前序）；零筆 `TargetNotAlive`；一則事件。
-  - 在 S0b 的 commit 上，先斷言「沒有孤兒」（那時還沒有事件）；本卡的事件加上後補斷言。
-- 反向不變：最後一筆是換目標的 Insert（Q 活著）→ C 不跟隨，照 `[kr-reparent-then-despawn]`。
-
-**突變**：`ktf-f1-raw-records`：`rewired` 改回逐筆看原始紀錄（`ktf-f1-voided-rewire` 該殺）。
-
-**估時**：+3 h（實作 1.5、測試 1、突變 0.5）。
+- #498 在合併前已經用 B 案修好（`84925596f`）：第 2 步依（來源元件, 實體, planPos, recSeq）排序，逐格合併判斷。格裡有任一筆 Remove，或最後一筆 Insert 換了目標，就進 `rewired`；只有 Insert、而且最後一筆是現在的目標時，算再插入同一個目標（R-1）。
+- 測試 `[kr-net-back-then-despawn]`、`[kr-net-replace-then-despawn]`、`[kr-net-last-decides]`、`[krg-net-detach-records]`；突變 `kr-net-rewired-first-record`、`kr-net-replace-as-same`。
+- 修訂 2 的本節（`e34bf7f85`）把 Remove 再 Insert 同一個目標當成「同一個目標」，這和 `NetOf` 的替換規則與 `kr-net-replace-as-same` 相反，不做。
+- 本卡的跟隨仍用「淨結果那一筆」的目標（第 5.2 節第 3 步）。被替換的來源在第 2 步不連帶；如果它的淨結果目標在窗口裡被刪，就在第 2b 步成為舊跟隨者。這就是第 6.2 節新增的 `[kr-net-replace-then-despawn]` 的改判定。
 
 ---
 
@@ -492,17 +467,19 @@ Kernel 告知的是「它照宣告替作者做了什麼」，不是「哪些實�
 |---|---|---|
 | `[kr-despawn-and-attach]`（`tests/common/kernel/RelationshipTests.cpp:654`） | 同一階段刪 P、生成帶 `ChildOf{P}` 的 C → C 活著、沒有父、一筆紀錄 | C 不存在、零筆紀錄 |
 | #498 的 E-12（`NetResultTests.cpp`） | 關係目標是幽靈 → C 留下、`RejectedRelationship` 一筆 | C 不存在（幽靈）、零筆紀錄、沒有 hook；一則 `TargetDespawned<ChildOf>`（目標 Y） |
+| `[kr-net-replace-then-despawn]`（#498 F-1 加的，修訂 4 補列） | 舊 C 掛 `ChildOf(P)`，同一窗先 `Remove<ChildOf>` 再 `Insert(ChildOf(P))`（兩個 System 與一個 System 各一次），P 被刪 → C 留下、沒有父、一筆 `TargetNotAlive` | C 是舊跟隨者，在第 2b 步刪除（OnRemove 照跑，排在第 2 步全部的根之後，Q3＝A）；零筆紀錄；一則 `TargetDespawned<ChildOf>`（目標 P） |
+| `[krg-net-detach-records]` 的 once、back、replaced 三個子案（同上，修訂 4 補列） | `Detach` 類 `ItemIn`：舊 C 掛 `ItemIn(P)`，同一窗再掛 `ItemIn(P)`（直接、先換 Q 再換回、先拿掉再掛）、P 被刪 → C 活著、沒有 `ItemIn`、一筆 `TargetNotAlive` | C 活著、沒有 `ItemIn`；零筆紀錄；一則 `TargetDespawned<ItemIn>`（目標 P）。dropped、moved 兩個子案不變 |
 
 不改判定、但要確認仍通過的：
 - 指向從沒存在過的 99：`[kr-dead-target]`（`:471`）、`[kr-spawn-dead-target]`（`:504`）、`[kr-reparent-dead]`（`:518`）、`[krg-dead-target]`（`:1638`）。
 - Q3 第 1 點與 R-1：`[kr-reparent-then-despawn]`（`:620`）、`[kr-detach-then-despawn]`（`:603`）、`[kr-same-parent-then-despawn]`（`:636`）、`[krg-detach-q3]`（`:1480`）。
 - E1 的例外：#498 的 `[net-e11-linked-despawn-respawn]`（`NetResultTests.cpp:489`）。
 
-敵對式檢查逐一看過 `RelationshipTests.cpp` 所有拒絕數的斷言與 `NetResultTests.cpp`，Kernel 測試裡要改判定的只有上表兩個；其他套件沒有逐一確認。實作時跑全部 Kernel 與 Module 測試；**上表以外若還有判定要改，停下回報**（第 10 節）。
+敵對式檢查逐一看過 `RelationshipTests.cpp` 所有拒絕數的斷言與 `NetResultTests.cpp`，Kernel 測試裡要改判定的只有上表前兩個；後兩個是 #498 合併時新加的（修訂 4，主會話 2026-12-13 判照改）；其他套件沒有逐一確認。實作時跑全部 Kernel 與 Module 測試；**上表以外若還有判定要改，停下回報**（第 10 節）。
 
 ### 6.3 改判定的檢證（五點）
 
-1. **原本守的性質**：同一次套用裡掛到「被刪的目標」的來源，結果是「留下、沒有關係、留紀錄」（KR Q3 第 2 點；#498 N4＝A）。
+1. **原本守的性質**：同一次套用裡掛到「被刪的目標」的來源，結果是「留下、沒有關係、留紀錄」（KR Q3 第 2 點；#498 N4＝A）。#498 的 F-1 兩案另外守「替換後掛回同一個要被刪的目標，也是留下＋紀錄」，以及「`Detach` 類同一個目標再掛一次，也留紀錄」。
 2. **放鬆的面**：
    - 不再斷言 C 活著；`Despawn` 關係下 C 跟著不存在。
    - 這類情形不再斷言有 `TargetNotAlive` 紀錄。
@@ -513,7 +490,8 @@ Kernel 告知的是「它照宣告替作者做了什麼」，不是「哪些實�
    - 舊跟隨者多斷言 OnRemove 照跑、順序照 Q3、`DroppedMissingEntity` 的計數照 E1 的例外。
 4. **放鬆的性質由誰繼續守**：
    - 「錯的目標要留紀錄」：仍由 `[kr-dead-target]`、`[kr-spawn-dead-target]`、`[krg-dead-target]` 守（目標從沒存在過）。新案 `[ktf-stale-target]` 補「目標在上一個同步點被刪、這次才掛」→ 照舊留紀錄。
-   - 「明寫的拆開優先於連帶」（Q3 第 1 點）：仍由 `[kr-detach-then-despawn]`、`[kr-reparent-then-despawn]`、`[krg-detach-q3]` 守。
+   - 「明寫的拆開優先於連帶」（Q3 第 1 點）：仍由 `[kr-detach-then-despawn]`、`[kr-reparent-then-despawn]`、`[krg-detach-q3]`、`[kr-net-last-decides]` 守。這幾個在本卡之後仍要通過，判定不改；輸出放證據資料夾（S2）。
+   - 「淨結果決定，不看中間作廢的紀錄」（#498 F-1）：仍由 `[kr-net-back-then-despawn]` 與 `[krg-net-detach-records]` 的 dropped、moved 子案守。
 5. **根據與證據的位置**：Bevy `relationship/mod.rs:1006`～`:1015`；flecs `src/commands.c:893`～`:940`、`:1024`～`:1042`、`:1405`～`:1416`；本宣告第 3、4 節；使用者核准（HANDOFF `v8-arch-gyo2-1212-505-q1-c-q3-a-q2-back`、`v8-arch-gyo2-1212-approve-505-start`）；測試輸出放 `build/evidence/v8-arch-gyo2-kernel-follow-target/`。
 
 ---
@@ -554,16 +532,15 @@ Kernel 告知的是「它照宣告替作者做了什麼」，不是「哪些實�
 | ktf-author-despawn | 作者宣告 `Despawn` 的關係，同 ktf-ghost-parent | 同 |
 | ktf-hook-round | 清空輪裡同樣的情形 | 同 ktf-ghost-parent |
 | ktf-immediate | `ExclusiveWorld` 當場掛、當場刪 | 結構和今天相同（當場改一次一筆，第 3.4 節）；當場刪時照 DI-KS 32 連帶的來源有事件 |
-| ktf-f1-voided-rewire | 舊 C 掛 `ChildOf(P)`；(a) `Insert(C, ChildOf(Q))`、`Insert(C, ChildOf(P))`；(b) `Remove`、`Insert(C, ChildOf(P))`；刪 P | C 在 P 的子樹位置被刪、零筆 `TargetNotAlive`、一則事件（第 5.8 節） |
 | ktf-restore | `Restore` 放回一個指向本次也被刪的目標的來源 | 不跟隨，照 DI-KS 32 的 `Restore` 規則（不變） |
 
-共 34 個（修訂 1 的 18 個＋窗口的 3 個＋事件的 12 個＋F-1 的 1 個；修訂 1 的 `ktf-step0-separate` 改寫成 `ktf-window-then-step0`），外加第 6.2 節的兩個改判定。「R 不是關係來源」由 `static_assert` 擋，不寫執行期的案。案名照既有格式寫英文。
+共 33 個（修訂 1 的 18 個＋窗口的 3 個＋事件的 12 個；修訂 1 的 `ktf-step0-separate` 改寫成 `ktf-window-then-step0`；修訂 4 拿掉 F-1 的 `ktf-f1-voided-rewire`），外加第 6.2 節的四個改判定。「R 不是關係來源」由 `static_assert` 擋，不寫執行期的案。案名照既有格式寫英文。
 
 ---
 
 ## 8. 突變（D184，範圍 A）
 
-- **新增**（前綴 `ktf-`，約 22 個）：
+- **新增**（前綴 `ktf-`，約 21 個）：
   - 不算跟隨（新來源留下）。
   - D 只從 `aliveBefore` 取（漏掉被連帶刪的目標）。
   - 只看幽靈、不看第 2 步銷毀的目標。
@@ -583,7 +560,6 @@ Kernel 告知的是「它照宣告替作者做了什麼」，不是「哪些實�
     - 條件 3 拿掉（自己被明寫刪的也送）。
     - 條件 1 不看淨結果、照候選各送一則（R-1 送兩則）。
     - `Restore` 也送。
-  - F-1：`ktf-f1-raw-records`（`rewired` 改回逐筆看原始紀錄）。
     - 同一窗口不送。
     - 從沒存在過的目標也送。
     - 帶的目標錯（帶來源自己）。
@@ -613,7 +589,7 @@ Kernel 告知的是「它照宣告替作者做了什麼」，不是「哪些實�
 | 271 | `RejectedSpawn` 當場回傳值含 hook 輪 | 不做 | #498 已做（K1，`Executor.cpp:807`～`:817`；#498 宣告寫的「第 266 列」就是這一列）。**請主會話在 #498 合併時劃掉** |
 | 272 | `Detail::Relationships` 與 `Derive` 旗標重疊 | **做**（第 5.5 節） | 觸發是「下一次動 Kernel 的批」，本卡就是；而且本卡要在同一個分界上再加一處判斷。獨立 commit、純重構 |
 | 178（補） | #481 完整重跑的 5 條 wrong_failure | 不做 | #498 已做（K3） |
-| F-1（補，`65bcbc291`） | 第 2 步的 `rewired` 照每格最後一筆判 | **做**（第 5.8 節） | 觸發條件寫的是本卡；本卡的跟隨與事件都用淨結果，第 2 步要同一種讀法；改的是本卡要抽成函式的同一段 |
+| F-1（補，`65bcbc291`） | 第 2 步的 `rewired` 照淨結果判 | 不做（修訂 4） | #498 合併前已用 B 案做完（`84925596f`，第 5.8 節）。修訂 2 原判「做」 |
 | F-2～F-5（補，`65bcbc291`） | `ApplySync` 回傳丟掉的、`NetOf` 的形狀、兩種立場、`Restore` 的發出順序 | 不做 | 觸發條件都不是本卡：F-2 要改 `ApplyImmediateRecords` 或加記拒絕的一步（本卡是少記拒絕，不加）；F-3 要量成本或改 `NetOf` 的形狀（本卡只讓 `NetOf` 多輸出幽靈，不改形狀；若實作時要改形狀就停下回報）；F-4 是 LIM-10 解除時；F-5 是改 `Restore` 的發出 |
 | 179 (1)（補） | 三種 Kernel 診斷紀錄重複「從哪裡發出」的欄位 | 不做 | 觸發是「下次動 Kernel 診斷」；本卡只減少兩種情形的 `RejectedRelationship`，不改紀錄的形 |
 
@@ -644,19 +620,18 @@ Kernel 告知的是「它照宣告替作者做了什麼」，不是「哪些實�
 |---|---|---|
 | S0 | 旗標整理（純重構）＋兩條突變改到使用處＋建置、Kernel 測試 | 2.5 |
 | S1 | 第 2 步抽函式並收集銷毀集合、`NetOf` 幽靈輸出與新跟隨者結算、閉包與第 2b 步迴圈、第 5、5b 步的不留紀錄 | 9 |
-| S0b | F-1：`rewired` 照淨結果判（獨立 commit，第 5.8 節） | 3 |
 | S1w | 銷毀紀錄與每批的窗口開始點（修訂 2，B1） | 3.5 |
 | S1e | `TargetDespawned<R>`：型別與 `On` 的讀法、`static_assert`、後續輪次的登記、候選收集與三個條件、`deliver` 送出、world_inspection（修訂 2） | 5.5 |
-| S2 | 新案 33 個、改判定 2 個（含五點） | 11.5 |
+| S2 | 新案 33 個、改判定 4 個（含五點） | 11.5 |
 | S3 | 突變：重數、新增約 21 個、範圍 A 本機、完整重跑 Linux | 7.5 |
 | S4 | 條文（含 DI-KS 9、10）、LIM-10、LIM-11、說明頁、dev_log | 5 |
 | S5 | 設計審查、純淨 Code Review、修正、L1 三平台 | 5.5 |
-| | **合計** | **53 h（46～61）**（修訂 1：31 h） |
+| | **合計** | **50 h（43～58）**（修訂 1：31 h；修訂 2：53 h；修訂 4 取消 S0b） |
 
 Q2 選別的選項時的差：見第 11 節。
 
 **停止條件**（停下回報主會話，不硬做）：
-1. 時間：超過 80 h（53 h 的 1.5 倍），或單一問題超過 2 小時。
+1. 時間：超過 75 h（50 h 的 1.5 倍；修訂 2 時是 80 h），或單一問題超過 2 小時。
 2. 第 6.2 節以外還有既有測試要改判定。
 3. 要改第 2 步對既有關係的展開規則、KR 的 Q3、Q4、R-1，或通知先後做不到本卡 Q3＝A。
 4. 跟隨的判斷需要在第 2 步之前預先算出（等於重寫第 2 步）。
@@ -756,7 +731,7 @@ Q2 選別的選項時的差：見第 11 節。
 **先後**：
 1. 本宣告 → 主會話 → 使用者動工前核准。
 2. 等 #498 合併、主會話通知。之後 `git fetch` ＋ `git merge origin/gyo2`（不 rebase）。
-3. S0（獨立 commit）→ S0b F-1（獨立 commit）→ S1～S4（dev_log 同一個變更）→ S5 → 合併前核准頁。
+3. S0（獨立 commit）→ S1～S4（修訂 4：S0b 取消）（dev_log 同一個變更）→ S5 → 合併前核准頁。
 4. #499 同步差分卡共用 `mutations.json`：誰先合，後合的 merge 後重跑受影響的突變。
 
 ---
@@ -776,7 +751,7 @@ Q2 選別的選項時的差：見第 11 節。
 | 〈後續小事〉第 271 列 | #498 合併時 | 劃掉（#498 K1 已做） |
 | 〈後續小事〉第 178 列 | #498 合併時 | 劃掉（#498 K3 已做） |
 | 〈後續小事〉第 174 列 | #498 合併時 | 結案（第 9 節） |
-| 〈後續小事〉第 161、272 列與 `65bcbc291` 那一列的 F-1 | 本卡 PR 合併時 | 劃掉（F-2～F-5 留著） |
+| 〈後續小事〉第 161、272 列 | 本卡 PR 合併時 | 劃掉（`65bcbc291` 那一列的 F-1 已在 #498 做完，照 #498 的處理；F-2～F-5 留著） |
 | 本卡動工 | #498 合併、主會話通知後 | 主會話通知本卡 |
 
 ---
@@ -834,6 +809,8 @@ Q2 選別的選項時的差：見第 11 節。
 ---
 
 ## 15. 修訂 2 對估時、LIM、#498 的影響
+
+修訂 4 取消 F-1（S0b，−3 h）：合計 50 h、停止 75 h（開頭的修訂 4）。下面保留修訂 2 時的數字。
 
 ### 15.1 估時
 
