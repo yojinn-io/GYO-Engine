@@ -60,6 +60,12 @@ Result<std::string> PathAsStored(const std::string& path) {
     return std::move(*stored);
 }
 
+Result<std::vector<std::string>> ListDirectory(const std::string& path) {
+    auto names = GYO::Engine::OS::Files::ListDirectory(path);
+    if (!names) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot list", names.error(), path));
+    return std::move(*names);
+}
+
 Result<void> RemoveIfPresent(const std::string& path) {
     auto removed = GYO::Engine::OS::Files::RemoveFile(path);
     if (!removed && removed.error().code != GYO::Engine::OS::OSErrorCode::NotFound) {

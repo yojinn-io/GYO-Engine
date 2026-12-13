@@ -20,7 +20,7 @@ constexpr std::string_view kHelp =
     "                           --id <asset id> --type <type> [--catalog <catalog>] [--settings <JSON>]\n"
     "  gyo_asset_builder build --content <content root> [--source <content path>]\n"
     "  gyo_asset_builder check --content <content root> [--source <content path>]\n"
-    "  gyo_asset_builder bake <build directory> --product <product>\n"
+    "  gyo_asset_builder bake <build directory> [--product <product>]\n"
     "  gyo_asset_builder --help\n"
     "\n"
     "import copies a file to <content path> under the content root (not when it already\n"
@@ -34,7 +34,8 @@ constexpr std::string_view kHelp =
     "bake runs the product's content target in a configured build directory (the\n"
     "command its content/<product>/bake.json names) and tells what became of each\n"
     "file: processed, cached, kept or copied; on a failure, which file and the\n"
-    "processor's output.\n"
+    "processor's output. --product may be left out when the build directory has\n"
+    "one product's content.\n"
     "Exit status: 0 done (check: up to date), 2 usage, 3 a file could not be read or\n"
     "written, or the build directory has no content of that product, 4 refused\n"
     "(check: a build would change something), 5 the bake failed.\n";

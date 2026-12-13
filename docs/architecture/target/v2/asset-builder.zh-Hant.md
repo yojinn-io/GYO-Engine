@@ -58,12 +58,12 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 
 ### 2.5 `bake`（子宣告 `asset-builder-bake-declaration.zh-Hant.md`）
 
-- `gyo_asset_builder bake <建置目錄> --product <產品>`：讀建置層寫的 `<建置目錄>/content/<產品>/bake.json`，用 OS 層的 `Process::Run` 照原樣執行它的命令（內容目標 `gyo_<產品>--content`），再讀組裝寫的 `report.json`（兩份格式在 `asset.zh-Hant.md` 第 10 節）。處理是組裝與處理器做的；`bake` 只是入口與報告，不另做一套。
+- `gyo_asset_builder bake <建置目錄> [--product <產品>]`：讀建置層寫的 `<建置目錄>/content/<產品>/bake.json`，用 OS 層的 `Process::Run` 照原樣執行它的命令（內容目標 `gyo_<產品>--content`），再讀組裝寫的 `report.json`（兩份格式在 `asset.zh-Hant.md` 第 10 節）。處理是組裝與處理器做的；`bake` 只是入口與報告，不另做一套。
 - 執行前先刪舊的 `report.json`：建置在組裝之前就失敗時（例：處理器本身編不過），上一次的報告不會被當成這一次的。
 - 回覆：文字是處理、快取、原樣部署的每一項一行（`processed`／`cached`／`kept`，帶路徑、id，`processed` 與 `kept` 帶處理器名），原樣複製的只寫件數；資料是 `{"product", "entries", "output"}`，`entries` 照報告原樣，`output` 是建置的全部輸出。CLI 在做完時一次印出（`shell` 沒有進度回報，RC-BK1）。
-- 錯誤：沒有 `bake.json`、版本不認得、命令不是字串陣列 → `NotConfigured`；命令起不來、報告說組裝失敗（detail 帶那一項的路徑、id、處理器與處理器的輸出）、建置不是以 0 結束、或沒有報告 → `BakeFailed`（detail 帶結束碼與建置的輸出）；舊報告刪不掉 → `WriteFailed`。
+- 錯誤：沒有 `bake.json`、版本不認得、命令不是字串陣列、沒給產品而建置目錄不是恰好一個產品 → `NotConfigured`；命令起不來、報告說組裝失敗（detail 帶那一項的路徑、id、處理器與處理器的輸出）、建置不是以 0 結束、或沒有報告 → `BakeFailed`（detail 帶結束碼與建置的輸出）；舊報告刪不掉 → `WriteFailed`。
 - 不在 `bake` 前自動跑 `build`（中間文件 → 遊戲資料）；兩者是不同的命令，要一起跑由作者或 Script 串。
-- `--product` 目前必填（建置目錄只有一個產品時能不能省略，等主會話的決定：Engine 沒有列目錄的公開函式）。
+- 沒給 `--product` 時，用 OS 層的 `ListDirectory` 找 `<建置目錄>/content/*/bake.json`：恰好一個就用它；沒有，或有多個（detail 列出可選的）→ `NotConfigured`（12-14 使用者選 A，HANDOFF `v8-arch-gyo2-1214-list-directory-a`）。
 
 ## 3. Design Invariants（合併前核准定稿；核准頁 [asset-builder-merge-approval.zh-Hant.md](asset-builder-merge-approval.zh-Hant.md) 第 1 節）
 

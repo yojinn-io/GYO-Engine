@@ -186,7 +186,7 @@ std::string BakeText(const BakeReport& report) {
 Reply BakeContent(Session&, const Shell::Arguments& arguments) {
     BakeRequest request;
     request.buildDirectory = arguments.String("build_dir");
-    request.product = arguments.String("product");
+    if (arguments.Has("product")) request.product = std::string(arguments.String("product"));
     auto baked = Bake(request);
     if (!baked) return Base::Err(std::move(baked).error());
     const BakeReport& report = *baked;
@@ -256,7 +256,9 @@ void AddOperations(OperationTable& table) {
                .description = "Bring a product's content up to date in a configured build directory, and tell what "
                               "became of each file: processed, cached, kept or copied.",
                .parameters = {Positional("build_dir", "The configured build directory"),
-                              Required("product", ValueShape::String(), "The product whose content to bring up to date")},
+                              Optional("product", ValueShape::String(),
+                                       "The product whose content to bring up to date (default: the one the build "
+                                       "directory has)")},
                .effect = Effect::WritesOutside},
               &handlers::BakeContent);
 }

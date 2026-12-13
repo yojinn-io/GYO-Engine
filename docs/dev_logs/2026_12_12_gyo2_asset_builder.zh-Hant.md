@@ -240,5 +240,24 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - **S2 建置層**：`Processed.cached`；`assemble_runtime.py --report`（開頭先刪、成功失敗都寫，寫不出報告回 1）；`gyo_finalize_content` 為有內容的產品寫 `bake.json`，只有產品自己的內容目標帶 `--report`（stage 與 `install` 不帶）。多設定的產生器加 `--config <第一個設定>`。
 - **S3 AssetBuilder `asset.bake`**：`Bake.hpp`／`Bake.cpp`，`ErrorCode::NotConfigured`（CLI 3）、`BakeFailed`（CLI 5），`FileAccess::RemoveIfPresent`。
   - **宣告沒寫到、實作時補的**：`bake` 在跑命令前先刪 `report.json`。只靠組裝開頭刪不夠：處理器本身編不過時 cmake 沒跑到組裝，上一次的報告留著，會被當成這一次的。
-  - **`product` 暫時必填**：宣告寫「只有一個產品時可省略」，但 Engine 沒有列目錄的公開函式；照 `tools-use-engine-base` 不在工具自寫。已問主會話（A：OS 層加 `ListDirectory`，推薦；B：必填；C：建置層多寫一份產品清單），等決定。
+  - **`product` 可省略要列目錄**：Engine 沒有列目錄的公開函式；照 `tools-use-engine-base` 不在工具自寫，問主會話（A：OS 層加 `ListDirectory`，推薦；B：必填；C：建置層多寫一份產品清單）。12-14 使用者選 A（「加」，HANDOFF `v8-arch-gyo2-1214-list-directory-a`）：`OS::Files::ListDirectory` 只列一層、名字照 UTF-8 位元組排序；POSIX `opendir`／`readdir`、Windows `FindFirstFileExW`（原生 API，照 #403 的前例）。`bake` 沒給產品時照它找 `content/*/bake.json`，恰好一個就用，否則 `NotConfigured` 列出可選的。
+  - **FileWatch 內部的列目錄不改用 `ListDirectory`**（主會話要求「能共用就共用，不能就寫明原因」）。查了三處：
+    - `common/FileWatch.cpp:58`（變了的資料夾重掃）與 `common/PollingFileWatch.cpp:70`（輪詢的整棵樹）都是 `recursive_directory_iterator`，每一項要看是不是一般檔，輪詢還要讀修改時間與大小。`ListDirectory` 只回名字、只列一層；改用它要自己遞迴、每個名字再 `Stat` 一次，系統呼叫變多，而且 `Stat` 跟著連結走，分不出連結。
+    - `sys/linux/FileWatch.cpp:69`（為每個子資料夾加 inotify 監看）是一層的，最接近，但它要「是資料夾而且不是連結」：同樣需要不跟著連結的種類，`ListDirectory` 沒有、`Files` 也沒有不跟連結的 `Stat`。
+    - 三處都用 `skip_permission_denied`：讀不了的資料夾略過、不算錯；`ListDirectory` 照 AGENTS §1-9 回 `AccessDenied` 讓呼叫端決定。這點呼叫端可以自己處理，不是阻礙。
+    - 結論：阻礙是「每一項的種類（不跟連結）」。若之後 `ListDirectory` 回每一項的種類（像 Rust `read_dir` 的 `file_type`、Godot `DirAccess::current_is_dir`），Linux 那處就能共用；這次照使用者定的「只回名字」，不擴大介面。
 - **文件**：`os.md`（`Run`）、`asset.zh-Hant.md` 第 10 節〈報告與入口〉、`asset-builder.zh-Hant.md` 第 2.5 節與結束碼。
+
+### 突變（本機 darwin，D184 只跑相關）
+
+- os（`docs/architecture/plans/os-subsystem/scripts/mutations.json`）：`os-run-stderr-apart`、`os-run-wait-before-read`、`os-run-exit-dropped`、`os-run-missing-not-found`、`os-list-unsorted`、`os-list-dots-kept`，6/6 killed。`os-run-backslash-before-quote`、`os-run-quote-unescaped` 只在 Windows，本機與 Linux 都會被跳過（Windows 的引號由 L1 的 `OS run passes every argument*` 測試確認）。
+- 建置層（`tests/common/assembly/mutations.json`）：`ab-report-cached-never`、`ab-report-only-on-success`、`ab-report-old-kept`，3/3 killed。
+- AssetBuilder（`tests/asset_builder/mutations.json`）：`tools-ab-bake-report-unread`、`tools-ab-bake-failure-taken`、`tools-ab-bake-stale-report`、`tools-ab-bake-any-product`，4/4 killed。第一次跑時 `cases` 寫成 `[[]ab-bake[]]…`（以為 doctest 的篩選會把 `[` 當萬用字元），執行器回 `no_case`、一條都沒跑；改成 `*ab-bake] …*` 後，逐條先用 `--count` 確認各選到 1 個案例再重跑。
+- 證據：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/bake/mutations-darwin*.log`。
+
+### 本機驗證（darwin，head 是這次的提交）
+
+- 全量建置 0 個警告；`ctest -L "cpu|shader"` 328/328 通過（`build/evidence/v8-arch-gyo2-asset-builder/bake/full-ctest.log`）。
+- 加 `bake` 後，`[ab-ops-schema]` 原本寫死「操作表有 3 個、`bake` 不是命令」，照新的操作表改成 4 個、`bake` 是命令（用 `bake-all` 當不是命令的例子）；CLI 測試原本把 `bake` 當未知命令，同樣改用 `bake-all`。這是規格的變更，不是放寬判定。
+- 實際跑一次（`bake-real.log`）：`gyo_asset_builder bake build/target/_build/test --product object_fps_pvp` → `copied    218 files without a processor`、結束碼 0（`test` 預設沒有登記處理器，所以全是原樣複製）；不給 `--product` → `NotConfigured: … (products: object_connect, object_fps_pvp)`、結束碼 3。
+- 第一次建置漏了 `Bake.cpp`：configure 讀 `CMakeLists.txt` 之後我才加進去，產生的建置檔比我的修改新，ninja 不重跑 configure；touch 改過的 CMake 檔後重建。

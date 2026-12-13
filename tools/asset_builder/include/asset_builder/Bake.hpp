@@ -14,7 +14,7 @@ namespace asset_builder {
 // UTF-8 paths.
 struct BakeRequest final {
     std::string buildDirectory; // a configured build directory (the one holding content/<product>/bake.json)
-    std::string product;
+    std::optional<std::string> product; // none: the one product whose content the build directory has
 };
 
 // What became of one deployed file other than a catalog, as the assembly reported it.
@@ -33,7 +33,8 @@ struct BakeReport final {
 };
 
 // Removes the report of an earlier run, runs bake.json's command and reads the report the assembly wrote.
-// NotConfigured when bake.json is not there or is not version 1 with a command of strings; BakeFailed when the
+// Without a product, the one folder of <build>/content holding a bake.json; NotConfigured when there is none or more
+// than one (the detail lists them). NotConfigured when bake.json is not there or is not version 1 with a command of strings; BakeFailed when the
 // command cannot start, the report says the assembly failed (the detail names the file, its ids and processor and the
 // processor's output), the build ends otherwise than with 0, or it wrote no report it reads (the detail has the exit and
 // the build's output); WriteFailed when the old report cannot be removed.

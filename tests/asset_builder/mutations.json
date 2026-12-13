@@ -786,7 +786,7 @@
    "find": "        report.entries = std::move(*entries);\n",
    "replace": "",
    "target": "gyo_asset_builder_tests",
-   "cases": "[[]ab-bake[]] bake runs*",
+   "cases": "*ab-bake] bake runs*",
    "expect": "REQUIRE\\( baked->entries\\.size\\(\\) == 5 \\)"
   },
   {
@@ -799,7 +799,7 @@
    "find": "    if (!*flag) {",
    "replace": "    if (false) {",
    "target": "gyo_asset_builder_tests",
-   "cases": "[[]ab-bake-failed[]]*",
+   "cases": "*ab-bake-failed*",
    "expect": "CHECK\\( error\\.detail =="
   },
   {
@@ -812,8 +812,21 @@
    "find": "    if (auto removed = detail::RemoveIfPresent(reportPath); !removed) return Base::Err(std::move(removed).error());\n",
    "replace": "",
    "target": "gyo_asset_builder_tests",
-   "cases": "[[]ab-bake-no-report[]]*",
+   "cases": "*ab-bake-no-report*",
    "expect": "CHECK_FALSE\\( std::filesystem::exists\\(fixture\\.report\\) \\)"
+  },
+  {
+   "id": "tools-ab-bake-any-product",
+   "what": "bake without a product takes one of several",
+   "guards": [
+    "asset-builder-bake-declaration 6"
+   ],
+   "file": "tools/asset_builder/src/Bake.cpp",
+   "find": "    if (products.size() == 1) return products.front();",
+   "replace": "    if (!products.empty()) return products.front();",
+   "target": "gyo_asset_builder_tests",
+   "cases": "*ab-bake-product*",
+   "expect": "CHECK\\( error\\.code == ErrorCode::NotConfigured \\)"
   }
  ]
 }

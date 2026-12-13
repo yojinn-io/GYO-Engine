@@ -177,10 +177,39 @@ Result<std::vector<BakeEntry>> ReadReport(const std::string& path, const std::st
     return read;
 }
 
+// The product asked for, or the one product whose content the build directory has.
+Result<std::string> ProductOf(const BakeRequest& request) {
+    if (request.product) return *request.product;
+    const std::string content = request.buildDirectory + "/content";
+    auto present = detail::Exists(content);
+    if (!present) return Base::Err(std::move(present).error());
+    std::vector<std::string> products;
+    if (*present) {
+        auto names = detail::ListDirectory(content);
+        if (!names) return Base::Err(std::move(names).error());
+        for (const std::string& name : *names) {
+            auto configured = detail::Exists(content + "/" + name + "/bake.json");
+            if (!configured) return Base::Err(std::move(configured).error());
+            if (*configured) products.push_back(name);
+        }
+    }
+    if (products.size() == 1) return products.front();
+    if (products.empty()) {
+        return Base::Err(Fail(ErrorCode::NotConfigured, "the build directory has no product's content",
+                              "no bake.json under " + content));
+    }
+    std::string listed;
+    for (const std::string& product : products) listed += (listed.empty() ? "" : ", ") + product;
+    return Base::Err(Fail(ErrorCode::NotConfigured, "the build directory has more than one product; name one",
+                          "products: " + listed));
+}
+
 } // namespace
 
 Result<BakeReport> Bake(const BakeRequest& request) {
-    const std::string folder = request.buildDirectory + "/content/" + request.product;
+    auto product = ProductOf(request);
+    if (!product) return Base::Err(std::move(product).error());
+    const std::string folder = request.buildDirectory + "/content/" + *product;
     auto command = ReadCommand(folder + "/bake.json");
     if (!command) return Base::Err(std::move(command).error());
     // The assembly removes its own report first, but a build that fails before it runs would leave an earlier one.
@@ -188,7 +217,7 @@ Result<BakeReport> Bake(const BakeRequest& request) {
     if (auto removed = detail::RemoveIfPresent(reportPath); !removed) return Base::Err(std::move(removed).error());
 
     BakeReport report;
-    report.product = request.product;
+    report.product = *product;
     auto ended = Process::Run(*command, [&](const std::string_view piece) { report.output += piece; });
     if (!ended) {
         return Base::Err(Fail(ErrorCode::BakeFailed, "the build could not start",

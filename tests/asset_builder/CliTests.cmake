@@ -78,7 +78,8 @@ check(4 import_taken import --content "${content}" --file "${WORK}/notes.txt" --
 check(3 import_missing_file import --content "${content}" --file "${WORK}/none.txt" --path docs/none.txt --id game.text.none --type text)
 check(3 build_missing_root build --content "${WORK}/nothing")
 
-# bake: the build is cmake -E, which copies a report into place (0) or fails (5); no bake.json is 3.
+# bake: the build is cmake -E, which copies a report into place (0) or fails (5); no bake.json, or two products
+# and none named, is 3.
 set(bake "${WORK}/bake-build")
 file(WRITE "${WORK}/bake-report.json" [=[{"version": 1, "product": "sample", "succeeded": true, "entries": [
   {"path": "a.txt", "ids": ["sample.a"], "result": "copied", "processor": null}], "failure": null}
@@ -88,7 +89,10 @@ file(WRITE "${bake}/content/sample/bake.json"
 check(0 bake bake "${bake}" --product sample)
 expect_output(bake "copied    1 file without a processor")
 check(3 bake_unconfigured bake "${bake}" --product other)
-check(2 bake_without_product bake "${bake}")
+check(0 bake_one_product bake "${bake}")
+file(WRITE "${bake}/content/other/bake.json" "{\"version\": 1, \"command\": [\"${CMAKE_COMMAND}\"]}\n")
+check(3 bake_two_products bake "${bake}")
+expect_output(bake_two_products "products: other, sample")
 file(WRITE "${bake}/content/sample/bake.json"
     "{\"version\": 1, \"product\": \"sample\", \"command\": [\"${CMAKE_COMMAND}\", \"-E\", \"false\"]}\n")
 check(5 bake_failed bake "${bake}" --product sample)

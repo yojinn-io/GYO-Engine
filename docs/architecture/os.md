@@ -38,7 +38,7 @@ primitives here.
 | Component | What it gives | Status |
 |---|---|---|
 | `OSError` | The layer's error; the detail keeps the native error code | os-skeleton (landed) |
-| Files | File primitives with UTF-8 paths (`FileReader`, `FileWriter`, `CreateDirectories`, `RenameReplacing`, `RemoveFile`, `Stat`, `Exists`, `MakeAbsolute`, `ResolvedPath`, `PathAsStored`, `SamePathComponent`, `PathToUtf8`/`PathFromUtf8`), message text for a path (`PathForMessage`), the font directories (`FontDirectories`) and this user's data directory for an application (`UserDataDirectory`) | read: os-files-read; write: os-files-write; rename, resolve, compare, fonts: os-tool-files; stored spelling: v8-arch-gyo2-asset-builder (AB-case-voxel); message text: os-path-utf8-sweep; user data directory: v8-arch-gyo2-os-user-data (landed; brought in by the user's owner decision of 2026-11-22 for players' saves) |
+| Files | File primitives with UTF-8 paths (`FileReader`, `FileWriter`, `CreateDirectories`, `RenameReplacing`, `RemoveFile`, `ListDirectory`, `Stat`, `Exists`, `MakeAbsolute`, `ResolvedPath`, `PathAsStored`, `SamePathComponent`, `PathToUtf8`/`PathFromUtf8`), message text for a path (`PathForMessage`), the font directories (`FontDirectories`) and this user's data directory for an application (`UserDataDirectory`) | read: os-files-read; write: os-files-write; rename, resolve, compare, fonts: os-tool-files; stored spelling: v8-arch-gyo2-asset-builder (AB-case-voxel); folder listing: v8-arch-gyo2-asset-builder (AB-bake, the user's choice of 2026-12-14); message text: os-path-utf8-sweep; user data directory: v8-arch-gyo2-os-user-data (landed; brought in by the user's owner decision of 2026-11-22 for players' saves) |
 | Process | Executable path, process and thread CPU time, resident memory, local calendar time, the process ANSI code page (`ExecutablePath`, `ProcessCpuTime`, `CurrentThreadCpuTime`, `ResidentMemoryBytes`, `ToLocalTime`, `AnsiCodePage`); running a program and waiting for it (`Run`) | os-process-info; code page: os-utf8-codepage (landed); resident memory: v8-arch-gyo2-performance-overlay-restyle; `Run`: v8-arch-gyo2-asset-builder (AB-bake) |
 | Machine | The machine's host name as the OS reports it (`HostName`) | v8-arch-gyo2-display-name (landed; the observed pressure of a Feature, D78: the player's display name, whose default is the host name, the user's decision of 2026-11-28; declaration `docs/architecture/target/v2/display-name-declaration.zh-Hant.md`) |
 | Process code page | The manifest that makes every Windows executable of the repository run with UTF-8 as its ANSI code page, and the CMake module that embeds it in one executable (`engine/core/os/cmake`); the build layer chooses the executables (`build/cmake/GyoCodePage.cmake`) | os-utf8-codepage (landed) |
@@ -117,6 +117,14 @@ pressure, a Feature that needs it, or the user's owner decision (Replacement Cri
     a missing source is `NotFound`; a directory at the target is an error; on failure the target is unchanged; an
     error's `path_bytes` is the target's. `RemoveFile` removes a file, never a directory (`InvalidPath` on every
     platform); a missing file is `NotFound`. Both take long paths as reads do.
+  - `ListDirectory` gives the names in a folder, one level, sorted by their UTF-8 bytes, without `.` and `..`: POSIX
+    `opendir`/`readdir`, Windows `FindFirstFileExW` on `<folder>\*` (long paths as reads do; the wildcard characters
+    `* ? < > "` in the path are refused with `InvalidPath`, since the search would take them as a pattern). A link is
+    listed by its own name and not followed. A missing folder is `NotFound`; a path that is not a folder, or one
+    that cannot be read, is the native error's code; a POSIX name with no UTF-8 form is `InvalidEncoding` (the
+    whole listing, not a skipped name). It gives names only, no kind or size: FileWatch's own walks stay apart
+    (they recurse, read each entry's kind without following links and skip folders they may not read; see the
+    AB-bake dev_log).
   - `ResolvedPath` is what `std::filesystem::weakly_canonical` gives, in `/` form: `MakeAbsolute`, then links
     resolved in the longest prefix that exists, the rest appended as written and dot segments removed lexically. A
     root with nothing existing after it stays as written, as `weakly_canonical` keeps `root_path()`. POSIX finds

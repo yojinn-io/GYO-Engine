@@ -150,6 +150,28 @@ TEST_CASE("[ab-bake-config] bake needs a bake.json of the product it reads") {
     }
 }
 
+TEST_CASE("[ab-bake-product] without a product, bake takes the one the build directory has, and only then") {
+    const Fixture fixture = BuildDirectory("product", kReport, 0);
+    BakeRequest request = RequestFor(fixture);
+    request.product.reset();
+    SUBCASE("one product") {
+        std::filesystem::create_directories(fixture.build / "content/unconfigured");
+        auto baked = Bake(request);
+        REQUIRE_MESSAGE(baked.has_value(), (baked ? "" : Base::Describe(baked.error())));
+        CHECK(baked->product == "sample");
+    }
+    SUBCASE("two products") {
+        WriteText(fixture.build / "content/another/bake.json", R"({"version": 1, "command": ["cmake"]})");
+        const Error error = Refused(request);
+        CHECK(error.code == ErrorCode::NotConfigured);
+        CHECK(error.detail == "products: another, sample");
+    }
+    SUBCASE("none") {
+        request.buildDirectory = Utf8(WorkDirectory("bake-product-none"));
+        CHECK(Refused(request).code == ErrorCode::NotConfigured);
+    }
+}
+
 TEST_CASE("[ab-bake-start] a command that cannot start fails the bake") {
     const Fixture fixture = BuildDirectory("start", kReport, 0);
     WriteText(fixture.build / "content/sample/bake.json",
