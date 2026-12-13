@@ -803,9 +803,10 @@ Engine::Base::Result<void, KernelError> World::RunObservers(ObserverTrigger trig
         if (verification_) changed = CompareAfter(observerAccess_[index]);
         std::optional<KernelError> error = Detail::CombineCall(call, std::move(result), changed);
         if (!error) continue;
-        const char* what = trigger == ObserverTrigger::Add ? "Add of component '"
-                           : trigger == ObserverTrigger::Remove ? "Remove of component '"
-                                                                : "event '";
+        const char* what = trigger == ObserverTrigger::Add               ? "Add of component '"
+                           : trigger == ObserverTrigger::Remove          ? "Remove of component '"
+                           : trigger == ObserverTrigger::TargetDespawned ? "TargetDespawned of relationship '"
+                                                                         : "event '";
         const std::string& subject =
             trigger == ObserverTrigger::Event ? data_->events[id].name : data_->components[id].name;
         error->Wrap("observer '" + record.name + "' of " + what + subject + "' at " +
@@ -1080,6 +1081,13 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     std::vector<std::pair<EntityId, std::string_view>> spawnedHere;
     // The trigger records of both phases, in order (delivered by the last step).
     std::vector<Detail::Record*> triggers;
+    // Kernel-follow-target declaration 3.5.3: the TargetDespawned<R> notices of both phases, in order.
+    struct Notice {
+        EntityId source;
+        ComponentId relationship;
+        EntityId target;
+    };
+    std::vector<Notice> notices;
 
     // K0: the running level's records start at its windowBase; the records
     // before it are the outer levels', applied later at their own sync points.
@@ -1093,6 +1101,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         // Kernel-follow-target declaration 3.2: what the hooks and observers of this application record sees
         // the World from here on.
         applicationStart_ = destroyCount_;
+        const std::uint64_t phaseStart = destroyCount_;
         // The triggers (Commands::Trigger) wait for the last step, in record order.
         for (Record& r : records) {
             if (r.kind == RecordKind::Trigger) triggers.push_back(&r);
@@ -1158,6 +1167,30 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             RecordRejectedRelationship(std::move(rejected));
         };
         auto holds = [&](EntityId entity, EntityId target) { return target != entity && alive(target); };
+
+        // Kernel-follow-target declaration 3.5.3: what may be a TargetDespawned<R> notice, collected where the
+        // kernel takes a source as its target's despawn says (steps 2 and 2b, the followers, steps 5 and 5b), and
+        // judged by the three conditions when the application ends. Only of a change, for an observed relationship.
+        struct Candidate {
+            EntityId source;
+            // The identity this application spawns, not the one alive before.
+            bool spawned;
+            std::size_t kind;
+            EntityId target;
+            std::uint64_t windowStart;
+        };
+        std::vector<Candidate> candidates;
+        auto notice = [&](EntityId source, bool spawned, const Kind& kind, EntityId target, std::uint64_t windowStart) {
+            if (application.kind != Detail::Application::Kind::Change || !kind.row->targetDespawnedObserved) return;
+            candidates.push_back(Candidate{source, spawned, static_cast<std::size_t>(&kind - kinds.data()), target, windowStart});
+        };
+        // Condition 1 for a source alive before: its record of the kind in the last net result walked while it
+        // lived (no target for a removal), not its cell.
+        struct Recorded {
+            std::optional<EntityId> target;
+            std::uint64_t windowStart;
+        };
+        std::map<std::pair<EntityId, std::size_t>, Recorded> recorded;
 
         // The entities with a record that are alive before step 2 (E1 of the net result).
         std::vector<EntityId> aliveBefore;
@@ -1236,6 +1269,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                             auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);
                             if (!hooked) return hooked;
                             columns_[kind->row->source]->Erase(source);
+                            notice(source, false, *kind, id, phaseStart);
                         }
                         continue;
                     }
@@ -1263,7 +1297,9 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                     ++entitiesEpoch_;
                     destroyedAt_[id] = ++destroyCount_;  // the destroy log (kernel-follow-target 3.2)
                     for (std::size_t k = 0; k < kinds.size(); ++k) {
-                        if (named[k]) detach(kinds[k], id, *named[k]);
+                        if (!named[k]) continue;
+                        detach(kinds[k], id, *named[k]);
+                        notice(id, false, kinds[k], *named[k], phaseStart);
                     }
                     std::vector<EntityId> linked;
                     Pending detached{id, true, {}};
@@ -1334,22 +1370,30 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         };
         std::set<EntityId> newFollowers;
         std::set<std::pair<EntityId, ComponentId>> detachFollowers;
+        // Whether the net result spawns id (net.spawns is by EntityId).
+        auto spawnOf = [&](EntityId id) {
+            const auto at = std::lower_bound(net.spawns.begin(), net.spawns.end(), id,
+                                             [](const NetSpawn& kept, EntityId key) { return kept.record->entity < key; });
+            return at != net.spawns.end() && at->record->entity == id;
+        };
+        std::vector<Source> sources;
         while (application.kind == Detail::Application::Kind::Change) {
-            // Whether the net result spawns id (net.spawns is by EntityId).
-            auto spawnOf = [&](EntityId id) {
-                const auto at = std::lower_bound(net.spawns.begin(), net.spawns.end(), id,
-                                                 [](const NetSpawn& kept, EntityId key) { return kept.record->entity < key; });
-                return at != net.spawns.end() && at->record->entity == id;
-            };
             // Each source cell of the net result: the insert its cell keeps, or the spawn's bundle part.
-            std::vector<Source> sources;
+            sources.clear();
             std::set<std::pair<EntityId, ComponentId>> inserted;
             for (const Record* r : net.inserts) {
                 inserted.emplace(r->entity, r->id);
                 if (Kind* kind = kindOf(r->id)) {
-                    sources.push_back(Source{kind, r->entity, kind->row->ops.targetIn(*r->value), r->windowStart,
-                                             spawnOf(r->entity)});
+                    const EntityId target = kind->row->ops.targetIn(*r->value);
+                    const bool spawned = spawnOf(r->entity);
+                    sources.push_back(Source{kind, r->entity, target, r->windowStart, spawned});
+                    if (!spawned) recorded[{r->entity, static_cast<std::size_t>(kind - kinds.data())}] = Recorded{target, r->windowStart};
                 }
+            }
+            for (const auto& [id, component] : net.removes) {
+                const Kind* kind = kindOf(component);
+                if (kind == nullptr || inserted.contains({id, component})) continue;
+                recorded[{id, static_cast<std::size_t>(kind - kinds.data())}] = Recorded{std::nullopt, 0};
             }
             for (const NetSpawn& kept : net.spawns) {
                 const Record& spawn = *kept.record;
@@ -1397,6 +1441,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                     detachFollowers.emplace(source.entity, source.kind->row->source);
                 } else if (!source.spawned) {
                     oldFollowers.push_back(source.entity);
+                    notice(source.entity, false, *source.kind, source.target, source.windowStart);
                 }
             }
             if (oldFollowers.empty()) break;
@@ -1405,6 +1450,11 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             // Step 2b: the old followers' destroys go into the log, so the walk is taken again.
             if (Result expanded = expand(oldFollowers); !expanded) return expanded;
             net = NetOf(records, view);
+        }
+        for (const Source& source : sources) {
+            if (source.spawned && newFollowers.contains(source.entity)) {
+                notice(source.entity, true, *source.kind, source.target, source.windowStart);
+            }
         }
         // A new follower's identity is never spawned: its spawn and its inserts go (not DroppedMissingEntity).
         if (!newFollowers.empty()) {
@@ -1477,6 +1527,8 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                     // Kernel-follow-target: a target that lived in the window is no record (the user's Q2 A).
                     if (!detachFollowers.contains({winner.entity, winner.id})) {
                         rejectRelationship(*kind, winner, winner.entity, target);
+                    } else {
+                        notice(winner.entity, spawnOf(winner.entity), *kind, target, winner.windowStart);
                     }
                     if (existing && spawned) {
                         sources.Erase(winner.entity);
@@ -1530,6 +1582,8 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                 if (!holds(source, *target)) {
                     if (!detachFollowers.contains({source, kind.row->source})) {
                         rejectRelationship(kind, *attach.record, source, *target);
+                    } else {
+                        notice(source, spawnOf(source), kind, *target, attach.record->windowStart);
                     }
                     sources.Erase(source);
                     std::erase_if(added, [&](const NewCell& c) { return c.entity == source && c.component == kind.row->source; });
@@ -1638,6 +1692,32 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             }
             slot.changed = stamp;
         }
+
+        // TargetDespawned<R> (declaration 3.5.3): one notice per (source identity, kind) whose three conditions
+        // hold, in (EntityId, relationship table) order, the identity alive before first.
+        std::map<std::tuple<EntityId, std::size_t, bool>, EntityId> chosen;
+        for (Candidate candidate : candidates) {
+            if (!candidate.spawned) {
+                // Condition 3: not despawned by its own record.
+                if (std::binary_search(despawns.begin(), despawns.end(), candidate.source)) continue;
+                // Condition 1: the net result's record, when it has one.
+                if (const auto at = recorded.find({candidate.source, candidate.kind}); at != recorded.end()) {
+                    if (!at->second.target) continue;
+                    candidate.target = *at->second.target;
+                    candidate.windowStart = at->second.windowStart;
+                }
+            }
+            // Condition 2: the target lived in the window and is not alive now.
+            const bool lived = DestroyedSince(candidate.target, candidate.windowStart) ||
+                               std::binary_search(net.ghosts.begin(), net.ghosts.end(), candidate.target) ||
+                               newFollowers.contains(candidate.target);
+            if (!lived || alive(candidate.target)) continue;
+            const auto [at, made] = chosen.try_emplace({candidate.source, candidate.kind, candidate.spawned}, candidate.target);
+            GYO_ASSERT(made || at->second == candidate.target);  // one target per key (declaration 10, stop 8)
+        }
+        for (const auto& [key, target] : chosen) {
+            notices.push_back(Notice{std::get<0>(key), kinds[std::get<1>(key)].row->source, target});
+        }
         return {};
     };
 
@@ -1646,6 +1726,12 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     // resource step and before the sync epoch moves, so they see every change
     // of this sync point. What they record goes to the next window.
     auto deliver = [&]() -> Result {
+        // Kernel-follow-target declaration 3.5.3: the kernel's TargetDespawned<R> first, then Commands::Trigger.
+        for (const Notice& sent : notices) {
+            auto observed = RunObservers(ObserverTrigger::TargetDespawned, sent.relationship, &sent.target, sent.source,
+                                         planPos, schedule, stamp, false);
+            if (!observed) return observed;
+        }
         for (const Record* r : triggers) {
             auto observed = DeliverEvent(r->id, r->value->Payload(),
                                          r->hasTarget ? std::optional<EntityId>(r->entity) : std::nullopt, r->options,
