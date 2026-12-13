@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of world_asset (docs/architecture/target/v2/asset.zh-Hant.md; declaration docs/architecture/target/v2/asset-declaration.zh-Hant.md, sections 9, 10 and 30.3): the scenario, view and summary tests, one 'add that member' mutant per compile-failure sample, and the hash of 5.9.1 (AS-6). Each guards a Design Invariant of the formal page (guards 'asset AS-n') or a rule of the declaration. Run: python3 -B tests/common/mutation/run_mutations.py --build-dir build/target/_build/core --catalog tests/common/world_asset/mutations.json --cmake <cmake>",
+ "description": "Declared mutants of world_asset (docs/architecture/target/v2/asset.zh-Hant.md; declaration docs/architecture/target/v2/asset-declaration.zh-Hant.md, sections 9, 10 and 30.3): the scenario, view and summary tests, one 'add that member' mutant per compile-failure sample, the hash of 5.9.1 (AS-6), and the value read from the engine's file and the author's over it (AuthorOverlay.hpp, picking P4 step 0, author-overlay-). Each guards a Design Invariant of the formal page (guards 'asset AS-n') or a rule of the declaration. Run: python3 -B tests/common/mutation/run_mutations.py --build-dir build/target/_build/core --catalog tests/common/world_asset/mutations.json --cmake <cmake>",
  "mutants": [
   {
    "id": "aw-apply-mid-frame",
@@ -323,6 +323,84 @@
    "target": "gyo_world_asset_tests",
    "expect": "variant\\ HANDLE_LIFE\\ compiled",
    "expect_build_failure": true
+  },
+  {
+   "id": "author-overlay-falls-back",
+   "what": "an author's file that cannot be read counts as read (the engine's value is used)",
+   "guards": [
+    "picking-p4-declaration 4.0 第 0 步"
+   ],
+   "file": "engine/modules/world_asset/include/engine/world_asset/AuthorOverlay.hpp",
+   "find": "    const Status now = failure != nullptr ? Status::Failed : Status::Waiting;",
+   "replace": "    const Status now = failure != nullptr ? Status::Ready : Status::Waiting;",
+   "target": "gyo_world_asset_tests",
+   "cases": "overlay:*",
+   "expect": "\\[author\\-overlay\\-failed\\]"
+  },
+  {
+   "id": "author-overlay-reload-not-applied",
+   "what": "a reload of the author's file is not applied (only the first value is)",
+   "guards": [
+    "picking-p4-declaration 4.0 第 0 步"
+   ],
+   "file": "engine/modules/world_asset/include/engine/world_asset/AuthorOverlay.hpp",
+   "find": "revision != load.revision) {",
+   "replace": "load.revision == 0) {",
+   "target": "gyo_world_asset_tests",
+   "cases": "overlay:*",
+   "expect": "\\[author\\-overlay\\-reload\\-applied\\]"
+  },
+  {
+   "id": "author-overlay-own-change-overwritten",
+   "what": "the author's file is applied every frame, so the author's own change to the value does not hold",
+   "guards": [
+    "picking-p4-declaration 4.0 第 0 步"
+   ],
+   "file": "engine/modules/world_asset/include/engine/world_asset/AuthorOverlay.hpp",
+   "find": "revision != load.revision) {",
+   "replace": "true) {",
+   "target": "gyo_world_asset_tests",
+   "cases": "overlay:*",
+   "expect": "\\[author\\-overlay\\-own\\-change\\-holds\\]"
+  },
+  {
+   "id": "author-overlay-reload-failure-untold",
+   "what": "a failed reload is not told (the state stays Ready)",
+   "guards": [
+    "picking-p4-declaration 4.0 第 0 步"
+   ],
+   "file": "engine/modules/world_asset/include/engine/world_asset/AuthorOverlay.hpp",
+   "find": "        if (reload != reloads.end()) {",
+   "replace": "        if (false) {",
+   "target": "gyo_world_asset_tests",
+   "cases": "overlay:*",
+   "expect": "\\[author\\-overlay\\-reload\\-failed\\]"
+  },
+  {
+   "id": "author-overlay-ready-not-told",
+   "what": "the author's file read does not make the state Ready",
+   "guards": [
+    "picking-p4-declaration 4.0 第 0 步"
+   ],
+   "file": "engine/modules/world_asset/include/engine/world_asset/AuthorOverlay.hpp",
+   "find": "        } else if (state.Read().status != Status::Ready) {",
+   "replace": "        } else if (false) {",
+   "target": "gyo_world_asset_tests",
+   "cases": "overlay:*",
+   "expect": "\\[author\\-overlay\\-ready\\]"
+  },
+  {
+   "id": "author-overlay-not-applied",
+   "what": "the author's file is not applied over the engine's (the engine's value is kept)",
+   "guards": [
+    "picking-p4-declaration 4.0 第 0 步"
+   ],
+   "file": "engine/modules/world_asset/include/engine/world_asset/AuthorOverlay.hpp",
+   "find": "            value.Get() = Apply(source->engine, *patch);",
+   "replace": "            value.Get() = source->engine;",
+   "target": "gyo_world_asset_tests",
+   "cases": "overlay:*",
+   "expect": "\\[author\\-overlay\\-over\\-engine\\]"
   }
  ]
 }

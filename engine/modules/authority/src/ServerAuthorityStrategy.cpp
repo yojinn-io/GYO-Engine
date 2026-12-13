@@ -252,7 +252,9 @@ private:
     Kernel::Hasher h_;
 };
 
-constexpr std::uint32_t kConsistencyVersion = 1;
+// Raised when the Kernel applies records differently, so two ends of different Kernels tell apart (the user's
+// 2026-11-15 rule for fingerprint versions). 2: the sync point applies each entity's and cell's net result.
+constexpr std::uint32_t kConsistencyVersion = 2;
 
 // An access set by names (never kernel ids: a Client registers more ordinary data, L10), each list sorted.
 // leaveOut: a read left out (the rollback's condition's read of Resimulation, at one end only).
