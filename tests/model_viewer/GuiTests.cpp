@@ -190,7 +190,8 @@ TEST_CASE("A document whose model is not there opens and is drawn without a Prog
         file << text;
         REQUIRE(file.good());
     }
-    auto product = Make(path.string());
+    const std::u8string utf8 = path.generic_u8string(); // UTF-8 whatever the code page
+    auto product = Make(std::string(utf8.begin(), utf8.end()));
     Frames(*product, 3);
     CHECK(uiPasses == 1);
     CHECK(previewDraws == 0);

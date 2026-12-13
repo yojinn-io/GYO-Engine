@@ -1,10 +1,8 @@
 # 合併前核准：model_viewer（`v8-arch-gyo2-tools-model`）
 
-更新：2026-12-13。**路徑部分暫停，等研究卡（HANDOFF `v8-arch-gyo2-1213-tools-interaction-research`）。**宣告第 7.7 節的修訂 5（E1、E2、內容根）已推送、留在分支上，去留等研究卡的結論；這一頁第 2～5 節還沒照修訂 5 更新，研究卡定了再一起改。Linux 完整重跑也等那之後。合併要使用者另外說「合併」。
+更新：2026-12-13。**狀態：修訂 6（交互模式 A）已實作（head `724de583e`），等 L1、純淨審查、Linux 完整重跑，之後等合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#501](https://github.com/yojinn-io/GYO-Engine/pull/501)（draft，base `gyo2`）。宣告：[tools-port-declaration.zh-Hant.md](tools-port-declaration.zh-Hant.md) 第 5.0 節（工具共同條款，P15）與第 7.7 節（子批宣告修訂 2～6；修訂 4 核准 `v8-arch-gyo2-1212-t3-rev4-approved`，修訂 6 依使用者「工具交互模式選 A」`v8-arch-gyo2-1213-tools-mode-a-499-ea`，主會話核對放行）。dev_log：[2026_12_12_gyo2_tools_model_viewer.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_tools_model_viewer.zh-Hant.md)。
 
-舊狀態（12-12）：等 Linux 完整重跑，之後等合併前核准。 PR [yojinn-io/GYO-Engine#501](https://github.com/yojinn-io/GYO-Engine/pull/501)（draft，base `gyo2`）。宣告：[tools-port-declaration.zh-Hant.md](tools-port-declaration.zh-Hant.md) 第 7.7 節（子批宣告修訂 2＋修訂 3＋修訂 4，修訂 4 核准 `v8-arch-gyo2-1212-t3-rev4-approved`）。dev_log：[2026_12_12_gyo2_tools_model_viewer.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_tools_model_viewer.zh-Hant.md)。
-
-要你看的有兩件：第 2 節審查提出、我建議不改的六項；第 4 節的待開卡清單。
+要你看的有三件：第 1 節修訂 5、6 的經過（Engine 公開介面多一個 `RelativeNativePath`）；第 2 節審查提出、我建議不改的；第 4 節的待開卡清單。
 
 ## 1. 做了什麼、和宣告的出入
 
@@ -16,18 +14,20 @@
 - **和宣告的出入**：
   - 修訂 4：(a) 追認實作時改的格式規則（空 `events` 拒絕、縮排 2、開檔時也查路徑）；(b) 模型對不上時開檔只標出、存檔才拒絕；(c) 路徑段規則（不收空名或 `.`、名字後的 `..`、超過根的 `..`）、`clips`／`sounds` 必填可空、`(model, clip)` 以寫下的字串比、`-0` 當 0。三項都核准（`v8-arch-gyo2-1212-t3-rev4-approved`），宣告第 7.7.3、7.7.4 節已改。**(a) 是實作時先改了格式才補修訂，這是我的錯**；之後改到中間格式，一律先停下交核准再寫程式（宣告與 dev_log 都記了）。
   - 不改格式的出入（dev_log〈和宣告不同的地方〉）：存檔排版縮排 2、每個物件展開；骨架畫成點和線，不是細方塊；CLI 收位置參數 `info <檔>`、`roundtrip <檔>`（照 audio_editor），不是 `--model`／`--events`；預覽相機的 orbit 從 voxel_map_editor 複製一份精簡版。
+  - **修訂 5 → 修訂 6（路徑）**：修訂 5 讓工具在內容根下工作（Engine 加 E1 `ReferencePathTo`、E2 `NativePathWithin`），使用者看過後暫停，交研究卡（#511）比較交互模式，選 A：工具＝獨立 DCC，只讀寫自己的中間文件，素材管理只在 AssetBuilder（宣告第 5.0 節）。修訂 6 撤掉 E1、E2（`f91486b73`，相關檔取回 `5a431c907^`），Engine 只多 IO 層的 `RelativeNativePath` 一個公開介面；工具拿掉內容根，引用寫成「相對於文件資料夾」的路徑（`724de583e`）。中間文件的格式與引用的文字不變（文件與檔都在內容根下時，和修訂 5 寫出的逐字相同）。修訂 5 的 E1、E2、工具改寫 commit 留在分支歷史裡，沒有 revert commit 以外的改寫。
+  - 修訂 5 期間和路徑無關、留下的修正：`roundtrip` 比存檔真正寫出的文字；視窗的命令列字交給 Shell 的解析；存回原檔不重新換算路徑；文件重置收成一處；`plugins/imgui` 加 Dear ImGui 內建的 `imgui_stdlib.cpp`，換掉自寫的字串輸入框（主會話轉來，「Engine 有就用」也適用於 Plugin）。
   - 要逐位元組比較的 fixture 加 `.gitattributes` 的 `-text`（`tests/model_viewer/fixtures/`），和 #502、`tests/voxel_map_editor/fixtures/` 相同（L1 第一次 Windows 紅的原因，第 5 節）。
 
 ## 2. 審查提出、我建議不改的
 
-兩份審查都以 `bdd9e824e` 為對象，都沒有 blocker：設計審查 Opus／high（`general-purpose`）；純淨 Code Review **Fable／high**（`pure-code-reviewer`，只給範圍）。處理表在 dev_log〈審查與修正〉（設 1–8、純 1–15）。以下六項是設計上的取捨，建議不改：
+修訂 5、6 的純淨審查另記（下面）。前兩份審查都以 `bdd9e824e` 為對象，都沒有 blocker：設計審查 Opus／high（`general-purpose`）；純淨 Code Review **Fable／high**（`pure-code-reviewer`，只給範圍）。處理表在 dev_log〈審查與修正〉（設 1–8、純 1–15）。以下六項是設計上的取捨，建議不改：
 
 | 項 | 審查的說法 | 建議照舊的理由 |
 |---|---|---|
-| 純 1 | 一個型別同時代表兩種路徑形態（檔內相對、記憶體裡絕對） | 已改一半：`ForEachPath` 是路徑欄位唯一的列舉處，讀寫時轉換。拆成兩個型別要複製整套結構與檢查；和 #502 的同形程式一起在 F-10 判 |
+| 純 1 | 一個型別同時代表兩種路徑形態（檔內相對、記憶體裡絕對） | 已改一半：`ForEachPath` 是路徑欄位唯一的列舉處，讀寫時轉換。拆成兩個型別要複製整套結構與檢查；留在〈後續〉 |
 | 純 8 | `Viewer` 職責太多，該拆成文件 session 與預覽 | 已搬出 `DialogFor`、`Files.hpp`、`Models.hpp`，衍生狀態收在一個 `Refresh()`。剩下的拆分是結構整理、不改行為，等下一個動到 `Viewer` 的功能再做 |
 | 純 8 | `ViewerWindow.cpp` 太長，可拆面板 | 同上，結構整理；GUI 測試現在能從外面拿到 viewer，拆時有網 |
-| 純 12、設 2 | 路徑文法（分隔字元、磁碟代號）該在 OS 層；Windows 上大小寫不同的路徑算兩個 | 要改 Engine 的 OS 層，是本批的停止條件；排進第 4 節 T3-1 |
+| 純 12、設 2 | 路徑文法（分隔字元、磁碟代號）該在 OS 層；Windows 上大小寫不同的路徑算兩個 | **修訂 6 已處理**：路徑運算全交 Engine（`MakeAbsolute`、`RemoveDotSegments`、`RelativeNativePath` 用 `SamePathComponent` 比名字）。大小寫只差的兩個寫法在工具裡仍算兩個；大小寫對不對由 AssetBuilder 判（研究卡第 8 節，`CaseMismatch` 要不要做交使用者） |
 | 純 15 | 試聽時間的預期值照抄遊戲的算式 | 工具與遊戲只以資料交接、各自持有知識、用測試對齊（AGENTS §1.7）；遊戲的算式改了要同步，記在〈後續〉 |
 | 設 nit | New／Open 不問就丟掉沒存的改動 | audio_editor 也只在關窗時問（`imgui_tool_window` 的 `CloseGuard`）；三個工具一起在那一層做比較一致，排進第 4 節 T3-3 |
 
@@ -35,7 +35,15 @@
 
 這六項你如果要改，我會加進第 4 節，不在本 PR 改。
 
-## 3. 改判定的檢證：`tools-model-path-absolute`
+**修訂 5 的純淨審查**（Opus／high，`09b97c42b..5173ced2b`；Fable 全停）：8 項，6 項當場修（dev_log〈修訂 5 的純淨審查〉）；第 2、6 點（E2 的形狀）轉主會話，後來因修訂 6 撤掉 E2 而不再適用；第 1 點的主體（內容路徑的強型別）因修訂 6 拿掉內容路徑而不再適用。
+
+**修訂 6 的純淨審查**（Opus／high，`787f9de44..724de583e`）：9 項。改 3 項：文件在檔案系統根或磁碟根時讀寫不一致（第 1 點，讀寫都改用 `<文件>/..` 交 Engine 處理根）、`Exists` 兩份、GUI 測試的 UTF-8。其餘 6 項不改，理由在 dev_log〈修訂 6 的純淨審查〉：引用的文法與大小寫歸 AssetBuilder（宣告第 5.0 節）；不加錯誤碼、不公開 IO 的 `Lexical`、不動 OS 層（修訂 6 的放行條件），後兩件列〈後續〉。
+
+## 3. 改判定的檢證
+
+修訂 5、6 各有一次改判定，五點在 dev_log〈改判定的檢證：修訂 5 改掉的路徑判定〉〈改判定的檢證：修訂 6 改掉的路徑判定〉。修訂 6 的摘要：工具不再判引用合不合法、在不在內容根下（放寬）；絕對引用、走出檔案系統根、算不出相對路徑才拒（收緊）；放寬的部分由 AssetBuilder 的 `ResolveReferencePath` 守（使用者選 A 的結果）。下面是修訂 4 時的那一次。
+
+### 3.1 `tools-model-path-absolute`
 
 修訂 4 (c) 加了「段不可空」之後，這條突變（絕對路徑不拒絕）判成 `wrong_failure`：`/` 開頭的路徑仍被新規則擋下，失敗不在 `expect` 那一句。看過結果才改，所以算改判定。全文在 dev_log〈改判定的檢證：`tools-model-path-absolute` 的 `expect`〉，摘要：
 
@@ -53,11 +61,11 @@
 
 | # | 項目 | 觸發條件 |
 |---|---|---|
-| T3-1 | 路徑文法與比較放進 OS 層：分隔字元、磁碟代號、Windows 的大小寫比較（純 12、設 2）。要改 Engine，和 #502 的 F-10（工具共用的 `References`／`FileAccess`）一起判 | F-10 開卡時（#501 與 #502 都合併後）；或 AssetBuilder 要同一套解析時 |
+| T3-1 | ~~路徑文法與比較放進 OS 層~~ **修訂 6 已處理**（路徑運算全交 Engine；F-10 不再需要，宣告第 7.7 節修訂 5／6） | — |
 | T3-2 | 預覽相機的 orbit 共用：voxel_map_editor 與 model_viewer 各一份，是否進 `imgui_tool_window` | ui_editor（T4）也要 orbit 時 |
 | T3-3 | 沒存的改動在 New／Open 時也問：audio_editor、model_viewer、item_editor 一起，在 `imgui_tool_window` 層 | 使用者提出；或下一個 `imgui_tool_window` 的工具開卡時 |
 
-**不另開卡、留在 dev_log〈後續〉的**：`Viewer` 拆 session／預覽、`ViewerWindow.cpp` 拆面板、兩種路徑形態分型別（併入 F-10 判）、試聽算式與遊戲同步。
+**不另開卡、留在 dev_log〈後續〉的**：`Viewer` 拆 session／預覽、`ViewerWindow.cpp` 拆面板、兩種路徑形態分型別、試聽算式與遊戲同步。T3-3（New／Open 不問）主會話已記進〈後續小事〉（`d0a5848f0`）。
 
 **已由別處負責的**：修訂 4 (a)(c) 與 AssetBuilder 對齊：AssetBuilder 宣告第 15 節已寫要對齊 T3 修訂 4（主會話 12-12 確認，不另轉）。
 
@@ -65,13 +73,18 @@
 
 細節見 dev_log〈驗證〉。
 
-- **本機**（macOS arm64；gui 變體 `build/target/_build/model`，cli 變體 `build/target/_build/model-cli`）：`ctest -R "gyo_model_viewer|naming"` gui 5/5、cli 4/4；`gyo_model_viewer_tests` 48 案 511 條；`gyo_model_viewer_gui_tests` 4 案。
+- **修訂 6（head `724de583e`）**：
+  - 本機（macOS arm64，`build/target/_build/model`）：`ctest -L "cpu|shader"` 300/300（第一輪 299/300，`os.boundary_guard` 擋下測試裡的 `#ifdef _WIN32`，改成執行時判斷）。
+  - 本機突變：工具 21/21 killed（`mutations-rev6-tool.log`＋`-rerun.log`：兩條 `no_case` 改 `cases` 後 killed）；io 新增 6 條，本機 4/4 killed，2 條只在 Windows（`mutations-rev6-io.log`）。
+  - L1：run 49075105773 **（跑完補）**。
+- **修訂 5 期間**：L1 run 49008925621（`789edd6a5`）三平台通過；Package trial run 49008931188 通過。
+- **修訂 4 時**（以下是當時的紀錄）。本機（macOS arm64；gui 變體 `build/target/_build/model`，cli 變體 `build/target/_build/model-cli`）：`ctest -R "gyo_model_viewer|naming"` gui 5/5、cli 4/4；`gyo_model_viewer_tests` 48 案 511 條；`gyo_model_viewer_gui_tests` 4 案。
 - **本機突變**：22／22 killed（`mutations-all-22.log`）。本批新增：審查修正 6 條、修訂 4 (c) 4 條；改判定 1 條（第 3 節）。L1 修正後只改到標頭的那 1 條（`tools-model-doc-version`）重跑，killed。
-- **Linux 完整重跑**（D184，`container_run.py plan --scope changed-files`，base `f76de99c0`，head `2661114da`）：23 條（`tests/model_viewer/mutations.json` 22 條：`gyo_model_viewer_tests` 21、command 1；`tests/common/ci/r0b3_mutations.json` 1 條 `ci-broken-release-selection`，本 PR 改了 `config/tools.csv`）。**（等主會話排主機，跑完補）**。證據：主 checkout `build/evidence/v8-arch-gyo2-tools-model/linux-rerun/`。
+- **Linux 完整重跑**（D184，`container_run.py plan --scope changed-files`）：修訂 4 時的 plan（head `2661114da`，23 條）作廢；修訂 6 的 L1 綠了之後重新 plan（範圍多了 io 與 asset 的目錄），主會話排主機（最多 6 CPU／12 GiB）。**（跑完補）**。證據：主 checkout `build/evidence/v8-arch-gyo2-tools-model/linux-rerun/`。
 - **L1**：
   - `aa9b240ce`：run 48967923282，macos-arm64 過；linux-x64 測試全過，但 GCC 14 新增 11 個 `-Wmissing-field-initializers`（警告 gate 紅）；windows-x64 fixture 被 checkout 成 CRLF、兩個逐位元組比較的案紅，另有 `fopen` 的 C4996。`bf5902e51` 改：aggregate 成員加 `{}`（在 `gyo-linux` 的 GCC 14 以最小重現確認）、fixture 加 `-text`、`std::ofstream`。沒改任何斷言或 `expect`。
   - `bf5902e51`：run 48975376069，三平台成功，CI gate 成功。
-- **打包**（`package` label，run 48987590544，head `2661114da`）：**（跑完補）**。之前的 Package trial 都是沒有 label 而 skip，打包到這次才第一次跑。
+- **打包**（`package` label）：`789edd6a5` 的 run 49008931188 通過；修訂 6 的 head **（跑完補）**。
 
 ## 6. 用時與預算
 
@@ -84,6 +97,10 @@
 | 審查（兩份並行）、修正、修訂 4 (c) | 19:31～20:18（`aa9b240ce`），約 0.8 h | 修訂 4 等核准的時間在內 |
 | L1 兩輪與修正、dev_log | 20:18～22:49（`2661114da`），約 2.5 h | 大部分是等 L1（每輪約 1 h） |
 | 本頁、Linux 重跑的 plan、打包 | 22:49～ | 等 Linux 重跑與打包 |
-| 合計（核准起算，到本頁） | **約 5.2 h** | 估時的約 21～29%，等候時間在內 |
+| 合計（核准起算，到修訂 4 的本頁） | **約 5.2 h** | 估時的約 21～29%，等候時間在內 |
+| 修訂 5（宣告、E1／E2、工具改寫、審查修正、L1） | 12-13 00:41～03:16（`789edd6a5`），約 2.6 h | 中間主會話撤回核准又重定，等候在內 |
+| 暫停（研究卡） | 03:16～14:54 | 不算用時 |
+| 修訂 6（宣告、Engine、工具） | 宣告 `787f9de44` 14:54；放行後實作 14:55～15:08（`724de583e`），約 0.2 h；宣告的撰寫時間沒有時間戳，估 0.5 h 內 | 估時 4～6 h，實際遠低於估時：工具大多取回修訂 5 之前（宿主路徑）的程式與測試 |
+| 合計（不含暫停） | **約 8.5 h** | 停止線 37.5 h 內；牆鐘是時間戳，不是工時紀錄 |
 
 用時遠低於估時，主要是兩個原因。第一，估時照 master 原始碼的移植量與 T1 的實績估，實際上格式、路徑、播放與 GUI 由一個會話連續寫；審查後的修正（設 1–8、純 1–15）約 0.8 h 內做完。第二，宣告階段（約 5 h）先把格式、檢查分工與 master 測試的分類定好，實作時少了判斷。牆鐘是時間戳，不是工時紀錄。

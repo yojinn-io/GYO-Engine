@@ -29,6 +29,10 @@ Result<ModelEvents> WithPaths(ModelEvents events, Convert&& convert) {
     return events;
 }
 
+// The document's folder as engine/io takes it: "<document>/..", so a document at a root ("/x", "C:/x") has the root
+// for its folder on both sides, read and written.
+std::string FolderOf(const std::string_view documentPath) { return std::string(documentPath) + "/.."; }
+
 } // namespace
 
 Result<std::string> AbsolutePath(const std::string_view file) {
@@ -40,7 +44,7 @@ Result<std::string> AbsolutePath(const std::string_view file) {
 }
 
 Result<ModelEvents> ResolveReferences(ModelEvents events, const std::string_view documentPath) {
-    const std::string folder = IO::Path::Parent(documentPath);
+    const std::string folder = FolderOf(documentPath);
     auto resolved = WithPaths(std::move(events), [&](const std::string& reference) -> Result<std::string> {
         if (GYO::Engine::OS::Files::IsAbsolutePath(reference)) {
             return Base::Err(BadReference("a reference is relative to the document's folder", reference));
@@ -56,7 +60,7 @@ Result<ModelEvents> ResolveReferences(ModelEvents events, const std::string_view
 }
 
 Result<ModelEvents> ReferencesTo(ModelEvents events, const std::string_view documentPath) {
-    const std::string folder = IO::Path::Parent(documentPath);
+    const std::string folder = FolderOf(documentPath);
     return WithPaths(std::move(events), [&](const std::string& path) -> Result<std::string> {
         auto reference = IO::FS::RelativeNativePath(path, folder);
         if (!reference) {

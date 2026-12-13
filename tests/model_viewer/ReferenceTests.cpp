@@ -84,6 +84,20 @@ TEST_CASE("A document's paths go relative to where it is saved, wherever that is
     CHECK(*back == events);
 }
 
+TEST_CASE("A document at the file system's root names its files from the root") {
+    // The root is the document's folder on both sides: written, then read back.
+    const std::string top = Utf8(WorkDirectory("references").root_path());
+    const std::string document = top + "x.model_events.json";
+    const ModelEvents events = Naming(top + "a.fbx", top + "audio/e.wav");
+    auto written = ReferencesTo(events, document);
+    REQUIRE(written);
+    CHECK(written->clips[0].model == "a.fbx");
+    CHECK(written->sounds[0].sound.sound == "audio/e.wav");
+    auto back = ResolveReferences(*written, document);
+    REQUIRE(back);
+    CHECK(*back == events);
+}
+
 TEST_CASE("One model named two ways is one model once resolved") {
     const std::string root = Utf8(WorkDirectory("references"));
     ModelEvents events = Naming("models/a.fbx", "e.wav");

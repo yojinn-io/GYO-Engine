@@ -119,7 +119,6 @@ private:
     [[nodiscard]] Result<void> WriteDocument(std::string path);
     // The document replaced: playback and sounds stopped and let go, its models to be read anew.
     void ResetDocument(EventHistory history, std::string path, GYO::Engine::IO::Helpers::FileStamp stamp);
-    [[nodiscard]] static bool Exists(const std::string& path);
     void ShowClip();
     void LoadSounds();
     void FindMissing();
