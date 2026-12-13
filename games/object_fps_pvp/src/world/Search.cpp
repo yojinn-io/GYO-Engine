@@ -33,21 +33,17 @@ void HashValue(K::Hasher& h, const Searching& v) {
 
 void HashValue(K::Hasher& h, const Revealed& v) {
     HashValue(h, static_cast<std::uint64_t>(v.items.size()));
-    for (const auto& [root, item] : v.items) {
-        HashValue(h, root);
-        HashValue(h, item);
+    for (const RevealedItem& entry : v.items) {
+        HashValue(h, entry.holder);
+        HashValue(h, entry.item);
     }
 }
 
-std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const std::span<const HeldEntry> held, const std::span<const sim::EquipmentSlot> own) {
+std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const ItemTree& tree) {
     std::vector<K::EntityId> order;
     switch (rules.tables.search.order) {
     case sim::SearchOrder::Slots:
-        for (const HeldPlace& place : PlacesInOrder(rules, held, own)) {
-            const auto found =
-                std::find_if(held.begin(), held.end(), [&](const HeldEntry& entry) { return entry.in == place.in && entry.slot == place.slot; });
-            if (found != held.end()) order.push_back(found->id);
-        }
+        for (const HeldEntry* entry : tree.InPlaceOrder()) order.push_back(entry->id);
         break;
     }
     return order;
@@ -64,17 +60,17 @@ N::Codec<Searching> SearchingCodec() {
 N::Codec<Revealed> RevealedCodec() {
     return {[](N::NetWriter& w, const Revealed& v) {
                 w.Value(static_cast<std::uint32_t>(v.items.size()));
-                for (const auto& [root, item] : v.items) {
-                    w.Value(root);
-                    w.Value(item);
+                for (const RevealedItem& entry : v.items) {
+                    w.Value(entry.holder);
+                    w.Value(entry.item);
                 }
             },
             [](N::NetReader& r, Revealed& v) {
                 std::uint32_t count = 0;
                 if (!r.Value(count) || r.Remaining() / (2 * sizeof(K::EntityId)) < count) return false;
                 v.items.assign(count, {});
-                for (auto& [root, item] : v.items) {
-                    if (!r.Value(root) || !r.Value(item)) return false;
+                for (RevealedItem& entry : v.items) {
+                    if (!r.Value(entry.holder) || !r.Value(entry.item)) return false;
                 }
                 return std::is_sorted(v.items.begin(), v.items.end()) &&
                        std::adjacent_find(v.items.begin(), v.items.end()) == v.items.end();
@@ -90,8 +86,8 @@ using HolderBoxes = K::Query<K::Read<P::Collider>, K::Read<T::Transform>>;
 // The holder's items in the order the search reveals them (a container on the ground: its definition's slots).
 std::vector<K::EntityId> OrderOf(const GameRules& rules, const SearchGroundQuery& ground, const PickupHeldQuery& held, const PickupInQuery& items,
                                  const K::Query<K::Read<Stack>>& stacks, const K::EntityId holder) {
-    const std::vector<HeldEntry> entries = HeldEntries(held, items, stacks, holder);
-    return SearchOrderOf(rules, entries, rules.items[ground.Get<Item>(holder)->definition].container);
+    // Read as MoveItems reads it.
+    return SearchOrderOf(rules, ItemTree::OfGround(rules, held, items, stacks, holder, ground.Get<Item>(holder)->definition));
 }
 
 // The first of the holder's items not revealed to the searcher yet (0: none).
@@ -141,8 +137,8 @@ K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, Picku
         }
         return id;
     };
-    const auto stale = [&](const std::pair<K::EntityId, K::EntityId>& entry) {
-        return !Searchable(*rules, ground, entry.first) || rootOf(entry.second) != entry.first;
+    const auto stale = [&](const RevealedItem& entry) {
+        return !Searchable(*rules, ground, entry.holder) || rootOf(entry.item) != entry.holder;
     };
     for (const K::EntityId player : searchers.Entities()) {
         auto revealed = searchers.GetMut<Revealed>(player);

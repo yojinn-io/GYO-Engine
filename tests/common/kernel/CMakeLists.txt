@@ -33,6 +33,7 @@ set(GYO_KERNEL_TEST_SOURCES
     ExtractTests.cpp
     ConditionValueTests.cpp
     ParamPackTests.cpp
+    NetResultTests.cpp
 )
 function(gyo_kernel_test_executable name)
     add_executable(${name} ${ARGN})

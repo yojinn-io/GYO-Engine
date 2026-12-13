@@ -293,7 +293,7 @@ public:
         return done();
     }
     void Load() {
-        (void)Until([this] { return State().ready || State().failure.has_value(); });
+        (void)Until([this] { return State().Usable() || State().failure.has_value(); });
     }
 
 private:
@@ -442,7 +442,7 @@ TEST_CASE("world_picking: the engine's file writes every field with the values p
     CHECK(settings->cancelDragKey == I::KeyCode::Escape);
 
     PickWorld world;
-    CHECK(world.State().ready);
+    CHECK(world.State().Usable());
     CHECK_FALSE(world.State().failure.has_value());
     CHECK(world.Settings().gestures.dragThreshold == 10.0F);
 
@@ -458,7 +458,7 @@ TEST_CASE("world_picking: an author's file replaces the fields it writes") {
     AuthorFile author("wpk-author", AuthorJson(R"("drag_threshold": 6, "cancel_drag_key": null)"));
     PickWorld world(&author);
     world.Load();
-    REQUIRE(world.State().ready);
+    REQUIRE(world.State().Usable());
     CHECK_MESSAGE(world.Settings().gestures.dragThreshold == 6.0F, "[wpk-author-applied]");
     CHECK_FALSE(world.Settings().cancelDragKey.has_value());
     CHECK_MESSAGE(world.Settings().gestures.multiClickInterval == std::chrono::milliseconds(500), "[wpk-author-keeps-engine]");
@@ -507,10 +507,10 @@ TEST_CASE("world_picking: picking waits for the author's file; one that does not
     world.Record().boxes = {{10, 0, 0, 100, 100, 1}};
     Move(50, 50, 1);
     world.Frame();  // the job held: not read yet
-    CHECK_FALSE(world.State().ready);
+    CHECK_FALSE(world.State().Usable());
     CHECK_MESSAGE(world.Record().messages.empty(), "[wpk-wait-for-author] no event before the file is read");
     world.Load();
-    REQUIRE(world.State().ready);
+    REQUIRE(world.State().Usable());
     // The frame it is read picking starts, told where the mouse is (the move it did not run for).
     CHECK_MESSAGE(world.Picking().IsDirectlyHovered(10), "[wpk-ready-resync]");
     Move(60, 60, 2);
@@ -521,7 +521,7 @@ TEST_CASE("world_picking: picking waits for the author's file; one that does not
     PickWorld failed(&missing);
     failed.Record().boxes = {{10, 0, 0, 100, 100, 1}};
     failed.Load();
-    CHECK_MESSAGE(!failed.State().ready, "[wpk-no-fallback]");
+    CHECK_MESSAGE(!failed.State().Usable(), "[wpk-no-fallback]");
     CHECK(failed.State().failure.has_value());
     Move(50, 50, 3);
     failed.Frame();
@@ -530,7 +530,7 @@ TEST_CASE("world_picking: picking waits for the author's file; one that does not
     AuthorFile wrong("wpk-wrong", AuthorJson(R"("drag_threshold": -1)"));
     PickWorld told(&wrong);
     told.Load();
-    CHECK_FALSE(told.State().ready);
+    CHECK_FALSE(told.State().Usable());
     REQUIRE(told.State().failure.has_value());
     CHECK_MESSAGE(told.State().failure->detail.find("/drag_threshold") != std::string::npos,
                   "[wpk-no-fallback] " << told.State().failure->detail);
@@ -540,7 +540,7 @@ TEST_CASE("world_picking: a reload is applied; a reload that fails keeps the set
     AuthorFile author("wpk-reload", AuthorJson(R"("drag_threshold": 6)"));
     PickWorld world(&author);
     world.Load();
-    REQUIRE(world.State().ready);
+    REQUIRE(world.State().Usable());
     // world_asset sees a change by the file's time and size: each rewrite here changes the size too, so two writes in
     // one tick of the file system's clock (seen on Windows) still read as a change.
     world.Switch().enabled = false;
@@ -550,7 +550,7 @@ TEST_CASE("world_picking: a reload is applied; a reload that fails keeps the set
     world.Switch().enabled = true;
     author.Change(std::nullopt);
     REQUIRE(world.Until([&] { return world.State().failure.has_value(); }));
-    CHECK(world.State().ready);
+    CHECK(world.State().Usable());
     CHECK_MESSAGE(world.Settings().gestures.dragThreshold == 7.5F, "[wpk-reload-failure] the settings read before");
     author.Change(AuthorJson(R"("drag_threshold": 8)"));
     CHECK(world.Until([&] { return world.Settings().gestures.dragThreshold == 8.0F; }));

@@ -263,6 +263,20 @@ SystemResult SpawnsOverAlive(ExclusiveWorld<> world) {
     return Ok();
 }
 
+// ---- A spawn whose hook round drops a spawn of its own
+
+// OnAdd<Mode>: records a spawn of the live id 1, dropped (IdAlive) in the change's hook round.
+SystemResult ModeSpawnsOverOne(HookCtx, SpawnWithId<Bundle<Tag>> spawn) {
+    spawn.New(1, Tag{1});
+    return Ok();
+}
+SystemResult SpawnsModeEight(ExclusiveWorld<> world) {
+    auto done = world.SpawnWithId(8, Mode{8});
+    if (!done) return GYO::Engine::Base::Err(std::move(done).error());
+    Log().push_back("spawn 8 " + Reason(*done));
+    return Ok();
+}
+
 // ---- Refusals
 
 SystemResult InsertInsideClosure(ExclusiveWorld<> world) {
@@ -680,6 +694,23 @@ TEST_CASE("DI-KS 18: ExclusiveWorld::Spawn whose allotter id is alive spawns not
     CHECK(rejected[0].reason == SpawnRejectReason::IdAlive);
     CHECK(rejected[0].fromAllotter);
     CHECK(rejected[0].emitter == "Driver");
+}
+
+TEST_CASE("DI-KS 18: ExclusiveWorld::SpawnWithId says why its own spawn was dropped, not a spawn its hook round dropped") {
+    auto rig = ImmediateRig([](Registrar& r) {
+        Immediate(r);
+        r.Hook<Mode, &ModeSpawnsOverOne>(HookTrigger::OnAdd, {.name = "ModeSpawnsOverOne"});
+        r.AddSystem<&SpawnsModeEight>(B("Driver", "A"));
+    });
+    rig->world().Insert(1, Pos{1});
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_MESSAGE(Logged("spawn 8 spawned"), "[ks-s5-spawn-outcome-own-change] " << Joined());
+    CHECK_MESSAGE(rig->world().Get<Mode>(8) != nullptr, "[ks-s5-spawn-outcome-own-change] 8 was not spawned");
+    const std::vector<RejectedSpawn> rejected = rig->world().Diagnostics<RejectedSpawn>();
+    REQUIRE_MESSAGE(rejected.size() == 1, "[ks-s5-spawn-outcome-own-change] " << rejected.size());
+    CHECK(rejected[0].entity == 1);
+    CHECK(rejected[0].reason == SpawnRejectReason::IdAlive);
+    CHECK(rejected[0].emitterIsHook);
 }
 
 // ---- S5: an exception that leaves an immediate change (spec E.5; like X-16)
