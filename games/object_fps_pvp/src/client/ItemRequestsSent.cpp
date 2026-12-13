@@ -48,8 +48,8 @@ void Note(ClientItemRequests& requests, const PW::ItemRequestResult& result) {
     if (requests.recent.size() > kRecentItemResults) requests.recent.erase(requests.recent.begin());
 }
 
-// Sim World, Main/Update: once the own player is here, a drop asked for; and what the Sim World before left waiting is
-// sent again once this World knows its match: the same match's (a match without an id is never known to be the same:
+// Main/Update: once the own player is here, a drop asked for; and (a Sim World) what the Sim World before left waiting
+// is sent again once this World knows its match: the same match's (a match without an id is never known to be the same:
 // its requests wait), another's dropped. Each request sent waits for its result.
 K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<PW::MatchInfo> info, K::Res<PW::LocalUser> user, Players players,
                                  Held held, Items items, K::MessageWriter<PW::ItemRequest> messages) {
@@ -77,23 +77,9 @@ K::SystemResult SendItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<
     return {};
 }
 
-// Sim World, Main/Update: the Match's results (net delivers them in PreUpdate).
+// Main/Update: the authority's results (a Sim World's: net delivers them in PreUpdate).
 K::SystemResult NoteItemResults(K::MessageReader<PW::ItemRequestResult> results, K::ResMut<ClientItemRequests> requests) {
     for (const PW::ItemRequestResult* result : results.Read()) Note(requests.Get(), *result);
-    return {};
-}
-
-// Solo World, Main/Update: a drop asked for, into the World's inbox for the own player (the World carries it out in its
-// next step); and the World's own results (peer 0).
-K::SystemResult AskLocalItemRequests(K::ResMut<ClientItemRequests> requests, K::Res<PW::MatchInfo> info, K::Res<PW::LocalUser> user, Players players,
-                                     Held held, Items items, K::MessageReader<PW::ItemRequestResult> results,
-                                     K::ResMut<PW::ItemRequestLedger> ledger) {
-    for (const PW::ItemRequestResult* result : results.Read()) Note(requests.Get(), *result);
-    if (!requests.Read().dropAsked) return {};
-    const K::EntityId player = OwnPlayer(players, user->userId);
-    if (const auto drop = TakeDrop(requests.Get(), players, held, items, *info, player)) {
-        ledger->inbox.push_back(PW::ItemAsked{player, user->userId, 0, requests->next++, *drop});
-    }
     return {};
 }
 
@@ -104,33 +90,24 @@ std::uint64_t FirstNumber() {
 
 } // namespace
 
-void BuildSimItemRequests(O::WorldSetup& setup, ClientExchange& exchange) {
+void BuildItemRequests(O::WorldSetup& setup, ClientExchange* exchange) {
     K::Registrar& r = setup.Registrar();
     r.Resource<ClientItemRequests>({.name = "object_fps_pvp.ClientItemRequests"});
     r.AddSystem<&NoteItemResults>(InUpdate("object_fps_pvp.NoteItemResults"));
     r.AddSystem<&SendItemRequests>(InUpdate("object_fps_pvp.SendItemRequests"));
-    setup.Prepare([&exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         ClientItemRequests requests;
         requests.next = FirstNumber();
-        if (auto inFlight = exchange.TakeItemRequests(); !inFlight.requests.empty()) requests.carried = std::move(inFlight);
+        if (exchange != nullptr) {
+            if (auto inFlight = exchange->TakeItemRequests(); !inFlight.requests.empty()) requests.carried = std::move(inFlight);
+        }
         world.SetResource(std::move(requests));
         return {};
     });
-    setup.ExchangeOut([&exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    if (exchange == nullptr) return;
+    setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const ClientItemRequests& requests = *world.Resource<ClientItemRequests>();
-        exchange.PutItemRequests(requests.carried ? *requests.carried : ClientExchange::ItemRequestsInFlight{requests.match, requests.pending});
-        return {};
-    });
-}
-
-void BuildSoloItemRequests(O::WorldSetup& setup) {
-    K::Registrar& r = setup.Registrar();
-    r.Resource<ClientItemRequests>({.name = "object_fps_pvp.ClientItemRequests"});
-    r.AddSystem<&AskLocalItemRequests>(InUpdate("object_fps_pvp.AskLocalItemRequests"));
-    setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
-        ClientItemRequests requests;
-        requests.next = FirstNumber();
-        world.SetResource(std::move(requests));
+        exchange->PutItemRequests(requests.carried ? *requests.carried : ClientExchange::ItemRequestsInFlight{requests.match, requests.pending});
         return {};
     });
 }

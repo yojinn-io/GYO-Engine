@@ -250,7 +250,7 @@ SceneKind DeployKind() {
         r.Resource<Departures>({.name = "Departures"});
         A::AuthorityEntry(setup).Component<DeployState>("DeployState");
         if (Networked(setup)) N::NetEntry(setup).Replicate<DeployState>("DeployState", DeployStateCodec());
-        // It writes DepartureRecord, decision data that does not roll back: like the pickup (world/GroundItems.cpp) it is
+        // It writes DepartureRecord, decision data that does not roll back: like the pickup (world/MoveItems.cpp) it is
         // truly never resimulated (the Match does not roll back, a Client does not run it), and says so for AU-E6.
         K::SystemOptions count =
             FixedSystem("CountDepartures", std::string(O::DefaultSchedules::postUpdate), {JudgeInteractionsSystem{}}, Networked(setup));

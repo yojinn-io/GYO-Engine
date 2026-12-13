@@ -17,13 +17,14 @@
 //                                     or no longer searchable, is forgotten
 
 #include "object_fps_pvp/world/Components.hpp"
-#include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/net/Codec.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 
 #include <algorithm>
+#include <compare>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -41,15 +42,22 @@ struct Searching final {
 };
 void HashValue(K::Hasher& h, const Searching& v);
 
-// On every player: the items revealed to it, each with the holder it was revealed under -- that item's outermost
-// holder then (an item on the ground) -- sorted by (holder, item). Only the authority writes it; it does not roll back.
+// An item revealed to a player, with the holder it was revealed under: that item's outermost holder then (an item on
+// the ground). Ordered by (holder, item).
+struct RevealedItem final {
+    K::EntityId holder = 0;
+    K::EntityId item = 0;
+    friend auto operator<=>(const RevealedItem&, const RevealedItem&) = default;
+};
+
+// On every player: the items revealed to it, sorted. Only the authority writes it; it does not roll back.
 struct Revealed final {
-    std::vector<std::pair<K::EntityId, K::EntityId>> items;
-    [[nodiscard]] bool Has(const K::EntityId root, const K::EntityId item) const {
-        return std::binary_search(items.begin(), items.end(), std::pair{root, item});
+    std::vector<RevealedItem> items;
+    [[nodiscard]] bool Has(const K::EntityId holder, const K::EntityId item) const {
+        return std::binary_search(items.begin(), items.end(), RevealedItem{holder, item});
     }
-    void Add(const K::EntityId root, const K::EntityId item) {
-        const std::pair entry{root, item};
+    void Add(const K::EntityId holder, const K::EntityId item) {
+        const RevealedItem entry{holder, item};
         const auto at = std::lower_bound(items.begin(), items.end(), entry);
         if (at == items.end() || *at != entry) items.insert(at, entry);
     }
@@ -71,11 +79,10 @@ using SearchGroundQuery = K::Query<K::Read<Item>, K::Read<OnGround>>;
     return !lying.container.empty() && (searching == nullptr || searching->holder != target);
 }
 
-// The items of a holder no player holds (held: HeldEntries of it, its slot list own), in the order a search reveals
-// them (sim::SearchOrder::Slots): the item in each place, the places in PlacesInOrder's order -- the holder's own slots,
-// then its containers in pre-order.
-[[nodiscard]] std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, std::span<const HeldEntry> held,
-                                                     std::span<const sim::EquipmentSlot> own);
+// The items of a holder no player holds (its tree), in the order a search reveals them (sim::SearchOrder::Slots): the
+// item in each place, the places in ItemTree::Places' order -- the holder's own slots, then its containers in
+// pre-order.
+[[nodiscard]] std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const ItemTree& tree);
 
 // The wire forms of the two (sent to the player's own connection only): a Revealed that does not read back sorted and
 // without repeats does not read.
@@ -87,6 +94,6 @@ using SearchGroundQuery = K::Query<K::Read<Item>, K::Read<OnGround>>;
 struct SearchItemsSystem final {
     static constexpr std::string_view kName = "SearchItems";
 };
-void RegisterSearch(O::WorldSetup& setup);
+void RegisterSearch(GYO::Engine::Orchestration::WorldSetup& setup);
 
 } // namespace object_fps_pvp::world

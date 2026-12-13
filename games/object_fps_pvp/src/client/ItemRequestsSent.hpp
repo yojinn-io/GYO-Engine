@@ -1,13 +1,13 @@
 #pragma once
 
 // The Client's item requests (inventory-i4-move declaration 4.7). The drop key asks the authority to drop the item in
-// the own player's hand (an ItemOp Drop); the authority's results come back to the World that asked.
+// the own player's hand (an ItemOp Drop): the request is an ItemRequest message, and the authority's result comes back
+// as an ItemRequestResult, which ends its wait.
 //
-//   Sim World   the request goes to the Match (ItemRequest); a result ends its wait. Those still waiting when the World
-//               goes are handed on (ClientExchange::PutItemRequests), and the next Sim World of the same match sends
-//               them again by their numbers once it has its player (the Match carries a number out once)
-//   Solo World  the World is the authority: the request goes into its inbox for the own player, its result comes back in
-//               the same World
+//   Sim World   the request goes to the Match. Those still waiting when the World goes are handed on
+//               (ClientExchange::PutItemRequests), and the next Sim World of the same match sends them again by their
+//               numbers once it has its player (the Match carries a number out once)
+//   Solo World  the World is the authority: it takes its own Client's requests itself (world/ItemRequests.hpp)
 //
 // Nothing is predicted: the item leaves the hand when the authority's answer is replicated (the Sim World) or carried
 // out (the Solo World).
@@ -43,9 +43,7 @@ struct ClientItemRequests final {
     std::vector<world::ItemRequestResult> recent;
 };
 
-// The Sim World's: the resource, its Systems (Main/Update) and its hand-over through the exchange.
-void BuildSimItemRequests(GYO::Engine::Orchestration::WorldSetup& setup, ClientExchange& exchange);
-// The Solo World's: the resource and its Systems (Main/Update).
-void BuildSoloItemRequests(GYO::Engine::Orchestration::WorldSetup& setup);
+// The resource and its Systems (Main/Update); with an exchange (a Sim World), the hand-over through it.
+void BuildItemRequests(GYO::Engine::Orchestration::WorldSetup& setup, ClientExchange* exchange);
 
 } // namespace object_fps_pvp::client
