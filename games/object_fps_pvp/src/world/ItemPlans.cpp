@@ -152,32 +152,4 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
     return plan;
 }
 
-std::vector<K::EntityId> ApplyToTree(const MovePlan& plan, ItemTree& from, ItemTree& into, const K::EntityId made) {
-    std::vector<K::EntityId> joined;
-    std::visit(EachEffect{[](const std::monostate&) {},
-                          [&](const PlaceItem& place) {
-                              if (&from == &into) {
-                                  into.Move(place.item, place.holder, place.slot);
-                                  return;
-                              }
-                              std::vector<HeldEntry> moved = from.Take(place.item);
-                              for (const HeldEntry& entry : moved) joined.push_back(entry.id);
-                              into.Graft(std::move(moved), place.holder, place.slot);
-                          },
-                          [&](const MoveCount& count) {
-                              into.SetCount(count.onto, *into.Find(count.onto)->count + count.count);
-                              const std::uint32_t left = *from.Find(count.from)->count - count.count;
-                              from.SetCount(count.from, left);
-                              if (left == 0) from.Take(count.from);
-                          },
-                          [&](const SplitNew& split) {
-                              from.SetCount(split.from, *from.Find(split.from)->count - split.count);
-                              into.Add(HeldEntry{made, split.slot, split.item, split.count, split.holder});
-                              joined.push_back(made);
-                          },
-                          [&](const DetachItem& detach) { from.Take(detach.item); }},
-               plan.effect);
-    return joined;
-}
-
 } // namespace object_fps_pvp::world

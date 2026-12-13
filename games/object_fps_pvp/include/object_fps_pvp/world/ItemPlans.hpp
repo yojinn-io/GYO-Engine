@@ -126,9 +126,4 @@ struct NotHeld final {};
 using MoveDecision = std::variant<NotHeld, ItemRefusal, MovePlan>;
 [[nodiscard]] MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op);
 
-// A plan's effect on the trees (from and into: the plan's; the same tree when they are): made is the id of a SplitNew's
-// new stack (unread for the other effects). Returns the items new to the tree into (a subtree from the other tree, a
-// new stack). A stack a merge leaves at 0 leaves the tree.
-std::vector<K::EntityId> ApplyToTree(const MovePlan& plan, ItemTree& from, ItemTree& into, K::EntityId made);
-
 } // namespace object_fps_pvp::world

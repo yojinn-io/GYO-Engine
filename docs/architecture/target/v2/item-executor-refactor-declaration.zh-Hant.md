@@ -10,6 +10,8 @@
 
 修訂 1（2026-12-13）：記下動工前核准與 Q1＝A（HANDOFF `v8-arch-gyo2-1213-approve-512-q1a`）。只加狀態行與第 10.1 節的決定紀錄，內文不改。
 
+修訂 2（2026-12-14，B4 設計審查 1 之後）：實作和核准的寫法不同的四處，記在第 4.1 節末與第 4.3 節末的「修訂 2」；內文不改。合併前核准頁會再列一次。
+
 ---
 
 ## 0. 結論先講
@@ -121,6 +123,12 @@ public:
   - 回覆的順序：現在 actor 0 的工作排在 `std::map` 最前面，`NoPlayer` 的回覆先進 `outbox`；改後在分派時就進 `outbox`，仍然在所有有玩家的回覆之前。同一個 peer 的回覆順序不變。
 - 審查者在 #483 宣告第 10.4 節末提過「再判要不要把請求的生命週期拆成獨立的 System」。**本卡不拆**（第 10.2 節第 4 點）：同一批重複的編號要看到稍早記下的結果，查紀錄必須和執行交錯；拆成兩個 System 要多一輪，換來的只是排程上的分開。
 
+- **修訂 2（實作的形，B4）**：
+  1. `ItemStep` 做成讀取來源的 class template（`ItemStep<Held, Items, Stacks, Ground>`，和 `ItemTree::Of` 同一種讀法：System 的 Query 或 World），放在 `include/object_fps_pvp/world/ItemStep.hpp`。`Changes()` 只回「步首 vs 步尾」的比對結果（每件一筆）；把它寫成指令的 `Commit` 在 `MoveItems.cpp`，寫位置與數量的指令仍只有這一處。理由：比對（純）和寫 Kernel 指令分開，不經 System 就能直接測比對（`ItemStepTests.cpp`）；對應 Bevy `SystemBuffer` 的資料／apply 二分（`bevy_ecs/src/system/system_param.rs:1268-1277`）。`ItemReads`／`ItemWrites` 的打包仍在 B5。
+  2. `Apply` 吃一個 `MoveEffect`（撿起的計畫有多個效果、請求的計畫一個，都逐個給它），新疊的 id 與丟下的落點經 `WorldSays` 給。效果指名的那一件由 `ItemStep` 從它現在所在的地方拿（某棵樹或地上），`into` 由呼叫者給（持有效果的 holder 的那棵樹）。
+  3. 地上的件是 `LyingItem{item, count, on, inside}`：根的數量與 `OnGround` 放在樹外（根不是自己 `inside` 的 entry），每件仍只存一處。
+  4. （B3）`PlanPickup` 多一個 `id` 參數，效果用它指名撿的那一件。
+
 ### 4.2 計畫一種語彙（#2）
 
 - **`PlanPickup` 回 `PickupPlan{std::optional<PickupRefusal> refused; std::vector<MoveEffect> effects; std::uint32_t left;}`**：併進已有的疊各是一個 `MoveCount{from = 地上的件, onto, count}`（照格序），整件放進空格是一個 `PlaceItem{item, holder, slot}`，排在最後。`slot`／`into`／`merges` 三個欄位與「`slot == 0` 表示沒放進去」的哨兵拿掉。
@@ -134,6 +142,8 @@ public:
 
 - `ItemTree` 加兩個索引：id → entries 的位置、holder → 它的子件（照格排序）。`Find`、`In`、`HeightOf`、`Places`、`Take` 都改用索引；`HeightOf` 一次走子樹，O(子樹大小)。`Add`／`Take`／`Graft` 維護索引。entries 的順序（前序）不變，`InPlaceOrder` 的結果不變。
 - **ECS 上的走訪也只在 `ItemTree.hpp`**：`SlotItem`（`Wielding.hpp`）與 `rootOf`（`Search.cpp`）不建整棵樹（每步每個玩家都要讀手上那件，建樹太貴），改成 `ItemTree.hpp` 的兩個靜態讀法 `ItemTree::InSlot(held, items, holder, slot)`、`ItemTree::RootOf(items, item)`，和 `Of` 放在一起。`Wielding.hpp` 與 `Search.cpp` 呼叫它們。「持有關係怎麼讀」只剩一個檔。
+
+- **修訂 2（盤點的更正，B4 設計審查 1）**：`ItemTree.hpp` 以外在 ECS 上走持有關係的，除了 `SlotItem`、`rootOf` 還有：`PvpWorld.cpp` 的 `DespawnHeld`（遞迴）與玩家全部件的廣度走訪、只讀一層的 `PvpWorld.cpp` 兩處與 `Corpses.cpp` 一處，以及第 3.2 節排除的 `Carried.hpp` `CarriedIn`。第 1 節 #15 與上面「只剩一個檔」的說法不成立。要不要收進 `ItemTree.hpp`，B5 的設計審查 2 判。
 
 ### 4.4 小項（#7、#9、#13、#14）
 

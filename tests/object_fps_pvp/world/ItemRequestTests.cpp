@@ -174,6 +174,10 @@ TEST_CASE("world: item requests: each refusal says what happened, and nothing mo
     CHECK_MESSAGE(match.Ask(nails, Move(nails, pack, 1)).refused == PW::ItemRefusal::NoPlayer, "[pvp-i4m-refuse] NoPlayer: the actor is no player");
     CHECK_MESSAGE(match.World().Resource<PW::ItemRequestLedger>()->record.Find(nails, match.number) == nullptr,
                   "[pvp-i4m-noplayer-unkept] no player: not a request carried out, not kept");
+    // A number the record kept for a user with no player now (its player gone since it was carried out): the kept
+    // result, not NoPlayer.
+    match.World().ResourceMut<PW::ItemRequestLedger>()->record.Keep(nails, PW::ItemRequestRecord::Kept{match.number + 1, PW::ItemRefusal::SlotTaken, 0});
+    CHECK_MESSAGE(match.Ask(nails, Move(nails, pack, 1)).refused == PW::ItemRefusal::SlotTaken, "[pvp-i4m-noplayer-kept-result] no player: the kept result");
     CHECK_MESSAGE(match.Ask(player, Move(9'999'999, pack, 1)).refused == PW::ItemRefusal::Gone, "[pvp-i4m-refuse] Gone");
     // An item on the ground is there, but not the player's: out of reach (E picks it up), not gone.
     const K::EntityId lying = match.nextItem++;
@@ -510,6 +514,89 @@ TEST_CASE("world: item requests: in one step each request sees what the ones bef
     CHECK_MESSAGE((match.World().Alive(otherThirty) && match.CountOf(otherThirty) == 30U && match.World().Get<PW::ItemIn>(otherThirty)->slot == kPocket1),
                   "[pvp-i4m-ledger] the 30 went into the pocket the 50 left, not onto the 50");
     CHECK(match.CountOf(otherFifty) == 50U);
+}
+
+namespace {
+
+// E at an item on the ground for one step, with the requests (number, op) put for the same step (its E first, then its
+// requests); their results.
+std::vector<PW::ItemRequestResult> UseAndAsk(ItemMatch& match, const K::EntityId player, const K::EntityId item,
+                                             const std::vector<std::pair<std::uint64_t, PW::ItemOp>>& asks) {
+    const std::size_t before = match.World().Resource<ItemDriver>()->results.size();
+    for (const auto& [number, op] : asks) {
+        match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{match.World().Get<PW::Owner>(player)->userId, 0, number, op});
+    }
+    match.Use(player, item);
+    match.Run(2);
+    const std::vector<PW::ItemRequestResult>& results = match.World().Resource<ItemDriver>()->results;
+    REQUIRE(results.size() == before + asks.size());
+    return {results.begin() + static_cast<std::ptrdiff_t>(before), results.end()};
+}
+
+} // namespace
+
+TEST_CASE("world: item requests: moves in one step on what the step's earlier moves changed end where each would as a step of its own") {
+    ItemMatch match;
+    const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
+    const std::uint32_t nails = *PW::FindItem(rules, "nail_ammo");
+    const std::uint32_t packDefinition = *PW::FindItem(rules, "pack_basic");
+    const Math::Vec3 feet{4.5F, 0.0F, 4.0F};
+    const Math::Vec3 before{4.5F, 0.0F, 5.0F};
+    SUBCASE("E merges a box into a stack and puts its rest in a pocket; requests move both into the pack") {
+        const K::EntityId player = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 55), Entry("pack_basic", "backpack", 0, 0)}, feet);
+        const K::EntityId pack = match.InSlot(player, kBackpack);
+        const K::EntityId stack = match.InSlot(player, kPocket1);
+        const K::EntityId box = match.Lay(nails, before);
+        match.World().Insert(box, PW::Stack{10});
+        match.Run(2);
+        // The box is on the ground until the E: a request on it before would be out of reach.
+        const std::vector<PW::ItemRequestResult> results = UseAndAsk(match, player, box, {{1, Move(box, pack, 1)}, {2, Move(stack, pack, 2)}});
+        CHECK_MESSAGE((!results[0].refused && !results[1].refused), "[pvp-step-commit] the requests after the E, in its step");
+        CHECK_MESSAGE((match.World().Get<PW::ItemIn>(box) != nullptr && *match.World().Get<PW::ItemIn>(box) == PW::ItemIn{pack, 1} &&
+                       match.World().Get<PW::OnGround>(box) == nullptr && match.CountOf(box) == 5U),
+                      "[pvp-step-commit] the box's rest: taken off the ground, then into the pack");
+        CHECK_MESSAGE((*match.World().Get<PW::ItemIn>(stack) == PW::ItemIn{pack, 2} && match.CountOf(stack) == 60U), "[pvp-step-commit] the stack: 55 + 5, into the pack");
+    }
+    SUBCASE("E merges a box whole into a stack") {
+        const K::EntityId player = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 50)}, feet);
+        const K::EntityId stack = match.InSlot(player, kPocket1);
+        const K::EntityId box = match.Lay(nails, before);
+        match.World().Insert(box, PW::Stack{10});
+        match.Run(2);
+        UseAndAsk(match, player, box, {});
+        CHECK_MESSAGE((!match.World().Alive(box) && match.CountOf(stack) == 60U), "[pvp-step-commit] the box merged away is gone");
+    }
+    SUBCASE("E picks up the pack searched; a request moves what is inside it into a pocket") {
+        const K::EntityId player = match.Carrying({}, feet);
+        const K::EntityId bag = match.Lay(packDefinition, before);
+        const K::EntityId inside = match.Put(nails, bag, 1, 20);
+        match.Run(2);
+        match.Use(player, bag);
+        REQUIRE(match.World().Get<PW::Searching>(player)->holder == bag);
+        // Not yet revealed: a request on it before the E would be refused.
+        const std::vector<PW::ItemRequestResult> results = UseAndAsk(match, player, bag, {{1, Move(inside, player, kPocket1)}});
+        CHECK_MESSAGE(!results[0].refused, "[pvp-step-commit] the request after the E, in its step");
+        CHECK_MESSAGE((*match.World().Get<PW::ItemIn>(bag) == PW::ItemIn{player, kBackpack} && match.World().Get<PW::OnGround>(bag) == nullptr),
+                      "[pvp-step-commit] the pack picked up");
+        CHECK_MESSAGE((*match.World().Get<PW::ItemIn>(inside) == PW::ItemIn{player, kPocket1} && match.CountOf(inside) == 20U),
+                      "[pvp-step-commit] what was inside it, into the pocket");
+    }
+    SUBCASE("a split, then the stack it left onto the new one; another split kept") {
+        const K::EntityId player = match.Carrying(PackAndNails(), feet);
+        const K::EntityId pack = match.InSlot(player, kBackpack);
+        const K::EntityId fifty = match.InSlot(player, kPocket1);
+        const K::EntityId thirty = match.InSlot(player, kPocket1 + 1);
+        const std::vector<PW::ItemRequestResult> results =
+            match.AskAll({{player, 1, Split(fifty, pack, 1, 10)}, {player, 2, Move(fifty, pack, 1)}, {player, 3, Split(thirty, pack, 2, 5)}});
+        for (const PW::ItemRequestResult& result : results) CHECK(!result.refused);
+        const K::EntityId back = match.InSlot(pack, 1);
+        const K::EntityId kept = match.InSlot(pack, 2);
+        REQUIRE((back != 0 && kept != 0));
+        CHECK_MESSAGE((!match.World().Alive(fifty) && match.World().Get<PW::Stack>(back) != nullptr && match.World().Get<PW::Stack>(back)->count == 50U),
+                      "[pvp-step-commit] split, then merged back whole: one stack of 50");
+        CHECK_MESSAGE((match.World().Get<PW::Stack>(kept) != nullptr && match.World().Get<PW::Stack>(kept)->count == 5U && match.CountOf(thirty) == 25U),
+                      "[pvp-step-commit] a new stack the step did not change again has its Stack");
+    }
 }
 
 TEST_CASE("world: item requests: E at a pack on the ground searches it; E again while searching picks it up with what is inside it; a weapon put in a pack is not wielded") {

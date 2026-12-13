@@ -1,5 +1,5 @@
 // The item rules as pure plans (world/ItemPlans.hpp), without a World: CheckPlace, PlanMove on the trees a request
-// reaches, and ApplyToTree.
+// reaches. Carrying the effects out is the step's (ItemStepTests).
 
 #include <doctest/doctest.h>
 
@@ -117,7 +117,7 @@ TEST_CASE("world: item plans: TooDeep counts the item's whole tree from the hold
     CHECK_MESSAGE(p.Refused(tree, nullptr, Move(101, 106, 1)) == PW::ItemRefusal::Cycle, "[check-place-order] a cycle before too deep");
 }
 
-TEST_CASE("world: item plans: PlanMove's effects, and ApplyToTree applies them to the trees") {
+TEST_CASE("world: item plans: PlanMove's effects") {
     const Plans p;
     SUBCASE("a move into a free slot; onto its own slot: nothing") {
         PW::ItemTree own = p.Own();
@@ -125,8 +125,7 @@ TEST_CASE("world: item plans: PlanMove's effects, and ApplyToTree applies them t
         const PW::PlaceItem* place = std::get_if<PW::PlaceItem>(&plan.effect);
         REQUIRE_MESSAGE(place != nullptr, "[plan-place]");
         CHECK((place->item == 11 && place->holder == Plans::kWearer && place->slot == kPocket1 + 1));
-        CHECK(PW::ApplyToTree(plan, own, own, 0).empty());
-        CHECK_MESSAGE(own.Find(11)->slot == kPocket1 + 1, "[apply-place] the same tree: its slot");
+        own.Move(11, Plans::kWearer, kPocket1 + 1);
         const PW::MovePlan stay = p.Plan(own, nullptr, Move(11, Plans::kWearer, kPocket1 + 1));
         CHECK_MESSAGE(std::holds_alternative<std::monostate>(stay.effect), "[plan-place] already there");
     }
@@ -136,46 +135,30 @@ TEST_CASE("world: item plans: PlanMove's effects, and ApplyToTree applies them t
         const PW::MoveCount* count = std::get_if<PW::MoveCount>(&plan.effect);
         REQUIRE_MESSAGE(count != nullptr, "[plan-merge]");
         CHECK_MESSAGE((count->from == 12 && count->onto == 11 && count->count == 10 && plan.left == 20), "[plan-merge] up to the item's stack");
-        PW::ApplyToTree(plan, own, own, 0);
-        CHECK_MESSAGE((own.Find(11)->count == 60U && own.Find(12)->count == 20U), "[apply-merge]");
         PW::ItemTree some = p.Own(20);
         plan = p.Plan(some, nullptr, Move(12, Plans::kWearer, kPocket1));
         CHECK((std::get<PW::MoveCount>(plan.effect).count == 30 && plan.left == 0));
-        PW::ApplyToTree(plan, some, some, 0);
-        CHECK_MESSAGE((some.Find(12) == nullptr && some.Find(11)->count == 50U), "[apply-merge] the emptied stack leaves the tree");
         PW::ItemTree split = p.Own();
         plan = p.Plan(split, nullptr, Split(12, Plans::kWearer, kPocket1, 25));
         CHECK_MESSAGE((std::get<PW::MoveCount>(plan.effect).count == 10 && plan.left == 15), "[plan-split-merge] what fits");
-        PW::ApplyToTree(plan, split, split, 0);
-        CHECK((split.Find(11)->count == 60U && split.Find(12)->count == 20U));
     }
-    SUBCASE("a split into a free slot makes a stack; a drop leaves the tree") {
+    SUBCASE("a split into a free slot makes a stack; a drop detaches the item") {
         PW::ItemTree own = p.Own();
         PW::MovePlan plan = p.Plan(own, nullptr, Split(11, Plans::kWearer, kPocket1 + 1, 5));
         const PW::SplitNew* made = std::get_if<PW::SplitNew>(&plan.effect);
         REQUIRE_MESSAGE(made != nullptr, "[plan-split-new]");
         CHECK((made->from == 11 && made->holder == Plans::kWearer && made->slot == kPocket1 + 1 && made->count == 5));
-        CHECK_MESSAGE(PW::ApplyToTree(plan, own, own, 900) == std::vector<K::EntityId>{900}, "[apply-split-new] the new stack joins");
-        CHECK_MESSAGE((own.Find(900)->count == 5U && own.Find(900)->in == Plans::kWearer && own.Find(11)->count == 45U), "[apply-split-new] the rest stays");
         plan = p.Plan(own, nullptr, Drop(10));
         REQUIRE_MESSAGE(std::holds_alternative<PW::DetachItem>(plan.effect), "[plan-drop]");
-        PW::ApplyToTree(plan, own, own, 0);
-        CHECK_MESSAGE((own.Find(10) == nullptr && own.Find(14) == nullptr && own.Find(15) == nullptr && own.Find(12) == nullptr),
-                      "[apply-drop] with what is inside it");
     }
-    SUBCASE("between the wearer's tree and the searched one: the subtree moves whole and is new to the other tree") {
+    SUBCASE("between the wearer's tree and the searched one: from one, into the other") {
         PW::ItemTree own = p.Own();
         PW::ItemTree lying = p.Lying();
         PW::MovePlan plan = p.Plan(own, &lying, Move(51, Plans::kWearer, kPocket1 + 1));
         REQUIRE(std::holds_alternative<PW::PlaceItem>(plan.effect));
         CHECK_MESSAGE((plan.from == PW::Reached::Searched && plan.into == PW::Reached::Own), "[plan-searched] from the searched tree");
-        CHECK(PW::ApplyToTree(plan, lying, own, 0) == std::vector<K::EntityId>{51});
-        CHECK((lying.Find(51) == nullptr && own.Find(51)->in == Plans::kWearer));
         plan = p.Plan(own, &lying, Move(14, Plans::kLying, 3));
         CHECK_MESSAGE((plan.from == PW::Reached::Own && plan.into == PW::Reached::Searched), "[plan-searched] into the searched tree");
-        CHECK_MESSAGE(PW::ApplyToTree(plan, own, lying, 0) == (std::vector<K::EntityId>{14, 15}), "[apply-place] the subtree joins");
-        CHECK((lying.Find(14)->in == Plans::kLying && lying.Find(15)->in == 14 && own.Find(14) == nullptr));
-        CHECK(lying.DepthOf(14) == 2);
     }
 }
 
