@@ -8,6 +8,7 @@
 | --- | --- |
 | 2026-12-13 | 交主會話核對。**超出「一個公開介面」**：要新增 Engine 的公開介面（OS 層 `Process::Run`）與建置層的兩個資料格式，所以第 7 節的 Q-BK-1、Q-BK-2 要使用者定。動工等核准 |
 | 2026-12-13 | 主會話補兩個對照（Godot `OS::execute`、SDL3 `SDL_CreateProcess`）後，**Q-BK-2＝A 由主會話判**：使用者已核准的總宣告第 4.12 節 D 承諾逐項回報「處理、原樣部署、命中快取」，B 做不到，等於推翻已核准的內容。Q-BK-1 新增 Engine 公開介面，主會話已交使用者定。動工等 Q-BK-1 與核准 |
+| 2026-12-13 | **Q-BK-1＝A**（使用者「照建議」，主會話轉；HANDOFF `v8-arch-gyo2-1213-ab-bake-qbk1-a`）：Engine OS 層加 `OS::Process::Run`，各平台原生 API（Unix `posix_spawnp`、Windows `CreateProcessW`＋SDL3 的引號規則），不連 SDL；前例 Godot `OS::execute`、#403。**交動工前核准**（上段：新增 Engine 公開介面；使用者另外說）。估時 13 h，超過 19.5 h 停 |
 
 ## 1. 先用例子講
 
@@ -149,7 +150,7 @@ struct RunExit final {
 
 ## 7. 待使用者定
 
-### Q-BK-1　Engine 加「啟動子程序並等它結束」（OS 層 `Process::Run`）？
+### Q-BK-1　Engine 加「啟動子程序並等它結束」（OS 層 `Process::Run`）？——**已定：A**（使用者 12-13「照建議」，HANDOFF `v8-arch-gyo2-1213-ab-bake-qbk1-a`）
 
 - **A（推薦）**：加（第 5.1 節）。`bake` 一定要啟動建置；依平台的程式只能在 OS 層（AGENTS §1-5），工具的基礎功能用 Engine 的（`tools-use-engine-base`）。代價：Engine 多一個公開介面與三平台的實作（Windows 的命令列引號要照 MSVC 的規則，第 4 節）。
   - **前例：Godot 把它放在 OS 層。** `OS::execute(path, arguments, r_pipe, r_exitcode, read_stderr)` 是 `OS` 的虛擬函式（`core/os/os.h:219`），Unix 實作在 `drivers/unix/os_unix.cpp:841`，Windows 在 `platform/windows/os_windows.cpp:1421`：開子程序、收輸出（stderr 可併進來）、等它結束、交出結束碼，和第 5.1 節的 `Run` 是同一件事、同一層。和 Godot 不同的兩點：Godot 的 Unix 要收輸出時走 `popen`，把參數各加一對 `"` 接成 shell 命令（`os_unix.cpp:847-858`），參數裡的 `"`、`$`、反引號會被 shell 解讀；這裡照 SDL3 用 `posix_spawnp`，不經 shell。Godot 的 Windows 引號不跳脫參數裡的 `"`（`os_windows.cpp:1014-1022`）；這裡照 SDL3 的規則（第 4 節）。
@@ -187,6 +188,6 @@ struct RunExit final {
 
 ## 9. 交主會話的事
 
-1. 這份超出「一個公開介面」，第 7 節兩題要使用者定。兩題都選 B 時，AB-bake 幾乎只剩讀報告，我建議那時把 AB-bake 收掉（D 改成 A「不做、只寫對 `settings`」），也請一起問。
-2. 建置層（`build/`）的組裝由 #399 的線擁有。`report.json` 與 `bake.json` 要改 `build/asset_processing.py`、`build/assemble_runtime.py`、`build/cmake/GyoContent.cmake`；請確認這條線現在沒有別的卡在改這三個檔。
-3. `asset.zh-Hant.md` 第 10 節是 asset 的架構頁，加的是建置層的兩份格式；寫在那裡還是另開建置層的頁，照圖書管理員的判。
+1. ~~這份超出「一個公開介面」，第 7 節兩題要使用者定。~~ 已定：Q-BK-1＝A（使用者）、Q-BK-2＝A（主會話判）。剩下動工前核准（使用者另外說）。
+2. ~~請確認 #399 線的三個檔沒有別的卡在改。~~ 主會話 12-13 查過：`build/asset_processing.py`、`build/assemble_runtime.py`、`build/cmake/GyoContent.cmake`、`engine/os` 都沒有開著的 PR 在改。
+3. 建置層的兩份格式寫在 `asset.zh-Hant.md` 第 10 節或另開一頁，照圖書管理員的判，不擋動工（主會話 12-13）。
