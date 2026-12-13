@@ -13,6 +13,7 @@
 | 2026-12-14 | S1～S3 與文件寫完（未合併）。實作時發現兩處：(1) `bake` 跑命令前也要刪 `report.json`（組裝沒跑到時舊報告會留著），已補；(2) `product` 省略要列目錄，Engine 沒有公開函式，已問主會話，暫時必填。細節在 dev_log〈AB-bake〉 |
 | 2026-12-14 | **加 `OS::Files::ListDirectory`**（使用者「加」，選 A；主會話轉，HANDOFF `v8-arch-gyo2-1214-list-directory-a`）：只列一層、名字排序後回傳，錯誤以 `Result<…, OSError>` 說發生了什麼（第 5.1.1 節）。`product` 可省略照第 5.3 節原樣恢復。FileWatch 內部的列目錄能共用就共用，不能就寫明原因（第 5.1.1 節）。估時加 1.5 h：14.5 h，超過 21.75 h 停 |
 | 2026-12-14 | **純淨審查（Opus／high，Fable 暫停）後的修正，其中兩處和核准的文字不同，交主會話確認**：(1) Windows 的 `.bat`／`.cmd` 改成拒絕（`Unsupported`），不照 SDL3 跳脫：cmd 有 `%` 展開等自己的規則，沒有跳脫能讓每個參數照原樣到達（2024 BatBadBut；Rust 對跳脫不了的參數回錯誤）。SDL3 的反斜線規則也有錯（只加倍最後一個），改照 Rust `append_arg`／libuv。(2) `bake.json` 多一個 `report` 欄位（報告的絕對路徑）：原本報告位置由 CMake 與工具各自寫死，現在由建置層給。其他修正沒有改核准的內容（`waitpid` 失敗回 `IOFailed`、`Run` 建 pipe 到啟動程式之間加鎖、`result` 讀成列舉、未知的值不讀）。逐項取捨在 dev_log〈AB-bake〉 |
+| 2026-12-14 | **兩處都保留**（主會話判，HANDOFF `v8-arch-gyo2-1214-ab-bake-review-two`）：「照 SDL3 的引號規則」是主會話寫的實作細節，不是使用者的決定。拒絕 `.bat`／`.cmd` 比 Rust 嚴（Rust 替批次檔跳脫，跳不了的參數才回錯），這次接受：`bake` 只跑 cmake，`Unsupported` 只說發生了什麼，呼叫端仍可自己組 `cmd /c`。**等有人需要跑批次檔時，照 Rust 的批次檔跳脫補上**（主會話記進〈後續小事〉）。`bake.json` 的 `report` 讓報告路徑只有一個出處，屬於已核准格式內的補充 |
 
 ## 1. 先用例子講
 
