@@ -47,7 +47,7 @@ gyo_get_game_target(object_fps_pvp world object_fps_pvp_world)
 add_executable(gyo_object_fps_pvp_world_tests world/TestMain.cpp world/WorldTests.cpp world/AdmissionTests.cpp
     world/ReplaceTests.cpp world/LocalTests.cpp world/MapLoadTests.cpp world/RuleLayerTests.cpp world/ContentTests.cpp world/ExpeditionTests.cpp
     world/NameTests.cpp world/InteractionTests.cpp world/SceneTests.cpp world/DoorTests.cpp world/SafehouseTests.cpp
-    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/ItemRequestTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
+    world/TargetTests.cpp world/InventoryTests.cpp world/PickupTests.cpp world/ItemRequestTests.cpp world/ItemPlanTests.cpp world/ItemTreeTests.cpp world/SearchTests.cpp world/HandInTests.cpp world/SwitchTests.cpp world/HoldingTests.cpp world/DryFireTests.cpp world/LegSwitchTests.cpp
     world/AnimationBaselineTests.cpp world/AnimationProfileTests.cpp world/CorpseTests.cpp)
 target_include_directories(gyo_object_fps_pvp_world_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/world")
 target_link_libraries(gyo_object_fps_pvp_world_tests PRIVATE ${object_fps_pvp_world} GYO::Json doctest::doctest)
@@ -107,7 +107,7 @@ target_include_directories(gyo_object_fps_pvp_client_tests PRIVATE "${CMAKE_CURR
 target_link_libraries(gyo_object_fps_pvp_client_tests PRIVATE ${object_fps_pvp_client} GYO::Threads GYO::RenderWorld GYO::BootLogo GYO::Timeline GYO::WorldTimeline gyo_test_loopback_listener
     doctest::doctest)
 gyo_product_units(gyo_object_fps_pvp_client_tests MODULES physics_3d render_world world_render camera_render sprite_render mesh_render visibility
-    world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
+    world_picking world_ui ui_render world_timeline world_performance_overlay performance_overlay_render)
 target_compile_definitions(gyo_object_fps_pvp_client_tests PRIVATE
     PVP_CONTENT_ROOT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp")
 if(MSVC)

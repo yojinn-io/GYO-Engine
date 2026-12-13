@@ -46,6 +46,7 @@
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
 #include "engine/picking/Pointer.hpp"
+#include "engine/world_asset/AuthorOverlay.hpp"
 #include "engine/world_picking/PickingSettings.hpp"
 
 namespace GYO::Engine::WorldPicking {
@@ -70,14 +71,10 @@ struct PickingSwitch final {
     bool enabled = true;
 };
 
-// Whether PickingSettings is what picking runs with (as world_ui's UiAppearanceState).
-struct PickingSettingsState final {
-    static constexpr bool kInSummary = false;
-    // True without PickingOptions::settings; with it, once the author's file is read.
-    bool ready = false;
-    // Why the author's file is not read, or why its last reload failed; none once it is read.
-    std::optional<Asset::AssetLoadFailure> failure;
-};
+// Whether PickingSettings is what picking runs with: EngineOnly without PickingOptions::settings; with it, Ready once
+// the author's file is read (ReloadFailed after a reload that failed: the settings read before are kept), Failed when
+// it cannot be read (picking does not run, no falling back to the engine's, PK-7).
+using PickingSettingsState = WorldAsset::AuthorOverlayState<PickingSettings>;
 
 // Where each pointer is after this frame's PointerInput (Bevy's PointerLocation on the pointer entity), for the
 // backends. A pointer has a place from its first input on, and none after a Leave.

@@ -442,13 +442,14 @@ void ParseCases(Reader& reader, const OptionalObject& selection, const std::stri
 }
 
 [[nodiscard]] UiButtonColors ParseButtonColors(Reader& reader, const OptionalValue& value, const std::string& path) {
-    const OptionalObject object = reader.ObjectWithKeys(value, {"normal", "focused", "pressed"}, path);
+    const OptionalObject object = reader.ObjectWithKeys(value, {"normal", "focused", "pressed", "hovered"}, path);
     UiButtonColors result;
     if (const OptionalValue normal = Reader::Find(object, "normal")) result.normal = reader.ColorName(normal, path + "/normal");
     const OptionalValue focused = Reader::Find(object, "focused");
     result.focused = focused ? reader.ColorName(focused, path + "/focused") : result.normal;
     const OptionalValue pressed = Reader::Find(object, "pressed");
     result.pressed = pressed ? reader.ColorName(pressed, path + "/pressed") : result.focused;
+    if (const OptionalValue hovered = Reader::Find(object, "hovered")) result.hovered = reader.ColorName(hovered, path + "/hovered");
     return result;
 }
 
@@ -525,23 +526,23 @@ void ParseTextVisual(Reader& reader, const OptionalObject& object, UiElement& re
 }
 
 // The keys each element type allows (master's per-type RejectUnknownKeys lists).
-constexpr std::string_view kContainerKeys[] = {"type", "id", "rect", "visible", "children"};
-constexpr std::string_view kPanelKeys[] = {"type", "id", "rect", "visible", "color", "children"};
-constexpr std::string_view kImageKeys[] = {"type", "id", "rect", "visible", "texture_asset", "source_uv", "tint",
+constexpr std::string_view kContainerKeys[] = {"type", "id", "rect", "visible", "pickable", "children"};
+constexpr std::string_view kPanelKeys[] = {"type", "id", "rect", "visible", "pickable", "color", "children"};
+constexpr std::string_view kImageKeys[] = {"type", "id", "rect", "visible", "pickable", "texture_asset", "source_uv", "tint",
                                            "children"};
-constexpr std::string_view kTextKeys[] = {"type", "id", "rect", "visible", "children", "text", "font", "point_size",
+constexpr std::string_view kTextKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "text", "font", "point_size",
                                           "text_color", "horizontal_align", "vertical_align", "text_overflow",
                                           "line_break"};
-constexpr std::string_view kButtonKeys[] = {"type", "id", "rect", "visible", "children", "text", "font", "point_size",
+constexpr std::string_view kButtonKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "text", "font", "point_size",
                                             "text_color", "horizontal_align", "vertical_align", "text_overflow",
-                                            "line_break", "action", "background"};
-constexpr std::string_view kSliderKeys[] = {"type", "id", "rect", "visible", "children", "text", "font", "point_size",
+                                            "line_break", "action", "background", "activate_on"};
+constexpr std::string_view kSliderKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "text", "font", "point_size",
                                             "text_color", "horizontal_align", "vertical_align", "text_overflow",
                                             "action", "background", "binding", "minimum", "maximum", "step",
                                             "value_format", "track_color", "fill_color", "thumb_color"};
-constexpr std::string_view kListKeys[] = {"type", "id", "rect", "visible", "children", "binding", "max_items",
+constexpr std::string_view kListKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "binding", "max_items",
                                           "item_step", "template"};
-constexpr std::string_view kTextFieldKeys[] = {"type", "id", "rect", "visible", "children", "font", "point_size",
+constexpr std::string_view kTextFieldKeys[] = {"type", "id", "rect", "visible", "pickable", "children", "font", "point_size",
                                                "text_color", "horizontal_align", "vertical_align", "action",
                                                "background", "binding", "max_length", "placeholder",
                                                "placeholder_color"};
@@ -572,6 +573,9 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
     if (const OptionalValue visible = Reader::Find(object, "visible")) {
         result.visible = ParseValueSource(reader, visible, path + "/visible");
     }
+    if (const OptionalValue pickable = Reader::Find(object, "pickable")) {
+        result.pickable = reader.Bool(pickable, path + "/pickable");
+    }
     if (const OptionalValue children = Reader::Find(object, "children")) {
         result.children = ParseElements(reader, children, path + "/children");
     }
@@ -599,6 +603,11 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
         ParseTextVisual(reader, object, result, path, true);
         result.action = reader.String(reader.Required(object, "action", path), path + "/action");
         result.background = ParseBackground(reader, object, path);
+        if (const OptionalValue activate = Reader::Find(object, "activate_on")) {
+            const std::string name = reader.String(activate, path + "/activate_on");
+            result.activateOn = UiActivateOnFromName(name);
+            if (!reader.Failed() && !result.activateOn) reader.Invalid("unknown activate_on", path + "/activate_on");
+        }
         break;
     case UiElementType::HorizontalSlider:
         ParseTextVisual(reader, object, result, path, false);
@@ -787,7 +796,8 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
 
 [[nodiscard]] UiCanvas ParseCanvas(Reader& reader, const OptionalValue& value, const std::string& path) {
     const OptionalObject object = reader.ObjectWithKeys(
-        value, {"id", "backdrop_color", "default_focus", "cancel_action", "focus_order", "children"}, path);
+        value, {"id", "backdrop_color", "default_focus", "cancel_action", "focus_order", "hover_moves_focus", "children"},
+        path);
     UiCanvas result;
     result.id = reader.String(reader.Required(object, "id", path), path + "/id");
     result.backdropColor = reader.String(reader.Required(object, "backdrop_color", path), path + "/backdrop_color");
@@ -796,6 +806,9 @@ UiElement ParseElement(Reader& reader, const OptionalValue& value, const std::st
     }
     if (const OptionalValue cancel = Reader::Find(object, "cancel_action")) {
         result.cancelAction = reader.String(cancel, path + "/cancel_action");
+    }
+    if (const OptionalValue hover = Reader::Find(object, "hover_moves_focus")) {
+        result.hoverMovesFocus = reader.Bool(hover, path + "/hover_moves_focus");
     }
     const OptionalArray focusOrder = reader.Array(reader.Required(object, "focus_order", path),
                                                   "focus_order must be an array", path + "/focus_order");
@@ -936,6 +949,21 @@ UiResult<UiDocument> UiDocumentCodec::Parse(const std::string_view utf8Json, con
         return Base::Err(std::move(failure));
     }
     return document;
+}
+
+std::optional<UiActivateOn> UiActivateOnFromName(const std::string_view name) noexcept {
+    if (name == "press") return UiActivateOn::Press;
+    if (name == "release") return UiActivateOn::Release;
+    return std::nullopt;
+}
+
+std::string_view UiActivateOnName(const UiActivateOn value) noexcept {
+    switch (value) {
+    case UiActivateOn::Press: return "press";
+    case UiActivateOn::Release: return "release";
+    }
+    GYO_ASSERT(false && "UiActivateOn holds one of its values");
+    return {};
 }
 
 } // namespace GYO::Engine::Ui

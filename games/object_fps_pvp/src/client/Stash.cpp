@@ -1,6 +1,7 @@
 #include "object_fps_pvp/client/Stash.hpp"
 
 #include "object_fps_pvp/client/CarriedPlacer.hpp"
+#include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 
 #include <functional>

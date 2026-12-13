@@ -157,11 +157,14 @@ AllotterExhausted [W-9]: the entity allotter's range is used up world=test-world
 2. ~~**事件一定要指定時鐘**，而且只能在那個時鐘的 schedule 裡讀寫。~~ 拿掉（2026-11-20，`v8-arch-gyo2-time-events`）：事件不屬於任何時鐘。
 3. **System 沒有捕獲**，所以要記東西只有兩條路：`Local<T>`（自己的），或 Resource（共用的）。
 4. **`Query` 的 `Count()` 數的是「符合這個查詢的實體有幾個」，會真的走一遍**，不是讀某個容器的大小。它只有這一種行為，任何查詢都一樣。（2026-11-14 曾改成「一個元件時直接讀大小」，使用者確認那是誤會後要求完全改回：「一個函數，不能有 2 種不同的行為。」）
-5. **同一個同步點裡，同類的變更排在一起執行，不照記錄的先後。** 順序固定是：刪除實體→移除元件→生成實體→加上元件，每一類裡依 id。所以有兩個和直覺相反的結果（骨架測試驗過）：
-   - 同一個 System 裡**先生成再刪除**同一個新實體：實體活下來。因為刪除先執行，那時實體還不存在。
-   - 同一個 System 裡**先加上再移除**同一個元件：元件還在。因為移除先執行，之後才加上。
+5. **同一個同步點裡，照記錄的先後取淨結果，再分類套用。** 每個實體、每一格的紀錄照 (Plan 的位置, System 裡的程式順序) 走一遍，只留最後的結果；套用的順序仍是：刪除實體→移除元件→生成實體→加上元件，每一類裡依 id（骨架測試驗過）：
+   - 同一個 System 裡**先生成再刪除**同一個新實體：實體不存在，hook 與 observer 都不跑。
+   - 同一個 System 裡**先加上再移除**同一個元件：原本沒有的就沒有，也不通知；原本有的被拿掉。
+   - 同一個 System 裡**先移除再加上**實體原本就有的元件：替換，hook 看到移除再加上（不是覆寫）。
+   - **先刪除再生成**同一個 id：替換，hook 看到舊的移除、新的加上。刪除之前記的變更不落在新的實體上。
+   - 生成又刪除的父實體，它的子實體的關係會被拒（留 `RejectedRelationship`），子實體本身留下。
 
-   這個順序是使用者 2026-11-11 問清楚後定的（`v8-arch-gyo2-sync-order-keep` 有原話）：兩個 System 之間的結果因此不隨登記的先後改變；刪除排在生成前面，是為了同一個同步點裡用同一個 id 重新加入。要「這個 tick 不要了」的作者，自己不要記那筆生成或加上。
+   原本（2026-11-11，`v8-arch-gyo2-sync-order-keep`）是同類的變更排在一起、不照記錄的先後，所以上面前兩種的結果和直覺相反。使用者 2026-11-30 定「一個 tick＝一次 commit，只送淨結果」（`v8-arch-gyo2-net-tick-as-commit`），2026-12-11 選照淨結果套用（`v8-arch-gyo2-kernel-net-result`）。兩個沒寫先後的 System 對同一個 id 一個刪除、一個生成時，結果看登記的先後（限制頁 LIM-10）。
 
 6. **每個有 `Spawn` 參數的 System 都算配發器（allotter）那個 Resource 的寫者。** 兩個以上的 System 會生成實體時，配發器要標 `Shared`，否則啟動時報「獨占但有兩個寫者」。寫漏斗的測試時碰到的；這是現況，沒有改。
 
@@ -662,7 +665,7 @@ K::SystemResult DropOnDeath(K::Query<K::Read<Health>, K::Read<K::Children>> hero
 - **換父**：再插入一次 `ChildOf{新的父}`，它排到新父的最後；舊父沒有子了，`Children` 那一格拿掉。同一個父再插入一次只寫 `ChildOf`（`Changed<ChildOf>` 為 true），`Children` 不變。**換父沒有 hook**（hook 只有 OnAdd、OnRemove）：要知道換父，看 `Changed<ChildOf>` 或兩個父的 `Changed<Children>`。
 - **不能就地改**：`Write<ChildOf>`、`Write<Children>`、對 `Children` 的插入、拿掉、生成，在編譯時就失敗。脫離父＝拿掉 `ChildOf`。
 - **什麼時候一致**：同步點套用完（每個階段、清空輪的每一輪、`ExclusiveWorld` 的當場改、`Restore`）兩邊就一致；OnAdd hook 與 observer 看到的已經一致。例外：OnRemove 的時候，連帶刪除中的子看不到父（父先刪），最後一個子離開時父的 `Children` 已經是空的。跨實體的讀用 observer（hook 只讀自己的實體）。
-- **刪父連帶刪子**：子、孫……同一個同步點全刪，父先、再依序每個子的整棵子樹（深度優先），沒有層數上限。**同一個階段裡拿掉或換掉 `ChildOf` 的子不連帶**（上面的掉落武器）；換給活著的新主人時是覆寫、不跑 hook，和舊主人沒死時一樣。同一個階段刪了父、又把子掛到它，子留下、沒有父。
+- **刪父連帶刪子**：子、孫……同一個同步點全刪，父先、再依序每個子的整棵子樹（深度優先），沒有層數上限。**同一個階段裡拿掉或換掉 `ChildOf` 的子不連帶**（上面的掉落武器；看的是這個階段合起來的結果：先換給別人、再換回這個父，等於沒換，照樣連帶刪；先拿掉再掛回這個父是「替換」，不連帶）；換給活著的新主人時是覆寫、不跑 hook，和舊主人沒死時一樣。同一個階段刪了父、又把子掛到它，子留下、沒有父。
 - **從 Bevy 搬來的寫法**：Bevy 的 `add_child` 對已經是子的實體會把它移到最後；GYO 再插入同一個父不動順序，要移到最後就在同一個階段先拿掉 `ChildOf`、再插入。同一個階段裡一個子離開、另一個子掛上的父，`Children` 不發 Add／Remove 通知（看淨差），只有 `Changed<Children>`。
 - **不成立的關係**：父不活著、或指向自己時，那一筆不成立（原本有的 `ChildOf` 也拿掉），留一筆 `RejectedRelationship`（`World::Diagnostics<RejectedRelationship>()`、`World::RejectedRelationships()`），不是錯誤。網路複製時父比子晚到，等父到了再插入（網路複製那一批處理，照 lightyear 的 `PendingChildOf`）。Kernel 不查環。
 - **回滾**：兩個都登記（`rollback.Component<ChildOf>()`、`rollback.Component<Children>()`）——`Children` 的先後是歷史，只登記 `ChildOf` 時放回後順序可能和直跑不同（回滾頁 R-2 前提 8）。
