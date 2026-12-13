@@ -940,6 +940,7 @@ using PlayerSpawn = K::Spawn<PlayerBundle>;
 Base::Result<K::EntityId, K::KernelError> SpawnPlayer(PlayerSpawn& spawn, const PlayerStart& start) {
     return std::apply([&](auto&&... parts) { return spawn.New(std::move(parts)...); }, PlayerParts(start));
 }
+
 using ItemSpawn = K::Spawn<K::Bundle<Item, ItemIn>>;
 
 // The entry (integration declaration S7): the items of a user's plan (TakeCarried), spawned in the new player's slots

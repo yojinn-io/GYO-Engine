@@ -32,10 +32,7 @@ struct InventoryMatch : PlayedMatch {
     void RunTo(const std::uint64_t tick) {
         while (TickOf(World()) < tick) Run(1);
     }
-    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
     const PW::ShotRecord& Shot(const K::EntityId id) { return *World().Get<PW::ShotRecord>(id); }
-    std::uint32_t Rounds(const K::EntityId id) { return HeldMagazine(World(), id).rounds; }
-    const PW::WeaponTiming& Timing(const K::EntityId id) { return HeldTiming(World(), id); }
     // The count of the stack in a player's slot (nullopt: no stack there).
     std::optional<std::uint32_t> StackIn(const K::EntityId player, const std::uint32_t slot) {
         const K::EntityId item = PW::ItemInSlot(World(), player, slot);

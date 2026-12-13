@@ -26,7 +26,6 @@ struct CorpseMatch : PlayedMatch {
     explicit CorpseMatch(const std::size_t stage = 0) : PlayedMatch(ShippedContent(), 0, 0, {}, stage) {}
     // The player falls out of the arena in the next step (its feet below the kill height: MovePlayers kills it).
     void FallOut(const K::EntityId id) { World().GetMut<PW::PlayerBody>(id)->feet.y = World().Resource<PW::GameRules>()->arena.killHeight - 1.0F; }
-    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
 };
 
 PW::PlayerInput Input(const float yaw, const float pitch = 0.0F) {

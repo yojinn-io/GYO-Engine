@@ -37,9 +37,6 @@ struct LoneMatch : PlayedMatch {
         REQUIRE(static_cast<bool>(built));
         World().Insert(PW::kArenaEntity, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{std::move(*built)}});
     }
-    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
-    std::uint32_t Rounds(const K::EntityId id) { return HeldMagazine(World(), id).rounds; }
-    const PW::WeaponTiming& Timing(const K::EntityId id) { return HeldTiming(World(), id); }
 };
 
 PW::PlayerInput Input(const float forward, const float right, const float yaw, const float pitch = 0.0F) {

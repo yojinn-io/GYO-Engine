@@ -9,8 +9,8 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
-#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Player.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/net/Link.hpp"
@@ -198,17 +198,6 @@ inline std::map<std::uint64_t, std::vector<PW::CarriedItem>> LoadoutForUsers() {
     std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried;
     for (std::uint64_t user = 1; user <= 8; ++user) carried[user] = PlayerLoadout();
     return carried;
-}
-
-// Puts in a player the test makes itself (no entry: world/Player.hpp): standing at feet, looking along yaw, its life
-// full, its own user (its id), nothing in hand yet (Equip gives it its items).
-inline void PutPlayer(K::World& world, const K::EntityId id, const Math::Vec3 feet, const float yaw = 0.0F) {
-    PW::PlayerBody body;
-    body.feet = feet;
-    body.yaw = yaw;
-    PW::PlayerCombat combat;
-    combat.hp = world.Resource<PW::GameRules>()->stats.maximumHp;
-    PW::InsertPlayer(world, id, {.body = body, .combat = combat, .user = id});
 }
 
 // Gives a player the test put in what the entry gives a seated player: the list's items, at ids from nextItem on.
@@ -886,7 +875,12 @@ struct PlayedMatch {
     // ... entering with the list given (the entry's list: world/Carried.hpp).
     K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw, const std::vector<PW::CarriedItem>& list) {
         const K::EntityId id = next++;
-        PutPlayer(World(), id, feet, yaw);
+        PW::PlayerBody body;
+        body.feet = feet;
+        body.yaw = yaw;
+        PW::PlayerCombat combat;
+        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
+        PW::PutPlayer(World(), id, {.body = body, .combat = combat, .user = id});  // its own user; its hand: Equip
         Equip(World(), id, nextItem, list);
         return id;
     }
@@ -913,6 +907,10 @@ struct PlayedMatch {
         Run(8);
     }
     const PW::PlayerBody& Body(const K::EntityId id) { return *World().Get<PW::PlayerBody>(id); }
+    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
+    // The rounds and the timing of the weapon a player holds.
+    std::uint32_t Rounds(const K::EntityId id) { return HeldMagazine(World(), id).rounds; }
+    const PW::WeaponTiming& Timing(const K::EntityId id) { return HeldTiming(World(), id); }
 };
 
 } // namespace object_fps_pvp::test

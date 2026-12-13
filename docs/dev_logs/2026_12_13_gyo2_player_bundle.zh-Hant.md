@@ -104,3 +104,35 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-
   - 同一個 binary 單獨跑這一案 5 次：4 過 1 敗（`b2-client4-rerun.log`）。
   - 這是〈後續小事〉已登記的偶發（`rebuild-batch-plan.zh-Hant.md` 第 177、197 行；#475、#496 的 L1 linux-x64 出現過，兩者都沒動 object_fps_pvp）。B1 對正式程式的改動只是生成點換成同一組值的呼叫方式，核心 PvP 的 `net` 行逐位元組相同，判斷不是本卡造成。登記的觸發條件是「再出現一次就開卡」，轉主會話；新的資訊是本機不加負載單獨跑也會重現（1/5）。
 - 核心 PvP：B2 對腳本沒有改動，`b2-core-plain.txt` 和 B1 逐位元組相同；和 B0 比，遮掉 `Lone` 的 digest 後一般輸出與 `--report --check` 都相同，protocol hash 不變。
+
+## B3（2026-12-13）：審查與修正
+
+模型／檔位：實作 Opus 5.5／high。審查兩份，報告在主 checkout `build/evidence/v8-arch-gyo2-player-bundle/`：
+
+- 設計審查（`design-review.md`）：`general-purpose`，Opus／high，範圍 `665a279d2..02757ee7a`，給宣告、dev_log、別家位置。blocker 0、should 1、nit 6。它用證據目錄的輸出重跑了 `compare.py`，結果和 B2 一致。
+- 純淨 Code Review（`pure-code-review.md`）：`pure-code-reviewer`，**Opus**／high（2026-12-13 起 Fable 全停，和實作者同模型），prompt 只給 git 範圍。沒有邏輯錯誤，7 點。
+
+### 改了的
+
+- 純淨 3（型別檢查）：`PlayerBundle` 改成明寫 `K::Bundle<…>`，`PlayerParts` 回傳由它推出的 `std::tuple<C...>`（`detail::PartsOf`）。原本是反過來（由 tuple 的 CTAD 推出 Bundle），值寫錯時型別清單會跟著靜默改變；現在型別清單是宣告的那一份，值少一個、順序錯、型別不合都會編譯失敗。
+- 設計 S1（命名與只剩一個呼叫端）：正式標頭的 `InsertPlayer` 改名 `PutPlayer`，和同一組的 `PutCarried`（`Carried.hpp`，同樣是「給測試或腳本自己放」）一致；測試台那個 `PutPlayer` helper（B2 之後只剩 `PlayedMatch::AddPlayer` 一個呼叫端）併回 `AddPlayer`。
+- 設計 N1／純淨 5（helper 重複）：`Combat`、`Rounds`、`Timing` 放進 `PlayedMatch`（和 `Body` 並列），`CorpseMatch`、`LoneMatch`、`InventoryMatch` 的複本刪掉。`SwitchTests.cpp`、`DryFireTests.cpp` 的同名複本不在本卡範圍（宣告第 3.1 節），留著（遮蔽，行為不變）。
+- 設計 N3（include 順序）、N4（空行）。
+
+### 不改的（理由寫進合併前核准頁）
+
+- 純淨 1（`ActiveItem` 在測試路徑由 `PutCarried` 寫）：宣告第 3.2 節「不碰」（`PutCarried` 寫 `ActiveItem` 初值，#483 Q2＝A）。
+- 純淨 2（初始值的 factory：`FreshCombat`、`lifeTick`、`plan ? plan->active : Holding(0)`）：本卡只收 component 的清單（宣告第 4.1 節）；初始值由各生成者給是宣告的形（`PlayerStart`）。
+- 純淨 4（`PlayedMatch` 建構子的 telescoping 參數）：既有結構，不在範圍。
+- 純淨 6／設計 N5（`AddPlayer(feet, 0.0F, {})` 的可讀性）：宣告第 4.2 節決定的改法。
+- 純淨 7（腳本 digest 改變）：預期內，B1 已驗證（遮掉後相同）。
+- 設計 N2（`Input`／`Pressing` 在兩個測試檔重複）：測試檔自己的 helper，不在範圍。
+- 設計 N6（引用更正）：寫進核准頁。宣告第 5 節的 Unity `EntityManager.cs:1761` 落在 `CreateSingleton` 裡；`CreateArchetype` 在 `:3694`，`CreateEntity(EntityArchetype)` 在 `:3236`（本機 `~/Code/GitHome/com.unity.entities` 確認）。
+
+### 驗證
+
+- 建置：exit 0，本卡碰的檔沒有警告（`b3-build.log`）。
+- 測試：`ctest -R "^object_fps_pvp\." -L cpu`，11/11 通過（`b3-ctest.log`；這次 client.4 也過）。
+- 核心 PvP：`b3-core-plain.txt` 和 B2 逐位元組相同；和 B0 比，遮掉 `Lone` 的 digest 後一般輸出與 `--report --check` 都相同，protocol hash 不變，`net` 1852 行相同。
+
+突變範圍 A 在 Linux 主機上跑的是 `02757ee7a`（B2）。B3 的改動是型別清單改寫成明寫（型別與順序相同）、函式改名、helper 移到父類（函式內容相同），測試的邏輯與判定都沒動，所以不重跑；結果記在下一節。

@@ -446,7 +446,7 @@ struct Lone {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         PW::PlayerCombat combat;
         combat.hp = rules.stats.maximumHp;
-        PW::InsertPlayer(World(), id, {.body = body, .combat = combat, .user = id});
+        PW::PutPlayer(World(), id, {.body = body, .combat = combat, .user = id});
         const std::vector<PW::CarriedItem> loadout = Loadout();
         const PW::CarriedPlan plan = PW::PlanCarried(rules, id, loadout);
         Must(plan.refused.empty(), label + ": the loadout is refused");
