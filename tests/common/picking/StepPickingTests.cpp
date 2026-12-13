@@ -37,7 +37,7 @@ std::string Word(const PickingEvent& event) {
     return std::visit(
         [](const auto& e) -> std::string {
             using T = std::decay_t<decltype(e)>;
-            const std::string t = Id(e.head.target);
+            const std::string t = Id(e.target);
             if constexpr (std::is_same_v<T, PointerWentOver>) {
                 return "Over(" + t + ")";
             } else if constexpr (std::is_same_v<T, PointerWentOut>) {
@@ -139,6 +139,8 @@ struct Rig {
     PointerInput Press(PointerId pointer = kMouse) const { return At(PointerInput::Action::Press, pointer); }
     PointerInput Release(PointerId pointer = kMouse) const { return At(PointerInput::Action::Release, pointer); }
     PointerInput Cancel(PointerId pointer = kMouse) const { return At(PointerInput::Action::Cancel, pointer); }
+    PointerInput CancelDrag(PointerId pointer = kMouse) const { return At(PointerInput::Action::CancelDrag, pointer); }
+    PointerInput Leave(PointerId pointer = kMouse) const { return At(PointerInput::Action::Leave, pointer); }
     PointerInput MoveTo(Math::Vec2 to, PointerId pointer = kMouse) {
         const Math::Vec2 from = position;
         position = to;
@@ -162,9 +164,9 @@ TEST_CASE("[pk-enter-leave] Enter and Leave follow Bevy's enter_leave_events ste
         std::vector<std::string> out;
         for (const PickingEvent& event : events) {
             if (const auto* enter = std::get_if<PointerEntered>(&event)) {
-                out.push_back("Enter(" + Id(enter->head.target) + (enter->directlyHovered ? " in)" : " out)"));
+                out.push_back("Enter(" + Id(enter->target) + (enter->directlyHovered ? " in)" : " out)"));
             } else if (const auto* leave = std::get_if<PointerLeft>(&event)) {
-                out.push_back("Leave(" + Id(leave->head.target) + (leave->directlyHovered ? " in)" : " out)"));
+                out.push_back("Leave(" + Id(leave->target) + (leave->directlyHovered ? " in)" : " out)"));
             }
         }
         return out;
@@ -209,8 +211,8 @@ TEST_CASE("[pk-siblings] Between siblings the parent gets no Enter or Leave, but
             .lookup = rig.lookup,
             .settings = rig.settings});
     CHECK(Words(events) == W{"Out(1)", "Leave(1)", "Enter(2)", "Over(2)"});
-    CHECK(std::get<PointerWentOut>(events[0]).head.path == std::vector<Kernel::EntityId>{3, 9});
-    CHECK(std::get<PointerWentOver>(events[3]).head.path == std::vector<Kernel::EntityId>{3, 9});
+    CHECK(std::get<PointerWentOut>(events[0]).path == std::vector<Kernel::EntityId>{3, 9});
+    CHECK(std::get<PointerWentOver>(events[3]).path == std::vector<Kernel::EntityId>{3, 9});
 }
 
 TEST_CASE("[pk-hover-order] In a frame: Out, Leave, DragLeave, then DragEnter, Enter, Over") {
@@ -462,7 +464,7 @@ TEST_CASE("[pk-path] path: parent first, root last; it ends where an ancestor re
                 .hits = std::vector<PointerHits>{Rig::HitsOf(kMouse, {}, {e})},
                 .lookup = rig.lookup,
                 .settings = rig.settings});
-        return std::get<PointerWentOver>(events.back()).head.path;
+        return std::get<PointerWentOver>(events.back()).path;
     };
     CHECK(overPath(1) == std::vector<Kernel::EntityId>{2, 3});
     rig.parent[3] = 2; // 2 and 3 name each other
@@ -609,4 +611,139 @@ TEST_CASE("[pk-capture-unseen] A pointer captured before its first input hovers 
     CHECK(rig.Step({}, {Rig::HitsOf(kMouse, {}, {2})}).empty());
     CHECK(rig.state.Hovered(kMouse).empty());
     CHECK(rig.Frame({rig.Place()}, {2}) == W{"Enter(1)", "Over(1)"});
+}
+
+TEST_CASE("[pk-cancel-drag] CancelDrag ends the drag cancelled and leaves the hover; the release then clicks nothing") {
+    // Q2 B (Godot's ui_cancel, viewport.cpp:2310-2314): no PointerCancelled, no Out or Leave.
+    Rig rig;
+    rig.pickable = {{1, kSeeThrough}, {2, kSeeThrough}};
+    rig.Frame({rig.Place()}, {1});
+    rig.Frame({rig.Press()}, {1});
+    rig.Frame({rig.MoveTo({30.0F, 0.0F})}, {1, 2});
+    CHECK(rig.Frame({rig.CancelDrag()}, {1, 2}) == W{"DragEnd(1 cancel)", "DragLeave(2<1)"});
+    CHECK(rig.state.IsDirectlyHovered(1));
+    CHECK(rig.state.IsDirectlyHovered(2));
+    CHECK_FALSE(rig.state.IsPressed(1));
+    CHECK(rig.Frame({rig.Release()}, {1, 2}) == W{"Release(1)", "Release(2)"});
+}
+
+TEST_CASE("[pk-cancel-drag-targets] The drag that CancelDrag ends leaves last frame's targets, after its DragEnd") {
+    // As a Release or a Cancel (DragEnds): the hover changing in the same frame sends no DragLeave of its own.
+    Rig rig;
+    rig.pickable = {{1, kSeeThrough}, {2, kSeeThrough}};
+    rig.Frame({rig.Place()}, {1});
+    rig.Frame({rig.Press()}, {1});
+    rig.Frame({rig.MoveTo({30.0F, 0.0F})}, {1, 2});
+    CHECK(rig.Frame({rig.CancelDrag()}, {1}) == W{"Out(2)", "Leave(2)", "DragEnd(1 cancel)", "DragLeave(2<1)"});
+}
+
+TEST_CASE("[pk-cancel-drag-no-drag] CancelDrag with no drag does nothing; the held press still clicks") {
+    Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    rig.Frame({rig.Press()}, {1});
+    CHECK(rig.Frame({rig.CancelDrag()}, {1}).empty());
+    CHECK(rig.state.IsPressed(1));
+    CHECK(rig.Frame({rig.Release()}, {1}) == W{"Click(1 1)", "Release(1)"});
+}
+
+TEST_CASE("[pk-cancel-drag-in-order] CancelDrag ends the drags going at it, in the order of the frame's inputs") {
+    // A drag that starts earlier in the same frame ends; one that starts after it goes on.
+    Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    rig.Frame({rig.Press()}, {1});
+    CHECK(rig.Frame({rig.MoveTo({30.0F, 0.0F}), rig.CancelDrag()}, {1}) ==
+          W{"DragStart(1)", "Drag(1)", "Move(1)", "DragEnd(1 cancel)"});
+    rig.Frame({rig.Release()}, {1});
+    rig.Frame({rig.MoveTo({0.0F, 0.0F})}, {1});
+    rig.Frame({rig.Press()}, {1});
+    CHECK(rig.Frame({rig.CancelDrag(), rig.MoveTo({30.0F, 0.0F})}, {1}) ==
+          W{"DragStart(1)", "Drag(1)", "Move(1)"});
+}
+
+TEST_CASE("[pk-leave] Leave: the hover ends and the drag ends cancelled, no PointerCancelled; then the pointer is nowhere") {
+    // Q3 B (Bevy's PointerLocation of None, pointer.rs:184-189; its touch pointer despawned, input.rs:285-303).
+    Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    rig.state.Capture(kMouse, 1, HitData{});
+    rig.Frame({rig.Press()}, {1});
+    rig.Frame({rig.MoveTo({30.0F, 0.0F})}, {2});
+    CHECK(rig.Frame({rig.Leave()}, {2}) == W{"Out(1)", "Leave(1)", "DragEnd(1 cancel)"});
+    CHECK_FALSE(rig.state.IsPressed(1));
+    CHECK_FALSE(rig.state.LocationOf(kMouse).has_value());
+    // Forgotten: its hits do not count, its capture is gone.
+    CHECK(rig.Frame({}, {2}).empty());
+    CHECK(rig.state.Hovered(kMouse).empty());
+    // Its next input puts it back, hovering from the hits.
+    CHECK(rig.Frame({rig.Place()}, {2}) == W{"Enter(2)", "Over(2)"});
+    CHECK(rig.state.LocationOf(kMouse).has_value());
+}
+
+TEST_CASE("[pk-leave-drag-targets] The drag that a Leave ends leaves last frame's targets, after its DragEnd") {
+    // As CancelDrag ([pk-cancel-drag-targets]): no DragLeave of the Out step before the DragEnd.
+    Rig rig;
+    rig.pickable = {{1, kSeeThrough}, {2, kSeeThrough}};
+    rig.Frame({rig.Place()}, {1});
+    rig.Frame({rig.Press()}, {1});
+    rig.Frame({rig.MoveTo({30.0F, 0.0F})}, {1, 2});
+    CHECK(rig.Frame({rig.Leave()}, {1, 2}) ==
+          W{"Out(1)", "Leave(1)", "Out(2)", "Leave(2)", "DragEnd(1 cancel)", "DragLeave(2<1)"});
+}
+
+TEST_CASE("[pk-leave-not-last] A Leave that is not the frame's last input still ends the presses") {
+    Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    rig.Frame({rig.Press()}, {1});
+    rig.Frame({rig.Leave(), rig.Place()}, {1});
+    CHECK_FALSE(rig.state.IsPressed(1));
+    rig.Frame({rig.Place()}, {1});
+    CHECK(rig.Frame({rig.Release()}, {1}) == W{"Release(1)"});
+}
+
+TEST_CASE("[pk-leave-then-back] A Leave then another input in one frame: no hover that frame, as a Cancel; then back") {
+    // A Cancel or a Leave anywhere in the frame empties the hover for it ([pk-cancel-then-move]).
+    Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    CHECK(rig.Frame({rig.Leave(), rig.Place()}, {1}) == W{"Out(1)", "Leave(1)"});
+    CHECK(rig.state.LocationOf(kMouse).has_value());
+    CHECK(rig.Frame({rig.Place()}, {1}) == W{"Enter(1)", "Over(1)"});
+}
+
+TEST_CASE("[pk-cancel-then-move] A Cancel then a Move in one frame: no hover that frame; the next frame hovers again") {
+    Rig rig;
+    rig.Frame({rig.Place()}, {1});
+    CHECK(rig.Frame({rig.Cancel(), rig.Place()}, {1}) == W{"Out(1)", "Leave(1)", "Cancel(1)"});
+    CHECK(rig.Frame({rig.Place()}, {1}) == W{"Enter(1)", "Over(1)"});
+}
+
+TEST_CASE("[pk-location-of] LocationOf: where the pointer is; none for one never seen or forgotten after its Leave") {
+    Rig rig;
+    CHECK_FALSE(rig.state.LocationOf(kTouch).has_value());
+    rig.position = {5.0F, 6.0F};
+    rig.Frame({rig.Place(kTouch), rig.Place()}, {});
+    const std::optional<PointerLocation> touch = rig.state.LocationOf(kTouch);
+    REQUIRE(touch.has_value());
+    CHECK(touch->position.x == 5.0F);
+    CHECK(touch->position.y == 6.0F);
+    rig.Frame({rig.Leave()}, {});
+    CHECK_FALSE(rig.state.LocationOf(kMouse).has_value());
+    CHECK(rig.state.LocationOf(kTouch).has_value());
+}
+
+TEST_CASE("[pk-cancel-pointers] CancelPointers: every pointer that is somewhere, as a frame of one Cancel each") {
+    Rig rig;
+    rig.pickable = {{1, kSeeThrough}, {2, kSeeThrough}};
+    const std::vector<PointerHits> hits{Rig::HitsOf(kMouse, {}, {1}), Rig::HitsOf(kTouch, {}, {2})};
+    rig.Step({rig.Place(), rig.Place(kTouch)}, hits);
+    rig.Step({rig.Press()}, hits);
+    rig.Step({rig.MoveTo({30.0F, 0.0F})}, hits);
+    const std::vector<PickingEvent> events = CancelPointers(rig.state, rig.lookup);
+    CHECK(Words(events) ==
+          W{"Out(1)", "Leave(1)", "Out(2)", "Leave(2)", "DragEnd(1 cancel)", "Cancel(1)", "Cancel(2)"});
+    CHECK_FALSE(rig.state.IsPressed(1));
+    CHECK(rig.state.Hovered(kMouse).empty());
+    CHECK(rig.state.Hovered(kTouch).empty());
+    CHECK(rig.state.LocationOf(kTouch).has_value());
+    // A pointer never seen is not cancelled.
+    Rig quiet;
+    CHECK(CancelPointers(quiet.state, quiet.lookup).empty());
 }

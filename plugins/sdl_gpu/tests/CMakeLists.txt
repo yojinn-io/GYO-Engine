@@ -23,7 +23,7 @@ file(MAKE_DIRECTORY "${gyo_test_shader_dir}")
 set(gyo_test_shader_files "")
 foreach(name test_invert test_shift test_constant test_material_tint test_material_two test_material_swap test_material_view test_material_vertex test_bad_abi test_layout
              test_view_slot_0 test_view_slot_1 test_view_slot_2 test_view_slot_3 test_view_slot_4 test_view_slot_5 test_reads_colour test_reads_position
-             test_depth_equal test_motion_bytes)
+             test_depth_equal test_motion_bytes test_fog_unshadowed)
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.hlsl")
     set(settings "${CMAKE_CURRENT_SOURCE_DIR}/shaders/${name}.settings.json")
     # The shaders that read one of the view's textures each share one settings file.

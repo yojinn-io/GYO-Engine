@@ -31,6 +31,18 @@ Result<std::vector<std::byte>> ReadFile(const std::string& path, const std::size
     return std::move(bytes).value();
 }
 
+Result<std::optional<std::vector<std::byte>>> ReadFileIfPresent(const std::string& path, const std::size_t maxBytes) {
+    Io::FS::NativeFileSystem files;
+    auto uri = Io::FS::NativeFileUri(path);
+    if (!uri) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot open", uri.error(), path));
+    auto exists = files.Exists(uri.value());
+    if (!exists) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot look for", exists.error(), path));
+    if (!exists.value()) return std::optional<std::vector<std::byte>>{};
+    auto bytes = ReadFile(path, maxBytes);
+    if (!bytes) return Base::Err(std::move(bytes).error());
+    return std::optional<std::vector<std::byte>>{std::move(bytes).value()};
+}
+
 Result<void> WriteFileReplacing(const std::string& path, const std::string_view text) {
     Io::FS::NativeFileSystem files;
     auto uri = Io::FS::NativeFileUri(path);

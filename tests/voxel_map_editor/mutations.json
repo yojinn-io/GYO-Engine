@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the voxel map editor's headless part (tools/voxel_map_editor: gyo.voxel_grid, the chunked bake, the box and Goxel imports, the synthetic maps, the command line); big-map declaration section 4.1 (d1), (c) and (d2). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/voxel_map_editor/mutations.json. The vme-cli- mutants find the executable at <build>/../../_tools/voxel_map_editor/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build) and run on macOS and Linux only. Not added (with the reason): WriteMap's comparison of the read-back chunks with the baked ones (the writer and the reader agree, so no test can make them differ: an equivalent mutant); the order of SaveMap's steps (regions, index, stale removal: a test would need a failure in the middle of a save; each step is tested on its own); the per-rule mutants of the voxel_map Module itself (tests/common/voxel_map/mutations.json).",
+ "description": "Mutants of the voxel map editor (tools/voxel_map_editor: gyo.voxel_grid, the chunked bake, the box and Goxel imports, the synthetic maps, the command line; big-map declaration section 4.1 (d1), (c) and (d2); the editing model and the window: tools-port declaration section 7.2, the tools-map- mutants). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/voxel_map_editor/mutations.json. The vme-cli- mutants find the gui variant's executable at <build>/../../toolchain/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build; a released tool is built into the toolchain's folder) and run on macOS and Linux only. Not added (with the reason): WriteMap's comparison of the read-back chunks with the baked ones (the writer and the reader agree, so no test can make them differ: an equivalent mutant); the order of SaveMap's steps (regions, index, stale removal: a test would need a failure in the middle of a save; each step is tested on its own); the per-rule mutants of the voxel_map Module itself (tests/common/voxel_map/mutations.json).",
  "mutants": [
   {
    "id": "vme-grid-schema",
@@ -706,9 +706,10 @@
    "target": "gyo_voxel_map_editor",
    "command": [
     "{cmake}",
-    "-DEDITOR={build}/../../_tools/voxel_map_editor/bin/gyo_voxel_map_editor",
+    "-DEDITOR={build}/../../toolchain/bin/gyo_voxel_map_editor",
     "-DWORK={build}/vme-mutation-cli",
     "-DFIXTURES=tests/voxel_map_editor/fixtures",
+    "-DGUI=true",
     "-P",
     "tests/voxel_map_editor/CliTests.cmake"
    ],
@@ -726,14 +727,15 @@
     "big-map-declaration 4.1 (d1)"
    ],
    "file": "tools/voxel_map_editor/src/Main.cpp",
-   "find": "        return 4;\n    }\n    std::cout << \"same: \"",
-   "replace": "        return 0;\n    }\n    std::cout << \"same: \"",
+   "find": "    if (operation == \"voxel.verify_map\" && Different(reply.data)) {\n        std::cerr << reply.text;\n        return 4;",
+   "replace": "    if (operation == \"voxel.verify_map\" && Different(reply.data)) {\n        std::cerr << reply.text;\n        return 0;",
    "target": "gyo_voxel_map_editor",
    "command": [
     "{cmake}",
-    "-DEDITOR={build}/../../_tools/voxel_map_editor/bin/gyo_voxel_map_editor",
+    "-DEDITOR={build}/../../toolchain/bin/gyo_voxel_map_editor",
     "-DWORK={build}/vme-mutation-cli",
     "-DFIXTURES=tests/voxel_map_editor/fixtures",
+    "-DGUI=true",
     "-P",
     "tests/voxel_map_editor/CliTests.cmake"
    ],
@@ -750,15 +752,16 @@
    "guards": [
     "big-map-declaration 4.1 (d1)"
    ],
-   "file": "tools/voxel_map_editor/src/Main.cpp",
-   "find": "options.excludeLayers.push_back(value);",
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "            options.excludeLayers.emplace_back(*pattern.AsString());",
    "replace": "",
    "target": "gyo_voxel_map_editor",
    "command": [
     "{cmake}",
-    "-DEDITOR={build}/../../_tools/voxel_map_editor/bin/gyo_voxel_map_editor",
+    "-DEDITOR={build}/../../toolchain/bin/gyo_voxel_map_editor",
     "-DWORK={build}/vme-mutation-cli",
     "-DFIXTURES=tests/voxel_map_editor/fixtures",
+    "-DGUI=true",
     "-P",
     "tests/voxel_map_editor/CliTests.cmake"
    ],
@@ -768,6 +771,162 @@
    ],
    "expect": "import_gox: the output does not match",
    "timeout": 300
+  },
+  {
+   "id": "tools-map-rebake-all",
+   "what": "a cell edit rebakes and redraws every chunk, not only the chunks it touched",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/Editing.cpp",
+   "find": "if (changes.whole || !map_) {",
+   "replace": "if (true) {",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "W7 preview: a cell edit redraws only*",
+   "expect": "TEST CASE:\\s+W7 preview: a cell edit redraws only"
+  },
+  {
+   "id": "tools-map-undo-stroke-split",
+   "what": "each cell of a drag is an undo step of its own",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/Editing.cpp",
+   "find": "    if (before == value) return {};\n    const bool ownStroke = !stroke_;",
+   "replace": "    if (before == value) return {};\n    const bool ownStroke = true;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "W2 undo: a drag is one step*",
+   "expect": "TEST CASE:\\s+W2 undo: a drag is one step"
+  },
+  {
+   "id": "tools-map-save-grid-only",
+   "what": "a save writes the grid and not its map",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/Editing.cpp",
+   "find": "    const auto previous = ListedRegionFiles(files.mapDirectory);",
+   "replace": "    if (files.grid.known) return {};\n    const auto previous = ListedRegionFiles(files.mapDirectory);",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "W5 save: the grid*",
+   "expect": "TEST CASE:\\s+W5 save: the grid, then"
+  },
+  {
+   "id": "tools-map-key-swapped",
+   "what": "T, Goxel's add mode, chooses sub",
+   "guards": [
+    "tools-port-declaration 7.2"
+   ],
+   "file": "tools/voxel_map_editor/src/gui/Shortcuts.cpp",
+   "find": "Shortcut{ImGuiKey_T, false, kEither, ModeAdd, false},",
+   "replace": "Shortcut{ImGuiKey_T, false, kEither, ModeSub, false},",
+   "target": "gyo_voxel_map_editor_gui_tests",
+   "cases": "The window's keys are Goxel's",
+   "expect": "TEST CASE:\\s+The window's keys are Goxel's"
+  },
+  {
+   "id": "vme-ops-undo-redoes",
+   "what": "voxel.undo redoes",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "Reply Undo(VoxelDocument& document, const Shell::Arguments&) { return Step(document, true); }",
+   "replace": "Reply Undo(VoxelDocument& document, const Shell::Arguments&) { return Step(document, false); }",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-undo]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-undo\\]"
+  },
+  {
+   "id": "vme-ops-stroke-steps",
+   "what": "an operation's cell sets are each a step of their own, so a brush stroke is several undo steps",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "    session.BeginStroke();\n    std::size_t count = 0;",
+   "replace": "    std::size_t count = 0;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-undo]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-undo\\]"
+  },
+  {
+   "id": "vme-ops-overwrite-ignored",
+   "what": "voxel.save ignores overwrite and stops on a changed file even so",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "overwrite ? SaveMode::Overwrite : SaveMode::Checked",
+   "replace": "SaveMode::Checked",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-save]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-save\\]"
+  },
+  {
+   "id": "vme-ops-closed-says-open",
+   "what": "voxel.inspect says a grid is open when none is",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "        return Answer(\"nothing open\", [](Json::Writer& writer) {\n            writer.Key(\"open\");\n            writer.Bool(false);",
+   "replace": "        return Answer(\"nothing open\", [](Json::Writer& writer) {\n            writer.Key(\"open\");\n            writer.Bool(true);",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-closed]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-closed\\]"
+  },
+  {
+   "id": "vme-ops-box-unbounded",
+   "what": "a box with more cells than one edit may change is applied as no cells instead of refused",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "    if (cells.empty()) {\n        return Base::Err(InvalidOption(",
+   "replace": "    if (false) {\n        return Base::Err(InvalidOption(",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-options]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-options\\]"
+  },
+  {
+   "id": "vme-ops-block-twice",
+   "what": "--block may name one colour twice (the last shape wins)",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "            if (!options.blockShapes.emplace(*colour, value.substr(equals + 1)).second) {",
+   "replace": "            if (!options.blockShapes.insert_or_assign(*colour, value.substr(equals + 1)).second && false) {",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-options]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-options\\]"
+  },
+  {
+   "id": "vme-doc-save-unsynced",
+   "what": "saving writes the preview without the session's latest changes",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Document.cpp",
+   "find": "    if (auto synced = SyncPreview(); !synced) return Base::Err(std::move(synced).error());\n",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-save]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-save\\]"
+  },
+  {
+   "id": "vme-ops-block-number-as-index",
+   "what": "a block's number is taken for its index in the list, one block off",
+   "guards": [
+    "shell-declaration 5.1"
+   ],
+   "file": "tools/voxel_map_editor/src/Operations.cpp",
+   "find": "return static_cast<std::size_t>(arguments.Integer(\"block\")) - 1; }",
+   "replace": "return static_cast<std::size_t>(arguments.Integer(\"block\")); }",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "*[voxel-ops-blocks]*",
+   "expect": "TEST CASE:\\s+\\[voxel-ops-blocks\\]"
   }
  ]
 }

@@ -824,6 +824,48 @@
    "target": "gyo_sdl_window_tests",
    "cases": "sdl_window: betweenFrames: run is not*",
    "expect": "\\[sw\\-between\\-not\\-wanted\\]"
+  },
+  {
+   "id": "in-key-name-unknown-taken",
+   "what": "a name the table does not have reads as Escape",
+   "guards": [
+    "input 資料裡的鍵名",
+    "picking-p2-declaration 第 4.7 節"
+   ],
+   "file": "engine/modules/input/src/KeyCodeName.cpp",
+   "find": "    if (found == kNames.end()) return std::nullopt;",
+   "replace": "    if (found == kNames.end()) return KeyCode::Escape;",
+   "target": "gyo_input_tests",
+   "cases": "input: each key*",
+   "expect": "\\[in\\-key\\-name\\-unknown\\]"
+  },
+  {
+   "id": "in-key-name-unidentified-named",
+   "what": "Unidentified gets a name data can write",
+   "guards": [
+    "input 資料裡的鍵名",
+    "picking-p2-declaration 第 4.7 節"
+   ],
+   "file": "engine/modules/input/src/KeyCodeName.cpp",
+   "find": "constexpr auto kNames = std::to_array<std::pair<KeyCode, std::string_view>>({\n",
+   "replace": "constexpr auto kNames = std::to_array<std::pair<KeyCode, std::string_view>>({\n    {KeyCode::Unidentified, \"Unidentified\"},\n",
+   "target": "gyo_input_tests",
+   "cases": "input: each key*",
+   "expect": "\\[in\\-key\\-name\\-unidentified\\]"
+  },
+  {
+   "id": "in-key-name-wrong-row",
+   "what": "a row pairs a name with another key (Numpad2's name on Numpad1)",
+   "guards": [
+    "input 資料裡的鍵名",
+    "picking-p2-declaration 第 4.7 節"
+   ],
+   "file": "engine/modules/input/src/KeyCodeName.cpp",
+   "find": "    {KeyCode::Numpad2, \"Numpad2\"},",
+   "replace": "    {KeyCode::Numpad1, \"Numpad2\"},",
+   "target": "gyo_input_tests",
+   "cases": "input: each key*",
+   "expect": "\\[in\\-key\\-name\\-every\\]"
   }
  ]
 }

@@ -1,0 +1,301 @@
+// A dead or departing player's items left on a corpse (world/Corpses.hpp; inventory-i4-death declaration 4.2 to 4.6):
+// where the death rules say corpse, the step a player dies leaves one corpse under it holding what it held itself, each
+// item in its slot, what is inside a container staying there; nothing held, no corpse. The corpse is seen by every
+// connection, what is on it by none. LeaveCorpses runs in ItemMoveSet, after JudgeShots and before MoveItems.
+#include <doctest/doctest.h>
+
+#include "CarriedTestSupport.hpp"
+#include "WorldTestSupport.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <numbers>
+#include <set>
+
+using namespace object_fps_pvp::test;
+namespace sim = object_fps_pvp::sim;
+
+namespace {
+
+using List = std::vector<PW::CarriedItem>;
+
+// A Match whose players a test puts in itself (no connection), on the stage adjust says (none: the first, the training
+// ground, which leaves a dead player's items on a corpse).
+struct CorpseMatch {
+    std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
+    std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
+    std::unique_ptr<O::Product> product;
+    K::EntityId next = 5'000'001;
+    K::EntityId nextItem = 6'000'001;
+
+    explicit CorpseMatch(const std::function<void(PW::WorldOptions&)>& adjust = {}) {
+        product = BuildMatch(ShippedContent(), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
+                             [c = clock] { return *c; }, 0, {}, 60, 0, {}, LoadoutForUsers(), adjust);
+        Run(1);
+    }
+    K::World& World() { return GameWorld(*product); }
+    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw, const List& list = PlayerLoadout()) {
+        const K::EntityId id = next++;
+        PW::PlayerBody body;
+        body.feet = feet;
+        body.yaw = yaw;
+        PW::PlayerCombat combat;
+        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
+        World().Insert(id, body);
+        World().Insert(id, combat);
+        World().Insert(id, PW::ShotRecord{});
+        World().Insert(id, PW::HitRecord{});
+        World().Insert(id, PW::PickupRecord{});
+        World().Insert(id, PW::Owner{id});
+        World().Insert(id, PW::PlayerInput{});
+        World().Insert(id, PW::PlayerMotion{});
+        World().Insert(id, PW::ActiveItem{});
+        World().Insert(id, PW::WeaponTiming{});
+        if (!list.empty()) Equip(World(), id, nextItem, list);
+        return id;
+    }
+    void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
+    void Run(const int frames) {
+        for (int i = 0; i < frames; ++i) {
+            REQUIRE(static_cast<bool>(product->RunFrame()));
+            *clock += Ms(16);
+        }
+    }
+    // The player falls out of the arena in the next step (its feet below the kill height: MovePlayers kills it).
+    void FallOut(const K::EntityId id) { World().GetMut<PW::PlayerBody>(id)->feet.y = World().Resource<PW::GameRules>()->arena.killHeight - 1.0F; }
+    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
+};
+
+PW::PlayerInput Input(const float yaw, const float pitch = 0.0F) {
+    PW::PlayerInput input;
+    input.present = 1;
+    input.yaw = yaw;
+    input.pitch = pitch;
+    return input;
+}
+PW::PlayerInput Pressing(const PW::PressKey key, const float yaw, const float pitch = 0.0F) {
+    PW::PlayerInput input = Input(yaw, pitch);
+    input.Press(key, true);
+    return input;
+}
+// From the eye (1.6) at the chest (1.2) of a player `distance` ahead.
+float ChestPitch(const float distance) { return -std::atan2(1.2F - 1.6F, distance); }
+
+// What a holder holds itself: each item with its slot.
+std::map<K::EntityId, std::uint32_t> HeldBy(K::World& world, const K::EntityId holder) {
+    std::map<K::EntityId, std::uint32_t> held;
+    if (const PW::HeldItems* list = world.Get<PW::HeldItems>(holder)) {
+        for (const K::EntityId item : *list) held[item] = world.Get<PW::ItemIn>(item)->slot;
+    }
+    return held;
+}
+
+// A Nailer, nails in a pocket and a pack with nails inside.
+const List& WithPack() {
+    static const List list = {Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 60),
+                              Entry("pack_basic", "backpack", 0, 0, {Entry("nail_ammo", "pack_2", 0, 30)})};
+    return list;
+}
+
+K::EntityId PackOf(K::World& world, const std::map<K::EntityId, std::uint32_t>& held) {
+    for (const auto& [item, slot] : held) {
+        if (world.Get<PW::HeldItems>(item) != nullptr) return item;
+    }
+    return 0;
+}
+
+} // namespace
+
+TEST_CASE("world: corpses: on the training ground a shot player leaves one corpse under it with what it held, each in its slot") {
+    CorpseMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>, WithPack());
+    const std::map<K::EntityId, std::uint32_t> before = HeldBy(match.World(), b);
+    REQUIRE(before.size() == 3);
+    const K::EntityId pack = PackOf(match.World(), before);
+    REQUIRE(pack != 0);
+    const std::map<K::EntityId, std::uint32_t> inPack = HeldBy(match.World(), pack);
+    REQUIRE(inPack.size() == 1);
+    match.World().GetMut<PW::PlayerCombat>(b)->hp = 1'000;
+    match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
+    match.Run(1);
+    REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+    const std::vector<K::EntityId> corpses = match.World().Keys<PW::Corpse>();
+    REQUIRE_MESSAGE(corpses.size() == 1, "[pvp-i4death-corpse] one corpse in the step it died");
+    const K::EntityId corpse = corpses.front();
+    const PW::Corpse& left = *match.World().Get<PW::Corpse>(corpse);
+    const PW::PlayerBody& body = *match.World().Get<PW::PlayerBody>(b);
+    CHECK_MESSAGE(left.character == 0U, "[pvp-i4death-corpse-value] the players' character");
+    CHECK_MESSAGE(left.user == match.World().Get<PW::Owner>(b)->userId, "[pvp-i4death-corpse-value] its user");
+    CHECK_MESSAGE(left.tick == match.Combat(b).lifeTick, "[pvp-i4death-corpse-value] the step it died: the death clip's start");
+    CHECK_MESSAGE(left.yaw == body.yaw, "[pvp-i4death-corpse-value] facing as it did");
+    CHECK_MESSAGE((left.at.x == body.feet.x && left.at.z == body.feet.z), "[pvp-i4death-corpse-value] under its feet");
+    CHECK_MESSAGE(left.at.y == doctest::Approx(0.0F).epsilon(1e-4), "[pvp-i4death-corpse-value] on the floor");
+    // What it held itself is the corpse's now, each in its own slot; what the pack holds stays in the pack.
+    CHECK_MESSAGE(HeldBy(match.World(), corpse) == before, "[pvp-i4death-corpse-slots] each in the slot it had");
+    CHECK_MESSAGE(HeldBy(match.World(), b).empty(), "[pvp-i4death-corpse] nothing left on the dead");
+    CHECK_MESSAGE(HeldBy(match.World(), pack) == inPack, "[pvp-i4death-corpse-tree] the pack's contents stay in it");
+    // A corpse holds no more: the dead lying there for steps leaves no second one.
+    match.Steer(a, Input(0.0F));
+    match.Run(30);
+    REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+    CHECK_MESSAGE(match.World().Keys<PW::Corpse>().size() == 1U, "[pvp-i4death-corpse-once] one corpse for one death");
+}
+
+// Two deaths in one step: one shot, one fallen (two players do not shoot each other dead in one step: JudgeShots takes
+// the shots by ascending id and passes a shooter already dead).
+TEST_CASE("world: corpses: two players who die in one step leave a corpse each, by ascending id") {
+    CorpseMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>, WithPack());
+    const K::EntityId c = match.AddPlayer({9, 0, 8}, 0.0F);
+    const std::map<K::EntityId, std::uint32_t> heldB = HeldBy(match.World(), b);
+    const std::map<K::EntityId, std::uint32_t> heldC = HeldBy(match.World(), c);
+    // a fires its loadout's weapon: b is shot, c falls.
+    match.World().GetMut<PW::PlayerCombat>(b)->hp = 1;
+    match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
+    match.FallOut(c);
+    match.Run(1);
+    REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+    REQUIRE(match.Combat(c).life == sim::LifeState::Dead);
+    REQUIRE(match.Combat(b).lifeTick == match.Combat(c).lifeTick);
+    std::vector<K::EntityId> corpses = match.World().Keys<PW::Corpse>();
+    std::sort(corpses.begin(), corpses.end());
+    REQUIRE_MESSAGE(corpses.size() == 2, "[pvp-i4death-both] a corpse each");
+    CHECK_MESSAGE(match.World().Get<PW::Corpse>(corpses[0])->user == match.World().Get<PW::Owner>(b)->userId, "[pvp-i4death-both] by ascending id");
+    CHECK_MESSAGE(match.World().Get<PW::Corpse>(corpses[1])->user == match.World().Get<PW::Owner>(c)->userId, "[pvp-i4death-both] by ascending id");
+    CHECK_MESSAGE(HeldBy(match.World(), corpses[0]) == heldB, "[pvp-i4death-both] each with its own items");
+    CHECK_MESSAGE(HeldBy(match.World(), corpses[1]) == heldC, "[pvp-i4death-both] each with its own items");
+}
+
+TEST_CASE("world: corpses: a player shot mid-reload: the weapon on its corpse loses the reload and is never loaded") {
+    CorpseMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>, {Entry("nailer_v2", "primary", 5, 0), Entry("nail_ammo", "pocket_1", 0, 60)});
+    const K::EntityId nailer = PW::ItemInSlot(match.World(), b, 1);
+    const K::EntityId nails = PW::ItemInSlot(match.World(), b, 3);
+    REQUIRE(nailer != 0);
+    REQUIRE(nails != 0);
+    match.Steer(b, Pressing(PW::kPressReload, std::numbers::pi_v<float>));
+    match.Run(1);
+    match.Steer(b, Input(std::numbers::pi_v<float>));
+    const std::uint64_t reloadEnd = match.World().Get<PW::WeaponTiming>(nailer)->reloadEndTick;
+    REQUIRE(reloadEnd != 0U);
+    match.World().GetMut<PW::PlayerCombat>(b)->hp = 1;
+    match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
+    match.Run(1);
+    match.Steer(a, Input(0.0F));
+    REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+    REQUIRE(match.World().Keys<PW::Corpse>().size() == 1);
+    const K::EntityId corpse = match.World().Keys<PW::Corpse>().front();
+    REQUIRE(match.World().Get<PW::ItemIn>(nailer)->holder == corpse);
+    CHECK_MESSAGE(match.World().Get<PW::WeaponTiming>(nailer)->reloadEndTick == 0U, "[pvp-i4death-reload] the reload is dropped");
+    // Past the reload's end: nothing loaded, the nails where they were.
+    while (TickOf(match.World()) <= reloadEnd + 2) match.Run(1);
+    CHECK_MESSAGE(match.World().Get<PW::Magazine>(nailer)->rounds == 5U, "[pvp-i4death-reload] nothing loaded");
+    CHECK(match.World().Get<PW::Stack>(nails)->count == 60U);
+    CHECK(match.World().Get<PW::ItemIn>(nails)->holder == corpse);
+}
+
+TEST_CASE("world: corpses: on the field a dead player keeps its items and leaves no corpse") {
+    CorpseMatch match([](PW::WorldOptions& options) { options.stage = Field(); });
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, 0.0F, WithPack());
+    const std::map<K::EntityId, std::uint32_t> before = HeldBy(match.World(), b);
+    match.FallOut(b);
+    match.Run(1);
+    REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+    CHECK_MESSAGE(match.World().Keys<PW::Corpse>().empty(), "[pvp-i4death-keep] no corpse where the rules keep the items");
+    CHECK_MESSAGE(HeldBy(match.World(), b) == before, "[pvp-i4death-keep] its items on it");
+}
+
+TEST_CASE("world: corpses: a fall leaves a corpse as a shot does; the respawn comes back empty-handed; one with nothing leaves none") {
+    CorpseMatch match;
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, 0.0F, WithPack());
+    const K::EntityId bare = match.AddPlayer({8, 0, 8}, 0.0F, {});
+    const std::map<K::EntityId, std::uint32_t> before = HeldBy(match.World(), b);
+    // Both die in one step: each its own, by ascending id (the empty-handed one leaves none).
+    match.FallOut(b);
+    match.FallOut(bare);
+    match.Run(1);
+    REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+    REQUIRE(match.Combat(bare).life == sim::LifeState::Dead);
+    const std::vector<K::EntityId> corpses = match.World().Keys<PW::Corpse>();
+    REQUIRE_MESSAGE(corpses.size() == 1, "[pvp-i4death-empty] a player holding nothing leaves no corpse");
+    CHECK(match.World().Get<PW::Corpse>(corpses.front())->user == match.World().Get<PW::Owner>(b)->userId);
+    CHECK(HeldBy(match.World(), corpses.front()) == before);
+    // Back after the death rules' time with nothing: its default weapon in hand.
+    for (int i = 0; i < 400 && match.Combat(b).life != sim::LifeState::Alive; ++i) match.Run(1);
+    REQUIRE(match.Combat(b).life == sim::LifeState::Alive);
+    CHECK_MESSAGE(HeldBy(match.World(), b).empty(), "[pvp-i4death-respawn-empty] it comes back with nothing");
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(b)->slot == 0U, "[pvp-i4death-respawn-empty] its default weapon in hand");
+    CHECK(match.World().Keys<PW::Corpse>().size() == 1U);
+}
+
+TEST_CASE("world: corpses: a Local World follows its stage's death rules: the training ground leaves a corpse") {
+    O::ProductDescription description;
+    description.name = "pvp-solo";
+    ReadShippedMaps(description);
+    description.worlds.push_back(Stepped(PW::LocalWorld({.content = ShippedContent(), .arena = 0, .localUser = 9, .spawn = 0, .carried = {{9, WithPack()}}})));
+    auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
+    REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
+    auto product = std::move(built).value();
+    Generate(*product);
+    K::World& world = GameWorld(*product);
+    REQUIRE(static_cast<bool>(product->RunFrame()));
+    const K::EntityId player = PlayerOf(world, 9);
+    REQUIRE(player != 0);
+    const std::map<K::EntityId, std::uint32_t> before = HeldBy(world, player);
+    REQUIRE(before.size() == 3);
+    world.GetMut<PW::PlayerBody>(player)->feet.y = world.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    REQUIRE(static_cast<bool>(product->RunFrame()));
+    REQUIRE(world.Get<PW::PlayerCombat>(player)->life == sim::LifeState::Dead);
+    const std::vector<K::EntityId> corpses = world.Keys<PW::Corpse>();
+    REQUIRE_MESSAGE(corpses.size() == 1, "[pvp-i4death-local] the Local World leaves the corpse its stage says");
+    CHECK(HeldBy(world, corpses.front()) == before);
+}
+
+TEST_CASE("world: corpses: every Client sees the corpse; none sees what is on it, the dead's own neither") {
+    Session session(2, 4);
+    session.Frames(90);
+    K::World& match = session.Match();
+    const K::EntityId dead = PlayerOf(match, 1);
+    REQUIRE(dead != 0);
+    std::set<K::EntityId> tree;
+    for (std::vector<K::EntityId> level{dead}; !level.empty();) {
+        std::vector<K::EntityId> inner;
+        for (const K::EntityId at : level) {
+            for (const auto& [item, slot] : HeldBy(match, at)) inner.push_back(item);
+        }
+        tree.insert(inner.begin(), inner.end());
+        level = std::move(inner);
+    }
+    REQUIRE_FALSE(tree.empty());
+    for (std::size_t i = 0; i < 2; ++i) {
+        for (const K::EntityId item : tree) REQUIRE(session.Client(i).Get<PW::Item>(item) != nullptr);
+    }
+    match.GetMut<PW::PlayerBody>(dead)->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    session.Frames(30);
+    const std::vector<K::EntityId> corpses = match.Keys<PW::Corpse>();
+    REQUIRE(corpses.size() == 1);
+    for (std::size_t i = 0; i < 2; ++i) {
+        CAPTURE(i);
+        K::World& client = session.Client(i);
+        CHECK_MESSAGE(client.Get<PW::Corpse>(corpses.front()) != nullptr, "[pvp-i4death-corpse-seen] the corpse itself is seen");
+        for (const K::EntityId item : tree) CHECK_MESSAGE(client.Get<PW::Item>(item) == nullptr, "[pvp-i4death-corpse-hidden] " << item);
+    }
+}
+
+TEST_CASE("world: corpses: LeaveCorpses and MoveItems are ItemMoveSet's: after JudgeShots, LeaveCorpses before MoveItems") {
+    CorpseMatch match;
+    const auto edges = match.World().Types().OrderGraph(O::DefaultSchedules::fixed);
+    const auto declared = [&](const std::string& first, const std::string& second) {
+        return std::find_if(edges.begin(), edges.end(), [&](const K::OrderEdge& edge) {
+                   return edge.first == first && edge.second == second && edge.source == K::OrderSource::Declared;
+               }) != edges.end();
+    };
+    CHECK_MESSAGE(declared("JudgeShots", "LeaveCorpses"), "[pvp-i4death-set-order] the set's after reaches LeaveCorpses");
+    CHECK_MESSAGE(declared("JudgeShots", "MoveItems"), "[pvp-i4death-set-order] and MoveItems");
+    CHECK_MESSAGE(declared("LeaveCorpses", "MoveItems"), "[pvp-i4death-set-order] LeaveCorpses before MoveItems");
+    CHECK(match.World().Types().UnresolvedOrders().empty());
+}

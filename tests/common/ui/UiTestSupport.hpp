@@ -16,7 +16,7 @@
 
 #include "engine/text/FontData.hpp"
 #include "engine/ui/UiDocumentCodec.hpp"
-#include "engine/ui/UiRuntime.hpp"
+#include "engine/ui/UiLayout.hpp"
 #include "engine/ui/UiText.hpp"
 
 namespace GYO::Test::UiSupport {
@@ -57,13 +57,6 @@ inline std::string Replace(std::string text, std::string_view from, std::string_
     REQUIRE_MESSAGE(at != std::string::npos, from);
     text.replace(at, from.size(), to);
     return text;
-}
-
-inline Ui::UiRuntime Runtime(std::string_view json, std::string_view canvas) {
-    Ui::UiRuntime runtime;
-    REQUIRE(runtime.Initialize(Parse(json)));
-    REQUIRE(runtime.ActivateCanvas(canvas));
-    return runtime;
 }
 
 template <class T>

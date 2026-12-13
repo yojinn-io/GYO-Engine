@@ -147,14 +147,6 @@ using UiBindingTable = std::unordered_map<std::string, UiBindingValue>;
 
 using UiActionPayload = std::variant<std::monostate, double, std::string>;
 
-struct UiActionEvent final {
-    std::string action;
-    std::string sourceElement;
-    UiActionPayload payload;
-
-    friend bool operator==(const UiActionEvent&, const UiActionEvent&) = default;
-};
-
 // One edit of the text field being edited. Which key means which edit is the input mapping's (world_ui's default
 // MapUiInput, or the author's); what each edit does is ui's.
 enum class UiTextInputKind : std::uint8_t {
@@ -178,7 +170,8 @@ struct UiTextInput final {
     friend bool operator==(const UiTextInput&, const UiTextInput&) = default;
 };
 
-// One frame of neutral input (master's UiInputFrame). Pixels are those of the area the UI is laid out in.
+// One frame of the keyboard's and the gamepad's input (master's UiInputFrame). The pointer is not in it: it comes from
+// picking's events (world_ui, Design Invariant UI-14).
 struct UiInput final {
     static constexpr bool kInSummary = false;
     // While a text field is being edited, activate submits it and cancel discards the edit.
@@ -189,11 +182,6 @@ struct UiInput final {
     bool adjustNextPressed{};
     bool activatePressed{};
     bool cancelPressed{};
-    bool pointerAvailable{};
-    Math::Vec2 pointerPixels{};
-    bool pointerPrimaryPressed{};
-    bool pointerPrimaryHeld{};
-    bool pointerPrimaryReleased{};
 };
 
 // No clip: everything.
@@ -238,14 +226,6 @@ using UiDrawCommand = std::variant<UiQuadDraw, UiImageDraw, UiGlyphDraw>;
 
 struct UiDrawList final {
     std::vector<UiDrawCommand> commands;
-};
-
-struct UiInteractionState final {
-    std::string activeCanvas;
-    std::string focusedElement;
-    std::string capturedElement;
-    // The text field being edited; text input is wanted while it is not empty.
-    std::string editingElement;
 };
 
 [[nodiscard]] UiResult<UiColor> DecodeSrgbHexColor(std::string_view value, std::string_view source = {},

@@ -5,6 +5,7 @@
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/base/Result.hpp"
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
@@ -77,15 +78,19 @@ K::SystemResult ShowDoors(K::Res<WT::RealTime> real, K::ResMut<ClientDoors> door
     return {};
 }
 
-// Frame World, Main/Update, before ShowHud: when the focus is a door, the prompt in the player's words (none while the
-// Match is not sending that door).
-K::SystemResult PromptDoors(K::Res<ClientDoors> doors, K::ResMut<InteractionPrompt> prompt) {
-    if (!prompt.Read().target) return {};
-    const auto found = doors->doors.find(*prompt.Read().target);
+// Frame World, Main/Update, before ShowHud: when the focus is a door, what the interaction key does to it (opens or
+// shuts it; nothing while the Match is not sending that door).
+K::SystemResult PromptDoors(K::Res<ClientDoors> doors, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
+    if (!card.Read().target) return {};
+    const auto found = doors->doors.find(*card.Read().target);
     if (found == doors->doors.end()) return {};
     const ShownDoor& door = found->second;
-    const std::string text = !door.state || !door.receiving ? std::string() : door.state->open != 0 ? "[E] 閉める" : "[E] 開ける";
-    if (prompt.Read().text != text) prompt->text = text;
+    std::optional<std::string> action;
+    if (door.state && door.receiving) {
+        action = present::Say(lines->lines, door.state->open != 0 ? present::UiLine::DoorClose : present::UiLine::DoorOpen,
+                              {{"key", std::string(kInteractKey.name)}});
+    }
+    WriteCard(card, action.value_or(std::string()), {});
     return {};
 }
 
@@ -136,7 +141,14 @@ std::optional<K::EntityId> FocusOf(const K::World& world) {
 
 void RegisterDoorViewTypes(O::WorldSetup& setup) {
     setup.Registrar().Resource<ClientDoors>({.name = "object_fps_pvp.ClientDoors"});
-    setup.Registrar().Resource<InteractionPrompt>({.name = "object_fps_pvp.InteractionPrompt"});
+    setup.Registrar().Resource<FocusCard>({.name = "object_fps_pvp.FocusCard"});
+    setup.Registrar().Resource<InterfaceLines>({.name = "object_fps_pvp.InterfaceLines"});
+}
+
+void WriteCard(K::ResMut<FocusCard>& card, std::string action, std::vector<std::string> info) {
+    GYO_ASSERT(info.size() <= present::kFocusCardInfoLines && "a focus card has at most two info lines");
+    if (card.Read().action != action) card->action = std::move(action);
+    if (card.Read().info != info) card->info = std::move(info);
 }
 
 void BuildDoorView(O::WorldSetup& setup) {
@@ -145,12 +157,9 @@ void BuildDoorView(O::WorldSetup& setup) {
 }
 
 void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<PlacedCue>& cues) {
-    // The focus: another target's prompt is not this one's.
-    InteractionPrompt& prompt = *world.ResourceMut<InteractionPrompt>();
-    if (prompt.target != snapshot.focus) {
-        prompt.target = snapshot.focus;
-        prompt.text.clear();
-    }
+    // The focus: another target's card is not this one's.
+    FocusCard& card = *world.ResourceMut<FocusCard>();
+    if (card.target != snapshot.focus) card = FocusCard{snapshot.focus, {}, {}};
     ClientDoors& doors = *world.ResourceMut<ClientDoors>();
     std::set<K::EntityId> pictured;
     for (const DoorSnapshot& door : snapshot.doors) {

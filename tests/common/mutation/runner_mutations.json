@@ -199,6 +199,226 @@
         "-p",
         "test_*.py"
       ]
+    },
+    {
+      "id": "cr-seed-jobs-ignored",
+      "what": "an asked --seed-jobs is ignored: the seed still builds with the host's CPUs - 2",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        jobs = max(1, cpus - HOST_CPUS) if self.seed_jobs is None else self.seed_jobs\n",
+      "replace": "        jobs = max(1, cpus - HOST_CPUS)\n",
+      "expect": "(?:FAIL|ERROR): test_seed_jobs_and_the_seed_cap_are_set_apart",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-seed-cap-dropped",
+      "what": "the seed container is started without the asked --cpus and --memory",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "*container_options(state.name, \"seed\", network=True, cpus=seed_cpus, memory_gib=seed_memory)",
+      "replace": "*container_options(state.name, \"seed\", network=True)",
+      "expect": "(?:FAIL|ERROR): test_the_asked_seed_and_segments_are_what_the_containers_get",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-fit-ignores-segment-size",
+      "what": "how many segments fit is counted at 2 CPUs whatever segment CPUs are asked",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        per_cpus = SEGMENT_CPUS if self.segment_cpus is None else self.segment_cpus\n",
+      "replace": "        per_cpus = SEGMENT_CPUS\n",
+      "expect": "(?:FAIL|ERROR): test_an_asked_segment_size_sets_how_many_fit_and_what_each_gets",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-segment-share-ignores-asked",
+      "what": "a segment gets an even share of the host instead of the asked --cpus",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        share_cpus = max(1.0, (cpus - HOST_CPUS) / count) if self.segment_cpus is None else self.segment_cpus\n",
+      "replace": "        share_cpus = max(1.0, (cpus - HOST_CPUS) / count)\n",
+      "expect": "(?:FAIL|ERROR): test_an_asked_segment_size_sets_how_many_fit_and_what_each_gets",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-container-unnamed",
+      "what": "the tool's containers get no gyo-mut- name, so docker names them",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    options = [\"--name\", resource(name, role), \"--label\", f\"{LABEL}={name}\"]\n",
+      "replace": "    options = [\"--label\", f\"{LABEL}={name}\"]\n",
+      "expect": "(?:FAIL|ERROR): test_every_container_is_named_and_labelled_for_clean",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-helper-has-network",
+      "what": "the helper containers (probe, put, copy) and the segments get the default network",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    if not network:\n        options += [\"--network\", \"none\"]\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_only_the_seed_has_a_network",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-segment-without-init",
+      "what": "a segment's own process is PID 1 (no --init)",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "docker.run(\"run\", \"-d\", \"--init\", *container_options(",
+      "replace": "docker.run(\"run\", \"-d\", *container_options(",
+      "expect": "(?:FAIL|ERROR): test_the_asked_seed_and_segments_are_what_the_containers_get",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-runner-without-xvfb",
+      "what": "the runner runs without Xvfb, so tests that open a window fail at their baseline",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    return [\"xvfb-run\", \"-a\", \"-s\", SCREEN, sys.executable,",
+      "replace": "    return [sys.executable,",
+      "expect": "(?:FAIL|ERROR): test_the_runner_runs_under_its_own_xvfb",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-wait-timeout-keeps-running",
+      "what": "segments past wait's timeout are left running",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        docker.run(\"stop\", *names, stdout=subprocess.DEVNULL)\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_segments_past_the_timeout_are_stopped",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-lavapipe-any-count",
+      "what": "any number of Lavapipe ICDs is taken: none or several do not stop the segment",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    if len(icds) != 1:\n",
+      "replace": "    if not icds:\n",
+      "expect": "(?:FAIL|ERROR): test_no_or_several_lavapipe_drivers_stop_the_segment",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
     }
   ]
 }

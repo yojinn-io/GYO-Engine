@@ -6,9 +6,11 @@
 
 #include "object_fps_pvp/world/Components.hpp"
 
+#include "engine/base/Result.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/math/geometry/Ray.hpp"
 #include "engine/physics_3d/Collider.hpp"
+#include "engine/physics_3d/Physics3dError.hpp"
 #include "engine/physics_3d/Shapes.hpp"
 #include "engine/transform/Transform.hpp"
 
@@ -38,6 +40,12 @@ using Colliders = K::Query<K::Read<GYO::Engine::Physics3d::Collider>, K::Read<GY
 // Where the ray meets the arena's floor plane (a solid half-space below it): 0 from inside it, nothing when the arena
 // has none or the ray does not go down to it.
 [[nodiscard]] std::optional<float> FloorAlong(const GameRules& rules, const Math::Ray& ray);
+
+// The floor under a point (an item a player drops, a corpse): the first face down from lift above it -- a wall's (any
+// collider not under a parent, save a Sensor) or the arena's floor plane -- no lower than the arena's kill height; none
+// (it is over the outside): the point itself.
+[[nodiscard]] GYO::Engine::Base::Result<Math::Vec3, GYO::Engine::Physics3d::Physics3dError> GroundUnder(const Walls& walls, const GameRules& rules,
+                                                                                                       Math::Vec3 at, float lift);
 
 // The body's stance capsule: where a body stands, for placing a spawn and turning a door (shots meet the shapes on the
 // bones).

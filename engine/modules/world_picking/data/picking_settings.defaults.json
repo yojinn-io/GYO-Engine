@@ -1,0 +1,7 @@
+{
+  "schema": "gyo.picking_settings",
+  "version": 1,
+  "drag_threshold": 10,
+  "multi_click_interval": 500,
+  "cancel_drag_key": "Escape"
+}

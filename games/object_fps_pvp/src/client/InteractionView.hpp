@@ -7,7 +7,7 @@
 //                                   at the same end that holds the colliders), into InteractionFocus
 // Frame:
 //   Main/Update   ShowDoors         each door's picture swings toward its state (ui/doors.json's pace)
-//                 PromptDoors       the prompt when the focus is a door (before ShowHud, which shows it)
+//                 PromptDoors       the focus card when the focus is a door (before ShowHud, which shows it)
 //
 // The Sim World's picture carries the doors (DoorSnapshot) and the focus; the Frame World applies them (ApplyDoors).
 
@@ -34,12 +34,17 @@ void BuildInteractionFocus(O::WorldSetup& setup);
 [[nodiscard]] std::vector<DoorSnapshot> DoorsOf(K::World& world);
 [[nodiscard]] std::optional<K::EntityId> FocusOf(const K::World& world);
 
-// Frame World: the resources (in every screen, with the other Frame types), and the Systems (the game screen).
+// Frame World: the resources (in every screen, with the other Frame types; the focus card and the interface's texts
+// too), and the Systems (the game screen).
 void RegisterDoorViewTypes(O::WorldSetup& setup);
 void BuildDoorView(O::WorldSetup& setup);
 // Frame World, the exchange in: a picture's doors and focus. A door's state that changed since the last picture is
 // heard (its cue appended); a door no longer in the picture goes.
 void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<PlacedCue>& cues);
+
+// The focus card's action and info lines as the focus's kind says them (each written only when it changed; info: at most
+// present::kFocusCardInfoLines).
+void WriteCard(K::ResMut<FocusCard>& card, std::string action, std::vector<std::string> info);
 
 // PromptDoors as an order target (ShowHud runs after it).
 struct PromptDoorsSystem final {

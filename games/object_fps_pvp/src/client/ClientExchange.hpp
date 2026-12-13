@@ -87,14 +87,14 @@ struct TargetSnapshot final {
     PW::TargetShape shape;
     std::optional<PW::TargetState> state;
 };
-// An item on the ground as the Sim World has it (inventory-i2 declaration 4.10): where it lies, its box and colour, its
-// name and count (a stack's: how many it holds), and whether the own player could pick it up now (PlanPickup: the
-// Match's rule) -- what the prompt says.
+// An item on the ground as the Sim World has it (inventory-i2 declaration 4.10): where it lies, its box, its item's id
+// (the Frame World draws it in that item's look), the name it reads as and its count (a stack's: how many it holds), and
+// whether the own player could pick it up now (PlanPickup: the Match's rule) -- what the focus card says.
 struct GroundItemSnapshot final {
     K::EntityId id = 0;
     PW::OnGround lying;
     GYO::Engine::Math::Vec3 size{};
-    GYO::Engine::Math::Vec3 color{};
+    std::string item;
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
@@ -111,6 +111,11 @@ struct FixtureSnapshot final {
     std::string merchant;
     std::optional<PW::DeployState> deploy;
 };
+// A corpse as the Sim World has it (inventory-i4-death declaration 4.7): the Frame World draws the character lying there.
+struct CorpseSnapshot final {
+    K::EntityId id = 0;
+    PW::Corpse corpse;
+};
 struct WorldSnapshot final {
     std::uint64_t version = 0;
     std::vector<PlayerSnapshot> players;  // every entity with an Owner
@@ -118,6 +123,7 @@ struct WorldSnapshot final {
     std::vector<TargetSnapshot> targets;  // every entity with a TargetShape, by ascending id
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
     std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest and deploy gate, by ascending id
+    std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;
