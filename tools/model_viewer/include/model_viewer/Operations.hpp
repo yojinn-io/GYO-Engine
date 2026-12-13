@@ -58,9 +58,9 @@ enum class DialogPurpose : std::uint8_t {
     Sound,
 };
 
-// model.info and model.roundtrip (the command line's commands, on files only); model.open, model.new, model.save,
-// model.select_clip, model.set_preview_mesh, model.add_event, model.move_event, model.rename_event,
-// model.remove_event, model.set_sound, model.remove_sound, model.undo, model.redo and model.inspect (on the Viewer).
+// model.info and model.roundtrip (the command line's commands, on files only); model.open, model.new, model.save, model.select_clip, model.set_preview_mesh, model.add_event, model.move_event,
+// model.rename_event, model.remove_event, model.set_sound, model.remove_sound, model.undo, model.redo and
+// model.inspect (on the Viewer).
 // Reply::text is what the command line prints, or what the window's status line shows after the call (the change
 // and the Viewer's files not found and problems); Reply::data is a JSON object.
 void AddOperations(OperationTable& table);

@@ -174,31 +174,14 @@ TEST_CASE("A sound's event need not be an event of a clip") {
     CHECK(CheckModelEvents(events));
 }
 
-TEST_CASE("A path is refused when it is absolute, has a backslash, or is not the one way to write it") {
+TEST_CASE("How a path is written is not the document's rule: it is resolved when opened, judged by AssetBuilder") {
+    // Mode A (tools-port declaration 5.0): '.' and '..' are taken out when the document is opened (ReferenceTests),
+    // and whether a path is content the game can load is AssetBuilder's to check, not the viewer's.
     ModelEvents events = Sample();
-    events.clips[0].model = "/assets/a.fbx";
-    auto checked = CheckModelEvents(events);
-    REQUIRE_FALSE(checked);
-    CHECK(checked.error().code == ErrorCode::InvalidReference);
-    CHECK(checked.error().detail.starts_with("clips[0].model"));
-    // A drive is absolute only by the absolute rule; "/" also starts with an empty name.
-    events.clips[0].model = "C:/assets/a.fbx";
-    auto drive = CheckModelEvents(events);
-    REQUIRE_FALSE(drive);
-    CHECK(drive.error().code == ErrorCode::InvalidReference);
-    events.clips[0].model = "animations\\a.fbx";
-    CHECK_FALSE(CheckModelEvents(events));
-    events.clips[0].model = "../shared/a.fbx";
-    CHECK(CheckModelEvents(events));
-    events.clips[0].model = "../../a.fbx";
-    CHECK(CheckModelEvents(events));
-    // An empty or "." name, or ".." after a name: the same file has a shorter way to be written.
-    for (const char* other : {"animations//a.fbx", "./a.fbx", "animations/./a.fbx", "animations/", "animations/../a.fbx",
-                              "../x/../a.fbx", "a.fbx/.."}) {
-        CAPTURE(other);
-        events.clips[0].model = other;
-        auto refused = CheckModelEvents(events);
-        REQUIRE_FALSE(refused);
-        CHECK(refused.error().code == ErrorCode::InvalidReference);
+    for (const char* written : {"./a.fbx", "animations//a.fbx", "animations/../a.fbx", "../../a.fbx", "animations\\a.fbx",
+                                "/assets/a.fbx", "C:/assets/a.fbx"}) {
+        CAPTURE(written);
+        events.clips[0].model = written;
+        CHECK(CheckModelEvents(events));
     }
 }

@@ -18,28 +18,33 @@ namespace {
 namespace Base = GYO::Engine::Base;
 
 struct ReadDocument final {
+    std::string path; // its AbsolutePath
     std::string text;
     ModelEvents events;   // as written
-    ModelEvents absolute; // the references resolved against the file
+    ModelEvents resolved; // the references resolved: absolute host paths
 };
-
-Result<ReadDocument> Read(const std::string& path) {
-    auto bytes = detail::ReadFile(path);
-    if (!bytes) return Base::Err(std::move(bytes).error());
-    ReadDocument document;
-    document.text.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-    auto parsed = ParseModelEvents(document.text);
-    if (!parsed) return Base::Err(At(path, std::move(parsed).error()));
-    document.events = std::move(parsed).value();
-    auto absolute = ResolveReferences(document.events, path);
-    if (!absolute) return Base::Err(At(path, std::move(absolute).error()));
-    document.absolute = std::move(absolute).value();
-    return document;
-}
 
 bool Exists(const std::string& path) {
     const auto exists = GYO::Engine::OS::Files::Exists(path);
     return exists && *exists;
+}
+
+// The document at file.
+Result<ReadDocument> Read(const std::string& file) {
+    auto path = AbsolutePath(file);
+    if (!path) return Base::Err(std::move(path).error());
+    ReadDocument document;
+    document.path = std::move(path).value();
+    auto bytes = detail::ReadFile(document.path);
+    if (!bytes) return Base::Err(std::move(bytes).error());
+    document.text.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    auto parsed = ParseModelEvents(document.text);
+    if (!parsed) return Base::Err(At(document.path, std::move(parsed).error()));
+    document.events = std::move(parsed).value();
+    auto resolved = ResolveReferences(document.events, document.path);
+    if (!resolved) return Base::Err(At(document.path, std::move(resolved).error()));
+    document.resolved = std::move(resolved).value();
+    return document;
 }
 
 std::string DocumentInfo(const std::string& path, const ReadDocument& document) {
@@ -51,7 +56,7 @@ std::string DocumentInfo(const std::string& path, const ReadDocument& document) 
     ModelCache models;
     for (std::size_t c = 0; c < events.clips.size(); ++c) {
         const ClipEvents& clip = events.clips[c];
-        const ClipEvents& resolved = document.absolute.clips[c];
+        const ClipEvents& resolved = document.resolved.clips[c];
         out += "  " + clip.model + " " + clip.clip + ": " + std::to_string(clip.events.size()) + " events";
         const ModelCache::Entry entry = models.Get(resolved.model);
         if (!entry.model) {
@@ -67,10 +72,11 @@ std::string DocumentInfo(const std::string& path, const ReadDocument& document) 
     for (std::size_t s = 0; s < events.sounds.size(); ++s) {
         const NamedSound& named = events.sounds[s];
         out += "  sound " + named.event + ": " + named.sound.sound +
-               (Exists(document.absolute.sounds[s].sound.sound) ? "\n" : " (not found)\n");
+               (Exists(document.resolved.sounds[s].sound.sound) ? "\n" : " (not found)\n");
     }
     if (events.previewMesh) {
-        out += "  preview mesh: " + *events.previewMesh + (Exists(*document.absolute.previewMesh) ? "\n" : " (not found)\n");
+        out += "  preview mesh: " + *events.previewMesh +
+               (Exists(*document.resolved.previewMesh) ? "\n" : " (not found)\n");
     }
     return out;
 }
@@ -101,10 +107,13 @@ Result<std::string> RoundtripText(const std::string& path) {
     auto document = Read(path);
     if (!document) return Base::Err(std::move(document).error());
     ModelCache models;
-    if (auto checked = CheckAgainstModels(document->absolute, models); !checked) {
+    if (auto checked = CheckAgainstModels(document->resolved, models); !checked) {
         return Base::Err(At(path, std::move(checked).error()));
     }
-    auto written = ModelEventsText(document->events);
+    // What the viewer writes for it: its paths resolved, then written relative to its folder again.
+    auto references = ReferencesTo(document->resolved, document->path);
+    if (!references) return Base::Err(At(path, std::move(references).error()));
+    auto written = ModelEventsText(*references);
     if (!written) return Base::Err(At(path, std::move(written).error()));
     if (*written != document->text) {
         return Base::Err(Error::Make(ErrorCode::InvalidDocument, "written again, the text differs from this viewer's layout",

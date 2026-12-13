@@ -8,7 +8,9 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "engine/io/path/PathUtils.hpp"
 #include "engine/io/path/Uri.hpp"
 #include "engine/os/Files.hpp"
 
@@ -292,9 +294,9 @@ namespace GYO::Engine::IO::FS {
 
     } // namespace
 
-    IOResult<std::string> NativePathWithin(const std::string_view utf8Candidate, const std::string_view utf8Root) {
+    IOResult<bool> IsNativePathWithin(const std::string_view utf8Candidate, const std::string_view utf8Root) {
+        if (utf8Candidate.empty() || utf8Root.empty()) return false;
         for (const std::string_view text : {utf8Candidate, utf8Root}) {
-            if (text.empty()) return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: an empty path", {}));
             if (HasNamespacePrefix(text)) {
                 return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: a namespace prefix is not a path",
                                                std::string(text)));
@@ -308,27 +310,77 @@ namespace GYO::Engine::IO::FS {
         const std::filesystem::path root = RootPath(rootPath.value());
         auto candidatePart = candidate.begin();
         for (auto rootPart = root.begin(); rootPart != root.end(); ++rootPart, ++candidatePart) {
-            if (candidatePart == candidate.end() || !SameComponent(*candidatePart, *rootPart)) {
-                return Base::Err(IOError::Make(IOErrorCode::PathEscapesRoot, "NativeFS: not within the root",
-                                               std::string(utf8Candidate)));
-            }
+            if (candidatePart == candidate.end() || !SameComponent(*candidatePart, *rootPart)) return false;
         }
-        std::string names;
-        for (; candidatePart != candidate.end(); ++candidatePart) {
-            auto name = OS::Files::PathToUtf8(*candidatePart);
-            if (!name) return Base::Err(FromOS(name.error(), {}, IOErrorCode::InvalidPath));
-            if (!names.empty()) names += '/';
-            names += name.value();
-        }
-        return names;
+        return true;
     }
 
-    IOResult<bool> IsNativePathWithin(const std::string_view utf8Candidate, const std::string_view utf8Root) {
-        if (utf8Candidate.empty() || utf8Root.empty()) return false;
-        auto within = NativePathWithin(utf8Candidate, utf8Root);
-        if (within) return true;
-        if (within.error().code == IOErrorCode::PathEscapesRoot) return false;
-        return Base::Err(std::move(within.error()));
+    namespace {
+
+        // A path made absolute by the OS, its '.' and '..' removed as written, as its root and its names.
+        struct LexicalPath final {
+            std::filesystem::path root;              // "/", "C:/", "//server/share/"
+            std::vector<std::filesystem::path> names; // after the root
+        };
+
+        IOResult<LexicalPath> Lexical(const std::string_view utf8) {
+            if (utf8.empty()) return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: an empty path"));
+            if (HasNamespacePrefix(utf8)) {
+                return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: a namespace prefix is not a path",
+                                               std::string(utf8)));
+            }
+            auto absolute = OS::Files::MakeAbsolute(utf8);
+            if (!absolute) return Base::Err(FromOS(absolute.error(), utf8, IOErrorCode::InvalidPath));
+            bool aboveRoot = false; // '..' at a root names the root, as the OS takes it
+            auto path = OS::Files::PathFromUtf8(Path::RemoveDotSegments(absolute.value(), aboveRoot));
+            if (!path) return Base::Err(FromOS(path.error(), utf8, IOErrorCode::InvalidPath));
+            LexicalPath lexical{.root = path.value().root_path(), .names = {}};
+            for (const std::filesystem::path& name : path.value().relative_path()) {
+                if (!name.empty()) lexical.names.push_back(name);
+            }
+            // A share is where '..' stops on Windows: "//server" is the root name, the share its first name.
+            const std::string rootName = path.value().root_name().generic_string();
+            if (rootName.size() > 2 && rootName.starts_with("//") && !lexical.names.empty()) {
+                lexical.root /= lexical.names.front();
+                lexical.names.erase(lexical.names.begin());
+            }
+            return lexical;
+        }
+
+        bool SameRoot(const std::filesystem::path& left, const std::filesystem::path& right) {
+            auto leftNames = left.begin();
+            auto rightNames = right.begin();
+            for (; leftNames != left.end() && rightNames != right.end(); ++leftNames, ++rightNames) {
+                if (!SameComponent(*leftNames, *rightNames)) return false;
+            }
+            return leftNames == left.end() && rightNames == right.end();
+        }
+
+    } // namespace
+
+    IOResult<std::string> RelativeNativePath(const std::string_view utf8Target, const std::string_view utf8BaseDirectory) {
+        auto target = Lexical(utf8Target);
+        if (!target) return Base::Err(std::move(target.error()));
+        auto base = Lexical(utf8BaseDirectory);
+        if (!base) return Base::Err(std::move(base.error()));
+        if (!SameRoot(target.value().root, base.value().root)) {
+            return Base::Err(IOError::Make(IOErrorCode::InvalidPath, "NativeFS: no relative path between different roots",
+                                           std::string(utf8Target)));
+        }
+        const std::vector<std::filesystem::path>& to = target.value().names;
+        const std::vector<std::filesystem::path>& from = base.value().names;
+        std::size_t shared = 0;
+        while (shared < to.size() && shared < from.size() && SameComponent(to[shared], from[shared])) ++shared;
+        std::string relative;
+        for (std::size_t up = shared; up < from.size(); ++up) relative += relative.empty() ? ".." : "/..";
+        for (std::size_t down = shared; down < to.size(); ++down) {
+            auto name = OS::Files::PathToUtf8(to[down]);
+            if (!name) return Base::Err(FromOS(name.error(), utf8Target, IOErrorCode::InvalidPath));
+            if (!relative.empty()) relative += '/';
+            relative += name.value();
+        }
+        if (relative.empty()) relative = ".";
+        return relative;
     }
 
     IOResult<Path::Uri> NativeFileUri(const std::string_view utf8Path) {

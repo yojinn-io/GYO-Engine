@@ -1,6 +1,8 @@
 # 合併前核准：model_viewer（`v8-arch-gyo2-tools-model`）
 
-更新：2026-12-12。**狀態：等 Linux 完整重跑，之後等合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#501](https://github.com/yojinn-io/GYO-Engine/pull/501)（draft，base `gyo2`）。宣告：[tools-port-declaration.zh-Hant.md](tools-port-declaration.zh-Hant.md) 第 7.7 節（子批宣告修訂 2＋修訂 3＋修訂 4，修訂 4 核准 `v8-arch-gyo2-1212-t3-rev4-approved`）。dev_log：[2026_12_12_gyo2_tools_model_viewer.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_tools_model_viewer.zh-Hant.md)。
+更新：2026-12-13。**路徑部分暫停，等研究卡（HANDOFF `v8-arch-gyo2-1213-tools-interaction-research`）。**宣告第 7.7 節的修訂 5（E1、E2、內容根）已推送、留在分支上，去留等研究卡的結論；這一頁第 2～5 節還沒照修訂 5 更新，研究卡定了再一起改。Linux 完整重跑也等那之後。合併要使用者另外說「合併」。
+
+舊狀態（12-12）：等 Linux 完整重跑，之後等合併前核准。 PR [yojinn-io/GYO-Engine#501](https://github.com/yojinn-io/GYO-Engine/pull/501)（draft，base `gyo2`）。宣告：[tools-port-declaration.zh-Hant.md](tools-port-declaration.zh-Hant.md) 第 7.7 節（子批宣告修訂 2＋修訂 3＋修訂 4，修訂 4 核准 `v8-arch-gyo2-1212-t3-rev4-approved`）。dev_log：[2026_12_12_gyo2_tools_model_viewer.zh-Hant.md](../../../dev_logs/2026_12_12_gyo2_tools_model_viewer.zh-Hant.md)。
 
 要你看的有兩件：第 2 節審查提出、我建議不改的六項；第 4 節的待開卡清單。
 

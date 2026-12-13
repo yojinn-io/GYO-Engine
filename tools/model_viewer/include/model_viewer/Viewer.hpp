@@ -21,11 +21,12 @@
 
 namespace model_viewer {
 
-// The viewer's state behind its window, without Dear ImGui: the document (its references as absolute paths while it
-// is edited, relative ones in its file), the model shown and its clip, the preview mesh, playback and the sounds. The
-// window draws it and calls it through the operations (Operations.hpp); a test calls it directly. What fails returns
-// its error; what the preview cannot show, and why, is kept in Problems() and MissingFiles(), recomputed after every
-// change (Refresh). Every path given is held in NormalPath's form, so one file is one path however it was named.
+// The viewer's state behind its window, without Dear ImGui: the document (its paths as absolute host paths while it is
+// edited, references relative to its folder in its file), the model shown and its clip, the preview mesh,
+// playback and the sounds. The window draws it and calls it through the operations (Operations.hpp); a test calls it
+// directly. What fails returns its error; what the preview cannot show, and why, is kept in Problems() and
+// MissingFiles(), recomputed after every change (Refresh). A file given is a host path (UTF-8), held as its
+// AbsolutePath, so one file is one path however it was named and wherever the current directory is later.
 class Viewer final {
 public:
     explicit Viewer(PreviewSounds sounds);
@@ -46,8 +47,8 @@ public:
     // Saves to the document's file: ChangedOnDisk when that file is no longer what was opened or last saved;
     // SaveDocumentAs's errors otherwise. A document never saved has no file: InvalidDocument.
     [[nodiscard]] Result<void> SaveDocument();
-    // Writes the document at path (its name ending in kDocumentSuffix; InvalidDocument otherwise) with its references
-    // relative to path's folder: InvalidReference when one cannot be (another drive), InvalidDocument when the
+    // Writes the document at path (its name ending in kDocumentSuffix; InvalidDocument otherwise; under the content
+    // root, InvalidReference otherwise) with its references relative to it (ReferencesTo): InvalidDocument when the
     // document breaks CheckModelEvents or CheckAgainstModels, WriteFailed. The document's file is then path, and it is
     // saved (Unsaved() false).
     [[nodiscard]] Result<void> SaveDocumentAs(const std::string& path);
@@ -87,6 +88,7 @@ public:
     [[nodiscard]] bool Unsaved() const noexcept { return history_.Unsaved(); }
     [[nodiscard]] bool CanUndo() const noexcept { return history_.CanUndo(); }
     [[nodiscard]] bool CanRedo() const noexcept { return history_.CanRedo(); }
+    // Absolute host paths; empty when there is none.
     [[nodiscard]] const std::string& DocumentPath() const noexcept { return documentPath_; }
     [[nodiscard]] const std::string& ModelPath() const noexcept { return modelPath_; }
     // Shared: a holder keeps the model it was given, whatever the viewer shows next.
@@ -101,7 +103,7 @@ public:
     [[nodiscard]] const PlaybackClock& Clock() const noexcept { return clock_; }
     // The events of the clip shown crossed by the last Update, by index.
     [[nodiscard]] const std::vector<std::size_t>& Crossed() const noexcept { return crossed_; }
-    // The files the document names that are not there (absolute paths).
+    // The files the document names that are not there.
     [[nodiscard]] const std::vector<std::string>& MissingFiles() const noexcept { return missing_; }
     // What does not fit, one line each: a clip against its model (CheckAgainstModels), a model or sound that is there
     // but does not load, a preview mesh the clip cannot move onto.
@@ -111,6 +113,13 @@ private:
     // After anything the derived state reads changed (the document, the model or clip shown, the speed): what the
     // preview draws, the sounds loaded and scheduled, the files missing and the problems.
     void Refresh();
+    // OpenModel by AbsolutePath.
+    [[nodiscard]] Result<void> ShowModel(std::string path);
+    // SaveDocumentAs by AbsolutePath.
+    [[nodiscard]] Result<void> WriteDocument(std::string path);
+    // The document replaced: playback and sounds stopped and let go, its models to be read anew.
+    void ResetDocument(EventHistory history, std::string path, GYO::Engine::IO::Helpers::FileStamp stamp);
+    [[nodiscard]] static bool Exists(const std::string& path);
     void ShowClip();
     void LoadSounds();
     void FindMissing();

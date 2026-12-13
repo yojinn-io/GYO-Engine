@@ -5,6 +5,7 @@
 #include "model_viewer/Operations.hpp"
 #include "model_viewer/Viewer.hpp"
 
+#include "engine/json/Document.hpp"
 #include "engine/os/Console.hpp"
 #include "engine/shell/CommandLine.hpp"
 
@@ -24,7 +25,8 @@ constexpr std::string_view kHelp =
 #if GYO_MODEL_VIEWER_GUI
     "  gyo_model_viewer [<document.model_events.json> | <model.fbx>]\n"
 #endif
-    "  gyo_model_viewer info <document.model_events.json | model.fbx>\n"
+    "  gyo_model_viewer info <model.fbx>\n"
+    "  gyo_model_viewer info <document.model_events.json>\n"
     "  gyo_model_viewer roundtrip <document.model_events.json>\n"
     "  gyo_model_viewer --help\n"
     "\n"
@@ -33,7 +35,8 @@ constexpr std::string_view kHelp =
     "The commands below need no window.\n"
 #endif
     "A document (gyo.model_events) holds the events of animation clips and the sounds\n"
-    "they play; it names the model and sound files by paths relative to itself.\n"
+    "they play; it names the model and sound files by paths relative to its folder.\n"
+    "Whether they are content the game can load is AssetBuilder's to check.\n"
     "info describes a model (nodes, meshes, materials, clips), or a document (its clips\n"
     "checked against their models, its sounds, the files it names that are not there).\n"
     "roundtrip reads a document and writes it again in memory; it fails (4) when the\n"
@@ -82,15 +85,38 @@ int Command(const std::string_view operation, const std::span<const std::string>
     return 0;
 }
 
-int Run(const std::span<const std::string> arguments) {
 #if GYO_MODEL_VIEWER_GUI
-    // No command, or one document or model: the window. The commands are dispatched before anything touches a window
-    // or a device, so they run where there is no display.
-    if (arguments.size() < 2) return RunViewerWindow({});
-    if (arguments.size() == 2 && ClassifyPath(arguments[1]) != PathKind::Unknown) return RunViewerWindow(arguments[1]);
+// The window's words, read as an operation's (the commands' parser): a document or model, or nothing. Usage (2) when
+// they do not fit.
+int Window(const std::span<const std::string> words) {
+    namespace Shell = GYO::Engine::Shell;
+    namespace Json = GYO::Engine::Json;
+    Shell::Parameter file = Shell::Positional(std::string(key::kFile), "The document or model to open");
+    file.required = false;
+    const Shell::OperationInfo info{
+        .name = "window",
+        .description = "The viewer's window.",
+        .parameters = {std::move(file)}};
+    auto text = Shell::ArgumentsFromCommandLine(info, words);
+    if (!text) return Usage(Base::Describe(text.error()));
+    const auto document = Json::Parse(*text);
+    if (!document) return Usage(Base::Describe(document.error()));
+    const auto member = [&](const std::string_view name) -> std::string {
+        const auto object = document->Root().AsObject();
+        if (!object) return {};
+        const auto value = object->Find(name);
+        if (!value) return {};
+        const auto string = value->AsString();
+        return string ? std::string(*string) : std::string();
+    };
+    const std::string path = member(key::kFile);
+    if (!path.empty() && ClassifyPath(path) == PathKind::Unknown) return Usage("unknown command or file " + path);
+    return RunViewerWindow(path);
+}
 #endif
-    if (arguments.size() < 2) return Usage("no command");
-    const std::string_view command = arguments[1];
+
+int Run(const std::span<const std::string> arguments) {
+    const std::string_view command = arguments.size() < 2 ? std::string_view() : std::string_view(arguments[1]);
     if (command == "--help") {
         std::cout << kHelp;
         return 0;
@@ -98,7 +124,14 @@ int Run(const std::span<const std::string> arguments) {
     if (const std::string_view operation = OperationForCommand(command); !operation.empty()) {
         return Command(operation, arguments.subspan(2));
     }
+#if GYO_MODEL_VIEWER_GUI
+    // No command: the window. The commands are dispatched before anything touches a window or a device, so they run
+    // where there is no display.
+    return Window(arguments.subspan(1));
+#else
+    if (command.empty()) return Usage("no command");
     return Usage("unknown command " + std::string(command));
+#endif
 }
 
 } // namespace

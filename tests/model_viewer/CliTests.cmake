@@ -22,6 +22,9 @@ file(CONFIGURE OUTPUT "${WORK}/late.model_events.json" CONTENT "${late_text}" @O
 # The same document in another layout: it reads, but does not come back byte for byte.
 string(REPLACE "\n" "" compact_text "${document_text}")
 file(CONFIGURE OUTPUT "${WORK}/compact.model_events.json" CONTENT "${compact_text}\n" @ONLY NEWLINE_STYLE LF)
+# A path the viewer would write shorter: it reads, but does not come back byte for byte.
+string(REPLACE "\"models/t.fbx\"" "\"./models/t.fbx\"" dotted_text "${document_text}")
+file(CONFIGURE OUTPUT "${WORK}/dotted.model_events.json" CONTENT "${dotted_text}" @ONLY NEWLINE_STYLE LF)
 file(GLOB before RELATIVE "${WORK}" "${WORK}/*" "${WORK}/models/*")
 
 check(0 help --help)
@@ -59,6 +62,8 @@ endif()
 check(4 roundtrip_late roundtrip "${WORK}/late.model_events.json")
 check(4 roundtrip_other_layout roundtrip "${WORK}/compact.model_events.json")
 check(0 info_other_layout info "${WORK}/compact.model_events.json")
+check(4 roundtrip_longer_path roundtrip "${WORK}/dotted.model_events.json")
+check(0 info_longer_path info "${WORK}/dotted.model_events.json")
 check(4 roundtrip_not_a_document roundtrip "${WORK}/models/t.fbx")
 # Nothing the viewer did wrote a file.
 file(GLOB after RELATIVE "${WORK}" "${WORK}/*" "${WORK}/models/*")

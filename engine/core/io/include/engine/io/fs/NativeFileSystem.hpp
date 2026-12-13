@@ -47,11 +47,13 @@ namespace GYO::Engine::IO::FS {
     /// false; a path that is not UTF-8, or that has a Win32 namespace prefix ("//?/", "//./"), is InvalidPath.
     IOResult<bool> IsNativePathWithin(std::string_view utf8Candidate, std::string_view utf8Root);
 
-    /// The names of a native path within root, joined with '/' (empty for root itself): what IsNativePathWithin
-    /// decides, resolved and compared the same way (the candidate's parent and the root by the OS, links before '..';
-    /// the names with OS::Files::SamePathComponent; as written where the OS cannot resolve them), the names as the
-    /// candidate resolves to (a host's names, not checked as anything else). PathEscapesRoot when the candidate is not
-    /// within root; InvalidPath for an empty path, a namespace prefix, or a path or name with no UTF-8 form.
-    IOResult<std::string> NativePathWithin(std::string_view utf8Candidate, std::string_view utf8Root);
+    /// The path from baseDirectory to target, '/' separated: "../" for each name of baseDirectory that target does
+    /// not share, then target's other names as written ("." when target is baseDirectory). Both are made absolute
+    /// (OS::Files::MakeAbsolute) and their '.' and '..' removed as written (Path::RemoveDotSegments; '..' at a root
+    /// stays there); links are not resolved, so that Path::RemoveDotSegments(baseDirectory + "/" + result) names
+    /// target again. Names are compared with OS::Files::SamePathComponent; a Windows share ("//server/share") is part
+    /// of the root. Neither needs to exist. InvalidPath when there is no such path (different drives or shares), for
+    /// an empty path, a Win32 namespace prefix ("//?/", "//./"), or a path or name with no UTF-8 form.
+    IOResult<std::string> RelativeNativePath(std::string_view utf8Target, std::string_view utf8BaseDirectory);
 
 } // namespace GYO::Engine::IO::FS

@@ -6,31 +6,26 @@
 #include <string>
 #include <string_view>
 
-// How a document names a file: by a path relative to the document's folder, with '/', so the document and the
-// files it names can move together. Paths are UTF-8; the resolving is the OS layer's (OS::Files), the rest is text.
+// How the viewer names files: by host paths, absolute and without '.' or '..', so one file is one path however it was
+// named. A document's references are paths relative to the folder the document is in, '/' separated (Blender's "//",
+// glTF's URIs): written with engine/io's RelativeNativePath and read with engine/io's Path::Parent and
+// RemoveDotSegments. Whether a reference is a content path, stays under a content root, or names a file that is there
+// is AssetBuilder's to judge, not the viewer's (tools-port declaration, section 5.0).
 namespace model_viewer {
 
-// InvalidReference for an empty path, an absolute one, one with a '\', an empty or "." name, or a ".." after a
-// name: a file has one way to be written.
-[[nodiscard]] Result<void> CheckReference(std::string_view reference);
+// The absolute host path of a file the author gives (UTF-8, native): OS::Files::MakeAbsolute, then '.' and '..'
+// removed as written. InvalidReference for what is not a path.
+[[nodiscard]] Result<std::string> AbsolutePath(std::string_view file);
 
-// The path as the viewer holds a file it edits: absolute, with '/', '.' and '..' taken out (the form ResolveReference
-// gives), so one file has one path whichever way it was named. ReadFailed when it cannot be made absolute.
-[[nodiscard]] Result<std::string> NormalPath(std::string_view path);
+// Every path of the document, as written in the document at documentPath (an AbsolutePath), resolved against the
+// document's folder: the form the Viewer edits. Then the document is checked in that form (CheckModelEvents), so one
+// model written two ways is one model. InvalidReference with where the path is for a reference that is absolute or
+// climbs above the file system's root; InvalidDocument as CheckModelEvents.
+[[nodiscard]] Result<ModelEvents> ResolveReferences(ModelEvents events, std::string_view documentPath);
 
-// The path of file relative to the folder of document, '.' and '..' taken out where the folders meet. Both paths are
-// made absolute first. InvalidReference when there is no relative path from one to the other (another drive or
-// share on Windows); ReadFailed when a path cannot be made absolute.
-[[nodiscard]] Result<std::string> ReferenceTo(std::string_view document, std::string_view file);
-
-// The absolute path a reference written in document names. InvalidReference when its ".." go above the root;
-// ReadFailed when document cannot be made absolute.
-[[nodiscard]] Result<std::string> ResolveReference(std::string_view document, std::string_view reference);
-
-// Every path of the document resolved against document (ResolveReference): the form the Viewer edits.
-[[nodiscard]] Result<ModelEvents> ResolveReferences(ModelEvents events, std::string_view document);
-
-// Every path of the document made relative to document (ReferenceTo): the form its file holds.
-[[nodiscard]] Result<ModelEvents> ReferencesTo(ModelEvents events, std::string_view document);
+// Every path of the document, an AbsolutePath, written relative to the folder of documentPath (RelativeNativePath):
+// the form its file holds. InvalidReference with where the path is when there is no relative path to it (another
+// drive or share).
+[[nodiscard]] Result<ModelEvents> ReferencesTo(ModelEvents events, std::string_view documentPath);
 
 } // namespace model_viewer

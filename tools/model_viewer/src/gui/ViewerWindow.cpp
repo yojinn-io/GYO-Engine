@@ -38,6 +38,7 @@
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 
 #include <imgui.h>
+#include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
 #include <array>
@@ -139,21 +140,6 @@ std::string Format(const char* format, const double value) {
     std::array<char, 64> text{};
     std::snprintf(text.data(), text.size(), format, value);
     return text.data();
-}
-
-// A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
-int ResizeString(ImGuiInputTextCallbackData* data) {
-    if (data->EventFlag == ImGuiInputTextFlags_CallbackResize) {
-        auto* text = static_cast<std::string*>(data->UserData);
-        text->resize(static_cast<std::size_t>(data->BufTextLen));
-        data->Buf = text->data();
-    }
-    return 0;
-}
-
-bool InputString(const char* label, std::string& text) {
-    return ImGui::InputText(label, text.data(), text.capacity() + 1, ImGuiInputTextFlags_CallbackResize, ResizeString,
-                            &text);
 }
 
 void LogRefused(const std::string_view operation, const std::string& why) {
@@ -633,7 +619,7 @@ private:
             return;
         }
         ImGui::SetNextItemWidth(160.0F);
-        InputString("##new", s_.newEvent);
+        ImGui::InputText("##new", &s_.newEvent);
         ImGui::SameLine();
         if (ImGui::Button("Add at playhead")) {
             const auto added = IndexOf(Call(op::kAddEvent, ArgumentsOf([&](Json::Writer& writer) {
@@ -673,7 +659,7 @@ private:
         events = viewer_.ShownEvents();
         if (events == nullptr || !s_.selected || *s_.selected >= events->events.size()) return;
         ImGui::SetNextItemWidth(160.0F);
-        InputString("##rename", s_.rename);
+        ImGui::InputText("##rename", &s_.rename);
         ImGui::SameLine();
         double seconds = events->events[*s_.selected].seconds;
         if (ImGui::Button("Rename")) {
@@ -734,7 +720,7 @@ private:
         ImGui::Separator();
         ImGui::SetNextItemWidth(160.0F);
         std::string event = s_.sound.event;
-        if (InputString("event", event)) LoadSoundDraft(event);
+        if (ImGui::InputText("event", &event)) LoadSoundDraft(event);
         if (s_.sound.event.empty()) return;
         ImGui::TextWrapped("%s", s_.sound.sound.empty() ? "(no file)" : s_.sound.sound.c_str());
         if (ImGui::Button("Choose WAV...")) Ask(DialogPurpose::Sound);
@@ -748,7 +734,7 @@ private:
         constexpr double kNoGain = 0.0;
         ImGui::SliderScalar("gain", ImGuiDataType_Double, &s_.sound.gain, &kNoGain, &kMaxGain, "%.3f");
         ImGui::SetNextItemWidth(160.0F);
-        InputString("group", s_.sound.group);
+        ImGui::InputText("group", &s_.sound.group);
         // The groups the document already uses, to pick from; any other may be typed (the game's are AssetBuilder's).
         std::vector<std::string> groups;
         for (const NamedSound& named : viewer_.Events().sounds) {

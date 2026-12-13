@@ -2,9 +2,10 @@
 
 Shows a model's animation clips, places events on a clip's timeline, and gives
 event names the sounds they play. It saves them in its own document
-(`gyo.model_events`), which names the model and sound files by path. It reads
-no catalog and writes nothing a game reads: AssetBuilder turns the document
-into the game's data. One executable has the window and the command line
+(`gyo.model_events`), which names the model and sound files by paths relative
+to its folder. Like a DCC tool, it knows no content root, catalog or id: it
+reads and writes its own document, and AssetBuilder turns the document into
+the game's data. One executable has the window and the command line
 (`info`, `roundtrip`).
 
 ## Build
@@ -80,9 +81,17 @@ gyo_model_viewer viewmodel.model_events.json  # a document (a path ending in .js
 }
 ```
 
-- Paths are relative to the document's folder, with `/`; a folder moved with
-  its files still opens. Absolute paths and `\` are refused.
-- A clip appears once per model; its events are in order of their seconds,
+- Paths are relative to the document's folder, with `/`. The viewer writes
+  them with engine/io's `RelativeNativePath` and reads them against the
+  folder with `.` and `..` taken out (engine/io's `Path::RemoveDotSegments`);
+  an absolute path, or one whose `..` go above the file system's root, is
+  refused. A folder moved with its files still opens. A file on another drive
+  has no such path, and the document is not saved there.
+- Whether a path is content the game can load (under the content root, no
+  `\` or `:`, the file there, its case right on a case-sensitive system) is
+  AssetBuilder's to check when it builds, not the viewer's.
+- A clip appears once per model (models compared once their paths are
+  resolved); its events are in order of their seconds,
   finite and not below 0, and within the clip's length when its model loads.
 - `gain` is from 0 to 8 (the audio Module's limit). `sync_seconds` is not
   below 0; `group` is optional. What the game further requires (a gain of at
@@ -105,7 +114,8 @@ gyo_model_viewer roundtrip viewmodel.model_events.json
   clips and events, each clip checked against its model, its sounds, and the
   files it names that are not there.
 - `roundtrip` reads a document, checks it against its models, writes it again
-  in memory and says whether the text comes back byte for byte.
+  in memory as the viewer saves it and says whether the text comes back byte
+  for byte (a path written longer than the viewer writes it does not).
 - Files are only read.
 
 Exit status: 0 done, 2 usage, 3 a file could not be read, 4 an invalid
