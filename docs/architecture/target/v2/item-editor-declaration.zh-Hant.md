@@ -31,7 +31,7 @@
 | S3～S6 | 完成（12-12） | 合併前核准頁 `item-editor-merge-approval.zh-Hant.md`；L1、打包、Linux 完整重跑都過 |
 | 修訂 3 | 12-13 主會話判可以；S7-base、S7、S8 完成（12-13） | merge `497fc559a`（`196a16271`）；路徑改用 Engine、`InputString` 換 `imgui_stdlib`；本機測試全過、突變 14／14 killed（dev_log〈S7-base、S7、S8〉）。S9：兩份審查修正、L1、打包完成（head `18428935e`，突變 18 條）。**12-13 使用者決定路徑部分先停**（HANDOFF `v8-arch-gyo2-1213-tools-interaction-research`）：E2、`CaseMismatch`、內容根併進研究卡「工具與 Engine 的交互模式」；Linux 完整重跑、合併前核准頁重寫等研究卡的結論 |
 | 修訂 4 | **12-13 主會話核對放行**（`866e40cec`，在 A 已核准的範圍內）；S10-base、S10、S11、S12 的審查修正完成（12-13，`f514e749c`，L1 與打包都過）；Linux 完整重跑與核准頁重寫等修訂 5 | 12-13 使用者選工具交互模式 A（HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`），解除暫停：拿掉內容根，`weapon` 引用改用 T3 修訂 6 的 IO 層相對化函式 |
-| 修訂 5 | **待主會話核對**（12-13，第 19 節）；程式等 T3 修訂 7 的 commit | 12-13 使用者定路徑換算收進 Engine IO（HANDOFF `v8-arch-gyo2-1213-tools-path-helpers-engine-io`，原話「照建議」）；壞的引用不擋開檔 |
+| 修訂 5 | **12-13 主會話核對放行**（`db7ad23f3`；上限提高到 70 h）；程式等 T3 修訂 7 的 commit | 12-13 使用者定路徑換算收進 Engine IO（HANDOFF `v8-arch-gyo2-1213-tools-path-helpers-engine-io`，原話「照建議」）；壞的引用不擋開檔 |
 | S1″ | 完成（12-12） | 中間文件 `gyo.item_db` 的讀寫與檢查（`ItemDocument`）、欄位表改寫（`ItemRecord`）、相對路徑（`References`，照 T3）、`ItemDatabase` 改成一份文件（undo 沿用、新增複製移動刪除紀錄、引用不在的標示、存檔前比對磁碟、另存）；v4 的讀寫、多檔存檔、讀遊戲的表全部拿掉。L1 第二次的兩個警告照修法寫進新程式（不再有遮住參數的變數、範圍 for 不接暫時物件） |
 | S2″ | 完成（12-12） | 測試 19 案、550 條（`DocumentTests`、`DatabaseTests`）；fixture 換成出貨 5 筆改寫的中間文件；對齊 target 與複製的遊戲資料拿掉；出貨的 5 個 `item.json` 還原成 `origin/gyo2` 的位元組；IE-6′ 證據 `build/evidence/v8-arch-gyo2-item-editor/ie6/`（5 筆 `ParseItem`／`ParseItemLook` 與 `ParseItemList` 都 `==`） | 主會話轉使用者決定：輸出改成中間文件（第 16 節）。S1、S2 的程式停在 `eda3cbb8e`，不再提交程式；留與丟見第 16.5 節。L1 第二次（run 48950857043）linux、windows 各一個新警告（都在要丟或改寫的程式裡，第 16.5 節末列），測試三平台都過、macos 綠 |
 
@@ -872,7 +872,7 @@ v8-arch-gyo2-item-editor 修訂 4（同一個 PR，#502；在 #501 之後合併�
 - **設計 9：`Exists` 對資料夾也是真。** 引用指到資料夾屬於 AssetBuilder 要判的寫法。
 - **設計 12：`item.save` 不查副檔名，model_viewer 會查。** 修訂 4 之前就是這樣；要不要補（AGENTS §3 不加防誤用的守衛）一起轉主會話。
 
-## 19. 修訂 5：路徑換算用 Engine IO 的函式，壞的引用不擋開檔（2026-12-13；**上段：資料形式的判定改變**；待主會話核對）
+## 19. 修訂 5：路徑換算用 Engine IO 的函式，壞的引用不擋開檔（2026-12-13；**上段：資料形式的判定改變**；12-13 主會話核對放行）
 
 ### 19.1 依據
 
@@ -953,4 +953,14 @@ v8-arch-gyo2-item-editor 修訂 5（同一個 PR，#502）
   - Linux 完整重跑排在 T3 之後。
   - 核准頁最後重寫。
   - #502 在 #501 之後合併。
+
+### 19.5 主會話的核對（12-13）
+
+- **放行**：修訂 5（`db7ad23f3`）在已核准的範圍內。
+- **Engine IO 的三個函式**（T3 修訂 7，已放行）：`AbsoluteNativePath`、`NativeReferenceTo`、`ResolveNativeReference`。
+  - 「文件的資料夾」不另外成為公開函式，三個函式都直接收文件路徑。本卡照這三個函式對齊，`FolderOf` 跟著拿掉。
+- **IE-8 的範圍**：和 T3 對 model_viewer 一致，只放寬引用這一層。JSON、欄位這類格式錯誤，照舊讓開檔失敗（`InvalidDocument`）。
+- **上限**：主會話判 A，卡片總計提高到 **70 h**，仍是硬上限，到了就停下回報。
+  - 理由：超出的部分來自使用者 12-13 新定的兩件事，不是返工，和定 60 h 時的範圍不同。
+  - 主會話會告訴使用者。
 

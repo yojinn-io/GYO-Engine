@@ -435,4 +435,10 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - 宣告修訂 5 寫在第 19 節，交主會話核對。
   - 估時 7.5～10.5 h。卡片總計 49.5～65.5 h，上半估計超過 60 h 的上限，一起交判。
 - 程式等 T3 推出修訂 7 的 commit，merge 之後再動。
+- 主會話 12-13 核對修訂 5，放行（宣告第 19.5 節）：
+  - Engine IO 的三個函式是 `AbsoluteNativePath`、`NativeReferenceTo`、`ResolveNativeReference`；
+  - IE-8 只放寬引用這一層；
+  - 卡片總計上限提高到 70 h（主會話判）。
+- #514（container_run 的資源參數）、#513、#511 已合進 gyo2，下次 merge 時一起帶進來。
+- Linux 用 `start` 的參數跑，資源上限是 seed 4 CPU／8 GiB、3 段、每段 2 CPU／4 GiB。
 
