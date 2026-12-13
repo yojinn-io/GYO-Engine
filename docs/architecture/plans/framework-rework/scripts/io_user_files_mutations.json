@@ -209,8 +209,8 @@
       "id": "io-relative-dots-kept",
       "what": "'.' and '..' stay in the names",
       "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
-      "find": "            auto path = OS::Files::PathFromUtf8(Path::RemoveDotSegments(absolute.value(), aboveRoot));",
-      "replace": "            auto path = OS::Files::PathFromUtf8(absolute.value());",
+      "find": "        return Path::RemoveDotSegments(absolute.value(), aboveRoot);",
+      "replace": "        return std::move(absolute.value());",
       "target": "gyo_io_tests",
       "cases": "*RelativeNativePath*",
       "expect": "is NOT correct"
@@ -224,6 +224,73 @@
       "target": "gyo_io_tests",
       "cases": "*RelativeNativePath*",
       "expect": "is NOT correct"
+    },
+    {
+      "id": "io-reference-drive-taken",
+      "what": "A reference starting with a drive (\"C:\") is read as relative",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "&& letter < 0x80 && reference[1] == ':';",
+      "replace": "&& letter < 0x80 && false;",
+      "target": "gyo_io_tests",
+      "cases": "*refuses what is not relative*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-reference-backslash-taken",
+      "what": "A reference starting with '\\' is read as relative",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "if (reference.starts_with('/') || reference.starts_with('\\\\')) return true;",
+      "replace": "if (reference.starts_with('/')) return true;",
+      "target": "gyo_io_tests",
+      "cases": "*refuses what is not relative*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-reference-above-root-taken",
+      "what": "A reference whose '..' go above the root names the root instead",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        if (aboveRoot) return above();\n",
+      "replace": "",
+      "target": "gyo_io_tests",
+      "cases": "*above the file system's root*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-reference-share-left",
+      "what": "A reference's '..' leave a Windows share",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        if (!SameRoot(to.value().root, from.value().root)) return above();\n",
+      "replace": "",
+      "target": "gyo_io_tests",
+      "cases": "*above the file system's root*",
+      "expect": "is NOT correct",
+      "platforms": [
+        "win32"
+      ]
+    },
+    {
+      "id": "io-reference-folder-is-document",
+      "what": "The document itself is taken for its folder",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "std::string FolderOf(const std::string_view document) { return std::string(document) + \"/..\"; }",
+      "replace": "std::string FolderOf(const std::string_view document) { return std::string(document); }",
+      "target": "gyo_io_tests",
+      "cases": "*names a file from the document's folder*",
+      "expect": "is NOT correct"
+    },
+    {
+      "id": "io-reference-to-unchecked",
+      "what": "A reference written that would not read back (a folder named \"C:\") is given",
+      "file": "engine/core/io/src/fs/NativeFileSystem.cpp",
+      "find": "        if (StartsAbsolute(reference.value())) {",
+      "replace": "        if (false) {",
+      "target": "gyo_io_tests",
+      "cases": "*refuses what would not read back*",
+      "expect": "is NOT correct",
+      "platforms": [
+        "darwin",
+        "linux"
+      ]
     }
   ]
 }

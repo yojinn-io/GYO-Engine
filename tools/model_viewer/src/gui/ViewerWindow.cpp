@@ -16,6 +16,7 @@
 #include "engine/audio/Mixer.hpp"
 #include "engine/base/Error.hpp"
 #include "engine/base/Log.hpp"
+#include "engine/io/path/PathUtils.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
@@ -261,36 +262,10 @@ public:
     }
 
 private:
-    void Ask(const DialogPurpose purpose) { dialogs_.Send(s_.dialogs.Ask(tags_, purpose, DialogFor(purpose))); }
-
-    // The system dialog for purpose, starting where the file it replaces is.
-    W::ShowFileDialog DialogFor(const DialogPurpose purpose) const {
-        const W::FileDialogFilter document{"Model events", {"json"}};
-        const W::FileDialogFilter model{"FBX model", {std::string(kModelSuffix.substr(1))}};
-        W::ShowFileDialog request;
-        request.kind = purpose == DialogPurpose::SaveDocumentAs ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
-        switch (purpose) {
-        case DialogPurpose::OpenDocument:
-        case DialogPurpose::SaveDocumentAs:
-            request.filters = {document};
-            request.defaultLocation = viewer_.DocumentPath();
-            break;
-        case DialogPurpose::OpenModel:
-            request.filters = {model};
-            request.defaultLocation = viewer_.ModelPath();
-            break;
-        case DialogPurpose::PreviewMesh:
-            request.filters = {model};
-            request.defaultLocation = viewer_.Events().previewMesh.value_or(viewer_.ModelPath());
-            break;
-        case DialogPurpose::Sound:
-            request.filters = {{"WAV (" + std::to_string(Audio::kSampleRate) + " Hz PCM16)",
-                                {std::string(kSoundSuffix.substr(1))}}};
-            request.defaultLocation = s_.sound.sound.empty() ? viewer_.DocumentPath() : s_.sound.sound;
-            break;
-        }
-        return request;
+    void Ask(const DialogPurpose purpose) {
+        dialogs_.Send(s_.dialogs.Ask(tags_, purpose, gui::DialogFor(purpose, viewer_, s_.sound.sound)));
     }
+
 
     void Menu() {
         if (!ImGui::BeginMenuBar()) return;
@@ -924,6 +899,35 @@ void ConfigurePreview(O::ProductSetup& setup) {
 } // namespace
 
 namespace gui {
+
+W::ShowFileDialog DialogFor(const DialogPurpose purpose, const Viewer& viewer, const std::string& sound) {
+    const W::FileDialogFilter document{"Model events", {"json"}};
+    const W::FileDialogFilter model{"FBX model", {std::string(kModelSuffix.substr(1))}};
+    W::ShowFileDialog request;
+    request.kind = purpose == DialogPurpose::SaveDocumentAs ? W::FileDialogKind::SaveFile : W::FileDialogKind::OpenFile;
+    switch (purpose) {
+    case DialogPurpose::OpenDocument:
+    case DialogPurpose::SaveDocumentAs:
+        request.filters = {document};
+        request.defaultLocation = viewer.DocumentPath();
+        break;
+    case DialogPurpose::OpenModel:
+        request.filters = {model};
+        request.defaultLocation = viewer.ModelPath();
+        break;
+    case DialogPurpose::PreviewMesh:
+        request.filters = {model};
+        request.defaultLocation = viewer.Events().previewMesh.value_or(viewer.ModelPath());
+        break;
+    case DialogPurpose::Sound:
+        request.filters = {{"WAV (" + std::to_string(Audio::kSampleRate) + " Hz PCM16)",
+                            {std::string(kSoundSuffix.substr(1))}}};
+        // No sound yet: the document's folder, not the document (a WAV is not named after it).
+        request.defaultLocation = sound.empty() ? GYO::Engine::IO::Path::Parent(viewer.DocumentPath()) : sound;
+        break;
+    }
+    return request;
+}
 
 Viewer* ViewerOf(K::World& world) {
     ViewerState* state = world.ResourceMut<ViewerState>();
