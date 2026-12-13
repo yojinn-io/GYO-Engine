@@ -75,6 +75,7 @@ std::string Format(const char* format, const double value) {
     return text.data();
 }
 
+// A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
 void LogRefused(const std::string_view name, const Shell::ShellFailure& failure) {
     Base::Log(Base::LogLevel::Error, "audio_editor", std::string(name) + ": " + Base::Describe(failure));
 }

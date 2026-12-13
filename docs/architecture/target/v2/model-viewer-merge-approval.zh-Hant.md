@@ -76,7 +76,7 @@
 - **修訂 6（head `724de583e`）**：
   - 本機（macOS arm64，`build/target/_build/model`）：`ctest -L "cpu|shader"` 300/300（第一輪 299/300，`os.boundary_guard` 擋下測試裡的 `#ifdef _WIN32`，改成執行時判斷）。
   - 本機突變：工具 21/21 killed（`mutations-rev6-tool.log`＋`-rerun.log`：兩條 `no_case` 改 `cases` 後 killed）；io 新增 6 條，本機 4/4 killed，2 條只在 Windows（`mutations-rev6-io.log`）。
-  - L1：run 49075105773 **（跑完補）**。
+  - L1：run 49075105773（`724de583e`）、49075632100（`c0aac5893`）都在 head 換掉後取消（純淨審查修正、merge origin/gyo2）。merge 後（`34a57b109`，衝突只在 `config/tools.csv`）本機 `ctest -L "cpu|shader"` 303/303；L1 在 merge 後的 head 跑 **（跑完補）**。
 - **修訂 5 期間**：L1 run 49008925621（`789edd6a5`）三平台通過；Package trial run 49008931188 通過。
 - **修訂 4 時**（以下是當時的紀錄）。本機（macOS arm64；gui 變體 `build/target/_build/model`，cli 變體 `build/target/_build/model-cli`）：`ctest -R "gyo_model_viewer|naming"` gui 5/5、cli 4/4；`gyo_model_viewer_tests` 48 案 511 條；`gyo_model_viewer_gui_tests` 4 案。
 - **本機突變**：22／22 killed（`mutations-all-22.log`）。本批新增：審查修正 6 條、修訂 4 (c) 4 條；改判定 1 條（第 3 節）。L1 修正後只改到標頭的那 1 條（`tools-model-doc-version`）重跑，killed。
