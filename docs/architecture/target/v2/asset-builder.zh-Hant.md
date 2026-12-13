@@ -28,8 +28,8 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 - `--type` 必填，不從副檔名猜。`sound` 必須是 48 kHz PCM16、`model` 必須照 `--settings` 讀得開（遊戲的讀法）；其他型別只照 catalog 的規則登記。
 - 拒絕且什麼都不寫：id 不合 asset 的規則、id 已以別的型別登記、路徑已屬別的 id、catalog 規則拒絕的任何情況（`InvalidImport` 只用在讀法拒絕匯入的檔）；檔會蓋掉 `content.json`、`asset_build.json`、catalog 或別的資產的檔（`ReplacesKeptFile`，照檔案系統解析的結果比，所以別的拼法、連結也算）。
 - **引用一起匯入**（子宣告 `asset-builder-case-voxel-declaration.zh-Hant.md` 3.3）：那個型別的 loader 在 `LoadContext` 以路徑宣告的引用（voxel 地圖的 region、模型 `textures` 開著時的貼圖），從匯入檔所在的資料夾找來源、複製到 loader 解出的內容路徑，和主檔一起登記在同一份 catalog；再照它自己的型別讀一次，它宣告的引用也照做，同一路徑只做一次。AssetBuilder 不懂各型別，只看 loader 的宣告。
-  - id：那個路徑已經有同型別的條目就用它的 id（位元組相同就不複製）；沒有就用 `<匯入的 id>.<相對於匯入檔資料夾的路徑，去掉最後的副檔名、/ 換成 .>`。
-  - 拒絕且什麼都不寫：路徑上是別的型別的條目、做出的 id 已指著別的路徑、會換掉已登記條目的檔（位元組不同）、引用檔它的 loader 讀不開。
+  - id：那個路徑已經有同型別的條目就用它的 id，照那個條目（含 `settings`）讀；匯入來源旁邊沒有那個檔時讀內容根裡的，位元組相同就不複製；沒有條目就用 `<匯入的 id>.<相對於匯入檔資料夾的路徑，去掉最後的副檔名、/ 換成 .>`。
+  - 拒絕且什麼都不寫：路徑上是別的型別的條目、做出的 id 已指著別的路徑或同一次匯入裡兩個檔做出同一個 id、會換掉已登記條目的檔（位元組不同）、引用檔它的 loader 讀不開。
   - 不拒絕、列在回覆的 `unresolved`：不是內容路徑的引用、來源沒有那個檔、做不出合法的 id。主檔照樣匯入（AGENTS §1-9：說出發生了什麼，處理交給作者）。
 - **拼法**（子宣告 3.2）：`--path` 與每個引用的路徑，在寫之前用 OS 層的 `PathAsStored` 比對磁碟上存的拼法；內容路徑那一段逐位元組不同就拒絕（`CaseMismatch`，細節逐行「寫的 is stored as 存的」，一次列全部），不自動改正。內容根本身的拼法不比。
 
@@ -43,7 +43,7 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 - 清單的 `{id, path}` 和 catalog 對：兩邊都沒有 → 登記成 `text`（第一個 catalog）；catalog 裡那個 id 就指著那個路徑、型別是 `text` → 不動；id 指著別的路徑、路徑屬別的 id、或型別不是 `text` → 拒絕（`CatalogMismatch`），不改 catalog 配合清單。
 - 輸出也不可蓋掉 `content.json`、`asset_build.json`、catalog、清單的任何 `source`、或不是這個輸出自己的已登記檔（`ReplacesKeptFile`，比法同 `import`）。
 - **全部先算、再寫**：每一筆都算完、所有檢查過才開始寫；位元組相同的輸出不重寫；寫的順序是輸出、然後 catalog，每個檔原子替換；寫完讀回，必須等於預期。寫入中途的 I/O 失敗回 `WriteFailed`，說出之前已寫了哪些；再跑一次 `build` 會補齊。
-- 拼法：`build` 讀 `content.json`、catalog、`asset_build.json` 與轉換器讀的每個檔前比對拼法；`check` 另外比對清單的每個 `source` 與 catalog 每個條目的路徑，一次列出全部不合的（`CaseMismatch`，同 `import`）。不分大小寫的磁碟上照字面找得到、別的平台找不到的名字，在這裡先擋下。
+- 拼法：`build` 讀 `content.json`、catalog、`asset_build.json` 與轉換器讀的每個檔前、寫每個輸出前比對拼法；`check` 另外比對清單的每個 `source`、每個輸出與 catalog 每個條目的路徑，一次列出全部不合的（`CaseMismatch`，同 `import`）。不分大小寫的磁碟上照字面找得到、別的平台找不到的名字，在這裡先擋下。
 - `check` 照 `build` 算一次但不寫。不一致不是錯誤：回覆的資料是 `{"up_to_date", "missing", "different", "unregistered"}`，文字是「up to date」或逐行列出；CLI 看資料，不一致時回 4（同 voxel 的 `verify_map`）。catalog 指錯（id 指別的路徑、型別不是 `text`）和 `build` 一樣是 `CatalogMismatch` 錯誤，不在這三個清單裡（宣告第 4.5 節寫「缺或指錯」，見 dev_log 卡片判）。遊戲、建置、CI 都不跑 `check`。
 - 結束碼：0 成功（`check`：一致）、2 用法錯、3 讀寫失敗、4 拒絕（`check`：有不一致）。
 
