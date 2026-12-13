@@ -185,3 +185,26 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - L1 第五次（`4751678f6`，[run 49060530794](https://github.com/yojinn-io/GYO-Engine/actions/runs/49060530794)）：三平台全過。
 - Linux 相關突變（D184，`plan --scope changed-files`，`e301ee4cc..4751678f6`，主會話排主機；包裝程式 `limited_container_run_8x16.py` 讓 `docker info` 回 8 CPU／16 GiB，3 段各 2 CPU／4 GiB、`--network none`，seed 6 個 job）：137 條（asset_builder 34、audio_editor 27、asset 19、json 56、r0b3 1），`collect` 判 VALID，**127 killed、survived 0、build_failed 10**。10 條都是 json 的 `jw-oom-escapes*`：`replace` 用 `std::logic_error`，`Writer.cpp` 的 include 在 libstdc++（g++-14）看不到它（clang／libc++ 經 `<string>` 看得到，本機一直 killed；json 的完整突變過去只在本機跑過）。改用 `<new>` 的 `std::bad_array_new_length`（同樣接不到 `bad_alloc`，判定不變；同樣寫法的 `js-` 2 條一起改，`9fd7d797d`），本機 12／12、Linux 在同一個段的 volume 重跑 10／10 killed（`rerun-oom-linux.log`）。合計 **137／137 killed**。跑完 `clean`，無殘留。 和主會話條件的差：主會話說 seed 用 4 個 job，`container_run` 的 seed 平行度固定是「CPU − 2」，回 8 CPU 就是 6，已照實回報。重跑那 10 條時用 `docker run` 掛 `gyo-mut-asset-builder-1` 的 volume（容器 `gyo-mut-asset-builder-oom`、`--network none`、2 CPU／4 GiB），只把修好的目錄送進去，跑完還原；不是 `container_run` 的流程。
 
+
+## AB-case-voxel（2026-12-13）
+
+- 起因：使用者選工具交互模式 A（HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`）。主會話把屬於 AssetBuilder 的四件事交給這張卡；子宣告 [`asset-builder-case-voxel-declaration.zh-Hant.md`](../architecture/target/v2/asset-builder-case-voxel-declaration.zh-Hant.md)，主會話核對後放行（第 6 節五點同意）。分支 `claude/gyo2-ab-case-voxel`（從 gyo2 `7ec182f42`），PR #513。
+- S1 `PathAsStored`（`68051a6b1`）：
+  - 共用的逐段走訪放 `src/common/PathAsStored.hpp`，每個 OS 只給「讀一段存的名字」：Windows `FindFirstFileExW`（`FindExInfoBasic`）的 `cFileName`、macOS `getattrlist(ATTR_CMN_NAME, FSOPT_NOFOLLOW)`、Linux 照寫的。
+  - macOS 本機實驗（暫存區的小程式，非 repo）：libc 的 `realpath(3)` 回磁碟上的大小寫，但 Python 的 `os.path.realpath` 不回（照字面）；`getattrlist` 以錯的大小寫查連結回連結自己的名字，以 NFC 查 NFD 存的檔回 NFD。所以選 `getattrlist`：不跟隨連結、名字就是目錄存的。
+  - 測試的期待值看卷實際分不分大小寫（先用 `Exists` 測），所以在分大小寫的卷上也成立。macOS 的 `AccessDenied` 案例用 `std::filesystem::status` 另外確認權限真的生效（root 或 ACL 下不生效時跳過）；第一版用 `if (stored) return` 跳過，`os-stored-error-as-missing` 會存活，改成獨立確認後 `REQUIRE_FALSE`。
+  - 本機 macOS arm64：`gyo_os_tests` 93 案例過；突變 5／5 killed（`case-voxel/mutations-s1-os.log`，5 個都只在 darwin 跑）。Windows、Linux 的新程式本機沒編，靠 L1。
+- S2 `CaseMismatch`（`652fba0b5`）：
+  - 比的是磁碟上存的路徑的最後 N 段（N＝內容路徑的段數），逐位元組；內容根本身的拼法不比。一次列出全部不合的。
+  - 查的位置：`ReadContentRoot`（`content.json` 與列出的 catalog，`import`／`build`／`check` 共用）、`build` 讀清單與轉換器讀的檔前、`check` 另外查全部 `source` 與 catalog 條目的路徑、`import` 查 `--path` 與引用的路徑。
+  - 偏離子宣告第 4 節：「比較的純函式」沒有單獨的測試。它在 `ContentAccess.cpp` 的匿名命名空間，測試只經公開 API；比較在不分大小寫的卷（macOS 本機、L1 的 Windows 與 macOS）上被 `import`／`build`／`check` 的案例走到，Linux 上那些案例斷言不誤報。
+  - 突變 7／7 killed（`mutations-s2-asset_builder.log`，都只在 darwin 跑：Linux 卷分大小寫，拼錯的名字根本開不了，突變改不了結果）。
+- S3 引用一起 `import`（`d31e9a668`）：
+  - loader 表加 `VoxelMapLoader`、`VoxelRegionLoader`；`CheckAsLoaded` 回宣告的引用。`asset_builder_core` 私下連 `GYO::VoxelMap`。
+  - 走訪：廣度優先、用內容路徑去重；每個引用先查目的地條目（同型別沿用、別的型別拒絕），沒有就做 id、查撞名、讀來源、用它自己的 loader 讀一次。
+  - 匯入檔本身就在內容根時（`copied` 為 false）仍要過 `ReplacesKeptFile` 的檢查：登記它就是可能換掉別人的那一步。引用則是位元組相同就不複製、不檢查。
+  - 測試（`ImportTests.cpp` 的 `AB-refs` 6 案例、`OperationsTests.cpp` 的 `[ab-ops-import-refs]`）：repo 的 `biome` 地圖（1 個 region）一起複製並登記、已登記的路徑沿用 id（同位元組不複製；不同位元組拒絕）、別的型別或 id 被佔用時拒絕、缺檔進 `unresolved`、region 讀不開時拒絕、`skinned_bar.fbx` 的 `textures/paint.png` 以 `image` 登記（`textures` 關掉時不帶）。
+  - 偏離子宣告第 4 節：`BadReference` 進 `unresolved`、遞迴去重沒有測試與突變。Engine 的 loader 從現有 fixture 宣告不出那種引用（voxel 地圖契約拒絕重複或往上走的 region 檔名；模型 fixture 只有一張資料夾內的貼圖），寫在 `tests/asset_builder/mutations.json` 的說明裡。
+  - 突變 11／11 killed（`mutations-s3-asset_builder.log`）；`find` 被這次改寫的既有 2 個（`tools-ab-import-format-unchecked`、`tools-ab-case-import-unchecked`）改 `find` 後重跑 2／2 killed（`mutations-s3-stale-rerun.log`）。
+- S4 拿掉 `voxel.catalog`：操作表那一列、`Catalog`、`CatalogName`、CLI 的 `catalog` 命令與說明、它的測試。CLI 測試改成 `catalog` 回 2（不是命令）；操作測試確認表裡沒有 `voxel.catalog`。`voxel_map_editor` 的突變目錄沒有守 `Catalog` 的條目。`shell-declaration.zh-Hant.md` 那一列改成註明已拿掉。
+- S5 文件：`asset.zh-Hant.md` 四處（「工具寫 catalog」→ AssetBuilder）、`os.md`（`PathAsStored`）、`asset-builder.zh-Hant.md` 第 2.1、2.3 節、總宣告第 0、5 節。
