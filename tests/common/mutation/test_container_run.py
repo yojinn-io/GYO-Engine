@@ -384,23 +384,21 @@ class SegmentUnderXvfb(unittest.TestCase):
                     container_run.gpu_environment(icds, "/run")
 
 
-def ctest_test(name, label, *command, **environment):
+def ctest_test(name, label, *command):
     """One test of `ctest --show-only=json-v1`."""
-    properties = [{"name": "LABELS", "value": [label]}]
-    if environment:
-        properties.append({"name": "ENVIRONMENT", "value": [f"{k}={v}" for k, v in environment.items()]})
-    return {"name": name, "command": [f"/work/src/build/{command[0]}", *command[1:]], "properties": properties}
+    return {"name": name, "command": [f"/work/src/build/{command[0]}", *command[1:]],
+            "properties": [{"name": "LABELS", "value": [label]}]}
 
 
 # What the L1 rows run as CTest tests: the window's tests on SDL's dummy driver in the CPU step, the GPU device's
 # frames under Xvfb in the GPU step, and the GPU device's contracts (no GPU) in the CPU step.
-CTEST = [ctest_test("sdl_window.events", "cpu", "gyo_sdl_window_tests", "--test-case=sdl_window:*",
-                    SDL_VIDEODRIVER="dummy"),
+CTEST = [ctest_test("sdl_window.events", "cpu", "gyo_sdl_window_tests", "--test-case=sdl_window:*"),
          ctest_test("sdl_gpu.frames", "gpu", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu frames:*"),
          ctest_test("sdl_gpu.contracts", "cpu", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu contracts:*"),
          ctest_test("sdl_gpu.unwritten", "cpu", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu unwritten:*",
                     "--no-skip"),
-         ctest_test("render.unit", "cpu", "gyo_render_tests")]
+         ctest_test("render.unit", "cpu", "gyo_render_tests"),
+         ctest_test("sdl_gpu.taa", "gpu-slow", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu taa:*")]
 HOST_TOOLS = [ctest_test("process_texture_gap", "shader", "gyo_shader_host_tools")]
 
 
@@ -455,6 +453,9 @@ class SegmentEnvironment(unittest.TestCase):
                command=["ctest", "--test-dir", "{build}", "-R", "^sdl_gpu\\.frames$"]),
         mutant("sw-by-ctest", target="gyo_sdl_window_tests",
                command=["ctest", "--test-dir", "{build}", "-R", "^sdl_window\\.events$"]),
+        mutant("gp-wrapped", target="gyo_sdl_gpu_tests",
+               command=["{python}", "-c", "wrapper", "{exe:gyo_sdl_gpu_tests}", "--test-case=sdl_gpu frames:*"]),
+        mutant("gp-label-matched", target="gyo_sdl_gpu_tests", cases="sdl_gpu taa:*"),
         mutant("guard", command=["{python}", "-B", "tests/guard.py"])]}
 
     def segment(self, ids, listing_exit=0):
@@ -508,7 +509,7 @@ class SegmentEnvironment(unittest.TestCase):
     def test_a_catalog_runs_once_per_step_with_each_mutant_once(self):
         ids = [m["id"] for m in self.catalog["mutants"]]
         started, record = self.segment(ids)
-        gpu = ("gp-frames", "gp-frames-command", "gp-every-case", "gp-by-ctest")
+        gpu = ("gp-frames", "gp-frames-command", "gp-every-case", "gp-by-ctest", "gp-wrapped", "gp-label-matched")
         cpu = ("sw-held", "gp-contract", "gp-unwritten", "rd-whole", "sa-tool", "sw-by-ctest", "guard")
         self.assertEqual(set(started), {cpu, gpu})
         self.assertEqual(started[gpu][1]["SDL_VIDEODRIVER"], "x11")

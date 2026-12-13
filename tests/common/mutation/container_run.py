@@ -66,7 +66,9 @@ HOST_CPUS, HOST_MEMORY_GIB = 2, 4
 DISK_MARGIN_GIB = 5
 # The display Xvfb gives the runner, as in the L1 Linux GPU step.
 SCREEN = "-screen 0 1920x1080x24"
-# The CTest label of the tests the L1 Linux GPU step runs (ctest -L gpu); the CPU step runs the others as they are.
+# The label regular expression of the tests the L1 Linux GPU step runs (ctest -L gpu); the CPU step runs the others
+# with the environment as it is (neither step's runner applies CTest's per-test ENVIRONMENT: the runner runs the
+# executables, not ctest).
 GPU_LABEL = "gpu"
 # The arguments of a doctest executable that filter the test cases it runs.
 CASE_OPTIONS = ("--test-case=", "-tc=")
@@ -708,16 +710,18 @@ def labels(test):
 def checked_tests(mutant, tests_of):
     """The CTest tests a mutant's check repeats: those it runs through ctest (-R), or the tests of the doctest
     executable it runs whose cases meet its own. tests_of(directory) lists the tests of a build directory ("{build}"
-    stands for the build tree) as `ctest --show-only=json-v1` does; a check that runs a script names no test."""
+    stands for the build tree) as `ctest --show-only=json-v1` does. A check that runs a script runs the tests of the
+    first executable ({exe:NAME}) it names, with the arguments after it; one that names none repeats no test."""
     command = mutant.get("command")
     if command and command[0] == "ctest":
         directory = command[command.index("--test-dir") + 1] if "--test-dir" in command else "."
         pattern = command[command.index("-R") + 1] if "-R" in command else ""
         return [t for t in tests_of(directory) if re.search(pattern, t["name"])]
     if command:
-        if not (command[0].startswith("{exe:") and command[0].endswith("}")):
+        named = [n for n, part in enumerate(command) if part.startswith("{exe:") and part.endswith("}")]
+        if not named:
             return []
-        executable, filters = command[0][len("{exe:"):-1], doctest_filters_of(command[1:])
+        executable, filters = command[named[0]][len("{exe:"):-1], doctest_filters_of(command[named[0] + 1:])
     else:
         executable, filters = mutant["target"], doctest_filters(mutant.get("cases", "")) or None
 
@@ -733,7 +737,7 @@ def checked_tests(mutant, tests_of):
 def steps(ids, checked):
     """[(gpu, ids)]: `ids` split by the L1 Linux step that runs the tests each one's check repeats (checked[id], the
     GPU step when one of them is labelled gpu), the CPU step's first, none empty."""
-    gpu = {i for i in ids if any(GPU_LABEL in labels(t) for t in checked[i])}
+    gpu = {i for i in ids if any(re.search(GPU_LABEL, label) for t in checked[i] for label in labels(t))}
     by_step = ((False, [i for i in ids if i not in gpu]), (True, [i for i in ids if i in gpu]))
     return [(on_gpu, part) for on_gpu, part in by_step if part]
 

@@ -573,6 +573,94 @@
         "-p",
         "test_*.py"
       ]
+    },
+    {
+      "id": "cr-failed-listing-is-no-tests",
+      "what": "a ctest listing that fails reads as no tests, so every mutant silently takes the CPU step",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    if listed.returncode != 0:\n",
+      "replace": "    if False:\n",
+      "expect": "(?:FAIL|ERROR): test_a_failed_test_listing_stops_the_segment",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-deciding-tests-not-recorded",
+      "what": "the record does not name the tests that decided each mutant's step",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "                     \"tests\": {i: [t[\"name\"] for t in checked[i]] for i in part}}\n",
+      "replace": "                     \"tests\": {i: [] for i in part}}\n",
+      "expect": "(?:FAIL|ERROR): test_the_record_names_the_tests_that_decided_each_step",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-wrapped-executable-ignored",
+      "what": "a script's check is read as repeating no test even when it names an executable, so it always takes the CPU step",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        named = [n for n, part in enumerate(command) if part.startswith(\"{exe:\") and part.endswith(\"}\")]\n",
+      "replace": "        named = [n for n, part in enumerate(command[:1]) if part.startswith(\"{exe:\") and part.endswith(\"}\")]\n",
+      "expect": "(?:FAIL|ERROR): test_a_catalog_runs_once_per_step_with_each_mutant_once",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-label-compared-whole",
+      "what": "a test's labels are compared whole, not as ctest -L reads them (a regular expression)",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    gpu = {i for i in ids if any(re.search(GPU_LABEL, label) for t in checked[i] for label in labels(t))}\n",
+      "replace": "    gpu = {i for i in ids if any(GPU_LABEL == label for t in checked[i] for label in labels(t))}\n",
+      "expect": "(?:FAIL|ERROR): test_a_catalog_runs_once_per_step_with_each_mutant_once",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
     }
   ]
 }
