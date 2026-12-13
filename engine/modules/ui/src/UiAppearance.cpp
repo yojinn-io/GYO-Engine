@@ -105,17 +105,17 @@ constexpr auto kFields = std::to_array<Field>({
     return static_cast<float>(read);
 }
 
-// value read as the field's kind.
-[[nodiscard]] UiResult<UiAppearancePatch::Value> ReadValue(const Field& field, const Json::Value value,
-                                                           const std::string_view source, const std::string& pointer) {
-    using Value = UiAppearancePatch::Value;
+// value read as the field's kind into its place in out.
+[[nodiscard]] UiResult<void> ReadInto(const Field& field, const Json::Value value, const std::string_view source,
+                                      const std::string& pointer, UiAppearance& out) {
     return std::visit(
-        [&](const auto& target) -> UiResult<Value> {
+        [&](const auto& target) -> UiResult<void> {
             using Target = std::decay_t<decltype(target)>;
             if constexpr (std::is_same_v<Target, FloatTarget>) {
                 auto number = NumberIn(value, target.range, source, pointer);
                 if (!number) return Base::Err(std::move(number).error());
-                return Value{number.value()};
+                target.at(out) = number.value();
+                return {};
             } else if constexpr (std::is_same_v<Target, RectTarget>) {
                 auto items = value.AsArray();
                 if (!items || items.value().Size() != 4) {
@@ -129,13 +129,15 @@ constexpr auto kFields = std::to_array<Field>({
                     if (!part) return Base::Err(std::move(part).error());
                     parts[index++] = part.value();
                 }
-                return Value{Math::Rect{parts[0], parts[1], parts[2], parts[3]}};
+                target.at(out) = Math::Rect{parts[0], parts[1], parts[2], parts[3]};
+                return {};
             } else if constexpr (std::is_same_v<Target, ColorTarget>) {
                 auto text = value.AsString();
                 if (!text) return Base::Err(Failure(UiFailureCode::ValidationFailed, "must be a colour string", source, pointer));
                 auto color = DecodeSrgbHexColor(text.value(), source, pointer);
                 if (!color) return Base::Err(std::move(color).error());
-                return Value{color.value()};
+                target.at(out) = color.value();
+                return {};
             } else {
                 auto text = value.AsString();
                 if (!text) return Base::Err(Failure(UiFailureCode::ValidationFailed, "must be a string", source, pointer));
@@ -148,28 +150,16 @@ constexpr auto kFields = std::to_array<Field>({
                     return Base::Err(Failure(UiFailureCode::ValidationFailed, "must not hold a control character",
                                              source, pointer));
                 }
-                return Value{std::string(text.value())};
+                target.at(out) = std::string(text.value());
+                return {};
             }
         },
         field.target);
 }
 
-// value put in its field's place in out.
-void Put(const Field& field, const UiAppearancePatch::Value& value, UiAppearance& out) {
-    std::visit(
-        [&](const auto& target) {
-            using Target = std::decay_t<decltype(target)>;
-            if constexpr (std::is_same_v<Target, FloatTarget>) {
-                target.at(out) = std::get<float>(value);
-            } else if constexpr (std::is_same_v<Target, RectTarget>) {
-                target.at(out) = std::get<Math::Rect>(value);
-            } else if constexpr (std::is_same_v<Target, ColorTarget>) {
-                target.at(out) = std::get<UiColor>(value);
-            } else {
-                target.at(out) = std::get<std::string>(value);
-            }
-        },
-        field.target);
+// The field's value in from put in its place in out.
+void Copy(const Field& field, UiAppearance& from, UiAppearance& out) {
+    std::visit([&](const auto& target) { target.at(out) = target.at(from); }, field.target);
 }
 
 } // namespace
@@ -209,9 +199,9 @@ UiResult<UiAppearancePatch> ParseUiAppearance(const std::string_view json, const
             const std::string pointer = Pointer(member.key, entry.key);
             const std::optional<std::size_t> index = FindField(member.key, entry.key);
             if (!index) return Base::Err(Failure(UiFailureCode::ValidationFailed, "unknown member", source, pointer));
-            auto value = ReadValue(kFields[*index], entry.value, source, pointer);
-            if (!value) return Base::Err(std::move(value).error());
-            patch.entries_.push_back({*index, std::move(value).value()});
+            auto read = ReadInto(kFields[*index], entry.value, source, pointer, patch.values_);
+            if (!read) return Base::Err(std::move(read).error());
+            patch.written_.push_back(*index);
         }
     }
     return patch;
@@ -219,13 +209,14 @@ UiResult<UiAppearancePatch> ParseUiAppearance(const std::string_view json, const
 
 UiAppearance ApplyUiAppearance(const UiAppearance& base, const UiAppearancePatch& patch) {
     UiAppearance out = base;
-    for (const UiAppearancePatch::Entry& entry : patch.entries_) Put(kFields[entry.field], entry.value, out);
+    UiAppearance from = patch.values_;
+    for (const std::size_t field : patch.written_) Copy(kFields[field], from, out);
     return out;
 }
 
 UiResult<UiAppearance> CompleteUiAppearance(const UiAppearancePatch& patch) {
     std::array<bool, kFields.size()> written{};
-    for (const UiAppearancePatch::Entry& entry : patch.entries_) written[entry.field] = true;
+    for (const std::size_t field : patch.written_) written[field] = true;
     for (std::size_t index = 0; index < kFields.size(); ++index) {
         if (!written[index]) {
             return Base::Err(Failure(UiFailureCode::ValidationFailed, "missing", patch.source_,

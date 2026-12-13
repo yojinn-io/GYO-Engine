@@ -287,12 +287,13 @@ void WriteTextVisual(Json::Writer& writer, const UiElement& element) {
 }
 
 void WriteBackgroundIfWritten(Json::Writer& writer, const UiButtonColors& colors) {
-    if (colors.normal.empty() && colors.focused.empty() && colors.pressed.empty()) return;
+    if (colors.normal.empty() && colors.focused.empty() && colors.pressed.empty() && colors.hovered.empty()) return;
     writer.Key("background");
     writer.BeginObject();
     WriteNameIfWritten(writer, "normal", colors.normal);
     WriteNameIfWritten(writer, "focused", colors.focused);
     WriteNameIfWritten(writer, "pressed", colors.pressed);
+    WriteNameIfWritten(writer, "hovered", colors.hovered);
     writer.EndObject();
 }
 
@@ -345,6 +346,10 @@ void WriteElement(Json::Writer& writer, const UiElement& element) {
     case UiElementType::Button:
         WriteTextVisual(writer, element);
         WriteActionAndBackground(writer, element);
+        if (element.activateOn) {
+            writer.Key("activate_on");
+            writer.String(UiActivateOnName(*element.activateOn));
+        }
         break;
     case UiElementType::HorizontalSlider:
         WriteTextVisual(writer, element);
@@ -525,6 +530,10 @@ void WriteDocument(Json::Writer& writer, const UiDocument& document) {
         }
         writer.Key("focus_order");
         WriteStrings(writer, canvas.focusOrder);
+        if (canvas.hoverMovesFocus) {
+            writer.Key("hover_moves_focus");
+            writer.Bool(*canvas.hoverMovesFocus);
+        }
         writer.Key("children");
         WriteElements(writer, canvas.children);
         writer.EndObject();

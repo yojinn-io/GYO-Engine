@@ -94,6 +94,9 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Targets.cpp
     src/world/GameSystems.cpp
     src/world/GroundItems.cpp
+    src/world/ItemPlans.cpp
+    src/world/ItemTree.cpp
+    src/world/MoveItems.cpp
     src/world/Search.cpp
     src/world/ItemRequests.cpp
     src/world/SceneKinds.cpp

@@ -294,6 +294,15 @@ struct ActiveItem final {
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
 };
 
+// A player picked a weapon up at this step (a decision message: written by the authority's MoveItems, in ascending
+// actor order). SwitchWeapons, the one writer of a change of weapons, reads it the next step: an empty-handed player
+// whose own slot then holds that weapon begins to take it out, as of the step it was picked up.
+struct WeaponTaken final {
+    K::EntityId actor = 0;
+    K::EntityId item = 0;
+    std::uint64_t tick = 0;
+};
+
 void HashValue(K::Hasher& h, const Item& v);
 void HashValue(K::Hasher& h, const Magazine& v);
 void HashValue(K::Hasher& h, const WeaponTiming& v);

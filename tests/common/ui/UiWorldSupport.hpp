@@ -3,7 +3,9 @@
 // A gyo.ui document laid out, drawn and updated the way a Product shows it (docs/architecture/target/v2/
 // ui-node-entities-declaration.zh-Hant.md, section 8.2 (a)): a Game World with world_ui, the document's canvas on a
 // root, a 2D camera on a target of the viewport's size, the bindings in the root's UiBindings, the frame's UiInput
-// written by the test (world_ui's default mapping off). Each call runs one frame and reads what world_ui left: the
+// written by the test (world_ui's default mapping off), and the mouse's PointerInput too (picking's default mapping
+// off; Press, Release and Move queue them for the next frame, Click runs two). Each call runs one frame and reads what
+// world_ui left: the
 // actions it sent, the draw list from the root's state, the focus and the edit from the root's state and the element
 // entities, the layout from their UiComputedNode (what the layout System wrote), or from the same-frame query a
 // System of the test asks in Update.
@@ -11,6 +13,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,10 +27,13 @@
 #include "engine/input/InputModule.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/picking/PickingState.hpp"
+#include "engine/picking/Pointer.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/transform/TransformModule.hpp"
 #include "engine/asset/AssetStore.hpp"
 #include "engine/ui/UiAppearanceLoader.hpp"
+#include "engine/ui/UiPointerDefaults.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/window/WindowModule.hpp"
 #include "engine/world_asset/WorldAssetModule.hpp"
@@ -38,12 +44,14 @@
 
 namespace GYO::Test::UiSupport {
 
+namespace Picking = GYO::Engine::Picking;
+
 // The test's own entities take small ids (put by the test as a host puts them); the allotter, which gives world_ui its
 // element entities, takes ids above them (as a Product keeps its fixed ids out of its range).
 [[nodiscard]] inline Engine::EntityIds::EntityIdsOptions TestEntityIds() { return {1'000'000, 0xFFFF'FFFFULL}; }
 
-// An author's appearance file for the World: UiOptions::appearance, and the content it is in (ui's
-// UiAppearanceLoader registered).
+// An author's file for the World and the content it is in: the appearance (UiOptions::appearance, ui's
+// UiAppearanceLoader registered) or the pointer defaults (UiOptions::pointerDefaults, UiPointerDefaultsLoader).
 struct UiWorldAppearance final {
     std::string asset;
     Engine::WorldAsset::AssetOptions content;
@@ -56,15 +64,18 @@ public:
         : UiWorld(Parse(json), canvas, viewport, std::move(text)) {}
 
     // appearance: an author's appearance file (UiOptions::appearance); oneStage: input in composition's stage (Main /
-    // PostUpdate) too.
+    // PostUpdate) too; pointerDefaults: an author's ui_pointer file (UiOptions::pointerDefaults; its content replaces
+    // appearance's when both are given).
     UiWorld(std::shared_ptr<const Ui::UiDocument> document, std::string_view canvas, Ui::UiViewport viewport,
-            Ui::UiText text, const UiWorldAppearance* appearance = nullptr, const bool oneStage = false)
-        : product_(Make(appearance, oneStage)) {
+            Ui::UiText text, const UiWorldAppearance* appearance = nullptr, const bool oneStage = false,
+            const UiWorldAppearance* pointerDefaults = nullptr)
+        : product_(Make(appearance, oneStage, pointerDefaults)) {
         Kernel::World& world = World();
         world.SetResource(std::move(text));
         world.SetResource(LayoutAsk{});
         world.SetResource(ShowAsk{});
         world.SetResource(ActionLog{});
+        world.SetResource(PointerQueue{});
         Resize(viewport);
         Camera(world);
         Ui::UiRoot root;
@@ -148,9 +159,56 @@ public:
         return Ui::UiFrame{state.drawList, state.editArea, state.skipped};
     }
 
-    // The id of the focused element, of the slider the pointer holds, of the text field being edited; empty: none.
+    // The mouse at (x, y) (logical pixels of the window, the viewport's here) in the next frame: its button pressed,
+    // released, or a move there.
+    void Press(const float x, const float y) { Queue(Picking::PointerInput::Action::Press, x, y); }
+    void Release(const float x, const float y) { Queue(Picking::PointerInput::Action::Release, x, y); }
+    void Move(const float x, const float y) { Queue(Picking::PointerInput::Action::Move, x, y); }
+
+    // A click at (x, y) with bindings: pressed in one frame, released in the next (picking's release and click go to
+    // the hover of the frame before, as Bevy's); the actions of both frames in order, or the root's failure.
+    [[nodiscard]] Ui::UiResult<std::vector<Ui::UiAction>> Click(const float x, const float y,
+                                                                const Ui::UiBindingTable& bindings) {
+        Press(x, y);
+        auto pressed = Update({}, bindings);
+        if (!pressed) return pressed;
+        Release(x, y);
+        auto released = Update({}, bindings);
+        if (!released) return released;
+        std::vector<Ui::UiAction> both = std::move(pressed).value();
+        for (Ui::UiAction& action : released.value()) both.push_back(std::move(action));
+        return both;
+    }
+    // The mouse leaves the window in the next frame.
+    void Leave() { Queue(Picking::PointerInput::Action::Leave, last_.x, last_.y); }
+    // The mouse's drags cancelled in the next frame where it is (picking's default mapping does this on Escape).
+    void CancelDrag() { Queue(Picking::PointerInput::Action::CancelDrag, last_.x, last_.y); }
+
+    // The id of the focused element, of the slider the mouse holds (picking hovers it alone while it holds it), of the
+    // text field being edited; empty: none.
     [[nodiscard]] std::string Focused() { return IdOf(State().focused); }
-    [[nodiscard]] std::string Captured() { return IdOf(State().captured); }
+    [[nodiscard]] bool FocusVisible() { return State().focusVisible; }
+    // The elements picking's hover holds for the mouse after the last frame, the one on top first.
+    [[nodiscard]] std::vector<std::string> Hovered() {
+        const auto* picking = World().Resource<Picking::PickingState>();
+        REQUIRE(picking != nullptr);
+        std::vector<std::string> ids;
+        for (const Picking::Hover& hover : picking->Hovered(kMouse)) {
+            if (const Ui::UiNode* node = World().Get<Ui::UiNode>(hover.entity)) ids.push_back(node->element->id);
+        }
+        return ids;
+    }
+    // The slider the mouse holds: pressed, and the one element it hovers (whether picking captured it is told by the
+    // hover staying on it off its box).
+    [[nodiscard]] std::string HeldSlider() {
+        const auto* picking = World().Resource<Picking::PickingState>();
+        REQUIRE(picking != nullptr);
+        const auto hovered = picking->Hovered(kMouse);
+        if (hovered.size() != 1 || !picking->IsPressed(hovered.front().entity)) return {};
+        const Ui::UiNode* node = World().Get<Ui::UiNode>(hovered.front().entity);
+        if (node == nullptr || node->element->type != Ui::UiElementType::HorizontalSlider) return {};
+        return node->element->id;
+    }
     [[nodiscard]] std::string Editing() {
         const std::optional<Kernel::EntityId> focused = State().focused;
         return focused && World().Get<Ui::UiEditing>(*focused) != nullptr ? IdOf(focused) : std::string();
@@ -199,8 +257,35 @@ public:
     // The root's entity (the actions' UiAction::root).
     static constexpr Kernel::EntityId kRoot = 2;
 
+    static constexpr Picking::PointerId kMouse{Picking::PointerId::Kind::Mouse, 0};
+
 private:
     static constexpr Kernel::EntityId kCamera = 1;
+
+    // The mouse's input the test queued for the next frame (an author's writer in picking's PickingInputSet).
+    struct PointerQueue final {
+        static constexpr bool kInSummary = false;
+        std::vector<Picking::PointerInput> inputs;
+    };
+
+    static Kernel::SystemResult WritePointers(Kernel::ResMut<PointerQueue> queue,
+                                              Kernel::MessageWriter<Picking::PointerInput> out) {
+        for (Picking::PointerInput& input : queue->inputs) out.Send(std::move(input));
+        queue->inputs.clear();
+        return {};
+    }
+
+    void Queue(const Picking::PointerInput::Action action, const float x, const float y) {
+        Picking::PointerInput input;
+        input.pointer = kMouse;
+        input.location = Picking::PointerLocation{Engine::Camera::CameraTarget{0}, Engine::Math::Vec2{x, y}};
+        input.action = action;
+        input.time = Engine::Time::TimePoint{} + std::chrono::milliseconds(++time_);
+        // A Move says how far it went (picking drags on a Move further than its threshold).
+        if (action == Picking::PointerInput::Action::Move) input.delta = Engine::Math::Vec2{x - last_.x, y - last_.y};
+        last_ = Engine::Math::Vec2{x, y};
+        World().ResourceMut<PointerQueue>()->inputs.push_back(input);
+    }
 
     [[nodiscard]] std::string IdOf(const std::optional<Kernel::EntityId> node) {
         if (!node) return {};
@@ -302,7 +387,8 @@ private:
         units.modules.push_back({std::move(name), std::make_unique<M>()});
     }
 
-    static std::unique_ptr<Engine::Orchestration::Product> Make(const UiWorldAppearance* appearance, const bool oneStage) {
+    static std::unique_ptr<Engine::Orchestration::Product> Make(const UiWorldAppearance* appearance, const bool oneStage,
+                                                                const UiWorldAppearance* pointerDefaults) {
         namespace O = Engine::Orchestration;
         O::RegisteredUnits units;
         O::RegisterRow ui;
@@ -333,11 +419,28 @@ private:
             uiOptions.appearance = appearance->asset;
             description.options.Set(appearance->content);
         }
+        if (pointerDefaults != nullptr) {
+            uiOptions.pointerDefaults = pointerDefaults->asset;
+            description.options.Set(pointerDefaults->content);
+        }
         game.options.Set(std::move(uiOptions));
+        // The test writes the mouse's PointerInput.
+        Engine::WorldPicking::PickingOptions pickingOptions;
+        pickingOptions.defaultInputMapping = false;
+        game.options.Set(std::move(pickingOptions));
         game.build = [](O::WorldSetup& setup) {
             setup.Registrar().Resource<LayoutAsk>({.name = "TestLayoutAsk"});
             setup.Registrar().Resource<ShowAsk>({.name = "TestShowAsk"});
             setup.Registrar().Resource<ActionLog>({.name = "TestActionLog"});
+            setup.Registrar().Resource<PointerQueue>({.name = "TestPointerQueue"});
+            Kernel::SystemOptions pointers;
+            pointers.name = "TestWritePointers";
+            Kernel::Mount pointerMount;
+            pointerMount.schedule = std::string(O::DefaultSchedules::frame);
+            pointerMount.stage = std::string(O::DefaultSchedules::preUpdate);
+            pointerMount.sets.push_back(Engine::WorldPicking::PickingInputSet{});
+            pointers.mounts.push_back(std::move(pointerMount));
+            setup.Registrar().AddSystem<&WritePointers>(std::move(pointers));
             Kernel::SystemOptions options;
             options.name = "TestAskLayout";
             Kernel::Mount mount;
@@ -353,15 +456,18 @@ private:
         description.worlds.push_back(std::move(game));
         auto built = O::Product::Build(std::move(description), std::move(units));
         REQUIRE_MESSAGE(static_cast<bool>(built), (built ? std::string() : built.error().detail));
-        if (appearance != nullptr) {
+        if (appearance != nullptr || pointerDefaults != nullptr) {
             const auto* registry = std::as_const((*built)->Buffer()).Find<Engine::Asset::AssetLoaderRegistry>();
             REQUIRE(registry != nullptr);
-            REQUIRE(static_cast<bool>(registry->Register<Ui::UiAppearanceLoader>()));
+            if (appearance != nullptr) REQUIRE(static_cast<bool>(registry->Register<Ui::UiAppearanceLoader>()));
+            if (pointerDefaults != nullptr) REQUIRE(static_cast<bool>(registry->Register<Ui::UiPointerDefaultsLoader>()));
         }
         return std::move(*built);
     }
 
     std::unique_ptr<Engine::Orchestration::Product> product_;
+    Engine::Math::Vec2 last_{};
+    std::int64_t time_ = 0;
 };
 
 } // namespace GYO::Test::UiSupport

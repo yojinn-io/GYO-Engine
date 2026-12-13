@@ -1,14 +1,15 @@
 # Tests of world_asset (declaration docs/architecture/target/v2/asset-declaration.zh-Hant.md, section 10; step 3
 # of section 9): the scenario test (scenario.*), what a World sees of the store (view.*), the hash functions in
 # World::Summary (summary.*), watching the content and the World side of reloads (watch.*, render-pipeline declaration
-# 20), and the compile-failure samples of the public contract (AS-10 (a), AS-11), built at
-# configure time. The executors and test loaders are the store's (tests/common/asset/StoreSupport.hpp).
+# 20), a value read from the engine's file and the author's over it (overlay.*, picking P4 step 0), and the
+# compile-failure samples of the public contract (AS-10 (a), AS-11), built at configure time. The executors and test loaders are the store's (tests/common/asset/StoreSupport.hpp).
 add_executable(gyo_world_asset_tests
     TestMain.cpp
     ScenarioTests.cpp
     ViewTests.cpp
     SummaryTests.cpp
     WatchTests.cpp
+    AuthorOverlayTests.cpp
 )
 find_package(Threads REQUIRED)
 target_link_libraries(gyo_world_asset_tests PRIVATE GYO::WorldAsset gyo_test_support doctest::doctest Threads::Threads)
@@ -21,7 +22,7 @@ if(MSVC)
 else()
     target_compile_options(gyo_world_asset_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
-foreach(group IN ITEMS scenario view summary watch)
+foreach(group IN ITEMS scenario view summary watch overlay)
     add_test(NAME world_asset.${group} COMMAND gyo_world_asset_tests "--test-case=${group}:*")
     set_tests_properties(world_asset.${group} PROPERTIES LABELS "cpu" TIMEOUT 60
         FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
