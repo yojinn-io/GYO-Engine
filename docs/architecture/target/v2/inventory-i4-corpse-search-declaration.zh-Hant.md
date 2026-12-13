@@ -10,6 +10,8 @@
 
 修訂 2（2026-12-12）：照主會話通知改寫。(1) 先後已定 #483 → #503 → 本卡（HANDOFF `-1212-503-q2-a`）：本卡的測試直接用 #503 改好的 `PlayedMatch`（玩家的 12 個 component 從 `world/Player.hpp` 一處來），不補 component；寫到 `CorpseMatch` 的第 3.2、7.1、9、11.2、11.3 節照這個改。#503 合併後 `CorpseMatch` 已有 `Searching`／`Revealed`，所以 `CorpseTests.cpp` 加一條從死亡走到翻找的案例（B1 +0.5 h，合計 12 h，停 18 h）。(2) 主會話已為 #483 開「任務卡」Kernel SystemParam 打包（HANDOFF `-1212-483-b5-a-and-systemparam-card`），涵蓋本卡 Q1 A 要的：Q1 A 改成「等那張卡合併」，第 11.4 節的 T1 撤掉。#483 B5 選 A 後 `MoveItems` 正好 16 個參數，Q1 仍成立。讀的現況：gyo2 `8213e114c`；#503 分支 `claude/gyo2-player-bundle`（只有宣告）。
 
+修訂 3（2026-12-13）：**動工前核准**（使用者「照建議」，HANDOFF `v8-arch-gyo2-1213-approve-504-start`；對象是修訂 2 `53d9890bc`）。(1) **Q1＝A**：等 Kernel SystemParam 卡；#506 已在 12-13 合併（`d2580329e`），條件已滿足，B1 不必再等。(2) **和 I4-ui #474 的先後**：#474 已在 12-13 動工，實際順序是 #474 先、本卡後，不照原本推薦的「本卡先」。本卡 merge gyo2 時 #474 已合，就照它改（`CorpseSlots` 用它的函式與名字）；還沒合，兩邊各自做，最後合的一方解衝突。(3) **開始時點**：B0 在 #503 合併、主會話通知之後開始；在那之前不動程式。第 0、8、9、11.1、11.3、12 節照這三點改。
+
 ---
 
 ## 0. 結論先講
@@ -22,7 +24,7 @@
 4. **提示**：焦點是屍體時，自己沒在搜它寫 `prompt.search`「[E] 調べる」；正在搜它寫 `prompt.searching`「調べている」。`prompt.searching` 由本批加進 `UiLine`、`UiLines.cpp` 的表與 `ui/lines.json`（焦點卡第 3.8 節）。資訊行本批不寫（第 4.5 節）。
 5. **可見性不改**：`ShowPlayers` 已經把屍體當成「最外層 holder 不是玩家」，只給 `Revealed` 有它的連線（`PvpWorld.cpp:1553-1597`，I4-death 修訂 9）。
 6. **wire 與 protocol hash 不變**：不加複製的 component，`Corpse` 的形狀與複製不改，不加規則種類，`rulesDigest` 不變。所以是下段。World 的 summary digest 從第一次留下屍體那一步起會不同（屍體多了推導出來的 component），第 6 節寫比對法。
-7. **要你決定的一題（Q1，第 11 節）**：`MoveItems` 要讀 `Corpse`，但 #483 之後它已經是 16 個參數（Kernel 上限，`SystemTraits.hpp:296`）。推薦 **A：等已開的「任務卡」Kernel SystemParam 打包合併**（使用者 2026-12-12 為 #483 開，照 Bevy 三種），本卡不必另開卡；B1 等它，B0 不必等。
+7. **Q1（第 11 節，已定＝A，`-1213-approve-504-start`）**：`MoveItems` 要讀 `Corpse`，但 #483 之後它已經是 16 個參數（Kernel 上限，`SystemTraits.hpp:296`）。推薦 **A：等已開的「任務卡」Kernel SystemParam 打包合併**（使用者 2026-12-12 為 #483 開，照 Bevy 三種），本卡不必另開卡；B1 等它，B0 不必等。
 8. **〈後續小事〉**（第 10 節）：第 166 行做（開工先縮 `cases`）；第 172 行做（屍體的 Client 可見性測試順便補）；第 216 行不做、不擋路；第 244 行已由 #473 做完，建議主會話結掉，只剩屍體的資訊行（列在第 11.4 節的待開卡清單）。
 
 下段：遊戲層功能，wire／protocol hash 與屍體的複製形狀都不變。Q1 選 A 時，Kernel 那一件是已開的另一張上段卡，不在本卡。模型／檔位：實作 Opus／high、設計審查 Opus／high、純淨 Code Review **Opus／high**（普通功能，照 2026-12-09 試行的分法，不用 Fable；實作者也是 Opus，同模型寫進報告）。估時 **12 h**（停止門檻 18 h）。
@@ -207,7 +209,7 @@
 | B3 | 第 6、7.2 節；設計審查（Opus／high，子 Agent，只給 diff 與本份）；純淨 Code Review（Opus／high，`pure-code-reviewer`，只給 git 範圍）；dev_log `2026_12_12_gyo2_inventory_i4_corpse_search`；L1 三平台（自己 dispatch、`gh run watch <id> --exit-status --interval 60`、同時只開一個）；合併前核准頁 | Opus／high | 4 h |
 | | 合計 | | 12 h |
 
-Q1 選 A 時，Kernel SystemParam 卡（已開）另計，不在這 12 h 裡；本卡 B0 照順序在 #503 之後做，B1 等 Kernel 卡合併。選 B 時，讓出參數的改動另計（第 11.1 節）。
+Q1＝A（修訂 3）：Kernel SystemParam 卡 #506 已在 12-13 合併，不在這 12 h 裡；本卡 B0 在 #503 合併、主會話通知之後開始，B1 接著做，不必再等。
 
 ### 8.1 每批的設計審查
 
@@ -230,7 +232,7 @@ B2 之後一次（批次表〈每批的設計審查〉）：只給程式與本�
 | 卡 | 碰到的 | 怎麼辦 |
 |---|---|---|
 | #483 重構卡（local_cc1f257c，分支 `claude/gyo2-item-funnel-refactor-28935b`） | `MoveItems.cpp`（`SearchedTree`、`PickUp`、參數表）、`Search.{hpp,cpp}`（`SearchOrderOf(rules, ItemTree)`、`OrderOf`）、`ItemTree`；B5 預定把 `Revealed` 改成具名 struct（`-1212-483-revealed-named`）。**`MoveItems` 在 B4 後已經 16 個參數，B5 選 A 後仍正好 16 個**（Q1） | 本卡實作等它合併；B0 merge gyo2，照它的 `ItemTree::Of(…, own, depth)` 寫 4.1 的 `SearchedSlots`。Q1 選 B 時讓出參數的事見第 11.1 節 |
-| I4-ui #474（local_83d2c4ed） | (1) 第 168 行 (2)「屍體的格清單照 `Corpse::character`」：本卡的 `CorpseSlots` 就是這個函式；(2) `Search.cpp` 的 `RegisterSearch`（Q4 A：拿掉 `Revealed` 的複製與 codec）；(3) `ui/lines.json`、`UiLines.{hpp,cpp}`（它加 `refusal.item.*`、`item.left`、`slot.*`；本卡加 `prompt.searching`）；(4) `ClientWorld.cpp`（`ShowHud` 加「背包開著不顯示焦點卡」） | (1) 誰先合誰定義：本卡先合 → I4-ui 直接用 `CorpseSlots`；I4-ui 先合 → 本卡改用它的函式（名字照它）。(2)～(4) 只是文字上的合併，後合的一方 merge gyo2 照對方的寫法改。**兩卡的先後請在核准時定**（#474 和 #503 不排先後，HANDOFF `-1212-503-q2-a`；本卡和 #474 的先後仍待定。推薦本卡先：本卡小、只差 `CorpseSlots` 一個函式，I4-ui 的屍體案例需要「屍體搜得到」才測得了） |
+| I4-ui #474（local_83d2c4ed） | (1) 第 168 行 (2)「屍體的格清單照 `Corpse::character`」：本卡的 `CorpseSlots` 就是這個函式；(2) `Search.cpp` 的 `RegisterSearch`（Q4 A：拿掉 `Revealed` 的複製與 codec）；(3) `ui/lines.json`、`UiLines.{hpp,cpp}`（它加 `refusal.item.*`、`item.left`、`slot.*`；本卡加 `prompt.searching`）；(4) `ClientWorld.cpp`（`ShowHud` 加「背包開著不顯示焦點卡」） | (1) 誰先合誰定義：本卡先合 → I4-ui 直接用 `CorpseSlots`；I4-ui 先合 → 本卡改用它的函式（名字照它）。(2)～(4) 只是文字上的合併，後合的一方 merge gyo2 照對方的寫法改。**先後（修訂 3，`-1213-approve-504-start`）：#474 先、本卡後**（#474 已在 12-13 動工；原本推薦本卡先）。本卡 merge gyo2 時 #474 已合 → 照它改，`CorpseSlots` 用它的函式與名字；還沒合 → 兩邊各自做，最後合的一方解衝突 |
 | #503 player bundle 卡（local_49c46cc6，分支 `claude/gyo2-player-bundle`，目前只有宣告） | 玩家 component 的生成（`PvpWorld.cpp:1169`、`:1637` 兩處）與新的 `world/Player.hpp`；`CorpseMatch` 改成 `PlayedMatch` 的子類；`LoneMatch`、`InventoryTests` 的 `ItemMatch` 也改用 `PlayedMatch` | **先後已定 #483 → #503 → 本卡**（HANDOFF `-1212-503-q2-a`）。本卡 B0 在 #503 合併後 merge gyo2；測試直接用它改好的 `PlayedMatch`（12 個 component，含 `Searching`、`Revealed`），不自己補 component。本卡不改玩家的生成與 fixture 本身，只在 `CorpseTests.cpp` 加一條案例（第 7.1 節） |
 | 焦點卡 #473（已合併） | `WriteCard`、焦點卡的註冊在 `InteractionView`（〈後續小事〉第 163 行 (2) 的整理候選） | 本卡只呼叫 `WriteCard`，不搬它 |
 
@@ -255,7 +257,7 @@ B2 之後一次（批次表〈每批的設計審查〉）：只給程式與本�
 
 ## 11. 決策點
 
-### 11.1 要使用者決定的
+### 11.1 要使用者決定的（修訂 3：Q1＝A，已核准）
 
 | # | 問題 | 選項 | 推薦與理由 |
 |---|---|---|---|
@@ -275,7 +277,7 @@ B2 之後一次（批次表〈每批的設計審查〉）：只給程式與本�
 ### 11.3 要轉給其他卡的（主會話轉）
 
 - **#483**：Q1 的結果。選 A 時不必它做事：它的待開卡已有「Kernel SystemParam 卡合併後整理簽名」，本卡在 Kernel 卡之後才加 `Corpse`，照整理後的寫法。選 B 時，告訴它本卡讓出了哪個參數。
-- **Kernel SystemParam 卡**：選 A 時，告訴它本卡 B1 等它合併（`MoveItems` 要第 17 個參數）。
+- **Kernel SystemParam 卡**：#506 已合併，不必轉。本卡 B1 照它的打包寫法給 `MoveItems` 加 `Corpse`。
 - **I4-ui**：`CorpseSlots` 由誰定義（第 9 節，看先後）；本卡加 `UiLine::Searching`，它加的 line 照同一張表接上。
 - **#503**：本卡在它之後合併，用它的 `PlayedMatch`；不改玩家的生成與 fixture 本身。
 
@@ -296,6 +298,6 @@ B2 之後一次（批次表〈每批的設計審查〉）：只給程式與本�
 ## 12. 沒查到、未確認的
 
 - 死亡動畫最後一個姿勢的骨盆偏多遠：沒讀，實作第 1 步讀（4.3）。
-- Kernel SystemParam 卡什麼時候合併：沒讀那張卡的宣告，本份不估；Q1 A 時本卡 B1 的開工看它。
+- #506（Kernel SystemParam 打包）合併後的寫法：還沒讀程式，B0 merge gyo2 時讀；和 #483 待開卡「整理 `MoveItems` 簽名」誰先動 `MoveItems`，看那時的 gyo2。
 - #483 B5 之後 `MoveItems` 的參數數量：照 HANDOFF `-1212-483-b5-a-and-systemparam-card` 是正好 16 個，#483 分支上的程式沒再讀。
 - 塔科夫屍體翻找的細節：憑記憶，未確認。
