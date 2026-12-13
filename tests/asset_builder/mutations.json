@@ -775,6 +775,45 @@
    "target": "gyo_asset_builder_tests",
    "cases": "AB-case: build refuses to write an output*",
    "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-bake-report-unread",
+   "what": "bake looks only at the build's exit, not at the report",
+   "guards": [
+    "asset-builder-bake-declaration 6"
+   ],
+   "file": "tools/asset_builder/src/Bake.cpp",
+   "find": "        report.entries = std::move(*entries);\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "[[]ab-bake[]] bake runs*",
+   "expect": "REQUIRE\\( baked->entries\\.size\\(\\) == 5 \\)"
+  },
+  {
+   "id": "tools-ab-bake-failure-taken",
+   "what": "bake takes a report that says the assembly failed as a success",
+   "guards": [
+    "asset-builder-bake-declaration 6"
+   ],
+   "file": "tools/asset_builder/src/Bake.cpp",
+   "find": "    if (!*flag) {",
+   "replace": "    if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "[[]ab-bake-failed[]]*",
+   "expect": "CHECK\\( error\\.detail =="
+  },
+  {
+   "id": "tools-ab-bake-stale-report",
+   "what": "bake leaves an earlier run's report in place",
+   "guards": [
+    "asset-builder-bake-declaration 6"
+   ],
+   "file": "tools/asset_builder/src/Bake.cpp",
+   "find": "    if (auto removed = detail::RemoveIfPresent(reportPath); !removed) return Base::Err(std::move(removed).error());\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "[[]ab-bake-no-report[]]*",
+   "expect": "CHECK_FALSE\\( std::filesystem::exists\\(fixture\\.report\\) \\)"
   }
  ]
 }

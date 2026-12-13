@@ -227,3 +227,18 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
   - 本機全量 `cmake --preset test`、`ctest --preset test -L "cpu|shader"`：328／328，建置 0 個警告（`case-voxel/ctest.log`、`build.log`）。第一次全量跑到一半時，我在同一個建置目錄重建了修正後的測試，那一次停掉作廢，修正後重跑。
   - L1 第二次（[run 49078623632](https://github.com/yojinn-io/GYO-Engine/actions/runs/49078623632)）三平台全過；第一次（49077397448，`2c23b4d6e`）被新的 dispatch 取消。Windows 的 `tests.xml`：`gyo_os_tests` 92 案例、`gyo_asset_builder_tests` 65 案例、`gyo_voxel_map_editor_tests` 105 案例全過；Windows 卷不分大小寫，所以 `CaseMismatch` 那幾個案例在那裡實際比到。
   - Linux 相關突變（D184，`plan --scope changed-files`，`9e4e36e96..4438bfa21`，主會話排主機；包裝程式 `limited_container_run_8x16.py`，3 段各 2 CPU／4 GiB、`--network none`）：選出 102 條，Linux 上跑 60 條，`collect` 判 **VALID**，**60／60 killed**（os 27、asset_builder 23、voxel_map_editor 10），survived、wrong_failure、stale 都是 0；42 條是 darwin／Windows 專屬而 skipped（darwin 的在本機跑過）。跑完 `clean`，以 label 確認容器與 volume 都沒有殘留；主機上別的容器沒有碰（`case-voxel/linux/`）。
+
+## AB-bake（2026-12-13～14）
+
+子宣告 `docs/architecture/target/v2/asset-builder-bake-declaration.zh-Hant.md`（#515）。Q-BK-1＝A（使用者「照建議」，HANDOFF `v8-arch-gyo2-1213-ab-bake-qbk1-a`）、Q-BK-2＝A（主會話判）、動工前核准（使用者「照建議」，HANDOFF `v8-arch-gyo2-1213-approve-ab-bake-start`，範圍＝`a87570021`）。
+
+### 做了什麼
+
+- **S1 OS 層 `Process::Run`**：POSIX `posix_spawnp`，stdout 與 stderr 以 `adddup2` 接到同一條 pipe、stdin 開 `/dev/null`，讀到 EOF 再 `waitpid`。pipe 兩端 close-on-exec：Linux `pipe2(O_CLOEXEC)`，macOS 沒有 `pipe2`，`pipe` 後再設 `FD_CLOEXEC`（步驟放在 `Platform::OpenPipe`）。Windows 照 SDL3 `join_arguments` 的規則組命令列（含 `.bat`／`.cmd` 的 `^` 跳脫），`CreatePipe`、`NUL` 當 stdin。命令先由 `Detail::CheckCommand`（`common/Paths`）查：空命令、NUL → `InvalidPath`，非 UTF-8 → `InvalidEncoding`。`output` 擲出例外時先關讀端、再收子程序，不留殭屍。
+  - **宣告外多做的一點**：Windows 用 `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`，只讓 pipe 與 `NUL` 兩個 handle 給子程序。SDL3 沒這樣做（`bInheritHandles=TRUE`，其他執行緒當下持有的可繼承 handle 也會漏給子程序）；這是 Raymond Chen 寫過的成熟做法，代價是十幾行。介面不變。
+  - 測試用小程式 `gyo_os_run_probe`（`tests/common/os/RunProbe.cpp`）。`big` 在背景執行緒寫，20 秒內沒寫完就以 9 結束：「先等再讀」的錯在測試裡變成明確的失敗，不會卡到逾時（突變執行器把逾時算作沒抓到）。
+- **S2 建置層**：`Processed.cached`；`assemble_runtime.py --report`（開頭先刪、成功失敗都寫，寫不出報告回 1）；`gyo_finalize_content` 為有內容的產品寫 `bake.json`，只有產品自己的內容目標帶 `--report`（stage 與 `install` 不帶）。多設定的產生器加 `--config <第一個設定>`。
+- **S3 AssetBuilder `asset.bake`**：`Bake.hpp`／`Bake.cpp`，`ErrorCode::NotConfigured`（CLI 3）、`BakeFailed`（CLI 5），`FileAccess::RemoveIfPresent`。
+  - **宣告沒寫到、實作時補的**：`bake` 在跑命令前先刪 `report.json`。只靠組裝開頭刪不夠：處理器本身編不過時 cmake 沒跑到組裝，上一次的報告留著，會被當成這一次的。
+  - **`product` 暫時必填**：宣告寫「只有一個產品時可省略」，但 Engine 沒有列目錄的公開函式；照 `tools-use-engine-base` 不在工具自寫。已問主會話（A：OS 層加 `ListDirectory`，推薦；B：必填；C：建置層多寫一份產品清單），等決定。
+- **文件**：`os.md`（`Run`）、`asset.zh-Hant.md` 第 10 節〈報告與入口〉、`asset-builder.zh-Hant.md` 第 2.5 節與結束碼。

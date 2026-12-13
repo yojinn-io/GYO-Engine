@@ -10,6 +10,8 @@
 | 2026-12-13 | 主會話補兩個對照（Godot `OS::execute`、SDL3 `SDL_CreateProcess`）後，**Q-BK-2＝A 由主會話判**：使用者已核准的總宣告第 4.12 節 D 承諾逐項回報「處理、原樣部署、命中快取」，B 做不到，等於推翻已核准的內容。Q-BK-1 新增 Engine 公開介面，主會話已交使用者定。動工等 Q-BK-1 與核准 |
 | 2026-12-13 | **Q-BK-1＝A**（使用者「照建議」，主會話轉；HANDOFF `v8-arch-gyo2-1213-ab-bake-qbk1-a`）：Engine OS 層加 `OS::Process::Run`，各平台原生 API（Unix `posix_spawnp`、Windows `CreateProcessW`＋SDL3 的引號規則），不連 SDL；前例 Godot `OS::execute`、#403。**交動工前核准**（上段：新增 Engine 公開介面；使用者另外說）。估時 13 h，超過 19.5 h 停 |
 | 2026-12-13 | **動工前核准**（使用者「照建議」，回「AB-bake 動工核准（#515，`a87570021`）：要核准嗎？推薦核准」；主會話轉，HANDOFF `v8-arch-gyo2-1213-approve-ab-bake-start`）。範圍＝`a87570021` 的這份子宣告；估時 13 h，超過 19.5 h 停。S1 開始 |
+| 2026-12-14 | S1～S3 與文件寫完（未合併）。實作時發現兩處：(1) `bake` 跑命令前也要刪 `report.json`（組裝沒跑到時舊報告會留著），已補；(2) `product` 省略要列目錄，Engine 沒有公開函式，已問主會話，暫時必填。細節在 dev_log〈AB-bake〉 |
+| 2026-12-14 | **加 `OS::Files::ListDirectory`**（使用者「加」，選 A；主會話轉，HANDOFF `v8-arch-gyo2-1214-list-directory-a`）：只列一層、名字排序後回傳，錯誤以 `Result<…, OSError>` 說發生了什麼（第 5.1.1 節）。`product` 可省略照第 5.3 節原樣恢復。FileWatch 內部的列目錄能共用就共用，不能就寫明原因（第 5.1.1 節）。估時加 1.5 h：14.5 h，超過 21.75 h 停 |
 
 ## 1. 先用例子講
 
@@ -77,6 +79,17 @@ struct RunExit final {
 - Windows：參數照 SDL3 的規則接成一條命令列，轉 UTF-16；可繼承的匿名 pipe 接 stdout 與 stderr、stdin 接 `NUL`；讀到 EOF 再 `WaitForSingleObject`、`GetExitCodeProcess`。
 - 輸出是位元組照原樣交出；文字編碼是呼叫端的事（Windows 子程序的輸出可能是 ANSI code page，Godot `os_windows.cpp:1027` 會轉；這裡不轉，和 `Files` 不替呼叫端猜編碼一致）。
 - 不做（YAGNI）：環境變數、工作目錄、stdin 輸入、逾時、非同步。`bake` 用不到；要時再加。
+
+### 5.1.1 Engine OS 層：`OS::Files::ListDirectory`（新公開介面，12-14 使用者選 A）
+
+```cpp
+// The names in a folder, one level, sorted by their UTF-8 bytes; not "." or "..".
+[[nodiscard]] Base::Result<std::vector<std::string>, OSError> ListDirectory(std::string_view utf8Path);
+```
+
+- 錯誤：路徑不合（空、NUL、非 UTF-8）照 `CheckPath`；不存在 → `NotFound`；不是資料夾、讀不了 → 原生錯誤對應的碼。
+- 用途：`bake` 沒給 `product` 時找 `<建置目錄>/content/*/bake.json`。
+- 和 FileWatch 內部的列目錄（共用與否、理由）：見 dev_log〈AB-bake〉。
 
 ### 5.2 建置層：`bake.json` 與 `report.json`（新資料格式，Q-BK-2）
 
@@ -181,11 +194,11 @@ struct RunExit final {
 | S4 | 文件、dev_log | 下段 | 同上 | — |
 | S5 | 本機全量 `ctest -L "cpu\|shader"`、本機實際跑一次 `bake`、相關突變、L1、Linux 相關突變 | — | 同上 | — |
 
-- 估時：S1 5 h、S2 2.5 h、S3 2.5 h、S4 1 h、S5 2 h，合計約 13 h。
+- 估時：S1 5 h、S2 2.5 h、S3 2.5 h、S4 1 h、S5 2 h，合計約 13 h；12-14 加 `ListDirectory` 1.5 h（併入 S1），合計 14.5 h。
 - 停止條件（停下回報主會話）：
-  - 要第二個新的 Engine 公開介面，或要改 `shell` 的操作回覆。
+  - 要第三個新的 Engine 公開介面（`ListDirectory` 是 12-14 使用者定的第二個），或要改 `shell` 的操作回覆。
   - Windows 的命令列引號或 pipe 在 L1 和這裡寫的不同，修兩輪還沒好。
-  - 單一問題查超過 2 小時，或總時數超過 19.5 h（1.5 倍）。
+  - 單一問題查超過 2 小時，或總時數超過 21.75 h（14.5 h 的 1.5 倍）。
 
 ## 9. 交主會話的事
 

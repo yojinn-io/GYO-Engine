@@ -1,5 +1,6 @@
 #include "asset_builder/Operations.hpp"
 
+#include "asset_builder/Bake.hpp"
 #include "asset_builder/Build.hpp"
 #include "asset_builder/Import.hpp"
 
@@ -7,6 +8,8 @@
 #include "engine/json/Writer.hpp"
 #include "engine/shell/ObjectText.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <utility>
@@ -23,6 +26,7 @@ using Shell::ValueShape;
 using Reply = Result<Shell::Reply>;
 
 using Shell::Optional;
+using Shell::Positional;
 using Shell::Required;
 
 // The reply: the text, and the members write writes into the data object.
@@ -158,6 +162,66 @@ Reply CheckContent(Session&, const Shell::Arguments& arguments) {
     });
 }
 
+// One line per processed, cached or kept file, then how many were copied as they are.
+std::string BakeText(const BakeReport& report) {
+    std::string text;
+    std::size_t copied = 0;
+    for (const BakeEntry& entry : report.entries) {
+        if (entry.result == "copied") {
+            ++copied;
+            continue;
+        }
+        std::string line = entry.result;
+        line.resize(std::max<std::size_t>(line.size(), 9), ' ');
+        line += " " + entry.path + " (";
+        for (std::size_t i = 0; i < entry.ids.size(); ++i) line += (i == 0 ? "" : ", ") + entry.ids[i];
+        line += ")";
+        if (entry.processor && entry.result != "cached") line += " with " + *entry.processor;
+        text += line + "\n";
+    }
+    if (copied > 0) text += "copied    " + std::to_string(copied) + (copied == 1 ? " file" : " files") + " without a processor\n";
+    return text;
+}
+
+Reply BakeContent(Session&, const Shell::Arguments& arguments) {
+    BakeRequest request;
+    request.buildDirectory = arguments.String("build_dir");
+    request.product = arguments.String("product");
+    auto baked = Bake(request);
+    if (!baked) return Base::Err(std::move(baked).error());
+    const BakeReport& report = *baked;
+    return Answer(BakeText(report), [&](Json::Writer& writer) {
+        writer.Key("product");
+        writer.String(report.product);
+        writer.Key("entries");
+        writer.BeginArray();
+        for (const BakeEntry& entry : report.entries) {
+            writer.BeginObject();
+            writer.Key("path");
+            writer.String(entry.path);
+            Strings(writer, "ids", entry.ids);
+            writer.Key("result");
+            writer.String(entry.result);
+            writer.Key("processor");
+            if (entry.processor) {
+                writer.String(*entry.processor);
+            } else {
+                writer.Null();
+            }
+            writer.Key("cached");
+            if (entry.cached) {
+                writer.Bool(*entry.cached);
+            } else {
+                writer.Null();
+            }
+            writer.EndObject();
+        }
+        writer.EndArray();
+        writer.Key("output");
+        writer.String(report.output);
+    });
+}
+
 } // namespace handlers
 
 } // namespace
@@ -188,6 +252,13 @@ void AddOperations(OperationTable& table) {
                               Optional("source", ValueShape::String(), "Only the build of this source (a content path)")},
                .effect = Effect::ReadOnly},
               &handlers::CheckContent);
+    table.Add({.name = "asset.bake",
+               .description = "Bring a product's content up to date in a configured build directory, and tell what "
+                              "became of each file: processed, cached, kept or copied.",
+               .parameters = {Positional("build_dir", "The configured build directory"),
+                              Required("product", ValueShape::String(), "The product whose content to bring up to date")},
+               .effect = Effect::WritesOutside},
+              &handlers::BakeContent);
 }
 
 OperationTable MakeOperationTable() {
@@ -200,6 +271,7 @@ std::string_view OperationForCommand(const std::string_view command) {
     if (command == "import") return "asset.import";
     if (command == "build") return "asset.build";
     if (command == "check") return "asset.check";
+    if (command == "bake") return "asset.bake";
     return {};
 }
 

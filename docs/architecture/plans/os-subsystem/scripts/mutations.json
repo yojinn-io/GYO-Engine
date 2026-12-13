@@ -2884,6 +2884,106 @@
       "target": "gyo_os_tests",
       "cases": "OS files report a name they cannot read*",
       "expect": "REQUIRE_FALSE\\( stored \\)"
+    },
+    {
+      "id": "os-run-stderr-apart",
+      "what": "Run leaves standard error out of the pipe",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Process.cpp",
+      "find": "        ::posix_spawn_file_actions_adddup2(&setup.actions, writer.Get(), STDERR_FILENO) != 0 ||\n",
+      "replace": "",
+      "target": "gyo_os_tests",
+      "cases": "OS run hands standard output and standard error*",
+      "expect": "CHECK\\( ran\\.output == \"123\" \\)"
+    },
+    {
+      "id": "os-run-wait-before-read",
+      "what": "Run waits for the program before reading its output to the end",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Process.cpp",
+      "find": "    // Everything is read before waiting: a child that fills the pipe would otherwise never end.\n",
+      "replace": "    reaper.ended = Reap(child);\n",
+      "target": "gyo_os_tests",
+      "cases": "OS run reads all of a large output*",
+      "expect": "REQUIRE\\( ran\\.output\\.size\\(\\) == static_cast<std::size_t>\\(kBytes\\) \\)"
+    },
+    {
+      "id": "os-run-exit-dropped",
+      "what": "Run loses the exit status",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Process.cpp",
+      "find": "    if (WIFEXITED(status)) ended.code = WEXITSTATUS(status);",
+      "replace": "    if (WIFEXITED(status)) ended.code = 0;",
+      "target": "gyo_os_tests",
+      "cases": "OS run gives the exit status*",
+      "expect": "CHECK\\( ran\\.exit\\.code == status \\)"
+    },
+    {
+      "id": "os-run-missing-not-found",
+      "what": "Run reports a program that is not there as another failure",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "darwin",
+        "linux"
+      ],
+      "file": "engine/core/os/src/sys/Process.cpp",
+      "find": "    const OSErrorCode code = error == ENOENT || error == ENOTDIR ? OSErrorCode::NotFound",
+      "replace": "    const OSErrorCode code = error == -1 ? OSErrorCode::NotFound",
+      "target": "gyo_os_tests",
+      "cases": "OS run reports a program that does not exist*",
+      "expect": "== OSErrorCode::NotFound"
+    },
+    {
+      "id": "os-run-backslash-before-quote",
+      "what": "Windows: a backslash before a quote is not doubled",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "file": "engine/core/os/src/sys/windows/Process.cpp",
+      "find": "                if (beforeQuote) line += c;\n",
+      "replace": "",
+      "target": "gyo_os_tests",
+      "cases": "OS run passes every argument*",
+      "expect": "CHECK\\( ran\\.output == expected \\)"
+    },
+    {
+      "id": "os-run-quote-unescaped",
+      "what": "Windows: a quote inside an argument is not escaped",
+      "guards": [
+        "asset-builder-bake-declaration 6"
+      ],
+      "platforms": [
+        "win32"
+      ],
+      "file": "engine/core/os/src/sys/windows/Process.cpp",
+      "find": "                line += batch ? '\"' : '\\\\';\n",
+      "replace": "",
+      "target": "gyo_os_tests",
+      "cases": "OS run passes every argument*",
+      "expect": "CHECK\\( ran\\.output == expected \\)"
     }
   ]
 }

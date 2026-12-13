@@ -15,6 +15,7 @@
 #include <mach/mach.h>
 #include <sys/attr.h>
 #include <sys/syslimits.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace GYO::Engine::OS::Detail {
@@ -63,6 +64,21 @@ public:
         const char* name = reinterpret_cast<const char*>(&answer.name) + answer.name.attr_dataoffset;
         // attr_length counts the terminating NUL.
         stored.assign(name, answer.name.attr_length > 0 ? answer.name.attr_length - 1 : 0);
+        return 0;
+    }
+
+    // No pipe2 on macOS: FD_CLOEXEC is set right after. A child another thread
+    // starts in between still inherits the ends (the caller's to avoid).
+    int OpenPipe(int (&ends)[2]) const override {
+        if (::pipe(ends) != 0) return errno;
+        for (const int end : ends) {
+            if (::fcntl(end, F_SETFD, FD_CLOEXEC) != 0) {
+                const int error = errno;
+                ::close(ends[0]);
+                ::close(ends[1]);
+                return error;
+            }
+        }
         return 0;
     }
 

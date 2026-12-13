@@ -49,7 +49,7 @@ endmacro()
 check(0 help --help)
 expect_output(help "gyo_asset_builder build --content")
 check(2 no_command)
-check(2 unknown_command bake --content "${content}")
+check(2 unknown_command bake-all --content "${content}")
 check(2 build_without_content build)
 check(2 build_unknown_option build --content "${content}" --all)
 check(2 import_missing_option import --content "${content}" --file "${WORK}/notes.txt" --path notes.txt --id game.text.notes)
@@ -77,3 +77,19 @@ expect_output(import "added game[.]text[.]notes in asset_catalog[.]json")
 check(4 import_taken import --content "${content}" --file "${WORK}/notes.txt" --path docs/notes.txt --id game.text.other --type text)
 check(3 import_missing_file import --content "${content}" --file "${WORK}/none.txt" --path docs/none.txt --id game.text.none --type text)
 check(3 build_missing_root build --content "${WORK}/nothing")
+
+# bake: the build is cmake -E, which copies a report into place (0) or fails (5); no bake.json is 3.
+set(bake "${WORK}/bake-build")
+file(WRITE "${WORK}/bake-report.json" [=[{"version": 1, "product": "sample", "succeeded": true, "entries": [
+  {"path": "a.txt", "ids": ["sample.a"], "result": "copied", "processor": null}], "failure": null}
+]=])
+file(WRITE "${bake}/content/sample/bake.json"
+    "{\"version\": 1, \"product\": \"sample\", \"command\": [\"${CMAKE_COMMAND}\", \"-E\", \"copy\", \"${WORK}/bake-report.json\", \"${bake}/content/sample/report.json\"]}\n")
+check(0 bake bake "${bake}" --product sample)
+expect_output(bake "copied    1 file without a processor")
+check(3 bake_unconfigured bake "${bake}" --product other)
+check(2 bake_without_product bake "${bake}")
+file(WRITE "${bake}/content/sample/bake.json"
+    "{\"version\": 1, \"product\": \"sample\", \"command\": [\"${CMAKE_COMMAND}\", \"-E\", \"false\"]}\n")
+check(5 bake_failed bake "${bake}" --product sample)
+expect_output(bake_failed "BakeFailed")

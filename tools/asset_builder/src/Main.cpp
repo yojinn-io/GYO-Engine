@@ -20,6 +20,7 @@ constexpr std::string_view kHelp =
     "                           --id <asset id> --type <type> [--catalog <catalog>] [--settings <JSON>]\n"
     "  gyo_asset_builder build --content <content root> [--source <content path>]\n"
     "  gyo_asset_builder check --content <content root> [--source <content path>]\n"
+    "  gyo_asset_builder bake <build directory> --product <product>\n"
     "  gyo_asset_builder --help\n"
     "\n"
     "import copies a file to <content path> under the content root (not when it already\n"
@@ -30,13 +31,20 @@ constexpr std::string_view kHelp =
     "build reads asset_build.json beside content.json and makes each build's outputs\n"
     "from its source, registering those no catalog has. Nothing is written unless\n"
     "every build passes. check says what a build would change, and writes nothing.\n"
+    "bake runs the product's content target in a configured build directory (the\n"
+    "command its content/<product>/bake.json names) and tells what became of each\n"
+    "file: processed, cached, kept or copied; on a failure, which file and the\n"
+    "processor's output.\n"
     "Exit status: 0 done (check: up to date), 2 usage, 3 a file could not be read or\n"
-    "written, 4 refused (check: a build would change something).\n";
+    "written, or the build directory has no content of that product, 4 refused\n"
+    "(check: a build would change something), 5 the bake failed.\n";
 
 int ExitCode(const Error& error) {
     switch (error.code) {
     case ErrorCode::ReadFailed:
-    case ErrorCode::WriteFailed: return 3;
+    case ErrorCode::WriteFailed:
+    case ErrorCode::NotConfigured: return 3;
+    case ErrorCode::BakeFailed: return 5;
     default: return 4;
     }
 }

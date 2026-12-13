@@ -39,7 +39,7 @@ primitives here.
 |---|---|---|
 | `OSError` | The layer's error; the detail keeps the native error code | os-skeleton (landed) |
 | Files | File primitives with UTF-8 paths (`FileReader`, `FileWriter`, `CreateDirectories`, `RenameReplacing`, `RemoveFile`, `Stat`, `Exists`, `MakeAbsolute`, `ResolvedPath`, `PathAsStored`, `SamePathComponent`, `PathToUtf8`/`PathFromUtf8`), message text for a path (`PathForMessage`), the font directories (`FontDirectories`) and this user's data directory for an application (`UserDataDirectory`) | read: os-files-read; write: os-files-write; rename, resolve, compare, fonts: os-tool-files; stored spelling: v8-arch-gyo2-asset-builder (AB-case-voxel); message text: os-path-utf8-sweep; user data directory: v8-arch-gyo2-os-user-data (landed; brought in by the user's owner decision of 2026-11-22 for players' saves) |
-| Process | Executable path, process and thread CPU time, resident memory, local calendar time, the process ANSI code page (`ExecutablePath`, `ProcessCpuTime`, `CurrentThreadCpuTime`, `ResidentMemoryBytes`, `ToLocalTime`, `AnsiCodePage`) | os-process-info; code page: os-utf8-codepage (landed); resident memory: v8-arch-gyo2-performance-overlay-restyle |
+| Process | Executable path, process and thread CPU time, resident memory, local calendar time, the process ANSI code page (`ExecutablePath`, `ProcessCpuTime`, `CurrentThreadCpuTime`, `ResidentMemoryBytes`, `ToLocalTime`, `AnsiCodePage`); running a program and waiting for it (`Run`) | os-process-info; code page: os-utf8-codepage (landed); resident memory: v8-arch-gyo2-performance-overlay-restyle; `Run`: v8-arch-gyo2-asset-builder (AB-bake) |
 | Machine | The machine's host name as the OS reports it (`HostName`) | v8-arch-gyo2-display-name (landed; the observed pressure of a Feature, D78: the player's display name, whose default is the host name, the user's decision of 2026-11-28; declaration `docs/architecture/target/v2/display-name-declaration.zh-Hant.md`) |
 | Process code page | The manifest that makes every Windows executable of the repository run with UTF-8 as its ANSI code page, and the CMake module that embeds it in one executable (`engine/core/os/cmake`); the build layer chooses the executables (`build/cmake/GyoCodePage.cmake`) | os-utf8-codepage (landed) |
 | Console | UTF-8 command line, UTF-8 console output, shutdown requests (`CommandLineUtf8`, `Utf8ConsoleOutput`, `InstallShutdownRequests`, `RequestedShutdown`) | os-console-shutdown (landed) |
@@ -238,6 +238,23 @@ pressure, a Feature that needs it, or the user's owner decision (Replacement Cri
     point the platform cannot convert is `Unsupported` with the native error (Windows: after the year 3000).
   - An OS failure of `ExecutablePath` is `IOFailed` (the native error stays in the detail; no caller branches on
     the code), a path longer than Windows allows is `TooLarge`, and a path with no UTF-8 form is `InvalidEncoding`.
+  - `Run(command, output)` starts `command[0]` with the rest as its arguments, hands what it writes to `output` as it
+    arrives and returns how it ended (`RunExit`: `code` when it exited, `signal` when a POSIX signal ended it). An
+    exit status other than 0 is an answer, not an error. No shell is involved: POSIX uses `posix_spawnp` (a name
+    without `/` is looked up on `PATH`); Windows joins the arguments into one command line by the MSVC runtime's
+    rules (a `.bat` or `.cmd` program also escapes cmd's characters), as SDL3's `SDL_CreateProcess` does, and
+    `CreateProcessW` searches for the program. The program inherits the environment and the working directory,
+    reads the null device, and writes standard output and standard error to one pipe, so `output` sees them in the
+    order written, as bytes (no text conversion). The pipe is read to its end before the program is waited for, so
+    a program that writes much does not block. The pipe's ends close on exec (Linux `pipe2`; macOS `pipe` then
+    `FD_CLOEXEC`, so a program another thread starts in between may inherit them), and on Windows only the pipe and
+    the null device reach the program (`PROC_THREAD_ATTRIBUTE_HANDLE_LIST`). If `output` throws, the pipe is closed
+    and the program waited for before the exception leaves. A command with no program, an argument with a NUL
+    (`InvalidPath`) or one that is not UTF-8 (`InvalidEncoding`) is refused before anything starts; a program that
+    is not there is `NotFound`, one that may not be run `AccessDenied`, other failures `IOFailed`, each with the
+    native error. Not offered: another environment or working directory, input, a time limit, running without
+    waiting. Godot's `OS::execute` is the same facility in its OS layer; SDL3 is not linked (the OS layer depends on
+    no Plugin), its quoting rules are followed.
 - **Machine.**
   - `HostName` is the machine's name on the network as the OS reports it, asked on every call: `gethostname` on
     macOS and Linux (macOS may end it with `.local`, or answer with a name the network handed it),

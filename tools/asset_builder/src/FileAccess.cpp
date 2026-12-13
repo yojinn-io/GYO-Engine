@@ -60,6 +60,14 @@ Result<std::string> PathAsStored(const std::string& path) {
     return std::move(*stored);
 }
 
+Result<void> RemoveIfPresent(const std::string& path) {
+    auto removed = GYO::Engine::OS::Files::RemoveFile(path);
+    if (!removed && removed.error().code != GYO::Engine::OS::OSErrorCode::NotFound) {
+        return Base::Err(FileError(ErrorCode::WriteFailed, "cannot remove", removed.error(), path));
+    }
+    return {};
+}
+
 Result<bool> Exists(const std::string& path) {
     auto exists = GYO::Engine::OS::Files::Exists(path);
     if (!exists) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot tell whether it exists", exists.error(), path));

@@ -40,6 +40,10 @@ public:
     // does not exist).
     [[nodiscard]] virtual int StoredName(const std::string& path, std::string_view written,
                                          std::string& stored) const = 0;
+    // Process::Run: a pipe whose two ends close on exec (pipe2 with O_CLOEXEC
+    // where there is one), so no other child started meanwhile holds them; 0,
+    // or the errno that stopped it.
+    [[nodiscard]] virtual int OpenPipe(int (&ends)[2]) const = 0;
     // Process: the executable's path as the OS reports it (not yet checked for UTF-8).
     [[nodiscard]] virtual Base::Result<std::string, OSError> NativeExecutablePath() const = 0;
     // Process: the bytes the process has resident in physical memory.
