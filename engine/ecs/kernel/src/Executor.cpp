@@ -895,8 +895,20 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunTriggered(EventTypeId 
     } targetScope(world, pending);
     // Spec F-5: while the observers run and the records are applied, only observers and hooks record.
     world.state_ = WorldState::Applying;
-    // Kernel-follow-target declaration 3.2: the observers' records see the World from the trigger on.
-    world.applicationStart_ = world.destroyCount_;
+    // Kernel-follow-target declaration 3.2: the observers' records see the World from the trigger on; the
+    // application that was running (if any) gets its own start back when the trigger ends.
+    struct ApplicationStart {
+        ApplicationStart(World& world) noexcept : owner_(world), saved_(world.applicationStart_) {
+            owner_.applicationStart_ = owner_.destroyCount_;
+        }
+        ~ApplicationStart() { owner_.applicationStart_ = saved_; }
+        ApplicationStart(const ApplicationStart&) = delete;
+        ApplicationStart& operator=(const ApplicationStart&) = delete;
+
+    private:
+        World& owner_;
+        std::uint64_t saved_;
+    } startScope(world);
     Engine::Base::Result<void, KernelError> ran =
         world.DeliverEvent(id, payload.Payload(), target, options, planPos, schedule, 0, true, emitter, false);
     if (!ran) {

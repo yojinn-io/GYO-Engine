@@ -2607,13 +2607,16 @@ TEST_CASE("relationship: a parent despawned and spawned again with its id in the
     CHECK(Notices().empty());
 }
 
-TEST_CASE("relationship: an old child of a parent despawned and spawned again with its id in the same phase goes with the old parent, with no notice [ktf-replacement]") {
-    // Declaration 3.5.3 condition 2: the target is alive when the application ends (the new identity of
-    // the id), so the old child despawned with the old parent at step 2 is not told (no generations, P7).
+TEST_CASE("relationship: an old child of a parent despawned and spawned again with its id in the same phase goes with the old parent, told [ktf-replacement-old-child]") {
+    // Revision 5 of the declaration (condition 2): a source the kernel takes when its target is destroyed is
+    // told whatever the id is when the application ends (as Bevy's on_despawn and on_discard), so the old
+    // child despawned with the old parent at step 2, and the item detached from it, are told; the new
+    // identity of the id is alive (no generations, P7).
     auto rig = StartKtf();
     Early()[1] = [](Act& a) {
-        Items(a, {10, 20});
+        Items(a, {10, 20, 21});
         a.commands.Insert(20, ChildOf{10});
+        a.commands.Insert(21, ItemIn{10, 1});
     };
     Early()[2] = [](Act& a) {
         a.despawn.Entity(10);
@@ -2621,6 +2624,7 @@ TEST_CASE("relationship: an old child of a parent despawned and spawned again wi
     };
     KERNEL_REQUIRE_RUN_OK(rig->Run());
     REQUIRE(Kids(rig->world(), 10) == std::vector<EntityId>{20});
+    REQUIRE(Held(rig->world(), 10) == std::vector<EntityId>{21});
     Log().clear();
     KERNEL_REQUIRE_RUN_OK(rig->Run());
     World& world = rig->world();
@@ -2629,8 +2633,11 @@ TEST_CASE("relationship: an old child of a parent despawned and spawned again wi
     CHECK_FALSE(world.Alive(20));
     CHECK_MESSAGE(Logged("rm:20"), Joined());
     CHECK(Kids(world, 10).empty());
+    CHECK(world.Alive(21));
+    CHECK(world.Get<ItemIn>(21) == nullptr);
+    CHECK(Held(world, 10).empty());
     CHECK(world.RejectedRelationships() == 0U);
-    CHECK(Notices().empty());
+    CHECK(Notices() == (std::vector<std::string>{"td:ChildOf:20>10", "td:ItemIn:21>10"}));
 }
 
 TEST_CASE("relationship: a parent despawned before the window began does not hold, recorded, with no notice [ktf-stale-target]") {
@@ -3235,4 +3242,65 @@ TEST_CASE("relationship: a restore that puts back a source naming a target it de
         CHECK(one.path == RelationshipPath::Restore);
     }
     CHECK_MESSAGE(Notices().empty(), Joined());
+}
+
+// ---- Review of kernel-follow-target S5
+
+namespace {
+// An observer of the notice that puts the old entity 50 under the despawned target (its record goes to the next window).
+SystemResult AttachFiftyToDespawned(On<TargetDespawned<ChildOf>> on, Commands commands) {
+    commands.Insert(50, ChildOf{on.DespawnedTarget()});
+    return Ok();
+}
+} // namespace
+
+TEST_CASE("relationship: what an observer of a notice records under the despawned target does not hold: the target died before it ran [ktf-notice-records-dead-target]") {
+    // Declaration 3.2: an observer's window starts when the step that runs it starts, so the target despawned
+    // before that step lived in no window of its record (TargetNotAlive, not a follower).
+    auto rig = StartKtf([](Registrar& r) {
+        r.Observer<TargetDespawned<ChildOf>, &AttachFiftyToDespawned>({.name = "AttachFiftyToDespawned"});
+    });
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20, 50});
+        a.commands.Insert(20, ChildOf{10});
+    };
+    Early()[2] = [](Act& a) { a.despawn.Entity(10); };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Kids(rig->world(), 10) == std::vector<EntityId>{20});
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK_FALSE(world.Alive(10));
+    CHECK_FALSE(world.Alive(20));
+    CHECK(world.Alive(50));
+    CHECK(ParentOf(world, 50) == std::nullopt);
+    const auto rejected = world.Diagnostics<RejectedRelationship>();
+    REQUIRE(rejected.size() == 1U);
+    CHECK(rejected[0].entity == 50U);
+    CHECK(rejected[0].reason == RelationshipRejectReason::TargetNotAlive);
+}
+
+TEST_CASE("relationship: an old entity moved under an old follower goes in the next round of step 2b, after it, whatever the ids [ktf-follower-rounds]") {
+    // P 10 despawned; A 30 moved under P; B 15 moved under A in the same application. Round 1 takes A (its
+    // target died at step 2); round 2 takes B (its target died at round 1), so B goes after A though 15 < 30.
+    auto rig = StartKtf();
+    Early()[1] = [](Act& a) { Items(a, {10, 15, 30}); };
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(30, ChildOf{10});
+        a.commands.Insert(15, ChildOf{30});
+        a.despawn.Entity(10);
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK_FALSE(world.Alive(10));
+    CHECK_FALSE(world.Alive(30));
+    CHECK_FALSE(world.Alive(15));
+    CHECK_MESSAGE(IndexOf("rm:10") >= 0, Joined());
+    CHECK_MESSAGE(IndexOf("rm:10") < IndexOf("rm:30"), Joined());
+    CHECK_MESSAGE(IndexOf("rm:30") < IndexOf("rm:15"), Joined());
+    CHECK(world.Diagnostics<RejectedRelationship>().empty());
+    CHECK(world.DroppedMissingEntity() == 2U);
+    CHECK(Notices() == (std::vector<std::string>{"td:ChildOf:15>30", "td:ChildOf:30>10"}));
 }

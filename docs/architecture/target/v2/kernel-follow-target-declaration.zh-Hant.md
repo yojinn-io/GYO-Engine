@@ -1,5 +1,12 @@
 # 事前宣告：Kernel 子實體跟著關係目標消失（`v8-arch-gyo2-kernel-follow-target`）
 
+**修訂 5**（2026-12-14，S5 設計審查）：條件 2 分成兩種（第 3.5.3 節）。
+
+- 設計審查（Opus／high）指出本宣告自相矛盾：第 1.2 節「每次因為目標被刪而套用 `OnTargetDespawn`，都推送一則」，與第 3.5.3 節條件 2「套用結束時不活著」。目標在同一次套用裡先被刪、再用同一個 id 生成時，第 2 步照 DI-KS 32 連帶刪掉（或拆開）的舊來源，照條件 2 的字面收不到事件。
+- 照字面的後果：刪目標的若是 hook（落在第 0 步）就送、同一窗口就不送（違反 P10 第 2 條）；LIM-10 第 (1) 種在兩種登記順序下狀態相同、通知看登記順序；`Detach` 類收到 `Remove<R>` 卻沒有事件，看到新的目標活著會誤判成作者自己拿掉的（第 3.5.1 節要消除的歧義）；Bevy 的 `on_despawn`／`on_discard`（`relationship/mod.rs:307`～`:337`）與 flecs 的 OnDeleteTarget（`src/on_delete.c:51` 起）都在刪除的當下處理來源，不看 id 之後有沒有被重用。
+- 主會話 2026-12-14 判 A（HANDOFF `v8-arch-gyo2-1214-505-replaced-target-notice-a`）：Kernel 在目標被銷毀的當下處理的來源（第 2、2b 步），只要 T 在這次套用裡被銷毀就送；本次才掛上的來源（新跟隨者、`Detach` 不成立）照舊「活過、結束時不活著」——後者的「結束時不活著」原本就是為了「替換後關係落在新的 T」（第 3.2 節）。理由：A 是 Q1＝C（看窗口內發生過什麼，不看順序）的直接結果，也守住 Q2＝A 的目的；不推翻已核准的決定。
+- 改判定：本卡新加的 `[ktf-replacement-old-child]`（S2 補的）從「不送」改成「送」，五點在第 6.4 節。第 4.3 節的表補一列。
+
 **修訂 4**（2026-12-13，實作開始時）：#498 合併後，F-1 與兩個測試的判定要改寫。
 
 - **S0b（F-1）取消**：#498 在合併前已經修了 F-1（commit `84925596f`，主會話判的 B 案，HANDOFF `v8-arch-gyo2-1213-498-f1-fix-in-card`）。做法是格裡只要有一筆 Remove 就算拿掉或替換，有測試也有突變。本宣告第 5.8 節的 (b)「Remove 再 Insert 同一個目標不進 `rewired`」和 #498 的突變 `kr-net-replace-as-same` 相反，也和 `NetOf` 的規則（Remove＋Insert 算替換：先 OnRemove 再 OnAdd）不一致，所以不做。(a) 已由 `[kr-net-back-then-despawn]` 守。第 5.8 節改成只記這件事。
@@ -213,7 +220,9 @@ Bevy 的「一致」來自格的生命週期事件。GYO 不照搬，理由有�
 1. **S 的 R 在這次套用的目標是 T**：
    - 淨結果裡 S 有 R 的紀錄時，取那一筆。淨結果是拿掉的，沒有目標，不送。
    - 沒有紀錄時，取套用當下 S 的格。S 在第 2、2b 步被銷毀時，取銷毀前的格。
-2. **T 在紀錄的窗口裡活過、套用結束時不活著**（第 3.2 節）。
+2. **T 被刪了**（修訂 5 分成兩種）：
+   - Kernel 在 T 被銷毀的當下處理的來源（第 2、2b 步的連帶與拆開）：T 在這次套用裡被銷毀。之後同一個 id 有沒有再生成都不看（Bevy `on_despawn`／`on_discard`、flecs OnDeleteTarget）。
+   - 本次才掛上的來源（新跟隨者、`Detach` 不成立）：T 在紀錄的窗口裡活過、套用結束時不活著（第 3.2 節；再生成的 T 接住這個來源，不送）。
 3. **S 不是被它自己的紀錄刪掉的**：S 的淨結果不是作者明寫的 Despawn。理由和 KR Q3 第 1 點相同：結果由紀錄決定，不是由動作決定；明寫刪 S 的 System 知道 S 的下場。被別的實體連帶刪的（#498 E1 的例外，S 沒有自己的紀錄）照送。
 
 這條規則同時涵蓋：
@@ -329,6 +338,7 @@ Kernel 告知的是「它照宣告替作者做了什麼」，不是「哪些實�
 | 目標早就不在 | 來源留下、警告 | 一起刪 | 來源留下、`TargetNotAlive`（＝Bevy） |
 | 同一次套用，先掛、再刪目標（`Detach` 類） | 拆開（`on_discard`），無警告 | 拆開 | 拆開、不留紀錄、推送 `TargetDespawned<R>` |
 | 同一次套用，先刪目標、再掛（`Detach` 類） | 警告、拿掉關係 | 丟掉 id（非批次的路計 `discard_count`） | **拆開、不留紀錄、推送 `TargetDespawned<R>`（偏離 Bevy 第 2 點，Q2）** |
+| 目標被刪、同一次套用又用同一個 id 生成，目標被刪時已經掛著的來源（修訂 5） | `on_despawn`／`on_discard` 當下處理（`relationship/mod.rs:307`～`:337`），不看 id 之後 | OnDeleteTarget 當下處理 | 照動作處理、推送 `TargetDespawned<R>`（＝兩家） |
 
 - **偏離 Bevy 第 1 點**（`Despawn` 類先刪再掛）。衝突點：GYO 的同步點分階段（despawn 在 spawn、insert 之前，DI-KS 9），本來就沒有 Bevy 的指令先後；KR Q3 已經在同一階段選了「不論誰先記」。要照 Bevy 得把跨實體的記錄位置帶進判斷，並把 LIM-10 擴大到跨實體（第 3.2 節）。膠水：0——從 Bevy 搬來的程式若依賴「先刪再掛會留下孤兒」，那是依賴警告路徑，不是正路；正路是先拆、或刪除後隔一個同步點再掛。
 - **偏離 Bevy 第 2 點**（`Detach` 類先刪再掛，Q2）。衝突點同上（不看先後）。Bevy 在這裡給的是 log 的警告（遊戲程式讀不到）和一對 `Add`／`Remove`；GYO 給的是 `TargetDespawned<R>`（第 3.5 節、第 4.4 節）。訊號沒有少，只是換成遊戲程式讀得到的形式。
@@ -493,6 +503,19 @@ Kernel 告知的是「它照宣告替作者做了什麼」，不是「哪些實�
    - 「明寫的拆開優先於連帶」（Q3 第 1 點）：仍由 `[kr-detach-then-despawn]`、`[kr-reparent-then-despawn]`、`[krg-detach-q3]`、`[kr-net-last-decides]` 守。這幾個在本卡之後仍要通過，判定不改；輸出放證據資料夾（S2）。
    - 「淨結果決定，不看中間作廢的紀錄」（#498 F-1）：仍由 `[kr-net-back-then-despawn]` 與 `[krg-net-detach-records]` 的 dropped、moved 子案守。
 5. **根據與證據的位置**：Bevy `relationship/mod.rs:1006`～`:1015`；flecs `src/commands.c:893`～`:940`、`:1024`～`:1042`、`:1405`～`:1416`；本宣告第 3、4 節；使用者核准（HANDOFF `v8-arch-gyo2-1212-505-q1-c-q3-a-q2-back`、`v8-arch-gyo2-1212-approve-505-start`）；測試輸出放 `build/evidence/v8-arch-gyo2-kernel-follow-target/`。
+
+### 6.4 修訂 5 的改判定檢證（五點）
+
+`[ktf-replacement-old-child]`（S2 補的案，合併前改判定）：
+
+1. **原本守的性質**：照第 3.5.3 節條件 2 的字面——目標 P 被刪、同一次又 `SpawnWithId(P)`，第 2 步連帶刪掉的舊子 C 不收事件（P 結束時活著）。
+2. **放鬆的面**：不再斷言 `Notices()` 為空。
+3. **收緊的面**：
+   - 斷言 C 收到一則 `TargetDespawned<ChildOf>`（目標 P）。
+   - 加 `Detach` 類：舊物品 I（`ItemIn(P)`）留下、沒有 `ItemIn`、P 的目標側是空的，收到一則 `TargetDespawned<ItemIn>`（目標 P）。
+   - 突變 `ktf-notice-replaced-target` 改成「第 2、2b 步的候選也要求結束時不活著」（字面讀法），由本案殺。
+4. **放鬆的性質由誰繼續守**：「再生成的目標接住本次才掛上的來源、不送」（第 3.2 節的替換）仍由 `[ktf-replacement]` 守：W 掛在新的 P、零則事件、零筆紀錄，判定不改。條件 2 的另一半由 `[ktf-stale-target]`（窗口前就不在、不送）守。
+5. **根據與證據的位置**：本宣告第 1.2 節第 70 行、第 3.5.3 節、修訂 5；Bevy `relationship/mod.rs:307`～`:337`；flecs `src/on_delete.c:51`；HANDOFF `v8-arch-gyo2-1214-505-replaced-target-notice-a`；測試與突變的輸出在 `build/evidence/v8-arch-gyo2-kernel-follow-target/`（`s5-mutations-rev5.log`）。
 
 ---
 

@@ -1178,11 +1178,15 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             std::size_t kind;
             EntityId target;
             std::uint64_t windowStart;
+            // Taken by the kernel when its target was destroyed (steps 2 and 2b), not when it was to be attached.
+            bool atDespawn;
         };
         std::vector<Candidate> candidates;
-        auto notice = [&](EntityId source, bool spawned, const Kind& kind, EntityId target, std::uint64_t windowStart) {
+        auto notice = [&](EntityId source, bool spawned, const Kind& kind, EntityId target, std::uint64_t windowStart,
+                          bool atDespawn) {
             if (application.kind != Detail::Application::Kind::Change || !kind.row->targetDespawnedObserved) return;
-            candidates.push_back(Candidate{source, spawned, static_cast<std::size_t>(&kind - kinds.data()), target, windowStart});
+            candidates.push_back(
+                Candidate{source, spawned, static_cast<std::size_t>(&kind - kinds.data()), target, windowStart, atDespawn});
         };
         // Condition 1 for a source alive before: its record of the kind in the last net result walked while it
         // lived (no target for a removal), not its cell.
@@ -1269,7 +1273,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                             auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);
                             if (!hooked) return hooked;
                             columns_[kind->row->source]->Erase(source);
-                            notice(source, false, *kind, id, phaseStart);
+                            notice(source, false, *kind, id, phaseStart, true);
                         }
                         continue;
                     }
@@ -1299,7 +1303,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                     for (std::size_t k = 0; k < kinds.size(); ++k) {
                         if (!named[k]) continue;
                         detach(kinds[k], id, *named[k]);
-                        notice(id, false, kinds[k], *named[k], phaseStart);
+                        notice(id, false, kinds[k], *named[k], phaseStart, true);
                     }
                     std::vector<EntityId> linked;
                     Pending detached{id, true, {}};
@@ -1377,83 +1381,90 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
             return at != net.spawns.end() && at->record->entity == id;
         };
         std::vector<Source> sources;
-        while (application.kind == Detail::Application::Kind::Change) {
-            // Each source cell of the net result: the insert its cell keeps, or the spawn's bundle part.
-            sources.clear();
-            std::set<std::pair<EntityId, ComponentId>> inserted;
-            for (const Record* r : net.inserts) {
-                inserted.emplace(r->entity, r->id);
-                if (Kind* kind = kindOf(r->id)) {
-                    const EntityId target = kind->row->ops.targetIn(*r->value);
-                    const bool spawned = spawnOf(r->entity);
-                    sources.push_back(Source{kind, r->entity, target, r->windowStart, spawned});
-                    if (!spawned) recorded[{r->entity, static_cast<std::size_t>(kind - kinds.data())}] = Recorded{target, r->windowStart};
-                }
-            }
-            for (const auto& [id, component] : net.removes) {
-                const Kind* kind = kindOf(component);
-                if (kind == nullptr || inserted.contains({id, component})) continue;
-                recorded[{id, static_cast<std::size_t>(kind - kinds.data())}] = Recorded{std::nullopt, 0};
-            }
-            for (const NetSpawn& kept : net.spawns) {
-                const Record& spawn = *kept.record;
-                for (const Detail::BundleValue& part : spawn.bundle) {
-                    Kind* kind = kindOf(part.component);
-                    if (kind == nullptr || inserted.contains({spawn.entity, part.component}) ||
-                        std::find(kept.taken.begin(), kept.taken.end(), part.component) != kept.taken.end()) {
-                        continue;
+        // Lived in a record's window (declaration 3.2): destroyed since the window began, a ghost of this
+        // application, or a new follower.
+        auto livedInWindow = [&](EntityId target, std::uint64_t start) {
+            return DestroyedSince(target, start) || std::binary_search(net.ghosts.begin(), net.ghosts.end(), target) ||
+                   newFollowers.contains(target);
+        };
+        if (application.kind == Detail::Application::Kind::Change) {
+            for (;;) {
+                // Each source cell of the net result: the insert its cell keeps, or the spawn's bundle part.
+                sources.clear();
+                std::set<std::pair<EntityId, ComponentId>> inserted;
+                for (const Record* r : net.inserts) {
+                    if (Kind* kind = kindOf(r->id)) {
+                        inserted.emplace(r->entity, r->id);
+                        const EntityId target = kind->row->ops.targetIn(*r->value);
+                        const bool spawned = spawnOf(r->entity);
+                        sources.push_back(Source{kind, r->entity, target, r->windowStart, spawned});
+                        if (!spawned) recorded[{r->entity, static_cast<std::size_t>(kind - kinds.data())}] = Recorded{target, r->windowStart};
                     }
-                    sources.push_back(Source{kind, spawn.entity, kind->row->ops.targetIn(*part.value), spawn.windowStart, true});
                 }
-            }
-            newFollowers.clear();
-            detachFollowers.clear();
-            auto aliveAtEnd = [&](EntityId id) { return (alive(id) || spawnOf(id)) && !newFollowers.contains(id); };
-            auto follows = [&](const Source& source) {
-                const EntityId target = source.target;
-                const bool lived = DestroyedSince(target, source.windowStart) ||
-                                   std::binary_search(net.ghosts.begin(), net.ghosts.end(), target) ||
-                                   newFollowers.contains(target);
-                return lived && !aliveAtEnd(target);
-            };
-            auto despawnsWith = [](const Source& source) {
-                return source.kind->row->kind.onTargetDespawn == OnTargetDespawn::Despawn;
-            };
-            // The new followers: a worklist over the sources by target, to the closure.
-            std::multimap<EntityId, std::size_t> byTarget;
-            for (std::size_t i = 0; i < sources.size(); ++i) byTarget.emplace(sources[i].target, i);
-            std::vector<EntityId> work;
-            auto check = [&](const Source& source) {
-                if (!source.spawned || !despawnsWith(source) || newFollowers.contains(source.entity) || !follows(source)) return;
-                newFollowers.insert(source.entity);
-                work.push_back(source.entity);
-            };
-            for (const Source& source : sources) check(source);
-            while (!work.empty()) {
-                const EntityId next = work.back();
-                work.pop_back();
-                for (auto [at, end] = byTarget.equal_range(next); at != end; ++at) check(sources[at->second]);
-            }
-            std::vector<EntityId> oldFollowers;
-            for (const Source& source : sources) {
-                if (!follows(source)) continue;
-                if (!despawnsWith(source)) {
-                    detachFollowers.emplace(source.entity, source.kind->row->source);
-                } else if (!source.spawned) {
-                    oldFollowers.push_back(source.entity);
-                    notice(source.entity, false, *source.kind, source.target, source.windowStart);
+                for (const auto& [id, component] : net.removes) {
+                    const Kind* kind = kindOf(component);
+                    if (kind == nullptr || inserted.contains({id, component})) continue;
+                    recorded[{id, static_cast<std::size_t>(kind - kinds.data())}] = Recorded{std::nullopt, 0};
                 }
+                for (const NetSpawn& kept : net.spawns) {
+                    const Record& spawn = *kept.record;
+                    for (const Detail::BundleValue& part : spawn.bundle) {
+                        Kind* kind = kindOf(part.component);
+                        if (kind == nullptr || inserted.contains({spawn.entity, part.component}) ||
+                            std::find(kept.taken.begin(), kept.taken.end(), part.component) != kept.taken.end()) {
+                            continue;
+                        }
+                        sources.push_back(Source{kind, spawn.entity, kind->row->ops.targetIn(*part.value), spawn.windowStart, true});
+                    }
+                }
+                newFollowers.clear();
+                detachFollowers.clear();
+                auto aliveAtEnd = [&](EntityId id) { return (alive(id) || spawnOf(id)) && !newFollowers.contains(id); };
+                auto follows = [&](const Source& source) {
+                    return livedInWindow(source.target, source.windowStart) && !aliveAtEnd(source.target);
+                };
+                auto despawnsWith = [](const Source& source) {
+                    return source.kind->row->kind.onTargetDespawn == OnTargetDespawn::Despawn;
+                };
+                // The new followers: a worklist over the sources by target, to the closure.
+                std::multimap<EntityId, std::size_t> byTarget;
+                for (std::size_t i = 0; i < sources.size(); ++i) byTarget.emplace(sources[i].target, i);
+                std::vector<EntityId> work;
+                auto check = [&](const Source& source) {
+                    if (!source.spawned || !despawnsWith(source) || newFollowers.contains(source.entity) || !follows(source)) return;
+                    newFollowers.insert(source.entity);
+                    work.push_back(source.entity);
+                };
+                for (const Source& source : sources) check(source);
+                while (!work.empty()) {
+                    const EntityId next = work.back();
+                    work.pop_back();
+                    for (auto [at, end] = byTarget.equal_range(next); at != end; ++at) check(sources[at->second]);
+                }
+                std::vector<EntityId> oldFollowers;
+                for (const Source& source : sources) {
+                    if (!follows(source)) continue;
+                    if (!despawnsWith(source)) {
+                        detachFollowers.emplace(source.entity, source.kind->row->source);
+                    } else if (!source.spawned) {
+                        oldFollowers.push_back(source.entity);
+                        notice(source.entity, false, *source.kind, source.target, source.windowStart, false);
+                    }
+                }
+                if (oldFollowers.empty()) break;
+                std::sort(oldFollowers.begin(), oldFollowers.end());
+                oldFollowers.erase(std::unique(oldFollowers.begin(), oldFollowers.end()), oldFollowers.end());
+                // An old follower is the identity alive before, so it is alive here: each round destroys at least
+                // one entity, and the loop ends.
+                for (EntityId id : oldFollowers) GYO_ASSERT(alive(id));
+                // Step 2b: the old followers' destroys go into the log, so the walk is taken again.
+                if (Result expanded = expand(oldFollowers); !expanded) return expanded;
+                net = NetOf(records, view);
             }
-            if (oldFollowers.empty()) break;
-            std::sort(oldFollowers.begin(), oldFollowers.end());
-            oldFollowers.erase(std::unique(oldFollowers.begin(), oldFollowers.end()), oldFollowers.end());
-            // Step 2b: the old followers' destroys go into the log, so the walk is taken again.
-            if (Result expanded = expand(oldFollowers); !expanded) return expanded;
-            net = NetOf(records, view);
         }
         for (const Source& source : sources) {
             if (source.spawned && newFollowers.contains(source.entity)) {
-                notice(source.entity, true, *source.kind, source.target, source.windowStart);
+                notice(source.entity, true, *source.kind, source.target, source.windowStart, false);
             }
         }
         // A new follower's identity is never spawned: its spawn and its inserts go (not DroppedMissingEntity).
@@ -1528,7 +1539,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                     if (!detachFollowers.contains({winner.entity, winner.id})) {
                         rejectRelationship(*kind, winner, winner.entity, target);
                     } else {
-                        notice(winner.entity, spawnOf(winner.entity), *kind, target, winner.windowStart);
+                        notice(winner.entity, spawnOf(winner.entity), *kind, target, winner.windowStart, false);
                     }
                     if (existing && spawned) {
                         sources.Erase(winner.entity);
@@ -1583,7 +1594,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                     if (!detachFollowers.contains({source, kind.row->source})) {
                         rejectRelationship(kind, *attach.record, source, *target);
                     } else {
-                        notice(source, spawnOf(source), kind, *target, attach.record->windowStart);
+                        notice(source, spawnOf(source), kind, *target, attach.record->windowStart, false);
                     }
                     sources.Erase(source);
                     std::erase_if(added, [&](const NewCell& c) { return c.entity == source && c.component == kind.row->source; });
@@ -1707,11 +1718,14 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                     candidate.windowStart = at->second.windowStart;
                 }
             }
-            // Condition 2: the target lived in the window and is not alive now.
-            const bool lived = DestroyedSince(candidate.target, candidate.windowStart) ||
-                               std::binary_search(net.ghosts.begin(), net.ghosts.end(), candidate.target) ||
-                               newFollowers.contains(candidate.target);
-            if (!lived || alive(candidate.target)) continue;
+            // Condition 2 (revision 5): a source the kernel took when its target was destroyed is told if the
+            // target was destroyed in this application, whatever the id is when it ends (as Bevy's on_despawn
+            // and on_discard, flecs' OnDeleteTarget); one to be attached, if the target lived in the window and
+            // is not alive when the application ends (a target spawned again with its id takes the source).
+            const bool told = candidate.atDespawn
+                                  ? DestroyedSince(candidate.target, phaseStart)
+                                  : livedInWindow(candidate.target, candidate.windowStart) && !alive(candidate.target);
+            if (!told) continue;
             const auto [at, made] = chosen.try_emplace({candidate.source, candidate.kind, candidate.spawned}, candidate.target);
             GYO_ASSERT(made || at->second == candidate.target);  // one target per key (declaration 10, stop 8)
         }
@@ -1726,6 +1740,9 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
     // resource step and before the sync epoch moves, so they see every change
     // of this sync point. What they record goes to the next window.
     auto deliver = [&]() -> Result {
+        // Kernel-follow-target declaration 3.2: what the observers record sees the World from this step on
+        // (as in a hook round, whose application starts after the one that ran it).
+        applicationStart_ = destroyCount_;
         // Kernel-follow-target declaration 3.5.3: the kernel's TargetDespawned<R> first, then Commands::Trigger.
         for (const Notice& sent : notices) {
             auto observed = RunObservers(ObserverTrigger::TargetDespawned, sent.relationship, &sent.target, sent.source,

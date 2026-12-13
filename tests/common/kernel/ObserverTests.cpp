@@ -82,6 +82,8 @@ SystemResult ModeOnDoor(On<DoorOpened> on, CommandsFor<Inserts<Mode>, Removes<>>
     if (on.Target()) commands.Insert(*on.Target(), Mode{4});
     return Ok();
 }
+// The kernel's TargetDespawned<R> of the built-in ChildOf (no cell's lifetime, so a later round may add it).
+SystemResult ObserveChildTargetDespawned(On<TargetDespawned<ChildOf>>) { return Ok(); }
 SystemResult ObserveTagAdded(On<Add<Tag>> on) {
     Log().push_back("obs+Tag" + TargetText(on.Target()));
     return Ok();
@@ -881,6 +883,11 @@ TEST_CASE("J-59: a later round may not add an Add or Remove observer to a compon
                                               r.Observer<DoorOpened, &LogDoorA>({.name = "a"});
                                           }}});
     CHECK_MESSAGE(static_cast<bool>(event), "[obs-later-round] an observer of an event type may come later");
+    auto despawned = RegisterAll(*registry, {{"later", [](Registrar& r) {
+                                                  r.Observer<TargetDespawned<ChildOf>, &ObserveChildTargetDespawned>({.name = "td"});
+                                              }}});
+    CHECK_MESSAGE(static_cast<bool>(despawned),
+                  "[obs-later-round] an observer of TargetDespawned<R> may come later: " << (despawned ? "ok" : despawned.error().detail));
 }
 
 // ---- Step 7: the cases the adversarial check of the mutant list found missing
@@ -1463,4 +1470,24 @@ TEST_CASE("propagation: Add<T> does not propagate, even when T's id is a propaga
     Hierarchy(rig->world());
     KERNEL_REQUIRE_RUN_OK(rig->Run());
     CHECK_MESSAGE(Joined() == "obs+Pos@1", "[prop-lifecycle] " << Joined());
+}
+
+// ---- kernel-follow-target: TargetDespawned<R> of a relationship the World does not register
+
+namespace {
+// A relationship type no round registers (a relationship type cannot be registered as a plain component).
+struct Leash {
+    EntityId to = 0;
+    static constexpr RelationshipKind kRelationship{.source = "Leash", .target = "Leashed"};
+    static EntityId TargetOf(const Leash& v) noexcept { return v.to; }
+};
+SystemResult ObserveLeashTargetDespawned(On<TargetDespawned<Leash>>) { return Ok(); }
+} // namespace
+
+TEST_CASE("J-59: an observer of TargetDespawned<R> whose relationship R is not registered is a startup error (R-E4)") {
+    auto unregistered = Finish({{"test", [](Registrar& r) {
+                                     Data(r);
+                                     r.Observer<TargetDespawned<Leash>, &ObserveLeashTargetDespawned>({.name = "td"});
+                                 }}});
+    CHECK_MESSAGE(HasRule(unregistered, StartupCode::RE4, "R-6"), "[ktf-observer-unregistered] " << Describe(unregistered));
 }

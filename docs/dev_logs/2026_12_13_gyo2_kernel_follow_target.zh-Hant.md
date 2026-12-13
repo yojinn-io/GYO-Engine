@@ -87,5 +87,43 @@ Owner：「任務卡」Kernel 子實體跟著關係目標消失（GYO2 重建主
 
 ## 發現
 
-- **同一次套用裡先刪再生的目標**：照第 3.5.3 節條件 2 的字面，目標套用結束時活著就不送事件。所以「P 被刪、同一次 `SpawnWithId(P)`」時，第 2 步照 DI-KS 32 連帶刪掉的舊子實體沒有 `TargetDespawned`（它的 `Remove<T>` 與 OnRemove 照跑）。照字面實作，`[ktf-replacement]` 的第二案釘住這個行為（突變 `ktf-notice-replaced-target`），列在合併前核准頁請使用者確認。
+- **同一次套用裡先刪再生的目標**：S1e 照第 3.5.3 節條件 2 的字面實作（舊子不送）。S5 設計審查指出宣告自相矛盾，主會話判 A，修訂 5 改成「Kernel 在目標被銷毀當下處理的來源照送」（見 S5）。
 - commit 標題裡我寫了簡體字「跟随」（`ca259159c`、`2adff8cfa`、`2656c99c1` 的本文）。已推送，不 amend、不 force push。
+
+## S5：審查與修正（2026-12-14）
+
+### 審查
+
+- 設計審查：Opus 5.5／high，唯讀，給宣告、批次表〈每批的設計審查〉、`87c5a8b46..HEAD`。沒有 blocker；should 三件（S-1～S-3）、nit 八件。
+- 純淨 Code Review：**Opus 5.5／high（Fable 停用中，所以不是 Fable）**，`pure-code-reviewer`，prompt 只寫範圍。沒有正確性錯誤，結構意見十一件。
+
+### 處理
+
+- **S-1（宣告自相矛盾，替換的目標）**：問主會話，判 A（HANDOFF `v8-arch-gyo2-1214-505-replaced-target-notice-a`），宣告修訂 5。`Candidate` 加 `atDespawn`（第 2、2b 步收的）；條件 2：`atDespawn` 的用「T 在這次套用裡被銷毀」（`DestroyedSince(T, phaseStart)`），其餘照舊。`[ktf-replacement-old-child]` 改判定並加 `Detach` 類，五點在宣告第 6.4 節；突變 `ktf-notice-replaced-target` 改成字面讀法；DI-KS 32 條件 (2) 改寫。
+- **S-2／純淨 2（`deliver` 的 observer 的窗口起點）**：`deliver` 開頭設 `applicationStart_`（和清空輪一致）；`RunTriggered` 改成存起來、結束時還原（照 `hookTarget_` 的 RAII 寫法），不依賴「不會巢狀」。新案 `[ktf-notice-records-dead-target]`、突變 `ktf-deliver-window-stale`。DI-KS 32 的窗口句補「推送式事件那一步」。窗口起點改放進 `SystemContext`（兩份審查都提）沒有做：建 context 的地方仍要讀同一個 World 上的值，只是換位置；留作後續。
+- **S-3 測試**：
+  - 後續輪次放行 `TargetDespawned` 的 observer：J-59 的 later-round 案加一段；突變 `ktf-later-round-refused`。
+  - 第 2b 步多輪：`[ktf-follower-rounds]`（B 的 id 比 A 小，仍排在 A 之後）。
+  - world_inspection 的 `"target_despawned"`：登記加一個 `TargetDespawned<DockedTo>` observer，golden 多一行；突變 `wi-target-despawned-text`。
+- **設計審查沒查的一點（R 沒登記成關係）**：關係型別不能登記成一般元件（編譯期 `GYO_KERNEL_REJECT_RELATIONSHIP_COMPONENT`），R 沒登記時走既有的 R-6（R-E4）。補測試 `[ktf-observer-unregistered]`，沒有加新的檢查（試寫的檢查走不到，拿掉）。
+- **N-1／N-5／純淨 7（迴圈形狀與終止）**：改成 `if (Change) { for (;;) { … } }`；每輪 `GYO_ASSERT` 舊跟隨者都活著（每輪至少銷毀一個，所以會結束）。`ktf-restore-follows` 的等價理由照設計審查補：`Restore` 的紀錄不經 `Push`（`windowStart` 最大值），而且 `Restore` 的 Spawn 與 Despawn 不會產生幽靈。
+- **N-2／純淨 3**：「活過」抽成 `livedInWindow`，跟隨與條件 2 共用。
+- **N-3**：`inserted` 只記關係的元件。
+- **N-6**：第二個替換案改用 `[ktf-replacement-old-child]`。
+- **N-7**：DI-KS 9 補「同一個 id 的兩個身分都送時，套用前就活著的那個先」。
+
+### 沒有做的（理由）
+
+- 純淨 1（`phase` 拆成 Method Object）：`phase` 原本就是約 400 行的閉包，本卡加了約 200 行。拆它會動到第 0～7 步全部，是獨立的重構，回報主會話列為後續。
+- 純淨 4（通知改在動作當下決定）：條件 1 要看第 2b 步之後重取的淨結果，條件 3 要看整次套用的 `despawns`，動作當下還不知道，所以先收候選、結束時判。identity 的 `bool` 換型別可以跟純淨 1 一起做。
+- 純淨 5（`Kind*` 與索引混用）、純淨 6（銷毀紀錄的清除散在 Executor 與 World）、純淨 8（`expandLinked` 等小冗餘，`expandLinked` 是既有的名字）、純淨 9（旗標算的位置）：不影響正確性，和純淨 1 一起做比較合適，回報主會話。
+- 純淨 10（`On<TargetDespawned<R>>::Target()`）：`Target()`／`OriginalTarget()` 是同一組 API 既有的名字，`DespawnedTarget()` 照同組命名，不另加 `Source()`。
+- 純淨 11（拆測試檔、測試工具共用）：回報主會話列為後續。
+- N-4（第 5、5b 步的 `notice` 與 `detachFollowers` 合併）：可以但不影響正確性，和純淨 1 一起做。
+
+### 驗證
+
+- `gyo_kernel_tests` 606 案、4473 斷言全綠，`gyo_kernel_tests_reversed` 一樣；`gyo_world_inspection_tests` 13 案全綠。
+- 突變：審查修正後範圍 A 25/25（`s5-mutations.log`）；修訂 5 之後 30/30（`s5-mutations-rev5.log`）；world_inspection 1/1（`s5-mutations-wi.log`）。
+- 第一輪 L1（`5143a73e9`，run 49129342019）：windows-x64 編譯失敗，MSVC C1128（`RelationshipTests.cpp` 超過目的檔的 section 上限）。照 repo 既有做法（net、world_inspection 等 7 個測試目標）在 Kernel 測試目標加 `/bigobj`；把 kernel-follow-target 一節拆成獨立檔要先抽共用的測試工具，列為後續（純淨 11）。修正後重新 dispatch。
+- 還沒跑：Module／遊戲的 test preset（本機）、Linux 主機的完整突變重跑（先找主會話排時段）。
