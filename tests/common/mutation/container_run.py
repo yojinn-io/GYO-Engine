@@ -31,6 +31,7 @@ not 0, no baseline failed and every segment finished at the planned head; a muta
 decides.
 """
 import argparse
+import dataclasses
 import datetime
 import hashlib
 import io
@@ -60,9 +61,6 @@ SEGMENT_CPUS, SEGMENT_MEMORY_GIB = 2, 4
 HOST_CPUS, HOST_MEMORY_GIB = 2, 4
 # Disk the host keeps free after every segment's copy of the built tree.
 DISK_MARGIN_GIB = 5
-# How long start gives a segment to write its first record before taking it for not started.
-STARTED_SECONDS = 120
-SEGMENT_RECORD = "/work/out/segment.json"
 # The display Xvfb gives the runner, as in the L1 Linux GPU step.
 SCREEN = "-screen 0 1920x1080x24"
 ICD_DIRECTORY = Path("/usr/share/vulkan/icd.d")
@@ -118,40 +116,42 @@ def disk_count(tree_gib, free_gib):
     return max(1, 1 + int((free_gib - DISK_MARGIN_GIB) // tree_gib))
 
 
+@dataclasses.dataclass(frozen=True)
 class Limits:
     """What a run may take of the host; None leaves a part to the host's size (`docker info`)."""
-
-    def __init__(self, seed_jobs=None, seed_cpus=None, seed_memory_gib=None, segments=None, segment_cpus=None,
-                 segment_memory_gib=None):
-        self.seed_jobs, self.seed_cpus, self.seed_memory_gib = seed_jobs, seed_cpus, seed_memory_gib
-        self.segments, self.segment_cpus, self.segment_memory_gib = segments, segment_cpus, segment_memory_gib
-
-    def with_segments(self, segments):
-        return Limits(self.seed_jobs, self.seed_cpus, self.seed_memory_gib, segments, self.segment_cpus,
-                      self.segment_memory_gib)
+    seed_jobs: int | None = None
+    seed_cpus: float | None = None
+    seed_memory_gib: int | None = None
+    segments: int | None = None
+    segment_cpus: float | None = None
+    segment_memory_gib: int | None = None
 
     def seed(self, cpus):
         """(build jobs, cpus or None, memory GiB or None) of the seed on a host of `cpus`."""
-        return self.seed_jobs or max(1, cpus - HOST_CPUS), self.seed_cpus, self.seed_memory_gib
+        jobs = max(1, cpus - HOST_CPUS) if self.seed_jobs is None else self.seed_jobs
+        return jobs, self.seed_cpus, self.seed_memory_gib
 
     def fit(self, cpus, memory_gib, tree_gib, free_gib):
-        """How many segments the host and its disk hold, at the asked size of a segment or the default one."""
-        return min(segment_count(cpus, memory_gib, self.segment_cpus or SEGMENT_CPUS,
-                                 self.segment_memory_gib or SEGMENT_MEMORY_GIB), disk_count(tree_gib, free_gib))
+        """How many segments the host and its disk hold; each axis counts at the asked size of a segment, or at
+        SEGMENT_CPUS and SEGMENT_MEMORY_GIB when none is asked."""
+        per_cpus = SEGMENT_CPUS if self.segment_cpus is None else self.segment_cpus
+        per_memory = SEGMENT_MEMORY_GIB if self.segment_memory_gib is None else self.segment_memory_gib
+        return min(segment_count(cpus, memory_gib, per_cpus, per_memory), disk_count(tree_gib, free_gib))
 
     def wanted(self, fit):
         """How many segments to deal the mutants into: the asked number, at most what fits."""
-        return min(self.segments, fit) if self.segments else fit
+        return fit if self.segments is None else min(self.segments, fit)
 
     def segment(self, cpus, memory_gib, count):
-        """(cpus, memory GiB) of each of `count` segments: as asked, or an even share of what the host does not keep."""
-        share_cpus = self.segment_cpus or max(1.0, (cpus - HOST_CPUS) / count)
-        share_memory = self.segment_memory_gib or max(SEGMENT_MEMORY_GIB // 2,
-                                                      int((memory_gib - HOST_MEMORY_GIB) / count))
+        """(cpus, memory GiB) of each of `count` segments: on each axis as asked, or an even share of what the host
+        does not keep (memory at least half of SEGMENT_MEMORY_GIB)."""
+        share_cpus = max(1.0, (cpus - HOST_CPUS) / count) if self.segment_cpus is None else self.segment_cpus
+        share_memory = (max(SEGMENT_MEMORY_GIB // 2, int((memory_gib - HOST_MEMORY_GIB) / count))
+                        if self.segment_memory_gib is None else self.segment_memory_gib)
         return share_cpus, share_memory
 
 
-def container_options(name, role, network=False, cpus=None, memory_gib=None):
+def container_options(name, role, *, network=False, cpus=None, memory_gib=None):
     """`docker run` options of a container of run `name`: named gyo-mut-<name>-<role> and labelled, so `clean` finds
     it; no network unless asked; capped at `cpus` and `memory_gib` when given."""
     options = ["--name", resource(name, role), "--label", f"{LABEL}={name}"]
@@ -456,7 +456,7 @@ def start(docker, state, limits, repository_url):
     docker.put(state.name, seed_volume, image, TOOL, tool)
     docker.put(state.name, seed_volume, image, "/work/tool/run.json", json.dumps(task).encode())
     # The seed clones the repository, so it is the one container with a network.
-    docker.run("run", "--rm", *container_options(state.name, "seed", True, seed_cpus, seed_memory),
+    docker.run("run", "--rm", *container_options(state.name, "seed", network=True, cpus=seed_cpus, memory_gib=seed_memory),
                "-v", f"{seed_volume}:/work", *environment, "-e", f"CMAKE_BUILD_PARALLEL_LEVEL={seed_jobs}",
                image, "python3", "-B", TOOL, "seed")
     tree_kib, free_kib = map(int, docker.output(
@@ -484,16 +484,11 @@ def start(docker, state, limits, repository_url):
                    "-v", f"{resource(state.name, index)}:/to", image, "cp", "-a", "/from/.", "/to/")
     for index in range(len(parts)):
         # --init: a process that reaps and forwards signals is PID 1, not the segment (nor an xvfb-run under it).
-        docker.run("run", "-d", "--init", *container_options(state.name, index, False, share_cpus, share_memory),
+        docker.run("run", "-d", "--init", *container_options(state.name, index, cpus=share_cpus, memory_gib=share_memory),
                    "-v", f"{resource(state.name, index)}:/work", *environment,
                    "-e", f"CMAKE_BUILD_PARALLEL_LEVEL={math.ceil(share_cpus)}", image,
                    "python3", "-B", TOOL, "segment", "--index", str(index),
                    stdout=subprocess.DEVNULL)
-    for index in range(len(parts)):
-        if not docker.succeeds("exec", resource(state.name, index), "timeout", str(STARTED_SECONDS), "sh", "-c",
-                               f"until [ -e {SEGMENT_RECORD} ]; do sleep 1; done"):
-            raise SystemExit(f"{resource(state.name, index)}: no {SEGMENT_RECORD} within {STARTED_SECONDS} s, so the "
-                             f"segment did not start (or already stopped); see `docker logs`, then `clean`")
     print(f"{state.name}: started; `wait` blocks until they stop, then `collect`")
 
 
@@ -501,7 +496,7 @@ def wait(docker, state, timeout_hours=None):
     """Block until every segment has stopped; past `timeout_hours`, stop them (collect then finds them unfinished)."""
     names = [resource(state.name, i) for i in range(len(state.load("run.json")["segments"]))]
     try:
-        docker.run("wait", *names, timeout=timeout_hours * 3600 if timeout_hours else None)
+        docker.run("wait", *names, timeout=None if timeout_hours is None else timeout_hours * 3600)
     except subprocess.TimeoutExpired:
         docker.run("stop", *names, stdout=subprocess.DEVNULL)
         raise SystemExit(f"{state.name}: segments still running after {timeout_hours} h, stopped; `collect` reports "
@@ -573,7 +568,7 @@ def classify_run(docker, state, limits, repository_url, timeout_hours=None):
         clean(docker, sub.name)
         make_plan(sub, commit, plan["base"], "all", only)
         try:
-            start(docker, sub, limits.with_segments(1), repository_url)
+            start(docker, sub, dataclasses.replace(limits, segments=1), repository_url)
             wait(docker, sub, timeout_hours)
             sub_summary = collect(docker, sub)
         finally:
@@ -669,15 +664,13 @@ def runner_command(catalog, ids):
 def segment(index):
     task = json.loads((WORK / "tool" / "run.json").read_text(encoding="utf-8"))
     source, out = WORK / "src", WORK / "out"
+    runtime = WORK / "xdg-runtime"
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    environment = {**os.environ, **gpu_environment(ICD_DIRECTORY, runtime)}
     out.mkdir(exist_ok=True)
     head = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"], stdout=subprocess.PIPE,
                           text=True).stdout.strip()
     record = {"index": index, "head": head, "runs": [], "finished": False}
-    # Written before any run, so start sees the segment has started.
-    (out / "segment.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
-    runtime = WORK / "xdg-runtime"
-    runtime.mkdir(mode=0o700, exist_ok=True)
-    environment = {**os.environ, **gpu_environment(ICD_DIRECTORY, runtime)}
     for catalog, ids in task["segments"][index].items():
         log = re.sub(r"[^A-Za-z0-9]+", "_", catalog) + ".log"
         entry = {"catalog": catalog, "log": log, "start": stamp()}
@@ -709,7 +702,8 @@ def read_only_file(path):
 
 
 def limits_of(args):
-    return Limits(args.seed_jobs, args.seed_cpus, args.seed_memory, None, args.segment_cpus, args.segment_memory)
+    return Limits(seed_jobs=args.seed_jobs, seed_cpus=args.seed_cpus, seed_memory_gib=args.seed_memory,
+                  segment_cpus=args.segment_cpus, segment_memory_gib=args.segment_memory)
 
 
 def main():
@@ -725,13 +719,14 @@ def main():
     plan.add_argument("--scope", choices=SCOPES, default="changed-files")
     plan.add_argument("--only-file", help="a file of 'catalog id' lines: keep only these of the selection")
     limits = argparse.ArgumentParser(add_help=False)
-    limits.add_argument("--seed-jobs", type=int, help="the seed's build jobs (default: the host's CPUs - 2)")
+    limits.add_argument("--seed-jobs", type=int, help=f"the seed's build jobs (default: the host's CPUs - {HOST_CPUS})")
     limits.add_argument("--seed-cpus", type=float, help="the seed container's --cpus (default: none)")
     limits.add_argument("--seed-memory", type=int, metavar="GIB", help="the seed container's --memory (default: none)")
     limits.add_argument("--segment-cpus", type=float,
-                        help="each segment's --cpus (default: an even share of the host's CPUs - 2)")
+                        help=f"each segment's --cpus (default: an even share of the host's CPUs - {HOST_CPUS})")
     limits.add_argument("--segment-memory", type=int, metavar="GIB",
-                        help="each segment's --memory (default: an even share of the host's memory - 4 GiB)")
+                        help=f"each segment's --memory (default: an even share of the host's memory - "
+                             f"{HOST_MEMORY_GIB} GiB)")
     timeout = argparse.ArgumentParser(add_help=False)
     timeout.add_argument("--timeout-hours", type=float, help="stop the segments still running after this long")
     commands.add_parser("start", parents=[limits]).add_argument(
@@ -760,7 +755,7 @@ def main():
         base = args.base or git("merge-base", args.head, args.base_ref)
         make_plan(state, args.head, base, args.scope, read_only_file(args.only_file) if args.only_file else None)
     elif args.command == "start":
-        start(docker, state, limits_of(args).with_segments(args.segments), args.repository_url)
+        start(docker, state, dataclasses.replace(limits_of(args), segments=args.segments), args.repository_url)
     elif args.command == "wait":
         wait(docker, state, args.timeout_hours)
     elif args.command == "collect":

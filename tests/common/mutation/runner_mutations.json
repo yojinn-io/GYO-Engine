@@ -207,8 +207,8 @@
         "container-run-limits-declaration 2"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "        return self.seed_jobs or max(1, cpus - HOST_CPUS), self.seed_cpus, self.seed_memory_gib\n",
-      "replace": "        return max(1, cpus - HOST_CPUS), self.seed_cpus, self.seed_memory_gib\n",
+      "find": "        jobs = max(1, cpus - HOST_CPUS) if self.seed_jobs is None else self.seed_jobs\n",
+      "replace": "        jobs = max(1, cpus - HOST_CPUS)\n",
       "expect": "(?:FAIL|ERROR): test_seed_jobs_and_the_seed_cap_are_set_apart",
       "command": [
         "{python}",
@@ -229,8 +229,8 @@
         "container-run-limits-declaration 2"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "*container_options(state.name, \"seed\", True, seed_cpus, seed_memory)",
-      "replace": "*container_options(state.name, \"seed\", True)",
+      "find": "*container_options(state.name, \"seed\", network=True, cpus=seed_cpus, memory_gib=seed_memory)",
+      "replace": "*container_options(state.name, \"seed\", network=True)",
       "expect": "(?:FAIL|ERROR): test_the_asked_seed_and_segments_are_what_the_containers_get",
       "command": [
         "{python}",
@@ -246,13 +246,13 @@
     },
     {
       "id": "cr-fit-ignores-segment-size",
-      "what": "how many segments fit is counted at 2 CPUs and 4 GiB whatever segment size is asked",
+      "what": "how many segments fit is counted at 2 CPUs whatever segment CPUs are asked",
       "guards": [
         "container-run-limits-declaration 2"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "segment_count(cpus, memory_gib, self.segment_cpus or SEGMENT_CPUS,\n                                 self.segment_memory_gib or SEGMENT_MEMORY_GIB)",
-      "replace": "segment_count(cpus, memory_gib)",
+      "find": "        per_cpus = SEGMENT_CPUS if self.segment_cpus is None else self.segment_cpus\n",
+      "replace": "        per_cpus = SEGMENT_CPUS\n",
       "expect": "(?:FAIL|ERROR): test_an_asked_segment_size_sets_how_many_fit_and_what_each_gets",
       "command": [
         "{python}",
@@ -273,7 +273,7 @@
         "container-run-limits-declaration 2"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "        share_cpus = self.segment_cpus or max(1.0, (cpus - HOST_CPUS) / count)\n",
+      "find": "        share_cpus = max(1.0, (cpus - HOST_CPUS) / count) if self.segment_cpus is None else self.segment_cpus\n",
       "replace": "        share_cpus = max(1.0, (cpus - HOST_CPUS) / count)\n",
       "expect": "(?:FAIL|ERROR): test_an_asked_segment_size_sets_how_many_fit_and_what_each_gets",
       "command": [

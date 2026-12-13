@@ -221,9 +221,10 @@ class LimitsOfARun(unittest.TestCase):
         self.assertEqual(container_run.Limits(segments=9).wanted(6), 6)
         self.assertEqual(container_run.Limits().wanted(6), 6)
 
-    def test_with_segments_keeps_the_rest(self):
-        limits = container_run.Limits(3, 2.0, 4, None, 1.0, 2).with_segments(1)
-        self.assertEqual((limits.seed(16), limits.segments, limits.segment(16, 30.6, 1)), ((3, 2.0, 4), 1, (1.0, 2)))
+    def test_one_asked_axis_leaves_the_other_to_the_default(self):
+        limits = container_run.Limits(segment_cpus=4.0)
+        self.assertEqual(limits.fit(16, 30.6, 12.0, 90.0), 3)
+        self.assertEqual(limits.segment(16, 30.6, 3), (4.0, 8))
 
 
 class RecordingDocker(container_run.Docker):
@@ -242,7 +243,7 @@ class RecordingDocker(container_run.Docker):
         self.commands.append(arguments)
         if arguments[0] == "info":
             return f"16 {30 * GIB}"
-        if "du -sk /work | cut -f1; df -k --output=avail /work | tail -1" in arguments:
+        if option(arguments, "--name") == "gyo-mut-n-probe":
             return f"{12 * 2**20}\n{90 * 2**20}"
         raise AssertionError(arguments)
 
