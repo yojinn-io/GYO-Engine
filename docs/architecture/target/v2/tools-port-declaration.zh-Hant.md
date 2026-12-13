@@ -196,11 +196,14 @@
   - **AssetBuilder**：唯一的素材管理者。擁有內容根、`content.json`、catalog、id、建置清單、轉換器、`import`；用 Engine asset 的 `ReadContent`、`IsRelativeContentPath`、`IsValidAssetId`、`ResolveReferencePath`、`WriteCatalog`。
   - **遊戲**：執行期的素材管理（`AssetStore`、`world_asset`）。
 - **資料流**：作者工具寫出中間文件或輸出檔 → AssetBuilder 的 `build`（中間文件）或 `import`（現成的檔）寫進內容根並登記 → 遊戲讀。
-- **中間文件裡的引用**：寫成「相對於這份文件所在資料夾」的路徑，`/` 分隔。
-  - 寫：Engine IO 層的 `RelativeNativePath`（T3 修訂 6 新增，`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`）。
-  - 讀：`IO::Path::Parent`（文件的資料夾）接上引用，再 `IO::Path::RemoveDotSegments`（`engine/core/io/include/engine/io/path/PathUtils.hpp:26`、`:30`）。
+- **中間文件裡的引用**：寫成「相對於這份文件所在資料夾」的路徑，`/` 分隔。換算全用 Engine IO 層的函式（`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`；T3 修訂 6、修訂 7），工具不留自己的一份：
+  - 進來的路徑（對話框、命令列）：`AbsoluteNativePath`。
+  - 寫：`NativeReferenceTo(目標, 文件)`（內部是 `RelativeNativePath(目標, 文件的資料夾)`）。
+  - 讀：`ResolveNativeReference(文件, 引用)`。
+  - 「文件的資料夾」只在這組函式裡算（`<文件>/..`，文件在根時是根）。
   - 文件與目標都在內容根下時，這段文字和內容路徑的相對引用逐字相同；AssetBuilder 照舊用 `ResolveReferencePath` 解析，格式不變。
-- **判斷的歸屬**：引用合不合法（`:`、`\`、控制字元）、有沒有走出內容根、檔在不在、大小寫在大小寫敏感的平台找不找得到：AssetBuilder 判（`build`、`check` 時）。工具只擋自己做不到的：寫出時算不出相對路徑（例：Windows 上不同磁碟），讀時引用不是相對路徑或走到檔案系統的根之上。
+- **判斷的歸屬**：引用合不合法（`:`、`\`、控制字元）、有沒有走出內容根、檔在不在、大小寫在大小寫敏感的平台找不找得到：AssetBuilder 判（`build`、`check` 時）。工具只擋自己做不到的：寫出時算不出相對路徑（例：Windows 上不同磁碟）；讀時引用以 `/`、`\`、磁碟代號（`C:`）開頭（**每個平台都一樣**，修訂 7），或 `..` 走到檔案系統的根之上。
+- **壞的引用不擋開檔**（修訂 7）：一份文件裡有引用讀不出來時，文件照樣打開；那一筆保留原文、標出來（和「找不到的檔」並列），作者在編輯器裡重選就修好；存檔時沒改的壞引用照原文寫回。
 - **代價（接受）**：引用走出內容根之類的錯誤，到 AssetBuilder `build`／`check` 才發現（Blender、Godot 也是這樣；Godot 的 `localize_path` 對專案外的檔原樣回傳）。減輕：工具在欄位旁顯示會寫出的引用文字。
 - **ui_editor（T4）**：照這節的答案是「不讀 catalog」，T4 開工前再確認（`-1212-t3-tools-no-catalog-d1` 沒涵蓋）。
 
@@ -621,6 +624,42 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
     - `seconds`、`sync_seconds` 寫 `-0` 視為 0，通過「≥ 0」，原樣寫回。
   - 不改格式、卡片自己判的修正（`OpenModel` 不選 clip、路徑統一成絕對、試聽的提前聲音、`roundtrip` 不一致時回 4 等）記在 dev_log。估時：審查後的修正約 4～5 h，算在第 5 步；牆鐘時間從核准（18:43）起算，離停止線 37.5 h 還很遠。
 - ~~**路徑部分暫停，等研究卡（HANDOFF `v8-arch-gyo2-1213-tools-interaction-research`）。**~~ **已解除**（12-13，使用者選 A，下面修訂 6）。原文：（12-13，使用者定，主會話轉達）範圍：下面修訂 5 的 (E1) `ReferencePathTo`、(E2) `NativePathWithin`、E2 待定的 A／B 與 `CaseMismatch`、內容根。A／B 與 `CaseMismatch` 不再等著定，併進研究卡「工具與 Engine 的交互模式」（每個工具讀寫哪些中間文件、和 asset Module 的關係）。使用者的前提，原話：「獨立的工具沒有Engine asset 管理的能力」「專業的工具有素材管理的概念，但是我們還沒到那個程度」。已推送的 `5a431c907`（E1、E2 的第一版）、`497fc559a`（E2）、`5173ced2b`（工具改寫）、`905d10665`、`789edd6a5` 先留著、不 revert，去留等研究卡的結論；路徑相關的程式在那之前不動。
+- **修訂 7（12-13，兩個工具共用的路徑換算收進 Engine IO；待主會話核對）**：使用者核准 A（原話「照建議」，HANDOFF `v8-arch-gyo2-1213-tools-path-helpers-engine-io`）。起因：修訂 6 的純淨審查第 1、2 點與 #502 的審查都指出 model_viewer 與物品編輯器的 `AbsolutePath`、`FolderOf`、讀寫引用的換算逐字重複，而且讀寫兩邊各用一套規則（文件在根時不一致，修訂 6 已用 `<文件>/..` 補過一次）。主會話的放行條件：只做「這組換算」；超出就停。
+  - **Engine：IO 層新增三個公開函式**（`NativeFileSystem.hpp`，`RelativeNativePath` 旁；`RelativeNativePath` 留著，`NativeReferenceTo` 用它）：
+    ```cpp
+    /// The native path made absolute (OS::Files::MakeAbsolute) with its '.' and '..' removed as written
+    /// (Path::RemoveDotSegments; '..' at a root stays there), '/' separated. Links are not resolved and it need
+    /// not exist. InvalidPath for an empty path, a Win32 namespace prefix ("//?/", "//./"), or one the OS cannot
+    /// make absolute.
+    IOResult<std::string> AbsoluteNativePath(std::string_view utf8Path);
+
+    /// The reference a document at utf8Document writes for the file at utf8Target: the path from the document's
+    /// folder (RelativeNativePath), so that ResolveNativeReference(utf8Document, result) names
+    /// AbsoluteNativePath(utf8Target) again. InvalidPath as RelativeNativePath (different drives or shares), and
+    /// when the result would not read back as a reference (it starts with a drive: a folder named "C:" on POSIX).
+    IOResult<std::string> NativeReferenceTo(std::string_view utf8Target, std::string_view utf8Document);
+
+    /// The native path a reference in the document at utf8Document names: the document's folder joined with
+    /// reference, '.' and '..' removed as written (as AbsoluteNativePath). A reference is relative on every
+    /// platform: empty, or starting with '/', '\' or a drive ("C:", "c:x"), is InvalidPath; PathEscapesRoot when
+    /// its '..' go above the file system's root. Whether it names a file, or content, is not judged.
+    IOResult<std::string> ResolveNativeReference(std::string_view utf8Document, std::string_view reference);
+    ```
+    - **`Lexical` 不直接公開**：它回的是 `std::filesystem::path` 的根與名字（`RelativeNativePath` 的內部形態），IO 的公開介面一律是 UTF-8 字串；它的字串形式就是 `AbsoluteNativePath`。`Lexical` 改成在 `AbsoluteNativePath` 上切根與名字，兩者同一套規則（修訂 6 純淨審查第 2 點：工具收 `//?/`、Engine 拒，這裡一起變成拒）。
+    - **文件的資料夾不另外公開**：兩個工具要資料夾，都只為了接著讀寫引用；三個函式都收文件路徑，資料夾在裡面算（`<文件>/..`），讀寫兩邊同一處。
+    - **引用的「絕對」改成和平台無關**：不再用 `OS::Files::IsAbsolutePath`（`C:/x` 在 POSIX 上不算絕對、會被接到資料夾後面）。開頭是 `/`、`\`、ASCII 字母加 `:` 的，在所有平台都拒。只看開頭；中間的 `\`、`:` 照第 5.0 節由 AssetBuilder 判。
+    - 錯誤碼用既有的 `InvalidPath`、`PathEscapesRoot`（走出根），不加新的。
+    - 不做 `HostPath` 值型別、不補副檔名檢查（主會話：AGENTS §3）。
+    - 測試（`tests/common/core/io/UserFilesTests.cpp`）：`AbsoluteNativePath`：相對輸入、`.`／`..`、根上的 `..`、空字串與命名空間前綴；`ResolveNativeReference`：下層、同層、上層，文件在根，`/x`、`\x`、`C:/x`、`c:x` 在每個平台都 `InvalidPath`，走出根 `PathEscapesRoot`，空字串；`NativeReferenceTo`：多組輸入「寫出再讀回是同一個」的性質、文件在根、Windows 不同磁碟（執行時判斷，不用 `#ifdef`）。突變加進 `io_user_files_mutations.json`（不拒磁碟代號、不拒 `\` 開頭、走出根不報、資料夾少算一層）。
+  - **兩個工具：改用這組函式**。model_viewer（本卡）與物品編輯器（#502）的 `FolderOf`、讀寫引用裡的路徑運算拿掉；`AbsolutePath` 只剩把 `IOError` 換成工具自己的 `InvalidReference`（錯誤型別的邊界，不是路徑規則）。
+  - **壞的引用不擋開檔**（model_viewer；物品編輯器由 #502 照同樣的做法）：
+    - `ResolveReferences` 不再在第一筆壞引用就讓整份文件失敗：讀得出的欄位成為宿主路徑；讀不出的（`ResolveNativeReference` 回錯）**保留原文**，連同位置與原因交給 `Viewer`。
+    - `Viewer` 把它們列在「壞的引用」（和 `MissingFiles` 並列；壞引用的模型不載入、聲音不試聽）；視窗、`info` 標出來。作者重選那一欄後，它成為宿主路徑、照常換算。
+    - 存檔：沒改的壞引用照原文寫回，`roundtrip` 照樣逐字相同；`CheckModelEvents` 照舊（不查路徑寫法）。
+    - 格式錯誤（JSON、欄位、`(model, clip)` 重複等）照舊讓開檔失敗：只有「引用讀不出來」放寬。
+  - **測試與突變（工具）**：`ReferenceTests` 改用新函式後的行為（絕對引用的三種開頭在每個平台都算壞）；新增「有一筆壞引用的文件打得開、標出那一筆、存回去原文不變」；`DocumentTests` 不變；突變加「壞引用讓整份文件失敗」「壞引用存檔時被換算」。
+  - **#502**：Engine 函式的 commit 先推、通知主會話，#502 merge 後跟著改。
+  - **順序**：(1) Engine 三個函式＋測試＋突變，先過；(2) model_viewer 改用、壞引用不擋開檔；(3) 本機 ctest、相關突變（D184）、L1；(4) Linux 完整重跑（開跑前找主會話）；(5) 核准頁。停止條件：這三個以外要加 Engine 公開介面、或要動 `engine/core/os/Files.hpp` → 停、回報。估時 +2.5～4 h（Engine 約 1～1.5 h，工具約 1.5～2.5 h，壞引用是大頭）。
 - **修訂 6（12-13，交互模式 A；取代修訂 5 的路徑部分；待主會話核對）**：使用者定「工具交互模式選 A」（HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`，gyo2 `7ec182f42`；研究卡 #511 第 7 節影響表的 #501 列、第 8 節）。共同條款寫在第 5.0 節（P15）。修訂 5 的 E1、E2、內容根、E2 的 A／B、`CaseMismatch` 全部不要；修訂 4 (a)(b) 與 (c) 的非路徑項、修訂 5 之後和路徑無關的修正（下面「留下的」）不變。主會話的放行條件：Engine 公開介面只多 `RelativeNativePath` 一個；多了就停。
   - **Engine：撤掉 E1、E2**。
     - E1 `ReferencePathTo`（`5a431c907`）：`ContentPath.hpp`／`.cpp`、`tests/common/asset/ContentPathTests.cpp` 的三個測試、`tests/common/asset/mutations.json` 的 `ar-refto-*` 三個，回到 `5a431c907^`。
