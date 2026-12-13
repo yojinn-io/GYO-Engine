@@ -30,7 +30,8 @@
 | 修訂 2 | 核准（12-12，第 16.9 節）；S1″ 起動工 |
 | S3～S6 | 完成（12-12） | 合併前核准頁 `item-editor-merge-approval.zh-Hant.md`；L1、打包、Linux 完整重跑都過 |
 | 修訂 3 | 12-13 主會話判可以；S7-base、S7、S8 完成（12-13） | merge `497fc559a`（`196a16271`）；路徑改用 Engine、`InputString` 換 `imgui_stdlib`；本機測試全過、突變 14／14 killed（dev_log〈S7-base、S7、S8〉）。S9：兩份審查修正、L1、打包完成（head `18428935e`，突變 18 條）。**12-13 使用者決定路徑部分先停**（HANDOFF `v8-arch-gyo2-1213-tools-interaction-research`）：E2、`CaseMismatch`、內容根併進研究卡「工具與 Engine 的交互模式」；Linux 完整重跑、合併前核准頁重寫等研究卡的結論 |
-| 修訂 4 | **12-13 主會話核對放行**（`866e40cec`，在 A 已核准的範圍內）；S10-base、S10、S11 完成（12-13，merge T3 `c0aac5893`）；S12 進行中 | 12-13 使用者選工具交互模式 A（HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`），解除暫停：拿掉內容根，`weapon` 引用改用 T3 修訂 6 的 IO 層相對化函式 |
+| 修訂 4 | **12-13 主會話核對放行**（`866e40cec`，在 A 已核准的範圍內）；S10-base、S10、S11、S12 的審查修正完成（12-13，`f514e749c`，L1 與打包都過）；Linux 完整重跑與核准頁重寫等修訂 5 | 12-13 使用者選工具交互模式 A（HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`），解除暫停：拿掉內容根，`weapon` 引用改用 T3 修訂 6 的 IO 層相對化函式 |
+| 修訂 5 | **待主會話核對**（12-13，第 19 節）；程式等 T3 修訂 7 的 commit | 12-13 使用者定路徑換算收進 Engine IO（HANDOFF `v8-arch-gyo2-1213-tools-path-helpers-engine-io`，原話「照建議」）；壞的引用不擋開檔 |
 | S1″ | 完成（12-12） | 中間文件 `gyo.item_db` 的讀寫與檢查（`ItemDocument`）、欄位表改寫（`ItemRecord`）、相對路徑（`References`，照 T3）、`ItemDatabase` 改成一份文件（undo 沿用、新增複製移動刪除紀錄、引用不在的標示、存檔前比對磁碟、另存）；v4 的讀寫、多檔存檔、讀遊戲的表全部拿掉。L1 第二次的兩個警告照修法寫進新程式（不再有遮住參數的變數、範圍 for 不接暫時物件） |
 | S2″ | 完成（12-12） | 測試 19 案、550 條（`DocumentTests`、`DatabaseTests`）；fixture 換成出貨 5 筆改寫的中間文件；對齊 target 與複製的遊戲資料拿掉；出貨的 5 個 `item.json` 還原成 `origin/gyo2` 的位元組；IE-6′ 證據 `build/evidence/v8-arch-gyo2-item-editor/ie6/`（5 筆 `ParseItem`／`ParseItemLook` 與 `ParseItemList` 都 `==`） | 主會話轉使用者決定：輸出改成中間文件（第 16 節）。S1、S2 的程式停在 `eda3cbb8e`，不再提交程式；留與丟見第 16.5 節。L1 第二次（run 48950857043）linux、windows 各一個新警告（都在要丟或改寫的程式裡，第 16.5 節末列），測試三平台都過、macos 綠 |
 
@@ -870,4 +871,86 @@ v8-arch-gyo2-item-editor 修訂 4（同一個 PR，#502；在 #501 之後合併�
 - **純淨 8 的其餘部分：輸出鍵 `path` 和 `File()` 名字不同。** `path` 是操作參數的鍵，`inspect` 的輸出沿用；不改名。
 - **設計 9：`Exists` 對資料夾也是真。** 引用指到資料夾屬於 AssetBuilder 要判的寫法。
 - **設計 12：`item.save` 不查副檔名，model_viewer 會查。** 修訂 4 之前就是這樣；要不要補（AGENTS §3 不加防誤用的守衛）一起轉主會話。
+
+## 19. 修訂 5：路徑換算用 Engine IO 的函式，壞的引用不擋開檔（2026-12-13；**上段：資料形式的判定改變**；待主會話核對）
+
+### 19.1 依據
+
+- 使用者 12-13 定：兩個工具逐字重複的路徑換算，收進 Engine IO，做成一組公開函式。原話「照建議」，HANDOFF `v8-arch-gyo2-1213-tools-path-helpers-engine-io`。
+- 函式由 T3 在 #501 的修訂 7 寫並加測試。本卡只用，**不另寫**。
+- 主會話對第 18.8 節轉交的 4 件的判定：
+  - (1) 引用是不是絕對路徑，改成和平台無關：以 `/`、`\\`、磁碟代號開頭的，在所有平台上都不合法。這條規則放進 Engine 那組函式。
+  - (2) 有一筆引用壞掉時，整份文件仍要能打開：壞的引用保留原文並標出來。
+  - (3) 不做 `HostPath`。
+  - (4) 不補副檔名檢查。
+
+### 19.2 改成什麼
+
+| 地方 | 修訂 4（`f514e749c`） | 修訂 5 |
+|---|---|---|
+| 作者給的檔 → 宿主路徑 | 工具的 `AbsolutePath`（`References.cpp`） | Engine IO 的函式。`References.hpp/.cpp` 刪掉 |
+| 文件的資料夾、讀引用 | 工具的 `FolderOf`、`ResolvedWeapons` 裡的 `IsAbsolutePath`＋`RemoveDotSegments` | Engine IO 的函式。絕對路徑的判斷和平台無關（照 (1)） |
+| 寫引用 | `RelativeNativePath(武器, FolderOf(文件))` | Engine IO 那組函式裡寫的方向；照 T3 修訂 7 的簽名 |
+| 壞的引用（絕對、`\\` 或磁碟代號開頭、超過根） | 整份文件 `InvalidReference`，打不開 | **文件照開**。那筆的 `weapon` **保留原文**，列在「壞的引用」清單：紀錄 id、原文、原因，和 `MissingFiles` 並列。視窗標出來，`info` 列出來。寫中間文件時原文照寫，`roundtrip` 照樣逐位元組相同。作者用 `item.set` 換掉（或設 `null`）之後，就從清單拿掉 |
+| `item.save` 的副檔名、`HostPath` | 沒有 | 照舊沒有（(3)、(4)） |
+
+- **壞的引用怎麼存**：照 T3 修訂 7 對 model_viewer 的做法對齊（同一個概念、同一種標法）。T3 推出後，對到這裡；兩邊對不上時停下回報。
+  - 卡片的初案：`ItemFields` 不改。`ItemDatabase` 每一步的狀態裡，除了紀錄，另存「哪些 id 的 `weapon` 是原文」，和紀錄一起被 undo。
+  - 理由：狀態是 memento，標記也要跟著 undo、redo 走。
+- **格式**：`gyo.item_db` v1 不變。寫出的文字只在「壞的引用」那幾筆不同，從「打不開」變成「照原文寫回」。
+- **Engine**：不新增本卡自己的介面。只用 T3 修訂 7 的函式，加上既有的 `IsNativePathWithin`、`Exists`、讀寫。
+
+### 19.3 判定、測試、突變
+
+- **判定**：
+  - IE-7‴ 改成「讀、寫、判斷絕對路徑都經 Engine IO 那組函式」。
+  - 新增 **IE-8**：一筆引用壞掉，文件照開、原文保留並標出、照原文寫回；換掉後清單清空。
+- **測試**：
+  - 拿掉工具自己的換算逐例，這些交 T3 的 Engine 測試：`AbsolutePath` 的逐例、絕對與超過根的拒絕、Windows 不同磁碟。
+  - 工具只測「有沒有呼叫、文件給得對不對、寫到別處時有沒有重算」（同修訂 4），加上 IE-8。
+- **突變**（18 → 約 16，照 T3 的函式落點再定）：
+  - **拿掉 3 個**（邏輯移到 Engine）：`item-db-absolute-reference-taken`、`item-db-above-root-taken`、`item-ref-given-not-absolute`。
+  - **改寫 find**：`-weapon-read-from-cwd`、`-weapon-written-as-host`、`-save-as-written-from-old-file`、`item-op-weapon-held-as-given`。
+  - **新加約 3 個**（IE-8）：
+    - 壞的引用讓整份文件打不開；
+    - 壞的引用不照原文寫回；
+    - 換掉之後仍標成壞的。
+  - **改判定的檢證**照五點寫進 dev_log：
+    - 放寬的地方：壞的引用從拒絕變成照開。
+    - 由誰守：AssetBuilder 讀 `gyo.item_db` 時用 `ResolveReferencePath` 判；Engine IO 那組函式的測試。
+
+### 19.4 拆步、估時、停止條件
+
+```text
+v8-arch-gyo2-item-editor 修訂 5（同一個 PR，#502）
+├─ S13 接 T3 修訂 7 ·········· 一般 merge；References 刪、換算改用 Engine IO 的函式 ················· Opus／high
+├─ S14 壞的引用 ··············· 第 19.2 節：照開、保留原文、標出、照原文寫回、換掉清空；視窗與 info ··· Opus／high
+├─ S15 測試與突變 ············· 第 19.3 節 ······································································ Opus／high
+└─ S16 審查與重驗 ············· 兩份審查（diff）、本機全測、L1、打包、Linux 完整重跑（T3 之後）、核准頁重寫 ··· Opus／high
+```
+
+| 步 | 估時 |
+|---|---|
+| S13 | 1～1.5 h |
+| S14 | 2～3 h |
+| S15 | 1.5～2 h |
+| S16 | 3～4 h（含等 CI 與 Linux） |
+| **修訂 5 計** | **7.5～10.5 h** |
+| **卡片總計** | 修訂 4 為止的 42～55 h ＋ 修訂 5 ＝ **49.5～65.5 h**（中間值 57.5 h） |
+
+- **停止條件**：
+  - **卡片總計的上限 60 h**（修訂 3 定）。修訂 5 的上半估計會超過，所以這次一起交主會話判：
+    - 提高到 70 h；
+    - 或照舊 60 h，到了就停下回報。
+    - 牆鐘：12-12 15:06 起至 12-13 19:32，含等 CI、等 T3、暫停。
+  - 要用 T3 修訂 7 以外的新 Engine 介面。
+  - T3 對「壞的引用」的做法和第 19.2 節的初案對不上，要改格式或 IE-8。
+  - 單一問題超過 2 小時。
+- **上段／下段：上段**。依據：資料形式的判定改變（壞的引用從拒絕變成照開）、用到 Engine 的新公開介面。
+- **模型／檔位**：實作者、設計審查、純淨 Code Review 都是 Opus／high；純淨審查報告寫明和實作者同模型。
+- **先後**：
+  - 程式等 T3 推出修訂 7 的 commit（主會話通知），一般 merge 之後才動。
+  - Linux 完整重跑排在 T3 之後。
+  - 核准頁最後重寫。
+  - #502 在 #501 之後合併。
 
