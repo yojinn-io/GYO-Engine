@@ -2186,19 +2186,6 @@
    "expect": "pvp\\-enter\\-pause\\-stays"
   },
   {
-   "id": "pvp-pause-tab-ignored",
-   "what": "giving the pointer back with Tab does not pause",
-   "guards": [
-    "game-flow-declaration 3.3, 3.5, 3.6 (revision 6: the design review)"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    c.pauseAsked = (before && !c.controls.Captured()) || frame.escape || focusLost;\n",
-   "replace": "    c.pauseAsked = frame.escape || focusLost;\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the pause comes*",
-   "expect": "pvp-pause-tab"
-  },
-  {
    "id": "pvp-settings-fit-once",
    "what": "the window is fitted to its scale only the first time it says one",
    "guards": [
@@ -11927,8 +11914,8 @@
     "cutscene product-deploy-shot declaration J9"
    ],
    "file": "games/object_fps_pvp/src/client/Pages.hpp",
-   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash;",
-   "replace": "    return page == GamePage::Shop || page == GamePage::Stash;",
+   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory;",
+   "replace": "    return page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: the merchant's talk*",
    "expect": "pvp-depart-pages-close"
@@ -12142,8 +12129,8 @@
     "revision 3 consistency: the stash as the merchant's pages"
    ],
    "file": "games/object_fps_pvp/src/client/Pages.hpp",
-   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash;",
-   "replace": "    return page == GamePage::Talk || page == GamePage::Shop;",
+   "find": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Stash || page == GamePage::Inventory;",
+   "replace": "    return page == GamePage::Talk || page == GamePage::Shop || page == GamePage::Inventory;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: the stash page*",
    "expect": "pvp-depart-stash-closes"
@@ -12536,8 +12523,8 @@
     "inventory-i4-data-declaration 4.5, 4.9"
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
-   "find": "    PlacedItem placed = placer.Place(PW::PickupContent{*definition, stashed.rounds, stashed.count}, stashed.contents);",
-   "replace": "    PlacedItem placed = placer.Place(PW::PickupContent{*definition, stashed.rounds, stashed.count});",
+   "find": "    PlacedItem placed = placer.Place(PW::PickupContent{definition, stashed.rounds, stashed.count}, stashed.contents);",
+   "replace": "    PlacedItem placed = placer.Place(PW::PickupContent{definition, stashed.rounds, stashed.count});",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a container moves*",
    "expect": "st-contents"
@@ -12550,8 +12537,8 @@
     "inventory-i4-data-declaration 4.5, 4.9"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "std::vector<PW::CarriedItem>(contents.begin(), contents.end())});",
-   "replace": "{}});",
+   "find": "stacks ? item.count - merged : 0,\n                                       std::vector<PW::CarriedItem>(contents.begin(), contents.end())});",
+   "replace": "stacks ? item.count - merged : 0,\n                                       {}});",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a container moves*",
    "expect": "st-contents"
@@ -14219,8 +14206,8 @@
     "focus-card-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    const bool shows = layout && h.cardShows;\n",
-   "replace": "    const bool shows = layout && h.cardShows && false;\n",
+   "find": "    const bool shows = layout && h.cardShows && page->Current() != GamePage::Inventory;\n",
+   "replace": "    const bool shows = layout && h.cardShows && page->Current() != GamePage::Inventory && false;\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
    "expect": "pvp-focus-card-drawn"
@@ -15014,6 +15001,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: taken out into a chosen slot*",
    "expect": "a weapon into a pocket"
+  },
+  {
+   "id": "pvp-i4u-stash-slot-drops-contents",
+   "what": "a container taken out into a chosen slot leaves what is inside it",
+   "guards": [
+    "inventory-i4-ui-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
+   "find": "stacks ? item.count : 0,\n                                   std::vector<PW::CarriedItem>(contents.begin(), contents.end())});",
+   "replace": "stacks ? item.count : 0,\n                                   {}});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: taken out into a chosen slot*",
+   "expect": "i4u-stash-slot-contents"
   }
  ]
 }

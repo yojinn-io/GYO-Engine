@@ -43,7 +43,8 @@ std::vector<PW::CarriedItem> FullPockets() {
             Carried("nail_ammo", "pocket_4", 0, 60)};
 }
 
-void CheckRefused(const PC::StashMove& move, const PC::PlayerSave& save, const PC::StashRefusalCode code, const char* what) {
+void CheckRefused(const PC::StashMove& move, const PC::PlayerSave& save, const PC::StashRefusalCode code, const char* text) {
+    const std::string what(text); // doctest writes a const char* in a _MESSAGE as a number
     REQUIRE_MESSAGE(move.refused.has_value(), "[st-take-refused] " << what);
     CHECK_MESSAGE(move.refused->code == code, "[st-take-refused] " << what << ": " << PC::ToString(move.refused->code));
     CHECK_MESSAGE(move.save == save, "[st-take-refused] " << what << ": the save as it was");
@@ -195,6 +196,12 @@ TEST_CASE("client: stash: taken out into a chosen slot, the item goes there whol
     PW::CarriedItem filled = pack;
     filled.contents = {Carried("nail_ammo", "pack_2", 0, 25)};
     CHECK_MESSAGE(packed.save.carried == std::vector<PW::CarriedItem>{filled}, "[i4u-stash-slot] into the pack's second slot");
+    // A backpack into the backpack slot, what is inside it with it.
+    PW::CarriedItem full = pack;
+    full.contents = {Carried("nail_ammo", "pack_1", 0, 30)};
+    const PC::StashMove worn = PC::TakeOutTo(rules, SaveOf({}, {{"pack_basic", 0, 0, full.contents}}), 0, character, "backpack");
+    REQUIRE_MESSAGE(!worn.refused, "[i4u-stash-slot] a backpack");
+    CHECK_MESSAGE(worn.save.carried == std::vector<PW::CarriedItem>{full}, "[i4u-stash-slot-contents] what is inside it goes with it");
     // The Nailer into a pocket: a slot of another kind.
     CheckRefused(PC::TakeOutTo(rules, SaveOf({}, {{"nailer_v2", 7, 0}}), 0, character, "pocket_1"), SaveOf({}, {{"nailer_v2", 7, 0}}),
                  PC::StashRefusalCode::WrongKind, "a weapon into a pocket");
