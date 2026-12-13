@@ -5,10 +5,10 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "engine/base/Fnv1a.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
@@ -249,6 +249,94 @@ TEST_CASE("IsNativePathWithin keeps a root written as the disk does not spell it
     CHECK(Within(tree.Native("ASSETS/new.json"), tree.Native("ASSETS")));
 }
 
+namespace {
+
+std::string Relative(const std::string& target, const std::string& base) {
+    auto relative = FS::RelativeNativePath(target, base);
+    REQUIRE_MESSAGE(relative, target << " from " << base);
+    return relative.value();
+}
+
+} // namespace
+
+TEST_CASE("RelativeNativePath walks from a directory to a file by the names they do not share") {
+    const UserTree tree;
+    CHECK(Relative(tree.Native("doc/a.wav"), tree.Native("doc")) == "a.wav");
+    CHECK(Relative(tree.Native("doc/audio/a.wav"), tree.Native("doc")) == "audio/a.wav");
+    CHECK(Relative(tree.Native("audio/a.wav"), tree.Native("weapons/nailer/viewmodel")) == "../../../audio/a.wav");
+    CHECK(Relative(tree.Native("weapons/x.fbx"), tree.Native("weapons/nailer")) == "../x.fbx");
+    CHECK(Relative(tree.Native("doc"), tree.Native("doc")) == ".");
+    CHECK(Relative(tree.Native("doc"), tree.Native("doc/sub")) == "..");
+    // Whole names: "docs" is not inside "doc".
+    CHECK(Relative(tree.Native("docs/a.wav"), tree.Native("doc")) == "../docs/a.wav");
+    // A trailing separator names the directory before it; '.' and '..' go as written; nothing needs to exist.
+    CHECK(Relative(tree.Native("doc/a.wav"), tree.Native("doc/")) == "a.wav");
+    CHECK(Relative(tree.Native("doc/./x/../a.wav"), tree.Native("doc/sub/..")) == "a.wav");
+}
+
+TEST_CASE("RelativeNativePath gives a path that leads from the directory back to the file") {
+    // Joined to the directory and normalized as written (std::filesystem, independent of engine/io), the path names
+    // the file again.
+    const UserTree tree;
+    const std::pair<const char*, const char*> cases[] = {
+        {"a.wav", "."},           {"x/y/z.wav", "x"},      {"x/y/z.wav", "x/y/z"},  {"a.wav", "p/q/r/s"},
+        {"p/q/a.wav", "p/r/s"},   {"p/./q/../a.wav", "p"}, {"p", "p/q/r"},          {"same/dir", "same/dir"},
+    };
+    for (const auto& [target, base] : cases) {
+        const std::filesystem::path relative(Relative(tree.Native(target), tree.Native(base)));
+        // A name after both, so that "p/q/.." and "p" compare the same (lexically_normal keeps the separator).
+        CHECK_MESSAGE((tree.Path(base) / relative / "f").lexically_normal() == (tree.Path(target) / "f").lexically_normal(),
+                      target << " from " << base << ": " << relative.generic_string());
+    }
+}
+
+TEST_CASE("RelativeNativePath does not follow links") {
+    // The way back is taken as written; a link on the way is a name like any other.
+    const UserTree tree;
+    tree.Write("real/doc/keep.txt", "");
+    std::error_code error;
+    std::filesystem::create_directory_symlink(tree.Path("real/doc"), tree.Path("alias"), error);
+    if (error) {
+        MESSAGE("symbolic links unavailable here: " << error.message());
+        return;
+    }
+    CHECK(Relative(tree.Native("real/doc/a.wav"), tree.Native("alias")) == "../real/doc/a.wav");
+    CHECK(Relative(tree.Native("alias/a.wav"), tree.Native("alias")) == "a.wav");
+}
+
+TEST_CASE("RelativeNativePath resolves a relative path against the current directory") {
+    CHECK(Relative("a/b.wav", ".") == "a/b.wav");
+    CHECK(Relative("b.wav", "a") == "../b.wav");
+    const std::u8string current = std::filesystem::current_path().generic_u8string();
+    CHECK(Relative(std::string(current.begin(), current.end()) + "/a/b.wav", "a") == "b.wav");
+}
+
+TEST_CASE("RelativeNativePath compares names as the platform's paths do") {
+#ifdef _WIN32
+    // NTFS names ignore case, so the folders are the same ones; the names come back as the file spells them.
+    CHECK(Relative("C:/Assets/Audio/a.wav", "c:/assets/doc") == "../Audio/a.wav");
+    CHECK(Relative("//server/share/a/x.wav", "//SERVER/Share/b") == "../a/x.wav");
+#else
+    CHECK(Relative("/Assets/a.wav", "/assets/doc") == "../../Assets/a.wav");
+#endif
+}
+
+TEST_CASE("RelativeNativePath refuses what has no path between them and what is not a path") {
+    std::vector<std::pair<std::string, std::string>> refused = {
+        {"", "/x"}, {"/x", ""}, {"//?/C:/x/a.wav", "C:/x"}, {"C:/x/a.wav", "//./C:/x"},
+    };
+#ifdef _WIN32
+    refused.push_back({"D:/x/a.wav", "C:/x"});                    // another drive
+    refused.push_back({"//server/one/a.wav", "//server/two/doc"}); // another share
+    refused.push_back({"//other/share/a.wav", "//server/share"});  // another server
+#endif
+    for (const auto& [target, base] : refused) {
+        const auto relative = FS::RelativeNativePath(target, base);
+        REQUIRE_MESSAGE(!relative, target << " from " << base);
+        CHECK(relative.error().code == IOErrorCode::InvalidPath);
+    }
+}
+
 TEST_CASE("IsNativePathWithin resolves a relative path against the current directory") {
     const std::u8string current = std::filesystem::current_path().generic_u8string();
     const std::string here(current.begin(), current.end());
@@ -292,61 +380,6 @@ TEST_CASE("IsNativePathWithin refuses a path that is not UTF-8") {
     const std::string invalid = "bad\xff/name";
     for (const auto& [candidate, root] : {std::pair<std::string, std::string>{invalid, "/"}, {"/", invalid}}) {
         auto within = FS::IsNativePathWithin(candidate, root);
-        REQUIRE_FALSE(within);
-        CHECK(within.error().code == IOErrorCode::InvalidPath);
-    }
-}
-
-namespace {
-
-// The names within root, or nullopt when NativePathWithin answers PathEscapesRoot.
-std::optional<std::string> Below(const std::string& candidate, const std::string& root) {
-    auto within = FS::NativePathWithin(candidate, root);
-    if (!within) {
-        CHECK(within.error().code == IOErrorCode::PathEscapesRoot);
-        return std::nullopt;
-    }
-    return within.value();
-}
-
-} // namespace
-
-TEST_CASE("NativePathWithin names a path by what follows the root") {
-    const UserTree tree;
-    tree.Write("root/inside/doc.json", "");
-    tree.Write("rootx/doc.json", "");
-    CHECK(Below(tree.Native("root/inside/doc.json"), tree.Native("root")) == std::optional<std::string>("inside/doc.json"));
-    CHECK(Below(tree.Native("root/not-yet/new.json"), tree.Native("root")) == std::optional<std::string>("not-yet/new.json"));
-    CHECK(Below(tree.Native("root/./inside/../inside/doc.json"), tree.Native("root")) ==
-          std::optional<std::string>("inside/doc.json"));
-    CHECK(Below(tree.Native("root/inside/doc.json"), tree.Native("root") + "/") == std::optional<std::string>("inside/doc.json"));
-    CHECK(Below(tree.Native("root"), tree.Native("root")) == std::optional<std::string>(""));
-    CHECK(Below(tree.Native("root") + "/", tree.Native("root")) == std::optional<std::string>(""));
-    CHECK_FALSE(Below(tree.Native("rootx/doc.json"), tree.Native("root")));
-    CHECK_FALSE(Below(tree.Native("root/../rootx/doc.json"), tree.Native("root")));
-    CHECK_FALSE(Below(tree.Native("root"), tree.Native("root/inside")));
-}
-
-TEST_CASE("NativePathWithin succeeds exactly where IsNativePathWithin holds") {
-    const UserTree tree;
-    tree.Write("Root/ui/doc.json", "");
-    tree.Write("other/doc.json", "");
-    const std::pair<const char*, const char*> cases[] = {
-        {"Root/ui/doc.json", "Root"}, {"Root/ui/doc.json", "root"}, {"ROOT/ui/new.json", "Root"},
-        {"Root", "Root"},             {"other/doc.json", "Root"},   {"Root/../other/doc.json", "Root"},
-        {"Root/ui", "Root/ui/doc.json"},
-    };
-    for (const auto& [candidate, root] : cases) {
-        const std::string pair = std::string(candidate) + " within " + root;
-        CAPTURE(pair);
-        CHECK(Below(tree.Native(candidate), tree.Native(root)).has_value() == Within(tree.Native(candidate), tree.Native(root)));
-    }
-}
-
-TEST_CASE("NativePathWithin refuses what is not a path") {
-    for (const auto& [candidate, root] : {std::pair<std::string, std::string>{"", "/"}, {"/", ""},
-                                          {"//?/C:/x/doc.json", "//?/C:/x"}, {"bad\xff/name", "/"}}) {
-        auto within = FS::NativePathWithin(candidate, root);
         REQUIRE_FALSE(within);
         CHECK(within.error().code == IOErrorCode::InvalidPath);
     }
