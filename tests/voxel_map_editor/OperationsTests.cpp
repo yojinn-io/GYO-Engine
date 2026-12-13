@@ -234,8 +234,6 @@ TEST_CASE("[voxel-ops-options] a box too large and a --block that is not <RRGGBB
     CHECK(HandlerError(table, document, "voxel.import_gox",
                        "{\"file\":" + gox + ",\"block\":[\"51544a=cube\",\"51544A=slab\"]}")
               .code == ErrorCode::InvalidOption);
-    CHECK(HandlerError(table, document, "voxel.catalog", R"({"map_dir":"m","id":"a/b","path":"p"})").code ==
-          ErrorCode::InvalidOption);
 }
 
 TEST_CASE("[voxel-ops-schema] every operation's arguments have a JSON Schema that reads back; the commands' names") {
@@ -248,11 +246,14 @@ TEST_CASE("[voxel-ops-schema] every operation's arguments have a JSON Schema tha
         CHECK(Json::Parse(*schema).has_value());
     }
     for (const std::string_view command :
-         {"build-map", "verify-map", "inspect", "inspect-map", "catalog", "import-boxes", "import-gox", "synthesize"}) {
+         {"build-map", "verify-map", "inspect", "inspect-map", "import-boxes", "import-gox", "synthesize"}) {
         CAPTURE(command);
         REQUIRE(table.Find(OperationForCommand(command)) != nullptr);
     }
     CHECK(OperationForCommand("inspect") == "voxel.inspect_grid");
     CHECK(OperationForCommand("edit").empty());
     CHECK(OperationForCommand("build").empty());
+    // A map's catalog entries are AssetBuilder's (import): the editor has no catalog command.
+    CHECK(OperationForCommand("catalog").empty());
+    CHECK(table.Find("voxel.catalog") == nullptr);
 }

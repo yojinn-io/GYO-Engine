@@ -17,7 +17,7 @@ using OperationTable = GYO::Engine::Shell::OperationTable<VoxelDocument, Error>;
 
 // On the open document: voxel.open, voxel.inspect, voxel.set_cells, voxel.fill_shape, voxel.brush_stroke, voxel.undo,
 // voxel.redo, voxel.save and voxel.import_gox. On files only (the command line's commands): voxel.build_map,
-// voxel.verify_map, voxel.inspect_grid, voxel.inspect_map, voxel.catalog, voxel.import_boxes, voxel.import_gox_file
+// voxel.verify_map, voxel.inspect_grid, voxel.inspect_map, voxel.import_boxes, voxel.import_gox_file
 // and voxel.synthesize. Reply::text is what the command line prints or the window's status; Reply::data is a JSON
 // object. InvalidOption for a value the parameters' shapes take that the operation does not accept; NotOpen for an
 // operation on the open document while none is open.
