@@ -23,6 +23,7 @@
 // Peer's ledger on; the packet acks do not.
 
 #include <algorithm>
+#include <any>
 #include <array>
 #include <concepts>
 #include <cstdint>
@@ -121,8 +122,9 @@ struct ComponentEntry final {
     // A Diffable type (NetEntry::ReplicateDiff; net-sync-diff declaration 4.4-4.7). Its encode writes the whole value
     // with its index (DiffForm::Whole); the operations go on the wire as DiffForm::Operations.
     struct Diff {
-        // The operation codec's version (in the protocol hash).
-        std::uint32_t version = 1;
+        // What the protocol hash takes in place of the codec's version (net-sync-diff-eb declaration 3.3): T's
+        // signature and kNetVersion, and T::Diff's signature.
+        std::string hashText;
         // Server, once a frame before any Peer is sent: puts a history on every entity with T that has none, and
         // clears the history of one whose T was written without ApplyDiff.
         std::function<void(ReplicaWorld&)> check;
@@ -135,12 +137,14 @@ struct ComponentEntry final {
         std::function<std::optional<State>(ReplicaWorld&, Kernel::EntityId)> state;
         // Server: writes the newest count operations of the entity's history, the oldest of them first.
         std::function<void(ReplicaWorld&, Kernel::EntityId, std::uint32_t count, NetWriter&)> encodeNewest;
-        // Client: reads count operations, applies all but the first skip of them to the value whole (T's codec
-        // bytes) and writes the result's bytes into out. false: whole is not a T, an operation cannot be read, or
-        // one does not apply.
-        std::function<bool(std::span<const std::byte> whole, NetReader& operations, std::uint16_t count, std::uint32_t skip,
-                           std::vector<std::byte>& out)>
-            applyOperations;
+        // Client: its value is a T (std::any holding T), so applying operations never goes through T's codec.
+        // Decodes a whole value (T's codec bytes) into value; false, value untouched: the bytes are not a T.
+        std::function<bool(std::span<const std::byte> whole, std::any& value)> decode;
+        // Reads count operations and applies all but the first skip of them to value, in place. false: an operation
+        // cannot be read or one does not apply (value may then hold some of them).
+        std::function<bool(std::any& value, NetReader& operations, std::uint16_t count, std::uint32_t skip)> applyOperations;
+        // Writes value as T's codec bytes into out (what the World and the rollback inbox are written from).
+        std::function<void(const std::any& value, std::vector<std::byte>& out)> encode;
     };
     std::optional<Diff> diff;
 };
@@ -538,10 +542,10 @@ struct NetReplicaState final {
     std::uint64_t replaces = 0;
     std::array<std::uint64_t, kReplicaDropCount> drops{};
     // Diffable components (net-sync-diff declaration 4.7): per (entity, wire), the newest value the server sent whole
-    // or as operations that this client has (its index and T's codec bytes; the server's value, not the World's).
+    // or as operations that this client has (its index and the T itself; the server's value, not the World's).
     struct DiffBase {
         std::uint32_t index = 0;
-        std::vector<std::byte> bytes;
+        std::any value;
     };
     std::map<std::pair<Kernel::EntityId, std::uint16_t>, DiffBase> diffBases;
     // K3, a component that rolls back: the values it had, by index, back to one older than the rollback depth (a late
@@ -549,7 +553,7 @@ struct NetReplicaState final {
     struct DiffKept {
         std::uint32_t index = 0;
         std::uint32_t tick = 0;
-        std::vector<std::byte> bytes;
+        std::any value;
     };
     std::map<std::pair<Kernel::EntityId, std::uint16_t>, std::vector<DiffKept>> diffKept;
     // The values this client asked the server for whole (DiffReset), until one comes; and the requests not sent yet.
@@ -1032,14 +1036,17 @@ public:
     // A Diffable component (net-sync-diff declaration 4.1): replicated as Replicate<T> does, except that a Peer with
     // a recent value is sent the operations recorded since (Net::ApplyDiff) instead of the whole value. Registers
     // DiffHistory<T> in this World (the author's System that records declares it). Not a relationship's source.
+    // T and T::Diff go by the codecs made from their fields (FieldCodec; net-sync-diff-eb declaration 3.1): no codec
+    // is taken.
     template <Diffable T>
-    void ReplicateDiff(std::string name, Codec<T> codec, Codec<typename T::Diff> diffCodec, ReplicateOptions options = {}) {
+    void ReplicateDiff(std::string name, ReplicateOptions options = {}) {
         static_assert(!Kernel::kRelationshipSource<T>, "NetEntry::ReplicateDiff<T>: a relationship's source goes whole with the structure");
-        GYO_ASSERT(diffCodec.encode && diffCodec.decode && "NetEntry::ReplicateDiff<T>: give the operations' codec (encode and decode)");
+        const Codec<T> codec = FieldCodec<T>();
+        const Codec<typename T::Diff> diffCodec = FieldCodec<typename T::Diff>();
         RegisterDiffHistory<T>(setup_->Registrar(), name);
         auto entry = MakeComponentEntry<T>(std::move(name), codec, options);
         ComponentEntry::Diff diff;
-        diff.version = diffCodec.version;
+        diff.hashText = "gen=" + FieldHashText<T>() + ":diff=" + FieldSignature<typename T::Diff>();
         diff.check = [](ReplicaWorld& world) {
             std::vector<Kernel::EntityId> ids;
             world.template ReadColumn<T>([&](Kernel::EntityId id, Kernel::ChangeStamp, Kernel::ChangeStamp, const T&) { ids.push_back(id); });
@@ -1077,21 +1084,30 @@ public:
                 for (std::uint32_t n = history.Held() - count; n < history.Held(); ++n) encode(writer, history.At(n));
             });
         };
-        diff.applyOperations = [decode = codec.decode, encode = codec.encode, decodeDiff = diffCodec.decode](
-                                   std::span<const std::byte> whole, NetReader& operations, std::uint16_t count, std::uint32_t skip,
-                                   std::vector<std::byte>& out) {
-            T value{};
+        diff.decode = [decode = codec.decode](std::span<const std::byte> whole, std::any& value) {
+            T decoded{};
             NetReader reader(whole);
-            if (!decode(reader, value) || reader.Remaining() != 0) return false;
+            if (!decode(reader, decoded) || reader.Remaining() != 0) return false;
+            value = std::move(decoded);
+            return true;
+        };
+        diff.applyOperations = [decodeDiff = diffCodec.decode](std::any& value, NetReader& operations, std::uint16_t count,
+                                                               std::uint32_t skip) {
+            T* typed = std::any_cast<T>(&value);
+            GYO_ASSERT(typed != nullptr && "NetEntry::ReplicateDiff<T>: the client's value is a T");
             for (std::uint32_t n = 0; n < count; ++n) {
                 typename T::Diff one{};
                 if (!decodeDiff(operations, one)) return false;
-                if (n >= skip && !T::ApplyDiff(value, one)) return false;
+                if (n >= skip && !T::ApplyDiff(*typed, one)) return false;
             }
+            return true;
+        };
+        diff.encode = [encode = codec.encode](const std::any& value, std::vector<std::byte>& out) {
+            const T* typed = std::any_cast<T>(&value);
+            GYO_ASSERT(typed != nullptr && "NetEntry::ReplicateDiff<T>: the client's value is a T");
             out.clear();
             NetWriter writer(out);
-            encode(writer, value);
-            return true;
+            encode(writer, *typed);
         };
         entry->diff = std::move(diff);
         entry->encode = [encode = codec.encode](ReplicaWorld& world, Kernel::EntityId id, NetWriter& writer) {

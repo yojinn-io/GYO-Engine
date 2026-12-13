@@ -4,6 +4,10 @@
 // the client last wrote it (DI-1; the server keeps its Trails by tick for this). Synthetic data only.
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <any>
+#include <bit>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <tuple>
@@ -55,13 +59,22 @@ struct Mark {
 };
 inline void HashValue(K::Hasher& h, const Mark& v) { HashValue(h, v.value); }
 
-// The client's ApplyDiff refuses this many operations (T20: a client that cannot apply what the server sends).
+// The client's ApplyDiff refuses this many Set operations (T20: a client that cannot apply what the server sends).
 int& ClientRefusals() {
     static int refusals = 0;
     return refusals;
 }
+// Whether the clients' frames are running (Trails::ClientFrame): the server's ApplyDiff never refuses.
+bool& AtClient() {
+    static bool at = false;
+    return at;
+}
 
 bool Trail::ApplyDiff(Trail& trail, const Diff& diff) {
+    if (AtClient() && diff.op == Diff::Op::Set && ClientRefusals() > 0) {
+        --ClientRefusals();
+        return false;
+    }
     switch (diff.op) {
     case Diff::Op::Push:
         trail.items.push_back(diff.a);
@@ -81,41 +94,10 @@ bool Trail::ApplyDiff(Trail& trail, const Diff& diff) {
     return false;
 }
 
-N::Codec<Trail> TrailCodec() {
-    return {[](N::NetWriter& w, const Trail& v) {
-                w.Value(static_cast<std::uint32_t>(v.items.size()));
-                for (const std::int32_t item : v.items) w.Value(item);
-            },
-            [](N::NetReader& r, Trail& v) {
-                std::uint32_t count = 0;
-                if (!r.Value(count) || count > r.Remaining() / 4) return false;
-                v.items.resize(count);
-                for (std::int32_t& item : v.items) {
-                    if (!r.Value(item)) return false;
-                }
-                return true;
-            },
-            1};
-}
-N::Codec<Trail::Diff> TrailDiffCodec() {
-    return {[](N::NetWriter& w, const Trail::Diff& d) {
-                w.Value(static_cast<std::uint8_t>(d.op));
-                w.Value(d.a);
-                w.Value(d.b);
-            },
-            [](N::NetReader& r, Trail::Diff& d) {
-                std::uint8_t op = 0;
-                if (!r.Value(op) || op > static_cast<std::uint8_t>(Trail::Diff::Op::Clear) || !r.Value(d.a) || !r.Value(d.b)) return false;
-                d.op = static_cast<Trail::Diff::Op>(op);
-                if (d.op == Trail::Diff::Op::Set && ClientRefusals() > 0) {
-                    // Decoded at the client only (the server never decodes an operation): the refusal is the client's.
-                    --ClientRefusals();
-                    d.a = -1;
-                }
-                return true;
-            },
-            1};
-}
+// The codecs the net Module makes from Trail's fields (net-sync-diff-eb declaration 3.1): what ReplicateDiff uses,
+// and what Replicate<Trail> is given here.
+N::Codec<Trail> TrailCodec() { return N::FieldCodec<Trail>(); }
+N::Codec<Trail::Diff> TrailDiffCodec() { return N::FieldCodec<Trail::Diff>(); }
 
 // ---- The server's script, by tick
 
@@ -407,7 +389,7 @@ void RegisterTrails(O::WorldSetup& s, const Options options) {
     N::NetEntry net(s);
     net.Replicate<Mark>("Mark", {[](N::NetWriter& w, const Mark& v) { w.Value(v.value); }, [](N::NetReader& r, Mark& v) { return r.Value(v.value); }, 1});
     if (options.replicated == Replicated::Diff) {
-        net.ReplicateDiff<Trail>("Trail", TrailCodec(), TrailDiffCodec());
+        net.ReplicateDiff<Trail>("Trail");
     } else {
         net.Replicate<Trail>("Trail", TrailCodec());
         N::RegisterDiffHistory<Trail>(r, "Trail");
@@ -681,11 +663,24 @@ struct Trails {
             if (at == entity->second.end()) continue;
             ++basesChecked;
             ++tally.checks;
-            if (at->second != base.bytes) tally.Fail("the base of " + std::to_string(key.first) + " at index " + std::to_string(base.index) + " differs");
+            // The client's T, written by the same codec: equal bytes are the server's value (the codec is lossless).
+            const Trail* value = std::any_cast<Trail>(&base.value);
+            std::vector<std::byte> bytes;
+            if (value != nullptr) {
+                N::NetWriter writer(bytes);
+                TrailCodec().encode(writer, *value);
+            }
+            if (value == nullptr || at->second != bytes) tally.Fail("the base of " + std::to_string(key.first) + " at index " + std::to_string(base.index) + " differs");
         }
     }
     void ClientFrame() {
-        for (auto& product : clientProducts) REQUIRE(static_cast<bool>(product->RunFrame()));
+        AtClient() = true;
+        for (auto& product : clientProducts) {
+            const bool ran = static_cast<bool>(product->RunFrame());
+            if (!ran) AtClient() = false;
+            REQUIRE(ran);
+        }
+        AtClient() = false;
         for (auto& pair : links) pair.first.Advance();
         *clock += Ms(16);
         Check();
@@ -1038,14 +1033,25 @@ TEST_CASE("diff: T13 the protocol hash: without a Diffable component it is uncha
     plain.components.push_back(entry);
     const std::uint64_t before = plain.Hash();
     CHECK(before == GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;c:Trail:1;"));
+    // A Diffable component: the shapes of T and T::Diff and T's kNetVersion in place of the codec's version
+    // (net-sync-diff-eb declaration 3.3), as text.
     auto diffEntry = std::make_shared<N::ComponentEntry>(*entry);
     diffEntry->diff.emplace();
-    diffEntry->diff->version = 1;
+    diffEntry->diff->hashText = "gen={vec<i32>}:v=1:diff={u8,i32,i32}";
     N::NetRegistry diffed;
     diffed.components.push_back(diffEntry);
-    CHECK(diffed.Hash() == GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;c:Trail:1:diff=1;"));
-    diffEntry->diff->version = 2;
-    CHECK(diffed.Hash() != GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;c:Trail:1:diff=1;"));
+    CHECK(diffed.Hash() == GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;c:Trail:gen={vec<i32>}:v=1:diff={u8,i32,i32};"));
+    diffEntry->diff->hashText = "gen={vec<i32>}:v=2:diff={u8,i32,i32}";
+    CHECK(diffed.Hash() != GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;c:Trail:gen={vec<i32>}:v=1:diff={u8,i32,i32};"));
+}
+
+TEST_CASE("diff: T13 ReplicateDiff<Trail> hashes Trail's and its operation's shapes and Trail's kNetVersion") {
+    Trails run;
+    const N::NetRegistry& registry = *run.ClientWorld().Resource<N::NetWorldLink>()->registry;
+    const auto trail = std::find_if(registry.components.begin(), registry.components.end(), [](const auto& one) { return one->name == "Trail"; });
+    REQUIRE(trail != registry.components.end());
+    REQUIRE((*trail)->diff.has_value());
+    CHECK((*trail)->diff->hashText == "gen={vec<i32>}:v=1:diff={u8,i32,i32}");
 }
 
 TEST_CASE("diff: T13 a server that replicates Trail whole and a client that replicates it as a Diffable do not connect") {
@@ -1290,3 +1296,150 @@ TEST_CASE("diff: T22e a Trail taken off and put back at one sync point, recorded
     CheckEnd(run);
     CHECK_MESSAGE(Whole(run.Ledger(), N::DiffWhole::AfterDirectWrite) == 1, "the swapped Trail went whole once, after the write");
 }
+
+// ---- T23: nothing between the operations and the client's value rounds (net-sync-diff-eb declaration 4, 6.2). The
+// codecs are the ones made from the fields (lossless), and the client applies the operations to its T itself, never
+// through a codec. Two clients: one loses nothing (one operation a message), one loses half (operations sent again,
+// several in one message).
+//   Gauge       a float, its operation adds a float: it breaks Diffable's third term (float arithmetic) on purpose,
+//               on one platform here so that it rounds alike, to see that net itself rounds nothing.
+//   FixedGauge  the same with a precision of its own (Net::Fixed, declaration 3.3a): its operation adds to the
+//               integer, as an author who wants hundredths writes it. Every end holds the same integer.
+
+namespace {
+
+struct Gauge {
+    float x = 0.0F;
+    struct Diff {
+        float add = 0.0F;
+    };
+    static bool ApplyDiff(Gauge& gauge, const Diff& diff) {
+        gauge.x = gauge.x + diff.add;
+        return true;
+    }
+    static Diff Step() { return Diff{0.004F}; }
+    [[nodiscard]] std::uint64_t Bits() const { return std::bit_cast<std::uint32_t>(x); }
+};
+inline void HashValue(K::Hasher& h, const Gauge& v) { HashValue(h, v.x); }
+
+struct FixedGauge {
+    N::Fixed<std::int32_t, 1000> x;
+    struct Diff {
+        std::int32_t add = 0;
+    };
+    static bool ApplyDiff(FixedGauge& gauge, const Diff& diff) {
+        gauge.x.raw += diff.add;
+        return true;
+    }
+    static Diff Step() { return Diff{4}; }
+    [[nodiscard]] std::uint64_t Bits() const { return static_cast<std::uint32_t>(x.raw); }
+};
+inline void HashValue(K::Hasher& h, const FixedGauge& v) { HashValue(h, v.x.raw); }
+
+constexpr std::uint64_t kGaugeLastTick = 60;
+
+template <class G>
+K::SystemResult SpawnGauge(K::Res<W::Tick> tick, K::Spawn<K::Bundle<G>> spawn) {
+    if (tick->value != 1) return {};
+    if (auto id = spawn.New(G{}); !id) return GYO::Engine::Base::Err(std::move(id).error());
+    return {};
+}
+template <class G>
+K::SystemResult AddGauge(K::Res<W::Tick> tick, K::Query<K::Write<G>> gauges, K::Query<K::Write<N::DiffHistory<G>>> histories) {
+    if (tick->value < 1 || tick->value > kGaugeLastTick) return {};
+    for (const K::EntityId id : gauges.Entities()) (void)N::ApplyDiff(gauges.template GetMut<G>(id), histories.template GetMut<N::DiffHistory<G>>(id), G::Step());
+    return {};
+}
+
+template <class G>
+void RegisterGauges(O::WorldSetup& s) {
+    s.Registrar().Component<G>({.name = "Gauge"});
+    N::NetEntry(s).ReplicateDiff<G>("Gauge");
+    s.Registrar().AddSystem<&SpawnGauge<G>>(FixedAt("SpawnGauge", {}));
+    s.Registrar().AddSystem<&AddGauge<G>>(FixedAt("AddGauge", {OrderName<"SpawnGauge">{}}));
+    s.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        world.SetResource(W::TimeSampling{15'625'000, W::SamplingMode::ManualDelta});
+        return {};
+    });
+}
+
+template <class G>
+struct Gauges {
+    std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
+    std::vector<std::pair<N::MemoryLink, N::MemoryLink>> links;
+    std::unique_ptr<O::Product> serverProduct;
+    std::vector<std::unique_ptr<O::Product>> clientProducts;
+
+    explicit Gauges(const std::vector<N::MemoryLinkSettings>& settings) {
+        std::vector<N::MemoryLink> serverEnds;
+        for (const auto& one : settings) {
+            links.push_back(N::MemoryLink::Pair(one));
+            serverEnds.push_back(links.back().first);
+        }
+        auto reader = [now = clock] { return *now; };
+        End server = GameEnd(N::NetRole::Server, {});
+        server.build = [](O::WorldSetup& s) { RegisterGauges<G>(s); };
+        server.net.link = std::make_shared<HubLink>(std::move(serverEnds));
+        server.net.clock = reader;
+        server.net.seed = 17;
+        auto built = O::Product::Build(Describe(server), Units(true));
+        REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
+        serverProduct = std::move(*built);
+        for (std::size_t i = 0; i < settings.size(); ++i) {
+            End client = GameEnd(N::NetRole::Client, {});
+            client.build = [](O::WorldSetup& s) { RegisterGauges<G>(s); };
+            client.range = E::EntityIdsOptions{static_cast<K::EntityId>(200'001 + i * 100'000), static_cast<K::EntityId>(300'000 + i * 100'000)};
+            client.net.link = std::make_shared<N::MemoryLink>(links[i].second);
+            client.target.server = N::MemoryLink::EndpointA();
+            client.target.userId = 3 + i;
+            client.net.clock = reader;
+            auto c = O::Product::Build(Describe(client), Units(true));
+            REQUIRE_MESSAGE(static_cast<bool>(c), Reported(c));
+            clientProducts.push_back(std::move(*c));
+        }
+    }
+    K::World& ServerWorld() { return serverProduct->World("Net").GetWorld(); }
+    K::World& ClientWorld(const std::size_t i) { return clientProducts[i]->World("Net").GetWorld(); }
+    const N::NetReplicaState& Replica(const std::size_t i) { return *ClientWorld(i).template Resource<N::NetReplicaState>(); }
+    void Frames(const int count) {
+        for (int f = 0; f < count; ++f) {
+            REQUIRE(static_cast<bool>(serverProduct->RunFrame()));
+            for (auto& product : clientProducts) REQUIRE(static_cast<bool>(product->RunFrame()));
+            for (auto& pair : links) pair.first.Advance();
+            *clock += Ms(16);
+        }
+    }
+    static const G* Of(K::World& world) {
+        for (const K::EntityId id : world.Entities()) {
+            if (const G* gauge = world.template Get<G>(id)) return gauge;
+        }
+        return nullptr;
+    }
+};
+
+// Each client's own value and its World's are the server's, bit for bit.
+template <class G>
+void CheckGauges() {
+    Gauges<G> run({N::MemoryLinkSettings{}, Impaired(5000, 0, 3000)});
+    run.Frames(kGaugeLastTick + 70);
+    const G* server = Gauges<G>::Of(run.ServerWorld());
+    REQUIRE(server != nullptr);
+    CHECK_MESSAGE(server->Bits() != G{}.Bits(), "the server applied operations");
+    for (std::size_t i = 0; i < run.clientProducts.size(); ++i) {
+        const N::NetReplicaState& replica = run.Replica(i);
+        CHECK_MESSAGE(replica.diffMessagesApplied > 0, "client " << i << " applied operations");
+        REQUIRE(replica.diffBases.size() == 1);
+        const G* value = std::any_cast<G>(&replica.diffBases.begin()->second.value);
+        REQUIRE(value != nullptr);
+        CHECK_MESSAGE(value->Bits() == server->Bits(), "client " << i << "'s value " << value->Bits() << ", the server's " << server->Bits());
+        const G* world = Gauges<G>::Of(run.ClientWorld(i));
+        REQUIRE(world != nullptr);
+        CHECK_MESSAGE(world->Bits() == server->Bits(), "client " << i << "'s World " << world->Bits() << ", the server's " << server->Bits());
+    }
+}
+
+} // namespace
+
+TEST_CASE("diff: T23 a float Gauge: the clients' values are the server's, bit for bit") { CheckGauges<Gauge>(); }
+
+TEST_CASE("diff: T23 a Fixed Gauge: every end holds the same integer") { CheckGauges<FixedGauge>(); }

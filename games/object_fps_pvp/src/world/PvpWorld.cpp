@@ -269,45 +269,6 @@ N::Codec<ShotRecord> ShotCodec() {
             // 2: a World hit names the Shootable it met in target (overhead-ui declaration 3.5); the bytes are as in 1.
             2};
 }
-// The bytes WriteHit writes: tick, attacker, part.
-constexpr std::size_t kHitBytes = sizeof(Hit::tick) + sizeof(Hit::attacker) + sizeof(Hit::part);
-void WriteHit(N::NetWriter& w, const Hit& hit) {
-    w.Value(hit.tick);
-    w.Value(hit.attacker);
-    w.Value(hit.part);
-}
-bool ReadHit(N::NetReader& r, Hit& hit) { return r.Value(hit.tick) && r.Value(hit.attacker) && r.Value(hit.part); }
-// The whole list: its count, then each hit (kHitBytes).
-N::Codec<HitLog> HitLogCodec() {
-    return {[](N::NetWriter& w, const HitLog& v) {
-                w.Value(v.Count());
-                for (const Hit& hit : v.hits) WriteHit(w, hit);
-            },
-            [](N::NetReader& r, HitLog& v) {
-                std::uint32_t count = 0;
-                if (!r.Value(count) || count > r.Remaining() / kHitBytes) return false;
-                v.hits.resize(count);
-                for (Hit& hit : v.hits) {
-                    if (!ReadHit(r, hit)) return false;
-                }
-                return true;
-            },
-            1};
-}
-// One change: the operation, then the hit (Clear's is not read).
-N::Codec<HitLog::Diff> HitLogDiffCodec() {
-    return {[](N::NetWriter& w, const HitLog::Diff& d) {
-                w.Value(static_cast<std::uint8_t>(d.op));
-                WriteHit(w, d.hit);
-            },
-            [](N::NetReader& r, HitLog::Diff& d) {
-                std::uint8_t op = 0;
-                if (!r.Value(op) || op > static_cast<std::uint8_t>(HitLog::Diff::Op::Clear)) return false;
-                d.op = static_cast<HitLog::Diff::Op>(op);
-                return ReadHit(r, d.hit);
-            },
-            1};
-}
 N::Codec<PickupRecord> PickupCodec() {
     return {[](N::NetWriter& w, const PickupRecord& v) { w.Value(v.tick); }, [](N::NetReader& r, PickupRecord& v) { return r.Value(v.tick); },
             1};
@@ -2269,7 +2230,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         net.Replicate<PlayerCombat>("PlayerCombat", CombatCodec());
         net.Replicate<ShotRecord>("ShotRecord", ShotCodec());
         // The hits of a life go as their changes (net-sync-diff declaration 5).
-        net.ReplicateDiff<HitLog>("HitLog", HitLogCodec(), HitLogDiffCodec());
+        net.ReplicateDiff<HitLog>("HitLog");
         net.Replicate<Owner>("Owner", OwnerCodec());
         net.Replicate<Item>("Item", ItemCodec());
         // An item is seen with its holder; while its holder is not at a client, the whole item is not either.

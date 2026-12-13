@@ -5,13 +5,29 @@
 // recent value is sent the operations after it instead of the whole value.
 //
 //   struct Trail { std::vector<int> items; struct Diff { ... }; static bool ApplyDiff(Trail&, const Diff&); };
-//   NetEntry(setup).ReplicateDiff<Trail>("Trail", trailCodec, diffCodec);   // both ends
+//   NetEntry(setup).ReplicateDiff<Trail>("Trail");                         // both ends
 //   RegisterDiffHistory<Trail>(setup.Registrar(), "Trail");                 // a World without the net Module
 //   Net::ApplyDiff(trails.GetMut<Trail>(e), histories.GetMut<Net::DiffHistory<Trail>>(e), Trail::Diff{...});
 //
 // A write that does not go through ApplyDiff is allowed: the server sees it (by the cell's write number, kernel W-11:
 // every write takes a new one, in the same System call too) and sends the whole value to every Peer once. Taking T for
 // writing is a write: after ApplyDiff, read T through Mut::Read(), not the non-const ->.
+//
+// T and T::Diff go on the wire by the codec the net Module makes from their fields (FieldCodec.hpp; net-sync-diff-eb
+// declaration 3.1): there is no codec of the author's here, and none can be given. A value goes and comes back bit
+// for bit; a precision of its own is the type's (a Fixed field, at every end, the server's value too). T::kNetVersion
+// (optional, default 1) is raised when what an operation does, or what a value stands for, changes and the fields'
+// shape does not (both ends must agree on it).
+//
+// The client keeps T itself and applies the same operations in the same order, so its T is the server's only when:
+//   - ApplyDiff makes structural edits only (add, remove, set one element, clear) and reads nothing but T and the
+//     operation (no Resource, no global, no clock);
+//   - ApplyDiff does no floating-point arithmetic (it may store a float the operation carries): platforms and their
+//     libm need not round alike;
+//   - ApplyDiff depends on no order the standard library leaves to the implementation: an unordered container it
+//     walks, or a sort that is not stable (std::sort, std::nth_element) with equal keys. Use std::stable_sort, or
+//     keys that differ.
+// Nothing checks these; a T that breaks one leaves the client with a different value until the next whole one.
 
 #include <concepts>
 #include <cstdint>
@@ -22,15 +38,18 @@
 
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/Registry.hpp"
+#include "engine/net/FieldCodec.hpp"
 
 namespace GYO::Engine::Net {
 
 // A type whose values change by the author's operations: T::Diff is one operation, T::ApplyDiff applies it (false:
 // it does not apply to this value, which stays as it was). T::kHistoryLength (optional, 1 to 65535, default 64) is how
-// many operations the server keeps for a Peer that is behind.
+// many operations the server keeps for a Peer that is behind. T and T::Diff are types the net Module makes a codec
+// for (FieldEncodable); T is copied (the client keeps the values a rollback may go back to).
 template <class T>
-concept Diffable = std::default_initializable<T> && std::default_initializable<typename T::Diff> && std::copy_constructible<typename T::Diff> &&
-                   requires(T& value, const typename T::Diff& diff) {
+concept Diffable = std::default_initializable<T> && std::copy_constructible<T> && FieldEncodable<T> &&
+                   std::default_initializable<typename T::Diff> && std::copy_constructible<typename T::Diff> &&
+                   FieldEncodable<typename T::Diff> && requires(T& value, const typename T::Diff& diff) {
                        { T::ApplyDiff(value, diff) } -> std::same_as<bool>;
                    };
 

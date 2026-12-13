@@ -2813,13 +2813,13 @@
   },
   {
    "id": "sd-structure-overwrite",
-   "what": "a structure's whole Trail does not overwrite a value the client has",
+   "what": "a structure's whole Trail does not overwrite a value the client has (find rewritten by net-sync-diff-eb EB2: the client keeps T itself)",
    "guards": [
     "net-sync-diff-declaration 7"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            SetDiff(state, key, index, set->second, tick, rolling);\n            ++state.diffWholesApplied;",
-   "replace": "            if (state.diffBases.count(key) == 0) SetDiff(state, key, index, set->second, tick, rolling);\n            ++state.diffWholesApplied;",
+   "find": "            if (!SetDiff(*registry.components[wire], state, key, index, set->second, tick, rolling)) {",
+   "replace": "            if (state.diffBases.count(key) == 0 && !SetDiff(*registry.components[wire], state, key, index, set->second, tick, rolling)) {",
    "target": "gyo_net_tests",
    "cases": "diff: T19 *",
    "expect": "DI\\-1|DI\\-4|clients end with"
@@ -2904,13 +2904,13 @@
   },
   {
    "id": "sd-kept-rebuild-skip",
-   "what": "K3: a late tick is made from a kept value without skipping the operations the kept value has",
+   "what": "K3: a late tick is made from a kept value without skipping the operations the kept value has (find rewritten by net-sync-diff-eb EB2: the client keeps T itself)",
    "guards": [
     "net-sync-diff-declaration 7"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "entry.diff->applyOperations(start->bytes, operations, read.count, start->index - from, out)",
-   "replace": "entry.diff->applyOperations(start->bytes, operations, read.count, 0, out)",
+   "find": "entry.diff->applyOperations(value, operations, read.count, start->index - from)",
+   "replace": "entry.diff->applyOperations(value, operations, read.count, 0)",
    "target": "gyo_net_tests",
    "cases": "diff: T11 K3 the inbox*",
    "expect": "DI\\-1"
@@ -2956,16 +2956,29 @@
   },
   {
    "id": "sd-hash-no-diff",
-   "what": "the protocol hash leaves the Diffable form out",
+   "what": "the protocol hash leaves the Diffable form out (find rewritten by net-sync-diff-eb EB2: the shapes and kNetVersion in place of the codec's version)",
    "guards": [
     "net-sync-diff-declaration 7"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (entry->diff) text += \":diff=\" + std::to_string(entry->diff->version);\n",
-   "replace": "",
+   "find": "(entry->diff ? entry->diff->hashText : std::to_string(entry->version))",
+   "replace": "std::to_string(entry->version)",
    "target": "gyo_net_tests",
    "cases": "diff: T13 *",
-   "expect": "diff=1|ProtocolMismatch|Hash"
+   "expect": "gen=|ProtocolMismatch|Hash"
+  },
+  {
+   "id": "sd-hash-no-op-shape",
+   "what": "ReplicateDiff's hash text leaves the operation's shape out (two ends whose T::Diff differ connect)",
+   "guards": [
+    "net-sync-diff-eb-declaration 3.3"
+   ],
+   "file": "engine/modules/net/include/engine/net/Replication.hpp",
+   "find": "        diff.hashText = \"gen=\" + FieldHashText<T>() + \":diff=\" + FieldSignature<typename T::Diff>();",
+   "replace": "        diff.hashText = \"gen=\" + FieldHashText<T>();",
+   "target": "gyo_net_tests",
+   "cases": "diff: T13 *",
+   "expect": "hashText"
   },
   {
    "id": "sd-entry-before-after-get",

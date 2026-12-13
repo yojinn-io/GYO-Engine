@@ -1,6 +1,7 @@
 #include "engine/net/Replication.hpp"
 
 #include <algorithm>
+#include <any>
 #include <limits>
 #include <bit>
 #include <cmath>
@@ -24,9 +25,9 @@ std::uint64_t NetRegistry::Hash() const {
     // /3: the value parts carry the replicated Resources (Q8 (b)).
     std::string text = "gyo.net.registrations/3;";
     for (const auto& entry : components) {
-        text += "c:" + entry->name + ":" + std::to_string(entry->version);
-        // A Diffable type (net-sync-diff declaration 4.6): its operations' codec; a registry without one hashes as before.
-        if (entry->diff) text += ":diff=" + std::to_string(entry->diff->version);
+        // A Diffable type (net-sync-diff-eb declaration 3.3): the shapes of T and T::Diff and T's kNetVersion in place
+        // of the codec's version; a registry without one hashes as before.
+        text += "c:" + entry->name + ":" + (entry->diff ? entry->diff->hashText : std::to_string(entry->version));
         if (entry->source) {
             // A relationship's source: its declaration (net-relationship declaration 6.5, Q-B (A)); how the server
             // sends it (follow, withhold) is not what the client reads, so it is not taken.
@@ -1333,15 +1334,25 @@ void ForgetDiffs(NetReplicaState& state, const Kernel::EntityId entity) {
     std::erase_if(state.diffAsked, [entity](const DiffKey& key) { return key.first == entity; });
 }
 
-// The client's value of key is now (index, bytes), at tick.
-void SetDiff(NetReplicaState& state, const DiffKey key, const std::uint32_t index, std::span<const std::byte> bytes, const std::uint32_t tick,
-             const RollingBack* rolling) {
+// K3, a component that rolls back: the client's value of key at tick is kept (a copy of the T).
+void KeepDiff(NetReplicaState& state, const DiffKey key, const NetReplicaState::DiffBase& base, const std::uint32_t tick,
+              const RollingBack* rolling) {
+    if (rolling != nullptr && rolling->Component(key.second)) {
+        state.diffKept[key].push_back(NetReplicaState::DiffKept{base.index, tick, base.value});
+    }
+}
+
+// The client's value of key is now the whole value bytes (T's codec bytes) at index, at tick. false, nothing changed:
+// the bytes are not a T.
+bool SetDiff(const ComponentEntry& entry, NetReplicaState& state, const DiffKey key, const std::uint32_t index, std::span<const std::byte> bytes,
+             const std::uint32_t tick, const RollingBack* rolling) {
+    std::any value;
+    if (!entry.diff->decode(bytes, value)) return false;
     NetReplicaState::DiffBase& base = state.diffBases[key];
     base.index = index;
-    base.bytes.assign(bytes.begin(), bytes.end());
-    if (rolling != nullptr && rolling->Component(key.second)) {
-        state.diffKept[key].push_back(NetReplicaState::DiffKept{index, tick, base.bytes});
-    }
+    base.value = std::move(value);
+    KeepDiff(state, key, base, tick, rolling);
+    return true;
 }
 
 // The operations cannot be applied to the value here: it is dropped and the server is asked for it whole.
@@ -1390,7 +1401,11 @@ bool ResolveDiff(const ComponentEntry& entry, NetReplicaState& state, const Kern
             return false;
         }
         state.diffAsked.erase(asked);
-        SetDiff(state, key, read.index, read.rest, tick, rolling);
+        if (!SetDiff(entry, state, key, read.index, read.rest, tick, rolling)) {
+            Drop(state, ReplicaDrop::Malformed);
+            AskWhole(state, key);
+            return false;
+        }
         ++state.diffWholesApplied;
         out.assign(read.rest.begin(), read.rest.end());
         return true;
@@ -1405,7 +1420,11 @@ bool ResolveDiff(const ComponentEntry& entry, NetReplicaState& state, const Kern
             out.assign(read.rest.begin(), read.rest.end());
             return true;
         }
-        SetDiff(state, key, read.index, read.rest, tick, rolling);
+        if (!SetDiff(entry, state, key, read.index, read.rest, tick, rolling)) {
+            Drop(state, ReplicaDrop::Malformed);
+            AskWhole(state, key);
+            return false;
+        }
         ++state.diffWholesApplied;
         out.assign(read.rest.begin(), read.rest.end());
         return true;
@@ -1431,10 +1450,12 @@ bool ResolveDiff(const ComponentEntry& entry, NetReplicaState& state, const Kern
             Drop(state, ReplicaDrop::BeyondDepth);
             return false;
         }
-        if (!entry.diff->applyOperations(start->bytes, operations, read.count, start->index - from, out)) {
+        std::any value = start->value;
+        if (!entry.diff->applyOperations(value, operations, read.count, start->index - from)) {
             Drop(state, ReplicaDrop::Malformed);
             return false;
         }
+        entry.diff->encode(value, out);
         ++state.diffHistoryRebuilt;
         return true;
     }
@@ -1444,12 +1465,16 @@ bool ResolveDiff(const ComponentEntry& entry, NetReplicaState& state, const Kern
         return false;
     }
     const std::uint32_t skip = base->second.index - from;
-    if (!entry.diff->applyOperations(base->second.bytes, operations, read.count, skip, out)) {
+    // In place on the client's T: no operation goes through T's codec, so the value never drifts from the server's
+    // by the codec (only the World's copy is written from T's codec bytes).
+    if (!entry.diff->applyOperations(base->second.value, operations, read.count, skip)) {
         Drop(state, ReplicaDrop::Malformed);
         AskWhole(state, key);
         return false;
     }
-    SetDiff(state, key, to, out, tick, rolling);
+    base->second.index = to;
+    KeepDiff(state, key, base->second, tick, rolling);
+    entry.diff->encode(base->second.value, out);
     ++state.diffMessagesApplied;
     state.diffOpsApplied += read.count - skip;
     return true;
@@ -1874,7 +1899,11 @@ SystemResult ApplyStructure(ReplicaWorld& world, const NetRegistry& registry, Ne
             const auto set = std::find_if(parsed.sets.begin(), parsed.sets.end(), [wire](const auto& one) { return one.first == wire; });
             const DiffKey key{parsed.entity, wire};
             std::erase(state.diffAsked, key);
-            SetDiff(state, key, index, set->second, tick, rolling);
+            // Bytes that are not a T are not the client's value: it asks for one (the World's write counts them).
+            if (!SetDiff(*registry.components[wire], state, key, index, set->second, tick, rolling)) {
+                AskWhole(state, key);
+                continue;
+            }
             ++state.diffWholesApplied;
         }
     }
