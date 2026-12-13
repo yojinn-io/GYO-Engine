@@ -39,6 +39,10 @@ Result<ImportReport> ImportAsset(const ImportRequest& request) {
     ImportReport report;
     report.outputPath = Asset::JoinContentRoot(request.contentRoot, request.path);
     report.catalog = content->manifest.catalogs[registered.catalog];
+    const std::array<std::string, 1> target{request.path};
+    if (auto spelled = detail::CheckSpelling(request.contentRoot, target); !spelled) {
+        return Base::Err(std::move(spelled).error());
+    }
     auto kept = detail::KeptFiles::Of(request.contentRoot, *content, {});
     if (!kept) return Base::Err(std::move(kept).error());
     const std::array<std::string, 1> own{request.id};

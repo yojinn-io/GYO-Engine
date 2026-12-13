@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -156,9 +157,17 @@ Result<std::optional<RegistrationRequest>> Reconcile(const BuildOutput& output, 
     return std::optional<RegistrationRequest>();
 }
 
-Result<Plan> MakePlan(const BuildRequest& request) {
+// Whose spelling a plan checks before converting: the files it reads (FileCache does), or also every registered file
+// and every build's source, so that check names every file to rename at once.
+enum class Spelling : std::uint8_t { FilesRead = 1, EveryFile };
+
+Result<Plan> MakePlan(const BuildRequest& request, const Spelling spelling) {
     auto content = detail::ReadContentRoot(request.contentRoot);
     if (!content) return Base::Err(std::move(content).error());
+    const std::array<std::string, 1> manifestPath{std::string(kManifestName)};
+    if (auto spelled = detail::CheckSpelling(request.contentRoot, manifestPath); !spelled) {
+        return Base::Err(std::move(spelled).error());
+    }
     auto manifestBytes = detail::ReadFile(Asset::JoinContentRoot(request.contentRoot, kManifestName));
     if (!manifestBytes) return Base::Err(std::move(manifestBytes).error());
     auto manifest = ParseManifest(detail::AsText(*manifestBytes));
@@ -181,6 +190,15 @@ Result<Plan> MakePlan(const BuildRequest& request) {
     // Every build's source is kept, the ones not built this time too.
     std::vector<std::string> sources;
     for (const BuildEntry& build : manifest->builds) sources.push_back(build.source);
+    if (spelling == Spelling::EveryFile) {
+        std::vector<std::string> paths = sources;
+        for (const Asset::Catalog& catalog : plan.content.catalogs) {
+            for (const Asset::CatalogEntry& entry : catalog.assets) paths.push_back(entry.path);
+        }
+        if (auto spelled = detail::CheckSpelling(request.contentRoot, paths); !spelled) {
+            return Base::Err(std::move(spelled).error());
+        }
+    }
     auto kept = detail::KeptFiles::Of(request.contentRoot, plan.content, sources);
     if (!kept) return Base::Err(std::move(kept).error());
     detail::FileCache files(request.contentRoot);
@@ -223,7 +241,7 @@ bool Same(const std::optional<std::vector<std::byte>>& bytes, const std::string_
 } // namespace
 
 Result<BuildReport> Build(const BuildRequest& request) {
-    auto plan = MakePlan(request);
+    auto plan = MakePlan(request, Spelling::FilesRead);
     if (!plan) return Base::Err(std::move(plan).error());
 
     BuildReport report;
@@ -246,7 +264,7 @@ Result<BuildReport> Build(const BuildRequest& request) {
 }
 
 Result<CheckReport> Check(const BuildRequest& request) {
-    auto plan = MakePlan(request);
+    auto plan = MakePlan(request, Spelling::EveryFile);
     if (!plan) return Base::Err(std::move(plan).error());
     CheckReport report;
     for (const PlannedOutput& planned : plan->outputs) {

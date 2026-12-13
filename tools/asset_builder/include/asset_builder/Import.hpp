@@ -39,7 +39,8 @@ struct ImportReport final {
 // written before it) and for what does not read back as written; InvalidCatalog for a content root asset refuses or a
 // catalog that changed between two reads; InvalidRegistration for what PlanRegistration refuses; InvalidImport for a
 // file its loader refuses and a path not of the loader's format; ReplacesKeptFile for a file that would replace one
-// it may not.
+// it may not; CaseMismatch for a path whose existing folders or file are stored under another spelling (content.json and
+// the catalogs included), before anything is written.
 [[nodiscard]] Result<ImportReport> ImportAsset(const ImportRequest& request);
 
 } // namespace asset_builder

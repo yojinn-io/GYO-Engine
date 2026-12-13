@@ -478,6 +478,118 @@
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: a document its converter does not read*",
    "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-case-root-compared",
+   "what": "the whole stored path, the content root's part too, is set against the content path",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.2"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "tools/asset_builder/src/ContentAccess.cpp",
+   "find": "    return stored.substr(separator + 1);",
+   "replace": "    return stored;",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-case: a catalog content.json lists*",
+   "expect": "CHECK\\( imported\\.error\\(\\)\\.detail =="
+  },
+  {
+   "id": "tools-ab-case-first-only",
+   "what": "only the first misspelled path is named, not every one",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.2"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "tools/asset_builder/src/ContentAccess.cpp",
+   "find": "        mismatches += (mismatches.empty() ? \"\" : \"\\n\") + contentPath + \" is stored as \" + std::string(spelled);\n",
+   "replace": "        mismatches += (mismatches.empty() ? \"\" : \"\\n\") + contentPath + \" is stored as \" + std::string(spelled);\n        break;\n",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-case: build reads only what it needs*",
+   "expect": "CHECK\\( checked\\.error\\(\\)\\.detail =="
+  },
+  {
+   "id": "tools-ab-case-catalogs-unchecked",
+   "what": "content.json and the catalogs it lists are read without their spelling checked",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.2"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "tools/asset_builder/src/ContentAccess.cpp",
+   "find": "    if (auto spelled = CheckSpelling(root, files); !spelled) return Base::Err(std::move(spelled).error());\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-case: a catalog content.json lists*",
+   "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-case-check-reads-only",
+   "what": "check names only the files a build reads, not every registered file",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.2"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "    auto plan = MakePlan(request, Spelling::EveryFile);",
+   "replace": "    auto plan = MakePlan(request, Spelling::FilesRead);",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-case: build reads only what it needs*",
+   "expect": "CHECK\\( checked\\.error\\(\\)\\.detail =="
+  },
+  {
+   "id": "tools-ab-case-read-unchecked",
+   "what": "a file a build reads is read without its spelling checked",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.2"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "tools/asset_builder/src/Converter.cpp",
+   "find": "        if (auto spelled = CheckSpelling(root_, std::span(&contentPath, 1)); !spelled) {",
+   "replace": "        if (auto spelled = Result<void>{}; !spelled) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-case: build refuses a file it reads*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-case-manifest-unchecked",
+   "what": "the build manifest is read without its spelling checked",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.2"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "    if (auto spelled = detail::CheckSpelling(request.contentRoot, manifestPath); !spelled) {",
+   "replace": "    if (auto spelled = Result<void>{}; !spelled) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-case: a build manifest stored*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-case-import-unchecked",
+   "what": "import writes to a path without its spelling checked",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.2"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "tools/asset_builder/src/Import.cpp",
+   "find": "    if (auto spelled = detail::CheckSpelling(request.contentRoot, target); !spelled) {",
+   "replace": "    if (auto spelled = Result<void>{}; !spelled) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-case: a path whose folder*",
+   "expect": "REQUIRE_FALSE\\( imported\\.has_value\\(\\) \\) is NOT correct"
   }
  ]
 }

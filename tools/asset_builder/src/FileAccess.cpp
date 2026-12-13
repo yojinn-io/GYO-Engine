@@ -48,6 +48,12 @@ Result<std::string> Resolved(const std::string& path) {
     return std::move(*resolved);
 }
 
+Result<std::string> PathAsStored(const std::string& path) {
+    auto stored = GYO::Engine::OS::Files::PathAsStored(path);
+    if (!stored) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot read the stored spelling", stored.error(), path));
+    return std::move(*stored);
+}
+
 Result<bool> Exists(const std::string& path) {
     auto exists = GYO::Engine::OS::Files::Exists(path);
     if (!exists) return Base::Err(FileError(ErrorCode::ReadFailed, "cannot tell whether it exists", exists.error(), path));

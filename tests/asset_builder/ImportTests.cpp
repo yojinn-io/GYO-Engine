@@ -68,6 +68,50 @@ ErrorCode Refusal(const Fixture& fixture, const ImportRequest& request) {
 
 } // namespace
 
+TEST_CASE("AB-case: a path whose folder is stored under another spelling is refused and nothing is written") {
+    const Fixture fixture("case-folder");
+    WriteText(fixture.root / "Audio" / "keep.txt", "x\n");
+    const auto before = Snapshot(fixture.root);
+    const auto imported = ImportAsset(fixture.Request("a.wav", "audio/a.wav", "game.audio.a", "sound"));
+    if (IgnoresCase(fixture.root)) {
+        REQUIRE_FALSE(imported.has_value());
+        CHECK(imported.error().code == ErrorCode::CaseMismatch);
+        CHECK(imported.error().detail == "audio/a.wav is stored as Audio/a.wav");
+        CHECK(Snapshot(fixture.root) == before);
+    } else {
+        // Another folder where names compare byte for byte: nothing is misspelled.
+        CHECK(imported.has_value());
+    }
+}
+
+TEST_CASE("AB-case: a file already in the content root, registered under another spelling of its name, is refused") {
+    const Fixture fixture("case-file");
+    WriteBytes(fixture.root / "audio" / "Hit.wav", Wav(48000, 1, 16, 480));
+    ImportRequest request = fixture.Request("a.wav", "audio/hit.wav", "game.audio.hit", "sound");
+    request.file = Utf8(fixture.root / "audio" / "Hit.wav");
+    const auto imported = ImportAsset(request);
+    if (IgnoresCase(fixture.root)) {
+        REQUIRE_FALSE(imported.has_value());
+        CHECK(imported.error().code == ErrorCode::CaseMismatch);
+        CHECK(imported.error().detail == "audio/hit.wav is stored as audio/Hit.wav");
+    } else {
+        CHECK(imported.has_value()); // audio/hit.wav is another file there: the sound is copied to it
+    }
+}
+
+TEST_CASE("AB-case: a catalog content.json lists under another spelling is refused") {
+    const Fixture fixture("case-catalog");
+    Respell(fixture.root / "asset_catalog.json", fixture.root / "Asset_Catalog.json");
+    const auto imported = ImportAsset(fixture.Request("a.wav", "audio/a.wav", "game.audio.a", "sound"));
+    REQUIRE_FALSE(imported.has_value());
+    if (IgnoresCase(fixture.root)) {
+        CHECK(imported.error().code == ErrorCode::CaseMismatch);
+        CHECK(imported.error().detail == "asset_catalog.json is stored as Asset_Catalog.json");
+    } else {
+        CHECK(imported.error().code == ErrorCode::ReadFailed);
+    }
+}
+
 TEST_CASE("AB-2: a sound is copied to its path and registered") {
     const Fixture fixture("sound");
     const auto imported = ImportAsset(fixture.Request("a.wav", "audio/a.wav", "game.audio.a", "sound"));

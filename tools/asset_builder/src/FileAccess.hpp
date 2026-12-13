@@ -23,6 +23,10 @@ inline constexpr std::size_t kMaxReadBytes = std::size_t{64} * 1024U * 1024U;
 // The path with links and '..' resolved (OS::Files::ResolvedPath), to tell whether two paths name one file.
 [[nodiscard]] Result<std::string> Resolved(const std::string& path);
 
+// The path with each existing name spelled as its directory stores it (OS::Files::PathAsStored). ReadFailed when the
+// OS cannot say.
+[[nodiscard]] Result<std::string> PathAsStored(const std::string& path);
+
 // Whether a file is there (OS::Files::Exists; a missing folder above it is false). ReadFailed when the OS cannot say.
 [[nodiscard]] Result<bool> Exists(const std::string& path);
 
