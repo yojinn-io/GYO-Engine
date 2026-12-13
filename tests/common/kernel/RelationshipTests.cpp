@@ -11,6 +11,7 @@
 
 #include "WorldTestSupport.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -213,6 +214,28 @@ SystemResult ReadKidsOf10(Query<Read<Children>> children) {
     Log().push_back("C-sees:" + std::to_string(list == nullptr ? 0U : list->size()));
     return Ok();
 }
+
+// The kernel's TargetDespawned<R> (kernel-follow-target declaration 3.5.3), logged "td:<R>:<source>><target>".
+template <class R>
+SystemResult NoteTargetDespawned(On<TargetDespawned<R>> on) {
+    Log().push_back(std::string("td:") + R::kRelationship.source + ":" + std::to_string(*on.Target()) + ">" +
+                    std::to_string(on.DespawnedTarget()));
+    return Ok();
+}
+template <class R>
+void ObserveTargetDespawned(Registrar& r) {
+    r.Observer<TargetDespawned<R>, &NoteTargetDespawned<R>>({.name = std::string("td-") + R::kRelationship.source});
+}
+// The lines of the log that start with prefix, in order.
+std::vector<std::string> LoggedWith(const std::string& prefix) {
+    std::vector<std::string> lines;
+    for (const std::string& line : Log()) {
+        if (line.rfind(prefix, 0) == 0) lines.push_back(line);
+    }
+    return lines;
+}
+// The TargetDespawned<R> notices, in the order they were sent.
+std::vector<std::string> Notices() { return LoggedWith("td:"); }
 
 // A hook that attaches entity 21 to a parent that is not alive (S-1: an immediate insert's hook round).
 SystemResult AttachTwentyOneToNothing(HookCtx, Commands commands) {
@@ -654,7 +677,7 @@ TEST_CASE("relationship: the same parent again in the phase it dies is no detach
 // Kernel-follow-target (declaration 6.2): the parent lived in the window and is gone at the end, so the child
 // spawned with it goes as ChildOf says (a new follower), whichever was recorded first.
 TEST_CASE("relationship: a child attached to a parent despawned in the same phase goes with it [kr-despawn-and-attach]") {
-    auto rig = Start();
+    auto rig = Start([](Registrar& r) { ObserveTargetDespawned<ChildOf>(r); });
     Early()[1] = [](Act& a) { Items(a, {10}); };
     Early()[2] = [](Act& a) {
         a.despawn.Entity(10);
@@ -665,6 +688,8 @@ TEST_CASE("relationship: a child attached to a parent despawned in the same phas
     CHECK_FALSE(rig->world().Alive(10));
     CHECK_FALSE(rig->world().Alive(20));
     CHECK(rig->world().RejectedRelationships() == 0U);
+    // One TargetDespawned<ChildOf> on the child, naming the parent (declaration 3.5.3).
+    CHECK(Notices() == std::vector<std::string>{"td:ChildOf:20>10"});
 }
 
 // ---- Every application keeps them (DI-KS 30)
@@ -2038,10 +2063,17 @@ namespace {
 
 struct Rewire {
     std::unique_ptr<Rig> rig;
+    // The log of the second Run (the next RewireRun clears the log).
+    std::string log;
+    // The TargetDespawned<ChildOf> and TargetDespawned<ItemIn> notices of the second Run.
+    std::vector<std::string> notices;
     World& world() { return rig->world(); }
 };
 Rewire RewireRun(bool item, std::function<void(Act&)> first, std::function<void(Act&)> second) {
-    Rewire run{StartKrg()};
+    Rewire run{StartKrg([](Registrar& r) {
+        ObserveTargetDespawned<ChildOf>(r);
+        ObserveTargetDespawned<ItemIn>(r);
+    }), {}, {}};
     Early()[1] = [item](Act& a) {
         Items(a, {10, 11, 20});
         if (item) a.commands.Insert(20, ItemIn{10, 0});
@@ -2053,7 +2085,10 @@ Rewire RewireRun(bool item, std::function<void(Act&)> first, std::function<void(
     };
     Second()[2] = [second](Act& a) { second(a); };
     KERNEL_REQUIRE_RUN_OK(run.rig->Run());
+    Log().clear();
     KERNEL_REQUIRE_RUN_OK(run.rig->Run());
+    run.log = Joined();
+    run.notices = Notices();
     return run;
 }
 void Nothing(Act&) {}
@@ -2087,6 +2122,9 @@ TEST_CASE("relationship: a remove then the same parent in the phase it dies is a
         CHECK_FALSE(run->world().Alive(20));
         CHECK(run->world().Diagnostics<RejectedRelationship>().empty());
         CHECK(Kids(run->world(), 11).empty());
+        // An old follower: its OnRemove runs at step 2b, after every root of step 2 (the user's Q3 A).
+        CHECK_MESSAGE(run->log.rfind("rm:10 rm:20", 0) == 0, run->log);
+        CHECK(run->notices == std::vector<std::string>{"td:ChildOf:20>10"});
     }
 }
 
@@ -2117,15 +2155,1084 @@ TEST_CASE("relationship: a Detach source's records in the phase its target dies:
         CHECK(run->world().Get<ItemIn>(20) == nullptr);
         CHECK(Held(run->world(), 11).empty());
         CHECK(run->world().RejectedRelationships() == 0U);
+        // One TargetDespawned<ItemIn> on the item, naming the holder (declaration 3.5.3).
+        CHECK(run->notices == std::vector<std::string>{"td:ItemIn:20>10"});
     }
     Rewire dropped = RewireRun(true, [](Act& a) { a.commands.Insert(20, ItemIn{10, 0}); },
                                [](Act& a) { a.commands.Remove<ItemIn>(20); });
     CHECK(dropped.world().Alive(20));
     CHECK(dropped.world().Get<ItemIn>(20) == nullptr);
     CHECK(dropped.world().RejectedRelationships() == 0U);
+    CHECK_MESSAGE(dropped.notices.empty(), "the author's removal decides: no notice");
     Rewire moved = RewireRun(true, [](Act& a) { a.commands.Insert(20, ItemIn{10, 0}); },
                              [](Act& a) { a.commands.Insert(20, ItemIn{11, 0}); });
     CHECK(moved.world().Alive(20));
     CHECK(Held(moved.world(), 11) == std::vector<EntityId>{20});
     CHECK(moved.world().RejectedRelationships() == 0U);
+    CHECK_MESSAGE(moved.notices.empty(), "the net target lives: no notice");
+}
+
+// ---- Kernel-follow-target (v8-arch-gyo2-kernel-follow-target; declaration
+// docs/architecture/target/v2/kernel-follow-target-declaration.zh-Hant.md, section 7: the [ktf-...] tags, which
+// the ktf- mutants of section 8 expect). A source whose net target lived in the record's window and is not alive
+// when the application ends goes as its relationship's OnTargetDespawn says (DI-KS 32, 34), whichever was
+// recorded first; the kernel tells it through TargetDespawned<R> (DI-KS 10). Every rig here observes
+// TargetDespawned<ChildOf> and TargetDespawned<ItemIn> ("td:<R>:<source>><target>").
+
+namespace {
+
+// Stage B, before the exclusive System (a record of this level's window there).
+Script& Middle() { static Script s; return s; }
+SystemResult DriveMiddle(Commands commands, SpawnWithId<Bundle<Item>> spawn, SpawnWithId<Bundle<ChildOf>> spawnChild,
+                         Spawn<Bundle<Item>> spawnFresh, Despawn despawn, Res<TickCount> tick) {
+    Act act{commands, spawn, spawnChild, spawnFresh, despawn};
+    return Play(Middle(), tick->value, act);
+}
+
+std::unique_ptr<Rig> StartKtf(std::function<void(Registrar&)> more = {}) {
+    Middle().clear();
+    return StartKrg([more](Registrar& r) {
+        r.AddSystem<&DriveMiddle>(Sys("DriveMiddle", {At("Tick", "B", {OrderName<"DriveExclusive">{}}, {})}));
+        ObserveTargetDespawned<ChildOf>(r);
+        ObserveTargetDespawned<ItemIn>(r);
+        if (more) more(r);
+    });
+}
+
+std::ptrdiff_t IndexOf(const std::string& entry) {
+    for (std::size_t i = 0; i < Log().size(); ++i) {
+        if (Log()[i] == entry) return static_cast<std::ptrdiff_t>(i);
+    }
+    return -1;
+}
+
+SystemResult ChildOfGone(HookCtx ctx) {
+    Log().push_back("hook-childof-:" + std::to_string(ctx.Entity()));
+    return Ok();
+}
+SystemResult MountAdded(HookCtx ctx) {
+    Log().push_back("mount+:" + std::to_string(ctx.Entity()));
+    return Ok();
+}
+SystemResult ObserveChildOfLeaving(On<Remove<ChildOf>> on) {
+    Log().push_back("obs-childof-:" + std::to_string(*on.Target()));
+    return Ok();
+}
+// What a TargetDespawned<ChildOf> observer reads of the source when the notice is sent: its Item, its ChildOf.
+SystemResult NoteSourceState(On<TargetDespawned<ChildOf>> on, Query<Read<Item>> items, Query<Read<ChildOf>> of) {
+    const EntityId source = *on.Target();
+    const Item* item = items.Get<Item>(source);
+    const ChildOf* parent = of.Get<ChildOf>(source);
+    Log().push_back("state:" + std::to_string(source) + ":" + (item == nullptr ? "-" : std::to_string(item->v)) +
+                    (parent == nullptr ? "" : ">" + std::to_string(parent->parent)));
+    return Ok();
+}
+
+// A hook whose record waits for step 0 of the next sync point: 40's Item despawns 10.
+SystemResult DespawnTenWhenFortyAdded(HookCtx ctx, Despawn despawn) {
+    if (ctx.Entity() == 40) despawn.Entity(10);
+    return Ok();
+}
+
+// An event type for the order of the pushed events.
+struct Bell { std::uint32_t n; };
+SystemResult LogBell(On<Bell> on) {
+    Log().push_back("bell:" + std::to_string(on.Event().n));
+    return Ok();
+}
+// As DespawnTenWhenFortyAdded, and a Commands::Trigger of Bell{0} at that step 0.
+SystemResult DespawnTenAndRingWhenFortyAdded(HookCtx ctx, Commands commands, Despawn despawn) {
+    if (ctx.Entity() != 40) return Ok();
+    despawn.Entity(10);
+    commands.Trigger(Bell{0});
+    return Ok();
+}
+
+// A hook of the last sync point that spawns 10, spawns 20 under it and despawns 10 (applied by a hook round).
+SystemResult GhostFamilyWhenFortyAdded(HookCtx ctx, SpawnWithId<Bundle<Item>> spawn, SpawnWithId<Bundle<ChildOf>> spawnChild,
+                                       Despawn despawn) {
+    if (ctx.Entity() != 40) return Ok();
+    spawn.New(10, Item{10});
+    spawnChild.New(20, ChildOf{10});
+    despawn.Entity(10);
+    return Ok();
+}
+
+// Two Systems with no order and no conflict: one despawns 10, one spawns 20 under 10 (Run 2).
+SystemResult OnlyDespawnsTen(Despawn despawn, Res<TickCount> tick) {
+    if (tick->value == 2) despawn.Entity(10);
+    return Ok();
+}
+SystemResult OnlySpawnsTwentyUnderTen(SpawnWithId<Bundle<ChildOf>> spawn, Res<TickCount> tick) {
+    if (tick->value == 2) spawn.New(20, ChildOf{10});
+    return Ok();
+}
+
+// An observer that records an Insert when it is told (its record goes to the hook queue), and readers of 11's Item.
+SystemResult MarkElevenOnNotice(On<TargetDespawned<ChildOf>>, Commands commands) {
+    commands.Insert(11, Item{77});
+    return Ok();
+}
+template <char Stage>
+SystemResult ReadItemOf11(Query<Read<Item>> items, Res<TickCount> tick) {
+    if (tick->value != 2) return Ok();
+    const Item* item = items.Get<Item>(11);
+    Log().push_back(std::string(1, Stage) + "-sees-11:" + (item == nullptr ? "-" : std::to_string(item->v)));
+    return Ok();
+}
+
+} // namespace
+
+TEST_CASE("relationship: a child spawned under a parent the same System spawns and despawns never exists, with no hook and no record [ktf-ghost-parent]") {
+    for (const bool childFirst : {false, true}) {
+        CAPTURE(childFirst);
+        auto rig = StartKtf([](Registrar& r) { r.Hook<ChildOf, &ChildOfAdded>(HookTrigger::OnAdd, {.name = "ChildOfAdded"}); });
+        Early()[1] = [childFirst](Act& a) {
+            if (childFirst) a.spawnChild.New(20, ChildOf{10});
+            Items(a, {10});
+            if (!childFirst) a.spawnChild.New(20, ChildOf{10});
+            a.despawn.Entity(10);
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        World& world = rig->world();
+        CHECK_FALSE(world.Alive(10));
+        CHECK_FALSE(world.Alive(20));
+        CHECK(world.RejectedRelationships() == 0U);
+        CHECK(world.DroppedMissingEntity() == 0U);
+        CHECK(world.RejectedSpawns() == 0U);
+        CHECK_MESSAGE(!Logged("hook-childof+:20"), Joined());
+    }
+}
+
+TEST_CASE("relationship: a weapon given to an old owner the same System despawns goes with the owner, despawn first or last [ktf-old-parent-both-orders]") {
+    for (const bool despawnFirst : {true, false}) {
+        CAPTURE(despawnFirst);
+        auto rig = StartKtf();
+        Early()[1] = [](Act& a) { Items(a, {10}); };
+        Early()[2] = [despawnFirst](Act& a) {
+            if (despawnFirst) a.despawn.Entity(10);
+            a.spawnChild.New(20, ChildOf{10});
+            if (!despawnFirst) a.despawn.Entity(10);
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        World& world = rig->world();
+        CHECK_FALSE(world.Alive(10));
+        CHECK_FALSE(world.Alive(20));
+        CHECK(world.RejectedRelationships() == 0U);
+        CHECK(world.DroppedMissingEntity() == 0U);
+    }
+}
+
+TEST_CASE("relationship: two Systems with no order and no conflict, one despawning the owner and one giving it a weapon, end the same in both registration orders [ktf-unordered-systems]") {
+    std::string summaries[2];
+    for (int order = 0; order < 2; ++order) {
+        CAPTURE(order);
+        auto rig = StartKtf([order](Registrar& r) {
+            if (order == 0) {
+                r.AddSystem<&OnlyDespawnsTen>(In("OnlyDespawnsTen", "A"));
+                r.AddSystem<&OnlySpawnsTwentyUnderTen>(In("OnlySpawnsTwentyUnderTen", "A"));
+            } else {
+                r.AddSystem<&OnlySpawnsTwentyUnderTen>(In("OnlySpawnsTwentyUnderTen", "A"));
+                r.AddSystem<&OnlyDespawnsTen>(In("OnlyDespawnsTen", "A"));
+            }
+        });
+        const auto ties = rig->built.registry->Frozen().TieBreaks();
+        const bool tied = std::any_of(ties.begin(), ties.end(), [](const TieBreak& tie) {
+            return (tie.first == "OnlyDespawnsTen" && tie.second == "OnlySpawnsTwentyUnderTen") ||
+                   (tie.first == "OnlySpawnsTwentyUnderTen" && tie.second == "OnlyDespawnsTen");
+        });
+        CHECK_MESSAGE(!tied, "the two Systems conflict");
+        Early()[1] = [](Act& a) { Items(a, {10}); };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        World& world = rig->world();
+        CHECK_FALSE(world.Alive(10));
+        CHECK_FALSE(world.Alive(20));
+        CHECK(world.RejectedRelationships() == 0U);
+        CHECK(Notices() == std::vector<std::string>{"td:ChildOf:20>10"});
+        summaries[order] = Summary(world);
+    }
+    CHECK_MESSAGE(summaries[0] == summaries[1], "the World differs by registration order");
+}
+
+TEST_CASE("relationship: a weapon given to an owner despawned with its vehicle in the same phase goes with it [ktf-cascaded-target]") {
+    auto rig = StartKtf();
+    // V 10, P 20 under V; W 30 spawned under P while V is despawned.
+    Early()[1] = [](Act& a) {
+        Items(a, {10});
+        a.spawnChild.New(20, ChildOf{10});
+    };
+    Early()[2] = [](Act& a) {
+        a.despawn.Entity(10);
+        a.spawnChild.New(30, ChildOf{20});
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK_FALSE(world.Alive(10));
+    CHECK_FALSE(world.Alive(20));
+    CHECK_FALSE(world.Alive(30));
+    CHECK(world.RejectedRelationships() == 0U);
+    CHECK(Notices() == (std::vector<std::string>{"td:ChildOf:20>10", "td:ChildOf:30>20"}));
+}
+
+TEST_CASE("relationship: an old entity moved under a parent despawned in the same phase is despawned at step 2b, with its OnRemove and its subtree [ktf-old-follower]") {
+    auto rig = StartKtf([](Registrar& r) {
+        r.Hook<ChildOf, &ChildOfGone>(HookTrigger::OnRemove, {.name = "ChildOfGone"});
+        r.Hook<Children, &ChildrenRemoved>(HookTrigger::OnRemove, {.name = "ChildrenRemoved"});
+    });
+    // X 10, P 11, C 20 under X with a child D 30.
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 20, 30});
+        a.commands.Insert(20, ChildOf{10});
+        a.commands.Insert(30, ChildOf{20});
+    };
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(20, ChildOf{11});
+        a.despawn.Entity(11);
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Kids(rig->world(), 10) == std::vector<EntityId>{20});
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK_FALSE(world.Alive(11));
+    CHECK_FALSE(world.Alive(20));
+    CHECK_FALSE(world.Alive(30));
+    CHECK(world.Alive(10));
+    CHECK(world.Get<Children>(10) == nullptr);
+    // C's OnRemove of every component it had (ChildOf naming X, Children, Item), then D with it.
+    CHECK_MESSAGE(Logged("hook-childof-:20"), Joined());
+    CHECK_MESSAGE(Logged("children-:20:1"), Joined());
+    CHECK_MESSAGE(Logged("rm:20"), Joined());
+    CHECK_MESSAGE(Logged("rm:30"), Joined());
+    CHECK_MESSAGE(IndexOf("rm:11") < IndexOf("hook-childof-:20"), Joined());
+    CHECK(world.Diagnostics<RejectedRelationship>().empty());
+    // The insert that made it follow lands on no entity (E1's exception: it begins as not alive).
+    CHECK(world.DroppedMissingEntity() == 1U);
+}
+
+TEST_CASE("relationship: an old follower spawned again with its id in the same application is replaced, with no ChildOf [ktf-old-follower-respawn]") {
+    auto rig = StartKtf();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 20, 30});
+        a.commands.Insert(20, ChildOf{10});
+        a.commands.Insert(30, ChildOf{20});
+    };
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(20, ChildOf{11});
+        a.despawn.Entity(11);
+        a.spawn.New(20, Item{200});
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    REQUIRE(world.Alive(20));
+    REQUIRE(world.Get<Item>(20) != nullptr);
+    CHECK(world.Get<Item>(20)->v == 200);
+    CHECK(ParentOf(world, 20) == std::nullopt);
+    CHECK(world.Get<Children>(10) == nullptr);
+    CHECK_FALSE(world.Alive(30));
+    CHECK(world.RejectedSpawns() == 0U);
+    CHECK(world.Diagnostics<RejectedRelationship>().empty());
+    CHECK(world.DroppedMissingEntity() == 1U);
+}
+
+TEST_CASE("relationship: a new child of an entity step 2b despawns with an old follower goes too [ktf-follower-descendant-target]") {
+    auto rig = StartKtf();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 20, 30});
+        a.commands.Insert(20, ChildOf{10});
+        a.commands.Insert(30, ChildOf{20});
+    };
+    // G 40 spawned under D 30; C 20 follows P 11 at step 2b and takes D with it.
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(20, ChildOf{11});
+        a.despawn.Entity(11);
+        a.spawnChild.New(40, ChildOf{30});
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK_FALSE(world.Alive(20));
+    CHECK_FALSE(world.Alive(30));
+    CHECK_FALSE(world.Alive(40));
+    CHECK(world.Diagnostics<RejectedRelationship>().empty());
+    CHECK(world.DroppedMissingEntity() == 1U);
+    CHECK(Notices() == (std::vector<std::string>{"td:ChildOf:20>11", "td:ChildOf:30>20", "td:ChildOf:40>30"}));
+}
+
+TEST_CASE("relationship: a new grandchild of a ghost through a new child: none of the three exists [ktf-chain]") {
+    // The declaration's "NetOf runs once" has no counter the tests can read: with no old follower there is no
+    // step 2b, so the walk is not taken again; checked here through the results only (all gone, nothing
+    // recorded, nothing dropped, no hook).
+    // Both record orders, and both id orders: the sources are looked at by EntityId, so a grandchild with the
+    // smaller id is looked at before its parent is known to follow (only the closure finds it).
+    for (const bool grandchildFirst : {false, true}) {
+        for (const bool grandchildSmaller : {false, true}) {
+            CAPTURE(grandchildFirst);
+            CAPTURE(grandchildSmaller);
+            const EntityId child = grandchildSmaller ? 30 : 20;
+            const EntityId grandchild = grandchildSmaller ? 20 : 30;
+            auto rig = StartKtf([](Registrar& r) { r.Hook<ChildOf, &ChildOfAdded>(HookTrigger::OnAdd, {.name = "ChildOfAdded"}); });
+            Early()[1] = [=](Act& a) {
+                if (grandchildFirst) a.spawnChild.New(grandchild, ChildOf{child});
+                Items(a, {10});
+                a.spawnChild.New(child, ChildOf{10});
+                if (!grandchildFirst) a.spawnChild.New(grandchild, ChildOf{child});
+                a.despawn.Entity(10);
+            };
+            KERNEL_REQUIRE_RUN_OK(rig->Run());
+            World& world = rig->world();
+            CHECK_FALSE(world.Alive(10));
+            CHECK_FALSE(world.Alive(20));
+            CHECK_FALSE(world.Alive(30));
+            CHECK(world.RejectedRelationships() == 0U);
+            CHECK(world.DroppedMissingEntity() == 0U);
+            CHECK(world.RejectedSpawns() == 0U);
+            CHECK_MESSAGE(LoggedWith("hook-childof+:").empty(), Joined());
+            const std::vector<std::string> told = grandchildSmaller
+                                                      ? std::vector<std::string>{"td:ChildOf:20>30", "td:ChildOf:30>10"}
+                                                      : std::vector<std::string>{"td:ChildOf:20>10", "td:ChildOf:30>20"};
+            CHECK(Notices() == told);
+        }
+    }
+}
+
+TEST_CASE("relationship: an old entity moved under a new child of a ghost is despawned at step 2b [ktf-old-follower-chain]") {
+    auto rig = StartKtf();
+    Early()[1] = [](Act& a) { Items(a, {30}); };
+    // Y 10 a ghost, C 20 new under Y, D 30 old moved under C.
+    Early()[2] = [](Act& a) {
+        Items(a, {10});
+        a.spawnChild.New(20, ChildOf{10});
+        a.commands.Insert(30, ChildOf{20});
+        a.despawn.Entity(10);
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK_FALSE(world.Alive(10));
+    CHECK_FALSE(world.Alive(20));
+    CHECK_FALSE(world.Alive(30));
+    CHECK_MESSAGE(Logged("rm:30"), Joined());
+    CHECK(world.Diagnostics<RejectedRelationship>().empty());
+    CHECK(world.DroppedMissingEntity() == 1U);
+    CHECK(Notices() == (std::vector<std::string>{"td:ChildOf:20>10", "td:ChildOf:30>20"}));
+}
+
+TEST_CASE("relationship: a new child whose bundle names a ghost and whose insert names a living parent follows only the net one [ktf-bundle-overwritten]") {
+    SUBCASE("the bundle names the ghost, the insert the living parent: it lives under the living parent") {
+        auto rig = StartKtf();
+        Early()[1] = [](Act& a) { Items(a, {11}); };
+        Early()[2] = [](Act& a) {
+            Items(a, {10});
+            a.spawnChild.New(20, ChildOf{10});
+            a.commands.Insert(20, ChildOf{11});
+            a.despawn.Entity(10);
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        World& world = rig->world();
+        CHECK(world.Alive(20));
+        CHECK(ParentOf(world, 20) == 11);
+        CHECK(Kids(world, 11) == std::vector<EntityId>{20});
+        CHECK(world.Diagnostics<RejectedRelationship>().empty());
+        CHECK(Notices().empty());
+    }
+    SUBCASE("the bundle names the living parent, the insert the ghost: it goes with the ghost") {
+        auto rig = StartKtf();
+        Early()[1] = [](Act& a) { Items(a, {11}); };
+        Early()[2] = [](Act& a) {
+            Items(a, {10});
+            a.spawnChild.New(20, ChildOf{11});
+            a.commands.Insert(20, ChildOf{10});
+            a.despawn.Entity(10);
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        World& world = rig->world();
+        CHECK_FALSE(world.Alive(20));
+        CHECK(world.Get<Children>(11) == nullptr);
+        CHECK(world.Diagnostics<RejectedRelationship>().empty());
+        CHECK(world.DroppedMissingEntity() == 0U);
+        CHECK(Notices() == std::vector<std::string>{"td:ChildOf:20>10"});
+    }
+}
+
+TEST_CASE("relationship: old followers are despawned after every root of step 2, ascending, each with its subtree [ktf-follower-order]") {
+    auto rig = StartKtf();
+    // P 11 despawned with E 50 (unrelated); the old entities 15 and 20 (20 with a child 30) are moved under P.
+    // Had they been under P before, the order would be 11's subtree first: rm:11 rm:15 rm:20 rm:30 rm:50.
+    Early()[1] = [](Act& a) {
+        Items(a, {11, 50, 15, 20, 30});
+        a.commands.Insert(30, ChildOf{20});
+    };
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(20, ChildOf{11});
+        a.commands.Insert(15, ChildOf{11});
+        a.despawn.Entity(11);
+        a.despawn.Entity(50);
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(LoggedWith("rm:") == (std::vector<std::string>{"rm:11", "rm:50", "rm:15", "rm:20", "rm:30"}));
+}
+
+TEST_CASE("relationship: a parent despawned and spawned again with its id in the same phase keeps the new child [ktf-replacement]") {
+    auto rig = StartKtf();
+    Early()[1] = [](Act& a) { Items(a, {10}); };
+    Early()[2] = [](Act& a) {
+        a.despawn.Entity(10);
+        a.spawn.New(10, Item{100});
+        a.spawnChild.New(20, ChildOf{10});
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    REQUIRE(world.Alive(10));
+    CHECK(world.Get<Item>(10)->v == 100);
+    CHECK(world.Alive(20));
+    CHECK(ParentOf(world, 20) == 10);
+    CHECK(Kids(world, 10) == std::vector<EntityId>{20});
+    CHECK(world.RejectedRelationships() == 0U);
+    CHECK(Notices().empty());
+}
+
+TEST_CASE("relationship: an old child of a parent despawned and spawned again with its id in the same phase goes with the old parent, with no notice [ktf-replacement]") {
+    // Declaration 3.5.3 condition 2: the target is alive when the application ends (the new identity of
+    // the id), so the old child despawned with the old parent at step 2 is not told (no generations, P7).
+    auto rig = StartKtf();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20});
+        a.commands.Insert(20, ChildOf{10});
+    };
+    Early()[2] = [](Act& a) {
+        a.despawn.Entity(10);
+        a.spawn.New(10, Item{100});
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Kids(rig->world(), 10) == std::vector<EntityId>{20});
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    REQUIRE(world.Alive(10));
+    CHECK(world.Get<Item>(10)->v == 100);
+    CHECK_FALSE(world.Alive(20));
+    CHECK_MESSAGE(Logged("rm:20"), Joined());
+    CHECK(Kids(world, 10).empty());
+    CHECK(world.RejectedRelationships() == 0U);
+    CHECK(Notices().empty());
+}
+
+TEST_CASE("relationship: a parent despawned before the window began does not hold, recorded, with no notice [ktf-stale-target]") {
+    auto check = [](World& world) {
+        CHECK(world.Alive(20));
+        CHECK(ParentOf(world, 20) == std::nullopt);
+        const auto rejected = world.Diagnostics<RejectedRelationship>();
+        REQUIRE(rejected.size() == 1U);
+        CHECK(rejected[0].entity == 20U);
+        CHECK(rejected[0].target == 10U);
+        CHECK(rejected[0].reason == RelationshipRejectReason::TargetNotAlive);
+        CHECK(Notices().empty());
+    };
+    SUBCASE("despawned in an earlier Run") {
+        auto rig = StartKtf();
+        Early()[1] = [](Act& a) { Items(a, {10}); };
+        Early()[2] = [](Act& a) { a.despawn.Entity(10); };
+        Early()[3] = [](Act& a) { a.spawnChild.New(20, ChildOf{10}); };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        check(rig->world());
+    }
+    SUBCASE("despawned at an earlier sync point of the same Run") {
+        auto rig = StartKtf();
+        Early()[1] = [](Act& a) { Items(a, {10}); };
+        Early()[2] = [](Act& a) { a.despawn.Entity(10); };
+        Late()[2] = [](Act& a) { a.spawnChild.New(20, ChildOf{10}); };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        check(rig->world());
+    }
+}
+
+TEST_CASE("relationship: a hook's despawn applied at step 0 and a window's child of that parent: the child follows, told once, no record [ktf-step0-then-window]") {
+    auto rig = StartKtf([](Registrar& r) { r.Hook<Item, &DespawnTenWhenFortyAdded>(HookTrigger::OnAdd, {.name = "DespawnTenWhenFortyAdded"}); });
+    Early()[1] = [](Act& a) { Items(a, {10}); };
+    // Sync point A: 40's OnAdd records the despawn of 10 (step 0 of sync point B); stage B records the child.
+    Early()[2] = [](Act& a) { Items(a, {40}); };
+    Middle()[2] = [](Act& a) { a.spawnChild.New(20, ChildOf{10}); };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK(world.Alive(40));
+    CHECK_FALSE(world.Alive(10));
+    CHECK_FALSE(world.Alive(20));
+    CHECK(world.Diagnostics<RejectedRelationship>().empty());
+    CHECK(Notices() == std::vector<std::string>{"td:ChildOf:20>10"});
+}
+
+TEST_CASE("relationship: a window's child and a hook's despawn of its parent at the same sync point: it holds, then goes at the next step 0, told once [ktf-window-then-step0]") {
+    auto rig = StartKtf([](Registrar& r) {
+        r.Hook<Item, &DespawnTenWhenFortyAdded>(HookTrigger::OnAdd, {.name = "DespawnTenWhenFortyAdded"});
+        r.AddSystem<&ReadKidsOf10>(In("ReadKidsOf10", "B"));
+    });
+    Early()[1] = [](Act& a) { Items(a, {10}); };
+    Early()[2] = [](Act& a) {
+        a.spawnChild.New(20, ChildOf{10});
+        Items(a, {40});
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    // Stage B sees the child under 10 (the attach held at sync point A); step 0 of sync point B takes both.
+    CHECK_MESSAGE(Logged("C-sees:1"), Joined());
+    CHECK_FALSE(world.Alive(10));
+    CHECK_FALSE(world.Alive(20));
+    CHECK(world.Diagnostics<RejectedRelationship>().empty());
+    CHECK(Notices() == std::vector<std::string>{"td:ChildOf:20>10"});
+    CHECK(IndexOf("C-sees:1") < IndexOf("td:ChildOf:20>10"));
+}
+
+TEST_CASE("relationship: a parent an exclusive System despawns now, after a System of the same window recorded a child under it: the child follows at the sync point [ktf-immediate-then-window]") {
+    auto rig = StartKtf();
+    Early()[1] = [](Act& a) { Items(a, {10, 30}); };
+    // Stage B: a new child 20 and an old entity 30 under 10, recorded before the exclusive System despawns 10 now.
+    Middle()[2] = [](Act& a) {
+        a.spawnChild.New(20, ChildOf{10});
+        a.commands.Insert(30, ChildOf{10});
+    };
+    Exclusive()[2] = [](ExclusiveWorld<>& world) -> SystemResult {
+        auto gone = world.Despawn(10);
+        REQUIRE(static_cast<bool>(gone));
+        CHECK(*gone);
+        CHECK_MESSAGE(Notices().empty(), "nothing hangs on 10 yet: " << Joined());
+        return Ok();
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK_FALSE(world.Alive(10));
+    CHECK_FALSE(world.Alive(20));
+    CHECK_FALSE(world.Alive(30));
+    CHECK(world.Diagnostics<RejectedRelationship>().empty());
+    CHECK(world.DroppedMissingEntity() == 1U);
+    CHECK(Notices() == (std::vector<std::string>{"td:ChildOf:20>10", "td:ChildOf:30>10"}));
+}
+
+TEST_CASE("relationship: items put into a container spawned and despawned in the same phase are left without it, with no hook and no record, each told [ktf-detach-ghost]") {
+    auto rig = StartKtf();
+    // An old item 21 in 11; Y 10 a ghost; a new item 20 spawned into Y; 21 moved into Y.
+    Early()[1] = [](Act& a) {
+        Items(a, {11, 21});
+        a.commands.Insert(21, ItemIn{11, 1});
+    };
+    Early()[2] = [](Act& a) {
+        Items(a, {10});
+        a.commands.Insert(21, ItemIn{10, 2});
+        a.despawn.Entity(10);
+    };
+    ItemSpawns()[2] = [](ItemSpawn& spawn) { spawn.New(20, Item{20}, ItemIn{10, 0}); };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Held(rig->world(), 11) == std::vector<EntityId>{21});
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK(world.Alive(20));
+    CHECK(world.Get<ItemIn>(20) == nullptr);
+    CHECK_MESSAGE(!Logged("item+:20"), Joined());
+    CHECK(world.Alive(21));
+    CHECK(world.Get<ItemIn>(21) == nullptr);
+    CHECK_MESSAGE(Logged("item-:21>11/1"), Joined());
+    CHECK(world.Get<HeldItems>(11) == nullptr);
+    CHECK_MESSAGE(!Logged("rm:10"), Joined());
+    CHECK(world.Diagnostics<RejectedRelationship>().empty());
+    CHECK(Notices() == (std::vector<std::string>{"td:ItemIn:20>10", "td:ItemIn:21>10"}));
+}
+
+TEST_CASE("relationship: one TargetDespawned observer is told the same for an item put in a window before and in the window its container dies [ktf-notice-same-observer]") {
+    auto run = [](bool sameWindow) {
+        auto rig = StartKtf([](Registrar& r) { r.Observer<Remove<ItemIn>, &ObserveItemRemoved>({.name = "obs-ItemIn"}); });
+        Early()[1] = [sameWindow](Act& a) {
+            Items(a, {10, 20});
+            if (!sameWindow) a.commands.Insert(20, ItemIn{10, 1});
+        };
+        Early()[2] = [sameWindow](Act& a) {
+            a.despawn.Entity(10);
+            if (sameWindow) a.commands.Insert(20, ItemIn{10, 1});
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        CHECK(rig->world().Alive(20));
+        CHECK(rig->world().Get<ItemIn>(20) == nullptr);
+        CHECK(rig->world().Diagnostics<RejectedRelationship>().empty());
+        return std::make_pair(Notices(), LoggedWith("obs-item-:"));
+    };
+    const auto [before, removedBefore] = run(false);
+    const auto [same, removedSame] = run(true);
+    CHECK(before == std::vector<std::string>{"td:ItemIn:20>10"});
+    CHECK(same == before);
+    CHECK(removedBefore == std::vector<std::string>{"obs-item-:20>10/1"});
+    CHECK(removedSame.empty());
+}
+
+TEST_CASE("relationship: a parent despawned with a child and a grandchild: each told, the grandchild naming the child, after the Remove observers [ktf-notice-cascade]") {
+    auto rig = StartKtf([](Registrar& r) { r.Observer<Remove<ChildOf>, &ObserveChildOfLeaving>({.name = "obs-ChildOf"}); });
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20, 30});
+        a.commands.Insert(20, ChildOf{10});
+        a.commands.Insert(30, ChildOf{20});
+    };
+    Early()[2] = [](Act& a) { a.despawn.Entity(10); };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Notices() == (std::vector<std::string>{"td:ChildOf:20>10", "td:ChildOf:30>20"}));
+    CHECK(LoggedWith("obs-childof-:") == (std::vector<std::string>{"obs-childof-:20", "obs-childof-:30"}));
+    CHECK_MESSAGE(IndexOf("obs-childof-:30") < IndexOf("td:ChildOf:20>10"), Joined());
+}
+
+TEST_CASE("relationship: a child that follows a ghost parent is told once, as the source, naming the ghost; the ghost is not told [ktf-notice-ghost-follower]") {
+    auto rig = StartKtf([](Registrar& r) {
+        r.Hook<ChildOf, &ChildOfAdded>(HookTrigger::OnAdd, {.name = "ChildOfAdded"});
+        r.Observer<TargetDespawned<ChildOf>, &NoteSourceState>({.name = "td-state"});
+    });
+    Early()[1] = [](Act& a) {
+        Items(a, {10});
+        a.spawnChild.New(20, ChildOf{10});
+        a.despawn.Entity(10);
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_FALSE(rig->world().Alive(20));
+    CHECK(Notices() == std::vector<std::string>{"td:ChildOf:20>10"});
+    // The source is not alive when told: nothing of it is readable.
+    CHECK_MESSAGE(Logged("state:20:-"), Joined());
+    CHECK_MESSAGE(LoggedWith("hook-childof+:").empty(), Joined());
+}
+
+TEST_CASE("relationship: an old follower and its child are told, the follower naming the parent it was moved under [ktf-notice-old-follower]") {
+    auto rig = StartKtf();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 20, 30});
+        a.commands.Insert(20, ChildOf{10});
+        a.commands.Insert(30, ChildOf{20});
+    };
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(20, ChildOf{11});
+        a.despawn.Entity(11);
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Notices() == (std::vector<std::string>{"td:ChildOf:20>11", "td:ChildOf:30>20"}));
+}
+
+TEST_CASE("relationship: notices go step 0's first, then each application's by source and table order, all before Commands::Trigger's [ktf-notice-order]") {
+    auto rig = StartKtf([](Registrar& r) {
+        r.Event<Bell>({.name = "Bell"});
+        r.Observer<Bell, &LogBell>({.name = "LogBell"});
+        r.Hook<Item, &DespawnTenAndRingWhenFortyAdded>(HookTrigger::OnAdd, {.name = "DespawnTenAndRingWhenFortyAdded"});
+    });
+    // Step 0 of sync point B despawns 10 (60 its child, 50 its item) and triggers Bell 0; the window despawns 11
+    // (30 its child, 25 its item) and 12 (30 its item) and triggers Bell 1. The ids of step 0's sources are larger.
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 12, 25, 30, 50, 60});
+        a.commands.Insert(60, ChildOf{10});
+        a.commands.Insert(50, ItemIn{10, 0});
+        a.commands.Insert(25, ItemIn{11, 0});
+        a.commands.Insert(30, ChildOf{11});
+        a.commands.Insert(30, ItemIn{12, 0});
+    };
+    Early()[2] = [](Act& a) { Items(a, {40}); };
+    Middle()[2] = [](Act& a) {
+        a.despawn.Entity(11);
+        a.despawn.Entity(12);
+        a.commands.Trigger(Bell{1});
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    std::vector<std::string> pushed;
+    for (const std::string& line : Log()) {
+        if (line.rfind("td:", 0) == 0 || line.rfind("bell:", 0) == 0) pushed.push_back(line);
+    }
+    CHECK(pushed == (std::vector<std::string>{"td:ItemIn:50>10", "td:ChildOf:60>10", "td:ItemIn:25>11", "td:ChildOf:30>11",
+                                              "td:ItemIn:30>12", "bell:0", "bell:1"}));
+}
+
+TEST_CASE("relationship: a source given a living new target is not told; one given the same dying target again is told once [ktf-notice-once]") {
+    auto rig = StartKtf();
+    // (a) 20 (ChildOf) and 21 (ItemIn) rewired to 11, which lives; (b) R-1: 22 (ItemIn) and 23 (ChildOf) given 10 again.
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11, 20, 21, 22, 23});
+        a.commands.Insert(20, ChildOf{10});
+        a.commands.Insert(21, ItemIn{10, 0});
+        a.commands.Insert(22, ItemIn{10, 0});
+        a.commands.Insert(23, ChildOf{10});
+    };
+    Early()[2] = [](Act& a) {
+        a.commands.Insert(20, ChildOf{11});
+        a.commands.Insert(21, ItemIn{11, 0});
+        a.commands.Insert(22, ItemIn{10, 0});
+        a.commands.Insert(23, ChildOf{10});
+        a.despawn.Entity(10);
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK(ParentOf(world, 20) == 11);
+    CHECK(Held(world, 11) == std::vector<EntityId>{21});
+    CHECK(world.Alive(22));
+    CHECK(world.Get<ItemIn>(22) == nullptr);
+    CHECK_FALSE(world.Alive(23));
+    CHECK(world.Diagnostics<RejectedRelationship>().empty());
+    CHECK(Notices() == (std::vector<std::string>{"td:ItemIn:22>10", "td:ChildOf:23>10"}));
+}
+
+TEST_CASE("relationship: a source of two relationships whose targets are both despawned is told twice, whatever the ids [ktf-notice-two-kinds]") {
+    auto run = [](EntityId y, EntityId z, bool sameWindow) {
+        CAPTURE(y);
+        CAPTURE(z);
+        CAPTURE(sameWindow);
+        auto rig = StartKtf();
+        if (sameWindow) {
+            // A new source of two ghosts.
+            Early()[1] = [y, z](Act& a) {
+                Items(a, {y, z});
+                a.spawnChild.New(20, ChildOf{y});
+                a.commands.Insert(20, ItemIn{z, 0});
+                a.despawn.Entity(y);
+                a.despawn.Entity(z);
+            };
+        } else {
+            // Attached in an earlier window.
+            Early()[1] = [y, z](Act& a) {
+                Items(a, {y, z, 20});
+                a.commands.Insert(20, ChildOf{y});
+                a.commands.Insert(20, ItemIn{z, 0});
+            };
+            Early()[2] = [y, z](Act& a) {
+                a.despawn.Entity(y);
+                a.despawn.Entity(z);
+            };
+            KERNEL_REQUIRE_RUN_OK(rig->Run());
+            Log().clear();
+        }
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        CHECK_FALSE(rig->world().Alive(20));
+        CHECK(Notices() == (std::vector<std::string>{"td:ChildOf:20>" + std::to_string(y), "td:ItemIn:20>" + std::to_string(z)}));
+    };
+    for (const bool sameWindow : {false, true}) {
+        run(10, 11, sameWindow);
+        run(11, 10, sameWindow);
+    }
+}
+
+TEST_CASE("relationship: a source despawned by its own record with its target is not told, whatever the ids and the action [ktf-notice-own-despawn]") {
+    for (const EntityId source : {EntityId{5}, EntityId{20}}) {
+        for (const bool item : {false, true}) {
+            CAPTURE(source);
+            CAPTURE(item);
+            auto rig = StartKtf();
+            Early()[1] = [source, item](Act& a) {
+                Items(a, {10, source});
+                if (item) a.commands.Insert(source, ItemIn{10, 0});
+                else a.commands.Insert(source, ChildOf{10});
+            };
+            Early()[2] = [source](Act& a) {
+                a.despawn.Entity(10);
+                a.despawn.Entity(source);
+            };
+            KERNEL_REQUIRE_RUN_OK(rig->Run());
+            Log().clear();
+            KERNEL_REQUIRE_RUN_OK(rig->Run());
+            CHECK_FALSE(rig->world().Alive(source));
+            CHECK_MESSAGE(Notices().empty(), Joined());
+        }
+    }
+}
+
+TEST_CASE("relationship: a notice of step 0 is sent after the window spawns the source again: the observer sees the new one [ktf-notice-state-after]") {
+    auto rig = StartKtf([](Registrar& r) {
+        r.Hook<Item, &DespawnTenWhenFortyAdded>(HookTrigger::OnAdd, {.name = "DespawnTenWhenFortyAdded"});
+        r.Observer<TargetDespawned<ChildOf>, &NoteSourceState>({.name = "td-state"});
+    });
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20});
+        a.commands.Insert(20, ChildOf{10});
+    };
+    // Step 0 of sync point B despawns 10 and 20 with it; the window of stage B spawns 20 again.
+    Early()[2] = [](Act& a) { Items(a, {40}); };
+    Middle()[2] = [](Act& a) { a.spawn.New(20, Item{200}); };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    REQUIRE(world.Alive(20));
+    CHECK(world.Get<Item>(20)->v == 200);
+    CHECK(ParentOf(world, 20) == std::nullopt);
+    CHECK(Notices() == std::vector<std::string>{"td:ChildOf:20>10"});
+    CHECK_MESSAGE(Logged("state:20:200"), Joined());
+}
+
+TEST_CASE("relationship: no notice for a target that never lived, itself, a displaced source, a restore, the author's removal or the Host [ktf-notice-none]") {
+    SUBCASE("a target that never lived, or itself") {
+        auto rig = StartKtf();
+        Early()[1] = [](Act& a) { Items(a, {20, 21, 22}); };
+        Early()[2] = [](Act& a) {
+            a.commands.Insert(20, ChildOf{99});
+            a.commands.Insert(21, ChildOf{21});
+            a.commands.Insert(22, ItemIn{99, 0});
+            a.spawnChild.New(23, ChildOf{99});
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        CHECK(rig->world().Alive(23));
+        CHECK(rig->world().RejectedRelationships() == 4U);
+        CHECK(Notices().empty());
+    }
+    SUBCASE("a displaced source") {
+        auto rig = StartKtf([](Registrar& r) { ObserveTargetDespawned<SeatedIn>(r); });
+        Early()[1] = [](Act& a) { Items(a, {10, 22, 23}); };
+        Early()[2] = [](Act& a) {
+            a.commands.Insert(23, SeatedIn{10});
+            a.commands.Insert(22, SeatedIn{10});
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        const auto rejected = Rejected(rig->world());
+        REQUIRE(rejected.size() == 1U);
+        CHECK(rejected[0].reason == RelationshipRejectReason::Displaced);
+        CHECK(Notices().empty());
+    }
+    SUBCASE("a restore that despawns the targets, a Despawn relationship taken as Detach included") {
+        auto rig = StartKtf();
+        Early()[1] = [](Act& a) { Items(a, {20}); };
+        Exclusive()[1] = [](ExclusiveWorld<>& world) { return SaveItems(world); };
+        // 30 and 31 are born after the save, 20 attached to both: the restore takes 30 and 31 away.
+        Early()[2] = [](Act& a) {
+            Items(a, {30, 31});
+            a.commands.Insert(20, ChildOf{30});
+            a.commands.Insert(20, ItemIn{31, 0});
+        };
+        Exclusive()[3] = [](ExclusiveWorld<>& world) -> SystemResult {
+            RestoreSet set;
+            set.Alive(ItemSnapshot().alive);
+            set.Column<Item>(ItemSnapshot().items);
+            return world.Restore(std::move(set));
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        REQUIRE(ParentOf(rig->world(), 20) == 30);
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        World& world = rig->world();
+        CHECK_FALSE(world.Alive(30));
+        CHECK_FALSE(world.Alive(31));
+        CHECK(world.Alive(20));
+        CHECK(ParentOf(world, 20) == std::nullopt);
+        CHECK(world.Get<ItemIn>(20) == nullptr);
+        CHECK_MESSAGE(Notices().empty(), Joined());
+    }
+    SUBCASE("the author's removal in the phase the target dies") {
+        auto rig = StartKtf();
+        Early()[1] = [](Act& a) {
+            Items(a, {10, 20, 21});
+            a.commands.Insert(20, ChildOf{10});
+            a.commands.Insert(21, ItemIn{10, 0});
+        };
+        Early()[2] = [](Act& a) {
+            a.commands.Remove<ChildOf>(20);
+            a.commands.Remove<ItemIn>(21);
+            a.despawn.Entity(10);
+        };
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        Log().clear();
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        CHECK(rig->world().Alive(20));
+        CHECK(rig->world().Alive(21));
+        CHECK_MESSAGE(Notices().empty(), Joined());
+    }
+    SUBCASE("the Host's despawn") {
+        auto rig = StartKtf();
+        World& world = rig->world();
+        world.Insert(10, Item{10});
+        world.Insert(20, ChildOf{10});
+        world.Insert(21, ItemIn{10, 0});
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        Log().clear();
+        REQUIRE(world.Despawn(10));
+        CHECK_FALSE(world.Alive(20));
+        CHECK(world.Alive(21));
+        KERNEL_REQUIRE_RUN_OK(rig->Run());
+        CHECK_MESSAGE(Notices().empty(), Joined());
+    }
+}
+
+TEST_CASE("relationship: what an observer of a notice records goes to the next window [ktf-notice-records]") {
+    auto rig = StartKtf([](Registrar& r) {
+        r.Observer<TargetDespawned<ChildOf>, &MarkElevenOnNotice>({.name = "MarkElevenOnNotice"});
+        r.AddSystem<&ReadItemOf11<'B'>>(In("ReadItemOf11B", "B"));
+        r.AddSystem<&ReadItemOf11<'C'>>(In("ReadItemOf11C", "C"));
+    });
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 11});
+        a.spawnChild.New(20, ChildOf{10});
+    };
+    // Told at sync point A; the observer's insert waits for step 0 of sync point B.
+    Early()[2] = [](Act& a) { a.despawn.Entity(10); };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK(Notices() == std::vector<std::string>{"td:ChildOf:20>10"});
+    CHECK_MESSAGE(Logged("B-sees-11:11"), Joined());
+    CHECK_MESSAGE(Logged("C-sees-11:77"), Joined());
+    REQUIRE(rig->world().Get<Item>(11) != nullptr);
+    CHECK(rig->world().Get<Item>(11)->v == 77);
+}
+
+TEST_CASE("relationship: an exclusive System's despawn of a parent tells its sources before it returns [ktf-notice-immediate]") {
+    auto rig = StartKtf();
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 21});
+        a.spawnChild.New(20, ChildOf{10});
+        a.commands.Insert(21, ItemIn{10, 0});
+    };
+    Exclusive()[2] = [](ExclusiveWorld<>& world) -> SystemResult {
+        auto gone = world.Despawn(10);
+        REQUIRE(static_cast<bool>(gone));
+        CHECK(*gone);
+        CHECK_MESSAGE(Notices() == (std::vector<std::string>{"td:ChildOf:20>10", "td:ItemIn:21>10"}), Joined());
+        return Ok();
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    CHECK_FALSE(rig->world().Alive(20));
+    CHECK(rig->world().Alive(21));
+    CHECK_MESSAGE(Notices() == (std::vector<std::string>{"td:ChildOf:20>10", "td:ItemIn:21>10"}), "told once: " << Joined());
+}
+
+TEST_CASE("relationship: an author's Despawn relationship of a source spawned under a ghost: the source never exists [ktf-author-despawn]") {
+    auto rig = StartKtf([](Registrar& r) {
+        r.Relationship<MountedOn>();
+        r.Hook<MountedOn, &MountAdded>(HookTrigger::OnAdd, {.name = "MountAdded"});
+        ObserveTargetDespawned<MountedOn>(r);
+    });
+    Early()[1] = [](Act& a) {
+        Items(a, {10, 20});
+        a.commands.Insert(20, MountedOn{10});
+        a.despawn.Entity(10);
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK_FALSE(world.Alive(10));
+    CHECK_FALSE(world.Alive(20));
+    CHECK(world.RejectedRelationships() == 0U);
+    CHECK(world.DroppedMissingEntity() == 0U);
+    CHECK_MESSAGE(!Logged("mount+:20"), Joined());
+    CHECK(Notices() == std::vector<std::string>{"td:MountedOn:20>10"});
+}
+
+TEST_CASE("relationship: a child spawned under a ghost parent in a hook round never exists, with no hook and no record [ktf-hook-round]") {
+    auto rig = StartKtf([](Registrar& r) {
+        r.Hook<Item, &GhostFamilyWhenFortyAdded>(HookTrigger::OnAdd, {.name = "GhostFamilyWhenFortyAdded"});
+        r.Hook<ChildOf, &ChildOfAdded>(HookTrigger::OnAdd, {.name = "ChildOfAdded"});
+    });
+    Late()[1] = [](Act& a) { Items(a, {40}); };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK(world.Alive(40));
+    CHECK_FALSE(world.Alive(10));
+    CHECK_FALSE(world.Alive(20));
+    CHECK(world.RejectedRelationships() == 0U);
+    CHECK(world.DroppedMissingEntity() == 0U);
+    CHECK(world.RejectedSpawns() == 0U);
+    CHECK_MESSAGE(LoggedWith("hook-childof+:").empty(), Joined());
+    CHECK(Notices() == std::vector<std::string>{"td:ChildOf:20>10"});
+}
+
+TEST_CASE("relationship: an exclusive System's attach and despawn now are one record each; its despawn tells the linked sources [ktf-immediate]") {
+    auto rig = StartKtf();
+    Early()[1] = [](Act& a) { Items(a, {10, 11, 20, 21}); };
+    Exclusive()[2] = [](ExclusiveWorld<>& world) -> SystemResult {
+        // Attach now, then despawn the parent now: the child goes with it, told.
+        auto held = world.Insert(20, ChildOf{10});
+        REQUIRE(static_cast<bool>(held));
+        CHECK(*held);
+        auto gone = world.Despawn(10);
+        REQUIRE(static_cast<bool>(gone));
+        CHECK(*gone);
+        // Despawn a parent now, then attach to it now: it does not hold (as before), recorded, not told.
+        auto other = world.Despawn(11);
+        REQUIRE(static_cast<bool>(other));
+        CHECK(*other);
+        auto failed = world.Insert(21, ChildOf{11});
+        REQUIRE(static_cast<bool>(failed));
+        CHECK_FALSE(*failed);
+        return Ok();
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK_FALSE(world.Alive(20));
+    CHECK(world.Alive(21));
+    CHECK(ParentOf(world, 21) == std::nullopt);
+    const auto rejected = Rejected(world);
+    REQUIRE(rejected.size() == 1U);
+    CHECK(rejected[0].entity == 21U);
+    CHECK(rejected[0].target == 11U);
+    CHECK(rejected[0].reason == RelationshipRejectReason::TargetNotAlive);
+    CHECK(rejected[0].path == RelationshipPath::ImmediateChange);
+    CHECK(Notices() == std::vector<std::string>{"td:ChildOf:20>10"});
+}
+
+TEST_CASE("relationship: a restore that puts back a source naming a target it despawns does not make it follow [ktf-restore]") {
+    auto rig = StartKtf();
+    Early()[1] = [](Act& a) { Items(a, {10, 20, 21}); };
+    // The restore keeps 20 (ChildOf, Despawn) and 21 (ItemIn, Detach) and despawns 10, which both name.
+    Exclusive()[2] = [](ExclusiveWorld<>& world) -> SystemResult {
+        RestoreSet set;
+        set.Alive({20, 21});
+        set.Column<Item>({{20, Item{20}}, {21, Item{21}}});
+        set.Column<ChildOf>({{20, ChildOf{10}}});
+        set.Column<ItemIn>({{21, ItemIn{10, 0}}});
+        return world.Restore(std::move(set));
+    };
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    World& world = rig->world();
+    CHECK_FALSE(world.Alive(10));
+    CHECK(world.Alive(20));
+    CHECK(world.Alive(21));
+    CHECK(ParentOf(world, 20) == std::nullopt);
+    CHECK(world.Get<ItemIn>(21) == nullptr);
+    const auto rejected = Rejected(world);
+    REQUIRE(rejected.size() == 2U);
+    for (const RejectedRelationship& one : rejected) {
+        CAPTURE(one.entity);
+        CHECK(one.target == 10U);
+        CHECK(one.reason == RelationshipRejectReason::TargetNotAlive);
+        CHECK(one.path == RelationshipPath::Restore);
+    }
+    CHECK_MESSAGE(Notices().empty(), Joined());
 }

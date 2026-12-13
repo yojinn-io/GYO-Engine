@@ -506,14 +506,24 @@ TEST_CASE("net entities: a child despawned with its parent is spawned again with
 
 // Kernel-follow-target (declaration 6.2): the target is a ghost, so a Despawn source spawned with it never exists
 // either (a new follower), with no record.
+SystemResult ObserveChildTargetDespawned(On<TargetDespawned<ChildOf>> on) {
+    Log().push_back("td ChildOf " + std::to_string(*on.Target()) + ">" + std::to_string(on.DespawnedTarget()));
+    return Ok();
+}
+
 TEST_CASE("net entities: a child of a target that never existed never exists either, with no record") {
-    auto rig = Start({{Do::Spawn, 40, 4}, {Do::SpawnChild, 41, 40}, {Do::Despawn, 40}});
+    auto rig = Start({{Do::Spawn, 40, 4}, {Do::SpawnChild, 41, 40}, {Do::Despawn, 40}}, {}, {}, [](Registrar& r) {
+        r.Observer<TargetDespawned<ChildOf>, &ObserveChildTargetDespawned>({.name = "td-ChildOf"});
+    });
     REQUIRE(rig->executor);
     KERNEL_REQUIRE_RUN_OK(rig->Run());
     CHECK_MESSAGE(!rig->world().Alive(40), "[net-e12-ghost-target] 40 alive");
     CHECK_MESSAGE(!rig->world().Alive(41), "[net-e12-ghost-target] 41 alive");
     CHECK_MESSAGE(rig->world().Diagnostics<RejectedRelationship>().empty(), "[net-e12-ghost-target] a record");
     CHECK_MESSAGE(rig->world().DroppedMissingEntity() == 0, "[net-e12-ghost-target] " << rig->world().DroppedMissingEntity());
+    // No hook of either (both ghosts), and one TargetDespawned<ChildOf> on the child, naming the ghost target
+    // (kernel-follow-target declaration 6.2).
+    CHECK_MESSAGE(Joined() == "td ChildOf 41>40", "[net-e12-ghost-target] " << Joined());
 }
 
 TEST_CASE("net entities: two emitters, one of them despawns then spawns: both spawns dropped, the same in both orders") {
