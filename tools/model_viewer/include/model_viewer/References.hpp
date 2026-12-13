@@ -18,8 +18,8 @@ namespace model_viewer {
 // for what is not a path.
 [[nodiscard]] Result<std::string> AbsolutePath(std::string_view file);
 
-// A reference of a document that names no file from its folder (engine/io refuses it): kept as written, so the
-// document still opens and the author can choose the file again.
+// A reference of a document that names no file from its folder (engine/io refuses it), as told to the author: kept as
+// written, so the document still opens and the author can choose the file again.
 struct BrokenReference final {
     std::string where;     // as ForEachPath names it: clips[0].model, sounds.<event>.sound
     std::string reference; // as written
@@ -27,23 +27,23 @@ struct BrokenReference final {
 };
 
 struct ResolvedReferences final {
-    ModelEvents events;                 // each path an AbsolutePath, or a broken reference as written
-    std::vector<BrokenReference> broken;
+    ModelEvents events;  // each path an AbsolutePath, or a broken reference as written
+    BrokenFields broken; // the members that hold a broken reference
 };
 
 // Every path of the document, as written in the document at documentPath (an AbsolutePath), resolved against the
-// document's folder: the form the Viewer edits. A reference that does not resolve is kept as written and told in
-// broken. Then the document is checked in that form (CheckModelEvents), so one model written two ways is one model:
-// InvalidDocument as CheckModelEvents.
+// document's folder: the form the Viewer edits. A reference that does not resolve is kept as written and its member
+// marked in broken (by member: a path another member resolves to is not one). Then the document is checked in that
+// form (CheckModelEvents), so one model written two ways is one model: InvalidDocument as CheckModelEvents.
 [[nodiscard]] Result<ResolvedReferences> ResolveReferences(ModelEvents events, std::string_view documentPath);
 
 // Every path of the document, an AbsolutePath, written relative to the folder of documentPath: the form its file
-// holds. A path that is one of the broken references is written back as it was. InvalidReference with where the path
-// is when there is no relative path to it (another drive or share).
+// holds. A member marked in broken is written back as it holds it (the reference as written). InvalidReference with
+// where the path is when there is no relative path to it (another drive or share).
 [[nodiscard]] Result<ModelEvents> ReferencesTo(ModelEvents events, std::string_view documentPath,
-                                               const std::vector<BrokenReference>& broken = {});
+                                               const BrokenFields& broken = {});
 
-// Whether path is one of the broken references (as written).
-[[nodiscard]] bool IsBroken(const std::vector<BrokenReference>& broken, std::string_view path);
+// The broken references of events, its members marked in broken, in the order written.
+[[nodiscard]] std::vector<BrokenReference> BrokenReferencesOf(const ModelEvents& events, const BrokenFields& broken);
 
 } // namespace model_viewer

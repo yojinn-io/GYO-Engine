@@ -39,6 +39,6 @@ private:
 // a reason to refuse (the document may be saved before its files are in place), nor is a model in unread (a broken
 // reference: not read at all). The document's paths are absolute (the Viewer's form).
 [[nodiscard]] Result<void> CheckAgainstModels(const ModelEvents& events, ModelCache& models,
-                                             const std::vector<std::string>& unread = {});
+                                             const BrokenFields& unread = {});
 
 } // namespace model_viewer

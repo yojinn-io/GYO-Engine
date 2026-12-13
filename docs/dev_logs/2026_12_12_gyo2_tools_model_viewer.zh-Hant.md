@@ -339,7 +339,7 @@ L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux
 | 7 | `PathsOf` 死碼、`FindMissing` 每次複製整份文件、`ResolveReferences` 永遠成立的檢查 | 改：三處都拿掉（`ForEachPath` 收 const） |
 | 8 | `BrokenReference::problem` 只存文字 | 不改：顯示與 `inspect` 只用文字；要依原因分支時再存錯誤碼 |
 
-突變：IO `io-reference-drive-taken`、`io-reference-backslash-taken`、`io-reference-to-unchecked` 的 `find` 跟著改，加 `io-reference-inner-backslash-taken`（每個平台）；本機 7/7 killed、`io-reference-share-left` 只在 Windows（`mutations-rev7-review-io.log`）。工具的突變見下一節的實作。
+突變：IO `io-reference-drive-taken`、`io-reference-backslash-taken`、`io-reference-to-unchecked` 的 `find` 跟著改，加 `io-reference-inner-backslash-taken`（每個平台）；本機 7/7 killed、`io-reference-share-left` 只在 Windows（`mutations-rev7-review-io.log`）。工具：`tools-model-broken-fails-document`、`tools-model-broken-rewritten`、`tools-model-broken-read`、`tools-model-chosen-stays-broken` 的 `find` 改到按欄位的程式；加 `tools-model-broken-first-keeps-model`、`tools-model-chosen-model-stays-broken`、`tools-model-marks-not-in-state`（只清標記的編輯不算一步 → 標記不跟 undo）；本機 23/23 killed（`mutations-rev7-review-tool.log`）。相關 ctest（model_viewer、io、boundary_guard、naming）8/8。
 
 ## 改判定的檢證：修訂 6 改掉的路徑判定
 

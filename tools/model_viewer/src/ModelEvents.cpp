@@ -295,4 +295,18 @@ Result<ModelEvents> ParseModelEvents(const std::string_view text) {
     return events;
 }
 
+void BrokenFields::Add(PathField field, std::string problem) {
+    Clear(field);
+    fields_.emplace_back(std::move(field), std::move(problem));
+}
+
+const std::string* BrokenFields::ProblemOf(const PathField& field) const noexcept {
+    const auto found = std::find_if(fields_.begin(), fields_.end(), [&](const auto& each) { return each.first == field; });
+    return found != fields_.end() ? &found->second : nullptr;
+}
+
+void BrokenFields::Clear(const PathField& field) {
+    std::erase_if(fields_, [&](const auto& each) { return each.first == field; });
+}
+
 } // namespace model_viewer

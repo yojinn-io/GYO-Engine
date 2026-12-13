@@ -269,8 +269,8 @@
     "tools-port-declaration 7.7 revision 7"
    ],
    "file": "tools/model_viewer/src/References.cpp",
-   "find": "            resolved.broken.push_back({where, reference, Base::Describe(path.error())});",
-   "replace": "            return Base::Err(BadReference(Base::Describe(path.error()), where));",
+   "find": "            resolved.broken.Add(field, Base::Describe(path.error()));",
+   "replace": "            return Base::Err(BadReference(Base::Describe(path.error()), reference));",
    "target": "gyo_model_viewer_tests",
    "cases": "*kept as written and told*",
    "expect": "is NOT correct"
@@ -321,7 +321,7 @@
     "tools-port-declaration 7.7 revision 7"
    ],
    "file": "tools/model_viewer/src/References.cpp",
-   "find": "        if (IsBroken(broken, path)) return {};\n",
+   "find": "        if (broken.ProblemOf(field)) return {};\n",
    "replace": "",
    "target": "gyo_model_viewer_tests",
    "cases": "*written back as it was*",
@@ -329,15 +329,67 @@
   },
   {
    "id": "tools-model-broken-read",
-   "what": "The Viewer reads a broken reference as a file (looked for, not told as broken)",
+   "what": "The Viewer looks for a broken reference as a file (told as not found)",
    "guards": [
     "tools-port-declaration 7.7 revision 7"
    ],
    "file": "tools/model_viewer/src/Viewer.cpp",
-   "find": "        if (!Broken(path)) {",
-   "replace": "        if (true) {",
+   "find": "        if (!Broken(field) && !detail::FileExists(path)) missing_.push_back(path);",
+   "replace": "        if (!detail::FileExists(path)) missing_.push_back(path);",
    "target": "gyo_model_viewer_tests",
    "cases": "*broken reference opens*",
+   "expect": "is NOT correct"
+  },
+  {
+   "id": "tools-model-chosen-stays-broken",
+   "what": "A sound chosen again as the file a broken reference meant stays broken",
+   "guards": [
+    "tools-port-declaration 7.7 revision 7"
+   ],
+   "file": "tools/model_viewer/src/EventHistory.cpp",
+   "find": "    state.broken.Clear(PathField::OfSound(std::string(event)));\n    const auto found",
+   "replace": "    const auto found",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*chosen again as the same file*",
+   "expect": "is NOT correct"
+  },
+  {
+   "id": "tools-model-broken-first-keeps-model",
+   "what": "A document whose first model is a broken reference shows the model shown before",
+   "guards": [
+    "tools-port-declaration 7.7 revision 7"
+   ],
+   "file": "tools/model_viewer/src/Viewer.cpp",
+   "find": "            modelPath_ = first.model;\n            model_.reset();\n            SelectClip(std::nullopt);\n",
+   "replace": "",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*first model is a broken*",
+   "expect": "is NOT correct"
+  },
+  {
+   "id": "tools-model-chosen-model-stays-broken",
+   "what": "A model opened again as the file a broken reference meant stays broken",
+   "guards": [
+    "tools-port-declaration 7.7 revision 7"
+   ],
+   "file": "tools/model_viewer/src/EventHistory.cpp",
+   "find": "        if (clip.model == model) state.broken.Clear(PathField::OfClip(clip.model, clip.clip));\n",
+   "replace": "",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*model reference opened again*",
+   "expect": "is NOT correct"
+  },
+  {
+   "id": "tools-model-marks-not-in-state",
+   "what": "An edit that only clears a broken mark is no step (the mark is not part of the history)",
+   "guards": [
+    "tools-port-declaration 7.7 revision 7"
+   ],
+   "file": "tools/model_viewer/src/EventHistory.cpp",
+   "find": "    if (draft == states_[current_]) return;",
+   "replace": "    if (draft.events == states_[current_].events) return;",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*model reference opened again*",
    "expect": "is NOT correct"
   }
  ]

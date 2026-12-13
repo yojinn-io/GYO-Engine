@@ -322,6 +322,87 @@ TEST_CASE("A document with a broken reference opens and keeps it until the file 
     CHECK(ReadText(path).find(written) != std::string::npos);
 }
 
+TEST_CASE("A broken reference chosen again as the same file is no longer broken") {
+    const Folder folder = WithTriangle("broken_again");
+    const auto path = folder.root / "t.model_events.json";
+    const std::string sound = Utf8(folder.root / "e.wav");
+    {
+        Viewer viewer = MakeViewer();
+        REQUIRE(viewer.OpenModel(folder.model));
+        REQUIRE(viewer.AddEvent("step", 0.05));
+        REQUIRE(viewer.SetSound("step", {.sound = sound, .gain = 1.0}));
+        REQUIRE(viewer.SaveDocumentAs(Utf8(path)));
+    }
+    std::string text = ReadText(path);
+    const std::string written = "\"sound\": \"e.wav\"";
+    text.replace(text.find(written), written.size(), "\"sound\": \"" + sound + "\""); // written absolute
+    WriteText(path, text);
+
+    Viewer viewer = MakeViewer();
+    REQUIRE(viewer.OpenDocument(Utf8(path)));
+    REQUIRE(viewer.BrokenReferences().size() == 1);
+    REQUIRE(viewer.SetSound("step", {.sound = sound, .gain = 1.0})); // the file the reference meant
+    CHECK(viewer.BrokenReferences().empty());
+    REQUIRE(viewer.Undo());
+    CHECK(viewer.BrokenReferences().size() == 1);
+    REQUIRE(viewer.Redo());
+    CHECK(viewer.BrokenReferences().empty());
+    REQUIRE(viewer.SaveDocument());
+    CHECK(ReadText(path).find(written) != std::string::npos);
+}
+
+TEST_CASE("A broken model reference opened again as the same file is no longer broken") {
+    const Folder folder = WithTriangle("broken_model_again");
+    const auto path = folder.root / "t.model_events.json";
+    {
+        Viewer viewer = MakeViewer();
+        REQUIRE(viewer.OpenModel(folder.model));
+        REQUIRE(viewer.AddEvent("step", 0.05));
+        REQUIRE(viewer.SaveDocumentAs(Utf8(path)));
+    }
+    std::string text = ReadText(path);
+    const std::string written = "\"model\": \"models/t.fbx\"";
+    const std::string model = Utf8(std::filesystem::absolute(folder.model));
+    text.replace(text.find(written), written.size(), "\"model\": \"" + model + "\""); // written absolute
+    WriteText(path, text);
+
+    Viewer viewer = MakeViewer();
+    REQUIRE(viewer.OpenDocument(Utf8(path)));
+    REQUIRE(viewer.BrokenReferences().size() == 1);
+    CHECK(viewer.Model() == nullptr);
+    REQUIRE(viewer.OpenModel(model)); // the file the reference meant
+    CHECK(viewer.Model() != nullptr);
+    CHECK(viewer.BrokenReferences().empty());
+    REQUIRE(viewer.Undo());
+    CHECK(viewer.BrokenReferences().size() == 1);
+    REQUIRE(viewer.Redo());
+    REQUIRE(viewer.SaveDocument());
+    CHECK(ReadText(path).find(written) != std::string::npos);
+}
+
+TEST_CASE("A document whose first model is a broken reference shows no model of the one before") {
+    const Folder folder = WithTriangle("broken_first");
+    const auto path = folder.root / "t.model_events.json";
+    {
+        Viewer viewer = MakeViewer();
+        REQUIRE(viewer.OpenModel(folder.model));
+        REQUIRE(viewer.AddEvent("step", 0.05));
+        REQUIRE(viewer.SaveDocumentAs(Utf8(path)));
+    }
+    std::string text = ReadText(path);
+    const std::string written = "\"model\": \"models/t.fbx\"";
+    text.replace(text.find(written), written.size(), "\"model\": \"C:/t.fbx\"");
+    WriteText(path, text);
+
+    Viewer viewer = MakeViewer();
+    REQUIRE(viewer.OpenModel(folder.model));
+    REQUIRE(viewer.Model() != nullptr);
+    REQUIRE(viewer.OpenDocument(Utf8(path)));
+    CHECK(viewer.ModelPath() == "C:/t.fbx"); // the document's, as written
+    CHECK(viewer.Model() == nullptr);
+    CHECK_FALSE(viewer.Clip());
+}
+
 TEST_CASE("Saving as the document's own file by any name is a save") {
     const Folder folder = WithTriangle("stale_as");
     Viewer viewer = MakeViewer();
