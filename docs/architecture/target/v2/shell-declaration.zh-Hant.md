@@ -270,7 +270,7 @@ context：`VoxelDocument`（今天 `EditorWindow` 的 `session_`、`files_`、`p
 | `voxel.import_gox` | `file`（String）、`exclude_layer`、`block`（ArrayOf(String)）、`cell_size`（Number） | ChangesState | `ImportGox`＋`EditSession::Replace` | GUI 匯入；測試 |
 | `voxel.build_map`、`voxel.verify_map` | `grid`、`map_dir`（位置） | WritesOutside／ReadOnly | `BakeMap`、`WriteMap`、`SaveMap` | CLI `build-map`、`verify-map` |
 | `voxel.inspect_grid`、`voxel.inspect_map` | `grid`／`map_dir`（位置） | ReadOnly | `ParseGrid`、voxel_map Module 的讀 | CLI `inspect`、`inspect-map` |
-| `voxel.catalog` | `map_dir`、`id`、`path`（位置） | ReadOnly | 今天的 `Catalog` | CLI `catalog` |
+| ~~`voxel.catalog`~~ | — | — | 2026-12-13 拿掉：地圖的 catalog 條目改由 AssetBuilder 的 `import` 連同 region 一起登記（工具交互模式 A；[`asset-builder-case-voxel-declaration.zh-Hant.md`](asset-builder-case-voxel-declaration.zh-Hant.md) 第 3.3 節） | — |
 | `voxel.import_boxes` | `json`、`pointer`、`grid`（位置） | WritesOutside | `ImportBoxes` | CLI `import-boxes` |
 | `voxel.import_gox_file` | `file`、`grid`（位置）＋同 `voxel.import_gox` 的三個選項 | WritesOutside | `ImportGox`＋`WriteGrid` | CLI `import-gox` |
 | `voxel.synthesize` | `kind`（Choice building／km2-ground／km2-building，位置）、`map_dir`（位置）、`size`（Integer）、`grid`（String） | WritesOutside | `SyntheticByName`、bake | CLI `synthesize` |
