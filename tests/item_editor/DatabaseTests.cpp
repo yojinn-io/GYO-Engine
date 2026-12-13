@@ -368,6 +368,13 @@ TEST_CASE("a weapon reference that names no file is kept as written and told, an
         CHECK(database.Text().value().find("\"weapon\": \"" + reference + "\"") != std::string::npos);
     }
 
+    // A '\' anywhere names no file on any platform (the document writes '/'): the document gives it JSON-escaped.
+    const ItemDatabase backslash = document(R"(weapons\\w.json)");
+    REQUIRE(backslash.BrokenReferences().size() == 1);
+    CHECK(backslash.BrokenReferences()[0].reference == "weapons\\w.json");
+    CHECK(backslash.MissingFiles().empty());
+    CHECK(backslash.Text().value().find(R"j("weapon": "weapons\\w.json")j") != std::string::npos);
+
     // Set anew, it is a file again; undone, the broken reference is back; a copy holds it as written too.
     ItemDatabase database = document("/w.json");
     CHECK(Set(database, "rock", "weapon", JsonPath(folder, "weapons/w.json")));
