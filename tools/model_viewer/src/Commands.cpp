@@ -7,6 +7,8 @@
 
 #include "FileAccess.hpp"
 
+#include "engine/os/Files.hpp"
+
 #include <string_view>
 #include <utility>
 
@@ -16,23 +18,24 @@ namespace {
 namespace Base = GYO::Engine::Base;
 
 struct ReadDocument final {
-    std::string contentRoot;
-    std::string path; // its content path
+    std::string path; // its AbsolutePath
     std::string text;
     ModelEvents events;   // as written
-    ModelEvents resolved; // the references resolved: content paths
-
-    [[nodiscard]] bool Exists(const std::string& contentPath) const { return FileExists(contentRoot, contentPath); }
+    ModelEvents resolved; // the references resolved: absolute host paths
 };
 
-// The document at file, under contentRoot.
-Result<ReadDocument> Read(const std::string& file, const std::string& contentRoot) {
-    auto path = ContentPathOf(contentRoot, file);
+bool Exists(const std::string& path) {
+    const auto exists = GYO::Engine::OS::Files::Exists(path);
+    return exists && *exists;
+}
+
+// The document at file.
+Result<ReadDocument> Read(const std::string& file) {
+    auto path = AbsolutePath(file);
     if (!path) return Base::Err(std::move(path).error());
     ReadDocument document;
-    document.contentRoot = contentRoot;
     document.path = std::move(path).value();
-    auto bytes = detail::ReadFile(FileOf(contentRoot, document.path));
+    auto bytes = detail::ReadFile(document.path);
     if (!bytes) return Base::Err(std::move(bytes).error());
     document.text.assign(reinterpret_cast<const char*>(bytes->data()), bytes->size());
     auto parsed = ParseModelEvents(document.text);
@@ -50,7 +53,7 @@ std::string DocumentInfo(const std::string& path, const ReadDocument& document) 
     for (const ClipEvents& clip : events.clips) count += clip.events.size();
     std::string out = path + ": " + std::to_string(count) + " events in " + std::to_string(events.clips.size()) +
                       " clips, " + std::to_string(events.sounds.size()) + " sounds\n";
-    ModelCache models(document.contentRoot);
+    ModelCache models;
     for (std::size_t c = 0; c < events.clips.size(); ++c) {
         const ClipEvents& clip = events.clips[c];
         const ClipEvents& resolved = document.resolved.clips[c];
@@ -69,18 +72,18 @@ std::string DocumentInfo(const std::string& path, const ReadDocument& document) 
     for (std::size_t s = 0; s < events.sounds.size(); ++s) {
         const NamedSound& named = events.sounds[s];
         out += "  sound " + named.event + ": " + named.sound.sound +
-               (document.Exists(document.resolved.sounds[s].sound.sound) ? "\n" : " (not found)\n");
+               (Exists(document.resolved.sounds[s].sound.sound) ? "\n" : " (not found)\n");
     }
     if (events.previewMesh) {
         out += "  preview mesh: " + *events.previewMesh +
-               (document.Exists(*document.resolved.previewMesh) ? "\n" : " (not found)\n");
+               (Exists(*document.resolved.previewMesh) ? "\n" : " (not found)\n");
     }
     return out;
 }
 
 } // namespace
 
-Result<std::string> InfoText(const std::string& path, const std::string& contentRoot) {
+Result<std::string> InfoText(const std::string& path) {
     switch (ClassifyPath(path)) {
     case PathKind::Model: {
         auto model = LoadModel(path);
@@ -88,7 +91,7 @@ Result<std::string> InfoText(const std::string& path, const std::string& content
         return path + "\n" + DescribeModel(*model);
     }
     case PathKind::Document: {
-        auto document = Read(path, contentRoot);
+        auto document = Read(path);
         if (!document) return Base::Err(std::move(document).error());
         return DocumentInfo(path, *document);
     }
@@ -100,14 +103,14 @@ Result<std::string> InfoText(const std::string& path, const std::string& content
                                  path));
 }
 
-Result<std::string> RoundtripText(const std::string& path, const std::string& contentRoot) {
-    auto document = Read(path, contentRoot);
+Result<std::string> RoundtripText(const std::string& path) {
+    auto document = Read(path);
     if (!document) return Base::Err(std::move(document).error());
-    ModelCache models(contentRoot);
+    ModelCache models;
     if (auto checked = CheckAgainstModels(document->resolved, models); !checked) {
         return Base::Err(At(path, std::move(checked).error()));
     }
-    // What the viewer writes for it: its paths resolved, then written from where it is (the shortest form).
+    // What the viewer writes for it: its paths resolved, then written relative to its folder again.
     auto references = ReferencesTo(document->resolved, document->path);
     if (!references) return Base::Err(At(path, std::move(references).error()));
     auto written = ModelEventsText(*references);

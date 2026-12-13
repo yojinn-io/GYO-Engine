@@ -311,25 +311,32 @@ TEST_CASE("RelativeNativePath resolves a relative path against the current direc
     CHECK(Relative(std::string(current.begin(), current.end()) + "/a/b.wav", "a") == "b.wav");
 }
 
+namespace {
+
+// Windows' paths: drives, shares, names compared as NTFS does (engine/os's rules, asked at run time).
+bool WindowsPaths() { return GYO::Engine::OS::Files::IsAbsolutePath("C:/x"); }
+
+} // namespace
+
 TEST_CASE("RelativeNativePath compares names as the platform's paths do") {
-#ifdef _WIN32
-    // NTFS names ignore case, so the folders are the same ones; the names come back as the file spells them.
-    CHECK(Relative("C:/Assets/Audio/a.wav", "c:/assets/doc") == "../Audio/a.wav");
-    CHECK(Relative("//server/share/a/x.wav", "//SERVER/Share/b") == "../a/x.wav");
-#else
-    CHECK(Relative("/Assets/a.wav", "/assets/doc") == "../../Assets/a.wav");
-#endif
+    if (WindowsPaths()) {
+        // NTFS names ignore case, so the folders are the same ones; the names come back as the file spells them.
+        CHECK(Relative("C:/Assets/Audio/a.wav", "c:/assets/doc") == "../Audio/a.wav");
+        CHECK(Relative("//server/share/a/x.wav", "//SERVER/Share/b") == "../a/x.wav");
+    } else {
+        CHECK(Relative("/Assets/a.wav", "/assets/doc") == "../../Assets/a.wav");
+    }
 }
 
 TEST_CASE("RelativeNativePath refuses what has no path between them and what is not a path") {
     std::vector<std::pair<std::string, std::string>> refused = {
         {"", "/x"}, {"/x", ""}, {"//?/C:/x/a.wav", "C:/x"}, {"C:/x/a.wav", "//./C:/x"},
     };
-#ifdef _WIN32
-    refused.push_back({"D:/x/a.wav", "C:/x"});                    // another drive
-    refused.push_back({"//server/one/a.wav", "//server/two/doc"}); // another share
-    refused.push_back({"//other/share/a.wav", "//server/share"});  // another server
-#endif
+    if (WindowsPaths()) {
+        refused.push_back({"D:/x/a.wav", "C:/x"});                    // another drive
+        refused.push_back({"//server/one/a.wav", "//server/two/doc"}); // another share
+        refused.push_back({"//other/share/a.wav", "//server/share"});  // another server
+    }
     for (const auto& [target, base] : refused) {
         const auto relative = FS::RelativeNativePath(target, base);
         REQUIRE_MESSAGE(!relative, target << " from " << base);

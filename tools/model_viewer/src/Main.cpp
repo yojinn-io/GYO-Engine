@@ -23,21 +23,20 @@ namespace Base = GYO::Engine::Base;
 constexpr std::string_view kHelp =
     "Usage:\n"
 #if GYO_MODEL_VIEWER_GUI
-    "  gyo_model_viewer [--content <content root>] [<document.model_events.json> | <model.fbx>]\n"
+    "  gyo_model_viewer [<document.model_events.json> | <model.fbx>]\n"
 #endif
     "  gyo_model_viewer info <model.fbx>\n"
-    "  gyo_model_viewer info <document.model_events.json> --content <content root>\n"
-    "  gyo_model_viewer roundtrip <document.model_events.json> --content <content root>\n"
+    "  gyo_model_viewer info <document.model_events.json>\n"
+    "  gyo_model_viewer roundtrip <document.model_events.json>\n"
     "  gyo_model_viewer --help\n"
     "\n"
 #if GYO_MODEL_VIEWER_GUI
-    "Without a command the viewer opens its window, with the content root, document or\n"
-    "model given. The commands below need no window.\n"
+    "Without a command the viewer opens its window, with the document or model given.\n"
+    "The commands below need no window.\n"
 #endif
     "A document (gyo.model_events) holds the events of animation clips and the sounds\n"
-    "they play; it names the model and sound files by paths relative to itself. The\n"
-    "files are under a content root (the folder AssetBuilder's --content names), and\n"
-    "a reference does not leave it.\n"
+    "they play; it names the model and sound files by paths relative to its folder.\n"
+    "Whether they are content the game can load is AssetBuilder's to check.\n"
     "info describes a model (nodes, meshes, materials, clips), or a document (its clips\n"
     "checked against their models, its sounds, the files it names that are not there).\n"
     "roundtrip reads a document and writes it again in memory; it fails (4) when the\n"
@@ -87,8 +86,8 @@ int Command(const std::string_view operation, const std::span<const std::string>
 }
 
 #if GYO_MODEL_VIEWER_GUI
-// The window's words, read as an operation's (the commands' parser): a document or model, and --content, the content
-// root it is under. Usage (2) when they do not fit; a file needs its content root.
+// The window's words, read as an operation's (the commands' parser): a document or model, or nothing. Usage (2) when
+// they do not fit.
 int Window(const std::span<const std::string> words) {
     namespace Shell = GYO::Engine::Shell;
     namespace Json = GYO::Engine::Json;
@@ -97,8 +96,7 @@ int Window(const std::span<const std::string> words) {
     const Shell::OperationInfo info{
         .name = "window",
         .description = "The viewer's window.",
-        .parameters = {std::move(file), Shell::Optional(std::string(key::kContent), Shell::ValueShape::String(),
-                                                        "The content root the files are under")}};
+        .parameters = {std::move(file)}};
     auto text = Shell::ArgumentsFromCommandLine(info, words);
     if (!text) return Usage(Base::Describe(text.error()));
     const auto document = Json::Parse(*text);
@@ -112,10 +110,8 @@ int Window(const std::span<const std::string> words) {
         return string ? std::string(*string) : std::string();
     };
     const std::string path = member(key::kFile);
-    const std::string contentRoot = member(key::kContent);
     if (!path.empty() && ClassifyPath(path) == PathKind::Unknown) return Usage("unknown command or file " + path);
-    if (!path.empty() && contentRoot.empty()) return Usage("a document or model is opened under --content <content root>");
-    return RunViewerWindow(contentRoot, path);
+    return RunViewerWindow(path);
 }
 #endif
 

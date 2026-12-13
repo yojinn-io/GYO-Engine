@@ -138,9 +138,9 @@ Audio::MixerConfig PreviewMixerConfig() noexcept {
 
 PreviewSounds::PreviewSounds(std::optional<Audio::Submitter> submitter) noexcept : submitter_(std::move(submitter)) {}
 
-Result<void> PreviewSounds::Load(const std::string& path, const std::string& file) {
+Result<void> PreviewSounds::Load(const std::string& path) {
     if (Loaded(path)) return {};
-    auto clip = LoadSound(file);
+    auto clip = LoadSound(path);
     if (!clip) return GYO::Engine::Base::Err(std::move(clip).error());
     clips_.emplace(path, std::move(clip).value());
     return {};

@@ -258,6 +258,34 @@ L1（run 49001699072，`5173ced2b`）：macos-arm64、windows-x64 通過；linux
 - 主會話轉來（依使用者「Engine 有就用」，Plugin 本身有的也一樣）：`plugins/imgui` 的 `gyo_imgui` 加進 Dear ImGui 內建的 `misc/cpp/imgui_stdlib.cpp`（和 Dear ImGui 其他原始碼一樣關掉警告），model_viewer 自寫的 `InputString`／`ResizeString` 換成 `ImGui::InputText(label, std::string*)`。audio_editor 的那份由物品編輯器卡換。
 - 本機（macOS，`build/target/_build/model`）：`ctest -L "cpu|shader"` 300/300 通過。
 
+## 修訂 6 的實作（交互模式 A）
+
+使用者定「工具交互模式選 A」（HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`，gyo2 `7ec182f42`；研究卡 #511 第 6～8 節）。宣告 §7.7 修訂 6（`787f9de44`，主會話核對後放行）、共同條款 §5.0（P15）。
+
+- **Engine**（`f91486b73`）：
+  - E1 `ReferencePathTo`、E2 `NativePathWithin` 撤掉：相關的 8 個檔取回 `5a431c907^` 的內容（分支上改過它們的只有本卡的 `5a431c907`、`497fc559a`、`905d10665`），不 rebase。`IsNativePathWithin` 回到原本的實作與契約。
+  - IO 層新增 `RelativeNativePath(target, baseDirectory)`（`NativeFileSystem.hpp`）：兩邊 `MakeAbsolute`＋`RemoveDotSegments`，只看寫法、不解析連結；名字用 `SamePathComponent` 比；Windows 的共用（`//server/share`）算根的一部分；不同磁碟或共用 → `InvalidPath`。
+  - 測試 6 個（`UserFilesTests.cpp`），其中「接回資料夾是同一個檔」用 `std::filesystem::lexically_normal` 當獨立的判準（兩邊後面各接一個名字，避開 `lexically_normal` 留下的結尾 `/`）。
+  - 突變 6 條（`io_user_files_mutations.json`）：本機 4/4 killed，`io-relative-bytes`、`io-relative-any-root` 只在 Windows 跑（`mutations-rev6-io.log`）。
+- **工具**：
+  - 拿掉內容根：`--content`、`model.set_content_root`、`key::kContent`、`DialogPurpose::ContentRoot`、視窗的選內容根與面板那一行、`SetContentRoot`／`ContentRoot`／`File`／`ContentPath`、`ContentPathOf`、`FileOf`、`FileExists`、`ModelCache` 的根、`info`／`roundtrip` 的 `content`、`inspect` 的 `content_root`。只為內容根改過的 `Models`、`Sounds`、`Gui.hpp`、`RunViewer.cpp` 取回修訂 5 之前的內容。
+  - 路徑一進來由 `AbsolutePath`（`MakeAbsolute`＋`RemoveDotSegments`）變成絕對、去掉 `.`／`..` 的宿主路徑。`ResolveReferences` 用文件的資料夾（`Path::Parent`）接上引用再 `RemoveDotSegments`，絕對的引用或走到檔案系統根之上的拒絕；`ReferencesTo` 用 `RelativeNativePath`。`(model, clip)` 不重複仍在解析後的形態上比。
+  - 留下修訂 5 之後和路徑無關的修正：`roundtrip` 比存檔真正寫出的文字、視窗的字交給 Shell 的解析（只剩可省略的檔）、`WriteDocument`、`ResetDocument`、`imgui_stdlib`、`CheckModelEvents` 不查路徑寫法。
+  - 測試：`TestSupport`、`GuiTests`、`OperationsTests`、`EditingTests`、`CliTests.cmake` 取回修訂 5 之前的內容（宿主路徑），再加回 `./models/t.fbx` 的 CLI 檢查（`roundtrip` 4、`info` 0）。`ReferenceTests` 照新的函式重寫；`DocumentTests` 的路徑測試改寫（下一節）。
+  - 突變：拿掉內容根的 4 條（`tools-model-root-itself-taken`、`-model-outside-root`、`-stamp-not-under-root`、`-root-keeps-document`），加 4 條（`-resolve-ignores-folder`、`-writes-absolute`、`-absolute-reference-taken`、`-given-not-absolute`）。第一輪 19/21：兩條 `no_case`，不是存活。`-absolute-reference-taken` 的 `cases` 含逗號，被當成兩段；`-resolved-unchecked` 還指著修訂 5 的測試名。改 `cases` 後重跑 2/2 killed，合計 21/21（`mutations-rev6-tool.log`、`mutations-rev6-tool-rerun.log`）。
+- README：拿掉內容根，寫明引用的讀寫與「是不是遊戲能用的內容由 AssetBuilder 判」。
+- 本機（macOS）：`ctest -L "cpu|shader"` 第一輪 299/300，`os.boundary_guard` 擋下測試裡的 `#ifdef _WIN32`（R2：平台巨集只在 OS 層）。改成執行時判斷：io 的測試用 `OS::Files::IsAbsolutePath("C:/x")`，工具的測試用 `std::filesystem::path("C:/x").is_absolute()`（工具測試不直接連 `gyo_os`）。修正後 300/300。
+
+## 改判定的檢證：修訂 6 改掉的路徑判定
+
+`DocumentTests.cpp` 的路徑測試改成〈How a path is written is not the document's rule …〉；`ReferenceTests.cpp` 重寫；`EditingTests.cpp` 拿掉〈A file outside the content root is refused …〉〈A new content root …〉；`OperationsTests.cpp` 拿掉 `model.set_content_root` 與「兩層下的文件被拒」的檢查；上面 4 條內容根的突變拿掉。
+
+1. **原本守的性質**（修訂 5）：工具只收內容根下的檔，引用不超過內容根，名字是內容路徑（無 `:`、`\`、控制字元）。
+2. **放寬的**：工具收任何位置的檔；引用可以走出內容根、可以含 `:`、`\`；`./`、中間的 `..` 照收（讀時解析）。這是使用者選 A 的結果（宣告 §5.0「判斷的歸屬」）。
+3. **收緊的**：引用是絕對路徑、或 `..` 走到檔案系統的根之上 → `InvalidReference`；另存時算不出相對路徑（Windows 的另一個磁碟）→ `InvalidReference`。
+4. **放寬的性質是否仍有別的判定守住**：有，都移到 AssetBuilder。中間文件進遊戲前，AssetBuilder 用 Engine 的 `ResolveReferencePath` 解析引用，走出內容根、絕對路徑、`\`、`:` 都拒絕（#508 `tools/asset_builder/src/Converter.cpp:36`，研究卡第 6.1 節引，本卡沒有讀 #508 的程式；Engine 的突變 `ar-ref-absolute`、`ar-ref-above-root`、`ar-ref-dotdot`、`as-path-backslash` 等照舊）。同一個檔不重複由 `tools-model-resolved-unchecked` 守（解析後比）。拿掉的 4 條突變守的是已刪掉的內容根程式碼。
+5. **根據與證據**：宣告 §5.0、§7.7 修訂 6；研究卡 #511 第 6.1、7、8 節；突變記錄在主 checkout 的 `build/evidence/v8-arch-gyo2-tools-model/`。
+
 ## 後續
 
 - 預覽的 orbit 相機：voxel_map_editor 與 model_viewer 各有一份；ui_editor（T4）也要時，再判要不要放進 `imgui_tool_window`。

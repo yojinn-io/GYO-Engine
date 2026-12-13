@@ -79,13 +79,9 @@ K::SystemOptions At(std::string name, const std::string_view stage, std::vector<
     return options;
 }
 
-// The fixtures' folder is the content root of the triangle.
-const std::string kFixtureRoot = GYO_MODEL_VIEWER_FIXTURES;
-const std::string kTriangleFile = kTriangle;
-
-std::unique_ptr<O::Product> Make(const std::string& contentRoot, const std::string& file) {
+std::unique_ptr<O::Product> Make(const std::string& file) {
     closesToSend = 0;
-    O::ProductDescription description = model_viewer::DescribeViewer(contentRoot, file, false);
+    O::ProductDescription description = model_viewer::DescribeViewer(file, false);
     REQUIRE(description.worlds.size() == 2);
     O::WorldDescription& document = description.worlds[0];
     REQUIRE(document.name == GYO::Plugins::ImguiToolWindow::kDocumentWorld);
@@ -142,23 +138,22 @@ model_viewer::Viewer& ViewerIn(O::Product& product) {
 } // namespace
 
 TEST_CASE("The viewer draws a model into its preview and the window over it") {
-    auto product = Make(kFixtureRoot, kTriangleFile);
+    auto product = Make(kTriangle);
     Frames(*product, 5);
     CHECK(uiPasses == 1);
     CHECK(previewPasses == 1);
-    CHECK(ViewerIn(*product).ContentRoot() == kFixtureRoot);
     REQUIRE(ViewerIn(*product).DrawnModel());
     CHECK(previewDraws == ViewerIn(*product).DrawnModel()->meshes.size()); // one draw per mesh
     CHECK_FALSE(Closing(*product));
     SUBCASE("the model opened again replaces the meshes drawn") {
-        REQUIRE(ViewerIn(*product).OpenModel(kTriangleFile));
+        REQUIRE(ViewerIn(*product).OpenModel(kTriangle));
         Frames(*product, 3);
         CHECK(previewDraws == ViewerIn(*product).DrawnModel()->meshes.size());
     }
 }
 
 TEST_CASE("Without a model the preview draws nothing") {
-    auto product = Make({}, {});
+    auto product = Make({});
     Frames(*product, 3);
     CHECK(uiPasses == 1);
     CHECK(previewDraws == 0);
@@ -166,14 +161,14 @@ TEST_CASE("Without a model the preview draws nothing") {
 
 TEST_CASE("A close request closes the window only when nothing is unsaved") {
     SUBCASE("a model opened, the empty document untouched") {
-        auto product = Make(kFixtureRoot, kTriangleFile);
+        auto product = Make(kTriangle);
         Frames(*product, 2);
         closesToSend = 1;
         Frames(*product, 1);
         CHECK(Closing(*product));
     }
     SUBCASE("an event added and not saved: the viewer asks") {
-        auto product = Make(kFixtureRoot, kTriangleFile);
+        auto product = Make(kTriangle);
         Frames(*product, 2);
         REQUIRE(ViewerIn(*product).AddEvent("e", 0.01));
         Frames(*product, 1);
@@ -195,7 +190,7 @@ TEST_CASE("A document whose model is not there opens and is drawn without a Prog
         file << text;
         REQUIRE(file.good());
     }
-    auto product = Make(work.generic_string(), path.generic_string());
+    auto product = Make(path.string());
     Frames(*product, 3);
     CHECK(uiPasses == 1);
     CHECK(previewDraws == 0);

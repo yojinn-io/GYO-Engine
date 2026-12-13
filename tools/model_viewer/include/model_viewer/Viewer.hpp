@@ -21,22 +21,17 @@
 
 namespace model_viewer {
 
-// The viewer's state behind its window, without Dear ImGui: the content root, the document (its paths as content
-// paths while it is edited, references relative to it in its file), the model shown and its clip, the preview mesh,
+// The viewer's state behind its window, without Dear ImGui: the document (its paths as absolute host paths while it is
+// edited, references relative to its folder in its file), the model shown and its clip, the preview mesh,
 // playback and the sounds. The window draws it and calls it through the operations (Operations.hpp); a test calls it
 // directly. What fails returns its error; what the preview cannot show, and why, is kept in Problems() and
-// MissingFiles(), recomputed after every change (Refresh). A file given is a native path under the content root,
-// held as its content path (ContentPathOf), so one file is one path however it was named; a file outside the root,
-// or none set, is InvalidReference.
+// MissingFiles(), recomputed after every change (Refresh). A file given is a host path (UTF-8), held as its
+// AbsolutePath, so one file is one path however it was named and wherever the current directory is later.
 class Viewer final {
 public:
     explicit Viewer(PreviewSounds sounds);
 
     // ---- files
-    // The folder the files are under (a native path, UTF-8): the document, the model and the sound shown before go.
-    // InvalidReference for an empty path.
-    // Held absolute (OS::Files::MakeAbsolute), so a later current directory does not change it.
-    [[nodiscard]] Result<void> SetContentRoot(const std::string& root);
     // A document or a model by ClassifyPath; UnknownFileKind for another path. UTF-8.
     [[nodiscard]] Result<void> Open(const std::string& path);
     // The document is opened once its file reads and parses (ReadFailed, InvalidDocument or InvalidReference
@@ -93,10 +88,7 @@ public:
     [[nodiscard]] bool Unsaved() const noexcept { return history_.Unsaved(); }
     [[nodiscard]] bool CanUndo() const noexcept { return history_.CanUndo(); }
     [[nodiscard]] bool CanRedo() const noexcept { return history_.CanRedo(); }
-    [[nodiscard]] const std::string& ContentRoot() const noexcept { return contentRoot_; }
-    // The native file of a content path under the content root (FileOf).
-    [[nodiscard]] std::string File(std::string_view contentPath) const;
-    // Content paths; empty when there is none.
+    // Absolute host paths; empty when there is none.
     [[nodiscard]] const std::string& DocumentPath() const noexcept { return documentPath_; }
     [[nodiscard]] const std::string& ModelPath() const noexcept { return modelPath_; }
     // Shared: a holder keeps the model it was given, whatever the viewer shows next.
@@ -111,7 +103,7 @@ public:
     [[nodiscard]] const PlaybackClock& Clock() const noexcept { return clock_; }
     // The events of the clip shown crossed by the last Update, by index.
     [[nodiscard]] const std::vector<std::size_t>& Crossed() const noexcept { return crossed_; }
-    // The files the document names that are not there (content paths).
+    // The files the document names that are not there.
     [[nodiscard]] const std::vector<std::string>& MissingFiles() const noexcept { return missing_; }
     // What does not fit, one line each: a clip against its model (CheckAgainstModels), a model or sound that is there
     // but does not load, a preview mesh the clip cannot move onto.
@@ -121,14 +113,13 @@ private:
     // After anything the derived state reads changed (the document, the model or clip shown, the speed): what the
     // preview draws, the sounds loaded and scheduled, the files missing and the problems.
     void Refresh();
-    // OpenModel by content path.
+    // OpenModel by AbsolutePath.
     [[nodiscard]] Result<void> ShowModel(std::string path);
-    // SaveDocumentAs by content path.
+    // SaveDocumentAs by AbsolutePath.
     [[nodiscard]] Result<void> WriteDocument(std::string path);
     // The document replaced: playback and sounds stopped and let go, its models to be read anew.
     void ResetDocument(EventHistory history, std::string path, GYO::Engine::IO::Helpers::FileStamp stamp);
-    [[nodiscard]] Result<std::string> ContentPath(std::string_view file) const;
-    [[nodiscard]] bool Exists(std::string_view contentPath) const;
+    [[nodiscard]] static bool Exists(const std::string& path);
     void ShowClip();
     void LoadSounds();
     void FindMissing();
@@ -138,11 +129,10 @@ private:
     [[nodiscard]] Result<void> NeedEvent(std::size_t index) const;
     [[nodiscard]] Result<void> NeedWithinClip(double seconds, const std::string& where) const;
 
-    std::string contentRoot_;
     EventHistory history_;
     std::string documentPath_;
     GYO::Engine::IO::Helpers::FileStamp stamp_; // what the document's file was when opened or last saved
-    ModelCache models_{std::string()}; // under contentRoot_ once it is set
+    ModelCache models_;
 
     std::string modelPath_;
     std::shared_ptr<const GYO::Engine::Model::ModelData> model_;

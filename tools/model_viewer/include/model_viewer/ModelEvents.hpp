@@ -50,7 +50,7 @@ struct NamedSound final {
 };
 
 // A document. The paths (model, sound, previewMesh) are written as references relative to the document (see
-// References.hpp); the Viewer holds them as content paths while it edits.
+// References.hpp); the Viewer holds them as absolute host paths while it edits.
 struct ModelEvents final {
     std::optional<std::string> previewMesh{}; // a model to show the clips on; the preview's only
     std::vector<ClipEvents> clips{};

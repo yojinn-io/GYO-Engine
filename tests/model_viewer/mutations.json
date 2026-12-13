@@ -224,68 +224,68 @@
    "expect": "CHECK\\( CheckModelEvents\\(events\\) \\) is NOT correct"
   },
   {
-   "id": "tools-model-root-itself-taken",
-   "what": "a file given is taken as named by whatever follows the content root, the root itself and names that are not a content path too",
-   "guards": [
-    "tools-port-declaration 7.7 revision 5"
-   ],
-   "file": "tools/model_viewer/src/References.cpp",
-   "find": "    if (!Asset::IsRelativeContentPath(*within)) {",
-   "replace": "    if (false) {",
-   "target": "gyo_model_viewer_tests",
-   "cases": "*named by its content path*",
-   "expect": "REQUIRE_FALSE\\(\\ refused\\ \\)\\ is\\ NOT\\ correct"
-  },
-  {
    "id": "tools-model-resolved-unchecked",
    "what": "a document is not checked once its paths are resolved, so one model written two ways has two entries",
    "guards": [
-    "tools-port-declaration 7.7 revision 5"
+    "tools-port-declaration 7.7 revision 6"
    ],
    "file": "tools/model_viewer/src/References.cpp",
    "find": "    if (auto checked = CheckModelEvents(*resolved); !checked) return Base::Err(std::move(checked).error());\n    return resolved;",
    "replace": "    return resolved;",
    "target": "gyo_model_viewer_tests",
-   "cases": "*written two ways*",
+   "cases": "*named two ways*",
    "expect": "REQUIRE_FALSE\\(\\ resolved\\ \\)\\ is\\ NOT\\ correct"
   },
   {
-   "id": "tools-model-model-outside-root",
-   "what": "a model given is held by the path given, under the content root or not",
+   "id": "tools-model-resolve-ignores-folder",
+   "what": "A reference is resolved without the document's folder before it",
    "guards": [
-    "tools-port-declaration 7.7 revision 5"
+    "tools-port-declaration 7.7 revision 6"
    ],
-   "file": "tools/model_viewer/src/Viewer.cpp",
-   "find": "    auto path = ContentPath(given);\n    if (!path) return Base::Err(std::move(path).error());\n    return ShowModel(std::move(path).value());",
-   "replace": "    return ShowModel(given);",
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "        std::string path = IO::Path::RemoveDotSegments(folder + \"/\" + reference, aboveRoot);",
+   "replace": "        std::string path = IO::Path::RemoveDotSegments(reference, aboveRoot);",
    "target": "gyo_model_viewer_tests",
-   "cases": "*outside the content root*",
-   "expect": "CHECK\\(\\ model\\.error\\(\\)\\.code\\ ==\\ ErrorCode::InvalidReference\\ \\)\\ is\\ NOT\\ correct"
+   "cases": "*resolves against the document's folder*",
+   "expect": "is NOT correct"
   },
   {
-   "id": "tools-model-stamp-not-under-root",
-   "what": "a save checks the document's content path as a file of its own, not its file under the content root, so it is always taken as changed",
+   "id": "tools-model-writes-absolute",
+   "what": "A path is written as it is held (absolute) instead of relative to the document's folder",
    "guards": [
-    "tools-port-declaration 7.7 revision 5"
+    "tools-port-declaration 7.7 revision 6"
    ],
-   "file": "tools/model_viewer/src/Viewer.cpp",
-   "find": "    auto now = detail::StampOf(File(documentPath_));",
-   "replace": "    auto now = detail::StampOf(documentPath_);",
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "        return std::move(reference).value();\n    });",
+   "replace": "        return path;\n    });",
    "target": "gyo_model_viewer_tests",
-   "cases": "*one path however*",
-   "expect": "CHECK\\( viewer\\.SaveDocument\\(\\) \\) is NOT correct"
+   "cases": "*relative path with '/'*",
+   "expect": "is NOT correct"
   },
   {
-   "id": "tools-model-root-keeps-document",
-   "what": "a new content root keeps the document and the model of the root before",
+   "id": "tools-model-absolute-reference-taken",
+   "what": "An absolute reference is taken as a file",
    "guards": [
-    "tools-port-declaration 7.7 revision 5"
+    "tools-port-declaration 7.7 revision 6"
    ],
-   "file": "tools/model_viewer/src/Viewer.cpp",
-   "find": "    ResetDocument(EventHistory(), {}, {});\n    modelPath_.clear();\n    model_.reset();\n    clip_.reset();",
-   "replace": "    models_ = ModelCache(contentRoot_);",
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "        if (GYO::Engine::OS::Files::IsAbsolutePath(reference)) {",
+   "replace": "        if (false) {",
    "target": "gyo_model_viewer_tests",
-   "cases": "*new content root*",
+   "cases": "*reference that is absolute*",
+   "expect": "is NOT correct"
+  },
+  {
+   "id": "tools-model-given-not-absolute",
+   "what": "A file the author gives is held as written",
+   "guards": [
+    "tools-port-declaration 7.7 revision 6"
+   ],
+   "file": "tools/model_viewer/src/References.cpp",
+   "find": "    return IO::Path::RemoveDotSegments(*absolute, aboveRoot);",
+   "replace": "    return std::string(file);",
+   "target": "gyo_model_viewer_tests",
+   "cases": "*held absolute*",
    "expect": "is NOT correct"
   }
  ]

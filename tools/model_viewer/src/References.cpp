@@ -1,7 +1,7 @@
 #include "model_viewer/References.hpp"
 
-#include "engine/asset/ContentPath.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
+#include "engine/io/path/PathUtils.hpp"
 #include "engine/os/Files.hpp"
 
 #include <utility>
@@ -9,8 +9,8 @@
 namespace model_viewer {
 namespace {
 
-namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
+namespace IO = GYO::Engine::IO;
 
 Error BadReference(std::string message, const std::string_view path) {
     return Error::Make(ErrorCode::InvalidReference, std::move(message), std::string(path));
@@ -31,36 +31,24 @@ Result<ModelEvents> WithPaths(ModelEvents events, Convert&& convert) {
 
 } // namespace
 
-Result<std::string> ContentPathOf(const std::string_view contentRoot, const std::string_view file) {
-    if (contentRoot.empty()) return Base::Err(BadReference("no content root is set", file));
-    auto within = GYO::Engine::IO::FS::NativePathWithin(file, contentRoot);
-    if (!within) {
-        if (within.error().code == GYO::Engine::IO::IOErrorCode::PathEscapesRoot) {
-            return Base::Err(BadReference("not a file under the content root " + std::string(contentRoot), file));
-        }
-        return Base::Err(BadReference("not a path", Base::CauseDetail(within.error(), file)));
-    }
-    // The root itself (empty) is not a file either.
-    if (!Asset::IsRelativeContentPath(*within)) {
-        return Base::Err(BadReference("not a file whose names under the content root are a content path", file));
-    }
-    return std::move(within).value();
-}
-
-std::string FileOf(const std::string_view contentRoot, const std::string_view contentPath) {
-    return Asset::JoinContentRoot(contentRoot, contentPath);
-}
-
-bool FileExists(const std::string_view contentRoot, const std::string_view contentPath) {
-    const auto exists = GYO::Engine::OS::Files::Exists(FileOf(contentRoot, contentPath));
-    return exists && *exists;
+Result<std::string> AbsolutePath(const std::string_view file) {
+    if (file.empty()) return Base::Err(BadReference("an empty path", file));
+    auto absolute = GYO::Engine::OS::Files::MakeAbsolute(file);
+    if (!absolute) return Base::Err(BadReference("not a path", Base::CauseDetail(absolute.error(), file)));
+    bool aboveRoot = false; // '..' at the root names the root, as the OS takes it
+    return IO::Path::RemoveDotSegments(*absolute, aboveRoot);
 }
 
 Result<ModelEvents> ResolveReferences(ModelEvents events, const std::string_view documentPath) {
+    const std::string folder = IO::Path::Parent(documentPath);
     auto resolved = WithPaths(std::move(events), [&](const std::string& reference) -> Result<std::string> {
-        auto path = Asset::ResolveReferencePath(documentPath, reference);
-        if (!path) return Base::Err(BadReference("not a reference to a file under the content root", reference));
-        return std::move(path).value();
+        if (GYO::Engine::OS::Files::IsAbsolutePath(reference)) {
+            return Base::Err(BadReference("a reference is relative to the document's folder", reference));
+        }
+        bool aboveRoot = false;
+        std::string path = IO::Path::RemoveDotSegments(folder + "/" + reference, aboveRoot);
+        if (aboveRoot) return Base::Err(BadReference("a reference above the file system's root", reference));
+        return path;
     });
     if (!resolved) return resolved;
     if (auto checked = CheckModelEvents(*resolved); !checked) return Base::Err(std::move(checked).error());
@@ -68,9 +56,12 @@ Result<ModelEvents> ResolveReferences(ModelEvents events, const std::string_view
 }
 
 Result<ModelEvents> ReferencesTo(ModelEvents events, const std::string_view documentPath) {
+    const std::string folder = IO::Path::Parent(documentPath);
     return WithPaths(std::move(events), [&](const std::string& path) -> Result<std::string> {
-        auto reference = Asset::ReferencePathTo(documentPath, path);
-        if (!reference) return Base::Err(BadReference("not a content path", path));
+        auto reference = IO::FS::RelativeNativePath(path, folder);
+        if (!reference) {
+            return Base::Err(BadReference("no path from the document's folder", Base::CauseDetail(reference.error(), path)));
+        }
         return std::move(reference).value();
     });
 }
