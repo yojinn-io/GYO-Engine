@@ -72,7 +72,7 @@ Engine 機制
 │  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· **2026-12-16 開卡**（`local_8d6a278a`，`-1216-open-planned-wave1`）
 ├─ net
 │  ├─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· #415 已合併（`abdc2ec31`）
-│  ├─ high｜同步差分（元件內差分：作者定義的操作記錄＋每 Peer 每元件確認游標＋超窗退回整份；照 replicon `Diffable`；第一個使用者候選 HitLog）··· 研究 #493（`v8-arch-gyo2-net-sync-diff`）；使用者 2026-12-11 定 Q1＝B、Q2＝A（`v8-arch-gyo2-1211-sync-diff-q1b-q2a`），約 38 h，實作未開卡；**2026-12-13 暫停合併**（`-1213-499-hold`：等寫入偵測卡與 net 通道卡結論後整份重看，第 1～6 件核准改暫定）
+│  ├─ high｜同步差分（元件內差分：作者定義的操作記錄＋每 Peer 每元件確認游標＋超窗退回整份；照 replicon `Diffable`；第一個使用者候選 HitLog）··· 研究 #493（`v8-arch-gyo2-net-sync-diff`）；使用者 2026-12-11 定 Q1＝B、Q2＝A（`v8-arch-gyo2-1211-sync-diff-q1b-q2a`），約 38 h，實作未開卡；**2026-12-13 暫停合併**（`-1213-499-hold`：等寫入偵測卡與 net 通道卡結論後整份重看，第 1～6 件核准改暫定）；**2026-12-16 現況**：E-b 的 EB1～EB4 實作完成（`ebe528ce2`，L1 三平台綠 run 49728913318，純淨審查 Fable／high 已處置），剩 25 條 sd- 本機重跑與 Linux 935 條（等 #510 跟上、合入 gyo2 後跑）；審查 #2（拆 `Diffable`）待使用者定（`-1216-499-diffable-split-pending`）
 │  ├─ high｜net 通道登記機制（同步只留自己的通道、兩方向分開；產品訊息登記時指定通道與可靠性，照 replicon／lightyear）········· 2026-12-13 開卡（`local_f05e7d2e`，先研究再寫宣告，`-1213-net-channels-card`）；**2026-12-13 動工前核准**（Q1 C、Q2 A、Q3 B，估 50 h，`-1213-approve-net-channels`）；研究與宣告以 #499 分支為準，宣告後不動工、實作基礎等兩張卡結論再定（`-1213-499-hold`）
 │  ├─ high｜同步差分的直接寫偵測（補 RC-NT15：同一次呼叫裡入口之後再直接寫，伺服器偵測不到、Client 無聲少一筆；#499 標缺陷版）········· 2026-12-13 開卡（`local_39bc50d4`，先研究再寫宣告，`-1213-diff-write-detection-card`）；研究與宣告以 #499 分支為準，宣告後不動工、實作基礎等兩張卡結論再定（`-1213-499-hold`）
 │  └─ high｜World 世代的接收端閘門或過濾（Client 換 World 前不把新世代的值套到舊 World；參考 Unity InGame 閘門、replicon `Disabled`）··· 已定（`-1210-469-world-generation-a2`）；**2026-12-16 開卡**（`local_bedf349f`，含換掉 #469 的 `legsPlayed`，實作等 #499、#510）
