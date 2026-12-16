@@ -23,6 +23,7 @@
 #include "engine/window_camera/WindowCameraModule.hpp"
 #include "engine/world_asset/WorldAssetModule.hpp"
 #include "engine/world_ui/WorldUiModule.hpp"
+#include "engine/world_picking/WorldPickingModule.hpp"
 
 #include "UiTestSupport.hpp"
 #include "UiWorldSupport.hpp"
@@ -77,12 +78,13 @@ std::unique_ptr<O::Product> Make() {
     Add<GYO::Engine::Input::InputModule>(units, "input");
     Add<GYO::Engine::Window::WindowModule>(units, "window");
     Add<GYO::Engine::WindowCamera::WindowCameraModule>(units, "window_camera", {"window", "camera"});
-    Add<GYO::Engine::WorldUi::WorldUiModule>(units, "world_ui", {"ui", "input", "window", "camera", "world_asset"});
+    Add<GYO::Engine::WorldPicking::WorldPickingModule>(units, "world_picking", {"input", "world_asset"});
+    Add<GYO::Engine::WorldUi::WorldUiModule>(units, "world_ui", {"ui", "input", "window", "camera", "world_asset", "world_picking"});
     O::ProductDescription d;
     d.name = "ui_nodes";
     O::WorldDescription game;
     game.name = "Game";
-    game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_ui"};
+    game.units = {"entity_ids", "world_asset", "transform", "camera", "input", "window", "window_camera", "world_picking", "world_ui"};
     game.options.Set(GYO::Test::UiSupport::TestEntityIds());
     game.build = [](O::WorldSetup& s) {
         s.Registrar().Component<ByHand>({.name = "TestByHand"});

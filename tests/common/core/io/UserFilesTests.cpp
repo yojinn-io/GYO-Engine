@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "engine/base/Fnv1a.hpp"
 #include "engine/io/fs/NativeFileSystem.hpp"
@@ -246,6 +247,230 @@ TEST_CASE("IsNativePathWithin keeps a root written as the disk does not spell it
     tree.Write("Assets/ui/doc.json", "");
     CHECK(Within(tree.Native("ASSETS/ui/new.json"), tree.Native("ASSETS")));
     CHECK(Within(tree.Native("ASSETS/new.json"), tree.Native("ASSETS")));
+}
+
+namespace {
+
+std::string Relative(const std::string& target, const std::string& base) {
+    auto relative = FS::RelativeNativePath(target, base);
+    REQUIRE_MESSAGE(relative, target << " from " << base);
+    return relative.value();
+}
+
+} // namespace
+
+TEST_CASE("RelativeNativePath walks from a directory to a file by the names they do not share") {
+    const UserTree tree;
+    CHECK(Relative(tree.Native("doc/a.wav"), tree.Native("doc")) == "a.wav");
+    CHECK(Relative(tree.Native("doc/audio/a.wav"), tree.Native("doc")) == "audio/a.wav");
+    CHECK(Relative(tree.Native("audio/a.wav"), tree.Native("weapons/nailer/viewmodel")) == "../../../audio/a.wav");
+    CHECK(Relative(tree.Native("weapons/x.fbx"), tree.Native("weapons/nailer")) == "../x.fbx");
+    CHECK(Relative(tree.Native("doc"), tree.Native("doc")) == ".");
+    CHECK(Relative(tree.Native("doc"), tree.Native("doc/sub")) == "..");
+    // Whole names: "docs" is not inside "doc".
+    CHECK(Relative(tree.Native("docs/a.wav"), tree.Native("doc")) == "../docs/a.wav");
+    // A trailing separator names the directory before it; '.' and '..' go as written; nothing needs to exist.
+    CHECK(Relative(tree.Native("doc/a.wav"), tree.Native("doc/")) == "a.wav");
+    CHECK(Relative(tree.Native("doc/./x/../a.wav"), tree.Native("doc/sub/..")) == "a.wav");
+}
+
+TEST_CASE("RelativeNativePath gives a path that leads from the directory back to the file") {
+    // Joined to the directory and normalized as written (std::filesystem, independent of engine/io), the path names
+    // the file again.
+    const UserTree tree;
+    const std::pair<const char*, const char*> cases[] = {
+        {"a.wav", "."},           {"x/y/z.wav", "x"},      {"x/y/z.wav", "x/y/z"},  {"a.wav", "p/q/r/s"},
+        {"p/q/a.wav", "p/r/s"},   {"p/./q/../a.wav", "p"}, {"p", "p/q/r"},          {"same/dir", "same/dir"},
+    };
+    for (const auto& [target, base] : cases) {
+        const std::filesystem::path relative(Relative(tree.Native(target), tree.Native(base)));
+        // A name after both, so that "p/q/.." and "p" compare the same (lexically_normal keeps the separator).
+        CHECK_MESSAGE((tree.Path(base) / relative / "f").lexically_normal() == (tree.Path(target) / "f").lexically_normal(),
+                      target << " from " << base << ": " << relative.generic_string());
+    }
+}
+
+TEST_CASE("RelativeNativePath does not follow links") {
+    // The way back is taken as written; a link on the way is a name like any other.
+    const UserTree tree;
+    tree.Write("real/doc/keep.txt", "");
+    std::error_code error;
+    std::filesystem::create_directory_symlink(tree.Path("real/doc"), tree.Path("alias"), error);
+    if (error) {
+        MESSAGE("symbolic links unavailable here: " << error.message());
+        return;
+    }
+    CHECK(Relative(tree.Native("real/doc/a.wav"), tree.Native("alias")) == "../real/doc/a.wav");
+    CHECK(Relative(tree.Native("alias/a.wav"), tree.Native("alias")) == "a.wav");
+}
+
+TEST_CASE("RelativeNativePath resolves a relative path against the current directory") {
+    CHECK(Relative("a/b.wav", ".") == "a/b.wav");
+    CHECK(Relative("b.wav", "a") == "../b.wav");
+    const std::u8string current = std::filesystem::current_path().generic_u8string();
+    CHECK(Relative(std::string(current.begin(), current.end()) + "/a/b.wav", "a") == "b.wav");
+}
+
+namespace {
+
+// Windows' paths: drives, shares, names compared as NTFS does (engine/os's rules, asked at run time).
+bool WindowsPaths() { return GYO::Engine::OS::Files::IsAbsolutePath("C:/x"); }
+
+} // namespace
+
+TEST_CASE("RelativeNativePath compares names as the platform's paths do") {
+    if (WindowsPaths()) {
+        // NTFS names ignore case, so the folders are the same ones; the names come back as the file spells them.
+        CHECK(Relative("C:/Assets/Audio/a.wav", "c:/assets/doc") == "../Audio/a.wav");
+        CHECK(Relative("//server/share/a/x.wav", "//SERVER/Share/b") == "../a/x.wav");
+    } else {
+        CHECK(Relative("/Assets/a.wav", "/assets/doc") == "../../Assets/a.wav");
+    }
+}
+
+TEST_CASE("RelativeNativePath refuses what has no path between them and what is not a path") {
+    std::vector<std::pair<std::string, std::string>> refused = {
+        {"", "/x"}, {"/x", ""}, {"//?/C:/x/a.wav", "C:/x"}, {"C:/x/a.wav", "//./C:/x"},
+    };
+    if (WindowsPaths()) {
+        refused.push_back({"D:/x/a.wav", "C:/x"});                    // another drive
+        refused.push_back({"//server/one/a.wav", "//server/two/doc"}); // another share
+        refused.push_back({"//other/share/a.wav", "//server/share"});  // another server
+    }
+    for (const auto& [target, base] : refused) {
+        const auto relative = FS::RelativeNativePath(target, base);
+        REQUIRE_MESSAGE(!relative, target << " from " << base);
+        CHECK(relative.error().code == IOErrorCode::InvalidPath);
+    }
+}
+
+namespace {
+
+std::string Utf8Of(const std::filesystem::path& path) {
+    const std::u8string text = path.generic_u8string();
+    return {text.begin(), text.end()};
+}
+
+// The root of the volume the tree is on, as engine/io writes it ("/", "C:/").
+std::string RootOf(const UserTree& tree) { return Utf8Of(tree.Path().root_path()); }
+
+std::string Absolute(const std::string& path) {
+    auto absolute = FS::AbsoluteNativePath(path);
+    REQUIRE_MESSAGE(absolute, path);
+    return absolute.value();
+}
+
+std::string Resolve(const std::string& document, const std::string& reference) {
+    auto resolved = FS::ResolveNativeReference(document, reference);
+    REQUIRE_MESSAGE(resolved, reference << " in " << document);
+    return resolved.value();
+}
+
+std::string ReferenceTo(const std::string& target, const std::string& document) {
+    auto reference = FS::NativeReferenceTo(target, document);
+    REQUIRE_MESSAGE(reference, target << " from " << document);
+    return reference.value();
+}
+
+} // namespace
+
+TEST_CASE("AbsoluteNativePath makes a path absolute and removes its dots as written") {
+    const UserTree tree;
+    CHECK(Absolute(tree.Native("a/./b/../c.wav")) == tree.Native("a/c.wav"));
+    CHECK(Absolute(tree.Native("a//c.wav")) == tree.Native("a/c.wav"));
+    CHECK(Absolute("x/y.wav") == Utf8Of(std::filesystem::current_path()) + "/x/y.wav");
+    CHECK(Absolute(RootOf(tree) + "..") == RootOf(tree)); // '..' at a root names the root
+    for (const std::string refused : {"", "//?/C:/x", "//./C:/x"}) {
+        const auto absolute = FS::AbsoluteNativePath(refused);
+        REQUIRE_MESSAGE(!absolute, refused);
+        CHECK(absolute.error().code == IOErrorCode::InvalidPath);
+    }
+}
+
+TEST_CASE("ResolveNativeReference names a file from the document's folder") {
+    const UserTree tree;
+    const std::string document = tree.Native("doc/a.model_events.json");
+    CHECK(Resolve(document, "x.wav") == tree.Native("doc/x.wav"));
+    CHECK(Resolve(document, "./sub/x.wav") == tree.Native("doc/sub/x.wav"));
+    CHECK(Resolve(document, "sub/../x.wav") == tree.Native("doc/x.wav"));
+    CHECK(Resolve(document, "../audio/x.wav") == tree.Native("audio/x.wav"));
+    // A document at the root has the root for its folder.
+    CHECK(Resolve(RootOf(tree) + "a.json", "audio/x.wav") == RootOf(tree) + "audio/x.wav");
+}
+
+TEST_CASE("ResolveNativeReference refuses what is not relative on some platform on every platform") {
+    const UserTree tree;
+    const std::string document = tree.Native("doc/a.json");
+    for (const std::string refused : {"", "/x.wav", "\\x.wav", "\\\\server\\share\\x.wav", "//server/share/x.wav",
+                                      "C:/x.wav", "c:x.wav", "Z:", "sub\\x.wav", "..\\..\\x.wav", "a/b\\"}) {
+        const auto resolved = FS::ResolveNativeReference(document, refused);
+        REQUIRE_MESSAGE(!resolved, refused);
+        CHECK(resolved.error().code == IOErrorCode::InvalidPath);
+    }
+    // A name that only starts like a drive is a name.
+    CHECK(Resolve(document, "c.wav") == tree.Native("doc/c.wav"));
+    CHECK(Resolve(document, "1:x.wav") == tree.Native("doc/1:x.wav"));
+}
+
+TEST_CASE("ResolveNativeReference refuses a reference whose '..' go above the file system's root") {
+    const UserTree tree;
+    std::string up;
+    for (const auto& name : tree.Path("doc/a.json").relative_path()) {
+        static_cast<void>(name);
+        up += "../";
+    }
+    for (const auto& [document, reference] : std::vector<std::pair<std::string, std::string>>{
+             {tree.Native("doc/a.json"), up + "x.wav"},
+             {RootOf(tree) + "a.json", "../x.wav"},
+             {RootOf(tree) + "a.json", "sub/../../x.wav"},
+         }) {
+        const auto resolved = FS::ResolveNativeReference(document, reference);
+        REQUIRE_MESSAGE(!resolved, reference << " in " << document);
+        CHECK(resolved.error().code == IOErrorCode::PathEscapesRoot);
+    }
+    if (WindowsPaths()) {
+        // A share is a root as a drive is.
+        CHECK(Resolve("//server/share/doc/a.json", "../x.wav") == "//server/share/x.wav");
+        const auto above = FS::ResolveNativeReference("//server/share/doc/a.json", "../../other/x.wav");
+        REQUIRE_FALSE(above);
+        CHECK(above.error().code == IOErrorCode::PathEscapesRoot);
+    }
+}
+
+TEST_CASE("NativeReferenceTo writes what ResolveNativeReference reads back") {
+    const UserTree tree;
+    const std::pair<std::string, std::string> cases[] = {
+        {tree.Native("doc/a.wav"), tree.Native("doc/d.json")},
+        {tree.Native("doc/sub/a.wav"), tree.Native("doc/d.json")},
+        {tree.Native("audio/a.wav"), tree.Native("weapons/nailer/d.json")},
+        {tree.Native("p/./q/../a.wav"), tree.Native("p/r/../d.json")},
+        {RootOf(tree) + "a.wav", RootOf(tree) + "d.json"},
+        {tree.Native("doc/a.wav"), RootOf(tree) + "d.json"},
+        {RootOf(tree) + "a.wav", tree.Native("doc/d.json")},
+    };
+    for (const auto& [target, document] : cases) {
+        const std::string reference = ReferenceTo(target, document);
+        CHECK_MESSAGE(Resolve(document, reference) == Absolute(target), target << " from " << document << ": " << reference);
+    }
+    CHECK(ReferenceTo(tree.Native("doc/sub/a.wav"), tree.Native("doc/d.json")) == "sub/a.wav");
+    CHECK(ReferenceTo(tree.Native("audio/a.wav"), tree.Native("doc/d.json")) == "../audio/a.wav");
+}
+
+TEST_CASE("NativeReferenceTo refuses what would not read back") {
+    const UserTree tree;
+    std::vector<std::pair<std::string, std::string>> refused = {{tree.Native("a.wav"), ""}, {"", tree.Native("d.json")}};
+    if (WindowsPaths()) {
+        refused.push_back({"Q:/a.wav", "R:/doc/d.json"});                     // another drive
+        refused.push_back({"//server/one/a.wav", "//server/two/d.json"});     // another share
+    } else {
+        refused.push_back({tree.Native("C:/a.wav"), tree.Native("d.json")});   // a folder named as a drive
+        refused.push_back({tree.Native("sub\\a.wav"), tree.Native("d.json")}); // a name with '\', a separator on Windows
+    }
+    for (const auto& [target, document] : refused) {
+        const auto reference = FS::NativeReferenceTo(target, document);
+        REQUIRE_MESSAGE(!reference, target << " from " << document);
+        CHECK(reference.error().code == IOErrorCode::InvalidPath);
+    }
 }
 
 TEST_CASE("IsNativePathWithin resolves a relative path against the current directory") {

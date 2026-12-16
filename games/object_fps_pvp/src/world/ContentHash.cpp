@@ -66,8 +66,16 @@ void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v) {
     }
 }
 
+void HashValue(GYO::Kernel::Hasher& h, const ItemLine& v) {
+    HashValue(h, v.line);
+    HashValue(h, v.text);
+}
+
 void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     HashValue(h, v.id);
+    HashValue(h, v.name);
+    HashValue(h, static_cast<std::uint8_t>(v.description.has_value() ? 1 : 0));
+    if (v.description) HashValue(h, *v.description);
     HashValue(h, static_cast<std::uint64_t>(v.slots.size()));
     for (const std::string& kind : v.slots) HashValue(h, kind);
     HashValue(h, static_cast<std::uint8_t>(v.weapon.has_value() ? 1 : 0));
@@ -77,7 +85,7 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
     HashValue(h, v.ammoCaliber.value_or(std::string()));
     HashValue(h, static_cast<std::uint64_t>(v.container.size()));
     for (const EquipmentSlot& slot : v.container) HashValue(h, slot);
-    // Its box on the ground (who reaches it); the colour is the picture's.
+    // Its box on the ground (who reaches it).
     for (const float value : {v.ground.size.x, v.ground.size.y, v.ground.size.z}) HashValue(h, value);
 }
 
@@ -255,6 +263,14 @@ std::uint64_t ArenaDigest(const sim::ArenaContent& arena) {
     K::Hasher h;
     HashValue(h, std::string("gyo.object_fps_pvp.arena/1"));
     HashValue(h, arena);
+    return Digest64(h);
+}
+
+std::uint64_t ItemDigest(const sim::ItemDefinition& item) {
+    static constexpr std::string_view kItemDigestTag = "gyo.object_fps_pvp.item/1";
+    K::Hasher h;
+    HashValue(h, std::string(kItemDigestTag));
+    HashValue(h, item);
     return Digest64(h);
 }
 

@@ -58,11 +58,6 @@ struct UiCanvasFit final {
 // Whether an element of this type takes the pointer and the focus (button, slider, text field).
 [[nodiscard]] bool IsInteractive(UiElementType type) noexcept;
 
-// Returns the topmost evaluated element containing point. The caller owns the span and therefore the returned
-// pointer's lifetime.
-[[nodiscard]] const UiEvaluatedElement* HitTestUiLayout(std::span<const UiEvaluatedElement> layout,
-                                                        Math::Vec2 pointPixels, bool interactiveOnly = false) noexcept;
-
 // The product's character rule for a text field: given the field's id and committed text (typed or pasted), it
 // returns the text to keep. ui adds no rule of its own beyond single-line text and max_length (UI-5).
 using UiTextFilter = std::function<std::string(std::string_view element, std::string_view text)>;
@@ -134,6 +129,11 @@ struct UiLaidOutElement final {
     Kernel::EntityId node{};
     // Its edit while it is a text field being edited; null otherwise.
     const UiEditing* editing{};
+    // Under the pointer, drawn hovered (world_ui: picking's IsHovered, not in a canvas whose focus follows the
+    // pointer).
+    bool hovered{};
+    // Pressed by a pointer that is still on it (world_ui: it or an element under it is pressed, and it is hovered).
+    bool pressed{};
 };
 
 

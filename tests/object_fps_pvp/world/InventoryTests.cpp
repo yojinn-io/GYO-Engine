@@ -252,7 +252,8 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     CHECK_MESSAGE(rules.tables.death == MatchTables(content).death, "[pvp-rules-death]");
 }
 
-TEST_CASE("world: content whose item names a weapon not in the table, a slot kind the character lacks, or another item's id does not load") {
+TEST_CASE("world: content whose item names a weapon not in the table, a slot kind the character lacks, another item's id or another "
+          "text for a line does not load") {
     ContentFolder folder;
     const std::string nailer = ContentFolder::ReadText(folder.root / "items" / "nailer_v2" / "item.json");
     const std::string ammo = ContentFolder::ReadText(folder.root / "items" / "nail_ammo" / "item.json");
@@ -267,12 +268,24 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
         CHECK_MESSAGE(error.find(named) != std::string::npos, tag << " " << error << " names " << named);
         folder.Write(path, before);
     };
-    refused("items/nailer_v2/item.json", R"({"version": 2, "id": "nailer_v2", "slots": ["primary"], "weapon": "rifle/weapon.json", "ground": {"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]}})",
+    refused("items/nailer_v2/item.json", R"({"version": 4, "id": "nailer_v2", "name": {"line": "item.nailer_v2.name", "text": "N"}, "slots": ["primary"], "weapon": "rifle/weapon.json", "ground": {"size": [0.5, 0.1, 0.2]}})",
             "items/nailer_v2/item.json: its weapon 'rifle/weapon.json' is not in weapons/weapons.json", "[pvp-content-item-weapon]");
-    refused("items/nail_ammo/item.json", R"({"version": 2, "id": "nail_ammo", "slots": ["holster"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]}})",
+    refused("items/nail_ammo/item.json", R"({"version": 4, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["holster"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2]}})",
             "items/nail_ammo/item.json: the character has no equipment slot of the kind 'holster', nor does any item's container", "[pvp-content-item-slot-kind]");
-    refused("items/nail_ammo/item.json", R"({"version": 2, "id": "nailer_v2", "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2], "color": [0.5, 0.5, 0.5]}})",
+    refused("items/nail_ammo/item.json", R"({"version": 4, "id": "nailer_v2", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})",
             "items/nail_ammo/item.json: another item has the id 'nailer_v2'", "[pvp-content-item-id-twice]");
+    // A line id names one text (focus-card declaration 3.1): another item's name, or an item's own description, with
+    // the same line and another text does not load; the same line with the same text does.
+    refused("items/nail_ammo/item.json",
+            R"({"version": 4, "id": "nail_ammo", "name": {"line": "item.nailer_v2.name", "text": "釘"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})",
+            "items/nail_ammo/item.json: the line 'item.nailer_v2.name' has another text in another place", "[pvp-content-item-line-twice]");
+    refused("items/nail_ammo/item.json",
+            R"({"version": 4, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "釘"}, "description": {"line": "item.nail_ammo.name", "text": "釘の箱"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})",
+            "items/nail_ammo/item.json: the line 'item.nail_ammo.name' has another text in another place", "[pvp-content-item-line-twice] its own description");
+    folder.Write("items/nail_ammo/item.json",
+                 R"({"version": 4, "id": "nail_ammo", "name": {"line": "item.nailer_v2.name", "text": "ネイラー"}, "slots": ["pocket"], "stack": 60, "ground": {"size": [0.5, 0.1, 0.2]}})");
+    CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-line-twice] the same text: " << error);
+    folder.Write("items/nail_ammo/item.json", ammo);
     // A character without slots: no item has a slot of its kind.
     CharacterTail(folder, R"("equipment_slots": [], )" + kShippedHealth);
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-slot-kind] no slots");
@@ -284,10 +297,10 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
     CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), error);
     // A kind only a container has is somewhere to go (inventory-i4-data declaration 4.1): the ammunition only in the
     // backpack loads, the container listed after it; without the backpack's slots of that kind, it does not.
-    folder.Write("items/nail_ammo/item.json", R"({"version": 3, "id": "nail_ammo", "slots": ["pack"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2]}})");
+    folder.Write("items/nail_ammo/item.json", R"({"version": 4, "id": "nail_ammo", "name": {"line": "item.nail_ammo.name", "text": "A"}, "slots": ["pack"], "stack": 60, "ammo": {"caliber": "nail"}, "ground": {"size": [0.5, 0.1, 0.2]}})");
     CHECK_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-container-kind] " << error);
     const std::string pack = ContentFolder::ReadText(folder.root / "items" / "pack_basic" / "item.json");
-    folder.Write("items/pack_basic/item.json", R"({"version": 3, "id": "pack_basic", "slots": ["backpack"], "container": [{"name": "pack_1", "kind": "pouch"}], "ground": {"size": [0.4, 0.5, 0.25]}})");
+    folder.Write("items/pack_basic/item.json", R"({"version": 4, "id": "pack_basic", "name": {"line": "item.pack_basic.name", "text": "P"}, "slots": ["backpack"], "container": [{"name": "pack_1", "kind": "pouch"}], "ground": {"size": [0.4, 0.5, 0.25]}})");
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-container-kind] no slot of the kind");
     CHECK_MESSAGE(error.find("item.json: the character has no equipment slot of the kind 'pack', nor does any item's container") != std::string::npos,
                   "[pvp-content-item-container-kind] " << error);

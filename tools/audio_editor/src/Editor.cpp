@@ -6,7 +6,7 @@
 
 #include "FileAccess.hpp"
 
-#include "engine/asset/Catalog.hpp"
+#include "engine/audio/WavLoader.hpp"
 #include "engine/base/Error.hpp"
 
 #include <algorithm>
@@ -19,17 +19,13 @@ namespace {
 
 namespace Base = GYO::Engine::Base;
 namespace Time = GYO::Engine::Time;
+namespace Audio = GYO::Engine::Audio;
 namespace Window = GYO::Engine::Window;
 
 } // namespace
 
 PathKind ClassifyPath(const std::string_view path) {
-    const std::size_t dot = path.rfind('.');
-    if (dot == std::string_view::npos) return PathKind::Unknown;
-    std::string extension(path.substr(dot + 1));
-    for (char& c : extension) {
-        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-    }
+    const std::string extension = detail::Extension(path);
     if (extension == "json") return PathKind::Project;
     if (extension == "wav" || extension == "wave") return PathKind::Source;
     return PathKind::Unknown;
@@ -39,15 +35,16 @@ Editor::Editor(PreviewPlayer player) : player_(std::move(player)) {}
 
 // ---- files
 
-void Editor::Open(const std::string& path) {
+Result<std::string> Editor::Open(const std::string& path) {
     switch (ClassifyPath(path)) {
-    case PathKind::Project: OpenProject(path); break;
-    case PathKind::Source: OpenSource(path, true); break;
-    case PathKind::Unknown: status_ = "Not a WAV (.wav, .wave) or a project (.json): " + path; break;
+    case PathKind::Project: return OpenProject(path);
+    case PathKind::Source: return OpenSource(path, true);
+    case PathKind::Unknown: break;
     }
+    return Base::Err(Error::Make(ErrorCode::UnknownFileKind, "not a WAV (.wav, .wave) or a project (.json)", path));
 }
 
-void Editor::OpenSource(const std::string& path, const bool resetSettings) {
+Result<std::string> Editor::OpenSource(const std::string& path, const bool resetSettings) {
     Stop(Time::Now());
     project_.request.sourcePath = path;
     source_.reset();
@@ -57,109 +54,64 @@ void Editor::OpenSource(const std::string& path, const bool resetSettings) {
     playedTrimStart_ = 0;
     playedFrames_ = 0;
     auto bytes = detail::ReadFile(path);
-    if (!bytes) {
-        status_ = "Cannot read the source: " + Base::Describe(bytes.error());
-        return;
-    }
+    if (!bytes) return Base::Err(std::move(bytes).error());
     auto decoded = DecodeWav(*bytes);
-    if (!decoded) {
-        status_ = "Not a WAV the editor reads: " + Base::Describe(decoded.error());
-        return;
-    }
+    if (!decoded) return Base::Err(std::move(decoded).error());
     source_ = std::move(decoded).value();
     sourcePeak_ = Peak(*source_);
     if (resetSettings) project_.request.settings = {};
-    status_ = "Opened " + path;
+    std::string message = "Opened " + path;
     if (const auto valid = ValidateSettings(project_.request.settings, source_->Frames()); !valid) {
-        status_ += ". The project's trim or gain does not fit this source: " + Base::Describe(valid.error());
+        message += ". The project's trim or gain does not fit this source: " + Base::Describe(valid.error());
     }
+    return message;
 }
 
-void Editor::OpenProject(const std::string& path) {
+Result<std::string> Editor::OpenProject(const std::string& path) {
     auto loaded = LoadProject(path);
-    if (!loaded) {
-        status_ = "Cannot open the project: " + Base::Describe(loaded.error());
-        return;
-    }
-    project_ = std::move(loaded).value();
+    if (!loaded) return Base::Err(std::move(loaded).error());
+    project_ = std::move(loaded->project);
     projectPath_ = path;
     // The project stays as the file has it (opened is saved): what does not fit is told, not changed.
     Saved();
-    std::string root = ReadCatalogs();
-    if (root.empty() && !CatalogListed() && !catalogs_.empty()) {
-        root = "content.json lists no catalog " + *project_.request.catalog +
-               "; export refuses it until another is chosen";
+    std::string message = "Opened project " + path + ". ";
+    // The source's failure is not the project's: it is told.
+    if (auto opened = OpenSource(project_.request.sourcePath, false); opened) {
+        message += *opened;
+    } else {
+        message += "Cannot open the source: " + Base::Describe(opened.error());
     }
-    OpenSource(project_.request.sourcePath, false);
-    // OpenSource's message says whether the source opened and the settings fit it.
-    status_ = "Opened project " + path + ". " + status_ + (root.empty() ? "" : ". " + root);
+    if (loaded->version != kProjectVersion) {
+        olderVersion_ = true;
+        message += ". A version " + std::to_string(loaded->version) + " project: the clip goes to " +
+                   (project_.request.outputPath.empty() ? std::string("no output yet") : project_.request.outputPath) +
+                   ", its catalog and id are dropped (AssetBuilder's import registers the clip); saving writes version " +
+                   std::to_string(kProjectVersion);
+    }
+    return message;
 }
 
-void Editor::SaveProjectTo(const std::string& path) {
-    if (const auto saved = SaveProject(path, project_); !saved) {
-        status_ = "Cannot save the project: " + Base::Describe(saved.error());
-        return;
-    }
+Result<void> Editor::SaveProjectTo(const std::string& path) {
+    if (auto saved = SaveProject(path, project_); !saved) return saved;
     projectPath_ = path;
     Saved();
-    status_ = "Saved project " + path;
-}
-
-void Editor::Export() {
-    const auto report = ExportSound(project_.request);
-    if (!report) {
-        status_ = "Export failed: " + Base::Describe(report.error());
-        return;
-    }
-    status_ = std::string(report->added ? "Added " : "Updated ") + project_.request.id + " in " + report->catalog + ": " +
-              report->outputPath + ", " + std::to_string(report->frames) + " frames, saturated " +
-              std::to_string(report->saturated) + ".";
-    if (report->previousPath) {
-        status_ += " " + *report->previousPath + " is no longer registered; remove it if nothing else uses it.";
-    }
-}
-
-void Editor::SetContentRoot(const std::string& path) {
-    project_.request.contentRoot = path;
-    if (const std::string problem = ReadCatalogs(); !problem.empty()) {
-        status_ = problem;
-    } else if (!CatalogListed()) {
-        status_ = "content.json lists no catalog " + *project_.request.catalog + "; a new id goes to the first one";
-        project_.request.catalog.reset();
-    }
-}
-
-void Editor::SetCatalog(std::optional<std::string> catalog) { project_.request.catalog = std::move(catalog); }
-
-void Editor::SetId(std::string id) { project_.request.id = std::move(id); }
-
-void Editor::SetPath(std::string path) { project_.request.path = std::move(path); }
-
-std::string Editor::ReadCatalogs() {
-    catalogs_.clear();
-    const std::string& root = project_.request.contentRoot;
-    if (root.empty()) return {};
-    auto content = GYO::Engine::Asset::ReadContent(root);
-    if (!content) return "The content root does not read: " + Base::Describe(content.error());
-    catalogs_ = content->manifest.catalogs;
     return {};
 }
 
-bool Editor::CatalogListed() const {
-    const auto& named = project_.request.catalog;
-    return !named || std::find(catalogs_.begin(), catalogs_.end(), *named) != catalogs_.end();
-}
+Result<ExportReport> Editor::Export() { return ExportSound(project_.request); }
+
+void Editor::SetOutput(std::string path) { project_.request.outputPath = std::move(path); }
 
 // ---- file dialogs
 
-Window::ShowFileDialog Editor::Ask(const DialogPurpose purpose) {
+Window::ShowFileDialog Editor::DialogFor(const DialogPurpose purpose) const {
     Window::ShowFileDialog request;
-    request.tag = ++lastTag_;
     const Window::FileDialogFilter project{"Audio editor project", {"json"}};
+    const Window::FileDialogFilter wav{"WAV", {"wav", "wave"}};
     switch (purpose) {
     case DialogPurpose::OpenSource:
         request.kind = Window::FileDialogKind::OpenFile;
-        request.filters = {{"WAV", {"wav", "wave"}}};
+        request.filters = {wav};
         request.defaultLocation = project_.request.sourcePath;
         break;
     case DialogPurpose::OpenProject:
@@ -172,64 +124,47 @@ Window::ShowFileDialog Editor::Ask(const DialogPurpose purpose) {
         request.filters = {project};
         request.defaultLocation = projectPath_;
         break;
-    case DialogPurpose::ContentRoot:
-        request.kind = Window::FileDialogKind::OpenFolder;
-        request.defaultLocation = project_.request.contentRoot;
+    case DialogPurpose::Output:
+        request.kind = Window::FileDialogKind::SaveFile;
+        request.filters = {{"WAV", {Audio::WavLoader::kFormats.begin(), Audio::WavLoader::kFormats.end()}}};
+        request.defaultLocation = project_.request.outputPath;
         break;
     }
-    dialog_ = purpose;
     return request;
-}
-
-void Editor::Answer(const Window::FileDialogResult& result) {
-    if (!dialog_ || result.tag != lastTag_) return;
-    if (result.outcome == Window::FileDialogOutcome::Failed) {
-        status_ = "The system dialog failed" + (result.error.empty() ? std::string() : ": " + result.error);
-        return;
-    }
-    const DialogPurpose purpose = *dialog_;
-    dialog_.reset();
-    if (result.outcome != Window::FileDialogOutcome::Chosen) return;
-    switch (purpose) {
-    case DialogPurpose::OpenSource: OpenSource(result.path, true); break;
-    case DialogPurpose::OpenProject: OpenProject(result.path); break;
-    case DialogPurpose::SaveProject: SaveProjectTo(result.path); break;
-    case DialogPurpose::ContentRoot: SetContentRoot(result.path); break;
-    }
 }
 
 // ---- closing
 
-bool Editor::Unsaved() const { return !(project_ == saved_); }
+bool Editor::Unsaved() const { return olderVersion_ || !(project_ == saved_); }
 
-bool Editor::RequestClose() {
-    if (!Unsaved()) return true;
-    closePending_ = true;
-    return false;
+void Editor::Saved() {
+    saved_ = project_;
+    olderVersion_ = false;
 }
-
-bool Editor::AnswerClose(const bool discard) {
-    if (!closePending_) return false;
-    closePending_ = false;
-    return discard;
-}
-
-void Editor::Saved() { saved_ = project_; }
 
 // ---- editing
 
-void Editor::SetTrim(std::uint64_t start, std::uint64_t end) {
-    if (!source_ || source_->Frames() == 0) return;
+Result<void> Editor::SetTrim(const std::uint64_t start, const std::uint64_t end) {
+    if (!source_ || source_->Frames() == 0) return Base::Err(Error::Make(ErrorCode::InvalidSettings, "no source to trim"));
     const std::uint64_t frames = source_->Frames();
-    end = std::clamp<std::uint64_t>(end, 1, frames);
-    start = std::min(start, end - 1);
+    if (end < 1 || end > frames || start >= end) {
+        return Base::Err(Error::Make(ErrorCode::InvalidSettings, "a trim keeps [start, end) with end in [1, frames]",
+                                     std::to_string(start) + ".." + std::to_string(end) + " of " + std::to_string(frames)));
+    }
     EditSettings& settings = project_.request.settings;
     settings.trimStart = static_cast<std::size_t>(start);
     settings.trimEnd = end == frames ? std::nullopt : std::optional<std::size_t>(static_cast<std::size_t>(end));
+    return {};
 }
 
-void Editor::SetGain(const double gainDb) {
-    project_.request.settings.gainDb = std::clamp(gainDb, kMinGainDb, kMaxGainDb);
+Result<void> Editor::SetGain(const double gainDb) {
+    if (!(gainDb >= kMinGainDb && gainDb <= kMaxGainDb)) {
+        return Base::Err(Error::Make(ErrorCode::InvalidSettings, "a gain is in [" + std::to_string(kMinGainDb) + ", " +
+                                                                     std::to_string(kMaxGainDb) + "] dB",
+                                     std::to_string(gainDb)));
+    }
+    project_.request.settings.gainDb = gainDb;
+    return {};
 }
 
 std::uint64_t Editor::TrimStart() const noexcept {
@@ -245,17 +180,15 @@ std::uint64_t Editor::TrimEnd() const noexcept {
 
 // ---- preview
 
-void Editor::Play(const Time::TimePoint at) {
-    if (!source_) return;
-    auto clip = RenderClip(*source_, project_.request.settings, DitherSeed(project_.request.id));
-    if (!clip) {
-        status_ = "Cannot render: " + Base::Describe(clip.error());
-        return;
-    }
+Result<void> Editor::Play(const Time::TimePoint at) {
+    if (!source_) return {};
+    auto clip = RenderClip(*source_, project_.request.settings, SourceDitherSeed(project_.request.sourcePath));
+    if (!clip) return Base::Err(std::move(clip).error());
     lastSaturated_ = clip->saturated;
     playedTrimStart_ = project_.request.settings.trimStart;
     playedFrames_ = clip->Frames();
     player_.Play(std::move(clip).value(), at);
+    return {};
 }
 
 void Editor::Stop(const Time::TimePoint at) { player_.Stop(at); }

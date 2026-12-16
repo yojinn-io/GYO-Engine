@@ -41,8 +41,10 @@ void HashValue(GYO::Kernel::Hasher& h, const ArenaContent& v);
 // A weapon's rules (the rules digest): what every weapon has, then whether it has a magazine and, if so, the
 // magazine's. Not its files (the picture, not the play).
 void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v);
-// An item's definition (the rules digest): its id, its slot kinds, its weapon's index in the table, its stack and its
-// ammunition (each optional one with a byte saying whether it is there).
+// An item's definition, whole (each optional part with a byte saying whether it is there): its id, name and description,
+// slot kinds, weapon's index in the table, stack, ammunition, container and box on the ground. Its look is another type
+// (ItemLook), the picture's: not hashed.
+void HashValue(GYO::Kernel::Hasher& h, const ItemLine& v);
 void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v);
 void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v);
@@ -79,5 +81,9 @@ namespace object_fps_pvp::world {
 // digest, kept apart, so another arena is known as another arena (built again on it), not as other rules (mode-config
 // design review 2, S1).
 [[nodiscard]] std::uint64_t ArenaDigest(const sim::ArenaContent& arena);
+
+// One item's digest (focus-card declaration 3.2): its format's tag and its definition (HashValue(ItemDefinition)). The
+// rules digest takes the items' digests in the table's order.
+[[nodiscard]] std::uint64_t ItemDigest(const sim::ItemDefinition& item);
 
 } // namespace object_fps_pvp::world

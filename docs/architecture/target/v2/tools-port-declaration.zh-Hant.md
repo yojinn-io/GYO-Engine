@@ -22,7 +22,9 @@
 | T0 | 已合併（PR #434，2026-12-08，`1c9a7bba2`） | 12-04 動工前核准（使用者原話「#428 核准，#416 核准」，HANDOFF `v8-arch-gyo2-1204-approve-428-416`）。三列、相機綁定、預覽、檔案對話框、嵌入字型寫完；設計審查（Opus／high：blocker 0、should 5、nit 9）與純粹 Code Review（Fable／high）的發現已修（第 4.4 節第 12～17 點，第 2 點改正）。第 7.1 節 T0-a～e、g～l 的測試本機（Intel macOS）全過（全部 282 個）；突變 36/36 killed（`tools-imgui-*` 32、`tools-dialog-*` 4）。實作時的偏離見第 4.4 節。**沒做**：清 `GyoComponents`（第 8 節第 1 個停止條件，第 4.4 節第 7 點）。**實機**：12-08 使用者在 Mac 上用日文輸入法測過 `examples/imgui_text_input`，沒有問題（原話「可以沒有問題。」「我測了」；要確認的缺陷是 Mac 日文輸入法，「和windows系統無關」，dev_log 12-08 節）；Windows 那次 12-08 使用者選 C：不當合併條件、合併後補驗，留在 Windows 檢查單（第 6.1 節 T0 列） |
 | T1a | 已合併（PR #477，2026-12-10，`84d6d2667`） | 12-09 使用者在本卡說「開始 T1」。`info`、`convert` 寫完（`tools/audio_editor`，`config/tools.csv` 登記 `release=false`）；設計審查（blocker 0、should 4、nit 7）與純粹 Code Review（Opus，照 12-09 的試行，12 點）做完，處理見第 7.3 節的表；修正後測試 29 案＋CLI 本機（Intel macOS）全過，突變 25/25 killed（`tests/audio_editor/mutations.json`）。L1 三平台綠（run 48322829065，`046657210`；前一輪 linux 的 GCC 警告已修，見 dev_log） |
 | T1b | PR #487、L1 三平台過、toolchain 列三平台過；已合併（#487、`6b677411f`，2026-12-11） | 12-10 主會話轉來開工。<br>寫完：視窗、`gui` 預設變體、`release=true`、`checks.json`。<br>**授權告示**：使用者 12-11 選 A（第 7.5 節）；修訂 3 改成「檔不在只警告」（`v8-arch-gyo2-1211-license-missing-warns`）。<br>審查：設計審查（blocker 0、should 2、nit 7）與純粹 Code Review（Opus，15 點）都做完，處理見第 7.4 節的表。<br>本機（Intel macOS）：ctest 317 全過（doctest 43 案、GUI 3 案），合併 gyo2 後 318；突變 21/21 killed。<br>CI：L1 run 48599353463 三平台過，和 T1a 的時間差在 ±4 分鐘內（dev_log）；package-trial run 48599345603（手動，repo 沒有 `package` label）toolchain 列三平台過。<br>分類與偏離見第 7.4 節 |
-| T2～T5 | 未開始 | — |
+| T2 | 已合併（#490、`4ca33b1f6`，2026-12-12） | 12-11 主會話轉來「開始 T2」。<br>寫完：編輯核心（`51bb54f49`）、`plugins/imgui_tool_window`（原名 `tool_shell`；audio_editor 改用）、`gui` 預設變體、`release=true`、`checks.json`、README（鍵表）。<br>審查：設計審查（blocker 0、should 3、nit 8）；純粹 Code Review 的共用 plugin 用 Fable、voxel＋audio 用 Opus，都沒有 blocker；處理見第 7.6 節的表。工具控制器記成 T5 的第一步。<br>本機（Intel macOS）：ctest 326 全過；突變：共用 plugin 8/8、voxel 60/60、audio 40/40 killed。<br>共用 plugin 先以 `plugins/tool_shell` 提交；使用者 12-11 定名 `imgui_tool_window`（HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`），同一 PR 改名搬到 `plugins/imgui_tool_window/`，突變 ID 改成 `tools-window-*`，用詞表 4.1 的 Plugin 列補通用規則。<br>CI：L1 run 48647801680 三平台全綠（linux-x64、macos-arm64、windows-x64）；改名後 run 48743975953 三平台全綠 |
+| T3 | 子批宣告修訂 2（第 7.7 節，照 D1 與中間文件）交主會話；Q-T3′＝中間文件（修訂 2）；draft PR #501 | 12-12 主會話轉來「開始 T3」（HANDOFF `v8-arch-gyo2-1212-tools-t3-start`）。基底 `origin/gyo2` `8dee674cb`。Q-T3＝D1（`-1212-t3-tools-no-catalog-d1`）、Q-T3′＝中間文件（`-1212-t3-model-viewer-intermediate-doc`）。估時 18～25 h（第 7.7.7 節）。核准前不寫程式 |
+| T4～T5 | 未開始 | — |
 
 ---
 
@@ -32,7 +34,7 @@
 
 關卡設計小王開 **voxel_map_editor**，像 Goxel 一樣用滑鼠中鍵轉視角、`B` 筆刷、`T`／`R`／`G` 加／減／塗，畫一段街道，`Ctrl+S` 存檔：工具寫出 `gyo.voxel_grid`（原始格子）並烘成 `gyo.voxel_map`＋`gyo.voxel_region`（遊戲讀的格式，已在 gyo2）。
 
-動畫師開 **model_viewer**，選武器的模型、播 `Reload`，在 1.887 s 加一個 `magazine_in` 事件、指一個聲音；工具寫出遊戲讀的 `gyo.anim_events`／`gyo.event_sounds`。UI 設計師開 **ui_editor**，拖拉 HUD 的元素、調錨點，存成 `gyo.ui` 文件。
+動畫師開 **model_viewer**，選武器的模型、播 `Reload`，在 1.887 s 加一個 `magazine_in` 事件、指一個聲音；工具寫出自己的中間文件 `gyo.model_events`，由 AssetBuilder 轉成遊戲讀的 `gyo.anim_events`／`gyo.event_sounds`（12-12 Q-T3′，第 7.7 節修訂 2；原本寫「工具寫出遊戲讀的」）。UI 設計師開 **ui_editor**，拖拉 HUD 的元素、調錨點，存成 `gyo.ui` 文件。
 
 這四個工具都是 gyo2 的 **Product**（和遊戲同形：文件 World＋渲染 World，Extract 單向；runtime-composition §3b），用的是 Engine 的 `input`／`window`／`render`，ImGui 是接在上面的第三方 Plugin。
 
@@ -53,10 +55,11 @@
 | P8 | `config/tools.csv`：登記了 release 工具時才要求每個平台都有；`voxel_map_editor` 已登記、進 CI | 使用者 11-26（`-decisions-2026-11-26-night` (3)，#354 已合併） | 批次表「待使用者定：`voxel_map_editor`…」那一題**已定**，不再問；Q3 |
 | P9 | 地圖編輯器的操作與互動照 Goxel（GPL-3.0，只讀設計不抄碼） | 使用者（記憶 `goxel-reference`） | T2 |
 | P10 | 檔案對話框是「Engine 的（平台差異）」、工具回來時在工具那一批加 | SDL 宣告第 3.1 節「檔案對話框」列（修訂後 N-4；卡片判、主會話收） | Q2 |
-| P11 | catalog 的格式歸 asset（`GYO::Asset` 的 `Catalog.hpp`）；登記政策歸工具 | asset 宣告第 15 節第 5 項、第 5.3 節 | T1、T3（Q4＝A） |
+| P11 | catalog 的格式歸 asset（`GYO::Asset` 的 `Catalog.hpp`）；登記政策歸工具 | asset 宣告第 15 節第 5 項、第 5.3 節 | T1（Q4＝A）；T3 原本也列，12-12 D1 起工具不寫 catalog（`-1212-t3-tools-no-catalog-d1`），只剩 T1 的 audio_editor（留到 AssetBuilder 開卡時處理） |
 | P12 | 大地圖線不等這條（地圖來源 (d1)＋(c)＋(d2) 已定；Goxel 畫、`import-gox` 進來已能用） | 使用者 11-25（`-big-map-source`） | Q1 的取捨 |
 | P13 | 「兩個以上產品以同一方式組合者先成為共用 plugin」；架構師保留：**四個工具重複的選擇窗記帳與關窗提示必須真的進共用 plugin**，否則是 framework 的老問題換名 | 使用者 11-11＋架構師保留（runtime-composition §4，`runtime-composition.zh-Hant.md:61`） | 第 4.2 節第 8 點（原 L-3） |
-| P14 | 組合格式（catalog plan、event sounds）是資料契約，owner 是提供該 plugin 的人 | 使用者 11-11（runtime-composition §4，`:62`） | T3 的 `gyo.anim_events`／`gyo.event_sounds`（L-5） |
+| P14 | 組合格式（catalog plan、event sounds）是資料契約，owner 是提供該 plugin 的人 | 使用者 11-11（runtime-composition §4，`:62`） | T3 的中間文件 `gyo.model_events`（owner 是 model_viewer，讀者是 AssetBuilder；第 7.7.3 節） |
+| P15 | 工具與 Engine 的交互模式 A：作者工具＝獨立 DCC，只讀寫自己的中間文件與輸出檔，不知道內容根、catalog、id；素材管理只在 AssetBuilder（第 5.0 節） | 使用者 12-13「工具交互模式選 A」（HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`，gyo2 `7ec182f42`；研究卡 #511 `tools-interaction-research.zh-Hant.md` 第 6～8 節） | 第 5.0 節；T3 修訂 6；T4 以後每個工具 |
 
 ---
 
@@ -144,7 +147,7 @@
    - 沒有讀回，影像不回文件 World（P5）；一幀的預覽只取決於那一幀 Extract 進來的資料（§3b「預覽的每一幀各自成立」）。
    - 滑鼠：照 master，`ImGui::Image` 之後 `IsItemHovered` 決定滑鼠歸預覽還是歸面板；歸預覽時把滑鼠位置減掉那一格的左上角，換成預覽相機 viewport 裡的座標，再用 CPU 射線打文件 World 的幾何（§3b「選取與編輯用 CPU 射線」）。
    - 這個形 T0 就做好（ImGui 那半只有 `ImGuiTargetTexture` 與解 id），T2、T3、T4 的預覽都走它。
-8. **共用的工具程式**（P13；原 L-3 改）：T0 不建。四個工具重複的「選擇窗記帳」（開了哪個對話框、結果回來歸誰）與「關窗提示」（有沒存的變更時擋下 `WindowCloseRequested`，`closeWhenRequested` 關掉、自己問）照架構師保留**進共用 plugin**，不放 `tools/tool_common/`。T1 先在 audio_editor 裡寫；**T2（第二個工具）把它抽出來**——所以 T1 → T2 依序，不並行（第 6 節）。plugin 的名字與位置在 T2 的設計審查前交主會話（架構師保留的那條是主會話的）。
+8. **共用的工具程式**（P13；原 L-3 改）：T0 不建。四個工具重複的「選擇窗記帳」（開了哪個對話框、結果回來歸誰）與「關窗提示」（有沒存的變更時擋下 `WindowCloseRequested`，`closeWhenRequested` 關掉、自己問）照架構師保留**進共用 plugin**，不放 `tools/tool_common/`。T1 先在 audio_editor 裡寫；**T2（第二個工具）把它抽出來**——所以 T1 → T2 依序，不並行（第 6 節）。plugin 的名字與位置在 T2 的設計審查前交主會話（架構師保留的那條是主會話的）。**定了**（使用者 12-11，HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`）：`imgui_tool_window`，放 `plugins/imgui_tool_window/`，和 `imgui`、`world_imgui`、`imgui_render` 並排的獨立 target `GYO::ImguiToolWindow`；T3 起的工具都用它。
 9. **檔案對話框**（Q2＝A；S3 定形）：
    - **形**：一次性的動作，照 `CopyToClipboard` 用 `Message`，不用每幀讀的請求資料（`WindowRequest` 那種會每幀重開）。請求 `ShowFileDialog{tag, kind（OpenFile／SaveFile／OpenFolder）, filters（名稱＋副檔名，OpenFolder 不用）, defaultLocation（UTF-8，空＝讓 OS 決定）}`，結果 `FileDialogResult{tag, outcome（Chosen／Cancelled／Failed）, path（Chosen 才有）, error（Failed 才有，可空）}`。欄位照 master 的 `PathDialogRequest`／`PathDialogAnswer`（`M:engine/platform/sdl/include/engine/platform/sdl/SdlPlatform.hpp:158-189`），Godot 也有同樣的種類、篩選、預設位置（`~/Code/GitHome/godot/servers/display/display_server.h:513`）。`tag` 是呼叫者的、原樣交回；Engine 不看內容做決定。名字用 Engine 的詞（`Show…`／`…Result` 照 `window` 現有的 `WarpCursor`、`ClipboardChanged` 的命名風格，T0 設計審查再對一次）。不做多選（master 沒有、沒有點名的 Feature）。
    - **誰做什麼**：`window` 只登記這兩個 `Message` 的型別（WN-1 的職責擴大一項，`docs/architecture/target/v2/window.zh-Hant.md` 的 WN-1 與「請求」一節同一變更改）；`sdl_window` 在 `Last` 讀請求呼叫 SDL3 的對話框 API，SDL 的回呼可能在別的執行緒、可能回兩次，照 master 的登錄表收進佇列，下一輪寫成 `FileDialogResult`。**「取消還是選了」在 `sdl_window` 的 adapter 判**（SDL 回呼的 filelist 是 NULL＝失敗、空＝取消）。
@@ -183,6 +186,26 @@
 ## 5. 每個工具：功能清單與搬法
 
 搬法的三種：**照搬**（邏輯與測試幾乎不改）、**改寫**（因 gyo2 的 Module／資料契約要改）、**不帶**。
+
+### 5.0 共同條款：工具與 Engine 的交互模式 A（P15；T4 以後每個工具照這節）
+
+使用者 12-13 定（原話「工具交互模式選 A」；前提原話「獨立的工具沒有Engine asset 管理的能力」「專業的工具有素材管理的概念，但是我們還沒到那個程度」）。依據是研究卡 #511 的 `tools-interaction-research.zh-Hant.md` 第 6.1 節；別家：Blender＋Godot 的匯入器、Bevy 的外部工具（同文第 5.1、5.3 節）。
+
+- **角色**：
+  - **作者工具**（audio_editor、voxel_map_editor、model_viewer、物品編輯器、之後的 ui_editor）：讀任何位置的宿主檔；讀寫自己的中間文件、寫自己的輸出檔；預覽與檢查用 Engine 的 loader（沒有 `ContentPathIndex` 的 `LoadContext`，`engine/modules/asset/include/engine/asset/LoadContext.hpp:24-28` 為工具留的用法）。**不知道內容根、catalog、id**，不收 `--content`、不選內容根。
+  - **AssetBuilder**：唯一的素材管理者。擁有內容根、`content.json`、catalog、id、建置清單、轉換器、`import`；用 Engine asset 的 `ReadContent`、`IsRelativeContentPath`、`IsValidAssetId`、`ResolveReferencePath`、`WriteCatalog`。
+  - **遊戲**：執行期的素材管理（`AssetStore`、`world_asset`）。
+- **資料流**：作者工具寫出中間文件或輸出檔 → AssetBuilder 的 `build`（中間文件）或 `import`（現成的檔）寫進內容根並登記 → 遊戲讀。
+- **中間文件裡的引用**：寫成「相對於這份文件所在資料夾」的路徑，`/` 分隔。換算全用 Engine IO 層的函式（`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`；T3 修訂 6、修訂 7），工具不留自己的一份：
+  - 進來的路徑（對話框、命令列）：`AbsoluteNativePath`。
+  - 寫：`NativeReferenceTo(目標, 文件)`（內部是 `RelativeNativePath(目標, 文件的資料夾)`）。
+  - 讀：`ResolveNativeReference(文件, 引用)`。
+  - 「文件的資料夾」只在這組函式裡算（`<文件>/..`，文件在根時是根）。
+  - 文件與目標都在內容根下時，這段文字和內容路徑的相對引用逐字相同；AssetBuilder 照舊用 `ResolveReferencePath` 解析，格式不變。
+- **判斷的歸屬**：引用合不合法（`:`、`\`、控制字元）、有沒有走出內容根、檔在不在、大小寫在大小寫敏感的平台找不找得到：AssetBuilder 判（`build`、`check` 時）。工具只擋自己做不到的：寫出時算不出相對路徑（例：Windows 上不同磁碟）；讀時引用以 `/`、磁碟代號（`C:`）開頭，或任何位置有 `\`（**每個平台都一樣**，修訂 7 與其審查後的修正），或 `..` 走到檔案系統的根之上。
+- **壞的引用不擋開檔**（修訂 7）：一份文件裡有引用讀不出來時，文件照樣打開；那一筆保留原文、標出來（和「找不到的檔」並列），作者在編輯器裡重選就修好；存檔時沒改的壞引用照原文寫回。
+- **代價（接受）**：引用走出內容根之類的錯誤，到 AssetBuilder `build`／`check` 才發現（Blender、Godot 也是這樣；Godot 的 `localize_path` 對專案外的檔原樣回傳）。減輕：工具在欄位旁顯示會寫出的引用文字。
+- **ui_editor（T4）**：照這節的答案是「不讀 catalog」，T4 開工前再確認（`-1212-t3-tools-no-catalog-d1` 沒涵蓋）。
 
 ### 5.1 audio_editor（T1）
 
@@ -225,13 +248,13 @@ gyo2 已有的 CLI（`build-map`、`verify-map`、`inspect`、`inspect-map`、`c
 
 | 功能 | master 出處 | 搬法 |
 |---|---|---|
-| CLI `models`、`info --model`、`roundtrip --events` | `M:tools/model_viewer/src/Main.cpp:27-42` | 改寫到 `asset` catalog 與 `model` 的 `ModelData` |
+| CLI `models`、`info --model`、`roundtrip --events` | `M:tools/model_viewer/src/Main.cpp:27-42` | 改寫到 `model` 的 `ModelData`，收檔案路徑；`models` 不帶（不讀 catalog，第 7.7 節 M-8） |
 | 開內容資料夾、模型清單、3D 預覽、對準模型 | `M:src/ViewerWindow.cpp:621-626`、`:700` | 改寫：預覽相機畫進 render target、ImGui 子視窗用 `ImGui::Image` 引用（P4b，第 4.2 節第 7 點）；場景走 `camera_render`＋`mesh_render`；不帶離屏讀回 |
 | 片段播放、時間軸 | `:812`；`Playback.cpp` | 邏輯照搬；取樣用 `model` 的 `Animation` |
 | 事件編輯（新增、在播放頭加、刪、復原、關閉） | `:723-900`；`EventDocument`、`EventHistory` | 照搬 |
 | 事件聲音（新、存、另存、刪） | `:439-550`；`EventSoundFiles.cpp` | 照搬邏輯；試聽走 `sdl_audio` |
-| `gyo.anim_events`（v2）、`gyo.event_sounds` 的讀寫 | master 在 Engine（`M:engine/model/…/AnimationEvents.hpp:18-41`）與 framework | **改寫**：gyo2 這兩個格式的讀者是遊戲，解析寫在 `ClientWorld.cpp` 裡、不是可呼叫的函式（`games/object_fps_pvp/src/client/ClientWorld.cpp:2607-2608`、`:2680-2690`、`:2706`）。照 P6，**工具自己持有寫法＋對齊測試**，不搬進 Engine（卡片判，L-5）。fixture **複製**到 `tests/model_viewer/fixtures/`（註明來源路徑與複製時的 commit），不直接讀 `assets/object_*`——刪掉遊戲不弄壞工具的測試（AGENTS §1.8）。格式的 owner 照 P14 對照：沒有 plugin 讀它，今天唯一的讀者是遊戲，所以**格式改版由改遊戲讀法的那張卡在同一變更更新 model_viewer 的寫法與 fixture**（對齊測試只抓得到 fixture 沒更新，抓不到遊戲改了讀法，所以要靠這條分工）；要不要登記成跨組件規則交主會話（第 13.3 節） |
-| 新事件檔、新事件聲音檔登記進 catalog（type `text`） | `M:src/EventFiles.cpp:83-126` | 改寫（Q4＝A，新增或更新的語意同第 5.1 節）。批次表「catalog 工具（audio_editor 寫，ui_editor、model_viewer 讀）…」那列不準：model_viewer 也寫 catalog |
+| `gyo.anim_events`、`gyo.event_sounds` 的讀寫 | master 在 Engine（`M:engine/model/…/AnimationEvents.hpp:18-41`）與 framework | **改成中間文件**（12-12 Q-T3′，第 7.7 節修訂 2）：model_viewer 讀寫自己的 `gyo.model_events`（第 7.7.3 節），路徑引用、不經 catalog；轉成遊戲的 v2 是 AssetBuilder 的事。原本這列寫「工具自己持有 v2 的寫法＋對齊測試、fixture 從遊戲複製、格式改版由改遊戲讀法的卡同步」，都不再適用 |
+| 新事件檔、新事件聲音檔登記進 catalog（type `text`） | `M:src/EventFiles.cpp:83-126` | **不帶**（使用者 12-12 D1，HANDOFF `v8-arch-gyo2-1212-t3-tools-no-catalog-d1`）：工具不寫 catalog，只寫自己的檔；登記是 AssetBuilder（未開卡）的事，之前由作者手改 JSON。原本這列寫「改寫（Q4＝A）」 |
 | `measure-preview` | `PreviewMeasure.cpp` | 不帶（量測工具，要時再帶） |
 
 ### 5.4 ui_editor（T4）
@@ -270,7 +293,7 @@ v8-arch-gyo2-tools-port
 | T0 | `v8-arch-gyo2-tools-imgui` | **上段**：新的 Plugin 列、`window` 的公開介面（Q2＝A） | — | 18～26 h（修訂 1：加相機綁定、預覽 id、對話框的 adapter 測試、context 的範圍） | Fable／high |
 | T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4＝A）；第一個 release 工具（授權告示、驗收契約） | T1a 不依賴 T0；T1b 依賴 T0 | 14～20 h（修訂 1：加打包的部分，S6）；**19～27 h**（修訂 2，12-11：授權告示選 A，第 7.5 節第 8 點） | Opus／high（使用者 12-09 的試行：工具移植是普通功能；第 7.3 節） |
 | T2 | `v8-arch-gyo2-tools-map` | **上段**（修訂 1）：新的共用 plugin（公開介面）；地圖格式不變 | T1 | 20～30 h | Fable／high |
-| T3 | `v8-arch-gyo2-tools-model` | **上段**：寫 `gyo.anim_events`／`gyo.event_sounds`、catalog | T2 | 14～20 h | Fable／high |
+| T3 | `v8-arch-gyo2-tools-model` | **上段**：新的資料格式（中間文件 `gyo.model_events`，第 7.7.3 節；不讀寫 catalog） | T2 | 14～20 h；**18～25 h**（子批宣告修訂 1、2，第 7.7.7 節） | Fable／high |
 | T4 | `v8-arch-gyo2-tools-ui` | **上段**：編輯模型可能動 `json` Module | T2；先寫子批宣告交使用者 | 22～30 h | Fable／high |
 | T5 | `v8-arch-gyo2-tools-map-2` | 下段 | T2 | 10～16 h | Fable／high |
 
@@ -333,12 +356,14 @@ v8-arch-gyo2-tools-port
     - 一次筆刷只重烘碰到的 chunk；存檔後 `voxel_map` Module 驗證通過、`verify-map` 通過。
     - 鍵（S12）：**測試把 Goxel 的鍵寫死**（`T`／`R`／`G` 照 `~/Code/GitHome/goxel/src/goxel.c:1896-1920`，筆刷等照第 5.2 節的出處），不讀工具自己的表，這樣表裡換一個鍵測試就會紅。
     - 共用 plugin 的測試放 plugin 自己的 `tests/`：有沒存的變更時 `WindowCloseRequested` 不關窗、問完照答案關；對話框結果照 `tag` 回到發出的那一方。
-    - 突變：`tools-map-rebake-all`、`tools-map-undo-stroke-split`、`tools-map-save-grid-only`、`tools-map-key-swapped`、`tools-shell-close-unsaved`、`tools-shell-dialog-misrouted`。
-  - T3：寫出的 `gyo.anim_events`／`gyo.event_sounds` 用 `tests/model_viewer/fixtures/` 的複本（來自遊戲出貨的檔）讀→寫→讀一致（對齊測試）。突變：`tools-model-events-version`、`tools-model-time-rounded`。
+    - 突變：`tools-map-rebake-all`、`tools-map-undo-stroke-split`、`tools-map-save-grid-only`、`tools-map-key-swapped`、`tools-window-close-unsaved`、`tools-window-dialog-misrouted`。
+  - T3：中間文件 `gyo.model_events` 讀→寫→讀一致、手寫的檔逐位元組寫回（12-12 修訂 2 起；原本是 v2 對遊戲出貨檔的對齊測試）。突變：`tools-model-doc-version`、`tools-model-time-rounded`。
   - T4：子批宣告時列。
 - **GUI 的 smoke**：每個工具一個「不開視窗跑 N 輪」的測試（文件 World＋渲染 World，不帶 `sdl_*`），確認組得起來、ImGui 的相機收到 `Pass2D`。
 
 ### 7.3 T1a：master 測試的分類與實作時的偏離（卡片判，可推翻）
+
+> **後註（2026-12-12，AssetBuilder AB-core，`v8-arch-gyo2-asset-builder`）**：本節記的是 T1a 當時的行為。之後 audio_editor 不再寫內容根與 catalog（使用者 12-12 D1「工具只管自己的輸入輸出」；`asset-builder-declaration.zh-Hant.md` 第 4.10 節）：`convert <src> --output <檔>` 只寫剪好的 WAV；不是 `.wav` 的輸出與覆寫來源仍拒絕（`InvalidOutput`）；dither 的種子改用輸出的檔名。登記（`Registration.cpp`、`RegistrationTests.cpp`，C2～C7、E1～E4 與 content 層級的案例）與「不覆寫 `content.json`、catalog、別的資產的檔」搬到 AssetBuilder 的 `import`，突變改名 `tools-ab-…` 移到 `tests/asset_builder/mutations.json`。下表與偏離第 3～8、11～15 點描述的登記行為，現在是 AssetBuilder 的。
 
 第 7.2 節的表，T1a 份（設計審查的輸入）。master 出處：`M:tests/audio_editor/`、`M:tests/framework/CatalogStructureTests.cpp`。gyo2 的測試在 `tests/audio_editor/`（`ConversionTests.cpp`、`EditTests.cpp`、`RegistrationTests.cpp`、`ExportTests.cpp`、`CliTests.cmake`）。
 
@@ -415,6 +440,8 @@ v8-arch-gyo2-tools-port
 | 純粹：測試缺口（來源位元組、`WriteText` 吞錯、`FindAssets` 的對抗案例） | 採納 |
 
 ### 7.4 T1b：master 測試的分類與實作時的偏離（卡片判，可推翻）
+
+> **後註（2026-12-12，AssetBuilder AB-core，`v8-arch-gyo2-asset-builder`）**：專案檔升 v3（`source`、`output`、trim、gain）；讀到 v2 時 `output`＝`content` 接 `path`，丟掉 `catalog`、`id`，開檔時說一次、標為未存，存時寫 v3。視窗的「Export and register」與內容根、catalog、id、路徑的欄位拿掉，改成「Export...」以檔案對話框選輸出檔。〈後續小事〉185 列 (3)(4)：`Editor` 的失敗只經 `Result` 回，`Status()` 由呼叫端（視窗）寫；`SetTrim`、`SetGain` 超界拒收（滑桿自己夾）。v2 的「專案檔不可存進內容根」（`tools-audio-project-in-content`）隨內容根拿掉而撤。
 
 第 7.2 節的表，T1b 份。master 出處：`M:tests/audio_editor/AudioEditorEditTests.cpp:223-420`、`M:tools/audio_editor/src/AudioEditorWindow.cpp`。gyo2 的測試在 `tests/audio_editor/`（`PreviewTests.cpp`、`ProjectTests.cpp`、`EditorTests.cpp`、`GuiTests.cpp`）。
 
@@ -515,6 +542,363 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 
 ---
 
+### 7.6 T2：master 測試的分類與實作時的偏離（卡片判，可推翻）
+
+第 7.2 節的表，T2 份（設計審查的輸入）。master 出處：`M:tests/voxel_map_editor/`（`VoxelMapEditingTests.cpp`、`VoxelMapToolsTests.cpp`、`VoxelMapChunkedTests.cpp`、`VoxelMapVisibilityTests.cpp`、`VoxelMapPickSmoke.cpp`、`CMakeLists.txt`）。gyo2 的測試在 `tests/voxel_map_editor/`（`EditingTests.cpp`、`ToolsTests.cpp`、`MapTests.cpp`、`VisibilityTests.cpp`、`GuiTests.cpp`、`CliTests.cmake`）與 `plugins/tool_shell/tests/`。
+
+| master 的測試 | 分類 | 理由／gyo2 的做法 |
+|---|---|---|
+| W1 edits（place／erase／paint、refused、box、2^20） | 照搬 | — |
+| W2 undo（一次拖曳一步、新編輯清 redo、設回原值不留步、拖曳中存檔） | 照搬 | 「存檔時有沒有寫地圖」不再從 `SaveResult.mapWritten` 看（gyo2 的 `SaveEditor` 回 `Result<void>`），改看寫出的檔 |
+| W3 pick（沿軸、斜線、負座標與偏移、從格內、平面、maxCells、壞射線） | 照搬 | — |
+| W3 pick: a cell projected to a pixel is picked back through that pixel | 改判定 | master 的 `PixelRay` 是工具自己的；gyo2 用 camera Module 的 `WorldToViewport`／`ViewportToWorld`，判定「投影到的點拾取回同一格」不變 |
+| W5 save（先格子後地圖、FileChanged／覆寫、格子寫不了地圖也不寫、地圖沒寫時下次存不誤判、空格子不存、舊 region 刪不掉時 map.json 的已知位元組跟上）、W5 open | 照搬 | — |
+| W6 preview（畫的是存檔文字經 Module 展開的結果） | 照搬 | 改用 `MapPreview::TakeChanges` 取每個 chunk 的幾何（master 用 `Revision` 比對） |
+| W7 preview（200 序列＝整份重烘、chunk 邊上的格子重畫對面的 chunk） | 照搬 | 同上 |
+| W7 palette／shapes | 照搬 | — |
+| （新）W2 一整份文件（匯入 `.gox`）是一步、讀不回的拒絕 | 新 | `EditSession::Replace`（原本內部的 `ApplyDocument` 公開） |
+| （新）W7 一次格子編輯只重畫碰到的 chunk、不重送調色盤 | 新 | 第 7.2 節 T2 的判定；突變 `tools-map-rebake-all` |
+| Tools：brush、line and stroke、shape、modes、laser、plane、pick 吸附、cancel、平面先到、ve-pick-tie、limits（扣掉擠出） | 照搬 | 線工具 `N` 是 T5，但 `LineCells`／`StrokeCells` 是筆刷 `Shift` 拉線與拖曳不留縫用的，照搬 |
+| Tools：W1 extrude、ve-feel-1 E3（線的拖曳） | 不帶（T5） | 擠出 `F` 與線工具 `N` 在 T5（第 5.2 節） |
+| map:（golden、200 序列重烘、調色盤／形狀重烘、碰到的 chunk、greedy、cullface、空地圖、Module 拒絕、region 名、存到一半、同樣兩次） | 照搬 | 已在 gyo2 的 `MapTests.cpp`（大地圖線帶過來的），重烘部分 51bb54f49 補上 |
+| markers:（三個） | 不帶 | 第 5.2 節：`markers` 不帶 |
+| Visibility（九個） | 照搬 | — |
+| `VoxelMapPickSmoke.cpp`（GPU 讀回 id 的拾取冒煙） | 改判定 | gyo2 的拾取是 CPU 射線（camera Module＋`Pick`），沒有 GPU 讀回：由 W3 的像素來回與 GUI 冒煙（預覽相機把 chunk 畫進 render target）承擔 |
+| `dependency_guard`、`dependency_guard_selftest`、`h7_scan` | 不帶 | 同 T1a：依賴由 `project.json` 與建置的登記決定，AGENTS §3 不加防誤用的守衛 |
+| core（`gyo_voxel_map_editor.core`） | 照搬 | 已在 gyo2 的 `GridTests.cpp`／`GoxImportTests.cpp` |
+| audio_editor 的對話框與關窗測試（T1b） | 搬到 imgui_tool_window | 機制抽到共用 plugin，測試跟著搬到 `plugins/imgui_tool_window/tests/`；audio 只留「每個對話框照目的開、選到的路徑做該做的事」與「`Unsaved` 跟著專案」 |
+| （新）Goxel 的鍵 | 新 | 第 7.2 節 S12：測試寫死 Goxel 的鍵與修飾鍵，另查同一鍵＋修飾鍵不指兩件事；突變 `tools-map-key-swapped` |
+| （新）GUI 冒煙 | 新 | 沒開檔：只畫起始畫面、沒有 3D pass；開 sample：一個進 render target 的 `Pass3D`、兩個 chunk 的 draw，在新 chunk 設一格下一幀多一個 draw、undo 後回去；關窗：沒開、沒改直接關，有沒存的改動時不關 |
+
+實作時的偏離：
+
+1. **共用 plugin `imgui_tool_window`**（`plugins/imgui_tool_window`，第 4.2 節第 8 點；名字與位置：使用者 12-11，HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`；T2 先以 `tool_shell` 提交，同一 PR 改名）：`ToolProduct.hpp` 的 `DescribeToolProduct`（文件 World＋渲染 World 的組法，後端單元由呼叫端傳入）與 `ToolProductUnits.cmake` 的 `gyo_tool_product_units`（同一份單元清單給每個工具的建置）；UI 相機（第一幀從 allotter 生，寫進 world_imgui 的 `ImguiCamera`，N1）；`DialogTags`（整個 World 共用的 tag 計數，兩個發送者不會撞號）；`DialogBook<Purpose>`（只認最新一次；`Failed` 後不再算等待，但同一 tag 再回來的那一次照收）與 `DrawDialogWaiting`；`CloseGuard`＋`ClosePrompt`（有沒存的改動時問；工具自己的 Quit 送 `WindowCloseRequested`；window Module 自己的關窗由 plugin 關掉）。audio_editor 改用它，刪掉自己的那份。
+2. **預覽的 chunk 是實體**：每個烘好的 chunk 留著 model（`shared_ptr<const ModelData>`，不用 `HandedModel`：被剔除後要能再畫）；被選中要畫的才是實體（`Mesh3d`＋`Aabb`），沒選中的沒有實體；只有編輯碰到的 chunk 換 model。剔除留在工具（`Visibility.hpp`，照 master）、不交給 Engine 的 `visibility` Module：工具的選法是「離軌道中心的繪製距離內、在視錐內，取最近的 `kMaxDrawnChunks` 個」，上限要在視錐之後、照離軌道中心的距離排；`CheckVisibility` 只對每個相機剔除，距離從相機量，表達不了這個上限。
+3. **預覽相機與 render target**：相機在第一個有畫面的幀用 `K::Spawn` 生；面板大小變了就重做 render target（`RenderTargets` 沒有 resize）。
+4. **開新的格子要兩步**：先選格子檔、再選地圖資料夾（每次存檔兩個一起寫）；有沒存的改動時「開啟」「新建」不能按（關窗提示只管視窗）。
+5. **`.gox` 匯入**走 `import-gox` 的預設選項，整份取代成一步（`Replace`），可 `Ctrl+Z`。
+6. **CLI 多一個 `edit <grid> <map-dir>`**：`gui` 變體開視窗，`cli` 變體報「沒有視窗」（exit 2）；沒有參數時 `gui` 開空的視窗、`cli` 報用法錯。其他子命令不變。
+7. **預覽重建對照大地圖的研究**（主會話 12-11 轉來）：`docs/architecture/plans/big-map/survey.zh-Hant.md` 第 2.4 節（Godot GridMap 只重建髒的 octant，`grid_map.cpp:512-600, 773-1007`）。GYO 的單位是 chunk（16³），重建的是「髒 chunk＋受影響的鄰接 chunk」：剔面要看隔壁的格子，Godot 的 octant 之間不剔面，所以 GYO 多這一步。`ChunksTouchedBy` 取格子所在的 chunk，再加上它貼著的那幾面的鄰接 chunk；判定是 `MapTests` 的「碰到的 chunk」和「重烘＝整份烘（200＋100 序列，逐位元組）」，加上 W7「chunk 邊上的格子會重畫對面的 chunk」。第 2.9 節的 greedy 用固定的掃描順序（`v8-arch-big-map-greedy`）：重烘和整份烘走同一個 `BakeChunk`，所以同一份格子烘出同樣的位元組。渲染和 Godot 不同：Godot 每種 item 一個 MultiMesh，GYO 烘成面，每個 chunk 一個 `Mesh3d`。分工照大地圖宣告第 48 行：烘焙、greedy、編輯留在工具，`voxel_map` Module 只讀（`ExpandVoxelChunk` 展開成頂點）。
+
+審查的處理（設計審查 Opus／high；純粹 Code Review：tool_shell 用 Fable／high（機制，記憶 12-09 的試行），voxel_map_editor 與 audio_editor 的 GUI 用 Opus／high）。三份都沒有 blocker。表裡的名字是審查時的（`tool_shell`、`ToolShellPlugin.hpp`、`GYO::Plugins::ToolShell`）；12-11 改名為 `imgui_tool_window`（`ImguiToolWindowPlugin.hpp`、`GYO::Plugins::ImguiToolWindow`），見上面第 1 點。
+
+| 發現 | 處理 |
+|---|---|
+| 純粹（voxel）：Shape 開「stay on the start's plane」時，外框用游標的格子，寫進去的用起點平面上的格子 | 修：外框改畫最後一次寫進去的角（`drag.shown`），兩者同一個來源 |
+| 純粹（tool_shell）：`DialogBook` 在 `Failed` 後一直等（SDL 只有 Windows 的退回路徑會再回答，`plugins/sdl_window/src/adapters/sdl/FileDialogs.cpp:38-40`） | 修：`Failed` 後 `Waiting()` 為假，同一 tag 的下一個答案照收一次；新測試「After a failed dialog…」，突變 `tools-window-dialog-failed-waits`，`-failed-ends` 改成守「退回的答案照收」 |
+| 純粹（tool_shell）：`CloseGuard` 是四個 bool 的隱含狀態機，`Request` 和 `WindowCloseRequested` 重複；`Answer(bool)`；popup 的 id 等於標題 | 修：一個 `State`（Idle／Asking／Closing）；拿掉 `Request`，工具的 Quit 送 `WindowCloseRequested`；`CloseAnswer` 列舉；popup id 加上 `##tool_shell.ClosePrompt`；提示文字由 `ToolShellOptions::closeMessage` 給（不在工具的 Prepare 裡改 Resource） |
+| 純粹（tool_shell）：`closeWhenRequested=false` 只有 `DescribeToolProduct` 設 | 修：plugin 的 Prepare 設 `WindowRequest::closeWhenRequested`；突變 `tools-window-closes-itself` |
+| 純粹（tool_shell）：UI 相機靠 order 1000 被選中，沒寫 `ImguiCamera`；`UiCamera` 與 `UiCameraOrder` 可合併 | 修：生出來就寫 `ImguiCamera::camera`；兩個 Resource 合成一個、移出公開標頭 |
+| 純粹（tool_shell）、設計 S3：`DescribeToolProduct` 靠 `worlds[0]/[1]` 的位置、`windowed` 寫死 SDL、單元清單在 C++ 與每個工具的 CMake 各一份 | 修：`ToolProduct.hpp`（`kDocumentWorld`／`kRenderWorld`、`documentBuild`／`renderBuild`、`documentBackend`／`renderBackend`）；`gyo_tool_product_units`；tool_shell 自己的測試也用它，清單一錯先在 tool_shell 失敗 |
+| 設計 S2：視錐剔除和 `visibility` Module 重複；用 `RenderLayers=0` 當隱藏 | 部分修：不畫的 chunk 不再是實體（`RenderLayers` 是「哪個相機畫」，第二個相機會被連帶藏掉）；剔除留在工具，理由見上面第 2 點 |
+| 設計 S1、純粹（voxel）第 1、6、12 點：工具的拖曳語意散在 `EditorWindow` 的幾個 switch、只有 GUI 冒煙碰得到；跨 System 的旗標（`TakeReplaced`）與 `frame_` | 不在 T2 做，記成 T5 的第一步：抽出與 ImGui 無關的工具控制器（照 Goxel 每個工具一個 `tool_t`，`goxel/src/tools/brush.c:253-259`），拖曳語意在 CPU 上測。T2 的完成條件不需要它；T5 要加六種工具，在那之前抽最划算。主會話或使用者可推翻、改成 T2 收 |
+| 設計 N3：`EditorState` 用 `shared_ptr` | 修：`unique_ptr`（和 audio_editor 一樣） |
+| 設計 N4、純粹（voxel）第 11 點：雷射也能 Ctrl＋點吸方塊；Ctrl＋點只看 `KeyCtrl` | 修：照 Goxel（`laser.c:106` 沒有 `TOOL_ALLOW_PICK_COLOR`）雷射不吸；修飾鍵和快捷鍵同一個 `Command(io)`（Ctrl 或 Cmd） |
+| 設計 N5、純粹（voxel）第 9 點：兩個工具各寫一份「等待系統對話框／Stop waiting」 | 修：tool_shell 的 `DrawDialogWaiting` |
+| 設計 N6、純粹（tool_shell）第 5 點：`ClosePrompt` 寫死在 update，工具要排在它前面 | 寫明在 `ToolShellPlugin.hpp` 與 `ClosePromptSystem` 的說明；不改成相對 world_imgui 的 stage（工具都用預設 stage） |
+| 純粹（tool_shell）第 7 點：`DialogTags` 應屬 window Module | 不做：會加 window 的公開介面，超出第 4.2 節第 9 點（第 8 節的停止條件）；tag 只在同一個 World 的發送者之間要不撞號，放在 tool_shell 夠用 |
+| 純粹（tool_shell）第 12 點：測試的全域變數、subcase 名字、`Find(1)` | 修：收成一個 `Observed`；subcase 改名；`kAtlasTexture`。測試包進 `GYO::Plugins::ToolShell`（naming 守衛 N1） |
+| 純粹（tool_shell）第 10、11、13 點（只跑一次的 System 改用掛載條件、`SystemOptions` 的小函式重複五次、`Open`／`Pending` 的名字） | 名字改成 `Pending`；其他兩點不做（各一處早退與五行的小函式，抽出來不比現在清楚） |
+| 設計 N1、純粹（voxel）第 4 點：「要不要整份重烘」有兩處判（`DocumentChanges.whole` 與 `RebakeChunks` 比調色盤／形狀／原點），`BakedMap` 因此多帶欄位 | 不在 T2 做，登記後續：要先確認 `RebakeChunks` 的比對是不是有 `whole` 沒涵蓋的情況（開另一張圖），確認前不刪 |
+| 設計 N2：`MapPreview` 也是存檔的來源，名字只說了一半 | 不改名，登記後續（和上一列一起看；改名要動核心與測試） |
+| 純粹（voxel）第 2、5、8 點：調色盤／形狀的編輯複製整份文件、`SaveEditor` 不檢查文件與預覽一致、沒用到的 API（`FillBox`、形狀編輯）與兩種越界政策 | 不在 T2 做，登記後續：調色盤與形狀的編輯少且小；一致性與 API 的整理和 T5 的工具控制器一起做 |
+| 純粹（voxel）第 3 點：`Pick` 的平手特例 | 不改：照 master 的 ve-pick-tie（Tools 的照搬列），改成整數的穿面判定要另外驗證 |
+| 純粹（voxel）第 7、10、11 點、設計 N7：方向編碼、常數（64 MiB、相機預設）、`error_` 當成功、平行的名字陣列、鍵位寫在程式碼 | 不在 T2 做：工具內的寫法，不影響行為；鍵位搬到資料檔時第 7.2 節 S12 的測試改比預設檔（T5 以後） |
+| 純粹（voxel）第 12 點：測試名帶 W1～W7 | 不改：master 的名字（照搬列），對照 master 用 |
+| 設計 N8：tool_shell 的位置 | 使用者 12-11 定：改名 `imgui_tool_window`、放 `plugins/imgui_tool_window/`（獨立 target；HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`） |
+
+### 7.7 T3：子批宣告（model_viewer；卡片判，可推翻）
+
+2026-12-12 主會話轉來「開始 T3」（HANDOFF `v8-arch-gyo2-1212-tools-t3-start`）。基底 `origin/gyo2` `8dee674cb`（含 #490、#473）。這一節是動工前的子批宣告：主會話轉來核准才實作。**上段**：定一個新的資料格式（中間文件，第 7.7.3 節）。實作者、審查者 Opus／high；純粹 Code Review 照第 6 節的表用 Fable／high。
+
+- **修訂 1（12-12，D1）**：使用者定 Q-T3＝D1（HANDOFF `v8-arch-gyo2-1212-t3-tools-no-catalog-d1`，gyo2 `49e8de8dc`）：工具不寫 catalog，只有 AssetBuilder（未開卡）碰 catalog；model_viewer 不做共用的登記程式；audio_editor 現有的寫 catalog 這次不動。原本的 Q-T3（A 工具側共用庫／B 放進 `asset`／C 複製）、共用登記的搬移、登記的判定與突變都拿掉。
+- **修訂 2（12-12，中間文件）**：使用者定 Q-T3′（HANDOFF `v8-arch-gyo2-1212-t3-model-viewer-intermediate-doc`，gyo2 `e3cdc5c32`；原話「不讀，讓model_viewer，自己生成一個中間文檔。給AssetsBuilder自己解析成遊戲用的資料」）：model_viewer **不讀也不寫 catalog**，輸出自己的中間文件；模型、聲音由作者選檔、寫成路徑。中間文件轉成遊戲的 `gyo.anim_events`／`gyo.event_sounds` v2（id 化等）是 AssetBuilder 的事。修訂 1 的 Q-T3′（R1 只讀／R2 不讀）、M-1「寫 v2、fixture 從出貨檔複製」、M-2「檢查照遊戲的讀法」都由本修訂取代。ui_editor 走不走中間文件，T4 開工前另問。
+- **修訂 3（12-12，接 shell）**：使用者定「T3 選 A，直接接 shell」（HANDOFF `v8-arch-gyo2-1212-t3-shell-a`）。#497 已合併，M-7 的前提（`shell` 還沒合併）不再成立：T3 直接接 shell 的操作表，CLI、GUI 的選單與按鈕、對話框的回答都經操作表呼叫（照 audio_editor 的 `Operations.hpp`）。M-7 改寫；第 7.7.9 節的「接 shell 操作表」那一列拿掉。估時約 +2 h，仍在 18～25 h 內，停止線 37.5 h 不變。〈後續小事〉#497 那一列的 (1) `CallCommandLine` 不受影響，觸發照舊是「#497 與 #501 都合併後」。
+- **修訂 4（12-12，審查後；已核准，HANDOFF `v8-arch-gyo2-1212-t3-rev4-approved`，(a)(b)(c) 全部）**：設計審查（Opus／high）與純粹 Code Review（Fable／high）指出中間文件的規則寫得不夠細，而且有兩條是實作時改的、沒標修訂。上段的格式變更，交主會話核准後才實作 (c)。之後改到中間格式時，一律先停下、交核准，再寫程式。
+  - (a) **追認**實作 commit `bdd9e824e` 改的兩條（當時應標修訂、沒標）：檔裡 `events` 是空的 clip 拒絕（原寫「整條拿掉」）；路徑規則在開檔時也查（原寫「存檔時」）。
+  - (b) **開檔時和模型對不上只標出**：格式與路徑的規則，開檔時拒絕；clip 不在那個模型、事件超過 clip 長度，開檔時只標出、不拒絕（模型可能在文件之外被改短，作者要開得了才能修）；存檔時照舊拒絕。第 7.7.4 節第 4 列照改。
+  - (c) **規則寫細**（第 7.7.3 節的表），讓 AssetBuilder 照表就做得出同樣的判斷：
+    - `clips`、`sounds` 必填，可以是空的。
+    - 路徑的每一段不可空、不可是 `.`；`..` 只能連續放在開頭；以 `/` 開頭、或第二個字元是 `:` 的算絕對路徑，拒絕。這樣一個檔只有一種寫法（工具寫出的就是這種）。解析：從文件所在的資料夾起，每個 `..` 往上一層，超過根就拒絕（原本默默忽略）。
+    - `(model, clip)` 不重複：照寫出的字串比，大小寫不同算不同。
+    - `seconds`、`sync_seconds` 寫 `-0` 視為 0，通過「≥ 0」，原樣寫回。
+  - 不改格式、卡片自己判的修正（`OpenModel` 不選 clip、路徑統一成絕對、試聽的提前聲音、`roundtrip` 不一致時回 4 等）記在 dev_log。估時：審查後的修正約 4～5 h，算在第 5 步；牆鐘時間從核准（18:43）起算，離停止線 37.5 h 還很遠。
+- ~~**路徑部分暫停，等研究卡（HANDOFF `v8-arch-gyo2-1213-tools-interaction-research`）。**~~ **已解除**（12-13，使用者選 A，下面修訂 6）。原文：（12-13，使用者定，主會話轉達）範圍：下面修訂 5 的 (E1) `ReferencePathTo`、(E2) `NativePathWithin`、E2 待定的 A／B 與 `CaseMismatch`、內容根。A／B 與 `CaseMismatch` 不再等著定，併進研究卡「工具與 Engine 的交互模式」（每個工具讀寫哪些中間文件、和 asset Module 的關係）。使用者的前提，原話：「獨立的工具沒有Engine asset 管理的能力」「專業的工具有素材管理的概念，但是我們還沒到那個程度」。已推送的 `5a431c907`（E1、E2 的第一版）、`497fc559a`（E2）、`5173ced2b`（工具改寫）、`905d10665`、`789edd6a5` 先留著、不 revert，去留等研究卡的結論；路徑相關的程式在那之前不動。
+- **修訂 7（12-13，兩個工具共用的路徑換算收進 Engine IO；待主會話核對）**：使用者核准 A（原話「照建議」，HANDOFF `v8-arch-gyo2-1213-tools-path-helpers-engine-io`）。起因：修訂 6 的純淨審查第 1、2 點與 #502 的審查都指出 model_viewer 與物品編輯器的 `AbsolutePath`、`FolderOf`、讀寫引用的換算逐字重複，而且讀寫兩邊各用一套規則（文件在根時不一致，修訂 6 已用 `<文件>/..` 補過一次）。主會話的放行條件：只做「這組換算」；超出就停。
+  - **Engine：IO 層新增三個公開函式**（`NativeFileSystem.hpp`，`RelativeNativePath` 旁；`RelativeNativePath` 留著，`NativeReferenceTo` 用它）：
+    ```cpp
+    /// The native path made absolute (OS::Files::MakeAbsolute) with its '.' and '..' removed as written
+    /// (Path::RemoveDotSegments; '..' at a root stays there), '/' separated. Links are not resolved and it need
+    /// not exist. InvalidPath for an empty path, a Win32 namespace prefix ("//?/", "//./"), or one the OS cannot
+    /// make absolute.
+    IOResult<std::string> AbsoluteNativePath(std::string_view utf8Path);
+
+    /// The reference a document at utf8Document writes for the file at utf8Target: the path from the document's
+    /// folder (RelativeNativePath), so that ResolveNativeReference(utf8Document, result) names
+    /// AbsoluteNativePath(utf8Target) again. InvalidPath as RelativeNativePath (different drives or shares), and
+    /// when the result would not read back as a reference (it starts with a drive: a folder named "C:" on POSIX).
+    IOResult<std::string> NativeReferenceTo(std::string_view utf8Target, std::string_view utf8Document);
+
+    /// The native path a reference in the document at utf8Document names: the document's folder joined with
+    /// reference, '.' and '..' removed as written (as AbsoluteNativePath). A reference is relative on every
+    /// platform: empty, or starting with '/', '\' or a drive ("C:", "c:x"), is InvalidPath; PathEscapesRoot when
+    /// its '..' go above the file system's root. Whether it names a file, or content, is not judged.
+    IOResult<std::string> ResolveNativeReference(std::string_view utf8Document, std::string_view reference);
+    ```
+    - **`Lexical` 不直接公開**：它回的是 `std::filesystem::path` 的根與名字（`RelativeNativePath` 的內部形態），IO 的公開介面一律是 UTF-8 字串；它的字串形式就是 `AbsoluteNativePath`。`Lexical` 改成在 `AbsoluteNativePath` 上切根與名字，兩者同一套規則（修訂 6 純淨審查第 2 點：工具收 `//?/`、Engine 拒，這裡一起變成拒）。
+    - **文件的資料夾不另外公開**：兩個工具要資料夾，都只為了接著讀寫引用；三個函式都收文件路徑，資料夾在裡面算（`<文件>/..`），讀寫兩邊同一處。
+    - **引用的「絕對」改成和平台無關**：不再用 `OS::Files::IsAbsolutePath`（`C:/x` 在 POSIX 上不算絕對、會被接到資料夾後面）。開頭是 `/`、`\`、ASCII 字母加 `:` 的，在所有平台都拒。只看開頭；中間的 `\`、`:` 照第 5.0 節由 AssetBuilder 判。
+    - 錯誤碼用既有的 `InvalidPath`、`PathEscapesRoot`（走出根），不加新的。
+    - 不做 `HostPath` 值型別、不補副檔名檢查（主會話：AGENTS §3）。
+    - 測試（`tests/common/core/io/UserFilesTests.cpp`）：`AbsoluteNativePath`：相對輸入、`.`／`..`、根上的 `..`、空字串與命名空間前綴；`ResolveNativeReference`：下層、同層、上層，文件在根，`/x`、`\x`、`C:/x`、`c:x` 在每個平台都 `InvalidPath`，走出根 `PathEscapesRoot`，空字串；`NativeReferenceTo`：多組輸入「寫出再讀回是同一個」的性質、文件在根、Windows 不同磁碟（執行時判斷，不用 `#ifdef`）。突變加進 `io_user_files_mutations.json`（不拒磁碟代號、不拒 `\` 開頭、走出根不報、資料夾少算一層）。
+  - **兩個工具：改用這組函式**。model_viewer（本卡）與物品編輯器（#502）的 `FolderOf`、讀寫引用裡的路徑運算拿掉；`AbsolutePath` 只剩把 `IOError` 換成工具自己的 `InvalidReference`（錯誤型別的邊界，不是路徑規則）。
+  - **壞的引用不擋開檔**（model_viewer；物品編輯器由 #502 照同樣的做法）：
+    - `ResolveReferences` 不再在第一筆壞引用就讓整份文件失敗：讀得出的欄位成為宿主路徑；讀不出的（`ResolveNativeReference` 回錯）**保留原文**，連同位置與原因交給 `Viewer`。
+    - `Viewer` 把它們列在「壞的引用」（和 `MissingFiles` 並列；壞引用的模型不載入、聲音不試聽）；視窗、`info` 標出來。作者重選那一欄後，它成為宿主路徑、照常換算。
+    - 存檔：沒改的壞引用照原文寫回，`roundtrip` 照樣逐字相同；`CheckModelEvents` 照舊（不查路徑寫法）。
+    - 格式錯誤（JSON、欄位、`(model, clip)` 重複等）照舊讓開檔失敗：只有「引用讀不出來」放寬。
+  - **測試與突變（工具）**：`ReferenceTests` 改用新函式後的行為（絕對引用的三種開頭在每個平台都算壞）；新增「有一筆壞引用的文件打得開、標出那一筆、存回去原文不變」；`DocumentTests` 不變；突變加「壞引用讓整份文件失敗」「壞引用存檔時被換算」。
+  - **#502**：Engine 函式的 commit 先推、通知主會話，#502 merge 後跟著改。
+  - **審查後的修正**（12-13，純淨審查與主會話從 #502 讀程式發現；範圍仍是這三個函式、簽名與錯誤碼不變；細節在 dev_log〈修訂 7 的純淨審查〉）：
+    - **`\` 在任何位置都拒，每個平台都一樣**（主會話裁定 C）：上面「只看開頭；中間的 `\` 由 AssetBuilder 判」改掉。中間的 `\` 在 Windows 是分隔、在其他平台是名字的一部分，同一份文件會在兩個平台指向不同的檔，`..\..` 也會繞過走出根的判斷。`NativeReferenceTo` 不寫出含 `\` 的引用（POSIX 上名字含 `\` 的檔 → `InvalidPath`）。中間的 `:` 照舊由 AssetBuilder 判。
+    - **壞引用按欄位記，不按文字**：原文和某個宿主路徑字串相同時，按文字認會誤判（作者重選同一個檔修不好；另一欄解析後同字串的好引用被當成壞的）。標記放進 `EventHistory` 的每個狀態、跟著 undo 走；作者設定過那一欄（聲音、preview mesh；模型是 `OpenModel` 選了同一個檔）就清掉，新值和原文一樣也清。
+    - **壞引用另存到別處**：照原文寫之前，先從新文件讀一次；讀得出來（例：走出根的 `../..` 在更深的資料夾變成一個檔）就拒絕存檔（`InvalidReference`、不寫），讀不出來照原文寫（#502 同一條規則）。
+  - **順序**：(1) Engine 三個函式＋測試＋突變，先過；(2) model_viewer 改用、壞引用不擋開檔；(3) 本機 ctest、相關突變（D184）、L1；(4) Linux 完整重跑（開跑前找主會話）；(5) 核准頁。停止條件：這三個以外要加 Engine 公開介面、或要動 `engine/core/os/Files.hpp` → 停、回報。估時 +2.5～4 h（Engine 約 1～1.5 h，工具約 1.5～2.5 h，壞引用是大頭）。
+- **修訂 6（12-13，交互模式 A；取代修訂 5 的路徑部分；待主會話核對）**：使用者定「工具交互模式選 A」（HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`，gyo2 `7ec182f42`；研究卡 #511 第 7 節影響表的 #501 列、第 8 節）。共同條款寫在第 5.0 節（P15）。修訂 5 的 E1、E2、內容根、E2 的 A／B、`CaseMismatch` 全部不要；修訂 4 (a)(b) 與 (c) 的非路徑項、修訂 5 之後和路徑無關的修正（下面「留下的」）不變。主會話的放行條件：Engine 公開介面只多 `RelativeNativePath` 一個；多了就停。
+  - **Engine：撤掉 E1、E2**。
+    - E1 `ReferencePathTo`（`5a431c907`）：`ContentPath.hpp`／`.cpp`、`tests/common/asset/ContentPathTests.cpp` 的三個測試、`tests/common/asset/mutations.json` 的 `ar-refto-*` 三個，回到 `5a431c907^`。
+    - E2 `NativePathWithin`（`497fc559a`，加 `905d10665` 那一行錯誤路徑）：`NativeFileSystem.hpp`／`.cpp`、`tests/common/core/io/UserFilesTests.cpp` 的 `NativePathWithin` 測試、`docs/architecture/plans/framework-rework/scripts/io_user_files_mutations.json`，回到 `5a431c907^`。`IsNativePathWithin` 的實作與契約照原樣。
+    - 做法：從 `5a431c907^` 取回這些檔的內容，一個 commit（不 rebase、不改歷史）。取回前先確認分支上沒有別的 commit 改過它們。
+  - **Engine：新增 IO 層的 `RelativeNativePath`**（公開介面新增，使用者已核准；`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`，`IsNativePathWithin` 旁）：
+    ```cpp
+    /// The path from baseDirectory to target, '/' separated: "../" for each name of baseDirectory that target
+    /// does not share, then target's other names as written ("." when target is baseDirectory). Both are made
+    /// absolute (OS::Files::MakeAbsolute) and their '.' and '..' removed as written (Path::RemoveDotSegments);
+    /// links are not resolved, so that Path::RemoveDotSegments(baseDirectory + "/" + result) names target again.
+    /// Names are compared with OS::Files::SamePathComponent. Neither needs to exist. InvalidPath when there is no
+    /// such path (different drives or shares on Windows), for an empty path, a Win32 namespace prefix, or a path
+    /// with no UTF-8 form.
+    IOResult<std::string> RelativeNativePath(std::string_view utf8Target, std::string_view utf8BaseDirectory);
+    ```
+    - **字面、不解析連結**（卡片判）：讀回是字面（`Parent`＋`RemoveDotSegments`），AssetBuilder 的 `ResolveReferencePath` 也是字面；兩邊都字面，「寫出再讀回是同一個檔」對任何輸入都成立。`std::filesystem::relative` 先 `weakly_canonical`（解析連結）再 `lexically_relative`〔知〕：資料夾經過連結時，`/link/..` 字面讀回和 OS 解析的結果不同，來回不一致。Godot `path_to`（`core/string/ustring.cpp:4866`）、Python `os.path.relpath`、Blender `BLI_path_rel`〔知〕都是字面。
+    - **名字比較用 `SamePathComponent`**：Windows 上 `C:/Assets` 和 `c:/assets/x.wav` 共用資料夾（NTFS 不分大小寫）；其他平台逐位元組。結果裡的名字照 target 寫的。
+    - **算不出時回錯誤**（AGENTS §1-9）：Godot 對不同磁碟原樣回傳目標（`ustring.cpp:4891-4892`「impossible to do this」）；我們回 `InvalidPath`，寫不寫絕對路徑由呼叫的一方定。不加新的錯誤碼。
+    - 不查檔在不在、不查名字是不是內容路徑（第 5.0 節：AssetBuilder 判）。
+    - 測試（`tests/common/core/io/UserFilesTests.cpp`，`IsNativePathWithin` 的測試旁）：同資料夾、子資料夾、往上幾層、target 就是 base、相對路徑的輸入（以目前目錄為準）、輸入含 `.`／`..`、多個輸入的「接回去是同一個」性質；Windows：只差大小寫的資料夾算共用、不同磁碟 → `InvalidPath`；空字串、命名空間前綴 → `InvalidPath`。突變加進 `io_user_files_mutations.json`（少一層 `../`、不比到最後一段、比較改成逐位元組在 Windows 被殺、不同根沒回錯誤）。
+  - **工具：拿掉內容根**：`--content`、`model.set_content_root`、`key::kContent`、`DialogPurpose::ContentRoot`、視窗的「Content root」選單與面板那一行、`Viewer::SetContentRoot`／`ContentRoot`／`File`／`ContentPath`、`ContentPathOf`、`FileOf`、`FileExists`、`ModelCache` 的根、`info`／`roundtrip` 的 `content`、`inspect` 的 `content_root`；測試的 `Content` 與「fixture 複製到內容根下三層」。
+  - **工具：宿主路徑**。路徑一進來（對話框、命令列）就成為絕對、去掉 `.`／`..` 的宿主路徑（`OS::Files::MakeAbsolute`＋`IO::Path::RemoveDotSegments`），之後目前目錄變了也不影響；模型快取的鍵、`(model, clip)` 不重複的比對、「是不是同一個檔」都比這個字串（大小寫只差的在 Windows 上算兩個，和 AssetBuilder 一致）。
+    - `ResolveReferences(events, documentFile)`：每個路徑欄位 `RemoveDotSegments(Parent(documentFile) + "/" + reference)`。引用是絕對路徑（`OS::Files::IsAbsolutePath`）或走到檔案系統的根之上 → `InvalidReference`（`gyo.model_events` 的引用是相對於文件的，P14 的 owner 是 model_viewer）。之後照舊在解析後的形態上 `CheckModelEvents`。
+    - `ReferencesTo(events, documentFile)`：每個路徑欄位 `RelativeNativePath(field, Parent(documentFile))`；`InvalidPath` → `InvalidReference`（另存時擋下，例：不同磁碟）。
+  - **留下的**（修訂 5 之後和路徑無關，或改成宿主路徑也照用）：`roundtrip` 比存檔真正寫出的文字（`ReferencesTo`）；視窗的字交給 `Shell::ArgumentsFromCommandLine`（只剩可省略的 `file`）；`WriteDocument`（存回原本的檔不重新換算）；`ResetDocument`；聲音草稿存宿主檔；`imgui_stdlib`；`CheckModelEvents` 不查路徑寫法。
+  - **測試與突變**：`ReferenceTests` 改成宿主路徑（文件在任何位置；同資料夾、子資料夾、往上的引用；絕對引用、走出檔案系統根被拒；Windows 不同磁碟另存被拒）；`EditingTests` 拿掉內容根的兩個測試；`OperationsTests`、`GuiTests`、`DocumentTests`、`CliTests.cmake` 拿掉 `--content` 與內容根。`tests/model_viewer/mutations.json` 拿掉 `tools-model-root-*` 等五個內容根的突變，加「解析不接文件的資料夾」「寫出絕對路徑而不是相對」「`(model, clip)` 比原文而不是解析後」。
+  - **不變**：中間文件格式 `gyo.model_events` v1、引用的文字（都在內容根下時和修訂 5 寫出的逐字相同）、FBX／WAV 的讀法、shell 操作表（少 `model.set_content_root`）、AssetBuilder 的解析。
+  - **#502**：物品編輯器的分支 merge 了 `497fc559a`；修訂 6 的實作 commit 推上去後通知主會話，#502 再 merge 本分支。
+  - **順序**：(1) Engine 撤 E1、E2＋加 `RelativeNativePath` 與測試、突變，先過；(2) 工具改寫；(3) 本機 ctest、相關突變（D184）、L1；(4) Linux 完整重跑（開跑前找主會話排主機）；(5) 核准頁照修訂 6 重寫。停止條件照第 8 節：`RelativeNativePath` 以外要改 Engine 公開介面 → 停、回報。估時約 +4～6 h（Engine 約 1.5～2 h，工具約 2.5～4 h）；用時動工前補進核准頁第 6 節，對照停止線 37.5 h。
+- **修訂 5（12-13，路徑部分由修訂 6 取代；路徑全交 Engine；第二版，已核准，HANDOFF `v8-arch-gyo2-1213-t3-rev5-e1-e2`；使用者在 side chat 判「這裡不用所有都參考，看看那一個做法適合我們」後回「可以。」；E2 照使用者的判定改成下面的形狀）**：使用者推翻修訂 4 (c) 的**路徑部分**（HANDOFF `v8-arch-gyo2-1213-tools-use-content-path`；原話「可以就照這樣做。」）。第一版只把「寫法合不合法」交給 Engine，宿主路徑的演算法仍留在工具，被退回（使用者原話「路徑問題Engine都能處理的，tool也是用的Engine的文件載入過程為何會不一致？tool雖然是獨立的，但是基礎功能也是Engine提供的。Engine有就用呀。」）。第二版：**工具不留自己的路徑演算法**；Engine 缺的兩個函式補進 Engine（下面 (E1)(E2)，公開介面的新增，交使用者一起核准）。修訂 4 的 (a)(b) 與 (c) 的其他三項（`clips`／`sounds` 必填可空、`-0`）不變。
+  - **工具只在內容路徑裡運作**：文件與它引用的檔，在工具裡都是「內容根＋內容路徑」（`engine/modules/asset/include/engine/asset/ContentPath.hpp` 的內容路徑：相對、`/` 分隔、逐位元組比）。宿主路徑只在一處進來：作者在對話框或命令列給的檔，由 (E2) 換成內容根下的內容路徑，再由 `IsRelativeContentPath` 確認。之後解析引用用 `ResolveReferencePath`、寫出引用用 (E1)、讀寫檔用 `JoinContentRoot`，比對兩個檔是不是同一個就是比內容路徑。
+  - **內容根怎麼來**：照 Engine 與現有的產品——內容根**由外面明確給**，Engine 不找。遊戲以 `--content` 或執行檔的資料夾加 `GYO_GAME_ASSETS` 給（`games/object_fps_pvp/src/client_main.cpp:403-410`、`:692`、`:718`），Engine 收進 `AssetStoreOptions::contentRoot`、建 store 時轉成絕對路徑（`engine/modules/asset/include/engine/asset/AssetStore.hpp:51-53`、`src/AssetStore.cpp:288-296`）；audio_editor 命令列 `--content`、視窗用資料夾對話框選（`tools/audio_editor/src/Operations.cpp:127`、`src/Editor.cpp:130`、`:190-191`）；AssetBuilder 命令列 `--content`。model_viewer 照 audio_editor：命令列 `--content <內容根>`（`info`、`roundtrip` 開中間文件時必填；`info <模型>` 只讀一個檔、沒有引用，不需要），視窗有「選內容根」（資料夾對話框，啟動時也收 `--content`）。上一版的「往上找 `content.json`」拿掉：那是 Engine 沒有的新規則，而內容根本來就是給的。
+    - 沒有內容根、或檔不在內容根下：開文件、選模型或聲音、存檔都拒絕並說明（`InvalidReference`）。只看模型預覽也要在內容根下（預覽的模型就是之後要引用的檔）。
+  - **(E1) 補進 `ContentPath`：`ResolveReferencePath` 的反向**（Engine 公開介面，新增）：
+    ```cpp
+    // The reference a file at parentPath writes to name targetPath, both relative
+    // content paths: one ".." for each folder of parentPath's that targetPath does
+    // not start with (folders compared byte for byte), then the rest of
+    // targetPath. It is the shortest such text, and
+    // ResolveReferencePath(parentPath, result) == targetPath. Empty when either
+    // path is not a relative content path.
+    [[nodiscard]] std::optional<std::string> ReferencePathTo(std::string_view parentPath,
+                                                             std::string_view targetPath);
+    ```
+    - 契約：輸入兩個內容路徑（`IsRelativeContentPath`），輸出不含 `.`、只在開頭有 `..`；往返成立：`ResolveReferencePath(p, *ReferencePathTo(p, t)) == t`；對任何 `ResolveReferencePath(p, r)` 有值的 `r`，`ReferencePathTo(p, *ResolveReferencePath(p, r))` 是同一個檔的最短寫法。純文字運算，不碰檔案系統（和 `ResolveReferencePath` 一樣）。
+    - 測試（Engine 層，`tests/common/asset/ContentPathTests.cpp`）：逐列的例子（同資料夾、子資料夾、往上、根下的檔、目標是 parent 的上層資料夾名）、不是內容路徑時為空、往返性質對一組路徑全部成立。
+    - 別家：Godot 把它放在核心的 `String`：`path_to`、`path_to_file`（`~/Code/GitHome/godot` `94fc09c`，`core/string/ustring.cpp:4854`、`:4866`），存檔帶 `FLAG_RELATIVE_PATHS` 時用它寫相對引用（`scene/resources/resource_format_text.cpp:1614`、`:1963`；`core/io/resource_format_binary.cpp:2248`），讀時接回（text `:1073`、binary `:1384`）。Godot 另有 `ResourceUID`：`ext_resource` 同時寫 uid 與路徑，讀時 uid 認得就用 uid 的路徑（text `:1053-1058`）；GYO 的中間文件照使用者的 Q-T3′ 只寫路徑，id 是 AssetBuilder 的事，不採用。Bevy 的 `AssetPath` 只有 `resolve`／`resolve_embed`，沒有相對化（`~/Code/GitHome/bevy` `6a911653f`，`crates/bevy_asset/src/path.rs:360-460`）。照 Godot，放在 Engine 的路徑函式旁邊，和解析成對。
+  - **(E2) IO 層：`IsNativePathWithin` 的解析抽成一個函式，回傳根下的名字**（Engine 公開介面，新增；`engine/core/io/include/engine/io/fs/NativeFileSystem.hpp`）。不另開一條平行的解析：`IsNativePathWithin` 改成呼叫它、看成不成功，對外行為與既有測試、突變照舊。
+    ```cpp
+    /// The names of a native path within root, joined with '/' (empty for root itself): what IsNativePathWithin
+    /// decides, resolved and compared the same way (the candidate's parent and the root by the OS, links before '..';
+    /// the names with OS::Files::SamePathComponent; as written where the OS cannot resolve them), the names as the
+    /// candidate resolves to (a host's names, not checked as anything else). PathEscapesRoot when the candidate is not
+    /// within root; InvalidPath for an empty path, a namespace prefix, or a path or name with no UTF-8 form.
+    IOResult<std::string> NativePathWithin(std::string_view utf8Candidate, std::string_view utf8Root);
+    ```
+    - 為什麼要它：`IsNativePathWithin` 只答「在不在」，工具要的是「在根下叫什麼」；自己算就又是一套宿主路徑的規則（連結、`..`、Windows 的大小寫）。同一個函式答兩件事，兩者永遠一致：`IsNativePathWithin(c, r)` ⇔ `NativePathWithin(c, r)` 成功（兩邊都不空時；空字串 `IsNativePathWithin` 照舊答 false）。不在根下用 `IOErrorCode::PathEscapesRoot`（既有的碼）回報，其他錯誤照 `IsNativePathWithin` 原本的 `InvalidPath`。結果是宿主的名字，不一定是內容路徑（可能含 `:` 等），由呼叫的一方再過 `IsRelativeContentPath`；根本身是空字串，也過不了。
+    - 測試（Engine 層，`tests/common/core/io/UserFilesTests.cpp`，`IsNativePathWithin` 的測試旁）：根下的檔、根本身、根外、`..` 走出根、大小寫不同的根、和 `IsNativePathWithin` 一致、不是路徑的輸入。`IsNativePathWithin` 原有的測試不改。
+    - **待使用者定 A／B 後一併實作**（12-13，主會話轉來；現在不動程式）：
+      - **A／B 本身**：修訂 5 的純淨審查（第 2 點）指出，判定與存取對同一個內容根的解讀不同：判定由 OS 解析父目錄（跟隨連結），存取是 `JoinContentRoot` 照字面接。A＝內容路徑的換算改成字面（根與候選只轉絕對、字面去掉 `.`／`..`，再用 `SamePathComponent` 逐段比），另開一個函式，`IsNativePathWithin` 回到原本的實作與契約；B＝維持現在的形狀。使用者未定。A 的疑點：macOS 的對話框（SDL 取 NSOpenPanel 的 `path`，`src/dialog/cocoa/SDL_cocoadialog.m:185-193`、`:207-215`，SDL 不解析）會不會把 `/tmp`、`/var` 回成 `/private/...`，AppKit 那一層**未確認**。審查第 6 點（根下的名字沒有 UTF-8 形式時 `IsNativePathWithin` 變成 `InvalidPath`）看 A／B 怎麼定。
+      - **大小寫與磁碟不同時回報錯誤**（A、B 都要做；物品編輯器的設計審查轉來）：換算出的內容路徑如果有一段名字和磁碟上實際的名字只差大小寫（大小寫不敏感的檔案系統：Windows、macOS 預設），回一個錯誤，說明「大小寫和磁碟不同，在大小寫敏感的平台會找不到」，不自動改正、不決定怎麼處理（交呼叫的一方）。例：命令列給 `Weapon.JSON`，磁碟上是 `weapon.json`，換算出來的內容路徑到 Linux 的 AssetBuilder 會找不到；對話框選的是實際檔名，不受影響。別家：Godot 開檔時比對磁碟上的實際名字，不同就警告（`drivers/windows/file_access_windows.cpp:192`、`drivers/unix/file_access_unix.cpp:112`，「will not open when exported to other case-sensitive platforms」）。
+        - 錯誤碼：`IOErrorCode` 現有的碼都不是這個意思（`InvalidPath` 是寫法不對、`PathEscapesRoot` 是不在根下），暫定在「path / resolve」組新增 `CaseMismatch`。這是 Engine 公開介面的新增，和 A／B 一起交使用者核准。
+        - 範圍：只比磁碟上已經有的段；最後一段還不存在（另存新檔）時不比。大小寫敏感的檔案系統上，只差大小寫的就是不同的檔，不會出現這個錯誤。
+        - 測試（Engine 層，同一個檔）：大小寫不敏感的檔案系統上，最後一段、中間的資料夾各只差大小寫 → `CaseMismatch`；大小寫相同 → 成功；最後一段不存在 → 成功。大小寫敏感與否由測試當場判斷（建一個檔、用另一種大小寫查），不寫死平台。工具端：`ContentPathOf` 把它對應到 `InvalidReference`，訊息帶上原因。
+  - **別家**（`a/../b` 收還是拒，第一版查的，結論不變）：Bevy 的 `AssetPath::resolve` 正規化 `.`、`..`（`crates/bevy_asset/src/path.rs:366`、`:381`、`normalize_path` `:699`；測試 `test_resolve_canonicalize` `:967`），超過根判 unapproved（`is_unapproved` `:577-592`）。Godot 引用以所在資料夾 `path_join` 後 `simplify_path()`（`scene/resources/resource_format_text.cpp:1063`、`core/io/resource_format_binary.cpp:1371`；`core/string/ustring.cpp:4164`、`:4220-4236`；測試 `tests/core/string/test_string.cpp:1879`），超過 `res://` 保留但標 FIXME（`:4218`）。**Engine 現在的 `ResolveReferencePath`（收、正規化、超過根拒）不改。**
+  - **`References` 刪掉什麼、留下什麼**：刪 `CheckReference`、`NormalPath`、`ReferenceTo`、`ResolveReference`，以及 `Split`、`Append`、`Join`、`SameName`、`MadeAbsolute`——全部由 `ResolveReferencePath`、(E1)、(E2)、`JoinContentRoot`、`IsRelativeContentPath` 取代。留下的兩個，都不是路徑演算法：
+    - `ResolveReferences(events, documentPath)`、`ReferencesTo(events, documentPath)`：把文件裡**每個路徑欄位**（`ForEachPath`：`preview_mesh`、`clips[].model`、`sounds.*.sound`）各交給 `ResolveReferencePath`／(E1)，錯誤加上欄位位置。哪些欄位是路徑是中間文件格式的知識，格式的 owner 是 model_viewer（P6），不能放 Engine。
+    - 內容根的取得（命令列參數、資料夾對話框）：產品與工具的設定，Engine 本來就只收給定的根（`AssetStoreOptions`）。
+  - **對同一個字串，判斷改變的寫法**（左：修訂 4 (c)；右：修訂 5）：
+    - 拒絕 → 收：`./a.fbx`、`animations/./a.fbx`（`.` 去掉）；`animations/../a.fbx`、`../x/../a.fbx`（`..` 退一段）。
+    - 收 → 拒絕：含 `:` 的（修訂 4 只把第二個字元是 `:` 的當磁碟代號，例 `sfx/a:b.wav`、`models/C:/a.fbx` 原本收）；含控制字元（0x00–0x1F）的；`..` 超過**內容根**的（修訂 4 只查到磁碟的根；例：內容根 `assets/object_fps_pvp`、文件 `weapons/x.model_events.json`，`../../outside.wav` 修訂 4 收、修訂 5 拒，和 AssetBuilder 相同）。
+    - 結果是資料夾或內容根本身的（`a.fbx/..` 在內容根下第一層的文件裡解析成空）：`ResolveReferencePath` 拒絕；解析成某個資料夾的，之後當讀不了的模型標出。
+    - 不變（兩邊都拒）：空字串、以 `/` 開頭、含 `\`、有空段（`a//b`、結尾 `/`）、`C:/…`。
+    - 工具寫出的形式不變（開頭的 `..` 加名字，現在由 (E1) 算）。存檔拒絕的：內容根外的檔（修訂 4 時照寫）；名字含 `:`、`\`、控制字元的檔（不是內容路徑；macOS、Linux 上存在得了）。
+  - **`(model, clip)` 不重複改成比解析後的內容路徑**：同一個檔現在可以有幾種寫法，比寫出的字串會漏（`a.fbx` 與 `./a.fbx`）。工具開檔解析後比內容路徑；AssetBuilder 要改成比 `ResolveReferencePath` 的結果（現在是比寫出的字串，`tools/asset_builder/src/converters/ModelEvents.cpp:232`；主會話已轉 AssetBuilder 卡）。比法照 Engine：逐位元組、大小寫不同算不同（Windows 上大小寫不同的寫法仍算兩個；〈後續〉T3-1 改成「內容路徑的大小寫」由 Engine 定，不在工具）。
+  - **名字的限制只在內容根以內**：文件本身或它到內容根之間的資料夾，名字不是內容路徑（含 `:`、`\`、控制字元）時，(E2) 的結果過不了 `IsRelativeContentPath`，開檔拒絕。這種文件本來就當不了 AssetBuilder 的 `source`（`tools/asset_builder/src/Manifest.cpp` 的 `PathAt` 要求 `IsRelativeContentPath`）。內容根以上叫什麼都不影響。
+  - **物品編輯器**：用同一組 Engine 函式（內容根由外面給；(E2) `NativePathWithin`＋`IsRelativeContentPath` 進來；`ResolveReferencePath` 讀；(E1) 寫；`JoinContentRoot` 開檔）。#502 合併前核准頁的 F-10（工具共用的路徑函式庫）不再需要。
+  - **順序與範圍**：(E1)(E2) 和工具的改寫在同一個 PR（#501），Engine 的兩個函式與它們的測試先寫、先過。停止條件照第 8 節：(E1)(E2) 以外要改 Engine 的公開介面 → 停、回報。估時約 +5～7 h（Engine 兩個函式與測試約 2 h；工具改成內容路徑、視窗的內容根、測試與 fixture 改放在內容根下約 3～5 h），仍在停止線 37.5 h 內。
+  - 測試與 fixture：開檔、存檔的測試在工作資料夾放一個內容根；`nailer_v2.model_events.json`（引用 `../../../audio/…`）放在內容根下三層再開；CLI 測試加 `--content`。只解析文字的測試不受影響。
+  - 第 7.7.3 節的表與「路徑的寫法」、第 7.7.4 節的兩列照改。中間文件的 `version` 不升：修訂 4 (c) 的路徑規則還沒有出貨的文件（#501、AssetBuilder 都未合併）。
+
+#### 7.7.1 前提事實（照 `origin/gyo2` 與 `origin/master` 的原始碼查過）
+
+1. **遊戲讀的兩個格式（AssetBuilder 的輸出，不是 model_viewer 的）**：`gyo.anim_events` v2 由 `games/object_fps_pvp/src/client/ClientWorld.cpp:3924-3925`、`:4026-4054` 讀，`gyo.event_sounds` v2 由 `:4055-4079` 與 `games/object_fps_pvp/src/present/SoundCues.cpp:130-151`（`ParseEventSound`）讀。逐欄：
+   - `gyo.anim_events` v2：`clips` 是陣列，每條 `{model_asset_id, clip, events:[{seconds, event}]}`；遊戲把 `seconds` 讀成 float（`:4051`），只認 `magazine_in`（`:4050`）。
+   - `gyo.event_sounds` v2：`events` 是物件，每個事件 `{sound_asset_id, sync_seconds（可省略、≥ 0）, gain（[0, 4]）, group（必填、非空）}`（`SoundCues.cpp:141-145`）；最上層的 `animation_events_asset_id` 遊戲不讀。事件名不必是動畫事件（出貨的檔有 `shoot`，`ClientWorld.cpp:4078`）。
+   - 出貨的例子：`assets/object_fps_pvp/weapons/{nailer_v2,patchwood_ak}/viewmodel/viewmodel.{anim_events,event_sounds}.json`；一個武器一組，`anim_events` 的 clip 指只有骨架的動畫模型（catalog 條目帶 `settings: {"meshes": false, "textures": false}`，`asset_catalog.json:160-164`）。
+   - master 寫的是 v1（`M:engine/model/include/engine/model/AnimationEvents.hpp:19`），也和遊戲不符。
+2. **遊戲把動畫與網格分成兩個模型**（上一點的例子）：master 的 viewer 只播模型自己的 clip，用 gyo2 的資料只會看到骨架。Engine 已有 `Model::BindByName`＋`Retarget`（`engine/modules/model/include/engine/model/Retarget.hpp:65`、`:96`），不必改 Engine 就能把 clip 套到網格模型上。
+3. **模型照路徑讀**：`FbxLoader::Load` 收檔案的位元組與 `settings`（`FbxLoader.hpp:86-91`）；不經 catalog 時用預設的 `settings`（整份讀），只看 clip 與骨架也夠。
+4. **預覽**：`Mesh3d.model` 帶自己持有的 `ModelData`、實體掛 `SkinPose`（`engine/modules/render/include/engine/render/Drawables.hpp:456-480`、`:607-610`），mesh_render 在 CPU 蒙皮（`engine/modules/mesh_render/src/MeshRenderModule.cpp:151-158`）。預覽照 T2：相機畫進 render target、`ImGui::Image`。Engine 沒有線段圖元，骨架用工具自己建的細方塊網格畫。
+5. **時間**：Model API 是 float 秒（`Animation.hpp:44`、`:92`）；`Model::CrossedEvents` 的區間是 `[from, to)`，master 是 `(previous, current]`（`M:engine/model/include/engine/model/Animation.hpp:67-69`）。用 Engine 的，偏離寫進測試的理由。
+6. **試聽**：audio_editor 的 `PreviewPlayer` 一次只放一個聲音（`tools/audio_editor/src/PreviewPlayer.cpp:14-21`），model_viewer 要照時間排多個；照它的做法用 `Submitter::Play`／`Stop`（`engine/modules/audio/include/engine/audio/Mixer.hpp:159-171`），聲音用 `WavLoader`（48 kHz PCM16）。Engine 的增益上限是 `kMaxGain`＝8（`engine/modules/audio/include/engine/audio/AudioFormat.hpp:14`），超出是程式的誤用（`Mixer.hpp:156`）。
+7. **T3 不碰 audio_editor**：D1 之後沒有共用登記；登記程式（`tools/audio_editor/include/audio_editor/Registration.hpp:36-49`）留在原處。
+8. **shell 卡 #497**：`engine/modules/shell` 還在 draft PR，第 5、6 步改 `tools/audio_editor`（`Editor`、`Main.cpp`、`Operations`、CMake）、`tools/voxel_map_editor`、`tests/common`。
+
+#### 7.7.2 卡片判（可推翻）
+
+| # | 判了什麼 | 根據 |
+|---|---|---|
+| M-1 | **寫中間文件 `gyo.model_events`**（第 7.7.3 節），一份文件放一組動畫事件與事件聲音；不寫 v2、不寫 master 的 v1。fixture 是工具自己的中間文件（手寫，含把 nailer_v2 出貨資料改寫成中間文件的一份，給 AssetBuilder 當對照例） | 使用者 12-12 Q-T3′；前提 1 |
+| M-2 | **檢查分兩邊**（第 7.7.4 節的表）：中間文件只查「文件本身有意義、工具用得了」的；遊戲的值域與規則、路徑換 id 留給 AssetBuilder | 使用者 12-12 Q-T3′；記憶 engine-not-tool-duties |
+| M-3 | `group` 不驗證是不是遊戲 `audio/sfx.json` 裡的 group（遊戲的設定，AGENTS §1.7）。介面上給同一份文件裡已用過的 group 當候選，可自由輸入 | 前提 1 |
+| M-4 | **不讀也不寫 catalog、`content.json`**：模型、聲音、網格模型都用檔案對話框選檔（T0-g）；CLI 收檔案路徑 | 使用者 12-12 D1、Q-T3′ |
+| M-5 | 預覽：開一個模型看它的 clip（同 master）；**另外可選一個「顯示用的網格模型」**（照路徑開），用 `BindByName`＋`Retarget` 把選中的 clip 套上去。骨架開關畫細方塊 | 前提 2、4；主會話 12-12「M-5 不變，只是改成照路徑開檔」 |
+| M-6 | 時間用 Engine 的 float 與 `Model::CrossedEvents`；事件的秒數在文件裡照編輯的 double 寫（最短表示），不捨入到幀 | 前提 5；突變 `tools-model-time-rounded` |
+| M-7 | **T3 直接接 shell 的操作表**（修訂 3）：`model.*` 操作（`model.info`、`model.roundtrip` 給 CLI；開檔、存檔、選 clip、事件與聲音的編輯、undo／redo、`model.inspect` 給 GUI 與測試），GUI 與 CLI 都經表呼叫 `Viewer`。播放（播放、暫停、跳轉、速度、循環）不是操作：它的結果是看到聽到的，不是文件（同 audio_editor 的試聽）。拖曳中的標記只畫在滑鼠處，放開時呼叫一次 `model.move_event`（一次拖曳一步 undo）。原判「不接、列待開卡」由修訂 3 取代 | 使用者 12-12「T3 選 A，直接接 shell」（`v8-arch-gyo2-1212-t3-shell-a`）；#497 已合併 |
+| M-8 | `cli` 變體的 `window` 照 T2 回 2（master 是 3）；`measure-preview` 不帶；CLI `models` 不帶（要掃內容根） | 第 7.6 節第 6 點；第 5.3 節；M-4 |
+| M-9 | **試聽的時間照遊戲現在的公式**（`ClientWorld.cpp:1217` 的 `eventAt`＋`SoundCues.cpp:160-166` 的 `StartOf`），`sync_seconds` 的意思和 v2 相同，這樣預覽聽到的就是進遊戲後的樣子。公式由工具持有；遊戲改公式時預覽會不同，但不影響資料（對應表把欄位原樣交給 AssetBuilder） | 前提 1、6 |
+
+#### 7.7.3 中間文件 `gyo.model_events`（提案；新格式，上段）
+
+**一份文件＝一組動畫事件＋它們的聲音**（例：一把武器的 viewmodel）。遊戲拆成兩份（`anim_events`、`event_sounds`），中間文件合成一份：作者在同一個畫面編事件與聲音，一次存；拆成兩份是 AssetBuilder 照對應表做。副檔名 `.model_events.json`，UTF-8，存檔照 T1／T2 的原子替換。下例是 nailer_v2 出貨資料改寫成中間文件、放在 `weapons/nailer_v2/viewmodel/` 時的樣子（路徑照 `asset_catalog.json:98`、`:100`、`:159`、`:162`）。
+
+```json
+{
+  "schema": "gyo.model_events",
+  "version": 1,
+  "preview_mesh": "models/Nailer_FPS.fbx",
+  "clips": [
+    {
+      "model": "animations/Nailer_FPS_Reload.fbx",
+      "clip": "Armature|Reload",
+      "events": [
+        { "seconds": 1.8870078722635908, "event": "magazine_in" }
+      ]
+    }
+  ],
+  "sounds": {
+    "magazine_in": { "sound": "../../../audio/gun_reload.wav", "sync_seconds": 0.33, "gain": 0.8, "group": "effects" },
+    "shoot": { "sound": "../../../audio/gun_shoot.wav", "gain": 1.0, "group": "effects" }
+  }
+}
+```
+
+| 欄位 | 型別與規則（中間文件自己的） | 對應遊戲 v2（AssetBuilder 做） |
+|---|---|---|
+| `schema`、`version` | `"gyo.model_events"`、整數 1；別的拒絕 | 輸出 `gyo.anim_events` v2 與 `gyo.event_sounds` v2 各一份 |
+| `preview_mesh` | 可省略；路徑（規則同下）。只給預覽用（M-5） | **不對應**，AssetBuilder 忽略 |
+| `clips[]` | 陣列，必填，可空；同一組 `(model, clip)` 只出現一次：`model` 比解析後的內容路徑（`ResolveReferencePath` 的結果，逐位元組，大小寫不同算不同；修訂 5），`clip` 比字串 | `anim_events.clips[]`，順序照原樣 |
+| `clips[].model` | 路徑，必填 | 路徑 → catalog 的模型 id（`model_asset_id`）；登記或查既有條目、`settings`（只有骨架的動畫模型要 `meshes: false`）由 AssetBuilder 決定 |
+| `clips[].clip` | 字串，非空 | `clip` 原樣 |
+| `clips[].events[]` | 陣列，不可空；`seconds` 有限、≥ 0（`-0` 視為 0、原樣寫回；修訂 4）；`event` 非空字串；照 `seconds` 排（同秒保持編輯的順序）。編輯時 clip 的最後一個事件刪掉，整條 clip 就拿掉，所以檔裡 `events` 是空的 clip 拒絕 | `events[]` 原樣；`seconds` 照 double 寫（遊戲讀成 float） |
+| `sounds` | 物件，必填，可空；鍵是事件名（非空）；不要求鍵在 `clips` 的事件裡（遊戲也不要求，前提 1 的 `shoot`） | `event_sounds.events`，鍵原樣 |
+| `sounds.*.sound` | 路徑，必填 | 路徑 → catalog 的聲音 id（`sound_asset_id`）；檔要是遊戲的聲音格式由 AssetBuilder 查 |
+| `sounds.*.sync_seconds` | 可省略；有限、≥ 0（`-0` 同 `seconds`） | 原樣；省略就省略 |
+| `sounds.*.gain` | 必填；有限、在 [0, 8]（Engine 的 `kMaxGain`，試聽要用，前提 6） | 原樣；遊戲的 [0, 4] 由 AssetBuilder 查 |
+| `sounds.*.group` | 可省略；有寫就是非空字串 | 原樣；遊戲要求必填，省略時由 AssetBuilder 拒絕或補（AssetBuilder 的決定） |
+| （無） | — | `event_sounds.animation_events_asset_id`、兩份輸出的 id 與路徑：AssetBuilder 產生 |
+
+- **路徑的寫法**（修訂 5）：引用是相對於這份文件的內容路徑，由 Engine 的 `GYO::Engine::Asset::ResolveReferencePath`（`engine/modules/asset/include/engine/asset/ContentPath.hpp`）解析與判斷，`parentPath` 是文件在內容根下的內容路徑（內容根由命令列 `--content` 或視窗給，和 AssetBuilder 的 `--content` 是同一個資料夾）：分隔符 `/`；不可空、不可以 `/` 開頭、不可有空段；不可含 `\`、`:`、控制字元；`.` 去掉、`..` 退一段，超過內容根拒絕。寫出時用 Engine 的 `ReferencePathTo`（修訂 5 新增，`ResolveReferencePath` 的反向），得到最短的寫法（開頭的 `..` 加名字）；讀的時候其他寫法也收。工具與 AssetBuilder 都呼叫這兩個函式，不各寫一份。作者選的檔不在內容根下、或名字不是內容路徑時寫不成引用 → 拒絕並說明。這樣整個內容根搬家或換電腦都還能開。
+- **引用的檔不在**：照樣開文件，在介面標出哪幾個找不到（模型、聲音、網格模型），可以重選；存檔不因此拒絕（檔可能還沒放好）。找不到是 AssetBuilder 拒絕的理由。
+- **不認得的欄位**：拒絕（版本 1 只有上表的欄位；要加欄位就升版本）。
+- **排版**（12-12 實作）：存檔用 `Json::Writer` 縮排 2、每個物件與陣列都展開（`tests/model_viewer/fixtures/nailer_v2.model_events.json` 是同一份資料的實際排版）；上例為了短，把事件與聲音壓成一行。讀的一方不依賴排版；「逐位元組寫回」只對照這個工具寫出的排版。
+- **放在哪裡**（回應物品編輯器 #502 的 F-9，12-12）：**model_viewer 不定位置**——文件存在作者在對話框選的地方，路徑都相對於文件，放哪都開得了；工具不掃資料夾、不認得 `assets/`。repo 裡的慣例位置是 AssetBuilder 的輸入規則（它要從哪裡找中間文件），**由 AssetBuilder 開卡時在它的宣告裡定、交使用者核准**（和 #502 的 `.item_db.json` 一起定）。T3 本身不需要這個決定：T3 不在 `assets/` 寫任何檔，nailer_v2 的改寫例只放在 `tests/model_viewer/fixtures/`。卡片的建議（給 AssetBuilder 開卡時參考）：放在它要產生的遊戲資料旁邊（例 `assets/object_fps_pvp/weapons/nailer_v2/viewmodel/viewmodel.model_events.json`），引用的 FBX 與 wav 本來就在那附近、相對路徑短；打包只部署 catalog 列出的檔（`build/assemble_runtime.py:86-111`），沒登記的中間文件不會進包。另一個做法是另開一棵來源樹（例 `assets-src/<遊戲>/`），來源與產物分開，代價是引用要跨樹（`../../..`）。
+  - **已定（12-12）**：AssetBuilder 的 Q-AB-2 使用者選 A（HANDOFF `v8-arch-gyo2-1212-approve-508-ab-core-start`）：中間文件放在它產生的遊戲資料旁，即 `assets/<遊戲>/` 之下；部署時由組裝排除。這是 AssetBuilder 的輸入規則；model_viewer 本身仍不限定存放位置（存在作者選的地方，路徑相對於文件）。
+- **格式的 owner 是 model_viewer**（P6）：AssetBuilder 是讀者。版本與對應表以本節為準；AssetBuilder 開卡時從這裡抄去它的宣告，之後改中間格式的卡同一變更更新對應表。
+
+#### 7.7.4 檢查的分工（M-2）
+
+| 檢查 | 中間文件（model_viewer，開檔與存檔時） | AssetBuilder |
+|---|---|---|
+| `schema`、`version`、型別、不認得的欄位 | ✔ | 讀中間文件時同樣查 |
+| 秒數、`sync_seconds` 有限且 ≥ 0；`gain` 有限且在 [0, 8] | ✔（試聽與時間軸要用） | — |
+| 事件名、clip 名非空；同 clip 內照秒數排；`(model, clip)` 不重複（`model` 比解析後的路徑，修訂 5） | ✔ | `(model, clip)` 不重複：比 `ResolveReferencePath` 的結果（修訂 5） |
+| 事件在 clip 長度內、clip 存在於那個模型 | 開檔時只標出；存檔時拒絕（模型開得了時；開不了就標出、不拒絕；修訂 4 (b)） | ✔（建置時模型一定要開得了） |
+| 路徑的寫法與解析（`ResolveReferencePath`、`ReferencePathTo`，`parentPath`＝文件在內容根下的內容路徑） | ✔（開檔時解析、存檔時寫出；內容根由 `--content` 或視窗給；修訂 5） | ✔（同一個函式、同一個 `parentPath`；內容根＝`--content`） |
+| 引用的檔存在 | 只標出，不拒絕 | ✔ 拒絕 |
+| `gain` 在 [0, 4]、`group` 必填 | — | ✔（遊戲的規則） |
+| `group` 是不是遊戲 `sfx.json` 的 group | — | 由 AssetBuilder 的宣告決定（M-3） |
+| 路徑換成 catalog id、模型的 `settings`、聲音檔的格式 | — | ✔ |
+| 事件名長度與字元集（master 有、遊戲不查） | — | 由 AssetBuilder 的宣告決定 |
+
+#### 7.7.5 master 測試的分類（第 7.2 節的表，T3 份；設計審查的輸入）
+
+master 出處：`M:tests/model_viewer/`。doctest 33 個（Core 14、EventEditing 6、Playback 5、EventSounds 8），CLI 1 個 ctest（16 次 `check()`＋2 個檔案判定），GPU smoke 1、依賴守衛 1、守衛的 selftest 1、h7_scan 1。
+
+| master 的測試 | 分類 | 理由／gyo2 的做法 |
+|---|---|---|
+| Core：寫出的事件讀回相同、逐欄相等、手寫檔逐位元組寫回、-0.0 保留／非有限值拒絕 | 改判定 | 格式改成中間文件（M-1）；拒絕照第 7.7.4 節的左欄 |
+| Core：Engine 決定拒絕什麼、路徑指到出錯的值 | 改判定 | 規則由工具判；錯誤的位置寫成 `clips[0].events[0].seconds` |
+| Core：編輯保持順序、clip 失去最後一個事件就刪掉；只寫開著的檔、檔被別人改過拒絕；只改那一個事件 | 照搬 | `FileStamp`／`ProbeFileStamp`（`engine/core/io/include/engine/io/helpers/UserFiles.hpp:11-25`） |
+| Core：catalog 寫不了時新檔留著不登記；新事件檔登記成 text | 不帶 | M-4（D1） |
+| Core：新事件檔寫出、拒絕的不寫 | 改判定 | 中間文件；加「存檔只寫這一個檔」 |
+| Core：拒絕別的模型的事件、綁不上的事件 | 改判定 | 每條 clip 各指一個模型路徑；「綁得上」用 `ModelData::FindClip` 與 `duration` 判；模型開不了時標出、不拒絕（第 7.7.3 節） |
+| Core：`DescribeModel`；ufbx 讀 fixture | 照搬 | 資料改讀 `ModelData`；「1 tracks」在 gyo2 的 bake 下的數目實作時確認，不同就照實改判定並寫理由 |
+| Core：掛載的內容列出模型與指名它的事件檔 | 不帶 | 不掃內容根（M-4、M-8） |
+| EventEditing E1～E4（移動重排、undo／redo、同一時間不算一步、復原名字、拖曳夾在兩端、越過時亮一次） | 照搬 | E1、E3 的「Engine 接受／拒絕」改成工具的檢查；E4 改呼叫 `Model::CrossedEvents`（前提 5；這個測試的端點沒有落在事件上，判定值不變） |
+| Playback V1、V3（取樣、速度、loop／clamp／pause、沒有 clip 時是靜止姿勢、開檔失敗不留舊模型） | 照搬 | `SampleClip`＋`ComputeModelSpace`、`RestPose`；測試直接給模型檔 |
+| EventSounds S1：開了不改就存逐位元組相同；拒絕的規則；檔被改過 | 改判定 | 聲音併進同一份文件；規則照第 7.7.4 節；`ChangedOnDisk` 照搬 |
+| EventSounds S2：聲音開始時間逐位元等於公式 | 改判定 | 照遊戲的公式（M-9），測試把遊戲的公式寫成期望值 |
+| EventSounds S3、S2 的 loop／停止與重送／提前與延遲 | 照搬 | 純邏輯 |
+| EventSounds：新事件聲音檔只在通過檢查時寫出並登記 | 改判定 | 併進同一份文件；只在通過檢查時寫出，不登記 |
+| PreviewSmoke（離屏畫出、讀回、換尺寸） | 不帶 | 離屏讀回不帶（P5，第 12 節）；「沒有模型時只有背景」「只有骨架時畫骨頭」改寫進新的 GUI smoke（render target、`Mesh3d` 的數目、`SkinPose`） |
+| CLI：`help`、用法錯（沒有命令、未知命令、缺必填、重複選項、多餘參數）、`info`、`roundtrip`、輸入沒被寫 | 照搬 | `info --model <檔>`、`roundtrip --events <檔>` 收路徑；結束碼同 master 與 audio_editor（0／2／3／4） |
+| CLI：`models` | 不帶 | M-8 |
+| CLI：`info` 的事件數、拒絕理由；`roundtrip` 逐位元組；`roundtrip_late` 回 4 且檔不變 | 改判定 | 中間文件；拒絕理由由工具給 |
+| 依賴守衛、它的 selftest、`h7-hosts.json`／h7_scan | 不帶 | 同第 7.3、7.6 節：依賴由 `project.json` 與建置的登記決定；AGENTS §3 不加防誤用的守衛 |
+| `fixtures/animated_triangle.fbx` | 照搬 | 另加手寫的中間文件 fixture（M-1） |
+
+#### 7.7.6 判定與突變
+
+- 第 7.2 節 T3 的判定改成：中間文件讀→寫→讀一致、手寫的檔逐位元組寫回。
+- 新增的判定：路徑寫成相對、用 `/`，搬整個資料夾後照樣開；引用的檔不在時照樣開並標出；網格模型套 clip（M-5：綁定的節點取樣後等於來源 clip 在同名節點的姿勢）；存檔只寫那一個檔（catalog、`content.json` 與別的檔位元組不變）；試聽的排程等於遊戲的公式（M-9）；GUI smoke（不開視窗跑 N 輪，預覽相機的 pass 有 `Mesh3d`、ImGui 相機收到 `Pass2D`）。
+- 突變（D184）：`tools-model-doc-version`（原 `tools-model-events-version`，改成中間文件的版本）、`tools-model-time-rounded`（第 7.2 節）；另加 `tools-model-events-unsorted-kept`、`tools-model-gain-range`（[0, 8]）、`tools-model-unknown-field-kept`、`tools-model-path-absolute`、`tools-model-path-backslash`、`tools-model-missing-file-refused`、`tools-model-sound-start`、`tools-model-crossed-edge`、`tools-model-retarget-unbound`、`tools-model-save-stale-accepted`。修訂 1 拿掉 `tools-model-registration-refuses-update`；修訂 2 拿掉 `tools-model-group-optional`（`group` 在中間文件可省略）。audio_editor 的檔不動，它的突變不重跑。
+
+#### 7.7.7 估時、步驟、停止條件
+
+```text
+T3 model_viewer
+├─ 第 1 步  high｜核心：中間文件（讀寫、檢查、路徑）、模型照路徑開、EventDocument／History、Playback、FileAccess   6.5 h
+├─ 第 2 步  high｜事件聲音：併進同一份文件、排程公式、SoundPlayback、試聽                                      3 h
+├─ 第 3 步  high｜shell 操作表（修訂 3）、CLI（info／roundtrip）與 CliTests、project.json、tools.csv、checks.json、README   4.5 h
+├─ 第 4 步  high｜GUI：imgui_tool_window、選檔與「找不到」的標示、預覽（render target、Mesh3d＋SkinPose、骨架、網格模型）、時間軸、事件、聲音面板  7.5 h
+└─ 第 5 步  high｜突變、設計審查、純粹 Code Review（Fable）、修正、L1 三平台、dev_log                         4 h
+```
+
+- **估時 18～25 h**（原 14～20 h；子批宣告第一版 20～28 h；修訂 1 改 18～25 h）。修訂 2 重算：少了 v2 的對齊與內容根、`models`（約 −2 h），多了中間格式的設計與路徑規則、每個引用的選檔與「找不到」的標示（約 +2 h），合計不變。這是修訂，隨子批宣告一起核准。修訂 3：第 3 步多接 shell 操作表約 +2 h，仍在 18～25 h 內（主會話轉來的核准）。
+- **停止條件**（第 8 節之外）：超過 37.5 h（25 h 的 1.5 倍）；要改 Engine 的公開介面（`model`、`asset`、`render`、`audio`）才做得到 M-5 或試聽；中間文件的欄位不夠表達出貨的資料（nailer_v2、patchwood_ak 改寫成中間文件時缺東西）→ 停、回報；要動 `plugins/imgui_tool_window` 的公開介面（先回報主會話）。
+
+#### 7.7.8 〈後續小事〉catalog 工具那一列
+
+這次不做（D1）：主會話已改寫那一列（gyo2 `49e8de8dc`）。T3 不讀也不寫 catalog、不做共用登記、不動 audio_editor 的登記；那些排在 AssetBuilder 開卡時。
+
+**和 #497、#502 的重疊（`gh pr view` 的檔案清單，12-12）**：T3 不改 `tools/audio_editor`、`tools/voxel_map_editor`、`tests/common`、`engine/modules/shell`；`plugins/imgui_tool_window` 只連、不改——**和 #497 沒有同一個檔**，不需要排先後。T3 會改的共用檔只有 `config/tools.csv`（加 model_viewer 一列）：#502 也加一列，後合併的那邊 merge `gyo2` 時解一行衝突。#502 也改本檔第 3 節的 P6 列，T3 不改那一列。
+
+#### 7.7.9 待開卡清單
+
+照批次表〈後續的觸發與開卡〉第 1 項（2026-12-12 起）：T3 留給另一張卡的項目列在這裡，核准時由主會話寫進 `feature-lines.zh-Hant.md` 的「待開卡」。
+
+目前沒有項目。原本的「model_viewer 接 shell 的操作表」由修訂 3 在 T3 裡做掉，拿掉（`v8-arch-gyo2-1212-t3-shell-a`）。
+
+其他留到後面的事不另開卡：AssetBuilder 已在 feature-lines 第 7 節「待開卡」（不重列）；它開卡時要帶第 7.7.3 節的對應表與第 7.7.4 節的右欄——這件請主會話在那一行補上「brief 帶 #501 第 7.7.3、7.7.4 節」。ui_editor 是 T4（第 5.4 節，已排）。
+
 ## 8. 停止條件
 
 - 既有測試（gyo2 現有的；master 搬來的不算，第 7.2 節）的判定要改才過（不是輸入資料）→ 停、回報。
@@ -533,7 +917,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 |---|---|---|
 | 渲染 C（#417）C1 | `RenderTextures`、`RenderCommands` 的基盤（批次表〈機制層總覽〉：C1 先落） | T0 只**用**這兩個與 `RenderTargets`／`TargetTextures`、不改形狀（32 位元索引就是為了不改）。T0 開工前 fetch＋merge gyo2；C1 先合併就照它的形 |
 | 渲染 E0、F1（#418、#419） | 材質 shader、`ImageData` 的格式 | T0 的圖集用 RGBA8 的 `RenderTextures::Create`，不經 `ImageData`；開工時再查 |
-| 存檔 #404、I4 #413、音效 #427、移動屬性 #425、過場 #416、空手揮拳 #397 | 遊戲層 | 沒有同檔。T3 讀遊戲的 `ClientWorld.cpp` 只為了照抄 fixture，不改它；遊戲若改 `gyo.anim_events` 的讀法，照第 5.3 節的分工由那張卡同步 model_viewer |
+| 存檔 #404、I4 #413、音效 #427、移動屬性 #425、過場 #416、空手揮拳 #397 | 遊戲層 | 沒有同檔。T3 不讀遊戲的檔（12-12 修訂 2：中間文件）；遊戲改 `gyo.anim_events` 的讀法時同步的是 AssetBuilder，不是 model_viewer |
 | `window`、`sdl_window`（Q2＝A，加檔案對話框） | `engine/modules/window`、`plugins/sdl_window`、`docs/architecture/target/v2/window.zh-Hant.md` | 開工時查有沒有別卡在改；有就先列出來 |
 | 發版流程（`prepare-release.yml`、`build/cmake/GyoAcceptance.cmake`） | T1b 第一次登記 release 工具：toolchain 列（`build-and-validate.yml`，不在 L1）開始組包 | T1b 開工時查有沒有別卡在改發版或 CI；記下 L1 時間差交主會話 |
 
@@ -547,7 +931,7 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | L-2 | **撤回**（修訂 1）。原判「3D 預覽＝整窗場景＋ImGui 疊上」的根據「master 的地圖編輯器本來就是整窗」不屬實（master 是左面板＋子視窗 `ImGui::Image`），而且和使用者 11-11 的 runtime-composition §3b 不同。改照 §3b（P4b，第 4.2 節第 7 點）；不另立題問使用者——§3b 已是使用者的決定，照它做也和 master 的版面一致，卡片沒有「整窗更好」的證據 | `M:tools/voxel_map_editor/src/window/EditorWindow.cpp:122`、`:134-136`、`:580-603`；`runtime-composition.zh-Hant.md:41` |
 | L-3 | **改**（修訂 1）：T0 不建共用程式；選擇窗記帳與關窗提示 T1 先寫、**T2 抽成共用 plugin**（不是 `tools/tool_common/`）；名字與位置交主會話 | P13（架構師保留，`runtime-composition.zh-Hant.md:61`）；記憶 `no-shit-mountain` |
 | L-4 | **改**（修訂 1）：工具的 CJK 字型（`BIZUDPGothic-Regular.ttf`，OFL，OFL 全文一起放，同 `assets/object_connect/LICENSES/` 的做法）放 `plugins/imgui/fonts/`、**建置時嵌進 `imgui` 函式庫**；不走資產（原判的 `assets/tools/` 不合 P7 的 `assets/<產品>/`，而且工具沒有掛內容的路，S6）；不讀遊戲的資產、不找系統字型 | Goxel `src/gui.cpp:385-414`＋`tools/create_assets.py`；`build/cmake/GyoContent.cmake:52-79`、`GyoGameProject.cmake:176`（只有遊戲掛內容） |
-| L-5 | `gyo.anim_events`／`gyo.event_sounds` 的寫法放 model_viewer，fixture 複製進 `tests/model_viewer/fixtures/`；格式改版由改遊戲讀法的卡同步；不搬進 Engine | P6、P14；gyo2 讀者是遊戲（`ClientWorld.cpp:2607-2608`、`:2680-2690`） |
+| L-5 | **改**（12-12，第 7.7 節修訂 2）：model_viewer 寫自己的中間文件 `gyo.model_events`；遊戲的 v2 由 AssetBuilder 產生。原判「v2 的寫法放 model_viewer、fixture 從遊戲複製、格式改版由改遊戲讀法的卡同步」不再適用；不搬進 Engine 不變 | 使用者 12-12 Q-T3′；P6 |
 | L-6 | 每批一個 PR，T1 兩個（T1a、T1b） | P2「要盡快能用」優先於「少開 PR」；T0 之後每批都獨立可用 |
 | L-7 | 批次表「待使用者定：`voxel_map_editor`…」那列已由 `-decisions-2026-11-26-night` (3) 定了（#354 合併），不再問；批次表那列由主會話改 | gyo2 HANDOFF `v8-arch-gyo2-decisions-2026-11-26-night` |
 | L-8 | ImGui 只畫在一個相機：`ImGuiCamera` 指定的，沒指定就主視窗上 order 最大的 | 第 4.2 節第 6 點；`ui_render` 的 `UiRoot.camera`（`UiRenderModule.cpp:213-224`）；Bevy `UiTargetCamera`〔知〕 |
@@ -602,7 +986,9 @@ A 取 Android／Chromium 的形：**授權跟著擁有第三方程式碼的 targ
 | B 只 ui_editor 照 master 設 release，其他給會建置的人用 | 同 master | 分擔的對象若不會建置，音效、地圖工具交不出去 |
 | C 都不打包，先只給會建置的人 | 最少 | 和 P2 衝突，除非分擔的人都在開發環境 |
 
-### Q4　會寫 catalog 的工具（audio_editor、model_viewer）怎麼寫？——**已定：A**
+### Q4　會寫 catalog 的工具（audio_editor、model_viewer）怎麼寫？——**已定：A**（12-12 D1 起 model_viewer 不寫 catalog，見第 7.7 節修訂 1）
+
+> **2026-12-13 已被推翻**：使用者改選 B 的方向——Engine 的 `WriteCatalog` 加排版選項、工具整份寫回、刪掉工具手寫的 JSON 掃描（gyo2 HANDOFF `v8-arch-gyo2-1213-508-catalog-write-a`，#508 實作）。哪些工具該寫 catalog 另見 `v8-arch-gyo2-1213-tools-interaction-research` 與研究文件 `tools-interaction-research.zh-Hant.md`（#511）。下面是當時的紀錄，不改。
 
 **決定**（2026-12-04）：使用者選 A（工具只插入那一行，照 master；寫完用 `ParseCatalog`／`ValidateCatalog` 讀回當對齊）。原話「照建議」（回答 side chat 問的 Q4）。比過的：B 改 asset 的 `WriteCatalog`，固定一行一個條目；C 工具不寫入，只印出條目讓人自己貼。理由（side chat 轉述）：不動 Engine、diff 只有一行；排版是工具的知識（P6），格式對錯由 asset 判；格式改了對齊測試會先紅。記錄在 gyo2 HANDOFF `v8-arch-gyo2-tools-port-q4-insert-line`（`dffe17130`）。這不是整份宣告的動工前核准。
 
@@ -682,9 +1068,10 @@ gyo2 的 `WriteCatalog` 把整份重排成緊湊 JSON（`Catalog.cpp:385`）；r
    - **決定**（2026-12-04）：使用者選 A。原話「A，轉給主會話」。**規則本身不改**；只在 T0 完成條件寫一次例外「Windows 實機按一次輸入法」（第 6.1 節 T0 列）；之後遇到 CI 真的看不到的同類項目，比照寫成該批完成條件的例外（第 6.1 節開頭）。比過的：B tools 線凡碰到 OS 原生 UI 都要實機證據。記錄在 gyo2 HANDOFF `v8-arch-gyo2-tools-real-machine-rule-a`。這不是整份宣告的動工前核准。
 3. **共用 plugin 的名字與位置**（P13、L-3）：架構師保留的那條是主會話的；T2 的設計審查前帶候選交主會話。
    - **主會話的處理**（12-04）：照這樣，T2 設計審查前帶候選，主會話交架構判斷。
-4. **`gyo.anim_events`／`gyo.event_sounds` 的同步分工**（第 5.3 節、L-5）要不要登記到 `docs/cross-component-rules.md`：交主會話（由圖書管理員維護）。
+   - **定了**（使用者 12-11，HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`）：`imgui_tool_window`（T2 先以 `tool_shell` 提交，同一 PR 改名搬位置）。
+4. **`gyo.anim_events`／`gyo.event_sounds` 的同步分工**（第 5.3 節、L-5）要不要登記到 `docs/cross-component-rules.md`：交主會話（由圖書管理員維護）。12-12 修訂 2 起同步的一方改成 AssetBuilder（中間文件 → v2），model_viewer 不再跟遊戲的讀法。
    - **主會話的處理**（12-04）：留到 T3 落地時交圖書管理員。
-5. **批次表三列要更新**：「待使用者定：`voxel_map_editor`…」已定（L-7）；「catalog 工具（audio_editor 寫，ui_editor、model_viewer 讀）…」不準（model_viewer 也寫）；「K 已取消…ImGui 預設 16 位元索引…K 要定 `ImDrawIdx` 怎麼接」由 L-1 處理。
+5. **批次表三列要更新**：「待使用者定：`voxel_map_editor`…」已定（L-7）；「catalog 工具（audio_editor 寫，ui_editor、model_viewer 讀）…」不準（model_viewer 也寫；12-12 D1 起 model_viewer 不寫，見第 7.7 節修訂 1）；「K 已取消…ImGui 預設 16 位元索引…K 要定 `ImDrawIdx` 怎麼接」由 L-1 處理。
    - **主會話的處理**（12-04）：已改（`294218491`）。
 
 ### 13.4 有沒有新增要問使用者的題
