@@ -21,6 +21,7 @@ add_library(gyo_asset_builder_core STATIC
     src/OutputRecord.cpp
     src/Operations.cpp
     src/Registration.cpp
+    src/StrictJson.cpp
 )
 target_include_directories(gyo_asset_builder_core
     PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"

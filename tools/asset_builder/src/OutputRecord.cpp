@@ -1,5 +1,7 @@
 #include "asset_builder/OutputRecord.hpp"
 
+#include "StrictJson.hpp"
+
 #include "engine/asset/AssetId.hpp"
 #include "engine/asset/ContentPath.hpp"
 #include "engine/base/Assert.hpp"
@@ -7,7 +9,6 @@
 #include "engine/json/Writer.hpp"
 
 #include <algorithm>
-#include <initializer_list>
 #include <set>
 #include <utility>
 
@@ -18,56 +19,27 @@ namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 
-Error Invalid(std::string message, std::string where) {
-    return Error::Make(ErrorCode::InvalidManifest, std::move(message), std::string(kOutputRecordName) + ": " + std::move(where));
+using detail::At;
+
+const detail::StrictReader& Reader() {
+    static const detail::StrictReader reader(ErrorCode::InvalidManifest, std::string(kOutputRecordName) + ": ", "the record");
+    return reader;
 }
 
-std::string At(const std::string& where, const std::string_view member) {
-    return where.empty() ? std::string(member) : where + "." + std::string(member);
-}
-
-std::string At(const std::string& where, const std::size_t index) { return where + "[" + std::to_string(index) + "]"; }
-
-// The object with exactly these members.
-Result<Json::ObjectView> ObjectWith(const Json::Value value, const std::string& where,
-                                    const std::initializer_list<std::string_view> members) {
-    const auto object = value.AsObject();
-    if (!object) return Base::Err(Invalid("not an object", where.empty() ? "the record" : where));
-    for (const Json::Member member : *object) {
-        if (std::find(members.begin(), members.end(), member.key) == members.end()) {
-            return Base::Err(Invalid("a member this version does not have", At(where, member.key)));
-        }
-    }
-    for (const std::string_view name : members) {
-        if (!object->Find(name)) return Base::Err(Invalid("missing", At(where, name)));
-    }
-    return *object;
-}
-
-Result<std::string> StringAt(const Json::ObjectView object, const std::string_view name, const std::string& where) {
-    const auto text = object.Find(name)->AsString();
-    if (!text) return Base::Err(Invalid("not a string", At(where, name)));
-    return std::string(*text);
-}
+Error Invalid(std::string message, const std::string& where) { return Reader().Invalid(std::move(message), where); }
 
 Result<std::string> PathAt(const Json::ObjectView object, const std::string_view name, const std::string& where) {
-    auto path = StringAt(object, name, where);
+    auto path = Reader().StringAt(object, name, where);
     if (path && !Asset::IsRelativeContentPath(*path)) {
         return Base::Err(Invalid("not a relative content path", At(where, name) + ": " + *path));
     }
     return path;
 }
 
-Result<Json::ArrayView> ArrayAt(const Json::ObjectView object, const std::string_view name, const std::string& where) {
-    const auto array = object.Find(name)->AsArray();
-    if (!array) return Base::Err(Invalid("not an array", At(where, name)));
-    return *array;
-}
-
 Result<RecordedOutput> ReadOutput(const Json::Value value, const std::string& where) {
-    auto object = ObjectWith(value, where, {"id", "path"});
+    auto object = Reader().ObjectWith(value, where, {"id", "path"});
     if (!object) return Base::Err(std::move(object).error());
-    auto id = StringAt(*object, "id", where);
+    auto id = Reader().StringAt(*object, "id", where);
     if (!id) return Base::Err(std::move(id).error());
     if (!Asset::IsValidAssetId(*id)) return Base::Err(Invalid("not an asset id", At(where, "id") + ": " + *id));
     auto path = PathAt(*object, "path", where);
@@ -76,11 +48,11 @@ Result<RecordedOutput> ReadOutput(const Json::Value value, const std::string& wh
 }
 
 Result<RecordedBuild> ReadBuild(const Json::Value value, const std::string& where) {
-    auto object = ObjectWith(value, where, {"source", "outputs"});
+    auto object = Reader().ObjectWith(value, where, {"source", "outputs"});
     if (!object) return Base::Err(std::move(object).error());
     auto source = PathAt(*object, "source", where);
     if (!source) return Base::Err(std::move(source).error());
-    auto outputs = ArrayAt(*object, "outputs", where);
+    auto outputs = Reader().ArrayAt(*object, "outputs", where);
     if (!outputs) return Base::Err(std::move(outputs).error());
     RecordedBuild build{std::move(source).value(), {}};
     std::size_t index = 0;
@@ -102,14 +74,14 @@ const RecordedBuild* OutputRecord::Find(const std::string_view source) const noe
 Result<OutputRecord> ParseOutputRecord(const std::string_view text) {
     auto document = Json::Parse(text);
     if (!document) return Base::Err(Invalid("not JSON", Base::Describe(document.error())));
-    auto root = ObjectWith(document->Root(), "", {"schema", "version", "builds"});
+    auto root = Reader().ObjectWith(document->Root(), "", {"schema", "version", "builds"});
     if (!root) return Base::Err(std::move(root).error());
-    auto schema = StringAt(*root, "schema", "");
+    auto schema = Reader().StringAt(*root, "schema", "");
     if (!schema) return Base::Err(std::move(schema).error());
     if (*schema != kOutputRecordSchema) return Base::Err(Invalid("not " + std::string(kOutputRecordSchema), "schema: " + *schema));
     const auto version = root->Find("version")->AsUint64();
     if (!version || *version != kOutputRecordVersion) return Base::Err(Invalid("a version this tool does not read", "version"));
-    auto builds = ArrayAt(*root, "builds", "");
+    auto builds = Reader().ArrayAt(*root, "builds", "");
     if (!builds) return Base::Err(std::move(builds).error());
     OutputRecord record;
     std::set<std::string, std::less<>> sources;

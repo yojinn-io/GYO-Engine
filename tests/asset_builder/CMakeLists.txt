@@ -42,6 +42,7 @@ if("object_fps_pvp" IN_LIST GYO_ACTIVE_GAMES)
     target_compile_definitions(gyo_asset_builder_alignment_tests PRIVATE
         GYO_ASSET_BUILDER_MODEL="${GYO_REPOSITORY_ROOT}/tests/common/model/contract/skinned_bar.fbx"
         GYO_ASSET_BUILDER_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+        GYO_ASSET_BUILDER_ITEM_DB="${GYO_REPOSITORY_ROOT}/tests/item_editor/fixtures/shipped/items/items.item_db.json"
         GYO_ASSET_BUILDER_GAME_CONTENT="${GYO_REPOSITORY_ROOT}/assets/object_fps_pvp"
         GYO_ASSET_BUILDER_WORK="${CMAKE_CURRENT_BINARY_DIR}/alignment-work")
     if(MSVC)

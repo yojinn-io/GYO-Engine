@@ -9,6 +9,7 @@
 | 2026-12-16 | 交主會話核對（`eabb9d08a`）。#502（物品編輯器，gyo2 `5c8065478`）與 #515（AB-bake，`f65644b00`）已合併，前置到齊（主會話轉，HANDOFF `v8-arch-gyo2-1216-merge-503-502-515`）。**上段**：清單 `gyo.asset_build` 加 `{id}` 樣板、一份新的資料格式（產生紀錄，Q-IT-1 待使用者定）、刪除 catalog 項目。第 5.4 節（讀 `weapon` 用哪個 Engine 函式）主會話判 `ResolveReferencePath`。對照遊戲原始碼時發現 #502 的檢查表漏了兩條（第 5.3 節「補」：至少一筆、line id 長度）。動工等核准 |
 | 2026-12-16 | **Q-IT-1＝A＋動工前核准**（使用者「照建議，都核准」，主會話轉，HANDOFF `v8-arch-gyo2-1216-approve-521-522`）：AssetBuilder 另寫 `asset_build.outputs.json` 記上次產生的檔。範圍＝這份子宣告（`7f2dbcae7`；上段三項：清單加 `{id}` 樣板不升版、產生紀錄格式、刪 catalog 項目）；估 17.5～23 h，超過 30 h 停；Opus／high。S1 開始 |
 | 2026-12-16 | S1～S5 實作完（`6438da8b7` 起）：本機 AssetBuilder 三個 ctest 過、對齊測試 4／4。和這份宣告不同的四處記在 dev_log「AB-items」節（`color` 的 float 檢查不做、`CheckReport.recordOutdated`、拿掉保留的檔回 `ReplacesKeptFile`、AB-DI3 文字）。待：darwin 突變、本機全量、設計審查、純淨 Code Review、L1、Linux 突變 |
+| 2026-12-16 | 設計審查（blocker 0、should 4、nit 7）與純淨 Code Review（must 0、should 10、nit 12）處理完，逐條記在 dev_log「AB-items：兩份審查的處理」。行為的變化：只改樣板時舊項目先拿掉再登記（同 id 回原 catalog）；轉換讀到的檔是輸出時拒絕（N11，卡片判）；紀錄照 `source` 排序、寫完讀回。DI 的兩條草案（AB-DI6 補充、AB-DI7）交合併前核准 |
 
 ## 1. 先用例子講
 
@@ -57,8 +58,15 @@ AssetBuilder 讀中間文件，照遊戲的規則逐筆檢查（彈藥要有 `st
 | Unity | `AssetImportContext.AddObjectToAsset`：一個來源多個子物件，以識別字區分 | `Library/`（本機快取，不進版本控制）；`.meta` 只記來源的 GUID 與設定 | 重新匯入時沒再加的子物件就消失 | 〔知〕Unity Manual「Scripted Importers」 |
 | Unreal DataTable | 一個資產多列，列名是鍵 | 資產本身 | 匯入時整表換掉 | 〔知〕 |
 | Cargo | — | `Cargo.lock`：工具寫、進版本控制、作者不手改 | — | 〔知〕 |
+| Bevy（設計審查 N7 補，12-16） | processor 一個來源一個處理後的檔，子資產以 label 放在同一個檔裡 | 每個資產一份 `.meta` 的 `processed_info`（含依賴的 hash） | 來源刪了，刪產物與 meta，並清掉空的上層資料夾；中途中斷靠交易紀錄復原 | `bevy/crates/bevy_asset/src/meta.rs:94-101`、`processor/mod.rs:676-693`、`:974-1000`、`:1255` 起、`processor/log.rs`（設計審查核對） |
 
 本卡的情況：產物進 repo（P3），所以「產生了什麼」也要進 repo，換台機器、換個人跑 `build` 都要知道。Unity 的 `Library/` 不進版本控制，不合用；Godot 的 `.import`（工具寫、進版本控制、和作者寫的東西分開）最接近。
+
+和 Bevy、Godot 的取捨（設計審查 N7，實作後補）：
+- **不做交易紀錄**：改成「紀錄最後寫、重跑會補齊」。轉換是決定性的，所以重跑一定得到同樣的結果；比 Bevy 簡單。
+- **不刪空資料夾**：git 不追蹤空資料夾，Engine 也沒有刪資料夾的函式。
+- **比 Godot 多一步**：Godot 重新匯入時不刪這次少產生的 `gen_files`（`_reimport_file`，`editor_file_system.cpp` 2806-3020 沒有刪檔），只在來源刪掉時照 `.import` 刪（`:1631-1643`）。這裡每筆一份的輸出變少時也刪，因為產物進 repo，留著會被遊戲讀到。不是照 Godot 抄的。
+- **依賴只擋不排**：Bevy 用依賴的 hash 決定重做（`processor/mod.rs:1133-1138`）。這裡只擋「轉換讀到的檔是某筆的輸出」（dev_log N11，卡片判），不做排序或依賴圖。
 
 ## 5. 設計
 

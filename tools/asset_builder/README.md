@@ -82,9 +82,12 @@ gyo_asset_builder check --content assets/<product> [--source <content path>]
 - `build` writes `asset_build.outputs.json` beside the manifest: what each
   source last made. What a source made and no longer makes (an item taken out
   of the database, or every output of a source the manifest no longer has, when
-  every build is made) is taken out of its catalog and its file removed. Only
-  what the record names is removed; a catalog entry an author changed is
-  refused, not changed. Do not edit the record by hand.
+  every build is made) is taken out of its catalog and its file removed, so a
+  changed id or path template moves the entries and the files. Only what the
+  record names is removed; a catalog entry an author changed is refused, not
+  changed. Do not edit the record by hand.
+- A file a converter reads (a parameter's, an item's weapon) may not be one a
+  build makes or takes out: it would be read as the last run left it.
 - `check` says what `build` would change and writes nothing. Its reply's data
   is `{"up_to_date", "missing", "different", "unregistered", "stale",
   "record_outdated"}`; a catalog entry pointing elsewhere is refused as `build`

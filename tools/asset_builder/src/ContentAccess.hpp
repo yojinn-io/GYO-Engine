@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -27,6 +28,10 @@ namespace asset_builder::detail {
 // (one per line, "<written> is stored as <stored>"); ReadFailed when the OS cannot say. A name that does not exist is
 // not compared. Nothing is corrected.
 [[nodiscard]] Result<void> CheckSpelling(const std::string& root, std::span<const std::string> contentPaths);
+
+// The path from the folder owner is in to path (content paths both, the root's files' folder holding every path), or
+// none when path is not under that folder. The part of a content path below a folder is a content path.
+[[nodiscard]] std::optional<std::string> PathFromFolderOf(const std::string& owner, const std::string& path);
 
 [[nodiscard]] std::string_view AsText(std::span<const std::byte> bytes) noexcept;
 [[nodiscard]] std::span<const std::byte> AsBytes(std::string_view text) noexcept;

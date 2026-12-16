@@ -41,9 +41,18 @@ public:
     // another spelling (CheckSpelling).
     [[nodiscard]] Result<std::span<const std::byte>> Read(const std::string& contentPath);
 
+    // The content path of every file read, each once.
+    [[nodiscard]] std::vector<std::string> Paths() const;
+
 private:
     std::string root_;
     std::map<std::string, std::vector<std::byte>, std::less<>> files_;
+};
+
+// A file a parameter names: its content path and its document, whose root is an object.
+struct ParameterFile final {
+    std::string path;
+    GYO::Engine::Json::Document document;
 };
 
 // What a converter is given for one build of the manifest.
@@ -64,6 +73,11 @@ struct ConvertInput final {
     [[nodiscard]] Result<const GYO::Engine::Asset::CatalogEntry*> Reference(std::string_view reference,
                                                                             std::string_view typeName,
                                                                             const std::string& where) const;
+
+    // The file the parameter `name` names, read and parsed. InvalidManifest when the parameter is not a relative content
+    // path; what FileCache::Read gives when the file cannot be read; InvalidDocument when it is not JSON or its root is
+    // not an object. The parameter is one the converter takes, which the build has (CheckParameters).
+    [[nodiscard]] Result<ParameterFile> Parameter(std::string_view name);
 
     // As above, with the type a Module's loader of U reads.
     template <class U>

@@ -130,12 +130,12 @@
   },
   {
    "id": "tools-ab-manifest-unknown-field-kept",
-   "what": "a member the manifest version does not have is read past",
+   "what": "a member a format's version does not have is read past (the manifest's reader shown)",
    "guards": [
     "asset-builder-declaration AB-1",
     "asset-builder-declaration 4.4"
    ],
-   "file": "tools/asset_builder/src/Manifest.cpp",
+   "file": "tools/asset_builder/src/StrictJson.cpp",
    "find": "            return Base::Err(Invalid(\"a member this version does not have\", At(where, member.key)));",
    "replace": "            continue;",
    "target": "gyo_asset_builder_tests",
@@ -333,8 +333,8 @@
     "asset-builder AB-DI3"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "            plan.outputs.push_back({output.path, std::move(convertedOutput.text)});",
-   "replace": "            static_cast<void>(detail::WriteFileReplacing(Asset::JoinContentRoot(request.contentRoot, output.path), detail::AsBytes(convertedOutput.text)));\n            plan.outputs.push_back({output.path, std::move(convertedOutput.text)});",
+   "find": "            recorded.push_back({output.output.id, output.output.path});",
+   "replace": "            static_cast<void>(detail::WriteFileReplacing(Asset::JoinContentRoot(request.contentRoot, output.output.path), detail::AsBytes(output.text)));\n            recorded.push_back({output.output.id, output.output.path});",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: one build refused writes no other build*",
    "expect": "CHECK\\( Snapshot\\(fixture\\.root\\) == before \\) is NOT correct"
@@ -425,12 +425,12 @@
   },
   {
    "id": "tools-ab-sound-settings-outside",
-   "what": "the sound settings parameter is read wherever it points, outside the content root too",
+   "what": "a converter's parameter (the sound settings shown) is read wherever it points, outside the content root too",
    "guards": [
     "asset-builder-declaration 4.4",
     "asset-builder-declaration 4.7"
    ],
-   "file": "tools/asset_builder/src/converters/ModelEvents.cpp",
+   "file": "tools/asset_builder/src/Converter.cpp",
    "find": "    if (!Asset::IsRelativeContentPath(path)) {",
    "replace": "    if (false) {",
    "target": "gyo_asset_builder_tests",
@@ -702,8 +702,8 @@
     "asset-builder-case-voxel-declaration 3.3"
    ],
    "file": "tools/asset_builder/src/Import.cpp",
-   "find": "    std::string relative = folder.empty() ? path : path.substr(folder.size() + 1);",
-   "replace": "    std::string relative = path;",
+   "find": "        std::string id = MadeId(request_.id, *relative);",
+   "replace": "        std::string id = MadeId(request_.id, reference.path);",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-refs: a voxel map comes with*",
    "expect": "CHECK\\( region\\.id =="
@@ -939,8 +939,8 @@
     "asset-builder-items-declaration 5.3"
    ],
    "file": "tools/asset_builder/src/converters/ItemDb.cpp",
-   "find": "    if (record.description) {\n        if (auto checked = Bounded(\"item.\" + record.id + \".description\"",
-   "replace": "    if (false) {\n        if (auto checked = Bounded(\"item.\" + record.id + \".description\"",
+   "find": "    if (record.description) {\n        if (auto checked = Bounded(LineId(record.id, \"description\")",
+   "replace": "    if (false) {\n        if (auto checked = Bounded(LineId(record.id, \"description\")",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: every value the game does not take*",
    "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
@@ -1008,7 +1008,7 @@
    "replace": "    if (auto bytes = Result<int>(0); !bytes) {",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a weapon reference that names no content file*",
-   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+   "expect": "CHECK\\( error\\.code == ErrorCode::InvalidReference \\) is NOT correct"
   },
   {
    "id": "tools-ab-template-one-side",
@@ -1032,7 +1032,7 @@
     "asset-builder-declaration 4.4"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "                if (auto checked = CheckExpanded(output, where); !checked) return Base::Err(std::move(checked).error());\n",
+   "find": "            if (auto checked = CheckExpanded(output, where); !checked) return Base::Err(std::move(checked).error());\n",
    "replace": "",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a record whose expanded id or path*",
@@ -1046,7 +1046,7 @@
     "asset-builder-declaration 4.4"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "            if (auto took = taken.Take(output.id, output.path, where); !took) return Base::Err(std::move(took).error());\n",
+   "find": "        if (auto took = taken.Take(output.id, output.path, where); !took) return Base::Err(std::move(took).error());\n",
    "replace": "",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a record whose expanded id or path*",
@@ -1060,8 +1060,8 @@
     "asset-builder-declaration 4.8"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "    if (plan->recordText != recordText && (plan->recordText || !plan->record.builds.empty())) {\n        if (auto done",
-   "replace": "    if (false) {\n        if (auto done",
+   "find": "    if (plan->record) {\n        const std::string path = Asset::JoinContentRoot(request.contentRoot, kOutputRecordName);",
+   "replace": "    if (false) {\n        const std::string path = Asset::JoinContentRoot(request.contentRoot, kOutputRecordName);",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a build writes the item table*",
    "expect": "CHECK\\( built->written == "
@@ -1074,8 +1074,8 @@
     "asset-builder-declaration 4.8"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "        if (removing) plan.removed.push_back(stale.path);",
-   "replace": "        if (removing) plan.removed.push_back(stale.path);\n        plan.deregistrations.clear();\n        plan.deletions.clear();",
+   "find": "    plan.removals = std::move(removals).value();",
+   "replace": "    plan.removals.clear();",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a record taken out of the database*",
    "expect": "CHECK_FALSE\\( fs::exists\\(fixture\\.root / \"items/ammo/item\\.json\"\\) \\) is NOT correct"
@@ -1088,8 +1088,8 @@
     "asset-builder-declaration 4.8"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "            if (entry->path != stale.path) {\n                return Base::Err(Mismatch(\"the record and the catalog disagree: the id",
-   "replace": "            if (false) {\n                return Base::Err(Mismatch(\"the record and the catalog disagree: the id",
+   "find": "            } else if (heldAt == nullptr) {\n                return Base::Err(Mismatch(\"the record and the catalog disagree: the id",
+   "replace": "            } else if (false) {\n                return Base::Err(Mismatch(\"the record and the catalog disagree: the id",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a catalog an author changed*",
    "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
@@ -1102,7 +1102,7 @@
     "asset-builder-declaration 4.8"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "            if (auto refused = kept->Refuse(target, own); !refused) return Base::Err(std::move(refused).error());\n",
+   "find": "            if (auto refused = kept.Refuse(target, own); !refused) return Base::Err(std::move(refused).error());\n",
    "replace": "",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a record that names a file the builder keeps*",
@@ -1116,39 +1116,107 @@
     "asset-builder-declaration 4.8"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "        if (now == made.end() && !(everyBuild && manifest.Find(recorded.source) == nullptr)) continue;",
-   "replace": "        if (now == made.end()) continue;",
+   "find": "        const auto now = made.find(recorded.source); // none: the manifest no longer has the source",
+   "replace": "        const auto now = made.find(recorded.source);\n        if (now == made.end()) continue;",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a source the manifest no longer has*",
    "expect": "CHECK\\( checked->stale == "
   },
   {
    "id": "tools-ab-stale-source-other-removed",
-   "what": "--source takes out the outputs of a source the manifest no longer has",
+   "what": "--source no longer holds what the record says a source the manifest no longer has made",
    "guards": [
     "asset-builder-items-declaration 5.6",
     "asset-builder-declaration 4.8"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "        if (now == made.end() && !(everyBuild && manifest.Find(recorded.source) == nullptr)) continue;",
-   "replace": "        if (now == made.end() && manifest.Find(recorded.source) != nullptr) continue;",
+   "find": "        if (InScope(request, recorded.source)) continue;\n        const BuildEntry* build = manifest.Find(recorded.source);",
+   "replace": "        if (InScope(request, recorded.source) || manifest.Find(recorded.source) == nullptr) continue;\n        const BuildEntry* build = manifest.Find(recorded.source);",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a source the manifest no longer has*",
-   "expect": "CHECK\\( one->removed\\.empty\\(\\) \\) is NOT correct"
+   "expect": "CHECK\\( taken\\.error\\(\\)\\.code == ErrorCode::InvalidManifest \\) is NOT correct"
   },
   {
-   "id": "tools-ab-check-stale-unreported",
-   "what": "check is up to date with outputs a build would take out",
+   "id": "tools-ab-stale-out-of-scope",
+   "what": "--source takes out what another build no longer makes",
    "guards": [
     "asset-builder-items-declaration 5.6",
     "asset-builder-declaration 4.8"
    ],
-   "file": "tools/asset_builder/include/asset_builder/Build.hpp",
-   "find": "&& unregistered.empty() && stale.empty() && !recordOutdated;",
-   "replace": "&& unregistered.empty() && !recordOutdated;",
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        if (!InScope(request, recorded.source)) continue;\n        const auto now = made.find(recorded.source);",
+   "replace": "        const auto now = made.find(recorded.source);",
    "target": "gyo_asset_builder_tests",
-   "cases": "AB-items: a record taken out of the database*",
-   "expect": "CHECK_FALSE\\( checked->UpToDate\\(\\) \\) is NOT correct"
+   "cases": "AB-items: --source leaves another build*",
+   "expect": "CHECK\\( one->removed\\.empty\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-stale-entry-in-the-way",
+   "what": "an output is set against the catalog with the entries a build takes out still in it, so a changed template is refused",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        auto registration = Reconcile(made.output, made.type, left, leftIndex);",
+   "replace": "        auto registration = Reconcile(made.output, made.type, plan.content, index);",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a manifest whose per-record id changes*",
+   "expect": "REQUIRE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-moved-id-catalog-lost",
+   "what": "an id taken out at its old path is registered again in the first catalog, not its own",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "                (*registration)->catalog = CatalogOf(plan.content, made.output.id);",
+   "replace": "                static_cast<void>(CatalogOf(plan.content, made.output.id));",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a manifest whose per-record path changes*",
+   "expect": "REQUIRE\\( content\\.catalogs\\[1\\]\\.assets\\.size\\(\\) == 1 \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-record-spelling-first",
+   "what": "check names only the first per-record output stored under another spelling",
+   "guards": [
+    "asset-builder-case-voxel-declaration 3.2"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        if (output.perRecord) recordPaths.push_back(output.output.path);",
+   "replace": "        if (output.perRecord) {\n            const std::array<std::string, 1> one{output.output.path};\n            if (auto spelled = detail::CheckSpelling(request.contentRoot, one); !spelled) return Base::Err(std::move(spelled).error());\n        }",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: check names every per-record output*",
+   "expect": "CHECK\\( checked\\.error\\(\\)\\.detail == "
+  },
+  {
+   "id": "tools-ab-reads-made",
+   "what": "a converter reads a file another build makes, as the last run left it",
+   "guards": [
+    "asset-builder-items-declaration 5.6 (N11)"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        if (id == nullptr && !removed) continue;",
+   "replace": "        continue;",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a file a converter reads that a build makes*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-record-manifest-order",
+   "what": "the record follows the manifest's order, so reordering it or building one source changes it",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "    std::sort(next.builds.begin(), next.builds.end(),\n              [](const RecordedBuild& a, const RecordedBuild& b) { return a.source < b.source; });\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: the record lists the sources by name*",
+   "expect": "CHECK\\( fixture\\.Record\\(\\)\\.builds\\[0\\]\\.source == "
   }
  ]
 }

@@ -6,6 +6,7 @@
 #include "asset_builder/OutputRecord.hpp"
 
 #include "engine/asset/ContentPath.hpp"
+#include "engine/io/path/PathUtils.hpp"
 
 #include <algorithm>
 #include <set>
@@ -19,8 +20,16 @@ namespace {
 
 namespace Asset = GYO::Engine::Asset;
 namespace Base = GYO::Engine::Base;
+namespace IoPath = GYO::Engine::IO::Path;
 
 } // namespace
+
+std::optional<std::string> PathFromFolderOf(const std::string& owner, const std::string& path) {
+    const std::string folder = IoPath::Parent(owner);
+    if (folder.empty()) return path;
+    if (path.size() <= folder.size() + 1 || !path.starts_with(folder) || path[folder.size()] != '/') return std::nullopt;
+    return path.substr(folder.size() + 1);
+}
 
 Result<Asset::Content> ReadContentRoot(const std::string& root) {
     auto content = Asset::ReadContent(root);

@@ -5,6 +5,9 @@
 // game's weapon table and character are comes in as parameters.
 #include "ItemDb.hpp"
 
+#include "ContentAccess.hpp"
+#include "StrictJson.hpp"
+
 #include "engine/asset/ContentPath.hpp"
 #include "engine/asset/TextLoader.hpp"
 #include "engine/json/Writer.hpp"
@@ -13,6 +16,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <set>
 #include <string>
@@ -44,7 +48,7 @@ constexpr std::size_t kGameMaxNameBytes = 128;
 constexpr std::size_t kGameMaxDescriptionBytes = 1024;
 constexpr std::size_t kGameMaxSlotBytes = 32;
 constexpr std::size_t kGameMaxCaliberBytes = 32;
-constexpr std::uint64_t kGameMaxStack = 4'294'967'295ULL;
+constexpr std::uint64_t kGameMaxStack = std::numeric_limits<std::uint32_t>::max();
 
 struct ContainerSlot final {
     std::string name;
@@ -73,7 +77,10 @@ Error Refused(std::string message, std::string where) {
     return Error::Make(ErrorCode::GameRule, std::move(message), std::move(where));
 }
 
-std::string At(const std::string& where, const std::string_view member) { return where + "." + std::string(member); }
+// The line id the game reads an item's text by: item.<id>.<member>.
+std::string LineId(const std::string_view id, const std::string_view member) {
+    return "item." + std::string(id) + "." + std::string(member);
+}
 
 std::string RecordAt(const std::size_t index) { return "items[" + std::to_string(index) + "]"; }
 
@@ -248,11 +255,11 @@ Result<void> Bounded(const std::string_view text, const std::size_t limit, const
 Result<void> CheckGameItem(const Record& record, const std::string& where) {
     if (auto checked = Bounded(record.id, kGameMaxIdBytes, At(where, "id")); !checked) return checked;
     // The game reads the line ids AssetBuilder makes from the id: item.<id>.name, item.<id>.description.
-    if (auto checked = Bounded("item." + record.id + ".name", kGameMaxLineBytes, At(where, "id") + " (the name's line)"); !checked) {
+    if (auto checked = Bounded(LineId(record.id, "name"), kGameMaxLineBytes, At(where, "id") + " (the name's line)"); !checked) {
         return checked;
     }
     if (record.description) {
-        if (auto checked = Bounded("item." + record.id + ".description", kGameMaxLineBytes, At(where, "id") + " (the description's line)");
+        if (auto checked = Bounded(LineId(record.id, "description"), kGameMaxLineBytes, At(where, "id") + " (the description's line)");
             !checked) {
             return checked;
         }
@@ -301,38 +308,6 @@ Result<void> CheckGameItem(const Record& record, const std::string& where) {
     return {};
 }
 
-// The path relative to a folder (a content path, "" for the root), or none when it is not under it. The part of a
-// content path below a folder is a content path, which is a path the game takes in its tables.
-std::optional<std::string> Below(const std::string_view folder, const std::string_view path) {
-    if (folder.empty()) return std::string(path);
-    if (path.size() <= folder.size() + 1 || path.substr(0, folder.size()) != folder || path[folder.size()] != '/') return std::nullopt;
-    return std::string(path.substr(folder.size() + 1));
-}
-
-std::string_view FolderOf(const std::string_view path) {
-    const std::size_t slash = path.rfind('/');
-    return slash == std::string_view::npos ? std::string_view() : path.substr(0, slash);
-}
-
-// A parameter's file parsed, its root an object. InvalidManifest when the parameter is not a content path;
-// InvalidDocument when the file is not JSON or not an object.
-struct ParameterFile final {
-    std::string path;
-    Json::Document document;
-};
-
-Result<ParameterFile> ReadParameter(ConvertInput& input, const std::string_view name) {
-    const std::string& path = *input.build.Parameter(name);
-    const std::string where = "params." + std::string(name) + ": " + path;
-    if (!Asset::IsRelativeContentPath(path)) return Base::Err(Error::Make(ErrorCode::InvalidManifest, "not a relative content path", where));
-    auto bytes = input.files.Read(path);
-    if (!bytes) return Base::Err(std::move(bytes).error());
-    auto document = Json::Parse(AsText(*bytes));
-    if (!document) return Base::Err(Invalid("not JSON", where));
-    if (!document->Root().AsObject()) return Base::Err(Invalid("not an object", where));
-    return ParameterFile{path, std::move(document).value()};
-}
-
 // The weapon table's paths, each relative to its folder: the strings of its "weapons".
 Result<std::vector<std::string>> WeaponPaths(const ParameterFile& table) {
     const std::string where = "params." + std::string(kWeapons) + ": " + table.path;
@@ -376,7 +351,7 @@ Result<std::string> GameWeapon(ConvertInput& input, const std::string& reference
         return Base::Err(Error::Make(ErrorCode::InvalidReference, "no file can be read at this path",
                                      Base::CauseDetail(error, where + ": " + reference)));
     }
-    std::optional<std::string> relative = Below(FolderOf(table.path), *path);
+    std::optional<std::string> relative = PathFromFolderOf(table.path, *path);
     if (!relative) {
         return Base::Err(Refused("the game takes a weapon in the weapon table's folder", where + ": " + *path));
     }
@@ -397,7 +372,7 @@ void Line(Json::Writer& writer, const std::string_view member, const std::string
     writer.Key(member);
     writer.BeginObject();
     writer.Key("line");
-    writer.String("item." + id + "." + std::string(member));
+    writer.String(LineId(id, member));
     writer.Key("text");
     writer.String(text);
     writer.EndObject();
@@ -490,11 +465,11 @@ Result<std::vector<ConvertedOutput>> Convert(ConvertInput& input) {
     }
 
     // Across the files, as the game's world checks them: a weapon its table lists, and every slot kind a place.
-    auto table = ReadParameter(input, kWeapons);
+    auto table = input.Parameter(kWeapons);
     if (!table) return Base::Err(std::move(table).error());
     auto listed = WeaponPaths(*table);
     if (!listed) return Base::Err(std::move(listed).error());
-    auto character = ReadParameter(input, kCharacter);
+    auto character = input.Parameter(kCharacter);
     if (!character) return Base::Err(std::move(character).error());
     auto kinds = CharacterKinds(*character);
     if (!kinds) return Base::Err(std::move(kinds).error());
@@ -523,18 +498,19 @@ Result<std::vector<ConvertedOutput>> Convert(ConvertInput& input) {
     }
 
     // The item files, each where the manifest puts its record, and the table naming them from its own folder.
-    const std::string_view listFolder = FolderOf(input.build.Output(kList.role)->path);
-    const BuildOutput& item = *input.build.Output(kItem.role);
+    const std::string& listPath = input.build.Output(kList.role)->path;
+    const BuildOutput& itemOutput = *input.build.Output(kItem.role);
     std::vector<ConvertedOutput> outputs;
     std::vector<std::string> paths;
     for (std::size_t index = 0; index < records->size(); ++index) {
         const Record& record = (*records)[index];
         const std::string where = RecordAt(index, record);
-        const std::string path = item.Expanded(record.id).path;
-        std::optional<std::string> relative = Below(listFolder, path);
+        // Build holds the expanded output to the manifest's rules before anything is written.
+        const std::string path = itemOutput.Expanded(record.id).path;
+        std::optional<std::string> relative = PathFromFolderOf(listPath, path);
         if (!relative) {
             return Base::Err(Error::Make(ErrorCode::InvalidManifest, "the game takes item files in the item table's folder",
-                                         "outputs." + item.role + " of " + where + ": " + path));
+                                         "outputs." + itemOutput.role + " of " + where + ": " + path));
         }
         paths.push_back(std::move(*relative));
         auto text = ItemText(record, weapons[index], where);

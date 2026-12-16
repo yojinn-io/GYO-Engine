@@ -26,10 +26,14 @@ struct CatalogPlan final {
     GYO::Engine::Asset::Content planned;         // the content as it must read after the edits
 };
 
-// Every request planned against content (PlanRegistration), the entries of the ids in removals taken out (each id one
-// some catalog has, and none a request names), then each catalog that changes written whole in asset's Lines layout; a
-// catalog left as it is has no edit, and its file is not rewritten. The requests may go to more than one catalog.
-// PlanRegistration's errors; InvalidCatalog when asset does not write the planned catalog.
+// The content with the entries of the ids in removals taken out of their catalogs.
+[[nodiscard]] GYO::Engine::Asset::Content WithoutEntries(const GYO::Engine::Asset::Content& content,
+                                                         std::span<const std::string> removals);
+
+// The entries of the ids in removals taken out first (WithoutEntries: a request may then register an id or a path one
+// of them had), every request planned against what is left (PlanRegistration), then each catalog that changes written
+// whole in asset's Lines layout; a catalog left as it is has no edit, and its file is not rewritten. The requests may
+// go to more than one catalog. PlanRegistration's errors; InvalidCatalog when asset does not write the planned catalog.
 [[nodiscard]] Result<CatalogPlan> PlanCatalogEdits(const GYO::Engine::Asset::Content& content,
                                                    std::span<const RegistrationRequest> requests,
                                                    std::span<const std::string> removals = {});

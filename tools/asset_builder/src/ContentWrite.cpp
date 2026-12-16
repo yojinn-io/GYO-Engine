@@ -23,29 +23,34 @@ std::string Join(const std::vector<std::string>& paths) {
 
 } // namespace
 
+Asset::Content WithoutEntries(const Asset::Content& content, const std::span<const std::string> removals) {
+    Asset::Content left = content;
+    for (Asset::Catalog& catalog : left.catalogs) {
+        std::erase_if(catalog.assets, [&](const Asset::CatalogEntry& entry) {
+            return std::find(removals.begin(), removals.end(), entry.id.Text()) != removals.end();
+        });
+    }
+    return left;
+}
+
 Result<CatalogPlan> PlanCatalogEdits(const Asset::Content& content, const std::span<const RegistrationRequest> requests,
                                      const std::span<const std::string> removals) {
     CatalogPlan plan;
-    plan.planned = content;
+    plan.planned = WithoutEntries(content, removals);
+    const Asset::Content left = plan.planned;
     std::map<std::size_t, std::vector<RegistrationRequest>> byCatalog;
     for (const RegistrationRequest& request : requests) {
-        auto planned = PlanRegistration(content, request);
+        auto planned = PlanRegistration(left, request);
         if (!planned) return Base::Err(std::move(planned).error());
         byCatalog[planned->catalog].push_back(request);
         plan.registrations.push_back(std::move(planned).value());
     }
     for (std::size_t catalog = 0; catalog < content.catalogs.size(); ++catalog) {
-        const std::vector<Asset::CatalogEntry>& assets = content.catalogs[catalog].assets;
-        const bool removing = std::any_of(assets.begin(), assets.end(), [&](const Asset::CatalogEntry& entry) {
-            return std::find(removals.begin(), removals.end(), entry.id.Text()) != removals.end();
-        });
-        if (removing) byCatalog.try_emplace(catalog); // a catalog that only loses entries changes too
+        if (left.catalogs[catalog] != content.catalogs[catalog]) byCatalog.try_emplace(catalog); // only loses entries
     }
     for (const auto& [catalog, going] : byCatalog) {
-        Asset::Catalog planned = PlannedCatalog(content.catalogs[catalog], going);
-        std::erase_if(planned.assets, [&](const Asset::CatalogEntry& entry) {
-            return std::find(removals.begin(), removals.end(), entry.id.Text()) != removals.end();
-        });
+        Asset::Catalog planned = PlannedCatalog(left.catalogs[catalog], going);
+        plan.planned.catalogs[catalog] = planned;
         if (planned == content.catalogs[catalog]) continue; // nothing to change: the file is left as it is
         auto text = Asset::WriteCatalog(planned, Asset::CatalogLayout::Lines);
         if (!text) {
@@ -53,7 +58,6 @@ Result<CatalogPlan> PlanCatalogEdits(const Asset::Content& content, const std::s
                                          content.manifest.catalogs[catalog] + ": " + Base::Describe(text.error())));
         }
         plan.edits.push_back({catalog, std::move(text).value()});
-        plan.planned.catalogs[catalog] = std::move(planned);
     }
     return plan;
 }
@@ -103,7 +107,8 @@ Result<std::vector<std::string>> WriteContent(const std::string& root, const Ass
     }
     for (const std::string& contentPath : deletions) {
         auto exists = Exists(Asset::JoinContentRoot(root, contentPath));
-        if (!exists || *exists) return Base::Err(Error::Make(ErrorCode::WriteFailed, "a removed file is still there", contentPath));
+        if (!exists) return Base::Err(std::move(exists).error());
+        if (*exists) return Base::Err(Error::Make(ErrorCode::WriteFailed, "a removed file is still there", contentPath));
     }
     return written;
 }

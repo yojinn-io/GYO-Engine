@@ -39,16 +39,21 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 
 **每筆一份的輸出**（AB-items）：轉換器宣告哪個角色是「每筆紀錄一份」（物品檔）；那個角色的 `id` 與 `path` 都寫 `{id}`，例 `"object_fps_pvp.item.{id}"`、`"items/{id}/item.json"`，每筆紀錄的 `id` 換進去。讀清單時只查形式（兩邊都有或都沒有 `{id}`，換進一個樣本後合 id 與路徑的規則）；`build` 時每個展開的輸出再照同樣的規則查，並和其他所有輸出比不重複，不合回 `InvalidManifest` 並說出是哪筆紀錄。清單版本不升（沒加欄位，只放寬 `id`、`path` 能寫什麼）。
 
-**產生紀錄** `asset_build.outputs.json`（`gyo.asset_build_outputs` v1，Q-IT-1＝A）：放在清單旁邊、不列在 catalog，只有 AssetBuilder 寫。每個 `source` 一筆，記上次 `build` 產生的每個輸出的 `{id, path}`。作者不手改；讀不懂回 `InvalidManifest`。紀錄和作者手寫的清單分開，工具寫的只有工具寫（同 `Cargo.lock`、Godot 的 `.import`）。
+**產生紀錄** `asset_build.outputs.json`（`gyo.asset_build_outputs` v1，Q-IT-1＝A）：放在清單旁邊、不列在 catalog，只有 AssetBuilder 寫。每個 `source` 一筆，照 `source` 排序（清單的順序是作者的，調換清單不改紀錄），記上次 `build` 產生的每個輸出的 `{id, path}`。作者不手改；讀不懂回 `InvalidManifest`。紀錄和作者手寫的清單分開，工具寫的只有工具寫（同 `Cargo.lock`、Godot 的 `.import`）。
 
 ### 2.3 `build` 與 `check`
 
 - 轉換器照（中間文件的 `schema`＋`version`，每個輸出的角色、`format`＋`version`）完全吻合選出；沒有那個組合拒絕（`NoConverter`）。參數全部必填，轉換器不認得的拒絕。
-- 清單的 `{id, path}` 和 catalog 對：兩邊都沒有 → 登記成 `text`（第一個 catalog）；catalog 裡那個 id 就指著那個路徑、型別是 `text` → 不動；id 指著別的路徑、路徑屬別的 id、或型別不是 `text` → 拒絕（`CatalogMismatch`），不改 catalog 配合清單。
+- 清單的 `{id, path}` 和 catalog 對（先拿掉下面「不再產生」的項目再對）：兩邊都沒有 → 登記成 `text`（第一個 catalog；剛在舊路徑拿掉的 id 回到它原本的 catalog）；catalog 裡那個 id 就指著那個路徑、型別是 `text` → 不動；id 指著別的路徑、路徑屬別的 id、或型別不是 `text` → 拒絕（`CatalogMismatch`），不改 catalog 配合清單。
 - 輸出也不可蓋掉 `content.json`、`asset_build.json`、catalog、清單的任何 `source`、或不是這個輸出自己的已登記檔（`ReplacesKeptFile`，比法同 `import`）。
-- **拿掉不再產生的輸出**（AB-items，子宣告第 5.6 節）：紀錄記著、這次不再產生的輸出（這次建了它的 `source`；或全量 `build` 時，清單已經沒有那個 `source`）。catalog 那個 id 仍指著那個路徑 → 拿掉項目、刪檔；catalog 已經沒有那個 id → 只刪檔；id 指著別的路徑、或路徑屬別的 id → `CatalogMismatch`，不動。仍有輸出持有的 id 或路徑不拿掉；會刪到 AssetBuilder 保留的檔（來源、清單、catalog、別的資產的檔）回 `ReplacesKeptFile`。只靠紀錄，不從 id 樣板去猜哪些檔是自己的（總宣告第 4.8 節）。刪檔後留下的空資料夾不刪。
-- **全部先算、再寫**：每一筆都算完、所有檢查過才開始寫；位元組相同的輸出不重寫；寫的順序是輸出、然後 catalog（加、改、拿掉一次寫），再刪檔，每個檔原子替換；寫完讀回，必須等於預期；最後才寫紀錄（有變才寫）。寫入中途的 I/O 失敗回 `WriteFailed`，說出之前已寫與已刪了哪些，紀錄還是舊的；再跑一次 `build` 會補齊。
-- 拼法：`build` 讀 `content.json`、catalog、`asset_build.json` 與轉換器讀的每個檔前、寫每個輸出前比對拼法；`check` 另外比對清單的每個 `source`、每個輸出與 catalog 每個條目的路徑，一次列出全部不合的（`CaseMismatch`，同 `import`）。不分大小寫的磁碟上照字面找得到、別的平台找不到的名字，在這裡先擋下。
+- **拿掉不再產生的輸出**（AB-items，子宣告第 5.6 節）：紀錄記著、這次不再產生的輸出。範圍：`--source` 只管那一筆；全量 `build` 管每一筆，清單已經沒有的 `source` 也在內。範圍外的紀錄照原樣保留，它記的 id 與路徑仍被持有，這次的輸出不能用。
+  - 同一個 id 在同一個路徑仍被產生（換了來源也算）→ 不動。
+  - catalog 那個 id 正指著那個路徑 → 拿掉項目（同一個 id 若改到別的路徑產生，接著在原本的 catalog 重新登記）。id 指著別的路徑、而這次沒有輸出持有那個 id → `CatalogMismatch`（作者改過，不替作者決定）。
+  - 沒有輸出持有那個路徑 → 刪檔；那個路徑在 catalog 屬別的 id → `CatalogMismatch`；會刪到 AssetBuilder 保留的檔（來源、清單、catalog、別的資產的檔）→ `ReplacesKeptFile`。有輸出持有那個路徑 → 不刪，由新的輸出覆寫。
+  - 結果：只改清單的 id 樣板或路徑樣板也能建（舊項目拿掉、新的登記、舊檔刪掉）。只靠紀錄，不從 id 樣板去猜哪些檔是自己的（總宣告第 4.8 節）。刪檔後留下的空資料夾不刪。
+- **轉換讀到的檔不能是輸出**（AB-items 設計審查 S2，dev_log N11）：轉換器讀的檔（參數指的檔、`weapon` 等）若是清單某筆的輸出，或這次要刪的檔 → `InvalidManifest`，說出是哪個檔、屬哪個 id。轉換讀的是上次留下的內容，這樣做要跑兩次才會對，而且不會有任何提示；這裡讓它變成看得見的錯誤，不做 build 之間的排序或依賴圖。
+- **全部先算、再寫**：每一筆都算完、所有檢查過才開始寫；位元組相同的輸出不重寫；寫的順序是輸出、然後 catalog（加、改、拿掉一次寫），再刪檔，每個檔原子替換；寫完讀回，必須等於預期；最後才寫紀錄（有變才寫，寫完也讀回）。寫入中途的 I/O 失敗回 `WriteFailed`，說出之前已寫與已刪了哪些，紀錄還是舊的；再跑一次 `build` 會補齊。
+- 拼法：`build` 讀 `content.json`、catalog、`asset_build.json` 與轉換器讀的每個檔前、寫每個輸出前比對拼法；`check` 另外比對清單的每個 `source`、每個輸出（每筆一份的也全部展開）與 catalog 每個條目的路徑，一次列出全部不合的（`CaseMismatch`，同 `import`）。不分大小寫的磁碟上照字面找得到、別的平台找不到的名字，在這裡先擋下。
 - `check` 照 `build` 算一次但不寫。不一致不是錯誤：回覆的資料是 `{"up_to_date", "missing", "different", "unregistered", "stale", "record_outdated"}`（`stale`：`build` 會拿掉的輸出；`record_outdated`：紀錄不是 `build` 會寫的，例如沒有紀錄），文字是「up to date」或逐行列出；`build` 的回覆多 `removed`（拿掉的輸出路徑）；CLI 看資料，不一致時回 4（同 voxel 的 `verify_map`）。catalog 指錯（id 指別的路徑、型別不是 `text`）和 `build` 一樣是 `CatalogMismatch` 錯誤，不在這三個清單裡（宣告第 4.5 節寫「缺或指錯」，見 dev_log 卡片判）。遊戲、建置、CI 都不跑 `check`。
 - 結束碼：0 成功（`check`：一致）、2 用法錯、3 讀寫失敗或建置目錄沒有那個產品的內容（`NotConfigured`）、4 拒絕（`check`：有不一致）、5 `bake` 失敗（`BakeFailed`）。
 
@@ -86,6 +91,8 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 - **AB-DI4** 中間文件的格式歸各工具；AssetBuilder 只讀，自己解析。
 - **AB-DI5** 一個檔換位元組、和平台有關的轉換不在 AssetBuilder（歸組裝的處理器，AS-14）；AssetBuilder 最多驅動組裝（AB-bake），不另做一套。
 - **AB-DI6** 清單與 catalog 對同一個輸出說法不同時拒絕，不改 catalog 去配合清單（AS-12：catalog 是 id↔path 的契約）。
+- **AB-DI6 的補充（草案，AB-items；合併前核准時由使用者定）**：產生紀錄證明是 AssetBuilder 登記、這次不再產生的項目（id 仍指著紀錄記的路徑），先拿掉再和清單對；作者改過的項目照 AB-DI6 拒絕。
+- **AB-DI7（草案，AB-items 設計審查 S3；合併前核准時由使用者定）**：AssetBuilder 只刪產生紀錄記著、這次不再產生的產物；紀錄只由 AssetBuilder 寫，和作者寫的清單分開；不從 id 或路徑的樣子推斷哪些檔是自己的。
 
 守衛：`gyo_asset_builder_tests`（`AB-1`～`AB-6`、`AB-DI3` 的案例，`C2`～`E4` 等登記案例）、`gyo_asset_builder.cli`、`gyo_asset_builder.alignment`（選了 `object_fps_pvp` 時）；突變 `tests/asset_builder/mutations.json`。
 

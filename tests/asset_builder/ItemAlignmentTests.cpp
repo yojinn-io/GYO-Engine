@@ -2,8 +2,8 @@
 // the item editor's rewrite of the shipped items made into the item table and item files the game reads as the shipped
 // ones, and every value of an item file AssetBuilder refuses, the game's readers refuse as well. Built only with
 // object_fps_pvp (tests/asset_builder/CMakeLists.txt).
-// fixtures/items.item_db.json is the item editor's fixture tests/item_editor/fixtures/shipped/items/items.item_db.json
-// (PR #502, the five shipped items written as an item database), copied.
+// The database is the item editor's own fixture (PR #502, the five shipped items written as an item database), read
+// where the item editor's tests keep it: what the item editor writes is what AssetBuilder is held to read.
 #include "TestSupport.hpp"
 
 #include "asset_builder/Build.hpp"
@@ -26,7 +26,7 @@ namespace Game = object_fps_pvp::sim;
 namespace fs = std::filesystem;
 
 const fs::path kShipped = fs::path(GYO_ASSET_BUILDER_GAME_CONTENT);
-const fs::path kDatabase = fs::path(GYO_ASSET_BUILDER_FIXTURES) / "items.item_db.json";
+const fs::path kDatabase = fs::path(GYO_ASSET_BUILDER_ITEM_DB);
 
 constexpr std::string_view kManifest = R"({
   "schema": "gyo.asset_build",

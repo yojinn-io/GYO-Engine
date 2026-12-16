@@ -151,6 +151,25 @@ const std::vector<RecordedOutput> kRecorded{{"game.items", "items/items.json"},
                                             {"game.item.ammo", "items/ammo/item.json"},
                                             {"game.item.bag", "items/bag/item.json"}};
 
+constexpr std::string_view kSpareDocument =
+    R"({ "schema": "gyo.item_db", "version": 1, "items": [{ "id": "kit", "name": "Kit", "slots": ["backpack"], "ground_size": [1, 1, 1] }] })";
+
+constexpr std::string_view kSpareBuild = R"(
+    {
+      "source": "spare/spare.item_db.json",
+      "outputs": {
+        "list": { "id": "game.spare", "path": "spare/items.json", "format": "object_fps_pvp.items", "version": 1 },
+        "item": { "id": "game.spare.{id}", "path": "spare/{id}/item.json", "format": "object_fps_pvp.item", "version": 4 }
+      },
+      "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
+    })";
+
+// A second build after the fixture's, its database one kit.
+void AddSpare(const Fixture& fixture) {
+    WriteText(fixture.root / "spare/spare.item_db.json", std::string(kSpareDocument));
+    fixture.Edit("asset_build.json", "\n  ]\n}", "," + std::string(kSpareBuild) + "\n  ]\n}");
+}
+
 } // namespace
 
 TEST_CASE("AB-items: a build writes the item table and one item file per record, and records what it made") {
@@ -393,29 +412,16 @@ TEST_CASE("AB-items: a record that names a file the builder keeps does not have 
     const Fixture fixture("remove-kept");
     REQUIRE(Build(fixture.Request()).has_value());
     OutputRecord record = fixture.Record();
-    record.builds[0].outputs.push_back({"game.item.old", "characters/player/character.json"});
-    WriteText(fixture.root / std::string(kOutputRecordName), OutputRecordText(record));
-    CHECK(Refusal(fixture).code == ErrorCode::CatalogMismatch);
-    record.builds[0].outputs.back() = {"game.item.old", std::string(kDocumentPath)};
+    // Files no catalog lists: the catalog has nothing to say about them, only the builder keeps them.
+    SUBCASE("content.json") { record.builds[0].outputs.push_back({"game.item.old", "content.json"}); }
+    SUBCASE("a source") { record.builds[0].outputs.push_back({"game.item.old", std::string(kDocumentPath)}); }
     WriteText(fixture.root / std::string(kOutputRecordName), OutputRecordText(record));
     CHECK(Refusal(fixture).code == ErrorCode::ReplacesKeptFile);
 }
 
 TEST_CASE("AB-items: a source the manifest no longer has loses its outputs when every build is made, not with --source") {
     const Fixture fixture("remove-source");
-    WriteText(fixture.root / "spare/spare.item_db.json",
-              R"({ "schema": "gyo.item_db", "version": 1, "items": [{ "id": "kit", "name": "Kit", "slots": ["backpack"], "ground_size": [1, 1, 1] }] })");
-    fixture.Edit("asset_build.json", "\n  ]\n}", R"(,
-    {
-      "source": "spare/spare.item_db.json",
-      "outputs": {
-        "list": { "id": "game.spare", "path": "spare/items.json", "format": "object_fps_pvp.items", "version": 1 },
-        "item": { "id": "game.spare.{id}", "path": "spare/{id}/item.json", "format": "object_fps_pvp.item", "version": 4 }
-      },
-      "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
-    }
-  ]
-})");
+    AddSpare(fixture);
     REQUIRE(Build(fixture.Request()).has_value());
     REQUIRE(fs::exists(fixture.root / "spare/kit/item.json"));
     WriteText(fixture.root / "asset_build.json", std::string(kManifest));
@@ -426,6 +432,13 @@ TEST_CASE("AB-items: a source the manifest no longer has loses its outputs when 
     CHECK(fs::exists(fixture.root / "spare/kit/item.json"));
     REQUIRE(fixture.Record().builds.size() == 2);
     CHECK(fixture.Record().builds[1].source == "spare/spare.item_db.json");
+    // What the record holds for it is still taken: no output of the build made may have it.
+    fixture.Edit("asset_build.json", "\"game.items\"", "\"game.spare\"");
+    const auto taken = Build(fixture.Request(std::string(kDocumentPath)));
+    REQUIRE_FALSE(taken.has_value());
+    CHECK(taken.error().code == ErrorCode::InvalidManifest);
+    CHECK(taken.error().detail == "items/items.item_db.json: outputs.list: game.spare");
+    fixture.Edit("asset_build.json", "\"game.spare\"", "\"game.items\"");
 
     const auto checked = Check(fixture.Request());
     REQUIRE(checked.has_value());
@@ -456,4 +469,108 @@ TEST_CASE("AB-items: check names a missing output record") {
     CHECK(checked->recordOutdated);
     CHECK(checked->stale.empty());
     CHECK_FALSE(checked->UpToDate());
+}
+
+TEST_CASE("AB-items: a manifest whose per-record id changes registers the files under the new ids, and nothing else") {
+    const Fixture fixture("rename-id");
+    REQUIRE(Build(fixture.Request()).has_value());
+    fixture.Edit("asset_build.json", "\"game.item.{id}\"", "\"game.thing.{id}\"");
+    const auto built = Build(fixture.Request());
+    REQUIRE(built.has_value());
+    CHECK(built->removed == std::vector<std::string>{"items/gun/item.json", "items/ammo/item.json", "items/bag/item.json"});
+    CHECK(built->registered == std::vector<std::string>{"game.thing.gun", "game.thing.ammo", "game.thing.bag"});
+    CHECK(Ids(fixture.Content()) == "game.character game.items game.thing.gun game.thing.ammo game.thing.bag ");
+    CHECK(ReadText(fixture.root / "items/gun/item.json") == kExpectedGun);
+    REQUIRE(Check(fixture.Request()).has_value());
+    CHECK(Check(fixture.Request())->UpToDate());
+}
+
+TEST_CASE("AB-items: a manifest whose per-record path changes moves the files, each id staying in its catalog") {
+    const Fixture fixture("rename-path");
+    // The item entries in a second catalog, as an author may keep them: they stay there.
+    WriteContent(fixture.root, {{"asset_catalog.json", std::string(kCatalog)},
+                                {"item_catalog.json", R"({ "version": 1, "assets": [{"id": "game.item.gun", "type": "text", "path": "items/gun/item.json"}] })"}});
+    WriteText(fixture.root / "items/gun/item.json", std::string(kExpectedGun));
+    REQUIRE(Build(fixture.Request()).has_value());
+    fixture.Edit("asset_build.json", "\"items/{id}/item.json\"", "\"items/{id}.json\"");
+    const auto built = Build(fixture.Request());
+    REQUIRE(built.has_value());
+    CHECK(built->removed == std::vector<std::string>{"items/gun/item.json", "items/ammo/item.json", "items/bag/item.json"});
+    CHECK_FALSE(fs::exists(fixture.root / "items/gun/item.json"));
+    CHECK(ReadText(fixture.root / "items/gun.json") == kExpectedGun);
+    const Asset::Content content = fixture.Content();
+    REQUIRE(content.catalogs.size() == 2);
+    REQUIRE(content.catalogs[1].assets.size() == 1);
+    CHECK(content.catalogs[1].assets[0].id.Text() == "game.item.gun");
+    CHECK(content.catalogs[1].assets[0].path == "items/gun.json");
+    CHECK(Entry(content, "game.item.ammo")->path == "items/ammo.json");
+    REQUIRE(Check(fixture.Request()).has_value());
+    CHECK(Check(fixture.Request())->UpToDate());
+}
+
+TEST_CASE("AB-items: check names every per-record output stored under another spelling at once") {
+    const Fixture fixture("case-records");
+    WriteText(fixture.root / "items/gun/Item.json", "{}\n");
+    WriteText(fixture.root / "items/ammo/Item.json", "{}\n");
+    if (IgnoresCase(fixture.root)) {
+        const auto checked = Check(fixture.Request());
+        REQUIRE_FALSE(checked.has_value());
+        CHECK(checked.error().code == ErrorCode::CaseMismatch);
+        CHECK(checked.error().detail == "items/gun/item.json is stored as items/gun/Item.json\n"
+                                        "items/ammo/item.json is stored as items/ammo/Item.json");
+    } else {
+        CHECK(Build(fixture.Request()).has_value()); // files of other names: the outputs are written anew
+    }
+}
+
+TEST_CASE("AB-items: a file a converter reads that a build makes is refused: it would be read as the last run left it") {
+    const Fixture fixture("reads-made");
+    WriteText(fixture.root / "spare/spare.item_db.json", std::string(kSpareDocument));
+    fixture.Edit("asset_build.json", "\n  ]\n}", R"(,
+    {
+      "source": "spare/spare.item_db.json",
+      "outputs": {
+        "list": { "id": "game.weapons", "path": "weapons/weapons.json", "format": "object_fps_pvp.items", "version": 1 },
+        "item": { "id": "game.spare.{id}", "path": "weapons/{id}/item.json", "format": "object_fps_pvp.item", "version": 4 }
+      },
+      "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
+    }
+  ]
+})");
+    const Error error = Refusal(fixture);
+    CHECK(error.code == ErrorCode::InvalidManifest);
+    CHECK(error.detail == "weapons/weapons.json is game.weapons");
+}
+
+TEST_CASE("AB-items: the record lists the sources by name: the manifest's order is the author's and changes nothing") {
+    const Fixture fixture("record-order");
+    AddSpare(fixture);
+    REQUIRE(Build(fixture.Request()).has_value());
+    // The spare build first in the manifest, and the other built alone, which keeps the spare one as recorded.
+    fixture.Edit("asset_build.json", "," + std::string(kSpareBuild), "");
+    fixture.Edit("asset_build.json", "\"builds\": [", "\"builds\": [" + std::string(kSpareBuild) + ",");
+    REQUIRE(Build(fixture.Request(std::string(kDocumentPath))).has_value());
+    REQUIRE(fixture.Record().builds.size() == 2);
+    CHECK(fixture.Record().builds[0].source == "items/items.item_db.json");
+    const auto checked = Check(fixture.Request());
+    REQUIRE(checked.has_value());
+    CHECK(checked->UpToDate());
+}
+
+TEST_CASE("AB-items: --source leaves another build's outputs as they are, its output made once moved too") {
+    const Fixture fixture("scope");
+    AddSpare(fixture);
+    REQUIRE(Build(fixture.Request()).has_value());
+    fixture.Edit("asset_build.json", "\"spare/items.json\"", "\"spare/list.json\"");
+    const auto one = Build(fixture.Request(std::string(kDocumentPath)));
+    REQUIRE(one.has_value());
+    CHECK(one->removed.empty());
+    CHECK(fs::exists(fixture.root / "spare/items.json"));
+    CHECK(Entry(fixture.Content(), "game.spare")->path == "spare/items.json");
+
+    const auto every = Build(fixture.Request());
+    REQUIRE(every.has_value());
+    CHECK(every->removed == std::vector<std::string>{"spare/items.json"});
+    CHECK_FALSE(fs::exists(fixture.root / "spare/items.json"));
+    CHECK(Entry(fixture.Content(), "game.spare")->path == "spare/list.json");
 }
