@@ -1,0 +1,127 @@
+{
+  "schema": "gyo.item_db",
+  "version": 1,
+  "items": [
+    {
+      "id": "nailer_v2",
+      "name": "ネイラー",
+      "slots": [
+        "primary",
+        "pack"
+      ],
+      "weapon": "../weapons/nailer_v2/weapon.json",
+      "ground_size": [
+        0.5,
+        0.12,
+        0.2
+      ],
+      "color": [
+        0.35,
+        0.35,
+        0.4
+      ]
+    },
+    {
+      "id": "nail_ammo",
+      "name": "釘",
+      "slots": [
+        "pocket",
+        "pack"
+      ],
+      "stack": 60,
+      "caliber": "nail",
+      "ground_size": [
+        0.2,
+        0.12,
+        0.15
+      ],
+      "color": [
+        0.75,
+        0.6,
+        0.2
+      ]
+    },
+    {
+      "id": "patchwood_ak",
+      "name": "パッチウッド AK",
+      "slots": [
+        "secondary",
+        "pack"
+      ],
+      "weapon": "../weapons/patchwood_ak/weapon.json",
+      "ground_size": [
+        0.9,
+        0.12,
+        0.25
+      ],
+      "color": [
+        0.45,
+        0.3,
+        0.2
+      ]
+    },
+    {
+      "id": "rifle_ammo",
+      "name": "ライフル弾",
+      "slots": [
+        "pocket",
+        "pack"
+      ],
+      "stack": 60,
+      "caliber": "rifle",
+      "ground_size": [
+        0.2,
+        0.12,
+        0.15
+      ],
+      "color": [
+        0.4,
+        0.55,
+        0.25
+      ]
+    },
+    {
+      "id": "pack_basic",
+      "name": "バックパック",
+      "slots": [
+        "backpack"
+      ],
+      "container": [
+        {
+          "name": "pack_1",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_2",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_3",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_4",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_5",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_6",
+          "kind": "pack"
+        }
+      ],
+      "ground_size": [
+        0.4,
+        0.5,
+        0.25
+      ],
+      "color": [
+        0.3,
+        0.35,
+        0.25
+      ]
+    }
+  ]
+}
