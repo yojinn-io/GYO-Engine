@@ -136,9 +136,9 @@ void ItemTree::SetCount(const K::EntityId item, const std::uint32_t count) { At(
 
 std::vector<HeldEntry> ItemTree::Take(const K::EntityId item) {
     std::vector<K::EntityId> gone{item};
+    // One by one: GCC 14 takes a range insert into the vector being walked for an overflow (-Wstringop-overflow).
     for (std::size_t i = 0; i < gone.size(); ++i) {
-        const std::vector<K::EntityId>& inside = ChildrenOf(gone[i]);
-        gone.insert(gone.end(), inside.begin(), inside.end());
+        for (const K::EntityId child : ChildrenOf(gone[i])) gone.push_back(child);
     }
     std::vector<HeldEntry> taken;
     for (const K::EntityId id : gone) taken.push_back(*Find(id));

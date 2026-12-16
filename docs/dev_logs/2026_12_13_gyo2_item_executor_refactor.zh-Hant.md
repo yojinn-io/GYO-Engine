@@ -221,3 +221,9 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡「物品套用 executor �
   - 中途主會話要求暫停本機（使用者要用機器）：以 SIGINT 停執行器，finally 還原了當時的突變檔（`ItemTree.cpp`），確認工作樹只剩 B6 的改動。恢復後只跑剩下的 13 條，加上下面那條重跑。限 `CMAKE_BUILD_PARALLEL_LEVEL=4`。
   - 第一輪 `pvp-i4s-taken-not-stopped`（`stays` 不看 `takenOff`）**存活**。原因：撿起又丟到**別處**時，Commit 拿掉地上衍生元件，這一步 `WithinReach` 找不到 Collider，回 false，搜尋本來就停。這是附帶效果，不是「被撿起」這個規則在起作用。`takenOff` 只有在丟回的 `OnGround` 和原本**完全相同**時才是唯一的判據（Commit 比對相等，什麼都不動，Collider 還在）。
   - 補測試「a pack picked up and dropped back where it lay in the same step: every search of it stops」：撿的人站在背包正後方丟下距離處、yaw 0（和 `Lay` 相同），丟下落在原處；`REQUIRE` 丟下後的 `OnGround` 與原本相等，確定走的是這條路。重跑後 killed。兩個同一步撿起又丟下的測試共用 `TakeAndDropInOneStep`。
+- L1（`8e1e9271e`，run 49780089052，手動 dispatch）：
+  - windows-x64 通過。
+  - linux-x64 的測試全部通過（331、12、30、283），但警告基準擋下一條新的 GCC 14 `-Wstringop-overflow`：`ItemTree::Take` 的 `gone.insert(gone.end(), inside.begin(), inside.end())`（`ItemTree.cpp:141`，`std::copy` 的 `memmove`「寫進大小 0 的區域」）。
+  - `Take` 本身 B6 沒改。B6 把 `At` 移到 cpp 並加 assert，這個 TU 的 inline 變了，警告才浮出來。對同一個 vector 邊走邊 range insert，前面先 `ChildrenOf` 取的參照指向 `children_`、不是 `gone`，沒有別名問題；判為 GCC 的誤報。
+  - 改成逐個 `push_back`（語意相同）。沒有突變落在這一行，Linux 完整重跑（`8e1e9271e`）的結果不受影響。本機沒有 GCC 14，無法重現，交下一次 L1 確認。
+  - macos-arm64 沒分配到 runner（沒有 step、沒有 runner 名），排隊 15 分鐘後 cancelled。
