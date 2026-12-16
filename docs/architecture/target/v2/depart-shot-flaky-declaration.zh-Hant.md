@@ -72,3 +72,34 @@
 - **改判定**：沒有。`ClockTests.cpp` 第一案「等到第一次 jump」迴圈的上限 20→40 是等待上限、不是判定（判定的 7 項不變）；原因是 B 讓第一次同步多等 3 個 RTT 樣本（實測第 24 幀）。停止條件 2（3 個以上既有判定要改）沒有觸發。
 - **設計審查**（Opus／high，`build/evidence/v8-arch-gyo2-depart-shot-flaky/design-review.md`）：設計合理、沒有 blocker。本批採用：具名判斷（原列記後續，改動小，本批做）、world-time 文件補讀者與 stage 先後、`Replication.hpp` 的 lightyear 措辭（`PredictionWindowWait` 保留 synced）與 `remoteTick` 的註解。記後續與交使用者定的，見合併前核准頁。
 - **純淨 Code Review**（Opus／high；Fable 暫停中，`pure-code-review.md`）6 項：1（讀別的 Module 的交接欄位、stage 依賴）→ 具名判斷＋文件寫明 stage 先後（作者把固定步移到 Last 之後是 stage 契約，不加守衛）；2（handshake 分支沒清 `haveOffset`）→ 兩個「沒有估計」的分支合成一個重置；3（`FixedTime` 讀三次）→ 讀一次；4（飽和計數過度）→ 不改（計數做為機制、門檻由設定決定，飽和只有一行）；5（`std::optional<bool>` 三態參數）→ 改 `enum class ClientSteps`；6（client 案的前提沒有斷言）→ 迴圈後 `REQUIRE` 前提（Sim World 還在生成、RTT 已量到 ≥16 tick），和走哪條路徑無關；`Setup` 的位置參數是既有 helper，不在本批改。
+
+## 7. 補記（2026-12-16）：L1 回歸與方向 1
+
+- **經過**：L1 run 49133470513（`9a99a261d`）三平台 19 案失敗，碰到第 5 節停止條件 2，停下回報。使用者選方向 1（HANDOFF `v8-arch-gyo2-1216-517-direction-1`，「照建議，選 1」）：B 照做，寫死的等待假設改掉並附五點檢證；A 先查根因（時間盒 4 h），要改時間同步的行為或契約就停。
+- **A 的根因**（dev_log 2026-12-16 節）：在測試的前提，不在 A。Client 在看到自機之前送出預設視角 0 的控制，舊時序下它會先到 Match，把重生點的 yaw（safehouse 是 π/2）蓋成 0；測試寫死「多人視角從 +Z 開始」。A 讓 Client 先看到自機、面向重生點（符合 `ReadControls`「新生命面向重生點」），依賴 +Z 的案就失敗。2026-12-08 目標案已為同一競態加了 `TurnTo`（`6925ed490`）。時間同步的行為與契約不改。
+- **新估時與停止線**：原估 6 h，到 L1 回歸前約用了 6 h。追加：A 根因 1.5 h（時間盒 4 h 內）、測試修正 1 h、ctest／突變（pvp 73＋net 10＋world_time 9 條）與 L1 約 3～4 h（多半是機器時間）。合計約 12 h。停止線：(1) 修正後 L1 三平台仍有本 PR 造成的失敗 → 停下回報；(2) 突變有本批改動的測試造成的存活 → 停下回報；(3) 追加部分超過 8 h → 停下回報。
+
+### 改判定的檢證（五點）
+
+下表兩類沒改判定（`CHECK`／`REQUIRE` 的條件與訊息），改的是前提（放置前先轉視角）和等待（從哪裡開始數幀），照規則仍逐點寫。改了判定的只有 net 的一案，見下一小節。
+
+| | `GateSession::Deploy`（world 8 案）、fists 的揮拳（client 1 案） | 放置前 `TurnTo` +Z（client 27 案：safehouse 系列、門、地上物品、背包、overhead） |
+|---|---|---|
+| 守的性質 | 按鍵到 Match 之後：計數、離場、腿結束、冷卻（不變） | 站在指定位置看向指定方向時：提示、焦點、名字與血條的顯示（不變） |
+| 放寬的面 | 不再要求「按下後第 4 幀以內 Match 就吃到」。這原本只是 clock 領先量（舊估計偏低時是 4，B 之後穩定是 6）的副產品，不是測試要守的性質 | 不再在「重生點給的那一側」（pvp_arena 的 ±Z）跑，一律 +Z。±Z 是為了遷就初始視角，不是要測的性質 |
+| 收緊的面 | 新增 `REQUIRE`：60 幀內 Match 跨過按鍵的 tick | 新增 `REQUIRE`：Sim 與 Match 的 yaw 都到 +Z |
+| 放寬的性質由誰守 | 輸入準時到 Match：`[pvp-interact-key-sent]`、`[pvp-interact-after-walls]`，以及 net 的 `clock:*`（領先量、handshake） | 「新生命面向重生點」目前只有 `Controls::Face` 的單元層級，沒有 client 案守「加入時面向重生點」。這不是本批放寬造成的（舊測試反而依賴它被違反），記後續 |
+| 根據與證據 | `l1-regression/README.zh-Hant.md`（按 E 時領先 6 對 4，兩者都在 deadband 內） | `order-A.txt`、`order-noA.txt`（轉向與 Face 的先後）、`yaw0-A.txt`（重生點改 0 時 11/12 通過） |
+
+### 改判定的檢證：`clock: when the latency grows the speed goes up…`（net，突變 `nt-clock-speed-reversed` 找到）
+
+- **經過**：D184 突變 net 10 條中 `nt-clock-speed-reversed`（落後時減速、超前時加速）是 `wrong_failure`：案仍失敗，但抓到它的是旁邊的 scale、jumps、error，不是 expect 指定的「落後要加速」。merge-base（`95a3d1daa`）的 net 程式上跑同一個突變 3 次，每次都由 expect 那條抓到（fastest=1，決定性）；本 PR 的 A／B 改了這案的時鐘軌跡：突變下先減速、snap、跑到超前後又被反向「加速」到 1.05，所以「600 幀內最快速度 > 1」守不住方向。不是本批改動的測試造成的（停止線 (2) 不適用），是判定本身不準，歸「契約要補」。
+- **改法**：判定從「600 幀內最快速度 > 1」改成「延遲變大後第一次變速是加速」（`speedChanges` 第一次增加時的 `scale` > 1）。訊息與突變目錄不改。
+
+| | 內容 |
+|---|---|
+| 守的性質 | net-module-declaration D-9：落後於目標的 Client 加速追上（方向） |
+| 放寬的面 | 不再接受「之後某一刻到過 1.05」：先減速、後來才加速的時鐘原本會過，現在不過。沒有放寬的面 |
+| 收緊的面 | 方向只看第一次變速，反向的時鐘不能靠之後的超前補過 |
+| 放寬的性質由誰守 | 無放寬。追上後回到 1、不 jump、誤差 ≤2 的三條 CHECK 不變 |
+| 根據與證據 | 實際程式：第一次變速 1.05，`clock:*` 5/5；突變：改後由 expect 抓到（dev_log 2026-12-16 節；`build/evidence/…/l1-regression/base-speed-reversed.txt`） |

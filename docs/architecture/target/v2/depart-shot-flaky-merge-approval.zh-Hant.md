@@ -1,8 +1,8 @@
 # 合併前核准頁：離場過場偶發（`v8-arch-gyo2-depart-shot-flaky`）
 
-更新：2026-12-14（新頁）。
+更新：2026-12-16（L1 回歸與方向 1；2026-12-14 新頁）。
 
-**狀態：驗證未完（ctest 與 D184 突變等電腦醒來再跑，L1 已 dispatch）；完成後交使用者核准。合併要使用者另外說「合併」。**
+**狀態：驗證未完（L1 回歸已修；本機 pvp 全組、ctest、D184 突變已跑；L1 三平台與 Linux 完整重跑待跑）；完成後交使用者核准。合併要使用者另外說「合併」。**
 
 - PR：[yojinn-io/GYO-Engine#517](https://github.com/yojinn-io/GYO-Engine/pull/517)
 - 宣告：[depart-shot-flaky-declaration.zh-Hant.md](depart-shot-flaky-declaration.zh-Hant.md)（2026-12-13 核准 A＋B；第 6 節是實作紀錄）。
@@ -15,7 +15,9 @@
 - 根因是 Engine net 的 clock sync，不是測試：(R1) Sim World 生成中不走 step，`SyncClock` 照樣同步；生成結束時落後約 5 tick（小於 snap 10），用 5 % 慢慢追。這段期間按鍵晚到 Match、被丟。(R2) 第一次同步時還沒有 RTT 樣本。
 - 修法：(A) 這一幀的固定步沒跑（`WorldTime::FixedStepSkipped`）時離開同步、不動 Tick，下一個有走的幀 jump；(B) 照 lightyear，3 個 RTT 樣本之前不同步。
 - 加壓重現：修前 41/120 失敗 → 修後 0/120（另不加壓 0/100、新 client 案加壓 0/36）。數字與證據位置見 dev_log。
-- 既有測試的判定一個也沒改（`ClockTests.cpp` 第一案只放寬等待上限 20→40）。
+- 既有測試的判定：第一版只放寬 `ClockTests.cpp` 第一案的等待上限 20→40；2026-12-16 突變找到一處判定不準，改了一案（下一條的 (3)）。
+- **2026-12-16 L1 回歸**（run 49133470513，19 案）：A、B 都不改。失敗的是測試的前提與等待：(1) 多數案寫死「多人視角從 +Z 開始」，那是舊時序下 Client 的預設視角搶先蓋掉重生點 yaw 的結果，A 之後 Client 正確面向重生點（π/2），這些案改成先 `TurnTo` +Z 再放位置（2026-12-08 目標案已用同一做法）；(2) world 的 `Deploy(…, 4)` 與 fists 的「4 幀內到 Match」綁在 clock 領先量上，改成等 Match 跨過按鍵的 tick 再數。(1)(2) 判定不改。(3) 突變 `nt-clock-speed-reversed` 在 A／B 之後由旁邊的 CHECK 碰巧抓到，不是由「落後要加速」那條抓到：判定從「600 幀內最快 > 1」改成「延遲變大後第一次變速是加速」，比原本嚴、沒有放寬面。五點檢證在宣告第 7 節，經過在 dev_log 2026-12-16 節。
+- **本機驗證（2026-12-16，Mac）**：pvp 全組 client 216/216、world 325/325；ctest 49 案中 48 通過，`object_fps_pvp.world` 在 load 約 65 下超過 ctest 120 s 上限（直接跑通過，CPU 57 s，改到的案合計 0.9 s）。D184 突變：world_time 9/9、net 10/10、pvp 73/73（其中 `pvp-character-not-shown` 的 cases 是 `client:*`，執行器的基準 300 s 一定逾時，另以 2400 s 單條跑、比對 expect，見第 4 節）。
 
 ## 2. 和宣告不同的一處
 
@@ -39,3 +41,5 @@ A 的訊號從 `TimeDiscarded(NotDriven)` 改成 `FixedTime::pending`（經 worl
 | pause 時 `pending` 是 0、算有走；暫停中誤差超過 10 會 jump（lightyear 一樣）。寫進 net 宣告 D-9 | 第一個要在 net Client 上 pause 的產品 |
 | client 新案的等待條件 `behind()`（`lastError` 8～9.5）是修前的失敗路徑；修後多半走 150 幀上限。前提已用 `REQUIRE` 寫成和路徑無關（生成中＋RTT 已量到），等待可以再簡化 | 下一次動這一案 |
 | 批次表〈後續小事〉「L1 linux-x64 偶發：`[pvp-depart-shot-plays]`」那一列：本 PR 合併後可以關 | 合併時 |
+| 產品（object_fps_pvp Client）：看到自機之前就送出 present=1、預設視角 0 的控制，可能把新生命的重生點 yaw 蓋掉（「新生命面向重生點」被違反）。看到自機前不送轉向、或 Face 之前的控制不帶視角；並補一個 client 案守「加入時面向重生點」 | 下一次動 Client 控制或加入流程的批 |
+| 突變目錄：`pvp-character-not-shown` 的 cases 是 `client:*`（整組 client），沒設 `timeout`，執行器預設 300 s，基準一定逾時、整個執行器停下（ctest 把 client 拆成多份就是因為整組超過 300 s）。縮小 cases 到守它的案，或設 `timeout` | 下一次動 pvp 突變目錄的批 |

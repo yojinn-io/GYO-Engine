@@ -39,3 +39,34 @@ Owner：「任務卡」離場過場偶發（GYO2 重建主會話開出，回報�
 ## 後續
 
 見合併前核准頁第 4 節。
+
+## 2026-12-16 L1 回歸（run 49133470513，`9a99a261d`）與方向 1
+
+- **現象**：三平台 `object_fps_pvp.world`、`client.2`～`.4` 失敗（macOS `client.4` 逾時），合計 19 案；gyo2 同期 L1（`422b44420`）綠 → 本 PR 的回歸。草稿 PR 不跑 L1，`88219fabc` 起就有，到 dispatch 才看到；本機只跑了目標案與新案，沒跑 pvp 全組，是我漏掉的。
+- **分類**（本機以診斷開關各關 A／B，逐案四種條件；證據 `build/evidence/v8-arch-gyo2-depart-shot-flaky/l1-regression/`）：A 單獨造成 client 12 案（主會話轉述時的「13」是我數錯）；B 單獨造成 world 2 案、client 1 案；本機四種條件都過、只在 CI 失敗的 4 案。審查後的處置（`9a99a261d`）不是原因，A、B 的判定在 `88219fabc` 就相同。
+- **停止條件 2 觸發 → 停下回報**；使用者選方向 1（HANDOFF `v8-arch-gyo2-1216-517-direction-1`，「照建議，選 1」）：B 照做，寫死的等待改掉並附五點檢證；A 先查根因（時間盒 4 h），要改時間同步的行為或契約就停。
+
+### A 的根因（查約 1.5 h）：測試依賴「Client 一開始看 +Z」，那是舊時序下的競態結果
+
+- 假設：A 讓某個同步相關的狀態在失敗案裡反覆斷開。驗證：逐幀印 `SyncClock`（`order-A.txt`）→ 生成結束後兩個 Client 都穩定 synced，不成立。
+- 對照（safehouse「two players」案，開 A／關 A）：自機位置、門的 DeployState 都一樣，只有自機的 yaw 不同：開 A 是 π/2（+X），關 A 是 0（+Z）。safehouse 的四個重生點 yaw 都是 π/2。
+- 追時序（`ReadControls` 的 Face、Match 的 `StepBody` 轉向；`order-A.txt`、`order-noA.txt`）：
+  - 關 A（舊行為）：Client 在看到自機之前，就送出 present=1、視角預設 0 的控制；Match 先把重生點的 yaw 改成 0，Client 之後「面向新生命」時讀到的是 0。
+  - 開 A：Client 先看到自機（0.42 s），面向重生點的 π/2；之後送出的控制也是 π/2。
+- 推論：「新生命面向重生點」是 Client 既有的契約（`ReadControls`），開 A 的結果符合它。既有測試寫死的「多人視角從 +Z 開始（its view as the Client starts）」，是舊時序裡預設視角搶先蓋掉重生點的結果。這個競態 2026-12-08 已經發現過：本卡目標案 `[pvp-depart-shot-plays]` 為此加了 `TurnTo`（`6925ed490`），但其他依賴方向的案沒有跟著改。
+- 驗證：暫時把 safehouse 重生點 yaw 改成 0、開 A 跑 12 案 → 11 案通過（`yaw0-A.txt`）。剩下的 overhead「aimed at」案在 pvp_arena：開 A 或開 B 時自機拿到面向 −Z 的重生點，`Facing` 雖然接受 ±Z，但這一案「畫面上看得到」的幾何只在 +Z 那側成立。它在只開 A、只開 B 時都失敗，只在兩個都關時通過，不是 A 單獨造成的。
+- 結論：根因小，在測試前提，不在時間同步的機制；A 不改，本卡一起修。產品端「看到自機前送出預設視角的控制」是既有競態，記後續（合併前核准頁第 4 節）。
+
+### 修正（測試，判定不改）
+
+- `TurnTo` 移到 `FramesUntil` 旁共用。依賴方向的案先用它把視角轉到 +Z，再放位置：safehouse 系列（two players、each、skip、timeline late、together、`SetOffWithPageOpen`、merchant 多人、stash 多人、`LegsGame::AtGate`）、門、地上物品（`LookAtGroundBox`）、背包；`StandBefore` 一律 +Z，`Facing` 拿掉，`RivalBeyond` 跟著 +Z。註解「its view as the Client starts」改成「its view turned there」。
+- B：`GateSession::Deploy` 記下按鍵送到的 tick，等 Match 跨過它再跑 `frames` 幀（數值不改，意思變成「Match 吃到之後」）；fists 案的揮拳同樣等 Match 跨過 Sim 的 tick 再數 4 幀。
+
+### 本機驗證（修正後，未提交的工作樹；Mac，A、B 都開）
+
+- pvp 全組直接跑：client 216/216、world 325/325（1 skipped，是刻意 `doctest::skip()` 的姿勢基準寫入案）。
+- ctest（`net`、`world_time`、`world_timeline`、`object_fps_pvp`，-j4）：49 案中 48 通過，`object_fps_pvp.world` 逾時（ctest 上限 120 s）。當時 8 張卡同時恢復，load average 約 65（16 核）；同一個 binary 直接跑通過，CPU user 57 s、real 166 s。改到的 deploy 系列案合計 0.9 s，最慢的是載入類案（20 s、11 s 等，本 PR 未碰）。判為負載，不是回歸；L1 會再確認。
+- D184 突變（執行器一次一條，建置 `CMAKE_BUILD_PARALLEL_LEVEL=4`）：
+  - world_time 9 條：9/9 killed。
+  - net 10 條：第一次 9/10，`nt-clock-speed-reversed` 是 `wrong_failure`（案失敗，但抓到的不是 expect 的「落後要加速」）。merge-base `95a3d1daa` 的 net 程式上跑同一個突變 3 次都由 expect 那條抓到（決定性，`base-speed-reversed.txt`）：本 PR 的 A／B 改了 `clock: when the latency grows…` 的軌跡，突變下先減速、snap、超前後被反向加速到 1.05，「600 幀內最快 > 1」守不住方向。判為「契約要補」：判定改成「延遲變大後第一次變速是加速」（宣告第 7 節有五點）。改後實際程式第一次變速 1.05、`clock:*` 5/5，突變重跑 **10/10 killed**。
+  - pvp 73 條：執行器在基準就停了兩次（load 65 與約 20 時都一樣）。原因不是負載：只有 `pvp-character-not-shown` 的 cases 是 `client:*`（整組 client），目錄沒設 `timeout`，預設 300 s 本來就不夠。其他 72 條照執行器跑 **72/72 killed**；這一條用同樣的 find／replace、test 逾時 2400 s 單條跑，214 案中 14 失敗、expect 命中，**killed**。合計 **73/73**。目錄的 timeout 記後續（核准頁第 4 節）。

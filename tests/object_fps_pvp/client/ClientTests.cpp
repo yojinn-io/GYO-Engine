@@ -1436,6 +1436,17 @@ bool FramesUntil(Setup& setup, Done done, const int n = 600) {
     return done();
 }
 
+// Turns this Client's view to yaw by the mouse and waits until its Sim World and the Match both have the own player
+// looking there. The view a Client starts with is its player's yaw as it first saw it, and that depends on whether its
+// first controls (the view 0) reached the Match before it saw the player: a case that needs a direction turns to it.
+bool TurnTo(Setup& setup, K::World& match, const K::EntityId own, const float yaw) {
+    setup.Frames(2);
+    const float now = setup.Sim().Get<PW::PlayerBody>(own)->yaw;
+    setup.Next().motions.push_back(I::MouseMotion{{(yaw - now) / object_fps_pvp::present::MouseRadiansPerCount, 0.0F}, {}});
+    const auto at = [&](const K::World& world) { return std::abs(world.Get<PW::PlayerBody>(own)->yaw - yaw) < 1e-3F; };
+    return FramesUntil(setup, [&] { return at(setup.Sim()) && at(match); });
+}
+
 } // namespace
 
 // The loading waits for both Worlds' maps: the picture made in the Frame World is not enough while the Sim World's
@@ -1565,7 +1576,7 @@ TEST_CASE("client: a game whose Match plays another team rule is built again on 
 
 // The doors (interact-door declaration section 8) in the shipped survival on pvp_arena: its one door (scene id 1) at
 // the hinge (14, 0, 4), facing +Z, its leaf along +X. The own player is put by the Match 0.45 m before the leaf,
-// looking at it along its spawn's yaw (0 or pi: along +Z or -Z).
+// looking at it along +Z (its view turned there: TurnTo).
 TEST_CASE("client: a door looked at within reach is prompted; E opens it, its picture swings and it is heard; shut again, too") {
     Setup setup;
     setup.Shown();
@@ -1573,9 +1584,8 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
-    const float facing = std::cos(match.Get<PW::PlayerBody>(own)->yaw);
-    REQUIRE(std::abs(facing) > 0.99F);
-    match.GetMut<PW::PlayerBody>(own)->feet = {14.5F, 0.0F, 4.0F - 0.5F * facing};
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = {14.5F, 0.0F, 4.0F - 0.5F};
     const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
     const auto shown = [&]() -> const PC::ShownDoor& {
         const auto& doors = setup.Client().Resource<PC::ClientDoors>()->doors;
@@ -1596,7 +1606,7 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
         constexpr K::EntityId screen = 6'000'002;
         const float eye = object_fps_pvp::sim::EyeHeight(setup.Sim().Resource<PW::GameRules>()->body, false);
         setup.Sim().Insert(screen, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{GYO::Engine::Physics3d::Cuboid{{0.3F, 0.3F, 0.05F}}}});
-        setup.Sim().Insert(screen, T::Transform{GYO::Engine::Math::Vec3{14.5F, eye, 4.0F - 0.25F * facing}});
+        setup.Sim().Insert(screen, T::Transform{GYO::Engine::Math::Vec3{14.5F, eye, 4.0F - 0.25F}});
         CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pvp-door-prompt-first-hit] the view meets another collider first");
         REQUIRE(setup.Sim().Despawn(screen));
         REQUIRE(FramesUntil(setup, [&] { return prompt() == "[E] 開ける"; }));
@@ -1632,7 +1642,7 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
 
 // The items on the ground (inventory-i2 declaration 4.10) in the shipped survival on pvp_arena: a box of 60 nails lies at
 // (7.0, 0, 5.0). The own player (entering with a Nailer and four full pockets) is put by the Match 1 m before it along
-// its spawn's yaw and looks down at it with the mouse: the box is drawn where it lies and prompted as not fitting; its
+// +Z (its view turned there: TurnTo) and looks down at it with the mouse: the box is drawn where it lies and prompted as not fitting; its
 // pockets emptied, as one to pick up; E picks it up and the prompt goes.
 namespace {
 // The own player put 1 m before the box of nail ammunition at (7, 0, 5), looking down at its top (eye 1.6 m, top
@@ -1646,9 +1656,8 @@ K::EntityId LookAtGroundBox(Setup& setup) {
         if (match.Get<PW::OnGround>(id)->position.x == 7.0F) box = id;
     }
     REQUIRE(box != 0);
-    const float facing = std::cos(match.Get<PW::PlayerBody>(own)->yaw);
-    REQUIRE(std::abs(facing) > 0.99F);
-    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F};
     const float down = std::atan2(1.6F - 0.12F, 1.0F);
     setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
     setup.Frame();
@@ -1750,9 +1759,8 @@ TEST_CASE("client: a pack on the ground is prompted to search; while searching i
     match.Remove<PW::Stack>(pack);
     match.Insert(pack, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
     match.Insert(pack, lying);
-    const float facing = std::cos(match.Get<PW::PlayerBody>(own)->yaw);
-    REQUIRE(std::abs(facing) > 0.99F);
-    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F};
     // Down at the pack's middle (eye 1.6 m, middle 0.25 m, 1 m ahead).
     const float down = std::atan2(1.6F - 0.25F, 1.0F);
     setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
@@ -2570,16 +2578,21 @@ TEST_CASE("client: the fists' first person: their arms drawn, Idle and the punch
     REQUIRE_MESSAGE(PW::WieldedOf(setup.Sim(), own)->weapon == 2U, "the fists in hand at the Client");
     // Punches: each reaches the Match; one within the cooldown (0.5 s, 32 steps) does not; one after it does.
     K::World& match = GameWorld(*setup.match);
+    // A punch, then frames until the Match has stepped the Sim World's tick (the Client is ahead of it by its clock
+    // sync's lead), then 4 more.
+    const auto punch = [&] {
+        press();
+        const std::uint64_t pressed = TickOf(setup.Sim());
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return TickOf(match) >= pressed; }, 60), "the Match has stepped the punch's tick");
+        setup.Frames(4);
+    };
     const std::uint32_t before = match.Get<PW::PlayerCombat>(own)->shots;
-    press();
-    setup.Frames(4);
+    punch();
     CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->shots == before + 1, "[pvp-fists-client-punch] the punch reaches the Match");
-    press();
-    setup.Frames(4);
+    punch();
     CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->shots == before + 1, "[pvp-fists-client-cooldown] none within the cooldown");
     setup.Frames(40);
-    press();
-    setup.Frames(4);
+    punch();
     CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->shots == before + 2, "[pvp-fists-client-cooldown] one after it");
     setup.Frames(40);
     std::vector<std::string> told;
@@ -5685,24 +5698,19 @@ constexpr K::EntityId kSmallTarget = PW::SceneEntity(101);
 constexpr K::EntityId kBigTarget = PW::SceneEntity(103);
 constexpr K::EntityId kArenaDoor = PW::SceneEntity(1);
 
-// The own player looks along +Z or -Z (its spawn's yaw): the side of `at` along its look that is `metres` before it.
-float Facing(Setup& setup) {
+// The own player, its view turned to +Z (TurnTo), `metres` before `at` along it.
+void StandBefore(Setup& setup, const GYO::Engine::Math::Vec3 at, const float metres) {
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
-    const float facing = std::cos(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw);
-    REQUIRE(std::abs(facing) > 0.99F);
-    return facing > 0.0F ? 1.0F : -1.0F;
-}
-void StandBefore(Setup& setup, const GYO::Engine::Math::Vec3 at, const float metres) {
-    const float facing = Facing(setup);
-    GameWorld(*setup.match).GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Sim()))->feet = {at.x, 0.0F, at.z - metres * facing};
+    REQUIRE(TurnTo(setup, GameWorld(*setup.match), own, 0.0F));
+    GameWorld(*setup.match).GetMut<PW::PlayerBody>(own)->feet = {at.x, 0.0F, at.z - metres};
     setup.Frames(60);
 }
 // The other player `metres` beyond `at` along the own player's look.
 K::EntityId RivalBeyond(Setup& setup, const GYO::Engine::Math::Vec3 at, const float metres) {
     const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
     REQUIRE(rival != 0);
-    GameWorld(*setup.match).GetMut<PW::PlayerBody>(rival)->feet = {at.x, 0.0F, at.z + metres * Facing(setup)};
+    GameWorld(*setup.match).GetMut<PW::PlayerBody>(rival)->feet = {at.x, 0.0F, at.z + metres};
     setup.Frames(60);
     return rival;
 }
@@ -7069,7 +7077,7 @@ void TapE(Setup& setup) {
 namespace WTL = GYO::Engine::WorldTimeline;
 
 // The gate the safehouse's cutscene cases set off from, and where they stand to use it: a multiplayer player at its end
-// looking along +Z (its view as the Client starts), any player at its side looking along +X (a single player's view, or
+// looking along +Z (its view turned there: TurnTo), any player at its side looking along +X (a single player's view, or
 // the other player's input); the prompt there, with the players counted when they set off together.
 constexpr K::EntityId kGate = PW::SceneEntity(501);
 const GYO::Engine::Math::Vec3 kAtGateEnd{16.8F, 0.0F, 5.5F};
@@ -7077,16 +7085,6 @@ const GYO::Engine::Math::Vec3 kAtGateSide{15.8F, 0.0F, 7.0F};
 const std::string kDeployPrompt = "[E] 出発する";
 std::string DeployPrompt(const int setOff, const int players) {
     return kDeployPrompt + "（" + std::to_string(setOff) + "/" + std::to_string(players) + " 人）";
-}
-// Turns this Client's view to yaw by the mouse and waits until its Sim World and the Match both have the own player
-// looking there. The view a Client starts with is its player's yaw as it first saw it, and that depends on whether its
-// first controls (the view 0) reached the Match before it saw the player: a case that needs a direction turns to it.
-bool TurnTo(Setup& setup, K::World& match, const K::EntityId own, const float yaw) {
-    setup.Frames(2);
-    const float now = setup.Sim().Get<PW::PlayerBody>(own)->yaw;
-    setup.Next().motions.push_back(I::MouseMotion{{(yaw - now) / object_fps_pvp::present::MouseRadiansPerCount, 0.0F}, {}});
-    const auto at = [&](const K::World& world) { return std::abs(world.Get<PW::PlayerBody>(own)->yaw - yaw) < 1e-3F; };
-    return FramesUntil(setup, [&] { return at(setup.Sim()) && at(match); });
 }
 // The other player's input: looking along +X, ready to go on or not (it has no game screen of its own: the test says).
 PW::PlayerInput OtherLooking(const bool readyToGo) {
@@ -7370,7 +7368,8 @@ TEST_CASE("client: safehouse: two players set off at the gate, the prompt counti
     const K::EntityId own = PW::OwnPlayer(setup->Sim());
     const K::EntityId other = PlayerOf(match, 2);
     REQUIRE((own != 0 && other != 0));
-    // The own player looks along +Z (its view as the Client starts) at the gate's end; the other along +X at its side.
+    // The own player looks along +Z (its view turned there) at the gate's end; the other along +X at its side.
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
     match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
     match.GetMut<PW::PlayerBody>(other)->feet = kAtGateSide;
     // The other player is the test's input, no game screen of its own: it says it is ready to go on from the start (as
@@ -7413,6 +7412,7 @@ TEST_CASE("client: safehouse: each: the player who uses the gate goes back to th
     const K::EntityId own = PW::OwnPlayer(setup->Sim());
     const K::EntityId other = PlayerOf(match, 2);
     REQUIRE((own != 0 && other != 0));
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
     match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
     match.GetMut<PW::PlayerBody>(other)->feet = kAtGateSide;
     setup->otherInput = OtherLooking(false);
@@ -7766,6 +7766,7 @@ TEST_CASE("client: departure cutscene: the skip is not offered while what the lo
     K::World& match = GameWorld(*setup->match);
     const K::EntityId own = PW::OwnPlayer(setup->Sim());
     REQUIRE(own != 0);
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
     match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
     REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kDeployPrompt; }));
     TapE(*setup);
@@ -7797,6 +7798,7 @@ TEST_CASE("client: departure cutscene: its timeline loading late: it waits, then
     K::World& match = GameWorld(*setup->match);
     const K::EntityId own = PW::OwnPlayer(setup->Sim());
     REQUIRE(own != 0);
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
     match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
     REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kDeployPrompt; }));
     HeldAssetThreads held(*setup);
@@ -7864,6 +7866,7 @@ TEST_CASE("client: departure cutscene: together: ready to go on, the controls go
     const K::EntityId own = PW::OwnPlayer(setup->Sim());
     const K::EntityId other = PlayerOf(match, 2);
     REQUIRE((own != 0 && other != 0));
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
     match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
     match.GetMut<PW::PlayerBody>(other)->feet = kAtGateSide;
     const PW::PlayerInput look = OtherLooking(false);
@@ -7910,7 +7913,7 @@ TEST_CASE("client: departure cutscene: together: ready to go on, the controls go
 // 取引する opens its shop; 受け取る gives the picked offer to the save's carried list, all of it or (the merchant saying
 // so) none; 戻る goes back to the talk, さようなら and Esc to the game. The merchant stands at x 13.6 to 14.4, z 3.6 to
 // 4.4: a single player at x 12.6 looking along +X (the safehouse's spawn), a multiplayer one at z 2.6 looking along +Z
-// (its view as the Client starts), looks at it.
+// (its view turned there: TurnTo), looks at it.
 namespace {
 
 const GYO::Engine::Math::Vec3 kSoloAtMerchant{12.6F, 0.0F, 4.0F};
@@ -8193,6 +8196,7 @@ TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own 
     K::World& match = GameWorld(*setup->match);
     const K::EntityId own = PW::OwnPlayer(setup->Sim());
     REQUIRE(own != 0);
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
     match.GetMut<PW::PlayerBody>(own)->feet = kMultiAtMerchant;
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == kMerchantPrompt; }), "[mc-shop-multi] " << Prompt(*setup));
     const PW::GameRules& rules = *match.Resource<PW::GameRules>();
@@ -8280,6 +8284,7 @@ std::unique_ptr<Setup> SetOffWithPageOpen(TempDirectory& directory, const TestCu
     const K::EntityId own = PW::OwnPlayer(setup->Sim());
     const K::EntityId other = PlayerOf(match, 2);
     REQUIRE((own != 0 && other != 0));
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
     match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
     match.GetMut<PW::PlayerBody>(other)->feet = kAtGateSide;
     const PW::PlayerInput look = OtherLooking(false);
@@ -8320,7 +8325,7 @@ TEST_CASE("client: departure cutscene: the merchant's talk open as the own playe
     CHECK_MESSAGE(Canvas(*setup).empty(), "[pvp-depart-no-talk] E at the merchant opens nothing once set off: " << Canvas(*setup));
 }
 
-// The stash page as the merchant's (the departure closes it, E then opens none). The multiplayer view starts along +Z:
+// The stash page as the merchant's (the departure closes it, E then opens none). The multiplayer view turned along +Z:
 // from z 9.3, the view turned down, it looks at the chest.
 TEST_CASE("client: departure cutscene: the stash page open as the own player sets off closes; E at the stash chest then opens none") {
     TestCutscene cutscene({.together = true});
@@ -8492,7 +8497,8 @@ TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save
     K::World& match = GameWorld(*setup->match);
     const K::EntityId own = PW::OwnPlayer(setup->Sim());
     REQUIRE(own != 0);
-    // Looking along +Z (the view as the Client starts) from z 9.3, the view turned down.
+    // Looking along +Z (the view turned there) from z 9.3, the view turned down.
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
     match.GetMut<PW::PlayerBody>(own)->feet = {14.0F, 0.0F, 9.3F};
     LookAtStash(*setup);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == kStashPrompt; }), "[st-page-multi] " << Prompt(*setup));
@@ -8579,6 +8585,7 @@ struct LegsGame {
         const K::EntityId own = PW::OwnPlayer(setup->Sim());
         const K::EntityId other = PlayerOf(Match(), 2);
         REQUIRE((own != 0 && other != 0));
+        REQUIRE(TurnTo(*setup, Match(), own, 0.0F));
         Match().GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
         Match().GetMut<PW::PlayerBody>(other)->feet = kAtGateSide;
         PW::PlayerInput look = OtherLooking(true);

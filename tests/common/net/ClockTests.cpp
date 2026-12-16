@@ -136,15 +136,18 @@ TEST_CASE("clock: when the latency grows the speed goes up, and back to 1 once c
     // One-way 3 -> 5 steps: the target moves a few ticks ahead, within the snap margin.
     game.links.first.SetOutgoingImpairment({0, 0, 3333, 2, 5});
     game.links.second.SetOutgoingImpairment({0, 0, 3333, 2, 5});
-    double fastest = 1.0;
+    // The direction is read at the first change of speed after the latency grows: a clock turned the wrong way can
+    // still reach 1.05 later, once it has slowed, snapped and run ahead.
+    const std::uint64_t changesBefore = game.Sync().speedChanges;
+    double first = 0.0;
     for (int i = 0; i < 600; ++i) {
         game.Frame();
-        fastest = std::max(fastest, game.Sync().scale);
+        if (first == 0.0 && game.Sync().speedChanges > changesBefore) first = game.Sync().scale;
     }
-    MESSAGE("clock: fastest speed=" << fastest << " final speed=" << game.Sync().scale << " final error=" << game.Sync().lastError
-                                    << " jumps after the change=" << (game.Sync().jumps - jumps) << " speed changes="
-                                    << game.Sync().speedChanges);
-    CHECK_MESSAGE(fastest > 1.0, "a client falling behind its target speeds up");
+    MESSAGE("clock: first speed after the change=" << first << " final speed=" << game.Sync().scale << " final error="
+                                                   << game.Sync().lastError << " jumps after the change="
+                                                   << (game.Sync().jumps - jumps) << " speed changes=" << game.Sync().speedChanges);
+    CHECK_MESSAGE(first > 1.0, "a client falling behind its target speeds up");
     CHECK_MESSAGE(game.Sync().scale == 1.0, "back near the target the speed is 1 again");
     CHECK(game.Sync().jumps == jumps);
     CHECK(std::abs(game.Sync().lastError) <= 2.0);
