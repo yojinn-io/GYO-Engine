@@ -123,7 +123,7 @@ GYO::Base ◄── GYO::Asset ◄── GYO::WorldAsset ──► GYO::Kernel�
    - **取代**：同一個 key 還活著時再放入同型別的值＝取代（照 Bevy `insert`）：同一段生命換成新值、`revision` 加一（舊值在放鎖後解構），既有的 Handle 讀到新值，`AssetView` 與換值通知照 catalog 值重載時的同一套；回傳的 Handle 指向同一筆（最後一個 Handle 已放掉、還沒維護時是救回）。
    - **拒絕**（`AssetAddFailure`，什麼都不放入，值放掉）：store 已關閉 → `StoreClosed`；型別名已屬於別的 C++ 型別（loader 登記的或先前 `Add` 的）→ `TypeNameTaken`；key 活著、型別名不同 → `TypeMismatch`。這三個碼是 `AssetAddFailureCode`，不借 `AssetLoadFailureCode`（它們不是載入失敗）。`Add` 和 loader 登記照同一條規則宣告型別名（一個型別名只屬於一個 C++ 型別；判法與訊息各只有一處）：先 `Add` 再登記別的 C++ 型別的 loader，登記回 `TypeNameTaken`。
    - **壽命**照請求來的：Handle 持有就活著，最後一個放掉後維護移除；移除前再請求這個 id 是命中或救回（只走請求的後兩支，不判 loader、不排工作），移除後請求是 `UnknownId`（沒有檔可以重讀，不開新生命），同 key 再 `Add` 是新的一筆（新的生命序號、`revision` 從 1 起）。**和 Bevy 不同**：Bevy 的 `Uuid` 資產是弱參照、要明確 `remove` 才走；這裡 store 的所有值都由 Handle 決定壽命，不另加 `Remove` 入口——放入值的壽命規則和請求來的相同，作者不必記第二套；要留著就持有 Handle。
-   - **存放**：照 Bevy 把 `Uuid` 的值放在獨立的 `hash_map`（`assets.rs:289-290`），store 內部的放入值是自己的小類別（`src/AddedValues.hpp`）：以呼叫端的 key 為鍵（查找用 `std::string_view`，不先配置字串），每筆只有用得到的欄位（id、型別名、C++ 型別、值、生命序號、`revision`、本體的弱參照、「待略過」），沒有 catalog 項目的欄位（檔、格式、settings、工作、邊）。catalog 的表照舊以索引存；工作、依賴邊、重載與 loader 的路徑只收 catalog 的索引。「丟了」佇列的一筆是（id、生命序號），維護照 id 的形式分給兩邊。`Reload`、`ChangedSinceRead`、內容監看都碰不到放入值（它不在 catalog、沒有戳記）；loader 宣告的引用指到放入值的 id，不論活著與否，是邊級 `ReferenceToAddedValue`（載入的 asset 依賴的是內容，不依賴放入值）。放入的值出現在 `Snapshot`（排在 catalog 的之後、依 id 排序）與 `AssetView` 裡，和請求來的一樣。關閉時放入值和請求來的一起放掉。不做改已放入的值（`get_mut`）與明確移除（`remove`）。
+   - **存放**：照 Bevy 把 `Uuid` 的值放在獨立的 `hash_map`（`assets.rs:289-290`），store 內部的放入值是自己的小類別（`src/AddedValues.hpp`）：以呼叫端的 key 為鍵、依 key 排序（`std::map`，查找用 `std::string_view`，不先配置字串；和 Bevy 的 `hash_map` 不同，用有序的表，`Snapshot` 依 id 列出就不必另外排序），每筆只有用得到的欄位（id、型別名、C++ 型別、值、生命序號、`revision`、本體的弱參照、「待略過」），沒有 catalog 項目的欄位（檔、格式、settings、工作、邊）。catalog 的表照舊以索引存；工作、依賴邊、重載與 loader 的路徑只收 catalog 的索引。「丟了」佇列的一筆是（id、生命序號），維護照 id 的形式分給兩邊。`Reload`、`ChangedSinceRead`、內容監看都碰不到放入值（它不在 catalog、沒有戳記）；loader 宣告的引用指到放入值的 id，不論活著與否，是邊級 `ReferenceToAddedValue`（載入的 asset 依賴的是內容，不依賴放入值）。放入的值出現在 `Snapshot`（排在 catalog 的之後、依 id 排序）與 `AssetView` 裡，和請求來的一樣。關閉時放入值和請求來的一起放掉。不做改已放入的值（`get_mut`）與明確移除（`remove`）。
 
 **維護** `Pump()`：拿寫鎖，把「丟了」佇列處理到空。每筆：沒有 info 或生命序號不同 → 過期、略過；「待略過」> 0 → 減一；否則移除 info（項目的生命序號加一），值在放鎖後才解構。
 
@@ -229,7 +229,7 @@ struct TextureLoader {
 | 邊級 | `BadReference`、`UnlistedReference`、`AmbiguousReference`、`UnknownId`、`TypeMismatch`、`CyclicReference`、`ReferenceToAddedValue`（引用指到放入值的 id）；依賴本身的失敗帶它自己的碼 | 父項自己的狀態不變；連同依賴是 `Failed`，帶 `DependencyFailure` |
 | 啟動錯誤 | catalog 的 (A) 規則（`WA-E1`）、文字 loader 登記失敗（`WA-E2`） | `ProductSetup::Report`，收進 `ProductStartupReport` |
 | 登記 | `FormatTaken`、`FormatPreregistered`、`TypeNameTaken`；預先登記另有 `FormatNotTaken` | 登記的回傳值；那個 loader 不登記（預先登記什麼都不記）。回傳值只是設定錯誤的回報，System 不拿它分支判定 |
-| E0 | 同一條執行緒重入 store 的鎖；建 store 時 catalog 項目有重複 id，或 id 是放入值的形式（`IsAddedAssetId`）；`Add` 的 key 是空的 | `GYO_ASSERT` |
+| E0 | 同一條執行緒重入 store 的鎖；建 store 時 catalog 項目有重複 id，或 id 是放入值的形式（`IsAddedAssetId`）；`Add` 的 key 是空的（在 store 有任何變動之前） | `GYO_ASSERT` |
 
 要不要因為載入失敗結束遊戲，由作者的 System 決定（回 `Err` 就是作者把 E2 升成 E1）。
 

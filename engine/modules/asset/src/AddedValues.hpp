@@ -3,11 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <typeindex>
-#include <unordered_map>
 #include <vector>
 
 #include "HandleBody.hpp"
@@ -72,21 +72,16 @@ public:
     std::size_t Clear(Garbage& garbage);
 
     [[nodiscard]] std::size_t Size() const noexcept { return values_.size(); }
+    // In id order.
     template <class Visit>
     void ForEach(Visit visit) const {
         for (const auto& entry : values_) visit(entry.second);
     }
 
 private:
-    // Lookups by a std::string_view key without making a std::string.
-    struct KeyHash {
-        using is_transparent = void;
-        [[nodiscard]] std::size_t operator()(const std::string_view key) const noexcept {
-            return std::hash<std::string_view>{}(key);
-        }
-    };
-
-    std::unordered_map<std::string, AddedValue, KeyHash, std::equal_to<>> values_;
+    // Ordered by key, so in the order of their ids (one mark before each key): ForEach visits them in id order.
+    // std::less<> finds a std::string_view key without making a std::string.
+    std::map<std::string, AddedValue, std::less<>> values_;
     std::shared_ptr<DropQueue> drops_;
     std::uint64_t nextLife_ = kFirstLife;
 };

@@ -349,6 +349,8 @@ public:
                                                                          const std::string_view typeName,
                                                                          std::shared_ptr<const void> value,
                                                                          const std::type_index type) {
+        // Before anything of the store changes (AddedAssetId asserts it too, later).
+        GYO_ASSERT(!key.empty() && "an added value's key is empty");
         Garbage garbage; // the value replaced goes after the lock is released
         WriteGuard guard(lock_);
         ++counts_.adds;
@@ -615,11 +617,8 @@ public:
             for (const Entry& entry : entries_) {
                 if (entry.info) records.push_back(Record(entry));
             }
-            const std::size_t catalogRecords = records.size();
+            // The catalog's in the catalog's order, then the added values in id order.
             added_.ForEach([&](const AddedValue& alive) { records.push_back(Record(alive)); });
-            // In id order, as the catalog's are in the catalog's order: not in the order of the map of added values.
-            std::sort(records.begin() + static_cast<std::ptrdiff_t>(catalogRecords), records.end(),
-                      [](const AssetRecord& left, const AssetRecord& right) { return left.id < right.id; });
         }
         return AssetSnapshot(version, std::move(records));
     }

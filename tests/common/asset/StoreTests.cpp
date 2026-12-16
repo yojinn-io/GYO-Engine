@@ -1231,6 +1231,45 @@ TEST_CASE("store: an added value's id is the mark and its key, any non-empty tex
     GYO_CHECK_ASSERTS(Asset::AddedAssetId(""));
 }
 
+TEST_CASE("store: the snapshot lists the catalog's records, then the added values in id order, whatever the order they went in") {
+    Fresh fresh;
+    TestContent content("add-snapshot-order");
+    content.Add("x", "probe", "x.probe", "x-bytes");
+    ControlledExecutor executor;
+    Asset::AssetStore store(content.Entries(), content.Options(), &executor);
+    RegisterTestLoaders(store);
+
+    const Asset::Handle<Probe> catalog = store.Request<Probe>(Asset::AssetId("x"));
+    const Asset::Handle<Probe> c = Added(store, "c", Probe("c"));
+    const Asset::Handle<Probe> a = Added(store, "a", Probe("a"));
+    const Asset::Handle<Probe> b = Added(store, "b", Probe("b"));
+    const Asset::AssetSnapshot snapshot = store.Snapshot();
+    std::vector<std::string> ids;
+    for (const Asset::AssetRecord& record : snapshot.Records()) ids.emplace_back(record.id.Text());
+    const std::vector<std::string> expected{"x", Asset::AddedAssetId("a").Text(), Asset::AddedAssetId("b").Text(),
+                                            Asset::AddedAssetId("c").Text()};
+    CHECK_MESSAGE(ids == expected,
+                  "[as-store-add-snapshot-order] the added values are not listed in id order after the catalog's");
+}
+
+TEST_CASE("store: an Add with an empty key is a Programmer Error that changes nothing of the store") {
+    Fresh fresh;
+    TestContent content("add-empty-key");
+    ControlledExecutor executor;
+    Asset::AssetStore store(content.Entries(), content.Options(), &executor);
+    RegisterTestLoaders(store);
+
+    const std::uint64_t before = store.Version();
+    GYO_CHECK_ASSERTS(store.Add<Probe>("", Probe("x")));
+    CHECK_MESSAGE(store.Version() == before, "[as-store-add-empty-key-late] the refused Add changed the store's version");
+    const Asset::AssetStoreCounts counts = store.Counts();
+    CHECK_MESSAGE(counts.adds == 0, "[as-store-add-empty-key-late] the refused Add was counted: " << counts.adds);
+    CHECK(counts.addsNew == 0);
+    CheckEquations(counts);
+    // The store goes on taking Adds afterwards.
+    CHECK(static_cast<bool>(store.Add<Probe>("k", Probe("k"))));
+}
+
 TEST_CASE("store: a catalog entry whose id is in the form of an added value's is a Programmer Error") {
     Fresh fresh;
     TestContent content("add-catalog-form");

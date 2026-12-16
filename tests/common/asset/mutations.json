@@ -1369,6 +1369,32 @@
    "target": "gyo_asset_tests",
    "cases": "store: a catalog entry whose id is in the form*",
    "expect": "expected\\ GYO_ASSERT\\ to\\ fail"
+  },
+  {
+   "id": "as-store-add-empty-key-late",
+   "what": "an Add with an empty key fails its assertion only after the store counted it, declared its type name and moved its version on",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        GYO_ASSERT(!key.empty() && \"an added value's key is empty\");\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "store: an Add with an empty key is a Programmer Error that changes nothing of the store",
+   "expect": "\\[as\\-store\\-add\\-empty\\-key\\-late\\]"
+  },
+  {
+   "id": "as-store-add-snapshot-order",
+   "what": "the added values are listed in the snapshot in another order than their ids': the snapshot of one set of values depends on how the store keeps them",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A"
+   ],
+   "file": "engine/modules/asset/src/AddedValues.hpp",
+   "find": "        for (const auto& entry : values_) visit(entry.second);",
+   "replace": "        for (auto it = values_.rbegin(); it != values_.rend(); ++it) visit(it->second);",
+   "target": "gyo_asset_tests",
+   "cases": "store: the snapshot lists the catalog's records\\, then the added values in id order*",
+   "expect": "\\[as\\-store\\-add\\-snapshot\\-order\\]"
   }
  ]
 }
