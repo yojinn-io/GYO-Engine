@@ -676,12 +676,13 @@ inline std::string ValueText(const Asset::AssetRecord& record) {
 inline std::vector<ContentLine> Contents(const Asset::AssetSnapshot& snapshot) {
     std::vector<ContentLine> lines;
     for (const Asset::AssetRecord& record : snapshot.Records()) {
-        ContentLine line;
-        line.id = record.id.Text();
-        line.state = Asset::ToString(record.state);
-        line.failure = record.failure ? Asset::ToString(record.failure->code) : "";
-        line.digest = record.sourceDigest.value_or("");
-        line.value = ValueText(record);
+        ContentLine line{.id = record.id.Text(),
+                         .state = Asset::ToString(record.state),
+                         .failure = record.failure ? Asset::ToString(record.failure->code) : "",
+                         .digest = record.sourceDigest.value_or(""),
+                         .value = ValueText(record),
+                         .edges = {},
+                         .withDependencies = {}};
         for (const Asset::AssetEdge& edge : record.edges) {
             line.edges += edge.target.Text() + "/" + Asset::ToString(edge.status) + "/" +
                           (edge.failure ? Asset::ToString(*edge.failure) : "") + ";";

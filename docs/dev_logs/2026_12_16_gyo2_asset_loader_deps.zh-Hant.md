@@ -66,3 +66,14 @@ Owner：Engine（asset、timeline）＋ Object_FPS_PVP（GYO2 主會話開的任
   - 轉主會話作〈後續小事〉候選：`SetOff` 才加入的 timeline 不等依賴就開播（N2、純淨 #6，改動前就有）。
   - 不改（理由在合併前核准頁）：空字串＝不帶型別（N1、純淨 #3，兩位審查都說維持）、`void` 回傳（純淨 #4）、測試支援的重複（純淨 #8，既有模式）。
 - 改完後重建 client 測試，`client: departure cutscene:*` 12/12 再過一次。
+
+## L1 第一次（run 49786367409，head `e348a7855`）：三平台都失敗，原因兩件
+
+1. **`timeline_model.module` 的 `timeline_model: a model that loads after the timeline was skipped …` 失敗**（三平台同一處：`TimelineModelTests.cpp:263` `[tm-waiting-issue] a model still loading left no issue`）。
+   - 原因：測試的 `Frame()` 先 `RunAll`。timeline 載完時，store 立刻把片段的 model（現在是它的依賴）排進佇列，同一次 `RunAll` 就跟著載完，「timeline 到了、model 還沒到」這個情況造不出來。
+   - 本機為什麼沒抓到：本機只建了 `gyo_world_timeline_tests`，沒建同目錄的 `gyo_timeline_model_tests`（失敗的判定 1：沒有跑到相關的驗證）。之後列出所有用到 `TimelineLoader`／world_timeline 的測試（timeline contract、world_timeline、timeline_model、`object_fps_pvp` client），四組都在本機跑過。
+   - 處理：**只改造法、不改判定**。就緒前只執行 timeline 那一個工作（`REQUIRE(rig.executor.Pending() == 1)`、`RunNext()`），幀內不執行佇列（`Frame(false)`），model 留在佇列裡；斷言一行都沒改。檢證見合併前核准頁第 2 節。本機 2/2 過；殺它的突變 `tm-waiting-counted-written` killed。
+2. **linux 的 compiler warning 閘門：新的 `-Wmaybe-uninitialized`**，在 `tests/common/asset/StoreSupport.hpp:681`（`Contents()` 的 `line.state = …`，既有的程式碼）。
+   - 原因：gcc-14 -O2 的誤報。`DependencyTests.cpp` 加了測試，改變了 gcc 的 inline 判斷；基準裡原本記在 `<std>` 標頭的同類 5 筆，這次記成 0。
+   - 處理：在 Linux 主機的 L1 工具鏈映像（`gyo-linux-toolchain:df-78d82e7e3e43`，g++-14，CI 的旗標）裡單檔重現；把 `ContentLine` 改成一次 aggregate 初始化之後，asset 測試目錄的 9 個檔全部沒有警告。容器 `--network none --cpus 1`、不 bind mount，用完刪掉。
+3. linux 的「Plan the recorded Go modules」失敗是第 1 件連帶的：「core without SDL」那一步先 `plugin_removal.py remove`，測試失敗就提早結束、沒有 `restore`，之後讀不到 `games/object_fps_pvp/go.mod`。別張卡的 L1 這一步都過。
