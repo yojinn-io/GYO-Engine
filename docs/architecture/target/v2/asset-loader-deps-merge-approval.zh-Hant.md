@@ -64,8 +64,8 @@ Q1／Q2 的前提：設計審查查證成立，沒有推翻的證據。
 - L1 第一次（run 49786367409，head `e348a7855`）：三平台失敗，原因是 `timeline_model` 的測試造法（第 2 節）與 linux 一個 gcc-14 的 `-Wmaybe-uninitialized` 誤報換了位置（`StoreSupport.hpp` 的 `Contents()`，改成 aggregate 初始化；在 L1 的工具鏈映像裡單檔重現與確認）。Go 那一步是連帶的。詳細在 dev_log。本機只建了我判斷相關的目標、漏了 `gyo_timeline_model_tests`；之後用到 timeline 的四組測試都在本機跑過。
 - 本機（macOS x64，`test` preset，`ninja -j4`）：`gyo_asset_tests` 90/90、`gyo_timeline_tests` 23/23、`gyo_timeline_contract_tests` 10/10、`gyo_world_timeline_tests` 24/24；`object_fps_pvp.client.1`～`.4` 全過；審查後重建，`client: departure cutscene:*` 12/12。
 - 突變（本機，D184 範圍 A，一次一條）：新 6＋既有 2，8/8 killed。
-- Linux 完整重跑（`docker --context gyo-linux`，asset、timeline、world_timeline 三個目錄共 149 條，head `e348a7855`）：（待補）
-- L1 三平台（run 49786367409，head `e348a7855`）：（待補）
+- Linux 完整重跑（`docker --context gyo-linux`，asset、timeline、world_timeline 三個目錄共 149 條，head `5f333fd19`）：VALID，149/149 killed（survived 0、wrong_failure 0、stale 0）；seed 4 CPU／8 GiB，兩段各 2 CPU／4 GiB，g++-14；容器與 volume 已清。
+- L1 三平台（run 49798163070，head `5f333fd19`）：linux-x64、windows-x64、macos-arm64 全綠，CI gate success。
 - 證據：主 checkout `build/evidence/v8-arch-gyo2-asset-loader-deps/`。
 
 ## 6. 待開卡與後續
@@ -84,4 +84,8 @@ Q1／Q2 的前提：設計審查查證成立，沒有推翻的證據。
 
 ## 8. 合併前的最後狀態
 
-（待補：L1、Linux 重跑、merge-tree）
+- 程式的 head：`5f333fd19`（之後只有文件的提交）。
+- L1 三平台：run 49798163070 全綠。
+- Linux 完整重跑：VALID，149/149 killed。
+- 對 `origin/gyo2`（`a9b1005e8`，本分支落後 55 個提交）的 `git merge-tree`：沒有衝突。
+- 待決：第 7 節兩件。

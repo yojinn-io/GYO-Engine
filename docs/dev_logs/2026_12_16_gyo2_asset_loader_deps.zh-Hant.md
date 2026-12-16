@@ -77,3 +77,11 @@ Owner：Engine（asset、timeline）＋ Object_FPS_PVP（GYO2 主會話開的任
    - 原因：gcc-14 -O2 的誤報。`DependencyTests.cpp` 加了測試，改變了 gcc 的 inline 判斷；基準裡原本記在 `<std>` 標頭的同類 5 筆，這次記成 0。
    - 處理：在 Linux 主機的 L1 工具鏈映像（`gyo-linux-toolchain:df-78d82e7e3e43`，g++-14，CI 的旗標）裡單檔重現；把 `ContentLine` 改成一次 aggregate 初始化之後，asset 測試目錄的 9 個檔全部沒有警告。容器 `--network none --cpus 1`、不 bind mount，用完刪掉。
 3. linux 的「Plan the recorded Go modules」失敗是第 1 件連帶的：「core without SDL」那一步先 `plugin_removal.py remove`，測試失敗就提早結束、沒有 `restore`，之後讀不到 `games/object_fps_pvp/go.mod`。別張卡的 L1 這一步都過。
+
+## L1 第二次（run 49798163070，head `5f333fd19`）：三平台全綠
+
+linux-x64、windows-x64、macos-arm64 success，CI gate success（含 linux 的 compiler warning 閘門與 Go 檢查）。
+
+## Linux 完整重跑（head `5f333fd19`）
+
+asset、timeline、world_timeline 三個目錄共 149 條：VALID，149/149 killed（survived 0、wrong_failure 0、stale 0）。`docker --context gyo-linux`，g++-14，seed 4 CPU／8 GiB、兩段各 2 CPU／4 GiB，照主會話排的順序開跑。容器與 volume 已清。對 `origin/gyo2`（`a9b1005e8`）的 merge-tree 沒有衝突。
