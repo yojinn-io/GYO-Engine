@@ -15456,6 +15456,20 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity in force*",
    "expect": "pvp-settings-sensitivity-turn"
+  },
+  {
+   "id": "pvp-i4u-search-corpse-left-out",
+   "what": "a corpse searched shows no search column",
+   "guards": [
+    "inventory-i4-ui-declaration 4.4",
+    "inventory-i4-corpse-search-declaration 2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (const auto* corpse = FindComponent<PW::Corpse>(world, searching->holder)) {",
+   "replace": "    if (const auto* corpse = FindComponent<PW::Corpse>(world, K::EntityId{0})) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched*",
+   "expect": "pvp-i4u-search-corpse"
   }
  ]
 }

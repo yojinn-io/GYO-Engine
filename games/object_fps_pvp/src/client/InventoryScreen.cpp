@@ -114,13 +114,22 @@ InventorySnapshot InventoryOf(K::World& world) {
     const auto* searching = FindComponent<PW::Searching>(world, own);
     if (searching == nullptr) return inventory;
     inventory.searching = *searching;
-    const PW::Item* holder = searching->holder != 0 ? FindComponent<PW::Item>(world, searching->holder) : nullptr;
-    if (holder == nullptr || holder->definition >= rules->items.size()) return inventory;
-    const PW::ItemTree searched = PW::ItemTree::OfGround(*rules, world, world, world, searching->holder, holder->definition);
-    const PW::HeldEntry self{searching->holder, 0, *holder, std::nullopt, 0};
+    if (searching->holder == 0) return inventory;
+    // The holder searched: a corpse (its slots its character's: CorpseSlots; no item, so no head) or a container on the
+    // ground (its head the container).
+    std::optional<PW::ItemTree> searched;
+    std::optional<InventoryItemSnapshot> head;
+    if (const auto* corpse = FindComponent<PW::Corpse>(world, searching->holder)) {
+        searched.emplace(PW::ItemTree::OfCorpse(*rules, world, world, world, searching->holder, *corpse));
+    } else if (const auto* holder = FindComponent<PW::Item>(world, searching->holder); holder != nullptr && holder->definition < rules->items.size()) {
+        searched.emplace(PW::ItemTree::OfGround(*rules, world, world, world, searching->holder, holder->definition));
+        head = itemOf(PW::HeldEntry{searching->holder, 0, *holder, std::nullopt, 0});
+    } else {
+        return inventory;
+    }
     const auto* revealed = FindComponent<PW::Revealed>(world, own);
     const auto shown = [&](const PW::HeldEntry& entry) { return revealed == nullptr || revealed->Has(searching->holder, entry.id); };
-    inventory.searched = RegionsOf(searched, itemOf(self), shown, itemOf);
+    inventory.searched = RegionsOf(*searched, std::move(head), shown, itemOf);
     return inventory;
 }
 
