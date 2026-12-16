@@ -8,7 +8,9 @@
 3. 第 4 節：純淨 Code Review 由和實作者同一個模型做。
 4. 第 5 節：沒做、交出去的事。
 
-核准後你說「合併」才合併。
+**核准**：2026-12-16，使用者接受第 2～4 節，原話「照建議，都核准」（HANDOFF `v8-arch-gyo2-1216-approve-512-526-500`）。第 5 節交主會話的兩件，合併時記進〈後續小事〉。
+
+照常設授權（HANDOFF `v8-arch-gyo2-1216-merge-when-done`）：本頁沒有待你決定的項、最後一個程式 commit 的 L1 三平台綠、突變 VALID 且存活都已分類、merge-tree 乾淨時，由主會話直接合併，事後通知你。
 
 ## 1. 判定的結果
 
@@ -17,7 +19,7 @@
 | 核心 PvP 改前改後（宣告第 7.1 節，以 B0 為準） | B1～B5：一般輸出與 `--report --check` 都逐位元組相同。B6（B′ 之後）：一般輸出相同；`--report` 多三行（第 2 節） | 主 checkout `build/evidence/gyo2-item-executor-refactor/core_b*.txt` |
 | 本機 ctest（macOS x86_64） | B0～B3 328/328；B4 326/328（Engine 的 OS 測試 2 條逾時，單獨重跑通過）；B5 331/331；B6 367/367（不帶標籤過濾）。補「原地丟回」測試之後只跑 `world: search:*` 11/11 | dev_log 各批「驗證」 |
 | 相關突變（D184，本機） | B1 57/57、B2 44/44、B3 22/22、B4 39/39、B5 60/60、B6 82/82 killed | dev_log 各批；主 checkout `build/evidence/gyo2-item-executor-refactor/b*_mutations*.log` |
-| 完整突變重跑（Linux 主機 `docker --context gyo-linux`） | （待填）plan：head `8e1e9271e`、base `42be5a1eb`，changed-files 500 條 | 主 checkout `build/evidence/item-exec-b6/` |
+| 完整突變重跑（Linux 主機 `docker --context gyo-linux`） | `item-exec-b6`（head `8e1e9271e`、base `42be5a1eb`，changed-files，500 條，2 段，g++-14）：**VALID**，499 killed、0 survived、1 `wrong_failure`。那 1 條是 `fc-pickup-info-without-action`（焦點卡的突變），照宣告第 97 行與 #483 的分類為 `base`：突變的 `GroundView.cpp` 第 49～52 行在 `42be5a1eb..8e1e9271e` 沒改（本卡只改第 84 行），#483 已在 gyo2 的 base 單獨跑確認為 `wrong_failure`；這次沒再跑 classify。`e8bb085a2` 只改 `ItemTree::Take` 的迴圈，沒有突變落在那裡 | 主 checkout `build/evidence/item-exec-b6/` |
 | L1 三平台 | `e8bb085a2`，run 49793212487：三平台 success。前一次 `8e1e9271e`（run 49780089052）被 linux-x64 的警告基準擋下（GCC 14 對 `ItemTree::Take` 的 `-Wstringop-overflow` 誤報），`e8bb085a2` 把 range insert 改成逐個 `push_back` | GitHub Actions；dev_log 〈驗證（B′ 之後）〉 |
 | 設計審查 1（B4，Opus 5.5／high） | 修正後可以提交；照改，和宣告不同的寫成修訂 2 | dev_log B4 |
 | 設計審查 2（B5，Opus 5.5／high） | 沒有 must；照改 1～3、5～7，第 4 點不改，第 8 點交主會話 | dev_log B5 |

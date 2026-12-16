@@ -228,3 +228,9 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡「物品套用 executor �
   - 改成逐個 `push_back`（語意相同）。沒有突變落在這一行，Linux 完整重跑（`8e1e9271e`）的結果不受影響。本機沒有 GCC 14，無法重現，交下一次 L1 確認。
   - macos-arm64 沒分配到 runner（沒有 step、沒有 runner 名），排隊 15 分鐘後 cancelled。
 - L1（`e8bb085a2`，run 49793212487，手動 dispatch）：linux-x64、windows-x64、macos-arm64 全部 success，警告基準通過。
+- Linux 完整重跑 `item-exec-b6`（head `8e1e9271e`、base `42be5a1eb`，changed-files 500 條）：
+  - 開跑前照主會話的兩條確認：kernel-follow-target 的 seed 用 `docker wait` 等到結束；之後主機上 gyo- 容器合計 10 CPU，加上本卡 4 CPU 為 14 ≤ 16。seed 4 CPU／8 GiB、2 段各 2 CPU／4 GiB。
+  - 結果 **VALID**：499 killed、0 survived、1 `wrong_failure`（`fc-pickup-info-without-action`）。每條約 109 秒。
+  - 那 1 條照宣告第 97 行分類為 `base`：突變的 `GroundView.cpp` 第 49～52 行本卡沒改（只改第 84 行），#483 已在 gyo2 的 base 單獨跑確認同樣是 `wrong_failure`。沒再跑 classify。Linux 上為什麼對不上，仍未確認。
+  - `e8bb085a2` 是重跑之後的 commit，只改 `ItemTree::Take` 的迴圈，沒有突變落在那裡。
+  - 證據：主 checkout `build/evidence/item-exec-b6/`（`summary.txt`、`seg*/out/`）。
