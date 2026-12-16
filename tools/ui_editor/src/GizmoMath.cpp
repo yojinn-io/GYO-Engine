@@ -202,8 +202,8 @@ std::optional<GizmoHandle> HitGizmoHandle(const GizmoFrame& frame, const Vec2 mo
 
 GizmoRect DragGizmo(const GizmoHandle handle, const GizmoFrame& start, const Vec2 grab, const Vec2 mouse,
     const GizmoSnap& snap, const GizmoModifiers& modifiers) noexcept {
-    const float scale = GYO::Engine::Math::Max(0.001F, start.designScale);
-    const Vec2 delta{(mouse.x - grab.x) / scale, (mouse.y - grab.y) / scale};
+    const float designScale = GYO::Engine::Math::Max(0.001F, start.designScale);
+    const Vec2 delta{(mouse.x - grab.x) / designScale, (mouse.y - grab.y) / designScale};
     const Vec2 parent = ParentDesignSize(start);
     const DesignRect original = Layout(start.rect, parent);
     GizmoRect rect = start.rect;
