@@ -1,8 +1,9 @@
 # 事前宣告：World 世代的閘門，與換掉 `legsPlayed`（`v8-arch-gyo2-world-generation-gate`）
 
-2026-12-16 新建（修訂 1：敵對式檢查的意見）。Owner：net Module（GYO2 主會話開出的「任務卡」World 世代閘門）。**狀態：待動工前核准；核准後先不動工，等 #499（含 #510）合併進 `gyo2`、主會話定好和 net 通道卡的先後並通知後，fetch＋merge 動工（第 7 節）。** 作者 Opus 5.5／high。上段：net 的公開介面、Client 接收端與伺服器送方的行為、協議版本（第一批）；遊戲的網路訊息與 `MatchInfo` codec（第二批）。
+2026-12-16 新建（修訂 1：敵對式檢查的意見）。Owner：net Module（GYO2 主會話開出的「任務卡」World 世代閘門）。**狀態：動工前已核准（2026-12-16，見下）；先不動工，等 #499、#510、net 通道卡都合併進 `gyo2`、主會話通知後，fetch＋merge 動工（第 7 節）。** 作者 Opus 5.5／high。上段：net 的公開介面、Client 接收端與伺服器送方的行為、協議版本（第一批）；遊戲的網路訊息與 `MatchInfo` codec（第二批）。
 
 - 開卡：HANDOFF `v8-arch-gyo2-1210-469-world-generation-a2`（#469 Q1＝A2；使用者 2026-12-10 原話「這個照建議就好。」）；使用者 2026-12-16「開計劃中的卡」（`-1216-planned-cards-in-scope`）。
+- **動工前核准**（HANDOFF `v8-arch-gyo2-1216-approve-wave1`；使用者 2026-12-16 原話「照建議，都核准」）：Q1＝B′（兩端、不加 `Kind`）；Q2＝B（就地跟隨不做，完整版列待開卡）；Q3＝A（Match 在舊 World 先宣告）。先後由主會話照第 7.2 節的提案定：net 通道卡先、本卡後。動工時的模型／檔位：實作、設計審查 Opus／high；純淨 Code Review Fable／high（協議級，Engine 機制）。
 - 〈後續小事〉「換掉 `legsPlayed`」那一列由本卡接走，做成第二批，不另開卡（主會話 brief）。
 - 讀的程式：`gyo2` `01d5cc51d`。沒特別寫的行號都是它的。#499 讀的是它的延續分支 `claude/gyo2-sync-diff-eb`（`ebe528ce2`，已含 #510；PR #499 的 head 仍是 `claude/gyo2-sync-diff-51bbdc` `fd4d2518c`）；net 通道卡讀 `claude/gyo2-net-channels-b64fac` `b771d49f5`；#517 讀 `claude/mystifying-elbakyan-b19e45`。
 - **不參考 master**（`gyo2-no-master-algorithms-data`）：沒有引用 master 的網路算法、常數、數據。
