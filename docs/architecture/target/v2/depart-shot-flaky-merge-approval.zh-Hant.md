@@ -37,7 +37,9 @@ A 的訊號從 `TimeDiscarded(NotDriven)` 改成 `FixedTime::pending`（經 worl
 | 放寬的性質由誰守 | 無放寬。追上後回到 1、不 jump、誤差 ≤2 的三條 CHECK 不變 |
 | 根據與證據 | `build/evidence/v8-arch-gyo2-depart-shot-flaky/l1-regression/`：`base-speed-reversed.txt`（merge-base）、`mut-net.txt`（改前 9/10）、`mut-net2.txt`（改後 10/10）；宣告第 7 節 |
 
-## 4. 請你定：net 的 `ClockSyncSettings` 這次要不要搬進資料檔（批次表〈每批的設計審查〉第 6 項）
+## 4. 已定：net 的 `ClockSyncSettings` 這次要不要搬進資料檔（批次表〈每批的設計審查〉第 6 項）
+
+**使用者定 A：記後續，這次不搬**（2026-12-17，原話「照建議，都核准」，HANDOFF `v8-arch-gyo2-1217-approve-526-524-517`）。
 
 - 規則：預設值放資料、Engine 帶預設資料檔；已合併的寫死值「下次動到該 Module 時一起搬」。本批動到 `ClockSyncSettings`（加了 `handshakeSamples`），照字面這次就是「下次」。
 - 現況：同一組還有 10 個寫死值（`snapTicks`、`deadbandTicks`、`speedup` 等，參數照 lightyear）。另外 `NetModule.cpp` 在 Prepare 無條件放 `ClockSync{}`，作者沒有正式的覆蓋入口。
@@ -50,7 +52,7 @@ A 的訊號從 `TimeDiscarded(NotDriven)` 改成 `FixedTime::pending`（經 worl
 
 | 項目 | 觸發條件 |
 |---|---|
-| `ClockSyncSettings` 整組搬進資料檔，並補作者覆蓋入口（第 4 件選 A 時） | 下一次動 net clock sync 的批，或第一位要調參數的作者 |
+| `ClockSyncSettings` 整組搬進資料檔，並補作者覆蓋入口（第 4 件定 A） | 下一次動 net clock sync 的批，或第一位要調參數的作者 |
 | `ClockSync.synced` 現在的意思是「Tick 對齊目標」，產品（`ClientWorld.cpp` 讀 `remoteTick`／`rttTicks`、插值清時間軸）拿它當「有估計」用。不走 step 時估計仍有效，卻被擋掉。把「有估計」和「Tick 對齊」分開（lightyear 的插值時間軸有自己的 sync 狀態） | 第一個「World 不走 step 時也要顯示對手」的場景 |
 | pause 時 `pending` 是 0、算有走；暫停中誤差超過 10 會 jump（lightyear 一樣）。寫進 net 宣告 D-9 | 第一個要在 net Client 上 pause 的產品 |
 | client 新案的等待條件 `behind()`（`lastError` 8～9.5）是修前的失敗路徑；修後多半走 150 幀上限。前提已用 `REQUIRE` 寫成和路徑無關（生成中＋RTT 已量到），等待可以再簡化 | 下一次動這一案 |
