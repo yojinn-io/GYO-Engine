@@ -24,7 +24,7 @@
 | T1b | PR #487、L1 三平台過、toolchain 列三平台過；已合併（#487、`6b677411f`，2026-12-11） | 12-10 主會話轉來開工。<br>寫完：視窗、`gui` 預設變體、`release=true`、`checks.json`。<br>**授權告示**：使用者 12-11 選 A（第 7.5 節）；修訂 3 改成「檔不在只警告」（`v8-arch-gyo2-1211-license-missing-warns`）。<br>審查：設計審查（blocker 0、should 2、nit 7）與純粹 Code Review（Opus，15 點）都做完，處理見第 7.4 節的表。<br>本機（Intel macOS）：ctest 317 全過（doctest 43 案、GUI 3 案），合併 gyo2 後 318；突變 21/21 killed。<br>CI：L1 run 48599353463 三平台過，和 T1a 的時間差在 ±4 分鐘內（dev_log）；package-trial run 48599345603（手動，repo 沒有 `package` label）toolchain 列三平台過。<br>分類與偏離見第 7.4 節 |
 | T2 | 已合併（#490、`4ca33b1f6`，2026-12-12） | 12-11 主會話轉來「開始 T2」。<br>寫完：編輯核心（`51bb54f49`）、`plugins/imgui_tool_window`（原名 `tool_shell`；audio_editor 改用）、`gui` 預設變體、`release=true`、`checks.json`、README（鍵表）。<br>審查：設計審查（blocker 0、should 3、nit 8）；純粹 Code Review 的共用 plugin 用 Fable、voxel＋audio 用 Opus，都沒有 blocker；處理見第 7.6 節的表。工具控制器記成 T5 的第一步。<br>本機（Intel macOS）：ctest 326 全過；突變：共用 plugin 8/8、voxel 60/60、audio 40/40 killed。<br>共用 plugin 先以 `plugins/tool_shell` 提交；使用者 12-11 定名 `imgui_tool_window`（HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`），同一 PR 改名搬到 `plugins/imgui_tool_window/`，突變 ID 改成 `tools-window-*`，用詞表 4.1 的 Plugin 列補通用規則。<br>CI：L1 run 48647801680 三平台全綠（linux-x64、macos-arm64、windows-x64）；改名後 run 48743975953 三平台全綠 |
 | T3 | 已合併（#501、`4de50fd4b`，2026-12-14） | 12-12 主會話轉來「開始 T3」（HANDOFF `v8-arch-gyo2-1212-tools-t3-start`）；修訂 1～7 見第 7.7 節；合併記錄在 HANDOFF `-1214-merge-501-488-516`；留下的 T3-2（orbit 共用）在〈後續小事〉 |
-| T4 | 子批宣告（第 7.8 節）交主會話；draft PR | 12-16 主會話轉來「開始 T4」（使用者 12-16「開計劃中的卡」）。基底 `origin/gyo2` `01d5cc51d`。要核准的上段六項見第 7.8.10 節（Q-T4-1 catalog、中間文件 `gyo.ui_source`、編輯模型、Q-T4-2 作者持有文件的圖片、`imgui_tool_window` 的換檔提問、估時 29～37 h）。核准前不寫程式 |
+| T4 | 動工（第 7.8 節）；draft PR #526 | 12-16 主會話轉來「開始 T4」（使用者 12-16「開計劃中的卡」）。基底 `origin/gyo2` `01d5cc51d`。**12-16 動工前核准**（使用者「照建議，都核准」，HANDOFF `v8-arch-gyo2-1216-approve-wave1`）：第 7.8.10 節六項照宣告，**但 Q-T4-2＝A**（不是卡片推薦的 B），估時 32～42 h |
 | T5 | 未開始（排在 T4 合併之後，主會話 12-16） | — |
 
 ---
@@ -297,7 +297,7 @@ v8-arch-gyo2-tools-port
 | T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4＝A）；第一個 release 工具（授權告示、驗收契約） | T1a 不依賴 T0；T1b 依賴 T0 | 14～20 h（修訂 1：加打包的部分，S6）；**19～27 h**（修訂 2，12-11：授權告示選 A，第 7.5 節第 8 點） | Opus／high（使用者 12-09 的試行：工具移植是普通功能；第 7.3 節） |
 | T2 | `v8-arch-gyo2-tools-map` | **上段**（修訂 1）：新的共用 plugin（公開介面）；地圖格式不變 | T1 | 20～30 h | Fable／high |
 | T3 | `v8-arch-gyo2-tools-model` | **上段**：新的資料格式（中間文件 `gyo.model_events`，第 7.7.3 節；不讀寫 catalog） | T2 | 14～20 h；**18～25 h**（子批宣告修訂 1、2，第 7.7.7 節） | Fable／high |
-| T4 | `v8-arch-gyo2-tools-ui` | **上段**：編輯模型可能動 `json` Module；**12-16 子批宣告改**：新的中間格式 `gyo.ui_source`、`imgui_tool_window` 的公開介面、（Q-T4-2 選 A／B 時）Engine 的公開介面；不動 `json`（第 7.8 節） | T2；先寫子批宣告交使用者 | 22～30 h；**29～37 h**（子批宣告，Q-T4-2＝B；第 7.8.9 節） | Fable／high；**12-16 改**：工具 Opus／high，Engine 那一段（Q-T4-2 選 A／B）提議 Fable／high（主會話 12-16） |
+| T4 | `v8-arch-gyo2-tools-ui` | **上段**：編輯模型可能動 `json` Module；**12-16 子批宣告改**：新的中間格式 `gyo.ui_source`、`imgui_tool_window` 的公開介面、（Q-T4-2＝A）Engine `asset`、`world_asset` 的公開介面；不動 `json`（第 7.8 節） | T2；先寫子批宣告交使用者 | 22～30 h；**32～42 h**（12-16 核准，Q-T4-2＝A；第 7.8.9 節） | Fable／high；**12-16 改**：工具 Opus／high，Engine 那一段（`asset`、`world_asset`）Fable／high（主會話 12-16） |
 | T5 | `v8-arch-gyo2-tools-map-2` | 下段 | T2 | 10～16 h | Fable／high |
 
 - 每批：實作者、審查者（每批的設計審查）Opus／high；檢驗者跟實作者。純粹 Code Review 照 navigator 用 Fable／high。
@@ -906,7 +906,7 @@ T3 model_viewer
 
 2026-12-16 主會話轉來「開始 T4」（使用者 12-16「開計劃中的卡」；T4 是 `feature-lines.zh-Hant.md` 工具線「排隊（已核准，依序）」第一項）。基底 `origin/gyo2` `01d5cc51d`（含 T3 #501、物品編輯器 #502、AssetBuilder AB-bake #515）。這一節是動工前的子批宣告：**主會話轉來核准才實作**；宣告階段只讀碼、寫文件（主會話 12-16：本機很忙）。
 
-**上段**（當這一批的上段條件，第 7.8.10 節列出要核准的項目）：新的資料格式（中間文件 `gyo.ui_source`，第 7.8.3 節）；`plugins/imgui_tool_window` 的公開介面（未存提問，第 7.8.6 節）；Q-T4-2 選 A 或 B 時，Engine 的 `asset`／`world_asset` 或 `ui`／`world_ui`／`ui_render` 的公開介面。實作者、審查者 Opus／high；純粹 Code Review：工具部分 Opus／high（主會話 12-16：工具用 Opus，Fable 只給機制級）；Q-T4-2 選 A 或 B 時，Engine 那一段算機制級，提議用 Fable／high（由主會話定）。
+**上段**（當這一批的上段條件，第 7.8.10 節列出要核准的項目）：新的資料格式（中間文件 `gyo.ui_source`，第 7.8.3 節）；`plugins/imgui_tool_window` 的公開介面（未存提問，第 7.8.6 節）；Engine 的 `asset`、`world_asset` 的公開介面（Q-T4-2＝A，12-16 核准）。實作者、審查者 Opus／high；純粹 Code Review：工具部分 Opus／high（主會話 12-16：工具用 Opus，Fable 只給機制級）；Engine 那一段（`asset`、`world_asset`）算機制級，Fable／high（主會話 12-16）。
 
 **依據**：本文件第 5.0 節（交互模式 A）、第 5.4 節（功能表）；HANDOFF `v8-arch-gyo2-1212-t3-tools-no-catalog-d1`（「未涵蓋：ui_editor『讀 catalog』算不算碰（T4 開工前問）」）、`-1212-t3-model-viewer-intermediate-doc`、`-1212-502-item-editor-intermediate-doc`、`-required-fix-bl5-preview`（preview 要不要搬出 Engine）；批次表〈後續小事〉（第 7.8.8 節逐列判）。master 的盤點用 `origin/master` `3b411e218`；gyo2 的出處照 `01d5cc51d`。
 
@@ -1014,21 +1014,33 @@ T3 model_viewer
 
 - **畫法**：ui_editor 的 World 帶 world_ui、ui_render（與它們要的 unit，前提 6）；文件是作者持有的 `UiDocument`，binding 用 `PreviewBindings` 的結果放進 `UiBindings`（互動時照 master 改寫回去，`M:src/PreviewAdapter.cpp:358-383`）；一台 `Camera2d` 畫進 `RenderTargets` 的 target，`UiRoot::camera` 指它，ImGui 畫布用 `ImGui::Image`（`ImguiTargetTexture`，T3 `ViewerWindow.cpp:445` 同形）。這就是第 5.4 節寫的「比 master 用 ImGui draw list 模仿更接近遊戲」。Godot 編輯器也是用引擎本身把被編輯的場景畫進一個 SubViewport（`~/Code/GitHome/godot/editor/editor_node.cpp:9137`）。
 - **字型**：照路徑讀檔、`FontLoader` 直接呼叫，`UiText::AddFont(路徑字串, 字型)`（前提 4；`document.fonts` 的值就是那個字串）。
-- **圖片**：看 Q-T4-2。
+- **圖片**：照 Q-T4-2＝A：工具照路徑讀圖、解成 `ImageData`，放進 AssetStore 拿到 Handle；預覽用的那份 `UiDocument`（不是要存的那份）把 `texture_asset` 換成那個 Handle 的 id，world_ui 照舊按 id 要。
 - **Gizmo**：`GizmoMath` 照搬（純數學）；畫在 ImGui 這一層，疊在預覽圖上。master 的「gizmo 和 UI 版面算出的像素一致」測試（`M:tests/ui_editor/EditorCoreTests.cpp:611`）改成和 world_ui 排出的版面（`UiRootState` 的 laid 結果）比。
 - **互動模式**：照 Bevy `render_ui_to_texture.rs`：滑鼠在畫布裡時，工具把位置換成 target 的邏輯像素，送 `PointerInput`（`Custom` 指標、`location.target`＝預覽的 target）；不在互動模式時 `UiRoot::acceptsInput = false`。鍵盤與文字框的輸入法怎麼接，第 7.8.9 節第 5 步先驗，接不上就停（停止條件）。
 
-**Q-T4-2：作者持有的 UI 文件沒有圖片的路（Engine 機制的缺口；交使用者）**
+**Q-T4-2：作者持有的 UI 文件沒有圖片的路（Engine 機制的缺口；12-16 核准 A）**
 
 前提 5：字型有作者的路（`UiText::AddFont`），圖片沒有，world_ui 一律向 AssetStore 照 id 要。這不只是工具的事：任何作者持有的 UI 文件（例 performance overlay 那種嵌入的）都用不了圖片。
 
 | | 做法 | 動到的公開介面 | 估時 |
 |---|---|---|---|
-| A | Bevy 式：AssetStore 能放入記憶體裡的值、拿到 Handle（Bevy `Assets::add`，`~/Code/GitHome/bevy/crates/bevy_asset/src/assets.rs:401`；UI 圖片是 `Handle<Image>`，`crates/bevy_ui/src/widget/image.rs:27`） | `asset`、`world_asset` | 6～8 h（Handle 現在綁 id，要定沒有 id 的 Handle 怎麼表示；未細查） |
-| **B（推薦）** | 照字型的路：作者持有的文件，圖片由作者給（例：`UiText::AddFont` 旁邊的同形 API，收 `shared_ptr<const ImageData>`）；world_ui 對作者持有的文件不再向 AssetStore 要；ui_render 收 render 已有的 `ImageRef` 兩支（前提 5） | `ui`、`world_ui`、`ui_render` | 3 h |
+| **A（12-16 核准）** | Bevy 式：AssetStore 能放入記憶體裡的值、拿到 Handle（Bevy `Assets::add`，`~/Code/GitHome/bevy/crates/bevy_asset/src/assets.rs:401`；UI 圖片是 `Handle<Image>`，`crates/bevy_ui/src/widget/image.rs:27`） | `asset`、`world_asset` | 6～8 h |
+| B（卡片原推薦） | 照字型的路：作者持有的文件，圖片由作者給（`UiText::AddFont` 旁邊的同形 API，收 `shared_ptr<const ImageData>`） | `ui`、`world_ui`、`ui_render` | 3 h |
 | C | T4 不預覽圖片：`image` 元素畫成佔位框加檔名；缺口另開卡 | 無 | 0.5 h |
 
-推薦 B：gyo2 已有的寫法就是「Handle 或作者持有的值」兩支（`UiDocumentRef`、render 的 `ImageRef`），B 照這個形補齊，範圍只在 UI；A 是 Bevy 的形，但會改 asset 的 Handle 設計，範圍大於這張卡要的。C 不改 Engine，但缺口留著，出貨的 UI 現在不用圖片，看不出影響（記憶 `gyo2-mechanism-not-conservative`：這種「之後再放寬」的不推薦）。
+**核准與理由**（主會話轉來，使用者 12-16「照建議，都核准」，主會話寫明這題照 A）：B 把「Handle 或作者持有的值」兩條路擴到第三處、偏離 Bevy；A 是通用機制，程式產生的貼圖、render target 之後都能走。卡片原本推薦 B 的理由（範圍只在 UI、照 gyo2 已有的兩支）不採。
+
+**A 的做法**（卡片判、可推翻；照 Bevy，Bevy 的 `AssetId` 是只在行程內的識別，`crates/bevy_asset/src/id.rs:15`；`add` 配 `Index`、最後一個強 Handle 放掉時由 `track_assets` 移除不是 asset server 管的那些，`assets.rs:570-577`）：
+
+1. **`AssetStore::Add<T>(T value) -> Handle<T>`**：值直接是 Loaded（不排工作、不讀檔），版本照常加一。**id 由 store 配**，用 catalog 不收的字元開頭（`IsValidAssetId` 只收 `[a-z0-9._-]`），所以永遠不和 catalog 的 id 撞，`Request` 在拿鎖之前就分得出是哪一邊。
+2. **壽命**：照 Bevy，最後一個強 Handle 放掉後，維護（`Pump`）把它移除，之後這個 id 不再認得（`Request` 回 `UnknownId`）；沒有「復活」，因為沒有檔可以重讀。
+3. **`Request(那個 id)`**：還活著就共用同一個核心（命中），world_ui 照舊按 id 要就拿得到；`TypeMismatch` 照常。
+4. **不碰檔的那些**：`Reload`、`ChangedSinceRead`、內容監看都跳過放入的值；`Snapshot`／`AssetView` 照常看得到（Loaded、revision）。
+5. **`world_asset`**：`AssetRequests::Add<T>(T)`（Bevy 在 System 裡用 `ResMut<Assets<T>>::add`）。不建 World 的工具直接用 `AssetStore::Add`。
+6. **AS-6 的寫法**：`AssetId` 的「持久鍵」說的是 catalog 的 id；store 配的 id 只在行程內（同 Bevy `Index`），不進存檔與權威資料。Handle 的雜湊仍只用 id 字串（AS-6 的守衛不變）。asset 宣告與 `asset.zh-Hant.md` 的 Design Invariants 在同一變更裡補這一句。AS-12（catalog 是 Data Contract）不動：放入的值不進 catalog。
+7. **計數**：`AssetStoreCounts` 加放入與放入值的移除兩欄，5.8 的對帳式照加（放入不算 request）。
+
+**不做**：照 id 放入（Bevy `insert`／`Uuid`）、改已放入的值（Bevy `get_mut`）。T4 換圖時放入新的、換預覽文件裡的 id；有需要的作者再提。
 
 #### 7.8.6 未存的改動：換檔前先問（〈後續小事〉「工具換檔、換內容根時不先問未存的改動」；這次做）
 
@@ -1083,9 +1095,9 @@ T3 model_viewer
 - 預覽：不開視窗跑 N 輪，預覽相機的 target 上有 ui_render 的 `Pass2D`、ImGui 相機取樣那個 target（T3 的 GUI smoke 同形）。
 - 未存提問：Open／New 在有改動時不換，三個答案各自的結果；沒有改動時直接換（四個工具各一案，提問本身的狀態機在 `imgui_tool_window` 測）。
 - Gizmo 與版面一致（第 7.8.7 節）。
-- Q-T4-2 選 B：作者給的圖片出現在 ui_render 的 pass 裡，作者持有的文件不向 AssetStore 要圖；Handle 的文件照舊。
+- Q-T4-2＝A（asset、world_asset 的行為測試）：`Add` 給的 Handle 立刻讀得到值、不排工作不讀檔；同一個 id 的 `Request` 命中同一個核心；最後一個 Handle 放掉、`Pump` 之後移除，再 `Request` 是 `UnknownId`；配的 id 不和任何 catalog id 相同；`Reload`、`ChangedSinceRead` 不碰它；計數對得上；經 world_asset 放入的值出現在 `AssetView`。工具這邊：預覽文件裡的圖片出現在 ui_render 的 pass 裡。
 
-**突變**（D184）：`tools-ui-source-version`、`tools-ui-source-unknown-field-kept`、`tools-ui-path-absolute`、`tools-ui-path-backslash`、`tools-ui-broken-rewritten`、`tools-ui-missing-file-refused`、`tools-ui-import-writes-gyo-ui`（存成遊戲格式）、`tools-ui-undo-not-coalesced`、`tools-ui-gizmo-*`（照搬 master 的 gizmo 突變對象）、`tools-window-replace-skips-prompt`、`tools-window-save-answer-ignores-failure`；Q-T4-2＝B 加 `ui-author-image-requested`（作者持有的文件仍向 AssetStore 要圖）。
+**突變**（D184）：`tools-ui-source-version`、`tools-ui-source-unknown-field-kept`、`tools-ui-path-absolute`、`tools-ui-path-backslash`、`tools-ui-broken-rewritten`、`tools-ui-missing-file-refused`、`tools-ui-import-writes-gyo-ui`（存成遊戲格式）、`tools-ui-undo-not-coalesced`、`tools-ui-gizmo-*`（照搬 master 的 gizmo 突變對象）、`tools-window-replace-skips-prompt`、`tools-window-save-answer-ignores-failure`；Q-T4-2＝A 加 `asset-add-queues-job`（放入的值仍排工作）、`asset-add-id-collides`（配的 id 落在 catalog 的字元範圍）、`asset-add-never-removed`（放掉後不移除）、`asset-add-reload-touches`（`Reload`／`ChangedSinceRead` 碰到放入的值）。
 
 **步驟與估時**：
 
@@ -1096,24 +1108,24 @@ T4 ui_editor
 │               History、FileAccess                                                                    7 h
 ├─ 第 3 步  high｜shell 操作表（結構操作各一個；屬性編輯用一個 ui.set_element，收那個元素的 gyo.ui 物件、由 codec 驗）、
 │               CLI（validate、roundtrip）、project.json、tools.csv、checks.json、README                    3.5 h
-├─ 第 4 步  high｜Q-T4-2（B：作者給的圖片；A 6～8 h；C 0.5 h）                                             3 h
+├─ 第 4 步  high｜Q-T4-2＝A：AssetStore::Add、world_asset 的 AssetRequests::Add、計數、asset 宣告的 AS-6 補句    6～8 h
 ├─ 第 5 步  high｜GUI：imgui_tool_window、階層、檢視器、畫布（預覽、gizmo、吸附、方向鍵微調）、選檔與「找不到」的標示、
 │               互動模式（自訂指標、鍵盤、文字框）                                                         10 h
 ├─ 第 6 步  high｜未存提問：imgui_tool_window 的提問＋接 model_viewer、item_editor、audio_editor、ui_editor          3 h
 └─ 第 7 步  high｜突變、設計審查、純粹 Code Review、修正、L1 三平台、dev_log                                 5 h
 ```
 
-- **估時 29～37 h**（第 6 節 T4 列原 22～30 h）。多的：未存提問（〈後續小事〉那一列，約 +3 h）、Q-T4-2 的 Engine 補口（B 約 +3 h）、匯入 `gyo.ui`（約 +1 h）；少的：不做 catalog 掛載與 asset id 選擇器、不做自己的預覽畫法（約 −3 h）。這是修訂，隨子批宣告一起核准。Q-T4-2 選 A 時 32～42 h，選 C 時 26～34 h。
-- **停止條件**（第 8 節之外）：超過上限的 1.5 倍（B：37 h → 55.5 h；A 63 h；C 51 h）；第 1 步跑不通（world_ui 要改公開介面才畫得進 render target）→ 停、回報；互動模式的鍵盤或輸入法要改 Engine 的 input／picking／world_ui 公開介面才接得上 → 停、回報（互動模式可以先拆出去）；`gyo.ui` 的 codec 要改才裝得下路徑 → 停；`imgui_tool_window` 的公開介面要改到第 7.8.6 節以外 → 停、回報主會話；Q-T4-2 實作時要動的公開介面超過所選選項列的範圍 → 停。
+- **估時 32～42 h**（12-16 核准，Q-T4-2＝A；第 6 節 T4 列原 22～30 h）。多的：未存提問（〈後續小事〉那一列，約 +3 h）、Q-T4-2 的 Engine 補口（A 約 +6～8 h）、匯入 `gyo.ui`（約 +1 h）；少的：不做 catalog 掛載與 asset id 選擇器、不做自己的預覽畫法（約 −3 h）。宣告時另列的 B 29～37 h、C 26～34 h 不採。
+- **停止條件**（第 8 節之外）：超過上限的 1.5 倍（42 h → 63 h）；第 1 步跑不通（world_ui 要改公開介面才畫得進 render target）→ 停、回報；互動模式的鍵盤或輸入法要改 Engine 的 input／picking／world_ui 公開介面才接得上 → 停、回報（互動模式可以先拆出去）；`gyo.ui` 的 codec 要改才裝得下路徑 → 停；`imgui_tool_window` 的公開介面要改到第 7.8.6 節以外 → 停、回報主會話；Q-T4-2 實作時要動的公開介面超過 `asset`、`world_asset`（例：要改 `Handle` 的形、world_ui 要改才吃得到放入的值）→ 停、回報。
 
 #### 7.8.10 要核准的事（上段）
 
 1. **Q-T4-1**：ui_editor 不讀 catalog、寫中間文件（推薦 A）。
 2. **中間文件 `gyo.ui_source` v1**（第 7.8.3 節）：形、對應表、檢查的分工（第 7.8.4 節）；開 `gyo.ui`＝匯入（第 7.8.3 節第 6 點）。
 3. **編輯模型**：`UiDocument`＋Engine codec，不動 json Module（第 7.8.2 節 (2)）。
-4. **Q-T4-2**：作者持有文件的圖片（推薦 B；A、C 見表）。
+4. **Q-T4-2**：作者持有文件的圖片（卡片推薦 B；**12-16 核准 A**）。
 5. **`imgui_tool_window` 的「換掉之前」提問與關窗提問的 Save**（第 7.8.6 節）。
-6. 估時 29～37 h（B）與停止條件（第 7.8.9 節）。
+6. 估時與停止條件（第 7.8.9 節；宣告時 B 29～37 h，**12-16 核准 A：32～42 h**）。
 
 卡片判、不必核准、可推翻的：preview 留在 Engine（第 7.8.2 節 (3)）；中間文件不另放檔案表（第 7.8.3 節第 4 點）；voxel_map_editor 不改（第 7.8.6 節）；〈後續小事〉的逐列判（第 7.8.8 節）；測試的分類（第 7.8.7 節）。
 
@@ -1124,7 +1136,7 @@ T4 ui_editor
 1. **工具共用骨架**：#497 待開卡 (1)（`CallCommandLine`、`Command()` 合一）＋#508 P8＋研究卡 #511 (3)（`FileAccess` 共用）。觸發：**已成立**（#497、#501 都已合併）；建議在 T4 合併後開，ui_editor 一起收。和 AssetBuilder 卡（`tools/asset_builder`）的先後由主會話排。
 2. **AssetBuilder 的 `gyo.ui_source` 轉換器**：照第 7.8.3 節的對應表與第 7.8.4 節的右欄。觸發：T4 合併後；併進 AssetBuilder 線（AB-adopt 或之後的子宣告），brief 帶第 7.8.3、7.8.4 節。
 3. **voxel_map_editor 的換檔提問統一**（改成和另外四個一樣的提問，第 7.8.6 節）。觸發：下一次動 `tools/voxel_map_editor/src/gui/` 的批（和 #497 待開卡 (2) 同批）。
-4. Q-T4-2 選 C 時：**作者持有的 UI 文件的圖片**（A 或 B）。觸發：第一份用到圖片的作者持有文件，或使用者提出。
+4. ~~Q-T4-2 選 C 時的作者持有文件圖片~~：Q-T4-2＝A，T4 內做，不開卡。
 
 ## 8. 停止條件
 
