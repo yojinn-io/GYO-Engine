@@ -12456,7 +12456,7 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    if (place->save.takesCarried) {",
+   "find": "    if (origin->takesCarried) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: where the stage takes*",
@@ -15113,8 +15113,8 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, pathOf(item));",
-   "replace": "        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, pathOf(item).first(1));",
+   "find": "        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, *item);",
+   "replace": "        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, item->first(1));",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a carried item dragged*",
    "expect": "st-page-carried-move"
@@ -15126,11 +15126,102 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, *rules, drop.from.slot - 1, pathOf(drop.to.holder), slotOf(drop.to));",
+   "find": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, *rules, drop.from.slot - 1, *holder, slotOf(drop.to));",
    "replace": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutOfSave(path, *rules, drop.from.slot - 1);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
    "expect": "st-page-move"
+  },
+  {
+   "id": "pvp-i4u-released-on-self",
+   "what": "where a drag is released is read from the drop targets (picking sends none for the dragged element itself): released back on it, the item is dropped",
+   "guards": [
+    "inventory-i4-ui-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "                } else if constexpr (std::is_same_v<Event, P::PointerReleased>) {",
+   "replace": "                } else if constexpr (std::is_same_v<Event, P::Dropped>) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging an item*",
+   "expect": "pvp-i4u-on-page"
+  },
+  {
+   "id": "pvp-i4u-on-page-drops",
+   "what": "released on the page but on no list (a title), the item is dropped",
+   "guards": [
+    "inventory-i4-ui-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "        place.onPage = place.onPage || node->root == kOverlay;",
+   "replace": "        place.onPage = place.onPage;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: dragging an item*",
+   "expect": "pvp-i4u-on-page"
+  },
+  {
+   "id": "pvp-i4u-drag-esc-closes",
+   "what": "Esc during a drag closes the page instead of ending the drag",
+   "guards": [
+    "inventory-i4-ui-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    } else if (controls->escapePressed && gesture.Read().drag) {\n        gesture->drag.reset();\n    } else if (controls->tabPressed",
+   "replace": "    } else if (controls->tabPressed",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the pointer resting on an item*",
+   "expect": "pvp-i4u-drag-esc"
+  },
+  {
+   "id": "pvp-i4u-stash-cycle-said",
+   "what": "a carried item moved into itself is refused as no such slot, not as into itself",
+   "guards": [
+    "inventory-i4-ui-declaration 4.7"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "        return Refused(save, StashRefusalCode::Cycle, moved);",
+   "replace": "        return Refused(save, StashRefusalCode::NoSuchSlot, moved);",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a carried item moved*",
+   "expect": "into itself"
+  },
+  {
+   "id": "pvp-i4u-solo-shows-unrevealed",
+   "what": "a single player's search column shows the pack's items not yet revealed",
+   "guards": [
+    "inventory-i4-ui-declaration 7.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "return revealed == nullptr || revealed->Has(searching->holder, entry.id); };",
+   "replace": "return true; };",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: single player: the search's column*",
+   "expect": "pvp-i4u-solo-revealed"
+  },
+  {
+   "id": "pvp-i4u-search-holder",
+   "what": "an item released on another holder's row moves into the holder it came from, not the row's",
+   "guards": [
+    "inventory-i4-ui-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "    return {InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Move, .item = item, .holder = to->holder, .slot = to->slot}};",
+   "replace": "    return {InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Move, .item = item, .holder = from.holder, .slot = to->slot}};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the search's column*",
+   "expect": "pvp-i4u-search-move"
+  },
+  {
+   "id": "pvp-i4u-solo-inventory-pauses",
+   "what": "a single player's inventory page stops the Solo World as the pause does",
+   "guards": [
+    "inventory-i4-ui-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);",
+   "replace": "        exchange->SetPaused(solo && (world.Resource<GamePageState>()->Current() == GamePage::Paused || world.Resource<GamePageState>()->Current() == GamePage::Inventory));",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: single player: the search's column*",
+   "expect": "pvp-i4u-solo-not-paused"
   }
  ]
 }

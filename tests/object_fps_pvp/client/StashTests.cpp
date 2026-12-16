@@ -286,7 +286,7 @@ TEST_CASE("client: stash: a carried item moved to another carried slot goes ther
                  PC::StashedItem{"nailer_v2", 7, 0});
     CheckRefused(PC::MoveCarried(rules, save, packBox, character, "pocket_1"), save, PC::StashRefusalCode::SlotTaken, "a taken pocket",
                  PC::StashedItem{"nail_ammo", 0, 10});
-    CheckRefused(PC::MoveCarried(rules, save, inPack, inPack, "pack_2"), save, PC::StashRefusalCode::NoSuchSlot, "the pack into itself",
+    CheckRefused(PC::MoveCarried(rules, save, inPack, inPack, "pack_2"), save, PC::StashRefusalCode::Cycle, "the pack into itself",
                  PC::StashedItem{"pack_basic", 0, 0, pack.contents});
     const std::vector<std::size_t> nowhere{7};
     CheckRefused(PC::MoveCarried(rules, save, nowhere, character, "pocket_2"), save, PC::StashRefusalCode::NoEntry, "no item there");
@@ -300,7 +300,7 @@ TEST_CASE("client: stash: a carried item moved to another carried slot goes ther
     pouches.contents = {Carried("pouch", "pack_1"), Carried("pouch", "pack_2")};
     const PC::PlayerSave nested = SaveOf({pouches}, {});
     const std::vector<std::size_t> first{0, 0};
-    CheckRefused(PC::MoveCarried(rules, nested, first, first, "p1"), nested, PC::StashRefusalCode::NoSuchSlot, "a pouch into itself",
+    CheckRefused(PC::MoveCarried(rules, nested, first, first, "p1"), nested, PC::StashRefusalCode::Cycle, "a pouch into itself",
                  PC::StashedItem{"pouch", 0, 0});
 }
 

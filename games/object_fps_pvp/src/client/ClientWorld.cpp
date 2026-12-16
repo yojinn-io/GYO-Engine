@@ -5,6 +5,7 @@
 #include "client/DepartureView.hpp"
 #include "client/FixtureView.hpp"
 #include "client/FrameEntities.hpp"
+#include "client/GameOrigin.hpp"
 #include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
 #include "client/InventoryScreen.hpp"
@@ -1910,32 +1911,6 @@ K::SystemResult NoteLegMove(K::Res<PW::MatchInfo> info, K::ResMut<SimLegs> legs)
     return {};
 }
 
-// Which game the screen is and where it goes back to: the Gateway's room the lobby leaves (multiplayer), the player's
-// save and whether the rules it plays take the carried items from it (sim::EntryRules); multiplayer's hand-in: its seconds
-// (client.json's hand_in), the user it plays as, the Gateway it came through and how long the Match keeps a seat by the
-// rules it plays (sim::SeatRules: the save's entry); the leave's and the reconnection's seconds (client.json's reconnect), the
-// ResumeMatch whose attempt the game is (none: a game entered), and where the Client would have started
-// (ClientStart::afterSplash: a ResumeMatch begun at the start goes on there).
-struct GameOrigin final {
-    static constexpr bool kInSummary = false;
-    Screen screen = Screen::MultiGame;
-    std::uint64_t room = 0;
-    std::string savePath;
-    // Whether the game takes the carried items from the save (the stage's entry rules), and so writes back what the
-    // player has when it ends: not, it neither reads nor hands in, nor writes the save in any way.
-    bool takesCarried = false;
-    std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
-    std::optional<N::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
-    std::shared_ptr<const PW::GameContent> game;  // the arenas and team rules this Client has
-    PW::HandInSeconds handIn;
-    std::uint64_t user = 0;
-    std::string gateway;
-    std::optional<double> holdSeconds;
-    PW::ReconnectSeconds reconnect;
-    std::optional<ResumeState> resume;
-    ScreenChange afterStart;
-};
-
 // The single player's entry (save-loadout declaration 6.2): the list it entered with (ScreenChange::carried, the save's
 // carried list as the room read it), whether the Solo World's player made from it has been seen, whether the entries
 // it refused are in the save's stash, and why their write failed (empty: it did not).
@@ -3470,8 +3445,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
     // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
-    const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options), StageOf(change, options)).tables;
-    BuildInventoryScreen(setup, options.content->presentation, StashSave{SavePath(dataDirectory), tables.entry.carried});
+    BuildInventoryScreen(setup, options.content->presentation);
     r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
     r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
     r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}, TrackDepartureSystem{}}, {DepartureReady()}));
@@ -3495,6 +3469,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
+    const PW::RuleTables tables = options.content->game->RulesOf(PlayingEndOf(change), RoomTeamRulesOf(change, options), StageOf(change, options)).tables;
     const auto* start = setup.ProductBuffer().Find<ClientStart>();
     GYO_ASSERT(start != nullptr && "the Client's Worlds need ConfigureClient (it keeps their ClientStart)");
     const std::uint64_t user = LocalUserOf(change, options);

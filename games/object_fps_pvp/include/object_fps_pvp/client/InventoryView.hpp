@@ -100,11 +100,11 @@ struct InventoryDrop final {
     world::ItemOp op;
     friend bool operator==(const InventoryDrop&, const InventoryDrop&) = default;
 };
-// from: the row the drag began at; to: the row it was released on (none: no row); onList: released on one of the page's
-// lists (on a row or between them); split: Shift held as the drag began. Onto another slot: Move there (a stack of two or
-// more with split: the count asked, then Split); off every list: Drop; back onto its own slot, onto a region's head, or
-// between rows: nothing. Whether it may move is the authority's (a refusal comes back as the result).
-[[nodiscard]] InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, bool onList, bool split);
+// from: the row the drag began at; to: the row it was released on (none: no row); onPage: released on the page (its
+// panel: a list or not); split: Shift held as the drag began. Onto another slot: Move there (a stack of two or more with
+// split: the count asked, then Split); off the page: Drop; back onto its own slot, onto a region's head, or anywhere else
+// on the page: nothing. Whether it may move is the authority's (a refusal comes back as the result).
+[[nodiscard]] InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, bool onPage, bool split);
 
 // What a drag released on the stash page asks (inventory-i4-ui declaration 4.7), its right list (inv_search) the
 // stash, whose rows' holder is stash and slot the stashed item's place in it plus one: a carried item onto the stash

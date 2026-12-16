@@ -31,7 +31,6 @@
 #include "engine/orchestration/Orchestration.hpp"
 
 #include <memory>
-#include <string>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -47,15 +46,9 @@ struct ShownInventory final {
     InventorySnapshot inventory;
 };
 
-// The save the stash page moves the items of, and whether the game takes the carried items from it (sim::EntryRules).
-struct StashSave final {
-    std::string path;
-    bool takesCarried = false;
-};
-
 // Frame World: the types (in every screen, with the other Frame types) and the pages' Systems (the game screen).
 void RegisterInventoryTypes(O::WorldSetup& setup);
-void BuildInventoryScreen(O::WorldSetup& setup, std::shared_ptr<const PresentationContent> presentation, StashSave stash);
+void BuildInventoryScreen(O::WorldSetup& setup, std::shared_ptr<const PresentationContent> presentation);
 // Frame World: the ops the page asked since the last take (the exchange's out sends them on; none without the page).
 [[nodiscard]] std::vector<world::ItemOp> TakeInventoryOps(K::World& world);
 

@@ -26,7 +26,7 @@ namespace object_fps_pvp::client {
 // item's, or it holds items but is no container (the reason in detail); no free slot of its kinds; no free slot and no
 // stack of its kind with room. Into a chosen slot: no such slot (or no such holder); the slot's kind is none the item
 // goes in; the item's tree would go too deep there; another item is in the slot.
-enum class StashRefusalCode : std::uint8_t { NoEntry = 1, UnknownItem, BadState, NoSlot, NoRoom, NoSuchSlot, WrongKind, TooDeep, SlotTaken };
+enum class StashRefusalCode : std::uint8_t { NoEntry = 1, UnknownItem, BadState, NoSlot, NoRoom, NoSuchSlot, WrongKind, Cycle, TooDeep, SlotTaken };
 [[nodiscard]] const char* ToString(StashRefusalCode code) noexcept;
 struct StashRefusal final {
     StashRefusalCode code = StashRefusalCode::NoEntry;

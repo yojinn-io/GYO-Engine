@@ -68,10 +68,21 @@ double SearchClock(const ClientView& view) {
 }
 
 present::UiLine RefusalLine(const PW::ItemRefusal refusal) noexcept {
-    static_assert(static_cast<std::size_t>(present::UiLine::RefusalNotRevealed) - static_cast<std::size_t>(present::UiLine::RefusalNoPlayer) + 1 ==
-                      PW::kItemRefusals,
-                  "a refusal.item line for each ItemRefusal, in its order");
-    return static_cast<present::UiLine>(static_cast<std::size_t>(present::UiLine::RefusalNoPlayer) + static_cast<std::size_t>(refusal));
+    switch (refusal) {
+    case PW::ItemRefusal::NoPlayer: return present::UiLine::RefusalNoPlayer;
+    case PW::ItemRefusal::NotPlaying: return present::UiLine::RefusalNotPlaying;
+    case PW::ItemRefusal::NotAlive: return present::UiLine::RefusalNotAlive;
+    case PW::ItemRefusal::Gone: return present::UiLine::RefusalGone;
+    case PW::ItemRefusal::OutOfReach: return present::UiLine::RefusalOutOfReach;
+    case PW::ItemRefusal::NoSuchSlot: return present::UiLine::RefusalNoSuchSlot;
+    case PW::ItemRefusal::WrongKind: return present::UiLine::RefusalWrongKind;
+    case PW::ItemRefusal::Cycle: return present::UiLine::RefusalCycle;
+    case PW::ItemRefusal::TooDeep: return present::UiLine::RefusalTooDeep;
+    case PW::ItemRefusal::SlotTaken: return present::UiLine::RefusalSlotTaken;
+    case PW::ItemRefusal::BadCount: return present::UiLine::RefusalBadCount;
+    case PW::ItemRefusal::NotRevealed: return present::UiLine::RefusalNotRevealed;
+    }
+    return present::UiLine::RefusalNoSuchSlot;
 }
 
 std::string ResultText(const std::optional<PW::ItemRequestResult>& result, const present::UiLines& lines) {
@@ -118,11 +129,11 @@ std::span<const InventoryRegionSnapshot> RegionsIn(const InventorySnapshot& inve
     return {};
 }
 
-InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, const bool onList, const bool split) {
+InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, const bool onPage, const bool split) {
     if (!from.item || from.slot == 0) return {};
     const GYO::Kernel::EntityId item = from.item->id;
     if (!to) {
-        if (onList) return {};
+        if (onPage) return {};
         return {InventoryDropKind::Send, PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = item}};
     }
     if (to->slot == 0 || (to->holder == from.holder && to->slot == from.slot)) return {};

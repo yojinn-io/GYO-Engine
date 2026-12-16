@@ -24,6 +24,7 @@ const char* ToString(const StashRefusalCode code) noexcept {
     case StashRefusalCode::NoRoom: return "NoRoom";
     case StashRefusalCode::NoSuchSlot: return "NoSuchSlot";
     case StashRefusalCode::WrongKind: return "WrongKind";
+    case StashRefusalCode::Cycle: return "Cycle";
     case StashRefusalCode::TooDeep: return "TooDeep";
     case StashRefusalCode::SlotTaken: return "SlotTaken";
     }
@@ -53,7 +54,7 @@ StashRefusalCode RefusalOf(const PW::PlaceProblem problem) {
     case PW::PlaceProblem::NoSuchSlot: return StashRefusalCode::NoSuchSlot;
     case PW::PlaceProblem::WrongKind: return StashRefusalCode::WrongKind;
     // Not from the stash (its item is in no carried tree); as the World's request, no place for it.
-    case PW::PlaceProblem::Cycle: return StashRefusalCode::NoSuchSlot;
+    case PW::PlaceProblem::Cycle: return StashRefusalCode::Cycle;
     case PW::PlaceProblem::TooDeep: return StashRefusalCode::TooDeep;
     case PW::PlaceProblem::Taken: return StashRefusalCode::SlotTaken;
     }
@@ -132,7 +133,7 @@ StashMove MoveCarried(const PW::GameRules& rules, const PlayerSave& save, const 
     const StashedItem moved{taken->item, taken->rounds, taken->count, taken->contents};
     // Into itself, or into what is inside it.
     if (holder.size() >= item.size() && std::equal(item.begin(), item.end(), holder.begin())) {
-        return Refused(save, StashRefusalCode::NoSuchSlot, moved);
+        return Refused(save, StashRefusalCode::Cycle, moved);
     }
     // The holder's indices once the item has left its list: one less where it came after the item in that list.
     std::vector<std::size_t> into(holder.begin(), holder.end());
