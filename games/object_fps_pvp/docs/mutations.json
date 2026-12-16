@@ -6618,7 +6618,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "                commands.Remove<OnGround>(change.item);\n",
+   "find": "                commit.commands.Remove<OnGround>(change.item);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: conservation*",
@@ -13190,8 +13190,8 @@
     "inventory-i4-move-declaration 4.3.4, 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            std::visit([&](const auto& at) { commands.Insert(change.item, at); }, now.at);",
-   "replace": "            if (std::holds_alternative<ItemIn>(now.at)) commands.Insert(change.item, std::get<ItemIn>(now.at));",
+   "find": "            std::visit([&](const auto& at) { commit.commands.Insert(change.item, at); }, now.at);",
+   "replace": "            if (std::holds_alternative<ItemIn>(now.at)) commit.commands.Insert(change.item, std::get<ItemIn>(now.at));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: conservation*",
    "expect": "pu-conservation"
@@ -13372,7 +13372,7 @@
     "item-executor-refactor-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            commands.Insert(change.item, Stack{*now.count});\n",
+   "find": "            commit.commands.Insert(change.item, Stack{*now.count});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: moves in one step*",
@@ -13398,7 +13398,7 @@
     "item-executor-refactor-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            despawn.Entity(change.item);\n",
+   "find": "            commit.despawn.Entity(change.item);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: moves in one step*",
@@ -13411,7 +13411,7 @@
     "item-executor-refactor-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "                commands.Remove<ItemIn>(change.item);\n",
+   "find": "                commit.commands.Remove<ItemIn>(change.item);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a drop puts*",
@@ -13497,7 +13497,7 @@
   },
   {
    "id": "pvp-step-taken-unrecorded",
-   "what": "the step does not record what it took off the ground: the drop of it in the same step is carried out",
+   "what": "the step does not record what it took off the ground: a holder picked up and dropped again in the same step keeps the searches of it",
    "guards": [
     "item-executor-refactor-declaration 4.6"
    ],
@@ -13505,60 +13505,8 @@
    "find": "                                      if (std::holds_alternative<OnGround>(before_.at(place.item).at)) taken_.insert(place.item);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: search: a pack picked up is not dropped*",
-   "expect": "pvp-i4s-drop-taken"
-  },
-  {
-   "id": "pvp-step-taken-unpassed",
-   "what": "MoveItems does not give PlanMove what the step took off the ground",
-   "guards": [
-    "item-executor-refactor-declaration 4.6"
-   ],
-   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "PlanMove(MoveReach{own, reach, step.itemStep.TakenThisStep()}, op)",
-   "replace": "PlanMove(MoveReach{own, reach}, op)",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: search: a pack picked up is not dropped*",
-   "expect": "pvp-i4s-drop-taken"
-  },
-  {
-   "id": "plan-taken-every-op",
-   "what": "TakenThisStep refuses a move or a split too, not only a drop",
-   "guards": [
-    "item-executor-refactor-declaration 4.6"
-   ],
-   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "    if (op.kind == ItemOpKind::Drop) {\n        if (item == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);\n",
-   "replace": "    if (reach.takenThisStep.contains(op.item)) return refuse(ItemRefusal::TakenThisStep);\n    if (op.kind == ItemOpKind::Drop) {\n        if (item == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);\n",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item plans: PlanMove refuses*",
-   "expect": "plan\\-taken\\-this\\-step"
-  },
-  {
-   "id": "plan-taken-before-not-revealed",
-   "what": "TakenThisStep is checked before NotRevealed",
-   "guards": [
-    "item-executor-refactor-declaration 4.6"
-   ],
-   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "        if (item == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);\n        if (reach.takenThisStep.contains(op.item)) return refuse(ItemRefusal::TakenThisStep);\n",
-   "replace": "        if (reach.takenThisStep.contains(op.item)) return refuse(ItemRefusal::TakenThisStep);\n        if (item == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);\n",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item plans: PlanMove refuses*",
-   "expect": "plan\\-taken\\-this\\-step"
-  },
-  {
-   "id": "pvp-step-wire-taken-unknown",
-   "what": "the result codec does not know TakenThisStep (kItemRefusals not past it)",
-   "guards": [
-    "item-executor-refactor-declaration 4.6"
-   ],
-   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemOps.hpp",
-   "find": "static_cast<std::uint8_t>(ItemRefusal::TakenThisStep) + 1;",
-   "replace": "static_cast<std::uint8_t>(ItemRefusal::NotRevealed) + 1;",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item requests: the codecs read back*",
-   "expect": "pvp\\-i4m\\-wire\\-round\\-trip"
+   "cases": "world: search: a pack picked up and dropped*",
+   "expect": "pvp-i4s-keep-root"
   },
   {
    "id": "pvp-i4m-plan-flat",
@@ -14700,8 +14648,8 @@
     "inventory-i4-search-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searchable(*rules, ground, holder);",
-   "replace": "Searchable(*rules, ground, holder);",
+   "find": "searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && !takenOff.contains(holder) &&",
+   "replace": "!takenOff.contains(holder) &&",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a search stops*",
    "expect": "pvp-i4s-no-death-stop"
@@ -14830,8 +14778,8 @@
     "inventory-i4-search-declaration 4.5"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "        if (plan.into == Reached::Searched) step.players.GetMut<Revealed>(actor)->Add(into.Root(), id);\n",
-   "replace": "        (void)id;\n",
+   "find": "        for (const K::EntityId id : joined) step.players.GetMut<Revealed>(actor)->Add(searched->Root(), id);\n",
+   "replace": "        (void)joined;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: what a player puts*",
    "expect": "pvp-i4s-put-unrevealed"
@@ -14864,16 +14812,42 @@
   },
   {
    "id": "pvp-i4s-drop-taken",
-   "what": "an item E took off the ground in a step is dropped by a request of the same step (PlanMove does not refuse TakenThisStep)",
+   "what": "MoveItems does not say what the step took off the ground (no TakenOffGround): a holder picked up and dropped again in the same step keeps the searches of it",
    "guards": [
     "inventory-i4-search-declaration 4.4"
    ],
-   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "        if (reach.takenThisStep.contains(op.item)) return refuse(ItemRefusal::TakenThisStep);\n",
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "    for (const K::EntityId item : itemStep.TakenOffGround()) commit.taken.Send(TakenOffGround{item});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: search: a pack picked up is not dropped*",
-   "expect": "pvp-i4s-drop-taken"
+   "cases": "world: search: a pack picked up and dropped*",
+   "expect": "pvp-i4s-keep-root"
+  },
+  {
+   "id": "pvp-i4s-taken-not-forgotten",
+   "what": "SearchItems does not forget what was revealed under a holder taken off the ground this step (only where the item's outermost holder changed)",
+   "guards": [
+    "item-executor-refactor-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        return takenOff.contains(entry.holder) || ItemTree::RootOf(items, entry.item) != entry.holder;\n",
+   "replace": "        return ItemTree::RootOf(items, entry.item) != entry.holder;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a pack picked up and dropped*",
+   "expect": "pvp-i4s-keep-root"
+  },
+  {
+   "id": "pvp-i4s-taken-not-stopped",
+   "what": "SearchItems does not stop the search of a holder taken off the ground this step (dropped again, it lies there searchable)",
+   "guards": [
+    "item-executor-refactor-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "sim::LifeState::Alive && !takenOff.contains(holder) &&\n",
+   "replace": "sim::LifeState::Alive &&\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a pack picked up and dropped*",
+   "expect": "pvp-i4s-no-gone-stop"
   },
   {
    "id": "pvp-i4s-put-on-unrevealed",

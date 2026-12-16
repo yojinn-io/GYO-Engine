@@ -2372,6 +2372,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // A weapon picked up (item-funnel-refactor declaration 4.3; written by the authority's MoveItems, read by
     // SwitchWeapons at both ends: a Client reads none), after the search: every authority number before it stays.
     A::AuthorityEntry(setup).Message<WeaponTaken>("WeaponTaken");
+    // What a step took off the ground (written by the authority's MoveItems, read by its SearchItems), after the weapon
+    // picked up: every authority number before it stays.
+    A::AuthorityEntry(setup).Message<TakenOffGround>("TakenOffGround");
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];

@@ -30,7 +30,16 @@ void ItemTree::Link(const HeldEntry& entry) {
 
 void ItemTree::Unlink(const HeldEntry& entry) {
     std::vector<K::EntityId>& list = children_[entry.in];
-    list.erase(std::find(list.begin(), list.end(), entry.id));
+    const auto found = std::find(list.begin(), list.end(), entry.id);
+    GYO_ASSERT(found != list.end());
+    list.erase(found);
+}
+
+// An item in the tree (the changes name only those).
+HeldEntry& ItemTree::At(const K::EntityId id) {
+    const auto found = at_.find(id);
+    GYO_ASSERT(found != at_.end());
+    return entries_[found->second];
 }
 
 const std::vector<K::EntityId>& ItemTree::ChildrenOf(const K::EntityId holder) const {

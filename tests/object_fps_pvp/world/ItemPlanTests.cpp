@@ -9,7 +9,6 @@
 #include "object_fps_pvp/world/ItemPlans.hpp"
 
 #include <optional>
-#include <set>
 #include <variant>
 #include <vector>
 
@@ -55,11 +54,10 @@ struct Plans {
         return PW::ItemTree(rules, kLying, rules.items[pack.definition].container, 1,
                             {{51, 1, nails, 20, kLying}, {52, 2, nails, 10, kLying}});
     }
-    PW::MoveDecision Decide(const PW::ItemTree& own, const PW::ItemTree* searched, const PW::ItemOp& op,
-                            const std::set<K::EntityId>& taken = {}) const {
+    PW::MoveDecision Decide(const PW::ItemTree& own, const PW::ItemTree* searched, const PW::ItemOp& op) const {
         std::optional<PW::SearchedReach> reach;
         if (searched != nullptr) reach.emplace(*searched, revealed);
-        return PW::PlanMove(PW::MoveReach{own, reach, taken}, op);
+        return PW::PlanMove(PW::MoveReach{own, reach}, op);
     }
     std::optional<PW::ItemRefusal> Refused(const PW::ItemTree& own, const PW::ItemTree* searched, const PW::ItemOp& op) const {
         const PW::MoveDecision decision = Decide(own, searched, op);
@@ -98,20 +96,6 @@ TEST_CASE("world: item plans: PlanMove refuses in ItemRefusal's order, from what
     const PW::ItemTree full = p.Own(60);
     CHECK_MESSAGE(p.Refused(full, nullptr, Move(12, Plans::kWearer, kPocket1)) == PW::ItemRefusal::SlotTaken,
                   "[plan-slot-taken] a full stack takes none");
-    // Taken off the ground in this step (the pack on the wearer's back, the nails in its pocket; and, as a test of the
-    // order, the nails in the lying pack not revealed): not dropped; moved, as anything else.
-    const std::set<K::EntityId> taken{10, 11, 52};
-    const auto takenRefusal = [&](const PW::ItemOp& op) {
-        const PW::MoveDecision decision = p.Decide(own, &lying, op, taken);
-        const PW::ItemRefusal* refused = std::get_if<PW::ItemRefusal>(&decision);
-        return refused != nullptr ? std::optional<PW::ItemRefusal>(*refused) : std::nullopt;
-    };
-    CHECK_MESSAGE(takenRefusal(Drop(11)) == PW::ItemRefusal::TakenThisStep, "[plan-taken-this-step] a drop of what the step took off the ground");
-    CHECK(takenRefusal(Drop(10)) == PW::ItemRefusal::TakenThisStep);
-    CHECK_MESSAGE(takenRefusal(Drop(52)) == PW::ItemRefusal::NotRevealed, "[plan-taken-this-step] after NotRevealed");
-    CHECK_MESSAGE(!takenRefusal(Drop(12)), "[plan-taken-this-step] what the step did not take off the ground drops");
-    CHECK_MESSAGE(!takenRefusal(Move(11, Plans::kWearer, kPocket1 + 1)), "[plan-taken-this-step] a move to another of its own slots is not refused");
-    CHECK(!takenRefusal(Split(11, Plans::kWearer, kPocket1 + 1, 5)));
     // Searching nothing: the pack on the ground is out of reach.
     CHECK(std::holds_alternative<PW::NotHeld>(p.Decide(own, nullptr, Move(51, Plans::kWearer, kPocket1 + 1))));
     CHECK(p.Refused(own, nullptr, Move(11, Plans::kLying, 3)) == PW::ItemRefusal::OutOfReach);

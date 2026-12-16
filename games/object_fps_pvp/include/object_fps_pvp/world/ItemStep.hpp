@@ -100,17 +100,18 @@ public:
         if (before_.contains(id)) return lying_.contains(id) || TreeHolding(*this, id) != nullptr;
         return items_->template Get<ItemIn>(id) != nullptr || ground_->template Get<OnGround>(id) != nullptr;
     }
-    // The items that lay on the ground when the step began and that the step has taken into a tree.
-    [[nodiscard]] const std::set<K::EntityId>& TakenThisStep() const { return taken_; }
+    // The items that lay on the ground when the step began and that the step has taken into a tree (one may lie on the
+    // ground again, dropped after).
+    [[nodiscard]] const std::set<K::EntityId>& TakenOffGround() const { return taken_; }
 
-    // An effect on the trees, into the tree into (the tree that holds the effect's holder or onto: a pickup's, the
-    // player's; a request's, the plan's): the item it names is taken from wherever the step has it -- a tree, or the
-    // ground. Returns the items new to into (a subtree
-    // from elsewhere, a new stack). A stack an effect leaves at 0 is gone; a detached item lies on the ground.
-    std::vector<K::EntityId> Apply(const MoveEffect& effect, ItemTree& into, const WorldSays& says = {}) {
+    // An effect on the trees: the item it names is taken from wherever the step has it (a tree, or the ground) into the
+    // tree that holds the effect's holder or onto. Returns the items new to that tree (a subtree from elsewhere, a new
+    // stack). A stack an effect leaves at 0 is gone; a detached item lies on the ground.
+    std::vector<K::EntityId> Apply(const MoveEffect& effect, const WorldSays& says = {}) {
         std::vector<K::EntityId> joined;
         std::visit(EachEffect{[](const std::monostate&) {},
                               [&](const PlaceItem& place) {
+                                  ItemTree& into = HolderOf(place.holder);
                                   std::vector<HeldEntry> moved;
                                   if (const auto lying = lying_.find(place.item); lying != lying_.end()) {
                                       moved.push_back(HeldEntry{place.item, place.slot, lying->second.item, lying->second.count, place.holder});
@@ -127,6 +128,7 @@ public:
                                   into.Graft(std::move(moved), place.holder, place.slot);
                               },
                               [&](const MoveCount& count) {
+                                  ItemTree& into = Holding(count.onto);
                                   into.SetCount(count.onto, *into.Find(count.onto)->count + count.count);
                                   if (const auto lying = lying_.find(count.from); lying != lying_.end()) {
                                       *lying->second.count -= count.count;
@@ -141,7 +143,7 @@ public:
                               [&](const SplitNew& split) {
                                   ItemTree& from = Holding(split.from);
                                   from.SetCount(split.from, *from.Find(split.from)->count - split.count);
-                                  into.Add(HeldEntry{says.made, split.slot, split.item, split.count, split.holder});
+                                  HolderOf(split.holder).Add(HeldEntry{says.made, split.slot, split.item, split.count, split.holder});
                                   before_.emplace(says.made, ItemState{ItemIn{split.holder, split.slot}, split.count});
                                   made_.insert(says.made);
                                   joined.push_back(says.made);
@@ -204,6 +206,17 @@ private:
         ItemTree* tree = TreeHolding(*this, id);
         GYO_ASSERT(tree != nullptr);
         return *tree;
+    }
+    // The tree an effect's holder is in: the root of a tree, or an item in one (as Holding's).
+    ItemTree& HolderOf(const K::EntityId holder) {
+        for (auto& [player, tree] : players_) {
+            if (tree.Holds(holder)) return tree;
+        }
+        for (auto& [root, lying] : lying_) {
+            if (lying.inside.Holds(holder)) return lying.inside;
+        }
+        GYO_ASSERT(false);
+        return players_.begin()->second;
     }
 
     const GameRules* rules_;

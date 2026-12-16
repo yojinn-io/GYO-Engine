@@ -4,7 +4,7 @@
 
 本份只寫範圍、改法、怎麼證明行為不變、先後、分批與停止條件。作者 Opus 5.5／high。讀的現況：gyo2 `5794f272c`（含 #483、#498、#506）。路徑沒寫根目錄的，以 `games/object_fps_pvp/` 起算。
 
-**狀態：動工前已核准（2026-12-13，修訂 0 `9dce2c1b9` 全部；Q1＝A，第 10.1 節）。**
+**狀態：動工前已核准（2026-12-13，修訂 0 `9dce2c1b9` 全部；Q1＝A，第 10.1 節）。2026-12-16 Q1 改為 B′（修訂 4，第 10.1 節）。**
 
 修訂 0（2026-12-13）：初稿。
 
@@ -13,6 +13,8 @@
 修訂 2（2026-12-14，B4 設計審查 1 之後）：實作和核准的寫法不同的四處，記在第 4.1 節末與第 4.3 節末的「修訂 2」；內文不改。合併前核准頁會再列一次。
 
 修訂 3（2026-12-16，B5 設計審查 2 之後）：第 4.5 節的實作和寫法不同的三處、第 4.3 節盤點的結論，記在兩節末的「修訂 3」；內文不改。合併前核准頁會再列一次。
+
+修訂 4（2026-12-16，B6 純淨 Code Review 第 1 點之後）：使用者選 B′，推翻 12-11 的 Q4＝A 與 12-13 的 Q1＝A。「同一步才從地上撿起的件不能丟」這條規則拿掉，`TakenThisStep` 拿掉（wire 回到 B4 的形）；改由 `MoveItems` 對「步首在地上、這一步被接進樹的件」各發一則遊戲層 message `TakenOffGround`，`SearchItems` 讀它，停掉對該 holder 的搜尋、忘掉其下翻出的件。範圍擴到 `Search.cpp`（與 `Search.hpp`、`Components.hpp` 的 message 型別、`PvpWorld.cpp` 的登記）。記在第 0、3、4.6、7.1、7.2、10.1、10.4 節的「修訂 4」；舊的內文不改。合併前核准頁會再列一次。
 
 ---
 
@@ -25,6 +27,7 @@
 3. **#5（同一步撿起又丟下回 `OutOfReach`）**：先確認現況（第 2 節）。#498 之後 Kernel 已照淨結果套用，「同時在手上和地上」不會再發生；但使用者 2026-12-11 決定這條規則留著當遊戲規則（`v8-arch-gyo2-1211-kernel-sync-net-result` Q4＝A）。所以要定的只剩「對玩家說什麼理由」→ **Q1**（推薦 A：規則留著，回一個新的、照實的理由）。
 4. **小項**：規則層不另收 `rules`、未知定義只在一處判（#7）；`ItemOp`／`ItemRefusal` 搬到不帶 net 的 header（#9）；沒有玩家的請求不再走 actor 0（#10）；`BuildItemRequests` 拆成兩個入口（#13）；`SwitchWeapons` 的「拿出武器」只寫一次（#14）；`ItemTree` 加索引、ECS 上的兩個走訪收進 `ItemTree.hpp`（#15）。
 5. **#483 宣告第 10.4 節的兩件**：帳本拆成三個 Resource；`MoveItems` 的參數用 #506 的具名 struct 打包成三組（讀樹、寫效果、請求），16 個 → 7 個。
+   - **修訂 4（B′）**：Q1 改為 B′。規則拿掉、`TakenThisStep` 拿掉；「別人在容器裡翻出的件，在容器被撿走時要忘掉」改由事件 message `TakenOffGround`（`MoveItems` 寫、`SearchItems` 讀）保住，不再靠擋住丟下。使用者的理由：何時發生不確定的事，用輪詢是笨的方案，Engine 有事件支援（第 10.1 節）。
 6. **行為不變的證據**：核心 PvP 一般輸出與 `--report` 都和改前逐位元組相同（`--report` 有差就停）；既有判定不改，**唯一預告要改的是 Q1 的那一個**（`[pvp-i4s-drop-taken]`，第 7.2 節，附五點）。估時 19 h（第 9 節，28.5 h 停）；模型／檔位全部 Opus（純淨 Code Review 也是 Opus，因為 Fable 停用）。
 
 ---
@@ -82,6 +85,8 @@
 - I4-death 的 `LeaveCorpses` 一路（整棵樹交給屍體，不經 `MoveItems`）；`ItemMoveSet` 的成員與順序。
 - 存檔與 wire 的 `CarriedItem` 清單的走訪與深度檢查（#483 第 3.2 節同一條，仍不在範圍）。`CarriedPlacer` 只換「怎麼讀計畫」。
 - Engine：全部在遊戲層。
+
+**修訂 4（B′）**：第 3.1 節加上 `src/world/Search.cpp`（`SearchItems` 讀 `TakenOffGround`、`stale` 的判斷）、`include/object_fps_pvp/world/Search.hpp`（註解）、`Components.hpp`（`TakenOffGround` 型別）、`PvpWorld.cpp`（登記，接在 `WeaponTaken` 之後，既有的 authority 編號不變）。第 3.2 節「拒絕原因與順序（Q1 加的那一個除外）」改為：拒絕原因與順序**完全不變**（wire 回到 B4 的形）；「規則本身」裡只拿掉「同一步撿起的件不能丟」這一條。仍然不動 Engine 與 Kernel：用 Kernel 既有的 `MessageWriter`／`MessageReader`。
 
 ### 3.3 〈後續小事〉裡和本卡有關的列
 
@@ -177,6 +182,13 @@ public:
 - **Q1＝A（推薦）**：規則留著（使用者 Q4＝A），但放在計畫裡、照實說：`ItemStep` 知道哪些件是「這一步才從地上接進樹的」（步首在地上），`PlanMove` 的 `MoveReach` 帶這份集合，對它們的 `Drop` 回新的拒絕 **`TakenThisStep`**（加在 `ItemRefusal` 最後，值 12；codec 的位元組照「原因＋1」，`kItemRefusals` 變 13）。拒絕的順序：排在 `NotRevealed` 之後、`NoSuchSlot` 之前（只對 Drop，Drop 不走後面的格檢查）。`MoveItems.cpp:139-143` 的特例拿掉；過時的註解（「同步點先 Remove 後 Insert」）跟著拿掉，新註解寫使用者的理由（I4-search：別人翻出的件在容器被撿走時要忘掉）。
 - **Q1＝B**：拿掉這條規則，同一步撿起又丟下照做。`ItemStep` 的 Commit 只比步首步尾，這件從「地上（舊位置）」變「地上（新位置）」只發一筆 `Insert OnGround`，Kernel 的淨結果也不再是問題。但要推翻使用者 Q4＝A，並重新定 `Revealed`：容器的根沒變、又能搜，別人翻出的件不會被忘掉（研究頁 `research/kernel-sync-apply-order-decision.zh-Hant.md` Q-C3 (b) 第 (2) 點）。
 - **Q1＝C**：規則與 `OutOfReach` 都不變，只把 `OutOfReach` 的定義（`ItemRequests.hpp:57-58`）改成包含「這一步才從地上撿起的件不能丟」，並把特例移進 `PlanMove`。wire 完全不變。
+- **修訂 4（B′，2026-12-16 使用者選定，實作在 B6）**：
+  1. 拿掉：`ItemRefusal::TakenThisStep`（`kItemRefusals` 回到 12）、`MoveReach::takenThisStep`、`kNoneTaken`、`PlanMove` 的那一行。`ItemPlans.*` 回到 B4 的形。
+  2. `ItemStep` 仍記「步首在地上、這一步被接進樹的件」（`TakenOffGround()`；B5 的 `taken_` 照舊，只改名）。理由：Commit 只比步首步尾，撿起又丟回地上在比對裡看不出來（地上→地上），只有套用當下知道。
+  3. `Commit` 發完指令後，對這些件依 id 升冪各發一則 `TakenOffGround{item}`（`ItemCommit` 多一個 `MessageWriter<TakenOffGround>`）。message 寫「發生了什麼」（這件被撿離地面），不寫「誰該怎麼做」：每一件都發，不只容器；是不是 holder、有沒有人在搜，由讀的人判。
+  4. `SearchItems`（同一步的 FixedUpdate/Last，Kernel 的 message 以 cursor 讀，同一步 PostUpdate 寫的讀得到）：holder 在 message 裡 → 停掉對它的搜尋、忘掉其下翻出的件。之後丟回地上，從第一件重新搜。
+  5. `stale` 輪詢的判斷（使用者要求一起看，判斷寫進 dev_log）：「被撿走」那一半（`!Searchable(entry.holder)`）拿掉，交給 message；「件的最外層 holder 還是不是它」（`RootOf(item) != holder`）留著，因為那是一個現在的狀態（任何寫者把件搬出去都會改它，現在看就是真的），不是只發生一次、事後看不出來的事件。`stays` 的「活著、在範圍內、容器還可搜」也是狀態，照舊每步檢查。
+  6. Commit 的分支（地上的件離開地面時拿掉衍生元件）不改：撿起又丟回時，衍生元件在下一步由 `PoseGroundItems` 補回，和一般的丟下一樣，從外部看不出差別。
 
 ---
 
@@ -217,6 +229,7 @@ public:
 - Q1＝A 會在 `ItemRefusal` 加一個值。`--report` 與 protocol hash 是否因此改變：**未確認**（#475 加 `NotRevealed` 時同批還有新登記，分不出是哪一個造成的）。B0 用一個暫時的改動先量；若會變，回報主會話，由你決定接受（照 #483 B4 的前例，以後以新的輸出為基準）或改選 C。
 - 帳本拆三：`--report` 若列 Resource 名就會變。#483 B5 的實際結果是「report 不列 Resource、不列 System 的存取」（#483 宣告第 7.1 節修訂 3），預期不變；B5 實測，變了就停。
 - `ItemStep::Commit` 發指令的順序和現在不同（現在是每筆請求當下發）。指令依 (planPos, recSeq) 取淨結果，不同件的指令順序不影響結果；但若權威 digest 或複製的訊息順序因此改變，`--report` 會看到 → 停。
+- **修訂 4（B′）**：一般輸出仍與 B0 逐位元組相同。`--report` 多三行，各在 match、client、local 的 authority 資料表最後：`dataset type 23 message TakenOffGround capacity=1024`。這是 B′ 新登記一個 authority message 必然的結果：既有的編號（0～22）與其他每一行都不變，digest 的行也不變。照第 9.2 節「你已接受的除外」交使用者確認；確認前，B6 以後的比對以 B0 加這三行為準。
 
 ### 7.2 既有測試：判定不改，預告要改的一個
 
@@ -231,6 +244,15 @@ public:
 5. 證據：測試 diff；既有突變 `pvp-i4s-drop-taken` 改 `find`（特例移進 `PlanMove`）後仍由這條 killed；新突變「`TakenThisStep` 不擋」由它 killed。
 
 選 B 時要改的判定較多（同一案的 205、208 行，`[pvp-i4s-no-gone-stop]`、`[pvp-i4s-keep-root]` 的情境要重寫），B 被選時再照五點交核准，本份不預寫。選 C 不改判定。
+
+**修訂 4（B′）：`[pvp-i4s-drop-taken]` 改判定的檢證**（`tests/object_fps_pvp/world/SearchTests.cpp` 的「a pack picked up and dropped in the same step lies on the ground; every search of it stops」，原名「…is not dropped in the same step (TakenThisStep)…」）：
+
+1. 守的性質：容器被撿離地面，別人對它的搜尋就停、在它裡面翻出的件就忘掉，**就算同一步又丟回地上**（I4-search 的規則；使用者 Q4＝A 留下擋法，要保住的就是這一條）。另一個性質：丟下照做時，這件只在一個地方。
+2. 緩的面：「同一步才從地上撿起的件不能丟」這條規則拿掉。判定 `refused == TakenThisStep` 改成 `!refused`（照做）；同案第二條「在撿的人手上、不在地上」改成「在地上（有 `OnGround`、沒有 `ItemIn`），裡面的件仍在它裡面」。
+3. 緊的面：同案的 `[pvp-i4s-no-gone-stop]`、`[pvp-i4s-keep-root]` 判定不變，但情境變嚴：以前容器停在撿的人手上，輪詢（不可搜、根變了）就判得出；現在容器回到地上、根沒變、仍可搜，輪詢判不出，只有 `TakenOffGround` 判得出。新突變 `pvp-i4s-taken-not-forgotten`、`pvp-i4s-taken-not-stopped`（`SearchItems` 不看 message）與改指向的 `pvp-i4s-drop-taken`（`MoveItems` 不發 message）、`pvp-step-taken-unrecorded`（`ItemStep` 不記）都由這兩條殺。第二條另加「裡面的件仍在它裡面」。
+   - 實作時補的一點：丟到**別處**時，Commit 拿掉地上衍生元件，那一步 `WithinReach` 找不到 Collider，搜尋本來就停，所以 `pvp-i4s-taken-not-stopped` 在這一案存活。`TakenOffGround` 是唯一判據的，是丟回的 `OnGround` 與原本**完全相同**的情形。為此加一案「a pack picked up and dropped back where it lay in the same step: every search of it stops」（`REQUIRE` 丟下後的 `OnGround` 和原本相等），判定與這一案相同的兩條，由它殺掉 `pvp-i4s-taken-not-stopped`。
+4. 緩的性質由誰守：「被撿走就忘掉」由同案的 `[pvp-i4s-no-gone-stop]`、`[pvp-i4s-keep-root]` 守（第 3 點）；「不同時在手上和地上」由同案第二條（改成只在地上、沒有 `ItemIn`）與 #498 的 Kernel 淨結果測試守；一般的撿起（不丟回）由前一案（`[pvp-i4s-e-picks-whole]`、同名的兩條）守，判定不變。
+5. 證據：測試 diff；上面四條突變的結果在 dev_log B6 節（`b6m_mutations.log`、`b6m_mutations_rest.log`；82/82 killed，`pvp-i4s-taken-not-stopped` 在補案後重跑）。
 
 ### 7.3 新測試（標籤照檔案原本的 `cpu`）
 
@@ -328,6 +350,7 @@ item-executor-refactor
 **決定紀錄**
 
 - 2026-12-13 使用者（主會話轉，HANDOFF `v8-arch-gyo2-1213-approve-512-q1a`）。**原話**：「照建議」（回答主會話的「核准＋Q1 選 A」推薦）。→ 動工前核准，範圍＝修訂 0 全部：十一項、第 7.2 節的一個判定（`[pvp-i4s-drop-taken]`）、估時 19 h（28.5 h 停）、各批模型／檔位照第 9 節。**Q1＝A**（擋法搬進 `PlanMove`，回 `TakenThisStep`；Q4＝A 的 `Revealed` 照舊）。另：開工前 merge `origin/gyo2`（含 #511、#513、#514），不 rebase；Linux 完整重跑開跑前找主會話排時段。
+- 2026-12-16 使用者（主會話轉，HANDOFF `v8-arch-gyo2-1216-512-taken-by-message`）。B6 純淨 Code Review 第 1 點（`TakenThisStep` 是在補 `SearchItems` 輪詢看不到的洞）的三個選項：A 留著、B′ 拿掉規則改發 message（推薦）、C 在 Commit 清掉。**原話**：「這個照建議，為何用輪詢，Engine明明有提供事件支持，輪詢對於一個不確定的何時發生的需求，本身就是很"笨"的方案。」→ **Q1 改為 B′**，推翻 12-11 Q4＝A 與 12-13 Q1＝A；在 B6 裡做；`stale` 輪詢的「被撿走」那一半一起判（修訂 4，第 4.6 節）。
 
 ### 10.2 本卡自己判的（隨本份核准）
 
@@ -350,7 +373,7 @@ item-executor-refactor
 
 | 項目 | 觸發條件 | 決定 |
 | --- | --- | --- |
-| （Q1 選 B 時）`Revealed` 在容器「撿起又丟回地上」時怎麼處理 | Q1＝B 被選時，本卡 B5 一起做或另開，由你定 | 未定 |
+| （Q1 選 B 時）`Revealed` 在容器「撿起又丟回地上」時怎麼處理 | Q1＝B 被選時，本卡 B5 一起做或另開，由你定 | **修訂 4**：B′ 被選，本卡 B6 做（`TakenOffGround`，第 4.6 節） |
 | `HeldPlace::depth`／`kind` 的 nit（只記錄） | 下一次改 `[i4m-places]` 所在測試的批 | #483 核准頁第 5 節「只記下」，本卡照舊 |
 
 ---

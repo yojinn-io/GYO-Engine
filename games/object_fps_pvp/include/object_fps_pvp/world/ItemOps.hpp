@@ -18,7 +18,7 @@ namespace K = GYO::Kernel;
 //          the same item there;
 //   Drop   the item (whole: a stack all of it, a container with what is inside it) to the ground before the player.
 enum class ItemOpKind : std::uint8_t { Move = 0, Split = 1, Drop = 2 };
-inline constexpr std::uint8_t kItemOpKinds = 3;
+inline constexpr std::uint8_t kItemOpKinds = static_cast<std::uint8_t>(ItemOpKind::Drop) + 1;
 
 struct ItemOp final {
     ItemOpKind kind = ItemOpKind::Move;
@@ -38,9 +38,6 @@ struct ItemOp final {
 //                holder it is searching
 //   NotRevealed  the item, or the holder it goes into, is in the tree of the holder the player is searching and has
 //                not been revealed to it (inventory-i4-search declaration 4.5)
-//   TakenThisStep  a drop of an item that lay on the ground when the step began: what another player revealed inside a
-//                  container is forgotten when the container is taken off the ground (inventory-i4-search), so the
-//                  item stays in the hands until the next step
 //   NoSuchSlot   the holder has no such slot
 //   WrongKind    the slot's kind is none the item goes in
 //   Cycle        the holder is the item, or inside it
@@ -61,8 +58,7 @@ enum class ItemRefusal : std::uint8_t {
     BadCount = 10,
     // Added after the others: the codec's numbers stay (0: done; otherwise the reason + 1).
     NotRevealed = 11,
-    TakenThisStep = 12,
 };
-inline constexpr std::uint8_t kItemRefusals = static_cast<std::uint8_t>(ItemRefusal::TakenThisStep) + 1;
+inline constexpr std::uint8_t kItemRefusals = static_cast<std::uint8_t>(ItemRefusal::NotRevealed) + 1;
 
 } // namespace object_fps_pvp::world

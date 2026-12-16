@@ -8,13 +8,13 @@
 // holder). The authority alone decides them; the Match sends them to the player's own connection only.
 //
 //   FixedUpdate/PostUpdate MoveItems  the authority (GroundItems): E at a holder searchable begins its search (another
-//                                     stops); a holder searched that is picked up stops every search of it and is
-//                                     forgotten by every player (dropped again, it is searched anew)
+//                                     stops); what the step took off the ground is a TakenOffGround each
 //   FixedUpdate/Last SearchItems      the authority, after the sync point that ends PostUpdate (where MoveItems left the
-//                                     items): a search stops (the searcher dead, the holder gone or no longer
-//                                     searchable, the searcher out of its reach) and reveals at most one item a step;
-//                                     what is revealed under a holder that is no longer the item's outermost holder,
-//                                     or no longer searchable, is forgotten
+//                                     items): a search stops (the searcher dead, the holder taken off the ground this
+//                                     step, gone or no longer searchable, the searcher out of its reach) and reveals at
+//                                     most one item a step; what is revealed under a holder taken off the ground this
+//                                     step, or that is no longer the item's outermost holder, is forgotten by every
+//                                     player (the holder dropped again, even in the same step, is searched anew)
 
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"

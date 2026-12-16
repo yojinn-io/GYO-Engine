@@ -79,12 +79,14 @@ struct ItemReads final {
     PickupInQuery items;
     MoveStacks stacks;
 };
-// What the step writes besides the counts. Only Commit writes where an item is and whether it is still there (commit);
-// a move writes the rest as it is carried out (effects): a new stack's entity, a reload stopped, a weapon picked up.
+// What the step writes besides the counts. Only Commit writes where an item is, whether it is still there and what was
+// taken off the ground (commit); a move writes the rest as it is carried out (effects): a new stack's entity, a reload
+// stopped, a weapon picked up.
 struct ItemCommit final {
-    using ParamFields = K::TypeList<MoveCommands, K::Despawn>;
+    using ParamFields = K::TypeList<MoveCommands, K::Despawn, K::MessageWriter<TakenOffGround>>;
     MoveCommands commands;
     K::Despawn despawn;
+    K::MessageWriter<TakenOffGround> taken;
 };
 struct ItemEffects final {
     using ParamFields = K::TypeList<K::Spawn<K::Bundle<Item, ItemIn>>, K::Query<K::Write<WeaponTiming>>, K::MessageWriter<WeaponTaken>>;
@@ -129,12 +131,11 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     ItemTree* searched = step.itemStep.SearchedTree(step.players.Get<Searching>(actor)->holder);
     std::optional<SearchedReach> reach;
     if (searched != nullptr) reach.emplace(*searched, *step.players.Get<Revealed>(actor));
-    const MoveDecision decision = PlanMove(MoveReach{own, reach, step.itemStep.TakenThisStep()}, op);
+    const MoveDecision decision = PlanMove(MoveReach{own, reach}, op);
     // In no tree reached: held by another, or on the ground: out of reach; never there or gone in this step: gone.
     if (std::holds_alternative<NotHeld>(decision)) return MoveOutcome{step.itemStep.Exists(op.item) ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};
     if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return MoveOutcome{*refused, 0};
     const MovePlan& plan = std::get<MovePlan>(decision);
-    ItemTree& into = plan.into == Reached::Own ? own : *searched;
     // What only the World tells the effect: a new stack's entity; where a dropped item lands.
     WorldSays says;
     if (const SplitNew* split = std::get_if<SplitNew>(&plan.effect)) {
@@ -147,7 +148,7 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
         if (!place) return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a drop's ray failed: " + place.error().message));
         says.landing = *place;
     }
-    const std::vector<K::EntityId> joined = step.itemStep.Apply(plan.effect, into, says);
+    const std::vector<K::EntityId> joined = step.itemStep.Apply(plan.effect, says);
     // An item moved or dropped from the actor's own tree stops its reload (a weapon that reloads is the one in hand;
     // declaration 4.3). What the hand does then is SwitchWeapons' (the slot in hand holds no weapon any more).
     if (plan.from == Reached::Own) {
@@ -156,8 +157,8 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     }
     // What goes into the searched holder's tree from the actor's (or is made there) is revealed to it: it knows what it
     // put there (declaration 4.5).
-    for (const K::EntityId id : joined) {
-        if (plan.into == Reached::Searched) step.players.GetMut<Revealed>(actor)->Add(into.Root(), id);
+    if (plan.into == Reached::Searched) {
+        for (const K::EntityId id : joined) step.players.GetMut<Revealed>(actor)->Add(searched->Root(), id);
     }
     return MoveOutcome{std::nullopt, plan.left};
 }
@@ -178,7 +179,7 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
     }
     const PickupPlan plan = PlanPickup(tree, target, item, lying->count, lying->inside.HeightOf(target));
     if (plan.refused) return;
-    for (const MoveEffect& effect : plan.effects) step.itemStep.Apply(effect, tree);
+    for (const MoveEffect& effect : plan.effects) step.itemStep.Apply(effect);
     if (!plan.effects.empty()) {
         if (auto record = step.players.GetMut<PickupRecord>(used.actor); record && record.Read().tick != used.tick) record->tick = used.tick;
     }
@@ -190,41 +191,48 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
     }
 }
 
+// A request asked again: the result kept for it.
+ItemRequestResult AnswerOf(const ItemAsked& request, const ItemRequestRecord::Kept& kept) {
+    return ItemRequestResult{request.peer, request.request, kept.refused, kept.left};
+}
+
 // The step's changes as commands, each item's once: where it is (ItemIn, or OnGround with what a ground item derives
 // taken off when it leaves the ground) and its count (a new stack's Stack inserted; another's written); an item gone is
-// despawned.
-void Commit(const std::vector<ItemChange>& changes, MoveCommands& commands, MoveStacks& stacks, K::Despawn& despawn) {
-    for (const ItemChange& change : changes) {
+// despawned. Then what the step took off the ground, a TakenOffGround each: the step's start and end do not tell of one
+// dropped again.
+void Commit(const MoveItemStep& itemStep, ItemCommit& commit, MoveStacks& stacks) {
+    for (const ItemChange& change : itemStep.Changes()) {
         if (!change.now) {
-            despawn.Entity(change.item);
+            commit.despawn.Entity(change.item);
             continue;
         }
         const ItemState& now = *change.now;
         if (now.at != change.was.at) {
             if (std::holds_alternative<OnGround>(change.was.at)) {
-                commands.Remove<OnGround>(change.item);
-                TakeGroundDerived(commands, change.item);
+                commit.commands.Remove<OnGround>(change.item);
+                TakeGroundDerived(commit.commands, change.item);
             } else if (std::holds_alternative<OnGround>(now.at)) {
-                commands.Remove<ItemIn>(change.item);
+                commit.commands.Remove<ItemIn>(change.item);
             }
-            std::visit([&](const auto& at) { commands.Insert(change.item, at); }, now.at);
+            std::visit([&](const auto& at) { commit.commands.Insert(change.item, at); }, now.at);
         }
         if (change.made) {
-            commands.Insert(change.item, Stack{*now.count});
+            commit.commands.Insert(change.item, Stack{*now.count});
         } else if (now.count != change.was.count) {
             stacks.GetMut<Stack>(change.item)->count = *now.count;
         }
     }
+    for (const K::EntityId item : itemStep.TakenOffGround()) commit.taken.Send(TakenOffGround{item});
 }
 
 // The authority, FixedUpdate/PostUpdate after JudgeInteractions: every move of an item -- E at an item on the ground
 // (Interacted) and the users' requests (the ItemInbox, all taken; each for the player its user owns) -- in one order: the
 // actors by ascending id, each its E first, then its requests in the order they were put. Each move reads where the
 // step's earlier moves left the items (ItemStep); the step's changes are one batch of commands (an item is held or on
-// the ground, never between). A request is carried out once: one the ItemRequestRecord kept is answered with its kept result; a
-// user with no player is answered NoPlayer, not kept (the same number is carried out once it has one). Each request is
-// answered (its result goes into the ItemOutbox: SendItemResults sends it to its peer); E is not (the Client's prompt said
-// whether it fits).
+// the ground, never between), and what it took off the ground a TakenOffGround each (SearchItems). A request is carried
+// out once: one the ItemRequestRecord kept is answered with its kept result; a user with no player is answered NoPlayer,
+// not kept (the same number is carried out once it has one). Each request is answered (its result goes into the
+// ItemOutbox: SendItemResults sends it to its peer); E is not (the Client's prompt said whether it fits).
 K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers players, Walls walls, K::Res<GameRules> rules, ItemReads reads,
                           ItemWrites writes, ItemRequestsAt requests) {
     struct Work final {
@@ -243,8 +251,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
             }
             // A user with no player: its kept result, else NoPlayer, not kept (the same number is carried out once it has one).
             const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request);
-            requests.outbox->Put(kept != nullptr ? ItemRequestResult{request.peer, request.request, kept->refused, kept->left}
-                                               : ItemRequestResult{request.peer, request.request, ItemRefusal::NoPlayer, 0});
+            requests.outbox->Put(kept != nullptr ? AnswerOf(request, *kept) : ItemRequestResult{request.peer, request.request, ItemRefusal::NoPlayer, 0});
         }
     }
     if (work.empty()) return {};
@@ -256,7 +263,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
         for (const Interacted* used : todo.uses) PickUp(step, tree, *used);
         for (const ItemAsked& request : todo.requests) {
             if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {
-                requests.outbox->Put(ItemRequestResult{request.peer, request.request, kept->refused, kept->left});
+                requests.outbox->Put(AnswerOf(request, *kept));
                 continue;
             }
             MoveOutcome outcome;
@@ -273,7 +280,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
             requests.outbox->Put(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
         }
     }
-    Commit(itemStep.Changes(), writes.commit.commands, reads.stacks, writes.commit.despawn);
+    Commit(itemStep, writes.commit, reads.stacks);
     return {};
 }
 } // namespace

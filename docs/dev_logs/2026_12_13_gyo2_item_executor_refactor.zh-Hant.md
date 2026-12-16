@@ -166,3 +166,58 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡「物品套用 executor �
   8. nit：`HeldQuery`／`ItemQuery` 和 `PickupHeldQuery`／`PickupInQuery` 是同一型別、兩個名字 → 既有問題，不在本卡範圍，轉主會話。
   - 第 3 點（`ItemTree.hpp` 以外的持有關係走訪）逐處的判斷記在宣告第 4.3 節修訂 3。`Carried.hpp` `CarriedIn` 和 `ItemTree` 重複最多，但第 3.2 節排除，轉主會話判要不要記成後續。
   - Q1＝A 的語意，審查逐路徑對過，和 B4 相同。
+
+## B6（2026-12-16）：純淨 Code Review 與修正、L1、Linux 完整重跑
+
+**純淨 Code Review**：
+- 執行：`pure-code-reviewer`，Opus 5.5／high，prompt 只給 git 範圍 `42be5a1eb..5624c05d7`（本線 B1～B5）。
+- 同模型：navigator 規定純淨審查用 Fable。主會話 12-16 指示這張卡只碰遊戲層，照原計畫用 Opus，所以審查者和實作者同一個模型。
+- 審查者沒有讀文件、設定、註解，也沒有建置。
+
+| # | 指摘 | 處理 |
+| --- | --- | --- |
+| 1 | `TakenThisStep` 是補洞：真正的缺口是 `SearchItems` 輪詢狀態，看不到同一步「撿起又丟回」；應改用事件 | **交使用者**（推翻 Q4＝A／Q1＝A），見下 |
+| 2 | `PlanPickup` 要 id，`CarriedPlacer` 編一個 `size()+1` | 不改：`CarriedPlacer` 的樹用自己的 id 空間（`paths_` 的編號），`size()+1` 在那個空間裡就是一件新的。效果序列讓權威與 Client 讀同一份計畫，是宣告 #2 的目的 |
+| 3 | `DefinitionOf` 回 nullable，計畫卻直接解引用；`Rules()` 沒有呼叫者 | `Rules()` 刪掉。解引用不改：計畫的前提是「規則認得的件」，三處都有寫；#7 之前也是直接索引 `rules.items` |
+| 4 | `Apply` 要呼叫者給 `into`，其實推得出來（設計審查 1 也提過） | 改：`Apply(effect, says)` 從效果的 holder／onto 自己找目的樹（`HolderOf`、`Holding`）；`Carry` 的 `into` 只剩揭露時要的根 |
+| 5 | `HandOverItemRequests` 靠 prepare 的登記順序 | 不改：Engine 保證 prepare 照登記順序（`Setup.hpp:267-268`），宣告第 4.4 節 #13 已寫 |
+| 6 | `InSlot`／`RootOf` 是 class 裡的 static；`RootOf` 超過上限時截斷 | 不改：放在 `ItemTree.hpp`、和 `Of` 一起，是宣告第 4.3 節核准的「讀法集中」。上限由規則保證（`TooDeep`），`ShowPlayers` 只在資料錯時會有差 |
+| 7 | 回覆記下的結果組了兩次 | 改：`AnswerOf(request, kept)`。`MoveOutcome`／`Kept`／wire 的結果不合成一個型別（wire 訊息另有 peer、request） |
+| 8 | `ItemTree` 的 `Take` 整個重建索引、`At` 用 `at_.at()` 丟例外、`Unlink` 找不到時是 UB | `At`、`Unlink` 改成 `GYO_ASSERT`（和 `Holding` 一致，守的是索引的不變式）。`Take` 不改：`entries_` 是 vector，刪掉後位置會位移，位置索引本來就要重建 |
+| 9 | 小處 | 改：`CarriedPlacer` 明列每一種效果（不用 catch-all）；揭露的條件提到迴圈外；`kItemOpKinds` 從最後一個值推出。不改：`ItemReads` 的名字（設計審查 2 第 4 點同）、同一個 userId 兩個玩家（Match 不會有） |
+
+**第 1 點的決定：B′（使用者 2026-12-16，HANDOFF `v8-arch-gyo2-1216-512-taken-by-message`）**。原話：「這個照建議，為何用輪詢，Engine明明有提供事件支持，輪詢對於一個不確定的何時發生的需求，本身就是很"笨"的方案。」推翻 12-11 Q4＝A 與 12-13 Q1＝A；宣告修訂 4（第 0、3、4.6、7.1、7.2、10.1、10.4 節）。
+
+改法：
+- 拿掉 `ItemRefusal::TakenThisStep`、`MoveReach::takenThisStep`、`kNoneTaken`、`PlanMove` 的那一行。`ItemPlans.*`、`ItemPlanTests.cpp` 取回 B4（`de9292e1b`）的版本；`ItemOps.hpp`、`HandInTests.cpp` 只還原 `TakenThisStep` 的部分（`kItemOpKinds` 與「record keeps」的測試名是 B5／B6 的，留著）。wire 回到 B4 的形。
+- `ItemStep` 照舊記「步首在地上、這一步被接進樹的件」，改名 `TakenOffGround()`。Commit 只比步首步尾，撿起又丟回在比對裡是「地上→地上」，只有套用當下知道。
+- `Commit(itemStep, commit, stacks)` 發完指令後，依 id 升冪對每一件發 `TakenOffGround{item}`（`ItemCommit` 加 `MessageWriter<TakenOffGround>`）。每一件都發，不只容器：message 只寫發生了什麼，是不是 holder、有沒有人在搜，由讀的人判。
+- 登記：`A::AuthorityEntry(setup).Message<TakenOffGround>`，接在 `WeaponTaken` 之後（`PvpWorld.cpp`），既有的 authority 編號不變。
+- `SearchItems` 多一個 `MessageReader<TakenOffGround>`。Kernel 的 message 是直接 append、reader 以 cursor 讀（`Params.hpp:491-548`），同一步 PostUpdate 寫的，Last 讀得到。holder 在裡面 → 停掉對它的搜尋、忘掉其下翻出的件。
+- 參考：Bevy 的 `Messages<M>`／`MessageWriter`／`MessageReader`（`crates/bevy_ecs/src/message/` 的 `messages.rs`、`message_writer.rs`、`message_reader.rs`、`message_cursor.rs`）也是「寫者 append、讀者各自 cursor」；做法相同，沒有偏離。
+
+`stale` 輪詢的判斷（主會話轉的問題：有了 message，「被撿走」這一半還要不要輪詢）：
+- `stale` 原本是兩半：`!Searchable(entry.holder)`（holder 不在地上或不是容器）與 `RootOf(item) != holder`（件的最外層 holder 變了）。
+- 「被撿走」是一次性的事件。撿起又丟回之後，步尾的狀態看不出它發生過：容器在地上、根沒變、仍可搜。所以**輪詢在原理上就判不出**，不只是笨。這一半交給 message，`!Searchable(entry.holder)` 拿掉。
+- 拿掉後的覆蓋：
+  - 撿起後拿在手上：message 判得出；件的根變成撿的人，`RootOf` 那一半也判得出。
+  - 撿起又丟回：只有 message 判得出。
+  - holder 被 despawn：裡面的件也一起 despawn（`DespawnHeld` 由深到淺；Commit 只 despawn 併掉的疊），`RootOf(件)` 回件自己，不等於 holder。
+  - 地上的容器只有 `MoveItems` 會讓它離開地面：`Remove<OnGround>` 只在 `MoveItems.cpp` 的 Commit。
+- `RootOf(item) != holder` 留著：「翻出的件現在還在不在那個 holder 底下」是一個狀態，任何寫者（另一個玩家把它搬走、併掉）都會改它，而現在看就是真的。這和「活著、在範圍內、容器還可搜」（`stays`）一樣是持續狀態，照舊每步檢查。
+- 「件被搬出 holder」也可以做成事件，但寫者不只一處，要每個寫者都發，漏一個就錯；而狀態本身就能讀出來。所以不換。
+
+順帶確認：
+- `Search.hpp` 開頭寫「`MoveItems` 對被撿起的容器停掉所有搜尋並讓大家忘掉」，`Search.cpp` 也寫「MoveItems forgot it already」。這兩句是 `8651345d7`（I4-search 的審查修正）寫下的，`MoveItems` 從來沒做這件事，忘掉一直是 `SearchItems` 的輪詢在做。兩處註解照現在的分工改寫。
+- Commit 的分支沒改：撿起又丟回時是「地上→地上」，仍會拿掉地上衍生元件，下一步的 `PoseGroundItems`（FixedUpdate/First）補回。這和一般的丟下（ItemIn→OnGround，也等下一步補）一樣，從外部看不出差別，改了也沒有突變殺得掉，所以不加分支。宣告第 4.6 節（Q1＝B 的說明）寫「只發一筆 `Insert OnGround`」不準確；修訂 4 第 6 點照實寫。
+
+改判定：`[pvp-i4s-drop-taken]` 照宣告第 7.2 節修訂 4 的五點。測試改名為「a pack picked up and dropped in the same step lies on the ground; every search of it stops」。
+
+**驗證（B′ 之後）**：
+- 建置 OK。`world: search:*`、`item plans`、`item step`、`item requests`、`pickups` 共 61 案 pass。
+- 核心 PvP（`core_b6m.txt`、`core_b6m_report.txt`）：plain 和 B0 相同。`--report` 多三行 `report {match,client,local} dataset type 23 message TakenOffGround capacity=1024`，既有的 0～22 號不變。這是 B′ 登記新 message 的直接結果，記在宣告第 7.1 節，**交使用者在合併前核准頁確認**。
+- 全量 ctest（`-j4 --timeout 600`）367/367 pass（`b6m_ctest.log`）。這次跑在補「原地丟回」測試之前；補之後只跑 `world: search:*` 11/11 pass，全量交 L1。
+- 相關突變（D184）：82 條，**82/82 killed**（`b6m_mutations.log` 69 條、`b6m_mutations_rest.log` 14 條）。範圍：`find` 在本批改過的檔（`PvpWorld.cpp`、`Components.hpp` 只加行，不算），加上殺它的測試在本批被改過的。
+  - 中途主會話要求暫停本機（使用者要用機器）：以 SIGINT 停執行器，finally 還原了當時的突變檔（`ItemTree.cpp`），確認工作樹只剩 B6 的改動。恢復後只跑剩下的 13 條，加上下面那條重跑。限 `CMAKE_BUILD_PARALLEL_LEVEL=4`。
+  - 第一輪 `pvp-i4s-taken-not-stopped`（`stays` 不看 `takenOff`）**存活**。原因：撿起又丟到**別處**時，Commit 拿掉地上衍生元件，這一步 `WithinReach` 找不到 Collider，回 false，搜尋本來就停。這是附帶效果，不是「被撿起」這個規則在起作用。`takenOff` 只有在丟回的 `OnGround` 和原本**完全相同**時才是唯一的判據（Commit 比對相等，什麼都不動，Collider 還在）。
+  - 補測試「a pack picked up and dropped back where it lay in the same step: every search of it stops」：撿的人站在背包正後方丟下距離處、yaw 0（和 `Lay` 相同），丟下落在原處；`REQUIRE` 丟下後的 `OnGround` 與原本相等，確定走的是這條路。重跑後 killed。兩個同一步撿起又丟下的測試共用 `TakeAndDropInOneStep`。

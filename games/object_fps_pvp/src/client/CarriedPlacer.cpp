@@ -82,7 +82,7 @@ PlacedItem CarriedPlacer::Place(const PW::PickupContent& item, const std::span<c
                                       placed.slots.push_back(slot);
                                   },
                                   // A pickup makes no other effect.
-                                  [](const auto&) {}},
+                                  [](const std::monostate&) {}, [](const PW::SplitNew&) {}, [](const PW::DetachItem&) {}},
                    effect);
     }
     Index();

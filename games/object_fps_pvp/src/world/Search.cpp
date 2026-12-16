@@ -14,6 +14,7 @@
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
+#include <set>
 #include <string>
 
 namespace object_fps_pvp::world {
@@ -113,23 +114,27 @@ Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const 
 }
 
 // The authority, FixedUpdate/Last: after the sync point that ends PostUpdate, so the step's moves (MoveItems' commands)
-// and pickups are applied when it reads where each item is (declaration 4.1-4.4). For each player, by ascending id:
-//   - what is revealed to it is forgotten where the item's outermost holder is no longer the holder it was revealed
-//     under, or that holder is no longer searchable (a holder picked up: MoveItems forgot it already);
+// and pickups are applied when it reads where each item is (declaration 4.1-4.4). What MoveItems took off the ground
+// this step (TakenOffGround) is read as it happened: one dropped again in the same step lies on the ground, its own
+// outermost holder and searchable, as if nobody had taken it. For each player, by ascending id:
+//   - what is revealed to it is forgotten where the holder it was revealed under was taken off the ground this step, or
+//     the item's outermost holder is no longer that holder;
 //   - a search MoveItems began this step (E at a holder searchable: Searching{holder, 0}) waits the search rules' seconds
 //     for its first item (none waits when nothing is left to reveal);
-//   - a search stops when the player is not alive, the holder is no longer searchable or the player is out of its reach;
-//     what is revealed stays (on the step it begins too);
+//   - a search stops when the player is not alive, the holder was taken off the ground this step or is no longer
+//     searchable, or the player is out of its reach; what is revealed stays (on the step it begins too);
 //   - at its step, the next item not revealed (the search rules' order) is revealed; the next after it seconds later,
 //     none when nothing is left. An item put into the holder later (by another player) waits seconds too.
 // A step reveals at most one item to a player. Nothing about the items themselves changes.
 K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, PickupHeldQuery held,
                             PickupInQuery items, K::Query<K::Read<Stack>> stacks, HolderBoxes boxes, Reaches reaches, K::Res<GameRules> rules,
-                            K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
+                            K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time, K::MessageReader<TakenOffGround> taken) {
     const std::uint64_t now = tick->value;
     const std::uint64_t each = sim::TicksFor(rules->tables.search.seconds, static_cast<std::uint64_t>(time->delta));
+    std::set<K::EntityId> takenOff;
+    for (const TakenOffGround* message : taken.Read()) takenOff.insert(message->item);
     const auto stale = [&](const RevealedItem& entry) {
-        return !Searchable(*rules, ground, entry.holder) || ItemTree::RootOf(items, entry.item) != entry.holder;
+        return takenOff.contains(entry.holder) || ItemTree::RootOf(items, entry.item) != entry.holder;
     };
     for (const K::EntityId player : searchers.Entities()) {
         auto revealed = searchers.GetMut<Revealed>(player);
@@ -138,7 +143,8 @@ K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, Picku
         const K::EntityId holder = searching.Read().holder;
         if (holder == 0) continue;
         const PlayerBody& body = *searchers.Get<PlayerBody>(player);
-        bool stays = searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searchable(*rules, ground, holder);
+        bool stays = searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && !takenOff.contains(holder) &&
+                     Searchable(*rules, ground, holder);
         if (stays) {
             auto within = WithinReach(*rules, body, boxes, reaches, holder);
             if (!within) {
