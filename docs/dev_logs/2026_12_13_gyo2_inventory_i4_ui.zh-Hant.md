@@ -248,3 +248,4 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
 - 原本排在 #512 之後要做的「`PlaceIn` 加 `refusal.item.taken_this_step`」不做了：#512 最後（B6）沒有留下 `TakenThisStep` 這個拒絕，改成 `MoveItems` 發 `TakenOffGround`、`SearchItems` 讀它停止搜索，`PlaceProblem` 沒有新值。
 - 本機 macOS x86_64，`test` preset：logic 135／135、world 339／339（1 skip）、client 238／238。
 - 相關突變 71／71 killed，照 12-17 的三種挑（以合併前 `e15e8533d` 為基準）：`find` 落在合併改動行上的 50 條、新加或改過的 52 條、殺它的案例被改到的 55 條（26 個案例），聯集 71 條。清單與 log 在主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-merge512-ids.txt`、`mut-merge512.log`。
+- L1（run 49921447057，head `49043f1dd`）：linux-x64、windows-x64、macos-arm64 與 CI gate 都通過。
