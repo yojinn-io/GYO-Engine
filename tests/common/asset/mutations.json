@@ -1016,11 +1016,53 @@
     "asset AS-13"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "            } else if (entries_[found->second].catalog.type != declared.typeName) {",
+   "find": "            } else if (!declared.typeName.empty() && entries_[found->second].catalog.type != declared.typeName) {",
    "replace": "            } else if (false) {",
    "target": "gyo_asset_tests",
    "cases": "depend: edge-level UnknownId and TypeMismatch*",
    "expect": "an\\ edge\\ to\\ an\\ entry\\ of\\ another\\ type\\ was\\ held"
+  },
+  {
+   "id": "ar-untyped-typed",
+   "what": "an untyped reference is recorded with a type name",
+   "guards": [
+    "asset AS-13",
+    "asset-loader-deps-declaration 第 4 節"
+   ],
+   "file": "engine/modules/asset/include/engine/asset/LoadContext.hpp",
+   "find": "    void ReferenceUntyped(AssetId id) { RecordId({}, id); }",
+   "replace": "    void ReferenceUntyped(AssetId id) { RecordId(\"text\", id); }",
+   "target": "gyo_asset_tests",
+   "cases": "loader: ReferenceUntyped*",
+   "expect": "an\\ untyped\\ reference\\ was\\ recorded\\ with\\ a\\ type\\ name"
+  },
+  {
+   "id": "as-store-untyped-type-checked",
+   "what": "an untyped reference is checked against its entry's type, so it is a TypeMismatch",
+   "guards": [
+    "asset AS-13",
+    "asset-loader-deps-declaration 第 4 節"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            } else if (!declared.typeName.empty() && entries_[found->second].catalog.type != declared.typeName) {",
+   "replace": "            } else if (entries_[found->second].catalog.type != declared.typeName) {",
+   "target": "gyo_asset_tests",
+   "cases": "depend: an untyped reference loads as*",
+   "expect": "an\\ untyped\\ reference\\ was\\ not\\ held\\ as\\ its\\ entry's\\ type"
+  },
+  {
+   "id": "as-store-untyped-unknown-skipped",
+   "what": "an untyped reference to an id the catalog lacks is skipped, not UnknownId",
+   "guards": [
+    "asset AS-13",
+    "asset-loader-deps-declaration 第 4 節"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            } else if (found == byId_.end()) {\n                failEdge(AssetLoadFailureCode::UnknownId);",
+   "replace": "            } else if (found == byId_.end() && declared.typeName.empty()) {\n                edge.view.status = EdgeStatus::Skipped;\n                edge.kind = EdgeKind::Skipped;\n                ++counts_.referenceSkipped;\n            } else if (found == byId_.end()) {\n                failEdge(AssetLoadFailureCode::UnknownId);",
+   "target": "gyo_asset_tests",
+   "cases": "depend: an untyped reference to an id*",
+   "expect": "an\\ untyped\\ reference\\ to\\ no\\ entry\\ was\\ not\\ UnknownId"
   },
   {
    "id": "as-snapshot-finished-early",

@@ -392,8 +392,9 @@ private:
 };
 
 // Content of type "linked": its bytes, and the references it declared. Lines: "id:<id>" (a linked),
-// "probe:<id>" (a probe), "image:<id>" (an image), "text:<id>" (a text), "path:<path>" (a linked by
-// path), "probe-path:<path>" (a probe by path); other lines are data.
+// "probe:<id>" (a probe), "image:<id>" (an image), "text:<id>" (a text), "any:<id>" (untyped: the
+// entry's type), "path:<path>" (a linked by path), "probe-path:<path>" (a probe by path); other lines
+// are data.
 struct Linked {
     std::string bytes;
     std::vector<Asset::AssetId> references;
@@ -512,6 +513,9 @@ struct LinkedLoader {
                 value.references.push_back(context.Reference<Image>(Asset::AssetId(after("image:"))).Id());
             } else if (line.starts_with("text:")) {
                 value.references.push_back(context.Reference<Asset::Text>(Asset::AssetId(after("text:"))).Id());
+            } else if (line.starts_with("any:")) {
+                context.ReferenceUntyped(Asset::AssetId(after("any:")));
+                value.references.emplace_back(after("any:"));
             } else if (line.starts_with("path:")) {
                 value.references.push_back(context.ReferencePath<Linked>(after("path:")).Id());
             } else if (line.starts_with("probe-path:")) {

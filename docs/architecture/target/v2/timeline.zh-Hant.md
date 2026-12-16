@@ -1,6 +1,6 @@
 # 時間軸 Module（`engine/modules/timeline`）
 
-更新：2026-12-03（`v8-arch-gyo2-cutscene` 的 `timeline-core`、`timeline-contract`、`world-timeline`：新建；照[過場的事前宣告](cutscene-declaration.zh-Hant.md)，使用者 2026-12-02 動工前核准〔HANDOFF `v8-arch-gyo2-approve-415-420`〕，Q1 A、Q2 A、Q3 A〔HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`〕。**最終文字在合併前核准時定**）。
+更新：2026-12-16（第 3 節：loader 把片段的 asset id 宣告成不帶型別的引用，[loader 宣告引用的宣告](asset-loader-deps-declaration.zh-Hant.md)〔`v8-arch-gyo2-asset-loader-deps`〕）；2026-12-03（`v8-arch-gyo2-cutscene` 的 `timeline-core`、`timeline-contract`、`world-timeline`：新建；照[過場的事前宣告](cutscene-declaration.zh-Hant.md)，使用者 2026-12-02 動工前核准〔HANDOFF `v8-arch-gyo2-approve-415-420`〕，Q1 A、Q2 A、Q3 A〔HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`〕。**最終文字在合併前核准時定**）。
 
 ## 一個例子
 
@@ -93,7 +93,8 @@ JSON（經 JSON Module，嚴格 RFC 8259）；asset 型別 `timeline`、格式 `
 
 - 欄位名只有中性的詞；種類名、綁定名、標記名、asset id 是值（TL-2）。合約沒有的欄位、少了必填欄位、型別或字不對＝`BadField`，detail 是 JSON pointer。欄位都讀得懂但違反第 2.2 節＝`BadTimeline`，detail 以 `Validate` 的碼開頭。
 - `SerializeTimeline` 寫同一個格式：兩格縮排、上表的欄位順序、選填欄位也寫、結尾一個換行；讀回來是同一份資料、再寫一次是同一份文字。手做的 timeline 裡不是 UTF-8 的字串寫不出來（`BadField`）。
-- loader 不替片段的 asset id 宣告引用：它們的型別是使用者的（音效、模型），播片段的一方自己載入。
+- loader 把每個片段的 asset id 宣告成不帶型別的引用（`LoadContext::ReferenceUntyped`，型別取 catalog 那一筆的；asset AS-13）：照軌、片段的順序，同一個 id 只宣告第一次；曲線軌與標記不宣告。timeline 不認得它們的型別（音效、模型），catalog 認得。所以 store 持有已載入的 timeline 的片段素材，timeline 的 `Ready` 的 `complete`／`dependenciesFinished` 包含它們；播片段的一方以自己的型別讀值（`AssetView::Get(AssetRef<T>)`）。片段指到 catalog 沒有的 id＝邊級 `UnknownId`、timeline 本身照樣 `Loaded`；素材的型別在這個 Product 沒有 loader＝略過（2026-12-16，`v8-arch-gyo2-asset-loader-deps`；之前不宣告，由播的一方自己載入）。
+  - 守衛：`TimelineLoader declares each segment's asset once, untyped, in track and segment order; curves and markers declare none`；`TimelineLoader through the asset store: the timeline is complete with its dependencies only once its segments' assets are loaded`；`TimelineLoader through the asset store: a segment naming an id the catalog lacks: the timeline Loaded, its dependencies failed with it as parent`。突變 `tl-loader-no-references`、`tl-loader-first-segment-only`、`tl-loader-duplicates`。
 
 ## 4. World 端：`world_timeline`（`WorldTimelineModule.hpp`、`TimelinePlayer.hpp`）
 
