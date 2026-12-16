@@ -5,16 +5,33 @@ GYO2 線的持續記錄（使用者 2026-11-14：GYO2 的文件放 `docs/archite
 
 ## 現況
 
-（2026-11-15 更新）
+（2026-12-16 晚更新；`-1216-unfinished-record`。11-15 版的現況已過時，那時的待辦都已在「決定」「經過」處理；查舊現況看 git 歷史）
 
-- 分支：`gyo2`（長期分支；master 凍結）。已併入：機制的骨架與 R0b-3（#225）、漏斗工具（#226）、嚴格模式（#228）、同詞異義表 v3（#227）、命名（#232）、R0b-3 收尾（#230）、漏斗的對抗檢查與區規則（#229，標記為需要產品測試）、漏斗的後續（#233，3a06056b）、hook 記的變更在 schedule 跑完時套用（#234，bd11575a）；生成被拒時丟掉那一筆並留紀錄（#235，3743eaa8）；時間設計 v2、K0 與 T1 的宣告、這三天的交接紀錄（#237，88e3b4b7，只有文件）；K0 獨占 World 的 System 可以跑一張 schedule（#239，cb6bccca）；Module／Plugin 的新定義（#240，f00433b0，只有文件與 AGENTS §6）。
-- 文件的分支 `claude/gyo2-time-design`（工作樹 `../GYO-Engine-r0b`）——時間與 runner 的設計 v2、K0 與 T1 的事前宣告、兩份試做的統合、兩張圖的更新、本頁。使用者 2026-11-16 定：開 PR、CI 過了就合併（`v8-arch-gyo2-time-design-branch-pr`）。合併之後主會話繼續在這條分支記本頁，累積一段再開下一個 PR。
-- **等使用者的**（2026-11-19 註：本節寫於 11-16，T1 的 (a)～(d) 已交第 3 批宣告卡處理；最新進度看「經過」）：
-  1. **K0 已併入 `gyo2`**（#239，cb6bccca；`v8-arch-gyo2-k0-merged`）。還等使用者的一件：巢狀入口檢查的先後（先看呼叫有沒有寫錯，還是先看 World 是否已經中斷；現在是前者）——選後者的話要另開一個小 PR。
-  - **狀態機**：事前宣告已核准（2026-11-16，`v8-arch-gyo2-state-machine-declaration-approved`；分支 `claude/gyo2-state-machine-520d19` 25c3949b）。實作等 K0 與 T3 併入 `gyo2`、使用者說開始；卡片在等通知。
-  2. [T1 事前宣告](time-types-declaration.zh-Hant.md)（**修訂 2**，2026-11-16）：第 3 節四條都已定（`v8-arch-gyo2-active-time-name`、`v8-arch-gyo2-t1-three-items`）。**還要使用者的**：(a) 主會話補的一個細節（用頻率設定時頻率是整數還是小數，宣告第 3 節 4b）；(b) 第 3 節第 5 條主會話對設計做的四處調整還沒有經使用者確認；(c) 修訂 2 沒有再送檢查，核准前要不要送；(d) 核准整份宣告。T1 可以和 K0 並行。**（2026-11-19 結案：`v8-arch-gyo2-t1-closed-by-time-events`，由第 3 批宣告取代。）**
-  3. 五個試做的工作樹與分支要不要刪（使用者在分支會話過）。
-- 文件的位置：GYO2 線的文件都在本資料夾（`v8-arch-gyo2-docs-target-v2`）。
+- **方針**（`-1216-week-close-out`、`-1216-518-freeze-followups-a`）：這週不開新功能；收完現有的卡、計畫內已定的卡，與這批卡自己留下的後續（範圍 A）；之後開「gyo2 搬到 master＋harness 調整」的計畫卡交核准。延到搬 master 之後：#518、尋路、任務白板、Boss、寶箱、解謎、場景編輯器、設定頁重整＋開發者模式、#429 門研究。
+- **gyo2**：12-16 合併 #503、#502、#515（`-1216-merge-503-502-515`）；cross-platform run 49746933458（`f65644b00`）在跑。
+- **開著的卡**（全部 draft，沒有一張到合併前核准）：
+
+| PR | 卡（session） | 停在 | 下一步 |
+|---|---|---|---|
+| #505 | Kernel 子實體跟目標（`local_d8cef234`） | L1 三平台綠（`3f53a448f`）；Linux 完整重跑 680 條在跑（約 9～10 h） | 收結果 → 合併前核准頁 |
+| #499 | 同步差分（`local_2a57d7a5`） | EB3、EB4、審查修正 `ebe528ce2`，L1 綠；25 條 sd- 突變重跑中；和 gyo2 有衝突 | 解衝突 → 合併前核准頁 |
+| #510 | 寫入偵測（`local_39bc50d4`） | 等 #499 | #499 合併後跟上 |
+| — | net 通道（`local_f05e7d2e`） | 宣告已推，等 #499、#510 合併 | 主會話通知後動工 |
+| #474 | 背包 I4-ui（`local_83d2c4ed`） | gcc 警告修正 `06053ecf2`，L1 49745062582 跑中 | L1 綠 → Linux 完整重跑（約 504 條） |
+| #512 | 物品 executor 重構（`local_2235a479`） | B6 照 B′（`-1216-512-taken-by-message`）；82 條突變跑中 | 提交 → L1 → Linux 完整重跑 |
+| #500 | sdl_gpu 驗證層（`local_1f8f9d2e`） | 決定 1＝B（`-1216-500-validation-b`）；49 條突變跑中 | merge gyo2 → L1 → 合併前核准頁 |
+| #517 | 離場過場偶發（`local_3cde16a7`） | 方向 1（`-1216-517-direction-1`）：B 照做、A 查根因（時間盒 4 h） | A 要改機制就停下交使用者 |
+| #504 | 翻找認屍體（`local_94cf412c`） | 跟上 gyo2（`acf9c795d`），B0 | B1 起實作 |
+| #520 | 開始就全員進 loading（`local_6b34a9f7`） | 動工前核准（`-1216-start-to-loading-approved`）；rooms 段 `95b69c089`；C++ 突變跑中 | Client 段 → L1 |
+| #521 | 滑鼠靈敏度（`local_2d61996a`） | 動工前核准（`-1216-approve-521-522`） | 實作（約 4.5 h） |
+| #522 | AssetBuilder AB-items（`local_cc050cc5`） | 動工前核准，Q-IT-1＝A | 實作（17.5～23 h）→ 之後 AB-adopt |
+| #518 | UI 執行期取值（`local_a5198dc8`） | 凍結到搬 master 之後 | — |
+| #429 | 門研究（`local_8cc5446a`） | 延到搬 master 之後 | — |
+
+- **Linux 主機**：#505 兩段在跑；排隊 #512、#474（各卡開 seed 前自查：沒有別的 seed、CPU 合計 ≤16）。
+- **計畫內未開卡**（本週範圍內，分波開，同時 ≤4～5 張，受 Mac 與 Linux 主機負載限制）：渲染 D／E／F 剩下的波與 G、World 世代閘門 → 換掉 `legsPlayed`、loader 宣告引用、T4 ui_editor、T5、picking P5／P6、#462 後續。
+- **等使用者的**：目前沒有。合併只在使用者說「合併」時做，每張卡交合併前核准頁時再問。
+- **最後**：上面的卡收完 → 開「gyo2 搬到 master＋harness 調整」計畫卡（merge-base `08566260b`；master 之後只有 5 個 commit；`git merge-tree` gyo2→master 乾淨）。
 
 ## 決定（使用者）
 
@@ -1236,6 +1253,7 @@ GYO2 線的持續記錄（使用者 2026-11-14：GYO2 的文件放 `docs/archite
 | `v8-arch-gyo2-1216-503-section3-as-recommended` | 2026-12-16（使用者本人，side chat「btw: 一個個來」轉交，主會話照原樣記）。**原話**：「照建議，不改」。**比過的選項**：#503 合併前核准頁（`player-bundle-merge-approval.zh-Hant.md`）第 3 節 4 項——3.1 測試路徑由 `PutCarried` 寫 `ActiveItem`（改＝推翻 #483 Q2＝A）；3.2 新玩家初始值多套寫法；3.3 `PlayedMatch` 位置參數（已在第 4 節待開卡）；3.4 `AddPlayer(feet, 0.0F, {})` 可讀性（宣告第 4.2 節定的）。照建議不改，或改其中幾項（改的話加進第 4 節）。**決定**：4 項全部照建議不改。這只是第 3 節的決定，不是「合併」。**理由**：3.1 維持 #483 Q2＝A，只影響測試與腳本的生成路徑；3.2 本卡收的是「有哪些 component」，值由生成者給是 `PlayerStart` 的設計，測試玩家本就不同於入場玩家；3.3 已排待開卡；3.4 宣告已定、設計審查也不建議改回。**出處**：side chat 2026-12-16。**規則對照**：— |
 | `v8-arch-gyo2-1216-merge-503-502-515` | 2026-12-16（使用者本人，主會話）。**原話**：「開，合併」（回覆主會話「滑鼠靈敏度卡：回「開」我就開」與「要把 PR #502（物品編輯器）、PR #503（player bundle 單一出處）、PR #515（AssetBuilder bake）合併進 gyo2 嗎？」）。**做了**：開「任務卡」滑鼠靈敏度設定（`local_2d61996a`，Opus／high，先寫宣告）；依序合併 #503 `127f1c2d6`、#502 `5c8065478`、#515 `f65644b00`（各自 merge-tree 對當時的 gyo2 乾淨；最後程式 commit 的 L1：#503 run 49129404831〔`c5c8617dc`〕、#502 run 49712362912〔`a04db5b5e`〕、#515 run 49721024119〔`c6eaf450b`〕三平台綠，之後只改文件）；取消 PR 觸發的 run 49746797297、49746851616、49739955300；在 gyo2 dispatch cross-platform run 49746933458（`f65644b00`）。**後續**：#515 的 3 條候補進〈後續小事〉（第 1 條批次檔跳脫先前已登記）；#502 第 3 節待開卡 F-8、F-5、F-7、F-2、F-3 寫進 `feature-lines.zh-Hant.md` 工具線；#503 第 4 節待開卡 2 條（`PlayedMatch` options struct、`Combat` 複本）進〈後續小事〉，另 2 條先前已登記。**觸發到的後續**：#504 翻找認屍體（等 #503）→ 通知動工；AB-items（等 #502）→ 通知 AssetBuilder 卡；AB-adopt（等 #501、#502）前置到齊。**規則對照**：— |
 | `v8-arch-gyo2-1216-approve-521-522` | 2026-12-16（使用者本人，主會話）。**原話**：「照建議，都核准」（回覆主會話「#521 滑鼠靈敏度動工前核准」「#522 Q-IT-1：A、B 還是 C？我推薦 A」「#522 AB-items 動工前核准」三問）。**決定**：(1) #521 動工前核准：Client 設定檔加可省略的 `mouseSensitivity`（缺項讀成 1.0，版本不升，照 `performanceOverlay` 先例）、倍率×基準常數 `MouseRadiansPerCount`（Bevy `free_camera.rs`）、X／Y 共用、不做反轉 Y、滑桿 0.10～3.00 步進 0.05 只寫在 `pvp_menu.json`；估 4.5 h，超過 6.75 h 停。(2) #522 Q-IT-1＝A：AssetBuilder 另寫 `asset_build.outputs.json` 記上次產生的檔（Godot `.import`、`Cargo.lock`：工具寫的與作者手寫的清單分開）；比過 B＝寫回清單（作者與工具搶同一份檔）、C＝照樣板對 catalog（違反總宣告第 4.8 節）。(3) #522 AB-items 動工前核准：範圍＝子宣告 `asset-builder-items-declaration.zh-Hant.md`；上段三項＝清單 `gyo.asset_build` v1 加 `{id}` 樣板（版本不升）、新的產生紀錄格式、刪 catalog 項目；估 17.5～23 h，超過 30 h 停；讀 `weapon` 用 `ResolveReferencePath`（主會話 12-16 判，更正開卡轉述的 `ResolveNativeReference`）。模型都 Opus／high。**規則對照**：— |
+| `v8-arch-gyo2-1216-unfinished-record` | 2026-12-16（使用者本人，主會話）。**原話**：「合併 完成的任務卡，並記錄未完結事項」。**查了**：`gh pr list --base gyo2 --state open` 共 14 張，全是 draft；#503、#502、#515 已在同日合併；其餘沒有一張做完到合併前核准（各自在跑突變、L1 或實作），所以這次沒有可合併的卡。**做了**：把本頁「現況」整節改寫成 12-16 的未完結事項（開著的卡、停在哪、下一步、Linux 主機排隊、計畫內未開卡、最後的搬 master 計畫卡）。**規則對照**：`merge-needs-explicit-word`（「合併」只對當下做完的卡；之後做完的卡仍交合併前核准頁再問）。 |
 
 ## 經過
 
