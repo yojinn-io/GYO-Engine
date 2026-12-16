@@ -45,7 +45,7 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-
 證據在主 checkout `build/evidence/v8-arch-gyo2-mouse-sensitivity/`。
 
 - **本機**（Intel macOS，preset `test`，`a7d5515f1`）：完整建置 exit 0，`object_fps_pvp` 的檔沒有警告；`ctest -R "^object_fps_pvp\." -L cpu -j 4` 10／11，`object_fps_pvp.world` 逾時（120 s；當時本機負載約 154，其他卡的建置與突變同時在跑）。world 單獨重跑通過（106 s）。world 測試不碰本卡改的檔。新加的兩個 client 案例與 logic 案例單獨跑也通過（logic `PvP controls*` 15／15；client `client: settings*` 5／5）。
-- **設定頁截圖**：沒做。Client 是沒有 bundle 的執行檔，computer-use 的背景 app 工具找不到它；全螢幕控制要使用者核准。`--frames 30` 啟動正常結束（exit 0）；設定頁的文件能讀、`settings` canvas 能顯示，由 `[pvp-settings-shown]` 確認。
+- **設定頁截圖**：沒做。Client 是沒有 bundle 的執行檔，computer-use 的背景 app 工具找不到它；全螢幕控制要使用者核准。`--frames 30` 啟動正常結束（exit 0）；設定頁的文件能讀、`settings` canvas 能顯示，由 `[pvp-settings-shown]` 確認。使用者定不截圖（A，HANDOFF `v8-arch-gyo2-1216-521-no-screenshot`）：全螢幕控制會佔住使用者的滑鼠鍵盤；下次開遊戲時順便看，有問題再開小修。
 - **突變範圍 A**（新 10＋既有 14）：
   - 既有 14 條：`find` 在改動範圍內的 `pvp-take-not-spent`；`cases` 涵蓋被改 Tab 次數的三個設定頁測試的 `pvp-settings-*` 12 條與 `pvp-character-not-shown`（`client:*`）。
   - 第一次本機跑到一半，因主會話要求本機讓出（使用者要用機器）而停掉，沒有結果；停掉後 `git status` 乾淨。
