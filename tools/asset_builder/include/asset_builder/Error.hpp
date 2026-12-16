@@ -25,6 +25,9 @@ enum class ErrorCode : std::uint8_t {
     CatalogMismatch,     // the manifest and the catalog say different things about an output
     CaseMismatch,        // a content path's file is stored under another spelling (case, Unicode normalization),
                          // which a platform whose names compare byte for byte does not find
+    NotConfigured,       // the build directory names no content of that product (no bake.json it reads)
+    BakeFailed,          // the product's content did not come up to date: the build could not start, or it or the
+                         // assembly failed
 };
 
 [[nodiscard]] constexpr const char* ToString(const ErrorCode code) noexcept {
@@ -42,6 +45,8 @@ enum class ErrorCode : std::uint8_t {
     case ErrorCode::GameRule: return "GameRule";
     case ErrorCode::CatalogMismatch: return "CatalogMismatch";
     case ErrorCode::CaseMismatch: return "CaseMismatch";
+    case ErrorCode::NotConfigured: return "NotConfigured";
+    case ErrorCode::BakeFailed: return "BakeFailed";
     }
     return "Unknown";
 }

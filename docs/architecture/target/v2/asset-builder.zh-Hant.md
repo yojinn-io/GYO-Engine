@@ -17,7 +17,7 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 
 - 讀的檔：`content.json`、它列的 catalog、catalog 列的檔、`asset_build.json`、清單每一筆的 `source`（中間文件，不在 catalog，Q-AB-2）、轉換器參數指的檔（`sound_settings`），以及 `import` 的 `--file`（可在內容根外，只讀）。寫的檔：內容根裡的輸出與匯入的檔、catalog。catalog 的格式與規則是 asset 的（`ReadContent`、`ParseCatalog`、`ResolveReferencePath`）；聲音與模型照遊戲的讀法查，用 audio 的 `WavLoader`、model 的 `FbxLoader`。
 - **不連結任何遊戲**（AGENTS §1-7）。遊戲規則在轉換器裡寫一份，和遊戲的一致由對齊測試保證（第 4 節）。
-- 命令經 `shell` 的操作表（`asset.import`、`asset.build`、`asset.check`）：每個操作登記一次，CLI 與測試都經它。
+- 命令經 `shell` 的操作表（`asset.import`、`asset.build`、`asset.check`、`asset.bake`）：每個操作登記一次，CLI 與測試都經它。
 - catalog 的登記（`Registration`）從 audio_editor 搬來（宣告第 4.10 節）；audio_editor 不再碰內容根，只把剪好的 WAV 寫到作者選的檔。登記改 catalog 的資料（`PlannedCatalog`），有變的 catalog 由 asset 的 `WriteCatalog`（`CatalogLayout::Lines`）整份寫回；工具不自己掃描或編輯 JSON 文字（`v8-arch-gyo2-1213-508-catalog-write-a`，推翻 #428 Q4＝A 的「只插入那一行」）。
 
 ## 2. 用法與後果
@@ -45,7 +45,7 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 - **全部先算、再寫**：每一筆都算完、所有檢查過才開始寫；位元組相同的輸出不重寫；寫的順序是輸出、然後 catalog，每個檔原子替換；寫完讀回，必須等於預期。寫入中途的 I/O 失敗回 `WriteFailed`，說出之前已寫了哪些；再跑一次 `build` 會補齊。
 - 拼法：`build` 讀 `content.json`、catalog、`asset_build.json` 與轉換器讀的每個檔前、寫每個輸出前比對拼法；`check` 另外比對清單的每個 `source`、每個輸出與 catalog 每個條目的路徑，一次列出全部不合的（`CaseMismatch`，同 `import`）。不分大小寫的磁碟上照字面找得到、別的平台找不到的名字，在這裡先擋下。
 - `check` 照 `build` 算一次但不寫。不一致不是錯誤：回覆的資料是 `{"up_to_date", "missing", "different", "unregistered"}`，文字是「up to date」或逐行列出；CLI 看資料，不一致時回 4（同 voxel 的 `verify_map`）。catalog 指錯（id 指別的路徑、型別不是 `text`）和 `build` 一樣是 `CatalogMismatch` 錯誤，不在這三個清單裡（宣告第 4.5 節寫「缺或指錯」，見 dev_log 卡片判）。遊戲、建置、CI 都不跑 `check`。
-- 結束碼：0 成功（`check`：一致）、2 用法錯、3 讀寫失敗、4 拒絕（`check`：有不一致）。
+- 結束碼：0 成功（`check`：一致）、2 用法錯、3 讀寫失敗或建置目錄沒有那個產品的內容（`NotConfigured`）、4 拒絕（`check`：有不一致）、5 `bake` 失敗（`BakeFailed`）。
 
 ### 2.4 `gyo.model_events` v1 → `gyo.anim_events` v2＋`gyo.event_sounds` v2
 
@@ -55,6 +55,15 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 - 模型照 catalog 項目的 `settings` 用 `FbxLoader` 讀；clip 要在模型裡，事件的秒數不可超過 clip 長度。聲音用 `WavLoader` 查格式。
 - 遊戲的規則（`GameRule`）：增益照 float 讀在 [0, 4]；`group` 必填，不補預設；`params.sound_settings` 那個檔有 `groups` 時，`group` 必須是它的鍵之一；沒有 `groups` 時不查鍵（遊戲那時跳過所有事件聲音並警告，不拒絕，`ClientWorld.cpp` 的讀法）；`sync_seconds` 照 float 讀要有限。`sound_settings` 必須是內容路徑。
 - 輸出的排版照出貨檔：頂層一個成員一行，一個事件、一個聲音一行；數字照中間文件的原文寫；空的寫成 `"clips": []`、`"events": {}`；`event_sounds` 的 `animation_events_asset_id` 是清單 `anim_events` 那個輸出的 id。
+
+### 2.5 `bake`（子宣告 `asset-builder-bake-declaration.zh-Hant.md`）
+
+- `gyo_asset_builder bake <建置目錄> [--product <產品>]`：讀建置層寫的 `<建置目錄>/content/<產品>/bake.json`，用 OS 層的 `Process::Run` 照原樣執行它的命令（內容目標 `gyo_<產品>--content`），再讀 `bake.json` 的 `report` 指的報告（兩份格式在 `asset.zh-Hant.md` 第 10 節）。處理是組裝與處理器做的；`bake` 只是入口與報告，不另做一套。
+- 執行前先刪舊的 `report.json`：建置在組裝之前就失敗時（例：處理器本身編不過），上一次的報告不會被當成這一次的。
+- 回覆：文字是處理、快取、原樣部署的每一項一行（`processed`／`cached`／`kept`，帶路徑、id，`processed` 與 `kept` 帶處理器名），原樣複製的只寫件數；資料是 `{"product", "entries", "output"}`，`entries` 照報告原樣，`output` 是建置的全部輸出。CLI 在做完時一次印出（`shell` 沒有進度回報，RC-BK1）。
+- 錯誤：沒有 `bake.json`、版本不認得、命令不是字串陣列或沒有 `report`、沒給產品而建置目錄不是恰好一個產品 → `NotConfigured`；命令起不來、報告說組裝失敗（detail 帶那一項的路徑、id、處理器與處理器的輸出）、建置不是以 0 結束、沒有報告、或報告的 `result` 不是四種之一 → `BakeFailed`（detail 帶結束碼與建置的輸出）；舊報告刪不掉 → `WriteFailed`。
+- 不在 `bake` 前自動跑 `build`（中間文件 → 遊戲資料）；兩者是不同的命令，要一起跑由作者或 Script 串。
+- 沒給 `--product` 時，用 OS 層的 `ListDirectory` 找 `<建置目錄>/content/*/bake.json`：恰好一個就用它；沒有，或有多個（detail 列出可選的）→ `NotConfigured`（12-14 使用者選 A，HANDOFF `v8-arch-gyo2-1214-list-directory-a`）。
 
 ## 3. Design Invariants（合併前核准定稿；核准頁 [asset-builder-merge-approval.zh-Hant.md](asset-builder-merge-approval.zh-Hant.md) 第 1 節）
 
