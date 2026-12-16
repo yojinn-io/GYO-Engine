@@ -141,6 +141,20 @@
    "target": "gyo_world_inspection_tests",
    "cases": "contract: WI-6: a set*its order and its conditions*",
    "expect": "\\[wi\\-target\\-set\\]"
+  },
+  {
+   "id": "wi-target-despawned-text",
+   "what": "the kernel's TargetDespawned<R> observer is written as a remove one (v8-arch-gyo2-kernel-follow-target S5 review)",
+   "guards": [
+    "world-inspection WI-4",
+    "kernel DI-KS 10"
+   ],
+   "file": "engine/modules/world_inspection/src/Snapshot.cpp",
+   "find": "    case K::ObserverTrigger::TargetDespawned: return \"target_despawned\";\n",
+   "replace": "    case K::ObserverTrigger::TargetDespawned: return \"remove\";\n",
+   "target": "gyo_world_inspection_tests",
+   "cases": "golden: WI-4:*",
+   "expect": "trigger=target_despawned"
   }
  ]
 }

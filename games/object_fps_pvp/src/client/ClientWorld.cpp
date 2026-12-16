@@ -2,6 +2,7 @@
 
 #include "client/ClientExchange.hpp"
 #include "client/DepartureView.hpp"
+#include "client/CorpseView.hpp"
 #include "client/FixtureView.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/GroundView.hpp"
@@ -660,6 +661,7 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
 K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::ButtonInput<I::MouseButton>> mouse,
                              K::Res<I::AccumulatedMouseMotion> motion, K::Res<I::CursorPosition> cursor,
                              K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<WT::RealTime> real,
+                             K::Res<ClientSettings> settings,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                              K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> boxes,
                              K::ResMut<ClientControls> state, K::ResMut<CutsceneSkip> skip, K::ResMut<W::WindowRequest> request) {
@@ -709,6 +711,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.right = keys->Pressed(I::KeyCode::D);
     frame.crouch = keys->Pressed(I::KeyCode::ControlLeft);
     frame.motion = motion->delta;
+    frame.mouseSensitivity = static_cast<float>(settings->mouseSensitivity);
     const bool before = c.controls.Captured();
     c.controls.Apply(frame);
     const bool focusLost = c.focused && !frame.focused;
@@ -3164,10 +3167,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     snapshot.targets = TargetsOf(world);
     snapshot.ground = GroundItemsOf(world);
     snapshot.fixtures = FixturesOf(world);
-    if (world.Types().ComponentIdOf<PW::Corpse>()) {
-        for (const K::EntityId id : world.Keys<PW::Corpse>()) snapshot.corpses.push_back(CorpseSnapshot{id, *world.Get<PW::Corpse>(id)});
-        std::sort(snapshot.corpses.begin(), snapshot.corpses.end(), [](const CorpseSnapshot& a, const CorpseSnapshot& b) { return a.id < b.id; });
-    }
+    snapshot.corpses = CorpsesOf(world);
     snapshot.focus = FocusOf(world);
     if (const auto* rules = world.Resource<PW::GameRules>()) {
         snapshot.arenaId = rules->arena.id;
@@ -3298,13 +3298,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyTargets(world, *snapshot);
     ApplyGroundItems(world, *snapshot, world.Resource<ClientScreen>()->presentation->itemLooks);
     ApplyFixtures(world, *snapshot);
-    // The corpses, each on the entity of its id (one gone from the picture goes).
-    std::set<K::EntityId> corpses;
-    for (const CorpseSnapshot& corpse : snapshot->corpses) corpses.insert(corpse.id);
-    for (const K::EntityId shown : world.Keys<PW::Corpse>()) {
-        if (!corpses.contains(shown)) world.Despawn(shown);
-    }
-    for (const CorpseSnapshot& corpse : snapshot->corpses) put(corpse.id, corpse.corpse);
+    ApplyCorpses(world, *snapshot);
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
         snapshot->arenaId == rules->arena.id && rules->wallsDigest != snapshot->wallsDigest) {
@@ -3514,6 +3508,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterDepartureViewTypes(setup);
     RegisterDoorViewTypes(setup);
     RegisterGroundViewTypes(setup);
+    RegisterCorpseViewTypes(setup);
     RegisterFixtureViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
@@ -3584,12 +3579,13 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&AddViewmodel>(InUpdate("object_fps_pvp.AddViewmodel", {PoseViewmodelSystem{}, RequestAssetsSystem{}}));
     BuildDoorView(setup);
     BuildGroundView(setup);
+    BuildCorpseView(setup);
     BuildFixtureView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {RunCutsceneSystem{}}));
     // After the focus's kinds wrote the card and ShowHud said whether it may show.
     r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowHudSystem{}, PromptDoorsSystem{}, PromptPickupsSystem{},
-                                                                          PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{}}));
+                                                                          PromptCorpsesSystem{}, PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));

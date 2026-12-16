@@ -556,6 +556,18 @@ void PoseBody(const CharacterRig& rig, BodyPoser& poser, std::vector<Math::Matri
     ModelSpace(rig, poser.local, modelSpace);
 }
 
+std::vector<Math::Matrix4> FinalDeathPose(const CharacterRig& rig) {
+    sim::AnimationInput input;
+    input.dead = true;
+    for (const auto& clip : rig.clips) input.seconds = std::max(input.seconds, static_cast<double>(clip.duration));
+    BodyPoser poser = MakeBodyPoser(rig);
+    Animation::LayerFades fades;
+    ResolveBody(rig, sim::Locomotion{}, input, fades, poser);
+    std::vector<Math::Matrix4> modelSpace;
+    PoseBody(rig, poser, modelSpace);
+    return modelSpace;
+}
+
 void ModelSpace(const CharacterRig& rig, const std::vector<Model::LocalTransform>& local, std::vector<Math::Matrix4>& out) {
     out.resize(rig.body->nodes.size());
     Model::ComputeModelSpace(rig.body->nodes, local, out);
