@@ -155,8 +155,8 @@
    "find": "if (!frame.focused || frame.uiHasPointer) {",
    "replace": "if (frame.uiHasPointer) {",
    "target": "gyo_object_fps_pvp_logic_tests",
-   "cases": "PvP controls: Tab takes*",
-   "expect": "Tab takes and gives back"
+   "cases": "PvP controls: Escape and losing the focus*",
+   "expect": "Escape and losing the focus give the pointer back"
   },
   {
    "id": "pvp-ui-pointer-kept",

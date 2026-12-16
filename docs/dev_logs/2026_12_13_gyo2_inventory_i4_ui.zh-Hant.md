@@ -196,3 +196,17 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
   - 不同的 digest 只有 Client World 的：`net` 行的 c1／c2 共 453 行，`rest net cN` 共 906 行。Client 不再有 `Revealed`，digest 就跟著變。
   - Match 的 digest、`res`、`coverage`、`own`、`land`、`fall`、`lone`、`local`、`input` 都逐行相同。
   - 證據：主 checkout 的 `build/evidence/v8-arch-gyo2-inventory-i4-ui/ab/core_ab.md`。
+
+## 驗證（L1 與完整突變，`06053ecf2`）
+
+- L1 三平台：審查修正後的第一次（run 49724645080，`4ff0f3d57`）linux-x64 被警告門檻擋下，測試本身全部通過。
+  - 原因：gcc-14 的 `-Wmissing-field-initializers`。`EnterInventory`、`EnterStash` 用 designated initializer 重設 `InventoryGesture`，跳過了中間的成員。
+  - 第一次修正（`cea20e1fd`）只避開 `drag`，又被擋（run 49734927635）。gcc 對每個跳過的成員都報，門檻每行只列第一條。
+  - 第二次修正（`06053ecf2`）改成預設建構後逐欄賦值 `rows`、`pointer`、`ops`。在 Linux 主機的 toolchain 映像上用 gcc-14.2 編譯最小重現，確認舊寫法報警告、新寫法不報（主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/l1-fix2-gcc-repro.cpp`）。
+  - run 49745062582：linux-x64、windows-x64、macos-arm64 與 CI gate 都通過。
+- 完整突變重跑（Linux 主機 `gyo-linux`，`container_run.py`，名稱 `i4u-06053ecf2`）：
+  - 範圍 changed-files `337f0a491..06053ecf2`，504 條（object_fps_pvp 503、performance_overlay 1）。
+  - seed 4 CPU／8 GiB，2 段各 2 CPU／4 GiB。工具鏈 g++-14.2、cmake 3.31.6。
+  - 結果 VALID：killed 503、survived 0、wrong_failure 0、stale 0、no_case 1。
+  - no_case 是 `pvp-focus-loss-kept`：第一段（`1fdbacbde`）把 `ControlsTests` 的「Tab takes and gives back the pointer…」改名成「Escape and losing the focus give the pointer back」，突變的 `cases`／`expect` 沒跟著改。當時的相關突變沒選到它，完整重跑才抓到。改指新案例名後在本機單跑：killed。
+  - 證據：主 checkout `build/evidence/i4u-06053ecf2/`（summary、各段 log），啟動、等待、收集、清理的 log 在 `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-full-*.log`。容器與 volume 已清掉。
