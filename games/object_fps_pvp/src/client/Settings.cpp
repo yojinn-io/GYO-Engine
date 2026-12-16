@@ -38,6 +38,8 @@ std::string EncodeSettings(const ClientSettings& settings) {
     }
     writer.Key("performanceOverlay");
     writer.Bool(settings.performanceOverlay);
+    writer.Key("mouseSensitivity");
+    writer.Double(settings.mouseSensitivity);
     writer.EndObject();
     (void)writer.Finish();
     return out;
@@ -71,6 +73,11 @@ std::optional<ClientSettings> DecodeSettings(const std::string& text, std::strin
             const auto overlay = data::Member(root, "performanceOverlay").AsBool();
             if (!overlay) throw std::runtime_error("performanceOverlay is not true or false");
             settings.performanceOverlay = *overlay;
+        }
+        // Absent in a file an earlier Client wrote: the rate it played with.
+        if (data::HasMember(root, "mouseSensitivity")) {
+            settings.mouseSensitivity = data::Number(data::Member(root, "mouseSensitivity"), "mouseSensitivity");
+            if (!std::isfinite(settings.mouseSensitivity) || settings.mouseSensitivity <= 0) throw std::runtime_error("mouseSensitivity is not a positive number");
         }
         return settings;
     } catch (const std::runtime_error& failure) {
