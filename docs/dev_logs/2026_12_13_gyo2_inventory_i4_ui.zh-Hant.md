@@ -210,3 +210,15 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
   - 結果 VALID：killed 503、survived 0、wrong_failure 0、stale 0、no_case 1。
   - no_case 是 `pvp-focus-loss-kept`：第一段（`1fdbacbde`）把 `ControlsTests` 的「Tab takes and gives back the pointer…」改名成「Escape and losing the focus give the pointer back」，突變的 `cases`／`expect` 沒跟著改。當時的相關突變沒選到它，完整重跑才抓到。改指新案例名後在本機單跑：killed。
   - 證據：主 checkout `build/evidence/i4u-06053ecf2/`（summary、各段 log），啟動、等待、收集、清理的 log 在 `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-full-*.log`。容器與 volume 已清掉。
+
+## 跟上 gyo2（`151e7ac3b`，merge `1c640ff95`）
+
+- gyo2 合併了 #505（Kernel 追從）、#521（滑鼠靈敏度）、player-bundle（測試 helper 集中到 `PlayedMatch`）等，其中 #521 也改了 object_fps_pvp 的 Controls、ClientWorld、設定頁。
+- 衝突與處理：
+  - `mutations.json`：兩邊都在檔尾加了突變，兩邊都留。合併後 1148 條，沒有重複的 id，每條 `find` 都只對到一處。
+  - `ControlsTests` 的靈敏度案例（#521）用 `frame.tab` 取指標；本線已把 Tab 從操作拿掉（宣告第 4.1 節），編譯失敗。改成和其他案例一樣用點擊取指標。
+- 本機 macOS x86_64，`test` preset：logic 135／135、world 325／325（1 skip）、client 236／236。
+- 相關突變 33／33 killed（清單在主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-merge-ids.txt`）：
+  - gyo2 新加的 `pvp-ms-*` 10 條。
+  - `find` 落在合併帶進來的行上：`pvp-take-not-spent`。
+  - 本線的突變中，殺它的案例所在檔案被 gyo2 改過的 22 條。
