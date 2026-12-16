@@ -4794,7 +4794,8 @@ TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it r
         "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"mouseSensitivity\":7.5}", error);
     REQUIRE_MESSAGE(beyond.has_value(), error);
     CHECK_MESSAGE(beyond->mouseSensitivity == 7.5, "[pvp-settings-sensitivity-beyond]");
-    for (const std::string_view bad : {"0", "-1", "\"fast\"", "true"}) {
+    // 1e39 and 1e-50 are positive doubles, but no turn as the controls take them (a float: infinite, 0).
+    for (const std::string_view bad : {"0", "-1", "1e39", "1e-50", "\"fast\"", "true"}) {
         CAPTURE(bad);
         CHECK_FALSE_MESSAGE(PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"mouseSensitivity\":" +
                                                    std::string(bad) + "}",

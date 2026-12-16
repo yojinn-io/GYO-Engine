@@ -14921,8 +14921,8 @@
     "mouse-sensitivity-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/client/Settings.cpp",
-   "find": "settings.mouseSensitivity <= 0)",
-   "replace": "settings.mouseSensitivity < 0)",
+   "find": "turned <= 0)",
+   "replace": "turned < 0)",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: settings: the mouse sensitivity is saved*",
    "expect": "pvp-settings-sensitivity-bad"
@@ -14978,6 +14978,32 @@
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP controls: the mouse sensitivity scales the turn*",
    "expect": "controls-sensitivity-yaw"
+  },
+  {
+   "id": "pvp-ms-controls-pitch-unscaled",
+   "what": "the pitch turns at the base rate whatever the sensitivity",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "frame.motion.y * radiansPerCount",
+   "replace": "frame.motion.y * MouseRadiansPerCount",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the mouse sensitivity scales the turn*",
+   "expect": "controls-sensitivity-pitch"
+  },
+  {
+   "id": "pvp-ms-decode-float-overflow",
+   "what": "a sensitivity that is no turn as a float (1e39: infinite) is read",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "if (!std::isfinite(turned) || turned <= 0)",
+   "replace": "if (turned <= 0)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-bad"
   },
   {
    "id": "pvp-ms-read-controls-unset",

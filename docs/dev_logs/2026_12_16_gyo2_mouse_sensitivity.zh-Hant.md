@@ -20,6 +20,26 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-
 - 既有測試：三個設定頁測試的 **Tab 次數**跟著焦點順序加一（`the sizes offered in turn…` 在「パフォーマンス表示」後多按一次 Tab、`the start's settings…` 5→6、`the resolution is physical…` 4→5）。斷言一條都沒改；這是操作步驟，不是判定。
 - 宣告第 2 節漏列：`ClientTests.cpp` 另有 9 處直接寫字面值 `0.0025F` 換算滑鼠量（本卡加測試後的行號 `:641`、`:1616`、`:1721`、`:5311`、`:5316`、`:5342`、`:5350`、`:8089`、`:8276`），都在預設倍率 1 下跑，不受影響；本卡不改（和常數重複一份，記進合併前核准頁的待開卡）。
 
+## 審查（範圍 `a230059f2..659f4b162`）
+
+兩份都在背景跑、沒有 build。設計審查（`general-purpose`，Opus 5.5／high，給宣告＋diff）：blocker 0、should 1、nit 8。純淨 Code Review（`pure-code-reviewer`，Opus 5.5／high；遊戲層不用 Fable，和實作同模型）：沒有 bug，七點。
+
+| 指摘 | 處置 |
+|---|---|
+| 設計 S1：檔案的「有限正數」用 double 判，轉 `float` 後 `1e39` 成 inf（yaw／pitch 變 NaN 送到 Match）、`1e-50` 成 0 | 採用：判定改用轉成 `float` 後的值（同 `data::Positive`），`ClientSettings` 仍存 `double`（0.55 往返、檔案文字不變）；`[pvp-settings-sensitivity-bad]` 加 `1e39`、`1e-50`；突變 `pvp-ms-decode-float-overflow` |
+| 設計 N3：`[controls-sensitivity-pitch]` 沒有突變用到 | 採用：突變 `pvp-ms-controls-pitch-unscaled` |
+| 設計 N7、純淨 7：`ReadControls` 參數行過長 | 採用：換行 |
+| 設計 N1：宣告 4.5 寫「往下挪」，實際是面板加高、各列上移 | 記進合併前核准頁第 2 節 |
+| 設計 N6：`horizontal_slider` 產品已在 `pvp_game.json` 當讀取進度條用（不可互動） | 記進核准頁第 2 節；本卡是產品第一次用可互動的滑桿 |
+| 設計 N2：沒測「設定頁適用 → 遊戲 World」整條 | 不補：中間的 `CarryOver<ClientSettings>` 由既有 `[pvp-settings-carried]` 守 |
+| 設計 N4、純淨 4：檔案值超出滑桿範圍時，畫面顯示夾住的值，按一次方向鍵會跳回範圍內 | 不改（宣告 4.3 刻意接受：只有手改檔案才會遇到）；列進核准頁待開卡，歸設定頁重整卡 |
+| 設計 N5：量化的浮點誤差寫進檔案（如 `0.9500000000000001`） | 不改：根源在 Engine `QuantizeSlider`，畫面兩位小數看不到 |
+| 純淨 1：寫入端（`SettingsActions`）沒檢查，範圍只靠 UI 文件的 `minimum` | 不改：payload 型別由 UI 載入時驗證（`UiValidation.cpp:465-486`），範圍是 UI 文件的；在寫入端加檢查是防誤用的守衛（AGENTS §3）。核准頁第 3 節說明 |
+| 純淨 2：設定值放進逐幀的 `ControlsFrame` | 不改：宣告 4.4 核准的形；每幀帶入不留要同步的狀態。核准頁第 3 節說明 |
+| 純淨 3：`present::ClientView::Turn` 沒有產品呼叫者 | 已在〈後續小事〉（主會話 2026-12-16 判） |
+| 純淨 5：測試用 Tab 次數綁焦點順序；純淨 6：UI 版面是絕對座標 | 不改（既有寫法、Engine 的現況）；列進核准頁待開卡，歸設定頁重整卡 |
+| 純淨 7：turn 測試的 `Frames(20)` | 不改：同 `:641` 既有的轉向測試 |
+
 ## 驗證
 
 （實作後補上：本機測試、突變、L1、Linux 完整重跑。）

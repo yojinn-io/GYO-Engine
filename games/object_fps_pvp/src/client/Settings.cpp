@@ -77,7 +77,9 @@ std::optional<ClientSettings> DecodeSettings(const std::string& text, std::strin
         // Absent in a file an earlier Client wrote: the rate it played with.
         if (data::HasMember(root, "mouseSensitivity")) {
             settings.mouseSensitivity = data::Number(data::Member(root, "mouseSensitivity"), "mouseSensitivity");
-            if (!std::isfinite(settings.mouseSensitivity) || settings.mouseSensitivity <= 0) throw std::runtime_error("mouseSensitivity is not a positive number");
+            // Judged as the controls take it (a float, as data::Positive does): 1e39 or 1e-50 is no turn.
+            const auto turned = static_cast<float>(settings.mouseSensitivity);
+            if (!std::isfinite(turned) || turned <= 0) throw std::runtime_error("mouseSensitivity is not a positive number");
         }
         return settings;
     } catch (const std::runtime_error& failure) {
