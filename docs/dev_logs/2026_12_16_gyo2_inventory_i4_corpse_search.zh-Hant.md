@@ -56,3 +56,33 @@ Owner：「任務卡」翻找認屍體（GYO2 主會話開的卡）。分支 `cl
    - **隔著屍體開槍打得到**（宣告第 7.1 節，B1 只測了走過去）：`CorpseTests.cpp` 新增一案。屍體放在架子高度（`at.y = 1.25`），橫躺在 A 打 B 胸口的射線上；先確認射線真的穿過盒子（不然測試會假性通過），再確認 B 一槍死亡。`JudgeShots` 用的是 `Walls`（不含 `Sensor`）。
    - **`pvp-i4cs-corpse-picked` 的抓法**：宣告寫的突變是「搜中按 E 對屍體走撿起」。屍體沒有 `Item`，撿起的路徑會對空指標取值，突變直接崩潰；崩潰不算預期失敗。現在的形狀下唯一看得到的錯誤行為是「搜中按 E 讓屍體重新開始搜」（計時從頭開始），所以突變改成這個。第一案加上「第一件還在計時的時候再按 E，`next` 不變」，原本在全部翻完之後才再按 E，重新開始的結果和原本一樣，抓不到。
 7. **驗證**：全建置通過；`ctest -R object_fps_pvp -L "cpu|shader"` 11/11 通過（`b2-build.log`、`b2-ctest.log`，跑在第 6 點的補強之前）。補強之後只重跑了相關段：`world: search*` 16/16、`world: corpses*` 10/10。
+
+## B3：審查（`acf9c795d..bcbf7e2cb`）
+
+兩個審查都只從 git 讀 `bcbf7e2cb`（同時有突變執行器在暫改工作樹）。
+
+- 設計審查：Opus／high，子 Agent，給 diff 與本卡宣告。
+- 純淨 Code Review：Opus／high，`pure-code-reviewer`，只給 git 範圍。沒有用 Fable，因為這是遊戲層功能，不是機制級別。
+
+兩邊都沒有 blocker。設計審查認為沒有加守衛、沒有繞過機制，屍體的分支收在 `Searchable`、`SearchedTreeOf`、`WhatEDoes`、`PickUp` 的判斷、`OfCorpse`／`CorpseSlots`、Client 的 `CorpseView`，沒有散開；dev_log 列的和宣告不同的四處都合理。
+
+處理（「純」＝純淨 Code Review，「設」＝設計審查）：
+
+| 指摘 | 來源 | 處理 |
+|---|---|---|
+| `WhatEDoes` 用 `lying == nullptr` 表示屍體；「是不是 holder」和 `Searchable` 各判一次、判法不同 | 純 should、設 nit | 改：holder 只由 `Searchable` 決定，呼叫端把算好的結果傳進來，不再用空指標表示種類 |
+| `CorpseSnapshot.searching` 用「E 沒反應」反推「正在搜」，和 `ShownGroundItem::search` 語意相反 | 純 should、設 nit | 改：直接比 `Searching::holder == id` |
+| `OwnPlayerOf`（本批把私有的 `OwnHolder` 公開）和既有的 `world::OwnPlayer` 重複、判法不同 | 純 should、設 should | 改：`CorpsesOf`、`GroundItemsOf` 都用 `PW::OwnPlayer`，刪掉 `OwnPlayerOf` |
+| 盒子照死亡姿勢算（和宣告不同的主要一點）沒有測試守；朝錯方向偏、退回放倒的站姿，測試都會過 | 設 should | 改：加一條外部測試（yaw 取非軸向值，死亡最後姿勢的每個命中形狀端點都在盒子裡），加突變「一律走退路」 |
+| 形狀快取以 rig 指標失效，但已放的屍體不重放；沒有角色時 `rules.body` 改了不重算 | 純 should、設 nit | 改：一個 World 的規則固定，形狀只算一次，拿掉失效判斷 |
+| `PickUp`、`EUse`、`WhatEDoes` 的名字把按鍵「E」寫進 world 層；同層已有 `kPressInteract`、`Interacted`、`Interactable` | 純 should | 改：照 `Interact` 這組用語改名 |
+| 角色編號：`CorpseSlots` 有 assert，`CorpseShapeOf` 完全不看 `corpse.character` | 純 nit→should | 改：兩處共用同一個「角色編號 → 角色」的地方 |
+| 「死亡最後的姿勢」由 world 層自己湊動畫輸入 | 純 nit | 改：放到 character 模組（由擁有動畫語意的一方回答），world 只取命中形狀 |
+| 沒有角色時的退路盒子以腳為中心、往前後各延伸半個身高 | 純 nit | 改：往倒下的方向偏 |
+| 焦點卡的提示 System 靠手寫的 after 清單排順序；可以用 SystemSet | 純 nit | 不在本卡：這是 #473 留下的既有模式，列進待開卡清單 |
+| `SearchHolders` 的 `ground` 包含所有地上物品，名字比內容窄 | 設 nit | 不改：名字指「搜的對象從哪裡找」，`ground` 欄位就是地上物品的查詢 |
+| 測試：視線計算重複三份、`1.5707964F` 和 `pi/2` 寫法不一、`1.61F` 綁住目前盒子的尺寸 | 純 nit | 改：抽出 `LookFrom` helper、統一常數、`1.61` 改成從規則距離算出 |
+| 測試：手選的 entity id | 純 nit | 不改：照既有測試的慣例（`6'500'001` 等） |
+| Client 的 Sim World「沒有 `InteractionReach`」只在權威端驗過 | 設 nit | 不加：兩端跑同一個 `PoseCorpses`，Client 的焦點測試已證明有 `Interactable` |
+
+暫停：主會話在 12-16 要求本機暫停重工作（使用者要用本機）。當時 12 條相關突變跑到一半，執行器已停，被暫改的 `Search.hpp` 已還原，log 是空的，沒有留下結果。恢復後先照上表修改，再從頭跑突變。
