@@ -84,11 +84,12 @@ namespace {
 using Searchers = K::Query<K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Write<Searching>, K::Write<Revealed>>;
 using HolderBoxes = K::Query<K::Read<P::Collider>, K::Read<T::Transform>>;
 
-// The holder's items in the order the search reveals them (a container on the ground: its definition's slots).
-std::vector<K::EntityId> OrderOf(const GameRules& rules, const SearchGroundQuery& ground, const PickupHeldQuery& held, const PickupInQuery& items,
+// The holder's items in the order the search reveals them (its tree's places: a corpse's character's slots, a
+// container on the ground's definition's).
+std::vector<K::EntityId> OrderOf(const GameRules& rules, const SearchHolders& holders, const PickupHeldQuery& held, const PickupInQuery& items,
                                  const K::Query<K::Read<Stack>>& stacks, const K::EntityId holder) {
     // Read as MoveItems reads it.
-    return SearchOrderOf(rules, ItemTree::OfGround(rules, held, items, stacks, holder, ground.Get<Item>(holder)->definition));
+    return SearchOrderOf(rules, SearchedTreeOf(rules, holders, held, items, stacks, holder));
 }
 
 // The first of the holder's items not revealed to the searcher yet (0: none).
@@ -126,7 +127,7 @@ Base::Result<bool, P::Physics3dError> WithinReach(const GameRules& rules, const 
 //   - at its step, the next item not revealed (the search rules' order) is revealed; the next after it seconds later,
 //     none when nothing is left. An item put into the holder later (by another player) waits seconds too.
 // A step reveals at most one item to a player. Nothing about the items themselves changes.
-K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, PickupHeldQuery held,
+K::SystemResult SearchItems(Searchers searchers, SearchHolders holders, PickupHeldQuery held,
                             PickupInQuery items, K::Query<K::Read<Stack>> stacks, HolderBoxes boxes, Reaches reaches, K::Res<GameRules> rules,
                             K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time, K::MessageReader<TakenOffGround> taken) {
     const std::uint64_t now = tick->value;
@@ -144,7 +145,7 @@ K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, Picku
         if (holder == 0) continue;
         const PlayerBody& body = *searchers.Get<PlayerBody>(player);
         bool stays = searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && !takenOff.contains(holder) &&
-                     Searchable(*rules, ground, holder);
+                     Searchable(*rules, holders, holder);
         if (stays) {
             auto within = WithinReach(*rules, body, boxes, reaches, holder);
             if (!within) {
@@ -158,7 +159,7 @@ K::SystemResult SearchItems(Searchers searchers, SearchGroundQuery ground, Picku
         }
         const std::uint64_t next = searching.Read().next;
         if (next != 0 && now < next) continue;
-        const std::vector<K::EntityId> order = OrderOf(*rules, ground, held, items, stacks, holder);
+        const std::vector<K::EntityId> order = OrderOf(*rules, holders, held, items, stacks, holder);
         if (next == 0) {
             // A search begun this step (MoveItems), or something put in since the last was revealed: its seconds.
             if (NextUnrevealed(order, revealed.Read(), holder) != 0) searching->next = now + each;

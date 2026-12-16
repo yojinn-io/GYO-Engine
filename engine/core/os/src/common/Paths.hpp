@@ -4,6 +4,7 @@
 #include "engine/os/OSError.hpp"
 
 #include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -21,6 +22,10 @@ namespace GYO::Engine::OS::Detail {
 
 // Not empty, no NUL, valid UTF-8.
 [[nodiscard]] Base::Result<void, OSError> CheckPath(std::string_view utf8Path);
+
+// A command for Process::Run: a program (as CheckPath takes it), then arguments with no NUL in valid UTF-8 (an
+// empty argument is one).
+[[nodiscard]] Base::Result<void, OSError> CheckCommand(std::span<const std::string> command);
 
 // path without the '/' it ends with: "/home/a/" is "/home/a", "/" is "".
 [[nodiscard]] std::string_view WithoutTrailingSlashes(std::string_view path) noexcept;

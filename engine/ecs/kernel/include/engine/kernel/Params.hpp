@@ -175,13 +175,20 @@ inline constexpr bool OneOf = (std::is_same_v<T, List> || ...);
 // Add<T>, Fn> and read through On<Add<T>>; not registered with Registrar::Event.
 template <class T> struct Add {};
 template <class T> struct Remove {};
+// The kernel's own event of a relationship whose source type is R (kernel-follow-target declaration 3.5.3;
+// DI-KS 10): an application despawned the target the source's R names, and the kernel took the source as R's
+// OnTargetDespawn says (despawned it, or left it without R). Sent once per source and relationship at the
+// pushed-event step of that application, before the Commands::Trigger events. On<TargetDespawned<R>>::Target
+// is the source, DespawnedTarget the target; both may be gone, or another entity by then.
+template <class R> struct TargetDespawned {};
 
-// What an observer watches: an event type registered with Registrar::Event, or
-// Add / Remove of a component.
+// What an observer watches: an event type registered with Registrar::Event,
+// Add / Remove of a component, or TargetDespawned of a relationship.
 enum class ObserverTrigger : std::uint8_t {
     Event,
     Add,
     Remove,
+    TargetDespawned,
 };
 
 namespace Detail {
@@ -200,6 +207,11 @@ template <class T>
 struct ObservedOf<Remove<T>> {
     static constexpr ObserverTrigger trigger = ObserverTrigger::Remove;
     using Type = T;
+};
+template <class R>
+struct ObservedOf<TargetDespawned<R>> {
+    static constexpr ObserverTrigger trigger = ObserverTrigger::TargetDespawned;
+    using Type = R;
 };
 
 // An event type's propagation (kernel event propagation declaration 5.1): the
@@ -1496,7 +1508,7 @@ class On final : Detail::Handle {
     }
 
 public:
-    // The triggered value (Add<T> and Remove<T> carry none: Target names the cell's entity).
+    // The triggered value (Add<T>, Remove<T> and TargetDespawned<R> carry none: Target names the entity).
     [[nodiscard]] const E& Event() const
         requires(Detail::ObservedOf<E>::trigger == ObserverTrigger::Event)
     {
@@ -1504,7 +1516,7 @@ public:
         return *static_cast<const E*>(payload_);
     }
     // The entity the event is about: the entity of the cell for Add<T> and
-    // Remove<T>; for an event type, the target given to Trigger, if any, or,
+    // Remove<T>; the source for TargetDespawned<R>; for an event type, the target given to Trigger, if any, or,
     // while the trigger propagates, the entity of this hop.
     [[nodiscard]] std::optional<EntityId> Target() const noexcept { return target_; }
     // The target given to Trigger (kernel event propagation declaration 5.2):
@@ -1513,6 +1525,13 @@ public:
         requires(Detail::ObservedOf<E>::trigger == ObserverTrigger::Event)
     {
         return original_;
+    }
+    // TargetDespawned<R>: the target the source's R named, which the application despawned.
+    [[nodiscard]] EntityId DespawnedTarget() const
+        requires(Detail::ObservedOf<E>::trigger == ObserverTrigger::TargetDespawned)
+    {
+        GYO_ASSERT(payload_ != nullptr);
+        return *static_cast<const EntityId*>(payload_);
     }
     // Sends the trigger no further up (declaration 5.3): the rest of this hop's
     // observers still run. Only for an event type that declares PropagateAlong.

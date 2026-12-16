@@ -30,6 +30,13 @@ inline constexpr std::size_t kMaxReadBytes = std::size_t{64} * 1024U * 1024U;
 // OS cannot say.
 [[nodiscard]] Result<std::string> PathAsStored(const std::string& path);
 
+// The names in a folder, one level, sorted (OS::Files::ListDirectory). ReadFailed when it cannot be listed, NotFound
+// included (the caller asks Exists first when a missing folder means something).
+[[nodiscard]] Result<std::vector<std::string>> ListDirectory(const std::string& path);
+
+// Removes a file; one that is not there is left so (OS::Files::RemoveFile). WriteFailed when it cannot.
+[[nodiscard]] Result<void> RemoveIfPresent(const std::string& path);
+
 // Whether a file is there (OS::Files::Exists; a missing folder above it is false). ReadFailed when the OS cannot say.
 [[nodiscard]] Result<bool> Exists(const std::string& path);
 

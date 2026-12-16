@@ -378,7 +378,7 @@
    "find": "if (body == nullptr) return {};\n    // The poses are the rig's",
    "replace": "return {};\n    // The poses are the rig's",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client:*",
+   "cases": "client: it connects*",
    "expect": "every mesh of the model"
   },
   {
@@ -13509,6 +13509,19 @@
    "expect": "pvp-i4s-keep-root"
   },
   {
+   "id": "pvp-step-corpse-not-searched",
+   "what": "the step does not read a corpse as a holder searched: E at a corpse does not start its search",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "        if (const Corpse* corpse = corpses_->template Get<Corpse>(holder)) {\n",
+   "replace": "        if (const Corpse* corpse = corpses_->template Get<Corpse>(0)) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a corpse*",
+   "expect": "pvp-i4cs-corpse-not-searchable"
+  },
+  {
    "id": "pvp-i4m-plan-flat",
    "what": "HeldEntries lists a holder's own items only, not what is inside its containers",
    "guards": [
@@ -14791,8 +14804,8 @@
     "inventory-i4-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    if (EStartsSearch(step.rules.items[item.definition], step.players.Get<Searching>(used.actor), target)) {\n        // Its search begins (another it was searching stops); SearchItems times the first item.\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n    }\n",
-   "replace": "",
+   "find": "    case InteractKind::Search:\n        // Its search begins (another it was searching stops); SearchItems times the first item.\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n",
+   "replace": "    case InteractKind::Search:\n        if (lying != nullptr) break;\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at a pack*",
    "expect": "pvp-i4s-e-picks"
@@ -15134,6 +15147,240 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: the weapon in hand moved away or dropped*",
    "expect": "pvp-i4m-s6"
+  },
+  {
+   "id": "pvp-i4cs-corpse-not-searchable",
+   "what": "a corpse is not a holder a search goes on with",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Search.hpp",
+   "find": "    if (holders.corpses.Contains(id)) return true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a corpse*",
+   "expect": "pvp-i4cs-corpse-not-searchable"
+  },
+  {
+   "id": "pvp-i4cs-corpse-picked",
+   "what": "E at the corpse the actor searches begins its search again",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Search.hpp",
+   "find": "    if (searchable && !searched) return InteractKind::Search;",
+   "replace": "    if (searchable && (!searched || !lying)) return InteractKind::Search;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a corpse*",
+   "expect": "pvp-i4cs-corpse-picked"
+  },
+  {
+   "id": "pvp-i4cs-corpse-depth-one",
+   "what": "a corpse's tree is counted from depth 1",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemTree.hpp",
+   "find": "        return Of(rules, held, items, stacks, corpse, CorpseSlots(rules, lying), 0);",
+   "replace": "        return Of(rules, held, items, stacks, corpse, CorpseSlots(rules, lying), 1);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: from a corpse*",
+   "expect": "pvp-i4cs-corpse-depth-one"
+  },
+  {
+   "id": "pvp-i4cs-no-pose",
+   "what": "PoseCorpses does not make a corpse Interactable",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "        commands.Insert(id, Interactable{});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a corpse lies as*",
+   "expect": "pvp-i4cs-no-pose"
+  },
+  {
+   "id": "pvp-i4cs-not-sensor",
+   "what": "a corpse's box is not a Sensor (it stops bodies and shots)",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "        commands.Insert(id, Sensor{});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a corpse lies as*,world: corpses: a shot passes*",
+   "expect": "pvp-i4cs-not-sensor"
+  },
+  {
+   "id": "pvp-i4cs-own-reach",
+   "what": "a corpse carries a reach of its own (the ground items')",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShape> kept) {\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        if (!kept->shape) kept->shape = CorpseShapeOf(CharacterOf(*rules, corpse).rig, rules->body);\n        const CorpseShape& shape = *kept->shape;\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n",
+   "replace": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, InteractionReach>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShape> kept) {\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        if (!kept->shape) kept->shape = CorpseShapeOf(CharacterOf(*rules, corpse).rig, rules->body);\n        const CorpseShape& shape = *kept->shape;\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n        commands.Insert(id, InteractionReach{rules->tables.groundItems.reach});\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a corpse lies as*",
+   "expect": "pvp-i4cs-own-reach"
+  },
+  {
+   "id": "pvp-i4cs-searching-key",
+   "what": "the corpse the own player searches is prompted to search",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/CorpseView.cpp",
+   "find": "present::Say(lines->lines, present::UiLine::Searching, {})",
+   "replace": "present::Say(lines->lines, present::UiLine::Search, {{\"key\", key}})",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a corpse is prompted*",
+   "expect": "pvp-i4cs-searching-key"
+  },
+  {
+   "id": "pvp-i4cs-box-fallback",
+   "what": "a corpse's box is the standing body laid down though there is a character (not its last pose dead)",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "    if (rig == nullptr) {",
+   "replace": "    if (rig == nullptr || body.height > 0.0F) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a corpse's box holds*",
+   "expect": "pvp-i4cs-box-pose"
+  },
+  {
+   "id": "pvp-ms-encode-dropped",
+   "what": "the settings file is written without the mouse sensitivity",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "    writer.Key(\"mouseSensitivity\");\n    writer.Double(settings.mouseSensitivity);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-roundtrip"
+  },
+  {
+   "id": "pvp-ms-decode-ignored",
+   "what": "the mouse sensitivity in the file is not read",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "            settings.mouseSensitivity = data::Number(data::Member(root, \"mouseSensitivity\"), \"mouseSensitivity\");",
+   "replace": "            (void)data::Number(data::Member(root, \"mouseSensitivity\"), \"mouseSensitivity\");",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-roundtrip"
+  },
+  {
+   "id": "pvp-ms-decode-zero",
+   "what": "a sensitivity of 0 (the view never turns) is read",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "turned <= 0)",
+   "replace": "turned < 0)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-bad"
+  },
+  {
+   "id": "pvp-ms-absent-not-one",
+   "what": "a file without the sensitivity reads another rate than the one it played with",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/client/Settings.hpp",
+   "find": "    double mouseSensitivity = 1.0;",
+   "replace": "    double mouseSensitivity = 0.5;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-old\\]"
+  },
+  {
+   "id": "pvp-ms-page-slider-ignored",
+   "what": "the page's slider does not change the sensitivity chosen",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "            edited.mouseSensitivity = std::get<double>(action->payload);",
+   "replace": "            (void)action->payload;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-slider"
+  },
+  {
+   "id": "pvp-ms-page-not-shown",
+   "what": "the page does not show the sensitivity chosen",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    bindings.Set(\"mouse_sensitivity\", settings.mouseSensitivity);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-shown"
+  },
+  {
+   "id": "pvp-ms-controls-unscaled",
+   "what": "the controls turn at the base rate whatever the sensitivity",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "        const float radiansPerCount = MouseRadiansPerCount * frame.mouseSensitivity;",
+   "replace": "        const float radiansPerCount = MouseRadiansPerCount;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the mouse sensitivity scales the turn*",
+   "expect": "controls-sensitivity-yaw"
+  },
+  {
+   "id": "pvp-ms-controls-pitch-unscaled",
+   "what": "the pitch turns at the base rate whatever the sensitivity",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "frame.motion.y * radiansPerCount",
+   "replace": "frame.motion.y * MouseRadiansPerCount",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the mouse sensitivity scales the turn*",
+   "expect": "controls-sensitivity-pitch"
+  },
+  {
+   "id": "pvp-ms-decode-float-overflow",
+   "what": "a sensitivity that is no turn as a float (1e39: infinite) is read",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "if (!std::isfinite(turned) || turned <= 0)",
+   "replace": "if (turned <= 0)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-bad"
+  },
+  {
+   "id": "pvp-ms-read-controls-unset",
+   "what": "the Client's controls are not given the sensitivity in force",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    frame.mouseSensitivity = static_cast<float>(settings->mouseSensitivity);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity in force*",
+   "expect": "pvp-settings-sensitivity-turn"
   }
  ]
 }

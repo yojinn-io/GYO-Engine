@@ -234,3 +234,19 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡「物品套用 executor �
   - 那 1 條照宣告第 97 行分類為 `base`：突變的 `GroundView.cpp` 第 49～52 行本卡沒改（只改第 84 行），#483 已在 gyo2 的 base 單獨跑確認同樣是 `wrong_failure`。沒再跑 classify。Linux 上為什麼對不上，仍未確認。
   - `e8bb085a2` 是重跑之後的 commit，只改 `ItemTree::Take` 的迴圈，沒有突變落在那裡。
   - 證據：主 checkout `build/evidence/item-exec-b6/`（`summary.txt`、`seg*/out/`）。
+
+**合併 gyo2（2026-12-17）**：
+- 填完核准頁後查 `git merge-tree origin/gyo2 HEAD`，不乾淨：gyo2 合了 #504（翻找屍體），和本卡在 `Search.cpp`、`Search.hpp`、`MoveItems.cpp`、`mutations.json` 衝突。照「merge，不 rebase」把 `origin/gyo2`（`24a2dc793`）合進本分支。
+- 解法（以本卡的 `ItemStep` 為主，把 #504 的機能接上）：
+  - `ItemStep` 加第五個來源 `Corpses`（讀 `Corpse`）。屍體的樹和玩家的樹一樣是「沒有人持有的根」，放進同一張表 `rooted_`（原 `players_`）；`SearchedTree` 遇到屍體讀 `ItemTree::OfCorpse`，否則照舊讀地上的容器。`MoveItems` 的 `ItemReads` 改讀 #504 的 `SearchHolders`（地上物＋屍體）。
+  - #504 的 `Interact`（`InteractKindOf`：屍體可搜、搜尋中的屍體按 E 什麼都不做）改經 `ItemStep`：`lying` 用 `OnGroundNow`，「可搜」用 `SearchedTree(target) != nullptr`（照這一步留下的狀態）。#504 的 `step.changes.taken.contains(target)` 由 `OnGroundNow` 取代。
+  - `SearchItems`：`stale` 照 B′ 的判法（`takenOff` 或 `RootOf` 變了），不加回 `!Searchable`。屍體目前不會被移除（`LeaveAsDead` 只 despawn 玩家），所以不需要它。`stays` 改讀 `SearchHolders`。
+  - `mutations.json` 的三處衝突取本卡的版本（`find` 指向 `ItemStep`／B′ 的寫法）。
+  - #504 新測試用的 `ItemRequestLedger` 改成 B5 拆出的 `ItemInbox`（`SearchTests.cpp` 兩處）；`ItemStepTests` 的 `WorldStep` 多一個 `K::World`。
+  - 補突變 `pvp-step-corpse-not-searched`：`SearchedTree` 的屍體分支（`Get<Corpse>(holder)` → `Get<Corpse>(0)`）。
+- 驗證：
+  - 1150 條突變的 `find` 在合併後都剛好出現一次（腳本檢查）。
+  - 建置 -j4 OK；全量 ctest（`-j4 --timeout 600`）**373/373 pass**（`merge504_ctest.log`）。
+  - 核心 PvP 改前換成 gyo2 tip `24a2dc793`（evidence 下另開 detached 工作樹 `trees/gyo2-24a2dc793`，`test` preset，只建 core_script）：一般輸出逐位元組相同；`--report` 的差別正好是已核准的三行 `TakenOffGround`（`core_gyo2_24a2dc793*.txt`、`core_merge504*.txt`）。
+  - 相關突變：`find` 落在合併後相對本分支改動的行上的 4 條，加上新補的 1 條，**5/5 killed**（`merge504_mutations.log`）。完整重跑不再做：12-17 gyo2 已把 PR 單位的完整重跑移到 gyo2 的定期健檢（`baf39ec2e`）；`item-exec-b6` 的結果（合併前 head `8e1e9271e`）照舊記在核准頁。
+

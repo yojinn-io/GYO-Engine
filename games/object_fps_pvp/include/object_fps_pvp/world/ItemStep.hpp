@@ -1,7 +1,7 @@
 #pragma once
 
-// One step of item moves as one unit of work (the authority's MoveItems): every tree the step reaches -- the players',
-// and the items on the ground with what is inside them -- read once and changed by the plans' effects
+// One step of item moves as one unit of work (the authority's MoveItems): every tree the step reaches -- the players'
+// and the corpses', and the items on the ground with what is inside them -- read once and changed by the plans' effects
 // (world/ItemPlans.hpp); at the end, each item the step read compared with how the step found it. The trees are the one
 // source of where an item is and how many it counts until then.
 
@@ -56,21 +56,16 @@ struct WorldSays final {
 };
 
 // The sources are read as ItemTree::Of reads them (each a Get<T>(id): a System's Queries, or a World): held gives
-// HeldItems, items Item and ItemIn, stacks Stack, ground Item and OnGround.
-template <class Held, class Items, class Stacks, class Ground>
+// HeldItems, items Item and ItemIn, stacks Stack, ground Item and OnGround, corpses Corpse.
+template <class Held, class Items, class Stacks, class Ground, class Corpses>
 class ItemStep final {
 public:
-    ItemStep(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, const Ground& ground)
-        : rules_(&rules), held_(&held), items_(&items), stacks_(&stacks), ground_(&ground) {}
+    ItemStep(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, const Ground& ground, const Corpses& corpses)
+        : rules_(&rules), held_(&held), items_(&items), stacks_(&stacks), ground_(&ground), corpses_(&corpses) {}
 
     // A player's tree, read the first time it is asked for.
     ItemTree& PlayerTree(const K::EntityId player) {
-        auto found = players_.find(player);
-        if (found == players_.end()) {
-            found = players_.emplace(player, ItemTree::OfPlayer(*rules_, *held_, *items_, *stacks_, player)).first;
-            Found(found->second);
-        }
-        return found->second;
+        return Rooted(player, [&] { return ItemTree::OfPlayer(*rules_, *held_, *items_, *stacks_, player); });
     }
     // An item on the ground as the step has left it, read the first time it is asked for (none: it is not there, or the
     // step has taken it).
@@ -88,9 +83,14 @@ public:
         Found(lying.inside);
         return &lying;
     }
-    // The tree of a holder a player searches, as the step has left it (none: no holder, or no container on the ground).
+    // The tree of a holder a player searches, as the step has left it: a corpse's, or a container's on the ground (none:
+    // no holder, or neither).
     ItemTree* SearchedTree(const K::EntityId holder) {
-        LyingItem* lying = holder != 0 ? OnGroundNow(holder) : nullptr;
+        if (holder == 0) return nullptr;
+        if (const Corpse* corpse = corpses_->template Get<Corpse>(holder)) {
+            return &Rooted(holder, [&] { return ItemTree::OfCorpse(*rules_, *held_, *items_, *stacks_, holder, *corpse); });
+        }
+        LyingItem* lying = OnGroundNow(holder);
         if (lying == nullptr || lying->inside.SlotsOf(holder).empty()) return nullptr;
         return &lying->inside;
     }
@@ -167,7 +167,7 @@ public:
         const auto held = [&](const ItemTree& tree) {
             for (const HeldEntry& entry : tree.Entries()) now.emplace(entry.id, ItemState{ItemIn{entry.in, entry.slot}, entry.count});
         };
-        for (const auto& [player, tree] : players_) held(tree);
+        for (const auto& [root, tree] : rooted_) held(tree);
         for (const auto& [id, lying] : lying_) {
             now.emplace(id, ItemState{lying.on, lying.count});
             held(lying.inside);
@@ -185,6 +185,16 @@ public:
     }
 
 private:
+    // The tree whose root no one holds (a player, a corpse), made the first time it is asked for.
+    template <class Make>
+    ItemTree& Rooted(const K::EntityId root, const Make& make) {
+        auto found = rooted_.find(root);
+        if (found == rooted_.end()) {
+            found = rooted_.emplace(root, make()).first;
+            Found(found->second);
+        }
+        return found->second;
+    }
     // How the step found each item of a tree it reads.
     void Found(const ItemTree& tree) {
         for (const HeldEntry& entry : tree.Entries()) before_.emplace(entry.id, ItemState{ItemIn{entry.in, entry.slot}, entry.count});
@@ -192,8 +202,8 @@ private:
     // The tree an item is in (none: in none of the step's trees).
     template <class Self>
     static auto* TreeHolding(Self& self, const K::EntityId id) {
-        using Tree = decltype(&self.players_.begin()->second);
-        for (auto& [player, tree] : self.players_) {
+        using Tree = decltype(&self.rooted_.begin()->second);
+        for (auto& [root, tree] : self.rooted_) {
             if (tree.Find(id) != nullptr) return Tree{&tree};
         }
         for (auto& [root, lying] : self.lying_) {
@@ -209,14 +219,14 @@ private:
     }
     // The tree an effect's holder is in: the root of a tree, or an item in one (as Holding's).
     ItemTree& HolderOf(const K::EntityId holder) {
-        for (auto& [player, tree] : players_) {
+        for (auto& [root, tree] : rooted_) {
             if (tree.Holds(holder)) return tree;
         }
         for (auto& [root, lying] : lying_) {
             if (lying.inside.Holds(holder)) return lying.inside;
         }
         GYO_ASSERT(false);
-        return players_.begin()->second;
+        return rooted_.begin()->second;
     }
 
     const GameRules* rules_;
@@ -224,7 +234,9 @@ private:
     const Items* items_;
     const Stacks* stacks_;
     const Ground* ground_;
-    std::map<K::EntityId, ItemTree> players_;
+    const Corpses* corpses_;
+    // The players' trees and the corpses' (a root's id is a player's or a corpse's, never both).
+    std::map<K::EntityId, ItemTree> rooted_;
     std::map<K::EntityId, LyingItem> lying_;
     std::map<K::EntityId, ItemState> before_;
     std::set<K::EntityId> made_;

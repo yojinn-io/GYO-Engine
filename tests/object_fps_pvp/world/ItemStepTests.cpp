@@ -19,7 +19,7 @@ namespace sim = object_fps_pvp::sim;
 
 namespace {
 
-using WorldStep = PW::ItemStep<K::World, K::World, K::World, K::World>;
+using WorldStep = PW::ItemStep<K::World, K::World, K::World, K::World, K::World>;
 
 // A wearer: a pack on its back; nails in its first pocket; in the pack, 30 nails (slot 1) and a pouch (slot 2) with a
 // pouch inside it. Beside it on the ground: a pack with 20 nails (slot 1, revealed to the wearer) and 10 (slot 2); a
@@ -57,7 +57,7 @@ struct Worn {
     const PW::GameRules& Rules() { return *match.World().Resource<PW::GameRules>(); }
     WorldStep Step() {
         K::World& world = match.World();
-        return WorldStep(Rules(), world, world, world, world);
+        return WorldStep(Rules(), world, world, world, world, world);
     }
     // The plan of a request on the step's trees (REQUIRE: a plan, not a refusal); searching: the wearer searches the
     // pack on the ground.

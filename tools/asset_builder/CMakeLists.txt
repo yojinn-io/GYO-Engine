@@ -1,11 +1,13 @@
 # AssetBuilder: a command line that brings files into a content root and makes game data from authors' documents.
 # import copies a file in and registers it; build reads the content root's asset_build.json and turns each source
 # document into the game's files through a converter chosen by the formats, registering what is new; check says
-# what a build would change. The catalog's format and rules are asset's (GYO::Asset); a sound and a model are read
+# what a build would change; bake runs a product's content target in a configured build directory and reports
+# what became of each file. The catalog's format and rules are asset's (GYO::Asset); a sound and a model are read
 # as the game reads them, with the audio and model Modules' loaders (GYO::Audio, GYO::Model). It links no game: a
 # converter holds the knowledge of the formats it writes, and tests/asset_builder holds it equal to the game's.
 # Files go through engine/io, JSON through the json Module.
 add_library(gyo_asset_builder_core STATIC
+    src/Bake.cpp
     src/Build.cpp
     src/ContentAccess.cpp
     src/ContentWrite.cpp

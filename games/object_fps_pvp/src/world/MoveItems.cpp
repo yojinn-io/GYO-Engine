@@ -66,15 +66,15 @@ using MovePlayers = K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<Player
 using MoveCommands = K::CommandsFor<K::Inserts<ItemIn, OnGround, Stack>,
                                     K::Removes<ItemIn, OnGround, T::Transform, P::Collider, Sensor, Interactable, InteractionReach>>;
 
-using MoveGround = K::Query<K::Read<Item>, K::Read<OnGround>>;
 using MoveStacks = K::Query<K::Write<Stack>>;
 // The items one step moves (world/ItemStep.hpp), read through the System's Queries.
-using MoveItemStep = ItemStep<PickupHeldQuery, PickupInQuery, MoveStacks, MoveGround>;
+using MoveItemStep = ItemStep<PickupHeldQuery, PickupInQuery, MoveStacks, K::Query<K::Read<Item>, K::Read<OnGround>>, K::Query<K::Read<Corpse>>>;
 
-// What the step reads its items from: the ground, the players' trees and the counts (which only Commit writes).
+// What the step reads its items from: the ground and the corpses, the players' trees and the counts (which only Commit
+// writes).
 struct ItemReads final {
-    using ParamFields = K::TypeList<MoveGround, PickupHeldQuery, PickupInQuery, MoveStacks>;
-    MoveGround ground;
+    using ParamFields = K::TypeList<SearchHolders, PickupHeldQuery, PickupInQuery, MoveStacks>;
+    SearchHolders holders;
     PickupHeldQuery held;
     PickupInQuery items;
     MoveStacks stacks;
@@ -164,19 +164,26 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
 }
 
 // E at an item on the ground (inventory-i2 declaration 4.5, this declaration 4.3.3): PlanPickup into the actor's tree.
-// E at a container on the ground the actor is not searching begins its search (EStartsSearch; SearchItems goes on with
-// it); the container it searches is picked up whole with what is inside it as the step has left it
-// (inventory-i4-search declaration 4.1, 4.5, the user's Q1 C).
-void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
+// E at a holder the actor is not searching -- a container on the ground, a corpse -- begins its search (InteractKindOf;
+// SearchItems goes on with it); the container it searches is picked up whole with what is inside it as the step has
+// left it (inventory-i4-search declaration 4.1, 4.5, the user's Q1 C); E at the corpse it searches, or at anything
+// neither lying nor searchable, does nothing (inventory-i4-corpse-search declaration 4.1).
+void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
     const K::EntityId target = used.target;
     const LyingItem* lying = step.itemStep.OnGroundNow(target);
-    if (lying == nullptr) return;
-    const Item item = lying->item;
-    if (EStartsSearch(step.rules.items[item.definition], step.players.Get<Searching>(used.actor), target)) {
+    // Searchable as the step has left it: a corpse, or a container lying on the ground.
+    const bool searchable = step.itemStep.SearchedTree(target) != nullptr;
+    switch (InteractKindOf(searchable, lying != nullptr, step.players.Get<Searching>(used.actor), target)) {
+    case InteractKind::Search:
         // Its search begins (another it was searching stops); SearchItems times the first item.
         if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};
         return;
+    case InteractKind::Nothing:
+        return;
+    case InteractKind::PickUp:
+        break;
     }
+    const Item item = lying->item;
     const PickupPlan plan = PlanPickup(tree, target, item, lying->count, lying->inside.HeightOf(target));
     if (plan.refused) return;
     for (const MoveEffect& effect : plan.effects) step.itemStep.Apply(effect);
@@ -255,12 +262,12 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
         }
     }
     if (work.empty()) return {};
-    MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.ground);
+    MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.holders.ground, reads.holders.corpses);
     MoveStep step{*rules, itemStep, players, writes.effects};
     const bool playing = requests.info->phase == MatchPhase::Playing && requests.tick->value >= requests.info->startTick;
     for (const auto& [actor, todo] : work) {
         ItemTree& tree = itemStep.PlayerTree(actor);
-        for (const Interacted* used : todo.uses) PickUp(step, tree, *used);
+        for (const Interacted* used : todo.uses) Interact(step, tree, *used);
         for (const ItemAsked& request : todo.requests) {
             if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {
                 requests.outbox->Put(AnswerOf(request, *kept));

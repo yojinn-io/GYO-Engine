@@ -6,6 +6,7 @@
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
@@ -23,16 +24,6 @@ namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
 namespace {
-
-// The own player (0: none).
-K::EntityId OwnHolder(K::World& world) {
-    const auto* user = world.Resource<PW::LocalUser>();
-    if (user == nullptr) return 0;
-    for (const K::EntityId id : world.Keys<PW::Owner>()) {
-        if (world.Get<PW::Owner>(id)->userId == user->userId) return id;
-    }
-    return 0;
-}
 
 // Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what the interaction key would do
 // (start a search of a holder searched, inventory-i4-search declaration 4.8; else pick it up, or it does not fit: a
@@ -63,7 +54,7 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
     if (rules == nullptr) return ground;
     // Whether it would fit: for the item the own player looks at only (the prompt's).
     const std::optional<K::EntityId> focus = FocusOf(world);
-    const K::EntityId own = OwnHolder(world);
+    const K::EntityId own = PW::OwnPlayer(world);
     for (const K::EntityId id : world.Keys<PW::OnGround>()) {
         const PW::Item* item = world.Get<PW::Item>(id);
         if (item == nullptr || item->definition >= rules->items.size()) continue;
@@ -76,7 +67,8 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.name = definition.name.text;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
         if (focus == id && own != 0) {
-            shown.search = PW::EStartsSearch(definition, world.Get<PW::Searching>(own), id);
+            shown.search = PW::InteractKindOf(PW::SearchableItem(*rules, item->definition), true, world.Get<PW::Searching>(own), id) ==
+                           PW::InteractKind::Search;
             // The item's own tree as far as the Client sees it (what a search revealed to the own player; nothing else of a
             // container's contents is sent).
             const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);
