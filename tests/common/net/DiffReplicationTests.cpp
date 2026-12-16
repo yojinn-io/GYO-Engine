@@ -1244,6 +1244,7 @@ TEST_CASE("diff: T20 a client that cannot apply the operations asks for the Trai
     REQUIRE(ClientRefusals() == 0);
     run.Frames(60);
     CheckEnd(run);
+    CHECK(Dropped(run.Replica(), N::ReplicaDrop::Malformed) == 1);
     CHECK(run.Replica().diffResetsSent == 1);
     CHECK(run.Ledger().diffResetsReceived == 1);
     CHECK(Whole(run.Ledger(), N::DiffWhole::ClientAsked) == 1);

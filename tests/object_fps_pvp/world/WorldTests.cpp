@@ -151,6 +151,19 @@ TEST_CASE("world: a held input keeps the holds and drops every press; the input'
     CHECK(options->codec.version == 4);
 }
 
+TEST_CASE("world: a HitLog operation the game does not know is refused and leaves the HitLog as it was") {
+    // The operations go by the codec the net Module makes from their fields, which reads any op byte: the game's
+    // ApplyDiff is what refuses one it does not know (a client then asks for the HitLog whole: net's own tests).
+    PW::HitLog log;
+    log.hits = {PW::Hit{40, 7, sim::HitPart::Head}};
+    const PW::HitLog before = log;
+    const PW::HitLog::Diff unknown{static_cast<PW::HitLog::Diff::Op>(7), PW::Hit{41, 8, sim::HitPart::Body}};
+    CHECK_MESSAGE(!PW::HitLog::ApplyDiff(log, unknown), "[pvp-hitlog-unknown-op] an unknown op is refused");
+    CHECK(log == before);
+    CHECK(PW::HitLog::ApplyDiff(log, PW::HitLog::Diff{PW::HitLog::Diff::Op::Add, PW::Hit{41, 8, sim::HitPart::Body}}));
+    CHECK(log.Count() == 2);
+}
+
 TEST_CASE("world: a player without input neither moves nor turns") {
     LoneMatch match;
     const K::EntityId idle = match.AddPlayer({5, 0, 5}, 1.0F);

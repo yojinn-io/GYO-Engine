@@ -126,3 +126,22 @@ Opus 5.5／high。22:05 起。
 - 沒提交（本機工作樹）：EB3 的遊戲測試（`WorldTests.cpp`，未知的 op 被拒絕）與遊戲突變 `pvp-hitlog-unknown-op`，**還沒建置、沒跑**。
   - 和宣告 6.3 不同：宣告寫的是端到端（Client 計 `Malformed`、送 `DiffReset`）。這裡照 memory「每層只測自己的」，遊戲層只測 `HitLog::ApplyDiff` 對未知的 op 回 false、值不變；拒絕之後 Engine 怎麼處理由 T20 測。
 - 已用時：19:32～00:45，約 5.2 h（估 23 h，停止門檻 35 h）。
+
+### 醒來之後：EB2 收尾（2026-12-16）
+
+- 主會話轉來：照停下時列的 1～5 繼續；EB4 的純淨 Code Review 用 Fable／high（Engine net 的 codec、wire 格式與 hash 屬協議與資料格式）；之後會吃大記憶體的突變或測試，開跑前先說。
+- **`run_mutations.py` 判定 25 條 `sd-`**（照目錄的 `cases` 與 `expect`）：**25/25 killed**。證據 `eb2/sd_run_mutations.txt`。
+- **檢證者**（Opus／high，general-purpose；只給宣告第 8 節、兩個 commit、證據資料夾）：三項都成立。
+  1. 換之後沒有一條少掉殺手。它另寫判讀程式逐行重算全部 49 個原始輸出，失敗名單都和 JSON 相同、等於 doctest 摘要的 `N failed`；輸出裡每個 `TEST CASE:` 的行號都對上各自 commit 的測試檔（156／163 處，0 處不符）。T20 殺那 5 條時失敗的斷言，前後逐條相同。
+  2. 生成的 `Trail`／`Trail::Diff` codec 和原本手寫的（`166bf71a0` 的 `DiffReplicationTests.cpp:84-118`）：隨機 20 萬個 `Trail`、100 萬個操作、T1 腳本的 450 個值與 567 個操作，bytes 全部相同；交叉解碼都還原。隨機 bytes 解碼只差在 op 4～255：生成的收、手寫的拒，這是宣告 3.2 的預期（範圍改由 `ApplyDiff` 判）。
+  3. 改寫的 T20 走的是同一個分支（`ApplyDiff` 回 false → `Malformed`＋`AskWhole`），而且比以前嚴：以前被跳過的操作也會先解碼、可能吃掉注入；現在只有真的呼叫 `ApplyDiff` 才吃。
+  - 它指出：T20 改寫前後都**沒有直接斷言 `Malformed`**，那一步是從程式路徑推的。我抽查 `786eeb565` 的 T20 屬實，補上 `CHECK(Dropped(run.Replica(), N::ReplicaDrop::Malformed) == 1)`（加嚴，不放寬），本機通過。T20 殺的 5 條重跑結果見下面 EB3 的突變。
+  - 它的判讀程式與比對程式在 scratchpad（`verify_killers.py`、`verifier/compare.cpp`），不在 repo。
+
+## EB3 `pvp_hitlog_unknown_op`
+
+- 遊戲的手寫 codec 在 EB2 已經拿掉（`786eeb565`），登記是 `net.ReplicateDiff<HitLog>("HitLog")`。
+- 測試：`WorldTests.cpp`「world: a HitLog operation the game does not know is refused and leaves the HitLog as it was」（op＝7），`HitLog::ApplyDiff` 回 false、`HitLog` 不變。和宣告 6.3 的差別見上一段「停在這裡」。本機通過（4 個斷言）。
+- 突變 `pvp-hitlog-unknown-op`（遊戲目錄）：switch 之後的 `return false;` 改成 `return true;`。結果見下。
+  - **killed**（證據 `eb3/pvp_hitlog_unknown_op.txt`）。
+- T20 加了 `Malformed` 的斷言，照 memory「突變重跑範圍」重跑它殺的 5 條 `sd-`：**5/5 killed**（`eb3/sd_t20_rerun.txt`）。

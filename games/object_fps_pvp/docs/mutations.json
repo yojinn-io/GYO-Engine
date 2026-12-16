@@ -14690,6 +14690,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: hit marks: a player that died*",
    "expect": "pvp\\-kill"
+  },
+  {
+   "id": "pvp-hitlog-unknown-op",
+   "what": "HitLog::ApplyDiff takes an op it does not know as applied (the generated codec reads any op byte)",
+   "guards": [
+    "net-sync-diff-eb-declaration 6.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        log.hits.clear();\n        return true;\n    }\n    return false;\n}",
+   "replace": "        log.hits.clear();\n        return true;\n    }\n    return true;\n}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a HitLog operation the game does not know*",
+   "expect": "pvp\\-hitlog\\-unknown\\-op"
   }
  ]
 }
