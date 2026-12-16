@@ -62,3 +62,17 @@ macOS、Linux 成功；Windows 的「Run Windows GPU tests on WARP with the debu
 - `sdl_gpu.fence_reuse` 是 move-stutter（#488）在宣告之後加的，直接用 `SDL_CreateGPUDevice(…, false, nullptr)` 建 device，宣告第 2.6 節沒列到。照 2.6 對 `frames`、`pass3d` 的做法，改成在程式裡開（`true`），並在 2.6 補一列。不在判定裡豁免它：那是放寬。
 - 本機在這時被主會話要求暫停重工作（使用者要用機器），macOS 上開著 Metal 驗證跑 `fence_reuse` 的確認排在恢復之後；Windows、Linux 交給下一次 L1。
 
+
+## 純淨 Code Review（Opus 5.5／high，`pure-code-reviewer`，和實作者同模型；範圍 `git diff 10c5fa254 HEAD` 的 `plugins/sdl_gpu`、`d3d12_messages.py` 與其測試）
+
+沒有 must。逐條處理：
+
+- S1（`GPUDevice::Create` 的 `debug = false` 預設值已無人用，名字和 validation 不一致）：照改。拿掉預設值，參數改名 `validation`；之後新的呼叫端必須表態。
+- S2（`SDLGPUStatus::Validation()` 存的是 `Configure` 傳的值，`[gp-frames-validation]` 抓不到「算好了卻沒傳給 `Create`」）：照建議 B 改。`GPUDevice` 存下建立時的值（`GPUDevice::Validation()`），`Configure` 和 `DriverName()` 一樣從 device 讀。新突變 `gv-create-without-option`、`gv-device-validation-unset`。仍然是「要求了」，不是「生效了」：SDL 不回報驗證層裝了沒有。
+- S3（`budget` 的數字隨環境變數變，判定第 5 條沒有豁免）：不改。這是核准時的決定 2（`budget` 跟著環境變數；不在判定裡開豁免，否則等於放寬）。CI 印的 `[gp-budget]` 是開著驗證層的時間，宣告第 2.6 節已寫明。
+- S4（`validation_on`／`_off` 靠 CTest 設變數、`--no-skip` 一起跑會互斥）：不改。照 `sdl.unattended_assertion` 的先例；`--no-skip` 全跑本來就會碰到既有的 death test，不是這批新開的一類問題。
+- N1（`ValidationWith` 掛在 `GPUDevice`）：不改，理由同設計審查的 nit。
+- N2（空字串在 wgpu 是開，這裡是關；測試名寫「as Bevy applies WGPU_VALIDATION」）：行為照核准（空字串當沒設），出處改正為 SDL 的 `SDL_GetStringBoolean`（`SDL_hints.c:300-304`）；宣告 2.3、`sdl.zh-Hant.md`、`Validation.hpp` 的註解與測試名一起改。debug 建置預設開：不改（使用者定「預設關」，宣告 2.2）。
+- N3（判定的 render 行重複、用計數而非逐個 device 配對）：不改。重複的那行是 #457 起的資訊行；同一 device 印兩次 `Validation layers enabled` 的情況沒有觀測過，記為後續候選，不在這批。
+
+審查修正後的本機確認（macOS Intel，`-j4`，ctest `-j1`）：`sdl_gpu` 的 10 個測試（原 9 個加 `fence_reuse`）通過；`fence_reuse` 開著驗證層時印「Metal API Validation Enabled」，照樣通過（沒有視窗的 device，Metal 的驗證生效）。`gv-*` 9/9 killed（`build/evidence/v8-arch-gyo2-gpu-validation/local-mutations-review.txt`）。

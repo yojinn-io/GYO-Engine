@@ -15,7 +15,8 @@ namespace GYO::Plugins::SDLGPU {
 inline constexpr char kValidationVariable[] = "GYO_GPU_VALIDATION";
 
 // asked: the Product's option, nullopt when it gives none. environment: the variable's value, nullptr when it is not
-// set. An option given: the option. None given: not set or empty, off; "0", off; any other value, on.
+// set. An option given: the option. None given: not set or empty, off; "0", off; any other value, on. Empty counts as
+// not set, as SDL's hints read it (SDL_GetStringBoolean, SDL_hints.c:300-304); wgpu's with_env takes it as on.
 [[nodiscard]] constexpr bool ValidationFrom(const std::optional<bool> asked, const char* const environment) noexcept {
     if (asked.has_value()) return *asked;
     if (environment == nullptr) return false;

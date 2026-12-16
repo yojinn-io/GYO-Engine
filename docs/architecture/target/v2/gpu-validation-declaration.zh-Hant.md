@@ -78,7 +78,7 @@ description.options.Set(gpu);
 
 ### 2.3 執行時的覆寫：環境變數 `GYO_GPU_VALIDATION`
 
-- 選項寫了（`true` 或 `false`）：照選項，環境變數不看。選項沒寫（`std::nullopt`，預設）：看環境變數；沒設或空字串＝關，`0`＝關，其他值＝開（值的規則照 wgpu `with_env()`，`instance.rs:316-330`）。
+- 選項寫了（`true` 或 `false`）：照選項，環境變數不看。選項沒寫（`std::nullopt`，預設）：看環境變數；沒設或空字串＝關，`0`＝關，其他值＝開（`0` 與其他值照 wgpu `with_env()`，`instance.rs:316-330`；空字串當沒設，照 SDL 的 hint `SDL_GetStringBoolean`，`SDL_hints.c:300-304`。wgpu 把空字串當開，核准時寫「照 wgpu」是引錯，純淨 Code Review N2 指出，2026-12-16 更正出處，行為照核准）。
 - 2026-12-16 修訂前寫的是「環境變數優先於選項：wgpu 與 SDL 的 2D renderer 都這樣（`SDL_render_gpu.c:1705-1706`）」。改成選項優先，照 Bevy 只對預設設定套 `with_env()`（`bevy_render/src/settings.rs:144`），理由見第 0 節末。CI 和實機（例：使用者的 GTX 1060）照樣不改程式、不重建就能開，前提是產品沒寫這個選項。
 - 讀環境變數放在 `sdl_gpu` 的 adapter（`src/adapters/sdl/`），用 `SDL_getenv`：SDL 的呼叫本來就只在 adapter 裡（§1.4），不必在 OS 層加新的公開介面；MSVC 對 `std::getenv` 的 C4996 也避開（gateway 宣告改成 stdin 的同一個原因）。
 - 「值怎麼解讀」寫成不碰 SDL 的純函式（`ValidationFrom(std::optional<bool> asked, const char* environment)`），cpu 測試直接測；adapter 只負責讀環境變數、交給它。

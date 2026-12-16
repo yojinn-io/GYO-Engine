@@ -178,14 +178,14 @@ void SDLGPUPlugin::Configure(O::ProductSetup& setup) {
         return;
     }
     const SDLGPUOptions* given = setup.Options<SDLGPUOptions>();
-    const bool validation = GPUDevice::ValidationWith(given != nullptr ? given->validation : std::nullopt);
-    auto device = GPUDevice::Create(windows->main, validation);
+    auto device = GPUDevice::Create(windows->main, GPUDevice::ValidationWith(given != nullptr ? given->validation : std::nullopt));
     if (!device) {
         setup.Report("SDL-E3", std::string("sdl_gpu could not make the GPU device (") + ToString(device.error().code) +
                                   "): " + device.error().message);
         service_ = std::make_unique<Service>(nullptr);
         return;
     }
+    const bool validation = (*device)->Validation();
     const std::string driver = (*device)->DriverName();
     const std::string deviceName = (*device)->DeviceName();
     const WindowCompositing compositing = (*device)->Compositing();

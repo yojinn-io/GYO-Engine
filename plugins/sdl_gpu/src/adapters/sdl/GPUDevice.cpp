@@ -507,6 +507,8 @@ struct GPUDevice::State {
     SDL_GPUDevice* device = nullptr;
     SDL_Window* window = nullptr;
     bool videoStarted = false;
+    // What SDL_CreateGPUDevice was asked for (SDL tells no more: without a validation layer it only warns).
+    bool validation = false;
     std::string driver;
     std::string deviceName;
     // What KeepComposited did to the window's Metal layer when the window was claimed.
@@ -2798,7 +2800,7 @@ bool GPUDevice::ValidationWith(const std::optional<bool> asked) {
     return ValidationFrom(asked, SDL_getenv(kValidationVariable));
 }
 
-Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Create(SDL::NativeWindow* window, const bool debug) {
+Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Create(SDL::NativeWindow* window, const bool validation) {
     RequireMainThread();
     using Engine::Base::Err;
     auto state = std::make_unique<State>();
@@ -2829,8 +2831,9 @@ Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Creat
     // Every embedded shader (the ones made when a pass or a material first names them too). A game shader is compiled
     // to this build's formats by the same tool (its variant without this device's format draws nothing, counted).
     for (const EmbeddedShader& embedded : EmbeddedShaders()) formats &= FormatsOf(embedded);
-    state->device = SDL_CreateGPUDevice(formats, debug, nullptr);
+    state->device = SDL_CreateGPUDevice(formats, validation, nullptr);
     if (state->device == nullptr) return Err(DeviceFailure::Make(DeviceFailureCode::DeviceFailed, SDLError("SDL_CreateGPUDevice")));
+    state->validation = validation;
     state->driver = SDL_GetGPUDeviceDriver(state->device);
     // SDL_gpu.h:2448: every property is optional; a driver that does not say the name leaves it empty.
     if (const char* name = SDL_GetStringProperty(SDL_GetGPUDeviceProperties(state->device), SDL_PROP_GPU_DEVICE_NAME_STRING, nullptr)) {
@@ -3112,6 +3115,7 @@ std::size_t GPUDevice::TextureCount() const noexcept {
 
 std::size_t GPUDevice::MeshCount() const noexcept { return state_->meshes.size(); }
 
+bool GPUDevice::Validation() const noexcept { return state_->validation; }
 const std::string& GPUDevice::DriverName() const noexcept { return state_->driver; }
 const std::string& GPUDevice::DeviceName() const noexcept { return state_->deviceName; }
 WindowCompositing GPUDevice::Compositing() const noexcept { return state_->compositing; }

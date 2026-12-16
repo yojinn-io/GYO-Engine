@@ -263,7 +263,7 @@ TEST_CASE("sdl_gpu present: render's PresentMode falls back along Bevy's chain t
     CHECK_MESSAGE(G::ChoosePresentMode(PM::AutoNoVsync, false, false) == SM::Vsync, "[sg-present-last-vsync] then VSYNC");
 }
 
-TEST_CASE("sdl_gpu validation: the option when given, else GYO_GPU_VALIDATION, as Bevy applies WGPU_VALIDATION") {
+TEST_CASE("sdl_gpu validation: the option when given, else GYO_GPU_VALIDATION") {
     for (const bool asked : {false, true}) {
         for (const char* const environment : {static_cast<const char*>(nullptr), "", "0", "1"}) {
             CHECK_MESSAGE(G::ValidationFrom(asked, environment) == asked, "[sg-validation-given] a given option is kept");

@@ -1267,6 +1267,38 @@
    "expect": "\\[sg-validation-given\\]"
   },
   {
+   "id": "gv-create-without-option",
+   "what": "The Plugin works out the validation but makes the Product's device without it",
+   "guards": [
+    "gpu-validation-declaration 2.1"
+   ],
+   "file": "plugins/sdl_gpu/src/SDLGPUPlugin.cpp",
+   "find": "GPUDevice::Create(windows->main, GPUDevice::ValidationWith(",
+   "replace": "GPUDevice::Create(windows->main, false && GPUDevice::ValidationWith(",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "\\[gp-frames-validation\\]"
+  },
+  {
+   "id": "gv-device-validation-unset",
+   "what": "GPUDevice::Validation() does not keep what the device was made with",
+   "guards": [
+    "gpu-validation-declaration 2.1"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "    state->validation = validation;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "\\[gp-frames-validation\\]"
+  },
+  {
    "id": "gv-judge-no-layer-check",
    "what": "The Windows GPU step's judge lets a device made without the debug layer pass (condition 5 dropped)",
    "guards": [
