@@ -34,6 +34,7 @@
 #include "../../FramesInFlight.hpp"
 #include "../../PassLabels.hpp"
 #include "../../PresentModes.hpp"
+#include "../../Validation.hpp"
 
 namespace GYO::Plugins::SDLGPU {
 
@@ -2792,6 +2793,10 @@ struct GPUDevice::State {
         SDL_EndGPURenderPass(render);
     }
 };
+
+bool GPUDevice::ValidationWith(const std::optional<bool> asked) {
+    return ValidationFrom(asked, SDL_getenv(kValidationVariable));
+}
 
 Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> GPUDevice::Create(SDL::NativeWindow* window, const bool debug) {
     RequireMainThread();

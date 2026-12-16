@@ -112,6 +112,9 @@ public:
     // targets (pipelines are made when first drawn with). debug: SDL's GPU validation (the tests; SDL warns and goes on
     // where the driver has none). A game's shaders come with the frames (RenderShaders::Loaded), not here.
     [[nodiscard]] static Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> Create(SDL::NativeWindow* window, bool debug = false);
+    // The debug a Product's device is made with: asked (SDLGPUOptions::validation) when given, else the environment
+    // variable GYO_GPU_VALIDATION (ValidationFrom, Validation.hpp), read through SDL.
+    [[nodiscard]] static bool ValidationWith(std::optional<bool> asked);
     ~GPUDevice();
     GPUDevice(const GPUDevice&) = delete;
     GPUDevice& operator=(const GPUDevice&) = delete;

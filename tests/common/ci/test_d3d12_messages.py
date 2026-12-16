@@ -81,10 +81,18 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(code, 1, report)
         self.assertIn("CTest cut the output of sdl_gpu.hdr", report)
 
-    def test_devices_without_the_layer_are_reported(self):
-        code, report = self.run_judge(junit([("sdl_gpu.pass2d", [ADAPTER, LAYER_ON, CONTROL, ADAPTER])]))
+    def test_a_device_without_the_layer_fails_and_is_named(self):
+        code, report = self.run_judge(junit([("sdl_gpu.hdr", [ADAPTER, LAYER_ON, CONTROL]),
+                                             ("object_connect.main", [ADAPTER, LAYER_ON, ADAPTER])]))
+        self.assertEqual(code, 1, report)
+        self.assertIn("devices made without the debug layer: object_connect.main (1 of 2)", report)
+        self.assertIn("without the debug layer (their errors are not forwarded): object_connect.main (1 of 2)", report)
+
+    def test_every_device_with_the_layer_passes(self):
+        code, report = self.run_judge(junit([("sdl_gpu.hdr", [ADAPTER, LAYER_ON, CONTROL]),
+                                             ("object_connect.main", [ADAPTER, LAYER_ON, ADAPTER, LAYER_ON])]))
         self.assertEqual(code, 0, report)
-        self.assertIn("without the debug layer (their errors are not forwarded): sdl_gpu.pass2d (1 of 2)", report)
+        self.assertIn("without the debug layer (their errors are not forwarded): none", report)
 
     def test_a_missing_or_empty_file_is_no_result(self):
         sys.argv = ["d3d12_messages.py", "--junit", str(ROOT / "no-such-gpu-tests.xml"), "--adapter", WARP]

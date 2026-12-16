@@ -100,6 +100,7 @@ public:
     std::string lastFailure_;
     std::string driver_;
     std::string deviceName_;
+    bool validation_ = false;
     WindowCompositing compositing_ = WindowCompositing::NotApplicable;
 
 private:
@@ -153,6 +154,7 @@ std::uint64_t SDLGPUStatus::RefusedMeshAsks() const { return service_->refusedMe
 std::uint64_t SDLGPUStatus::SkippedDraws() const { return service_->skippedDraws_; }
 std::uint64_t SDLGPUStatus::UnmappedPasses() const { return service_->unmappedPasses_; }
 std::uint64_t SDLGPUStatus::FewerSamples() const { return service_->fewerSamples_; }
+bool SDLGPUStatus::Validation() const { return service_->validation_; }
 const std::string& SDLGPUStatus::DriverName() const { return service_->driver_; }
 const std::string& SDLGPUStatus::DeviceName() const { return service_->deviceName_; }
 WindowCompositing SDLGPUStatus::Compositing() const { return service_->compositing_; }
@@ -175,7 +177,9 @@ void SDLGPUPlugin::Configure(O::ProductSetup& setup) {
         service_ = std::make_unique<Service>(nullptr);
         return;
     }
-    auto device = GPUDevice::Create(windows->main);
+    const SDLGPUOptions* given = setup.Options<SDLGPUOptions>();
+    const bool validation = GPUDevice::ValidationWith(given != nullptr ? given->validation : std::nullopt);
+    auto device = GPUDevice::Create(windows->main, validation);
     if (!device) {
         setup.Report("SDL-E3", std::string("sdl_gpu could not make the GPU device (") + ToString(device.error().code) +
                                   "): " + device.error().message);
@@ -188,6 +192,7 @@ void SDLGPUPlugin::Configure(O::ProductSetup& setup) {
     service_ = std::make_unique<Service>(std::move(*device));
     service_->driver_ = driver;
     service_->deviceName_ = deviceName;
+    service_->validation_ = validation;
     service_->compositing_ = compositing;
     Service& service = *service_;
     setup.Buffer().Create<SDLGPUStatus>(service);

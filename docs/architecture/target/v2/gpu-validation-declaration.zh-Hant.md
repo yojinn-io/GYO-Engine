@@ -6,7 +6,7 @@
 - 依據的規則：gyo2 的 `AGENTS.md`（§1.4、§1.10、§2.1、§3）、批次表〈每批的設計審查〉第 6 項
 - 證據：主 checkout 的 `build/evidence/v8-arch-gyo2-gpu-validation/`（不進 git）
 - SDL 的行號：SDL 3.4.0，`<任一建置>/_deps/sdl3-src/`；3.4.22（#488 要升的版本）另寫明
-- 核准：未核准（動工前核准待使用者）
+- 核准：2026-12-12 動工前核准，第 8 節四件都照推薦（使用者「A，下一件」，主會話 HANDOFF `v8-arch-gyo2-1212-approve-500-start`）；#488 合併（`77782ecb1`）後於 2026-12-16 動工；同日修訂第 8 節決定 1（改成選項優先，見第 0 節末，使用者「照建議，#500 選 B，範圍選 B」，主會話 HANDOFF `v8-arch-gyo2-1216-500-validation-b`）
 
 ## 0. 為什麼做、做到哪裡
 
@@ -15,12 +15,17 @@
 
 這批做三件事：
 1. `sdl_gpu` 加一個「開驗證層」的選項，預設關，產品可在程式裡開。
-2. 執行時用環境變數蓋過它，CI 與實機不必重建就能開（或關）。
+2. 產品沒寫這個選項時，執行時由環境變數決定，CI 與實機不必重建就能開。產品寫了的值照產品的（2026-12-16 修訂，見本節末）。
 3. CI 的 Windows gpu 步驟打開它，判定加一條「每個 device 都開著驗證層」。
 
 **先講清楚它抓得到什麼、抓不到什麼**（開卡的理由提到 C3）：
 - 抓得到：API 的誤用。例：#660 那類 VS／PS 的 linkage 錯誤、資源狀態、render pass 與 pipeline 的格式不符、綁錯 texture 的型別。也包括 SDL 自己在 debug mode 下的前端檢查（`src/gpu/SDL_gpu.c` 裡 `if (device->debug_mode)` 的分支，例：`:926`、`:951`），這部分和後端無關。
 - 抓不到：shader 算錯值。C3（SPIRV-Cross 把 float4 截成 x，環境光讀錯面）是合法的 API 用法、錯的結果，驗證層不會報；它在 WARP 上是用像素比對看到的。這類錯誤還是靠像素測試與實機。
+
+**2026-12-16 修訂：選項優先，環境變數只在選項沒寫時用**（推翻核准時第 8 節決定 1 的「環境變數永遠優先於選項」）。
+- 經過：實作後的設計審查（Opus／high，報告在證據資料夾 `design-review.md` 第 4 項）指出，核准時的寫法和 Bevy 不一致。Bevy 只在 `WgpuSettings::default()` 裡套 `with_env()`（`bevy_render/src/settings.rs:144`）；作者自己給的 `instance_flags` 不會被環境變數改掉。原本照的是 wgpu 本身與 SDL 2D renderer 的「環境變數優先」，但 Engine 的參考以 Bevy 為主（批次表〈每批的設計審查〉第 5 項）。比過的兩個做法：A 照核准、在文件寫明和 Bevy 不同；B 把選項改成 `std::optional<bool>`，作者寫了就照作者的，沒寫才看環境變數。使用者選 B。
+- 用法：之後遊戲的「開發者模式」開→遊戲填 `validation = true`；關→保持不寫（不填 `false`），環境變數對 CI 與工具照舊有效。開發者模式本身不在這批（排在搬 master 之後的設定頁重整卡）；這批只做 Engine 的機制。
+- 對 CI 的影響：沒有。5 個產品都沒寫這個選項，CI 設 `GYO_GPU_VALIDATION=1` 照樣全開；`frames`、`pass3d` 本來就寫 `true`；`budget` 用「沒寫」，跟著環境變數。
 
 ## 1. 別家怎麼做
 
@@ -49,8 +54,8 @@ SDL 的 debug mode 在三個後端各做什麼（決定「開了會怎樣」）�
 ```cpp
 struct SDLGPUOptions final {
     // The GPU API's validation (SDL's debug mode: the D3D12 debug layer, the Vulkan validation layer, Metal's API
-    // validation), for development and CI. The environment variable GYO_GPU_VALIDATION, when set, overrides it.
-    bool validation = false;
+    // validation), for development and CI. Unset: the environment variable GYO_GPU_VALIDATION decides (2026-12-16).
+    std::optional<bool> validation;
 };
 ```
 
@@ -63,7 +68,7 @@ description.options.Set(gpu);
 ```
 
 - 名字用 `validation`，不用 SDL 的 `debug_mode`：§1.4「adapter 對外的介面用使用者的話」。使用者的話是「驗證層」；wgpu、Godot 也叫 validation。
-- `SDLGPUStatus` 加 `bool Validation() const`：device 實際用的值（選項與環境變數合起來之後），和 `DriverName()` 同一類，給作者印出來、給測試確認。驗證層裝了沒有，SDL 不回報（只記 warning），所以這裡說的是「要求了」，不是「真的生效」。
+- `SDLGPUStatus` 加 `bool Validation() const`：device 實際用的值（選項，或選項沒寫時的環境變數），和 `DriverName()` 同一類，給作者印出來、給測試確認。驗證層裝了沒有，SDL 不回報（只記 warning），所以這裡說的是「要求了」，不是「真的生效」。
 
 ### 2.2 預設值：關
 
@@ -73,10 +78,10 @@ description.options.Set(gpu);
 
 ### 2.3 執行時的覆寫：環境變數 `GYO_GPU_VALIDATION`
 
-- 沒設或空字串：用選項的值。`0`：關。其他值：開。照 wgpu `with_env()` 的規則（`instance.rs:316-330`）。
-- 環境變數優先於選項：wgpu 與 SDL 的 2D renderer 都這樣（`SDL_render_gpu.c:1705-1706`）。這樣 CI 和實機（例：使用者的 GTX 1060）不改程式、不重建就能開。
+- 選項寫了（`true` 或 `false`）：照選項，環境變數不看。選項沒寫（`std::nullopt`，預設）：看環境變數；沒設或空字串＝關，`0`＝關，其他值＝開（值的規則照 wgpu `with_env()`，`instance.rs:316-330`）。
+- 2026-12-16 修訂前寫的是「環境變數優先於選項：wgpu 與 SDL 的 2D renderer 都這樣（`SDL_render_gpu.c:1705-1706`）」。改成選項優先，照 Bevy 只對預設設定套 `with_env()`（`bevy_render/src/settings.rs:144`），理由見第 0 節末。CI 和實機（例：使用者的 GTX 1060）照樣不改程式、不重建就能開，前提是產品沒寫這個選項。
 - 讀環境變數放在 `sdl_gpu` 的 adapter（`src/adapters/sdl/`），用 `SDL_getenv`：SDL 的呼叫本來就只在 adapter 裡（§1.4），不必在 OS 層加新的公開介面；MSVC 對 `std::getenv` 的 C4996 也避開（gateway 宣告改成 stdin 的同一個原因）。
-- 「值怎麼解讀」寫成不碰 SDL 的純函式（例：`ValidationFrom(bool asked, const char* environment)`），cpu 測試直接測；adapter 只負責讀環境變數、交給它。
+- 「值怎麼解讀」寫成不碰 SDL 的純函式（`ValidationFrom(std::optional<bool> asked, const char* environment)`），cpu 測試直接測；adapter 只負責讀環境變數、交給它。
 - 只對 Product 的路徑（`SDLGPUPlugin::Configure`）套用。`GPUDevice::Create(window, debug)` 的參數照舊是「就這樣建」：Engine 自己的 gpu 測試寫死 `true`，環境變數不會把它們關掉。
 
 ### 2.4 不放資料檔（批次表〈每批的設計審查〉第 6 項的判斷）
@@ -98,7 +103,7 @@ description.options.Set(gpu);
 |---|---|---|
 | `sdl_gpu.frames`（`Pass2DTests.cpp:362`） | 經 `SDLGPUPlugin`（`:375`） | 程式裡設 `SDLGPUOptions{.validation = true}`，並確認 `SDLGPUStatus::Validation()` 是 true（「選項真的傳到 device」的 gpu 測試） |
 | `sdl_gpu.pass3d` 的 Product 那段（`Pass3DTests.cpp:504`） | 經 `SDLGPUPlugin`（`:517`） | 同上，設選項 |
-| `sdl_gpu.budget`（`Pass2DTests.cpp:491`） | 直接 `GPUDevice::Create(nullptr, false)`（`:502`），註明「A device as a product has it: without SDL's validation」；它量一幀的時間（`[gp-budget]`，只印、不判） | 照「和產品一樣」：用 2.3 的同一個解讀（選項 false＋環境變數）決定。本機沒設環境變數時照舊關著量時間；CI 設了就開（WARP 上的時間本來就只印） |
+| `sdl_gpu.budget`（`Pass2DTests.cpp:491`） | 直接 `GPUDevice::Create(nullptr, false)`（`:502`），註明「A device as a product has it: without SDL's validation」；它量一幀的時間（`[gp-budget]`，只印、不判） | 照「和產品一樣」：用 2.3 的同一個解讀（選項沒寫＋環境變數）決定。本機沒設環境變數時照舊關著量時間；CI 設了就開（WARP 上的時間本來就只印） |
 
 `frames`、`pass3d` 改成在程式裡開，和其他 `sdl_gpu.*`（`Create(nullptr, true)`）一致，三個平台都開，不靠 CI 的環境變數。`budget` 不在程式裡開：驗證層會讓它量到的時間失真。
 
@@ -196,12 +201,12 @@ Linux 的 gpu 步驟：**請使用者決定**（第 8 節決定 3）。
 |---|---|---|
 | 實作者 | Opus 5.5／high（本卡會話自己） | navigator：上段不用小模型；實作 high |
 | 設計審查（每批固定的一步） | Opus／high，唯讀子代理 | 批次表〈每批的設計審查〉 |
-| 純淨 Code Review | `pure-code-reviewer`：Fable／high | AGENTS §3、navigator。Engine Plugin 的公開介面屬機制級（記憶裡的試行：機制級才用 Fable） |
+| 純淨 Code Review | `pure-code-reviewer`：Opus／high（動工時主會話改定：這批只把開關轉給 SDL、沒有自己的邏輯，不用 Fable；與實作者同模型） | AGENTS §3、navigator |
 | 檢驗者（改判定） | 同實作者 | 這批只締緊判定，沒有放寬 |
 
 ## 8. 請使用者決定
 
-1. **覆寫用環境變數 `GYO_GPU_VALIDATION`，而且優先於程式裡的選項**（2.3）。這是 Engine 第一次讓環境變數改變 Plugin 的行為。照 wgpu（`WGPU_VALIDATION`）與 SDL 2D renderer（`SDL_RENDER_GPU_DEBUG`）的做法。另一個做法是各產品自己解析命令列（Godot 的 `--gpu-validation`），但 GYO 的產品沒有共用的命令列解析，5 個產品都要各改。推薦：環境變數，在 `sdl_gpu` 的 adapter 用 `SDL_getenv` 讀。
+1. **覆寫用環境變數 `GYO_GPU_VALIDATION`，而且優先於程式裡的選項**（2.3）。〔2026-12-16 修訂：改成選項優先、選項沒寫才看環境變數，見第 0 節末〕這是 Engine 第一次讓環境變數改變 Plugin 的行為。照 wgpu（`WGPU_VALIDATION`）與 SDL 2D renderer（`SDL_RENDER_GPU_DEBUG`）的做法。另一個做法是各產品自己解析命令列（Godot 的 `--gpu-validation`），但 GYO 的產品沒有共用的命令列解析，5 個產品都要各改。推薦：環境變數，在 `sdl_gpu` 的 adapter 用 `SDL_getenv` 讀。
 2. **Engine 測試裡沒開驗證層的三處**（2.6）：`frames`、`pass3d` 在程式裡開（三個平台都開）；`budget` 量時間，跟著環境變數（本機照舊關）。推薦：照這樣。
 3. **Linux 的 gpu 步驟也設 `GYO_GPU_VALIDATION=1`**（3.1）。Linux 沒裝 Vulkan 驗證層，開了只多 SDL 自己的前端檢查；代價接近 0，但如果產品在 Linux 上踩到 SDL 的前端檢查，會停在第 6 節。推薦：也設。裝 Vulkan 驗證層不在這批，要的話另記〈後續小事〉。
 4. **判定第 5 條（每個 device 都要開驗證層）**（3.2）。推薦：加。
