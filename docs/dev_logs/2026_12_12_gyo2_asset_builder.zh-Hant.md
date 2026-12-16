@@ -296,3 +296,22 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 
 - L1 run 49721024119：macos-arm64、windows-x64 第一次就綠；linux-x64 只有 `object_fps_pvp.client.4`（ClientTests.cpp:7672，已登記的 depart-shot 偶發）失敗，只重跑失敗的 job 後綠，CI gate 綠。Windows 的 `Run`（新的反斜線規則、`.bat`／`.cmd` 拒絕）與 `ListDirectory` 在這裡第一次通過。
 - Linux 突變（`container_run.py`，D184 changed-files，`046638f16..c6eaf450b`，106 條）：seed 4 CPU／8 GiB、`--seed-jobs 4`，2 段各 2 CPU／4 GiB（主會話排的時段；當時主機另有 kernel-follow-target 2 段共 4 CPU，合計 ≤16）。VALID：69 條全部 killed、0 存活，37 條只在 Windows／macOS（在 Linux 照規則跳過；`os-run-*` 的兩條 Windows 引號由 L1 的參數測試確認）。結束後 `clean`。證據：主 checkout `build/evidence/ab-bake/summary.txt`。
+
+## AB-items（2026-12-16～）
+
+子宣告 `asset-builder-items-declaration.zh-Hant.md`；Q-IT-1＝A 與動工前核准（使用者「照建議，都核准」，HANDOFF `v8-arch-gyo2-1216-approve-521-522`）；第 5.4 節主會話判 `ResolveReferencePath`。PR #522。
+
+### 做了什麼
+
+- **S1 清單的 `{id}` 樣板**（`Manifest.hpp/.cpp`）：`BuildOutput::PerRecord`、`Expanded`、`CheckExpanded`。讀清單時 `id` 與 `path` 要都有或都沒有 `{id}`，換進樣本 `x` 後照原規則查（錯誤照原文寫，不寫樣本）。AssetBuilder 自己的檔（`content.json`、清單、紀錄）不可當輸出路徑或來源。轉換器的 `OutputFormat::perRecord` 和清單不合回 `InvalidManifest`（`Build.cpp` 的 `CheckOutputs`）。展開後的輸出在 `Build` 裡逐一查規則、比不重複（`Taken`：這次不建的 build 的固定輸出、紀錄裡它們的輸出、`--source` 時清單已拿掉的來源的紀錄）、查拼法。
+- **S2 產生紀錄與拿掉**：`OutputRecord.hpp/.cpp`（`gyo.asset_build_outputs` v1，`Layout{indent 2, lines 4}`，一個輸出一行）。`MakePlan` 讀紀錄 → 算新紀錄（清單的順序；`--source` 時清單已拿掉的來源留在後面）→ 不再產生的輸出逐一判斷（子宣告第 5.6 節）。catalog 拿掉項目做在 `ContentWrite` 的 `PlanCatalogEdits(…, removals)`，不在公開的 `Registration`（只是整份寫回前改資料，`Registration` 的請求介面不必變）。`WriteContent` 多一段刪檔，讀回時確認檔已不在。紀錄在最後寫、有變才寫。`KeptFiles` 加紀錄檔。
+- **S3 `gyo.item_db` 轉換器**（`converters/ItemDb.cpp`）：文件規則照物品編輯器（`ItemDocument.cpp`、`ItemRecord.cpp`：可省略的成員寫 `null` 當沒寫、`weapon` 不可空、`ground_size` 有限、`color` 在 [0, 1]）；遊戲規則照 `ItemDefinition.cpp`、`EquipmentSlotsJson.cpp`、`PvpWorld.cpp` `LoadItems`。輸出用 `Json::Writer`，`ground.size`、`look.color` 以 `WriteValue` 照原文寫。
+- **S4 對齊測試**（`ItemAlignmentTests.cpp`，連 `object_fps_pvp_logic`）：#502 的 fixture 複製到 `tests/asset_builder/fixtures/items.item_db.json`，武器表、武器檔、角色檔從出貨內容複製；正向比 `ParseItemList`、`ParseItem`、`ParseItemLook`；反向 22 條＋空的物品表。
+- **既有測試的期待值變更**（`BuildTests.cpp` AB-4、AB-DI3，`OperationsTests.cpp` `[ab-ops-check]`）：第一次 `build` 多寫 `asset_build.outputs.json`，`check` 的資料多 `stale`、`record_outdated`。這是子宣告第 5.6、5.7 節的新行為，不是為了讓測試過而改測試。
+
+### 和子宣告不同的地方（卡片判）
+
+- 第 5.3 節「`color` 照 float 判」沒做：文件規則（double 在 [0, 1]）成立時 float 一定也在 [0, 1]，遊戲那條檢查不會失敗；寫了是殺不死的突變。物品表的路徑、武器的相對路徑也不另照遊戲的 `ContentPath` 查：內容路徑在某個資料夾底下的那一段本身就是內容路徑。
+- 第 5.7 節：`CheckReport` 多一項 `recordOutdated`（紀錄不是 `build` 會寫的，例：沒有紀錄）。不報的話，紀錄被刪掉時 `check` 說一致，下次就不會拿掉該拿掉的。
+- 第 5.6 節：紀錄指到 AssetBuilder 保留的檔（來源、catalog、別的資產的檔）時拒絕刪，沿用 `ReplacesKeptFile`（碼名寫「replace」，意思是「會毀掉保留的檔」）。
+- 架構頁 AB-DI3 的寫入順序加了「刪不再產生的產物、產生紀錄」：DI 是合併前核准定稿的文字，這次的改動在子宣告核准的範圍內，合併前交主會話一起看。

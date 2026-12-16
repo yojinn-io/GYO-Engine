@@ -1,6 +1,7 @@
 #include "Converter.hpp"
 
 #include "FileAccess.hpp"
+#include "converters/ItemDb.hpp"
 #include "converters/ModelEvents.hpp"
 
 #include "engine/asset/ContentPath.hpp"
@@ -57,7 +58,7 @@ Result<const Asset::CatalogEntry*> ConvertInput::Reference(const std::string_vie
 }
 
 std::span<const Converter* const> Converters() {
-    static const std::array<const Converter*, 1> converters{&ModelEventsConverter()};
+    static const std::array<const Converter*, 2> converters{&ModelEventsConverter(), &ItemDbConverter()};
     return converters;
 }
 

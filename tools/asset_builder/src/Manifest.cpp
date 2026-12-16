@@ -1,5 +1,7 @@
 #include "asset_builder/Manifest.hpp"
 
+#include "asset_builder/OutputRecord.hpp"
+
 #include "engine/asset/AssetId.hpp"
 #include "engine/asset/ContentPath.hpp"
 #include "engine/json/Document.hpp"
@@ -54,14 +56,36 @@ Result<std::uint64_t> VersionAt(const Json::ObjectView object, const std::string
     return *version;
 }
 
+// The key put in a per-record output's id and path to hold them to the rules of one: any record's key is checked
+// again once the record is made (CheckExpanded).
+constexpr std::string_view kSampleKey = "x";
+
+// A path of a file of the content root that a manifest may name: not one of the builder's own files.
+bool IsAssetPath(const std::string_view path) {
+    return Asset::IsRelativeContentPath(path) && path != Asset::kContentManifestName && path != kManifestName &&
+           path != kOutputRecordName;
+}
+
+Error NotAssetPath(const std::string& where, const std::string& path) {
+    return Invalid("not a relative content path of an asset", where + ": " + path);
+}
+
 // A path a manifest names for a file of the content root.
 Result<std::string> PathAt(const Json::ObjectView object, const std::string_view name, const std::string& where) {
     auto path = StringAt(object, name, where);
     if (!path) return path;
-    if (!Asset::IsRelativeContentPath(*path) || *path == Asset::kContentManifestName || *path == kManifestName) {
-        return Base::Err(Invalid("not a relative content path of an asset", At(where, name) + ": " + *path));
-    }
+    if (!IsAssetPath(*path)) return Base::Err(NotAssetPath(At(where, name), *path));
     return path;
+}
+
+std::string Replaced(const std::string_view text, const std::string_view key) {
+    std::string out;
+    std::size_t start = 0;
+    for (std::size_t found = text.find(kRecordKey); found != std::string_view::npos; found = text.find(kRecordKey, start)) {
+        out.append(text.substr(start, found - start)).append(key);
+        start = found + kRecordKey.size();
+    }
+    return out.append(text.substr(start));
 }
 
 Result<BuildOutput> ReadOutput(const std::string_view role, const Json::Value value, const std::string& where) {
@@ -71,11 +95,26 @@ Result<BuildOutput> ReadOutput(const std::string_view role, const Json::Value va
     output.role = std::string(role);
     auto id = StringAt(*object, "id", where);
     if (!id) return Base::Err(std::move(id).error());
-    if (!Asset::IsValidAssetId(*id)) return Base::Err(Invalid("not an asset id", At(where, "id") + ": " + *id));
     output.id = std::move(id).value();
-    auto path = PathAt(*object, "path", where);
+    auto path = StringAt(*object, "path", where);
     if (!path) return Base::Err(std::move(path).error());
     output.path = std::move(path).value();
+    const bool idKeyed = output.id.find(kRecordKey) != std::string::npos;
+    const bool pathKeyed = output.path.find(kRecordKey) != std::string::npos;
+    if (idKeyed != pathKeyed) {
+        const std::string_view without = idKeyed ? "path" : "id";
+        return Base::Err(Invalid("a per-record output has " + std::string(kRecordKey) + " in both its id and its path",
+                                 At(where, without) + ": " + (idKeyed ? output.path : output.id)));
+    }
+    if (idKeyed) {
+        // The text as written in the error: the key put in is the checker's, not the author's.
+        const BuildOutput sample = output.Expanded(kSampleKey);
+        if (!Asset::IsValidAssetId(sample.id)) return Base::Err(Invalid("not an asset id with a key put in", At(where, "id") + ": " + output.id));
+        if (!IsAssetPath(sample.path)) return Base::Err(NotAssetPath(At(where, "path"), output.path));
+    } else {
+        if (!Asset::IsValidAssetId(output.id)) return Base::Err(Invalid("not an asset id", At(where, "id") + ": " + output.id));
+        if (!IsAssetPath(output.path)) return Base::Err(NotAssetPath(At(where, "path"), output.path));
+    }
     auto format = StringAt(*object, "format", where);
     if (!format) return Base::Err(std::move(format).error());
     output.format = std::move(format).value();
@@ -114,6 +153,21 @@ Result<BuildEntry> ReadBuild(const Json::Value value, const std::string& where) 
 }
 
 } // namespace
+
+bool BuildOutput::PerRecord() const noexcept { return id.find(kRecordKey) != std::string::npos; }
+
+BuildOutput BuildOutput::Expanded(const std::string_view key) const {
+    BuildOutput expanded = *this;
+    expanded.id = Replaced(id, key);
+    expanded.path = Replaced(path, key);
+    return expanded;
+}
+
+Result<void> CheckExpanded(const BuildOutput& output, const std::string& where) {
+    if (!Asset::IsValidAssetId(output.id)) return Base::Err(Invalid("not an asset id", where + ": " + output.id));
+    if (!IsAssetPath(output.path)) return Base::Err(NotAssetPath(where, output.path));
+    return {};
+}
 
 const BuildOutput* BuildEntry::Output(const std::string_view role) const noexcept {
     const auto found = std::find_if(outputs.begin(), outputs.end(), [&](const BuildOutput& each) { return each.role == role; });

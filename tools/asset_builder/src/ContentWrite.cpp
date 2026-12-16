@@ -5,6 +5,7 @@
 
 #include "engine/asset/ContentPath.hpp"
 
+#include <algorithm>
 #include <map>
 #include <utility>
 
@@ -22,7 +23,8 @@ std::string Join(const std::vector<std::string>& paths) {
 
 } // namespace
 
-Result<CatalogPlan> PlanCatalogEdits(const Asset::Content& content, const std::span<const RegistrationRequest> requests) {
+Result<CatalogPlan> PlanCatalogEdits(const Asset::Content& content, const std::span<const RegistrationRequest> requests,
+                                     const std::span<const std::string> removals) {
     CatalogPlan plan;
     plan.planned = content;
     std::map<std::size_t, std::vector<RegistrationRequest>> byCatalog;
@@ -32,9 +34,19 @@ Result<CatalogPlan> PlanCatalogEdits(const Asset::Content& content, const std::s
         byCatalog[planned->catalog].push_back(request);
         plan.registrations.push_back(std::move(planned).value());
     }
+    for (std::size_t catalog = 0; catalog < content.catalogs.size(); ++catalog) {
+        const std::vector<Asset::CatalogEntry>& assets = content.catalogs[catalog].assets;
+        const bool removing = std::any_of(assets.begin(), assets.end(), [&](const Asset::CatalogEntry& entry) {
+            return std::find(removals.begin(), removals.end(), entry.id.Text()) != removals.end();
+        });
+        if (removing) byCatalog.try_emplace(catalog); // a catalog that only loses entries changes too
+    }
     for (const auto& [catalog, going] : byCatalog) {
         Asset::Catalog planned = PlannedCatalog(content.catalogs[catalog], going);
-        if (planned == content.catalogs[catalog]) continue; // nothing to register: the file is left as it is
+        std::erase_if(planned.assets, [&](const Asset::CatalogEntry& entry) {
+            return std::find(removals.begin(), removals.end(), entry.id.Text()) != removals.end();
+        });
+        if (planned == content.catalogs[catalog]) continue; // nothing to change: the file is left as it is
         auto text = Asset::WriteCatalog(planned, Asset::CatalogLayout::Lines);
         if (!text) {
             return Base::Err(Error::Make(ErrorCode::InvalidCatalog, "the catalog cannot be written",
@@ -48,7 +60,8 @@ Result<CatalogPlan> PlanCatalogEdits(const Asset::Content& content, const std::s
 
 Result<std::vector<std::string>> WriteContent(const std::string& root, const Asset::Content& content,
                                               const std::span<const FileWrite> files,
-                                              const std::span<const CatalogEdit> edits, const Asset::Content& planned) {
+                                              const std::span<const CatalogEdit> edits,
+                                              const std::span<const std::string> deletions, const Asset::Content& planned) {
     std::vector<std::string> written;
     const auto write = [&](const std::string& contentPath, const std::span<const std::byte> bytes) -> Result<void> {
         if (auto done = WriteFileReplacing(Asset::JoinContentRoot(root, contentPath), bytes); !done) {
@@ -67,6 +80,15 @@ Result<std::vector<std::string>> WriteContent(const std::string& root, const Ass
             return Base::Err(std::move(done).error());
         }
     }
+    std::vector<std::string> removed;
+    for (const std::string& contentPath : deletions) {
+        if (auto done = RemoveIfPresent(Asset::JoinContentRoot(root, contentPath)); !done) {
+            Error error = std::move(done).error();
+            error.detail += "; written before it: " + Join(written) + "; removed before it: " + Join(removed);
+            return Base::Err(std::move(error));
+        }
+        removed.push_back(contentPath);
+    }
 
     auto reread = ReadContentRoot(root);
     if (!reread || *reread != planned) {
@@ -78,6 +100,10 @@ Result<std::vector<std::string>> WriteContent(const std::string& root, const Ass
         if (!bytes || AsText(*bytes) != AsText(file.bytes)) {
             return Base::Err(Error::Make(ErrorCode::WriteFailed, "a file does not read back as written", file.contentPath));
         }
+    }
+    for (const std::string& contentPath : deletions) {
+        auto exists = Exists(Asset::JoinContentRoot(root, contentPath));
+        if (!exists || *exists) return Base::Err(Error::Make(ErrorCode::WriteFailed, "a removed file is still there", contentPath));
     }
     return written;
 }

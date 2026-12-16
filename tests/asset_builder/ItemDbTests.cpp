@@ -1,0 +1,459 @@
+// build and check with the item_db converter: an item database made into the game's item table and one item file per
+// record, every rule of the document and of the game refused with nothing written, a broken weapon reference refused,
+// and what a build no longer makes taken out by the output record.
+#include "TestSupport.hpp"
+
+#include "asset_builder/Build.hpp"
+#include "asset_builder/OutputRecord.hpp"
+
+#include "engine/asset/Catalog.hpp"
+
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace asset_builder;
+using namespace asset_builder_tests;
+namespace Asset = GYO::Engine::Asset;
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr std::string_view kCatalog = R"({
+  "version": 1,
+  "assets": [
+    {"id": "game.character", "type": "text", "path": "characters/player/character.json"}
+  ]
+}
+)";
+
+constexpr std::string_view kManifest = R"({
+  "schema": "gyo.asset_build",
+  "version": 1,
+  "builds": [
+    {
+      "source": "items/items.item_db.json",
+      "outputs": {
+        "list": { "id": "game.items", "path": "items/items.json", "format": "object_fps_pvp.items", "version": 1 },
+        "item": { "id": "game.item.{id}", "path": "items/{id}/item.json", "format": "object_fps_pvp.item", "version": 4 }
+      },
+      "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
+    }
+  ]
+}
+)";
+
+// A gun, its ammunition and a bag: the character holds a primary and a backpack, the bag pack and pocket slots.
+constexpr std::string_view kDocument = R"({
+  "schema": "gyo.item_db",
+  "version": 1,
+  "items": [
+    { "id": "gun", "name": "Gun", "description": "A gun.", "slots": ["primary", "pack"], "weapon": "../weapons/gun/weapon.json",
+      "ground_size": [0.5, 0.12, 0.20], "color": [0.35, 0.35, 0.4] },
+    { "id": "ammo", "name": "Ammo", "slots": ["pocket", "pack"], "stack": 60, "caliber": "nail", "ground_size": [0.2, 0.12, 0.15] },
+    { "id": "bag", "name": "Bag", "slots": ["backpack"], "container": [{ "name": "pack_1", "kind": "pack" }, { "name": "pocket_1", "kind": "pocket" }],
+      "ground_size": [0.4, 0.5, 0.25], "color": [0.3, 0.35, 0.25] }
+  ]
+}
+)";
+
+constexpr std::string_view kExpectedList =
+    "{\n  \"version\": 1,\n  \"items\": [\n    \"gun/item.json\",\n    \"ammo/item.json\",\n    \"bag/item.json\"\n  ]\n}\n";
+
+constexpr std::string_view kExpectedGun =
+    "{\n  \"version\": 4,\n  \"id\": \"gun\",\n"
+    "  \"name\": {\"line\": \"item.gun.name\", \"text\": \"Gun\"},\n"
+    "  \"description\": {\"line\": \"item.gun.description\", \"text\": \"A gun.\"},\n"
+    "  \"slots\": [\"primary\", \"pack\"],\n  \"weapon\": \"gun/weapon.json\",\n"
+    "  \"ground\": {\"size\": [0.5, 0.12, 0.20]},\n  \"look\": {\"color\": [0.35, 0.35, 0.4]}\n}\n";
+
+constexpr std::string_view kExpectedAmmo =
+    "{\n  \"version\": 4,\n  \"id\": \"ammo\",\n  \"name\": {\"line\": \"item.ammo.name\", \"text\": \"Ammo\"},\n"
+    "  \"slots\": [\"pocket\", \"pack\"],\n  \"stack\": 60,\n  \"ammo\": {\"caliber\": \"nail\"},\n"
+    "  \"ground\": {\"size\": [0.2, 0.12, 0.15]}\n}\n";
+
+constexpr std::string_view kExpectedBag =
+    "{\n  \"version\": 4,\n  \"id\": \"bag\",\n  \"name\": {\"line\": \"item.bag.name\", \"text\": \"Bag\"},\n"
+    "  \"slots\": [\"backpack\"],\n"
+    "  \"container\": [{\"name\": \"pack_1\", \"kind\": \"pack\"}, {\"name\": \"pocket_1\", \"kind\": \"pocket\"}],\n"
+    "  \"ground\": {\"size\": [0.4, 0.5, 0.25]},\n  \"look\": {\"color\": [0.3, 0.35, 0.25]}\n}\n";
+
+constexpr std::string_view kDocumentPath = "items/items.item_db.json";
+
+struct Fixture final {
+    fs::path root;
+
+    explicit Fixture(const std::string& name) : root(WorkDirectory("items-" + name)) {
+        WriteContent(root, {{"asset_catalog.json", std::string(kCatalog)}});
+        WriteText(root / "asset_build.json", std::string(kManifest));
+        WriteText(root / kDocumentPath, std::string(kDocument));
+        WriteText(root / "weapons/weapons.json", R"({ "version": 1, "weapons": ["gun/weapon.json", "rifle/weapon.json"] })");
+        WriteText(root / "weapons/gun/weapon.json", "{}\n");
+        WriteText(root / "weapons/rifle/weapon.json", "{}\n");
+        WriteText(root / "weapons/spare/weapon.json", "{}\n");
+        WriteText(root / "other/weapon.json", "{}\n");
+        WriteText(root / "characters/player/character.json",
+                  R"({ "version": 6, "equipment_slots": [{ "name": "primary", "kind": "primary" }, { "name": "backpack", "kind": "backpack" }] })");
+    }
+
+    [[nodiscard]] BuildRequest Request(std::optional<std::string> source = std::nullopt) const {
+        return BuildRequest{Utf8(root), std::move(source)};
+    }
+
+    void Edit(const std::string_view path, const std::string_view from, const std::string_view to) const {
+        WriteText(root / path, Replaced(ReadText(root / path), from, to));
+    }
+
+    [[nodiscard]] Asset::Content Content() const {
+        auto content = Asset::ReadContent(Utf8(root));
+        REQUIRE(content.has_value());
+        return std::move(content).value();
+    }
+
+    [[nodiscard]] OutputRecord Record() const {
+        auto record = ParseOutputRecord(ReadText(root / std::string(kOutputRecordName)));
+        REQUIRE(record.has_value());
+        return std::move(record).value();
+    }
+};
+
+// The refusal of a build, which writes nothing; check refuses the same way.
+Error Refusal(const Fixture& fixture) {
+    const auto before = Snapshot(fixture.root);
+    const auto built = Build(fixture.Request());
+    REQUIRE_FALSE(built.has_value());
+    CHECK(Snapshot(fixture.root) == before);
+    const auto checked = Check(fixture.Request());
+    REQUIRE_FALSE(checked.has_value());
+    CHECK(checked.error().code == built.error().code);
+    return built.error();
+}
+
+// The refusal of the fixture's document with one change.
+Error DocumentRefusal(const std::string& name, const std::string_view from, const std::string_view to) {
+    const Fixture fixture(name);
+    fixture.Edit(kDocumentPath, from, to);
+    return Refusal(fixture);
+}
+
+std::string Ids(const Asset::Content& content) {
+    std::string ids;
+    for (const Asset::Catalog& catalog : content.catalogs) {
+        for (const Asset::CatalogEntry& entry : catalog.assets) ids += entry.id.Text() + " ";
+    }
+    return ids;
+}
+
+const std::vector<RecordedOutput> kRecorded{{"game.items", "items/items.json"},
+                                            {"game.item.gun", "items/gun/item.json"},
+                                            {"game.item.ammo", "items/ammo/item.json"},
+                                            {"game.item.bag", "items/bag/item.json"}};
+
+} // namespace
+
+TEST_CASE("AB-items: a build writes the item table and one item file per record, and records what it made") {
+    const Fixture fixture("outputs");
+    const auto built = Build(fixture.Request());
+    REQUIRE(built.has_value());
+    CHECK(built->written == std::vector<std::string>{"items/items.json", "items/gun/item.json", "items/ammo/item.json",
+                                                     "items/bag/item.json", "asset_catalog.json", "asset_build.outputs.json"});
+    CHECK(built->registered == std::vector<std::string>{"game.items", "game.item.gun", "game.item.ammo", "game.item.bag"});
+    CHECK(built->removed.empty());
+    CHECK(ReadText(fixture.root / "items/items.json") == kExpectedList);
+    CHECK(ReadText(fixture.root / "items/gun/item.json") == kExpectedGun);
+    CHECK(ReadText(fixture.root / "items/ammo/item.json") == kExpectedAmmo);
+    CHECK(ReadText(fixture.root / "items/bag/item.json") == kExpectedBag);
+    const Asset::Content content = fixture.Content();
+    for (const RecordedOutput& output : kRecorded) {
+        const Asset::CatalogEntry* entry = Entry(content, output.id);
+        REQUIRE(entry != nullptr);
+        CHECK(entry->type == "text");
+        CHECK(entry->path == output.path);
+    }
+    CHECK(fixture.Record() == OutputRecord{{{"items/items.item_db.json", kRecorded}}});
+    const auto checked = Check(fixture.Request());
+    REQUIRE(checked.has_value());
+    CHECK(checked->UpToDate());
+
+    // Again: nothing is written, the record included.
+    const auto before = Snapshot(fixture.root);
+    const auto again = Build(fixture.Request());
+    REQUIRE(again.has_value());
+    CHECK(again->written.empty());
+    CHECK(again->unchanged.size() == 4);
+    CHECK(Snapshot(fixture.root) == before);
+}
+
+TEST_CASE("AB-items: a member written null is one not written, as the item editor reads it") {
+    const Fixture fixture("null");
+    fixture.Edit(kDocumentPath, "\"stack\": 60, \"caliber\": \"nail\",", "\"stack\": 60, \"caliber\": \"nail\", \"weapon\": null, \"color\": null,");
+    REQUIRE(Build(fixture.Request()).has_value());
+    CHECK(ReadText(fixture.root / "items/ammo/item.json") == kExpectedAmmo);
+}
+
+TEST_CASE("AB-items: a document the item editor does not take is refused and nothing is written") {
+    using enum ErrorCode;
+    CHECK(DocumentRefusal("doc-root", "\"items\": [", "\"notes\": 1,\n  \"items\": [").detail == "items/items.item_db.json: notes");
+    CHECK(DocumentRefusal("doc-member", "\"name\": \"Ammo\",", "\"name\": \"Ammo\", \"price\": 1,").detail ==
+          "items/items.item_db.json: items[1].price");
+    CHECK(DocumentRefusal("doc-missing", "\"name\": \"Ammo\",", "").detail == "items/items.item_db.json: items[1].name");
+    CHECK(DocumentRefusal("doc-empty-id", "\"id\": \"ammo\"", "\"id\": \"\"").detail == "items/items.item_db.json: items[1].id");
+    CHECK(DocumentRefusal("doc-twice", "\"id\": \"ammo\"", "\"id\": \"gun\"").detail == "items/items.item_db.json: items[1].id");
+    CHECK(DocumentRefusal("doc-stack", "\"stack\": 60", "\"stack\": -1").detail == "items/items.item_db.json: items[1].stack");
+    CHECK(DocumentRefusal("doc-slots", "\"slots\": [\"backpack\"]", "\"slots\": [1]").detail ==
+          "items/items.item_db.json: items[2].slots[0]");
+    CHECK(DocumentRefusal("doc-container", "{ \"name\": \"pack_1\", \"kind\": \"pack\" }", "{ \"name\": \"pack_1\" }").detail ==
+          "items/items.item_db.json: items[2].container[0]");
+    CHECK(DocumentRefusal("doc-ground", "[0.2, 0.12, 0.15]", "[0.2, 0.12]").detail == "items/items.item_db.json: items[1].ground_size");
+    CHECK(DocumentRefusal("doc-color", "[0.35, 0.35, 0.4]", "[0.35, 1.5, 0.4]").detail == "items/items.item_db.json: items[0].color");
+    CHECK(DocumentRefusal("doc-weapon", "\"../weapons/gun/weapon.json\"", "\"\"").detail == "items/items.item_db.json: items[0].weapon");
+    for (const auto& [name, from, to] : std::vector<std::tuple<std::string, std::string, std::string>>{
+             {"doc-root", "\"items\": [", "\"notes\": 1,\n  \"items\": ["},
+             {"doc-stack", "\"stack\": 60", "\"stack\": 1.5"},
+             {"doc-name", "\"name\": \"Ammo\"", "\"name\": null"}}) {
+        CAPTURE(name);
+        CHECK(DocumentRefusal(name, from, to).code == InvalidDocument);
+    }
+}
+
+TEST_CASE("AB-items: every value the game does not take is refused, naming the record, and nothing is written") {
+    const std::string longId(48, 'a');
+    struct Case final {
+        std::string name;
+        std::string from;
+        std::string to;
+        std::string where;
+    };
+    const std::vector<Case> cases{
+        {"id", "\"id\": \"ammo\"", "\"id\": \"" + std::string(65, 'a') + "\"", "items[1] (" + std::string(65, 'a') + ").id"},
+        {"line", "\"id\": \"gun\"", "\"id\": \"" + longId + "\"", "items[0] (" + longId + ").id (the description's line)"},
+        {"name-empty", "\"name\": \"Ammo\"", "\"name\": \"\"", "items[1] (ammo).name"},
+        {"name-long", "\"name\": \"Ammo\"", "\"name\": \"" + std::string(129, 'n') + "\"", "items[1] (ammo).name"},
+        {"description-empty", "\"description\": \"A gun.\"", "\"description\": \"\"", "items[0] (gun).description"},
+        {"description-long", "\"description\": \"A gun.\"", "\"description\": \"" + std::string(1025, 'd') + "\"",
+         "items[0] (gun).description"},
+        {"slots-none", "\"slots\": [\"backpack\"]", "\"slots\": []", "items[2] (bag).slots"},
+        {"slot-long", "\"slots\": [\"backpack\"]", "\"slots\": [\"" + std::string(33, 'k') + "\"]", "items[2] (bag).slots[0]"},
+        {"stack-zero", "\"stack\": 60", "\"stack\": 0", "items[1] (ammo).stack"},
+        {"stack-large", "\"stack\": 60", "\"stack\": 4294967296", "items[1] (ammo).stack"},
+        {"caliber-empty", "\"caliber\": \"nail\"", "\"caliber\": \"\"", "items[1] (ammo).caliber"},
+        {"caliber-long", "\"caliber\": \"nail\"", "\"caliber\": \"" + std::string(33, 'c') + "\"", "items[1] (ammo).caliber"},
+        {"ammo-without-stack", "\"stack\": 60, ", "", "items[1] (ammo).caliber"},
+        {"weapon-with-stack", "\"weapon\": \"../weapons/gun/weapon.json\",", "\"weapon\": \"../weapons/gun/weapon.json\", \"stack\": 1,",
+         "items[0] (gun).stack"},
+        {"container-empty", "\"container\": [{ \"name\": \"pack_1\", \"kind\": \"pack\" }, { \"name\": \"pocket_1\", \"kind\": \"pocket\" }]",
+         "\"container\": []", "items[2] (bag).container"},
+        {"container-with-stack", "\"slots\": [\"backpack\"],", "\"slots\": [\"backpack\"], \"stack\": 2,", "items[2] (bag).container"},
+        {"container-name-twice", "\"name\": \"pocket_1\"", "\"name\": \"pack_1\"", "items[2] (bag).container[1].name"},
+        {"container-name-long", "\"name\": \"pocket_1\"", "\"name\": \"" + std::string(33, 'p') + "\"", "items[2] (bag).container[1].name"},
+        {"container-kind-empty", "\"kind\": \"pocket\"", "\"kind\": \"\"", "items[2] (bag).container[1].kind"},
+        {"ground-zero", "[0.2, 0.12, 0.15]", "[0.2, 0, 0.15]", "items[1] (ammo).ground_size"},
+        {"ground-below-float", "[0.2, 0.12, 0.15]", "[0.2, 1e-50, 0.15]", "items[1] (ammo).ground_size"},
+        {"ground-above-float", "[0.2, 0.12, 0.15]", "[0.2, 1e300, 0.15]", "items[1] (ammo).ground_size"},
+        {"slot-no-place", "\"slots\": [\"backpack\"]", "\"slots\": [\"holster\"]", "items[2] (bag).slots[0]: holster"},
+        {"weapon-not-listed", "\"../weapons/gun/weapon.json\"", "\"../weapons/spare/weapon.json\"",
+         "items[0] (gun).weapon: spare/weapon.json is not in weapons/weapons.json"},
+        {"weapon-outside", "\"../weapons/gun/weapon.json\"", "\"../other/weapon.json\"", "items[0] (gun).weapon: other/weapon.json"},
+    };
+    for (const Case& each : cases) {
+        CAPTURE(each.name);
+        const Error error = DocumentRefusal("game-" + each.name, each.from, each.to);
+        CHECK(error.code == ErrorCode::GameRule);
+        CHECK(error.detail == "items/items.item_db.json: " + each.where);
+    }
+    // The game's item table names an item: an empty database is the editor's, not the game's.
+    const Fixture fixture("game-none");
+    WriteText(fixture.root / kDocumentPath, R"({ "schema": "gyo.item_db", "version": 1, "items": [] })");
+    const Error error = Refusal(fixture);
+    CHECK(error.code == ErrorCode::GameRule);
+    CHECK(error.detail == "items/items.item_db.json: items");
+}
+
+TEST_CASE("AB-items: an id the game takes and a line too long for it only with a description") {
+    // item.<47 bytes>.description is 64 bytes, item.<54 bytes>.name is 64 bytes.
+    const Fixture fixture("line");
+    fixture.Edit(kDocumentPath, "\"id\": \"gun\"", "\"id\": \"" + std::string(47, 'g') + "\"");
+    fixture.Edit(kDocumentPath, "\"id\": \"ammo\"", "\"id\": \"" + std::string(54, 'a') + "\"");
+    REQUIRE(Build(fixture.Request()).has_value());
+    fixture.Edit(kDocumentPath, "\"id\": \"" + std::string(54, 'a') + "\"", "\"id\": \"" + std::string(55, 'a') + "\"");
+    CHECK(Refusal(fixture).detail == "items/items.item_db.json: items[1] (" + std::string(55, 'a') + ").id (the name's line)");
+}
+
+TEST_CASE("AB-items: a weapon reference that names no content file, or no file, is refused with what was written") {
+    struct Case final {
+        std::string name;
+        std::string written;
+    };
+    for (const Case& each : std::vector<Case>{{"absolute", "/weapons/gun/weapon.json"},
+                                              {"backslash", "..\\\\weapons\\\\gun\\\\weapon.json"},
+                                              {"drive", "C:/weapons/gun/weapon.json"},
+                                              {"above", "../../weapons/gun/weapon.json"},
+                                              {"missing", "../weapons/none/weapon.json"}}) {
+        CAPTURE(each.name);
+        const Error error = DocumentRefusal("ref-" + each.name, "\"../weapons/gun/weapon.json\"", "\"" + each.written + "\"");
+        CHECK(error.code == ErrorCode::InvalidReference);
+        CHECK(error.detail.find("items/items.item_db.json: items[0] (gun).weapon: ") != std::string::npos);
+    }
+}
+
+TEST_CASE("AB-items: the converter's outputs are written in the manifest once and per record as it makes them") {
+    const Fixture fixture("roles");
+    SUBCASE("the table per record") { fixture.Edit("asset_build.json", "\"game.items\", \"path\": \"items/items.json\"", "\"game.items.{id}\", \"path\": \"items/{id}.json\""); }
+    SUBCASE("the item once") { fixture.Edit("asset_build.json", "\"game.item.{id}\", \"path\": \"items/{id}/item.json\"", "\"game.item\", \"path\": \"items/item.json\""); }
+    const Error error = Refusal(fixture);
+    CHECK(error.code == ErrorCode::InvalidManifest);
+}
+
+TEST_CASE("AB-items: a record whose expanded id or path the manifest does not take is refused, naming the record") {
+    SUBCASE("an id no asset id takes") {
+        const Error error = DocumentRefusal("expand-id", "\"id\": \"ammo\"", "\"id\": \"Ammo\"");
+        CHECK(error.code == ErrorCode::InvalidManifest);
+        CHECK(error.detail == "items/items.item_db.json: outputs.item of the record Ammo: game.item.Ammo");
+    }
+    SUBCASE("an item file outside the table's folder") {
+        const Fixture fixture("expand-folder");
+        fixture.Edit("asset_build.json", "\"items/{id}/item.json\"", "\"things/{id}/item.json\"");
+        const Error error = Refusal(fixture);
+        CHECK(error.code == ErrorCode::InvalidManifest);
+        CHECK(error.detail == "items/items.item_db.json: outputs.item of items[0] (gun): things/gun/item.json");
+    }
+    SUBCASE("an expanded path another output has") {
+        const Fixture fixture("expand-taken");
+        fixture.Edit("asset_build.json", "\"items/{id}/item.json\"", "\"items/{id}.json\"");
+        fixture.Edit(kDocumentPath, "\"id\": \"ammo\"", "\"id\": \"items\"");
+        const Error error = Refusal(fixture);
+        CHECK(error.code == ErrorCode::InvalidManifest);
+        CHECK(error.detail == "items/items.item_db.json: outputs.item of the record items: items/items.json");
+    }
+}
+
+TEST_CASE("AB-items: a record taken out of the database is taken out of the catalog and its file removed") {
+    const Fixture fixture("remove");
+    REQUIRE(Build(fixture.Request()).has_value());
+    fixture.Edit(kDocumentPath, R"(
+    { "id": "ammo", "name": "Ammo", "slots": ["pocket", "pack"], "stack": 60, "caliber": "nail", "ground_size": [0.2, 0.12, 0.15] },)", "");
+
+    const auto checked = Check(fixture.Request());
+    REQUIRE(checked.has_value());
+    CHECK(checked->stale == std::vector<std::string>{"items/ammo/item.json"});
+    CHECK(checked->different == std::vector<std::string>{"items/items.json"});
+    CHECK(checked->recordOutdated);
+    CHECK_FALSE(checked->UpToDate());
+
+    const auto built = Build(fixture.Request());
+    REQUIRE(built.has_value());
+    CHECK(built->removed == std::vector<std::string>{"items/ammo/item.json"});
+    CHECK(built->written == std::vector<std::string>{"items/items.json", "asset_catalog.json", "asset_build.outputs.json"});
+    CHECK_FALSE(fs::exists(fixture.root / "items/ammo/item.json"));
+    CHECK(Entry(fixture.Content(), "game.item.ammo") == nullptr);
+    CHECK(Ids(fixture.Content()) == "game.character game.items game.item.gun game.item.bag ");
+    CHECK(fixture.Record() == OutputRecord{{{"items/items.item_db.json", {kRecorded[0], kRecorded[1], kRecorded[3]}}}});
+    REQUIRE(Check(fixture.Request()).has_value());
+    CHECK(Check(fixture.Request())->UpToDate());
+}
+
+TEST_CASE("AB-items: what the catalog no longer has is only removed, and a file already gone only deregistered") {
+    const Fixture fixture("remove-half");
+    REQUIRE(Build(fixture.Request()).has_value());
+    fixture.Edit(kDocumentPath, "\"id\": \"ammo\"", "\"id\": \"nails\"");
+    SUBCASE("the entry taken out by hand") {
+        fixture.Edit("asset_catalog.json", "    {\"id\": \"game.item.ammo\", \"type\": \"text\", \"path\": \"items/ammo/item.json\"},\n", "");
+    }
+    SUBCASE("the file removed by hand") { fs::remove(fixture.root / "items/ammo/item.json"); }
+    const auto built = Build(fixture.Request());
+    REQUIRE(built.has_value());
+    CHECK(built->removed == std::vector<std::string>{"items/ammo/item.json"});
+    CHECK_FALSE(fs::exists(fixture.root / "items/ammo/item.json"));
+    CHECK(Entry(fixture.Content(), "game.item.ammo") == nullptr);
+    CHECK(Entry(fixture.Content(), "game.item.nails") != nullptr);
+}
+
+TEST_CASE("AB-items: a catalog an author changed is not changed for them: the removal is refused") {
+    const Fixture fixture("remove-changed");
+    REQUIRE(Build(fixture.Request()).has_value());
+    fixture.Edit(kDocumentPath, "\"id\": \"ammo\"", "\"id\": \"nails\"");
+    SUBCASE("the id at another path") {
+        fixture.Edit("asset_catalog.json", "\"path\": \"items/ammo/item.json\"", "\"path\": \"items/ammo/other.json\"");
+        WriteText(fixture.root / "items/ammo/other.json", "{}\n");
+        const Error error = Refusal(fixture);
+        CHECK(error.code == ErrorCode::CatalogMismatch);
+        CHECK(error.message.find("the id is registered at another path") != std::string::npos);
+    }
+    SUBCASE("the path under another id") {
+        fixture.Edit("asset_catalog.json", "\"id\": \"game.item.ammo\"", "\"id\": \"game.mine\"");
+        const Error error = Refusal(fixture);
+        CHECK(error.code == ErrorCode::CatalogMismatch);
+        CHECK(error.message.find("the path is registered under another id") != std::string::npos);
+    }
+}
+
+TEST_CASE("AB-items: a record that names a file the builder keeps does not have it removed") {
+    const Fixture fixture("remove-kept");
+    REQUIRE(Build(fixture.Request()).has_value());
+    OutputRecord record = fixture.Record();
+    record.builds[0].outputs.push_back({"game.item.old", "characters/player/character.json"});
+    WriteText(fixture.root / std::string(kOutputRecordName), OutputRecordText(record));
+    CHECK(Refusal(fixture).code == ErrorCode::CatalogMismatch);
+    record.builds[0].outputs.back() = {"game.item.old", std::string(kDocumentPath)};
+    WriteText(fixture.root / std::string(kOutputRecordName), OutputRecordText(record));
+    CHECK(Refusal(fixture).code == ErrorCode::ReplacesKeptFile);
+}
+
+TEST_CASE("AB-items: a source the manifest no longer has loses its outputs when every build is made, not with --source") {
+    const Fixture fixture("remove-source");
+    WriteText(fixture.root / "spare/spare.item_db.json",
+              R"({ "schema": "gyo.item_db", "version": 1, "items": [{ "id": "kit", "name": "Kit", "slots": ["backpack"], "ground_size": [1, 1, 1] }] })");
+    fixture.Edit("asset_build.json", "\n  ]\n}", R"(,
+    {
+      "source": "spare/spare.item_db.json",
+      "outputs": {
+        "list": { "id": "game.spare", "path": "spare/items.json", "format": "object_fps_pvp.items", "version": 1 },
+        "item": { "id": "game.spare.{id}", "path": "spare/{id}/item.json", "format": "object_fps_pvp.item", "version": 4 }
+      },
+      "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
+    }
+  ]
+})");
+    REQUIRE(Build(fixture.Request()).has_value());
+    REQUIRE(fs::exists(fixture.root / "spare/kit/item.json"));
+    WriteText(fixture.root / "asset_build.json", std::string(kManifest));
+
+    const auto one = Build(fixture.Request(std::string(kDocumentPath)));
+    REQUIRE(one.has_value());
+    CHECK(one->removed.empty());
+    CHECK(fs::exists(fixture.root / "spare/kit/item.json"));
+    REQUIRE(fixture.Record().builds.size() == 2);
+    CHECK(fixture.Record().builds[1].source == "spare/spare.item_db.json");
+
+    const auto checked = Check(fixture.Request());
+    REQUIRE(checked.has_value());
+    CHECK(checked->stale == std::vector<std::string>{"spare/items.json", "spare/kit/item.json"});
+
+    const auto every = Build(fixture.Request());
+    REQUIRE(every.has_value());
+    CHECK(every->removed == std::vector<std::string>{"spare/items.json", "spare/kit/item.json"});
+    CHECK_FALSE(fs::exists(fixture.root / "spare/kit/item.json"));
+    CHECK(Entry(fixture.Content(), "game.spare") == nullptr);
+    CHECK(fixture.Record() == OutputRecord{{{"items/items.item_db.json", kRecorded}}});
+}
+
+TEST_CASE("AB-items: an output record the builder does not read refuses the build") {
+    const Fixture fixture("record-bad");
+    WriteText(fixture.root / std::string(kOutputRecordName), "{\"schema\": \"gyo.asset_build_outputs\", \"version\": 9, \"builds\": []}");
+    const Error error = Refusal(fixture);
+    CHECK(error.code == ErrorCode::InvalidManifest);
+    CHECK(error.detail.find("asset_build.outputs.json: ") == 0);
+}
+
+TEST_CASE("AB-items: check names a missing output record") {
+    const Fixture fixture("record-missing");
+    REQUIRE(Build(fixture.Request()).has_value());
+    fs::remove(fixture.root / std::string(kOutputRecordName));
+    const auto checked = Check(fixture.Request());
+    REQUIRE(checked.has_value());
+    CHECK(checked->recordOutdated);
+    CHECK(checked->stale.empty());
+    CHECK_FALSE(checked->UpToDate());
+}

@@ -300,7 +300,7 @@ Result<ImportReport> ImportAsset(const ImportRequest& request) {
     for (const Incoming& file : references) {
         if (file.copied) files.push_back({file.path, file.bytes});
     }
-    auto written = detail::WriteContent(request.contentRoot, *content, files, plan->edits, plan->planned);
+    auto written = detail::WriteContent(request.contentRoot, *content, files, plan->edits, {}, plan->planned);
     if (!written) return Base::Err(std::move(written).error());
 
     RegistrationPlan& registered = plan->registrations.front();

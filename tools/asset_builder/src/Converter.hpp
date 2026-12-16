@@ -29,6 +29,7 @@ struct OutputFormat final {
     std::string_view format;
     std::uint64_t version{};
     std::string_view type; // the catalog type the output is registered as
+    bool perRecord{};      // made once per record of the source, each with its key: the manifest's id and path have kRecordKey
 };
 
 // The files of the content root a build run reads, each read once.
@@ -76,6 +77,7 @@ struct ConvertInput final {
 struct ConvertedOutput final {
     std::string_view role;
     std::string text;
+    std::string key{}; // the record's, for a per-record output (non-empty, one per record); empty for the others
 };
 
 struct Converter final {
@@ -83,7 +85,7 @@ struct Converter final {
     std::uint64_t version{};
     std::span<const OutputFormat> outputs;
     std::span<const std::string_view> parameters; // every one required, no other taken
-    // The text of every output, each by its role.
+    // The text of every output by its role: once for an output made once, once per record for a per-record one.
     Result<std::vector<ConvertedOutput>> (*convert)(ConvertInput& input);
 };
 

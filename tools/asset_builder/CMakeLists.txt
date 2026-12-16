@@ -12,11 +12,13 @@ add_library(gyo_asset_builder_core STATIC
     src/ContentAccess.cpp
     src/ContentWrite.cpp
     src/Converter.cpp
+    src/converters/ItemDb.cpp
     src/converters/ModelEvents.cpp
     src/FileAccess.cpp
     src/Import.cpp
     src/Loaders.cpp
     src/Manifest.cpp
+    src/OutputRecord.cpp
     src/Operations.cpp
     src/Registration.cpp
 )

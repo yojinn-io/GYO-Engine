@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of AssetBuilder (tools/asset_builder: the manifest, import, build and check, the registration in a content root moved from the audio editor, the model_events converter); asset-builder-declaration section 6 (AB-core). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/asset_builder/mutations.json. tools-ab-overwrite-other-asset needs a directory link (the test skips that check where one cannot be made). The tools-ab- mutants named after tools-audio- ones are the audio editor's, moved with Registration.cpp and ExportSound's refusals (asset-builder-declaration 4.10). Not added (with the reason): an output id or an output path that is a source, each also refused in ParseManifest (tools-ab-output-collides shows the uniqueness is checked, the same loop); the comparison after writing and the reading back of a build (both differ only when another writer changes the files in between); tools-ab-document-path-form was retired with the document's own path form (revision 4 (c) overturned, HANDOFF v8-arch-gyo2-1213-tools-use-content-path): a written path is held to asset's ContentPath only. tools-ab-catalog-reformat, tools-ab-update-drops-fields and tools-ab-crlf-ignored were retired with the catalog text editing they guarded (#428 Q4 overturned, HANDOFF v8-arch-gyo2-1213-508-catalog-write-a): a catalog that changes is written whole by asset's WriteCatalog, whose layout and kept members asset's own mutants guard. Not added for the references imported with a file (asset-builder-case-voxel-declaration 3.3): the same content path named twice, a reference that is not a content path (BadReference) and one outside the file's folder, since no Engine loader declares such a reference from the fixtures (the voxel map contract refuses a repeated or climbing region file; the model fixture names one texture inside its folder).",
+ "description": "Mutants of AssetBuilder (tools/asset_builder: the manifest, import, build and check, the registration in a content root moved from the audio editor, the model_events converter); asset-builder-declaration section 6 (AB-core). The tools-ab-items-, tools-ab-template-, tools-ab-expanded-, tools-ab-record- and tools-ab-stale- mutants are AB-items' (asset-builder-items-declaration section 6: the item_db converter, per-record outputs and the output record). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/asset_builder/mutations.json. tools-ab-overwrite-other-asset needs a directory link (the test skips that check where one cannot be made). The tools-ab- mutants named after tools-audio- ones are the audio editor's, moved with Registration.cpp and ExportSound's refusals (asset-builder-declaration 4.10). Not added (with the reason): an output id or an output path that is a source, each also refused in ParseManifest (tools-ab-output-collides shows the uniqueness is checked, the same loop); the comparison after writing and the reading back of a build (both differ only when another writer changes the files in between); tools-ab-document-path-form was retired with the document's own path form (revision 4 (c) overturned, HANDOFF v8-arch-gyo2-1213-tools-use-content-path): a written path is held to asset's ContentPath only. tools-ab-catalog-reformat, tools-ab-update-drops-fields and tools-ab-crlf-ignored were retired with the catalog text editing they guarded (#428 Q4 overturned, HANDOFF v8-arch-gyo2-1213-508-catalog-write-a): a catalog that changes is written whole by asset's WriteCatalog, whose layout and kept members asset's own mutants guard. Not added for the references imported with a file (asset-builder-case-voxel-declaration 3.3): the same content path named twice, a reference that is not a content path (BadReference) and one outside the file's folder, since no Engine loader declares such a reference from the fixtures (the voxel map contract refuses a repeated or climbing region file; the model fixture names one texture inside its folder).",
  "mutants": [
   {
    "id": "tools-ab-dup-id-accepted",
@@ -333,8 +333,8 @@
     "asset-builder AB-DI3"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "            plan.outputs.push_back({output->path, converted->Take(format.role)});",
-   "replace": "            std::string text = converted->Take(format.role);\n            static_cast<void>(detail::WriteFileReplacing(Asset::JoinContentRoot(request.contentRoot, output->path), detail::AsBytes(text)));\n            plan.outputs.push_back({output->path, std::move(text)});",
+   "find": "            plan.outputs.push_back({output.path, std::move(convertedOutput.text)});",
+   "replace": "            static_cast<void>(detail::WriteFileReplacing(Asset::JoinContentRoot(request.contentRoot, output.path), detail::AsBytes(convertedOutput.text)));\n            plan.outputs.push_back({output.path, std::move(convertedOutput.text)});",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-5: one build refused writes no other build*",
    "expect": "CHECK\\( Snapshot\\(fixture\\.root\\) == before \\) is NOT correct"
@@ -376,7 +376,7 @@
     "HANDOFF v8-arch-gyo2-1213-508-catalog-write-a"
    ],
    "file": "tools/asset_builder/src/ContentWrite.cpp",
-   "find": "        if (planned == content.catalogs[catalog]) continue; // nothing to register: the file is left as it is\n",
+   "find": "        if (planned == content.catalogs[catalog]) continue; // nothing to change: the file is left as it is\n",
    "replace": "",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-2: a registration the catalog already has*",
@@ -569,7 +569,7 @@
     "darwin"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "    if (auto spelled = detail::CheckSpelling(request.contentRoot, manifestPath); !spelled) {",
+   "find": "    if (auto spelled = detail::CheckSpelling(request.contentRoot, ownFiles); !spelled) {",
    "replace": "    if (auto spelled = Result<void>{}; !spelled) {",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-case: a build manifest stored*",
@@ -770,7 +770,7 @@
     "darwin"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "        for (const BuildOutput& output : build.outputs) paths.push_back(output.path);",
+   "find": "            if (!output.PerRecord()) paths.push_back(output.path); // a per-record output's, once made",
    "replace": "",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-case: build refuses to write an output*",
@@ -853,6 +853,302 @@
    "target": "gyo_asset_builder_tests",
    "cases": "*ab-bake-unread*",
    "expect": "CHECK\\( Refused"
+  },
+  {
+   "id": "tools-ab-items-stack-range",
+   "what": "a stack of 0 or above 2^32 - 1 is written",
+   "guards": [
+    "asset-builder-items-declaration 5.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "    if (record.stack && (*record.stack < 1 || *record.stack > kGameMaxStack)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: every value the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-items-ammo-without-stack",
+   "what": "ammunition without a stack is written",
+   "guards": [
+    "asset-builder-items-declaration 5.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "        if (!record.stack) return Base::Err(Refused(\"ammo without stack: the game's ammunition stacks\", At(where, \"caliber\")));\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: every value the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-items-weapon-with-stack",
+   "what": "a weapon with a stack is written",
+   "guards": [
+    "asset-builder-items-declaration 5.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "    if (record.weapon && record.stack) return",
+   "replace": "    if (false) return",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: every value the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-items-container-with-stack",
+   "what": "a container with a stack is written",
+   "guards": [
+    "asset-builder-items-declaration 5.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "        if (record.stack) return Base::Err(Refused(\"container with stack: the game's stacks hold nothing\", at));\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: every value the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-items-container-name-twice",
+   "what": "a container whose slots share a name is written",
+   "guards": [
+    "asset-builder-items-declaration 5.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "                if ((*record.container)[other].name == slot.name) {",
+   "replace": "                if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: every value the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-items-ground-double",
+   "what": "ground sizes are checked as doubles, not as the floats the game reads",
+   "guards": [
+    "asset-builder-items-declaration 5.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "        const auto read = static_cast<float>(size);",
+   "replace": "        const double read = size;",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: every value the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-items-line-unchecked",
+   "what": "an id whose description line is longer than the game takes is written",
+   "guards": [
+    "asset-builder-items-declaration 5.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "    if (record.description) {\n        if (auto checked = Bounded(\"item.\" + record.id + \".description\"",
+   "replace": "    if (false) {\n        if (auto checked = Bounded(\"item.\" + record.id + \".description\"",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: every value the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-items-none",
+   "what": "a database with no item is written as an empty item table",
+   "guards": [
+    "asset-builder-items-declaration 5.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "    if (records->empty()) return Base::Err(Refused(\"the game's item table names an item\", \"items\"));\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: every value the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-items-slot-no-place",
+   "what": "a slot kind neither the character nor a container has is written",
+   "guards": [
+    "asset-builder-items-declaration 5.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "            if (!kinds->contains(record.slots[slot])) {",
+   "replace": "            if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: every value the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-items-weapon-unlisted",
+   "what": "a weapon the weapon table does not list is written",
+   "guards": [
+    "asset-builder-items-declaration 5.3"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "    if (std::find(listed.begin(), listed.end(), *relative) == listed.end()) {",
+   "replace": "    if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: every value the game does not take*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-items-weapon-as-written",
+   "what": "an item's weapon is written as the database's reference, not relative to the weapon table",
+   "guards": [
+    "asset-builder-items-declaration 5.2"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "        weapons.emplace_back(std::move(weapon).value());",
+   "replace": "        weapons.emplace_back(*record.weapon);",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a build writes the item table*",
+   "expect": "CHECK\\( ReadText\\(fixture\\.root / \"items/gun/item\\.json\"\\) == kExpectedGun \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-items-broken-weapon-read",
+   "what": "a weapon reference that names no file is written",
+   "guards": [
+    "asset-builder-items-declaration 5.4"
+   ],
+   "file": "tools/asset_builder/src/converters/ItemDb.cpp",
+   "find": "    if (auto bytes = input.files.Read(*path); !bytes) {",
+   "replace": "    if (auto bytes = Result<int>(0); !bytes) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a weapon reference that names no content file*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-template-one-side",
+   "what": "an output with {id} in its id and not its path is read",
+   "guards": [
+    "asset-builder-items-declaration 5.5",
+    "asset-builder-declaration 4.4"
+   ],
+   "file": "tools/asset_builder/src/Manifest.cpp",
+   "find": "    if (idKeyed != pathKeyed) {",
+   "replace": "    if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: {id} in one of an output's id and path*",
+   "expect": "REQUIRE_FALSE\\( manifest\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-expanded-unchecked",
+   "what": "an expanded output is not held to the manifest's rules",
+   "guards": [
+    "asset-builder-items-declaration 5.5",
+    "asset-builder-declaration 4.4"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "                if (auto checked = CheckExpanded(output, where); !checked) return Base::Err(std::move(checked).error());\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a record whose expanded id or path*",
+   "expect": "CHECK\\( error\\.code == ErrorCode::InvalidManifest \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-expanded-taken",
+   "what": "an expanded output's path another output has is not refused",
+   "guards": [
+    "asset-builder-items-declaration 5.5",
+    "asset-builder-declaration 4.4"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "            if (auto took = taken.Take(output.id, output.path, where); !took) return Base::Err(std::move(took).error());\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a record whose expanded id or path*",
+   "expect": "CHECK\\( error\\.code == ErrorCode::InvalidManifest \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-record-not-written",
+   "what": "a build does not write the output record, so it cannot take out later what it made",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "    if (plan->recordText != recordText && (plan->recordText || !plan->record.builds.empty())) {\n        if (auto done",
+   "replace": "    if (false) {\n        if (auto done",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a build writes the item table*",
+   "expect": "CHECK\\( built->written == "
+  },
+  {
+   "id": "tools-ab-stale-kept",
+   "what": "an output a build no longer makes is left in the catalog and on disk",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        if (removing) plan.removed.push_back(stale.path);",
+   "replace": "        if (removing) plan.removed.push_back(stale.path);\n        plan.deregistrations.clear();\n        plan.deletions.clear();",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a record taken out of the database*",
+   "expect": "CHECK_FALSE\\( fs::exists\\(fixture\\.root / \"items/ammo/item\\.json\"\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-stale-catalog-path-unchecked",
+   "what": "an id the catalog has at another path is taken out anyway",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "            if (entry->path != stale.path) {\n                return Base::Err(Mismatch(\"the record and the catalog disagree: the id",
+   "replace": "            if (false) {\n                return Base::Err(Mismatch(\"the record and the catalog disagree: the id",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a catalog an author changed*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-stale-kept-file-removed",
+   "what": "a file the builder keeps is removed because the record names it",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "            if (auto refused = kept->Refuse(target, own); !refused) return Base::Err(std::move(refused).error());\n",
+   "replace": "",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a record that names a file the builder keeps*",
+   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-stale-source-dropped-kept",
+   "what": "a source the manifest no longer has keeps its outputs when every build is made",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        if (now == made.end() && !(everyBuild && manifest.Find(recorded.source) == nullptr)) continue;",
+   "replace": "        if (now == made.end()) continue;",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a source the manifest no longer has*",
+   "expect": "CHECK\\( checked->stale == "
+  },
+  {
+   "id": "tools-ab-stale-source-other-removed",
+   "what": "--source takes out the outputs of a source the manifest no longer has",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        if (now == made.end() && !(everyBuild && manifest.Find(recorded.source) == nullptr)) continue;",
+   "replace": "        if (now == made.end() && manifest.Find(recorded.source) != nullptr) continue;",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a source the manifest no longer has*",
+   "expect": "CHECK\\( one->removed\\.empty\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-check-stale-unreported",
+   "what": "check is up to date with outputs a build would take out",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "file": "tools/asset_builder/include/asset_builder/Build.hpp",
+   "find": "&& unregistered.empty() && stale.empty() && !recordOutdated;",
+   "replace": "&& unregistered.empty() && !recordOutdated;",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a record taken out of the database*",
+   "expect": "CHECK_FALSE\\( checked->UpToDate\\(\\) \\) is NOT correct"
   }
  ]
 }

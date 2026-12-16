@@ -20,36 +20,50 @@ struct BuildReport final {
     std::vector<std::string> written;    // content paths of outputs replaced or made
     std::vector<std::string> unchanged;  // content paths of outputs that already had those bytes
     std::vector<std::string> registered; // ids added to a catalog
+    std::vector<std::string> removed;    // content paths of outputs no longer made, their files and entries taken out
 };
 
 struct CheckReport final {
     std::vector<std::string> missing;      // content paths of outputs that are not there
     std::vector<std::string> different;    // content paths of outputs whose bytes are not what a build makes
     std::vector<std::string> unregistered; // ids of outputs no catalog has
+    std::vector<std::string> stale;        // content paths of outputs no longer made that a build would take out
+    bool recordOutdated{};                 // the output record is not what a build would write
 
-    [[nodiscard]] bool UpToDate() const noexcept { return missing.empty() && different.empty() && unregistered.empty(); }
+    [[nodiscard]] bool UpToDate() const noexcept {
+        return missing.empty() && different.empty() && unregistered.empty() && stale.empty() && !recordOutdated;
+    }
 };
 
 // Every build (or the one with the source) is made in memory first: its source read and checked, its converter run,
-// its outputs set against the catalogs. An output's id and path both unregistered is registered, as the type its
-// converter gives (text for the game's JSON), in the first catalog content.json lists; an id registered at that path
-// as that type is left as it is; an id registered at another path or as another type, or a path registered under
-// another id, is CatalogMismatch, and the catalog is not changed. Only when every build passes are files written: the
-// outputs whose bytes differ, then the catalog, each by atomic replace; then the content root and every output written
-// are read again and must be what was planned.
+// its outputs (a per-record output once per record, its id and path expanded) set against the catalogs. An output's id
+// and path both unregistered is registered, as the type its converter gives (text for the game's JSON), in the first
+// catalog content.json lists; an id registered at that path as that type is left as it is; an id registered at another
+// path or as another type, or a path registered under another id, is CatalogMismatch, and the catalog is not changed.
+// What the output record (OutputRecord.hpp) says a build made and it no longer makes is taken out: when the source was
+// built now, or, building every build, when the manifest no longer has the source. Its entry is taken out of its
+// catalog when the catalog has it at that path, and its file removed; an output some build still holds is left; a
+// catalog that has the id at another path, or the path under another id, is CatalogMismatch.
+// Only when every build passes are files written: the outputs whose bytes differ, then the catalogs, each by atomic
+// replace, then the files taken out removed; then the content root and every output written are read again and must
+// be what was planned; last the record, when it changes.
 // A refusal writes nothing. A write that fails part way leaves what was written before it, which the error's detail
-// names; building again completes it.
-// ReadFailed for a file that cannot be read; WriteFailed for one that cannot be written and for files that do not
-// read back as written; InvalidCatalog for a content root asset refuses; InvalidManifest for a manifest ParseManifest
-// refuses, a source no build has, a parameter the converter does not take or one it needs that is missing;
+// names, and the record as it was; building again completes it.
+// ReadFailed for a file that cannot be read; WriteFailed for one that cannot be written or removed and for files that do
+// not read back as written; InvalidCatalog for a content root asset refuses; InvalidManifest for a manifest
+// ParseManifest refuses, an output record ParseOutputRecord refuses, a source no build has, a parameter the converter
+// does not take or one it needs that is missing, an output written once that the converter makes per record or the
+// other way round, and an expanded output CheckExpanded refuses or whose id or path another output holds;
 // NoConverter for a source document of a schema and version, or outputs, no converter takes; InvalidDocument,
 // InvalidReference and GameRule from the converter; CatalogMismatch as above; ReplacesKeptFile for an output that
-// would replace content.json, a catalog, the manifest, a build's source or another asset's file; CaseMismatch for a
-// file it reads (content.json, a catalog, the manifest, a source, a file a converter reads) that is stored under
-// another spelling than its content path.
+// would replace, or a recorded output whose removal would remove, content.json, a catalog, the manifest, the record, a
+// build's source or another asset's file; CaseMismatch for a file it reads (content.json, a catalog, the manifest, the
+// record, a source, a file a converter reads) or an output it writes that is stored under another spelling than its
+// content path.
 [[nodiscard]] Result<BuildReport> Build(const BuildRequest& request);
 
-// As Build, writing nothing: which outputs and catalog entries are not what a build would make. The same errors as
+// As Build, writing nothing: which outputs and catalog entries are not what a build would make, which outputs it would
+// take out, and whether it would write the record anew. The same errors as
 // Build for what Build refuses; CaseMismatch also for any registered file or build source stored under another
 // spelling, every one of them named in its detail.
 [[nodiscard]] Result<CheckReport> Check(const BuildRequest& request);
