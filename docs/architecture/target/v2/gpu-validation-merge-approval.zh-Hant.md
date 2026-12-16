@@ -66,4 +66,4 @@
 - **陽性對照 C1**（run 49787519127，暫時 commit `1b8dbab58`，`24e804f36` revert）：判定 `verdict: FAIL: 245 D3D12 ERROR lines`；8 個新開的 device `debug layer on` 0→1、各自輸出有 `#821`（第 2 節）。
 - **revert 後的 L1**（run 49799900716，`b1ee64b51`）：Windows、Linux success（Windows 判定 PASS、`debug layer on 31`）；macOS 沒分到 runner 被取消，只重跑那個 job，success（CI gate success）。之後的 commit 只改 docs。
 - **Linux 完整重跑**（`docker --context gyo-linux`，`container_run.py`，head `149a6cf2f`，改動檔案上的 147 條；seed 4 CPU／8 GiB，兩段各 2 CPU／4 GiB，照主會話排的順序開）：**VALID**，Linux 上 144 條：killed 143、survived 0、wrong_failure 0、stale 1（`gp-world-no-forget`，已登記）。另 3 條不在 Linux 跑：`sdlg-ml-not-wired`（darwin）在本機範圍 A 已 killed；`d3d12-point-fallback-unfilled`、`-first-face`（win32）這批沒有 Windows 本機可跑，它們的 find 在 `GPUDevice.cpp` 的點光源陰影 fallback，和這批的改動無關。`149a6cf2f` 之後只改了文件。證據：`linux-full/summary.{json,txt}`；容器與 volume 已清除。
-- **merge-tree**：和 `origin/gyo2`（`6ab98fd07`）乾淨。
+- **merge-tree**：和 `origin/gyo2`（`195ee2f9a`）乾淨。
