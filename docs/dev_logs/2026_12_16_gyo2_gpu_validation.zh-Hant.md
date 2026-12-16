@@ -71,7 +71,7 @@ macOS、Linux 成功；Windows 的「Run Windows GPU tests on WARP with the debu
 - S2（`SDLGPUStatus::Validation()` 存的是 `Configure` 傳的值，`[gp-frames-validation]` 抓不到「算好了卻沒傳給 `Create`」）：照建議 B 改。`GPUDevice` 存下建立時的值（`GPUDevice::Validation()`），`Configure` 和 `DriverName()` 一樣從 device 讀。新突變 `gv-create-without-option`、`gv-device-validation-unset`。仍然是「要求了」，不是「生效了」：SDL 不回報驗證層裝了沒有。
 - S3（`budget` 的數字隨環境變數變，判定第 5 條沒有豁免）：不改。這是核准時的決定 2（`budget` 跟著環境變數；不在判定裡開豁免，否則等於放寬）。CI 印的 `[gp-budget]` 是開著驗證層的時間，宣告第 2.6 節已寫明。
 - S4（`validation_on`／`_off` 靠 CTest 設變數、`--no-skip` 一起跑會互斥）：不改。照 `sdl.unattended_assertion` 的先例；`--no-skip` 全跑本來就會碰到既有的 death test，不是這批新開的一類問題。
-- N1（`ValidationWith` 掛在 `GPUDevice`）：不改，理由同設計審查的 nit。
+- N1（`ValidationWith` 掛在 `GPUDevice`）：不改（設計審查的 nit 同一件）。Plugin 只經 `GPUDevice` 碰 SDL 的 adapter；改成 free function 等於多開一個 adapter 的出口，行為不變。
 - N2（空字串在 wgpu 是開，這裡是關；測試名寫「as Bevy applies WGPU_VALIDATION」）：行為照核准（空字串當沒設），出處改正為 SDL 的 `SDL_GetStringBoolean`（`SDL_hints.c:300-304`）；宣告 2.3、`sdl.zh-Hant.md`、`Validation.hpp` 的註解與測試名一起改。debug 建置預設開：不改（使用者定「預設關」，宣告 2.2）。
 - N3（判定的 render 行重複、用計數而非逐個 device 配對）：不改。重複的那行是 #457 起的資訊行；同一 device 印兩次 `Validation layers enabled` 的情況沒有觀測過，記為後續候選，不在這批。
 
@@ -114,3 +114,9 @@ macOS、Linux 成功；Windows 的「Run Windows GPU tests on WARP with the debu
 ## revert 後的 L1（run 49799900716，head `b1ee64b51`）
 
 Windows、Linux 成功；Windows 判定 `verdict: PASS`，`debug layer on 31`，D3D12 ERROR 0。macOS 的 job 沒分到 runner（GitHub：「The job was not acquired by Runner of type hosted even after multiple attempts」，macOS arm64 容量不足），一步都沒跑就被取消；只重跑失敗的 job。
+
+macOS 重跑 success，這個 run 三平台與 CI gate 都 success。
+
+## Linux 完整重跑（排隊中）
+
+`container_run.py plan --scope changed-files`（head `c0b9dd111`）選出 147 條（render 49、sdl 13 等 22 個目錄；另有 3 條不在 Linux 跑）。第一次開跑時沒有先確認主機上的 seed：#505 的 seed 正在跑，加上本卡的 4 CPU 合計 20，超過主機的 16，也違反「同時只有一個 seed」。照主會話要求立刻停掉並 `clean`。之後照主會話排的順序（#505 → #520 → 本卡）等通知再開。
