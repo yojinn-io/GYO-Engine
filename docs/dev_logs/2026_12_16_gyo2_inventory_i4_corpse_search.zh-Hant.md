@@ -122,3 +122,11 @@ Owner：「任務卡」翻找認屍體（GYO2 主會話開的卡）。分支 `cl
 before `acf9c795d`、after `d727d0f54`，三個 arena，一般輸出與 `--report`：**整場逐位元相同**（含 digest、協議 hash、登記）。keep 對 before 從第一次死亡那一步起不同，所以腳本確實留下屍體。
 
 和宣告預期不同：宣告預期 digest 從第一次留下屍體那一步起不同、`--report` 多 `PoseCorpses`。實際上權威 dataset 只收權威登記的 component 和寫它們的系統；`PoseCorpses` 放的 `Transform`、`Collider`、`Sensor`、`Interactable` 不在裡面（`PoseGroundItems` 也一樣），所以不進 digest、不在報告。宣告的前提錯了，結果比預期嚴格。這算停止條件第 3 條，原因已查清，記在核准頁。證據：主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-corpse-search/ab/`（`README.zh-Hant.md`）。
+
+### 完整突變重跑（範圍 A，Linux 主機）
+
+照主會話排的順序（兩個 seed 結束後第一個），`container_run.py`：`plan --scope changed-files`（`46168d84b..8e8e083d8`，288 條：object_fps_pvp 287、performance_overlay 1），`start --seed-jobs 4 --seed-cpus 4 --seed-memory 8 --segments 2 --segment-cpus 2 --segment-memory 4`。seed 建置約 37 分鐘，兩段約 3.5 小時。
+
+結果 **VALID：287 killed、0 survived、0 stale、1 `wrong_failure`**（`fc-pickup-info-without-action`）。這條是焦點卡的突變，#483 的完整重跑在 head 與 gyo2 基點都已是 `wrong_failure`（〈後續小事〉第 191 行，觸發是「下一個在 Linux 跑到焦點卡突變的批：保留完整輸出」）。這次照做：用本卡第 0 段的 volume 單獨重跑這一條（2 CPU、不開網路），Linux 上測試 SIGSEGV，doctest 只印 `test case CRASHED`，沒有 `[pvp-focus-card-no-lines]`。原因是突變刪掉 `if (!action)` 整段後解參考空的 `std::optional`；Mac 上讀到空字串而走到 CHECK，所以 Mac 算 killed。是突變寫法的問題，不是程式或測試的問題；改法寫在核准頁第 5 節，交主會話。
+
+跑完 `clean`：本次的容器與 volume 都是 0。證據：主 checkout `build/evidence/i4cs-full/`（`summary.txt`、`fc_pickup_linux_probe.log`、`clean.log`）。L1 三平台（`8e8e083d8`，run 49787034010）通過。
