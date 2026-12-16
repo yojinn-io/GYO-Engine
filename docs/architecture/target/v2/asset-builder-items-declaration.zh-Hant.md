@@ -6,7 +6,8 @@
 
 | 日期 | 狀態 |
 | --- | --- |
-| 2026-12-16 | 交主會話核對。#502（物品編輯器，gyo2 `5c8065478`）與 #515（AB-bake，`f65644b00`）已合併，前置到齊（主會話轉，HANDOFF `v8-arch-gyo2-1216-merge-503-502-515`）。**上段**：清單 `gyo.asset_build` 加 `{id}` 樣板、一份新的資料格式（產生紀錄，Q-IT-1 待使用者定）、刪除 catalog 項目。第 5.4 節（讀 `weapon` 用哪個 Engine 函式）主會話判 `ResolveReferencePath`。對照遊戲原始碼時發現 #502 的檢查表漏了兩條（第 5.3 節「補」：至少一筆、line id 長度）。動工等核准 |
+| 2026-12-16 | 交主會話核對（`eabb9d08a`）。#502（物品編輯器，gyo2 `5c8065478`）與 #515（AB-bake，`f65644b00`）已合併，前置到齊（主會話轉，HANDOFF `v8-arch-gyo2-1216-merge-503-502-515`）。**上段**：清單 `gyo.asset_build` 加 `{id}` 樣板、一份新的資料格式（產生紀錄，Q-IT-1 待使用者定）、刪除 catalog 項目。第 5.4 節（讀 `weapon` 用哪個 Engine 函式）主會話判 `ResolveReferencePath`。對照遊戲原始碼時發現 #502 的檢查表漏了兩條（第 5.3 節「補」：至少一筆、line id 長度）。動工等核准 |
+| 2026-12-16 | **Q-IT-1＝A＋動工前核准**（使用者「照建議，都核准」，主會話轉，HANDOFF `v8-arch-gyo2-1216-approve-521-522`）：AssetBuilder 另寫 `asset_build.outputs.json` 記上次產生的檔。範圍＝這份子宣告（`7f2dbcae7`；上段三項：清單加 `{id}` 樣板不升版、產生紀錄格式、刪 catalog 項目）；估 17.5～23 h，超過 30 h 停；Opus／high。S1 開始 |
 
 ## 1. 先用例子講
 
@@ -222,7 +223,7 @@ AssetBuilder 只在內容根裡運作（總宣告修訂 3：路徑只照 `Conten
 
 ## 7. 待使用者定
 
-### Q-IT-1　「上次產生了哪些檔」記在哪裡？
+### Q-IT-1　「上次產生了哪些檔」記在哪裡？——**已定：A**（使用者 12-16「照建議，都核准」，HANDOFF `v8-arch-gyo2-1216-approve-521-522`）
 
 | | **A（推薦）：AssetBuilder 寫的另一份檔** `asset_build.outputs.json` | B：寫回清單 `asset_build.json`（每個 build 加 `generated`） | C：不記，照 `{id}` 樣板去對 catalog |
 | --- | --- | --- | --- |
