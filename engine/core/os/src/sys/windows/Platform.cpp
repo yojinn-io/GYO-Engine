@@ -33,6 +33,7 @@ public:
     std::vector<std::string> FontDirectoryCandidates() const override { return {}; }
     bool CaseSensitivePaths() const noexcept override { return false; }
     int StoredName(const std::string&, std::string_view, std::string&) const override { return ENOSYS; }
+    int OpenPipe(int (&)[2]) const override { return ENOSYS; }
     Base::Result<std::string, OSError> NativeExecutablePath() const override {
         return Base::Err(OSError::Make(OSErrorCode::Unsupported, "not used on Windows"));
     }

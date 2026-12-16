@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace GYO::Engine::OS::Detail {
@@ -50,6 +51,8 @@ public:
         stored.assign(written);
         return 0;
     }
+
+    int OpenPipe(int (&ends)[2]) const override { return ::pipe2(ends, O_CLOEXEC) == 0 ? 0 : errno; }
 
     Base::Result<std::string, OSError> NativeExecutablePath() const override {
         std::vector<char> buffer(1024);
