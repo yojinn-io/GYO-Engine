@@ -13,7 +13,8 @@
 // How a replicated value goes on the wire (declaration D-5): each field written on its own, little-endian, so
 // padding never goes on the wire and both ends read the same bytes on every platform. There is no "copy the
 // object's bytes" codec: a type that is not a number or an enum gets the author's encode and decode, or the one the
-// net Module makes from its fields (FieldCodec.hpp; the only one a Diffable type has, net-sync-diff-eb declaration 3.1).
+// net Module makes from its fields (FieldCodec.hpp, which also has DefaultCodec; the only one a Diffable type has,
+// net-sync-diff-eb declaration 3.1).
 
 namespace GYO::Engine::Net {
 
@@ -114,6 +115,3 @@ struct Codec final {
 };
 
 } // namespace GYO::Engine::Net
-
-// DefaultCodec, and the codec made from a type's fields, need the types above.
-#include "engine/net/FieldCodec.hpp"

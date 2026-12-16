@@ -312,7 +312,7 @@ net.ReplicateDiff<HitLog>("HitLog");   // 兩端，不收 codec；單機 World�
 Net::ApplyDiff(players.GetMut<HitLog>(e), histories.GetMut<Net::DiffHistory<HitLog>>(e), diff);   // 寫入的入口
 ```
 
-- **codec**（E-b 3.1～3.3b）：`T` 與 `T::Diff` 一律用從欄位生成的 codec（第 8 節上面），`ReplicateDiff` 沒有收 codec 的參數，也沒有可特化的 trait 或 ADL 的自訂點，作者不能換（D-5 只在這條路徑上推翻）。所以 codec 一定無損，Client 的值不會因 codec 捨入。要降精度就把欄位寫成 `Net::Fixed<I, Scale>`（伺服器的值本身就是那個精度，各端存同一個整數；`Scale` 進簽名）。`T::kNetVersion`（可選，預設 1）給簽名看不出的語意變更用（操作的意義、enum 值的意義、單位）。
+- **codec**（E-b 3.1～3.3b）：`T` 與 `T::Diff` 一律用從欄位生成的 codec（第 8 節上面），`ReplicateDiff` 沒有收 codec 的參數，也沒有可特化的 trait 或 ADL 的自訂點，作者不能換（D-5 只在這條路徑上推翻）。所以 codec 一定無損，Client 的值不會因 codec 捨入。要降精度就把欄位寫成 `Net::Fixed<I, Scale>`（伺服器的值本身就是那個精度，各端存同一個整數；`Scale` 進簽名）。`T::kNetVersion`（可選，預設 1）給簽名看不出的語意變更用（操作的意義、enum 值的意義、單位、同型別欄位對調）；只看最外層的 `T`，巢狀型別與 `T::Diff` 上的 `kNetVersion` 不看（E-b 3.3），它們的語意變了也改 `T` 的。
 - **約定**（`Diff.hpp` 的註解，不加守衛）：`ApplyDiff` 只做結構性的修改、只讀 `T` 和操作；不做浮點運算；不依賴實作定義的順序（走訪無序容器、相等鍵的不穩定排序）。違反時 Client 無聲地和伺服器不同，直到下一次整份。
 - **作者介面**（`Diff.hpp`）：概念 `Diffable<T>`（`T`、`T::Diff` 都是 `FieldEncodable`，`T` 可複製）；`DiffHistory<T>`（伺服器掛在實體上，`kInSummary = false`，不回滾、不進 digest）；入口 `Net::ApplyDiff`：歷史是空的（單機、Client、還沒補上）就只呼叫 `T::ApplyDiff`；否則先比格子的寫入序號（`Mut<T>::LastWrite()`，Kernel W-11：每一次取得可寫存取都拿新號）和歷史記的（`DiffHistory<T>::lastWrite`），不同就是之前有直接寫，清歷史、索引 +2、這一筆不記；相同且套上了，索引 +1、記這一筆。先比序號再看結果：回 false 時也比。
 - **直接寫**：不經入口直接寫是正規的路徑，值照樣對：送出前的驗證（`ReplicateOut` 取快照之後）比格子的寫入序號（`ExclusiveWorld::LastWrite<T>`），不同就清歷史、索引 +1，下一次送整份（計數「直接寫之後」）。序號每次寫都換，所以同一次 System 呼叫裡入口之後的直接寫、同一個同步點拿掉又加回（新格拿新號）都看得到（DI-6；RC-NT15 已修正）。**入口之後經非 const 的 `Mut` 讀（`->`、`*`）也算寫**，會送一次整份；入口之後要讀用 `Mut::Read()`。

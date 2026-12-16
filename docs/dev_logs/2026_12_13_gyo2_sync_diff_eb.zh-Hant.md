@@ -145,3 +145,33 @@ Opus 5.5／high。22:05 起。
 - 突變 `pvp-hitlog-unknown-op`（遊戲目錄）：switch 之後的 `return false;` 改成 `return true;`。結果見下。
   - **killed**（證據 `eb3/pvp_hitlog_unknown_op.txt`）。
 - T20 加了 `Malformed` 的斷言，照 memory「突變重跑範圍」重跑它殺的 5 條 `sd-`：**5/5 killed**（`eb3/sd_t20_rerun.txt`）。
+
+## EB4 文件與審查
+
+### 文件（`ea6310d02`）
+
+- `net.zh-Hant.md`：第 8 節加「從欄位生成的 codec」；〈元件內差分〉照 E-b 改（`ReplicateDiff` 不收 codec、`Fixed`、`kNetVersion`、`ApplyDiff` 的約定、Client 的基準是 `T`、hash 文字、DI-1、守衛）；RC-NT20、RC-NT21。
+- 母宣告：修訂 3，列出被 E-b 宣告取代的節，內文不改。研究頁與 12-12 的 dev_log 是當時的紀錄，不改。
+
+### 純淨 Code Review（Fable／high，`pure-code-reviewer`）
+
+- 只給範圍：`df8823d0a..ea6310d02` 的 9 個程式檔（net 的 5 個標頭與源碼、`PvpWorld.cpp`、3 個測試檔）；不給意圖、宣告、經緯。審查者沒有建置、沒有執行。
+- 結論：沒有找到執行期的錯；指摘集中在設計。逐條分類：
+
+| # | 指摘 | 處理 | 理由 |
+|---|---|---|---|
+| 1 | `ReplicateDiff` 的 codec 固定、型別集合封閉、沒有擴充點 | 不改 | 這就是使用者選的 A（E-b 3.1～3.3b：沒有 trait／ADL，保證無損）。審查者看不到意圖，所以列成「從程式看不出是不是刻意」 |
+| 2 | `Diffable` 要 `FieldEncodable`、可複製，但本地的 `DiffHistory`／`Net::ApplyDiff`／`RegisterDiffHistory` 用不到 | **不改，交主會話** | E-b 3.2 與 EB2 寫明 `Diffable` 要 `FieldEncodable`，改它是改已核准的公開介面。拆成兩個概念（`Diffable` 只要 `Diff`＋`ApplyDiff`，另立只掛在 `ReplicateDiff` 的概念）會讓單機 World 不必滿足 net 的要求 |
+| 3 | 五個 `if constexpr` 分派；`FieldTypesOf` 是第二份 32 階的拆解 | 不改，記為後續 | 集合封閉是決定；拿掉第二份拆解要靠 `is_copy_assignable` 排除 const／參考欄位，三平台（MSVC 只能靠 L1）要重驗，收益只有程式量 |
+| 4 | 有基底、C 陣列、bit-field 是硬錯誤而不是概念為 false | 不改 | E-b 3.2（修訂 1 S2）明定接受硬錯誤，保證不會無聲漏欄位 |
+| 5 | Client 是 T→bytes→T 來回；`std::any`＋三個 `std::function` | 不改，記為後續 | E-b 3.4 沿用 E-a；下游（`apply`／`toInbox`／`Wait`）吃 bytes，改它超出本份範圍。結構路徑的 `SetDiff` 失敗只 `AskWhole`、由寫 World 時的第二次解碼計 `Malformed`，現況一致 |
+| 6 | 基準就地套用，失敗時靠下一行 `AskWhole` 才不留半套的值 | **改** | 改成「複製→套用→全部成功才寫回」，和 K3 重建的路徑同形。後面本來就要把整個 `T` 編碼一次，多一次複製不改變量級 |
+| 7 | `T::Diff` 與巢狀型別的 `kNetVersion` 不看；`version`／`hashText` 兩軌 | 文件補一句 | E-b 3.3 明定只看 `T::kNetVersion`；net 頁補「巢狀與 `T::Diff` 的不看，它們的語意變了也改 `T` 的」 |
+| 8 | `DefaultCodec` 的數值分支收 `long`／`wchar_t`／`char`／unscoped enum，寬度隨平台；沒有 codec 時是執行期 assert | 不改，**記為後續** | 數值分支是本份之前就有的行為，E-b 6.1 定「數值與 enum 和現在同樣的 bytes」。寬度隨平台的型別兩端 hash 相同卻讀不對，是既有的協議缺口，另案 |
+| 9 | `Codec.hpp` 檔尾 include `FieldCodec.hpp`，兩檔循環 | **改** | 拿掉檔尾的 include。用 `DefaultCodec` 的地方（`Replication.hpp` 經 `Diff.hpp`、測試）本來就 include 了 `FieldCodec.hpp` |
+| 10 | 「bytes 壞了」和「`ApplyDiff` 拒絕」都計 `Malformed` | 不改，記為後續 | 要加 `ReplicaDrop` 的值（公開的統計面），另案 |
+| 11 | `Fixed` 放在 net 的標頭 | 不改 | E-b 3.3a 定為 `Net::Fixed` |
+| 12 | vector 解碼沒有作者可設的上限 | 不改 | 現有的界限（剩餘 bytes／`MinSize`）擋住無界配置；作者可設上限另案 |
+| 13 | 命名（`SetDiff`／`KeepDiff` 設的是基準、`FieldCount` 的哨兵值、`kMaxFields` 公開） | 不改 | `SetDiff`／`KeepDiff` 來自 E-a，改名另案 |
+| 14 | 遊戲其他元件仍是手寫 codec | 不改 | 作者的選擇（D-5 不動 `Replicate`） |
+| 15 | 測試的全域旗標手動還原；`Gauges` 重抄 `Trails`；測試讀 `diffBases` 內部 | 旗標**改**成 scope guard；其他不改 | 抄寫只在測試台；讀 `diffBases` 是 DI-1 要比基準 |

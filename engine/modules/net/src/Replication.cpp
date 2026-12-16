@@ -1465,13 +1465,16 @@ bool ResolveDiff(const ComponentEntry& entry, NetReplicaState& state, const Kern
         return false;
     }
     const std::uint32_t skip = base->second.index - from;
-    // In place on the client's T: no operation goes through T's codec, so the value never drifts from the server's
-    // by the codec (only the World's copy is written from T's codec bytes).
-    if (!entry.diff->applyOperations(base->second.value, operations, read.count, skip)) {
+    // On a copy of the client's T, kept only when every operation applied: a refused one leaves the base as it was.
+    // No operation goes through T's codec, so the value never drifts from the server's by the codec (only the
+    // World's copy is written from T's codec bytes).
+    std::any value = base->second.value;
+    if (!entry.diff->applyOperations(value, operations, read.count, skip)) {
         Drop(state, ReplicaDrop::Malformed);
         AskWhole(state, key);
         return false;
     }
+    base->second.value = std::move(value);
     base->second.index = to;
     KeepDiff(state, key, base->second, tick, rolling);
     entry.diff->encode(base->second.value, out);

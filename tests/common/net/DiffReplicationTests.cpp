@@ -674,13 +674,15 @@ struct Trails {
         }
     }
     void ClientFrame() {
-        AtClient() = true;
-        for (auto& product : clientProducts) {
-            const bool ran = static_cast<bool>(product->RunFrame());
-            if (!ran) AtClient() = false;
-            REQUIRE(ran);
+        {
+            struct AtClientScope {
+                AtClientScope() { AtClient() = true; }
+                ~AtClientScope() { AtClient() = false; }
+                AtClientScope(const AtClientScope&) = delete;
+                AtClientScope& operator=(const AtClientScope&) = delete;
+            } scope;
+            for (auto& product : clientProducts) REQUIRE(static_cast<bool>(product->RunFrame()));
         }
-        AtClient() = false;
         for (auto& pair : links) pair.first.Advance();
         *clock += Ms(16);
         Check();
