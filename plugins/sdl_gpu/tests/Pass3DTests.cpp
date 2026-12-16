@@ -527,6 +527,10 @@ TEST_CASE("sdl_gpu pass3d: GPUSubmit draws 3D frames on the window; a new World 
     GYO::Plugins::SDLWindow::SDLWindowOptions windowOptions;
     windowOptions.installRunner = false;
     d.options.Set(windowOptions);
+    // With the GPU API's validation, as every other sdl_gpu test's device (gpu-validation declaration, section 2.6).
+    G::SDLGPUOptions gpuOptions;
+    gpuOptions.validation = true;
+    d.options.Set(gpuOptions);
     O::WorldDescription w;
     w.name = "Main";
     w.build = [](O::WorldSetup& setup) {
