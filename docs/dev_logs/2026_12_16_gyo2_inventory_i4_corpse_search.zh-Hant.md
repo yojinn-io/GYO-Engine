@@ -37,3 +37,22 @@ Owner：「任務卡」翻找認屍體（GYO2 主會話開的卡）。分支 `cl
    - `CorpseTests.cpp`：新增 1 案「死亡留下的屍體搜得到」（#503 改好的 `CorpseMatch`，不補 component）。
    - 寫測試時踩到的（測試的錯，不是實作的錯）：第一次把空屍體與 Local World 的屍體擺太遠。視線打到盒子頂的距離約 1.58 m，超過交互距離 1.5 m，E 碰不到；改成和第一案一樣的幾何（屍體在腳前 1 m，打到點約 1.39 m）。
 6. **驗證**：全建置通過；`ctest -R object_fps_pvp -L "cpu|shader"` 11/11 通過（`world`、`client.1`～`client.4`、`core_script`、`logic` 等）。證據：`b1-build.log`、`b1-ctest.log`。核心 PvP 的比對（宣告第 6 節）與突變在 B3。
+
+## B2：Client 的提示與可見性
+
+1. **`prompt.searching`**：`UiLine::Searching`（`Search` 之後）、`UiLines.cpp` 的表 `{"prompt.searching", {}, 0}`、`ui/lines.json`「調べている」。
+2. **`CorpseSnapshot.searching`**：自己的玩家正在搜這具屍體（`WhatEDoes(nullptr, searching, id) == Nothing`，和伺服器同一個判斷）。
+3. **新檔 `src/client/CorpseView.{hpp,cpp}`**：
+   - `CorpsesOf`：從 `ClientWorld.cpp` 搬來的屍體 snapshot，加上 `searching`。
+   - `ApplyCorpses`：從 `ClientWorld.cpp` 搬來的放屍體，加上 `ShownCorpse{searching}`；兩個 component 都只在變了才寫。
+   - `PromptCorpses`（畫面 World，Main/Update，排在 `PromptPickups` 之後，`ShowFocusCard` 的 after 清單加上它）：焦點是屍體時，沒在搜寫 `prompt.search`，在搜寫 `prompt.searching`，資訊行留空。
+   - `GroundView.cpp` 的 `OwnHolder` 改名 `OwnPlayerOf`、公開，`CorpsesOf` 共用。
+4. **測試**：
+   - `FocusCardTests.cpp`（`UiLines`）：`prompt.searching` 讀得到「調べている」；寫了 `{key}` 的被拒。
+   - `ClientTests.cpp`：焦點是屍體時「[E] 調べる」，按 E 後「調べている」，兩者都沒有資訊行；拿掉 `prompt.searching` 這一行時動作行是空的，焦點仍是屍體。
+   - `SearchTests.cpp`（Match＋兩個 Client）：A 搜屍體，翻出的件只到 A 的 Client；**第 172 行的缺口**：A 把自己格上的釘子放到屍體上，A 的 Client 收到、B 的 Client 不再有（放之前 B 看得到，所以是被藏起來）；A 把翻出的件拿到自己口袋，照 I4-move 的可見性。
+5. **和宣告不同**：宣告第 7.1 節寫「A 把翻出的件拿到自己身上後，照 I4-move 的可見性只到 A」。讀 `ShowPlayers`（`PvpWorld.cpp:1574-1580`）後，I4-move 的實際規則是：直接放在玩家格上的件所有連線都看得到（例如手上的槍），只有 `Stack`（數量）是私有的；藏起來的只有容器裡的件，以及地上或屍體樹上的件。第一次照宣告寫「B 收不到」，測試失敗。改成守實際規則：B 的 Client 有這件、holder 是 A，但沒有 `Stack`。實作不改，合併前核准頁列出。
+6. **B1 測試的兩處補強**（寫 B3 突變時發現，放在本批一起提交）：
+   - **隔著屍體開槍打得到**（宣告第 7.1 節，B1 只測了走過去）：`CorpseTests.cpp` 新增一案。屍體放在架子高度（`at.y = 1.25`），橫躺在 A 打 B 胸口的射線上；先確認射線真的穿過盒子（不然測試會假性通過），再確認 B 一槍死亡。`JudgeShots` 用的是 `Walls`（不含 `Sensor`）。
+   - **`pvp-i4cs-corpse-picked` 的抓法**：宣告寫的突變是「搜中按 E 對屍體走撿起」。屍體沒有 `Item`，撿起的路徑會對空指標取值，突變直接崩潰；崩潰不算預期失敗。現在的形狀下唯一看得到的錯誤行為是「搜中按 E 讓屍體重新開始搜」（計時從頭開始），所以突變改成這個。第一案加上「第一件還在計時的時候再按 E，`next` 不變」，原本在全部翻完之後才再按 E，重新開始的結果和原本一樣，抓不到。
+7. **驗證**：全建置通過；`ctest -R object_fps_pvp -L "cpu|shader"` 11/11 通過（`b2-build.log`、`b2-ctest.log`，跑在第 6 點的補強之前）。補強之後只重跑了相關段：`world: search*` 16/16、`world: corpses*` 10/10。

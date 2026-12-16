@@ -467,6 +467,13 @@ TEST_CASE("world: search: E at a corpse starts a search; its items are revealed 
     match.UseCorpse(player, corpse);
     REQUIRE_MESSAGE(match.SearchOf(player).holder == corpse, "[pvp-i4cs-corpse-not-searchable] E at a corpse searches it");
     CHECK(match.RevealedTo(player).items.empty());
+    // E again while its first item is timed: nothing -- the search goes on as it was timed (not begun again).
+    const std::uint64_t timed = match.SearchOf(player).next;
+    REQUIRE(timed != 0U);
+    match.UseCorpse(player, corpse);
+    CHECK_MESSAGE((match.SearchOf(player).holder == corpse && match.SearchOf(player).next == timed),
+                  "[pvp-i4cs-corpse-picked] E at the corpse searched: its timing goes on: " << match.SearchOf(player).next << " vs " << timed);
+    CHECK(match.RevealedTo(player).items.empty());
     std::vector<K::EntityId> order;
     for (int i = 0; i < 4; ++i) {
         match.UntilRevealed(player);
@@ -588,6 +595,83 @@ TEST_CASE("world: search: a corpse lies as a Sensor box a player reaches with th
     match.Steer(walker, forward);
     for (int i = 0; i < 240 && world.Get<PW::PlayerBody>(walker)->feet.z < 7.0F; ++i) match.Run(1);
     CHECK_MESSAGE(world.Get<PW::PlayerBody>(walker)->feet.z >= 7.0F, "[pvp-i4cs-not-sensor] the body walks across the corpse");
+}
+
+// A Match and two Clients (declaration 7.1, the visibility section): what a corpse's search reveals reaches only the
+// searcher's Client; what the searcher puts on the corpse (batch plan line 172) reaches its Client, not another's; what
+// it takes from the corpse into its own slot is as a player's (I4-move's visibility: every Client has it, its count only
+// the holder's).
+TEST_CASE("world: search: a Match and two Clients: a corpse's revealed items, and what the searcher puts on it, reach only the searcher's Client") {
+    std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried{{1, {Entry("nail_ammo", "pocket_1", 0, 40)}}, {2, {}}};
+    Session session(2, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, carried, &WithItemDriver);
+    session.Frames(60);
+    K::World& match = session.Match();
+    const K::EntityId a = PlayerOf(match, 1);
+    const K::EntityId b = PlayerOf(match, 2);
+    REQUIRE((a != 0 && b != 0));
+    match.GetMut<PW::PlayerBody>(a)->feet = kFeet;
+    match.GetMut<PW::PlayerBody>(b)->feet = {5.3F, 0.0F, 4.2F};
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    K::EntityId mine = 0;
+    for (const K::EntityId id : *match.Get<PW::HeldItems>(a)) {
+        if (match.Get<PW::ItemIn>(id)->slot == kPocket1) mine = id;
+    }
+    REQUIRE(mine != 0);
+    const K::EntityId corpse = 6'600'001;
+    const K::EntityId first = 6'600'002;
+    const K::EntityId second = 6'600'003;
+    match.Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = kBefore, .yaw = 0.0F, .tick = TickOf(match)});
+    match.Insert(first, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    match.Insert(first, PW::ItemIn{corpse, kPocket1});
+    match.Insert(first, PW::Stack{25});
+    match.Insert(second, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    match.Insert(second, PW::ItemIn{corpse, kPocket1 + 1});
+    match.Insert(second, PW::Stack{35});
+    session.Frames(20);
+    K::World& seesA = session.Client(0);
+    K::World& seesB = session.Client(1);
+    REQUIRE(seesA.Get<PW::Corpse>(corpse) != nullptr);
+    CHECK_MESSAGE((seesA.Get<PW::Item>(first) == nullptr && seesB.Get<PW::Item>(first) == nullptr), "a corpse not searched: no one has its items");
+
+    // A searches it (E at the middle of its box) until the first item is revealed to it.
+    const GYO::Engine::Transform::Transform* pose = match.Get<GYO::Engine::Transform::Transform>(corpse);
+    REQUIRE(pose != nullptr);
+    const Math::Vec3 d = pose->translation - (kFeet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::atan2(d.x, d.z);
+    look.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    session.Frames(10, {look});
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    session.Frames(1, {press});
+    for (int i = 0; i < 200 && !match.Get<PW::Revealed>(a)->Has(corpse, first); ++i) session.Frames(1, {look});
+    REQUIRE_MESSAGE(match.Get<PW::Searching>(a)->holder == corpse, "a searches the corpse");
+    REQUIRE_MESSAGE(match.Get<PW::Revealed>(a)->Has(corpse, first), "a's search revealed the first item");
+    REQUIRE(!match.Get<PW::Revealed>(a)->Has(corpse, second));
+    session.Frames(10, {look});
+    REQUIRE(!match.Get<PW::Revealed>(a)->Has(corpse, second));
+    CHECK_MESSAGE((seesA.Get<PW::ItemIn>(first) != nullptr && seesA.Get<PW::ItemIn>(first)->holder == corpse), "the searcher's Client has the revealed item");
+    CHECK_MESSAGE(seesA.Get<PW::Item>(second) == nullptr, "not what is not revealed");
+    CHECK_MESSAGE(seesB.Get<PW::Item>(first) == nullptr, "another's Client has nothing of it");
+
+    // A puts its own nails on the corpse (the gap of batch plan line 172): its Client has them there, B's nothing of them
+    // (B's had them while A held them in its slot).
+    REQUIRE_MESSAGE(seesB.Get<PW::Item>(mine) != nullptr, "A's nails in its own slot: every Client has them");
+    match.ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{1, 0, 1, Move(mine, corpse, kPocket1 + 2)});
+    session.Frames(10, {look});
+    REQUIRE(match.Get<PW::ItemIn>(mine)->holder == corpse);
+    CHECK_MESSAGE((seesA.Get<PW::ItemIn>(mine) != nullptr && seesA.Get<PW::ItemIn>(mine)->holder == corpse),
+                  "what the searcher put on the corpse reaches its Client there");
+    CHECK_MESSAGE(seesB.Get<PW::Item>(mine) == nullptr, "another's Client has nothing of what was put there");
+
+    // A takes the revealed item into its own pocket: a player's slot (every Client has it, held by A; its count only A's).
+    match.ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{1, 0, 2, Move(first, a, kPocket1)});
+    session.Frames(10, {look});
+    REQUIRE(match.Get<PW::ItemIn>(first)->holder == a);
+    CHECK_MESSAGE((seesA.Get<PW::ItemIn>(first) != nullptr && seesA.Get<PW::ItemIn>(first)->holder == a), "what it took is held by it at its Client");
+    CHECK_MESSAGE((seesB.Get<PW::ItemIn>(first) != nullptr && seesB.Get<PW::ItemIn>(first)->holder == a), "another's Client has it held by A");
+    CHECK_MESSAGE((seesA.Get<PW::Stack>(first) != nullptr && seesB.Get<PW::Stack>(first) == nullptr), "its count only A's Client");
 }
 
 TEST_CASE("world: search: a Local World searches a corpse in the same way") {

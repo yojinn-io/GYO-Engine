@@ -9,6 +9,7 @@
 
 #include "object_fps_pvp/world/Search.hpp"
 
+#include "engine/physics_3d/Collider.hpp"
 #include "engine/transform/Transform.hpp"
 
 #include <algorithm>
@@ -139,6 +140,32 @@ TEST_CASE("world: corpses: the corpse a shot player leaves is searched: E at it,
     for (int i = 0; i < 200 && match.World().Get<PW::Revealed>(a)->items.empty(); ++i) match.Run(1);
     const PW::Revealed& revealed = *match.World().Get<PW::Revealed>(a);
     CHECK_MESSAGE((revealed.items.size() == 1U && revealed.Has(corpse, first->first)), "the item of b's first slot, first");
+}
+
+// inventory-i4-corpse-search declaration 7.1: a corpse's box does not stop a shot (a Sensor: the shots' walls leave it
+// out). The corpse lies on a ledge across the shot's line (its box checked to hold the line), and the player behind dies.
+TEST_CASE("world: corpses: a shot passes through a corpse's box: the player behind it is hit") {
+    CorpseMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);
+    const K::EntityId corpse = 7'400'001;
+    match.World().Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {5.0F, 1.25F, 5.5F}, .yaw = std::numbers::pi_v<float> / 2.0F, .tick = 0});
+    match.Run(1);
+    const GYO::Engine::Transform::Transform* pose = match.World().Get<GYO::Engine::Transform::Transform>(corpse);
+    const GYO::Engine::Physics3d::Collider* box = match.World().Get<GYO::Engine::Physics3d::Collider>(corpse);
+    REQUIRE((pose != nullptr && box != nullptr));
+    const auto* cuboid = std::get_if<GYO::Engine::Physics3d::Cuboid>(&box->shape);
+    REQUIRE(cuboid != nullptr);
+    // Lying across (a quarter turn): its long side along x. The shot's line (eye 1.6 m at z 3 to the chest, 1.2 m at z 8)
+    // at the box's middle is inside it.
+    const Math::Vec3 middle = pose->translation;
+    const float lineY = 1.6F - 0.4F * (middle.z - 3.0F) / 5.0F;
+    REQUIRE_MESSAGE(std::abs(lineY - middle.y) < cuboid->halfExtents.y, "the shot's line goes through the box: " << lineY << " vs " << middle.y);
+    REQUIRE(std::abs(5.0F - middle.x) < cuboid->halfExtents.z);
+    match.World().GetMut<PW::PlayerCombat>(b)->hp = 1'000;
+    match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
+    match.Run(1);
+    CHECK_MESSAGE(match.Combat(b).life == sim::LifeState::Dead, "[pvp-i4cs-not-sensor] the shot through the corpse hits the player behind");
 }
 
 // Two deaths in one step: one shot, one fallen (two players do not shoot each other dead in one step: JudgeShots takes

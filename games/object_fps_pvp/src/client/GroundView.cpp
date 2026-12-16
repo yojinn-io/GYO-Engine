@@ -22,10 +22,7 @@ namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-namespace {
-
-// The own player (0: none).
-K::EntityId OwnHolder(K::World& world) {
+K::EntityId OwnPlayerOf(K::World& world) {
     const auto* user = world.Resource<PW::LocalUser>();
     if (user == nullptr) return 0;
     for (const K::EntityId id : world.Keys<PW::Owner>()) {
@@ -33,6 +30,8 @@ K::EntityId OwnHolder(K::World& world) {
     }
     return 0;
 }
+
+namespace {
 
 // Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what the interaction key would do
 // (start a search of a holder searched, inventory-i4-search declaration 4.8; else pick it up, or it does not fit: a
@@ -63,7 +62,7 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
     if (rules == nullptr) return ground;
     // Whether it would fit: for the item the own player looks at only (the prompt's).
     const std::optional<K::EntityId> focus = FocusOf(world);
-    const K::EntityId own = OwnHolder(world);
+    const K::EntityId own = OwnPlayerOf(world);
     for (const K::EntityId id : world.Keys<PW::OnGround>()) {
         const PW::Item* item = world.Get<PW::Item>(id);
         if (item == nullptr || item->definition >= rules->items.size()) continue;

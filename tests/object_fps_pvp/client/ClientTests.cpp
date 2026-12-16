@@ -1735,6 +1735,52 @@ TEST_CASE("client: a pack on the ground is prompted to search; while searching i
     CHECK_MESSAGE(info() == std::vector<std::string>{"バックパック"}, "[pvp-i4s-prompt] its name");
 }
 
+// A corpse in focus (inventory-i4-corpse-search declaration 4.5): not searching it, the card says E searches it; searching
+// it, that it is being searched (the line has no key: E does nothing then); no info line. A lines file without the
+// searching line leaves the card's action empty while searching (focus-card declaration 3.3).
+TEST_CASE("client: a corpse is prompted to search; while searching it, that it is searched; its line left out, nothing") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(own);
+    const float facing = std::cos(body.yaw);
+    REQUIRE(std::abs(facing) > 0.99F);
+    // Nothing else in front: the items on the ground at x = 7 go.
+    std::vector<K::EntityId> lying;
+    for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+        if (std::abs(match.Get<PW::OnGround>(id)->position.x - 7.0F) < 1.5F) lying.push_back(id);
+    }
+    for (const K::EntityId id : lying) match.Despawn(id);
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
+    // A corpse 1 m ahead, lying as the own player faces (a Match-made entity: its id the Match's).
+    const K::EntityId corpse = 7'300'001;
+    match.Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = body.yaw, .tick = 0});
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse) != nullptr; }),
+                    "the Sim World has the corpse and its box");
+    // Down at the middle of its box (eye 1.6 m).
+    const GYO::Engine::Math::Vec3 middle = setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse)->translation;
+    const float ahead = std::abs(middle.z - match.Get<PW::PlayerBody>(own)->feet.z);
+    const float down = std::atan2(1.6F - middle.y, ahead);
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
+    setup.Frame();
+    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
+    const auto info = [&] { return setup.Client().Resource<PC::FocusCard>()->info; };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }), "[pvp-i4cs-prompt] not searching it: " << prompt());
+    CHECK_MESSAGE(info().empty(), "[pvp-i4cs-prompt] no info line");
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == corpse; }), "the Match: the own player searches it");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "調べている"; }), "[pvp-i4cs-searching-key] searching it: " << prompt());
+    CHECK_MESSAGE(info().empty(), "[pvp-i4cs-prompt] no info line");
+    // Without the searching line: nothing to say while searching it.
+    setup.Client().ResourceMut<PC::InterfaceLines>()->lines.texts[static_cast<std::size_t>(object_fps_pvp::present::UiLine::Searching)].reset();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pvp-i4cs-prompt] the line left out: " << prompt());
+    CHECK_MESSAGE(setup.Client().Resource<PC::FocusCard>()->target == std::optional<K::EntityId>{corpse}, "the corpse is still the focus");
+}
+
 // The drop key (inventory-i4-move declaration 4.7): G asks the Match to drop what is in the own player's hand; with
 // nothing in hand (the fists) it asks nothing. The Match's ledger keeps each request it was asked, by its number.
 TEST_CASE("client: G drops the item in hand at the Match; with the fists in hand it asks nothing") {
