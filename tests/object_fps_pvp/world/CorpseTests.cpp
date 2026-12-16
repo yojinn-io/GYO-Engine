@@ -7,6 +7,10 @@
 #include "CarriedTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/Search.hpp"
+
+#include "engine/transform/Transform.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -102,6 +106,39 @@ TEST_CASE("world: corpses: on the training ground a shot player leaves one corps
     match.Run(30);
     REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
     CHECK_MESSAGE(match.World().Keys<PW::Corpse>().size() == 1U, "[pvp-i4death-corpse-once] one corpse for one death");
+}
+
+// inventory-i4-corpse-search declaration 7.1: the corpse a death leaves (not one a test lays) is what a search finds.
+TEST_CASE("world: corpses: the corpse a shot player leaves is searched: E at it, its first slot's item revealed first") {
+    CorpseMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>, WithPack());
+    const std::map<K::EntityId, std::uint32_t> before = HeldBy(match.World(), b);
+    const auto first = std::min_element(before.begin(), before.end(), [](const auto& x, const auto& y) { return x.second < y.second; });
+    REQUIRE(first != before.end());
+    match.World().GetMut<PW::PlayerCombat>(b)->hp = 1'000;
+    match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
+    match.Run(1);
+    REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+    REQUIRE(match.World().Keys<PW::Corpse>().size() == 1U);
+    const K::EntityId corpse = match.World().Keys<PW::Corpse>().front();
+    match.Steer(a, Input(0.0F));
+    match.Run(3);
+    // Beside the corpse (b fell backwards, away from a), looking at the centre of its box.
+    match.World().GetMut<PW::PlayerBody>(a)->feet = {5.6F, 0.0F, 8.5F};
+    const GYO::Engine::Transform::Transform* pose = match.World().Get<GYO::Engine::Transform::Transform>(corpse);
+    REQUIRE_MESSAGE(pose != nullptr, "the corpse has its box");
+    const Math::Vec3 d = pose->translation - Math::Vec3{5.6F, 1.6F, 8.5F};
+    const float yaw = std::atan2(d.x, d.z);
+    const float pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    match.Steer(a, Pressing(PW::kPressInteract, yaw, pitch));
+    match.Run(1);
+    match.Steer(a, Input(yaw, pitch));
+    match.Run(1);
+    REQUIRE_MESSAGE(match.World().Get<PW::Searching>(a)->holder == corpse, "a searches the corpse b left");
+    for (int i = 0; i < 200 && match.World().Get<PW::Revealed>(a)->items.empty(); ++i) match.Run(1);
+    const PW::Revealed& revealed = *match.World().Get<PW::Revealed>(a);
+    CHECK_MESSAGE((revealed.items.size() == 1U && revealed.Has(corpse, first->first)), "the item of b's first slot, first");
 }
 
 // Two deaths in one step: one shot, one fallen (two players do not shoot each other dead in one step: JudgeShots takes

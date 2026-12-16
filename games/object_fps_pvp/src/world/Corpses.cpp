@@ -1,15 +1,24 @@
 #include "world/Corpses.hpp"
 
+#include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/sim/PlayerAnimation.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/Interaction.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/net/NetModule.hpp"
+#include "engine/math/linear/Quaternion.hpp"
 #include "engine/net/Replication.hpp"
+#include "engine/physics_3d/Collider.hpp"
 #include "engine/rollback/Registrations.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
+#include <algorithm>
+#include <limits>
+#include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -18,7 +27,9 @@ namespace object_fps_pvp::world {
 namespace A = GYO::Engine::Authority;
 namespace Base = GYO::Engine::Base;
 namespace N = GYO::Engine::Net;
+namespace P = GYO::Engine::Physics3d;
 namespace RB = GYO::Engine::Rollback;
+namespace T = GYO::Engine::Transform;
 namespace WT = GYO::Engine::WorldTime;
 
 void HashValue(K::Hasher& h, const Corpse& v) {
@@ -39,6 +50,42 @@ Base::Result<bool, K::KernelError> LeaveOnCorpse(const K::EntityId dead, const P
     if (!made) return Base::Err(std::move(made).error());
     for (const K::EntityId item : *list) commands.Insert(item, ItemIn{*made, items.Get<ItemIn>(item)->slot});
     return true;
+}
+
+CorpseShape CorpseShapeOf(const GameRules& rules) {
+    if (!rules.character) {
+        const float r = rules.body.radius;
+        return CorpseShape{Math::Vec3{0.0F, r, 0.0F}, Math::Vec3{r, r, 0.5F * rules.body.height}};
+    }
+    const character::CharacterRig& rig = *rules.character;
+    // Dead since 0, at the end of the longest clip: the death clip's last pose, whatever its length.
+    sim::AnimationInput input;
+    input.dead = true;
+    for (const auto& clip : rig.clips) input.seconds = std::max(input.seconds, static_cast<double>(clip.duration));
+    character::BodyPoser poser = character::MakeBodyPoser(rig);
+    character::Animation::LayerFades fades;
+    character::ResolveBody(rig, sim::Locomotion{}, input, fades, poser);
+    std::vector<Math::Matrix4> modelSpace;
+    character::PoseBody(rig, poser, modelSpace);
+    Math::Vec3 low{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+    Math::Vec3 high = low * -1.0F;
+    for (const character::HitShape& shape : character::PlaceHitShapes(rig, modelSpace, Math::Vec3{}, 0.0F)) {
+        for (const Math::Vec3& end : {shape.a, shape.b}) {
+            low = Math::Vec3{std::min(low.x, end.x - shape.radius), std::min(low.y, end.y - shape.radius), std::min(low.z, end.z - shape.radius)};
+            high = Math::Vec3{std::max(high.x, end.x + shape.radius), std::max(high.y, end.y + shape.radius), std::max(high.z, end.z + shape.radius)};
+        }
+    }
+    return CorpseShape{(low + high) * 0.5F, (high - low) * 0.5F};
+}
+
+P::Cuboid CorpseBox(const CorpseShape& shape) { return P::Cuboid{shape.half}; }
+
+T::Transform CorpsePose(const CorpseShape& shape, const Corpse& corpse) {
+    T::Transform pose;
+    // A turn about +Y by the yaw takes +Z to the facing (sim::ViewDirection), as an item's on the ground.
+    pose.rotation = Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, corpse.yaw);
+    pose.translation = corpse.at + Math::Rotate(pose.rotation, shape.centre);
+    return pose;
 }
 
 namespace {
@@ -79,6 +126,30 @@ K::SystemResult LeaveCorpses(K::Query<K::Read<PlayerCombat>, K::Read<PlayerBody>
     return {};
 }
 
+// The shape of the rules' corpses, made again when the character is another (its content read again).
+struct KeptCorpseShape final {
+    std::shared_ptr<const character::CharacterRig> rig;
+    std::optional<CorpseShape> shape;
+};
+
+// Both ends, FixedUpdate/First: a corpse, the first time a World has it, lies as a Sensor box a player reaches (CorpsePose,
+// CorpseBox; Interactable, the rules' interaction reach: no reach of its own) -- what a search's E and its reach look at
+// (inventory-i4-corpse-search declaration 4.3). A corpse is written once and never moves, so it is posed once.
+K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpses, K::Res<GameRules> rules,
+                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable>, K::Removes<>> commands,
+                            K::Local<KeptCorpseShape> kept) {
+    if (corpses.Count() == 0) return {};
+    if (!kept->shape || kept->rig != rules->character) *kept = KeptCorpseShape{rules->character, CorpseShapeOf(*rules)};
+    const CorpseShape& shape = *kept->shape;
+    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {
+        commands.Insert(id, CorpsePose(shape, corpse));
+        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});
+        commands.Insert(id, Sensor{});
+        commands.Insert(id, Interactable{});
+    });
+    return {};
+}
+
 } // namespace
 
 void RegisterCorpses(O::WorldSetup& setup) {
@@ -92,6 +163,7 @@ void RegisterCorpses(O::WorldSetup& setup) {
     leave.mounts.front().sets.push_back(ItemMoveSet{});
     RB::RollbackEntry(setup).SkipDuringResimulation(leave);
     r.AddSystem<&LeaveCorpses>(std::move(leave));
+    r.AddSystem<&PoseCorpses>(FixedSystem("PoseCorpses", std::string(O::DefaultSchedules::first)));
 }
 
 } // namespace object_fps_pvp::world

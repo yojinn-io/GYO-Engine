@@ -18,3 +18,22 @@ Owner：「任務卡」翻找認屍體（GYO2 主會話開的卡）。分支 `cl
 - merge `origin/gyo2`（`697ab943e`）→ `acf9c795d`，沒有衝突。
 - 基準（只有 merge，本卡的程式還沒放進來）：`cmake --preset test` 全建置通過；`ctest -L "cpu|shader" -j6` 334 個中 332 個通過。`gyo_os_tests`、`os.wake_fallback` 在 -j6 下 60 秒逾時，單獨重跑兩個都通過（0.84 s 起）；Intel Mac 本機負載，和本卡無關。證據：`build/evidence/v8-arch-gyo2-inventory-i4-corpse-search/b0-ctest.log`、`b0-ctest-os-rerun.log`。
 - 〈後續小事〉第 166 行：`pvp-character-not-shown` 的 `cases` 從 `client:*` 縮成 `client: it connects*`（殺它的 `ClientTests.cpp:561`，名字以這段開頭的只有這一案）。第一次寫成整個案名，doctest 的 `-tc` 把逗號當分隔，執行器回 `no_case`；改成不含逗號的前綴。基準上 killed，執行器全程 334.6 s（含突變前後兩次重建）。證據：`b0-mutation-character-not-shown.log`。
+
+## B1：世界（認屍體、屍體的格清單、碰撞盒、漏斗與翻找）
+
+1. **屍體的格清單與樹**：`CorpseSlots(rules, corpse)`（`character == 0` → `rules.slots`；其他值 `GYO_ASSERT`，M1 加角色表時改查表）與 `ItemTree::OfCorpse`（深度 0）放在 `world/ItemTree.hpp`，和 `OfPlayer`、`OfGround` 並排。
+2. **搜的對象**（`world/Search.hpp`）：
+   - `SearchHolders`：Kernel 的具名 struct（#506，`ParamFields`），把「地上的物品」與「屍體」兩個查詢包成一個參數。`MoveItems` 與 `SearchItems` 用它取代原本的地上查詢，`MoveItems` 仍是 16 個參數（宣告 Q1 A 是「等 Kernel 卡」，打包後就不必多一個參數）。
+   - `Searchable(rules, holders, id)`：屍體，或地上、定義有容器的物品。
+   - `SearchedTreeOf(…)`：屍體 → `OfCorpse`，地上的容器 → `OfGround`。`SearchItems` 的 `OrderOf` 與漏斗的 `SearchedTree` 共用。宣告第 4.1 節寫的是回 `{own, depth}` 的 `SearchedSlots`；兩個呼叫端都拿去建樹，所以直接回樹。
+   - `EStartsSearch` 換成 `WhatEDoes(lying, searching, target) → EUse{PickUp, Search, Nothing}`：`lying` 為空表示屍體。伺服器（`PickUp`）與 Client（`GroundItemsOf`）用同一個判斷；屍體正在搜時 → `Nothing`。
+3. **漏斗**：`PickUp` 先判 target 是地上的物品或屍體，兩者都不是就不做事；屍體照 `WhatEDoes` 開始搜或不做事，不走 `PlanPickup`。
+4. **`PoseCorpses`**（`Corpses.cpp`，兩端，FixedUpdate/First，`RegisterCorpses` 登記）：屍體第一次出現時放 `Transform`、`Collider{Cuboid}`、`Sensor`、`Interactable`，不放 `InteractionReach`。
+   - **盒子照死亡動畫最後的姿勢**：宣告第 4.3 節的第 1 步「讀死亡動畫最後一個姿勢」。用暫時的探測測試（不提交）印出 `Death01` 在 0.5／1／2／5／20 秒的命中形狀：2 秒起不再變；身體往後倒，頭在倒下方向約 1.2 m、腳尖在前約 0.27 m；包住全部命中形狀的盒子長約 1.76 m、寬約 0.8 m、高約 0.28 m，中心在倒下方向約 0.5 m。以 `at` 為中心會偏半公尺，所以不採退路。證據：`build/evidence/…/b1-death-pose-probe.txt`。
+   - **和宣告不同**：宣告寫「大小用身體資料（長＝身高、寬厚＝2×半徑），中心看動畫決定要不要偏」。實作改成大小與中心都取「死亡動畫最後姿勢的命中形狀的外框」（`CorpseShapeOf`），也就是子彈打得到、Client 畫出來的那個身體；偏移量不寫死在程式裡，換動畫時跟著變。沒有角色（`rules.character` 為空）時才用站立的身體放倒。形狀每個 World 算一次（`Local<KeptCorpseShape>`，角色換了重算）。合併前核准頁列出。
+5. **測試**：
+   - `ItemTestSupport.hpp`：`LookAt` 拆出 `LookAtPoint`，`Use` 拆出 `UseLooking`（`PlayedMatch` 已有 `Press(id, key, yaw)`，避開同名）。
+   - `SearchTests.cpp`：`SearchMatch::LayCorpse`、`UseCorpse`；新增 5 案（開始搜與格序、E 再按不做事、空屍體；打斷（離開距離、開始搜別的、死亡）；翻出的搬、拆、丟，沒翻出的 `NotRevealed`，放進屍體的看得到，樹深到 8 層；`Sensor`、`Interactable`、沒有自己的距離、走得過去；Local World）。
+   - `CorpseTests.cpp`：新增 1 案「死亡留下的屍體搜得到」（#503 改好的 `CorpseMatch`，不補 component）。
+   - 寫測試時踩到的（測試的錯，不是實作的錯）：第一次把空屍體與 Local World 的屍體擺太遠。視線打到盒子頂的距離約 1.58 m，超過交互距離 1.5 m，E 碰不到；改成和第一案一樣的幾何（屍體在腳前 1 m，打到點約 1.39 m）。
+6. **驗證**：全建置通過；`ctest -R object_fps_pvp -L "cpu|shader"` 11/11 通過（`world`、`client.1`～`client.4`、`core_script`、`logic` 等）。證據：`b1-build.log`、`b1-ctest.log`。核心 PvP 的比對（宣告第 6 節）與突變在 B3。

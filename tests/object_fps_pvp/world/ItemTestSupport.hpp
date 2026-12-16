@@ -89,7 +89,11 @@ struct ItemMatch : PlayedMatch {
     PW::PlayerInput LookAt(const K::EntityId player, const K::EntityId item) {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         const PW::OnGround& lying = *World().Get<PW::OnGround>(item);
-        const Math::Vec3 centre = lying.position + Math::Vec3{0.0F, 0.5F * rules.items[World().Get<PW::Item>(item)->definition].ground.size.y, 0.0F};
+        return LookAtPoint(player, lying.position + Math::Vec3{0.0F, 0.5F * rules.items[World().Get<PW::Item>(item)->definition].ground.size.y, 0.0F});
+    }
+    // The input that looks from the player's eye at a point.
+    PW::PlayerInput LookAtPoint(const K::EntityId player, const Math::Vec3 centre) {
+        const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         const PW::PlayerBody& body = *World().Get<PW::PlayerBody>(player);
         const Math::Vec3 d = centre - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
         PW::PlayerInput look;
@@ -99,8 +103,9 @@ struct ItemMatch : PlayedMatch {
         return look;
     }
     // E at an item on the ground for one step, then looking at it with E let go (the commands applied).
-    void Use(const K::EntityId player, const K::EntityId item) {
-        const PW::PlayerInput look = LookAt(player, item);
+    void Use(const K::EntityId player, const K::EntityId item) { UseLooking(player, LookAt(player, item)); }
+    // E for one step looking that way, then with E let go (the commands applied).
+    void UseLooking(const K::EntityId player, const PW::PlayerInput& look) {
         PW::PlayerInput press = look;
         press.Press(PW::kPressInteract, true);
         Steer(player, press);

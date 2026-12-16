@@ -76,7 +76,7 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.name = definition.name.text;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
         if (focus == id && own != 0) {
-            shown.search = PW::EStartsSearch(definition, world.Get<PW::Searching>(own), id);
+            shown.search = PW::WhatEDoes(&definition, world.Get<PW::Searching>(own), id) == PW::EUse::Search;
             // The item's own tree as far as the Client sees it (what a search revealed to the own player; nothing else of a
             // container's contents is sent).
             const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);

@@ -87,7 +87,7 @@ struct MoveStep final {
     PickupInQuery& items;
     K::Query<K::Write<Stack>>& stacks;
     K::Query<K::Write<WeaponTiming>>& timings;
-    K::Query<K::Read<Item>, K::Read<OnGround>>& ground;
+    SearchHolders& holders;
     MovePlayers& players;
     K::Spawn<K::Bundle<Item, ItemIn>>& spawn;
     K::Despawn& despawn;
@@ -103,11 +103,10 @@ struct MoveStep final {
 // no longer searched (picked up, in this step too).
 ItemTree* SearchedTree(MoveStep& step, const K::EntityId actor) {
     const K::EntityId holder = step.players.Get<Searching>(actor)->holder;
-    if (holder == 0 || step.changes.taken.contains(holder) || !Searchable(step.rules, step.ground, holder)) return nullptr;
+    if (holder == 0 || step.changes.taken.contains(holder) || !Searchable(step.rules, step.holders, holder)) return nullptr;
     auto found = step.searched.find(holder);
     if (found == step.searched.end()) {
-        const std::uint32_t definition = step.ground.Get<Item>(holder)->definition;
-        found = step.searched.emplace(holder, ItemTree::OfGround(step.rules, step.held, step.items, step.stacks, holder, definition)).first;
+        found = step.searched.emplace(holder, SearchedTreeOf(step.rules, step.holders, step.held, step.items, step.stacks, holder)).first;
     }
     return &found->second;
 }
@@ -128,7 +127,7 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     const MoveDecision decision = PlanMove(step.rules, MoveReach{own, reach}, op);
     if (std::holds_alternative<NotHeld>(decision)) {
         // Held by another, on the ground or made in this step by another: out of reach; removed or never there: gone.
-        const bool there = (step.items.Contains(op.item) || step.ground.Contains(op.item) || step.changes.made.contains(op.item)) &&
+        const bool there = (step.items.Contains(op.item) || step.holders.ground.Contains(op.item) || step.changes.made.contains(op.item)) &&
                            !step.changes.removed.contains(op.item);
         return MoveOutcome{there ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};
     }
@@ -201,19 +200,28 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
 }
 
 // E at an item on the ground (inventory-i2 declaration 4.5, this declaration 4.3.3): PlanPickup into the actor's tree.
-// E at a container on the ground the actor is not searching begins its search (EStartsSearch; SearchItems goes on with
-// it); the container it searches is picked up whole with what is inside it as the step has left it
-// (inventory-i4-search declaration 4.1, 4.5, the user's Q1 C).
+// E at a holder the actor is not searching -- a container on the ground, a corpse -- begins its search (WhatEDoes;
+// SearchItems goes on with it); the container it searches is picked up whole with what is inside it as the step has
+// left it (inventory-i4-search declaration 4.1, 4.5, the user's Q1 C); E at the corpse it searches does nothing
+// (inventory-i4-corpse-search declaration 4.1).
 void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
-    K::Query<K::Read<Item>, K::Read<OnGround>>& ground = step.ground;
+    K::Query<K::Read<Item>, K::Read<OnGround>>& ground = step.holders.ground;
     const K::EntityId target = used.target;
-    if (!ground.Contains(target) || step.changes.taken.contains(target)) return;
-    const Item item = *ground.Get<Item>(target);
-    if (EStartsSearch(step.rules.items[item.definition], step.players.Get<Searching>(used.actor), target)) {
+    if (step.changes.taken.contains(target)) return;
+    // On the ground (lying) or a corpse (none); neither: nothing E reaches.
+    const Item* lying = ground.Get<Item>(target);
+    if (lying == nullptr && !step.holders.corpses.Contains(target)) return;
+    switch (WhatEDoes(lying != nullptr ? &step.rules.items[lying->definition] : nullptr, step.players.Get<Searching>(used.actor), target)) {
+    case EUse::Search:
         // Its search begins (another it was searching stops); SearchItems times the first item.
         if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};
         return;
+    case EUse::Nothing:
+        return;
+    case EUse::PickUp:
+        break;
     }
+    const Item item = *lying;
     const auto searchedTree = step.searched.find(target);
     std::optional<std::uint32_t> count;
     if (const auto found = step.changes.counts.find(target); found != step.changes.counts.end()) {
@@ -268,7 +276,7 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
 // user with no player is answered NoPlayer, not kept (the same number is carried out once it has one). Each request is
 // answered (its result goes into the ledger's outbox: SendItemResults sends it to its peer); E is not (the Client's prompt said
 // whether it fits).
-K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::Read<Item>, K::Read<OnGround>> ground,
+K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, SearchHolders holders,
                           PickupHeldQuery held, PickupInQuery items, K::Query<K::Write<Stack>> stacks, K::Query<K::Write<WeaponTiming>> timings,
                           MovePlayers players, Walls walls, K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick,
                           K::ResMut<ItemRequestLedger> ledger, K::Spawn<K::Bundle<Item, ItemIn>> spawn, K::Despawn despawn, MoveCommands commands,
@@ -289,7 +297,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, K::Query<K::R
         }
     }
     if (work.empty()) return {};
-    MoveStep step{*rules, held, items, stacks, timings, ground, players, spawn, despawn, commands, weapons, {}, {}};
+    MoveStep step{*rules, held, items, stacks, timings, holders, players, spawn, despawn, commands, weapons, {}, {}};
     const bool playing = info->phase == MatchPhase::Playing && tick->value >= info->startTick;
     for (const auto& [actor, todo] : work) {
         ItemTree tree = ItemTree::OfPlayer(*rules, held, items, stacks, actor);

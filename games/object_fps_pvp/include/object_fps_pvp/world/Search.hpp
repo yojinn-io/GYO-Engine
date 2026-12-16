@@ -1,14 +1,14 @@
 #pragma once
 
 // A player searching a holder that is no player (inventory-i4-search declaration section 4): a container lying on the
-// ground. E at it (Interacted) starts the search; the holder's items are revealed to that player one by one, by the
+// ground, or a corpse (inventory-i4-corpse-search declaration 4.1). E at it (Interacted) starts the search; the holder's items are revealed to that player one by one, by the
 // search rules (GameRules' tables.search: how long each takes, in which order); only what is revealed to a player is
 // sent to its connection (ShowPlayers), and only that can it take (MoveItems). The state is the searcher's own:
 // Searching (what it searches, when the next item is revealed) and Revealed (what has been revealed to it, under which
 // holder). The authority alone decides them; the Match sends them to the player's own connection only.
 //
 //   FixedUpdate/PostUpdate MoveItems  the authority (GroundItems): E at a holder searchable begins its search (another
-//                                     stops); a holder searched that is picked up stops every search of it and is
+//                                     stops; E at the corpse it searches does nothing); a holder searched that is picked up stops every search of it and is
 //                                     forgotten by every player (dropped again, it is searched anew)
 //   FixedUpdate/Last SearchItems      the authority, after the sync point that ends PostUpdate (where MoveItems left the
 //                                     items): a search stops (the searcher dead, the holder gone or no longer
@@ -65,18 +65,48 @@ struct Revealed final {
 };
 void HashValue(K::Hasher& h, const Revealed& v);
 
-// Whether an entity is a holder a player can search: an item lying on the ground whose definition is a container.
-using SearchGroundQuery = K::Query<K::Read<Item>, K::Read<OnGround>>;
-[[nodiscard]] inline bool Searchable(const GameRules& rules, const SearchGroundQuery& ground, const K::EntityId id) {
-    const Item* item = ground.Get<Item>(id);
+// The holders a System reads a search's through, as one parameter (a named struct; target/kernel DI-KS 1): the items
+// lying on the ground and the corpses.
+struct SearchHolders final {
+    using ParamFields = K::TypeList<K::Query<K::Read<Item>, K::Read<OnGround>>, K::Query<K::Read<Corpse>>>;
+    K::Query<K::Read<Item>, K::Read<OnGround>> ground;
+    K::Query<K::Read<Corpse>> corpses;
+};
+
+// Whether an entity is a holder a player can search: a corpse, or an item lying on the ground whose definition is a
+// container.
+[[nodiscard]] inline bool Searchable(const GameRules& rules, const SearchHolders& holders, const K::EntityId id) {
+    if (holders.corpses.Contains(id)) return true;
+    const Item* item = holders.ground.Get<Item>(id);
     return item != nullptr && item->definition < rules.items.size() && !rules.items[item->definition].container.empty();
 }
 
-// What E at an item lying on the ground (its definition lying) does for a player (searching: its Searching; none: it
-// has none): a container it is not searching is searched; anything else is picked up -- the container it searches,
-// whole with what is inside it (the user's Q1 C). The authority's MoveItems and SearchItems and the Client's prompt.
-[[nodiscard]] inline bool EStartsSearch(const sim::ItemDefinition& lying, const Searching* searching, const K::EntityId target) {
-    return !lying.container.empty() && (searching == nullptr || searching->holder != target);
+// The tree of a holder searchable (Searchable says so): a corpse's (ItemTree::OfCorpse) or a container on the ground's
+// (ItemTree::OfGround). Read through held, items and stacks as ItemTree reads them.
+template <class Held, class Items, class Stacks>
+[[nodiscard]] ItemTree SearchedTreeOf(const GameRules& rules, const SearchHolders& holders, const Held& held, const Items& items,
+                                      const Stacks& stacks, const K::EntityId holder) {
+    if (const Corpse* corpse = holders.corpses.Get<Corpse>(holder)) return ItemTree::OfCorpse(rules, held, items, stacks, holder, *corpse);
+    return ItemTree::OfGround(rules, held, items, stacks, holder, holders.ground.Get<Item>(holder)->definition);
+}
+
+// What E at a target does for a player.
+enum class EUse : std::uint8_t {
+    PickUp,
+    Search,
+    Nothing,
+};
+
+// What E at a target does for a player (searching: its Searching; none: it has none). lying: the definition of the
+// item lying on the ground there; none: the target is a corpse. A holder the player is not searching -- a container, a
+// corpse -- is searched. The container it searches is picked up whole with what is inside it (the user's Q1 C); the
+// corpse it searches is not (a corpse is never picked up): E does nothing. Anything else is picked up. The authority's
+// MoveItems and the Client's prompts.
+[[nodiscard]] inline EUse WhatEDoes(const sim::ItemDefinition* lying, const Searching* searching, const K::EntityId target) {
+    const bool holder = lying == nullptr || !lying->container.empty();
+    const bool searched = searching != nullptr && searching->holder == target;
+    if (holder && !searched) return EUse::Search;
+    return lying == nullptr ? EUse::Nothing : EUse::PickUp;
 }
 
 // The items of a holder no player holds (its tree), in the order a search reveals them (sim::SearchOrder::Slots): the
