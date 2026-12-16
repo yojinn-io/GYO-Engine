@@ -36,7 +36,7 @@
 │     ├─ P2 World 端：`world_picking`、輸入對應、Message／Trigger 登記、`PickingInteraction`、設定資料檔｜前置 #481 已合併（2026-12-11）；**2026-12-12 合併**（PR #496，`c75c6827d`，`-1212-merge-496`；Q2～Q5＝B）；（local_7f1c9a06）P2 宣告要先查 `world_asset` 的載入時點——作者設定檔不一定在第一幀前讀完，決定「等讀完再開始」或「先用 Engine 預設值」（研究頁第 4.6、10 節）；事件型別已寫 `using PropagateAlong = Kernel::ChildOf;`，#481 若改名照改（P1 宣告第 4.6 節）
 │     ├─ P3 UI 的 backend｜**2026-12-12 合併**（PR #507，`fac5da0e4`，`-1212-merge-507`；DI UI-1 補、UI-12、UI-13）；**前置到齊**（P2 #496 2026-12-12 合併；#482 PR-1 2026-12-11 合併 `40893ee2b`）；**2026-12-12 開卡**（使用者「P3 開卡」，「任務卡」picking P3 UI backend local_5073cf83，Opus／high，先寫宣告；上段，純淨 Code Review Fable／high）；**2026-12-12 動工前核准**（PR #507 宣告修訂 1，8 h、停 12 h，`gyo.ui` v5 加 `pickable`，`-1212-approve-507-start`）；合併後觸發 P4 開卡與 I4-ui 第二段
 │     ├─ P4 一般 gyo.ui 的指標互動改走 picking（按鈕、滑桿、hover 外觀、UI-RC3 遮擋）｜**前置到齊**（P3 #507 2026-12-12 合併）；**2026-12-12 開卡**（使用者「P4 開卡」，「任務卡」picking P4 local_a7b8d2d2，Opus／high，先寫宣告；上段，純淨 Code Review Fable／high；`-1212-open-picking-p4`）；**2026-12-12 動工前核准**（宣告修訂 1，PR #509，第 0 步讀設定檔收斂放在 P4，估 16.5 h、停止線 25 h；`-1212-approve-509-start`）；brief 帶 P3 宣告第 6 節六列、`gyo.ui` v6、拆 `UiRootState`（〈後續小事〉#491 那列）、「讀設定檔第三份」那列（P4 開卡之前）、命中用哪一幀
-│     └─ P5 2D sprite、P6 3D 物理的 backend｜**2026-12-16 開卡**（`local_b8ca9ff6`，先寫宣告）；照研究 #479 定的先後；I4-ui 第二段（拖放）的 picking 前置（P1、#481、P2、#482、P3）已到齊（2026-12-12）；#474 本身仍等 #483 等前置；brief 帶 P3 宣告第 10 節的 Esc 注意事項
+│     └─ P5 2D sprite、P6 3D 物理的 backend｜**2026-12-16 開卡**（`local_b8ca9ff6`，先寫宣告）；**12-16 動工前核准**（#524，Q1＝A 兩個都做 13.5 h、Q3 射線＋共用 `PointerRays`，偏離研究 F0）；待開卡：mesh 射線 backend、產品接上 picking、2D `Shape2d` 點選（觸發見 #524 宣告第 13 節）；照研究 #479 定的先後；I4-ui 第二段（拖放）的 picking 前置（P1、#481、P2、#482、P3）已到齊（2026-12-12）；#474 本身仍等 #483 等前置；brief 帶 P3 宣告第 10 節的 Esc 注意事項
 └─ 更後面
    ├─ I5 格子、轉向、重量
    ├─ I6 護甲｜I7 戰利品點
@@ -247,7 +247,9 @@
 ├─ 進行中
 │  └─ （無；B4、B5 併在 E2 #469，2026-12-10 合併）
 ├─ 排隊
-│  └─ loader 宣告引用（Engine，**2026-12-16 開卡** `local_29920dd3`）→〈機制層總覽〉
+│  ├─ loader 宣告引用（Engine，**2026-12-16 開卡** `local_29920dd3`，**12-16 動工前核准**）→〈機制層總覽〉
+│  ├─ 待開卡｜產品場景檔改經 asset store 載入｜觸發：下一次改 `LoadGameContent` 的場景讀取段，或產品要在執行中載入新場景（#523 宣告）
+│  └─ 待開卡｜過場的產品接上景深（硬切時設相機旗標）｜觸發：#525 合併
 └─ 更後面
    ├─ B1｜撤離口接過場（隨 S2）
    ├─ B2｜上繳／下發存檔的時機改到按 E（隨 S2＋S5）
@@ -282,11 +284,15 @@
 ├─ 進行中
 │  └─ T3 model_viewer｜預覽、播放、事件與事件聲音（工具卡 local_b805c545，2026-12-12「開始 T3」〔`-1212-tools-t3-start`〕）；**2026-12-12 修訂 2 動工前核准**（輸出中間文件 `gyo.model_events` v1，18～25 h，`-1212-approve-t3-start`）；**2026-12-14 合併** #501 `4de50fd4b`（`-1214-merge-501-488-516`；後續 T3-2 orbit 共用、T3-3 見〈後續小事〉）
 ├─ 排隊（已核准，依序）
-│  ├─ T4 ui_editor｜**2026-12-16 開始子批宣告**（工具卡 local_b805c545）；先寫子批宣告（編輯模型、預覽畫到 render target、preview 要不要搬出 Engine）
+│  ├─ T4 ui_editor｜**2026-12-16 開始子批宣告**（工具卡 local_b805c545）；**12-16 動工前核准**（#526 宣告第 7.8 節：Q-T4-1 不讀 catalog；中間文件 `gyo.ui_source` v1；編 `UiDocument`、不動 json；Q-T4-2＝A AssetStore 放入記憶體裡的值（Bevy `Assets::add`），32～42 h；換檔提問 Save／Don't Save／Cancel 接四個工具）
 │  ├─ T5 地圖編輯器之後的｜線、擠出、選取、移動、對稱、自由相機
 │  └─ T0 的 Windows 輸入法補驗（合併後補，留在 Windows 檢查單）
+├─ 待開卡（#526 T4 宣告第 7.8.11 節）
+│  ├─ 工具共用骨架｜shell #497 待開卡 (1) `Command()` 合一＋#508 P8＋研究 #511 (3) 五份 `FileAccess`，ui_editor 那份一起收｜觸發：T4 合併後
+│  ├─ AssetBuilder 的 `gyo.ui_source` 轉換器（brief 帶 #526 第 7.8.3、7.8.4 節）｜觸發：T4 合併後
+│  └─ voxel_map_editor 換檔提問統一｜觸發：下一次動它的 gui
 ├─ 待開卡（#502 合併前核准頁第 3 節）
-│  ├─ F-8｜AB-items 開工時把 #502 宣告第 16.2～16.4 節抄進子宣告；讀 `weapon` 用 Engine IO 的 `ResolveNativeReference` ｜觸發：AB-items 子宣告（AssetBuilder 卡 local_cc050cc5）
+│  ├─ F-8｜AB-items 開工時把 #502 宣告第 16.2～16.4 節抄進子宣告；讀 `weapon` 用 `ResolveReferencePath`（AssetBuilder 在內容根內；`ResolveNativeReference` 是物品編輯器的，12-16 更正）｜觸發：AB-items 子宣告（AssetBuilder 卡 local_cc050cc5）
 │  ├─ F-5｜跟上 `item.json` 新欄位（重量、價值、標籤、效果、稀有度、圖示）｜觸發：讓 `item.json` 升版的卡合併後
 │  ├─ F-7｜刪除紀錄前列出引用它的檔（Godot `DependencyRemoveDialog`）｜觸發：場景編輯器開卡時和 F-3 一起判，或使用者提出
 │  ├─ F-2｜武器編輯（`weapon.json` v2）｜觸發：使用者提出（#502 已合併）
