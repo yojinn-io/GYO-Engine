@@ -93,6 +93,22 @@ linux-x64、macos-arm64 綠；**windows-x64 紅**：`sdl_gpu.linkage` 的 Direct
 
 windows-x64 綠；linux-x64 與 macos-arm64 的所有 ctest 都過，但警告閘門紅：`tests/common/render/MotionBlurTests.cpp` 的 `Uniform` 沒被用到（`-Wunused-function`；MSVC 不報）。本機的建置 log 裡也有這條警告，當時只查了錯誤、沒查警告。刪掉這個函式；測試不變。
 
+## 合併前：L1 與 Linux 完整重跑（2026-12-17）
+
+- **L1**：`f44b1da52`（gyo2 已 merge 進來）的 run 49833174381，三平台都成功。
+- **Linux 完整重跑**
+  - 對象：範圍 A，`411956c58..f44b1da52`，221 條，31 個目錄。
+  - 環境：docker context `gyo-linux`；seed 4 CPU／8 GiB，2 段各 2 CPU／4 GiB；開跑的時機由主會話排。
+  - 時間：seed 05:02～05:39，兩段跑到 07:09。
+  - 結果：**VALID**，220 條裡 killed 217。
+  - 另外 1 條 `d3d12-pairs-no-particle-velocity` 只在 Windows 上跑，Linux 上 skipped。
+  - 證據：主 checkout 的 `build/evidence/render-g-f44b1da52/`（`summary.txt`）。容器與 volume 已清掉。
+- **沒被 kill 的 3 條，都是 gyo2 原本就有的**：
+  - `cp-phase-order-reversed`（survived）：等價突變。`CameraPhases::operator[]` 的寫和讀走同一個，從 D2 `28be8c844` 起就是這樣；D3 的 dev_log 已記。Mac 上單獨跑也是 survived。
+  - `p3-mesh-old-life-kept`（stale）：`render_mutations.json` 的 find 過時，在 `46168d84b` 就已經這樣了。
+  - `ei-not-default`（build_failed）：configure 時的登記檢查先擋下來，從 `ec7d89600` 起就是這樣（#462 的紀錄）。
+  - 三條都和本線的改動無關，所以沒有再跑 classify。
+
 ## 沒做／之後
 
 - G3（`timeline_render`）。第二次的設計審查與純淨 Code Review 在 G2＋G3 之後。
