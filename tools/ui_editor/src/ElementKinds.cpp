@@ -23,49 +23,15 @@ using Ui::UiActionPayloadType;
 using Ui::UiBindingType;
 using Ui::UiElementType;
 
-constexpr ElementColorField kPanelColors[]{
-    {"Panel", "color", true},
-};
-constexpr ElementColorField kImageColors[]{
-    {"Image tint", "tint", true},
-};
-constexpr ElementColorField kTextFieldColors[]{
-    {"Placeholder", "placeholder_color", false},
-};
-constexpr ElementIntegerField kTextFieldIntegers[]{
-    {"Max length", "max_length", 1, 1024},
-};
-constexpr ElementStringField kTextFieldStrings[]{
-    {"Placeholder", "placeholder"},
-};
-constexpr ElementColorField kSliderColors[]{
-    {"Track", "track_color", false},
-    {"Fill", "fill_color", false},
-    {"Thumb", "thumb_color", false},
-};
-
 constexpr ElementKind kKinds[]{
     {.type = "container", .uiType = UiElementType::Container},
-    {.type = "panel", .uiType = UiElementType::Panel, .colors = kPanelColors},
-    {.type = "image", .uiType = UiElementType::Image, .colors = kImageColors, .textureAsset = true},
+    {.type = "panel", .uiType = UiElementType::Panel},
+    {.type = "image", .uiType = UiElementType::Image, .textureAsset = true},
     {.type = "text", .uiType = UiElementType::Text},
-    {.type = "button", .uiType = UiElementType::Button, .focusable = true, .actionPayload = UiActionPayloadType::None},
-    {.type = "horizontal_slider",
-     .uiType = UiElementType::HorizontalSlider,
-     .focusable = true,
-     .actionPayload = UiActionPayloadType::Number,
-     .bindingType = UiBindingType::Number,
-     .colors = kSliderColors},
-    {.type = "fixed_step_list", .uiType = UiElementType::FixedStepList, .bindingType = UiBindingType::List},
-    {.type = "text_field",
-     .uiType = UiElementType::TextField,
-     .focusable = true,
-     .actionPayload = UiActionPayloadType::String,
-     .bindingType = UiBindingType::String,
-     .colors = kTextFieldColors,
-     .styledText = true,
-     .integers = kTextFieldIntegers,
-     .strings = kTextFieldStrings},
+    {.type = "button", .uiType = UiElementType::Button},
+    {.type = "horizontal_slider", .uiType = UiElementType::HorizontalSlider},
+    {.type = "fixed_step_list", .uiType = UiElementType::FixedStepList},
+    {.type = "text_field", .uiType = UiElementType::TextField},
 };
 
 // Master's default document (UiDocumentBridge::CreateDefault) at the newest version, its font a file not chosen.

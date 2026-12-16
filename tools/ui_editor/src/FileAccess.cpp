@@ -5,6 +5,8 @@
 #include "engine/io/helpers/WriteFileAtomically.hpp"
 #include "engine/os/Files.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <string_view>
 #include <utility>
 
@@ -20,6 +22,14 @@ Error FileError(const ErrorCode code, std::string message, const E& cause, const
 }
 
 } // namespace
+
+bool EndsWith(const std::string_view path, const std::string_view suffix) noexcept {
+    if (path.size() < suffix.size()) return false;
+    return std::equal(suffix.begin(), suffix.end(), path.end() - static_cast<std::ptrdiff_t>(suffix.size()),
+                      [](const char a, const char b) {
+                          return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+                      });
+}
 
 bool FileExists(const std::string& path) {
     const auto exists = GYO::Engine::OS::Files::Exists(path);

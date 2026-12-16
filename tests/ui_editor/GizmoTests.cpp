@@ -6,7 +6,9 @@
 
 #include "ui_editor/GizmoMath.hpp"
 
+#include <array>
 #include <cmath>
+#include <cstddef>
 
 using namespace ui_editor;
 using GYO::Engine::Math::Rect;
@@ -186,4 +188,26 @@ TEST_CASE("Alt resizes around the centre and Shift keeps the aspect") {
         "Alt and Shift together scale around the centre");
     CHECK_MESSAGE((Near(drag(GizmoHandle::Left, {300.0F, 0.0F}, center), {640.0F, 324.0F, 0.0F, 72.0F})),
         "Alt stops at zero width at the centre");
+}
+
+TEST_CASE("The gizmo leaves alone an element world_ui lays out by members it does not hold") {
+    namespace Ui = GYO::Engine::Ui;
+    Ui::UiRectTransform rect;
+    CHECK_FALSE(GizmoUnsupported(rect));
+    rect.fitContent = std::array<bool, 2>{false, false};
+    CHECK_MESSAGE(!GizmoUnsupported(rect), "fit_content written as neither axis sizes nothing by content");
+    for (const std::size_t axis : {std::size_t{0}, std::size_t{1}}) {
+        Ui::UiRectTransform source;
+        source.positionSources[axis] = Ui::UiValueReference{Ui::UiValueReferenceKind::Binding, "binding.x"};
+        CHECK_MESSAGE(GizmoUnsupported(source), "a position read from a binding");
+        Ui::UiRectTransform fit;
+        fit.fitContent = std::array<bool, 2>{axis == 0, axis == 1};
+        CHECK_MESSAGE(GizmoUnsupported(fit), "a size from the content");
+        Ui::UiRectTransform least;
+        least.minSize[axis] = 10.0F;
+        CHECK_MESSAGE(GizmoUnsupported(least), "a size held above a limit");
+        Ui::UiRectTransform most;
+        most.maxSize[axis] = 10.0F;
+        CHECK_MESSAGE(GizmoUnsupported(most), "a size held below a limit");
+    }
 }

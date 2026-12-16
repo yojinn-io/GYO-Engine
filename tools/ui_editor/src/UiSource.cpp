@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <utility>
 
 namespace ui_editor {
@@ -35,14 +34,6 @@ Result<std::string> SchemaOf(const Json::Document& document) {
 }
 
 } // namespace
-
-bool EndsWith(const std::string_view path, const std::string_view suffix) noexcept {
-    if (path.size() < suffix.size()) return false;
-    return std::equal(suffix.begin(), suffix.end(), path.end() - static_cast<std::ptrdiff_t>(suffix.size()),
-                      [](const char a, const char b) {
-                          return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
-                      });
-}
 
 Error CodecError(const Ui::UiFailure& failure, const std::string_view where, const std::string_view prefix) {
     std::string pointer = failure.jsonPointer;
@@ -121,12 +112,12 @@ Result<std::string> UiSourceText(const UiDocument& document) {
     return text + "\n";
 }
 
-void BrokenFields::Add(PathField field, std::string problem) {
+void BrokenFields::Add(PathField field, BrokenReason reason) {
     Clear(field);
-    fields_.emplace_back(std::move(field), std::move(problem));
+    fields_.emplace_back(std::move(field), std::move(reason));
 }
 
-const std::string* BrokenFields::ProblemOf(const PathField& field) const noexcept {
+const BrokenReason* BrokenFields::ReasonOf(const PathField& field) const noexcept {
     const auto found = std::find_if(fields_.begin(), fields_.end(), [&](const auto& each) { return each.first == field; });
     return found != fields_.end() ? &found->second : nullptr;
 }

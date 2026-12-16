@@ -3,10 +3,13 @@
 #include "ui_editor/Commands.hpp"
 #include "ui_editor/ElementKinds.hpp"
 
+#include "ElementTree.hpp"
+
 #include "engine/base/Error.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/shell/ObjectText.hpp"
 
+#include <array>
 #include <optional>
 #include <string>
 #include <utility>
@@ -18,6 +21,8 @@ namespace {
 namespace Base = GYO::Engine::Base;
 namespace Json = GYO::Engine::Json;
 namespace Shell = GYO::Engine::Shell;
+namespace Math = GYO::Engine::Math;
+namespace Ui = GYO::Engine::Ui;
 using Shell::Effect;
 using Shell::ValueShape;
 using Reply = Result<Shell::Reply>;
@@ -85,6 +90,14 @@ std::vector<std::string> KindNames() {
     std::vector<std::string> names;
     for (const ElementKind& kind : ElementKinds()) names.emplace_back(kind.type);
     return names;
+}
+
+// A two-number array checked as ui.set_rect's parameters are.
+Math::Vec2 Vec2Of(const Json::ArrayView items) {
+    std::array<float, 2> values{};
+    std::size_t at = 0;
+    for (const Json::Value item : items) values[at++] = static_cast<float>(*item.AsDouble());
+    return {values[0], values[1]};
 }
 
 void WriteElements(Json::Writer& writer, const std::vector<UiElement>& elements) {
@@ -189,6 +202,30 @@ Reply SetElement(Editor& editor, const Shell::Arguments& arguments) {
     const std::string id = String(arguments, key::kElement);
     return ChangedBy(editor, editor.SetElement(arguments.String(key::kCanvas), id, arguments.String(key::kValue)),
                      "Set " + id);
+}
+
+Reply SetRect(Editor& editor, const Shell::Arguments& arguments) {
+    const std::string canvasId = String(arguments, key::kCanvas);
+    const std::string id = String(arguments, key::kElement);
+    // The members not given keep their values; an element that is not there is the Editor's to tell.
+    Ui::UiRectTransform rect;
+    if (const UiCanvas* canvas = detail::FindCanvas(editor.Document(), canvasId)) {
+        if (const UiElement* element = detail::FindElement(canvas->children, id)) rect = element->rect;
+    }
+    const std::pair<std::string_view, Math::Vec2*> members[]{{key::kAnchorMin, &rect.anchorMin},
+                                                            {key::kAnchorMax, &rect.anchorMax},
+                                                            {key::kPivot, &rect.pivot},
+                                                            {key::kPosition, &rect.position},
+                                                            {key::kSizeDelta, &rect.sizeDelta}};
+    for (const auto& [name, member] : members) {
+        if (arguments.Has(name)) *member = Vec2Of(arguments.Array(name));
+    }
+    if (auto set = editor.SetElementRect(canvasId, id, rect); !set) return Base::Err(std::move(set).error());
+    // A rect names no file: the notes (which look for the files) are not read again, a drag calling it every frame.
+    return Answer("Set the rect of " + id, [&](Json::Writer& writer) {
+        writer.Key("unsaved");
+        writer.Bool(editor.Unsaved());
+    });
 }
 
 // ---- the canvases and declarations
@@ -395,6 +432,19 @@ void AddOperations(OperationTable& table) {
                               Required(std::string(key::kValue), ValueShape::String(), "The element's gyo.ui object, as JSON text")},
                .effect = Effect::ChangesState},
               &handlers::SetElement);
+    const auto vec2 = [](const std::string_view name, const char* what) {
+        return Optional(std::string(name), ValueShape::ArrayOf(ValueShape::Number(), 2, 2), what);
+    };
+    table.Add({.name = std::string(op::kSetRect),
+               .description = "Set an element's rect as the canvas's gizmo moves it: its anchors, pivot, position and "
+                              "size_delta, each [x, y]; a member not given keeps its value. Not checked until the save.",
+               .parameters = {canvas(), element(), vec2(key::kAnchorMin, "The lower anchor (0 to 1 of the parent)"),
+                              vec2(key::kAnchorMax, "The upper anchor (0 to 1 of the parent)"),
+                              vec2(key::kPivot, "The pivot (0 to 1 of the element)"),
+                              vec2(key::kPosition, "The position, in design pixels"),
+                              vec2(key::kSizeDelta, "The size beyond the anchors, in design pixels")},
+               .effect = Effect::ChangesState},
+              &handlers::SetRect);
     table.Add({.name = std::string(op::kAddCanvas),
                .description = "Add an empty canvas.",
                .parameters = {},

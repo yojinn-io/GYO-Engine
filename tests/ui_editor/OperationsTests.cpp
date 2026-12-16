@@ -95,6 +95,34 @@ TEST_CASE("A call through the table leaves the editor as the Editor's own call d
     CHECK(called.Document().canvases.size() == 1);
 }
 
+TEST_CASE("ui.set_rect sets the members given, keeps the others, and calls in a transaction are one step") {
+    const OperationTable table = MakeOperationTable();
+    Editor editor;
+    REQUIRE(editor.AddElement("main", std::nullopt, "panel"));
+    const auto before = editor.Document().canvases[0].children[0].rect;
+    const std::size_t steps = editor.History().Steps();
+    editor.BeginEdit();
+    Called(table, editor, "ui.set_rect", R"({"canvas": "main", "element": "panel_1", "position": [10, 20]})");
+    const auto set = Called(table, editor, "ui.set_rect",
+                            R"({"canvas": "main", "element": "panel_1", "position": [11, 21], "size_delta": [30.5, 40]})");
+    editor.EndEdit();
+    CHECK(set.data == R"({"unsaved":true})");
+    const auto& rect = editor.Document().canvases[0].children[0].rect;
+    CHECK(rect.position.x == 11.0F);
+    CHECK(rect.position.y == 21.0F);
+    CHECK(rect.sizeDelta.x == 30.5F);
+    CHECK(rect.sizeDelta.y == 40.0F);
+    CHECK_MESSAGE((rect.anchorMin.x == before.anchorMin.x && rect.anchorMax.y == before.anchorMax.y &&
+                   rect.pivot.x == before.pivot.x),
+                  "a member not given keeps its value");
+    CHECK_MESSAGE(editor.History().Steps() == steps + 1, "the calls in one transaction are one step");
+    REQUIRE(editor.Undo());
+    CHECK(editor.Document().canvases[0].children[0].rect.position.x == before.position.x);
+    CHECK(HandlerError(table, editor, "ui.set_rect", R"({"canvas": "main", "element": "x", "pivot": [0, 0]})").code ==
+          ErrorCode::UnknownElement);
+    CHECK_FALSE(table.CallText(editor, "ui.set_rect", R"({"canvas": "main", "element": "panel_1", "pivot": [0]})"));
+}
+
 TEST_CASE("ui.open, ui.choose_file and ui.save open, import and save") {
     const OperationTable table = MakeOperationTable();
     const auto folder = WorkDirectory("operations-save");

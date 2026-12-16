@@ -3,7 +3,8 @@
 #endif
 #include "ui_editor/Editor.hpp"
 #include "ui_editor/Operations.hpp"
-#include "ui_editor/UiSource.hpp"
+
+#include "FileAccess.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/os/Console.hpp"
@@ -111,7 +112,7 @@ int Window(const std::span<const std::string> words) {
     };
     const std::string path = member(key::kFile);
     // Both a document and a game's gyo.ui are JSON files; which one it is, is told by its schema when it is opened.
-    if (!path.empty() && !EndsWith(path, ".json")) return Usage("unknown command or file " + path);
+    if (!path.empty() && !ui_editor::detail::EndsWith(path, ".json")) return Usage("unknown command or file " + path);
     return RunEditorWindow(path);
 }
 #endif

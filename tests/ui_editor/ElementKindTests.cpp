@@ -1,15 +1,15 @@
-// The editor's table of element kinds against the ui Module's codec (master's ElementKindsMatchUi,
-// ElementFieldsAtTheirBounds and DefaultsDeclareTheirColors, on the UiDocument instead of master's JSON): one kind per
-// element type, each kind's defaults read by the codec, its focusability, action and binding as the codec takes them,
-// its own fields at their bounds, and the colours its defaults name declared in a document that had them not.
+// The editor's table of element kinds against the ui Module's codec (master's ElementKindsMatchUi and
+// DefaultsDeclareTheirColors, on the UiDocument instead of master's JSON): one kind per element type, each kind's
+// defaults read by the codec, the focus order the editor keeps (the ui Module's IsInteractive) as the codec takes it,
+// and the colours its defaults name declared in a document that had them not.
 #include "TestSupport.hpp"
 
 #include "ui_editor/ElementKinds.hpp"
 #include "ui_editor/Fragments.hpp"
 
-#include <algorithm>
+#include "engine/ui/UiLayout.hpp"
+
 #include <iterator>
-#include <optional>
 #include <string>
 
 using namespace ui_editor;
@@ -65,79 +65,19 @@ TEST_CASE("Each kind's defaults are what its table entry says, and the codec tak
         auto text = ElementText(document, "main", element);
         REQUIRE_MESSAGE((text), (label));
         CHECK_MESSAGE((text->find("\"type\": \"" + label + "\"") != std::string::npos), (label));
-        CHECK_MESSAGE((CodecTakes(WithElement(document, element, kind.focusable))), (label + ": the codec takes the defaults"));
-
-        const auto action = std::find_if(document.actions.begin(), document.actions.end(),
-                                         [&](const auto& each) { return each.id == element.action; });
-        CHECK_MESSAGE(((action != document.actions.end() ? std::optional(action->payload) : std::nullopt) ==
-                          kind.actionPayload),
-                      (label + ": the action payload matches the declared action"));
-        const auto binding = std::find_if(document.bindings.begin(), document.bindings.end(),
-                                          [&](const auto& each) { return each.id == element.binding; });
-        CHECK_MESSAGE(((binding != document.bindings.end() ? std::optional(binding->type) : std::nullopt) ==
-                          kind.bindingType),
-                      (label + ": the binding type matches the declared binding"));
+        CHECK_MESSAGE((CodecTakes(WithElement(document, element, Ui::IsInteractive(kind.uiType)))),
+                      (label + ": the codec takes the defaults"));
         CHECK_MESSAGE((!element.textureAsset.empty() == kind.textureAsset), (label + ": textureAsset matches"));
-        for (const ElementColorField& field : kind.colors) {
-            CHECK_MESSAGE((text->find("\"" + std::string(field.key) + "\": " + (field.source ? "{" : "\"")) != std::string::npos),
-                          (label + ": carries " + std::string(field.key)));
-        }
-        for (const ElementIntegerField& field : kind.integers) {
-            CHECK_MESSAGE((text->find("\"" + std::string(field.key) + "\": ") != std::string::npos), (label));
-        }
-        for (const ElementStringField& field : kind.strings) {
-            CHECK_MESSAGE((text->find("\"" + std::string(field.key) + "\": \"") != std::string::npos), (label));
-        }
-        CHECK_MESSAGE((kind.styledText == (text->find("\"text\": {") == std::string::npos &&
-                                          text->find("\"text_color\"") != std::string::npos)),
-                      (label + ": styledText marks a styled element without a text source"));
     }
 }
 
-TEST_CASE("A focusable kind is one the codec puts in a focus order, and no other") {
+TEST_CASE("An interactive kind is one the codec puts in a focus order, and no other") {
     for (const ElementKind& kind : ElementKinds()) {
         UiDocument document = NewDocument();
         auto made = MakeDefaultElement(document, "main", kind);
         REQUIRE(made);
-        CHECK_MESSAGE((CodecTakes(WithElement(document, made->element, true)) == kind.focusable),
-                      (std::string(kind.type) + ": focusable matches the codec's interactive elements"));
-    }
-}
-
-TEST_CASE("A kind's own fields at their bounds are taken by the codec") {
-    for (const ElementKind& kind : ElementKinds()) {
-        for (const ElementIntegerField& field : kind.integers) {
-            for (const int value : {field.minimum, field.maximum}) {
-                UiDocument document = NewDocument();
-                auto made = MakeDefaultElement(document, "main", kind);
-                REQUIRE(made);
-                std::string text = ElementText(document, "main", made->element).value();
-                const std::string key = "\"" + std::string(field.key) + "\": ";
-                const std::size_t at = text.find(key) + key.size();
-                text.replace(at, text.find_first_of(",\n", at) - at, std::to_string(value));
-                CHECK_MESSAGE((ParseElement(document, "main", text)), (std::string(kind.type) + ": " +
-                                                                        std::string(field.key) + " at its bound"));
-            }
-            UiDocument document = NewDocument();
-            auto made = MakeDefaultElement(document, "main", kind);
-            REQUIRE(made);
-            std::string text = ElementText(document, "main", made->element).value();
-            const std::string key = "\"" + std::string(field.key) + "\": ";
-            const std::size_t at = text.find(key) + key.size();
-            text.replace(at, text.find_first_of(",\n", at) - at, std::to_string(field.minimum - 1));
-            CHECK_MESSAGE((!ParseElement(document, "main", text)), (std::string(field.key) + " below its bound"));
-        }
-        for (const ElementStringField& field : kind.strings) {
-            UiDocument document = NewDocument();
-            auto made = MakeDefaultElement(document, "main", kind);
-            REQUIRE(made);
-            std::string text = ElementText(document, "main", made->element).value();
-            const std::string key = "\"" + std::string(field.key) + "\": \"";
-            const std::size_t at = text.find(key) + key.size();
-            text.replace(at, text.find('"', at) - at, "");
-            CHECK_MESSAGE((ParseElement(document, "main", text)), (std::string(kind.type) + ": an empty " +
-                                                                    std::string(field.key)));
-        }
+        CHECK_MESSAGE((CodecTakes(WithElement(document, made->element, true)) == Ui::IsInteractive(kind.uiType)),
+                      (std::string(kind.type) + ": the editor's focus order (IsInteractive) matches the codec's"));
     }
 }
 
@@ -146,7 +86,7 @@ TEST_CASE("The colours a kind's defaults name are declared where the document ha
         UiDocument document = DocumentWithOwnColors();
         auto made = MakeDefaultElement(document, "main", kind);
         REQUIRE_MESSAGE((made), (std::string(kind.type)));
-        CHECK_MESSAGE((CodecTakes(WithElement(document, made->element, kind.focusable))),
+        CHECK_MESSAGE((CodecTakes(WithElement(document, made->element, Ui::IsInteractive(kind.uiType)))),
                       (std::string(kind.type) + ": a new element in a document with its own colours"));
         CHECK_MESSAGE((document.colors.at("panel") == DocumentWithOwnColors().colors.at("panel")),
                       "a declared colour keeps its value");

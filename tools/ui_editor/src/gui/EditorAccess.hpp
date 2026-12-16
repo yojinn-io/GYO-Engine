@@ -35,7 +35,8 @@ enum class PointerStep : std::uint8_t { Move, Press, Release };
 void PointPreview(GYO::Kernel::World& world, GYO::Engine::Math::Vec2 position, PointerStep step);
 
 // The selected element's gizmo as the window drew it this frame (from world_ui's layout of the preview); none when no
-// element is selected, it is not laid out, or the preview is interactive.
+// element is selected, it is not laid out, world_ui lays it out by members the gizmo does not hold (GizmoUnsupported),
+// or the preview is interactive.
 [[nodiscard]] std::optional<GizmoFrame> GizmoFrameOf(GYO::Kernel::World& world);
 
 // The preview's render target and root entity, once they are made.

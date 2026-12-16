@@ -1,7 +1,9 @@
 #include "ui_editor/GizmoMath.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/math/scalar/Scalar.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -90,9 +92,13 @@ struct EdgeMask final {
         return {-1, 1};
     case GizmoHandle::BottomRight:
         return {1, 1};
-    default:
+    case GizmoHandle::AnchorMin:
+    case GizmoHandle::AnchorMax:
+    case GizmoHandle::Pivot:
+    case GizmoHandle::Move:
         return {};
     }
+    GYO_UNREACHABLE();
 }
 
 // Moves one axis's minimum or maximum edge by delta, snapped when it moved,
@@ -235,7 +241,14 @@ GizmoRect DragGizmo(const GizmoHandle handle, const GizmoFrame& start, const Vec
         rect.pivot = {GYO::Engine::Math::Clamp(x / size.x, 0.0F, 1.0F), GYO::Engine::Math::Clamp(y / size.y, 0.0F, 1.0F)};
         return Solve(rect, parent, original);
     }
-    default: {
+    case GizmoHandle::Left:
+    case GizmoHandle::Right:
+    case GizmoHandle::Top:
+    case GizmoHandle::Bottom:
+    case GizmoHandle::TopLeft:
+    case GizmoHandle::TopRight:
+    case GizmoHandle::BottomLeft:
+    case GizmoHandle::BottomRight: {
         const EdgeMask edges = EdgesOf(handle);
         DesignRect target = original;
         MoveEdge(target.min.x, target.size.x, edges.x, delta.x, snap);
@@ -271,6 +284,17 @@ GizmoRect DragGizmo(const GizmoHandle handle, const GizmoFrame& start, const Vec
         return rect;
     }
     }
+    GYO_UNREACHABLE();
+}
+
+std::optional<std::string_view> GizmoUnsupported(const GYO::Engine::Ui::UiRectTransform& rect) noexcept {
+    const auto any = [](const auto& axes) {
+        return std::any_of(axes.begin(), axes.end(), [](const auto& axis) { return axis.has_value(); });
+    };
+    if (any(rect.positionSources)) return "its position is read from a binding or a list item";
+    if (rect.fitContent && ((*rect.fitContent)[0] || (*rect.fitContent)[1])) return "it is sized by its content";
+    if (any(rect.minSize) || any(rect.maxSize)) return "its size is held within limits";
+    return std::nullopt;
 }
 
 } // namespace ui_editor

@@ -42,11 +42,15 @@ gyo_ui_editor pvp_menu.json           # a game's gyo.ui, imported
   the preview could not read.
 - **Canvas** (centre): the preview, the document as the game's UI draws it
   (world_ui and ui_render, into a render target the panel shows), with the
-  fonts and images read from their files; a file that cannot be read is left
-  out of the preview and listed. Click an element to select it; drag the
-  gizmo's handles (anchors, pivot, body, edges, corners; Alt from the centre,
-  Shift keeps the aspect); Snap rounds to the grid; the arrow keys move the
-  selected element (Shift: ten pixels). **Interactive**: the preview takes the
+  fonts and images read from their files; a file that cannot be read, is not
+  there or is not chosen yet is listed, an image of it drawn as a magenta and
+  black checker and a text in its font not drawn. Click an element to select
+  it; drag the gizmo's handles (anchors, pivot, body, edges, corners; Alt from
+  the centre, Shift keeps the aspect); Snap rounds to the grid; the arrow keys
+  move the selected element (Shift: ten pixels; one step while held). An
+  element whose position is read from a binding or a list item, that is sized
+  by its content, or whose size is held within limits has no gizmo (the panel
+  says why): its rect is edited in the inspector. **Interactive**: the preview takes the
   mouse and the keys as the game would (buttons, sliders, lists, text fields);
   a slider's or a text field's value is kept in its binding until the
   document changes, and the last action is shown in the status line.
@@ -101,9 +105,10 @@ gyo_ui_editor pvp_menu.json           # a game's gyo.ui, imported
 A file whose `schema` is `gyo.ui` opens as an import: a document not saved
 anywhere. Its fonts and images are asset ids, not files: they are kept as
 written and shown as broken references ("not a file: an asset id from the
-game's gyo.ui") until the file each stands for is chosen. The import is saved
-as a `gyo.ui_source` only (a name ending in `.ui_source.json`); the game's
-file is never written.
+game's gyo.ui") until the file each stands for is chosen. They do not keep it
+from being saved: written as they are, they are files not found when the
+document is opened again. The import is saved as a `gyo.ui_source` only (a
+name ending in `.ui_source.json`); the game's file is never written.
 
 ## Editing
 
@@ -120,7 +125,9 @@ file is never written.
   states are kept.
 - A save is refused when the file was changed by someone else since it was
   opened or saved, and writes that one file only.
-- A new document's font, and a new image, name no file until one is chosen.
+- A new document's font, and a new image, name no file until one is chosen;
+  saved before that, they are written as they are and are files not found
+  when the document is opened again.
 
 ## Command line
 
@@ -145,4 +152,6 @@ document or path.
 
 The editor's operations are in one table (`ui.*`, engine/modules/shell): the
 command line, the window and tests call the editor through it. `ui.set_element`
-takes an element's `gyo.ui` object as JSON text.
+takes an element's `gyo.ui` object as JSON text; `ui.set_rect` sets an
+element's anchors, pivot, position and size_delta (the gizmo, the arrow keys
+and the inspector's rect fields call it; a drag is one transaction).

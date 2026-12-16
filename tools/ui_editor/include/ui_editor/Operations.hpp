@@ -10,8 +10,9 @@
 // The UI editor's operations: each registered once in the table, called by the command line, the window's menus,
 // panels and dialogs' answers, and tests (engine/modules/shell). A value edited in the inspector is one call of
 // ui.set_element (the element's gyo.ui object, checked by the ui Module's codec), ui.set_canvas or
-// ui.set_declarations. A gizmo being dragged is a transaction of the Editor's (one step when it is let go), not an
-// operation per frame.
+// ui.set_declarations; a rect moved by the gizmo, the arrow keys or the rect fields is ui.set_rect. A continuous edit
+// (a gizmo being dragged, an arrow key held) calls ui.set_rect inside a transaction of the Editor's (BeginEdit), one
+// step when it ends.
 namespace ui_editor {
 
 using OperationTable = GYO::Engine::Shell::OperationTable<Editor, Error>;
@@ -31,6 +32,7 @@ inline constexpr std::string_view kDuplicateElement = "ui.duplicate_element";
 inline constexpr std::string_view kCopyElement = "ui.copy_element";
 inline constexpr std::string_view kPasteElement = "ui.paste_element";
 inline constexpr std::string_view kSetElement = "ui.set_element";
+inline constexpr std::string_view kSetRect = "ui.set_rect";
 inline constexpr std::string_view kAddCanvas = "ui.add_canvas";
 inline constexpr std::string_view kRemoveCanvas = "ui.remove_canvas";
 inline constexpr std::string_view kRenameCanvas = "ui.rename_canvas";
@@ -54,6 +56,11 @@ inline constexpr std::string_view kKind = "kind";
 inline constexpr std::string_view kValue = "value";
 inline constexpr std::string_view kTo = "to";
 inline constexpr std::string_view kFont = "font";
+inline constexpr std::string_view kAnchorMin = "anchor_min";
+inline constexpr std::string_view kAnchorMax = "anchor_max";
+inline constexpr std::string_view kPivot = "pivot";
+inline constexpr std::string_view kPosition = "position";
+inline constexpr std::string_view kSizeDelta = "size_delta";
 } // namespace key
 
 // ui.info, ui.validate and ui.roundtrip (the command line's commands, on files only); the others on the Editor.

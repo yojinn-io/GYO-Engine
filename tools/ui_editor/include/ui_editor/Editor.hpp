@@ -46,8 +46,10 @@ public:
     // SaveAs's errors otherwise. A document never saved (new or imported) has no file: InvalidDocument.
     [[nodiscard]] Result<void> Save();
     // Writes the document at path (its name ending in kDocumentSuffix; InvalidDocument otherwise) as a gyo.ui_source
-    // with its references relative to it (ReferencesTo: InvalidReference when they cannot be, a broken reference that
-    // would name a file from there included): InvalidDocument when the codec refuses the document, WriteFailed. The
+    // with its references relative to it (ReferencesTo: InvalidReference when they cannot be, a path that did not
+    // resolve when the document was read and would name a file from there included; an import's asset ids and the
+    // files not chosen yet are saved as written, not refused): InvalidDocument when the codec refuses the document,
+    // WriteFailed. The
     // document's own file, however path names it, is Save (ChangedOnDisk included). Only that file is written; nothing
     // else is read or touched. The document's file is then path, and it is saved.
     [[nodiscard]] Result<void> SaveAs(const std::string& path);
@@ -135,7 +137,7 @@ public:
 private:
     struct Clipboard final {
         UiElement element;
-        std::vector<std::pair<std::string, std::string>> broken; // an image's id in the copy, its problem
+        std::vector<std::pair<std::string, BrokenReason>> broken; // an image's id in the copy, its reason
     };
 
     // The document replaced.

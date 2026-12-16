@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 // The document being edited, with Undo and Redo, by whole snapshots (master's UndoStack: a UI document is a small
@@ -64,7 +65,8 @@ public:
 
     // The current state is what the file now holds (outside a transaction).
     void MarkSaved() noexcept { saved_ = current_; }
-    // Whether the current state, a transaction's too, is not what the file holds.
+    // Whether the current state, a transaction's too, is not what the file holds. A transaction's state is compared
+    // (SameState) once per Revision().
     [[nodiscard]] bool Unsaved() const;
 
 private:
@@ -76,6 +78,8 @@ private:
     std::optional<std::size_t> saved_;
     std::optional<DocumentState> transaction_;
     std::uint64_t revision_ = 0;
+    // Unsaved() of the transaction's state, at a revision.
+    mutable std::optional<std::pair<std::uint64_t, bool>> transactionUnsaved_;
 };
 
 } // namespace ui_editor

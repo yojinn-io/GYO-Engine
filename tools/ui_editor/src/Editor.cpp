@@ -9,6 +9,7 @@
 #include "engine/io/fs/NativeFileSystem.hpp"
 #include "engine/json/Document.hpp"
 #include "engine/json/Writer.hpp"
+#include "engine/ui/UiLayout.hpp"
 
 #include <algorithm>
 #include <map>
@@ -35,7 +36,7 @@ Error InvalidValue(std::string message, std::string where = {}) {
 // A new document's state: its font marked as not chosen.
 DocumentState NewState() {
     DocumentState state{.document = NewDocument(), .broken = {}};
-    for (const auto& [alias, path] : state.document.fonts) state.broken.Add(PathField::OfFont(alias), std::string(kNotChosenProblem));
+    for (const auto& [alias, path] : state.document.fonts) state.broken.Add(PathField::OfFont(alias), NotChosenReason());
     return state;
 }
 
@@ -70,10 +71,10 @@ void RemoveFromFocus(UiCanvas& canvas, const std::set<std::string, std::less<>>&
     if (canvas.defaultFocus && ids.contains(*canvas.defaultFocus)) canvas.defaultFocus.reset();
 }
 
-// The focusable elements of elements and their children, in document order (a list's template is not focused).
+// The focusable (interactive) elements of elements and their children, in document order (a list's template is not focused).
 void CollectFocusable(const Elements& elements, std::vector<std::string>& ids) {
     for (const UiElement& element : elements) {
-        if (KindOf(element.type).focusable) ids.push_back(element.id);
+        if (Ui::IsInteractive(element.type)) ids.push_back(element.id);
         CollectFocusable(element.children, ids);
     }
 }
@@ -104,28 +105,23 @@ std::map<std::string, std::string> TexturesOf(const UiElement& element, const st
     return textures;
 }
 
-// The value of a member of a JSON object's text written alone; none when it has no such member.
-std::optional<std::string> MemberText(const std::string_view text, const std::string_view name) {
-    const auto parsed = Json::Parse(text);
+// A list's gyo.ui object given without its template, with the template of current (the list's gyo.ui object now)
+// added; none when given is not a list's object, or has a template.
+std::optional<std::string> WithTemplateKept(const std::string_view given, const std::string_view current) {
+    const auto parsed = Json::Parse(given);
     if (!parsed) return std::nullopt;
     const auto object = parsed->Root().AsObject();
-    if (!object) return std::nullopt;
-    const auto member = object->Find(name);
-    if (!member) return std::nullopt;
-    std::string value;
-    Json::Writer writer(value);
-    WriteValue(writer, *member);
-    if (!writer.Finish()) return std::nullopt;
-    return value;
-}
-
-// The JSON object's text with a member name of the JSON text value added; none when text is no JSON object.
-std::optional<std::string> WithMember(const std::string_view text, const std::string_view name, const std::string_view value) {
-    const auto parsed = Json::Parse(text);
-    const auto added = Json::Parse(value);
-    if (!parsed || !added) return std::nullopt;
-    const auto object = parsed->Root().AsObject();
-    if (!object) return std::nullopt;
+    if (!object || object->Find("template")) return std::nullopt;
+    const auto type = object->Find("type");
+    if (!type) return std::nullopt;
+    const auto typeName = type->AsString();
+    if (!typeName || *typeName != KindOf(Ui::UiElementType::FixedStepList).type) return std::nullopt;
+    const auto held = Json::Parse(current);
+    if (!held) return std::nullopt;
+    const auto heldObject = held->Root().AsObject();
+    if (!heldObject) return std::nullopt;
+    const auto heldTemplate = heldObject->Find("template");
+    if (!heldTemplate) return std::nullopt;
     std::string out;
     Json::Writer writer(out);
     writer.BeginObject();
@@ -133,8 +129,8 @@ std::optional<std::string> WithMember(const std::string_view text, const std::st
         writer.Key(member.key);
         WriteValue(writer, member.value);
     }
-    writer.Key(name);
-    WriteValue(writer, added->Root());
+    writer.Key("template");
+    WriteValue(writer, *heldTemplate);
     writer.EndObject();
     if (!writer.Finish()) return std::nullopt;
     return out;
@@ -156,23 +152,15 @@ void Editor::Reset(DocumentHistory history, std::string path, std::string import
 }
 
 Result<void> Editor::Open(const std::string& given) {
-    auto path = AbsolutePath(given);
-    if (!path) return Base::Err(std::move(path).error());
-    auto stamp = detail::StampOf(*path);
-    if (!stamp) return Base::Err(std::move(stamp).error());
-    auto bytes = detail::ReadFile(*path);
-    if (!bytes) return Base::Err(std::move(bytes).error());
-    auto read = ParseDocument(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()), *path);
-    if (!read) return Base::Err(At(*path, std::move(read).error()));
-    if (read->kind == DocumentKind::GameUi) {
-        BrokenFields broken = ImportedReferences(read->document);
-        Reset(DocumentHistory({.document = std::move(read->document), .broken = std::move(broken)}, false), {},
-              std::move(path).value(), {});
+    auto loaded = LoadDocument(given);
+    if (!loaded) return Base::Err(std::move(loaded).error());
+    if (loaded->kind == DocumentKind::GameUi) {
+        Reset(DocumentHistory({.document = std::move(loaded->document), .broken = std::move(loaded->broken)}, false), {},
+              std::move(loaded->path), {});
         return {};
     }
-    ResolvedReferences resolved = ResolveReferences(std::move(read->document), *path);
-    Reset(DocumentHistory({.document = std::move(resolved.document), .broken = std::move(resolved.broken)}, true),
-          std::move(path).value(), {}, *stamp);
+    Reset(DocumentHistory({.document = std::move(loaded->document), .broken = std::move(loaded->broken)}, true),
+          std::move(loaded->path), {}, loaded->stamp);
     return {};
 }
 
@@ -189,7 +177,7 @@ Result<void> Editor::Save() {
 }
 
 Result<void> Editor::SaveAs(const std::string& given) {
-    if (!EndsWith(given, kDocumentSuffix)) {
+    if (!detail::EndsWith(given, kDocumentSuffix)) {
         return Base::Err(InvalidDocument("a document's name ends in " + std::string(kDocumentSuffix), given));
     }
     auto path = AbsolutePath(given);
@@ -237,8 +225,8 @@ Result<std::string> Editor::AddElement(const std::string_view canvasId, const st
         into = &(*found)->children;
     }
     std::string id = made->element.id;
-    if (kind->focusable) (*canvas)->focusOrder.push_back(id);
-    if (kind->textureAsset) draft.broken.Add(PathField::OfTexture((*canvas)->id, id), std::string(kNotChosenProblem));
+    if (Ui::IsInteractive(kind->uiType)) (*canvas)->focusOrder.push_back(id);
+    if (kind->textureAsset) draft.broken.Add(PathField::OfTexture((*canvas)->id, id), NotChosenReason());
     into->push_back(std::move(made->element));
     draft.document.version = std::max(draft.document.version, made->version);
     history_.Commit(std::move(draft));
@@ -315,8 +303,8 @@ Result<Editor::Clipboard> Editor::CopyOf(const std::string_view canvasId, const 
     Clipboard copy{.element = **found, .broken = {}};
     const std::string canvas(canvasId);
     for (const auto& [element, path] : TexturesOf(copy.element, canvas)) {
-        if (const std::string* problem = Broken().ProblemOf(PathField::OfTexture(canvas, element))) {
-            copy.broken.emplace_back(element, *problem);
+        if (const BrokenReason* reason = Broken().ReasonOf(PathField::OfTexture(canvas, element))) {
+            copy.broken.emplace_back(element, *reason);
         }
     }
     return copy;
@@ -345,7 +333,7 @@ Result<std::string> Editor::Paste(DocumentState& draft, const std::string_view c
     UiElement element = clipboard.element;
     std::map<std::string, std::string> renamed;
     RenameCopies(element, used, renamed);
-    for (const auto& [id, problem] : clipboard.broken) draft.broken.Add(PathField::OfTexture((*canvas)->id, renamed.at(id)), problem);
+    for (const auto& [id, reason] : clipboard.broken) draft.broken.Add(PathField::OfTexture((*canvas)->id, renamed.at(id)), reason);
     CollectFocusable(Elements{element}, (*canvas)->focusOrder);
     std::string id = element.id;
     auto at = siblings->end();
@@ -400,13 +388,10 @@ Result<void> Editor::SetElement(const std::string_view canvasId, const std::stri
 
     // A list given without its template keeps the one it has.
     std::string given(text);
-    if (old.type == Ui::UiElementType::FixedStepList && MemberText(text, "type") == "\"fixed_step_list\"" &&
-        !MemberText(text, "template")) {
+    if (old.type == Ui::UiElementType::FixedStepList) {
         auto current = ui_editor::ElementText(draft.document, canvasName, old);
         if (!current) return Base::Err(std::move(current).error());
-        if (auto withTemplate = WithMember(text, "template", MemberText(*current, "template").value())) {
-            given = std::move(*withTemplate);
-        }
+        if (auto withTemplate = WithTemplateKept(text, *current)) given = std::move(*withTemplate);
     }
     auto parsed = ParseElement(draft.document, canvasName, given);
     if (!parsed) return Base::Err(std::move(parsed).error());
@@ -430,15 +415,15 @@ Result<void> Editor::SetElement(const std::string_view canvasId, const std::stri
 
     // Its paths: a file given, or the broken reference that member holds as it holds it.
     const std::map<std::string, std::string> before = TexturesOf(old, canvasName);
-    std::vector<std::pair<std::string, std::string>> kept; // id, problem
+    std::vector<std::pair<std::string, BrokenReason>> kept; // id, reason
     auto paths = ForEachTexturePath(std::span<UiElement>(&element, 1), canvasName,
                                     [&](std::string& path, const std::string& where, const PathField& field) -> Result<void> {
         // The element itself was what it is under its old id; an element of its template, under its own.
         const std::string& was = field.element == element.id ? old.id : field.element;
         const auto held = before.find(was);
-        const std::string* problem = draft.broken.ProblemOf(PathField::OfTexture(canvasName, was));
-        if (held != before.end() && problem != nullptr && held->second == path) {
-            kept.emplace_back(field.element, *problem);
+        const BrokenReason* reason = draft.broken.ReasonOf(PathField::OfTexture(canvasName, was));
+        if (held != before.end() && reason != nullptr && held->second == path) {
+            kept.emplace_back(field.element, *reason);
             return {};
         }
         auto absolute = AbsolutePath(path);
@@ -448,7 +433,7 @@ Result<void> Editor::SetElement(const std::string_view canvasId, const std::stri
     });
     if (!paths) return Base::Err(std::move(paths).error());
     for (const auto& [each, path] : before) draft.broken.Clear(PathField::OfTexture(canvasName, each));
-    for (auto& [each, problem] : kept) draft.broken.Add(PathField::OfTexture(canvasName, each), std::move(problem));
+    for (auto& [each, reason] : kept) draft.broken.Add(PathField::OfTexture(canvasName, each), std::move(reason));
 
     // The focus order follows the element's id, and its kind.
     UiCanvas& into = **canvas;
@@ -457,7 +442,7 @@ Result<void> Editor::SetElement(const std::string_view canvasId, const std::stri
         if (into.defaultFocus == old.id) into.defaultFocus = element.id;
     }
     if (element.type != old.type) {
-        if (!KindOf(element.type).focusable) {
+        if (!Ui::IsInteractive(element.type)) {
             RemoveFromFocus(into, {element.id});
         } else if (std::find(into.focusOrder.begin(), into.focusOrder.end(), element.id) == into.focusOrder.end()) {
             into.focusOrder.push_back(element.id);
@@ -492,9 +477,9 @@ Result<void> Editor::SetDeclarations(const std::string_view text) {
     for (const auto& [alias, path] : draft.document.fonts) broken.Clear(PathField::OfFont(alias));
     for (auto& [alias, path] : declared.fonts) {
         const auto held = draft.document.fonts.find(alias);
-        const std::string* problem = draft.broken.ProblemOf(PathField::OfFont(alias));
-        if (held != draft.document.fonts.end() && problem != nullptr && held->second == path) {
-            broken.Add(PathField::OfFont(alias), *problem);
+        const BrokenReason* reason = draft.broken.ReasonOf(PathField::OfFont(alias));
+        if (held != draft.document.fonts.end() && reason != nullptr && held->second == path) {
+            broken.Add(PathField::OfFont(alias), *reason);
             continue;
         }
         auto absolute = AbsolutePath(path);
@@ -570,14 +555,9 @@ std::vector<BrokenReference> Editor::BrokenReferences() const { return BrokenRef
 
 std::vector<std::string> Editor::MissingFiles() const {
     std::vector<std::string> missing;
-    static_cast<void>(ForEachPathField(Document(), [&](const std::string& path, const std::string&,
-                                                       const PathField& field) -> Result<void> {
-        if (Broken().ProblemOf(field) == nullptr && !detail::FileExists(path) &&
-            std::find(missing.begin(), missing.end(), path) == missing.end()) {
-            missing.push_back(path);
-        }
-        return {};
-    }));
+    for (MissingFile& file : MissingFilesOf(Document(), Broken())) {
+        if (std::find(missing.begin(), missing.end(), file.path) == missing.end()) missing.push_back(std::move(file.path));
+    }
     return missing;
 }
 

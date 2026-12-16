@@ -144,6 +144,32 @@
    "target": "gyo_imgui_tool_window_tests",
    "cases": "Save is no answer for a tool that does not offer it*",
    "expect": "\\[tools\\-window\\-save\\-not\\-offered\\]"
+  },
+  {
+   "id": "tools-window-prompt-replace-at-once",
+   "what": "ReplacePrompt::Ask gives the replacement back while something is unsaved, without waiting for the prompt",
+   "guards": [
+    "tools-port-declaration 7.8.6"
+   ],
+   "file": "plugins/imgui_tool_window/include/plugins/imgui_tool_window/ReplacePrompt.hpp",
+   "find": "        if (!guard.ReplaceRequested()) return std::nullopt;\n",
+   "replace": "        static_cast<void>(guard.ReplaceRequested());\n",
+   "target": "gyo_imgui_tool_window_tests",
+   "cases": "ReplacePrompt gives the replacement back*",
+   "expect": "\\[tools-window-prompt-replace-at-once\\]"
+  },
+  {
+   "id": "tools-window-prompt-save-as-ignored",
+   "what": "the outcome of the save as opened for the prompt's Save is not the prompt's",
+   "guards": [
+    "tools-port-declaration 7.8.6"
+   ],
+   "file": "plugins/imgui_tool_window/include/plugins/imgui_tool_window/ReplacePrompt.hpp",
+   "find": "        if (std::exchange(savingAs_, false)) guard.SaveDone(saved);\n",
+   "replace": "        static_cast<void>(std::exchange(savingAs_, false));\n        static_cast<void>(saved);\n        static_cast<void>(guard);\n",
+   "target": "gyo_imgui_tool_window_tests",
+   "cases": "ReplacePrompt's Save goes on only once*",
+   "expect": "\\[tools-window-prompt-save-as-ignored\\]"
   }
  ]
 }

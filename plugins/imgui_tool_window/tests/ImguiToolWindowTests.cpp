@@ -26,6 +26,7 @@
 #include "plugins/imgui_tool_window/Dialogs.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
+#include "plugins/imgui_tool_window/ReplacePrompt.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
 namespace GYO::Plugins::ImguiToolWindow {
@@ -370,6 +371,77 @@ TEST_CASE("Save is no answer for a tool that does not offer it") {
     guard.Answer(CloseAnswer::Save);
     CHECK_MESSAGE(guard.Asking(), "[tools-window-save-not-offered] Save was taken from a tool that does not save on it");
     CHECK_FALSE(guard.TakeSaveRequest());
+}
+
+TEST_CASE("ReplacePrompt gives the replacement back at once, or once the prompt's answer lets it go on") {
+    // The tool's own request: a new document, or one to open.
+    struct New final {
+        bool operator==(const New&) const = default;
+    };
+    using Request = std::variant<New, std::string>;
+    CloseGuard guard;
+    ReplacePrompt<Request> prompt;
+    prompt.Begin(guard, false);
+    CHECK(guard.SaveOffered());
+    CHECK_MESSAGE(prompt.Ask(guard, Request{std::string("a")}) == Request{std::string("a")},
+                  "nothing unsaved: the replacement is done at once");
+    const auto saveNever = []() -> std::optional<bool> {
+        FAIL("nothing asked to save");
+        return false;
+    };
+    CHECK_FALSE(prompt.Turn(guard, saveNever));
+
+    prompt.Begin(guard, true);
+    CHECK_FALSE_MESSAGE(prompt.Ask(guard, Request{std::string("a")}),
+                        "[tools-window-prompt-replace-at-once] unsaved changes were replaced without asking");
+    CHECK(guard.AskingBeforeReplace());
+    CHECK_MESSAGE(!prompt.Ask(guard, Request{New{}}), "a second request while the prompt is up waits too");
+    CHECK_FALSE(prompt.Turn(guard, saveNever));
+    guard.Answer(CloseAnswer::Discard);
+    CHECK_MESSAGE(prompt.Turn(guard, saveNever) == Request{New{}}, "the last request asked for goes on once Don't Save");
+    CHECK_FALSE_MESSAGE(prompt.Turn(guard, saveNever), "a replacement went on twice");
+    prompt.End(guard, false);
+    CHECK_FALSE(guard.Unsaved());
+}
+
+TEST_CASE("ReplacePrompt's Save goes on only once the tool saved, through its save as when it opens one") {
+    using Request = std::string;
+    CloseGuard guard;
+    ReplacePrompt<Request> prompt;
+    prompt.Begin(guard, true);
+    REQUIRE_FALSE(prompt.Ask(guard, "b"));
+    guard.Answer(CloseAnswer::Save);
+    SUBCASE("saved at once") {
+        int saves = 0;
+        CHECK(prompt.Turn(guard, [&]() -> std::optional<bool> { return ++saves == 1; }) == "b");
+        CHECK(saves == 1);
+    }
+    SUBCASE("a save that fails") {
+        CHECK_FALSE(prompt.Turn(guard, []() -> std::optional<bool> { return false; }));
+        CHECK_FALSE(guard.Asking());
+        CHECK_FALSE(prompt.Turn(guard, []() -> std::optional<bool> { return true; }));
+    }
+    SUBCASE("through the tool's save as") {
+        CHECK_FALSE(prompt.Turn(guard, []() -> std::optional<bool> { return std::nullopt; }));
+        CHECK(guard.Saving());
+        CHECK_FALSE_MESSAGE(prompt.Turn(guard, []() -> std::optional<bool> { return true; }), "the save was asked twice");
+        SUBCASE("chosen and saved") {
+            prompt.SaveAsAnswered(guard, true);
+            CHECK_MESSAGE(prompt.Turn(guard, []() -> std::optional<bool> { return true; }) == "b",
+                          "[tools-window-prompt-save-as-ignored] the save as the prompt opened did not let it go on");
+        }
+        SUBCASE("cancelled") {
+            prompt.SaveAsAnswered(guard, false);
+            CHECK_FALSE(guard.Saving());
+            CHECK_FALSE(prompt.Turn(guard, []() -> std::optional<bool> { return true; }));
+            // The next Save through the save as is the prompt's again.
+            REQUIRE_FALSE(prompt.Ask(guard, "c"));
+            guard.Answer(CloseAnswer::Save);
+            CHECK_FALSE(prompt.Turn(guard, []() -> std::optional<bool> { return std::nullopt; }));
+            prompt.SaveAsAnswered(guard, true);
+            CHECK(prompt.Turn(guard, []() -> std::optional<bool> { return true; }) == "c");
+        }
+    }
 }
 
 TEST_CASE("A replacement's prompt is drawn like the close prompt") {

@@ -2,8 +2,10 @@
 
 #include "engine/math/geometry/Rect.hpp"
 #include "engine/math/linear/Vec2.hpp"
+#include "engine/ui/UiDocument.hpp"
 
 #include <optional>
+#include <string_view>
 
 namespace ui_editor {
 
@@ -88,5 +90,11 @@ struct GizmoModifiers final {
 //   corner, snap applies to the dragged side before the modifiers.
 [[nodiscard]] GizmoRect DragGizmo(GizmoHandle handle, const GizmoFrame& start, GYO::Engine::Math::Vec2 grab,
     GYO::Engine::Math::Vec2 mouse, const GizmoSnap& snap, const GizmoModifiers& modifiers = {}) noexcept;
+
+// Why the gizmo does not move an element of this rect: world_ui lays it out by members the gizmo's rect (anchors,
+// pivot, position, size_delta) leaves out (gyo.ui version 4: its position read from a binding or a list item, its size
+// from its content, or held within limits), so a drag from where it is drawn would not land where world_ui puts it.
+// None: the gizmo and world_ui's layout agree.
+[[nodiscard]] std::optional<std::string_view> GizmoUnsupported(const GYO::Engine::Ui::UiRectTransform& rect) noexcept;
 
 } // namespace ui_editor

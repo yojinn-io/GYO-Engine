@@ -28,9 +28,6 @@ inline constexpr std::uint64_t kVersion = 1;
 // The end of a document's name, compared in any case.
 inline constexpr std::string_view kDocumentSuffix = ".ui_source.json";
 
-// Whether the path's name ends in suffix, in any case.
-[[nodiscard]] bool EndsWith(std::string_view path, std::string_view suffix) noexcept;
-
 // What a file the editor opens holds, told by its schema member (not by its name).
 enum class DocumentKind : std::uint8_t {
     Source = 1, // gyo.ui_source: the editor's document
@@ -121,13 +118,26 @@ Result<void> ForEachPathField(Document& document, Visit&& visit) {
     return {};
 }
 
+// Why a member holds a reference kept as written (References.hpp).
+enum class BrokenKind : std::uint8_t {
+    Unresolved = 1, // a document's path that did not resolve when the document was read
+    AssetId,        // an asset id of a game's gyo.ui opened as an import
+    NotChosen,      // what a new document's font or a new image holds until the author chooses a file
+};
+
+struct BrokenReason final {
+    BrokenKind kind = BrokenKind::Unresolved;
+    std::string problem; // as told to the author
+    [[nodiscard]] bool operator==(const BrokenReason&) const = default;
+};
+
 // The path members of a document that hold a reference kept as written because it names no file the author chose
 // (References.hpp), each with why: by member, so another member naming the same text is not one.
 class BrokenFields final {
 public:
-    void Add(PathField field, std::string problem);
-    // Its problem; null when the member holds no broken reference.
-    [[nodiscard]] const std::string* ProblemOf(const PathField& field) const noexcept;
+    void Add(PathField field, BrokenReason reason);
+    // Its reason; null when the member holds no broken reference.
+    [[nodiscard]] const BrokenReason* ReasonOf(const PathField& field) const noexcept;
     // The member holds what the author set: no longer a broken reference, whatever its text.
     void Clear(const PathField& field);
     // The images of the canvas: it went.
@@ -138,7 +148,7 @@ public:
     [[nodiscard]] bool operator==(const BrokenFields&) const = default;
 
 private:
-    std::vector<std::pair<PathField, std::string>> fields_;
+    std::vector<std::pair<PathField, BrokenReason>> fields_;
 };
 
 } // namespace ui_editor

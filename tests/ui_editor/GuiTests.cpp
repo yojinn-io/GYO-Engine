@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -247,27 +248,36 @@ TEST_CASE("The editor draws its document into the preview and the window shows t
 }
 
 TEST_CASE("An image file is added to the AssetStore and drawn by ui_render while the document still names the file") {
-    const auto drawnTextures = [](const std::string& file) {
+    // The textures of the preview's pass with an image of file (none: no image), and the preview's problems.
+    const auto drawnTextures = [](const std::optional<std::string>& file) {
         auto product = Make({});
         ui_editor::Editor& editor = EditorIn(*product);
-        const std::string image = Add(editor, "image");
-        REQUIRE(editor.ChooseFile(PathField::OfTexture("main", image), file));
+        if (file) {
+            const std::string image = Add(editor, "image");
+            REQUIRE(editor.ChooseFile(PathField::OfTexture("main", image), *file));
+        }
         Frames(*product, 6);
         REQUIRE(RootState(*product).shown);
         REQUIRE(observed.previewPasses >= 1);
-        // The author's document is not the preview's copy: it still names the file.
-        const std::string named = editor.Document().canvases.front().children.back().textureAsset;
-        CHECK(std::filesystem::path(named).filename() == std::filesystem::path(file).filename());
+        if (file) {
+            // The author's document is not the preview's copy: it still names the file.
+            const std::string named = editor.Document().canvases.front().children.back().textureAsset;
+            CHECK(std::filesystem::path(named).filename() == std::filesystem::path(*file).filename());
+        }
         return std::make_pair(observed.previewTextures.size(), gui::PreviewProblems(DocumentWorld(*product)));
     };
+    const auto [withoutImage, none] = drawnTextures(std::nullopt);
     const auto [withPicture, noProblems] = drawnTextures(kPng);
-    const auto [withoutPicture, problems] = drawnTextures(kNotPng);
+    const auto [withSubstitute, problems] = drawnTextures(kNotPng);
+    CHECK(none.empty());
     CHECK(noProblems.empty());
-    // The file that is not a PNG is a problem of the preview, and its picture is not drawn.
+    CHECK_MESSAGE(withPicture == withoutImage + 1, "the picture is one more texture of the preview's pass ("
+                                                       << withPicture << " against " << withoutImage << ")");
+    // The file that is not a PNG is a problem of the preview, and the substitute is drawn where its picture would be.
     REQUIRE(problems.size() == 1);
     CHECK(problems.front().find("not a PNG") != std::string::npos);
-    CHECK_MESSAGE(withPicture == withoutPicture + 1, "the picture is one more texture of the preview's pass ("
-                                                         << withPicture << " against " << withoutPicture << ")");
+    CHECK_MESSAGE(withSubstitute == withoutImage + 1, "the substitute is one more texture of the preview's pass ("
+                                                          << withSubstitute << " against " << withoutImage << ")");
 }
 
 TEST_CASE("A font file that is not a font is a problem of the preview") {
@@ -278,6 +288,28 @@ TEST_CASE("A font file that is not a font is a problem of the preview") {
     const std::vector<std::string> problems = gui::PreviewProblems(DocumentWorld(*product));
     REQUIRE(problems.size() == 1);
     CHECK(problems.front().find("not a font") != std::string::npos);
+}
+
+// An element world_ui lays out by a member the gizmo does not hold (its size from its content) has no gizmo: a drag
+// would not land where it meant. A plain element beside it has one.
+TEST_CASE("The gizmo is off for an element sized by its content") {
+    auto product = Make({});
+    ui_editor::Editor& editor = EditorIn(*product);
+    const std::string plain = Add(editor, "panel");
+    const std::string fitted = Add(editor, "panel");
+    // Set from its gyo.ui text, which raises the document's version to one that has fit_content.
+    auto text = editor.ElementText("main", fitted);
+    REQUIRE(text);
+    const std::size_t rect = text->find("\"rect\": {");
+    REQUIRE(rect != std::string::npos);
+    text->insert(rect + std::string_view("\"rect\": {").size(), "\"fit_content\": [true, false], ");
+    REQUIRE(editor.SetElement("main", fitted, *text));
+    gui::Select(DocumentWorld(*product), "main", plain);
+    Frames(*product, 6);
+    REQUIRE(gui::GizmoFrameOf(DocumentWorld(*product)).has_value());
+    gui::Select(DocumentWorld(*product), "main", fitted);
+    Frames(*product, 3);
+    CHECK_MESSAGE(!gui::GizmoFrameOf(DocumentWorld(*product)).has_value(), "a gizmo for an element sized by its content");
 }
 
 // master's TestGizmoAgreesWithUiEvaluator (origin/master 3b411e218, tests/ui_editor/EditorCoreTests.cpp:611), against

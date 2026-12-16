@@ -24,6 +24,7 @@
 #include "plugins/imgui_tool_window/Dialogs.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
+#include "plugins/imgui_tool_window/ReplacePrompt.hpp"
 
 #include <imgui.h>
 
@@ -68,11 +69,9 @@ struct EditorWindowState final {
     float volume = 0.8F;
     // What the operator reads under the window: what the last call did, or its error.
     std::string status = "Open a WAV or a project from the File menu.";
-    // A WAV or project chosen to open (each replaces what is edited) waiting for the answer to the unsaved prompt
+    // A WAV or project chosen to open (each replaces what is edited, its path) and the unsaved prompt's answer to it
     // (imgui_tool_window's CloseGuard).
-    std::optional<std::string> pendingOpen;
-    // The "save as" was opened for the prompt's Save: its outcome is the prompt's (CloseGuard::SaveDone).
-    bool savingForPrompt = false;
+    TW::ReplacePrompt<std::string> open;
     // An open asked for from outside the window's menu (gui::RequestOpen), made next frame as the menu's.
     std::optional<std::string> openRequest;
 };
@@ -159,7 +158,7 @@ private:
             if (ImGui::MenuItem("Open WAV...")) Ask(DialogPurpose::OpenSource);
             if (ImGui::MenuItem("Open Project...")) Ask(DialogPurpose::OpenProject);
             if (ImGui::MenuItem("Save Project", nullptr, false, !editor_.ProjectPath().empty())) {
-                Run(state_, "audio.save_project", PathArgument(editor_.ProjectPath()));
+                Run(state_, OperationForDialog(DialogPurpose::SaveProject), PathArgument(editor_.ProjectPath()));
             }
             if (ImGui::MenuItem("Save Project As...")) Ask(DialogPurpose::SaveProject);
             ImGui::Separator();
@@ -343,7 +342,7 @@ private:
         if (ImGui::Button("Export...")) Ask(DialogPurpose::Output);
         ImGui::SameLine();
         ImGui::BeginDisabled(output.empty());
-        if (ImGui::Button("Export again")) Run(state_, "audio.export", std::string("{}"));
+        if (ImGui::Button("Export again")) Run(state_, OperationForDialog(DialogPurpose::Output), std::string("{}"));
         ImGui::EndDisabled();
         ImGui::EndDisabled();
         ImGui::SameLine();
@@ -357,15 +356,13 @@ private:
     K::MessageWriter<W::WindowCloseRequested>& closes_;
 };
 
-void OpenPending(EditorWindowState& state) {
-    if (!state.pendingOpen) return;
-    Run(state, "audio.open", PathArgument(std::exchange(state.pendingOpen, std::nullopt).value()));
+void OpenNow(EditorWindowState& state, const std::string& path) {
+    Run(state, OperationForDialog(DialogPurpose::OpenProject), PathArgument(path));
 }
 
 // Opening replaces what is edited: at once when nothing is unsaved, else after the prompt's answer.
 void RequestOpenNow(EditorWindowState& state, TW::CloseGuard& guard, std::string path) {
-    state.pendingOpen = std::move(path);
-    if (guard.ReplaceRequested()) OpenPending(state);
+    if (auto now = state.open.Ask(guard, std::move(path))) OpenNow(state, *now);
 }
 
 K::SystemResult EditorUi(K::ResMut<EditorWindowState> state, K::MessageReader<W::FileDialogResult> answers,
@@ -374,17 +371,15 @@ K::SystemResult EditorUi(K::ResMut<EditorWindowState> state, K::MessageReader<W:
     EditorWindowState& s = state.Get();
     Editor& editor = *s.editor;
     TW::CloseGuard& g = guard.Get();
-    g.OfferSave(true);
-    g.SetUnsaved(editor.Unsaved());
+    s.open.Begin(g, editor.Unsaved());
     for (const W::FileDialogResult* result : answers.Read()) {
         const auto answer = s.dialogs.Take(*result);
         if (!answer) continue;
         if (answer->outcome == W::FileDialogOutcome::Failed) {
             s.status = "The system dialog failed" + (answer->error.empty() ? std::string() : ": " + answer->error);
         }
-        const bool forPrompt = answer->purpose == DialogPurpose::SaveProject && std::exchange(s.savingForPrompt, false);
         if (answer->outcome != W::FileDialogOutcome::Chosen) {
-            if (forPrompt) g.SaveDone(false);
+            if (answer->purpose == DialogPurpose::SaveProject) s.open.SaveAsAnswered(g, false);
             continue;
         }
         switch (answer->purpose) {
@@ -392,7 +387,7 @@ K::SystemResult EditorUi(K::ResMut<EditorWindowState> state, K::MessageReader<W:
         case DialogPurpose::OpenProject: RequestOpenNow(s, g, answer->path); break;
         case DialogPurpose::SaveProject: {
             const bool saved = Run(s, OperationForDialog(answer->purpose), PathArgument(answer->path));
-            if (forPrompt) g.SaveDone(saved);
+            s.open.SaveAsAnswered(g, saved);
             break;
         }
         case DialogPurpose::Output: Run(s, OperationForDialog(answer->purpose), PathArgument(answer->path)); break;
@@ -400,18 +395,17 @@ K::SystemResult EditorUi(K::ResMut<EditorWindowState> state, K::MessageReader<W:
     }
     if (s.openRequest) RequestOpenNow(s, g, std::exchange(s.openRequest, std::nullopt).value());
     // The prompt's Save, saved here (through "save as" when the project has no file).
-    if (g.TakeSaveRequest()) {
+    const auto opened = s.open.Turn(g, [&]() -> std::optional<bool> {
         if (editor.ProjectPath().empty()) {
-            s.savingForPrompt = true;
             dialogs.Send(s.dialogs.Ask(tags.Get(), DialogPurpose::SaveProject, editor.DialogFor(DialogPurpose::SaveProject)));
-        } else {
-            g.SaveDone(Run(s, "audio.save_project", PathArgument(editor.ProjectPath())));
+            return std::nullopt;
         }
-    }
-    if (g.TakeReplace()) OpenPending(s);
+        return Run(s, OperationForDialog(DialogPurpose::SaveProject), PathArgument(editor.ProjectPath()));
+    });
+    if (opened) OpenNow(s, *opened);
     editor.Update(Time::Now());
     Window(editor, s, tags.Get(), dialogs, closes).Draw();
-    g.SetUnsaved(editor.Unsaved());
+    s.open.End(g, editor.Unsaved());
     return {};
 }
 
@@ -481,7 +475,7 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
             EditorWindowState state;
             state.editor = std::make_unique<Editor>(PreviewPlayer(std::move(submitter), mixer));
             state.editor->SetVolume(state.volume);
-            if (!file.empty()) Run(state, "audio.open", PathArgument(file));
+            if (!file.empty()) Run(state, OperationForDialog(DialogPurpose::OpenProject), PathArgument(file));
             w.SetResource(std::move(state));
             return {};
         });

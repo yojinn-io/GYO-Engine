@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // The editor's file access through engine/io (the tool has no file system code of its own). Paths are UTF-8.
@@ -17,6 +18,8 @@ inline constexpr std::size_t kMaxReadBytes = std::size_t{64} * 1024U * 1024U;
 
 // ReadFailed when the file cannot be opened or read, or is larger than kMaxReadBytes.
 [[nodiscard]] Result<std::vector<std::byte>> ReadFile(const std::string& path);
+// Whether the path's name ends in suffix, in any case.
+[[nodiscard]] bool EndsWith(std::string_view path, std::string_view suffix) noexcept;
 // Whether a file is at path (false also when it cannot be told).
 [[nodiscard]] bool FileExists(const std::string& path);
 

@@ -5,6 +5,7 @@
 #include "TestSupport.hpp"
 
 #include "ui_editor/Editor.hpp"
+#include "ui_editor/ElementKinds.hpp"
 #include "ui_editor/References.hpp"
 #include "ui_editor/UiSource.hpp"
 
@@ -110,15 +111,21 @@ TEST_CASE("A game's gyo.ui opens as an import: no file, unsaved, its asset ids m
     CHECK(broken[0].reference == "object_fps_pvp.font.ui");
     CHECK(broken[0].problem == kGameIdProblem);
     // It has no file to save to; it is not written back over the game's file.
-    auto saved = editor.Save();
-    REQUIRE_FALSE(saved);
-    CHECK(saved.error().code == ErrorCode::InvalidDocument);
-    // An asset id reads as a path from any folder: an import is saved once its files are chosen.
-    auto unchosen = editor.SaveAs(Utf8(folder / "pvp_menu.ui_source.json"));
-    REQUIRE_FALSE(unchosen);
-    CHECK_MESSAGE(unchosen.error().code == ErrorCode::InvalidReference, "an asset id is not saved as a path");
-    CHECK_FALSE(std::filesystem::exists(folder / "pvp_menu.ui_source.json"));
+    auto savedBack = editor.Save();
+    REQUIRE_FALSE(savedBack);
+    CHECK(savedBack.error().code == ErrorCode::InvalidDocument);
+    // Its asset ids do not keep it from being saved: written as they are, they are files not found when it is opened.
+    const auto saved = folder / "pvp_menu.ui_source.json";
+    REQUIRE_MESSAGE(editor.SaveAs(Utf8(saved)), "an asset id not chosen as a file yet does not keep the import from being saved");
     CHECK(ReadText(copy) == ReadText(kPvpMenu));
+    auto written = ParseUiSource(ReadText(saved));
+    REQUIRE(written);
+    CHECK_MESSAGE(written->fonts.at("ui") == "object_fps_pvp.font.ui", "an asset id is written as it is");
+    Editor reopened;
+    REQUIRE(reopened.Open(Utf8(saved)));
+    CHECK(reopened.BrokenReferences().empty());
+    REQUIRE(reopened.MissingFiles().size() == 1);
+    CHECK(reopened.MissingFiles()[0] == Utf8(folder / "object_fps_pvp.font.ui"));
 }
 
 TEST_CASE("An import, its font chosen and saved, opens again as the game's document but for the font") {
@@ -220,20 +227,40 @@ TEST_CASE("The codec checks the whole document when it is saved") {
     CHECK(editor.SaveAs(Utf8(folder / "menu.ui_source.json")));
 }
 
-TEST_CASE("A new document has nothing to lose, and is saved once its font is chosen") {
+TEST_CASE("A new document has nothing to lose, and is saved with its font not chosen yet") {
     const auto folder = WorkDirectory("new");
     Editor editor;
     CHECK_FALSE(editor.Unsaved());
     CHECK(editor.DocumentPath().empty());
     REQUIRE(editor.BrokenReferences().size() == 1);
     CHECK(editor.BrokenReferences()[0].problem == kNotChosenProblem);
-    auto unchosen = editor.SaveAs(Utf8(folder / "menu.ui_source.json"));
-    REQUIRE_FALSE(unchosen);
-    CHECK(unchosen.error().code == ErrorCode::InvalidReference);
+    CHECK(editor.BrokenReferences()[0].kind == BrokenKind::NotChosen);
+    // The file not chosen yet does not keep it from being saved: written as it is, it is a file not found when opened.
+    REQUIRE(editor.SaveAs(Utf8(folder / "menu.ui_source.json")));
+    CHECK_FALSE(editor.Unsaved());
+    auto written = ParseUiSource(ReadText(folder / "menu.ui_source.json"));
+    REQUIRE(written);
+    CHECK(written->fonts.at("default") == kFontPlaceholder);
+    Editor reopened;
+    REQUIRE(reopened.Open(Utf8(folder / "menu.ui_source.json")));
+    CHECK(reopened.BrokenReferences().empty());
+    CHECK(reopened.MissingFiles() == std::vector<std::string>{Utf8(folder / kFontPlaceholder)});
     REQUIRE(editor.ChooseFile(PathField::OfFont("default"), Utf8(kFont)));
     CHECK(editor.Unsaved());
     REQUIRE(editor.SaveAs(Utf8(folder / "menu.ui_source.json")));
     CHECK_FALSE(editor.Unsaved());
+}
+
+TEST_CASE("A file not chosen yet is saved as written even where its text names a file") {
+    // Only a path that did not resolve when the document was read is refused there (ReferenceTests): the author never
+    // chose what it would name. A file not chosen yet is the author's to choose, whatever its text names.
+    const auto folder = WorkDirectory("new-beside-a-file");
+    WriteText(folder / kFontPlaceholder, ReadText(kFont));
+    Editor editor;
+    REQUIRE_MESSAGE(editor.SaveAs(Utf8(folder / "menu.ui_source.json")), "a file not chosen yet is not refused");
+    auto written = ParseUiSource(ReadText(folder / "menu.ui_source.json"));
+    REQUIRE(written);
+    CHECK(written->fonts.at("default") == kFontPlaceholder);
 }
 
 TEST_CASE("A document opens and saves under a path outside ASCII") {

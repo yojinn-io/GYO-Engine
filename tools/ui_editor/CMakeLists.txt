@@ -32,7 +32,14 @@ target_link_libraries(gyo_ui_editor PRIVATE gyo_ui_editor_core GYO::OS)
 if(GYO_TOOL_VARIANT STREQUAL "gui")
     # The window: world_imgui in imgui_tool_window's Product; the preview drawn by world_ui and ui_render into a render
     # target (its pictures read by the image Module's PNG loader, its fonts by the text Module).
-    add_library(gyo_ui_editor_gui STATIC src/gui/EditorWindow.cpp)
+    add_library(gyo_ui_editor_gui STATIC
+        src/gui/Canvas.cpp
+        src/gui/EditorView.cpp
+        src/gui/EditorWindow.cpp
+        src/gui/Hierarchy.cpp
+        src/gui/Inspector.cpp
+        src/gui/Preview.cpp
+    )
     target_include_directories(gyo_ui_editor_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(gyo_ui_editor_gui PUBLIC gyo_ui_editor_core GYO::Orchestration
         PRIVATE GYO::ImguiToolWindow GYO::Imgui GYO::Kernel GYO::Camera GYO::Render GYO::Transform GYO::Json GYO::Window

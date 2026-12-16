@@ -87,7 +87,11 @@ bool DocumentHistory::Redo() {
 
 bool DocumentHistory::Unsaved() const {
     if (saved_ != current_) return true;
-    return transaction_ && !SameState(*transaction_, states_[current_]);
+    if (!transaction_) return false;
+    if (!transactionUnsaved_ || transactionUnsaved_->first != revision_) {
+        transactionUnsaved_.emplace(revision_, !SameState(*transaction_, states_[current_]));
+    }
+    return transactionUnsaved_->second;
 }
 
 } // namespace ui_editor
