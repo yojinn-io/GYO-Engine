@@ -165,6 +165,24 @@ TEST_CASE("sdl_gpu shaders: the bloom passes' built-in shaders use what render's
     }
 }
 
+TEST_CASE("sdl_gpu shaders: the depth of field passes' built-in shaders use what render's ABI says") {
+    struct Expected {
+        std::string_view source;
+        std::uint32_t inputs;
+    };
+    for (const Expected& e : {Expected{Abi::kDepthOfFieldGaussianFragmentSource, Abi::kDepthOfFieldGaussianInputs},
+                              Expected{Abi::kDepthOfFieldBokehFirstFragmentSource, Abi::kDepthOfFieldBokehFirstInputs},
+                              Expected{Abi::kDepthOfFieldBokehSecondFragmentSource, Abi::kDepthOfFieldBokehSecondInputs}}) {
+        const G::EmbeddedShader* shader = G::FindEmbeddedShader(std::string(Abi::ShaderName(e.source)));
+        REQUIRE_MESSAGE(shader != nullptr, "[sg-dof-embedded] " << e.source << " is embedded");
+        const G::ShaderResources& r = shader->resources;
+        CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && r.samplers == e.inputs && r.uniformBuffers == 1),
+                      "[sg-dof-abi] " << e.source << ": a fragment stage, a sampler per input, its parameters");
+        CHECK_MESSAGE((r.storageTextures == 0 && r.storageBuffers == 0 && r.viewTextures == 0), "[sg-dof-no-storage] " << e.source);
+        CHECK_MESSAGE(!shader->compiled.empty(), "[sg-dof-compiled] at least one format is embedded");
+    }
+}
+
 TEST_CASE("sdl_gpu shaders: the copy and FXAA passes' built-in shaders use what render's ABI says") {
     const G::EmbeddedShader* copy = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kCopyFragmentSource)));
     const G::EmbeddedShader* fxaa = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kFxaaFragmentSource)));

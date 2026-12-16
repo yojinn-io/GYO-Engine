@@ -1,0 +1,286 @@
+{
+  "version": 1,
+  "description": "Declared mutants of the depth of field (render-pipeline G declaration section 1, v8-arch-gyo2-render-g; 判定 G1-1, G1-2 and G1-4; render RD〔景深〕 (its number given when merged), RP-3). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9); at most 20 (the declaration's cap). The gd- cases need a GPU (label gpu, Lavapipe); the shader ones rebuild the embedded shaders. The declaration's 19 candidates, each as one mutant: 'one sample short' is the box blur's (dof-box-one-texel-less), as the Gaussian's loop takes two texels a sample (a support of 2 and of 1 take the same samples, and the circles a 16 pixel high picture shows unclamped give 2). One beyond them: dof-bokeh-first-no-diagonal (the first pass's second output, which no other mutant breaks). Not added (with the reason): the product not kept at least FLT_EPSILON (Bevy's guard for a focal distance of 0; [dof-coc-scale-zero] checks it, left out to keep within the cap).",
+  "mutants": [
+    {
+      "id": "dof-coc-scale-no-sensor",
+      "what": "G1-1: the circle of confusion's scale without the sensor's height over it (coc_scale_factor's numerator)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-1",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/src/DepthOfField.cpp",
+      "find": "return dof.sensorHeight / std::max(product, std::numeric_limits<float>::epsilon());",
+      "replace": "return 1.0F / std::max(product, std::numeric_limits<float>::epsilon());",
+      "target": "gyo_render_tests",
+      "cases": "render: DepthOfFieldCocScale is*",
+      "expect": "\\[dof\\-coc\\-scale\\-perspective\\]"
+    },
+    {
+      "id": "dof-view-height-x-scale",
+      "what": "G1-1: the view's height from the projection's x scale (the width: wrong for any aspect but 1)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-1",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/src/DepthOfField.cpp",
+      "find": "const float yScale = clipFromView.values[5];",
+      "replace": "const float yScale = clipFromView.values[0];",
+      "target": "gyo_render_tests",
+      "cases": "render: DepthOfFieldCocScale is*",
+      "expect": "\\[dof\\-coc\\-scale\\-perspective\\]"
+    },
+    {
+      "id": "dof-orthographic-by-distance",
+      "what": "G1-4: an orthographic camera's circle also scaled by the focal distance over the distance (the perspective term)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-4",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/shaders/DepthOfField.hlsli",
+      "find": "    if (viewDepth.z < 0.5f) coc *= focus / distance;",
+      "replace": "    coc *= focus / distance;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu dof: an orthographic camera*",
+      "expect": "\\[gd\\-orthographic\\]"
+    },
+    {
+      "id": "dof-orthographic-perspective-distance",
+      "what": "G1-4: an orthographic depth's distance by the perspective formula",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-4",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/shaders/DepthOfField.hlsli",
+      "find": "    if (viewDepth.z > 0.5f) return (depth - viewDepth.y) / viewDepth.x;\n",
+      "replace": "",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu dof: an orthographic camera*",
+      "expect": "\\[gd\\-orthographic(\\-focus\\-unchanged)?\\]"
+    },
+    {
+      "id": "dof-no-max-depth",
+      "what": "G1-4: the distance not clamped to maxDepth",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-4",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/shaders/DepthOfField.hlsli",
+      "find": "const float distance = min(DofDistance(depth), lens.w);",
+      "replace": "const float distance = DofDistance(depth) + 0.0f * lens.w;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu dof: maxDepth and*",
+      "expect": "\\[gd\\-max\\-depth\\]"
+    },
+    {
+      "id": "dof-no-max-coc",
+      "what": "G1-4: the circle not clamped to maxCircleOfConfusionDiameter",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-4",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/shaders/DepthOfField.hlsli",
+      "find": "return clamp(coc * DofPictureSize().y, 0.0f, lens.z);",
+      "replace": "return max(coc * DofPictureSize().y, 0.0f) + 0.0f * lens.z;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu dof: maxDepth and*",
+      "expect": "\\[gd\\-max\\-coc\\]"
+    },
+    {
+      "id": "dof-coc-width",
+      "what": "G1-4: the circle in pixels of the picture's width (Bevy: its height)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-4",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/shaders/DepthOfField.hlsli",
+      "find": "return clamp(coc * DofPictureSize().y, 0.0f, lens.z);",
+      "replace": "return clamp(coc * DofPictureSize().x, 0.0f, lens.z);",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu dof: Gaussian focused on the near*",
+      "expect": "\\[gd\\-gaussian\\-reference\\]"
+    },
+    {
+      "id": "dof-sigma-half",
+      "what": "G1-4: the Gaussian's sigma half the circle (Bevy: a quarter)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-4",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/shaders/DepthOfField.hlsli",
+      "find": "const float sigma = coc * 0.25f;",
+      "replace": "const float sigma = coc * 0.5f;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu dof: Gaussian focused on the near*",
+      "expect": "\\[gd\\-gaussian\\-reference\\]"
+    },
+    {
+      "id": "dof-box-one-texel-less",
+      "what": "G1-4: a box blur one texel short (round(coc / 2) - 1)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-4",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/shaders/DepthOfField.hlsli",
+      "find": "const int support = int(round(coc * 0.5f));",
+      "replace": "const int support = int(round(coc * 0.5f)) - 1;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu dof: Bokeh*",
+      "expect": "\\[gd\\-bokeh\\-(reference|focus\\-unchanged)\\]"
+    },
+    {
+      "id": "dof-gaussian-twice-horizontal",
+      "what": "G1-2: both Gaussian passes horizontal",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-2",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/src/DepthOfField.cpp",
+      "find": "{Math::Vec2{1.0F, 0.0F}, Math::Vec2{0.0F, 1.0F}}",
+      "replace": "{Math::Vec2{1.0F, 0.0F}, Math::Vec2{1.0F, 0.0F}}",
+      "target": "gyo_render_tests",
+      "cases": "render: a Gaussian depth of field*",
+      "expect": "\\[dof\\-gaussian\\-direction\\]"
+    },
+    {
+      "id": "dof-bokeh-no-auxiliary",
+      "what": "G1-2: Bokeh's first pass without its auxiliary target",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-2",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/src/DepthOfField.cpp",
+      "find": "pass.moreTargets = {auxiliary};",
+      "replace": "pass.moreTargets = {};",
+      "target": "gyo_render_tests",
+      "cases": "render: a Bokeh depth of field*",
+      "expect": "\\[dof\\-bokeh\\-passes\\]"
+    },
+    {
+      "id": "dof-bokeh-second-no-auxiliary",
+      "what": "G1-4: Bokeh's second pass not mixing in the auxiliary target's blur (a weight under a byte's step: multiplying by 0 lets the compiler drop the auxiliary's binding, which the shader tool refuses at build)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-4",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/shaders/dof_bokeh_second.frag.hlsl",
+      "find": "return lerp(first, second, 0.5f);",
+      "replace": "return lerp(first, second, 1.0e-6f);",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu dof: Bokeh*",
+      "expect": "\\[gd\\-bokeh\\-reference\\]"
+    },
+    {
+      "id": "dof-bokeh-first-no-diagonal",
+      "what": "G1-4: Bokeh's first pass writing the vertical blur alone as its second output",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-4",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/shaders/dof_bokeh_first.frag.hlsl",
+      "find": "output.diagonal = lerp(vertical, diagonal, 0.5f);",
+      "replace": "output.diagonal = vertical + 0.0f * diagonal;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu dof: Bokeh*",
+      "expect": "\\[gd\\-bokeh\\-reference\\]"
+    },
+    {
+      "id": "dof-auxiliary-every-frame",
+      "what": "G1-2: the auxiliary target made new each frame, not taken from the cache",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-2",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/src/DepthOfField.cpp",
+      "find": "const TextureId auxiliary = cache.Take(textures, PictureDescOf(pictures.Of(camera.entity)->need));",
+      "replace": "const TextureId auxiliary = (static_cast<void>(cache), textures.CreateTarget(PictureDescOf(pictures.Of(camera.entity)->need)));",
+      "target": "gyo_render_tests",
+      "cases": "render: a Bokeh depth of field*",
+      "expect": "\\[dof\\-bokeh\\-cache(\\-kept)?\\]"
+    },
+    {
+      "id": "dof-alpha-one",
+      "what": "G1-4: the Gaussian pass writing alpha 1 (Bevy's; a transparent picture made opaque)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-4",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/render/shaders/dof_gaussian.frag.hlsl",
+      "find": "return DofGaussianBlur(input.position.xy, coc, direction.xy);",
+      "replace": "return float4(DofGaussianBlur(input.position.xy, coc, direction.xy).rgb, 1.0f);",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu dof: a transparent picture*",
+      "expect": "\\[gd\\-alpha(\\-reference)?\\]"
+    },
+    {
+      "id": "dof-before-bloom",
+      "what": "G1-2: the depth of field before bloom",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-2",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "    dofMount.after.push_back(QueueBloomPassesSystem{});\n",
+      "replace": "    dofMount.after.push_back(QueueTaaPassesSystem{});\n    dofMount.before.push_back(QueueBloomPassesSystem{});\n",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: DepthOfField: after TAA*",
+      "expect": "\\[dof\\-world\\-order\\]"
+    },
+    {
+      "id": "dof-after-tonemapping",
+      "what": "G1-2: the depth of field after the tonemapping (on its output, not on linear light)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-2",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "    dofMount.after.push_back(QueueBloomPassesSystem{});\n    r.AddSystem<&QueueDepthOfFieldPasses>(postProcess(QueueDepthOfFieldPassesSystem::kName, std::move(dofMount)));\n    Kernel::Mount tonemappingMount;\n    tonemappingMount.after.push_back(QueueDepthOfFieldPassesSystem{});\n",
+      "replace": "    dofMount.after.push_back(QueueTonemappingPassesSystem{});\n    dofMount.before.push_back(QueueFxaaPassesSystem{});\n    r.AddSystem<&QueueDepthOfFieldPasses>(postProcess(QueueDepthOfFieldPassesSystem::kName, std::move(dofMount)));\n    Kernel::Mount tonemappingMount;\n    tonemappingMount.after.push_back(QueueBloomPassesSystem{});\n",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: DepthOfField: after TAA*",
+      "expect": "\\[dof\\-world\\-order\\]"
+    },
+    {
+      "id": "dof-msaa-drawn",
+      "what": "G1-2: a multisampled camera's depth of field drawn (its depth not sampled by SDL)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-2",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "camera.depthOfFieldSkipped = Render::DepthOfFieldSkipped(m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1);",
+      "replace": "camera.depthOfFieldSkipped = Render::DepthOfFieldSkipped(1) && m != nullptr;",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: DepthOfField alone*",
+      "expect": "\\[dof\\-world\\-msaa\\-skipped\\]"
+    },
+    {
+      "id": "dof-2d-looked-at",
+      "what": "G1-2: a 2D camera's DepthOfField extracted",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-2",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "        if (!camera.is3d || dof == nullptr) continue;\n        const Render::Msaa* m = msaas.Get(camera.entity);",
+      "replace": "        if (dof == nullptr) continue;\n        const Render::Msaa* m = msaas.Get(camera.entity);",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: DepthOfField alone*",
+      "expect": "\\[dof\\-world\\-2d\\]"
+    },
+    {
+      "id": "dof-no-picture",
+      "what": "G1-2: DepthOfField not bringing a picture (a camera without Hdr, Msaa, Fxaa or TAA has none to blur)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G1-2",
+        "render RD〔景深〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "camera.fxaa.has_value() || drawsTaa || camera.depthOfField.has_value()",
+      "replace": "camera.fxaa.has_value() || drawsTaa",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: DepthOfField alone*",
+      "expect": "\\[dof\\-world\\-picture\\]"
+    }
+  ]
+}

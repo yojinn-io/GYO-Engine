@@ -14,6 +14,7 @@
 // None of these is decided state: the hashes write nothing (as GlobalTransform's).
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -343,6 +344,34 @@ struct Bloom final {
     std::uint32_t maxMipDimension = 512;
     // The glow's stretch on each axis (1, 1: round).
     Math::Vec2 scale{1.0F, 1.0F};
+};
+
+// On a Camera3d: depth of field, the focus of a lens (Bevy's DepthOfField, bevy_post_process/src/dof/mod.rs:78-145; its
+// defaults, :330-342; render-pipeline G declaration 1.2): each pixel of its picture is blurred by its circle of
+// confusion, from its distance against focalDistance, in its PostProcess phase after the bloom and before the
+// tonemapping. The camera draws on a picture of its own for it (its depth read there). Not drawn on a camera with Msaa
+// above Off (counted: SDL samples no multisampled depth). Not looked at on a camera that is not a Camera3d.
+struct DepthOfField final {
+    static constexpr bool kInSummary = false;
+    // How the blur looks (Bevy's DepthOfFieldMode, :150-167).
+    enum class Mode : std::uint8_t {
+        // A hexagonal bokeh: three one-sided box blurs in two passes (Barré-Brisebois, "Hexagonal Bokeh Blur Revisited").
+        Bokeh = 1,
+        // A separable Gaussian blur in two passes (Bevy's default).
+        Gaussian,
+    };
+    Mode mode = Mode::Gaussian;
+    // The distance in front of the camera, in world units, of what is in focus (an orthographic camera's too).
+    float focalDistance = 10.0F;
+    // The image sensor's height in world units (Bevy's PhysicalCameraParameters default, Super 35: 18.66 mm): the focal
+    // length is the one it and the projection's field of view give.
+    float sensorHeight = 0.01866F;
+    // The aperture in f-stops: the smaller, the stronger the blur out of focus.
+    float apertureFStops = 1.0F;
+    // The largest circle of confusion's diameter, in pixels (not physical: it bounds the passes' samples).
+    float maxCircleOfConfusionDiameter = 64.0F;
+    // No pixel is taken to be farther than this from the camera (the background's blur; infinity: none).
+    float maxDepth = std::numeric_limits<float>::infinity();
 };
 
 // On a Camera3d: fog that grows with the distance from the camera (Bevy's DistanceFog, bevy_pbr/src/fog.rs:56-75; its

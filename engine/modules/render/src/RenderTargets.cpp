@@ -99,8 +99,8 @@ void SyncTargetTextures(const RenderTargets* source, RenderTextures& textures, T
 }
 
 std::optional<CameraPictureNeed> PictureNeedOf(const std::uint64_t camera, const std::optional<TextureId>& output, const bool hdr,
-                                                 const std::uint32_t samples, const bool antiAliased) {
-    if (!hdr && samples <= 1 && !antiAliased) return std::nullopt;
+                                                 const std::uint32_t samples, const bool readsAround) {
+    if (!hdr && samples <= 1 && !readsAround) return std::nullopt;
     return CameraPictureNeed{camera, output, hdr, samples};
 }
 
@@ -124,13 +124,14 @@ std::optional<TextureId> CameraPictures::DepthOf(const std::optional<TextureId>&
 
 namespace {
 
-TextureId MakePicture(RenderTextures& textures, const std::optional<TextureId>& output, const RenderTargetFormat format, const std::uint32_t samples) {
+// A camera's picture, multisampled picture or depth: its target's size, read between its texels linearly.
+RenderTargetDesc FollowingDescOf(const std::optional<TextureId>& output, const RenderTargetFormat format, const std::uint32_t samples) noexcept {
     RenderTargetDesc desc;
     desc.size = FollowTarget{output};
     desc.format = format;
     desc.filter = TextureFilter::Linear;
     desc.samples = samples;
-    return textures.CreateTarget(desc);
+    return desc;
 }
 
 RenderTargetFormat PictureFormatOf(const CameraPictureNeed& need) noexcept {
@@ -139,8 +140,10 @@ RenderTargetFormat PictureFormatOf(const CameraPictureNeed& need) noexcept {
 
 } // namespace
 
+RenderTargetDesc PictureDescOf(const CameraPictureNeed& need) noexcept { return FollowingDescOf(need.output, PictureFormatOf(need), 1); }
+
 TextureId TakeSecondPicture(CameraPictures::Picture& picture, RenderTextures& textures) {
-    if (!picture.picture.second) picture.picture.second = MakePicture(textures, picture.need.output, PictureFormatOf(picture.need), 1);
+    if (!picture.picture.second) picture.picture.second = textures.CreateTarget(PictureDescOf(picture.need));
     picture.secondTaken = true;
     return *picture.picture.second;
 }
@@ -148,7 +151,7 @@ TextureId TakeSecondPicture(CameraPictures::Picture& picture, RenderTextures& te
 void SyncCameraPictures(const std::span<const CameraPictureNeed> needs, RenderTextures& textures, CameraPictures& pictures,
                         const std::span<const CameraDepthNeed> depthNeeds) {
     const auto make = [&](const std::optional<TextureId>& output, const RenderTargetFormat format, const std::uint32_t samples) {
-        return MakePicture(textures, output, format, samples);
+        return textures.CreateTarget(FollowingDescOf(output, format, samples));
     };
     std::vector<CameraPictures::Picture> kept;
     std::vector<CameraPictures::Depth> depths;
@@ -177,7 +180,7 @@ void SyncCameraPictures(const std::span<const CameraPictureNeed> needs, RenderTe
             kept.push_back(picture);
         } else {
             const RenderTargetFormat format = PictureFormatOf(need);
-            CameraPictures::Picture made{need, CameraPicture{make(need.output, format, 1), std::nullopt, std::nullopt}};
+            CameraPictures::Picture made{need, CameraPicture{textures.CreateTarget(PictureDescOf(need)), std::nullopt, std::nullopt}};
             if (need.samples > 1) made.picture.multisampled = make(need.output, format, need.samples);
             kept.push_back(made);
         }

@@ -1,6 +1,6 @@
 # 渲染管線 G 段「景深＋動態模糊」的小宣告（`v8-arch-gyo2-render-g`）
 
-更新：2026-12-16（第一稿）。Owner：G 段任務卡（GYO2 主會話 `local_cb825af5` 開）。**狀態：宣告；第 7 節一題交使用者；動工前核准由主會話交使用者，核准前不寫程式。**
+更新：2026-12-16（G1 實作，第 1.7 節）。Owner：G 段任務卡（GYO2 主會話 `local_cb825af5` 開）。**狀態：動工前已核准**（使用者 2026-12-16「照建議，都核准」，HANDOFF `v8-arch-gyo2-1216-approve-wave1`；Q-G-1＝A，第 7 節；其餘照本頁）；G1 實作中，G2、G3 未動工。
 總宣告：[渲染管線宣告](render-pipeline-declaration.zh-Hant.md)（第 5 節的樹、第 5.1 節的批次表、第 8 節）。後處理鏈的現況在 [D 段分頁](render-pipeline-d-declaration.zh-Hant.md)第 3.10、3.11 節（「目前的畫面」兩張互換、TAA）。G 段寫成分頁，不在總宣告裡占節號（同 D、F 段）。
 
 **核心一句**（照總宣告）：Engine 只給「只有 Engine 做得到」的機制（後處理 pass 在鏈上的位置、深度與 motion vector 怎麼交給 shader、跨幀的相機狀態）；景深與動態模糊的式子是 Engine 給的預設規則，作者可以換掉；哪台相機開、焦距與光圈多少、快門角多大，是遊戲的資料（過場的相機軌道寫它們）。
@@ -131,6 +131,16 @@ Opus／high（上段：公開介面＝相機的元件 `DepthOfField`；後處理
 - 時間超過估計的 1.5 倍，或單一問題超過 2 小時 → 停下回報。
 
 估時：18～26 h〔估，未量；比 D1 的 bloom 少霧與 grading 的 ABI，多 Bokeh 的 MRT 與輔助 target〕。
+
+### 1.7 實作時的變動（G1，卡片判）
+
+和第 1.2～1.5 節不同、實作時定下的地方：
+
+- **名字**：抽取 System 叫 `ExtractDepthOfField`（暫名 `ExtractCameraLens`）——一個元件一個抽取 System（Bevy 的 `ExtractComponentPlugin` 也是一個元件一個），G2 的 `MotionBlur` 另開自己的；模式是 `DepthOfField::Mode`（同 `Bloom::CompositeMode`、`Tonemapping::Method` 的巢狀寫法，暫名 `DepthOfFieldMode`）；計數是 `ExtractedCamera::depthOfFieldSkipped`／`MeshRenderStatus::DepthOfFieldSkipped()`（暫名 `DofSkipped`，縮寫照命名規範展開）。
+- **畫面的描述只寫一處**：`render` 公開 `PictureDescOf(const CameraPictureNeed&)`，相機的畫面、第二張畫面與 Bokeh 的輔助 target 都用它；`RenderTargets.cpp` 內部的 `FollowingDescOf` 給畫面、多重取樣的畫面與深度共用（原 `MakePicture`）。`PictureNeedOf` 最後一個參數改名 `antiAliased` → `readsAround`（DOF 也是「讀周圍像素的後處理」，不是抗鋸齒）。
+- **GPU 判定的場景是 24×16**（第 1.3 節寫 16×16）：方的畫面分不出「CoC 用寬還是用高」（突變 `dof-coc-width`）。
+- **突變 20 個**（門檻 20）：第 1.4 節的 19 個候選各一個（「取樣格數少一」做在 box blur：Gaussian 的迴圈一次取兩格，support 2 與 1 取一樣的樣本）＋ `dof-bokeh-first-no-diagonal`（第一個 pass 的第二個輸出，別的突變碰不到）。焦距 0 的 `FLT_EPSILON` 下限有 `[dof-coc-scale-zero]` 測，不另立突變（門檻內）。
+- **既有突變的 find（D184）**：這批的改動使四個 find 不再剛好出現一次，照新程式改 find、意思不變：`pp-bloom-after-tonemapping`、`pp-bloom-before-resolve`（`postprocess_mutations.json`）、`pp-fxaa-before-tonemapping`（`taa_mutations.json`）；`tm-sync-filter`（`hdr_mutations.json`）因 `FollowingDescOf` 合併回一處，find 不改。`PictureNeedOf` 的參數改名跟著改 `antialias_mutations.json`、`hdr_mutations.json` 的 find／replace。
 
 ## 2. G2 小宣告：動態模糊（`v8-arch-gyo2-render-g2`）
 
@@ -312,7 +322,7 @@ v8-arch-gyo2-render-g（一個 PR，批各自 commit；fewer-prs）
 
 只列和 Bevy（主參考）不同、或會推翻已定的地方；其他是第 1～3 節的卡片判、可推翻。
 
-**Q-G-1 鏡頭切換的旗標放哪**（推翻 D3 已合併的公開介面時才需要使用者定）。背景：過場會在同一台相機的軌道上硬切；切換的那一幀 motion vector 是「新位置 − 舊位置」，motion blur 會把整個畫面拖一幀，TAA 會把兩個鏡頭混在一起。D3 已有 `TemporalAntiAliasing::reset`（Bevy 的形，只給 TAA）。
+**Q-G-1 鏡頭切換的旗標放哪**（推翻 D3 已合併的公開介面時才需要使用者定）。**決定：A**（使用者 2026-12-16「照建議，都核准」，HANDOFF `v8-arch-gyo2-1216-approve-wave1`）；改 D3 已合併的公開介面，照實列進合併前核准頁。背景：過場會在同一台相機的軌道上硬切；切換的那一幀 motion vector 是「新位置 − 舊位置」，motion blur 會把整個畫面拖一幀，TAA 會把兩個鏡頭混在一起。D3 已有 `TemporalAntiAliasing::reset`（Bevy 的形，只給 TAA）。
 
 - **A（建議）切換是相機的事，放在相機那一層**：新的一次性元件（暫名 `CameraCut`，名字實作時照命名規範定）。作者（或過場的遊戲程式讀標記）在切換的那一幀放上；`world_render` 照 D3 的 Once 式在下一個 First 拿掉（`NoteTaaResets`／`SettleTaaResets` 改成看它）；渲染側：相機的歷史重設（TAA 不取樣歷史、motion blur 不跑、前一幀的 view 換成這一幀的）。**`TemporalAntiAliasing::reset` 拿掉**，TAA 改看它。
   - 根據：Unreal 的 `bCameraCut`、Unity HDRP 的歷史重設都在 view／相機那一層，TAA 與 motion blur 共用〔知〕。「這一幀和上一幀不連續」是一件事，之後的時間性效果（例 auto exposure、SSR 的時間濾波）也要看它。

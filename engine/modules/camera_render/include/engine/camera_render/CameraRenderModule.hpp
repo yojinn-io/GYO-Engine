@@ -15,15 +15,18 @@
 //
 // The cameras' settings (render-pipeline declaration sections 16 and 19, D declaration 2.3): ExtractCameraSettings, after
 // it, gives each extracted camera its Tonemapping's curve and its Exposure's scale, each 3D camera with Hdr, Msaa above
-// Off or Fxaa a picture of its own, and every 3D camera on a target such a camera draws on with the same samples the one
+// Off, Fxaa, TemporalAntiAliasing or DepthOfField (ExtractCameraTaa's and ExtractDepthOfField's, before it) a picture of
+// its own, and every 3D camera on a target such a camera draws on with the same samples the one
 // depth of that target and samples (render's CameraPictures, made by the render World itself); ComposeCameraPasses puts
 // that camera's resolve after its Transparent phase and its output pass after its PostProcess phase.
 //
 // Post-processing (render-pipeline D declaration 3.10; Bevy's post_process_write): in the compose stage, before
 // ComposeCameraPasses, one System each puts a camera's post-processing passes in its PostProcess phase, in this order:
-// QueueBloomPasses (a Hdr camera with Bloom: over its current picture), QueueTonemappingPasses (a Hdr camera whose
-// method is not None) and QueueFxaaPasses (a camera with Fxaa), the last two reading the current picture and writing
-// the other (render's TakePostProcessWrite). An author's post-processing System orders itself between them by their
+// QueueTaaPasses (a camera with TemporalAntiAliasing), QueueBloomPasses (a Hdr camera with Bloom: over its current
+// picture), QueueDepthOfFieldPasses (a camera with DepthOfField, render-pipeline G declaration 1.2 point 3; its
+// auxiliary target taken from render_world's RenderTargetCache), QueueTonemappingPasses (a Hdr camera whose method is
+// not None) and QueueFxaaPasses (a camera with Fxaa), all but the bloom reading the current picture and writing the
+// other (render's TakePostProcessWrite). An author's post-processing System orders itself between them by their
 // names (a HDR effect before QueueTonemappingPassesSystem, one on the curve's output after it) and takes its writes the
 // same way.
 //
@@ -65,6 +68,9 @@ struct QueueTaaPassesSystem final {
 };
 struct QueueBloomPassesSystem final {
     static constexpr std::string_view kName = "QueueBloomPasses";
+};
+struct QueueDepthOfFieldPassesSystem final {
+    static constexpr std::string_view kName = "QueueDepthOfFieldPasses";
 };
 struct QueueTonemappingPassesSystem final {
     static constexpr std::string_view kName = "QueueTonemappingPasses";

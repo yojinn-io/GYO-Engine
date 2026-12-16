@@ -322,9 +322,11 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
     std::uint64_t dropped = 0;
     std::uint64_t ssaoSkipped = 0;
     std::uint64_t taaSkipped = 0;
+    std::uint64_t depthOfFieldSkipped = 0;
     for (std::size_t i = 0; i < cameras->cameras.size() && i < slots.byCamera.size(); ++i) {
         const Render::ExtractedCamera& camera = cameras->cameras[i];
         if (camera.taaSkipped) ++taaSkipped;
+        if (camera.depthOfFieldSkipped) ++depthOfFieldSkipped;
         const std::span<const Render::Queued3dDraw> forCamera =
             i < handed.byCamera.size() ? std::span<const Render::Queued3dDraw>(handed.byCamera[i]) : std::span<const Render::Queued3dDraw>{};
         Render::PreviousGeometry previous;
@@ -357,6 +359,7 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
         link->status->SetShadowMapsDropped(maps->punctual.dropped);
         link->status->SetSsaoSkipped(ssaoSkipped);
         link->status->SetTaaSkipped(taaSkipped);
+        link->status->SetDepthOfFieldSkipped(depthOfFieldSkipped);
     }
     return {};
 }

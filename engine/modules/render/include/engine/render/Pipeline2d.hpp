@@ -22,6 +22,7 @@
 
 #include "engine/camera/Camera.hpp"
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/render/DepthOfField.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTargets.hpp"
@@ -46,7 +47,7 @@ struct ExtractedCamera final {
     std::int32_t order = 0;
     // The pass target its CameraTarget maps to (nullopt: the main target).
     std::optional<TextureId> target;
-    // A 3D camera with Hdr, Msaa above Off, Fxaa or TemporalAntiAliasing: its pictures (CameraPictures,
+    // A 3D camera with Hdr, Msaa above Off, Fxaa, TemporalAntiAliasing or DepthOfField: its pictures (CameraPictures,
     // RenderTargets.hpp), on which its phases up to PostProcess draw (PhaseTarget, Compose.hpp); its output pass then
     // puts the current one on target (ComposePasses). nullopt: it draws on target.
     std::optional<CameraPicture> picture;
@@ -72,6 +73,11 @@ struct ExtractedCamera final {
     // (BloomTargets, Bloom.hpp; mip 0 first), which ComposePasses' bloom passes draw on.
     std::optional<Bloom> bloom;
     std::vector<TextureId> bloomMips;
+    // A 3D camera with DepthOfField drawing it this frame (DepthOfField.hpp; none on a camera with Msaa above Off): its
+    // passes' values. depthOfFieldSkipped: one with DepthOfField that does not draw it (DepthOfFieldSkipped), for
+    // mesh_render's count (MeshRenderStatus::DepthOfFieldSkipped).
+    std::optional<ViewDepthOfField> depthOfField;
+    bool depthOfFieldSkipped = false;
     // A 3D camera with DepthPrepass, NormalPrepass or ScreenSpaceAmbientOcclusion (Prepass.hpp): it draws a prepass into
     // depth, and with a normal prepass into normals (its normal target, PrepassTargets).
     bool prepass = false;

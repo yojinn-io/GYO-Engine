@@ -39,7 +39,8 @@ enum class CameraPhase : std::uint8_t {
     // What is blended over the scene (Bevy's main_transparent_pass_3d and Transparent2d): sprite_render's Pass2D.
     Transparent,
     // Full-screen passes over the camera's pictures, before its output pass (Bevy's EarlyPostProcess and PostProcess):
-    // camera_render's TAA, bloom, tonemapping and FXAA, in the order of their Systems, and an author's between them.
+    // camera_render's TAA, bloom, depth of field, tonemapping and FXAA, in the order of their Systems, and an author's
+    // between them.
     PostProcess,
     // Over everything of the camera, after post-processing (Bevy's ui_pass): ui_render's Pass2D.
     Overlay,
@@ -101,7 +102,7 @@ struct CameraPasses final {
 // Pass2D whose one draw is an opaque rectangle over it); a camera without one clears nothing. Then the camera's phases
 // in CameraPhase's order, each phase's passes in their order. Empties every list.
 //
-// A camera with a picture (ExtractedCamera::picture: Hdr, Msaa, Fxaa or TemporalAntiAliasing; render-pipeline declaration
+// A camera with a picture (ExtractedCamera::picture: Hdr, Msaa, Fxaa, TemporalAntiAliasing or DepthOfField; render-pipeline declaration
 // section 16, revision 16.8, and D declaration 2.3 point 2 and 3.10) clears its target as one without does, its picture
 // being its own: its picture is cleared whole each frame (its multisampled picture when it has Msaa; to its colour, or
 // transparent black: it draws over what the cameras before it drew, which its picture does not hold); its phases draw

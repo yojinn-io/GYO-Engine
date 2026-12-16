@@ -775,6 +775,30 @@ static_assert(sizeof(TaaParameters) == 16);
     return TaaParameters{{reset ? 1.0F : 0.0F, linear ? 1.0F : 0.0F, 0.0F, 0.0F}};
 }
 
+// ---- The depth of field passes (render-pipeline G declaration 1.2 points 3 and 4; DepthOfField.hpp's
+// CameraDepthOfFieldPasses): the Engine's full-screen shaders of Bevy's dof.wesl and gaussian_blur.wesl
+// (bevy_post_process/src, at 6a911653f), one entry point a shader. Their inputs: the camera's current picture (read
+// between its texels linearly), for the Bokeh second pass the auxiliary target its first pass wrote, and last the
+// camera's depth (the nearest). The Bokeh first pass writes two targets, the destination first (the vertical blur) and
+// the auxiliary one (it mixed with the first diagonal). All take DepthOfFieldParameters and blur the four channels of
+// the premultiplied picture alike.
+inline constexpr std::string_view kDepthOfFieldGaussianFragmentSource = "dof_gaussian.frag.hlsl";
+inline constexpr std::uint32_t kDepthOfFieldGaussianInputs = 2;
+inline constexpr std::string_view kDepthOfFieldBokehFirstFragmentSource = "dof_bokeh_first.frag.hlsl";
+inline constexpr std::uint32_t kDepthOfFieldBokehFirstInputs = 2;
+inline constexpr std::uint32_t kDepthOfFieldBokehFirstTargets = 2;
+inline constexpr std::string_view kDepthOfFieldBokehSecondFragmentSource = "dof_bokeh_second.frag.hlsl";
+inline constexpr std::uint32_t kDepthOfFieldBokehSecondInputs = 3;
+struct DepthOfFieldParameters final {
+    // ViewDepthOfField's focalDistance, cocScale, maxCircleOfConfusionDiameter, maxDepth (Bevy's DepthOfFieldParams).
+    float lens[4];
+    // x: depthScale, y: depthTerm, z: 1 for an orthographic projection, w: 0 (a depth to the distance, ViewDepthOfField).
+    float view[4];
+    // x, y: the Gaussian pass's direction in pixels ((1, 0) horizontal, (0, 1) vertical; 0 for the Bokeh ones); z, w: 0.
+    float direction[4];
+};
+static_assert(sizeof(DepthOfFieldParameters) == 48);
+
 // ---- The FXAA pass (render-pipeline D declaration 2.3 point 4; Compose.hpp's FxaaPass): a full-screen fragment shader of
 // the Engine's own (NVIDIA's FXAA 3.11 as Bevy's fxaa.wesl has it). Its one input is a picture of bytes as large as the
 // target, read between its texels linearly; its parameters one float4: lane 0 the edge threshold, lane 1 the edge

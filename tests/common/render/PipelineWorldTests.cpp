@@ -2636,3 +2636,124 @@ TEST_CASE("render_extract: a camera's Skybox and EnvironmentMapLight: their cube
     Frames(*p);
     CHECK_MESSAGE((ScenePass() != nullptr && !ScenePass()->skybox && images->Refused() == 1), "[env-world-plane-refused] a plane as a sky: none, counted");
 }
+
+// ---- Depth of field (render-pipeline G declaration section 1, G1-2).
+
+namespace {
+
+// The index of the first full-screen pass of these shaders in passes, or passes.size().
+std::size_t FirstNamed(const std::vector<R::RenderPass>& passes, const R::RenderShaders& shaders, const std::vector<std::string>& names) {
+    for (std::size_t i = 0; i < passes.size(); ++i) {
+        const auto* f = std::get_if<R::PassFullscreen>(&passes[i]);
+        const std::string* name = f != nullptr ? shaders.NameOf(f->shader) : nullptr;
+        if (name != nullptr && std::find(names.begin(), names.end(), *name) != names.end()) return i;
+    }
+    return passes.size();
+}
+
+// The full-screen passes of these shaders in passes, in order.
+std::vector<const R::PassFullscreen*> AllNamed(const std::vector<R::RenderPass>& passes, const R::RenderShaders& shaders, const std::vector<std::string>& names) {
+    std::vector<const R::PassFullscreen*> out;
+    for (const R::RenderPass& pass : passes) {
+        const auto* f = std::get_if<R::PassFullscreen>(&pass);
+        const std::string* name = f != nullptr ? shaders.NameOf(f->shader) : nullptr;
+        if (name != nullptr && std::find(names.begin(), names.end(), *name) != names.end()) out.push_back(f);
+    }
+    return out;
+}
+
+const std::vector<std::string> kDofShaders{"dof_gaussian.frag", "dof_bokeh_first.frag", "dof_bokeh_second.frag"};
+
+} // namespace
+
+TEST_CASE("render_extract: DepthOfField: after TAA and bloom, before tonemapping and FXAA, reading the camera's depth; Bokeh's auxiliary target written before it is read") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    game.Insert(2, R::Hdr{});
+    game.Insert(2, R::Bloom{});
+    game.Insert(2, R::Fxaa{});
+    game.Insert(2, R::TemporalAntiAliasing{});
+    game.Insert(2, R::DepthOfField{});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    Frames(*p);
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->depthOfField.has_value() && camera->depth.has_value()));
+    const std::vector<R::RenderPass>& all = seen.back().all;
+    std::size_t taaAt = all.size();
+    REQUIRE(TaaPassOf(all, &taaAt) != nullptr);
+    const std::size_t bloomAt = FirstNamed(all, shaders, {"bloom_upsample.frag"});
+    const std::size_t dofAt = FirstNamed(all, shaders, kDofShaders);
+    const std::size_t tonemapAt = FirstNamed(all, shaders, {"tonemapping.frag"});
+    const std::size_t fxaaAt = FirstNamed(all, shaders, {"fxaa.frag"});
+    CHECK_MESSAGE((taaAt < bloomAt && bloomAt < dofAt && dofAt < tonemapAt && tonemapAt < fxaaAt && fxaaAt < all.size()),
+                  "[dof-world-order] TAA, bloom, depth of field, tonemapping, FXAA (Bevy's after(bloom).before(tonemapping))");
+    const std::vector<const R::PassFullscreen*> dof = AllNamed(all, shaders, kDofShaders);
+    REQUIRE_MESSAGE(dof.size() == 2, "[dof-world-passes] the default, Gaussian: two passes");
+    const auto* tonemapPass = std::get_if<R::PassFullscreen>(&all[tonemapAt]);
+    CHECK_MESSAGE((dof[0]->inputs.back() == *camera->depth && dof[1]->inputs.back() == *camera->depth && dof[1]->inputs[0] == dof[0]->target &&
+                   tonemapPass != nullptr && tonemapPass->inputs[0] == dof[1]->target),
+                  "[dof-world-reads] each reads the camera's depth and what the pass before it wrote; the tonemapping reads the last");
+    CHECK_MESSAGE(!Unwritten(all, seen.back().retained, textures), "[dof-world-rp3] every picture written before it is read");
+
+    R::DepthOfField bokeh;
+    bokeh.mode = R::DepthOfField::Mode::Bokeh;
+    game.Insert(2, bokeh);
+    Frames(*p);
+    const std::vector<const R::PassFullscreen*> twoTargets = AllNamed(seen.back().all, shaders, kDofShaders);
+    REQUIRE(twoTargets.size() == 2);
+    CHECK_MESSAGE((twoTargets[0]->moreTargets.size() == 1 && twoTargets[1]->inputs.size() == 3 && twoTargets[1]->inputs[1] == twoTargets[0]->moreTargets[0]),
+                  "[dof-world-bokeh] the first pass writes the auxiliary target the second reads");
+    CHECK_MESSAGE(!Unwritten(seen.back().all, seen.back().retained, textures), "[dof-world-bokeh-rp3] the auxiliary target drawn before it is read");
+}
+
+TEST_CASE("render_extract: DepthOfField alone gives a 3D camera a picture; on a multisampled camera it is not drawn, counted; a 2D camera's is not looked at") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    Frames(*p);
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    const std::vector<R::RenderPass> before = seen.back().all;
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    CHECK_MESSAGE((!camera->picture && !camera->depthOfField && AllNamed(before, shaders, kDofShaders).empty()),
+                  "[dof-world-none] without DepthOfField: no picture of its own, no pass");
+
+    game.Insert(2, R::DepthOfField{});
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    CHECK_MESSAGE((camera->picture.has_value() && camera->depthOfField.has_value() && AllNamed(seen.back().all, shaders, kDofShaders).size() == 2),
+                  "[dof-world-picture] DepthOfField alone (no Hdr, Msaa, Fxaa, TAA): a picture of its own, its two passes");
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    REQUIRE(status != nullptr);
+    CHECK_MESSAGE(status->DepthOfFieldSkipped() == 0, "[dof-world-none-skipped] drawn, none skipped");
+
+    game.Insert(2, R::Msaa{});
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    CHECK_MESSAGE((!camera->depthOfField && camera->depthOfFieldSkipped && status->DepthOfFieldSkipped() == 1 &&
+                   AllNamed(seen.back().all, shaders, kDofShaders).empty()),
+                  "[dof-world-msaa-skipped] Msaa: no depth of field (SDL samples no multisampled depth), counted");
+
+    game.Remove<R::Msaa>(2);
+    game.Remove<C::Camera3d>(2);
+    game.Insert(2, C::Camera2d{});
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    CHECK_MESSAGE((!camera->depthOfField && !camera->depthOfFieldSkipped && AllNamed(seen.back().all, shaders, kDofShaders).empty()),
+                  "[dof-world-2d] a Camera2d's DepthOfField is not looked at");
+}

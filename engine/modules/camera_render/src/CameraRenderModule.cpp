@@ -14,11 +14,13 @@
 #include "engine/kernel/World.hpp"
 #include "engine/render/Bloom.hpp"
 #include "engine/render/Compose.hpp"
+#include "engine/render/DepthOfField.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Lights.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Prepass.hpp"
 #include "engine/render/RenderShaders.hpp"
+#include "engine/render/RenderTargetCache.hpp"
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render/RenderTextures.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
@@ -36,6 +38,9 @@ struct ExtractCamerasSystem final {
 };
 struct ExtractCameraTaaSystem final {
     static constexpr std::string_view kName = "ExtractCameraTaa";
+};
+struct ExtractDepthOfFieldSystem final {
+    static constexpr std::string_view kName = "ExtractDepthOfField";
 };
 
 SystemResult ExtractRenderTargets(Kernel::ExtractRes<Render::RenderTargets> source, Kernel::ExtractRes<Camera::CameraTargetSizes> sizes,
@@ -183,6 +188,22 @@ SystemResult ExtractCameraTaa(Kernel::Extract<Kernel::Read<Render::TemporalAntiA
     return {};
 }
 
+// After ExtractCameras: each 3D camera's DepthOfField (render-pipeline G declaration 1.2 point 2; DepthOfField.hpp),
+// its circle of confusion's scale from its projection; a camera with Msaa above Off does not draw it (depthOfFieldSkipped,
+// counted). Before ExtractCameraSettings, whose picture need follows it (a System of its own, as ExtractCameraTaa:
+// ExtractCameraSettings takes as many parameters as a System may).
+SystemResult ExtractDepthOfField(Kernel::Extract<Kernel::Read<Render::DepthOfField>> dofs, Kernel::Extract<Kernel::Read<Render::Msaa>> msaas,
+                                 Kernel::ResMut<Render::ExtractedCameras> cameras) {
+    for (Render::ExtractedCamera& camera : cameras.Get().cameras) {
+        const Render::DepthOfField* dof = dofs.Get(camera.entity);
+        if (!camera.is3d || dof == nullptr) continue;
+        const Render::Msaa* m = msaas.Get(camera.entity);
+        camera.depthOfFieldSkipped = Render::DepthOfFieldSkipped(m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1);
+        if (!camera.depthOfFieldSkipped) camera.depthOfField = Render::ViewDepthOfFieldOf(*dof, camera.computed.clipFromView);
+    }
+    return {};
+}
+
 SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hdr, Kernel::Extract<Kernel::Read<Render::Tonemapping>> tonemappings,
                                    Kernel::Extract<Kernel::Read<Render::Exposure>> exposures, Kernel::Extract<Kernel::Read<Render::Msaa>> msaas,
                                    Kernel::Extract<Kernel::Read<Render::Fxaa>> fxaas, Kernel::Extract<Kernel::Read<Render::ColorGrading>> gradings,
@@ -210,11 +231,12 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
         if (const Render::Fxaa* f = fxaas.Get(camera.entity)) camera.fxaa = *f;
         const Render::Msaa* m = msaas.Get(camera.entity);
         const std::uint32_t samples = m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1;
-        // Its TAA (ExtractCameraTaa's) brings an anti-aliased picture and a depth prepass with motion.
+        // Its TAA (ExtractCameraTaa's) brings a picture and a depth prepass with motion; its depth of field
+        // (ExtractDepthOfField's) a picture.
         const bool drawsTaa = camera.taa.has_value();
         const Camera::Viewport& vp = camera.computed.viewport;
         const Render::TargetSize viewport{static_cast<std::uint32_t>(vp.size.x), static_cast<std::uint32_t>(vp.size.y)};
-        if (const auto need = Render::PictureNeedOf(camera.entity, camera.target, camera.hdr, samples, camera.fxaa.has_value() || drawsTaa)) {
+        if (const auto need = Render::PictureNeedOf(camera.entity, camera.target, camera.hdr, samples, camera.fxaa.has_value() || drawsTaa || camera.depthOfField.has_value())) {
             needs.push_back(*need);
         }
         // Its prepass and SSAO (C declaration 5.3 points 1 and 2): SSAO brings both prepasses, on the depth of its target;
@@ -288,6 +310,19 @@ SystemResult QueueTaaPasses(Kernel::ResMut<Render::ExtractedCameras> cameras, Ke
     return {};
 }
 
+SystemResult QueueDepthOfFieldPasses(Kernel::ResMut<Render::ExtractedCameras> cameras, Kernel::ResMut<Render::CameraPasses> passes,
+                                     Kernel::ResMut<Render::RenderShaders> shaders, Kernel::ResMut<Render::CameraPictures> pictures,
+                                     Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::RenderTargetCache> cache) {
+    Render::CameraPasses& slots = passes.Get();
+    std::vector<Render::ExtractedCamera>& list = cameras.Get().cameras;
+    for (std::size_t i = 0; i < list.size() && i < slots.byCamera.size(); ++i) {
+        for (Render::PassFullscreen& pass : Render::CameraDepthOfFieldPasses(shaders.Get(), list[i], pictures.Get(), textures.Get(), cache.Get())) {
+            slots.byCamera[i][Render::CameraPhase::PostProcess].push_back(std::move(pass));
+        }
+    }
+    return {};
+}
+
 SystemResult QueueTonemappingPasses(Kernel::ResMut<Render::ExtractedCameras> cameras, Kernel::ResMut<Render::CameraPasses> passes,
                                     Kernel::ResMut<Render::RenderShaders> shaders, Kernel::ResMut<Render::CameraPictures> pictures,
                                     Kernel::ResMut<Render::RenderTextures> textures) {
@@ -349,12 +384,21 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     taaExtractMount.after.push_back(ExtractCamerasSystem{});
     taaExtract.mounts.push_back(std::move(taaExtractMount));
     r.AddSystem<&ExtractCameraTaa>(std::move(taaExtract));
+    Kernel::SystemOptions dofExtract;
+    dofExtract.name = std::string(ExtractDepthOfFieldSystem::kName);
+    Kernel::Mount dofExtractMount;
+    dofExtractMount.schedule = std::string(RenderWorld::kExtractSchedule);
+    dofExtractMount.stage = std::string(RenderWorld::kExtractSchedule);
+    dofExtractMount.after.push_back(ExtractCamerasSystem{});
+    dofExtract.mounts.push_back(std::move(dofExtractMount));
+    r.AddSystem<&ExtractDepthOfField>(std::move(dofExtract));
     hdrExtract.name = std::string(ExtractCameraSettingsSystem::kName);
     Kernel::Mount hdrMount;
     hdrMount.schedule = std::string(RenderWorld::kExtractSchedule);
     hdrMount.stage = std::string(RenderWorld::kExtractSchedule);
     hdrMount.after.push_back(ExtractCamerasSystem{});
     hdrMount.after.push_back(ExtractCameraTaaSystem{});
+    hdrMount.after.push_back(ExtractDepthOfFieldSystem{});
     hdrExtract.mounts.push_back(std::move(hdrMount));
     r.AddSystem<&ExtractCameraSettings>(std::move(hdrExtract));
     // The post-processing Systems, chained in the compose stage before ComposeCameraPasses.
@@ -372,8 +416,11 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     Kernel::Mount bloomMount;
     bloomMount.after.push_back(QueueTaaPassesSystem{});
     r.AddSystem<&QueueBloomPasses>(postProcess(QueueBloomPassesSystem::kName, std::move(bloomMount)));
+    Kernel::Mount dofMount;
+    dofMount.after.push_back(QueueBloomPassesSystem{});
+    r.AddSystem<&QueueDepthOfFieldPasses>(postProcess(QueueDepthOfFieldPassesSystem::kName, std::move(dofMount)));
     Kernel::Mount tonemappingMount;
-    tonemappingMount.after.push_back(QueueBloomPassesSystem{});
+    tonemappingMount.after.push_back(QueueDepthOfFieldPassesSystem{});
     r.AddSystem<&QueueTonemappingPasses>(postProcess(QueueTonemappingPassesSystem::kName, std::move(tonemappingMount)));
     Kernel::Mount fxaaMount;
     fxaaMount.after.push_back(QueueTonemappingPassesSystem{});

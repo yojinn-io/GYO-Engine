@@ -175,6 +175,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::PreviousGlobalTransform>({.name = "PreviousGlobalTransform"});
     r.Component<Render::PreviousSkinPose>({.name = "PreviousSkinPose"});
     r.Component<Render::Bloom>({.name = "Bloom"});
+    r.Component<Render::DepthOfField>({.name = "DepthOfField"});
     r.Component<Render::DistanceFog>({.name = "DistanceFog"});
     r.Component<Render::ColorGrading>({.name = "ColorGrading"});
     r.Component<Render::DirectionalLight>({.name = "DirectionalLight"});
