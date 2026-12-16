@@ -9576,7 +9576,7 @@
         "kernel-follow-target-declaration 5.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "            for (const Source& source : sources) check(source);\n",
+      "find": "            for (const Source& source : sourceCells) check(source);\n",
       "replace": "            (void)check;\n",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
@@ -9646,7 +9646,7 @@
         "kernel-follow-target-declaration 5.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                for (auto [at, end] = byTarget.equal_range(next); at != end; ++at) check(sources[at->second]);\n",
+      "find": "                for (auto [at, end] = byTarget.equal_range(next); at != end; ++at) check(sourceCells[at->second]);\n",
       "replace": "                (void)next;\n",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",

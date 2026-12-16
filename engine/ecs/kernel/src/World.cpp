@@ -1380,7 +1380,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                                              [](const NetSpawn& kept, EntityId key) { return kept.record->entity < key; });
             return at != net.spawns.end() && at->record->entity == id;
         };
-        std::vector<Source> sources;
+        std::vector<Source> sourceCells;
         // Lived in a record's window (declaration 3.2): destroyed since the window began, a ghost of this
         // application, or a new follower.
         auto livedInWindow = [&](EntityId target, std::uint64_t start) {
@@ -1390,14 +1390,14 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
         if (application.kind == Detail::Application::Kind::Change) {
             for (;;) {
                 // Each source cell of the net result: the insert its cell keeps, or the spawn's bundle part.
-                sources.clear();
+                sourceCells.clear();
                 std::set<std::pair<EntityId, ComponentId>> inserted;
                 for (const Record* r : net.inserts) {
                     if (Kind* kind = kindOf(r->id)) {
                         inserted.emplace(r->entity, r->id);
                         const EntityId target = kind->row->ops.targetIn(*r->value);
                         const bool spawned = spawnOf(r->entity);
-                        sources.push_back(Source{kind, r->entity, target, r->windowStart, spawned});
+                        sourceCells.push_back(Source{kind, r->entity, target, r->windowStart, spawned});
                         if (!spawned) recorded[{r->entity, static_cast<std::size_t>(kind - kinds.data())}] = Recorded{target, r->windowStart};
                     }
                 }
@@ -1414,7 +1414,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                             std::find(kept.taken.begin(), kept.taken.end(), part.component) != kept.taken.end()) {
                             continue;
                         }
-                        sources.push_back(Source{kind, spawn.entity, kind->row->ops.targetIn(*part.value), spawn.windowStart, true});
+                        sourceCells.push_back(Source{kind, spawn.entity, kind->row->ops.targetIn(*part.value), spawn.windowStart, true});
                     }
                 }
                 newFollowers.clear();
@@ -1428,21 +1428,21 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                 };
                 // The new followers: a worklist over the sources by target, to the closure.
                 std::multimap<EntityId, std::size_t> byTarget;
-                for (std::size_t i = 0; i < sources.size(); ++i) byTarget.emplace(sources[i].target, i);
+                for (std::size_t i = 0; i < sourceCells.size(); ++i) byTarget.emplace(sourceCells[i].target, i);
                 std::vector<EntityId> work;
                 auto check = [&](const Source& source) {
                     if (!source.spawned || !despawnsWith(source) || newFollowers.contains(source.entity) || !follows(source)) return;
                     newFollowers.insert(source.entity);
                     work.push_back(source.entity);
                 };
-                for (const Source& source : sources) check(source);
+                for (const Source& source : sourceCells) check(source);
                 while (!work.empty()) {
                     const EntityId next = work.back();
                     work.pop_back();
-                    for (auto [at, end] = byTarget.equal_range(next); at != end; ++at) check(sources[at->second]);
+                    for (auto [at, end] = byTarget.equal_range(next); at != end; ++at) check(sourceCells[at->second]);
                 }
                 std::vector<EntityId> oldFollowers;
-                for (const Source& source : sources) {
+                for (const Source& source : sourceCells) {
                     if (!follows(source)) continue;
                     if (!despawnsWith(source)) {
                         detachFollowers.emplace(source.entity, source.kind->row->source);
@@ -1462,7 +1462,7 @@ Engine::Base::Result<void, KernelError> World::ApplySync(std::uint32_t planPos, 
                 net = NetOf(records, view);
             }
         }
-        for (const Source& source : sources) {
+        for (const Source& source : sourceCells) {
             if (source.spawned && newFollowers.contains(source.entity)) {
                 notice(source.entity, true, *source.kind, source.target, source.windowStart, false);
             }

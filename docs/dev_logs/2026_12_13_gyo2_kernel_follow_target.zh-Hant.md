@@ -126,4 +126,5 @@ Owner：「任務卡」Kernel 子實體跟著關係目標消失（GYO2 重建主
 - `gyo_kernel_tests` 606 案、4473 斷言全綠，`gyo_kernel_tests_reversed` 一樣；`gyo_world_inspection_tests` 13 案全綠。
 - 突變：審查修正後範圍 A 25/25（`s5-mutations.log`）；修訂 5 之後 30/30（`s5-mutations-rev5.log`）；world_inspection 1/1（`s5-mutations-wi.log`）。
 - 第一輪 L1（`5143a73e9`，run 49129342019）：windows-x64 編譯失敗，MSVC C1128（`RelationshipTests.cpp` 超過目的檔的 section 上限）。照 repo 既有做法（net、world_inspection 等 7 個測試目標）在 Kernel 測試目標加 `/bigobj`；把 kernel-follow-target 一節拆成獨立檔要先抽共用的測試工具，列為後續（純淨 11）。修正後重新 dispatch。
+- 第二輪 L1（`6541e1b9e`，run 49134161756）：linux-x64、macos-arm64 綠；windows-x64 卡在警告閘，C4456（`World.cpp` 第 1531、1587 行既有的 `ColumnBase& sources` 遮住本卡在外層加的 `std::vector<Source> sources`）。把本卡的變數改名 `sourceCells`，兩條 find 指到它的突變（`ktf-no-new-follower`、`ktf-closure-one-round`）跟著改，重跑 2/2 killed（`s5-mutations-c4456.log`）。Kernel 606 案、reversed、world_inspection 重跑全綠。
 - 還沒跑：Module／遊戲的 test preset（本機）、Linux 主機的完整突變重跑（先找主會話排時段）。
