@@ -51,7 +51,8 @@ struct CameraTaa final {
     // The history it reads (written the frame before) and the one it writes; read is not read when reset is true.
     TextureId read{};
     TextureId write{};
-    // Its camera's history starts again this frame (CameraHistory::reset, CameraHistory.hpp).
+    // Its TAA starts again this frame: its camera's history does (CameraHistory::reset, CameraHistory.hpp), or the
+    // TAA history it would read has no picture (made anew at a new size, output or format, or a frame not drawn).
     bool reset = true;
     // The jitter of this frame (kTaaJitter), and its world to clip space with it, which its 3D passes draw with.
     Math::Vec2 jitter{};

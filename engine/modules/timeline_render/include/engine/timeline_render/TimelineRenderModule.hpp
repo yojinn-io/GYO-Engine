@@ -1,7 +1,7 @@
 #pragma once
 
 // timeline_render (docs/architecture/target/v2/render-pipeline-g-declaration.zh-Hant.md section 3; timeline.zh-Hant.md
-// section 4.1): the glue between world_timeline and render, as timeline_model is between world_timeline and model.
+// section 4.2): the glue between world_timeline and render, as timeline_model is between world_timeline and model.
 // Curve tracks of float that write the bound camera's DepthOfField (render's Drawables.hpp): kFocalDistanceKind its
 // focalDistance (a pull of focus), kApertureFStopsKind its apertureFStops. A bound entity without a DepthOfField is
 // that track's NoTarget, as camera.fov on an orthographic camera. They write on the frames world_timeline's

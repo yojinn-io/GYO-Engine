@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Declared mutants of the motion blur and the camera histories it shares with TAA (render-pipeline G declaration section 2, v8-arch-gyo2-render-g; 判定 G2-1, G2-2, G2-3 and G2-5; render RD〔動態模糊〕 (its number given when merged)). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9); at most 24 (the declaration's cap). The gm- cases need a GPU (label gpu, Lavapipe); the shader ones rebuild the embedded shaders. Not added (with the reason): a sample's speed its whole motion, not half (equivalent: Bevy's similarity divides by the same speed, so sampleSpeed * similarity is the same product; it survived and was replaced by mb-shader-similarity-signed); the fall back to the picture when no sample counts (weightTotal 0: no scene here drops every sample of a moving pixel; a division by 0 there); the TAA targets not made for a camera with motion alone ([mb-world-alone] checks none; left out to keep within the cap); 'behind' without its sky term (equivalent: the sky's samples are taken before it is looked at).",
+  "description": "Declared mutants of the motion blur and the camera histories it shares with TAA (render-pipeline G declaration section 2, v8-arch-gyo2-render-g; 判定 G2-1, G2-2, G2-3 and G2-5; render RD〔動態模糊〕 (its number given when merged)). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9); at most 24 (the declaration's cap). The gm- cases need a GPU (label gpu, Lavapipe); the shader ones rebuild the embedded shaders. Not added (with the reason): a pass of samples 0, or of a shutter angle of 0, drawn (Bevy draws none; drawn, either gives back the picture as it was: no step moves, so a wasted pass only; [mb-pass-no-samples] and [mb-pass-no-shutter] check the condition; replaced after the G2+G3 review by mb-prepass-motion-taa-only and mb-history-reset-view-kept); a sample's speed its whole motion, not half (equivalent: Bevy's similarity divides by the same speed, so sampleSpeed * similarity is the same product; it survived and was replaced by mb-shader-similarity-signed); the fall back to the picture when no sample counts (weightTotal 0: no scene here drops every sample of a moving pixel; a division by 0 there); the TAA targets not made for a camera with motion alone ([mb-world-alone] checks none; left out to keep within the cap); 'behind' without its sky term (equivalent: the sky's samples are taken before it is looked at).",
   "mutants": [
     {
       "id": "mb-shader-no-shutter",
@@ -38,7 +38,7 @@
         "render RD〔動態模糊〕"
       ],
       "file": "engine/modules/render/shaders/motion_blur.frag.hlsl",
-      "find": "const float noise = InterleavedGradientNoise(float2(fragCoords), frame);",
+      "find": "const float noise = InterleavedGradientNoise(float2(fragCoords), uint(motionBlurLanes.z));",
       "replace": "const float noise = 0.0f;",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu motion blur: a square moving right*",
@@ -171,32 +171,32 @@
       "expect": "\\[mb\\-pass\\-reset\\]"
     },
     {
-      "id": "mb-pass-no-samples-drawn",
-      "what": "G2-1: a pass of no samples drawn (Bevy draws none)",
+      "id": "mb-prepass-motion-taa-only",
+      "what": "G2-2: the prepass writes motion only for a TAA camera (D3's condition: a MotionBlur camera alone blurs nothing)",
       "guards": [
-        "render-pipeline-g-declaration 判定 G2-1",
-        "render RD〔動態模糊〕"
+        "render-pipeline-g-declaration 判定 G2-2",
+        "render RD-32"
       ],
-      "file": "engine/modules/render/src/MotionBlur.cpp",
-      "find": "if (blur.samples == 0 || blur.shutterAngle <= 0.0F || camera.history->reset) return std::nullopt;",
-      "replace": "if (blur.shutterAngle <= 0.0F || camera.history->reset) return std::nullopt;",
+      "file": "engine/modules/render/src/Prepass.cpp",
+      "find": "if (camera.history && camera.motion) {",
+      "replace": "if (camera.taa && camera.motion) {",
       "target": "gyo_render_tests",
-      "cases": "render: no motion blur pass*",
-      "expect": "\\[mb\\-pass\\-no\\-samples\\]"
+      "cases": "render_extract: MotionBlur alone*",
+      "expect": "\\[mb\\-world\\-alone\\]"
     },
     {
-      "id": "mb-pass-shutter-zero-drawn",
-      "what": "G2-1: a shutter angle of 0 drawn",
+      "id": "mb-history-reset-view-kept",
+      "what": "G2-3: on a reset the frame before's view kept (a cut's frame measures the camera's jump as motion)",
       "guards": [
-        "render-pipeline-g-declaration 判定 G2-1",
-        "render RD〔動態模糊〕"
+        "render-pipeline-g-declaration 判定 G2-3",
+        "render RD-32"
       ],
-      "file": "engine/modules/render/src/MotionBlur.cpp",
-      "find": "if (blur.samples == 0 || blur.shutterAngle <= 0.0F || camera.history->reset) return std::nullopt;",
-      "replace": "if (blur.samples == 0 || blur.shutterAngle < 0.0F || camera.history->reset) return std::nullopt;",
+      "file": "engine/modules/render/src/CameraHistory.cpp",
+      "find": "history.previousClipFromWorld = history.reset ? need.clipFromWorld : entry.previousClipFromWorld;",
+      "replace": "history.previousClipFromWorld = entry.previousClipFromWorld;",
       "target": "gyo_render_tests",
-      "cases": "render: no motion blur pass*",
-      "expect": "\\[mb\\-pass\\-no\\-shutter\\]"
+      "cases": "render: taa: a camera's two histories swap by its count*",
+      "expect": "\\[taa\\-history\\-reset\\]"
     },
     {
       "id": "mb-pass-inputs-swapped",
@@ -290,8 +290,8 @@
         "render RD〔動態模糊〕"
       ],
       "file": "engine/modules/render/src/CameraHistory.cpp",
-      "find": "history.reset = need.cut || made || taaStarts;",
-      "replace": "history.reset = made || taaStarts;",
+      "find": "history.reset = need.cut || made;",
+      "replace": "history.reset = made;",
       "target": "gyo_render_tests",
       "cases": "render_extract: a CameraCut on a MotionBlur camera*",
       "expect": "\\[mb\\-world\\-cut\\]"

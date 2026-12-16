@@ -89,8 +89,8 @@ TEST_CASE("render: CameraMotionBlurPass reads the picture, the motion and the de
     Abi::MotionBlurParameters parameters{};
     REQUIRE(pass->parameters.size() == sizeof(parameters));
     std::memcpy(&parameters, pass->parameters.data(), sizeof(parameters));
-    CHECK_MESSAGE((parameters.shutterAngle == 0.75F && parameters.samples == 3U && parameters.frame == 70U),
-                  "[mb-pass-parameters] its shutter angle, its samples, the camera's frames since its history started (the noise's)");
+    CHECK_MESSAGE((parameters.shutterAngle == 0.75F && parameters.samples == 3.0F && parameters.frame == 6.0F && parameters.unused == 0.0F),
+                  "[mb-pass-parameters] its shutter angle, its samples, the camera's frames since its history started modulo 64 (the noise's: 70 is 6)");
 }
 
 TEST_CASE("render: no motion blur pass without MotionBlur, with samples 0 or a shutter angle of 0 or below, on a reset, without motion") {

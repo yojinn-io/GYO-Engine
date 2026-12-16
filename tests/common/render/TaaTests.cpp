@@ -193,6 +193,37 @@ TEST_CASE("render: taa: a history without its picture starts again; a new size, 
     CHECK_MESSAGE(frames.Run({NeedOf(4)}).at(0).taa->reset, "[taa-history-back] back: new histories, reset");
 }
 
+TEST_CASE("render: taa: a TAA history without its picture starts the TAA alone, the view goes on; TAA off and on again; a camera without TAA keeps its view at a new format or target") {
+    Frames frames;
+    frames.Run({NeedOf(4, 1.0F)});
+    frames.Run({NeedOf(4, 2.0F)}, false);
+    const R::SyncedCameraHistory undone = frames.Run({NeedOf(4, 3.0F)}).at(0);
+    CHECK_MESSAGE((undone.taa->reset && !undone.history.reset && Same(undone.history.previousClipFromWorld, NeedOf(4, 2.0F).clipFromWorld)),
+                  "[taa-history-taa-only-reset] its TAA starts again; its view goes on (its motion, its motion blur drawn)");
+    // TAA off: its two histories let go, the view goes on; on again: new ones, its TAA reset (never reads one not drawn).
+    const R::CameraHistories::Entry withTaa = *frames.histories.Of(4);
+    R::CameraHistoryNeed off = NeedOf(4, 4.0F);
+    off.taa = false;
+    const R::SyncedCameraHistory offFrame = frames.Run({off}).at(0);
+    CHECK_MESSAGE((!offFrame.taa && !offFrame.history.reset && !frames.histories.Of(4)->taa && frames.textures.FindTarget((*withTaa.taa)[0]) == nullptr &&
+                   frames.textures.FindTarget((*withTaa.taa)[1]) == nullptr),
+                  "[taa-history-taa-off] TAA off: its histories let go, its view goes on");
+    const R::SyncedCameraHistory onFrame = frames.Run({NeedOf(4, 5.0F)}).at(0);
+    CHECK_MESSAGE((onFrame.taa && onFrame.taa->reset && !onFrame.history.reset && frames.histories.Of(4)->taa.has_value()),
+                  "[taa-history-taa-on] TAA on again: new histories, its TAA reset; its view goes on");
+    // A camera with motion alone (MotionBlur): no TAA histories; another format or target keeps its view.
+    Frames motion;
+    R::CameraHistoryNeed blur = NeedOf(7, 1.0F);
+    blur.taa = false;
+    motion.Run({blur});
+    blur.clipFromWorld = NeedOf(7, 2.0F).clipFromWorld;
+    blur.hdr = true;
+    blur.output = motion.textures.CreateTarget(R::RenderTargetDesc{});
+    const R::SyncedCameraHistory kept = motion.Run({blur}).at(0);
+    CHECK_MESSAGE((!kept.taa && !kept.history.reset && !motion.histories.Of(7)->taa && Same(kept.history.previousClipFromWorld, NeedOf(7, 1.0F).clipFromWorld)),
+                  "[taa-history-motion-only] no TAA histories; a new format and target keep its view");
+}
+
 TEST_CASE("render: taa: the TAA pass reads the picture, its history, motion and depth, writes the next picture and history; on a reset no history") {
     R::RenderTextures textures;
     textures.SetMainSize(R::TargetSize{40, 24});

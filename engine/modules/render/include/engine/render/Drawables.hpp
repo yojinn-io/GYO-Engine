@@ -230,7 +230,10 @@ struct DepthPrepass final {
 // G declaration 2.3 point 1): its depth prepass also writes each pixel's motion since the frame before (Rg16Float, uv
 // units, this frame's place less the frame before's) to a picture of its own, its view of the frame before kept from
 // frame to frame. TemporalAntiAliasing and MotionBlur bring it; an author's own temporal effect asks for it alone. Not
-// written on a camera with Msaa above Off (its motion target is single-sampled).
+// written on a camera with Msaa above Off (its motion target is single-sampled; not counted: no Engine effect is left
+// out, and the author's effect finds the camera without its motion target). On the frame its camera's history starts
+// again (CameraHistory::reset) its motion is not to be trusted: the meshes' frames before are kept only while the World
+// has a camera with motion, so one back after none reads a stale one (TAA and MotionBlur do not read it then).
 struct MotionVectorPrepass final {
     static constexpr bool kInSummary = false;
 };
@@ -665,8 +668,10 @@ struct TemporalAntiAliasing final {
 // reset true: what the camera keeps from frame to frame (its view of the frame before, its TAA history) is let go and
 // this frame starts it again, so neither TAA nor MotionBlur blends this frame's view with the one before: the author's
 // hard cut of one camera (a key on a track moving its Transform elsewhere). world_render sets it back to false at the
-// start of the frame after the one that drew with it (as TargetUpdate::Once). A camera made anew, or with no history
-// yet, starts its history anyway.
+// start of the frame after the one that drew with it (as TargetUpdate::Once). Set it in the frame of the cut, before the
+// render World extracts that frame: a System in Update, or one that reacts to world_timeline's TimelineMarker ordered
+// after its TimelineSet (PostUpdate); a frame later, the cut's frame is blurred and the next one is not. A camera made
+// anew, or with no history yet, starts its history anyway.
 struct CameraCut final {
     static constexpr bool kInSummary = false;
     bool reset = false;

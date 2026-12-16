@@ -9,6 +9,8 @@
 // - Motion and depth are read at the texel a sample falls in (Bevy reads the depth so, its motion linearly: GYO's motion
 //   target is read between its texels by the nearest, Prepass.cpp).
 // - A sample or the pixel not moving (a speed of 0) is not similar in motion (Bevy's 0 / 0 there is undefined).
+// - A sample's texel is clamped to the picture (a sample at uv 1 reads the last texel; Bevy's textureLoad there reads
+//   past it).
 // Inputs: t0 the camera's picture (linear between texels), t1 its motion (Rg16Float, uv units this frame less the frame
 // before), t2 its depth.
 #include "Fullscreen.hlsli"
@@ -23,10 +25,7 @@ SamplerState depthSampler : register(s2, space2);
 
 cbuffer MotionBlurParameters : register(b0, space3)
 {
-    float shutterAngle;
-    uint samples;
-    uint frame;
-    uint unused;
+    float4 motionBlurLanes;  // shutter angle, samples, frame modulo 64, 0 (ShaderAbi.hpp's MotionBlurParameters)
 };
 
 float2 MotionAt(int2 texel, float2 size)
@@ -48,11 +47,12 @@ float4 main(FullscreenVarying input) : SV_Target0
     const float4 baseColor = picture.SampleLevel(pictureSampler, uv, 0.0f);
     const float2 thisMotion = MotionAt(fragCoords, size);
     const float thisDepth = DepthAt(fragCoords, size);
+    const float shutterAngle = motionBlurLanes.x;
     const float2 exposure = shutterAngle * thisMotion;
     float4 accumulator = float4(0.0f, 0.0f, 0.0f, 0.0f);
     float weightTotal = 0.0f;
-    const int n = int(samples);
-    const float noise = InterleavedGradientNoise(float2(fragCoords), frame);
+    const int n = int(motionBlurLanes.y);
+    const float noise = InterleavedGradientNoise(float2(fragCoords), uint(motionBlurLanes.z));
     for (int i = -n; i < n; ++i) {
         const float2 stepVector = 0.5f * exposure * (float(i) + noise) / float(n);
         const float2 sampleUv = uv + stepVector;

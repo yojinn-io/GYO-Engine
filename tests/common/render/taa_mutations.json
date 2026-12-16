@@ -447,6 +447,20 @@
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu fxaa: on a Hdr camera*",
       "expect": "\\[ga\\-fxaa\\-linear\\-reference\\]"
+    },
+    {
+      "id": "taa-history-reset-by-taa",
+      "what": "G2 review: a TAA history without its picture resets the camera's history too (its view starts again: a frame of motion blur lost, the motion 0)",
+      "guards": [
+        "render-pipeline-g-declaration 第 2.8 節",
+        "render RD-32"
+      ],
+      "file": "engine/modules/render/src/CameraHistory.cpp",
+      "find": "history.reset = need.cut || made;",
+      "replace": "history.reset = need.cut || made || taaStarts;",
+      "target": "gyo_render_tests",
+      "cases": "render: taa: a TAA history without its picture*",
+      "expect": "\\[taa\\-history\\-taa\\-only\\-reset\\]"
     }
   ]
 }

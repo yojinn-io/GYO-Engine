@@ -39,7 +39,7 @@ Owner：渲染 G 段的任務卡。分支 `claude/gyo2-render-g-35f83e`，draft 
 既有測試裡判定的對象或寫法改了的，逐項五點（守的性質／放寬的面／收緊的面／放寬的性質是否由別的判定守住／根據與證據）：
 
 1. **`TaaTests.cpp`（`render.data`）`[taa-history-*]`**：`SyncTaaHistories` → `SyncCameraHistories`（`CameraHistoryNeed{taa = true, cut}`），歷史的 target 從 `entry.histories[i]` 改讀 `(*entry.taa)[i]`。守的性質：TAA 相機每台兩張、奇偶互換、換表整份丟、三個重設條件——不變。放寬：無。收緊：無。證據：同一組判定照過；`taa-swap-same`、`taa-table-kept`、`taa-no-picture-no-reset` 改 find 後 killed。
-2. **`PipelineWorldTests.cpp`（`render.extract`）`[taa-world-reset*]`、`[taa-world-back]`**：寫 `TemporalAntiAliasing{reset}` 改寫 `CameraCut{reset}`（Q-G-1 A）。守的性質：作者設、那一幀重設、下一個 First 寫回 false、渲染側不寫回——不變，對象換了。放寬的面：D3 的 `TemporalAntiAliasing` 預設 `reset = true`，第一幀的重設來自欄位；`CameraCut` 預設 false，第一幀的重設改來自「歷史是新的」。這一面由 `[taa-history-new]`（`render.data`）與 `[mb-world-first-none]` 守住。收緊：無。證據：`taa-reset-never-settled`、`taa-reset-settled-same-frame` 改 find 後 killed；`mb-history-cut-ignored` killed。
+2. **`PipelineWorldTests.cpp`（`render.extract`）`[taa-world-reset*]`、`[taa-world-back]`**：寫 `TemporalAntiAliasing{reset}` 改寫 `CameraCut{reset}`（Q-G-1 A）。守的性質：作者設、那一幀重設、下一個 First 寫回 false、渲染側不寫回——不變，對象換了。放寬的面：D3 的 `TemporalAntiAliasing` 預設 `reset = true`，第一幀的重設來自欄位；`CameraCut` 預設 false，第一幀的重設改來自「歷史是新的」。這一面由 `[taa-history-first]`（`render.data`）與 `[mb-world-first-none]` 守住。收緊：無。證據：`taa-reset-never-settled`、`taa-reset-settled-same-frame` 改 find 後 killed；`mb-history-cut-ignored` killed。
 3. **`Pipeline3dTests.cpp`（`render.pipeline3d`）`[taa-prepass-*]`、`[taa-queue-*]`**：前一幀的 view 從 `CameraTaa` 移到 `ExtractedCamera::history`；`Queue3d` 給前一幀的條件是 `history`，TAA 的案多放一個歷史。守的性質（motion 用前一幀沒有 jitter 的 view、深度用 jitter 過的、前一幀的 instance 並列）不變。放寬：無（條件從「TAA」變成「有歷史」是 G2 的設計，由 `[mb-world-alone]`、`[mb-world-motion-prepass]` 判）。證據：`taa-motion-jittered`、`taa-queue-previous-world-lost` killed。
 4. **`DepthOfFieldTests.cpp` `[dof-skipped]`、`PrepassTests.cpp` `[pp-need-msaa]`**：`DepthOfFieldSkipped`、`SsaoSkipped`（各帶「有沒有這個效果」）→ `IsMultisampled`（只看 sample 數）。守的性質：多重取樣的相機不跑——不變。放寬的面：「沒有這個效果就不算跳過」這一半移到抽取 System，由 `[dof-world-msaa-skipped]`、`[pp-world-msaa-skipped]`、`[taa-world-msaa-skipped]`、`[mb-world-msaa-skipped]`（計數 0／1）守住。證據：`dof-msaa-drawn`、`ssao-msaa`、`taa-msaa-drawn`、`mb-world-msaa-drawn` killed。
 5. **`plugins/sdl_gpu/tests/TaaTests.cpp`（`sdl_gpu.taa`）**：測試的骨架跟著改（`CameraHistories`、相機的 `history` 與 `taa`）；期待值與容差沒動。
@@ -67,6 +67,27 @@ linux-x64、macos-arm64 綠；**windows-x64 紅**：`sdl_gpu.linkage` 的 Direct
 - 存活 2：`mb-shader-sample-speed-whole`（樣本速度不除 2）。先加了一條隨方塊移動的條紋（讓方塊自己的遠樣本落在別的顏色上），仍存活；在 CPU 參考上把 2 換成 1 比全張，差 0。原因：Bevy 的 `similarity` 的分母是 `fragSpeed · sampleSpeed · 2`，`sampleSpeed` 的 `/2` 在 `sampleSpeed × similarity` 裡消掉，**等價突變**。退役（目錄的說明寫理由），名額換成 `mb-shader-similarity-signed`（拿掉 `abs`：落在像素後方、逆著它的動向的步不取），killed。條紋留著（方塊上有變化，其他 shader 突變的對照更敏感）。
 - 殺它們的測試改了（GPU 場景加條紋、W4 案加移動），照 D184 重跑 SQ 案的 6 條 shader 突變與 `mb-world-previous-only-taa`：7/7 killed。
 - 紀錄：`mutations-g2-motion-blur.log`、`mutations-g2-range-a.log`、`mutations-g2-rerun.log`。完整重跑（Linux docker）在 PR 合併前做。
+
+## G2＋G3 審查後（同日）
+
+設計審查（Opus／high）blocker 0、should 5、nit 8；純淨 Code Review（Fable／high）沒有阻擋合併的邏輯錯誤，中 3、中低 4、低 3。報告：`design-review-g2g3.md`、`pure-review-g2g3.md`（主 checkout 的 `build/evidence/v8-arch-gyo2-render-g/`）。改了什麼、不改的理由、交主會話的結構項，記在子宣告第 2.9 節。
+
+- **行為的修正**：歷史的重設與 TAA 的重設分開（`CameraHistory.cpp`）。改前：TAA＋motion blur 的相機改了大小（TAA 讀的那張沒有畫面），整個歷史重設，motion blur 少一幀、motion 歸零；沒有 TAA 的相機換了目標或 Hdr 也重設。改後只重設 TAA，view 照接。
+- **新測試**：`TaaTests.cpp` 一案四個判定（`[taa-history-taa-only-reset]`、`[taa-history-taa-off]`、`[taa-history-taa-on]`、`[taa-history-motion-only]`）。既有的 `[taa-history-no-picture]`、`[taa-history-format]`、`[taa-history-output]` 判的是 `CameraTaa::reset`，不變、照過。
+- **改判定的檢證**：`[mb-pass-parameters]`（參數改成 float4 lanes）。
+  1. 守的性質：參數照 MotionBlur 與相機的幀數傳。
+  2. 緩的面：沒有。
+  3. 緊的面：幀數取 64 的餘數（70 → 6）、第四格是 0。
+  4. 其他判定：GPU 的 `[gm-reference]` 用同一組參數照 CPU 參考比。
+  5. 證據：`ctest-review2.log`。
+- **突變**：
+  - `mb-pass-no-samples-drawn`、`mb-pass-shutter-zero-drawn` 退役。畫了也只是原圖，多一個 pass；條件由 `[mb-pass-no-samples]`、`[mb-pass-no-shutter]` 判。
+  - 換成 `mb-prepass-motion-taa-only`、`mb-history-reset-view-kept`（設計 S3）。
+  - `taa_mutations.json` 加 `taa-history-reset-by-taa`。
+  - find 跟著改的：`mb-history-cut-ignored`、`mb-shader-no-noise`。
+  - 與這次改動相關的重跑：11/11 killed（`mutations-review2.log`）。taa 4/4（swap-same、table-kept、no-picture-no-reset、新的 reset-by-taa），motion blur 7/7。
+  - `mb-history-reset-view-kept` 第一次 survived：catalog 指的案是 `[mb-world-cut]`，它不判前一幀的 view。改指判它的 `[taa-history-reset]` 之後 killed；測試沒改。
+- **驗證**：`gyo_render_tests`、`gyo_sdl_gpu_tests` 建置 OK；`render.*` 與 sdl_gpu 的 shaders／linkage／taa／motion_blur／dof／bloom／ssao／msaa／fxaa／hdr 共 18/18（Metal，`ctest-review2.log`）。
 
 ## 沒做／之後
 

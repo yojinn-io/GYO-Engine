@@ -43,11 +43,12 @@ struct CameraHistoryNeed final {
 
 // What a camera with motion draws with this frame (ExtractedCamera::history).
 struct CameraHistory final {
-    // Its history starts again this frame: its CameraCut, a history made this frame, or (a TAA camera) one whose TAA
-    // history the GPU did not get (made again at a new size, or a frame not drawn: RenderTextures::HasPicture). Its motion
-    // is then measured from this frame's view (none), and its TAA and motion blur do not blend the frames before.
+    // Its history starts again this frame: its CameraCut, or a history made this frame (a new camera, one back). Its
+    // motion is then measured from this frame's view (none), and neither its TAA nor its motion blur blends the frames
+    // before. Its TAA alone starts again besides when its TAA history has no picture (CameraTaa::reset): its view goes on.
     bool reset = true;
-    // Its frames since the last reset (0 on a reset): its TAA jitter's (kTaaJitter) and its motion blur's noise.
+    // Its frames since the last reset of its history or of its TAA (0 then): its TAA jitter's (kTaaJitter) and its motion
+    // blur's noise.
     std::uint64_t frame = 0;
     // Its unjittered world to clip space the frame before (this frame's on a reset), which its motion is measured from
     // (Bevy's PreviousViewData::unjittered_clip_from_world).
@@ -82,9 +83,9 @@ struct CameraHistories final {
 
 // Brings histories in step with this frame's needs (table: the source's target table) and gives each need what its camera
 // draws with, in needs' order: another table than the last lets go of every history (a replaced source World's ids are
-// other cameras); a camera not in needs, or drawing with another output or format, has its history let go (made anew
-// when it draws again: reset); a camera no longer drawing TAA has its TAA histories let go, one starting to has them made
-// (reset). Each kept TAA camera's histories swap by its count's parity (Bevy's by FrameCount's), each count goes up by
+// other cameras); a camera not in needs has its history let go (made anew when it draws again: reset); a camera no
+// longer drawing TAA, or drawing with another output or format, has its TAA histories let go, one starting to draw TAA
+// (or at the new output or format) has them made (its TAA reset, its view going on). Each kept TAA camera's histories swap by its count's parity (Bevy's by FrameCount's), each count goes up by
 // one and each world to clip space is kept for the next frame.
 [[nodiscard]] std::vector<SyncedCameraHistory> SyncCameraHistories(std::span<const CameraHistoryNeed> needs, std::uint64_t table,
                                                                    RenderTextures& textures, CameraHistories& histories);

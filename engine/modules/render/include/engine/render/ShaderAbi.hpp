@@ -806,16 +806,17 @@ static_assert(sizeof(DepthOfFieldParameters) == 48);
 inline constexpr std::string_view kMotionBlurFragmentSource = "motion_blur.frag.hlsl";
 inline constexpr std::uint32_t kMotionBlurInputs = 3;
 struct MotionBlurParameters final {
-    // MotionBlur's shutterAngle and samples; the camera's frames since its history started (CameraHistory::frame, the
-    // noise's frame: the shader takes it modulo 64, so the low 32 bits do); 0.
+    // One float4 (Fullscreen.hlsli: float4 lanes only): MotionBlur's shutterAngle; its samples; the camera's frames since
+    // its history started modulo 64 (CameraHistory::frame, the noise's frame: its pattern repeats every 64, Bevy's
+    // interleaved_gradient_noise); 0. Samples and the frame are whole numbers a float holds exactly.
     float shutterAngle;
-    std::uint32_t samples;
-    std::uint32_t frame;
-    std::uint32_t unused;
+    float samples;
+    float frame;
+    float unused;
 };
 static_assert(sizeof(MotionBlurParameters) == 16);
 [[nodiscard]] constexpr MotionBlurParameters ToMotionBlurParameters(const float shutterAngle, const std::uint32_t samples, const std::uint64_t frame) noexcept {
-    return MotionBlurParameters{shutterAngle, samples, static_cast<std::uint32_t>(frame), 0};
+    return MotionBlurParameters{shutterAngle, static_cast<float>(samples), static_cast<float>(frame % 64U), 0.0F};
 }
 
 // ---- The FXAA pass (render-pipeline D declaration 2.3 point 4; Compose.hpp's FxaaPass): a full-screen fragment shader of

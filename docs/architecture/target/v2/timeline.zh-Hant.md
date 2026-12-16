@@ -132,7 +132,7 @@ JSON（經 JSON Module，嚴格 RFC 8259）；asset 型別 `timeline`、格式 `
 
 - `world_timeline` 與 render 之間的膠水 Module（同 `timeline_model`；`default=no`），依賴 `world_timeline`、`render`、`world_render`。`world_timeline` 本身不依賴 render（Match 不帶渲染的 Module）。
 - 兩個 `float` 曲線的種類，寫綁定實體的 `DepthOfField`（render 的 `Drawables.hpp`，`world_render` 登記）：`depthOfField.focalDistance`（拉焦）、`depthOfField.apertureFStops`（光圈）。名字照 `camera.fov` 的寫法（元件名＋欄位，lowerCamel）。綁到的實體沒有 `DepthOfField`＝`NoTarget`、不寫、不放上元件（同 `camera.fov` 對正交相機）。寫入的時機照 `world_timeline`（`RegisterTimelineKind`）。`gyo.timeline` 的格式與 `version` 不變：種類只是一個名字。
-- 不做的：`MotionBlur` 的欄位、`DepthOfField` 的其他欄位（第一個使用者沒點名，作者要時用同一個口自己加）；鏡頭切換的旗標（`CameraCut`）不做成曲線——切換是一個時點的事，過場的遊戲程式在標記上設它。
+- 不做的：`MotionBlur` 的欄位、`DepthOfField` 的其他欄位（第一個使用者沒點名，作者要時用同一個口自己加）；鏡頭切換的旗標（`CameraCut`）不做成曲線——切換是一個時點的事，過場的遊戲程式在標記上設它：讀 `TimelineMarker` 的 System 排在 `TimelineSet` 之後（`PostUpdate`），同一幀設，晚一幀時切換的那一幀會被模糊。
 
 ## 5. 不在本 Module
 

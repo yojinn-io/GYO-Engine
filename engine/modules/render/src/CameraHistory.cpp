@@ -40,22 +40,18 @@ std::vector<SyncedCameraHistory> SyncCameraHistories(const std::span<const Camer
     std::vector<CameraHistories::Entry> kept;
     for (const CameraHistoryNeed& need : needs) {
         auto found = std::find_if(histories.entries.begin(), histories.entries.end(), [&](const CameraHistories::Entry& e) { return e.camera == need.camera; });
-        if (found != histories.entries.end() && (found->output != need.output || found->hdr != need.hdr)) {
-            ReleaseTaa(*found, textures);
-            histories.entries.erase(found);
-            found = histories.entries.end();
-        }
         CameraHistories::Entry entry;
         const bool made = found == histories.entries.end();
         if (made) {
             entry.camera = need.camera;
-            entry.output = need.output;
-            entry.hdr = need.hdr;
         } else {
             entry = *found;
             histories.entries.erase(found);
         }
-        if (!need.taa) ReleaseTaa(entry, textures);
+        // Another output or format: the TAA histories are made anew at it (its view goes on).
+        if (!need.taa || entry.output != need.output || entry.hdr != need.hdr) ReleaseTaa(entry, textures);
+        entry.output = need.output;
+        entry.hdr = need.hdr;
         bool taaStarts = false;
         if (need.taa && !entry.taa) {
             entry.taa = std::array<TextureId, 2>{MakeTaaHistory(textures, need.output, need.hdr), MakeTaaHistory(textures, need.output, need.hdr)};
@@ -66,13 +62,14 @@ std::vector<SyncedCameraHistory> SyncCameraHistories(const std::span<const Camer
         }
         SyncedCameraHistory synced;
         CameraHistory& history = synced.history;
-        history.reset = need.cut || made || taaStarts;
-        if (history.reset) entry.frames = 0;
+        history.reset = need.cut || made;
+        const bool taaReset = history.reset || taaStarts;
+        if (taaReset) entry.frames = 0;
         history.frame = entry.frames;
         history.previousClipFromWorld = history.reset ? need.clipFromWorld : entry.previousClipFromWorld;
         if (entry.taa) {
             CameraTaa taa;
-            taa.reset = history.reset;
+            taa.reset = taaReset;
             taa.write = (*entry.taa)[entry.frames % 2];
             taa.read = (*entry.taa)[(entry.frames + 1) % 2];
             taa.jitter = TaaJitterOf(entry.frames);

@@ -175,7 +175,7 @@ Opus／high（上段：公開介面＝`MotionBlur`、`MotionVectorPrepass`；D3 
 
 **例子**：出發過場的相機帶 `Hdr`、`MotionBlur{shutterAngle: 0.5, samples: 3}`，不開 TAA。門向兩側滑開；第 2 秒軌道把同一台相機硬切到走廊另一端。每幀：`world_render` 因為 World 有帶 `MotionBlur` 的相機而抄前一幀的 transform → prepass 寫 motion vector → `PostProcess` 裡 motion blur（門的邊沿滑動方向拖影）→ bloom → tonemapping。硬切那一幀，作者設了切換的旗標 → motion blur 不跑（畫面清楚），下一幀起照常。
 
-1. **`MotionVectorPrepass`**（新，公開的標記元件，Bevy 的名字；`Drawables.hpp`，同 C4 的 `DepthPrepass`、`NormalPrepass`）：帶它的相機有 motion vector。`TemporalAntiAliasing` 與 `MotionBlur` **帶來它**（同 SSAO 帶來兩種 prepass，`PrepassNeedOf` 的寫法；GYO 沒有 required component）。作者自己的時間性效果（RP-1：換掉 Engine 的 motion blur）只開這個標記就拿得到 motion vector，不必開 Engine 的 TAA 或 motion blur。MSAA 的相機上不寫 motion（motion target 是單樣本，和多重取樣的深度不能同一個 render pass），計數。
+1. **`MotionVectorPrepass`**（新，公開的標記元件，Bevy 的名字；`Drawables.hpp`，同 C4 的 `DepthPrepass`、`NormalPrepass`）：帶它的相機有 motion vector。`TemporalAntiAliasing` 與 `MotionBlur` **帶來它**（同 SSAO 帶來兩種 prepass，`PrepassNeedOf` 的寫法；GYO 沒有 required component）。作者自己的時間性效果（RP-1：換掉 Engine 的 motion blur）只開這個標記就拿得到 motion vector，不必開 Engine 的 TAA 或 motion blur。MSAA 的相機上不寫 motion（motion target 是單樣本，和多重取樣的深度不能同一個 render pass），，計數（G2 審查後改成不計數，第 2.9 節）。
    - 這推翻 D 段第 3.3 節第 1 點的卡片判「`MotionVectorPrepass` 不做成作者的元件」。那一點的理由是「TAA 本身代表要 motion vector」；現在有第二個使用者（motion blur）和作者換掉它的需要（RP-1），理由不成立。不是使用者的決定，卡片判。
 2. **跨幀的相機狀態一般化**（D3 的 `TaaHistories` → 每台有 motion vector 的相機一份）：
    - `TaaHistories` 改成「帶 motion vector 的相機的歷史」（暫名 `CameraHistories`）：每台存前一幀沒有 jitter 的 `clipFromWorld`、自重設起的幀數；**有 TAA 時再多兩張 TAA 的歷史 target**。鍵、換表整份丟、這一幀不畫就放掉，全照 D3（第 3.3 節第 3 點）。**不新增第二個同步函式**（〈後續小事〉C4 結構整理第 6 項的重複不增加），是把 D3 的那一個放寬。
@@ -201,6 +201,7 @@ Opus／high（上段：公開介面＝`MotionBlur`、`MotionVectorPrepass`；D3 
 | 噪聲用全域 `frame_count` | 每台自重設起的幀數 | 同 TAA；測試可重現 | 無（歷史已有計數） |
 | MSAA 用 `textureLoad`、否則 `textureSample` | 一律 `SampleLevel`（深度用 point 取樣） | GYO 不跑 MSAA 的那一支 | 無 |
 | 速度 0 時 `dot / 0`（未定義） | 速度乘積為 0 時相似度當 0 | 靜止的像素與樣本在 GPU 上算出 NaN 會依驅動不同 | 一個條件 |
+| 樣本的格用 `textureLoad`（uv 1 時讀到圖外） | 樣本的格夾在圖內（`min(…, size − 1)`） | 圖外的格依 API 不同 | 一個 `min` |
 
 ### 2.4 判定（合併前）
 
@@ -257,10 +258,28 @@ Opus／high（上段：公開介面＝`MotionBlur`、`MotionVectorPrepass`；D3 
   - 「要不要畫面」：`ExtractedCamera::postProcessed`，各效果自己的抽取 System（`ExtractCameraMotion`、`ExtractDepthOfField`）設、mount 在 `ExtractCameraSettings` 之前；`ExtractCameraSettings` 只看 `fxaa || postProcessed`，不再列效果清單（設計審查 S2、純淨審查 M5）。
   - 「MSAA 不跑」：`render` 的一個判斷 `IsMultisampled(samples)`，取代 `TaaSkipped`、`SsaoSkipped`、`DepthOfFieldSkipped`；計數仍在 `MeshRenderStatus`（`MotionBlurSkipped()` 新增），計數的位置不動（設計審查 N3、純淨審查 M4 的另一半，移位置會改 D3／C 的公開介面，留 C4 結構整理）。
 - **shader**：motion 與深度一律讀「樣本所在那一格」的中心（Bevy 深度用 `textureLoad`、motion 線性取樣；GYO 的 motion target 是 Nearest，讀格中心兩者一致）；樣本或像素速度為 0 時相似度當 0（Bevy 的 0/0 未定義，偏離表加一列）。
-- **GPU 判定的場景**：32×16、正交（一個世界單位＝一個像素），方塊移動 4 像素＝uv 1/8（Rg16Float 精確）。為了讓 shader 的每個決定在場景裡出現：移動的方塊在天空（沒有平面，深度 1）上、上面一條同速的條紋、快門 0.5（samples 1）與 1.5（samples 3；樣本速度減半那一條要快門 > 1 才分得出）、一個只移動半像素的小方塊（移動不到一個像素用原色）、貼左邊緣的條紋（畫面外的樣本跳過）、另一案前景向下移動（動向不同的樣本不算）。共 5 案（第 2.4 節 G2-5 的四項＋動向不同一案）。
+- **GPU 判定的場景**：32×16、正交（一個世界單位＝一個像素），方塊移動 4 像素＝uv 1/8（Rg16Float 精確）。為了讓 shader 的每個決定在場景裡出現：移動的方塊在天空（沒有平面，深度 1）上、上面一條同速的條紋、快門 0.5（samples 1）與 1.5（samples 3）、一個只移動半像素的小方塊（移動不到一個像素用原色）、貼左邊緣的條紋（畫面外的樣本跳過）、另一案前景向下移動（動向不同的樣本不算）。共 5 案（第 2.4 節 G2-5 的四項＋動向不同一案）。
 - **突變 24 個**（門檻 24）：shader 11（含噪聲函式 1；「樣本速度不除 2」是等價突變——`similarity` 的分母含同一個速度，乘積不變——退役，換成 `similarity` 拿掉 `abs`）、pass 5、抽取與排序 4、歷史 2、前一幀的抄寫 2。第 2.5 節的候選裡沒做的：「`MotionVectorPrepass` 不帶來 motion target」以「只開它時沒有 motion」做；「換表不丟歷史」沿用 D3 的 `taa-table-kept`（同一個函式）；「排在 TAA 之前」與「排在 bloom 之後」只做後者（前者 mount 成環，失敗的不是期待的那一條）；「切換的旗標不寫回」沿用 D3 的 `taa-reset-never-settled`（同一個 System）。另不做：沒有樣本被接受時退回原色（場景裡沒有每個樣本都被丟掉的移動像素）、只開 motion 時不做 TAA target（`[mb-world-alone]` 有查，門檻內）。
 - **既有突變的 find（D184）**：12 個不再剛好出現一次，照新程式改 find、意思不變，無退役：`taa_mutations.json` 9 個（`taa-swap-same`、`taa-table-kept`、`taa-no-picture-no-reset` 到 `CameraHistory.cpp`；`taa-read-not-retained`、`taa-msaa-drawn`、`taa-after-bloom`；`taa-reset-never-settled`、`taa-reset-settled-same-frame` 改對 `CameraCut`；`taa-previous-without-taa`）、`dof_mutations.json` 2 個（`dof-msaa-drawn`、`dof-no-picture` 改對 `IsMultisampled`、`postProcessed`）、`ssao_mutations.json` 1 個（`ssao-msaa` 到 `Prepass.cpp` 的 `IsMultisampled`）。
 - **既有判定的改動**：第 2.4 節「既有判定的改動」兩項之外，`[dof-skipped]`、`[pp-need-msaa]` 改用 `IsMultisampled`。改判定的檢證五點在 G2 的 dev_log。
+
+### 2.9 G2＋G3 審查後的修正（卡片判）
+
+設計審查（Opus／high，`design-review-g2g3.md`：blocker 0、should 5、nit 8）與純淨 Code Review（Fable／high，`pure-review-g2g3.md`：高 0、中 3、中低 4、低 3），都在主 checkout 的 `build/evidence/v8-arch-gyo2-render-g/`。
+
+- **改了**：
+  - **歷史的重設與 TAA 的重設分開**（純淨 #2、設計 N5）：`CameraHistory::reset`＝切換或新的歷史；TAA 讀的那張沒有畫面時只有 `CameraTaa::reset`，view 照接（TAA＋motion blur 的相機改了大小時不再少一幀模糊、motion 不再歸零）；換了目標或 Hdr 只重建 TAA 的 target，沒有 TAA 的相機不重設。Bevy 的 `PreviousViewData` 也不隨 TAA 的重設換掉。新判定 `[taa-history-taa-only-reset]`、`[taa-history-taa-off]`、`[taa-history-taa-on]`、`[taa-history-motion-only]`（含設計 S2：TAA 開關的轉換）。
+  - **突變**（設計 S3）：`mb-prepass-motion-taa-only`（prepass 寫 motion 的條件）、`mb-history-reset-view-kept`（重設時前一幀的 view）換掉 `samples` 0、快門 0 照畫的兩個（畫了也只是原圖、多一個 pass；條件由 `[mb-pass-no-samples]`、`[mb-pass-no-shutter]` 判），門檻 24 不變；`taa_mutations.json` 加 `taa-history-reset-by-taa`（上一條的分開）。
+  - **參數照 float4 lanes 的規則**（設計 N4，`Fullscreen.hlsli`）：`MotionBlurParameters` 改成四個 float，幀數在 CPU 取 64 的餘數（float 精確）。
+  - **契約的字**：`CameraCut` 要在切換的那一幀、渲染 World 抽取之前設，讀 `TimelineMarker` 時排在 `TimelineSet` 之後（設計 S1；`Drawables.hpp`、RD-32、`timeline.zh-Hant.md` 第 4.2 節）；只帶 `MotionVectorPrepass` 的 MSAA 相機不寫 motion、**不計數**（設計 S4：沒有 Engine 的效果被跳過，作者的效果看得到相機沒有 motion target；第 2.3 節第 1 點的「計數」改成這樣）；重設那一幀的 motion 不可信（設計 N6）；樣本的格夾在圖內列進偏離表（N7）；新 RC-G2-4 逐物體的瞬移（N8）；第 2.8 節快門 1.5 的那一句（S5）、各處引用（N1～N3）。
+- **不改**：shader 的 `behind` 裡多餘的 `< 1`、`/2` 與 `*2`、不足一像素在迴圈後才判（純淨 #8）——照 Bevy `motion_blur.wesl` 逐行，留著方便對照；CPU 參考逐行轉寫（純淨 #10）——同 G1 的 DOF 參考，參考的用途是分出 GPU 與式子的差，式子本身由 Bevy 對照與突變判；`LinkageTests` 寫死的數（D 段起的寫法）；`taa-world-reset-*` 的 tag 名（突變的期待用它）。
+- **交主會話〈後續小事〉**（結構，動到 D3／C 的公開介面或 `world_timeline`，不在本卡）：
+  1. 「誰需要 motion」在 `camera_render`、`world_render`、`mesh_render` 各寫一次（純淨 #1）：`MotionVectorPrepass` 當唯一的標記（TAA、`MotionBlur` 的相機由一個 System 補上，Bevy 的 required components），下游只看它。
+  2. 每個效果一套 skipped 的旗標與計數、放在 `MeshRenderStatus`（純淨 #3；G1 審查 N5 的 `ExtractedCamera` 變大、C4 結構整理第 6 項同類）：效果的 enum＋bitmask＋計數陣列，移到 `camera_render`。
+  3. `PrepassNeedOf` 的 bool 參數列與 MSAA 判斷一半在呼叫端（純淨 #5）：參數物件。
+  4. `CameraCut` 與 `TargetUpdate::Once` 是兩份 Note／Settle 的 latch（純淨 #6）：抽一個 template；欄位名 `reset` 是 Bevy 的，改不改一起看。
+  5. timeline 的種類每個欄位一個手寫 struct（純淨 #7，`world_timeline` 的內建種類也是）：`FieldKind` template（Bevy 的 `animated_field!`），改 `world_timeline` 的公開介面。
+  6. `plugins/sdl_gpu/tests/` 的 `Device()`、`Picture`、`Off` 等 helper 18 份（純淨 #10）：抽共用 header。
 
 ## 3. G3 小宣告：過場的軌道寫景深（`v8-arch-gyo2-render-g3`）
 

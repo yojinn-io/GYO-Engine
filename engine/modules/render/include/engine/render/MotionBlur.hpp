@@ -17,7 +17,7 @@ class RenderShaders;
 struct ExtractedCamera;
 struct CameraPictures;
 
-// A camera's motion blur pass (Bevy's MotionBlurNode, :204-245; kMotionBlur*, ShaderAbi.hpp), taking a write of its
+// A camera's motion blur pass (Bevy's motion_blur node, bevy_post_process/src/motion_blur/mod.rs:184-245; kMotionBlur*, ShaderAbi.hpp), taking a write of its
 // pictures. nullopt: the camera has no MotionBlur drawn this frame (none, or Msaa above Off), samples 0 or a shutter angle
 // of 0 or below (Bevy's, :204), its history starts this frame (CameraHistory::reset: a CameraCut, a camera without one
 // yet; Bevy has no such case), or no picture, motion or depth. shaders: the render World's.
