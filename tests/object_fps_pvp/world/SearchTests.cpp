@@ -1,6 +1,6 @@
 // A player searching a holder that is no player (world/Search.hpp, MoveItems in world/GroundItems.hpp, ShowPlayers;
 // inventory-i4-search declaration 4), from outside: a Match with the shipped content, a pack laid on the ground before a
-// player, E at it, the items revealed by the search rules; the requests a test puts in the ledger's inbox; a Match and
+// player, E at it, the items revealed by the search rules; the requests a test puts in the ItemInbox; a Match and
 // two Clients for what each connection is sent. The shipped pack has six pack slots; nails stack to 60.
 #include <doctest/doctest.h>
 
@@ -73,6 +73,24 @@ struct SearchMatch : ItemMatch {
         if (due == 0) return;
         while (TickOf(World()) <= due) Run(1);
         Run(1);
+    }
+    // The taker's second E at the pack it searches and its Drop of the pack, in the same step (its E first, then its
+    // requests); a few steps after. The result of the Drop.
+    PW::ItemRequestResult TakeAndDropInOneStep(const K::EntityId taker, const K::EntityId bag) {
+        const PW::PlayerInput look = LookAt(taker, bag);
+        PW::PlayerInput press = look;
+        press.Press(PW::kPressInteract, true);
+        const std::size_t before = World().Resource<ItemDriver>()->results.size();
+        const PW::Owner* owner = World().Get<PW::Owner>(taker);
+        World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{owner != nullptr ? owner->userId : taker, 0, 77, Drop(bag)});
+        Steer(taker, press);
+        const std::uint64_t tick = TickOf(World());
+        while (TickOf(World()) == tick) Run(1);
+        Steer(taker, look);
+        Run(2);
+        const std::vector<PW::ItemRequestResult>& results = World().Resource<ItemDriver>()->results;
+        REQUIRE(results.size() == before + 1);
+        return results.back();
     }
 };
 
@@ -194,7 +212,7 @@ TEST_CASE("world: search: a search stops when the searcher dies, walks out of re
     CHECK_MESSAGE(ItemsOf(match.RevealedTo(player)) == std::vector<K::EntityId>{first}, "[pvp-i4s-keep-root] dropped again: from the start");
 }
 
-TEST_CASE("world: search: a pack picked up is not dropped in the same step (the sync point removes before it inserts); every search of it stops") {
+TEST_CASE("world: search: a pack picked up and dropped in the same step lies on the ground; every search of it stops") {
     SearchMatch match;
     const K::EntityId player = match.Carrying({}, kFeet);
     const K::EntityId taker = match.Carrying({}, {4.0F, 0.0F, 4.2F});
@@ -208,25 +226,38 @@ TEST_CASE("world: search: a pack picked up is not dropped in the same step (the 
     match.Use(taker, bag);
     REQUIRE(match.SearchOf(taker).holder == bag);
 
-    // The taker's second E and its Drop of the pack, in the same step (its E first, then its requests).
-    const PW::PlayerInput look = match.LookAt(taker, bag);
-    PW::PlayerInput press = look;
-    press.Press(PW::kPressInteract, true);
-    const std::size_t before = match.World().Resource<ItemDriver>()->results.size();
-    const PW::Owner* owner = match.World().Get<PW::Owner>(taker);
-    match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{owner != nullptr ? owner->userId : taker, 0, 77, Drop(bag)});
-    match.Steer(taker, press);
-    const std::uint64_t tick = TickOf(match.World());
-    while (TickOf(match.World()) == tick) match.Run(1);
-    match.Steer(taker, look);
-    match.Run(2);
-    const std::vector<PW::ItemRequestResult>& results = match.World().Resource<ItemDriver>()->results;
-    REQUIRE(results.size() == before + 1);
-    CHECK_MESSAGE(results.back().refused == PW::ItemRefusal::OutOfReach, "[pvp-i4s-drop-taken] the drop of what the step took off the ground");
-    CHECK_MESSAGE((match.World().Get<PW::ItemIn>(bag) != nullptr && match.World().Get<PW::ItemIn>(bag)->holder == taker &&
-                   match.World().Get<PW::OnGround>(bag) == nullptr),
-                  "[pvp-i4s-drop-taken] the pack is held, not also on the ground");
-    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-i4s-no-gone-stop] the search of it stops");
+    CHECK_MESSAGE(!match.TakeAndDropInOneStep(taker, bag).refused, "[pvp-i4s-drop-taken] the drop of what the step took off the ground is carried out");
+    CHECK_MESSAGE((match.World().Get<PW::OnGround>(bag) != nullptr && match.World().Get<PW::ItemIn>(bag) == nullptr &&
+                   match.World().Get<PW::ItemIn>(first) != nullptr && match.World().Get<PW::ItemIn>(first)->holder == bag),
+                  "[pvp-i4s-drop-taken] the pack lies on the ground, not also held, with what is inside it");
+    // It lies on the ground again, its own outermost holder and searchable: only that it was taken off tells.
+    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-i4s-no-gone-stop] taken off the ground: the search of it stops");
+    CHECK_MESSAGE(!match.RevealedTo(player).Has(bag, first), "[pvp-i4s-keep-root] what was revealed under it is forgotten");
+    CHECK(match.SearchOf(taker).holder == 0U);
+}
+
+TEST_CASE("world: search: a pack picked up and dropped back where it lay in the same step: every search of it stops") {
+    SearchMatch match;
+    const K::EntityId player = match.Carrying({}, {3.9F, 0.0F, 4.6F});
+    // Straight behind the pack by the drop distance, facing it (yaw 0, as the pack lies): its drop lands where it lay.
+    const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
+    const K::EntityId taker = match.Carrying({}, kBefore - Math::Vec3{0.0F, 0.0F, rules.tables.groundItems.dropDistance});
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId first = match.Put(match.nails, bag, 1, 10);
+    match.Put(match.nails, bag, 2, 20);
+    match.Run(3);
+    match.Use(player, bag);
+    match.UntilRevealed(player);
+    REQUIRE(match.RevealedTo(player).Has(bag, first));
+    match.Use(taker, bag);
+    REQUIRE(match.SearchOf(taker).holder == bag);
+    const PW::OnGround lay = *match.World().Get<PW::OnGround>(bag);
+
+    REQUIRE_FALSE(match.TakeAndDropInOneStep(taker, bag).refused);
+    REQUIRE_MESSAGE((match.World().Get<PW::OnGround>(bag) != nullptr && *match.World().Get<PW::OnGround>(bag) == lay),
+                    "the pack lies where it lay: nothing about it on the ground changed");
+    // Searchable, within reach, its own outermost holder: only that it was taken off tells.
+    CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-i4s-no-gone-stop] taken off the ground: the search of it stops");
     CHECK_MESSAGE(!match.RevealedTo(player).Has(bag, first), "[pvp-i4s-keep-root] what was revealed under it is forgotten");
     CHECK(match.SearchOf(taker).holder == 0U);
 }
@@ -692,7 +723,7 @@ TEST_CASE("world: search: a Match and two Clients: a corpse's revealed items, an
     // A puts its own nails on the corpse (the gap of batch plan line 172): its Client has them there, B's nothing of them
     // (B's had them while A held them in its slot).
     REQUIRE_MESSAGE(seesB.Get<PW::Item>(mine) != nullptr, "A's nails in its own slot: every Client has them");
-    match.ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{1, 0, 1, Move(mine, corpse, kPocket1 + 2)});
+    match.ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{1, 0, 1, Move(mine, corpse, kPocket1 + 2)});
     session.Frames(10, {look});
     REQUIRE(match.Get<PW::ItemIn>(mine)->holder == corpse);
     CHECK_MESSAGE((seesA.Get<PW::ItemIn>(mine) != nullptr && seesA.Get<PW::ItemIn>(mine)->holder == corpse),
@@ -700,7 +731,7 @@ TEST_CASE("world: search: a Match and two Clients: a corpse's revealed items, an
     CHECK_MESSAGE(seesB.Get<PW::Item>(mine) == nullptr, "another's Client has nothing of what was put there");
 
     // A takes the revealed item into its own pocket: a player's slot (every Client has it, held by A; its count only A's).
-    match.ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{1, 0, 2, Move(first, a, kPocket1)});
+    match.ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{1, 0, 2, Move(first, a, kPocket1)});
     session.Frames(10, {look});
     REQUIRE(match.Get<PW::ItemIn>(first)->holder == a);
     CHECK_MESSAGE((seesA.Get<PW::ItemIn>(first) != nullptr && seesA.Get<PW::ItemIn>(first)->holder == a), "what it took is held by it at its Client");

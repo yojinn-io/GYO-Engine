@@ -1797,7 +1797,7 @@ TEST_CASE("client: G drops the item in hand at the Match; with the fists in hand
     }
     REQUIRE(inHand != 0);
     const auto asked = [&match]() -> std::size_t {
-        const auto* kept = match.Resource<PW::ItemRequestLedger>()->record.KeptOf(1);
+        const auto* kept = match.Resource<PW::ItemRequestRecord>()->KeptOf(1);
         return kept == nullptr ? 0 : kept->size();
     };
     REQUIRE(asked() == 0U);
@@ -1810,7 +1810,7 @@ TEST_CASE("client: G drops the item in hand at the Match; with the fists in hand
     pressG();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::OnGround>(inHand) != nullptr; }), "[pvp-i4m-drop-key] G: the Match dropped it");
     CHECK_MESSAGE(asked() == 1U, "[pvp-i4m-drop-key] one request");
-    CHECK(!match.Resource<PW::ItemRequestLedger>()->record.KeptOf(1)->front().refused);
+    CHECK(!match.Resource<PW::ItemRequestRecord>()->KeptOf(1)->front().refused);
     // The hand empties (S6'); then G asks nothing.
     REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::ActiveItem>(own)->slot == 0; }));
     setup.Frames(30);
@@ -6533,7 +6533,7 @@ TEST_CASE("client: resume: a drop that did not get through is sent again by the 
     REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
     K::World& match = GameWorld(*setup->match);
     const auto& results = match.Resource<ItemDriver>()->results;
-    const PW::ItemRequestRecord& record = match.Resource<PW::ItemRequestLedger>()->record;
+    const PW::ItemRequestRecord& record = *match.Resource<PW::ItemRequestRecord>();
     const K::EntityId player = PlayerOf(match, 1);
     REQUIRE(player != 0);
     const std::uint32_t slot = match.Get<PW::ActiveItem>(player)->slot;
