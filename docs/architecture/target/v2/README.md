@@ -60,6 +60,7 @@
 
 ## 計畫與批次的紀錄
 
+- [mouse-sensitivity-declaration.zh-Hant.md](mouse-sensitivity-declaration.zh-Hant.md)：`v8-arch-gyo2-mouse-sensitivity` 的事前宣告（object_fps_pvp 設定頁加滑鼠靈敏度：倍率×基準常數、設定檔加可省略的 `mouseSensitivity` 不升版本、滑桿範圍只放 UI；上段，等動工前核准）。
 - [boot-logo-declaration.zh-Hant.md](boot-logo-declaration.zh-Hant.md)：`v8-arch-gyo2-boot-logo` 的事前宣告（修訂 1，使用者 2026-11-28 動工前核准「照建議，核准」；Q1 條件式預設帶、Q4 取代 PvP 的開始畫面、Q5 PvP 先開窗在 Logo 期間讀資料）。
 - [transform-camera-declaration.zh-Hant.md](transform-camera-declaration.zh-Hant.md)：`v8-arch-gyo2-sdl-transform-camera`（SDL 線子批 X1：`transform`＋`camera`）的事前宣告（修訂 1，使用者 2026-11-23 動工前核准「照建議，第 1 題選乙，同意副本」）。
 - [transform-hierarchy.zh-Hant.md](transform-hierarchy.zh-Hant.md)：`v8-arch-gyo2-sdl-transform-hierarchy`（SDL 線子批 X2：`transform` 的父子傳播）的一頁短說明（設計取捨、和 Bevy／Unity 的對照、後果、量測的判斷）。
