@@ -9,6 +9,7 @@
 - 使用者原話（HANDOFF `v8-arch-gyo2-1216-start-to-loading-card`）：「開一張卡處理這個問題，但是過程不是說給系統做預熱，而是需要完善我們自己的流程。就合遊戲loading頁面為了擋住資源加載一樣。再按下按鈕的時候，所有玩家都進入loading頁面，其實就不會有太奇怪的問題，反而是按了，沒有任何反應。這才是本次問題的重點。」
 - 同一列比過的選項：A＝預熱／Defender 排除（不採用）；B＝房間畫面顯示「開房中」（不採用：仍停在房間）；**C＝按下就全員進 loading（採用）**。本宣告是 C 的做法，第 3.3 節寫明和 B 的差別。
 - 本週方針：不開新功能，只收缺陷。本卡是缺陷修正，不加功能。
+- 使用者 2026-12-16 看過宣告後補充（本卡會話）：「如果進入房間失敗，各個客戶端需要有提示信息。否則都會讓玩家不知所措。」本宣告的理解：從房主按下開始到進入對戰之間，任何一步失敗，**每一台** Client（房主與其他成員）都要看到發生了什麼、接下來怎麼辦。逐條見第 3.5 節。（大廳裡「加入房間」被拒已經顯示理由：`LobbyScreen.cpp:141` 的 `GatewayErrorText`，不在本卡改。）
 
 ## 1. 現況（照源碼與 12-14 的 log 核對）
 
@@ -88,7 +89,9 @@
   - 房間是 `starting`：「対戦サーバーを起動しています…（N 秒）」，N 從這台進這頁起算，讓變慢時看得出還在動。
   - 進 `MultiGame` 之後是遊戲 loading 原本的文字（「データを読み込んでいます…」→「対戦に接続しています…」→…，`ClientWorld.cpp:2093-2106`），本卡不改。
   - 進度條在開房頁固定 0（遊戲的 loading 也從 0 開始，接得上）。
-- 回房間頁時狀態列顯示原因（`said`，和現在動作被拒的字留著的規則相同，`RoomScreen.cpp:49-53`）：`start` 被拒是它的錯誤碼；讀到 `open` 是 `start_error` 的碼；都用現有的 `GatewayErrorText`（`no_match_available`／`allocation_failed` 已有「対戦を始められませんでした。もう一度開始してください」，`GatewayScreen.cpp:36`）。
+- 回房間頁時狀態列顯示原因（`said`，和現在動作被拒的字留著的規則相同，`RoomScreen.cpp:49-53`）：`start` 被拒是它的錯誤碼（現有的 `GatewayErrorText`）。
+- 開房失敗（`start_error`）的字分房主與成員：房主「対戦を始められませんでした（理由）。もう一度開始してください」；成員「対戦を始められませんでした（理由）。部屋主がもう一度開始できます」。理由用 `GatewayErrorText` 對碼的說法。**只要讀到的房間帶著 `start_error` 就顯示**，不限從開房頁回來的人：失敗得比一次讀房間（0.75 秒）還快時，成員從沒看到 `starting`，也要知道剛才開始失敗了（缺口 G1）。下一次開始時 rooms 清掉它，字也跟著消失。
+- 開房頁讀不到房間（Gateway 斷了、逾時）：頁上的文字換成讀不到的理由＋「再試行しています」，繼續每 0.75 秒讀；**連續 30 秒**讀不到 → 回房間頁並顯示理由（房間頁有「退出」，大廳也會說 Gateway 連不上）。30 秒算的是「連續讀失敗」，開房慢但讀得到時不會觸發，和 rooms 的上限無關（缺口 G2）。常數放在 `kPollEvery` 旁邊（遊戲層的時間常數照現有寫法）。
 - 房主按下時，若上次讀到的房間不是全員準備，照現在送 `start`、留在房間頁等拒絕（不先閃一下 loading；既有測試 `[pvp-room-refusal-stays]` 不變）。
 - 日誌：`room: loading page up (pressed start | the room is starting)`、`room: started after N ms`、`room: the start failed after N ms: <code>`。
 
@@ -105,7 +108,7 @@ B 是房間畫面還在、多一行字（12-14 其實已經有「開始してい
    - 已核准的 game-flow 宣告 G4／P6（`games/object_fps_pvp/docs/game-flow-declaration.zh-Hant.md:29`、`gateway-declaration.zh-Hant.md:15`）：多人的遊戲 World 在開始拿到 connect 時才帶、第一幀就連；本設計不動它。
    - 它唯一的好處是開房與資源載入並行（12-14 的機器上遊戲 loading 約 1～2 秒），不是這次的問題（使用者：重點是「按了沒反應」）。
    房主在按下的那一幀換頁；其他成員在下一次讀到 `starting` 時換頁（最多 0.75 秒＋一次往返）。
-2. **開房失敗**：rooms 回 `Open` 並把錯誤碼放進 `start_error`；所有在開房頁的成員讀到 `open` 就回房間頁並顯示原因（3.2）。準備狀態不清，房主可以直接再按。
+2. **開房失敗**：rooms 回 `Open` 並把錯誤碼放進 `start_error`；在開房頁的成員讀到 `open` 就回房間頁；房間頁只要房間帶著 `start_error` 就顯示原因，所以沒進過開房頁的成員也看得到（3.2、3.5）。準備狀態不清，房主可以直接再按。
 3. **房主的 start 請求**：不再抱著開房的整段時間（3.1），回應是一般的往返，5 秒逾時只在 Gateway 真的連不上時出現；開房頁沒有按鈕，不會重複送；就算重送（同鍵重試或別的鍵），`Starting` 時回房間而不是 409。
 4. **任何一段變慢都成立**：每一段都由頁上的文字說明、且有終點：
 
@@ -117,6 +120,22 @@ B 是房間畫面還在、多一行字（12-14 其實已經有「開始してい
 | 等其他玩家 | 遊戲的 Loading「ほかのプレイヤーを待っています…」（現有） | Match 的 `--start-deadline-seconds`（預設 60，game-flow 3.5） |
 
 殘留（記下、不在本卡處理）：rooms 放棄（>30 秒）之後 matches 才把 Match 起好時，那個 Match 沒人連、空跑到 `IdleSeconds`（60 秒）自己結束，期間佔一個埠。見第 9 節的〈後續小事〉候補。
+
+### 3.5 每一種失敗，每台 Client 看到什麼（使用者 2026-12-16 補充）
+
+| # | 失敗 | 在哪一段 | 房主看到 | 其他成員看到 | 現有／本卡 |
+|---|---|---|---|---|---|
+| 1 | `start` 被拒（`not_all_ready`、`not_owner`、`room_started`…） | 按下 | 房間頁狀態列：拒絕的理由 | 房間沒有變，沒有事發生，不顯示 | 現有（`RoomScreen.cpp:144-151`） |
+| 2 | `start` 送不到（Gateway 連不上，5 秒逾時） | 按下 | 開房頁 → 房間頁：「Gateway（…）に接続できません」 | 房間沒有變；他們自己的讀房間也失敗時，房間頁狀態列顯示（現有） | 本卡 |
+| 3 | 開房失敗（`no_match_available`、`allocation_failed`、超過約 30 秒） | 開房中 | 開房頁 → 房間頁：「対戦を始められませんでした（理由）。もう一度開始してください」 | 開房頁 → 房間頁：「対戦を始められませんでした（理由）。部屋主がもう一度開始できます」；沒看到 `starting` 的成員也顯示 | 本卡（G1） |
+| 4 | 開房中讀不到房間（Gateway 斷了） | 開房中 | 開房頁的文字：讀不到的理由＋「再試行しています」；連續 30 秒 → 房間頁並顯示理由 | 同左 | 本卡（G2） |
+| 5 | `started` 但自己的 connect 讀不了 | 拿到 connect | 房間頁：「Gateway の接続先を読めません: …」 | 同左（每台各自判斷） | 現有（`RoomScreen.cpp:179-180`） |
+| 6 | 房間不在了（404、410、`not_member`） | 任何時候 | 回大廳並顯示理由 | 同左 | 現有（`RoomScreen.cpp:144-149`） |
+| 7 | 連 Match 失敗（握手逾時、被拒、Match 關閉、地圖讀不了） | 遊戲的 Loading | 回大廳並顯示理由（`EndText`） | 同左 | 現有（`ClientWorld.cpp:1852-1866、2970-3041`）；字見 G3 |
+| 8 | 有人一直載不完 | 遊戲的 Loading | 「ほかのプレイヤーを待っています…」，最多 60 秒後照常開始 | 同左 | 現有（game-flow 3.5） |
+
+- 1 的成員不顯示：房主的請求被拒時房間沒有任何改變，成員那邊沒有事件，顯示反而讓人以為出事了。
+- **G3（字）**：7 的握手逾時現在說「Match から応答がありません。アドレスと Match の起動を確かめてください」（`ClientWorld.cpp:1861`），是給 `--connect` 手動輸入位址的人看的；從房間進來的玩家不知道「アドレス」是什麼。從 Gateway 的房間進來（`GameOrigin::room != 0`）時改說「対戦サーバーから応答がありません」，`--connect` 照舊。只改字，不改流程。
 
 ## 4. 協議與資料格式的變更（上段，要核准）
 
@@ -152,7 +171,10 @@ Gateway 宣告 D3（`games/object_fps_pvp/docs/gateway-declaration.zh-Hant.md:68
 | `[pvp-room-start-loading-now]` | 房主按開始、`start` 被 `Hold` 住：下一幀房間的根已拿掉、開房頁（canvas `starting`）在，文字「開始しています…」 |
 | `[pvp-room-start-member-loading]` | 非房主：讀到 `starting` 後進開房頁，文字含「対戦サーバーを起動しています」 |
 | `[pvp-room-start-once]` | 開房頁時再按 Enter／點擊，`POST …/start` 只有一次 |
-| `[pvp-room-start-failed-back]` | `starting` → `open`＋`start_error`：回房間頁，狀態列是 `GatewayErrorText` 的字 |
+| `[pvp-room-start-failed-back]` | `starting` → `open`＋`start_error`：回房間頁，房主與成員各是 3.5 第 3 列的字 |
+| `[pvp-room-start-failed-unseen]` | 成員從沒讀到 `starting`，第一次讀到就是 `open`＋`start_error`：房間頁狀態列仍顯示失敗（G1） |
+| `[pvp-room-starting-read-problem]` | 開房頁時讀房間失敗（`FailRoomReads`）：頁上文字是理由＋「再試行しています」；連續 30 秒（Client 的時間）→ 房間頁並顯示理由（G2） |
+| `[pvp-game-handshake-from-room]` | 從房間進來的遊戲握手逾時：回大廳的字是「対戦サーバーから応答がありません」；`--connect` 的照舊（G3） |
 | `[pvp-room-start-to-game]` | `starting` → `started`＋connect：換 `MultiGame` |
 
 既有的 `[pvp-room-refusal-stays]`、`[pvp-room-connect-unreadable]`、`[pvp-room-start-refused]` 判定不變（前者不進開房頁；後者從開房頁回房間頁，判定讀的是畫面與狀態列）。
@@ -173,7 +195,7 @@ network（本機、`-L network`）：`network: through the Gateway …`（`Clien
 登記在 `games/object_fps_pvp/docs/mutations.json`，只跑本批相關的（新的、find 落在 `rooms.go` 的 `start`／背景 `allocate` 結束處理、`RoomScreen.cpp` 的換頁）：
 
 - rooms：失敗時不回 `Open`（房間卡在 `starting`）；不寫 `start_error`；開始時不清 `start_error`；`start` 改回同步等 `allocate`；`Starting` 的 `start` 回 409。
-- Client：按下不換頁；讀到 `starting` 不換頁；讀到 `open` 不回房間頁；開房頁時不拿掉房間的根（會第二次送 `start`）。
+- Client：按下不換頁；讀到 `starting` 不換頁；讀到 `open` 不回房間頁；開房頁時不拿掉房間的根（會第二次送 `start`）；只在開房頁回來時才顯示 `start_error`（G1）；讀失敗不累計時間（G2）；握手逾時的字不分來源（G3）。
 - 既有 `pvp-gw-` 中 find 落在 `rooms.go` `start` 的突變重跑（判定改了的那幾個測試會殺它們）。
 - 合併前完整重跑在 Linux 主機（`docker --context gyo-linux`；開 seed 前查 `--filter name=seed`、主機 CPU 合計 ≤16；seed 4 CPU／8 GiB、最多 2 段各 2 CPU／4 GiB）。
 
@@ -193,18 +215,18 @@ network（本機、`-L network`）：`network: through the Gateway …`（`Clien
 | 步 | 內容 | 估時 |
 |---|---|---|
 | 1 | services：非同步開始、`start_error`、`Starting` 的 `start` 回 200、日誌；Go 測試（新＋改判定） | 2.5 h |
-| 2 | Client：`starting` canvas、房間畫面兩頁與換根、文字與秒數、日誌；`FakeGateway` 與 5 個新判定 | 4 h |
+| 2 | Client：`starting` canvas、房間畫面兩頁與換根、文字與秒數、失敗提示（3.5 的 G1～G3）、日誌；`FakeGateway` 與 8 個新判定 | 5 h |
 | 3 | 文件（D3／D4、game-flow 3.4 修訂、交接說明）、dev_log | 1 h |
 | 4 | 本機 ctest（含 network）、範圍 A 突變、設計審查、純淨 Code Review 與處置 | 2.5 h |
 | 5 | PR、L1 三平台、Linux 主機完整突變（背景） | 1 h |
-| | **合計** | **11 h** |
+| | **合計** | **12 h** |
 
 ### 停止條件
 
 1. 要改 Engine（UI、net、orchestration 任一處）才做得到 → 停下回報。
 2. 要改判定的既有測試超出第 5.3 節列的 6 處（含任何 C++ 測試的判定）→ 停下回報。
 3. network 的實機線（`network: through the Gateway`、`network-room:`）因非同步開始而失敗、且原因不在第 3 節設計內 → 停下回報。
-4. 超過估時 1.5 倍（16.5 h），或單一問題超過 2 h → 停下回報。
+4. 超過估時 1.5 倍（18 h），或單一問題超過 2 h → 停下回報。
 
 ### 驗收
 
@@ -222,3 +244,4 @@ network（本機、`-L network`）：`network: through the Gateway …`（`Clien
 1. 第 4 節的外部協議變更（`start` 立刻回 `starting`、`start_error`、`starting` 時的 `start` 回 200）。
 2. 第 3.4 節 1 的選擇：開房 loading 頁在房間畫面裡、拿到 connect 才進 `MultiGame`（不採用「先進 MultiGame 再補 connect」）。
 3. 第 5.3 節的 6 處改判定。
+4. 第 3.5 節的失敗提示（G1 成員也看得到開房失敗、G2 開房中連續 30 秒讀不到就回房間頁、G3 從房間進來的握手逾時改字）。
