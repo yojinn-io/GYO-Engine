@@ -136,5 +136,8 @@
 - **打包**：`package` label，run 49114283833，head `2acb35016`：toolchain、object_connect、object_fps_pvp 在三個平台都成功。
 - **跟上 gyo2 之後**：
   - 這次 merge 帶進 25 個檔，主要是 SDL plugin；item_editor、engine/core/io、config 都沒有改。
-  - 本機 311/311。推送後派 L1，結果記在 dev_log。
+  - 本機 311/311。
+  - L1：run 49712362912（`a04db5b5e`），三個平台都成功。
+  - 打包：run 49712368413，成功。
+  - 和 origin/gyo2（`337f0a491`）比，gyo2 多出的只有 `HANDOFF.md`、`rebuild-batch-plan.zh-Hant.md` 兩份文件，PR 可以合併（MERGEABLE）。
   - 本頁之後如果只改文件，就不再跑 L1 和 Linux 突變。
