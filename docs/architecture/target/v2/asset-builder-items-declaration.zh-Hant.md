@@ -10,6 +10,7 @@
 | 2026-12-16 | **Q-IT-1＝A＋動工前核准**（使用者「照建議，都核准」，主會話轉，HANDOFF `v8-arch-gyo2-1216-approve-521-522`）：AssetBuilder 另寫 `asset_build.outputs.json` 記上次產生的檔。範圍＝這份子宣告（`7f2dbcae7`；上段三項：清單加 `{id}` 樣板不升版、產生紀錄格式、刪 catalog 項目）；估 17.5～23 h，超過 30 h 停；Opus／high。S1 開始 |
 | 2026-12-16 | S1～S5 實作完（`6438da8b7` 起）：本機 AssetBuilder 三個 ctest 過、對齊測試 4／4。和這份宣告不同的四處記在 dev_log「AB-items」節（`color` 的 float 檢查不做、`CheckReport.recordOutdated`、拿掉保留的檔回 `ReplacesKeptFile`、AB-DI3 文字）。待：darwin 突變、本機全量、設計審查、純淨 Code Review、L1、Linux 突變 |
 | 2026-12-16 | 設計審查（blocker 0、should 4、nit 7）與純淨 Code Review（must 0、should 10、nit 12）處理完，逐條記在 dev_log「AB-items：兩份審查的處理」。行為的變化：只改樣板時舊項目先拿掉再登記（同 id 回原 catalog）；轉換讀到的檔是輸出時拒絕（N11，卡片判）；紀錄照 `source` 排序、寫完讀回。DI 的兩條草案（AB-DI6 補充、AB-DI7）交合併前核准 |
+| 2026-12-16 | 第二輪純淨 Code Review（must 0）與檢證者（必改 1）處理完：路徑改了的項目改成就地更新（保留位置、catalog、格式、設定與其他欄位），不再先拿掉再登記；`--source` 時 id 搬到範圍外的 build 會拒絕（`InvalidManifest`，要跑全量 `build`）。darwin 突變 95/95 killed；本機全量 334/334、0 警告；L1 run 49792305159 三平台全過（`a0ea71fc8`）。待：Linux 突變（等主會話排時段） |
 
 ## 1. 先用例子講
 

@@ -485,3 +485,9 @@ Opus／high（`pure-code-reviewer`），範圍 `d10c2ae5d..69db9520d`，只讀 c
   - 測試分成兩個 SUBCASE：「舊路徑給新 id」「舊路徑空出（路徑樣板也改）」。後者重現檢證者說的「刪檔後 catalog 仍指著它」。
 
 相關 6 條重跑：6/6 killed（log：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/items/mutations-darwin-a5b09a482.log`、`mutations-darwin-a5b09a482-rerun.log`）。目錄 95 條，darwin 上全部 killed（各條在最後一次改動它所在的檔之後跑過）。
+
+### 本機全量與 L1（`a0ea71fc8`）
+
+- 本機：全量建置（`-j4`）0 個警告；`ctest -L "cpu|shader" -j4` 334/334 通過（主 checkout `build/evidence/v8-arch-gyo2-asset-builder/items/ctest-full-a0ea71fc8.log`）。
+- L1：[run 49792305159](https://github.com/yojinn-io/GYO-Engine/actions/runs/49792305159)，三平台第一次就全過，CI gate 綠。
+- Linux 突變：等主會話排時段（順序 #505 → #520 → #523 → 這張卡）。
