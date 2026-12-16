@@ -432,6 +432,7 @@ Engine 機制
 | **按 Esc 的那一幀，picking 會自己取消拖曳**：原因還沒查清。I4-ui 已經在遊戲層處理拖曳中按 Esc 的情況 | #474 I4-ui 設計審查 nit 1（2026-12-16 卡片轉交） | 下一次動 picking Module 的拖放或輸入對應的批；先重現，再查原因 |
 | **`CarriedIn` 和 `ItemTree` 重複**（`games/object_fps_pvp/include/object_fps_pvp/world/Carried.hpp`）：兩邊都有「`Item` 且 `ItemIn` 才算」的過濾、同樣的深度上限、照格排序；`CarriedIn` 還直接索引 `rules.items`，沒有經過 `DefinitionOf`。#512 宣告第 3.2 節把它排除在範圍外（存檔與 wire 清單的走訪） | #512 設計審查 2（宣告第 4.3 節修訂 3、dev_log B5；2026-12-16 卡片轉交） | 下一次動 `CarriedOf` 的批 |
 | **同一個 Query 型別有兩個名字**：`src/world/Wielding.hpp` 的 `HeldQuery`／`ItemQuery`，和 `ItemTree.hpp` 的 `PickupHeldQuery`／`PickupInQuery`（既有的，不是 #512 帶進來的） | #512 設計審查 2（2026-12-16 卡片轉交） | 下一次動 `Wielding.hpp` 的批，統一成一個名字 |
+| 開房放棄後 Match 才起好：rooms 等 matches 約 30 秒（3×10 秒）後放棄、房間回 `open`，若 matches 之後才把 Match 起好，那個 Match 沒人連、空跑到 idle 60 秒才結束（浪費一個 Match 名額與資源，不影響正確性） | #520 宣告（`v8-arch-gyo2-1216-start-to-loading-approved`） | 下一次動 `games/object_fps_pvp/services/matches/` 的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 
