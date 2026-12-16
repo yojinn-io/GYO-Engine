@@ -68,7 +68,7 @@ Opus／high（上段：公開介面＝相機的元件 `DepthOfField`；後處理
 1. **元件**（render 的 `Drawables.hpp`，`world_render` 登記；雜湊不寫，同 `Bloom`）——**照 Bevy 的名字、欄位與預設**：
    - `DepthOfField{mode, focalDistance, sensorHeight, apertureFStops, maxCircleOfConfusionDiameter, maxDepth}`，`mode` 是 `DepthOfFieldMode{Gaussian, Bokeh}`，預設同 Bevy（`Gaussian`、10、0.01866、1.0、64、∞）。只看 `Camera3d`。
    - Bevy 的 `PhysicalCameraParameters`／`from_physical_camera` 不給：GYO 的 `Exposure`（B4）沒有用物理參數那條路（「空殼刪掉」；要時 RC-G1-4）。
-   - 預設值寫在元件的初始值（同 `Bloom`、`DistanceFog`）。批次表〈每批的設計審查〉第 6 項的「預設值放在資料檔」指的是作者碰不到的規則值；元件的欄位就是作者的資料（作者在自己的資料或程式裡給值），不另開 Engine 的預設資料檔（卡片判，同 D 段已合併的元件）。
+   - 預設值寫在元件的初始值（同 `Bloom`、`DistanceFog`）。批次表〈每批的設計審查〉第 6 項的「預設值放在資料檔」：元件的欄位就是作者的資料（作者在自己的資料或程式裡給值），作者要改就在自己的相機的元件上給值（逐台相機），同 picking P1 宣告第 11 節第 3 點（`picking-p1-declaration.zh-Hant.md`）對 `Pickable` 的判法；不另開 Engine 的預設資料檔（卡片判，同 D 段已合併的元件）。
 2. **抽取**：新的抽取 System（暫名 `ExtractCameraLens`，在 `ExtractCameras` 之後、`ExtractCameraSettings` 之前；同 `ExtractCameraTaa` 的位置與理由：`ExtractCameraSettings` 已到參數上限）讀 `DepthOfField`、`MotionBlur`（G2）、`Msaa`，把結果寫進 `ExtractedCamera`：
    - `ExtractedCamera::depthOfField`（暫名）：`mode`、`focalDistance`、`cocScale`、`maxCoc`、`maxDepth`。`cocScale` 照 Bevy 的式子在 CPU 算（純函式 `DepthOfFieldCocScale`），焦平面處的 view 高**直接從 `ComputedCamera::clipFromView` 取**：透視 `V = 2 s / m[5]`（`m[5] = 1/tan(fov/2)`）、正交 `V = 2 / m[5]`。所以不讀 `Projection` 元件、不需要 Bevy 的「自訂投影不做」（GYO 的 `Projection` 只有兩種，`Camera.hpp:112`）。
    - `ExtractCameraSettings` 的「要畫面」多一個條件：有 `depthOfField`（參數不增加，讀 `ExtractedCamera` 的欄位，同它讀 `camera.taa`）。
@@ -93,6 +93,7 @@ Opus／high（上段：公開介面＝相機的元件 `DepthOfField`；後處理
 | 輸出 alpha 1 | 四個通道一起模糊 | GYO 的畫面 premultiplied、可透明（相機疊加） | 無 |
 | LDR 主圖讀到線性值 | bytes 畫面照存的值模糊 | SDL 不能開別格式的 view；RD-15 | 無 |
 | `PhysicalCameraParameters`、`from_physical_camera` | 不給 | `Exposure` 沒有物理參數的路；空殼刪掉 | 無；RC-G1-4 |
+| Gaussian 的一對權重下溢成 0 時 `w1 / (w0 + w1)` 是 0/0（NaN 座標，結果看後端） | 權重為 0 時跳出迴圈 | 焦平面附近（CoC < 約 0.3 px）的像素都走這條；NaN 座標的取樣各後端不保證 | shader 一行；權重隨距離遞減，等於 CPU 參考的「跳過」 |
 | 一個 shader 檔、以 shader def 分四個入口 | 三個 shader 檔＋參數分方向 | GYO 的全畫面 pass 一個 shader 一個入口；MRT 的簽名不同的要分檔（同 TAA） | 三支包裝檔 |
 
 ### 1.3 判定（合併前）
@@ -120,6 +121,7 @@ Opus／high（上段：公開介面＝相機的元件 `DepthOfField`；後處理
 - **RC-G1-2**：大 CoC 的效能成問題（`maxCoc` 64 時 Gaussian 每邊 24 格）→ 半解析度的 DOF（Godot 的 half texture、Unreal 的做法〔知〕）。
 - **RC-G1-3**：作者要「遠近距離」式的參數（Godot Practical、URP Gaussian）→ 另一種寫法換成 `cocScale` 的輔助函式；不加第二套 shader。
 - **RC-G1-4**：`Exposure` 加了物理參數的路 → `DepthOfField::FromPhysicalCamera`（Bevy 的 `from_physical_camera`）。
+- **RC-G1-5**：viewport 比 target 小的相機要 DOF → CoC 以 viewport 的高換成像素、pass 設 viewport、取樣夾在 viewport 內（Bevy 也沒有，`dof.wesl:138`）。
 
 ### 1.6 停止條件
 
@@ -137,7 +139,7 @@ Opus／high（上段：公開介面＝相機的元件 `DepthOfField`；後處理
 和第 1.2～1.5 節不同、實作時定下的地方：
 
 - **名字**：抽取 System 叫 `ExtractDepthOfField`（暫名 `ExtractCameraLens`）——一個元件一個抽取 System（Bevy 的 `ExtractComponentPlugin` 也是一個元件一個），G2 的 `MotionBlur` 另開自己的；模式是 `DepthOfField::Mode`（同 `Bloom::CompositeMode`、`Tonemapping::Method` 的巢狀寫法，暫名 `DepthOfFieldMode`）；計數是 `ExtractedCamera::depthOfFieldSkipped`／`MeshRenderStatus::DepthOfFieldSkipped()`（暫名 `DofSkipped`，縮寫照命名規範展開）。
-- **畫面的描述只寫一處**：`render` 公開 `PictureDescOf(const CameraPictureNeed&)`，相機的畫面、第二張畫面與 Bokeh 的輔助 target 都用它；`RenderTargets.cpp` 內部的 `FollowingDescOf` 給畫面、多重取樣的畫面與深度共用（原 `MakePicture`）。`PictureNeedOf` 最後一個參數改名 `antiAliased` → `readsAround`（DOF 也是「讀周圍像素的後處理」，不是抗鋸齒）。
+- **畫面的描述只寫一處**：`render` 公開 `PictureDescOf(const CameraPictureNeed&)`，相機的畫面、第二張畫面與 Bokeh 的輔助 target 都用它；`RenderTargets.cpp` 內部的 `FollowingDescOf` 給畫面、多重取樣的畫面與深度共用（原 `MakePicture`）。`PictureNeedOf` 最後一個參數改名 `antiAliased` → `postProcessed`（DOF 也是讀這張畫面的後處理，不是抗鋸齒；commit `443ed9f79` 先叫 `readsAround`，設計審查 N2 指出比真正的條件窄，再改）。
 - **GPU 判定的場景是 24×16**（第 1.3 節寫 16×16）：方的畫面分不出「CoC 用寬還是用高」（突變 `dof-coc-width`）。
 - **突變 20 個**（門檻 20）：第 1.4 節的 19 個候選各一個（「取樣格數少一」做在 box blur：Gaussian 的迴圈一次取兩格，support 2 與 1 取一樣的樣本）＋ `dof-bokeh-first-no-diagonal`（第一個 pass 的第二個輸出，別的突變碰不到）。焦距 0 的 `FLT_EPSILON` 下限有 `[dof-coc-scale-zero]` 測，不另立突變（門檻內）。
 - **既有突變的 find（D184）**：這批的改動使四個 find 不再剛好出現一次，照新程式改 find、意思不變：`pp-bloom-after-tonemapping`、`pp-bloom-before-resolve`（`postprocess_mutations.json`）、`pp-fxaa-before-tonemapping`（`taa_mutations.json`）；`tm-sync-filter`（`hdr_mutations.json`）因 `FollowingDescOf` 合併回一處，find 不改。`PictureNeedOf` 的參數改名跟著改 `antialias_mutations.json`、`hdr_mutations.json` 的 find／replace。
@@ -348,3 +350,11 @@ v8-arch-gyo2-render-g（一個 PR，批各自 commit；fewer-prs）
 - 總宣告 [render-pipeline-declaration.zh-Hant.md](render-pipeline-declaration.zh-Hant.md)：第 5 節的樹加 G 段、第 5.1 節的批次表加三列、第 8 節的「DOF、motion blur」改成指到本頁（照 #416 Q7 A）。本 PR 一起改。
 - 批次表〈機制層總覽〉的「G 景深＋動態模糊 未開卡」：主會話記核准時改（卡片不碰批次表，避免和別張卡撞）。
 - `render.zh-Hant.md` 的 RD 與 RC：實作後、合併前寫（第 1.5、2.6 節）。
+- **G1 審查後的修正**（設計審查 `design-review-g1.md`、純淨 Code Review `pure-review-g1.md`，都在 `build/evidence/v8-arch-gyo2-render-g/`）：
+  - **深度 → 距離、透視的 `s / d` 不再分投影種類**（純淨審查 M3；設計審查 S1 同處）：參數改成 `clipFromView` 的 z、w 兩列（`zScale`、`zOffset`、`wScale`、`wOffset`），距離＝`(zOffset − d·wOffset) / (d·wScale − zScale)`，Bevy 的 `s / d` 改寫成「焦距處的 clip w ÷ 該距離的 clip w」（透視＝`s / d`、正交＝1）；`DepthOfFieldCocScale` 的 view 高同理寫成 `2·(m[11]·s + m[15]) / m[5]`。原本以 `values[15] == 1` 判正交，綁死在 `MakePerspective`／`MakeOrthographic` 的形狀上。結果和第 1.2 節第 3 點的兩個式子相同（兩種投影都對照 `Inverse` 測，`[dof-view-*]`）。
+  - **Gaussian 權重為 0 時跳出**（兩份審查都指出：CPU 參考有、shader 沒有）：見偏離表。
+  - **DOF 自己宣告排在 tonemapping 之前**（設計審查 N1；Bevy `mod.rs:257` 的 `after(bloom).before(tonemapping)`）：tonemapping 的 mount 回到 D 段的樣子（`after(bloom)`），D3 的突變 `pp-fxaa-before-tonemapping` 的 find 還原成合併時的樣子。
+  - 拿掉 `CameraDepthOfFieldPasses` 裡到不了的檢查（有畫面的相機一定取得到 write）；抽取 System 的 mount 共用一個 lambda（TAA、DOF）；shader 的「讀深度 → CoC」收成 `DofCircleAt`，σ、support 的倍數給名字。
+  - **不在 G1 改、留到 G2**（G2 照 `MotionVectorPrepass` 的形狀一起收，核准頁照列）：「要不要畫面」是 `ExtractCameraSettings` 裡的效果清單 OR（設計審查 S2、純淨審查 M5）；「MSAA 不跑」的判斷與計數有兩份、計數放在 `mesh_render`（設計審查 N3、純淨審查 M4）。
+  - **不改、記下**：CoC 換成像素用畫面（＝target）的高、pass 不設 viewport（純淨審查 M2、設計審查 N6）——Bevy 的 `dof.wesl:138,154` 也用 `textureDimensions`、`dof/mod.rs` 不設 viewport，同 Bevy；viewport 比 target 小的相機見 RC-G1-5。`ShaderAbi` 的 `kDepthOfFieldBokehFirstTargets` 沒有使用者（同 D3 的 `kTaaTargets`），參數的 `resize＋memcpy` 第三份（`Compose.cpp` 的 `SetParameters` 是檔內的），併入〈後續小事〉C4 結構整理第 6 項。
+

@@ -6,8 +6,12 @@
 // between its texels linearly, clamped at its edges); its depth is its last input, which each pass declares. Two
 // differences from Bevy:
 // - Depth: GYO's clip depth is 0 at the near plane and 1 at a finite far plane (math's MakePerspective), Bevy's reversed
-//   with its far plane at infinity: the distance is taken from the projection's z terms, so the background (depth 1)
-//   is at the far plane, clamped to maxDepth as Bevy's.
+//   with its far plane at infinity: the distance is taken from the projection's z and w terms, so the background
+//   (depth 1) is at the far plane, clamped to maxDepth as Bevy's. Bevy's perspective s / d is the clip w at the focal
+//   distance over the w at the distance (1 for an orthographic projection): no projection kind is told apart.
+// - Weights: a circle just above 0 (a depth a rounding off the focal plane) gives the Gaussian a support of 1 and
+//   weights that underflow to 0, whose w1 / (w0 + w1) is 0 / 0 in Bevy's; the loop stops at the first weight of 0 (the
+//   weights fall with the distance, so none after it counts).
 // - Alpha: a picture is premultiplied and may be transparent (a camera drawn over another), so the four channels are
 //   blurred alike; Bevy writes alpha 1.
 #include "Fullscreen.hlsli"
@@ -19,8 +23,9 @@ cbuffer DepthOfFieldParameters : register(b0, space3)
 {
     // The focal distance, the circle of confusion's scale, its largest diameter in pixels, the farthest distance.
     float4 lens;
-    // x: the projection's depth scale, y: its depth term, z: 1 for an orthographic projection.
-    float4 viewDepth;
+    // The projection's clip z and clip w of a view distance d: clip z = x * d + y, clip w = z * d + w (ShaderAbi's
+    // DepthOfFieldParameters::projection).
+    float4 projection;
     // x, y: a Gaussian pass's direction in pixels.
     float4 direction;
 };
@@ -37,11 +42,20 @@ float2 DofPictureSize()
     return float2(width, height);
 }
 
-// The distance in front of the camera of a depth of its picture (the projection's z row solved for view z).
+// The Gaussian's sigma per pixel of the circle and its support per sigma (gaussian_blur.wesl).
+static const float kSigmaPerCircle = 0.25f;
+static const float kSupportPerSigma = 1.5f;
+
+// The distance in front of the camera of a depth of its picture (the projection's z and w rows solved for view z).
 float DofDistance(float depth)
 {
-    if (viewDepth.z > 0.5f) return (depth - viewDepth.y) / viewDepth.x;
-    return viewDepth.y / (depth - viewDepth.x);
+    return (projection.y - depth * projection.w) / (depth * projection.z - projection.x);
+}
+
+// The projection's clip w at a view distance.
+float DofClipW(float distance)
+{
+    return projection.z * distance + projection.w;
 }
 
 // Bevy's calculate_circle_of_confusion (dof.wesl:100-140): the diameter, in pixels of the picture's height, of the blur
@@ -50,17 +64,22 @@ float DofCircleOfConfusion(float depth)
 {
     const float focus = lens.x;
     const float distance = min(DofDistance(depth), lens.w);
-    float coc = lens.y * abs(distance - focus);
-    if (viewDepth.z < 0.5f) coc *= focus / distance;
+    const float coc = lens.y * abs(distance - focus) * DofClipW(focus) / DofClipW(distance);
     return clamp(coc * DofPictureSize().y, 0.0f, lens.z);
+}
+
+// The circle at a pixel of the picture, its depth read from depthTexture (the nearest sample).
+float DofCircleAt(Texture2D<float> depthTexture, SamplerState depthSampler, float2 position)
+{
+    return DofCircleOfConfusion(depthTexture.SampleLevel(depthSampler, position / DofPictureSize(), 0.0f));
 }
 
 // Bevy's gaussian_blur (gaussian_blur.wesl): sigma a quarter of the circle, ceil(1.5 sigma) texels on each side, two
 // texels a sample by the bilinear filter.
 float4 DofGaussianBlur(float2 position, float coc, float2 pixelStep)
 {
-    const float sigma = coc * 0.25f;
-    const int support = int(ceil(sigma * 1.5f));
+    const float sigma = coc * kSigmaPerCircle;
+    const int support = int(ceil(sigma * kSupportPerSigma));
     const float2 size = DofPictureSize();
     const float2 uv = position / size;
     const float2 offset = pixelStep / size;
@@ -70,8 +89,9 @@ float4 DofGaussianBlur(float2 position, float coc, float2 pixelStep)
     for (int i = 1; i <= support; i += 2) {
         const float w0 = exp(expFactor * float(i) * float(i));
         const float w1 = exp(expFactor * float(i + 1) * float(i + 1));
-        const float2 uvOffset = offset * (float(i) + w1 / (w0 + w1));
         const float weight = w0 + w1;
+        if (weight == 0.0f) break;
+        const float2 uvOffset = offset * (float(i) + w1 / weight);
         sum += (dofPicture.SampleLevel(dofPictureSampler, uv + uvOffset, 0.0f) + dofPicture.SampleLevel(dofPictureSampler, uv - uvOffset, 0.0f)) * weight;
         weightSum += weight * 2.0f;
     }

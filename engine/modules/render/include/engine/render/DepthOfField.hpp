@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "engine/math/linear/Matrix4.hpp"
-#include "engine/math/linear/Vec2.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTextures.hpp"
@@ -26,9 +25,10 @@ struct CameraPictures;
 
 // Bevy's coc_scale_factor (:686-750): sensorHeight / (apertureFStops * V * (V - sensorHeight)), the product at least
 // FLT_EPSILON (a focal distance of 0 blurs nothing rather than giving NaN; V at or below the sensor's height blurs
-// everything out of focus the most). V is the view's height at the focal plane, from the projection clipFromView: a
-// perspective one's 2 * focalDistance / clipFromView[1][1] (2 * s * tan(fov / 2)), an orthographic one's (its [3][3]
-// 1) 2 / clipFromView[1][1] (its area's height).
+// everything out of focus the most). V is the view's height at the focal plane, from the projection clipFromView: twice
+// its clip w there over its y scale, 2 * (clipFromView[2][3] * s + clipFromView[3][3]) / clipFromView[1][1] -- a
+// perspective one's 2 * s * tan(fov / 2), an orthographic one's area height, one formula for both (no projection kind
+// is told apart).
 [[nodiscard]] float DepthOfFieldCocScale(const DepthOfField& dof, const Math::Matrix4& clipFromView) noexcept;
 
 // A 3D camera's DepthOfField as its passes take it (ExtractedCamera::depthOfField).
@@ -39,11 +39,14 @@ struct ViewDepthOfField final {
     float cocScale = 0.0F;
     float maxCircleOfConfusionDiameter = 0.0F;
     float maxDepth = 0.0F;
-    // A depth of its picture to the distance in front of the camera (clipFromView's z terms, so no inverse is taken):
-    // perspective, depthTerm / (depth - depthScale); orthographic, (depth - depthTerm) / depthScale.
-    float depthScale = 0.0F;
-    float depthTerm = 0.0F;
-    bool orthographic = false;
+    // clipFromView's clip z and clip w of a view distance z: clip z = zScale * z + zOffset, clip w = wScale * z + wOffset
+    // (a perspective projection's w is z, an orthographic one's 1). A depth d of its picture is at the distance
+    // (zOffset - d * wOffset) / (d * wScale - zScale), with no inverse taken; Bevy's s / d (a perspective camera's circle
+    // shrinking with the distance) is the w at the focal distance over the w at the distance (1 for an orthographic one).
+    float zScale = 0.0F;
+    float zOffset = 0.0F;
+    float wScale = 0.0F;
+    float wOffset = 0.0F;
 
     friend bool operator==(const ViewDepthOfField&, const ViewDepthOfField&) = default;
 };

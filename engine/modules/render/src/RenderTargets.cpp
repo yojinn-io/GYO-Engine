@@ -99,8 +99,8 @@ void SyncTargetTextures(const RenderTargets* source, RenderTextures& textures, T
 }
 
 std::optional<CameraPictureNeed> PictureNeedOf(const std::uint64_t camera, const std::optional<TextureId>& output, const bool hdr,
-                                                 const std::uint32_t samples, const bool readsAround) {
-    if (!hdr && samples <= 1 && !readsAround) return std::nullopt;
+                                                 const std::uint32_t samples, const bool postProcessed) {
+    if (!hdr && samples <= 1 && !postProcessed) return std::nullopt;
     return CameraPictureNeed{camera, output, hdr, samples};
 }
 

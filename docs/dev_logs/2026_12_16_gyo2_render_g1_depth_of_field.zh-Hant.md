@@ -53,8 +53,17 @@ Owner：渲染 G 段的任務卡。分支 `claude/gyo2-render-g-35f83e`（從 `g
 - 既有突變的 find：`pp-bloom-after-tonemapping`、`pp-bloom-before-resolve`、`pp-fxaa-before-tonemapping` 照新程式改寫；`antialias`、`hdr` 的 `readsAround` 改名。
 - 完整重跑（Linux docker）在 PR 合併前做。
 
+## G1 審查後的修正（第二個 commit）
+
+設計審查（Opus／high，`design-review-g1.md`：blocker 0、should 2、nit 7）與純淨 Code Review（Fable／high，`pure-review-g1.md`：高 0、中 5、低 5），都在主 checkout 的 `build/evidence/v8-arch-gyo2-render-g/`。純淨審查的定義不寫 scratch 以外，報告由卡片從 scratch 複製過去。
+
+- 改了：深度 → 距離與透視的 `s / d` 改用投影的 z、w 兩列，不再以 `values[15] == 1` 判正交（M3）；shader 的 Gaussian 權重為 0 時跳出（S1／M1，列進偏離表）；DOF 自己宣告 `before(tonemapping)`，tonemapping 的 mount 回到 D 段的樣子（N1）；`readsAround` → `postProcessed`（N2）；拿掉到不了的檢查（N4／L1）；抽取 System 的 mount 共用 lambda；`DofCircleAt` 與 σ、support 倍數的名字；header 裡沒用的 `Vec2.hpp`。宣告第 1.7 節、RD〔景深〕、RC-G1-5 跟著改。
+- 留到 G2：「要不要畫面」的效果清單 OR（S2／M5）、「MSAA 不跑」的兩份判斷與計數位置（N3／M4）。
+- 不改、記下：CoC 以 target 的高換成像素、pass 不設 viewport（M2／N6，同 Bevy；RC-G1-5）；`kDepthOfFieldBokehFirstTargets` 無使用者（同 `kTaaTargets`）、參數 `resize＋memcpy` 第三份 → 併入〈後續小事〉C4 結構整理第 6 項；測試 helper 的重複（L5）不動。
+- 驗證（Mac 本機，Metal）：`render.*` 8/8；`sdl_gpu.dof／taa／bloom／hdr／fxaa／shaders／linkage` 7/7。突變：`dof_mutations.json` 20/20（5 個 find 照新程式改）、受影響的既有 6 個（`aa-plain-gets-picture`、`aa-fxaa-alone-no-picture`、`re-hdr-no-picture`、`pp-bloom-after-tonemapping`、`pp-bloom-before-resolve`、`pp-fxaa-before-tonemapping`）6/6 killed（`mutations-g1-review.log`）。`pp-fxaa-before-tonemapping` 的 find 還原成 D3 合併時的樣子。
+- 順帶看到（不在範圍，轉主會話）：`docs/architecture/target/v2/scripts/render_mutations.json` 的 `gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept` 四個 find 在 gyo2（`46168d84b`）上就已不剛好出現一次，不是這批造成的。
+
 ## 沒做／之後
 
 - G2（motion blur、Q-G-1 A 的相機切換旗標）、G3（`timeline_render`）。
-- 設計審查（Opus／high）與純淨 Code Review（Fable／high）在本 commit 之後。
-- L1（三平台；Windows 的 DXIL linkage、Linux 的 Lavapipe）待 dispatch。
+- L1（三平台；Windows 的 DXIL linkage、Linux 的 Lavapipe）：第一個 commit 的 run 49791495716 進行中，結果記在下一批。

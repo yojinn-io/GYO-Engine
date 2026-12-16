@@ -111,11 +111,11 @@ struct CameraPictureNeed final {
 };
 
 // What a 3D camera with these settings draws on (render-pipeline D declaration 2.3 point 2): a picture of its own when
-// it has Hdr, Msaa above Off (samples above 1) or a pass that reads the picture around a pixel (readsAround: Fxaa,
+// it has Hdr, Msaa above Off (samples above 1) or a post-processing pass that reads the picture (postProcessed: Fxaa,
 // TemporalAntiAliasing, D declaration 3.3 point 1, or DepthOfField, G declaration 1.2 point 2); nullopt: it draws on its
 // target.
 [[nodiscard]] std::optional<CameraPictureNeed> PictureNeedOf(std::uint64_t camera, const std::optional<TextureId>& output, bool hdr,
-                                                             std::uint32_t samples, bool readsAround);
+                                                             std::uint32_t samples, bool postProcessed);
 
 // A camera's pictures and the targets that go with them (CameraPictures makes them from its CameraPictureNeed). Two
 // pictures of one format and size (Bevy's main_texture_a and main_texture_b, bevy_render/src/view/mod.rs:1453-1483):

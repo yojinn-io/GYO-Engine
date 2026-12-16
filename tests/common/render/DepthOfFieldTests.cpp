@@ -105,7 +105,7 @@ TEST_CASE("render: DepthOfFieldCocScale is Bevy's coc_scale_factor, from the vie
                   "[dof-coc-scale-inside] the view's height below the sensor's: clamped the same way");
 }
 
-TEST_CASE("render: ViewDepthOfFieldOf takes the projection's z terms; a depth's distance by them is the inverse's") {
+TEST_CASE("render: ViewDepthOfFieldOf takes the projection's z and w terms; a depth's distance by them is the inverse's, for either projection") {
     R::DepthOfField dof;
     dof.mode = R::DepthOfField::Mode::Bokeh;
     dof.focalDistance = 3.0F;
@@ -114,21 +114,20 @@ TEST_CASE("render: ViewDepthOfFieldOf takes the projection's z terms; a depth's 
     const M::Matrix4 perspective = M::MakePerspective(kFov, 1.5F, 0.1F, 100.0F);
     const R::ViewDepthOfField view = R::ViewDepthOfFieldOf(dof, perspective);
     CHECK_MESSAGE((view.mode == R::DepthOfField::Mode::Bokeh && view.focalDistance == 3.0F && view.maxCircleOfConfusionDiameter == 20.0F &&
-                   view.maxDepth == 40.0F && view.cocScale == R::DepthOfFieldCocScale(dof, perspective) && !view.orthographic),
+                   view.maxDepth == 40.0F && view.cocScale == R::DepthOfFieldCocScale(dof, perspective)),
                   "[dof-view] the component's values and the scale");
+    const auto distanceOf = [](const R::ViewDepthOfField& v, const double depth) { return (v.zOffset - depth * v.wOffset) / (depth * v.wScale - v.zScale); };
+    const auto wOf = [](const R::ViewDepthOfField& v, const double distance) { return v.wScale * distance + v.wOffset; };
     bool distances = true;
-    for (const double depth : {0.0, 0.3, 0.9, 0.999, 1.0}) {
-        const double byTerms = view.depthTerm / (depth - view.depthScale);
-        distances = distances && Near(byTerms, D::DistanceOf(perspective, depth), 1e-4);
-    }
-    CHECK_MESSAGE(distances, "[dof-view-depth-perspective] depthTerm / (depth - depthScale): the near plane at 0, the far one at 1");
+    for (const double depth : {0.0, 0.3, 0.9, 0.999, 1.0}) distances = distances && Near(distanceOf(view, depth), D::DistanceOf(perspective, depth), 1e-4);
+    CHECK_MESSAGE(distances, "[dof-view-depth-perspective] (zOffset - d wOffset) / (d wScale - zScale): the near plane at 0, the far one at 1");
+    CHECK_MESSAGE(Near(wOf(view, 3.0) / wOf(view, 12.0), 3.0 / 12.0), "[dof-view-w-perspective] the w ratio: Bevy's s / d");
     const M::Matrix4 orthographic = M::MakeOrthographic(-8.0F, 8.0F, -3.0F, 3.0F, 0.5F, 50.0F);
     const R::ViewDepthOfField flat = R::ViewDepthOfFieldOf(dof, orthographic);
-    bool flatDistances = flat.orthographic;
-    for (const double depth : {0.0, 0.3, 1.0}) {
-        flatDistances = flatDistances && Near((depth - flat.depthTerm) / flat.depthScale, D::DistanceOf(orthographic, depth), 1e-4);
-    }
-    CHECK_MESSAGE(flatDistances, "[dof-view-depth-orthographic] (depth - depthTerm) / depthScale");
+    bool flatDistances = true;
+    for (const double depth : {0.0, 0.3, 1.0}) flatDistances = flatDistances && Near(distanceOf(flat, depth), D::DistanceOf(orthographic, depth), 1e-4);
+    CHECK_MESSAGE(flatDistances, "[dof-view-depth-orthographic] the same formula for an orthographic projection");
+    CHECK_MESSAGE(Near(wOf(flat, 3.0) / wOf(flat, 12.0), 1.0), "[dof-view-w-orthographic] the w ratio 1: no s / d");
 }
 
 TEST_CASE("render: a Gaussian depth of field is a horizontal and a vertical pass, each reading the picture and the depth and writing the other") {
@@ -151,8 +150,9 @@ TEST_CASE("render: a Gaussian depth of field is a horizontal and a vertical pass
                   "[dof-gaussian-direction] horizontal, then vertical (Bevy's gaussian_horizontal, gaussian_vertical)");
     const R::ViewDepthOfField& v = *f.camera.depthOfField;
     CHECK_MESSAGE((first.lens[0] == v.focalDistance && first.lens[1] == v.cocScale && first.lens[2] == v.maxCircleOfConfusionDiameter &&
-                   first.lens[3] == v.maxDepth && first.view[0] == v.depthScale && first.view[1] == v.depthTerm && first.view[2] == 0.0F),
-                  "[dof-gaussian-parameters] the lens and the projection's z terms, perspective");
+                   first.lens[3] == v.maxDepth && first.projection[0] == v.zScale && first.projection[1] == v.zOffset &&
+                   first.projection[2] == v.wScale && first.projection[3] == v.wOffset),
+                  "[dof-gaussian-parameters] the lens and the projection's z and w terms");
 }
 
 TEST_CASE("render: a Bokeh depth of field writes an auxiliary target of the picture's description, taken from the cache, which its second pass reads") {

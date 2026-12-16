@@ -355,8 +355,8 @@
         "render RD-13"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "    tonemappingMount.after.push_back(QueueDepthOfFieldPassesSystem{});\n    r.AddSystem<&QueueTonemappingPasses>(postProcess(QueueTonemappingPassesSystem::kName, std::move(tonemappingMount)));\n    Kernel::Mount fxaaMount;\n    fxaaMount.after.push_back(QueueTonemappingPassesSystem{});\n",
-      "replace": "    tonemappingMount.after.push_back(QueueFxaaPassesSystem{});\n    r.AddSystem<&QueueTonemappingPasses>(postProcess(QueueTonemappingPassesSystem::kName, std::move(tonemappingMount)));\n    Kernel::Mount fxaaMount;\n    fxaaMount.after.push_back(QueueDepthOfFieldPassesSystem{});\n",
+      "find": "    tonemappingMount.after.push_back(QueueBloomPassesSystem{});\n    r.AddSystem<&QueueTonemappingPasses>(postProcess(QueueTonemappingPassesSystem::kName, std::move(tonemappingMount)));\n    Kernel::Mount fxaaMount;\n    fxaaMount.after.push_back(QueueTonemappingPassesSystem{});\n",
+      "replace": "    tonemappingMount.after.push_back(QueueFxaaPassesSystem{});\n    r.AddSystem<&QueueTonemappingPasses>(postProcess(QueueTonemappingPassesSystem::kName, std::move(tonemappingMount)));\n    Kernel::Mount fxaaMount;\n    fxaaMount.after.push_back(QueueBloomPassesSystem{});\n",
       "target": "gyo_render_tests",
       "cases": "render_extract: TAA: a prepass with motion*",
       "expect": "\\[taa\\-world\\-order\\]"

@@ -24,36 +24,36 @@
         "render RD〔景深〕"
       ],
       "file": "engine/modules/render/src/DepthOfField.cpp",
-      "find": "const float yScale = clipFromView.values[5];",
-      "replace": "const float yScale = clipFromView.values[0];",
+      "find": "const float viewHeight = 2.0F * (m[11] * dof.focalDistance + m[15]) / m[5];",
+      "replace": "const float viewHeight = 2.0F * (m[11] * dof.focalDistance + m[15]) / m[0];",
       "target": "gyo_render_tests",
       "cases": "render: DepthOfFieldCocScale is*",
       "expect": "\\[dof\\-coc\\-scale\\-perspective\\]"
     },
     {
       "id": "dof-orthographic-by-distance",
-      "what": "G1-4: an orthographic camera's circle also scaled by the focal distance over the distance (the perspective term)",
+      "what": "G1-4: the circle scaled by the focal distance over the distance whatever the projection (an orthographic one too)",
       "guards": [
         "render-pipeline-g-declaration 判定 G1-4",
         "render RD〔景深〕"
       ],
       "file": "engine/modules/render/shaders/DepthOfField.hlsli",
-      "find": "    if (viewDepth.z < 0.5f) coc *= focus / distance;",
-      "replace": "    coc *= focus / distance;",
+      "find": "lens.y * abs(distance - focus) * DofClipW(focus) / DofClipW(distance);",
+      "replace": "lens.y * abs(distance - focus) * focus / distance;",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu dof: an orthographic camera*",
       "expect": "\\[gd\\-orthographic\\]"
     },
     {
       "id": "dof-orthographic-perspective-distance",
-      "what": "G1-4: an orthographic depth's distance by the perspective formula",
+      "what": "G1-4: a depth's distance by the perspective formula alone (an orthographic depth wrong)",
       "guards": [
         "render-pipeline-g-declaration 判定 G1-4",
         "render RD〔景深〕"
       ],
       "file": "engine/modules/render/shaders/DepthOfField.hlsli",
-      "find": "    if (viewDepth.z > 0.5f) return (depth - viewDepth.y) / viewDepth.x;\n",
-      "replace": "",
+      "find": "    return (projection.y - depth * projection.w) / (depth * projection.z - projection.x);",
+      "replace": "    return projection.y / (depth - projection.x);",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu dof: an orthographic camera*",
       "expect": "\\[gd\\-orthographic(\\-focus\\-unchanged)?\\]"
@@ -108,8 +108,8 @@
         "render RD〔景深〕"
       ],
       "file": "engine/modules/render/shaders/DepthOfField.hlsli",
-      "find": "const float sigma = coc * 0.25f;",
-      "replace": "const float sigma = coc * 0.5f;",
+      "find": "static const float kSigmaPerCircle = 0.25f;",
+      "replace": "static const float kSigmaPerCircle = 0.5f;",
       "target": "gyo_sdl_gpu_tests",
       "cases": "sdl_gpu dof: Gaussian focused on the near*",
       "expect": "\\[gd\\-gaussian\\-reference\\]"
@@ -234,8 +234,8 @@
         "render RD〔景深〕"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "    dofMount.after.push_back(QueueBloomPassesSystem{});\n    r.AddSystem<&QueueDepthOfFieldPasses>(postProcess(QueueDepthOfFieldPassesSystem::kName, std::move(dofMount)));\n    Kernel::Mount tonemappingMount;\n    tonemappingMount.after.push_back(QueueDepthOfFieldPassesSystem{});\n",
-      "replace": "    dofMount.after.push_back(QueueTonemappingPassesSystem{});\n    dofMount.before.push_back(QueueFxaaPassesSystem{});\n    r.AddSystem<&QueueDepthOfFieldPasses>(postProcess(QueueDepthOfFieldPassesSystem::kName, std::move(dofMount)));\n    Kernel::Mount tonemappingMount;\n    tonemappingMount.after.push_back(QueueBloomPassesSystem{});\n",
+      "find": "    dofMount.after.push_back(QueueBloomPassesSystem{});\n    dofMount.before.push_back(QueueTonemappingPassesSystem{});\n",
+      "replace": "    dofMount.after.push_back(QueueTonemappingPassesSystem{});\n    dofMount.before.push_back(QueueFxaaPassesSystem{});\n",
       "target": "gyo_render_tests",
       "cases": "render_extract: DepthOfField: after TAA*",
       "expect": "\\[dof\\-world\\-order\\]"

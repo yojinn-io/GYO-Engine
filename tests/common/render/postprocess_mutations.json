@@ -122,8 +122,8 @@
         "render RD〔bloom〕"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "    bloomMount.after.push_back(QueueTaaPassesSystem{});\n    r.AddSystem<&QueueBloomPasses>(postProcess(QueueBloomPassesSystem::kName, std::move(bloomMount)));\n    Kernel::Mount dofMount;\n    dofMount.after.push_back(QueueBloomPassesSystem{});\n",
-      "replace": "    bloomMount.after.push_back(QueueTonemappingPassesSystem{});\n    bloomMount.before.push_back(QueueFxaaPassesSystem{});\n    r.AddSystem<&QueueBloomPasses>(postProcess(QueueBloomPassesSystem::kName, std::move(bloomMount)));\n    Kernel::Mount dofMount;\n    dofMount.after.push_back(QueueTaaPassesSystem{});\n",
+      "find": "    bloomMount.after.push_back(QueueTaaPassesSystem{});\n    r.AddSystem<&QueueBloomPasses>(postProcess(QueueBloomPassesSystem::kName, std::move(bloomMount)));\n    Kernel::Mount dofMount;\n    dofMount.after.push_back(QueueBloomPassesSystem{});\n    dofMount.before.push_back(QueueTonemappingPassesSystem{});\n    r.AddSystem<&QueueDepthOfFieldPasses>(postProcess(QueueDepthOfFieldPassesSystem::kName, std::move(dofMount)));\n    Kernel::Mount tonemappingMount;\n    tonemappingMount.after.push_back(QueueBloomPassesSystem{});\n",
+      "replace": "    bloomMount.after.push_back(QueueTonemappingPassesSystem{});\n    bloomMount.before.push_back(QueueFxaaPassesSystem{});\n    r.AddSystem<&QueueBloomPasses>(postProcess(QueueBloomPassesSystem::kName, std::move(bloomMount)));\n    Kernel::Mount dofMount;\n    dofMount.after.push_back(QueueTaaPassesSystem{});\n    dofMount.before.push_back(QueueTonemappingPassesSystem{});\n    r.AddSystem<&QueueDepthOfFieldPasses>(postProcess(QueueDepthOfFieldPassesSystem::kName, std::move(dofMount)));\n    Kernel::Mount tonemappingMount;\n    tonemappingMount.after.push_back(QueueTaaPassesSystem{});\n",
       "target": "gyo_render_tests",
       "cases": "render_extract: TAA: a prepass with motion*",
       "expect": "\\[taa\\-world\\-order\\]"

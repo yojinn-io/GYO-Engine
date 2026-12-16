@@ -11,7 +11,7 @@ SamplerState depthSampler : register(s2, space2);
 
 float4 main(FullscreenVarying input) : SV_Target0
 {
-    const float coc = DofCircleOfConfusion(depth.SampleLevel(depthSampler, input.position.xy / DofPictureSize(), 0.0f));
+    const float coc = DofCircleAt(depth, depthSampler, input.position.xy);
     const float4 first = DofBoxBlur(dofPicture, dofPictureSampler, input.position.xy, coc, kDiagonalA);
     const float4 second = DofBoxBlur(auxiliary, auxiliarySampler, input.position.xy, coc, kDiagonalB);
     return lerp(first, second, 0.5f);

@@ -15,7 +15,7 @@ struct BokehOutput
 
 BokehOutput main(FullscreenVarying input)
 {
-    const float coc = DofCircleOfConfusion(depth.SampleLevel(depthSampler, input.position.xy / DofPictureSize(), 0.0f));
+    const float coc = DofCircleAt(depth, depthSampler, input.position.xy);
     const float4 vertical = DofBoxBlur(dofPicture, dofPictureSampler, input.position.xy, coc, float2(0.0f, 1.0f));
     const float4 diagonal = DofBoxBlur(dofPicture, dofPictureSampler, input.position.xy, coc, kDiagonalA);
     BokehOutput output;

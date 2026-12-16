@@ -376,22 +376,19 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     extract.mounts.push_back(std::move(mount));
     r.AddSystem<&ExtractCameras>(std::move(extract));
     Kernel::SystemOptions hdrExtract;
-    Kernel::SystemOptions taaExtract;
-    taaExtract.name = std::string(ExtractCameraTaaSystem::kName);
-    Kernel::Mount taaExtractMount;
-    taaExtractMount.schedule = std::string(RenderWorld::kExtractSchedule);
-    taaExtractMount.stage = std::string(RenderWorld::kExtractSchedule);
-    taaExtractMount.after.push_back(ExtractCamerasSystem{});
-    taaExtract.mounts.push_back(std::move(taaExtractMount));
-    r.AddSystem<&ExtractCameraTaa>(std::move(taaExtract));
-    Kernel::SystemOptions dofExtract;
-    dofExtract.name = std::string(ExtractDepthOfFieldSystem::kName);
-    Kernel::Mount dofExtractMount;
-    dofExtractMount.schedule = std::string(RenderWorld::kExtractSchedule);
-    dofExtractMount.stage = std::string(RenderWorld::kExtractSchedule);
-    dofExtractMount.after.push_back(ExtractCamerasSystem{});
-    dofExtract.mounts.push_back(std::move(dofExtractMount));
-    r.AddSystem<&ExtractDepthOfField>(std::move(dofExtract));
+    // A camera effect's own extract System, after ExtractCameras (whose ExtractedCamera it fills in).
+    const auto cameraExtract = [&](const std::string_view name) {
+        Kernel::Mount extractMount;
+        extractMount.schedule = std::string(RenderWorld::kExtractSchedule);
+        extractMount.stage = std::string(RenderWorld::kExtractSchedule);
+        extractMount.after.push_back(ExtractCamerasSystem{});
+        Kernel::SystemOptions system;
+        system.name = std::string(name);
+        system.mounts.push_back(std::move(extractMount));
+        return system;
+    };
+    r.AddSystem<&ExtractCameraTaa>(cameraExtract(ExtractCameraTaaSystem::kName));
+    r.AddSystem<&ExtractDepthOfField>(cameraExtract(ExtractDepthOfFieldSystem::kName));
     hdrExtract.name = std::string(ExtractCameraSettingsSystem::kName);
     Kernel::Mount hdrMount;
     hdrMount.schedule = std::string(RenderWorld::kExtractSchedule);
@@ -418,9 +415,10 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.AddSystem<&QueueBloomPasses>(postProcess(QueueBloomPassesSystem::kName, std::move(bloomMount)));
     Kernel::Mount dofMount;
     dofMount.after.push_back(QueueBloomPassesSystem{});
+    dofMount.before.push_back(QueueTonemappingPassesSystem{});
     r.AddSystem<&QueueDepthOfFieldPasses>(postProcess(QueueDepthOfFieldPassesSystem::kName, std::move(dofMount)));
     Kernel::Mount tonemappingMount;
-    tonemappingMount.after.push_back(QueueDepthOfFieldPassesSystem{});
+    tonemappingMount.after.push_back(QueueBloomPassesSystem{});
     r.AddSystem<&QueueTonemappingPasses>(postProcess(QueueTonemappingPassesSystem::kName, std::move(tonemappingMount)));
     Kernel::Mount fxaaMount;
     fxaaMount.after.push_back(QueueTonemappingPassesSystem{});

@@ -792,8 +792,8 @@ inline constexpr std::uint32_t kDepthOfFieldBokehSecondInputs = 3;
 struct DepthOfFieldParameters final {
     // ViewDepthOfField's focalDistance, cocScale, maxCircleOfConfusionDiameter, maxDepth (Bevy's DepthOfFieldParams).
     float lens[4];
-    // x: depthScale, y: depthTerm, z: 1 for an orthographic projection, w: 0 (a depth to the distance, ViewDepthOfField).
-    float view[4];
+    // ViewDepthOfField's zScale, zOffset, wScale, wOffset (a depth to the distance, and the clip w at a distance).
+    float projection[4];
     // x, y: the Gaussian pass's direction in pixels ((1, 0) horizontal, (0, 1) vertical; 0 for the Bokeh ones); z, w: 0.
     float direction[4];
 };

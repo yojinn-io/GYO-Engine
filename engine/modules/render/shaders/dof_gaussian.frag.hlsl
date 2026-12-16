@@ -8,6 +8,6 @@ SamplerState depthSampler : register(s1, space2);
 
 float4 main(FullscreenVarying input) : SV_Target0
 {
-    const float coc = DofCircleOfConfusion(depth.SampleLevel(depthSampler, input.position.xy / DofPictureSize(), 0.0f));
+    const float coc = DofCircleAt(depth, depthSampler, input.position.xy);
     return DofGaussianBlur(input.position.xy, coc, direction.xy);
 }

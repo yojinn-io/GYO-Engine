@@ -17,8 +17,6 @@ namespace GYO::Engine::Render {
 
 namespace {
 
-bool IsOrthographic(const Math::Matrix4& clipFromView) noexcept { return clipFromView.values[15] == 1.0F; }
-
 PassFullscreen DepthOfFieldPass(RenderShaders& shaders, const std::string_view source, const PostProcessWrite& write, std::vector<TextureId> inputs,
                                 const ViewDepthOfField& dof, const Math::Vec2 direction) {
     PassFullscreen pass;
@@ -30,9 +28,10 @@ PassFullscreen DepthOfFieldPass(RenderShaders& shaders, const std::string_view s
     parameters.lens[1] = dof.cocScale;
     parameters.lens[2] = dof.maxCircleOfConfusionDiameter;
     parameters.lens[3] = dof.maxDepth;
-    parameters.view[0] = dof.depthScale;
-    parameters.view[1] = dof.depthTerm;
-    parameters.view[2] = dof.orthographic ? 1.0F : 0.0F;
+    parameters.projection[0] = dof.zScale;
+    parameters.projection[1] = dof.zOffset;
+    parameters.projection[2] = dof.wScale;
+    parameters.projection[3] = dof.wOffset;
     parameters.direction[0] = direction.x;
     parameters.direction[1] = direction.y;
     pass.parameters.resize(sizeof(parameters));
@@ -43,8 +42,8 @@ PassFullscreen DepthOfFieldPass(RenderShaders& shaders, const std::string_view s
 } // namespace
 
 float DepthOfFieldCocScale(const DepthOfField& dof, const Math::Matrix4& clipFromView) noexcept {
-    const float yScale = clipFromView.values[5];
-    const float viewHeight = IsOrthographic(clipFromView) ? 2.0F / yScale : 2.0F * dof.focalDistance / yScale;
+    const auto& m = clipFromView.values;
+    const float viewHeight = 2.0F * (m[11] * dof.focalDistance + m[15]) / m[5];
     const float product = dof.apertureFStops * viewHeight * (viewHeight - dof.sensorHeight);
     return dof.sensorHeight / std::max(product, std::numeric_limits<float>::epsilon());
 }
@@ -56,11 +55,10 @@ ViewDepthOfField ViewDepthOfFieldOf(const DepthOfField& dof, const Math::Matrix4
     view.cocScale = DepthOfFieldCocScale(dof, clipFromView);
     view.maxCircleOfConfusionDiameter = dof.maxCircleOfConfusionDiameter;
     view.maxDepth = dof.maxDepth;
-    // clip z = values[10] * z + values[14], clip w = z (perspective) or 1 (orthographic): math's MakePerspective and
-    // MakeOrthographic.
-    view.depthScale = clipFromView.values[10];
-    view.depthTerm = clipFromView.values[14];
-    view.orthographic = IsOrthographic(clipFromView);
+    view.zScale = clipFromView.values[10];
+    view.zOffset = clipFromView.values[14];
+    view.wScale = clipFromView.values[11];
+    view.wOffset = clipFromView.values[15];
     return view;
 }
 
@@ -70,24 +68,24 @@ std::vector<PassFullscreen> CameraDepthOfFieldPasses(RenderShaders& shaders, Ext
     if (!camera.depthOfField || !camera.picture || !camera.depth) return passes;
     const ViewDepthOfField& dof = *camera.depthOfField;
     const TextureId depth = *camera.depth;
+    // A camera with a picture always has a write (TakePostProcessWrite).
+    const auto take = [&] { return *TakePostProcessWrite(camera, pictures, textures); };
     if (dof.mode == DepthOfField::Mode::Gaussian) {
         for (const Math::Vec2 direction : {Math::Vec2{1.0F, 0.0F}, Math::Vec2{0.0F, 1.0F}}) {
-            const std::optional<PostProcessWrite> write = TakePostProcessWrite(camera, pictures, textures);
-            if (!write) return passes;
-            passes.push_back(DepthOfFieldPass(shaders, ShaderAbi::kDepthOfFieldGaussianFragmentSource, *write, {write->source, depth}, dof, direction));
+            const PostProcessWrite write = take();
+            passes.push_back(DepthOfFieldPass(shaders, ShaderAbi::kDepthOfFieldGaussianFragmentSource, write, {write.source, depth}, dof, direction));
         }
         return passes;
     }
     // Bokeh: the auxiliary target is of the pictures' description (Bevy's prepare_auxiliary_depth_of_field_textures), the
     // first pass writing it whole before the second reads it (RP-3).
-    const std::optional<PostProcessWrite> first = TakePostProcessWrite(camera, pictures, textures);
-    if (!first) return passes;
+    const PostProcessWrite first = take();
     const TextureId auxiliary = cache.Take(textures, PictureDescOf(pictures.Of(camera.entity)->need));
-    PassFullscreen pass = DepthOfFieldPass(shaders, ShaderAbi::kDepthOfFieldBokehFirstFragmentSource, *first, {first->source, depth}, dof, {});
+    PassFullscreen pass = DepthOfFieldPass(shaders, ShaderAbi::kDepthOfFieldBokehFirstFragmentSource, first, {first.source, depth}, dof, {});
     pass.moreTargets = {auxiliary};
     passes.push_back(std::move(pass));
-    const std::optional<PostProcessWrite> second = TakePostProcessWrite(camera, pictures, textures);
-    passes.push_back(DepthOfFieldPass(shaders, ShaderAbi::kDepthOfFieldBokehSecondFragmentSource, *second, {second->source, auxiliary, depth}, dof, {}));
+    const PostProcessWrite second = take();
+    passes.push_back(DepthOfFieldPass(shaders, ShaderAbi::kDepthOfFieldBokehSecondFragmentSource, second, {second.source, auxiliary, depth}, dof, {}));
     return passes;
 }
 
