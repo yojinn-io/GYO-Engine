@@ -15,6 +15,10 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 namespace {
 
@@ -26,6 +30,11 @@ void Out(std::FILE* stream, const std::string_view text) {
 } // namespace
 
 int main(const int argc, char** argv) {
+#if defined(_WIN32)
+    // The CRT's text mode would write "\n" as "\r\n"; the tests compare the bytes Run hands over as written.
+    (void)_setmode(_fileno(stdout), _O_BINARY);
+    (void)_setmode(_fileno(stderr), _O_BINARY);
+#endif
     if (argc < 2) return 100;
     const std::string_view what = argv[1];
     if (what == "args") {

@@ -278,3 +278,9 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - **10 低 一個名字不是 UTF-8 整個目錄讀不了（不修）**：使用者定的形狀是「名字排序、錯誤用 Result」；逐項回錯誤會改介面。`content/` 是建置層寫的資料夾。
 - **11 低 其他**：舊報告刪不掉時 `assemble_runtime.py` 會丟 traceback（修：`parser.exit(1, …)`，突變 `ab-report-old-kept` 的 find 跟著改縮排）；只攔 `ValueError`／`OSError`（不修：其他例外是組裝的程式錯誤，照 AGENTS §1-9 不當成可回報的失敗）；`--product` 沒驗格式（不修：工具只讀那個資料夾裡的 `bake.json`、執行的是建置層寫的命令，`../x` 讀不到別的東西就是 `NotConfigured`；誤用不加守衛）；沒有逾時（不修：子宣告第 5.1 節 YAGNI，Godot `OS::execute` 也沒有）；`NotConfigured` 與讀寫失敗共用結束碼 3（不修：是既有的結束碼表，第 2.5 節已核准）。
 - 審查修正後的突變（本機 darwin，`mutations-darwin-review*.log`）：os 的 `Run` 5 條（含新的 `os-run-wait-failure-taken`）、建置層 `ab-report-old-kept`、AssetBuilder 6 條（含新的 `tools-ab-bake-report-beside`、`tools-ab-bake-any-result`）全部 killed。過程中三條先沒算 killed：`os-run-wait-before-read` 因 `Reap` 改回 `Result` 而編不過（replace 改成 `(void)Reap(child);`）；`tools-ab-bake-any-product` 是測試的第二個產品的 `bake.json` 少了 `report`，被當成讀不了而不是「兩個產品」（測試補上 `report`，expect 指到 detail）；`tools-ab-bake-report-beside` 的 expect 寫成 `REQUIRE\( baked \)`，doctest 印的是 `baked.has_value()`。都是先手動套用突變看實際的失敗行再改。
+
+### L1 49132993946（`ca69a594f`）：Windows 的輸出比對失敗
+
+- linux-x64：只有 `object_fps_pvp.client.4`（已登記的 depart-shot 偶發），`gyo_os_tests`、`gyo_asset_builder_tests` 都通過。macos-arm64 綠。
+- windows-x64：`gyo_os_tests` 的 `OS run passes every argument…`（RunTests.cpp:109）與 `gyo_asset_builder_tests` 的三處輸出比對失敗。doctest 印出的兩邊看起來一樣，差在看不見的字元：兩個測試用的小程式（`RunProbe`、`BakeProbe`）的 stdout／stderr 是 CRT 的文字模式，`\n` 寫成 `\r\n`。`Run` 的契約是位元組照原樣交出（不轉換），所以錯的是小程式不是 `Run`：兩個小程式在 Windows 把 stdout／stderr 設成 `_O_BINARY`。測試的期待值不改。參數本身（含新的反斜線規則的兩個案例）在 Windows 都照原樣到達（`9:two words`、`11:two\\"quote`、`11:C:\my dir\\` 等，兩邊相同）。
+- 這個問題從 S1 就在：之前沒有 Windows 的 L1 結果（`76fb8da61` 那次被我取消）。
