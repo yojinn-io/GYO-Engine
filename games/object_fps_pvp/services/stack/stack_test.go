@@ -321,6 +321,9 @@ func TestTheStartAnswersBeforeTheMatchAndEveryMemberReadsIt(t *testing.T) {
 	provider := newFakeProvider()
 	provider.hold = make(chan struct{})
 	s := start(t, provider)
+	// The Match comes up when the test says so, or when it ends (a failure on the way leaves no Start held).
+	release := sync.OnceFunc(func() { close(provider.hold) })
+	t.Cleanup(release)
 	host, guest := signIn(t, s, "host"), signIn(t, s, "guest")
 	room := host.must(http.MethodPost, "/v1/rooms", "", map[string]string{"team_rules": "survival", "map": "pvp_training_v1"})
 	guest.must(http.MethodPost, roomPath(room, "join"), "", nil)
@@ -335,7 +338,7 @@ func TestTheStartAnswersBeforeTheMatchAndEveryMemberReadsIt(t *testing.T) {
 	if again := host.must(http.MethodPost, roomPath(room, "start"), "second", nil); again["state"] != "starting" {
 		t.Fatalf("a second start of the starting room answered %v, want the room starting", again)
 	}
-	close(provider.hold)
+	release()
 	for _, p := range []*player{host, guest} {
 		if view := p.settled(room); view["state"] != "started" || view["connect"] == nil {
 			t.Fatalf("user %d reads %v once the Match is up, want started with a connect", p.user, view)

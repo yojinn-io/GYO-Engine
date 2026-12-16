@@ -94,7 +94,6 @@ K::SystemResult FitWindow(K::Res<W::WindowState> window, K::Res<ClientSettings> 
 // is left.
 
 constexpr std::string_view kMenuInvitation = "モードを選んでください";
-constexpr K::EntityId kSettingsRoot = 3'000'032;
 
 // The menu's document (held for the screen, so a page's root finds it loaded) and the menu's first status line.
 struct MenuDocument final {
@@ -118,33 +117,15 @@ void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
     bindings.Set("performance_overlay", PerformanceOverlayLabel(settings.performanceOverlay));
 }
 
-Ui::UiRoot PageRoot(const MenuDocument& menu, std::string canvas) {
-    Ui::UiRoot root;
-    root.document = menu.document;
-    root.canvas = std::move(canvas);
-    root.camera = kScreenCamera;
-    return root;
-}
-
-using PageRoots = K::CommandsFor<K::Inserts<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>, K::Removes<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>>;
-
-void TakeRoot(PageRoots& roots, const K::EntityId id) {
-    roots.Remove<Ui::UiRoot>(id);
-    roots.Remove<Ui::UiRootState>(id);
-    roots.Remove<Ui::UiBindings>(id);
-}
-
 // MenuPage.Enter.Main / Exit.Main.
 K::SystemResult EnterMenuMain(K::Res<MenuDocument> menu, PageRoots roots) {
     Ui::UiBindings bindings;
     bindings.Set("status", menu->status.empty() ? std::string(kMenuInvitation) : menu->status);
-    roots.Insert(kScreenRoot, PageRoot(*menu, "menu"));
-    roots.Insert(kScreenRoot, Ui::UiRootState{});
-    roots.Insert(kScreenRoot, std::move(bindings));
+    PutPageRoot(roots, kScreenRoot, menu->document, "menu", std::move(bindings));
     return {};
 }
 K::SystemResult ExitMenuMain(PageRoots roots) {
-    TakeRoot(roots, kScreenRoot);
+    TakePageRoot(roots, kScreenRoot);
     return {};
 }
 
@@ -157,13 +138,11 @@ K::SystemResult EnterSettings(K::Res<MenuDocument> menu, K::Res<ClientSettings> 
     Ui::UiBindings bindings;
     ShowSettings(edit.Read().edited, bindings);
     bindings.Set("settings_status", std::string("変更したら「適用」を押してください"));
-    roots.Insert(kSettingsRoot, PageRoot(*menu, "settings"));
-    roots.Insert(kSettingsRoot, Ui::UiRootState{});
-    roots.Insert(kSettingsRoot, std::move(bindings));
+    PutPageRoot(roots, kSettingsRoot, menu->document, "settings", std::move(bindings));
     return {};
 }
 K::SystemResult ExitSettings(PageRoots roots) {
-    TakeRoot(roots, kSettingsRoot);
+    TakePageRoot(roots, kSettingsRoot);
     return {};
 }
 
@@ -406,18 +385,36 @@ void PlaceScreenCamera(K::World& world) {
     world.Insert(kScreenCamera, T::GlobalTransform{T::ToMatrix(at)});
 }
 
-void PlaceScreenDocument(K::World& world, const std::string_view documentId, const std::string_view canvas, Ui::UiBindings bindings,
-                        Ui::UiTextFilter filter) {
+A::Handle<Ui::UiAsset> PlaceScreenDocument(K::World& world, const std::string_view documentId, const std::string_view canvas,
+                                           Ui::UiBindings bindings, Ui::UiTextFilter filter) {
     PlaceScreenCamera(world);
     // The document, asked for by its asset id; shown once it and its font are loaded.
+    A::Handle<Ui::UiAsset> document = world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId(std::string(documentId)));
     Ui::UiRoot root;
-    root.document = world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId(std::string(documentId)));
+    root.document = document;
     root.canvas = std::string(canvas);
     root.camera = kScreenCamera;
     root.filter = std::move(filter);
     world.Insert(kScreenRoot, std::move(root));
     world.Insert(kScreenRoot, Ui::UiRootState{});
     world.Insert(kScreenRoot, std::move(bindings));
+    return document;
+}
+
+void PutPageRoot(PageRoots& roots, const K::EntityId id, A::Handle<Ui::UiAsset> document, std::string canvas, Ui::UiBindings bindings) {
+    Ui::UiRoot root;
+    root.document = std::move(document);
+    root.canvas = std::move(canvas);
+    root.camera = kScreenCamera;
+    roots.Insert(id, std::move(root));
+    roots.Insert(id, Ui::UiRootState{});
+    roots.Insert(id, std::move(bindings));
+}
+
+void TakePageRoot(PageRoots& roots, const K::EntityId id) {
+    roots.Remove<Ui::UiRoot>(id);
+    roots.Remove<Ui::UiRootState>(id);
+    roots.Remove<Ui::UiBindings>(id);
 }
 
 void BuildScreenCommon(O::WorldSetup& setup) {

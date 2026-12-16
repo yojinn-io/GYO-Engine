@@ -42,7 +42,7 @@
   - 400：`invalid_device`（`/v1/session` 的 deviceId 不合）、`invalid_room`（id 不是數字、建房的 body 不合）、`unknown_mode`、`unknown_map`、`invalid_ready`、`invalid_idempotency_key`（超過 128）。
   - 403：`not_owner`、`not_member`。404：`room_not_found`、`unknown_route`、`unsupported_version`（附 `"versions":[1]`）。
   - 409：`room_full`、`room_started`、`room_starting`、`not_all_ready`。410：`match_ended`（Match 已結束，房間刪掉；之後是 404）。413：`body_too_large`。
-  - 500：`identity_store_failed`、`save_store_failed`、`key_failed`、`encode_failed`（服務自己壞了）。502：`service_unavailable`（Gateway 後面的服務連不上）。503：`no_match_available`、`allocation_failed`（房間回到 open，可以再按開始）。
+  - 500：`identity_store_failed`、`save_store_failed`、`key_failed`、`encode_failed`（服務自己壞了）。502：`service_unavailable`（Gateway 後面的服務連不上）。`no_match_available`、`allocation_failed` 自 2026-12-16 起不再是 `start` 的 HTTP 錯誤，改放在房間的 `start_error`（見上）。
 - 開始：房主＋**所有成員（含房主）都 ready**。開始後房間不能加入、不在列表。
 - started 房間也能 `leave`，但**離開後就拿不到 connect、不能重連**（不再是成員）。Client 進遊戲 World 時不要對房間送 leave；回大廳時再送（或不送：started 房間在 Match 結束後由下一次 GET 刪掉，最遲 6 小時）。
 

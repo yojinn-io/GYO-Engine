@@ -90,9 +90,9 @@
   - 進 `MultiGame` 之後是遊戲 loading 原本的文字（「データを読み込んでいます…」→「対戦に接続しています…」→…，`ClientWorld.cpp:2093-2106`），本卡不改。
   - 進度條在開房頁固定 0（遊戲的 loading 也從 0 開始，接得上）。
 - 回房間頁時狀態列顯示原因（`said`，和現在動作被拒的字留著的規則相同，`RoomScreen.cpp:49-53`）：`start` 被拒是它的錯誤碼（現有的 `GatewayErrorText`）。
-- 開房失敗（`start_error`）的字分房主與成員：房主「対戦を始められませんでした（理由）。もう一度開始してください」；成員「対戦を始められませんでした（理由）。部屋主がもう一度開始できます」。理由用 `GatewayErrorText` 對碼的說法。**只要讀到的房間帶著 `start_error` 就顯示**，不限從開房頁回來的人：失敗得比一次讀房間（0.75 秒）還快時，成員從沒看到 `starting`，也要知道剛才開始失敗了（缺口 G1）。下一次開始時 rooms 清掉它，字也跟著消失。
+- 開房失敗（`start_error`）的字分房主與成員：房主「対戦を始められませんでした（理由）。もう一度開始してください」；成員「対戦を始められませんでした（理由）。部屋主がもう一度開始できます」。理由用 `GatewayErrorText` 對碼的說法（實作時的偏離：`GatewayErrorText` 對這兩個碼只有整句「対戦を始められませんでした。もう一度開始してください」，沒有單獨的理由，所以理由寫在 `RoomScreen.cpp` 的 `StartFailureText`：`no_match_available`「対戦サーバーを用意できません」、`allocation_failed`「対戦サーバーの準備に失敗しました」。`GatewayErrorText` 那一行在 `start` 的路徑上已經到不了，但改它會動既有判定（`ClientTests.cpp` 的 `text("no_match_available", 503)`），留給後續）。**只要讀到的房間帶著 `start_error` 就顯示**，不限從開房頁回來的人：失敗得比一次讀房間（0.75 秒）還快時，成員從沒看到 `starting`，也要知道剛才開始失敗了（缺口 G1）。下一次開始時 rooms 清掉它，字也跟著消失。
 - 開房頁讀不到房間（Gateway 斷了、逾時）：頁上的文字換成讀不到的理由＋「再試行しています」，繼續每 0.75 秒讀；**連續 30 秒**讀不到 → 回房間頁並顯示理由（房間頁有「退出」，大廳也會說 Gateway 連不上）。30 秒算的是「連續讀失敗」，開房慢但讀得到時不會觸發，和 rooms 的上限無關（缺口 G2）。常數放在 `kPollEvery` 旁邊（遊戲層的時間常數照現有寫法）。
-- 房主按下時，若上次讀到的房間不是全員準備，照現在送 `start`、留在房間頁等拒絕（不先閃一下 loading；既有測試 `[pvp-room-refusal-stays]` 不變）。
+- 房主按下時，若上次讀到的房間不是全員準備，照現在送 `start`、留在房間頁等拒絕（不先閃一下 loading；既有測試 `[pvp-room-refusal-stays]` 不變）。這時 rooms 若照樣受理（上次讀到的已經過時），開房頁出現時清掉按下時的字（`said`「開始しています…」），回房間頁時說的才是開房的結果（設計審查 S1）。
 - 日誌：`room: loading page up (pressed start | the room is starting)`、`room: started after N ms`、`room: the start failed after N ms: <code>`。
 
 ### 3.3 和不採用的 B（房間顯示「開房中」）的差別
@@ -176,6 +176,9 @@ Gateway 宣告 D3（`games/object_fps_pvp/docs/gateway-declaration.zh-Hant.md:68
 | `[pvp-room-starting-read-problem]` | 開房頁時讀房間失敗（`FailRoomReads`）：頁上文字是理由＋「再試行しています」；連續 30 秒（Client 的時間）→ 房間頁並顯示理由（G2） |
 | `[pvp-game-handshake-from-room]` | 從房間進來的遊戲握手逾時：回大廳的字是「対戦サーバーから応答がありません」；`--connect` 的照舊（G3） |
 | `[pvp-room-start-to-game]` | `starting` → `started`＋connect：換 `MultiGame` |
+| `[pvp-room-start-refused-back]` | 開房頁上 `start` 被拒（讀房間同時失敗，只有 `start` 自己的回應能帶回）：回房間頁，狀態列是拒絕的理由（3.5 第 2 列；實作時由設計審查 S2 補上） |
+| `[pvp-room-start-stale-word]` | 房主按下時上次讀到的還不是全員準備、rooms 照樣受理：開房頁出現；開房失敗回房間頁時狀態列是開房失敗的字，不是「開始しています…」（實作時由設計審查 S1 補上） |
+| `[pvp-room-starting-unreadable]` | 開房頁時讀到的房間讀不懂：頁上文字是理由＋「再試行しています」，和讀失敗一樣算進連續 30 秒（實作時由純淨 Code Review 補上） |
 
 既有的 `[pvp-room-refusal-stays]`、`[pvp-room-connect-unreadable]`、`[pvp-room-start-refused]` 判定不變（前者不進開房頁；後者從開房頁回房間頁，判定讀的是畫面與狀態列）。
 network（本機、`-L network`）：`network: through the Gateway …`（`ClientTests.cpp:5500`）經真的 services 走非同步開始，判定不變。
