@@ -51,12 +51,6 @@ struct Camera {
     }
 };
 
-B::Image Uniform(const std::uint32_t width, const std::uint32_t height, const B::Rgba colour) {
-    B::Image image(width, height);
-    for (B::Rgba& pixel : image.pixels) pixel = colour;
-    return image;
-}
-
 B::Motions Still(const std::uint32_t width, const std::uint32_t height) {
     return B::Motions{width, height, std::vector<std::array<float, 2>>(static_cast<std::size_t>(width) * height, {0.0F, 0.0F})};
 }

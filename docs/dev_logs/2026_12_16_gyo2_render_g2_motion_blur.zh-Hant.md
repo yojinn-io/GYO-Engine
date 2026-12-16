@@ -89,6 +89,10 @@ linux-x64、macos-arm64 綠；**windows-x64 紅**：`sdl_gpu.linkage` 的 Direct
   - `mb-history-reset-view-kept` 第一次 survived：catalog 指的案是 `[mb-world-cut]`，它不判前一幀的 view。改指判它的 `[taa-history-reset]` 之後 killed；測試沒改。
 - **驗證**：`gyo_render_tests`、`gyo_sdl_gpu_tests` 建置 OK；`render.*` 與 sdl_gpu 的 shaders／linkage／taa／motion_blur／dof／bloom／ssao／msaa／fxaa／hdr 共 18/18（Metal，`ctest-review2.log`）。
 
+## 合併 gyo2 後的 L1（run 49820037039，`6fcfa1d07`）
+
+windows-x64 綠；linux-x64 與 macos-arm64 的所有 ctest 都過，但警告閘門紅：`tests/common/render/MotionBlurTests.cpp` 的 `Uniform` 沒被用到（`-Wunused-function`；MSVC 不報）。本機的建置 log 裡也有這條警告，當時只查了錯誤、沒查警告。刪掉這個函式；測試不變。
+
 ## 沒做／之後
 
 - G3（`timeline_render`）。第二次的設計審查與純淨 Code Review 在 G2＋G3 之後。
