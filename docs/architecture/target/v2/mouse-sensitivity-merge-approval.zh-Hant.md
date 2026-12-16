@@ -59,4 +59,4 @@
 - **本機**（Intel macOS，preset `test`，`a7d5515f1`）：建置 exit 0，沒有警告；`object_fps_pvp` cpu 測試 11／11（world 在負載約 154 下逾時一次，單獨重跑通過）。
 - **突變範圍 A**（本機）：23／23 killed。第 24 條 `pvp-character-not-shown`（`client:*`）的基準線在本機負載下逾時，改由 Linux 完整重跑涵蓋。
 - **L1**：run 49754441047（`a7d5515f1`）：linux-x64、macos-arm64、windows-x64 都 success，CI gate success。之後的 commit 只改 docs。
-- **Linux 完整重跑**（`docker --context gyo-linux`，`container_run.py`，head `3e54247a4`，改動檔案上的 260 條）：（跑完補上）。
+- **Linux 完整重跑**（`docker --context gyo-linux`，`container_run.py`，head `3e54247a4`，改動檔案上的 260 條）：**VALID，260／260 killed**（survived 0、wrong_failure 0、stale 0；object_fps_pvp 258、performance_overlay 2；兩段各 2 CPU／4 GiB，seed 4 CPU／8 GiB，主機 16 CPU）。`3e54247a4` 之後只改了文件。證據：主 checkout `build/evidence/v8-arch-gyo2-mouse-sensitivity/linux-full/summary.{json,txt}`；容器與 volume 已清除。

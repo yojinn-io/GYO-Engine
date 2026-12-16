@@ -51,4 +51,4 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-
   - 第一次本機跑到一半，因主會話要求本機讓出（使用者要用機器）而停掉，沒有結果；停掉後 `git status` 乾淨。
   - 恢復後（主會話要求 ninja -j4、突變一次一條）：24 條的基準線 `client:*` 逾時（整個 client 測試在負載下超過執行器時限）。`pvp-character-not-shown` 改由 Linux 完整重跑（它在 `ClientWorld.cpp`，在那 260 條裡），本機跑其餘 23 條：**23／23 killed**（`mutations-rangeA.log`，`CMAKE_BUILD_PARALLEL_LEVEL=4`）。跑完 `git status` 乾淨。
 - **L1**：run 49754441047（`a7d5515f1`，手動 dispatch）：linux-x64、macos-arm64、windows-x64 都 success，CI gate success。
-- Linux 完整重跑：未跑。
+- Linux 完整重跑（`docker --context gyo-linux`，`container_run.py`，head `3e54247a4`，base `8fa37a653`，改動檔案上的 260 條）：**VALID，260／260 killed**（survived 0、wrong_failure 0、stale 0；object_fps_pvp 258、performance_overlay 2；兩段各 2 CPU／4 GiB，seed 4 CPU／8 GiB，主機 16 CPU）。`3e54247a4` 之後只改了文件。證據：主 checkout `build/evidence/v8-arch-gyo2-mouse-sensitivity/linux-full/summary.{json,txt}`；容器與 volume 已清除。每條平均秒數：client tests 86、logic tests 3。
