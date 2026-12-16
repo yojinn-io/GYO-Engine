@@ -441,6 +441,7 @@ Engine 機制
 | **`present::ClientView` 產品沒有呼叫者**：`HitFeedback.cpp:226` 的 `Turn` 等只有 `HitFeedbackTests` 在用；「晃動只到相機」這條性質測的是這個副本，不是產品的 `PlaceCamera`（`ClientWorld.cpp:883`）。判「該不該存在」：刪掉副本、把性質測到 `PlaceCamera` 上，或讓產品改用它。**同一批一起收（#521 核准頁第 4 節）**：`MouseRadiansPerCount` 從 `HitFeedback.hpp` 移到 `Controls.hpp`；`ClientTests.cpp` 9 處字面值 `0.0025F` 改用常數 | #521 滑鼠靈敏度宣告第 7 節、核准頁第 4 節 | 下一次動 `games/object_fps_pvp/src/present/HitFeedback.cpp` 或 `ClientWorld.cpp` 的 `PlaceCamera` 的批，或下次 object_fps_pvp 的純淨 Code Review |
 
 | **#499 E-b 純淨審查留下的三件**（Fable／high；分類在 #499 dev_log）：(1) **#5** Client 端仍是 T→bytes→T 來回，下游介面吃 bytes；(2) **#8** `DefaultCodec` 的數值分支收 `long`、`wchar_t` 這類寬度隨平台的型別，兩端 hash 相同卻讀不對（#499 之前就有的協議缺口，Windows `long` 32 位、Linux 64 位，正好是主戰場兩端）；(3) **#10** bytes 壞掉和 `ApplyDiff` 拒絕都計成 `Malformed`，分不出來 | #499 卡片 2026-12-16 回報（`347d33b2a`） | (2) 下一張動 `DefaultCodec` 或 net 協議版本的卡（net 通道卡、#527 都升 `kNetProtocolVersion`，動工時判要不要併）；(1)(3) 下一次動 net Client 端 diff 套用的卡 |
+| **gyo2 上 4 條 render 突變的 find 找不到（stale）**：`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`；在 `origin/gyo2` 上就找不到，不是 #510、#500 造成的（#500 也回報 `gp-world-no-forget` stale） | #510 卡片 12-16 回報；#500 範圍 A 重跑 | 下一張動 render／sdl_gpu 突變目錄的卡（#525 渲染 G 若正好動到就順手修） |
 ## 渲染管線線（全部要做，待開卡）
 
 使用者 2026-11-25：「渲染管線 先記下來。這些都是要做的。」並指定「我說的是上面這個」（`v8-arch-gyo2-render-pipeline-scope`）。下面是使用者指定的清單原樣：
