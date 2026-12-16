@@ -139,3 +139,21 @@ Owner：任務卡「同步差分的直接寫偵測」（主會話開，local_39b
   - 在 Linux 主機的 gcc-14 上以 `cfda3985c` 重建 `WorldUiModule.cpp.o`、`gyo_kernel`、`gyo_entity_store_tests`：警告 0 條，`gyo_entity_store_tests` 全過。容器用完已刪。
 - 修正後 `9d01315c5` 手動觸發 L1（run 49028241077）：三平台綠。
 - 規則對照：L1 該抓到、也抓到了。本機只有 Clang，GCC 的警告與 MSVC 的語法只有 L1 看得到；K1 之後到 R 都沒觸發 L1（draft 推送不跑），所以晚了三個 commit 才發現。下次動 Kernel 的批，第一個 commit 就手動觸發 L1。
+
+## 接上 #499 E-b 與併入 gyo2（2026-12-16）
+
+- 前提：使用者把 #499 改選 E-b（Engine 從型別的欄位生成 codec；原話「#499 選 E-b；打錯了。」）。#499 卡在本卡的 `4b83f8933` 上實作 E-b（分支 `claude/gyo2-sync-diff-eb`，最後 `347d33b2a`，L1 三平台綠 run 49728913318）。審查 #2（拆 `Diffable`）等使用者定，本卡照已核准宣告做、不先拆。
+- 接上：E-b 的分支是本卡往下接的直線，本卡分支早送到 `347d33b2a`（`git merge --ff-only`）。
+  - 本卡的機制 E-b 沒動：`Net::ApplyDiff` 入口比寫入序號、`diff.check` 逐 id 取 `LastWrite<T>`、T22a～f 與 T14 都在；net 目錄裡本卡的 5 條 sd- 突變內容不變。
+  - E-b 改的是 Client 的基準（`std::any` 持 `T`）、codec（`FieldCodec`）與協議 hash（`hashText`），不碰伺服器偵測直接寫的路徑。
+- 併入 gyo2：`origin/gyo2`（`f91a9ccca`，含 #498）以一般 merge 併入（`5b2d29401`）。衝突 12 檔：
+  - 文件的更新行（`kernel.zh-Hant.md`、`system-contract-page.zh-Hant.md`）：兩側項目照日期並列。
+  - `tests/common/kernel/CMakeLists.txt`：`WriteNumberTests.cpp` 與 gyo2 的 `ParamPackTests.cpp`、`NetResultTests.cpp` 都留。
+  - Kernel 與 object_fps_pvp 的突變目錄：以 id 三方合併，兩側改同一 id 成不同內容的：0。`we-j12` 兩側相同（#498 的改法），不衝突。
+  - `PvpWorld.cpp` 與 PvP 測試 6 檔：本卡這側的差只有 `HitRecord` → `HitLog` 改名，所以取 gyo2 的寫法（`PlayerParts`／`PutPlayer`／`PlayedMatch`），再把 `world/Player.hpp` 的 `PlayerBundle` 與 `PlayerParts` 改成 `HitLog`。
+- 驗證（Mac Intel，-j4）：
+  - `core` preset 建置 0 警告；cpu／shader ctest 300/300（`eb-merge-ctest-core.log`；比 297 多的 3 個：E-b 的 `net.fieldcodec`、gyo2 的 `ui.pointer` 與 `world_asset.overlay`）。
+  - `test` preset 只建 `tests/object_fps_pvp` 與 `gyo_object_fps_pvp-match`：編譯警告 0（ld 的 dxc 重複函式庫 4 條，第三方）；cpu／shader 11/11（`eb-merge-ctest-pvp.log`；兩個 match 測試第一次是 Not Run，因為只建了測試目錄，補建 match 後通過）。
+  - 突變（D184：find 落在兩側都改的檔，或殺它的測試在合併時改了）：Kernel 10 條（本卡與 #499 的 `kr-after-initial`、`kr-after-onadd`、`kr-net-stamp-not-restored`、`we-seq-relation-attach`／`-detach`／`-restore`，加上 find 在本卡改的關係還原旁的 gyo2 的 `kr-children-stamp-always`、`kr-same-parent-rewired`、`kr-net-rewired-first-record`、`kr-net-replace-as-same`）；object_fps_pvp 6 條（`pvp-hit-direction-not-drawn`、`pvp-hitlog-add-nothing`、`pvp-hitlog-clear-nothing`、`pvp-judge-direct-write`、`pvp-respawn-direct-write`、`pvp-hitlog-unknown-op`）。16/16 killed（`eb-merge-mutations/`）。
+  - 每條突變的 find 在合併後的樹上都恰好一處，只有 render 目錄的 4 條是 0 處（`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`）；它們在 `origin/gyo2` 上就已是 0 處，不是本卡造成的，轉主會話。
+- Linux 範圍 A 的完整重跑重新算範圍：changed-files，base＝merge-base `f91a9ccca`、head `5b2d29401`：980 條（Kernel 356、net 174、object_fps_pvp 423、orchestration 14、entity-store 12、performance_overlay 1；plan 在證據 `dwd-eb-full/`）。舊的 935 條 plan 作廢（base 與內容都變了）。以 `gyo2-kernel-event-propagation-full` 為樣本估 6 段約 13.2 h（不含 seed 建置）。開跑前找主會話排時段。

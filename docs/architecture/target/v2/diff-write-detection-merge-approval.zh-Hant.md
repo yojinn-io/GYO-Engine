@@ -1,8 +1,8 @@
 # 合併前核准：同步差分的直接寫偵測（`v8-arch-gyo2-diff-write-detection`）
 
-更新：2026-12-13。**狀態：K1、N1、R 完成（審查、修正一輪），L1 三平台綠（`9d01315c5`）；等 #499 重看（P1、P2）。Linux 範圍 A 的完整重跑排在 #499 重看與其修正之後。合併要使用者另外說「合併」。本卡含 #499：#499 與本卡一起重看、一起合併。**
+更新：2026-12-16。**狀態：K1、N1、R 完成（審查、修正一輪），已接上 #499 E-b（`347d33b2a`）並併入 gyo2（`f91a9ccca`，含 #498）；本機驗證過，L1 待跑。Linux 範圍 A 的完整重跑（980 條）排在 L1 之後，開跑前找主會話排時段。合併要使用者另外說「合併」。本卡含 #499 與其 E-b：一起重看、一起合併。**
 
-宣告：[diff-write-detection-declaration.zh-Hant.md](diff-write-detection-declaration.zh-Hant.md)（修訂 2；使用者 2026-12-13 選 Q1＝A，原話「照建議」，HANDOFF `v8-arch-gyo2-1213-diff-write-q1-a`）。dev_log：[2026_12_13_gyo2_diff_write_detection.zh-Hant.md](../../../dev_logs/2026_12_13_gyo2_diff_write_detection.zh-Hant.md)。PR：yojinn-io/GYO-Engine#510（draft，base `gyo2`，含 #499 的分支 `fd4d2518c`）。
+宣告：[diff-write-detection-declaration.zh-Hant.md](diff-write-detection-declaration.zh-Hant.md)（修訂 2；使用者 2026-12-13 選 Q1＝A，原話「照建議」，HANDOFF `v8-arch-gyo2-1213-diff-write-q1-a`）。dev_log：[2026_12_13_gyo2_diff_write_detection.zh-Hant.md](../../../dev_logs/2026_12_13_gyo2_diff_write_detection.zh-Hant.md)。PR：yojinn-io/GYO-Engine#510（draft，base `gyo2`，含 #499 的分支 `fd4d2518c` 與其 E-b `347d33b2a`）。
 
 要你定的兩件：
 
@@ -62,11 +62,11 @@
   - `net.diff` 31/31。T22a～f 先在 K1 的程式上跑：6 案 5 敗，只有對照組 T22d 過。
   - 突變：Kernel 14＋1、net 5，全 killed；R 修正後受影響的 4 條重跑，4/4 killed。
 - **L1**：`22aba45a3`（run 49014522590）macos-arm64 綠；linux-x64 測試全過但警告閘擋（D-7）；windows-x64 編譯失敗（D-8）。修正後 `9d01315c5`（run 49028241077）三平台綠。
+- **接上 E-b 與併入 gyo2**（2026-12-16，dev_log〈接上 #499 E-b 與併入 gyo2〉）：E-b 沒動本卡的偵測路徑（入口與驗證比寫入序號、T22／T14、本卡 5 條 sd- 突變都不變）。併入 gyo2 的 12 檔衝突照 dev_log 解。本機 `core` 300/300、PvP 11/11、受影響的突變 16/16 killed。L1 待跑。
 - **Linux 範圍 A 的完整重跑**：還沒跑。
-  - 範圍：changed-files，base＝merge-base `bac19181a`（gyo2）、head `22aba45a3`，含 #499 的改動：935 條（Kernel 348、net 160、orchestration 14、object_fps_pvp 412、performance_overlay 1；plan 在證據 `dwd-full-plan/`）。
-  - 主會話判全跑、不重用 #499（`8ddc70d3d`）那次的結果：可重用的只有 object_fps_pvp 220 條，K1 改的是 Kernel 寫入的語意，「file 沒改」證明不了測試結果不變。估時 6 段約 11.8 h（以 #499 那次為樣本）。
-  - 開跑時機：#499 重看（P1 codec 對 `ApplyDiff` 透明、P2 `ApplyDiff` 兩端算出相同結果）→ 需要的修正 → L1 → 才跑。P1、P2 若做成機制會再改 `Diff.hpp`／`Replication.hpp`。
-
+  - 範圍重算：changed-files，base＝merge-base `f91a9ccca`（gyo2）、head `5b2d29401`，含 #499 與 E-b：980 條（Kernel 356、net 174、orchestration 14、object_fps_pvp 423、entity-store 12、performance_overlay 1；plan 在證據 `dwd-eb-full/`）。原先 935 條的 plan（base `bac19181a`、head `22aba45a3`）作廢。
+  - 主會話判全跑、不沿用舊結果。估時 6 段約 13.2 h（以 `gyo2-kernel-event-propagation-full` 為樣本，不含 seed 建置）。
+  - 開跑時機：L1 三平台綠之後，找主會話排時段（Linux 主機排在 #504 → #505 → #523 → #522 之後）。
 ---
 
 ## 5. 待開卡清單（批次表〈後續的觸發與開卡〉第 1 項）
