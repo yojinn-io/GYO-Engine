@@ -1,6 +1,6 @@
 # 合併前核准：產品端可開 GPU 驗證層（`v8-arch-gyo2-gpu-validation`）
 
-更新：2026-12-16。**狀態：等合併前核准（Linux 完整重跑排隊中，結果寫進「驗證」）。** PR [yojinn-io/GYO-Engine#500](https://github.com/yojinn-io/GYO-Engine/pull/500)（draft，base `gyo2`）。宣告：[gpu-validation-declaration.zh-Hant.md](gpu-validation-declaration.zh-Hant.md)（動工前核准：HANDOFF `v8-arch-gyo2-1212-approve-500-start`；決定 1 改成選項優先：`v8-arch-gyo2-1216-500-validation-b`；C1 的預期修訂：`v8-arch-gyo2-1216-approve-512-526-500`）。dev_log：[2026_12_16_gyo2_gpu_validation.zh-Hant.md](../../../dev_logs/2026_12_16_gyo2_gpu_validation.zh-Hant.md)。
+更新：2026-12-16。**狀態：等合併前核准。** PR [yojinn-io/GYO-Engine#500](https://github.com/yojinn-io/GYO-Engine/pull/500)（draft，base `gyo2`）。宣告：[gpu-validation-declaration.zh-Hant.md](gpu-validation-declaration.zh-Hant.md)（動工前核准：HANDOFF `v8-arch-gyo2-1212-approve-500-start`；決定 1 改成選項優先：`v8-arch-gyo2-1216-500-validation-b`；C1 的預期修訂：`v8-arch-gyo2-1216-approve-512-526-500`）。dev_log：[2026_12_16_gyo2_gpu_validation.zh-Hant.md](../../../dev_logs/2026_12_16_gyo2_gpu_validation.zh-Hant.md)。
 
 產品（遊戲與範例程式）現在可以開 GPU 的驗證層（D3D12 debug layer、Vulkan validation layer、Metal API validation），CI 的 Windows WARP 冒煙測試全部開著跑。要你看的是第 2 節的出入、第 3 節「審查提出、我建議不改的」、第 4 節的待開卡。
 
@@ -65,5 +65,5 @@
 - **L1 第三次**（run 49775909006，`3c7c86dc5`）：三平台 success。Windows 判定 `verdict: PASS`，gpu 測試 30 個、D3D12 ERROR 0、`device creations 31 …, with the debug layer on 31`；GPU 步驟的 ctest 25.6 秒。
 - **陽性對照 C1**（run 49787519127，暫時 commit `1b8dbab58`，`24e804f36` revert）：判定 `verdict: FAIL: 245 D3D12 ERROR lines`；8 個新開的 device `debug layer on` 0→1、各自輸出有 `#821`（第 2 節）。
 - **revert 後的 L1**（run 49799900716，`b1ee64b51`）：Windows、Linux success（Windows 判定 PASS、`debug layer on 31`）；macOS 沒分到 runner 被取消，只重跑那個 job，success（CI gate success）。之後的 commit 只改 docs。
-- **Linux 完整重跑**（`docker --context gyo-linux`，`container_run.py`，head `c0b9dd111`，改動檔案上的 147 條；seed 4 CPU／8 GiB，兩段各 2 CPU／4 GiB，和其他卡的容器共用主機）：**排隊中**。主機由主會話排順序（#505 → #520 → 本卡 → …），輪到時才開；一度未經排程開了 seed，已照主會話要求停掉並清除。
+- **Linux 完整重跑**（`docker --context gyo-linux`，`container_run.py`，head `149a6cf2f`，改動檔案上的 147 條；seed 4 CPU／8 GiB，兩段各 2 CPU／4 GiB，照主會話排的順序開）：**VALID**，Linux 上 144 條：killed 143、survived 0、wrong_failure 0、stale 1（`gp-world-no-forget`，已登記）。另 3 條不在 Linux 跑：`sdlg-ml-not-wired`（darwin）在本機範圍 A 已 killed；`d3d12-point-fallback-unfilled`、`-first-face`（win32）這批沒有 Windows 本機可跑，它們的 find 在 `GPUDevice.cpp` 的點光源陰影 fallback，和這批的改動無關。`149a6cf2f` 之後只改了文件。證據：`linux-full/summary.{json,txt}`；容器與 volume 已清除。
 - **merge-tree**：和 `origin/gyo2`（`6ab98fd07`）乾淨。

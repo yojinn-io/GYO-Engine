@@ -117,6 +117,8 @@ Windows、Linux 成功；Windows 判定 `verdict: PASS`，`debug layer on 31`，
 
 macOS 重跑 success，這個 run 三平台與 CI gate 都 success。
 
-## Linux 完整重跑（排隊中）
+## Linux 完整重跑
 
 `container_run.py plan --scope changed-files`（head `c0b9dd111`）選出 147 條（render 49、sdl 13 等 22 個目錄；另有 3 條不在 Linux 跑）。第一次開跑時沒有先確認主機上的 seed：#505 的 seed 正在跑，加上本卡的 4 CPU 合計 20，超過主機的 16，也違反「同時只有一個 seed」。照主會話要求立刻停掉並 `clean`。之後照主會話排的順序（#505 → #520 → 本卡）等通知再開。
+
+輪到本卡時（12-17），用有上限的等待（每 5 分鐘、上限 6 小時）等到「沒有別的 seed、gyo- 合計加 4 ≤16」才開（開跑前 12，開後 16）。結果（head `149a6cf2f`）：**VALID**，Linux 上 144 條，killed 143、survived 0、wrong_failure 0、stale 1（`gp-world-no-forget`，主會話已登記〈後續小事〉）、skipped 3（不在 Linux：`sdlg-ml-not-wired` 是 darwin，本機範圍 A 已 killed；`d3d12-point-fallback-unfilled`、`-first-face` 是 win32，find 在點光源陰影 fallback，和這批的改動無關，這批沒跑）。證據：`build/evidence/v8-arch-gyo2-gpu-validation/linux-full/`；容器與 volume 已 `clean`。
