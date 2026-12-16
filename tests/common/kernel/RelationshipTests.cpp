@@ -2079,7 +2079,7 @@ Rewire RewireRun(bool item, std::function<void(Act&)> first, std::function<void(
     Rewire run{StartKrg([](Registrar& r) {
         ObserveTargetDespawned<ChildOf>(r);
         ObserveTargetDespawned<ItemIn>(r);
-    }), {}, {}};
+    }), {}, {}, {}};
     Early()[1] = [item](Act& a) {
         // 30: a second root, despawned after 10, so the order tells the action (depth first) from step 2b.
         Items(a, {10, 11, 20, 30});

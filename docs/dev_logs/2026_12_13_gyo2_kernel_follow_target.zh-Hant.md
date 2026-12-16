@@ -139,5 +139,5 @@ Owner：「任務卡」Kernel 子實體跟著關係目標消失（GYO2 重建主
   - `[kr-same-parent-then-despawn]`：多一個根 30，子 20 改成 Item 掛上（記得到 OnRemove），斷言 `rm:` 的順序是 10、20、30。
   - `RewireRun` 多一個根 30，`[kr-net-back-then-despawn]` 斷言 10、20、30；`[kr-net-replace-then-despawn]` 原本只看開頭是 `rm:10 rm:20`，改成整串 10、30、20（第 2b 步在所有根之後，宣告 6.2 本來就這樣寫，原本的斷言沒驗到）。
   - 其他 `RewireRun` 的使用者多刪一個沒有關係的 Item，判定不變。
-- 驗證：Kernel 606 案（4476 斷言）、reversed 全綠；本機 4/4 killed（`full-fix-mutations.log`）。Linux 上對新 head 重跑這 4 條：見下。
+- 驗證：Kernel 606 案（4476 斷言）、reversed 全綠；本機 4/4 killed（`full-fix-mutations.log`）。L1（`9ee79e57a`，run 49781225055）：測試三平台都過，linux、macos 卡在警告閘（`Rewire` 的新欄位沒有初始值，`-Wmissing-field-initializers`；本機只 grep 了 error 沒看 warning），補上後重新 dispatch。Linux 上對新 head 重跑這 4 條：見下。
 - 證據：主 checkout `build/evidence/kernel-follow-target-full/`（`summary.txt`、`classification.txt`）。
