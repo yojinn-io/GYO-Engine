@@ -657,21 +657,25 @@ TEST_CASE("relationship: a weapon handed over in the phase its owner dies goes t
 }
 
 TEST_CASE("relationship: the same parent again in the phase it dies is no detach: the child goes with it [kr-same-parent-then-despawn]") {
-    auto rig = Start();
+    auto rig = Start([](Registrar& r) { r.Hook<Item, &ItemRemoved>(HookTrigger::OnRemove, {.name = "ItemRemoved"}); });
     Early()[1] = [](Act& a) {
-        Items(a, {10});
-        a.spawnChild.New(20, ChildOf{10});
+        Items(a, {10, 20, 30});
+        a.commands.Insert(20, ChildOf{10});
     };
     // A System that sets the same ChildOf every frame, in the frame the owner dies (R-1, the user 2026-11-23).
     Early()[2] = [](Act& a) {
         a.commands.Insert(20, ChildOf{10});
         a.despawn.Entity(10);
+        a.despawn.Entity(30);
     };
     KERNEL_REQUIRE_RUN_OK(rig->Run());
     KERNEL_REQUIRE_RUN_OK(rig->Run());
     CHECK_FALSE(rig->world().Alive(10));
     CHECK_FALSE(rig->world().Alive(20));
     CHECK(rig->world().RejectedRelationships() == 0U);
+    // Not rewired, so the action takes it right after its parent (depth first, DI-KS 32), before the next root
+    // 30; a rewired child would go at step 2b, after every root (kernel-follow-target, the user's Q3 A).
+    CHECK(LoggedWith("rm:") == (std::vector<std::string>{"rm:10", "rm:20", "rm:30"}));
 }
 
 // Kernel-follow-target (declaration 6.2): the parent lived in the window and is gone at the end, so the child
@@ -2067,6 +2071,8 @@ struct Rewire {
     std::string log;
     // The TargetDespawned<ChildOf> and TargetDespawned<ItemIn> notices of the second Run.
     std::vector<std::string> notices;
+    // The OnRemove hooks of Item in the second Run ("rm:<id>"; an item in a holder adds "@<holder>").
+    std::vector<std::string> removed;
     World& world() { return rig->world(); }
 };
 Rewire RewireRun(bool item, std::function<void(Act&)> first, std::function<void(Act&)> second) {
@@ -2075,13 +2081,15 @@ Rewire RewireRun(bool item, std::function<void(Act&)> first, std::function<void(
         ObserveTargetDespawned<ItemIn>(r);
     }), {}, {}};
     Early()[1] = [item](Act& a) {
-        Items(a, {10, 11, 20});
+        // 30: a second root, despawned after 10, so the order tells the action (depth first) from step 2b.
+        Items(a, {10, 11, 20, 30});
         if (item) a.commands.Insert(20, ItemIn{10, 0});
         else a.commands.Insert(20, ChildOf{10});
     };
     Early()[2] = [first](Act& a) {
         first(a);
         a.despawn.Entity(10);
+        a.despawn.Entity(30);
     };
     Second()[2] = [second](Act& a) { second(a); };
     KERNEL_REQUIRE_RUN_OK(run.rig->Run());
@@ -2089,6 +2097,7 @@ Rewire RewireRun(bool item, std::function<void(Act&)> first, std::function<void(
     KERNEL_REQUIRE_RUN_OK(run.rig->Run());
     run.log = Joined();
     run.notices = Notices();
+    run.removed = LoggedWith("rm:");
     return run;
 }
 void Nothing(Act&) {}
@@ -2105,6 +2114,8 @@ TEST_CASE("relationship: a new parent and back again in the phase the parent die
         CHECK_FALSE(run->world().Alive(20));
         CHECK(run->world().RejectedRelationships() == 0U);
         CHECK(Kids(run->world(), 11).empty());
+        // Not rewired: the action takes the child right after its parent, before the next root (DI-KS 32).
+        CHECK(run->removed == (std::vector<std::string>{"rm:10", "rm:20", "rm:30"}));
     }
 }
 
@@ -2123,7 +2134,7 @@ TEST_CASE("relationship: a remove then the same parent in the phase it dies is a
         CHECK(run->world().Diagnostics<RejectedRelationship>().empty());
         CHECK(Kids(run->world(), 11).empty());
         // An old follower: its OnRemove runs at step 2b, after every root of step 2 (the user's Q3 A).
-        CHECK_MESSAGE(run->log.rfind("rm:10 rm:20", 0) == 0, run->log);
+        CHECK_MESSAGE(run->removed == (std::vector<std::string>{"rm:10", "rm:30", "rm:20"}), run->log);
         CHECK(run->notices == std::vector<std::string>{"td:ChildOf:20>10"});
     }
 }

@@ -128,3 +128,16 @@ Owner：「任務卡」Kernel 子實體跟著關係目標消失（GYO2 重建主
 - 第一輪 L1（`5143a73e9`，run 49129342019）：windows-x64 編譯失敗，MSVC C1128（`RelationshipTests.cpp` 超過目的檔的 section 上限）。照 repo 既有做法（net、world_inspection 等 7 個測試目標）在 Kernel 測試目標加 `/bigobj`；把 kernel-follow-target 一節拆成獨立檔要先抽共用的測試工具，列為後續（純淨 11）。修正後重新 dispatch。
 - 第二輪 L1（`6541e1b9e`，run 49134161756）：linux-x64、macos-arm64 綠；windows-x64 卡在警告閘，C4456（`World.cpp` 第 1531、1587 行既有的 `ColumnBase& sources` 遮住本卡在外層加的 `std::vector<Source> sources`）。把本卡的變數改名 `sourceCells`，兩條 find 指到它的突變（`ktf-no-new-follower`、`ktf-closure-one-round`）跟著改，重跑 2/2 killed（`s5-mutations-c4456.log`）。Kernel 606 案、reversed、world_inspection 重跑全綠。
 - 還沒跑：Module／遊戲的 test preset（本機）、Linux 主機的完整突變重跑（先找主會話排時段）。
+
+## 合併前完整重跑（D184 範圍 A，2026-12-16）
+
+- 方式：Linux 主機只經 `docker --context gyo-linux`，`container_run.py plan --scope changed-files`，base `e433ee94d`（merge gyo2 後的 merge-base）、head `3f53a448f`。seed 4 CPU／8 GiB，2 段各 2 CPU／4 GiB（主會話排的上限）。
+- 結果（VALID）：680 條，killed 676；survived 2、wrong_failure 1、build_failed 1，全是 `kr-*`，都是本卡造成的：
+  - `kr-restore-no-maintain`（build_failed）：replace 還寫 S0 改名前的 `relationships.mode == Detail::Relationships::Mode::Change`。S0 補對不上的條目時漏了這條（它的 find 沒變，所以本機的「find 有改」範圍沒選到它）。replace 改成 `application.kind == Detail::Application::Kind::Change`。
+  - `kr-same-parent-rewired`、`kr-net-replace-as-same`（survived），`kr-net-rewired-first-record`（wrong_failure，別的測試抓到、不是 expect 的標記）：跟隨之後，來源走「動作」還是「rewired」，最後的狀態一樣（刪掉／拆開、一則事件），只剩先後不同——動作是緊接在父之後（深度優先，DI-KS 32），rewired 的舊跟隨者在第 2b 步、所有根之後（Q3＝A）。三個測試都只有一個根，先後看不出來。
+- 處理：補強測試，不放寬判定——
+  - `[kr-same-parent-then-despawn]`：多一個根 30，子 20 改成 Item 掛上（記得到 OnRemove），斷言 `rm:` 的順序是 10、20、30。
+  - `RewireRun` 多一個根 30，`[kr-net-back-then-despawn]` 斷言 10、20、30；`[kr-net-replace-then-despawn]` 原本只看開頭是 `rm:10 rm:20`，改成整串 10、30、20（第 2b 步在所有根之後，宣告 6.2 本來就這樣寫，原本的斷言沒驗到）。
+  - 其他 `RewireRun` 的使用者多刪一個沒有關係的 Item，判定不變。
+- 驗證：Kernel 606 案（4476 斷言）、reversed 全綠；本機 4/4 killed（`full-fix-mutations.log`）。Linux 上對新 head 重跑這 4 條：見下。
+- 證據：主 checkout `build/evidence/kernel-follow-target-full/`（`summary.txt`、`classification.txt`）。

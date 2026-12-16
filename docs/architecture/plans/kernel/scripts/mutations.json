@@ -7950,7 +7950,7 @@
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
       "find": "            kinds.push_back(Kind{&row, !given, {}, {}, {}, {}});",
-      "replace": "            kinds.push_back(Kind{&row, !given && relationships.mode == Detail::Relationships::Mode::Change, {}, {}, {}, {}});",
+      "replace": "            kinds.push_back(Kind{&row, !given && application.kind == Detail::Application::Kind::Change, {}, {}, {}, {}});",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-restore\\-maintain\\]"
