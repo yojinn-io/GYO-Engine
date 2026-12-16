@@ -276,12 +276,20 @@
 │  ├─ T1b audio_editor GUI＋第一個 release 工具的打包 #487（2026-12-11，`6b677411f`）
 │  ├─ shell 命令層 Module #497（2026-12-12，`36e28a207`）｜研究 #492「同一個操作只有一個入口」：命令表、CLI 解析、JSON Schema；audio_editor、voxel_map_editor 改走它；待開卡 5 項在〈後續小事〉（搜 #497）
 │  └─ T2 voxel_map_editor 最小可用版｜照 Goxel 操作；抽出共用 plugin（選擇窗記帳、關窗提示）（工具卡 local_b805c545，2026-12-11「開始 T2」）；PR #490 L1 已過，**2026-12-11 使用者選先不合併**，等「研究卡」工具的操作層與 MCP 定形狀（`-1211-490-hold-tool-ops-research`）；形狀已定（`-1211-imgui-tool-window`），共用 plugin 改名 `imgui_tool_window`（`plugins/imgui_tool_window/`，`8a640b043`），改名後 L1 run 48743975953 三平台綠；**2026-12-12 合併** `4ca33b1f6`（`-1212-merge-490`）；工具卡 12-12 最後回報 T2 完成，審查留下 5 件已搬進批次表〈後續小事〉
+│  ├─ 物品資料庫的編輯器 #502（2026-12-16，`5c8065478`）｜中間文件 `gyo.item_db` v1；核准頁第 2 節 9 項照建議不改（`-1216-502-section2-as-recommended`）
+│  ├─ AssetBuilder AB-bake #515（2026-12-16，`f65644b00`）｜`bake` 指令；Engine OS 層 `Process::Run`、`Files::ListDirectory`
 ├─ 進行中
 │  └─ T3 model_viewer｜預覽、播放、事件與事件聲音（工具卡 local_b805c545，2026-12-12「開始 T3」〔`-1212-tools-t3-start`〕）；**2026-12-12 修訂 2 動工前核准**（輸出中間文件 `gyo.model_events` v1，18～25 h，`-1212-approve-t3-start`）；**2026-12-14 合併** #501 `4de50fd4b`（`-1214-merge-501-488-516`；後續 T3-2 orbit 共用、T3-3 見〈後續小事〉）
 ├─ 排隊（已核准，依序）
 │  ├─ T4 ui_editor｜先寫子批宣告（編輯模型、預覽畫到 render target、preview 要不要搬出 Engine）
 │  ├─ T5 地圖編輯器之後的｜線、擠出、選取、移動、對稱、自由相機
 │  └─ T0 的 Windows 輸入法補驗（合併後補，留在 Windows 檢查單）
+├─ 待開卡（#502 合併前核准頁第 3 節）
+│  ├─ F-8｜AB-items 開工時把 #502 宣告第 16.2～16.4 節抄進子宣告；讀 `weapon` 用 Engine IO 的 `ResolveNativeReference` ｜觸發：AB-items 子宣告（AssetBuilder 卡 local_cc050cc5）
+│  ├─ F-5｜跟上 `item.json` 新欄位（重量、價值、標籤、效果、稀有度、圖示）｜觸發：讓 `item.json` 升版的卡合併後
+│  ├─ F-7｜刪除紀錄前列出引用它的檔（Godot `DependencyRemoveDialog`）｜觸發：場景編輯器開卡時和 F-3 一起判，或使用者提出
+│  ├─ F-2｜武器編輯（`weapon.json` v2）｜觸發：使用者提出（#502 已合併）
+│  └─ F-3｜通用的 schema 驅動資料編輯器｜觸發：場景編輯器開卡時
 └─ 更後面
    ├─ AssetBuilder｜**2026-12-12 開卡**（使用者「AssetBuilder：現在開卡（A）」，「任務卡」AssetBuilder local_cc050cc5，Opus／high，先寫宣告；上段，純淨 Code Review Fable／high；`-1212-open-asset-builder`）；**2026-12-12 AB-core 動工前核准**（PR #508，Q-AB-1 A、Q-AB-2 A、Q-AB-3 D，26～34 h，`-1212-approve-508-ab-core-start`）；**2026-12-13 AB-core 合併**（#508，`-1213-merge-508`；卡片對 gyo2 核對無殘留，卡不封存：AB-items 起留在同卡）；之後 AB-items（等 #502 修訂 2 核准；#502 現在因工具交互模式研究卡 #511 暫停，等使用者定 A／B／C）、AB-adopt（等 #501、#502 合併）、AB-bake；資產的導入、二進制化 build、catalog 登記；解析各工具的中間文件、轉成遊戲用的資料（id 化、遊戲格式；`-1212-t3-model-viewer-intermediate-doc`）；**開卡 brief 帶**：#501 T3 宣告第 7.7.3 節（`gyo.model_events` 到 v2 的對應表）與第 7.7.4 節右欄（留給 AssetBuilder 的檢查）、#502 物品編輯器宣告第 16.3 節（`gyo.item_db` 到 `items.json`／`item.json` v4 的對應）與第 16.4 節（遊戲規則檢查）、#502 F-6（開卡時判）；中間文件放哪個資料夾（#502 F-9，和 T3 一起定）；接手 audio_editor 的寫 catalog（搬過去或拿掉）。工具中唯一碰 catalog 的（`-1212-t3-tools-no-catalog-d1`，使用者 2026-12-12）；觸發：`v8-arch-gyo2-asset-processing`（批次表〈後續小事〉asset 處理那一列）開卡時一起看，或使用者說開
    ├─ 場景編輯器｜使用者 2026-12-11「工具上再加一個場景編輯器。」；範圍、和 voxel_map_editor／ui_editor 的分界、排在哪裡都未定，未開卡（`-1211-scene-editor-added`）

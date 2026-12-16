@@ -433,6 +433,11 @@ Engine 機制
 | **`CarriedIn` 和 `ItemTree` 重複**（`games/object_fps_pvp/include/object_fps_pvp/world/Carried.hpp`）：兩邊都有「`Item` 且 `ItemIn` 才算」的過濾、同樣的深度上限、照格排序；`CarriedIn` 還直接索引 `rules.items`，沒有經過 `DefinitionOf`。#512 宣告第 3.2 節把它排除在範圍外（存檔與 wire 清單的走訪） | #512 設計審查 2（宣告第 4.3 節修訂 3、dev_log B5；2026-12-16 卡片轉交） | 下一次動 `CarriedOf` 的批 |
 | **同一個 Query 型別有兩個名字**：`src/world/Wielding.hpp` 的 `HeldQuery`／`ItemQuery`，和 `ItemTree.hpp` 的 `PickupHeldQuery`／`PickupInQuery`（既有的，不是 #512 帶進來的） | #512 設計審查 2（2026-12-16 卡片轉交） | 下一次動 `Wielding.hpp` 的批，統一成一個名字 |
 | 開房放棄後 Match 才起好：rooms 等 matches 約 30 秒（3×10 秒）後放棄、房間回 `open`，若 matches 之後才把 Match 起好，那個 Match 沒人連、空跑到 idle 60 秒才結束（浪費一個 Match 名額與資源，不影響正確性） | #520 宣告（`v8-arch-gyo2-1216-start-to-loading-approved`） | 下一次動 `games/object_fps_pvp/services/matches/` 的批 |
+| **`bake` 收 `--config`**：多設定的產生器（Debug／Release 等）要選設定時，`bake` 沒有參數可指定 | #515 AB-bake dev_log〈AB-bake〉（`2026_12_12_gyo2_asset_builder.zh-Hant.md`） | 下一次動 `tools/asset_builder/` 的 `bake` 的批，或有多設定產生器的需求時 |
+| **bake 報告的 `result` 與 `cached` 意思重疊**：要改得動已核准的 `report.json` 格式 | #515 AB-bake dev_log〈AB-bake〉 | 下一次改 `build/assemble_runtime.py --report` 的報告格式的批 |
+| **OS 層 errno 對應有重複**：`Process::Run`、`Files::ListDirectory` 與既有的 errno→錯誤對應各寫一份，收斂成一處 | #515 AB-bake dev_log〈AB-bake〉 | 下一次動 `engine/modules/os/` 的 POSIX adapter 錯誤對應的批 |
+| **`PlayedMatch` 的建構子改成 options struct＋designated initializer**（`BuildMatch` 的 12 個位置參數同理） | #503 合併前核准頁第 4 節（純淨審查第 4 點） | 下一次動 `tests/object_fps_pvp/world/WorldTestSupport.hpp` 的 `PlayedMatch` 建構子或 `BuildMatch` 的批 |
+| **`SwitchTests.cpp`、`DryFireTests.cpp` 的 `Combat` 複本刪掉**（`PlayedMatch` 已有） | #503 合併前核准頁第 4 節（純淨審查第 5 點） | 下一次動 `tests/object_fps_pvp/world/SwitchTests.cpp` 或 `tests/object_fps_pvp/world/DryFireTests.cpp` 的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 
