@@ -4,26 +4,22 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
-#include <optional>
 #include <utility>
-#include <variant>
 
 #include "engine/asset/AssetId.hpp"
 #include "engine/asset/AssetLoadFailure.hpp"
 #include "engine/asset/AssetTypeName.hpp"
 
 // A Handle holds an asset alive (declaration 5.5, following Bevy's
-// Arc<StrongHandle>). Copies share one strong core: a copy is an atomic
-// increment. When the last copy goes, the core pushes (id, life) to the store's
+// Arc<StrongHandle>). Copies share one strong body: a copy is an atomic
+// increment. When the last copy goes, the body pushes (id, life) to the store's
 // queue of drops, without taking the store's lock; the store's maintenance
 // (Pump) decides whether the asset goes. One life of an asset can have several
-// cores one after another (a request after the last core went and before
+// bodies one after another (a request after the last body went and before
 // maintenance makes a new one: a revival).
 //
-// A request refused at the request level (UnknownId, TypeMismatch), or an Add
-// the store refused (StoreClosed, TypeMismatch, TypeNameTaken), gives a Handle
-// with that failure and no core: dropping it pushes nothing and it holds
-// nothing.
+// A request refused at the request level (UnknownId, TypeMismatch) gives a
+// Handle with that failure that holds nothing: dropping it pushes nothing.
 //
 // Two Handles are equal when their ids are. A Handle that outlives its store
 // stays safe: the push goes nowhere.
@@ -37,50 +33,15 @@ namespace GYO::Engine::Asset {
 
 namespace Detail {
 
-class DropQueue;
+// The shared body of a Handle: the store's (its layout is the store's own). What others read of it is below.
+class HandleBody;
 
-// No life: lives start at 1. What HandleAccess::Life gives for a Handle without a core.
-inline constexpr std::uint64_t kNoLife = 0;
-
-// The store's two tables of entries: the catalog's (one entry per catalog id, for the store's whole life) and the
-// added values' (AssetStore::Add; a place is used again once its value is removed).
-enum class EntryTable : std::uint8_t { Catalog, Added };
-
-// Where the store keeps an entry: its table and its index there.
-struct EntryKey final {
-    EntryTable table = EntryTable::Catalog;
-    std::size_t index = 0;
-
-    [[nodiscard]] friend bool operator==(const EntryKey&, const EntryKey&) = default;
-};
-
-// A strong core: the entry, the life it holds and the store's queue of drops its last copy pushes to.
-struct HandleCore final {
-    EntryKey entry;
-    std::uint64_t life = kNoLife;
-    std::shared_ptr<DropQueue> drops;
-};
-
-// The shared body of a Handle: a strong core, or a refusal (a request-level failure, an Add the store refused).
-class HandleBody final {
-public:
-    HandleBody(AssetId id, HandleCore core);
-    // A refusal: no core, so it holds nothing and pushes nothing.
-    HandleBody(AssetId id, AssetLoadFailure failure);
-    ~HandleBody();
-    HandleBody(const HandleBody&) = delete;
-    HandleBody& operator=(const HandleBody&) = delete;
-
-    [[nodiscard]] const AssetId& Id() const noexcept { return id_; }
-    // Null for a refusal.
-    [[nodiscard]] const HandleCore* Core() const noexcept { return std::get_if<HandleCore>(&held_); }
-    // Null for a core.
-    [[nodiscard]] const AssetLoadFailure* Failure() const noexcept { return std::get_if<AssetLoadFailure>(&held_); }
-
-private:
-    AssetId id_;
-    std::variant<HandleCore, AssetLoadFailure> held_;
-};
+// The id the body names.
+[[nodiscard]] const AssetId& IdOf(const HandleBody& body) noexcept;
+// The request-level failure of a refused request, or null for a body that holds an asset.
+[[nodiscard]] const AssetLoadFailure* RequestFailureOf(const HandleBody& body) noexcept;
+// The life the body holds; kNoLife for a refused request.
+[[nodiscard]] std::uint64_t LifeOf(const HandleBody& body) noexcept;
 
 // The store's and world_asset's access to a Handle's body and life (not for
 // authors: a System reads states through AssetView, AS-11).
@@ -95,11 +56,11 @@ public:
     // Names nothing.
     Handle() = default;
 
-    [[nodiscard]] const AssetId& Id() const noexcept { return body_ ? body_->Id() : EmptyId(); }
+    [[nodiscard]] const AssetId& Id() const noexcept { return body_ ? Detail::IdOf(*body_) : EmptyId(); }
 
-    // The failure of a refusal (UnknownId, TypeMismatch; for an Add also StoreClosed, TypeNameTaken), or null.
+    // The failure of a request refused at the request level (UnknownId, TypeMismatch), or null.
     [[nodiscard]] const AssetLoadFailure* RequestFailure() const noexcept {
-        return body_ ? body_->Failure() : nullptr;
+        return body_ ? Detail::RequestFailureOf(*body_) : nullptr;
     }
 
     [[nodiscard]] friend bool operator==(const Handle& left, const Handle& right) noexcept {
@@ -111,13 +72,10 @@ public:
 private:
     friend struct Detail::HandleAccess;
 
-    // The body (the strong core or the request-level failure), through Detail::HandleAccess only.
+    // The body (a strong hold or the request-level failure), through Detail::HandleAccess only.
     [[nodiscard]] const std::shared_ptr<const Detail::HandleBody>& Body() const noexcept { return body_; }
-    // The life of the asset this Handle holds; Detail::kNoLife without a core. Through Detail::HandleAccess only.
-    [[nodiscard]] std::uint64_t Life() const noexcept {
-        const Detail::HandleCore* core = body_ ? body_->Core() : nullptr;
-        return core != nullptr ? core->life : Detail::kNoLife;
-    }
+    // The life of the asset this Handle holds; kNoLife when it holds nothing. Through Detail::HandleAccess only.
+    [[nodiscard]] std::uint64_t Life() const noexcept { return body_ ? Detail::LifeOf(*body_) : kNoLife; }
 
     static const AssetId& EmptyId() noexcept {
         static const AssetId empty;

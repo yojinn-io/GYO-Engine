@@ -96,7 +96,7 @@ public:
     AssetView& operator=(const AssetView&) = delete;
     ~AssetView() = default;
 
-    // The state this frame sees (5.7): a request-level failure is Failed; a Handle with a core whose (id, life)
+    // The state this frame sees (5.7): a request-level failure is Failed; a Handle that holds an asset whose (id, life)
     // this view does not have is Queued (requested this frame, a new life against an older view, or a Handle
     // carried or extracted from a World that pulled later); a Handle that names nothing is NotRequested.
     template <class T>
@@ -127,7 +127,7 @@ public:
     template <class U>
     [[nodiscard]] std::uint64_t Life(const Asset::AssetRef<U>& reference) const {
         const Asset::AssetRecord* record = snapshot_.Find(reference.Id());
-        return record != nullptr ? record->life : Asset::Detail::kNoLife;
+        return record != nullptr ? record->life : Asset::kNoLife;
     }
     // Which value of the item's life this view holds (render-pipeline declaration 20, AS-10 (b)): 1 for the first,
     // one more per reload that replaced it; 0 when the view has no record of the Handle's item. (life, revision)

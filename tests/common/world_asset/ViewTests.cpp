@@ -491,7 +491,7 @@ TEST_CASE("view: a value added through AssetRequests is seen at the next apply p
     description.worlds.push_back(AuthorWorld("W"));
     auto product = Build(std::move(description), Units());
     O::Product& p = *product;
-    const TextHandle added = RequestsOf(p, "W").Add("made", Text("made"));
+    const TextHandle added = AddedIn(p, "W", "made", Text("made"));
     HeldOf(p, "W").handles.push_back(added);
     Frame(p);
     const WA::AssetView& view = ViewOf(p, "W");

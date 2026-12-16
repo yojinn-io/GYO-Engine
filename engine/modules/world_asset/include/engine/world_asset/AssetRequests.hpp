@@ -1,12 +1,15 @@
 #pragma once
 
+#include <string_view>
+#include <utility>
+
 #include "engine/asset/AssetId.hpp"
+#include "engine/asset/AssetLoadFailure.hpp"
 #include "engine/asset/AssetRef.hpp"
 #include "engine/asset/AssetStore.hpp"
 #include "engine/asset/AssetTypeName.hpp"
 #include "engine/asset/Handle.hpp"
-#include <string_view>
-#include <utility>
+#include "engine/base/Result.hpp"
 
 // The request entry of a World (declaration docs/architecture/target/v2/asset-declaration.zh-Hant.md, 5.4, 5.5;
 // Design Invariants AS-1, AS-11): a Resource world_asset puts into every World it is built into. A System holds it
@@ -43,10 +46,11 @@ public:
     }
     // A value the author made, under the author's key (Bevy's ResMut<Assets<T>>::insert in a System): Loaded at once
     // under Asset::AddedAssetId(key), replacing the value alive under that key (Asset::AssetStore::Add), seen in the
-    // AssetView from the next apply point as a requested asset is.
+    // AssetView from the next apply point as a requested asset is. A refusal (StoreClosed, TypeNameTaken,
+    // TypeMismatch) puts nothing in.
     template <class T>
         requires Asset::HasAssetTypeName<T>
-    [[nodiscard]] Asset::Handle<T> Add(const std::string_view key, T value) const {
+    [[nodiscard]] Base::Result<Asset::Handle<T>, Asset::AssetAddFailure> Add(const std::string_view key, T value) const {
         return store_->template Add<T>(key, std::move(value));
     }
 

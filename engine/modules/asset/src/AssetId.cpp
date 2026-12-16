@@ -6,13 +6,6 @@
 
 namespace GYO::Engine::Asset {
 
-namespace {
-
-// The first character of an added value's id: one IsValidAssetId does not allow.
-constexpr char kAddedAssetIdMark = '+';
-
-} // namespace
-
 bool IsValidAssetId(const std::string_view text) noexcept {
     if (text.empty() || text.size() > kMaxAssetIdLength) return false;
     for (const char character : text) {

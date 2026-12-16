@@ -95,12 +95,10 @@ Picture AddPicture(const std::string& path, const WorldAsset::AssetRequests& req
     if (!image) return {std::nullopt, "not a PNG: " + Base::Describe(image.error())};
     // Under the file's absolute path (the document's paths are absolute): the same file is the same item, and reading
     // it again replaces its value.
-    Asset::Handle<Image::ImageData> handle = requests.Add<Image::ImageData>(path, std::move(image).value());
-    // A refused Add (the store closed, the key taken by another type) holds nothing: its id is not used.
-    if (const Asset::AssetLoadFailure* refused = handle.RequestFailure()) {
-        return {std::nullopt, "not added to the AssetStore: " + Base::Describe(*refused)};
-    }
-    return {std::move(handle), {}};
+    auto handle = requests.Add<Image::ImageData>(path, std::move(image).value());
+    // A refused Add (the store closed, the key taken by another type) put nothing in.
+    if (!handle) return {std::nullopt, "not added to the AssetStore: " + Base::Describe(handle.error())};
+    return {std::move(handle).value(), {}};
 }
 
 // The copy of the document the preview shows: each font file added to text under its path (as the document names it),
@@ -139,10 +137,9 @@ void BuildPreview(const EditorState& state, PreviewEntities& preview, const Worl
     }
     const auto substitute = [&]() -> std::string {
         if (!preview.substitute) {
-            Asset::Handle<Image::ImageData> handle =
-                requests.Add<Image::ImageData>(kSubstituteKey, SubstitutePicture());
-            if (handle.RequestFailure() != nullptr) return {};
-            preview.substitute = std::move(handle);
+            auto handle = requests.Add<Image::ImageData>(kSubstituteKey, SubstitutePicture());
+            if (!handle) return {};
+            preview.substitute = std::move(handle).value();
         }
         return preview.substitute->Id().Text();
     };

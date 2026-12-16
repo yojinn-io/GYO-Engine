@@ -1050,6 +1050,13 @@ T3 model_viewer
 - **和 Bevy 的偏離**：Bevy 用 `insert` 放的 `Uuid` 資產不被 Handle 計數、要明確 `remove`；這裡維持 store 既有的壽命（最後一個 Handle 放掉、維護時移除，之後同一個 key 再放是新的一筆），不另加 `Remove`。理由：store 裡所有值的壽命都由 Handle 決定，不多一條路。
 - 上面第 3 點（活著時同一個 id 的 `Request` 命中）、第 4、5 點照舊；第 6 點的「store 配的 id 只在行程內」改成「放入值的 key 由作者給，不進 catalog、不進權威資料」；第 7 點的計數照實作（`asset.zh-Hant.md`）。實作後 Engine 那一段再做一次純粹 Code Review（Fable／high）。估時：在停止點 63 h 內照做，超過就停下回報（主會話 12-16）。
 
+**12-17 修訂：重建放入值這一部分（使用者定案 A；原話「照建議，都核准」，HANDOFF `v8-arch-gyo2-1217-approve-526-524-517`）**。
+
+- **起因**：對 `bfea9b3b6` 的第三輪純粹 Code Review（Fable／high）。放入值的生命序號記在表內的位置上，這個位置會給別的 key 重用：放入 a、移除、放入 b 拿走那個位置、再放入 a，新的 a 的 `(id, life, revision)` 和第一次完全相同。render 的貼圖快取（`engine/modules/render/src/Pipeline2d.cpp`、`Pipeline3d.cpp`）以這三個值為 key，會畫出舊的貼圖。根因是放入值沿用 catalog 那一套 Entry、位置、世代（第一輪改成「兩張表、同一型別」時留下的）；同一份報告裡 Entry 的欄位對放入值多半沒有意義、id 的解析有兩套平行的標記、`Handle.hpp` 露出 store 的表格佈局，都出自同一個根。同一個元件第三輪，卡片停下，交使用者決定修還是重建。
+- **比過的**：**A 重建放入值這一部分**，約 4～6 h；B 只修生命序號，其餘列後續，約 1～2 h。
+- **定案 A 的做法**：放入值成為 store 內自己的小類別，有自己的 entry 型別，key→值用 map（照 Bevy 把 `Uuid` 的值放在獨立的 `hash_map`，`~/Code/GitHome/bevy/crates/bevy_asset/src/assets.rs:289-290`）。生命序號由 store 層級的單調計數器發，不再依位置。`Add` 是同步操作，回 `Result<Handle<T>, AssetAddFailure>`（AGENTS §1.9），不再借載入失敗的通道。依賴邊指到放入值時，用專用的 code。B 的語意不變：呼叫端給 key、同一個 key 再放＝取代、壽命由 Handle 決定。
+- **列後續、不在這批做**：store 關閉後 `Request` 的回應不一致（catalog 那條是這批之前就有的行為）；`Add` 實際上是「有就取代」，名字照使用者 B 的定案不改。實作後做第四輪純粹 Code Review（Fable／high）。估時：累計在停止點 63 h 內照做，超過就停下回報。
+
 #### 7.8.6 未存的改動：換檔前先問（〈後續小事〉「工具換檔、換內容根時不先問未存的改動」；這次做）
 
 - **放在 `imgui_tool_window`**（公開介面，上段）：`CloseGuard` 旁加一個「換掉之前」的提問。工具在 Open／New 之前問它；沒有未存的改動就直接做，有的話跳出 modal，答案照 Godot 三個：**Save**（存、成功才接著換；文件還沒有路徑時先開存檔對話框，存好後換）、**Don't Save**（丟掉、換）、**Cancel**（不換）。關窗的提問（`CloseGuard`）同時補 Save，兩個提問共用同一個 modal。

@@ -4,6 +4,10 @@
 // to hold its Handles.
 #include "WorldAssetSupport.hpp"
 
+#include <fstream>
+#include <iterator>
+#include <string>
+
 namespace WorldAssetTest {
 namespace {
 
@@ -51,9 +55,14 @@ TEST_CASE("summary: two catalogs listing the entries in different orders give th
     Hold(*second, {"a.one", "a.two", "a.three"});
     Frame(*first);
     Frame(*second);
-    // The stores' internal indices differ: the catalogs list the entries in reverse orders.
-    REQUIRE(Asset::Detail::HandleAccess::Body(HeldOf(*first, "S").handles.front())->Core()->entry !=
-            Asset::Detail::HandleAccess::Body(HeldOf(*second, "S").handles.front())->Core()->entry);
+    // The catalogs list the entries in reverse orders (so the stores' tables do).
+    const auto oneListedFirst = [](const Content& content) {
+        std::ifstream in(content.Root() + "/asset_catalog.json", std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        REQUIRE(text.find("a.three") != std::string::npos);
+        return text.find("a.one") < text.find("a.three");
+    };
+    REQUIRE(oneListedFirst(forward) != oneListedFirst(backward));
     CHECK_MESSAGE(SummaryOf(*first) == SummaryOf(*second),
                   "[aw-summary-catalog-order] the Summary depends on the order the catalog lists its entries in");
     // Control: other Handles give another Summary (the Handles are hashed at all).
@@ -88,22 +97,22 @@ TEST_CASE("summary: values added under the same keys give the same Summary, what
     // One World adds its two values first thing.
     auto first = Make(content, executor, {"S", "T"});
     {
-        TextHandle one = RequestsOf(*first, "S").Add("one", Text("one"));
-        TextHandle two = RequestsOf(*first, "S").Add("two", Text("two"));
+        TextHandle one = AddedIn(*first, "S", "one", Text("one"));
+        TextHandle two = AddedIn(*first, "S", "two", Text("two"));
         HeldOf(*first, "S").handles = {std::move(one), std::move(two)};
     }
     Frame(*first);
     // Here the other World adds values first (one let go and removed by maintenance, one kept), and this World adds
     // its two in the other order.
     auto second = Make(content, executor, {"S", "T"});
-    HeldOf(*second, "T").handles.push_back(RequestsOf(*second, "T").Add("kept", Text("kept")));
+    HeldOf(*second, "T").handles.push_back(AddedIn(*second, "T", "kept", Text("kept")));
     {
-        const TextHandle dropped = RequestsOf(*second, "T").Add("dropped", Text("dropped"));
+        const TextHandle dropped = AddedIn(*second, "T", "dropped", Text("dropped"));
     }
     Frame(*second);
     {
-        TextHandle two = RequestsOf(*second, "S").Add("two", Text("two"));
-        TextHandle one = RequestsOf(*second, "S").Add("one", Text("one"));
+        TextHandle two = AddedIn(*second, "S", "two", Text("two"));
+        TextHandle one = AddedIn(*second, "S", "one", Text("one"));
         HeldOf(*second, "S").handles = {std::move(one), std::move(two)};
     }
     Frame(*second);
@@ -113,8 +122,8 @@ TEST_CASE("summary: values added under the same keys give the same Summary, what
     // Control: values under other keys give another Summary.
     auto third = Make(content, executor, {"S", "T"});
     {
-        TextHandle one = RequestsOf(*third, "S").Add("one", Text("one"));
-        TextHandle other = RequestsOf(*third, "S").Add("other", Text("two"));
+        TextHandle one = AddedIn(*third, "S", "one", Text("one"));
+        TextHandle other = AddedIn(*third, "S", "other", Text("two"));
         HeldOf(*third, "S").handles = {std::move(one), std::move(other)};
     }
     Frame(*third);
