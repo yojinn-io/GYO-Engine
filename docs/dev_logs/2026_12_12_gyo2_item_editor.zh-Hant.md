@@ -513,3 +513,25 @@ Owner：「任務卡」物品編輯器（主會話 2026-12-12 開）。分支 `c
 - **L1 run 49114278890（`2acb35016`）**：windows-x64、linux-x64、macos-arm64 都成功，`gyo_os_tests` 和 `os.wake_fallback` 也都通過。本機的逾時是負載造成的。
 - **打包 run 49114283833**：toolchain、object_connect、object_fps_pvp 在三個平台都成功，CI validation 也成功。
 
+## Linux 完整重跑、跟上 gyo2、核准頁（2026-12-16）
+
+- **Linux 完整重跑**：
+  - 設定：`container_run.py`，名稱 `item-editor-rev5`，head `4416a6459`，`--scope changed-files`，base `354a4ed1c`。
+  - 資源：seed 4 CPU／8 GiB、並行 4；3 段，每段 2 CPU／4 GiB。
+  - 開跑前看過，主機上沒有其他 seed。
+  - 時間：seed 12-13 15:59Z～16:24Z，tree 14.1 GiB，volume 剩 85.9 GiB；三段 16:24Z 開始。
+  - `collect`：**VALID；執行 80 條，killed 79、survived 1、wrong_failure 0、stale 0；另有 5 條 skipped（只在 Windows 跑）。**
+  - 存活的是 `io-within-trailing-kept`：
+    - 原因是環境。殺它的測試要拿掉資料夾的權限，分段容器以 root 跑，權限擋不住。T3 那次也一樣。
+    - 本卡沒有動這段程式。
+    - 本機用非 root（uid 501）重跑同一條：1/1 killed（`item-editor-rev5/within-trailing-local.log`）。
+  - x11：物品編輯器的 GUI 測試用 `DescribeEditor(file, false)` 建，不開視窗。
+  - `clean`：三個容器、三個 volume 都刪了，確認主機上沒有 `item-editor-rev5` 的殘留。
+- **跟上 gyo2**：
+  - 一般 merge origin/gyo2 的 `42be5a1eb`（`fa220100c`），沒有衝突。帶進 25 個檔，主要是 SDL plugin，item_editor 沒有改。
+  - 本機完整 ctest：311/311（`s16/ctest-after-gyo2.log`）。
+- **核准頁重寫**：`item-editor-merge-approval.zh-Hant.md`。
+  - 「沒有驗證的」寫進三條：開檔時文件路徑本身出錯、GUI 的標示文字、只在 Windows 跑的測試。
+- **規則對照**：
+  - 「靠權限的測試在 root 容器裡殺不到」：主會話先提醒過，〈後續小事〉`2758a02f5` 也有記，這次照做。
+
