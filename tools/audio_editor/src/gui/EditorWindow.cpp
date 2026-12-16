@@ -2,6 +2,7 @@
 // AudioEditorWindow.cpp, its panels as they were; the window, the dialogs and the output now shared: imgui_tool_window's
 // Product, dialog books and close prompt over window's ShowFileDialog and FileDialogResult, the Product's mixer).
 #include "audio_editor/Gui.hpp"
+#include "gui/EditorAccess.hpp"
 
 #include "audio_editor/Edit.hpp"
 #include "audio_editor/Editor.hpp"
@@ -67,6 +68,13 @@ struct EditorWindowState final {
     float volume = 0.8F;
     // What the operator reads under the window: what the last call did, or its error.
     std::string status = "Open a WAV or a project from the File menu.";
+    // A WAV or project chosen to open (each replaces what is edited) waiting for the answer to the unsaved prompt
+    // (imgui_tool_window's CloseGuard).
+    std::optional<std::string> pendingOpen;
+    // The "save as" was opened for the prompt's Save: its outcome is the prompt's (CloseGuard::SaveDone).
+    bool savingForPrompt = false;
+    // An open asked for from outside the window's menu (gui::RequestOpen), made next frame as the menu's.
+    std::optional<std::string> openRequest;
 };
 
 std::string Format(const char* format, const double value) {
@@ -75,18 +83,25 @@ std::string Format(const char* format, const double value) {
     return text.data();
 }
 
-// A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
 void LogRefused(const std::string_view name, const Shell::ShellFailure& failure) {
     Base::Log(Base::LogLevel::Error, "audio_editor", std::string(name) + ": " + Base::Describe(failure));
 }
 
 // The menu's, the buttons' and the dialogs' calls. The operator reads what the operation did, or its error, in the
 // window's status; arguments the window cannot write, or a call the shell refuses, are the window's mistake, logged.
-void Run(EditorWindowState& state, const std::string_view name, const Shell::ShellResult<std::string>& arguments) {
-    if (!arguments) return LogRefused(name, arguments.error());
+// True when the operation was done.
+bool Run(EditorWindowState& state, const std::string_view name, const Shell::ShellResult<std::string>& arguments) {
+    if (!arguments) {
+        LogRefused(name, arguments.error());
+        return false;
+    }
     const auto called = state.operations.CallText(*state.editor, name, *arguments);
-    if (!called) return LogRefused(name, called.error());
+    if (!called) {
+        LogRefused(name, called.error());
+        return false;
+    }
     state.status = *called ? (*called)->text : std::string(name) + " failed: " + Base::Describe(called->error());
+    return static_cast<bool>(*called);
 }
 
 // The preview: a render that fails is told.
@@ -342,24 +357,61 @@ private:
     K::MessageWriter<W::WindowCloseRequested>& closes_;
 };
 
+void OpenPending(EditorWindowState& state) {
+    if (!state.pendingOpen) return;
+    Run(state, "audio.open", PathArgument(std::exchange(state.pendingOpen, std::nullopt).value()));
+}
+
+// Opening replaces what is edited: at once when nothing is unsaved, else after the prompt's answer.
+void RequestOpenNow(EditorWindowState& state, TW::CloseGuard& guard, std::string path) {
+    state.pendingOpen = std::move(path);
+    if (guard.ReplaceRequested()) OpenPending(state);
+}
+
 K::SystemResult EditorUi(K::ResMut<EditorWindowState> state, K::MessageReader<W::FileDialogResult> answers,
                          K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags,
                          K::MessageWriter<W::WindowCloseRequested> closes, K::ResMut<TW::CloseGuard> guard) {
     EditorWindowState& s = state.Get();
     Editor& editor = *s.editor;
+    TW::CloseGuard& g = guard.Get();
+    g.OfferSave(true);
+    g.SetUnsaved(editor.Unsaved());
     for (const W::FileDialogResult* result : answers.Read()) {
         const auto answer = s.dialogs.Take(*result);
         if (!answer) continue;
         if (answer->outcome == W::FileDialogOutcome::Failed) {
             s.status = "The system dialog failed" + (answer->error.empty() ? std::string() : ": " + answer->error);
         }
-        if (answer->outcome == W::FileDialogOutcome::Chosen) {
-            Run(s, OperationForDialog(answer->purpose), PathArgument(answer->path));
+        const bool forPrompt = answer->purpose == DialogPurpose::SaveProject && std::exchange(s.savingForPrompt, false);
+        if (answer->outcome != W::FileDialogOutcome::Chosen) {
+            if (forPrompt) g.SaveDone(false);
+            continue;
+        }
+        switch (answer->purpose) {
+        case DialogPurpose::OpenSource:
+        case DialogPurpose::OpenProject: RequestOpenNow(s, g, answer->path); break;
+        case DialogPurpose::SaveProject: {
+            const bool saved = Run(s, OperationForDialog(answer->purpose), PathArgument(answer->path));
+            if (forPrompt) g.SaveDone(saved);
+            break;
+        }
+        case DialogPurpose::Output: Run(s, OperationForDialog(answer->purpose), PathArgument(answer->path)); break;
         }
     }
+    if (s.openRequest) RequestOpenNow(s, g, std::exchange(s.openRequest, std::nullopt).value());
+    // The prompt's Save, saved here (through "save as" when the project has no file).
+    if (g.TakeSaveRequest()) {
+        if (editor.ProjectPath().empty()) {
+            s.savingForPrompt = true;
+            dialogs.Send(s.dialogs.Ask(tags.Get(), DialogPurpose::SaveProject, editor.DialogFor(DialogPurpose::SaveProject)));
+        } else {
+            g.SaveDone(Run(s, "audio.save_project", PathArgument(editor.ProjectPath())));
+        }
+    }
+    if (g.TakeReplace()) OpenPending(s);
     editor.Update(Time::Now());
     Window(editor, s, tags.Get(), dialogs, closes).Draw();
-    guard.Get().SetUnsaved(editor.Unsaved());
+    g.SetUnsaved(editor.Unsaved());
     return {};
 }
 
@@ -392,6 +444,15 @@ void ConfigurePreview(O::ProductSetup& setup) {
 }
 
 } // namespace
+
+Editor* gui::EditorOf(K::World& world) {
+    EditorWindowState* state = world.ResourceMut<EditorWindowState>();
+    return state != nullptr ? state->editor.get() : nullptr;
+}
+
+void gui::RequestOpen(K::World& world, std::string path) {
+    if (EditorWindowState* state = world.ResourceMut<EditorWindowState>()) state->openRequest = std::move(path);
+}
 
 O::ProductDescription DescribeEditor(const std::string& file, const bool windowed) {
     TW::ToolProductOptions toolWindow;

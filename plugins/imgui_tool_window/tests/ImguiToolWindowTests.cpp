@@ -309,4 +309,82 @@ TEST_CASE("The UI camera comes from the allotter, beside the tool's own entities
     CHECK(Document(*product).Resource<WorldImgui::ImguiCamera>()->camera == camera);
 }
 
+
+TEST_CASE("Before a replacement with unsaved changes the tool waits for the answer: Don't Save goes on, Cancel does not") {
+    CloseGuard guard;
+    CHECK_MESSAGE(guard.ReplaceRequested(), "nothing unsaved: the replacement goes on at once");
+    guard.SetUnsaved(true);
+    CHECK_MESSAGE(!guard.ReplaceRequested(), "[tools-window-replace-asks] a replacement with unsaved changes did not ask");
+    CHECK(guard.Asking());
+    CHECK(guard.AskingBeforeReplace());
+    CHECK_FALSE(guard.TakeReplace());
+    guard.Answer(CloseAnswer::KeepEditing);
+    CHECK_FALSE(guard.Asking());
+    CHECK_FALSE(guard.TakeReplace());
+
+    CHECK_FALSE(guard.ReplaceRequested());
+    guard.Answer(CloseAnswer::Discard);
+    CHECK(guard.TakeReplace());
+    CHECK_FALSE(guard.TakeReplace());
+    CHECK_FALSE_MESSAGE(guard.TakeClosing(), "a replacement's answer closed the window");
+}
+
+TEST_CASE("The Save answer goes on only when the save succeeded") {
+    CloseGuard guard;
+    guard.OfferSave(true);
+    guard.SetUnsaved(true);
+    SUBCASE("before a replacement") {
+        CHECK_FALSE(guard.ReplaceRequested());
+        guard.Answer(CloseAnswer::Save);
+        CHECK(guard.Saving());
+        CHECK(guard.TakeSaveRequest());
+        CHECK_FALSE_MESSAGE(guard.TakeSaveRequest(), "one Save answer asked the tool to save twice");
+        guard.SaveDone(false);
+        CHECK_FALSE_MESSAGE(guard.TakeReplace(), "[tools-window-save-failed-stays] a failed save went on with the replacement");
+        CHECK_FALSE(guard.Asking());
+        CHECK_FALSE(guard.ReplaceRequested());
+        guard.Answer(CloseAnswer::Save);
+        REQUIRE(guard.TakeSaveRequest());
+        guard.SaveDone(true);
+        CHECK(guard.TakeReplace());
+    }
+    SUBCASE("before the window closes") {
+        CHECK_FALSE(guard.CloseRequested());
+        guard.Answer(CloseAnswer::Save);
+        REQUIRE(guard.TakeSaveRequest());
+        guard.SaveDone(false);
+        CHECK_FALSE_MESSAGE(guard.TakeClosing(), "[tools-window-save-failed-stays] a failed save closed the window");
+        CHECK_FALSE(guard.CloseRequested());
+        guard.Answer(CloseAnswer::Save);
+        REQUIRE(guard.TakeSaveRequest());
+        guard.SaveDone(true);
+        CHECK(guard.TakeClosing());
+        CHECK_FALSE(guard.TakeReplace());
+    }
+}
+
+TEST_CASE("Save is no answer for a tool that does not offer it") {
+    CloseGuard guard;
+    guard.SetUnsaved(true);
+    CHECK_FALSE(guard.CloseRequested());
+    guard.Answer(CloseAnswer::Save);
+    CHECK_MESSAGE(guard.Asking(), "[tools-window-save-not-offered] Save was taken from a tool that does not save on it");
+    CHECK_FALSE(guard.TakeSaveRequest());
+}
+
+TEST_CASE("A replacement's prompt is drawn like the close prompt") {
+    auto product = Make("The map is not saved.");
+    Frames(*product, 2);
+    const std::size_t before = observed.uiVertices;
+    Guard(*product).SetUnsaved(true);
+    CHECK_FALSE(Guard(*product).ReplaceRequested());
+    Frames(*product, 2);
+    CHECK(Guard(*product).AskingBeforeReplace());
+    CHECK(observed.uiVertices > before);
+    Guard(*product).Answer(CloseAnswer::Discard);
+    Frames(*product, 1);
+    CHECK(Guard(*product).TakeReplace());
+    CHECK_FALSE(Closing(*product));
+}
+
 } // namespace GYO::Plugins::ImguiToolWindow

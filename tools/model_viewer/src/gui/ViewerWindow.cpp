@@ -135,6 +135,13 @@ struct ViewerState final {
     std::string rename;
     SoundDraft sound;
     std::unique_ptr<PreviewEntities> entities = std::make_unique<PreviewEntities>();
+    // A replacement of the document (New, or a document chosen to open) waiting for the answer to the unsaved prompt
+    // (imgui_tool_window's CloseGuard): the document to open, or none for New.
+    std::optional<std::optional<std::string>> pendingReplace;
+    // The "save as" was opened for the prompt's Save: its outcome is the prompt's (CloseGuard::SaveDone).
+    bool savingForPrompt = false;
+    // A replacement asked for from outside the window's menu (gui::RequestReplace), made next frame as the menu's.
+    std::optional<std::optional<std::string>> replaceRequest;
 };
 
 std::string Format(const char* format, const double value) {
@@ -222,8 +229,8 @@ Math::Aabb RestBounds(const Model::ModelData& model) {
 class Window final {
 public:
     Window(ViewerState& state, TW::DialogTags& tags, K::MessageWriter<W::ShowFileDialog>& dialogs,
-           K::MessageWriter<W::WindowCloseRequested>& closes)
-        : s_(state), viewer_(*state.viewer), tags_(tags), dialogs_(dialogs), closes_(closes) {}
+           K::MessageWriter<W::WindowCloseRequested>& closes, TW::CloseGuard& guard)
+        : s_(state), viewer_(*state.viewer), tags_(tags), dialogs_(dialogs), closes_(closes), guard_(guard) {}
 
     // An operation on the Viewer; the reply's data when it was done.
     std::optional<std::string> Call(const std::string_view name, const Shell::ShellResult<std::string>& arguments) {
@@ -270,7 +277,7 @@ private:
     void Menu() {
         if (!ImGui::BeginMenuBar()) return;
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("New document")) Replace([this] { Call(op::kNew, NoArguments()); });
+            if (ImGui::MenuItem("New document")) ReplaceDocument(std::nullopt);
             if (ImGui::MenuItem("Open document...", "Ctrl+O")) Ask(DialogPurpose::OpenDocument);
             if (ImGui::MenuItem("Open model...")) Ask(DialogPurpose::OpenModel);
             ImGui::Separator();
@@ -336,6 +343,40 @@ private:
             return;
         }
         Call(op::kSave, NoArguments());
+    }
+
+public:
+    // The unsaved prompt's turns, each frame: its Save answer saved here (through "save as" when the document has no
+    // file), and the replacement it let go on done.
+    void Prompt() {
+        if (guard_.TakeSaveRequest()) {
+            if (viewer_.DocumentPath().empty()) {
+                s_.savingForPrompt = true;
+                Ask(DialogPurpose::SaveDocumentAs);
+            } else {
+                guard_.SaveDone(Call(op::kSave, NoArguments()).has_value());
+            }
+        }
+        if (guard_.TakeReplace()) DoPendingReplace();
+    }
+
+    // New (no path) or open a document: at once when nothing is unsaved, else after the prompt's answer (Prompt).
+    void ReplaceDocument(std::optional<std::string> path) {
+        s_.pendingReplace = std::move(path);
+        if (guard_.ReplaceRequested()) DoPendingReplace(); // nothing unsaved
+    }
+
+private:
+    void DoPendingReplace() {
+        if (!s_.pendingReplace) return;
+        const std::optional<std::string> path = std::exchange(s_.pendingReplace, std::nullopt).value();
+        Replace([&] {
+            if (path) {
+                Call(op::kOpen, PathArgument(*path));
+            } else {
+                Call(op::kNew, NoArguments());
+            }
+        });
     }
 
     void Undo() { Replace([this] { Call(op::kUndo, NoArguments()); }); }
@@ -755,14 +796,21 @@ public:
         if (answer.outcome == W::FileDialogOutcome::Failed) {
             s_.status = "The system dialog failed" + (answer.error.empty() ? std::string() : ": " + answer.error);
         }
-        if (answer.outcome != W::FileDialogOutcome::Chosen) return;
+        const bool forPrompt = answer.purpose == DialogPurpose::SaveDocumentAs && std::exchange(s_.savingForPrompt, false);
+        if (answer.outcome != W::FileDialogOutcome::Chosen) {
+            if (forPrompt) guard_.SaveDone(false);
+            return;
+        }
         if (answer.purpose == DialogPurpose::Sound) {
             s_.sound.sound = answer.path;
             return;
         }
         const std::string_view operation = OperationForDialog(answer.purpose);
         if (answer.purpose == DialogPurpose::SaveDocumentAs) {
-            Call(operation, PathArgument(answer.path));
+            const bool saved = Call(operation, PathArgument(answer.path)).has_value();
+            if (forPrompt) guard_.SaveDone(saved);
+        } else if (answer.purpose == DialogPurpose::OpenDocument) {
+            ReplaceDocument(answer.path);
         } else {
             Replace([&] { Call(operation, PathArgument(answer.path)); });
         }
@@ -774,22 +822,28 @@ private:
     TW::DialogTags& tags_;
     K::MessageWriter<W::ShowFileDialog>& dialogs_;
     K::MessageWriter<W::WindowCloseRequested>& closes_;
+    TW::CloseGuard& guard_;
 };
 
 K::SystemResult ViewerUi(K::ResMut<ViewerState> state, K::MessageReader<W::FileDialogResult> answers,
                          K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags,
                          K::MessageWriter<W::WindowCloseRequested> closes, K::ResMut<TW::CloseGuard> guard) {
     ViewerState& s = state.Get();
-    Window window(s, tags.Get(), dialogs, closes);
+    TW::CloseGuard& g = guard.Get();
+    g.OfferSave(true);
+    g.SetUnsaved(s.viewer->Unsaved());
+    Window window(s, tags.Get(), dialogs, closes, g);
     for (const W::FileDialogResult* result : answers.Read()) {
         if (const auto answer = s.dialogs.Take(*result)) window.Answer(*answer);
     }
+    if (s.replaceRequest) window.ReplaceDocument(std::exchange(s.replaceRequest, std::nullopt).value());
+    window.Prompt();
     const Time::TimePoint now = Time::Now();
     const double wall = s.lastFrame ? std::chrono::duration<double>(now - *s.lastFrame).count() : 0.0;
     s.lastFrame = now;
     s.viewer->Update(now, wall);
     window.Draw();
-    guard.Get().SetUnsaved(s.viewer->Unsaved());
+    g.SetUnsaved(s.viewer->Unsaved());
     return {};
 }
 
@@ -939,6 +993,10 @@ W::ShowFileDialog DialogFor(const DialogPurpose purpose, const Viewer& viewer, c
 Viewer* ViewerOf(K::World& world) {
     ViewerState* state = world.ResourceMut<ViewerState>();
     return state != nullptr ? state->viewer.get() : nullptr;
+}
+
+void RequestReplace(K::World& world, std::optional<std::string> path) {
+    if (ViewerState* state = world.ResourceMut<ViewerState>()) state->replaceRequest = std::move(path);
 }
 
 } // namespace gui

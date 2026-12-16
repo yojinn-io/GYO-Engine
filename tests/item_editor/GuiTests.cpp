@@ -27,6 +27,7 @@
 #include "engine/window/Window.hpp"
 #include "engine/window/WindowModule.hpp"
 #include "plugins/imgui_render/ImguiRenderPlugin.hpp"
+#include "plugins/imgui_tool_window/CloseGuard.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
@@ -214,4 +215,52 @@ TEST_CASE("A document with a weapon reference that names no file opens and is dr
     CHECK(uiPasses == 1);
     CHECK(uiVertices > nothing);
     CHECK_FALSE(Closing(*product));
+}
+
+TEST_CASE("New with changes not saved waits for the unsaved prompt's answer") {
+    namespace TW = GYO::Plugins::ImguiToolWindow;
+    const std::filesystem::path work = std::filesystem::path(GYO_ITEM_EDITOR_WORK) / "replace";
+    std::filesystem::remove_all(work);
+    std::filesystem::create_directories(work);
+    const std::string copy = Utf8(work / "a.item_db.json");
+    std::filesystem::copy_file(kDocument, work / "a.item_db.json");
+    auto product = Make(copy);
+    K::World& world = product->World("Document").GetWorld();
+    TW::CloseGuard& guard = *world.ResourceMut<TW::CloseGuard>();
+    item_editor::ItemDatabase* database = item_editor::gui::DatabaseOf(world);
+    REQUIRE(database != nullptr);
+    Frames(*product, 2);
+    REQUIRE_FALSE(database->File().empty());
+    REQUIRE(database->AddItem("rock").has_value());
+    Frames(*product, 1);
+
+    SUBCASE("Cancel keeps the database; Don't Save replaces it") {
+        item_editor::gui::RequestReplace(world, std::nullopt);
+        Frames(*product, 2);
+        REQUIRE(guard.AskingBeforeReplace());
+        guard.Answer(TW::CloseAnswer::KeepEditing);
+        Frames(*product, 2);
+        CHECK_FALSE(guard.Asking());
+        CHECK(database->Find("rock") != nullptr);
+        CHECK_FALSE(database->File().empty());
+
+        item_editor::gui::RequestReplace(world, std::nullopt);
+        Frames(*product, 1);
+        guard.Answer(TW::CloseAnswer::Discard);
+        Frames(*product, 1);
+        CHECK(database->Find("rock") == nullptr);
+        CHECK(database->File().empty());
+        CHECK_FALSE(Closing(*product));
+    }
+    SUBCASE("Save saves the database, then makes the new one") {
+        item_editor::gui::RequestReplace(world, std::nullopt);
+        Frames(*product, 1);
+        guard.Answer(TW::CloseAnswer::Save);
+        Frames(*product, 1);
+        CHECK_FALSE(guard.Asking());
+        CHECK(database->File().empty());
+        auto reopened = item_editor::ItemDatabase::Open(copy);
+        REQUIRE(reopened.has_value());
+        CHECK(reopened->Find("rock") != nullptr);
+    }
 }

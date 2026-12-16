@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "AssertTestSupport.hpp"
+#include "gui/EditorAccess.hpp"
 #include "audio_editor/Gui.hpp"
 #include "audio_editor/ProjectFile.hpp"
 #include "engine/camera/Camera.hpp"
@@ -26,6 +27,7 @@
 #include "engine/window/Window.hpp"
 #include "engine/window/WindowModule.hpp"
 #include "plugins/imgui_render/ImguiRenderPlugin.hpp"
+#include "plugins/imgui_tool_window/CloseGuard.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
@@ -178,5 +180,60 @@ TEST_CASE("A project file whose trim does not fit its source is drawn without a 
         auto product = Make(path);
         Frames(*product, 3);
         CHECK(uiPasses == 1);
+    }
+}
+
+TEST_CASE("Opening with changes not saved waits for the unsaved prompt's answer") {
+    namespace TW = GYO::Plugins::ImguiToolWindow;
+    const std::filesystem::path work = std::filesystem::path(GYO_AUDIO_EDITOR_WORK) / "replace";
+    std::filesystem::remove_all(work);
+    std::filesystem::create_directories(work);
+    auto product = Make(kSource);
+    K::World& world = product->World("Document").GetWorld();
+    TW::CloseGuard& guard = *world.ResourceMut<TW::CloseGuard>();
+    audio_editor::Editor* editor = audio_editor::gui::EditorOf(world);
+    REQUIRE(editor != nullptr);
+    Frames(*product, 2);
+    REQUIRE(editor->SetGain(-6.0).has_value());
+    Frames(*product, 1);
+
+    SUBCASE("Cancel keeps the edit; Don't Save opens the WAV again") {
+        audio_editor::gui::RequestOpen(world, kSource);
+        Frames(*product, 2);
+        REQUIRE(guard.AskingBeforeReplace());
+        guard.Answer(TW::CloseAnswer::KeepEditing);
+        Frames(*product, 2);
+        CHECK_FALSE(guard.Asking());
+        CHECK(editor->Project().request.settings.gainDb == -6.0);
+
+        audio_editor::gui::RequestOpen(world, kSource);
+        Frames(*product, 1);
+        guard.Answer(TW::CloseAnswer::Discard);
+        Frames(*product, 1);
+        CHECK(editor->Project().request.settings.gainDb == 0.0);
+        CHECK_FALSE(Closing(*product));
+    }
+    SUBCASE("Save saves the project, then opens") {
+        const std::string project = (work / "p.json").string();
+        REQUIRE(editor->SaveProjectTo(project).has_value());
+        REQUIRE(editor->SetGain(-3.0).has_value());
+        Frames(*product, 1);
+        audio_editor::gui::RequestOpen(world, kSource);
+        Frames(*product, 1);
+        guard.Answer(TW::CloseAnswer::Save);
+        Frames(*product, 1);
+        CHECK_FALSE(guard.Asking());
+        CHECK(editor->Project().request.settings.gainDb == 0.0);
+        const auto loaded = audio_editor::LoadProject(project);
+        REQUIRE(loaded.has_value());
+        CHECK(loaded->project.request.settings.gainDb == -3.0);
+    }
+    SUBCASE("Save with no project file asks where, and opens nothing until saved") {
+        audio_editor::gui::RequestOpen(world, kSource);
+        Frames(*product, 1);
+        guard.Answer(TW::CloseAnswer::Save);
+        Frames(*product, 2);
+        CHECK(guard.Saving());
+        CHECK(editor->Project().request.settings.gainDb == -6.0);
     }
 }
