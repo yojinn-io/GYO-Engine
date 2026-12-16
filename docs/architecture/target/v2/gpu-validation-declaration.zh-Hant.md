@@ -6,7 +6,7 @@
 - 依據的規則：gyo2 的 `AGENTS.md`（§1.4、§1.10、§2.1、§3）、批次表〈每批的設計審查〉第 6 項
 - 證據：主 checkout 的 `build/evidence/v8-arch-gyo2-gpu-validation/`（不進 git）
 - SDL 的行號：SDL 3.4.0，`<任一建置>/_deps/sdl3-src/`；3.4.22（#488 要升的版本）另寫明
-- 核准：2026-12-12 動工前核准，第 8 節四件都照推薦（使用者「A，下一件」，主會話 HANDOFF `v8-arch-gyo2-1212-approve-500-start`）；#488 合併（`77782ecb1`）後於 2026-12-16 動工；同日修訂第 8 節決定 1（改成選項優先，見第 0 節末，使用者「照建議，#500 選 B，範圍選 B」，主會話 HANDOFF `v8-arch-gyo2-1216-500-validation-b`）
+- 核准：2026-12-12 動工前核准，第 8 節四件都照推薦（使用者「A，下一件」，主會話 HANDOFF `v8-arch-gyo2-1212-approve-500-start`）；#488 合併（`77782ecb1`）後於 2026-12-16 動工；同日修訂第 8 節決定 1（改成選項優先，見第 0 節末，使用者「照建議，#500 選 B，範圍選 B」，主會話 HANDOFF `v8-arch-gyo2-1216-500-validation-b`）；同日修訂第 3.3 節 C1 的預期（C1 碰到第 6 節的停止條件後，使用者「照建議，都核准」，主會話 HANDOFF `v8-arch-gyo2-1216-approve-512-526-500`）
 
 ## 0. 為什麼做、做到哪裡
 
@@ -139,7 +139,10 @@ Linux 的 gpu 步驟：**請使用者決定**（第 8 節決定 3）。
 
 照 #457 的做法，在 PR 分支上加暫時的 commit，看完用 `git revert` 撤掉（不 force push）。
 
-- **C1（CI）**：套既有的突變 `d3d12-no-restore`（#660 修正前的狀態，`docs/architecture/target/v2/scripts/sdl_mutations.json`）。預期：除了原本就開著的 `sdl_gpu.*`，5 個遊戲與範例程式和 `frames`、`pass3d`、`budget` 的輸出裡**也**出現 `D3D12 ERROR … #660`。#457 的對照 run（48075346730）裡，這幾個沒有，因為它們沒開驗證層。這證明產品的 device 現在會報錯。
+- **C1（CI）**：套既有的突變 `d3d12-no-restore`（#660 修正前的狀態，`docs/architecture/target/v2/scripts/sdl_mutations.json`）。預期（2026-12-16 修訂）：
+  - 判定整體 FAIL（原本就開著的 `sdl_gpu.*` 出現 `D3D12 ERROR … #660`），確認對照本身有效。
+  - 5 個遊戲與範例程式和 `frames`、`pass3d`、`budget` 這 8 個 device：`debug layer on` 從 #457 對照 run（48075346730，同一個突變）的 0 變 1（`pass3d` 從 1 of 2 變 2 of 2），而且 debug layer 自己的 warning `#821` 出現在各自的輸出裡。判定本來就拿 `#821` 當轉送通路的對照（`build/ci/windows/d3d12_messages.py:11`、`:28`）；ERROR 和 WARNING 走同一條轉送與解析路徑。這證明產品的 device 現在會把訊息送進判定。
+  - 原本的預期是「這 8 個的輸出裡也出現 #660」，理由寫成「#457 時這幾個沒有，因為它們沒開驗證層」。這個推論錯了：#457 的對照 run 裡這 8 個本來就是 ERROR 0、測試通過；這個突變只影響「fragment stage 丟掉 vertex 輸出的某個 input」的 pipeline，這 8 個 device 用的 pipeline 沒有這種 shader，開不開驗證層都碰不到。C1（run 49787519127）照實看到 ERROR 0，碰到第 6 節的停止條件，回報後改成上面的預期。「產品出 ERROR 時判定會 FAIL」沒有直接觀測到；那需要另一個打得到產品 pipeline 的突變，使用者選了不再多跑。
 - **C2（本機＋判定的測試）**：Plugin 忽略選項（永遠 false）。不另花一次 CI：`sdl_gpu.frames` 的 `Validation()` 檢查在本機就會失敗；判定第 5 條由 `test_d3d12_messages.py` 的案例固定。
 
 ## 4. 〈後續小事〉裡等這張卡的列
@@ -172,7 +175,7 @@ Linux 的 gpu 步驟：**請使用者決定**（第 8 節決定 3）。
 - 開了驗證層後，乾淨的狀態下（沒有突變）任何產品或 `frames`／`budget` 出現 `D3D12 ERROR`。這是 WARP 上新看到的真問題：記下原文，交使用者決定修還是另開卡。
 - 開了驗證層後，產品的測試逾時（現在 120 秒）或變得不穩定。不改 timeout，先回報實測時間。
 - Windows 的 L1 比現況多 5 分鐘以上（看兩個 run）。
-- 陽性對照 C1 在產品的輸出裡看不到 #660。
+- 陽性對照 C1 在產品的輸出裡看不到 #660。（2026-12-16 碰到，回報後 C1 的預期改成第 3.3 節的修訂版）
 - 本機 macOS 上 `frames`、`pass3d` 開了 Metal 驗證後失敗（Metal 的 abort）。不關掉驗證來讓它過，先回報。
 - 照規則：調查超過估計的 1.5 倍，或單一問題超過 2 小時。
 

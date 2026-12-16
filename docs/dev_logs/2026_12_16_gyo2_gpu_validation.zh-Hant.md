@@ -106,3 +106,11 @@ macOS、Linux 成功；Windows 的「Run Windows GPU tests on WARP with the debu
 暫時 commit 已用 `git revert` 撤掉（`git diff 3c7c86dc5 HEAD` 無差異）。記錄：第一次下 revert 時打錯參數失敗，接著的 `--amend` 只改了本機 C1 commit 的訊息（未推送），用 `reset --soft` 回到遠端的 `1b8dbab58` 後重做；沒有 force push。
 
 證據：`build/evidence/v8-arch-gyo2-gpu-validation/c1/`（`windows-job.log`、`per-test.txt`、`pr457-control-windows.log`）。
+
+### 決定：C1 選 A（2026-12-16）
+
+使用者「照建議，都核准」（主會話 HANDOFF `v8-arch-gyo2-1216-approve-512-526-500`）。宣告第 3.3 節 C1 的預期改成「8 個 device 的 `debug layer on` 0→1，且 `#821` 出現在各自的輸出」，並寫明原推論錯誤（#457 同一突變下這 8 個本來就 ERROR 0）；第 6 節那一條註明已碰到。不再多跑 CI。
+
+## revert 後的 L1（run 49799900716，head `b1ee64b51`）
+
+Windows、Linux 成功；Windows 判定 `verdict: PASS`，`debug layer on 31`，D3D12 ERROR 0。macOS 的 job 沒分到 runner（GitHub：「The job was not acquired by Runner of type hosted even after multiple attempts」，macOS arm64 容量不足），一步都沒跑就被取消；只重跑失敗的 job。
