@@ -51,7 +51,11 @@ Owner：「任務卡」picking P5／P6（GYO2 主會話開的卡）。分支 `cl
 - 修正後相關 ctest **35/35**（`ctest-related-2.txt`：`world_picking`、`sprite_picking`、`physics_picking`、`picking`、`physics_3d.*`、`ui.*`、`render.*`、`orchestration.units`／`guard`／`guard_selftest`、`object_fps_pvp.client.1～4`）。`modules.csv` 改了之後重新 configure 過，`gyo_expect_links`（PK-10、PK-14）在 configure 時通過。
 - L1 第一次（run 49793551178，`0bbc93a78`）：三個平台的建置與測試都通過，但 linux-x64 的 warning gate 擋下一個新警告：`PhysicsPickingTests.cpp:179` 的 `-Wmissing-field-initializers`（`HitData` 只給了 `camera`）。本機的 Apple clang 不開這個警告（P4 也踩過同一種）。改成全欄初始化（`23cb52542`），同既有測試的寫法。
 - L1 第二次（run 49808965167，`23cb52542`）：linux-x64、windows-x64、macos-arm64、CI gate **都通過**。
-- 沒跑：完整建置、`ctest -L cpu` 全部、Linux 的完整突變重跑（合併前，主機排隊）。
+- **Linux 完整重跑**（D184，主會話排隊；`container_run.py`，主機 16 CPU：seed 4 CPU／8 GiB、4 個 job，2 段各 2 CPU／4 GiB、`--network none`；head `a4796e809`，scope changed-files，base `46168d84b`）：134 條、15 個目錄，**VALID**，殺 131。seed 約 45 分（建置 41 分）。沒殺的 3 條都是 origin/gyo2 就有的，不是本批造成：
+  - `ei-not-default`：build_failed，P3、P4 的完整重跑同樣，已在〈後續小事〉。
+  - `p2-filter-ignored`、`p2-new-life-kept`：stale（`find` 在 origin/gyo2 已找不到），即本頁「後續」第 3 條的其中兩條（另兩條 `gp-world-no-forget`、`p3-mesh-old-life-kept` 沒被選到）。
+  - 證據：主 checkout `build/evidence/pr524-a4796e809/`（`summary.txt`）。跑完已 `clean`（容器、volume；映像留著）。
+- 沒跑：本機完整建置與 `ctest -L cpu` 全部（只建相關目標；L1 三平台跑了全部）。
 
 ## 後續（轉主會話的〈後續小事〉）
 

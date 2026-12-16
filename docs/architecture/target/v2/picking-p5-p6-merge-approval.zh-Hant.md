@@ -54,6 +54,7 @@
 - 突變（D184 範圍 A，本機）：**58/58 killed**（world_picking 41、sprite 9、physics_picking 3、physics_3d 2、render 2、ui 1）。
 - 審查：設計審查 Opus／high（blocker 0、should 4、nit 9）；純淨 Code Review Fable／high（高 1、中 4、低 10、測試 5）。處置全在宣告第 16 節。
 - L1：第一次（run 49793551178，`0bbc93a78`）三平台建置與測試全過，linux-x64 的 warning gate 擋下 `PhysicsPickingTests.cpp:179` 的 `-Wmissing-field-initializers`（Apple clang 不開這個警告）；改成全欄初始化（`23cb52542`）。第二次（run 49808965167，`23cb52542`）：三平台＋CI gate **都通過**。
-- 沒跑：完整建置＋`ctest -L cpu` 全部（本機只建相關目標）、Linux 完整突變重跑（主會話排隊：#520 → #500 → #523 → #522 → #517 → #525 → 本卡 → #510，輪到時主會話通知）。
+- **Linux 完整重跑 VALID**（head `a4796e809`，changed-files，base `46168d84b`）：134 條殺 131。沒殺的 3 條都是 origin/gyo2 就有的：`ei-not-default`（build_failed，P3、P4 同樣，已在〈後續小事〉）、`p2-filter-ignored`、`p2-new-life-kept`（stale，即第 3 節第 3 列）。證據主 checkout `build/evidence/pr524-a4796e809/`，主機已清。
+- 沒跑：本機完整建置＋`ctest -L cpu` 全部（只建相關目標；L1 三平台跑了全部）。
 - 用時：動工 12-16 19:15 → 23:42（L1 第二次通過），約 4.5 h（宣告估 13.5 h、停止線 20 h）。
 - 證據：主 checkout `build/evidence/v8-arch-gyo2-picking-p5-p6/`。
