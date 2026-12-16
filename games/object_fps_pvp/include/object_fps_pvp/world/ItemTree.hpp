@@ -5,8 +5,9 @@
 // item's own tree goes. The bottom of the item rules: the plans (world/ItemPlans.hpp), the moves (MoveItems), the
 // search (world/Search.hpp) and a reload's rounds read it; none of them walks HeldItems itself.
 //
-// Depth (flecs' ecs_get_depth): a player's root is 0 (OfPlayer), a container on the ground's 1, where it goes when it
-// is picked up (OfGround); an item is one deeper than the holder it is in. A tree may go no deeper than
+// Depth (flecs' ecs_get_depth): a player's root is 0 (OfPlayer), a corpse's too -- its tree is the dead player's, and a
+// corpse is never picked up (OfCorpse) -- a container on the ground's 1, where it goes when it is picked up (OfGround);
+// an item is one deeper than the holder it is in. A tree may go no deeper than
 // kMaxCarriedDepth: an item of height h fits in a holder of depth d when d + h <= kMaxCarriedDepth.
 
 #include "object_fps_pvp/world/Carried.hpp"
@@ -45,6 +46,16 @@ struct HeldPlace final {
 using PickupHeldQuery = K::Query<K::Read<HeldItems>>;
 using PickupInQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 
+// The character a corpse's player played: its equipment slots and its rig (none: the content has no character). 0 is
+// the players' (rules.slots, rules.character), the only character there is until a character table is read.
+struct CorpseCharacter final {
+    std::span<const sim::EquipmentSlot> slots;
+    const character::CharacterRig* rig = nullptr;
+};
+[[nodiscard]] CorpseCharacter CharacterOf(const GameRules& rules, const Corpse& corpse);
+// A corpse's slot list: its character's (CharacterOf).
+[[nodiscard]] inline std::span<const sim::EquipmentSlot> CorpseSlots(const GameRules& rules, const Corpse& corpse) { return CharacterOf(rules, corpse).slots; }
+
 class ItemTree final {
 public:
     // root: the holder; own: its slot list (a player's: the character's; a container's: its definition's); depth: the
@@ -58,6 +69,12 @@ public:
     [[nodiscard]] static ItemTree OfPlayer(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks,
                                            K::EntityId player) {
         return Of(rules, held, items, stacks, player, rules.slots, 0);
+    }
+    // A corpse's tree (its slot list: CorpseSlots), read as OfPlayer's.
+    template <class Held, class Items, class Stacks>
+    [[nodiscard]] static ItemTree OfCorpse(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks,
+                                           K::EntityId corpse, const Corpse& lying) {
+        return Of(rules, held, items, stacks, corpse, CorpseSlots(rules, lying), 0);
     }
     // A container on the ground's tree (definition: the container's, which the rules know), read as OfPlayer's.
     template <class Held, class Items, class Stacks>
