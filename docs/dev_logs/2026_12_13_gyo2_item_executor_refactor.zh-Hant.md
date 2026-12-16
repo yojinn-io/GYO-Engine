@@ -249,4 +249,5 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡「物品套用 executor �
   - 建置 -j4 OK；全量 ctest（`-j4 --timeout 600`）**373/373 pass**（`merge504_ctest.log`）。
   - 核心 PvP 改前換成 gyo2 tip `24a2dc793`（evidence 下另開 detached 工作樹 `trees/gyo2-24a2dc793`，`test` preset，只建 core_script）：一般輸出逐位元組相同；`--report` 的差別正好是已核准的三行 `TakenOffGround`（`core_gyo2_24a2dc793*.txt`、`core_merge504*.txt`）。
   - 相關突變：`find` 落在合併後相對本分支改動的行上的 4 條，加上新補的 1 條，**5/5 killed**（`merge504_mutations.log`）。完整重跑不再做：12-17 gyo2 已把 PR 單位的完整重跑移到 gyo2 的定期健檢（`baf39ec2e`）；`item-exec-b6` 的結果（合併前 head `8e1e9271e`）照舊記在核准頁。
+  - L1（`4af540acc`，run 49898104750，手動 dispatch）：linux-x64、windows-x64、macos-arm64 全部 success。
 
