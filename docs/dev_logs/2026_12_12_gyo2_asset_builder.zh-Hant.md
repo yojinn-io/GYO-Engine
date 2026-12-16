@@ -284,3 +284,10 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - linux-x64：只有 `object_fps_pvp.client.4`（已登記的 depart-shot 偶發），`gyo_os_tests`、`gyo_asset_builder_tests` 都通過。macos-arm64 綠。
 - windows-x64：`gyo_os_tests` 的 `OS run passes every argument…`（RunTests.cpp:109）與 `gyo_asset_builder_tests` 的三處輸出比對失敗。doctest 印出的兩邊看起來一樣，差在看不見的字元：兩個測試用的小程式（`RunProbe`、`BakeProbe`）的 stdout／stderr 是 CRT 的文字模式，`\n` 寫成 `\r\n`。`Run` 的契約是位元組照原樣交出（不轉換），所以錯的是小程式不是 `Run`：兩個小程式在 Windows 把 stdout／stderr 設成 `_O_BINARY`。測試的期待值不改。參數本身（含新的反斜線規則的兩個案例）在 Windows 都照原樣到達（`9:two words`、`11:two\\"quote`、`11:C:\my dir\\` 等，兩邊相同）。
 - 這個問題從 S1 就在：之前沒有 Windows 的 L1 結果（`76fb8da61` 那次被我取消）。
+
+### L1 49711025604（`440afb646`）：三平台都是 `os.boundary_guard`
+
+- 上一次的修法在 `tests/asset_builder/BakeProbe.cpp` 加了 `fcntl.h`、`io.h` 與 `#if defined(_WIN32)`；OS 專屬的碼只准放在 `tests/common/os`（os.md 的 R1／R2），守衛擋下。我只跑了相關的測試、沒跑全 ctest，所以本機沒抓到。
+- 改法（主會話同意）：`BakeProbe` 不放 OS 專屬碼，改成照原樣寫出每段文字、不寫換行；測試的輸入與期待值用 `;` 當分隔（例 `"building;assembling;"`），比對仍是完全相等，判定沒有放寬。`RunProbe` 在 `tests/common/os`，保留 `_O_BINARY`。
+- 沒選的：加進允許清單（ratchet 只該縮小）；為測試小程式新增「把標準輸出設成二進位」的 OS 公開介面（太大，也碰到停止條件「第三個新公開介面」）。
+- 本機：全量建置 0 警告、`ctest -L "cpu|shader"` 328/328（含 `os.boundary_guard`；`full-ctest-l1fix.log`）。

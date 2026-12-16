@@ -1,26 +1,18 @@
 // The build bake.json's command runs in AssetBuilder's bake tests:
-//   gyo_asset_builder_bake_probe <report> <report to write or -> <exit status> <line>...
-// prints each line (odd ones to stderr), copies the given report to <report> (none for -), and exits with the status.
+//   gyo_asset_builder_bake_probe <report> <report to write or -> <exit status> <text>...
+// writes each text as given (odd ones to stderr), copies the given report to <report> (none for -), and exits with
+// the status. It writes no newline: the CRT's text mode on Windows would write one as "\r\n", and making the streams
+// binary takes OS code, which only tests/common/os may hold (os.boundary_guard).
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <string_view>
-#if defined(_WIN32)
-#include <fcntl.h>
-#include <io.h>
-#endif
 
 int main(const int argc, char** argv) {
-#if defined(_WIN32)
-    // The CRT's text mode would write "\n" as "\r\n"; the tests compare the bytes Run hands over as written.
-    (void)_setmode(_fileno(stdout), _O_BINARY);
-    (void)_setmode(_fileno(stderr), _O_BINARY);
-#endif
     if (argc < 4) return 100;
     for (int i = 4; i < argc; ++i) {
         std::FILE* stream = (i % 2 == 0) ? stdout : stderr;
         std::fputs(argv[i], stream);
-        std::fputc('\n', stream);
         std::fflush(stream);
     }
     if (std::string_view(argv[2]) != "-") {

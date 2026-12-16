@@ -40,7 +40,7 @@ struct Fixture final {
     std::filesystem::path report;
 };
 
-// A build directory whose bake.json runs the probe: it prints the lines, writes report (none when empty) and exits.
+// A build directory whose bake.json runs the probe: it writes the texts, writes report (none when empty) and exits.
 Fixture BuildDirectory(const std::string& name, const std::string_view report, const int exit,
                        const std::vector<std::string>& lines = {}) {
     Fixture fixture;
@@ -88,7 +88,7 @@ Error Refused(const BakeRequest& request) {
 } // namespace
 
 TEST_CASE("[ab-bake] bake runs bake.json's command and reads what became of each file from the report") {
-    const Fixture fixture = BuildDirectory("ok", kReport, 0, {"building", "assembling"});
+    const Fixture fixture = BuildDirectory("ok", kReport, 0, {"building;", "assembling;"});
     auto baked = Bake(RequestFor(fixture));
     REQUIRE_MESSAGE(baked.has_value(), (baked ? "" : Base::Describe(baked.error())));
     CHECK(baked->product == "sample");
@@ -103,7 +103,7 @@ TEST_CASE("[ab-bake] bake runs bake.json's command and reads what became of each
     CHECK(baked->entries[2].cached == true);
     CHECK_FALSE(baked->entries[3].processor);
     CHECK_FALSE(baked->entries[3].cached);
-    CHECK(baked->output == "building\nassembling\n");
+    CHECK(baked->output == "building;assembling;");
 }
 
 TEST_CASE("[ab-bake-failed] bake fails with the file, ids, processor and output the report names") {
@@ -116,10 +116,10 @@ TEST_CASE("[ab-bake-failed] bake fails with the file, ids, processor and output 
 
 TEST_CASE("[ab-bake-no-report] a build that does not reach the assembly fails with its exit and output") {
     SUBCASE("it fails") {
-        const Fixture fixture = BuildDirectory("unreached", "", 2, {"processor_tool.cpp:3: error"});
+        const Fixture fixture = BuildDirectory("unreached", "", 2, {"processor_tool.cpp:3: error;"});
         const Error error = Refused(RequestFor(fixture));
         CHECK(error.code == ErrorCode::BakeFailed);
-        CHECK(error.detail == "the build ended with exit status 2\nprocessor_tool.cpp:3: error\n");
+        CHECK(error.detail == "the build ended with exit status 2\nprocessor_tool.cpp:3: error;");
     }
     SUBCASE("an earlier run's report does not stand for it") {
         const Fixture fixture = BuildDirectory("stale", "", 2);
@@ -201,7 +201,7 @@ TEST_CASE("[ab-bake-start] a command that cannot start fails the bake") {
 }
 
 TEST_CASE("[ab-ops-bake] asset.bake answers one line a processed, cached or kept file and the copied count") {
-    const Fixture fixture = BuildDirectory("ops", kReport, 0, {"built"});
+    const Fixture fixture = BuildDirectory("ops", kReport, 0, {"built;"});
     const OperationTable table = MakeOperationTable();
     Session session;
     std::string arguments;
@@ -225,5 +225,5 @@ TEST_CASE("[ab-ops-bake] asset.bake answers one line a processed, cached or kept
     const auto object = data->Root().AsObject();
     REQUIRE(object.has_value());
     CHECK(object->Find("entries")->AsArray()->Size() == 5);
-    CHECK(object->Find("output")->AsString().value() == "built\n");
+    CHECK(object->Find("output")->AsString().value() == "built;");
 }
