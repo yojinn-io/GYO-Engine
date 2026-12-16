@@ -227,3 +227,4 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡「物品套用 executor �
   - `Take` 本身 B6 沒改。B6 把 `At` 移到 cpp 並加 assert，這個 TU 的 inline 變了，警告才浮出來。對同一個 vector 邊走邊 range insert，前面先 `ChildrenOf` 取的參照指向 `children_`、不是 `gone`，沒有別名問題；判為 GCC 的誤報。
   - 改成逐個 `push_back`（語意相同）。沒有突變落在這一行，Linux 完整重跑（`8e1e9271e`）的結果不受影響。本機沒有 GCC 14，無法重現，交下一次 L1 確認。
   - macos-arm64 沒分配到 runner（沒有 step、沒有 runner 名），排隊 15 分鐘後 cancelled。
+- L1（`e8bb085a2`，run 49793212487，手動 dispatch）：linux-x64、windows-x64、macos-arm64 全部 success，警告基準通過。
