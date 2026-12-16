@@ -378,7 +378,7 @@
    "find": "if (body == nullptr) return {};\n    // The poses are the rig's",
    "replace": "return {};\n    // The poses are the rig's",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client:*",
+   "cases": "client: it connects*",
    "expect": "every mesh of the model"
   },
   {
