@@ -617,8 +617,8 @@
     "asset-declaration 判定 (5)"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "entries_[index].catalog.id, index, kNoLife, nullptr,",
-   "replace": "entries_[index].catalog.id, index, ProbeEntry(index).life, drops_,",
+   "find": "        if (auto mismatch = TypeMismatch(id, entries_[index], typeName)) return Refused(id, std::move(*mismatch));",
+   "replace": "        if (auto mismatch = TypeMismatch(id, entries_[index], typeName)) {\n            WriteGuard guard(lock_);\n            return std::make_shared<const HandleBody>(id, CatalogKey(index), entries_[index].life, drops_);\n        }",
    "target": "gyo_asset_tests",
    "cases": "store: a request-level Handle holds no core*",
    "expect": "dropping\\ a\\ request\\-level\\ Handle\\ removed\\ the\\ asset\\ another\\ holds"
@@ -716,8 +716,8 @@
     "asset AS-8"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "        if (entry.catalog.type != typeName) {",
-   "replace": "        if (false) {",
+   "find": "        if (entry.catalog.type == typeName) return std::nullopt;",
+   "replace": "        return std::nullopt;",
    "target": "gyo_asset_tests",
    "cases": "store: a request is refused at the request level*",
    "expect": "REQUIRE\\(\\ mismatch\\.RequestFailure\\(\\)\\ !=\\ nullptr\\ \\)\\ is\\ NOT\\ correct!"
@@ -1209,40 +1209,96 @@
     "asset AS-6",
     "asset AS-12"
    ],
-   "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "constexpr char kAddedIdMark = '+';",
-   "replace": "constexpr char kAddedIdMark = 'a';",
+   "file": "engine/modules/asset/src/AssetId.cpp",
+   "find": "constexpr char kAddedAssetIdMark = '+';",
+   "replace": "constexpr char kAddedAssetIdMark = 'a';",
    "target": "gyo_asset_tests",
    "cases": "store: an added value is Loaded at once*",
    "expect": "an\\ added\\ value's\\ id\\ is\\ one\\ a\\ catalog\\ may\\ hold"
   },
   {
    "id": "as-store-add-id-kept",
-   "what": "a removed added value's id stays known: a request makes a new life that can never load",
+   "what": "a request of an added value's id does not compare the life the id was given in: the id of a removed value stays known and names the value its slot is given to next",
    "guards": [
     "tools-port-declaration 7.8.5 Q-T4-2 A",
     "asset-declaration 5.5"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "            addedById_.erase(entry.catalog.id);\n",
-   "replace": "",
+   "find": "        return entry.info != nullptr && entry.info->life == named.life ? &entry : nullptr;",
+   "replace": "        return entry.info != nullptr ? &entry : nullptr;",
    "target": "gyo_asset_tests",
-   "cases": "store: a request of an added value's id*",
-   "expect": "the\\ id\\ of\\ a\\ removed\\ added\\ value\\ was\\ requested\\ into\\ a\\ new\\ life"
+   "cases": "store: the store gives an added value's id once*",
+   "expect": "\\[as\\-store\\-add\\-id\\-kept\\]"
   },
   {
    "id": "as-store-add-shutdown-kept",
-   "what": "shutdown leaves the added values' ids known",
+   "what": "shutdown leaves the added values alive, so their ids stay known",
    "guards": [
     "tools-port-declaration 7.8.5 Q-T4-2 A",
     "asset-declaration 5.8"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "            addedById_.clear();\n",
-   "replace": "",
+   "find": "                if (!entry.info) return;\n                garbage.infos.push_back(std::move(entry.info));",
+   "replace": "                if (!entry.info || table == EntryTable::Added) return;\n                garbage.infos.push_back(std::move(entry.info));",
    "target": "gyo_asset_tests",
    "cases": "store: after shutdown an added value*",
    "expect": "an\\ added\\ value's\\ id\\ was\\ requested\\ after\\ shutdown"
+  },
+  {
+   "id": "as-store-add-id-life",
+   "what": "an added value's id is written without its life: the slot given again gives the removed value's id again",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset AS-6"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "AddedAssetIdText(AddedAssetIdNumbers{slot, entry.life})",
+   "replace": "AddedAssetIdText(AddedAssetIdNumbers{slot, 1})",
+   "target": "gyo_asset_tests",
+   "cases": "store: the store gives an added value's id once*",
+   "expect": "\\[as\\-store\\-add\\-id\\-life\\]"
+  },
+  {
+   "id": "as-store-add-closed-accepted",
+   "what": "an Add after shutdown is taken: a value is kept by a store that has shut down and the Handle carries no StoreClosed",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset-declaration 5.8"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        if (closed_) {\n            // The value goes when this returns, after the lock is released.",
+   "replace": "        if (false) {\n            // The value goes when this returns, after the lock is released.",
+   "target": "gyo_asset_tests",
+   "cases": "store: an Add after shutdown*",
+   "expect": "\\[as\\-store\\-add\\-closed\\-accepted\\]"
+  },
+  {
+   "id": "as-store-add-removal-table",
+   "what": "maintenance reads a removed entry's table the other way round: an added value's slot is not given again and its removal is not counted as one",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset AS-8"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        if (drop.entry.table == EntryTable::Added) {",
+   "replace": "        if (drop.entry.table == EntryTable::Catalog) {",
+   "target": "gyo_asset_tests",
+   "cases": "store: a request of an added value's id*",
+   "expect": "CHECK\\(\\ counts\\.addRemovals\\ ==\\ 1\\ \\)\\ is\\ NOT\\ correct!"
+  },
+  {
+   "id": "as-store-catalog-added-form",
+   "what": "a catalog entry whose id is in the form of an added value's is taken: requests of it would be read as an added value's",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset AS-12"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            GYO_ASSERT(!IsAddedAssetId(catalog.id.Text()) &&\n                       \"a catalog entry's id is in the form the store gives added values\");\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "store: a catalog entry whose id is in the form*",
+   "expect": "expected\\ GYO_ASSERT\\ to\\ fail"
   }
  ]
 }

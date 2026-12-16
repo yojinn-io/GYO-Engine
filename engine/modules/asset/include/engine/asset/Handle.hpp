@@ -19,9 +19,9 @@
 // cores one after another (a request after the last core went and before
 // maintenance makes a new one: a revival).
 //
-// A request refused at the request level (UnknownId, TypeMismatch) gives a
-// Handle with that failure and no core: dropping it pushes nothing and it holds
-// nothing.
+// A request refused at the request level (UnknownId, TypeMismatch), or an Add
+// the store refused (StoreClosed), gives a Handle with that failure and no core:
+// dropping it pushes nothing and it holds nothing.
 //
 // Two Handles are equal when their ids are. A Handle that outlives its store
 // stays safe: the push goes nowhere.
@@ -37,20 +37,32 @@ namespace Detail {
 
 class DropQueue;
 
-inline constexpr std::size_t kNoEntry = static_cast<std::size_t>(-1);
+// The store's two tables of entries: the catalog's (one entry per catalog id, for the store's whole life) and the
+// added values' (AssetStore::Add; a slot is given again once its value is removed).
+enum class EntryTable : std::uint8_t { Catalog, Added };
 
-// The shared body of a Handle: the strong core, or a request-level failure.
+// Where the store keeps an entry: its table and its slot there.
+struct EntryKey final {
+    EntryTable table = EntryTable::Catalog;
+    std::size_t slot = 0;
+
+    [[nodiscard]] friend bool operator==(const EntryKey&, const EntryKey&) = default;
+};
+
+// The shared body of a Handle: the strong core, or a refusal (a request-level failure, an Add the store refused).
 class HandleBody final {
 public:
-    HandleBody(AssetId id, std::size_t entry, std::uint64_t life, std::shared_ptr<DropQueue> drops,
-               std::optional<AssetLoadFailure> failure);
+    // A strong core of the entry's life.
+    HandleBody(AssetId id, EntryKey entry, std::uint64_t life, std::shared_ptr<DropQueue> drops);
+    // A refusal: no core, so it holds nothing and pushes nothing.
+    HandleBody(AssetId id, AssetLoadFailure failure);
     ~HandleBody();
     HandleBody(const HandleBody&) = delete;
     HandleBody& operator=(const HandleBody&) = delete;
 
     AssetId id;
-    // The store's index of the catalog entry; kNoEntry for UnknownId.
-    std::size_t entry;
+    // The entry the core holds; none when there is no core.
+    std::optional<EntryKey> entry;
     // The life this core holds; 0 when there is no core.
     std::uint64_t life;
     // Null when there is no core.
@@ -73,7 +85,7 @@ public:
 
     [[nodiscard]] const AssetId& Id() const noexcept { return body_ ? body_->id : EmptyId(); }
 
-    // The request-level failure (UnknownId, TypeMismatch), or null.
+    // The failure of a refusal (UnknownId, TypeMismatch; StoreClosed for an Add), or null.
     [[nodiscard]] const AssetLoadFailure* RequestFailure() const noexcept {
         return body_ && body_->failure ? &*body_->failure : nullptr;
     }

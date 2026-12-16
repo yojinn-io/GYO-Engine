@@ -3,6 +3,7 @@
 // section 9). Executors are the controlled one (X-5) unless a case needs real threads.
 #include "StoreSupport.hpp"
 
+#include "AssertTestSupport.hpp"
 #include "engine/base/Sha256.hpp"
 
 using namespace AssetTest;
@@ -944,15 +945,28 @@ TEST_CASE("store: the store gives an added value's id once, and its slot again w
     ControlledExecutor executor;
     Asset::AssetStore store(content.Entries(), content.Options(), &executor);
     AssetId first;
+    std::uint64_t firstLife = 0;
     {
         const Asset::Handle<Probe> added = store.Add(Probe("one"));
         first = added.Id();
+        firstLife = store.Probe(first).life;
     }
     store.Pump();
+    CHECK(store.Probe(first).state == AssetState::NotRequested);
     const Asset::Handle<Probe> second = store.Add(Probe("two"));
-    CHECK(second.Id() != first);
+    // The slot of the first value, given again: its id's first number is the same, the life is not.
+    const auto firstNumbers = Asset::Detail::ParseAddedAssetId(first.Text());
+    const auto secondNumbers = Asset::Detail::ParseAddedAssetId(second.Id().Text());
+    REQUIRE(firstNumbers);
+    REQUIRE(secondNumbers);
+    CHECK(secondNumbers->slot == firstNumbers->slot);
+    CHECK_MESSAGE(second.Id() != first, "[as-store-add-id-life] the store gave an added value's id twice: " << first.Text());
+    CHECK_MESSAGE(store.Probe(second.Id()).life != firstLife,
+                  "[as-store-add-id-life] the slot was given again with the life it had: " << second.Id().Text());
+    CHECK(store.Probe(second.Id()).state == AssetState::Loaded);
     CHECK(store.Read(second)->Bytes() == "two");
-    CHECK(store.Request<Probe>(first).RequestFailure() != nullptr);
+    CHECK_MESSAGE(store.Request<Probe>(first).RequestFailure() != nullptr,
+                  "[as-store-add-id-kept] the id of a removed added value names the value its slot was given to next");
     store.Pump(); // nothing of the first life is left to remove the second one
     CHECK(store.Read(second) != nullptr);
     CheckEquations(store.Counts());
@@ -985,4 +999,77 @@ TEST_CASE("store: after shutdown an added value is not kept and its id is unknow
     CHECK(requested.RequestFailure()->code == AssetLoadFailureCode::UnknownId);
     const Asset::Handle<Probe> after = store.Add(Probe("after"));
     CHECK(store.Read(after) == nullptr);
+}
+
+TEST_CASE("store: an Add after shutdown is refused with StoreClosed, keeps nothing and is not counted") {
+    Fresh fresh;
+    TestContent content("add-closed");
+    ControlledExecutor executor;
+    Asset::AssetStore store(content.Entries(), content.Options(), &executor);
+    const Asset::Handle<Probe> before = store.Add(Probe("before"));
+    store.Shutdown(Asset::AssetShutdown::Discard);
+    const Asset::Handle<Probe> after = store.Add(Probe("after"));
+    REQUIRE_MESSAGE(after.RequestFailure() != nullptr, "[as-store-add-closed-accepted] an Add after shutdown was taken");
+    CHECK(after.RequestFailure()->code == AssetLoadFailureCode::StoreClosed);
+    CHECK(std::string(Asset::ToString(after.RequestFailure()->code)) == "StoreClosed");
+    CHECK(after.Id().Empty());
+    CHECK(Asset::Detail::HandleAccess::Life(after) == 0);
+    CHECK(store.Read(after) == nullptr);
+    const auto counts = store.Counts();
+    CHECK(counts.adds == 1);
+    CHECK(counts.addsDiscarded == 1);
+    CHECK(counts.addsAlive == 0);
+    CHECK(counts.requests == 0);
+    CHECK(counts.requestFailures == 0);
+    CheckEquations(counts);
+}
+
+TEST_CASE("store: Probe reads an added value while it is alive, and nothing for an id in the form never given") {
+    Fresh fresh;
+    TestContent content("add-probe");
+    ControlledExecutor executor;
+    Asset::AssetStore store(content.Entries(), content.Options(), &executor);
+    AssetId id;
+    {
+        const Asset::Handle<Probe> added = store.Add(Probe("made"));
+        id = added.Id();
+        const Asset::AssetProbe probe = store.Diagnostics().Probe(id);
+        CHECK(probe.state == AssetState::Loaded);
+        CHECK(probe.life == 1);
+        CHECK(probe.attempts == 0);
+        CHECK(probe.dropsToSkip == 0);
+        CHECK(store.Counts().addsAlive == 1);
+    }
+    const Asset::Handle<Probe> again = store.Request<Probe>(id); // a revival: the old core's drop is skipped
+    CHECK(store.Probe(id).state == AssetState::Loaded);
+    CHECK(store.Probe(id).dropsToSkip == 1);
+    CHECK(store.Probe(AssetId("+7.1")).state == AssetState::NotRequested);
+    CHECK(store.Probe(AssetId("+7.1")).life == 0);
+    CheckEquations(store.Counts());
+}
+
+TEST_CASE("store: the form of an added value's id is one no catalog id has") {
+    for (const char* id : {"+0.1", "+12.3", "+0.0"}) {
+        CAPTURE(id);
+        CHECK(Asset::IsAddedAssetId(id));
+        CHECK(!Asset::IsValidAssetId(id));
+    }
+    // One text per pair of numbers: no leading zero, no sign, nothing before or after.
+    for (const char* id : {"", "+", "+0", "+.1", "+0.", "+01.1", "+0.01", "+-1.1", "+1.+1", "+0.1x", " +0.1", "0.1",
+                           "+0.1.2", "+99999999999999999999999.1"}) {
+        CAPTURE(id);
+        CHECK(!Asset::IsAddedAssetId(id));
+    }
+    const auto numbers = Asset::Detail::ParseAddedAssetId(Asset::Detail::AddedAssetIdText({4, 9}));
+    REQUIRE(numbers);
+    CHECK(numbers->slot == 4);
+    CHECK(numbers->life == 9);
+}
+
+TEST_CASE("store: a catalog entry whose id is in the form of an added value's is a Programmer Error") {
+    Fresh fresh;
+    TestContent content("add-catalog-form");
+    content.Add("+0.1", "probe", "x.probe", "x");
+    ControlledExecutor executor;
+    GYO_CHECK_ASSERTS(Asset::AssetStore(content.Entries(), content.Options(), &executor));
 }

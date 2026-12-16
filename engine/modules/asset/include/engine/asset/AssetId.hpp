@@ -2,7 +2,9 @@
 
 #include <compare>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,7 +15,8 @@
 // equal when their strings are equal; there is no hash-only equality.
 //
 // An AssetId holds any string; IsValidAssetId says whether it is in the form a
-// catalog accepts (rule (A) 4 of 5.3). An id that is not in any catalog is
+// catalog accepts (rule (A) 4 of 5.3), IsAddedAssetId whether it is in the form
+// a store gives an added value (AssetStore::Add). An id that is in no catalog is
 // reported where it is looked up, not here.
 
 namespace GYO::Engine::Asset {
@@ -22,6 +25,12 @@ inline constexpr std::size_t kMaxAssetIdLength = 128;
 
 // ASCII [a-z0-9._-], 1 to kMaxAssetIdLength characters.
 [[nodiscard]] bool IsValidAssetId(std::string_view text) noexcept;
+
+// The form of the ids a store gives the values put in with AssetStore::Add: '+', a decimal number, '.', a decimal
+// number (no sign, no leading zero), such as "+0.1". The numbers are the store's own (its slot of the value and the
+// life there); such an id names a value only in the store that gave it, in this process, and is not a persistent key
+// (Design Invariant AS-6). '+' is not a character IsValidAssetId allows, so no id in this form is a catalog's.
+[[nodiscard]] bool IsAddedAssetId(std::string_view text) noexcept;
 
 class AssetId final {
 public:
@@ -43,6 +52,16 @@ private:
 };
 
 namespace Detail {
+
+// The two numbers of an id in the form of IsAddedAssetId, written and read by the store.
+struct AddedAssetIdNumbers final {
+    std::size_t slot = 0;
+    std::uint64_t life = 0;
+};
+
+[[nodiscard]] std::string AddedAssetIdText(AddedAssetIdNumbers numbers);
+// The numbers of text, or nothing when it is not in the form.
+[[nodiscard]] std::optional<AddedAssetIdNumbers> ParseAddedAssetId(std::string_view text) noexcept;
 
 // Whether Sink hashes a string by a hash function of its own (the Kernel's Hasher does). Declared before the
 // hash functions below, so it finds only the sink's (argument-dependent lookup), never them.

@@ -69,6 +69,9 @@ enum class AssetLoadFailureCode : std::uint8_t {
     // Edge level: the edge is in a strongly connected component of the
     // dependency graph (a self reference included).
     CyclicReference,
+    // Add level (the Handle carries it, nothing is added): the store has shut
+    // down.
+    StoreClosed,
 };
 
 [[nodiscard]] constexpr const char* ToString(const AssetLoadFailureCode code) noexcept {
@@ -87,6 +90,7 @@ enum class AssetLoadFailureCode : std::uint8_t {
     case AssetLoadFailureCode::UnlistedReference: return "UnlistedReference";
     case AssetLoadFailureCode::AmbiguousReference: return "AmbiguousReference";
     case AssetLoadFailureCode::CyclicReference: return "CyclicReference";
+    case AssetLoadFailureCode::StoreClosed: return "StoreClosed";
     }
     return "Unknown";
 }

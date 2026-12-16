@@ -134,10 +134,14 @@ struct AssetStoreCounts final {
     std::uint64_t dropsStale = 0;
     std::uint64_t dropsSkipped = 0;
     std::uint64_t removals = 0;
-    // Added values (AssetStore::Add): adds counts the calls; addRemovals the part of removals that were added values.
-    // A request of an added value's id counts as a request (a hit, a revival or a failure), never a new life.
+    // Added values (AssetStore::Add): adds == addRemovals + addsDiscarded + addsAlive. adds counts the values the
+    // store took (not an Add refused with StoreClosed); addRemovals is the part of removals that were added values;
+    // addsDiscarded the added values Shutdown let go; addsAlive the ones alive now. A request of an added value's id
+    // counts as a request (a hit, a revival or a failure), never a new life.
     std::uint64_t adds = 0;
     std::uint64_t addRemovals = 0;
+    std::uint64_t addsDiscarded = 0;
+    std::uint64_t addsAlive = 0;
 };
 
 // The store's own read of one id, for tests and tools (5.5: the only place
@@ -332,9 +336,10 @@ public:
     [[nodiscard]] AssetLoaderRegistry Loaders() const { return AssetLoaderRegistry(*state_); }
     [[nodiscard]] AssetStoreDiagnostics Diagnostics() const { return AssetStoreDiagnostics(*state_); }
 
-    // A request (5.5). Refused at the request level, without the lock and
-    // without touching any info, when the id is in no catalog (UnknownId) or
-    // T's type name is not the entry's type (TypeMismatch). Otherwise, under
+    // A request (5.5). Refused at the request level, without touching any info,
+    // when the id names no catalog entry and no added value alive (UnknownId)
+    // or T's type name is not the entry's type (TypeMismatch); a catalog id is
+    // refused without the lock. Otherwise, under
     // the lock: no info makes a new life (Queued, WaitingForLoader,
     // Failed(NoLoader) or Failed(BadSettings)); an info whose core can be
     // upgraded shares it; an info whose core went gets a new core and skips
@@ -350,12 +355,13 @@ public:
         return Request<T>(reference.Id());
     }
     // A value the caller made (Bevy's Assets::add, crates/bevy_asset/src/assets.rs:401): Loaded at once, no file, no
-    // job, no loader. Its id is one the store gives, outside the ids a catalog may hold (IsValidAssetId), and only for
-    // this store in this process (Bevy's AssetId::Index): not a persistent key (AS-6 is about catalog ids). It is alive
-    // while a Handle holds it; once maintenance removes it, a request of its id is UnknownId (there is no file to
-    // read it again). A request of the id while it is alive holds the same value (a hit, or a revival after the last
-    // Handle went and before maintenance). Reload, ChangedSinceRead and the content watch never touch it. After
-    // Shutdown nothing is kept: the Handle reads nothing.
+    // job, no loader. Its id is one the store gives, in the form of IsAddedAssetId (never one a catalog may hold), and
+    // only for this store in this process (Bevy's AssetId::Index): not a persistent key (AS-6 is about catalog ids).
+    // It is alive while a Handle holds it; once maintenance removes it, a request of its id is UnknownId (there is no
+    // file to read it again; the slot it had is given again with another life, so another id). A request of the id
+    // while it is alive holds the same value (a hit, or a revival after the last Handle went and before
+    // maintenance). Reload, ChangedSinceRead and the content watch never touch it. Shutdown lets every added value
+    // go; an Add after it is refused: the Handle has no id, holds nothing and carries StoreClosed (RequestFailure).
     template <class T>
         requires HasAssetTypeName<T>
     [[nodiscard]] Handle<T> Add(T value) {

@@ -39,7 +39,7 @@
    ],
    "file": "engine/modules/asset/include/engine/asset/Handle.hpp",
    "find": "void HashValue(Sink& sink, const Handle<T>& handle) {\n    HashValue(sink, handle.Id());\n",
-   "replace": "void HashValue(Sink& sink, const Handle<T>& handle) {\n    HashValue(sink, handle.Id());\n    HashValue(sink, Detail::HandleAccess::Body(handle) ? Detail::HandleAccess::Body(handle)->entry : std::size_t{0});\n",
+   "replace": "void HashValue(Sink& sink, const Handle<T>& handle) {\n    HashValue(sink, handle.Id());\n    HashValue(sink, Detail::HandleAccess::Body(handle) && Detail::HandleAccess::Body(handle)->entry ? Detail::HandleAccess::Body(handle)->entry->slot : std::size_t{0});\n",
    "target": "gyo_world_asset_tests",
    "cases": "summary: two catalogs*",
    "expect": "\\[aw\\-summary\\-catalog\\-order\\]"
