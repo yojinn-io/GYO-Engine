@@ -158,3 +158,19 @@ Owner：任務卡「同步差分的直接寫偵測」（主會話開，local_39b
   - 每條突變的 find 在合併後的樹上都恰好一處，只有 render 目錄的 4 條是 0 處（`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`）；它們在 `origin/gyo2` 上就已是 0 處，不是本卡造成的，轉主會話。
 - Linux 範圍 A 的完整重跑重新算範圍：changed-files，base＝merge-base `f91a9ccca`、head `5b2d29401`：980 條（Kernel 356、net 174、object_fps_pvp 423、orchestration 14、entity-store 12、performance_overlay 1；plan 在證據 `dwd-eb-full/`）。舊的 935 條 plan 作廢（base 與內容都變了）。以 `gyo2-kernel-event-propagation-full` 為樣本估 6 段約 13.2 h（不含 seed 建置）。開跑前找主會話排時段。
 - L1：`4219c5be8` 手動觸發（run 49806849235）三平台綠。
+- 審查 #2：使用者選 A（不拆 `Diffable`；HANDOFF `-1216-499-diffable-a`）。本卡不用改。
+- 接上 E-b 分支的 `f791c1d72`（只有 E-b 的 dev_log，記審查 #2＝A）：一般 merge（`3dfec3244`）。L1 沿用 `4219c5be8` 的結果（只差文件）。
+
+## 併入 #505（2026-12-17）
+
+- 前提：#505（Kernel 的子實體跟著關係目標消失）合進 gyo2（merge `975db3cc0`）。主會話要本卡先跟上：一般 merge `origin/gyo2`（`1c640ff95`）→ `56808bcf1`。
+- 衝突只有 Kernel 的突變目錄：`kr-after-initial`、`kr-after-onadd` 兩側都改了 find／replace。
+  - #505 把 `Derive` 改成 `Detail::Application`、加了 `detachFollowers` 與 `notice(...)`；它的還原段用 `was.first`／`was.second`。
+  - 本卡的還原段用 `TargetBefore{changed, written, list}`，連寫入序號一起還原。
+  - 解法：以 #505 的 find／replace 為底，把結尾的還原段換成本卡的寫法；`what` 註明和本卡 K1 合併。兩條的 find 在合併後的 `World.cpp` 都恰好一處。
+- `World.cpp` 自動合併。合併後元件格的每個 `changed =` 寫入都經 `MarkWritten` 或在還原段裡；其他的只剩 Resource 的格（`World.cpp` 的 Resource 槽、`Params.hpp`、`World.hpp`），照 K1 不給寫入序號。
+- 驗證（Mac Intel，-j4，證據 `m505-*`）：
+  - `core` 建置 0 警告；cpu／shader ctest 300/300。
+  - PvP（`tests/object_fps_pvp` 與 `gyo_object_fps_pvp-match`）建置 0 編譯警告；ctest 11/11。
+  - 突變（D184：find 和本卡在合併後的檔裡改的行重疊，或這次改寫的）：Kernel 13 條（`we-w11-mut-no-mark`、`ns-modify-no-changed`、`kr-after-initial`、`kr-after-onadd`、`kr-no-net-diff`、`kr-net-stamp-not-restored`、`sd-last-changed-returns-call-stamp`、`we-seq-get`、`we-seq-modify`、`we-seq-getmut`、`we-seq-relation-attach`／`-detach`／`-restore`）＋ object_fps_pvp 1 條（`pvp-hit-direction-not-drawn`）：14/14 killed（`m505-mutations/`）。
+- Linux 範圍 A 的完整重跑：#505 之後清單會變，開跑前用當時的 HEAD 重算（`container_run.py plan --head HEAD`）。排序照主會話：本卡在 Linux 主機的最後（#505 → #520 → #500 → #523 → #522 → #517 → #525 → 本卡），資源 seed 4 CPU／8 GiB、最多 2 段各 2 CPU／4 GiB；980 條時 2 段估約 39.1 h。
