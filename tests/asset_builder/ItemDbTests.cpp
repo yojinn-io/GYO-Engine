@@ -560,6 +560,14 @@ TEST_CASE("AB-items: an id moved to a build --source leaves out is refused; ever
     // The gun's id now the spare build's list, and the item build's records under other ids.
     fixture.Edit("asset_build.json", "\"game.spare\", \"path\": \"spare/items.json\"", "\"game.item.gun\", \"path\": \"spare/gun.json\"");
     fixture.Edit("asset_build.json", "\"game.item.{id}\"", "\"game.thing.{id}\"");
+    std::string gun = "items/gun/item.json";
+    std::vector<std::string> removed{"spare/items.json"};
+    SUBCASE("the gun's old path given to the new gun id") {}
+    SUBCASE("the gun's old path left") {
+        fixture.Edit("asset_build.json", "\"items/{id}/item.json\"", "\"items/{id}.json\"");
+        gun = "items/gun.json";
+        removed = {"items/gun/item.json", "items/ammo/item.json", "items/bag/item.json", "spare/items.json"};
+    }
     const auto before = Snapshot(fixture.root);
     const auto one = Build(fixture.Request(std::string(kDocumentPath)));
     REQUIRE_FALSE(one.has_value());
@@ -571,10 +579,11 @@ TEST_CASE("AB-items: an id moved to a build --source leaves out is refused; ever
     REQUIRE(every.has_value());
     CHECK(every->registered == std::vector<std::string>{"game.item.gun", "game.thing.gun", "game.thing.ammo", "game.thing.bag"});
     CHECK(every->deregistered == std::vector<std::string>{"game.item.ammo", "game.item.bag", "game.spare"});
-    // The gun's entry moved from the path the new gun id now has.
+    CHECK(every->removed == removed);
+    // The gun's entry moved, in its place; the new ids added after the entries there.
     CHECK(Ids(fixture.Content()) == "game.character game.items game.item.gun game.spare.kit game.thing.gun game.thing.ammo game.thing.bag ");
     CHECK(Entry(fixture.Content(), "game.item.gun")->path == "spare/gun.json");
-    CHECK(Entry(fixture.Content(), "game.thing.gun")->path == "items/gun/item.json");
+    CHECK(Entry(fixture.Content(), "game.thing.gun")->path == gun);
     REQUIRE(Check(fixture.Request()).has_value());
     CHECK(Check(fixture.Request())->UpToDate());
 }

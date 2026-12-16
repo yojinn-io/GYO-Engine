@@ -1148,7 +1148,7 @@
    "replace": "        const auto now = made.find(recorded.source);",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: --source leaves another build*",
-   "expect": "CHECK\\( one->removed\\.empty\\(\\) \\) is NOT correct"
+   "expect": "REQUIRE\\( one\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-ab-stale-entry-in-the-way",

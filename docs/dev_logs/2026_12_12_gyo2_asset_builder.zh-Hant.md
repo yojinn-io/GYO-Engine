@@ -476,3 +476,12 @@ Opus／high（`pure-code-reviewer`），範圍 `d10c2ae5d..69db9520d`，只讀 c
 - `moved-entry-rewritten` 先在 529 行的 REQUIRE 失敗（檢證者推理的那一行）。
 
 三條的 expect 都改指實際失敗的那一行。之後的改動加了 5 條（`moved-out-of-scope`、`moved-path-still-taken`、`moves-not-first`、`moved-file-kept`、`catalog-requests-apart`），目錄共 95 條。
+
+### 突變（第三輪，darwin，`a5b09a482` 起）
+
+只跑 `Build.cpp`、`ContentWrite.cpp` 的 31 條，其他檔在 `6cfeb5ce3` 之後沒改。結果 29 killed、wrong_failure 2，逐條手動套用確認都殺到：
+- `stale-out-of-scope`：先在 `REQUIRE( one.has_value() )` 失敗。範圍外的紀錄被當成這次要拿掉，碰上新的「搬到範圍外」拒絕。expect 改指這一行。
+- `moved-out-of-scope`：測試情境裡，舊路徑剛好由新 id 接手，所以舊檔本來就不會被刪。突變是被另一個拒絕（`ReplacesKeptFile`）湊巧擋下，測不到要守的情況。
+  - 測試分成兩個 SUBCASE：「舊路徑給新 id」「舊路徑空出（路徑樣板也改）」。後者重現檢證者說的「刪檔後 catalog 仍指著它」。
+
+相關 6 條重跑：6/6 killed（log：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/items/mutations-darwin-a5b09a482.log`、`mutations-darwin-a5b09a482-rerun.log`）。目錄 95 條，darwin 上全部 killed（各條在最後一次改動它所在的檔之後跑過）。
