@@ -6,7 +6,7 @@
 
 | 日期 | 狀態 |
 | --- | --- |
-| 2026-12-16 | 交主會話核對。#502（物品編輯器，gyo2 `5c8065478`）與 #515（AB-bake，`f65644b00`）已合併，前置到齊（主會話轉，HANDOFF `v8-arch-gyo2-1216-merge-503-502-515`）。**上段**：清單 `gyo.asset_build` 加 `{id}` 樣板、一份新的資料格式（產生紀錄，Q-IT-1 待使用者定）、刪除 catalog 項目。另有一處交主會話判（第 5.4 節：讀 `weapon` 用哪個 Engine 函式）。對照遊戲原始碼時發現 #502 的檢查表漏了兩條（第 5.3 節「補」：至少一筆、line id 長度）。動工等核准 |
+| 2026-12-16 | 交主會話核對。#502（物品編輯器，gyo2 `5c8065478`）與 #515（AB-bake，`f65644b00`）已合併，前置到齊（主會話轉，HANDOFF `v8-arch-gyo2-1216-merge-503-502-515`）。**上段**：清單 `gyo.asset_build` 加 `{id}` 樣板、一份新的資料格式（產生紀錄，Q-IT-1 待使用者定）、刪除 catalog 項目。第 5.4 節（讀 `weapon` 用哪個 Engine 函式）主會話判 `ResolveReferencePath`。對照遊戲原始碼時發現 #502 的檢查表漏了兩條（第 5.3 節「補」：至少一筆、line id 長度）。動工等核准 |
 
 ## 1. 先用例子講
 
@@ -113,11 +113,11 @@ AssetBuilder 讀中間文件，照遊戲的規則逐筆檢查（彈藥要有 `st
 - `LineWithTwoTexts`（`PvpWorld.cpp:1903`）不另查：line id 由 AssetBuilder 照不重複的 id 產生，不會撞（#502 IR-3）。
 - 讀遊戲的兩個檔（清單的參數）：`weapons`（`weapons/weapons.json`：`{version: 1, weapons: [路徑…]}`）、`character`（`characters/player/character.json` 的 `equipment_slots`，只讀這個成員）。這是 AssetBuilder 持有的遊戲知識（P3），用對齊測試守（第 5.8 節）。參數寫成別的檔時照錯的檔查，同 AB-core 的 `sound_settings`（不在 AssetBuilder 寫死遊戲的路徑）。
 
-### 5.4 `weapon` 的解析與壞引用（**交主會話判**）
+### 5.4 `weapon` 的解析與壞引用（**已定：`ResolveReferencePath`**，主會話 12-16 判）
 
-**推薦：照 AB-core 用 `ConvertInput::Path`，也就是 asset 的 `ResolveReferencePath`，以中間文件的內容路徑為 parent。**
+**照 AB-core 用 `ConvertInput::Path`，也就是 asset 的 `ResolveReferencePath`，以中間文件的內容路徑為 parent。**
 
-主會話這次轉的寫「讀 `weapon` 用 Engine IO 的 `ResolveNativeReference`」；#502 第 18.4 節寫的是「AssetBuilder 照舊用 `ResolveReferencePath` 解析」。兩個函式的差別：
+主會話開卡時轉的寫「讀 `weapon` 用 Engine IO 的 `ResolveNativeReference`」；#502 第 18.4 節寫的是「AssetBuilder 照舊用 `ResolveReferencePath` 解析」。**主會話 12-16 更正**：那是把 #502 修訂 4、5 裡物品編輯器自己讀 `weapon` 的寫法（`tools/item_editor/src/ItemDatabase.cpp:69`）錯轉成 AssetBuilder 的；AssetBuilder 只在內容根裡運作，要拒走出內容根的引用，和 AB-core（`Converter.cpp:39`）、遊戲的 loader（`LoadContext.cpp:19`）一致。兩個函式的差別：
 
 | | `Asset::ResolveReferencePath(parent, ref)` | `IO::FS::ResolveNativeReference(document, ref)` |
 | --- | --- | --- |
@@ -126,7 +126,7 @@ AssetBuilder 讀中間文件，照遊戲的規則逐筆檢查（彈藥要有 `st
 | `..` 超過 | **內容根**就拒 | 檔案系統的根才拒（`PathEscapesRoot`）；「是不是內容」明寫不判 |
 | 誰在用 | 遊戲的 loader（`LoadContext::ReferencePath`）、AB-core 的 `model`、`sound`、`preview_mesh` | 物品編輯器、model_viewer（宿主路徑上的文件） |
 
-AssetBuilder 只在內容根裡運作（總宣告修訂 3：路徑只照 `ContentPath`），要拒的正是「走出內容根」的引用，這只有 `ResolveReferencePath` 判得了。兩者對編輯器寫得出的正常引用（文件與武器檔在同一棵樹）解出同一個檔。所以研究卡第 6.1 節「判斷的歸屬」交給 AssetBuilder 的那部分，用的是 `ResolveReferencePath`。主會話若有別的理由要用 `ResolveNativeReference`，請告訴我。
+AssetBuilder 只在內容根裡運作（總宣告修訂 3：路徑只照 `ContentPath`），要拒的正是「走出內容根」的引用，這只有 `ResolveReferencePath` 判得了。兩者對編輯器寫得出的正常引用（文件與武器檔在同一棵樹）解出同一個檔。所以研究卡第 6.1 節「判斷的歸屬」交給 AssetBuilder 的那部分，用的是 `ResolveReferencePath`。
 
 **壞引用**（#502 修訂 5：編輯器照原文保留絕對路徑、`\`、磁碟代號、超過根的引用）：AssetBuilder 解析不了 → `InvalidReference`，detail 帶紀錄的位置與 id、欄位、原文，例 `items/items.item_db.json: items[0] (nailer_v2).weapon: /Users/me/w.json`。解析得了但檔不在 → 同碼，說「沒有這個檔」。這就是 #502 F-7 補的「引用者壞掉的時機變成 AssetBuilder 匯入後」。
 
@@ -257,13 +257,13 @@ v8-arch-gyo2-asset-builder AB-items（新 PR）
 | S6 | — | 3～4 h（含等 CI 與 Linux） |
 | **計** | | **17.5～23 h**（中間值 20 h） |
 
-- **停止條件**：超過 **30 h**（中間值的 1.5 倍）；單一問題超過 2 小時；要新增 Engine 公開介面；#502 的對應表在實作中要改（`gyo.item_db` 升版）；主會話對第 5.4 節判 `ResolveNativeReference` 而兩者對同一引用解出不同的檔。
+- **停止條件**：超過 **30 h**（中間值的 1.5 倍）；單一問題超過 2 小時；要新增 Engine 公開介面；#502 的對應表在實作中要改（`gyo.item_db` 升版）。
 - **上段**：資料格式（清單的樣板、產生紀錄）、刪 catalog 項目。**模型／ギア**：實作者、設計審查、純淨 Code Review 都是 Opus／high（Fable 慎用，主會話 12-16）；純淨審查與實作者同模型時報告寫明。
 - **PR**：另開一個 PR（`claude/gyo2-ab-items`），總宣告第 0 節 AB-bake 的狀態更新一起放（AB-bake 合併後的殘留）。
 
 ## 9. 交主會話的事
 
-1. 第 5.4 節：讀 `weapon` 用 `ResolveReferencePath`（推薦）還是 `ResolveNativeReference`。
+1. ~~第 5.4 節~~：已定 `ResolveReferencePath`（主會話 12-16，更正開卡時的轉述）。
 2. Q-IT-1 交使用者（資料格式，上段）。
 3. 動工前核准：範圍＝這份子宣告；估 20 h，超過 30 h 停。
 4. AB-adopt 照總宣告排在 AB-items 之後；AB-items 合併後再交它的子宣告。
