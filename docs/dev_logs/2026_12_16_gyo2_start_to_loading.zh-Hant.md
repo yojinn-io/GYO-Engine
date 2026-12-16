@@ -37,3 +37,11 @@ Owner：「任務卡」開始即 loading（GYO2 重建主會話開出，回報�
 - 查證後不成立：純淨 #3「`Starting` 沒有上限」——matches 的 client 有 10 秒逾時（`internal/api/client.go:80`），3 次後一定回 `open`＋`allocation_failed`。
 - 不在本批處理（記為後續）：頁面狀態改成 sum type（純淨 #2）；rooms 沒有關閉時等待背景 goroutine 的機制（純淨 #3 的另一半，rooms 本來就沒有 shutdown）；`GatewayErrorText` 的死分支（純淨 #6，動既有判定）；`started` 但沒有自己的 `connect` 時開房頁沒有出口（設計 N1，正常流程不會發生）；房間狀態改 enum、`Judge` 的回傳值、手寫 dirty check、`RunUntil` 與 `FramesUntil` 合併、`FakeGateway` 預設仍是舊的「start 直接 started」、`kReadsGiveUp` 不能注入（純淨 #8、#9）；非房主對 `starting` 的房間 `start` 拿到 200（純淨 #8，只是讀到現況，無害）。
 - 修正後的驗證（本機，ninja／ctest／突變執行器各 4 並行、一次一條突變）：Go `go test -count=1 -p 2 ./...`（services）全部 ok；Client 224/224（`client-tests-all.txt`）；相關突變 16 條（本批 11 條＋受影響的既有 5 條）全部 killed（`mutations-review-fixes.txt`、`mutations-go-code-lost-rerun.txt`）。`pvp-stl-start-error-code-lost` 第一次是 wrong_failure：整段 `if` 拿掉後 `refused` 變成未使用，Go 編譯失敗；改成只拿掉 `found.startError = refused.Code` 一行後 killed，測試判定不動。
+
+## Linux 完整重跑（`stl-full`）
+
+- plan：`container_run.py plan --head 8a8fb20c9 --base-ref origin/gyo2 --scope changed-files`，base `8158d14d5`；281 條（object_fps_pvp 279、performance_overlay 2）。
+- 開跑前：L1 run 49800232808（`8a8fb20c9`）三平台 success；主機排序由主會話統一（#505 之後），等到沒有別的 seed、合計 12＋4 ≤16 才開。`start --seed-jobs 4 --seed-cpus 4 --seed-memory 8 --segments 2 --segment-cpus 2 --segment-memory 4`：seed 14:39Z～15:24Z，兩段接著跑。
+- `collect`：**VALID；281 條，killed 280、survived 1、wrong_failure 0、stale 0**。
+- 存活 `pvp-room-connect-problem-hidden`（started 但接續先讀不懂時，不清掉玩家自己的字）：本批造成的覆蓋缺口。殺它的測試〈a started room whose connect cannot be read…〉是房主在全員準備後按開始；本批之後這一按先進 loading 頁、在那裡已清掉 `said`，所以被突變的那行在這條測試裡變成等價。那行本身仍到得了：非房主按了開始（「開始できるのは部屋主だけです」），而房主的開始剛好夾在兩次讀之間，下一次讀直接是 started、接續先又讀不懂。既有測試不動，新增〈a member who pressed start, then read the room started with a connect it cannot read…〉（`[pvp-room-member-connect-unreadable]`），突變的 cases／expect 指過去；本機 1/1 killed（`mutations-connect-problem-rerun.txt`）；Client 225/225（`client-tests-all-2.txt`）。
+- 證據：主 checkout `build/evidence/v8-arch-gyo2-start-to-loading/linux-rerun/stl-full/`（`summary.txt`、各段 `out/`）。容器與 volume 已 `clean`。

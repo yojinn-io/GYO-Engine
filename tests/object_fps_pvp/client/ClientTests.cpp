@@ -4428,6 +4428,26 @@ TEST_CASE("client: gateway: a start pressed before the room read everyone ready,
                   "[pvp-room-start-stale-word] " << setup.Binding("status"));
 }
 
+TEST_CASE("client: gateway: a member who pressed start, then read the room started with a connect it cannot read, is told so over its word") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OwnedByAnother();
+    gateway.BadConnect(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("start") == "開始（部屋主のみ）"; }));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "開始できるのは部屋主だけです"; }),
+                    "[pvp-room-member-connect-unreadable] " << setup.Binding("status"));
+    // The owner's start went through between two reads: this member's next read finds the room started.
+    gateway.StartRoom();
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "Gateway の接続先を読めません: not-an-address"; }),
+                  "[pvp-room-member-connect-unreadable] " << setup.Binding("status"));
+    CHECK(Canvas(setup) == "room");
+    CHECK(setup.Screen().screen == PC::Screen::Room);
+}
+
 TEST_CASE("client: gateway: a member who never saw the room starting is told its start found no Match") {
     TempDirectory directory;
     FakeGateway gateway;

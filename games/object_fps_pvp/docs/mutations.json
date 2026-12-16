@@ -2620,7 +2620,7 @@
   },
   {
    "id": "pvp-room-connect-problem-hidden",
-   "what": "a connect that cannot be read does not show while the word on the start is there",
+   "what": "a connect that cannot be read does not show while the player's word on its start is there",
    "guards": [
     "v8-product-pvp-room-ready-lag (the readiness asked; the status line)"
    ],
@@ -2628,8 +2628,8 @@
    "find": "connect.server;\n        room.said.reset();\n",
    "replace": "connect.server;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: gateway: a started room whose connect*",
-   "expect": "pvp-room-connect-unreadable"
+   "cases": "client: gateway: a member who pressed start*",
+   "expect": "pvp-room-member-connect-unreadable"
   },
   {
    "id": "pvp-arena-not-again",
