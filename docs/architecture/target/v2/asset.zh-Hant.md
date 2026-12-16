@@ -397,3 +397,11 @@ gyo_require_content_processor(TYPE <type> FROM <來源 format>)
 
 **開發與發版**：同一個組裝。開發時快取在建置目錄、只重做變了的；CI 的全新建置全部處理一次；測試與設計程式的 stage（`gyo_stage_game_content`）排在產品自己的內容目標之後、共用它的快取；`install` 在建置之後跑，也用同一個快取。打包照部署的 catalog 推必要檔（`package_contract.py`），來源不進包。
 
+**報告與入口**（`v8-arch-gyo2-asset-builder` AB-bake；放這裡或另開建置層的頁由圖書管理員判）：
+
+- **`report.json`**（version 1，組裝寫、讀者如 AssetBuilder 的 `bake` 讀）：產品自己的內容目標把組裝的 `--report` 指到 `<建置目錄>/content/<產品>/report.json`（stage 與 `install` 的組裝不寫報告）。組裝一開始先刪舊的，成功、失敗都寫：`{"version": 1, "product", "succeeded", "entries": [{"path", "ids", "result", "processor", "cached"}], "failure"}`。
+  - `entries` 是部署的檔（catalog 以外）照部署順序；`result` 是 `processed`（跑了處理器）、`cached`（處理過的結果由快取給，處理器沒跑）、`kept`（處理器回 `--keep`，原樣部署）、`copied`（沒有處理器）。前三種帶 `processor` 名與 `cached` 布林（`cached` 一定是 true；`kept` 命中快取時也是 true）；`copied` 的 `processor` 是 null、沒有 `cached`。
+  - 失敗時 `succeeded` 為 false、`entries` 是空的、`failure` 是 `{"path", "ids", "processor", "problem", "log"}`（處理器失敗那一項與它的輸出）；處理前的失敗（catalog 壞了等）`path`、`ids`、`processor` 為 null，`problem` 是訊息。
+  - 處理器本身建不起來等讓 cmake 沒跑到組裝的失敗沒有報告；讀者在跑建置前先刪掉舊報告，就不會把上一次的當成這一次的。
+- **`bake.json`**（version 1，configure 時建置層寫在有內容的產品的同一個目錄）：`{"version": 1, "product", "command": [<cmake>, "--build", <建置目錄>, "--target", "gyo_<產品>--content"], "report": <報告的絕對路徑>}`，多設定的產生器另加 `--config <第一個設定>`。讀者照原樣執行這個命令、到 `report` 讀報告，不必知道 cmake 在哪、內容目標怎麼命名、報告寫在哪（報告的位置原本由兩邊各自寫死，12-14 純淨審查指出後放進契約）。
+
