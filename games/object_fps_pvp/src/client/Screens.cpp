@@ -116,6 +116,7 @@ void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
     bindings.Set("window_mode", std::string(borderless ? "画面: 全画面（枠なし）" : "画面: ウィンドウ"));
     bindings.Set("vsync", std::string(settings.vsync ? "VSync: オン" : "VSync: オフ"));
     bindings.Set("performance_overlay", PerformanceOverlayLabel(settings.performanceOverlay));
+    bindings.Set("mouse_sensitivity", settings.mouseSensitivity);
 }
 
 Ui::UiRoot PageRoot(const MenuDocument& menu, std::string canvas) {
@@ -180,10 +181,11 @@ K::SystemResult MenuActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<Sc
     return {};
 }
 
-// The settings page: pvp.resolution / pvp.window_mode / pvp.vsync / pvp.performance_overlay change what is chosen;
-// pvp.apply puts it in force (the window: window's ResizeWindow, the physical size at its scale, and SetWindowMode;
-// VSync: the Render World's Presentation, CopyPresentation; the performance overlay: FollowPerformanceOverlay) and
-// saves it; pvp.settings_back goes back to the menu page.
+// The settings page: pvp.resolution / pvp.window_mode / pvp.vsync / pvp.performance_overlay / pvp.mouse_sensitivity
+// (its slider's value) change what is chosen; pvp.apply puts it in force (the window: window's ResizeWindow, the
+// physical size at its scale, and SetWindowMode; VSync: the Render World's Presentation, CopyPresentation; the
+// performance overlay: FollowPerformanceOverlay; the sensitivity: ReadControls) and saves it; pvp.settings_back goes
+// back to the menu page.
 K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<SettingsEdit> edit, K::ResMut<ClientSettings> settings,
                                 K::Res<SettingsFile> file, K::Query<K::Write<Ui::UiBindings>> roots, K::MessageWriter<W::ResizeWindow> resize,
                                 K::MessageWriter<W::SetWindowMode> mode, K::Res<WindowFit> fit, K::ResMut<MenuPageRequest> page) {
@@ -204,6 +206,8 @@ K::SystemResult SettingsActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
             edited.vsync = !edited.vsync;
         } else if (id == "pvp.performance_overlay") {
             edited.performanceOverlay = !edited.performanceOverlay;
+        } else if (id == "pvp.mouse_sensitivity") {
+            edited.mouseSensitivity = std::get<double>(action->payload);  // the document's action carries a number
         } else if (id == "pvp.apply") {
             // Sent each time (the same size again is harmless, and the window may not be at it: the OS clamps it); in
             // logical pixels at the window's scale factor.
