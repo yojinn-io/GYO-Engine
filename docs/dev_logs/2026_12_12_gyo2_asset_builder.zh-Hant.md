@@ -291,3 +291,8 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - 改法（主會話同意）：`BakeProbe` 不放 OS 專屬碼，改成照原樣寫出每段文字、不寫換行；測試的輸入與期待值用 `;` 當分隔（例 `"building;assembling;"`），比對仍是完全相等，判定沒有放寬。`RunProbe` 在 `tests/common/os`，保留 `_O_BINARY`。
 - 沒選的：加進允許清單（ratchet 只該縮小）；為測試小程式新增「把標準輸出設成二進位」的 OS 公開介面（太大，也碰到停止條件「第三個新公開介面」）。
 - 本機：全量建置 0 警告、`ctest -L "cpu|shader"` 328/328（含 `os.boundary_guard`；`full-ctest-l1fix.log`）。
+
+### L1 與 Linux 突變（`c6eaf450b`）
+
+- L1 run 49721024119：macos-arm64、windows-x64 第一次就綠；linux-x64 只有 `object_fps_pvp.client.4`（ClientTests.cpp:7672，已登記的 depart-shot 偶發）失敗，只重跑失敗的 job 後綠，CI gate 綠。Windows 的 `Run`（新的反斜線規則、`.bat`／`.cmd` 拒絕）與 `ListDirectory` 在這裡第一次通過。
+- Linux 突變（`container_run.py`，D184 changed-files，`046638f16..c6eaf450b`，106 條）：seed 4 CPU／8 GiB、`--seed-jobs 4`，2 段各 2 CPU／4 GiB（主會話排的時段；當時主機另有 kernel-follow-target 2 段共 4 CPU，合計 ≤16）。VALID：69 條全部 killed、0 存活，37 條只在 Windows／macOS（在 Linux 照規則跳過；`os-run-*` 的兩條 Windows 引號由 L1 的參數測試確認）。結束後 `clean`。證據：主 checkout `build/evidence/ab-bake/summary.txt`。
