@@ -617,8 +617,8 @@
     "asset-declaration 判定 (5)"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "        if (auto mismatch = TypeMismatch(id, entries_[index], typeName)) return Refused(id, std::move(*mismatch));",
-   "replace": "        if (auto mismatch = TypeMismatch(id, entries_[index], typeName)) {\n            WriteGuard guard(lock_);\n            return std::make_shared<const HandleBody>(id, CatalogKey(index), entries_[index].life, drops_);\n        }",
+   "find": "        if (auto mismatch = TypeMismatchFailure(id, entries_[index], typeName)) return Refused(id, std::move(*mismatch));",
+   "replace": "        if (auto mismatch = TypeMismatchFailure(id, entries_[index], typeName)) {\n            WriteGuard guard(lock_);\n            return std::make_shared<const HandleBody>(id, HandleCore{CatalogKey(index), entries_[index].life, drops_});\n        }",
    "target": "gyo_asset_tests",
    "cases": "store: a request-level Handle holds no core*",
    "expect": "dropping\\ a\\ request\\-level\\ Handle\\ removed\\ the\\ asset\\ another\\ holds"
@@ -1016,7 +1016,7 @@
     "asset AS-13"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "            } else if (entries_[found->second].catalog.type != declared.typeName) {",
+   "find": "            } else if (entries_[index].catalog.type != declared.typeName) {",
    "replace": "            } else if (false) {",
    "target": "gyo_asset_tests",
    "cases": "depend: edge-level UnknownId and TypeMismatch*",
@@ -1112,7 +1112,7 @@
     "asset AS-6"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": " || body->drops != drops_",
+   "find": " || core->drops != drops_",
    "replace": "",
    "target": "gyo_asset_tests",
    "cases": "store: a Handle of another store reads as null*",
@@ -1189,14 +1189,14 @@
   },
   {
    "id": "as-store-add-not-loaded",
-   "what": "an added value is put in Queued, not Loaded: a Handle reads nothing",
+   "what": "an added value is stored without being published: it is not Loaded and a Handle reads nothing",
    "guards": [
     "tools-port-declaration 7.8.5 Q-T4-2 A",
     "asset-declaration 5.5"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "        info->revision = 1;\n        info->state = AssetState::Loaded;",
-   "replace": "        info->revision = 1;\n        info->state = AssetState::Queued;",
+   "find": "        Publish(*info, std::move(value), type, std::nullopt, garbage);\n        auto body =",
+   "replace": "        info->value = std::move(value);\n        auto body =",
    "target": "gyo_asset_tests",
    "cases": "store: an added value is Loaded at once*",
    "expect": "an\\ added\\ value\\ was\\ not\\ Loaded\\ at\\ once"
@@ -1217,22 +1217,8 @@
    "expect": "an\\ added\\ value's\\ id\\ is\\ one\\ a\\ catalog\\ may\\ hold"
   },
   {
-   "id": "as-store-add-id-kept",
-   "what": "a request of an added value's id does not compare the life the id was given in: the id of a removed value stays known and names the value its slot is given to next",
-   "guards": [
-    "tools-port-declaration 7.8.5 Q-T4-2 A",
-    "asset-declaration 5.5"
-   ],
-   "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "        return entry.info != nullptr && entry.info->life == named.life ? &entry : nullptr;",
-   "replace": "        return entry.info != nullptr ? &entry : nullptr;",
-   "target": "gyo_asset_tests",
-   "cases": "store: the store gives an added value's id once*",
-   "expect": "\\[as\\-store\\-add\\-id\\-kept\\]"
-  },
-  {
    "id": "as-store-add-shutdown-kept",
-   "what": "shutdown leaves the added values alive, so their ids stay known",
+   "what": "shutdown leaves the added values alive: a Handle from before still reads its value",
    "guards": [
     "tools-port-declaration 7.8.5 Q-T4-2 A",
     "asset-declaration 5.8"
@@ -1242,21 +1228,77 @@
    "replace": "                if (!entry.info || table == EntryTable::Added) return;\n                garbage.infos.push_back(std::move(entry.info));",
    "target": "gyo_asset_tests",
    "cases": "store: after shutdown an added value*",
-   "expect": "an\\ added\\ value's\\ id\\ was\\ requested\\ after\\ shutdown"
+   "expect": "CHECK\\(\\ store\\.Read\\(before\\)\\ ==\\ nullptr\\ \\)\\ is\\ NOT\\ correct!"
   },
   {
-   "id": "as-store-add-id-life",
-   "what": "an added value's id is written without its life: the slot given again gives the removed value's id again",
+   "id": "as-store-add-replace-new",
+   "what": "an Add of a key alive under the same type makes another item instead of replacing the value: the key's Handles keep reading the old value",
    "guards": [
     "tools-port-declaration 7.8.5 Q-T4-2 A",
-    "asset AS-6"
+    "asset AS-10"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "AddedAssetIdText(AddedAssetIdNumbers{slot, entry.life})",
-   "replace": "AddedAssetIdText(AddedAssetIdNumbers{slot, 1})",
+   "find": "        if (const auto alive = addedIndexById_.find(id); alive != addedIndexById_.end()) {\n            Entry& entry = added_[alive->second];",
+   "replace": "        if (const auto alive = addedIndexById_.find(id); false) {\n            Entry& entry = added_[alive->second];",
    "target": "gyo_asset_tests",
-   "cases": "store: the store gives an added value's id once*",
-   "expect": "\\[as\\-store\\-add\\-id\\-life\\]"
+   "cases": "store: an Add of a key alive under the same type*",
+   "expect": "\\[as\\-store\\-add\\-replace\\-new\\]"
+  },
+  {
+   "id": "as-store-add-key-type-unchecked",
+   "what": "an Add does not compare the type name of the value alive under its key: a value of another type replaces it",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset-declaration 5.5"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            return TypeMismatchFailure(id, added_[alive->second], typeName);",
+   "replace": "            return std::nullopt;",
+   "target": "gyo_asset_tests",
+   "cases": "store: an Add of a key alive under another type name*",
+   "expect": "\\[as\\-store\\-add\\-key\\-type\\-unchecked\\]"
+  },
+  {
+   "id": "as-store-add-type-name-unchecked",
+   "what": "an Add does not check who declared the type name: a value of another C++ type is added under it",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset-declaration 5.3 (B) 4"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            owner != typeNameOwners_.end() && owner->second != type) {",
+   "replace": "            owner != typeNameOwners_.end() && false) {",
+   "target": "gyo_asset_tests",
+   "cases": "store: a type name belongs to one C++ type*",
+   "expect": "\\[as\\-store\\-add\\-type\\-name\\-unchecked\\]"
+  },
+  {
+   "id": "as-store-add-type-name-undeclared",
+   "what": "an Add does not declare its type name for its C++ type: a loader of another C++ type registers under it",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset-declaration 5.3 (B) 4"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        typeNameOwners_.emplace(std::string(typeName), type);\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "store: a type name belongs to one C++ type*",
+   "expect": "\\[as\\-store\\-add\\-type\\-name\\-undeclared\\]"
+  },
+  {
+   "id": "as-store-edge-added-id",
+   "what": "a reference to an added value's id is looked up as a catalog entry's",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset-declaration 5.17"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            } else if (resolved.kind != IdKind::Catalog) {",
+   "replace": "            } else if (resolved.kind == IdKind::Unknown) {",
+   "target": "gyo_asset_tests",
+   "cases": "store: a reference to an added value's id*",
+   "expect": "\\[as\\-store\\-edge\\-added\\-id\\]"
   },
   {
    "id": "as-store-add-closed-accepted",
@@ -1266,8 +1308,8 @@
     "asset-declaration 5.8"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "        if (closed_) {\n            // The value goes when this returns, after the lock is released.",
-   "replace": "        if (false) {\n            // The value goes when this returns, after the lock is released.",
+   "find": "        if (closed_) {\n            return AssetLoadFailure::Make(AssetLoadFailureCode::StoreClosed",
+   "replace": "        if (false) {\n            return AssetLoadFailure::Make(AssetLoadFailureCode::StoreClosed",
    "target": "gyo_asset_tests",
    "cases": "store: an Add after shutdown*",
    "expect": "\\[as\\-store\\-add\\-closed\\-accepted\\]"
@@ -1284,7 +1326,7 @@
    "replace": "        if (drop.entry.table == EntryTable::Catalog) {",
    "target": "gyo_asset_tests",
    "cases": "store: a request of an added value's id*",
-   "expect": "CHECK\\(\\ counts\\.addRemovals\\ ==\\ 1\\ \\)\\ is\\ NOT\\ correct!"
+   "expect": "\\[as\\-store\\-add\\-removal\\-table\\]"
   },
   {
    "id": "as-store-catalog-added-form",

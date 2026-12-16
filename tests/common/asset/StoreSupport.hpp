@@ -619,10 +619,11 @@ inline void CheckEquations(const Asset::AssetStoreCounts& c) {
     CHECK(c.jobsQueued == c.jobsLoaded + c.jobsFailed + c.jobsCancelled + c.jobsDiscarded + c.jobsWaiting +
                               c.jobsInFlight);
     CHECK(c.dropsTaken == c.dropsStale + c.dropsSkipped + c.removals);
-    // Added values (AssetStore::Add): each one taken is removed, let go by Shutdown or alive; their removals are part
-    // of the removals.
-    CHECK(c.adds == c.addRemovals + c.addsDiscarded + c.addsAlive);
-    CHECK(c.addRemovals <= c.removals);
+    // Added values (AssetStore::Add): each call is a new value, a replacement or a refusal; each new value is
+    // removed, let go by Shutdown or alive; their removals are part of the removals.
+    CHECK(c.adds == c.addsNew + c.addsReplaced + c.addsRefused);
+    CHECK(c.addsNew == c.addsRemoved + c.addsDiscarded + c.addsAlive);
+    CHECK(c.addsRemoved <= c.removals);
     // Reloads (render-pipeline declaration 20, AS-8 as AS-15 extends it).
     CHECK(c.reloads == c.reloadsQueued + c.reloadsIgnored);
     CHECK(c.reloadsReplaced <= c.jobsLoaded);

@@ -134,12 +134,15 @@ struct AssetStoreCounts final {
     std::uint64_t dropsStale = 0;
     std::uint64_t dropsSkipped = 0;
     std::uint64_t removals = 0;
-    // Added values (AssetStore::Add): adds == addRemovals + addsDiscarded + addsAlive. adds counts the values the
-    // store took (not an Add refused with StoreClosed); addRemovals is the part of removals that were added values;
-    // addsDiscarded the added values Shutdown let go; addsAlive the ones alive now. A request of an added value's id
-    // counts as a request (a hit, a revival or a failure), never a new life.
+    // Added values (AssetStore::Add): adds == addsNew + addsReplaced + addsRefused (the calls: a new value, a value
+    // that replaced the one alive under its key, a refusal); addsNew == addsRemoved + addsDiscarded + addsAlive (each
+    // new value is removed by maintenance, let go by Shutdown, or alive now). addsRemoved is part of removals. A
+    // request of an added value's id counts as a request (a hit, a revival or a failure), never a new life.
     std::uint64_t adds = 0;
-    std::uint64_t addRemovals = 0;
+    std::uint64_t addsNew = 0;
+    std::uint64_t addsReplaced = 0;
+    std::uint64_t addsRefused = 0;
+    std::uint64_t addsRemoved = 0;
     std::uint64_t addsDiscarded = 0;
     std::uint64_t addsAlive = 0;
 };
@@ -235,7 +238,7 @@ private:
                                                          std::span<const std::string_view> formats);
 [[nodiscard]] std::shared_ptr<const HandleBody> Request(StoreState& state, const AssetId& id,
                                                         std::string_view typeName);
-[[nodiscard]] std::shared_ptr<const HandleBody> Add(StoreState& state, std::string_view typeName,
+[[nodiscard]] std::shared_ptr<const HandleBody> Add(StoreState& state, std::string_view key, std::string_view typeName,
                                                     std::shared_ptr<const void> value, std::type_index type);
 [[nodiscard]] std::shared_ptr<const void> Read(const StoreState& state, const HandleBody* body,
                                                std::type_index type);
@@ -354,19 +357,26 @@ public:
     [[nodiscard]] Handle<T> Request(const AssetRef<T>& reference) {
         return Request<T>(reference.Id());
     }
-    // A value the caller made (Bevy's Assets::add, crates/bevy_asset/src/assets.rs:401): Loaded at once, no file, no
-    // job, no loader. Its id is one the store gives, in the form of IsAddedAssetId (never one a catalog may hold), and
-    // only for this store in this process (Bevy's AssetId::Index): not a persistent key (AS-6 is about catalog ids).
-    // It is alive while a Handle holds it; once maintenance removes it, a request of its id is UnknownId (there is no
-    // file to read it again; the slot it had is given again with another life, so another id). A request of the id
-    // while it is alive holds the same value (a hit, or a revival after the last Handle went and before
-    // maintenance). Reload, ChangedSinceRead and the content watch never touch it. Shutdown lets every added value
-    // go; an Add after it is refused: the Handle has no id, holds nothing and carries StoreClosed (RequestFailure).
+    // A value the caller made, put in under the caller's key (Bevy's Assets::insert with an AssetId::Uuid,
+    // crates/bevy_asset/src/assets.rs:325-333, id.rs:40): Loaded at once, no file, no job, no loader. Its id is
+    // AddedAssetId(key) ('+' and the key; never one a catalog may hold): the same key gives the same id whatever the
+    // order and timing of Adds, in any store, so a World's Summary does not depend on them. It names a value only in
+    // this store, in this process: not a persistent key (AS-6 is about catalog ids). key is not empty.
+    // An Add of a key alive under T replaces its value: one more revision, every Handle of it reads the new value, and
+    // the Handle returned holds the same item. Refused, with nothing added, when the key is alive under another type
+    // name (TypeMismatch), when T's type name is another C++ type's (a loader's or an earlier Add's: TypeNameTaken;
+    // an Add declares the type name for T as a loader does) or after Shutdown (StoreClosed); the Handle holds nothing
+    // and carries the failure (RequestFailure).
+    // Its life is a requested asset's (unlike Bevy, whose Uuid assets stay until removed): alive while a Handle holds
+    // it; once maintenance removes it, a request of its id is UnknownId (no file to read it again) and an Add of the
+    // key is a new value. A request of the id while it is alive holds the same item (a hit, or a revival after the
+    // last Handle went and before maintenance). Reload, ChangedSinceRead, the content watch and a loader's references
+    // never reach it.
     template <class T>
         requires HasAssetTypeName<T>
-    [[nodiscard]] Handle<T> Add(T value) {
-        return Handle<T>(Detail::Add(*state_, AssetTypeName<T>::value, std::make_shared<const T>(std::move(value)),
-                                     std::type_index(typeid(T))));
+    [[nodiscard]] Handle<T> Add(const std::string_view key, T value) {
+        return Handle<T>(Detail::Add(*state_, key, AssetTypeName<T>::value,
+                                     std::make_shared<const T>(std::move(value)), std::type_index(typeid(T))));
     }
 
     // Maintenance (5.5, 5.6): takes the queue of drops until it is empty

@@ -5,6 +5,7 @@
 #include "engine/asset/AssetStore.hpp"
 #include "engine/asset/AssetTypeName.hpp"
 #include "engine/asset/Handle.hpp"
+#include <string_view>
 #include <utility>
 
 // The request entry of a World (declaration docs/architecture/target/v2/asset-declaration.zh-Hant.md, 5.4, 5.5;
@@ -40,12 +41,13 @@ public:
     [[nodiscard]] Asset::Handle<T> Load(const Asset::AssetRef<T>& reference) const {
         return store_->template Request<T>(reference.Id());
     }
-    // A value the author made (Bevy's ResMut<Assets<T>>::add in a System): Loaded at once under an id the store gives
-    // (Asset::AssetStore::Add), seen in the AssetView from the next apply point as a requested asset is.
+    // A value the author made, under the author's key (Bevy's ResMut<Assets<T>>::insert in a System): Loaded at once
+    // under Asset::AddedAssetId(key), replacing the value alive under that key (Asset::AssetStore::Add), seen in the
+    // AssetView from the next apply point as a requested asset is.
     template <class T>
         requires Asset::HasAssetTypeName<T>
-    [[nodiscard]] Asset::Handle<T> Add(T value) const {
-        return store_->template Add<T>(std::move(value));
+    [[nodiscard]] Asset::Handle<T> Add(const std::string_view key, T value) const {
+        return store_->template Add<T>(key, std::move(value));
     }
 
 private:

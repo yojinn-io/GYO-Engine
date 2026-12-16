@@ -127,7 +127,7 @@ public:
     template <class U>
     [[nodiscard]] std::uint64_t Life(const Asset::AssetRef<U>& reference) const {
         const Asset::AssetRecord* record = snapshot_.Find(reference.Id());
-        return record != nullptr ? record->life : 0;
+        return record != nullptr ? record->life : Asset::Detail::kNoLife;
     }
     // Which value of the item's life this view holds (render-pipeline declaration 20, AS-10 (b)): 1 for the first,
     // one more per reload that replaced it; 0 when the view has no record of the Handle's item. (life, revision)

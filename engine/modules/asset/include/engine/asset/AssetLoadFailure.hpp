@@ -45,7 +45,7 @@ enum class AssetLoadFailureCode : std::uint8_t {
     // the id is in no catalog.
     UnknownId = 1,
     // Request level and edge level: the requested type's name is not the
-    // entry's "type".
+    // entry's "type". Add level: the key is alive under another type name.
     TypeMismatch,
     // Id level: no loader for the entry's (type, format) and none preregistered.
     NoLoader,
@@ -72,6 +72,11 @@ enum class AssetLoadFailureCode : std::uint8_t {
     // Add level (the Handle carries it, nothing is added): the store has shut
     // down.
     StoreClosed,
+    // Add level: another C++ type declared the value's type name (by a loader
+    // or an earlier Add; AssetLoaderRegistry::Register refuses the same with
+    // LoaderRegistrationFailureCode::TypeNameTaken). An Add of a key alive
+    // under another type name is TypeMismatch.
+    TypeNameTaken,
 };
 
 [[nodiscard]] constexpr const char* ToString(const AssetLoadFailureCode code) noexcept {
@@ -91,6 +96,7 @@ enum class AssetLoadFailureCode : std::uint8_t {
     case AssetLoadFailureCode::AmbiguousReference: return "AmbiguousReference";
     case AssetLoadFailureCode::CyclicReference: return "CyclicReference";
     case AssetLoadFailureCode::StoreClosed: return "StoreClosed";
+    case AssetLoadFailureCode::TypeNameTaken: return "TypeNameTaken";
     }
     return "Unknown";
 }

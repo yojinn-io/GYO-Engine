@@ -6,6 +6,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <variant>
 
 #include "engine/asset/AssetId.hpp"
 #include "engine/asset/AssetLoadFailure.hpp"
@@ -20,8 +21,9 @@
 // maintenance makes a new one: a revival).
 //
 // A request refused at the request level (UnknownId, TypeMismatch), or an Add
-// the store refused (StoreClosed), gives a Handle with that failure and no core:
-// dropping it pushes nothing and it holds nothing.
+// the store refused (StoreClosed, TypeMismatch, TypeNameTaken), gives a Handle
+// with that failure and no core: dropping it pushes nothing and it holds
+// nothing.
 //
 // Two Handles are equal when their ids are. A Handle that outlives its store
 // stays safe: the push goes nowhere.
@@ -37,37 +39,47 @@ namespace Detail {
 
 class DropQueue;
 
+// No life: lives start at 1. What HandleAccess::Life gives for a Handle without a core.
+inline constexpr std::uint64_t kNoLife = 0;
+
 // The store's two tables of entries: the catalog's (one entry per catalog id, for the store's whole life) and the
-// added values' (AssetStore::Add; a slot is given again once its value is removed).
+// added values' (AssetStore::Add; a place is used again once its value is removed).
 enum class EntryTable : std::uint8_t { Catalog, Added };
 
-// Where the store keeps an entry: its table and its slot there.
+// Where the store keeps an entry: its table and its index there.
 struct EntryKey final {
     EntryTable table = EntryTable::Catalog;
-    std::size_t slot = 0;
+    std::size_t index = 0;
 
     [[nodiscard]] friend bool operator==(const EntryKey&, const EntryKey&) = default;
 };
 
-// The shared body of a Handle: the strong core, or a refusal (a request-level failure, an Add the store refused).
+// A strong core: the entry, the life it holds and the store's queue of drops its last copy pushes to.
+struct HandleCore final {
+    EntryKey entry;
+    std::uint64_t life = kNoLife;
+    std::shared_ptr<DropQueue> drops;
+};
+
+// The shared body of a Handle: a strong core, or a refusal (a request-level failure, an Add the store refused).
 class HandleBody final {
 public:
-    // A strong core of the entry's life.
-    HandleBody(AssetId id, EntryKey entry, std::uint64_t life, std::shared_ptr<DropQueue> drops);
+    HandleBody(AssetId id, HandleCore core);
     // A refusal: no core, so it holds nothing and pushes nothing.
     HandleBody(AssetId id, AssetLoadFailure failure);
     ~HandleBody();
     HandleBody(const HandleBody&) = delete;
     HandleBody& operator=(const HandleBody&) = delete;
 
-    AssetId id;
-    // The entry the core holds; none when there is no core.
-    std::optional<EntryKey> entry;
-    // The life this core holds; 0 when there is no core.
-    std::uint64_t life;
-    // Null when there is no core.
-    std::shared_ptr<DropQueue> drops;
-    std::optional<AssetLoadFailure> failure;
+    [[nodiscard]] const AssetId& Id() const noexcept { return id_; }
+    // Null for a refusal.
+    [[nodiscard]] const HandleCore* Core() const noexcept { return std::get_if<HandleCore>(&held_); }
+    // Null for a core.
+    [[nodiscard]] const AssetLoadFailure* Failure() const noexcept { return std::get_if<AssetLoadFailure>(&held_); }
+
+private:
+    AssetId id_;
+    std::variant<HandleCore, AssetLoadFailure> held_;
 };
 
 // The store's and world_asset's access to a Handle's body and life (not for
@@ -83,11 +95,11 @@ public:
     // Names nothing.
     Handle() = default;
 
-    [[nodiscard]] const AssetId& Id() const noexcept { return body_ ? body_->id : EmptyId(); }
+    [[nodiscard]] const AssetId& Id() const noexcept { return body_ ? body_->Id() : EmptyId(); }
 
-    // The failure of a refusal (UnknownId, TypeMismatch; StoreClosed for an Add), or null.
+    // The failure of a refusal (UnknownId, TypeMismatch; for an Add also StoreClosed, TypeNameTaken), or null.
     [[nodiscard]] const AssetLoadFailure* RequestFailure() const noexcept {
-        return body_ && body_->failure ? &*body_->failure : nullptr;
+        return body_ ? body_->Failure() : nullptr;
     }
 
     [[nodiscard]] friend bool operator==(const Handle& left, const Handle& right) noexcept {
@@ -101,8 +113,11 @@ private:
 
     // The body (the strong core or the request-level failure), through Detail::HandleAccess only.
     [[nodiscard]] const std::shared_ptr<const Detail::HandleBody>& Body() const noexcept { return body_; }
-    // The life of the asset this Handle holds; 0 without a core. Through Detail::HandleAccess only.
-    [[nodiscard]] std::uint64_t Life() const noexcept { return body_ ? body_->life : 0; }
+    // The life of the asset this Handle holds; Detail::kNoLife without a core. Through Detail::HandleAccess only.
+    [[nodiscard]] std::uint64_t Life() const noexcept {
+        const Detail::HandleCore* core = body_ ? body_->Core() : nullptr;
+        return core != nullptr ? core->life : Detail::kNoLife;
+    }
 
     static const AssetId& EmptyId() noexcept {
         static const AssetId empty;

@@ -57,19 +57,15 @@ private:
     bool closed_ = false;
 };
 
-HandleBody::HandleBody(AssetId id, const EntryKey entry, const std::uint64_t life, std::shared_ptr<DropQueue> drops)
-    : id(std::move(id)), entry(entry), life(life), drops(std::move(drops)) {}
+HandleBody::HandleBody(AssetId id, HandleCore core) : id_(std::move(id)), held_(std::move(core)) {}
 
-HandleBody::HandleBody(AssetId id, AssetLoadFailure failure)
-    : id(std::move(id)), life(0), failure(std::move(failure)) {}
+HandleBody::HandleBody(AssetId id, AssetLoadFailure failure) : id_(std::move(id)), held_(std::move(failure)) {}
 
 HandleBody::~HandleBody() {
-    if (drops) drops->Push(*entry, life);
+    if (const HandleCore* core = Core(); core != nullptr && core->drops) core->drops->Push(core->entry, core->life);
 }
 
 namespace {
-
-constexpr std::uint64_t kNoLife = 0;
 
 // An edge's target when it has none. Edges, jobs and the loader paths name catalog entries only, by their index in
 // the catalog's table (an added value has no file, no settings and no references).
@@ -79,11 +75,14 @@ constexpr std::size_t kNoEntry = static_cast<std::size_t>(-1);
     return EntryKey{EntryTable::Catalog, index};
 }
 
-// The entry an id names (StoreState::Name).
-struct Named {
-    EntryKey key;
-    // An added value's life (the one its id was given in); kNoLife for a catalog entry.
-    std::uint64_t life = kNoLife;
+// What an id is (StoreState::ResolveId): a catalog entry's, an added value's (IsAddedAssetId; whether one is alive
+// under it is read under the lock), or neither.
+enum class IdKind : std::uint8_t { Catalog, Added, Unknown };
+
+struct ResolvedId {
+    IdKind kind = IdKind::Unknown;
+    // The catalog entry's index (IdKind::Catalog only).
+    std::size_t catalogIndex = 0;
 };
 
 // The store's reader-writer lock. It records the thread that holds it
@@ -364,11 +363,14 @@ public:
     // ---- Requests (5.5) ----
 
     std::shared_ptr<const HandleBody> Request(const AssetId& id, const std::string_view typeName) {
-        const std::optional<Named> named = Name(id);
-        if (!named) return Refused(id, UnknownId(id));
-        if (named->key.table == EntryTable::Added) return RequestAdded(id, *named, typeName);
-        const std::size_t index = named->key.slot;
-        if (auto mismatch = TypeMismatch(id, entries_[index], typeName)) return Refused(id, std::move(*mismatch));
+        const ResolvedId resolved = ResolveId(id);
+        switch (resolved.kind) {
+        case IdKind::Unknown: return Refused(id, UnknownIdFailure(id));
+        case IdKind::Added: return RequestAdded(id, typeName);
+        case IdKind::Catalog: break;
+        }
+        const std::size_t index = resolved.catalogIndex;
+        if (auto mismatch = TypeMismatchFailure(id, entries_[index], typeName)) return Refused(id, std::move(*mismatch));
         std::vector<Job> jobs;
         std::shared_ptr<const HandleBody> body;
         {
@@ -383,45 +385,52 @@ public:
         return body;
     }
 
-    // ---- Added values (Bevy's Assets::add, assets.rs:401) ----
+    // ---- Added values (Bevy's Assets::insert with an AssetId::Uuid, assets.rs:325-333, id.rs:40) ----
 
-    // A value put in by the caller: Loaded at once (no job, no file), under an id the store gives from the value's
-    // slot and its life there (IsAddedAssetId; never given twice by this store); alive while a Handle holds it,
-    // removed by maintenance after the last one goes, as a requested asset is. After shutdown nothing is added: the
-    // Handle carries StoreClosed.
-    std::shared_ptr<const HandleBody> Add(const std::string_view typeName, std::shared_ptr<const void> value,
-                                          const std::type_index type) {
+    // A value put in by the caller under its key: Loaded at once (no job, no file), under AddedAssetId(key). A key
+    // alive under the same type gets the new value (one more revision; its Handles read it); alive under another type
+    // name, the Add is refused (TypeMismatch). The type name belongs to one C++ type, as for loaders (TypeNameTaken).
+    // Alive while a Handle holds it, removed by maintenance after the last one goes, as a requested asset is (unlike
+    // Bevy, which keeps a Uuid asset until it is removed). After shutdown nothing is added (StoreClosed).
+    std::shared_ptr<const HandleBody> Add(const std::string_view key, const std::string_view typeName,
+                                          std::shared_ptr<const void> value, const std::type_index type) {
+        AssetId id = AddedAssetId(key);
+        Garbage garbage; // the value replaced goes after the lock is released
         WriteGuard guard(lock_);
-        if (closed_) {
-            // The value goes when this returns, after the lock is released.
-            return std::make_shared<const HandleBody>(
-                AssetId(), AssetLoadFailure::Make(AssetLoadFailureCode::StoreClosed,
-                                                  "the store has shut down; nothing is added", std::string(typeName)));
-        }
         ++counts_.adds;
-        std::size_t slot = 0;
+        if (auto refusal = AddRefusal(id, typeName, type)) {
+            ++counts_.addsRefused;
+            return std::make_shared<const HandleBody>(std::move(id), std::move(*refusal));
+        }
+        typeNameOwners_.emplace(std::string(typeName), type);
+        if (const auto alive = addedIndexById_.find(id); alive != addedIndexById_.end()) {
+            Entry& entry = added_[alive->second];
+            Publish(*entry.info, std::move(value), type, std::nullopt, garbage);
+            ++counts_.addsReplaced;
+            ++version_;
+            return Hold(EntryKey{EntryTable::Added, alive->second}, entry, *entry.info).first;
+        }
+        std::size_t index = 0;
         if (freeAdded_.empty()) {
-            slot = added_.size();
+            index = added_.size();
             added_.emplace_back();
         } else {
-            slot = freeAdded_.back();
+            index = freeAdded_.back();
             freeAdded_.pop_back();
         }
-        const EntryKey key{EntryTable::Added, slot};
-        Entry& entry = added_[slot];
+        Entry& entry = added_[index];
         entry.catalog = CatalogEntry{};
-        entry.catalog.id = AssetId(AddedAssetIdText(AddedAssetIdNumbers{slot, entry.life}));
+        entry.catalog.id = id;
         entry.catalog.type = std::string(typeName);
         entry.slot = Slot{entry.catalog.type, std::string()};
-        auto body = std::make_shared<const HandleBody>(entry.catalog.id, key, entry.life, drops_);
         auto info = std::make_unique<Info>();
         info->life = entry.life;
-        info->revision = 1;
-        info->state = AssetState::Loaded;
-        info->value = std::move(value);
-        info->valueType = type;
+        Publish(*info, std::move(value), type, std::nullopt, garbage);
+        auto body = std::make_shared<const HandleBody>(std::move(id), HandleCore{{EntryTable::Added, index}, entry.life, drops_});
         info->core = body;
         entry.info = std::move(info);
+        addedIndexById_.emplace(entry.catalog.id, index);
+        ++counts_.addsNew;
         ++version_;
         return body;
     }
@@ -503,13 +512,14 @@ public:
         {
             WriteGuard guard(lock_);
             ++counts_.reloads;
-            const auto found = byId_.find(id);
-            Info* info = found == byId_.end() ? nullptr : entries_[found->second].info.get();
+            // Only a catalog entry has a file to read again: an added value's id, like an unknown one, is ignored.
+            const ResolvedId resolved = ResolveId(id);
+            Info* info = resolved.kind == IdKind::Catalog ? entries_[resolved.catalogIndex].info.get() : nullptr;
             if (closed_ || info == nullptr) {
                 ++counts_.reloadsIgnored;
                 return;
             }
-            const std::size_t index = found->second;
+            const std::size_t index = resolved.catalogIndex;
             Entry& entry = entries_[index];
             switch (info->state) {
             case AssetState::Loaded:
@@ -642,11 +652,12 @@ public:
     // ---- Reads ----
 
     std::shared_ptr<const void> Read(const HandleBody* body, const std::type_index type) const {
-        // No core, or the core of another store (its index means nothing here).
-        if (body == nullptr || !body->drops || body->drops != drops_) return nullptr;
+        // No core, or the core of another store (its entry means nothing here).
+        const HandleCore* core = body != nullptr ? body->Core() : nullptr;
+        if (core == nullptr || core->drops != drops_) return nullptr;
         ReadGuard guard(lock_);
-        const Info* info = At(*body->entry).info.get();
-        if (info == nullptr || info->life != body->life || info->state != AssetState::Loaded) return nullptr;
+        const Info* info = At(core->entry).info.get();
+        if (info == nullptr || info->life != core->life || info->state != AssetState::Loaded) return nullptr;
         if (!info->valueType || *info->valueType != type) return nullptr;
         return info->value;
     }
@@ -687,10 +698,9 @@ public:
     }
 
     AssetProbe Probe(const AssetId& id) const {
-        const std::optional<Named> named = Name(id);
-        if (!named) return AssetProbe{};
+        const ResolvedId resolved = ResolveId(id);
         ReadGuard guard(lock_);
-        const Entry* entry = Find(*named);
+        const Entry* entry = FindLocked(id, resolved);
         return entry != nullptr ? ProbeOf(*entry) : AssetProbe{};
     }
 
@@ -725,6 +735,7 @@ public:
                 ++entry.life;
                 if (table == EntryTable::Added) ++counts_.addsDiscarded;
             });
+            addedIndexById_.clear();
             ++version_;
         }
         {
@@ -795,7 +806,7 @@ private:
         if (!entry.info) {
             auto created = std::make_unique<Info>();
             created->life = entry.life;
-            auto body = std::make_shared<const HandleBody>(entry.catalog.id, CatalogKey(index), entry.life, drops_);
+            auto body = std::make_shared<const HandleBody>(entry.catalog.id, HandleCore{CatalogKey(index), entry.life, drops_});
             created->core = body;
             Info& info = *created;
             entry.info = std::move(created);
@@ -820,7 +831,7 @@ private:
     // upgraded; otherwise a new core, and the drop of the one that went is skipped (a revival, true).
     std::pair<std::shared_ptr<const HandleBody>, bool> Hold(const EntryKey key, const Entry& entry, Info& info) {
         if (auto body = info.core.lock()) return {std::move(body), false};
-        auto body = std::make_shared<const HandleBody>(entry.catalog.id, key, info.life, drops_);
+        auto body = std::make_shared<const HandleBody>(entry.catalog.id, HandleCore{key, info.life, drops_});
         info.core = body;
         ++info.dropsToSkip;
         return {std::move(body), true};
@@ -829,12 +840,13 @@ private:
     // A request of an added value's id: held while the value is alive (a hit, or a revival after the last Handle went
     // and before maintenance); never a new life (there is no file to read it again), so once removed its id names
     // nothing.
-    std::shared_ptr<const HandleBody> RequestAdded(const AssetId& id, const Named& named, const std::string_view typeName) {
+    std::shared_ptr<const HandleBody> RequestAdded(const AssetId& id, const std::string_view typeName) {
         WriteGuard guard(lock_);
-        Entry* entry = Find(named);
-        if (entry == nullptr) return Refused(id, UnknownId(id));
-        if (auto mismatch = TypeMismatch(id, *entry, typeName)) return Refused(id, std::move(*mismatch));
-        const auto [core, revived] = Hold(named.key, *entry, *entry->info);
+        const auto alive = addedIndexById_.find(id);
+        if (alive == addedIndexById_.end()) return Refused(id, UnknownIdFailure(id));
+        Entry& entry = added_[alive->second];
+        if (auto mismatch = TypeMismatchFailure(id, entry, typeName)) return Refused(id, std::move(*mismatch));
+        const auto [core, revived] = Hold(EntryKey{EntryTable::Added, alive->second}, entry, *entry.info);
         CountRequest(revived ? Branch::Revive : Branch::Hit);
         return core;
     }
@@ -891,19 +903,19 @@ private:
         ++counts_.removals;
         ++version_;
         if (drop.entry.table == EntryTable::Added) {
-            // The slot is given again with the life it has now, so the removed value's id names nothing (and an
-            // older drop of the slot is stale).
-            freeAdded_.push_back(drop.entry.slot);
-            ++counts_.addRemovals;
+            // Its id names nothing now (an Add of its key is a new value); its place is used again with the life it
+            // has now, so an older drop of the place is stale.
+            addedIndexById_.erase(entry.catalog.id);
+            freeAdded_.push_back(drop.entry.index);
+            ++counts_.addsRemoved;
         }
     }
 
-    [[nodiscard]] Entry& At(const EntryKey key) {
-        return key.table == EntryTable::Added ? added_[key.slot] : entries_[key.slot];
-    }
+    // The entry a key names (under the lock). The non-const forms below are the const ones' (one implementation).
     [[nodiscard]] const Entry& At(const EntryKey key) const {
-        return key.table == EntryTable::Added ? added_[key.slot] : entries_[key.slot];
+        return key.table == EntryTable::Added ? added_[key.index] : entries_[key.index];
     }
+    [[nodiscard]] Entry& At(const EntryKey key) { return const_cast<Entry&>(std::as_const(*this).At(key)); }
 
     // Every entry of both tables, the catalog's first (under the lock).
     template <class Self, class Visit>
@@ -912,29 +924,50 @@ private:
         for (auto& entry : self.added_) visit(EntryTable::Added, entry);
     }
 
-    // ---- Names ----
+    // ---- Ids ----
 
-    // What an id names. The one place the two kinds of id are told apart: in the form of IsAddedAssetId, an added
-    // value's slot and the life it was given in (whether that value is still there is read under the lock: Find);
-    // otherwise a catalog entry (the catalog is fixed: found without the lock) or nothing.
-    std::optional<Named> Name(const AssetId& id) const {
-        if (const auto numbers = ParseAddedAssetId(id.Text())) {
-            return Named{EntryKey{EntryTable::Added, numbers->slot}, numbers->life};
-        }
+    // What an id is: the one place that tells the ids of the two tables apart. Request, Probe, Reload and AddEdges
+    // read it. A catalog id is found without the lock (the catalog is fixed); an added value's id only says which
+    // table to look in (FindLocked).
+    ResolvedId ResolveId(const AssetId& id) const {
+        if (IsAddedAssetId(id.Text())) return ResolvedId{IdKind::Added, 0};
         const auto found = byId_.find(id);
-        if (found == byId_.end()) return std::nullopt;
-        return Named{CatalogKey(found->second), kNoLife};
+        if (found == byId_.end()) return ResolvedId{};
+        return ResolvedId{IdKind::Catalog, found->second};
     }
 
-    // The entry named (under the lock): a catalog entry always; an added value only while its slot holds the life
-    // its id was given in.
-    [[nodiscard]] const Entry* Find(const Named& named) const {
-        if (named.key.table == EntryTable::Catalog) return &entries_[named.key.slot];
-        if (named.key.slot >= added_.size()) return nullptr;
-        const Entry& entry = added_[named.key.slot];
-        return entry.info != nullptr && entry.info->life == named.life ? &entry : nullptr;
+    // The entry an id names (under the lock): a catalog entry always; an added value only while it is alive.
+    [[nodiscard]] const Entry* FindLocked(const AssetId& id, const ResolvedId& resolved) const {
+        switch (resolved.kind) {
+        case IdKind::Catalog: return &entries_[resolved.catalogIndex];
+        case IdKind::Added: {
+            const auto alive = addedIndexById_.find(id);
+            return alive != addedIndexById_.end() ? &added_[alive->second] : nullptr;
+        }
+        case IdKind::Unknown: break;
+        }
+        return nullptr;
     }
-    [[nodiscard]] Entry* Find(const Named& named) { return const_cast<Entry*>(std::as_const(*this).Find(named)); }
+
+    // Why an Add is refused, or nothing (under the lock): the store has shut down; the type name is another C++
+    // type's (a loader's or an earlier Add's); the key is alive under another type name.
+    std::optional<AssetLoadFailure> AddRefusal(const AssetId& id, const std::string_view typeName,
+                                               const std::type_index type) const {
+        if (closed_) {
+            return AssetLoadFailure::Make(AssetLoadFailureCode::StoreClosed, "the store has shut down; nothing is added",
+                                          id.Text());
+        }
+        if (const auto owner = typeNameOwners_.find(std::string(typeName));
+            owner != typeNameOwners_.end() && owner->second != type) {
+            return AssetLoadFailure::Make(AssetLoadFailureCode::TypeNameTaken,
+                                          "another C++ type declared this type name",
+                                          id.Text() + ": " + std::string(typeName));
+        }
+        if (const auto alive = addedIndexById_.find(id); alive != addedIndexById_.end()) {
+            return TypeMismatchFailure(id, added_[alive->second], typeName);
+        }
+        return std::nullopt;
+    }
 
     // ---- Refusals at the request level ----
 
@@ -944,17 +977,16 @@ private:
         return std::make_shared<const HandleBody>(id, std::move(failure));
     }
 
-    static AssetLoadFailure UnknownId(const AssetId& id) {
+    static AssetLoadFailure UnknownIdFailure(const AssetId& id) {
         return AssetLoadFailure::Make(AssetLoadFailureCode::UnknownId,
                                       "the id names no catalog entry and no added value alive", id.Text());
     }
 
-    static std::optional<AssetLoadFailure> TypeMismatch(const AssetId& id, const Entry& entry,
-                                                        const std::string_view typeName) {
+    static std::optional<AssetLoadFailure> TypeMismatchFailure(const AssetId& id, const Entry& entry,
+                                                               const std::string_view typeName) {
         if (entry.catalog.type == typeName) return std::nullopt;
-        return AssetLoadFailure::Make(AssetLoadFailureCode::TypeMismatch, "the requested type is not the entry's type",
-                                      id.Text() + ": requested " + std::string(typeName) + ", the entry is " +
-                                          entry.catalog.type);
+        return AssetLoadFailure::Make(AssetLoadFailureCode::TypeMismatch, "the type is not the entry's type",
+                                      id.Text() + ": " + std::string(typeName) + ", the entry is " + entry.catalog.type);
     }
 
     Started Start(const Entry& entry) const {
@@ -1064,11 +1096,8 @@ private:
                     ++counts_.jobsFailed;
                     ++version_;
                 } else {
-                    info->state = AssetState::Loaded;
-                    info->value = std::move(outcome.value);
-                    info->valueType = outcome.valueType;
-                    info->sourceDigest = std::move(outcome.sourceDigest);
-                    info->revision = 1;
+                    Publish(*info, std::move(outcome.value), outcome.valueType, std::move(outcome.sourceDigest),
+                            garbage);
                     ++counts_.jobsLoaded;
                     AddEdges(job.entry, std::move(outcome.references));
                     MarkCycles(job.entry, garbage);
@@ -1082,6 +1111,18 @@ private:
         NotifyProgress();
     }
 
+    // An info becomes Loaded with a value: the first (revision 1) or one that replaces the value it held (one more
+    // revision; the old value goes after the lock is released). A job's first value, a reload's, an Add's.
+    static void Publish(Info& info, std::shared_ptr<const void> value, const std::optional<std::type_index> valueType,
+                        std::optional<std::string> sourceDigest, Garbage& garbage) {
+        if (info.value) garbage.values.push_back(std::move(info.value));
+        info.state = AssetState::Loaded;
+        info.value = std::move(value);
+        info.valueType = valueType;
+        info.sourceDigest = std::move(sourceDigest);
+        ++info.revision;
+    }
+
     void CompleteReload(const Job job, Info& info, Outcome outcome, Garbage& garbage) {
         if (outcome.failure) {
             info.reloadFailure = std::move(outcome.failure);
@@ -1091,13 +1132,9 @@ private:
             ++version_;
             return;
         }
-        garbage.values.push_back(std::move(info.value));
-        info.value = std::move(outcome.value);
-        info.valueType = outcome.valueType;
-        info.sourceDigest = std::move(outcome.sourceDigest);
+        Publish(info, std::move(outcome.value), outcome.valueType, std::move(outcome.sourceDigest), garbage);
         info.reloadFailure.reset();
         info.reloadAttempt = 0;
-        ++info.revision;
         ++counts_.jobsLoaded;
         ++counts_.reloadsReplaced;
         // New edges first (a dependency both values reference is never let go in between), then the old ones.
@@ -1170,22 +1207,24 @@ private:
                 edge.kind = EdgeKind::Failed;
                 ++counts_.referenceFailures;
             };
-            const auto found = byId_.find(declared.id);
+            // A reference names content: an added value's id, alive or not, is no catalog entry (UnknownId).
+            const ResolvedId resolved = ResolveId(declared.id);
+            const std::size_t index = resolved.catalogIndex;
             if (declared.failure) {
                 failEdge(FromReference(*declared.failure));
-            } else if (found == byId_.end()) {
+            } else if (resolved.kind != IdKind::Catalog) {
                 failEdge(AssetLoadFailureCode::UnknownId);
-            } else if (entries_[found->second].catalog.type != declared.typeName) {
+            } else if (entries_[index].catalog.type != declared.typeName) {
                 failEdge(AssetLoadFailureCode::TypeMismatch);
-            } else if (const Slot& slot = entries_[found->second].slot;
+            } else if (const Slot& slot = entries_[index].slot;
                        !loaders_.contains(slot) && !preregistered_.contains(slot)) {
                 edge.view.status = EdgeStatus::Skipped;
                 edge.kind = EdgeKind::Skipped;
                 ++counts_.referenceSkipped;
             } else {
-                edge.target = found->second;
+                edge.target = index;
                 edge.view.status = EdgeStatus::Held;
-                auto [body, branch] = RequestLocked(found->second);
+                auto [body, branch] = RequestLocked(index);
                 edge.hold = std::move(body);
                 edge.kind = CountReference(branch);
             }
@@ -1462,10 +1501,11 @@ private:
     std::map<std::string, std::type_index> typeNameOwners_;
     std::deque<Job> waiting_;
     std::size_t inFlight_ = 0;
-    // Added values (Add): their entries by slot (a deque: an entry stays where it is as more are added) and the slots
-    // free to give again.
+    // Added values (Add): their entries (a deque: an entry stays where it is as more are added), the places free to
+    // use again, and the place of each alive value by its id.
     std::deque<Entry> added_;
     std::vector<std::size_t> freeAdded_;
+    std::unordered_map<AssetId, std::size_t> addedIndexById_;
     bool closed_ = false;
     std::uint64_t version_ = 1;
     AssetStoreCounts counts_;
@@ -1505,9 +1545,9 @@ std::shared_ptr<const HandleBody> Request(StoreState& state, const AssetId& id, 
     return state.Request(id, typeName);
 }
 
-std::shared_ptr<const HandleBody> Add(StoreState& state, const std::string_view typeName, std::shared_ptr<const void> value,
-                                      const std::type_index type) {
-    return state.Add(typeName, std::move(value), type);
+std::shared_ptr<const HandleBody> Add(StoreState& state, const std::string_view key, const std::string_view typeName,
+                                      std::shared_ptr<const void> value, const std::type_index type) {
+    return state.Add(key, typeName, std::move(value), type);
 }
 
 std::shared_ptr<const void> Read(const StoreState& state, const HandleBody* body, const std::type_index type) {

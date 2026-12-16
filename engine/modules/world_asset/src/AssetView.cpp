@@ -32,28 +32,29 @@ const Asset::AssetId& EmptyId() {
 } // namespace
 
 const Asset::AssetId& UntypedHandle::Id() const noexcept {
-    return body_ ? body_->id : EmptyId();
+    return body_ ? body_->Id() : EmptyId();
 }
 
 const Asset::AssetRecord* AssetView::Matching(const Asset::Detail::HandleBody* body) const {
-    // No core (names nothing, or refused at the request level): no item.
-    if (body == nullptr || body->failure || body->life == 0) return nullptr;
-    const Asset::AssetRecord* record = snapshot_.Find(body->id);
+    // No core (names nothing, or refused): no item.
+    const Asset::Detail::HandleCore* core = body != nullptr ? body->Core() : nullptr;
+    if (core == nullptr) return nullptr;
+    const Asset::AssetRecord* record = snapshot_.Find(body->Id());
     // Another life of the id is not this Handle's item (5.7, 1622 S-5).
-    if (record != nullptr && record->life == body->life) return record;
+    if (record != nullptr && record->life == core->life) return record;
     return nullptr;
 }
 
 Asset::AssetState AssetView::StateOf(const Asset::Detail::HandleBody* body) const {
     if (body == nullptr) return Asset::AssetState::NotRequested;
-    if (body->failure) return Asset::AssetState::Failed;
+    if (body->Failure() != nullptr) return Asset::AssetState::Failed;
     const Asset::AssetRecord* record = Matching(body);
     return record != nullptr ? record->state : Asset::AssetState::Queued;
 }
 
 const Asset::AssetLoadFailure* AssetView::FailureOf(const Asset::Detail::HandleBody* body) const {
     if (body == nullptr) return nullptr;
-    if (body->failure) return &*body->failure;
+    if (const Asset::AssetLoadFailure* failure = body->Failure()) return failure;
     const Asset::AssetRecord* record = Matching(body);
     return record != nullptr && record->failure ? &*record->failure : nullptr;
 }
@@ -80,10 +81,10 @@ AssetReadiness AssetView::Ready(const std::span<const UntypedHandle> handles) co
         const Asset::AssetState state = StateOf(body);
         const Asset::AssetId& id = handle.Id();
         if (!id.Empty()) ids.Add(id);
-        if (body != nullptr && body->failure) {
-            // Refused at the request level: finished, failed, no item and no dependency.
+        if (const Asset::AssetLoadFailure* refused = body != nullptr ? body->Failure() : nullptr) {
+            // Refused (a request or an Add): finished, failed, no item and no dependency.
             ++readiness.failed;
-            readiness.failures.push_back(AssetReadyFailure{id, {}, id, {}, body->failure->code});
+            readiness.failures.push_back(AssetReadyFailure{id, {}, id, {}, refused->code});
             readiness.complete = false;
             continue;
         }

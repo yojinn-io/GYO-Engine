@@ -24,7 +24,7 @@
     "asset AS-4"
    ],
    "file": "engine/modules/world_asset/src/AssetView.cpp",
-   "find": "    if (record != nullptr && record->life == body->life) return record;",
+   "find": "    if (record != nullptr && record->life == core->life) return record;",
    "replace": "    if (record != nullptr) return record;",
    "target": "gyo_world_asset_tests",
    "cases": "view: an older view against a newer life*",
@@ -39,10 +39,25 @@
    ],
    "file": "engine/modules/asset/include/engine/asset/Handle.hpp",
    "find": "void HashValue(Sink& sink, const Handle<T>& handle) {\n    HashValue(sink, handle.Id());\n",
-   "replace": "void HashValue(Sink& sink, const Handle<T>& handle) {\n    HashValue(sink, handle.Id());\n    HashValue(sink, Detail::HandleAccess::Body(handle) && Detail::HandleAccess::Body(handle)->entry ? Detail::HandleAccess::Body(handle)->entry->slot : std::size_t{0});\n",
+   "replace": "void HashValue(Sink& sink, const Handle<T>& handle) {\n    HashValue(sink, handle.Id());\n    HashValue(sink, Detail::HandleAccess::Body(handle) && Detail::HandleAccess::Body(handle)->Core() ? Detail::HandleAccess::Body(handle)->Core()->entry.index : std::size_t{0});\n",
    "target": "gyo_world_asset_tests",
    "cases": "summary: two catalogs*",
    "expect": "\\[aw\\-summary\\-catalog\\-order\\]"
+  },
+  {
+   "id": "aw-summary-added-order",
+   "what": "an added value's id also carries how many places the store's table of added values has: the same Adds in another order, or after another World's, give other ids and another Summary",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset AS-6",
+    "asset-declaration 5.9.1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        AssetId id = AddedAssetId(key);",
+   "replace": "        AssetId id = AddedAssetId(std::string(key) + \"#\" + std::to_string(added_.size()));",
+   "target": "gyo_world_asset_tests",
+   "cases": "summary: values added under the same keys*",
+   "expect": "\\[aw\\-summary\\-added\\-order\\]"
   },
   {
    "id": "aw-sample-handle-state",
@@ -250,8 +265,8 @@
     "asset AS-8"
    ],
    "file": "engine/modules/world_asset/src/AssetView.cpp",
-   "find": "            readiness.failures.push_back(AssetReadyFailure{id, {}, id, {}, body->failure->code});\n            readiness.complete = false;",
-   "replace": "            readiness.failures.push_back(AssetReadyFailure{id, {}, id, {}, body->failure->code});",
+   "find": "            readiness.failures.push_back(AssetReadyFailure{id, {}, id, {}, refused->code});\n            readiness.complete = false;",
+   "replace": "            readiness.failures.push_back(AssetReadyFailure{id, {}, id, {}, refused->code});",
    "target": "gyo_world_asset_tests",
    "cases": "view: request-level failures*",
    "expect": "\\[aw\\-request\\-failure\\-incomplete\\]"
@@ -318,8 +333,8 @@
     "asset AS-11"
    ],
    "file": "engine/modules/asset/include/engine/asset/Handle.hpp",
-   "find": "    // The life of the asset this Handle holds; 0 without a core. Through Detail::HandleAccess only.\n    [[nodiscard]] std::uint64_t Life() const noexcept { return body_ ? body_->life : 0; }\n",
-   "replace": "public:\n    // The life of the asset this Handle holds; 0 without a core. Through Detail::HandleAccess only.\n    [[nodiscard]] std::uint64_t Life() const noexcept { return body_ ? body_->life : 0; }\nprivate:\n",
+   "find": "    // The life of the asset this Handle holds; Detail::kNoLife without a core. Through Detail::HandleAccess only.\n    [[nodiscard]] std::uint64_t Life() const noexcept {\n        const Detail::HandleCore* core = body_ ? body_->Core() : nullptr;\n        return core != nullptr ? core->life : Detail::kNoLife;\n    }\n",
+   "replace": "public:\n    // The life of the asset this Handle holds; Detail::kNoLife without a core. Through Detail::HandleAccess only.\n    [[nodiscard]] std::uint64_t Life() const noexcept {\n        const Detail::HandleCore* core = body_ ? body_->Core() : nullptr;\n        return core != nullptr ? core->life : Detail::kNoLife;\n    }\nprivate:\n",
    "target": "gyo_world_asset_tests",
    "expect": "variant\\ HANDLE_LIFE\\ compiled",
    "expect_build_failure": true

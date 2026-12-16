@@ -25,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -56,6 +57,9 @@ void ForEachImage(Elements& elements, Visit&& visit) {
         ForEachImage(element.children, visit);
     }
 }
+
+// The substitute's key in the AssetStore: not a path (an absolute path starts with '/' or a drive).
+constexpr std::string_view kSubstituteKey = "ui_editor:substitute";
 
 // The picture of an image whose file is not read: a magenta and black checker of 2 by 2 (the colour engines draw for
 // a missing texture), on 8 by 8 pixels so the sampler keeps its squares.
@@ -89,8 +93,10 @@ Picture AddPicture(const std::string& path, const WorldAsset::AssetRequests& req
                                bytes->size());
     auto image = loader.Load(*bytes, Image::PngSettings{}, context);
     if (!image) return {std::nullopt, "not a PNG: " + Base::Describe(image.error())};
-    Asset::Handle<Image::ImageData> handle = requests.Add<Image::ImageData>(std::move(image).value());
-    // A refused Add (the store closed) names nothing: its id is not used.
+    // Under the file's absolute path (the document's paths are absolute): the same file is the same item, and reading
+    // it again replaces its value.
+    Asset::Handle<Image::ImageData> handle = requests.Add<Image::ImageData>(path, std::move(image).value());
+    // A refused Add (the store closed, the key taken by another type) holds nothing: its id is not used.
     if (const Asset::AssetLoadFailure* refused = handle.RequestFailure()) {
         return {std::nullopt, "not added to the AssetStore: " + Base::Describe(*refused)};
     }
@@ -133,7 +139,8 @@ void BuildPreview(const EditorState& state, PreviewEntities& preview, const Worl
     }
     const auto substitute = [&]() -> std::string {
         if (!preview.substitute) {
-            Asset::Handle<Image::ImageData> handle = requests.Add<Image::ImageData>(SubstitutePicture());
+            Asset::Handle<Image::ImageData> handle =
+                requests.Add<Image::ImageData>(kSubstituteKey, SubstitutePicture());
             if (handle.RequestFailure() != nullptr) return {};
             preview.substitute = std::move(handle);
         }
