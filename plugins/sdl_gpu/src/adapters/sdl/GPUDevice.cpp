@@ -93,8 +93,9 @@ std::uint64_t AlignUp(const std::uint64_t value) noexcept { return (value + kPla
 // SDL 3.4.0's D3D12 upload copies a texture's rows to rows of 256 bytes' alignment when they are not aligned (a block
 // format's level under 64 pixels wide, any level of 1 or 2 rows): it reads every row but the last at the aligned length
 // from where the row starts, and counts rows in pixels for a block format too (src/gpu/d3d12/SDL_gpu_d3d12.c:5992-5998;
-// the last row is cut at the transfer buffer's end). Where such a copy of rows rows of rowBytes, at offset, may read
-// up to: the transfer buffer reaches there.
+// the last row is cut at the transfer buffer's end). SDL 3.4.22 copies each row at its own length, in block rows
+// (D3D12_UploadToTexture), so on it the reach is only a margin. Where such a copy of rows rows of rowBytes, at offset,
+// may read up to: the transfer buffer reaches there.
 constexpr std::uint64_t kD3d12RowAlignment = 256;
 std::uint64_t D3d12UploadReach(const std::uint64_t offset, const std::uint64_t rowBytes, const std::uint32_t rows) noexcept {
     if (rows < 2) return offset;
