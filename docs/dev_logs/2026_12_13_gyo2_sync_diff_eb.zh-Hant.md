@@ -161,7 +161,7 @@ Opus 5.5／high。22:05 起。
 | # | 指摘 | 處理 | 理由 |
 |---|---|---|---|
 | 1 | `ReplicateDiff` 的 codec 固定、型別集合封閉、沒有擴充點 | 不改 | 這就是使用者選的 A（E-b 3.1～3.3b：沒有 trait／ADL，保證無損）。審查者看不到意圖，所以列成「從程式看不出是不是刻意」 |
-| 2 | `Diffable` 要 `FieldEncodable`、可複製，但本地的 `DiffHistory`／`Net::ApplyDiff`／`RegisterDiffHistory` 用不到 | **不改，交主會話** | E-b 3.2 與 EB2 寫明 `Diffable` 要 `FieldEncodable`，改它是改已核准的公開介面。拆成兩個概念（`Diffable` 只要 `Diff`＋`ApplyDiff`，另立只掛在 `ReplicateDiff` 的概念）會讓單機 World 不必滿足 net 的要求 |
+| 2 | `Diffable` 要 `FieldEncodable`、可複製，但本地的 `DiffHistory`／`Net::ApplyDiff`／`RegisterDiffHistory` 用不到 | **不改（使用者 2026-12-16 定 A，`v8-arch-gyo2-1216-499-diffable-a`）** | 使用者的理由：replicon 的 `Diffable`（`diff.rs:101`）要元件與 `Diff` 都能序列化，是網路同步專用的概念；單機的操作記錄目前沒有使用者，真要時另做一個不叫 `Diffable` 的機制。當時的考量：E-b 3.2 與 EB2 寫明 `Diffable` 要 `FieldEncodable`，改它是改已核准的公開介面。拆成兩個概念（`Diffable` 只要 `Diff`＋`ApplyDiff`，另立只掛在 `ReplicateDiff` 的概念）會讓單機 World 不必滿足 net 的要求 |
 | 3 | 五個 `if constexpr` 分派；`FieldTypesOf` 是第二份 32 階的拆解 | 不改，記為後續 | 集合封閉是決定；拿掉第二份拆解要靠 `is_copy_assignable` 排除 const／參考欄位，三平台（MSVC 只能靠 L1）要重驗，收益只有程式量 |
 | 4 | 有基底、C 陣列、bit-field 是硬錯誤而不是概念為 false | 不改 | E-b 3.2（修訂 1 S2）明定接受硬錯誤，保證不會無聲漏欄位 |
 | 5 | Client 是 T→bytes→T 來回；`std::any`＋三個 `std::function` | 不改，記為後續 | E-b 3.4 沿用 E-a；下游（`apply`／`toInbox`／`Wait`）吃 bytes，改它超出本份範圍。結構路徑的 `SetDiff` 失敗只 `AskWhole`、由寫 World 時的第二次解碼計 `Malformed`，現況一致 |
@@ -182,5 +182,5 @@ Opus 5.5／high。22:05 起。
 - L1 三平台：success（run `49728913318`）。
 - `Replication.cpp` 改了，重跑 25 條 `sd-`：**25/25 killed**（`eb4/sd_run_mutations.txt`；建置 `CMAKE_BUILD_PARALLEL_LEVEL=4`，一次一條）。
   - 第一次重跑時取 ID 的式子用錯鍵（目錄是 `mutants`），清單是空的，執行器跑成全目錄；本機要讓給使用者的高負荷工作時中途停掉，還原了留下的突變，沒有採用。第二次先確認計數 25 再跑。
-- 審查 #2（拆 `Diffable`）已由主會話記進 HANDOFF `-1216-499-diffable-split-pending`，待使用者定；本份照已核准宣告，不改。
+- 審查 #2（拆 `Diffable`）：使用者 2026-12-16 定 **A，不拆**（HANDOFF `v8-arch-gyo2-1216-499-diffable-a`；之前記為 `-1216-499-diffable-split-pending`）。本份不改。
 - 已用時：12-13～14 約 5.2 h；12-16 約 12:32～（另計）。Linux 上的 935 條等 #510 跟上並合併 gyo2 取得 #514 的參數後，先排時段再跑。
