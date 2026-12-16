@@ -112,7 +112,7 @@ void Put(O::Product& p, const K::EntityId id, P3::Shape shape, const T::Transfor
 // ---- The probe: one spatial query per frame, from a System over the author's Query.
 using Colliders = K::Query<K::Read<P3::Collider>, K::Read<T::Transform>, K::Without<K::ChildOf>>;
 
-enum class ProbeKind : std::uint8_t { Ray, Cast, Overlap };
+enum class ProbeKind : std::uint8_t { Ray, RayHits, Cast, Overlap };
 
 struct Probe final {
     ProbeKind kind = ProbeKind::Ray;
@@ -126,6 +126,7 @@ struct Probe final {
     bool ran = false;
     std::optional<P3::Physics3dError> error;
     std::optional<P3::EntityRayHit> rayHit;
+    std::vector<P3::EntityRayHit> rayHits;
     std::optional<P3::EntityShapeHit> castHit;
     std::vector<K::EntityId> overlaps;
 };
@@ -143,6 +144,11 @@ K::SystemResult RunProbe(Colliders colliders) {
     case ProbeKind::Ray: {
         auto hit = P3::CastRay(colliders, p.ray, p.maxT, filter);
         if (hit) p.rayHit = *hit; else p.error = hit.error();
+        break;
+    }
+    case ProbeKind::RayHits: {
+        auto hits = P3::RayHits(colliders, p.ray, p.maxT, filter);
+        if (hits) p.rayHits = *hits; else p.error = hits.error();
         break;
     }
     case ProbeKind::Cast: {
@@ -250,6 +256,37 @@ TEST_CASE("world: a collider whose Transform's scale is not exactly (1, 1, 1) ma
     CHECK_MESSAGE(!fine.error.has_value(), "[p3-world-scale] a filtered-out entity is not looked at");
     REQUIRE(fine.rayHit.has_value());
     CHECK(fine.rayHit->entity == 3);
+}
+
+TEST_CASE("world: RayHits returns every collider the ray meets, one hit each, by ascending EntityId") {
+    auto p = RayScene();
+    Probe all;
+    all.kind = ProbeKind::RayHits;
+    const Probe hits = Ask(*p, all);
+    REQUIRE_MESSAGE(!hits.error.has_value(), (hits.error ? hits.error->message : std::string()));
+    // 3 and 5 at t 4, 9 at t 9; 7 is off the ray, 11 is a child.
+    REQUIRE_MESSAGE(hits.rayHits.size() == 3, "[p3-ray-hits-all] " << hits.rayHits.size());
+    CHECK(hits.rayHits[0].entity == 3);
+    CHECK(hits.rayHits[1].entity == 5);
+    CHECK(hits.rayHits[2].entity == 9);
+    CHECK(hits.rayHits[0].hit.t == 4.0F);
+    CHECK(hits.rayHits[2].hit.t == 9.0F);
+    CHECK(hits.rayHits[2].hit.normal.x == -1.0F);
+    Probe near = all;
+    near.maxT = 8.5F;
+    CHECK_MESSAGE(Ask(*p, near).rayHits.size() == 2, "[p3-ray-hits-maxt]");
+    Probe noFive = all;
+    noFive.filter = [](const K::EntityId e) { return e != 5; };
+    const Probe filtered = Ask(*p, noFive);
+    REQUIRE(filtered.rayHits.size() == 2);
+    CHECK(filtered.rayHits[1].entity == 9);
+    // A scale other than (1, 1, 1) is the same error as CastRay's, wherever the collider is.
+    T::Transform scaled = Placed(50.0F, 50.0F, 0.0F);
+    scaled.scale = {2.0F, 2.0F, 2.0F};
+    Put(*p, 6, P3::Ball{1.0F}, scaled);
+    const Probe failed = Ask(*p, all);
+    REQUIRE_MESSAGE(failed.error.has_value(), "[p3-ray-hits-scale]");
+    CHECK(failed.error->code == P3::Physics3dErrorCode::UnsupportedScale);
 }
 
 TEST_CASE("world: a shape cast returns the earliest collider; an unsupported pair is an error naming the entity") {

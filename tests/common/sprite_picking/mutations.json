@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "description": "Declared mutants of sprite_picking (docs/architecture/target/v2/picking.zh-Hant.md, section backends; declaration picking-p5-p6-declaration.zh-Hant.md section 8; ids spk-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/sprite_picking/mutations.json --build-dir <build dir>. One per decision of PK-12: the half-open rectangle, the layers, the picture drawn, the report order (z, then id), the camera (Camera2d, orthographic), the depth along the ray and the near and far planes. Not added (with the reason): the normal (+Z of the sprite; one line read by no other rule); SpriteBounds' own rules (render's p2- mutants).",
+  "mutants": [
+    {
+      "id": "spk-closed-right",
+      "what": "a sprite's right and top edges count as inside",
+      "guards": [
+        "picking-p5-p6-declaration PK-12",
+        "picking-p5-p6-declaration F2"
+      ],
+      "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+      "find": "    return x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height;",
+      "replace": "    return x >= bounds.x && x <= bounds.x + bounds.width && y >= bounds.y && y <= bounds.y + bounds.height;",
+      "target": "gyo_sprite_picking_tests",
+      "cases": "*inside its rectangle*",
+      "expect": "\\[spk\\-half\\-open\\]"
+    },
+    {
+      "id": "spk-ignores-layers",
+      "what": "a sprite is hit by a camera whose layers it does not share",
+      "guards": [
+        "picking-p5-p6-declaration PK-12"
+      ],
+      "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+      "find": "            if ((sprite.layers & cameraLayers) == 0) continue;\n",
+      "replace": "",
+      "target": "gyo_sprite_picking_tests",
+      "cases": "*RenderLayers share a bit*",
+      "expect": "\\[spk\\-layers\\]"
+    },
+    {
+      "id": "spk-unloaded-picked",
+      "what": "a sprite whose image is not loaded is hit as a 1 x 1 picture (Bevy's)",
+      "guards": [
+        "picking-p5-p6-declaration PK-12",
+        "picking-p5-p6-declaration F7"
+      ],
+      "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+      "find": "    if (image.data == nullptr || image.data->Width() == 0 || image.data->Height() == 0) return std::nullopt;",
+      "replace": "    if (image.data == nullptr || image.data->Width() == 0 || image.data->Height() == 0) return Math::Vec2{1.0F, 1.0F};",
+      "target": "gyo_sprite_picking_tests",
+      "cases": "*not hit until loaded*",
+      "expect": "\\[spk\\-unloaded\\]"
+    },
+    {
+      "id": "spk-tie-by-small-id",
+      "what": "at the same z the smaller id is reported first (drawn below it)",
+      "guards": [
+        "picking-p5-p6-declaration PK-12",
+        "picking-p5-p6-declaration F3"
+      ],
+      "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+      "find": "        return a.entity > b.entity;",
+      "replace": "        return a.entity < b.entity;",
+      "target": "gyo_sprite_picking_tests",
+      "cases": "*same z the sprite with the larger id*",
+      "expect": "\\[spk\\-tie\\-order\\]"
+    },
+    {
+      "id": "spk-report-z-ascending",
+      "what": "the lower sprite is reported first",
+      "guards": [
+        "picking-p5-p6-declaration PK-12"
+      ],
+      "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+      "find": "        if (a.z != b.z) return a.z > b.z;",
+      "replace": "        if (a.z != b.z) return a.z < b.z;",
+      "target": "gyo_sprite_picking_tests",
+      "cases": "*two overlapping sprites*",
+      "expect": "\\[spk\\-report\\-order\\]"
+    },
+    {
+      "id": "spk-any-camera",
+      "what": "the rays of a camera that is not a Camera2d hit sprites",
+      "guards": [
+        "picking-p5-p6-declaration PK-12",
+        "picking-p5-p6-declaration F1"
+      ],
+      "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+      "find": "Kernel::Query<Kernel::Read<Camera::Camera>, Kernel::Read<Camera::Projection>, Kernel::With<Camera::Camera2d>>;",
+      "replace": "Kernel::Query<Kernel::Read<Camera::Camera>, Kernel::Read<Camera::Projection>>;",
+      "target": "gyo_sprite_picking_tests",
+      "cases": "*only an orthographic 2D camera*",
+      "expect": "\\[spk\\-2d\\-camera\\]"
+    },
+    {
+      "id": "spk-perspective-camera",
+      "what": "a 2D camera with a perspective projection hits sprites (as if orthographic)",
+      "guards": [
+        "picking-p5-p6-declaration PK-12"
+      ],
+      "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+      "find": "        if (orthographic == nullptr) continue;\n",
+      "replace": "        static const Camera::OrthographicProjection fallback = Camera::OrthographicProjection::Default2d();\n        if (orthographic == nullptr) orthographic = &fallback;\n",
+      "target": "gyo_sprite_picking_tests",
+      "cases": "*only an orthographic 2D camera*",
+      "expect": "\\[spk\\-orthographic\\]"
+    },
+    {
+      "id": "spk-depth-from-z",
+      "what": "the depth is the drop in z, not the length along the ray",
+      "guards": [
+        "picking-p5-p6-declaration PK-12"
+      ],
+      "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+      "find": "    hit.depth = t * length;",
+      "replace": "    hit.depth = (start.z - point.z) * 1.0F;",
+      "target": "gyo_sprite_picking_tests",
+      "cases": "*depth is along the ray*",
+      "expect": "\\[spk\\-depth\\]"
+    },
+    {
+      "id": "spk-no-near-far",
+      "what": "a sprite past the far plane or before the near one is hit",
+      "guards": [
+        "picking-p5-p6-declaration PK-12"
+      ],
+      "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+      "find": "    if (!(t >= 0.0F && t <= 1.0F)) return std::nullopt;\n",
+      "replace": "",
+      "target": "gyo_sprite_picking_tests",
+      "cases": "*past the far plane*",
+      "expect": "\\[spk\\-near\\-far\\]"
+    }
+  ]
+}

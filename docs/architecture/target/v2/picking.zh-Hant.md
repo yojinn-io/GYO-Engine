@@ -1,6 +1,6 @@
 # 指標交互（picking）Module（`engine/modules/picking`）
 
-更新：2026-12-12（`v8-arch-gyo2-picking-p4`：`world_ui` 的 `CollectUiPointer` 讀 `PickingMessage`、抓住被按著的滑桿（第 3、4 節），一般 `gyo.ui` 的指標只走 picking（[UI 頁](ui.zh-Hant.md) UI-14）；作者設定檔的讀法收成 `world_asset` 的模板 `LoadAuthorOverlay`，`PickingSettingsState` 改成 `status`／`Usable()`（第 4 節）；PK 系列不改；照 [picking P4 的事前宣告](picking-p4-declaration.zh-Hant.md)）；2026-12-12（`v8-arch-gyo2-picking-p3`：第 1 節與第 4 節的 backend 寫上 `world_ui` 的 `PickUiNodes`，PK 系列不改；照 [picking P3 的事前宣告](picking-p3-declaration.zh-Hant.md) 修訂 1，使用者 2026-12-12 動工前核准〔HANDOFF `v8-arch-gyo2-1212-approve-507-start`〕；UI 那一側的契約在 [UI 頁](ui.zh-Hant.md)第 4.6 節、UI-12、UI-13）；2026-12-10（`v8-arch-gyo2-picking-p1`：新建；照 [picking P1 的事前宣告](picking-p1-declaration.zh-Hant.md)，使用者 2026-12-10 動工前核准修訂 0、Q1＝A〔HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`〕；上層是 picking 研究 #479 修訂 9）；2026-12-11（`v8-arch-gyo2-picking-p2`：事件改繼承 `PointerEventHead`、加 `PickingMessage`、加第 4 節 World 端與 PK-7～PK-10、PK-4 改寫；照 [picking P2 的事前宣告](picking-p2-declaration.zh-Hant.md) 修訂 1，使用者 2026-12-11 動工前核准〔HANDOFF `v8-arch-gyo2-1211-picking-p2-start`〕）；2026-12-12（`v8-arch-gyo2-picking-p2`：P1 加 `CancelDrag`、`Leave`、`PickingState::LocationOf`、`CancelPointers`，拿掉 `IsDragging`；World 端加 `PickingSwitch`、`PickingPostInputSet`、`UpdatePickingRun`，`defaultInputMapping` 改成掛載選項、資料檔只留調校值，停用與重新開啟的那一幀收尾與補位置；使用者定 Q2～Q5＝B〔HANDOFF `v8-arch-gyo2-1212-496-p2-q2-q5-b`〕，宣告第 12 節）。**P2 部分的最終文字在合併前核准時定**。
+更新：2026-12-16（`v8-arch-gyo2-picking-p5-p6`：backend `sprite_picking`（P5）與 `physics_picking`（P6），新第 5 節；`world_picking` 加共用的指標射線 `PointerRays` 與 backend 的掛載 `BackendMount`、`PickingOptionsOf`（第 4 節），`picking` 加 `kMousePointer`（第 2.1 節）；PK-11～PK-14 新增，**最終文字在合併前核准時定**；照 [picking P5、P6 的事前宣告](picking-p5-p6-declaration.zh-Hant.md) 修訂 1，使用者 2026-12-16 動工前核准 Q1＝A、Q3＝A〔HANDOFF `v8-arch-gyo2-1216-approve-wave1`〕）；2026-12-12（`v8-arch-gyo2-picking-p4`：`world_ui` 的 `CollectUiPointer` 讀 `PickingMessage`、抓住被按著的滑桿（第 3、4 節），一般 `gyo.ui` 的指標只走 picking（[UI 頁](ui.zh-Hant.md) UI-14）；作者設定檔的讀法收成 `world_asset` 的模板 `LoadAuthorOverlay`，`PickingSettingsState` 改成 `status`／`Usable()`（第 4 節）；PK 系列不改；照 [picking P4 的事前宣告](picking-p4-declaration.zh-Hant.md)）；2026-12-12（`v8-arch-gyo2-picking-p3`：第 1 節與第 4 節的 backend 寫上 `world_ui` 的 `PickUiNodes`，PK 系列不改；照 [picking P3 的事前宣告](picking-p3-declaration.zh-Hant.md) 修訂 1，使用者 2026-12-12 動工前核准〔HANDOFF `v8-arch-gyo2-1212-approve-507-start`〕；UI 那一側的契約在 [UI 頁](ui.zh-Hant.md)第 4.6 節、UI-12、UI-13）；2026-12-10（`v8-arch-gyo2-picking-p1`：新建；照 [picking P1 的事前宣告](picking-p1-declaration.zh-Hant.md)，使用者 2026-12-10 動工前核准修訂 0、Q1＝A〔HANDOFF `v8-arch-gyo2-1210-approve-485-start-q1-a`〕；上層是 picking 研究 #479 修訂 9）；2026-12-11（`v8-arch-gyo2-picking-p2`：事件改繼承 `PointerEventHead`、加 `PickingMessage`、加第 4 節 World 端與 PK-7～PK-10、PK-4 改寫；照 [picking P2 的事前宣告](picking-p2-declaration.zh-Hant.md) 修訂 1，使用者 2026-12-11 動工前核准〔HANDOFF `v8-arch-gyo2-1211-picking-p2-start`〕）；2026-12-12（`v8-arch-gyo2-picking-p2`：P1 加 `CancelDrag`、`Leave`、`PickingState::LocationOf`、`CancelPointers`，拿掉 `IsDragging`；World 端加 `PickingSwitch`、`PickingPostInputSet`、`UpdatePickingRun`，`defaultInputMapping` 改成掛載選項、資料檔只留調校值，停用與重新開啟的那一幀收尾與補位置；使用者定 Q2～Q5＝B〔HANDOFF `v8-arch-gyo2-1212-496-p2-q2-q5-b`〕，宣告第 12 節）。**P2 部分的最終文字在合併前核准時定**。
 
 ## 一個例子
 
@@ -29,7 +29,7 @@ bool active = state.IsPressed(button) && state.IsDirectlyHovered(button);   // �
 
 ### 2.1 指標（`Pointer.hpp`）
 
-- `PointerId{kind: Mouse | Touch | Custom, index}`，有順序：`StepPicking` 依這個順序處理指標。
+- `PointerId{kind: Mouse | Touch | Custom, index}`，有順序：`StepPicking` 依這個順序處理指標。`kMousePointer`＝`{Mouse, 0}`（Bevy `PointerId::Mouse`），`world_picking` 的滑鼠。
 - `PointerButton{Primary, Secondary, Middle}`。
 - `PointerLocation{target: CameraTarget, position}`：render target 與它的邏輯像素。
 - `PointerInput{pointer, location（動作之後；Leave 是離開的地方）, action: Press | Release | Move | Cancel | CancelDrag | Leave, button, delta, modifiers, time}`，照發生的順序。時間來自輸入（backend 的時間戳），`StepPicking` 不讀時鐘。
@@ -90,7 +90,7 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 
 ## 4. World 端 `world_picking`（`engine/modules/world_picking`）
 
-`GYO::WorldPicking`，`default=no`；依賴 `picking`、`input`、`camera`（`kMainTarget`）、`asset`、`world_asset`，私有 `json`；不依賴 `ui`、`render`、`physics_3d`、`window`（PK-10，連結由 `tests/common/world_picking/CMakeLists.txt` 的 `gyo_expect_links` 查）。
+`GYO::WorldPicking`，`default=no`；依賴 `picking`、`input`、`camera`（`kMainTarget`、相機與射線；World 要有 `camera` 與 `transform`）、`asset`、`world_asset`，私有 `json`；不依賴 `ui`、`render`、`physics_3d`、`window`（PK-10，連結由 `tests/common/world_picking/CMakeLists.txt` 的 `gyo_expect_links` 查）。
 
 **一幀**（`PickingOptions::schedule`／`stage`，預設 Main／PreUpdate；四個公開 Set 依序接在 `input` 的 `InputSet` 之後，同 Bevy `PickingSystems` 的 Input、PostInput、Backend、Hover，PK-8）：
 
@@ -100,12 +100,15 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 | `UpdatePickingRun` | `PickingInputSet` 之前 | 這一幀 picking 跑不跑（`PickingSettingsState::Usable()` 且 `PickingSwitch::enabled`）、是不是開始或停下的那一幀，寫進私有的 `PickingRun`；這一幀其他 System 都讀這一份 |
 | `MapPointerInput` | `PickingInputSet`；只在 `PickingOptions::defaultInputMapping`（預設 true）時掛 | `input` 的滑鼠 Message 依 `time` 合併（同時間：位置 → 按鍵 → 鍵盤 → 離開 → 失焦 → 丟事件），寫成滑鼠（`PointerId{Mouse, 0}`、`kMainTarget`）的 `PointerInput` |
 | `UpdatePointerLocations` | `PickingPostInputSet` | 照順序把每則 `PointerInput` 的位置寫進 `PointerLocations`（含作者寫的指標）；`Leave` 拿掉那個指標的位置；picking 不跑時讀掉不寫，位置停在 picking 記著的 |
-| （backend） | `PickingBackendSet` | 讀 `PointerLocations`，寫 `PointerHits`（P3：`world_ui` 的 `PickUiNodes`；P5、P6） |
+| `UpdatePointerRays` | `PickingPostInputSet`，`UpdatePointerLocations` 之後 | 清空 `PointerRays`，為每個有位置的指標 × 每台相機算一條射線（下面「指標射線」）；picking 不跑時不重算，停在最後一次算的（PK-11） |
+| （backend） | `PickingBackendSet`（`BackendMount`） | 讀 `PointerLocations` 或 `PointerRays`，寫 `PointerHits`（P3：`world_ui` 的 `PickUiNodes`；P5 `PickSprites`、P6 `PickColliders`，第 5 節） |
 | `StepPickingEvents` | `PickingHoverSet` | 呼叫 `Picking::StepPicking`；每則事件先 Trigger、再寫 `PickingMessage`，同一個順序（PK-9） |
 | `UpdatePickingInteraction` | `PickingHoverSet`，`StepPickingEvents` 之後 | 只寫作者掛了 `PickingInteraction` 的實體，值變了才寫 |
 
 - **輸入的對應**：`CursorMoved` → `Move`（第一次、或離開後第一次，delta 為 0）；`MouseButtonInput` 左、右、中 → `Press`／`Release` 的 Primary、Secondary、Middle，`Back`／`Forward` 略過（同 Bevy）；`CursorLeft` → `Leave`；`KeyboardFocusLost`、`InputEventsDropped` → `Cancel`；`PickingSettings::cancelDragKey` 的按下（不是 repeat）→ `CancelDrag`（有沒有在拖由 `StepPicking` 照輸入順序判斷）。滑鼠不在視窗上時（還沒進來、或離開了）`Cancel`、`CancelDrag` 都不寫：它的 `Leave` 已收掉拖與按下，沒有可取消的，也就沒有假的位置。修飾鍵照最近一則 `KeyboardInput`，失焦與丟事件時清掉。滑鼠的位置、修飾鍵是 `MapPointerInput` 自己的 `Local`，不是 Resource。
 - **讀事件的一方**：`world_ui` 的 `CollectUiPointer`（P4）和 picking 同 stage 時排在 `PickingHoverSet` 之後，讀這一幀的 `PickingMessage`；一般 `gyo.ui` 的指標只從這裡來（[UI 頁](ui.zh-Hant.md) UI-14、第 4.6 節）。
+- **指標射線 `PointerRays`**（Bevy `RayMap`，`backend.rs:284-344`）：每個 `(pointer, camera)` 一條世界座標的 `Math::Ray`，起點在近平面、方向正規化，沒有長度（遠平面由 backend 從相機的投影算）。相機要 `Camera::active`、`ComputedCamera::valid`、`CameraTarget`（沒掛＝`kMainTarget`）等於指標的 target、指標在它的邏輯視區裡（左、上含，右、下不含；Bevy 的 `Rect::contains` 含右、下，宣告 F10）；`Camera::ViewportToWorld` 失敗的相機沒有。讀的是上一幀畫出來的相機（`ComputedCamera`、`GlobalTransform` 在 PostUpdate 寫）。不分 2D、3D：backend 自己挑相機。介面：`All()`（依 `(pointer, camera)` 排序）、`Of(pointer, camera)`、`Set`、`Clear`。**作者的射線**（遊戲裡的監視器、工具的預覽面板：畫進貼圖的相機）在 `PickingPostInputSet` 之後、`PickingBackendSet` 之前 `Set`，同樣的契約；下一幀會被清掉，每幀自己放。
+- **backend 的掛載**：`BackendMount(setup)` 給 `PickingOptions` 的 schedule、stage，放進 `PickingBackendSet`（Bevy `.in_set(PickingSystems::Backend)`），呼叫的一方可以再加 before／after；`PickingOptionsOf(setup)` 是 World 拿到的 `PickingOptions`，沒給就是預設。`world_ui` 的 `PickUiNodes`、`sprite_picking`、`physics_picking` 都用它。
 - **作者寫的指標**：在 `PickingInputSet` 寫 `PointerInput`（`Custom`、`Touch` 指標）。`PickingOptions::defaultInputMapping` 為 false 時不掛 `MapPointerInput`，指標全由作者寫（和 `world_ui` 的 `UiOptions::defaultInputMapping` 一致）。要讀這一幀位置的作者 System 排在 `PickingPostInputSet` 之後。
 - **停用與等待**：`PickingSettingsState::Usable()` 為假（作者的檔還沒讀到或讀不了）或 `PickingSwitch::enabled` 為 false 時，`StepPicking`、`UpdatePointerLocations` 讀掉這一幀的輸入與命中、不處理、狀態停在原地；重新開啟後不補送。跑不跑由 `UpdatePickingRun` 在 `PickingInputSet` 之前判一次，這一幀所有 System 看到的一樣；在那之後才改的 `PickingSwitch` 從下一幀算。`PickingSwitch` 是執行時的 Resource，沒有檔寫它，重載設定不會把它改回去（Bevy `PickingSettings::is_enabled`，`lib.rs:308-351`）。
   - **停用的那一幀**：`StepPickingEvents` 不處理這一幀的輸入，改為呼叫 `Picking::CancelPointers`，每個有位置的指標都取消：拖照常收尾、按下清掉、hover 離開。停用期間不會有東西卡在按下或 hover。
@@ -124,6 +127,21 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 
 錯誤說哪個檔、哪個欄位（JSON pointer）：不是 JSON、schema、version、不認得的欄位、型別、超出範圍、不認得的鍵名。`PickingSettings` 執行中可以直接改，下一幀生效；作者那份重載時再被檔的值蓋過。
 
+## 5. backend：`sprite_picking`（P5）、`physics_picking`（P6）
+
+兩個都 `default=no`，只在要用指標點 2D sprite 或 3D 物件的 World 掛。都用 `BackendMount` 掛進 `PickingBackendSet`、讀 `PointerRays`；都不看 `Pickable`、不在第一個擋住的停（報全部，擋住在 `StepPicking`，PK-3）；沒有命中的不寫。和 UI 的上下：同一台相機的 `gyo.ui`（收輸入的根）在 `PickOrder{camera.order, 1, root.order}`，sprite、collider 在 `{camera.order, 0, 0}`：UI 永遠在上、預設擋住；要讓指標穿過畫布打到世界，那個元素寫 `pickable: false`（P3 第 10 節）。偏離 Bevy 與理由在宣告第 4.7 節（F0～F10）。
+
+**`sprite_picking`**（`engine/modules/sprite_picking`；Bevy `bevy_sprite/src/picking_backend.rs`）：依賴 `picking`、`world_picking`、`render`、`world_render`、`camera`、`transform`、`world_asset`（PK-14）。`PickSprites`：只用掛 `Camera2d`、正交投影的相機的射線（`render` 只在 2D 相機畫 sprite）；射線從近平面到遠平面（`|farClip − nearClip|`）那一段交 sprite 的平面（它的 `GlobalTransform` 的 z=0），交點在 `render` 的 `SpriteBounds`（畫的和點的同一個矩形；左、下含，右、上不含）裡、`RenderLayers` 和相機的相交（沒掛＝layer 0）、圖畫得出來（圖的資產還沒讀好的不點，Bevy 當 1×1 照算；沒有圖＝1×1）就中。`HitData`：depth＝沿射線離近平面的距離，position＝世界座標的交點，normal＝sprite 的 +Z 轉到世界。回報順序照畫的先後由上往下：z 大的先、同 z 實體 id 大的先（`Queue2d` 同 z 照 id 小的先畫）；`StepPicking` 只用它分同深度的。3D 旋轉的 sprite（翻牌）、透視以外的 2D 相機都照射線算；`Shape2d` 不點。
+
+**`physics_picking`**（`engine/modules/physics_picking`；avian、bevy_rapier 的 picking）：依賴 `picking`、`world_picking`、`physics_3d`、`camera`、`transform`（PK-14）。`PickColliders`：只用掛 `Camera3d` 的相機的射線，射線無限長，`physics_3d` 的 `RayHits` 報穿過的每個 collider（一個 collider 一筆；BoxSet 是最近的那一格；依 EntityId），姿態規則照 `physics_3d`（讀這一幀的 `Transform`、只看沒有 `ChildOf` 的實體、縮放要恰好 1）。`HitData`：depth＝離近平面的距離，position＝交點，normal＝表面的法線。作者要知道的：
+
+- **縮放不是 1 的 collider**：`RayHits` 回 `UnsupportedScale`，`PickColliders` 回 `KernelError{SystemFailed}`，World 中斷、要重建（`WorldExecutor`）。縮放在射線測試之前、對每個 collider 查，所以 World 裡只要有一個、只要有一條射線就中斷，不論射線打不打得到它；和作者自己呼叫 `CastRay` 的後果一樣（`physics_3d` 把縮放的 collider 當成不支援的資料）。
+- **相機在 collider 裡面**：射線起點在形狀內時，那個 collider 在 depth 0 命中、法線為零，預設擋住後面全部（avian、bevy_rapier 相同）。第一人稱的相機在玩家自己的 capsule 裡：給自己的身體掛 `Pickable{blocksLower = false, hoverable = false}`。
+- **子實體上的 collider** 不在 Query 裡，點不到；所以 3D 的事件實際上沒有冒泡（點箱蓋傳不到箱子），等 `physics_3d` 支援子實體上的 collider。
+- 打的是 collider，不是畫出來的 mesh：可點的東西要掛 `Collider`。mesh 射線的 backend 是待開卡（宣告第 13 節）。
+
+**Esc**：`world_picking` 把 `cancel_drag_key`（Engine 那份 `"Escape"`）的按下寫成 `CancelDrag`，拖 sprite 或 3D 物件時按 Esc 會取消拖（P2 定的行為）。遊戲自己也用 Esc（關選單、暫停）時，在同一幀看 `DragEnded{cancelled}` 決定吃不吃這個 Esc（`world_ui` 的做法，[UI 頁](ui.zh-Hant.md) UI-14），或把 `cancel_drag_key` 設成別的鍵、`null`。picking 不知道遊戲的鍵，不替它決定。
+
 ## Design Invariants
 
 - **PK-1 純**：`picking` 不開 World、不讀時鐘、不讀檔、不用全域狀態；同樣的狀態與輸入給同樣的事件與順序。
@@ -136,3 +154,7 @@ World 端（`world_picking`，第 4 節）；backend；`gyo.ui` 的焦點、hove
 - **PK-8 一幀的先後**：`InputSet` → `PickingInputSet` → `PickingPostInputSet`（指標位置）→ `PickingBackendSet` → `PickingHoverSet`；同一幀的事件在 `Update` 讀得到，observer 在 `PickingHoverSet` 那個 stage 的同步點收到。
 - **PK-9 兩路同序**：observer 收到的與 `PickingMessage` 讀到的，是同一串事件、同樣的先後。
 - **PK-10 依賴**：`world_picking` 只依賴 `picking`、`input`、`camera`、`asset`、`world_asset`、`json`；不依賴 `ui`、`render`、`physics_3d`、`window`、任何 backend。
+- **PK-11 指標射線**：`PointerRays` 由 `world_picking` 在 `PickingPostInputSet`、`UpdatePointerLocations` 之後每幀重算：每個有位置的指標 × 每台 `active`、`valid`、`CameraTarget` 等於指標的 target、指標在它邏輯視區裡（半開）的相機，一條起點在近平面、方向正規化的射線（`ViewportToWorld`）；轉換失敗的沒有；picking 不跑時不重算。作者在 `PickingPostInputSet` 之後、`PickingBackendSet` 之前加的射線，backend 一樣用。
+- **PK-12 sprite 的命中**（`sprite_picking`）：只用掛 `Camera2d`、正交投影的相機的射線；命中＝射線在近、遠平面之間交 sprite 平面，交點在 `SpriteBounds` 裡（左下含、右上不含），`RenderLayers` 相交，圖可畫；depth＝交點離近平面的距離；回報順序照畫的先後由上往下（z 大、id 大的先）；`PickOrder{camera.order, 0, 0}`。
+- **PK-13 collider 的命中**（`physics_picking`）：只用掛 `Camera3d` 的相機的射線；從近平面出發穿過的每個 collider 各一筆（`RayHits`，姿態規則與錯誤照 `physics_3d`；起點在形狀內的 depth 0）；depth＝離近平面的距離；`PickOrder{camera.order, 0, 0}`；錯誤回給 System（World 中斷），不略過。
+- **PK-14 依賴**：`sprite_picking` 只依賴 `picking`、`world_picking`、`render`、`world_render`、`camera`、`transform`、`world_asset`；`physics_picking` 只依賴 `picking`、`world_picking`、`physics_3d`、`camera`、`transform`；`world_picking` 不依賴任何 backend（PK-10 不變）；`physics_3d` 不依賴 picking。連結由各自測試目錄的 `gyo_expect_links` 查。

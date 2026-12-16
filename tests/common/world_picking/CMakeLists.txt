@@ -2,7 +2,7 @@
 # the mapping of input's mouse Messages, the pointers' places, the two roads of the events and PickingInteraction, in
 # a Game World with world_asset, input and world_picking and a backend written in the test. Offline: no device.
 add_executable(gyo_world_picking_tests TestMain.cpp WorldPickingTests.cpp)
-target_link_libraries(gyo_world_picking_tests PRIVATE GYO::WorldPicking GYO::WorldAsset GYO::Input GYO::Picking
+target_link_libraries(gyo_world_picking_tests PRIVATE GYO::WorldPicking GYO::WorldAsset GYO::Input GYO::Picking GYO::Camera GYO::Transform
     gyo_test_support doctest::doctest)
 target_include_directories(gyo_world_picking_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tests/common/asset"
     "${GYO_REPOSITORY_ROOT}/tests/common/world_asset")

@@ -18,10 +18,12 @@
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/Relationship.hpp"
 #include "engine/kernel/World.hpp"
+#include "engine/math/linear/Vec3.hpp"
 #include "engine/picking/Events.hpp"
 #include "engine/picking/Hits.hpp"
 #include "engine/picking/PickingState.hpp"
 #include "engine/picking/StepPicking.hpp"
+#include "engine/transform/Transform.hpp"
 #include "engine/world_asset/AssetRequests.hpp"
 #include "engine/world_asset/AssetView.hpp"
 
@@ -51,6 +53,44 @@ void PointerLocations::Remove(const Picking::PointerId pointer) {
 
 namespace {
 
+[[nodiscard]] auto KeyOf(const PointerRays::Entry& entry) { return std::pair{entry.pointer, entry.camera}; }
+
+} // namespace
+
+std::optional<Math::Ray> PointerRays::Of(const Picking::PointerId pointer, const Kernel::EntityId camera) const {
+    const auto key = std::pair{pointer, camera};
+    const auto found = std::ranges::lower_bound(entries_, key, {}, &KeyOf);
+    if (found == entries_.end() || KeyOf(*found) != key) return std::nullopt;
+    return found->ray;
+}
+
+void PointerRays::Set(const Picking::PointerId pointer, const Kernel::EntityId camera, const Math::Ray& ray) {
+    const auto key = std::pair{pointer, camera};
+    const auto found = std::ranges::lower_bound(entries_, key, {}, &KeyOf);
+    if (found != entries_.end() && KeyOf(*found) == key) {
+        found->ray = ray;
+    } else {
+        entries_.insert(found, Entry{pointer, camera, ray});
+    }
+}
+
+const PickingOptions& PickingOptionsOf(const Orchestration::WorldSetup& setup) {
+    static const PickingOptions defaults{};
+    const PickingOptions* given = setup.Options<PickingOptions>();
+    return given != nullptr ? *given : defaults;
+}
+
+Kernel::Mount BackendMount(const Orchestration::WorldSetup& setup) {
+    const PickingOptions& options = PickingOptionsOf(setup);
+    Kernel::Mount mount;
+    mount.schedule = options.schedule;
+    mount.stage = options.stage;
+    mount.sets.push_back(PickingBackendSet{});
+    return mount;
+}
+
+namespace {
+
 using SystemResult = Base::Result<void, Kernel::KernelError>;
 using Picking::PointerInput;
 
@@ -63,6 +103,9 @@ struct MapPointerInputSystem final {
 struct UpdatePointerLocationsSystem final {
     static constexpr std::string_view kName = "UpdatePointerLocations";
 };
+struct UpdatePointerRaysSystem final {
+    static constexpr std::string_view kName = "UpdatePointerRays";
+};
 struct UpdatePickingRunSystem final {
     static constexpr std::string_view kName = "UpdatePickingRun";
 };
@@ -72,9 +115,6 @@ struct StepPickingEventsSystem final {
 struct UpdatePickingInteractionSystem final {
     static constexpr std::string_view kName = "UpdatePickingInteraction";
 };
-
-// The mouse: the one pointer input's Messages are mapped to (input has one window, the main target).
-constexpr Picking::PointerId kMouse{Picking::PointerId::Kind::Mouse, 0};
 
 // MapPointerInput's memory (a Local): the mouse as input told it, read every frame whether picking runs or not.
 struct MouseMemory final {
@@ -166,7 +206,7 @@ SystemResult MapPointerInput(Kernel::MessageReader<Input::CursorMoved> moves,
                             const Time::TimePoint time, const Math::Vec2 delta = {},
                             const Picking::PointerButton button = Picking::PointerButton::Primary) {
         if (!run->runs) return;
-        out.Send(PointerInput{.pointer = kMouse,
+        out.Send(PointerInput{.pointer = Picking::kMousePointer,
                               .location = location,
                               .action = action,
                               .button = button,
@@ -194,7 +234,7 @@ SystemResult MapPointerInput(Kernel::MessageReader<Input::CursorMoved> moves,
     if (run->started) {
         if (mouse.position) {
             send(PointerInput::Action::Move, *mouse.position, mouse.time);
-        } else if (const std::optional<Picking::PointerLocation> held = picking->LocationOf(kMouse)) {
+        } else if (const std::optional<Picking::PointerLocation> held = picking->LocationOf(Picking::kMousePointer)) {
             sendAt(PointerInput::Action::Leave, *held, mouse.time);
         }
     }
@@ -251,6 +291,47 @@ SystemResult UpdatePointerLocations(Kernel::MessageReader<PointerInput> inputs, 
             places.Set(input->pointer, input->location);
         }
     }
+    return {};
+}
+
+// ---- UpdatePointerRays
+
+using RayCamerasQuery =
+    Kernel::Query<Kernel::Read<Camera::Camera>, Kernel::Read<Camera::ComputedCamera>, Kernel::Read<Transform::GlobalTransform>>;
+
+// Whether position (logical pixels of the target) is in the camera's viewport: left and top edges in, right and bottom
+// out (as the UI backend's elements).
+bool InViewport(const Camera::ComputedCamera& computed, const Math::Vec2 position) {
+    const float scale = computed.scaleFactor;
+    const float left = static_cast<float>(computed.viewport.position.x) / scale;
+    const float top = static_cast<float>(computed.viewport.position.y) / scale;
+    const float right = static_cast<float>(computed.viewport.position.x + computed.viewport.size.x) / scale;
+    const float bottom = static_cast<float>(computed.viewport.position.y + computed.viewport.size.y) / scale;
+    return position.x >= left && position.x < right && position.y >= top && position.y < bottom;
+}
+
+// PointerRays made again for this frame (Bevy's RayMap::repopulate, backend.rs:298-344), from the pointers' places and
+// the cameras as last drawn (their ComputedCamera and GlobalTransform are written after this stage). While picking does
+// not run nothing is made again: the rays stay those of the last frame it ran.
+SystemResult UpdatePointerRays(Kernel::Res<PickingRun> run, Kernel::Res<PointerLocations> locations,
+                               RayCamerasQuery cameras, Kernel::Query<Kernel::Read<Camera::CameraTarget>> targets,
+                               Kernel::ResMut<PointerRays> rays) {
+    if (!run->runs) return {};
+    PointerRays& out = rays.Get();
+    out.Clear();
+    if (locations->All().empty()) return {};
+    cameras.ForEach([&](const Kernel::EntityId id, const Camera::Camera& camera, const Camera::ComputedCamera& computed,
+                        const Transform::GlobalTransform& view) {
+        if (!camera.active || !computed.valid) return;
+        const Camera::CameraTarget* given = targets.Get<Camera::CameraTarget>(id);
+        const Camera::CameraTarget target = given != nullptr ? *given : Camera::kMainTarget;
+        for (const auto& [pointer, location] : locations->All()) {
+            if (location.target != target || !InViewport(computed, location.position)) continue;
+            const auto ray = Camera::ViewportToWorld(computed, view, location.position);
+            if (!ray) continue;
+            out.Set(pointer, id, Math::Ray{ray->origin, Math::Normalize(ray->direction)});
+        }
+    });
     return {};
 }
 
@@ -349,15 +430,14 @@ void PutIfAbsent(Kernel::World& world, T value) {
 } // namespace
 
 void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
-    static const PickingOptions defaults{};
-    const PickingOptions* given = setup.Options<PickingOptions>();
-    const PickingOptions& options = given != nullptr ? *given : defaults;
+    const PickingOptions& options = PickingOptionsOf(setup);
     Kernel::Registrar& r = setup.Registrar();
 
     r.Resource<Picking::PickingState>({.name = "PickingState"});
     r.Resource<PickingSwitch>({.name = "PickingSwitch"});
     r.Resource<PickingRun>({.name = "PickingRun"});
     r.Resource<PointerLocations>({.name = "PointerLocations"});
+    r.Resource<PointerRays>({.name = "PointerRays"});
     r.Component<Picking::Pickable>({.name = "Pickable"});
     r.Component<PickingInteraction>({.name = "PickingInteraction"});
     r.Message<PointerInput>({.name = "PointerInput"});
@@ -386,6 +466,8 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
     }
     r.AddSystem<&UpdatePointerLocations>(
         At(UpdatePointerLocationsSystem::kName, options, {.sets = {PickingPostInputSet{}}}));
+    r.AddSystem<&UpdatePointerRays>(At(UpdatePointerRaysSystem::kName, options,
+                                       {.sets = {PickingPostInputSet{}}, .after = {UpdatePointerLocationsSystem{}}}));
     r.AddSystem<&StepPickingEvents>(At(StepPickingEventsSystem::kName, options, {.sets = {PickingHoverSet{}}}));
     r.AddSystem<&UpdatePickingInteraction>(
         At(UpdatePickingInteractionSystem::kName, options, {.sets = {PickingHoverSet{}}, .after = {StepPickingEventsSystem{}}}));
@@ -394,6 +476,7 @@ void WorldPickingModule::Build(Orchestration::WorldSetup& setup) {
                       Kernel::World& world) -> Base::Result<void, Orchestration::OrchestrationError> {
         PutIfAbsent(world, Picking::PickingState{});
         PutIfAbsent(world, PointerLocations{});
+        PutIfAbsent(world, PointerRays{});
         PutIfAbsent(world, PickingSwitch{});
         world.SetResource(PickingRun{});
         // Without an author's file the engine's settings run from the first frame (ones the author put before stay);
