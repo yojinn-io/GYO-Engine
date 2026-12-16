@@ -240,3 +240,11 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
 - 突變的選法和主會話轉來的 12-17 新原則（只跑改動行上的、新加或改過的、殺它的案例被改過的三種，不再完整重跑）相同，所以不再排 Linux 主機。
 - L1（run 49875859387，head `47063f40c`）：linux-x64、windows-x64、macos-arm64 與 CI gate 都通過。
 - merge-tree：對 gyo2 `baf39ec2e` 沒有衝突；`6cc71af3b` 之後 gyo2 只多了文件，沒有再合併。
+
+## 跟上 gyo2：#512 物品套用 executor 重構（merge `8e5be71cf`，接 gyo2 `9e303c809`）
+
+- 主會話通知 #512 已合（`b40ebad0e`），由本卡 merge 解衝突。
+- 文字上沒有衝突。建置時只有一處對不上：#512 B1 拿掉了 `CheckPlace` 的 rules 參數，本線新加的 `CarriedPlacer::PlaceIn` 照新簽名改（同一個 merge commit）。
+- 原本排在 #512 之後要做的「`PlaceIn` 加 `refusal.item.taken_this_step`」不做了：#512 最後（B6）沒有留下 `TakenThisStep` 這個拒絕，改成 `MoveItems` 發 `TakenOffGround`、`SearchItems` 讀它停止搜索，`PlaceProblem` 沒有新值。
+- 本機 macOS x86_64，`test` preset：logic 135／135、world 339／339（1 skip）、client 238／238。
+- 相關突變 71／71 killed，照 12-17 的三種挑（以合併前 `e15e8533d` 為基準）：`find` 落在合併改動行上的 50 條、新加或改過的 52 條、殺它的案例被改到的 55 條（26 個案例），聯集 71 條。清單與 log 在主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-merge512-ids.txt`、`mut-merge512.log`。
