@@ -8,6 +8,7 @@
 #include "engine/base/Assert.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <climits>
 #include <cstdint>
 #include <limits>
@@ -532,6 +533,40 @@ Base::Result<FileStatus, OSError> Stat(const std::string_view utf8Path) {
     if (out.kind == FileKind::Regular) out.sizeBytes = status.value().sizeBytes;
     out.modifiedSinceUnixEpoch = SinceUnixEpoch(status.value().written);
     return out;
+}
+
+Base::Result<std::vector<std::string>, OSError> ListDirectory(const std::string_view utf8Path) {
+    if (auto checked = Detail::CheckPath(utf8Path); !checked) return Base::Err(std::move(checked.error()));
+    if (utf8Path.find_first_of("*?<>\"") != std::string_view::npos) {
+        return Base::Err(
+            Detail::RefusedArgument(OSErrorCode::InvalidPath, "a wildcard character in a folder's path", utf8Path.size()));
+    }
+    auto folder = OSCallPath(utf8Path);
+    if (!folder) return Base::Err(std::move(folder.error()));
+    std::wstring pattern = std::move(folder).value();
+    if (!pattern.ends_with(L'\\') && !pattern.ends_with(L'/')) pattern += L'\\';
+    pattern += L'*';
+    WIN32_FIND_DATAW found{};
+    const HANDLE search =
+        ::FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &found, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+    if (search == INVALID_HANDLE_VALUE) return Base::Err(FromWin32(::GetLastError(), "cannot open the folder", utf8Path));
+    const std::unique_ptr<void, BOOL(WINAPI*)(HANDLE)> closer(search, &::FindClose);
+    std::vector<std::string> names;
+    for (;;) {
+        const std::wstring_view name(found.cFileName);
+        if (name != L"." && name != L"..") {
+            auto utf8 = ToUtf8(name, utf8Path);
+            if (!utf8) return Base::Err(std::move(utf8.error()));
+            names.push_back(std::move(utf8).value());
+        }
+        if (::FindNextFileW(search, &found) == FALSE) {
+            const DWORD error = ::GetLastError();
+            if (error == ERROR_NO_MORE_FILES) break;
+            return Base::Err(FromWin32(error, "cannot read the folder", utf8Path));
+        }
+    }
+    std::sort(names.begin(), names.end());
+    return names;
 }
 
 Base::Result<bool, OSError> Exists(const std::string_view utf8Path) {

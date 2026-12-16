@@ -15,11 +15,14 @@
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -245,6 +248,34 @@ Base::Result<void, OSError> RenameReplacing(const std::string_view utf8From, con
         return Base::Err(FromErrno(error, "cannot rename the file over its target", utf8To));
     }
     return {};
+}
+
+Base::Result<std::vector<std::string>, OSError> ListDirectory(const std::string_view utf8Path) {
+    if (auto checked = Detail::CheckPath(utf8Path); !checked) return Base::Err(std::move(checked.error()));
+    const std::string path(utf8Path);
+    const std::unique_ptr<DIR, int (*)(DIR*)> folder(::opendir(path.c_str()), &::closedir);
+    if (!folder) {
+        const int error = errno;
+        return Base::Err(FromErrno(error, "cannot open the folder", utf8Path));
+    }
+    std::vector<std::string> names;
+    for (;;) {
+        errno = 0;
+        const dirent* entry = ::readdir(folder.get());
+        if (entry == nullptr) {
+            if (const int error = errno; error != 0) return Base::Err(FromErrno(error, "cannot read the folder", utf8Path));
+            break;
+        }
+        const std::string_view name(entry->d_name);
+        if (name == "." || name == "..") continue;
+        if (!Detail::IsValidUtf8(name)) {
+            return Base::Err(Detail::RefusedArgument(OSErrorCode::InvalidEncoding, "a name in the folder is not valid UTF-8",
+                                                     utf8Path.size()));
+        }
+        names.emplace_back(name);
+    }
+    std::sort(names.begin(), names.end());
+    return names;
 }
 
 Base::Result<void, OSError> RemoveFile(const std::string_view utf8Path) {

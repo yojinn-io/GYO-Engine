@@ -117,6 +117,13 @@ private:
 // error's path_bytes is utf8To's.
 [[nodiscard]] Base::Result<void, OSError> RenameReplacing(std::string_view utf8From, std::string_view utf8To);
 
+// The names in a folder, one level, sorted by their UTF-8 bytes; not "." or "..". A name is the entry's own
+// (a link is listed, not followed). NotFound when the folder is not there; a path that is not a folder, or a folder
+// that cannot be read, is the native error's code; a name with no UTF-8 form is InvalidEncoding (POSIX names are bytes).
+// Windows refuses the wildcard characters * ? < > " in the path (InvalidPath), which its search would take as a
+// pattern. As Godot's DirAccess and Bevy's AssetReader::read_directory; not recursive.
+[[nodiscard]] Base::Result<std::vector<std::string>, OSError> ListDirectory(std::string_view utf8Path);
+
 // Removes a file. A directory is not removed: InvalidPath on every platform. A
 // missing file is NotFound.
 [[nodiscard]] Base::Result<void, OSError> RemoveFile(std::string_view utf8Path);

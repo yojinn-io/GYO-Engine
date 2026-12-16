@@ -1,0 +1,3 @@
+# roundtrip compares the sample byte for byte with what the editor writes (LF line ends): no line ending conversion
+# on checkout, on any platform.
+*.item_db.json -text
