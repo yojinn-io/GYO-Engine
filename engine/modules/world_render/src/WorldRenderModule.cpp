@@ -77,47 +77,50 @@ SystemResult SettleOnceUpdates(Kernel::Query<Kernel::Write<Render::TargetUpdate>
     return {};
 }
 
-// The cameras whose TemporalAntiAliasing had reset at the end of the last frame (render-pipeline D declaration 3.3
-// point 2): the render World drew them reset, as it does a TargetUpdate::Once (SeenOnce).
-struct SeenTaaResets final {
+// The cameras whose CameraCut had reset at the end of the last frame (render-pipeline G declaration 2.3 point 4, Q-G-1
+// A; D declaration 3.3 point 2 for TAA's reset before it): the render World drew them reset, as it does a
+// TargetUpdate::Once (SeenOnce).
+struct SeenCameraCuts final {
     static constexpr bool kInSummary = false;
     std::vector<Kernel::EntityId> cameras;
 };
 
-// At the end of the frame (Last): which cameras reset their TAA now.
-SystemResult NoteTaaResets(Kernel::Query<Kernel::Read<Render::TemporalAntiAliasing>> taas, Kernel::ResMut<SeenTaaResets> seen) {
+// At the end of the frame (Last): which cameras cut now.
+SystemResult NoteCameraCuts(Kernel::Query<Kernel::Read<Render::CameraCut>> cuts, Kernel::ResMut<SeenCameraCuts> seen) {
     std::vector<Kernel::EntityId> cameras;
-    taas.ForEach([&](const Kernel::EntityId id, const Render::TemporalAntiAliasing& taa) {
-        if (taa.reset) cameras.push_back(id);
+    cuts.ForEach([&](const Kernel::EntityId id, const Render::CameraCut& cut) {
+        if (cut.reset) cameras.push_back(id);
     });
     seen.Get().cameras = std::move(cameras);
     return {};
 }
 
 // At the start of the next frame (First): those still reset drew reset; their reset is false from now on (Bevy writes
-// it back while extracting, bevy_anti_alias/src/taa/mod.rs:151-160; here the source's own System, as an extract only
+// TAA's back while extracting, bevy_anti_alias/src/taa/mod.rs:151-160; here the source's own System, as an extract only
 // reads).
-SystemResult SettleTaaResets(Kernel::Query<Kernel::Write<Render::TemporalAntiAliasing>> taas, Kernel::Res<SeenTaaResets> seen) {
-    taas.ForEach([&](const Kernel::EntityId id, Kernel::Mut<Render::TemporalAntiAliasing> taa) {
-        if (!taa.Read().reset) return;
+SystemResult SettleCameraCuts(Kernel::Query<Kernel::Write<Render::CameraCut>> cuts, Kernel::Res<SeenCameraCuts> seen) {
+    cuts.ForEach([&](const Kernel::EntityId id, Kernel::Mut<Render::CameraCut> cut) {
+        if (!cut.Read().reset) return;
         if (std::find(seen->cameras.begin(), seen->cameras.end(), id) == seen->cameras.end()) return;
-        taa.Get().reset = false;
+        cut.Get().reset = false;
     });
     return {};
 }
 
-// At the start of the frame (First), while the World has a camera with TemporalAntiAliasing: each Mesh3d's
+// At the start of the frame (First), while the World has a camera with motion (TemporalAntiAliasing, MotionBlur or
+// MotionVectorPrepass; G declaration 2.3 point 2): each Mesh3d's
 // GlobalTransform and SkinPose as the last frame left them, into its PreviousGlobalTransform and PreviousSkinPose
 // (inserted where it has none; D declaration 3.3 point 5; Bevy's update_previous_view_data and
 // update_mesh_previous_global_transforms, bevy_render/src/camera/mod.rs and bevy_pbr/src/prepass/mod.rs, in PreUpdate).
-// Without a TAA camera nothing is copied: a World without one pays nothing for it.
-SystemResult KeepPreviousMeshes(Kernel::Query<Kernel::With<Render::TemporalAntiAliasing>> taas,
+// Without such a camera nothing is copied: a World without one pays nothing for it.
+SystemResult KeepPreviousMeshes(Kernel::Query<Kernel::With<Render::TemporalAntiAliasing>> taas, Kernel::Query<Kernel::With<Render::MotionBlur>> blurs,
+                                Kernel::Query<Kernel::With<Render::MotionVectorPrepass>> motionPrepasses,
                                 Kernel::Query<Kernel::Read<Transform::GlobalTransform>, Kernel::With<Render::Mesh3d>> globals,
                                 Kernel::Query<Kernel::Read<Render::SkinPose>, Kernel::With<Render::Mesh3d>> poses,
                                 Kernel::Query<Kernel::Write<Render::PreviousGlobalTransform>> previousGlobals,
                                 Kernel::Query<Kernel::Write<Render::PreviousSkinPose>> previousPoses,
                                 Kernel::CommandsFor<Kernel::Inserts<Render::PreviousGlobalTransform, Render::PreviousSkinPose>, Kernel::Removes<>> commands) {
-    if (taas.Count() == 0) return {};
+    if (taas.Count() == 0 && blurs.Count() == 0 && motionPrepasses.Count() == 0) return {};
     globals.ForEach([&](const Kernel::EntityId id, const Transform::GlobalTransform& global) {
         if (Kernel::Mut<Render::PreviousGlobalTransform> previous = previousGlobals.GetMut<Render::PreviousGlobalTransform>(id)) {
             previous.Get().matrix = global.matrix;
@@ -172,6 +175,9 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Component<Render::Skybox>({.name = "Skybox"});
     r.Component<Render::EnvironmentMapLight>({.name = "EnvironmentMapLight"});
     r.Component<Render::TemporalAntiAliasing>({.name = "TemporalAntiAliasing"});
+    r.Component<Render::CameraCut>({.name = "CameraCut"});
+    r.Component<Render::MotionBlur>({.name = "MotionBlur"});
+    r.Component<Render::MotionVectorPrepass>({.name = "MotionVectorPrepass"});
     r.Component<Render::PreviousGlobalTransform>({.name = "PreviousGlobalTransform"});
     r.Component<Render::PreviousSkinPose>({.name = "PreviousSkinPose"});
     r.Component<Render::Bloom>({.name = "Bloom"});
@@ -192,7 +198,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<Render::GlobalAmbientLight>({.name = "GlobalAmbientLight"});
     r.Resource<Render::RenderTargets>({.name = "RenderTargets"});
     r.Resource<SeenOnce>({.name = "SeenOnce"});
-    r.Resource<SeenTaaResets>({.name = "SeenTaaResets"});
+    r.Resource<SeenCameraCuts>({.name = "SeenCameraCuts"});
     Kernel::SystemOptions write;
     write.name = "WriteRenderTargetSizes";
     Kernel::Mount mount;
@@ -215,20 +221,20 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
     noteMount.stage = options.noteOnceStage;
     note.mounts.push_back(std::move(noteMount));
     r.AddSystem<&NoteOnceUpdates>(std::move(note));
-    Kernel::SystemOptions settleTaa;
-    settleTaa.name = "SettleTaaResets";
-    Kernel::Mount settleTaaMount;
-    settleTaaMount.schedule = options.schedule;
-    settleTaaMount.stage = options.settleOnceStage;
-    settleTaa.mounts.push_back(std::move(settleTaaMount));
-    r.AddSystem<&SettleTaaResets>(std::move(settleTaa));
-    Kernel::SystemOptions noteTaa;
-    noteTaa.name = "NoteTaaResets";
-    Kernel::Mount noteTaaMount;
-    noteTaaMount.schedule = options.schedule;
-    noteTaaMount.stage = options.noteOnceStage;
-    noteTaa.mounts.push_back(std::move(noteTaaMount));
-    r.AddSystem<&NoteTaaResets>(std::move(noteTaa));
+    Kernel::SystemOptions settleCuts;
+    settleCuts.name = "SettleCameraCuts";
+    Kernel::Mount settleCutsMount;
+    settleCutsMount.schedule = options.schedule;
+    settleCutsMount.stage = options.settleOnceStage;
+    settleCuts.mounts.push_back(std::move(settleCutsMount));
+    r.AddSystem<&SettleCameraCuts>(std::move(settleCuts));
+    Kernel::SystemOptions noteCuts;
+    noteCuts.name = "NoteCameraCuts";
+    Kernel::Mount noteCutsMount;
+    noteCutsMount.schedule = options.schedule;
+    noteCutsMount.stage = options.noteOnceStage;
+    noteCuts.mounts.push_back(std::move(noteCutsMount));
+    r.AddSystem<&NoteCameraCuts>(std::move(noteCuts));
     Kernel::SystemOptions keep;
     keep.name = "KeepPreviousMeshes";
     Kernel::Mount keepMount;
@@ -241,7 +247,7 @@ void WorldRenderModule::Build(Orchestration::WorldSetup& setup) {
         if (world.Resource<Render::GlobalAmbientLight>() == nullptr) world.SetResource(Render::GlobalAmbientLight{});
         if (world.Resource<Render::RenderTargets>() == nullptr) world.SetResource(Render::RenderTargets{});
         if (world.Resource<SeenOnce>() == nullptr) world.SetResource(SeenOnce{});
-        if (world.Resource<SeenTaaResets>() == nullptr) world.SetResource(SeenTaaResets{});
+        if (world.Resource<SeenCameraCuts>() == nullptr) world.SetResource(SeenCameraCuts{});
         return {};
     });
 }

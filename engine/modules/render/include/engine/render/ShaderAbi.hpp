@@ -799,6 +799,25 @@ struct DepthOfFieldParameters final {
 };
 static_assert(sizeof(DepthOfFieldParameters) == 48);
 
+// ---- The motion blur pass (render-pipeline G declaration 2.3 points 5 and 6; MotionBlur.hpp's CameraMotionBlurPass):
+// the Engine's full-screen shader of Bevy's motion_blur.wesl (bevy_post_process/src/motion_blur, at 6a911653f). Its
+// inputs: the camera's current picture (read between its texels linearly), its motion and its depth (each read at a
+// texel's centre). It takes MotionBlurParameters.
+inline constexpr std::string_view kMotionBlurFragmentSource = "motion_blur.frag.hlsl";
+inline constexpr std::uint32_t kMotionBlurInputs = 3;
+struct MotionBlurParameters final {
+    // MotionBlur's shutterAngle and samples; the camera's frames since its history started (CameraHistory::frame, the
+    // noise's frame: the shader takes it modulo 64, so the low 32 bits do); 0.
+    float shutterAngle;
+    std::uint32_t samples;
+    std::uint32_t frame;
+    std::uint32_t unused;
+};
+static_assert(sizeof(MotionBlurParameters) == 16);
+[[nodiscard]] constexpr MotionBlurParameters ToMotionBlurParameters(const float shutterAngle, const std::uint32_t samples, const std::uint64_t frame) noexcept {
+    return MotionBlurParameters{shutterAngle, samples, static_cast<std::uint32_t>(frame), 0};
+}
+
 // ---- The FXAA pass (render-pipeline D declaration 2.3 point 4; Compose.hpp's FxaaPass): a full-screen fragment shader of
 // the Engine's own (NVIDIA's FXAA 3.11 as Bevy's fxaa.wesl has it). Its one input is a picture of bytes as large as the
 // target, read between its texels linearly; its parameters one float4: lane 0 the edge threshold, lane 1 the edge

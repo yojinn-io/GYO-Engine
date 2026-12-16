@@ -13,10 +13,12 @@
 #include "engine/kernel/Registry.hpp"
 #include "engine/kernel/World.hpp"
 #include "engine/render/Bloom.hpp"
+#include "engine/render/CameraHistory.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/DepthOfField.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/Lights.hpp"
+#include "engine/render/MotionBlur.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Prepass.hpp"
 #include "engine/render/RenderShaders.hpp"
@@ -36,8 +38,8 @@ using SystemResult = Base::Result<void, Kernel::KernelError>;
 struct ExtractCamerasSystem final {
     static constexpr std::string_view kName = "ExtractCameras";
 };
-struct ExtractCameraTaaSystem final {
-    static constexpr std::string_view kName = "ExtractCameraTaa";
+struct ExtractCameraMotionSystem final {
+    static constexpr std::string_view kName = "ExtractCameraMotion";
 };
 struct ExtractDepthOfFieldSystem final {
     static constexpr std::string_view kName = "ExtractDepthOfField";
@@ -158,48 +160,66 @@ SystemResult ExtractCameras(Kernel::Extract<Kernel::Read<Camera::Camera>> camera
 // with the same samples tests the one depth of that target and samples. Made by the render World itself, following
 // their target's size; let go when no camera draws with them. A bloom's mip chain likewise (BloomTargets), sized by its
 // viewport.
-// Each 3D camera's TAA (render-pipeline D declaration 3.3 points 3 and 4; Taa.hpp): a camera with TemporalAntiAliasing
-// and Msaa above Off does not draw it (taaSkipped, counted: Bevy asks for Msaa::Off, bevy_anti_alias/src/taa/mod.rs:153);
-// the others' histories brought in step (SyncTaaHistories, in the cameras' order) and their jitter and views put on
-// them. A history read this frame was drawn the frame before: retained (render-pipeline declaration 14.11). Before
-// ExtractCameraSettings, whose picture and prepass needs follow it.
-SystemResult ExtractCameraTaa(Kernel::Extract<Kernel::Read<Render::TemporalAntiAliasing>> taas, Kernel::Extract<Kernel::Read<Render::Hdr>> hdr,
-                              Kernel::Extract<Kernel::Read<Render::Msaa>> msaas, Kernel::ResMut<Render::ExtractedCameras> cameras,
-                              Kernel::Res<Render::TargetTextures> targetTextures, Kernel::ResMut<Render::TaaHistories> histories,
-                              Kernel::ResMut<Render::RenderTextures> textures) {
-    std::vector<Render::TaaNeed> needs;
+// Each 3D camera's motion (render-pipeline G declaration 2.3 points 1 to 4, widening D declaration 3.3 points 3 and 4;
+// CameraHistory.hpp): a camera with TemporalAntiAliasing, MotionBlur or MotionVectorPrepass has its prepass write
+// motion, unless its Msaa is above Off (its TAA and MotionBlur then not drawn: taaSkipped, motionBlurSkipped, counted;
+// Bevy asks for Msaa::Off for TAA, bevy_anti_alias/src/taa/mod.rs:153); the others' histories brought in step
+// (SyncCameraHistories, in the cameras' order, its CameraCut's reset) and their history, their TAA's jitter and views
+// put on them. TAA and MotionBlur read and rewrite the camera's picture (postProcessed). A TAA history read this frame
+// was drawn the frame before: retained (render-pipeline declaration 14.11). Before ExtractCameraSettings, whose picture
+// and prepass needs follow it.
+SystemResult ExtractCameraMotion(Kernel::Extract<Kernel::Read<Render::TemporalAntiAliasing>> taas, Kernel::Extract<Kernel::Read<Render::MotionBlur>> blurs,
+                                 Kernel::Extract<Kernel::Read<Render::MotionVectorPrepass>> motionPrepasses,
+                                 Kernel::Extract<Kernel::Read<Render::CameraCut>> cuts, Kernel::Extract<Kernel::Read<Render::Hdr>> hdr,
+                                 Kernel::Extract<Kernel::Read<Render::Msaa>> msaas, Kernel::ResMut<Render::ExtractedCameras> cameras,
+                                 Kernel::Res<Render::TargetTextures> targetTextures, Kernel::ResMut<Render::CameraHistories> histories,
+                                 Kernel::ResMut<Render::RenderTextures> textures) {
+    std::vector<Render::CameraHistoryNeed> needs;
     for (Render::ExtractedCamera& camera : cameras.Get().cameras) {
+        if (!camera.is3d) continue;
         const Render::TemporalAntiAliasing* taa = taas.Get(camera.entity);
-        if (!camera.is3d || taa == nullptr) continue;
+        const Render::MotionBlur* blur = blurs.Get(camera.entity);
+        if (taa == nullptr && blur == nullptr && !motionPrepasses.Contains(camera.entity)) continue;
         const Render::Msaa* m = msaas.Get(camera.entity);
-        camera.taaSkipped = Render::TaaSkipped(true, m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1);
-        if (camera.taaSkipped) continue;
+        const bool multisampled = Render::IsMultisampled(m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1);
+        camera.taaSkipped = taa != nullptr && multisampled;
+        camera.motionBlurSkipped = blur != nullptr && multisampled;
+        if (multisampled) continue;
+        if (blur != nullptr) camera.motionBlur = *blur;
+        camera.postProcessed = camera.postProcessed || taa != nullptr || blur != nullptr;
+        const Render::CameraCut* cut = cuts.Get(camera.entity);
         const Camera::Viewport& vp = camera.computed.viewport;
-        needs.push_back(Render::TaaNeed{camera.entity, camera.target, hdr.Contains(camera.entity), taa->reset, camera.view.clipFromWorld,
-                                        camera.computed.clipFromView, camera.view.viewFromWorld, Math::Vec2{static_cast<float>(vp.size.x), static_cast<float>(vp.size.y)}});
+        needs.push_back(Render::CameraHistoryNeed{camera.entity, camera.target, hdr.Contains(camera.entity), taa != nullptr, cut != nullptr && cut->reset,
+                                                  camera.view.clipFromWorld, camera.computed.clipFromView, camera.view.viewFromWorld,
+                                                  Math::Vec2{static_cast<float>(vp.size.x), static_cast<float>(vp.size.y)}});
     }
-    const std::vector<Render::CameraTaa> drawn = Render::SyncTaaHistories(needs, targetTextures->table, textures.Get(), histories.Get());
+    const std::vector<Render::SyncedCameraHistory> drawn = Render::SyncCameraHistories(needs, targetTextures->table, textures.Get(), histories.Get());
     std::size_t next = 0;
     for (Render::ExtractedCamera& camera : cameras.Get().cameras) {
         if (next == needs.size() || needs[next].camera != camera.entity) continue;
-        camera.taa = drawn[next++];
-        if (!camera.taa->reset) cameras.Get().retained.push_back(camera.taa->read);
+        camera.history = drawn[next].history;
+        camera.taa = drawn[next].taa;
+        ++next;
+        if (camera.taa && !camera.taa->reset) cameras.Get().retained.push_back(camera.taa->read);
     }
     return {};
 }
 
 // After ExtractCameras: each 3D camera's DepthOfField (render-pipeline G declaration 1.2 point 2; DepthOfField.hpp),
 // its circle of confusion's scale from its projection; a camera with Msaa above Off does not draw it (depthOfFieldSkipped,
-// counted). Before ExtractCameraSettings, whose picture need follows it (a System of its own, as ExtractCameraTaa:
-// ExtractCameraSettings takes as many parameters as a System may).
+// counted); a camera drawing it has its picture read and rewritten (postProcessed). Before ExtractCameraSettings, whose
+// picture need follows it (a System of its own, as ExtractCameraMotion: ExtractCameraSettings takes as many parameters as
+// a System may).
 SystemResult ExtractDepthOfField(Kernel::Extract<Kernel::Read<Render::DepthOfField>> dofs, Kernel::Extract<Kernel::Read<Render::Msaa>> msaas,
                                  Kernel::ResMut<Render::ExtractedCameras> cameras) {
     for (Render::ExtractedCamera& camera : cameras.Get().cameras) {
         const Render::DepthOfField* dof = dofs.Get(camera.entity);
         if (!camera.is3d || dof == nullptr) continue;
         const Render::Msaa* m = msaas.Get(camera.entity);
-        camera.depthOfFieldSkipped = Render::DepthOfFieldSkipped(m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1);
-        if (!camera.depthOfFieldSkipped) camera.depthOfField = Render::ViewDepthOfFieldOf(*dof, camera.computed.clipFromView);
+        camera.depthOfFieldSkipped = Render::IsMultisampled(m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1);
+        if (camera.depthOfFieldSkipped) continue;
+        camera.depthOfField = Render::ViewDepthOfFieldOf(*dof, camera.computed.clipFromView);
+        camera.postProcessed = true;
     }
     return {};
 }
@@ -231,19 +251,19 @@ SystemResult ExtractCameraSettings(Kernel::Extract<Kernel::Read<Render::Hdr>> hd
         if (const Render::Fxaa* f = fxaas.Get(camera.entity)) camera.fxaa = *f;
         const Render::Msaa* m = msaas.Get(camera.entity);
         const std::uint32_t samples = m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1;
-        // Its TAA (ExtractCameraTaa's) brings a picture and a depth prepass with motion; its depth of field
-        // (ExtractDepthOfField's) a picture.
-        const bool drawsTaa = camera.taa.has_value();
+        // A post-processing pass reading its picture (postProcessed: TAA, MotionBlur and DepthOfField, their own extract
+        // Systems'; Fxaa) brings a picture; its motion (ExtractCameraMotion's history) a depth prepass with motion.
         const Camera::Viewport& vp = camera.computed.viewport;
         const Render::TargetSize viewport{static_cast<std::uint32_t>(vp.size.x), static_cast<std::uint32_t>(vp.size.y)};
-        if (const auto need = Render::PictureNeedOf(camera.entity, camera.target, camera.hdr, samples, camera.fxaa.has_value() || drawsTaa || camera.depthOfField.has_value())) {
+        if (const auto need = Render::PictureNeedOf(camera.entity, camera.target, camera.hdr, samples, camera.fxaa.has_value() || camera.postProcessed)) {
             needs.push_back(*need);
         }
         // Its prepass and SSAO (C declaration 5.3 points 1 and 2): SSAO brings both prepasses, on the depth of its target;
-        // TAA the depth one and its motion.
+        // motion the depth one and its motion target.
         if (const Render::ScreenSpaceAmbientOcclusion* a = ssaos.Get(camera.entity)) camera.ssao = *a;
         if (const auto need = Render::PrepassNeedOf(camera.entity, camera.target, samples, depthPrepasses.Contains(camera.entity),
-                                                    normalPrepasses.Contains(camera.entity), camera.ssao.has_value(), viewport, drawsTaa)) {
+                                                    normalPrepasses.Contains(camera.entity), camera.ssao.has_value(), viewport,
+                                                    camera.history.has_value())) {
             camera.prepass = true;
             prepassNeeds.push_back(*need);
             depthNeeds.push_back(Render::CameraDepthNeed{camera.target, samples});
@@ -310,6 +330,13 @@ SystemResult QueueTaaPasses(Kernel::ResMut<Render::ExtractedCameras> cameras, Ke
     return {};
 }
 
+SystemResult QueueMotionBlurPasses(Kernel::ResMut<Render::ExtractedCameras> cameras, Kernel::ResMut<Render::CameraPasses> passes,
+                                   Kernel::ResMut<Render::RenderShaders> shaders, Kernel::ResMut<Render::CameraPictures> pictures,
+                                   Kernel::ResMut<Render::RenderTextures> textures) {
+    QueuePostProcessWrites(&Render::CameraMotionBlurPass, cameras.Get(), passes.Get(), shaders.Get(), pictures.Get(), textures.Get());
+    return {};
+}
+
 SystemResult QueueDepthOfFieldPasses(Kernel::ResMut<Render::ExtractedCameras> cameras, Kernel::ResMut<Render::CameraPasses> passes,
                                      Kernel::ResMut<Render::RenderShaders> shaders, Kernel::ResMut<Render::CameraPictures> pictures,
                                      Kernel::ResMut<Render::RenderTextures> textures, Kernel::ResMut<Render::RenderTargetCache> cache) {
@@ -359,7 +386,7 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<Render::CameraPictures>({.name = "CameraPictures"});
     r.Resource<Render::BloomTargets>({.name = "BloomTargets"});
     r.Resource<Render::PrepassTargets>({.name = "PrepassTargets"});
-    r.Resource<Render::TaaHistories>({.name = "TaaHistories"});
+    r.Resource<Render::CameraHistories>({.name = "CameraHistories"});
     Kernel::SystemOptions targetsExtract;
     targetsExtract.name = "ExtractRenderTargets";
     Kernel::Mount targetsMount;
@@ -382,20 +409,19 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
         extractMount.schedule = std::string(RenderWorld::kExtractSchedule);
         extractMount.stage = std::string(RenderWorld::kExtractSchedule);
         extractMount.after.push_back(ExtractCamerasSystem{});
+        extractMount.before.push_back(ExtractCameraSettingsSystem{});
         Kernel::SystemOptions system;
         system.name = std::string(name);
         system.mounts.push_back(std::move(extractMount));
         return system;
     };
-    r.AddSystem<&ExtractCameraTaa>(cameraExtract(ExtractCameraTaaSystem::kName));
+    r.AddSystem<&ExtractCameraMotion>(cameraExtract(ExtractCameraMotionSystem::kName));
     r.AddSystem<&ExtractDepthOfField>(cameraExtract(ExtractDepthOfFieldSystem::kName));
     hdrExtract.name = std::string(ExtractCameraSettingsSystem::kName);
     Kernel::Mount hdrMount;
     hdrMount.schedule = std::string(RenderWorld::kExtractSchedule);
     hdrMount.stage = std::string(RenderWorld::kExtractSchedule);
     hdrMount.after.push_back(ExtractCamerasSystem{});
-    hdrMount.after.push_back(ExtractCameraTaaSystem{});
-    hdrMount.after.push_back(ExtractDepthOfFieldSystem{});
     hdrExtract.mounts.push_back(std::move(hdrMount));
     r.AddSystem<&ExtractCameraSettings>(std::move(hdrExtract));
     // The post-processing Systems, chained in the compose stage before ComposeCameraPasses.
@@ -410,6 +436,10 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
     };
     Kernel::Mount taaMount;
     r.AddSystem<&QueueTaaPasses>(postProcess(QueueTaaPassesSystem::kName, std::move(taaMount)));
+    Kernel::Mount motionBlurMount;
+    motionBlurMount.after.push_back(QueueTaaPassesSystem{});
+    motionBlurMount.before.push_back(QueueBloomPassesSystem{});
+    r.AddSystem<&QueueMotionBlurPasses>(postProcess(QueueMotionBlurPassesSystem::kName, std::move(motionBlurMount)));
     Kernel::Mount bloomMount;
     bloomMount.after.push_back(QueueTaaPassesSystem{});
     r.AddSystem<&QueueBloomPasses>(postProcess(QueueBloomPassesSystem::kName, std::move(bloomMount)));
@@ -437,7 +467,7 @@ void CameraRenderModule::Build(Orchestration::WorldSetup& setup) {
         if (world.Resource<Render::CameraPictures>() == nullptr) world.SetResource(Render::CameraPictures{});
         if (world.Resource<Render::BloomTargets>() == nullptr) world.SetResource(Render::BloomTargets{});
         if (world.Resource<Render::PrepassTargets>() == nullptr) world.SetResource(Render::PrepassTargets{});
-        if (world.Resource<Render::TaaHistories>() == nullptr) world.SetResource(Render::TaaHistories{});
+        if (world.Resource<Render::CameraHistories>() == nullptr) world.SetResource(Render::CameraHistories{});
         return {};
     });
 }

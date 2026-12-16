@@ -2152,6 +2152,7 @@ TEST_CASE("render_extract: TAA: a prepass with motion, the TAA pass first in Pos
     game.Insert(2, R::Bloom{});
     game.Insert(2, R::Fxaa{});
     game.Insert(2, R::TemporalAntiAliasing{});
+    game.Insert(2, R::CameraCut{true});
     R::Mesh3d mesh;
     mesh.model = HeldTriangle(1.0F);
     game.Insert(3, mesh);
@@ -2193,7 +2194,7 @@ TEST_CASE("render_extract: TAA: a prepass with motion, the TAA pass first in Pos
     CHECK_MESSAGE((tonemapPass != nullptr && !tonemapPass->inputs.empty() && tonemapPass->inputs[0] == taa->target),
                   "[taa-world-tonemapping-reads] tonemapping reads the current picture (TAA's, bloom added onto it), not the scene's");
     CHECK_MESSAGE(!Unwritten(first, seen.back().retained, textures), "[taa-world-rp3-reset] every picture written before it is read");
-    CHECK_MESSAGE(game.Get<R::TemporalAntiAliasing>(2)->reset, "[taa-world-reset-kept] still reset at the end of the frame it was extracted in");
+    CHECK_MESSAGE(game.Get<R::CameraCut>(2)->reset, "[taa-world-reset-kept] still reset at the end of the frame it was extracted in");
 
     Frames(*p);
     camera = ExtractedOf(*p, 2);
@@ -2201,7 +2202,7 @@ TEST_CASE("render_extract: TAA: a prepass with motion, the TAA pass first in Pos
     const std::vector<R::RenderPass>& second = seen.back().all;
     const R::PassFullscreen* taa2 = TaaPassOf(second);
     REQUIRE(taa2 != nullptr);
-    CHECK_MESSAGE((!game.Get<R::TemporalAntiAliasing>(2)->reset && !camera->taa->reset), "[taa-world-reset-settled] false from the next First on");
+    CHECK_MESSAGE((!game.Get<R::CameraCut>(2)->reset && !camera->taa->reset), "[taa-world-reset-settled] false from the next First on");
     CHECK_MESSAGE((taa2->inputs[1] == camera->taa->read &&
                    std::find(seen.back().retained.begin(), seen.back().retained.end(), camera->taa->read) != seen.back().retained.end()),
                   "[taa-world-retained] the history the frame before wrote is read, retained");
@@ -2215,13 +2216,13 @@ TEST_CASE("render_extract: TAA: a prepass with motion, the TAA pass first in Pos
     CHECK_MESSAGE((SameMatrix(prepass2->clipFromWorld, scene->clipFromWorld) && SameMatrix(prepass2->motionClipFromWorld, camera->view.clipFromWorld)),
                   "[taa-world-prepass-jittered] the prepass's depth jittered as the scene's; its motion by the unjittered views");
 
-    game.Insert(2, R::TemporalAntiAliasing{true});
+    game.Insert(2, R::CameraCut{true});
     Frames(*p);
     camera = ExtractedOf(*p, 2);
     REQUIRE((camera != nullptr && camera->taa.has_value()));
     CHECK_MESSAGE(camera->taa->reset, "[taa-world-reset-again] the game's reset (a cut): the history starts again");
     Frames(*p);
-    CHECK_MESSAGE(!game.Get<R::TemporalAntiAliasing>(2)->reset, "[taa-world-reset-again-settled] and is written back");
+    CHECK_MESSAGE(!game.Get<R::CameraCut>(2)->reset, "[taa-world-reset-again-settled] and is written back");
 }
 
 TEST_CASE("render_extract: TAA on a multisampled camera is not drawn, counted; taken off, its histories are let go; back, new ones") {
@@ -2235,10 +2236,10 @@ TEST_CASE("render_extract: TAA on a multisampled camera is not drawn, counted; t
     game.Insert(3, mesh);
     Place(game, 3, 0.0F, 0.0F, 0.0F);
     Frames(*p, 2);
-    const auto* histories = p->World("Render").GetWorld().Resource<R::TaaHistories>();
+    const auto* histories = p->World("Render").GetWorld().Resource<R::CameraHistories>();
     const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
     REQUIRE((histories != nullptr && histories->Of(2) != nullptr));
-    const R::TaaHistories::Entry drawn = *histories->Of(2);
+    const R::CameraHistories::Entry drawn = *histories->Of(2);
     const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
     REQUIRE(status != nullptr);
     CHECK_MESSAGE(status->TaaSkipped() == 0, "[taa-world-none-skipped] drawn, none skipped");
@@ -2250,7 +2251,7 @@ TEST_CASE("render_extract: TAA on a multisampled camera is not drawn, counted; t
     CHECK_MESSAGE((!camera->taa && camera->taaSkipped && status->TaaSkipped() == 1 && TaaPassOf(seen.back().all) == nullptr &&
                    FirstOf<R::PassDepth>(seen.back().all) == nullptr),
                   "[taa-world-msaa-skipped] Msaa: no TAA, no prepass of its own (Bevy asks for Msaa::Off), counted");
-    CHECK_MESSAGE((histories->Of(2) == nullptr && textures.FindTarget(drawn.histories[0]) == nullptr), "[taa-world-msaa-let-go] its histories let go");
+    CHECK_MESSAGE((histories->Of(2) == nullptr && textures.FindTarget((*drawn.taa)[0]) == nullptr), "[taa-world-msaa-let-go] its histories let go");
 
     game.Remove<R::Msaa>(2);
     game.Remove<R::TemporalAntiAliasing>(2);
@@ -2262,11 +2263,12 @@ TEST_CASE("render_extract: TAA on a multisampled camera is not drawn, counted; t
     CHECK_MESSAGE((!camera->taa && !camera->taaSkipped && status->TaaSkipped() == 0 && !camera->picture && SameMatrix(scene->clipFromWorld, camera->view.clipFromWorld)),
                   "[taa-world-off] no TAA: no picture of its own, the scene unjittered");
 
-    game.Insert(2, R::TemporalAntiAliasing{false});
+    game.Insert(2, R::TemporalAntiAliasing{});
+    game.Insert(2, R::CameraCut{false});
     Frames(*p);
     camera = ExtractedOf(*p, 2);
     REQUIRE((camera != nullptr && camera->taa.has_value()));
-    CHECK_MESSAGE((camera->taa->reset && histories->Of(2) != nullptr), "[taa-world-back] back: new histories, reset whatever its reset says");
+    CHECK_MESSAGE((camera->taa->reset && histories->Of(2) != nullptr), "[taa-world-back] back: new histories, reset whatever its CameraCut says");
 }
 
 TEST_CASE("render_extract: world_render keeps a TAA camera's meshes' frame before in First; none without a TAA camera; a skinned mesh's pose too") {
@@ -2756,4 +2758,162 @@ TEST_CASE("render_extract: DepthOfField alone gives a 3D camera a picture; on a 
     REQUIRE(camera != nullptr);
     CHECK_MESSAGE((!camera->depthOfField && !camera->depthOfFieldSkipped && AllNamed(seen.back().all, shaders, kDofShaders).empty()),
                   "[dof-world-2d] a Camera2d's DepthOfField is not looked at");
+}
+
+TEST_CASE("render_extract: MotionBlur: none the frame its history starts; then after TAA and before bloom, DOF, tonemapping and FXAA, reading the motion and depth") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    game.Insert(2, R::Hdr{});
+    game.Insert(2, R::Bloom{});
+    game.Insert(2, R::Fxaa{});
+    game.Insert(2, R::TemporalAntiAliasing{});
+    game.Insert(2, R::MotionBlur{});
+    game.Insert(2, R::DepthOfField{});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    Frames(*p);
+    const R::RenderTextures& textures = *p->World("Render").GetWorld().Resource<R::RenderTextures>();
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->history.has_value() && camera->motionBlur.has_value()));
+    CHECK_MESSAGE((camera->history->reset && AllNamed(seen.back().all, shaders, {"motion_blur.frag"}).empty()),
+                  "[mb-world-first-none] the first frame starts its history: no motion blur");
+
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->history.has_value() && camera->motion.has_value() && camera->depth.has_value()));
+    const std::vector<R::RenderPass>& all = seen.back().all;
+    std::size_t taaAt = all.size();
+    REQUIRE(TaaPassOf(all, &taaAt) != nullptr);
+    const std::size_t blurAt = FirstNamed(all, shaders, {"motion_blur.frag"});
+    const std::size_t bloomAt = FirstNamed(all, shaders, {"bloom_downsample.frag"});
+    const std::size_t dofAt = FirstNamed(all, shaders, kDofShaders);
+    const std::size_t tonemapAt = FirstNamed(all, shaders, {"tonemapping.frag"});
+    const std::size_t fxaaAt = FirstNamed(all, shaders, {"fxaa.frag"});
+    CHECK_MESSAGE((taaAt < blurAt && blurAt < bloomAt && bloomAt < dofAt && dofAt < tonemapAt && tonemapAt < fxaaAt && fxaaAt < all.size()),
+                  "[mb-world-order] TAA, motion blur, bloom, depth of field, tonemapping, FXAA (Bevy's motion_blur.before(bloom))");
+    const auto* blur = std::get_if<R::PassFullscreen>(&all[blurAt]);
+    const auto* taa = std::get_if<R::PassFullscreen>(&all[taaAt]);
+    const auto* bloom = std::get_if<R::PassFullscreen>(&all[bloomAt]);
+    CHECK_MESSAGE((blur->inputs.size() == 3 && blur->inputs[0] == taa->target && blur->inputs[1] == *camera->motion && blur->inputs[2] == *camera->depth &&
+                   bloom->inputs[0] == blur->target),
+                  "[mb-world-reads] it reads what TAA wrote, the motion and the depth; bloom reads what it wrote");
+    CHECK_MESSAGE(!Unwritten(all, seen.back().retained, textures), "[mb-world-rp3] every picture written before it is read");
+}
+
+TEST_CASE("render_extract: MotionBlur alone has a picture, a prepass with motion and the frame before's view; MotionVectorPrepass alone its motion only") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    game.Insert(2, R::MotionBlur{});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    Frames(*p);
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    const M::Matrix4 firstView = camera->view.clipFromWorld;
+    T::Transform moved;
+    moved.translation = {0.5F, 0.0F, -3.0F};
+    game.Insert(2, moved);
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->history.has_value()));
+    const auto* prepass = FirstOf<R::PassDepth>(seen.back().all);
+    CHECK_MESSAGE((camera->picture.has_value() && !camera->taa && camera->motion.has_value() && prepass != nullptr && prepass->motion == camera->motion),
+                  "[mb-world-alone] no TAA: a picture of its own, a prepass writing its motion");
+    CHECK_MESSAGE((!camera->history->reset && SameMatrix(camera->history->previousClipFromWorld, firstView) && SameMatrix(prepass->previousClipFromWorld, firstView) &&
+                   SameMatrix(prepass->clipFromWorld, camera->view.clipFromWorld)),
+                  "[mb-world-previous-view] the motion measured from the frame before's view; drawn unjittered");
+    CHECK_MESSAGE(AllNamed(seen.back().all, shaders, {"motion_blur.frag"}).size() == 1, "[mb-world-alone-pass] its pass");
+
+    game.Remove<R::MotionBlur>(2);
+    game.Insert(2, R::MotionVectorPrepass{});
+    Frames(*p, 2);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    const auto* motionOnly = FirstOf<R::PassDepth>(seen.back().all);
+    CHECK_MESSAGE((camera->history.has_value() && camera->motion.has_value() && motionOnly != nullptr && motionOnly->motion == camera->motion &&
+                   !camera->picture && !camera->taa && !camera->motionBlur && AllNamed(seen.back().all, shaders, {"motion_blur.frag", "taa.frag"}).empty()),
+                  "[mb-world-motion-prepass] MotionVectorPrepass alone: its prepass writes motion; no picture, no TAA, no motion blur");
+}
+
+TEST_CASE("render_extract: a CameraCut on a MotionBlur camera: no motion blur that frame, again the next; written back; Msaa: not drawn, counted") {
+    auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+    K::World& game = GameOf(*p);
+    game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+    Camera3dAt(game, 2, 0);
+    game.Insert(2, R::MotionBlur{});
+    R::Mesh3d mesh;
+    mesh.model = HeldTriangle(1.0F);
+    game.Insert(3, mesh);
+    Place(game, 3, 0.0F, 0.0F, 0.0F);
+    Frames(*p, 2);
+    const R::RenderShaders& shaders = *p->World("Render").GetWorld().Resource<R::RenderShaders>();
+    REQUIRE(AllNamed(seen.back().all, shaders, {"motion_blur.frag"}).size() == 1);
+
+    game.Insert(2, R::CameraCut{true});
+    Frames(*p);
+    const R::ExtractedCamera* camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->history.has_value()));
+    CHECK_MESSAGE((camera->history->reset && SameMatrix(camera->history->previousClipFromWorld, camera->view.clipFromWorld) &&
+                   AllNamed(seen.back().all, shaders, {"motion_blur.frag"}).empty()),
+                  "[mb-world-cut] the cut's frame: its history starts again (no motion of the camera), no motion blur");
+    CHECK_MESSAGE(game.Get<R::CameraCut>(2)->reset, "[mb-world-cut-kept] still reset at the end of that frame");
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE((camera != nullptr && camera->history.has_value()));
+    CHECK_MESSAGE((!game.Get<R::CameraCut>(2)->reset && !camera->history->reset && AllNamed(seen.back().all, shaders, {"motion_blur.frag"}).size() == 1),
+                  "[mb-world-cut-settled] written back in the next First: motion blur again");
+
+    const auto* status = std::as_const(p->Buffer()).Find<GYO::Engine::MeshRender::MeshRenderStatus>();
+    REQUIRE(status != nullptr);
+    CHECK_MESSAGE(status->MotionBlurSkipped() == 0, "[mb-world-none-skipped] drawn, none skipped");
+    game.Insert(2, R::Msaa{});
+    Frames(*p);
+    camera = ExtractedOf(*p, 2);
+    REQUIRE(camera != nullptr);
+    CHECK_MESSAGE((!camera->motionBlur && !camera->history && camera->motionBlurSkipped && status->MotionBlurSkipped() == 1 &&
+                   FirstOf<R::PassDepth>(seen.back().all) == nullptr && AllNamed(seen.back().all, shaders, {"motion_blur.frag"}).empty()),
+                  "[mb-world-msaa-skipped] Msaa: no motion, no prepass, no motion blur (its motion target is single-sampled), counted");
+}
+
+TEST_CASE("render_extract: world_render keeps the meshes' frame before for a camera with MotionBlur alone, or MotionVectorPrepass alone") {
+    for (const bool blur : {true, false}) {
+        CAPTURE(blur);
+        auto p = Make(Render({"entity_ids", "render_world", "camera_render", "mesh_render"}));
+        K::World& game = GameOf(*p);
+        game.ResourceMut<C::CameraTargetSizes>()->Set(C::CameraTarget{0}, C::TargetSize{{40, 24}, 1.0F});
+        Camera3dAt(game, 2, 0);
+        R::Mesh3d mesh;
+        mesh.model = HeldTriangle(1.0F);
+        game.Insert(3, mesh);
+        Place(game, 3, 0.0F, 0.5F, 0.0F);
+        Frames(*p);
+        REQUIRE(game.Get<R::PreviousGlobalTransform>(3) == nullptr);
+        if (blur) {
+            game.Insert(2, R::MotionBlur{});
+        } else {
+            game.Insert(2, R::MotionVectorPrepass{});
+        }
+        Frames(*p);
+        const R::PreviousGlobalTransform* kept = game.Get<R::PreviousGlobalTransform>(3);
+        CHECK_MESSAGE((kept != nullptr && SameMatrix(kept->matrix, game.Get<T::GlobalTransform>(3)->matrix)),
+                      "[mb-world-previous-kept] its frame before kept (not only for TAA)");
+        // The mesh moves: the prepass has this frame's place and, beside it, the frame before's (extracted for this
+        // camera; without it Queue3d puts the current place there too).
+        game.GetMut<T::Transform>(3)->translation.x = 1.0F;  // propagated this frame, after the First that keeps the old one
+        Frames(*p);
+        const auto* prepass = FirstOf<R::PassDepth>(seen.back().all);
+        REQUIRE((prepass != nullptr && prepass->instances.size() == 1 && prepass->previousInstances.size() == 1));
+        CHECK_MESSAGE((prepass->instances[0].world.values[12] == 1.0F && prepass->previousInstances[0].world.values[12] == 0.0F),
+                      "[mb-world-previous-extracted] its prepass takes the frame before's place (not only for TAA)");
+    }
 }

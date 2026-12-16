@@ -110,6 +110,12 @@ struct CameraPictureNeed final {
     friend bool operator==(const CameraPictureNeed&, const CameraPictureNeed&) = default;
 };
 
+// Whether a camera of these samples has its pictures and depth multisampled (Msaa above Off): SDL_GPU samples no
+// multisampled texture (render-pipeline D declaration 0.3), so the passes reading them (SSAO, TAA, motion, MotionBlur,
+// DepthOfField) are not drawn on it, each counted (MeshRenderStatus). Bevy asks for Msaa::Off (TAA), leaves SSAO out with
+// an error, binds the multisampled textures (MotionBlur, DepthOfField).
+[[nodiscard]] constexpr bool IsMultisampled(const std::uint32_t samples) noexcept { return samples > 1; }
+
 // What a 3D camera with these settings draws on (render-pipeline D declaration 2.3 point 2): a picture of its own when
 // it has Hdr, Msaa above Off (samples above 1) or a post-processing pass that reads the picture (postProcessed: Fxaa,
 // TemporalAntiAliasing, D declaration 3.3 point 1, or DepthOfField, G declaration 1.2 point 2); nullopt: it draws on its

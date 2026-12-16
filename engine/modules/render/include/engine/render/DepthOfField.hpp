@@ -54,11 +54,6 @@ struct ViewDepthOfField final {
 // dof as a camera of projection clipFromView draws it.
 [[nodiscard]] ViewDepthOfField ViewDepthOfFieldOf(const DepthOfField& dof, const Math::Matrix4& clipFromView) noexcept;
 
-// A camera with DepthOfField whose depth is multisampled (samples above 1) does not draw it: SDL_GPU samples no
-// multisampled texture (render-pipeline D declaration 0.3), Bevy binds the multisampled depth (:405-411). Counted
-// (MeshRenderStatus::DepthOfFieldSkipped).
-[[nodiscard]] constexpr bool DepthOfFieldSkipped(const std::uint32_t samples) noexcept { return samples > 1; }
-
 // A camera's depth of field passes (Bevy's depth_of_field node, :759-802), each taking a write of its pictures and
 // writing the whole destination:
 // - Gaussian: a horizontal and a vertical pass (kDepthOfFieldGaussian*), each reading the source and the depth;

@@ -183,6 +183,16 @@ TEST_CASE("sdl_gpu shaders: the depth of field passes' built-in shaders use what
     }
 }
 
+TEST_CASE("sdl_gpu shaders: the motion blur pass's built-in shader uses what render's ABI says") {
+    const G::EmbeddedShader* shader = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kMotionBlurFragmentSource)));
+    REQUIRE_MESSAGE(shader != nullptr, "[sg-motion-blur-embedded] motion_blur.frag is embedded");
+    const G::ShaderResources& r = shader->resources;
+    CHECK_MESSAGE((shader->stage == G::ShaderStage::Fragment && r.samplers == Abi::kMotionBlurInputs && r.uniformBuffers == 1),
+                  "[sg-motion-blur-abi] a fragment stage, a sampler per input (picture, motion, depth), its parameters");
+    CHECK_MESSAGE((r.storageTextures == 0 && r.storageBuffers == 0 && r.viewTextures == 0 && !shader->compiled.empty()),
+                  "[sg-motion-blur-compiled] no storage; at least one format is embedded");
+}
+
 TEST_CASE("sdl_gpu shaders: the copy and FXAA passes' built-in shaders use what render's ABI says") {
     const G::EmbeddedShader* copy = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kCopyFragmentSource)));
     const G::EmbeddedShader* fxaa = G::FindEmbeddedShader(std::string(Abi::ShaderName(Abi::kFxaaFragmentSource)));

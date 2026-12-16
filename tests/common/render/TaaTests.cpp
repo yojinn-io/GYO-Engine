@@ -11,6 +11,7 @@
 
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec2.hpp"
+#include "engine/render/CameraHistory.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -44,10 +45,11 @@ M::Vec2 Ndc(const M::Matrix4& clipFromView, const float x, const float y, const 
 }
 
 // A camera's need with distinct views, so a test can tell which one a value came from.
-R::TaaNeed NeedOf(const std::uint64_t camera, const float shift = 0.0F, const bool reset = false) {
-    R::TaaNeed need;
+R::CameraHistoryNeed NeedOf(const std::uint64_t camera, const float shift = 0.0F, const bool cut = false) {
+    R::CameraHistoryNeed need;
     need.camera = camera;
-    need.reset = reset;
+    need.taa = true;
+    need.cut = cut;
     need.clipFromView = M::MakePerspective(1.0F, 40.0F / 24.0F, 0.1F, 100.0F);
     need.viewFromWorld = M::MakeTranslation(M::Vec3{shift, 0.0F, 0.0F});
     need.clipFromWorld = M::Multiply(need.clipFromView, need.viewFromWorld);
@@ -58,17 +60,18 @@ R::TaaNeed NeedOf(const std::uint64_t camera, const float shift = 0.0F, const bo
 // One frame of a TAA camera's histories: synced, its TAA pass drawn (its next history written) and the frame done.
 struct Frames {
     R::RenderTextures textures;
-    R::TaaHistories histories;
+    R::CameraHistories histories;
     std::uint64_t table = 1;
 
     Frames() { textures.SetMainSize(R::TargetSize{40, 24}); }
 
-    std::vector<R::CameraTaa> Run(const std::vector<R::TaaNeed>& needs, const bool done = true) {
-        std::vector<R::CameraTaa> drawn = R::SyncTaaHistories(needs, table, textures, histories);
+    std::vector<R::SyncedCameraHistory> Run(const std::vector<R::CameraHistoryNeed>& needs, const bool done = true) {
+        std::vector<R::SyncedCameraHistory> drawn = R::SyncCameraHistories(needs, table, textures, histories);
         R::RenderCommands commands;
-        for (const R::CameraTaa& taa : drawn) {
+        for (const R::SyncedCameraHistory& synced : drawn) {
+            if (!synced.taa) continue;
             R::PassFullscreen pass;
-            pass.moreTargets = {taa.write};
+            pass.moreTargets = {synced.taa->write};
             commands.passes.push_back(pass);
         }
         textures.EndFrame(commands, done ? GYO::Test::AllDoneReceipt(commands, textures.Pending()) : R::RenderFrameReceipt{});
@@ -123,11 +126,11 @@ TEST_CASE("render: taa: a jittered projection: an orthographic one translated, a
 
 TEST_CASE("render: taa: a camera's two histories swap by its count; the next frame the same pair; reset starts again from jitter 0") {
     Frames frames;
-    const R::CameraTaa first = frames.Run({NeedOf(4, 1.0F)}).at(0);
-    const R::TaaHistories::Entry* entry = frames.histories.Of(4);
-    REQUIRE(entry != nullptr);
-    const R::TextureId a = entry->histories[0];
-    const R::TextureId b = entry->histories[1];
+    const R::CameraTaa first = *frames.Run({NeedOf(4, 1.0F)}).at(0).taa;
+    const R::CameraHistories::Entry* entry = frames.histories.Of(4);
+    REQUIRE((entry != nullptr && entry->taa.has_value()));
+    const R::TextureId a = (*entry->taa)[0];
+    const R::TextureId b = (*entry->taa)[1];
     const R::RenderTargetDesc* desc = frames.textures.FindTarget(a);
     REQUIRE(desc != nullptr);
     CHECK_MESSAGE((desc->format == R::RenderTargetFormat::Rgba8Unorm && desc->filter == R::TextureFilter::Linear &&
@@ -137,18 +140,21 @@ TEST_CASE("render: taa: a camera's two histories swap by its count; the next fra
     CHECK_MESSAGE(Same(first.jitteredClipFromWorld, M::Multiply(R::JitterProjection(NeedOf(4, 1.0F).clipFromView, R::kTaaJitter[0], M::Vec2{40.0F, 24.0F}),
                                                                 NeedOf(4, 1.0F).viewFromWorld)),
                   "[taa-history-jittered] its 3D passes' clip from world: the jittered projection times the view");
-    const R::CameraTaa second = frames.Run({NeedOf(4, 2.0F)}).at(0);
+    const R::SyncedCameraHistory secondFrame = frames.Run({NeedOf(4, 2.0F)}).at(0);
+    const R::CameraTaa second = *secondFrame.taa;
     CHECK_MESSAGE((!second.reset && second.read == a && second.write == b && Same(second.jitter, R::kTaaJitter[1])),
                   "[taa-history-swap] reads what the frame before wrote, writes the other; jitter 1");
-    CHECK_MESSAGE(Same(second.previousClipFromWorld, NeedOf(4, 1.0F).clipFromWorld), "[taa-history-previous] the frame before's unjittered view");
-    const R::CameraTaa third = frames.Run({NeedOf(4, 3.0F)}).at(0);
+    CHECK_MESSAGE(Same(secondFrame.history.previousClipFromWorld, NeedOf(4, 1.0F).clipFromWorld), "[taa-history-previous] the frame before's unjittered view");
+    const R::CameraTaa third = *frames.Run({NeedOf(4, 3.0F)}).at(0).taa;
     CHECK_MESSAGE((!third.reset && third.read == b && third.write == a && Same(third.jitter, R::kTaaJitter[2]) &&
-                   frames.histories.Of(4)->histories[0] == a),
+                   (*frames.histories.Of(4)->taa)[0] == a),
                   "[taa-history-kept] the same pair, swapped again");
-    const R::CameraTaa reset = frames.Run({NeedOf(4, 4.0F, true)}).at(0);
-    CHECK_MESSAGE((reset.reset && Same(reset.jitter, R::kTaaJitter[0]) && Same(reset.previousClipFromWorld, NeedOf(4, 4.0F).clipFromWorld)),
-                  "[taa-history-reset] TemporalAntiAliasing::reset: from jitter 0, no motion of the camera");
-    const R::CameraTaa after = frames.Run({NeedOf(4, 5.0F)}).at(0);
+    const R::SyncedCameraHistory resetFrame = frames.Run({NeedOf(4, 4.0F, true)}).at(0);
+    const R::CameraTaa reset = *resetFrame.taa;
+    CHECK_MESSAGE((reset.reset && resetFrame.history.reset && Same(reset.jitter, R::kTaaJitter[0]) &&
+                   Same(resetFrame.history.previousClipFromWorld, NeedOf(4, 4.0F).clipFromWorld)),
+                  "[taa-history-reset] CameraCut::reset: from jitter 0, no motion of the camera");
+    const R::CameraTaa after = *frames.Run({NeedOf(4, 5.0F)}).at(0).taa;
     CHECK_MESSAGE((!after.reset && Same(after.jitter, R::kTaaJitter[1]) && after.read == reset.write), "[taa-history-after-reset] counts on from 0");
 }
 
@@ -157,34 +163,34 @@ TEST_CASE("render: taa: a history without its picture starts again; a new size, 
     frames.Run({NeedOf(4)});
     frames.Run({NeedOf(4)}, false);
     // The frame before was not done: what it wrote has no picture yet (never drawn on at its size).
-    const R::CameraTaa undone = frames.Run({NeedOf(4)}).at(0);
+    const R::CameraTaa undone = *frames.Run({NeedOf(4)}).at(0).taa;
     CHECK_MESSAGE(undone.reset, "[taa-history-no-picture] the history read has no picture: reset (RP-3 never asserts)");
-    const R::TaaHistories::Entry before = *frames.histories.Of(4);
-    R::TaaNeed hdr = NeedOf(4);
+    const R::CameraHistories::Entry before = *frames.histories.Of(4);
+    R::CameraHistoryNeed hdr = NeedOf(4);
     hdr.hdr = true;
-    const R::CameraTaa remade = frames.Run({hdr}).at(0);
-    const R::TaaHistories::Entry& now = *frames.histories.Of(4);
-    const R::RenderTargetDesc* desc = frames.textures.FindTarget(now.histories[0]);
+    const R::CameraTaa remade = *frames.Run({hdr}).at(0).taa;
+    const R::CameraHistories::Entry& now = *frames.histories.Of(4);
+    const R::RenderTargetDesc* desc = frames.textures.FindTarget((*now.taa)[0]);
     REQUIRE(desc != nullptr);
-    CHECK_MESSAGE((remade.reset && !(now.histories[0] == before.histories[0]) && desc->format == R::RenderTargetFormat::Rgba16Float &&
-                   frames.textures.FindTarget(before.histories[0]) == nullptr),
+    CHECK_MESSAGE((remade.reset && !((*now.taa)[0] == (*before.taa)[0]) && desc->format == R::RenderTargetFormat::Rgba16Float &&
+                   frames.textures.FindTarget((*before.taa)[0]) == nullptr),
                   "[taa-history-format] Hdr: new histories of Rgba16Float, the old let go");
-    R::TaaNeed other = hdr;
+    R::CameraHistoryNeed other = hdr;
     other.output = frames.textures.CreateTarget(R::RenderTargetDesc{});
-    const R::CameraTaa moved = frames.Run({other}).at(0);
+    const R::CameraTaa moved = *frames.Run({other}).at(0).taa;
     CHECK_MESSAGE((moved.reset && frames.histories.Of(4)->output == other.output), "[taa-history-output] another target: new histories");
-    const R::TaaHistories::Entry onOther = *frames.histories.Of(4);
+    const R::CameraHistories::Entry onOther = *frames.histories.Of(4);
     frames.table = 2;
-    const R::CameraTaa replaced = frames.Run({other}).at(0);
-    CHECK_MESSAGE((replaced.reset && !(frames.histories.Of(4)->histories[0] == onOther.histories[0]) &&
-                   frames.textures.FindTarget(onOther.histories[0]) == nullptr && frames.histories.table == 2),
+    const R::CameraTaa replaced = *frames.Run({other}).at(0).taa;
+    CHECK_MESSAGE((replaced.reset && !((*frames.histories.Of(4)->taa)[0] == (*onOther.taa)[0]) &&
+                   frames.textures.FindTarget((*onOther.taa)[0]) == nullptr && frames.histories.table == 2),
                   "[taa-history-table] a new source World: every history dropped, its camera's new");
-    const R::TaaHistories::Entry last = *frames.histories.Of(4);
+    const R::CameraHistories::Entry last = *frames.histories.Of(4);
     frames.Run({});
-    CHECK_MESSAGE((frames.histories.entries.empty() && frames.textures.FindTarget(last.histories[0]) == nullptr &&
-                   frames.textures.FindTarget(last.histories[1]) == nullptr),
+    CHECK_MESSAGE((frames.histories.entries.empty() && frames.textures.FindTarget((*last.taa)[0]) == nullptr &&
+                   frames.textures.FindTarget((*last.taa)[1]) == nullptr),
                   "[taa-history-gone] not drawn this frame: let go");
-    CHECK_MESSAGE(frames.Run({NeedOf(4)}).at(0).reset, "[taa-history-back] back: new histories, reset");
+    CHECK_MESSAGE(frames.Run({NeedOf(4)}).at(0).taa->reset, "[taa-history-back] back: new histories, reset");
 }
 
 TEST_CASE("render: taa: the TAA pass reads the picture, its history, motion and depth, writes the next picture and history; on a reset no history") {

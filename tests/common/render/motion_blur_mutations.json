@@ -1,0 +1,342 @@
+{
+  "version": 1,
+  "description": "Declared mutants of the motion blur and the camera histories it shares with TAA (render-pipeline G declaration section 2, v8-arch-gyo2-render-g; 判定 G2-1, G2-2, G2-3 and G2-5; render RD〔動態模糊〕 (its number given when merged)). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9); at most 24 (the declaration's cap). The gm- cases need a GPU (label gpu, Lavapipe); the shader ones rebuild the embedded shaders. Not added (with the reason): a sample's speed its whole motion, not half (equivalent: Bevy's similarity divides by the same speed, so sampleSpeed * similarity is the same product; it survived and was replaced by mb-shader-similarity-signed); the fall back to the picture when no sample counts (weightTotal 0: no scene here drops every sample of a moving pixel; a division by 0 there); the TAA targets not made for a camera with motion alone ([mb-world-alone] checks none; left out to keep within the cap); 'behind' without its sky term (equivalent: the sky's samples are taken before it is looked at).",
+  "mutants": [
+    {
+      "id": "mb-shader-no-shutter",
+      "what": "G2-5: the exposure the motion itself (the shutter angle left out)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-5",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/shaders/motion_blur.frag.hlsl",
+      "find": "const float2 exposure = shutterAngle * thisMotion;",
+      "replace": "const float2 exposure = thisMotion;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu motion blur: a square moving right*",
+      "expect": "\\[gm\\-reference\\]"
+    },
+    {
+      "id": "mb-shader-full-step",
+      "what": "G2-5: the steps span the whole exposure each way (Bevy's 0.5 left out: twice as long a blur)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-5",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/shaders/motion_blur.frag.hlsl",
+      "find": "const float2 stepVector = 0.5f * exposure * (float(i) + noise) / float(n);",
+      "replace": "const float2 stepVector = exposure * (float(i) + noise) / float(n);",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu motion blur: a square moving right*",
+      "expect": "\\[gm\\-reference\\]"
+    },
+    {
+      "id": "mb-shader-no-noise",
+      "what": "G2-5: the steps not jittered by the noise (banding)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-5",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/shaders/motion_blur.frag.hlsl",
+      "find": "const float noise = InterleavedGradientNoise(float2(fragCoords), frame);",
+      "replace": "const float noise = 0.0f;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu motion blur: a square moving right*",
+      "expect": "\\[gm\\-reference\\]"
+    },
+    {
+      "id": "mb-noise-no-frame",
+      "what": "G2-1: the noise not moved by the frame (the same pattern every frame)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-1",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/shaders/Noise.hlsli",
+      "find": "const float2 xy = pixel + 5.588238f * float(frame % 64u);",
+      "replace": "const float2 xy = pixel;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu motion blur: a square moving right*",
+      "expect": "\\[gm\\-reference\\]"
+    },
+    {
+      "id": "mb-shader-offscreen-kept",
+      "what": "G2-5: the samples off the picture taken (its edge's colour, clamped) where Bevy leaves them out",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-5",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/shaders/motion_blur.frag.hlsl",
+      "find": "        if (sampleUv.x < 0.0f || sampleUv.x > 1.0f || sampleUv.y < 0.0f || sampleUv.y > 1.0f) continue;\n",
+      "replace": "",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu motion blur: a still square in front*",
+      "expect": "\\[gm\\-foreground\\-reference\\]"
+    },
+    {
+      "id": "mb-shader-behind-reversed",
+      "what": "G2-5: behind by Bevy's reversed depth (a sample nearer taken as behind: a still foreground bleeds into the moving background)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-5",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/shaders/motion_blur.frag.hlsl",
+      "find": "const bool behind = sampleDepth > thisDepth && sampleDepth < 1.0f;",
+      "replace": "const bool behind = sampleDepth < thisDepth && sampleDepth < 1.0f;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu motion blur: a still square in front*",
+      "expect": "\\[gm\\-(foreground\\-reference|foreground\\-still)\\]"
+    },
+    {
+      "id": "mb-shader-sky-tested",
+      "what": "G2-5: a sample of the sky (depth 1) put to the motion test (Bevy takes it always: a square moving over the sky blurs into it)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-5",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/shaders/motion_blur.frag.hlsl",
+      "find": "if (sampleDepth != 1.0f && !behind) {",
+      "replace": "if (!behind) {",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu motion blur: a square moving right*",
+      "expect": "\\[gm\\-reference\\]"
+    },
+    {
+      "id": "mb-shader-similarity-dropped",
+      "what": "G2-5: the motions' likeness left out (a sample moving across taken as moving along)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-5",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/shaders/motion_blur.frag.hlsl",
+      "find": "const float similarity = speeds > 0.0f ? saturate(abs(dot(stepVector, sampleMotion) / speeds)) : 0.0f;",
+      "replace": "const float similarity = 1.0f;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu motion blur: a square moving down*",
+      "expect": "\\[gm\\-unlike\\-reference\\]"
+    },
+    {
+      "id": "mb-shader-speed-inverted",
+      "what": "G2-5: the motion test the wrong way (a sample kept when its motion could not have carried it over the pixel)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-5",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/shaders/motion_blur.frag.hlsl",
+      "find": "if (sampleSpeed * similarity < fragSpeed) weight = 0.0f;",
+      "replace": "if (sampleSpeed * similarity > fragSpeed) weight = 0.0f;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu motion blur: a still square in front*",
+      "expect": "\\[gm\\-(foreground\\-reference|foreground\\-still)\\]"
+    },
+    {
+      "id": "mb-shader-similarity-signed",
+      "what": "G2-5: the motions' likeness without its absolute value (the steps behind the pixel, against its motion, never taken)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-5",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/shaders/motion_blur.frag.hlsl",
+      "find": "saturate(abs(dot(stepVector, sampleMotion) / speeds))",
+      "replace": "saturate(dot(stepVector, sampleMotion) / speeds)",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu motion blur: a square moving right*",
+      "expect": "\\[gm\\-reference\\]"
+    },
+    {
+      "id": "mb-shader-under-pixel-blurred",
+      "what": "G2-5: a pixel moving under a pixel blurred too (Bevy leaves it as it is)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-5",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/shaders/motion_blur.frag.hlsl",
+      "find": "if (weightTotal <= 0.0f || dot(movedPixels, movedPixels) < 1.0f) return baseColor;",
+      "replace": "if (weightTotal <= 0.0f) return baseColor;",
+      "target": "gyo_sdl_gpu_tests",
+      "cases": "sdl_gpu motion blur: a square moving right*",
+      "expect": "\\[gm\\-reference\\]"
+    },
+    {
+      "id": "mb-pass-reset-drawn",
+      "what": "G2-3: motion blur drawn the frame the camera's history starts (a cut blurred across)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-3",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/src/MotionBlur.cpp",
+      "find": "if (blur.samples == 0 || blur.shutterAngle <= 0.0F || camera.history->reset) return std::nullopt;",
+      "replace": "if (blur.samples == 0 || blur.shutterAngle <= 0.0F) return std::nullopt;",
+      "target": "gyo_render_tests",
+      "cases": "render: no motion blur pass*",
+      "expect": "\\[mb\\-pass\\-reset\\]"
+    },
+    {
+      "id": "mb-pass-no-samples-drawn",
+      "what": "G2-1: a pass of no samples drawn (Bevy draws none)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-1",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/src/MotionBlur.cpp",
+      "find": "if (blur.samples == 0 || blur.shutterAngle <= 0.0F || camera.history->reset) return std::nullopt;",
+      "replace": "if (blur.shutterAngle <= 0.0F || camera.history->reset) return std::nullopt;",
+      "target": "gyo_render_tests",
+      "cases": "render: no motion blur pass*",
+      "expect": "\\[mb\\-pass\\-no\\-samples\\]"
+    },
+    {
+      "id": "mb-pass-shutter-zero-drawn",
+      "what": "G2-1: a shutter angle of 0 drawn",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-1",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/src/MotionBlur.cpp",
+      "find": "if (blur.samples == 0 || blur.shutterAngle <= 0.0F || camera.history->reset) return std::nullopt;",
+      "replace": "if (blur.samples == 0 || blur.shutterAngle < 0.0F || camera.history->reset) return std::nullopt;",
+      "target": "gyo_render_tests",
+      "cases": "render: no motion blur pass*",
+      "expect": "\\[mb\\-pass\\-no\\-shutter\\]"
+    },
+    {
+      "id": "mb-pass-inputs-swapped",
+      "what": "G2-1: the depth read as the motion and the motion as the depth",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-1",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/src/MotionBlur.cpp",
+      "find": "pass.inputs = {write->source, *camera.motion, *camera.depth};",
+      "replace": "pass.inputs = {write->source, *camera.depth, *camera.motion};",
+      "target": "gyo_render_tests",
+      "cases": "render: CameraMotionBlurPass*",
+      "expect": "\\[mb\\-pass\\-io\\]"
+    },
+    {
+      "id": "mb-pass-frame-dropped",
+      "what": "G2-1: the noise's frame not handed over (the same pattern every frame)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-1",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/src/MotionBlur.cpp",
+      "find": "ToMotionBlurParameters(blur.shutterAngle, blur.samples, camera.history->frame);",
+      "replace": "ToMotionBlurParameters(blur.shutterAngle, blur.samples, 0);",
+      "target": "gyo_render_tests",
+      "cases": "render: CameraMotionBlurPass*",
+      "expect": "\\[mb\\-pass\\-parameters\\]"
+    },
+    {
+      "id": "mb-world-after-bloom",
+      "what": "G2-2: motion blur after bloom (Bevy's before(bloom): the glow blurred twice over)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-2",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "    motionBlurMount.before.push_back(QueueBloomPassesSystem{});\n",
+      "replace": "    motionBlurMount.after.push_back(QueueBloomPassesSystem{});\n    motionBlurMount.before.push_back(QueueTonemappingPassesSystem{});\n",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: MotionBlur: none the frame*",
+      "expect": "\\[mb\\-world\\-order\\]"
+    },
+    {
+      "id": "mb-world-msaa-drawn",
+      "what": "G2-2: motion blur drawn on a multisampled camera (its motion target single-sampled)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-2",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "        camera.motionBlurSkipped = blur != nullptr && multisampled;\n        if (multisampled) continue;\n",
+      "replace": "        camera.motionBlurSkipped = false;\n        if (multisampled && blur == nullptr) continue;\n",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: a CameraCut on a MotionBlur camera*",
+      "expect": "\\[mb\\-world\\-msaa\\-skipped\\]"
+    },
+    {
+      "id": "mb-world-no-picture",
+      "what": "G2-2: MotionBlur not bringing a picture (a camera without Hdr, Msaa, Fxaa or TAA has none to blur)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-2",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "camera.postProcessed = camera.postProcessed || taa != nullptr || blur != nullptr;",
+      "replace": "camera.postProcessed = camera.postProcessed || taa != nullptr;",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: MotionBlur alone*",
+      "expect": "\\[mb\\-world\\-alone(\\-pass)?\\]"
+    },
+    {
+      "id": "mb-world-motion-prepass-ignored",
+      "what": "G2-2: MotionVectorPrepass alone not giving the camera its motion",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-2",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
+      "find": "if (taa == nullptr && blur == nullptr && !motionPrepasses.Contains(camera.entity)) continue;",
+      "replace": "if (taa == nullptr && blur == nullptr) continue;",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: MotionBlur alone*",
+      "expect": "\\[mb\\-world\\-motion\\-prepass\\]"
+    },
+    {
+      "id": "mb-history-cut-ignored",
+      "what": "G2-3: a CameraCut not starting the camera's history again (motion blurred across the cut)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-3",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/src/CameraHistory.cpp",
+      "find": "history.reset = need.cut || made || taaStarts;",
+      "replace": "history.reset = made || taaStarts;",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: a CameraCut on a MotionBlur camera*",
+      "expect": "\\[mb\\-world\\-cut\\]"
+    },
+    {
+      "id": "mb-history-previous-not-kept",
+      "what": "G2-3: the view not kept for the next frame (the motion measured from the history's first view)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-3",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/render/src/CameraHistory.cpp",
+      "find": "        entry.previousClipFromWorld = need.clipFromWorld;\n",
+      "replace": "",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: MotionBlur alone*",
+      "expect": "\\[mb\\-world\\-previous\\-view\\]"
+    },
+    {
+      "id": "mb-world-previous-only-taa",
+      "what": "G2-2: the meshes' frame before kept only for a TAA camera",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-2",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/world_render/src/WorldRenderModule.cpp",
+      "find": "if (taas.Count() == 0 && blurs.Count() == 0 && motionPrepasses.Count() == 0) return {};",
+      "replace": "if (taas.Count() == 0) return {};",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: world_render keeps the meshes* for a camera with MotionBlur*",
+      "expect": "\\[mb\\-world\\-previous\\-kept\\]"
+    },
+    {
+      "id": "mb-extract-previous-only-taa",
+      "what": "G2-2: the meshes' frame before extracted only for a TAA camera (the prepass of a MotionBlur camera without it)",
+      "guards": [
+        "render-pipeline-g-declaration 判定 G2-2",
+        "render RD〔動態模糊〕"
+      ],
+      "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
+      "find": "if (taas.Count() == 0 && blurs.Count() == 0 && motionPrepasses.Count() == 0) return {};",
+      "replace": "if (taas.Count() == 0) return {};",
+      "target": "gyo_render_tests",
+      "cases": "render_extract: world_render keeps the meshes* for a camera with MotionBlur*",
+      "expect": "\\[mb\\-world\\-previous\\-extracted\\]"
+    }
+  ]
+}

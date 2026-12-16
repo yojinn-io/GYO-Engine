@@ -197,5 +197,5 @@ TEST_CASE("render: no depth of field passes for a camera without it, a picture o
     R::ExtractedCamera noPicture = f.camera;
     noPicture.picture.reset();
     CHECK_MESSAGE(R::CameraDepthOfFieldPasses(f.shaders, noPicture, f.pictures, f.textures, f.cache).empty(), "[dof-no-picture] no picture");
-    CHECK_MESSAGE((R::DepthOfFieldSkipped(4) && !R::DepthOfFieldSkipped(1)), "[dof-skipped] a multisampled depth is not drawn with");
+    CHECK_MESSAGE((R::IsMultisampled(4) && !R::IsMultisampled(1)), "[dof-skipped] a multisampled depth is not drawn with");
 }

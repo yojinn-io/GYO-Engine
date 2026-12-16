@@ -66,12 +66,11 @@ PassCompute SsaoPass(RenderShaders& shaders, const std::string_view source, std:
 } // namespace
 
 std::optional<PrepassNeed> PrepassNeedOf(const std::uint64_t camera, const std::optional<TextureId>& output, const std::uint32_t samples,
-                                         const bool depthPrepass, const bool normalPrepass, const bool ssao, const TargetSize viewport, const bool taa) {
-    const bool motion = taa && !TaaSkipped(taa, samples);
+                                         const bool depthPrepass, const bool normalPrepass, const bool ssao, const TargetSize viewport, const bool motion) {
     if (!depthPrepass && !normalPrepass && !ssao && !motion) return std::nullopt;
     PrepassNeed need{.camera = camera, .output = output, .samples = samples, .normals = normalPrepass || ssao, .motion = motion,
                      .ssaoViewport = std::nullopt, .depthCopy = samples == 1};
-    if (ssao && !SsaoSkipped(ssao, samples) && viewport.width > 0 && viewport.height > 0) need.ssaoViewport = viewport;
+    if (ssao && !IsMultisampled(samples) && viewport.width > 0 && viewport.height > 0) need.ssaoViewport = viewport;
     return need;
 }
 
@@ -135,12 +134,12 @@ std::optional<PassDepth> PrepassOf(const ExtractedCamera& camera, const Pass3D& 
     static_cast<MeshGeometry&>(prepass) = static_cast<const MeshGeometry&>(pass);
     prepass.target = *pass.depth;
     prepass.normals = camera.normals;
-    if (camera.taa && camera.motion) {
+    if (camera.history && camera.motion) {
         GYO_ASSERT(previous.instances.size() == pass.instances.size() && previous.vertices.size() == pass.vertices.size() &&
-                   "a TAA camera's prepass takes the frame before's instances and vertices Queue3d gave beside its pass");
+                   "a camera's motion prepass takes the frame before's instances and vertices Queue3d gave beside its pass");
         prepass.motion = camera.motion;
         prepass.motionClipFromWorld = camera.view.clipFromWorld;
-        prepass.previousClipFromWorld = camera.taa->previousClipFromWorld;
+        prepass.previousClipFromWorld = camera.history->previousClipFromWorld;
         prepass.previousInstances = std::move(previous.instances);
         prepass.previousVertices = std::move(previous.vertices);
     }

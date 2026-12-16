@@ -21,6 +21,8 @@ add_library(gyo_render STATIC
     src/ShaderLoader.cpp
     src/StandardMaterial.cpp
     src/Taa.cpp
+    src/CameraHistory.cpp
+    src/MotionBlur.cpp
 )
 add_library(GYO::Render ALIAS gyo_render)
 

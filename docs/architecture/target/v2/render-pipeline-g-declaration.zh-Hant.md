@@ -200,6 +200,7 @@ Opus／high（上段：公開介面＝`MotionBlur`、`MotionVectorPrepass`；D3 
 | reversed-Z | 正向深度 | GYO 的投影 | 兩個比較反過來 |
 | 噪聲用全域 `frame_count` | 每台自重設起的幀數 | 同 TAA；測試可重現 | 無（歷史已有計數） |
 | MSAA 用 `textureLoad`、否則 `textureSample` | 一律 `SampleLevel`（深度用 point 取樣） | GYO 不跑 MSAA 的那一支 | 無 |
+| 速度 0 時 `dot / 0`（未定義） | 速度乘積為 0 時相似度當 0 | 靜止的像素與樣本在 GPU 上算出 NaN 會依驅動不同 | 一個條件 |
 
 ### 2.4 判定（合併前）
 
@@ -245,6 +246,21 @@ Opus／high（上段：公開介面＝`MotionBlur`、`MotionVectorPrepass`；D3 
 - 突變超過 24 個 → 停下報數量與理由。
 
 估時：22～32 h〔估，未量；motion vector 一般化 8～12 h、motion blur 本身 12～16 h、Q-G-1 選 A 時另加 3～5 h〕。
+
+### 2.8 實作時的變動（G2，卡片判）
+
+和第 2.3～2.6 節不同、實作時定下的地方：
+
+- **切換的旗標（Q-G-1 A）**：`CameraCut{bool reset = false}`（`Drawables.hpp`，`world_render` 登記）。不做成「放上、拿掉」的一次性元件，是一個 bool 欄位，同 D3 的 `TemporalAntiAliasing::reset` 的 Once 式：作者（或過場的遊戲程式在 timeline 的標記上，第 3.2 節第 3 點）寫 true，`world_render` 的 `NoteCameraCuts`（Last）記下這一幀畫了的、`SettleCameraCuts`（下一個 First）寫回 false（原 `NoteTaaResets`／`SettleTaaResets`，只換對象）。`TemporalAntiAliasing` 成為空的標記（`reset` 拿掉）——**D3 已合併的公開介面的改動**，列進合併前核准頁。
+- **歷史另立一檔**：`CameraHistory.hpp`／`.cpp`——`CameraHistoryNeed`、`CameraHistory{reset, frame, previousClipFromWorld}`、`CameraHistories`、`SyncCameraHistories`，取代 `Taa.hpp` 的 `TaaNeed`、`TaaHistories`、`SyncTaaHistories`（放寬，不是第二份：第 2.3 節第 2 點）。TAA 的兩張歷史 target 是條目裡的 optional；jitter 與 motion blur 的噪聲用同一個幀數。`ExtractedCamera::history`（每台 motion 相機）＋`ExtractedCamera::taa`（只剩 TAA 自己的讀寫 target 與 jitter）。抽取 System `ExtractCameraTaa` → `ExtractCameraMotion`（讀 TAA、`MotionBlur`、`MotionVectorPrepass`、`CameraCut`）。
+- **G1 審查留到 G2 的兩項**（第 9 節）：
+  - 「要不要畫面」：`ExtractedCamera::postProcessed`，各效果自己的抽取 System（`ExtractCameraMotion`、`ExtractDepthOfField`）設、mount 在 `ExtractCameraSettings` 之前；`ExtractCameraSettings` 只看 `fxaa || postProcessed`，不再列效果清單（設計審查 S2、純淨審查 M5）。
+  - 「MSAA 不跑」：`render` 的一個判斷 `IsMultisampled(samples)`，取代 `TaaSkipped`、`SsaoSkipped`、`DepthOfFieldSkipped`；計數仍在 `MeshRenderStatus`（`MotionBlurSkipped()` 新增），計數的位置不動（設計審查 N3、純淨審查 M4 的另一半，移位置會改 D3／C 的公開介面，留 C4 結構整理）。
+- **shader**：motion 與深度一律讀「樣本所在那一格」的中心（Bevy 深度用 `textureLoad`、motion 線性取樣；GYO 的 motion target 是 Nearest，讀格中心兩者一致）；樣本或像素速度為 0 時相似度當 0（Bevy 的 0/0 未定義，偏離表加一列）。
+- **GPU 判定的場景**：32×16、正交（一個世界單位＝一個像素），方塊移動 4 像素＝uv 1/8（Rg16Float 精確）。為了讓 shader 的每個決定在場景裡出現：移動的方塊在天空（沒有平面，深度 1）上、上面一條同速的條紋、快門 0.5（samples 1）與 1.5（samples 3；樣本速度減半那一條要快門 > 1 才分得出）、一個只移動半像素的小方塊（移動不到一個像素用原色）、貼左邊緣的條紋（畫面外的樣本跳過）、另一案前景向下移動（動向不同的樣本不算）。共 5 案（第 2.4 節 G2-5 的四項＋動向不同一案）。
+- **突變 24 個**（門檻 24）：shader 11（含噪聲函式 1；「樣本速度不除 2」是等價突變——`similarity` 的分母含同一個速度，乘積不變——退役，換成 `similarity` 拿掉 `abs`）、pass 5、抽取與排序 4、歷史 2、前一幀的抄寫 2。第 2.5 節的候選裡沒做的：「`MotionVectorPrepass` 不帶來 motion target」以「只開它時沒有 motion」做；「換表不丟歷史」沿用 D3 的 `taa-table-kept`（同一個函式）；「排在 TAA 之前」與「排在 bloom 之後」只做後者（前者 mount 成環，失敗的不是期待的那一條）；「切換的旗標不寫回」沿用 D3 的 `taa-reset-never-settled`（同一個 System）。另不做：沒有樣本被接受時退回原色（場景裡沒有每個樣本都被丟掉的移動像素）、只開 motion 時不做 TAA target（`[mb-world-alone]` 有查，門檻內）。
+- **既有突變的 find（D184）**：12 個不再剛好出現一次，照新程式改 find、意思不變，無退役：`taa_mutations.json` 9 個（`taa-swap-same`、`taa-table-kept`、`taa-no-picture-no-reset` 到 `CameraHistory.cpp`；`taa-read-not-retained`、`taa-msaa-drawn`、`taa-after-bloom`；`taa-reset-never-settled`、`taa-reset-settled-same-frame` 改對 `CameraCut`；`taa-previous-without-taa`）、`dof_mutations.json` 2 個（`dof-msaa-drawn`、`dof-no-picture` 改對 `IsMultisampled`、`postProcessed`）、`ssao_mutations.json` 1 個（`ssao-msaa` 到 `Prepass.cpp` 的 `IsMultisampled`）。
+- **既有判定的改動**：第 2.4 節「既有判定的改動」兩項之外，`[dof-skipped]`、`[pp-need-msaa]` 改用 `IsMultisampled`。改判定的檢證五點在 G2 的 dev_log。
 
 ## 3. G3 小宣告：過場的軌道寫景深（`v8-arch-gyo2-render-g3`）
 
@@ -355,6 +371,6 @@ v8-arch-gyo2-render-g（一個 PR，批各自 commit；fewer-prs）
   - **Gaussian 權重為 0 時跳出**（兩份審查都指出：CPU 參考有、shader 沒有）：見偏離表。
   - **DOF 自己宣告排在 tonemapping 之前**（設計審查 N1；Bevy `mod.rs:257` 的 `after(bloom).before(tonemapping)`）：tonemapping 的 mount 回到 D 段的樣子（`after(bloom)`），D3 的突變 `pp-fxaa-before-tonemapping` 的 find 還原成合併時的樣子。
   - 拿掉 `CameraDepthOfFieldPasses` 裡到不了的檢查（有畫面的相機一定取得到 write）；抽取 System 的 mount 共用一個 lambda（TAA、DOF）；shader 的「讀深度 → CoC」收成 `DofCircleAt`，σ、support 的倍數給名字。
-  - **不在 G1 改、留到 G2**（G2 照 `MotionVectorPrepass` 的形狀一起收，核准頁照列）：「要不要畫面」是 `ExtractCameraSettings` 裡的效果清單 OR（設計審查 S2、純淨審查 M5）；「MSAA 不跑」的判斷與計數有兩份、計數放在 `mesh_render`（設計審查 N3、純淨審查 M4）。
+  - **不在 G1 改、留到 G2**（G2 照 `MotionVectorPrepass` 的形狀一起收，核准頁照列；G2 的做法見第 2.8 節）：「要不要畫面」是 `ExtractCameraSettings` 裡的效果清單 OR（設計審查 S2、純淨審查 M5）；「MSAA 不跑」的判斷與計數有兩份、計數放在 `mesh_render`（設計審查 N3、純淨審查 M4）。
   - **不改、記下**：CoC 換成像素用畫面（＝target）的高、pass 不設 viewport（純淨審查 M2、設計審查 N6）——Bevy 的 `dof.wesl:138,154` 也用 `textureDimensions`、`dof/mod.rs` 不設 viewport，同 Bevy；viewport 比 target 小的相機見 RC-G1-5。`ShaderAbi` 的 `kDepthOfFieldBokehFirstTargets` 沒有使用者（同 D3 的 `kTaaTargets`），參數的 `resize＋memcpy` 第三份（`Compose.cpp` 的 `SetParameters` 是檔內的），併入〈後續小事〉C4 結構整理第 6 項。
 

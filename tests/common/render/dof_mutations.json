@@ -248,8 +248,8 @@
         "render RD〔景深〕"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "camera.depthOfFieldSkipped = Render::DepthOfFieldSkipped(m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1);",
-      "replace": "camera.depthOfFieldSkipped = Render::DepthOfFieldSkipped(1) && m != nullptr;",
+      "find": "camera.depthOfFieldSkipped = Render::IsMultisampled(m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1);",
+      "replace": "camera.depthOfFieldSkipped = Render::IsMultisampled(1) && m != nullptr;",
       "target": "gyo_render_tests",
       "cases": "render_extract: DepthOfField alone*",
       "expect": "\\[dof\\-world\\-msaa\\-skipped\\]"
@@ -276,8 +276,8 @@
         "render RD〔景深〕"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "camera.fxaa.has_value() || drawsTaa || camera.depthOfField.has_value()",
-      "replace": "camera.fxaa.has_value() || drawsTaa",
+      "find": "        camera.postProcessed = true;\n",
+      "replace": "",
       "target": "gyo_render_tests",
       "cases": "render_extract: DepthOfField alone*",
       "expect": "\\[dof\\-world\\-picture\\]"

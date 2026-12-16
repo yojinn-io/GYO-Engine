@@ -37,9 +37,9 @@
         "render-pipeline-d-declaration 判定 D3-1",
         "render RD-31"
       ],
-      "file": "engine/modules/render/src/Taa.cpp",
-      "find": "taa.read = entry.histories[(entry.frames + 1) % 2];",
-      "replace": "taa.read = entry.histories[entry.frames % 2];",
+      "file": "engine/modules/render/src/CameraHistory.cpp",
+      "find": "taa.read = (*entry.taa)[(entry.frames + 1) % 2];",
+      "replace": "taa.read = (*entry.taa)[entry.frames % 2];",
       "target": "gyo_render_tests",
       "cases": "render: taa: a camera's two histories*",
       "expect": "\\[taa\\-history\\-swap\\]"
@@ -51,7 +51,7 @@
         "render-pipeline-d-declaration 判定 D3-2",
         "render RD-31"
       ],
-      "file": "engine/modules/render/src/Taa.cpp",
+      "file": "engine/modules/render/src/CameraHistory.cpp",
       "find": "if (histories.table != table) {",
       "replace": "if (false) {",
       "target": "gyo_render_tests",
@@ -65,9 +65,9 @@
         "render-pipeline-d-declaration 判定 D3-2",
         "render RD-31"
       ],
-      "file": "engine/modules/render/src/Taa.cpp",
-      "find": "taa.reset = need.reset || made || !textures.HasPicture(previous);",
-      "replace": "taa.reset = need.reset || made;",
+      "file": "engine/modules/render/src/CameraHistory.cpp",
+      "find": "taaStarts = !textures.HasPicture((*entry.taa)[(entry.frames + 1) % 2]);",
+      "replace": "taaStarts = false;",
       "target": "gyo_render_tests",
       "cases": "render: taa: a history without its picture*",
       "expect": "\\[taa\\-history\\-no\\-picture\\]"
@@ -125,7 +125,7 @@
         "render-pipeline-declaration RP-3"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "        if (!camera.taa->reset) cameras.Get().retained.push_back(camera.taa->read);\n",
+      "find": "        if (camera.taa && !camera.taa->reset) cameras.Get().retained.push_back(camera.taa->read);\n",
       "replace": "",
       "target": "gyo_render_tests",
       "cases": "render_extract: TAA: a prepass with motion*",
@@ -139,8 +139,8 @@
         "render RD-31"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "camera.taaSkipped = Render::TaaSkipped(true, m != nullptr ? static_cast<std::uint32_t>(m->samples) : 1);",
-      "replace": "camera.taaSkipped = false;",
+      "find": "        camera.taaSkipped = taa != nullptr && multisampled;\n        camera.motionBlurSkipped = blur != nullptr && multisampled;\n        if (multisampled) continue;\n",
+      "replace": "        camera.taaSkipped = false;\n        camera.motionBlurSkipped = blur != nullptr && multisampled;\n        if (multisampled && taa == nullptr) continue;\n",
       "target": "gyo_render_tests",
       "cases": "render_extract: TAA on a multisampled camera*",
       "expect": "\\[taa\\-world\\-msaa\\-skipped\\]"
@@ -153,8 +153,8 @@
         "render RD-31"
       ],
       "file": "engine/modules/camera_render/src/CameraRenderModule.cpp",
-      "find": "    Kernel::Mount taaMount;\n    r.AddSystem<&QueueTaaPasses>(postProcess(QueueTaaPassesSystem::kName, std::move(taaMount)));\n    Kernel::Mount bloomMount;\n    bloomMount.after.push_back(QueueTaaPassesSystem{});\n",
-      "replace": "    Kernel::Mount taaMount;\n    taaMount.after.push_back(QueueBloomPassesSystem{});\n    taaMount.before.push_back(QueueTonemappingPassesSystem{});\n    r.AddSystem<&QueueTaaPasses>(postProcess(QueueTaaPassesSystem::kName, std::move(taaMount)));\n    Kernel::Mount bloomMount;\n",
+      "find": "    Kernel::Mount taaMount;\n    r.AddSystem<&QueueTaaPasses>(postProcess(QueueTaaPassesSystem::kName, std::move(taaMount)));\n    Kernel::Mount motionBlurMount;\n    motionBlurMount.after.push_back(QueueTaaPassesSystem{});\n    motionBlurMount.before.push_back(QueueBloomPassesSystem{});\n    r.AddSystem<&QueueMotionBlurPasses>(postProcess(QueueMotionBlurPassesSystem::kName, std::move(motionBlurMount)));\n    Kernel::Mount bloomMount;\n    bloomMount.after.push_back(QueueTaaPassesSystem{});\n",
+      "replace": "    Kernel::Mount taaMount;\n    taaMount.after.push_back(QueueBloomPassesSystem{});\n    taaMount.before.push_back(QueueTonemappingPassesSystem{});\n    r.AddSystem<&QueueTaaPasses>(postProcess(QueueTaaPassesSystem::kName, std::move(taaMount)));\n    Kernel::Mount motionBlurMount;\n    motionBlurMount.after.push_back(QueueTaaPassesSystem{});\n    motionBlurMount.before.push_back(QueueTonemappingPassesSystem{});\n    r.AddSystem<&QueueMotionBlurPasses>(postProcess(QueueMotionBlurPassesSystem::kName, std::move(motionBlurMount)));\n    Kernel::Mount bloomMount;\n",
       "target": "gyo_render_tests",
       "cases": "render_extract: TAA: a prepass with motion*",
       "expect": "\\[taa\\-world\\-order\\]"
@@ -182,7 +182,7 @@
         "render RD-31"
       ],
       "file": "engine/modules/world_render/src/WorldRenderModule.cpp",
-      "find": "        taa.Get().reset = false;\n",
+      "find": "        cut.Get().reset = false;\n",
       "replace": "",
       "target": "gyo_render_tests",
       "cases": "render_extract: TAA: a prepass with motion*",
@@ -197,8 +197,8 @@
         "render-pipeline-declaration RC-A2-8"
       ],
       "file": "engine/modules/world_render/src/WorldRenderModule.cpp",
-      "find": "        if (std::find(seen->cameras.begin(), seen->cameras.end(), id) == seen->cameras.end()) return;\n        taa.Get().reset = false;\n",
-      "replace": "        taa.Get().reset = false;\n",
+      "find": "        if (std::find(seen->cameras.begin(), seen->cameras.end(), id) == seen->cameras.end()) return;\n        cut.Get().reset = false;\n",
+      "replace": "        cut.Get().reset = false;\n",
       "target": "gyo_render_tests",
       "cases": "render_extract: TAA: a prepass with motion*",
       "expect": "\\[taa\\-world\\-reset\\-again\\]"
@@ -211,7 +211,7 @@
         "render RD-32"
       ],
       "file": "engine/modules/world_render/src/WorldRenderModule.cpp",
-      "find": "    if (taas.Count() == 0) return {};\n    globals.ForEach(",
+      "find": "    if (taas.Count() == 0 && blurs.Count() == 0 && motionPrepasses.Count() == 0) return {};\n    globals.ForEach(",
       "replace": "    globals.ForEach(",
       "target": "gyo_render_tests",
       "cases": "render_extract: world_render keeps a TAA camera*",
