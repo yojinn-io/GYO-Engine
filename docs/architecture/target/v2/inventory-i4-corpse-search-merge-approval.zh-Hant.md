@@ -2,7 +2,7 @@
 
 日期：2026-12-16。分支 `claude/intelligent-bun-6820e6`（draft PR #504，base `gyo2`，已 merge 跟上 `46168d84b`，含 #503、#506）。事前宣告：[inventory-i4-corpse-search-declaration.zh-Hant.md](inventory-i4-corpse-search-declaration.zh-Hant.md)（修訂 2 已核准，修訂 3 記核准；Q1＝A）。經過與證據：[dev_log](../../../dev_logs/2026_12_16_gyo2_inventory_i4_corpse_search.zh-Hant.md)。
 
-**請你核准的**（兩段式的第二段）：第 2 節（既有測試的判定）、第 3 節（和宣告不同的地方）、第 4 節（待開卡清單）。
+**主會話照常設授權核對，無待使用者決定的項**（HANDOFF `-1216-merge-when-done`）：第 2 節沒改判定；第 3 節第 6 列是停止條件第 3 條，原因已查清、結果比預期嚴，其他列照規則判；第 4 節是待開卡，T2 用哪種字開卡時再問。
 
 ## 1. 判定的結果
 
@@ -13,6 +13,7 @@
 | 相關突變（D184，本機，一次一條） | B0：`pvp-character-not-shown` 縮小 `cases` 後 killed。B3 審查修改後：`find` 落在改動行上的 13 條 **13/13 killed** | 同上 `b0-mutation-character-not-shown.log`、`b3-mutations.log` |
 | 完整突變重跑（範圍 A，Linux 主機 `docker --context gyo-linux`） | `i4cs-full`（`46168d84b..8e8e083d8`，288 條，seed 4 CPU、2 段各 2 CPU），**VALID：287 killed、0 survived、0 stale、1 `wrong_failure`**。那 1 條是 `fc-pickup-info-without-action`（焦點卡的突變，不是本卡加的；#483 的完整重跑在 head 與 gyo2 基點都已是 `wrong_failure`，〈後續小事〉第 191 行）。照該列的觸發，這次保留了完整輸出：Linux 上測試 **SIGSEGV**（突變拿掉 `if (!action)` 後解參考空的 `std::optional`），doctest 只印 CRASHED，沒有 `[pvp-focus-card-no-lines]`；Mac 讀到空字串而走到 CHECK。是突變寫法的問題，改法交主會話（第 5 節）。跑完已 `clean`（容器、volume 都是 0） | 主 checkout `build/evidence/i4cs-full/`（`summary.txt`、`fc_pickup_linux_probe.log`、`clean.log`） |
 | L1 三平台 | `8e8e083d8`（run 49787034010，手動 dispatch）：linux-x64、windows-x64、macos-arm64 與 CI gate 全部通過 | GitHub Actions |
+| merge gyo2 `f7bacef22` 之後（#505、#521 等） | 衝突只在 `mutations.json`（兩邊都在尾端加突變，兩邊都留）。本機 -j4 建置通過；pvp、kernel、world_inspection 74/74 通過。D184 受影響的突變 22 條（`find` 落在兩邊都改的 `ClientWorld.cpp` 改動行上 1 條；殺它的測試在 `ClientTests.cpp` 被改過的 7 個 TEST_CASE 裡 21 條）**22/22 killed**。完整重跑不再上 Linux（主會話指示） | 主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-corpse-search/`（`b4-build.log`、`b4-ctest.log`、`b4-mutations.log`、`b4-mutation-ids.txt`） |
 | 設計審查（Opus／high，子 Agent，只給 diff 與宣告） | 沒有 blocker；認為沒有加守衛、沒有繞過機制，屍體的分支沒有散開。should 2 條（重複的 own player、盒子沒有測試守）照改 | dev_log「B3：審查」 |
 | 純淨 Code Review（Opus／high，`pure-code-reviewer`，只給 git 範圍） | 沒有 blocker；should 5 條照改，nit 裡 1 條轉待開卡（T3）、2 條不改（理由在 dev_log）。用 Opus 不用 Fable：遊戲層功能，不是機制級別 | 同上 |
 

@@ -130,3 +130,9 @@ before `acf9c795d`、after `d727d0f54`，三個 arena，一般輸出與 `--repor
 結果 **VALID：287 killed、0 survived、0 stale、1 `wrong_failure`**（`fc-pickup-info-without-action`）。這條是焦點卡的突變，#483 的完整重跑在 head 與 gyo2 基點都已是 `wrong_failure`（〈後續小事〉第 191 行，觸發是「下一個在 Linux 跑到焦點卡突變的批：保留完整輸出」）。這次照做：用本卡第 0 段的 volume 單獨重跑這一條（2 CPU、不開網路），Linux 上測試 SIGSEGV，doctest 只印 `test case CRASHED`，沒有 `[pvp-focus-card-no-lines]`。原因是突變刪掉 `if (!action)` 整段後解參考空的 `std::optional`；Mac 上讀到空字串而走到 CHECK，所以 Mac 算 killed。是突變寫法的問題，不是程式或測試的問題；改法寫在核准頁第 5 節，交主會話。
 
 跑完 `clean`：本次的容器與 volume 都是 0。證據：主 checkout `build/evidence/i4cs-full/`（`summary.txt`、`fc_pickup_linux_probe.log`、`clean.log`）。L1 三平台（`8e8e083d8`，run 49787034010）通過。
+
+### merge gyo2（#505、#521 之後）
+
+主會話核對時 `merge-tree` 對 `origin/gyo2` 不乾淨，照指示 fetch＋一般 merge（`f7bacef22`）。衝突只在 `games/object_fps_pvp/docs/mutations.json`：本卡與 #521 都在清單尾端加突變，兩邊都留；JSON 照原格式、id 不重複、1131 條的 `find` 都正好一次。`ClientWorld.cpp`、`ClientTests.cpp` 自動合併。
+
+本機（-j4）：建置通過；`ctest -R "object_fps_pvp|kernel|world_inspection" -L "cpu|shader" -j4` 74/74。D184 受影響的突變：`find` 落在兩邊都改的 `ClientWorld.cpp` 改動行上的 1 條、殺它的測試在 `ClientTests.cpp` 被任一方改過的 7 個 TEST_CASE 裡的 21 條（重疊 1 條），共 22 條，一次一條，**22/22 killed**。第一次漏了 `--catalog`，執行器找不到預設清單就結束，沒跑任何突變，補上重跑。完整重跑照主會話指示不再上 Linux。證據：`b4-build.log`、`b4-ctest.log`、`b4-mutations.log`、`b4-mutation-ids.txt`。
