@@ -448,28 +448,28 @@
     },
     {
       "id": "wpk-rays-unnormalized",
-      "what": "the ray's direction is ViewportToWorld's, near to far, not normalized",
+      "what": "the ray's direction is kept as given (ViewportToWorld's, near to far), not normalized",
       "guards": [
         "picking-p5-p6-declaration PK-11"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "Math::Normalize(ray->direction)",
-      "replace": "ray->direction",
+      "find": "    const Entry entry{pointer, camera, Math::Ray{ray.origin, Math::Normalize(ray.direction)}, length};",
+      "replace": "    const Entry entry{pointer, camera, ray, length};",
       "target": "gyo_world_picking_tests",
-      "cases": "*PointerRays holds this frame's ray*",
-      "expect": "\\[wpk\\-rays\\-normalized\\]"
+      "cases": "*PointerRays holds this frame's ray*,*an author's ray set after*",
+      "expect": "(?=[\\s\\S]*(?:\\[wpk\\-rays\\-normalized\\]))[\\s\\S]*(?:\\[wpk\\-rays\\-set\\-normalized\\])"
     },
     {
       "id": "wpk-rays-while-off",
-      "what": "the rays are made again while picking does not run",
+      "what": "the rays are made while picking does not run",
       "guards": [
         "picking-p5-p6-declaration PK-11"
       ],
       "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
-      "find": "    if (!run->runs) return {};\n    PointerRays& out = rays.Get();",
-      "replace": "    PointerRays& out = rays.Get();",
+      "find": "    if (!run->runs || locations->All().empty()) return {};",
+      "replace": "    if (locations->All().empty()) return {};",
       "target": "gyo_world_picking_tests",
-      "cases": "*rays are not made again*",
+      "cases": "*while picking is off there are no rays*",
       "expect": "\\[wpk\\-rays\\-while\\-off\\]"
     },
     {
@@ -497,6 +497,48 @@
       "target": "gyo_world_picking_tests",
       "cases": "*BackendMount puts a backend*",
       "expect": "\\[wpk\\-backend\\-mount\\-options\\]"
+    },
+    {
+      "id": "wpk-rays-no-length",
+      "what": "the ray's length is not kept (infinite): a backend cannot end it at the far plane",
+      "guards": [
+        "picking-p5-p6-declaration PK-11",
+        "design review S2"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "            out.Set(pointer, id, *ray, Math::Length(ray->direction));",
+      "replace": "            out.Set(pointer, id, *ray);",
+      "target": "gyo_world_picking_tests",
+      "cases": "*PointerRays holds this frame's ray*",
+      "expect": "\\[wpk\\-rays\\-length\\]"
+    },
+    {
+      "id": "wpk-rays-open-left",
+      "what": "the viewport's left and top edges count as outside",
+      "guards": [
+        "picking-p5-p6-declaration PK-11",
+        "design review N1"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "    return position.x >= left && position.x < right && position.y >= top && position.y < bottom;",
+      "replace": "    return position.x > left && position.x < right && position.y > top && position.y < bottom;",
+      "target": "gyo_world_picking_tests",
+      "cases": "*outside a camera's viewport*",
+      "expect": "\\[wpk\\-rays\\-open\\-left\\]"
+    },
+    {
+      "id": "wpk-rays-physical-pixels",
+      "what": "the viewport's right and bottom edges are taken in physical pixels",
+      "guards": [
+        "picking-p5-p6-declaration PK-11",
+        "design review S4"
+      ],
+      "file": "engine/modules/world_picking/src/WorldPickingModule.cpp",
+      "find": "    const float right = static_cast<float>(computed.viewport.position.x + computed.viewport.size.x) / scale;\n    const float bottom = static_cast<float>(computed.viewport.position.y + computed.viewport.size.y) / scale;",
+      "replace": "    const float right = static_cast<float>(computed.viewport.position.x + computed.viewport.size.x);\n    const float bottom = static_cast<float>(computed.viewport.position.y + computed.viewport.size.y);",
+      "target": "gyo_world_picking_tests",
+      "cases": "*viewport is in logical pixels*",
+      "expect": "\\[wpk\\-rays\\-logical\\-pixels\\]"
     }
   ]
 }

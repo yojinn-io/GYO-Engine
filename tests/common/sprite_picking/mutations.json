@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Declared mutants of sprite_picking (docs/architecture/target/v2/picking.zh-Hant.md, section backends; declaration picking-p5-p6-declaration.zh-Hant.md section 8; ids spk-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/sprite_picking/mutations.json --build-dir <build dir>. One per decision of PK-12: the half-open rectangle, the layers, the picture drawn, the report order (z, then id), the camera (Camera2d, orthographic), the depth along the ray and the near and far planes. Not added (with the reason): the normal (+Z of the sprite; one line read by no other rule); SpriteBounds' own rules (render's p2- mutants).",
+  "description": "Declared mutants of sprite_picking (docs/architecture/target/v2/picking.zh-Hant.md, section backends; declaration picking-p5-p6-declaration.zh-Hant.md section 8; ids spk-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/sprite_picking/mutations.json --build-dir <build dir>. One per decision of PK-12: the half-open rectangle, the layers, the picture drawn, the report order (z, then id), the camera (Camera2d, whatever its projection), the depth along the ray and the near and far planes (the ray's length). Not added (with the reason): the normal (+Z of the sprite; one line read by no other rule); SpriteBounds' own rules (render's p2- mutants).",
   "mutants": [
     {
       "id": "spk-closed-right",
@@ -78,24 +78,11 @@
         "picking-p5-p6-declaration F1"
       ],
       "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
-      "find": "Kernel::Query<Kernel::Read<Camera::Camera>, Kernel::Read<Camera::Projection>, Kernel::With<Camera::Camera2d>>;",
-      "replace": "Kernel::Query<Kernel::Read<Camera::Camera>, Kernel::Read<Camera::Projection>>;",
+      "find": "using CamerasQuery = Kernel::Query<Kernel::Read<Camera::Camera>, Kernel::With<Camera::Camera2d>>;",
+      "replace": "using CamerasQuery = Kernel::Query<Kernel::Read<Camera::Camera>>;",
       "target": "gyo_sprite_picking_tests",
-      "cases": "*only an orthographic 2D camera*",
+      "cases": "*a 2D camera's rays hit sprites*",
       "expect": "\\[spk\\-2d\\-camera\\]"
-    },
-    {
-      "id": "spk-perspective-camera",
-      "what": "a 2D camera with a perspective projection hits sprites (as if orthographic)",
-      "guards": [
-        "picking-p5-p6-declaration PK-12"
-      ],
-      "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
-      "find": "        if (orthographic == nullptr) continue;\n",
-      "replace": "        static const Camera::OrthographicProjection fallback = Camera::OrthographicProjection::Default2d();\n        if (orthographic == nullptr) orthographic = &fallback;\n",
-      "target": "gyo_sprite_picking_tests",
-      "cases": "*only an orthographic 2D camera*",
-      "expect": "\\[spk\\-orthographic\\]"
     },
     {
       "id": "spk-depth-from-z",
@@ -104,24 +91,38 @@
         "picking-p5-p6-declaration PK-12"
       ],
       "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
-      "find": "    hit.depth = t * length;",
-      "replace": "    hit.depth = (start.z - point.z) * 1.0F;",
+      "find": "    hit.depth = distance;",
+      "replace": "    hit.depth = origin.z - point.z;",
       "target": "gyo_sprite_picking_tests",
       "cases": "*depth is along the ray*",
       "expect": "\\[spk\\-depth\\]"
     },
     {
       "id": "spk-no-near-far",
-      "what": "a sprite past the far plane or before the near one is hit",
+      "what": "a sprite behind the near plane or past the ray's length is hit",
       "guards": [
         "picking-p5-p6-declaration PK-12"
       ],
       "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
-      "find": "    if (!(t >= 0.0F && t <= 1.0F)) return std::nullopt;\n",
+      "find": "    if (!(distance >= 0.0F && distance <= length)) return std::nullopt;\n",
       "replace": "",
       "target": "gyo_sprite_picking_tests",
       "cases": "*past the far plane*",
       "expect": "\\[spk\\-near\\-far\\]"
+    },
+    {
+      "id": "spk-length-ignored",
+      "what": "the ray is taken as endless: a sprite past the far plane is hit",
+      "guards": [
+        "picking-p5-p6-declaration PK-12",
+        "design review S2"
+      ],
+      "file": "engine/modules/sprite_picking/src/SpritePickingModule.cpp",
+      "find": "Hit(sprite, entry.ray, entry.length, entry.camera)",
+      "replace": "Hit(sprite, entry.ray, 1e30F, entry.camera)",
+      "target": "gyo_sprite_picking_tests",
+      "cases": "*past the far plane*",
+      "expect": "\\[spk\\-ray\\-length\\]"
     }
   ]
 }

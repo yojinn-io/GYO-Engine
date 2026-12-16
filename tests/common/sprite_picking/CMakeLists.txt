@@ -18,10 +18,10 @@ add_test(NAME sprite_picking.module COMMAND gyo_sprite_picking_tests "--test-cas
 set_tests_properties(sprite_picking.module PROPERTIES LABELS "cpu" TIMEOUT 120)
 
 include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
-# Design Invariant PK-14: sprite_picking links picking, world_picking, render, world_render, camera, transform and
-# world_asset only (and the core it is built on); no physics, ui or a renderer's World.
+# Design Invariant PK-14: sprite_picking links picking, world_picking, image, render, world_render, camera, transform
+# and world_asset only (and the core it is built on); no physics, ui or a renderer's World.
 function(gyo_expect_sprite_picking_links)
     gyo_expect_links(gyo_sprite_picking GYO::Base GYO::Kernel GYO::Orchestration GYO::Picking GYO::WorldPicking
-        GYO::Render GYO::WorldRender GYO::Camera GYO::Transform GYO::WorldAsset)
+        GYO::Image GYO::Render GYO::WorldRender GYO::Camera GYO::Transform GYO::WorldAsset)
 endfunction()
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_sprite_picking_links)

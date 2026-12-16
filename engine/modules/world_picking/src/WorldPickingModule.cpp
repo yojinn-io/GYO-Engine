@@ -57,20 +57,14 @@ namespace {
 
 } // namespace
 
-std::optional<Math::Ray> PointerRays::Of(const Picking::PointerId pointer, const Kernel::EntityId camera) const {
-    const auto key = std::pair{pointer, camera};
-    const auto found = std::ranges::lower_bound(entries_, key, {}, &KeyOf);
-    if (found == entries_.end() || KeyOf(*found) != key) return std::nullopt;
-    return found->ray;
-}
-
-void PointerRays::Set(const Picking::PointerId pointer, const Kernel::EntityId camera, const Math::Ray& ray) {
-    const auto key = std::pair{pointer, camera};
-    const auto found = std::ranges::lower_bound(entries_, key, {}, &KeyOf);
-    if (found != entries_.end() && KeyOf(*found) == key) {
-        found->ray = ray;
+void PointerRays::Set(const Picking::PointerId pointer, const Kernel::EntityId camera, const Math::Ray& ray,
+                      const float length) {
+    const Entry entry{pointer, camera, Math::Ray{ray.origin, Math::Normalize(ray.direction)}, length};
+    const auto found = std::ranges::lower_bound(entries_, KeyOf(entry), {}, &KeyOf);
+    if (found != entries_.end() && KeyOf(*found) == KeyOf(entry)) {
+        *found = entry;
     } else {
-        entries_.insert(found, Entry{pointer, camera, ray});
+        entries_.insert(found, entry);
     }
 }
 
@@ -296,8 +290,8 @@ SystemResult UpdatePointerLocations(Kernel::MessageReader<PointerInput> inputs, 
 
 // ---- UpdatePointerRays
 
-using RayCamerasQuery =
-    Kernel::Query<Kernel::Read<Camera::Camera>, Kernel::Read<Camera::ComputedCamera>, Kernel::Read<Transform::GlobalTransform>>;
+using RayCamerasQuery = Kernel::Query<Kernel::Read<Camera::Camera>, Kernel::Read<Camera::CameraTarget>,
+                                      Kernel::Read<Camera::ComputedCamera>, Kernel::Read<Transform::GlobalTransform>>;
 
 // Whether position (logical pixels of the target) is in the camera's viewport: left and top edges in, right and bottom
 // out (as the UI backend's elements).
@@ -312,24 +306,21 @@ bool InViewport(const Camera::ComputedCamera& computed, const Math::Vec2 positio
 
 // PointerRays made again for this frame (Bevy's RayMap::repopulate, backend.rs:298-344), from the pointers' places and
 // the cameras as last drawn (their ComputedCamera and GlobalTransform are written after this stage). While picking does
-// not run nothing is made again: the rays stay those of the last frame it ran.
+// not run there are none: Bevy keeps the last ones (its repopulate does not run), but a backend here can fail on what
+// a ray meets (physics_picking), and its hits would be dropped anyway.
 SystemResult UpdatePointerRays(Kernel::Res<PickingRun> run, Kernel::Res<PointerLocations> locations,
-                               RayCamerasQuery cameras, Kernel::Query<Kernel::Read<Camera::CameraTarget>> targets,
-                               Kernel::ResMut<PointerRays> rays) {
-    if (!run->runs) return {};
+                               RayCamerasQuery cameras, Kernel::ResMut<PointerRays> rays) {
     PointerRays& out = rays.Get();
     out.Clear();
-    if (locations->All().empty()) return {};
-    cameras.ForEach([&](const Kernel::EntityId id, const Camera::Camera& camera, const Camera::ComputedCamera& computed,
-                        const Transform::GlobalTransform& view) {
+    if (!run->runs || locations->All().empty()) return {};
+    cameras.ForEach([&](const Kernel::EntityId id, const Camera::Camera& camera, const Camera::CameraTarget& target,
+                        const Camera::ComputedCamera& computed, const Transform::GlobalTransform& view) {
         if (!camera.active || !computed.valid) return;
-        const Camera::CameraTarget* given = targets.Get<Camera::CameraTarget>(id);
-        const Camera::CameraTarget target = given != nullptr ? *given : Camera::kMainTarget;
         for (const auto& [pointer, location] : locations->All()) {
             if (location.target != target || !InViewport(computed, location.position)) continue;
             const auto ray = Camera::ViewportToWorld(computed, view, location.position);
             if (!ray) continue;
-            out.Set(pointer, id, Math::Ray{ray->origin, Math::Normalize(ray->direction)});
+            out.Set(pointer, id, *ray, Math::Length(ray->direction));
         }
     });
     return {};

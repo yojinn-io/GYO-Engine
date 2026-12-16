@@ -32,7 +32,8 @@ namespace R = GYO::Engine::Render;
 using Action = P::PointerInput::Action;
 
 constexpr K::EntityId kCamera = 1;
-constexpr float kNear = 1000.0F; // Default2d's near plane: the rays start at z 1000 going down
+constexpr float kNear = 1000.0F;   // Default2d's near plane: the rays start at z 1000 going down
+constexpr float kLength = 2000.0F; // to its far plane, at z -1000
 
 std::vector<Unit> SpriteUnits() {
     return {UnitOf<GYO::Engine::WorldRender::WorldRenderModule>("world_render", {"transform", "camera"}),
@@ -61,7 +62,7 @@ M::Ray Down(const float x, const float y) { return M::Ray{{x, y, kNear}, {0.0F, 
 
 // The entities the ray hits this frame, in the order reported.
 std::vector<K::EntityId> HitBy(BackendWorld& world, const M::Ray& ray, const K::EntityId camera = kCamera) {
-    BackendWorld::Ray(camera, ray);
+    BackendWorld::Ray(camera, ray, kLength);
     world.Frame();
     std::vector<K::EntityId> out;
     if (const std::optional<P::PointerHits> hits = world.HitsOf(camera)) {
@@ -176,16 +177,17 @@ TEST_CASE("sprite_picking: a rotated or scaled sprite is hit where it is drawn")
     CHECK(HitBy(world, Down(106.0F, 0.0F)).empty());
 }
 
-TEST_CASE("sprite_picking: only an orthographic 2D camera's rays hit sprites") {
+TEST_CASE("sprite_picking: a 2D camera's rays hit sprites, whatever its projection; a 3D camera's do not") {
     BackendWorld world(SpriteUnits());
     Camera2d(world);
-    // A 3D camera with an orthographic projection, and a 2D camera with a perspective one.
+    // A 3D camera with an orthographic projection, and a 2D camera with a perspective one (render draws sprites with
+    // it too).
     world.AddCamera(2, C::Projection{C::OrthographicProjection::Default2d()}, false, At({0.0F, 0.0F, 0.0F}));
     world.AddCamera(3, C::Projection{C::PerspectiveProjection{}}, true, At({0.0F, 0.0F, 0.0F}));
     world.Frame();
     AddSprite(world, 70, {0.0F, 0.0F, 0.0F}, {20.0F, 20.0F});
     CHECK_MESSAGE(HitBy(world, Down(0.0F, 0.0F), 2).empty(), "[spk-2d-camera] a 3D camera's ray");
-    CHECK_MESSAGE(HitBy(world, Down(0.0F, 0.0F), 3).empty(), "[spk-orthographic] a 2D camera with a perspective");
+    CHECK(HitBy(world, Down(0.0F, 0.0F), 3) == Ids{70});
     CHECK(HitBy(world, Down(0.0F, 0.0F)) == Ids{70});
 }
 
@@ -193,7 +195,7 @@ TEST_CASE("sprite_picking: a hit's depth is along the ray from the near plane; i
     BackendWorld world(SpriteUnits());
     Camera2d(world);
     AddSprite(world, 80, {0.0F, 0.0F, 2.0F}, {20.0F, 20.0F});
-    BackendWorld::Ray(kCamera, Down(5.0F, 3.0F));
+    BackendWorld::Ray(kCamera, Down(5.0F, 3.0F), kLength);
     world.Frame();
     std::optional<P::PointerHits> hits = world.HitsOf(kCamera);
     REQUIRE(hits.has_value());
@@ -209,7 +211,7 @@ TEST_CASE("sprite_picking: a hit's depth is along the ray from the near plane; i
     // A slanted ray (an author's): the depth is its length to the sprite, not the drop in z.
     AddSprite(world, 81, {0.0F, 0.0F, 0.0F}, {2000.0F, 10.0F});
     (void)world.World().Remove<R::Sprite>(80);
-    BackendWorld::Ray(kCamera, M::Ray{{0.0F, 0.0F, kNear}, {0.6F, 0.0F, -0.8F}});
+    BackendWorld::Ray(kCamera, M::Ray{{0.0F, 0.0F, kNear}, {0.6F, 0.0F, -0.8F}}, kLength);
     world.Frame();
     hits = world.HitsOf(kCamera);
     REQUIRE(hits.has_value());
@@ -225,6 +227,16 @@ TEST_CASE("sprite_picking: a sprite past the far plane or before the near plane 
     CHECK_MESSAGE(HitBy(world, Down(0.0F, 0.0F)).empty(), "[spk-near-far]");
     AddSprite(world, 92, {0.0F, 0.0F, -999.0F}, {20.0F, 20.0F});
     CHECK(HitBy(world, Down(0.0F, 0.0F)) == Ids{92});
+    // The mouse's ray (world_picking's) ends at the far plane too: the middle of the 200 x 100 target is (0, 0).
+    (void)world.World().Remove<R::Sprite>(92);
+    world.Move({100.0F, 50.0F});
+    world.Frame();
+    CHECK_FALSE_MESSAGE(world.HitsOf(kCamera).has_value(), "[spk-ray-length] the far plane of the mouse's ray");
+    AddSprite(world, 93, {0.0F, 0.0F, -999.0F}, {20.0F, 20.0F});
+    world.Move({100.0F, 50.0F});
+    world.Frame();
+    REQUIRE(world.HitsOf(kCamera).has_value());
+    CHECK(world.HitsOf(kCamera)->picks.front().first == 93);
 }
 
 TEST_CASE("sprite_picking: a sprite dragged onto another is dropped there, through StepPicking") {

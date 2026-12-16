@@ -22,7 +22,7 @@
 // - UpdatePointerLocations (PickingPostInputSet): where each pointer is after this frame's PointerInput, for the
 //   backends; a pointer has none after a Leave. While picking does not run the inputs are dropped here too.
 // - UpdatePointerRays (PickingPostInputSet, after UpdatePointerLocations): PointerRays made again from the pointers'
-//   places and the cameras as last drawn; while picking does not run they are left as they were.
+//   places and the cameras as last drawn; while picking does not run there are none (a backend has nothing to do).
 // - StepPickingEvents (PickingHoverSet): Picking::StepPicking on the frame's PointerInput and PointerHits, each event
 //   triggered at its target (going up ChildOf where its type declares it), then written as a PickingMessage, both in
 //   the order StepPicking returned them. While picking does not run (not ready, or PickingSwitch off) the inputs and
@@ -36,6 +36,7 @@
 // settings file) and the ChildOf relationship (the Kernel's).
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -47,7 +48,6 @@
 #include "engine/camera/Camera.hpp"
 #include "engine/kernel/Declarations.hpp"
 #include "engine/kernel/Registry.hpp"
-#include "engine/kernel/World.hpp"
 #include "engine/math/geometry/Ray.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
@@ -102,26 +102,29 @@ private:
 };
 
 // A ray from each pointer through each camera it is on (Bevy's RayMap, backend.rs:284-344), for the ray backends.
-// UpdatePointerRays makes them again each frame picking runs: for every pointer with a place and every camera that is
-// active, valid, on the pointer's target and has the pointer in its logical viewport (left and top edges in, right and
-// bottom out), the ray of Camera::ViewportToWorld at the pointer, its direction normalized: it starts on the near
-// plane and has no length (a backend takes the far plane from the camera's projection). A camera the conversion fails
-// for has none. An author's ray (a camera drawn into a texture shown on a screen in the world) is Set after
-// PickingPostInputSet and before PickingBackendSet, under the same rules.
+// UpdatePointerRays makes them again each frame: for every pointer with a place and every camera that is active, valid,
+// on the pointer's target and has the pointer in its logical viewport (left and top edges in, right and bottom out),
+// the ray of Camera::ViewportToWorld at the pointer: it starts on the near plane, its direction is normalized and its
+// length is the distance to the far plane along it. A camera the conversion fails for has none; while picking does not
+// run there are none. An author's ray (a camera drawn into a texture shown on a screen in the world) is Set after
+// PickingPostInputSet and before PickingBackendSet, under the same rules; it replaces the one of the same pointer and
+// camera, and goes with the next frame's.
 class PointerRays final {
 public:
     static constexpr bool kInSummary = false;
     struct Entry final {
         Picking::PointerId pointer;
         Kernel::EntityId camera = 0;
-        Math::Ray ray{};
+        Math::Ray ray{};    // direction of length 1
+        float length = 0.0F; // from the near plane to the far plane, along ray; infinite for no far plane
     };
 
-    [[nodiscard]] std::optional<Math::Ray> Of(Picking::PointerId pointer, Kernel::EntityId camera) const;
     // Every ray, by (pointer, camera).
     [[nodiscard]] std::span<const Entry> All() const noexcept { return entries_; }
 
-    void Set(Picking::PointerId pointer, Kernel::EntityId camera, const Math::Ray& ray);
+    // ray's direction is normalized here (it must not be zero).
+    void Set(Picking::PointerId pointer, Kernel::EntityId camera, const Math::Ray& ray,
+             float length = std::numeric_limits<float>::infinity());
     void Clear() noexcept { entries_.clear(); }
 
 private:

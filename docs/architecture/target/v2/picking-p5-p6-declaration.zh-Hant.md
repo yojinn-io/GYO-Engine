@@ -1,6 +1,6 @@
 # 事前宣告：picking P5、P6——2D sprite 與 3D collider 的 backend（`v8-arch-gyo2-picking-p5-p6`）
 
-更新：2026-12-16（修訂 0，新頁）；2026-12-16（修訂 1：敵對式檢查的處置，第 15 節）。
+更新：2026-12-16（修訂 0，新頁）；2026-12-16（修訂 1：敵對式檢查的處置，第 15 節）；2026-12-16（修訂 2：動工前核准、實作與審查的處置，第 16 節）。
 
 屬上段（主會話開卡時定）：新增兩個 Module（`sprite_picking`、`physics_picking`）、`world_picking` 的公開介面加指標射線 `PointerRays` 與 backend 的掛載 helper、`physics_3d` 的空間查詢加「射線穿過的全部 collider」、`render` 加 sprite 矩形的公開函式、`picking` 加 `kMousePointer`。另外 P5 的做法和研究定的不同（研究：`ViewportToWorld2d`；本頁：照 Bevy 用射線，第 4.3 節、F0，第 14 節 Q3）。研究 #479 第 8 節原本判 P5、P6 下段（「只是在已定的 backend 介面上加一個實作」）；本頁的設計會動上面四個 Module 的公開介面，所以照開卡的上段處理。先交宣告，動工前核准後才寫程式。
 
@@ -331,7 +331,38 @@ Opus／high，只給本頁與開卡 brief。11 項：
 | 10 | nit | `client_main.cpp:164` 不會文字衝突 | 接受。本批改這一行，拿掉待開卡列 |
 | 11 | nit | 突變 `physics-pick-unnormalized-depth` 和設計不合 | 接受。改成 `physics-pick-depth-from-origin` |
 
+## 16. 動工前核准、實作與審查的處置（修訂 2）
+
+**動工前核准**（主會話轉，HANDOFF `v8-arch-gyo2-1216-approve-wave1`）：使用者 2026-12-16 原話「照建議，都核准」。Q1＝A（P5、P6 都做，13.5 h、停止線 20 h）；Q3＝A（射線＋共用 `PointerRays`，偏離研究 F0，照 Bevy）；Q2 照告知不改。動工 19:15（merge `origin/gyo2` 後），第一個實作 commit `cb051f648`。
+
+**和本頁不同的地方**（卡片判）：
+
+1. Q1 的 `RayHits` 測試放在 `tests/common/physics_3d/WorldTests.cpp`（World 查詢的既有檔），不是第 7 節寫的 `QueryTests.cpp`（純查詢）。
+2. backend 測試的共用部分（小 World、指標、作者的射線、記錄命中與事件）收成 `tests/common/world_picking/PickingBackendSupport.hpp`，`sprite_picking`、`physics_picking` 的測試共用。
+3. `world_picking` 的測試 World 要帶 `transform`、`camera`：`UpdatePointerRays` 讀相機的元件，型別沒登記時 World 建不起來。
+4. 突變 `ray-hits-skips-scale` 和既有的 `p3-scale-not-checked` 同一個 `find`，照目錄的規則併進後者（cases 加 `world: RayHits*`，expect 兩個標籤都要）；`sprite-bounds-ignores-anchor` 是既有的 `p2-anchor-ignored` 搬 `find`，另加 `p2-bounds-rect-ignored`。
+
+**審查**（範圍 `d839de009..cb051f648`；子 agent 不能寫檔，結論存入主 checkout `build/evidence/v8-arch-gyo2-picking-p5-p6/`）：設計審查 general-purpose Opus／high（blocker 0、should 4、nit 9）；純淨 Code Review `pure-code-reviewer` Fable／high（高 1、中 4、低 10、測試 5）。
+
+| 指摘 | 處置 |
+|---|---|
+| 設計 S2、純淨 高-1：透視的 `Camera2d` 畫 sprite 卻點不到（F1、F2「畫＝點」與 PK-12 矛盾）；`PointerRays` 丟掉遠平面，backend 各自補 | 改。**F11**：`PointerRays::Entry` 加 `length`（`ViewportToWorld` 近→遠的長度），`Set` 內正規化；`sprite_picking` 用它、不看投影，透視的 `Camera2d` 也點得到。Bevy 的 `RayMap` 只存正規化的射線，sprite backend 從正交投影算回長度（`picking_backend.rs:156,191`），所以只收正交；GYO 的 `Queue2d` 不看投影，照 F2 收。膠水：一個欄位。相機有縮放時的遠平面也因此和畫的一致（純淨 高-1、設計 N6）。`physics_picking` 不用 `length`（第 4.4 節：無限，同 avian、bevy_rapier） |
+| 設計 S3、純淨 中-1：picking 停用時 backend 拿舊射線照算，`physics_picking` 可能因縮放讓 World 中斷 | 改，推翻第 15 節 #7（照 Bevy 不重算）。**F12**：picking 不跑時 `PointerRays` 是空的。Bevy 照跑沒事是因為它的 backend 不回錯；GYO 多了錯誤路徑，而那時的命中本來就被丟掉。測試 R8 改成「停用時沒有射線」 |
+| 設計 S1：`wpk-backend-mount-ignores-options`、`wpk-options-of-ignores-given` 會因 stage 順序（DE5）建不起來，記成 failed | 改測試的組法：測試自己的 System 照 `PickingOptionsOf` 給的 stage 掛，`BackendMount` 的回傳值在 build 裡記下直接比（schedule、stage、sets） |
+| 設計 S4、N1：scale factor 的換算、左上緣含沒測 | 加案（`[wpk-rays-logical-pixels]`、`[wpk-rays-open-left]`）與突變 |
+| 設計 N1 後半、純淨 低-3 後半：沒掛 `CameraTarget` 退回 `kMainTarget` | 拿掉退回：`camera` 的 `UpdateCameras` 只算有 `CameraTarget` 的相機，沒掛的不會 `valid`，退回走不到。Query 直接讀 `CameraTarget` |
+| 設計 N8 | 補直接依賴：`world_picking` → `transform`（PK-10 加一項，合併前核准列出）、`sprite_picking` → `image`（PK-14） |
+| 設計 N9、純淨 低-1、低-6 | 拿掉多餘的 `World.hpp`、沒有呼叫者的 `PointerRays::Of`、`PickSprites` 多餘的早退 |
+| 設計 N2、N3、N4、N5 | 文件補述（picking 頁第 4、5 節）：斜放 sprite 跨近遠平面時畫與點不同、`sprite_render` 不建貼圖的圖仍點得到、作者的射線蓋過同一個 `(pointer, camera)`、2D 與 3D 相機不要同 `order` |
+| 純淨 中-2：sprite 畫不畫、畫在哪層的規則在 `sprite_picking` 另寫一份（圖的大小、`values[14]`、`LayersOf` 第五份） | 不在本批改，列〈後續小事〉：`render` 提供純函式（圖的大小、畫的 z、`RenderLayers` 的遮罩）給 `sprite_render`、`camera_render`、`mesh_render`、`effect_render`、`sprite_picking` 共用；要動四個既有 Module |
+| 純淨 中-3：`physics_picking` 寫死（全部 `Camera3d`、全部 collider、無限、不傳 filter） | 不改：第 4.7 節 F5、F6 已定（沒有點名需求；avian 的 `require_markers` 等產品要時再加）。預設就是全部 |
+| 純淨 中-4：錯誤讓 World 中斷、取決於滑鼠位置 | 不改：第 4.4 節與 PK-13 已寫明的後果（照 `physics_3d` 把縮放的 collider 當不支援的資料）；F12 後停用時不會發生 |
+| 純淨 低-2、低-4、低-5、低-7～低-10、測試 1～5 | 不改。低-4（`PickOrder` 的 layer 0／1 沒有具名常數）要動 `Hits.hpp`（停止條件 2 的檔），列〈後續小事〉；低-7 零法線照 avian；其餘是寫法的取捨，不影響契約 |
+
+**停止條件**：都沒碰到。既有測試的判定沒改；`picking` 的契約、Kernel、#474 的檔（`client_main.cpp:164` 一行除外）都沒動。
+
 ## 修訂紀錄
 
 - 2026-12-16 修訂 0：新頁。
 - 2026-12-16 修訂 1：敵對式檢查的處置（第 15 節）：P5 射線式寫成偏離 F0 並加 Q3；`PointerRays` 正規化、停用時不重算；P6 射線無限、錯誤與相機在 collider 裡的後果；F7 改偏離、加 F10；〈後續小事〉加兩列；`client_main.cpp:164` 本批改。
+- 2026-12-16 修訂 2：動工前核准與實作（第 16 節）：和本頁不同的四點；設計審查與純淨 Code Review 的處置，加 F11（`PointerRays` 帶長度、`sprite_picking` 不看投影）、F12（停用時射線是空的，推翻第 15 節 #7）；PK-10 加 `transform`、PK-14 加 `image`。

@@ -165,7 +165,7 @@ SystemResult Backend(K::Res<WP::PointerLocations> locations, K::Res<WP::PointerR
 
 // An author's rays, after picking's and before the backends.
 SystemResult SetRays(K::ResMut<WP::PointerRays> rays) {
-    for (const WP::PointerRays::Entry& entry : pending.rays) rays->Set(entry.pointer, entry.camera, entry.ray);
+    for (const WP::PointerRays::Entry& entry : pending.rays) rays->Set(entry.pointer, entry.camera, entry.ray, entry.length);
     pending.rays.clear();
     return {};
 }
@@ -281,8 +281,9 @@ struct AuthorFile final {
 // one frame. Whether the World mounts the default input mapping (PickingOptions::defaultInputMapping).
 enum class Mapping : std::uint8_t { Default, AuthorOnly };
 
-// What PickingOptionsOf gave the test's build (H1).
+// What PickingOptionsOf (H1) and BackendMount (H2) gave the test's build.
 std::optional<WP::PickingOptions> optionsSeen;
+std::optional<K::Mount> mountSeen;
 
 class PickWorld final {
 public:
@@ -329,6 +330,7 @@ private:
                                             const std::optional<std::string>& stage) {
         pending = Pending{};
         optionsSeen.reset();
+        mountSeen.reset();
         O::RegisteredUnits units;
         units.rows.push_back(ModuleRow("world_asset"));
         units.modules.push_back({"world_asset", std::make_unique<GYO::Engine::WorldAsset::WorldAssetModule>()});
@@ -354,18 +356,18 @@ private:
         }
         // Not given when it is all the defaults (PickingOptionsOf's own then).
         if (!options.defaultInputMapping || stage || author != nullptr) game.options.Set(options);
-        game.build = [stage = options.stage](O::WorldSetup& setup) {
+        game.build = [](O::WorldSetup& setup) {
             K::Registrar& r = setup.Registrar();
+            // The test's Systems go where world_picking's are (the options it was given, as PickingOptionsOf says).
             optionsSeen = WP::PickingOptionsOf(setup);
+            mountSeen = WP::BackendMount(setup);
+            const std::string stage = optionsSeen->stage;
             r.Resource<Log>({.name = "TestLog"});
             const std::string pre(O::DefaultSchedules::preUpdate);
             r.AddSystem<&WriteInput>(Mounted("TestWriteInput", pre, {.before = {I::InputSet{}}}));
             r.AddSystem<&WriteAuthorPointers>(Mounted("TestWriteAuthorPointers", stage, {.sets = {WP::PickingInputSet{}}}));
             r.AddSystem<&SetRays>(Mounted("TestSetRays", stage, {.after = {WP::PickingPostInputSet{}}, .before = {WP::PickingBackendSet{}}}));
-            K::SystemOptions backend;
-            backend.name = "TestBackend";
-            backend.mounts.push_back(WP::BackendMount(setup));
-            r.AddSystem<&Backend>(std::move(backend));
+            r.AddSystem<&Backend>(Mounted("TestBackend", stage, {.sets = {WP::PickingBackendSet{}}}));
             r.AddSystem<&Capture>(Mounted("TestCapture", stage, {.after = {WP::PickingBackendSet{}}, .before = {WP::PickingHoverSet{}}}));
             const std::string update(O::DefaultSchedules::update);
             r.AddSystem<&LogFrame>(Mounted("TestLogFrame", update, {}));
@@ -1094,9 +1096,18 @@ TEST_CASE("world_picking: PointerRays holds this frame's ray of each camera the 
     CHECK(world.Record().backendSawRays.size() == 2);
     CHECK_MESSAGE(SameRay(*flat, Expected(world, kCamera2d, {50, 40})), "[wpk-rays-viewport-to-world]");
     CHECK_MESSAGE(SameRay(*deep, Expected(world, kCamera3d, {50, 40})), "[wpk-rays-viewport-to-world]");
-    // R7: normalized (ViewportToWorld's direction is from the near to the far plane).
+    // R7: normalized (ViewportToWorld's direction is from the near to the far plane), that length kept.
     CHECK_MESSAGE(std::abs(GYO::Engine::Math::Length(deep->direction) - 1.0F) <= 1e-5F, "[wpk-rays-normalized]");
     CHECK_MESSAGE(std::abs(GYO::Engine::Math::Length(flat->direction) - 1.0F) <= 1e-5F, "[wpk-rays-normalized]");
+    for (const WP::PointerRays::Entry& entry : world.Record().backendSawRays) {
+        const C::ComputedCamera* computed = world.World().Get<C::ComputedCamera>(entry.camera);
+        const T::GlobalTransform* view = world.World().Get<T::GlobalTransform>(entry.camera);
+        auto ray = C::ViewportToWorld(*computed, *view, Vec2{50, 40});
+        REQUIRE(ray.has_value());
+        CHECK_MESSAGE(entry.length == doctest::Approx(GYO::Engine::Math::Length(ray->direction)), "[wpk-rays-length]");
+    }
+    // The 2D camera's: from z 1000 to z -1000.
+    CHECK(world.Record().backendSawRays.front().length == doctest::Approx(2000.0F));
 }
 
 TEST_CASE("world_picking: a pointer outside a camera's viewport has no ray of it; right and bottom edges out") {
@@ -1114,15 +1125,32 @@ TEST_CASE("world_picking: a pointer outside a camera's viewport has no ray of it
     Move(-1, 50, 4);
     world.Frame();
     CHECK_MESSAGE(world.Record().backendSawRays.empty(), "[wpk-rays-outside-viewport]");
+    Move(0, 0, 5);
+    world.Frame();
+    CHECK_MESSAGE(world.Record().backendSawRays.size() == 2, "[wpk-rays-open-left] left and top edges in");
     // A camera's own viewport: the left half of the target.
     C::Camera half;
     half.viewport = C::Viewport{{0, 0}, {100, 100}};
     AddCamera(world, 40, false, Placed({0, 0, 0}), half);
     world.Frame();
-    Move(150, 50, 5);
+    Move(150, 50, 6);
     world.Frame();
     CHECK_FALSE_MESSAGE(SawRay(world, kMouse, 40).has_value(), "[wpk-rays-outside-viewport]");
     CHECK(SawRay(world, kMouse, kCamera3d).has_value());
+}
+
+TEST_CASE("world_picking: the viewport is in logical pixels: physical ones over the scale factor") {
+    PickWorld world;
+    // 400 x 200 physical pixels at scale 2: 200 x 100 logical ones.
+    world.World().ResourceMut<C::CameraTargetSizes>()->Set(C::kMainTarget, C::TargetSize{{400, 200}, 2.0F});
+    AddCamera(world, kCamera3d, false, Placed({0.0F, 0.0F, 0.0F}));
+    world.Frame();
+    Move(150, 50, 1);
+    world.Frame();
+    CHECK(SawRay(world, kMouse, kCamera3d).has_value());
+    Move(250, 50, 2);
+    world.Frame();
+    CHECK_FALSE_MESSAGE(SawRay(world, kMouse, kCamera3d).has_value(), "[wpk-rays-logical-pixels]");
 }
 
 TEST_CASE("world_picking: no ray of a camera that is inactive, not valid, or on another target") {
@@ -1161,12 +1189,13 @@ TEST_CASE("world_picking: a pointer that left has no ray") {
 TEST_CASE("world_picking: an author's ray set after PickingPostInputSet reaches the backends that frame") {
     PickWorld world;
     TwoCameras(world);
-    const Ray screen{{3, 4, 5}, {0, 0, 1}};
-    pending.rays.push_back({kCustom, 99, screen});
+    // Its direction is normalized when set.
+    pending.rays.push_back({kCustom, 99, Ray{{3, 4, 5}, {0, 0, 4}}, 50.0F});
     world.Frame();
     const std::optional<Ray> seen = SawRay(world, kCustom, 99);
     REQUIRE(seen.has_value());
-    CHECK(SameRay(*seen, screen));
+    CHECK_MESSAGE(SameRay(*seen, Ray{{3, 4, 5}, {0, 0, 1}}), "[wpk-rays-set-normalized]");
+    CHECK(world.Record().backendSawRays.back().length == 50.0F);
     world.Frame();
     CHECK_FALSE_MESSAGE(SawRay(world, kCustom, 99).has_value(), "[wpk-rays-not-cleared] made again each frame");
 }
@@ -1190,19 +1219,18 @@ TEST_CASE("world_picking: the rays are those of the cameras as last drawn") {
     CHECK_FALSE(SameRay(drawn, Expected(world, kCamera3d, {60, 40})));
 }
 
-TEST_CASE("world_picking: while picking is off the rays are not made again") {
+TEST_CASE("world_picking: while picking is off there are no rays") {
     PickWorld world;
     TwoCameras(world);
     Move(50, 40, 1);
     world.Frame();
     REQUIRE(SawRay(world, kMouse, kCamera3d).has_value());
-    const Ray before = *SawRay(world, kMouse, kCamera3d);
     world.Switch().enabled = false;
     *world.World().GetMut<T::Transform>(kCamera3d) = Placed({4.0F, 0.0F, 2.0F}, -0.7F);
     world.Frame();
+    CHECK_MESSAGE(world.Record().backendSawRays.empty(), "[wpk-rays-while-off] the frame it stops");
     world.Frame();
-    REQUIRE_MESSAGE(SawRay(world, kMouse, kCamera3d).has_value(), "[wpk-rays-while-off]");
-    CHECK_MESSAGE(SameRay(*SawRay(world, kMouse, kCamera3d), before), "[wpk-rays-while-off]");
+    CHECK_MESSAGE(world.Record().backendSawRays.empty(), "[wpk-rays-while-off]");
     world.Switch().enabled = true;
     world.Frame();
     REQUIRE(SawRay(world, kMouse, kCamera3d).has_value());
@@ -1224,7 +1252,18 @@ TEST_CASE("world_picking: PickingOptionsOf is the options given, or the defaults
 }
 
 TEST_CASE("world_picking: BackendMount puts a backend in PickingBackendSet on the options' stage") {
+    {
+        PickWorld world;
+        REQUIRE(mountSeen.has_value());
+        CHECK(mountSeen->stage == std::string(O::DefaultSchedules::preUpdate));
+    }
     PickWorld world(nullptr, Mapping::AuthorOnly, std::string(O::DefaultSchedules::update));
+    REQUIRE(mountSeen.has_value());
+    CHECK_MESSAGE(mountSeen->schedule == std::string(O::DefaultSchedules::frame), "[wpk-backend-mount-options]");
+    CHECK_MESSAGE(mountSeen->stage == std::string(O::DefaultSchedules::update), "[wpk-backend-mount-options]");
+    CHECK(mountSeen->sets == std::vector<K::SetTarget>{WP::PickingBackendSet{}});
+    CHECK(mountSeen->before.empty());
+    CHECK(mountSeen->after.empty());
     Author(Action::Move, 30, 40, 1);
     world.Frame();
     const std::vector<WP::PointerLocations::Entry>& places = world.Record().backendSawPlaces;

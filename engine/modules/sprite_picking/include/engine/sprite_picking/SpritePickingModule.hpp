@@ -2,8 +2,8 @@
 
 // sprite_picking (docs/architecture/target/v2/picking.zh-Hant.md, section backends; Bevy's bevy_sprite
 // picking_backend.rs): picking's backend for render's Sprite. It mounts PickSprites with WorldPicking::BackendMount:
-// for each ray of WorldPicking::PointerRays whose camera is a Camera2d with an orthographic projection, the sprites the
-// ray meets between the camera's near and far planes, on the rectangle they are drawn on (Render::SpriteBounds; left
+// for each ray of WorldPicking::PointerRays whose camera is a Camera2d (the cameras render draws sprites with, whatever
+// their projection), the sprites the ray meets within its length (from the near to the far plane), on the rectangle they are drawn on (Render::SpriteBounds; left
 // and bottom edges in, right and top out), whose RenderLayers share a bit with the camera's (none: layer 0) and whose
 // picture is drawn (an image asset not loaded yet is not; no image is a 1 x 1 picture). Each hit's depth is its
 // distance from the near plane along the ray, its position the point in the world, its normal the sprite's +Z in the

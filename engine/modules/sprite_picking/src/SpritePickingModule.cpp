@@ -1,12 +1,10 @@
 #include "engine/sprite_picking/SpritePickingModule.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "engine/base/Result.hpp"
@@ -34,8 +32,7 @@ struct PickSpritesSystem final {
     static constexpr std::string_view kName = "PickSprites";
 };
 
-using CamerasQuery =
-    Kernel::Query<Kernel::Read<Camera::Camera>, Kernel::Read<Camera::Projection>, Kernel::With<Camera::Camera2d>>;
+using CamerasQuery = Kernel::Query<Kernel::Read<Camera::Camera>, Kernel::With<Camera::Camera2d>>;
 using SpritesQuery = Kernel::Query<Kernel::Read<Render::Sprite>, Kernel::Read<Transform::GlobalTransform>>;
 using LayersQuery = Kernel::Query<Kernel::Read<Render::RenderLayers>>;
 
@@ -85,22 +82,23 @@ bool InBounds(const Math::Rect& bounds, const float x, const float y) {
     return x >= bounds.x && x < bounds.x + bounds.width && y >= bounds.y && y < bounds.y + bounds.height;
 }
 
-// Where the segment from the near plane (ray.origin) to the far plane (length along the normalized ray) crosses the
-// sprite's plane (its own z = 0), as Bevy's (picking_backend.rs:214-238): the hit, or none when the segment is
-// parallel to it, does not reach it, or crosses it outside the rectangle.
+// Where the ray between the near plane (ray.origin) and the far plane (length along it) crosses the sprite's plane
+// (its own z = 0), as Bevy's (picking_backend.rs:214-238): the hit, or none when the ray is parallel to it, does not
+// reach it within length, or crosses it outside the rectangle. The ray in the sprite's units keeps its parameter, so
+// the distance found there is the one along the world's ray.
 std::optional<Picking::HitData> Hit(const Candidate& sprite, const Math::Ray& ray, const float length,
                                     const Kernel::EntityId camera) {
-    const Math::Vec3 start = Math::TransformPoint(sprite.local, ray.origin);
-    const Math::Vec3 end = Math::TransformPoint(sprite.local, ray.origin + ray.direction * length);
-    if (start.z == end.z) return std::nullopt;
-    const float t = start.z / (start.z - end.z);
-    if (!(t >= 0.0F && t <= 1.0F)) return std::nullopt;
-    const Math::Vec3 point = start + (end - start) * t;
+    const Math::Vec3 origin = Math::TransformPoint(sprite.local, ray.origin);
+    const Math::Vec3 direction = Math::TransformVector(sprite.local, ray.direction);
+    if (direction.z == 0.0F) return std::nullopt;
+    const float distance = -origin.z / direction.z;
+    if (!(distance >= 0.0F && distance <= length)) return std::nullopt;
+    const Math::Vec3 point = origin + direction * distance;
     if (!InBounds(sprite.bounds, point.x, point.y)) return std::nullopt;
     Picking::HitData hit;
     hit.camera = camera;
-    hit.depth = t * length;
-    hit.position = ray.origin + ray.direction * hit.depth;
+    hit.depth = distance;
+    hit.position = ray.origin + ray.direction * distance;
     hit.normal = Math::NormalizeOrZero(Math::TransformVector(sprite.world, Math::Vec3{0.0F, 0.0F, 1.0F}));
     return hit;
 }
@@ -108,21 +106,16 @@ std::optional<Picking::HitData> Hit(const Candidate& sprite, const Math::Ray& ra
 SystemResult PickSprites(Kernel::Res<WorldPicking::PointerRays> rays, CamerasQuery cameras, SpritesQuery sprites,
                          LayersQuery layers, Kernel::Res<WorldAsset::AssetView> assets,
                          Kernel::MessageWriter<Picking::PointerHits> out) {
-    if (rays->All().empty()) return {};
     std::optional<std::vector<Candidate>> candidates;
     for (const WorldPicking::PointerRays::Entry& entry : rays->All()) {
         const Camera::Camera* camera = cameras.Get<Camera::Camera>(entry.camera);
-        const Camera::Projection* projection = cameras.Get<Camera::Projection>(entry.camera);
-        if (camera == nullptr || projection == nullptr) continue;
-        const auto* orthographic = std::get_if<Camera::OrthographicProjection>(projection);
-        if (orthographic == nullptr) continue;
+        if (camera == nullptr) continue;
         if (!candidates) candidates = Candidates(sprites, layers, *assets);
-        const float length = std::abs(orthographic->farClip - orthographic->nearClip);
         const std::uint32_t cameraLayers = LayersOf(layers, entry.camera);
         Picking::PointerHits hits{.pointer = entry.pointer, .order = {camera->order, 0, 0}, .picks = {}};
         for (const Candidate& sprite : *candidates) {
             if ((sprite.layers & cameraLayers) == 0) continue;
-            if (const std::optional<Picking::HitData> hit = Hit(sprite, entry.ray, length, entry.camera)) {
+            if (const std::optional<Picking::HitData> hit = Hit(sprite, entry.ray, entry.length, entry.camera)) {
                 hits.picks.emplace_back(sprite.entity, *hit);
             }
         }

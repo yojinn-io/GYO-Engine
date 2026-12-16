@@ -11,6 +11,7 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <limits>
 #include <optional>
 #include <string>
 #include <utility>
@@ -63,7 +64,7 @@ inline K::SystemResult WritePointers(K::MessageWriter<P::PointerInput> out) {
 }
 
 inline K::SystemResult SetRays(K::ResMut<WP::PointerRays> rays) {
-    for (const WP::PointerRays::Entry& entry : pending.rays) rays->Set(entry.pointer, entry.camera, entry.ray);
+    for (const WP::PointerRays::Entry& entry : pending.rays) rays->Set(entry.pointer, entry.camera, entry.ray, entry.length);
     pending.rays.clear();
     return {};
 }
@@ -221,7 +222,9 @@ public:
     }
     void Move(const M::Vec2 at) { Send(P::PointerInput::Action::Move, at); }
     // A ray of the mouse through camera, set by the author this frame (an exact one: no viewport conversion).
-    static void Ray(const K::EntityId camera, const M::Ray& ray) { pending.rays.push_back({P::kMousePointer, camera, ray}); }
+    static void Ray(const K::EntityId camera, const M::Ray& ray, const float length = std::numeric_limits<float>::infinity()) {
+        pending.rays.push_back({P::kMousePointer, camera, ray, length});
+    }
 
     // The entities the mouse hovers this frame, topmost first.
     std::vector<K::EntityId> Hovered() {
