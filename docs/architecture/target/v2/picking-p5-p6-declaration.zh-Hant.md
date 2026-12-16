@@ -192,6 +192,8 @@ template <class... Terms, class Filter = AcceptAll>
 | F8 | `Shape2d` 不點 | Bevy 的 `Mesh2d` 由 mesh picking 處理；GYO 沒有 2D mesh picking，沒有點名需求 | 0 |
 | F9 | P5、P6 報全部，不在第一個擋住的停 | P1 契約（同 P3 的 E1） | 0 |
 | F10 | 指標在不在相機視區用半開區間（Bevy `Rect::contains` 含右緣、下緣，`bevy_math/src/rects/rect.rs:249-253`） | 同 UI 的 E7，GYO 的命中一律半開 | 0 |
+| F11 | sprite 不論投影都點（透視的 `Camera2d` 也點）；`PointerRays` 的射線帶到遠平面的長度（修訂 2，第 16 節） | 偏離 Bevy：它只收正交投影的相機（`bevy_sprite/src/picking_backend.rs:156` 的 `Projection::Orthographic` 樣式），射線長度由正交投影的 `far - near` 算回（同檔 `:191`），因為它的 `RayMap` 只存正規化的射線。GYO 的 `Queue2d` 在 2D 相機畫 sprite 不看投影，只收正交會「畫得到卻點不到」（F1、F2）。PK-11、PK-12，使用者 2026-12-17 核准（HANDOFF `v8-arch-gyo2-1217-approve-526-524-517`） | 一個欄位（`PointerRays::Entry::length`） |
+| F12 | picking 不跑時 `PointerRays` 是空的（修訂 2，推翻第 15 節 #7） | 偏離 Bevy：它停用時留著最後一次的射線（`bevy_picking/src/lib.rs:384-406`，重算有 run condition、backend 沒有）。GYO 的 `physics_picking` 會回錯，拿舊射線查詢可能讓 World 中斷，而那時的命中本來就被丟掉。PK-11，使用者 2026-12-17 核准（同上） | 0 |
 
 ## 5. Design Invariants（草稿；定稿在合併前核准時，寫進 `picking.zh-Hant.md`）
 
@@ -366,3 +368,4 @@ Opus／high，只給本頁與開卡 brief。11 項：
 - 2026-12-16 修訂 0：新頁。
 - 2026-12-16 修訂 1：敵對式檢查的處置（第 15 節）：P5 射線式寫成偏離 F0 並加 Q3；`PointerRays` 正規化、停用時不重算；P6 射線無限、錯誤與相機在 collider 裡的後果；F7 改偏離、加 F10；〈後續小事〉加兩列；`client_main.cpp:164` 本批改。
 - 2026-12-16 修訂 2：動工前核准與實作（第 16 節）：和本頁不同的四點；設計審查與純淨 Code Review 的處置，加 F11（`PointerRays` 帶長度、`sprite_picking` 不看投影）、F12（停用時射線是空的，推翻第 15 節 #7）；PK-10 加 `transform`、PK-14 加 `image`。
+- 2026-12-17 修訂 3：合併前核准（使用者原話「照建議，都核准」，HANDOFF `v8-arch-gyo2-1217-approve-526-524-517`，PK-10、PK-11、PK-12、PK-14）；第 4.7 節偏離表加 F11、F12（偏離 Bevy 的出處）。

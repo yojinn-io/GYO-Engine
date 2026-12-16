@@ -1,7 +1,7 @@
 # picking P5、P6（2D sprite 與 3D collider 的 backend）合併前核准資料（PR #524，2026-12-16）
 
 寫的人：picking P5／P6 任務卡（2026-12-16；主會話要求放進 repo）。PR https://github.com/yojinn-io/GYO-Engine/pull/524（base `gyo2`，ready）。批次代號 `v8-arch-gyo2-picking-p5-p6`。
-- 宣告：[picking-p5-p6-declaration](picking-p5-p6-declaration.zh-Hant.md)，修訂 2（第 16 節＝核准、和宣告不同處、審查處置）。
+- 宣告：[picking-p5-p6-declaration](picking-p5-p6-declaration.zh-Hant.md)，修訂 3（第 16 節＝核准、和宣告不同處、審查處置；第 4.7 節偏離表 F11、F12）。
 - Module 頁：`picking.zh-Hant.md`（第 2.1、4、新第 5 節；PK-10 改、PK-11～PK-14 新）、`render.zh-Hant.md` 第 7.4 節（`SpriteBounds`）、`physics-3d.zh-Hant.md` 第 2 節（`RayHits`）、`README.md`、`config/modules.csv`（`world_picking` 加 `transform`；新 `sprite_picking`、`physics_picking`）。
 - dev_log：[2026_12_16_gyo2_picking_p5_p6](../../../dev_logs/2026_12_16_gyo2_picking_p5_p6.zh-Hant.md)。
 - commit：實作 `cb051f648`、審查處置與文件 `0bbc93a78`、L1 警告修正 `23cb52542`、dev_log 的 L1 結果 `1db4e610c`（只改文件）。
@@ -14,17 +14,19 @@
 
 分類：比對動工前核准的宣告修訂 1（`d839de009` 第 9 節的 PK 草稿）與現在的文字。
 - **照規則判**：和動工前核准的文字相同，合併前不必再問。
-- **要使用者定**：實作時新加或改了意思的 DI 文字。
+- **要使用者定**：實作時新加或改了意思的 DI 文字。（這一類的四條已核准，見下）
 
 | DI | 和動工前核准的文字比 | 分類 |
 |---|---|---|
-| PK-10 依賴 | 核准時寫「PK-10 不變」；現在 `world_picking` 的依賴加 `transform`（相機的 `GlobalTransform`；設計審查 N8 補的直接依賴，程式本來就讀它，原本經 `camera` 間接連到） | **要使用者定** |
-| PK-11 指標射線 | 兩處改：(a) 射線多帶「到遠平面的長度」、方向在 `Set` 正規化（F11）；(b)「picking 不跑時不重算」→「picking 不跑時是空的」（F12） | **要使用者定** |
-| PK-12 sprite 的命中 | 「只用 `Camera2d`、正交投影的相機」→「`Camera2d`，不論投影」；「近、遠平面之間」→「近平面與射線的長度（遠平面）之間」（F11） | **要使用者定** |
+| PK-10 依賴 | 核准時寫「PK-10 不變」；現在 `world_picking` 的依賴加 `transform`（相機的 `GlobalTransform`；設計審查 N8 補的直接依賴，程式本來就讀它，原本經 `camera` 間接連到） | **已核准**（2026-12-17） |
+| PK-11 指標射線 | 兩處改：(a) 射線多帶「到遠平面的長度」、方向在 `Set` 正規化（F11）；(b)「picking 不跑時不重算」→「picking 不跑時是空的」（F12） | **已核准**（2026-12-17） |
+| PK-12 sprite 的命中 | 「只用 `Camera2d`、正交投影的相機」→「`Camera2d`，不論投影」；「近、遠平面之間」→「近平面與射線的長度（遠平面）之間」（F11） | **已核准**（2026-12-17） |
 | PK-13 collider 的命中 | 一字不差 | 照規則判 |
-| PK-14 依賴 | `sprite_picking` 的依賴加 `image`（設計審查 N8，程式直接讀圖的大小） | **要使用者定** |
+| PK-14 依賴 | `sprite_picking` 的依賴加 `image`（設計審查 N8，程式直接讀圖的大小） | **已核准**（2026-12-17） |
 
-**要使用者定的項（合併前核准）**：PK-10、PK-11、PK-12、PK-14 的文字（現在的全文在 `picking.zh-Hant.md` 第 6 節）。改意思的來源只有三件：F11（射線帶長度）、F12（停用時射線是空的）、N8（補直接依賴）。F11、F12 本身的做法，主會話判不必問使用者（見第 2 節）；這裡要定的是寫進 DI 的文字。
+**合併前核准（已核准）**：使用者 2026-12-17 原話「照建議，都核准」（主會話轉，HANDOFF `v8-arch-gyo2-1217-approve-526-524-517`），接受下面四條的文字。核准的是：PK-10、PK-11、PK-12、PK-14 的文字（現在的全文在 `picking.zh-Hant.md` 第 6 節）。改意思的來源只有三件：F11（射線帶長度）、F12（停用時射線是空的）、N8（補直接依賴）。F11、F12 本身的做法，主會話判不必問使用者（見第 2 節）；這裡定的是寫進 DI 的文字。
+
+**PK-12 偏離 Bevy**：Bevy 的 sprite backend 只收正交投影的相機（`bevy_sprite/src/picking_backend.rs:156` 的 `Projection::Orthographic` 樣式，射線長度由 `far - near` 算回，`:191`）；GYO 不論投影都點，射線長度由 `PointerRays` 帶（F11）。理由：GYO 的 `Queue2d` 在 2D 相機畫 sprite 不看投影，只收正交會「畫得到卻點不到」。PK-11 的「不跑時是空的」也偏離 Bevy（`bevy_picking/src/lib.rs:384-406` 留著舊射線，F12）。兩條都寫進宣告第 4.7 節的偏離表（修訂 3）。
 
 ## 2. 和宣告不同的地方（★ 要看的）
 
