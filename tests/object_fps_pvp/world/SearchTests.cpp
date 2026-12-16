@@ -584,7 +584,7 @@ TEST_CASE("world: search: a corpse lies as a Sensor box a player reaches with th
     REQUIRE_MESSAGE(world.Get<GYO::Engine::Physics3d::Collider>(corpse) != nullptr, "[pvp-i4cs-no-pose] the corpse has its box");
     CHECK(world.Get<GYO::Engine::Transform::Transform>(corpse) != nullptr);
     CHECK_MESSAGE(world.Get<PW::Sensor>(corpse) != nullptr, "[pvp-i4cs-not-sensor] a Sensor");
-    CHECK(world.Get<PW::Interactable>(corpse) != nullptr);
+    CHECK_MESSAGE(world.Get<PW::Interactable>(corpse) != nullptr, "[pvp-i4cs-no-pose] Interactable");
     CHECK_MESSAGE(world.Get<PW::InteractionReach>(corpse) == nullptr, "[pvp-i4cs-own-reach] no reach of its own");
 
     // Walking straight across it (it lies across the way): nothing stops the body.
