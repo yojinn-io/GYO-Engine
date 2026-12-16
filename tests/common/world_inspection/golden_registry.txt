@@ -66,6 +66,7 @@ access contract=1 version=1 system=7 mode=read kind=resource name=Counter
 hook contract=1 version=1 index=0 name=OnMassAdded trigger=on_add component=Mass owner=game registered_at=InspectTests.cpp change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
 access contract=1 version=1 hook=0 mode=write kind=resource name=Counter
 observer contract=1 version=1 name=OnRang trigger=event target=Rang owner=game registered_at=InspectTests.cpp change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
+observer contract=1 version=1 name=OnUndocked trigger=target_despawned target=DockedTo owner=game registered_at=InspectTests.cpp change_filters=false local=false exclusive=false diagnostics=false despawn=false spawn=false untyped_commands=false
 initial_value contract=1 version=1 target=Mass request=Seed owner=game registered_at=InspectTests.cpp
 plan contract=1 version=1 schedule=Step steps=9
 plan_step contract=1 version=1 schedule=Step index=0 kind=system system=0

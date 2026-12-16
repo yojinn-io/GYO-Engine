@@ -56,6 +56,10 @@
       "payload": "none"
     },
     {
+      "id": "pvp.mouse_sensitivity",
+      "payload": "number"
+    },
+    {
       "id": "pvp.apply",
       "payload": "none"
     },
@@ -89,6 +93,11 @@
       "id": "performance_overlay",
       "type": "string",
       "preview": "パフォーマンス表示: オフ"
+    },
+    {
+      "id": "mouse_sensitivity",
+      "type": "number",
+      "preview": 1.0
     },
     {
       "id": "settings_status",
@@ -381,6 +390,7 @@
         "window_mode",
         "vsync",
         "performance_overlay",
+        "mouse_sensitivity",
         "apply",
         "settings_back"
       ],
@@ -403,11 +413,11 @@
             ],
             "position": [
               380,
-              64
+              32
             ],
             "size_delta": [
               520,
-              592
+              656
             ]
           },
           "color": {
@@ -432,7 +442,7 @@
             ],
             "position": [
               420,
-              96
+              56
             ],
             "size_delta": [
               440,
@@ -467,7 +477,7 @@
             ],
             "position": [
               440,
-              176
+              136
             ],
             "size_delta": [
               400,
@@ -508,7 +518,7 @@
             ],
             "position": [
               440,
-              240
+              200
             ],
             "size_delta": [
               400,
@@ -549,7 +559,7 @@
             ],
             "position": [
               440,
-              304
+              264
             ],
             "size_delta": [
               400,
@@ -590,7 +600,7 @@
             ],
             "position": [
               440,
-              368
+              328
             ],
             "size_delta": [
               400,
@@ -614,6 +624,56 @@
           }
         },
         {
+          "type": "horizontal_slider",
+          "id": "mouse_sensitivity",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              440,
+              392
+            ],
+            "size_delta": [
+              400,
+              56
+            ]
+          },
+          "text": {
+            "literal": "マウス感度"
+          },
+          "point_size": 21,
+          "text_color": {
+            "color": "text"
+          },
+          "action": "pvp.mouse_sensitivity",
+          "background": {
+            "normal": "button",
+            "focused": "focused",
+            "pressed": "pressed"
+          },
+          "binding": "mouse_sensitivity",
+          "minimum": 0.1,
+          "maximum": 3.0,
+          "step": 0.05,
+          "value_format": {
+            "decimals": 2,
+            "show_plus": false
+          },
+          "track_color": "backdrop",
+          "fill_color": "accent",
+          "thumb_color": "text"
+        },
+        {
           "type": "button",
           "id": "apply",
           "rect": {
@@ -631,7 +691,7 @@
             ],
             "position": [
               440,
-              448
+              472
             ],
             "size_delta": [
               400,
@@ -672,7 +732,7 @@
             ],
             "position": [
               440,
-              512
+              536
             ],
             "size_delta": [
               400,
@@ -713,7 +773,7 @@
             ],
             "position": [
               400,
-              584
+              608
             ],
             "size_delta": [
               480,

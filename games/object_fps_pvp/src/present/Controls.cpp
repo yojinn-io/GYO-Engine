@@ -94,8 +94,9 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
     if (!frame.fireHeld) fireArmed_ = false;
     if (captured_) {
         pointerRequested_ = false;
-        yaw_ = GYO::Engine::Math::WrapRadians(yaw_ + frame.motion.x * MouseRadiansPerCount);
-        pitch_ = std::clamp(pitch_ + frame.motion.y * MouseRadiansPerCount, -sim::MaximumPitchRadians, sim::MaximumPitchRadians);
+        const float radiansPerCount = MouseRadiansPerCount * frame.mouseSensitivity;
+        yaw_ = GYO::Engine::Math::WrapRadians(yaw_ + frame.motion.x * radiansPerCount);
+        pitch_ = std::clamp(pitch_ + frame.motion.y * radiansPerCount, -sim::MaximumPitchRadians, sim::MaximumPitchRadians);
     }
     held_ = frame;
 }
