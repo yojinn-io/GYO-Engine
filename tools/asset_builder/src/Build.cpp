@@ -43,6 +43,7 @@ struct Removal final {
     std::string id;
     std::string path;
     bool deregister{}; // its entry is taken out of its catalog
+    bool move{};       // its entry moves to the path the output holding its id has (Reconcile)
     bool remove{};     // its file is removed
 };
 
@@ -155,28 +156,41 @@ Result<Converted> Convert(const BuildEntry& build, const detail::CatalogIndex& i
     return Converted{*converter, std::move(outputs).value()};
 }
 
-// The output against the catalogs: nothing to do, a registration to make, or a refusal.
+// The output against the catalogs, the entries a build takes out left out: nothing to do, a registration to make, an
+// entry to move from the path the record says the id had (PlanRegistration moves it in place, keeping the rest of it),
+// or a refusal.
 Result<std::optional<RegistrationRequest>> Reconcile(const BuildOutput& output, const std::string_view type,
-                                                     const Asset::Content& content, const detail::CatalogIndex& index) {
+                                                     const Asset::Content& content, const detail::CatalogIndex& index,
+                                                     const std::vector<Removal>& removals) {
+    const auto takenOut = [&](const std::string_view id) {
+        return std::any_of(removals.begin(), removals.end(),
+                           [&](const Removal& removal) { return removal.deregister && removal.id == id; });
+    };
     for (const Asset::CatalogEntry* entry : index.At(output.path)) {
-        if (entry->id.Text() != output.id) {
+        if (entry->id.Text() != output.id && !takenOut(entry->id.Text())) {
             return Base::Err(Mismatch("the manifest and the catalog disagree: the path is registered under another id",
                                       "manifest: " + output.id + " at " + output.path + "; catalog: " + entry->id.Text() +
                                           " at " + output.path));
         }
     }
-    const Asset::CatalogEntry* entry = detail::FindEntry(content, output.id);
+    const Asset::CatalogEntry* entry = detail::FindEntry(content, output.id); // a held id is never taken out
     if (entry == nullptr) {
         return std::optional<RegistrationRequest>(RegistrationRequest{output.id, std::string(type), output.path});
-    }
-    if (entry->path != output.path) {
-        return Base::Err(Mismatch("the manifest and the catalog disagree: the id is registered at another path",
-                                  "manifest: " + output.id + " at " + output.path + "; catalog: " + output.id + " at " +
-                                      entry->path));
     }
     if (entry->type != type) {
         return Base::Err(Mismatch("the manifest and the catalog disagree: the id is registered as another type",
                                   "catalog: " + output.id + " is " + entry->type + ", the output is " + std::string(type)));
+    }
+    if (entry->path != output.path) {
+        const bool moves = std::any_of(removals.begin(), removals.end(), [&](const Removal& removal) {
+            return removal.move && removal.id == output.id && removal.path == entry->path;
+        });
+        if (!moves) {
+            return Base::Err(Mismatch("the manifest and the catalog disagree: the id is registered at another path",
+                                      "manifest: " + output.id + " at " + output.path + "; catalog: " + output.id + " at " +
+                                          entry->path));
+        }
+        return std::optional<RegistrationRequest>(RegistrationRequest{output.id, std::string(type), output.path});
     }
     return std::optional<RegistrationRequest>();
 }
@@ -204,12 +218,6 @@ Result<std::pair<OutputRecord, std::optional<std::string>>> ReadRecord(const std
     auto record = ParseOutputRecord(text);
     if (!record) return Base::Err(std::move(record).error());
     return std::pair(std::move(record).value(), std::optional<std::string>(std::move(text)));
-}
-
-std::string Join(const std::vector<std::string>& paths) {
-    std::string text;
-    for (const std::string& path : paths) text += (text.empty() ? "" : ", ") + path;
-    return text.empty() ? "nothing" : text;
 }
 
 // Whether this run answers for what the record says a source made: every source when every build is made (one the
@@ -348,10 +356,11 @@ OutputRecord NextRecord(const BuildRequest& request, const OutputRecord& record,
     return next;
 }
 
-// What taking out each output no longer made does. Its catalog entry is taken out when the catalog has its id at its
-// path, and its file removed when no output holds the path; an output holding both its id and its path is left. A
-// catalog that has the id at another path while no output holds the id, or the path under another id while no output
-// holds the path, refuses: the author changed it. The removal of a kept file refuses (ReplacesKeptFile).
+// What taking out each output no longer made does. Its catalog entry, when the catalog has its id at its path, moves to
+// where an output holds the id, or is taken out when none does; its file is removed when no output holds the path. An
+// output holding both its id and its path is left. A catalog that has the id at another path while no output holds
+// the id, or the path under another id while no output holds the path, refuses: the author changed it. The removal of
+// a kept file refuses (ReplacesKeptFile).
 Result<std::vector<Removal>> PlanRemovals(const std::string& root, const std::vector<RecordedOutput>& stale,
                                           const Taken& taken, const Asset::Content& content,
                                           const detail::CatalogIndex& index, const detail::KeptFiles& kept) {
@@ -362,7 +371,8 @@ Result<std::vector<Removal>> PlanRemovals(const std::string& root, const std::ve
         Removal removal{output.id, output.path};
         if (const Asset::CatalogEntry* entry = detail::FindEntry(content, output.id)) {
             if (entry->path == output.path) {
-                removal.deregister = true; // an output holding the id at another path is registered there anew
+                // Held at another path, the entry moves there; held by none, it is taken out.
+                (heldAt != nullptr ? removal.move : removal.deregister) = true;
             } else if (heldAt == nullptr) {
                 return Base::Err(Mismatch("the record and the catalog disagree: the id is registered at another path",
                                           std::string(kOutputRecordName) + ": " + output.id + " at " + output.path +
@@ -383,20 +393,49 @@ Result<std::vector<Removal>> PlanRemovals(const std::string& root, const std::ve
             if (!exists) return Base::Err(std::move(exists).error());
             removal.remove = *exists;
         }
-        if (removal.deregister || removal.remove) removals.push_back(std::move(removal));
+        if (removal.deregister || removal.move || removal.remove) removals.push_back(std::move(removal));
     }
     return removals;
 }
 
-// The catalog content.json lists an id's entry in, or none.
-std::optional<std::string> CatalogOf(const Asset::Content& content, const std::string_view id) {
-    for (std::size_t catalog = 0; catalog < content.catalogs.size(); ++catalog) {
-        const std::vector<Asset::CatalogEntry>& assets = content.catalogs[catalog].assets;
-        if (std::any_of(assets.begin(), assets.end(), [&](const Asset::CatalogEntry& entry) { return entry.id.Text() == id; })) {
-            return content.manifest.catalogs[catalog];
-        }
+// A build reads the files as the last run left them: one a build makes or takes out would be read before it is made.
+Result<void> CheckReadsNotMade(const detail::FileCache& files, const Taken& taken, const std::vector<Removal>& removals) {
+    for (const std::string& path : files.Paths()) {
+        const std::string* id = taken.IdAt(path);
+        const bool removed = std::any_of(removals.begin(), removals.end(),
+                                         [&](const Removal& removal) { return removal.remove && removal.path == path; });
+        if (id == nullptr && !removed) continue;
+        return Base::Err(Error::Make(ErrorCode::InvalidManifest, "a build reads a file a build makes or takes out",
+                                     path + (id != nullptr ? " is " + *id : " is taken out")));
     }
-    return std::nullopt;
+    return {};
+}
+
+// Each output against the catalogs (Reconcile) and the files it may replace (KeptFiles), then the catalog edits with
+// the entries the removals take out left out (PlanCatalogEdits).
+Result<void> PlanRegistrations(const BuildRequest& request, std::vector<MadeOutput>& outputs,
+                               const detail::CatalogIndex& index, const detail::KeptFiles& kept, Plan& plan) {
+    std::vector<std::string> deregistered;
+    for (const Removal& removal : plan.removals) {
+        if (removal.deregister) deregistered.push_back(removal.id);
+    }
+    for (MadeOutput& made : outputs) {
+        auto registration = Reconcile(made.output, made.type, plan.content, index, plan.removals);
+        if (!registration) return Base::Err(std::move(registration).error());
+        if (*registration) plan.registrations.push_back(std::move(**registration));
+        std::vector<std::string> own{made.output.id};
+        for (const Removal& removal : plan.removals) {
+            if (removal.deregister && removal.path == made.output.path) own.push_back(removal.id); // its file is replaced
+        }
+        if (auto refused = kept.Refuse(Asset::JoinContentRoot(request.contentRoot, made.output.path), own); !refused) {
+            return Base::Err(std::move(refused).error());
+        }
+        plan.outputs.push_back({made.output.path, std::move(made.text)});
+    }
+    auto catalogs = detail::PlanCatalogEdits(plan.content, plan.registrations, deregistered);
+    if (!catalogs) return Base::Err(std::move(catalogs).error());
+    plan.catalogs = std::move(catalogs).value();
+    return {};
 }
 
 // Whose spelling a plan checks before converting, besides the outputs it writes: the files it reads (FileCache does),
@@ -473,45 +512,10 @@ Result<Plan> MakePlan(const BuildRequest& request, const Spelling spelling) {
     if (!removals) return Base::Err(std::move(removals).error());
     plan.removals = std::move(removals).value();
 
-    // A build reads the files as the last run left them: one a build makes or takes out is read before it is made.
-    for (const std::string& path : files.Paths()) {
-        const std::string* id = taken->IdAt(path);
-        const bool removed = std::any_of(plan.removals.begin(), plan.removals.end(),
-                                         [&](const Removal& removal) { return removal.remove && removal.path == path; });
-        if (id == nullptr && !removed) continue;
-        return Base::Err(Error::Make(ErrorCode::InvalidManifest, "a build reads a file a build makes or takes out",
-                                     path + (id != nullptr ? " is " + *id : " is taken out")));
+    if (auto read = CheckReadsNotMade(files, *taken, plan.removals); !read) return Base::Err(std::move(read).error());
+    if (auto planned = PlanRegistrations(request, outputs, index, *kept, plan); !planned) {
+        return Base::Err(std::move(planned).error());
     }
-
-    // The outputs against the catalogs as they are once what is no longer made is taken out.
-    std::vector<std::string> deregistered;
-    for (const Removal& removal : plan.removals) {
-        if (removal.deregister) deregistered.push_back(removal.id);
-    }
-    const Asset::Content left = detail::WithoutEntries(plan.content, deregistered);
-    const detail::CatalogIndex leftIndex(left);
-    for (MadeOutput& made : outputs) {
-        auto registration = Reconcile(made.output, made.type, left, leftIndex);
-        if (!registration) return Base::Err(std::move(registration).error());
-        std::vector<std::string> own{made.output.id};
-        for (const Removal& removal : plan.removals) {
-            if (removal.deregister && removal.path == made.output.path) own.push_back(removal.id); // its file is replaced
-        }
-        if (*registration) {
-            // An id taken out at the path it had is registered again in the catalog it was in.
-            if (std::find(deregistered.begin(), deregistered.end(), made.output.id) != deregistered.end()) {
-                (*registration)->catalog = CatalogOf(plan.content, made.output.id);
-            }
-            plan.registrations.push_back(std::move(**registration));
-        }
-        if (auto refused = kept->Refuse(Asset::JoinContentRoot(request.contentRoot, made.output.path), own); !refused) {
-            return Base::Err(std::move(refused).error());
-        }
-        plan.outputs.push_back({made.output.path, std::move(made.text)});
-    }
-    auto catalogs = detail::PlanCatalogEdits(plan.content, plan.registrations, deregistered);
-    if (!catalogs) return Base::Err(std::move(catalogs).error());
-    plan.catalogs = std::move(catalogs).value();
 
     // The record is written when it changes; a run that makes and holds nothing writes none.
     const OutputRecord next = NextRecord(request, record->first, made);
@@ -537,30 +541,18 @@ Result<BuildReport> Build(const BuildRequest& request) {
             files.push_back({planned.path, detail::AsBytes(planned.text)});
         }
     }
-    std::vector<std::string> deletions;
     for (const Removal& removal : plan->removals) {
-        if (removal.remove) deletions.push_back(removal.path);
-        report.removed.push_back(removal.path);
+        if (removal.remove) report.removed.push_back(removal.path);
+        if (removal.deregister) report.deregistered.push_back(removal.id);
     }
-    auto written = detail::WriteContent(request.contentRoot, plan->content, files, plan->catalogs.edits, deletions,
-                                        plan->catalogs.planned);
-    if (!written) return Base::Err(std::move(written).error());
-    report.written = std::move(written).value();
     // The record last: a build that stops before it leaves the old one, and the next build takes out again what that
     // one says.
-    if (plan->record) {
-        const std::string path = Asset::JoinContentRoot(request.contentRoot, kOutputRecordName);
-        if (auto done = detail::WriteFileReplacing(path, detail::AsBytes(*plan->record)); !done) {
-            Error error = std::move(done).error();
-            error.detail += "; written before it: " + Join(report.written) + "; removed before it: " + Join(deletions);
-            return Base::Err(std::move(error));
-        }
-        auto bytes = detail::ReadFile(path);
-        if (!bytes || detail::AsText(*bytes) != *plan->record) {
-            return Base::Err(Error::Make(ErrorCode::WriteFailed, "a file does not read back as written", std::string(kOutputRecordName)));
-        }
-        report.written.emplace_back(kOutputRecordName);
-    }
+    std::optional<detail::FileWrite> record;
+    if (plan->record) record = detail::FileWrite{std::string(kOutputRecordName), detail::AsBytes(*plan->record)};
+    auto written = detail::WriteContent(request.contentRoot, plan->content, files, plan->catalogs.edits, report.removed,
+                                        plan->catalogs.planned, record ? &*record : nullptr);
+    if (!written) return Base::Err(std::move(written).error());
+    report.written = std::move(written).value();
     for (const RegistrationRequest& registration : plan->registrations) report.registered.push_back(registration.id);
     return report;
 }
@@ -579,7 +571,10 @@ Result<CheckReport> Check(const BuildRequest& request) {
         }
     }
     for (const RegistrationRequest& registration : plan->registrations) report.unregistered.push_back(registration.id);
-    for (const Removal& removal : plan->removals) report.stale.push_back(removal.path);
+    for (const Removal& removal : plan->removals) {
+        if (removal.remove) report.stale.push_back(removal.path);
+        if (removal.deregister) report.staleEntries.push_back(removal.id);
+    }
     report.recordOutdated = plan->record.has_value();
     return report;
 }

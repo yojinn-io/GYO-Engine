@@ -69,9 +69,12 @@ struct Record final {
     std::optional<Json::Value> color;
 };
 
-Error Invalid(std::string message, std::string where) {
-    return Error::Make(ErrorCode::InvalidDocument, std::move(message), std::move(where));
+const StrictReader& Reader() {
+    static const StrictReader reader(ErrorCode::InvalidDocument, "", "the document");
+    return reader;
 }
+
+Error Invalid(std::string message, const std::string& where) { return Reader().Invalid(std::move(message), where); }
 
 Error Refused(std::string message, std::string where) {
     return Error::Make(ErrorCode::GameRule, std::move(message), std::move(where));
@@ -218,17 +221,10 @@ Result<Record> ReadRecord(const Json::Value value, const std::string& where) {
 }
 
 Result<std::vector<Record>> ReadDocument(const Json::Value root) {
-    const auto object = root.AsObject();
-    if (!object) return Base::Err(Invalid("not an object", "the document"));
-    for (const Json::Member member : *object) {
-        if (member.key != "schema" && member.key != "version" && member.key != "items") {
-            return Base::Err(Invalid("a member this version does not have", std::string(member.key)));
-        }
-    }
-    const std::optional<Json::Value> items = object->Find("items");
-    if (!items) return Base::Err(Invalid("missing", "items"));
-    const auto array = items->AsArray();
-    if (!array) return Base::Err(Invalid("not an array", "items"));
+    auto object = Reader().ObjectWith(root, "", {"schema", "version", "items"});
+    if (!object) return Base::Err(std::move(object).error());
+    auto array = Reader().ArrayAt(*object, "items", "");
+    if (!array) return Base::Err(std::move(array).error());
     std::vector<Record> records;
     std::set<std::string, std::less<>> ids;
     for (const Json::Value value : *array) {

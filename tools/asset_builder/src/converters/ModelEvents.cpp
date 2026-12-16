@@ -91,10 +91,9 @@ bool Seconds(const double value) noexcept { return std::isfinite(value) && value
 // ---- Reading the document (the model viewer's rules) ----
 
 Result<std::string> NameAt(const Json::ObjectView object, const std::string_view name, const std::string& where) {
-    const auto text = object.Find(name)->AsString();
-    if (!text) return Base::Err(Invalid("not a string", At(where, name)));
-    if (text->empty()) return Base::Err(Invalid("empty", At(where, name)));
-    return std::string(*text);
+    auto text = Reader().StringAt(object, name, where);
+    if (text && text->empty()) return Base::Err(Invalid("empty", At(where, name)));
+    return text;
 }
 
 Result<Number> NumberAt(const Json::ObjectView object, const std::string_view name, const std::string& where) {
@@ -106,7 +105,7 @@ Result<Number> NumberAt(const Json::ObjectView object, const std::string_view na
 }
 
 Result<ClipEvents> ReadClip(const Json::Value value, const std::string& where) {
-    auto object = Reader().ObjectWith(value, where, {"model", "clip", "events"}, {});
+    auto object = Reader().ObjectWith(value, where, {"model", "clip", "events"});
     if (!object) return Base::Err(std::move(object).error());
     ClipEvents clip;
     auto model = NameAt(*object, "model", where);
@@ -116,13 +115,13 @@ Result<ClipEvents> ReadClip(const Json::Value value, const std::string& where) {
     if (!name) return Base::Err(std::move(name).error());
     clip.clip = std::move(name).value();
     const std::string eventsAt = At(where, "events");
-    const auto events = object->Find("events")->AsArray();
-    if (!events) return Base::Err(Invalid("not an array", eventsAt));
+    auto events = Reader().ArrayAt(*object, "events", where);
+    if (!events) return Base::Err(std::move(events).error());
     if (events->Size() == 0) return Base::Err(Invalid("a clip has at least one event", eventsAt));
     std::size_t index = 0;
     for (const Json::Value item : *events) {
         const std::string eventAt = At(eventsAt, index++);
-        auto event = Reader().ObjectWith(item, eventAt, {"seconds", "event"}, {});
+        auto event = Reader().ObjectWith(item, eventAt, {"seconds", "event"});
         if (!event) return Base::Err(std::move(event).error());
         auto seconds = NumberAt(*event, "seconds", eventAt);
         if (!seconds) return Base::Err(std::move(seconds).error());
@@ -175,8 +174,8 @@ Result<Document> ReadDocument(const Json::Value root) {
         if (!mesh) return Base::Err(std::move(mesh).error());
         document.previewMesh = std::move(mesh).value();
     }
-    const auto clips = object->Find("clips")->AsArray();
-    if (!clips) return Base::Err(Invalid("not an array", "clips"));
+    auto clips = Reader().ArrayAt(*object, "clips", "");
+    if (!clips) return Base::Err(std::move(clips).error());
     std::size_t index = 0;
     for (const Json::Value value : *clips) {
         const std::string where = At("clips", index++);
@@ -184,8 +183,8 @@ Result<Document> ReadDocument(const Json::Value root) {
         if (!clip) return Base::Err(std::move(clip).error());
         document.clips.push_back(std::move(clip).value());
     }
-    const auto sounds = object->Find("sounds")->AsObject();
-    if (!sounds) return Base::Err(Invalid("not an object", "sounds"));
+    auto sounds = Reader().ObjectAt(*object, "sounds", "");
+    if (!sounds) return Base::Err(std::move(sounds).error());
     for (const Json::Member member : *sounds) {
         auto sound = ReadSound(member.key, member.value, At("sounds", member.key));
         if (!sound) return Base::Err(std::move(sound).error());

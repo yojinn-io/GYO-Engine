@@ -5,6 +5,7 @@
 #include "converters/ModelEvents.hpp"
 
 #include "engine/asset/ContentPath.hpp"
+#include "engine/base/Assert.hpp"
 
 #include <array>
 #include <optional>
@@ -43,7 +44,9 @@ std::vector<std::string> FileCache::Paths() const {
 }
 
 Result<ParameterFile> ConvertInput::Parameter(const std::string_view name) {
-    const std::string& path = *build.Parameter(name);
+    const std::string* parameter = build.Parameter(name);
+    GYO_ASSERT(parameter != nullptr); // a parameter the converter takes, which CheckParameters makes the build have
+    const std::string& path = *parameter;
     const std::string where = "params." + std::string(name) + ": " + path;
     if (!Asset::IsRelativeContentPath(path)) {
         return Base::Err(Error::Make(ErrorCode::InvalidManifest, "not a relative content path", where));

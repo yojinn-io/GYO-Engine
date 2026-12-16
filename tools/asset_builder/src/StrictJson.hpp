@@ -22,7 +22,7 @@ namespace asset_builder::detail {
 // file's name, when the refusal is not otherwise told which file it is about).
 class StrictReader final {
 public:
-    StrictReader(ErrorCode code, std::string prefix, std::string root);
+    StrictReader(ErrorCode code, std::string prefix, std::string rootName);
 
     [[nodiscard]] Error Invalid(std::string message, const std::string& where) const;
 
@@ -31,7 +31,7 @@ public:
                                                                    std::initializer_list<std::string_view> required,
                                                                    std::initializer_list<std::string_view> optional = {}) const;
 
-    // A member of an object ObjectWith gave, of its kind.
+    // A member ObjectWith required, of its kind.
     [[nodiscard]] Result<std::string> StringAt(GYO::Engine::Json::ObjectView object, std::string_view name,
                                                const std::string& where) const;
     [[nodiscard]] Result<std::uint64_t> UintAt(GYO::Engine::Json::ObjectView object, std::string_view name,
@@ -44,7 +44,7 @@ public:
 private:
     ErrorCode code_;
     std::string prefix_;
-    std::string root_; // what the root is called when it is not an object
+    std::string rootName_; // what the root is called when it is not an object
 };
 
 } // namespace asset_builder::detail

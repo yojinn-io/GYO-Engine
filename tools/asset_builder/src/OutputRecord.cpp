@@ -79,8 +79,11 @@ Result<OutputRecord> ParseOutputRecord(const std::string_view text) {
     auto schema = Reader().StringAt(*root, "schema", "");
     if (!schema) return Base::Err(std::move(schema).error());
     if (*schema != kOutputRecordSchema) return Base::Err(Invalid("not " + std::string(kOutputRecordSchema), "schema: " + *schema));
-    const auto version = root->Find("version")->AsUint64();
-    if (!version || *version != kOutputRecordVersion) return Base::Err(Invalid("a version this tool does not read", "version"));
+    auto version = Reader().UintAt(*root, "version", "");
+    if (!version) return Base::Err(std::move(version).error());
+    if (*version != kOutputRecordVersion) {
+        return Base::Err(Invalid("a version this tool does not read", "version"));
+    }
     auto builds = Reader().ArrayAt(*root, "builds", "");
     if (!builds) return Base::Err(std::move(builds).error());
     OutputRecord record;

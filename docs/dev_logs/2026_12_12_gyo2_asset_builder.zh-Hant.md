@@ -342,7 +342,7 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 
 改了的：
 - **P-should1：只改樣板就被拒**：`Reconcile` 原本在算拿掉之前跑，舊項目擋住新的。改成先算拿掉（`PlanRemovals`），再對拿掉後的 catalog（`WithoutEntries`）做 `Reconcile` 與登記（`PlanCatalogEdits` 也改成先拿掉）。
-  - 同一個 id 換路徑：舊項目拿掉，在原本的 catalog 重新登記（`CatalogOf`）。
+  - 同一個 id 換路徑：舊項目拿掉，在原本的 catalog 重新登記（`CatalogOf`）。第二輪純淨審查指出這樣會丟掉項目上作者寫的東西，改成原地搬移（見下面「第二輪」）。
   - 換 id：舊項目拿掉，舊檔由新輸出覆寫；`KeptFiles` 把剛拿掉的那個 id 當自己的。
   - 「同 id 同路徑仍被持有」改成照「id→路徑」整對判斷，不再分開看 id 與路徑。
 - **D-S1＋P-should2：持有集合兩份、`MakePlan` 太大**：
@@ -376,3 +376,36 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 - **P-nit：只為確認武器檔存在就整檔讀進快取**：經 `FileCache` 讀，才會同時查拼法，也被 N11 的檢查看到。
 - **P-nit：`Below`／`FolderOf` 放進 Engine 的 `ContentPath`**：在工具裡收成一份（D-N2）。搬進 Engine 等於改公開介面，不在這批核准的範圍，列入後續小事。
 - **P-nit：轉換器表由組裝端注入**：和 `model_events` 是同一種做法，AB-core 已定。列入後續小事，交主會話判要不要開。
+
+### 第二輪純淨 Code Review（`69db9520d`）
+
+Opus／high（`pure-code-reviewer`），範圍 `d10c2ae5d..69db9520d`，只讀 commit 裡的版本。must 0、should 4（第 1 條審查者標「傾向 must」）、nit 6。報告在主 checkout 的 `build/evidence/v8-arch-gyo2-asset-builder/items/pure-code-review-2.md`。同時跑的 darwin 突變因為要改程式而中途停下（`ContentAccess.cpp` 的突變已還原，`git status` 確認乾淨），改完後重跑。
+
+改了的：
+- **1：換路徑時先拿掉、再登記**：新項目是加在 catalog 最後的新條目，原本的 `format`、`settings`、其他成員都消失；作者改過的 `type` 在搬移時會被蓋掉，不搬時卻是 `CatalogMismatch`。
+  - 改法：`PlanRemovals` 把「id 仍被輸出持有、只是換了路徑」標成 `move`，不拿掉；`Reconcile` 照紀錄認出這是搬移，送出更新請求。由 `PlanRegistration`／`PlannedCatalog` 原地改 `path`，和 `import` 更新已登記的 id 走同一條路，所以 `CatalogOf` 拿掉。
+  - 型別檢查排在路徑之前，搬不搬都一樣。
+  - 測試：第二個 catalog 的項目帶 `format`、`settings`、其他成員，後面再接一筆，確認搬移後位置與成員不變；新增「型別被改過，搬不搬都拒絕」。
+  - 換 id 的情況（`game.item.{id}`→`game.thing.{id}`）仍是拿掉舊 id、登記新 id。新 id 是另一個資產，舊項目上的設定不搬過去。
+- **2：報告的 `removed`／`stale` 列了沒刪的檔**：拆成刪掉的檔（`removed`／`stale`）和拿掉的項目（`deregistered`／`staleEntries`，JSON 是 `deregistered`／`stale_entries`）。搬移的 id 列在 `registered`。這幾個欄位是這張卡加的，還沒有別的使用者。
+- **3：扣掉項目的內容算兩次**：`Reconcile` 改成對讀到的 catalog 判斷，只有 `PlanCatalogEdits` 算一次 `WithoutEntries`，也不再多複製一份。
+- **4：紀錄的寫入自己做一份**：`WriteContent` 加「最後一個檔」，紀錄由它寫、讀回，失敗細節的寫法也只有一份；讀回時 `ReadFile` 的錯誤照原樣往上傳，不再改報成 `WriteFailed`；`Build.cpp` 的 `Join` 拿掉。
+- **5（nit）**：N11 檢查與對照登記抽成 `CheckReadsNotMade`、`PlanRegistrations`，`MakePlan` 只剩一串步驟。
+- **7（nit）**：
+  - 紀錄的 `version` 改用 `UintAt`，「不是數字」和「版本不對」分開報。
+  - `item_db` 的頂層成員改用 `ObjectWith`／`ArrayAt`；`model_events` 的 `NameAt` 改用 `StringAt`，`events`、`clips`、`sounds` 改用 `ArrayAt`／`ObjectAt`。
+  - `StrictReader` 的 `*At` 對必填成員加 `GYO_ASSERT`；建構子參數改名 `rootName`；拿掉多餘的 `{}`。
+- **8（nit）**：`ConvertInput::Parameter` 對 `build.Parameter` 加 `GYO_ASSERT`。
+- **10（nit）**：reads-made 測試改用 `AddSpare` 再改 id 與路徑，不再內嵌整段清單。
+
+不改的：
+- **6（nit）**：`--source` 時，範圍外、從沒建過的 build，它的每筆一份輸出不在持有集合裡，N11 抓不到，要到全量 `build` 才抓到。要在 `--source` 也抓到，就得轉換範圍外的 build，`--source` 就失去意義。這裡接受「`--source` 只看紀錄」。
+- **8 的後半**：讓 `ParameterFile` 帶已驗證的 object view。view 指向同一個結構裡的 document，搬移後會懸空；加 assert 就夠了。
+- **9（nit）**：`PathFromFolderOf` 放進 Engine，和第一輪一樣列入後續小事。
+- **10 的後半**：對齊測試直接讀物品編輯器的 fixture，是設計審查 S4 要的（同一份資料對齊兩邊）。
+
+突變：
+- 目錄 88→90 條。
+- `record-not-written`、`stale-entry-in-the-way` 改指新的位置。
+- `moved-id-catalog-lost` 隨 `CatalogOf` 拿掉。
+- 新增 `moved-entry-rewritten`（搬移變成拿掉再登記）、`moved-entry-taken-out`（搬移變成拿掉）、`moved-entry-type-unchecked`（搬移時不查型別）。

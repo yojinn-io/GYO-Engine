@@ -1060,8 +1060,8 @@
     "asset-builder-declaration 4.8"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "    if (plan->record) {\n        const std::string path = Asset::JoinContentRoot(request.contentRoot, kOutputRecordName);",
-   "replace": "    if (false) {\n        const std::string path = Asset::JoinContentRoot(request.contentRoot, kOutputRecordName);",
+   "find": "    if (plan->record) record = detail::FileWrite{",
+   "replace": "    if (false) record = detail::FileWrite{",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a build writes the item table*",
    "expect": "CHECK\\( built->written == "
@@ -1158,25 +1158,55 @@
     "asset-builder-declaration 4.8"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "        auto registration = Reconcile(made.output, made.type, left, leftIndex);",
-   "replace": "        auto registration = Reconcile(made.output, made.type, plan.content, index);",
+   "find": "        if (entry->id.Text() != output.id && !takenOut(entry->id.Text())) {",
+   "replace": "        if (entry->id.Text() != output.id) {",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a manifest whose per-record id changes*",
    "expect": "REQUIRE\\( built\\.has_value\\(\\) \\) is NOT correct"
   },
   {
-   "id": "tools-ab-moved-id-catalog-lost",
-   "what": "an id taken out at its old path is registered again in the first catalog, not its own",
+   "id": "tools-ab-moved-entry-rewritten",
+   "what": "an entry whose path moves is taken out and added anew, losing its place and what the author wrote on it",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8",
+    "asset-builder AB-DI6"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        if (removal.deregister) deregistered.push_back(removal.id);",
+   "replace": "        if (removal.deregister || removal.move) deregistered.push_back(removal.id);",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: a manifest whose per-record path changes*",
+   "expect": "CHECK\\( gun\\.id\\.Text\\(\\) == \"game\\.item\\.gun\" \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-moved-entry-taken-out",
+   "what": "an entry whose id an output holds at another path is taken out instead of moved, so the changed template is refused",
    "guards": [
     "asset-builder-items-declaration 5.6",
     "asset-builder-declaration 4.8"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "                (*registration)->catalog = CatalogOf(plan.content, made.output.id);",
-   "replace": "                static_cast<void>(CatalogOf(plan.content, made.output.id));",
+   "find": "                (heldAt != nullptr ? removal.move : removal.deregister) = true;",
+   "replace": "                removal.deregister = true;",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a manifest whose per-record path changes*",
-   "expect": "REQUIRE\\( content\\.catalogs\\[1\\]\\.assets\\.size\\(\\) == 1 \\) is NOT correct"
+   "expect": "REQUIRE\\( built\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-moved-entry-type-unchecked",
+   "what": "an entry that moves is not held to its type, so an author's change is passed on rather than refused as when it stays",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8",
+    "asset-builder AB-DI6"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "    if (entry->type != type) {\n        return Base::Err(Mismatch(\"the manifest and the catalog disagree: the id is registered as another type\",",
+   "replace": "    if (entry->type != type && entry->path == output.path) {\n        return Base::Err(Mismatch(\"the manifest and the catalog disagree: the id is registered as another type\",",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: an entry whose type an author changed*",
+   "expect": "CHECK\\( error\\.code == ErrorCode::CatalogMismatch \\) is NOT correct"
   },
   {
    "id": "tools-ab-record-spelling-first",

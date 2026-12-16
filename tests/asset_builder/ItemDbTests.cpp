@@ -357,6 +357,7 @@ TEST_CASE("AB-items: a record taken out of the database is taken out of the cata
     const auto checked = Check(fixture.Request());
     REQUIRE(checked.has_value());
     CHECK(checked->stale == std::vector<std::string>{"items/ammo/item.json"});
+    CHECK(checked->staleEntries == std::vector<std::string>{"game.item.ammo"});
     CHECK(checked->different == std::vector<std::string>{"items/items.json"});
     CHECK(checked->recordOutdated);
     CHECK_FALSE(checked->UpToDate());
@@ -364,6 +365,7 @@ TEST_CASE("AB-items: a record taken out of the database is taken out of the cata
     const auto built = Build(fixture.Request());
     REQUIRE(built.has_value());
     CHECK(built->removed == std::vector<std::string>{"items/ammo/item.json"});
+    CHECK(built->deregistered == std::vector<std::string>{"game.item.ammo"});
     CHECK(built->written == std::vector<std::string>{"items/items.json", "asset_catalog.json", "asset_build.outputs.json"});
     CHECK_FALSE(fs::exists(fixture.root / "items/ammo/item.json"));
     CHECK(Entry(fixture.Content(), "game.item.ammo") == nullptr);
@@ -377,13 +379,20 @@ TEST_CASE("AB-items: what the catalog no longer has is only removed, and a file 
     const Fixture fixture("remove-half");
     REQUIRE(Build(fixture.Request()).has_value());
     fixture.Edit(kDocumentPath, "\"id\": \"ammo\"", "\"id\": \"nails\"");
+    std::vector<std::string> removed;
+    std::vector<std::string> deregistered;
     SUBCASE("the entry taken out by hand") {
         fixture.Edit("asset_catalog.json", "    {\"id\": \"game.item.ammo\", \"type\": \"text\", \"path\": \"items/ammo/item.json\"},\n", "");
+        removed = {"items/ammo/item.json"};
     }
-    SUBCASE("the file removed by hand") { fs::remove(fixture.root / "items/ammo/item.json"); }
+    SUBCASE("the file removed by hand") {
+        fs::remove(fixture.root / "items/ammo/item.json");
+        deregistered = {"game.item.ammo"};
+    }
     const auto built = Build(fixture.Request());
     REQUIRE(built.has_value());
-    CHECK(built->removed == std::vector<std::string>{"items/ammo/item.json"});
+    CHECK(built->removed == removed);
+    CHECK(built->deregistered == deregistered);
     CHECK_FALSE(fs::exists(fixture.root / "items/ammo/item.json"));
     CHECK(Entry(fixture.Content(), "game.item.ammo") == nullptr);
     CHECK(Entry(fixture.Content(), "game.item.nails") != nullptr);
@@ -443,10 +452,12 @@ TEST_CASE("AB-items: a source the manifest no longer has loses its outputs when 
     const auto checked = Check(fixture.Request());
     REQUIRE(checked.has_value());
     CHECK(checked->stale == std::vector<std::string>{"spare/items.json", "spare/kit/item.json"});
+    CHECK(checked->staleEntries == std::vector<std::string>{"game.spare", "game.spare.kit"});
 
     const auto every = Build(fixture.Request());
     REQUIRE(every.has_value());
     CHECK(every->removed == std::vector<std::string>{"spare/items.json", "spare/kit/item.json"});
+    CHECK(every->deregistered == std::vector<std::string>{"game.spare", "game.spare.kit"});
     CHECK_FALSE(fs::exists(fixture.root / "spare/kit/item.json"));
     CHECK(Entry(fixture.Content(), "game.spare") == nullptr);
     CHECK(fixture.Record() == OutputRecord{{{"items/items.item_db.json", kRecorded}}});
@@ -475,9 +486,14 @@ TEST_CASE("AB-items: a manifest whose per-record id changes registers the files 
     const Fixture fixture("rename-id");
     REQUIRE(Build(fixture.Request()).has_value());
     fixture.Edit("asset_build.json", "\"game.item.{id}\"", "\"game.thing.{id}\"");
+    const auto checked = Check(fixture.Request());
+    REQUIRE(checked.has_value());
+    CHECK(checked->stale.empty()); // the files are written again under the new ids, not removed
+    CHECK(checked->staleEntries == std::vector<std::string>{"game.item.gun", "game.item.ammo", "game.item.bag"});
     const auto built = Build(fixture.Request());
     REQUIRE(built.has_value());
-    CHECK(built->removed == std::vector<std::string>{"items/gun/item.json", "items/ammo/item.json", "items/bag/item.json"});
+    CHECK(built->removed.empty());
+    CHECK(built->deregistered == std::vector<std::string>{"game.item.gun", "game.item.ammo", "game.item.bag"});
     CHECK(built->registered == std::vector<std::string>{"game.thing.gun", "game.thing.ammo", "game.thing.bag"});
     CHECK(Ids(fixture.Content()) == "game.character game.items game.thing.gun game.thing.ammo game.thing.bag ");
     CHECK(ReadText(fixture.root / "items/gun/item.json") == kExpectedGun);
@@ -485,27 +501,56 @@ TEST_CASE("AB-items: a manifest whose per-record id changes registers the files 
     CHECK(Check(fixture.Request())->UpToDate());
 }
 
-TEST_CASE("AB-items: a manifest whose per-record path changes moves the files, each id staying in its catalog") {
-    const Fixture fixture("rename-path");
-    // The item entries in a second catalog, as an author may keep them: they stay there.
+// The gun's entry in a second catalog, as an author may keep it, with what the author wrote on it, before another.
+void AddItemCatalog(const Fixture& fixture, const std::string_view type) {
     WriteContent(fixture.root, {{"asset_catalog.json", std::string(kCatalog)},
-                                {"item_catalog.json", R"({ "version": 1, "assets": [{"id": "game.item.gun", "type": "text", "path": "items/gun/item.json"}] })"}});
+                                {"item_catalog.json", R"({ "version": 1, "assets": [
+                                     {"id": "game.item.gun", "type": ")" + std::string(type) + R"(", "path": "items/gun/item.json",
+                                      "format": "json", "settings": {"note":1}, "author": "a"},
+                                     {"id": "game.note", "type": "text", "path": "notes/note.json"}] })"}});
     WriteText(fixture.root / "items/gun/item.json", std::string(kExpectedGun));
+    WriteText(fixture.root / "notes/note.json", "{}\n");
+}
+
+TEST_CASE("AB-items: a manifest whose per-record path changes moves the files and the entries, as they were written") {
+    const Fixture fixture("rename-path");
+    AddItemCatalog(fixture, "text");
     REQUIRE(Build(fixture.Request()).has_value());
     fixture.Edit("asset_build.json", "\"items/{id}/item.json\"", "\"items/{id}.json\"");
     const auto built = Build(fixture.Request());
     REQUIRE(built.has_value());
     CHECK(built->removed == std::vector<std::string>{"items/gun/item.json", "items/ammo/item.json", "items/bag/item.json"});
+    CHECK(built->deregistered.empty());
+    CHECK(built->registered == std::vector<std::string>{"game.item.gun", "game.item.ammo", "game.item.bag"});
     CHECK_FALSE(fs::exists(fixture.root / "items/gun/item.json"));
     CHECK(ReadText(fixture.root / "items/gun.json") == kExpectedGun);
     const Asset::Content content = fixture.Content();
     REQUIRE(content.catalogs.size() == 2);
-    REQUIRE(content.catalogs[1].assets.size() == 1);
-    CHECK(content.catalogs[1].assets[0].id.Text() == "game.item.gun");
-    CHECK(content.catalogs[1].assets[0].path == "items/gun.json");
+    REQUIRE(content.catalogs[1].assets.size() == 2);
+    const Asset::CatalogEntry& gun = content.catalogs[1].assets[0];
+    CHECK(gun.id.Text() == "game.item.gun");
+    CHECK(gun.path == "items/gun.json");
+    CHECK(gun.format == std::optional<std::string>("json"));
+    CHECK(gun.settings == std::optional<std::string>("{\"note\":1}"));
+    CHECK(gun.extra == std::vector<Asset::PreservedMember>{{"author", "\"a\""}});
+    CHECK(content.catalogs[1].assets[1].id.Text() == "game.note");
+    CHECK(Ids(content) == "game.character game.items game.item.ammo game.item.bag game.item.gun game.note ");
     CHECK(Entry(content, "game.item.ammo")->path == "items/ammo.json");
     REQUIRE(Check(fixture.Request()).has_value());
     CHECK(Check(fixture.Request())->UpToDate());
+}
+
+TEST_CASE("AB-items: an entry whose type an author changed is refused whether its path moves or not") {
+    const Fixture fixture("rename-path-type");
+    AddItemCatalog(fixture, "text");
+    REQUIRE(Build(fixture.Request()).has_value());
+    fixture.Edit("item_catalog.json", "\"type\": \"text\", \"path\": \"items/gun/item.json\"",
+                 "\"type\": \"blob\", \"path\": \"items/gun/item.json\"");
+    SUBCASE("it stays") {}
+    SUBCASE("it moves") { fixture.Edit("asset_build.json", "\"items/{id}/item.json\"", "\"items/{id}.json\""); }
+    const Error error = Refusal(fixture);
+    CHECK(error.code == ErrorCode::CatalogMismatch);
+    CHECK(error.message.find("the id is registered as another type") != std::string::npos);
 }
 
 TEST_CASE("AB-items: check names every per-record output stored under another spelling at once") {
@@ -525,18 +570,11 @@ TEST_CASE("AB-items: check names every per-record output stored under another sp
 
 TEST_CASE("AB-items: a file a converter reads that a build makes is refused: it would be read as the last run left it") {
     const Fixture fixture("reads-made");
-    WriteText(fixture.root / "spare/spare.item_db.json", std::string(kSpareDocument));
-    fixture.Edit("asset_build.json", "\n  ]\n}", R"(,
-    {
-      "source": "spare/spare.item_db.json",
-      "outputs": {
-        "list": { "id": "game.weapons", "path": "weapons/weapons.json", "format": "object_fps_pvp.items", "version": 1 },
-        "item": { "id": "game.spare.{id}", "path": "weapons/{id}/item.json", "format": "object_fps_pvp.item", "version": 4 }
-      },
-      "params": { "weapons": "weapons/weapons.json", "character": "characters/player/character.json" }
-    }
-  ]
-})");
+    AddSpare(fixture);
+    // The spare build's list made where the weapon table the item build reads is, under the table's id.
+    fixture.Edit("asset_build.json", "\"game.spare\", \"path\": \"spare/items.json\"",
+                 "\"game.weapons\", \"path\": \"weapons/weapons.json\"");
+    fixture.Edit("asset_build.json", "\"spare/{id}/item.json\"", "\"weapons/{id}/item.json\"");
     const Error error = Refusal(fixture);
     CHECK(error.code == ErrorCode::InvalidManifest);
     CHECK(error.detail == "weapons/weapons.json is game.weapons");
@@ -565,12 +603,15 @@ TEST_CASE("AB-items: --source leaves another build's outputs as they are, its ou
     const auto one = Build(fixture.Request(std::string(kDocumentPath)));
     REQUIRE(one.has_value());
     CHECK(one->removed.empty());
+    CHECK(one->registered.empty());
     CHECK(fs::exists(fixture.root / "spare/items.json"));
     CHECK(Entry(fixture.Content(), "game.spare")->path == "spare/items.json");
 
     const auto every = Build(fixture.Request());
     REQUIRE(every.has_value());
     CHECK(every->removed == std::vector<std::string>{"spare/items.json"});
+    CHECK(every->deregistered.empty());
+    CHECK(every->registered == std::vector<std::string>{"game.spare"});
     CHECK_FALSE(fs::exists(fixture.root / "spare/items.json"));
     CHECK(Entry(fixture.Content(), "game.spare")->path == "spare/list.json");
 }

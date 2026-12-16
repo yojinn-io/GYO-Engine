@@ -140,12 +140,14 @@ Reply BuildContent(Session&, const Shell::Arguments& arguments) {
     if (!built) return Base::Err(std::move(built).error());
     const BuildReport& report = *built;
     std::string text = Lines("wrote", report.written) + Lines("unchanged", report.unchanged) +
-                       Lines("registered", report.registered) + Lines("removed", report.removed);
+                       Lines("registered", report.registered) + Lines("removed", report.removed) +
+                       Lines("deregistered", report.deregistered);
     return Answer(std::move(text), [&](Json::Writer& writer) {
         Strings(writer, "written", report.written);
         Strings(writer, "unchanged", report.unchanged);
         Strings(writer, "registered", report.registered);
         Strings(writer, "removed", report.removed);
+        Strings(writer, "deregistered", report.deregistered);
     });
 }
 
@@ -156,7 +158,8 @@ Reply CheckContent(Session&, const Shell::Arguments& arguments) {
     std::string text = "up to date\n";
     if (!report.UpToDate()) {
         text = Lines("missing", report.missing) + Lines("differs", report.different) +
-               Lines("unregistered", report.unregistered) + Lines("would remove", report.stale);
+               Lines("unregistered", report.unregistered) + Lines("would remove", report.stale) +
+               Lines("would deregister", report.staleEntries);
         if (report.recordOutdated) text += "record " + std::string(kOutputRecordName) + " is not what a build writes\n";
     }
     return Answer(std::move(text), [&](Json::Writer& writer) {
@@ -166,6 +169,7 @@ Reply CheckContent(Session&, const Shell::Arguments& arguments) {
         Strings(writer, "different", report.different);
         Strings(writer, "unregistered", report.unregistered);
         Strings(writer, "stale", report.stale);
+        Strings(writer, "stale_entries", report.staleEntries);
         writer.Key("record_outdated");
         writer.Bool(report.recordOutdated);
     });
