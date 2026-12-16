@@ -8,6 +8,7 @@
 | --- | --- |
 | 2026-12-16 | 交主會話核對（`eabb9d08a`）。#502（物品編輯器，gyo2 `5c8065478`）與 #515（AB-bake，`f65644b00`）已合併，前置到齊（主會話轉，HANDOFF `v8-arch-gyo2-1216-merge-503-502-515`）。**上段**：清單 `gyo.asset_build` 加 `{id}` 樣板、一份新的資料格式（產生紀錄，Q-IT-1 待使用者定）、刪除 catalog 項目。第 5.4 節（讀 `weapon` 用哪個 Engine 函式）主會話判 `ResolveReferencePath`。對照遊戲原始碼時發現 #502 的檢查表漏了兩條（第 5.3 節「補」：至少一筆、line id 長度）。動工等核准 |
 | 2026-12-16 | **Q-IT-1＝A＋動工前核准**（使用者「照建議，都核准」，主會話轉，HANDOFF `v8-arch-gyo2-1216-approve-521-522`）：AssetBuilder 另寫 `asset_build.outputs.json` 記上次產生的檔。範圍＝這份子宣告（`7f2dbcae7`；上段三項：清單加 `{id}` 樣板不升版、產生紀錄格式、刪 catalog 項目）；估 17.5～23 h，超過 30 h 停；Opus／high。S1 開始 |
+| 2026-12-16 | S1～S5 實作完（`6438da8b7` 起）：本機 AssetBuilder 三個 ctest 過、對齊測試 4／4。和這份宣告不同的四處記在 dev_log「AB-items」節（`color` 的 float 檢查不做、`CheckReport.recordOutdated`、拿掉保留的檔回 `ReplacesKeptFile`、AB-DI3 文字）。待：darwin 突變、本機全量、設計審查、純淨 Code Review、L1、Linux 突變 |
 
 ## 1. 先用例子講
 
