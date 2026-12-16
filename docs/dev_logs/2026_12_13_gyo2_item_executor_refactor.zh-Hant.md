@@ -118,3 +118,51 @@ Owner：Object_FPS_PVP（GYO2 主會話開的任務卡「物品套用 executor �
   3. 修正：`into` 與 `WorldSays::made` 的註解補上約定；`MoveStep::items`／區域變數 `moved` 統一成 `itemStep`。
   4. 修正：dev_log 寫的偏離理由改對；偏離本身記進宣告修訂 2。
   5. 不改：「從 `Stack` 讀數量」有兩份寫法（`ItemStep.hpp`、`ItemTree.hpp`）。審查者也說可以不改。
+
+## B5（2026-12-16）：#5 照 Q1＝A（`TakenThisStep`）、帳本拆三、`MoveItems` 打包
+
+模型／檔位 Opus 5.5／high。開工前 merge `origin/gyo2`（`42be5a1eb`，含 #488、#501、#516；沒有碰物品的檔，沒有衝突）。
+
+- **#5（Q1＝A，宣告第 4.6 節）**：
+  - `ItemRefusal::TakenThisStep = 12`，加在最後；`kItemRefusals` 從它推出（13）。說明寫使用者的理由：別人在容器裡翻出的件，容器被撿走時要忘掉（I4-search），所以這件到下一步前留在手上。
+  - `ItemStep` 在「步首在地上的件被接進樹」時記進 `taken_`；`TakenThisStep()` 回這個集合。和 B4 的 `TakenThisStep(id)`（步首在地上、現在不在地上）對「在樹裡的件」相同：件只會經 `PlaceItem` 從地上進樹；併光的件已不在任何樹，Drop 先回 `NotHeld`。
+  - `MoveReach` 多一個 `takenThisStep`（預設空集合 `kNoneTaken`），`PlanMove` 對其中的件的 Drop 回 `TakenThisStep`，排在 `NotRevealed` 之後。`Carry` 的特例與過時的註解（「同步點先 Remove 後 Insert」）拿掉。
+- **帳本拆三（宣告第 4.5 節）**：`ItemRequestLedger` 拿掉；`ItemRequestRecord`（加 `kInSummary = false`）、`ItemInbox`、`ItemOutbox` 三個 Resource。**和宣告不同**：後兩個不是各包一個 `StepQueue` 的新型別，而是 `StepQueue<ItemAsked>`、`StepQueue<ItemRequestResult>` 的別名，`StepQueue` 加 `kInSummary = false`（Resource 由 payload 型別區分，同 Bevy `Messages<M>`；宣告修訂 3）。登記名 `object_fps_pvp.ItemRequestRecord`／`.ItemInbox`／`.ItemOutbox`。`AskItemRequests`／`AskLocalItemRequests` 只寫 `ItemInbox`，`SendItemResults` 只寫 `ItemOutbox`，`MoveItems` 三個都寫。
+- **`MoveItems` 打包**：16 個參數收成 7 個：`interacted`、`players`、`walls`、`rules` 與具名 struct `ItemReads`（`ground`、`held`、`items`、`stacks`）、`ItemWrites`、`ItemRequestsAt`（`record`、`inbox`、`outbox`、`info`、`tick`）。寫法照 #506（`using ParamFields = K::TypeList<...>`，以值收）。
+  - **和宣告不同（設計審查 2 之後）**：`ItemWrites` 再分成兩個巢狀 pack：`ItemCommit{commands, despawn}` 只給 `Commit`；`ItemEffects{spawn, timings, weapons}` 給 `MoveStep`（`Carry`／`PickUp` 只拿得到這一組）。「只有 `Commit` 發位置與數量的指令」由結構守。
+  - **和宣告不同：`ItemStep` 不拿整組 `ItemReads`**（自己判，設計審查 2 補強理由）：`ItemReads` 是 `MoveItems.cpp` 裡一個 System 的參數形狀，`ItemStep.hpp` 是公開 header，收了依賴方向就反了；`ItemStep` 把四個來源原樣交給 `ItemTree::Of`，`Of` 本來就分開收。另外 Kernel 的 handle 只有 `Fetch` 建得出來，`ItemStepTests` 也不能直接建 `ItemReads`。
+- **`ShowPlayers` 改用 `ItemTree::RootOf`**（設計審查 2 第 2 點，宣告第 4.3 節修訂 3）：沿 `ItemIn` 往上找最外層 holder 的迴圈和 `RootOf` 是同一段知識，改成呼叫它（合法的樹結果相同，深度上限也只剩一份）。其餘走持有關係的程式逐處判為留著，理由記在宣告修訂 3。
+- **測試**：
+  - `[pvp-i4s-drop-taken]`（`SearchTests.cpp`）的判定照宣告第 7.2 節改成 `== TakenThisStep`，測試名稱的理由一併改；同一案 208 行（在撿的人手上、不在地上）、`[pvp-i4s-no-gone-stop]`、`[pvp-i4s-keep-root]` 不變。
+  - 第 7.2 節第 3 點「同一步撿起後移到自己的另一格仍成功」：規則現在在 `PlanMove`，加在 `ItemPlanTests` 的計畫層（`[plan-taken-this-step]`：Drop 被拒、排在 `NotRevealed` 之後、沒撿的件照丟、Move 與 Split 不被拒）。World 層的同一件事，B4 的 `[pvp-step-commit]` 第一個情境已在驗：同一步從地上撿起的箱子，用請求移進背包。
+  - `HandInTests`：拒絕原因的邊界 12／13 → 13／14；來回加 `TakenThisStep`；固定值 `TakenThisStep == 12`（`[pvp-step-wire-taken]`）。「the ledger keeps…」的測試名改成「the record keeps…」（型別已拿掉；標籤 `[pvp-i4m-ledger-keep]` 留著），突變 `pvp-i4m-ledger-unbounded` 的 `cases` 跟著改。
+  - 帳本拆三之後的寫法（入列 `ItemInbox`、讀 `ItemRequestRecord`）：`ItemTestSupport.hpp`、`ItemRequestTests.cpp`、`PickupTests.cpp`、`SearchTests.cpp`、`ClientTests.cpp`，判定不變。`ItemStepTests` 的 `[step-ground]` 改讀 `TakenThisStep().contains(...)`。
+- **突變**：
+  - `find` 跟著改寫 9 條：`pu-no-active-on-pickup`、`pvp-i4m-no-idempotency`、`pvp-step-noplayer-kept-unread`、`pvp-i4m-noplayer-kept`、`pvp-i4m-solo-not-asked`、`i4q-ask-peer-as-user`、`i4q-local-user-dropped`、`i4p-move-keeps-reload`，以及 `pvp-i4s-drop-taken`（改成拿掉 `PlanMove` 的那一條檢查）。
+  - 新增 5 條：`pvp-step-taken-unrecorded`（`ItemStep` 不記）、`pvp-step-taken-unpassed`（`MoveItems` 不傳）、`plan-taken-every-op`（Move／Split 也擋）、`plan-taken-before-not-revealed`（順序對調）、`pvp-step-wire-taken-unknown`（codec 不認）。
+- 突變另改 `find` 2 條（`pu-no-active-on-pickup`、`i4p-move-keeps-reload`：`step.effects.`）；`pvp-i4m-ledger-unbounded` 的 `what`／`cases` 跟著測試名改。
+
+驗證：
+
+- 核心 PvP：一般輸出與 `--report --check` 都和 B0 **逐位元組相同**（`core_b5.txt`、`core_b5_report.txt`）。`ItemRefusal` 多一個值、帳本拆成三個 Resource，`--report` 都沒有變；和 B0 的暫時量測一致。
+- ctest（`-L "cpu|shader" -j4`，審查後的修正之後）：**331/331**（`b5_ctest.log`）。
+  - 審查前跑過一次：329/331。`object_fps_pvp.world` 逾時 120 s；`object_fps_pvp.client.4` 失敗，跑了 242 s。當時機器負載平均約 200（其他會話在建置）。
+  - 單獨重跑都通過：world 直接跑 50.8 s；ctest `-j2` 下 world 103.6 s、client.4 138.6 s（`b5_world_direct.log`、`b5_client4.log`、`b5_ctest_rerun.log`）。前幾批 world 的時間隨負載在 42～112 s 之間，判為負載所致。
+  - client.4 是 gyo2 已記的偶發 `[pvp-depart-shot-plays]` 所在的分片，但那次沒有輸出，是哪一個測試案例失敗：未確認。
+- 相關突變（D184）：60 條，**60/60 killed**（`b5_mutations.log`）。範圍：
+  - 新增的 5 條，`find` 改寫過的。
+  - `find` 在 `MoveItems.cpp`、`ItemRequests.cpp`／`.hpp`、`ItemStep.hpp`、`ItemOps.hpp` 的。
+  - 殺它的測試在本批被改過的。
+  - `ShowPlayers` 附近的 4 條。
+  - 另外記一件：第一次跑時，清單裡有一條 `cases` 是 `client:*` 的（`pvp-character-not-shown`）。它是因為 `ClientTests` 只改了寫法才被挑進來，和本批無關；它的基準線（整套 client 測試）在高負載下超過 300 s，執行器中止，一條都沒跑（log 已被下一次覆寫）。拿掉它之後重跑。
+- **設計審查 2**（Opus 5.5／high，子 Agent，唯讀快照）：結論「修正後可以提交」，沒有 must。
+  1. should：`MoveStep` 帶整個 `ItemWrites&`，`Carry`／`PickUp` 拿得到 `commands`／`despawn` → 已修，拆成 `ItemCommit`／`ItemEffects`。
+  2. should：`ShowPlayers` 的找根迴圈漏盤點 → 已改用 `RootOf`。
+  3. should：B5 和宣告不同的兩處沒有標出 → 已在本節標出，宣告修訂 3。
+  4. nit：`ItemReads` 裡有寫入的 `stacks` → 不改；註解已寫「the counts (which only Commit writes)」。
+  5. nit：`StepQueue` 的 `kInSummary` 註解 → 已改成「As a Resource, never decision data」。
+  6. nit：`kNoneTaken` 沒有註解 → 已補。
+  7. nit：測試名的 ledger → 已改。
+  8. nit：`HeldQuery`／`ItemQuery` 和 `PickupHeldQuery`／`PickupInQuery` 是同一型別、兩個名字 → 既有問題，不在本卡範圍，轉主會話。
+  - 第 3 點（`ItemTree.hpp` 以外的持有關係走訪）逐處的判斷記在宣告第 4.3 節修訂 3。`Carried.hpp` `CarriedIn` 和 `ItemTree` 重複最多，但第 3.2 節排除，轉主會話判要不要記成後續。
+  - Q1＝A 的語意，審查逐路徑對過，和 B4 相同。

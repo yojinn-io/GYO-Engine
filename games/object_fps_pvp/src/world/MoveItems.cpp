@@ -71,15 +71,50 @@ using MoveStacks = K::Query<K::Write<Stack>>;
 // The items one step moves (world/ItemStep.hpp), read through the System's Queries.
 using MoveItemStep = ItemStep<PickupHeldQuery, PickupInQuery, MoveStacks, MoveGround>;
 
-// What MoveItems works with for one step besides the items: the players' state a move reads and writes, a new stack's
-// entity, a reload stopped, a weapon picked up.
+// What the step reads its items from: the ground, the players' trees and the counts (which only Commit writes).
+struct ItemReads final {
+    using ParamFields = K::TypeList<MoveGround, PickupHeldQuery, PickupInQuery, MoveStacks>;
+    MoveGround ground;
+    PickupHeldQuery held;
+    PickupInQuery items;
+    MoveStacks stacks;
+};
+// What the step writes besides the counts. Only Commit writes where an item is and whether it is still there (commit);
+// a move writes the rest as it is carried out (effects): a new stack's entity, a reload stopped, a weapon picked up.
+struct ItemCommit final {
+    using ParamFields = K::TypeList<MoveCommands, K::Despawn>;
+    MoveCommands commands;
+    K::Despawn despawn;
+};
+struct ItemEffects final {
+    using ParamFields = K::TypeList<K::Spawn<K::Bundle<Item, ItemIn>>, K::Query<K::Write<WeaponTiming>>, K::MessageWriter<WeaponTaken>>;
+    K::Spawn<K::Bundle<Item, ItemIn>> spawn;
+    K::Query<K::Write<WeaponTiming>> timings;
+    K::MessageWriter<WeaponTaken> weapons;
+};
+struct ItemWrites final {
+    using ParamFields = K::TypeList<ItemCommit, ItemEffects>;
+    ItemCommit commit;
+    ItemEffects effects;
+};
+// A request's life: the record of those carried out, the requests waiting, the results not yet sent, and when the game
+// has begun.
+struct ItemRequestsAt final {
+    using ParamFields = K::TypeList<K::ResMut<ItemRequestRecord>, K::ResMut<ItemInbox>, K::ResMut<ItemOutbox>, K::Res<MatchInfo>, K::Res<WT::Tick>>;
+    K::ResMut<ItemRequestRecord> record;
+    K::ResMut<ItemInbox> inbox;
+    K::ResMut<ItemOutbox> outbox;
+    K::Res<MatchInfo> info;
+    K::Res<WT::Tick> tick;
+};
+
+// What MoveItems works with for one step: the items, the players' state a move reads and writes, and what a move writes
+// as it is carried out.
 struct MoveStep final {
     const GameRules& rules;
     MoveItemStep& itemStep;
     MovePlayers& players;
-    K::Query<K::Write<WeaponTiming>>& timings;
-    K::Spawn<K::Bundle<Item, ItemIn>>& spawn;
-    K::MessageWriter<WeaponTaken>& weapons;
+    ItemEffects& effects;
 };
 
 struct MoveOutcome final {
@@ -94,21 +129,16 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     ItemTree* searched = step.itemStep.SearchedTree(step.players.Get<Searching>(actor)->holder);
     std::optional<SearchedReach> reach;
     if (searched != nullptr) reach.emplace(*searched, *step.players.Get<Revealed>(actor));
-    const MoveDecision decision = PlanMove(MoveReach{own, reach}, op);
+    const MoveDecision decision = PlanMove(MoveReach{own, reach, step.itemStep.TakenThisStep()}, op);
     // In no tree reached: held by another, or on the ground: out of reach; never there or gone in this step: gone.
     if (std::holds_alternative<NotHeld>(decision)) return MoveOutcome{step.itemStep.Exists(op.item) ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};
     if (const ItemRefusal* refused = std::get_if<ItemRefusal>(&decision)) return MoveOutcome{*refused, 0};
     const MovePlan& plan = std::get<MovePlan>(decision);
     ItemTree& into = plan.into == Reached::Own ? own : *searched;
-    // Taken off the ground in this step: the sync point applies every remove before every insert, so taking it off and
-    // putting it back in one step would leave it both held and on the ground. Not in the actor's hands until then.
-    if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect); detach != nullptr && step.itemStep.TakenThisStep(detach->item)) {
-        return MoveOutcome{ItemRefusal::OutOfReach, 0};
-    }
     // What only the World tells the effect: a new stack's entity; where a dropped item lands.
     WorldSays says;
     if (const SplitNew* split = std::get_if<SplitNew>(&plan.effect)) {
-        auto spawned = step.spawn.New(split->item, ItemIn{split->holder, split->slot});
+        auto spawned = step.effects.spawn.New(split->item, ItemIn{split->holder, split->slot});
         if (!spawned) return Base::Err(std::move(spawned).error());
         says.made = *spawned;
     }
@@ -121,8 +151,8 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     // An item moved or dropped from the actor's own tree stops its reload (a weapon that reloads is the one in hand;
     // declaration 4.3). What the hand does then is SwitchWeapons' (the slot in hand holds no weapon any more).
     if (plan.from == Reached::Own) {
-        if (const PlaceItem* place = std::get_if<PlaceItem>(&plan.effect)) StopReload(step.timings, place->item);
-        if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect)) StopReload(step.timings, detach->item);
+        if (const PlaceItem* place = std::get_if<PlaceItem>(&plan.effect)) StopReload(step.effects.timings, place->item);
+        if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect)) StopReload(step.effects.timings, detach->item);
     }
     // What goes into the searched holder's tree from the actor's (or is made there) is revealed to it: it knows what it
     // put there (declaration 4.5).
@@ -153,10 +183,10 @@ void PickUp(MoveStep& step, ItemTree& tree, const Interacted& used) {
         if (auto record = step.players.GetMut<PickupRecord>(used.actor); record && record.Read().tick != used.tick) record->tick = used.tick;
     }
     if (!plan.effects.empty() && std::holds_alternative<PlaceItem>(plan.effects.back())) {
-        if (step.timings.Get<WeaponTiming>(target) != nullptr) step.timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
+        if (step.effects.timings.Get<WeaponTiming>(target) != nullptr) step.effects.timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
         // A weapon picked up: SwitchWeapons takes it out the next step if the actor is still empty-handed and it is
         // in one of the actor's own slots then (one put in a container is not in hand; declaration 4.3.3).
-        if (BaseWeaponRules(step.rules, item) != nullptr) step.weapons.Send(WeaponTaken{used.actor, target, used.tick});
+        if (BaseWeaponRules(step.rules, item) != nullptr) step.effects.weapons.Send(WeaponTaken{used.actor, target, used.tick});
     }
 }
 
@@ -188,47 +218,45 @@ void Commit(const std::vector<ItemChange>& changes, MoveCommands& commands, Move
 }
 
 // The authority, FixedUpdate/PostUpdate after JudgeInteractions: every move of an item -- E at an item on the ground
-// (Interacted) and the users' requests (the ledger's inbox, all taken; each for the player its user owns) -- in one order: the
+// (Interacted) and the users' requests (the ItemInbox, all taken; each for the player its user owns) -- in one order: the
 // actors by ascending id, each its E first, then its requests in the order they were put. Each move reads where the
 // step's earlier moves left the items (ItemStep); the step's changes are one batch of commands (an item is held or on
-// the ground, never between). A request is carried out once: one the ledger's record kept is answered with its kept result; a
+// the ground, never between). A request is carried out once: one the ItemRequestRecord kept is answered with its kept result; a
 // user with no player is answered NoPlayer, not kept (the same number is carried out once it has one). Each request is
-// answered (its result goes into the ledger's outbox: SendItemResults sends it to its peer); E is not (the Client's prompt said
+// answered (its result goes into the ItemOutbox: SendItemResults sends it to its peer); E is not (the Client's prompt said
 // whether it fits).
-K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MoveGround ground, PickupHeldQuery held, PickupInQuery items, MoveStacks stacks,
-                          K::Query<K::Write<WeaponTiming>> timings, MovePlayers players, Walls walls, K::Res<GameRules> rules, K::Res<MatchInfo> info,
-                          K::Res<WT::Tick> tick, K::ResMut<ItemRequestLedger> ledger, K::Spawn<K::Bundle<Item, ItemIn>> spawn, K::Despawn despawn,
-                          MoveCommands commands, K::MessageWriter<WeaponTaken> weapons) {
+K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers players, Walls walls, K::Res<GameRules> rules, ItemReads reads,
+                          ItemWrites writes, ItemRequestsAt requests) {
     struct Work final {
         std::vector<const Interacted*> uses;
         std::vector<ItemAsked> requests;
     };
     std::map<K::EntityId, Work> work;
     for (const Interacted* used : interacted.Read()) work[used->actor].uses.push_back(used);
-    if (!ledger.Read().inbox.Empty()) {
+    if (!requests.inbox.Read().Empty()) {
         std::map<std::uint64_t, K::EntityId> owned;
         for (const K::EntityId id : players.Entities()) owned.emplace(players.Get<Owner>(id)->userId, id);
-        for (ItemAsked& request : ledger->inbox.TakeAll()) {
+        for (ItemAsked& request : requests.inbox->TakeAll()) {
             if (const auto found = owned.find(request.user); found != owned.end()) {
                 work[found->second].requests.push_back(std::move(request));
                 continue;
             }
             // A user with no player: its kept result, else NoPlayer, not kept (the same number is carried out once it has one).
-            const ItemRequestRecord::Kept* kept = ledger.Read().record.Find(request.user, request.request);
-            ledger->outbox.Put(kept != nullptr ? ItemRequestResult{request.peer, request.request, kept->refused, kept->left}
+            const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request);
+            requests.outbox->Put(kept != nullptr ? ItemRequestResult{request.peer, request.request, kept->refused, kept->left}
                                                : ItemRequestResult{request.peer, request.request, ItemRefusal::NoPlayer, 0});
         }
     }
     if (work.empty()) return {};
-    MoveItemStep itemStep(*rules, held, items, stacks, ground);
-    MoveStep step{*rules, itemStep, players, timings, spawn, weapons};
-    const bool playing = info->phase == MatchPhase::Playing && tick->value >= info->startTick;
+    MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.ground);
+    MoveStep step{*rules, itemStep, players, writes.effects};
+    const bool playing = requests.info->phase == MatchPhase::Playing && requests.tick->value >= requests.info->startTick;
     for (const auto& [actor, todo] : work) {
         ItemTree& tree = itemStep.PlayerTree(actor);
         for (const Interacted* used : todo.uses) PickUp(step, tree, *used);
         for (const ItemAsked& request : todo.requests) {
-            if (const ItemRequestRecord::Kept* kept = ledger.Read().record.Find(request.user, request.request)) {
-                ledger->outbox.Put(ItemRequestResult{request.peer, request.request, kept->refused, kept->left});
+            if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {
+                requests.outbox->Put(ItemRequestResult{request.peer, request.request, kept->refused, kept->left});
                 continue;
             }
             MoveOutcome outcome;
@@ -241,11 +269,11 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MoveGround gr
                 if (!carried) return Base::Err(std::move(carried).error());
                 outcome = *carried;
             }
-            ledger->record.Keep(request.user, ItemRequestRecord::Kept{request.request, outcome.refused, outcome.left});
-            ledger->outbox.Put(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
+            requests.record->Keep(request.user, ItemRequestRecord::Kept{request.request, outcome.refused, outcome.left});
+            requests.outbox->Put(ItemRequestResult{request.peer, request.request, outcome.refused, outcome.left});
         }
     }
-    Commit(itemStep.Changes(), commands, stacks, despawn);
+    Commit(itemStep.Changes(), writes.commit.commands, reads.stacks, writes.commit.despawn);
     return {};
 }
 } // namespace

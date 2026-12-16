@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
@@ -1595,7 +1596,7 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
         K::EntityId root = items.Get<ItemIn>(id)->holder;
         // The holder an item (held or on the ground: items has only the held ones), or a player or a corpse.
         const bool inside = anyItem.Contains(root);
-        while (const ItemIn* up = items.Get<ItemIn>(root)) root = up->holder;
+        root = ItemTree::RootOf(items, root);
         if (inside || corpses.Contains(root)) contained.emplace_back(id, root);
     }
     std::sort(contained.begin(), contained.end());

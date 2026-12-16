@@ -12,6 +12,8 @@
 
 修訂 2（2026-12-14，B4 設計審查 1 之後）：實作和核准的寫法不同的四處，記在第 4.1 節末與第 4.3 節末的「修訂 2」；內文不改。合併前核准頁會再列一次。
 
+修訂 3（2026-12-16，B5 設計審查 2 之後）：第 4.5 節的實作和寫法不同的三處、第 4.3 節盤點的結論，記在兩節末的「修訂 3」；內文不改。合併前核准頁會再列一次。
+
 ---
 
 ## 0. 結論先講
@@ -144,6 +146,7 @@ public:
 - **ECS 上的走訪也只在 `ItemTree.hpp`**：`SlotItem`（`Wielding.hpp`）與 `rootOf`（`Search.cpp`）不建整棵樹（每步每個玩家都要讀手上那件，建樹太貴），改成 `ItemTree.hpp` 的兩個靜態讀法 `ItemTree::InSlot(held, items, holder, slot)`、`ItemTree::RootOf(items, item)`，和 `Of` 放在一起。`Wielding.hpp` 與 `Search.cpp` 呼叫它們。「持有關係怎麼讀」只剩一個檔。
 
 - **修訂 2（盤點的更正，B4 設計審查 1）**：`ItemTree.hpp` 以外在 ECS 上走持有關係的，除了 `SlotItem`、`rootOf` 還有：`PvpWorld.cpp` 的 `DespawnHeld`（遞迴）與玩家全部件的廣度走訪、只讀一層的 `PvpWorld.cpp` 兩處與 `Corpses.cpp` 一處，以及第 3.2 節排除的 `Carried.hpp` `CarriedIn`。第 1 節 #15 與上面「只剩一個檔」的說法不成立。要不要收進 `ItemTree.hpp`，B5 的設計審查 2 判。
+- **修訂 3（設計審查 2 的結論，B5）**：逐處判過，只收一處：`PvpWorld.cpp` `ShowPlayers` 沿 `ItemIn` 往上找最外層 holder 的迴圈（審查 1 沒列）和 `ItemTree::RootOf` 是同一段知識，改成呼叫它。其餘留著：`DespawnHeld`（連帶刪除，是寫入，且 `Of` 的過濾與深度上限會漏刪）、`ShowPlayers` 的全部後代走訪（隱私要蓋到所有後代，不能套 `Of` 的過濾）、只讀一層的兩處（讀 `HeldItems` 一層就是規則的形狀）、`Corpses.cpp`（寫入，第 3.2 節排除）。`Carried.hpp` `CarriedIn` 和 `ItemTree` 重複最多（過濾、深度上限、照格排序），但第 3.2 節排除，交主會話判要不要記成後續。
 
 ### 4.4 小項（#7、#9、#13、#14）
 
@@ -164,6 +167,10 @@ public:
   - `ItemRequestsAt`：`record`、`inbox`、`outbox`、`info`、`tick`（請求的生命週期：查重、記錄、回覆、三道關）
   - 加上 `interacted`、`players`、`walls`、`rules`，共 7 個參數。`stacks` 是寫（`Write<Stack>`），放在 `ItemReads` 是因為建樹要讀它；`ItemStep` 只在 Commit 經它寫。三組之間沒有重疊，不需要 `ParamSet`。
 - 交給排程的存取：和現在相同，只多了「三個帳本 Resource 各自的寫」取代「整個帳本的寫」。
+- **修訂 3（實作的形，B5）**：
+  1. `ItemInbox`／`ItemOutbox` 不是各包一個 `StepQueue` 的新型別，而是 `StepQueue<ItemAsked>`、`StepQueue<ItemRequestResult>` 的別名（`StepQueue` 加 `kInSummary = false`）。Resource 的身分由 payload 型別決定，和 Bevy `Messages<M>` 同一種模式（`bevy_ecs/src/message/messages.rs:93-95`）；包一層只會多出轉發。
+  2. `ItemStep` 不拿整組 `ItemReads`，仍收四個讀取來源（修訂 2 第 1 點的 template）。理由：`ItemReads` 是 `MoveItems.cpp` 裡一個 System 的參數形狀，`ItemStep.hpp` 是公開 header，收了依賴方向就反了；`ItemStep` 把四個來源原樣交給 `ItemTree::Of`，`Of` 本來就分開收。
+  3. `ItemWrites` 再分成兩個巢狀 pack：`ItemCommit{commands, despawn}`（只有 `Commit` 拿）與 `ItemEffects{spawn, timings, weapons}`（`MoveStep` 只帶這一組）。這樣「只有 `Commit` 發位置與數量的指令」由結構守，不靠慣例（設計審查 2 第 1 點）。參數數仍是 7。
 
 ### 4.6 #5（照 Q1）
 

@@ -115,6 +115,7 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
     const HeldEntry& from = *source.Find(op.item);
     if (op.kind == ItemOpKind::Drop) {
         if (item == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);
+        if (reach.takenThisStep.contains(op.item)) return refuse(ItemRefusal::TakenThisStep);
         plan.effect = DetachItem{op.item};
         return plan;
     }

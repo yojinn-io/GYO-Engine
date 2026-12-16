@@ -145,7 +145,7 @@ TEST_CASE("world: item step: Apply carries an effect out on the trees, wherever 
         CHECK_MESSAGE((own.Find(worn.pocket)->count == 60U && own.Find(worn.box)->count == 5U && own.Find(worn.box)->slot == kPocket1 + 1),
                       "[step-ground] what the box gave and what of it went in whole");
         CHECK_MESSAGE(step.OnGroundNow(worn.box) == nullptr, "[step-ground] taken: no longer on the ground");
-        CHECK_MESSAGE((step.TakenThisStep(worn.box) && !step.TakenThisStep(worn.pocket)), "[step-ground] taken in this step");
+        CHECK_MESSAGE((step.TakenThisStep().contains(worn.box) && !step.TakenThisStep().contains(worn.pocket)), "[step-ground] taken in this step");
         CHECK(step.Exists(worn.box));
     }
     {

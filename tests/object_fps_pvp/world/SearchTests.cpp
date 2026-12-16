@@ -1,6 +1,6 @@
 // A player searching a holder that is no player (world/Search.hpp, MoveItems in world/GroundItems.hpp, ShowPlayers;
 // inventory-i4-search declaration 4), from outside: a Match with the shipped content, a pack laid on the ground before a
-// player, E at it, the items revealed by the search rules; the requests a test puts in the ledger's inbox; a Match and
+// player, E at it, the items revealed by the search rules; the requests a test puts in the ItemInbox; a Match and
 // two Clients for what each connection is sent. The shipped pack has six pack slots; nails stack to 60.
 #include <doctest/doctest.h>
 
@@ -174,7 +174,7 @@ TEST_CASE("world: search: a search stops when the searcher dies, walks out of re
     CHECK_MESSAGE(ItemsOf(match.RevealedTo(player)) == std::vector<K::EntityId>{first}, "[pvp-i4s-keep-root] dropped again: from the start");
 }
 
-TEST_CASE("world: search: a pack picked up is not dropped in the same step (the sync point removes before it inserts); every search of it stops") {
+TEST_CASE("world: search: a pack picked up is not dropped in the same step (TakenThisStep); every search of it stops") {
     SearchMatch match;
     const K::EntityId player = match.Carrying({}, kFeet);
     const K::EntityId taker = match.Carrying({}, {4.0F, 0.0F, 4.2F});
@@ -194,7 +194,7 @@ TEST_CASE("world: search: a pack picked up is not dropped in the same step (the 
     press.Press(PW::kPressInteract, true);
     const std::size_t before = match.World().Resource<ItemDriver>()->results.size();
     const PW::Owner* owner = match.World().Get<PW::Owner>(taker);
-    match.World().ResourceMut<PW::ItemRequestLedger>()->inbox.Put(PW::ItemAsked{owner != nullptr ? owner->userId : taker, 0, 77, Drop(bag)});
+    match.World().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{owner != nullptr ? owner->userId : taker, 0, 77, Drop(bag)});
     match.Steer(taker, press);
     const std::uint64_t tick = TickOf(match.World());
     while (TickOf(match.World()) == tick) match.Run(1);
@@ -202,7 +202,7 @@ TEST_CASE("world: search: a pack picked up is not dropped in the same step (the 
     match.Run(2);
     const std::vector<PW::ItemRequestResult>& results = match.World().Resource<ItemDriver>()->results;
     REQUIRE(results.size() == before + 1);
-    CHECK_MESSAGE(results.back().refused == PW::ItemRefusal::OutOfReach, "[pvp-i4s-drop-taken] the drop of what the step took off the ground");
+    CHECK_MESSAGE(results.back().refused == PW::ItemRefusal::TakenThisStep, "[pvp-i4s-drop-taken] the drop of what the step took off the ground");
     CHECK_MESSAGE((match.World().Get<PW::ItemIn>(bag) != nullptr && match.World().Get<PW::ItemIn>(bag)->holder == taker &&
                    match.World().Get<PW::OnGround>(bag) == nullptr),
                   "[pvp-i4s-drop-taken] the pack is held, not also on the ground");

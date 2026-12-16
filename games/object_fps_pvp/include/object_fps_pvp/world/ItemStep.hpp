@@ -100,11 +100,8 @@ public:
         if (before_.contains(id)) return lying_.contains(id) || TreeHolding(*this, id) != nullptr;
         return items_->template Get<ItemIn>(id) != nullptr || ground_->template Get<OnGround>(id) != nullptr;
     }
-    // Whether the item lay on the ground when the step began and the step has taken it.
-    [[nodiscard]] bool TakenThisStep(const K::EntityId id) const {
-        const auto found = before_.find(id);
-        return found != before_.end() && std::holds_alternative<OnGround>(found->second.at) && !lying_.contains(id);
-    }
+    // The items that lay on the ground when the step began and that the step has taken into a tree.
+    [[nodiscard]] const std::set<K::EntityId>& TakenThisStep() const { return taken_; }
 
     // An effect on the trees, into the tree into (the tree that holds the effect's holder or onto: a pickup's, the
     // player's; a request's, the plan's): the item it names is taken from wherever the step has it -- a tree, or the
@@ -118,6 +115,7 @@ public:
                                   if (const auto lying = lying_.find(place.item); lying != lying_.end()) {
                                       moved.push_back(HeldEntry{place.item, place.slot, lying->second.item, lying->second.count, place.holder});
                                       moved.insert(moved.end(), lying->second.inside.Entries().begin(), lying->second.inside.Entries().end());
+                                      if (std::holds_alternative<OnGround>(before_.at(place.item).at)) taken_.insert(place.item);
                                       lying_.erase(lying);
                                   } else if (ItemTree& from = Holding(place.item); &from == &into) {
                                       into.Move(place.item, place.holder, place.slot);
@@ -217,6 +215,7 @@ private:
     std::map<K::EntityId, LyingItem> lying_;
     std::map<K::EntityId, ItemState> before_;
     std::set<K::EntityId> made_;
+    std::set<K::EntityId> taken_;
 };
 
 } // namespace object_fps_pvp::world

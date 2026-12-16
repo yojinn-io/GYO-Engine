@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -46,9 +47,13 @@ struct SearchedReach final {
     const ItemTree& tree;
     const Revealed& revealed;
 };
+// None taken: what a step that has taken nothing off the ground (or a plan outside the authority's step) gives.
+inline const std::set<K::EntityId> kNoneTaken;
 struct MoveReach final {
     const ItemTree& own;
     std::optional<SearchedReach> searched;  // none: it searches nothing
+    // The items that lay on the ground when the step began and that the step has taken into a tree.
+    const std::set<K::EntityId>& takenThisStep = kNoneTaken;
 };
 // Which of the reached trees.
 enum class Reached : std::uint8_t { Own, Searched };
