@@ -52,3 +52,13 @@ Owner：「任務卡」sdl_gpu 驗證層選項（GYO2 重建主會話開出，�
   - nit：`ValidationWith` 可以從 `GPUDevice` 的 static 改成 free function；`false` 也算開，已寫明。
   
   報告全文在 `build/evidence/v8-arch-gyo2-gpu-validation/design-review.md`。
+
+## L1 第一次（run 49757245732，head `6604eff93`）
+
+macOS、Linux 成功；Windows 的「Run Windows GPU tests on WARP with the debug layer」失敗，原因正是判定第 5 條：`verdict: FAIL: devices made without the debug layer: sdl_gpu.fence_reuse (1 of 1)`。
+
+- 30 個 gpu 測試都通過，D3D12 ERROR 0。
+- 5 個產品（`imgui_text_input.example`、`window_mode.example`、`object_connect.main`、`object_fps_pvp.main`、`object_fps_pvp.main_connect`）、`frames`、`pass3d`（2 of 2）、`budget` 的 device 都開著驗證層。這就是這批要的效果：#457 時這 8 個沒開。
+- `sdl_gpu.fence_reuse` 是 move-stutter（#488）在宣告之後加的，直接用 `SDL_CreateGPUDevice(…, false, nullptr)` 建 device，宣告第 2.6 節沒列到。照 2.6 對 `frames`、`pass3d` 的做法，改成在程式裡開（`true`），並在 2.6 補一列。不在判定裡豁免它：那是放寬。
+- 本機在這時被主會話要求暫停重工作（使用者要用機器），macOS 上開著 Metal 驗證跑 `fence_reuse` 的確認排在恢復之後；Windows、Linux 交給下一次 L1。
+

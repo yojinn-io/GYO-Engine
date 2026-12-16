@@ -104,6 +104,7 @@ description.options.Set(gpu);
 | `sdl_gpu.frames`（`Pass2DTests.cpp:362`） | 經 `SDLGPUPlugin`（`:375`） | 程式裡設 `SDLGPUOptions{.validation = true}`，並確認 `SDLGPUStatus::Validation()` 是 true（「選項真的傳到 device」的 gpu 測試） |
 | `sdl_gpu.pass3d` 的 Product 那段（`Pass3DTests.cpp:504`） | 經 `SDLGPUPlugin`（`:517`） | 同上，設選項 |
 | `sdl_gpu.budget`（`Pass2DTests.cpp:491`） | 直接 `GPUDevice::Create(nullptr, false)`（`:502`），註明「A device as a product has it: without SDL's validation」；它量一幀的時間（`[gp-budget]`，只印、不判） | 照「和產品一樣」：用 2.3 的同一個解讀（選項沒寫＋環境變數）決定。本機沒設環境變數時照舊關著量時間；CI 設了就開（WARP 上的時間本來就只印） |
+| `sdl_gpu.fence_reuse`（`tests/adapters/sdl/FenceReuseTests.cpp:41`；2026-12-16 實作中補列） | 直接 `SDL_CreateGPUDevice(…, false, nullptr)`。宣告之後由 `v8-arch-gyo2-move-stutter`（#488）加入，宣告時不在 | 照 `frames`、`pass3d`：程式裡開（debug 參數改 `true`），三個平台都開。實作的第一次 L1（run 49757245732）由判定第 5 條抓到（`sdl_gpu.fence_reuse (1 of 1)`），其餘產品與測試的 device 全部開著 |
 
 `frames`、`pass3d` 改成在程式裡開，和其他 `sdl_gpu.*`（`Create(nullptr, true)`）一致，三個平台都開，不靠 CI 的環境變數。`budget` 不在程式裡開：驗證層會讓它量到的時間失真。
 
