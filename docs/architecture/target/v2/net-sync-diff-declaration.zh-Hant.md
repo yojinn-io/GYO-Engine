@@ -1,6 +1,6 @@
 # 事前宣告：同步差分（作者定義的操作記錄）與第一個使用者 HitLog（`v8-arch-gyo2-sync-diff`）
 
-更新：2026-12-13（4.3 末段的限界由 `v8-arch-gyo2-diff-write-detection` 修正：Kernel 的寫入序號（W-11），入口與送出前的驗證改比序號；本頁內文不改，見 `net.zh-Hant.md` DI-6、RC-NT15）；2026-12-12（修訂 2：第 7 節拿掉「基準先更新」的順序，使用者核定等價 `v8-arch-gyo2-1212-499-baseline-order-mutation-equivalent`）；2026-12-12（動工前核准：Q1＝A、Q2＝A）；2026-12-11（修訂 1：敵對式檢查的意見）。Owner：net Module（GYO2 主會話開出的任務卡 local_2a57d7a5）。**狀態：動工前已核准（修訂 1 `e6c9b6bb5`），實作中；最終文字在合併前核准定稿**。作者 Opus 5.5／high（上段：net 的公開介面、複製協議的 wire、Kernel 的公開介面一處）。
+更新：2026-12-16（修訂 3：codec 與 Client 的基準由 [E-b 宣告](net-sync-diff-eb-declaration.zh-Hant.md) 取代，見修訂紀錄）；2026-12-13（4.3 末段的限界由 `v8-arch-gyo2-diff-write-detection` 修正：Kernel 的寫入序號（W-11），入口與送出前的驗證改比序號；本頁內文不改，見 `net.zh-Hant.md` DI-6、RC-NT15）；2026-12-12（修訂 2：第 7 節拿掉「基準先更新」的順序，使用者核定等價 `v8-arch-gyo2-1212-499-baseline-order-mutation-equivalent`）；2026-12-12（動工前核准：Q1＝A、Q2＝A）；2026-12-11（修訂 1：敵對式檢查的意見）。Owner：net Module（GYO2 主會話開出的任務卡 local_2a57d7a5）。**狀態：動工前已核准（修訂 1 `e6c9b6bb5`），實作中；最終文字在合併前核准定稿**。作者 Opus 5.5／high（上段：net 的公開介面、複製協議的 wire、Kernel 的公開介面一處）。
 
 - 開卡：使用者 2026-12-11「開 shell 和同步差分兩張卡」（HANDOFF `v8-arch-gyo2-1211-shell-sync-diff-cards-opened`）。
 - 已定的決定（本份不重開）：HANDOFF `v8-arch-gyo2-1211-sync-diff-q1b-q2a`——Q1＝B 照 bevy_replicon `Diffable`；Q2＝A 第一個使用者 `HitRecord` → `HitLog`；合計約 38 h、停止門檻 57 h。研究頁 `research/net-sync-diff-research.zh-Hant.md`（#493，`1f5dad7ca`，含修訂 1）。
@@ -13,6 +13,12 @@
 - 初版：送出前自查改了兩處（Q2＝B 時入口拿不到戳記、歷史在 `T` 拿掉又加回時索引不能倒退）。
 - 修訂 1（同日，送出前）：敵對式檢查（Opus／high 子代理，只給本宣告與 brief 的要求）。blocker 2、should 4、nit 4，全部採納：B1 入口回 false 會吞掉之前的直接寫 → 先比戳記再看結果（4.4）；B2 K3 只有一份基準，晚到的舊 tick 進不了 inbox（違反 MC-1）→ 可回滾的 wire 在 Client 留按索引的確認值歷史（4.7，照 lightyear `HistoryDiffReceiver`）；S1 DI-1 在亂序時寫錯 → 改寫；S2 刪除後晚到的值不是斷層 → 計 `MissingTarget`；S3 斷層會永久錯 → Client 送 `DiffReset` 請整份（4.7、4.6）；S4 結構裡的整份一律覆蓋、值裡的整份不建基準；nit：戳記行號改 `Executor.cpp:377`、X1 的事實更正並在 Q1 列出獨占 System、`c == index` 不送。估時 39 h → 44 h（停止門檻 57 h 不變）。主會話同日補充 brief 的三列〈後續小事〉寫在第 4.11a 節。
 - 修訂 2（2026-12-12，實作中）：第 7 節 Client 的突變拿掉「基準先更新」的順序。實作時查出，這個順序在可到達的狀態裡沒有影響：伺服器對沒確認的改變每個 tick 重送，所以同一個實體較新的值一定先到，基準已經前進。推論與程式位置在 dev_log `2026_12_12_gyo2_sync_diff` 的 S4 節。使用者核定等價：「做不出還留著測試幹什麼？」（HANDOFF `v8-arch-gyo2-1212-499-baseline-order-mutation-equivalent`）。
+- 修訂 3（2026-12-16，`v8-arch-gyo2-sync-diff` E-b）：codec 與 Client 的基準改照 [E-b 宣告](net-sync-diff-eb-declaration.zh-Hant.md)（使用者 2026-12-13 選 E-b、選 A，HANDOFF `v8-arch-gyo2-1213-499-eb-a`；動工前核准 `v8-arch-gyo2-1213-approve-499-eb`）。本頁內文不改，下面幾處以 E-b 宣告為準：
+  - 4.1、5：`ReplicateDiff<T>(name, options)` 不收 codec，`T` 與 `T::Diff` 用 Engine 從欄位生成的 codec（`FieldCodec`）；`Diffable` 要 `FieldEncodable`。D-5（作者給 codec）只在差分路徑上推翻（E-b 3.1）。
+  - 4.6：協議 hash 的 diff 型那一段改成 `c:name:gen=<T 的簽名>:v=<kNetVersion>:diff=<T::Diff 的簽名>;`（E-b 3.3）。
+  - 4.7：Client 的基準與 K3 的確認值歷史存 `T` 本身，不存 bytes（X4 (b) 收回；E-b 3.4）。
+  - 4.9 DI-1：比較的是「基準的 `T` 經生成的 codec 編出的 bytes」（E-b 第 8 節）。
+  - 6：T20 的拒絕改在 `ApplyDiff` 注入；T23 新增（E-b 6.2）。
 
 ---
 
