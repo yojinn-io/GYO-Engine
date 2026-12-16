@@ -52,7 +52,9 @@ Owner：Engine（asset、timeline）＋ Object_FPS_PVP（GYO2 主會話開的任
 - `CutsceneHandles` 只交 timeline 的 Handle；`TrackReadiness` 的判定不變（照舊 `allFinished && dependenciesFinished`），片段的音效是 timeline 的依賴。
 - `SoundCutscene` 以 `view->Get(A::AssetRef<AU::Clip>(A::AssetId(played.asset)))` 讀值，不再讀 `CutsceneAssets`。
 - 可見的差別：載入進度條的分母不再算片段音效（依賴不算 Handle）；「好了」的判定不變。
-- 產品突變目錄裡 find 落在改動段的：（驗證時補）。
+- 產品突變目錄（`games/object_fps_pvp/docs/mutations.json`）裡 find 落在改動段（前後 3 行）的：0 條；所有 find 仍各命中一次。
+- 驗證（本機，`ctest -j4`）：`object_fps_pvp.client.1`～`.4` 全過（94 s）；單獨跑 `client: departure cutscene:*` 12/12（含 `[pvp-depart-shot-loaded]`）。沒有改任何測試的判定，不寫五點檢證。停止條件 3 沒碰到。
+- 證據：`p1-client-ctest.log`、`p1-departure-cutscene.log`。
 
 ## 驗證
 
