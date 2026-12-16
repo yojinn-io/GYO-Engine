@@ -49,7 +49,9 @@ Owner：「任務卡」picking P5／P6（GYO2 主會話開的卡）。分支 `cl
   - 第二輪（審查修正後）：sprite 9/9（拿掉 `spk-perspective-camera`、加 `spk-length-ignored`）、world_picking 41/41（新 13 條＋既有 28 條）。
   - 合計 58 條全殺（`mutations-*-1.log`、`mutations-*-2.log`）。
 - 修正後相關 ctest **35/35**（`ctest-related-2.txt`：`world_picking`、`sprite_picking`、`physics_picking`、`picking`、`physics_3d.*`、`ui.*`、`render.*`、`orchestration.units`／`guard`／`guard_selftest`、`object_fps_pvp.client.1～4`）。`modules.csv` 改了之後重新 configure 過，`gyo_expect_links`（PK-10、PK-14）在 configure 時通過。
-- 沒跑：完整建置、`ctest -L cpu` 全部、L1、Linux 的完整突變重跑（合併前，主機排隊）。
+- L1 第一次（run 49793551178，`0bbc93a78`）：三個平台的建置與測試都通過，但 linux-x64 的 warning gate 擋下一個新警告：`PhysicsPickingTests.cpp:179` 的 `-Wmissing-field-initializers`（`HitData` 只給了 `camera`）。本機的 Apple clang 不開這個警告（P4 也踩過同一種）。改成全欄初始化（`23cb52542`），同既有測試的寫法。
+- L1 第二次（run 49808965167，`23cb52542`）：linux-x64、windows-x64、macos-arm64、CI gate **都通過**。
+- 沒跑：完整建置、`ctest -L cpu` 全部、Linux 的完整突變重跑（合併前，主機排隊）。
 
 ## 後續（轉主會話的〈後續小事〉）
 
