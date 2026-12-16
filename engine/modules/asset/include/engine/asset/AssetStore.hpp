@@ -134,6 +134,10 @@ struct AssetStoreCounts final {
     std::uint64_t dropsStale = 0;
     std::uint64_t dropsSkipped = 0;
     std::uint64_t removals = 0;
+    // Added values (AssetStore::Add): adds counts the calls; addRemovals the part of removals that were added values.
+    // A request of an added value's id counts as a request (a hit, a revival or a failure), never a new life.
+    std::uint64_t adds = 0;
+    std::uint64_t addRemovals = 0;
 };
 
 // The store's own read of one id, for tests and tools (5.5: the only place
@@ -227,6 +231,8 @@ private:
                                                          std::span<const std::string_view> formats);
 [[nodiscard]] std::shared_ptr<const HandleBody> Request(StoreState& state, const AssetId& id,
                                                         std::string_view typeName);
+[[nodiscard]] std::shared_ptr<const HandleBody> Add(StoreState& state, std::string_view typeName,
+                                                    std::shared_ptr<const void> value, std::type_index type);
 [[nodiscard]] std::shared_ptr<const void> Read(const StoreState& state, const HandleBody* body,
                                                std::type_index type);
 [[nodiscard]] AssetStoreCounts Counts(const StoreState& state);
@@ -342,6 +348,19 @@ public:
     template <class T>
     [[nodiscard]] Handle<T> Request(const AssetRef<T>& reference) {
         return Request<T>(reference.Id());
+    }
+    // A value the caller made (Bevy's Assets::add, crates/bevy_asset/src/assets.rs:401): Loaded at once, no file, no
+    // job, no loader. Its id is one the store gives, outside the ids a catalog may hold (IsValidAssetId), and only for
+    // this store in this process (Bevy's AssetId::Index): not a persistent key (AS-6 is about catalog ids). It is alive
+    // while a Handle holds it; once maintenance removes it, a request of its id is UnknownId (there is no file to
+    // read it again). A request of the id while it is alive holds the same value (a hit, or a revival after the last
+    // Handle went and before maintenance). Reload, ChangedSinceRead and the content watch never touch it. After
+    // Shutdown nothing is kept: the Handle reads nothing.
+    template <class T>
+        requires HasAssetTypeName<T>
+    [[nodiscard]] Handle<T> Add(T value) {
+        return Handle<T>(Detail::Add(*state_, AssetTypeName<T>::value, std::make_shared<const T>(std::move(value)),
+                                     std::type_index(typeid(T))));
     }
 
     // Maintenance (5.5, 5.6): takes the queue of drops until it is empty

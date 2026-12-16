@@ -5,6 +5,7 @@
 #include "engine/asset/AssetStore.hpp"
 #include "engine/asset/AssetTypeName.hpp"
 #include "engine/asset/Handle.hpp"
+#include <utility>
 
 // The request entry of a World (declaration docs/architecture/target/v2/asset-declaration.zh-Hant.md, 5.4, 5.5;
 // Design Invariants AS-1, AS-11): a Resource world_asset puts into every World it is built into. A System holds it
@@ -38,6 +39,13 @@ public:
         requires Asset::HasAssetTypeName<T>
     [[nodiscard]] Asset::Handle<T> Load(const Asset::AssetRef<T>& reference) const {
         return store_->template Request<T>(reference.Id());
+    }
+    // A value the author made (Bevy's ResMut<Assets<T>>::add in a System): Loaded at once under an id the store gives
+    // (Asset::AssetStore::Add), seen in the AssetView from the next apply point as a requested asset is.
+    template <class T>
+        requires Asset::HasAssetTypeName<T>
+    [[nodiscard]] Asset::Handle<T> Add(T value) const {
+        return store_->template Add<T>(std::move(value));
     }
 
 private:

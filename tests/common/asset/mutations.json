@@ -1186,6 +1186,63 @@
    "target": "gyo_asset_tests",
    "cases": "depend: a diamond reads its shared dependency once*",
    "expect": "\\[as\\-store\\-edge\\-holds\\]"
+  },
+  {
+   "id": "as-store-add-not-loaded",
+   "what": "an added value is put in Queued, not Loaded: a Handle reads nothing",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset-declaration 5.5"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        info->revision = 1;\n        info->state = AssetState::Loaded;",
+   "replace": "        info->revision = 1;\n        info->state = AssetState::Queued;",
+   "target": "gyo_asset_tests",
+   "cases": "store: an added value is Loaded at once*",
+   "expect": "an\\ added\\ value\\ was\\ not\\ Loaded\\ at\\ once"
+  },
+  {
+   "id": "as-store-add-id-catalog-form",
+   "what": "the ids given to added values are in the form a catalog id may hold, so one can be a catalog's",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset AS-6",
+    "asset AS-12"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "constexpr char kAddedIdMark = '+';",
+   "replace": "constexpr char kAddedIdMark = 'a';",
+   "target": "gyo_asset_tests",
+   "cases": "store: an added value is Loaded at once*",
+   "expect": "an\\ added\\ value's\\ id\\ is\\ one\\ a\\ catalog\\ may\\ hold"
+  },
+  {
+   "id": "as-store-add-id-kept",
+   "what": "a removed added value's id stays known: a request makes a new life that can never load",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset-declaration 5.5"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            addedById_.erase(entry.catalog.id);\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "store: a request of an added value's id*",
+   "expect": "the\\ id\\ of\\ a\\ removed\\ added\\ value\\ was\\ requested\\ into\\ a\\ new\\ life"
+  },
+  {
+   "id": "as-store-add-shutdown-kept",
+   "what": "shutdown leaves the added values' ids known",
+   "guards": [
+    "tools-port-declaration 7.8.5 Q-T4-2 A",
+    "asset-declaration 5.8"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "            addedById_.clear();\n",
+   "replace": "",
+   "target": "gyo_asset_tests",
+   "cases": "store: after shutdown an added value*",
+   "expect": "an\\ added\\ value's\\ id\\ was\\ requested\\ after\\ shutdown"
   }
  ]
 }

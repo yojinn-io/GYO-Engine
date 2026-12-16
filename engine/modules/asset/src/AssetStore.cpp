@@ -69,6 +69,15 @@ namespace {
 
 constexpr std::uint64_t kNoLife = 0;
 
+// The index of an added value's entry (AssetStore::Add): its slot in the added table with this bit set, so a Handle's
+// body and a drop name either table by one number.
+constexpr std::size_t kAddedBit = std::size_t{1} << (sizeof(std::size_t) * 8 - 1);
+// The first character of the ids the store gives added values: not one a catalog id may hold (IsValidAssetId), so an
+// added value's id is never a catalog's and a request tells the two apart before taking the lock.
+constexpr char kAddedIdMark = '+';
+
+[[nodiscard]] bool IsAddedId(const AssetId& id) noexcept { return !id.Empty() && id.Text().front() == kAddedIdMark; }
+
 // The store's reader-writer lock. It records the thread that holds it
 // exclusively, so taking it again on that thread (shared or exclusive) is a
 // GYO_ASSERT instead of a deadlock (5.8, E0). Shared holders are not recorded.
@@ -344,6 +353,7 @@ public:
     // ---- Requests (5.5) ----
 
     std::shared_ptr<const HandleBody> Request(const AssetId& id, const std::string_view typeName) {
+        if (IsAddedId(id)) return RequestAdded(id, typeName);
         const auto found = byId_.find(id);
         if (found == byId_.end()) {
             requestFailures_.fetch_add(1, std::memory_order_relaxed);
@@ -355,7 +365,7 @@ public:
         const Entry& entry = entries_[index];
         if (entry.catalog.type != typeName) {
             requestFailures_.fetch_add(1, std::memory_order_relaxed);
-            return FailedBody(index, AssetLoadFailure::Make(AssetLoadFailureCode::TypeMismatch,
+            return FailedBody(index, id, AssetLoadFailure::Make(AssetLoadFailureCode::TypeMismatch,
                                                             "the requested type is not the entry's type",
                                                             id.Text() + ": requested " + std::string(typeName) +
                                                                 ", the catalog has " + entry.catalog.type));
@@ -374,10 +384,75 @@ public:
         return body;
     }
 
+    // A request of an added value's id (5.5's branches on its entry; never a new life: an added value has no file
+    // to read again, so once removed its id is unknown).
+    std::shared_ptr<const HandleBody> RequestAdded(const AssetId& id, const std::string_view typeName) {
+        WriteGuard guard(lock_);
+        const auto found = addedById_.find(id);
+        if (found == addedById_.end()) {
+            requestFailures_.fetch_add(1, std::memory_order_relaxed);
+            return std::make_shared<const HandleBody>(
+                id, kNoEntry, kNoLife, nullptr,
+                AssetLoadFailure::Make(AssetLoadFailureCode::UnknownId, "no value was added under the id, or it went",
+                                       id.Text()));
+        }
+        const std::size_t index = found->second;
+        if (const Entry& entry = At(index); entry.catalog.type != typeName) {
+            requestFailures_.fetch_add(1, std::memory_order_relaxed);
+            return FailedBody(index, id, AssetLoadFailure::Make(AssetLoadFailureCode::TypeMismatch,
+                                                                "the requested type is not the added value's type",
+                                                                id.Text() + ": requested " + std::string(typeName) +
+                                                                    ", the value is " + entry.catalog.type));
+        }
+        const auto [core, branch] = RequestLocked(index);
+        CountRequest(branch);
+        return core;
+    }
+
     // A request-level failure: no core, so it holds nothing and pushes nothing.
-    std::shared_ptr<const HandleBody> FailedBody(const std::size_t index, AssetLoadFailure failure) {
-        return std::make_shared<const HandleBody>(entries_[index].catalog.id, index, kNoLife, nullptr,
-                                                  std::move(failure));
+    std::shared_ptr<const HandleBody> FailedBody(const std::size_t index, const AssetId& id, AssetLoadFailure failure) {
+        return std::make_shared<const HandleBody>(id, index, kNoLife, nullptr, std::move(failure));
+    }
+
+    // ---- Added values (Bevy's Assets::add, assets.rs:401) ----
+
+    // A value put in by the caller: Loaded at once (no job, no file), under an id the store gives (kAddedIdMark and a
+    // number, never given twice by this store); alive while a Handle holds it, removed by maintenance after the last
+    // one goes, as a requested asset is. After shutdown nothing is kept: the Handle reads nothing.
+    std::shared_ptr<const HandleBody> Add(const std::string_view typeName, std::shared_ptr<const void> value,
+                                          const std::type_index type) {
+        WriteGuard guard(lock_);
+        ++counts_.adds;
+        std::size_t slot = 0;
+        if (freeAdded_.empty()) {
+            slot = added_.size();
+            added_.emplace_back();
+        } else {
+            slot = freeAdded_.back();
+            freeAdded_.pop_back();
+        }
+        const std::size_t index = kAddedBit | slot;
+        Entry& entry = added_[slot];
+        entry.catalog = CatalogEntry{};
+        entry.catalog.id = AssetId(std::string(1, kAddedIdMark) + std::to_string(++addedIds_));
+        entry.catalog.type = std::string(typeName);
+        entry.slot = Slot{entry.catalog.type, std::string()};
+        auto body = std::make_shared<const HandleBody>(entry.catalog.id, index, entry.life, drops_, std::nullopt);
+        if (closed_) {
+            freeAdded_.push_back(slot);
+            return body; // the value goes when this returns, after the lock is released
+        }
+        auto info = std::make_unique<Info>();
+        info->life = entry.life;
+        info->revision = 1;
+        info->state = AssetState::Loaded;
+        info->value = std::move(value);
+        info->valueType = type;
+        info->core = body;
+        entry.info = std::move(info);
+        addedById_.emplace(entry.catalog.id, index);
+        ++version_;
+        return body;
     }
 
     // ---- Maintenance (5.5, 5.6) ----
@@ -599,7 +674,7 @@ public:
         // No core, or the core of another store (its index means nothing here).
         if (body == nullptr || !body->drops || body->drops != drops_) return nullptr;
         ReadGuard guard(lock_);
-        const Info* info = entries_[body->entry].info.get();
+        const Info* info = At(body->entry).info.get();
         if (info == nullptr || info->life != body->life || info->state != AssetState::Loaded) return nullptr;
         if (!info->valueType || *info->valueType != type) return nullptr;
         return info->value;
@@ -618,6 +693,9 @@ public:
             if (lastVersion && *lastVersion == version_) return std::nullopt;
             version = version_;
             for (const Entry& entry : entries_) {
+                if (entry.info) records.push_back(Record(entry));
+            }
+            for (const Entry& entry : added_) {
                 if (entry.info) records.push_back(Record(entry));
             }
         }
@@ -639,6 +717,14 @@ public:
     }
 
     AssetProbe Probe(const AssetId& id) const {
+        if (IsAddedId(id)) {
+            std::optional<std::size_t> index;
+            {
+                ReadGuard guard(lock_);
+                if (const auto found = addedById_.find(id); found != addedById_.end()) index = found->second;
+            }
+            return index ? ProbeEntry(*index) : AssetProbe{};
+        }
         const auto found = byId_.find(id);
         if (found == byId_.end()) return AssetProbe{};
         return ProbeEntry(found->second);
@@ -646,7 +732,7 @@ public:
 
     AssetProbe ProbeEntry(const std::size_t index) const {
         ReadGuard guard(lock_);
-        const Entry& entry = entries_[index];
+        const Entry& entry = At(index);
         AssetProbe probe;
         probe.life = entry.life;
         probe.attempts = entry.attempts;
@@ -675,6 +761,12 @@ public:
                 garbage.infos.push_back(std::move(entry.info));
                 ++entry.life;
             }
+            for (Entry& entry : added_) {
+                if (!entry.info) continue;
+                garbage.infos.push_back(std::move(entry.info));
+                ++entry.life;
+            }
+            addedById_.clear();
             ++version_;
         }
         {
@@ -740,7 +832,7 @@ private:
 
     // Bevy's get_or_create_path_handle (server/info.rs:274-310).
     std::pair<std::shared_ptr<const HandleBody>, Branch> RequestLocked(const std::size_t index) {
-        Entry& entry = entries_[index];
+        Entry& entry = At(index);
         if (!entry.info) {
             auto created = std::make_unique<Info>();
             created->life = entry.life;
@@ -803,7 +895,7 @@ private:
 
     void TakeDrop(const DropQueue::Drop& drop, Garbage& garbage) {
         ++counts_.dropsTaken;
-        Entry& entry = entries_[drop.entry];
+        Entry& entry = At(drop.entry);
         Info* info = entry.info.get();
         if (info == nullptr || info->life != drop.life) {
             ++counts_.dropsStale;
@@ -818,6 +910,20 @@ private:
         ++entry.life;
         ++counts_.removals;
         ++version_;
+        if ((drop.entry & kAddedBit) != 0) {
+            // Its id is not given again; the slot is, with the life it has now (an older drop of it is stale).
+            addedById_.erase(entry.catalog.id);
+            freeAdded_.push_back(drop.entry & ~kAddedBit);
+            ++counts_.addRemovals;
+        }
+    }
+
+    // The entry an index names: the catalog's, or an added value's (kAddedBit; under the lock).
+    [[nodiscard]] Entry& At(const std::size_t index) {
+        return (index & kAddedBit) != 0 ? added_[index & ~kAddedBit] : entries_[index];
+    }
+    [[nodiscard]] const Entry& At(const std::size_t index) const {
+        return (index & kAddedBit) != 0 ? added_[index & ~kAddedBit] : entries_[index];
     }
 
     Started Start(const Entry& entry) const {
@@ -1325,6 +1431,12 @@ private:
     std::map<std::string, std::type_index> typeNameOwners_;
     std::deque<Job> waiting_;
     std::size_t inFlight_ = 0;
+    // Added values (Add): their entries by slot (a deque: an entry stays where it is as more are added), the slots
+    // free to give again, the ids alive, and the last number given in an id.
+    std::deque<Entry> added_;
+    std::vector<std::size_t> freeAdded_;
+    std::unordered_map<AssetId, std::size_t> addedById_;
+    std::uint64_t addedIds_ = 0;
     bool closed_ = false;
     std::uint64_t version_ = 1;
     AssetStoreCounts counts_;
@@ -1362,6 +1474,11 @@ LoaderRegistrationResult PreregisterLoader(StoreState& state, const std::type_in
 
 std::shared_ptr<const HandleBody> Request(StoreState& state, const AssetId& id, const std::string_view typeName) {
     return state.Request(id, typeName);
+}
+
+std::shared_ptr<const HandleBody> Add(StoreState& state, const std::string_view typeName, std::shared_ptr<const void> value,
+                                      const std::type_index type) {
+    return state.Add(typeName, std::move(value), type);
 }
 
 std::shared_ptr<const void> Read(const StoreState& state, const HandleBody* body, const std::type_index type) {

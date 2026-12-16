@@ -1097,7 +1097,7 @@ T3 model_viewer
 - Gizmo 與版面一致（第 7.8.7 節）。
 - Q-T4-2＝A（asset、world_asset 的行為測試）：`Add` 給的 Handle 立刻讀得到值、不排工作不讀檔；同一個 id 的 `Request` 命中同一個核心；最後一個 Handle 放掉、`Pump` 之後移除，再 `Request` 是 `UnknownId`；配的 id 不和任何 catalog id 相同；`Reload`、`ChangedSinceRead` 不碰它；計數對得上；經 world_asset 放入的值出現在 `AssetView`。工具這邊：預覽文件裡的圖片出現在 ui_render 的 pass 裡。
 
-**突變**（D184）：`tools-ui-source-version`、`tools-ui-source-unknown-field-kept`、`tools-ui-path-absolute`、`tools-ui-path-backslash`、`tools-ui-broken-rewritten`、`tools-ui-missing-file-refused`、`tools-ui-import-writes-gyo-ui`（存成遊戲格式）、`tools-ui-undo-not-coalesced`、`tools-ui-gizmo-*`（照搬 master 的 gizmo 突變對象）、`tools-window-replace-skips-prompt`、`tools-window-save-answer-ignores-failure`；Q-T4-2＝A 加 `asset-add-queues-job`（放入的值仍排工作）、`asset-add-id-collides`（配的 id 落在 catalog 的字元範圍）、`asset-add-never-removed`（放掉後不移除）、`asset-add-reload-touches`（`Reload`／`ChangedSinceRead` 碰到放入的值）。
+**突變**（D184）：`tools-ui-source-version`、`tools-ui-source-unknown-field-kept`、`tools-ui-path-absolute`、`tools-ui-path-backslash`、`tools-ui-broken-rewritten`、`tools-ui-missing-file-refused`、`tools-ui-import-writes-gyo-ui`（存成遊戲格式）、`tools-ui-undo-not-coalesced`、`tools-ui-gizmo-*`（照搬 master 的 gizmo 突變對象）、`tools-window-replace-skips-prompt`、`tools-window-save-answer-ignores-failure`；Q-T4-2＝A 加（`tests/common/asset/mutations.json`，實作時的名字）`as-store-add-not-loaded`（放入的值不是當場 `Loaded`）、`as-store-add-id-catalog-form`（給的 id 落在 catalog 的寫法內）、`as-store-add-id-kept`（移除後 id 仍認得、請求開出永遠載不了的新生命）、`as-store-add-shutdown-kept`（關閉後 id 仍認得）。宣告時列的「`Reload`／`ChangedSinceRead` 碰到放入的值」不立突變：程式裡沒有跳過它的那一行（它們只查 catalog），沒有可改的地方；由行為測試守。
 
 **步驟與估時**：
 
