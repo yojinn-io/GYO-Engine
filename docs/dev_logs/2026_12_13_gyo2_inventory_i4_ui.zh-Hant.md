@@ -237,3 +237,6 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
   - 突變 `pvp-i4u-search-corpse-left-out`。第一次 wrong_failure：沒有欄時，失敗在等釘子出現的 `REQUIRE`，那裡沒帶標籤；補上標籤後 killed。
 - 本機 macOS x86_64，`test` preset：logic 135／135、world 334／334（1 skip）、client 238／238。
 - 相關突變 30／30 killed（第一次 29／30，上面的 wrong_failure 修正後單跑 killed）。選法：新加或 gyo2 改過的突變；`find` 落在合併改動行上的；殺它的案例被改動行碰到的。清單在主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-merge504-ids.txt`。
+- 突變的選法和主會話轉來的 12-17 新原則（只跑改動行上的、新加或改過的、殺它的案例被改過的三種，不再完整重跑）相同，所以不再排 Linux 主機。
+- L1（run 49875859387，head `47063f40c`）：linux-x64、windows-x64、macos-arm64 與 CI gate 都通過。
+- merge-tree：對 gyo2 `baf39ec2e` 沒有衝突；`6cc71af3b` 之後 gyo2 只多了文件，沒有再合併。
