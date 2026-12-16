@@ -430,6 +430,7 @@ Engine 機制
 | **picking 的 `IsDragPair` 和 Bevy 不同**：被拖的元素本身不會收到 `Dropped`，Bevy 的拖放會發給它。要不要對齊 Bevy，要讀 Bevy 的 picking 原始碼確認後再定 | #474 I4-ui 設計審查與純淨 Code Review（2026-12-16 卡片轉交） | 下一次動 picking Module 的拖放（P5、P6 開卡時帶進 brief） |
 | **`CanvasPoint` 由遊戲自己重算座標**：畫布座標應該由 `world_ui` 提供，遊戲不該自己算 | #474 I4-ui 純淨 Code Review（2026-12-16 卡片轉交） | 下一次動 `world_ui` 座標或 picking UI backend 的批 |
 | **按 Esc 的那一幀，picking 會自己取消拖曳**：原因還沒查清。I4-ui 已經在遊戲層處理拖曳中按 Esc 的情況 | #474 I4-ui 設計審查 nit 1（2026-12-16 卡片轉交） | 下一次動 picking Module 的拖放或輸入對應的批；先重現，再查原因 |
+| **背包 tooltip 的小色塊與字色**：I4-ui 沒有畫色塊，名字和說明合成一個 text；`present::TooltipContent::swatch` 已經算出來，但還沒接上畫面（I4-ui 宣告第 4.5 節） | #474 I4-ui（使用者決定 A，HANDOFF `v8-arch-gyo2-1213-ui-runtime-color-a`；合併前核准頁第 5 節） | 「gyo.ui 執行期顏色」卡（#518）合併後 |
 
 ## 渲染管線線（全部要做，待開卡）
 

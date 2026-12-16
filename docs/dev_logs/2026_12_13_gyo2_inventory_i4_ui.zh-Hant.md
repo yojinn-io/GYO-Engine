@@ -96,6 +96,77 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
     - (5) 證據：Q2 定案 A（HANDOFF `v8-arch-gyo2-1210-474-i4-ui-q2-a-stash-drag`）、宣告第 4.7 節。
 15. **突變 `pvp-stash-pick-ignored` 退役**：它守 ▲▼ 選列，▲▼ 拿掉後性質不存在。
 
+## 第 7 步 審查與修正
+
+兩個審查都只讀程式、不建置：
+
+- 設計審查：Opus／high，general-purpose，給宣告、dev_log 與 diff。
+- 純淨 Code Review：Opus／high，`pure-code-reviewer`，只給 git 範圍 `42be5a1eb..HEAD`。主會話指定這一批用 Opus：遊戲層 UI 不用 Fable，和實作同一個模型。
+
+### 照改的
+
+- **設計審查 B1（blocker）：拖出去再放回原來的元素上，物品會被丟到地上。**
+  - picking 不會對被拖的元素本身發 `Dropped`（`engine/modules/picking/src/StepPicking.cpp:57` 的 `IsDragPair`）。遊戲把「沒收到 `Dropped`」當成「不在任何清單上」。
+  - 改成讀 `PointerReleased`：它發給放開那一刻游標下的元素，被拖的元素也包括在內。
+  - 新測試 `[pvp-i4u-on-page]`。
+- **設計審查 S1：在畫面裡、但不在清單上的地方放開（標題、欄與欄之間），也會被丟掉。**
+  - 改成：放開在背包頁的任何元素上（`UiNode::root == kOverlay`）都什麼都不做，只有放到頁外才丟。
+  - 宣告第 4.3 節寫「三欄以外」，偏離第 9 條寫的是「所有清單外」，現在改成「頁外」。
+- **設計審查 S2：列號是拿這一幀的新樹去解，但畫面上排的是上一幀的列。**
+  - 改成：每次寫 binding 時把各清單的列存進 `InventoryGesture::rows`，放開時用這份來解。
+  - 這個情形要在同一幀換樹，headless 測試很難做出來，沒有測試。
+- **設計審查 nit 1：拖曳中按 Esc，連頁面一起關掉。**
+  - 原因：按 Esc 的那一幀，picking 會先送出 `DragEnded{cancelled}`。頁面讀 Esc 時拖曳已經不在，就照「沒在拖」把頁關了（debug 輸出確認過；engine 這邊為什麼取消，還沒查）。
+  - 改成：關頁的判斷拆成 `CloseInventory`／`CloseStash` 兩個 System，排在 picking 事件之前，用這一幀開始時的狀態判斷。
+  - 新測試 `[pvp-i4u-drag-esc]`。
+- **設計審查 nit 2／純淨審查 N7：tooltip 顯示的是游標停下那一刻的件。** 改成每幀從 `rows` 取格裡現在的件。
+- **設計審查 nit 3／純淨審查 S1：倉庫頁的文字。**
+  - 結果文字裡的格名改用 `slot.*` 的標籤（例如「→ ポケット 3」）。
+  - 格的拒絕（`NoSuchSlot`、`WrongKind`、`Cycle`、`TooDeep`、`SlotTaken`）改用 `refusal.item.*` 的行，和背包頁一樣。
+  - 存檔自己的拒絕（`NoEntry`、`UnknownItem` 等）照舊寫死，列為後續。
+- **純淨審查 S2：`StashSave` 和 `GameOrigin` 是同一組值。**
+  - 把 `GameOrigin` 從 `ClientWorld.cpp` 搬到 `client/GameOrigin.hpp`，倉庫頁直接讀它；`StashSave`／`StashPlace` 拿掉。
+- **純淨審查 S3：「角色本身」靠 id 超出範圍來表示。**
+  - 改成明確判斷 `id == CarriedPlacer::kRoot`；其他超出範圍的 id 什麼都不做。
+- **純淨審查 S5：放進自己裡面被壓成 `NoSuchSlot`。** `StashRefusalCode` 加 `Cycle`。
+- **純淨審查 S6：`RefusalLine` 用算術對應。** 改成 switch。
+- **設計審查 S3：翻找欄缺端到端測試。** 新增兩個案例：
+  - Match：右欄只出現翻出的件（`[pvp-i4u-search-revealed]`）；自己的件拖到右欄的格，Match 把它放進正在搜的背包（`[pvp-i4u-search-move]`）；搜停了，右欄收起（`[pvp-i4u-search-column]`）。
+  - Solo：右欄照 `Revealed` 過濾（`[pvp-i4u-solo-revealed]`）。
+- **設計審查 S5 的後半：單機開背包不暫停，沒有測試守。** Solo 案例最後補 `[pvp-i4u-solo-not-paused]`。
+- **純淨審查 S7：可見性靠「World 裡有沒有 `Revealed`」決定，Client 會不會在本地寫入它？**
+  - 查過：連線時 `SearchItems` 只在 server 跑（`world/Search.cpp:171` 的 `FixedSystem(..., networked)` 加 `N::OnServer()`，`world/GameSystems.cpp:20`）。Client 的 Sim World 不會寫 `Revealed`，所以不改。
+
+### 交主會話（屬於 Engine，已登記進批次表〈後續小事〉，gyo2 `337f0a491`）
+
+- picking 的 `IsDragPair` 對被拖的元素本身不發 drop 事件，和 Bevy 不同（`bevy_picking/src/events.rs:951-961`、`:1127-1139`）。
+- `CanvasPoint` 在遊戲裡重算視窗座標到 canvas 座標，應由 `world_ui` 提供（設計審查 S4、純淨審查 S8 的一部分）。
+- 按 Esc 的那一幀 picking 會自己取消拖曳，原因未查。
+
+### 列為後續（寫進合併前核准頁的待開卡清單）
+
+- 純淨審查：
+  - S4：第三欄的名字（`searched`、`inv_search`）在倉庫頁被拿來放倉庫。
+  - S8：tooltip 計時、列的反查等通用的 UI 機制寫在遊戲層。
+  - N1、N2：每幀或每份 snapshot 重算的成本。
+  - N4：`swatch` 還沒用到，等色塊的卡。
+  - N5：`Takeable` 用 variant，應改成 Result。
+  - N6：`slotOf` 有兩段重複的迴圈。
+  - N8：`slot.` 前綴的攔截會遮住以 `slot.` 開頭的其他行。
+  - N9：存檔被外部改過時，路徑可能指到別的件。
+  - N10：binding 名字散在兩處。
+- 設計審查：
+  - nit 5：`pauseAsked` 的 `before && !Captured()` 還該不該存在（同偏離第 4 條）。
+  - nit 6：送出請求到標成「等結果」之間有 1～2 幀空檔。
+- 倉庫頁存檔自己的拒絕文字（`NoEntry` 等）仍寫死。
+
+### 改判定
+
+- 倉庫頁的文字：測試期待值改成格的標籤與 `refusal.item.*`，判定照上面的修正跟著改。
+  - 原本守的性質「結果文字說明搬去哪、為什麼不動」不變。
+- `StashTests`「放進自己」的拒絕碼從 `NoSuchSlot` 改成 `Cycle`。這是本批新加、還沒合併的案例。
+- `[pvp-i4u-drop]`：「放到清單外」改成「放到頁外」，放到標題改成什麼都不做（`[pvp-i4u-on-page]`）。依據是宣告第 4.3 節「三欄以外」。
+
 ## 驗證（第一段）
 
 - 本機 macOS x86_64，`test` preset：logic 133／133、world 325／325（1 skip）、client 224／224。
@@ -104,7 +175,7 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
   - `pvp-character-not-shown` 的 cases 是 `client:*`，被「案例改過」順帶選到；殺它的判定不在改過的案例，不在範圍，拿掉（整套 > 300 s 逾時）。
   - `pvp-i4u-stash-slot` 第一次 wrong_failure：`CheckRefused` 把 `const char*` 的說明直接串進 doctest 的 `_MESSAGE`，印成「1」；helper 先轉 `std::string`。既有突變只比對 tag，不受影響。
   - 新增 `pvp-i4u-stash-slot-drops-contents`（放到指定格時容器內的件留下），測試補「背包放進 backpack 格、內容跟著」。
-- 協議 hash 的改前改後值：待核心 PvP 改前改後一起量（第 7 步）。
+- 協議 hash 的改前改後值：見「驗證（審查修正後）」。
 
 ## 驗證（第二段）
 
@@ -114,4 +185,14 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
   - find 跟著程式改的 6 條：`pvp-stash-put-keeps-carried`、`pvp-stash-list-stale`、`pvp-stash-takes-carried-edits`、`fc-stash-row-is-id`（後三條從 `ClientWorld.cpp` 搬到 `InventoryScreen.cpp`）、`pvp-i4u-no-return`、`pvp-i4u-death-stays`（數量框開著時 Esc 只關框，條件多了一個分支）。
   - `-stash-move-into-itself` 要一個「放進自己後，旁邊剛好有能收它的容器」的情形才殺得到，`StashTests` 補了「背包裡兩個小袋，把第一個放進自己」。
 - 第一段的 L1（dispatch run 49121769465）：linux-x64、windows-x64、macos-arm64 都通過。
-- 還沒做：核心 PvP 改前改後（含協議 hash）、設計審查、純淨 Code Review、第二段的 L1、合併前背景完整突變。
+- 第二段的 L1、改前改後與審查見後面各節。
+
+## 驗證（審查修正後，`71161cbc9`）
+
+- 本機 macOS x86_64，`test` preset：logic 134／134、world 325／325（1 skip）、client 233／233。之後補的 Solo 案例單獨跑也通過。
+- 相關突變 61／61 killed：第二段的 54 條，加上新加的 7 條（`pvp-i4u-released-on-self`、`-on-page-drops`、`-drag-esc-closes`、`-stash-cycle-said`、`-solo-shows-unrevealed`、`-search-holder`、`-solo-inventory-pauses`）。另有 3 條的 find 跟著程式改：`pvp-stash-takes-carried-edits`、`pvp-i4u-stash-path-top`、`pvp-i4u-stash-takeout-anywhere`。
+- 核心 PvP 改前改後（base `42be5a1eb`、head `71161cbc9`）：
+  - 協議 hash：`9b164f167dd51f9c` → `047ba0d6ec420899`。登記少了 match 和 client 各一行 `c Revealed v1`（Q4）。
+  - 不同的 digest 只有 Client World 的：`net` 行的 c1／c2 共 453 行，`rest net cN` 共 906 行。Client 不再有 `Revealed`，digest 就跟著變。
+  - Match 的 digest、`res`、`coverage`、`own`、`land`、`fall`、`lone`、`local`、`input` 都逐行相同。
+  - 證據：主 checkout 的 `build/evidence/v8-arch-gyo2-inventory-i4-ui/ab/core_ab.md`。

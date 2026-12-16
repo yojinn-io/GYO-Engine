@@ -1,0 +1,101 @@
+# 合併前核准：背包畫面（`v8-arch-gyo2-inventory-i4-ui`）
+
+日期：2026-12-16。
+
+- 分支：`claude/gyo2-inventory-i4-ui-c8c61e`（draft PR #474，base `gyo2`，已 merge 跟上 gyo2）。
+- 事前宣告：[inventory-i4-ui-declaration.zh-Hant.md](inventory-i4-ui-declaration.zh-Hant.md)（修訂 12 核准，Q1～Q4 定案）。
+- 經過與證據：[dev_log](../../../dev_logs/2026_12_13_gyo2_inventory_i4_ui.zh-Hant.md)。
+
+**請你核准的**（兩段式的第二段）：
+
+- 第 3 節：和宣告不同的地方。
+- 第 4 節：改判定，其中 `[pvp-pause-tab]` 不在宣告第 6 節的範圍內。
+- 第 5 節：沒做、交出去的事，以及待開卡清單。
+
+核准後你說「合併」才合併。
+
+## 1. 判定的結果
+
+| 項目 | 結果 | 證據 |
+|---|---|---|
+| 本機測試（macOS x86_64，`test` preset） | 審查修正後（`71161cbc9`）：logic 134／134、world 325／325（1 skip）、client 233／233；之後補的 Solo 案例單獨跑也通過 | dev_log「驗證（審查修正後）」 |
+| 核心 PvP 改前改後（宣告第 6 節） | Match 的 digest 和 `res`、`coverage`、`own`、`land`、`fall`、`lone`、`local`、`input` 都逐行相同。不同的只有 Client World 的 digest（Q4：Client 不再有 `Revealed`）。協議 hash `9b164f167dd51f9c` → `047ba0d6ec420899`，登記少了 `c Revealed v1` | 主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/ab/core_ab.md` |
+| 相關突變（D184，本機） | 第一段 34／34 → 第二段 54／54 → 審查修正後 61／61 killed | dev_log 各段「驗證」 |
+| 完整突變重跑 | （待跑，見第 6 節） | — |
+| L1 三平台 | 第一段（run 49121769465）三平台通過；審查修正後：（待補） | GitHub Actions |
+| 設計審查（Opus／high） | 1 個 blocker（拖曳後放回原來的元素，物品會被丟掉），已修；S1～S3、S5 的後半與 nit 1～3 也修了 | dev_log「第 7 步 審查與修正」 |
+| 純淨 Code Review（Opus 5.5／high，`pure-code-reviewer`，只給 git 範圍） | 沒有 blocker。照改 S1、S2、S3、S5、S6、N3、N7；S7 查過不成立；其餘列為後續。遊戲層 UI，照主會話指定用 Opus，和實作同模型 | 同上 |
+
+## 2. 做了什麼（摘要）
+
+- Tab 開關背包，三欄：自己、身上的容器、正在翻的或倉庫。
+- 拖放：
+  - 放到格＝`Move`；Shift 拖＝數量框，確定後送 `Split`；放到頁外＝`Drop`。
+  - 不預測：等權威的結果，等的期間件留在原格並標成等待。
+- tooltip：照真實時間計時、會翻邊；設定放在 `ui/inventory.json`。
+- 翻找欄：跟著 `Searching.holder` 開關。Match 只畫收到的件；Solo 用 `Revealed` 過濾。
+- 倉庫頁換成同一個畫面、同一套拖放（Q2＝A）。
+- Q4：不再複製 `Revealed`。
+
+## 3. 和宣告不同的地方
+
+| # | 宣告 | 實際 | 理由 |
+|---|---|---|---|
+| 1 | 測試全部放新檔 | headless 的頁面測試放 `ClientTests.cpp` | harness 在那裡 |
+| 2 | 4.6「不讀 `Revealed`」 | Solo 用 `Revealed` 過濾 | Solo World 是權威，整棵樹都在 |
+| 3 | 4.3「三欄以外」丟 | 放到**頁外**才丟；在頁上（標題、欄與欄之間、放回原處）什麼都不做 | 設計審查 S1。第二段曾寫成「所有清單外」，審查指出放在標題上也會丟 |
+| 4 | — | 放開的位置讀 `PointerReleased`，不讀 `Dropped` | 設計審查 B1：picking 不對被拖的元素本身發 `Dropped`。這一點和 Bevy 不同，已交主會話 |
+| 5 | — | 拖曳中按 Esc 只結束拖曳；關頁的判斷排在 picking 事件之前 | 設計審查 nit 1；按 Esc 的那一幀 picking 會自己取消拖曳 |
+| 6 | — | `pvp_game.json` 升到 v5 | `pickable` 要 v5 |
+| 7 | — | 數量框的 slider 用 0～1 再換算 | gyo.ui 的 slider 範圍寫死在文件裡 |
+| 8 | 4.5 tooltip 名字與說明分開 | 合成一個 text | 字色與色塊等「gyo.ui 執行期顏色」卡（#518） |
+| 9 | 4.5 色塊 | 沒畫 | 使用者決定 A（HANDOFF `v8-arch-gyo2-1213-ui-runtime-color-a`） |
+| 10 | 4.7 倉庫頁 | 關頁只有 Esc；倉庫 → 身上只有「放到指定格」；沒有數量框；格的拒絕用 `refusal.item.*`，存檔自己的拒絕照舊寫死 | dev_log 偏離第 13 條與「第 7 步」 |
+| 11 | — | `GameOrigin` 搬到 `client/GameOrigin.hpp` | 倉庫頁直接讀，不再複製一份（純淨審查 S2） |
+| 12 | — | `CanvasPoint` 在遊戲裡換算座標 | world_ui 還沒提供；已交主會話（設計審查 S4） |
+
+## 4. 改判定（五點的檢證在 dev_log）
+
+- **`[pvp-pause-tab]`（宣告第 6 節沒列，請確認）**
+  - 改了什麼：暫停案例的最後一段，從「Tab 交出指標 → 暫停」改成「Tab 開背包、再按 Tab 關」。
+  - 為什麼：Q3／宣告第 4.1 節「Tab 不再放開游標」的直接後果。
+  - 「交出指標就暫停」這個性質，由失焦（`[pvp-pause-focus]`）與 Esc 的案例繼續守。
+- 倉庫頁的測試：從按鈕改成拖放（宣告第 6 節有列）。
+- `[pvp-i4u-drop]`：放到標題改成「不動」，「丟」改成放到頁外（第 3 節第 3 列）。
+- 倉庫頁的結果文字改用格的標籤與 `refusal.item.*`；`StashTests` 的「放進自己」從 `NoSuchSlot` 改成 `Cycle`。
+- 退役的突變：
+  - `pvp-pause-tab-ignored`
+  - `i4q-revealed-item-first`
+  - `pvp-stash-pick-ignored`
+
+## 5. 沒做、交出去的事
+
+### 交主會話（已登記進批次表〈後續小事〉，gyo2 `337f0a491`）
+
+- picking 的 `IsDragPair` 不對被拖的元素本身發 drop 事件，和 Bevy 不同。
+- `CanvasPoint` 應由 world_ui 提供。
+- 按 Esc 的那一幀，picking 會自己取消拖曳。
+
+### 觸發後由本線處理
+
+- 色塊：等「gyo.ui 執行期顏色」卡（#518）合併後接上。登記進〈後續小事〉，觸發條件是那張卡合併。
+- #512 合併後：`CarriedPlacer::PlaceIn` 的 `CheckPlace` 呼叫跟著改，並加 `refusal.item.taken_this_step`（主會話會通知）。
+
+### 待開卡清單（審查列為後續的）
+
+| # | 內容 | 出處 |
+|---|---|---|
+| 1 | 第三欄的名字（`searched`、`inv_search`）在倉庫頁被拿來放倉庫：改成中性的名字；只有背包頁用的 search binding 拆出去 | 純淨審查 S4 |
+| 2 | 通用的 UI 機制寫在遊戲層：tooltip 計時、picking 目標 → 清單列的反查 | 純淨審查 S8 |
+| 3 | 成本：`PlaceOf`／`RowsOf` 每幀重算各欄的列；每份 snapshot 都建背包樹，頁沒開也一樣 | 純淨審查 N1、N2 |
+| 4 | 小整理：<br>• `Takeable` 用 variant，改成 `Result`<br>• `slotOf` 的兩段迴圈合併<br>• binding 名字集中成常數<br>• `slot.` 前綴的攔截會遮住以 `slot.` 開頭的其他行 | 純淨審查 N5、N6、N10、N8 |
+| 5 | 倉庫頁：存檔被外部改過時，路徑可能指到別的件 → 核對件是否相同；存檔自己的拒絕文字（`NoEntry` 等）改走 UiLines | 純淨審查 N9、設計審查 nit 4 |
+| 6 | `pauseAsked` 的 `before && !Captured()` 還該不該存在（Tab 不再交出指標後，沒有測試殺得了它） | 設計審查 nit 5、dev_log 偏離第 4 條 |
+| 7 | 送出請求到標成「等結果」之間有 1～2 幀空檔，可以重複拖同一件（最後由權威判） | 設計審查 nit 6 |
+
+`swatch` 還沒用到（純淨審查 N4），等色塊的卡一起處理，不另開卡。
+
+## 6. 合併前還要做的
+
+- L1 三平台（審查修正後）。
+- 完整突變重跑：要用 Linux 主機，時段請主會話排。
