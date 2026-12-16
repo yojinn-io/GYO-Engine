@@ -30,9 +30,19 @@ target_compile_features(gyo_ui_editor PRIVATE cxx_std_20)
 # The UTF-8 command line and console come from the OS layer.
 target_link_libraries(gyo_ui_editor PRIVATE gyo_ui_editor_core GYO::OS)
 if(GYO_TOOL_VARIANT STREQUAL "gui")
-    # The window comes here (the gui library on world_imgui in imgui_tool_window's Product, the preview drawn by
-    # world_ui and ui_render into a render target), as model_viewer's and item_editor's do. Until it is written the gui
-    # variant is the command line alone, and neither variant is packageable (project.json).
+    # The window: world_imgui in imgui_tool_window's Product; the preview drawn by world_ui and ui_render into a render
+    # target (its pictures read by the image Module's PNG loader, its fonts by the text Module).
+    add_library(gyo_ui_editor_gui STATIC src/gui/EditorWindow.cpp)
+    target_include_directories(gyo_ui_editor_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(gyo_ui_editor_gui PUBLIC gyo_ui_editor_core GYO::Orchestration
+        PRIVATE GYO::ImguiToolWindow GYO::Imgui GYO::Kernel GYO::Camera GYO::Render GYO::Transform GYO::Json GYO::Window
+                GYO::Asset GYO::WorldAsset GYO::Image GYO::Text GYO::Picking GYO::Time)
+    list(APPEND _gyo_ui_editor_targets gyo_ui_editor_gui)
+    target_sources(gyo_ui_editor PRIVATE src/gui/RunEditor.cpp)
+    target_compile_definitions(gyo_ui_editor PRIVATE GYO_UI_EDITOR_GUI=1)
+    target_link_libraries(gyo_ui_editor PRIVATE gyo_ui_editor_gui GYO::Json)
+    include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
+    gyo_tool_product_units(gyo_ui_editor MODULES world_picking world_ui ui_render PLUGINS sdl_window sdl_gpu)
 endif()
 gyo_tool_install_target(TARGET gyo_ui_editor ROLE main)
 

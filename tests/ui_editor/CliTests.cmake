@@ -30,7 +30,11 @@ file(GLOB before RELATIVE "${WORK}" "${WORK}/*")
 file(SHA256 "${WORK}/pvp_menu.json" game_before)
 
 check(0 help --help)
-check(2 no_command)
+if(GUI)
+    # The gui variant opens its window without a command; that is not run here (no display).
+else()
+    check(2 no_command)
+endif()
 check(2 unknown_command open)
 check(2 info_without_file info)
 check(2 info_two_files info "${WORK}/pvp_menu.json" "${WORK}/pvp_menu.json")

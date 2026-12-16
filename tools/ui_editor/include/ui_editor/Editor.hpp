@@ -9,6 +9,7 @@
 #include "engine/ui/UiDocument.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -113,6 +114,9 @@ public:
     [[nodiscard]] bool CanUndo() const noexcept { return history_.CanUndo(); }
     [[nodiscard]] bool CanRedo() const noexcept { return history_.CanRedo(); }
     [[nodiscard]] const DocumentHistory& History() const noexcept { return history_; }
+    // Grows whenever the document or its broken references may have changed, a document replaced included (Open,
+    // New): what the window's preview compares to know whether to build its copy again.
+    [[nodiscard]] std::uint64_t Revision() const noexcept { return replaced_ + history_.Revision(); }
 
     // ---- what the window shows
     [[nodiscard]] const UiDocument& Document() const noexcept { return history_.Document(); }
@@ -150,6 +154,8 @@ private:
     std::string importedFrom_;
     GYO::Engine::IO::Helpers::FileStamp stamp_; // what the document's file was when opened or last saved
     std::optional<Clipboard> clipboard_;
+    // The revisions of the documents replaced, so that Revision() keeps growing across a replacement.
+    std::uint64_t replaced_ = 0;
 };
 
 } // namespace ui_editor

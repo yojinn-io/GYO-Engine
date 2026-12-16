@@ -24,6 +24,9 @@ using Elements = std::vector<UiElement>;
 // The list that holds the element of id: elements, or the children of an element below them; null when none does.
 [[nodiscard]] Elements* SiblingsOf(Elements& elements, std::string_view id) noexcept;
 
+// The element whose child the element of id is, through children; null when it is one of elements, or is not there.
+[[nodiscard]] const UiElement* ParentOf(const Elements& elements, std::string_view id) noexcept;
+
 // Whether element, or an element below it (its template and children), has id.
 [[nodiscard]] bool Contains(const UiElement& element, std::string_view id) noexcept;
 

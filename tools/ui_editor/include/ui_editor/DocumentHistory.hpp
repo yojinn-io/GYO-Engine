@@ -3,6 +3,7 @@
 #include "ui_editor/UiSource.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <vector>
 
@@ -57,6 +58,9 @@ public:
     bool Redo();
     // The states kept, the current one included.
     [[nodiscard]] std::size_t Steps() const noexcept { return states_.size(); }
+    // Grows whenever the current state may have changed (a commit, a transaction begun, ended or cancelled, an undo or
+    // a redo): what a view of the document compares to know whether to read it again.
+    [[nodiscard]] std::uint64_t Revision() const noexcept { return revision_; }
 
     // The current state is what the file now holds (outside a transaction).
     void MarkSaved() noexcept { saved_ = current_; }
@@ -71,6 +75,7 @@ private:
     // The state the file holds; none once that state is no longer in the history.
     std::optional<std::size_t> saved_;
     std::optional<DocumentState> transaction_;
+    std::uint64_t revision_ = 0;
 };
 
 } // namespace ui_editor

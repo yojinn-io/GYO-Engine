@@ -8,8 +8,8 @@ document's folder. Like a DCC tool, it knows no content root, catalog or id:
 it reads and writes its own document, and AssetBuilder turns the document into
 the game's `gyo.ui`. It also opens a game's `gyo.ui`, as an import.
 
-This build has the editor's core and the command line (`info`, `validate`,
-`roundtrip`); the window is not built yet.
+One executable has the window and the command line (`info`, `validate`,
+`roundtrip`).
 
 ## Build
 
@@ -18,8 +18,44 @@ cmake --preset dev -B build/target/_build/ui -DGYO_GAMES= -DGYO_TOOLS=ui_editor 
 cmake --build build/target/_build/ui --target gyo_ui_editor
 ```
 
-`release=false` in `config/tools.csv`: the editor is not in the toolchain
-package.
+The default variant is `gui` (window and command line), released in the
+toolchain package (`release=true` in `config/tools.csv`).
+`-DGYO_TOOLS=ui_editor:cli` builds the command line alone, without a window,
+SDL or Dear ImGui.
+
+## Window
+
+```sh
+gyo_ui_editor                         # a new document
+gyo_ui_editor menu.ui_source.json     # a document
+gyo_ui_editor pvp_menu.json           # a game's gyo.ui, imported
+```
+
+- **File**: New, Open, Save, Save as, Quit. Files are chosen in the system's
+  dialog. New and Open with unsaved changes ask first: Save (through Save as
+  when the document has no file; the replacement waits until it is saved),
+  Don't Save, Cancel. Closing the window asks the same.
+- **Hierarchy** (left): the canvases (add, remove) and the shown canvas's
+  elements. Add an element of a kind (into the selected one), remove,
+  duplicate, copy, paste, move up and down, drag onto another element or the
+  canvas to move it in. Below: broken references, files not found, and files
+  the preview could not read.
+- **Canvas** (centre): the preview, the document as the game's UI draws it
+  (world_ui and ui_render, into a render target the panel shows), with the
+  fonts and images read from their files; a file that cannot be read is left
+  out of the preview and listed. Click an element to select it; drag the
+  gizmo's handles (anchors, pivot, body, edges, corners; Alt from the centre,
+  Shift keeps the aspect); Snap rounds to the grid; the arrow keys move the
+  selected element (Shift: ten pixels). **Interactive**: the preview takes the
+  mouse and the keys as the game would (buttons, sliders, lists, text fields);
+  a slider's or a text field's value is kept in its binding until the
+  document changes, and the last action is shown in the status line.
+- **Inspector** (right): the element's rect (a drag is one step), an image's
+  file (Choose...), and the element's, the canvas's and the declarations'
+  `gyo.ui` text, applied through the operations below; the fonts' files.
+- Edit: Undo, Redo (Ctrl+Z, Ctrl+Shift+Z), Copy, Paste, Duplicate, Remove
+  (Ctrl+C, Ctrl+V, Ctrl+D, Delete); Ctrl+S saves, Ctrl+O opens. The keys wait
+  while a text field is typed into.
 
 ## The document
 

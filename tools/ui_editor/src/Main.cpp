@@ -1,6 +1,11 @@
+#if GYO_UI_EDITOR_GUI
+#include "ui_editor/Gui.hpp"
+#endif
 #include "ui_editor/Editor.hpp"
 #include "ui_editor/Operations.hpp"
+#include "ui_editor/UiSource.hpp"
 
+#include "engine/json/Document.hpp"
 #include "engine/os/Console.hpp"
 #include "engine/shell/CommandLine.hpp"
 
@@ -16,11 +21,18 @@ namespace Base = GYO::Engine::Base;
 
 constexpr std::string_view kHelp =
     "Usage:\n"
+#if GYO_UI_EDITOR_GUI
+    "  gyo_ui_editor [<document.ui_source.json> | <game.gyo.ui>]\n"
+#endif
     "  gyo_ui_editor info <document.ui_source.json | game.gyo.ui>\n"
     "  gyo_ui_editor validate <document.ui_source.json | game.gyo.ui>\n"
     "  gyo_ui_editor roundtrip <document.ui_source.json>\n"
     "  gyo_ui_editor --help\n"
     "\n"
+#if GYO_UI_EDITOR_GUI
+    "Without a command the editor opens its window, with the document or game's gyo.ui\n"
+    "given. The commands below need no window.\n"
+#endif
     "A document (gyo.ui_source) holds a game's screens: a gyo.ui document whose fonts\n"
     "and images are named by paths relative to the document's folder. Whether they\n"
     "are content the game can load is AssetBuilder's to check. A game's gyo.ui is\n"
@@ -73,6 +85,37 @@ int Command(const std::string_view operation, const std::span<const std::string>
     return 0;
 }
 
+#if GYO_UI_EDITOR_GUI
+// The window's words, read as an operation's (the commands' parser): a document or a game's gyo.ui, or nothing.
+// Usage (2) when they do not fit.
+int Window(const std::span<const std::string> words) {
+    namespace Shell = GYO::Engine::Shell;
+    namespace Json = GYO::Engine::Json;
+    Shell::Parameter file = Shell::Positional(std::string(key::kFile), "The document or the game's gyo.ui to open");
+    file.required = false;
+    const Shell::OperationInfo info{
+        .name = "window",
+        .description = "The editor's window.",
+        .parameters = {std::move(file)}};
+    auto text = Shell::ArgumentsFromCommandLine(info, words);
+    if (!text) return Usage(Base::Describe(text.error()));
+    const auto document = Json::Parse(*text);
+    if (!document) return Usage(Base::Describe(document.error()));
+    const auto member = [&](const std::string_view name) -> std::string {
+        const auto object = document->Root().AsObject();
+        if (!object) return {};
+        const auto value = object->Find(name);
+        if (!value) return {};
+        const auto string = value->AsString();
+        return string ? std::string(*string) : std::string();
+    };
+    const std::string path = member(key::kFile);
+    // Both a document and a game's gyo.ui are JSON files; which one it is, is told by its schema when it is opened.
+    if (!path.empty() && !EndsWith(path, ".json")) return Usage("unknown command or file " + path);
+    return RunEditorWindow(path);
+}
+#endif
+
 int Run(const std::span<const std::string> arguments) {
     const std::string_view command = arguments.size() < 2 ? std::string_view() : std::string_view(arguments[1]);
     if (command == "--help") {
@@ -82,9 +125,14 @@ int Run(const std::span<const std::string> arguments) {
     if (const std::string_view operation = OperationForCommand(command); !operation.empty()) {
         return Command(operation, arguments.subspan(2));
     }
-    // The gui variant opens its window here; this build has none, so a command is needed.
+#if GYO_UI_EDITOR_GUI
+    // No command: the window. The commands are dispatched before anything touches a window or a device, so they run
+    // where there is no display.
+    return Window(arguments.subspan(1));
+#else
     if (command.empty()) return Usage("no command");
     return Usage("unknown command " + std::string(command));
+#endif
 }
 
 } // namespace

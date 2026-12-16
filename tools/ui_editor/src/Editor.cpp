@@ -148,6 +148,7 @@ Editor::Editor() : history_(NewState()) {}
 
 void Editor::Reset(DocumentHistory history, std::string path, std::string importedFrom,
                    const GYO::Engine::IO::Helpers::FileStamp stamp) {
+    replaced_ += history_.Revision() + 1;
     history_ = std::move(history);
     documentPath_ = std::move(path);
     importedFrom_ = std::move(importedFrom);

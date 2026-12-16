@@ -34,6 +34,16 @@ Elements* SiblingsOf(Elements& elements, const std::string_view id) noexcept {
     return nullptr;
 }
 
+const UiElement* ParentOf(const Elements& elements, const std::string_view id) noexcept {
+    for (const UiElement& element : elements) {
+        for (const UiElement& child : element.children) {
+            if (child.id == id) return &element;
+        }
+        if (const UiElement* found = ParentOf(element.children, id)) return found;
+    }
+    return nullptr;
+}
+
 bool Contains(const UiElement& element, const std::string_view id) noexcept {
     if (element.id == id) return true;
     const auto below = [&](const Elements& elements) {

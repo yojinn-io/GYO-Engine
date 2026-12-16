@@ -44,6 +44,7 @@ void DocumentHistory::Push(DocumentState state) {
 }
 
 void DocumentHistory::Commit(DocumentState draft) {
+    ++revision_;
     if (transaction_) {
         *transaction_ = std::move(draft);
         return;
@@ -53,26 +54,33 @@ void DocumentHistory::Commit(DocumentState draft) {
 
 void DocumentHistory::BeginTransaction() {
     GYO_ASSERT(!transaction_);
+    ++revision_;
     transaction_ = states_[current_];
 }
 
 void DocumentHistory::EndTransaction() {
     if (!transaction_) return;
+    ++revision_;
     DocumentState state = std::move(*transaction_);
     transaction_.reset();
     Push(std::move(state));
 }
 
-void DocumentHistory::CancelTransaction() { transaction_.reset(); }
+void DocumentHistory::CancelTransaction() {
+    ++revision_;
+    transaction_.reset();
+}
 
 bool DocumentHistory::Undo() {
     if (!CanUndo()) return false;
+    ++revision_;
     --current_;
     return true;
 }
 
 bool DocumentHistory::Redo() {
     if (!CanRedo()) return false;
+    ++revision_;
     ++current_;
     return true;
 }
