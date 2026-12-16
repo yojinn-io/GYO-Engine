@@ -23,8 +23,9 @@
 | T1a | 已合併（PR #477，2026-12-10，`84d6d2667`） | 12-09 使用者在本卡說「開始 T1」。`info`、`convert` 寫完（`tools/audio_editor`，`config/tools.csv` 登記 `release=false`）；設計審查（blocker 0、should 4、nit 7）與純粹 Code Review（Opus，照 12-09 的試行，12 點）做完，處理見第 7.3 節的表；修正後測試 29 案＋CLI 本機（Intel macOS）全過，突變 25/25 killed（`tests/audio_editor/mutations.json`）。L1 三平台綠（run 48322829065，`046657210`；前一輪 linux 的 GCC 警告已修，見 dev_log） |
 | T1b | PR #487、L1 三平台過、toolchain 列三平台過；已合併（#487、`6b677411f`，2026-12-11） | 12-10 主會話轉來開工。<br>寫完：視窗、`gui` 預設變體、`release=true`、`checks.json`。<br>**授權告示**：使用者 12-11 選 A（第 7.5 節）；修訂 3 改成「檔不在只警告」（`v8-arch-gyo2-1211-license-missing-warns`）。<br>審查：設計審查（blocker 0、should 2、nit 7）與純粹 Code Review（Opus，15 點）都做完，處理見第 7.4 節的表。<br>本機（Intel macOS）：ctest 317 全過（doctest 43 案、GUI 3 案），合併 gyo2 後 318；突變 21/21 killed。<br>CI：L1 run 48599353463 三平台過，和 T1a 的時間差在 ±4 分鐘內（dev_log）；package-trial run 48599345603（手動，repo 沒有 `package` label）toolchain 列三平台過。<br>分類與偏離見第 7.4 節 |
 | T2 | 已合併（#490、`4ca33b1f6`，2026-12-12） | 12-11 主會話轉來「開始 T2」。<br>寫完：編輯核心（`51bb54f49`）、`plugins/imgui_tool_window`（原名 `tool_shell`；audio_editor 改用）、`gui` 預設變體、`release=true`、`checks.json`、README（鍵表）。<br>審查：設計審查（blocker 0、should 3、nit 8）；純粹 Code Review 的共用 plugin 用 Fable、voxel＋audio 用 Opus，都沒有 blocker；處理見第 7.6 節的表。工具控制器記成 T5 的第一步。<br>本機（Intel macOS）：ctest 326 全過；突變：共用 plugin 8/8、voxel 60/60、audio 40/40 killed。<br>共用 plugin 先以 `plugins/tool_shell` 提交；使用者 12-11 定名 `imgui_tool_window`（HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`），同一 PR 改名搬到 `plugins/imgui_tool_window/`，突變 ID 改成 `tools-window-*`，用詞表 4.1 的 Plugin 列補通用規則。<br>CI：L1 run 48647801680 三平台全綠（linux-x64、macos-arm64、windows-x64）；改名後 run 48743975953 三平台全綠 |
-| T3 | 子批宣告修訂 2（第 7.7 節，照 D1 與中間文件）交主會話；Q-T3′＝中間文件（修訂 2）；draft PR #501 | 12-12 主會話轉來「開始 T3」（HANDOFF `v8-arch-gyo2-1212-tools-t3-start`）。基底 `origin/gyo2` `8dee674cb`。Q-T3＝D1（`-1212-t3-tools-no-catalog-d1`）、Q-T3′＝中間文件（`-1212-t3-model-viewer-intermediate-doc`）。估時 18～25 h（第 7.7.7 節）。核准前不寫程式 |
-| T4～T5 | 未開始 | — |
+| T3 | 已合併（#501、`4de50fd4b`，2026-12-14） | 12-12 主會話轉來「開始 T3」（HANDOFF `v8-arch-gyo2-1212-tools-t3-start`）；修訂 1～7 見第 7.7 節；合併記錄在 HANDOFF `-1214-merge-501-488-516`；留下的 T3-2（orbit 共用）在〈後續小事〉 |
+| T4 | 子批宣告（第 7.8 節）交主會話；draft PR | 12-16 主會話轉來「開始 T4」（使用者 12-16「開計劃中的卡」）。基底 `origin/gyo2` `01d5cc51d`。要核准的上段六項見第 7.8.10 節（Q-T4-1 catalog、中間文件 `gyo.ui_source`、編輯模型、Q-T4-2 作者持有文件的圖片、`imgui_tool_window` 的換檔提問、估時 29～37 h）。核准前不寫程式 |
+| T5 | 未開始（排在 T4 合併之後，主會話 12-16） | — |
 
 ---
 
@@ -95,7 +96,7 @@
 | 3D 預覽 | `mesh_render`、`camera_render`；體素地圖轉 mesh：`voxel_map` 的 `ExpandVoxelChunk`／`ExpandVoxelPalette`。遊戲的 `ClientWorld.cpp:717-769` 走的是遊戲自己的 `data::RegionPictureOf`（`games/object_fps_pvp/src/data/ArenaMap.cpp:87-106`），**工具不能呼叫遊戲的程式**，T2 自己寫一段約 20 行的「region → `Mesh3d`」；頻繁換 mesh 用現有機制（`engine/modules/render/include/engine/render/Drawables.hpp:204-210`） | `engine/modules/voxel_map` |
 | 音效 | `audio`（`Clip`、`Mixer`、48 kHz）、`WavLoader`（type `"sound"`）；`plugins/sdl_audio` | `engine/modules/audio`、`plugins/sdl_audio` |
 | 模型、動畫 | `model`（`ModelData`、`Animation`、`CrossedEvents`）、`FbxLoader`（ufbx） | `engine/modules/model` |
-| UI 文件 | `ui`（`UiDocumentCodec::Parse／Serialize`、`gyo.ui` v1～2、loader `"ui"`）、`world_ui`、`ui_render` | `engine/modules/ui/include/engine/ui/UiDocumentCodec.hpp:23` |
+| UI 文件 | `ui`（`UiDocumentCodec::Parse／Serialize`、`gyo.ui` 讀 v1 起、寫 v6（第 7.8.1 節第 1 點；原寫 v1～2，12-16 照程式改）、loader `"ui"`）、`world_ui`、`ui_render` | `engine/modules/ui/include/engine/ui/UiDocumentCodec.hpp:23` |
 | 字型 | **不用 `text`**：工具 UI 的字型嵌進 `imgui` 函式庫、用 ImGui 自帶的點陣化（L-4；SDL 宣告 Q6 的預設）。`text` 是遊戲 UI 的（FreeType＋HarfBuzz） | — |
 | 使用者資料夾 | `core/os` 的 `UserDataDirectory`（`imgui.ini` 放這裡，第 4.2 節第 10 點） | `engine/core/os/include/engine/os/Files.hpp:192` |
 | catalog | `asset`：`ParseCatalog`／`ValidateCatalog`／`WriteCatalog`／`ReadContent` | `engine/modules/asset/include/engine/asset/Catalog.hpp:111-112` |
@@ -205,7 +206,7 @@
 - **判斷的歸屬**：引用合不合法（`:`、`\`、控制字元）、有沒有走出內容根、檔在不在、大小寫在大小寫敏感的平台找不找得到：AssetBuilder 判（`build`、`check` 時）。工具只擋自己做不到的：寫出時算不出相對路徑（例：Windows 上不同磁碟）；讀時引用以 `/`、磁碟代號（`C:`）開頭，或任何位置有 `\`（**每個平台都一樣**，修訂 7 與其審查後的修正），或 `..` 走到檔案系統的根之上。
 - **壞的引用不擋開檔**（修訂 7）：一份文件裡有引用讀不出來時，文件照樣打開；那一筆保留原文、標出來（和「找不到的檔」並列），作者在編輯器裡重選就修好；存檔時沒改的壞引用照原文寫回。
 - **代價（接受）**：引用走出內容根之類的錯誤，到 AssetBuilder `build`／`check` 才發現（Blender、Godot 也是這樣；Godot 的 `localize_path` 對專案外的檔原樣回傳）。減輕：工具在欄位旁顯示會寫出的引用文字。
-- **ui_editor（T4）**：照這節的答案是「不讀 catalog」，T4 開工前再確認（`-1212-t3-tools-no-catalog-d1` 沒涵蓋）。
+- **ui_editor（T4）**：照這節的答案是「不讀 catalog」，T4 開工前再確認（`-1212-t3-tools-no-catalog-d1` 沒涵蓋）。T4 子批宣告把它列為 Q-T4-1（第 7.8.2 節 (1)，推薦不讀、寫中間文件 `gyo.ui_source`）。
 
 ### 5.1 audio_editor（T1）
 
@@ -259,6 +260,8 @@ gyo2 已有的 CLI（`build-map`、`verify-map`、`inspect`、`inspect-map`、`c
 
 ### 5.4 ui_editor（T4）
 
+**12-16 起以第 7.8 節（T4 子批宣告）為準**。下表的「開資產資料夾」「預覽」「編輯模型」三列與表後「要判的事」，照第 7.8 節改（不讀 catalog、預覽走 world_ui＋ui_render、編輯 `UiDocument`；`ComposePreview`／`EvaluatePreviewLayout` 已在 B3 拿掉）；表留著當 master 的出處。
+
 | 功能 | master 出處 | 搬法 |
 |---|---|---|
 | CLI `--validate`、`--open X --output Y` | `M:tools/ui_editor/src/CommandLine.cpp:11-13`、`:100-113` | 照搬（驗證改呼叫 `ui` 的 `UiDocumentCodec`） |
@@ -294,7 +297,7 @@ v8-arch-gyo2-tools-port
 | T1 | `v8-arch-gyo2-tools-audio` | **上段**：寫 catalog（資料形式，Q4＝A）；第一個 release 工具（授權告示、驗收契約） | T1a 不依賴 T0；T1b 依賴 T0 | 14～20 h（修訂 1：加打包的部分，S6）；**19～27 h**（修訂 2，12-11：授權告示選 A，第 7.5 節第 8 點） | Opus／high（使用者 12-09 的試行：工具移植是普通功能；第 7.3 節） |
 | T2 | `v8-arch-gyo2-tools-map` | **上段**（修訂 1）：新的共用 plugin（公開介面）；地圖格式不變 | T1 | 20～30 h | Fable／high |
 | T3 | `v8-arch-gyo2-tools-model` | **上段**：新的資料格式（中間文件 `gyo.model_events`，第 7.7.3 節；不讀寫 catalog） | T2 | 14～20 h；**18～25 h**（子批宣告修訂 1、2，第 7.7.7 節） | Fable／high |
-| T4 | `v8-arch-gyo2-tools-ui` | **上段**：編輯模型可能動 `json` Module | T2；先寫子批宣告交使用者 | 22～30 h | Fable／high |
+| T4 | `v8-arch-gyo2-tools-ui` | **上段**：編輯模型可能動 `json` Module；**12-16 子批宣告改**：新的中間格式 `gyo.ui_source`、`imgui_tool_window` 的公開介面、（Q-T4-2 選 A／B 時）Engine 的公開介面；不動 `json`（第 7.8 節） | T2；先寫子批宣告交使用者 | 22～30 h；**29～37 h**（子批宣告，Q-T4-2＝B；第 7.8.9 節） | Fable／high；**12-16 改**：工具 Opus／high，Engine 那一段（Q-T4-2 選 A／B）提議 Fable／high（主會話 12-16） |
 | T5 | `v8-arch-gyo2-tools-map-2` | 下段 | T2 | 10～16 h | Fable／high |
 
 - 每批：實作者、審查者（每批的設計審查）Opus／high；檢驗者跟實作者。純粹 Code Review 照 navigator 用 Fable／high。
@@ -898,6 +901,230 @@ T3 model_viewer
 目前沒有項目。原本的「model_viewer 接 shell 的操作表」由修訂 3 在 T3 裡做掉，拿掉（`v8-arch-gyo2-1212-t3-shell-a`）。
 
 其他留到後面的事不另開卡：AssetBuilder 已在 feature-lines 第 7 節「待開卡」（不重列）；它開卡時要帶第 7.7.3 節的對應表與第 7.7.4 節的右欄——這件請主會話在那一行補上「brief 帶 #501 第 7.7.3、7.7.4 節」。ui_editor 是 T4（第 5.4 節，已排）。
+
+### 7.8 T4：子批宣告（ui_editor；卡片判，可推翻）
+
+2026-12-16 主會話轉來「開始 T4」（使用者 12-16「開計劃中的卡」；T4 是 `feature-lines.zh-Hant.md` 工具線「排隊（已核准，依序）」第一項）。基底 `origin/gyo2` `01d5cc51d`（含 T3 #501、物品編輯器 #502、AssetBuilder AB-bake #515）。這一節是動工前的子批宣告：**主會話轉來核准才實作**；宣告階段只讀碼、寫文件（主會話 12-16：本機很忙）。
+
+**上段**（當這一批的上段條件，第 7.8.10 節列出要核准的項目）：新的資料格式（中間文件 `gyo.ui_source`，第 7.8.3 節）；`plugins/imgui_tool_window` 的公開介面（未存提問，第 7.8.6 節）；Q-T4-2 選 A 或 B 時，Engine 的 `asset`／`world_asset` 或 `ui`／`world_ui`／`ui_render` 的公開介面。實作者、審查者 Opus／high；純粹 Code Review：工具部分 Opus／high（主會話 12-16：工具用 Opus，Fable 只給機制級）；Q-T4-2 選 A 或 B 時，Engine 那一段算機制級，提議用 Fable／high（由主會話定）。
+
+**依據**：本文件第 5.0 節（交互模式 A）、第 5.4 節（功能表）；HANDOFF `v8-arch-gyo2-1212-t3-tools-no-catalog-d1`（「未涵蓋：ui_editor『讀 catalog』算不算碰（T4 開工前問）」）、`-1212-t3-model-viewer-intermediate-doc`、`-1212-502-item-editor-intermediate-doc`、`-required-fix-bl5-preview`（preview 要不要搬出 Engine）；批次表〈後續小事〉（第 7.8.8 節逐列判）。master 的盤點用 `origin/master` `3b411e218`；gyo2 的出處照 `01d5cc51d`。
+
+#### 7.8.1 前提事實（照原始碼查過）
+
+1. **gyo2 的 UI 文件**：`gyo.ui`，寫出 v6、讀 v1 起（`engine/modules/ui/include/engine/ui/UiDocument.hpp:21`、`:26-27`；第 3.3 節那一列寫的「v1～2」已過時，這次改）。`UiDocumentCodec` 有 `Parse`、`Validate`、`Serialize`（`UiDocumentCodec.hpp:17-23`）；`Serialize` 先驗再用 `Json::Writer` 寫（`src/UiSerialization.cpp:546-562`），讀→寫是不動點（`tests/common/ui/UiContractTests.cpp:48-63`）。頂層欄位只有 9 個、不認得的拒絕（`UiDocumentCodec.cpp:828-831`）。
+2. **UI 文件引用別的素材只有兩處，都是字串**：`fonts` 的值（別名→字型）與 `image` 元素的 `texture_asset`（`UiDocument.hpp:207`、`:260`）。codec 把它們當普通字串讀（`UiDocumentCodec.cpp:593`、`:858-863`），不查是不是 asset id；轉成 id 的是 loader（`src/UiDocumentLoader.cpp:15-25`、`:48-54`）。沒有引用別的 UI 文件的欄位。
+3. **`ComposePreview`、`EvaluatePreviewLayout`（第 5.4 節「要判的事」的對象）已不存在**：ui-node-entities B3（`59ba293e1`「UiRuntime を退場させる」）拿掉了；版面改在 World 裡、對元素 entity 做（`LayoutUiNodes`，`UiNode.hpp:89-106`）。只剩兩處過時的註解（`UiDocument.hpp:71`、`tests/common/ui/UiLayoutGolden.hpp:12`）。留下的是格式欄位 `UiBindingDeclaration::preview`（`std::optional`，`UiDocument.hpp:67-74`；出貨的 5 份 UI 共 35 處）與 `PreviewBindings(document)`（`UiLayout.hpp:56`、`src/UiLayout.cpp:741-747`，7 行，只有測試在用）。
+4. **作者持有的文件可以直接畫**：`UiRoot::document` 可以是作者持有的 `shared_ptr<const UiDocument>`，註解寫明給「a tool's, a test's」（`UiRoot.hpp:33-35`）；binding 值由作者放進 `UiBindings`（`UiRoot.hpp:56-79`）。字型：作者自己呼叫 `UiText::AddFont`（`WorldUiModule.cpp:486-488`；先例 `world_performance_overlay/src/WorldPerformanceOverlayModule.cpp:176-187`）。
+5. **圖片沒有作者的路**：world_ui 不分文件來源，一律用 `AssetRequests::Load<ImageData>(AssetId(texture_asset))` 向 AssetStore 要圖（`WorldUiModule.cpp:504-511`），`UiRootState::textures` 只收 `Handle`（`UiRoot.hpp:100`）；`AssetStore` 沒有放入記憶體裡的值的 API；`world_asset` 只收 `contentRoot`（空＝每個請求都是 UnknownId，`WorldAssetModule.hpp:45-48`）。render 自己的 `ImageRef` 有 `shared_ptr<const ImageData>` 這一支（`render/Drawables.hpp:47`），ui_render 沒走。**出貨的遊戲 UI 沒有用到圖片**（`assets/object_fps_pvp/ui/pvp_*.json` 沒有 `texture_asset`）；契約測試有（`tests/common/ui/contract/golden_v1.json:66`）。
+6. **畫到 render target**：相機的 `CameraTarget` 非 0 時就是 `RenderTargets` 的 target（`camera/Camera.hpp:53-64`、`render/RenderTargets.hpp:43-66`）；ui_render 畫到相機的 Overlay phase 的 target（`ui_render/src/UiRenderModule.cpp:213-216`）；world_ui 預設只挑 target 0 的相機（`WorldUiModule.cpp:243-246`），所以要明設 `UiRoot::camera`。`Camera2d` 畫到 render target、ImGui 取樣它，有測試（`plugins/imgui_render/tests/ImguiTests.cpp:290-302`、`:866-895`）。**「world_ui＋ui_render 畫到 render target 再 `ImGui::Image`」沒有現成的例子，未確認能直接跑通**（第 7.8.9 節第 1 步先驗）。工具 Product 的預設 unit 不含 world_ui、ui_render、world_picking（`plugins/imgui_tool_window/ToolProductUnits.cmake:6-14`）。
+7. **預覽的指標**：picking 有 Bevy 的 `PointerInput`，可用 `PointerId::Kind::Custom` 在指定的 target 上送位置（`engine/modules/picking/include/engine/picking/Pointer.hpp:18-21`、`:31-34`、`:50-59`）。Bevy 的 `examples/ui/render_ui_to_texture.rs:20`、`:142`、`:193-222` 就是這樣讓畫進貼圖的 UI 收指標。鍵盤與輸入法（文字框）在 render target 上的位置怎麼換算，**未確認**。
+8. **json Module 沒有可變 DOM**（`engine/modules/json/include/engine/json/Document.hpp` 只有唯讀 view）；有 `WriteValue(Writer&, Value)`：把讀進來的值照文件順序寫出、數字照原文（`Writer.hpp:144-146`）。三個已移植的工具（audio_editor、model_viewer、item_editor）都是「結構＋`Writer`」（`tools/model_viewer/src/ModelEvents.cpp:120-140`、`tools/item_editor/src/ItemDocument.cpp:76`、`tools/audio_editor/src/ProjectFile.cpp:52`）。
+9. **master 的 ui_editor**（`M:tools/ui_editor`，原始碼約 6260 行、測試約 1700 行）：
+   - 編輯模型是一棵可變的 nlohmann JSON（`M:tools/ui_editor/include/gyo/ui_editor/DocumentSession.hpp:68`），面板直接改，復原存整份文件的字串快照、上限 256（`M:src/UndoStack.cpp:9-10`、`:108-130`）。
+   - **唯讀讀 catalog**（`M:framework/include/gyo/framework/ReadOnlyAssetCatalog.hpp:23-51`），用在三處：驗證 `fonts`／`texture_asset` 的 id 存在且型別對（`M:src/UiDocumentBridge.cpp:29-61`、`:137-177`）、asset id 選擇器（`M:src/EditorAppDialogs.cpp:252-294`）、預覽載入圖與字型（`M:src/AssetPreviewContext.cpp:177-243`）。不寫 catalog；拒絕存進資產根（`M:src/DocumentSession.cpp:103-117`）。
+   - 預覽用 Engine 當時的 `UiRuntime`（`EvaluateLayout`、`Compose`），畫在 ImGui draw list 上（`M:src/PreviewAdapter.cpp:246-442`）。
+   - 關窗時問未存，**New／Open 不問**（`M:src/EditorApp.cpp:276-280`、`:485-513`）。
+10. **先例的中間文件不收遊戲格式**：model_viewer、item_editor 都只開自己的中間文件，出貨資料手寫成 fixture（`tests/item_editor/fixtures/shipped/items/items.item_db.json`）。AssetBuilder 目前只有 `gyo.model_events` 的轉換器（`tools/asset_builder/src/Converter.cpp:59-62`），沒有 UI 的。
+11. **未存的改動**：model_viewer、item_editor、audio_editor 的 Open／New 直接換掉（`tools/model_viewer/src/gui/ViewerWindow.cpp:315-319`、`tools/item_editor/src/Operations.cpp:261-273`、`tools/audio_editor/src/gui/EditorWindow.cpp:144-145`）；voxel_map_editor 在有未存變更時把 Open／New 停用，提示先存或復原（`tools/voxel_map_editor/src/gui/EditorWindow.cpp:499-509`）；四個都只在關窗時問（`plugins/imgui_tool_window/include/plugins/imgui_tool_window/CloseGuard.hpp`，兩個答案：Discard／KeepEditing）。Godot 編輯器換場景、關閉前問「Save & Close／Don't Save／Cancel」（`~/Code/GitHome/godot/editor/editor_node.cpp:7015`、`:9494`）。
+
+#### 7.8.2 三個要判的事
+
+**(1) ui_editor「讀 catalog」算不算碰 catalog（Q-T4-1，交使用者）**
+
+卡片的提案：**算，T4 不讀**。照 D1 的方向（工具只管自己的輸入輸出、知道 catalog 的只有 AssetBuilder），寫中間文件 `gyo.ui_source`，引用寫成相對於文件的路徑；轉成 `gyo.ui`（路徑換 id、登記）是 AssetBuilder 的事。T3、#502 的先例相同。
+
+| | A：不讀，寫中間文件（推薦） | B：唯讀 catalog，直接編 `gyo.ui`（master 的做法） |
+|---|---|---|
+| 工具要知道的 | 檔案路徑 | 內容根、`content.json`、所有 catalog、id 與型別 |
+| 字型、圖片怎麼選 | 檔案對話框選檔（T0-g），寫相對路徑 | 從 catalog 的 id 清單選（要先有人登記） |
+| 預覽載入 | 照路徑讀，`FontLoader`／`PngLoader` 直接呼叫（T3 的 `Files.cpp:35-39` 同形） | 經 AssetStore 照 id 讀 |
+| id 不存在、型別不對 | AssetBuilder `build`／`check` 時判（第 5.0 節「判斷的歸屬」） | 工具判（master 的驗證） |
+| 和已定方向的關係 | 照 D1、Q-T3′、#502 修訂 2、第 5.0 節 | 工具又得知道內容根，第 5.0 節的「不知道內容根、catalog、id」要為 ui_editor 開例外 |
+| 代價 | 要一個新的中間格式與 AssetBuilder 的轉換器（已在 AssetBuilder 線的工作內）；遊戲現有的 5 份 UI 要轉一次（第 7.8.3 節第 6 點） | 沒有新格式；但新字型、新圖得先登記才能在編輯器裡用 |
+
+別家：Godot 的場景檔用路徑引用資源（`ext_resource path=`），相對路徑從場景檔的資料夾解析（`~/Code/GitHome/godot/scene/resources/resource_format_text.cpp:496-498`）；編輯器和專案資料庫是同一個程式，所以它不需要另一個轉換者。gyo2 把「素材管理」放在 AssetBuilder（第 5.0 節），作者工具這邊就停在路徑。
+
+**(2) 編輯模型（第 5.4 節「這題 T4 開工前帶證據交」）**
+
+卡片判：**編輯 Engine 的 `UiDocument` 結構，讀寫用 Engine 的 `UiDocumentCodec`**。不加 json 的可變 DOM，也不給工具帶 nlohmann。
+
+- 證據：codec 有 `Serialize`，讀→寫是不動點（前提 1）；頂層不收不認得的欄位，所以結構不會掉資料；三個已移植的工具都是「結構＋`Writer`」（前提 8）；Engine 的 `UiDocument` 本來就是這個格式的唯一型別，工具再持有一份 JSON 樹等於第二份格式知識（記憶 `engine-not-tool-duties`）。
+- 比過的：json Module 加 yyjson 的可變文件（要改 Engine 公開介面，只為一個工具）；工具帶 nlohmann（第三方函式庫只給一個工具，且格式知識又多一份）。兩者都沒有必要。
+- 這樣 T4 **不動 `json` Module**，第 6 節 T4 列「編輯模型可能動 json Module」那個上段理由不成立；上段改成第 7.8 節開頭列的。
+- 復原照 master：整份快照（復原存 `UiDocument` 的複本，不存字串），一次拖曳合成一步（master `M:src/UndoStack.cpp:73-82` 的交易），上限沿用 256。
+
+**(3) preview 要不要搬出 Engine（`-required-fix-bl5-preview`）**
+
+卡片判：**沒有要搬的東西，`preview` 欄與 `PreviewBindings` 留在 Engine**。
+
+- 原題的對象 `ComposePreview`、`EvaluatePreviewLayout` 已在 B3 拿掉（前提 3），Engine 現在沒有「預覽專用的版面路徑」。原題的判斷依據是「T4 能不能自己從文件組出 binding 表，再用 `world_ui` 畫預覽」——**能**：作者持有文件＋`UiBindings`（前提 4）。
+- `preview` 是 `gyo.ui` 格式的一欄，格式的 owner 是 Engine 的 `ui`（codec 讀、驗、寫）。拿掉它＝改格式、升版本，出貨的 5 份 UI 有 35 處要改，換來的只是格式少一個欄位；不值得。
+- `PreviewBindings` 是「讀這一欄」的 7 行函式，和格式放在一起是對的；ui_editor 是它第一個非測試的使用者。
+- 順手改兩處過時的註解（前提 3）。
+
+#### 7.8.3 中間文件 `gyo.ui_source`（提案；新格式，上段）
+
+**一份文件＝一份 `gyo.ui` 文件＋它引用的檔的路徑**。副檔名 `.ui_source.json`，UTF-8，存檔照 T1／T2 的原子替換。
+
+```json
+{
+  "schema": "gyo.ui_source",
+  "version": 1,
+  "document": {
+    "schema": "gyo.ui",
+    "version": 6,
+    "design_canvas": { "...": "照 gyo.ui" },
+    "fonts": { "ui": "../fonts/NotoSansJP-Regular.ttf" },
+    "default_font": "ui",
+    "...": "其餘照 gyo.ui；image 元素的 texture_asset 也寫成路徑，例 \"../images/frame.png\""
+  }
+}
+```
+
+1. **`document` 就是一份 `gyo.ui`**，用 Engine 的 codec 讀、驗、寫；唯一不同：`fonts` 的值與 `texture_asset` 是相對於這份中間文件的路徑，不是 asset id。codec 本來就把這兩處當字串（前提 2），所以不用改 Engine。
+2. **外層**只有 `schema`、`version`、`document` 三個欄位，其他的拒絕（同 T3 的 `tools-model-unknown-field-kept` 那條規則）。寫出：外層用 `Json::Writer`，`document` 用 codec 的 `Serialize` 結果經 `Json::Parse`＋`WriteValue` 嵌入（數字照原文，前提 8）。
+3. **路徑的規則全照第 5.0 節**（修訂 7 起）：寫用 `NativeReferenceTo`、讀用 `ResolveNativeReference`；壞的引用不擋開檔，保留原文、標出；檔不在只標出；存到別處時壞的引用若會解析到檔就拒絕（T3 修訂 7 審查後的規則）。壞引用的記法照 T3 的 `PathField`／`BrokenFields`：以「欄位的位置」記（字型別名、元素 id），跟著復原走。
+4. **為什麼不像 Godot 那樣另放一張檔案表**（`ext_resource` 加本地 id）：那樣 `document` 裡寫的是本地 id，codec 一樣讀得了，同一個檔被多處用時只寫一次路徑。但 T3、#502 都把路徑直接寫在欄位裡，AssetBuilder 的讀法也是這樣；UI 文件裡引用的處數少（出貨的 5 份各只有一個字型）。卡片判照先例、直接寫在欄位，可推翻。
+5. **`document` 的版本**是 Engine 寫出的版本（現在 6）。之後 Engine 升 `gyo.ui` 的版本時，中間文件的 `version` 不必跟著升（外層的形沒變），讀舊的 `document` 照 Engine 的讀法。
+6. **開 `gyo.ui`＝匯入**（卡片判）：ui_editor 也開遊戲的 `gyo.ui`，讀成一份還沒存的中間文件。原本的 id 字串原樣留在欄位裡，會被當成「找不到的檔」標出，作者逐一選檔換掉；存檔一律存成 `gyo.ui_source`（工具不寫遊戲的格式）。這樣遊戲現有的 5 份 UI 不必手改就能進編輯器；不另寫轉換程式。比過：只開中間文件（同 T3、#502），出貨的 UI 由作者手改成中間文件——UI 文件比 T3、#502 的資料大得多，手改容易錯。
+7. **出貨資料的對照例**：把 `assets/object_fps_pvp/ui/pvp_menu.json` 匯入、選回字型檔後存成中間文件，當 fixture，也給 AssetBuilder 的轉換器當對照。
+
+**到 `gyo.ui` 的對應（給 AssetBuilder；這張卡持有這張表）**
+
+| 中間文件 | `gyo.ui` |
+|---|---|
+| `document` 整份 | 原樣，只換下面兩處 |
+| `document.fonts.<別名>`（路徑） | 同一欄，換成那個字型檔在 catalog 的 id（type `font`） |
+| 每個 `image` 元素的 `texture_asset`（路徑） | 同一欄，換成圖檔的 id（type `image`；第 5.4 節表的最後一列） |
+| `document.bindings[].preview` | 原樣（遊戲不讀，第 7.8.2 節 (3)） |
+
+#### 7.8.4 檢查的分工（照 T3 第 7.7.4 節的分法）
+
+| 檢查 | 中間文件（ui_editor，開檔與存檔時） | AssetBuilder |
+|---|---|---|
+| 外層的 `schema`、`version`、欄位 | ✔ | 讀中間文件時同樣查 |
+| `document` 合不合 `gyo.ui`（型別、元素、binding、focus 等，codec 的全部規則） | ✔（Engine codec） | ✔（同一個 codec） |
+| 路徑的寫法與解析（第 5.0 節） | ✔（開檔時只標出壞的，存檔時照 T3 修訂 7） | ✔ |
+| 引用的檔存在 | 只標出，不拒絕 | ✔ 拒絕 |
+| 字型檔讀得成字型、圖檔讀得成圖 | 預覽時讀；讀不成就標出、預覽用替代（不擋存檔） | ✔ 拒絕 |
+| 路徑換成 catalog id、檔的型別、登記 | — | ✔ |
+
+#### 7.8.5 預覽
+
+- **畫法**：ui_editor 的 World 帶 world_ui、ui_render（與它們要的 unit，前提 6）；文件是作者持有的 `UiDocument`，binding 用 `PreviewBindings` 的結果放進 `UiBindings`（互動時照 master 改寫回去，`M:src/PreviewAdapter.cpp:358-383`）；一台 `Camera2d` 畫進 `RenderTargets` 的 target，`UiRoot::camera` 指它，ImGui 畫布用 `ImGui::Image`（`ImguiTargetTexture`，T3 `ViewerWindow.cpp:445` 同形）。這就是第 5.4 節寫的「比 master 用 ImGui draw list 模仿更接近遊戲」。Godot 編輯器也是用引擎本身把被編輯的場景畫進一個 SubViewport（`~/Code/GitHome/godot/editor/editor_node.cpp:9137`）。
+- **字型**：照路徑讀檔、`FontLoader` 直接呼叫，`UiText::AddFont(路徑字串, 字型)`（前提 4；`document.fonts` 的值就是那個字串）。
+- **圖片**：看 Q-T4-2。
+- **Gizmo**：`GizmoMath` 照搬（純數學）；畫在 ImGui 這一層，疊在預覽圖上。master 的「gizmo 和 UI 版面算出的像素一致」測試（`M:tests/ui_editor/EditorCoreTests.cpp:611`）改成和 world_ui 排出的版面（`UiRootState` 的 laid 結果）比。
+- **互動模式**：照 Bevy `render_ui_to_texture.rs`：滑鼠在畫布裡時，工具把位置換成 target 的邏輯像素，送 `PointerInput`（`Custom` 指標、`location.target`＝預覽的 target）；不在互動模式時 `UiRoot::acceptsInput = false`。鍵盤與文字框的輸入法怎麼接，第 7.8.9 節第 5 步先驗，接不上就停（停止條件）。
+
+**Q-T4-2：作者持有的 UI 文件沒有圖片的路（Engine 機制的缺口；交使用者）**
+
+前提 5：字型有作者的路（`UiText::AddFont`），圖片沒有，world_ui 一律向 AssetStore 照 id 要。這不只是工具的事：任何作者持有的 UI 文件（例 performance overlay 那種嵌入的）都用不了圖片。
+
+| | 做法 | 動到的公開介面 | 估時 |
+|---|---|---|---|
+| A | Bevy 式：AssetStore 能放入記憶體裡的值、拿到 Handle（Bevy `Assets::add`，`~/Code/GitHome/bevy/crates/bevy_asset/src/assets.rs:401`；UI 圖片是 `Handle<Image>`，`crates/bevy_ui/src/widget/image.rs:27`） | `asset`、`world_asset` | 6～8 h（Handle 現在綁 id，要定沒有 id 的 Handle 怎麼表示；未細查） |
+| **B（推薦）** | 照字型的路：作者持有的文件，圖片由作者給（例：`UiText::AddFont` 旁邊的同形 API，收 `shared_ptr<const ImageData>`）；world_ui 對作者持有的文件不再向 AssetStore 要；ui_render 收 render 已有的 `ImageRef` 兩支（前提 5） | `ui`、`world_ui`、`ui_render` | 3 h |
+| C | T4 不預覽圖片：`image` 元素畫成佔位框加檔名；缺口另開卡 | 無 | 0.5 h |
+
+推薦 B：gyo2 已有的寫法就是「Handle 或作者持有的值」兩支（`UiDocumentRef`、render 的 `ImageRef`），B 照這個形補齊，範圍只在 UI；A 是 Bevy 的形，但會改 asset 的 Handle 設計，範圍大於這張卡要的。C 不改 Engine，但缺口留著，出貨的 UI 現在不用圖片，看不出影響（記憶 `gyo2-mechanism-not-conservative`：這種「之後再放寬」的不推薦）。
+
+#### 7.8.6 未存的改動：換檔前先問（〈後續小事〉「工具換檔、換內容根時不先問未存的改動」；這次做）
+
+- **放在 `imgui_tool_window`**（公開介面，上段）：`CloseGuard` 旁加一個「換掉之前」的提問。工具在 Open／New 之前問它；沒有未存的改動就直接做，有的話跳出 modal，答案照 Godot 三個：**Save**（存、成功才接著換；文件還沒有路徑時先開存檔對話框，存好後換）、**Don't Save**（丟掉、換）、**Cancel**（不換）。關窗的提問（`CloseGuard`）同時補 Save，兩個提問共用同一個 modal。
+- **接到四個工具**：model_viewer、item_editor（〈後續小事〉那一列要求的兩個）、audio_editor（同樣會丟掉改動，前提 11）、ui_editor（新的，從一開始就用）。
+- **voxel_map_editor 不改**：它在有未存變更時停用 Open／New（前提 11），不會丟資料；改成提問會動 `tools/voxel_map_editor/src/gui/`，連帶觸發〈後續小事〉裡等那個目錄的列（第 7.8.8 節），這次不擴。行為和另外四個不同，記在待開卡（第 7.8.11 節）。
+- 「換內容根」：交互模式 A 之後沒有工具選內容根（第 5.0 節），這一部分已不存在。
+
+#### 7.8.7 master 測試的分類（第 7.2 節的表，T4 份；設計審查的輸入）
+
+| master 測試（`M:tests/ui_editor/`） | 處理 | 理由 |
+|---|---|---|
+| `TestGizmoHit`、`AnchorDrag`、`MoveAndResize`、`SnapAndPivot`、`ResizeModifiers`（`EditorCoreTests.cpp:427-527`） | 照搬 | 純數學 |
+| `TestGizmoAgreesWithUiEvaluator`（`:611`） | 改寫 | 對照的版面改成 world_ui 排出的（第 7.8.5 節） |
+| `TestElementKindsMatchUi`、`ElementFieldsAtTheirBounds`、`DefaultsDeclareTheirColors`（`:701-743`） | 改寫 | 對象從 JSON 樹改成 `UiDocument` 結構 |
+| `TestElementClipboard`（`:813`） | 照搬邏輯 | |
+| `TestDefaultAndUndo`、`TransactionCoalescingAndSavePoint`（`:141-163`） | 照搬邏輯 | 快照改存結構 |
+| `TestExportAndExternalModification`（`:199`） | 改寫 | 中間文件的固定形；外部改過照 T3 的 `ChangedOnDisk` |
+| `TestCommandLine`（`:75`） | 改寫 | CLI 走 shell 操作表（第 7.8.9 節） |
+| `TestRootOutsideAnsiCodePage`（`:327`） | 改寫成「非 ASCII 路徑開、存」 | 沒有內容根了 |
+| `TestReadOnlyCatalogAndExportGuard`、`ContentManifestMount`、`ContentHashIsFnv1a`；`PreviewAssetTests.cpp` 的掛載類 4 個（`:143-282`） | 不帶 | 不讀 catalog、沒有內容根（Q-T4-1＝A）；檔案戳記是 Engine IO 的 |
+| `TestPathDialogRequests`、`PathDialogAdapter`（`:867`；`PreviewAssetTests.cpp:337`） | 不帶 | 對話框是 T0 的 `ShowFileDialog`，T0 已測 |
+| `TestPreviewTextFieldTyping`、`…ThroughFramework`、`EditorKeysWaitWhilePreviewTextIsEdited`（`PreviewAssetTests.cpp:371-527`） | 改寫 | 互動模式改走 world_ui（第 7.8.5 節） |
+| `PreviewSrgbCharacterizationTests.cpp` | 不帶 | 預覽用 Engine 的畫法，工具不再自己轉色 |
+| `ui_editor_dependency_guard.py` 與其自測 | 不帶 | 層界由既有的原始碼掃描管；不加防誤用的守衛（AGENTS §3） |
+| `EditorCliTests.cmake` 的結束碼 10 組 | 改寫 | 結束碼照 T2／T3 的 CLI |
+
+#### 7.8.8 〈後續小事〉逐列判（`rebuild-batch-plan.zh-Hant.md`，照 `01d5cc51d`）
+
+| 列（開頭） | 觸發條件 | 判 | 理由 |
+|---|---|---|---|
+| 工具換檔、換內容根時不先問未存的改動 | 下一次改任一工具的檔案操作 UI | **這次做** | 第 7.8.6 節 |
+| T3 #501 留下的 orbit 共用（T3-2） | ui_editor（T4）也要 orbit 時 | 不做 | ui_editor 是 2D 畫布，不用 orbit；條件不成立 |
+| shell #497 待開卡 (1) `CallCommandLine`、`Command()` 合一 | #497 與 #501 都合併後，或下一次動 `tools/*/src/Main.cpp` | **不做；請主會話開卡** | 條件 (a) 已經成立（兩者都已合併）。合一要改 `engine/modules/shell` 與每個工具的 `Main.cpp`，AssetBuilder 卡（#522 AB-items）正在改 `tools/asset_builder`，放進 T4 會碰別卡的檔。ui_editor 的 `Main.cpp` 照現在的形寫，合一時一起算（第 7.8.11 節第 1 項） |
+| shell #497 待開卡 (2)～(5) | 動 voxel gui／shell／要新 CLI 文法／MCP | 不做 | T4 不動這些 |
+| shell #497 審查 6 件 (1)(2)(6) | 下一次動 `tools/voxel_map_editor/src/` | 不做 | T4 不動 voxel_map_editor（第 7.8.6 節） |
+| shell #497 審查 6 件 (3)(4) | 下一次動 `tools/audio_editor/src/` | **條件成立，不做** | T4 只改 audio_editor 的 `src/gui/EditorWindow.cpp`（接提問）；(3)(4) 是 audio 操作的錯誤與值域規則，和檔案操作 UI 無關，放進來會變成改 audio 的操作契約。留在原列 |
+| audio_editor `EditorWindow.cpp:78` 的註解過時 | #501 合併後，下一次動 audio_editor | **這次做** | 同一個檔，刪掉那句註解 |
+| #508 P8（CLI 骨架、檔案存取共用）；研究卡 #511 (3)（每個工具各包一份 `FileAccess`） | 照新模式改工具的那一批 | **不做；併進第 1 項待開卡** | 和 #497 (1) 是同一件「工具共用骨架」，一起做。ui_editor 這次會是第 6 份 `FileAccess`（約 60 行的薄包裝），合一時一起收 |
+| #508 P9 `Json::Writer` 照原文寫數字 | 有工具需要時 | 不做 | T4 用已公開的 `WriteValue`（前提 8），不需要新的 |
+| 工具 T1b (1) ProggyClean 的 MIT 全文 | 下次動授權告示 | 不做 | T4 只用既有的告示機制，不改它 |
+| 「同一個檔案」的判定要檔案身分比對 | 別的 Module 也要判同一檔時 | 不做 | 沒有內容根，不需要判「寫進資產根」 |
+| 工具 T2 審查 5 件 | 動 voxel 重新烘焙／T5 | 不做 | 條件不成立 |
+
+#### 7.8.9 判定、突變、步驟、估時、停止條件
+
+**判定**：
+
+- 第 7.2 節 T4 列改成：中間文件讀→寫→讀一致；寫出的固定形是不動點（`document` 經 codec 再嵌入）；`pvp_menu.json` 匯入→選檔→存，再開，`document` 除了字型那一欄和原檔的 codec 結果相同。
+- 路徑：寫成相對、用 `/`，整個資料夾搬走照樣開；檔不在照樣開並標出；壞引用照 T3 修訂 7 的三條。
+- 存檔只寫那一個檔（別的檔位元組不變）；不讀 catalog、`content.json`（測試用一個有 `content.json` 的資料夾，確認工具不碰它）。
+- 預覽：不開視窗跑 N 輪，預覽相機的 target 上有 ui_render 的 `Pass2D`、ImGui 相機取樣那個 target（T3 的 GUI smoke 同形）。
+- 未存提問：Open／New 在有改動時不換，三個答案各自的結果；沒有改動時直接換（四個工具各一案，提問本身的狀態機在 `imgui_tool_window` 測）。
+- Gizmo 與版面一致（第 7.8.7 節）。
+- Q-T4-2 選 B：作者給的圖片出現在 ui_render 的 pass 裡，作者持有的文件不向 AssetStore 要圖；Handle 的文件照舊。
+
+**突變**（D184）：`tools-ui-source-version`、`tools-ui-source-unknown-field-kept`、`tools-ui-path-absolute`、`tools-ui-path-backslash`、`tools-ui-broken-rewritten`、`tools-ui-missing-file-refused`、`tools-ui-import-writes-gyo-ui`（存成遊戲格式）、`tools-ui-undo-not-coalesced`、`tools-ui-gizmo-*`（照搬 master 的 gizmo 突變對象）、`tools-window-replace-skips-prompt`、`tools-window-save-answer-ignores-failure`；Q-T4-2＝B 加 `ui-author-image-requested`（作者持有的文件仍向 AssetStore 要圖）。
+
+**步驟與估時**：
+
+```text
+T4 ui_editor
+├─ 第 1 步  high｜驗路：world_ui＋ui_render 畫進 render target、ImGui::Image 顯示（不寫工具，先跑通最小的 World）    1.5 h
+├─ 第 2 步  high｜核心：gyo.ui_source（讀寫、外層、路徑、壞引用、匯入 gyo.ui）、編輯（元素種類表、結構操作、剪貼簿）、
+│               History、FileAccess                                                                    7 h
+├─ 第 3 步  high｜shell 操作表（結構操作各一個；屬性編輯用一個 ui.set_element，收那個元素的 gyo.ui 物件、由 codec 驗）、
+│               CLI（validate、roundtrip）、project.json、tools.csv、checks.json、README                    3.5 h
+├─ 第 4 步  high｜Q-T4-2（B：作者給的圖片；A 6～8 h；C 0.5 h）                                             3 h
+├─ 第 5 步  high｜GUI：imgui_tool_window、階層、檢視器、畫布（預覽、gizmo、吸附、方向鍵微調）、選檔與「找不到」的標示、
+│               互動模式（自訂指標、鍵盤、文字框）                                                         10 h
+├─ 第 6 步  high｜未存提問：imgui_tool_window 的提問＋接 model_viewer、item_editor、audio_editor、ui_editor          3 h
+└─ 第 7 步  high｜突變、設計審查、純粹 Code Review、修正、L1 三平台、dev_log                                 5 h
+```
+
+- **估時 29～37 h**（第 6 節 T4 列原 22～30 h）。多的：未存提問（〈後續小事〉那一列，約 +3 h）、Q-T4-2 的 Engine 補口（B 約 +3 h）、匯入 `gyo.ui`（約 +1 h）；少的：不做 catalog 掛載與 asset id 選擇器、不做自己的預覽畫法（約 −3 h）。這是修訂，隨子批宣告一起核准。Q-T4-2 選 A 時 32～42 h，選 C 時 26～34 h。
+- **停止條件**（第 8 節之外）：超過上限的 1.5 倍（B：37 h → 55.5 h；A 63 h；C 51 h）；第 1 步跑不通（world_ui 要改公開介面才畫得進 render target）→ 停、回報；互動模式的鍵盤或輸入法要改 Engine 的 input／picking／world_ui 公開介面才接得上 → 停、回報（互動模式可以先拆出去）；`gyo.ui` 的 codec 要改才裝得下路徑 → 停；`imgui_tool_window` 的公開介面要改到第 7.8.6 節以外 → 停、回報主會話；Q-T4-2 實作時要動的公開介面超過所選選項列的範圍 → 停。
+
+#### 7.8.10 要核准的事（上段）
+
+1. **Q-T4-1**：ui_editor 不讀 catalog、寫中間文件（推薦 A）。
+2. **中間文件 `gyo.ui_source` v1**（第 7.8.3 節）：形、對應表、檢查的分工（第 7.8.4 節）；開 `gyo.ui`＝匯入（第 7.8.3 節第 6 點）。
+3. **編輯模型**：`UiDocument`＋Engine codec，不動 json Module（第 7.8.2 節 (2)）。
+4. **Q-T4-2**：作者持有文件的圖片（推薦 B；A、C 見表）。
+5. **`imgui_tool_window` 的「換掉之前」提問與關窗提問的 Save**（第 7.8.6 節）。
+6. 估時 29～37 h（B）與停止條件（第 7.8.9 節）。
+
+卡片判、不必核准、可推翻的：preview 留在 Engine（第 7.8.2 節 (3)）；中間文件不另放檔案表（第 7.8.3 節第 4 點）；voxel_map_editor 不改（第 7.8.6 節）；〈後續小事〉的逐列判（第 7.8.8 節）；測試的分類（第 7.8.7 節）。
+
+#### 7.8.11 待開卡清單
+
+照批次表〈後續的觸發與開卡〉第 1 項：
+
+1. **工具共用骨架**：#497 待開卡 (1)（`CallCommandLine`、`Command()` 合一）＋#508 P8＋研究卡 #511 (3)（`FileAccess` 共用）。觸發：**已成立**（#497、#501 都已合併）；建議在 T4 合併後開，ui_editor 一起收。和 AssetBuilder 卡（`tools/asset_builder`）的先後由主會話排。
+2. **AssetBuilder 的 `gyo.ui_source` 轉換器**：照第 7.8.3 節的對應表與第 7.8.4 節的右欄。觸發：T4 合併後；併進 AssetBuilder 線（AB-adopt 或之後的子宣告），brief 帶第 7.8.3、7.8.4 節。
+3. **voxel_map_editor 的換檔提問統一**（改成和另外四個一樣的提問，第 7.8.6 節）。觸發：下一次動 `tools/voxel_map_editor/src/gui/` 的批（和 #497 待開卡 (2) 同批）。
+4. Q-T4-2 選 C 時：**作者持有的 UI 文件的圖片**（A 或 B）。觸發：第一份用到圖片的作者持有文件，或使用者提出。
 
 ## 8. 停止條件
 
