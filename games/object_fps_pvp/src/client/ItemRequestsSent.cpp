@@ -37,7 +37,7 @@ std::optional<PW::ItemOp> TakeDrop(ClientItemRequests& requests, const Players& 
     if (player == 0 || info.phase != PW::MatchPhase::Playing || players.Get<PW::PlayerCombat>(player)->life != sim::LifeState::Alive) return std::nullopt;
     const std::uint32_t slot = players.Get<PW::ActiveItem>(player)->slot;
     if (slot == 0) return std::nullopt;
-    const K::EntityId inHand = PW::SlotItem(held, items, player, slot);
+    const K::EntityId inHand = PW::ItemTree::InSlot(held, items, player, slot);
     if (inHand == 0) return std::nullopt;
     return PW::ItemOp{.kind = PW::ItemOpKind::Drop, .item = inHand};
 }
@@ -93,22 +93,28 @@ std::uint64_t FirstNumber() {
 
 } // namespace
 
-void BuildItemRequests(O::WorldSetup& setup, ClientExchange* exchange) {
+void BuildItemRequests(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     r.Resource<ClientItemRequests>({.name = "object_fps_pvp.ClientItemRequests"});
     r.AddSystem<&NoteItemResults>(InUpdate("object_fps_pvp.NoteItemResults"));
     r.AddSystem<&SendItemRequests>(InUpdate("object_fps_pvp.SendItemRequests"));
-    setup.Prepare([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+    setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         ClientItemRequests requests;
         requests.next = FirstNumber();
-        if (exchange != nullptr) {
-            if (auto inFlight = exchange->TakeItemRequests(); !inFlight.requests.empty()) requests.carried = std::move(inFlight);
-        }
         world.SetResource(std::move(requests));
         return {};
     });
-    if (exchange == nullptr) return;
-    setup.ExchangeOut([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+}
+
+void HandOverItemRequests(O::WorldSetup& setup, ClientExchange& exchange) {
+    // After BuildItemRequests' prepare (a World's prepares run in the order they are added): the resource is there.
+    setup.Prepare([exchange = &exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
+        if (auto inFlight = exchange->TakeItemRequests(); !inFlight.requests.empty()) {
+            world.ResourceMut<ClientItemRequests>()->carried = std::move(inFlight);
+        }
+        return {};
+    });
+    setup.ExchangeOut([exchange = &exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const ClientItemRequests& requests = *world.Resource<ClientItemRequests>();
         exchange->PutItemRequests(requests.carried ? *requests.carried : ClientExchange::ItemRequestsInFlight{requests.match, requests.pending});
         return {};

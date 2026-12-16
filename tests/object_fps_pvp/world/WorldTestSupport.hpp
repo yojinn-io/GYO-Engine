@@ -389,7 +389,7 @@ inline std::function<void(PW::WorldOptions&)> HandInMatch(const double seconds =
 }
 
 // The item request results an authority sent, as a test reads them (WithItemDriver wraps the World with them); a test
-// puts its requests in the World's ItemRequestLedger inbox itself, as the Match's AskItemRequests does.
+// puts its requests in the World's ItemInbox itself, as the Match's AskItemRequests does.
 struct ItemDriver final {
     static constexpr bool kInSummary = false;
     std::vector<PW::ItemRequestResult> results;

@@ -1303,7 +1303,7 @@ TEST_CASE("world: item requests: a step queue gives what was put, in order, and 
     CHECK_MESSAGE(queue.TakeAll().empty(), "[i4q-step-queue] taken once");
 }
 
-TEST_CASE("world: item requests: the ledger keeps each user's latest 256 results, the oldest dropped first") {
+TEST_CASE("world: item requests: the record keeps each user's latest 256 results, the oldest dropped first") {
     PW::ItemRequestRecord record;
     record.Keep(1, {500, PW::ItemRefusal::SlotTaken, 0});
     record.Keep(2, {500, std::nullopt, 3});

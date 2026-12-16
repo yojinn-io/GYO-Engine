@@ -46,7 +46,10 @@ struct ClientItemRequests final {
     std::vector<world::ItemRequestResult> recent;
 };
 
-// The resource and its Systems (Main/Update); with an exchange (a Sim World), the hand-over through it.
-void BuildItemRequests(GYO::Engine::Orchestration::WorldSetup& setup, ClientExchange* exchange);
+// The resource and its Systems (Main/Update): every Client World.
+void BuildItemRequests(GYO::Engine::Orchestration::WorldSetup& setup);
+// A Sim World's hand-over through the exchange (after BuildItemRequests): what the Sim World before left waiting is
+// taken when this one is made; what waits when it goes is put for the next.
+void HandOverItemRequests(GYO::Engine::Orchestration::WorldSetup& setup, ClientExchange& exchange);
 
 } // namespace object_fps_pvp::client
