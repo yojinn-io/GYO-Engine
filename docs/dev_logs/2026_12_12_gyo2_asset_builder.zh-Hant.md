@@ -490,4 +490,5 @@ Opus／high（`pure-code-reviewer`），範圍 `d10c2ae5d..69db9520d`，只讀 c
 
 - 本機：全量建置（`-j4`）0 個警告；`ctest -L "cpu|shader" -j4` 334/334 通過（主 checkout `build/evidence/v8-arch-gyo2-asset-builder/items/ctest-full-a0ea71fc8.log`）。
 - L1：[run 49792305159](https://github.com/yojinn-io/GYO-Engine/actions/runs/49792305159)，三平台第一次就全過，CI gate 綠。
-- Linux 突變：等主會話排時段（順序 #505 → #520 → #523 → 這張卡）。
+- Linux 突變（`container_run.py`，catalogs，`8fa37a653..049e8fddc`，95 條）：seed 4 CPU／8 GiB、`--seed-jobs 4`，2 段各 2 CPU／4 GiB（主會話排的時段；當時主機另有別卡 4 段共 8 CPU，合計 12）。VALID：87 條跑、86 killed、存活 1，8 條只在 macOS（照規則跳過）。結束後 `clean`。證據：主 checkout `build/evidence/ab-items/summary.txt`。
+  - 存活的 `tools-ab-record-spelling-first`：只在不分大小寫的卷上有作用。Linux 上測試走「拼法一致、重寫」那一支，`CheckSpelling` 拼法一致時都通過，突變前後行為一樣（Linux 上的等價突變）。darwin 兩輪都 killed。同組的 `tools-ab-case-*` 都標 `"platforms": ["darwin"]`，這條漏標，補上。不改測試、不改判定。

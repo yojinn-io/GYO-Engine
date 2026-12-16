@@ -1284,6 +1284,9 @@
    "guards": [
     "asset-builder-case-voxel-declaration 3.2"
    ],
+   "platforms": [
+    "darwin"
+   ],
    "file": "tools/asset_builder/src/Build.cpp",
    "find": "        if (output.perRecord) recordPaths.push_back(output.output.path);",
    "replace": "        if (output.perRecord) {\n            const std::array<std::string, 1> one{output.output.path};\n            if (auto spelled = detail::CheckSpelling(request.contentRoot, one); !spelled) return Base::Err(std::move(spelled).error());\n        }",
