@@ -1,8 +1,8 @@
 # 合併前核准頁：離場過場偶發（`v8-arch-gyo2-depart-shot-flaky`）
 
-更新：2026-12-16（L1 回歸與方向 1；2026-12-14 新頁）。
+更新：2026-12-17（Linux 完整重跑；2026-12-16 L1 回歸與方向 1；2026-12-14 新頁）。
 
-**狀態：驗證未完（L1 回歸已修，L1 三平台綠；Linux 完整重跑等主機時段）；完成後交使用者核准。合併要使用者另外說「合併」。**
+**狀態：驗證完成（L1 三平台綠；Linux 完整重跑 194/194 killed），等使用者核准。合併要使用者另外說「合併」。**
 
 - PR：[yojinn-io/GYO-Engine#517](https://github.com/yojinn-io/GYO-Engine/pull/517)
 - 宣告：[depart-shot-flaky-declaration.zh-Hant.md](depart-shot-flaky-declaration.zh-Hant.md)（2026-12-13 核准 A＋B；第 6 節是實作紀錄）。
@@ -19,6 +19,7 @@
 - **2026-12-16 L1 回歸**（run 49133470513，19 案）：A、B 都不改。失敗的是測試的前提與等待：(1) 多數案寫死「多人視角從 +Z 開始」，那是舊時序下 Client 的預設視角搶先蓋掉重生點 yaw 的結果，A 之後 Client 正確面向重生點（π/2），這些案改成先 `TurnTo` +Z 再放位置（2026-12-08 目標案已用同一做法）；(2) world 的 `Deploy(…, 4)` 與 fists 的「4 幀內到 Match」綁在 clock 領先量上，改成等 Match 跨過按鍵的 tick 再數。(1)(2) 判定不改。(3) 突變 `nt-clock-speed-reversed` 在 A／B 之後由旁邊的 CHECK 碰巧抓到，不是由「落後要加速」那條抓到：判定從「600 幀內最快 > 1」改成「延遲變大後第一次變速是加速」，比原本嚴、沒有放寬面（五點在本頁第 3 節）。(1)(2) 的五點檢證在宣告第 7 節，經過在 dev_log 2026-12-16 節。
 - **L1**：run 49805559295（`16f8a64a5`）三平台綠，tests.xml 328／328／334 案 0 失敗，上次的 19 案所在的 `object_fps_pvp.world`、`client.2`～`.4` 都通過。
 - **本機驗證（2026-12-16，Mac）**：pvp 全組 client 216/216、world 325/325；ctest 49 案中 48 通過，`object_fps_pvp.world` 在 load 約 65 下超過 ctest 120 s 上限（直接跑通過，CPU 57 s，改到的案合計 0.9 s）。D184 突變：world_time 9/9、net 10/10、pvp 73/73（其中 `pvp-character-not-shown` 的 cases 是 `client:*`，執行器的基準 300 s 一定逾時，另以 2400 s 單條跑、比對 expect，見第 5 節）。
+- **Linux 完整重跑（2026-12-17，`88a2e158b`）**：計畫 `pr517-88a2e158b`，範圍是 `95a3d1daa..88a2e158b` 改到的檔案（net 147、world_time 46、orchestration 1）。seed 4 CPU／8 GiB，2 段各 2 CPU／4 GiB。結果 **VALID，194/194 killed**（survived、wrong_failure、stale 都是 0）。證據在主 checkout 的 `build/evidence/pr517-88a2e158b/`（`summary.txt`）。
 
 ## 2. 和宣告不同的一處
 
