@@ -176,7 +176,7 @@ TEST_CASE("physics_picking: a UI over the same camera (layer 1) blocks the colli
     Camera3d(world);
     AddCollider(world, 90, P3::Ball{1.0F}, {0.0F, 0.0F, 5.0F});
     pending.otherHits.push_back(P::PointerHits{
-        .pointer = P::kMousePointer, .order = {0, 1, 0}, .picks = {{91, P::HitData{.camera = kCamera}}}});
+        .pointer = P::kMousePointer, .order = {0, 1, 0}, .picks = {{91, P::HitData{.camera = kCamera, .depth = 0.0F, .position = {}, .normal = {}}}}});
     world.Move(kCentre);
     world.Frame();
     CHECK(world.Hovered() == Ids{91});
