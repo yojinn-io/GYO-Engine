@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "name": "help",
+      "command": ["@EXECUTABLE:main@", "--help"],
+      "environment": [],
+      "profiles": ["quick", "release"],
+      "platforms": ["windows-x64", "linux-x64", "macos-arm64", "macos-x64"],
+      "gpu": false,
+      "timeout": 60
+    },
+    {
+      "name": "info",
+      "command": ["@EXECUTABLE:main@", "info", "@CHECK_ROOT@/animated_triangle.fbx"],
+      "environment": [],
+      "profiles": ["quick", "release"],
+      "platforms": ["windows-x64", "linux-x64", "macos-arm64", "macos-x64"],
+      "gpu": false,
+      "timeout": 60
+    }
+  ]
+}

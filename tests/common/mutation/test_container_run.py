@@ -1,10 +1,13 @@
 """container_run: which mutants a whole rerun selects, how they are split into segments, when a segment's run
 counts, how a mutant that was not killed is classified, what a run may take of the host and how its containers are
 named. Nothing here starts Docker: start and wait run against a Docker that only records the commands."""
+import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import container_run
 
@@ -94,6 +97,13 @@ class ReadRun(unittest.TestCase):
         _, problems = container_run.read_run(["m1"], 1, log("m1: killed"))
         self.assertTrue(problems)
 
+    def test_a_run_of_mutants_all_skipped_on_this_platform_counts(self):
+        text = log("m1: skipped (runs on darwin; this is linux)", "m2: skipped (runs on win32; this is linux)",
+                   "0/0 killed, 2 skipped on this platform")
+        outcomes, problems = container_run.read_run(["m1", "m2"], 0, text)
+        self.assertEqual(outcomes, {"m1": "skipped", "m2": "skipped"})
+        self.assertEqual(problems, [])
+
     def test_skipped_mutants_are_reported_but_left_out_of_the_total(self):
         text = log("m2: skipped (runs on win32; this is linux)", "m1: killed", "1/1 killed, 1 skipped on this platform")
         outcomes, problems = container_run.read_run(["m1", "m2"], 0, text)
@@ -133,27 +143,46 @@ class Judge(unittest.TestCase):
     plan = {"name": "n", "head": "h1", "base": "b1", "scope": "changed-files",
             "groups": {"c.json": {"m1": "t_tests", "m2": "t_tests", "m3": "command:go"}}}
     run_record = {"image": "i", "segments": [{"c.json": ["m1", "m3"]}, {"c.json": ["m2"]}]}
-    texts = {(0, "c.log"): log("started", "m1: killed", "m3: killed", "2/2 killed"),
-             (1, "c.log"): log("started", "m2: survived", "0/1 killed")}
+    texts = {(0, "c_cpu.log"): log("started", "m1: killed", "m3: killed", "2/2 killed"),
+             (0, "c_cpu1.log"): log("started", "m1: killed", "1/1 killed"),
+             (0, "c_gpu.log"): log("started", "m3: killed", "1/1 killed"),
+             (1, "c_cpu.log"): log("started", "m2: survived", "0/1 killed")}
 
-    def record(self, head="h1", finished=True, runs=None):
+    def record(self, head="h1", finished=True, runs=None, ids=("m1", "m3")):
         return {"head": head, "finished": finished,
-                "runs": [{"catalog": "c.json", "log": "c.log", "exit": 1}] if runs is None else runs}
+                "runs": [{"catalog": "c.json", "environment": "cpu", "ids": list(ids), "log": "c_cpu.log", "exit": 1}]
+                if runs is None else runs}
 
     def judged(self, records):
         return container_run.judge(self.plan, self.run_record, records, lambda index, name: self.texts[(index, name)])
 
+    def run_entry(self, environment, ids, log):
+        return {"catalog": "c.json", "environment": environment, "ids": ids, "log": log, "exit": 0}
+
     def test_a_complete_run_counts(self):
-        summary = self.judged([self.record(), self.record()])
+        summary = self.judged([self.record(), self.record(ids=["m2"])])
         self.assertTrue(summary["valid"], summary["problems"])
         self.assertEqual(summary["counts"], {"total": 3, "killed": 2, "survived": 1, "wrong_failure": 0, "stale": 0})
         self.assertEqual(summary["outcomes"], {"c.json": {"m1": "killed", "m3": "killed", "m2": "survived"}})
 
+    def test_a_catalog_run_once_per_step_counts(self):
+        steps = [self.run_entry("cpu", ["m1"], "c_cpu1.log"), self.run_entry("gpu", ["m3"], "c_gpu.log")]
+        summary = self.judged([self.record(runs=steps), self.record(ids=["m2"])])
+        self.assertTrue(summary["valid"], summary["problems"])
+        self.assertEqual(summary["outcomes"], {"c.json": {"m1": "killed", "m3": "killed", "m2": "survived"}})
+        self.assertEqual([r["environment"] for r in summary["segments"][0]["runs"]], ["cpu", "gpu"])
+
+    def test_runs_that_leave_out_or_repeat_a_planned_mutant_do_not_count(self):
+        for ids in ((["m1"],), (["m1"], ["m1", "m3"])):
+            with self.subTest(ids=ids):
+                runs = [self.run_entry("cpu", part, "c_cpu1.log") for part in ids]
+                self.assertFalse(self.judged([self.record(runs=runs), self.record(ids=["m2"])])["valid"])
+
     def test_another_head_does_not_count(self):
-        self.assertFalse(self.judged([self.record(), self.record(head="h2")])["valid"])
+        self.assertFalse(self.judged([self.record(), self.record(head="h2", ids=["m2"])])["valid"])
 
     def test_an_unfinished_segment_does_not_count(self):
-        self.assertFalse(self.judged([self.record(), self.record(finished=False)])["valid"])
+        self.assertFalse(self.judged([self.record(), self.record(finished=False, ids=["m2"])])["valid"])
 
     def test_a_catalog_not_run_does_not_count(self):
         self.assertFalse(self.judged([self.record(), self.record(runs=[])])["valid"])
@@ -162,7 +191,7 @@ class Judge(unittest.TestCase):
         self.assertFalse(self.judged([self.record(), None])["valid"])
 
     def test_group_means_keep_each_runs_first_timed_mutant_apart(self):
-        summary = self.judged([self.record(), self.record()])
+        summary = self.judged([self.record(), self.record(ids=["m2"])])
         means, first = container_run.group_means(self.plan, summary)
         self.assertEqual(means, {"command:go": 1.0})
         self.assertEqual(first, 1.0)
@@ -328,9 +357,14 @@ class Wait(unittest.TestCase):
 
 
 class SegmentUnderXvfb(unittest.TestCase):
-    def test_the_runner_runs_under_its_own_xvfb(self):
-        command = container_run.runner_command("c.json", ["m1", "m2"])
+    def test_the_gpu_steps_runner_runs_under_its_own_xvfb(self):
+        command = container_run.runner_command("c.json", ["m1", "m2"], gpu=True)
         self.assertEqual(command[:2], ["xvfb-run", "-a"])
+        self.assertEqual(command[-5:], ["--catalog", "c.json", "--only", "m1", "m2"])
+
+    def test_the_cpu_steps_runner_runs_without_a_display(self):
+        command = container_run.runner_command("c.json", ["m1", "m2"], gpu=False)
+        self.assertNotIn("xvfb-run", command)
         self.assertEqual(command[-5:], ["--catalog", "c.json", "--only", "m1", "m2"])
 
     def test_lavapipe_is_the_one_vulkan_driver(self):
@@ -348,6 +382,150 @@ class SegmentUnderXvfb(unittest.TestCase):
                     Path(icds, name).write_text("{}")
                 with self.assertRaises(SystemExit):
                     container_run.gpu_environment(icds, "/run")
+
+
+def ctest_test(name, label, *command):
+    """One test of `ctest --show-only=json-v1`."""
+    return {"name": name, "command": [f"/work/src/build/{command[0]}", *command[1:]],
+            "properties": [{"name": "LABELS", "value": [label]}]}
+
+
+# What the L1 rows run as CTest tests: the window's tests on SDL's dummy driver in the CPU step, the GPU device's
+# frames under Xvfb in the GPU step, and the GPU device's contracts (no GPU) in the CPU step.
+CTEST = [ctest_test("sdl_window.events", "cpu", "gyo_sdl_window_tests", "--test-case=sdl_window:*"),
+         ctest_test("sdl_gpu.frames", "gpu", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu frames:*"),
+         ctest_test("sdl_gpu.contracts", "cpu", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu contracts:*"),
+         ctest_test("sdl_gpu.unwritten", "cpu", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu unwritten:*",
+                    "--no-skip"),
+         ctest_test("render.unit", "cpu", "gyo_render_tests"),
+         ctest_test("sdl_gpu.taa", "gpu-slow", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu taa:*")]
+HOST_TOOLS = [ctest_test("process_texture_gap", "shader", "gyo_shader_host_tools")]
+
+
+class CaseFilters(unittest.TestCase):
+    def test_filters_split_at_unescaped_commas(self):
+        self.assertEqual(container_run.doctest_filters_of(["-s", "-tc=a\\,b,c*", "--test-case=d"]),
+                         ["a,b", "c*", "d"])
+
+    def test_no_filter_is_every_case(self):
+        self.assertIsNone(container_run.doctest_filters_of(["-s"]))
+        self.assertIsNone(container_run.doctest_filters_of(["-tc="]))
+
+    def test_filters_meet_when_a_name_matches_both(self):
+        self.assertTrue(container_run.overlap("sdl_gpu shadow: the view's shadow fallbacks*", "sdl_gpu shadow:*"))
+        self.assertTrue(container_run.overlap("sdl_gpu shadow:*", "sdl_gpu shadow: the view's shadow fallbacks*"))
+        self.assertTrue(container_run.overlap("ab*", "a*c"))
+        self.assertTrue(container_run.overlap("SDL_GPU Frames:*", "sdl_gpu frames:?"))
+
+    def test_filters_that_no_name_matches_both_do_not_meet(self):
+        self.assertFalse(container_run.overlap("sdl_gpu frames:*", "sdl_gpu contracts:*"))
+        self.assertFalse(container_run.overlap("a?c", "abcd"))
+        self.assertFalse(container_run.overlap("*x", "*y"))
+
+
+class FakeRunner:
+    """A run_mutations.py run that reports every mutant it is given killed."""
+
+    def __init__(self, command):
+        ids = command[command.index("--only") + 1:]
+        self.stdout = iter([f"{i}: killed\n" for i in ids] + [f"{len(ids)}/{len(ids)} killed\n"])
+
+    def wait(self):
+        return 0
+
+
+class SegmentEnvironment(unittest.TestCase):
+    """A segment runs each mutant as the L1 Linux row runs the CTest tests its check repeats: under Xvfb with SDL on X11
+    and Lavapipe when one of them is labelled gpu (the GPU step), as they are otherwise (the CPU step)."""
+    catalog = {"mutants": [
+        mutant("sw-held", target="gyo_sdl_window_tests", cases="sdl_window: SetWindowMode makes*"),
+        mutant("gp-frames", target="gyo_sdl_gpu_tests", cases="sdl_gpu frames:*"),
+        mutant("gp-contract", target="gyo_sdl_gpu_tests", cases="sdl_gpu contracts: a view*"),
+        mutant("gp-unwritten", target="gyo_sdl_gpu_tests",
+               command=["{exe:gyo_sdl_gpu_tests}", "-tc=sdl_gpu unwritten:*"]),
+        mutant("gp-frames-command", target="gyo_sdl_gpu_tests",
+               command=["{exe:gyo_sdl_gpu_tests}", "--test-case=sdl_gpu frames:*"]),
+        mutant("gp-every-case", target="gyo_sdl_gpu_tests"),
+        mutant("rd-whole", target="gyo_render_tests"),
+        mutant("sa-tool", target="gyo_shader_host_tools",
+               command=["ctest", "--test-dir", "{build}/host-tools", "-R", "process_texture_gap"]),
+        mutant("gp-by-ctest", target="gyo_sdl_gpu_tests",
+               command=["ctest", "--test-dir", "{build}", "-R", "^sdl_gpu\\.frames$"]),
+        mutant("sw-by-ctest", target="gyo_sdl_window_tests",
+               command=["ctest", "--test-dir", "{build}", "-R", "^sdl_window\\.events$"]),
+        mutant("gp-wrapped", target="gyo_sdl_gpu_tests",
+               command=["{python}", "-c", "wrapper", "{exe:gyo_sdl_gpu_tests}", "--test-case=sdl_gpu frames:*"]),
+        mutant("gp-label-matched", target="gyo_sdl_gpu_tests", cases="sdl_gpu taa:*"),
+        mutant("guard", command=["{python}", "-B", "tests/guard.py"])]}
+
+    def segment(self, ids, listing_exit=0):
+        """{tuple of ids: (command, environment)} of each runner the segment starts for `ids` of c.json, and the
+        segment's record."""
+        started = {}
+
+        def popen(command, cwd, env, **options):
+            started[tuple(command[command.index("--only") + 1:])] = (command, env)
+            return FakeRunner(command)
+
+        def run(command, **options):
+            if command[0] == "git":
+                return subprocess.CompletedProcess(command, 0, "h1\n")
+            if command[0] == "ctest":
+                tests = HOST_TOOLS if command[command.index("--test-dir") + 1].endswith("host-tools") else CTEST
+                return subprocess.CompletedProcess(command, listing_exit,
+                                                   json.dumps({"kind": "ctestInfo", "tests": tests}))
+            raise AssertionError(command)
+
+        with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as icds:
+            Path(icds, "lvp_icd.x86_64.json").write_text("{}")
+            Path(work, "tool").mkdir()
+            Path(work, "tool", "run.json").write_text(json.dumps({"head": "h1", "segments": [{"c.json": ids}]}))
+            Path(work, "src").mkdir()
+            Path(work, "src", "c.json").write_text(json.dumps(self.catalog))
+            with mock.patch.object(container_run, "WORK", Path(work)), \
+                    mock.patch.object(container_run, "ICD_DIRECTORY", Path(icds)), \
+                    mock.patch.object(container_run.subprocess, "Popen", popen), \
+                    mock.patch.object(container_run.subprocess, "run", run), \
+                    mock.patch.dict(os.environ):
+                os.environ.pop("SDL_VIDEODRIVER", None)
+                container_run.segment(0)
+                record = json.loads(Path(work, "out", "segment.json").read_text())
+        return started, record
+
+    def test_a_window_test_of_the_cpu_step_runs_without_x11_or_xvfb(self):
+        started, _ = self.segment(["sw-held"])
+        command, environment = started[("sw-held",)]
+        self.assertIsNone(environment.get("SDL_VIDEODRIVER"))
+        self.assertIsNone(environment.get("VK_DRIVER_FILES"))
+        self.assertNotEqual(command[0], "xvfb-run")
+
+    def test_a_test_of_the_gpu_step_runs_under_xvfb_on_x11_and_lavapipe(self):
+        started, _ = self.segment(["gp-frames"])
+        command, environment = started[("gp-frames",)]
+        self.assertEqual(command[0], "xvfb-run")
+        self.assertEqual(environment["SDL_VIDEODRIVER"], "x11")
+        self.assertTrue(environment["VK_DRIVER_FILES"].endswith("lvp_icd.x86_64.json"))
+
+    def test_a_catalog_runs_once_per_step_with_each_mutant_once(self):
+        ids = [m["id"] for m in self.catalog["mutants"]]
+        started, record = self.segment(ids)
+        gpu = ("gp-frames", "gp-frames-command", "gp-every-case", "gp-by-ctest", "gp-wrapped", "gp-label-matched")
+        cpu = ("sw-held", "gp-contract", "gp-unwritten", "rd-whole", "sa-tool", "sw-by-ctest", "guard")
+        self.assertEqual(set(started), {cpu, gpu})
+        self.assertEqual(started[gpu][1]["SDL_VIDEODRIVER"], "x11")
+        self.assertIsNone(started[cpu][1].get("SDL_VIDEODRIVER"))
+        self.assertEqual([(r["catalog"], tuple(r["ids"])) for r in record["runs"]], [("c.json", cpu), ("c.json", gpu)])
+        self.assertEqual(len({r["log"] for r in record["runs"]}), 2)
+        self.assertTrue(record["finished"])
+
+    def test_the_record_names_the_tests_that_decided_each_step(self):
+        _, record = self.segment(["sw-held", "gp-frames", "guard"])
+        tests = {i: names for r in record["runs"] for i, names in r["tests"].items()}
+        self.assertEqual(tests, {"sw-held": ["sdl_window.events"], "gp-frames": ["sdl_gpu.frames"], "guard": []})
+
+    def test_a_failed_test_listing_stops_the_segment(self):
+        with self.assertRaises(SystemExit):
+            self.segment(["sw-held"], listing_exit=1)
 
 
 if __name__ == "__main__":
