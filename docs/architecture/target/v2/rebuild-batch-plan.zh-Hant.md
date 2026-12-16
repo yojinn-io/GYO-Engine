@@ -438,6 +438,7 @@ Engine 機制
 | **OS 層 errno 對應有重複**：`Process::Run`、`Files::ListDirectory` 與既有的 errno→錯誤對應各寫一份，收斂成一處 | #515 AB-bake dev_log〈AB-bake〉 | 下一次動 `engine/modules/os/` 的 POSIX adapter 錯誤對應的批 |
 | **`PlayedMatch` 的建構子改成 options struct＋designated initializer**（`BuildMatch` 的 12 個位置參數同理） | #503 合併前核准頁第 4 節（純淨審查第 4 點） | 下一次動 `tests/object_fps_pvp/world/WorldTestSupport.hpp` 的 `PlayedMatch` 建構子或 `BuildMatch` 的批 |
 | **`SwitchTests.cpp`、`DryFireTests.cpp` 的 `Combat` 複本刪掉**（`PlayedMatch` 已有） | #503 合併前核准頁第 4 節（純淨審查第 5 點） | 下一次動 `tests/object_fps_pvp/world/SwitchTests.cpp` 或 `tests/object_fps_pvp/world/DryFireTests.cpp` 的批 |
+| **`present::ClientView` 產品沒有呼叫者**：`HitFeedback.cpp:226` 的 `Turn` 等只有 `HitFeedbackTests` 在用；「晃動只到相機」這條性質測的是這個副本，不是產品的 `PlaceCamera`（`ClientWorld.cpp:883`）。判「該不該存在」：刪掉副本、把性質測到 `PlaceCamera` 上，或讓產品改用它 | #521 滑鼠靈敏度宣告第 7 節 | 下一次動 `games/object_fps_pvp/src/present/HitFeedback.cpp` 或 `ClientWorld.cpp` 的 `PlaceCamera` 的批，或下次 object_fps_pvp 的純淨 Code Review |
 
 ## 渲染管線線（全部要做，待開卡）
 
