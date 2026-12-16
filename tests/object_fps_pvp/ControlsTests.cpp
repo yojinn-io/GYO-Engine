@@ -177,6 +177,21 @@ TEST_CASE("PvP controls: keys move and the mouse turns only while captured") {
     CHECK(input.pitch == object_fps_pvp::sim::MaximumPitchRadians);
 }
 
+TEST_CASE("PvP controls: the mouse sensitivity scales the turn, yaw and pitch alike; the pitch still stops at its limit") {
+    Controls controls{Settings()};
+    controls.Apply(Click());
+    ControlsFrame turn = Focused();
+    turn.motion = {100.0F, 40.0F};
+    turn.mouseSensitivity = 2.0F;
+    controls.Apply(turn);
+    StepInput input = controls.Take();
+    CHECK_MESSAGE(input.yaw == doctest::Approx(200.0F * MouseRadiansPerCount), "[controls-sensitivity-yaw]");
+    CHECK_MESSAGE(input.pitch == doctest::Approx(80.0F * MouseRadiansPerCount), "[controls-sensitivity-pitch]");
+    turn.motion = {0.0F, 100000.0F};
+    controls.Apply(turn);
+    CHECK(controls.Take().pitch == object_fps_pvp::sim::MaximumPitchRadians);
+}
+
 TEST_CASE("PvP controls: the jump key held is carried with every step while captured, unlike the press") {
     Controls controls{Settings()};
     ControlsFrame held = Focused();

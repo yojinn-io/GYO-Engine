@@ -133,7 +133,7 @@ TEST_CASE("[ab-ops-check] asset.check answers up to date, or what a build would 
 
 TEST_CASE("[ab-ops-schema] every operation's arguments have a JSON Schema that reads back") {
     const OperationTable table = MakeOperationTable();
-    CHECK(table.Infos().size() == 3);
+    CHECK(table.Infos().size() == 4);
     for (const Shell::OperationInfo& info : table.Infos()) {
         CAPTURE(info.name);
         CHECK(info.name.rfind("asset.", 0) == 0);
@@ -141,8 +141,8 @@ TEST_CASE("[ab-ops-schema] every operation's arguments have a JSON Schema that r
         REQUIRE(schema.has_value());
         CHECK(Json::Parse(*schema).has_value());
     }
-    for (const std::string_view command : {"import", "build", "check"}) {
+    for (const std::string_view command : {"import", "build", "check", "bake"}) {
         REQUIRE(table.Find(OperationForCommand(command)) != nullptr);
     }
-    CHECK(OperationForCommand("bake").empty());
+    CHECK(OperationForCommand("bake-all").empty());
 }
