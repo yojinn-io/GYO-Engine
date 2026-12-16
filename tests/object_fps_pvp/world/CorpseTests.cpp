@@ -20,51 +20,12 @@ namespace {
 
 using List = std::vector<PW::CarriedItem>;
 
-// A Match whose players a test puts in itself (no connection), on the stage adjust says (none: the first, the training
-// ground, which leaves a dead player's items on a corpse).
-struct CorpseMatch {
-    std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
-    std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
-    std::unique_ptr<O::Product> product;
-    K::EntityId next = 5'000'001;
-    K::EntityId nextItem = 6'000'001;
-
-    explicit CorpseMatch(const std::function<void(PW::WorldOptions&)>& adjust = {}) {
-        product = BuildMatch(ShippedContent(), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                             [c = clock] { return *c; }, 0, {}, 60, 0, {}, LoadoutForUsers(), adjust);
-        Run(1);
-    }
-    K::World& World() { return GameWorld(*product); }
-    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw, const List& list = PlayerLoadout()) {
-        const K::EntityId id = next++;
-        PW::PlayerBody body;
-        body.feet = feet;
-        body.yaw = yaw;
-        PW::PlayerCombat combat;
-        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitLog{});
-        World().Insert(id, PW::PickupRecord{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
-        World().Insert(id, PW::ActiveItem{});
-        World().Insert(id, PW::WeaponTiming{});
-        if (!list.empty()) Equip(World(), id, nextItem, list);
-        return id;
-    }
-    void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
-    void Run(const int frames) {
-        for (int i = 0; i < frames; ++i) {
-            REQUIRE(static_cast<bool>(product->RunFrame()));
-            *clock += Ms(16);
-        }
-    }
+// A Match whose players a test puts in itself (no connection), on the stage given (an index into the content's stages;
+// the first, the training ground, leaves a dead player's items on a corpse).
+struct CorpseMatch : PlayedMatch {
+    explicit CorpseMatch(const std::size_t stage = 0) : PlayedMatch(ShippedContent(), 0, 0, {}, stage) {}
     // The player falls out of the arena in the next step (its feet below the kill height: MovePlayers kills it).
     void FallOut(const K::EntityId id) { World().GetMut<PW::PlayerBody>(id)->feet.y = World().Resource<PW::GameRules>()->arena.killHeight - 1.0F; }
-    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
 };
 
 PW::PlayerInput Input(const float yaw, const float pitch = 0.0F) {
@@ -199,7 +160,7 @@ TEST_CASE("world: corpses: a player shot mid-reload: the weapon on its corpse lo
 }
 
 TEST_CASE("world: corpses: on the field a dead player keeps its items and leaves no corpse") {
-    CorpseMatch match([](PW::WorldOptions& options) { options.stage = Field(); });
+    CorpseMatch match(Field());
     const K::EntityId b = match.AddPlayer({5, 0, 8}, 0.0F, WithPack());
     const std::map<K::EntityId, std::uint32_t> before = HeldBy(match.World(), b);
     match.FallOut(b);

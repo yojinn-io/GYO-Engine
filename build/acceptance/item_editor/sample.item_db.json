@@ -1,0 +1,27 @@
+{
+  "schema": "gyo.item_db",
+  "version": 1,
+  "items": [
+    {
+      "id": "nail_ammo",
+      "name": "Nails",
+      "description": "A box of nails.",
+      "slots": [
+        "pocket",
+        "pack"
+      ],
+      "stack": 60,
+      "caliber": "nail",
+      "ground_size": [
+        0.2,
+        0.12,
+        0.15
+      ],
+      "color": [
+        0.75,
+        0.6,
+        0.2
+      ]
+    }
+  ]
+}

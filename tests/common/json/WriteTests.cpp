@@ -569,6 +569,24 @@ TEST_CASE("Writer: an indented layout leaves a lone value and empty containers o
                 indented) == "[]");
 }
 
+TEST_CASE("Writer: lines keeps the containers from that level down on the line they start on") {
+    // Level 0 is the top-level object; "moves" (level 1) breaks, its elements (level 2) do not.
+    CHECK(Write(WriteSample, Layout{.indent = 2, .lines = 2}) ==
+          "{\n  \"tick\": 1207,\n  \"player\": -3,\n  \"moves\": [\n    true,\n    null,\n    {},\n    [],\n"
+          "    {\"x\": 0.5}\n  ],\n  \"name\": \"p\\n3\"\n}");
+    CHECK(Write(WriteSample, Layout{.indent = 2, .lines = 1}) ==
+          "{\n  \"tick\": 1207,\n  \"player\": -3,\n  \"moves\": [true, null, {}, [], {\"x\": 0.5}],\n"
+          "  \"name\": \"p\\n3\"\n}");
+    // lines 0: everything on one line, with the spaces of the indented form.
+    CHECK(Write(WriteSample, Layout{.indent = 2, .lines = 0}) ==
+          R"({"tick": 1207, "player": -3, "moves": [true, null, {}, [], {"x": 0.5}], "name": "p\n3"})");
+    // Deeper than the levels there are, and with indent 0, lines changes nothing.
+    CHECK(Write(WriteSample, Layout{.indent = 2, .lines = 3}) == kSampleTwoSpaces);
+    CHECK(Write(WriteSample, Layout{.lines = 1}) == kSampleCompact);
+    // Through WriteValue, which a catalog's preserved members are written with.
+    CHECK(Rewrite(kSampleCompact, Layout{.indent = 2, .lines = 1}) == Write(WriteSample, Layout{.indent = 2, .lines = 1}));
+}
+
 TEST_CASE("Writer: the layout changes only whitespace between tokens") {
     // Both directions through Parse and WriteValue: the indented text reads back
     // to the compact one, the compact text writes out as the indented one.

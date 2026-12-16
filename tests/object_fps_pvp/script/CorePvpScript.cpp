@@ -42,6 +42,7 @@
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "engine/authority/Consistency.hpp"
@@ -447,14 +448,7 @@ struct Lone {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         PW::PlayerCombat combat;
         combat.hp = rules.stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitLog{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
-        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
+        PW::PutPlayer(World(), id, {.body = body, .combat = combat, .user = id, .active = {}});  // its hand: PutCarried
         const std::vector<PW::CarriedItem> loadout = Loadout();
         const PW::CarriedPlan plan = PW::PlanCarried(rules, id, loadout);
         Must(plan.refused.empty(), label + ": the loadout is refused");

@@ -28,59 +28,16 @@ namespace {
 std::uint32_t Capacity() { return ShippedContent()->weapons.front().rules.magazine->capacity; }
 std::uint32_t MaximumHp() { return ShippedContent()->character->stats.maximumHp; }
 
-// A lone Match: players are put in by the test outside every allotter range, their input written directly.
-struct LoneMatch {
-    std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
-    std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
-    std::unique_ptr<O::Product> product;
-    K::EntityId next = 5'000'001;
-    K::EntityId nextItem = 6'000'001;
-
-    explicit LoneMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent()) {
-        product = BuildMatch(std::move(content), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                             [c = clock] { return *c; });
-        Run(1);
-    }
-    K::World& World() { return GameWorld(*product); }
-    // A seated player as SeatPlayers leaves it (its PlayerMotion carries the pose the shots meet).
-    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw = 0.0F) {
-        const K::EntityId id = next++;
-        PW::PlayerBody body;
-        body.feet = feet;
-        body.yaw = yaw;
-        PW::PlayerCombat combat;
-        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitLog{});
-        World().Insert(id, PW::PickupRecord{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
-        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
-        World().Insert(id, PW::Searching{});  // its search's state, as a spawned player has
-        World().Insert(id, PW::Revealed{});
-        Equip(World(), id, nextItem);
-        return id;
-    }
-    void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
+// A lone Match of a content, playing its first team rule: players are put in by the test outside every allotter range,
+// their input written directly.
+struct LoneMatch : PlayedMatch {
+    explicit LoneMatch(std::shared_ptr<const PW::GameContent> content = ShippedContent()) : PlayedMatch(std::move(content), 0) {}
     // Other walls than the map's (a test's own geometry).
     void SetWalls(const std::vector<Math::Aabb>& boxes) {
         auto built = GYO::Engine::Physics3d::BoxSet::Build(boxes);
         REQUIRE(static_cast<bool>(built));
         World().Insert(PW::kArenaEntity, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{std::move(*built)}});
     }
-    void Run(const int frames) {
-        for (int i = 0; i < frames; ++i) {
-            REQUIRE(static_cast<bool>(product->RunFrame()));
-            *clock += Ms(16);
-        }
-    }
-    const PW::PlayerBody& Body(const K::EntityId id) { return *World().Get<PW::PlayerBody>(id); }
-    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
-    std::uint32_t Rounds(const K::EntityId id) { return HeldMagazine(World(), id).rounds; }
-    const PW::WeaponTiming& Timing(const K::EntityId id) { return HeldTiming(World(), id); }
 };
 
 PW::PlayerInput Input(const float forward, const float right, const float yaw, const float pitch = 0.0F) {

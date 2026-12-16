@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Mutants of the audio editor (tools/audio_editor: the clip format, the registration in a content root, the commands; the window's editor, preview, project file and its unsaved state; the dialogs' bookkeeping and the close prompt are imgui_tool_window's, plugins/imgui_tool_window/tests/mutations.json; the package's third-party notice, build/cmake/GyoLicenses.cmake); tools-port declaration section 7.2 (T1). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/audio_editor/mutations.json. tools-audio-overwrite-other-asset runs where file names ignore case (macOS, Windows): on Linux the other case is another file. tools-audio-cli-read-failed finds the gui variant's executable at <build>/../../toolchain/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build; a released tool is built into the toolchain's folder) and runs on macOS and Linux only. Not added (with the reason): EditCatalogText's comparison of the edited text with the planned catalog (the edits are right, so no test can make them differ: an equivalent mutant; tools-audio-update-drops-fields shows a wrong edit is refused); the comparison after writing and the check that the catalog did not change between its two reads (both differ only when another writer changes the files in between); master's ae-clip-not-resampled (its ConvertToClip is gone: tools-audio-rate-kept is the same decision in RenderPlanes) and ae-guard-game-target (the dependency guard is not carried). The tools-audio- mutants of the resampling, the 24-bit reading and the quantizing are master's (docs/tools/plans/v8/scripts/audio_editor_mutations.json on master), run against master's tests carried unchanged.",
+ "description": "Mutants of the audio editor (tools/audio_editor: the clip format, writing the clip to a file, the commands; the window's editor, preview, project file and its unsaved state; the dialogs' bookkeeping and the close prompt are imgui_tool_window's, plugins/imgui_tool_window/tests/mutations.json; the package's third-party notice, build/cmake/GyoLicenses.cmake); tools-port declaration section 7.2 (T1). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/audio_editor/mutations.json. tools-audio-cli-read-failed finds the gui variant's executable at <build>/../../toolchain/bin (the default GYO_OUTPUT_ROOT with the build tree under build/target/_build; a released tool is built into the toolchain's folder) and runs on macOS and Linux only. The registration's mutants moved to tests/asset_builder/mutations.json (tools-ab-) with Registration.cpp; tools-audio-project-in-content and audio-content-root-unread-succeeds were retired with the content root (asset-builder-declaration 6). audio-editor-failure-writes-status was retired when the window took the status line from the Editor (design review step 8): the Editor has no message to write. Not added (with the reason): master's ae-clip-not-resampled (its ConvertToClip is gone: tools-audio-rate-kept is the same decision in RenderPlanes) and ae-guard-game-target (the dependency guard is not carried). The tools-audio- mutants of the resampling, the 24-bit reading and the quantizing are master's (docs/tools/plans/v8/scripts/audio_editor_mutations.json on master), run against master's tests carried unchanged.",
  "mutants": [
   {
    "id": "tools-audio-resample-cutoff",
@@ -136,13 +136,14 @@
    "id": "tools-audio-overwrite-source",
    "what": "the clip may overwrite its source",
    "guards": [
-    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)"
+    "tools-port-declaration 7.2 T1 (master's mutant, the judgment carried)",
+    "asset-builder-declaration AB-8"
    ],
    "file": "tools/audio_editor/src/SoundExport.cpp",
-   "find": "std::vector<std::string> kept{request.sourcePath,\n",
-   "replace": "std::vector<std::string> kept{\n",
+   "find": "    if (*source == *output) {",
+   "replace": "    if (false) {",
    "target": "gyo_audio_editor_tests",
-   "cases": "ExportSound refuses to overwrite*",
+   "cases": "ExportSound refuses no output*",
    "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct"
   },
   {
@@ -159,164 +160,18 @@
    "expect": "CHECK\\( report->frames == 653 \\) is NOT correct"
   },
   {
-   "id": "tools-audio-catalog-reformat",
-   "what": "the catalog is written anew by asset's writer instead of edited",
-   "guards": [
-    "tools-port-declaration 7.2 T1"
-   ],
-   "file": "tools/audio_editor/src/Registration.cpp",
-   "find": "    return edited;\n}",
-   "replace": "    return std::string(Asset::WriteCatalog(*reread).value());\n}",
-   "target": "gyo_audio_editor_tests",
-   "cases": "C2*",
-   "expect": "CHECK\\( added\\.text == Replaced"
-  },
-  {
-   "id": "tools-audio-dup-id-accepted",
-   "what": "an id registered in another catalog than the one chosen is added again",
-   "guards": [
-    "tools-port-declaration 7.2 T1"
-   ],
-   "file": "tools/audio_editor/src/Registration.cpp",
-   "find": "if (existing.id.Text() == request.id) {",
-   "replace": "if (existing.id.Text() == request.id && catalog == plan.catalog) {",
-   "target": "gyo_audio_editor_tests",
-   "cases": "A registered id stays in its catalog*",
-   "expect": "CHECK\\( kept->catalog == 1 \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-update-drops-fields",
-   "what": "an update writes the whole entry anew and drops its other members",
-   "guards": [
-    "tools-port-declaration 7.2 T1"
-   ],
-   "file": "tools/audio_editor/src/Registration.cpp",
-   "find": "edited.replace(value->first, value->second - value->first, *path);",
-   "replace": "edited.replace(begin, end - begin, \"{\\\"id\\\": \\\"\" + request.id + \"\\\", \\\"type\\\": \\\"\" + request.type + \"\\\", \\\"path\\\": \" + *path + \"}\");",
-   "target": "gyo_audio_editor_tests",
-   "cases": "E1*",
-   "expect": "REQUIRE\\( edited\\.has_value\\(\\) \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-new-in-wrong-catalog",
-   "what": "a new id goes to the first catalog whatever --catalog names",
-   "guards": [
-    "tools-port-declaration 7.2 T1"
-   ],
-   "file": "tools/audio_editor/src/Registration.cpp",
-   "find": "RegistrationPlan plan{named.value_or(0), false, std::nullopt};",
-   "replace": "RegistrationPlan plan{0, false, std::nullopt};",
-   "target": "gyo_audio_editor_tests",
-   "cases": "A new id goes to the catalog named*",
-   "expect": "CHECK\\( named->catalog == 1 \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-type-change-accepted",
-   "what": "an id registered with another type is updated",
-   "guards": [
-    "tools-port-declaration 7.2 T1"
-   ],
-   "file": "tools/audio_editor/src/Registration.cpp",
-   "find": "if (existing.type != request.type) {",
-   "replace": "if (false) {",
-   "target": "gyo_audio_editor_tests",
-   "cases": "C5*",
-   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-shared-path-accepted",
-   "what": "a path registered under another id is registered again",
-   "guards": [
-    "tools-port-declaration 7.2 T1"
-   ],
-   "file": "tools/audio_editor/src/Registration.cpp",
-   "find": "} else if (existing.path == request.path) {",
-   "replace": "} else if (false) {",
-   "target": "gyo_audio_editor_tests",
-   "cases": "C5*",
-   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-other-catalog-accepted",
-   "what": "--catalog naming another catalog than the id's is ignored",
-   "guards": [
-    "tools-port-declaration 7.2 T1"
-   ],
-   "file": "tools/audio_editor/src/Registration.cpp",
-   "find": "if (named && *named != catalog) {",
-   "replace": "if (false) {",
-   "target": "gyo_audio_editor_tests",
-   "cases": "A registered id stays in its catalog*",
-   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-id-form",
-   "what": "an id outside asset's form is registered",
-   "guards": [
-    "tools-port-declaration 7.2 T1"
-   ],
-   "file": "tools/audio_editor/src/Registration.cpp",
-   "find": "if (!Asset::IsValidAssetId(request.id)) {",
-   "replace": "if (request.id.empty()) {",
-   "target": "gyo_audio_editor_tests",
-   "cases": "C6*",
-   "expect": "REQUIRE_FALSE\\( plan\\.has_value\\(\\) \\) is NOT correct"
-  },
-  {
    "id": "tools-audio-not-wav-accepted",
-   "what": "a path not ending in .wav is registered as a sound",
+   "what": "an output of an extension the sound loader does not take (WavLoader::kFormats) is written",
    "guards": [
-    "tools-port-declaration 7.2 T1"
+    "tools-port-declaration 7.2 T1",
+    "asset-builder-declaration AB-8"
    ],
    "file": "tools/audio_editor/src/SoundExport.cpp",
-   "find": "if (Asset::PathExtension(request.path) != WavLoader::kFormats.front()) {",
-   "replace": "if (false) {",
+   "find": "    if (!IsSoundName(request.outputPath)) {",
+   "replace": "    if (false) {",
    "target": "gyo_audio_editor_tests",
-   "cases": "ExportSound refuses to overwrite*",
+   "cases": "ExportSound refuses no output*",
    "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-overwrite-catalog",
-   "what": "the clip may replace a catalog",
-   "guards": [
-    "tools-port-declaration 7.2 T1"
-   ],
-   "file": "tools/audio_editor/src/SoundExport.cpp",
-   "find": "kept.push_back(Asset::JoinContentRoot(request.contentRoot, name));",
-   "replace": "(void)name;",
-   "target": "gyo_audio_editor_tests",
-   "cases": "ExportSound refuses to overwrite*",
-   "expect": "CHECK\\( ReadText\\(workspace\\.content / \\\"audio\\\" / \\\"list\\.wav\\\"\\) == "
-  },
-  {
-   "id": "tools-audio-overwrite-other-asset",
-   "what": "the clip may replace another registered asset's file named in another case",
-   "guards": [
-    "tools-port-declaration 7.2 T1"
-   ],
-   "file": "tools/audio_editor/src/SoundExport.cpp",
-   "find": "if (entry.id.Text() != request.id) kept.push_back(Asset::JoinContentRoot(request.contentRoot, entry.path));",
-   "replace": "(void)entry;",
-   "target": "gyo_audio_editor_tests",
-   "cases": "ExportSound never replaces*",
-   "platforms": [
-    "darwin",
-    "win32"
-   ],
-   "expect": "CHECK\\( ReadText\\(workspace\\.content / \\\"audio\\\" / \\\"shot\\.wav\\\"\\) == \\\"ORIGINAL\\\" \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-crlf-ignored",
-   "what": "a new line ends in LF in a CRLF catalog",
-   "guards": [
-    "tools-port-declaration 7.2 T1"
-   ],
-   "file": "tools/audio_editor/src/Registration.cpp",
-   "find": "return end != std::string_view::npos && end > 0 && text[end - 1] == '\\r' ? \"\\r\\n\" : \"\\n\";",
-   "replace": "return \"\\n\";",
-   "target": "gyo_audio_editor_tests",
-   "cases": "A new line follows*",
-   "expect": "CHECK\\( crlf\\.text =="
   },
   {
    "id": "tools-audio-cli-read-failed",
@@ -359,29 +214,17 @@
   },
   {
    "id": "tools-audio-project-version",
-   "what": "a project of another version is read",
+   "what": "a project of a version other than 3 or 2 is read",
    "guards": [
-    "tools-port-declaration 7.2 T1 (T1b)"
+    "tools-port-declaration 7.2 T1 (T1b)",
+    "asset-builder-declaration AB-8"
    ],
    "file": "tools/audio_editor/src/ProjectFile.cpp",
-   "find": "*version->AsUint64() != kProjectVersion",
-   "replace": "*version->AsUint64() == 0",
+   "find": "    if (!version || (*version != kProjectVersion && *version != kVersion2)) {",
+   "replace": "    if (!version) {",
    "target": "gyo_audio_editor_tests",
-   "cases": "A project reads back as saved*",
+   "cases": "A project of another version*",
    "expect": "REQUIRE_FALSE\\( other\\.has_value\\(\\) \\) is NOT correct"
-  },
-  {
-   "id": "tools-audio-project-in-content",
-   "what": "a project is saved inside the content root",
-   "guards": [
-    "tools-port-declaration 7.2 T1 (T1b)"
-   ],
-   "file": "tools/audio_editor/src/ProjectFile.cpp",
-   "find": "        if (*within) {",
-   "replace": "        if (false) {",
-   "target": "gyo_audio_editor_tests",
-   "cases": "A project reads back as saved*",
-   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-audio-preview-keeps-previous",
@@ -424,29 +267,31 @@
   },
   {
    "id": "tools-audio-open-project-untold",
-   "what": "opening a project drops what its content root says about it (the catalog it does not list)",
+   "what": "opening a version 2 project does not say where its clip now goes and that its catalog and id are dropped",
    "guards": [
-    "tools-port-declaration 7.2 T1 (T1b)"
+    "tools-port-declaration 7.2 T1 (T1b)",
+    "asset-builder-declaration AB-8"
    ],
    "file": "tools/audio_editor/src/Editor.cpp",
-   "find": "    status_ = \"Opened project \" + path + \". \" + status_ + (root.empty() ? \"\" : \". \" + root);",
-   "replace": "    status_ = \"Opened project \" + path + \". \" + status_;",
+   "find": "        message += \". A version \" + std::to_string(loaded->version) + \" project: the clip goes to \" +\n                   (project_.request.outputPath.empty() ? std::string(\"no output yet\") : project_.request.outputPath) +\n                   \", its catalog and id are dropped (AssetBuilder's import registers the clip); saving writes version \" +\n                   std::to_string(kProjectVersion);\n",
+   "replace": "",
    "target": "gyo_audio_editor_tests",
-   "cases": "Opening a project tells*",
-   "expect": "CHECK\\( opened\\.Status\\(\\)\\.find\\(\"lists no catalog gone\\.json\"\\) != std::string::npos \\) is NOT correct"
+   "cases": "A version 2 project opens as version 3*",
+   "expect": "CHECK\\( opened->find\\(\"A version 2 project\"\\) != std::string::npos \\) is NOT correct"
   },
   {
    "id": "tools-audio-open-project-rewrites",
-   "what": "opening a project changes it to fit its content root, so a project just opened is unsaved",
+   "what": "a version 2 project read as version 3 is not unsaved, so closing loses the change of version without asking",
    "guards": [
-    "tools-port-declaration 7.2 T1 (T1b)"
+    "tools-port-declaration 7.2 T1 (T1b)",
+    "asset-builder-declaration AB-8"
    ],
    "file": "tools/audio_editor/src/Editor.cpp",
-   "find": "    Saved();\n    std::string root;\n",
-   "replace": "    Saved();\n    static_cast<void>(SetContentRoot(project_.request.contentRoot));\n    std::string root;\n",
+   "find": "        olderVersion_ = true;\n",
+   "replace": "",
    "target": "gyo_audio_editor_tests",
-   "cases": "Opening a project tells*",
-   "expect": "CHECK_FALSE\\( opened\\.Unsaved\\(\\) \\) is NOT correct"
+   "cases": "A version 2 project opens as version 3*",
+   "expect": "CHECK\\( editor\\.Unsaved\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-audio-path-unknown-as-source",
@@ -592,42 +437,31 @@
   },
   {
    "id": "audio-open-source-unread-succeeds",
-   "what": "OpenSource reports a source it cannot read in Status() only, not as an error",
+   "what": "OpenSource reports a source it cannot read in its message only, not as an error",
    "guards": [
-    "shell-declaration 5.2"
+    "shell-declaration 5.2",
+    "asset-builder-declaration AB-8"
    ],
    "file": "tools/audio_editor/src/Editor.cpp",
-   "find": "        status_ = \"Cannot read the source: \" + Base::Describe(bytes.error());\n        return Base::Err(std::move(bytes).error());",
-   "replace": "        status_ = \"Cannot read the source: \" + Base::Describe(bytes.error());\n        return {};",
+   "find": "    if (!bytes) return Base::Err(std::move(bytes).error());\n    auto decoded",
+   "replace": "    if (!bytes) return std::string(\"Cannot read the source\");\n    auto decoded",
    "target": "gyo_audio_editor_tests",
    "cases": "*[audio-ops-errors]*",
-   "expect": "TEST CASE:\\s+\\[audio-ops-errors\\]"
+   "expect": "REQUIRE_FALSE\\( missing\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "audio-open-project-fails-on-source",
    "what": "a project whose source does not open is refused, though it was opened",
    "guards": [
-    "shell-declaration 5.2"
+    "shell-declaration 5.2",
+    "asset-builder-declaration AB-8"
    ],
    "file": "tools/audio_editor/src/Editor.cpp",
-   "find": "    static_cast<void>(OpenSource(project_.request.sourcePath, false));",
-   "replace": "    if (auto source = OpenSource(project_.request.sourcePath, false); !source) return source;",
+   "find": "    } else {\n        message += \"Cannot open the source: \"",
+   "replace": "    } else {\n        return Base::Err(std::move(opened).error());\n        message += \"Cannot open the source: \"",
    "target": "gyo_audio_editor_tests",
    "cases": "*[audio-ops-errors]*",
-   "expect": "TEST CASE:\\s+\\[audio-ops-errors\\]"
-  },
-  {
-   "id": "audio-content-root-unread-succeeds",
-   "what": "SetContentRoot reports a root it cannot read in Status() only, not as an error",
-   "guards": [
-    "shell-declaration 5.2"
-   ],
-   "file": "tools/audio_editor/src/Editor.cpp",
-   "find": "        status_ = \"The content root does not read: \" + read.error().detail;\n        return read;",
-   "replace": "        status_ = \"The content root does not read: \" + read.error().detail;\n        return {};",
-   "target": "gyo_audio_editor_tests",
-   "cases": "*[audio-ops-errors]*",
-   "expect": "TEST CASE:\\s+\\[audio-ops-errors\\]"
+   "expect": "CHECK\\( reopened\\.OpenProject\\(Utf8\\(root / \"a\\.audio\\.json\"\\)\\)\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "audio-cli-command-swapped",
@@ -654,6 +488,59 @@
    "target": "gyo_audio_editor_tests",
    "cases": "Each dialog asks*",
    "expect": "TEST CASE:\\s+Each dialog asks"
+  },
+  {
+   "id": "tools-audio-trim-out-of-range-kept",
+   "what": "a trim outside the source is kept instead of refused",
+   "guards": [
+    "asset-builder-declaration 9 (rebuild-batch-plan 185 (4))"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "    if (end < 1 || end > frames || start >= end) {",
+   "replace": "    if (false) {",
+   "target": "gyo_audio_editor_tests",
+   "cases": "A trim or a gain out of range*",
+   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-gain-out-of-range-kept",
+   "what": "a gain outside [kMinGainDb, kMaxGainDb] given to the Editor (not through the shell, whose schema refuses it) is kept",
+   "guards": [
+    "asset-builder-declaration 9 (rebuild-batch-plan 185 (4))"
+   ],
+   "file": "tools/audio_editor/src/Editor.cpp",
+   "find": "    if (!(gainDb >= kMinGainDb && gainDb <= kMaxGainDb)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_audio_editor_tests",
+   "cases": "A trim or a gain out of range*",
+   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-dither-seed-path",
+   "what": "the dither is seeded by the source's whole path, so the same source in another folder gives other noise",
+   "guards": [
+    "asset-builder-declaration AB-8",
+    "asset-builder-declaration 10"
+   ],
+   "file": "tools/audio_editor/src/SoundExport.cpp",
+   "find": "return DitherSeed(detail::FileName(sourcePath));",
+   "replace": "return DitherSeed(sourcePath);",
+   "target": "gyo_audio_editor_tests",
+   "cases": "The dither follows the source's file name*",
+   "expect": "CHECK\\( SourceDitherSeed\\(\"a/b/raw\\.wav\"\\) == DitherSeed\\(\"raw\\.wav\"\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-audio-export-path-kept-on-failure",
+   "what": "audio.export with a path that fails leaves that path as the project's output",
+   "guards": [
+    "asset-builder-declaration 4.10"
+   ],
+   "file": "tools/audio_editor/src/Operations.cpp",
+   "find": "        if (previous) editor.SetOutput(std::move(*previous));\n",
+   "replace": "",
+   "target": "gyo_audio_editor_tests",
+   "cases": "*[audio-ops-errors]*",
+   "expect": "CHECK\\( editor\\.Project\\(\\)\\.request\\.outputPath\\.empty\\(\\) \\) is NOT correct"
   }
  ]
 }

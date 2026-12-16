@@ -9,6 +9,7 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
@@ -879,17 +880,7 @@ struct PlayedMatch {
         body.yaw = yaw;
         PW::PlayerCombat combat;
         combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitLog{});
-        World().Insert(id, PW::PickupRecord{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
-        World().Insert(id, PW::WeaponTiming{});  // its default weapon's, as a spawned player has
-        World().Insert(id, PW::Searching{});  // its search's state, as a spawned player has
-        World().Insert(id, PW::Revealed{});
+        PW::PutPlayer(World(), id, {.body = body, .combat = combat, .user = id, .active = {}});  // its hand: Equip
         Equip(World(), id, nextItem, list);
         return id;
     }
@@ -916,6 +907,10 @@ struct PlayedMatch {
         Run(8);
     }
     const PW::PlayerBody& Body(const K::EntityId id) { return *World().Get<PW::PlayerBody>(id); }
+    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
+    // The rounds and the timing of the weapon a player holds.
+    std::uint32_t Rounds(const K::EntityId id) { return HeldMagazine(World(), id).rounds; }
+    const PW::WeaponTiming& Timing(const K::EntityId id) { return HeldTiming(World(), id); }
 };
 
 } // namespace object_fps_pvp::test

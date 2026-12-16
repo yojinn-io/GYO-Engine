@@ -107,9 +107,29 @@ struct Content final {
 // all catalogs.
 [[nodiscard]] CatalogResult<void> ValidateContent(const Content& content);
 
-// Validates, then writes compact JSON.
-[[nodiscard]] CatalogResult<std::string> WriteContentManifest(const ContentManifest& manifest);
-[[nodiscard]] CatalogResult<std::string> WriteCatalog(const Catalog& catalog);
+// How a written content.json or catalog is laid out. The bytes depend only on
+// the value and the layout.
+enum class CatalogLayout : std::uint8_t {
+    // One line with no spaces.
+    Compact = 1,
+    // The layout of a file kept in a repository: two spaces of indentation,
+    // each top-level member on a line of its own, each catalog entry on one
+    // line ({"id": "a", "type": "text", "path": "a.txt"}), content.json's
+    // catalogs on the line of their key, and a new line at the end. A file
+    // written so reads and writes back to the same bytes, and adding an entry
+    // adds one line. The levels are the Writer's (Json::Layout::lines): a
+    // preserved top-level member of a catalog holding an object or an array
+    // is laid out like assets, one member or element per line.
+    Lines,
+};
+
+// Validates, then writes. Members go in this order: version, the list,
+// then the preserved ones; an entry's go id, type, path, format, settings,
+// then its preserved ones.
+[[nodiscard]] CatalogResult<std::string> WriteContentManifest(const ContentManifest& manifest,
+                                                              CatalogLayout layout = CatalogLayout::Compact);
+[[nodiscard]] CatalogResult<std::string> WriteCatalog(const Catalog& catalog,
+                                                      CatalogLayout layout = CatalogLayout::Compact);
 
 // Reads contentRoot/content.json and every catalog it lists, and checks all of
 // rules 1 to 7. contentRoot is a native path in UTF-8.

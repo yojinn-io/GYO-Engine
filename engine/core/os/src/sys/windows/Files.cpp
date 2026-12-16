@@ -1,16 +1,20 @@
 // The file primitives on Windows: UTF-8 paths become UTF-16 for the wide APIs.
 #include "engine/os/Files.hpp"
 
+#include "../../common/PathAsStored.hpp"
 #include "../../common/Paths.hpp"
 #include "../Platform.hpp"
 
 #include "engine/base/Assert.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <climits>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -531,6 +535,40 @@ Base::Result<FileStatus, OSError> Stat(const std::string_view utf8Path) {
     return out;
 }
 
+Base::Result<std::vector<std::string>, OSError> ListDirectory(const std::string_view utf8Path) {
+    if (auto checked = Detail::CheckPath(utf8Path); !checked) return Base::Err(std::move(checked.error()));
+    if (utf8Path.find_first_of("*?<>\"") != std::string_view::npos) {
+        return Base::Err(
+            Detail::RefusedArgument(OSErrorCode::InvalidPath, "a wildcard character in a folder's path", utf8Path.size()));
+    }
+    auto folder = OSCallPath(utf8Path);
+    if (!folder) return Base::Err(std::move(folder.error()));
+    std::wstring pattern = std::move(folder).value();
+    if (!pattern.ends_with(L'\\') && !pattern.ends_with(L'/')) pattern += L'\\';
+    pattern += L'*';
+    WIN32_FIND_DATAW found{};
+    const HANDLE search =
+        ::FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &found, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+    if (search == INVALID_HANDLE_VALUE) return Base::Err(FromWin32(::GetLastError(), "cannot open the folder", utf8Path));
+    const std::unique_ptr<void, BOOL(WINAPI*)(HANDLE)> closer(search, &::FindClose);
+    std::vector<std::string> names;
+    for (;;) {
+        const std::wstring_view name(found.cFileName);
+        if (name != L"." && name != L"..") {
+            auto utf8 = ToUtf8(name, utf8Path);
+            if (!utf8) return Base::Err(std::move(utf8.error()));
+            names.push_back(std::move(utf8).value());
+        }
+        if (::FindNextFileW(search, &found) == FALSE) {
+            const DWORD error = ::GetLastError();
+            if (error == ERROR_NO_MORE_FILES) break;
+            return Base::Err(FromWin32(error, "cannot read the folder", utf8Path));
+        }
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
 Base::Result<bool, OSError> Exists(const std::string_view utf8Path) {
     if (auto checked = Detail::CheckPath(utf8Path); !checked) return Base::Err(std::move(checked.error()));
     auto path = OSCallPath(utf8Path);
@@ -629,6 +667,44 @@ Base::Result<std::string, OSError> ResolvedPath(const std::string_view utf8Path)
         }
         end = slash;
     }
+}
+
+Base::Result<std::string, OSError> PathAsStored(const std::string_view utf8Path) {
+    if (auto checked = Detail::CheckPath(utf8Path); !checked) return Base::Err(std::move(checked.error()));
+    std::string path(utf8Path);
+    std::replace(path.begin(), path.end(), '\\', '/');
+    // \\?\ and \\.\ name objects, not entries of a directory (Design Invariant 5).
+    if (path.size() >= 3 && path[0] == '/' && path[1] == '/' && (path[2] == '?' || path[2] == '.') &&
+        (path.size() == 3 || path[3] == '/')) {
+        return Base::Err(Detail::RefusedArgument(OSErrorCode::InvalidPath, "a Win32 namespace path has no stored names",
+                                                 utf8Path.size()));
+    }
+    // FindFirstFileExW reads these as wildcards and would answer another entry's name; refused anywhere after the
+    // root, so that a name refused while it exists is not taken once it does not.
+    const std::size_t root = RootLength(path);
+    if (path.find_first_of("*?<>\"", root) != std::string::npos) {
+        return Base::Err(
+            Detail::RefusedArgument(OSErrorCode::InvalidPath, "a wildcard character names no one entry", utf8Path.size()));
+    }
+    return Detail::WalkPathAsStored(
+        path, root,
+        [&](const std::string& entry, const std::string_view) -> Base::Result<std::optional<std::string>, OSError> {
+            auto native = OSCallPath(entry);
+            if (!native) return Base::Err(std::move(native.error()));
+            // cFileName is the name the directory stores (Godot's file_access_windows.cpp reads it the same way).
+            WIN32_FIND_DATAW found{};
+            const HANDLE search = ::FindFirstFileExW(native.value().c_str(), FindExInfoBasic, &found,
+                                                     FindExSearchNameMatch, nullptr, 0);
+            if (search == INVALID_HANDLE_VALUE) {
+                const DWORD error = ::GetLastError();
+                if (IsMissingComponent(error)) return std::optional<std::string>{};
+                return Base::Err(FromWin32(error, "cannot read the name stored on disk", utf8Path));
+            }
+            ::FindClose(search);
+            auto stored = ToUtf8(found.cFileName, utf8Path);
+            if (!stored) return Base::Err(std::move(stored.error()));
+            return std::optional<std::string>(std::move(stored).value());
+        });
 }
 
 Base::Result<bool, OSError> SamePathComponent(const std::string_view utf8Left, const std::string_view utf8Right) {

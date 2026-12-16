@@ -1,11 +1,18 @@
 # Tests of the OS layer (docs/architecture/os.md). This is the one common test
 # directory allowed to assert per OS; the boundary guard does not scan it.
 add_executable(gyo_os_tests OSErrorTests.cpp FilesTests.cpp FileWriterTests.cpp FileChangeTests.cpp
-    ProcessTests.cpp MachineTests.cpp ConsoleTests.cpp ThreadTests.cpp WakeSignalTests.cpp DatagramSocketTests.cpp
+    ProcessTests.cpp RunTests.cpp MachineTests.cpp ConsoleTests.cpp ThreadTests.cpp WakeSignalTests.cpp DatagramSocketTests.cpp
     StreamSocketTests.cpp CaseTiming.cpp)
 # GYO::Threads: ThreadTests reads a role's priority back on the role's thread.
 target_link_libraries(gyo_os_tests PRIVATE GYO::OS GYO::Threads gyo_test_support doctest::doctest)
 add_test(NAME gyo_os_tests COMMAND gyo_os_tests)
+# The program Process::Run's tests start (RunProbe.cpp).
+add_executable(gyo_os_run_probe RunProbe.cpp)
+target_compile_features(gyo_os_run_probe PRIVATE cxx_std_20)
+find_package(Threads REQUIRED)
+target_link_libraries(gyo_os_run_probe PRIVATE Threads::Threads)
+add_dependencies(gyo_os_tests gyo_os_run_probe)
+target_compile_definitions(gyo_os_tests PRIVATE GYO_OS_RUN_PROBE="$<TARGET_FILE:gyo_os_run_probe>")
 # A loopback TCP listener for tests of StreamSocket and what is built on it (the http Module, a game's calls to its
 # services): the header is neutral, the native socket code stays here in tests/common/os.
 add_library(gyo_test_loopback_listener STATIC LoopbackListener.cpp)
