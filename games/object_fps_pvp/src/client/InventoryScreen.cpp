@@ -405,8 +405,11 @@ K::SystemResult EnterInventory(K::Res<OverlayDocument> overlay, K::Res<ShownInve
                                K::Res<PW::GameRules> rules, K::ResMut<InventoryGesture> gesture, LaidOut laidOut, K::Res<InventoryPresentation> presentation,
                                K::Res<WT::RealTime> real, OverlayRoots roots) {
     InventoryGesture& g = gesture.Get();
-    g = InventoryGesture{.pointer = g.pointer, .ops = std::move(g.ops)};
-    g.rows = RowsOf(shown->inventory, lines->lines);
+    InventoryGesture next;
+    next.rows = RowsOf(shown->inventory, lines->lines);
+    next.pointer = g.pointer;
+    next.ops = std::move(g.ops);
+    g = std::move(next);
     PutOverlay(roots, *overlay, "inventory",
                WithGestures(InventoryPageBindings(*shown, *lines, *view, *rules), *lines, *rules, g, nullptr, laidOut, *presentation->presentation,
                             RealSeconds(*real)));
@@ -538,8 +541,11 @@ K::SystemResult EnterStash(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> o
                            K::Res<InventoryPresentation> presentation, K::Res<WT::RealTime> real, OverlayRoots roots) {
     stash.Get() = ReadStash(*rules, origin->savePath);
     InventoryGesture& g = gesture.Get();
-    g = InventoryGesture{.pointer = g.pointer, .ops = std::move(g.ops)};
-    g.rows = RowsOf(stash->inventory, lines->lines);
+    InventoryGesture next;
+    next.rows = RowsOf(stash->inventory, lines->lines);
+    next.pointer = g.pointer;
+    next.ops = std::move(g.ops);
+    g = std::move(next);
     PutOverlay(roots, *overlay, "inventory",
                WithGestures(StashPageBindings(stash.Read(), *lines, *view, *rules), *lines, *rules, g, nullptr, laidOut, *presentation->presentation,
                             RealSeconds(*real)));
