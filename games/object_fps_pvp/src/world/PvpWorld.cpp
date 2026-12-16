@@ -1,7 +1,9 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/ContentText.hpp"
@@ -52,6 +54,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -569,6 +572,13 @@ void Fire(WeaponTiming& timing, PlayerCombat& combat, const sim::WeaponRules& we
     ++combat.shots;
 }
 
+// The end of a change: the weapon in slot (0: the default weapon) is in hand and taken out over its drawSeconds from now.
+void TakeOut(ActiveItem& active, const std::uint32_t slot, const Wielded& weapon, const std::uint64_t now, const std::uint64_t step) {
+    active.slot = slot;
+    active.target = slot;
+    active.readyTick = now + sim::TicksFor(weapon.rules.drawSeconds, step);
+}
+
 // Both ends (the Client predicts its own player): a living player changes weapons (weapon-switch declaration 4.2). A
 // change begins when the player is not putting a weapon away (taking one out may be cut short: the user's decision,
 // v8-arch-gyo2-weapon-switch-draw-interrupt), and the step's select names another slot that holds a weapon, or the default weapon (kSelectDefaultWeapon, slot 0) when another is in hand (an empty slot, a slot holding no weapon, the slot in hand or one the character does not have: no
@@ -614,18 +624,14 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
             const auto hide = inHand ? std::optional<double>{inHand->rules.hideSeconds} : std::nullopt;
             if (now >= PutAwayTick(active.since, hide, step)) {
                 if (const std::optional<Wielded> next = WeaponInSlot(*rules, held, items, id, active.target)) {
-                    active.slot = active.target;
-                    active.readyTick = now + sim::TicksFor(next->rules.drawSeconds, step);
+                    TakeOut(active, active.target, *next, now, step);
                 } else if (active.slot == 0 || inHand) {
                     // The slot it goes to no longer holds a weapon: the change ends where it began.
                     active.target = active.slot;
                 } else {
-                    // Neither end holds a weapon: the default weapon is taken out from now.
-                    const std::optional<Wielded> fallback = WeaponInSlot(*rules, held, items, id, 0);
-                    active.slot = 0;
-                    active.target = 0;
+                    // Neither end holds a weapon: the default weapon is taken out, a change from now.
+                    TakeOut(active, 0, *WeaponInSlot(*rules, held, items, id, 0), now, step);
                     active.since = now;
-                    active.readyTick = now + sim::TicksFor(fallback->rules.drawSeconds, step);
                 }
             }
         }
@@ -931,10 +937,14 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
 
 // ---- The Systems of the frame
 
-// A player keeps its default weapon's timing (WeaponTiming) itself: the default weapon is no item.
-// Every player carries its search's state (world/Search.hpp) from the start: no search, nothing revealed.
-using PlayerSpawn = K::Spawn<K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitRecord, PickupRecord, Owner, PlayerInput, PlayerMotion, ActiveItem,
-                                       WeaponTiming, Searching, Revealed>>;
+// A player's components: world/Player.hpp.
+using PlayerSpawn = K::Spawn<PlayerBundle>;
+
+// Spawns a player from what it starts from, with an id from the World's allotter.
+Base::Result<K::EntityId, K::KernelError> SpawnPlayer(PlayerSpawn& spawn, const PlayerStart& start) {
+    return std::apply([&](auto&&... parts) { return spawn.New(std::move(parts)...); }, PlayerParts(start));
+}
+
 using ItemSpawn = K::Spawn<K::Bundle<Item, ItemIn>>;
 
 // The entry (integration declaration S7): the items of a user's plan (TakeCarried), spawned in the new player's slots
@@ -1194,8 +1204,7 @@ Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, co
     // As it enters it has no items: its final values are the character's base values.
     PlayerCombat combat = FreshCombat(rules.stats, 1);
     combat.lifeTick = tick;
-    auto id = spawn.New(body, combat, ShotRecord{}, HitRecord{}, PickupRecord{}, Owner{user}, PlayerInput{}, PlayerMotion{},
-                        plan ? plan->active : ActiveItem::Holding(0), WeaponTiming{}, Searching{}, Revealed{});
+    auto id = SpawnPlayer(spawn, {.body = body, .combat = combat, .user = user, .active = plan ? plan->active : ActiveItem::Holding(0)});
     if (!id) return Base::Err(std::move(id).error());
     if (auto items = SpawnCarried(plan, *id, spawnItem, controls); !items) return Base::Err(std::move(items).error());
     controls.Insert(peer, N::PeerControls{*id});
@@ -1592,7 +1601,7 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
         K::EntityId root = items.Get<ItemIn>(id)->holder;
         // The holder an item (held or on the ground: items has only the held ones), or a player or a corpse.
         const bool inside = anyItem.Contains(root);
-        while (const ItemIn* up = items.Get<ItemIn>(root)) root = up->holder;
+        root = ItemTree::RootOf(items, root);
         if (inside || corpses.Contains(root)) contained.emplace_back(id, root);
     }
     std::sort(contained.begin(), contained.end());
@@ -1662,8 +1671,8 @@ K::SystemResult SpawnLocalPlayer(K::Query<K::Read<Owner>> players, K::Res<LocalU
     PlayerCombat combat = FreshCombat(rules->stats, 1);
     combat.lifeTick = tick->value;
     const std::optional<CarriedPlan> plan = TakeCarried(*rules, carried.Get(), user->userId);
-    auto id = spawn.New(BodyAt(point), combat, ShotRecord{}, HitRecord{}, PickupRecord{}, Owner{user->userId}, PlayerInput{}, PlayerMotion{},
-                        plan ? plan->active : ActiveItem::Holding(0), WeaponTiming{}, Searching{}, Revealed{});
+    auto id = SpawnPlayer(spawn, {.body = BodyAt(point), .combat = combat, .user = user->userId,
+                                  .active = plan ? plan->active : ActiveItem::Holding(0)});
     if (!id) return Base::Err(std::move(id).error());
     return SpawnCarried(plan, *id, spawnItem, commands);
 }
@@ -2368,6 +2377,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // A weapon picked up (item-funnel-refactor declaration 4.3; written by the authority's MoveItems, read by
     // SwitchWeapons at both ends: a Client reads none), after the search: every authority number before it stays.
     A::AuthorityEntry(setup).Message<WeaponTaken>("WeaponTaken");
+    // What a step took off the ground (written by the authority's MoveItems, read by its SearchItems), after the weapon
+    // picked up: every authority number before it stays.
+    A::AuthorityEntry(setup).Message<TakenOffGround>("TakenOffGround");
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
@@ -2565,7 +2577,7 @@ sim::AnimationInput AnimationInputOf(const Owner& owner, const PlayerBody& body,
     return input;
 }
 
-K::EntityId ItemInSlot(K::World& world, const K::EntityId holder, const std::uint32_t slot) { return SlotItem(world, world, holder, slot); }
+K::EntityId ItemInSlot(K::World& world, const K::EntityId holder, const std::uint32_t slot) { return ItemTree::InSlot(world, world, holder, slot); }
 
 std::optional<Wielded> WieldedOf(K::World& world, const K::EntityId player) {
     const GameRules* rules = world.Resource<GameRules>();

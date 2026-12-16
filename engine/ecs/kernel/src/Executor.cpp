@@ -152,7 +152,7 @@ class WorldExecutor::LevelGuard {
 public:
     LevelGuard(World& world, std::string_view schedule, bool nested)
         : world_(world), schedule_(schedule), nested_(nested), exceptions_(std::uncaught_exceptions()) {
-        world_.runStack_.push_back(World::RunLevel{schedule, world_.window_.size(), world_.MembershipEpoch()});
+        world_.runStack_.push_back(World::RunLevel{schedule, world_.window_.size(), world_.MembershipEpoch(), world_.destroyCount_});
     }
     ~LevelGuard() {
         world_.runStack_.pop_back();
@@ -411,6 +411,8 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunPlan(std::string_view 
             world.state_ = WorldState::Applying;
             Engine::Base::Result<void, KernelError> applied = world.ApplySync(position, scheduleName, stamp);
             world.state_ = WorldState::Running;
+            // Kernel-follow-target declaration 3.2: the next window of this level starts here.
+            world.runStack_[level].windowStart = world.destroyCount_;
             if (!applied) {
                 KernelError error = std::move(applied).error();
                 error.Wrap("Executor: " + StepText(scheduleName, position, step.name));
@@ -490,6 +492,8 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunPlan(std::string_view 
         // after a nested run (its outer System's Run trims), not after an Err
         // (Fail returned above).
         world.TrimMessages();
+        // Kernel-follow-target declaration 3.2: no record is left to look at the destroy log.
+        world.destroyedAt_.clear();
         world.state_ = WorldState::Ready;
     }
     return {};
@@ -636,6 +640,8 @@ Engine::Base::Result<Detail::ImmediateOutcome, KernelError> WorldExecutor::Immed
     record.emitter = call.name;
     record.emitterHook = false;
     record.emitterKey = call.access;
+    // Kernel-follow-target declaration 3.2: the System sees the World as it is now.
+    record.windowStart = world.destroyCount_;
 
     // The change itself, with the handle's stamp: one phase of the sync point's steps 2 to 7.
     // DI-KS 31: an insert of a relationship's source that does not hold reports false, like an entity that is not alive.
@@ -646,8 +652,7 @@ Engine::Base::Result<Detail::ImmediateOutcome, KernelError> WorldExecutor::Immed
     std::vector<Detail::Record> change;
     change.push_back(std::move(record));
     Engine::Base::Result<void, KernelError> applied =
-        ApplyImmediateRecords(Detail::Derive::InitialValues, Detail::Relationships{}, call, std::move(change), stamp, who,
-                              where, &after);
+        ApplyImmediateRecords(Detail::Application{}, call, std::move(change), stamp, who, where, &after);
     if (!applied) return Engine::Base::Err(std::move(applied).error());
     if (insertsSource && after.rejectedRelationships > relationshipsBefore) outcome.changed = false;
     outcome.rejected = after.rejectedSpawn;
@@ -675,10 +680,9 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RestoreFrom(Detail::Syste
         record.emitterKey = call.access;
     }
     // DI-KS 33: a restore puts back as given each relationship target it names; the kernel keeps the others.
-    Detail::Relationships relationships{Detail::Relationships::Mode::Restore, {}};
-    for (const TypeKey key : targetsGiven) relationships.givenTargets.push_back(world_.data_->FindType(key)->id);
-    return ApplyImmediateRecords(Detail::Derive::Nothing, std::move(relationships), call,
-                                 std::move(records), stamp, who, where);
+    Detail::Application application{Detail::Application::Kind::Restore, {}};
+    for (const TypeKey key : targetsGiven) application.givenTargets.push_back(world_.data_->FindType(key)->id);
+    return ApplyImmediateRecords(std::move(application), call, std::move(records), stamp, who, where);
 }
 
 Engine::Base::Result<void, KernelError> WorldExecutor::RefuseImmediate(Detail::SystemContext& call, bool closureOpen,
@@ -741,8 +745,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RefuseImmediate(Detail::S
     return {};
 }
 
-Engine::Base::Result<void, KernelError> WorldExecutor::ApplyImmediateRecords(Detail::Derive derive,
-                                                                             Detail::Relationships relationships,
+Engine::Base::Result<void, KernelError> WorldExecutor::ApplyImmediateRecords(Detail::Application application,
                                                                              Detail::SystemContext& call,
                                                                              std::vector<Detail::Record> change,
                                                                              ChangeStamp stamp, const std::string& who,
@@ -805,7 +808,7 @@ Engine::Base::Result<void, KernelError> WorldExecutor::ApplyImmediateRecords(Det
 
     // The records themselves; the hook rounds below are changes (they derive).
     const std::uint64_t spawnsBefore = world.rejectedSpawns_;
-    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, derive, relationships);
+    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, std::move(application));
     if (!applied) return failed(std::move(applied), "Executor: immediate change by " + where);
     if (afterChange != nullptr) {
         afterChange->rejectedRelationships = world.rejectedRelationships_;
@@ -892,6 +895,20 @@ Engine::Base::Result<void, KernelError> WorldExecutor::RunTriggered(EventTypeId 
     } targetScope(world, pending);
     // Spec F-5: while the observers run and the records are applied, only observers and hooks record.
     world.state_ = WorldState::Applying;
+    // Kernel-follow-target declaration 3.2: the observers' records see the World from the trigger on; the
+    // application that was running (if any) gets its own start back when the trigger ends.
+    struct ApplicationStart {
+        ApplicationStart(World& world) noexcept : owner_(world), saved_(world.applicationStart_) {
+            owner_.applicationStart_ = owner_.destroyCount_;
+        }
+        ~ApplicationStart() { owner_.applicationStart_ = saved_; }
+        ApplicationStart(const ApplicationStart&) = delete;
+        ApplicationStart& operator=(const ApplicationStart&) = delete;
+
+    private:
+        World& owner_;
+        std::uint64_t saved_;
+    } startScope(world);
     Engine::Base::Result<void, KernelError> ran =
         world.DeliverEvent(id, payload.Payload(), target, options, planPos, schedule, 0, true, emitter, false);
     if (!ran) {

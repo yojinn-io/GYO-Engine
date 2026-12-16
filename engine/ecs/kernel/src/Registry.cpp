@@ -1198,6 +1198,11 @@ void FillSystemInfos(RegistryData& data) {
     std::sort(data.observerOrder.begin(), data.observerOrder.end(), [&data](std::uint32_t a, std::uint32_t b) {
         return data.observers[a].name < data.observers[b].name;
     });
+    for (RelationshipRecord& row : data.relationships) {
+        row.targetDespawnedObserved = std::any_of(data.observers.begin(), data.observers.end(), [&row](const ObserverRecord& o) {
+            return o.trigger == ObserverTrigger::TargetDespawned && o.observedId == row.source;
+        });
+    }
     data.initialValueInfos.clear();
     for (const InitialValueRecord& record : data.initialValues) {
         data.initialValueInfos.push_back(InitialValueInfo{record.targetId, record.requestId, data.OwnerName(record.owner),
@@ -1254,7 +1259,9 @@ void CheckLaterRound(RegistryData& data) {
     }
     for (std::size_t o = base.observers; o < data.observers.size(); ++o) {
         const ObserverRecord& observer = data.observers[o];
-        if (observer.trigger != ObserverTrigger::Event && observer.observedId && *observer.observedId < base.components) {
+        // TargetDespawned<R> is about what an application does, not a cell's life: a later round may add it.
+        const bool ofCells = observer.trigger == ObserverTrigger::Add || observer.trigger == ObserverTrigger::Remove;
+        if (ofCells && observer.observedId && *observer.observedId < base.components) {
             // Like a hook: the cells that exist ran no Add observer but would run Remove ones.
             refuse("observer", data.OwnerName(observer.owner) + " adds observer '" + observer.name + "' of component '" +
                                    data.components[*observer.observedId].name + "', which the previous version has",

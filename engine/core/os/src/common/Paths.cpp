@@ -62,6 +62,21 @@ Base::Result<void, OSError> CheckPath(const std::string_view utf8Path) {
     return {};
 }
 
+Base::Result<void, OSError> CheckCommand(const std::span<const std::string> command) {
+    if (command.empty()) return Base::Err(RefusedArgument(OSErrorCode::InvalidPath, "a command names no program", 0));
+    if (auto program = CheckPath(command.front()); !program) return Base::Err(std::move(program).error());
+    for (const std::string& argument : command.subspan(1)) {
+        if (argument.find('\0') != std::string::npos) {
+            return Base::Err(RefusedArgument(OSErrorCode::InvalidPath, "an argument contains a NUL byte", argument.size()));
+        }
+        if (!IsValidUtf8(argument)) {
+            return Base::Err(
+                RefusedArgument(OSErrorCode::InvalidEncoding, "an argument is not valid UTF-8", argument.size()));
+        }
+    }
+    return {};
+}
+
 std::string_view WithoutTrailingSlashes(std::string_view path) noexcept {
     while (!path.empty() && path.back() == '/') path.remove_suffix(1);
     return path;

@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.30)
 # Content processors in the build layer (docs/architecture/target/v2/asset.zh-Hant.md, AP-B): a unit's
 # processor reaches only the products carrying that unit, after the target that makes it; a second
-# processor for the same (type, from) is refused; a required format without a processor fails assembly.
+# processor for the same (type, from) is refused; a required format without a processor fails assembly;
+# bake.json's command builds the content target, which writes report.json.
 get_filename_component(repository "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 if(NOT DEFINED WORK_ROOT)
     set(WORK_ROOT "${CMAKE_CURRENT_BINARY_DIR}")
@@ -73,9 +74,31 @@ string(JSON beta_required LENGTH "${beta}" required)
 if(NOT alpha_count EQUAL 1 OR NOT alpha_name STREQUAL "test.upper" OR NOT beta_count EQUAL 0 OR NOT beta_required EQUAL 1)
     message(FATAL_ERROR "the processor tables do not follow the units the products carry:\nalpha ${alpha}\nbeta ${beta}")
 endif()
-run_checked(alpha_build "${CMAKE_COMMAND}" --build "${source}/build" --target gyo_alpha--content)
+# bake.json names the command that brings the product's content up to date (AB-bake): running it as written
+# builds the content target, whose assembly writes report.json beside it.
+file(READ "${source}/build/content/alpha/bake.json" bake)
+string(JSON bake_version GET "${bake}" version)
+string(JSON bake_product GET "${bake}" product)
+string(JSON bake_length LENGTH "${bake}" command)
+set(bake_command "")
+math(EXPR bake_last "${bake_length} - 1")
+foreach(index RANGE ${bake_last})
+    string(JSON part GET "${bake}" command ${index})
+    list(APPEND bake_command "${part}")
+endforeach()
+if(NOT bake_version EQUAL 1 OR NOT bake_product STREQUAL "alpha" OR NOT "gyo_alpha--content" IN_LIST bake_command)
+    message(FATAL_ERROR "bake.json does not name alpha's content target:\n${bake}")
+endif()
+run_checked(alpha_build ${bake_command})
 if(NOT alpha_build_result EQUAL 0 OR NOT EXISTS "${source}/tool-built")
     message(FATAL_ERROR "the content target does not run after the processor's DEPENDS:\n${alpha_build_output}")
+endif()
+string(JSON bake_report GET "${bake}" report)
+file(READ "${bake_report}" report)
+string(JSON report_succeeded GET "${report}" succeeded)
+string(JSON report_result GET "${report}" entries 0 result)
+if(NOT report_succeeded OR NOT report_result STREQUAL "processed")
+    message(FATAL_ERROR "the content target's assembly does not report what it did:\n${report}")
 endif()
 file(READ "${source}/products/alpha/bin/assets/alpha/hello.src" processed)
 if(NOT processed STREQUAL "HELLO")

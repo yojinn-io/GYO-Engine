@@ -5,7 +5,9 @@ Every Docker call goes through one context (--context, default gyo-linux): named
 mounted. A container clones the repository at a commit and builds it once (the "test" preset); that volume is copied
 into one volume per segment, each mounted at the same path, so every copy keeps the same absolute paths and up-to-date
 build. Each segment runs that commit's own run_mutations.py on its share of the selected mutants, with no network,
-under Xvfb with Mesa's Lavapipe as the L1 Linux GPU step does, so mutants whose tests open a window run too.
+in the environment the L1 Linux row runs the CTest tests a mutant's check repeats in: under Xvfb with SDL on X11 and
+Mesa's Lavapipe, as the GPU step does, when one of them is labelled gpu; as they are, as the CPU step does, otherwise
+(so a window test on SDL's dummy driver keeps it). Each catalog of a segment is one run per step.
 The runner edits sources in place, which is why every segment has its own checkout. The image is this checkout's
 build/ci/linux-toolchain/Dockerfile (the L1 linux-x64 toolchain), whatever commit is tested.
 
@@ -27,12 +29,13 @@ Subcommands, run from this checkout (results go to <evidence>/<name>/, by defaul
 "seed" and "segment" run inside the containers.
 
 A run counts only when every selected mutant has exactly one result, the runner's "X/Y killed" agrees with them, Y is
-not 0, no baseline failed and every segment finished at the planned head; a mutant is killed only as run_mutations.py
-decides.
+not 0 unless every mutant of that run is skipped on Linux, no baseline failed and every segment finished at the planned
+head; a mutant is killed only as run_mutations.py decides.
 """
 import argparse
 import dataclasses
 import datetime
+import functools
 import hashlib
 import io
 import json
@@ -63,6 +66,12 @@ HOST_CPUS, HOST_MEMORY_GIB = 2, 4
 DISK_MARGIN_GIB = 5
 # The display Xvfb gives the runner, as in the L1 Linux GPU step.
 SCREEN = "-screen 0 1920x1080x24"
+# The label regular expression of the tests the L1 Linux GPU step runs (ctest -L gpu); the CPU step runs the others
+# with the environment as it is (neither step's runner applies CTest's per-test ENVIRONMENT: the runner runs the
+# executables, not ctest).
+GPU_LABEL = "gpu"
+# The arguments of a doctest executable that filter the test cases it runs.
+CASE_OPTIONS = ("--test-case=", "-tc=")
 ICD_DIRECTORY = Path("/usr/share/vulkan/icd.d")
 # How much slower a mutant runs next to the other segments than alone.
 CONTENTION = 1.2
@@ -203,7 +212,7 @@ def read_run(ids, exit_code, text):
         problems.append("no 'X/Y killed' line: the run did not finish")
     else:
         killed, counted, skipped = int(total.group(1)), int(total.group(2)), int(total.group(3) or 0)
-        if counted == 0:
+        if counted == 0 and skipped == 0:
             problems.append("0/0: nothing ran")
         lines = list(outcomes.values())
         if (killed, counted, skipped) != (lines.count("killed"), len(lines) - lines.count("skipped"),
@@ -255,21 +264,22 @@ def judge(plan, run, records, logs):
             summary["problems"].append(f"seg{index}: head {entry['head']} is not {plan['head']}")
         if not entry["finished"]:
             summary["problems"].append(f"seg{index}: did not finish")
-        ran = {r["catalog"]: r for r in record["runs"]}
         for catalog, ids in part.items():
-            if catalog not in ran:
-                summary["problems"].append(f"seg{index} {catalog}: not run")
+            ran = [r for r in record["runs"] if r["catalog"] == catalog]
+            if sorted(i for r in ran for i in r["ids"]) != sorted(ids):
+                summary["problems"].append(f"seg{index} {catalog}: its runs are not of its planned mutants, each once")
                 continue
-            text = logs(index, ran[catalog]["log"])
-            outcomes, problems = read_run(ids, ran[catalog]["exit"], text)
-            summary["problems"] += [f"seg{index} {catalog}: {p}" for p in problems]
-            summary["outcomes"].setdefault(catalog, {}).update(outcomes)
-            seconds = durations(text)
-            summary["seconds"].setdefault(catalog, {}).update(seconds)
-            if seconds:
-                summary["first"].setdefault(catalog, []).append(next(iter(seconds)))
-            entry["runs"].append({"catalog": catalog, "exit": ran[catalog]["exit"],
-                                  "counts": counts(outcomes.values()), "problems": problems})
+            for r in ran:
+                text = logs(index, r["log"])
+                outcomes, problems = read_run(r["ids"], r["exit"], text)
+                summary["problems"] += [f"seg{index} {catalog} ({r['environment']}): {p}" for p in problems]
+                summary["outcomes"].setdefault(catalog, {}).update(outcomes)
+                seconds = durations(text)
+                summary["seconds"].setdefault(catalog, {}).update(seconds)
+                if seconds:
+                    summary["first"].setdefault(catalog, []).append(next(iter(seconds)))
+                entry["runs"].append({"catalog": catalog, "environment": r["environment"], "exit": r["exit"],
+                                      "counts": counts(outcomes.values()), "problems": problems})
         summary["segments"].append(entry)
     summary["counts"] = counts(o for per in summary["outcomes"].values() for o in per.values())
     summary["valid"] = not summary["problems"]
@@ -532,7 +542,7 @@ def summary_text(plan, summary):
              "counts " + ", ".join(f"{k} {v}" for k, v in summary["counts"].items())]
     for entry in summary["segments"]:
         for r in entry["runs"]:
-            lines.append(f"seg{entry['index']} {r['catalog']}: exit {r['exit']}, "
+            lines.append(f"seg{entry['index']} {r['catalog']} ({r['environment']}): exit {r['exit']}, "
                          + ", ".join(f"{k} {v}" for k, v in r["counts"].items()))
     for catalog, outcomes in sorted(summary["outcomes"].items()):
         for identifier, outcome in sorted(outcomes.items()):
@@ -654,11 +664,92 @@ def gpu_environment(icd_directory, runtime_directory):
             "VK_ICD_FILENAMES": str(icds[0]), "XDG_RUNTIME_DIR": str(runtime_directory)}
 
 
-def runner_command(catalog, ids):
-    """One run_mutations.py run over `ids` of `catalog`, under its own Xvfb (xvfb-run is a child of the segment, never
-    PID 1). -u: the runner's lines come as they are printed, so each one's time stamp is when it was printed."""
-    return ["xvfb-run", "-a", "-s", SCREEN, sys.executable, "-B", "-u", "tests/common/mutation/run_mutations.py",
+def runner_command(catalog, ids, gpu):
+    """One run_mutations.py run over `ids` of `catalog`; for the GPU step under its own Xvfb (xvfb-run is a child of
+    the segment, never PID 1). -u: the runner's lines come as they are printed, so each one's time stamp is when it was
+    printed."""
+    display = ["xvfb-run", "-a", "-s", SCREEN] if gpu else []
+    return [*display, sys.executable, "-B", "-u", "tests/common/mutation/run_mutations.py",
             "--build-dir", BUILD_DIR, "--catalog", catalog, "--only", *ids]
+
+
+def doctest_filters(text):
+    """The case filters of one -tc value, split at each comma not escaped with a backslash and unescaped, as doctest
+    matches them; empty ones dropped."""
+    return [f.replace("\\,", ",") for f in re.split(r"(?<!\\),", text) if f]
+
+
+def doctest_filters_of(arguments):
+    """The case filters of a doctest executable's arguments, or None when they filter nothing (every case runs)."""
+    return [f for a in arguments for o in CASE_OPTIONS if a.startswith(o) for f in doctest_filters(a[len(o):])] or None
+
+
+def overlap(first, second):
+    """Whether two doctest case filters (wildcards * and ?, case ignored, as doctest matches) select a name in
+    common."""
+    first, second = first.lower(), second.lower()
+
+    @functools.cache
+    def from_(i, j):
+        if i < len(first) and first[i] == "*":
+            return from_(i + 1, j) or (j < len(second) and from_(i, j + 1))
+        if j < len(second) and second[j] == "*":
+            return from_(i, j + 1) or (i < len(first) and from_(i + 1, j))
+        if i == len(first) or j == len(second):
+            return i == len(first) and j == len(second)
+        return (first[i] == second[j] or "?" in (first[i], second[j])) and from_(i + 1, j + 1)
+
+    return from_(0, 0)
+
+
+def labels(test):
+    """The labels of a test of `ctest --show-only=json-v1`."""
+    return next((p["value"] for p in test.get("properties", []) if p["name"] == "LABELS"), [])
+
+
+def checked_tests(mutant, tests_of):
+    """The CTest tests a mutant's check repeats: those it runs through ctest (-R), or the tests of the doctest
+    executable it runs whose cases meet its own. tests_of(directory) lists the tests of a build directory ("{build}"
+    stands for the build tree) as `ctest --show-only=json-v1` does. A check that runs a script runs the tests of the
+    first executable ({exe:NAME}) it names, with the arguments after it; one that names none repeats no test."""
+    command = mutant.get("command")
+    if command and command[0] == "ctest":
+        directory = command[command.index("--test-dir") + 1] if "--test-dir" in command else "."
+        pattern = command[command.index("-R") + 1] if "-R" in command else ""
+        return [t for t in tests_of(directory) if re.search(pattern, t["name"])]
+    if command:
+        named = [n for n, part in enumerate(command) if part.startswith("{exe:") and part.endswith("}")]
+        if not named:
+            return []
+        executable, filters = command[named[0]][len("{exe:"):-1], doctest_filters_of(command[named[0] + 1:])
+    else:
+        executable, filters = mutant["target"], doctest_filters(mutant.get("cases", "")) or None
+
+    def meets(test):
+        if "command" not in test or Path(test["command"][0]).stem != executable:
+            return False
+        theirs = doctest_filters_of(test["command"][1:])
+        return filters is None or theirs is None or any(overlap(a, b) for a in filters for b in theirs)
+
+    return [t for t in tests_of("{build}") if meets(t)]
+
+
+def steps(ids, checked):
+    """[(gpu, ids)]: `ids` split by the L1 Linux step that runs the tests each one's check repeats (checked[id], the
+    GPU step when one of them is labelled gpu), the CPU step's first, none empty."""
+    gpu = {i for i in ids if any(re.search(GPU_LABEL, label) for t in checked[i] for label in labels(t))}
+    by_step = ((False, [i for i in ids if i not in gpu]), (True, [i for i in ids if i in gpu]))
+    return [(on_gpu, part) for on_gpu, part in by_step if part]
+
+
+def ctest_tests(source, directory):
+    """The tests of a build directory ("{build}" for the build tree) as `ctest --show-only=json-v1` lists them; a
+    listing that fails stops the segment, which then does not finish."""
+    command = ["ctest", "--test-dir", directory.replace("{build}", BUILD_DIR), "--show-only=json-v1"]
+    listed = subprocess.run(command, cwd=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if listed.returncode != 0:
+        raise SystemExit(f"{' '.join(command)}: exit {listed.returncode}\n{listed.stdout[-2000:]}")
+    return json.loads(listed.stdout).get("tests", [])
 
 
 def segment(index):
@@ -666,25 +757,33 @@ def segment(index):
     source, out = WORK / "src", WORK / "out"
     runtime = WORK / "xdg-runtime"
     runtime.mkdir(mode=0o700, exist_ok=True)
-    environment = {**os.environ, **gpu_environment(ICD_DIRECTORY, runtime)}
     out.mkdir(exist_ok=True)
     head = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"], stdout=subprocess.PIPE,
                           text=True).stdout.strip()
+    tests_of = functools.cache(functools.partial(ctest_tests, source))
     record = {"index": index, "head": head, "runs": [], "finished": False}
     for catalog, ids in task["segments"][index].items():
-        log = re.sub(r"[^A-Za-z0-9]+", "_", catalog) + ".log"
-        entry = {"catalog": catalog, "log": log, "start": stamp()}
-        with open(out / log, "w", encoding="utf-8") as file:
-            file.write(f"[{stamp()}] started {catalog} ({len(ids)} mutants)\n")
-            runner = subprocess.Popen(runner_command(catalog, ids), cwd=source, env=environment,
-                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-            for line in runner.stdout:
-                file.write(f"[{stamp()}] {line}")
-                file.flush()
-            entry["exit"] = runner.wait()
-        entry["end"] = stamp()
-        record["runs"].append(entry)
-        (out / "segment.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        mutants = {m["id"]: m for m in json.loads((source / catalog).read_text(encoding="utf-8"))["mutants"]}
+        checked = {i: checked_tests(mutants[i], tests_of) for i in ids}
+        for gpu, part in steps(ids, checked):
+            environment = "gpu" if gpu else "cpu"
+            log = re.sub(r"[^A-Za-z0-9]+", "_", catalog) + f"_{environment}.log"
+            # Which CTest tests decided each mutant's step (none: a script, or no test runs its executable).
+            entry = {"catalog": catalog, "environment": environment, "ids": part, "log": log, "start": stamp(),
+                     "tests": {i: [t["name"] for t in checked[i]] for i in part}}
+            variables = {**os.environ, **(gpu_environment(ICD_DIRECTORY, runtime) if gpu else {})}
+            with open(out / log, "w", encoding="utf-8") as file:
+                file.write(f"[{stamp()}] started {catalog} ({len(part)} mutants, {environment} step)\n")
+                runner = subprocess.Popen(runner_command(catalog, part, gpu), cwd=source, env=variables,
+                                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                          errors="replace")
+                for line in runner.stdout:
+                    file.write(f"[{stamp()}] {line}")
+                    file.flush()
+                entry["exit"] = runner.wait()
+            entry["end"] = stamp()
+            record["runs"].append(entry)
+            (out / "segment.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     record["finished"] = True
     (out / "segment.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
 

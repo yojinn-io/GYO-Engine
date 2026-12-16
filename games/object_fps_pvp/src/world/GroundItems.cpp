@@ -50,7 +50,7 @@ K::SystemResult PoseGroundItems(K::Query<K::Read<Item>, K::Read<OnGround>> lying
 
 void RegisterGroundItems(O::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
-    // The requests to move carried items (their messages, the ledger and its SendItemResults): MoveItems takes them.
+    // The requests to move carried items (their messages, the record, inbox and outbox and SendItemResults): MoveItems takes them.
     RegisterItemRequests(setup);
     r.AddSystem<&PoseGroundItems>(
         FixedSystem("PoseGroundItems", std::string(O::DefaultSchedules::first)));

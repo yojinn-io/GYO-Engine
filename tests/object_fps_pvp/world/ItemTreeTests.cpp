@@ -90,3 +90,48 @@ TEST_CASE("world: item tree: a subtree taken from one tree joins another by its 
     CHECK_MESSAGE((into.Find(12)->in == 11 && into.Find(12)->slot == 1), "[tree-graft] what is inside it is as it was");
     CHECK((into.DepthOf(11) == 2 && into.HeightOf(20) == 3 && into.HeightOf(2) == 4));
 }
+
+TEST_CASE("world: item tree: after its changes a tree answers as one read anew from its entries") {
+    PW::GameRules rules = MatchRules(*ShippedContent());
+    sim::ItemDefinition pouchDefinition = rules.items[*PW::FindItem(rules, "pack_basic")];
+    pouchDefinition.id = "pouch";
+    pouchDefinition.slots = {"pack"};
+    pouchDefinition.container = {sim::EquipmentSlot{"p1", "pack"}, sim::EquipmentSlot{"p2", "pack"}};
+    rules.items.push_back(pouchDefinition);
+    const PW::Item pack{*PW::FindItem(rules, "pack_basic")};
+    const PW::Item pouch{static_cast<std::uint32_t>(rules.items.size() - 1)};
+    const PW::Item nails{*PW::FindItem(rules, "nail_ammo")};
+    // The pack holds nails in its slot 1 and pouches in its slots 2 and 4, read in another order (the slot 4 pouch first);
+    // each pouch holds nails.
+    PW::ItemTree tree(rules, 1, rules.slots, 0,
+                      {{10, kBackpack, pack, std::nullopt, 1}, {11, 4, pouch, std::nullopt, 10}, {12, 1, nails, 30, 11}, {13, 1, nails, 5, 10},
+                       {15, 2, pouch, std::nullopt, 10}, {16, 1, nails, 9, 15}});
+    PW::ItemTree other(rules, 2, rules.slots, 0, {{20, kBackpack, pack, std::nullopt, 2}, {21, 2, pouch, std::nullopt, 20}, {22, 1, nails, 7, 21}});
+    // The same tree read anew from what it holds now: its answers are the ones the changes kept.
+    const auto same = [&](const PW::ItemTree& changed, const char* what) {
+        const PW::ItemTree anew(rules, changed.Root(), rules.slots, 0, changed.Entries());
+        INFO(what);
+        CHECK_MESSAGE(IdsOf(changed.InPlaceOrder()) == IdsOf(anew.InPlaceOrder()), "[tree-index] the items in the places' order");
+        CHECK_MESSAGE(changed.Places().size() == anew.Places().size(), "[tree-index] the places");
+        for (const PW::HeldEntry& entry : changed.Entries()) {
+            CHECK_MESSAGE(changed.In(entry.in, entry.slot) == changed.Find(entry.id), "[tree-index] each item in its holder's slot");
+            CHECK_MESSAGE(changed.HeightOf(entry.id) == anew.HeightOf(entry.id), "[tree-index] each item's height");
+            CHECK(changed.DepthOf(entry.in) == anew.DepthOf(entry.in));
+        }
+        CHECK(changed.HeightOf(changed.Root()) == anew.HeightOf(anew.Root()));
+    };
+    REQUIRE_MESSAGE((IdsOf(tree.InPlaceOrder()) == std::vector<K::EntityId>{10, 13, 15, 11, 16, 12}), "[tree-index] by slot, not as read");
+    tree.Move(13, 11, 2);
+    CHECK_MESSAGE((tree.In(10, 1) == nullptr && tree.In(11, 2) == tree.Find(13)), "[tree-index] a move leaves its slot and takes the other");
+    same(tree, "Move");
+    tree.SetCount(12, 29);
+    CHECK(tree.Find(12)->count == 29U);
+    tree.Add(PW::HeldEntry{14, 1, nails, 1, 10});
+    CHECK_MESSAGE(tree.In(10, 1) == tree.Find(14), "[tree-index] an added item in its slot");
+    same(tree, "Add");
+    other.Graft(tree.Take(11), 20, 3);
+    CHECK_MESSAGE((tree.Find(11) == nullptr && tree.Find(13) == nullptr && tree.HeightOf(10) == 3), "[tree-index] what is taken leaves the indexes");
+    CHECK_MESSAGE((other.In(20, 3) == other.Find(11) && other.In(11, 2) == other.Find(13) && other.HeightOf(20) == 3), "[tree-index] what is grafted joins them");
+    same(tree, "Take");
+    same(other, "Graft");
+}

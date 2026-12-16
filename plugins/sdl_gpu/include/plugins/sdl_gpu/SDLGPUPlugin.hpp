@@ -22,6 +22,11 @@
 //   through SDLGPUStatus and is never the System's error: a System's error would break the World and end the
 //   Product (O-11), and a minimized window or a refused texture is no reason for that.
 //
+// - The device is made with the GPU API's validation (SDL's debug mode: the Direct3D 12 debug layer, the Vulkan
+//   validation layer, Metal's API validation) when SDLGPUOptions::validation asks for it. When the Product leaves it
+//   unset, the environment variable GYO_GPU_VALIDATION decides: "0" or empty off, any other value on (wgpu's
+//   WGPU_VALIDATION, applied by Bevy only to the settings' default).
+//
 // One World of a Product lists sdl_gpu (one window, one texture table, one mesh table): a second World that draws is
 // not named by any Feature yet (SDL declaration section 10.2, R2a).
 
@@ -65,6 +70,19 @@ enum class SwapchainPresentMode : std::uint8_t {
     }
     return "Unknown";
 }
+
+// The Plugin's settings (ProductDescription::options; none given: these defaults).
+struct SDLGPUOptions final {
+    // The GPU API's validation, for development and CI: API misuse is reported in SDL's log (Direct3D 12, Vulkan)
+    // or ends the process (Metal), and frames are slower. Where the driver has no validation layer SDL warns and
+    // goes on without one. SDL's own checks come with it on every driver. Metal's API validation comes only when no
+    // Metal device was made before in the process (SDL sets MTL_DEBUG_LAYER when it makes the device): a window made
+    // first, as sdl_window makes it, already made one, so a Product on macOS gets it by setting MTL_DEBUG_LAYER=1
+    // itself. Unset (the default): the environment variable GYO_GPU_VALIDATION decides, so CI and tools can turn it on
+    // for a Product that leaves it to them ("0" or empty off, any other value on, "false" too). A value set here is
+    // kept whatever the variable says.
+    std::optional<bool> validation;
+};
 
 // Whether the window server always composites the window. On macOS a fullscreen window whose Metal layer is opaque is
 // switched between direct-to-display and composited when a frame comes late, which is seen as flicker on a scaled
@@ -147,6 +165,9 @@ public:
     [[nodiscard]] std::uint64_t UnmappedPasses() const;
     // Render targets made with fewer samples than their description asks (the device takes fewer for the format).
     [[nodiscard]] std::uint64_t FewerSamples() const;
+    // Whether the device was made with the GPU API's validation: SDLGPUOptions::validation, or GYO_GPU_VALIDATION when
+    // it was unset. What was asked of SDL: whether the driver had a validation layer, SDL only warns in its log.
+    [[nodiscard]] bool Validation() const;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const;
     // The GPU's name as its driver says it ("Apple M2", "NVIDIA GeForce RTX 4070", "llvmpipe ..."): no fixed form, to

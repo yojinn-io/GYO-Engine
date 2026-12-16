@@ -75,6 +75,7 @@ std::string_view ToText(const K::ObserverTrigger trigger) {
     case K::ObserverTrigger::Event: return "event";
     case K::ObserverTrigger::Add: return "add";
     case K::ObserverTrigger::Remove: return "remove";
+    case K::ObserverTrigger::TargetDespawned: return "target_despawned";
     }
     GYO_UNREACHABLE();
 }

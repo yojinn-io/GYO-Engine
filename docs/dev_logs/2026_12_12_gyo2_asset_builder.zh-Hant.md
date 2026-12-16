@@ -227,3 +227,72 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
   - 本機全量 `cmake --preset test`、`ctest --preset test -L "cpu|shader"`：328／328，建置 0 個警告（`case-voxel/ctest.log`、`build.log`）。第一次全量跑到一半時，我在同一個建置目錄重建了修正後的測試，那一次停掉作廢，修正後重跑。
   - L1 第二次（[run 49078623632](https://github.com/yojinn-io/GYO-Engine/actions/runs/49078623632)）三平台全過；第一次（49077397448，`2c23b4d6e`）被新的 dispatch 取消。Windows 的 `tests.xml`：`gyo_os_tests` 92 案例、`gyo_asset_builder_tests` 65 案例、`gyo_voxel_map_editor_tests` 105 案例全過；Windows 卷不分大小寫，所以 `CaseMismatch` 那幾個案例在那裡實際比到。
   - Linux 相關突變（D184，`plan --scope changed-files`，`9e4e36e96..4438bfa21`，主會話排主機；包裝程式 `limited_container_run_8x16.py`，3 段各 2 CPU／4 GiB、`--network none`）：選出 102 條，Linux 上跑 60 條，`collect` 判 **VALID**，**60／60 killed**（os 27、asset_builder 23、voxel_map_editor 10），survived、wrong_failure、stale 都是 0；42 條是 darwin／Windows 專屬而 skipped（darwin 的在本機跑過）。跑完 `clean`，以 label 確認容器與 volume 都沒有殘留；主機上別的容器沒有碰（`case-voxel/linux/`）。
+
+## AB-bake（2026-12-13～14）
+
+子宣告 `docs/architecture/target/v2/asset-builder-bake-declaration.zh-Hant.md`（#515）。Q-BK-1＝A（使用者「照建議」，HANDOFF `v8-arch-gyo2-1213-ab-bake-qbk1-a`）、Q-BK-2＝A（主會話判）、動工前核准（使用者「照建議」，HANDOFF `v8-arch-gyo2-1213-approve-ab-bake-start`，範圍＝`a87570021`）。
+
+### 做了什麼
+
+- **S1 OS 層 `Process::Run`**：POSIX `posix_spawnp`，stdout 與 stderr 以 `adddup2` 接到同一條 pipe、stdin 開 `/dev/null`，讀到 EOF 再 `waitpid`。pipe 兩端 close-on-exec：Linux `pipe2(O_CLOEXEC)`，macOS 沒有 `pipe2`，`pipe` 後再設 `FD_CLOEXEC`（步驟放在 `Platform::OpenPipe`）。Windows 照 SDL3 `join_arguments` 的規則組命令列（含 `.bat`／`.cmd` 的 `^` 跳脫），`CreatePipe`、`NUL` 當 stdin。命令先由 `Detail::CheckCommand`（`common/Paths`）查：空命令、NUL → `InvalidPath`，非 UTF-8 → `InvalidEncoding`。`output` 擲出例外時先關讀端、再收子程序，不留殭屍。
+  - **宣告外多做的一點**：Windows 用 `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`，只讓 pipe 與 `NUL` 兩個 handle 給子程序。SDL3 沒這樣做（`bInheritHandles=TRUE`，其他執行緒當下持有的可繼承 handle 也會漏給子程序）；這是 Raymond Chen 寫過的成熟做法，代價是十幾行。介面不變。
+  - 測試用小程式 `gyo_os_run_probe`（`tests/common/os/RunProbe.cpp`）。`big` 在背景執行緒寫，20 秒內沒寫完就以 9 結束：「先等再讀」的錯在測試裡變成明確的失敗，不會卡到逾時（突變執行器把逾時算作沒抓到）。
+- **S2 建置層**：`Processed.cached`；`assemble_runtime.py --report`（開頭先刪、成功失敗都寫，寫不出報告回 1）；`gyo_finalize_content` 為有內容的產品寫 `bake.json`，只有產品自己的內容目標帶 `--report`（stage 與 `install` 不帶）。多設定的產生器加 `--config <第一個設定>`。
+- **S3 AssetBuilder `asset.bake`**：`Bake.hpp`／`Bake.cpp`，`ErrorCode::NotConfigured`（CLI 3）、`BakeFailed`（CLI 5），`FileAccess::RemoveIfPresent`。
+  - **宣告沒寫到、實作時補的**：`bake` 在跑命令前先刪 `report.json`。只靠組裝開頭刪不夠：處理器本身編不過時 cmake 沒跑到組裝，上一次的報告留著，會被當成這一次的。
+  - **`product` 可省略要列目錄**：Engine 沒有列目錄的公開函式；照 `tools-use-engine-base` 不在工具自寫，問主會話（A：OS 層加 `ListDirectory`，推薦；B：必填；C：建置層多寫一份產品清單）。12-14 使用者選 A（「加」，HANDOFF `v8-arch-gyo2-1214-list-directory-a`）：`OS::Files::ListDirectory` 只列一層、名字照 UTF-8 位元組排序；POSIX `opendir`／`readdir`、Windows `FindFirstFileExW`（原生 API，照 #403 的前例）。`bake` 沒給產品時照它找 `content/*/bake.json`，恰好一個就用，否則 `NotConfigured` 列出可選的。
+  - **FileWatch 內部的列目錄不改用 `ListDirectory`**（主會話要求「能共用就共用，不能就寫明原因」）。查了三處：
+    - `common/FileWatch.cpp:58`（變了的資料夾重掃）與 `common/PollingFileWatch.cpp:70`（輪詢的整棵樹）都是 `recursive_directory_iterator`，每一項要看是不是一般檔，輪詢還要讀修改時間與大小。`ListDirectory` 只回名字、只列一層；改用它要自己遞迴、每個名字再 `Stat` 一次，系統呼叫變多，而且 `Stat` 跟著連結走，分不出連結。
+    - `sys/linux/FileWatch.cpp:69`（為每個子資料夾加 inotify 監看）是一層的，最接近，但它要「是資料夾而且不是連結」：同樣需要不跟著連結的種類，`ListDirectory` 沒有、`Files` 也沒有不跟連結的 `Stat`。
+    - 三處都用 `skip_permission_denied`：讀不了的資料夾略過、不算錯；`ListDirectory` 照 AGENTS §1-9 回 `AccessDenied` 讓呼叫端決定。這點呼叫端可以自己處理，不是阻礙。
+    - 結論：阻礙是「每一項的種類（不跟連結）」。若之後 `ListDirectory` 回每一項的種類（像 Rust `read_dir` 的 `file_type`、Godot `DirAccess::current_is_dir`），Linux 那處就能共用；這次照使用者定的「只回名字」，不擴大介面。
+- **文件**：`os.md`（`Run`）、`asset.zh-Hant.md` 第 10 節〈報告與入口〉、`asset-builder.zh-Hant.md` 第 2.5 節與結束碼。
+
+### 突變（本機 darwin，D184 只跑相關）
+
+- os（`docs/architecture/plans/os-subsystem/scripts/mutations.json`）：`os-run-stderr-apart`、`os-run-wait-before-read`、`os-run-exit-dropped`、`os-run-missing-not-found`、`os-list-unsorted`、`os-list-dots-kept`，6/6 killed。`os-run-backslash-before-quote`、`os-run-quote-unescaped` 只在 Windows，本機與 Linux 都會被跳過（Windows 的引號由 L1 的 `OS run passes every argument*` 測試確認）。
+- 建置層（`tests/common/assembly/mutations.json`）：`ab-report-cached-never`、`ab-report-only-on-success`、`ab-report-old-kept`，3/3 killed。
+- AssetBuilder（`tests/asset_builder/mutations.json`）：`tools-ab-bake-report-unread`、`tools-ab-bake-failure-taken`、`tools-ab-bake-stale-report`、`tools-ab-bake-any-product`，4/4 killed。第一次跑時 `cases` 寫成 `[[]ab-bake[]]…`（以為 doctest 的篩選會把 `[` 當萬用字元），執行器回 `no_case`、一條都沒跑；改成 `*ab-bake] …*` 後，逐條先用 `--count` 確認各選到 1 個案例再重跑。
+- 證據：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/bake/mutations-darwin*.log`。
+
+### 本機驗證（darwin，head 是這次的提交）
+
+- 全量建置 0 個警告；`ctest -L "cpu|shader"` 328/328 通過（`build/evidence/v8-arch-gyo2-asset-builder/bake/full-ctest.log`）。
+- 加 `bake` 後，`[ab-ops-schema]` 原本寫死「操作表有 3 個、`bake` 不是命令」，照新的操作表改成 4 個、`bake` 是命令（用 `bake-all` 當不是命令的例子）；CLI 測試原本把 `bake` 當未知命令，同樣改用 `bake-all`。這是規格的變更，不是放寬判定。
+- 實際跑一次（`bake-real.log`）：`gyo_asset_builder bake build/target/_build/test --product object_fps_pvp` → `copied    218 files without a processor`、結束碼 0（`test` 預設沒有登記處理器，所以全是原樣複製）；不給 `--product` → `NotConfigured: … (products: object_connect, object_fps_pvp)`、結束碼 3。
+- 第一次建置漏了 `Bake.cpp`：configure 讀 `CMakeLists.txt` 之後我才加進去，產生的建置檔比我的修改新，ninja 不重跑 configure；touch 改過的 CMake 檔後重建。
+
+### 純淨 Code Review（12-14，Opus／high；Fable 暫停，所以不是別的模型）
+
+範圍 `f2d323d2b..76fb8da61` 的 engine／tools／tests／build，排除文件與突變目錄。11 項，處理如下：
+
+- **1 高 Windows 反斜線規則錯（修）**：SDL3 `join_arguments` 只加倍緊接引號的那一個反斜線；MSVC 是一串 N 個接引號時整串變 2N（加引號的參數結尾同樣）。照抄 SDL3 把它的錯一起搬來了。先用 Python 照 MSVC 的解析規則模擬，舊寫法有 4 個案例回不來（`two\\"quote`、`C:\my dir\\` 等）、新寫法 0 個；測試加這兩個參數；Windows 只能由 L1 跑。突變 `os-run-backslash-before-quote`、`os-run-quote-unescaped` 改成針對新寫法。
+- **2 中 `waitpid` 失敗被當成 exit 0（修）**：`SIGCHLD` 被忽略時系統自己收掉子程序，`waitpid` 回 `ECHILD`，`status` 留在 0，`Run` 說「以 0 結束」，`bake` 會當成功。先寫測試（`SIGCHLD` 設 `SIG_IGN` 後 `Run` 要回錯誤），確認現在失敗，再改成 `IOFailed`。突變 `os-run-wait-failure-taken`。
+- **3 中 其他執行緒的子程序繼承寫入端（修一部分）**：macOS 的 `pipe` 與 `FD_CLOEXEC` 之間、Windows 的可繼承 handle 從建立到 `CreateProcessW` 之後關閉之間，別的執行緒啟動的程式會拿到寫入端，讀取端等不到結尾。`Run` 從建 pipe 到關掉父程序的寫入端加一把程序內的鎖（Rust std 在 Windows 也是全域鎖），`Run` 之間不會互相繼承；程序裡別的東西在這個空檔啟動程式仍可能繼承，寫在 os.md。沒有測試：要兩條執行緒卡在同一個空檔，不穩定的測試不加。
+- **4 中 `.bat`／`.cmd` 跳脫不完整（修，和核准的文字不同）**：`%VAR%` 會被 cmd 展開，加引號又加 `^` 會多出 `^`。cmd 的規則沒有跳脫能讓每個參數照原樣到達（2024 BatBadBut），Rust 對跳脫不了的參數回錯誤。`Run` 的契約是「照原樣傳到程式」，所以 `.bat`／`.cmd` 直接拒絕（`Unsupported`），要跑批次檔的呼叫端自己組 `cmd /c`。`bake` 的命令是 cmake，不受影響。子宣告第 0 節記下，交主會話確認。
+- **5 中 報告位置兩邊各自寫死（修，和核准的文字不同）**：`bake.json` 加 `report`（絕對路徑），工具照它讀。測試的報告移到 `reports/sample.json`（不在 `bake.json` 旁邊），突變 `tools-ab-bake-report-beside` 讀旁邊的就會失敗。`product` 欄位留著：沒給 `--product` 時它是資料夾名以外的同一個值，讀不讀不影響；拿掉要再改已核准的格式，不值得。
+- **6 中 多設定產生器固定用第一個設定（不修）**：子宣告第 5.2 節已核准「用第一個設定，寫進命令」；Ninja（單一設定）不受影響，gyo2 的 L1 與本機都是 Ninja。要選設定時再讓 `bake` 收 `--config`，記在後續。
+- **7 中低 `result` 是字串、和 `cached` 重疊（修一半）**：工具端改成列舉 `BakeResult`，報告裡不是四種之一的值不讀（`BakeFailed`），突變 `tools-ab-bake-any-result`。四種值本身照核准的第 5.2 節不改。審查說得對：處理後命中快取時 `result` 是 `cached`，保留原檔而命中快取時 `result` 仍是 `kept`、只有 `cached` 欄是 true（`assemble_runtime.py` `report_entries`），同一件事有兩種寫法；但改成「`result` 三種＋`cached` 正交」是改已核准的資料格式，`cached` 欄本身已經能分，所以記在後續、這批不動。
+- **8 低 `RunExit` 兩個 optional（不修）**：Rust `ExitStatus` 也是 `code()`、`signal()` 兩個 `Option`；第 2 項改成錯誤後不會兩個都空。
+- **9 低 重複與寫死的數字（修一半）**：欄寬 `9` 改成 `"processed"` 的長度，`copied` 那行用同一個函式。errno 對應的重複不在這批收斂（`Files`、`FileWatch` 已有各自的，合併要動既有的程式），記在後續。
+- **10 低 一個名字不是 UTF-8 整個目錄讀不了（不修）**：使用者定的形狀是「名字排序、錯誤用 Result」；逐項回錯誤會改介面。`content/` 是建置層寫的資料夾。
+- **11 低 其他**：舊報告刪不掉時 `assemble_runtime.py` 會丟 traceback（修：`parser.exit(1, …)`，突變 `ab-report-old-kept` 的 find 跟著改縮排）；只攔 `ValueError`／`OSError`（不修：其他例外是組裝的程式錯誤，照 AGENTS §1-9 不當成可回報的失敗）；`--product` 沒驗格式（不修：工具只讀那個資料夾裡的 `bake.json`、執行的是建置層寫的命令，`../x` 讀不到別的東西就是 `NotConfigured`；誤用不加守衛）；沒有逾時（不修：子宣告第 5.1 節 YAGNI，Godot `OS::execute` 也沒有）；`NotConfigured` 與讀寫失敗共用結束碼 3（不修：是既有的結束碼表，第 2.5 節已核准）。
+- 審查修正後的突變（本機 darwin，`mutations-darwin-review*.log`）：os 的 `Run` 5 條（含新的 `os-run-wait-failure-taken`）、建置層 `ab-report-old-kept`、AssetBuilder 6 條（含新的 `tools-ab-bake-report-beside`、`tools-ab-bake-any-result`）全部 killed。過程中三條先沒算 killed：`os-run-wait-before-read` 因 `Reap` 改回 `Result` 而編不過（replace 改成 `(void)Reap(child);`）；`tools-ab-bake-any-product` 是測試的第二個產品的 `bake.json` 少了 `report`，被當成讀不了而不是「兩個產品」（測試補上 `report`，expect 指到 detail）；`tools-ab-bake-report-beside` 的 expect 寫成 `REQUIRE\( baked \)`，doctest 印的是 `baked.has_value()`。都是先手動套用突變看實際的失敗行再改。
+
+### L1 49132993946（`ca69a594f`）：Windows 的輸出比對失敗
+
+- linux-x64：只有 `object_fps_pvp.client.4`（已登記的 depart-shot 偶發），`gyo_os_tests`、`gyo_asset_builder_tests` 都通過。macos-arm64 綠。
+- windows-x64：`gyo_os_tests` 的 `OS run passes every argument…`（RunTests.cpp:109）與 `gyo_asset_builder_tests` 的三處輸出比對失敗。doctest 印出的兩邊看起來一樣，差在看不見的字元：兩個測試用的小程式（`RunProbe`、`BakeProbe`）的 stdout／stderr 是 CRT 的文字模式，`\n` 寫成 `\r\n`。`Run` 的契約是位元組照原樣交出（不轉換），所以錯的是小程式不是 `Run`：兩個小程式在 Windows 把 stdout／stderr 設成 `_O_BINARY`。測試的期待值不改。參數本身（含新的反斜線規則的兩個案例）在 Windows 都照原樣到達（`9:two words`、`11:two\\"quote`、`11:C:\my dir\\` 等，兩邊相同）。
+- 這個問題從 S1 就在：之前沒有 Windows 的 L1 結果（`76fb8da61` 那次被我取消）。
+
+### L1 49711025604（`440afb646`）：三平台都是 `os.boundary_guard`
+
+- 上一次的修法在 `tests/asset_builder/BakeProbe.cpp` 加了 `fcntl.h`、`io.h` 與 `#if defined(_WIN32)`；OS 專屬的碼只准放在 `tests/common/os`（os.md 的 R1／R2），守衛擋下。我只跑了相關的測試、沒跑全 ctest，所以本機沒抓到。
+- 改法（主會話同意）：`BakeProbe` 不放 OS 專屬碼，改成照原樣寫出每段文字、不寫換行；測試的輸入與期待值用 `;` 當分隔（例 `"building;assembling;"`），比對仍是完全相等，判定沒有放寬。`RunProbe` 在 `tests/common/os`，保留 `_O_BINARY`。
+- 沒選的：加進允許清單（ratchet 只該縮小）；為測試小程式新增「把標準輸出設成二進位」的 OS 公開介面（太大，也碰到停止條件「第三個新公開介面」）。
+- 本機：全量建置 0 警告、`ctest -L "cpu|shader"` 328/328（含 `os.boundary_guard`；`full-ctest-l1fix.log`）。
+
+### L1 與 Linux 突變（`c6eaf450b`）
+
+- L1 run 49721024119：macos-arm64、windows-x64 第一次就綠；linux-x64 只有 `object_fps_pvp.client.4`（ClientTests.cpp:7672，已登記的 depart-shot 偶發）失敗，只重跑失敗的 job 後綠，CI gate 綠。Windows 的 `Run`（新的反斜線規則、`.bat`／`.cmd` 拒絕）與 `ListDirectory` 在這裡第一次通過。
+- Linux 突變（`container_run.py`，D184 changed-files，`046638f16..c6eaf450b`，106 條）：seed 4 CPU／8 GiB、`--seed-jobs 4`，2 段各 2 CPU／4 GiB（主會話排的時段；當時主機另有 kernel-follow-target 2 段共 4 CPU，合計 ≤16）。VALID：69 條全部 killed、0 存活，37 條只在 Windows／macOS（在 Linux 照規則跳過；`os-run-*` 的兩條 Windows 引號由 L1 的參數測試確認）。結束後 `clean`。證據：主 checkout `build/evidence/ab-bake/summary.txt`。

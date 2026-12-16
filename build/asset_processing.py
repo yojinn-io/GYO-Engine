@@ -81,6 +81,8 @@ class Processed:
     log: str
     # The processor answered --keep: the source is deployed as it is, its entry unchanged.
     kept: bool = False
+    # Read from the cache: the processor did not run.
+    cached: bool = False
 
 
 class ProcessingError(ValueError):
@@ -210,7 +212,7 @@ def _cached(directory, expected, digests):
         path = Path(item["path"])
         if not path.is_file() or digests.of(path) != item.get("sha256"):
             return None
-    return Processed(None if kept else directory / _OUTPUT, settings, "", kept)
+    return Processed(None if kept else directory / _OUTPUT, settings, "", kept, cached=True)
 
 
 def _read_dependencies(path, job, digests):

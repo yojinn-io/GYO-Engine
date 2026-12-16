@@ -11,7 +11,7 @@
 //   FixedUpdate/First      PoseGroundItems  both ends: an item on the ground gets its box, pose, Interactable and the
 //                                           rules' ground item reach; one picked up loses them
 //   FixedUpdate/PostUpdate MoveItems        the authority, in ItemMoveSet, after JudgeInteractions: each Interacted at an item on the
-//                                           ground and each request waiting in the ledger's inbox, by the actor's
+//                                           ground and each request waiting in the ItemInbox, by the actor's
 //                                           ascending id (its E first, then its requests as put); each move sees where
 //                                           the step's earlier ones left the items
 
