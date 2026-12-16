@@ -286,6 +286,12 @@ Opus／high（上段：新的膠水 Module 與它的種類名）。前置：G1�
 
 估時：4～6 h〔估，未量〕。
 
+### 3.4 實作時的變動（G3，卡片判）
+
+- 照第 3.2 節做，沒有變動：`timeline_render`（`engine/modules/timeline_render/`，`config/modules.csv` 一列，`default=no`，依賴 `world_timeline;render;world_render`），兩個種類的名字公開成常數（`kFocalDistanceKind`、`kApertureFStopsKind`）。文件寫在 [timeline.zh-Hant.md](timeline.zh-Hant.md) 新第 4.2 節。
+- 測試：新 `tests/common/world_timeline/TimelineRenderTests.cpp`（ctest `timeline_render.module`，`cpu`）3 案：兩個種類登記了、名字；曲線在播放頭的時刻寫兩個欄位、其他欄位不動、沒有 issue；沒有 `DepthOfField`＝兩條軌各一個 `NoTarget`、不放上元件；播完放手後不再寫。連結的檢查（`gyo_expect_links`）同 `timeline_model`。
+- 突變 4 個（上限 6）：種類名、寫錯欄位、兩個種類各自沒登記。第 3.3 節的「`NoTarget` 時仍寫」「寫入時不看 `writing`」不做：兩者由 `world_timeline` 的 `ApplyKind`／`WriteTracks` 決定，不在膠水裡（`wtl-` 突變已有）。
+
 ## 4. 分批、先後、PR
 
 ```text

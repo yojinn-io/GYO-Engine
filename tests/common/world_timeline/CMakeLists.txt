@@ -48,3 +48,23 @@ function(gyo_expect_timeline_model_links)
         GYO::WorldAsset GYO::WorldTimeline)
 endfunction()
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_timeline_model_links)
+
+# timeline_render: its two kinds write a DepthOfField (render-pipeline G declaration section 3; gyo_timeline_render_tests).
+add_executable(gyo_timeline_render_tests TestMain.cpp TimelineRenderTests.cpp)
+target_link_libraries(gyo_timeline_render_tests PRIVATE GYO::TimelineRender GYO::WorldTimeline GYO::WorldRender GYO::Render GYO::Timeline
+    GYO::WorldTime GYO::WorldAsset GYO::Transform GYO::Camera GYO::EntityIds gyo_test_support doctest::doctest)
+if(MSVC)
+    target_compile_options(gyo_timeline_render_tests PRIVATE /W4 /permissive-)
+    target_compile_definitions(gyo_timeline_render_tests PRIVATE NOMINMAX)
+else()
+    target_compile_options(gyo_timeline_render_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME timeline_render.module COMMAND gyo_timeline_render_tests "--test-case=timeline_render:*")
+set_tests_properties(timeline_render.module PROPERTIES LABELS "cpu" TIMEOUT 60
+    FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+
+# timeline_render links world_timeline, render, world_render and the layers below, nothing else.
+function(gyo_expect_timeline_render_links)
+    gyo_expect_links(gyo_timeline_render GYO::Base GYO::Kernel GYO::Orchestration GYO::Render GYO::WorldRender GYO::WorldTimeline)
+endfunction()
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_timeline_render_links)

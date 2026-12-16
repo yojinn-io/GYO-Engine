@@ -1,6 +1,6 @@
 # 時間軸 Module（`engine/modules/timeline`）
 
-更新：2026-12-03（`v8-arch-gyo2-cutscene` 的 `timeline-core`、`timeline-contract`、`world-timeline`：新建；照[過場的事前宣告](cutscene-declaration.zh-Hant.md)，使用者 2026-12-02 動工前核准〔HANDOFF `v8-arch-gyo2-approve-415-420`〕，Q1 A、Q2 A、Q3 A〔HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`〕。**最終文字在合併前核准時定**）。
+更新：2026-12-16（`v8-arch-gyo2-render-g3`：新第 4.2 節 `timeline_render`，寫景深的兩個種類；[G 段小宣告](render-pipeline-g-declaration.zh-Hant.md)第 3 節）；2026-12-03（`v8-arch-gyo2-cutscene` 的 `timeline-core`、`timeline-contract`、`world-timeline`：新建；照[過場的事前宣告](cutscene-declaration.zh-Hant.md)，使用者 2026-12-02 動工前核准〔HANDOFF `v8-arch-gyo2-approve-415-420`〕，Q1 A、Q2 A、Q3 A〔HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`〕。**最終文字在合併前核准時定**）。
 
 ## 一個例子
 
@@ -127,6 +127,12 @@ JSON（經 JSON Module，嚴格 RFC 8259）；asset 型別 `timeline`、格式 `
 - 模型空間的姿勢從祖先的 translation、rotation、scale 一層層組起來：均勻縮放時精確（同 model 的 IK）。model 還沒載入時 `Transform` 保持原樣（`Waiting`）：在播或持有的播放器等它載完的下一幀就寫，已經放手的不補。issue：綁定沒給（`NoBinding`）、model 還在載入（`Waiting`）、載入失敗或沒有那個片段、節點（`NoSource`）、綁到的實體沒有 `Transform`（`NoTarget`）。
 - System 一直握著它要過的每個 model 的 `Handle`，直到 World 結束（播完之後仍要取樣終點的姿勢）。
 - fov 不從 FBX 讀（要改 `fbx` 格式）：用 `camera.fov` 曲線。產品要自己把 model 的 loader（`FbxLoader`）登記到 asset store。
+
+### 4.2 寫景深：`timeline_render`（`TimelineRenderModule.hpp`，[G 段小宣告](render-pipeline-g-declaration.zh-Hant.md)第 3 節）
+
+- `world_timeline` 與 render 之間的膠水 Module（同 `timeline_model`；`default=no`），依賴 `world_timeline`、`render`、`world_render`。`world_timeline` 本身不依賴 render（Match 不帶渲染的 Module）。
+- 兩個 `float` 曲線的種類，寫綁定實體的 `DepthOfField`（render 的 `Drawables.hpp`，`world_render` 登記）：`depthOfField.focalDistance`（拉焦）、`depthOfField.apertureFStops`（光圈）。名字照 `camera.fov` 的寫法（元件名＋欄位，lowerCamel）。綁到的實體沒有 `DepthOfField`＝`NoTarget`、不寫、不放上元件（同 `camera.fov` 對正交相機）。寫入的時機照 `world_timeline`（`RegisterTimelineKind`）。`gyo.timeline` 的格式與 `version` 不變：種類只是一個名字。
+- 不做的：`MotionBlur` 的欄位、`DepthOfField` 的其他欄位（第一個使用者沒點名，作者要時用同一個口自己加）；鏡頭切換的旗標（`CameraCut`）不做成曲線——切換是一個時點的事，過場的遊戲程式在標記上設它。
 
 ## 5. 不在本 Module
 
