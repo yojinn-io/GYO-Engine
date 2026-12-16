@@ -173,4 +173,5 @@ Owner：任務卡「同步差分的直接寫偵測」（主會話開，local_39b
   - `core` 建置 0 警告；cpu／shader ctest 300/300。
   - PvP（`tests/object_fps_pvp` 與 `gyo_object_fps_pvp-match`）建置 0 編譯警告；ctest 11/11。
   - 突變（D184：find 和本卡在合併後的檔裡改的行重疊，或這次改寫的）：Kernel 13 條（`we-w11-mut-no-mark`、`ns-modify-no-changed`、`kr-after-initial`、`kr-after-onadd`、`kr-no-net-diff`、`kr-net-stamp-not-restored`、`sd-last-changed-returns-call-stamp`、`we-seq-get`、`we-seq-modify`、`we-seq-getmut`、`we-seq-relation-attach`／`-detach`／`-restore`）＋ object_fps_pvp 1 條（`pvp-hit-direction-not-drawn`）：14/14 killed（`m505-mutations/`）。
+- L1：`399d0978a` 手動觸發（run 49836768025）三平台綠。
 - Linux 範圍 A 的完整重跑：#505 之後清單會變，開跑前用當時的 HEAD 重算（`container_run.py plan --head HEAD`）。排序照主會話：本卡在 Linux 主機的最後（#505 → #520 → #500 → #523 → #522 → #517 → #525 → 本卡），資源 seed 4 CPU／8 GiB、最多 2 段各 2 CPU／4 GiB；980 條時 2 段估約 39.1 h。

@@ -63,7 +63,7 @@
   - 突變：Kernel 14＋1、net 5，全 killed；R 修正後受影響的 4 條重跑，4/4 killed。
 - **L1**：`22aba45a3`（run 49014522590）macos-arm64 綠；linux-x64 測試全過但警告閘擋（D-7）；windows-x64 編譯失敗（D-8）。修正後 `9d01315c5`（run 49028241077）三平台綠。
 - **接上 E-b 與併入 gyo2**（2026-12-16，dev_log〈接上 #499 E-b 與併入 gyo2〉）：E-b 沒動本卡的偵測路徑（入口與驗證比寫入序號、T22／T14、本卡 5 條 sd- 突變都不變）。併入 gyo2 的 12 檔衝突照 dev_log 解。本機 `core` 300/300、PvP 11/11、受影響的突變 16/16 killed。L1：`4219c5be8`（run 49806849235）三平台綠。
-- **併入 #505**（2026-12-17，dev_log〈併入 #505〉）：衝突只有 Kernel 突變目錄的 `kr-after-initial`、`kr-after-onadd`，以 #505 的寫法為底、還原段換成本卡連寫入序號一起還原的寫法。本機 `core` 300/300、PvP 11/11、受影響的突變 14/14 killed。L1：（待填）。
+- **併入 #505**（2026-12-17，dev_log〈併入 #505〉）：衝突只有 Kernel 突變目錄的 `kr-after-initial`、`kr-after-onadd`，以 #505 的寫法為底、還原段換成本卡連寫入序號一起還原的寫法。本機 `core` 300/300、PvP 11/11、受影響的突變 14/14 killed。L1：`399d0978a`（run 49836768025）三平台綠。
 - **Linux 範圍 A 的完整重跑**：還沒跑。
   - 範圍重算：changed-files，base＝merge-base `f91a9ccca`（gyo2）、head `5b2d29401`，含 #499 與 E-b：980 條（Kernel 356、net 174、orchestration 14、object_fps_pvp 423、entity-store 12、performance_overlay 1；plan 在證據 `dwd-eb-full/`）。原先 935 條的 plan（base `bac19181a`、head `22aba45a3`）作廢。
   - 主會話判全跑、不沿用舊結果。估時 6 段約 13.2 h（以 `gyo2-kernel-event-propagation-full` 為樣本，不含 seed 建置）。
