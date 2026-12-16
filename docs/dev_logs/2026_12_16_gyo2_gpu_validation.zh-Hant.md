@@ -76,3 +76,33 @@ macOS、Linux 成功；Windows 的「Run Windows GPU tests on WARP with the debu
 - N3（判定的 render 行重複、用計數而非逐個 device 配對）：不改。重複的那行是 #457 起的資訊行；同一 device 印兩次 `Validation layers enabled` 的情況沒有觀測過，記為後續候選，不在這批。
 
 審查修正後的本機確認（macOS Intel，`-j4`，ctest `-j1`）：`sdl_gpu` 的 10 個測試（原 9 個加 `fence_reuse`）通過；`fence_reuse` 開著驗證層時印「Metal API Validation Enabled」，照樣通過（沒有視窗的 device，Metal 的驗證生效）。`gv-*` 9/9 killed（`build/evidence/v8-arch-gyo2-gpu-validation/local-mutations-review.txt`）。
+
+## L1 第三次（run 49775909006，head `3c7c86dc5`）
+
+三平台成功（第二次 run 49770907531 被第三次的 dispatch 取代、取消，照預期）。Windows 的判定：
+
+- `verdict: PASS`；gpu 測試 30 個通過，D3D12 ERROR 0。
+- `device creations 31 on Microsoft Basic Render Driver, with the debug layer on 31`；`tests making a device without the debug layer: none`。`fence_reuse` 也開著（`device creations 1 (debug layer on 1)`）。
+- `fence_reuse` 自己的輸出沒有 `#821`，所以它的 ERROR 0 靠其他測試的對照撐著（判定照實印出，#457 起的規則）。
+- GPU 步驟的 ctest 25.6 秒，停止條件（多出 5 分鐘以內、沒有逾時、沒有新的 D3D12 ERROR）都沒碰到。
+
+判定的輸出存在 `build/evidence/v8-arch-gyo2-gpu-validation/l1-3/windows-verdict.txt`。
+
+## 陽性對照 C1（run 49787519127，暫時 commit `1b8dbab58`，之後 revert）：碰到停止條件
+
+套 `d3d12-no-restore`。Windows 的判定 `verdict: FAIL: 245 D3D12 ERROR lines`，`device creations 31 …, with the debug layer on 31`：驗證層抓到了錯，對照本身有效。
+
+但宣告第 3 節預期的「5 個產品和 `frames`、`pass3d`、`budget` 的輸出裡也出現 #660」沒有發生：這 8 個 ERROR 都是 0，而且都通過。這正好是宣告第 6 節的停止條件「陽性對照 C1 在產品的輸出裡看不到 #660」，所以停下回報。
+
+原因：這個突變只影響「fragment stage 丟掉 vertex 輸出的某個 input」的 pipeline。這 8 個 device 用的 pipeline 沒有這種 shader，所以突變碰不到它們。和 #457 的對照 run（48075346730，同一個突變）比：
+
+| | #457 對照 | 這次 C1 |
+|---|---|---|
+| 5 個產品、`frames`、`budget` | `debug layer on 0`，WARNING 無，ERROR 0，通過 | `debug layer on 1`，各有轉送來的 `#821`，ERROR 0，通過 |
+| `pass3d` | `debug layer on 1`（2 個 device） | `debug layer on 2` |
+
+兩次都是 ERROR 0 而且通過。宣告第 3 節寫「#457 時這幾個沒有，因為它們沒開驗證層」，推論錯了：就算當時開著，這個突變也碰不到它們。這次能證明「產品的 device 現在會回報」的是：`debug layer on` 從 0 變 1，以及 debug layer 自己的 warning `#821` 出現在它們各自的輸出裡（判定把 `#821` 當作轉送通路的對照，`d3d12_messages.py:11`、`:28`）。
+
+暫時 commit 已用 `git revert` 撤掉（`git diff 3c7c86dc5 HEAD` 無差異）。記錄：第一次下 revert 時打錯參數失敗，接著的 `--amend` 只改了本機 C1 commit 的訊息（未推送），用 `reset --soft` 回到遠端的 `1b8dbab58` 後重做；沒有 force push。
+
+證據：`build/evidence/v8-arch-gyo2-gpu-validation/c1/`（`windows-job.log`、`per-test.txt`、`pr457-control-windows.log`）。
