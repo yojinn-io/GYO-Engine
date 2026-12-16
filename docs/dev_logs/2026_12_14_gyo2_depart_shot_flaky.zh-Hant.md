@@ -38,7 +38,7 @@ Owner：「任務卡」離場過場偶發（GYO2 重建主會話開出，回報�
 
 ## 後續
 
-見合併前核准頁第 4 節。
+見合併前核准頁第 5 節。
 
 ## 2026-12-16 L1 回歸（run 49133470513，`9a99a261d`）與方向 1
 
@@ -55,7 +55,7 @@ Owner：「任務卡」離場過場偶發（GYO2 重建主會話開出，回報�
   - 開 A：Client 先看到自機（0.42 s），面向重生點的 π/2；之後送出的控制也是 π/2。
 - 推論：「新生命面向重生點」是 Client 既有的契約（`ReadControls`），開 A 的結果符合它。既有測試寫死的「多人視角從 +Z 開始（its view as the Client starts）」，是舊時序裡預設視角搶先蓋掉重生點的結果。這個競態 2026-12-08 已經發現過：本卡目標案 `[pvp-depart-shot-plays]` 為此加了 `TurnTo`（`6925ed490`），但其他依賴方向的案沒有跟著改。
 - 驗證：暫時把 safehouse 重生點 yaw 改成 0、開 A 跑 12 案 → 11 案通過（`yaw0-A.txt`）。剩下的 overhead「aimed at」案在 pvp_arena：開 A 或開 B 時自機拿到面向 −Z 的重生點，`Facing` 雖然接受 ±Z，但這一案「畫面上看得到」的幾何只在 +Z 那側成立。它在只開 A、只開 B 時都失敗，只在兩個都關時通過，不是 A 單獨造成的。
-- 結論：根因小，在測試前提，不在時間同步的機制；A 不改，本卡一起修。產品端「看到自機前送出預設視角的控制」是既有競態，記後續（合併前核准頁第 4 節）。
+- 結論：根因小，在測試前提，不在時間同步的機制；A 不改，本卡一起修。產品端「看到自機前送出預設視角的控制」是既有競態，記後續（合併前核准頁第 5 節）。
 
 ### 修正（測試，判定不改）
 
@@ -69,4 +69,4 @@ Owner：「任務卡」離場過場偶發（GYO2 重建主會話開出，回報�
 - D184 突變（執行器一次一條，建置 `CMAKE_BUILD_PARALLEL_LEVEL=4`）：
   - world_time 9 條：9/9 killed。
   - net 10 條：第一次 9/10，`nt-clock-speed-reversed` 是 `wrong_failure`（案失敗，但抓到的不是 expect 的「落後要加速」）。merge-base `95a3d1daa` 的 net 程式上跑同一個突變 3 次都由 expect 那條抓到（決定性，`base-speed-reversed.txt`）：本 PR 的 A／B 改了 `clock: when the latency grows…` 的軌跡，突變下先減速、snap、超前後被反向加速到 1.05，「600 幀內最快 > 1」守不住方向。判為「契約要補」：判定改成「延遲變大後第一次變速是加速」（宣告第 7 節有五點）。改後實際程式第一次變速 1.05、`clock:*` 5/5，突變重跑 **10/10 killed**。
-  - pvp 73 條：執行器在基準就停了兩次（load 65 與約 20 時都一樣）。原因不是負載：只有 `pvp-character-not-shown` 的 cases 是 `client:*`（整組 client），目錄沒設 `timeout`，預設 300 s 本來就不夠。其他 72 條照執行器跑 **72/72 killed**；這一條用同樣的 find／replace、test 逾時 2400 s 單條跑，214 案中 14 失敗、expect 命中，**killed**。合計 **73/73**。目錄的 timeout 記後續（核准頁第 4 節）。
+  - pvp 73 條：執行器在基準就停了兩次（load 65 與約 20 時都一樣）。原因不是負載：只有 `pvp-character-not-shown` 的 cases 是 `client:*`（整組 client），目錄沒設 `timeout`，預設 300 s 本來就不夠。其他 72 條照執行器跑 **72/72 killed**；這一條用同樣的 find／replace、test 逾時 2400 s 單條跑，214 案中 14 失敗、expect 命中，**killed**。合計 **73/73**。目錄的 timeout 記後續（核准頁第 5 節）。
