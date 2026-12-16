@@ -4917,7 +4917,8 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(corpse, nails); }, 400));
     TapTab(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
-    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_search").find("釘 ×25") != std::string::npos; }, 400));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_search").find("釘 ×25") != std::string::npos; }, 400),
+                    "[pvp-i4u-search-corpse] what was revealed: " << RowsOf(setup, "inv_search"));
     const std::string searched = RowsOf(setup, "inv_search");
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_searching") == true, "[pvp-i4u-search-corpse] shown while searching a corpse");
     CHECK_MESSAGE((searched.find("[メイン武器|]") != std::string::npos && searched.find("[ポケット 1|釘 ×25]") != std::string::npos &&

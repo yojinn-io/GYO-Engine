@@ -222,3 +222,18 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
   - gyo2 新加的 `pvp-ms-*` 10 條。
   - `find` 落在合併帶進來的行上：`pvp-take-not-spent`。
   - 本線的突變中，殺它的案例所在檔案被 gyo2 改過的 22 條。
+- 這次合併的 L1（run 49843009880）：linux-x64、windows-x64 通過；macos-arm64 沒分配到 runner（「not acquired by Runner」）被取消。重跑途中 #504 合進 gyo2，改在下一次合併後重派。
+
+## 跟上 gyo2：#504 翻找認屍體（merge `db6b179f2`，接 gyo2 `6cc71af3b`）
+
+- 主會話通知 #504 先合、由本卡解衝突（#504 宣告修訂 3 的先後：後合的一方解）。
+- 衝突與處理：
+  - `ClientWorld.cpp`：屍體的 snapshot 與套用改用 #504 的 `CorpsesOf`／`ApplyCorpses`（`CorpseView`），背包的 `InventoryOf`、`ShownInventory` 兩行留下。
+  - `mutations.json`：兩邊在檔尾加的突變按 id 合，接上 `pvp-i4cs-*` 8 條；gyo2 改過的 5 條照 gyo2。合併後 1156 條，`find` 各只對到一處。
+  - `UiLines` 的表自動合流：`UiLine::Searching`（#504）和本線的 `refusal.item.*`、`item.left`、`slot.*` 在 enum 與表裡順序一致。
+- 翻找欄接上屍體（`f7d088611`）：宣告第 4.4 節、第 187 行（屍體的格清單照死者的角色資料，等 I4-death）；#504 宣告第 2、85 行（畫面上怎麼畫屬於 I4-ui，#504 提供 `CorpseSlots`）。
+  - `InventoryOf`：搜的對象是屍體時用 `ItemTree::OfCorpse`（格清單經 `CorpseSlots`）；屍體不是 item，不畫欄頭。
+  - Match 案例「a corpse searched shows its character's slots…」（`[pvp-i4u-search-corpse]`）：屍體的「ポケット 1」放釘子 ×25，翻出後背包的翻找欄有「メイン武器」「ポケット 1｜釘 ×25」「バックパック」。
+  - 突變 `pvp-i4u-search-corpse-left-out`。第一次 wrong_failure：沒有欄時，失敗在等釘子出現的 `REQUIRE`，那裡沒帶標籤；補上標籤後 killed。
+- 本機 macOS x86_64，`test` preset：logic 135／135、world 334／334（1 skip）、client 238／238。
+- 相關突變 30／30 killed（第一次 29／30，上面的 wrong_failure 修正後單跑 killed）。選法：新加或 gyo2 改過的突變；`find` 落在合併改動行上的；殺它的案例被改動行碰到的。清單在主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-merge504-ids.txt`。
