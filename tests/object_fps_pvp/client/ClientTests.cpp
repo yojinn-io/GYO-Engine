@@ -4728,6 +4728,7 @@ TEST_CASE("client: settings: the sizes offered in turn, applied to the window an
     setup.Press(I::KeyCode::Enter);  // the performance overlay shown, not applied yet
     CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オン");
     CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-not-applied]");
+    setup.Press(I::KeyCode::Tab);  // the mouse sensitivity, left as it is
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
@@ -4764,7 +4765,7 @@ TEST_CASE("client: settings: the start's settings are the first screen's; what i
     CHECK(setup.Binding("resolution") == "解像度: 2560 × 1440");
     setup.Press(I::KeyCode::Enter);  // 1280 (round), not applied
     CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
-    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 6; ++i) setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // 戻る
     setup.Load();
     setup.Press(I::KeyCode::Tab);
@@ -4772,6 +4773,80 @@ TEST_CASE("client: settings: the start's settings are the first screen's; what i
     setup.Press(I::KeyCode::Enter);  // 設定 again
     setup.Load();
     CHECK_MESSAGE(setup.Binding("resolution") == "解像度: 2560 × 1440", "[pvp-settings-dropped] " << setup.Binding("resolution"));
+}
+
+TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it reads 1, and the page's slider changes it when applied") {
+    std::string error;
+    PC::ClientSettings chosen;
+    chosen.mouseSensitivity = 0.55;
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    REQUIRE_MESSAGE(decoded.has_value(), error);
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-sensitivity-roundtrip] " << PC::EncodeSettings(chosen));
+    // A file of an earlier Client (12-14's form): the sensitivity it played with, the rest as written.
+    const auto old = PC::DecodeSettings(
+        "{\"version\":1,\"resolution\":[1600,900],\"windowMode\":\"windowed\",\"vsync\":false,\"name\":\"kuro\",\"performanceOverlay\":true}", error);
+    REQUIRE_MESSAGE(old.has_value(), error);
+    CHECK_MESSAGE(old->mouseSensitivity == 1.0, "[pvp-settings-sensitivity-old] a file without it: 1");
+    CHECK_MESSAGE((old->resolution == GYO::Engine::Math::Vec2i{1600, 900} && !old->vsync && old->name == "kuro" && old->performanceOverlay),
+                  "[pvp-settings-sensitivity-old-rest] the rest is read as written");
+    // Any positive number is the player's (the page offers a range; a file written by hand may go past it).
+    const auto beyond = PC::DecodeSettings(
+        "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"mouseSensitivity\":7.5}", error);
+    REQUIRE_MESSAGE(beyond.has_value(), error);
+    CHECK_MESSAGE(beyond->mouseSensitivity == 7.5, "[pvp-settings-sensitivity-beyond]");
+    // 1e39 and 1e-50 are positive doubles, but no turn as the controls take them (a float: infinite, 0).
+    for (const std::string_view bad : {"0", "-1", "1e39", "1e-50", "\"fast\"", "true"}) {
+        CAPTURE(bad);
+        CHECK_FALSE_MESSAGE(PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"mouseSensitivity\":" +
+                                                   std::string(bad) + "}",
+                                               error)
+                                .has_value(),
+                            "[pvp-settings-sensitivity-bad] not a positive number: not read");
+    }
+
+    // The page's slider: the arrow keys move it by its step; it is in force once applied, and saved.
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
+    const auto sensitivity = [&setup]() -> double {
+        const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+        const auto* value = bindings != nullptr ? bindings->Find("mouse_sensitivity") : nullptr;
+        const auto* number = value != nullptr ? std::get_if<double>(value) : nullptr;
+        return number != nullptr ? *number : -1.0;
+    };
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // 設定
+    setup.Load();
+    CHECK_MESSAGE(sensitivity() == 1.0, "[pvp-settings-sensitivity-shown] " << sensitivity());
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);  // the slider
+    setup.Press(I::KeyCode::ArrowLeft);
+    setup.Press(I::KeyCode::ArrowLeft);
+    CHECK_MESSAGE(sensitivity() == doctest::Approx(0.9), "[pvp-settings-sensitivity-slider] " << sensitivity());
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == 1.0, "[pvp-settings-sensitivity-not-applied]");
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // apply
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == doctest::Approx(0.9),
+                  "[pvp-settings-sensitivity-applied] " << setup.Binding("settings_status"));
+    const PC::LoadedSettings saved = PC::LoadSettings(path);
+    CHECK_MESSAGE((saved.problem.empty() && saved.settings.mouseSensitivity == doctest::Approx(0.9)), "[pvp-settings-sensitivity-saved] " << saved.problem);
+}
+
+TEST_CASE("client: settings: the mouse sensitivity in force turns the view: half of it, half the turn at the Match") {
+    PC::ClientSettings settings;
+    settings.mouseSensitivity = 0.5;
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&settings](PC::ClientStart& start) { start.settings = settings; });
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    const float before = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw;
+    setup.Next().motions.push_back(I::MouseMotion{{200.0F, 0.0F}, {}});
+    setup.Frames(20);
+    CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw ==
+                      doctest::Approx(GYO::Engine::Math::WrapRadians(before + 200.0F * object_fps_pvp::present::MouseRadiansPerCount * 0.5F)),
+                  "[pvp-settings-sensitivity-turn]");
 }
 
 TEST_CASE("client: settings: the resolution is physical pixels: the window is given the logical size at its scale factor") {
@@ -4809,7 +4884,7 @@ TEST_CASE("client: settings: the resolution is physical pixels: the window is gi
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // 設定
     setup.Load();
-    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
     resized.clear();
     setup.Press(I::KeyCode::Enter);  // apply
     setup.Frames(1);
