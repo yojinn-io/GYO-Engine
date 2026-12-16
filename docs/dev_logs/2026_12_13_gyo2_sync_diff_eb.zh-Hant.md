@@ -175,3 +175,12 @@ Opus 5.5／high。22:05 起。
 | 13 | 命名（`SetDiff`／`KeepDiff` 設的是基準、`FieldCount` 的哨兵值、`kMaxFields` 公開） | 不改 | `SetDiff`／`KeepDiff` 來自 E-a，改名另案 |
 | 14 | 遊戲其他元件仍是手寫 codec | 不改 | 作者的選擇（D-5 不動 `Replicate`） |
 | 15 | 測試的全域旗標手動還原；`Gauges` 重抄 `Trails`；測試讀 `diffBases` 內部 | 旗標**改**成 scope guard；其他不改 | 抄寫只在測試台；讀 `diffBases` 是 DI-1 要比基準 |
+
+### 審查修正之後（`ebe528ce2`）
+
+- 本機：全量建置沒有警告；`ctest -L cpu`（`-j 8`）324 條中 323 過，沒過的是 `object_fps_pvp.client.4`，單獨重跑通過（同 EB2）。
+- L1 三平台：success（run `49728913318`）。
+- `Replication.cpp` 改了，重跑 25 條 `sd-`：**25/25 killed**（`eb4/sd_run_mutations.txt`；建置 `CMAKE_BUILD_PARALLEL_LEVEL=4`，一次一條）。
+  - 第一次重跑時取 ID 的式子用錯鍵（目錄是 `mutants`），清單是空的，執行器跑成全目錄；本機要讓給使用者的高負荷工作時中途停掉，還原了留下的突變，沒有採用。第二次先確認計數 25 再跑。
+- 審查 #2（拆 `Diffable`）已由主會話記進 HANDOFF `-1216-499-diffable-split-pending`，待使用者定；本份照已核准宣告，不改。
+- 已用時：12-13～14 約 5.2 h；12-16 約 12:32～（另計）。Linux 上的 935 條等 #510 跟上並合併 gyo2 取得 #514 的參數後，先排時段再跑。
