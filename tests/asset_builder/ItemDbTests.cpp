@@ -553,6 +553,32 @@ TEST_CASE("AB-items: an entry whose type an author changed is refused whether it
     CHECK(error.message.find("the id is registered as another type") != std::string::npos);
 }
 
+TEST_CASE("AB-items: an id moved to a build --source leaves out is refused; every build moves it") {
+    const Fixture fixture("move-out-of-scope");
+    AddSpare(fixture);
+    REQUIRE(Build(fixture.Request()).has_value());
+    // The gun's id now the spare build's list, and the item build's records under other ids.
+    fixture.Edit("asset_build.json", "\"game.spare\", \"path\": \"spare/items.json\"", "\"game.item.gun\", \"path\": \"spare/gun.json\"");
+    fixture.Edit("asset_build.json", "\"game.item.{id}\"", "\"game.thing.{id}\"");
+    const auto before = Snapshot(fixture.root);
+    const auto one = Build(fixture.Request(std::string(kDocumentPath)));
+    REQUIRE_FALSE(one.has_value());
+    CHECK(one.error().code == ErrorCode::InvalidManifest);
+    CHECK(one.error().detail == "asset_build.outputs.json: game.item.gun at items/gun/item.json; the manifest: at spare/gun.json");
+    CHECK(Snapshot(fixture.root) == before);
+
+    const auto every = Build(fixture.Request());
+    REQUIRE(every.has_value());
+    CHECK(every->registered == std::vector<std::string>{"game.item.gun", "game.thing.gun", "game.thing.ammo", "game.thing.bag"});
+    CHECK(every->deregistered == std::vector<std::string>{"game.item.ammo", "game.item.bag", "game.spare"});
+    // The gun's entry moved from the path the new gun id now has.
+    CHECK(Ids(fixture.Content()) == "game.character game.items game.item.gun game.spare.kit game.thing.gun game.thing.ammo game.thing.bag ");
+    CHECK(Entry(fixture.Content(), "game.item.gun")->path == "spare/gun.json");
+    CHECK(Entry(fixture.Content(), "game.thing.gun")->path == "items/gun/item.json");
+    REQUIRE(Check(fixture.Request()).has_value());
+    CHECK(Check(fixture.Request())->UpToDate());
+}
+
 TEST_CASE("AB-items: check names every per-record output stored under another spelling at once") {
     const Fixture fixture("case-records");
     WriteText(fixture.root / "items/gun/Item.json", "{}\n");

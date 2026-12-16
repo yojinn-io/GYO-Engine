@@ -60,8 +60,9 @@ struct CheckReport final {
 // not read back as written; InvalidCatalog for a content root asset refuses; InvalidManifest for a manifest
 // ParseManifest refuses, an output record ParseOutputRecord refuses, a source no build has, a parameter the converter
 // does not take or one it needs that is missing, an output written once that the converter makes per record or the
-// other way round, an expanded output CheckExpanded refuses or whose id or path another output holds, and a file a
-// converter reads that a build makes or takes out (it would be read as the last run left it);
+// other way round, an expanded output CheckExpanded refuses or whose id or path another output holds, a recorded output
+// whose id a build out of scope now holds at another path (with a source: every build must be made to move it), and a
+// file a converter reads that a build makes or takes out (it would be read as the last run left it);
 // NoConverter for a source document of a schema and version, or outputs, no converter takes; InvalidDocument,
 // InvalidReference and GameRule from the converter; CatalogMismatch as above; ReplacesKeptFile for an output that
 // would replace, or a recorded output whose removal would remove, content.json, a catalog, the manifest, the record, a

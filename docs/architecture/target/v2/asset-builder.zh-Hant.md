@@ -48,7 +48,7 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 - 輸出也不可蓋掉 `content.json`、`asset_build.json`、catalog、清單的任何 `source`、或不是這個輸出自己的已登記檔（`ReplacesKeptFile`，比法同 `import`）。
 - **拿掉不再產生的輸出**（AB-items，子宣告第 5.6 節）：紀錄記著、這次不再產生的輸出。範圍：`--source` 只管那一筆；全量 `build` 管每一筆，清單已經沒有的 `source` 也在內。範圍外的紀錄照原樣保留，它記的 id 與路徑仍被持有，這次的輸出不能用。
   - 同一個 id 在同一個路徑仍被產生（換了來源也算）→ 不動。
-  - catalog 那個 id 正指著那個路徑：同一個 id 改到別的路徑產生 → 搬移，項目原地改 `path`，位置、所在的 catalog、`format`、`settings` 與其他成員照舊（和 `import` 更新已登記的 id 同一條路）；沒有輸出持有那個 id → 拿掉項目。id 指著別的路徑、而這次沒有輸出持有那個 id → `CatalogMismatch`（作者改過，不替作者決定）。
+  - catalog 那個 id 正指著那個路徑：同一個 id 改到別的路徑產生 → 搬移，項目原地改 `path`，位置、所在的 catalog、`format`、`settings` 與其他成員照舊（和 `import` 更新已登記的 id 同一條路）；沒有輸出持有那個 id → 拿掉項目。`--source` 時，id 改由範圍外的 build 產生 → `InvalidManifest`，要作者跑全量 `build`（這次沒有輸出會在新路徑登記它）。搬走的項目讓出舊路徑，這次的別的輸出可以用。id 指著別的路徑、而這次沒有輸出持有那個 id → `CatalogMismatch`（作者改過，不替作者決定）。
   - 沒有輸出持有那個路徑 → 刪檔；那個路徑在 catalog 屬別的 id → `CatalogMismatch`；會刪到 AssetBuilder 保留的檔（來源、清單、catalog、別的資產的檔）→ `ReplacesKeptFile`。有輸出持有那個路徑 → 不刪，由新的輸出覆寫。
   - 結果：只改清單的 id 樣板或路徑樣板也能建（舊項目拿掉、新的登記、舊檔刪掉）。只靠紀錄，不從 id 樣板去猜哪些檔是自己的（總宣告第 4.8 節）。刪檔後留下的空資料夾不刪。
 - **轉換讀到的檔不能是輸出**（AB-items 設計審查 S2，dev_log N11）：轉換器讀的檔（參數指的檔、`weapon` 等）若是清單某筆的輸出，或這次要刪的檔 → `InvalidManifest`，說出是哪個檔、屬哪個 id。轉換讀的是上次留下的內容，這樣做要跑兩次才會對，而且不會有任何提示；這裡讓它變成看得見的錯誤，不做 build 之間的排序或依賴圖。

@@ -318,15 +318,61 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 
 ### 改判定的檢證
 
-**一、放寬：清單的輸出 `id`、`path` 可以寫 `{id}`**（`Manifest.cpp` `ReadOutput`；AB-core 時 `{`、`}` 不合 asset id 與內容路徑的規則，整份清單拒絕）。
+**一、放寬：清單的輸出 `id`、`path` 可以寫 `{id}`**（`Manifest.cpp` `ReadOutput`）。AB-core 時：
+- `{`、`}` 不合 asset id 的規則（`[a-z0-9._-]`），id 寫 `{id}` 的清單整份拒絕；
+- 內容路徑的規則不擋 `{`、`}`（`ContentPath.cpp` 只擋控制字元、`\`、`:`、空段、`.`、`..`），所以 path 寫字面 `{id}` 的清單是接受的。
+
+（檢證者指正，原本寫成兩邊都不合。）
 
 1. 守的性質：遊戲讀到的每個輸出 id 是 asset id、每個路徑是 asset 的內容路徑，彼此不重複，也不蓋掉來源或 AssetBuilder 保留的檔。
 2. 放寬的面：讀清單時，id 與 path 兩邊都有 `{id}` 的輸出不再拒絕。真正寫出的 id 與路徑在讀清單時還不知道。
-3. 收緊的面：只有一邊有 `{id}` 拒絕；樣板換進樣本 `x` 後必須合規則（形式錯的樣板在讀清單時就擋下）；轉換器宣告的「每筆一份」和清單不合拒絕；`asset_build.outputs.json` 不可當輸出或來源。
-4. 放寬的性質由別的判定守住：`build` 時每個展開的輸出經 `CheckExpanded` 照原規則再查一次，經 `Taken` 和所有輸出、來源比不重複，經拼法檢查和磁碟上的檔比大小寫；以上任一不過，什麼都不寫。遊戲讀到的只有展開後的值，所以第 1 點在寫出前仍成立。
-5. 根據與證據：`ManifestTests.cpp` 的 `AB-items:` 五條（一邊有 `{id}`、樣本代入、兩個樣板寫得一樣、展開後照規則）；`ItemDbTests.cpp` 的 `a record whose expanded id or path the manifest does not take is refused, naming the record`；突變 `tools-ab-template-one-side`、`tools-ab-expanded-unchecked`、`tools-ab-expanded-taken`（結果見下方「突變」）。
+3. 收緊的面：只有一邊有 `{id}` 拒絕。其中「只有 path 有 `{id}`」在 AB-core 是合法的清單（路徑裡的字面大括號），現在拒絕，會讓這種舊清單不再能用（repo 裡沒有這種清單）；樣板換進樣本 `x` 後必須合規則（形式錯的樣板在讀清單時就擋下）；轉換器宣告的「每筆一份」和清單不合拒絕；`asset_build.outputs.json` 不可當輸出或來源。
+4. 放寬的性質由別的判定守住：
+   - `build` 時，每個展開的輸出經 `CheckExpanded` 照原規則再查一次；
+   - 經 `Taken` 和輸出、來源比不重複；
+   - 經 `KeptFiles` 不蓋掉保留的檔；
+   - 經拼法檢查和磁碟上的檔比大小寫。
+   以上任一不過，什麼都不寫。遊戲讀到的只有展開後的值，所以第 1 點在寫出前仍成立。
+   - 例外（第二輪純淨審查 6，接受）：`--source` 時，範圍外、從沒建過的 build，它的每筆一份輸出不在比對裡（不轉換範圍外的 build），要到全量 `build` 才比到。範圍外已建過的，照紀錄比。
+5. 根據與證據：`ManifestTests.cpp` 的 `AB-items:` 五條（從「a per-record output has {id}…」到「…an expanded output is held to the manifest's rules」）；`ItemDbTests.cpp` 的 `a record whose expanded id or path the manifest does not take is refused, naming the record`；突變 `tools-ab-template-one-side`、`tools-ab-expanded-unchecked`、`tools-ab-expanded-taken`（結果見下方「突變」）。
 
-**二、既有測試的期待值多一項，不是放寬**：`BuildTests.cpp` 的 AB-4、AB-DI3 與 `OperationsTests.cpp` 的 `[ab-ops-check]`。`written` 多 `asset_build.outputs.json`，`check` 的文字與資料多紀錄那一行、`stale`、`record_outdated`；判定仍是整串相等，原本比的每一項都還在。
+**二、既有測試的期待值多一項，不是放寬**：`BuildTests.cpp` 的 AB-4、AB-DI3 與 `OperationsTests.cpp` 的 `[ab-ops-check]`。`written` 多 `asset_build.outputs.json`，`check` 的文字與資料多紀錄那一行、`stale`、`stale_entries`（第二輪加）、`record_outdated`；判定仍是整串相等，原本比的每一項都還在。
+
+**三、放寬：紀錄證明是搬移時，id 指著別的路徑不再拒絕**（`Build.cpp` `Reconcile`；兩份審查後加，草案 AB-DI6 補充）。AB-core 時，catalog 的 id 指著和清單不同的路徑，一律 `CatalogMismatch`。
+1. 守的性質：AB-DI6——作者改過的 catalog 不替作者改；catalog 只由作者或 AssetBuilder 照清單登記。
+2. 放寬的面：同時符合三個條件時，原地改那個項目的 `path`，不拒絕。
+   - catalog 的 id 正指著產生紀錄記的舊路徑；
+   - 那筆紀錄在這次的範圍內、這次不再在那個路徑產生；
+   - 這次產生的輸出在新路徑持有同一個 id。
+3. 收緊的面：
+   - 搬移時型別仍要相同（和不搬時同一個檢查，排在路徑之前）；
+   - 新路徑在 catalog 屬別的 id 仍拒絕；
+   - 持有那個 id 的是這次範圍外的 build（`--source`，id 從這個 build 搬到別的 build）時拒絕（`InvalidManifest`），要作者跑全量 `build`。
+     - 檢證者找到：`6cfeb5ce3` 在這種情況會刪掉舊檔，catalog 卻仍指著它。下一個 commit 修正，附測試與突變。
+     - 同一個測試的全量 `build` 又找到一處：舊路徑這次由另一個 id 接手時被拒。原因是搬走的項目仍被當成持有舊路徑。
+     - 改法：路徑檢查與 `KeptFiles` 把搬走的項目當成已讓出路徑；`PlanCatalogEdits` 逐一套用請求；搬移排在最前。
+4. 放寬的性質由別的判定守住：
+   - 不在紀錄裡的路徑差異照舊拒絕：AB-5 的「the id registered at another path」SUBCASE 沒改，仍是 `CatalogMismatch`。搬移時，catalog 的路徑必須等於紀錄的路徑（`PlanRemovals` 設 `move` 的條件、`Reconcile` 比 `removal.path`），否則走同一個拒絕。
+   - 「a catalog an author changed is not changed for them」守的是沒有輸出持有 id、不搬移的分支（檢證者指正）。「搬移＋作者改過路徑」由上一點的同一段程式擋，沒有專門的測試。
+   - 前提，不是程式判定：紀錄只由 AssetBuilder 寫（AB-DI7 草案）；作者手改紀錄不在保證內。
+5. 根據與證據：
+   - 測試：`ItemDbTests.cpp` 的 `a manifest whose per-record path changes moves the files and the entries, as they were written`、`an entry whose type an author changed is refused whether its path moves or not`；`BuildTests.cpp` 的 `AB-5: the manifest and the catalog disagreeing…`。
+   - 突變：`tools-ab-manifest-catalog-mismatch-updated`、`tools-ab-stale-catalog-path-unchecked`、`tools-ab-moved-entry-type-unchecked`、`tools-ab-moved-entry-rewritten`、`tools-ab-moved-out-of-scope`、`tools-ab-moved-path-still-taken`、`tools-ab-moves-not-first`、`tools-ab-moved-file-kept`、`tools-ab-catalog-requests-apart`。
+   - 測試另有：`an id moved to a build --source leaves out is refused; every build moves it`。
+
+**四、放寬：換 id 時，舊 id 剛拿掉的路徑可以給新 id**（`Build.cpp` `Reconcile` 的 `takenOut`、`PlanRegistrations` 的 `own`、`PlanCatalogEdits` 對拿掉後的內容規劃；檢證者指出這一節漏列）。AB-core 時，路徑在 catalog 屬別的 id → `CatalogMismatch`；會蓋掉別的資產的檔 → `ReplacesKeptFile`。
+1. 守的性質：AB-DI6（catalog 不替作者改）；不蓋掉別的資產的檔。
+2. 放寬的面：同時符合兩個條件時，不再拒絕：舊 id 拿掉，新 id 登記在同一個路徑，檔由新輸出覆寫。
+   - 那個路徑的舊 id 是紀錄記的、catalog 也正指著那裡；
+   - 這次沒有輸出持有那個舊 id。
+3. 收緊的面：無。
+4. 由別的判定守住：
+   - 沒有紀錄時照舊拒絕：AB-5「the path registered under another id」。
+   - catalog 和紀錄不一致時拒絕：「a catalog an author changed is not changed for them」的「the path is registered under another id」。
+   - 紀錄的前提同第三項。
+5. 根據與證據：
+   - 測試：`ItemDbTests.cpp`「a manifest whose per-record id changes registers the files under the new ids, and nothing else」。
+   - 突變：`tools-ab-stale-entry-in-the-way` 證明放寬生效；`tools-ab-stale-catalog-path-unchecked` 守不一致的分支。
 
 ### 突變（第一輪，darwin，`d10c2ae5d`）
 
@@ -409,3 +455,24 @@ Opus／high（`pure-code-reviewer`），範圍 `d10c2ae5d..69db9520d`，只讀 c
 - `record-not-written`、`stale-entry-in-the-way` 改指新的位置。
 - `moved-id-catalog-lost` 隨 `CatalogOf` 拿掉。
 - 新增 `moved-entry-rewritten`（搬移變成拿掉再登記）、`moved-entry-taken-out`（搬移變成拿掉）、`moved-entry-type-unchecked`（搬移時不查型別）。
+
+### 檢證者的處理（`6cfeb5ce3` 之後）
+
+檢證者：Opus／high，唯讀。報告在主 checkout 的 `build/evidence/v8-arch-gyo2-asset-builder/items/verifier-6cfeb5ce3.md`。
+- 必改（`--source` 搬到範圍外的 build）：已改，見上面第三項的「收緊的面」。
+- 建議：
+  - 第一項的前提、`--source` 的例外、漏列的第四項，都已改寫或補上。
+  - `moved-entry-rewritten` 的 expect 已改。
+- 小事：
+  - 第三項 4 的引用改成分支正確的說法。
+  - 「搬移＋作者改過路徑」仍沒有專門測試：由 AB-5 的同一段程式守，突變 `manifest-catalog-mismatch-updated` 覆蓋。
+  - 拼法分兩次查不改：每筆一份的路徑要轉換後才知道。
+
+### 突變（第二輪，darwin，`6cfeb5ce3`）
+
+90 條：87 killed、wrong_failure 3（log：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/items/mutations-darwin-6cfeb5ce3.log`）。三條都是 expect 指錯行，逐條手動套用確認其實都殺到了：
+- `stale-kept-file-removed` 先在快照比對失敗；
+- `stale-entry-in-the-way` 先在 rename-id 測試新加的 `Check` 失敗；
+- `moved-entry-rewritten` 先在 529 行的 REQUIRE 失敗（檢證者推理的那一行）。
+
+三條的 expect 都改指實際失敗的那一行。之後的改動加了 5 條（`moved-out-of-scope`、`moved-path-still-taken`、`moves-not-first`、`moved-file-kept`、`catalog-requests-apart`），目錄共 95 條。

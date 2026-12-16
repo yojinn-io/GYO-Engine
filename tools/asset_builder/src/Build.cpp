@@ -162,12 +162,13 @@ Result<Converted> Convert(const BuildEntry& build, const detail::CatalogIndex& i
 Result<std::optional<RegistrationRequest>> Reconcile(const BuildOutput& output, const std::string_view type,
                                                      const Asset::Content& content, const detail::CatalogIndex& index,
                                                      const std::vector<Removal>& removals) {
-    const auto takenOut = [&](const std::string_view id) {
-        return std::any_of(removals.begin(), removals.end(),
-                           [&](const Removal& removal) { return removal.deregister && removal.id == id; });
+    const auto leaves = [&](const std::string_view id) { // its entry is taken out or moves from where it is
+        return std::any_of(removals.begin(), removals.end(), [&](const Removal& removal) {
+            return (removal.deregister || removal.move) && removal.id == id;
+        });
     };
     for (const Asset::CatalogEntry* entry : index.At(output.path)) {
-        if (entry->id.Text() != output.id && !takenOut(entry->id.Text())) {
+        if (entry->id.Text() != output.id && !leaves(entry->id.Text())) {
             return Base::Err(Mismatch("the manifest and the catalog disagree: the path is registered under another id",
                                       "manifest: " + output.id + " at " + output.path + "; catalog: " + entry->id.Text() +
                                           " at " + output.path));
@@ -229,13 +230,16 @@ bool InScope(const BuildRequest& request, const std::string_view source) {
 // The outputs, each holding its id and its path, and the sources, which no output may be.
 class Taken final {
 public:
-    // InvalidManifest naming where when the id or path is another output's or the path is a source.
-    Result<void> Take(const std::string& id, const std::string& path, const std::string& where) {
+    // InvalidManifest naming where when the id or path is another output's or the path is a source. Held: the output
+    // is out of this run's scope, so it is left as it is.
+    enum class By : std::uint8_t { ThisRun, Held };
+    Result<void> Take(const std::string& id, const std::string& path, const std::string& where, const By by = By::ThisRun) {
         if (sources_.contains(path)) return Base::Err(Invalid("an output's path is a source", where + ": " + path));
         if (paths_.contains(path)) return Base::Err(Invalid("two outputs have this path", where + ": " + path));
         if (ids_.contains(id)) return Base::Err(Invalid("two outputs have this id", where + ": " + id));
         ids_.emplace(id, path);
         paths_.emplace(path, id);
+        if (by == By::Held) held_.insert(id);
         return {};
     }
     void Source(const std::string& path) { sources_.insert(path); }
@@ -244,6 +248,8 @@ public:
     [[nodiscard]] const std::string* PathOf(const std::string_view id) const { return Find(ids_, id); }
     // The id of the output holding the path, or null.
     [[nodiscard]] const std::string* IdAt(const std::string_view path) const { return Find(paths_, path); }
+    // Whether the output holding the id is out of this run's scope.
+    [[nodiscard]] bool Held(const std::string_view id) const { return held_.contains(id); }
 
 private:
     using Map = std::map<std::string, std::string, std::less<>>;
@@ -255,6 +261,7 @@ private:
         return Error::Make(ErrorCode::InvalidManifest, std::move(message), std::move(detail));
     }
     std::set<std::string, std::less<>> sources_;
+    std::set<std::string, std::less<>> held_;
     Map ids_;
     Map paths_;
 };
@@ -268,7 +275,8 @@ Result<Taken> HeldOutOfScope(const BuildRequest& request, const BuildManifest& m
         if (InScope(request, build.source)) continue;
         for (const BuildOutput& output : build.outputs) {
             if (output.PerRecord()) continue;
-            if (auto took = taken.Take(output.id, output.path, build.source + ": outputs." + output.role); !took) {
+            if (auto took = taken.Take(output.id, output.path, build.source + ": outputs." + output.role, Taken::By::Held);
+                !took) {
                 return Base::Err(std::move(took).error());
             }
         }
@@ -282,7 +290,9 @@ Result<Taken> HeldOutOfScope(const BuildRequest& request, const BuildManifest& m
                 })) {
                 continue;
             }
-            if (auto took = taken.Take(output.id, output.path, std::string(kOutputRecordName) + ": " + recorded.source); !took) {
+            if (auto took = taken.Take(output.id, output.path, std::string(kOutputRecordName) + ": " + recorded.source,
+                                         Taken::By::Held);
+                !took) {
                 return Base::Err(std::move(took).error());
             }
         }
@@ -360,7 +370,7 @@ OutputRecord NextRecord(const BuildRequest& request, const OutputRecord& record,
 // where an output holds the id, or is taken out when none does; its file is removed when no output holds the path. An
 // output holding both its id and its path is left. A catalog that has the id at another path while no output holds
 // the id, or the path under another id while no output holds the path, refuses: the author changed it. The removal of
-// a kept file refuses (ReplacesKeptFile).
+// a kept file refuses (ReplacesKeptFile); an id an output out of scope holds at another path refuses (InvalidManifest).
 Result<std::vector<Removal>> PlanRemovals(const std::string& root, const std::vector<RecordedOutput>& stale,
                                           const Taken& taken, const Asset::Content& content,
                                           const detail::CatalogIndex& index, const detail::KeptFiles& kept) {
@@ -368,6 +378,13 @@ Result<std::vector<Removal>> PlanRemovals(const std::string& root, const std::ve
     for (const RecordedOutput& output : stale) {
         const std::string* heldAt = taken.PathOf(output.id);
         if (heldAt != nullptr && *heldAt == output.path) continue; // made again
+        if (heldAt != nullptr && taken.Held(output.id)) {
+            // Moved to a build out of scope: nothing this run makes registers it at its new path.
+            return Base::Err(Error::Make(ErrorCode::InvalidManifest,
+                                         "an output moves to a build that is not made now: make every build",
+                                         std::string(kOutputRecordName) + ": " + output.id + " at " + output.path +
+                                             "; the manifest: at " + *heldAt));
+        }
         Removal removal{output.id, output.path};
         if (const Asset::CatalogEntry* entry = detail::FindEntry(content, output.id)) {
             if (entry->path == output.path) {
@@ -425,13 +442,19 @@ Result<void> PlanRegistrations(const BuildRequest& request, std::vector<MadeOutp
         if (*registration) plan.registrations.push_back(std::move(**registration));
         std::vector<std::string> own{made.output.id};
         for (const Removal& removal : plan.removals) {
-            if (removal.deregister && removal.path == made.output.path) own.push_back(removal.id); // its file is replaced
+            // The entry that leaves the path: its file is replaced.
+            if ((removal.deregister || removal.move) && removal.path == made.output.path) own.push_back(removal.id);
         }
         if (auto refused = kept.Refuse(Asset::JoinContentRoot(request.contentRoot, made.output.path), own); !refused) {
             return Base::Err(std::move(refused).error());
         }
         plan.outputs.push_back({made.output.path, std::move(made.text)});
     }
+    // The moves first: each frees the path it leaves for an output registered after it.
+    std::stable_partition(plan.registrations.begin(), plan.registrations.end(), [&](const RegistrationRequest& request) {
+        return std::any_of(plan.removals.begin(), plan.removals.end(),
+                           [&](const Removal& removal) { return removal.move && removal.id == request.id; });
+    });
     auto catalogs = detail::PlanCatalogEdits(plan.content, plan.registrations, deregistered);
     if (!catalogs) return Base::Err(std::move(catalogs).error());
     plan.catalogs = std::move(catalogs).value();

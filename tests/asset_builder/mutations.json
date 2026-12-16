@@ -1106,7 +1106,7 @@
    "replace": "",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a record that names a file the builder keeps*",
-   "expect": "REQUIRE_FALSE\\( built\\.has_value\\(\\) \\) is NOT correct"
+   "expect": "CHECK\\( Snapshot\\(fixture\\.root\\) == before \\) is NOT correct"
   },
   {
    "id": "tools-ab-stale-source-dropped-kept",
@@ -1158,11 +1158,11 @@
     "asset-builder-declaration 4.8"
    ],
    "file": "tools/asset_builder/src/Build.cpp",
-   "find": "        if (entry->id.Text() != output.id && !takenOut(entry->id.Text())) {",
+   "find": "        if (entry->id.Text() != output.id && !leaves(entry->id.Text())) {",
    "replace": "        if (entry->id.Text() != output.id) {",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a manifest whose per-record id changes*",
-   "expect": "REQUIRE\\( built\\.has_value\\(\\) \\) is NOT correct"
+   "expect": "REQUIRE\\( checked\\.has_value\\(\\) \\) is NOT correct"
   },
   {
    "id": "tools-ab-moved-entry-rewritten",
@@ -1177,7 +1177,7 @@
    "replace": "        if (removal.deregister || removal.move) deregistered.push_back(removal.id);",
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: a manifest whose per-record path changes*",
-   "expect": "CHECK\\( gun\\.id\\.Text\\(\\) == \"game\\.item\\.gun\" \\) is NOT correct"
+   "expect": "REQUIRE\\( content\\.catalogs\\[1\\]\\.assets\\.size\\(\\) == 2 \\) is NOT correct"
   },
   {
    "id": "tools-ab-moved-entry-taken-out",
@@ -1207,6 +1207,76 @@
    "target": "gyo_asset_builder_tests",
    "cases": "AB-items: an entry whose type an author changed*",
    "expect": "CHECK\\( error\\.code == ErrorCode::CatalogMismatch \\) is NOT correct"
+  },
+  {
+   "id": "tools-ab-moved-out-of-scope",
+   "what": "an id moved to a build --source leaves out has its file removed while the catalog still names it",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "        if (heldAt != nullptr && taken.Held(output.id)) {",
+   "replace": "        if (false) {",
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: an id moved to a build --source leaves out*",
+   "expect": "REQUIRE_FALSE\\( one\\.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: an id moved to a build --source leaves out*",
+   "expect": "REQUIRE\\( every\\.has_value\\(\\) \\) is NOT correct",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "id": "tools-ab-moved-path-still-taken",
+   "what": "an entry moving away still holds its old path, so an output given that path is refused",
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "            return (removal.deregister || removal.move) && removal.id == id;",
+   "replace": "            return removal.deregister && removal.id == id;"
+  },
+  {
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: an id moved to a build --source leaves out*",
+   "expect": "REQUIRE\\( every\\.has_value\\(\\) \\) is NOT correct",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "id": "tools-ab-moves-not-first",
+   "what": "a move is planned after the registration that takes the path it leaves",
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "[&](const Removal& removal) { return removal.move && removal.id == request.id; });",
+   "replace": "[&](const Removal&) { return false; });"
+  },
+  {
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: an id moved to a build --source leaves out*",
+   "expect": "REQUIRE\\( every\\.has_value\\(\\) \\) is NOT correct",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "id": "tools-ab-moved-file-kept",
+   "what": "the file of an entry moving away counts as another asset's, so the output given its path is refused",
+   "file": "tools/asset_builder/src/Build.cpp",
+   "find": "            if ((removal.deregister || removal.move) && removal.path == made.output.path) own.push_back(removal.id);",
+   "replace": "            if (removal.deregister && removal.path == made.output.path) own.push_back(removal.id);"
+  },
+  {
+   "target": "gyo_asset_builder_tests",
+   "cases": "AB-items: an id moved to a build --source leaves out*",
+   "expect": "REQUIRE\\( every\\.has_value\\(\\) \\) is NOT correct",
+   "guards": [
+    "asset-builder-items-declaration 5.6",
+    "asset-builder-declaration 4.8"
+   ],
+   "id": "tools-ab-catalog-requests-apart",
+   "what": "each registration is planned against the catalogs as read, not as the ones before it leave them",
+   "file": "tools/asset_builder/src/ContentWrite.cpp",
+   "find": "        auto planned = PlanRegistration(plan.planned, request);",
+   "replace": "        auto planned = PlanRegistration(WithoutEntries(content, removals), request);"
   },
   {
    "id": "tools-ab-record-spelling-first",
