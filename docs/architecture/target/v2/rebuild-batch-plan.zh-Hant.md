@@ -427,6 +427,9 @@ Engine 機制
 | **拳頭沒有 Draw／Hide 片段時，log 出警告**：切到或收起拳頭時找不到 `Draw`／`Hide` 片段就出警告。改成沒有片段就直接切換、不出警告 | 使用者 2026-12-06（`v8-arch-gyo2-anim-wait-and-i4-move` 7-1） | 使用者的移動動畫包到了之後，和動畫 4 件同一張卡 |
 | **Client 端的 `Shootable` 一直是場景給的值**：#451 起權威端的 `Shootable` 跟著靶子壞掉／恢復增減，Client 端沒有複製它，意思不同。Client 目前沒有程式讀它，所以不出錯；以後 Client 要讀「現在能不能被射中」時，要改讀複製的狀態（`TargetState`）或讓 `Shootable` 跟著複製 | #451 純淨審查第 1 項（2026-12-06，卡片交主會話） | Client 第一次需要讀 `Shootable` 的批 |
 | **`ShotRecord::target == 0` 多了一種意思**：「被暫時不能被射中的東西擋下」（#451 的壞掉靶子）。出現第二種可射擊的東西（怪物、可破壞的箱子）時，決定「能不能被射中跟著狀態走」要不要抽成共用機制，而不是每種各自增減 `Shootable` | #451 純淨審查第 2 項（2026-12-06） | 怪物線 M 系列或第二種可射擊物的批 |
+| **picking 的 `IsDragPair` 和 Bevy 不同**：被拖的元素本身不會收到 `Dropped`，Bevy 的拖放會發給它。要不要對齊 Bevy，要讀 Bevy 的 picking 原始碼確認後再定 | #474 I4-ui 設計審查與純淨 Code Review（2026-12-16 卡片轉交） | 下一次動 picking Module 的拖放（P5、P6 開卡時帶進 brief） |
+| **`CanvasPoint` 由遊戲自己重算座標**：畫布座標應該由 `world_ui` 提供，遊戲不該自己算 | #474 I4-ui 純淨 Code Review（2026-12-16 卡片轉交） | 下一次動 `world_ui` 座標或 picking UI backend 的批 |
+| **按 Esc 的那一幀，picking 會自己取消拖曳**：原因還沒查清。I4-ui 已經在遊戲層處理拖曳中按 Esc 的情況 | #474 I4-ui 設計審查 nit 1（2026-12-16 卡片轉交） | 下一次動 picking Module 的拖放或輸入對應的批；先重現，再查原因 |
 
 ## 渲染管線線（全部要做，待開卡）
 
