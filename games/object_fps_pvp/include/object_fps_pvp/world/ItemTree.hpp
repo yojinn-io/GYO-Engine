@@ -46,9 +46,15 @@ struct HeldPlace final {
 using PickupHeldQuery = K::Query<K::Read<HeldItems>>;
 using PickupInQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 
-// A corpse's slot list: the equipment slots of its character (0: the players', rules.slots; the only character there
-// is until a character table is read).
-[[nodiscard]] std::span<const sim::EquipmentSlot> CorpseSlots(const GameRules& rules, const Corpse& corpse);
+// The character a corpse's player played: its equipment slots and its rig (none: the content has no character). 0 is
+// the players' (rules.slots, rules.character), the only character there is until a character table is read.
+struct CorpseCharacter final {
+    std::span<const sim::EquipmentSlot> slots;
+    const character::CharacterRig* rig = nullptr;
+};
+[[nodiscard]] CorpseCharacter CharacterOf(const GameRules& rules, const Corpse& corpse);
+// A corpse's slot list: its character's (CharacterOf).
+[[nodiscard]] inline std::span<const sim::EquipmentSlot> CorpseSlots(const GameRules& rules, const Corpse& corpse) { return CharacterOf(rules, corpse).slots; }
 
 class ItemTree final {
 public:

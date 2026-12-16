@@ -129,12 +129,10 @@ TEST_CASE("world: corpses: the corpse a shot player leaves is searched: E at it,
     match.World().GetMut<PW::PlayerBody>(a)->feet = {5.6F, 0.0F, 8.5F};
     const GYO::Engine::Transform::Transform* pose = match.World().Get<GYO::Engine::Transform::Transform>(corpse);
     REQUIRE_MESSAGE(pose != nullptr, "the corpse has its box");
-    const Math::Vec3 d = pose->translation - Math::Vec3{5.6F, 1.6F, 8.5F};
-    const float yaw = std::atan2(d.x, d.z);
-    const float pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
-    match.Steer(a, Pressing(PW::kPressInteract, yaw, pitch));
+    const PW::PlayerInput look = LookFrom(Math::Vec3{5.6F, sim::EyeHeight(match.World().Resource<PW::GameRules>()->body, false), 8.5F}, pose->translation);
+    match.Steer(a, Pressing(PW::kPressInteract, look.yaw, look.pitch));
     match.Run(1);
-    match.Steer(a, Input(yaw, pitch));
+    match.Steer(a, Input(look.yaw, look.pitch));
     match.Run(1);
     REQUIRE_MESSAGE(match.World().Get<PW::Searching>(a)->holder == corpse, "a searches the corpse b left");
     for (int i = 0; i < 200 && match.World().Get<PW::Revealed>(a)->items.empty(); ++i) match.Run(1);

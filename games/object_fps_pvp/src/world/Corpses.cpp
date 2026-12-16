@@ -6,6 +6,7 @@
 #include "object_fps_pvp/world/GameSystems.hpp"
 #include "object_fps_pvp/world/GroundItems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/net/NetModule.hpp"
@@ -52,24 +53,15 @@ Base::Result<bool, K::KernelError> LeaveOnCorpse(const K::EntityId dead, const P
     return true;
 }
 
-CorpseShape CorpseShapeOf(const GameRules& rules) {
-    if (!rules.character) {
-        const float r = rules.body.radius;
-        return CorpseShape{Math::Vec3{0.0F, r, 0.0F}, Math::Vec3{r, r, 0.5F * rules.body.height}};
+CorpseShape CorpseShapeOf(const character::CharacterRig* const rig, const sim::BodySize& body) {
+    if (rig == nullptr) {
+        const float r = body.radius;
+        const float half = 0.5F * body.height;
+        return CorpseShape{Math::Vec3{0.0F, r, -half}, Math::Vec3{r, r, half}};
     }
-    const character::CharacterRig& rig = *rules.character;
-    // Dead since 0, at the end of the longest clip: the death clip's last pose, whatever its length.
-    sim::AnimationInput input;
-    input.dead = true;
-    for (const auto& clip : rig.clips) input.seconds = std::max(input.seconds, static_cast<double>(clip.duration));
-    character::BodyPoser poser = character::MakeBodyPoser(rig);
-    character::Animation::LayerFades fades;
-    character::ResolveBody(rig, sim::Locomotion{}, input, fades, poser);
-    std::vector<Math::Matrix4> modelSpace;
-    character::PoseBody(rig, poser, modelSpace);
     Math::Vec3 low{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
     Math::Vec3 high = low * -1.0F;
-    for (const character::HitShape& shape : character::PlaceHitShapes(rig, modelSpace, Math::Vec3{}, 0.0F)) {
+    for (const character::HitShape& shape : character::PlaceHitShapes(*rig, character::FinalDeathPose(*rig), Math::Vec3{}, 0.0F)) {
         for (const Math::Vec3& end : {shape.a, shape.b}) {
             low = Math::Vec3{std::min(low.x, end.x - shape.radius), std::min(low.y, end.y - shape.radius), std::min(low.z, end.z - shape.radius)};
             high = Math::Vec3{std::max(high.x, end.x + shape.radius), std::max(high.y, end.y + shape.radius), std::max(high.z, end.z + shape.radius)};
@@ -126,9 +118,9 @@ K::SystemResult LeaveCorpses(K::Query<K::Read<PlayerCombat>, K::Read<PlayerBody>
     return {};
 }
 
-// The shape of the rules' corpses, made again when the character is another (its content read again).
+// The shape of the corpses, made once a World has one: a World's rules are its own, never changed (one character so
+// far: CharacterOf).
 struct KeptCorpseShape final {
-    std::shared_ptr<const character::CharacterRig> rig;
     std::optional<CorpseShape> shape;
 };
 
@@ -138,10 +130,9 @@ struct KeptCorpseShape final {
 K::SystemResult PoseCorpses(K::Query<K::Read<Corpse>, K::Without<Sensor>> corpses, K::Res<GameRules> rules,
                             K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable>, K::Removes<>> commands,
                             K::Local<KeptCorpseShape> kept) {
-    if (corpses.Count() == 0) return {};
-    if (!kept->shape || kept->rig != rules->character) *kept = KeptCorpseShape{rules->character, CorpseShapeOf(*rules)};
-    const CorpseShape& shape = *kept->shape;
     corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {
+        if (!kept->shape) kept->shape = CorpseShapeOf(CharacterOf(*rules, corpse).rig, rules->body);
+        const CorpseShape& shape = *kept->shape;
         commands.Insert(id, CorpsePose(shape, corpse));
         commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});
         commands.Insert(id, Sensor{});

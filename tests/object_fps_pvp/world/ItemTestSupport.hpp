@@ -95,12 +95,7 @@ struct ItemMatch : PlayedMatch {
     PW::PlayerInput LookAtPoint(const K::EntityId player, const Math::Vec3 centre) {
         const PW::GameRules& rules = *World().Resource<PW::GameRules>();
         const PW::PlayerBody& body = *World().Get<PW::PlayerBody>(player);
-        const Math::Vec3 d = centre - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
-        PW::PlayerInput look;
-        look.present = 1;
-        look.yaw = std::atan2(d.x, d.z);
-        look.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
-        return look;
+        return LookFrom(body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F}, centre);
     }
     // E at an item on the ground for one step, then looking at it with E let go (the commands applied).
     void Use(const K::EntityId player, const K::EntityId item) { UseLooking(player, LookAt(player, item)); }

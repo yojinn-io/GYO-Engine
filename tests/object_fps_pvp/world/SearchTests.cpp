@@ -7,18 +7,22 @@
 #include "ItemTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/Config.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/net/Replication.hpp"
+#include "engine/math/linear/Quaternion.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/transform/Transform.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
+#include <variant>
 #include <vector>
 
 using namespace object_fps_pvp::test;
@@ -510,12 +514,18 @@ TEST_CASE("world: search: a corpse's search stops when the searcher dies, walks 
     match.UntilRevealed(player);
     REQUIRE(match.RevealedTo(player).Has(corpse, first));
 
-    // Beside the corpse, its eye about 1.75 m from the box (1.1 m above its top, 1.36 m beside its side): past the rules'
-    // interaction reach (1.5), within a ground item's (2.0) -- the corpse has no reach of its own. Stopped; the revealed
-    // item stays.
-    REQUIRE(match.World().Resource<PW::GameRules>()->tables.interaction.reach == doctest::Approx(1.5));
-    REQUIRE(match.World().Resource<PW::GameRules>()->tables.groundItems.reach == doctest::Approx(2.0));
-    match.World().GetMut<PW::PlayerBody>(player)->feet = kBefore + Math::Vec3{1.61F, 0.0F, 0.0F};
+    // Beside the corpse, its eye midway between the rules' interaction reach and a ground item's from the box (the
+    // corpse lies straight: its box's top edge on that side is the nearest): past the rules' reach -- the corpse has no
+    // reach of its own. Stopped; the revealed item stays.
+    const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
+    REQUIRE(rules.tables.interaction.reach < rules.tables.groundItems.reach);
+    const float midway = 0.5F * (rules.tables.interaction.reach + rules.tables.groundItems.reach);
+    const GYO::Engine::Transform::Transform& pose = *match.World().Get<GYO::Engine::Transform::Transform>(corpse);
+    const Math::Vec3 half = std::get<GYO::Engine::Physics3d::Cuboid>(match.World().Get<GYO::Engine::Physics3d::Collider>(corpse)->shape).halfExtents;
+    const float above = sim::EyeHeight(rules.body, false) - (pose.translation.y + half.y);
+    REQUIRE(above > 0.0F);
+    const float beside = std::sqrt(midway * midway - above * above);
+    match.World().GetMut<PW::PlayerBody>(player)->feet = {pose.translation.x + half.x + beside, 0.0F, pose.translation.z};
     match.Run(2);
     CHECK_MESSAGE(match.SearchOf(player).holder == 0U, "[pvp-i4cs-own-reach] out of the rules' reach");
     CHECK(match.RevealedTo(player).Has(corpse, first));
@@ -578,7 +588,7 @@ TEST_CASE("world: search: from a corpse what is revealed moves, splits and drops
 
 TEST_CASE("world: search: a corpse lies as a Sensor box a player reaches with the rules' reach: Interactable, no reach of its own, walked across") {
     SearchMatch match;
-    const K::EntityId corpse = match.LayCorpse(kBefore, 1.5707964F);
+    const K::EntityId corpse = match.LayCorpse(kBefore, std::numbers::pi_v<float> / 2.0F);
     match.Run(3);
     K::World& world = match.World();
     REQUIRE_MESSAGE(world.Get<GYO::Engine::Physics3d::Collider>(corpse) != nullptr, "[pvp-i4cs-no-pose] the corpse has its box");
@@ -595,6 +605,34 @@ TEST_CASE("world: search: a corpse lies as a Sensor box a player reaches with th
     match.Steer(walker, forward);
     for (int i = 0; i < 240 && world.Get<PW::PlayerBody>(walker)->feet.z < 7.0F; ++i) match.Run(1);
     CHECK_MESSAGE(world.Get<PW::PlayerBody>(walker)->feet.z >= 7.0F, "[pvp-i4cs-not-sensor] the body walks across the corpse");
+}
+
+// The corpse's box holds the body lying there (declaration 4.3): every hit shape of its character's last pose dead
+// (character::FinalDeathPose), placed where the corpse lies and as it faces (a yaw off the axes), is inside the box.
+TEST_CASE("world: search: a corpse's box holds every hit shape of its character lying dead where it lies, as it faces") {
+    SearchMatch match;
+    const PW::GameRules& rules = *match.World().Resource<PW::GameRules>();
+    REQUIRE(rules.character != nullptr);
+    const float yaw = 0.7F;
+    const K::EntityId corpse = match.LayCorpse(kBefore, yaw);
+    match.Run(3);
+    const GYO::Engine::Transform::Transform* pose = match.World().Get<GYO::Engine::Transform::Transform>(corpse);
+    const GYO::Engine::Physics3d::Collider* box = match.World().Get<GYO::Engine::Physics3d::Collider>(corpse);
+    REQUIRE((pose != nullptr && box != nullptr));
+    const Math::Vec3 half = std::get<GYO::Engine::Physics3d::Cuboid>(box->shape).halfExtents;
+    const Math::Quaternion back = Math::Conjugate(pose->rotation);
+    const std::vector<object_fps_pvp::character::HitShape> shapes =
+        object_fps_pvp::character::PlaceHitShapes(*rules.character, object_fps_pvp::character::FinalDeathPose(*rules.character), kBefore, yaw);
+    REQUIRE(!shapes.empty());
+    constexpr float kSlack = 1e-3F;
+    for (const object_fps_pvp::character::HitShape& shape : shapes) {
+        for (const Math::Vec3 end : {shape.a, shape.b}) {
+            const Math::Vec3 local = Math::Rotate(back, end - pose->translation);
+            CHECK_MESSAGE((std::abs(local.x) + shape.radius <= half.x + kSlack && std::abs(local.y) + shape.radius <= half.y + kSlack &&
+                           std::abs(local.z) + shape.radius <= half.z + kSlack),
+                          "[pvp-i4cs-box-pose] a hit shape's end in the box: " << local.x << ", " << local.y << ", " << local.z << " r " << shape.radius);
+        }
+    }
 }
 
 // A Match and two Clients (declaration 7.1, the visibility section): what a corpse's search reveals reaches only the
@@ -636,11 +674,7 @@ TEST_CASE("world: search: a Match and two Clients: a corpse's revealed items, an
     // A searches it (E at the middle of its box) until the first item is revealed to it.
     const GYO::Engine::Transform::Transform* pose = match.Get<GYO::Engine::Transform::Transform>(corpse);
     REQUIRE(pose != nullptr);
-    const Math::Vec3 d = pose->translation - (kFeet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
-    PW::PlayerInput look;
-    look.present = 1;
-    look.yaw = std::atan2(d.x, d.z);
-    look.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    const PW::PlayerInput look = LookFrom(kFeet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F}, pose->translation);
     session.Frames(10, {look});
     PW::PlayerInput press = look;
     press.Press(PW::kPressInteract, true);
@@ -706,11 +740,7 @@ TEST_CASE("world: search: a Local World searches a corpse in the same way") {
     for (int i = 0; i < 3; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
     const GYO::Engine::Transform::Transform* pose = world.Get<GYO::Engine::Transform::Transform>(corpse);
     REQUIRE_MESSAGE(pose != nullptr, "[pvp-i4cs-no-pose] the Local World poses the corpse");
-    const Math::Vec3 d = pose->translation - (body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F});
-    PW::PlayerInput look;
-    look.present = 1;
-    look.yaw = std::atan2(d.x, d.z);
-    look.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    const PW::PlayerInput look = LookFrom(body.feet + Math::Vec3{0.0F, sim::EyeHeight(rules.body, false), 0.0F}, pose->translation);
     PW::PlayerInput press = look;
     press.Press(PW::kPressInteract, true);
     world.Insert(player, press);

@@ -27,9 +27,6 @@ struct ShownGroundItem final {
     bool search = false;
 };
 
-// Of the Sim (or Solo) World: the own player (the LocalUser's; 0: none).
-[[nodiscard]] K::EntityId OwnPlayerOf(K::World& world);
-
 // Of the Sim (or Solo) World, for its picture: every item with OnGround, by ascending id.
 [[nodiscard]] std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world);
 

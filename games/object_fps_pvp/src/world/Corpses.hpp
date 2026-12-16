@@ -12,6 +12,7 @@
 //                                        player reaches (inventory-i4-corpse-search declaration 4.3)
 // A player that leaves the match by itself dies by the same rule at Main/Update (LeaveAsDead, world/PvpWorld.cpp).
 
+#include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/Wielding.hpp"
@@ -42,14 +43,14 @@ using CorpseCommands = K::CommandsFor<K::Inserts<ItemIn>, K::Removes<>>;
                                                                             CorpseCommands& commands);
 
 // The box a corpse lies in, in its body's space (its feet at the origin, facing +Z): its centre and half extents. Both
-// ends make it alike (inventory-i4-corpse-search declaration 4.3): around the hit shapes of the character's last pose
-// dead (the profile's death rule at the end of every clip; its clock clamps), the body a shot meets and the Client
-// draws lying there. No character: its standing body laid down along the facing, 2 x radius wide and thick.
+// ends make it alike (inventory-i4-corpse-search declaration 4.3): around the hit shapes of its character's last pose
+// dead (character::FinalDeathPose), the body a shot meets and the Client draws lying there. No character (rig null):
+// the standing body (body) laid down backwards from its feet, 2 x radius wide and thick.
 struct CorpseShape final {
     Math::Vec3 centre{};
     Math::Vec3 half{};
 };
-[[nodiscard]] CorpseShape CorpseShapeOf(const GameRules& rules);
+[[nodiscard]] CorpseShape CorpseShapeOf(const character::CharacterRig* rig, const sim::BodySize& body);
 // The corpse's box (a Cuboid of the shape's half extents) where it lies: at, turned by yaw.
 [[nodiscard]] GYO::Engine::Physics3d::Cuboid CorpseBox(const CorpseShape& shape);
 [[nodiscard]] GYO::Engine::Transform::Transform CorpsePose(const CorpseShape& shape, const Corpse& corpse);

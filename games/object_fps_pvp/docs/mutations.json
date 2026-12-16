@@ -14570,8 +14570,8 @@
     "inventory-i4-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    case EUse::Search:\n        // Its search begins (another it was searching stops); SearchItems times the first item.\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n",
-   "replace": "    case EUse::Search:\n        if (lying != nullptr) break;\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n",
+   "find": "    case InteractKind::Search:\n        // Its search begins (another it was searching stops); SearchItems times the first item.\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n",
+   "replace": "    case InteractKind::Search:\n        if (lying != nullptr) break;\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at a pack*",
    "expect": "pvp-i4s-e-picks"
@@ -14908,8 +14908,8 @@
     "inventory-i4-corpse-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/include/object_fps_pvp/world/Search.hpp",
-   "find": "    if (holder && !searched) return EUse::Search;",
-   "replace": "    if (holder && (!searched || lying == nullptr)) return EUse::Search;",
+   "find": "    if (searchable && !searched) return InteractKind::Search;",
+   "replace": "    if (searchable && (!searched || !lying)) return InteractKind::Search;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at a corpse*",
    "expect": "pvp-i4cs-corpse-picked"
@@ -14960,8 +14960,8 @@
     "inventory-i4-corpse-search-declaration 4.3"
    ],
    "file": "games/object_fps_pvp/src/world/Corpses.cpp",
-   "find": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShape> kept) {\n    if (corpses.Count() == 0) return {};\n    if (!kept->shape || kept->rig != rules->character) *kept = KeptCorpseShape{rules->character, CorpseShapeOf(*rules)};\n    const CorpseShape& shape = *kept->shape;\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n",
-   "replace": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, InteractionReach>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShape> kept) {\n    if (corpses.Count() == 0) return {};\n    if (!kept->shape || kept->rig != rules->character) *kept = KeptCorpseShape{rules->character, CorpseShapeOf(*rules)};\n    const CorpseShape& shape = *kept->shape;\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n        commands.Insert(id, InteractionReach{rules->tables.groundItems.reach});\n",
+   "find": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShape> kept) {\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        if (!kept->shape) kept->shape = CorpseShapeOf(CharacterOf(*rules, corpse).rig, rules->body);\n        const CorpseShape& shape = *kept->shape;\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n",
+   "replace": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, InteractionReach>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShape> kept) {\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        if (!kept->shape) kept->shape = CorpseShapeOf(CharacterOf(*rules, corpse).rig, rules->body);\n        const CorpseShape& shape = *kept->shape;\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n        commands.Insert(id, InteractionReach{rules->tables.groundItems.reach});\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a corpse lies as*",
    "expect": "pvp-i4cs-own-reach"
@@ -14978,6 +14978,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a corpse is prompted*",
    "expect": "pvp-i4cs-searching-key"
+  },
+  {
+   "id": "pvp-i4cs-box-fallback",
+   "what": "a corpse's box is the standing body laid down though there is a character (not its last pose dead)",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "    if (rig == nullptr) {",
+   "replace": "    if (rig == nullptr || body.height > 0.0F) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a corpse's box holds*",
+   "expect": "pvp-i4cs-box-pose"
   }
  ]
 }

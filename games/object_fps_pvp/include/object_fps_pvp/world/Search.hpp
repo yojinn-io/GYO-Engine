@@ -73,12 +73,16 @@ struct SearchHolders final {
     K::Query<K::Read<Corpse>> corpses;
 };
 
-// Whether an entity is a holder a player can search: a corpse, or an item lying on the ground whose definition is a
-// container.
+// Whether an item of this definition lying on the ground is a holder a player can search: a container.
+[[nodiscard]] inline bool SearchableItem(const GameRules& rules, const std::uint32_t definition) {
+    return definition < rules.items.size() && !rules.items[definition].container.empty();
+}
+
+// Whether an entity is a holder a player can search: a corpse, or an item lying on the ground that is (SearchableItem).
 [[nodiscard]] inline bool Searchable(const GameRules& rules, const SearchHolders& holders, const K::EntityId id) {
     if (holders.corpses.Contains(id)) return true;
     const Item* item = holders.ground.Get<Item>(id);
-    return item != nullptr && item->definition < rules.items.size() && !rules.items[item->definition].container.empty();
+    return item != nullptr && SearchableItem(rules, item->definition);
 }
 
 // The tree of a holder searchable (Searchable says so): a corpse's (ItemTree::OfCorpse) or a container on the ground's
@@ -90,23 +94,22 @@ template <class Held, class Items, class Stacks>
     return ItemTree::OfGround(rules, held, items, stacks, holder, holders.ground.Get<Item>(holder)->definition);
 }
 
-// What E at a target does for a player.
-enum class EUse : std::uint8_t {
+// What an interaction at a target does for a player.
+enum class InteractKind : std::uint8_t {
     PickUp,
     Search,
     Nothing,
 };
 
-// What E at a target does for a player (searching: its Searching; none: it has none). lying: the definition of the
-// item lying on the ground there; none: the target is a corpse. A holder the player is not searching -- a container, a
-// corpse -- is searched. The container it searches is picked up whole with what is inside it (the user's Q1 C); the
-// corpse it searches is not (a corpse is never picked up): E does nothing. Anything else is picked up. The authority's
-// MoveItems and the Client's prompts.
-[[nodiscard]] inline EUse WhatEDoes(const sim::ItemDefinition* lying, const Searching* searching, const K::EntityId target) {
-    const bool holder = lying == nullptr || !lying->container.empty();
+// What an interaction at a target does for a player (searching: its Searching; none: it has none). searchable: the
+// target is a holder a player can search (Searchable); lying: it is an item lying on the ground. A holder the player is
+// not searching -- a container, a corpse -- is searched. The container it searches is picked up whole with what is
+// inside it (the user's Q1 C); a corpse it searches is not (only an item lying on the ground is picked up): nothing.
+// Any other item on the ground is picked up. The authority's MoveItems and the Client's prompts.
+[[nodiscard]] inline InteractKind InteractKindOf(const bool searchable, const bool lying, const Searching* searching, const K::EntityId target) {
     const bool searched = searching != nullptr && searching->holder == target;
-    if (holder && !searched) return EUse::Search;
-    return lying == nullptr ? EUse::Nothing : EUse::PickUp;
+    if (searchable && !searched) return InteractKind::Search;
+    return lying ? InteractKind::PickUp : InteractKind::Nothing;
 }
 
 // The items of a holder no player holds (its tree), in the order a search reveals them (sim::SearchOrder::Slots): the

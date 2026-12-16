@@ -4,6 +4,7 @@
 #include "client/InteractionView.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include <algorithm>
@@ -15,7 +16,7 @@ namespace object_fps_pvp::client {
 namespace {
 
 // Frame World, Main/Update, before ShowFocusCard: when the focus is a corpse, what the interaction key would do
-// (world::WhatEDoes: search it; the corpse the own player searches: nothing, and the card says it is being searched).
+// (world::InteractKindOf: search it; the corpse the own player searches: nothing, and the card says it is being searched).
 // No info line: what a corpse's would say is not decided (declaration 4.5).
 K::SystemResult PromptCorpses(K::Query<K::Read<ShownCorpse>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
     if (!card.Read().target) return {};
@@ -34,11 +35,10 @@ K::SystemResult PromptCorpses(K::Query<K::Read<ShownCorpse>> shown, K::Res<Inter
 std::vector<CorpseSnapshot> CorpsesOf(K::World& world) {
     std::vector<CorpseSnapshot> corpses;
     if (!world.Types().ComponentIdOf<PW::Corpse>()) return corpses;
-    const K::EntityId own = OwnPlayerOf(world);
+    const K::EntityId own = PW::OwnPlayer(world);
     const PW::Searching* searching = own != 0 ? world.Get<PW::Searching>(own) : nullptr;
     for (const K::EntityId id : world.Keys<PW::Corpse>()) {
-        const bool searched = PW::WhatEDoes(nullptr, searching, id) == PW::EUse::Nothing;
-        corpses.push_back(CorpseSnapshot{id, *world.Get<PW::Corpse>(id), searched});
+        corpses.push_back(CorpseSnapshot{id, *world.Get<PW::Corpse>(id), searching != nullptr && searching->holder == id});
     }
     std::sort(corpses.begin(), corpses.end(), [](const CorpseSnapshot& a, const CorpseSnapshot& b) { return a.id < b.id; });
     return corpses;

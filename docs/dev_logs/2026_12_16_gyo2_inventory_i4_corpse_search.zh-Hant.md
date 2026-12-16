@@ -86,3 +86,27 @@ Owner：「任務卡」翻找認屍體（GYO2 主會話開的卡）。分支 `cl
 | Client 的 Sim World「沒有 `InteractionReach`」只在權威端驗過 | 設 nit | 不加：兩端跑同一個 `PoseCorpses`，Client 的焦點測試已證明有 `Interactable` |
 
 暫停：主會話在 12-16 要求本機暫停重工作（使用者要用本機）。當時 12 條相關突變跑到一半，執行器已停，被暫改的 `Search.hpp` 已還原，log 是空的，沒有留下結果。恢復後先照上表修改，再從頭跑突變。
+
+### 審查修改（恢復後）
+
+主會話通知恢復，同時要求收斂本機並行數：ninja -j4、ctest -j4、突變一次一條。
+
+- `WhatEDoes`／`EUse` 改成 `InteractKindOf(searchable, lying, searching, target)`／`InteractKind`。holder 只由 `Searchable` 決定；地上物品的部分抽成 `SearchableItem(rules, definition)`，`Searchable` 和 Client 的 `GroundItemsOf` 共用。`MoveItems` 的 `PickUp` 改名 `Interact`，「既不是地上物品也搜不了」的提前 return 併進 `InteractKindOf` 的 `Nothing`。
+- `CorpsesOf` 的 `searching` 直接比 `Searching::holder == id`。
+- 刪掉 `OwnPlayerOf`，`CorpsesOf` 與 `GroundItemsOf` 都用 `PW::OwnPlayer`。`CorpseView.cpp` 仍 include `GroundView.hpp`，因為排順序要用 `PromptPickupsSystem`。
+- `CharacterOf(rules, corpse) → {slots, rig}`（`ItemTree.hpp`）：`CorpseSlots` 和 `PoseCorpses` 都從它取。只有角色 0 的 assert 現在只在這裡。
+- `character::FinalDeathPose(rig)`：死亡最後姿勢的動畫輸入移到 character 模組。`CorpseShapeOf(rig, body)` 只取命中形狀算外框。
+- 形狀每個 World 只算一次（`KeptCorpseShape` 只留 `shape`）。
+- 沒有角色時的退路盒子：中心 `(0, r, -h/2)`，從腳往後倒。
+- 測試：
+  - `WorldTestSupport.hpp` 加 `LookFrom(eye, point)`，`LookAtPoint` 與本卡新寫的三處改用它（I4-search 原有的兩處不動）。
+  - `1.5707964F` 改成 `pi/2`。
+  - 「離開距離」不再寫死 `1.61`：讀屍體的 `Transform` 與盒子，把眼睛放在離盒子「規則距離與地上物品距離的中間」。
+  - 新增「盒子包住死亡姿勢」：屍體朝 0.7 rad，`FinalDeathPose` 的每個命中形狀放到屍體的位置與朝向後都在盒子裡（`[pvp-i4cs-box-pose]`）。
+- 突變：
+  - 新增 `pvp-i4cs-box-fallback`（有角色仍走退路）。
+  - `pvp-i4cs-corpse-picked`、`pvp-i4s-e-picks`、`pvp-i4cs-own-reach` 的 `find` 跟著新形狀改。
+  - 整份清單每條 `find` 剛好出現一次。
+- 驗證：
+  - `world: search*`、`corpses*`、`pickups*`、`item*`、`inventory*` 77/77 通過。
+  - Client 的屍體提示與地上背包提示 2/2 通過。

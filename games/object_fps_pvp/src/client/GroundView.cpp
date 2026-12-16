@@ -6,6 +6,7 @@
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/ItemPlans.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
@@ -21,15 +22,6 @@ namespace object_fps_pvp::client {
 namespace Math = GYO::Engine::Math;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
-
-K::EntityId OwnPlayerOf(K::World& world) {
-    const auto* user = world.Resource<PW::LocalUser>();
-    if (user == nullptr) return 0;
-    for (const K::EntityId id : world.Keys<PW::Owner>()) {
-        if (world.Get<PW::Owner>(id)->userId == user->userId) return id;
-    }
-    return 0;
-}
 
 namespace {
 
@@ -62,7 +54,7 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
     if (rules == nullptr) return ground;
     // Whether it would fit: for the item the own player looks at only (the prompt's).
     const std::optional<K::EntityId> focus = FocusOf(world);
-    const K::EntityId own = OwnPlayerOf(world);
+    const K::EntityId own = PW::OwnPlayer(world);
     for (const K::EntityId id : world.Keys<PW::OnGround>()) {
         const PW::Item* item = world.Get<PW::Item>(id);
         if (item == nullptr || item->definition >= rules->items.size()) continue;
@@ -75,7 +67,8 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.name = definition.name.text;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
         if (focus == id && own != 0) {
-            shown.search = PW::WhatEDoes(&definition, world.Get<PW::Searching>(own), id) == PW::EUse::Search;
+            shown.search = PW::InteractKindOf(PW::SearchableItem(*rules, item->definition), true, world.Get<PW::Searching>(own), id) ==
+                           PW::InteractKind::Search;
             // The item's own tree as far as the Client sees it (what a search revealed to the own player; nothing else of a
             // container's contents is sent).
             const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);
