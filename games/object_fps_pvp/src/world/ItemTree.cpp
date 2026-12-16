@@ -1,9 +1,16 @@
 #include "object_fps_pvp/world/ItemTree.hpp"
 
+#include "engine/base/Assert.hpp"
+
 #include <algorithm>
 #include <utility>
 
 namespace object_fps_pvp::world {
+
+CorpseCharacter CharacterOf(const GameRules& rules, const Corpse& corpse) {
+    GYO_ASSERT(corpse.character == 0 && "a corpse's character is the players' (no character table is read yet)");
+    return CorpseCharacter{rules.slots, rules.character.get()};
+}
 
 ItemTree::ItemTree(const GameRules& rules, const K::EntityId root, const std::span<const sim::EquipmentSlot> own, const std::uint32_t depth,
                    std::vector<HeldEntry> entries)
