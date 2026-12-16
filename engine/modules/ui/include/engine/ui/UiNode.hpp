@@ -39,9 +39,12 @@ struct UiNode final {
     std::optional<std::size_t> listItem;
 };
 
-// The container of a fixed-step list's rows: the list element's first child.
+// The container of a fixed-step list's rows: the list element's first child. pickable: false when the list or one of
+// its elements above it writes "pickable": false, so the rows added later (the binding grown) are kept out of the
+// pointer's hits as the first ones were (UiElement::pickable).
 struct UiListItems final {
     static constexpr bool kInSummary = false;
+    bool pickable = true;
 };
 
 // One row of a fixed-step list (a child of its UiListItems): the elements of its template are its children.

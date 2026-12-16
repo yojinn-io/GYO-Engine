@@ -1,0 +1,294 @@
+{
+ "version": 1,
+ "description": "Mutants of the item editor (tools/item_editor: its document gyo.item_db, the paths it names, the database's steps and its saving); item-editor declaration sections 16.6 (revision 2) and 18.5 and 19.3 (revisions 4 and 5: no content root; a weapon is held by its host path, read and written with engine/io's ResolveNativeReference and NativeReferenceTo, whose own cases are the Engine's tests; a reference that names no file is kept and told (IE-11); item-op-* are the operations', where a file of this machine becomes an absolute path). A weapon with no relative path from the document (another drive) is tested on Windows only, at run time: no mutant, as no POSIX run can kill one. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/item_editor/mutations.json. The window and the command line have no mutant here: they call the operations and the database, whose decisions these are; the dialogs and the close prompt are imgui_tool_window's (plugins/imgui_tool_window/tests/mutations.json).",
+ "mutants": [
+  {
+   "id": "item-db-version",
+   "what": "the document's version 2 is read as version 1",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/ItemDocument.cpp",
+   "find": "!number || *number != kVersion)",
+   "replace": "!number || *number < kVersion)",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := \\{\"schema\": \"gyo\\.item_db\", \"version\": 2,"
+  },
+  {
+   "id": "item-db-unknown-field-kept",
+   "what": "a record's member the format does not have is skipped instead of refused",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/ItemDocument.cpp",
+   "find": "if (info == nullptr) return Base::Err(Invalid(\"a member this version does not have\", At(index, member.key)));",
+   "replace": "if (info == nullptr) continue;",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"weight\": 2"
+  },
+  {
+   "id": "item-db-id-duplicate",
+   "what": "a second record with an id already used is taken",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.4"
+   ],
+   "file": "tools/item_editor/src/ItemDocument.cpp",
+   "find": "if (!ids.insert(fields.id).second)",
+   "replace": "if (!ids.insert(fields.id).second && fields.id.empty())",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"id\": \"rock\"[^\\n]*\"id\": \"rock\""
+  },
+  {
+   "id": "item-db-color-range",
+   "what": "a colour channel up to 2 is taken (the document's range is 0 to 1)",
+   "guards": [
+    "item-editor-declaration IE-2′",
+    "item-editor-declaration 16.4"
+   ],
+   "file": "tools/item_editor/src/ItemRecord.cpp",
+   "find": "channel >= 0.0 && channel <= 1.0",
+   "replace": "channel >= 0.0 && channel <= 2.0",
+   "target": "gyo_item_editor_tests",
+   "cases": "a document is refused for what it must keep on its own*",
+   "expect": "REQUIRE_FALSE\\( items\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: text := [^\\n]*\"color\": \\[2, 0, 0\\]"
+  },
+  {
+   "id": "item-db-weapon-read-from-cwd",
+   "what": "a document's weapon reference is resolved against no document (the working folder) instead of the document's file",
+   "guards": [
+    "item-editor-declaration IE-7‴",
+    "item-editor-declaration 19.2"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "        auto held = IO::FS::ResolveNativeReference(database.file_, *fields.weapon);\n",
+   "replace": "        auto held = IO::FS::ResolveNativeReference(\"x\", *fields.weapon);\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon reference is read relative to the document's folder",
+   "expect": "CHECK\\( document\\(\"w\\.json\"\\)\\.Find\\(\"rock\"\\)->weapon == Utf8\\(folder / \"items/w\\.json\"\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-missing-not-refreshed",
+   "what": "the files not found are not looked at again after a change",
+   "guards": [
+    "item-editor-declaration IE-3′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    ++done_;\n    Refresh();\n}\n\nvoid ItemDatabase::Refresh",
+   "replace": "    ++done_;\n}\n\nvoid ItemDatabase::Refresh",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon is held as its host path\\, with or without a file",
+   "expect": "CHECK\\( database\\.MissingFiles\\(\\)\\.empty\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-roundtrip-layout-accepted",
+   "what": "roundtrip is done when the text written again differs from the file",
+   "guards": [
+    "item-editor-declaration 16.2"
+   ],
+   "file": "tools/item_editor/src/Operations.cpp",
+   "find": "if (*written != *text) {",
+   "replace": "if (false) {",
+   "target": "gyo_item_editor_tests",
+   "cases": "info and roundtrip only read the document",
+   "expect": "REQUIRE_FALSE\\( called->has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: name := item\\.roundtrip"
+  },
+  {
+   "id": "item-db-missing-weapon-refused",
+   "what": "saving is refused while a weapon file is not there (the editor tells, it does not refuse)",
+   "guards": [
+    "item-editor-declaration IE-3′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    auto text = TextAt(file);\n",
+   "replace": "    if (!MissingFiles().empty()) return Base::Err(Error::Make(ErrorCode::InvalidReference, \"a weapon file is not there\", file));\n    auto text = TextAt(file);\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon file that is not there is shown\\, and saving goes on",
+   "expect": "REQUIRE\\( saved\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-undo-short",
+   "what": "a change drops the history before it: only the last change can be undone",
+   "guards": [
+    "item-editor-declaration IE-4"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    states_.resize(done_ + 1);\n",
+   "replace": "    states_.erase(states_.begin(), states_.begin() + static_cast<std::ptrdiff_t>(done_));\n    done_ = 0;\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "each change is one step: undo takes it back*",
+   "expect": "CHECK\\( database\\.Undo\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-write-other-file",
+   "what": "saving also writes a copy next to the document",
+   "guards": [
+    "item-editor-declaration IE-5′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    if (auto written = detail::WriteTextReplacing(file, *text); !written)",
+   "replace": "    static_cast<void>(detail::WriteTextReplacing(file + \".bak\", *text));\n    if (auto written = detail::WriteTextReplacing(file, *text); !written)",
+   "target": "gyo_item_editor_tests",
+   "cases": "saving writes the document byte for byte as it was when nothing changed\\, and only the document",
+   "expect": "CHECK\\( Files\\(folder\\) == before \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-weapon-written-as-host",
+   "what": "a weapon is written as it is held (its host path), not relative to the document's folder",
+   "guards": [
+    "item-editor-declaration IE-7‴",
+    "item-editor-declaration 19.2"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "        fields.weapon = std::move(reference).value();\n",
+   "replace": "",
+   "target": "gyo_item_editor_tests",
+   "cases": "saved to another folder\\, a weapon is written relative to the new file",
+   "expect": "CHECK\\( written\\[0\\]\\.weapon == \"\\.\\./\\.\\./weapons/nailer_v2/weapon\\.json\" \\) is NOT correct!"
+  },
+  {
+   "id": "item-op-weapon-held-as-given",
+   "what": "item.set holds a weapon as the file of this machine it is given, not as its AbsoluteNativePath",
+   "guards": [
+    "item-editor-declaration 17.7 (3)",
+    "item-editor-declaration 18.2"
+   ],
+   "file": "tools/item_editor/src/Operations.cpp",
+   "find": "    if (info == nullptr || info->field != Field::Weapon || !file) return value;\n",
+   "replace": "    return value;\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "files of this machine are named by absolute host paths at the operations\\, wherever they are",
+   "expect": "CHECK\\( database\\.Find\\(\"patchwood_ak\"\\)->weapon == Utf8\\(folder / \"weapons/nailer_v2/weapon\\.json\"\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-save-as-own-unchecked",
+   "what": "saving as its own file writes over what changed on disk since it was opened",
+   "guards": [
+    "item-editor-declaration IE-5′"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    if (const auto own = IO::FS::IsNativePathWithin(file, file_); own && *own) return Save();\n",
+   "replace": "",
+   "target": "gyo_item_editor_tests",
+   "cases": "a file changed on disk since it was opened is not saved over",
+   "expect": "REQUIRE_FALSE\\( savedAs\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-save-as-own-by-text",
+   "what": "saving as its own file is told by the text of its name alone: the same file named another way is written over what changed on disk",
+   "guards": [
+    "item-editor-declaration IE-5′",
+    "item-editor-declaration 18.5"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    if (const auto own = IO::FS::IsNativePathWithin(file, file_); own && *own) return Save();\n",
+   "replace": "    if (file == file_) return Save();\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a file changed on disk since it was opened is not saved over",
+   "expect": "REQUIRE_FALSE\\( savedAs\\.has_value\\(\\) \\) is NOT correct!\\n  values: REQUIRE_FALSE\\( true \\)\\n  logged: own := [^\\n]*/items/\\.\\./items/"
+  },
+  {
+   "id": "item-db-save-as-written-from-old-file",
+   "what": "saving to another file writes each weapon relative to the file it had before, not to the new one",
+   "guards": [
+    "item-editor-declaration IE-7‴",
+    "item-editor-declaration 18.5"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "    auto text = TextAt(file);\n",
+   "replace": "    auto text = TextAt(file_.empty() ? file : file_);\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "saved to another folder\\, a weapon is written relative to the new file",
+   "expect": "CHECK\\( written\\[0\\]\\.weapon == \"\\.\\./\\.\\./weapons/nailer_v2/weapon\\.json\" \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-broken-refuses-open",
+   "what": "a weapon reference that names no file refuses the whole document (IE-11: it is kept and told)",
+   "guards": [
+    "item-editor-declaration IE-11",
+    "item-editor-declaration 19.3"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "        } else if (NamesNoFile(held.error())) {\n",
+   "replace": "        } else if (false) {\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon reference that names no file is kept as written and told\\, and the document opens",
+   "expect": "database\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-broken-written-relative",
+   "what": "a broken reference is written as a reference from the document to it, not as it was read",
+   "guards": [
+    "item-editor-declaration IE-11",
+    "item-editor-declaration 19.3"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "        if (fields.brokenWeapon) {\n            // Written back",
+   "replace": "        if (false) {\n            // Written back",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon reference that names no file is kept as written and told\\, and the document opens",
+   "expect": "CHECK\\( database\\.Text\\(\\)\\.value\\(\\)\\.find\\([^\\n]*\\) != std::string::npos \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-broken-kept-after-set",
+   "what": "a broken reference stays told after the weapon is set anew to a file",
+   "guards": [
+    "item-editor-declaration IE-11",
+    "item-editor-declaration 19.3"
+   ],
+   "file": "tools/item_editor/src/ItemRecord.cpp",
+   "find": "    if (field == Field::Weapon) changed.brokenWeapon.reset();\n",
+   "replace": "",
+   "target": "gyo_item_editor_tests",
+   "cases": "a weapon reference that names no file is kept as written and told\\, and the document opens",
+   "expect": "CHECK\\( database\\.BrokenReferences\\(\\)\\.empty\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-rec-broken-cleared-by-any-field",
+   "what": "setting any field, not the weapon alone, takes the broken mark away: the reference read is then written from the folder",
+   "guards": [
+    "item-editor-declaration IE-11",
+    "item-editor-declaration 19.3"
+   ],
+   "file": "tools/item_editor/src/ItemRecord.cpp",
+   "find": "    if (field == Field::Weapon) changed.brokenWeapon.reset();\n",
+   "replace": "    changed.brokenWeapon.reset();\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a broken reference goes with its record through every step\\, and only setting the weapon puts it right",
+   "expect": "CHECK\\( broken\\(database\\) == Ids\\{\"rock\"\\} \\) is NOT correct!"
+  },
+  {
+   "id": "item-db-broken-saved-elsewhere-unchecked",
+   "what": "a broken reference is written to another file as read even when, from there, it names a file no one chose",
+   "guards": [
+    "item-editor-declaration IE-11",
+    "item-editor-declaration 19.3"
+   ],
+   "file": "tools/item_editor/src/ItemDatabase.cpp",
+   "find": "            if (IO::FS::ResolveNativeReference(documentFile, *fields.weapon)) {\n",
+   "replace": "            if (false) {\n",
+   "target": "gyo_item_editor_tests",
+   "cases": "a broken reference is saved elsewhere as it was read\\, unless from there it would name a file",
+   "expect": "REQUIRE_FALSE\\( refused\\.has_value\\(\\) \\) is NOT correct!"
+  },
+  {
+   "id": "item-op-inspect-broken-unmarked",
+   "what": "item.inspect of a record shows a broken reference as a weapon like any other, without why",
+   "guards": [
+    "item-editor-declaration IE-11",
+    "item-editor-declaration 19.3"
+   ],
+   "file": "tools/item_editor/src/Operations.cpp",
+   "find": "    if (fields.brokenWeapon) text += \"  broken reference: \" + *fields.brokenWeapon + \"\\n\";\n",
+   "replace": "",
+   "target": "gyo_item_editor_tests",
+   "cases": "info and roundtrip only read the document",
+   "expect": "CHECK\\( record\\.text\\.find\\(\"  broken reference: \"\\) != std::string::npos \\) is NOT correct!"
+  }
+ ]
+}

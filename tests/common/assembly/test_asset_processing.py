@@ -278,6 +278,76 @@ class AssetProcessingTests(unittest.TestCase):
         self.assertEqual(sorted(path.name for path in self.root.iterdir() if path.name.startswith(".replaced")), [])
 
 
+    # AB-bake: the report of what each deployed file became (assemble_runtime.py --report).
+    def run_reported(self, success=True):
+        (self.assets / "content.json").write_text(json.dumps(self.content))
+        (self.assets / "catalog.json").write_text(json.dumps(self.catalog))
+        table = self.root / "processors.json"
+        table.write_text(json.dumps({"version": 2, "processors": [self.processor], "required": self.required}))
+        report = self.root / "content/report.json"
+        arguments = ["--product", "sample", "--stage", str(self.stage), "--assets", str(self.assets),
+                     "--processors", str(table), "--cache", str(self.cache), "--report", str(report)]
+        with mock.patch.object(sys, "argv", ["assemble_runtime.py", *arguments]), \
+                mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            if success:
+                assemble_runtime.main()
+            else:
+                with self.assertRaises(SystemExit) as exited:
+                    assemble_runtime.main()
+                self.assertEqual(exited.exception.code, 1)
+        return json.loads(report.read_text(encoding="utf-8"))
+
+    def test_the_report_names_what_each_deployed_file_became(self):
+        first = self.run_reported()
+        self.assertEqual({key: first[key] for key in ("version", "product", "succeeded", "failure")},
+                         {"version": 1, "product": "sample", "succeeded": True, "failure": None})
+        self.assertEqual(first["entries"], [
+            {"path": "text/hello.src", "ids": ["sample.hello"], "result": "processed", "processor": "test.upper",
+             "cached": False},
+            {"path": "text/plain.txt", "ids": ["sample.plain"], "result": "copied", "processor": None}])
+        again = self.run_reported()
+        self.assertEqual(again["entries"][0]["result"], "cached")
+        self.assertTrue(again["entries"][0]["cached"])
+        self.assertEqual(again["entries"][1], first["entries"][1])
+
+    def test_the_report_tells_a_kept_entry_and_whether_the_cache_answered(self):
+        self.catalog["assets"][0]["settings"] = {"keep": True}
+        for cached in (False, True):
+            with self.subTest(cached=cached):
+                entry = self.run_reported()["entries"][0]
+                self.assertEqual((entry["result"], entry["processor"], entry["cached"]), ("kept", "test.upper", cached))
+
+    def test_the_report_of_a_failing_processor_names_it_with_its_output(self):
+        self.catalog["assets"][0]["settings"] = {"fail": True}
+        report = self.run_reported(success=False)
+        self.assertFalse(report["succeeded"])
+        self.assertEqual(report["entries"], [])
+        failure = report["failure"]
+        self.assertEqual({key: failure[key] for key in ("path", "ids", "processor", "problem")},
+                         {"path": "text/hello.src", "ids": ["sample.hello"], "processor": "test.upper",
+                          "problem": "failed with exit status 3"})
+        self.assertRegex(failure["log"], r"(?s)processor stdout: line 1 is wrong.*processor stderr: details")
+
+    def test_the_report_of_a_failure_before_processing_names_no_file(self):
+        self.catalog["assets"].append({"id": "sample.plain", "type": "text", "path": "text/plain.txt"})
+        failure = self.run_reported(success=False)["failure"]
+        self.assertEqual((failure["path"], failure["ids"], failure["processor"]), (None, None, None))
+        self.assertIn("sample.plain", failure["problem"])
+
+    def test_the_report_of_an_earlier_run_is_gone_before_assembly_starts(self):
+        report = self.root / "content/report.json"
+        report.parent.mkdir(parents=True)
+        report.write_text('{"version": 1, "succeeded": true}')
+        seen = []
+
+        def assemble_checked(*arguments, **keywords):
+            seen.append(report.exists())
+            raise ValueError("stopped here")
+        with mock.patch.object(assemble_runtime, "assemble", assemble_checked):
+            failed = self.run_reported(success=False)
+        self.assertEqual(seen, [False])
+        self.assertEqual(failed["failure"]["problem"], "stopped here")
+
 
 if __name__ == "__main__":
     unittest.main()

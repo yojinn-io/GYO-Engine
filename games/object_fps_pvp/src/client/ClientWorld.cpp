@@ -3418,7 +3418,7 @@ void BuildSim(O::WorldSetup& setup) {
     BuildInteractionFocus(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    BuildSimItemRequests(setup, *exchange);
+    BuildItemRequests(setup, exchange);
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(SimControls{});
         world.SetResource(ClientSessionEnd{});
@@ -3459,7 +3459,7 @@ void BuildSolo(O::WorldSetup& setup) {
     Mount(write, O::DefaultSchedules::fixed, O::DefaultSchedules::first);
     r.AddSystem<&WriteLocalInput>(std::move(write));
     BuildInteractionFocus(setup);
-    BuildSoloItemRequests(setup);
+    BuildItemRequests(setup, nullptr);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -4388,7 +4388,7 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
     O::WorldDescription world;
     world.name = "Frame";
     world.units = {"entity_ids", "world_time", "transform", "world_asset", "camera", "input", "window", "window_camera",
-                   "world_render", "visibility", "world_ui", "world_timeline", "world_performance_overlay"};
+                   "world_render", "visibility", "world_picking", "world_ui", "world_timeline", "world_performance_overlay"};
     if (window) world.units.push_back("sdl_window");
     world.options.Set(kFrameIds);
     // Per-frame Systems only: the steps are the Sim World's.

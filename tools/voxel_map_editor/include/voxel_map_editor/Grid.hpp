@@ -27,6 +27,8 @@ enum class ErrorCode : std::uint8_t {
     ReadFailed,
     WriteFailed,
     FileChanged,     // a file the editor opened changed on disk since it was opened or saved
+    InvalidOption,   // a value an operation takes in its shape but does not accept (a command line's usage)
+    NotOpen,         // an operation on the open grid while none is open
 };
 
 [[nodiscard]] constexpr const char* ToString(const ErrorCode code) noexcept {
@@ -39,6 +41,8 @@ enum class ErrorCode : std::uint8_t {
     case ErrorCode::ReadFailed: return "ReadFailed";
     case ErrorCode::WriteFailed: return "WriteFailed";
     case ErrorCode::FileChanged: return "FileChanged";
+    case ErrorCode::InvalidOption: return "InvalidOption";
+    case ErrorCode::NotOpen: return "NotOpen";
     }
     return "Unknown";
 }

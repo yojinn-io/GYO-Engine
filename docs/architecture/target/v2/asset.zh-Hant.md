@@ -31,7 +31,7 @@ GYO::Base ◄── GYO::Asset ◄── GYO::WorldAsset ──► GYO::Kernel�
 | world_asset | `WorldAssetModule`：在 `Configure` 建 Product 的 `AssetStore`（單位自己持有）；每個 World 的 `AssetRequests`、`AssetView`；套用 System `ApplyAssets` 與準備函式；設定 `AssetOptions`（Product 一份）、`WorldAssetOptions`（每個 World）；`WorkerPoolExecutor`（把 threads 的 `WorkerPool` 接在 `AssetExecutor` 後面，只轉接） |
 
 - 登記檔：asset 是 `library_only=yes`、`default=no`、`private_depends=json`；world_asset 是 `library_only=no`、`default=yes`、`depends=asset`。base、io、kernel、orchestration 的 link 寫在各自的 `CMakeLists.txt`。
-- 拆兩個的理由：工具（模型檢視器的 `info`、audio_editor 寫 catalog）與擁有型別的 Module 只要 loader、catalog 與 store，不該為此連上 kernel、orchestration。
+- 拆兩個的理由：工具（模型檢視器的 `info`、AssetBuilder 寫 catalog）與擁有型別的 Module 只要 loader、catalog 與 store，不該為此連上 kernel、orchestration。
 - 擁有型別的 Module 也照這個拆法：loader 與型別特性的函式庫只依賴 asset；World 端的單位依賴 world_asset。
 - 不在範圍：其他 loader（模型、圖片、字型；音效 loader 在 audio，`WavLoader`，[audio 頁](audio.zh-Hant.md)第 6 節〔`v8-arch-gyo2-audio-clip-loader`〕）、image Module 與 stb_image、GPU 資源、處理器本身（各格式的擁有者寫；處理的機制在第 10 節）、大地圖的串流、熱重載、子 asset（宣告 2.2）。
 
@@ -59,7 +59,7 @@ GYO::Base ◄── GYO::Asset ◄── GYO::WorldAsset ──► GYO::Kernel�
 ```
 
 - `id`、`type`、`path` 必填；`format`、`settings` 可選。`type` 是內容載成的 C++ 型別的型別名（`AssetTypeName<T>::value`）。
-- `path` 是**來源**的相對路徑（作者與工具寫在 `assets/<產品>/` 的 catalog 裡）。部署時有處理器的項目換成處理後的檔、放在同一個路徑，部署的 catalog 改寫 `format` 與 `settings`（第 10 節）；執行期讀的是部署的那一份。路徑的規則照 master 的 `IsRelativeContentPath`：相對、`/` 分隔、沒有空段或 `.`、`..`，沒有 `\`、`:`、控制字元，不能是 `content.json`。
+- `path` 是**來源**的相對路徑（作者手寫或由 AssetBuilder 寫在 `assets/<產品>/` 的 catalog 裡；其他工具不寫 catalog，工具交互模式 A，HANDOFF `v8-arch-gyo2-1213-tools-mode-a-499-ea`）。部署時有處理器的項目換成處理後的檔、放在同一個路徑，部署的 catalog 改寫 `format` 與 `settings`（第 10 節）；執行期讀的是部署的那一份。路徑的規則照 master 的 `IsRelativeContentPath`：相對、`/` 分隔、沒有空段或 `.`、`..`，沒有 `\`、`:`、控制字元，不能是 `content.json`。
 - `format` 省略時取 `path` 的副檔名：最後一段裡最後一個點之後，轉小寫；目錄名裡的點不算（`EffectiveFormat`、`PathExtension`）。
 - master 的 `shader_bundles` 不再是已知鍵（2026-11-30 拿掉，遊戲的 shader 走第 10 節的處理）：舊檔裡的它照下一條「不認得的頂層鍵」保留。
 - 不認得的頂層鍵、項目裡多的欄位：照寫的樣子保留（`PreservedMember`），不解讀；寫出時原樣寫回。所以新加可選欄位不升版，舊讀者照樣收得下新內容。
@@ -81,6 +81,7 @@ GYO::Base ◄── GYO::Asset ◄── GYO::WorldAsset ──► GYO::Kernel�
 
 - 讀到第一個違反就停，回那一條的碼。
 - 寫出（`WriteContentManifest`、`WriteCatalog`）前檢查同一組規則，所以寫出的東西讀得回來、而且相等；另外檢查保留欄位不和已知鍵重複、本身是 JSON（`WriteFailed`）。
+- 寫出的排版由呼叫者選（`CatalogLayout`）：`Compact`（預設，一行不加空白）；`Lines`（進 repo 的檔：兩格縮排、頂層一個成員一行、catalog 一個項目一行、`content.json` 的 `catalogs` 寫在鍵那一行、結尾換行）。成員順序固定：`version`、清單、保留成員；項目是 `id`、`type`、`path`、`format`、`settings`、保留成員。repo 裡的內容根用 `Lines` 讀進來再寫回逐位元組相同，加一個項目只多一行（`v8-arch-gyo2-1213-508-catalog-write-a`；守衛：`CatalogTests.cpp`「the Lines layout」兩案、AssetBuilder 的 `RegistrationTests.cpp`「The repository's content roots」）。
 - **刻意不查的**：沒有 loader 的型別（合法；請求時才是 `NoLoader`）；檔案存不存在（載入時才是 `NotFound`）；兩個 id 指向同一個檔（合法；經路徑反查遇到它才是 `AmbiguousReference`）；由副檔名推出的 `format` 的字元集。
 - **範例集**：`tests/common/asset/contract/`。`invalid/<規則>-<名字>` 各違反一條 (A) 規則（29 份）；`valid/` 是規則刻意收下的內容與 master 的原檔（5 份）。C++ 的驗證、日後的工具與組裝管線都對同一組。
 
@@ -94,7 +95,7 @@ GYO::Base ◄── GYO::Asset ◄── GYO::WorldAsset ──► GYO::Kernel�
 | 4 | 兩個 C++ 型別宣告同一個型別名 | 登記回 `TypeNameTaken` |
 | 5 | 預先登記與登記的衝突（三個方向） | 預先登記期間別的 loader 型別來登記同一格 → `FormatPreregistered`；已登記時別的 loader 型別來預先登記 → `FormatTaken`；兩個 loader 型別先後預先登記同一格 → `FormatPreregistered`。有任何一格衝突就整筆不記；同一個 loader 型別重複預先登記是冪等的 |
 
-**誰產生**：手寫、Script、工具都一樣有效；執行期讀。沒有處理的內容不需要 build 的產物；有處理器的項目要組裝跑過（第 10 節）。asset 提供讀、寫、驗證；工具的登記政策（例：「id 已屬別的型別就拒絕」）歸工具。
+**誰產生**：手寫、Script、AssetBuilder 都一樣有效；執行期讀。沒有處理的內容不需要 build 的產物；有處理器的項目要組裝跑過（第 10 節）。asset 提供讀、寫、驗證；登記政策（例：「id 已屬別的型別就拒絕」）歸 AssetBuilder。其他工具只寫自己的中間文件或輸出檔，不寫 catalog（工具交互模式 A）。
 
 **`content.json` 的 owner**：asset 擁有它的格式與 Version。
 
@@ -287,7 +288,7 @@ asset 的三個是受約束的泛型：`Sink` 要能用自己的雜湊函式寫�
   - 登記與預先登記的回傳值只是設定錯誤的回報，System 不拿它分支判定；
   - 讀狀態一律經 `AssetView`；System 不呼叫 store 的讀取與維護入口（`Request`／`Read`／`Pump`／`Probe`，給不建 World 的使用者；靠審查），登記經 `AssetLoaderRegistry` 可以。
   - 守衛：樣本 `GYO_ASSET_SAMPLE_HANDLE_HAS_NO_STATE`、`GYO_ASSET_SAMPLE_HANDLE_HAS_NO_GET`、`GYO_ASSET_SAMPLE_HANDLE_BODY_IS_PRIVATE`、`GYO_ASSET_SAMPLE_HANDLE_LIFE_IS_PRIVATE`、`GYO_ASSET_SAMPLE_REQUESTS_HAVE_NO_STATE`、`GYO_ASSET_SAMPLE_REQUESTS_GIVE_NO_STORE`；`store: a job decoding does not block a request`；`store: the store holds no lock while it submits, destroys a value or reads settings`（測試執行器的 `Submit`、測試型別的解構子、測試 loader 的 settings 解讀各回呼 store，持鎖時就是重入斷言）。突變 `aw-sample-handle-state`、`aw-sample-handle-get`、`aw-sample-handle-body`、`aw-sample-handle-life`、`aw-sample-requests-state`、`aw-sample-requests-store`、`as-store-request-submits-locked`、`as-store-decodes-locked`、`as-store-completion-submits-locked`、`as-store-destroys-locked`、`as-store-settings-locked`。「持鎖讀檔」與樣本以外的「沒有這種成員」靠審查。跨組件的通則登記在 `docs/cross-component-rules.md` 的 CCR-6。
-- **AS-12 catalog 是 asset 擁有的 Data Contract。** 格式、Version、Validation Rule 在本頁第 3 節；工具、Script、手寫產生的 catalog 一樣有效；執行期讀，沒有處理的內容不需要 build 的產物；asset 函式庫提供讀、寫、驗證，工具照它寫。`path` 是**來源**的內容路徑，`format` 是來源的格式；組裝照部署的 catalog 寫出執行期讀的內容：沒有處理器的項目原樣，有處理器的項目在同一個路徑換成處理後的位元組，`format` 與 `settings` 換成處理器給的（第 10 節，2026-11-30 補）。
+- **AS-12 catalog 是 asset 擁有的 Data Contract。** 格式、Version、Validation Rule 在本頁第 3 節；AssetBuilder、Script、手寫產生的 catalog 一樣有效；執行期讀，沒有處理的內容不需要 build 的產物；asset 函式庫提供讀、寫、驗證，AssetBuilder 照它寫（其他工具不寫 catalog，工具交互模式 A）。`path` 是**來源**的內容路徑，`format` 是來源的格式；組裝照部署的 catalog 寫出執行期讀的內容：沒有處理器的項目原樣，有處理器的項目在同一個路徑換成處理後的位元組，`format` 與 `settings` 換成處理器給的（第 10 節，2026-11-30 補）。
   - 守衛：`catalog: every invalid example is refused with the code of its rule`（`contract/invalid/` 29 份）；`catalog: what the rules deliberately accept reads`；`catalog: master's content passes as it was`；`catalog: what is written reads back equal`；`catalog: writing checks the same rules as reading`；`catalog: one catalog read alone is checked for repeated ids`；(B) 組：`store: registration refuses a taken pair and a taken type name; the same loader again is idempotent`、`store: preregistration conflicts in three directions`、`store: preregistering a format its registered loader does not take is refused`、`store: BadSettings both ways`。突變 `as-id-charset`、`as-id-length`、`as-id-length-edge`、`as-path-dotdot`、`as-path-backslash`、`as-entry-content-json`、`as-catalog-content-json`、`as-catalog-twice`、`as-version-unknown`、`as-unreadable-code`、`as-id-twice-within`、`as-id-twice-across`、`as-no-format`、`as-extension-last-segment`、`as-format-charset`、`as-settings-object`、`as-shader-bundles-required`、`as-unknown-dropped`、`as-unknown-refused`、`as-write-format`、`as-write-settings`、`as-write-preserved`、`as-write-validates`、`as-store-preregister-not-taken`。
 - **AS-13 依賴由 Engine 推出。** loader 經 `LoadContext` 宣告引用（id 或 catalog 裡的路徑），拿到不持有的 `AssetRef`；持有依賴的是 store 的依賴邊；就緒查詢的「好了」包含遞迴的全部依賴；父項自己的狀態不因依賴失敗而變；依賴的（`type`、`format`）在這個 Product 沒有 loader 也沒有預先登記就略過，略過是單調的，所以會晚登記的 loader 必須預先登記；同一個強連通分量裡的邊全部是 E2 `CyclicReference`、都不持有，結果和完成順序無關。
   - 守衛：`depend:` 群組 14 案（鏈、鏈頭放掉、菱形、循環兩種順序、自我引用、經已標循環的邊閉合、依賴失敗與父項、經路徑引用、邊級 `UnknownId` 與 `TypeMismatch`、略過與單調、祖先回復、邊級失敗不回復、父項解碼失敗、`AssetRef` 不持有）；`loader: ReferencePath refuses what cannot name a content file`；`loader: with a path index, ReferencePath maps a path to an id or names why not`；`view: readiness with dependencies, a loader still to come, a skipped and a failed reference`；`depend: a failed dependency is read again by each parent that finishes after it (5.5, as Bevy)`；`store: a Failed(NoLoader) asset waits once its loader is preregistered and it is requested again`。突變 `ar-ref-bad-recorded`、`as-store-cycle-not-marked`、`as-store-cycle-skips-marked-edges`、`as-store-skip-ignores-preregistration`、`as-store-edge-type-unchecked`、`as-snapshot-finished-early`、`as-store-edge-reloads-failed`、`as-store-noloader-then-waits`、`as-snapshot-root-failed`、`as-store-pump-one-round`、`as-store-edge-holds-nothing`。
@@ -395,4 +396,12 @@ gyo_require_content_processor(TYPE <type> FROM <來源 format>)
 **和熱重載（B3）**：執行期監看的是部署的（處理過的）檔；來源由建置命令（內容目標 `gyo_<產品>--content`）重處理。來源 catalog 給「來源路徑 → id」，部署的 catalog 給「id → 部署的檔」；stage 的檔是原子替換，一個 id 的部署路徑在重處理之間不變。
 
 **開發與發版**：同一個組裝。開發時快取在建置目錄、只重做變了的；CI 的全新建置全部處理一次；測試與設計程式的 stage（`gyo_stage_game_content`）排在產品自己的內容目標之後、共用它的快取；`install` 在建置之後跑，也用同一個快取。打包照部署的 catalog 推必要檔（`package_contract.py`），來源不進包。
+
+**報告與入口**（`v8-arch-gyo2-asset-builder` AB-bake；放這裡或另開建置層的頁由圖書管理員判）：
+
+- **`report.json`**（version 1，組裝寫、讀者如 AssetBuilder 的 `bake` 讀）：產品自己的內容目標把組裝的 `--report` 指到 `<建置目錄>/content/<產品>/report.json`（stage 與 `install` 的組裝不寫報告）。組裝一開始先刪舊的，成功、失敗都寫：`{"version": 1, "product", "succeeded", "entries": [{"path", "ids", "result", "processor", "cached"}], "failure"}`。
+  - `entries` 是部署的檔（catalog 以外）照部署順序；`result` 是 `processed`（跑了處理器）、`cached`（處理過的結果由快取給，處理器沒跑）、`kept`（處理器回 `--keep`，原樣部署）、`copied`（沒有處理器）。前三種帶 `processor` 名與 `cached` 布林（`cached` 一定是 true；`kept` 命中快取時也是 true）；`copied` 的 `processor` 是 null、沒有 `cached`。
+  - 失敗時 `succeeded` 為 false、`entries` 是空的、`failure` 是 `{"path", "ids", "processor", "problem", "log"}`（處理器失敗那一項與它的輸出）；處理前的失敗（catalog 壞了等）`path`、`ids`、`processor` 為 null，`problem` 是訊息。
+  - 處理器本身建不起來等讓 cmake 沒跑到組裝的失敗沒有報告；讀者在跑建置前先刪掉舊報告，就不會把上一次的當成這一次的。
+- **`bake.json`**（version 1，configure 時建置層寫在有內容的產品的同一個目錄）：`{"version": 1, "product", "command": [<cmake>, "--build", <建置目錄>, "--target", "gyo_<產品>--content"], "report": <報告的絕對路徑>}`，多設定的產生器另加 `--config <第一個設定>`。讀者照原樣執行這個命令、到 `report` 讀報告，不必知道 cmake 在哪、內容目標怎麼命名、報告寫在哪（報告的位置原本由兩邊各自寫死，12-14 純淨審查指出後放進契約）。
 

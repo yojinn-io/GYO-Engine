@@ -1,9 +1,10 @@
 # The voxel map editor's headless part: gyo.voxel_grid, orientations and the box merge (grid), the chunked bake read
-# back by the voxel_map Module and compared with master's golden map (map), the Goxel import (gox) and the command line.
+# back by the voxel_map Module and compared with master's golden map (map), the Goxel import (gox), the operations
+# (shell) and the command line.
 set(_gyo_voxel_map_editor_fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 add_executable(gyo_voxel_map_editor_tests GridTests.cpp MapTests.cpp GoxImportTests.cpp EditingTests.cpp ToolsTests.cpp
-    VisibilityTests.cpp TestMain.cpp)
+    OperationsTests.cpp VisibilityTests.cpp TestMain.cpp)
 target_link_libraries(gyo_voxel_map_editor_tests PRIVATE gyo_voxel_map_editor_core GYO::VoxelMap GYO::Camera GYO::Transform
     doctest::doctest)
 target_compile_definitions(gyo_voxel_map_editor_tests PRIVATE

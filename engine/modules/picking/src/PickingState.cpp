@@ -54,6 +54,11 @@ bool PickingState::IsPressed(Kernel::EntityId e) const {
     });
 }
 
+std::optional<PointerLocation> PickingState::LocationOf(const PointerId pointer) const {
+    const detail::PointerState* state = Find(pointer);
+    return state != nullptr ? state->location : std::nullopt;
+}
+
 void PickingState::Capture(PointerId pointer, Kernel::EntityId e, const HitData& hit) {
     Get(pointer).captured = Hover{.entity = e, .hit = hit};
 }

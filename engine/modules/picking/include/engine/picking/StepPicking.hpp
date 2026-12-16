@@ -39,4 +39,9 @@ struct StepInput final {
 // One frame: updates state and returns the events in the order they are to be delivered.
 [[nodiscard]] std::vector<PickingEvent> StepPicking(PickingState& state, const StepInput& input);
 
+// Every pointer that is somewhere cancelled at its place, in PointerId order, as by a frame of one Cancel each and no
+// hits: its drags end cancelled, its presses are forgotten, its hover is left and PointerCancelled goes to what it
+// hovered (world_picking's frame that picking stops).
+[[nodiscard]] std::vector<PickingEvent> CancelPointers(PickingState& state, const EntityLookup& lookup);
+
 } // namespace GYO::Engine::Picking

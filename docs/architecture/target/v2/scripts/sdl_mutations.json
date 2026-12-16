@@ -411,6 +411,9 @@
    "guards": [
     "client-flicker-declaration 5"
    ],
+   "platforms": [
+    "darwin"
+   ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
    "find": "        state->compositing = KeepComposited(sdlWindow);\n",
    "replace": "",

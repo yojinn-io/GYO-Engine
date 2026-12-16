@@ -3,15 +3,18 @@
 # (EditSession, picking, the tools), the bake of a grid into the chunked map (gyo.voxel_map and gyo.voxel_region) and
 # its rebake of the chunks an edit touched, the box and Goxel imports and the synthetic maps. The map's only validator
 # is the voxel_map Module (GYO::VoxelMap): the tool writes, the Module reads back. Files go through engine/io, JSON
-# through the json Module, PNG through the image Module; no window, no ImGui, no game.
+# through the json Module, PNG through the image Module; no window, no ImGui, no game. The operations (the shell
+# Module's table) are the core's: the command line, the window and tests call them.
 add_library(gyo_voxel_map_editor_core STATIC
     src/BoxImport.cpp
+    src/Document.cpp
     src/Editing.cpp
     src/FileAccess.cpp
     src/GoxImport.cpp
     src/GridDocument.cpp
     src/MapBuild.cpp
     src/MergeBoxes.cpp
+    src/Operations.cpp
     src/Orientation.cpp
     src/Synthetic.cpp
     src/Tools.cpp
@@ -20,8 +23,8 @@ add_library(gyo_voxel_map_editor_core STATIC
 target_include_directories(gyo_voxel_map_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_voxel_map_editor_core PUBLIC cxx_std_20)
 target_link_libraries(gyo_voxel_map_editor_core
-    PUBLIC GYO::Base GYO::Math GYO::VoxelMap
-    PRIVATE GYO::IO GYO::Json GYO::Image GYO::Asset
+    PUBLIC GYO::Base GYO::Math GYO::VoxelMap GYO::Shell GYO::Json
+    PRIVATE GYO::IO GYO::Image GYO::Asset
 )
 
 add_executable(gyo_voxel_map_editor src/Main.cpp)

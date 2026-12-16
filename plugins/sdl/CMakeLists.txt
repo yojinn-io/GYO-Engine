@@ -23,8 +23,8 @@ set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
 set(SDL_DISABLE_UNINSTALL ON CACHE BOOL "" FORCE)
 
-# The release archive of SDL 3.4.0 (tag release-3.4.0, commit
-# a962f40bbba175e9716557a25d5d7965f134a3d3), checked against its SHA-256. The
+# The release archive of SDL 3.4.22 (tag release-3.4.22, commit
+# 4efb4a0d95e8187a77f2574d197e6843e483c5bf), checked against its SHA-256. The
 # patches are written against this version: moving it means applying them
 # again (or dropping one SDL fixed), per the table in sdl.zh-Hant.md.
 # FetchContent runs the patch step again only when its command changes, so the
@@ -41,8 +41,8 @@ string(SHA256 gyo_sdl3_patch_digest "${gyo_sdl3_patch_text}")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${gyo_sdl3_patches})
 
 FetchContent_Declare(SDL3
-    URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.0/SDL3-3.4.0.tar.gz
-    URL_HASH SHA256=082cbf5f429e0d80820f68dc2b507a94d4cc1b4e70817b119bbb8ec6a69584b8
+    URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
+    URL_HASH SHA256=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     PATCH_COMMAND "${CMAKE_COMMAND}"
                   -DSOURCE_DIR=<SOURCE_DIR>
@@ -57,11 +57,7 @@ FetchContent_MakeAvailable(SDL3)
 # building it unpatched would bring the fixed defects back silently.
 file(STRINGS "${sdl3_SOURCE_DIR}/src/video/cocoa/SDL_cocoakeyboard.m" gyo_sdl3_patched
     REGEX "gyo-cocoa-ime-composing-keydown" LIMIT_COUNT 1)
-file(STRINGS "${sdl3_SOURCE_DIR}/src/video/cocoa/SDL_cocoawindow.m" gyo_sdl3_fullscreen_patched
-    REGEX "gyo-cocoa-fullscreen-fail-state" LIMIT_COUNT 1)
-file(STRINGS "${sdl3_SOURCE_DIR}/src/gpu/d3d12/SDL_gpu_d3d12.c" gyo_sdl3_d3d12_cookie_patched
-    REGEX "gyo-d3d12-info-callback-cookie" LIMIT_COUNT 1)
-if(NOT gyo_sdl3_patched OR NOT gyo_sdl3_fullscreen_patched OR NOT gyo_sdl3_d3d12_cookie_patched)
+if(NOT gyo_sdl3_patched)
     message(FATAL_ERROR
         "The SDL source at ${sdl3_SOURCE_DIR} lacks GYO's patches; apply "
         "${CMAKE_CURRENT_LIST_DIR}/patches/*.patch to it (docs/architecture/target/v2/sdl.zh-Hant.md, SDL patches).")

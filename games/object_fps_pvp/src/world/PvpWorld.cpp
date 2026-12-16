@@ -2,6 +2,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
+#include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/ContentText.hpp"
@@ -47,11 +48,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 namespace object_fps_pvp::world {
 
@@ -573,16 +577,36 @@ void Fire(WeaponTiming& timing, PlayerCombat& combat, const sim::WeaponRules& we
 // change); the weapon in hand stops its reload (the magazine and the carried rounds untouched). The weapon in hand is
 // put away over its hideSeconds (none in hand: at once); at that step the slot changes and the new weapon is taken out
 // over its drawSeconds (ActiveItem::readyTick). A dead player's change waits; its respawn starts it over (RespawnPlayers).
+// SwitchWeapons is the one writer of a change (item-funnel-refactor declaration 4.3; the starting values at a spawn, a
+// respawn and PutCarried aside), so what the items' moves do to the hand follows from the state it reads:
+//   - a weapon picked up empty-handed (WeaponTaken, the step before): while the player is still empty-handed and the
+//     weapon is in one of its own slots (not in a container), a change to that slot begins as of the step it was
+//     picked up;
+//   - (a) no change under way and the slot in hand (not 0) holds no weapon any more: a change to the default weapon
+//     begins (nothing to put away: it ends at once, over the default weapon's draw);
+//   - (b) the weapon put away and the slot it goes to holds no weapon: the change ends where it began; when that slot
+//     holds none either, it goes to the default weapon from now.
 K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerCombat>, K::Write<ActiveItem>> players, HeldQuery held,
-                              ItemQuery items, K::Query<K::Write<WeaponTiming>> timings, K::Res<GameRules> rules, K::Res<MatchInfo> info,
-                              K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
+                              ItemQuery items, K::Query<K::Write<WeaponTiming>> timings, K::MessageReader<WeaponTaken> taken,
+                              K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time) {
     const std::uint64_t now = tick->value;
     const std::uint64_t step = StepNanos(*time);
+    std::map<K::EntityId, std::vector<const WeaponTaken*>> picked;
+    for (const WeaponTaken* message : taken.Read()) picked[message->actor].push_back(message);
     players.ForEach([&](const K::EntityId id, const PlayerInput& given, const PlayerCombat& combat, K::Mut<ActiveItem> cell) {
         if (combat.life != sim::LifeState::Alive) return;
         const PlayerInput& input = Playable(given, *info, now);
         ActiveItem active = cell.Read();
+        if (const auto found = picked.find(id); found != picked.end()) {
+            for (const WeaponTaken* weapon : found->second) {
+                const ItemIn* in = items.Get<ItemIn>(weapon->item);
+                if (active.slot != 0 || active.Changing() || in == nullptr || in->holder != id) continue;
+                // The default weapon in hand keeps its state on the player.
+                BeginChange(active, in->slot, weapon->tick, id, timings);
+            }
+        }
         const std::optional<Wielded> inHand = WeaponInSlot(*rules, held, items, id, active.slot);
+        if (!active.Changing() && active.slot != 0 && !inHand) BeginChange(active, 0, now, 0, timings);
         const std::uint32_t wanted = input.select == kSelectDefaultWeapon ? 0U : input.select;
         if (!active.Changing() && input.present != 0 && input.select != 0 && wanted != active.slot &&
             WeaponInSlot(*rules, held, items, id, wanted)) {
@@ -594,9 +618,16 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
                 if (const std::optional<Wielded> next = WeaponInSlot(*rules, held, items, id, active.target)) {
                     active.slot = active.target;
                     active.readyTick = now + sim::TicksFor(next->rules.drawSeconds, step);
-                } else {
+                } else if (active.slot == 0 || inHand) {
                     // The slot it goes to no longer holds a weapon: the change ends where it began.
                     active.target = active.slot;
+                } else {
+                    // Neither end holds a weapon: the default weapon is taken out from now.
+                    const std::optional<Wielded> fallback = WeaponInSlot(*rules, held, items, id, 0);
+                    active.slot = 0;
+                    active.target = 0;
+                    active.since = now;
+                    active.readyTick = now + sim::TicksFor(fallback->rules.drawSeconds, step);
                 }
             }
         }
@@ -902,10 +933,14 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
 
 // ---- The Systems of the frame
 
-// A player keeps its default weapon's timing (WeaponTiming) itself: the default weapon is no item.
-// Every player carries its search's state (world/Search.hpp) from the start: no search, nothing revealed.
-using PlayerSpawn = K::Spawn<K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitRecord, PickupRecord, Owner, PlayerInput, PlayerMotion, ActiveItem,
-                                       WeaponTiming, Searching, Revealed>>;
+// A player's components: world/Player.hpp.
+using PlayerSpawn = K::Spawn<PlayerBundle>;
+
+// Spawns a player from what it starts from, with an id from the World's allotter.
+Base::Result<K::EntityId, K::KernelError> SpawnPlayer(PlayerSpawn& spawn, const PlayerStart& start) {
+    return std::apply([&](auto&&... parts) { return spawn.New(std::move(parts)...); }, PlayerParts(start));
+}
+
 using ItemSpawn = K::Spawn<K::Bundle<Item, ItemIn>>;
 
 // The entry (integration declaration S7): the items of a user's plan (TakeCarried), spawned in the new player's slots
@@ -1165,8 +1200,7 @@ Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, co
     // As it enters it has no items: its final values are the character's base values.
     PlayerCombat combat = FreshCombat(rules.stats, 1);
     combat.lifeTick = tick;
-    auto id = spawn.New(body, combat, ShotRecord{}, HitRecord{}, PickupRecord{}, Owner{user}, PlayerInput{}, PlayerMotion{},
-                        plan ? plan->active : ActiveItem::Holding(0), WeaponTiming{}, Searching{}, Revealed{});
+    auto id = SpawnPlayer(spawn, {.body = body, .combat = combat, .user = user, .active = plan ? plan->active : ActiveItem::Holding(0)});
     if (!id) return Base::Err(std::move(id).error());
     if (auto items = SpawnCarried(plan, *id, spawnItem, controls); !items) return Base::Err(std::move(items).error());
     controls.Insert(peer, N::PeerControls{*id});
@@ -1633,8 +1667,8 @@ K::SystemResult SpawnLocalPlayer(K::Query<K::Read<Owner>> players, K::Res<LocalU
     PlayerCombat combat = FreshCombat(rules->stats, 1);
     combat.lifeTick = tick->value;
     const std::optional<CarriedPlan> plan = TakeCarried(*rules, carried.Get(), user->userId);
-    auto id = spawn.New(BodyAt(point), combat, ShotRecord{}, HitRecord{}, PickupRecord{}, Owner{user->userId}, PlayerInput{}, PlayerMotion{},
-                        plan ? plan->active : ActiveItem::Holding(0), WeaponTiming{}, Searching{}, Revealed{});
+    auto id = SpawnPlayer(spawn, {.body = BodyAt(point), .combat = combat, .user = user->userId,
+                                  .active = plan ? plan->active : ActiveItem::Holding(0)});
     if (!id) return Base::Err(std::move(id).error());
     return SpawnCarried(plan, *id, spawnItem, commands);
 }
@@ -2336,6 +2370,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     }
     // The search, after the players' names: every wire id and authority number before it stays.
     RegisterSearch(setup);
+    // A weapon picked up (item-funnel-refactor declaration 4.3; written by the authority's MoveItems, read by
+    // SwitchWeapons at both ends: a Client reads none), after the search: every authority number before it stays.
+    A::AuthorityEntry(setup).Message<WeaponTaken>("WeaponTaken");
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
