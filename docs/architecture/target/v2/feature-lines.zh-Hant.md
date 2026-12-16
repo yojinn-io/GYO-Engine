@@ -110,7 +110,8 @@
 ├─ 進行中
 │  └─ （無；E2 #469 2026-12-10 合併，見安全屋線）
 ├─ 排隊
-│  └─ （無已定未開的卡）
+│  ├─ 滑鼠靈敏度（2026-12-16 開卡）｜測試回報；設定頁加一項，取代寫死的 `MouseRadiansPerCount`
+│  └─ 待開卡：設定頁層級分類重整＋開發者模式（驗證層＋完整日誌）｜觸發：gyo2 搬到 master 之後，且 #500 已合併（`-1216-settings-scope-b`）
 └─ 更後面
    ├─ S5、S2｜單人多段；撤離與回程、結算彈框（見安全屋線）
    ├─ 合作模式出貨與等待分支（過場 B3；合作 together 現在只在測試）
@@ -126,6 +127,7 @@
 - #401 `9b29dba74`；#451 `90af0fe3d`（`-target-hit-marker-fix`、`-1206-merge-451`）。
 - GameFlow 文件：commit `adb177f54`（`games/object_fps_pvp/docs/game-flow.zh-Hant.md`）；HANDOFF `-game-flow-doc`、`-open-i4-move-and-game-flow-commit`。
 - 合作分支：`cutscene-product-deploy-shot-declaration.zh-Hant.md` 第 732 行 B3。
+- 滑鼠靈敏度、設定頁重整＋開發者模式：HANDOFF `-1216-settings-scope-b`、`-1216-500-validation-b`。
 - 任務白板、解謎、Boss、寶箱：`-game-flow-spec-1202`、`-core-first-training-safehouse`；批次表〈遊戲流程規格帶出的功能〉。
 
 ---
