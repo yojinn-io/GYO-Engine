@@ -110,3 +110,15 @@ Owner：「任務卡」翻找認屍體（GYO2 主會話開的卡）。分支 `cl
 - 驗證：
   - `world: search*`、`corpses*`、`pickups*`、`item*`、`inventory*` 77/77 通過。
   - Client 的屍體提示與地上背包提示 2/2 通過。
+
+### 相關突變（審查修改後）
+
+選法：`find` 落在 `acf9c795d..d727d0f54` 改動行上的 13 條（新的 8 條、`find` 改過的 4 條、`pvp-i4s-reach-any-search`）。一次一條，重建 `CMAKE_BUILD_PARALLEL_LEVEL=4`。**13/13 killed**，約 45 分鐘。證據：`b3-mutations.log`。之前因本機暫停中斷的那一次沒有結果，不算。
+
+全建置與 `ctest -R object_fps_pvp -L "cpu|shader" -j4`：11/11 通過（`b3-build.log`、`b3-ctest.log`）。
+
+### 核心 PvP 改前改後（宣告第 6 節）
+
+before `acf9c795d`、after `d727d0f54`，三個 arena，一般輸出與 `--report`：**整場逐位元相同**（含 digest、協議 hash、登記）。keep 對 before 從第一次死亡那一步起不同，所以腳本確實留下屍體。
+
+和宣告預期不同：宣告預期 digest 從第一次留下屍體那一步起不同、`--report` 多 `PoseCorpses`。實際上權威 dataset 只收權威登記的 component 和寫它們的系統；`PoseCorpses` 放的 `Transform`、`Collider`、`Sensor`、`Interactable` 不在裡面（`PoseGroundItems` 也一樣），所以不進 digest、不在報告。宣告的前提錯了，結果比預期嚴格。這算停止條件第 3 條，原因已查清，記在核准頁。證據：主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-corpse-search/ab/`（`README.zh-Hant.md`）。
