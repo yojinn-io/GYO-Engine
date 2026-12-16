@@ -1,6 +1,6 @@
 # 事前宣告：滑鼠靈敏度（`v8-arch-gyo2-mouse-sensitivity`）
 
-更新：2026-12-16。Owner：GYO2 主會話開的任務卡。**狀態：等動工前核准（上段，第 0 節）**。
+更新：2026-12-16。Owner：GYO2 主會話開的任務卡。**狀態：等動工前核准（上段，第 0 節；主會話 2026-12-16 同意上段判斷，交使用者核准）**。
 來源：HANDOFF `v8-arch-gyo2-1216-settings-scope-b`、`-1216-500-validation-b`（使用者：「…之前也有測試反饋鼠標靈敏度需要調整，也需要增加。整個設定的頁面和層級、分類一起調整。」→「照建議，#500 選 B，範圍選 B」）。範圍 B：本卡只在現有設定頁加一項；設定頁的層級分類重整與開發者模式在 gyo2 搬 master 之後另開卡。
 
 ## 0. 分段、時間估計、模型
@@ -64,5 +64,5 @@
 
 | 項目 | 觸發條件 | 歸屬 |
 |---|---|---|
-| 暫停頁也能調靈敏度、X／Y 分開、反轉 Y、ADS 倍率等輸入設定 | gyo2 搬到 master 之後，且 #500 已合併（設定頁重整＋開發者模式卡開卡時一起評估，`feature-lines.zh-Hant.md` 遊戲流程線的待開卡） | 設定頁重整卡 |
-| `present::ClientView`（`Reset`／`Turn`／`Present`／`Camera`）產品沒有呼叫者，只被 `HitFeedbackTests` 測；「晃動只到相機、不進送出的輸入」這條性質測的是副本，不是產品的 `PlaceCamera`（`ClientWorld.cpp:883`）。要嘛拿掉並把那條性質改測產品路徑，要嘛接回產品 | 下一張動 `present/HitFeedback` 或 `PlaceCamera` 的卡開卡時；或下次 object_fps_pvp 的純淨 Code Review。本卡不動它（它照舊用基準常數，不受本卡影響） | 主會話決定放〈後續小事〉或併入哪張卡 |
+| 暫停頁也能調靈敏度、X／Y 分開、反轉 Y、ADS 倍率等輸入設定 | gyo2 搬到 master 之後，且 #500 已合併（設定頁重整＋開發者模式卡開卡時一起評估，`feature-lines.zh-Hant.md` 遊戲流程線的待開卡） | 設定頁重整卡：主會話 2026-12-16 判併進 `feature-lines.zh-Hant.md` 遊戲流程線的「設定頁重整＋開發者模式」待開卡 |
+| `present::ClientView`（`Reset`／`Turn`／`Present`／`Camera`）產品沒有呼叫者，只被 `HitFeedbackTests` 測；「晃動只到相機、不進送出的輸入」這條性質測的是副本，不是產品的 `PlaceCamera`（`ClientWorld.cpp:883`）。要嘛拿掉並把那條性質改測產品路徑，要嘛接回產品 | 下一次動 `present/HitFeedback.cpp` 或 `PlaceCamera` 的批；或下次 object_fps_pvp 的純淨 Code Review。本卡不動它（它照舊用基準常數，不受本卡影響） | 主會話 2026-12-16 判進批次表〈後續小事〉（觸發：下一次動 `present/HitFeedback.cpp` 或 `PlaceCamera` 的批，或下次 object_fps_pvp 純淨 Code Review） |
