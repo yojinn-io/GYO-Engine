@@ -1984,9 +1984,8 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
     GameReadiness next = readiness.Read();
     next.covered = next.covered || (roots.Get<Ui::UiRootState>(kOverlay) != nullptr && roots.Get<Ui::UiRootState>(kOverlay)->shown);
     // The assets: the game's (the scene's cutscenes too, with their segments' sounds as their dependencies: cutscene
-    // product-deploy-shot J2)
-    // and the overlay's document, and the map: this World's picture of it (its regions count in the bar) and the Sim (or
-    // Solo) World's walls.
+    // product-deploy-shot J2) and the overlay's document, and the map: this World's picture of it (its regions count in
+    // the bar) and the Sim (or Solo) World's walls.
     bool assetsDone = false;
     if (assets->requested) {
         std::vector<WA::UntypedHandle> handles;

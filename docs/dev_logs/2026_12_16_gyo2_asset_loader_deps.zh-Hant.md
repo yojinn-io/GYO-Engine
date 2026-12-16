@@ -56,6 +56,13 @@ Owner：Engine（asset、timeline）＋ Object_FPS_PVP（GYO2 主會話開的任
 - 驗證（本機，`ctest -j4`）：`object_fps_pvp.client.1`～`.4` 全過（94 s）；單獨跑 `client: departure cutscene:*` 12/12（含 `[pvp-depart-shot-loaded]`）。沒有改任何測試的判定，不寫五點檢證。停止條件 3 沒碰到。
 - 證據：`p1-client-ctest.log`、`p1-departure-cutscene.log`。
 
-## 驗證
+## 審查（2026-12-16）
 
-（待補）
+- 設計審查（Opus／high，唯讀）：沒有 blocker；should 2（F1 `timeline_model` 自己以型別 `Load` 片段 model，和新寫的 timeline 第 3 節不一致；F2 RC-LD2 的觸發已由 `UiDocumentLoader` 成立）、nit 4。報告：`build/evidence/v8-arch-gyo2-asset-loader-deps/design-review.md`。
+- 純淨 Code Review（`pure-code-reviewer`，Fable 5.2／high，只給 git 範圍）：沒有明顯 bug；中 3、中低 1、低 4。報告：`pure-code-review.md`。
+- 處理：
+  - 本卡內改：timeline 第 3 節承認兩種讀法並寫明「寫錯型別＝靜默不播」（F1 (a)、純淨 #1）；RC-LD2 改寫（F2、純淨 #5）；加 RC-LD3「某種軌不隨 timeline 預載」（純淨 #2）；`DepartureView.hpp` 的 `Clip` include 搬到 .cpp、兩處斷行（N3、純淨 #7）。
+  - 待開卡 #2：`AssetView::State(AssetRef<U>)`＋`timeline_model` 改讀依賴邊（F1 (b)，公開介面，宣告修訂 1 第 10 節）。
+  - 轉主會話作〈後續小事〉候選：`SetOff` 才加入的 timeline 不等依賴就開播（N2、純淨 #6，改動前就有）。
+  - 不改（理由在合併前核准頁）：空字串＝不帶型別（N1、純淨 #3，兩位審查都說維持）、`void` 回傳（純淨 #4）、測試支援的重複（純淨 #8，既有模式）。
+- 改完後重建 client 測試，`client: departure cutscene:*` 12/12 再過一次。

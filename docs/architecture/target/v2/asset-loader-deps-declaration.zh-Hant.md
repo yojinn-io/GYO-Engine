@@ -1,6 +1,6 @@
 # 事前宣告：loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`）
 
-任務卡「loader 宣告引用」，2026-12-16（GYO2 重建主會話 `local_cb825af5` 開；使用者 12-16「開計劃中的卡」）。作者 Opus 5.5／high。修訂 0：初稿。
+任務卡「loader 宣告引用」，2026-12-16（GYO2 重建主會話 `local_cb825af5` 開；使用者 12-16「開計劃中的卡」）。作者 Opus 5.5／high。修訂 0：初稿。修訂 1（2026-12-16，動工後）：設計審查與純淨 Code Review 之後，第 10 節加待開卡 #2、RC-LD2 改寫、加 RC-LD3（結果在合併前核准頁）。
 **這一階段只讀程式、寫宣告；動工前核准之前不寫實作程式。** 宣告階段沒有跑建置或測試（本機很忙，brief 指定）。
 
 分段：**上段**（Engine 的公開介面 `LoadContext`、asset 的 Design Invariant AS-13 的文字、`gyo.timeline` 的 loader 行為）。
@@ -170,10 +170,12 @@ E1 的突變（照 D184 範圍 A，另跑 find 落在改動範圍的既有突變
 | # | 項目 | 觸發條件 |
 |---|---|---|
 | 1 | 產品把場景檔改成經 asset store 載入（場景 loader 以 `Reference<Timeline>` 宣告出發口的過場；Match 端也從 store 讀，或內容載入整體改非同步）——Q2 選 A 時才有這一項 | 下一次改 `games/object_fps_pvp/src/world/PvpWorld.cpp` 的 `LoadGameContent` 場景讀取段（`:2050-2069`）的批；或產品要在執行中載入新場景（關卡串流、挑下一張圖） |
+| 2 | `AssetView` 加 `State(AssetRef<U>)`（公開介面），`timeline_model` 改讀依賴邊、拿掉 `FollowState::models`（`engine/modules/timeline_model/src/TimelineModelModule.cpp:30-41`；它今天自己以型別 `Load` model、握到 World 結束，和依賴邊重複持有）——設計審查 F1 | 下一次動 `timeline_model` 或 `AssetView` 的批 |
 
 另記成本卡的 Replacement Criteria（寫進 `asset.zh-Hant.md`，不是待開卡）：
 - **RC-LD1**：有 loader 需要以**路徑**引用、型別又不由它決定的檔（這時要先定 AssetBuilder 匯入怎麼替沒有型別的新條目定 `type`）。
-- **RC-LD2**：第二個 loader 也要對引用去重 → 把去重移到 `LoadContext`（Bevy 的 `dependencies` 是 set）。
+- **RC-LD2**：（修訂 1 改寫：`UiDocumentLoader` 已經是第一個去重的 loader，觸發改成「第三個」或重複的邊看得見；全文在 `asset.zh-Hant.md`。）
+- **RC-LD3**：作者要某種片段軌的素材不隨 timeline 預載，或某種軌的 `asset` 不是 catalog 的 id（修訂 1 加，純淨 Code Review 第 2 點）。
 
 ## 11. 〈後續小事〉的搜尋結果
 

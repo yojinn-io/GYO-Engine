@@ -319,7 +319,8 @@ asset 的三個是受約束的泛型：`Sink` 要能用自己的雜湊函式寫�
 - **RC-AS8**：執行期讀 catalog 的成本（啟動時間、記憶體）超出預算，或 catalog 必須由 build 產生才能保證一致（像 Unity）。
 - **RC-AS9**：World 的資料需要鎖才保得住；或 store 的鎖必須含讀檔或解碼；或 `Load` 等鎖、套用點持鎖的時間超出預算；或某個點名的型別做不到 AS-10 (c)。日後 schedule 改成 Parallel 時，多個 System 同時 `Load` 的 `AssetRequests` 要重看。
 - **RC-LD1**：有 loader 需要以**路徑**引用、而型別不由它決定的檔（這時要先定 AssetBuilder 匯入時怎麼替沒有型別的新條目定 `type`；`tools/asset_builder/src/Import.cpp:140`、`:209`）。
-- **RC-LD2**：第二個 loader 也要對引用去重 → 把去重移到 `LoadContext`（Bevy 的 `dependencies` 是 set）。
+- **RC-LD2**：對引用去重今天由 loader 各自做：`UiDocumentLoader`（字型、貼圖，`engine/modules/ui/src/UiDocumentLoader.cpp:16-19`、`:49-51`）與 `TimelineLoader`；`FbxLoader`、`MaterialLoader` 不去重，同一個 id 是兩條邊（`ids` 去重，`referenceHits`、同一父項的 `failures`／`skipped` 會多列）。第三個 loader 也要去重、或重複的邊造成看得見的問題（例：`Ready.failures` 重複列）→ 把去重移到 `LoadContext`，保留第一次的順序（Bevy 的 `dependencies` 是 set，`crates/bevy_asset/src/loader.rs:386`）。
+- **RC-LD3**：作者要某種片段軌的素材不隨 timeline 預載（例：長音樂要串流），或某種軌的 `asset` 不是 catalog 的 id → `TimelineSettings` 加「不宣告的種類」，或由登記讀軌的一方宣告它的種類引不引用素材（今天全部宣告，同 Bevy、Godot 的預設；作者的出口只有不登記那個型別的 loader＝略過）。
 - **RC-AP1**：處理要看別的 asset 的**處理結果**（例：材質要等 shader 處理完才能驗參數；Bevy 的 process dependency）→ `--dependencies` 擴成 id、照依賴排順序。
 - **RC-AP2**：發版要跨平台共用同一份內容，或網路要比處理過的內容身分 → 部署帶多平台的結果（Godot 的 `path.<feature>`）或雜湊改讀來源（第 9 節的限界）。
 - **RC-AP3**：組裝的時間超出預算（貼圖壓縮進來後最可能）→ 並行處理，或處理器一次吃多個項目。

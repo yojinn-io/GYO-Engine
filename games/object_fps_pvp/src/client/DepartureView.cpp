@@ -7,6 +7,7 @@
 #include "gyo/GameConfig.hpp"
 
 #include "engine/audio/AudioFormat.hpp"
+#include "engine/audio/Clip.hpp"
 #include "engine/base/Log.hpp"
 #include "engine/camera/CameraModule.hpp"
 #include "engine/state_machine/Conditions.hpp"
@@ -173,8 +174,7 @@ K::SystemResult CloseSkip(K::ResMut<CutsceneSkip> skip) {
 // The sounds of the cutscene (J12): a segment of a sound track entered plays its clip from where the segment is in it,
 // centred, in the volume group its payload names (none of the settings' groups: not played); one left stops.
 K::SystemResult SoundCutscene(K::MessageReader<WTL::TimelineSegment> entered, K::Query<K::Read<WTL::TimelinePlayer>> players,
-                              K::Res<WA::AssetView> view, K::Res<CutscenePlayback> playback,
-                              K::ResMut<CutsceneRun> run) {
+                              K::Res<WA::AssetView> view, K::Res<CutscenePlayback> playback, K::ResMut<CutsceneRun> run) {
     const TM::TimePoint at = TM::MonotonicClock::now();
     for (const WTL::TimelineSegment* segment : entered.Read()) {
         if (segment->player != kCutscenePlayer || playback->submitter == nullptr) continue;
