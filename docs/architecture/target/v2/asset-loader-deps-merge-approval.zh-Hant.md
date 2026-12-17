@@ -31,7 +31,9 @@ PR #523（`claude/gyo2-asset-loader-deps-14b34e` → `gyo2`）。宣告：[asset
   4. 其他判定是否仍守著：殺這個案的突變 `tm-waiting-counted-written` 本機 killed；同檔另一案沒改、照過。
   5. 根據與證據：dev_log〈L1 第一次〉；L1 失敗的輸出（run 49786367409，三平台 `TimelineModelTests.cpp:263`）；本機 `gyo_timeline_model_tests` 2/2。
 
-## 3. Design Invariant 的最終文字（交使用者核准）
+## 3. Design Invariant 的最終文字（已核准）
+
+已核准：2026-12-17 使用者原話「#523 照建議核准」，HANDOFF `v8-arch-gyo2-1217-approve-523`。架構頁 `asset.zh-Hant.md` 的 AS-13 已是這段文字。
 
 **AS-13**（`asset.zh-Hant.md`）在第一句後補半句，其餘不變：
 
@@ -70,6 +72,8 @@ Q1／Q2 的前提：設計審查查證成立，沒有推翻的證據。
 
 ## 6. 待開卡與後續
 
+#2 的登記與觸發條件已核准：2026-12-17 使用者原話「#523 照建議核准」，HANDOFF `v8-arch-gyo2-1217-approve-523`。
+
 | # | 項目 | 觸發條件 |
 |---|---|---|
 | 1 | 產品把場景檔改成經 asset store 載入（Q2 A；主會話已登記 feature-lines） | 下一次改 `PvpWorld.cpp` 的 `LoadGameContent` 場景讀取段；或產品要在執行中載入新場景 |
@@ -79,8 +83,7 @@ Q1／Q2 的前提：設計審查查證成立，沒有推翻的證據。
 
 ## 7. 交使用者決定
 
-- AS-13 補的半句（第 3 節）。
-- 待開卡 #2 的登記與觸發條件（第 6 節）。
+無待使用者項（第 3 節、第 6 節已核准：2026-12-17 使用者原話「#523 照建議核准」，HANDOFF `v8-arch-gyo2-1217-approve-523`）。
 
 ## 8. 合併前的最後狀態
 
@@ -88,4 +91,4 @@ Q1／Q2 的前提：設計審查查證成立，沒有推翻的證據。
 - L1 三平台：run 49798163070 全綠。
 - Linux 完整重跑：VALID，149/149 killed。
 - 對 `origin/gyo2`（`a9b1005e8`，本分支落後 55 個提交）的 `git merge-tree`：沒有衝突。
-- 待決：第 7 節兩件。
+- 待決：無待使用者項。
