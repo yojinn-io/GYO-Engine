@@ -269,6 +269,24 @@ std::shared_ptr<const PC::MerchantContent> ShippedMerchants(const PW::GameConten
     return std::make_shared<const PC::MerchantContent>(std::move(*merchants));
 }
 
+// The Client's end of a memory link that loses the datagrams drop says to lose, as they arrive (none: it loses none).
+class LosingLink final : public N::Link {
+public:
+    using Drop = std::function<bool(std::span<const std::byte>)>;
+    LosingLink(N::MemoryLink inner, std::shared_ptr<Drop> drop) : inner_(std::move(inner)), drop_(std::move(drop)) {}
+    N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override { return inner_.Send(to, datagram); }
+    N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override {
+        while (true) {
+            auto received = inner_.Receive(buffer);
+            if (!received || !received->has_value() || !*drop_ || !(*drop_)(buffer.first((*received)->size))) return received;
+        }
+    }
+
+private:
+    N::MemoryLink inner_;
+    std::shared_ptr<Drop> drop_;
+};
+
 struct Setup final {
     // The player's directory when the test gives none (a multiplayer game reads the save before it enters).
     TempDirectory ownDirectory;
@@ -278,6 +296,8 @@ struct Setup final {
     std::unique_ptr<GYO::Engine::Threads::WorkerPool> pool;
     std::unique_ptr<WA::WorkerPoolExecutor> executor;
     std::unique_ptr<O::Product> match, client, other;
+    // Which of the Match's datagrams the Client loses (none: it loses none).
+    std::shared_ptr<LosingLink::Drop> loseAtClient = std::make_shared<LosingLink::Drop>();
 
     // framesPerStep: the Client's frames per fixed step (a real Client draws several frames a step); the Match and the
     // other Client run one frame (one step) every framesPerStep frames, and the clock moves by a Client frame.
@@ -390,7 +410,7 @@ struct Setup final {
         N::NetProductOptions net;
         net.channels = object_fps_pvp::world::NetChannels();
         net.role = N::NetRole::Client;
-        net.link = std::make_shared<N::MemoryLink>(first.second);
+        net.link = std::make_shared<LosingLink>(first.second, loseAtClient);
         net.clock = reader;
         // Whom it connects to (net-connect-target: the game screen's NetConnectTarget, put by the Sim World's build).
         PC::ClientStart start;
@@ -9460,17 +9480,22 @@ namespace {
 // A multiplayer game on the first leg of an expedition of the test's own (the shipped safehouse, then the leg next, then
 // the safehouse again; survival: each sets off alone), its save as
 // MultiSave() in directory. The Match's program moves on after each of its frames; the other Client's World is built
-// again on the leg its World was told the Match plays (its MatchInfo), as a Client that follows does.
+// again on the leg the Match said it moves on to (LegMovesOn) once it was told the Match's World was replaced, as a
+// Client that follows does.
 struct LegsGame {
     std::shared_ptr<const PW::GameContent> content;
     std::shared_ptr<PW::ExpeditionProgress> progress;
     std::shared_ptr<Leg> otherLeg = std::make_shared<Leg>(Leg{SafehouseArena(), SafehouseStage()});
+    // What the other Client was told, and how much of it it has followed.
+    std::shared_ptr<LegsTold> otherTold = std::make_shared<LegsTold>();
+    std::size_t otherFollowed = 0;
+    std::size_t otherFollowedLegs = 0;
     std::unique_ptr<Setup> setup;
     explicit LegsGame(const TempDirectory& directory, const Leg next) {
         WriteStart(directory, MultiSave());
         auto [legs, expedition] = WithExpedition(ShippedContent(), {Leg{SafehouseArena(), SafehouseStage()}, next});
         content = std::move(legs);
-        progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}, 0});
+        progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}});
         setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
                                         std::function<void(PC::ClientStart&)>{}, nullptr, content, Survival(), nullptr,
                                         [progress = progress](PW::WorldOptions& options) {
@@ -9478,14 +9503,15 @@ struct LegsGame {
                                             options.expedition = progress;
                                         });
         setup->other = BuildClient(content, std::make_shared<N::MemoryLink>(setup->second.second), 2, [c = setup->clock] { return *c; },
-                                   SafehouseArena(), Survival(), {}, SafehouseStage(), LegOf(otherLeg));
+                                   SafehouseArena(), Survival(), NotingLegs(otherTold), SafehouseStage(), LegOf(otherLeg));
         setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
         setup->afterOtherFrame = [this] {
-            const PW::MatchInfo& info = *GameWorld(*setup->other).Resource<PW::MatchInfo>();
-            const auto arena = content->FindArena(info.arenaId);
-            const auto stage = content->FindStage(info.stageId);
-            if (!arena || !stage || (Leg{*arena, *stage} == *otherLeg)) return;
-            *otherLeg = Leg{*arena, *stage};
+            if (otherTold->generations.size() <= otherFollowed || otherTold->legs.size() <= otherFollowedLegs) return;
+            const std::optional<Leg> next = LegNamed(*content, otherTold->legs.back());
+            REQUIRE(next.has_value());
+            otherFollowed = otherTold->generations.size();
+            otherFollowedLegs = otherTold->legs.size();
+            *otherLeg = *next;
             REQUIRE(static_cast<bool>(setup->other->ReplaceWorld("Game", {})));
         };
     }
@@ -9538,6 +9564,7 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     CHECK(setup.Screen().screen == PC::Screen::MultiGame);
 
     // The own player sets off; once his cutscene is over and he is ready, the Match moves on, and the Client follows.
+    const std::uint32_t epochBefore = setup.Sim().Resource<N::NetReplicaState>()->epoch;
     const int cutscene = GateCutsceneFrames(setup, setup.Sim());
     TapE(setup);
     const std::string corners = ShippedContent()->arenas[BareArena()].id;
@@ -9569,6 +9596,8 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     CHECK_MESSAGE(game.Connection() == before, "[pvp-legs-client-connection] on its connection");
     CHECK_MESSAGE((setup.Screen().entry.has_value() && setup.Screen().entry->request == request), "[pvp-legs-client-entry] with its entry");
     CHECK_MESSAGE(rejected == 0, "[pvp-legs-client-rejected] the older World refused no spawn of the newer");
+    CHECK_MESSAGE(setup.Sim().Resource<N::NetReplicaState>()->epoch == epochBefore + 1,
+                  "[pvp-legs-client-once] the Client builds its game once on the next leg (its map read once)");
     CHECK_MESSAGE(loadingShown, "[pvp-legs-client-loading] the loading screen covers the leg's loading");
     REQUIRE_MESSAGE((PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready), "[pvp-legs-start] the leg starts");
     CHECK_MESSAGE(game.Match().Resource<PW::MatchInfo>()->phase == PW::MatchPhase::Playing, "[pvp-legs-start] once both are ready");
@@ -9576,6 +9605,43 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     CHECK_MESSAGE(PW::OwnPlayer(setup.Sim()) == PlayerOf(game.Match(), 1), "[pvp-legs-client-follows] its own player is the Match's");
     CHECK_MESSAGE(PlayerOf(GameWorld(*setup.other), 2) == PlayerOf(game.Match(), 2), "[pvp-legs-client-follows] and the other's");
     CHECK_MESSAGE(setup.match->Generating("Game") == false, "the Match's World generated");
+}
+
+TEST_CASE("client: legs: told the Match's World was replaced before where it moves on (that message lost twice), the Client follows to it") {
+    TempDirectory directory;
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    LegsGame game(directory, Leg{BareArena(), *training});
+    Setup& setup = *game.setup;
+    setup.Shown();
+    const PW::PlayerInput look = game.AtGate();
+    // From now on the Match sends the Client nothing else on the flow's channel: its first two datagrams with it (the
+    // LegMovesOn and its first resend) are lost; the next one arrives. Whether a datagram of the Match's next World (its
+    // stamp: the Client is told of the replacement from it) arrived before that is kept.
+    const std::size_t flow = *setup.client->Buffer().Find<N::NetService>()->ChannelIndex(PW::kMatchFlowChannel);
+    auto lost = std::make_shared<int>(0);
+    auto arrived = std::make_shared<bool>(false);
+    auto stampedFirst = std::make_shared<bool>(false);
+    *setup.loseAtClient = [flow, lost, arrived, stampedFirst](const std::span<const std::byte> datagram) {
+        const auto summary = N::Connection::Inspect(datagram);
+        if (!summary) return false;
+        const bool onFlow = summary->piecesPerChannel.size() > flow && summary->piecesPerChannel[flow] != 0;
+        if (onFlow && *lost < 2) {
+            ++*lost;
+            return true;
+        }
+        if (onFlow) *arrived = true;
+        if (!*arrived && summary->header.worldGeneration >= 2) *stampedFirst = true;
+        return false;
+    };
+    OtherUsesGate(setup, look);
+    TapE(setup);
+    const std::string corners = ShippedContent()->arenas[BareArena()].id;
+    const bool followed = FramesUntil(setup, [&] { return setup.Screen().arena == corners; }, 6000);
+    REQUIRE(*lost == 2);
+    REQUIRE_MESSAGE(*stampedFirst, "a datagram of the Match's next World arrived before where it moves on");
+    REQUIRE_MESSAGE(followed, "[pvp-legs-client-late-announce] the Client follows once it is told where");
+    CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-legs-client-late-announce] the leg's stage");
 }
 
 TEST_CASE("client: legs: the leg that takes the carried items is handed them in when it is reached") {

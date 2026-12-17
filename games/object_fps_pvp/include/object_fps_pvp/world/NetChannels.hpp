@@ -4,8 +4,8 @@
 // list the same ones in the same order (the protocol hash compares them). Each message goes on one; messages on one
 // channel keep their order, messages on two do not wait for each other.
 //
-//   kMatchFlowChannel     HandInCarried, CarriedReceived, CarriedOut, LeaveMatch, LeftMatch (CarriedWire.hpp):
-//                         a hand-in is read before a later leave of the same Client.
+//   kMatchFlowChannel     HandInCarried, CarriedReceived, CarriedOut, LeaveMatch, LeftMatch (CarriedWire.hpp),
+//                         LegMovesOn (PvpWorld.hpp): a hand-in is read before a later leave of the same Client.
 //   kItemRequestsChannel  ItemRequest, ItemRequestResult (ItemRequests.hpp): a lost piece of the flow above does
 //                         not hold them, nor they it. A leave may be read before an earlier item request; the request
 //                         then finds no player and is answered so.

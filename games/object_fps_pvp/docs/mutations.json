@@ -14256,32 +14256,6 @@
    "expect": "pvp-legs-expect-connected"
   },
   {
-   "id": "pvp-legs-leg-unsaid",
-   "what": "the Match does not tell which leg it plays (MatchInfo's legsPlayed): the Clients never follow",
-   "guards": [
-    "safehouse-phase2-declaration 3.4"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            info.legsPlayed = options.legsPlayed;\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: legs: both Clients follow*",
-   "expect": "pvp-legs-client-follows"
-  },
-  {
-   "id": "pvp-legs-client-ignores-leg",
-   "what": "the Client does not heed the leg the Match tells (MatchInfo's legsPlayed): it stays on the older leg",
-   "guards": [
-    "safehouse-phase2-declaration 3.4"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (info->legsPlayed != *legs.Read().first) legs->movedTo = ClientView::MatchLeg{info->arenaId, info->teamRulesId, info->stageId};\n",
-   "replace": "",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: legs: both Clients follow*",
-   "expect": "pvp-legs-client-follows"
-  },
-  {
    "id": "pvp-legs-client-new-connect",
    "what": "the Client follows on a new connection (its target with another token)",
    "guards": [
@@ -16059,6 +16033,71 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: it connects*",
    "expect": "\\[pvp-frame-default-fonts\\]"
+  },
+  {
+   "id": "pvp-legs-client-ignores-replaced",
+   "what": "the Client does not heed that the Match's World was replaced: it never follows",
+   "guards": [
+    "world-generation-gate declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (!replaced.Read().empty()) legs->replaced = true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: both Clients follow*",
+   "expect": "pvp-legs-client-follows"
+  },
+  {
+   "id": "pvp-legs-moves-on-notice-alone",
+   "what": "the Client moves on once told the Match's World was replaced, not waiting to be told where",
+   "guards": [
+    "world-generation-gate declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    if (legs.Read().movedTo || !legs.Read().replaced || !legs.Read().announced) return {};\n    legs->movedTo = legs.Read().announced;\n",
+   "replace": "    if (legs.Read().movedTo || !legs.Read().replaced) return {};\n    legs->movedTo = legs.Read().announced.value_or(ClientView::MatchLeg{});\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: legs: told the Match's World was replaced before*",
+   "expect": "pvp-legs-client-late-announce"
+  },
+  {
+   "id": "pvp-legs-unannounced",
+   "what": "the Match does not tell where it moves on: the Clients never follow",
+   "guards": [
+    "world-generation-gate declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        announce.Send(std::move(told));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the Match tells every Peer*",
+   "expect": "pvp-legs-announced"
+  },
+  {
+   "id": "pvp-legs-replace-before-announce",
+   "what": "the Match replaces its World before its messages went to the connections",
+   "guards": [
+    "world-generation-gate declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (const N::NetOutbox* outbox = world.Resource<N::NetOutbox>(); outbox != nullptr && !outbox->messages.empty()) return false;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the Match does not move on while*",
+   "expect": "pvp-legs-handed-over"
+  },
+  {
+   "id": "pvp-legs-late-peer-unannounced",
+   "what": "a Peer that connects after the next leg was due is not told where the Match goes",
+   "guards": [
+    "world-generation-gate declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    if (!next.Read().due) return {};\n",
+   "replace": "    if (!next.Read().due || !next.Read().told.empty()) return {};\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: the Match tells every Peer*",
+   "expect": "pvp-legs-late-peer"
   }
  ]
 }

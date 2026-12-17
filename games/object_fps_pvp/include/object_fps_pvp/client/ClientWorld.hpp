@@ -27,8 +27,8 @@
 //                    SendLeave       a LeaveMatch for each send the Frame World asked (through the exchange)
 //                    NoteCarriedReplies the Match's newest receipt and settlement, its LeftMatch (ClientView::receipt,
 //                                    outcome, left)
-//                    NoteLegMove     the Match says another leg than the first one this World was told (MatchInfo's
-//                                    legsPlayed), with its arena: the leg it moved on to (ClientView::movedTo)
+//                    NoteLegMove     the Match said the leg it moves on to (LegMovesOn) and its World was replaced
+//                                    (net's ServerWorldReplaced), in either order: that leg (ClientView::movedTo)
 // Frame:
 //   Main/PreUpdate   ReadControls   keys and mouse -> the controls (pointer taken or given back: window's cursor
 //                                   grab; a box over the game, a UI root that takes the input and is shown, has it; the view; the held

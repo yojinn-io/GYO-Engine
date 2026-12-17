@@ -36,6 +36,9 @@
 | X-7 | 宣告 5.1 的「知道的最新世代＝max（接受、信封、標頭），放在 `ClientSession`」：實作只取接受與標頭、每幀算出不存（`NewestGeneration`）。等價：信封的世代不大於承載它的封包的戳，`RemoteStamp` 只隨最新的 packetId 更新（`Connection.cpp:443-448`） |
 | X-8 | 宣告 8.1 的 G7 拆兩案：G7（只判通知 {2, 3}，Client 不換）、G7b（判綁到 3、狀態相等；`wg-resync-any-generation` 的殺手） |
 | X-9 | 通知可能跳號：一幀內看到兩次換 World 只發最新的（net 頁第 8 節註明；第二批不能假設通知連號） |
+| X-10 | 第二批：宣告第 6 節寫「`MoveOnToNextLeg` 只在『現在每個 Peer 都已交出』之後」。實作只看 `NetOutbox` 是否清空，不再逐一核對 `NextLeg::told`：Peer 在 `ReceiveNet`（`First`）建立，`AnnounceLeg` 每幀在 `EndLeg` 之後（`Update`）對還沒說過的 Peer 發 `LegMovesOn`，所以幀末在場的 Peer 必定都已說過；再核對一次是多餘的程式，它的突變也殺不掉。`told` 只用來「每個 Peer 只說一次」 |
+| X-11 | 第二批：Match 被測試手動換 World 的 S0 案（`SwitchMatch`）沒有 `LegMovesOn`；測試照 Match 的程式該做的，替它把下一段告訴 Client（測試輔助，斷言不變；宣告 8.3 已列此輔助的改法） |
+| X-12 | 第二批：「Client 跟隨時讀圖一次」以 Sim World 的 epoch 只加一判（`[pvp-legs-client-once]`：建一次 World＝讀一次圖） |
 
 ---
 
@@ -63,6 +66,7 @@
 - `wg-paused-message-sent`：cases 加 C11。
 - 拿掉（被突變的程式已不存在）：`sd-generation-keeps-base`（性質由 G1b、`wg-newer-applied` 守）、`nch-held-cleared-uncounted`（C11 改寫）。
 - S4 的命名與衍生值整理：`wg-pause-skipped`、`wg-resync-any-generation`、`wg-paused-message-sent` 的 find 照原意改寫到新的程式（意圖不變），第二個 G7 改名 G7b、`wg-resync-any-generation` 的 cases 跟著改；連同 `wg-paused-sends`、`nt-resync-epoch-not-kept` 重跑，全部 killed。
+- 第二批（`games/object_fps_pvp/docs/mutations.json`）：拿掉 `pvp-legs-client-ignores-leg`、`pvp-legs-leg-unsaid`（`legsPlayed` 已不存在）；新增 `pvp-legs-client-ignores-replaced`、`pvp-legs-moves-on-notice-alone`、`pvp-legs-unannounced`、`pvp-legs-replace-before-announce`（拿掉 outbox 的檢查）、`pvp-legs-late-peer-unannounced`。5/5 killed（`s5-mutants.txt`、`s5-mutants-r2.txt`）：`pvp-legs-moves-on-notice-alone` 第一次是 wrong_failure——測試的前提（「收到通知時還沒跟」）被突變本身破壞；前提改由丟包的 Link 觀察（`LegMovesOn` 送到之前已經收過第 2 代的封包），與 `NoteLegMove` 無關，之後 killed。
 - 證據：`s1-mutants.txt`、`s1-mutants-r2.txt`、`s3-mutants.txt`、`s3-mutants-r2.txt`、`s3-mutants-r3.txt`、`s4-mutants.txt`、`s4-mutants-r2.txt`、`s4-mutants-r3.txt`。
 
 ---

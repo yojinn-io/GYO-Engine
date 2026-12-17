@@ -450,6 +450,55 @@ inline std::function<void(PW::WorldOptions&)> LegOf(std::shared_ptr<const Leg> l
     };
 }
 
+// What a Client World was told of the Match, kept by a test across the Client's Worlds: the generations of the Match's
+// Worlds that replaced the one it mirrors (net's ServerWorldReplaced) and the legs the Match said it moves on to
+// (LegMovesOn), each in the order told.
+struct LegsTold final {
+    std::vector<std::uint32_t> generations;
+    std::vector<PW::LegMovesOn> legs;
+};
+
+struct LegsToldKept final {
+    static constexpr bool kInSummary = false;
+    std::shared_ptr<LegsTold> told;
+};
+
+inline K::SystemResult KeepLegsTold(K::MessageReader<N::ServerWorldReplaced> replaced, K::MessageReader<PW::LegMovesOn> moves,
+                                    K::Res<LegsToldKept> kept) {
+    for (const N::ServerWorldReplaced* notice : replaced.Read()) kept->told->generations.push_back(notice->generation);
+    for (const PW::LegMovesOn* move : moves.Read()) kept->told->legs.push_back(*move);
+    return {};
+}
+
+// A Client World's description that keeps what it is told in told (BuildClient's adjust).
+inline std::function<void(O::WorldDescription&)> NotingLegs(std::shared_ptr<LegsTold> told) {
+    return [told = std::move(told)](O::WorldDescription& world) {
+        world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+            inner(setup);
+            setup.Registrar().Resource<LegsToldKept>({.name = "test.LegsToldKept"});
+            K::SystemOptions keep;
+            keep.name = "test.KeepLegsTold";
+            K::Mount mount;
+            mount.schedule = std::string(O::DefaultSchedules::frame);
+            mount.stage = std::string(O::DefaultSchedules::update);
+            keep.mounts.push_back(std::move(mount));
+            setup.Registrar().AddSystem<&KeepLegsTold>(std::move(keep));
+        };
+        world.prepare.push_back([told](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(LegsToldKept{told});
+            return {};
+        });
+    };
+}
+
+// The leg a LegMovesOn names in content (none: an id content lacks).
+inline std::optional<Leg> LegNamed(const PW::GameContent& content, const PW::LegMovesOn& move) {
+    const auto arena = content.FindArena(move.arenaId);
+    const auto stage = content.FindStage(move.stageId);
+    if (!arena || !stage) return std::nullopt;
+    return Leg{*arena, *stage};
+}
+
 // A copy of content with an expedition of the test's own last, on legs, back to the first after the last; the copy
 // and the expedition's index (for an ExpeditionProgress).
 inline std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> WithExpedition(const std::shared_ptr<const PW::GameContent>& content,

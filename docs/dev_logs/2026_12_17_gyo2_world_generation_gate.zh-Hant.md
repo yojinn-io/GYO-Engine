@@ -96,3 +96,17 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
 - net 全部 260/260、180406 個斷言（`s4-net-all-r2.txt`）。暫停相關 4 條突變的 find 照原意改寫，連 `nt-resync-epoch-not-kept` 5/5 killed（`s4-mutants-r3.txt`）。
 - 核准頁第 5 節：審查處理表、主會話第 1 題的結論（19 種到達順序，點名三種的結果；仍開著的是設計 S1，待使用者）。
 - 純淨 5（Client 狀態散在 5 個欄位）、設計 N1／N2 會被【2】【3】的決定改變形狀，等回覆後一起整理。
+
+## S5 第二批：遊戲換掉 `legsPlayed`
+
+- Match：`LegMovesOn{peer, arenaId, teamRulesId, stageId}`（伺服器訊息，`kMatchFlowChannel`，`recipient`＝peer；codec 版本 1）。`NextLeg` 加 `to`（建 World 時從遠征的下一段算出，team rule 不變）與 `told`。`AnnounceLeg`（Match，Update，`EndLeg` 之後）在 `due` 起每幀對還沒說過的 Peer 發一次。`MoveOnToNextLeg` 在 `NetOutbox` 清空才換（偏差 X-10：不再逐一核對 `told`）。訊息登記放在所有登記之後，前面的 wire id 不動。
+- Client：`SimLegs{announced, replaced, movedTo}`；`NoteLegMove` 讀 `LegMovesOn` 與 `ServerWorldReplaced`，兩者都到才記 `movedTo`（順序不拘）。
+- 拿掉 `legsPlayed`：`MatchInfo`（codec 10 → 11）、`ExpeditionProgress`、`WorldOptions`、`OnProgressLeg`、`MoveOnToNextLeg`、`match_main.cpp`。
+- 測試：
+  - 共用輔助 `LegsTold`／`NotingLegs`／`LegNamed`（`WorldTestSupport.hpp`）；`LegSwitchTests` 與 `ClientTests` 的換段輔助改成「通知＋`LegMovesOn`」都到才跟（測試手動換 Match 時由測試告訴 Client，X-11）。
+  - `[pvp-leg-rejected]` 四處 `MESSAGE` → `CHECK == 0`。
+  - 新案：Match 換 World 前先說、期間才連上的 Peer 也說（`[pvp-legs-announced]`、`[pvp-legs-late-peer]`）；訊息還沒交給連線時不換（`[pvp-legs-handed-over]`）；通知先到、`LegMovesOn` 掉兩次後才到，Client 仍跟上（`[pvp-legs-client-late-announce]`；`ClientTests` 的 `Setup` 加 `LosingLink`）；Client 只重建一次（`[pvp-legs-client-once]`）。
+- 結果（`test` 建置）：world 換段 7/7（`s5-world-legs.txt`）、world 全部 344/344＋1 skipped（`measure:` 案）；client 換段 3/3（`s5-client-legs.txt`）。
+- 和【4】相關：仍在暫停中的 Peer（Client World 還為更早的世代）收到的 `LegMovesOn` 會被扣下不送；新連上的 Peer 不受影響。【4】的決定（`PeerConnected` 的時點）會影響這裡。
+- 文件：game-flow-declaration（兩處）、gateway-client-handoff、safehouse-phase2-declaration 偏離表第 7 項與純淨 Code Review 第 2 項改成「已換掉」；NetChannels.hpp 的通道表加 `LegMovesOn`。
+- client 全部 250/250（`s5-client-all.txt`）。新突變 5 條：4 條第一次就 killed；`pvp-legs-moves-on-notice-alone` 第一次 wrong_failure——前提「收到通知時 `movedTo` 還空」被突變本身破壞（突變一收到通知就設 `movedTo`，Sim World 也在同一幀重建、`noticedGeneration` 歸零）。前提改由 `LosingLink` 觀察：`LegMovesOn` 送到之前已經到過標頭為第 2 代的封包；原程式通過、突變以 `[pvp-legs-client-late-announce]` killed（`s5-mut-notice-alone-r3.txt`、`s5-mutants-r2.txt`）。

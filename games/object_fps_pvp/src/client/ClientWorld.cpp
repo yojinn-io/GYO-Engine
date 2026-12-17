@@ -391,12 +391,14 @@ struct SimHandIn final {
     bool left = false;
 };
 
-// The Sim World's part of following the Match to its next leg (safehouse-phase2 declaration E2-e): the leg the Match
-// first told this World (MatchInfo::legsPlayed, once it said its arena), and the one it moved on to (the Frame World
-// reads it in the picture: ClientView::movedTo).
+// The Sim World's part of following the Match to its next leg (safehouse-phase2 declaration E2-e; world-generation-gate
+// declaration 6): the leg the Match said it moves on to (LegMovesOn), whether this World was told the Match's World was
+// replaced (net's ServerWorldReplaced), and the leg it moved on to once both came (the Frame World reads it in the
+// picture: ClientView::movedTo).
 struct SimLegs final {
     static constexpr bool kInSummary = false;
-    std::optional<std::uint32_t> first;
+    std::optional<ClientView::MatchLeg> announced;
+    bool replaced = false;
     std::optional<ClientView::MatchLeg> movedTo;
 };
 
@@ -1910,17 +1912,16 @@ K::SystemResult NoteCarriedReplies(K::MessageReader<PW::CarriedReceived> receipt
     return {};
 }
 
-// Sim World, Main/Update: the Match's MatchInfo, once it says its arena (its new World says it once its walls are
-// built), tells which leg it plays. The first one this World is told is the leg it plays; another one later is the leg
-// the Match moved on to. Until the game is built again on it, this World keeps the older leg; what the new World sends
-// meanwhile is applied here (and counted).
-K::SystemResult NoteLegMove(K::Res<PW::MatchInfo> info, K::ResMut<SimLegs> legs) {
-    if (info->arenaId.empty() || legs.Read().movedTo) return {};
-    if (!legs.Read().first) {
-        legs->first = info->legsPlayed;
-        return {};
-    }
-    if (info->legsPlayed != *legs.Read().first) legs->movedTo = ClientView::MatchLeg{info->arenaId, info->teamRulesId, info->stageId};
+// Sim World, Main/Update: the Match moved on once it said where (LegMovesOn: the Match says it before it replaces its
+// World) and this World was told its World was replaced (net's ServerWorldReplaced); both are kept, so they may come in
+// either order, or in one frame. Until the game is built again on that leg, this World keeps the older one: it is sent
+// nothing of the Match's new World (net's World generation gate).
+K::SystemResult NoteLegMove(K::MessageReader<PW::LegMovesOn> moves, K::MessageReader<N::ServerWorldReplaced> replaced,
+                            K::ResMut<SimLegs> legs) {
+    for (const PW::LegMovesOn* move : moves.Read()) legs->announced = ClientView::MatchLeg{move->arenaId, move->teamRulesId, move->stageId};
+    if (!replaced.Read().empty()) legs->replaced = true;
+    if (legs.Read().movedTo || !legs.Read().replaced || !legs.Read().announced) return {};
+    legs->movedTo = legs.Read().announced;
     return {};
 }
 

@@ -309,15 +309,13 @@ inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kMatchIds{1, 1'000'000
 inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kClientIds{1'000'001, 2'000'000};
 
 // Where a Match is in its expedition (E2-J1), kept by its program across the World's replacements (as Seats are): the
-// expedition (an index into GameContent::expeditions), the leg it plays, the users that leg's start waits for (the
-// first leg: the room's members; a later one: those connected when the leg before it ended, E2-J4) and how many legs
-// the match played before this one. The Match World's description reads it each time the World is built
-// (WorldOptions::expedition); MoveOnToNextLeg moves it on.
+// expedition (an index into GameContent::expeditions), the leg it plays and the users that leg's start waits for (the
+// first leg: the room's members; a later one: those connected when the leg before it ended, E2-J4). The Match World's
+// description reads it each time the World is built (WorldOptions::expedition); MoveOnToNextLeg moves it on.
 struct ExpeditionProgress final {
     std::size_t expedition = 0;
     std::size_t leg = 0;
     std::vector<std::uint64_t> expectUsers;
-    std::uint32_t legsPlayed = 0;
 };
 
 struct WorldOptions final {
@@ -357,14 +355,12 @@ struct WorldOptions final {
     // The Match: its id (MatchInfo::matchId).
     std::uint64_t matchId = 0;
     // The Match: where it is in its expedition (E2-J1; none: it plays arena and stage, and nothing follows them). The
-    // Match World's description reads it each time it builds the World and sets arena, stage, expectUsers, movesOn and
-    // legsPlayed from it (the values given for them are replaced); BuildWorld reads those, not this.
+    // Match World's description reads it each time it builds the World and sets arena, stage, expectUsers and movesOn
+    // from it (the values given for them are replaced); BuildWorld reads those, and this for the leg after it (NextLeg).
     std::shared_ptr<const ExpeditionProgress> expedition{};
     // The Match: this leg has one after it the Match moves on to (NextLeg::exists): the expedition has a leg after it
     // and this leg's stage does not take the carried items (a leg that takes them ends as in the first phase: S2).
     bool movesOn = false;
-    // The Match: how many legs it played before this one (MatchInfo::legsPlayed).
-    std::uint32_t legsPlayed = 0;
 };
 
 
@@ -401,16 +397,34 @@ struct LegEnd final {
     bool ended = false;
 };
 void HashValue(K::Hasher&, const LegEnd&);
+// Match -> a Client (peer, a net ServerMessage on kMatchFlowChannel; world-generation-gate declaration 6): the Match
+// moves on to this leg -- its arena, team rule and stage (content ids). The Match tells every Peer before it builds its
+// World again on that leg (the game's rule: before each replacement of its World the Match says what comes next); a
+// Client follows once it was told this and told its Match's World was replaced (net's ServerWorldReplaced), in either
+// order. The Peer is not on the wire: a Client reads 0.
+struct LegMovesOn final {
+    static constexpr bool kInSummary = false;
+    K::EntityId peer = 0;
+    std::string arenaId;
+    std::string teamRulesId;
+    std::string stageId;
+    friend bool operator==(const LegMovesOn&, const LegMovesOn&) = default;
+};
+
 // The Match: the leg after this one (safehouse-phase2 declaration E2-J2, J3). exists: the Match moves on from this leg
-// (WorldOptions::movesOn).
+// (WorldOptions::movesOn), to (the Peer aside: which one).
 // Once the leg has ended (LegEnd) and every connected player that set off is ready to go, EndLeg sets due, once: the
-// users connected then are those the next leg waits for (expect), and the players in vacant seats depart. The Match's
-// program reads it after the frame and builds the World again on the next leg (MoveOnToNextLeg).
+// users connected then are those the next leg waits for (expect), and the players in vacant seats depart. From then on
+// AnnounceLeg tells each Peer where the Match goes (LegMovesOn), once (told), a Peer that connects later too. The Match's
+// program reads it after the frame and builds the World again on the next leg once those messages went to their
+// connections (MoveOnToNextLeg).
 struct NextLeg final {
     static constexpr bool kInSummary = false;
     bool exists = false;
     bool due = false;
     std::vector<std::uint64_t> expect;
+    LegMovesOn to;
+    std::set<K::EntityId> told;
 };
 
 // EndLeg as an order target (the Match's Main/Update, before SettleRounds).
@@ -425,10 +439,12 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, WorldEnd end)
 
 // The World descriptions of the three ends, named "Game".
 [[nodiscard]] O::WorldDescription MatchWorld(WorldOptions options);
-// The Match's program between two frames (E2-J2): when its World's leg is over and a next one is due (NextLeg::due),
-// progress moves on to it (LegAfter; its users: NextLeg::expect) and the World "Game" is built again from its
-// description (which reads progress: WorldOptions::expedition). true: it moved on. When the World cannot be built
-// again, progress stays where it was (the error is returned; the older World goes on, its next leg still due).
+// The Match's program between two frames (E2-J2): when its World's leg is over and a next one is due (NextLeg::due)
+// and every server message of the World went to its connection (net's NetOutbox is empty: a frame without a step
+// leaves them for the next; every Peer was told where it goes, NextLeg), progress moves on to it (LegAfter; its users:
+// NextLeg::expect) and the World "Game" is built again from its description (which reads progress:
+// WorldOptions::expedition). true: it moved on. When the World cannot be built again, progress stays where it was (the
+// error is returned; the older World goes on, its next leg still due).
 [[nodiscard]] GYO::Engine::Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, const GameContent& content,
                                                                                      ExpeditionProgress& progress);
 [[nodiscard]] O::WorldDescription ClientWorld(WorldOptions options);
