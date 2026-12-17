@@ -36,11 +36,11 @@
 //                                            it); the matches service then frees the port
 
 #include "object_fps_pvp/data/Hex.hpp"
-#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/match/AdmissionToken.hpp"
 #include "object_fps_pvp/match/LoadThreads.hpp"
 #include "object_fps_pvp/match/PlayerRoster.hpp"
 #include "object_fps_pvp/world/Config.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "gyo/GameConfig.hpp"

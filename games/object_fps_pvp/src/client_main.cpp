@@ -22,11 +22,11 @@
 // left click to fire, R to reload; Tab or Esc gives the mouse back.
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
-#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
 #include "object_fps_pvp/client/OverlayLines.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 
 #include "gyo/GameConfig.hpp"
 

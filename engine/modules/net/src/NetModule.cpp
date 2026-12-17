@@ -1,5 +1,6 @@
 #include "engine/net/NetModule.hpp"
 
+#include <cmath>
 #include <random>
 #include <string>
 #include <utility>
@@ -183,11 +184,12 @@ void NetModule::Configure(Orchestration::ProductSetup& setup) {
     const NetProductOptions* given = setup.Options<NetProductOptions>();
     if (given == nullptr) return; // G-1: no settings, nothing made, no socket opened
     NetProductOptions options = *given;
-    // The product's channels (NT-E8): a name each, not empty, not twice; with the net Module's four, at most 255 (the
-    // channel is a byte on the wire). Refused like NT-E4: no NetService is made, and the Product is not built.
-    if (kFirstProductChannel + options.channels.size() > 255) {
-        setup.Report("NT-E8", "the net Module's channels: " + std::to_string(options.channels.size()) +
-                                  " product channels and its own " + std::to_string(kFirstProductChannel) + " are more than 255");
+    // The product's channels (NT-E8): a name each, not empty, not twice, a resend factor finite and not negative; with
+    // the net Module's four, at most kMaxChannels (the channel is a byte on the wire). Refused like NT-E4: no NetService
+    // is made, and the Product is not built.
+    if (kFirstProductChannel + options.channels.size() > kMaxChannels) {
+        setup.Report("NT-E8", "the net Module's channels: " + std::to_string(options.channels.size()) + " product channels and its own " +
+                                  std::to_string(kFirstProductChannel) + " are more than " + std::to_string(kMaxChannels));
         return;
     }
     for (std::size_t i = 0; i < options.channels.size(); ++i) {
@@ -202,12 +204,17 @@ void NetModule::Configure(Orchestration::ProductSetup& setup) {
                 return;
             }
         }
+        const double factor = options.channels[i].resendFactor;
+        if (!std::isfinite(factor) || factor < 0.0) {
+            setup.Report("NT-E8", "the net Module's channels: the channel '" + name + "' has a resendFactor that is not a finite, "
+                                  "non-negative number");
+            return;
+        }
     }
     // The transport's channels are the net Module's: its own four (kStructureChannel to kInputsChannel), then the
-    // product's in their order. The reliable ones of its own come first in a packet; their resend settings are the
-    // transport's defaults.
-    std::vector<ChannelSettings> channels = {{ChannelKind::OrderedReliable, 1}, {ChannelKind::Unreliable, 0},
-                                             {ChannelKind::OrderedReliable, 1}, {ChannelKind::Unreliable, 0}};
+    // product's in their order.
+    const auto sync = SyncChannelSettings();
+    std::vector<ChannelSettings> channels(sync.begin(), sync.end());
     for (const NetChannel& channel : options.channels) {
         ChannelSettings settings{channel.kind, channel.priority};
         settings.resendFactor = channel.resendFactor;
@@ -400,7 +407,8 @@ void NetModule::Check(const Kernel::FrozenRegistry&, Orchestration::WorldCheck& 
     // NT-E7: a message's channel is one of the product's, and carries the message's way.
     if (const NetRegistrations* table = context.Buffer().Find<NetRegistrations>(); table != nullptr) {
         auto check = [&](const MessageEntryBase& entry, const ChannelDirection way, const char* what) {
-            const std::optional<std::size_t> index = service->ChannelIndex(entry.channel);
+            // Resolved once, when the message was registered (NetEntry): the transport index the senders use.
+            const std::optional<std::size_t> index = entry.channelIndex;
             if (!index) {
                 context.Report("NT-E7", "World '" + context.WorldName() + "': the " + what + " '" + entry.name + "' is on the channel '" +
                                             entry.channel + "', which is not one of the Product's (NetProductOptions::channels)");

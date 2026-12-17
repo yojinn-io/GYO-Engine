@@ -41,8 +41,8 @@
 //   local  a Local World: its player walks, jumps, fires and reloads.
 
 #include "object_fps_pvp/world/Carried.hpp"
-#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 

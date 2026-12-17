@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -24,6 +26,36 @@ namespace GYO::Engine::Net {
 
 enum class NetRole : std::uint8_t { Server = 1, Client };
 
+// The transport channels of the net Module (both ends; net channels declaration 4.3, after bevy_replicon's
+// ServerChannel::{Updates, Mutations} and ClientChannel::MutationAcks, src/shared/backend/channels.rs:38-49), each one
+// way; then the product's channels (NetProductOptions::channels) from kFirstProductChannel on.
+// Server to client, Ordered Reliable: the structure updates, applied whole and in order.
+inline constexpr std::size_t kStructureChannel = 0;
+// Server to client, Unreliable: the value parts. Every value and diff of one (entity, wire) goes here, one stream
+// (NT-12 (5)).
+inline constexpr std::size_t kValuesChannel = 1;
+// Client to server, Ordered Reliable: the confirmations, the resyncs and the requests for a whole value (DiffReset),
+// read in the order the client wrote them (NT-12 (6)).
+inline constexpr std::size_t kConfirmChannel = 2;
+// Client to server, Unreliable: the inputs (D-11).
+inline constexpr std::size_t kInputsChannel = 3;
+inline constexpr std::size_t kFirstProductChannel = 4;
+
+// The priorities of the net Module's own channels: its reliable ones go into a packet before its unreliable ones. A
+// product channel compares with them (ChannelSettings::priority).
+inline constexpr std::int32_t kSyncReliablePriority = 1;
+inline constexpr std::int32_t kSyncUnreliablePriority = 0;
+
+// The settings of the net Module's own channels, by their index (the transport's default resend settings).
+[[nodiscard]] inline std::array<ChannelSettings, kFirstProductChannel> SyncChannelSettings() {
+    std::array<ChannelSettings, kFirstProductChannel> settings{};
+    settings[kStructureChannel] = {ChannelKind::OrderedReliable, kSyncReliablePriority};
+    settings[kValuesChannel] = {ChannelKind::Unreliable, kSyncUnreliablePriority};
+    settings[kConfirmChannel] = {ChannelKind::OrderedReliable, kSyncReliablePriority};
+    settings[kInputsChannel] = {ChannelKind::Unreliable, kSyncUnreliablePriority};
+    return settings;
+}
+
 // Which way a product channel carries messages: a server message needs ServerToClient or Both, a client message
 // ClientToServer or Both (NT-E7). The two directions of a channel are separate streams.
 enum class ChannelDirection : std::uint8_t { ServerToClient = 1, ClientToServer, Both };
@@ -39,8 +71,8 @@ struct NetChannel final {
     // Pieces of a higher priority go into a packet first (ChannelSettings::priority).
     std::int32_t priority = 0;
     // The reliable kinds' resend delay: max(resendFactor x RTT, resendMinDelay) (ChannelSettings).
-    double resendFactor = 1.5;
-    NetTime resendMinDelay{0};
+    double resendFactor = ChannelSettings{}.resendFactor;
+    NetTime resendMinDelay = ChannelSettings{}.resendMinDelay;
 };
 
 // ProductDescription::options.

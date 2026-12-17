@@ -142,7 +142,7 @@ bool StrictlyIncreasing(const std::vector<std::uint32_t>& order) {
 
 TEST_CASE("channelkind: UnorderedReliable hands out every message exactly once, not waiting for a missing one") {
     const Run run = RunKind(N::ChannelKind::UnorderedReliable, 0xC1A0001u);
-    REQUIRE(run.drained);
+    REQUIRE_MESSAGE(run.drained, "[nch-c1-drained] every message is acknowledged and taken within the rounds");
     CHECK(run.injectedLosses > 0);
     const std::set<std::uint32_t> seen(run.order.begin(), run.order.end());
     CHECK_MESSAGE(run.order.size() == kMessages, "every message handed out once (no duplicate)");
@@ -154,12 +154,13 @@ TEST_CASE("channelkind: UnorderedReliable hands out every message exactly once, 
     CHECK(run.wrongContent == 0);
     CHECK(run.senderPending == 0);
     CHECK(Dropped(run.receiver.channels[0], N::DropReason::DuplicateMessage) > 0);
+    CHECK_MESSAGE(Dropped(run.receiver.channels[0], N::DropReason::DecodeFailed) == 0, "[nch-c1-dedup] a piece received again is a duplicate");
     CheckConservation(run, 0);
 }
 
 TEST_CASE("channelkind: SequencedUnreliable never hands out an older message") {
     const Run run = RunKind(N::ChannelKind::SequencedUnreliable, 0xC1A0002u);
-    REQUIRE(run.drained);
+    REQUIRE_MESSAGE(run.drained, "[nch-c1-drained] every message is acknowledged and taken within the rounds");
     CHECK_MESSAGE(StrictlyIncreasing(run.order), "the ids handed out only increase");
     CHECK(!run.order.empty());
     CHECK(run.wrongContent == 0);
@@ -169,7 +170,7 @@ TEST_CASE("channelkind: SequencedUnreliable never hands out an older message") {
 
 TEST_CASE("channelkind: SequencedReliable never hands out an older message, and always the newest") {
     const Run run = RunKind(N::ChannelKind::SequencedReliable, 0xC1A0003u);
-    REQUIRE(run.drained);
+    REQUIRE_MESSAGE(run.drained, "[nch-c1-drained] every message is acknowledged and taken within the rounds");
     CHECK_MESSAGE(StrictlyIncreasing(run.order), "the ids handed out only increase");
     REQUIRE(!run.order.empty());
     CHECK_MESSAGE(run.order.back() == kMessages - 1, "the newest message sent is handed out");
@@ -180,7 +181,7 @@ TEST_CASE("channelkind: SequencedReliable never hands out an older message, and 
 
 TEST_CASE("channelkind: OrderedReliable still hands out every message in order") {
     const Run run = RunKind(N::ChannelKind::OrderedReliable, 0xC1A0004u);
-    REQUIRE(run.drained);
+    REQUIRE_MESSAGE(run.drained, "[nch-c1-drained] every message is acknowledged and taken within the rounds");
     bool inOrder = run.order.size() == kMessages;
     for (std::size_t i = 0; inOrder && i < run.order.size(); ++i) inOrder = run.order[i] == i;
     CHECK(inOrder);
@@ -221,4 +222,31 @@ TEST_CASE("channelkind: each channel resends after its own delay") {
     CHECK_MESSAGE((piecesOn(a.Collect(Ms(1299), {})) == std::vector<std::uint32_t>{0, 0, 0}), "channel 2 waits 3 x RTT");
     CHECK_MESSAGE((piecesOn(a.Collect(Ms(1300), {})) == std::vector<std::uint32_t>{0, 1, 1}), "channel 2 resends after its resendFactor x RTT");
     CHECK_MESSAGE((piecesOn(a.Collect(Ms(1400), {})) == std::vector<std::uint32_t>{1, 0, 0}), "channel 0 resends after its 400 ms floor");
+}
+
+TEST_CASE("channelkind: SequencedUnreliable hands out a newer message while older ones fill the reassembly") {
+    // Datagrams carried by hand. Two fragmented messages each arrive with one piece only, filling the reassembly
+    // (maxPendingFragmented 2); a newer whole message is handed out, and they are dropped behind it.
+    N::ConnectionSettings settings;
+    settings.connectionId = 7;
+    settings.channels = {{N::ChannelKind::SequencedUnreliable, 0}};
+    settings.maxPendingFragmented = 2;
+    N::Connection a(settings);
+    N::Connection b(settings);
+    auto now = Ms(0);
+    for (std::uint32_t i = 0; i < 2; ++i) {
+        REQUIRE(a.Send(0, NumberedMessage(i, 3000)).has_value());
+        const auto datagrams = a.Collect(now, {});
+        REQUIRE(datagrams.size() > 1);
+        REQUIRE(b.Receive(datagrams.front(), now).has_value());
+        now += Ms(16);
+    }
+    REQUIRE(!b.Pop(0).has_value());
+    REQUIRE(a.Send(0, NumberedMessage(2, 16)).has_value());
+    for (const auto& datagram : a.Collect(now, {})) REQUIRE(b.Receive(datagram, now).has_value());
+    const auto handed = b.Pop(0);
+    REQUIRE_MESSAGE(handed.has_value(), "[nch-c1-seq-newest-wins] the newer whole message is handed out");
+    CHECK(*handed == NumberedMessage(2, 16));
+    CHECK_MESSAGE(Dropped(b.Stats().channels[0], N::DropReason::BufferFull) == 1, "[nch-c1-seq-newest-wins] the oldest gives way");
+    CHECK_MESSAGE(Dropped(b.Stats().channels[0], N::DropReason::Superseded) == 1, "[nch-c1-seq-newest-wins] the other is superseded");
 }

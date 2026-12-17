@@ -61,6 +61,13 @@ enum class ChannelKind : std::uint8_t {
 [[nodiscard]] constexpr bool IsSequenced(const ChannelKind kind) noexcept {
     return kind == ChannelKind::SequencedUnreliable || kind == ChannelKind::SequencedReliable;
 }
+// Whether the receiver keeps a window of reliableWindow messages (the reliable kinds that hand out every message).
+[[nodiscard]] constexpr bool HasReceiveWindow(const ChannelKind kind) noexcept {
+    return kind == ChannelKind::OrderedReliable || kind == ChannelKind::UnorderedReliable;
+}
+
+// The channel index is a u8 on the wire.
+inline constexpr std::size_t kMaxChannels = 255;
 
 struct ChannelSettings final {
     ChannelKind kind = ChannelKind::Unreliable;
@@ -77,7 +84,7 @@ struct ChannelSettings final {
 struct ConnectionSettings final {
     // Written into every header; a received datagram with another id is dropped (ConnectionMismatch).
     std::uint32_t connectionId = 0;
-    // Both ends of a connection list the same channels in the same order (at most 255).
+    // Both ends of a connection list the same channels in the same order (at most kMaxChannels).
     std::vector<ChannelSettings> channels;
     std::size_t mtu = kDefaultMtu;
     // An unreliable fragmented message still incomplete after this long is dropped (lightyear
@@ -172,8 +179,9 @@ struct DatagramSummary final {
 
 class Connection final {
 public:
-    // A Programmer Error when the settings cannot work: more than 255 channels, an mtu too small for a header
-    // and one piece, a zero window, or a maxMessageBytes that needs more than 65 535 fragments.
+    // A Programmer Error when the settings cannot work: more than kMaxChannels channels, a resendFactor not finite or
+    // negative, an mtu too small for a header and one piece, a zero window, or a maxMessageBytes that needs more than
+    // 65 535 fragments.
     explicit Connection(ConnectionSettings settings);
 
     // Queues a message. MessageRejected when the channel's send queue is full or the message is larger than
@@ -282,12 +290,12 @@ private:
     [[nodiscard]] bool WasReceived(std::uint16_t id) const noexcept;
     void MarkReceived(std::uint16_t id) noexcept;
     void Acknowledge(std::uint16_t id, NetTime now);
-    void DeliverReliable(Channel& channel, std::size_t index);
+    void DeliverOrdered(Channel& channel, std::size_t index);
     void DeliverUnordered(Channel& channel, std::size_t index);
     // The kind's delivery after a receive or a Pop (OrderedReliable, UnorderedReliable, SequencedReliable hold complete
     // messages back while the inbox is full).
     void Deliver(std::size_t index);
-    void DeliverSequenced(Channel& channel, std::size_t index);
+    void DeliverSequencedReliable(Channel& channel, std::size_t index);
     void ReceiveSequenced(Channel& channel, std::size_t index, std::uint16_t id, std::uint16_t fragmentCount, std::uint16_t pieceIndex,
                           std::span<const std::byte> bytes, NetTime now);
     void ExpireFragments(NetTime now);

@@ -5,7 +5,6 @@
 #include <utility>
 
 #include "engine/base/Fnv1a.hpp"
-#include "engine/net/NetModule.hpp"
 
 #include "engine/net/UdpLink.hpp"
 #include "engine/time/MonotonicClock.hpp"

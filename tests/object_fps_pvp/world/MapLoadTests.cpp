@@ -5,13 +5,13 @@
 #include <doctest/doctest.h>
 
 #include "WorldTestSupport.hpp"
-#include "object_fps_pvp/world/NetChannels.hpp"
 
 #include "engine/asset/AssetStore.hpp"
 #include "engine/net/NetService.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/world_asset/WorkerPoolExecutor.hpp"
 #include "engine/threads/WorkerPool.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 
 #include <algorithm>
 #include <deque>

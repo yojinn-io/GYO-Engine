@@ -1355,9 +1355,9 @@ public:
     // of its tick; the client writes it into its Message<M> once that structure is applied. Not counted for the
     // confirmation point (D-7). M is registered as a Message by the author at both ends.
     // It goes on the product channel named channel (NetProductOptions::channels; NT-E7 when there is none, or it does
-    // not carry messages from the server). Messages on one channel keep its order among themselves; messages on
-    // different channels do not wait for each other, and none waits for the structure on another channel than to be
-    // handed out after it.
+    // not carry messages from the server). Messages on one channel keep their order among themselves, but for an
+    // independent one (Independent below); messages on different channels do not wait for each other, and none waits
+    // for the structure on another channel than to be handed out after it.
     template <class M>
     void ServerMessage(std::string name, std::string channel, Codec<M> codec,
                        std::function<std::optional<Kernel::EntityId>(const M&)> recipient = {}) {
@@ -1385,6 +1385,8 @@ public:
 
     // The server message M (registered by ServerMessage) does not wait for any structure: the client hands it out as
     // it arrives, also before the entities it names (bevy_replicon's independent events). Part of the protocol hash.
+    // On a channel it shares with messages that wait, it overtakes the older ones still waiting (bevy_replicon gives
+    // each event a channel of its own): give it a channel of its own when that order matters.
     template <class M>
     void Independent() {
         for (auto& entry : table_->registry.messages) {

@@ -424,7 +424,7 @@ TEST_CASE("channel: C2 a lost piece of a server message does not hold the struct
     const Timeline control = RunHeadOfLine(false);
     const Timeline lossy = RunHeadOfLine(true);
     REQUIRE(control.entityFrame >= 0);
-    REQUIRE(control.blobFrame >= 0);
+    REQUIRE_MESSAGE(control.blobFrame >= 0, "[nch-control] without loss the message is handed out");
     REQUIRE_MESSAGE(lossy.lost == 1, "the test Link lost one datagram of the messages' channel");
     CHECK_MESSAGE(lossy.entityFrame == control.entityFrame, "[nch-c2-structure] the tick-21 entity arrives as without the loss");
     CHECK_MESSAGE(lossy.blobFrame > control.blobFrame, "[nch-c2-blob-waits] the Blob waits for its lost piece");
@@ -460,7 +460,7 @@ TEST_CASE("channel: C2b a lost piece on one product channel does not hold anothe
     };
     const Timeline control = run(false);
     const Timeline lossy = run(true);
-    REQUIRE(control.noteFrame >= 0);
+    REQUIRE_MESSAGE(control.noteFrame >= 0, "[nch-control] without loss the message is handed out");
     REQUIRE_MESSAGE(lossy.lost == 1, "the test Link lost one datagram of channel a");
     CHECK_MESSAGE(lossy.noteFrame == control.noteFrame, "[nch-c2b-other-channel] the Note on b arrives as without the loss");
     CHECK_MESSAGE(lossy.blobFrame > control.blobFrame, "[nch-c2b-lost-waits] the Blob on a waits for its lost piece");
@@ -589,6 +589,35 @@ TEST_CASE("channel: C5 a message on another channel than its own is dropped as M
     duo.Frames(5);
     CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::Malformed) - serverBefore == 1, "[nch-c5-server] counted Malformed at the server");
     CHECK_MESSAGE(duo.Pings() == pingsBefore, "[nch-c5-server] it does not reach the World");
+}
+
+TEST_CASE("channel: C5b what comes on a channel the other end does not send on is read and counted Malformed") {
+    Layout layout;
+    layout.channels = {N::NetChannel{"down", N::ChannelKind::OrderedReliable, N::ChannelDirection::ServerToClient},
+                       N::NetChannel{"up", N::ChannelKind::OrderedReliable, N::ChannelDirection::ClientToServer}};
+    layout.blob = "down";
+    layout.note = "down";
+    layout.ping = "up";
+    Duo duo(Script{}, layout);
+    duo.Build();
+    duo.Frames(30);
+    REQUIRE(PeersOf(duo.ServerWorld()).size() == 1);
+    const std::size_t down = *duo.ServerService().ChannelIndex("down");
+    const std::size_t up = *duo.ServerService().ChannelIndex("up");
+    N::Connection* atServer = duo.ServerService().Server()->Find(duo.ServerService().Server()->ConnectionIds().front());
+    N::Connection* atClient = duo.ClientService().Client()->Transport();
+    REQUIRE(atServer != nullptr);
+    REQUIRE(atClient != nullptr);
+    const std::vector<std::byte> junk(8, std::byte{0x2A});
+    // The server on the client's ways: its two channels and "up".
+    const std::uint64_t clientBefore = DropOf(duo.Replica().drops, N::ReplicaDrop::Malformed);
+    for (const std::size_t index : {N::kConfirmChannel, N::kInputsChannel, up}) REQUIRE(atServer->Send(index, junk).has_value());
+    // The client on the server's ways: its two channels and "down".
+    const std::uint64_t serverBefore = DropOf(duo.Ledger().drops, N::ReplicaDrop::Malformed);
+    for (const std::size_t index : {N::kStructureChannel, N::kValuesChannel, down}) REQUIRE(atClient->Send(index, junk).has_value());
+    duo.Frames(5);
+    CHECK_MESSAGE(DropOf(duo.Replica().drops, N::ReplicaDrop::Malformed) - clientBefore == 3, "[nch-c5b-client] each read and counted at the client");
+    CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::Malformed) - serverBefore == 3, "[nch-c5b-server] each read and counted at the server");
 }
 
 TEST_CASE("channel: C6 a server message on any kind of channel waits for the structure it needs") {
@@ -735,6 +764,27 @@ TEST_CASE("channel: C10b a kept client message is handed out before one read aft
     CHECK_MESSAGE((numbers[before] == 10 && numbers[before + 1] == 11), "[nch-c10b-order] A, written first, is handed out first");
 }
 
+TEST_CASE("channel: C10c the client messages kept for a newer epoch are as many as the channel's inbox holds") {
+    Script script;
+    Duo duo(script);
+    duo.server.net.session.transport.inboxCapacity = 4;
+    duo.Build();
+    duo.Frames(40);
+    REQUIRE(!PeersOf(duo.ServerWorld()).empty());
+    const std::uint32_t generation = duo.ServerService().Generation();
+    const std::uint32_t epoch = duo.Ledger().epoch;
+    const std::size_t channel = *duo.ClientService().ChannelIndex(kTestChannel);
+    N::Connection* up = duo.ClientService().Client()->Transport();
+    REQUIRE(up != nullptr);
+    const std::uint64_t staleBefore = DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch);
+    for (std::uint32_t i = 0; i < 6; ++i) REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 3, 0, Encoded(Ping{20 + i}))).has_value());
+    duo.Frames(10);
+    std::size_t waiting = 0;
+    for (const auto& [peer, kept] : duo.ServerWorld().Resource<N::NetInbox>()->early) waiting += kept.size();
+    CHECK_MESSAGE(waiting == 4, "[nch-c10c-bounded] four are kept");
+    CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch) - staleBefore == 2, "[nch-c10c-bounded] the others are counted StaleEpoch");
+}
+
 TEST_CASE("channel: C11 the server messages a client holds for an older server World are counted when they go") {
     Script script;
     script.spawnAt = {20};
@@ -773,7 +823,7 @@ TEST_CASE("channel: C12 an independent server message does not wait for the stru
     const Timeline control = RunStructureLost(N::ChannelKind::OrderedReliable, false, true);
     const Timeline lossy = RunStructureLost(N::ChannelKind::OrderedReliable, true, true);
     REQUIRE(lossy.lost == 1);
-    REQUIRE(control.blobFrame >= 0);
+    REQUIRE_MESSAGE(control.blobFrame >= 0, "[nch-control] without loss the message is handed out");
     CHECK_MESSAGE(lossy.entityFrame > control.entityFrame, "the structure was held back by the loss");
     CHECK_MESSAGE(lossy.blobFrame == control.blobFrame, "[nch-c12-at-once] the independent Blob is handed out as without the loss");
     CHECK_MESSAGE(lossy.log.blobsBeforeEntity == 1, "[nch-c12-before-entity] before its entity");

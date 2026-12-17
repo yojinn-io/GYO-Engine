@@ -300,6 +300,7 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
             ledger.pending.clear();
             ledger.resources.clear();
             ledger.lastStructureTick.reset();
+            ledger.structureOwed = false; // everything is sent again
             // What waited is sent with the structure again: no accumulated priority carries over (M1 of PR-2's review).
             ledger.waiting.clear();
             ledger.waitedTicks.clear();
@@ -2325,8 +2326,10 @@ SystemResult ApplyReplication(ReplicaWorld world) {
         std::vector<std::byte> body;
         NetWriter writer(body);
         Head(writer, Kind::Resync, state.generation.value_or(0), state.epoch);
-        (void)connection->Send(kConfirmChannel, body);
-        (void)world.Modify<NetWorldLink>([](NetWorldLink& link) { link.resyncPending = false; });
+        // Refused (the queue is full): asked again next frame. Lost, the server would never reach this World's epoch.
+        if (connection->Send(kConfirmChannel, body)) {
+            (void)world.Modify<NetWorldLink>([](NetWorldLink& link) { link.resyncPending = false; });
+        }
     }
 
     SystemResult result;
@@ -2344,9 +2347,17 @@ SystemResult ApplyReplication(ReplicaWorld world) {
     // The product's channels from the server: server messages, each kept until the structure it needs is applied
     // (NT-12 (4)). One on another channel than its registration's is not the server's (Malformed).
     const std::vector<NetChannel>& channels = service->Options().channels;
+    // What came on a channel the server does not send on (the net Module's client-to-server ones, a product channel of
+    // that way): not the server's; read so it does not fill the channel, and counted.
+    for (const std::size_t index : {kConfirmChannel, kInputsChannel}) {
+        while (connection->Pop(index)) Drop(state, ReplicaDrop::Malformed);
+    }
     for (std::size_t c = 0; c < channels.size() && result; ++c) {
-        if (channels[c].direction == ChannelDirection::ClientToServer) continue;
         const std::size_t index = kFirstProductChannel + c;
+        if (channels[c].direction == ChannelDirection::ClientToServer) {
+            while (connection->Pop(index)) Drop(state, ReplicaDrop::Malformed);
+            continue;
+        }
         while (auto message = connection->Pop(index)) {
             NetReader reader(*message);
             std::uint8_t kind = 0;
@@ -2630,11 +2641,18 @@ SystemResult ReceiveClientMessages(ReplicaWorld world) {
         std::uint64_t received = 0;
         std::vector<std::pair<std::uint16_t, IncomingClientMessage>> taken;
         std::vector<NetInbox::Early> stillEarly;
-        // One message of this Peer under its epoch: taken, kept for a later epoch, or dropped as older.
+        // One message of this Peer under its epoch: taken, kept for a later epoch, or dropped as older. At most as many
+        // are kept as the channel's inbox holds (the connection's inboxCapacity); beyond, a newer one is dropped as
+        // StaleEpoch, as before it was kept.
+        const std::size_t keep = connection != nullptr ? connection->Settings().inboxCapacity : std::numeric_limits<std::size_t>::max();
         auto take = [&](NetInbox::Early message) {
             if (message.epoch < epoch) {
                 ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];
             } else if (message.epoch > epoch) {
+                if (stillEarly.size() >= keep) {
+                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];
+                    return;
+                }
                 stillEarly.push_back(std::move(message));
             } else {
                 taken.emplace_back(message.wire, IncomingClientMessage{peer, userId, std::move(message.bytes)});
@@ -2645,9 +2663,19 @@ SystemResult ReceiveClientMessages(ReplicaWorld world) {
         if (auto kept = early.find(peer); kept != early.end()) {
             for (NetInbox::Early& message : kept->second) take(std::move(message));
         }
+        // What came on a channel the client does not send on (the net Module's server-to-client ones, a product channel
+        // of that way): not the client's; read so it does not fill the channel, and counted.
+        if (connection != nullptr) {
+            for (const std::size_t index : {kStructureChannel, kValuesChannel}) {
+                while (connection->Pop(index)) ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];
+            }
+        }
         for (std::size_t c = 0; c < channels.size() && connection != nullptr; ++c) {
-            if (channels[c].direction == ChannelDirection::ServerToClient) continue;
             const std::size_t index = kFirstProductChannel + c;
+            if (channels[c].direction == ChannelDirection::ServerToClient) {
+                while (connection->Pop(index)) ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];
+                continue;
+            }
             while (auto message = connection->Pop(index)) {
                 NetReader reader(*message);
                 std::uint8_t kind = 0;

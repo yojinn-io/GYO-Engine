@@ -64,7 +64,7 @@ C2（伺服器訊息的片丟了擋住結構）、C9（結構被拒時訊息帶�
 
 - `net.zh-Hant.md`：第 2、3、4、5、7、8 節改寫；NT-1、NT-3、NT-8 補；NT-12 新增；RC-NT22～26（宣告的 RC-NT20～24 和 E-b 撞號，改號，偏離 X-6）。
 - 宣告：第 7 節末句改成新的突變原則；第 13 節記實作後的偏離。
-- 突變（`net_mutations.json`）：find 對不上的 6 條照原意改寫、`expect` 不變（`nt-resend-no-rtt`、`nc-wrong-channel`、`nc-hash-without-client`、`nc-envelope-malformed-not-counted`、`nc-stale-generation-taken`、`nc-stale-epoch-taken`）；新增 `nch-*` 24 條（宣告第 7 節的 18 條，加 `nch-unordered-waits`、`nch-sequenced-older-delivered`、`nch-structure-not-owed`、`nch-early-peer-gone-uncounted`、`nch-wrong-channel-accepted-server`、`nch-early-after-new`）。
+- 突變（`net_mutations.json`）：find 對不上的 6 條照原意改寫、`expect` 不變（`nt-resend-no-rtt`、`nc-wrong-channel`、`nc-hash-without-client`、`nc-envelope-malformed-not-counted`、`nc-stale-generation-taken`、`nc-stale-epoch-taken`）；新增 `nch-*` 24 條：宣告第 7 節 24 條中的 19 條，加 `nch-sequenced-older-delivered`（併宣告的兩條 seq-keeps-old）、`nch-structure-not-owed`、`nch-early-peer-gone-uncounted`、`nch-wrong-channel-accepted-server`、`nch-early-after-new`。宣告的 `nch-unordered-no-dedup`、`nch-seq-reliable-not-resent` 這時漏做，設計審查指出後在 S5 補上；`nch-diffreset-own-channel` 隨 C8 移出。
 
 ## 驗證
 
@@ -72,4 +72,22 @@ C2（伺服器訊息的片丟了擋住結構）、C9（結構被拒時訊息帶�
   - `gyo_net_tests` 全部：240/240 案例、176914 個斷言通過（`net-all.txt`）。
   - 遊戲 ctest `object_fps_pvp`：cpu 的 17 個通過（`game-ctest.txt`）；gpu 的 `object_fps_pvp.main`、`main_connect` 在 Client 執行檔建好後另跑，2/2 通過（`game-main-gpu.txt`）。
   - C10b 的突變 `nch-early-after-new`：C10b 失敗，killed（`nch-early-after-new-killed.txt`）。
-- 審查、L1：S5 補。
+- 審查與 L1 見 S5。
+
+## S5 審查與修正
+
+- 設計審查（Opus／high）：blocker 0、should 6、nit 4。純淨 Code Review（Fable／high）：H1、M1～M6、L1～L10。處置全表在核准頁第 4 節。
+- 程式的修正：
+  - `NetInbox::early` 每個 Peer 最多 `inboxCapacity` 則，超過計 `StaleEpoch`（H1；C10c）。
+  - Client 的 resync 被自己的連線拒送時保留 `resyncPending`，下一幀再送（H1）。
+  - 對方送到自己只送不收的通道（net 的兩條、反方向的產品通道），照樣讀出並計 `Malformed`（L3；C5b）。
+  - `SequencedUnreliable` 組裝位置滿時讓出最舊的那則（M2；C1 的 `[nch-c1-seq-newest-wins]`，修正前在 `REQUIRE` 失敗）。
+  - net 自己四條通道的常數、優先度與 `SyncChannelSettings()` 搬到 `NetService.hpp`，`NetService.cpp` 不再引用 `NetModule.hpp`；`Check` 用登記時解析好的 `channelIndex`（M4、M6）。
+  - `resendFactor` 不是有限非負數時 NT-E8；`Connection` 斷言之，延遲在 double 裡算並夾住（L2）。
+  - resync 清掉 `structureOwed`（N4）；`Deliver` 的 switch 列出全部種類；`DeliverReliable`→`DeliverOrdered`、`DeliverSequenced`→`DeliverSequencedReliable`；`HasReceiveWindow`、`kMaxChannels`。
+  - `Independent` 與 `ServerMessage` 的註解寫明同通道會越過（S6）；include 順序（N3）。
+- 突變目錄：設計審查 S1～S4 的 expect／cases 修正；補宣告漏的 2 條與修正後的 4 條（`nch-seq-full-rejects-newest`、`nch-wrong-way-unread-server`、`nch-wrong-way-unread-client`、`nch-early-unbounded`）；find 對不上的 4 條照原意改寫。共 252 條，`nch-*` 30 條。
+- 驗證：
+  - `gyo_net_tests` 全部 243/243、177129 個斷言（`net-all-r1.txt`）。
+  - 這輪新增、改過的 16 條突變 16/16 killed（`mutants-r1.txt`）。
+  - ctest（`cpu|shader`，名稱含 `object_fps_pvp` 或 `net`）37/37 通過（`game-ctest-r1.txt`）；gpu 的 `object_fps_pvp.main`、`main_connect` 2/2 通過（`game-main-gpu-r1.txt`）。

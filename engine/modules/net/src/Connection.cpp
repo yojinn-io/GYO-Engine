@@ -1,6 +1,8 @@
 #include "engine/net/Connection.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -117,7 +119,7 @@ const char* ToString(const DropReason reason) noexcept {
 }
 
 Connection::Connection(ConnectionSettings settings) : settings_(std::move(settings)) {
-    GYO_ASSERT(settings_.channels.size() <= 255);
+    GYO_ASSERT(settings_.channels.size() <= kMaxChannels);
     GYO_ASSERT(settings_.mtu > kPacketHeaderSize + kFragmentEntryOverhead);
     // A power of two (small thing 4): the ring is indexed id % size, and 65 536 % size == 0 keeps two ids a window
     // apart in different slots across the u16 wrap.
@@ -132,9 +134,9 @@ Connection::Connection(ConnectionSettings settings) : settings_(std::move(settin
     for (std::size_t i = 0; i < channels_.size(); ++i) {
         channels_[i].settings = settings_.channels[i];
         const ChannelKind kind = channels_[i].settings.kind;
-        if (kind == ChannelKind::OrderedReliable || kind == ChannelKind::UnorderedReliable) {
-            channels_[i].window.resize(settings_.reliableWindow);
-        }
+        // A finite, non-negative factor: the delay is computed in double and converted to NetTime.
+        GYO_ASSERT(std::isfinite(channels_[i].settings.resendFactor) && channels_[i].settings.resendFactor >= 0.0);
+        if (HasReceiveWindow(kind)) channels_[i].window.resize(settings_.reliableWindow);
         priorityOrder_.push_back(i);
     }
     std::stable_sort(priorityOrder_.begin(), priorityOrder_.end(), [this](std::size_t a, std::size_t b) {
@@ -235,7 +237,7 @@ void Connection::Acknowledge(const std::uint16_t id, const NetTime now) {
     }
 }
 
-void Connection::DeliverReliable(Channel& channel, const std::size_t index) {
+void Connection::DeliverOrdered(Channel& channel, const std::size_t index) {
     while (channel.inbox.size() < settings_.inboxCapacity) {
         auto& slot = channel.window[channel.nextReceiveId % channel.window.size()];
         if (!slot.used || slot.id != channel.nextReceiveId || slot.received != slot.pieces.size()) return;
@@ -269,7 +271,7 @@ void Connection::DeliverUnordered(Channel& channel, const std::size_t index) {
     }
 }
 
-void Connection::DeliverSequenced(Channel& channel, const std::size_t index) {
+void Connection::DeliverSequencedReliable(Channel& channel, const std::size_t index) {
     // SequencedReliable: the one message being received, once complete and the inbox has room.
     if (channel.reassembly.empty() || channel.inbox.size() >= settings_.inboxCapacity) return;
     auto it = channel.reassembly.begin();
@@ -314,8 +316,18 @@ void Connection::ReceiveSequenced(Channel& channel, const std::size_t index, con
     }
     if (found == channel.reassembly.end()) {
         if (!reliable && channel.reassembly.size() >= settings_.maxPendingFragmented) {
-            DropPieces(index, DropReason::BufferFull, 1);
-            return;
+            // Full: the oldest message gives way (the newer one is the one the kind promises), unless this one is
+            // the oldest.
+            auto oldest = channel.reassembly.begin();
+            for (auto it = channel.reassembly.begin(); it != channel.reassembly.end(); ++it) {
+                if (SequenceNewer(oldest->first, it->first)) oldest = it;
+            }
+            if (SequenceNewer(oldest->first, id)) {
+                DropPieces(index, DropReason::BufferFull, 1);
+                return;
+            }
+            DropPieces(index, DropReason::BufferFull, oldest->second.received);
+            channel.reassembly.erase(oldest);
         }
         InMessage fresh;
         fresh.used = true;
@@ -418,7 +430,7 @@ NetResult<void> Connection::Receive(const std::span<const std::byte> datagram, c
     }
     for (const Entry& entry : entries) {
         const auto& channel = channels_[entry.channel];
-        if (channel.window.empty()) continue; // only OrderedReliable and UnorderedReliable have a receive window
+        if (!HasReceiveWindow(channel.settings.kind)) continue;
         if (SequenceNewer(channel.nextReceiveId, entry.id)) continue; // already handed out: a duplicate below
         if (static_cast<std::uint16_t>(entry.id - channel.nextReceiveId) >= channel.window.size()) {
             refuse(DropReason::ReliableWindowFull);
@@ -450,7 +462,7 @@ NetResult<void> Connection::Receive(const std::span<const std::byte> datagram, c
                              entry.bytes, now);
             continue;
         }
-        if (!channel.window.empty()) {
+        if (HasReceiveWindow(channel.settings.kind)) {
             if (SequenceNewer(channel.nextReceiveId, entry.id)) {
                 DropPieces(entry.channel, DropReason::DuplicateMessage, 1);
                 continue;
@@ -588,9 +600,9 @@ std::vector<std::vector<std::byte>> Connection::Collect(const NetTime now, const
         const bool reliable = IsReliable(channel.settings.kind);
         // lightyear ReliableSettings: rtt_resend_factor x RTT, rtt_resend_min_delay as the lower bound (in double: the
         // same value on every platform).
-        const NetTime resendDelay = std::max(
-            NetTime{static_cast<NetTime::rep>(static_cast<double>(smoothedRtt_.count()) * channel.settings.resendFactor)},
-            channel.settings.resendMinDelay);
+        const double scaled = std::min(static_cast<double>(smoothedRtt_.count()) * channel.settings.resendFactor,
+                                       static_cast<double>(std::numeric_limits<NetTime::rep>::max() / 2));
+        const NetTime resendDelay = std::max(NetTime{static_cast<NetTime::rep>(scaled)}, channel.settings.resendMinDelay);
         for (std::size_t m = 0; m < channel.outgoing.size(); ++m) {
             if (reliable && m >= settings_.reliableWindow) break;
             auto& message = channel.outgoing[m];
@@ -657,10 +669,12 @@ std::optional<std::vector<std::byte>> Connection::Pop(const std::size_t channelI
 void Connection::Deliver(const std::size_t index) {
     auto& channel = channels_[index];
     switch (channel.settings.kind) {
-    case ChannelKind::OrderedReliable: DeliverReliable(channel, index); return;
+    case ChannelKind::OrderedReliable: DeliverOrdered(channel, index); return;
     case ChannelKind::UnorderedReliable: DeliverUnordered(channel, index); return;
-    case ChannelKind::SequencedReliable: DeliverSequenced(channel, index); return;
-    default: return;
+    case ChannelKind::SequencedReliable: DeliverSequencedReliable(channel, index); return;
+    // Handed out as they come: nothing waits for the inbox.
+    case ChannelKind::Unreliable:
+    case ChannelKind::SequencedUnreliable: return;
     }
 }
 

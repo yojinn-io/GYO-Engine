@@ -8,9 +8,9 @@
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
-#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
