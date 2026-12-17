@@ -1,8 +1,8 @@
 # 合併前核准頁：離場過場偶發（`v8-arch-gyo2-depart-shot-flaky`）
 
-更新：2026-12-17（再合 gyo2 後翻找兩案的 L1 回歸；合併 gyo2 後的 L1 回歸、Linux 完整重跑；2026-12-16 L1 回歸與方向 1；2026-12-14 新頁）。
+更新：2026-12-17（驗證完成；再合 gyo2 後翻找兩案的 L1 回歸；合併 gyo2 後的 L1 回歸、Linux 完整重跑；2026-12-16 L1 回歸與方向 1；2026-12-14 新頁）。
 
-**狀態：驗證未完（再合 gyo2 後的翻找兩案已修，L1 待確認；Linux 完整重跑 194/194 killed）；完成後交使用者核准。合併要使用者另外說「合併」。**
+**狀態：驗證完成（L1 三平台綠；Linux 完整重跑 194/194 killed；翻找兩案的突變 2/2 killed），交使用者核准。合併要使用者另外說「合併」。**
 
 - PR：[yojinn-io/GYO-Engine#517](https://github.com/yojinn-io/GYO-Engine/pull/517)
 - 宣告：[depart-shot-flaky-declaration.zh-Hant.md](depart-shot-flaky-declaration.zh-Hant.md)（2026-12-13 核准 A＋B；第 6 節是實作紀錄）。
@@ -23,6 +23,7 @@
 - **合併 gyo2 後的 L1 回歸（2026-12-17）**：合併前核對時把 origin/gyo2 合進本分支（`8c575fbab`），L1 run 49923994508 在 macOS、Windows 失敗，本機另找到 1 案。gyo2 新加的 corpse 提示、滑鼠靈敏度兩案讀到還沒定下的 yaw；既有的 smoothness 案是固定等待。判定都不改，改前提與等待。停止線 (1) 生效，主會話依方向 1 判在授權內。smoothness 的起步延遲 A／B 讓它晚約 11 幀（約 2.75 tick，領先量 4→6 的成本），由 net 的 `clock:*` 守；上限 64 幀＝實測最差 46＋約 4 tick。五點在宣告第 7 節末小節。突變 6/6 killed。**規則對照**：合併前的核對抓到；停止線 (1) 生效、卡片停下交主會話，屬正常運作。
 - **合併前核對的 L1**：`b405b5f9d`（run 49946768920）、追平 gyo2 的 `c0b6f274a`（run 49960569205）、`225785b86`（run 49970350723）三平台綠。
 - **再合 gyo2（#474）後的翻找兩案（2026-12-17）**：`47d797272` 的 L1 run 49980072984 在 macOS、Windows 失敗：#474 新加的翻找兩案等不到「[E] 調べる」。只加負載重現不出來；用 `HeldJobs` 把 asset 載入扣 60／150 幀後確定性失敗。根因是重生後 Match 的 yaw 短暫閃成 0 約 2 tick，慢機器上 `Shown()` 落在這個窗口（第 5 節的產品競態）。和 corpse 案同一類，放置前先 `TurnTo`，判定不改。五點在宣告第 7 節末小節，證據在 `build/evidence/v8-arch-gyo2-depart-shot-flaky/merged-gyo2-474/`。突變 `pvp-i4u-search-holder`、`pvp-i4u-search-corpse-left-out` 交突變佇列（HANDOFF `-1217-mutation-decoupled`）。
+- **修正後的 L1**：`26b6c1043`（run 50001676289）三平台綠，tests.xml linux 286、windows 346、macOS 340 案，0 失敗。之後 gyo2 的 sync-diff 改到 net `Replication.hpp/.cpp`（本 PR 這一層），再合一次（`c5a091a7e`，無衝突）：本機 `object_fps_pvp|net|world_time|timeline|kernel` 110/110，net、world_time 突變目錄的 find 全部唯一（0 stale）；L1 run 50015697882 三平台綠。突變佇列卡跑翻找兩案的突變（`dsf-517-search`，head `26b6c1043`）：VALID，2/2 killed（證據在主 checkout `build/evidence/dsf-517-search/`）。
 
 ## 2. 和宣告不同的一處
 

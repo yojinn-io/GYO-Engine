@@ -93,4 +93,6 @@ Owner：「任務卡」離場過場偶發（GYO2 重建主會話開出，回報�
 - 平台差異：差在載入速度（linux runner 載得快，窗口在 `Shown()` 前就過了），不是浮點或編譯器。
 - 修正：兩案放置前 `TurnTo` +Z，判定不改。五點在宣告第 7 節末小節。產品競態多了「重生後 yaw 閃 0 約 2 tick」這個症狀，記在核准頁第 5 節。
 - 突變：使用者決定突變和合併脫鉤（HANDOFF `-1217-mutation-decoupled`）。`pvp-i4u-search-holder`、`pvp-i4u-search-corpse-left-out` 跑到一半停掉，套著的突變已還原，交突變佇列卡。
+- 修正後 L1 run 50001676289（`26b6c1043`）三平台綠。突變佇列卡回報 `dsf-517-search`：VALID，2/2 killed。
+- 之後 gyo2 的 sync-diff 改到 net `Replication.hpp/.cpp`，碰到本 PR 這一層，再合一次（`c5a091a7e`，無衝突）。本機 110/110；net、world_time 突變目錄的 find 全部唯一。L1 run 50015697882 三平台綠。
 - **規則對照**：該抓到的是合併前的核對（合併後的 L1），實際也是它抓到的。「重現 → 失敗的測試 → 修」這一步我跳過了，是主會話抓到的。
