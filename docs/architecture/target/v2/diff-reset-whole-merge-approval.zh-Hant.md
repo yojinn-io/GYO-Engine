@@ -2,7 +2,7 @@
 
 更新：2026-12-17。**狀態：實作、審查與本機驗證完成，等 L1。**
 
-宣告：[diff-reset-whole-declaration.zh-Hant.md](diff-reset-whole-declaration.zh-Hant.md)（使用者 2026-12-17「A2，核准 DI-7」，HANDOFF `v8-arch-gyo2-1217-diff-reset-q1-a2`）。dev_log：[2026_12_17_gyo2_diff_reset_whole.zh-Hant.md](../../../dev_logs/2026_12_17_gyo2_diff_reset_whole.zh-Hant.md)。
+宣告：[diff-reset-whole-declaration.zh-Hant.md](diff-reset-whole-declaration.zh-Hant.md)（使用者 2026-12-17「A2，核准 DI-7」，HANDOFF `v8-arch-gyo2-1217-diff-reset-q1-a2`）。dev_log：[2026_12_17_gyo2_diff_reset_whole.zh-Hant.md](../../../dev_logs/2026_12_17_gyo2_diff_reset_whole.zh-Hant.md)。PR：yojinn-io/GYO-Engine#531（base `gyo2`）。
 
 要你定的兩件：
 
@@ -56,8 +56,8 @@
 - **合併條件**（常設授權 `-1216-merge-when-done`，第 (3) 條照 `-1217-mutation-decoupled`）：
   1. 核准頁沒有待決：第 1、2 節待使用者定。
   2. L1 三平台綠：（待填）
-  3. 突變已交給突變佇列卡：（待填）
-  4. merge-tree 乾淨：（待填）
+  3. 突變已交給突變佇列卡（2026-12-17，4 條，head `ec40c1020`）。
+  4. merge-tree 乾淨：`git merge-tree --write-tree HEAD origin/gyo2`（`ec40c1020` 對 `5f8e6a8af`）沒有衝突。
 
 ---
 
