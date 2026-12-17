@@ -1,6 +1,6 @@
 # 合併前核准：ui_editor 與字型的統一方案（`v8-arch-gyo2-tools-ui`）
 
-更新：2026-12-17。**狀態：實作完成、純淨審查修正完，等驗證（L1、PvP client 測試）與合併前核准。** 合併要使用者另外說「合併」。
+更新：2026-12-17。**狀態：實作完成、純淨審查修正完、驗證完，等合併前核准。** 合併要使用者另外說「合併」。
 
 - PR：[yojinn-io/GYO-Engine#526](https://github.com/yojinn-io/GYO-Engine/pull/526)（draft，base `gyo2`）。
 - 宣告：[tools-port-declaration.zh-Hant.md](tools-port-declaration.zh-Hant.md) 第 7.8 節（T4 子批宣告），以及第 7.8.12 節（字型的統一方案）。
@@ -98,5 +98,5 @@ T4 本體的四輪審查，留下的整理項在 dev_log〈後續〉第 1～12 �
     - 改過 find 的兩條 asset 突變 `as-store-edge-type-unchecked`、`as-store-untyped-type-checked` 都 killed。
   - `aa5e0a24a`：取進 #474、#525。衝突在 PvP 的 client 測試（include）和突變目錄，兩邊都保留。
     - 本機：ui 334/334、model 343/343、PvP 351/351。
-- **L1**：**待結果**。`4e3a3402f`、`ecc98e445` 的 run 都因為 head 過時而取消；只看最終 head 的那次。
-- **merge-tree**：最終 head 待查。
+- **L1**（`9f1120fed`，run 49981660788）：linux-x64、windows-x64、macos-arm64 全部 success。`4e3a3402f`、`ecc98e445` 的 run 都因為 head 過時而取消。
+- **merge-tree**：`9f1120fed` 對 `origin/gyo2` 乾淨。
