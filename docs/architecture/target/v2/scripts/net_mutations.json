@@ -3565,8 +3565,8 @@
     "net NT-13"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (asked != generation) {\n",
-   "replace": "        if (asked && asked != generation) {\n",
+   "find": "        if (askedGeneration != generation) {\n",
+   "replace": "        if (askedGeneration && askedGeneration != generation) {\n",
    "target": "gyo_net_tests",
    "cases": "replication: G12*",
    "expect": "wg\\-g12\\-not\\-sent"
@@ -3594,8 +3594,8 @@
     "net-channels declaration 7 (C11)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (asked != generation) {\n",
-   "replace": "        if (asked != generation && outgoing.empty()) {\n",
+   "find": "        if (askedGeneration != generation) {\n",
+   "replace": "        if (askedGeneration != generation && outgoing.empty()) {\n",
    "target": "gyo_net_tests",
    "cases": "replication: G4*,channel: C11*",
    "expect": "wg\\-g4\\-counted|nch\\-c11\\-"

@@ -885,20 +885,20 @@ SystemResult ReplicateOut(ReplicaWorld world) {
         });
         if (!hasLedger) continue;
         ReadClient(ledger, *connection, generation, *server, connectionId);
-        const std::optional<std::uint32_t> asked = server->AskedGenerationOf(connectionId);
-        if (asked != generation) {
+        const std::optional<std::uint32_t> askedGeneration = server->AskedGenerationOf(connectionId);
+        if (askedGeneration != generation) {
             // The World generation gate: nothing of this World goes to a client World that asked for another one; its
             // server messages are not kept for later. Before the client World first asks they are kept: it asks for
             // this World unless the connection knows only an earlier one.
             for (const OutgoingServerMessage& message : outgoing) {
                 if (message.recipient && *message.recipient != peerEntity) continue;
-                if (asked) {
+                if (askedGeneration) {
                     ++ledger.serverMessagesWithheld;
                 } else {
                     ledger.heldUntilAsked.push_back(message);
                 }
             }
-            if (asked) {
+            if (askedGeneration) {
                 ledger.serverMessagesWithheld += ledger.heldUntilAsked.size();
                 ledger.heldUntilAsked.clear();
             }
@@ -2584,8 +2584,8 @@ SystemResult ApplyReplication(ReplicaWorld world) {
     }
     // The client messages written before this World mirrored a server World, in order, now that it does.
     if (state.generation && !state.waitingClientMessages.empty()) {
-        for (const WaitingClientMessage& waiting : state.waitingClientMessages) {
-            SendMirroredClientMessage(*connection, *registry, state, waiting.wire, waiting.bytes);
+        for (const WaitingClientMessage& message : state.waitingClientMessages) {
+            SendMirroredClientMessage(*connection, *registry, state, message.wire, message.bytes);
         }
         state.waitingClientMessages.clear();
     }

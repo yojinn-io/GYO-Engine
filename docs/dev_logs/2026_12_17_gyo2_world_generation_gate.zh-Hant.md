@@ -145,3 +145,5 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
 - 自己處理：G14（留著的排在前面、照順序）、G15（斷線時留著的 Client 訊息計 Unsent，Engine 補上）、G13 加強；`Uplink` 收成 `UplinkOf`、確認與 `DiffReset` 直接取綁定的世代、`sendMessage` 拆迴圈、`AskedGenerationOf`／`SetAskedGeneration`、`SendMirroredClientMessage`、測試的 `paused` 用詞、連續空行；net 頁 NT-13 第 4 條、行號、「第一個新 tick」、RC-NT30 補斷線與獨立訊息；核准頁 5.1 表、5.4 處置表、`kSentBefore` 明寫「已放寬、無人接手」。
 - 突變：新增 `wg-held-after-outgoing`、`wg-unbound-inputs-newest`、`wg-waiting-unsent-uncounted`；find 隨整理改寫 `sd-reset-before-confirm`、`wg-unasked-messages-kept`、`wg-unbound-inputs`。
 - net 全部 268/268、182357 個斷言（`s6-net-all.txt`）；突變 8/8 killed（`s6-mutants.txt`）。
+- L1（手動，run 50089131624）：linux、macos 綠；windows 的測試全部通過，但編譯警告閘門因兩個新的 C4456（`asked`、`waiting` 遮蔽外層同名）失敗。外層改名 `askedGeneration`、flush 迴圈改 `message`；find 跟著改的突變 2 條和同幾行的 3 條重跑（`s6-mutants-r2.txt`）。
+  - 5/5 killed。
