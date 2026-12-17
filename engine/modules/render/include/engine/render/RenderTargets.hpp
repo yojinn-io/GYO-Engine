@@ -110,11 +110,18 @@ struct CameraPictureNeed final {
     friend bool operator==(const CameraPictureNeed&, const CameraPictureNeed&) = default;
 };
 
+// Whether a camera of these samples has its pictures and depth multisampled (Msaa above Off): SDL_GPU samples no
+// multisampled texture (render-pipeline D declaration 0.3), so the passes reading them (SSAO, TAA, motion, MotionBlur,
+// DepthOfField) are not drawn on it, each counted (MeshRenderStatus). Bevy asks for Msaa::Off (TAA), leaves SSAO out with
+// an error, binds the multisampled textures (MotionBlur, DepthOfField).
+[[nodiscard]] constexpr bool IsMultisampled(const std::uint32_t samples) noexcept { return samples > 1; }
+
 // What a 3D camera with these settings draws on (render-pipeline D declaration 2.3 point 2): a picture of its own when
-// it has Hdr, Msaa above Off (samples above 1) or a pass that reads the picture around a pixel (antiAliased: Fxaa, or
-// TemporalAntiAliasing, D declaration 3.3 point 1); nullopt: it draws on its target.
+// it has Hdr, Msaa above Off (samples above 1) or a post-processing pass that reads the picture (postProcessed: Fxaa,
+// TemporalAntiAliasing, D declaration 3.3 point 1, or DepthOfField, G declaration 1.2 point 2); nullopt: it draws on its
+// target.
 [[nodiscard]] std::optional<CameraPictureNeed> PictureNeedOf(std::uint64_t camera, const std::optional<TextureId>& output, bool hdr,
-                                                             std::uint32_t samples, bool antiAliased);
+                                                             std::uint32_t samples, bool postProcessed);
 
 // A camera's pictures and the targets that go with them (CameraPictures makes them from its CameraPictureNeed). Two
 // pictures of one format and size (Bevy's main_texture_a and main_texture_b, bevy_render/src/view/mod.rs:1453-1483):
@@ -183,6 +190,12 @@ struct CameraPictures final {
     [[nodiscard]] Picture* Of(std::uint64_t camera) noexcept;
     [[nodiscard]] std::optional<TextureId> DepthOf(const std::optional<TextureId>& output, std::uint32_t samples) const noexcept;
 };
+
+// The description of the picture of a camera of need (its colour and its second picture; its multisampled one takes
+// need.samples): following its target, Rgba16Float with Hdr, else Rgba8Unorm, read between its texels linearly. A pass
+// that takes a target like the picture for a frame takes it of this description (a Bokeh depth of field's auxiliary
+// target, DepthOfField.hpp).
+[[nodiscard]] RenderTargetDesc PictureDescOf(const CameraPictureNeed& need) noexcept;
 
 // The picture's second picture (CameraPicture::second), made on textures the first time, and marks it taken this frame.
 TextureId TakeSecondPicture(CameraPictures::Picture& picture, RenderTextures& textures);

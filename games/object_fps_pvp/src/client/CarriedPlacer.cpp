@@ -45,6 +45,11 @@ void CarriedPlacer::Index() {
     tree_ = PW::ItemTree(rules_, kRoot, rules_.slots, 0, std::move(held));
 }
 
+std::span<const std::size_t> CarriedPlacer::PathOf(const GYO::Kernel::EntityId id) const noexcept {
+    if (id == 0 || id > paths_.size()) return {};
+    return paths_[id - 1];
+}
+
 PW::CarriedItem& CarriedPlacer::At(const std::size_t id) {
     const std::vector<std::size_t>& path = paths_[id - 1];
     PW::CarriedItem* item = &carried_[path.front()];
@@ -88,6 +93,29 @@ PlacedItem CarriedPlacer::Place(const PW::PickupContent& item, const std::span<c
     Index();
     placed.left = plan.left;
     return placed;
+}
+
+std::optional<PW::PlaceProblem> CarriedPlacer::PlaceIn(const PW::PickupContent& item, const std::span<const PW::CarriedItem> contents,
+                                                       const std::span<const std::size_t> holder, const std::string_view slot) {
+    GYO::Kernel::EntityId into = kRoot;
+    if (!holder.empty()) {
+        const auto found = std::find_if(paths_.begin(), paths_.end(), [&](const std::vector<std::size_t>& path) {
+            return std::equal(path.begin(), path.end(), holder.begin(), holder.end());
+        });
+        if (found == paths_.end()) return PW::PlaceProblem::NoSuchSlot;
+        into = static_cast<GYO::Kernel::EntityId>(found - paths_.begin()) + 1;
+    }
+    const std::span<const sim::EquipmentSlot> slots = tree_.SlotsOf(into);
+    const auto named = std::find_if(slots.begin(), slots.end(), [&](const sim::EquipmentSlot& s) { return s.name == slot; });
+    const std::uint32_t number = named == slots.end() ? 0 : static_cast<std::uint32_t>(named - slots.begin()) + 1;
+    const PW::Placing placing{PW::Item{item.definition}, std::nullopt, static_cast<std::uint32_t>(1 + PW::CarriedHeight(contents))};
+    if (const std::optional<PW::PlaceProblem> problem = PW::CheckPlace(tree_, placing, into, number)) return problem;
+    const bool stacks = rules_.items[item.definition].stack.has_value();
+    std::vector<PW::CarriedItem>& list = into != kRoot ? At(static_cast<std::size_t>(into)).contents : carried_;
+    list.push_back(PW::CarriedItem{rules_.items[item.definition].id, std::string(slot), item.rounds, stacks ? item.count : 0,
+                                   std::vector<PW::CarriedItem>(contents.begin(), contents.end())});
+    Index();
+    return std::nullopt;
 }
 
 } // namespace object_fps_pvp::client

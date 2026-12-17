@@ -1,0 +1,765 @@
+{
+  "schema": "gyo.ui_source",
+  "version": 1,
+  "document": {
+    "schema": "gyo.ui",
+    "version": 2,
+    "design_canvas": {
+      "size": [
+        1280.0,
+        720.0
+      ],
+      "scale_mode": "fit"
+    },
+    "fonts": {
+      "ui": "../../common/text/fonts/BIZUDPGothic-Subset.ttf"
+    },
+    "default_font": "ui",
+    "colors": {
+      "accent": "#66D9EFFF",
+      "backdrop": "#101724FF",
+      "button": "#2B4159FF",
+      "focused": "#285F84FF",
+      "muted": "#A3B7CBFF",
+      "panel": "#1D2A3AFF",
+      "pressed": "#307EA2FF",
+      "text": "#EAF1FAFF"
+    },
+    "actions": [
+      {
+        "id": "pvp.solo",
+        "payload": "none"
+      },
+      {
+        "id": "pvp.multi",
+        "payload": "none"
+      },
+      {
+        "id": "pvp.settings",
+        "payload": "none"
+      },
+      {
+        "id": "pvp.quit",
+        "payload": "none"
+      },
+      {
+        "id": "pvp.resolution",
+        "payload": "none"
+      },
+      {
+        "id": "pvp.window_mode",
+        "payload": "none"
+      },
+      {
+        "id": "pvp.vsync",
+        "payload": "none"
+      },
+      {
+        "id": "pvp.performance_overlay",
+        "payload": "none"
+      },
+      {
+        "id": "pvp.apply",
+        "payload": "none"
+      },
+      {
+        "id": "pvp.settings_back",
+        "payload": "none"
+      }
+    ],
+    "bindings": [
+      {
+        "id": "status",
+        "type": "string",
+        "preview": "モードを選んでください"
+      },
+      {
+        "id": "resolution",
+        "type": "string",
+        "preview": "解像度: 1280 × 720"
+      },
+      {
+        "id": "window_mode",
+        "type": "string",
+        "preview": "画面: ウィンドウ"
+      },
+      {
+        "id": "vsync",
+        "type": "string",
+        "preview": "VSync: オン"
+      },
+      {
+        "id": "performance_overlay",
+        "type": "string",
+        "preview": "パフォーマンス表示: オフ"
+      },
+      {
+        "id": "settings_status",
+        "type": "string",
+        "preview": "変更したら「適用」を押してください"
+      }
+    ],
+    "canvases": [
+      {
+        "id": "menu",
+        "backdrop_color": "backdrop",
+        "default_focus": "solo",
+        "focus_order": [
+          "solo",
+          "multi",
+          "settings",
+          "quit"
+        ],
+        "children": [
+          {
+            "type": "panel",
+            "id": "panel",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                380.0,
+                64.0
+              ],
+              "size_delta": [
+                520.0,
+                592.0
+              ]
+            },
+            "color": {
+              "color": "panel"
+            }
+          },
+          {
+            "type": "text",
+            "id": "title",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                420.0,
+                96.0
+              ],
+              "size_delta": [
+                440.0,
+                56.0
+              ]
+            },
+            "text": {
+              "literal": "OBJECT FPS / PVP"
+            },
+            "point_size": 36.0,
+            "text_color": {
+              "color": "accent"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center"
+          },
+          {
+            "type": "button",
+            "id": "solo",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                460.0,
+                200.0
+              ],
+              "size_delta": [
+                360.0,
+                56.0
+              ]
+            },
+            "text": {
+              "literal": "シングルプレイ"
+            },
+            "point_size": 22.0,
+            "text_color": {
+              "color": "text"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center",
+            "action": "pvp.solo",
+            "background": {
+              "normal": "button",
+              "focused": "focused",
+              "pressed": "pressed"
+            }
+          },
+          {
+            "type": "button",
+            "id": "multi",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                460.0,
+                276.0
+              ],
+              "size_delta": [
+                360.0,
+                56.0
+              ]
+            },
+            "text": {
+              "literal": "マルチプレイ"
+            },
+            "point_size": 22.0,
+            "text_color": {
+              "color": "text"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center",
+            "action": "pvp.multi",
+            "background": {
+              "normal": "button",
+              "focused": "focused",
+              "pressed": "pressed"
+            }
+          },
+          {
+            "type": "button",
+            "id": "settings",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                460.0,
+                352.0
+              ],
+              "size_delta": [
+                360.0,
+                56.0
+              ]
+            },
+            "text": {
+              "literal": "設定"
+            },
+            "point_size": 22.0,
+            "text_color": {
+              "color": "text"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center",
+            "action": "pvp.settings",
+            "background": {
+              "normal": "button",
+              "focused": "focused",
+              "pressed": "pressed"
+            }
+          },
+          {
+            "type": "button",
+            "id": "quit",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                460.0,
+                428.0
+              ],
+              "size_delta": [
+                360.0,
+                56.0
+              ]
+            },
+            "text": {
+              "literal": "終了"
+            },
+            "point_size": 22.0,
+            "text_color": {
+              "color": "text"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center",
+            "action": "pvp.quit",
+            "background": {
+              "normal": "button",
+              "focused": "focused",
+              "pressed": "pressed"
+            }
+          },
+          {
+            "type": "text",
+            "id": "status",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                420.0,
+                540.0
+              ],
+              "size_delta": [
+                440.0,
+                60.0
+              ]
+            },
+            "text": {
+              "binding": "status",
+              "format": {
+                "decimals": 0,
+                "show_plus": false
+              }
+            },
+            "point_size": 18.0,
+            "text_color": {
+              "color": "accent"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "top"
+          }
+        ]
+      },
+      {
+        "id": "settings",
+        "backdrop_color": "backdrop",
+        "default_focus": "resolution",
+        "focus_order": [
+          "resolution",
+          "window_mode",
+          "vsync",
+          "performance_overlay",
+          "apply",
+          "settings_back"
+        ],
+        "children": [
+          {
+            "type": "panel",
+            "id": "settings_panel",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                380.0,
+                64.0
+              ],
+              "size_delta": [
+                520.0,
+                592.0
+              ]
+            },
+            "color": {
+              "color": "panel"
+            }
+          },
+          {
+            "type": "text",
+            "id": "settings_title",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                420.0,
+                96.0
+              ],
+              "size_delta": [
+                440.0,
+                56.0
+              ]
+            },
+            "text": {
+              "literal": "設定"
+            },
+            "point_size": 34.0,
+            "text_color": {
+              "color": "accent"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center"
+          },
+          {
+            "type": "button",
+            "id": "resolution",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                440.0,
+                176.0
+              ],
+              "size_delta": [
+                400.0,
+                56.0
+              ]
+            },
+            "text": {
+              "binding": "resolution",
+              "format": {
+                "decimals": 0,
+                "show_plus": false
+              }
+            },
+            "point_size": 21.0,
+            "text_color": {
+              "color": "text"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center",
+            "action": "pvp.resolution",
+            "background": {
+              "normal": "button",
+              "focused": "focused",
+              "pressed": "pressed"
+            }
+          },
+          {
+            "type": "button",
+            "id": "window_mode",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                440.0,
+                240.0
+              ],
+              "size_delta": [
+                400.0,
+                56.0
+              ]
+            },
+            "text": {
+              "binding": "window_mode",
+              "format": {
+                "decimals": 0,
+                "show_plus": false
+              }
+            },
+            "point_size": 21.0,
+            "text_color": {
+              "color": "text"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center",
+            "action": "pvp.window_mode",
+            "background": {
+              "normal": "button",
+              "focused": "focused",
+              "pressed": "pressed"
+            }
+          },
+          {
+            "type": "button",
+            "id": "vsync",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                440.0,
+                304.0
+              ],
+              "size_delta": [
+                400.0,
+                56.0
+              ]
+            },
+            "text": {
+              "binding": "vsync",
+              "format": {
+                "decimals": 0,
+                "show_plus": false
+              }
+            },
+            "point_size": 21.0,
+            "text_color": {
+              "color": "text"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center",
+            "action": "pvp.vsync",
+            "background": {
+              "normal": "button",
+              "focused": "focused",
+              "pressed": "pressed"
+            }
+          },
+          {
+            "type": "button",
+            "id": "performance_overlay",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                440.0,
+                368.0
+              ],
+              "size_delta": [
+                400.0,
+                56.0
+              ]
+            },
+            "text": {
+              "binding": "performance_overlay",
+              "format": {
+                "decimals": 0,
+                "show_plus": false
+              }
+            },
+            "point_size": 21.0,
+            "text_color": {
+              "color": "text"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center",
+            "action": "pvp.performance_overlay",
+            "background": {
+              "normal": "button",
+              "focused": "focused",
+              "pressed": "pressed"
+            }
+          },
+          {
+            "type": "button",
+            "id": "apply",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                440.0,
+                448.0
+              ],
+              "size_delta": [
+                400.0,
+                56.0
+              ]
+            },
+            "text": {
+              "literal": "適用"
+            },
+            "point_size": 21.0,
+            "text_color": {
+              "color": "text"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center",
+            "action": "pvp.apply",
+            "background": {
+              "normal": "button",
+              "focused": "focused",
+              "pressed": "pressed"
+            }
+          },
+          {
+            "type": "button",
+            "id": "settings_back",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                440.0,
+                512.0
+              ],
+              "size_delta": [
+                400.0,
+                56.0
+              ]
+            },
+            "text": {
+              "literal": "戻る"
+            },
+            "point_size": 21.0,
+            "text_color": {
+              "color": "text"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "center",
+            "action": "pvp.settings_back",
+            "background": {
+              "normal": "button",
+              "focused": "focused",
+              "pressed": "pressed"
+            }
+          },
+          {
+            "type": "text",
+            "id": "settings_status",
+            "rect": {
+              "anchor_min": [
+                0.0,
+                0.0
+              ],
+              "anchor_max": [
+                0.0,
+                0.0
+              ],
+              "pivot": [
+                0.0,
+                0.0
+              ],
+              "position": [
+                400.0,
+                584.0
+              ],
+              "size_delta": [
+                480.0,
+                60.0
+              ]
+            },
+            "text": {
+              "binding": "settings_status",
+              "format": {
+                "decimals": 0,
+                "show_plus": false
+              }
+            },
+            "point_size": 16.0,
+            "text_color": {
+              "color": "muted"
+            },
+            "horizontal_align": "center",
+            "vertical_align": "top"
+          }
+        ]
+      }
+    ]
+  }
+}

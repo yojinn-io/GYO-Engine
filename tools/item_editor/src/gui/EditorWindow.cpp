@@ -19,6 +19,7 @@
 #include "plugins/imgui_tool_window/DialogWidgets.hpp"
 #include "plugins/imgui_tool_window/Dialogs.hpp"
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
+#include "plugins/imgui_tool_window/ReplacePrompt.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 
 #include <imgui.h>
@@ -32,6 +33,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace item_editor {
@@ -58,6 +60,13 @@ struct Draft final {
     std::array<double, 3> numbers{};
 };
 
+// What replaces the database: a new one, or one opened from a file.
+struct NewDocument final {};
+struct OpenDocument final {
+    std::string path;
+};
+using Replacement = std::variant<NewDocument, OpenDocument>;
+
 // The document World's Resource: the database and what only the window keeps.
 struct EditorState final {
     static constexpr bool kInSummary = false;
@@ -70,6 +79,11 @@ struct EditorState final {
     std::string newId;
     std::string newSlot;
     Draft draft;
+    // A replacement of the database (New, or a document chosen to open) and the unsaved prompt's answer to it
+    // (imgui_tool_window's CloseGuard).
+    TW::ReplacePrompt<Replacement> replace;
+    // A replacement asked for from outside the window's menu (gui::RequestReplace), made next frame as the menu's.
+    std::optional<Replacement> replaceRequest;
 };
 
 template <class Write>
@@ -118,8 +132,8 @@ void TextInput(const std::string& label, std::string& text, const bool multiline
 class Window final {
 public:
     Window(EditorState& state, TW::DialogTags& tags, K::MessageWriter<W::ShowFileDialog>& dialogs,
-           K::MessageWriter<W::WindowCloseRequested>& closes)
-        : s_(state), tags_(tags), dialogs_(dialogs), closes_(closes) {}
+           K::MessageWriter<W::WindowCloseRequested>& closes, TW::CloseGuard& guard)
+        : s_(state), tags_(tags), dialogs_(dialogs), closes_(closes), guard_(guard) {}
 
     // An operation on the database; what it said, or why it was refused, is the status line.
     bool Call(const std::string_view name, const Shell::ShellResult<std::string>& arguments) {
@@ -161,10 +175,17 @@ public:
         if (answer.outcome == W::FileDialogOutcome::Failed) {
             s_.status = "The file dialog could not be shown" + (answer.error.empty() ? std::string() : ": " + answer.error);
         }
-        if (answer.outcome != W::FileDialogOutcome::Chosen) return;
+        if (answer.outcome != W::FileDialogOutcome::Chosen) {
+            if (answer.purpose == DialogPurpose::SaveAs) s_.replace.SaveAsAnswered(guard_, false);
+            return;
+        }
         switch (answer.purpose) {
-        case DialogPurpose::Open: Call(op::kOpen, PathArgument(answer.path)); break;
-        case DialogPurpose::SaveAs: Call(op::kSave, PathArgument(answer.path)); break;
+        case DialogPurpose::Open: ReplaceDocument(OpenDocument{answer.path}); break;
+        case DialogPurpose::SaveAs: {
+            const bool saved = Call(op::kSave, PathArgument(answer.path));
+            s_.replace.SaveAsAnswered(guard_, saved);
+            break;
+        }
         case DialogPurpose::Weapon: {
             const ItemFields* item = s_.database.Find(s_.weaponFor);
             if (item == nullptr) break;
@@ -175,7 +196,33 @@ public:
         }
     }
 
+    // The unsaved prompt's turns, each frame: its Save answer saved here (through "save as" when the database has no
+    // file), and the replacement it let go on done.
+    void Prompt() {
+        auto replacement = s_.replace.Turn(guard_, [this]() -> std::optional<bool> {
+            if (s_.database.File().empty()) {
+                Ask(DialogPurpose::SaveAs);
+                return std::nullopt;
+            }
+            return Call(op::kSave, NoArguments());
+        });
+        if (replacement) ReplaceNow(*replacement);
+    }
+
+    // New or open a document: at once when nothing is unsaved, else after the prompt's answer (Prompt).
+    void ReplaceDocument(Replacement replacement) {
+        if (auto now = s_.replace.Ask(guard_, std::move(replacement))) ReplaceNow(*now);
+    }
+
 private:
+    void ReplaceNow(const Replacement& replacement) {
+        if (const auto* open = std::get_if<OpenDocument>(&replacement)) {
+            Call(op::kOpen, PathArgument(open->path));
+        } else {
+            Call(op::kNew, NoArguments());
+        }
+    }
+
     bool Refused(const std::string_view name, const std::string& why) {
         s_.status = "Refused: " + why;
         Base::Log(Base::LogLevel::Warning, "item_editor", std::string(name) + " refused: " + why);
@@ -262,7 +309,7 @@ private:
     void Menu() {
         if (!ImGui::BeginMenuBar()) return;
         if (ImGui::BeginMenu("File")) {
-            if (ImGui::MenuItem("New database")) Call(op::kNew, NoArguments());
+            if (ImGui::MenuItem("New database")) ReplaceDocument(NewDocument{});
             if (ImGui::MenuItem("Open...", "Ctrl+O")) Ask(DialogPurpose::Open);
             ImGui::Separator();
             if (ImGui::MenuItem("Save", "Ctrl+S")) Save();
@@ -584,18 +631,23 @@ private:
     TW::DialogTags& tags_;
     K::MessageWriter<W::ShowFileDialog>& dialogs_;
     K::MessageWriter<W::WindowCloseRequested>& closes_;
+    TW::CloseGuard& guard_;
 };
 
 K::SystemResult EditorUi(K::ResMut<EditorState> state, K::MessageReader<W::FileDialogResult> answers,
                          K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags,
                          K::MessageWriter<W::WindowCloseRequested> closes, K::ResMut<TW::CloseGuard> guard) {
     EditorState& s = state.Get();
-    Window window(s, tags.Get(), dialogs, closes);
+    TW::CloseGuard& g = guard.Get();
+    s.replace.Begin(g, s.database.Unsaved());
+    Window window(s, tags.Get(), dialogs, closes, g);
     for (const W::FileDialogResult* result : answers.Read()) {
         if (const auto answer = s.dialogs.Take(*result)) window.Answer(*answer);
     }
+    if (s.replaceRequest) window.ReplaceDocument(std::exchange(s.replaceRequest, std::nullopt).value());
+    window.Prompt();
     window.Draw();
-    guard.Get().SetUnsaved(s.database.Unsaved());
+    s.replace.End(g, s.database.Unsaved());
     return {};
 }
 
@@ -616,6 +668,12 @@ K::SystemOptions InUpdate(std::string name) {
 ItemDatabase* gui::DatabaseOf(K::World& world) {
     EditorState* state = world.ResourceMut<EditorState>();
     return state != nullptr ? &state->database : nullptr;
+}
+
+void gui::RequestReplace(K::World& world, std::optional<std::string> path) {
+    if (EditorState* state = world.ResourceMut<EditorState>()) {
+        state->replaceRequest = path ? Replacement{OpenDocument{std::move(*path)}} : Replacement{NewDocument{}};
+    }
 }
 
 O::ProductDescription DescribeEditor(const std::string& file, const bool windowed) {

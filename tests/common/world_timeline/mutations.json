@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of world_timeline (docs/architecture/target/v2/timeline.zh-Hant.md section 4; ids wtl- world_timeline, tm- timeline_model), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/world_timeline/mutations.json --build-dir <build dir>. Not added (with the reason): each built-in kind's Write (a plain assignment of one field, not a decision of the design; the camera and transform cases show them); the kind name added to TimelineKinds once (a second Prepare of one World shows nothing new); the reload's leave of the old segments (the same LeaveAll as wtl-jump-no-leave). Memory::hadTimeline (a timeline that came or went with the same reference and revision: an asset's new life) has none: the tests have no asset whose life ends. The registration of a System that writes tracks has none either: AddTrackWriter adds the System and registers its kind in one call, and a writer sets its tracks' issues itself.",
+ "description": "Declared mutants of world_timeline (docs/architecture/target/v2/timeline.zh-Hant.md section 4; ids wtl- world_timeline, tm- timeline_model, tr- timeline_render (render-pipeline G declaration section 3.3)), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/world_timeline/mutations.json --build-dir <build dir>. Not added (with the reason): each built-in kind's Write (a plain assignment of one field, not a decision of the design; the camera and transform cases show them); the kind name added to TimelineKinds once (a second Prepare of one World shows nothing new); the reload's leave of the old segments (the same LeaveAll as wtl-jump-no-leave). Memory::hadTimeline (a timeline that came or went with the same reference and revision: an asset's new life) has none: the tests have no asset whose life ends. The registration of a System that writes tracks has none either: AddTrackWriter adds the System and registers its kind in one call, and a writer sets its tracks' issues itself. timeline_render (G3, at most 6 new): its kind names, the field each writes and its registration, 4. Not added: a NoTarget written anyway and a write that ignores TimelineStatus::writing (world_timeline's own ApplyKind and WriteTracks decide both, not the glue; wtl- mutants cover them).",
  "mutants": [
   {
    "id": "wtl-after-propagate",
@@ -475,6 +475,58 @@
    "target": "gyo_world_timeline_tests",
    "cases": "*an issue that stays does not mark the status*",
    "expect": "\\[wtl-hold-with-issue\\] the same issue marked the status changed"
+  },
+  {
+   "id": "tr-focal-name-wrong",
+   "what": "G3-1: the focal distance's kind under another name (a gyo.timeline track of depthOfField.focalDistance is UnknownKind)",
+   "guards": [
+    "render-pipeline-g-declaration 判定 G3-1"
+   ],
+   "file": "engine/modules/timeline_render/include/engine/timeline_render/TimelineRenderModule.hpp",
+   "find": "kFocalDistanceKind = \"depthOfField.focalDistance\";",
+   "replace": "kFocalDistanceKind = \"dof.focalDistance\";",
+   "target": "gyo_timeline_render_tests",
+   "cases": "timeline_render: its two kinds*",
+   "expect": "\\[tr\\-kind\\-names\\]"
+  },
+  {
+   "id": "tr-focal-writes-aperture",
+   "what": "G3-1: the focal distance's curve written into the aperture (the wrong field)",
+   "guards": [
+    "render-pipeline-g-declaration 判定 G3-1"
+   ],
+   "file": "engine/modules/timeline_render/src/TimelineRenderModule.cpp",
+   "find": "target.focalDistance = distance;",
+   "replace": "target.apertureFStops = distance;",
+   "target": "gyo_timeline_render_tests",
+   "cases": "timeline_render: the curves write*",
+   "expect": "\\[tr\\-(focal\\-distance|aperture)\\]"
+  },
+  {
+   "id": "tr-focal-not-registered",
+   "what": "G3-1: the focal distance's kind not registered (its tracks UnknownKind)",
+   "guards": [
+    "render-pipeline-g-declaration 判定 G3-1"
+   ],
+   "file": "engine/modules/timeline_render/src/TimelineRenderModule.cpp",
+   "find": "    WorldTimeline::RegisterTimelineKind<FocalDistanceKind>(setup);\n",
+   "replace": "",
+   "target": "gyo_timeline_render_tests",
+   "cases": "timeline_render: *",
+   "expect": "\\[tr\\-(kinds|focal\\-distance|no\\-issue)\\]"
+  },
+  {
+   "id": "tr-aperture-not-registered",
+   "what": "G3-1: the aperture's kind not registered",
+   "guards": [
+    "render-pipeline-g-declaration 判定 G3-1"
+   ],
+   "file": "engine/modules/timeline_render/src/TimelineRenderModule.cpp",
+   "find": "    WorldTimeline::RegisterTimelineKind<ApertureFStopsKind>(setup);\n",
+   "replace": "",
+   "target": "gyo_timeline_render_tests",
+   "cases": "timeline_render: *",
+   "expect": "\\[tr\\-(kinds|aperture|no\\-issue)\\]"
   }
  ]
 }

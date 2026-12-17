@@ -5,6 +5,7 @@
 add_library(gyo_render STATIC
     src/Bloom.cpp
     src/Compose.cpp
+    src/DepthOfField.cpp
     src/Effects.cpp
     src/Environment.cpp
     src/Lights.cpp
@@ -20,6 +21,8 @@ add_library(gyo_render STATIC
     src/ShaderLoader.cpp
     src/StandardMaterial.cpp
     src/Taa.cpp
+    src/CameraHistory.cpp
+    src/MotionBlur.cpp
 )
 add_library(GYO::Render ALIAS gyo_render)
 

@@ -176,19 +176,22 @@ SystemResult ExtractMeshes3d(Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshe
     return {};
 }
 
-// Where this frame's mesh items were the frame before, for a TAA camera's motion prepass (render-pipeline D declaration
-// 3.3 point 5; Extracted3dItem::previousWorld, previousVertices), only while the source has a camera with
-// TemporalAntiAliasing (world_render keeps the Previous* components in step then alone): an item's world by its
+// Where this frame's mesh items were the frame before, for a camera's motion prepass (render-pipeline D declaration
+// 3.3 point 5, G declaration 2.3 point 2; Extracted3dItem::previousWorld, previousVertices), only while the source has a
+// camera with TemporalAntiAliasing, MotionBlur or MotionVectorPrepass (world_render keeps the Previous* components in
+// step then alone): an item's world by its
 // entity's PreviousGlobalTransform, its nodes by its PreviousSkinPose (else its SkinPose's), and a skinned item's
 // vertices by that pose. A System of its own after the meshes, as Bevy reads PreviousGlobalTransform beside them
 // (bevy_pbr/src/render/mesh.rs:1816-1827, extract_meshes_for_cpu_building).
 SystemResult ExtractPreviousMeshes3d(Kernel::Extract<Kernel::Read<Render::TemporalAntiAliasing>> taas,
+                                     Kernel::Extract<Kernel::Read<Render::MotionBlur>> blurs,
+                                     Kernel::Extract<Kernel::Read<Render::MotionVectorPrepass>> motionPrepasses,
                                      Kernel::Extract<Kernel::Read<Render::Mesh3d>> meshes,
                                      Kernel::Extract<Kernel::Read<Render::SkinPose>> poses,
                                      Kernel::Extract<Kernel::Read<Render::PreviousGlobalTransform>> previousGlobals,
                                      Kernel::Extract<Kernel::Read<Render::PreviousSkinPose>> previousPoses,
                                      Kernel::ExtractRes<WorldAsset::AssetView> assets, Kernel::ResMut<Render::Extracted3dItems> out) {
-    if (taas.Count() == 0) return {};
+    if (taas.Count() == 0 && blurs.Count() == 0 && motionPrepasses.Count() == 0) return {};
     const WorldAsset::AssetView* view = assets.Present() ? &*assets : nullptr;
     for (Render::Extracted3dItem& item : out.Get().items) {
         const Kernel::EntityId id{item.entity};
@@ -322,9 +325,13 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
     std::uint64_t dropped = 0;
     std::uint64_t ssaoSkipped = 0;
     std::uint64_t taaSkipped = 0;
+    std::uint64_t depthOfFieldSkipped = 0;
+    std::uint64_t motionBlurSkipped = 0;
     for (std::size_t i = 0; i < cameras->cameras.size() && i < slots.byCamera.size(); ++i) {
         const Render::ExtractedCamera& camera = cameras->cameras[i];
         if (camera.taaSkipped) ++taaSkipped;
+        if (camera.depthOfFieldSkipped) ++depthOfFieldSkipped;
+        if (camera.motionBlurSkipped) ++motionBlurSkipped;
         const std::span<const Render::Queued3dDraw> forCamera =
             i < handed.byCamera.size() ? std::span<const Render::Queued3dDraw>(handed.byCamera[i]) : std::span<const Render::Queued3dDraw>{};
         Render::PreviousGeometry previous;
@@ -357,6 +364,8 @@ SystemResult Queue3dPasses(Kernel::Res<Render::ExtractedCameras> cameras, Kernel
         link->status->SetShadowMapsDropped(maps->punctual.dropped);
         link->status->SetSsaoSkipped(ssaoSkipped);
         link->status->SetTaaSkipped(taaSkipped);
+        link->status->SetDepthOfFieldSkipped(depthOfFieldSkipped);
+        link->status->SetMotionBlurSkipped(motionBlurSkipped);
     }
     return {};
 }

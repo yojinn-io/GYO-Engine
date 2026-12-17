@@ -25,6 +25,7 @@
 #include "engine/window/Window.hpp"
 #include "engine/window/WindowModule.hpp"
 #include "plugins/imgui_render/ImguiRenderPlugin.hpp"
+#include "plugins/imgui_tool_window/CloseGuard.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 #include "plugins/world_imgui/WorldImguiPlugin.hpp"
 
@@ -218,4 +219,76 @@ TEST_CASE("A dialog for a sound starts in the document's folder until a sound is
     CHECK(model_viewer::gui::DialogFor(DialogPurpose::Sound, viewer, "/s/e.wav").defaultLocation == "/s/e.wav");
     CHECK(model_viewer::gui::DialogFor(DialogPurpose::SaveDocumentAs, viewer, "").defaultLocation ==
           viewer.DocumentPath());
+}
+
+TEST_CASE("New or open with unsaved changes waits for the unsaved prompt's answer") {
+    namespace TW = GYO::Plugins::ImguiToolWindow;
+    const auto work = std::filesystem::path(GYO_MODEL_VIEWER_WORK) / "replace";
+    std::filesystem::remove_all(work);
+    std::filesystem::create_directories(work);
+    const std::string saved = (work / "a.model_events.json").string();
+    auto product = Make(kTriangle);
+    K::World& world = product->World("Document").GetWorld();
+    TW::CloseGuard& guard = *world.ResourceMut<TW::CloseGuard>();
+    Frames(*product, 2);
+    CHECK(guard.SaveOffered());
+
+    SUBCASE("nothing unsaved: New at once") {
+        REQUIRE(ViewerIn(*product).SaveDocumentAs(saved));
+        model_viewer::gui::RequestReplace(world, std::nullopt);
+        Frames(*product, 1);
+        CHECK_FALSE(guard.Asking());
+        CHECK(ViewerIn(*product).DocumentPath().empty());
+    }
+    SUBCASE("Cancel keeps the document; Don't Save replaces it") {
+        REQUIRE(ViewerIn(*product).SaveDocumentAs(saved));
+        REQUIRE(ViewerIn(*product).AddEvent("e", 0.01));
+        Frames(*product, 1);
+        model_viewer::gui::RequestReplace(world, std::nullopt);
+        Frames(*product, 2);
+        REQUIRE(guard.AskingBeforeReplace());
+        CHECK(ViewerIn(*product).Unsaved());
+        guard.Answer(TW::CloseAnswer::KeepEditing);
+        Frames(*product, 2);
+        CHECK_FALSE(guard.Asking());
+        CHECK(std::filesystem::path(ViewerIn(*product).DocumentPath()).filename() == "a.model_events.json");
+        CHECK(ViewerIn(*product).Unsaved());
+
+        model_viewer::gui::RequestReplace(world, std::nullopt);
+        Frames(*product, 1);
+        guard.Answer(TW::CloseAnswer::Discard);
+        Frames(*product, 1);
+        CHECK(ViewerIn(*product).DocumentPath().empty());
+        CHECK_FALSE(ViewerIn(*product).Unsaved());
+        CHECK_FALSE(Closing(*product));
+    }
+    SUBCASE("Save saves the document, then opens the one chosen") {
+        REQUIRE(ViewerIn(*product).SaveDocumentAs(saved));
+        const std::string other = (work / "b.model_events.json").string();
+        std::filesystem::copy_file(saved, other);
+        REQUIRE(ViewerIn(*product).AddEvent("e", 0.01));
+        Frames(*product, 1);
+        model_viewer::gui::RequestReplace(world, other);
+        Frames(*product, 1);
+        REQUIRE(guard.AskingBeforeReplace());
+        guard.Answer(TW::CloseAnswer::Save);
+        Frames(*product, 1);
+        CHECK_FALSE(guard.Asking());
+        CHECK(std::filesystem::path(ViewerIn(*product).DocumentPath()).filename() == "b.model_events.json");
+        // The first document was saved with its event before the other replaced it.
+        REQUIRE(ViewerIn(*product).OpenDocument(saved));
+        CHECK_FALSE(ViewerIn(*product).Unsaved());
+        REQUIRE(ViewerIn(*product).ShownEvents() != nullptr);
+        CHECK(ViewerIn(*product).ShownEvents()->events.size() == 1);
+    }
+    SUBCASE("Save with no file asks where, and replaces nothing until saved") {
+        REQUIRE(ViewerIn(*product).AddEvent("e", 0.01));
+        Frames(*product, 1);
+        model_viewer::gui::RequestReplace(world, std::nullopt);
+        Frames(*product, 1);
+        guard.Answer(TW::CloseAnswer::Save);
+        Frames(*product, 2);
+        CHECK(guard.Saving());
+        CHECK(ViewerIn(*product).Unsaved());
+    }
 }

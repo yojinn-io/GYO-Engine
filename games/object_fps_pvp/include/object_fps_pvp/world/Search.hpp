@@ -5,7 +5,8 @@
 // search rules (GameRules' tables.search: how long each takes, in which order); only what is revealed to a player is
 // sent to its connection (ShowPlayers), and only that can it take (MoveItems). The state is the searcher's own:
 // Searching (what it searches, when the next item is revealed) and Revealed (what has been revealed to it, under which
-// holder). The authority alone decides them; the Match sends them to the player's own connection only.
+// holder). The authority alone decides them; the Match sends the search to the player's own connection only, and what
+// was revealed only as the items themselves (inventory-i4-ui Q4: a Client knows what it was sent, not the list).
 //
 //   FixedUpdate/PostUpdate MoveItems  the authority (GroundItems): E at a holder searchable begins its search (another
 //                                     stops; E at the corpse it searches does nothing); what the step took off the ground is
@@ -118,13 +119,12 @@ enum class InteractKind : std::uint8_t {
 // pre-order.
 [[nodiscard]] std::vector<K::EntityId> SearchOrderOf(const GameRules& rules, const ItemTree& tree);
 
-// The wire forms of the two (sent to the player's own connection only): a Revealed that does not read back sorted and
-// without repeats does not read.
+// The wire form of the search (sent to the player's own connection only).
 [[nodiscard]] GYO::Engine::Net::Codec<Searching> SearchingCodec();
-[[nodiscard]] GYO::Engine::Net::Codec<Revealed> RevealedCodec();
 
 // The search's System as an order target, and its registration: Searching and Revealed (decision data, no rollback; the
-// Match sends them to the player's own connection) and SearchItems. After every registration of the core.
+// Match sends Searching to the player's own connection, Revealed to none) and SearchItems. After every registration of
+// the core.
 struct SearchItemsSystem final {
     static constexpr std::string_view kName = "SearchItems";
 };

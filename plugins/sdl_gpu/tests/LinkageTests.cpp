@@ -217,7 +217,9 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     gPaired.clear();
     AddEmbedded(fullscreenVertex, {Abi::kFullscreenVertexSource});
     AddEmbedded(fullscreenPixel, {Abi::kTonemappingFragmentSource, Abi::kCopyFragmentSource, Abi::kOutputLinearFragmentSource, Abi::kFxaaFragmentSource, Abi::kTaaFragmentSource,
-                                  Abi::kBloomDownsampleFragmentSource, Abi::kBloomUpsampleFragmentSource});
+                                  Abi::kBloomDownsampleFragmentSource, Abi::kBloomUpsampleFragmentSource, Abi::kDepthOfFieldGaussianFragmentSource,
+                                  Abi::kDepthOfFieldBokehFirstFragmentSource, Abi::kDepthOfFieldBokehSecondFragmentSource,
+                                  Abi::kMotionBlurFragmentSource});
     AddTests(fullscreenPixel, {"test_invert", "test_shift", "test_constant", "test_reads_position", "test_depth_equal", "test_motion_bytes"}, Fragment);
     AddEmbedded(vertex2D, {Abi::kPass2DVertexSource});
     AddEmbedded(pixel2D, {Abi::kPass2DFragmentSource, Abi::kPass2DLinearFragmentSource});
@@ -274,10 +276,10 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     Check(pairs, skyVertex, skyPixel);
 
 #if GYO_SDL_GPU_TEST_DXIL
-    // Every shader was found with DXIL, so no pair was skipped: 1 x 13 + 1 x 2 + 7 x 48 + 8 x 1 + 7 x 1 + 7 x 2 + 2 x 4
+    // Every shader was found with DXIL, so no pair was skipped: 1 x 17 + 1 x 2 + 7 x 48 + 8 x 1 + 7 x 1 + 7 x 2 + 2 x 4
     // + 7 x 4 + 1 x 2 (a material's processed shader has a dithered variant of each).
     CHECK(fullscreenVertex.size() == 1);
-    CHECK(fullscreenPixel.size() == 13);
+    CHECK(fullscreenPixel.size() == 17);
     CHECK(pixel2D.size() == 2);
     CHECK(vertex3D.size() == 7);
     CHECK(material.size() == 48);
@@ -288,7 +290,7 @@ TEST_CASE("sdl_gpu linkage: every pair of render's ABI links on Direct3D 12") {
     CHECK(motionPixel.size() == 4);
     CHECK(motionStaticPixel.size() == 4);
     CHECK(skyPixel.size() == 2);
-    CHECK(pairs.checked == 418);
+    CHECK(pairs.checked == 422);
 #else
     // No DXIL in this build: none embedded, nothing to read.
     for (const EmbeddedShader& shader : EmbeddedShaders()) {

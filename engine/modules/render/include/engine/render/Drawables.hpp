@@ -14,6 +14,7 @@
 // None of these is decided state: the hashes write nothing (as GlobalTransform's).
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -225,6 +226,18 @@ struct DepthPrepass final {
     static constexpr bool kInSummary = false;
 };
 
+// On a Camera3d: a motion vector prepass (Bevy's MotionVectorPrepass, bevy_core_pipeline/src/prepass/mod.rs; render-pipeline
+// G declaration 2.3 point 1): its depth prepass also writes each pixel's motion since the frame before (Rg16Float, uv
+// units, this frame's place less the frame before's) to a picture of its own, its view of the frame before kept from
+// frame to frame. TemporalAntiAliasing and MotionBlur bring it; an author's own temporal effect asks for it alone. Not
+// written on a camera with Msaa above Off (its motion target is single-sampled; not counted: no Engine effect is left
+// out, and the author's effect finds the camera without its motion target). On the frame its camera's history starts
+// again (CameraHistory::reset) its motion is not to be trusted: the meshes' frames before are kept only while the World
+// has a camera with motion, so one back after none reads a stale one (TAA and MotionBlur do not read it then).
+struct MotionVectorPrepass final {
+    static constexpr bool kInSummary = false;
+};
+
 // On a Camera3d: a normal prepass (Bevy's NormalPrepass, prepass/mod.rs:67-71): the depth prepass also writes each
 // pixel's world-space normal, n * 0.5 + 0.5, to a picture of its own (Rgb10a2Unorm). The geometry's normal, not a normal
 // map's (RC-C4-2). A camera with it has a depth prepass too.
@@ -343,6 +356,34 @@ struct Bloom final {
     std::uint32_t maxMipDimension = 512;
     // The glow's stretch on each axis (1, 1: round).
     Math::Vec2 scale{1.0F, 1.0F};
+};
+
+// On a Camera3d: depth of field, the focus of a lens (Bevy's DepthOfField, bevy_post_process/src/dof/mod.rs:78-145; its
+// defaults, :330-342; render-pipeline G declaration 1.2): each pixel of its picture is blurred by its circle of
+// confusion, from its distance against focalDistance, in its PostProcess phase after the bloom and before the
+// tonemapping. The camera draws on a picture of its own for it (its depth read there). Not drawn on a camera with Msaa
+// above Off (counted: SDL samples no multisampled depth). Not looked at on a camera that is not a Camera3d.
+struct DepthOfField final {
+    static constexpr bool kInSummary = false;
+    // How the blur looks (Bevy's DepthOfFieldMode, :150-167).
+    enum class Mode : std::uint8_t {
+        // A hexagonal bokeh: three one-sided box blurs in two passes (Barré-Brisebois, "Hexagonal Bokeh Blur Revisited").
+        Bokeh = 1,
+        // A separable Gaussian blur in two passes (Bevy's default).
+        Gaussian,
+    };
+    Mode mode = Mode::Gaussian;
+    // The distance in front of the camera, in world units, of what is in focus (an orthographic camera's too).
+    float focalDistance = 10.0F;
+    // The image sensor's height in world units (Bevy's PhysicalCameraParameters default, Super 35: 18.66 mm): the focal
+    // length is the one it and the projection's field of view give.
+    float sensorHeight = 0.01866F;
+    // The aperture in f-stops: the smaller, the stronger the blur out of focus.
+    float apertureFStops = 1.0F;
+    // The largest circle of confusion's diameter, in pixels (not physical: it bounds the passes' samples).
+    float maxCircleOfConfusionDiameter = 64.0F;
+    // No pixel is taken to be farther than this from the camera (the background's blur; infinity: none).
+    float maxDepth = std::numeric_limits<float>::infinity();
 };
 
 // On a Camera3d: fog that grows with the distance from the camera (Bevy's DistanceFog, bevy_pbr/src/fog.rs:56-75; its
@@ -616,20 +657,45 @@ struct SkinPose final {
 // drawn with its projection moved by a subpixel offset that changes every frame (Halton(2, 3), 8 of them), its prepass
 // writes each pixel's motion, and a TAA pass first in its PostProcess phase blends its picture with the history of the
 // frames before, reprojected by the motion. It stands for Bevy's required TemporalJitter, MipBias, DepthPrepass and
-// MotionVectorPrepass: the camera draws a depth prepass. Not drawn on a camera with Msaa above Off (counted: Bevy asks
-// for Msaa::Off).
+// MotionVectorPrepass: the camera draws a depth prepass with motion. Not drawn on a camera with Msaa above Off (counted:
+// Bevy asks for Msaa::Off). Its history starts again on a CameraCut (Bevy's TemporalAntiAliasing::reset, here the
+// camera's: render-pipeline G declaration Q-G-1 A).
 struct TemporalAntiAliasing final {
     static constexpr bool kInSummary = false;
-    // true: the history is let go and this frame starts it again (a camera cut; Bevy's reset). world_render sets it back
-    // to false at the start of the frame after the one that drew with it (as TargetUpdate::Once). A camera given the
-    // component starts with it.
-    bool reset = true;
+};
+
+// On a Camera3d: a camera cut (render-pipeline G declaration 2.3 point 4, Q-G-1 A; Unreal's FSceneView::bCameraCut).
+// reset true: what the camera keeps from frame to frame (its view of the frame before, its TAA history) is let go and
+// this frame starts it again, so neither TAA nor MotionBlur blends this frame's view with the one before: the author's
+// hard cut of one camera (a key on a track moving its Transform elsewhere). world_render sets it back to false at the
+// start of the frame after the one that drew with it (as TargetUpdate::Once). Set it in the frame of the cut, before the
+// render World extracts that frame: a System in Update, or one that reacts to world_timeline's TimelineMarker ordered
+// after its TimelineSet (PostUpdate); a frame later, the cut's frame is blurred and the next one is not. A camera made
+// anew, or with no history yet, starts its history anyway.
+struct CameraCut final {
+    static constexpr bool kInSummary = false;
+    bool reset = false;
+};
+
+// On a Camera3d: motion blur (render-pipeline G declaration section 2; Bevy's MotionBlur,
+// bevy_post_process/src/motion_blur/mod.rs:75-116, its names and defaults). A pass in the camera's PostProcess phase
+// after its TAA and before its bloom blurs each pixel along its motion (its prepass's motion vectors) for the fraction of
+// the frame the shutter is open. It stands for Bevy's required MotionVectorPrepass and TonemappingPass: the camera draws
+// on a picture and its prepass writes motion. Not drawn on the frame its history starts (a CameraCut, a camera without
+// one yet), nor on a camera with Msaa above Off (counted).
+struct MotionBlur final {
+    static constexpr bool kInSummary = false;
+    // The fraction of the frame the shutter is open: 0.5 is film's 180 degrees. Above 1 is not physical (Bevy lets it, for
+    // its look); 0 or below draws no motion blur.
+    float shutterAngle = 0.5F;
+    // Samples each way along the motion (2 * samples in all, Bevy's); 0 draws no motion blur.
+    std::uint32_t samples = 1;
 };
 
 // The entity's GlobalTransform as the frame before left it (Bevy's PreviousGlobalTransform,
 // bevy_pbr/src/prepass/mod.rs:221): world_render writes it at the start of each frame, on every entity with a Mesh3d,
-// while a camera of the World has TemporalAntiAliasing (one with none yet is given the current one). A TAA camera's
-// prepass takes the motion of each instance from it. Not the author's to write.
+// while a camera of the World has TemporalAntiAliasing, MotionBlur or MotionVectorPrepass (one with none yet is given the
+// current one). A prepass writing motion takes the motion of each instance from it. Not the author's to write.
 struct PreviousGlobalTransform final {
     static constexpr bool kInSummary = false;
     Math::Matrix4 matrix{};

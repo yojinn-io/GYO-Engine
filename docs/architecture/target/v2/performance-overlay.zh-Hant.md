@@ -30,7 +30,7 @@ GYO::PerformanceOverlay、GYO::Render、GYO::RenderWorld、GYO::CameraRender、G
 
 - **選項 `PerformanceOverlayOptions`**（產品選項，`world_performance_overlay` 的 `Configure` 讀）：
   - `visible`（預設 true：列了 Module 的作者，預設就是想看到；照 Bevy `FpsOverlayConfig::enabled`）。
-  - `font`：預設文件用的字型，`world_asset` 的 catalog 裡字型 asset 的 id（Engine 沒有內建字型；照 Bevy `FpsOverlayConfig::text_config` 的 `Handle<Font>`）。作者要先登記字型的 loader（`Text::FontLoader`），同作者自己的 UI。
+  - `font`：預設文件用的字型，`world_asset` 的 catalog 裡字型 asset 的 id（Engine 沒有內建字型；照 Bevy `FpsOverlayConfig::text_config` 的 `Handle<Font>`）。12-17 起 Engine 有 `default_fonts`（[default-fonts.zh-Hant.md](default-fonts.zh-Hant.md)），overlay 的選項這批不改，見〈後續小事〉。作者要先登記字型的 loader（`Text::FontLoader`），同作者自己的 UI。
   - `document`：作者自己的 gyo.ui 文件（catalog 裡 `ui` asset 的 id），整份取代預設文件。空：預設文件。給了的話，字型由文件自己的 `fonts` 宣告、`world_ui` 載入，`font` 不讀；作者要先登記 `Ui::UiDocumentLoader`。
 - **執行中的設定 `PerformanceOverlayConfig`**（UI 的 World 的 Resource）：`visible`、`refreshNanoseconds`（數字多久寫一次，預設 100 ms）、`targetFps`（60）、`minFps`（30）；作者任何時候改，下一幀生效。World 被換掉時帶到新的 World（`CarryOver`）；新的 World 沒有帶來的值時，`visible` 從選項開始。照 Bevy `FpsOverlayConfig`（`enabled`、`refresh_interval`、`frame_time_graph_config`）。
 - **作者的行 `PerformanceOverlayLines`**：`PerformanceOverlayLine{label, value}` 的清單，全部交給文件（顯示幾行由文件的 `max_items` 決定）。`value` 空：標籤佔整行。Module 不解讀內容。預設文件（version 3）的 `line_label`、`line_value` 都是 `text_overflow: ellipsis`：比框寬時截到放得下、行尾加省略號（`v8-arch-gyo2-ui-text-overrun`，起因是 Windows 實機上 GPU 名稱過長、被裁在字的中間）。兩者各自量整行的框寬，所以 `label` 與 `value` 都長時仍會重疊（同一行的兩個元素互不知道對方的寬）。

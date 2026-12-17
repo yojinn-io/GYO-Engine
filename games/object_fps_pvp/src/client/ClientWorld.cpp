@@ -1,13 +1,17 @@
 #include "object_fps_pvp/client/ClientWorld.hpp"
 
 #include "client/ClientExchange.hpp"
+#include "client/ControlsState.hpp"
 #include "client/DepartureView.hpp"
 #include "client/CorpseView.hpp"
 #include "client/FixtureView.hpp"
 #include "client/FrameEntities.hpp"
+#include "client/GameOrigin.hpp"
 #include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
+#include "client/InventoryScreen.hpp"
 #include "client/ItemRequestsSent.hpp"
+#include "client/Overlay.hpp"
 #include "client/TargetView.hpp"
 #include "object_fps_pvp/client/Gateway.hpp"
 #include "object_fps_pvp/client/HitMarks.hpp"
@@ -177,21 +181,7 @@ struct ClientAssets final {
     std::map<std::string, A::Handle<AU::Clip>> clips;  // by asset id
 };
 
-struct ClientControls final {
-    static constexpr bool kInSummary = false;
-    present::Controls controls;
-    // This frame asks for the pause: it gave the pointer back (Tab, Esc, the window's focus lost), or without the
-    // pointer Esc was pressed or the window lost its focus.
-    bool pauseAsked = false;
-    // This frame's E while the game had the pointer (an interaction: the Match is sent it too), and its Esc.
-    bool interactPressed = false;
-    bool escapePressed = false;
-    bool focused = true;  // the window had the focus last frame
-    // The life the view was turned to (a new life faces its spawn's yaw).
-    std::uint32_t facedLife = 0;
-    K::EntityId facedPlayer = 0;
-};
-
+// The controls' state of the Frame World: client/ControlsState.hpp.
 // Whether the cameras were given their layers back (RevealUnderCover).
 struct CoverState final {
     static constexpr bool kInSummary = false;
@@ -676,7 +666,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
         }
     });
     // A box over the game (a UI root of this World that takes the input and is shown: the loading screen, the pause,
-    // the leave's confirmation) has the pointer, whichever way it came up: its clicks and Tab are its own. Derived
+    // the leave's confirmation, the inventory) has the pointer, whichever way it came up: its clicks are its own. Derived
     // every frame from the roots. A root whose document is not shown (loading, or failed) is no box: the game keeps
     // its clicks (PlayOnCapture).
     bool boxShown = false;
@@ -688,7 +678,6 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     frame.focused = !window->known || window->focused;
     frame.insideWindow = cursor->position.has_value();
     frame.uiHasPointer = boxShown;
-    frame.tab = keys->JustPressed(I::KeyCode::Tab);
     frame.escape = keys->JustPressed(I::KeyCode::Escape);
     frame.click = mouse->JustPressed(I::MouseButton::Left);
     frame.jump = keys->JustPressed(I::KeyCode::Space);
@@ -719,6 +708,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     c.pauseAsked = (before && !c.controls.Captured()) || frame.escape || focusLost;
     c.interactPressed = frame.interact && before && c.controls.Captured();
     c.escapePressed = frame.escape;
+    c.tabPressed = keys->JustPressed(I::KeyCode::Tab);
     // The pointer: hidden and held while the game has it (window's Locked: relative motion).
     const bool captured = c.controls.Captured();
     if (request.Read().cursorVisible == captured || (request.Read().cursorGrab == W::CursorGrab::Locked) != captured) {
@@ -1397,13 +1387,14 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
 // The focus card under the crosshair (focus-card declaration 3.4): its action line, then its info lines, each a picture
 // of its text in its kind's size and colour, stacked down from the settings' distance under the crosshair with their gap
 // between (a line with no text takes no room); an info line wider than the settings' width goes on in the next line.
-// Nothing while ShowHud has a status in the way (or no own player), nor without the settings (ui/focus_card.json not
-// there). Transform and GlobalTransform are written together (no parent).
-K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> screen, K::ResMut<ClientHud> hud,
+// Nothing while ShowHud has a status in the way (or no own player), while the inventory is open (the interaction key is
+// not the game's then: inventory-i4-ui declaration 9.2 (17)), nor without the settings (ui/focus_card.json not there).
+// Transform and GlobalTransform are written together (no parent).
+K::SystemResult ShowFocusCard(K::Res<FocusCard> card, K::Res<ClientScreen> screen, K::Res<GamePageState> page, K::ResMut<ClientHud> hud,
                               K::Query<K::Write<R::Sprite>, K::Write<T::Transform>, K::Write<T::GlobalTransform>> pieces) {
     ClientHud& h = hud.Get();
     const std::optional<present::FocusCardSettings::Layout>& layout = screen->presentation->focusCard.layout;
-    const bool shows = layout && h.cardShows;
+    const bool shows = layout && h.cardShows && page->Current() != GamePage::Inventory;
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0F, 1.0F) * 255.0F)); };
     static_assert(kCardLines.size() == 1 + present::kFocusCardInfoLines, "a HUD line for the action and each info line");
     const auto& kLines = kCardLines;
@@ -1923,32 +1914,6 @@ K::SystemResult NoteLegMove(K::Res<PW::MatchInfo> info, K::ResMut<SimLegs> legs)
     return {};
 }
 
-// Which game the screen is and where it goes back to: the Gateway's room the lobby leaves (multiplayer), the player's
-// save and whether the rules it plays take the carried items from it (sim::EntryRules); multiplayer's hand-in: its seconds
-// (client.json's hand_in), the user it plays as, the Gateway it came through and how long the Match keeps a seat by the
-// rules it plays (sim::SeatRules: the save's entry); the leave's and the reconnection's seconds (client.json's reconnect), the
-// ResumeMatch whose attempt the game is (none: a game entered), and where the Client would have started
-// (ClientStart::afterSplash: a ResumeMatch begun at the start goes on there).
-struct GameOrigin final {
-    static constexpr bool kInSummary = false;
-    Screen screen = Screen::MultiGame;
-    std::uint64_t room = 0;
-    std::string savePath;
-    // Whether the game takes the carried items from the save (the stage's entry rules), and so writes back what the
-    // player has when it ends: not, it neither reads nor hands in, nor writes the save in any way.
-    bool takesCarried = false;
-    std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
-    std::optional<N::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
-    std::shared_ptr<const PW::GameContent> game;  // the arenas and team rules this Client has
-    PW::HandInSeconds handIn;
-    std::uint64_t user = 0;
-    std::string gateway;
-    std::optional<double> holdSeconds;
-    PW::ReconnectSeconds reconnect;
-    std::optional<ResumeState> resume;
-    ScreenChange afterStart;
-};
-
 // The single player's entry (save-loadout declaration 6.2): the list it entered with (ScreenChange::carried, the save's
 // carried list as the room read it), whether the Solo World's player made from it has been seen, whether the entries
 // it refused are in the save's stash, and why their write failed (empty: it did not).
@@ -1986,9 +1951,9 @@ K::SystemResult TrackReadiness(K::Res<ClientAssets> assets, K::Res<CutsceneAsset
     if (readiness.Read().ready) return {};
     GameReadiness next = readiness.Read();
     next.covered = next.covered || (roots.Get<Ui::UiRootState>(kOverlay) != nullptr && roots.Get<Ui::UiRootState>(kOverlay)->shown);
-    // The assets: the game's (the scene's cutscenes and the sounds of their segments too: cutscene product-deploy-shot J2)
-    // and the overlay's document, and the map: this World's picture of it (its regions count in the bar) and the Sim (or
-    // Solo) World's walls.
+    // The assets: the game's (the scene's cutscenes too, with their segments' sounds as their dependencies: cutscene
+    // product-deploy-shot J2) and the overlay's document, and the map: this World's picture of it (its regions count in
+    // the bar) and the Sim (or Solo) World's walls.
     bool assetsDone = false;
     if (assets->requested) {
         std::vector<WA::UntypedHandle> handles;
@@ -2127,33 +2092,7 @@ std::string_view LoadingCanvas(const DeparturePhase& departure) { return departu
 // "loading") until the game is ready and the match started, then Playing (no overlay), and Paused (canvas "pause")
 // while the pointer is the player's. Entering a page puts its root on kOverlay (the HUD camera's), leaving takes it.
 
-// The overlay's document, held for the screen (each page's root finds it loaded), the pause's title and the words of its
-// way out (single player: the evacuation; multiplayer: the leave).
-struct OverlayDocument final {
-    static constexpr bool kInSummary = false;
-    A::Handle<Ui::UiAsset> document;
-    std::string title;
-    std::string evacuate;
-};
-
-using OverlayRoots = K::CommandsFor<K::Inserts<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>, K::Removes<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>>;
-
-void PutOverlay(OverlayRoots& roots, const OverlayDocument& overlay, std::string canvas, Ui::UiBindings bindings) {
-    Ui::UiRoot root;
-    root.document = overlay.document;
-    root.canvas = std::move(canvas);
-    root.camera = kHudCamera;
-    roots.Insert(kOverlay, std::move(root));
-    roots.Insert(kOverlay, Ui::UiRootState{});
-    roots.Insert(kOverlay, std::move(bindings));
-}
-
-K::SystemResult TakeOverlay(OverlayRoots roots) {
-    roots.Remove<Ui::UiRoot>(kOverlay);
-    roots.Remove<Ui::UiRootState>(kOverlay);
-    roots.Remove<Ui::UiBindings>(kOverlay);
-    return {};
-}
+// The overlay's document and its root's put and take: client/Overlay.hpp.
 
 // The loading screen's words and bar as it is put.
 Ui::UiBindings LoadingBindings() {
@@ -2218,10 +2157,10 @@ K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> 
 // 続ける, back from the merchant or the stash); the controls take it in the first frame with the focus and no box over
 // the game (ReadControls): a window behind another holds no pointer, and the click that brings it to the front is the
 // platform's, not the game's.
-// Playing -> Paused when the pointer is given back (Tab, Esc, the focus lost) or Esc is pressed: a change, not a pointer
+// Playing -> Paused when the pointer is given back (Esc, the focus lost) or Esc is pressed: a change, not a pointer
 // the game does not have yet (taking it is no pause). The pause drops a request not yet taken (asked in the frame the
 // page was entered, it would take the pointer under the pause's box before the box shows). Paused -> Playing by 続ける
-// (Resume): the pause's box has the pointer, a click or Tab under it is the box's (ReadControls). PlayOnCapture: a pause
+// (Resume): the pause's box has the pointer, a click under it is the box's (ReadControls). PlayOnCapture: a pause
 // whose box is not shown (its document failed) is left as the game takes the pointer.
 K::SystemResult EnterPlaying(K::ResMut<ClientControls> controls) {
     controls->controls.RequestPointer();
@@ -2260,11 +2199,6 @@ K::SystemResult SwitchPerformanceOverlay(K::MessageReader<Ui::UiAction> actions,
         }
     }
     return {};
-}
-
-// A write of the save that failed, in the game's log: what was being written and why it failed.
-void LogSaveFailure(const std::string_view what, const SaveFailure& failure) {
-    Base::Log(Base::LogLevel::Warning, GYO_GAME_ID, "the save was not written (" + std::string(what) + "): " + SaveText(failure));
 }
 
 // ---- A merchant's pages (merchant declaration 4.1; canvases "talk" and "shop"): E at a merchant opens its talk, the
@@ -2422,154 +2356,13 @@ K::SystemResult ShopActions(K::MessageReader<Ui::UiAction> actions, K::Res<Merch
     return {};
 }
 
-// ---- The stash page (safehouse phase 1 declaration section 4; canvas "stash"): E at a stash chest opens it. Its two
-// lists are the save's carried list and its stash (after a move, the save it left); ▲ / ▼ pick in each, 預ける puts the
-// picked carried item away, 取り出す takes the picked stashed one out (what fits: client/Stash.hpp); 戻る and Esc go back
-// to the game. Like a merchant's pages it goes through no Match and the world goes on; a stage that takes the carried
-// items (written back when the game ends) moves nothing.
-
-// The rows each list of the page shows (the canvas's max_items): the picked row and the ones before it.
-constexpr std::size_t kStashRows = 5;
-
-// The page's lists as last read, the rows picked in them and the last move's result.
-struct StashVisit final {
-    static constexpr bool kInSummary = false;
-    PlayerSave save;
-    std::size_t carried = 0;
-    std::size_t stashed = 0;
-    std::string result;
-};
-
-// An item of a save as a row says it: the name it reads as, with a stack's count or a weapon's rounds.
-std::string ItemText(const PW::GameRules& rules, const present::UiLines& lines, const std::string& item, const std::uint32_t rounds,
-                     const std::uint32_t count) {
-    return present::ItemLabel(lines, present::ItemName(rules.items, item), rounds, count);
-}
-
-// A list's rows: at most kStashRows of them, the picked one among them and marked.
-Ui::UiList StashRows(const std::vector<std::string>& lines, const std::size_t picked) {
-    Ui::UiList list;
-    const std::size_t first = picked >= kStashRows ? picked - kStashRows + 1 : 0;
-    for (std::size_t i = first; i < lines.size() && i < first + kStashRows; ++i) {
-        Ui::UiListItem item;
-        item.fields["line"] = std::string(i == picked ? "▶ " : "　 ") + lines[i];
-        list.items.push_back(std::move(item));
-    }
-    return list;
-}
-
-// The page's lists made the save's, each pick kept in its list.
-void ShowStashOf(PlayerSave save, StashVisit& visit) {
-    visit.save = std::move(save);
-    const auto keep = [](std::size_t& picked, const std::size_t size) { picked = size == 0 ? 0 : std::min(picked, size - 1); };
-    keep(visit.carried, visit.save.carried.size());
-    keep(visit.stashed, visit.save.stash.size());
-}
-
-// The save read into the page; one that does not read: empty lists, and what it says.
-std::string ReadStashVisit(const std::string& path, StashVisit& visit) {
-    auto save = ReadSave(path);
-    ShowStashOf(save ? std::move(*save) : PlayerSave{}, visit);
-    return save ? std::string{} : SaveText(save.error());
-}
-
-// The page's bindings: its lists and the result.
-void BindStash(Ui::UiBindings& bindings, const StashVisit& visit, const PW::GameRules& rules, const present::UiLines& lines) {
-    std::vector<std::string> carried;
-    for (const PW::CarriedItem& item : visit.save.carried) {
-        carried.push_back(item.slot + ": " + ItemText(rules, lines, item.item, item.rounds, item.count));
-    }
-    std::vector<std::string> stashed;
-    for (const StashedItem& item : visit.save.stash) stashed.push_back(ItemText(rules, lines, item.item, item.rounds, item.count));
-    bindings.Set("carried", StashRows(carried, visit.carried));
-    bindings.Set("stash", StashRows(stashed, visit.stashed));
-    bindings.Set("result", visit.result);
-}
-
-// What a refused move of item says.
-std::string StashRefusalText(const StashRefusal& refusal, const std::string& item) {
-    switch (refusal.code) {
-    case StashRefusalCode::NoEntry: return "選んだ物がありません";
-    case StashRefusalCode::UnknownItem: return "「" + item + "」はこのゲームの物ではありません";
-    case StashRefusalCode::BadState: return "「" + item + "」の状態が合いません（" + refusal.detail + "）";
-    case StashRefusalCode::NoSlot: return "空いている枠がありません";
-    case StashRefusalCode::NoRoom: return "入る場所がありません";
-    }
-    return "動かせません";
-}
-
-// What a move says: where the item went (a taken-out stack: how much, and how much stayed), or why nothing moved.
-std::string StashMoveText(const StashMove& moved, const bool out, const PW::GameRules& rules, const present::UiLines& lines) {
-    if (moved.refused) return StashRefusalText(*moved.refused, moved.item.item);
-    const std::string item = ItemText(rules, lines, moved.item.item, moved.item.rounds, moved.item.count);
-    if (!out) return item + " → 倉庫";
-    std::string text = item + " →";
-    for (std::size_t s = 0; s < moved.slots.size(); ++s) text += (s == 0 ? " " : ", ") + moved.slots[s];
-    if (moved.left != 0) text += "（倉庫に " + std::to_string(moved.left) + " 残り）";
-    return text;
-}
+// ---- The stash page (safehouse phase 1 declaration section 4; inventory-i4-ui declaration 4.7): E at a stash chest
+// opens it; the page is the inventory's screen over the save (client/InventoryScreen.hpp).
 
 // Playing: E at a stash chest (the picture's focus) opens the stash page.
 K::SystemResult OpenStash(K::Res<ClientControls> controls, K::Res<FocusCard> card, K::Query<K::Read<ShownFixture>> fixtures,
                           K::ResMut<GamePageRequest> page) {
     if (PressedAt(*controls, *card, fixtures, FixtureKind::Stash) != nullptr) page->Request(GamePage::Stash);
-    return {};
-}
-
-// GamePage.Enter.Stash: the save's lists, their first rows picked, no result yet.
-K::SystemResult EnterStash(K::Res<OverlayDocument> overlay, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines,
-                           K::ResMut<StashVisit> visit, OverlayRoots roots) {
-    visit.Get() = StashVisit{};
-    visit->result = ReadStashVisit(origin->savePath, visit.Get());
-    Ui::UiBindings bindings;
-    BindStash(bindings, visit.Read(), *rules, lines->lines);
-    PutOverlay(roots, *overlay, "stash", std::move(bindings));
-    return {};
-}
-
-// Stash: ▲ / ▼ pick in a list; 預ける and 取り出す move the picked item (each move one read and, when it moved, one
-// write) and the lists become the save the move left; 戻る and Esc go back to the game.
-K::SystemResult StashActions(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrigin> origin, K::Res<PW::GameRules> rules,
-                             K::Res<InterfaceLines> lines, K::ResMut<StashVisit> visit, K::Res<ClientControls> controls,
-                             K::ResMut<GamePageRequest> page, K::Query<K::Write<Ui::UiBindings>> roots) {
-    if (controls->escapePressed) {
-        page->Request(GamePage::Playing);
-        return {};
-    }
-    for (const Ui::UiAction* action : actions.Read()) {
-        const std::string& id = action->action;
-        StashVisit& v = visit.Get();
-        // One row on (forward) or back, around the list's end.
-        const auto step = [](std::size_t& picked, const std::size_t size, const bool forward) {
-            if (size != 0) picked = forward ? (picked + 1) % size : (picked + size - 1) % size;
-        };
-        if (id == "pvp.stash_back") {
-            page->Request(GamePage::Playing);
-            continue;
-        }
-        if (id == "pvp.carried_prev" || id == "pvp.carried_next") {
-            step(v.carried, v.save.carried.size(), id == "pvp.carried_next");
-        } else if (id == "pvp.stashed_prev" || id == "pvp.stashed_next") {
-            step(v.stashed, v.save.stash.size(), id == "pvp.stashed_next");
-        } else if ((id == "pvp.put_away" || id == "pvp.take_out") && origin->takesCarried) {
-            v.result = "ここでは使えません";
-        } else if (id == "pvp.put_away" || id == "pvp.take_out") {
-            const bool out = id == "pvp.take_out";
-            const auto moved = out ? TakeOutOfSave(origin->savePath, *rules, v.stashed) : PutAwayInSave(origin->savePath, v.carried);
-            if (moved) {
-                v.result = StashMoveText(*moved, out, *rules, lines->lines);
-                ShowStashOf(moved->save, v);
-            } else {
-                // Not read or not written: the lists as the file is now, the result why.
-                LogSaveFailure("a stash move", moved.error());
-                ReadStashVisit(origin->savePath, v);
-                v.result = SaveText(moved.error());
-            }
-        } else {
-            continue;
-        }
-        if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) BindStash(bindings.Get(), v, *rules, lines->lines);
-    }
     return {};
 }
 
@@ -3018,7 +2811,10 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         }
     } else if (sim->ended) {
         notes->endReason = sim->endReason;
-        reason = sim->endReason;
+        // A Match that never answered, reached through a room: the player chose no address (EndText's words are
+        // --connect's).
+        reason = from.room != 0 && sim->endCause == N::DisconnectReason::HandshakeTimeout ? std::string("対戦サーバーから応答がありません")
+                                                                                         : sim->endReason;
         if (attempt && sim->endCause) {
             if (JudgeAttemptEnd(*sim->endCause, sim->endDetail) == ResumeVerdict::Ended) {
                 EndAttempt(from, *entry, *deaths, handIn.Get(), request.Get(), std::move(reason));
@@ -3114,6 +2910,14 @@ void TakeControls(ClientExchange& exchange, K::World& world) {
     state.stale = !state.lastArrival || now - *state.lastArrival > StaleLimit(state);
 }
 
+// The inventory page's ops, after those not sent yet (ClientItemRequests::asked).
+void TakeItemOps(ClientExchange& exchange, K::World& world) {
+    std::vector<PW::ItemOp> ops = exchange.TakeItemOps();
+    if (ops.empty()) return;
+    std::vector<PW::ItemOp>& asked = world.ResourceMut<ClientItemRequests>()->asked;
+    asked.insert(asked.end(), ops.begin(), ops.end());
+}
+
 // T's value in the World, or null (also when the World does not register T: a Solo World has no net).
 template <class T>
 const T* Find(const K::World& world) {
@@ -3164,6 +2968,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     snapshot.targets = TargetsOf(world);
     snapshot.ground = GroundItemsOf(world);
     snapshot.fixtures = FixturesOf(world);
+    snapshot.inventory = InventoryOf(world);
     snapshot.corpses = CorpsesOf(world);
     snapshot.focus = FocusOf(world);
     if (const auto* rules = world.Resource<PW::GameRules>()) {
@@ -3295,6 +3100,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyTargets(world, *snapshot);
     ApplyGroundItems(world, *snapshot, world.Resource<ClientScreen>()->presentation->itemLooks);
     ApplyFixtures(world, *snapshot);
+    if (auto* shown = world.ResourceMut<ShownInventory>()) shown->inventory = snapshot->inventory;
     ApplyCorpses(world, *snapshot);
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
@@ -3423,6 +3229,7 @@ void BuildSim(O::WorldSetup& setup) {
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
+        TakeItemOps(*exchange, world);
         const SimHandIn& now = *world.Resource<SimHandIn>();
         if (auto asked = exchange->TakeHandIn(now.askedSends)) {
             SimHandIn& handIn = *world.ResourceMut<SimHandIn>();
@@ -3463,6 +3270,7 @@ void BuildSolo(O::WorldSetup& setup) {
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         TakeControls(*exchange, world);
+        TakeItemOps(*exchange, world);
         // The pause: virtual time stops (world_time's TimeControl), so do the steps.
         WT::TimeControl& time = *world.ResourceMut<WT::TimeControl>();
         const std::uint8_t paused = exchange->Paused() ? 1 : 0;
@@ -3504,6 +3312,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     r.Resource<ClientScreen>({.name = "object_fps_pvp.ClientScreen"});
     r.Resource<ClientHud>({.name = "object_fps_pvp.ClientHud"});
     RegisterDepartureViewTypes(setup);
+    RegisterInventoryTypes(setup);
     RegisterDoorViewTypes(setup);
     RegisterGroundViewTypes(setup);
     RegisterCorpseViewTypes(setup);
@@ -3604,7 +3413,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&AimNames>(afterCameras(std::string(AimNamesSystem::kName), {}));
     r.AddSystem<&ShowOverheads>(afterCameras("object_fps_pvp.ShowOverheads", {AimNamesSystem{}}));
     r.AddSystem<&LeaveOnEnd>(InUpdate("object_fps_pvp.LeaveOnEnd"));
-    r.AddSystem<&TrackReadiness>(InUpdate(std::string(TrackReadinessSystem::kName), {RequestAssetsSystem{}, ShowArenaSystem{}, RequestCutscenesSystem{}}));
+    r.AddSystem<&TrackReadiness>(InUpdate(std::string(TrackReadinessSystem::kName), {RequestAssetsSystem{}, ShowArenaSystem{}}));
     r.AddSystem<&RevealUnderCover>(InUpdate(std::string(RevealUnderCoverSystem::kName), {TrackReadinessSystem{}}));
     r.Resource<OverlayDocument>({.name = "object_fps_pvp.OverlayDocument"});
     SM::RegisterStateMachine<GamePage>(setup);
@@ -3634,12 +3443,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&EnterShop>(OnState("object_fps_pvp.EnterShop", SM::EnterScheduleName(GamePage::Shop)));
     r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitShop", SM::ExitScheduleName(GamePage::Shop)));
     r.AddSystem<&ShopActions>(inPage("object_fps_pvp.ShopActions", {SM::InState<GamePage, GamePage::Shop>()}));
-    r.Resource<StashVisit>({.name = "object_fps_pvp.StashVisit"});
     // Not once the own player has set off (its departure closes the stash's page too: DeparturePhase).
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
-    r.AddSystem<&EnterStash>(OnState("object_fps_pvp.EnterStash", SM::EnterScheduleName(GamePage::Stash)));
-    r.AddSystem<&TakeOverlay>(OnState("object_fps_pvp.ExitStash", SM::ExitScheduleName(GamePage::Stash)));
-    r.AddSystem<&StashActions>(inPage("object_fps_pvp.StashActions", {SM::InState<GamePage, GamePage::Stash>()}));
+    BuildInventoryScreen(setup, options.content->presentation);
     r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
     r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
     r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}, TrackDepartureSystem{}}, {DepartureReady()}));
@@ -3702,9 +3508,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         world.SetResource(ClientDoors{.settings = options.content->presentation->doors});
         world.SetResource(FocusCard{});
         world.SetResource(InterfaceLines{options.content->presentation->lines});
+        world.SetResource(ShownInventory{});
         world.SetResource(MerchantShop{options.content->merchants});
         world.SetResource(MerchantVisit{});
-        world.SetResource(StashVisit{});
         world.SetResource(ClientCharacters{});
         ClientSound sound;
         sound.submitter = port != nullptr ? &port->submitter : nullptr;
@@ -3824,6 +3630,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
+        exchange->AskItemOps(TakeInventoryOps(world));
         // Single player's pause: the Solo World stops on the pause page (a Match does not wait; the loading neither:
         // the start waits for the player's readiness in the steps).
         exchange->SetPaused(solo && world.Resource<GamePageState>()->Current() == GamePage::Paused);
@@ -4252,6 +4059,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("ui/overhead.json", "the labels over the heads", present::ParseOverheadSettings, leftOut, content.overhead);
         load("ui/lines.json", "the interface's texts", present::ParseUiLines, leftOut, content.lines);
         load("ui/focus_card.json", "the focus card's settings", present::ParseFocusCardSettings, leftOut, content.focusCard);
+        load("ui/inventory.json", "the inventory's tooltip settings", present::ParseInventorySettings, leftOut, content.inventory);
         {
             // The controls are no presentation: their file is needed.
             const std::string path = root + "/controls/controls.json";
@@ -4385,7 +4193,8 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
     O::WorldDescription world;
     world.name = "Frame";
     world.units = {"entity_ids", "world_time", "transform", "world_asset", "camera", "input", "window", "window_camera",
-                   "world_render", "visibility", "world_picking", "world_ui", "world_timeline", "world_performance_overlay"};
+                   "world_render", "visibility", "world_picking", "world_ui", "world_timeline", "world_performance_overlay",
+                   "world_default_fonts"};
     if (window) world.units.push_back("sdl_window");
     world.options.Set(kFrameIds);
     // Per-frame Systems only: the steps are the Sim World's.
@@ -4481,6 +4290,7 @@ ClientStatus StatusOf(K::World& world) {
     if (world.Types().ResourceIdOf<ClientHud>()) {
         if (const auto* hud = world.Resource<ClientHud>()) {
             if (const auto text = hud->texts.find(kStatusText); text != hud->texts.end()) status.hudStatus = text->second.text;
+            if (const auto text = hud->texts.find(kCardAction); text != hud->texts.end()) status.cardAction = text->second.text;
         }
     }
     if (world.Types().ResourceIdOf<GameReadiness>()) {

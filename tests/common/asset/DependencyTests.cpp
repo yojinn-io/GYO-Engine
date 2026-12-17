@@ -277,6 +277,90 @@ TEST_CASE("depend: a dependency with no loader is skipped, and stays skipped") {
     CheckEquations(store.Counts());
 }
 
+TEST_CASE("depend: an untyped reference loads as its entry's type and is held") {
+    Fresh fresh;
+    TestContent content("untyped");
+    content.Add("p", "linked", "p.links", "any:x\nany:t").Add("x", "probe", "x.probe", "x").Add("t", "text", "t.txt",
+                                                                                                "t");
+    ControlledExecutor executor;
+    Asset::AssetStore store(content.Entries(), content.Options(), &executor);
+    RegisterTestLoaders(store);
+    {
+        const Asset::Handle<Linked> p = store.Request<Linked>(AssetId("p"));
+        executor.RunAll();
+        CHECK_MESSAGE(EdgeStatuses(store, "p") == (std::vector<EdgeStatus>{EdgeStatus::Held, EdgeStatus::Held}),
+                      "[as-store-untyped-type-checked] an untyped reference was not held as its entry's type");
+        const auto status = StatusOf(store, "p");
+        CHECK(status.state == DependencyState::Complete);
+        CHECK(Texts(status.ids) == std::vector<std::string>{"p", "x", "t"});
+        const Asset::AssetSnapshot snapshot = store.Snapshot();
+        const Asset::AssetRecord* x = snapshot.Find(AssetId("x"));
+        REQUIRE(x != nullptr);
+        CHECK(x->Value<Probe>() != nullptr);
+        const Asset::AssetRecord* t = snapshot.Find(AssetId("t"));
+        REQUIRE(t != nullptr);
+        CHECK(t->Value<Asset::Text>() != nullptr);
+        CHECK(store.Counts().references == 2);
+        CheckEquations(store.Counts());
+    }
+    store.Pump();
+    CHECK_MESSAGE(StateOf(store, "x") == AssetState::NotRequested, "an untyped edge outlived its parent");
+}
+
+TEST_CASE("depend: an untyped reference to an id the catalog lacks is an edge-level UnknownId") {
+    Fresh fresh;
+    TestContent content("untyped-unknown");
+    content.Add("p", "linked", "p.links", "any:nope");
+    ControlledExecutor executor;
+    Asset::AssetStore store(content.Entries(), content.Options(), &executor);
+    RegisterTestLoaders(store);
+    const Asset::Handle<Linked> p = store.Request<Linked>(AssetId("p"));
+    executor.RunAll();
+    CHECK_MESSAGE(EdgeFailures(store, "p") == std::vector<AssetLoadFailureCode>{AssetLoadFailureCode::UnknownId},
+                  "[as-store-untyped-unknown-skipped] an untyped reference to no entry was not UnknownId");
+    const auto status = StatusOf(store, "p");
+    CHECK(status.state == DependencyState::Failed);
+    CHECK(status.skipped.empty());
+    CHECK(StateOf(store, "p") == AssetState::Loaded);
+    CheckEquations(store.Counts());
+}
+
+TEST_CASE("depend: an untyped reference whose type has no loader is skipped") {
+    Fresh fresh;
+    TestContent content("untyped-skipped");
+    content.Add("p", "linked", "p.links", "any:img").Add("img", "image", "img.png", "i");
+    ControlledExecutor executor;
+    Asset::AssetStore store(content.Entries(), content.Options(), &executor);
+    RegisterTestLoaders(store);
+    const Asset::Handle<Linked> p = store.Request<Linked>(AssetId("p"));
+    executor.RunAll();
+    CHECK(EdgeStatuses(store, "p") == std::vector<EdgeStatus>{EdgeStatus::Skipped});
+    const auto status = StatusOf(store, "p");
+    CHECK(status.state == DependencyState::Complete);
+    CHECK(Texts(status.skipped) == std::vector<std::string>{"img"});
+    CHECK(StateOf(store, "img") == AssetState::NotRequested);
+    CHECK(store.Counts().referenceSkipped == 1);
+    CheckEquations(store.Counts());
+}
+
+TEST_CASE("depend: an untyped self reference is a cycle") {
+    Fresh fresh;
+    TestContent content("untyped-self");
+    content.Add("c", "linked", "c.links", "any:c");
+    ControlledExecutor executor;
+    Asset::AssetStore store(content.Entries(), content.Options(), &executor);
+    RegisterTestLoaders(store);
+    {
+        const Asset::Handle<Linked> c = store.Request<Linked>(AssetId("c"));
+        executor.RunAll();
+        CHECK(EdgeStatuses(store, "c") == std::vector<EdgeStatus>{EdgeStatus::Cyclic});
+        CHECK(EdgeFailures(store, "c") == std::vector<AssetLoadFailureCode>{AssetLoadFailureCode::CyclicReference});
+        CHECK(StatusOf(store, "c").state == DependencyState::Failed);
+    }
+    store.Pump();
+    CHECK_MESSAGE(StateOf(store, "c") == AssetState::NotRequested, "an untyped self reference kept the asset alive");
+}
+
 TEST_CASE("depend: an ancestor recovers when a failed dependency is loaded again") {
     Fresh fresh;
     TestContent content("ancestor");

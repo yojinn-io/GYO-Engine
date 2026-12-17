@@ -35,6 +35,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -154,5 +155,8 @@ void AbandonEntry(PlayerSave& save, std::uint64_t request, std::uint64_t deaths)
 
 // The player's words for a failure.
 [[nodiscard]] std::string SaveText(const SaveFailure& failure);
+
+// A write of the save that failed, in the game's log: what was being written and why it failed.
+void LogSaveFailure(std::string_view what, const SaveFailure& failure);
 
 } // namespace object_fps_pvp::client

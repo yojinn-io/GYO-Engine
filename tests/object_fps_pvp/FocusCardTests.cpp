@@ -99,6 +99,33 @@ TEST_CASE("UI lines: what a lines file may not say is refused, naming it") {
     CHECK_MESSAGE(ParseUiLines(LinesText({}), error).has_value(), "[pvp-ui-lines-left-out] no line is a file too: " << error);
 }
 
+TEST_CASE("UI lines: a slot's line is slot.<its name>, of any slot; the shipped file names the character's and the backpack's slots") {
+    const UiLines lines = Read(LinesText({{"slot.pocket_1", "ポケット 1"}, {"slot.armor_2", "鎧 2"}}));
+    CHECK_MESSAGE(SlotLabel(lines, "pocket_1") == std::optional<std::string>{"ポケット 1"}, "[pvp-i4u-slot-line]");
+    CHECK_MESSAGE(SlotLabel(lines, "armor_2") == std::optional<std::string>{"鎧 2"}, "[pvp-i4u-slot-line] a slot the game has no list of");
+    CHECK_MESSAGE(!SlotLabel(lines, "pocket_2").has_value(), "[pvp-i4u-slot-line] not written: none");
+    const std::vector<std::string> slots{"pocket_1", "pocket_2", "armor_2"};
+    CHECK_MESSAGE(LeftOutSlots(lines, slots) == std::vector<std::string>{"the line slot.pocket_2 (the slot's name does not show)"}, "[pvp-i4u-slot-left-out]");
+    const UiLines shipped = Read(Shipped("ui/lines.json"));
+    const std::vector<std::string> shippedSlots{"primary", "secondary", "pocket_1", "pocket_2", "pocket_3", "pocket_4", "backpack",
+                                                "pack_1",  "pack_2",    "pack_3",   "pack_4",   "pack_5",   "pack_6"};
+    CHECK_MESSAGE(LeftOutSlots(shipped, shippedSlots).empty(), "[pvp-i4u-slot-line] the shipped slots");
+    CHECK(SlotLabel(shipped, "pack_6") == std::optional<std::string>{"バッグ 6"});
+    const std::vector<std::pair<std::string, std::string>> refused = {
+        {LinesText({{"slot.", "x"}}), "lines[0]: the line 'slot.' names no slot"},
+        {LinesText({{"slot.Pocket", "x"}}), "lines[0]: the line 'slot.Pocket' names no slot"},
+        {LinesText({{"slot.pocket_1", "{n}"}}), "lines[0].text: the line 'slot.pocket_1' has no placeholder {n}"},
+        {LinesText({{"slot.pocket_1", "a"}, {"slot.pocket_1", "b"}}), "lines[1]: the line 'slot.pocket_1' is written twice"},
+        {LinesText({{"slot.pocket_1", ""}}), "lines[0].text is 1 to 256 bytes"},
+    };
+    for (const auto& [text, named] : refused) {
+        CAPTURE(text);
+        std::string error;
+        CHECK_FALSE_MESSAGE(ParseUiLines(text, error).has_value(), "[pvp-i4u-slot-refused] " << text);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-i4u-slot-refused] " << error << " names " << named);
+    }
+}
+
 TEST_CASE("UI lines: an item's name is its definition's text, or its id when no item has it") {
     object_fps_pvp::sim::ItemDefinition nail;
     nail.id = "nail_ammo";
