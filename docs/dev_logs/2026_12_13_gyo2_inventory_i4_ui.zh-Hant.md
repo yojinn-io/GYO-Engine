@@ -267,3 +267,5 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
 - #522（AB-items）與 #523（loader 的引用宣告）。文字上沒有衝突。本層被改到的只有 client 的 `ClientWorld.cpp`（`TrackReadiness` 的註解與依賴）、`DepartureView`，和背包無關。
 - 本機 macOS x86_64，`test` preset：logic 135／135、world 339／339（1 skip）、client 248／248。
 - 相關突變 0 條，不跑：以 `2fe0b3da9` 為基準，本層目錄的突變沒有落在改動行上的、沒有新加或改過的、`tests/object_fps_pvp` 沒有被改到。1192 條的 `find` 都各只對到一處。清單在主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-merge523-ids.txt`（空）。
+- L1（run 49966948597，head `6f2fc058d`）：linux-x64、windows-x64、macos-arm64 與 CI gate 都通過。
+- 之後 gyo2 合了 #525（渲染 G 段，`ac1767ecd`）：只改 Engine 的 render／camera_render／mesh_render／timeline_render／world_render 與 sdl_gpu，沒有碰 object_fps_pvp，也沒有碰本線改過的檔案；merge-tree 乾淨，不再合併。

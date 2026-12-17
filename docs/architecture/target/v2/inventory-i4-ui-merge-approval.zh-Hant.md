@@ -22,7 +22,7 @@
 | 核心 PvP 改前改後（宣告第 6 節） | Match 的 digest 和 `res`、`coverage`、`own`、`land`、`fall`、`lone`、`local`、`input` 都逐行相同。不同的只有 Client World 的 digest（Q4：Client 不再有 `Revealed`）。協議 hash `9b164f167dd51f9c` → `047ba0d6ec420899`，登記少了 `c Revealed v1` | 主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/ab/core_ab.md` |
 | 相關突變（D184，本機） | 第一段 34／34 → 第二段 54／54 → 審查修正後 61／61 killed | dev_log 各段「驗證」 |
 | 完整突變重跑（Linux 主機，`06053ecf2`） | 504 條：killed 503、survived 0、no_case 1。no_case 是 `pvp-focus-loss-kept`（第一段改了案例名，突變沒跟著改），改指新案例名後本機單跑 killed | 主 checkout `build/evidence/i4u-06053ecf2/`；dev_log「驗證（L1 與完整突變）」 |
-| L1 三平台 | 第一段（run 49121769465）三平台通過。審查修正後兩次被 linux-x64 的警告門檻擋下（gcc-14 `-Wmissing-field-initializers`，測試都通過），修正後 run 49745062582（`06053ecf2`）三平台與 CI gate 通過；跟上 #504 之後 run 49875859387（`47063f40c`）、跟上 #512 之後 run 49921447057（`49043f1dd`）三平台與 CI gate 通過 | GitHub Actions；dev_log「驗證（L1 與完整突變）」 |
+| L1 三平台 | 第一段（run 49121769465）三平台通過。審查修正後兩次被 linux-x64 的警告門檻擋下（gcc-14 `-Wmissing-field-initializers`，測試都通過），修正後 run 49745062582（`06053ecf2`）三平台與 CI gate 通過；跟上 #504 之後 run 49875859387（`47063f40c`）、跟上 #512 之後 run 49921447057（`49043f1dd`）、跟上 #524・#520 之後 run 49954684925（`2fe0b3da9`）、跟上 #522・#523 之後 run 49966948597（`6f2fc058d`）三平台與 CI gate 通過 | GitHub Actions；dev_log「驗證（L1 與完整突變）」 |
 | 跟上 gyo2（#521 滑鼠靈敏度 `151e7ac3b`、#504 翻找認屍體 `db6b179f2`） | 衝突已解（mutations.json；#521 的靈敏度案例改用點擊取指標；屍體改用 #504 的 `CorpsesOf`／`ApplyCorpses`）。翻找欄接上屍體（`f7d088611`）。本機 logic 135／135、world 334／334（1 skip）、client 238／238；相關突變 33／33、30／30 killed | dev_log「跟上 gyo2」兩節 |
 | 跟上 gyo2（#512 物品套用 executor 重構 `8e5be71cf`） | 沒有文字衝突；`CarriedPlacer::PlaceIn` 照 #512 的 `CheckPlace` 新簽名改。#512 沒有留下 `TakenThisStep`，原本要加的 `refusal.item.taken_this_step` 不做。本機 logic 135／135、world 339／339（1 skip）、client 238／238；相關突變（12-17 的三種）71／71 killed | dev_log「跟上 gyo2：#512」節 |
 | 跟上 gyo2（#524 picking P5・P6、#520 開始 → 載入畫面，`ea13b23ac`） | 沒有文字衝突。補修 #512 合併後 `find` 對不到的兩條突變（`pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot`）。本機 logic 135／135、world 339／339（1 skip）、client 248／248；相關突變（12-17 的三種）25／25 killed | dev_log「合併前核准與跟上 gyo2：#524、#520」節 |
@@ -107,4 +107,4 @@
 - ~~跟上 #504 之後的 L1 三平台~~：run 49875859387（`47063f40c`）通過，見第 1 節。
 - ~~跟上 #512 之後的 L1 三平台~~：run 49921447057（`49043f1dd`）通過，見第 1 節。
 - ~~跟上 #524、#520 之後的 L1 三平台~~：run 49954684925（`2fe0b3da9`）通過。
-- 跟上 #522、#523 之後的 L1 三平台：見 dev_log「跟上 gyo2：#522、#523」節（派在最後的 head 上）。
+- ~~跟上 #522、#523 之後的 L1 三平台~~：run 49966948597（`6f2fc058d`）通過。之後 gyo2 的 #525 只改 Engine 的渲染，merge-tree 乾淨，不再合併（dev_log 同節）。
