@@ -17,6 +17,7 @@
 #include "GameTestSupport.hpp"
 #include "NetTestSupport.hpp"
 #include "engine/net/MemoryLink.hpp"
+#include "engine/net/PacketHeader.hpp"
 
 namespace N = GYO::Engine::Net;
 using namespace GYO::Test::Net;
@@ -274,8 +275,8 @@ TEST_CASE("replication: G3 a client World's messages carry the generation it mir
     CHECK_MESSAGE(gate.Server().pings == 0, "[wg-g3-old-world] the new server World takes none of the old client World's Pings");
     CHECK_MESSAGE(DropOf(gate.Ledger().drops, N::ReplicaDrop::StaleGeneration) > staleBefore,
                   "[wg-g3-counted] they are dropped as another server World's");
-    // A new client World on the same connection: what it writes from its first frame is taken (the server keeps a
-    // message of a newer epoch until the resync is read, net channels C10).
+    // A new client World on the same connection: what it writes from its first frame is taken (it waits in the client
+    // World until that World mirrors the server World, then goes with its generation).
     gate.ReplaceClient();
     const std::uint32_t firstFrame = gate.Client().written;
     REQUIRE(firstFrame == 0);
@@ -505,5 +506,76 @@ TEST_CASE("replication: G9b a new client World whose answer from the older serve
     const N::NetReplicaState& replica = gate.Replica();
     CHECK_MESSAGE(replica.generation == std::optional<std::uint32_t>(2), "[wg-g9b-generation] it mirrors the generation it asked for");
     CHECK_MESSAGE(gate.Client().notices.empty(), "[wg-g9b-no-notice] it is told of no replacement");
+    CHECK(StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld()));
+}
+
+TEST_CASE("replication: G10 a connection whose first accept is lost while the server World is replaced is sent the new one [wg-g10]") {
+    // The server's first Accepted (made under generation 1) is lost; the server World is replaced before the client asks
+    // again, and the Accepted sent again is made under generation 2.
+    auto lost = std::make_shared<int>(0);
+    Gate gate({}, 0, GameRules{15, true}, [lost](const std::span<const std::byte> datagram) {
+        const auto header = N::DecodePacketHeader(datagram);
+        if (*lost > 0 || !header || header->kind != N::PacketKind::Accepted) return false;
+        ++*lost;
+        return true;
+    });
+    for (int i = 0; i < 60 && *lost == 0; ++i) gate.Frames(1);
+    REQUIRE(*lost == 1);
+    REQUIRE(gate.ServerService().Generation() == 1);
+    gate.ReplaceServer();
+    gate.Frames(60);
+    const N::ClientSession* session = gate.clientProduct->Buffer().Find<N::NetService>()->Client();
+    REQUIRE((session != nullptr && session->Accepted().has_value()));
+    CHECK_MESSAGE(!gate.Withholds(), "[wg-g10-sent] the server sends its World to the client");
+    CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(2), "[wg-g10-generation] the client World mirrors generation 2");
+    CHECK(StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld()));
+}
+
+TEST_CASE("replication: G11 a client World's messages written before it mirrors a server World all reach the one it mirrors [wg-g11]") {
+    // The client World is replaced after the server's first replacement and the server World is replaced again at
+    // once: the new client World writes its Pings before it knows which server World it mirrors.
+    N::MemoryLinkSettings link;
+    link.aToB.fixedDelaySteps = 5;
+    Gate gate(link, 1000);
+    gate.Frames(30);
+    gate.ReplaceServer();
+    for (int i = 0; i < 20 && gate.Client().notices.empty(); ++i) gate.Frames(1);
+    REQUIRE(gate.Client().notices == std::vector<std::uint32_t>{2});
+    gate.ReplaceClient();
+    gate.ReplaceServer();
+    gate.Frames(30);
+    ClientSide stopped = gate.Client();
+    stopped.pings = stopped.written;
+    gate.ClientWorld().SetResource(stopped);
+    gate.Frames(15);
+    REQUIRE(gate.Replica().generation == std::optional<std::uint32_t>(3));
+    REQUIRE(gate.Client().written > 0);
+    CHECK_MESSAGE(gate.Server().pings == gate.Client().written, "[wg-g11-all-taken] every Ping of the World that mirrors 3 is taken by 3");
+    CHECK_MESSAGE(DropOf(gate.Ledger().drops, N::ReplicaDrop::StaleGeneration) == 0, "[wg-g11-none-stale] none dropped as of an older World");
+}
+
+TEST_CASE("replication: G12 the server messages kept until a client World asks are counted when it asks for an earlier server World [wg-g12]") {
+    // The client's datagrams wait 20 steps: the server World is replaced before the client World's first resync (for
+    // the first server World) arrives. The new World's messages for the Peer wait for it to ask, then are counted.
+    N::MemoryLinkSettings link;
+    link.bToA.fixedDelaySteps = 20;
+    Gate gate(link);
+    for (int i = 0; i < 200 && PeersOf(gate.ServerWorld()).empty(); ++i) gate.Frames(1);
+    REQUIRE(!PeersOf(gate.ServerWorld()).empty());
+    gate.ReplaceServer();
+    for (int i = 0; i < 40 && gate.Ledger().heldUntilAsked.empty() && gate.Ledger().serverMessagesSent == 0; ++i) gate.Frames(1);
+    CHECK_MESSAGE((gate.Ledger().valuePartsSent == 0 && gate.Ledger().serverMessagesSent == 0),
+                  "[wg-g12-not-sent] nothing of the new World goes to the Peer before its client World asks");
+    REQUIRE(!gate.Ledger().heldUntilAsked.empty());
+    REQUIRE(!gate.ServerService().Server()->GenerationOf(gate.ConnectionId()).has_value());
+    std::size_t kept = 0;
+    for (int i = 0; i < 60 && !gate.Ledger().heldUntilAsked.empty(); ++i) {
+        kept = gate.Ledger().heldUntilAsked.size();
+        gate.Frames(1);
+    }
+    REQUIRE(gate.ServerService().Server()->GenerationOf(gate.ConnectionId()) == std::optional<std::uint32_t>(1));
+    CHECK_MESSAGE(gate.Ledger().serverMessagesWithheld == kept, "[wg-g12-counted] the kept ones are counted once the client World asked for the earlier World");
+    gate.Frames(120);
+    CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(2), "[wg-g12-bound] the client World asks again and mirrors the new World");
     CHECK(StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld()));
 }

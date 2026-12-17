@@ -408,9 +408,13 @@ struct PeerLedger final {
     std::uint64_t structuresSent = 0;
     std::uint64_t valuePartsSent = 0;
     std::uint64_t serverMessagesSent = 0;
-    // Server messages for this Peer while its client World was for an earlier server World (the World generation
-    // gate): not sent, not kept for later.
+    // Server messages for this Peer while its client World asked for another server World (the World generation
+    // gate): not sent, not kept for later. Those kept until it first asked (heldUntilAsked) are counted here when it
+    // asked for another one.
     std::uint64_t serverMessagesWithheld = 0;
+    // Server messages for this Peer written before its client World first asked for a server World (every client
+    // World asks with a resync; the World generation gate): sent with the next tick once it asked for this one.
+    std::vector<OutgoingServerMessage> heldUntilAsked;
     std::uint64_t confirmationsReceived = 0;
     // Client messages read from this client (NetEntry::ClientMessage; ReceiveClientMessages), before they are decoded.
     std::uint64_t clientMessagesReceived = 0;
@@ -465,6 +469,11 @@ struct NetPlacedRecord final {
     std::vector<Kernel::EntityId> gone;
 };
 
+// A client message written before its client World mirrored a server World (NetReplicaState::waitingClientMessages).
+struct WaitingClientMessage final {
+    std::uint16_t wire = 0;
+    std::vector<std::byte> bytes;
+};
 
 // The client's receiving side (a Resource of a client World).
 struct NetReplicaState final {
@@ -472,7 +481,7 @@ struct NetReplicaState final {
     // The server World this client World mirrors: the generation of the first message of its own epoch; nullopt
     // before. A newer generation's messages are not written into it.
     std::optional<std::uint32_t> generation;
-    // The generation this World last asked the server for: its resync's, else nullopt (the connection's accept).
+    // The generation this World last asked the server for with a resync (none: it has not asked yet).
     std::optional<std::uint32_t> askedGeneration;
     // The newest server World told with ServerWorldReplaced (0: none).
     std::uint32_t noticedGeneration = 0;
@@ -530,6 +539,9 @@ struct NetReplicaState final {
     std::uint64_t clientMessagesSent = 0;
     std::uint64_t clientMessagesUnsent = 0;
     std::uint64_t clientMessagesRejected = 0;
+    // Client messages written while connected before this World mirrored a server World (the World generation gate:
+    // it sends nothing before): sent in order once it does, with the generation it mirrors.
+    std::vector<WaitingClientMessage> waitingClientMessages;
     // The client's tick of its last input message (one a tick).
     std::optional<std::uint64_t> lastInputTick;
     // Values that were the World's already: not written (CCR-8).
@@ -638,11 +650,10 @@ struct NetWorldLink final {
     std::map<std::uint32_t, Kernel::EntityId> peers;
     Kernel::EntityId clientPeer = 0;
     bool clientEndReported = false;
-    // A client World: its NetConnectTarget is read at its first frame (targetPending); a connection made for an
-    // earlier World asks for everything again under this World's epoch (resyncPending, R2).
+    // A client World: its NetConnectTarget is read at its first frame (targetPending); it asks for everything under its
+    // epoch with a resync (ApplyReplication, R2).
     bool targetPending = false;
     std::uint32_t clientEpoch = 0;
-    bool resyncPending = false;
     std::uint64_t reportedLinkFailures = 0;
     // K3 (D-5): a client World with a rollback strategy. The replicated types the rollback Module rolls back (by wire
     // id) go into its inbox; the others are written directly, as at K1. depth: the strategy's DefaultInputLength (the

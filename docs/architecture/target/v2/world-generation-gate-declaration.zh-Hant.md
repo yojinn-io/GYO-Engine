@@ -143,6 +143,8 @@
 - 已綁定：輸入、Client 訊息、確認、`DiffReset`（#499 起）都帶**綁定的世代**（`UplinkOf` 改）。舊 Client World 在伺服器換 World 之後送的東西，伺服器照現在的判定丟（`StaleGeneration`，計在 Peer）；F6 的「舊 World 的輸入進了新世代」不再發生。
 - 未綁定：帶連線知道的最新世代。
 - `Resync`（換了 Client World 的第一幀，照 F4）帶連線知道的最新世代。**未綁定的 World 在連線知道的最新世代比它上次 `Resync` 帶的新時，再送一次**（同 epoch）。這處理兩種競態：Client 比伺服器先換（R2 a 前半：新 World 的第一個 `Resync` 帶舊世代，伺服器不解除暫停，Client 從標頭得知新世代後再送）；伺服器在處理 `Resync` 前又換了一次。
+  - **〔實作時修訂，2026-12-17，S4【2】〕**`Resync` 不只換了 Client World 時送：**每個 Client World，包括連線的第一個，都送一次**（`resyncPending` 拿掉）。原文的「第一個 World 以接受時的世代當它要的」在第一則 `Accepted` 遺失、伺服器在那之前換了 World 時，讓伺服器一直不送（G10）。使用者 2026-12-17 選 A（HANDOFF `v8-arch-gyo2-1217-527-q2-explicit-resync`）。
+  - **〔實作時修訂，2026-12-17，S4【3】〕**「未綁定：帶連線知道的最新世代」作廢：**未綁定的 World 除了 `Resync` 什麼都不送**。Client 訊息留在 `NetReplicaState::waitingClientMessages`，綁定的那一幀（`ApplyReplication` 的最後）照寫的順序用綁定的世代送；輸入不送（伺服器照 G-6 計那些 tick 沒有輸入，RC-NT31）。未綁定時帶的世代不一定是之後綁定的那個：伺服器在綁定前又換了 World 時，30 則只收到 25 則（G11，Rc1）。留著還是丟掉由本卡在設計審查定：選留著，理由是丟掉會讓作者在「連上到綁定」之間寫的訊息消失，作者看不到何時綁定（只有計數）；留著的在 World 換掉時連同它消失（RC-NT30）。使用者 2026-12-17「照建議」選 B（HANDOFF `v8-arch-gyo2-1217-527-q3-no-send-unbound`）。
 
 ### 5.4 通知
 
@@ -154,15 +156,16 @@
 
 - 伺服器換 World 時（`ReceiveNet` 替已連上的連線重建 Peer，`NetModule.cpp:89-99`），新帳本標成暫停。暫停中：`ReplicateOut` 不送結構、值、Resource；送給這個 Peer 的伺服器訊息丟掉並計數（`PeerLedger` 新計數）。換 World 之後才連上的連線不暫停（它的 World 為現在的世代而開）。
 - `ReadClient` 收到 `Resync`：照現在清帳本、記 epoch（`:235-250`）；**信封的世代等於現在的世代才解除暫停**。舊世代的 `Resync` 只清帳本、記 epoch，仍暫停。
+- **〔實作時修訂，2026-12-17，S4【2】〕**「換 World 之後才連上的連線不暫停（它的 World 為現在的世代而開）」作廢：**新連線的 Peer 也等被要求了才送**。`ServerHost` 記的世代改成「最後一次 `Resync` 要的」（`std::optional`，沒有＝還沒要過），代表「還沒有」的 0 與 `ReceiveNet` 的補寫拿掉。還沒要過的 Peer：伺服器訊息留在 `PeerLedger::heldUntilAsked`，要了現在的世代就在下一個 tick 先送出，保住既有的 R1（`ScenarioTests.cpp`，「一個連線在沒有固定步的幀連上，收得到它連上以後寫的每一則」）；要的是別的世代時計進 `serverMessagesWithheld`（G12）。別家對照：bevy_replicon 對還沒授權的 Client 不送、丟掉並記 log（`src/shared/message/server_message/message_buffer.rs:74-107`），作者在 `Add<AuthorizedClient>` 時才送初始的（`example_backend/examples/tic_tac_toe.rs:360`）；本卡留著，是因為 GYO 的 `PeerConnected` 在要求之前就發，作者看不到「什麼時候要了」。使用者 2026-12-17 選 A（HANDOFF `v8-arch-gyo2-1217-527-q2-explicit-resync`）。
 - 輸入與 Client 訊息照現在的判定（世代、epoch），不看暫停。
 - `kNetProtocolVersion`＋1（`Handshake.hpp:34`；通道卡先合併時以它的版本為準再＋1）。
 
 ### 5.6 不變式（加進 `net.zh-Hant.md` 的 Design Invariants，草稿）
 
 1. 一個 Client World 同一時間只鏡像一個伺服器世代；較新世代的任何訊息不寫進它。
-2. Client World 的世代綁定只來自帶本 World epoch 的訊息；上行帶綁定的世代（未綁定時帶連線知道的最新世代）。
+2. Client World 的世代綁定只來自帶本 World epoch 的訊息；上行帶綁定的世代（未綁定時帶連線知道的最新世代）。〔2026-12-17 修訂：未綁定時除了 `Resync` 什麼都不送，S4【3】，net 頁 NT-13 第 2 條〕
 3. 「伺服器換了 World」的通知只看世代，不看 epoch；同一個世代只通知一次。
-4. 伺服器換 World 後，既有連線要以現在世代的 `Resync` 開始接收；之前不送複製。
+4. 伺服器換 World 後，既有連線要以現在世代的 `Resync` 開始接收；之前不送複製。〔2026-12-17 修訂：每個 Peer（新連線的也一樣）都要以現在世代的 `Resync` 開始接收，S4【2】，net 頁 NT-13 第 4 條〕
 
 ### 5.7 文件要改的地方
 

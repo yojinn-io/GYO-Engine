@@ -158,7 +158,9 @@ TEST_CASE("module: a client that stops answering ends with Timeout on the server
     pair.Build();
     pair.Frames(4);
     REQUIRE(PeersOf(pair.ServerWorld()).size() == 1);
-    // Only the server runs from now on; its clock passes the timeout.
+    // Only the server runs from now on: it reads what the client sent last (its clock unchanged), then its clock
+    // passes the timeout.
+    REQUIRE(static_cast<bool>(pair.serverProduct->RunFrame()));
     for (int i = 0; i < 3; ++i) {
         *pair.clock.now += std::chrono::seconds(4);
         REQUIRE(static_cast<bool>(pair.serverProduct->RunFrame()));

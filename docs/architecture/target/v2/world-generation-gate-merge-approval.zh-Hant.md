@@ -8,7 +8,8 @@
 
 1. **第 1 節**：條文的最終文字（net 頁的第 3、8 節、NT-8、NT-13、RC-NT28、RC-NT29）。
 2. **第 2 節**：和宣告的偏差。
-3. **第 3 節**：判定的變更（T10、C11，已經過改判定的檢證）。
+3. **第 3 節**：判定的變更（T10、C11，已經過改判定的檢證；S4【2】【3】帶來的 C7、Module timeout、`kSentBefore` 的輸入或釘住值）。
+4. **第 2 節 X-13～X-15：改了已核准的文字**（S4【2】每個 Client World 都明確 `Resync`、新 Peer 也等被要求；S4【3】未綁定時不送 Client 訊息與輸入）。
 
 ---
 
@@ -39,6 +40,9 @@
 | X-10 | 第二批：宣告第 6 節寫「`MoveOnToNextLeg` 只在『現在每個 Peer 都已交出』之後」。實作只看 `NetOutbox` 是否清空，不再逐一核對 `NextLeg::told`：Peer 在 `ReceiveNet`（`First`）建立，`AnnounceLeg` 每幀在 `EndLeg` 之後（`Update`）對還沒說過的 Peer 發 `LegMovesOn`，所以幀末在場的 Peer 必定都已說過；再核對一次是多餘的程式，它的突變也殺不掉。`told` 只用來「每個 Peer 只說一次」 |
 | X-11 | 第二批：Match 被測試手動換 World 的 S0 案（`SwitchMatch`）沒有 `LegMovesOn`；測試照 Match 的程式該做的，替它把下一段告訴 Client（測試輔助，斷言不變；宣告 8.3 已列此輔助的改法） |
 | X-12 | 第二批：「Client 跟隨時讀圖一次」以 Sim World 的 epoch 只加一判（`[pvp-legs-client-once]`：建一次 World＝讀一次圖） |
+| X-13 | **S4【2】，改了已核准的文字**（宣告 5.3、5.5、5.6 第 4 條；net 頁第 8 節、NT-13 第 4 條）：每個 Client World，包括連線的第一個，都明確送一次 `Resync`；伺服器的新 Peer 也一律等被要求才送。拿掉 `resyncPending`、`ServerHost` 代表「還沒有」的 0（改成 `std::optional`）、`ReceiveNet` 的補寫。先失敗的測試 G10（第一則 `Accepted` 丟掉、伺服器換 World，修正前伺服器一直不送：`q2-g10-before-fix.txt`）。使用者選 A（HANDOFF `v8-arch-gyo2-1217-527-q2-explicit-resync`） |
+| X-14 | **S4【3】，改了已核准的文字**（宣告 5.3、5.6 第 2 條；net 頁第 8 節「上行的世代」「Client 送」、NT-13 第 2 條）：未綁定的 Client World 除了 `Resync` 什麼都不送。Client 訊息留在 `NetReplicaState::waitingClientMessages`、綁定的那一幀照順序送；輸入不送（RC-NT31）。先失敗的測試 G11（Rc1：修正前 30 則只收到 25 則、5 則記 `StaleGeneration`：`q3-g11-before-fix.txt`）。「留著還是丟掉」由本卡定：留著（宣告 5.3 修訂註記寫理由）。使用者「照建議」選 B（HANDOFF `v8-arch-gyo2-1217-527-q3-no-send-unbound`） |
+| X-15 | X-13 的連帶（本卡在設計審查定）：新 Peer 等被要求，原本會讓「連上到要求」之間寫的伺服器訊息被扣下丟掉，既有的 R1（`ScenarioTests.cpp`，沒有固定步的幀連上也收得到之後寫的每一則）失敗。改成還沒要過的 Peer 把訊息留在 `PeerLedger::heldUntilAsked`，要了現在的世代就在下一個 tick 送出；要了別的世代時計進 `serverMessagesWithheld`（G12）。R1 的判定不變。bevy_replicon 是丟掉並記 log、作者在 `Add<AuthorizedClient>` 時再送（`message_buffer.rs:74-107`、`tic_tac_toe.rs:360`）；GYO 的 `PeerConnected` 在要求之前就發，作者看不到「什麼時候要了」，所以留著。上限：RC-NT30。實作時 `ServerHost` 建 Peer 照位置傳 `0`，讓 optional 變成「已要求 0」，R1 因此仍失敗；改成 `std::nullopt`，突變 `wg-new-peer-asked` 守 |
 
 ---
 
@@ -51,6 +55,13 @@
 - **C11**（`ChannelTests.cpp`）：輸入不變；判定從「清掉保留訊息並計 `StaleGeneration`」改成保留中照舊保留、新 World 的訊息沒到、伺服器 `serverMessagesWithheld > 0`（S4 前叫 `serverMessagesPaused`）、伺服器 `serverMessagesSent == 0`、Client 的 `NewerGeneration` 不增加、收到＝交出＋丟＋保留中。
   - 檢證者：可採用，第 4 點要修——原本的「沒送」看的是 Client 端，Client 的閘門先丟了，「伺服器照送」（M1）抓不到 → C11、G4 加伺服器端的 `serverMessagesSent == 0` 與 Client 的 `NewerGeneration`；M1 收進目錄為 `wg-paused-sends`，killed。
 - 8.3 已列的：S1 改兩案；R2 a 後半 Client 也換；`ToldLeg` 等遊戲端輔助、`[pvp-leg-rejected]`（第二批）。
+- **S4【2】【3】帶來的（加入多一個來回；判定都不變）**：
+  - **C7**（`DiffReplicationTests.cpp`，`[nch-c7-one-channel]`）：「送出的 part＝收到＋遺失」原本在第 260 幀剛好沒有在途的 part 才成立（伺服器每 tick 都在送：Resource 每 tick 變）。加入晚一個來回後，那一幀有 1 個在途（實測 +0～+5 幀：在途 1、1、1、1、2、2…）。**輸入**加一步：伺服器停下後只跑 Client，直到 `InFlightToSelf() == 0`（`REQUIRE`），再比。**守的性質**：值與它的操作只走值通道。**緩的面**：無（等式不變，只把「沒有在途」寫成前提）。**緊的面**：前提明寫、不靠碰巧。證據 `q2-c7-timeout.txt`。
+  - **Module timeout**（`ModuleTests.cpp`，「a client that stops answering ends with Timeout」）：Client 最後一幀的 ack 還在路上，伺服器下一幀收到、`lastReceived` 被刷新，3×4 秒只過了 8 秒。**輸入**：Client 停下後，伺服器先跑一幀（時鐘不動）收完在途的，再過 3×4 秒。判定不變。證據同上。
+  - **`kSentBefore`**（`RelationshipReplicationTests.cpp`，`[nr-hide-none-same]`、`[ns-unlimited-same]`）：釘的是整場送出的 bytes 的 hash，加入時序變了就變。**重釘**：兩案的新值完全相同（way 0：17831575157461383946；way 1、2：14075857860618811142），即「沒有 Hide＝N1 前」「預算不夾＝沒有預算」在新時序下仍彼此一致；`370488c04`（【2】之前）兩案照舊值通過（`merge531-net-all.txt`），只加【2】的差分後一起變（`q2-net-all-r3.txt`）。**緩的面**：基準從「N1 前的程式」換成「【2】之後的程式」，N1 前的程式在新時序下的值無法重算——這一點靠兩案一致、與只有【2】的差分這兩項間接支持，未直接證明。
+  - **G3**（`[wg-g3-new-world]`）、**C10**（`[nch-c10-arrives]`、`[nch-c10-not-stale]`）：判定與輸入都不變，仍通過；**通過的理由變了**：「新 Client World 第一幀寫的」現在由 Client 留到綁定後送，不再靠伺服器的 `NetInbox::early`。G3 的測試註解照改。`early` 只剩手寫的原始封包（C10 後半、C10b、C10c）走得到（第 5.4 節的待決）。
+  - **R2 b**（`ReplicationTests.cpp`，重連後 `StaleEpoch == 0`）：計數與判定不變，通過。
+  - G1～G9、R2 a、S1 兩案：不變，通過。新增 G10～G13。
 
 ---
 
@@ -67,6 +78,7 @@
 - 拿掉（被突變的程式已不存在）：`sd-generation-keeps-base`（性質由 G1b、`wg-newer-applied` 守）、`nch-held-cleared-uncounted`（C11 改寫）。
 - S4 的命名與衍生值整理：`wg-pause-skipped`、`wg-resync-any-generation`、`wg-paused-message-sent` 的 find 照原意改寫到新的程式（意圖不變），第二個 G7 改名 G7b、`wg-resync-any-generation` 的 cases 跟著改；連同 `wg-paused-sends`、`nt-resync-epoch-not-kept` 重跑，全部 killed。
 - 第二批（`games/object_fps_pvp/docs/mutations.json`）：拿掉 `pvp-legs-client-ignores-leg`、`pvp-legs-leg-unsaid`（`legsPlayed` 已不存在）；新增 `pvp-legs-client-ignores-replaced`、`pvp-legs-moves-on-notice-alone`、`pvp-legs-unannounced`、`pvp-legs-replace-before-announce`（拿掉 outbox 的檢查）、`pvp-legs-late-peer-unannounced`。5/5 killed（`s5-mutants.txt`、`s5-mutants-r2.txt`）：`pvp-legs-moves-on-notice-alone` 第一次是 wrong_failure——測試的前提（「收到通知時還沒跟」）被突變本身破壞；前提改由丟包的 Link 觀察（`LegMovesOn` 送到之前已經收過第 2 代的封包），與 `NoteLegMove` 無關，之後 killed。
+- **S4【2】【3】**：改寫 find（程式改了）：`nc-wrong-channel`（送出移到 `SendUp`）、`wg-resync-not-retried`、`wg-paused-message-sent`（意思不變）；`wg-pause-skipped` 隨【2】改成「還沒要過的 Peer 也照送」，殺手換成 G12 `[wg-g12-not-sent]`；`wg-uplink-newest` 隨【3】改成「Client 訊息帶的不是綁定的世代」（未綁定時已不送），殺手換成 G11（G3 的前提在突變下先失敗，wrong_failure）。新增 8 條：`wg-first-world-silent`（G10）、`wg-new-peer-asked`、`wg-unasked-messages-dropped`、`wg-unasked-messages-kept`（R1）、`wg-unasked-other-uncounted`（G12）、`wg-unbound-sends-dropped`、`wg-unbound-waiting-kept`（G11）、`wg-unbound-inputs`（G13）。殺手被改的：`nch-values-split`（C7）。14/14 killed（`q23-mutants.txt`、`-r2`、`-r3`）：第一輪 11/14，`wg-pause-skipped` 存活（沒有案例直接看「還沒要過時伺服器什麼都沒送」→ G12 加 `[wg-g12-not-sent]`，放在前提之前）、`wg-unbound-inputs` 存活（G13 沒有寫本地輸入，`encodeRecent` 沒東西可送 → 每幀寫）、`wg-uplink-newest` wrong_failure（上述）。
 - 證據：`s1-mutants.txt`、`s1-mutants-r2.txt`、`s3-mutants.txt`、`s3-mutants-r2.txt`、`s3-mutants-r3.txt`、`s4-mutants.txt`、`s4-mutants-r2.txt`、`s4-mutants-r3.txt`。
 
 ---

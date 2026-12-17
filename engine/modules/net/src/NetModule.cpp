@@ -66,12 +66,10 @@ SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnec
     NetWorldLink& world = *link;
     NetService& service = *world.service;
     if (world.targetPending) {
-        // A client World's first frame (D-8): its connection. The same live one goes on (and asks for a resync when
-        // it was made for an earlier World, R2); another, or none, ends it.
+        // A client World's first frame (D-8): its connection. The same live one goes on; another, or none, ends it.
+        // Every client World asks for the server World it mirrors with a resync (ApplyReplication).
         world.targetPending = false;
         service.SetTarget(target.Present() ? &*target : nullptr, service.Now(), world.clientEpoch);
-        const ClientSession* client = service.Client();
-        world.resyncPending = client != nullptr && client->Request().epoch != world.clientEpoch;
     }
     service.Pump(service.Now());
     if (service.LinkFailures() > world.reportedLinkFailures) {
@@ -99,9 +97,8 @@ SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnec
             // this server World was made.
             PeerLedger ledger;
             ledger.epoch = server->EpochOf(id);
-            // The World generation gate: a new connection's client World is for this server World; one whose client
-            // World is for an earlier one is sent nothing of this one until that client asks for it (ReplicateOut).
-            if (server->GenerationOf(id) == 0) server->SetGeneration(id, service.Generation());
+            // The World generation gate: nothing of this World is sent to the Peer until its client World asks for
+            // this World with a resync (ReplicateOut).
             auto peer = spawn.New(Peer{id, userId, {}}, std::move(ledger));
             if (!peer) return Base::Err(std::move(peer).error());
             world.peers[id] = *peer;

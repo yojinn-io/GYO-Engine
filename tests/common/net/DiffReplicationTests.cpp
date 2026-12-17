@@ -1289,6 +1289,10 @@ TEST_CASE("diff: C7 the values and their operations go on the values' channel on
         if (c != N::kStructureChannel && c != N::kValuesChannel) elsewhere += pieces[c];
     }
     CHECK_MESSAGE(elsewhere == 0, "[nch-c7-one-channel] the server sends on the structure's and the values' channels only");
+    // The server keeps sending (its Resources change each tick): what is on the way when it stops reaches the client
+    // or is lost before the parts are counted.
+    for (int i = 0; i < 60 && run.links[0].second.InFlightToSelf() > 0; ++i) run.ClientFrame();
+    REQUIRE(run.links[0].second.InFlightToSelf() == 0);
     const N::PeerLedger ledger = run.Ledger();
     CHECK_MESSAGE(ledger.valuePartsSent == run.Replica().valuePartsReceived + *lost,
                   "[nch-c7-one-channel] every value part sent is received or lost on the values' channel: sent " << ledger.valuePartsSent

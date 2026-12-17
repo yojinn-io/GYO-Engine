@@ -117,3 +117,22 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
 - 衝突兩處：net 頁（更新行、RC 區）、`net_mutations.json`（description、清單尾）。#531 新加 RC-NT27，和本卡的 RC-NT27、RC-NT28 撞號 → 本卡改成 RC-NT28（沒有就地跟隨）、RC-NT29（`heldMessages` 不因伺服器換 World 清掉）；核准頁照改。本 dev_log 前面的段落是當時紀錄，編號照舊不改。
 - `Replication.cpp`、`DiffReplicationTests.cpp` 自動合併。突變 268 條的 find 都唯一。
 - net 全部 262/262、180997 個斷言（`merge531-net-all.txt`）。
+
+## S4【2】【3】：每個 Client World 都明確 Resync、未綁定時不送
+
+- 主會話轉達使用者：【2】選 A（`v8-arch-gyo2-1217-527-q2-explicit-resync`）、【3】「照建議」選 B（`v8-arch-gyo2-1217-527-q3-no-send-unbound`）。
+- 先失敗的測試：
+  - G10（第一則 `Accepted` 丟掉、伺服器換 World）：一開始前提失敗——`Connection::Inspect` 對握手封包回錯誤（內容不是 entry），沒認出 `Accepted`；改用 `DecodePacketHeader`。之後在修正前失敗：伺服器一直扣著、Client 不綁定（`q2-g10-before-fix.txt`）。
+  - G11（Rc1）：修正前 30 則只收到 25 則、5 則記 `StaleGeneration`（`q3-g11-before-fix.txt`）。
+- 【2】：拿掉 `resyncPending`、`ReceiveNet` 的補寫；`ServerHost::GenerationOf` 改 `std::optional`。net 全部 6 案失敗（`q2-net-all.txt`）：
+  - R1（`ScenarioTests.cpp`）：新 Peer 在要求前寫給它的訊息被扣下丟掉——真的回歸。改成還沒要過的 Peer 留在 `PeerLedger::heldUntilAsked`、要了就送（replicon 是丟掉並記 log、作者在 `Add<AuthorizedClient>` 時再送；GYO 的 `PeerConnected` 在要求前就發，作者看不到何時要了，所以留著）。改了仍失敗：`ServerHost` 建 Peer 照位置傳 `0`，optional 變成「已要求 0」（除錯輸出看到 `asked 0`）；改 `std::nullopt` 後通過。
+  - C7：「送出＝收到＋遺失」原本碰巧在最後一幀沒有在途；加入晚一個來回後有 1 個在途（實測）。加「伺服器停下後只跑 Client 直到沒有在途」的前提。
+  - Module timeout：Client 最後的 ack 在路上，刷新了 `lastReceived`；伺服器先收一幀再過 3×4 秒。
+  - `[nr-hide-none-same]`、`[ns-unlimited-same]`：釘住的 hash 隨加入時序變；兩案的新值相同，重釘。
+  - G11：【3】。
+  - 以上的改判定的檢證寫在核准頁第 3 節。
+- 【3】：未綁定時 Client 訊息留在 `NetReplicaState::waitingClientMessages`，綁定的那一幀照順序送；輸入不送。net 264/264。G3、C10 照過，但理由變了（靠 Client 留著，不靠 `NetInbox::early`）；`early` 只剩手寫封包走得到 → 要不要拿掉交主會話（會推翻 #530 的 NT-12 第 7 條，排在使用者【4】之後），先不動。
+- 新增 G12（還沒要過的 Peer 之後要了舊世代：保留的計數；之前什麼都沒送）、G13（`InputTests.cpp`，未綁定時不送輸入）。
+- 突變 14 條（改寫 5、新增 8、殺手被改 1）：第一輪 11/14，補 G12 的判定、G13 的本地輸入、`wg-uplink-newest` 的殺手後 14/14 killed（`q23-mutants*.txt`）。
+- 文件：宣告 5.3、5.5、5.6 加修訂註記；net 頁第 8 節、NT-13 第 2、4 條、RC-NT30、RC-NT31；核准頁 X-13～X-15、第 3、4 節。
+- 遊戲端（加入時序改了）：world 344/344（1 skipped）、client 250/250（`q23-world-all.txt`、`q23-client-all.txt`）；net 266/266（`q23-net-all-r2.txt`）。

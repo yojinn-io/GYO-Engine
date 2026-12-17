@@ -287,3 +287,37 @@ TEST_CASE("input: without a controlled entity the server keeps only the window a
     CHECK_MESSAGE(counts.stored == counts.consumed + counts.expired + buffer->slots.size(),
                   "small thing 1: every slot stored is consumed, expired or still ahead");
 }
+
+TEST_CASE("input: a client World sends no input before it mirrors a server World (the World generation gate) [wg-g13]") {
+    N::MemoryLinkSettings link;
+    link.aToB.fixedDelaySteps = 3;
+    link.bToA.fixedDelaySteps = 3;
+    InputGame game(link);
+    game.Build();
+    // The client World gives its next tick's input every frame from the first one it can (its own Peer exists).
+    auto frame = [&game] {
+        if (N::PeerInput<Move>* local = N::LocalInput<Move>(game.ClientWorld())) {
+            const auto target = static_cast<std::uint32_t>(game.ClientWorld().Resource<W::Tick>()->value) + 1;
+            local->Set(target, ScriptAt(target), N::ViewTime{target, 0});
+        }
+        game.Frame();
+    };
+    auto staleOf = [&game] {
+        const K::EntityId peer = game.ServerPeer();
+        return peer == 0 ? 0 : DropOf(game.ServerWorld().Get<N::PeerLedger>(peer)->drops, N::ReplicaDrop::StaleGeneration);
+    };
+    auto bound = [&game] { return game.ClientWorld().Resource<N::NetReplicaState>()->generation.has_value(); };
+    for (int i = 0; i < 200 && !bound(); ++i) frame();
+    REQUIRE(bound());
+    for (int i = 0; i < 10; ++i) frame();
+    REQUIRE(game.ClientWorld().Resource<N::NetReplicaState>()->lastInputTick.has_value());
+    // A new client World on the same connection: again none before it mirrors the server World.
+    REQUIRE(static_cast<bool>(game.clientProduct->ReplaceWorld("Net", {})));
+    frame();
+    REQUIRE(!bound());
+    for (int i = 0; i < 200 && !bound(); ++i) frame();
+    REQUIRE(bound());
+    for (int i = 0; i < 20; ++i) frame();
+    CHECK_MESSAGE(staleOf() == 0, "[wg-g13-none-unbound] the server got no input of another server World");
+    CHECK_MESSAGE(game.ClientWorld().Resource<N::NetReplicaState>()->lastInputTick.has_value(), "[wg-g13-sent-bound] the client World sends input once it mirrors one");
+}

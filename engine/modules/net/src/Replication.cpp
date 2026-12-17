@@ -885,11 +885,22 @@ SystemResult ReplicateOut(ReplicaWorld world) {
         });
         if (!hasLedger) continue;
         ReadClient(ledger, *connection, generation, *server, connectionId);
-        if (server->GenerationOf(connectionId) != generation) {
-            // The World generation gate: nothing of this World goes to a client World that mirrors an earlier one;
-            // its server messages are not kept for later.
+        const std::optional<std::uint32_t> asked = server->GenerationOf(connectionId);
+        if (asked != generation) {
+            // The World generation gate: nothing of this World goes to a client World that asked for another one; its
+            // server messages are not kept for later. Before the client World first asks they are kept: it asks for
+            // this World unless the connection knows only an earlier one.
             for (const OutgoingServerMessage& message : outgoing) {
-                if (!message.recipient || *message.recipient == peerEntity) ++ledger.serverMessagesWithheld;
+                if (message.recipient && *message.recipient != peerEntity) continue;
+                if (asked) {
+                    ++ledger.serverMessagesWithheld;
+                } else {
+                    ledger.heldUntilAsked.push_back(message);
+                }
+            }
+            if (asked) {
+                ledger.serverMessagesWithheld += ledger.heldUntilAsked.size();
+                ledger.heldUntilAsked.clear();
             }
             (void)world.Modify<PeerLedger>(peerEntity, [&](PeerLedger& kept) { kept = std::move(ledger); });
             continue;
@@ -1105,8 +1116,11 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             // need the structure the client has once this tick's update is applied. When this tick's update was
             // refused, its changes go with a later tick's, so the message needs this tick (NT-12 (4)); an independent
             // one needs none.
+            // Those kept until the client World asked go first, with the next tick (B2).
             const std::optional<std::uint32_t> needed = structureRefused ? std::optional<std::uint32_t>(tick) : ledger.lastStructureTick;
-            for (const OutgoingServerMessage& message : outgoing) {
+            std::vector<OutgoingServerMessage> held;
+            if (newTick) held = std::exchange(ledger.heldUntilAsked, {});
+            for (const std::vector<OutgoingServerMessage>* messages : {&held, &outgoing}) for (const OutgoingServerMessage& message : *messages) {
                 if (message.recipient && *message.recipient != peerEntity) continue;
                 const MessageEntryBase& entry = *registry->messages[message.wire];
                 std::vector<std::byte> messageBody;
@@ -2289,6 +2303,32 @@ std::uint32_t NewestGeneration(const ClientSession& client, const Connection& co
     return stamp ? std::max(accepted, stamp->worldGeneration) : accepted;
 }
 
+// A client's way up: its connection (none: not connected or no Peer yet).
+struct Uplink {
+    Connection* connection = nullptr;
+};
+Uplink UplinkOf(NetService* service, const Kernel::EntityId peer) {
+    ClientSession* client = service != nullptr ? service->Client() : nullptr;
+    Connection* connection = client != nullptr && client->State() != ClientState::Disconnected ? client->Transport() : nullptr;
+    if (connection == nullptr || peer == 0) return {};
+    return {connection};
+}
+
+// One client message of a client World that mirrors a server World, for that generation and the World's epoch.
+void SendUp(Connection& connection, const NetRegistry& registry, NetReplicaState& state, const std::uint16_t wire,
+            std::span<const std::byte> bytes) {
+    std::vector<std::byte> body;
+    NetWriter writer(body);
+    Head(writer, Kind::ClientMessage, *state.generation, state.epoch);
+    writer.Value(wire);
+    writer.Bytes(bytes);
+    if (connection.Send(*registry.clientMessages[wire]->channelIndex, body)) {
+        ++state.clientMessagesSent;
+    } else {
+        ++state.clientMessagesRejected;
+    }
+}
+
 } // namespace
 
 SystemResult ApplyReplication(ReplicaWorld world) {
@@ -2297,10 +2337,8 @@ SystemResult ApplyReplication(ReplicaWorld world) {
     RollingBack rollingBack;
     std::vector<bool> rollbackComponents, rollbackResources;
     bool rollsBack = false;
-    bool resyncPending = false;
     (void)world.Read<NetWorldLink>([&](const NetWorldLink& link) {
         service = link.service;
-        resyncPending = link.resyncPending;
         registry = link.registry;
         rollsBack = link.rollsBack;
         rollbackComponents = link.rollbackComponents;
@@ -2326,20 +2364,17 @@ SystemResult ApplyReplication(ReplicaWorld world) {
     NetReplicaState state;
     (void)world.Modify<NetReplicaState>([&](NetReplicaState& kept) { state = std::move(kept); });
 
-    // The World generation gate: a client World asks for the newest server World the connection knows of. Before it
-    // has one, it asks again when the connection learns of a newer one (the server sends nothing to a client World
-    // that asked for an earlier one).
+    // The World generation gate: every client World asks for the newest server World the connection knows of, with a
+    // resync under its epoch (set when it was prepared); the server sends it nothing before. Before it mirrors one, it
+    // asks again when the connection learns of a newer one (the server sends nothing to a client World that asked for
+    // an earlier one).
     const std::uint32_t newest = NewestGeneration(*client, *connection);
-    const bool askAgain = !state.generation && newest > state.askedGeneration.value_or(client->Accepted()->worldGeneration);
-    if (resyncPending || askAgain) {
-        // This World replaced an earlier one on the same connection: ask for everything again, under its epoch (set
-        // when it was prepared).
+    if (!state.generation && (!state.askedGeneration || newest > *state.askedGeneration)) {
         std::vector<std::byte> body;
         NetWriter writer(body);
         Head(writer, Kind::Resync, newest, state.epoch);
         // Refused (the queue is full): asked again next frame. Lost, the server would never reach this World's epoch.
         if (connection->Send(kConfirmChannel, body)) {
-            (void)world.Modify<NetWorldLink>([](NetWorldLink& link) { link.resyncPending = false; });
             state.askedGeneration = newest;
             ++state.resyncsSent;
         }
@@ -2545,6 +2580,11 @@ SystemResult ApplyReplication(ReplicaWorld world) {
         state.replacedGenerations.push_back(newest);
         state.noticedGeneration = newest;
     }
+    // The client messages written before this World mirrored a server World, in order, now that it does.
+    if (state.generation && !state.waitingClientMessages.empty()) {
+        for (const WaitingClientMessage& waiting : state.waitingClientMessages) SendUp(*connection, *registry, state, waiting.wire, waiting.bytes);
+        state.waitingClientMessages.clear();
+    }
     if (result) result = MarkNotReceivingAll(world, state.receiving);
     (void)world.Modify<NetReplicaState>([&](NetReplicaState& kept) { kept = std::move(state); });
     return result;
@@ -2730,40 +2770,19 @@ SystemResult ReceiveClientMessages(ReplicaWorld world) {
     return {};
 }
 
-namespace {
-
-// A client's way up: its connection (none: not connected or no Peer yet) and the server World and client epoch its
-// messages are for (the World generation gate: the one this World mirrors, else the newest the connection knows of).
-struct Uplink {
-    Connection* connection = nullptr;
-    std::uint32_t generation = 0;
-    std::uint32_t epoch = 0;
-};
-Uplink UplinkOf(NetService* service, const Kernel::EntityId peer, const NetReplicaState& state) {
-    ClientSession* client = service != nullptr ? service->Client() : nullptr;
-    Connection* connection = client != nullptr && client->State() != ClientState::Disconnected ? client->Transport() : nullptr;
-    if (connection == nullptr || peer == 0) return {};
-    return {connection, state.generation.value_or(NewestGeneration(*client, *connection)), state.epoch};
-}
-
-} // namespace
-
 void SendClientMessage(const NetWorldLink& link, NetReplicaState& state, const std::uint16_t wire, std::span<const std::byte> bytes) {
-    const Uplink up = UplinkOf(link.service, link.clientPeer, state);
+    const Uplink up = UplinkOf(link.service, link.clientPeer);
     if (up.connection == nullptr) {
         ++state.clientMessagesUnsent;
         return;
     }
-    std::vector<std::byte> body;
-    NetWriter writer(body);
-    Head(writer, Kind::ClientMessage, up.generation, up.epoch);
-    writer.Value(wire);
-    writer.Bytes(bytes);
-    if (up.connection->Send(*link.registry->clientMessages[wire]->channelIndex, body)) {
-        ++state.clientMessagesSent;
-    } else {
-        ++state.clientMessagesRejected;
+    // The World generation gate: a client World sends nothing before it mirrors a server World; what it writes before
+    // waits, in order, and goes with the generation it mirrors (ApplyReplication).
+    if (!state.generation) {
+        state.waitingClientMessages.push_back(WaitingClientMessage{wire, std::vector<std::byte>(bytes.begin(), bytes.end())});
+        return;
     }
+    SendUp(*up.connection, *link.registry, state, wire, bytes);
 }
 
 // Client, Main/Last before SendNet: once a tick, each input's last slots of its own Peer, Unreliable.
@@ -2780,17 +2799,19 @@ SystemResult SendInputs(ReplicaWorld world) {
     // One message a tick (D-11).
     const std::uint64_t tick = world.Read<WorldTime::Tick>([](const WorldTime::Tick& t) { return t.value; })->value_or(0);
     bool due = false;
-    Uplink up;
+    const Uplink up = UplinkOf(service, peer);
+    std::uint32_t generation = 0, epoch = 0;
     (void)world.Modify<NetReplicaState>([&](NetReplicaState& state) {
-        up = UplinkOf(service, peer, state);
-        if (up.connection == nullptr) return;
+        // The World generation gate: no input before this World mirrors a server World (the server counts the ticks
+        // it has none for).
+        if (up.connection == nullptr || !state.generation) return;
         due = !state.lastInputTick || *state.lastInputTick != tick;
         state.lastInputTick = tick;
+        generation = *state.generation;
+        epoch = state.epoch;
     });
     if (!due) return {};
     Connection* connection = up.connection;
-    const std::uint32_t generation = up.generation;
-    const std::uint32_t epoch = up.epoch;
     for (const auto& entry : registry->inputs) {
         std::vector<std::byte> body;
         NetWriter writer(body);

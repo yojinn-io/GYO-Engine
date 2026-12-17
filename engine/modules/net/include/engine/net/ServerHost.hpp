@@ -64,9 +64,9 @@ public:
     // The client World's epoch on one connection (R2): from its request, changed by its resyncs.
     [[nodiscard]] std::uint32_t EpochOf(std::uint32_t connectionId) const;
     void SetEpoch(std::uint32_t connectionId, std::uint32_t epoch);
-    // The server World generation the client World on one connection is for: the first server World it had a Peer in,
-    // then the one its last resync asked for (0: none yet).
-    [[nodiscard]] std::uint32_t GenerationOf(std::uint32_t connectionId) const;
+    // The server World generation the client World on one connection asked for with its last resync (none: it has not
+    // asked yet; every client World asks once, the World generation gate).
+    [[nodiscard]] std::optional<std::uint32_t> GenerationOf(std::uint32_t connectionId) const;
     void SetGeneration(std::uint32_t connectionId, std::uint32_t generation);
     // The bytes of every datagram sent on one connection so far (G-8).
     [[nodiscard]] std::uint64_t BytesSentTo(std::uint32_t connectionId) const;
@@ -79,7 +79,7 @@ private:
         std::uint64_t userId = 0;
         std::uint64_t salt = 0;
         std::uint32_t epoch = 0;
-        std::uint32_t generation = 0;
+        std::optional<std::uint32_t> generation;
         Connection connection;
         NetTime lastReceived{0};
         NetTime lastSent{0};

@@ -2151,8 +2151,8 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "    if (up.connection->Send(*link.registry->clientMessages[wire]->channelIndex, body)) {",
-   "replace": "    if (up.connection->Send(kConfirmChannel, body)) {",
+   "find": "    if (connection.Send(*registry.clientMessages[wire]->channelIndex, body)) {\n",
+   "replace": "    if (connection.Send(kConfirmChannel, body)) {\n",
    "target": "gyo_net_tests",
    "cases": "client message: what a client writes*",
    "expect": "\\[nc\\-arrives\\]"
@@ -3537,39 +3537,39 @@
     "net NT-13"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "    const bool askAgain = !state.generation && newest > state.askedGeneration.value_or(client->Accepted()->worldGeneration);\n",
-   "replace": "    const bool askAgain = false;\n",
+   "find": "    if (!state.generation && (!state.askedGeneration || newest > *state.askedGeneration)) {\n",
+   "replace": "    if (!state.generation && !state.askedGeneration) {\n",
    "target": "gyo_net_tests",
    "cases": "replication: G2b*",
    "expect": "wg\\-g2b\\-"
   },
   {
    "id": "wg-uplink-newest",
-   "what": "a client World's messages carry the newest generation the connection knows of, not the one it mirrors",
+   "what": "a client World's messages carry another generation than the one it mirrors",
    "guards": [
     "world-generation-gate declaration 5",
     "net NT-13"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "    return {connection, state.generation.value_or(NewestGeneration(*client, *connection)), state.epoch};\n",
-   "replace": "    return {connection, NewestGeneration(*client, *connection), state.epoch};\n",
+   "find": "    Head(writer, Kind::ClientMessage, *state.generation, state.epoch);\n",
+   "replace": "    Head(writer, Kind::ClientMessage, *state.generation + 1, state.epoch);\n",
    "target": "gyo_net_tests",
-   "cases": "replication: G3*",
-   "expect": "wg\\-g3\\-old\\-world"
+   "cases": "replication: G11*",
+   "expect": "wg\\-g11\\-"
   },
   {
    "id": "wg-pause-skipped",
-   "what": "a replaced server World sends to a connection whose client World is for an earlier one",
+   "what": "the server sends a Peer this World before its client World asked for it",
    "guards": [
     "world-generation-gate declaration 5",
     "net NT-13"
    ],
-   "file": "engine/modules/net/src/NetModule.cpp",
-   "find": "            if (server->GenerationOf(id) == 0) server->SetGeneration(id, service.Generation());\n",
-   "replace": "            server->SetGeneration(id, service.Generation());\n",
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (asked != generation) {\n",
+   "replace": "        if (asked && asked != generation) {\n",
    "target": "gyo_net_tests",
-   "cases": "replication: G1 *",
-   "expect": "wg\\-g1\\-paused"
+   "cases": "replication: G12*",
+   "expect": "wg\\-g12\\-not\\-sent"
   },
   {
    "id": "wg-resync-any-generation",
@@ -3594,8 +3594,8 @@
     "net-channels declaration 7 (C11)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (server->GenerationOf(connectionId) != generation) {\n",
-   "replace": "        if (server->GenerationOf(connectionId) != generation && outgoing.empty()) {\n",
+   "find": "        if (asked != generation) {\n",
+   "replace": "        if (asked != generation && outgoing.empty()) {\n",
    "target": "gyo_net_tests",
    "cases": "replication: G4*,channel: C11*",
    "expect": "wg\\-g4\\-counted|nch\\-c11\\-"
@@ -3655,6 +3655,118 @@
    "target": "gyo_net_tests",
    "cases": "diff: C8*",
    "expect": "nch\\-c8\\-"
+  },
+  {
+   "id": "wg-first-world-silent",
+   "what": "a client World that replaced none does not ask for its server World",
+   "guards": [
+    "world-generation-gate declaration 5.5 (Q2=A, explicit resync)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    if (!state.generation && (!state.askedGeneration || newest > *state.askedGeneration)) {\n",
+   "replace": "    if (!state.generation && state.askedGeneration && newest > *state.askedGeneration) {\n",
+   "target": "gyo_net_tests",
+   "cases": "replication: G10*",
+   "expect": "wg\\-g10\\-"
+  },
+  {
+   "id": "wg-new-peer-asked",
+   "what": "a new connection counts as having asked for a server World (generation 0)",
+   "guards": [
+    "world-generation-gate declaration 5.5 (Q2=A, explicit resync)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/ServerHost.cpp",
+   "find": "request->epoch, std::nullopt, Connection(std::move(transport))",
+   "replace": "request->epoch, 0u, Connection(std::move(transport))",
+   "target": "gyo_net_tests",
+   "cases": "scenario: a client connecting in a frame without a fixed step*",
+   "expect": "R1: each Peer"
+  },
+  {
+   "id": "wg-unasked-messages-dropped",
+   "what": "the server messages for a Peer whose client World has not asked yet are dropped (counted)",
+   "guards": [
+    "world-generation-gate declaration 5.5 (Q2=A, explicit resync)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                    ledger.heldUntilAsked.push_back(message);\n",
+   "replace": "                    ++ledger.serverMessagesWithheld;\n",
+   "target": "gyo_net_tests",
+   "cases": "scenario: a client connecting in a frame without a fixed step*",
+   "expect": "R1: each Peer"
+  },
+  {
+   "id": "wg-unasked-messages-kept",
+   "what": "the server messages kept until a Peer's client World asked are never sent",
+   "guards": [
+    "world-generation-gate declaration 5.5 (Q2=A, explicit resync)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            if (newTick) held = std::exchange(ledger.heldUntilAsked, {});\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "scenario: a client connecting in a frame without a fixed step*",
+   "expect": "R1: each Peer"
+  },
+  {
+   "id": "wg-unasked-other-uncounted",
+   "what": "the server messages kept for a Peer whose client World then asked for another server World go uncounted",
+   "guards": [
+    "world-generation-gate declaration 5.5 (Q2=A, explicit resync)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                ledger.serverMessagesWithheld += ledger.heldUntilAsked.size();\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "replication: G12*",
+   "expect": "wg\\-g12\\-"
+  },
+  {
+   "id": "wg-unbound-sends-dropped",
+   "what": "a client World's messages written before it mirrors a server World are dropped (counted unsent)",
+   "guards": [
+    "world-generation-gate declaration 5.3 (Q3=B, nothing sent before binding)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        state.waitingClientMessages.push_back(WaitingClientMessage{wire, std::vector<std::byte>(bytes.begin(), bytes.end())});\n",
+   "replace": "        ++state.clientMessagesUnsent;\n",
+   "target": "gyo_net_tests",
+   "cases": "replication: G11*",
+   "expect": "wg\\-g11\\-"
+  },
+  {
+   "id": "wg-unbound-waiting-kept",
+   "what": "a client World's messages written before it mirrors a server World are never sent",
+   "guards": [
+    "world-generation-gate declaration 5.3 (Q3=B, nothing sent before binding)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    if (state.generation && !state.waitingClientMessages.empty()) {\n",
+   "replace": "    if (false) {\n",
+   "target": "gyo_net_tests",
+   "cases": "replication: G11*",
+   "expect": "wg\\-g11\\-"
+  },
+  {
+   "id": "wg-unbound-inputs",
+   "what": "a client World sends input before it mirrors a server World",
+   "guards": [
+    "world-generation-gate declaration 5.3 (Q3=B, nothing sent before binding)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (up.connection == nullptr || !state.generation) return;\n        due = !state.lastInputTick || *state.lastInputTick != tick;\n        state.lastInputTick = tick;\n        generation = *state.generation;\n",
+   "replace": "        if (up.connection == nullptr) return;\n        due = !state.lastInputTick || *state.lastInputTick != tick;\n        state.lastInputTick = tick;\n        generation = state.generation.value_or(0);\n",
+   "target": "gyo_net_tests",
+   "cases": "input: a client World sends no input*",
+   "expect": "wg\\-g13\\-"
   }
  ]
 }
