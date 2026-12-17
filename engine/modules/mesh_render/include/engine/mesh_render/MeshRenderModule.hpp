@@ -96,9 +96,17 @@ public:
     [[nodiscard]] std::uint64_t SsaoSkipped() const noexcept { return ssaoSkipped_.load(std::memory_order_relaxed); }
     void SetSsaoSkipped(const std::uint64_t skipped) noexcept { ssaoSkipped_.store(skipped, std::memory_order_relaxed); }
     // The last frame's 3D cameras with TemporalAntiAliasing that did not draw it: a camera with Msaa above Off (render's
-    // TaaSkipped; D declaration 2.3 point 5; Bevy asks for Msaa::Off). Their pictures are not anti-aliased by it.
+    // IsMultisampled; D declaration 2.3 point 5; Bevy asks for Msaa::Off). Their pictures are not anti-aliased by it.
     [[nodiscard]] std::uint64_t TaaSkipped() const noexcept { return taaSkipped_.load(std::memory_order_relaxed); }
     void SetTaaSkipped(const std::uint64_t skipped) noexcept { taaSkipped_.store(skipped, std::memory_order_relaxed); }
+    // The last frame's 3D cameras with DepthOfField that did not draw it: a camera with Msaa above Off (render's
+    // IsMultisampled; G declaration 1.2 point 2: SDL samples no multisampled depth). Their pictures are not blurred.
+    [[nodiscard]] std::uint64_t DepthOfFieldSkipped() const noexcept { return depthOfFieldSkipped_.load(std::memory_order_relaxed); }
+    void SetDepthOfFieldSkipped(const std::uint64_t skipped) noexcept { depthOfFieldSkipped_.store(skipped, std::memory_order_relaxed); }
+    // The last frame's 3D cameras with MotionBlur that did not draw it: a camera with Msaa above Off (render's
+    // IsMultisampled; G declaration 2.3 point 1: its motion target is single-sampled). Their pictures are not blurred.
+    [[nodiscard]] std::uint64_t MotionBlurSkipped() const noexcept { return motionBlurSkipped_.load(std::memory_order_relaxed); }
+    void SetMotionBlurSkipped(const std::uint64_t skipped) noexcept { motionBlurSkipped_.store(skipped, std::memory_order_relaxed); }
 
 private:
     std::atomic<std::uint64_t> waiting_{0};
@@ -107,6 +115,8 @@ private:
     std::atomic<std::uint64_t> shadowMapsDropped_{0};
     std::atomic<std::uint64_t> ssaoSkipped_{0};
     std::atomic<std::uint64_t> taaSkipped_{0};
+    std::atomic<std::uint64_t> depthOfFieldSkipped_{0};
+    std::atomic<std::uint64_t> motionBlurSkipped_{0};
     mutable std::mutex mutex_;
     Render::MaterialReport materials_;
 };

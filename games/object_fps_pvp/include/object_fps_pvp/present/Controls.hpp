@@ -9,10 +9,11 @@
 namespace object_fps_pvp::present {
 
 // The Client's controls: when the game takes the pointer, how a frame of keys and mouse becomes the player's input
-// for its next step, and which press is a shot. Master's PointerCapture rules (the click or Tab that takes the
-// pointer is not a shot; Tab again, Escape or losing the focus gives it back), on the frame's state instead of an
-// event list (the input Module keeps the state; the order inside one frame is not needed by these rules); and the
-// game's own request for the pointer (RequestPointer), taken as soon as the frame lets it.
+// for its next step, and which press is a shot. Master's PointerCapture rules (the click that takes the pointer is
+// not a shot; Escape or losing the focus gives it back), on the frame's state instead of an event list (the input
+// Module keeps the state; the order inside one frame is not needed by these rules); and the game's own request for the
+// pointer (RequestPointer), taken as soon as the frame lets it. Tab is not the controls': it opens the inventory, a
+// page whose box has the pointer (inventory-i4-ui declaration 4.1).
 
 // controls/controls.json (version 1): how long the holster key is held before the player holsters (seconds, positive).
 // Only the Client reads it; the rules of a step do not see it.
@@ -30,10 +31,9 @@ struct ControlsFrame final {
     bool focused = false;
     bool insideWindow = false;
     // A screen whose UI takes the input is up (a dialog over the game): the game does not have the pointer, whichever
-    // way the screen came up; its clicks and Tab are the UI's.
+    // way the screen came up; its clicks are the UI's.
     bool uiHasPointer = false;
     // Pressed this frame.
-    bool tab = false;
     bool escape = false;
     bool click = false;
     bool jump = false;

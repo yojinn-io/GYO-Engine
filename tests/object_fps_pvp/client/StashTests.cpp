@@ -43,12 +43,15 @@ std::vector<PW::CarriedItem> FullPockets() {
             Carried("nail_ammo", "pocket_4", 0, 60)};
 }
 
-void CheckRefused(const PC::StashMove& move, const PC::PlayerSave& save, const PC::StashRefusalCode code, const char* what) {
+// Refused: the save as it was, no slot; the item the move is about (none given: the stash's first, as a take-out's).
+void CheckRefused(const PC::StashMove& move, const PC::PlayerSave& save, const PC::StashRefusalCode code, const char* text,
+                  const std::optional<PC::StashedItem>& about = std::nullopt) {
+    const std::string what(text); // doctest writes a const char* in a _MESSAGE as a number
     REQUIRE_MESSAGE(move.refused.has_value(), "[st-take-refused] " << what);
     CHECK_MESSAGE(move.refused->code == code, "[st-take-refused] " << what << ": " << PC::ToString(move.refused->code));
     CHECK_MESSAGE(move.save == save, "[st-take-refused] " << what << ": the save as it was");
     CHECK_MESSAGE(move.slots.empty(), "[st-take-refused] " << what);
-    const PC::StashedItem item = save.stash.empty() ? PC::StashedItem{} : save.stash[0];
+    const PC::StashedItem item = about.value_or(save.stash.empty() ? PC::StashedItem{} : save.stash[0]);
     CHECK_MESSAGE(move.item == item, "[st-take-refused] " << what << ": the item as the save has it, " << move.item.item);
 }
 
@@ -177,6 +180,130 @@ TEST_CASE("client: stash: the pockets full, taking out goes into the worn backpa
     CheckRefused(PC::TakeOut(rules, tooDeep, 0), tooDeep, PC::StashRefusalCode::NoSlot, "a tree that would go nine deep");
 }
 
+TEST_CASE("client: stash: taken out into a chosen slot, the item goes there whole; a slot of another kind, a taken one or too deep is refused") {
+    PW::GameRules rules = ShippedRules();
+    const PW::CarriedItem pack = Carried("pack_basic", "backpack");
+    // Into the character's pocket_3, not the first free one: whole, the stack too, and it leaves the stash.
+    const PC::PlayerSave pocket = SaveOf({pack}, {{"nail_ammo", 0, 25}, {"nailer_v2", 7, 0}});
+    const std::vector<std::size_t> character;
+    const PC::StashMove box = PC::TakeOutTo(rules, pocket, 0, character, "pocket_3");
+    REQUIRE_MESSAGE(!box.refused, "[i4u-stash-slot] " << PC::ToString(box.refused->code));
+    CHECK_MESSAGE(box.save == SaveOf({pack, Carried("nail_ammo", "pocket_3", 0, 25)}, {{"nailer_v2", 7, 0}}), "[i4u-stash-slot] the chosen pocket");
+    CHECK_MESSAGE(box.slots == std::vector<std::string>{"pocket_3"}, "[i4u-stash-slot]");
+    CHECK_MESSAGE((box.item == PC::StashedItem{"nail_ammo", 0, 25}), "[i4u-stash-slot] what moved");
+    // Into a slot of the worn backpack (the holder by its place in the carried list).
+    const std::vector<std::size_t> inPack{0};
+    const PC::StashMove packed = PC::TakeOutTo(rules, pocket, 0, inPack, "pack_2");
+    REQUIRE_MESSAGE(!packed.refused, "[i4u-stash-slot] into the pack");
+    PW::CarriedItem filled = pack;
+    filled.contents = {Carried("nail_ammo", "pack_2", 0, 25)};
+    CHECK_MESSAGE(packed.save.carried == std::vector<PW::CarriedItem>{filled}, "[i4u-stash-slot] into the pack's second slot");
+    // A backpack into the backpack slot, what is inside it with it.
+    PW::CarriedItem full = pack;
+    full.contents = {Carried("nail_ammo", "pack_1", 0, 30)};
+    const PC::StashMove worn = PC::TakeOutTo(rules, SaveOf({}, {{"pack_basic", 0, 0, full.contents}}), 0, character, "backpack");
+    REQUIRE_MESSAGE(!worn.refused, "[i4u-stash-slot] a backpack");
+    CHECK_MESSAGE(worn.save.carried == std::vector<PW::CarriedItem>{full}, "[i4u-stash-slot-contents] what is inside it goes with it");
+    // The Nailer into a pocket: a slot of another kind.
+    CheckRefused(PC::TakeOutTo(rules, SaveOf({}, {{"nailer_v2", 7, 0}}), 0, character, "pocket_1"), SaveOf({}, {{"nailer_v2", 7, 0}}),
+                 PC::StashRefusalCode::WrongKind, "a weapon into a pocket");
+    // A pocket another box is in (the stash's box joins no stack this way).
+    const PC::PlayerSave taken = SaveOf({Carried("nail_ammo", "pocket_1", 0, 10)}, {{"nail_ammo", 0, 25}});
+    CheckRefused(PC::TakeOutTo(rules, taken, 0, character, "pocket_1"), taken, PC::StashRefusalCode::SlotTaken, "a pocket with a box in it");
+    // No such slot, no such holder.
+    CheckRefused(PC::TakeOutTo(rules, taken, 0, character, "pocket_9"), taken, PC::StashRefusalCode::NoSuchSlot, "a slot the character has not");
+    const std::vector<std::size_t> nowhere{5};
+    CheckRefused(PC::TakeOutTo(rules, taken, 0, nowhere, "pack_1"), taken, PC::StashRefusalCode::NoSuchSlot, "a holder not carried");
+    // A pouch tree eight deep into the pack (depth 2 + 8 > 8).
+    sim::ItemDefinition pouch = rules.items[*PW::FindItem(rules, "pack_basic")];
+    pouch.id = "pouch";
+    pouch.slots = {"pack"};
+    pouch.container = {sim::EquipmentSlot{"p1", "pack"}};
+    rules.items.push_back(pouch);
+    PW::CarriedItem deep = Carried("pouch", "p1");
+    for (int level = 0; level < 7; ++level) {
+        PW::CarriedItem outer = Carried("pouch", "p1");
+        outer.contents = {deep};
+        deep = outer;
+    }
+    const PC::PlayerSave tooDeep = SaveOf({pack}, {{"pouch", 0, 0, deep.contents}});
+    CheckRefused(PC::TakeOutTo(rules, tooDeep, 0, inPack, "pack_1"), tooDeep, PC::StashRefusalCode::TooDeep, "a tree that would go nine deep");
+}
+
+TEST_CASE("client: stash: an item inside a carried container put away by its place; the rest of the container stays") {
+    const PW::CarriedItem box = Carried("nail_ammo", "pack_2", 0, 25);
+    PW::CarriedItem pack = Carried("pack_basic", "backpack");
+    pack.contents = {Carried("nail_ammo", "pack_1", 0, 10), box};
+    const PC::PlayerSave save = SaveOf({Carried("nailer_v2", "primary", 7), pack}, {{"nailer_v2", 3, 0}});
+    const std::vector<std::size_t> second{1, 1};
+    const PC::StashMove moved = PC::PutAway(save, second);
+    REQUIRE_MESSAGE(!moved.refused, "[i4u-stash-path] " << PC::ToString(moved.refused->code));
+    PW::CarriedItem left = pack;
+    left.contents = {Carried("nail_ammo", "pack_1", 0, 10)};
+    CHECK_MESSAGE(moved.save == SaveOf({Carried("nailer_v2", "primary", 7), left}, {{"nailer_v2", 3, 0}, {"nail_ammo", 0, 25}}),
+                  "[i4u-stash-path] the pack's second box to the end of the stash");
+    CHECK_MESSAGE((moved.item == PC::StashedItem{"nail_ammo", 0, 25}), "[i4u-stash-path] what moved");
+    // By index, as before: the top of the list.
+    const std::vector<std::size_t> first{0};
+    CHECK_MESSAGE(PC::PutAway(save, first).save == PC::PutAway(save, 0).save, "[i4u-stash-path] a top-level index as the index");
+    const std::vector<std::size_t> nowhere{1, 5};
+    CheckRefused(PC::PutAway(save, nowhere), save, PC::StashRefusalCode::NoEntry, "no item at that place", PC::StashedItem{});
+    CheckRefused(PC::PutAway(save, std::vector<std::size_t>{}), save, PC::StashRefusalCode::NoEntry, "no place", PC::StashedItem{});
+}
+
+TEST_CASE("client: stash: a carried item moved to another carried slot goes there whole; a slot it does not go in, a taken one or itself is refused") {
+    PW::GameRules rules = ShippedRules();
+    PW::CarriedItem pack = Carried("pack_basic", "backpack");
+    pack.contents = {Carried("nail_ammo", "pack_1", 0, 10)};
+    const PW::CarriedItem nailer = Carried("nailer_v2", "primary", 7);
+    const PC::PlayerSave save = SaveOf({Carried("nail_ammo", "pocket_1", 0, 40), nailer, pack}, {});
+    const std::vector<std::size_t> character;
+    const std::vector<std::size_t> pocket{0};
+    const std::vector<std::size_t> inPack{2};
+    // A pocket's box to pocket_3: the same place in the list, its slot changed.
+    const PC::StashMove across = PC::MoveCarried(rules, save, pocket, character, "pocket_3");
+    REQUIRE_MESSAGE(!across.refused, "[i4u-stash-move] " << PC::ToString(across.refused->code));
+    CHECK_MESSAGE(across.save == SaveOf({nailer, pack, Carried("nail_ammo", "pocket_3", 0, 40)}, {}), "[i4u-stash-move] to pocket_3");
+    CHECK_MESSAGE(across.slots == std::vector<std::string>{"pocket_3"}, "[i4u-stash-move]");
+    CHECK_MESSAGE((across.item == PC::StashedItem{"nail_ammo", 0, 40}), "[i4u-stash-move] what moved");
+    // Into the pack, which comes after it in the list (its index as the list is before the move).
+    const PC::StashMove packed = PC::MoveCarried(rules, save, pocket, inPack, "pack_2");
+    REQUIRE_MESSAGE(!packed.refused, "[i4u-stash-move] into the pack " << PC::ToString(packed.refused->code));
+    PW::CarriedItem filled = pack;
+    filled.contents.push_back(Carried("nail_ammo", "pack_2", 0, 40));
+    CHECK_MESSAGE(packed.save == SaveOf({nailer, filled}, {}), "[i4u-stash-move] the holder found after the item left the list");
+    // Out of the pack to a pocket.
+    const std::vector<std::size_t> packBox{2, 0};
+    const PC::StashMove out = PC::MoveCarried(rules, save, packBox, character, "pocket_2");
+    REQUIRE_MESSAGE(!out.refused, "[i4u-stash-move] out of the pack");
+    PW::CarriedItem emptied = pack;
+    emptied.contents.clear();
+    CHECK_MESSAGE(out.save == SaveOf({Carried("nail_ammo", "pocket_1", 0, 40), nailer, emptied, Carried("nail_ammo", "pocket_2", 0, 10)}, {}),
+                  "[i4u-stash-move] out of the pack");
+    // The Nailer to a pocket: another kind. A taken pocket. The pack into itself. Nothing there.
+    const std::vector<std::size_t> gun{1};
+    CheckRefused(PC::MoveCarried(rules, save, gun, character, "pocket_2"), save, PC::StashRefusalCode::WrongKind, "a weapon into a pocket",
+                 PC::StashedItem{"nailer_v2", 7, 0});
+    CheckRefused(PC::MoveCarried(rules, save, packBox, character, "pocket_1"), save, PC::StashRefusalCode::SlotTaken, "a taken pocket",
+                 PC::StashedItem{"nail_ammo", 0, 10});
+    CheckRefused(PC::MoveCarried(rules, save, inPack, inPack, "pack_2"), save, PC::StashRefusalCode::Cycle, "the pack into itself",
+                 PC::StashedItem{"pack_basic", 0, 0, pack.contents});
+    const std::vector<std::size_t> nowhere{7};
+    CheckRefused(PC::MoveCarried(rules, save, nowhere, character, "pocket_2"), save, PC::StashRefusalCode::NoEntry, "no item there");
+    // A pouch into its own slot, another pouch beside it in the pack: refused, not put into the other one.
+    sim::ItemDefinition pouch = rules.items[*PW::FindItem(rules, "pack_basic")];
+    pouch.id = "pouch";
+    pouch.slots = {"pack"};
+    pouch.container = {sim::EquipmentSlot{"p1", "pack"}};
+    rules.items.push_back(pouch);
+    PW::CarriedItem pouches = Carried("pack_basic", "backpack");
+    pouches.contents = {Carried("pouch", "pack_1"), Carried("pouch", "pack_2")};
+    const PC::PlayerSave nested = SaveOf({pouches}, {});
+    const std::vector<std::size_t> first{0, 0};
+    CheckRefused(PC::MoveCarried(rules, nested, first, first, "p1"), nested, PC::StashRefusalCode::Cycle, "a pouch into itself",
+                 PC::StashedItem{"pouch", 0, 0});
+}
+
 TEST_CASE("client: stash: a move to the save writes it once and nothing else of it; what moves nothing, or a save that does not read, is not written") {
     const PW::GameRules rules = ShippedRules();
     SaveFolder folder;
@@ -204,6 +331,21 @@ TEST_CASE("client: stash: a move to the save writes it once and nothing else of 
     REQUIRE_MESSAGE(none.has_value(), "[st-save]");
     CHECK_MESSAGE(none->refused.has_value(), "[st-save] no item there");
     CHECK_MESSAGE(folder.Bytes() == relaid, "[st-save] what moves nothing is not written");
+
+    // By place: a carried item moved, and put away.
+    REQUIRE(PC::WriteSave(folder.Path(), SaveOf({Carried("nail_ammo", "pocket_1", 0, 30)}, {})).has_value());
+    const std::vector<std::size_t> character;
+    const std::vector<std::size_t> first{0};
+    const auto across = PC::MoveCarriedInSave(folder.Path(), rules, first, character, "pocket_4");
+    REQUIRE_MESSAGE((across.has_value() && !across->refused), "[st-save] moved");
+    read = PC::ReadSave(folder.Path());
+    REQUIRE(read.has_value());
+    CHECK_MESSAGE(*read == SaveOf({Carried("nail_ammo", "pocket_4", 0, 30)}, {}), "[st-save] moved, written");
+    const auto away = PC::PutAwayInSave(folder.Path(), first);
+    REQUIRE_MESSAGE((away.has_value() && !away->refused), "[st-save] put away by place");
+    read = PC::ReadSave(folder.Path());
+    REQUIRE(read.has_value());
+    CHECK_MESSAGE(*read == SaveOf({}, {{"nail_ammo", 0, 30}}), "[st-save] put away by place, written");
 
     folder.Put("{ not a save");
     CHECK_FALSE_MESSAGE(PC::PutAwayInSave(folder.Path(), 0).has_value(), "[st-save] a save that does not read");
