@@ -2,15 +2,15 @@
 
 「任務卡」harness 調整，2026-12-17。上層：GYO2 重建主會話（架構師）。
 
-**狀態**：整體方案。待決事項 D1～D9 由本卡判定（使用者 12-17：「你先自己判，完了交給一個subagent做對抗，我最後只看整體方案。」），經敵對式檢查（第 7 節）後交使用者看。**實作在 gyo2 搬到 master 之後開動**（使用者 12-17：「你現在做準備工作等gyo2分支合併到master後開動」）；在那之前只做不改規則的準備（規則對照的整理、突變選取的試算），規則檔與流程文件都不動。
+**狀態**：整體方案（修訂 1，已處置敵對式檢查，第 8 節）。D1～D9 由本卡判定（HANDOFF `v8-arch-gyo2-1217-harness-self-judge`：「你先自己判，完了交給一個subagent做對抗，我最後只看整體方案。」）。**實作在 gyo2 搬到 master 之後開動**（`v8-arch-gyo2-1217-harness-after-master`）；在那之前只做不改規則的準備，規則檔與流程文件都不動。仍要使用者定的事在第 6 節。
 
 ## 0. 出處與讀法
 
-- 輸入：使用者 12-14 的「GYO-Engine gyo2 Harness Engineering 審核與整改方案」（Claude Docs，HANDOFF `v8-arch-gyo2-1217-review-inputs` 登記；以下稱「檢查文檔」，基準 `87eb6df75`）。
-- 現況以 `origin/gyo2` `909cf4b49`（2026-12-17）重查。`87eb6df75..909cf4b49` 有 210 個 commit，碰 `AGENTS.md`、`agents/`、`.claude/` 的是 0 個：12-14 之後 harness 核心檔沒變，變的是 HANDOFF 的現況與兩條決定（`-1216-merge-when-done`、`-1217-mutation-principle`）。
-- 分類：**已處理**／**部分處理**／**仍成立**／**不成立**。「移交」＝屬「任務卡」gyo2 搬 master 準備（`local_cd4b692d`，持有 `.github/workflows/`、分支設定、純代碼審查的 A／B／C 三類）。
-- 判準是使用者的兩條方向：AGENTS 只放設計思想、流程與指路，不寫現況；結構或規則不對時先問「該不該存在」，優先拿掉，不加條文去補。所以檢查文檔的「新增機制」類建議（hooks、生命週期、索引檔、範本）都先問該不該存在，多數不做。
-- 規則對照的整理（觀察版的「第 9 步」）在 [harness-rule-effect.zh-Hant.md](harness-rule-effect.zh-Hant.md)，本頁的判定引用它。
+- 輸入：使用者 12-14 的「GYO-Engine gyo2 Harness Engineering 審核與整改方案」（Claude Docs，`v8-arch-gyo2-1217-review-inputs`；以下稱「檢查文檔」，基準 `87eb6df75`）。
+- 現況以 `origin/gyo2` `909cf4b49`（2026-12-17）重查。`87eb6df75..909cf4b49` 有 211 個 commit，碰 `AGENTS.md`、`agents/`、`.claude/` 的是 0 個：12-14 之後 harness 核心檔沒變，變的是 HANDOFF 的現況與兩條決定（`-1216-merge-when-done`、`-1217-mutation-principle`）。
+- 分類：**已處理**／**部分處理**／**仍成立**／**不成立**。「移交」＝屬「任務卡」gyo2 搬 master 準備（`local_cd4b692d`，PR #529，持有 `.github/workflows/`、分支設定、純代碼審查的 A／B／C 三類）。
+- 判準是使用者的兩條方向：AGENTS 只放設計思想、流程與指路，不寫現況；結構或規則不對時先問「該不該存在」，優先拿掉，不加條文去補。檢查文檔的「新增機制」類建議（hooks、生命週期、索引檔、範本）都照這條方向判不做；規則對照裡沒出現**不**當理由（[規則效果表](harness-rule-effect.zh-Hant.md)第 0 節限制 1）。
+- 規則對照的整理（觀察版的「第 9 步」）：[harness-rule-effect.zh-Hant.md](harness-rule-effect.zh-Hant.md)。
 
 ## 1. 逐條對照
 
@@ -18,142 +18,190 @@
 
 | # | 檢查文檔的主張 | 現況證據（`909cf4b49`） | 判定 | 處理 |
 |---|---|---|---|---|
-| C1 | HANDOFF 讀不了、現況停在一個月前 | 現況 12-16 已重寫（`HANDOFF.md:6-35`，3.6 KB），但已過時：表上 #505、#500、#504、#512 標「開著」，實際 12-16～17 已合併（`:1265`、`:1267`、`:1268`、`:1271`）。檔案 1,943,491 位元組、1,448 行、決定表 1,232 列、最長一行 6,227 字。「經過」（`:1273-1441`）停在 11-15；「下一步」（`:1442-1448`）是 11-15 的內容，還寫「照 AGENTS §14.4」。決定表沒有狀態欄。`v2/README.md:6` 仍寫「先讀 HANDOFF.md」 | **部分處理**（現況有寫，根因仍成立） | `harness-handoff-split`（D1） |
-| C2 | 驗收規則刪了、流程還在跑（幽靈規則） | navigator／gearbox 的 §14 引用 11-30 已拿掉（#391）；「改判定的檢證」五點在 `navigator.md:25` 與批次表 `:34`；`-rule-effectiveness-log`（`HANDOFF:598`）定停止條件與五點「暫定照做、等整理再定」。仍斷的現行規則檔：`tests/common/mutation/README.md:3,22,53,57,58`、`docs/checkup/README.md:13`、`docs/architecture/README.md:5,64`；`effort-gearbox.md:28,39` 指「事前宣言の停止条件」，repo 裡沒有格式。「§14.4」全 repo 962 處，v2 資料夾 287 處，其餘在 `plans/`、`object_fps_pvp/plans/`、dev_log。11-30 後新增的 v2 文件只有 1 份還寫 §14（`render-pipeline-f-declaration`，12-02） | **部分處理** | 現行規則檔在 `harness-dead-refs` 修；歷史紀錄**不改寫**（不採「腳本改 164 處」）；停止條件與五點整理後的結論是**留**（`harness-rule-effect` 2.4），格式寫進流程文件 |
-| H1 | 所有關卡一樣重 | 常設合併授權 `-1216-merge-when-done`（`HANDOFF:1257`）；每日決定列 12-10 52、12-13 33、12-16 25、12-17 6。`navigator.md:73` 要求計畫的模型／檔位另外確認；AGENTS §4 沒寫常設授權。規則對照：68 列開工／合併／開卡紀錄列全是空白，使用者的糾正都在方向問題列 | **部分處理** | D2 |
-| H2 | 合併進 gyo2 後沒有自動 CI | `cross-platform.yml:8-9` push 只有 master | **仍成立**；**移交** | 搬到 master 後開發回到 master，push 觸發自然恢復 |
-| H3 | 突變與 guard 是本地手工，證據不進紀錄 | Linux 主機有可重現工具 `tests/common/mutation/container_run.py`；`-1217-mutation-principle` 把每 PR 縮到改動處，但工具的 `select()`（`container_run.py:89`）仍以檔案為單位、本機靠卡片手選；證據在主 checkout `build/evidence/`（不追蹤），合併前核准頁記數字與 run 名 | **部分處理** | `harness-mutation-select`；突變不進 CI（新原則下每 PR 的量已小，見 2.1 試算）；證據位置不改 |
+| C1 | HANDOFF 讀不了、現況停在一個月前 | 現況 12-16 已重寫（`HANDOFF.md:6-35`，3.6 KB），但已過時：表上 #505、#500、#504、#512 標「開著」，實際 12-16～17 已合併（決定列 `-1216-merge-505`、`-1217-merge-500`、`-1217-merge-504`、`-1217-merge-512`）。檔案 1,944,770 位元組、1,449 行、決定表 1,233 列、最長一行 2,750 字。「經過」（`:1274-1442`）停在 11-15；「下一步」（`:1443-1449`）是 11-15 的內容，還寫「照 AGENTS §14.4」。決定表沒有狀態欄。`v2/README.md:6` 仍寫「先讀 HANDOFF.md」 | **部分處理**（現況有寫，根因仍成立） | `harness-handoff-split`（D1） |
+| C2 | 驗收規則刪了、流程還在跑 | navigator／gearbox 的 §14 引用 11-30 已拿掉（#391）；「改判定的檢證」五點在 `navigator.md:25` 與批次表 `:34`；`-rule-effectiveness-log` 定停止條件與五點「暫定照做、等整理再定」。仍斷的現行規則檔：`tests/common/mutation/README.md:3,22,53,57,58`、`docs/checkup/README.md:13`、`docs/architecture/README.md:5`（「AGENTS.md and agents/ point here」，實際沒有）、`:64`（舊 AGENTS §7）、`:75`（把 `plans/kernel` 寫成「進行中」）；`effort-gearbox.md:28,39` 指「事前宣言の停止条件」，repo 裡沒有寫法說明。含「§14.4」的行：全 repo 962 行、v2 資料夾 287 行，其餘在 `plans/`、`object_fps_pvp/plans/`、dev_log。11-30 後新增的 v2 文件只有 1 份還寫 §14（`render-pipeline-f-declaration`，12-02） | **部分處理** | 現行規則檔在 `harness-dead-refs` 修；歷史紀錄**不改寫**；停止條件與五點整理後的結論是**留**（規則效果表 2.4） |
+| H1 | 所有關卡一樣重 | 常設合併授權 `-1216-merge-when-done`；每日決定列 12-10 52、12-13 33、12-16 25、12-17 6。`navigator.md:73`、`effort-gearbox.md:33` 要求計畫另外確認；AGENTS §4 沒寫常設授權 | **部分處理** | D2 |
+| H2 | 合併進 gyo2 後沒有自動 CI | `cross-platform.yml:8-9` push 只有 master | **仍成立**；**移交** | 搬到 master 後開發回到 master，push 觸發恢復 |
+| H3 | 突變與 guard 是本地手工，證據不進紀錄 | Linux 主機有可重現工具 `tests/common/mutation/container_run.py`；`-1217-mutation-principle` 把每 PR 縮到改動處，但工具的 `select()`（`container_run.py:89`）仍以檔案為單位、本機靠卡片手選；證據在主 checkout `build/evidence/`（不追蹤），合併前核准頁記數字與 run 名 | **部分處理** | `harness-mutation-select`。突變不進 CI：每條要重建與重跑（PvP 每條 70～95 s，`-1217-mutation-principle`），幾百條就是數小時，超出 L1 的預算；留在 Linux 主機。證據位置不改 |
 | H4 | 驗收不驗品質屬性 | workflows 無 sanitizer、fuzz | **仍成立**；**移交** | 搬 master 卡 |
-| H5 | AGENTS §3「不加 guard」和實務相反 | 11 支 guard 掃的是寫明的邊界契約（Kernel、OS、plugin 邊界、命名等），符合「守衛只守寫明的契約」；設計審查第 4 項（批次表 `:21`）也這樣看。K2／K3 把設計決定藏在 guard 裡，是純代碼審查 C 類 | **不成立**；K2／K3 **移交** | §3 不改。`tests/common/mutation/README.md:22` 引用不存在的「ガードを立てる時期」，照 §3 的讀法改寫（第 3 節） |
-| H6 | harness 一半在 repo 外 | `~/.claude/CLAUDE.md` 是全域規則（語言、side chat），不屬 GYO；AGENTS.md 會被載入（本 session 的 context 有它）——這兩點**不成立**。真正在外的：記憶檔裡的 GYO 流程規則；`~/.claude/agents/xhigh-reviewer.md`（`navigator.md:27`）；`~/Code/GitHome` | **部分成立** | D6、D7；參考原始碼的位置是指路，留 AGENTS |
-| H7 | 規格編號進程式，抵消純淨審查 | 非測試原始碼 `X-n` 形式 1,263 處、錯誤碼 319 處；測試 1,980 處 | **仍成立**；**移交** | 純代碼審查 C 類 |
-| M1 | 常駐內容 82% 是模型與檔位 | 常駐 16,862 位元組，和 12-14 相同；AGENTS 沒有指到現況與流程 | **仍成立** | AGENTS 加指路（`harness-process-doc`）；navigator／gearbox 合併重複段（`harness-resident-trim`） |
-| M2 | 冷庫污染 | 23 份已結束線的 HANDOFF（最後更新 10-04～11-14）；dev_log 565 份無索引；v2 資料夾 247 檔 | **仍成立** | 舊線封存（D8）；dev_log 不建索引（檔名與 id 就是查找鍵） |
-| M3 | 沒有程式碼 → 權威文件對照 | `docs/architecture/README.md` 最後更新 11-23 | **仍成立** | 不做：規則對照 303 列沒有一列的錯是「不知道要守哪份 DI」（`harness-rule-effect` 第 2 節） |
+| H5 | AGENTS §3「不加 guard」和實務相反 | 11 支 guard 掃的是寫明的邊界契約（Kernel、OS、plugin 邊界、命名等）；§3 寫的是「不加擋**誤用**的守衛」，設計審查第 4 項（批次表 `:21`）也這樣分。K2／K3 把設計決定藏在 guard 裡，是純代碼審查 C 類 | **不成立**；K2／K3 **移交** | §3 不改 |
+| H6 | harness 一半在 repo 外 | AGENTS.md 會被載入（本 session 的 context 有它）——這點**不成立**。在外的：(1) `~/.claude/CLAUDE.md` 的 side chat 規則與架構師／圖書管理員會話的語言規則，是使用者的全域設定，但內容是 GYO 的卡片流程（起因是 GYO 的事件）；(2) 記憶檔裡的 GYO 流程規則；(3) `~/.claude/agents/xhigh-reviewer.md`（`navigator.md:27`）；(4) `~/Code/GitHome` | **部分成立** | (1) 流程文件按名字指過去、不複製（兩處各一份會分歧；全域設定是使用者的）；(2) D7；(3) D6；(4) 是指路，留 AGENTS |
+| H7 | 規格編號進程式，抵消純淨審查 | 非測試原始碼 `X-n` 形式 1,263 處、錯誤碼 319 處；測試 1,980 處 | **仍成立**；**移交** | 純代碼審查 C 類；若使用者採納搬 master 宣告的 C4（編號寫進註解），「註解先寫為什麼」屬 AGENTS，由本方案承接（第 6 節 U5） |
+| M1 | 常駐內容 82% 是模型與檔位 | 常駐 16,862 位元組，和 12-14 相同；AGENTS 沒有指到現況與流程 | **仍成立** | AGENTS 加指路（經固定入口，D9）；navigator／gearbox 合併重複段 |
+| M2 | 冷庫污染 | 23 份舊 HANDOFF 在 22 個目錄（`docs/architecture/plans/` 15、`docs/object_fps_pvp/plans/` 6、`docs/tools/plans/v8/` 2）；dev_log 565 份無索引；v2 資料夾頂層 247 項 | **仍成立**；**不處理** | 見 D8。dev_log 不建索引（檔名與 id 就是查找鍵） |
+| M3 | 沒有程式碼 → 權威文件對照 | `docs/architecture/README.md` 最後更新 11-23 | **仍成立**；**不處理** | 新增要維護的對照檔，照使用者方向不加；`docs/architecture/README.md` 的斷參照在 `dead-refs` 修 |
 | M4 | 定期健檢停了 | `docs/checkup/` 最後 commit 11-13 | **仍成立** | D5 |
-| M5 | 純淨審查者的模型規則自相矛盾 | `.claude/agents/pure-code-reviewer.md:5` `model: fable`，同檔又說 launcher 選；`navigator.md:53-54`、`:107` | **仍成立** | 拿掉定義裡的 `model:`；navigator 寫進 12-09 起的做法（D3） |
-| L1 | AGENTS §3「定期的に」與每批做的實務不符 | 「定期」指的是整棵樹的純淨審查，12-14 那份就是；每批的是設計審查（批次表 `:11-25`）與需要時的差分純淨審查，是另一層 | **不成立** | §3 不改；每批的審查寫進流程文件（D4） |
-| L2 | ultracode 在 repo 裡沒有定義 | ultracode 是 Claude Code 本身的模式；`navigator.md:57-70` 已寫它的模型 | **不成立** | — |
-| L3 | 決定的 id 沒被用成索引 | id 可 grep，但同主題會撈到互相矛盾的列 | **仍成立** | 併入 D1 |
+| M5 | 純淨審查者的模型規則自相矛盾 | `.claude/agents/pure-code-reviewer.md:5` `model: fable`，同檔又說 launcher 選；`navigator.md:53-54`、`:107` | **仍成立** | 拿掉定義裡的 `model:`；D3 |
+| L1 | AGENTS §3「定期的に」與實務不符 | 「定期」＝整棵樹的純淨審查，12-14 那份就是；每批的是設計審查（批次表 `:11-25`）與需要時的差分純淨審查，是另一層 | **不成立** | §3 不改；每批的審查寫進流程文件 |
+| L2 | ultracode 在 repo 裡沒有定義 | `navigator.md:57-70` 已寫 ultracode workflow 的角色與模型；它是會話層的開關（使用者的指令與 Claude Code 的設定），不是 repo 要定義的東西 | **不成立** | — |
+| L3 | 決定的 id 沒被用成索引 | id 可 grep，但同主題會撈到互相矛盾的列 | **仍成立**；**不處理** | 不加狀態欄（要逐列維護 1,233 列）。新決定推翻舊決定時在新列寫舊 id（現在多數列已這樣寫），讀者照 id grep 會同時看到兩列 |
 
 ### 1.2 「缺失的機制」與整改各步
 
 | 檢查文檔 | 判定 | 處理 |
 |---|---|---|
-| 第 0 步 STATE＋凍結 HANDOFF＋舊線封存 | 仍成立 | D1、D8 |
-| 第 1 步 acceptance.md、錨點、範本、§3、模型矛盾 | 部分處理 | 「完成的定義」其實存在，散在批次表〈開卡 brief 的固定項〉（`:27-39`）、HANDOFF `-1210-merge-steps-…`、`-1216-merge-when-done`、記憶。不新增，改成**搬到一處**（`harness-process-doc`）。錨點腳本不做；範本不做（規則對照沒有格式造成的錯）；§3 不改；模型矛盾在 `harness-dead-refs` |
-| 第 2 步 hooks | 不做 | 新增機制；規則對照裡沒有「機械可判、卻沒照做」的錯 |
+| 第 0 步 STATE＋凍結 HANDOFF＋舊線封存 | 仍成立 | D1；舊線封存不做（D8） |
+| 第 1 步 acceptance.md、錨點、範本、§3、模型矛盾 | 部分處理 | 「完成的定義」其實存在，散在批次表〈開卡 brief 的固定項〉（`:27-39`）、HANDOFF `-1210-merge-steps-…`、`-1216-merge-when-done`、記憶。不新增，**搬到一處**（`harness-process-doc`）。錨點腳本、範本不做；§3 不改；模型矛盾在 `dead-refs` |
+| 第 2 步 hooks | 不做 | 新增機制（使用者方向） |
 | 第 3 步 CI 補洞 | 部分處理 | push、sanitizer、fuzz、斷參照檢查移交；突變選取做進工具；文件園丁＝D5 |
-| 第 4 步 有狀態的決定登記 | 仍成立 | D1 不採（不遷移 1,232 列） |
+| 第 4 步 有狀態的決定登記 | 不做 | L3 |
 | 第 5 步 依風險分級核准 | 部分處理 | D2 |
 | 第 6 步 對照表、路徑載入、規格編號 lint | 不做／移交 | M3、H7 |
-| 第 7 步 repo 外 harness 進 repo | 部分成立 | D6、D7 |
-| 第 8 步 生命週期關卡 | 不做 | 又一層分類要維護；新突變原則已讓驗收量跟改動量走 |
-| 第 9 步 每條規則 A/B 量效果 | 改做觀察版，**已完成** | [harness-rule-effect.zh-Hant.md](harness-rule-effect.zh-Hant.md)；A/B 重放不做（成本高，觀察資料已足以定 D2） |
+| 第 7 步 repo 外 harness 進 repo | 部分成立 | H6、D6、D7 |
+| 第 8 步 生命週期關卡 | 不做 | 又一層分類要維護（使用者方向） |
+| 第 9 步 每條規則 A/B 量效果 | 改做觀察版，**已完成** | 規則效果表；A/B 重放不做（成本高）。這換掉 12-14「先跑第 9 步再定等級」的做法，交使用者確認（第 6 節 U3） |
 
 ## 2. 批次
 
-上段／下段照 `agents/navigator.md`：本卡改的是全專案的流程與驗收關卡，「判斷できない」→ 全部當**上段**，不用小模型。檔位照 `agents/effort-gearbox.md`。審查者照 D3 的新條文：工具與文件用 Opus。
+上段／下段照 `agents/navigator.md`：本卡改的是全專案的流程與驗收關卡，「判斷できない」→ 全部當**上段**，不用小模型。檔位照 `agents/effort-gearbox.md`：寫成所有會話照做的規則用 high。
 
 ```
 harness 調整（gyo2 搬到 master 後開動）
 ├─ harness-rule-log-review     Opus／high   ｜規則對照整理 → 已完成（準備）
-├─ harness-dead-refs           Opus／medium ｜現行規則檔斷參照、模型矛盾、AGENTS §4 一行
-├─ harness-mutation-select     Opus／high   ｜突變選取照新原則做進工具
-├─ harness-handoff-split       Opus／medium ｜HANDOFF 拆開（D1；時段和主會話約）
-├─ harness-process-doc         Opus／medium ｜流程收到一處＋AGENTS 指路
-├─ harness-resident-trim       Opus／medium ｜navigator／gearbox 合併重複段、刪過渡條款
-└─ harness-old-plans-archive   Opus／medium ｜舊線封存＋斷參照掃一次（D5、D8）
+├─ harness-dead-refs           Opus／medium ｜斷參照、模型矛盾、D3 條文、斷參照掃一次
+├─ harness-mutation-select     Opus／high   ｜突變選取照新原則做進工具＋三件清單修正
+├─ harness-resident-trim       Opus／medium ｜navigator／gearbox 合併重複段、刪過渡條款、D2 兩行
+├─ harness-process-doc         Opus／high   ｜流程收到一處＋經固定入口指路
+└─ harness-handoff-split       Opus／medium ｜HANDOFF 拆開（D1；和主會話約時段）
 ```
 
-| 代號 | 上段的根據 | 實作者 | 審查者 | 檢證者 | 估時 | 生效 |
-|---|---|---|---|---|---|---|
-| `harness-rule-log-review` | 計畫的偵察（navigator：上段偵察不用小模型） | 本卡 Opus／high | 敵對式檢查（第 7 節） | — | 已完成 | 只產出文件 |
-| `harness-dead-refs` | 判斷不了 | 本卡 Opus／medium | 主會話讀 diff | — | 1.5 h | 合併即生效；只修指向與一致性 |
-| `harness-mutation-select` | 改驗收關卡的選取 | 本卡 Opus／high | 純淨 Code Review Opus／high（工具，非機制級，D3） | Opus／high：重放 #510、#505、#521、#392，逐類說明舊選、新不選的突變仍被什麼守住（改判定的檢證）；確認 #392 完整重跑抓到的那條、#505 那 4 條在新選取裡 | 6～8 h | 合併後新開始的突變跑用新選取；`changed-files` 留給搬 master 前的健檢（搬 master 卡） |
-| `harness-handoff-split` | 改所有 session 的起點 | 本卡 Opus／medium（`git mv` 部分 low） | 主會話（HANDOFF 的寫入者） | — | 2～3 h | **只在和主會話約好的時段**：主會話暫停寫 → 本卡跟上、切分、推 → 主會話立刻合併 → 之後寫新檔 |
-| `harness-process-doc` | 判斷不了 | 本卡 Opus／medium | 主會話 | — | 3～4 h | 合併後新開的卡照用；批次表的流程節搬走也在同一時段 |
-| `harness-resident-trim` | 改常駐規則 | 本卡 Opus／medium（只合併、刪除，不寫新規則） | 主會話 | — | 1.5 h | 合併即生效 |
-| `harness-old-plans-archive` | 判斷不了 | 本卡 Opus／medium | 主會話 | — | 2 h | 和搬 master 卡協調 |
+| 代號 | 實作者 | 審查者 | 檢證者 | 估時 | 停止條件 |
+|---|---|---|---|---|---|
+| `harness-rule-log-review` | 本卡 Opus／high | 敵對式檢查 Opus／high（第 8 節） | — | 已完成 | — |
+| `harness-dead-refs` | 本卡 Opus／medium | 主會話讀 diff | — | 2 h | 斷參照的正確指向要改規則意思才能寫通（不是單純換節號）→ 停，交主會話 |
+| `harness-mutation-select` | 本卡 Opus／high | 設計審查 Opus／high（批次表每批固定一步）＋純淨 Code Review Opus／high（工具，非機制級，D3） | Opus／high：重放 #510、#505、#521、#392，逐類說明舊選、新不選的突變仍被什麼守住（改判定的檢證）；必含 #392 的 `gh-linear-flag-not-pushed`、#505 的 4 條（`kr-restore-no-maintain` 等）；反例逐類各一（獨立 helper、golden／fixture、刪除或改名的案例、command 型、包裝函式定義的目標、沒有 target 的清單） | 8～10 h | (1) 重放時上面任一條已知該選的沒選到 → 停；(2) 新選取比舊的多出一半以上（#392 以外）→ 停，交主會話看取捨；(3) 要改 runner 的判定（killed／stale 的意思）→ 停（改判定） |
+| `harness-resident-trim` | 本卡 Opus／medium（只合併、刪除，不寫新規則） | 主會話 | — | 1.5 h | 合併時發現兩處意思不同、要選一邊 → 停，交使用者 |
+| `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | 4 h | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
+| `harness-handoff-split` | 本卡 Opus／medium（`git mv` 部分 low） | 主會話（HANDOFF 的寫入者） | — | 2～3 h | 約好的時段內主會話仍有寫入、merge 有衝突 → 停，重約時段 |
 
-先後：搬到 master 之後，`dead-refs`、`mutation-select`、`resident-trim` 先做（不依賴時段）；`handoff-split`、`process-doc` 在約好的同一時段落地；`old-plans-archive` 依搬 master 卡的時間。PR #528 目前指向 gyo2，搬到 master 後改指 master。
+全計畫共通的停止條件：要動 AGENTS §1、推翻使用者決定 → 停，問使用者；搬 master 卡改了 `docs/architecture/target/v2/` 的路徑 → 停，先改本方案的路徑；任何一批超出估時 1.5 倍 → 停，回報。
 
-### 2.1 `harness-mutation-select` 的做法與試算
+**先後**：搬到 master 之後，`dead-refs` 先做（D3 條文先生效，後面各批的審查照新條文）；`mutation-select`、`resident-trim` 接著；`process-doc`、`handoff-split` 在和主會話約好的同一時段落地。全部同一張 PR（#528），分 commit；PR 改指 master。
+
+**生效時間**（以「宣告核准的時點」為界）：
+- 本方案的 PR 合併**之後核准的宣告**照新規則（含新突變選取、流程文件）。
+- 合併時已核准、還在做的卡，照它已核准的宣告做完，包括突變的選法（同一張卡不前後混用兩套選取，合併條件 (3) 照宣告寫的那套判）。卡片的工作樹跟上 master 時會讀到新的 AGENTS 與 agents，但流程項目仍以已核准的宣告為準。
+- 搬 master 前的 gyo2 健檢用舊的 `changed-files`（搬 master 卡），不受影響。
+
+### 2.1 `harness-mutation-select` 的做法
 
 現在：`container_run.py:89` 的 `select()`，`changed-files` 取「檔案在 diff 裡」或「新加或改過」的突變。
 
 改成新的 scope `change`（預設），取三種的聯集：
 1. **改動行上的**：在 head 的 `file` 找 `find` 的行範圍，和 `git diff -U0 base head -- file` 的 head 側改動行相交；只刪不加的 hunk 算碰到刪除點的上下兩行。改動檔裡 `find` 找不到或不只一處的（stale）也選，讓 runner 報出來。
-2. **新加或改過的**：沿用 `before.get(id) != m`。
-3. **殺它的測試被改過的**：
-   - 有 `cases` 的：從 diff 的測試檔找出被改行所在的 doctest 案例（`TEST_CASE`、`TEST_CASE_FIXTURE`、`SCENARIO`）；改在案例外（檔案層的 helper、fixture）就當該檔所有案例都改了。案例名符合 `cases` 的任一 glob、**而且該測試檔在突變 `target` 的目錄下**才選。
-   - 只有 `target` 的：`add_executable(target …)` 所在目錄有改就選。
-   - 有 `command` 的：`command` 指到的 repo 路徑有改就選。
+2. **新加或改過的**：沿用 `before.get(id) != m`。清單改名時以 git 的 rename 偵測找 base 側的同一份清單，不把整份當成新加。
+3. **殺它的測試被改過的**，先求「被改的案例」：
+   - 測試原始檔裡被改行所在的 doctest 案例（`TEST_CASE`、`TEST_CASE_FIXTURE`、`SCENARIO`、`TEST_CASE_TEMPLATE`），**head 側與 base 側都算**（刪掉或改名的案例用 base 側的名字）。改在案例外（檔案層 helper、fixture）＝該檔所有案例。
+   - 沒有案例的測試檔（共用 helper 標頭、golden、fixture、測試 shader 等）：測試目錄內 `#include` 它（遞移）的測試檔，所有案例都算；非原始碼（golden、fixture、shader）＝它所在測試目標的所有案例。
+   - 測試目標的原始檔從 CMake 解析：`add_executable` 加上包裝函式（例：`tests/common/kernel/CMakeLists.txt:38` 的 `gyo_kernel_test_executable`）；**清單引用到、卻解析不出的目標，`plan` 直接報錯**（不默默放寬）。
+   
+   再選突變：
+   - 有 `cases` 的：被改案例在該突變 `target` 的原始檔裡、且名字符合 `cases` 的任一 glob（逗號跳脫照 `run_mutations.py` 的 `case_filters`）。
+   - 只有 `target` 的：`target` 有任一案例被改。
+   - 有 `command` 的：`{exe:NAME}` 當作 target，`--test-case=`／`-tc=` 當作 cases；`ctest -R` 的樣式比對測試名稱；`command` 裡的 repo 路徑有改也選。
 - 「只跑自己這一層」不另寫規則：三種都從這次的 diff 出發，沒動的層選不到。
 - 選取函式抽成一個模組，`container_run.py plan` 與本機 `run_mutations.py`（加 `--changed-since BASE`，印出選到的 id 與理由）共用，不再由卡片手選。`changed-files`、`catalogs`、`all` 保留。
+- 測試：`test_container_run.py` 補三種各自的正例與反例（上表檢證者的清單）。
+- 同批修三件清單問題（主會話轉自搬 master 卡，本卡已查證）：
+  - (a) `tests/common/authority_scan/mutations.json` 18 條沒有 `target` 也沒有 `command`（它有自己的 runner），`container_run.py:180` 的 `group()` 會丟 `KeyError`：`container_run` 把這種格式的清單排除並在 plan 裡列出「用自己的 runner」。
+  - (b) `od-win-connreset-on` 的 `platforms` 寫 `["windows"]`（`docs/architecture/plans/os-subsystem/scripts/mutations.json:2470-2472`），`sys.platform` 是 `win32`，所以哪裡都跳過：改成 `win32`，並掃全部清單的 `platforms` 值一次。
+  - (c) 見第 6 節 U5（條件式）。
 
-**試算**（原型在本卡 scratchpad，只讀 git；正式版的檢證照上表重跑）：
+**試算**（只讀 git 的原型，主 checkout `build/evidence/v8-arch-gyo2-harness/`）：
 
-| PR | 改動檔 | 舊 `changed-files` | 新 `change` | 新的組成（行／新改／測試） |
-|---|---|---|---|---|
-| #510（`f3813c7d0`，未合併） | 56 | 1,007 | 370 | 72／0／298 |
-| #505 | 25 | 680 | 245 | 76／3／166 |
-| #521 | 14 | 260 | 72 | 11／0／61 |
-| #392 | 48 | 271 | 309 | 37／1／271 |
+| PR | 舊 `changed-files` | 原型 v1 | 敵對式檢查補 helper 的近似（proto_v4） |
+|---|---|---|---|
+| #510 | 1,007 | 370 | 759 |
+| #505 | 680 | 245 | — |
+| #521 | 260 | 72 | — |
+| #392 | 271 | 309 | — |
 
-#392 是新選取**比舊的多**的一張：它就是 11-30 完整重跑抓到「殺它的測試被改」漏選的那張（`harness-rule-effect` 2.5），新選取把那一類補進來。其他三張降到 27%～37%。第 3 種佔多數，主因是測試檔層的 helper 一改就算全檔案例；這是寧多勿漏的取捨，實作時若要再收緊，要走改判定的檢證。
+原型 v1 漏了上面第 3 種的 helper、base 側案例、command 型與包裝函式目標，數字偏低；補 helper 後 #510 是舊的 75%。**正式的數字由檢證者在實作後重算**，本方案不用「降到多少」當理由：理由是新原則本身（使用者 12-17 定的）與 #392 那類漏選（規則效果表 2.5）。
 
 ## 3. 規則文字的改動（實作時照此寫）
 
-§1 不動。AGENTS 只改 §4 一行、加指路兩行。
+§1 不動。
 
-| 檔案 | 現在 | 改成 |
-|---|---|---|
-| `AGENTS.md` §4 第 1 項 | 変更は PR で出す。ユーザーが「合併」と言ったときだけ合併する。rebase と force push はしない。 | 変更は PR で出す。合併は、ユーザーの許可（その都度の「合併」、またはユーザーが範囲を決めた常設の許可）があるときだけ行う。rebase と force push はしない。 |
-| `AGENTS.md` §4 新增 | — | 現況と決定は `<HANDOFF のパス>`、作業の流れ（事前宣言、承認、合併、ミューテーションテスト）は `<流程文件のパス>` にある。（路徑以搬 master 後為準） |
-| `agents/navigator.md:27` | `~/.claude/agents/xhigh-reviewer.md` のように定義にモデルがない Agent は… | 例を `.claude/agents/pure-code-reviewer.md` に換える（D6） |
-| `agents/navigator.md:53-54` | モデルは Fable、ギアは high。Fable を用意できないとき、またはそのバッチの実装者が Fable のときは Opus… | モデルは、機構の審査（Engine の機構、またはそれに準じる複雑な Feature）では Fable、それ以外（ゲーム層の UI、Tool、走査など）では Opus とする。ギアは high。どちらにしたかと理由を報告に書く。Fable を用意できないとき、またはそのバッチの実装者が Fable のときは Opus で行う（D3） |
-| `agents/navigator.md:73` | …「モデル／ギア」の形で書き、ユーザーの確認を得てから実行する。 | …「モデル／ギア」の形で事前宣言（または計画）に書く。確認は宣言（計画）の承認に含める（D2） |
-| `agents/navigator.md:86-87` | この規則より前に承認された計画は…補い、ユーザーの確認を得る。 | 刪除（11-25 的過渡條款，對象已不存在） |
-| `agents/navigator.md`「モデルを決める人」與 `agents/effort-gearbox.md`「ギアを決める人」 | 兩處各寫一遍「必ず指定、fork、定義の値、/tasks」 | 合成一段放 navigator，gearbox 留一句指過去（`harness-resident-trim`；只合併、不改意思） |
-| `.claude/agents/pure-code-reviewer.md` | `model: fable`；本文「Opus when the code in scope was written by Fable」 | 刪 `model:` 行；本文改成「The launcher picks your model (agents/navigator.md)」 |
-| `tests/common/mutation/README.md:3,53,57` | AGENTS §14.5／§14.2／§14.4 | 改指「改判定的檢證」（`navigator.md` 検証者，流程文件寫格式） |
-| `tests/common/mutation/README.md:22` | 守衛とそのミュータントは、AGENTS §3「ガードを立てる時期」に従い、scenario test が通るまで立てない。 | 守衛は、書かれた契約を守るものだけを立てる（AGENTS §3）。scenario test が通るまで立てない。 |
-| `tests/common/mutation/README.md:58` | 守衛の規則そのものを立てる、分ける、延ばす場合（AGENTS §3）。 | 不改（§3 存在） |
-| `docs/checkup/README.md:13` | （AGENTS.md §11、§13） | 刪括號 |
-| `docs/architecture/README.md:5`、`:64` | AGENTS.md and agents/ point here；AGENTS.md section 7 | `:5` 指路行加上後成立，改寫成實際的指向；`:64` 改 AGENTS §1-7 |
-| `v2/README.md:6` | 先讀 HANDOFF.md（現況、使用者的決定、經過、下一步） | 依 D1 改成新的入口說明 |
+| 檔案 | 現在 | 改成 | 批 |
+|---|---|---|---|
+| `AGENTS.md` §4 第 1 項 | 変更は PR で出す。ユーザーが「合併」と言ったときだけ合併する。rebase と force push はしない。 | 変更は PR で出す。合併は、ユーザーの許可（その都度の「合併」、またはユーザーが範囲を決めた常設の許可）があるときだけ行う。rebase と force push はしない。 | dead-refs（U1 定了才寫） |
+| `AGENTS.md` §4 新增 | — | 現況と作業の流れ（事前宣言、承認、合併、ミューテーションテスト）は、`docs/architecture/README.md` の固定の節から辿る。 | process-doc |
+| `docs/architecture/README.md` | `:5` 說 AGENTS 經節名指過來（實際沒有）；`:64` 舊 §7；`:75` `plans/kernel` 寫成進行中 | 加一個固定節（名稱由圖書管理員定，例：Current state and process）指到 HANDOFF 的現況與流程文件；`:5` 的節數照改；`:64` 改 AGENTS §1-8；`:75` 改成「參考、已結束」 | process-doc（圖書管理員持有，經主會話協調） |
+| `agents/navigator.md:27` | `~/.claude/agents/xhigh-reviewer.md` のように… | 例を `.claude/agents/pure-code-reviewer.md` に換える（D6） | dead-refs |
+| `agents/navigator.md:53-54` | モデルは Fable、ギアは high。… | モデルは、機構の審査（Engine の機構、またはそれに準じる複雑な Feature）では Fable、それ以外（ゲーム層の UI、Tool、走査など）では Opus とする。ギアは high。どちらにしたかと理由を報告に書く。Fable を用意できないとき、またはそのバッチの実装者が Fable のときは Opus で行う。 | dead-refs（U2 定了才寫） |
+| `agents/navigator.md:73` | …「モデル／ギア」の形で書き、ユーザーの確認を得てから実行する。 | …「モデル／ギア」の形で事前宣言（または計画）に書き、宣言（計画）の承認で確認を得る。 | resident-trim |
+| `agents/effort-gearbox.md:33` | 各バッチに推奨のギアと…を書き、計画がユーザーに確認されてから実行する。 | 同じ意味に揃える：…を書き、計画（事前宣言）の承認を得てから実行する。 | resident-trim |
+| `agents/navigator.md:86-87` | この規則より前に承認された計画は…補い、ユーザーの確認を得る。 | 刪除（11-25 的過渡條款）。實作前先確認沒有仍在用它的卡 | resident-trim |
+| `agents/navigator.md`「モデルを決める人」與 `agents/effort-gearbox.md`「ギアを決める人」 | 兩處各寫一遍「必ず指定、fork、定義の値、/tasks」 | 合成一段放 navigator，gearbox 留一句指過去（只合併、不改意思） | resident-trim |
+| `.claude/agents/pure-code-reviewer.md` | `model: fable`；本文「Opus when the code in scope was written by Fable」 | 刪 `model:` 行；本文改成「The launcher picks your model (agents/navigator.md)」 | dead-refs |
+| 批次表〈每批的設計審查〉`:16` | 換模型的檢查由純淨 Code Review（Fable）負責 | 改成照 navigator（機構級 Fable，其他 Opus；非機構級沒有換模型的檢查，見 D3） | dead-refs |
+| `tests/common/mutation/README.md:3,53,57` | AGENTS §14.5／§14.2／§14.4 | 改指「改判定的檢證」（`navigator.md` 検証者；流程文件寫法） | dead-refs |
+| `tests/common/mutation/README.md:22` | 5. 守衛とそのミュータントは、AGENTS §3「ガードを立てる時期」に従い、scenario test が通るまで立てない。 | 整項刪除（引用的是 11-23 前的舊 §3，那條規則已刪；不換節號復活） | dead-refs |
+| `tests/common/mutation/README.md:58` | 守衛の規則そのものを立てる、分ける、延ばす場合（AGENTS §3）。 | 刪「（AGENTS §3）」（舊 §3＝Architecture Drift Control）；項目本身留在「尋ねるもの」 | dead-refs |
+| `docs/checkup/README.md:13` | （AGENTS.md §11、§13） | 刪括號 | dead-refs |
+| `v2/README.md:6` | 先讀 HANDOFF.md（現況、使用者的決定、經過、下一步） | 依 D1 改成新的入口說明 | handoff-split |
 
-## 4. 本卡的判定（使用者 12-17「你先自己判」）
+## 4. 本卡的判定（`-1217-harness-self-judge`）
 
 | # | 問題 | 判定 | 理由 |
 |---|---|---|---|
-| D1 | HANDOFF 怎麼拆 | 舊內容整份改名封存（`handoff-2026-11-14_<封存日>.zh-Hant.md`，檔頭寫「封存」）；`HANDOFF.md` 留作入口，只放「現況」（覆寫，不追加）與封存日之後的新決定列；不遷移舊列；新決定推翻舊決定時在列裡寫舊 id（現在多數列已這樣寫）；合併紀錄不再進決定表，只在「現況」或 dev_log 記一行（四條件的數字在合併前核准頁）；「經過」「下一步」兩節拿掉 | 只拿掉東西：死節、合併列的重複（67 列、79 KB，資料已在核准頁）。不採 STATE＋index.csv：遷移要逐列判 1,232 列，狀態欄要有人持續維護，是加機制。舊列原封保留、id 仍可 grep |
-| D2 | 依風險分級核准 | 不建三級制。合併維持常設授權；上段宣告的動工前核准、方向、推翻決定、Engine 公開介面照舊交使用者；計畫的模型／檔位不再另外確認，併進宣告的核准（`navigator.md:73`）。12-14「先跑第 9 步再定」以觀察版完成 | 規則對照：68 列開工／合併紀錄列全空白，使用者的糾正都在方向問題列；但使用者在 `1213-main-judged-order` 明說上段宣告要自己定。拿掉的是沒有帶來資訊的那道確認，不是加一套分級 |
-| D3 | 純淨審查用 Fable 的範圍 | 寫進 navigator：機構級用 Fable，其他 Opus | 實務照記憶跑了一週以上；條文與實務不一致就是 C2 那類幽靈規則。Opus 版也抓到東西（`1213-tools-path-helpers-engine-io`） |
-| D4 | AGENTS §3「定期的に」 | 不改 | 「定期」＝整棵樹的審查（12-14 那份），每批的審查是另一層，寫進流程文件 |
-| D5 | 定期健檢 | 不恢復定期；搬到 master 後由 `harness-old-plans-archive` 掃一次斷參照並修 | 規則對照裡沒有健檢會抓到的錯造成的事故；斷參照在搬家時一次清 |
-| D6 | xhigh-reviewer | navigator 的舉例改成 `pure-code-reviewer`；不搬進 repo | gyo2 沒用過（規則對照 0、v2 HANDOFF 0）；該不該存在→不需要 |
-| D7 | 記憶裡的 GYO 流程規則 | 流程文件收下記憶裡屬「怎麼做」的條目（見第 5 節清單）；記憶怎麼改由使用者；判斷原則類（機制不保守、先查現況、先看別家……）不搬，那是 AGENTS §1、§2 的換句話說 | 規則對照 2.6：流程規則放記憶與壓縮摘要會漏；2.1：判斷原則都已在 AGENTS，加條文沒用 |
-| D8 | 舊線封存 | 和搬 master 同時，把 23 份舊線的 `plans/` 目錄 `git mv` 到 `docs/archive/`，修現行文件指過去的連結 | grep 預設碰不到；不加「已結束」標記（加東西且照樣撈到） |
-| D9 | 流程文件放哪 | `docs/architecture/target/v2/card-flow.zh-Hant.md`（搬 master 後的路徑以那時為準），不常駐；AGENTS 一行指路 | 只在開卡、合併時讀，不必每個 session 載入 |
+| D1 | HANDOFF 怎麼拆 | 舊內容整份改名封存（`handoff-2026-11-14_<封存日>.zh-Hant.md`，檔頭寫「封存，不再追加」）；`HANDOFF.md` 留作入口，只放「現況」（覆寫）與封存日之後的新決定列；不遷移舊列；「經過」「下一步」兩節拿掉；合併列照 `-1216-merge-when-done` 的步驟照寫（含規則對照），但只寫一行：merge commit、核准頁連結、四條件的結論、規則對照，數字留在核准頁 | 只拿掉死掉的東西。合併列保留是因為它是規則對照的資料來源（效果表 2.5、2.6 多半出自合併列），也不改使用者核准過的合併步驟。不採 STATE＋index.csv（要逐列判 1,233 列、狀態欄要持續維護） |
+| D2 | 依風險分級核准 | 不建三級制。合併維持常設授權；上段宣告的動工前核准、方向、推翻決定、Engine 公開介面照舊交使用者；計畫的模型／檔位不再另外確認，**併進宣告的核准**（`navigator.md:73`、`effort-gearbox.md:33`） | 確認關卡有價值（`1212-approve-502-rev2-start` 在開工核准時抓到模型選錯；`1212-483-merge-approval-3-5` 在合併核准時抓到漏寫的前提），所以不拿掉確認，只把重複的那道併進宣告核准；使用者也在 `1213-main-judged-order` 明說上段宣告要自己定 |
+| D3 | 純淨審查用 Fable 的範圍 | 寫進 navigator：機構級用 Fable，其他 Opus（使用者確認後寫，第 6 節 U2） | 實務自 12-09 試行、12-16 `-1216-fable-resume-careful` 恢復後照此做；條文與實務不一致就是 C2 那類幽靈規則。**代價**：非機構級的程式沒有換模型的檢查（navigator ultracode 節「別の重みによる検査…純粋な Code Review が担う」），這是接受的取捨；Opus 版抓到過東西的證據只有一列（`1213-tools-path-helpers-engine-io`） |
+| D4 | AGENTS §3「定期的に」 | 不改 | 見 L1 |
+| D5 | 定期健檢 | 不恢復定期；搬到 master 後由 `dead-refs` 對現行規則與流程文件（AGENTS、agents、`.claude/agents`、`docs/architecture/README.md`、v2 README、流程文件、`tests/**/README.md`）掃一次斷參照並修 | 健檢的主要產物是斷參照，C2 證明它會發生；一次掃清，之後由每批設計審查與合併步驟順手修（使用者方向：不加定期機制） |
+| D6 | xhigh-reviewer | navigator 的舉例改成 `pure-code-reviewer`；不搬進 repo | gyo2 的 HANDOFF 從沒用過它，該不該存在→不需要 |
+| D7 | 記憶裡的 GYO 流程規則 | 流程文件收下記憶裡屬「怎麼做」的條目（第 5 節清單）；判斷原則類不搬（那是 AGENTS §1、§2 的換句話說）；`~/.claude/CLAUDE.md` 的 side chat 規則按名字指過去、不複製；記憶刪不刪由使用者（U4） | 規則效果表 2.6：流程規則放記憶與壓縮摘要會漏 |
+| D8 | 舊線封存 | **不做** | 22 個目錄裡有活的東西：`plans/kernel/scripts/mutations.json` 12-16 還在改（#505、#510）；`tests/audio_editor/fixtures/make_reference.py:25` 引用 `plans/audio/scripts`；非 md 檔引用這些路徑的有 32 個。搬家要改程式與突變清單的路徑（清單改路徑會讓選取當成整份新加），而 `git grep` 照樣搜得到 `docs/archive/`，好處不抵成本。突變清單與 scripts 放在 `docs/…/plans/` 下是另一個結構問題，本方案不處理，記為觀察 |
+| D9 | 流程文件放哪 | `docs/architecture/target/v2/card-flow.zh-Hant.md`（搬 master 後的路徑以那時為準），不常駐；AGENTS 經 `docs/architecture/README.md` 的固定節指過去 | 只在開卡、合併時讀；固定入口已是「AGENTS 經節名指過來」的設計，不另開第二套入口 |
 
 ## 5. 流程文件收什麼（`harness-process-doc`）
 
 搬來，不新寫規則：
-- 批次表 `:11-47`：每批的設計審查、開卡 brief 的固定項、後續的觸發與開卡（批次表留現況）。
+- 批次表 `:11-47`：每批的設計審查、開卡 brief 的固定項、後續的觸發與開卡（批次表留現況）。搬時把 brief 固定項「合併只在使用者明說『合併』時」改成和新 AGENTS §4 一致。
 - HANDOFF `-1210-merge-steps-followups-and-card-notice` 的合併步驟；`-1216-merge-when-done` 的「做完」四條件（第 3 條照 `-1217-mutation-principle`）。
-- 停止條件與改判定的檢證五點：照 11-30 以來實際寫法（`navigator.md:25` 的五點；停止條件寫「什麼情況停、停了交誰」）。
-- 記憶裡的流程條目（D7）：`pr-merge-method`、`ci-watch-interval`／`gh-watch-interval`、`draft-pr-l1-skip`、`close-loop-with-cards`、`archivable-means-card-done`、`check-running-before-sleep`、`probe-runs-need-timeout`、`subagent-no-polling`、`no-home-dir-evidence`、`time-box-and-decision-gate`、`card-title-format`、`dev-log-per-batch`、`linux-host-ssh-key` 的排隊規則、`build-tool-paths`、`mutation-rerun-scope`。搬完後列給使用者，記憶要不要刪由使用者。
+- 停止條件與改判定的檢證：照現在的寫法收（`navigator.md:25` 的五點；停止條件照近期宣告的實際寫法舉例），不另定新格式。
+- 記憶裡的流程條目（D7）：`pr-merge-method`、`ci-watch-interval`／`gh-watch-interval`、`draft-pr-l1-skip`、`close-loop-with-cards`、`archivable-means-card-done`、`check-running-before-sleep`、`probe-runs-need-timeout`、`subagent-no-polling`、`no-home-dir-evidence`、`time-box-and-decision-gate`、`card-title-format`、`dev-log-per-batch`、`linux-host-ssh-key` 的排隊規則、`build-tool-paths`、`mutation-rerun-scope`。
+- side chat 與卡片的上下層規則：寫「見使用者全域設定的 side chat 規則」，不複製。
 
-## 6. 不做的事
+## 6. 仍要使用者定的事
+
+| # | 問題 | 本卡的建議 |
+|---|---|---|
+| U1 | 常設合併授權（`-1216-merge-when-done`，範圍是 gyo2 的卡）搬到 master 之後是否延續到 master 的卡；本方案的 PR 本身怎麼合併（`handoff-split` 的「主會話立刻合併」靠這一題） | 延續（條件照舊四條）；本方案的 PR 因改規則，合併前給使用者看最後 diff |
+| U2 | D3：把「機構級才用 Fable」從試行寫成 navigator 條文（記憶寫「效果好再寫」，效果的判斷是使用者的） | 寫 |
+| U3 | 12-14「先跑第 9 步再定等級」換成觀察版（規則效果表）並據此定 D2 | 接受 |
+| U4 | 流程文件收下記憶的流程條目之後，記憶要不要刪 | 刪（兩處各一份會分歧），由使用者動手 |
+| U5 | （條件式）若使用者採納搬 master 宣告的 C4（規格編號寫進註解），「註解先寫為什麼」的規則進 AGENTS 哪裡 | 等 C4 定了再提文字 |
+
+## 7. 不做的事
 
 - 不改寫歷史紀錄的 §14 引用。
 - 不加 hooks、生命週期、`doc-owners.csv`、每 Module 的 CLAUDE.md、宣告範本、決定狀態欄。
+- 不搬舊線目錄（D8）。
 - 不碰 `.github/workflows/`、分支設定、純代碼審查的缺陷與 C 類（搬 master 卡）。
 - 不改 `~/.claude/` 與記憶檔。
 - feature-lines 結構不動。
 
-## 7. 敵對式檢查
+## 8. 敵對式檢查與處置
 
-（檢查後填：檢查者的設定、指出的問題、本卡的處置。）
+檢查者：Opus／high，唯讀 general-purpose subagent；只給成果（本頁修訂 0、規則效果表修訂 0、原型）、元要求（本卡 brief、使用者 12-17 的三句話）與檢查文檔原文，不給本卡的推理。報告：blocker 2、should 11、nit 6；它的分析腳本在主 checkout `build/evidence/v8-arch-gyo2-harness/adversarial-scripts/`。本卡逐條查證後處置：
+
+| # | 指出 | 處置 |
+|---|---|---|
+| B1 | D8 前提錯：舊線目錄裡有活的突變清單與被程式引用的 scripts；「grep 碰不到」不對 | **接受**，已查證（`make_reference.py:25`、`plans/kernel/scripts/mutations.json` 12-16、32 個非 md 引用）。D8 改成不做，批次 `harness-old-plans-archive` 拿掉 |
+| B2 | 突變選取會漏：獨立 helper／golden／shader、刪改名的案例、command 型、包裝函式目標；試算撐不起比例 | **接受**。2.1 第 3 種補上 base 側案例、include 遞移、非原始碼檔、command 的 `--test-case`／`ctest -R`、包裝函式解析（解析不出就報錯）；清單改名用 rename 偵測；檢證者清單加這些反例；不再用比例當理由，H3 的理由改成成本 |
+| S1 | D1 拿掉合併列會斷掉規則對照的來源、改了核准過的合併步驟；L3 沒處理 | **接受**。合併列保留（一行），L3 改判「不處理」並寫理由 |
+| S2 | 效果表分類加不起來、跨類重複、`weapon-switch-after-i1` 不是自停 | **接受**。改成每列只歸一類，八類合計 303；`weapon-switch-after-i1` 移到 2.6 並寫成反例 |
+| S3 | D2 證據選樣偏差；gearbox:33 沒改 | **接受**。理由改成「確認有價值，併進宣告核准」；§3 加 gearbox:33 |
+| S4 | 「沒出現不等於沒用」只用一邊 | **接受**。不做的理由一律改用使用者方向；效果表第 0 節寫明 |
+| S5 | §3 三處寫錯（README:64 是 §1-8；README:58 的 §3 是舊節；:22 復活舊規則） | **接受**，已查證（`20a44a2b0^` 的 §7＝Product Ownership and Removability；`:58` 寫於 11-19）。§3 表已改 |
+| S6 | D3 的代價沒寫、批次表 `:16` 沒列、先後會讓審查用錯模型 | **接受**。D3 寫明代價；§3 加批次表；`dead-refs` 先做；D3 寫成條文改列 U2 |
+| S7 | 生效時間不清 | **接受**。改成以宣告核准時點為界，同一張卡不混用兩套選取 |
+| S8 | 缺「等使用者定的事」 | **接受**。加第 6 節 U1～U5 |
+| S9 | 流程文件會帶入矛盾、停止條件新格式、檔位偏低、各批沒停止條件、mutation-select 沒設計審查與單元測試 | **接受**。brief 固定項的合併句同步改；停止條件不定新格式；process-doc 改 high；每批加停止條件；mutation-select 加設計審查與 `test_container_run.py` |
+| S10 | `~/.claude/CLAUDE.md` 的 side chat 規則是 GYO 的卡片流程 | **部分接受**。H6 改判，(1) 列入；處置是流程文件按名字指過去、不複製（全域設定由使用者持有、兩處會分歧） |
+| S11 | AGENTS 直接寫路徑繞過固定入口 | **接受**。改經 `docs/architecture/README.md` 的固定節，節名由圖書管理員定 |
+| Nit | HANDOFF 數字用錯 commit、211 不是 210、§14.4 是行數、247 是頂層項、`no-guards-against-misuse` 有被引用、HANDOFF 新增兩列 | **全部接受**，已改（第 0、1 節，效果表第 3 節） |
+
+檢查者標明沒查的：H7 數字沒重算；「例行」類的精確歸屬沒重現；`navigator.md:86-87` 是否已無適用對象未確認（已寫進 `resident-trim` 實作前先確認）。
