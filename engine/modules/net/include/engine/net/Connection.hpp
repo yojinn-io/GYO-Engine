@@ -21,8 +21,8 @@
 // Acknowledgement follows Gaffer On Games ("Reliable Ordered Messages") as lightyear does: packet ids only
 // increase; every header acknowledges the newest packet id received and the 32 before it; a packet that is
 // acknowledged acknowledges the reliable message pieces it carried. Resending is per message piece, not per
-// packet: a reliable piece not acknowledged after max(1.5 x RTT, resendMinDelay) goes into the next packet
-// (lightyear crates/transport/transport/src/channel/builder.rs:625-638, ReliableSettings).
+// packet: a reliable piece not acknowledged after max(resendFactor x RTT, resendMinDelay) of its channel goes into the
+// next packet (lightyear crates/transport/transport/src/channel/builder.rs:625-638, ReliableSettings).
 //
 // Every datagram or message piece the Connection drops is counted under one DropReason (D-12), so a test can
 // match what was sent against what was handed out and what was dropped.
@@ -36,19 +36,42 @@ using NetTime = std::chrono::nanoseconds;
 // IP and UDP headers.
 inline constexpr std::size_t kDefaultMtu = 1200;
 
+// How a channel hands its messages out (lightyear crates/transport/transport/src/channel/builder.rs:586-604, ChannelMode;
+// bevy_replicon src/shared/backend/channels.rs:185-194). On every kind a fragmented message is handed out only when
+// every piece arrived.
 enum class ChannelKind : std::uint8_t {
-    // Each message at most once, in any order; a fragmented message is handed out only when every piece
-    // arrived, and dropped when they do not arrive within fragmentTimeout.
+    // Each message at most once, in any order; a fragmented message that does not complete within fragmentTimeout is
+    // dropped.
     Unreliable = 1,
     // Each message exactly once, in the order sent.
     OrderedReliable = 2,
+    // Each message exactly once, as soon as it is complete: a missing earlier one is not waited for.
+    UnorderedReliable = 3,
+    // Each message at most once, and never one older than a message already handed out (it is dropped as Superseded).
+    SequencedUnreliable = 4,
+    // As SequencedUnreliable, and resent until acknowledged: the newest message sent is always handed out.
+    SequencedReliable = 5,
 };
+
+// Whether the sender resends the kind's pieces until they are acknowledged.
+[[nodiscard]] constexpr bool IsReliable(const ChannelKind kind) noexcept {
+    return kind == ChannelKind::OrderedReliable || kind == ChannelKind::UnorderedReliable || kind == ChannelKind::SequencedReliable;
+}
+// Whether the receiver drops a message older than one handed out.
+[[nodiscard]] constexpr bool IsSequenced(const ChannelKind kind) noexcept {
+    return kind == ChannelKind::SequencedUnreliable || kind == ChannelKind::SequencedReliable;
+}
 
 struct ChannelSettings final {
     ChannelKind kind = ChannelKind::Unreliable;
     // Pieces of a channel with a higher priority go into a packet before those of a lower one; equal
     // priorities keep the channels' order.
     std::int32_t priority = 0;
+    // The reliable kinds: a piece not acknowledged after max(resendFactor x RTT, resendMinDelay) is sent again
+    // (lightyear ReliableSettings: rtt_resend_factor 1.5, rtt_resend_min_delay zero by default). Only the sender reads
+    // them.
+    double resendFactor = 1.5;
+    NetTime resendMinDelay{0};
 };
 
 struct ConnectionSettings final {
@@ -57,16 +80,15 @@ struct ConnectionSettings final {
     // Both ends of a connection list the same channels in the same order (at most 255).
     std::vector<ChannelSettings> channels;
     std::size_t mtu = kDefaultMtu;
-    // The lower bound of the resend delay. lightyear's default is zero (ReliableSettings::default).
-    NetTime resendMinDelay{0};
     // An unreliable fragmented message still incomplete after this long is dropped (lightyear
     // crates/transport/transport/src/channel/receive.rs:53, DISCARD_AFTER = 3000 ms).
     NetTime fragmentTimeout = std::chrono::milliseconds(3000);
-    // Reliable messages in flight per channel (sender) and accepted ahead of the next one to hand out
-    // (receiver). A packet carrying a reliable piece beyond it is refused unacknowledged (ReliableWindowFull).
+    // Reliable messages in flight per channel (sender) and accepted ahead of the oldest one not handed out (receiver of
+    // OrderedReliable and UnorderedReliable). A packet carrying a reliable piece beyond it is refused unacknowledged
+    // (ReliableWindowFull).
     std::uint16_t reliableWindow = 256;
     // Messages per channel waiting to be taken with Pop. A full unreliable inbox drops the message
-    // (BufferFull); a full reliable inbox holds the next messages back instead.
+    // (BufferFull); a full reliable inbox holds the complete messages back instead.
     std::size_t inboxCapacity = 1024;
     // Messages per channel not yet sent (unreliable) or not yet acknowledged (reliable).
     std::size_t sendQueueCapacity = 4096;
@@ -106,8 +128,11 @@ enum class DropReason : std::uint8_t {
     // datagram (the connection layer): a handshake packet that does not fit the state (a challenge to a
     // server, an Accepted after the connection was made, a request smaller than a challenge).
     Unexpected,
+    // piece: on a sequenced channel, a piece of a message older than one handed out (or, reliable, than one being
+    // received: that one is newer and arrives).
+    Superseded,
 };
-inline constexpr std::size_t kDropReasonCount = 11;
+inline constexpr std::size_t kDropReasonCount = 12;
 
 [[nodiscard]] const char* ToString(DropReason reason) noexcept;
 
@@ -212,6 +237,8 @@ private:
     };
     struct InMessage final {
         bool used = false;
+        // UnorderedReliable: handed out, kept in the window until the older ones are, to tell a duplicate apart.
+        bool delivered = false;
         std::uint16_t id = 0;
         std::uint16_t fragmentCount = 0;
         std::vector<std::vector<std::byte>> pieces;
@@ -223,11 +250,15 @@ private:
         ChannelSettings settings;
         std::deque<OutMessage> outgoing;
         std::uint16_t nextSendId = 0;
-        // OrderedReliable receive: the next id to hand out, and a ring of reliableWindow slots.
+        // OrderedReliable and UnorderedReliable receive: the oldest id not handed out, and a ring of reliableWindow
+        // slots.
         std::uint16_t nextReceiveId = 0;
         std::vector<InMessage> window;
-        // Unreliable receive: fragmented messages being reassembled, by id.
+        // Unreliable and sequenced receive: messages being reassembled, by id (SequencedReliable: at most one, the
+        // newest, kept complete while the inbox is full).
         std::map<std::uint16_t, InMessage> reassembly;
+        // Sequenced receive: the newest id handed out.
+        std::optional<std::uint16_t> newestDelivered;
         std::deque<std::vector<std::byte>> inbox;
     };
     struct PieceRef final {
@@ -252,6 +283,13 @@ private:
     void MarkReceived(std::uint16_t id) noexcept;
     void Acknowledge(std::uint16_t id, NetTime now);
     void DeliverReliable(Channel& channel, std::size_t index);
+    void DeliverUnordered(Channel& channel, std::size_t index);
+    // The kind's delivery after a receive or a Pop (OrderedReliable, UnorderedReliable, SequencedReliable hold complete
+    // messages back while the inbox is full).
+    void Deliver(std::size_t index);
+    void DeliverSequenced(Channel& channel, std::size_t index);
+    void ReceiveSequenced(Channel& channel, std::size_t index, std::uint16_t id, std::uint16_t fragmentCount, std::uint16_t pieceIndex,
+                          std::span<const std::byte> bytes, NetTime now);
     void ExpireFragments(NetTime now);
     void Drop(DropReason reason, std::uint64_t units) noexcept;
     void DropPieces(std::size_t channel, DropReason reason, std::uint64_t pieces) noexcept;

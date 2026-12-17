@@ -111,6 +111,7 @@ const char* ToString(const DropReason reason) noexcept {
     case DropReason::SendRejected: return "SendRejected";
     case DropReason::UnknownSource: return "UnknownSource";
     case DropReason::Unexpected: return "Unexpected";
+    case DropReason::Superseded: return "Superseded";
     }
     return "Unknown";
 }
@@ -130,7 +131,8 @@ Connection::Connection(ConnectionSettings settings) : settings_(std::move(settin
     stats_.channels.resize(settings_.channels.size());
     for (std::size_t i = 0; i < channels_.size(); ++i) {
         channels_[i].settings = settings_.channels[i];
-        if (channels_[i].settings.kind == ChannelKind::OrderedReliable) {
+        const ChannelKind kind = channels_[i].settings.kind;
+        if (kind == ChannelKind::OrderedReliable || kind == ChannelKind::UnorderedReliable) {
             channels_[i].window.resize(settings_.reliableWindow);
         }
         priorityOrder_.push_back(i);
@@ -163,11 +165,12 @@ NetResult<void> Connection::Send(const std::size_t channelIndex, const std::span
             "channel=" + std::to_string(channelIndex) + "; bytes=" + std::to_string(message.size())));
     }
     OutMessage out;
-    const bool reliable = channel.settings.kind == ChannelKind::OrderedReliable;
+    // A reliable or sequenced message is told apart by its id; an unreliable one needs one only for its fragments.
+    const bool numbered = IsReliable(channel.settings.kind) || IsSequenced(channel.settings.kind);
     const bool fragmented = message.size() > maxWholePayload_;
     out.fragmentCount =
         fragmented ? static_cast<std::uint16_t>((message.size() + fragmentPayload_ - 1) / fragmentPayload_) : 0;
-    out.id = (reliable || fragmented) ? channel.nextSendId++ : 0;
+    out.id = (numbered || fragmented) ? channel.nextSendId++ : 0;
     out.bytes.assign(message.begin(), message.end());
     out.pieces.resize(fragmented ? out.fragmentCount : 1);
     out.open = out.pieces.size();
@@ -227,7 +230,7 @@ void Connection::Acknowledge(const std::uint16_t id, const NetTime now) {
     }
     packet.reliablePieces.clear();
     for (auto& channel : channels_) {
-        if (channel.settings.kind != ChannelKind::OrderedReliable) continue;
+        if (!IsReliable(channel.settings.kind)) continue;
         while (!channel.outgoing.empty() && channel.outgoing.front().open == 0) channel.outgoing.pop_front();
     }
 }
@@ -244,8 +247,120 @@ void Connection::DeliverReliable(Channel& channel, const std::size_t index) {
     }
 }
 
+void Connection::DeliverUnordered(Channel& channel, const std::size_t index) {
+    // Every complete message in the window, oldest first while the inbox has room; then the window moves past the
+    // ones handed out.
+    for (std::size_t k = 0; k < channel.window.size() && channel.inbox.size() < settings_.inboxCapacity; ++k) {
+        const auto id = static_cast<std::uint16_t>(channel.nextReceiveId + k);
+        auto& slot = channel.window[id % channel.window.size()];
+        if (!slot.used || slot.id != id || slot.delivered || slot.received != slot.pieces.size()) continue;
+        channel.inbox.push_back(Concatenate(slot.pieces));
+        ++stats_.channels[index].messagesDelivered;
+        stats_.channels[index].piecesDelivered += slot.pieces.size();
+        slot.delivered = true;
+        slot.pieces.clear();
+        slot.have.clear();
+    }
+    while (true) {
+        auto& slot = channel.window[channel.nextReceiveId % channel.window.size()];
+        if (!slot.used || slot.id != channel.nextReceiveId || !slot.delivered) return;
+        slot = InMessage{};
+        ++channel.nextReceiveId;
+    }
+}
+
+void Connection::DeliverSequenced(Channel& channel, const std::size_t index) {
+    // SequencedReliable: the one message being received, once complete and the inbox has room.
+    if (channel.reassembly.empty() || channel.inbox.size() >= settings_.inboxCapacity) return;
+    auto it = channel.reassembly.begin();
+    InMessage& message = it->second;
+    if (message.received != message.pieces.size()) return;
+    channel.inbox.push_back(Concatenate(message.pieces));
+    ++stats_.channels[index].messagesDelivered;
+    stats_.channels[index].piecesDelivered += message.pieces.size();
+    channel.newestDelivered = message.id;
+    channel.reassembly.erase(it);
+}
+
+void Connection::ReceiveSequenced(Channel& channel, const std::size_t index, const std::uint16_t id, const std::uint16_t fragmentCount,
+                                  const std::uint16_t pieceIndex, const std::span<const std::byte> bytes, const NetTime now) {
+    const bool reliable = channel.settings.kind == ChannelKind::SequencedReliable;
+    const std::size_t pieceCount = fragmentCount == 0 ? 1 : fragmentCount;
+    if (channel.newestDelivered && !SequenceNewer(id, *channel.newestDelivered)) {
+        DropPieces(index, id == *channel.newestDelivered ? DropReason::DuplicateMessage : DropReason::Superseded, 1);
+        return;
+    }
+    auto found = channel.reassembly.find(id);
+    if (reliable && found == channel.reassembly.end() && !channel.reassembly.empty()) {
+        // Only the newest message is kept: it is resent until it arrives, and an older one would be dropped then.
+        InMessage& other = channel.reassembly.begin()->second;
+        if (SequenceNewer(other.id, id)) {
+            DropPieces(index, DropReason::Superseded, 1);
+            return;
+        }
+        DropPieces(index, DropReason::Superseded, other.received);
+        channel.reassembly.clear();
+    }
+    if (found != channel.reassembly.end() && found->second.pieces.size() != pieceCount) {
+        if (reliable) {
+            // The same message announced with another fragment count: the remote end broke the protocol.
+            DropPieces(index, DropReason::DecodeFailed, 1);
+            return;
+        }
+        // A new message reusing a wrapped id while an old one is incomplete: the old one is given up.
+        DropPieces(index, DropReason::FragmentTimeout, found->second.received);
+        channel.reassembly.erase(found);
+        found = channel.reassembly.end();
+    }
+    if (found == channel.reassembly.end()) {
+        if (!reliable && channel.reassembly.size() >= settings_.maxPendingFragmented) {
+            DropPieces(index, DropReason::BufferFull, 1);
+            return;
+        }
+        InMessage fresh;
+        fresh.used = true;
+        fresh.id = id;
+        fresh.fragmentCount = fragmentCount;
+        fresh.pieces.assign(pieceCount, {});
+        fresh.have.assign(pieceCount, false);
+        fresh.firstSeen = now;
+        found = channel.reassembly.emplace(id, std::move(fresh)).first;
+    }
+    InMessage& message = found->second;
+    if (message.have[pieceIndex]) {
+        DropPieces(index, DropReason::DuplicateMessage, 1);
+        return;
+    }
+    message.have[pieceIndex] = true;
+    message.pieces[pieceIndex].assign(bytes.begin(), bytes.end());
+    ++message.received;
+    if (reliable || message.received < message.pieces.size()) return;
+    // SequencedUnreliable: handed out at once (or dropped with a full inbox), and every older one being received
+    // can no longer be.
+    if (channel.inbox.size() >= settings_.inboxCapacity) {
+        DropPieces(index, DropReason::BufferFull, message.received);
+        channel.reassembly.erase(found);
+        return;
+    }
+    channel.inbox.push_back(Concatenate(message.pieces));
+    ++stats_.channels[index].messagesDelivered;
+    stats_.channels[index].piecesDelivered += message.pieces.size();
+    channel.newestDelivered = id;
+    channel.reassembly.erase(found);
+    for (auto it = channel.reassembly.begin(); it != channel.reassembly.end();) {
+        if (SequenceNewer(it->first, id)) {
+            ++it;
+            continue;
+        }
+        DropPieces(index, DropReason::Superseded, it->second.received);
+        it = channel.reassembly.erase(it);
+    }
+}
+
 void Connection::ExpireFragments(const NetTime now) {
     for (std::size_t i = 0; i < channels_.size(); ++i) {
+        // A reliable message is resent until it arrives: it never expires.
+        if (IsReliable(channels_[i].settings.kind)) continue;
         auto& reassembly = channels_[i].reassembly;
         for (auto it = reassembly.begin(); it != reassembly.end();) {
             if (now - it->second.firstSeen >= settings_.fragmentTimeout) {
@@ -303,7 +418,7 @@ NetResult<void> Connection::Receive(const std::span<const std::byte> datagram, c
     }
     for (const Entry& entry : entries) {
         const auto& channel = channels_[entry.channel];
-        if (channel.settings.kind != ChannelKind::OrderedReliable) continue;
+        if (channel.window.empty()) continue; // only OrderedReliable and UnorderedReliable have a receive window
         if (SequenceNewer(channel.nextReceiveId, entry.id)) continue; // already handed out: a duplicate below
         if (static_cast<std::uint16_t>(entry.id - channel.nextReceiveId) >= channel.window.size()) {
             refuse(DropReason::ReliableWindowFull);
@@ -330,12 +445,21 @@ NetResult<void> Connection::Receive(const std::span<const std::byte> datagram, c
         auto& stats = stats_.channels[entry.channel];
         const std::size_t pieceCount = entry.fragment ? entry.count : 1;
         const std::size_t pieceIndex = entry.fragment ? entry.index : 0;
-        if (channel.settings.kind == ChannelKind::OrderedReliable) {
+        if (IsSequenced(channel.settings.kind)) {
+            ReceiveSequenced(channel, entry.channel, entry.id, entry.fragment ? entry.count : 0, static_cast<std::uint16_t>(pieceIndex),
+                             entry.bytes, now);
+            continue;
+        }
+        if (!channel.window.empty()) {
             if (SequenceNewer(channel.nextReceiveId, entry.id)) {
                 DropPieces(entry.channel, DropReason::DuplicateMessage, 1);
                 continue;
             }
             auto& slot = channel.window[entry.id % channel.window.size()];
+            if (slot.used && slot.delivered) {
+                DropPieces(entry.channel, DropReason::DuplicateMessage, 1);
+                continue;
+            }
             if (!slot.used) {
                 slot.used = true;
                 slot.id = entry.id;
@@ -406,9 +530,7 @@ NetResult<void> Connection::Receive(const std::span<const std::byte> datagram, c
         }
         channel.reassembly.erase(found);
     }
-    for (std::size_t i = 0; i < channels_.size(); ++i) {
-        if (channels_[i].settings.kind == ChannelKind::OrderedReliable) DeliverReliable(channels_[i], i);
-    }
+    for (std::size_t i = 0; i < channels_.size(); ++i) Deliver(i);
     return {};
 }
 
@@ -450,8 +572,6 @@ std::vector<std::vector<std::byte>> Connection::Collect(const NetTime now, const
         return datagrams;
     }
 
-    // lightyear ReliableSettings: rtt_resend_factor 1.5, rtt_resend_min_delay as the lower bound.
-    const NetTime resendDelay = std::max(smoothedRtt_ * 3 / 2, settings_.resendMinDelay);
     std::vector<std::byte> current;
     std::uint16_t currentId = 0;
     std::vector<PieceRef> currentRefs;
@@ -465,7 +585,12 @@ std::vector<std::vector<std::byte>> Connection::Collect(const NetTime now, const
 
     for (const std::size_t index : priorityOrder_) {
         auto& channel = channels_[index];
-        const bool reliable = channel.settings.kind == ChannelKind::OrderedReliable;
+        const bool reliable = IsReliable(channel.settings.kind);
+        // lightyear ReliableSettings: rtt_resend_factor x RTT, rtt_resend_min_delay as the lower bound (in double: the
+        // same value on every platform).
+        const NetTime resendDelay = std::max(
+            NetTime{static_cast<NetTime::rep>(static_cast<double>(smoothedRtt_.count()) * channel.settings.resendFactor)},
+            channel.settings.resendMinDelay);
         for (std::size_t m = 0; m < channel.outgoing.size(); ++m) {
             if (reliable && m >= settings_.reliableWindow) break;
             auto& message = channel.outgoing[m];
@@ -525,8 +650,18 @@ std::optional<std::vector<std::byte>> Connection::Pop(const std::size_t channelI
     if (channel.inbox.empty()) return std::nullopt;
     auto message = std::move(channel.inbox.front());
     channel.inbox.pop_front();
-    if (channel.settings.kind == ChannelKind::OrderedReliable) DeliverReliable(channel, channelIndex);
+    Deliver(channelIndex);
     return message;
+}
+
+void Connection::Deliver(const std::size_t index) {
+    auto& channel = channels_[index];
+    switch (channel.settings.kind) {
+    case ChannelKind::OrderedReliable: DeliverReliable(channel, index); return;
+    case ChannelKind::UnorderedReliable: DeliverUnordered(channel, index); return;
+    case ChannelKind::SequencedReliable: DeliverSequenced(channel, index); return;
+    default: return;
+    }
 }
 
 void Connection::Close() noexcept {
@@ -537,7 +672,7 @@ std::size_t Connection::PendingPieces() const noexcept {
     std::size_t pending = 0;
     for (const auto& channel : channels_) {
         for (const auto& message : channel.outgoing) pending += message.open;
-        for (const auto& slot : channel.window) pending += slot.used ? slot.received : 0;
+        for (const auto& slot : channel.window) pending += slot.used && !slot.delivered ? slot.received : 0;
         for (const auto& [id, message] : channel.reassembly) pending += message.received;
     }
     return pending;
