@@ -43,22 +43,15 @@ struct PrepassNeed final {
 };
 
 // The need of a 3D camera with these components (depthPrepass, normalPrepass: their markers; ssao: a
-// ScreenSpaceAmbientOcclusion; taa: TemporalAntiAliasing drawn, TaaSkipped not), drawing on output with samples over a
-// viewport of this size: SSAO brings both prepasses (Bevy's require(DepthPrepass, NormalPrepass), ssao/mod.rs:113), a
-// normal prepass the depth one, and TAA the depth one and its motion (Bevy's require(DepthPrepass, MotionVectorPrepass),
-// bevy_anti_alias/src/taa/mod.rs:114); SSAO is drawn on a camera of one sample and a viewport of some size alone (a
-// multisampled camera's is not: SsaoSkipped), and so is the copy of its depth a material samples (depthCopy). nullopt:
-// no prepass.
+// ScreenSpaceAmbientOcclusion; motion: the camera has motion this frame, ExtractedCamera::history, never on a
+// multisampled one), drawing on output with samples over a viewport of this size: SSAO brings both prepasses (Bevy's
+// require(DepthPrepass, NormalPrepass), ssao/mod.rs:113), a normal prepass the depth one, and motion the depth one and its
+// motion target (Bevy's TAA and MotionBlur require(DepthPrepass, MotionVectorPrepass)); SSAO is drawn on a camera of one
+// sample and a viewport of some size alone (a multisampled camera's is not: IsMultisampled, counted as
+// MeshRenderStatus::SsaoSkipped; Bevy leaves it out with an error, ssao/mod.rs:510-516), and so is the copy of its depth
+// a material samples (depthCopy). nullopt: no prepass.
 [[nodiscard]] std::optional<PrepassNeed> PrepassNeedOf(std::uint64_t camera, const std::optional<TextureId>& output, std::uint32_t samples,
-                                                       bool depthPrepass, bool normalPrepass, bool ssao, TargetSize viewport, bool taa = false);
-
-// Whether a camera with TemporalAntiAliasing (taa) on these samples does not draw it (Msaa above Off: Bevy asks for
-// Msaa::Off, bevy_anti_alias/src/taa/mod.rs:102,153-154; here counted, MeshRenderStatus::TaaSkipped).
-[[nodiscard]] constexpr bool TaaSkipped(const bool taa, const std::uint32_t samples) noexcept { return taa && samples > 1; }
-
-// Whether a camera with SSAO (ssao) on these samples does not draw it (Msaa above Off: Bevy leaves it out with an
-// error, ssao/mod.rs:510-516; here counted, MeshRenderStatus::SsaoSkipped).
-[[nodiscard]] constexpr bool SsaoSkipped(const bool ssao, const std::uint32_t samples) noexcept { return ssao && samples > 1; }
+                                                       bool depthPrepass, bool normalPrepass, bool ssao, TargetSize viewport, bool motion = false);
 
 // A camera's prepass targets besides its depth: its normals, its motion, its SSAO targets (RenderTargets.hpp's
 // SsaoPictures) and the copy of its depth (PassDepth::depthCopy, ViewLighting::prepassDepth).

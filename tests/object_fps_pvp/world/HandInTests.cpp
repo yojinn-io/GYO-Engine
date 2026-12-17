@@ -1285,37 +1285,11 @@ TEST_CASE("world: item requests: the codecs read back what they write; an operat
     CHECK_MESSAGE(bytes.at(8) == std::byte{1}, "[pvp-i4m-wire-done-zero] the first refusal: 1");
 }
 
-TEST_CASE("world: search: the codecs read back what they write; a Revealed not sorted, with a repeat or longer than its bytes does not read") {
+TEST_CASE("world: search: the codec reads back what it writes") {
+    // What was revealed has no wire form (inventory-i4-ui Q4: it is sent as the items).
     const PW::Searching searching{0x0102030405060708ULL, 0x1112131415161718ULL};
     PW::Searching searchingBack;
     CHECK_MESSAGE((RoundTrip(PW::SearchingCodec(), searching, searchingBack) && searchingBack == searching), "[pvp-i4s-wire-round-trip] Searching");
-    PW::Revealed revealed;
-    revealed.Add(7, 30);
-    revealed.Add(5, 40);
-    revealed.Add(7, 10);
-    PW::Revealed revealedBack;
-    CHECK_MESSAGE((RoundTrip(PW::RevealedCodec(), revealed, revealedBack) && revealedBack == revealed), "[pvp-i4s-wire-round-trip] Revealed");
-    CHECK(revealedBack.Has(7, 10));
-    CHECK(RoundTrip(PW::RevealedCodec(), PW::Revealed{}, revealedBack));
-    CHECK(revealedBack.items.empty());
-    const auto reads = [](const std::vector<std::pair<K::EntityId, K::EntityId>>& items, const std::uint32_t count) {
-        std::vector<std::byte> bytes;
-        N::NetWriter writer(bytes);
-        writer.Value(count);
-        for (const auto& [root, item] : items) {
-            writer.Value(root);
-            writer.Value(item);
-        }
-        N::NetReader reader(bytes);
-        PW::Revealed back;
-        return PW::RevealedCodec().decode(reader, back);
-    };
-    CHECK(reads({{1, 2}, {1, 3}}, 2));
-    CHECK_MESSAGE(reads({{1, 3}, {2, 1}}, 2), "[pvp-i4s-wire-sorted] by holder, then item");
-    CHECK_MESSAGE(!reads({{1, 3}, {1, 2}}, 2), "[pvp-i4s-wire-sorted] not sorted");
-    CHECK_MESSAGE(!reads({{1, 2}, {1, 2}}, 2), "[pvp-i4s-wire-sorted] a repeat");
-    CHECK_MESSAGE(!reads({{1, 2}}, 2), "[pvp-i4s-wire-count] more than its bytes hold");
-    CHECK_MESSAGE(!reads({}, 0xFFFFFFFFU), "[pvp-i4s-wire-count] a count past the bytes is not allocated");
 }
 
 TEST_CASE("world: item requests: a step queue gives what was put, in order, and only once") {

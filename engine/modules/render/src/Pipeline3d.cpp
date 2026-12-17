@@ -353,7 +353,7 @@ std::optional<Pass3D> Queue3d(const ExtractedCamera& camera, const std::span<con
     for (std::size_t b = 0; b < firstOf.size(); ++b) offsetOf[b + 1] += offsetOf[b];
     std::vector<std::uint32_t> cursor(offsetOf.begin(), offsetOf.end() - 1);
     pass.instances.resize(offsetOf.back());
-    const bool motion = previous != nullptr && camera.taa.has_value();
+    const bool motion = previous != nullptr && camera.history.has_value();
     if (motion) previous->instances.resize(offsetOf.back());
     for (std::size_t k = 0; k < order.size(); ++k) {
         std::uint32_t& at = cursor[batchOf[k]];

@@ -146,9 +146,9 @@
     "render-c-shadow-environment-declaration 5.3 point 4",
     "判定 L2"
    ],
-   "file": "engine/modules/render/include/engine/render/Prepass.hpp",
-   "find": "return ssao && samples > 1;",
-   "replace": "return ssao && samples > 1 && false;",
+   "file": "engine/modules/render/src/Prepass.cpp",
+   "find": "if (ssao && !IsMultisampled(samples) && viewport.width > 0",
+   "replace": "if (ssao && viewport.width > 0",
    "target": "gyo_render_tests",
    "cases": "pipeline3d: a camera's prepass need: SSAO brings the normals; not on a multisampled camera; none without a marker,render_extract: SSAO draws the opaque meshes' prepass*",
    "expect": "\\[pp\\-(need\\-msaa|world\\-msaa\\-skipped)\\]"

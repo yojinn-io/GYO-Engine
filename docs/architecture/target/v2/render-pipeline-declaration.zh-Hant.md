@@ -197,9 +197,13 @@ v8-arch-gyo2-render-pipeline
 │   ├── E1 render-particles       發射器（來源）＋CPU 模擬（渲染 World）＋實例化、加色混合
 │   ├── E2 render-trails          拖尾（面向相機的帶）
 │   └── E3 render-decals          ForwardDecal
-└── F 效能
-    ├── F1 render-texture-compress mip、KTX2（BC7／BC5）、轉檔工具（小宣告：分頁 render-pipeline-f-declaration 第 1 節）
-    └── F2 render-lod-fade        VisibilityRange 的 dither 漸變（代理網格仍是大地圖 S7；小宣告：同頁第 2 節）
+├── F 效能
+│   ├── F1 render-texture-compress mip、KTX2（BC7／BC5）、轉檔工具（小宣告：分頁 render-pipeline-f-declaration 第 1 節）
+│   └── F2 render-lod-fade        VisibilityRange 的 dither 漸變（代理網格仍是大地圖 S7；小宣告：同頁第 2 節）
+└── G 景深＋動態模糊（#416 Q7 A 加進清單；小宣告：分頁 render-pipeline-g-declaration）
+    ├── G1 render-g1              DepthOfField（Gaussian／Bokeh）
+    ├── G2 render-g2              MotionVectorPrepass、motion 的歷史一般化、MotionBlur
+    └── G3 render-g3              timeline_render：過場的軌道寫景深
 ```
 
 ### 5.1 批次表
@@ -230,7 +234,11 @@ v8-arch-gyo2-render-pipeline
 | F1 render-texture-compress（小宣告：[F 段分頁](render-pipeline-f-declaration.zh-Hant.md)第 1 節） | 上段（資料形式：壓縮貼圖的契約；工具的輸出） | Opus／high、Opus／high、Opus | A1 | 工具：PNG → KTX2 的 mip 數、格式、尺寸不是 4 的倍數時失敗。cpu：loader 讀出 mip 與格式。gpu：取樣值和參考解碼的差在容許內；縮小時取到對的 mip；不支援的格式走明確的退路（Lavapipe 不支援 BC 時，這條要另寫怎麼在 CI 驗） | 16～24 h |
 | F2 render-lod-fade（小宣告：[F 段分頁](render-pipeline-f-declaration.zh-Hant.md)第 2 節） | 上段（`VisibilityRange` 的語意：margin 裡從「兩個都畫」變成漸變；Q-F2-1 B：等級在 vertex shader 算、VS-1 改寫） | Opus／high、Opus／high、Opus | B1、E0、C4 | gpu：等級的式子與相鄰兩級的 dither 互補（逐像素精確，分頁第 2.4 節） | 8～12 h（分頁估 14～22 h） |
 
-合計粗估 290～430 h（未量）。
+| G1 render-g1（小宣告：[G 段分頁](render-pipeline-g-declaration.zh-Hant.md)第 1 節；#416 Q7 A 加進清單） | 上段（公開介面：`DepthOfField`；後處理鏈的位置） | Opus／high、Opus／high、Opus | D 段 | cpu：CoC 係數對照 Bevy、pass 的順序（bloom 之後、tonemapping 之前）。gpu：焦平面上的像素不變、模糊的像素和 CPU 參考差 ≤ 2 | 18～26 h |
+| G2 render-g2（同頁第 2 節） | 上段（公開介面：`MotionBlur`、`MotionVectorPrepass`；D3 的歷史放寬） | Opus／high、Opus／high、Opus | G1 | cpu：只開 motion blur 的相機也有 motion vector 與前一幀；重設那一幀不跑。gpu：靜止場景不變、平移的方塊和 CPU 參考差 ≤ 2 | 22～32 h |
+| G3 render-g3（同頁第 3 節） | 上段（新的膠水 Module 與種類名） | Opus／high、Opus／high、Opus | G1 | cpu：`depthOfField.focalDistance`／`apertureFStops` 的曲線寫進 `DepthOfField` | 4～6 h |
+
+合計粗估 290～430 h（未量；G 段 44～64 h 不在內，2026-12-02 #416 Q7 A 加進清單）。
 
 - **並行**：A3 與 A4 可並行；B2、B3 與 B4 在 B1 之後可並行（碰同檔時協調）；F1 在 A1 之後任何時候；C 與 D、E 在各自的前置之後可並行。照 `split-large-task-integrator-first`：改基盤介面（`RenderCommands`、`CameraPasses`）的 A1、A2、B1 不和別批並寫。
 - **PR**：照 `fewer-prs`，建議一段一條線（A、B、C、D、E、F 各一個 PR，段內各批各自 commit）；由主會話定。
@@ -259,7 +267,7 @@ v8-arch-gyo2-render-pipeline
 ## 8. 不做／留給別條線
 
 - LOD 代理網格（大地圖 S7，延後；歸大地圖線）、遮擋剔除、GPU 剔除＋indirect（RC-IN2）。
-- 烘焙光照（lightmap）、GI、反射探針的即時更新、volumetric、SSR、DOF、motion blur、OIT、meshlet（Bevy 有，清單沒點名）。
+- 烘焙光照（lightmap）、GI、反射探針的即時更新、volumetric、SSR、OIT、meshlet（Bevy 有，清單沒點名）。DOF、motion blur 原本也在這一列；2026-12-02 #416 過場宣告 Q7 A（HANDOFF `v8-arch-gyo2-cutscene-q1-q6-q7`）推翻，加進清單成為 G 段（[G 段分頁](render-pipeline-g-declaration.zh-Hant.md)）。
 - HDR 顯示器輸出（swapchain 的 HDR composition）。
 - 2D 的光照、2D 的後處理（現在的 2D pass 不動；2D 相機要後處理時另議）。
 - `voxel_map` 的頂點壓縮（要遊戲 shader，B2 之後由大地圖線或 PvP 判要不要做）。

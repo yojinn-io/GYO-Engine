@@ -22,11 +22,12 @@
 
 #include "engine/camera/Camera.hpp"
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/render/DepthOfField.hpp"
 #include "engine/render/Drawables.hpp"
 #include "engine/render/RenderCommands.hpp"
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render/RenderTextures.hpp"
-#include "engine/render/Taa.hpp"
+#include "engine/render/CameraHistory.hpp"
 #include "engine/world_asset/AssetView.hpp"
 
 namespace GYO::Engine::Render {
@@ -46,7 +47,7 @@ struct ExtractedCamera final {
     std::int32_t order = 0;
     // The pass target its CameraTarget maps to (nullopt: the main target).
     std::optional<TextureId> target;
-    // A 3D camera with Hdr, Msaa above Off, Fxaa or TemporalAntiAliasing: its pictures (CameraPictures,
+    // A 3D camera with Hdr, Msaa above Off, Fxaa or a post-processing pass reading its picture (postProcessed): its pictures (CameraPictures,
     // RenderTargets.hpp), on which its phases up to PostProcess draw (PhaseTarget, Compose.hpp); its output pass then
     // puts the current one on target (ComposePasses). nullopt: it draws on target.
     std::optional<CameraPicture> picture;
@@ -72,17 +73,33 @@ struct ExtractedCamera final {
     // (BloomTargets, Bloom.hpp; mip 0 first), which ComposePasses' bloom passes draw on.
     std::optional<Bloom> bloom;
     std::vector<TextureId> bloomMips;
+    // A 3D camera with DepthOfField drawing it this frame (DepthOfField.hpp; none on a camera with Msaa above Off): its
+    // passes' values. depthOfFieldSkipped: one with DepthOfField that does not draw it (DepthOfFieldSkipped), for
+    // mesh_render's count (MeshRenderStatus::DepthOfFieldSkipped).
+    std::optional<ViewDepthOfField> depthOfField;
+    bool depthOfFieldSkipped = false;
+    // A post-processing pass reads and rewrites its picture this frame (TAA, MotionBlur, DepthOfField: set by their own
+    // extract Systems, before ExtractCameraSettings, whose picture need follows it; Fxaa that System's own).
+    bool postProcessed = false;
     // A 3D camera with DepthPrepass, NormalPrepass or ScreenSpaceAmbientOcclusion (Prepass.hpp): it draws a prepass into
     // depth, and with a normal prepass into normals (its normal target, PrepassTargets).
     bool prepass = false;
     std::optional<TextureId> normals;
-    // A 3D camera with TemporalAntiAliasing drawing it this frame (Taa.hpp; none on a camera with Msaa above Off): its
-    // histories, its jitter and its views (CameraTaa), and the motion target its prepass writes (PrepassTargets).
-    std::optional<CameraTaa> taa;
+    // A 3D camera with motion this frame (TemporalAntiAliasing, MotionBlur or MotionVectorPrepass, and Msaa Off;
+    // CameraHistory.hpp): its history (its view of the frame before), and the motion target its prepass writes
+    // (PrepassTargets).
+    std::optional<CameraHistory> history;
     std::optional<TextureId> motion;
-    // A 3D camera with TemporalAntiAliasing that does not draw it this frame (Msaa above Off: TaaSkipped, Prepass.hpp),
-    // for mesh_render's count (MeshRenderStatus::TaaSkipped).
+    // A 3D camera with TemporalAntiAliasing drawing it this frame (Taa.hpp; none on a camera with Msaa above Off): its
+    // histories, its jitter and its jittered view (CameraTaa).
+    std::optional<CameraTaa> taa;
+    // A 3D camera with TemporalAntiAliasing that does not draw it this frame (Msaa above Off: IsMultisampled,
+    // RenderTargets.hpp), for mesh_render's count (MeshRenderStatus::TaaSkipped).
     bool taaSkipped = false;
+    // A 3D camera with MotionBlur and Msaa Off (MotionBlur.hpp: its pass decides whether it draws this frame);
+    // motionBlurSkipped: one with Msaa above Off, for mesh_render's count (MeshRenderStatus::MotionBlurSkipped).
+    std::optional<MotionBlur> motionBlur;
+    bool motionBlurSkipped = false;
     // Its ScreenSpaceAmbientOcclusion (nullopt: none), and the targets SSAO draws on this frame (nullopt: not drawn, a
     // multisampled camera's: SsaoSkipped).
     std::optional<ScreenSpaceAmbientOcclusion> ssao;
