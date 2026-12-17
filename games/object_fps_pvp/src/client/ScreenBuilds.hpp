@@ -8,8 +8,10 @@
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/client/Save.hpp"
 
+#include "engine/asset/Handle.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/ui/UiAsset.hpp"
 #include "engine/ui/UiRoot.hpp"
 
 #include <cstdint>
@@ -26,6 +28,19 @@ namespace K = GYO::Kernel;
 // Fixed ids of a menu-like screen's entities (outside the allotters' ranges, as the game screen's: ClientWorld.cpp).
 inline constexpr K::EntityId kScreenCamera = 3'000'030;
 inline constexpr K::EntityId kScreenRoot = 3'000'031;
+// The other pages' roots, each in place of kScreenRoot's page while it is up: the menu's settings, the resume's cancel,
+// the room's loading page.
+inline constexpr K::EntityId kSettingsRoot = 3'000'032;
+inline constexpr K::EntityId kCancelRoot = 3'000'033;
+inline constexpr K::EntityId kLoadingRoot = 3'000'034;
+
+// A screen's pages: a page goes up as a document's canvas on a root entity (its UiRoot, UiRootState and UiBindings) and
+// goes away with them.
+using PageRoots = K::CommandsFor<K::Inserts<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>,
+                                 K::Removes<GYO::Engine::Ui::UiRoot, GYO::Engine::Ui::UiRootState, GYO::Engine::Ui::UiBindings>>;
+void PutPageRoot(PageRoots& roots, K::EntityId id, GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> document, std::string canvas,
+                 GYO::Engine::Ui::UiBindings bindings);
+void TakePageRoot(PageRoots& roots, K::EntityId id);
 
 // The screen entered for change, coming from the screen from (save-loadout declaration 6.3 point 1): a multiplayer game
 // without an entry takes one from the save (its carried list, under a new request); a save that does not read keeps the
@@ -51,8 +66,8 @@ struct SettingsFile final {
 // A 2D camera on the window for a screen's documents (kScreenCamera).
 void PlaceScreenCamera(K::World& world);
 // That camera, and the document's root entity (its UiRoot, asked for by its asset
-// id, with the text fields' filter, and UiBindings).
-void PlaceScreenDocument(K::World& world, std::string_view documentId, std::string_view canvas, GYO::Engine::Ui::UiBindings bindings,
+// id, with the text fields' filter, and UiBindings). Gives the document asked for (the screen's other pages may show it).
+GYO::Engine::Asset::Handle<GYO::Engine::Ui::UiAsset> PlaceScreenDocument(K::World& world, std::string_view documentId, std::string_view canvas, GYO::Engine::Ui::UiBindings bindings,
                         GYO::Engine::Ui::UiTextFilter filter);
 
 // Every screen's part: ScreenRequest, FrameNotes and the GatewayClient (both carried to the next screen), SettingsFile,

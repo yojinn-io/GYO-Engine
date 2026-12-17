@@ -69,6 +69,10 @@ enum class AssetLoadFailureCode : std::uint8_t {
     // Edge level: the edge is in a strongly connected component of the
     // dependency graph (a self reference included).
     CyclicReference,
+    // Edge level: the reference names an added value's id (IsAddedAssetId).
+    // What a loaded asset depends on is content, so never a value put in with
+    // AssetStore::Add, whether one is alive under that id or not.
+    ReferenceToAddedValue,
 };
 
 [[nodiscard]] constexpr const char* ToString(const AssetLoadFailureCode code) noexcept {
@@ -87,6 +91,7 @@ enum class AssetLoadFailureCode : std::uint8_t {
     case AssetLoadFailureCode::UnlistedReference: return "UnlistedReference";
     case AssetLoadFailureCode::AmbiguousReference: return "AmbiguousReference";
     case AssetLoadFailureCode::CyclicReference: return "CyclicReference";
+    case AssetLoadFailureCode::ReferenceToAddedValue: return "ReferenceToAddedValue";
     }
     return "Unknown";
 }
@@ -96,7 +101,7 @@ static_assert(Base::CodedError<AssetLoadFailure>);
 
 // A failure among an asset's recursive dependencies (5.17): parent's reference
 // failed at the edge (BadReference, UnlistedReference, AmbiguousReference,
-// UnknownId, TypeMismatch, CyclicReference), or the referenced asset itself
+// UnknownId, TypeMismatch, CyclicReference, ReferenceToAddedValue), or the referenced asset itself
 // failed (code is then that asset's failure code). reference is the id
 // referenced, empty when a path did not map to one (writtenPath has it then).
 struct DependencyFailure final {
@@ -136,5 +141,30 @@ using LoaderRegistrationFailure = Base::Error<LoaderRegistrationFailureCode>;
 static_assert(Base::CodedError<LoaderRegistrationFailure>);
 
 using LoaderRegistrationResult = Base::Result<void, LoaderRegistrationFailure>;
+
+// Why AssetStore::Add put nothing in (the value is not kept; nothing else
+// changes).
+enum class AssetAddFailureCode : std::uint8_t {
+    // The store has shut down.
+    StoreClosed = 1,
+    // Another C++ type declared the value's type name (a loader, or an earlier
+    // Add; AssetLoaderRegistry::Register refuses the same with
+    // LoaderRegistrationFailureCode::TypeNameTaken).
+    TypeNameTaken,
+    // The key is alive under another type name.
+    TypeMismatch,
+};
+
+[[nodiscard]] constexpr const char* ToString(const AssetAddFailureCode code) noexcept {
+    switch (code) {
+    case AssetAddFailureCode::StoreClosed: return "StoreClosed";
+    case AssetAddFailureCode::TypeNameTaken: return "TypeNameTaken";
+    case AssetAddFailureCode::TypeMismatch: return "TypeMismatch";
+    }
+    return "Unknown";
+}
+
+using AssetAddFailure = Base::Error<AssetAddFailureCode>;
+static_assert(Base::CodedError<AssetAddFailure>);
 
 } // namespace GYO::Engine::Asset

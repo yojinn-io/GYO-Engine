@@ -119,7 +119,7 @@
         "linux-mutation-declaration 5"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "        if counted == 0:\n            problems.append(\"0/0: nothing ran\")\n",
+      "find": "        if counted == 0 and skipped == 0:\n            problems.append(\"0/0: nothing ran\")\n",
       "replace": "",
       "expect": "(?:FAIL|ERROR): test_zero_of_zero_does_not_count",
       "command": [
@@ -188,6 +188,468 @@
       "find": "    if at_base is not None and at_base == alone:\n",
       "replace": "    if at_base is not None:\n",
       "expect": "(?:FAIL|ERROR): test_killed_at_the_base_is_this_change",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-seed-jobs-ignored",
+      "what": "an asked --seed-jobs is ignored: the seed still builds with the host's CPUs - 2",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        jobs = max(1, cpus - HOST_CPUS) if self.seed_jobs is None else self.seed_jobs\n",
+      "replace": "        jobs = max(1, cpus - HOST_CPUS)\n",
+      "expect": "(?:FAIL|ERROR): test_seed_jobs_and_the_seed_cap_are_set_apart",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-seed-cap-dropped",
+      "what": "the seed container is started without the asked --cpus and --memory",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "*container_options(state.name, \"seed\", network=True, cpus=seed_cpus, memory_gib=seed_memory)",
+      "replace": "*container_options(state.name, \"seed\", network=True)",
+      "expect": "(?:FAIL|ERROR): test_the_asked_seed_and_segments_are_what_the_containers_get",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-fit-ignores-segment-size",
+      "what": "how many segments fit is counted at 2 CPUs whatever segment CPUs are asked",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        per_cpus = SEGMENT_CPUS if self.segment_cpus is None else self.segment_cpus\n",
+      "replace": "        per_cpus = SEGMENT_CPUS\n",
+      "expect": "(?:FAIL|ERROR): test_an_asked_segment_size_sets_how_many_fit_and_what_each_gets",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-segment-share-ignores-asked",
+      "what": "a segment gets an even share of the host instead of the asked --cpus",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        share_cpus = max(1.0, (cpus - HOST_CPUS) / count) if self.segment_cpus is None else self.segment_cpus\n",
+      "replace": "        share_cpus = max(1.0, (cpus - HOST_CPUS) / count)\n",
+      "expect": "(?:FAIL|ERROR): test_an_asked_segment_size_sets_how_many_fit_and_what_each_gets",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-container-unnamed",
+      "what": "the tool's containers get no gyo-mut- name, so docker names them",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    options = [\"--name\", resource(name, role), \"--label\", f\"{LABEL}={name}\"]\n",
+      "replace": "    options = [\"--label\", f\"{LABEL}={name}\"]\n",
+      "expect": "(?:FAIL|ERROR): test_every_container_is_named_and_labelled_for_clean",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-helper-has-network",
+      "what": "the helper containers (probe, put, copy) and the segments get the default network",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    if not network:\n        options += [\"--network\", \"none\"]\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_only_the_seed_has_a_network",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-segment-without-init",
+      "what": "a segment's own process is PID 1 (no --init)",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "docker.run(\"run\", \"-d\", \"--init\", *container_options(",
+      "replace": "docker.run(\"run\", \"-d\", *container_options(",
+      "expect": "(?:FAIL|ERROR): test_the_asked_seed_and_segments_are_what_the_containers_get",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-runner-without-xvfb",
+      "what": "the GPU step's runner runs without Xvfb, so tests that open a window on X11 fail at their baseline",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    display = [\"xvfb-run\", \"-a\", \"-s\", SCREEN] if gpu else []\n",
+      "replace": "    display = []\n",
+      "expect": "(?:FAIL|ERROR): test_the_gpu_steps_runner_runs_under_its_own_xvfb",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-wait-timeout-keeps-running",
+      "what": "segments past wait's timeout are left running",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        docker.run(\"stop\", *names, stdout=subprocess.DEVNULL)\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_segments_past_the_timeout_are_stopped",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-lavapipe-any-count",
+      "what": "any number of Lavapipe ICDs is taken: none or several do not stop the segment",
+      "guards": [
+        "container-run-limits-declaration 2"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    if len(icds) != 1:\n",
+      "replace": "    if not icds:\n",
+      "expect": "(?:FAIL|ERROR): test_no_or_several_lavapipe_drivers_stop_the_segment",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-cpu-step-gets-gpu-environment",
+      "what": "every runner gets the GPU step's environment (SDL on X11), so a window test of the CPU step leaves SDL's dummy driver and fails at its baseline (#488)",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "            variables = {**os.environ, **(gpu_environment(ICD_DIRECTORY, runtime) if gpu else {})}\n",
+      "replace": "            variables = {**os.environ, **gpu_environment(ICD_DIRECTORY, runtime)}\n",
+      "expect": "(?:FAIL|ERROR): test_a_window_test_of_the_cpu_step_runs_without_x11_or_xvfb",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-cpu-runner-under-xvfb",
+      "what": "the CPU step's runner runs under Xvfb too",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    display = [\"xvfb-run\", \"-a\", \"-s\", SCREEN] if gpu else []\n",
+      "replace": "    display = [\"xvfb-run\", \"-a\", \"-s\", SCREEN] if gpu or True else []\n",
+      "expect": "(?:FAIL|ERROR): test_the_cpu_steps_runner_runs_without_a_display",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-all-skipped-not-counted",
+      "what": "a run whose mutants are all skipped on this platform reads as 0/0, nothing ran",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        if counted == 0 and skipped == 0:\n",
+      "replace": "        if counted == 0:\n",
+      "expect": "(?:FAIL|ERROR): test_a_run_of_mutants_all_skipped_on_this_platform_counts",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-cases-ignored",
+      "what": "a mutant's cases are not compared with the tests', so every test of its executable decides its step",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        return filters is None or theirs is None or any(overlap(a, b) for a in filters for b in theirs)\n",
+      "replace": "        return True\n",
+      "expect": "(?:FAIL|ERROR): test_a_catalog_runs_once_per_step_with_each_mutant_once",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-overlap-one-sided",
+      "what": "a wildcard of the second filter is read as a plain character",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        if j < len(second) and second[j] == \"*\":\n",
+      "replace": "        if False and j < len(second) and second[j] == \"*\":\n",
+      "expect": "(?:FAIL|ERROR): test_filters_meet_when_a_name_matches_both",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-ctest-pattern-ignored",
+      "what": "a check through ctest -R stands for every test of the directory",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        return [t for t in tests_of(directory) if re.search(pattern, t[\"name\"])]\n",
+      "replace": "        return list(tests_of(directory))\n",
+      "expect": "(?:FAIL|ERROR): test_a_catalog_runs_once_per_step_with_each_mutant_once",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-runs-not-checked-against-plan",
+      "what": "a catalog's runs count without being of its planned mutants, each once",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "            if sorted(i for r in ran for i in r[\"ids\"]) != sorted(ids):\n",
+      "replace": "            if not ran:\n",
+      "expect": "(?:FAIL|ERROR): test_runs_that_leave_out_or_repeat_a_planned_mutant_do_not_count",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-failed-listing-is-no-tests",
+      "what": "a ctest listing that fails reads as no tests, so every mutant silently takes the CPU step",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    if listed.returncode != 0:\n",
+      "replace": "    if False:\n",
+      "expect": "(?:FAIL|ERROR): test_a_failed_test_listing_stops_the_segment",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-deciding-tests-not-recorded",
+      "what": "the record does not name the tests that decided each mutant's step",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "                     \"tests\": {i: [t[\"name\"] for t in checked[i]] for i in part}}\n",
+      "replace": "                     \"tests\": {i: [] for i in part}}\n",
+      "expect": "(?:FAIL|ERROR): test_the_record_names_the_tests_that_decided_each_step",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-wrapped-executable-ignored",
+      "what": "a script's check is read as repeating no test even when it names an executable, so it always takes the CPU step",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        named = [n for n, part in enumerate(command) if part.startswith(\"{exe:\") and part.endswith(\"}\")]\n",
+      "replace": "        named = [n for n, part in enumerate(command[:1]) if part.startswith(\"{exe:\") and part.endswith(\"}\")]\n",
+      "expect": "(?:FAIL|ERROR): test_a_catalog_runs_once_per_step_with_each_mutant_once",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "cr-label-compared-whole",
+      "what": "a test's labels are compared whole, not as ctest -L reads them (a regular expression)",
+      "guards": [
+        "container-run-step-environment (dev_log 2026-12-13)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    gpu = {i for i in ids if any(re.search(GPU_LABEL, label) for t in checked[i] for label in labels(t))}\n",
+      "replace": "    gpu = {i for i in ids if any(GPU_LABEL == label for t in checked[i] for label in labels(t))}\n",
+      "expect": "(?:FAIL|ERROR): test_a_catalog_runs_once_per_step_with_each_mutant_once",
       "command": [
         "{python}",
         "-B",

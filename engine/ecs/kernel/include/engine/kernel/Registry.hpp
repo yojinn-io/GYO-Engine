@@ -281,7 +281,7 @@ public:
     EventTypeId Event(EventOptions options) {
         static_assert(std::is_object_v<E> && !std::is_const_v<E>, "an event is a non-const object type");
         static_assert(Detail::ObservedOf<E>::trigger == ObserverTrigger::Event,
-                      "Add<T> and Remove<T> are the kernel's own events; they are not registered");
+                      "Add<T>, Remove<T> and TargetDespawned<R> are the kernel's own events; they are not registered");
         if constexpr (Detail::PropagationOf<E>::kDeclared) {
             using Along = typename Detail::PropagationOf<E>::Along;
             static_assert(kRelationshipSource<Along>,
@@ -296,7 +296,8 @@ public:
     }
 
     // An observer of E (event cursor declaration 3.3, 5.2): an event type
-    // (Registrar::Event), or Add<T> / Remove<T> of a component T. Fn is a
+    // (Registrar::Event), Add<T> / Remove<T> of a component T, or TargetDespawned<R> of a relationship whose
+    // source type is R (kernel-follow-target declaration 3.5.3). Fn is a
     // System function (its access derived from its signature and verified)
     // with exactly one On<E>; it may hold MessageReader (it is a reader with a
     // cursor of its own) and Commands, never ExclusiveWorld (so it runs no
@@ -312,8 +313,14 @@ public:
                       "schedule (event cursor declaration 3.3)");
         static_assert(Detail::ObserverTakesOwnEvent<E, Fn>(),
                       "GYO_KERNEL_REJECT_OBSERVER_ON: an observer of E has exactly one On<E> parameter");
+        constexpr bool kOfRelationship = Detail::ObservedOf<E>::trigger != ObserverTrigger::TargetDespawned ||
+                                         kRelationshipSource<typename Detail::ObservedOf<E>::Type>;
+        static_assert(kOfRelationship,
+                      "GYO_KERNEL_REJECT_TARGET_DESPAWNED_NOT_RELATIONSHIP: TargetDespawned<R> names a relationship's "
+                      "source type (static constexpr RelationshipKind kRelationship and static EntityId TargetOf(const R&), "
+                      "registered with Registrar::Relationship<R>)");
         if constexpr (SystemRejectionOfFunction<Fn>() == Rejection::None && !Detail::ObserverHoldsExclusiveWorld<Fn>() &&
-                      Detail::ObserverTakesOwnEvent<E, Fn>()) {
+                      Detail::ObserverTakesOwnEvent<E, Fn>() && kOfRelationship) {
             using Pointer = typename Detail::Signature<decltype(Fn)>::Pointer;
             RegisterObserver(KeyOf<E>(), Detail::ObservedOf<E>::trigger, KeyOf<typename Detail::ObservedOf<E>::Type>(),
                              std::move(options), Detail::ResolverOf<Pointer>::value,

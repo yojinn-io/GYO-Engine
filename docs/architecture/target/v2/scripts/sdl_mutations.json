@@ -411,6 +411,9 @@
    "guards": [
     "client-flicker-declaration 5"
    ],
+   "platforms": [
+    "darwin"
+   ],
    "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
    "find": "        state->compositing = KeepComposited(sdlWindow);\n",
    "replace": "",
@@ -1160,6 +1163,156 @@
    ],
    "timeout": 300,
    "expect": "outside_satellite: configuration unexpectedly succeeded"
+  },
+  {
+   "id": "gv-option-ignored",
+   "what": "The Plugin makes the Product's device without the option: SDLGPUOptions::validation never reaches the device",
+   "guards": [
+    "gpu-validation-declaration 2.1",
+    "2.6"
+   ],
+   "file": "plugins/sdl_gpu/src/SDLGPUPlugin.cpp",
+   "find": "GPUDevice::ValidationWith(given != nullptr ? given->validation : std::nullopt)",
+   "replace": "GPUDevice::ValidationWith(std::nullopt)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "\\[gp-frames-validation\\]"
+  },
+  {
+   "id": "gv-status-unset",
+   "what": "SDLGPUStatus::Validation() is not what the device was made with",
+   "guards": [
+    "gpu-validation-declaration 2.1"
+   ],
+   "file": "plugins/sdl_gpu/src/SDLGPUPlugin.cpp",
+   "find": "    service_->validation_ = validation;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "\\[gp-frames-validation\\]"
+  },
+  {
+   "id": "gv-environment-ignored",
+   "what": "The adapter does not read GYO_GPU_VALIDATION: an unset option is always off",
+   "guards": [
+    "gpu-validation-declaration 2.3"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "ValidationFrom(asked, SDL_getenv(kValidationVariable))",
+   "replace": "ValidationFrom(asked, nullptr)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{cmake}",
+    "-E",
+    "env",
+    "GYO_GPU_VALIDATION=1",
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu validation_on:*",
+    "--no-skip"
+   ],
+   "expect": "\\[sg-validation-env-on\\]"
+  },
+  {
+   "id": "gv-zero-not-off",
+   "what": "\"0\" does not turn it off: any set value turns it on",
+   "guards": [
+    "gpu-validation-declaration 2.3"
+   ],
+   "file": "plugins/sdl_gpu/src/Validation.hpp",
+   "find": "    return value != \"0\";",
+   "replace": "    return true;",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu validation:*"
+   ],
+   "expect": "\\[sg-validation-zero\\]"
+  },
+  {
+   "id": "gv-empty-is-set",
+   "what": "An empty value counts as set (on) instead of off",
+   "guards": [
+    "gpu-validation-declaration 2.3"
+   ],
+   "file": "plugins/sdl_gpu/src/Validation.hpp",
+   "find": "    if (value.empty()) return false;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu validation:*"
+   ],
+   "expect": "\\[sg-validation-empty\\]"
+  },
+  {
+   "id": "gv-environment-over-author",
+   "what": "GYO_GPU_VALIDATION overrides a value the Product gave (the env decides first, unlike Bevy's with_env on the default only)",
+   "guards": [
+    "gpu-validation-declaration 2.3"
+   ],
+   "file": "plugins/sdl_gpu/src/Validation.hpp",
+   "find": "    if (asked.has_value()) return *asked;\n    if (environment == nullptr) return false;\n    const std::string_view value(environment);\n    if (value.empty()) return false;\n    return value != \"0\";",
+   "replace": "    if (environment == nullptr || *environment == '\\0') return asked.value_or(false);\n    return std::string_view(environment) != \"0\";",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu validation:*"
+   ],
+   "expect": "\\[sg-validation-given\\]"
+  },
+  {
+   "id": "gv-create-without-option",
+   "what": "The Plugin works out the validation but makes the Product's device without it",
+   "guards": [
+    "gpu-validation-declaration 2.1"
+   ],
+   "file": "plugins/sdl_gpu/src/SDLGPUPlugin.cpp",
+   "find": "GPUDevice::Create(windows->main, GPUDevice::ValidationWith(",
+   "replace": "GPUDevice::Create(windows->main, false && GPUDevice::ValidationWith(",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "\\[gp-frames-validation\\]"
+  },
+  {
+   "id": "gv-device-validation-unset",
+   "what": "GPUDevice::Validation() does not keep what the device was made with",
+   "guards": [
+    "gpu-validation-declaration 2.1"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "    state->validation = validation;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "\\[gp-frames-validation\\]"
+  },
+  {
+   "id": "gv-judge-no-layer-check",
+   "what": "The Windows GPU step's judge lets a device made without the debug layer pass (condition 5 dropped)",
+   "guards": [
+    "gpu-validation-declaration 3.2"
+   ],
+   "file": "build/ci/windows/d3d12_messages.py",
+   "find": "    if without:\n        reasons.append(",
+   "replace": "    if False:\n        reasons.append(",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/ci/test_d3d12_messages.py"
+   ],
+   "expect": "test_a_device_without_the_layer_fails_and_is_named"
   }
  ]
 }

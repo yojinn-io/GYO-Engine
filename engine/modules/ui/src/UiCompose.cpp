@@ -40,12 +40,13 @@ void AppendGlyphs(UiText& text, const PlacedText& placed, const UiColor color, c
     }
 }
 
-// What composing a root's elements reads besides each element: its focus, its pressed and held elements.
+// What composing a root's elements reads besides each element: its focus (drawn while it is visible) and the element
+// the keys activated this frame.
 struct ComposeContext final {
     const UiDocument& document;
     std::optional<Kernel::EntityId> focused;
-    std::optional<Kernel::EntityId> pressed;
-    std::optional<Kernel::EntityId> captured;
+    bool focusVisible;
+    std::optional<Kernel::EntityId> activated;
     UiCanvasFit fit;
     const UiAppearance& appearance;
     UiFrame& frame;
@@ -137,26 +138,43 @@ void AppendFill(const UiDocument& document, UiDrawList& drawList, const Math::Re
     drawList.commands.emplace_back(UiQuadDraw{rect, NamedColor(document, name), clip});
 }
 
+// An interactive element's state as drawn, the first that holds (uGUI's Pressed > Selected > Highlighted > Normal).
+enum class DrawnState : std::uint8_t { Normal, Hovered, Focused, Pressed };
+
+[[nodiscard]] DrawnState StateOf(const bool pressed, const bool focused, const bool hovered) noexcept {
+    if (pressed) return DrawnState::Pressed;
+    if (focused) return DrawnState::Focused;
+    if (hovered) return DrawnState::Hovered;
+    return DrawnState::Normal;
+}
+
 // The background colour of a pressable element in its state. A state not written is the one before it (pressed:
-// focused; focused: normal), as the reader fills them, so a document drawn and the same document written and read
-// again draw alike.
-[[nodiscard]] std::string_view StateColor(const UiElement& element, const bool pressed, const bool focused) noexcept {
+// focused; focused: normal; hovered: normal), as the reader fills the first two, so a document drawn and the same
+// document written and read again draw alike.
+[[nodiscard]] std::string_view StateColor(const UiElement& element, const DrawnState state) noexcept {
     const UiButtonColors& colors = element.background;
     const std::string_view whenFocused = colors.focused.empty() ? std::string_view(colors.normal) : colors.focused;
-    if (pressed) return colors.pressed.empty() ? whenFocused : colors.pressed;
-    if (focused) return whenFocused;
+    switch (state) {
+    case DrawnState::Pressed: return colors.pressed.empty() ? whenFocused : colors.pressed;
+    case DrawnState::Focused: return whenFocused;
+    case DrawnState::Hovered: return colors.hovered.empty() ? std::string_view(colors.normal) : colors.hovered;
+    case DrawnState::Normal: break;
+    }
     return colors.normal;
 }
 
-// Composition of one element entity (node) laid out at pixels, clipped to clipPixels, from what it reads; edit: its
-// edit while it is the text field being edited.
-void ComposeElement(const UiElement& element, const Math::Rect pixels, const Math::Rect clipPixels,
-                    const UiNodeReads& reads, const Kernel::EntityId node, const UiEditing* edit,
-                    ComposeContext& context) {
+// Composition of one element (laid out: where it is, what it reads, its edit, the pointer on it).
+void ComposeElement(const UiLaidOutElement& laid, ComposeContext& context) {
+    const UiElement& element = *laid.element;
+    const Math::Rect pixels = laid.boundsPixels;
+    const Math::Rect clipPixels = laid.clipPixels;
+    const UiNodeReads& reads = *laid.reads;
+    const UiEditing* edit = laid.editing;
     UiDrawList& drawList = context.frame.drawList;
-    const bool pressedNow = context.pressed == node;
-    const bool pressed = context.captured == node || pressedNow;
-    const bool focused = context.focused == node;
+    // Pressed: by a pointer still on it, or activated by the keys this frame (one frame's flash).
+    const bool pressed = laid.pressed || context.activated == laid.node;
+    const bool focused = context.focusVisible && context.focused == laid.node;
+    const DrawnState drawn = StateOf(pressed, focused, laid.hovered);
     // A text colour the document does not write is the appearance's.
     const UiColor textColor = reads.textColor.value_or(context.appearance.text.color);
 
@@ -178,12 +196,12 @@ void ComposeElement(const UiElement& element, const Math::Rect pixels, const Mat
                    FitWidth(element, pixels.width), clipPixels, context);
         break;
     case UiElementType::Button:
-        AppendFill(context.document, drawList, pixels, StateColor(element, pressed, focused), clipPixels);
+        AppendFill(context.document, drawList, pixels, StateColor(element, drawn), clipPixels);
         AppendText(element, reads.text, textColor, element.textStyle.horizontalAlign, pixels,
                    FitWidth(element, pixels.width), clipPixels, context);
         break;
     case UiElementType::HorizontalSlider: {
-        AppendFill(context.document, drawList, pixels, StateColor(element, pressed, focused), clipPixels);
+        AppendFill(context.document, drawList, pixels, StateColor(element, drawn), clipPixels);
         const double clamped = Math::Clamp(std::get<double>(*reads.value), element.minimum, element.maximum);
         const float ratio = static_cast<float>((clamped - element.minimum) / (element.maximum - element.minimum));
         const UiAppearance::Slider& look = context.appearance.slider;
@@ -214,7 +232,7 @@ void ComposeElement(const UiElement& element, const Math::Rect pixels, const Mat
     }
     case UiElementType::TextField: {
         const bool editing = edit != nullptr;
-        AppendFill(context.document, drawList, pixels, StateColor(element, editing || pressedNow, focused), clipPixels);
+        AppendFill(context.document, drawList, pixels, StateColor(element, StateOf(editing || pressed, focused, laid.hovered)), clipPixels);
         UiColor color = textColor;
         std::string shown;
         if (editing) {
@@ -266,12 +284,9 @@ UiResult<UiFrame> ComposeUiNodes(const UiRootState& state, const std::span<const
     UiFrame result;
     const Math::Rect viewportRect{0.0F, 0.0F, state.viewport.width, state.viewport.height};
     result.drawList.commands.emplace_back(UiQuadDraw{viewportRect, backdrop->second, viewportRect});
-    ComposeContext context{document, state.focused, state.pressed, state.captured, MakeFit(document, state.viewport),
-                           appearance, result, text};
-    for (const UiLaidOutElement& element : elements) {
-        ComposeElement(*element.element, element.boundsPixels, element.clipPixels, *element.reads, element.node,
-                       element.editing, context);
-    }
+    ComposeContext context{document, state.focused, state.focusVisible, state.activated,
+                           MakeFit(document, state.viewport), appearance, result, text};
+    for (const UiLaidOutElement& element : elements) ComposeElement(element, context);
     return result;
 }
 

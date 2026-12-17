@@ -422,6 +422,63 @@
     "tests/common/assembly/test_asset_processing.py"
    ],
    "expect": "test_keep_is_one_answer_of_two"
+  },
+  {
+   "id": "ab-report-cached-never",
+   "what": "the report never says the cache answered",
+   "guards": [
+    "asset-builder-bake-declaration 6"
+   ],
+   "file": "build/asset_processing.py",
+   "find": "    return Processed(None if kept else directory / _OUTPUT, settings, \"\", kept, cached=True)",
+   "replace": "    return Processed(None if kept else directory / _OUTPUT, settings, \"\", kept)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_the_report_names_what_each_deployed_file_became"
+  },
+  {
+   "id": "ab-report-only-on-success",
+   "what": "a failed assembly writes no report",
+   "guards": [
+    "asset-builder-bake-declaration 6"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "            write_report(args.report, args.product, entries, failed)",
+   "replace": "            if failed is None: write_report(args.report, args.product, entries, failed)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_the_report_of_a_failing_processor_names_it_with_its_output"
+  },
+  {
+   "id": "ab-report-old-kept",
+   "what": "the report of an earlier run stays while the assembly runs",
+   "guards": [
+    "asset-builder-bake-declaration 6"
+   ],
+   "file": "build/assemble_runtime.py",
+   "find": "            args.report.unlink(missing_ok=True)\n",
+   "replace": "            pass\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "-v",
+    "tests/common/assembly/test_asset_processing.py"
+   ],
+   "expect": "test_the_report_of_an_earlier_run_is_gone_before_assembly_starts"
   }
  ]
 }

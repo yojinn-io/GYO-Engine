@@ -32,13 +32,36 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"prompt.pickup", {"key"}, 1},
     {"prompt.pickup.full", {}, 0},
     {"prompt.search", {"key"}, 1},
+    {"prompt.searching", {}, 0},
     {"prompt.merchant", {"key"}, 1},
     {"prompt.stash", {"key"}, 1},
     {"prompt.deploy", {"key"}, 1},
     {"prompt.deploy.together", {"key", "ready", "needed"}, 3},
     {"item.count", {"name", "count"}, 2},
     {"item.rounds", {"name", "rounds"}, 2},
+    {"item.left", {"count"}, 1},
+    {"refusal.item.no_player", {}, 0},
+    {"refusal.item.not_playing", {}, 0},
+    {"refusal.item.not_alive", {}, 0},
+    {"refusal.item.gone", {}, 0},
+    {"refusal.item.out_of_reach", {}, 0},
+    {"refusal.item.no_such_slot", {}, 0},
+    {"refusal.item.wrong_kind", {}, 0},
+    {"refusal.item.cycle", {}, 0},
+    {"refusal.item.too_deep", {}, 0},
+    {"refusal.item.slot_taken", {}, 0},
+    {"refusal.item.bad_count", {}, 0},
+    {"refusal.item.not_revealed", {}, 0},
 }};
+
+// A slot's line: slot.<name>, the name of a to z, 0 to 9 and _ (as the data names slots).
+constexpr std::string_view kSlotPrefix = "slot.";
+
+bool IsSlotName(const std::string_view name) {
+    return !name.empty() && std::all_of(name.begin(), name.end(), [](const char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    });
+}
 
 constexpr bool EveryLineHasAnId() {
     for (const LineKind& kind : kKinds) {
@@ -86,12 +109,21 @@ std::optional<UiLines> ParseUiLines(const std::string& text, std::string& error)
             const auto object = data::AsObject(entry, at);
             data::OnlyMembers(object, {"line", "text"}, at);
             const std::string id = data::String(data::Member(object, "line"), at + ".line");
+            std::string words = data::String(data::Member(object, "text"), at + ".text");
+            if (words.empty() || words.size() > kMaxUiTextBytes) throw std::runtime_error(at + ".text is 1 to 256 bytes");
+            if (id.starts_with(kSlotPrefix)) {
+                const std::string name = id.substr(kSlotPrefix.size());
+                if (!IsSlotName(name)) throw std::runtime_error(at + ": the line '" + id + "' names no slot (a to z, 0 to 9 and _)");
+                ForEachPlaceholder(words, at + ".text", [&](std::size_t, std::size_t, const std::string_view placeholder) {
+                    throw std::runtime_error(at + ".text: the line '" + id + "' has no placeholder {" + std::string(placeholder) + "}");
+                });
+                if (!read.slots.emplace(name, std::move(words)).second) throw std::runtime_error(at + ": the line '" + id + "' is written twice");
+                continue;
+            }
             const auto known = std::find_if(Kinds().begin(), Kinds().end(), [&](const LineKind& kind) { return kind.id == id; });
             if (known == Kinds().end()) throw std::runtime_error(at + ": the line '" + id + "' is not one the game knows");
             std::optional<std::string>& slot = read.texts[static_cast<std::size_t>(known - Kinds().begin())];
             if (slot) throw std::runtime_error(at + ": the line '" + id + "' is written twice");
-            std::string words = data::String(data::Member(object, "text"), at + ".text");
-            if (words.empty() || words.size() > kMaxUiTextBytes) throw std::runtime_error(at + ".text is 1 to 256 bytes");
             ForEachPlaceholder(words, at + ".text", [&](std::size_t, std::size_t, const std::string_view name) {
                 if (!known->Has(name)) {
                     throw std::runtime_error(at + ".text: the line '" + id + "' has no placeholder {" + std::string(name) + "}");
@@ -112,6 +144,20 @@ std::vector<std::string> LeftOut(const UiLines& lines) {
         if (!lines.texts[i]) left.push_back("the line " + std::string(Kinds()[i].id) + " (what it says does not show)");
     }
     return left;
+}
+
+std::vector<std::string> LeftOutSlots(const UiLines& lines, const std::span<const std::string> slots) {
+    std::vector<std::string> left;
+    for (const std::string& slot : slots) {
+        if (!lines.slots.contains(slot)) left.push_back("the line " + std::string(kSlotPrefix) + slot + " (the slot's name does not show)");
+    }
+    return left;
+}
+
+std::optional<std::string> SlotLabel(const UiLines& lines, const std::string_view slot) {
+    const auto found = lines.slots.find(slot);
+    if (found == lines.slots.end()) return std::nullopt;
+    return found->second;
 }
 
 std::optional<std::string> Say(const UiLines& lines, const UiLine line, const std::initializer_list<Filled> values) {

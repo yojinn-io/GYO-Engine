@@ -6,7 +6,7 @@
 
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
-#include "object_fps_pvp/world/GroundItems.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -25,18 +25,6 @@ using ItemQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 // Each function reads through any source with Get<T>(entity) -> const T* (a System's K::Query, or a K::World): the
 // Systems and the World's readers (PvpWorld.hpp HeldWeapon, ItemInSlot) share one rule.
 
-// The item in a holder's slot (0: none): the held item whose ItemIn names the slot.
-template <class Held, class Items>
-K::EntityId SlotItem(Held& held, Items& items, const K::EntityId holder, const std::uint32_t slot) {
-    const HeldItems* list = held.template Get<HeldItems>(holder);
-    if (list == nullptr || slot == 0) return 0;
-    for (const K::EntityId id : *list) {
-        const ItemIn* in = items.template Get<ItemIn>(id);
-        if (in != nullptr && in->slot == slot) return id;
-    }
-    return 0;
-}
-
 template <class Items>
 StatView ViewOf(const GameRules& rules, Items& items) {
     return StatView{rules, [&items](const K::EntityId id) { return items.template Get<Item>(id); }};
@@ -47,7 +35,7 @@ StatView ViewOf(const GameRules& rules, Items& items) {
 template <class Held, class Items>
 std::optional<Wielded> WeaponInSlot(const GameRules& rules, Held& held, Items& items, const K::EntityId holder, const std::uint32_t slot) {
     if (slot == 0) return Wielded{0, holder, *FinalWeaponRules(ViewOf(rules, items), 0, holder), rules.defaultWeapon};
-    const K::EntityId item = SlotItem(held, items, holder, slot);
+    const K::EntityId item = ItemTree::InSlot(held, items, holder, slot);
     if (item == 0) return std::nullopt;
     auto final = FinalWeaponRules(ViewOf(rules, items), item, holder);
     if (!final) return std::nullopt;
@@ -68,9 +56,10 @@ inline void StopReload(K::Query<K::Write<WeaponTiming>>& timings, const K::Entit
     if (timing && timing.Read().reloadEndTick != 0) timing->reloadEndTick = 0;
 }
 
-// A change of weapons begins at now toward slot to: the one way a change begins (a select, SwitchWeapons; a weapon
-// picked up empty-handed or one in hand moved away, MoveItems). The weapon in hand stops its reload (inHand: what keeps its state, Wielded's
-// state; 0: none in hand); SwitchWeapons puts it away and takes the new one out.
+// A change of weapons begins at now toward slot to: the one way a change begins, and only SwitchWeapons begins one (a
+// select, a weapon picked up empty-handed, the slot in hand holding no weapon any more). The weapon in hand stops its
+// reload (inHand: what keeps its state, Wielded's state; 0: none in hand); SwitchWeapons puts it away and takes the new
+// one out.
 inline void BeginChange(ActiveItem& active, const std::uint32_t to, const std::uint64_t now, const K::EntityId inHand,
                         K::Query<K::Write<WeaponTiming>>& timings) {
     active.target = to;
@@ -78,20 +67,18 @@ inline void BeginChange(ActiveItem& active, const std::uint32_t to, const std::u
     if (inHand != 0) StopReload(timings, inHand);
 }
 
-// The stacks a holder carries of a caliber, in the one order items are put in and taken from (PlacesInOrder: the
+// The stacks a player carries of a caliber, in the one order items are put in and taken from (ItemTree::Places: the
 // character's slots, then the worn containers'; inventory-i4-move declaration 4.8, the user's Q1 B): what a reload of a
 // weapon of that caliber takes from. Stacks: any source of Stack.
 template <class Held, class Items, class Stacks>
 std::vector<K::EntityId> RoundStacks(const GameRules& rules, Held& held, Items& items, Stacks& stacks, const K::EntityId holder,
                                      const std::string& caliber) {
-    const std::vector<HeldEntry> entries = HeldEntries(held, items, stacks, holder);
     std::vector<K::EntityId> found;
-    for (const HeldPlace& place : PlacesInOrder(rules, entries)) {
-        for (const HeldEntry& entry : entries) {
-            if (entry.in != place.in || entry.slot != place.slot || !entry.count || entry.item.definition >= rules.items.size()) continue;
-            const std::optional<std::string>& ammo = rules.items[entry.item.definition].ammoCaliber;
-            if (ammo && *ammo == caliber) found.push_back(entry.id);
-        }
+    const ItemTree tree = ItemTree::OfPlayer(rules, held, items, stacks, holder);
+    for (const HeldEntry* entry : tree.InPlaceOrder()) {
+        const sim::ItemDefinition* definition = tree.DefinitionOf(entry->item);
+        if (!entry->count || definition == nullptr) continue;
+        if (definition->ammoCaliber && *definition->ammoCaliber == caliber) found.push_back(entry->id);
     }
     return found;
 }

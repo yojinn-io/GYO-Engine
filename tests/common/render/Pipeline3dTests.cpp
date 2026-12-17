@@ -1021,6 +1021,8 @@ TEST_CASE("pipeline3d: a TAA camera's Queue3d draws jittered and gives the frame
     R::CameraTaa taa;
     taa.jitteredClipFromWorld = At(0.5F, 0.0F, 0.0F);
     camera.taa = taa;
+    // A TAA camera has motion (ExtractCameraMotion gives it its history beside its TAA).
+    camera.history = R::CameraHistory{};
     // a, b: one retained mesh (one draw of two instances), a moved; c, d: skinned, c's vertices moved; e: a queued draw.
     R::Extracted3dItem a = Item(1, 2.0F);
     a.mesh = R::MeshId{7};
@@ -1091,7 +1093,10 @@ TEST_CASE("pipeline3d: a TAA camera's prepass writes its motion by its unjittere
     camera.depth = R::TextureId{9};
     R::CameraTaa taa;
     taa.jitteredClipFromWorld = At(0.5F, 0.0F, 0.0F);
-    taa.previousClipFromWorld = At(0.0F, 0.25F, 0.0F);
+    R::CameraHistory history;
+    history.reset = false;
+    history.previousClipFromWorld = At(0.0F, 0.25F, 0.0F);
+    camera.history = history;
     camera.taa = taa;
     camera.motion = R::TextureId{10};
     R::Extracted3dItem a = Item(1, 2.0F);
@@ -1105,13 +1110,14 @@ TEST_CASE("pipeline3d: a TAA camera's prepass writes its motion by its unjittere
     const std::optional<R::PassDepth> prepass = R::PrepassOf(camera, *pass, previous);
     REQUIRE(prepass.has_value());
     CHECK_MESSAGE((prepass->motion == camera.motion && prepass->motionClipFromWorld.values == camera.view.clipFromWorld.values &&
-                   prepass->previousClipFromWorld.values == taa.previousClipFromWorld.values),
+                   prepass->previousClipFromWorld.values == history.previousClipFromWorld.values),
                   "[taa-prepass-motion] its motion target, this frame's view and the frame before's, both unjittered");
     CHECK_MESSAGE((prepass->clipFromWorld.values == taa.jitteredClipFromWorld.values && prepass->previousInstances.size() == 1 &&
                    prepass->previousInstances[0].world.values == At(-1.0F, 0.0F, 2.0F).values),
                   "[taa-prepass-previous] its depth jittered as the scene's; the frame before's instance");
     R::ExtractedCamera other = camera;
     other.taa.reset();
+    other.history.reset();
     other.motion.reset();
     const std::optional<R::PassDepth> plain = R::PrepassOf(other, *pass);
     REQUIRE(plain.has_value());

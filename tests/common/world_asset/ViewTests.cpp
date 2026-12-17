@@ -483,4 +483,26 @@ TEST_CASE("view: an AssetView an author removed is built again by the apply Syst
                   "[aw-view-rebuilt] the view built again does not have what the store has");
 }
 
+
+TEST_CASE("view: a value added through AssetRequests is seen at the next apply point, with no content") {
+    Fresh fresh;
+    O::ProductDescription description;
+    description.name = "added";
+    description.worlds.push_back(AuthorWorld("W"));
+    auto product = Build(std::move(description), Units());
+    O::Product& p = *product;
+    const TextHandle added = AddedIn(p, "W", "made", Text("made"));
+    HeldOf(p, "W").handles.push_back(added);
+    Frame(p);
+    const WA::AssetView& view = ViewOf(p, "W");
+    CHECK(view.State(added) == Asset::AssetState::Loaded);
+    const Text* text = view.Get(added);
+    REQUIRE_MESSAGE(text != nullptr, "the World's view has no added value");
+    CHECK(text->Bytes() == "made");
+    // Requested by its id, as a System that names the id (world_ui's pictures) would.
+    const TextHandle byId = RequestsOf(p, "W").Load<Text>(added.Id());
+    CHECK(byId.RequestFailure() == nullptr);
+    CHECK(view.Get(byId) == text);
+}
+
 }  // namespace WorldAssetTest

@@ -113,38 +113,40 @@ std::optional<HitFeedbackSettings> ParseHitFeedbackSettings(const std::string& t
 }
 
 HitFeedbackObservation LocalHitFeedback::Observe(const LifeHitRecord& own, const sim::LifeState lifeState,
-                                                const Math::Vec3 ownPosition,
-                                                const std::optional<Math::Vec3> attackerPosition,
-                                                const double nowSeconds) noexcept {
+                                                const Math::Vec3 ownPosition, const double nowSeconds) {
+    const auto count = static_cast<std::uint32_t>(own.attackers.size());
     if (!seen_ || own.lifeGeneration != lifeGeneration_) {
         // A join or a new life: remember the state, play nothing old.
         seen_ = true;
         lifeGeneration_ = own.lifeGeneration;
-        damageCount_ = own.damageCount;
+        damageCount_ = count;
         active_ = false;
-        attackerBearing_.reset();
-        if (own.damageCount == 0) return {};
-        return {HitFeedbackOutcome::SuppressedNewLife, own.damageCount};
+        bearings_.clear();
+        if (count == 0) return {};
+        return {HitFeedbackOutcome::SuppressedNewLife, count};
     }
     if (lifeState == sim::LifeState::Dead) {
-        const auto hits = own.damageCount > damageCount_ ? own.damageCount - damageCount_ : 0U;
-        damageCount_ = own.damageCount;
+        const auto hits = count > damageCount_ ? count - damageCount_ : 0U;
+        damageCount_ = count;
         active_ = false;
+        bearings_.clear();
         if (hits == 0) return {};
         return {HitFeedbackOutcome::SuppressedDead, hits};
     }
-    if (own.damageCount <= damageCount_) return {};
-    const auto hits = own.damageCount - damageCount_;
-    damageCount_ = own.damageCount;
+    if (count <= damageCount_) return {};
+    const auto hits = count - damageCount_;
     active_ = true;
     startSeconds_ = nowSeconds;
-    attackerBearing_.reset();
-    if (attackerPosition) {
-        const float dx = attackerPosition->x - ownPosition.x;
-        const float dz = attackerPosition->z - ownPosition.z;
+    // Each new hit points at its own attacker.
+    for (std::uint32_t i = damageCount_; i < count; ++i) {
+        const std::optional<Math::Vec3>& attacker = own.attackers[i];
+        if (!attacker) continue;
+        const float dx = attacker->x - ownPosition.x;
+        const float dz = attacker->z - ownPosition.z;
         // Yaw turns +Z toward +X, so the bearing of (dx, dz) is atan2(dx, dz).
-        if (dx * dx + dz * dz > 1e-6F) attackerBearing_ = std::atan2(dx, dz);
+        if (dx * dx + dz * dz > 1e-6F) bearings_.push_back(Bearing{std::atan2(dx, dz), nowSeconds});
     }
+    damageCount_ = count;
     return {HitFeedbackOutcome::Played, hits};
 }
 
@@ -176,11 +178,10 @@ HitFeedbackSample LocalHitFeedback::Sample(const double nowSeconds, const float 
         sample.shakePitchRadians = -settings.shake->pitchRadians * swing;
         sample.shakeRollRadians = settings.shake->rollRadians * swing;
     }
-    if (attackerBearing_ && settings.direction) {
-        const float alpha = Fade(elapsed, settings.direction->seconds);
-        if (alpha > 0) {
-            sample.directionRadians = Math::WrapRadians(*attackerBearing_ - viewYaw);
-            sample.directionAlpha = alpha;
+    if (settings.direction) {
+        for (const Bearing& bearing : bearings_) {
+            const float alpha = Fade(nowSeconds - bearing.startSeconds, settings.direction->seconds);
+            if (alpha > 0) sample.directions.push_back({Math::WrapRadians(bearing.radians - viewYaw), alpha});
         }
     }
     return sample;

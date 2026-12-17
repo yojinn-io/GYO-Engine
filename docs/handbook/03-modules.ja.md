@@ -86,6 +86,8 @@
 | `ui` | — | no | `gyo.ui` Data Contract、配置、実行時の木 | [ui](../architecture/target/v2/ui.zh-Hant.md) |
 | `world_ui` | ○ | no | World 側：`UiRoot`、`UiBindings`、`UiAction` Message、UI の入力 | [ui](../architecture/target/v2/ui.zh-Hant.md) |
 | `ui_render` | ○ | no | UI の描画リストと glyph atlas の変化を描画の World へ抜き出す | [ui](../architecture/target/v2/ui.zh-Hant.md) |
+| `default_fonts` | — | no | Engine の字体（BIZ UDPGothic、Noto Sans CJK TC）をプログラムの中にバイト列として持つ | [default-fonts](../architecture/target/v2/default-fonts.zh-Hant.md) |
+| `world_default_fonts` | ○ | follow | World を作るとき、Engine の字体を `UiText` の fallback に足す | [default-fonts](../architecture/target/v2/default-fonts.zh-Hant.md) |
 | `performance_overlay` | — | no | 性能表示のデータ（直近 120 フレームの間隔） | [performance-overlay](../architecture/target/v2/performance-overlay.zh-Hant.md) |
 | `world_performance_overlay` | ○ | no | UI のある World でフレーム間隔を測る | [performance-overlay](../architecture/target/v2/performance-overlay.zh-Hant.md) |
 | `performance_overlay_render` | ○ | no | フレーム間隔のグラフを描画の World で描く | [performance-overlay](../architecture/target/v2/performance-overlay.zh-Hant.md) |

@@ -1,6 +1,6 @@
 # 作者怎麼寫一個 System（一頁；現況）
 
-更新：2026-12-10（新第 21 節「事件沿關係往上送」、第 5 節訊息那一條連到它：`v8-arch-gyo2-kernel-event-propagation`——Kernel DI-KS 10 的傳播）；2026-11-29（新第 19.1 節「自己的關係」：`v8-arch-gyo2-kernel-relationship-general`——Kernel DI-KS 29～34）；2026-11-23（第 3 節表的 Extract 列、新第 20 節：`v8-arch-gyo2-sdl-extract`——Extract 的讀法；Kernel DI-KS 35～37、編排層 O-12）；2026-11-23（新第 19 節「父子與關係」、第 17 節補讀檔裡的父子：`v8-arch-gyo2-kernel-relationship`——Kernel DI-KS 29～33）；2026-11-23（第 3、15 節、新第 18 節：`v8-arch-gyo2-kernel-res-changed`——Resource 的 `Changed()`；Kernel DI-KS 28）；2026-11-22（新第 17 節「讀檔」、第 13、14 節的讀檔改成指過去：`v8-arch-gyo2-restore-impl`）；2026-11-22（第 5 節「訊息」、第 14 節、新第 15 節：`v8-arch-gyo2-event-cursor-reeval`——帶條件或不常跑的讀者的寫法；Kernel 的規則不變）；2026-11-20（第 1、3、4、5、7、9、10 節、第 11.1、11.4、11.6 節：`v8-arch-gyo2-time-events`——Kernel 沒有時鐘與 tick，事件分保留式 `Message` 與推送式 `Event`；只改被拿掉的東西）；2026-11-18（第 11.5 節、第 12 節、新第 13 節：`v8-arch-gyo2-orchestration-skeleton`——開局與登記單位搬到編排層，加編排層一節）；2026-11-18（第 11.6 節：同一批修正——配發器的 id 還活著時 `Spawn` 不回 id、例外離開當場改讓 World 中斷）；2026-11-18（第 3 節、第 5 節、第 6 節、第 9 節、第 11.2、11.4、11.6 節：`v8-arch-gyo2-kernel-subtract-structure` 第 3 段——`ExclusiveWorld` 當場改成員與增刪 Resource、`Commands` 增刪 Resource）；2026-11-18（第 3～6 節、第 9～11 節：同一批第 1 段——歧義不報錯、執行期不攔 untyped 寫入、`ExclusiveWorld` 讀寫任何值、`KernelSettings` 可讀寫、綁執行緒的 Resource）；2026-11-18（第 6 節末、第 12 節：同一批第 2 段——兩步登記、之後再登記、動態插入的宣告）；2026-11-16（第 3 節 `ExclusiveWorld` 那一列、第 11 節：K0 `v8-arch-gyo2-nested-schedule`）；2026-11-14。Owner：架構（GYO2 重建會話）。**狀態：給使用者確認 System 契約用的說明頁。寫的是 `gyo2` 上已經能跑的程式（機制的骨架在 PR #225 併入；第 8 節的初始值宣告在分支 `claude/gyo2-funnel`），不是新設計。** 例子取自 `tests/common/kernel/SkeletonTests.cpp`。
+更新：2026-12-13（第 3 節 `Mut<U>` 加 `LastWrite()`、`ExclusiveWorld` 加 `LastWrite<T>`：`v8-arch-gyo2-diff-write-detection`——Kernel DI-KS 39）；2026-12-12（第 3 節 `Mut<U>` 加 `LastChanged()`：`v8-arch-gyo2-sync-diff` S1）；2026-12-12（第 2 節、第 3 節表末三列與例子：`v8-arch-gyo2-kernel-systemparam`——參數打包；Kernel DI-KS 1）；2026-12-10（新第 21 節「事件沿關係往上送」、第 5 節訊息那一條連到它：`v8-arch-gyo2-kernel-event-propagation`——Kernel DI-KS 10 的傳播）；2026-11-29（新第 19.1 節「自己的關係」：`v8-arch-gyo2-kernel-relationship-general`——Kernel DI-KS 29～34）；2026-11-23（第 3 節表的 Extract 列、新第 20 節：`v8-arch-gyo2-sdl-extract`——Extract 的讀法；Kernel DI-KS 35～37、編排層 O-12）；2026-11-23（新第 19 節「父子與關係」、第 17 節補讀檔裡的父子：`v8-arch-gyo2-kernel-relationship`——Kernel DI-KS 29～33）；2026-11-23（第 3、15 節、新第 18 節：`v8-arch-gyo2-kernel-res-changed`——Resource 的 `Changed()`；Kernel DI-KS 28）；2026-11-22（新第 17 節「讀檔」、第 13、14 節的讀檔改成指過去：`v8-arch-gyo2-restore-impl`）；2026-11-22（第 5 節「訊息」、第 14 節、新第 15 節：`v8-arch-gyo2-event-cursor-reeval`——帶條件或不常跑的讀者的寫法；Kernel 的規則不變）；2026-11-20（第 1、3、4、5、7、9、10 節、第 11.1、11.4、11.6 節：`v8-arch-gyo2-time-events`——Kernel 沒有時鐘與 tick，事件分保留式 `Message` 與推送式 `Event`；只改被拿掉的東西）；2026-11-18（第 11.5 節、第 12 節、新第 13 節：`v8-arch-gyo2-orchestration-skeleton`——開局與登記單位搬到編排層，加編排層一節）；2026-11-18（第 11.6 節：同一批修正——配發器的 id 還活著時 `Spawn` 不回 id、例外離開當場改讓 World 中斷）；2026-11-18（第 3 節、第 5 節、第 6 節、第 9 節、第 11.2、11.4、11.6 節：`v8-arch-gyo2-kernel-subtract-structure` 第 3 段——`ExclusiveWorld` 當場改成員與增刪 Resource、`Commands` 增刪 Resource）；2026-11-18（第 3～6 節、第 9～11 節：同一批第 1 段——歧義不報錯、執行期不攔 untyped 寫入、`ExclusiveWorld` 讀寫任何值、`KernelSettings` 可讀寫、綁執行緒的 Resource）；2026-11-18（第 6 節末、第 12 節：同一批第 2 段——兩步登記、之後再登記、動態插入的宣告）；2026-11-16（第 3 節 `ExclusiveWorld` 那一列、第 11 節：K0 `v8-arch-gyo2-nested-schedule`）；2026-11-14。Owner：架構（GYO2 重建會話）。**狀態：給使用者確認 System 契約用的說明頁。寫的是 `gyo2` 上已經能跑的程式（機制的骨架在 PR #225 併入；第 8 節的初始值宣告在分支 `claude/gyo2-funnel`），不是新設計。** 例子取自 `tests/common/kernel/SkeletonTests.cpp`。
 
 **本頁例子裡的型別（`Position`、`Velocity`、`Health`、`Arrival`、`Hit`、`Stats` 等）都是範例產品自己定義的，Engine 裡沒有。** Engine 提供的是 `Query`、`Res`、`Spawn`、`Registrar::InitialValue` 這些泛型的機制；元件叫什麼、有哪些、初始值怎麼算，都由產品決定。
 
@@ -41,15 +41,15 @@ r.AddSystem<&ApplyHits>({.name = "ApplyHits", .mounts = {At("Tick", "Simulate", 
 
 - System 是普通函式，或沒有捕獲的 lambda。成員函式、有捕獲的 lambda、泛型 lambda 都編不過。
 - 回傳 `SystemResult`（`Result<void, KernelError>`）。正常結束回 `Ok()`；回 `Err` 會讓這次 Run 停下。
-- 參數只能是下表的型別，以值接收，最多 16 個。
-- 同一個 System 不能對同一個東西又讀又寫，或寫兩次。
+- 參數只能是下表的型別，以值接收，最多 16 個。超過時把一起用的參數包成一個打包（表的最後三列）；打包的成員不算在 16 個裡。
+- 同一個 System 不能對同一個東西又讀又寫，或寫兩次。打包裡的成員也照算；只有 `ParamSet` 的成員之間可以重疊（下表）。
 - 違反上面任何一條都是編譯錯誤，每一種有自己的訊息。
 
 ## 3. 參數一覽
 
 | 參數 | 用來做什麼 | 算什麼存取 |
 |---|---|---|
-| `Query<Read<T>, Write<U>, With<V>, Without<W>, Changed<X>, Added<Y>>` | 依 id 由小到大走過符合的實體；`Read` 拿到 `const T&`，`Write` 拿到 `Mut<U>` | 讀 T、寫 U；其餘是篩選 |
+| `Query<Read<T>, Write<U>, With<V>, Without<W>, Changed<X>, Added<Y>>` | 依 id 由小到大走過符合的實體；`Read` 拿到 `const T&`，`Write` 拿到 `Mut<U>`（`Get()`／`->`／`*` 寫入並把格的戳記設成這次呼叫的；`Read()` 不動戳記；`LastChanged()` 讀格現在的戳記，Bevy `last_changed` 同名，用來在寫之前看「上一次呼叫之後有沒有別人寫過」，同一次呼叫裡的兩次寫戳記相同、分不出來；`LastWrite()` 讀格的寫入序號——每次取得可寫存取都取欄的下一號，同一次呼叫裡的寫也分得出來，例：net 的 `Net::ApplyDiff`；記下號碼之前就取得的 `T&`、之後才經它寫的，看不到。取得可寫存取就算寫，只讀用 `Read()`） | 讀 T、寫 U；其餘是篩選 |
 | `Res<T>`、`ResMut<T>` | 讀、寫一個 Resource；`Changed()`：這個掛載上次跑之後被寫過（第 18 節） | 讀、寫 T |
 | `MessageReader<M>`、`MessageWriter<M>` | 讀（照這個讀者自己的游標，上次之後寫的全部）、送保留式訊息 | 讀、寫 M |
 | `Spawn<Bundle<A, B…>>` | 生成實體，當場拿到 id；下一個同步點才看得到 | 寫配發器；延後寫 A、B… |
@@ -58,9 +58,35 @@ r.AddSystem<&ApplyHits>({.name = "ApplyHits", .mounts = {At("Tick", "Simulate", 
 | `CommandsFor<Inserts<…>, Removes<…>>` | 延後加上或移除指定的元件 | 延後寫 |
 | `Commands` | 延後加減任何元件，型別在函式體裡才決定（`Insert`、`Remove` 不回傳東西）；延後放進或拿掉 Resource（`SetResource`、`RemoveResource`，在同步點的 resource 那一步套用） | 無：不進衝突、不算寫者，執行期也不檢查 |
 | `Local<T>` | 這個 System 自己的狀態，跨次保留 | 無 |
-| `ExclusiveWorld<>`、`ExclusiveWorld<Writes<R…>>` | 在閉包裡讀寫整個 World（`Read<T>`、`Modify<T>`）、當場生成／插入／拿掉／刪除實體與增刪 Resource（第 11.6 節）、跑別的 schedule（`RunSchedule`）；必須是唯一的參數；只能是 (b) 區（第 11 節） | 讀寫所有元件與 Resource 的值（`Message` 不在內；可以當場 `Trigger` 推送式事件）；`Writes<R…>` 是選填的標註，不算寫者 |
+| `ExclusiveWorld<>`、`ExclusiveWorld<Writes<R…>>` | 在閉包裡讀寫整個 World（`Read<T>`、`Modify<T>`；`LastWrite<T>(entity)` 讀一格的寫入序號）、當場生成／插入／拿掉／刪除實體與增刪 Resource（第 11.6 節）、跑別的 schedule（`RunSchedule`）；必須是唯一的參數；只能是 (b) 區（第 11 節） | 讀寫所有元件與 Resource 的值（`Message` 不在內；可以當場 `Trigger` 推送式事件）；`Writes<R…>` 是選填的標註，不算寫者 |
 | `Extract<Read<T>>`、`ExtractRes<T>` | 在 extract 的 schedule 裡（System 或它的 run 條件）讀來源 World；沒有寫的版本（第 20 節） | 讀來源 |
 | `SetRead<Tag>`、`DiagnosticsWriter<R>` | 讀一組具名的元件；寫診斷紀錄 | 讀；無 |
+| `ParamTuple<P…>` | 把幾個參數包成一個；`Get<I>()` 或 `auto& [a, b] = pack;` 拆開 | 成員的存取 |
+| 具名 struct（欄位以值宣告，加一行 `using ParamFields = TypeList<…>;` 照欄位順序列出型別） | 一組常一起用的參數，欄位有名字、可加成員函式，別的 System 也能用同一個型別；欄位是參考、清單和欄位對不上都編不過 | 欄位的存取 |
+| `ParamSet<P…>` | 成員之間可以重疊（兩個都寫 `Pos` 的 `Query`）；`Get<I>()` 取用，建議一次用一個成員。例外：不能一個成員讀訊息 `M`、另一個寫 `M`（寫會讓讀到的指標失效） | 成員的存取合起來，同一個東西有寫就算寫 |
+
+例：撿東西的 System 參數太多。帳本的三個 Resource 總是一起用，就寫成具名 struct；只在這裡一起讀的規則與 tick 用 tuple；地上的和手上的堆疊都要改 `Stack`，放進同一個 `ParamSet`：
+
+```cpp
+struct ItemLedger {
+    using ParamFields = TypeList<ResMut<LedgerRecord>, ResMut<LedgerInbox>, ResMut<LedgerOutbox>>;
+    ResMut<LedgerRecord> record;
+    ResMut<LedgerInbox> inbox;
+    ResMut<LedgerOutbox> outbox;
+
+    bool Handled(RequestId id) const;
+};
+
+SystemResult MoveItems(ItemLedger ledger, ParamTuple<Res<Rules>, Res<Tick>> context,
+                       ParamSet<Query<Write<Stack>, With<OnGround>>, Query<Write<Stack>, With<InHand>>> stacks) {
+    auto& [rules, tick] = context;
+    auto& ground = stacks.Get<0>();
+    // ...
+    return Ok();
+}
+```
+
+排程看到的存取和把參數攤平寫一樣（`ParamSet` 那一個算「寫 `Stack`」）。
 
 ## 4. 登記時另外寫的
 
@@ -157,11 +183,14 @@ AllotterExhausted [W-9]: the entity allotter's range is used up world=test-world
 2. ~~**事件一定要指定時鐘**，而且只能在那個時鐘的 schedule 裡讀寫。~~ 拿掉（2026-11-20，`v8-arch-gyo2-time-events`）：事件不屬於任何時鐘。
 3. **System 沒有捕獲**，所以要記東西只有兩條路：`Local<T>`（自己的），或 Resource（共用的）。
 4. **`Query` 的 `Count()` 數的是「符合這個查詢的實體有幾個」，會真的走一遍**，不是讀某個容器的大小。它只有這一種行為，任何查詢都一樣。（2026-11-14 曾改成「一個元件時直接讀大小」，使用者確認那是誤會後要求完全改回：「一個函數，不能有 2 種不同的行為。」）
-5. **同一個同步點裡，同類的變更排在一起執行，不照記錄的先後。** 順序固定是：刪除實體→移除元件→生成實體→加上元件，每一類裡依 id。所以有兩個和直覺相反的結果（骨架測試驗過）：
-   - 同一個 System 裡**先生成再刪除**同一個新實體：實體活下來。因為刪除先執行，那時實體還不存在。
-   - 同一個 System 裡**先加上再移除**同一個元件：元件還在。因為移除先執行，之後才加上。
+5. **同一個同步點裡，照記錄的先後取淨結果，再分類套用。** 每個實體、每一格的紀錄照 (Plan 的位置, System 裡的程式順序) 走一遍，只留最後的結果；套用的順序仍是：刪除實體→移除元件→生成實體→加上元件，每一類裡依 id（骨架測試驗過）：
+   - 同一個 System 裡**先生成再刪除**同一個新實體：實體不存在，hook 與 observer 都不跑。
+   - 同一個 System 裡**先加上再移除**同一個元件：原本沒有的就沒有，也不通知；原本有的被拿掉。
+   - 同一個 System 裡**先移除再加上**實體原本就有的元件：替換，hook 看到移除再加上（不是覆寫）。
+   - **先刪除再生成**同一個 id：替換，hook 看到舊的移除、新的加上。刪除之前記的變更不落在新的實體上。
+   - 生成又刪除的父實體（或這一窗裡被刪的父實體），同一次套用才掛上去的子實體照關係的宣告處理：`ChildOf` 這類「跟著刪」的，子實體也不存在（本來就活著的子實體照常被刪、跑 OnRemove）；「拆開」的，子實體留下、沒有那個關係。兩種都不留 `RejectedRelationship`，Kernel 送 `TargetDespawned<R>` 告訴 observer「哪個來源的目標被刪了」。`RejectedRelationship` 的 `TargetNotAlive` 只留給指向窗口開始前就不在的 id（寫錯的 id）。（2026-12-12，`v8-arch-gyo2-kernel-follow-target`；取代 #498 的「子實體留下、留紀錄」）
 
-   這個順序是使用者 2026-11-11 問清楚後定的（`v8-arch-gyo2-sync-order-keep` 有原話）：兩個 System 之間的結果因此不隨登記的先後改變；刪除排在生成前面，是為了同一個同步點裡用同一個 id 重新加入。要「這個 tick 不要了」的作者，自己不要記那筆生成或加上。
+   原本（2026-11-11，`v8-arch-gyo2-sync-order-keep`）是同類的變更排在一起、不照記錄的先後，所以上面前兩種的結果和直覺相反。使用者 2026-11-30 定「一個 tick＝一次 commit，只送淨結果」（`v8-arch-gyo2-net-tick-as-commit`），2026-12-11 選照淨結果套用（`v8-arch-gyo2-kernel-net-result`）。兩個沒寫先後的 System 對同一個 id 一個刪除、一個生成時，結果看登記的先後（限制頁 LIM-10）。
 
 6. **每個有 `Spawn` 參數的 System 都算配發器（allotter）那個 Resource 的寫者。** 兩個以上的 System 會生成實體時，配發器要標 `Shared`，否則啟動時報「獨占但有兩個寫者」。寫漏斗的測試時碰到的；這是現況，沒有改。
 
@@ -662,7 +691,7 @@ K::SystemResult DropOnDeath(K::Query<K::Read<Health>, K::Read<K::Children>> hero
 - **換父**：再插入一次 `ChildOf{新的父}`，它排到新父的最後；舊父沒有子了，`Children` 那一格拿掉。同一個父再插入一次只寫 `ChildOf`（`Changed<ChildOf>` 為 true），`Children` 不變。**換父沒有 hook**（hook 只有 OnAdd、OnRemove）：要知道換父，看 `Changed<ChildOf>` 或兩個父的 `Changed<Children>`。
 - **不能就地改**：`Write<ChildOf>`、`Write<Children>`、對 `Children` 的插入、拿掉、生成，在編譯時就失敗。脫離父＝拿掉 `ChildOf`。
 - **什麼時候一致**：同步點套用完（每個階段、清空輪的每一輪、`ExclusiveWorld` 的當場改、`Restore`）兩邊就一致；OnAdd hook 與 observer 看到的已經一致。例外：OnRemove 的時候，連帶刪除中的子看不到父（父先刪），最後一個子離開時父的 `Children` 已經是空的。跨實體的讀用 observer（hook 只讀自己的實體）。
-- **刪父連帶刪子**：子、孫……同一個同步點全刪，父先、再依序每個子的整棵子樹（深度優先），沒有層數上限。**同一個階段裡拿掉或換掉 `ChildOf` 的子不連帶**（上面的掉落武器）；換給活著的新主人時是覆寫、不跑 hook，和舊主人沒死時一樣。同一個階段刪了父、又把子掛到它，子留下、沒有父。
+- **刪父連帶刪子**：子、孫……同一個同步點全刪，父先、再依序每個子的整棵子樹（深度優先），沒有層數上限。**同一個階段裡拿掉或換掉 `ChildOf` 的子不連帶**（上面的掉落武器；看的是這個階段合起來的結果：先換給別人、再換回這個父，等於沒換，照樣連帶刪；先拿掉再掛回這個父是「替換」，不連帶）；換給活著的新主人時是覆寫、不跑 hook，和舊主人沒死時一樣。同一個階段刪了父、又把子掛到它，子留下、沒有父。
 - **從 Bevy 搬來的寫法**：Bevy 的 `add_child` 對已經是子的實體會把它移到最後；GYO 再插入同一個父不動順序，要移到最後就在同一個階段先拿掉 `ChildOf`、再插入。同一個階段裡一個子離開、另一個子掛上的父，`Children` 不發 Add／Remove 通知（看淨差），只有 `Changed<Children>`。
 - **不成立的關係**：父不活著、或指向自己時，那一筆不成立（原本有的 `ChildOf` 也拿掉），留一筆 `RejectedRelationship`（`World::Diagnostics<RejectedRelationship>()`、`World::RejectedRelationships()`），不是錯誤。網路複製時父比子晚到，等父到了再插入（網路複製那一批處理，照 lightyear 的 `PendingChildOf`）。Kernel 不查環。
 - **回滾**：兩個都登記（`rollback.Component<ChildOf>()`、`rollback.Component<Children>()`）——`Children` 的先後是歷史，只登記 `ChildOf` 時放回後順序可能和直跑不同（回滾頁 R-2 前提 8）。

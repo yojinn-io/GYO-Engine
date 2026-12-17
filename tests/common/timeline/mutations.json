@@ -292,6 +292,46 @@
    "target": "gyo_timeline_tests",
    "cases": "*on a loop goes round*",
    "expect": "step\\.wrapped"
+  },
+  {
+   "id": "tl-loader-no-references",
+   "what": "the loader declares no segment asset",
+   "guards": [
+    "timeline 第 3 節",
+    "asset AS-13"
+   ],
+   "file": "engine/modules/timeline/src/TimelineLoader.cpp",
+   "find": "            if (declared.insert(segment.asset).second) context.ReferenceUntyped(Asset::AssetId(segment.asset));",
+   "replace": "            (void)declared.insert(segment.asset);",
+   "target": "gyo_timeline_contract_tests",
+   "cases": "TimelineLoader declares*",
+   "expect": "the\\ declared\\ segment\\ assets\\ are\\ not\\ each\\ id\\ once,\\ in\\ track\\ and\\ segment\\ order"
+  },
+  {
+   "id": "tl-loader-first-segment-only",
+   "what": "the loader declares only each track's first segment",
+   "guards": [
+    "timeline 第 3 節"
+   ],
+   "file": "engine/modules/timeline/src/TimelineLoader.cpp",
+   "find": "context.ReferenceUntyped(Asset::AssetId(segment.asset));\n        }",
+   "replace": "context.ReferenceUntyped(Asset::AssetId(segment.asset));\n            break;\n        }",
+   "target": "gyo_timeline_contract_tests",
+   "cases": "TimelineLoader declares*",
+   "expect": "the\\ declared\\ segment\\ assets\\ are\\ not\\ each\\ id\\ once,\\ in\\ track\\ and\\ segment\\ order"
+  },
+  {
+   "id": "tl-loader-duplicates",
+   "what": "the loader declares an id each time a segment names it",
+   "guards": [
+    "timeline 第 3 節"
+   ],
+   "file": "engine/modules/timeline/src/TimelineLoader.cpp",
+   "find": "if (declared.insert(segment.asset).second) context",
+   "replace": "if (declared.insert(segment.asset).second || true) context",
+   "target": "gyo_timeline_contract_tests",
+   "cases": "TimelineLoader declares*",
+   "expect": "the\\ declared\\ segment\\ assets\\ are\\ not\\ each\\ id\\ once,\\ in\\ track\\ and\\ segment\\ order"
   }
  ]
 }

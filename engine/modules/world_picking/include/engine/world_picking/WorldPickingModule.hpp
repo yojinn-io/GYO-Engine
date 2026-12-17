@@ -21,6 +21,8 @@
 //   PointerInput writers are in this set too.
 // - UpdatePointerLocations (PickingPostInputSet): where each pointer is after this frame's PointerInput, for the
 //   backends; a pointer has none after a Leave. While picking does not run the inputs are dropped here too.
+// - UpdatePointerRays (PickingPostInputSet, after UpdatePointerLocations): PointerRays made again from the pointers'
+//   places and the cameras as last drawn; while picking does not run there are none (a backend has nothing to do).
 // - StepPickingEvents (PickingHoverSet): Picking::StepPicking on the frame's PointerInput and PointerHits, each event
 //   triggered at its target (going up ChildOf where its type declares it), then written as a PickingMessage, both in
 //   the order StepPicking returned them. While picking does not run (not ready, or PickingSwitch off) the inputs and
@@ -30,9 +32,11 @@
 // - UpdatePickingInteraction (PickingHoverSet, after StepPickingEvents): PickingInteraction on the entities that
 //   carry it, written only when its value changes.
 //
-// The World needs input, world_asset (with a settings file) and the ChildOf relationship (the Kernel's).
+// A backend mounts its System with BackendMount. The World needs input, camera (with transform), world_asset (with a
+// settings file) and the ChildOf relationship (the Kernel's).
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -41,11 +45,15 @@
 #include <vector>
 
 #include "engine/asset/AssetLoadFailure.hpp"
+#include "engine/camera/Camera.hpp"
 #include "engine/kernel/Declarations.hpp"
+#include "engine/kernel/Registry.hpp"
+#include "engine/math/geometry/Ray.hpp"
 #include "engine/orchestration/Module.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
 #include "engine/orchestration/Setup.hpp"
 #include "engine/picking/Pointer.hpp"
+#include "engine/world_asset/AuthorOverlay.hpp"
 #include "engine/world_picking/PickingSettings.hpp"
 
 namespace GYO::Engine::WorldPicking {
@@ -70,14 +78,10 @@ struct PickingSwitch final {
     bool enabled = true;
 };
 
-// Whether PickingSettings is what picking runs with (as world_ui's UiAppearanceState).
-struct PickingSettingsState final {
-    static constexpr bool kInSummary = false;
-    // True without PickingOptions::settings; with it, once the author's file is read.
-    bool ready = false;
-    // Why the author's file is not read, or why its last reload failed; none once it is read.
-    std::optional<Asset::AssetLoadFailure> failure;
-};
+// Whether PickingSettings is what picking runs with: EngineOnly without PickingOptions::settings; with it, Ready once
+// the author's file is read (ReloadFailed after a reload that failed: the settings read before are kept), Failed when
+// it cannot be read (picking does not run, no falling back to the engine's, PK-7).
+using PickingSettingsState = WorldAsset::AuthorOverlayState<PickingSettings>;
 
 // Where each pointer is after this frame's PointerInput (Bevy's PointerLocation on the pointer entity), for the
 // backends. A pointer has a place from its first input on, and none after a Leave.
@@ -97,6 +101,36 @@ private:
     std::vector<Entry> entries_; // sorted by id
 };
 
+// A ray from each pointer through each camera it is on (Bevy's RayMap, backend.rs:284-344), for the ray backends.
+// UpdatePointerRays makes them again each frame: for every pointer with a place and every camera that is active, valid,
+// on the pointer's target and has the pointer in its logical viewport (left and top edges in, right and bottom out),
+// the ray of Camera::ViewportToWorld at the pointer: it starts on the near plane, its direction is normalized and its
+// length is the distance to the far plane along it. A camera the conversion fails for has none; while picking does not
+// run there are none. An author's ray (a camera drawn into a texture shown on a screen in the world) is Set after
+// PickingPostInputSet and before PickingBackendSet, under the same rules; it replaces the one of the same pointer and
+// camera, and goes with the next frame's.
+class PointerRays final {
+public:
+    static constexpr bool kInSummary = false;
+    struct Entry final {
+        Picking::PointerId pointer;
+        Kernel::EntityId camera = 0;
+        Math::Ray ray{};    // direction of length 1
+        float length = 0.0F; // from the near plane to the far plane, along ray; infinite for no far plane
+    };
+
+    // Every ray, by (pointer, camera).
+    [[nodiscard]] std::span<const Entry> All() const noexcept { return entries_; }
+
+    // ray's direction is normalized here (it must not be zero).
+    void Set(Picking::PointerId pointer, Kernel::EntityId camera, const Math::Ray& ray,
+             float length = std::numeric_limits<float>::infinity());
+    void Clear() noexcept { entries_.clear(); }
+
+private:
+    std::vector<Entry> entries_; // sorted by (pointer, camera)
+};
+
 // Bevy's PickingInteraction (hover.rs), a component kept on the entities that carry it. Pressed: a button of some
 // pointer was pressed on it and is still held, wherever the pointer is now; else Hovered: some pointer is on it
 // itself; else None. A struct around the enum: an enum cannot say it is out of the World summary.
@@ -111,15 +145,21 @@ struct PickingInteraction final {
 struct PickingInputSet final : Kernel::SetLabel { // MapPointerInput; an author's PointerInput writers
     static constexpr std::string_view kName = "PickingInputSet";
 };
-struct PickingPostInputSet final : Kernel::SetLabel { // UpdatePointerLocations; a reader of PointerLocations after it
+struct PickingPostInputSet final : Kernel::SetLabel { // UpdatePointerLocations, UpdatePointerRays
     static constexpr std::string_view kName = "PickingPostInputSet";
 };
-struct PickingBackendSet final : Kernel::SetLabel { // the backends write PointerHits
+struct PickingBackendSet final : Kernel::SetLabel { // the backends (BackendMount) write PointerHits
     static constexpr std::string_view kName = "PickingBackendSet";
 };
 struct PickingHoverSet final : Kernel::SetLabel { // the events and PickingInteraction
     static constexpr std::string_view kName = "PickingHoverSet";
 };
+
+// The PickingOptions the World was given, or the defaults (Main / PreUpdate) when none.
+[[nodiscard]] const PickingOptions& PickingOptionsOf(const Orchestration::WorldSetup& setup);
+// Where a backend System runs: PickingOptions' schedule and stage, in PickingBackendSet (Bevy's
+// .in_set(PickingSystems::Backend)). The caller may add before / after.
+[[nodiscard]] Kernel::Mount BackendMount(const Orchestration::WorldSetup& setup);
 
 class WorldPickingModule final : public Orchestration::Module {
 public:

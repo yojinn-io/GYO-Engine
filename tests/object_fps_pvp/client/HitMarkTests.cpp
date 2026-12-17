@@ -25,11 +25,10 @@ PW::PlayerCombat Died(const std::uint64_t tick) {
     combat.lifeTick = tick;
     return combat;
 }
-PW::HitRecord HitBy(const GYO::Kernel::EntityId attacker, const std::uint64_t tick) {
-    PW::HitRecord hits;
-    hits.tick = tick;
-    hits.hits = 3;
-    hits.attacker = attacker;
+// A life's hits, the last at tick by attacker.
+PW::HitLog HitBy(const GYO::Kernel::EntityId attacker, const std::uint64_t tick) {
+    PW::HitLog hits;
+    hits.hits = {PW::Hit{tick - 20, 9, sim::HitPart::Body}, PW::Hit{tick - 10, attacker, sim::HitPart::Leg}, PW::Hit{tick, attacker, sim::HitPart::Body}};
     return hits;
 }
 } // namespace
@@ -37,10 +36,10 @@ PW::HitRecord HitBy(const GYO::Kernel::EntityId attacker, const std::uint64_t ti
 TEST_CASE("client: hit marks: a player that died at the shot's tick by the shooter's hit is the shooter's kill") {
     const PW::ShotRecord shot = ShotAt(kVictim, sim::ShotHitKind::Player);
     const PW::PlayerCombat dead = Died(kTick);
-    const PW::HitRecord mine = HitBy(kShooter, kTick);
+    const PW::HitLog mine = HitBy(kShooter, kTick);
     CHECK_MESSAGE(KilledBy(kShooter, shot, &dead, &mine, nullptr), "[pvp-kill-player]");
     // Another's hit in the same step took its last health: not the shooter's kill.
-    const PW::HitRecord theirs = HitBy(9, kTick);
+    const PW::HitLog theirs = HitBy(9, kTick);
     CHECK_MESSAGE(!KilledBy(kShooter, shot, &dead, &theirs, nullptr), "[pvp-kill-attacker] another finished it");
     // Alive: not a kill.
     PW::PlayerCombat alive;
@@ -49,8 +48,15 @@ TEST_CASE("client: hit marks: a player that died at the shot's tick by the shoot
     const PW::PlayerCombat later = Died(kTick + 5);
     CHECK_MESSAGE(!KilledBy(kShooter, shot, &later, &mine, nullptr), "[pvp-kill-life-tick] died later");
     // The hit record of another tick (the shooter's hit was an earlier one).
-    const PW::HitRecord earlier = HitBy(kShooter, kTick - 30);
+    const PW::HitLog earlier = HitBy(kShooter, kTick - 30);
     CHECK(!KilledBy(kShooter, shot, &dead, &earlier, nullptr));
+    // The shooter's hit of that tick, then another's in the same step: the last one is the death's.
+    PW::HitLog after = mine;
+    after.hits.push_back(PW::Hit{kTick, 9, sim::HitPart::Head});
+    CHECK_MESSAGE(!KilledBy(kShooter, shot, &dead, &after, nullptr), "[pvp-kill-last-hit] the last hit is the death's");
+    // No hit in this life.
+    const PW::HitLog none;
+    CHECK(!KilledBy(kShooter, shot, &dead, &none, nullptr));
     // Its states not received yet: not (yet) a kill.
     CHECK(!KilledBy(kShooter, shot, nullptr, nullptr, nullptr));
     // The shot's kind says where to look: a player's death does not make a World shot a kill.

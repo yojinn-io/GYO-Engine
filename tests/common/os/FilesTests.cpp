@@ -370,6 +370,128 @@ TEST_CASE("OS files print a path for a message in UTF-8 and never fail") {
 #endif
 }
 
+namespace {
+
+// The temporary directory as PathAsStored spells it (on Windows it may be an
+// 8.3 short name), and whether names under it are looked up ignoring case
+// (the volume decides, not the platform).
+struct StoredBase final {
+    std::string written;
+    std::string stored;
+};
+
+StoredBase SpelledTemp(const std::filesystem::path& temp) {
+    StoredBase base{Utf8(temp), {}};
+    auto stored = PathAsStored(base.written);
+    REQUIRE_MESSAGE(stored, "PathAsStored failed for the temporary directory");
+    base.stored = stored.value();
+    return base;
+}
+
+} // namespace
+
+TEST_CASE("OS files spell each existing name as its directory stores it") {
+    const TempDirectory temp("gyo-os-stored");
+    temp.Write("SubDir/MyFile.Wav", "x");
+    const StoredBase base = SpelledTemp(temp.Path());
+    const std::string asked = base.written + "/subdir/myfile.wav";
+    const bool ignoresCase = Exists(asked).value();
+    const auto stored = PathAsStored(asked);
+    REQUIRE(stored);
+    if (ignoresCase) {
+        CHECK(stored.value() == base.stored + "/SubDir/MyFile.Wav");
+    } else {
+        // Not found as written: the rest stays as written (and elsewhere than Windows and macOS, all of it).
+        CHECK(stored.value() == base.stored + "/subdir/myfile.wav");
+    }
+    // Spelled right, it comes back as it is.
+    CHECK(PathAsStored(base.written + "/SubDir/MyFile.Wav").value() == base.stored + "/SubDir/MyFile.Wav");
+}
+
+TEST_CASE("OS files keep the components, separators, dot segments and missing rest of a path as written") {
+    const TempDirectory temp("gyo-os-stored");
+    temp.Write("SubDir/MyFile.Wav", "x");
+    const StoredBase base = SpelledTemp(temp.Path());
+    const bool ignoresCase = Exists(base.written + "/subdir").value();
+    const auto dotted = PathAsStored(base.written + "/subdir/./../SUBDIR//myfile.WAV/");
+    REQUIRE(dotted);
+    CHECK(dotted.value() ==
+          base.stored + (ignoresCase ? "/SubDir/./../SubDir//MyFile.Wav/" : "/subdir/./../SUBDIR//myfile.WAV/"));
+    const auto missing = PathAsStored(base.written + "/SUBDIR/missing/MORE.txt");
+    REQUIRE(missing);
+    CHECK(missing.value() == base.stored + (ignoresCase ? "/SubDir/missing/MORE.txt" : "/SUBDIR/missing/MORE.txt"));
+    CHECK_FALSE(PathAsStored(""));
+}
+
+TEST_CASE("OS files spell a link by its own name, not its target's") {
+    const TempDirectory temp("gyo-os-stored");
+    temp.Write("SubDir/MyFile.Wav", "x");
+    std::error_code error;
+    std::filesystem::create_symlink(temp.Path() / "SubDir" / "MyFile.Wav", temp.Path() / "LinkName", error);
+    if (error) {
+        // Windows needs Developer Mode or a privilege to create links.
+        MESSAGE("symbolic links unavailable here: " << error.message());
+        return;
+    }
+    const StoredBase base = SpelledTemp(temp.Path());
+    const std::string asked = base.written + "/linkname";
+    const bool ignoresCase = Exists(asked).value();
+    const auto stored = PathAsStored(asked);
+    REQUIRE(stored);
+    CHECK(stored.value() == base.stored + (ignoresCase ? "/LinkName" : "/linkname"));
+}
+
+TEST_CASE("OS files spell a name in the Unicode normalization it was created with") {
+    const TempDirectory temp("gyo-os-stored");
+    // "café.txt" created decomposed (NFD), asked for composed (NFC).
+    const std::string decomposed = "cafe\xCC\x81.txt";
+    const std::string composed = "caf\xC3\xA9.txt";
+    temp.Write(Native(decomposed), "x");
+    const StoredBase base = SpelledTemp(temp.Path());
+    const std::string asked = base.written + "/" + composed;
+    const bool ignoresNormalization = Exists(asked).value();
+    const auto stored = PathAsStored(asked);
+    REQUIRE(stored);
+    CHECK(stored.value() == base.stored + "/" + (ignoresNormalization ? decomposed : composed));
+}
+
+#if defined(__APPLE__)
+TEST_CASE("OS files report a name they cannot read the stored spelling of") {
+    const TempDirectory temp("gyo-os-stored");
+    temp.Write("Locked/x.txt", "x");
+    const auto locked = temp.Path() / "Locked";
+    std::filesystem::permissions(locked, std::filesystem::perms::none);
+    std::error_code denied;
+    std::filesystem::status(locked / "x.txt", denied);
+    const auto stored = PathAsStored(Utf8(locked) + "/x.txt");
+    std::filesystem::permissions(locked, std::filesystem::perms::owner_all);
+    if (!denied) {
+        MESSAGE("permissions are not enforced for this user");
+        return;
+    }
+    REQUIRE_FALSE(stored);
+    CHECK(stored.error().code == OSErrorCode::AccessDenied);
+}
+#endif
+
+#if defined(_WIN32)
+TEST_CASE("OS files refuse a stored spelling for a wildcard or a Win32 namespace path") {
+    const TempDirectory temp("gyo-os-stored");
+    temp.Write("ab.txt", "x");
+    for (const char* name : {"a*.txt", "a?.txt", "a<.txt", "a>.txt", "a\".txt", "missing/a*.txt", "a*/ab.txt"}) {
+        CAPTURE(name);
+        const auto stored = PathAsStored(Utf8(temp.Path()) + "/" + name);
+        REQUIRE_FALSE(stored);
+        CHECK(stored.error().code == OSErrorCode::InvalidPath);
+    }
+    for (const char* path : {"//?/C:/Windows", "\\\\.\\NUL"}) {
+        const auto stored = PathAsStored(path);
+        REQUIRE_FALSE(stored);
+        CHECK(stored.error().code == OSErrorCode::InvalidPath);
+    }
+}
+#endif
+
 TEST_CASE("OS files case sensitivity default per platform") {
 #if defined(_WIN32) || defined(__APPLE__)
     CHECK_FALSE(DefaultCaseSensitivePaths());
@@ -472,4 +594,48 @@ TEST_CASE("OS files read an existing file under a path longer than 300 character
     CHECK(folder.value().kind == FileKind::Directory);
     std::error_code ignored;
     std::filesystem::remove_all(SetupPath(temp.Path() / std::string(40, 'a')), ignored);
+}
+
+TEST_CASE("OS files list the names in a folder, one level, sorted by their UTF-8 bytes") {
+    const TempDirectory temp("gyo-os-list");
+    temp.Write("b.txt", "b");
+    temp.Write("A.txt", "a");
+    temp.Write("sub/inner.txt", "i");
+    temp.Write("\xE6\x97\xA5\xE6\x9C\xAC.txt", "j");
+    const auto names = ListDirectory(Utf8(temp.Path()));
+    REQUIRE(names);
+    CHECK(names.value() == std::vector<std::string>{"A.txt", "b.txt", "sub", "\xE6\x97\xA5\xE6\x9C\xAC.txt"});
+
+    std::filesystem::create_directories(temp.Path() / "empty");
+    const auto empty = ListDirectory(Utf8(temp.Path() / "empty"));
+    REQUIRE(empty);
+    CHECK(empty.value().empty());
+}
+
+TEST_CASE("OS files list a link by its own name") {
+    const TempDirectory temp("gyo-os-list-link");
+    temp.Write("target/file.txt", "x");
+    std::error_code error;
+    std::filesystem::create_directory_symlink(temp.Path() / "target", temp.Path() / "link", error);
+    if (error) {
+        // Windows needs Developer Mode or a privilege to create links.
+        MESSAGE("symbolic links unavailable here: " << error.message());
+        return;
+    }
+    const auto names = ListDirectory(Utf8(temp.Path()));
+    REQUIRE(names);
+    CHECK(names.value() == std::vector<std::string>{"link", "target"});
+}
+
+TEST_CASE("OS files tell why a folder cannot be listed") {
+    const TempDirectory temp("gyo-os-list-fail");
+    const auto file = temp.Write("file.txt", "x");
+    const auto missing = ListDirectory(Utf8(temp.Path() / "missing"));
+    REQUIRE_FALSE(missing);
+    CHECK(missing.error().code == OSErrorCode::NotFound);
+    CHECK_FALSE(ListDirectory(Utf8(file)));
+    CHECK(ListDirectory("").error().code == OSErrorCode::InvalidPath);
+#if defined(_WIN32)
+    CHECK(ListDirectory(Utf8(temp.Path()) + "/*").error().code == OSErrorCode::InvalidPath);
+#endif
 }

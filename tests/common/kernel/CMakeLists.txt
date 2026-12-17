@@ -32,6 +32,9 @@ set(GYO_KERNEL_TEST_SOURCES
     RelationshipTests.cpp
     ExtractTests.cpp
     ConditionValueTests.cpp
+    WriteNumberTests.cpp
+    ParamPackTests.cpp
+    NetResultTests.cpp
 )
 function(gyo_kernel_test_executable name)
     add_executable(${name} ${ARGN})
@@ -40,8 +43,9 @@ function(gyo_kernel_test_executable name)
     # Same warning level as the math and entity store tests, so header code
     # that would warn in a consumer fails here first. doctest includes
     # <windows.h> on MSVC, so its min and max macros are turned off.
+    # /bigobj: RelationshipTests.cpp exceeds MSVC's default section limit (C1128).
     if(MSVC)
-        target_compile_options(${name} PRIVATE /W4 /permissive-)
+        target_compile_options(${name} PRIVATE /W4 /permissive- /bigobj)
         target_compile_definitions(${name} PRIVATE NOMINMAX)
     else()
         target_compile_options(${name} PRIVATE -Wall -Wextra -Wpedantic)

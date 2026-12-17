@@ -117,6 +117,13 @@ private:
 // error's path_bytes is utf8To's.
 [[nodiscard]] Base::Result<void, OSError> RenameReplacing(std::string_view utf8From, std::string_view utf8To);
 
+// The names in a folder, one level, sorted by their UTF-8 bytes; not "." or "..". A name is the entry's own
+// (a link is listed, not followed). NotFound when the folder is not there; a path that is not a folder, or a folder
+// that cannot be read, is the native error's code; a name with no UTF-8 form is InvalidEncoding (POSIX names are bytes).
+// Windows refuses the wildcard characters * ? < > " in the path (InvalidPath), which its search would take as a
+// pattern. As Godot's DirAccess and Bevy's AssetReader::read_directory; not recursive.
+[[nodiscard]] Base::Result<std::vector<std::string>, OSError> ListDirectory(std::string_view utf8Path);
+
 // Removes a file. A directory is not removed: InvalidPath on every platform. A
 // missing file is NotFound.
 [[nodiscard]] Base::Result<void, OSError> RemoveFile(std::string_view utf8Path);
@@ -144,6 +151,22 @@ private:
 // other than a missing component (no permission, a volume with no drive
 // letter) is an error.
 [[nodiscard]] Base::Result<std::string, OSError> ResolvedPath(std::string_view utf8Path);
+
+// The path with each name that exists spelled as its directory stores it: what
+// a lookup that ignores case found, in the case (and on macOS the Unicode
+// normalization) it was created with, so a caller can tell a name that only
+// works where lookups ignore case. '/' form, with the components, the
+// separators and their count as written: the root, empty components, '.' and
+// '..' are kept, and from the first name that does not exist on, the rest is
+// kept. Each name is looked up under the path written before it, which the OS
+// resolves as usual; the name itself is not followed when it is a link.
+// Windows: FindFirstFileExW per name (an 8.3 short name answers the long one;
+// a name with a wildcard, * ? < > ", is InvalidPath; a \\?\ or \\.\ path is
+// InvalidPath). macOS: getattrlist's ATTR_CMN_NAME per name. Elsewhere: the
+// path as written, without asking the OS, since names compare byte for byte
+// (DefaultCaseSensitivePaths; a volume may differ). A failure other than a
+// missing name (no permission) is an error.
+[[nodiscard]] Base::Result<std::string, OSError> PathAsStored(std::string_view utf8Path);
 
 // Whether two path components (names, no separator) name the same entry under
 // this layer's comparison. Windows: as NTFS compares names, ignoring case by

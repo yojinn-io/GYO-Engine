@@ -58,9 +58,14 @@ void DrawPrompt(CloseGuard& guard) {
     if (guard.Asking() && !ImGui::IsPopupOpen(kPrompt)) ImGui::OpenPopup(kPrompt);
     if (!ImGui::BeginPopupModal(kPrompt, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     ImGui::TextUnformatted(guard.Message().c_str());
-    if (ImGui::Button("Discard and close")) guard.Answer(CloseAnswer::Discard);
+    // Godot's three (editor/editor_node.cpp): Save only when the tool saves on it.
+    if (guard.SaveOffered()) {
+        if (ImGui::Button("Save")) guard.Answer(CloseAnswer::Save);
+        ImGui::SameLine();
+    }
+    if (ImGui::Button("Don't Save")) guard.Answer(CloseAnswer::Discard);
     ImGui::SameLine();
-    if (ImGui::Button("Keep editing")) guard.Answer(CloseAnswer::KeepEditing);
+    if (ImGui::Button("Cancel")) guard.Answer(CloseAnswer::KeepEditing);
     // Answered here or by the tool.
     if (!guard.Asking()) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();

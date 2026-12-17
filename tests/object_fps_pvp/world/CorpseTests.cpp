@@ -7,6 +7,11 @@
 #include "CarriedTestSupport.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/Search.hpp"
+
+#include "engine/physics_3d/Collider.hpp"
+#include "engine/transform/Transform.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -20,51 +25,12 @@ namespace {
 
 using List = std::vector<PW::CarriedItem>;
 
-// A Match whose players a test puts in itself (no connection), on the stage adjust says (none: the first, the training
-// ground, which leaves a dead player's items on a corpse).
-struct CorpseMatch {
-    std::pair<N::MemoryLink, N::MemoryLink> links = N::MemoryLink::Pair({});
-    std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
-    std::unique_ptr<O::Product> product;
-    K::EntityId next = 5'000'001;
-    K::EntityId nextItem = 6'000'001;
-
-    explicit CorpseMatch(const std::function<void(PW::WorldOptions&)>& adjust = {}) {
-        product = BuildMatch(ShippedContent(), std::make_shared<N::MemoryLink>(links.first), std::make_shared<PW::Seats>(),
-                             [c = clock] { return *c; }, 0, {}, 60, 0, {}, LoadoutForUsers(), adjust);
-        Run(1);
-    }
-    K::World& World() { return GameWorld(*product); }
-    K::EntityId AddPlayer(const Math::Vec3 feet, const float yaw, const List& list = PlayerLoadout()) {
-        const K::EntityId id = next++;
-        PW::PlayerBody body;
-        body.feet = feet;
-        body.yaw = yaw;
-        PW::PlayerCombat combat;
-        combat.hp = World().Resource<PW::GameRules>()->stats.maximumHp;
-        World().Insert(id, body);
-        World().Insert(id, combat);
-        World().Insert(id, PW::ShotRecord{});
-        World().Insert(id, PW::HitRecord{});
-        World().Insert(id, PW::PickupRecord{});
-        World().Insert(id, PW::Owner{id});
-        World().Insert(id, PW::PlayerInput{});
-        World().Insert(id, PW::PlayerMotion{});
-        World().Insert(id, PW::ActiveItem{});
-        World().Insert(id, PW::WeaponTiming{});
-        if (!list.empty()) Equip(World(), id, nextItem, list);
-        return id;
-    }
-    void Steer(const K::EntityId id, const PW::PlayerInput& input) { *World().GetMut<PW::PlayerInput>(id) = input; }
-    void Run(const int frames) {
-        for (int i = 0; i < frames; ++i) {
-            REQUIRE(static_cast<bool>(product->RunFrame()));
-            *clock += Ms(16);
-        }
-    }
+// A Match whose players a test puts in itself (no connection), on the stage given (an index into the content's stages;
+// the first, the training ground, leaves a dead player's items on a corpse).
+struct CorpseMatch : PlayedMatch {
+    explicit CorpseMatch(const std::size_t stage = 0) : PlayedMatch(ShippedContent(), 0, 0, {}, stage) {}
     // The player falls out of the arena in the next step (its feet below the kill height: MovePlayers kills it).
     void FallOut(const K::EntityId id) { World().GetMut<PW::PlayerBody>(id)->feet.y = World().Resource<PW::GameRules>()->arena.killHeight - 1.0F; }
-    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
 };
 
 PW::PlayerInput Input(const float yaw, const float pitch = 0.0F) {
@@ -143,6 +109,63 @@ TEST_CASE("world: corpses: on the training ground a shot player leaves one corps
     CHECK_MESSAGE(match.World().Keys<PW::Corpse>().size() == 1U, "[pvp-i4death-corpse-once] one corpse for one death");
 }
 
+// inventory-i4-corpse-search declaration 7.1: the corpse a death leaves (not one a test lays) is what a search finds.
+TEST_CASE("world: corpses: the corpse a shot player leaves is searched: E at it, its first slot's item revealed first") {
+    CorpseMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>, WithPack());
+    const std::map<K::EntityId, std::uint32_t> before = HeldBy(match.World(), b);
+    const auto first = std::min_element(before.begin(), before.end(), [](const auto& x, const auto& y) { return x.second < y.second; });
+    REQUIRE(first != before.end());
+    match.World().GetMut<PW::PlayerCombat>(b)->hp = 1'000;
+    match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
+    match.Run(1);
+    REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
+    REQUIRE(match.World().Keys<PW::Corpse>().size() == 1U);
+    const K::EntityId corpse = match.World().Keys<PW::Corpse>().front();
+    match.Steer(a, Input(0.0F));
+    match.Run(3);
+    // Beside the corpse (b fell backwards, away from a), looking at the centre of its box.
+    match.World().GetMut<PW::PlayerBody>(a)->feet = {5.6F, 0.0F, 8.5F};
+    const GYO::Engine::Transform::Transform* pose = match.World().Get<GYO::Engine::Transform::Transform>(corpse);
+    REQUIRE_MESSAGE(pose != nullptr, "the corpse has its box");
+    const PW::PlayerInput look = LookFrom(Math::Vec3{5.6F, sim::EyeHeight(match.World().Resource<PW::GameRules>()->body, false), 8.5F}, pose->translation);
+    match.Steer(a, Pressing(PW::kPressInteract, look.yaw, look.pitch));
+    match.Run(1);
+    match.Steer(a, Input(look.yaw, look.pitch));
+    match.Run(1);
+    REQUIRE_MESSAGE(match.World().Get<PW::Searching>(a)->holder == corpse, "a searches the corpse b left");
+    for (int i = 0; i < 200 && match.World().Get<PW::Revealed>(a)->items.empty(); ++i) match.Run(1);
+    const PW::Revealed& revealed = *match.World().Get<PW::Revealed>(a);
+    CHECK_MESSAGE((revealed.items.size() == 1U && revealed.Has(corpse, first->first)), "the item of b's first slot, first");
+}
+
+// inventory-i4-corpse-search declaration 7.1: a corpse's box does not stop a shot (a Sensor: the shots' walls leave it
+// out). The corpse lies on a ledge across the shot's line (its box checked to hold the line), and the player behind dies.
+TEST_CASE("world: corpses: a shot passes through a corpse's box: the player behind it is hit") {
+    CorpseMatch match;
+    const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);
+    const K::EntityId corpse = 7'400'001;
+    match.World().Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {5.0F, 1.25F, 5.5F}, .yaw = std::numbers::pi_v<float> / 2.0F, .tick = 0});
+    match.Run(1);
+    const GYO::Engine::Transform::Transform* pose = match.World().Get<GYO::Engine::Transform::Transform>(corpse);
+    const GYO::Engine::Physics3d::Collider* box = match.World().Get<GYO::Engine::Physics3d::Collider>(corpse);
+    REQUIRE((pose != nullptr && box != nullptr));
+    const auto* cuboid = std::get_if<GYO::Engine::Physics3d::Cuboid>(&box->shape);
+    REQUIRE(cuboid != nullptr);
+    // Lying across (a quarter turn): its long side along x. The shot's line (eye 1.6 m at z 3 to the chest, 1.2 m at z 8)
+    // at the box's middle is inside it.
+    const Math::Vec3 middle = pose->translation;
+    const float lineY = 1.6F - 0.4F * (middle.z - 3.0F) / 5.0F;
+    REQUIRE_MESSAGE(std::abs(lineY - middle.y) < cuboid->halfExtents.y, "the shot's line goes through the box: " << lineY << " vs " << middle.y);
+    REQUIRE(std::abs(5.0F - middle.x) < cuboid->halfExtents.z);
+    match.World().GetMut<PW::PlayerCombat>(b)->hp = 1'000;
+    match.Steer(a, Pressing(PW::kPressFire, 0.0F, ChestPitch(5.0F)));
+    match.Run(1);
+    CHECK_MESSAGE(match.Combat(b).life == sim::LifeState::Dead, "[pvp-i4cs-not-sensor] the shot through the corpse hits the player behind");
+}
+
 // Two deaths in one step: one shot, one fallen (two players do not shoot each other dead in one step: JudgeShots takes
 // the shots by ascending id and passes a shooter already dead).
 TEST_CASE("world: corpses: two players who die in one step leave a corpse each, by ascending id") {
@@ -199,7 +222,7 @@ TEST_CASE("world: corpses: a player shot mid-reload: the weapon on its corpse lo
 }
 
 TEST_CASE("world: corpses: on the field a dead player keeps its items and leaves no corpse") {
-    CorpseMatch match([](PW::WorldOptions& options) { options.stage = Field(); });
+    CorpseMatch match(Field());
     const K::EntityId b = match.AddPlayer({5, 0, 8}, 0.0F, WithPack());
     const std::map<K::EntityId, std::uint32_t> before = HeldBy(match.World(), b);
     match.FallOut(b);
