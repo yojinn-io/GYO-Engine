@@ -87,6 +87,7 @@ Engine 機制
 ├─ 大地圖剩的：S5 km² 量測（11-26 擱著後同日恢復，#364 `50f7d85bd` 已合併，結果在宣告 5.2.2）、S7 代理網格（宣告寫延後）
 ├─ 地圖 mesh 轉化（無人深空式，voxel 地圖轉成 mesh 地面；使用者 12-02 列在「缺陷」）··· 未排：歸 Engine、工具還是遊戲未判
 ├─ 紙娃娃（換裝）：共用骨架的蒙皮零件＋Engine 掛點元件（side chat 傾向 B：Unreal Leader Pose 式「姿勢來源＝另一個實體」＋依名字的節點對應表；偏離 Bevy「骨頭是實體」，理由是骨頭不進回滾）···· 未排：第一個需要換裝或共用骨架零件的產品，或搬 master 之後排機制；動工前要查 Bevy 源碼與 Unity DOTS Animation
+├─ gyo.ui 框的繪製：9-slice（優先）、邊框與圓角（程式畫）、陰影與漸層（裝飾）；對照 Bevy UI 的 `border`／`border_radius`／`BoxShadow`／`NodeImageMode::Sliced` ···· 未排：第一個需要有質感的 UI 框（不是純色）的產品，或搬 master 之後排機制；動工前查 Bevy 源碼
 └─ 門（portal）：T0 渲染機制（斜裁切近平面、材質引用 render target、來源 World 的 HDR render target）＋ T1 新 Engine Module `portal`（研究 #429，draft、未合併）··· Q1～Q5 已定 A（`-portals-q1-q5`）；C1、E0 都已合併，T0 不再被擋；實作卡未開（使用者 12-04「單純研究卡，我還不確定如何用」，開不開、何時開等使用者說）
 ```
 
@@ -106,6 +107,7 @@ Engine 機制
 | 大地圖 S5／S7 | — | S5 已量完（#364）；S7 延後（宣告） | `-s5-on-hold`、`-big-map-*` |
 | 地圖 mesh 轉化 | — | 未排；歸屬未判（Engine 的 mesher、地圖工具、還是遊戲） | `-game-flow-spec-1202`（「無人深空式的把地圖轉成mesh地麵」） |
 | 紙娃娃（換裝） | — | 未排；**還不是決定**（side chat 的討論結論，使用者「可以轉給主會話記成待辦」）。現況（side chat 讀程式，未跑）：第 1 層硬件掛點做得到但在遊戲層（`games/object_fps_pvp/src/character/CharacterRig.cpp:602-616` 自定 socket；Engine 只有 `FindNode`、`SkinPose`、`ChildOf`）；第 2 層換材質已有（`Material3d`／`MeshMaterial3d`）；**第 3 層共用骨架的蒙皮零件沒有機制**：`SkinPose`（`engine/modules/render/include/engine/render/Drawables.hpp:648`）每實體一份、節點數等於自己模型，零件不能引用別人的姿勢，硬做＝每幀複製姿勢（膠水）。比過：A 照 Bevy 骨頭是實體（掛點與紙娃娃同一套、可查骨頭；實體數與傳播成本高，骨頭 `Transform` 進回滾會讓回滾與網路狀態暴增）；B Unreal Leader Pose（改動小、姿勢算一次、不碰回滾；只解第 3 層，零件自帶骨頭〔物理裙擺〕時變複雜）；C 合併網格（建在 A／B 上的最佳化）。side chat 傾向 B＋Engine 掛點元件把第 1 層收進 Engine。Bevy 那邊是憑印象，未對照源碼 | side chat `local_09f25ac1`，2026-12-17（轉主會話） |
+| gyo.ui 框的繪製（9-slice、邊框、圓角、陰影、漸層） | — | 未排；**還不是決定**（side chat 討論結論，使用者「可以轉給主會話記成待辦」）。現況（side chat 讀程式，未跑）：繪製指令只有 `UiQuadDraw`（純色矩形）、`UiImageDraw`（圖的區域，`sourceUv`、`tint`）、`UiGlyphDraw`（`engine/modules/ui/include/engine/ui/UiTypes.hpp:197-225`）；元素種類見 `UiDocument.hpp:176-185`；遊戲 UI（含 `assets/object_fps_pvp/ui/inventory.json`）只用 panel 與文字。沒有 9-slice、邊框、圓角、陰影、漸層，連資料欄位都沒有：框線只能疊兩層 panel，有質感的框只能用固定尺寸整張圖、格子一變就拉伸。扁平風格（深色格子、細框線、物品圖示）現有機制就夠，唯一必備素材是物品圖示圖集（`sourceUv`），稀有度用同一張白框＋`tint`。缺的機制依序：(1) 9-slice（一張框圖套任何大小）；(2) 邊框與圓角（不需素材）；(3) 陰影、漸層。Bevy 那邊憑印象，未對照源碼 | side chat `local_09f25ac1`，2026-12-17（轉主會話） |
 
 **渲染 C～F 的實作先後（主會話判，2026-12-02）**：第 1 波 C1（`RenderTextures`、`RenderCommands` 的基盤改動由 C 段先落）與 F1（`ImageData` 帶格式與 mip）；第 2 波開頭 E0（材質的 vertex shader 與 `MaterialShader`／`ShaderData` 的形狀，容得下 C4 prepass 與 F2 dither 的 variant 軸，vertex 階段預留相機軸與 LOD 的 range 表、相機位置；`-render-e-q`、`-render-f-q`），之後 C2、C4、D1、D2、E1、E2（D 卡內 D2 的 A4 基盤改動〔相機畫面一般化，Q-D2-1 A〕先於 D1）；第 3 波 C3（要 F1 的 KTX2 reader）、D3（要 C4、D2）、E3（要 C4）、F2（要和 C4 的 variant 表統合）。每張卡動工前先 fetch＋merge gyo2。渲染 C～F 四段可能碰同一批檔（`engine/modules/render`、`plugins/sdl_gpu`、`RenderCommands`）：各卡在宣告裡列要改的公開介面，改基盤介面的先後由主會話在核准時排（`split-large-task-integrator-first`）。技能與冷卻（研究 #374，使用者 11-28 擱著）大多判在遊戲層，不在這一節；使用者若認定其中有機制，再加列。
 
