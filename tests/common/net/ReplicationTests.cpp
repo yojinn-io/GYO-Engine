@@ -474,9 +474,6 @@ TEST_CASE("replication: a value sent again unchanged is not written, so Changed<
 
 namespace {
 
-std::uint64_t DropOf(const std::array<std::uint64_t, N::kReplicaDropCount>& drops, const N::ReplicaDrop reason) {
-    return drops[static_cast<std::size_t>(reason)];
-}
 
 void Frames(Game& game, const int count) {
     for (int i = 0; i < count; ++i) {

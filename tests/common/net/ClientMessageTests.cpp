@@ -245,9 +245,6 @@ struct Pings {
     N::NetService& ClientService(const std::size_t i = 0) { return *clientProducts[i]->Buffer().Find<N::NetService>(); }
 };
 
-std::uint64_t DropOf(const std::array<std::uint64_t, N::kReplicaDropCount>& drops, const N::ReplicaDrop reason) {
-    return drops[static_cast<std::size_t>(reason)];
-}
 
 // A client message as the client's connection carries it on its channel: kind, generation, epoch, wire, payload.
 constexpr std::uint8_t kClientMessageKind = 7;

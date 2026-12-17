@@ -86,3 +86,13 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
 - net 全部 260/260、180279 個斷言（`s4-net-all.txt`）。突變：新增 `wg-bind-older-than-newest`（G9 殺）；`wg-bound-late-dropped` 的 find 照原意改寫；`Current()` 附近 6 條全部 killed（`s4-mutants*.txt`）。
 - 條文：net 頁第 8 節閘門、NT-13 第 2 條加「不舊於連線知道的最新世代」；通知註明可能跳號；核准頁第 2 節 X-6～X-9。
 - 【2】～【4】（`Accepted` 隱含世代、未綁定時的上行、`PeerConnected` 的時點）等主會話回覆；命名與 `paused` 改衍生值、測試輔助整理會被【2】【4】的改法影響，回覆後一起做。
+
+### S4 主會話回覆與修正（二）
+
+- 主會話：【1】同意、在核准範圍內修，核准頁寫明改了已核准的文字；自己處理的部分照做；【2】～【4】轉使用者，回覆前不動；第二批不依賴【2】～【4】的部分可先做。
+- 宣告 5.1 加修訂註記；核准頁 X-6 寫明「改了已核准的宣告文字」。
+- `PeerLedger::paused` 拿掉，`ReplicateOut` 每幀比 `ServerHost::GenerationOf` 與現在世代；resync 一律記它要的世代（舊行為：只在要現在世代時更新——兩者對「暫停與否」等價）。`serverMessagesPaused` → `serverMessagesWithheld`；多餘的 `if (newTick)` 拿掉（`outgoing` 只在新 tick 有內容）；`kReplicaDropCount` 由最後一個列舉值推出。
+- 測試：`DropOf`、`FilterLink` 移進 `NetTestSupport.hpp`（4 份副本拿掉、`DropLink` 併入）；第二個 G7 改名 G7b；測試用 `Gate::Withholds()` 看衍生值。各檔的 `Clock`、`Slow()` 是本批之前的重複，列後續。
+- net 全部 260/260、180406 個斷言（`s4-net-all-r2.txt`）。暫停相關 4 條突變的 find 照原意改寫，連 `nt-resync-epoch-not-kept` 5/5 killed（`s4-mutants-r3.txt`）。
+- 核准頁第 5 節：審查處理表、主會話第 1 題的結論（19 種到達順序，點名三種的結果；仍開著的是設計 S1，待使用者）。
+- 純淨 5（Client 狀態散在 5 個欄位）、設計 N1／N2 會被【2】【3】的決定改變形狀，等回覆後一起整理。

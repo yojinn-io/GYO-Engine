@@ -3536,8 +3536,8 @@
     "net NT-13"
    ],
    "file": "engine/modules/net/src/NetModule.cpp",
-   "find": "            ledger.paused = server->GenerationOf(id) != service.Generation();\n",
-   "replace": "",
+   "find": "            if (server->GenerationOf(id) == 0) server->SetGeneration(id, service.Generation());\n",
+   "replace": "            server->SetGeneration(id, service.Generation());\n",
    "target": "gyo_net_tests",
    "cases": "replication: G1 *",
    "expect": "wg\\-g1\\-paused"
@@ -3550,10 +3550,10 @@
     "net NT-13"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            ledger.paused = generation != serverGeneration;\n",
-   "replace": "            ledger.paused = false;\n",
+   "find": "            server.SetGeneration(connectionId, generation);\n",
+   "replace": "            server.SetGeneration(connectionId, serverGeneration);\n",
    "target": "gyo_net_tests",
-   "cases": "replication: G7 a resync*",
+   "cases": "replication: G7b*",
    "expect": "wg\\-g7\\-older\\-resync"
   },
   {
@@ -3565,8 +3565,8 @@
     "net-channels declaration 7 (C11)"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (ledger.paused) {\n",
-   "replace": "        if (ledger.paused && outgoing.empty()) {\n",
+   "find": "        if (server->GenerationOf(connectionId) != generation) {\n",
+   "replace": "        if (server->GenerationOf(connectionId) != generation && outgoing.empty()) {\n",
    "target": "gyo_net_tests",
    "cases": "replication: G4*,channel: C11*",
    "expect": "wg\\-g4\\-counted|nch\\-c11\\-"

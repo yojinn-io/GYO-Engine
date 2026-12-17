@@ -308,10 +308,9 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
             ledger.spawnWaitedTicks.clear();
             ledger.epoch = epoch;
             server.SetEpoch(connectionId, epoch); // a later server World's ledger starts with it (R2)
-            // The World generation gate: a client World that asked for an earlier server World is sent nothing of
-            // this one; it asks again once it knows of this one.
-            ledger.paused = generation != serverGeneration;
-            if (!ledger.paused) server.SetGeneration(connectionId, generation);
+            // The World generation gate: the server World the client World asked for. One that asked for an earlier
+            // one is sent nothing of this one; it asks again once it knows of this one (ReplicateOut).
+            server.SetGeneration(connectionId, generation);
             continue;
         }
         if (kind != static_cast<std::uint8_t>(Kind::Confirm) && kind != static_cast<std::uint8_t>(Kind::DiffReset)) {
@@ -886,13 +885,11 @@ SystemResult ReplicateOut(ReplicaWorld world) {
         });
         if (!hasLedger) continue;
         ReadClient(ledger, *connection, generation, *server, connectionId);
-        if (ledger.paused) {
+        if (server->GenerationOf(connectionId) != generation) {
             // The World generation gate: nothing of this World goes to a client World that mirrors an earlier one;
             // its server messages are not kept for later.
-            if (newTick) {
-                for (const OutgoingServerMessage& message : outgoing) {
-                    if (!message.recipient || *message.recipient == peerEntity) ++ledger.serverMessagesPaused;
-                }
+            for (const OutgoingServerMessage& message : outgoing) {
+                if (!message.recipient || *message.recipient == peerEntity) ++ledger.serverMessagesWithheld;
             }
             (void)world.Modify<PeerLedger>(peerEntity, [&](PeerLedger& kept) { kept = std::move(ledger); });
             continue;

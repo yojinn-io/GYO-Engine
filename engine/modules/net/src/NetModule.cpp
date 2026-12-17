@@ -99,10 +99,9 @@ SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnec
             // this server World was made.
             PeerLedger ledger;
             ledger.epoch = server->EpochOf(id);
-            // The World generation gate: a connection whose client World is for an earlier server World is sent
-            // nothing of this one until that client asks for it (a resync of this generation).
+            // The World generation gate: a new connection's client World is for this server World; one whose client
+            // World is for an earlier one is sent nothing of this one until that client asks for it (ReplicateOut).
             if (server->GenerationOf(id) == 0) server->SetGeneration(id, service.Generation());
-            ledger.paused = server->GenerationOf(id) != service.Generation();
             auto peer = spawn.New(Peer{id, userId, {}}, std::move(ledger));
             if (!peer) return Base::Err(std::move(peer).error());
             world.peers[id] = *peer;

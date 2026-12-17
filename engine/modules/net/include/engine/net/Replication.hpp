@@ -336,7 +336,7 @@ enum class ReplicaDrop : std::uint8_t {
     // Of a server World newer than the one this client World mirrors: not written into it (the World generation gate).
     NewerGeneration,
 };
-inline constexpr std::size_t kReplicaDropCount = 9;
+inline constexpr std::size_t kReplicaDropCount = static_cast<std::size_t>(ReplicaDrop::NewerGeneration) + 1;
 
 // The ledger of one Peer (declaration D-5; on the Peer entity, NT-10): what that client has been sent and has
 // confirmed. It decides what to send; it is not a copy of the game's state.
@@ -404,15 +404,13 @@ struct PeerLedger final {
     bool structureOwed = false;
     // The client World's epoch, set by its resync (its World was replaced): older messages are dropped there.
     std::uint32_t epoch = 0;
-    // The server World was replaced while the client World mirrors an earlier one: nothing is sent to it until it asks
-    // for this World with a resync of the current generation (the World generation gate).
-    bool paused = false;
     // Counts (G-5 item 4).
     std::uint64_t structuresSent = 0;
     std::uint64_t valuePartsSent = 0;
     std::uint64_t serverMessagesSent = 0;
-    // Server messages for this Peer while it was paused: not sent (not kept for later).
-    std::uint64_t serverMessagesPaused = 0;
+    // Server messages for this Peer while its client World was for an earlier server World (the World generation
+    // gate): not sent, not kept for later.
+    std::uint64_t serverMessagesWithheld = 0;
     std::uint64_t confirmationsReceived = 0;
     // Client messages read from this client (NetEntry::ClientMessage; ReceiveClientMessages), before they are decoded.
     std::uint64_t clientMessagesReceived = 0;

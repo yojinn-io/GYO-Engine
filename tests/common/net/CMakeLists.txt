@@ -4,7 +4,7 @@
 # ("link:" also runs G-7 over UDP loopback); "handshake:" is G-3, "liveness:" G-4 (step 1b); "module:" is G-1
 # and the net Module in a Product with a MemoryLink. "channelkind:" and "channel:" are C1 and C2-C12 of the net
 # channels declaration (docs/architecture/target/v2/net-channels-declaration.zh-Hant.md, section 6.1).
-# "replication: G1".."G7" (WorldGenerationTests.cpp) are the World generation gate's
+# "replication: G1".."G9" (WorldGenerationTests.cpp) are the World generation gate's
 # (docs/architecture/target/v2/world-generation-gate-declaration.zh-Hant.md, section 8.1).
 add_executable(gyo_net_tests TestMain.cpp HeaderTests.cpp ConnectionTests.cpp TransportTests.cpp LinkTests.cpp
     SessionTests.cpp ModuleTests.cpp ReplicationTests.cpp ScenarioTests.cpp InputTests.cpp ReconnectTests.cpp ConnectTargetTests.cpp ClockTests.cpp

@@ -32,9 +32,9 @@
 | X-3 | 新增 G8 `[wg-g8]`（殺 `nt-resync-epoch-not-kept`；Gate 加伺服器端的丟包過濾 `dropToClient`） |
 | X-4 | 新增 RC-NT28（C11 改寫後浮出的限界） |
 | X-5 | 突變目錄的增減（第 4 節） |
-| X-6 | **綁定加下限**（S4 設計審查 B1＝純淨第 3 項）：宣告 5.1 寫「那則訊息的世代必定是伺服器那時的世代」，沒有考慮那個 World 已經換掉、而這個 World 已要了新的。未綁定的 Client World 收到比連線知道的最新世代舊的訊息，記 `StaleGeneration`、不綁定（G9、G9b；突變 `wg-bind-older-than-newest`）。NT-13 第 2 條照改 |
+| X-6 | **綁定加下限**（S4 設計審查 B1＝純淨第 3 項）：宣告 5.1 寫「那則訊息的世代必定是伺服器那時的世代」，沒有考慮那個 World 已經換掉、而這個 World 已要了新的。未綁定的 Client World 收到比連線知道的最新世代舊的訊息，記 `StaleGeneration`、不綁定（G9、G9b；突變 `wg-bind-older-than-newest`）。NT-13 第 2 條照改。**這一項改了已核准的宣告文字**（5.1 加修訂註記）；主會話 2026-12-17 判為本卡缺陷、在核准範圍內修 |
 | X-7 | 宣告 5.1 的「知道的最新世代＝max（接受、信封、標頭），放在 `ClientSession`」：實作只取接受與標頭、每幀算出不存（`NewestGeneration`）。等價：信封的世代不大於承載它的封包的戳，`RemoteStamp` 只隨最新的 packetId 更新（`Connection.cpp:443-448`） |
-| X-8 | 宣告 8.1 的 G7 拆兩案：G7（只判通知 {2, 3}，Client 不換）、G7-resync（判綁到 3、狀態相等；`wg-resync-any-generation` 的殺手） |
+| X-8 | 宣告 8.1 的 G7 拆兩案：G7（只判通知 {2, 3}，Client 不換）、G7b（判綁到 3、狀態相等；`wg-resync-any-generation` 的殺手） |
 | X-9 | 通知可能跳號：一幀內看到兩次換 World 只發最新的（net 頁第 8 節註明；第二批不能假設通知連號） |
 
 ---
@@ -45,7 +45,7 @@
 
 - **T10**（`DiffReplicationTests.cpp`，`[sd-generation]`）：輸入改成伺服器換 World 後 Client 也換、連結兩方向三步延遲；判定不變，加前提「舊 World 在路上的值到了新 Client World 並被丟（`StaleEpoch > 0`）」。
   - 檢證者（Opus／high）：要修改——零延遲時舊值根本沒到，`[sd-generation]` 是空檢查（暫時突變 M3 抓不到）→ 改用延遲連結並加前提；改後 M1、M3 都抓得到。
-- **C11**（`ChannelTests.cpp`）：輸入不變；判定從「清掉保留訊息並計 `StaleGeneration`」改成保留中照舊保留、新 World 的訊息沒到、伺服器 `serverMessagesPaused > 0`、伺服器 `serverMessagesSent == 0`、Client 的 `NewerGeneration` 不增加、收到＝交出＋丟＋保留中。
+- **C11**（`ChannelTests.cpp`）：輸入不變；判定從「清掉保留訊息並計 `StaleGeneration`」改成保留中照舊保留、新 World 的訊息沒到、伺服器 `serverMessagesWithheld > 0`（S4 前叫 `serverMessagesPaused`）、伺服器 `serverMessagesSent == 0`、Client 的 `NewerGeneration` 不增加、收到＝交出＋丟＋保留中。
   - 檢證者：可採用，第 4 點要修——原本的「沒送」看的是 Client 端，Client 的閘門先丟了，「伺服器照送」（M1）抓不到 → C11、G4 加伺服器端的 `serverMessagesSent == 0` 與 Client 的 `NewerGeneration`；M1 收進目錄為 `wg-paused-sends`，killed。
 - 8.3 已列的：S1 改兩案；R2 a 後半 Client 也換；`ToldLeg` 等遊戲端輔助、`[pvp-leg-rejected]`（第二批）。
 
@@ -62,12 +62,46 @@
 - **`nt-resync-epoch-not-kept`**：R2 a 改輸入後存活；加 G8 殺它，機制不動（主會話選 A，不拿掉 `SetEpoch`）。
 - `wg-paused-message-sent`：cases 加 C11。
 - 拿掉（被突變的程式已不存在）：`sd-generation-keeps-base`（性質由 G1b、`wg-newer-applied` 守）、`nch-held-cleared-uncounted`（C11 改寫）。
-- 證據：`s1-mutants.txt`、`s1-mutants-r2.txt`、`s3-mutants.txt`、`s3-mutants-r2.txt`、`s3-mutants-r3.txt`、`s4-mutants.txt`、`s4-mutants-r2.txt`。
+- S4 的命名與衍生值整理：`wg-pause-skipped`、`wg-resync-any-generation`、`wg-paused-message-sent` 的 find 照原意改寫到新的程式（意圖不變），第二個 G7 改名 G7b、`wg-resync-any-generation` 的 cases 跟著改；連同 `wg-paused-sends`、`nt-resync-epoch-not-kept` 重跑，全部 killed。
+- 證據：`s1-mutants.txt`、`s1-mutants-r2.txt`、`s3-mutants.txt`、`s3-mutants-r2.txt`、`s3-mutants-r3.txt`、`s4-mutants.txt`、`s4-mutants-r2.txt`、`s4-mutants-r3.txt`。
 
 ---
 
 ## 5. 審查與驗證
 
-（S4、S6 後補：設計審查、純淨 Code Review；主會話轉來的兩題——`Resync` 重送的競態是否列全（S4）、換 World 時 Engine 是否丟掉未交給連線的伺服器訊息（S6）。）
+### 5.1 第一批的審查（S4，`53d1f3d2b..739d7311f`）
 
-- 本機 net 全部 258/258、180018 個斷言（`s3-net-all.txt`）。
+設計審查 Opus／high（blocker 1、should 2、nit 4）；純淨 Code Review Fable／high（高 1、中高 1、中 4、低 3）。證據 `review-*.txt`。
+
+| 指摘 | 處理 |
+|---|---|
+| 設計 B1＝純淨 3：未綁定、已要了新世代的 World 被較舊世代綁住 | **修**（X-6，`43df5747a`）：G9、G9b 先失敗再修；改了已核准的宣告 5.1 文字 |
+| 純淨 1（高）：第一則 `Accepted` 丟失、重送時帶新世代 → 連線永遠收不到 | **待使用者決定**（主會話轉交；建議每個 Client World 都明確 resync，Unity `NetworkStreamInGame` 同形） |
+| 設計 S1：未綁定時上行帶猜的世代，伺服器在路上再換時被丟、Client 不知道 | **待使用者決定**（建議未綁定時不送，留到綁定；最少記成限界） |
+| 純淨 2（中高）：暫停中的 Peer 也發 `PeerConnected`，解除時沒有事件 | **待使用者決定**（建議延到可送時才發；公開介面的時點） |
+| 設計 S2：核准頁漏兩項偏差 | **修**：X-7、X-8 |
+| 純淨 4：`paused` 是衍生值卻另存一份；`ServerHost` 當別層的儲存 | **修**：拿掉 `PeerLedger::paused`，`ReplicateOut` 每幀比 `GenerationOf` 與現在世代；resync 一律記它要的世代。`ServerHost` 記連線層的世代保留（連線跨 World 保留，帳本不保留） |
+| 純淨 8：命名、多餘的 `if (newTick)`、`kReplicaDropCount` 手寫 | **修**：`serverMessagesPaused` → `serverMessagesWithheld`；`outgoing` 只在新 tick 有內容，拿掉多餘判斷；`kReplicaDropCount` 由最後一個列舉值推出。`Kind::Resync` 名字照舊（已在 net 頁登記的協議用詞） |
+| 純淨 9：測試輔助重複、兩個 G7 | **修**：`DropOf`、`FilterLink` 移進 `NetTestSupport.hpp`（4 個檔案的副本拿掉、`DropLink` 併入）；第二個 G7 改名 G7b。各檔的 `Clock`、`Slow()` 是本批之前就有的重複，不在本批範圍，列後續 |
+| 設計 N3：通知可能跳號 | **修**：X-9（net 頁註明） |
+| 純淨 5：Client 端狀態散在 5 個欄位、`Current()` 有副作用 | **暫不動**：形狀會被純淨 1／設計 S1 的決定改變（明確 resync 後 `askedGeneration` 與隱含請求會一起消失），決定後一起整理 |
+| 純淨 6：留下的舊 Client World 照送上行 | 設計內：伺服器照世代記 `StaleGeneration`；作者留著舊 World 是自己的選擇（net 頁第 8 節「留著舊 World 就收不到新世代」） |
+| 純淨 7：沒有原地跟上的路 | 設計內（Q2=B，RC-NT27） |
+| 設計 N1、N2：`Accepted()` 防護不一致、確認類上行用 `value_or(0)` | 隨純淨 1 的決定一起處理（兩處都牽涉隱含請求） |
+| 設計 N4：註解過長 | **修**（隨 `NetModule.cpp` 那段改寫） |
+
+### 5.2 主會話第 1 題：`Resync` 重送的競態是否列全
+
+設計審查以「每幀的處理順序」把同一幀／同一次讀取的到達順序列成 19 種（全文 `review-*.txt` 與 dev_log〈S4〉）。結論：
+
+- 主會話點名的三種：
+  - (a) 標頭新世代＋舊世代訊息同一次讀取：已綁定時照常套用、幀末通知一次（G1、G6）；未綁定時舊 epoch 的記 `StaleEpoch`（G2）。
+  - (b) 舊 World 已發的可靠訊息以新戳重送：舊 epoch 的記 `StaleEpoch`（G2、T10）；**本 epoch 的會把未綁定的 World 綁在舊世代——這是 B1，已修（G9、G9b）**。
+  - (c) `Resync` 送出後世代又變：讀到它的 World 已換 → 清帳本、記 epoch、仍暫停，Client 看到新戳再送（G7b）；已回應、回應晚於新戳到 → 同 B1（G9b）；回應早於新戳到 → 合法綁在舊世代、之後通知，產品再換（設計內）。
+- 其他：`Resync` 被拒送（下一幀再送；B1 的下限用 `newest` 也蓋住這一幀）、一幀內兩次換 World（只通知最新，X-9）、伺服器同一次讀到新舊兩則 `Resync`（OrderedReliable，不會反序）、新 Peer 與 `Resync(現在)` 同幀（不會發生：Client 只能從這個世代的戳得知它）、C10 `early` 與 `Resync` 同幀（G8）、`early` 未放出時換 World（RC-NT26）、暫停中寫的伺服器訊息（G4、C11）。
+- 仍開著的一種：未綁定時寫的上行，伺服器在路上再換（設計 S1，Rc1：30 則收到 25 則）——待使用者決定。
+
+### 5.3 驗證
+
+- 本機 net 全部 260/260、180406 個斷言（`s4-net-all-r2.txt`，S4 修正後）。
+- S3 時：258/258、180018 個斷言（`s3-net-all.txt`）。

@@ -179,25 +179,6 @@ void RegisterChannelGame(O::WorldSetup& s, const Script& script, const Layout& l
     });
 }
 
-// A Link that passes datagrams to a MemoryLink end, except those drop says to drop (counted).
-class FilterLink final : public N::Link {
-public:
-    explicit FilterLink(N::MemoryLink inner) : inner_(std::move(inner)) {}
-    std::function<bool(std::span<const std::byte>)> drop;
-    std::uint64_t dropped = 0;
-    N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override {
-        if (drop && drop(datagram)) {
-            ++dropped;
-            return {};
-        }
-        return inner_.Send(to, datagram);
-    }
-    N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override { return inner_.Receive(buffer); }
-
-private:
-    N::MemoryLink inner_;
-};
-
 // The pieces a datagram carries on each channel (empty when it cannot be read).
 std::vector<std::uint32_t> PiecesOf(const std::span<const std::byte> datagram) {
     const auto summary = N::Connection::Inspect(datagram);
@@ -292,9 +273,6 @@ struct Duo {
     std::uint64_t Pings() { return ServerWorld().Resource<ServerLog>()->pings; }
 };
 
-std::uint64_t DropOf(const std::array<std::uint64_t, N::kReplicaDropCount>& drops, const N::ReplicaDrop reason) {
-    return drops[static_cast<std::size_t>(reason)];
-}
 
 // The channel the server messages go on: the sample's one product channel (kTestChannel). Before the channels (S0)
 // it was 0, shared with the structure.
@@ -813,14 +791,14 @@ TEST_CASE("channel: C11 a server message a client World holds stays held when th
     const auto& replica = duo.Replica();
     const std::uint64_t stale = DropOf(replica.drops, N::ReplicaDrop::StaleGeneration) - staleBefore;
     MESSAGE("held " << held << ", held now " << replica.heldMessages.size() << ", received " << replica.serverMessagesReceived
-                    << ", paused at the server " << duo.Ledger().serverMessagesPaused << ", Blobs " << duo.Log().blobs);
+                    << ", paused at the server " << duo.Ledger().serverMessagesWithheld << ", Blobs " << duo.Log().blobs);
     REQUIRE_MESSAGE(duo.ServerTick() >= 20, "the new World reached the tick of its Blob");
     CHECK_MESSAGE(replica.heldMessages.size() == held, "[nch-c11-kept] the one held for the World it mirrors stays held");
     CHECK_MESSAGE(replica.serverMessagesReceived == received, "[nch-c11-not-sent] none of the new World's reaches it");
     CHECK_MESSAGE(duo.Ledger().serverMessagesSent == 0, "[nch-c11-not-sent] the new World sends it none");
     CHECK_MESSAGE(DropOf(replica.drops, N::ReplicaDrop::NewerGeneration) == newerBefore,
                   "[nch-c11-not-sent] nothing of the new World came to be dropped");
-    CHECK_MESSAGE(duo.Ledger().serverMessagesPaused > 0, "[nch-c11-paused] the new World's Blob is counted as not sent");
+    CHECK_MESSAGE(duo.Ledger().serverMessagesWithheld > 0, "[nch-c11-paused] the new World's Blob is counted as not sent");
     CHECK(duo.Log().blobs == 0);
     // Received = handed out + dropped + still held.
     CHECK_MESSAGE(replica.serverMessagesReceived == replica.serverMessagesDelivered + stale + replica.heldMessages.size(),
