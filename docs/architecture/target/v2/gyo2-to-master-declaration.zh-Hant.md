@@ -1,6 +1,6 @@
 # 事前宣告：gyo2 搬到 master 的準備（`v8-arch-gyo2-to-master`）
 
-更新：2026-12-17（修訂 1）。Owner：GYO2 主會話開的「任務卡」gyo2 搬 master 準備。**狀態：準備計畫，交使用者核准；搬遷本身等核准後才做，合併進 master 只認使用者明說「合併」**。
+更新：2026-12-17（修訂 1，已核准）。Owner：GYO2 主會話開的「任務卡」gyo2 搬 master 準備。**狀態：使用者 2026-12-17 核准（HANDOFF `v8-arch-gyo2-1217-approve-529`，原話「核准」；7.2 原話「照建議」＝A 照常發布）。搬遷等第 4.0 節閘門五條都成立才開始；合併進 master 只認使用者明說「合併」**。
 來源：HANDOFF `v8-arch-gyo2-1216-week-close-out`、`-1216-merge-when-done`、`-1217-mutation-principle`、`-1217-review-inputs`、`-1217-mutation-decoupled`、`-1217-529-self-judge`。
 
 修訂 1（2026-12-17）：使用者「#529 選A」——第 7 節的 13 項改成本卡自判、經敵對檢查後整份交使用者看，公開 snapshot（第 4 項）仍由使用者定、單獨列在 7.2；第 4 節加搬遷前的閘門（`-1217-mutation-decoupled`：突變和合併脫鉤，佇列清空、存活分好類才搬）；開著的 PR 照 `origin/gyo2` `db506362d` 重查；收尾 PR 和 A 表重疊的地方列在第 5.1 節。敵對檢查（第 9 節）的 blocker 1、should 7、nit 9 都照改，改法寫在各節。
@@ -73,7 +73,7 @@
 | 搬遷後 | `push: [master]` 照舊；開著的 PR 改指 master 後，`pull_request` 照舊判 | 不用改觸發。workflow 開頭的註解「Mainline development: only master pushes integrate」本來就對。 |
 | 分支保護 | master 的保護照舊（`CI gate` 必要）；gyo2 lock | 加不加 review 數、strict 等屬 harness 卡的「合併等級」（harness 審核第 5 步），本卡不動。 |
 
-CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。這一節沒有要在搬遷前改 workflow 的項目；第 7.2 節選「搬遷那次不發布」時才要改（照上表，另開指向 gyo2 的小 PR）。
+CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。這一節沒有要在搬遷前改 workflow 的項目（第 7.2 節已定 A 照常發布，不加開關）。
 
 ## 4. 搬遷前的閘門與 gyo2 健檢（`-1217-mutation-principle`、`-1217-mutation-decoupled`）
 
@@ -306,11 +306,11 @@ gyo2 → master
 
 ### 6.2 搬遷的步驟（M，核准後才做）
 
-1. 前提：第 4.0 節的閘門五條都成立（開工條件；H 跑完；佇列清空；存活分類；沒有 stale）。若第 7.2 節選「不發布」，那張改 workflow 的小 PR 已在 H 的 head 之前合進 gyo2。
+1. 前提：第 4.0 節的閘門五條都成立（開工條件；H 跑完；佇列清空；存活分類；沒有 stale）。
 2. 從當時的 `origin/gyo2` tip 開 `gyo2-to-master`，`git merge -s ours origin/master`；`git diff origin/gyo2 HEAD` 必須為空，不為空就停。
 3. 推送、開 PR → master（非 draft），PR 說明列 tree 相同的證據與健檢結果；`CI gate` 綠。
 4. 使用者說「合併」→ `gh pr merge <n> --merge --match-head-commit <sha>`。
-5. 合併後的 push run：L1、Quick、編譯快取；snapshot 照第 7.2 節的決定。
+5. 合併後的 push run：L1、Quick、編譯快取、發布 3 個 snapshot（第 7.2 節 A）。確認 `tools`、`object_fps_pvp`、`object_connect` 三個 prerelease 都發出、兩個最舊的 snapshot 照保留數刪掉；發布失敗就開指向 master 的小 PR 修好重跑，不 revert 搬遷。
 6. 開著的 PR 逐張 `gh pr edit <n> --base master`，逐張確認改動的檔案數與 retarget 前相同。`pull_request` 的 types 不含 `edited`（`cross-platform.yml:10-11`），retarget 不會重跑 CI，`CI gate` 沿用對 gyo2 的結果（tree 相同、影響不大）；下一次 push 才會對 master 跑。
 7. 打 tag `gyo2-final`（搬遷前的 gyo2 tip），gyo2 照第 7.1 節第 2 項處理。
 7a. 突變工具的預設 base：`tests/common/mutation/container_run.py:53` 寫死 `BASE_REF = "origin/gyo2"`（`:817` 的 `--base-ref` 預設用它；全 repo 非文件檔裡唯一寫死 gyo2 的地方）。搬遷後拿凍結的 gyo2 當 base 會多選、刪掉 gyo2 後 `plan` 會失敗。改成 `origin/master` 屬 harness 卡（突變選取工具）；改法**不放進搬遷 PR**（tree 要和 gyo2 相同），做成搬遷後第一張指向 master 的小 PR。改好之前，突變佇列卡每次明給 `--base-ref origin/master`，gyo2 不刪。
@@ -337,16 +337,16 @@ gyo2 → master
 | 12 | C4 規格編號 | 錯誤碼：可讀名稱**交 R2**（Kernel 給作者的介面）一起比，不排進修正批。測試名裡的條號**維持**。註解的新規則（先寫為什麼、條號只當索引）**交 harness 卡**；舊註解不集中改寫，碰到時順手改 | 方向（名字為主、代號為輔）照 Bevy、Godot、flecs；但改列舉名的成本不小：`StartupCode::` 在 `9e303c809` 有 23 檔、159 處，其中 `plans/kernel/scripts/mutations.json` 38 處（`find`／`expect`），還有 DI-KS 15 的守衛列著這些值——和「改寫註解會碰到大量突變」同一個理由，所以不單獨開批，交 R2 和其他作者介面一起定。測試名的條號是 DI 守衛欄 → 測試、突變 `guards` → 條文的鏈 | 第 5.3 節 C4；`engine/ecs/kernel/include/engine/kernel/KernelError.hpp:136-148`；`Registry.cpp:120-127`（`ToString` 才是進指紋的文字） |
 | 13 | C5 守衛 | 搬遷後做守衛盤點，**併進 R5**；現在不刪任何守衛 | 原則不衝突：§3 禁的是防誤用的守衛，K2、K3 守的是寫明的 DI 條文；真正要查的是比條文寬的部分（如 C1）與放在 ctest 還是 CI 的 lint 步驟（別家都放 CI／pre-commit），要逐支對照條文 | 第 5.3 節 C5；使用者 11-22 `v8-arch-gyo2-design-review-stage` |
 
-### 7.2 交使用者定：第 4 項，搬遷那次的公開 snapshot
+### 7.2 第 4 項，搬遷那次的公開 snapshot（使用者定：**A 照常發布**）
 
-合併進 master 的那次 push 會在 **PUBLIC** repo 發布 3 個公開的 snapshot prerelease：`tools`、`object_fps_pvp`（11-14 起已經有公開的舊版）、`object_connect`（**第一次發**）。內容是 Quick 打包的產物（第 3.1 節）。發布是對外公開的動作，本卡不判、不推薦。
+合併進 master 的那次 push 會在 **PUBLIC** repo 發布 3 個公開的 snapshot prerelease：`tools`、`object_fps_pvp`（11-14 起已經有公開的舊版）、`object_connect`（**第一次發**）。內容是 Quick 打包的產物（第 3.1 節）。發布是對外公開的動作，本卡不判、不推薦；主會話推薦 A，使用者 2026-12-17 回「照建議」＝**A**（HANDOFF `v8-arch-gyo2-1217-approve-529`）。
 
 | 選項 | 做法 | 要做的事 |
 |---|---|---|
-| A 照常發布 | 不改任何東西 | 發 3 個新的；每個 train 只保留 5 個 snapshot（`build/ci/common/release_channels.py:46` `SNAPSHOT_KEEP = 5`），`tools`、`object_fps_pvp` 現在各有 5 個，所以**同時刪掉最舊的 `tools-snapshot-20261113-a631274` 與 `object_fps_pvp-snapshot-20261113-a631274`（release 與 tag）**。發布路徑在 gyo2 的 tree 上是第一次執行（第 3.2 節），失敗時開小 PR 修 |
+| **A 照常發布（採用）** | 不改任何東西 | 發 3 個新的；每個 train 只保留 5 個 snapshot（`build/ci/common/release_channels.py:46` `SNAPSHOT_KEEP = 5`），`tools`、`object_fps_pvp` 現在各有 5 個，所以**同時刪掉最舊的 `tools-snapshot-20261113-a631274` 與 `object_fps_pvp-snapshot-20261113-a631274`（release 與 tag）**。發布路徑在 gyo2 的 tree 上是第一次執行（第 3.2 節），失敗時開小 PR 修 |
 | B 搬遷那次不發布 | 加一個 repository variable 開關，讓 `snapshot_plan` 這一次不跑 | 在 H 的 head 之前另開一張指向 gyo2 的小 PR 改 `cross-platform.yml` 與 `tests/common/ci/test_workflow_gates.py`（不能放進搬遷 PR，否則 tree 和 gyo2 不同）；之後要不要恢復發布再另定 |
 
-要在 H 的 head 定下來之前決定（選 B 時那張小 PR 要先合進 gyo2）。正式 release（`object_fps_pvp-v1.2.0`、`tools-v2026.10.1` 等）不受 snapshot 的保留數影響。
+採用 A，所以不用改 workflow。正式 release（`object_fps_pvp-v1.2.0`、`tools-v2026.10.1` 等）不受 snapshot 的保留數影響。
 
 ## 8. 交給別的卡的事（經主會話）
 

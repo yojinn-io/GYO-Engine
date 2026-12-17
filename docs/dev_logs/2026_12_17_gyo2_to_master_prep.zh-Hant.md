@@ -31,3 +31,7 @@ Owner：架構（GYO2 主會話開的「任務卡」gyo2 搬 master 準備）。
 ## 5 條 stale 的修正與分工對齊（同日）
 
 主會話把閘門第 5 條的 5 條 stale 改派本卡：render 4 條（`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`）、`as-store-untyped-unknown-skipped`。只改清單的 `find`（`replace` 跟著對齊），本機 macOS arm64 `test` preset 用 `run_mutations.py --only` 逐條跑，5／5 killed。宣告同時照主會話對齊分工：本機 54 條（`darwin` 36、authority_scan 18）由突變佇列卡和 H 同一個 head 跑；H 照 6 段（每段 2 CPU／4 GiB）排。
+
+## 核准（同日）
+
+使用者 2026-12-17 核准整份宣告（HANDOFF `v8-arch-gyo2-1217-approve-529`，原話「核准」）；7.2 公開 snapshot 原話「照建議」＝A 照常發布（主會話推薦 A）。宣告狀態改成已核准、7.2 寫成 A、搬遷步驟 5 補上發布後的確認。搬遷與健檢 H 都還沒開始：等主會話判閘門第 1 條（開工條件）成立後，和突變佇列卡一起定 H 的 head。
