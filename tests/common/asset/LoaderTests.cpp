@@ -265,6 +265,27 @@ TEST_CASE("loader: a loader that declares references gives the same list twice")
                   "a path above the content root is not BadReference");
 }
 
+TEST_CASE("loader: ReferenceUntyped records the id with no type name, in order with the typed ones") {
+    Asset::LoadContext context(Asset::AssetId("cut.shot"), "timelines/shot.json", 1024);
+    const Asset::AssetRef<Asset::Text> before = context.Reference<Asset::Text>(Asset::AssetId("a.text"));
+    context.ReferenceUntyped(Asset::AssetId("a.sound"));
+    const Asset::AssetRef<Asset::Text> after = context.Reference<Asset::Text>(Asset::AssetId("b.text"));
+    CHECK(before.Id() == Asset::AssetId("a.text"));
+    CHECK(after.Id() == Asset::AssetId("b.text"));
+    const std::vector<Asset::DeclaredReference>& references = context.References();
+    REQUIRE(references.size() == 3);
+    CHECK(references[0].typeName == "text");
+    CHECK(references[2].typeName == "text");
+    CHECK(references[2].id == Asset::AssetId("b.text"));
+    const Asset::DeclaredReference& untyped = references[1];
+    CHECK(untyped.kind == Asset::ReferenceKind::Id);
+    CHECK_MESSAGE(untyped.typeName.empty(), "[ar-untyped-typed] an untyped reference was recorded with a type name");
+    CHECK(untyped.id == Asset::AssetId("a.sound"));
+    CHECK(untyped.writtenPath.empty());
+    CHECK(untyped.path.empty());
+    CHECK_FALSE(untyped.failure.has_value());
+}
+
 TEST_CASE("loader: ReferencePath refuses what cannot name a content file") {
     const char* const bad[] = {"../../../a.png", "/abs/a.png", "tex\\a.png", "C:/a.png", "a//b.png", ""};
     for (const char* reference : bad) {

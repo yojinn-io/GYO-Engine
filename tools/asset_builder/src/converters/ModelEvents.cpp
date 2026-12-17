@@ -5,10 +5,10 @@
 #include "ModelEvents.hpp"
 
 #include "Loaders.hpp"
+#include "StrictJson.hpp"
 
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Clip.hpp"
-#include "engine/asset/ContentPath.hpp"
 #include "engine/asset/TextLoader.hpp"
 #include "engine/json/Writer.hpp"
 #include "engine/model/ModelData.hpp"
@@ -16,7 +16,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <initializer_list>
 #include <map>
 #include <optional>
 #include <set>
@@ -76,45 +75,25 @@ struct Document final {
     std::vector<EventSound> sounds;
 };
 
-Error Invalid(std::string message, std::string where) {
-    return Error::Make(ErrorCode::InvalidDocument, std::move(message), std::move(where));
+const StrictReader& Reader() {
+    static const StrictReader reader(ErrorCode::InvalidDocument, "", "the document");
+    return reader;
 }
+
+Error Invalid(std::string message, const std::string& where) { return Reader().Invalid(std::move(message), where); }
 
 Error Refused(std::string message, std::string where) {
     return Error::Make(ErrorCode::GameRule, std::move(message), std::move(where));
 }
 
-std::string At(const std::string& where, const std::string_view member) {
-    return where.empty() ? std::string(member) : where + "." + std::string(member);
-}
-
-std::string At(const std::string& where, const std::size_t index) { return where + "[" + std::to_string(index) + "]"; }
-
 bool Seconds(const double value) noexcept { return std::isfinite(value) && value >= 0.0; }
 
 // ---- Reading the document (the model viewer's rules) ----
 
-Result<Json::ObjectView> ObjectWith(const Json::Value value, const std::string& where,
-                                    const std::initializer_list<std::string_view> required,
-                                    const std::initializer_list<std::string_view> optional) {
-    const auto object = value.AsObject();
-    if (!object) return Base::Err(Invalid("not an object", where.empty() ? "the document" : where));
-    for (const Json::Member member : *object) {
-        const bool known = std::find(required.begin(), required.end(), member.key) != required.end() ||
-                           std::find(optional.begin(), optional.end(), member.key) != optional.end();
-        if (!known) return Base::Err(Invalid("a member this version does not have", At(where, member.key)));
-    }
-    for (const std::string_view name : required) {
-        if (!object->Find(name)) return Base::Err(Invalid("missing", At(where, name)));
-    }
-    return *object;
-}
-
 Result<std::string> NameAt(const Json::ObjectView object, const std::string_view name, const std::string& where) {
-    const auto text = object.Find(name)->AsString();
-    if (!text) return Base::Err(Invalid("not a string", At(where, name)));
-    if (text->empty()) return Base::Err(Invalid("empty", At(where, name)));
-    return std::string(*text);
+    auto text = Reader().StringAt(object, name, where);
+    if (text && text->empty()) return Base::Err(Invalid("empty", At(where, name)));
+    return text;
 }
 
 Result<Number> NumberAt(const Json::ObjectView object, const std::string_view name, const std::string& where) {
@@ -126,7 +105,7 @@ Result<Number> NumberAt(const Json::ObjectView object, const std::string_view na
 }
 
 Result<ClipEvents> ReadClip(const Json::Value value, const std::string& where) {
-    auto object = ObjectWith(value, where, {"model", "clip", "events"}, {});
+    auto object = Reader().ObjectWith(value, where, {"model", "clip", "events"});
     if (!object) return Base::Err(std::move(object).error());
     ClipEvents clip;
     auto model = NameAt(*object, "model", where);
@@ -136,13 +115,13 @@ Result<ClipEvents> ReadClip(const Json::Value value, const std::string& where) {
     if (!name) return Base::Err(std::move(name).error());
     clip.clip = std::move(name).value();
     const std::string eventsAt = At(where, "events");
-    const auto events = object->Find("events")->AsArray();
-    if (!events) return Base::Err(Invalid("not an array", eventsAt));
+    auto events = Reader().ArrayAt(*object, "events", where);
+    if (!events) return Base::Err(std::move(events).error());
     if (events->Size() == 0) return Base::Err(Invalid("a clip has at least one event", eventsAt));
     std::size_t index = 0;
     for (const Json::Value item : *events) {
         const std::string eventAt = At(eventsAt, index++);
-        auto event = ObjectWith(item, eventAt, {"seconds", "event"}, {});
+        auto event = Reader().ObjectWith(item, eventAt, {"seconds", "event"});
         if (!event) return Base::Err(std::move(event).error());
         auto seconds = NumberAt(*event, "seconds", eventAt);
         if (!seconds) return Base::Err(std::move(seconds).error());
@@ -159,7 +138,7 @@ Result<ClipEvents> ReadClip(const Json::Value value, const std::string& where) {
 
 Result<EventSound> ReadSound(const std::string_view event, const Json::Value value, const std::string& where) {
     if (event.empty()) return Base::Err(Invalid("an event name is not empty", where));
-    auto object = ObjectWith(value, where, {"sound", "gain"}, {"sync_seconds", "group"});
+    auto object = Reader().ObjectWith(value, where, {"sound", "gain"}, {"sync_seconds", "group"});
     if (!object) return Base::Err(std::move(object).error());
     EventSound sound;
     sound.event = std::string(event);
@@ -187,7 +166,7 @@ Result<EventSound> ReadSound(const std::string_view event, const Json::Value val
 }
 
 Result<Document> ReadDocument(const Json::Value root) {
-    auto object = ObjectWith(root, "", {"schema", "version", "clips", "sounds"}, {"preview_mesh"});
+    auto object = Reader().ObjectWith(root, "", {"schema", "version", "clips", "sounds"}, {"preview_mesh"});
     if (!object) return Base::Err(std::move(object).error());
     Document document;
     if (object->Find("preview_mesh")) {
@@ -195,8 +174,8 @@ Result<Document> ReadDocument(const Json::Value root) {
         if (!mesh) return Base::Err(std::move(mesh).error());
         document.previewMesh = std::move(mesh).value();
     }
-    const auto clips = object->Find("clips")->AsArray();
-    if (!clips) return Base::Err(Invalid("not an array", "clips"));
+    auto clips = Reader().ArrayAt(*object, "clips", "");
+    if (!clips) return Base::Err(std::move(clips).error());
     std::size_t index = 0;
     for (const Json::Value value : *clips) {
         const std::string where = At("clips", index++);
@@ -204,8 +183,8 @@ Result<Document> ReadDocument(const Json::Value root) {
         if (!clip) return Base::Err(std::move(clip).error());
         document.clips.push_back(std::move(clip).value());
     }
-    const auto sounds = object->Find("sounds")->AsObject();
-    if (!sounds) return Base::Err(Invalid("not an object", "sounds"));
+    auto sounds = Reader().ObjectAt(*object, "sounds", "");
+    if (!sounds) return Base::Err(std::move(sounds).error());
     for (const Json::Member member : *sounds) {
         auto sound = ReadSound(member.key, member.value, At("sounds", member.key));
         if (!sound) return Base::Err(std::move(sound).error());
@@ -221,18 +200,10 @@ using Groups = std::set<std::string, std::less<>>;
 // The group names of the game's sound settings: the keys of its "groups"; none when it has no groups section (the game
 // then sounds none of a weapon's event sounds and reads none of them, so their groups are not checked).
 Result<std::optional<Groups>> GroupsOf(ConvertInput& input) {
-    const std::string& path = *input.build.Parameter(kSoundSettings);
-    const std::string where = "params." + std::string(kSoundSettings) + ": " + path;
-    if (!Asset::IsRelativeContentPath(path)) {
-        return Base::Err(Error::Make(ErrorCode::InvalidManifest, "not a relative content path", where));
-    }
-    auto bytes = input.files.Read(path);
-    if (!bytes) return Base::Err(std::move(bytes).error());
-    auto document = Json::Parse(AsText(*bytes));
-    if (!document) return Base::Err(Invalid("the sound settings are not JSON", where));
-    const auto root = document->Root().AsObject();
-    if (!root) return Base::Err(Invalid("the sound settings are not an object", where));
-    const std::optional<Json::Value> value = root->Find("groups");
+    auto settings = input.Parameter(kSoundSettings);
+    if (!settings) return Base::Err(std::move(settings).error());
+    const std::string where = "params." + std::string(kSoundSettings) + ": " + settings->path;
+    const std::optional<Json::Value> value = settings->document.Root().AsObject()->Find("groups");
     if (!value) return std::optional<Groups>();
     const auto object = value->AsObject();
     if (!object) return Base::Err(Invalid("the sound settings' groups are not an object", where));

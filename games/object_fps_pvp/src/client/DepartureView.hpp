@@ -8,9 +8,7 @@
 //                                       controls are locked in the frame its record is seen, J9)
 //   Departure phase  DeriveDeparturePhase  DeparturePhase from the states Departure and GamePage, every frame: what
 //                                       every System of the game screen reads of the departure
-//   Main/Update      RequestCutscenes   the scene's timelines and, once each is there, the sounds of its segments (once a
-//                                       timeline): the loading waits for them (J2, TrackReadiness)
-//                    StartCutscene      Starting, once the game shows: its timeline loaded, InCutscene; failed,
+//   Main/Update      StartCutscene      Starting, once the game shows: its timeline loaded, InCutscene; failed,
 //                                       NoCutscene, told (J16)
 //                    ClosePages         a page the departure closes goes back to the game
 //                    RunCutscene        InCutscene: the single player's pause stops it (J11); its skip key skips it while
@@ -36,7 +34,6 @@
 #include "object_fps_pvp/client/Departure.hpp"
 
 #include "engine/asset/Handle.hpp"
-#include "engine/audio/Clip.hpp"
 #include "engine/audio/Mixer.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -49,7 +46,6 @@
 
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -58,15 +54,13 @@
 namespace object_fps_pvp::client {
 
 // The scene's cutscenes (world::SceneData::timelines; a gate's set off from, when the scene did not name it), by asset
-// id, and the clips of their sound segments: loaded with the game. Each timeline's segments are gone through once it is
-// there (expanded).
+// id: loaded with the game. The assets of their segments (the clips of their sound segments) are each timeline's
+// dependencies, held by the asset store as long as the timeline is (TimelineLoader declares them).
 struct CutsceneAssets final {
     static constexpr bool kInSummary = false;
     std::map<std::string, GYO::Engine::Asset::Handle<GYO::Engine::Timeline::Timeline>> timelines;
-    std::map<std::string, GYO::Engine::Asset::Handle<GYO::Engine::Audio::Clip>> clips;
-    std::set<std::string> expanded;
 };
-// Their handles, for what waits for the game's assets.
+// Their handles, for what waits for the game's assets (with their dependencies: the segments' assets).
 [[nodiscard]] std::vector<GYO::Engine::WorldAsset::UntypedHandle> CutsceneHandles(const CutsceneAssets& assets);
 
 // How a cutscene plays (a Resource): whether the pause page stops it (a single player's game: its World stops too), and
@@ -109,10 +103,6 @@ void PrepareDepartureView(K::World& world, DepartureViewSetup setup);
 [[nodiscard]] K::ConditionRef DepartureOver();
 [[nodiscard]] K::ConditionRef DepartureReady();
 
-// RequestCutscenes as an order target (TrackReadiness runs after it).
-struct RequestCutscenesSystem final {
-    static constexpr std::string_view kName = "object_fps_pvp.RequestCutscenes";
-};
 // RunCutscene as an order target (ShowHud runs after it: CutsceneSkip).
 struct RunCutsceneSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.RunCutscene";
