@@ -120,6 +120,11 @@ windows-x64 綠；linux-x64 與 macos-arm64 的所有 ctest 都過，但警告�
   - 殺它的測試被改過的：沒有。
   - 所以不跑。
 - 順手修了子宣告第 2.3 節第 1 點多出的逗號。
+- L1 在 `9beba4894` 上跑（run 49948072633），三平台都成功。
+- 跑 L1 的這段時間 gyo2 又多了 41 個 commit，`timeline.zh-Hant.md` 開頭的「更新」行又衝突了一次。這次再合一次（`cf1adf618`），兩邊的 12-16 紀錄都留下。
+  - gyo2 這段和本線有關的程式碼只有 `TimelineLoader`（`v8-arch-gyo2-asset-loader-deps`），由 `timeline_render` 的測試間接用到。
+  - 重新建置，並在本機跑相關的測試。
+  - 突變三類仍是 0 條：解衝突只動到文件。
 
 ## 沒做／之後
 
