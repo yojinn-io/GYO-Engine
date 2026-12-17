@@ -615,3 +615,4 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 - **RC-NT24**（同上）：優先度只排片的先後，沒有頻寬分配與 lightyear 的 `send_frequency`。
 - **RC-NT25**（同上）：只有 GYO 自己的 `Connection`；自帶通道的 backend（replicon `channels.rs:26-28`、lightyear `RepliconChannelMap`）的對應沒有做。換 backend 時，adapter 讀同一份通道表、開同樣或更強保證的通道。
 - **RC-NT26**（同上）：伺服器為新的 epoch 保留的 Client 訊息（`NetInbox::early`）每個 Peer 最多 `inboxCapacity` 則，超過的計 `StaleEpoch`；保留中的不計數，帳本永遠到不了那個 epoch 時（寫壞的 Client）一直留到斷線。Client 的 resync 被自己的連線拒送時下一幀再送（不會因此到不了）。伺服器 World 換掉時，保留的連同舊 World 的 `NetInbox` 一起消失、不計數（同舊 World 的 `undecoded`、`PeerLedger::drops`）。有點名的情境要逾時再加。
+- **RC-NT27**（`v8-arch-gyo2-sync-diff`；**缺陷**，修正卡 `v8-arch-gyo2-diff-reset-whole`）：`DiffReset` 時伺服器把實體的確認點歸 0，用它表示「要送」。`DiffReset` 和它之前送出的 part 的確認在伺服器的同一次讀取裡一起到時，那些確認把確認點推過 Trail 的改動，那個 wire 不再是候選，整份不送；Client 的值停在 `DiffReset` 之前，直到那個元件再被寫（RC-NT19 的「一次來回修好」不成立）。固定延遲、不亂序時不出現（`DiffReset` 之後的第一次送出跑在那些確認之前）；Client→伺服器的抖動、`DiffReset` 那個封包遺失後重送會讓它們一起到（推論，未實測）。C8 釘住。

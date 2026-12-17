@@ -1261,7 +1261,8 @@ TEST_CASE("diff: T20 a client that cannot apply the operations asks for the Trai
     CHECK(Whole(run.Ledger(), N::DiffWhole::ClientAsked) == 1);
 }
 
-// ---- The net channels (net channels declaration 6.1, C7): the values and their operations keep one channel.
+// ---- The net channels (net channels declaration 6.1, C7 and C8): the values and their operations keep one channel,
+// the confirmations and the requests for a whole value another, in the client's order.
 
 TEST_CASE("diff: C7 the values and their operations go on the values' channel only (NT-12 (5))") {
     Trails run(Impaired(3000, 1500, 3000));
@@ -1285,6 +1286,25 @@ TEST_CASE("diff: C7 the values and their operations go on the values' channel on
     CHECK_MESSAGE(ledger.valuePartsSent == run.Replica().valuePartsReceived + *lost,
                   "[nch-c7-one-channel] every value part sent is received or lost on the values' channel: sent " << ledger.valuePartsSent
                       << ", received " << run.Replica().valuePartsReceived << ", lost " << *lost);
+}
+
+TEST_CASE("diff: C8 a request for a whole Trail keeps its place among the confirmations over a reordering link (NT-12 (6))") {
+    Script script;
+    script.lastTick = 35;
+    // The client's datagrams are delayed and reordered (up to four steps); the server's are not.
+    N::MemoryLinkSettings settings;
+    settings.seed = 0x5EED0C08u;
+    settings.bToA = {0, 0, 5000, 4, 0};
+    Trails run(settings, {}, script);
+    run.Frames(30);
+    ClientRefusals() = 1;
+    for (int i = 0; i < 20 && ClientRefusals() > 0; ++i) run.Frames(1);
+    REQUIRE(ClientRefusals() == 0);
+    run.Frames(80);
+    CheckEnd(run);
+    CHECK_MESSAGE(run.Replica().diffResetsSent == 1, "[nch-c8-order] the client asked once");
+    CHECK_MESSAGE(run.Ledger().diffResetsReceived == 1, "[nch-c8-order] the server read it");
+    CHECK_MESSAGE(Whole(run.Ledger(), N::DiffWhole::ClientAsked) == 1, "[nch-c8-order] and sent the Trail whole once");
 }
 
 // ---- T22 a write without ApplyDiff in the same System call as ApplyDiff (v8-arch-gyo2-diff-write-detection,
