@@ -449,6 +449,14 @@ Engine 機制
 | **render 的純函式共用**：圖的大小、畫的 z、`RenderLayers` 的遮罩，給 `sprite_render`、`camera_render`、`mesh_render`、`effect_render`、`sprite_picking` 共用；`LayersOf` 已有第五份 | #524 純淨 Code Review 中-2（核准頁「審查裡沒修的」第 1 列，2026-12-17） | 下一次改這些規則，或出現第六份 |
 | **`PickOrder` 的 layer 0（世界）／1（UI）沒有具名常數** | #524 純淨 Code Review 低-4（同表第 2 列） | 下一次動 `picking` 的 `Hits.hpp` |
 | **I4-ui 的色塊與 tooltip 字色**：背包 tooltip 的色塊沒畫、名字與說明合成一個 text（宣告 4.5；使用者決定 A，`v8-arch-gyo2-1213-ui-runtime-color-a`）；`swatch` 還沒用到（#474 純淨審查 N4），一起處理 | #474 合併前核准頁第 3 節第 8、9 列與第 5 節（2026-12-17 登記） | 「gyo.ui 執行期顏色」卡 #518 合併後（#518 已延到搬 master 之後） |
+| **Engine `ContentPath` 加「內容路徑在某資料夾底下的那一段」**：工具裡的 `PathFromFolderOf`／`Below`／`FolderOf` 改用 Engine 的（會改 Engine 公開介面；記憶 tools-use-engine-base） | dev_log `2026_12_12_gyo2_asset_builder`〈兩份審查的處理〉P-nit、〈第二輪純淨 Code Review〉9；#522 收尾轉交（2026-12-17） | 第二個工具也要這種路徑換算時，或 AB-adopt 開卡時 |
+| **AssetBuilder 的轉換器表改由組裝端注入**：現在內建 `model_events`、`item_db`（AB-core 定的做法） | 同上 dev_log〈兩份審查的處理〉P-nit；#522 收尾轉交 | 加第三個轉換器時（例：T4 合併後的 `gyo.ui_source`） |
+| **T2 屍體焦點卡的資訊行**：屍體焦點卡顯示一行資訊；開卡時先問使用者寫死者的名字還是固定字「死体」（和 #474 核准頁偏離第 13 條「屍體欄的欄頭」是同一個選擇） | #504 翻找認屍體最後回報（2026-12-17 封存前補登記） | #504（已合併）與 #474 都合併後開卡 |
+| **T3 焦點提示的 System 改用 SystemSet 排順序** | #504 翻找認屍體最後回報（2026-12-17 封存前補登記） | 下一次加新的焦點種類時 |
+| **遊戲改用 Engine 預設字型**：`object_fps_pvp`、`object_connect` 改用 `default_fonts` 的 BIZ UDPGothic 當主字型，刪掉 `assets/object_*/fonts/` 與 `LICENSES/` 的兩份 BIZ（共約 9 MB）；gyo.ui 文件要能指到 Engine 的字型，但依賴邊指到放入值時 12-17 定案 A 會回 `ReferenceToAddedValue`，要改 ui loader 的引用規則（上段，gyo.ui 契約）；兩個遊戲的 HUD 直接開 `TextContext`（`ClientWorld.cpp:1295-1300`、`RuntimeWorld.cpp:157`），也要接 `Fonts()` 的 fallback，玩家名稱才不缺字；估 4～6 h | `tools-port-declaration.zh-Hant.md` 第 7.8.12 節 Q-F2；`-1217-526-font-as-recommended` | #526 合併，且 #474、#499、#510、#523 都已合併（它們改 `asset_catalog.json`、`pvp_game.json`、`ClientWorld.cpp`） |
+| **performance_overlay「沒給字型＝啟動錯誤」**：`PerformanceOverlayOptions::font` 沒給時改用 `default_fonts` 的字型（AGENTS §1.10 預設方便）；改 overlay 的公開選項與宣告 | `performance-overlay-declaration.zh-Hant.md` 第 139 行（「Engine 不帶字型」，已由 `-1217-526-font-as-recommended` 推翻）；`tools-port-declaration.zh-Hant.md` 第 7.8.12 節第 7 點 | #526 合併後，下一次動 `engine/modules/world_performance_overlay` 的批 |
+| **`StartCutscene` 要等 timeline 連同依賴都就緒**（`Ready({timeline}).dependenciesFinished`） | #523 純淨 Code Review（2026-12-17 合併時登記） | 下一次動 `DepartureView.cpp` 過場開始／播放段的批；或實際看到過場開頭的素材（音效、model）比 timeline 晚到、開頭缺聲或缺畫面 |
+| **`AssetView` 加 `State(AssetRef'U')`、`timeline_model` 改讀依賴邊並拿掉 `FollowState::models`**（#523 待開卡 #2，使用者已核准） | #523 核准頁第 6 節（`-1217-approve-523`） | 下一次動 `timeline_model` 或 `AssetView` 的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 

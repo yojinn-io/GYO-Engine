@@ -1,5 +1,6 @@
 #include "engine/timeline/TimelineLoader.hpp"
 
+#include <set>
 #include <string>
 #include <utility>
 
@@ -21,7 +22,16 @@ Base::Result<Timeline, Asset::LoaderFailure<TimelineFileCode>> TimelineLoader::L
         return Base::Err(
             Asset::LoaderFailure<TimelineFileCode>::Make(failure.code, failure.message, std::move(detail)));
     }
-    return std::move(parsed).value();
+    Timeline timeline = std::move(parsed).value();
+    std::set<std::string_view> declared;
+    for (const Track& track : timeline.Data().tracks) {
+        const Segments* segments = BodyOf<Segments>(track);
+        if (segments == nullptr) continue;
+        for (const Segment& segment : *segments) {
+            if (declared.insert(segment.asset).second) context.ReferenceUntyped(Asset::AssetId(segment.asset));
+        }
+    }
+    return timeline;
 }
 
 } // namespace GYO::Engine::Timeline

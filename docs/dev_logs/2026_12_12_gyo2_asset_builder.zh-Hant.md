@@ -296,3 +296,205 @@ Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）
 
 - L1 run 49721024119：macos-arm64、windows-x64 第一次就綠；linux-x64 只有 `object_fps_pvp.client.4`（ClientTests.cpp:7672，已登記的 depart-shot 偶發）失敗，只重跑失敗的 job 後綠，CI gate 綠。Windows 的 `Run`（新的反斜線規則、`.bat`／`.cmd` 拒絕）與 `ListDirectory` 在這裡第一次通過。
 - Linux 突變（`container_run.py`，D184 changed-files，`046638f16..c6eaf450b`，106 條）：seed 4 CPU／8 GiB、`--seed-jobs 4`，2 段各 2 CPU／4 GiB（主會話排的時段；當時主機另有 kernel-follow-target 2 段共 4 CPU，合計 ≤16）。VALID：69 條全部 killed、0 存活，37 條只在 Windows／macOS（在 Linux 照規則跳過；`os-run-*` 的兩條 Windows 引號由 L1 的參數測試確認）。結束後 `clean`。證據：主 checkout `build/evidence/ab-bake/summary.txt`。
+
+## AB-items（2026-12-16～）
+
+子宣告 `asset-builder-items-declaration.zh-Hant.md`；Q-IT-1＝A 與動工前核准（使用者「照建議，都核准」，HANDOFF `v8-arch-gyo2-1216-approve-521-522`）；第 5.4 節主會話判 `ResolveReferencePath`。PR #522。
+
+### 做了什麼
+
+- **S1 清單的 `{id}` 樣板**（`Manifest.hpp/.cpp`）：`BuildOutput::PerRecord`、`Expanded`、`CheckExpanded`。讀清單時 `id` 與 `path` 要都有或都沒有 `{id}`，換進樣本 `x` 後照原規則查（錯誤照原文寫，不寫樣本）。AssetBuilder 自己的檔（`content.json`、清單、紀錄）不可當輸出路徑或來源。轉換器的 `OutputFormat::perRecord` 和清單不合回 `InvalidManifest`（`Build.cpp` 的 `CheckOutputs`）。展開後的輸出在 `Build` 裡逐一查規則、比不重複（`Taken`：這次不建的 build 的固定輸出、紀錄裡它們的輸出、`--source` 時清單已拿掉的來源的紀錄）、查拼法。
+- **S2 產生紀錄與拿掉**：`OutputRecord.hpp/.cpp`（`gyo.asset_build_outputs` v1，`Layout{indent 2, lines 4}`，一個輸出一行）。`MakePlan` 讀紀錄 → 算新紀錄（清單的順序；`--source` 時清單已拿掉的來源留在後面）→ 不再產生的輸出逐一判斷（子宣告第 5.6 節）。catalog 拿掉項目做在 `ContentWrite` 的 `PlanCatalogEdits(…, removals)`，不在公開的 `Registration`（只是整份寫回前改資料，`Registration` 的請求介面不必變）。`WriteContent` 多一段刪檔，讀回時確認檔已不在。紀錄在最後寫、有變才寫。`KeptFiles` 加紀錄檔。
+- **S3 `gyo.item_db` 轉換器**（`converters/ItemDb.cpp`）：文件規則照物品編輯器（`ItemDocument.cpp`、`ItemRecord.cpp`：可省略的成員寫 `null` 當沒寫、`weapon` 不可空、`ground_size` 有限、`color` 在 [0, 1]）；遊戲規則照 `ItemDefinition.cpp`、`EquipmentSlotsJson.cpp`、`PvpWorld.cpp` `LoadItems`。輸出用 `Json::Writer`，`ground.size`、`look.color` 以 `WriteValue` 照原文寫。
+- **S4 對齊測試**（`ItemAlignmentTests.cpp`，連 `object_fps_pvp_logic`）：#502 的 fixture 複製到 `tests/asset_builder/fixtures/items.item_db.json`，武器表、武器檔、角色檔從出貨內容複製；正向比 `ParseItemList`、`ParseItem`、`ParseItemLook`；反向 22 條＋空的物品表。
+- **既有測試的期待值變更**（`BuildTests.cpp` AB-4、AB-DI3，`OperationsTests.cpp` `[ab-ops-check]`）：第一次 `build` 多寫 `asset_build.outputs.json`，`check` 的資料多 `stale`、`record_outdated`。這是子宣告第 5.6、5.7 節的新行為，不是為了讓測試過而改測試。
+
+### 和子宣告不同的地方（卡片判）
+
+- 第 5.3 節「`color` 照 float 判」沒做：文件規則（double 在 [0, 1]）成立時 float 一定也在 [0, 1]，遊戲那條檢查不會失敗；寫了是殺不死的突變。物品表的路徑、武器的相對路徑也不另照遊戲的 `ContentPath` 查：內容路徑在某個資料夾底下的那一段本身就是內容路徑。
+- 第 5.7 節：`CheckReport` 多一項 `recordOutdated`（紀錄不是 `build` 會寫的，例：沒有紀錄）。不報的話，紀錄被刪掉時 `check` 說一致，下次就不會拿掉該拿掉的。
+- 第 5.6 節：紀錄指到 AssetBuilder 保留的檔（來源、catalog、別的資產的檔）時拒絕刪，沿用 `ReplacesKeptFile`（碼名寫「replace」，意思是「會毀掉保留的檔」）。
+- 架構頁 AB-DI3 的寫入順序加了「刪不再產生的產物、產生紀錄」：DI 是合併前核准定稿的文字，這次的改動在子宣告核准的範圍內，合併前交主會話一起看。
+
+### 改判定的檢證
+
+**一、放寬：清單的輸出 `id`、`path` 可以寫 `{id}`**（`Manifest.cpp` `ReadOutput`）。AB-core 時：
+- `{`、`}` 不合 asset id 的規則（`[a-z0-9._-]`），id 寫 `{id}` 的清單整份拒絕；
+- 內容路徑的規則不擋 `{`、`}`（`ContentPath.cpp` 只擋控制字元、`\`、`:`、空段、`.`、`..`），所以 path 寫字面 `{id}` 的清單是接受的。
+
+（檢證者指正，原本寫成兩邊都不合。）
+
+1. 守的性質：遊戲讀到的每個輸出 id 是 asset id、每個路徑是 asset 的內容路徑，彼此不重複，也不蓋掉來源或 AssetBuilder 保留的檔。
+2. 放寬的面：讀清單時，id 與 path 兩邊都有 `{id}` 的輸出不再拒絕。真正寫出的 id 與路徑在讀清單時還不知道。
+3. 收緊的面：只有一邊有 `{id}` 拒絕。其中「只有 path 有 `{id}`」在 AB-core 是合法的清單（路徑裡的字面大括號），現在拒絕，會讓這種舊清單不再能用（repo 裡沒有這種清單）；樣板換進樣本 `x` 後必須合規則（形式錯的樣板在讀清單時就擋下）；轉換器宣告的「每筆一份」和清單不合拒絕；`asset_build.outputs.json` 不可當輸出或來源。
+4. 放寬的性質由別的判定守住：
+   - `build` 時，每個展開的輸出經 `CheckExpanded` 照原規則再查一次；
+   - 經 `Taken` 和輸出、來源比不重複；
+   - 經 `KeptFiles` 不蓋掉保留的檔；
+   - 經拼法檢查和磁碟上的檔比大小寫。
+   以上任一不過，什麼都不寫。遊戲讀到的只有展開後的值，所以第 1 點在寫出前仍成立。
+   - 例外（第二輪純淨審查 6，接受）：`--source` 時，範圍外、從沒建過的 build，它的每筆一份輸出不在比對裡（不轉換範圍外的 build），要到全量 `build` 才比到。範圍外已建過的，照紀錄比。
+5. 根據與證據：`ManifestTests.cpp` 的 `AB-items:` 五條（從「a per-record output has {id}…」到「…an expanded output is held to the manifest's rules」）；`ItemDbTests.cpp` 的 `a record whose expanded id or path the manifest does not take is refused, naming the record`；突變 `tools-ab-template-one-side`、`tools-ab-expanded-unchecked`、`tools-ab-expanded-taken`（結果見下方「突變」）。
+
+**二、既有測試的期待值多一項，不是放寬**：`BuildTests.cpp` 的 AB-4、AB-DI3 與 `OperationsTests.cpp` 的 `[ab-ops-check]`。`written` 多 `asset_build.outputs.json`，`check` 的文字與資料多紀錄那一行、`stale`、`stale_entries`（第二輪加）、`record_outdated`；判定仍是整串相等，原本比的每一項都還在。
+
+**三、放寬：紀錄證明是搬移時，id 指著別的路徑不再拒絕**（`Build.cpp` `Reconcile`；兩份審查後加，草案 AB-DI6 補充）。AB-core 時，catalog 的 id 指著和清單不同的路徑，一律 `CatalogMismatch`。
+1. 守的性質：AB-DI6——作者改過的 catalog 不替作者改；catalog 只由作者或 AssetBuilder 照清單登記。
+2. 放寬的面：同時符合三個條件時，原地改那個項目的 `path`，不拒絕。
+   - catalog 的 id 正指著產生紀錄記的舊路徑；
+   - 那筆紀錄在這次的範圍內、這次不再在那個路徑產生；
+   - 這次產生的輸出在新路徑持有同一個 id。
+3. 收緊的面：
+   - 搬移時型別仍要相同（和不搬時同一個檢查，排在路徑之前）；
+   - 新路徑在 catalog 屬別的 id 仍拒絕；
+   - 持有那個 id 的是這次範圍外的 build（`--source`，id 從這個 build 搬到別的 build）時拒絕（`InvalidManifest`），要作者跑全量 `build`。
+     - 檢證者找到：`6cfeb5ce3` 在這種情況會刪掉舊檔，catalog 卻仍指著它。下一個 commit 修正，附測試與突變。
+     - 同一個測試的全量 `build` 又找到一處：舊路徑這次由另一個 id 接手時被拒。原因是搬走的項目仍被當成持有舊路徑。
+     - 改法：路徑檢查與 `KeptFiles` 把搬走的項目當成已讓出路徑；`PlanCatalogEdits` 逐一套用請求；搬移排在最前。
+4. 放寬的性質由別的判定守住：
+   - 不在紀錄裡的路徑差異照舊拒絕：AB-5 的「the id registered at another path」SUBCASE 沒改，仍是 `CatalogMismatch`。搬移時，catalog 的路徑必須等於紀錄的路徑（`PlanRemovals` 設 `move` 的條件、`Reconcile` 比 `removal.path`），否則走同一個拒絕。
+   - 「a catalog an author changed is not changed for them」守的是沒有輸出持有 id、不搬移的分支（檢證者指正）。「搬移＋作者改過路徑」由上一點的同一段程式擋，沒有專門的測試。
+   - 前提，不是程式判定：紀錄只由 AssetBuilder 寫（AB-DI7 草案）；作者手改紀錄不在保證內。
+5. 根據與證據：
+   - 測試：`ItemDbTests.cpp` 的 `a manifest whose per-record path changes moves the files and the entries, as they were written`、`an entry whose type an author changed is refused whether its path moves or not`；`BuildTests.cpp` 的 `AB-5: the manifest and the catalog disagreeing…`。
+   - 突變：`tools-ab-manifest-catalog-mismatch-updated`、`tools-ab-stale-catalog-path-unchecked`、`tools-ab-moved-entry-type-unchecked`、`tools-ab-moved-entry-rewritten`、`tools-ab-moved-out-of-scope`、`tools-ab-moved-path-still-taken`、`tools-ab-moves-not-first`、`tools-ab-moved-file-kept`、`tools-ab-catalog-requests-apart`。
+   - 測試另有：`an id moved to a build --source leaves out is refused; every build moves it`。
+
+**四、放寬：換 id 時，舊 id 剛拿掉的路徑可以給新 id**（`Build.cpp` `Reconcile` 的 `takenOut`、`PlanRegistrations` 的 `own`、`PlanCatalogEdits` 對拿掉後的內容規劃；檢證者指出這一節漏列）。AB-core 時，路徑在 catalog 屬別的 id → `CatalogMismatch`；會蓋掉別的資產的檔 → `ReplacesKeptFile`。
+1. 守的性質：AB-DI6（catalog 不替作者改）；不蓋掉別的資產的檔。
+2. 放寬的面：同時符合兩個條件時，不再拒絕：舊 id 拿掉，新 id 登記在同一個路徑，檔由新輸出覆寫。
+   - 那個路徑的舊 id 是紀錄記的、catalog 也正指著那裡；
+   - 這次沒有輸出持有那個舊 id。
+3. 收緊的面：無。
+4. 由別的判定守住：
+   - 沒有紀錄時照舊拒絕：AB-5「the path registered under another id」。
+   - catalog 和紀錄不一致時拒絕：「a catalog an author changed is not changed for them」的「the path is registered under another id」。
+   - 紀錄的前提同第三項。
+5. 根據與證據：
+   - 測試：`ItemDbTests.cpp`「a manifest whose per-record id changes registers the files under the new ids, and nothing else」。
+   - 突變：`tools-ab-stale-entry-in-the-way` 證明放寬生效；`tools-ab-stale-catalog-path-unchecked` 守不一致的分支。
+
+### 突變（第一輪，darwin，`d10c2ae5d`）
+
+83 條：80 killed、survived 2、wrong_failure 1（log：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/items/mutations-darwin.log`；`CMAKE_BUILD_PARALLEL_LEVEL=4`，主會話 12-16 收斂並行數）。
+
+- `tools-ab-items-broken-weapon-read`（wrong_failure）：其實有殺到。讀不到的武器檔往下走，變成「武器不在表裡」（`GameRule`），失敗發生在錯誤碼的 `CHECK`，不在 expect 寫的 `REQUIRE_FALSE`。expect 改成錯誤碼那一行。
+- `tools-ab-check-stale-unreported`（survived）：等價突變。`stale` 不空時，下一版紀錄一定少掉那些輸出，所以 `recordOutdated` 必為真，`UpToDate` 照樣是假。從目錄拿掉；`UpToDate` 的寫法不改，它說的是「沒有要改的」。
+- `tools-ab-stale-source-other-removed`（survived）：持有集合算了兩份，同一件事守兩次，把這條突變蓋住了（兩份審查都指出）。重構後改成守「`--source` 時，清單已拿掉的來源，紀錄記的 id 仍被持有」，用新測試殺。
+
+### 兩份審查的處理
+
+設計審查（Opus／high，`Plan` 類型，唯讀）：blocker 0、should 4、nit 7。純淨 Code Review（Opus／high，`pure-code-reviewer`；和實作者同模型，Fable 慎用）：must 0、should 10、nit 12。報告在主 checkout 的 `build/evidence/v8-arch-gyo2-asset-builder/items/design-review.md`、`pure-code-review.md`。下面設計審查的指摘標 D，純淨審查的標 P。
+
+改了的：
+- **P-should1：只改樣板就被拒**：`Reconcile` 原本在算拿掉之前跑，舊項目擋住新的。改成先算拿掉（`PlanRemovals`），再對拿掉後的 catalog（`WithoutEntries`）做 `Reconcile` 與登記（`PlanCatalogEdits` 也改成先拿掉）。
+  - 同一個 id 換路徑：舊項目拿掉，在原本的 catalog 重新登記（`CatalogOf`）。第二輪純淨審查指出這樣會丟掉項目上作者寫的東西，改成原地搬移（見下面「第二輪」）。
+  - 換 id：舊項目拿掉，舊檔由新輸出覆寫；`KeptFiles` 把剛拿掉的那個 id 當自己的。
+  - 「同 id 同路徑仍被持有」改成照「id→路徑」整對判斷，不再分開看 id 與路徑。
+- **D-S1＋P-should2：持有集合兩份、`MakePlan` 太大**：
+  - `Taken` 改成記 id↔路徑，提供 `PathOf`、`IdAt`，拿掉另一份 `heldIds`／`heldPaths`。
+  - 「這次管哪些來源」收成 `InScope` 一個函式，`HeldOutOfScope`、`NoLongerMade`、`NextRecord` 都用它。
+  - `MakePlan` 拆出 `HeldOutOfScope`、`MakeOutputs`、`PlanRemovals`。
+  - 拿掉的結果收成 `Removal{id, path, deregister, remove}`（P-nit）。
+- **D-N1＋P-should3：JSON 嚴格讀取三份** → `src/StrictJson.hpp/.cpp`，由 `StrictReader` 帶錯誤碼與前綴，清單、紀錄、`model_events` 共用。
+- **D-N3＋P-should5：要不要寫紀錄的條件兩份** → `MakePlan` 算一次，存成 `Plan::record`。
+- **P-should6：讀參數檔的開頭兩份** → `ConvertInput::Parameter`。`model_events` 的 `sound_settings` 也改用它；錯誤訊息從「the sound settings are not JSON」改成通用的「not JSON」，位置照舊寫 `params.sound_settings: <path>`，原本沒有測試比對這段文字。
+- **D-N5＋P-should7：`check` 只報第一個拼法不合的** → 每筆一份的輸出收齊後一起查。
+- **P-should8：固定輸出沒產也不報** → 轉換後 `GYO_ASSERT` 每個固定角色剛好一份（程式錯誤，用 Assert）。
+- **D-S2（N11）：卡片判「擋」**：轉換讀到的檔若是某筆的輸出、或這次要刪的檔，回 `InvalidManifest`，說出是哪個檔、屬哪個 id。
+  - 理由：照現在的寫法，這種情況要跑兩次才會對，而且沒有任何提示；擋下後變成看得見的錯誤。不做排序或依賴圖（Bevy 的依賴 hash 用不到這一步）。
+  - 這是 `build` 新增的一種拒絕，合併前核准時列出。
+- **D-S3：AB-DI7 草案**，寫在架構頁第 3 節，文字交合併前核准。
+  - 同時補一條 AB-DI6 的草案補充：紀錄證明是自己登記的舊項目先拿掉再對。P-should1 的改動碰到了 AB-DI6「不改 catalog 配合清單」的字面，所以一起交使用者定。
+- **D-S4：對齊測試用複製的 fixture** → 拿掉副本，以 `GYO_ASSET_BUILDER_ITEM_DB` 直接讀 `tests/item_editor/fixtures/shipped/items/items.item_db.json`。
+- **D-N2：路徑小函式兩份** → `detail::PathFromFolderOf`（用 `IoPath::Parent`），`Import` 與 `item_db` 共用。
+- **D-N4：紀錄寫完不讀回** → 寫完讀回比對；失敗時細節列出之前實際寫了、刪了哪些（同時處理 P-nit「written before it: everything else」）。
+- **D-N6：紀錄順序跟著清單** → 照 `source` 排序。
+- **D-N7：子宣告缺 Bevy 對照** → 第 4 節補上表格一列與取捨。
+- **P-nit 的小改動**：`Spelling` 不從 1 起算、`kGameMaxStack` 用 `numeric_limits`、line id 收成 `LineId`、`WriteContent` 讀回時 `Exists` 失敗不再誤報成「檔還在」。
+- **P-nit：remove-kept 測試鎖住了檢查順序** → 改指向沒登記、但保留的檔（`content.json`、來源），只測 `KeptFiles`。
+
+不改的：
+- **P-should4：紀錄讀不懂要新錯誤碼**：子宣告第 5.10 節已定「錯誤碼不加」；細節開頭寫 `asset_build.outputs.json: `，從訊息就分得出是哪個檔。
+- **P-should9：轉換器自己展開路徑**：規則只有一份（Manifest 的 `Expanded`、`CheckExpanded`），每個輸出在寫出前都由 `Build` 查過。轉換器用展開結果只是為了算物品表裡的相對路徑；展開不合法時 `Build` 會拒絕，表也不會寫出。曾試過讓轉換器先查（`ConvertInput::RecordOutput`），結果兩處查同一件事，會互相蓋住對方的突變，所以撤回。
+- **P-should10：空資料夾**：子宣告第 5.6 節已定不刪。
+- **P-nit：`item_db` 成員表驅動、`groundSize` 用 optional**：讀法跟著物品編輯器的 `ItemRecord.cpp`。改成表驅動要改整段讀法，這批不做。
+- **P-nit：只為確認武器檔存在就整檔讀進快取**：經 `FileCache` 讀，才會同時查拼法，也被 N11 的檢查看到。
+- **P-nit：`Below`／`FolderOf` 放進 Engine 的 `ContentPath`**：在工具裡收成一份（D-N2）。搬進 Engine 等於改公開介面，不在這批核准的範圍，列入後續小事。
+- **P-nit：轉換器表由組裝端注入**：和 `model_events` 是同一種做法，AB-core 已定。列入後續小事，交主會話判要不要開。
+
+### 第二輪純淨 Code Review（`69db9520d`）
+
+Opus／high（`pure-code-reviewer`），範圍 `d10c2ae5d..69db9520d`，只讀 commit 裡的版本。must 0、should 4（第 1 條審查者標「傾向 must」）、nit 6。報告在主 checkout 的 `build/evidence/v8-arch-gyo2-asset-builder/items/pure-code-review-2.md`。同時跑的 darwin 突變因為要改程式而中途停下（`ContentAccess.cpp` 的突變已還原，`git status` 確認乾淨），改完後重跑。
+
+改了的：
+- **1：換路徑時先拿掉、再登記**：新項目是加在 catalog 最後的新條目，原本的 `format`、`settings`、其他成員都消失；作者改過的 `type` 在搬移時會被蓋掉，不搬時卻是 `CatalogMismatch`。
+  - 改法：`PlanRemovals` 把「id 仍被輸出持有、只是換了路徑」標成 `move`，不拿掉；`Reconcile` 照紀錄認出這是搬移，送出更新請求。由 `PlanRegistration`／`PlannedCatalog` 原地改 `path`，和 `import` 更新已登記的 id 走同一條路，所以 `CatalogOf` 拿掉。
+  - 型別檢查排在路徑之前，搬不搬都一樣。
+  - 測試：第二個 catalog 的項目帶 `format`、`settings`、其他成員，後面再接一筆，確認搬移後位置與成員不變；新增「型別被改過，搬不搬都拒絕」。
+  - 換 id 的情況（`game.item.{id}`→`game.thing.{id}`）仍是拿掉舊 id、登記新 id。新 id 是另一個資產，舊項目上的設定不搬過去。
+- **2：報告的 `removed`／`stale` 列了沒刪的檔**：拆成刪掉的檔（`removed`／`stale`）和拿掉的項目（`deregistered`／`staleEntries`，JSON 是 `deregistered`／`stale_entries`）。搬移的 id 列在 `registered`。這幾個欄位是這張卡加的，還沒有別的使用者。
+- **3：扣掉項目的內容算兩次**：`Reconcile` 改成對讀到的 catalog 判斷，只有 `PlanCatalogEdits` 算一次 `WithoutEntries`，也不再多複製一份。
+- **4：紀錄的寫入自己做一份**：`WriteContent` 加「最後一個檔」，紀錄由它寫、讀回，失敗細節的寫法也只有一份；讀回時 `ReadFile` 的錯誤照原樣往上傳，不再改報成 `WriteFailed`；`Build.cpp` 的 `Join` 拿掉。
+- **5（nit）**：N11 檢查與對照登記抽成 `CheckReadsNotMade`、`PlanRegistrations`，`MakePlan` 只剩一串步驟。
+- **7（nit）**：
+  - 紀錄的 `version` 改用 `UintAt`，「不是數字」和「版本不對」分開報。
+  - `item_db` 的頂層成員改用 `ObjectWith`／`ArrayAt`；`model_events` 的 `NameAt` 改用 `StringAt`，`events`、`clips`、`sounds` 改用 `ArrayAt`／`ObjectAt`。
+  - `StrictReader` 的 `*At` 對必填成員加 `GYO_ASSERT`；建構子參數改名 `rootName`；拿掉多餘的 `{}`。
+- **8（nit）**：`ConvertInput::Parameter` 對 `build.Parameter` 加 `GYO_ASSERT`。
+- **10（nit）**：reads-made 測試改用 `AddSpare` 再改 id 與路徑，不再內嵌整段清單。
+
+不改的：
+- **6（nit）**：`--source` 時，範圍外、從沒建過的 build，它的每筆一份輸出不在持有集合裡，N11 抓不到，要到全量 `build` 才抓到。要在 `--source` 也抓到，就得轉換範圍外的 build，`--source` 就失去意義。這裡接受「`--source` 只看紀錄」。
+- **8 的後半**：讓 `ParameterFile` 帶已驗證的 object view。view 指向同一個結構裡的 document，搬移後會懸空；加 assert 就夠了。
+- **9（nit）**：`PathFromFolderOf` 放進 Engine，和第一輪一樣列入後續小事。
+- **10 的後半**：對齊測試直接讀物品編輯器的 fixture，是設計審查 S4 要的（同一份資料對齊兩邊）。
+
+突變：
+- 目錄 88→90 條。
+- `record-not-written`、`stale-entry-in-the-way` 改指新的位置。
+- `moved-id-catalog-lost` 隨 `CatalogOf` 拿掉。
+- 新增 `moved-entry-rewritten`（搬移變成拿掉再登記）、`moved-entry-taken-out`（搬移變成拿掉）、`moved-entry-type-unchecked`（搬移時不查型別）。
+
+### 檢證者的處理（`6cfeb5ce3` 之後）
+
+檢證者：Opus／high，唯讀。報告在主 checkout 的 `build/evidence/v8-arch-gyo2-asset-builder/items/verifier-6cfeb5ce3.md`。
+- 必改（`--source` 搬到範圍外的 build）：已改，見上面第三項的「收緊的面」。
+- 建議：
+  - 第一項的前提、`--source` 的例外、漏列的第四項，都已改寫或補上。
+  - `moved-entry-rewritten` 的 expect 已改。
+- 小事：
+  - 第三項 4 的引用改成分支正確的說法。
+  - 「搬移＋作者改過路徑」仍沒有專門測試：由 AB-5 的同一段程式守，突變 `manifest-catalog-mismatch-updated` 覆蓋。
+  - 拼法分兩次查不改：每筆一份的路徑要轉換後才知道。
+
+### 突變（第二輪，darwin，`6cfeb5ce3`）
+
+90 條：87 killed、wrong_failure 3（log：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/items/mutations-darwin-6cfeb5ce3.log`）。三條都是 expect 指錯行，逐條手動套用確認其實都殺到了：
+- `stale-kept-file-removed` 先在快照比對失敗；
+- `stale-entry-in-the-way` 先在 rename-id 測試新加的 `Check` 失敗；
+- `moved-entry-rewritten` 先在 529 行的 REQUIRE 失敗（檢證者推理的那一行）。
+
+三條的 expect 都改指實際失敗的那一行。之後的改動加了 5 條（`moved-out-of-scope`、`moved-path-still-taken`、`moves-not-first`、`moved-file-kept`、`catalog-requests-apart`），目錄共 95 條。
+
+### 突變（第三輪，darwin，`a5b09a482` 起）
+
+只跑 `Build.cpp`、`ContentWrite.cpp` 的 31 條，其他檔在 `6cfeb5ce3` 之後沒改。結果 29 killed、wrong_failure 2，逐條手動套用確認都殺到：
+- `stale-out-of-scope`：先在 `REQUIRE( one.has_value() )` 失敗。範圍外的紀錄被當成這次要拿掉，碰上新的「搬到範圍外」拒絕。expect 改指這一行。
+- `moved-out-of-scope`：測試情境裡，舊路徑剛好由新 id 接手，所以舊檔本來就不會被刪。突變是被另一個拒絕（`ReplacesKeptFile`）湊巧擋下，測不到要守的情況。
+  - 測試分成兩個 SUBCASE：「舊路徑給新 id」「舊路徑空出（路徑樣板也改）」。後者重現檢證者說的「刪檔後 catalog 仍指著它」。
+
+相關 6 條重跑：6/6 killed（log：主 checkout `build/evidence/v8-arch-gyo2-asset-builder/items/mutations-darwin-a5b09a482.log`、`mutations-darwin-a5b09a482-rerun.log`）。目錄 95 條，darwin 上全部 killed（各條在最後一次改動它所在的檔之後跑過）。
+
+### 本機全量與 L1（`a0ea71fc8`）
+
+- 本機：全量建置（`-j4`）0 個警告；`ctest -L "cpu|shader" -j4` 334/334 通過（主 checkout `build/evidence/v8-arch-gyo2-asset-builder/items/ctest-full-a0ea71fc8.log`）。
+- L1：[run 49792305159](https://github.com/yojinn-io/GYO-Engine/actions/runs/49792305159)，三平台第一次就全過，CI gate 綠。
+- Linux 突變（`container_run.py`，catalogs，`8fa37a653..049e8fddc`，95 條）：seed 4 CPU／8 GiB、`--seed-jobs 4`，2 段各 2 CPU／4 GiB（主會話排的時段；當時主機另有別卡 4 段共 8 CPU，合計 12）。VALID：87 條跑、86 killed、存活 1，8 條只在 macOS（照規則跳過）。結束後 `clean`。證據：主 checkout `build/evidence/ab-items/summary.txt`。
+  - 存活的 `tools-ab-record-spelling-first`：只在不分大小寫的卷上有作用。Linux 上測試走「拼法一致、重寫」那一支，`CheckSpelling` 拼法一致時都通過，突變前後行為一樣（Linux 上的等價突變）。darwin 兩輪都 killed。同組的 `tools-ab-case-*` 都標 `"platforms": ["darwin"]`，這條漏標，補上。不改測試、不改判定。
+
+### 合併前核准與 gyo2 合入（2026-12-17）
+
+- 使用者「#522 照建議，四項都選 A」（主會話轉，HANDOFF `v8-arch-gyo2-1217-522-mit-a`）：子宣告第 10 節 M-IT-1～4 標已定；架構頁 AB-DI6 的補充、AB-DI7 去掉「草案」。
+- 合入 origin/gyo2（`e35f773c6`，fetch＋merge，`9e148d160`），無衝突。合進來的程式碼在 Kernel、sdl_gpu、object_fps_pvp、world_inspection，沒碰 `tools/asset_builder`、`tests/asset_builder`。照 `-1217-mutation-principle` 的三類（改動行、本批新加或改過的突變、殺它的測試本批改過的），這張卡的都不受影響，不補跑。
+- L1：[run 49944584730](https://github.com/yojinn-io/GYO-Engine/actions/runs/49944584730)（`9e148d160`）三平台全過，CI gate 綠。

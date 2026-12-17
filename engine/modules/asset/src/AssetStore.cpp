@@ -1017,8 +1017,9 @@ private:
         }
     }
 
-    // 5.17 "一條引用怎麼判": path, catalog, type name, loader or
-    // preregistration (else skipped); then a request's three branches.
+    // 5.17 "一條引用怎麼判": path, catalog, type name (an untyped reference
+    // takes its entry's), loader or preregistration (else skipped); then a
+    // request's three branches.
     void AddEdges(const std::size_t parentIndex, std::vector<DeclaredReference> references) {
         Info& parent = *entries_[parentIndex].info;
         for (DeclaredReference& reference : references) {
@@ -1038,7 +1039,7 @@ private:
                 failEdge(FromReference(*declared.failure));
             } else if (found == byId_.end()) {
                 failEdge(AssetLoadFailureCode::UnknownId);
-            } else if (entries_[found->second].catalog.type != declared.typeName) {
+            } else if (!declared.typeName.empty() && entries_[found->second].catalog.type != declared.typeName) {
                 failEdge(AssetLoadFailureCode::TypeMismatch);
             } else if (const Slot& slot = entries_[found->second].slot;
                        !loaders_.contains(slot) && !preregistered_.contains(slot)) {
