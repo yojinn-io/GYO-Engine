@@ -92,7 +92,7 @@ TEST_CASE("pipeline3d: a camera's prepass need: SSAO brings the normals; not on 
     CHECK_MESSAGE((ssao && ssao->normals && ssao->ssaoViewport == viewport && ssao->output == R::TextureId{5}),
                   "[pp-need-ssao] SSAO: both prepasses and its targets of the viewport's size");
     const std::optional<R::PrepassNeed> msaa = R::PrepassNeedOf(1, std::nullopt, 4, false, false, true, viewport);
-    CHECK_MESSAGE((msaa && msaa->normals && !msaa->ssaoViewport && R::SsaoSkipped(true, 4) && !R::SsaoSkipped(true, 1) && !R::SsaoSkipped(false, 4)),
+    CHECK_MESSAGE((msaa && msaa->normals && !msaa->ssaoViewport && R::IsMultisampled(4) && !R::IsMultisampled(1)),
                   "[pp-need-msaa] multisampled: the prepass, no SSAO (skipped)");
     CHECK_MESSAGE(!R::PrepassNeedOf(1, std::nullopt, 1, false, false, true, R::TargetSize{0, 24})->ssaoViewport, "[pp-need-empty] no viewport, no SSAO");
     CHECK_MESSAGE((depth->depthCopy && ssao->depthCopy && !normals->depthCopy && !msaa->depthCopy),
