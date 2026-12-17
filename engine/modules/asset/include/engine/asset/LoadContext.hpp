@@ -53,7 +53,8 @@ enum class ReferenceFailureCode : std::uint8_t {
 
 struct DeclaredReference final {
     ReferenceKind kind;
-    // AssetTypeName of the type the reference loads as.
+    // AssetTypeName of the type the reference loads as; empty for an untyped
+    // reference, which loads as the type its catalog entry names.
     std::string typeName;
     // Kind Id: the id named. Kind Path: the id the path maps to through a
     // ContentPathIndex, empty without one or when the mapping failed.
@@ -92,6 +93,13 @@ public:
         RecordId(AssetTypeName<U>::value, id);
         return AssetRef<U>(std::move(id));
     }
+
+    // A reference to the asset with this id, loading as the type its catalog
+    // entry names: for a loader that cannot know the referenced asset's type
+    // (a timeline's segment names a sound or a model). It is recorded with an
+    // empty type name and is never a TypeMismatch. Nothing is returned: there
+    // is no U to make an AssetRef of; whoever reads the asset names its type.
+    void ReferenceUntyped(AssetId id) { RecordId({}, id); }
 
     // A reference to the file at this path, relative to the directory of this
     // entry's file (for example a texture file name inside a model file).

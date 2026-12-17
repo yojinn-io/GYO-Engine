@@ -378,7 +378,7 @@
    "find": "if (body == nullptr) return {};\n    // The poses are the rig's",
    "replace": "return {};\n    // The poses are the rig's",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client:*",
+   "cases": "client: it connects*",
    "expect": "every mesh of the model"
   },
   {
@@ -695,8 +695,8 @@
     "gateway-declaration 5"
    ],
    "file": "games/object_fps_pvp/services/rooms/rooms.go",
-   "find": "\t\tfound.state = Open\n\t\tcode := \"allocation_failed\"",
-   "replace": "\t\tcode := \"allocation_failed\"",
+   "find": "\t\tfound.state = Open\n\t\tfound.startError = \"allocation_failed\"",
+   "replace": "\t\tfound.startError = \"allocation_failed\"",
    "command": [
     "go",
     "-C",
@@ -706,6 +706,231 @@
     "./services/stack/"
    ],
    "expect": "want open"
+  },
+  {
+   "id": "pvp-stl-start-error-not-shown",
+   "what": "the room does not carry why its last start found no Match",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "StartError: r.startError}",
+   "replace": "}",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/stack/"
+   ],
+   "expect": "want open with start_error no_match_available"
+  },
+  {
+   "id": "pvp-stl-start-error-code-lost",
+   "what": "a start the matches service refused says allocation_failed, not the service's code",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "\t\t\tfound.startError = refused.Code\n",
+   "replace": "",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/stack/"
+   ],
+   "expect": "want open with start_error no_match_available"
+  },
+  {
+   "id": "pvp-stl-start-error-kept",
+   "what": "a new start does not clear the last start's failure",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "\tfound.state = Starting\n\tfound.startError = \"\"\n",
+   "replace": "\tfound.state = Starting\n",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/stack/"
+   ],
+   "expect": "the next start still says the last one failed"
+  },
+  {
+   "id": "pvp-stl-start-waits-for-match",
+   "what": "the start answers only once the Match is allocated",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "\tgo s.allocateFor(found, key, request)\n",
+   "replace": "\ts.mu.Unlock()\n\ts.allocateFor(found, key, request)\n\ts.mu.Lock()\n",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/stack/"
+   ],
+   "expect": "want the room starting"
+  },
+  {
+   "id": "pvp-stl-starting-start-refused",
+   "what": "a start of a starting room is refused",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "\tif found.state != Open {\n\t\tapi.WriteJSON(w, http.StatusOK, s.view(found, caller))\n",
+   "replace": "\tif found.state != Open {\n\t\tapi.WriteError(w, http.StatusConflict, \"room_starting\")\n",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/stack/"
+   ],
+   "expect": "FAIL: TestTheStartAnswersBeforeTheMatchAndEveryMemberReadsIt"
+  },
+  {
+   "id": "pvp-stl-press-no-page",
+   "what": "the owner's start with everyone ready keeps the room's page until an answer",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "                    PutLoadingPage(room, roots, time->elapsed, \"pressed start\");\n                    continue;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the owner's start puts the loading page up*",
+   "expect": "pvp-room-start-loading-now"
+  },
+  {
+   "id": "pvp-stl-starting-read-no-page",
+   "what": "a read of the room starting does not put the loading page up",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    if (phase == \"starting\" && !room.starting) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a member's loading page*",
+   "expect": "pvp-room-start-member-loading"
+  },
+  {
+   "id": "pvp-stl-open-read-stays",
+   "what": "a read of the room open again keeps the loading page",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    } else if (phase == \"open\" && room.starting && !room.startAsked) {",
+   "replace": "    } else if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a member's loading page*",
+   "expect": "pvp-room-start-failed-back"
+  },
+  {
+   "id": "pvp-stl-room-page-stays",
+   "what": "the room's page is not taken when the loading page goes up (its start can be pressed again)",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    TakePageRoot(roots, kScreenRoot);\n    PutPageRoot(roots, kLoadingRoot",
+   "replace": "    PutPageRoot(roots, kLoadingRoot",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the owner's start puts the loading page up*",
+   "expect": "pvp-room-start-loading-now"
+  },
+  {
+   "id": "pvp-stl-start-error-not-told",
+   "what": "the room's page does not say why the room's last start found no Match (a member who never saw it starting is not told)",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    } else if (state.room && !state.room->startError.empty()) {",
+   "replace": "    } else if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a member who never saw*",
+   "expect": "pvp-room-start-failed-unseen"
+  },
+  {
+   "id": "pvp-stl-read-failures-not-counted",
+   "what": "reads gone wrong on the loading page never give the room's page back",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    if (now - *state.failingSince >= kReadsGiveUp) StartFailed(state, roots, self, now, \"the room could not be read\");",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: reads of the room going wrong on the loading page*",
+   "expect": "pvp-room-starting-read-problem"
+  },
+  {
+   "id": "pvp-stl-refused-stays-loading",
+   "what": "a start refused on the loading page leaves it up (until a read says the room is open)",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "                StartFailed(room, roots, self, now, result.errorCode);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the owner's start refused on the loading page*",
+   "expect": "pvp-room-start-refused-back"
+  },
+  {
+   "id": "pvp-stl-word-kept-on-loading",
+   "what": "the word on the owner's press stays through the loading page, over the start's failure",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    state.said.reset();\n    Note(\"loading page up",
+   "replace": "    Note(\"loading page up",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a start pressed before the room read everyone ready*",
+   "expect": "pvp-room-start-stale-word"
+  },
+  {
+   "id": "pvp-stl-unreadable-not-counted",
+   "what": "an unreadable answer to a read on the loading page is not told there",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "        if (room.starting && !action) ReadWentWrong(room, roots, self, now, why);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a read of the room that cannot be read on the loading page*",
+   "expect": "pvp-room-starting-unreadable"
+  },
+  {
+   "id": "pvp-stl-handshake-words-same",
+   "what": "a game from a room says --connect's words when its Match never answers",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "reason = from.room != 0 && sim->endCause == N::DisconnectReason::HandshakeTimeout",
+   "replace": "reason = false && sim->endCause == N::DisconnectReason::HandshakeTimeout",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a game from a room whose Match never answers*",
+   "expect": "pvp-game-handshake-from-room"
   },
   {
    "id": "pvp-gw-rooms-ticket-for-all",
@@ -942,8 +1167,8 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "const bool out = result->status == 404 || result->status == 410 || result->errorCode == \"not_member\";",
-   "replace": "const bool out = result->status == 404 || result->errorCode == \"not_member\";",
+   "find": "const bool out = result.status == 404 || result.status == 410 || result.errorCode == \"not_member\";",
+   "replace": "const bool out = result.status == 404 || result.errorCode == \"not_member\";",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a room whose match*",
    "expect": "pvp-gw-room-gone"
@@ -1697,7 +1922,7 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "    if (room.room && room.room->state == \"started\" && room.room->connect) {",
+   "find": "    if (phase == \"started\" && room.room->connect) {",
    "replace": "    if (false && room.room) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
@@ -2309,8 +2534,8 @@
     "v8-product-pvp-room-ready-lag (the readiness asked)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "            room.room = std::move(*read);\n",
-   "replace": "            room.room = std::move(*read);\n            if (result->tag == \"room\") room.asked.reset();\n",
+   "find": "    room.room = std::move(*read);\n",
+   "replace": "    room.room = std::move(*read);\n    if (result.tag == \"room\") room.asked.reset();\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a read of the room*",
    "expect": "pvp-room-ready-not-undone"
@@ -2335,8 +2560,8 @@
     "v8-product-pvp-room-ready-lag (the start is the owner's; the word on an action stays)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "            if (!action) room.problem.clear();\n",
-   "replace": "            if (!action) {\n                room.problem.clear();\n                room.said.reset();\n            }\n",
+   "find": "    if (!action) room.problem.clear();\n",
+   "replace": "    if (!action) {\n        room.problem.clear();\n        room.said.reset();\n    }\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a listed room is joined*",
    "expect": "pvp-room-said-stays"
@@ -2361,8 +2586,8 @@
     "v8-product-pvp-room-ready-lag (the readiness asked; the status line)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "if (result->tag == \"ready\" && --room.readyCalls == 0) room.asked.reset();",
-   "replace": "if (result->tag == \"ready\") room.asked.reset();",
+   "find": "if (result.tag == \"ready\" && --room.readyCalls == 0) room.asked.reset();",
+   "replace": "if (result.tag == \"ready\") room.asked.reset();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: two presses of ready*",
    "expect": "pvp-room-ready-last-asked"
@@ -2395,7 +2620,7 @@
   },
   {
    "id": "pvp-room-connect-problem-hidden",
-   "what": "a connect that cannot be read does not show while the word on the start is there",
+   "what": "a connect that cannot be read does not show while the player's word on its start is there",
    "guards": [
     "v8-product-pvp-room-ready-lag (the readiness asked; the status line)"
    ],
@@ -2403,8 +2628,8 @@
    "find": "connect.server;\n        room.said.reset();\n",
    "replace": "connect.server;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: gateway: a started room whose connect*",
-   "expect": "pvp-room-connect-unreadable"
+   "cases": "client: gateway: a member who pressed start*",
+   "expect": "pvp-room-member-connect-unreadable"
   },
   {
    "id": "pvp-arena-not-again",
@@ -5914,7 +6139,7 @@
    "guards": [
     "inventory-i1-declaration 7.2"
    ],
-   "file": "games/object_fps_pvp/src/world/Wielding.hpp",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemTree.hpp",
    "find": "        if (in != nullptr && in->slot == slot) return id;",
    "replace": "        if (in != nullptr) return id;",
    "target": "gyo_object_fps_pvp_world_tests",
@@ -6058,8 +6283,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/Wielding.hpp",
-   "find": "        if (ammo && *ammo == caliber) found.push_back(entry->id);",
-   "replace": "        if (ammo) found.push_back(entry->id);",
+   "find": "        if (definition->ammoCaliber && *definition->ammoCaliber == caliber) found.push_back(entry->id);",
+   "replace": "        if (definition->ammoCaliber) found.push_back(entry->id);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a reload does not start*",
    "expect": "pvp\\-reload\\-caliber"
@@ -6604,12 +6829,12 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    if (!ground.Contains(target) || step.changes.taken.contains(target)) return;",
-   "replace": "    if (!ground.Contains(target)) return;",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "        if (before_.contains(id)) return nullptr;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: pickups: two players at one gun*",
-   "expect": "pu-same-step-two-players"
+   "cases": "world: item step: Apply carries an effect out*",
+   "expect": "step\\-ground"
   },
   {
    "id": "pu-pickup-ground-kept",
@@ -6618,7 +6843,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "        step.commands.Remove<OnGround>(target);\n",
+   "find": "                commit.commands.Remove<OnGround>(change.item);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: conservation*",
@@ -6630,8 +6855,8 @@
    "guards": [
     "inventory-i2-declaration 7.3"
    ],
-   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    if (merged != 0) step.changes.Count(target, *count - merged);\n",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "                                      *lying->second.count -= count.count;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: two players at one gun*",
@@ -6671,7 +6896,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
    "find": "            if (entry == nullptr || entry->item.definition != item.definition || !entry->count || *entry->count >= *definition.stack) continue;",
-   "replace": "            if (entry == nullptr || rules.items[entry->item.definition].ammoCaliber != definition.ammoCaliber || !entry->count || *entry->count >= *definition.stack) continue;",
+   "replace": "            if (entry == nullptr || tree.DefinitionOf(entry->item)->ammoCaliber != definition.ammoCaliber || !entry->count || *entry->count >= *definition.stack) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup*",
    "expect": "pu-plan-stack"
@@ -6735,7 +6960,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            step.weapons.Send(WeaponTaken{used.actor, target, used.tick});\n",
+   "find": "        if (BaseWeaponRules(step.rules, item) != nullptr) step.effects.weapons.Send(WeaponTaken{used.actor, target, used.tick});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: E at a gun*",
@@ -6839,7 +7064,7 @@
     "inventory-i2-declaration 7.3"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": "            shown.fits = !PW::PlanPickup(*rules, tree, *item, shown.count, lying.HeightOf(id)).refused;",
+   "find": "            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;",
    "replace": "            shown.fits = true;\n            (void)tree;\n            (void)lying;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an item on the ground*",
@@ -8242,13 +8467,13 @@
   },
   {
    "id": "pvp-ws-no-draw-time",
-   "what": "the new weapon is ready as soon as the old one is put away",
+   "what": "a weapon taken out is ready at once (TakeOut: the end of every change, to a slot or to the default weapon)",
    "guards": [
     "weapon-switch-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                    active.readyTick = now + sim::TicksFor(next->rules.drawSeconds, step);",
-   "replace": "                    active.readyTick = now;",
+   "find": "    active.readyTick = now + sim::TicksFor(weapon.rules.drawSeconds, step);",
+   "replace": "    active.readyTick = now;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a change of weapons puts*",
    "expect": "ws-put-away"
@@ -9161,8 +9386,8 @@
     "sound-fill-declaration 5.2"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    if (merged != 0 || plan.slot != 0) {",
-   "replace": "    if (plan.slot != 0) {",
+   "find": "    if (!plan.effects.empty()) {",
+   "replace": "    if (!plan.effects.empty() && std::holds_alternative<PlaceItem>(plan.effects.back())) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: a pickup that moves*",
    "expect": "pickup-record-merge"
@@ -10175,7 +10400,7 @@
     "unarmed-punch-declaration 13.4 (K3′)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                    active.slot = active.target;\n",
+   "find": "                    TakeOut(active, active.target, *next, now, step);\n",
    "replace": "                    active.target = active.slot;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a change of weapons puts*",
@@ -11536,8 +11761,8 @@
     "merchant declaration 4.3 (B3), 10.2"
    ],
    "file": "games/object_fps_pvp/src/client/CarriedPlacer.cpp",
-   "find": "PW::PlanPickup(rules_, tree_, PW::Item{item.definition}",
-   "replace": "PW::PlanPickup(rules_, PW::ItemTree(rules_, kRoot, rules_.slots, 0, {}), PW::Item{item.definition}",
+   "find": "PW::PlanPickup(tree_, given, PW::Item{item.definition}",
+   "replace": "PW::PlanPickup(PW::ItemTree(rules_, kRoot, rules_.slots, 0, {}), given, PW::Item{item.definition}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: merchants: a box fills the stacks*",
    "expect": "mc-give-merge"
@@ -13177,7 +13402,7 @@
     "inventory-i4-move-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            if (const ItemRequestRecord::Kept* kept = ledger.Read().record.Find(request.user, request.request)) {",
+   "find": "            if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {",
    "replace": "            if (const ItemRequestRecord::Kept* kept = nullptr) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a request is carried out once*",
@@ -13190,8 +13415,8 @@
     "inventory-i4-move-declaration 4.3.4, 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "                       step.commands.Insert(detach.item, *place);\n",
-   "replace": "",
+   "find": "            std::visit([&](const auto& at) { commit.commands.Insert(change.item, at); }, now.at);",
+   "replace": "            if (std::holds_alternative<ItemIn>(now.at)) commit.commands.Insert(change.item, std::get<ItemIn>(now.at));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: conservation*",
    "expect": "pu-conservation"
@@ -13215,9 +13440,9 @@
    "guards": [
     "inventory-i4-move-declaration 4.1"
    ],
-   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "                                  moved->in = place.holder;\n                                  moved->slot = place.slot;\n",
-   "replace": "                                  (void)moved;\n",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "                                      into.Move(place.item, place.holder, place.slot);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: in one step each request sees*",
    "expect": "pvp-i4m-ledger"
@@ -13255,8 +13480,8 @@
     "inventory-i4-move-declaration 4.3, 9.2 (5)"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "        return MoveOutcome{there ? ItemRefusal::OutOfReach : ItemRefusal::Gone, 0};",
-   "replace": "        return MoveOutcome{ItemRefusal::Gone, 0};",
+   "find": "step.itemStep.Exists(op.item) ? ItemRefusal::OutOfReach : ItemRefusal::Gone",
+   "replace": "ItemRefusal::Gone",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: each refusal says*",
    "expect": "pvp-i4m-reach"
@@ -13281,11 +13506,245 @@
     "inventory-i4-move-declaration 4.4, 9.2 (7)"
    ],
    "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
-   "find": "    for (const HeldEntry* container : containersIn(root_)) visit(visit, *container, depth_ + 1);\n    return places;",
-   "replace": "    for (const HeldEntry* container : containersIn(root_)) visit(visit, *container, depth_ + 1);\n    std::rotate(places.begin(), places.begin() + static_cast<std::ptrdiff_t>(own_.size()), places.end());\n    return places;",
+   "find": "    visit(visit, root_, depth_ + 1);\n    return places;",
+   "replace": "    visit(visit, root_, depth_ + 1);\n    std::rotate(places.begin(), places.begin() + static_cast<std::ptrdiff_t>(own_.size()), places.end());\n    return places;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: pickups: PlanPickup through a tree*",
    "expect": "i4m-places"
+  },
+  {
+   "id": "pvp-tree-move-no-unlink",
+   "what": "a move takes the item out of its old holder's list before putting it in the new one",
+   "guards": [
+    "item-executor-refactor-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
+   "find": "    Unlink(entry);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item tree: after its changes*",
+   "expect": "tree\\-index"
+  },
+  {
+   "id": "pvp-tree-link-as-read",
+   "what": "a holder's items are listed by slot, not in the order they are read or added",
+   "guards": [
+    "item-executor-refactor-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
+   "find": "std::upper_bound(list.begin(), list.end(), entry.slot,",
+   "replace": "std::upper_bound(list.end(), list.end(), entry.slot,",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item tree: after its changes*",
+   "expect": "tree\\-index"
+  },
+  {
+   "id": "pvp-tree-take-no-reindex",
+   "what": "taking a subtree indexes what is left anew",
+   "guards": [
+    "item-executor-refactor-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
+   "find": "    Index();\n    return taken;",
+   "replace": "    return taken;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item tree: after its changes*",
+   "expect": "tree\\-index"
+  },
+  {
+   "id": "pvp-tree-add-no-link",
+   "what": "an added item is listed in its holder",
+   "guards": [
+    "item-executor-refactor-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemTree.cpp",
+   "find": "    Link(entries_.back());\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item tree: after its changes*",
+   "expect": "tree\\-index"
+  },
+  {
+   "id": "pu-plan-merge-unnamed",
+   "what": "a pickup's merges do not name the item picked up",
+   "guards": [
+    "item-executor-refactor-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "MoveCount{id, entry->id, added}",
+   "replace": "MoveCount{0, entry->id, added}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: PlanPickup puts a weapon*",
+   "expect": "pu\\-plan\\-effects"
+  },
+  {
+   "id": "pu-plan-place-unnamed",
+   "what": "a pickup's place does not name the item picked up",
+   "guards": [
+    "item-executor-refactor-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "PlaceItem{id, place.holder, place.slot}",
+   "replace": "PlaceItem{0, place.holder, place.slot}",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: pickups: PlanPickup puts a weapon*",
+   "expect": "pu\\-plan\\-effects"
+  },
+  {
+   "id": "pvp-step-made-no-stack",
+   "what": "a new stack the step made is given no Stack",
+   "guards": [
+    "item-executor-refactor-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            commit.commands.Insert(change.item, Stack{*now.count});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: moves in one step*",
+   "expect": "pvp\\-step\\-commit"
+  },
+  {
+   "id": "pvp-step-count-unwritten",
+   "what": "a count the step changed is not written",
+   "guards": [
+    "item-executor-refactor-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            stacks.GetMut<Stack>(change.item)->count = *now.count;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: moves in one step*",
+   "expect": "pvp\\-step\\-commit"
+  },
+  {
+   "id": "pvp-step-gone-kept",
+   "what": "a stack the step merged away is not despawned",
+   "guards": [
+    "item-executor-refactor-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "            commit.despawn.Entity(change.item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: moves in one step*",
+   "expect": "pvp\\-step\\-commit"
+  },
+  {
+   "id": "pvp-step-drop-held-kept",
+   "what": "an item the step dropped keeps its ItemIn (held and on the ground)",
+   "guards": [
+    "item-executor-refactor-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "                commit.commands.Remove<ItemIn>(change.item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a drop puts*",
+   "expect": "pvp\\-i4m\\-drop"
+  },
+  {
+   "id": "pvp-step-made-unchanged-skipped",
+   "what": "a new stack the step did not change again is not told as changed (no Stack)",
+   "guards": [
+    "item-executor-refactor-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "            if (!made && after == was) continue;",
+   "replace": "            if (after == was) continue;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: moves in one step*",
+   "expect": "pvp\\-step\\-commit"
+  },
+  {
+   "id": "pvp-step-ground-emptied-kept",
+   "what": "a box merged away stays on the ground at 0",
+   "guards": [
+    "item-executor-refactor-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "                                      if (*lying->second.count == 0) lying_.erase(lying);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item step: Apply carries an effect out*",
+   "expect": "step\\-ground"
+  },
+  {
+   "id": "pvp-step-lying-kept-on-place",
+   "what": "an item picked up whole is still on the ground for a later actor of the step",
+   "guards": [
+    "item-executor-refactor-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "\n                                      lying_.erase(lying);\n",
+   "replace": "\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item step: Apply carries an effect out*",
+   "expect": "step\\-ground"
+  },
+  {
+   "id": "pvp-step-made-unrecorded",
+   "what": "a new stack is not among what the step found (its making is not told)",
+   "guards": [
+    "item-executor-refactor-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "                                  before_.emplace(says.made, ItemState{ItemIn{split.holder, split.slot}, split.count});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item step: Changes*",
+   "expect": "step\\-changes"
+  },
+  {
+   "id": "pvp-step-seen-always-there",
+   "what": "an item the step read is there even when the step merged it away",
+   "guards": [
+    "item-executor-refactor-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "        if (before_.contains(id)) return lying_.contains(id) || TreeHolding(*this, id) != nullptr;",
+   "replace": "        if (before_.contains(id)) return true;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item step: Changes*",
+   "expect": "step\\-changes"
+  },
+  {
+   "id": "pvp-step-noplayer-kept-unread",
+   "what": "a user with no player is answered NoPlayer even for a number its record kept",
+   "guards": [
+    "item-executor-refactor-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "requests.outbox->Put(kept != nullptr ? ",
+   "replace": "requests.outbox->Put(kept != nullptr && false ? ",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: each refusal*",
+   "expect": "pvp\\-i4m\\-noplayer\\-kept\\-result"
+  },
+  {
+   "id": "pvp-step-taken-unrecorded",
+   "what": "the step does not record what it took off the ground: a holder picked up and dropped again in the same step keeps the searches of it",
+   "guards": [
+    "item-executor-refactor-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "                                      if (std::holds_alternative<OnGround>(before_.at(place.item).at)) taken_.insert(place.item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a pack picked up and dropped*",
+   "expect": "pvp-i4s-keep-root"
+  },
+  {
+   "id": "pvp-step-corpse-not-searched",
+   "what": "the step does not read a corpse as a holder searched: E at a corpse does not start its search",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "        if (const Corpse* corpse = corpses_->template Get<Corpse>(holder)) {\n",
+   "replace": "        if (const Corpse* corpse = corpses_->template Get<Corpse>(0)) {\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a corpse*",
+   "expect": "pvp-i4cs-corpse-not-searchable"
   },
   {
    "id": "pvp-i4m-plan-flat",
@@ -13407,7 +13866,7 @@
   },
   {
    "id": "pvp-i4m-ledger-unbounded",
-   "what": "the ledger keeps every number (the oldest never dropped)",
+   "what": "the record keeps every number (the oldest never dropped)",
    "guards": [
     "inventory-i4-move-declaration 4.2"
    ],
@@ -13415,7 +13874,7 @@
    "find": "    if (list.size() > kItemRequestsKept) list.pop_front();\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item requests: the ledger keeps*",
+   "cases": "world: item requests: the record keeps*",
    "expect": "pvp-i4m-ledger-keep"
   },
   {
@@ -13424,9 +13883,9 @@
    "guards": [
     "inventory-i4-move-declaration 4.3.1"
    ],
-   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "(step.items.Contains(op.item) || step.ground.Contains(op.item) || step.changes.made.contains(op.item))",
-   "replace": "(step.items.Contains(op.item))",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "        return items_->template Get<ItemIn>(id) != nullptr || ground_->template Get<OnGround>(id) != nullptr;",
+   "replace": "        return items_->template Get<ItemIn>(id) != nullptr;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: each refusal*",
    "expect": "pvp-i4m-ground-out-of-reach"
@@ -13452,8 +13911,8 @@
     "inventory-i4-move-declaration 4.6"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "if (outcome.refused != ItemRefusal::NoPlayer) ledger->record.Keep(",
-   "replace": "ledger->record.Keep(",
+   "find": "            const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request);\n            requests.outbox->Put(kept",
+   "replace": "            if (requests.record.Read().Find(request.user, request.request) == nullptr) requests.record->Keep(request.user, ItemRequestRecord::Kept{request.request, ItemRefusal::NoPlayer, 0});\n            const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request);\n            requests.outbox->Put(kept",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: each refusal*",
    "expect": "pvp-i4m-noplayer-unkept"
@@ -13504,8 +13963,8 @@
     "inventory-i4-move-declaration 4.2"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "            const auto found = owned.find(request.user);",
-   "replace": "            const auto found = owned.begin();",
+   "find": "            if (const auto found = owned.find(request.user); found != owned.end()) {",
+   "replace": "            if (const auto found = owned.begin(); found != owned.end()) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a Match asks a connection*",
    "expect": "pvp-i4m-ask-noplayer"
@@ -13543,7 +14002,7 @@
     "inventory-i4-move-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/world/ItemRequests.cpp",
-   "find": "    for (const ItemRequest* request : requests.Read()) ledger->inbox.Put(ItemAsked{user->userId, 0, request->request, request->op});\n",
+   "find": "    for (const ItemRequest* request : requests.Read()) inbox->Put(ItemAsked{user->userId, 0, request->request, request->op});\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room*",
@@ -14427,8 +14886,8 @@
     "inventory-i4-search-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/world/Search.cpp",
-   "find": "searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && Searchable(*rules, ground, holder);",
-   "replace": "Searchable(*rules, ground, holder);",
+   "find": "searchers.Get<PlayerCombat>(player)->life == sim::LifeState::Alive && !takenOff.contains(holder) &&",
+   "replace": "!takenOff.contains(holder) &&",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a search stops*",
    "expect": "pvp-i4s-no-death-stop"
@@ -14492,8 +14951,8 @@
     "inventory-i4-search-declaration 4.5"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    const K::EntityId holder = step.players.Get<Searching>(actor)->holder;\n",
-   "replace": "    const Revealed& known = *step.players.Get<Revealed>(actor);\n    const K::EntityId holder = step.players.Get<Searching>(actor)->holder != 0 ? step.players.Get<Searching>(actor)->holder : known.items.empty() ? 0 : known.items.front().holder;\n",
+   "find": "    ItemTree* searched = step.itemStep.SearchedTree(step.players.Get<Searching>(actor)->holder);\n",
+   "replace": "    const Revealed& known = *step.players.Get<Revealed>(actor);\n    ItemTree* searched = step.itemStep.SearchedTree(step.players.Get<Searching>(actor)->holder != 0 ? step.players.Get<Searching>(actor)->holder : known.items.empty() ? 0 : known.items.front().holder);\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: a search stops*",
    "expect": "pvp-i4s-reach-any-search"
@@ -14557,8 +15016,8 @@
     "inventory-i4-search-declaration 4.5"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "        if (plan.into == Reached::Searched) step.players.GetMut<Revealed>(actor)->Add(into.Root(), id);\n",
-   "replace": "        (void)id;\n",
+   "find": "        for (const K::EntityId id : joined) step.players.GetMut<Revealed>(actor)->Add(searched->Root(), id);\n",
+   "replace": "        (void)joined;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: what a player puts*",
    "expect": "pvp-i4s-put-unrevealed"
@@ -14570,8 +15029,8 @@
     "inventory-i4-search-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "    if (EStartsSearch(step.rules.items[item.definition], step.players.Get<Searching>(used.actor), target)) {\n        // Its search begins (another it was searching stops); SearchItems times the first item.\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n    }\n",
-   "replace": "",
+   "find": "    case InteractKind::Search:\n        // Its search begins (another it was searching stops); SearchItems times the first item.\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n",
+   "replace": "    case InteractKind::Search:\n        if (lying != nullptr) break;\n        if (auto searching = step.players.GetMut<Searching>(used.actor)) searching.Get() = Searching{target, 0};\n        return;\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: search: E at a pack*",
    "expect": "pvp-i4s-e-picks"
@@ -14591,16 +15050,42 @@
   },
   {
    "id": "pvp-i4s-drop-taken",
-   "what": "an item E took off the ground in a step is dropped by a request of the same step (left both held and on the ground)",
+   "what": "MoveItems does not say what the step took off the ground (no TakenOffGround): a holder picked up and dropped again in the same step keeps the searches of it",
    "guards": [
     "inventory-i4-search-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "detach != nullptr && step.changes.taken.contains(detach->item)) {",
-   "replace": "detach != nullptr && false) {",
+   "find": "    for (const K::EntityId item : itemStep.TakenOffGround()) commit.taken.Send(TakenOffGround{item});\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: search: a pack picked up is not dropped*",
-   "expect": "pvp-i4s-drop-taken"
+   "cases": "world: search: a pack picked up and dropped*",
+   "expect": "pvp-i4s-keep-root"
+  },
+  {
+   "id": "pvp-i4s-taken-not-forgotten",
+   "what": "SearchItems does not forget what was revealed under a holder taken off the ground this step (only where the item's outermost holder changed)",
+   "guards": [
+    "item-executor-refactor-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "        return takenOff.contains(entry.holder) || ItemTree::RootOf(items, entry.item) != entry.holder;\n",
+   "replace": "        return ItemTree::RootOf(items, entry.item) != entry.holder;\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a pack picked up and dropped*",
+   "expect": "pvp-i4s-keep-root"
+  },
+  {
+   "id": "pvp-i4s-taken-not-stopped",
+   "what": "SearchItems does not stop the search of a holder taken off the ground this step (dropped again, it lies there searchable)",
+   "guards": [
+    "item-executor-refactor-declaration 4.6"
+   ],
+   "file": "games/object_fps_pvp/src/world/Search.cpp",
+   "find": "sim::LifeState::Alive && !takenOff.contains(holder) &&\n",
+   "replace": "sim::LifeState::Alive &&\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a pack picked up and dropped*",
+   "expect": "pvp-i4s-no-gone-stop"
   },
   {
    "id": "pvp-i4s-put-on-unrevealed",
@@ -14751,11 +15236,11 @@
    "guards": [
     "item-funnel-refactor-declaration 4.1"
    ],
-   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "                              if (*left.count == 0) from.Take(count.from);\n",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "                                  if (left == 0) from.Take(count.from);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item plans: PlanMove's effects*",
+   "cases": "world: item step: Apply carries an effect out*",
    "expect": "apply-merge"
   },
   {
@@ -14764,11 +15249,11 @@
    "guards": [
     "item-funnel-refactor-declaration 4.1"
    ],
-   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "                              *from.Find(split.from)->count -= split.count;\n",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "                                  from.SetCount(split.from, *from.Find(split.from)->count - split.count);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item plans: PlanMove's effects*",
+   "cases": "world: item step: Apply carries an effect out*",
    "expect": "apply-split-new"
   },
   {
@@ -14777,11 +15262,11 @@
    "guards": [
     "item-funnel-refactor-declaration 4.1"
    ],
-   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "        for (const HeldEntry& entry : moved) joined.push_back(entry.id);\n",
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemStep.hpp",
+   "find": "                                  for (const HeldEntry& entry : moved) joined.push_back(entry.id);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item plans: PlanMove's effects*",
+   "cases": "world: item step: Apply carries an effect out*",
    "expect": "apply-place"
   },
   {
@@ -14804,8 +15289,8 @@
     "item-funnel-refactor-declaration 4.4, 4.5"
    ],
    "file": "games/object_fps_pvp/src/world/ItemRequests.cpp",
-   "find": "        ledger->inbox.Put(ItemAsked{request->userId, request->peer, request->message.request, request->message.op});",
-   "replace": "        ledger->inbox.Put(ItemAsked{request->peer, request->peer, request->message.request, request->message.op});",
+   "find": "        inbox->Put(ItemAsked{request->userId, request->peer, request->message.request, request->message.op});",
+   "replace": "        inbox->Put(ItemAsked{request->peer, request->peer, request->message.request, request->message.op});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a Match asks a connection*",
    "expect": "pvp-i4m-ask-user"
@@ -14817,8 +15302,8 @@
     "item-funnel-refactor-declaration 4.4, 4.5"
    ],
    "file": "games/object_fps_pvp/src/world/ItemRequests.cpp",
-   "find": "ledger->inbox.Put(ItemAsked{user->userId, 0, request->request, request->op});",
-   "replace": "ledger->inbox.Put(ItemAsked{0, 0, request->request, request->op});",
+   "find": "inbox->Put(ItemAsked{user->userId, 0, request->request, request->op});",
+   "replace": "inbox->Put(ItemAsked{0, 0, request->request, request->op});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a Local World takes*",
    "expect": "pvp-i4m-local"
@@ -14882,11 +15367,245 @@
     "item-funnel-refactor-declaration 4.3"
    ],
    "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
-   "find": "                              if (plan.from == Reached::Own) StopReload(step.timings, place.item);\n",
+   "find": "        if (const PlaceItem* place = std::get_if<PlaceItem>(&plan.effect)) StopReload(step.effects.timings, place->item);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: the weapon in hand moved away or dropped*",
    "expect": "pvp-i4m-s6"
+  },
+  {
+   "id": "pvp-i4cs-corpse-not-searchable",
+   "what": "a corpse is not a holder a search goes on with",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Search.hpp",
+   "find": "    if (holders.corpses.Contains(id)) return true;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a corpse*",
+   "expect": "pvp-i4cs-corpse-not-searchable"
+  },
+  {
+   "id": "pvp-i4cs-corpse-picked",
+   "what": "E at the corpse the actor searches begins its search again",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/Search.hpp",
+   "find": "    if (searchable && !searched) return InteractKind::Search;",
+   "replace": "    if (searchable && (!searched || !lying)) return InteractKind::Search;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: E at a corpse*",
+   "expect": "pvp-i4cs-corpse-picked"
+  },
+  {
+   "id": "pvp-i4cs-corpse-depth-one",
+   "what": "a corpse's tree is counted from depth 1",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/world/ItemTree.hpp",
+   "find": "        return Of(rules, held, items, stacks, corpse, CorpseSlots(rules, lying), 0);",
+   "replace": "        return Of(rules, held, items, stacks, corpse, CorpseSlots(rules, lying), 1);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: from a corpse*",
+   "expect": "pvp-i4cs-corpse-depth-one"
+  },
+  {
+   "id": "pvp-i4cs-no-pose",
+   "what": "PoseCorpses does not make a corpse Interactable",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "        commands.Insert(id, Interactable{});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a corpse lies as*",
+   "expect": "pvp-i4cs-no-pose"
+  },
+  {
+   "id": "pvp-i4cs-not-sensor",
+   "what": "a corpse's box is not a Sensor (it stops bodies and shots)",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "        commands.Insert(id, Sensor{});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a corpse lies as*,world: corpses: a shot passes*",
+   "expect": "pvp-i4cs-not-sensor"
+  },
+  {
+   "id": "pvp-i4cs-own-reach",
+   "what": "a corpse carries a reach of its own (the ground items')",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShape> kept) {\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        if (!kept->shape) kept->shape = CorpseShapeOf(CharacterOf(*rules, corpse).rig, rules->body);\n        const CorpseShape& shape = *kept->shape;\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n",
+   "replace": "                            K::CommandsFor<K::Inserts<T::Transform, P::Collider, Sensor, Interactable, InteractionReach>, K::Removes<>> commands,\n                            K::Local<KeptCorpseShape> kept) {\n    corpses.ForEach([&](const K::EntityId id, const Corpse& corpse) {\n        if (!kept->shape) kept->shape = CorpseShapeOf(CharacterOf(*rules, corpse).rig, rules->body);\n        const CorpseShape& shape = *kept->shape;\n        commands.Insert(id, CorpsePose(shape, corpse));\n        commands.Insert(id, P::Collider{P::Shape{CorpseBox(shape)}});\n        commands.Insert(id, Sensor{});\n        commands.Insert(id, Interactable{});\n        commands.Insert(id, InteractionReach{rules->tables.groundItems.reach});\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a corpse lies as*",
+   "expect": "pvp-i4cs-own-reach"
+  },
+  {
+   "id": "pvp-i4cs-searching-key",
+   "what": "the corpse the own player searches is prompted to search",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.5"
+   ],
+   "file": "games/object_fps_pvp/src/client/CorpseView.cpp",
+   "find": "present::Say(lines->lines, present::UiLine::Searching, {})",
+   "replace": "present::Say(lines->lines, present::UiLine::Search, {{\"key\", key}})",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a corpse is prompted*",
+   "expect": "pvp-i4cs-searching-key"
+  },
+  {
+   "id": "pvp-i4cs-box-fallback",
+   "what": "a corpse's box is the standing body laid down though there is a character (not its last pose dead)",
+   "guards": [
+    "inventory-i4-corpse-search-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/Corpses.cpp",
+   "find": "    if (rig == nullptr) {",
+   "replace": "    if (rig == nullptr || body.height > 0.0F) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: a corpse's box holds*",
+   "expect": "pvp-i4cs-box-pose"
+  },
+  {
+   "id": "pvp-ms-encode-dropped",
+   "what": "the settings file is written without the mouse sensitivity",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "    writer.Key(\"mouseSensitivity\");\n    writer.Double(settings.mouseSensitivity);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-roundtrip"
+  },
+  {
+   "id": "pvp-ms-decode-ignored",
+   "what": "the mouse sensitivity in the file is not read",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "            settings.mouseSensitivity = data::Number(data::Member(root, \"mouseSensitivity\"), \"mouseSensitivity\");",
+   "replace": "            (void)data::Number(data::Member(root, \"mouseSensitivity\"), \"mouseSensitivity\");",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-roundtrip"
+  },
+  {
+   "id": "pvp-ms-decode-zero",
+   "what": "a sensitivity of 0 (the view never turns) is read",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "turned <= 0)",
+   "replace": "turned < 0)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-bad"
+  },
+  {
+   "id": "pvp-ms-absent-not-one",
+   "what": "a file without the sensitivity reads another rate than the one it played with",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/client/Settings.hpp",
+   "find": "    double mouseSensitivity = 1.0;",
+   "replace": "    double mouseSensitivity = 0.5;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-old\\]"
+  },
+  {
+   "id": "pvp-ms-page-slider-ignored",
+   "what": "the page's slider does not change the sensitivity chosen",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "            edited.mouseSensitivity = std::get<double>(action->payload);",
+   "replace": "            (void)action->payload;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-slider"
+  },
+  {
+   "id": "pvp-ms-page-not-shown",
+   "what": "the page does not show the sensitivity chosen",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Screens.cpp",
+   "find": "    bindings.Set(\"mouse_sensitivity\", settings.mouseSensitivity);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-shown"
+  },
+  {
+   "id": "pvp-ms-controls-unscaled",
+   "what": "the controls turn at the base rate whatever the sensitivity",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "        const float radiansPerCount = MouseRadiansPerCount * frame.mouseSensitivity;",
+   "replace": "        const float radiansPerCount = MouseRadiansPerCount;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the mouse sensitivity scales the turn*",
+   "expect": "controls-sensitivity-yaw"
+  },
+  {
+   "id": "pvp-ms-controls-pitch-unscaled",
+   "what": "the pitch turns at the base rate whatever the sensitivity",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/present/Controls.cpp",
+   "find": "frame.motion.y * radiansPerCount",
+   "replace": "frame.motion.y * MouseRadiansPerCount",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP controls: the mouse sensitivity scales the turn*",
+   "expect": "controls-sensitivity-pitch"
+  },
+  {
+   "id": "pvp-ms-decode-float-overflow",
+   "what": "a sensitivity that is no turn as a float (1e39: infinite) is read",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Settings.cpp",
+   "find": "if (!std::isfinite(turned) || turned <= 0)",
+   "replace": "if (turned <= 0)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity is saved*",
+   "expect": "pvp-settings-sensitivity-bad"
+  },
+  {
+   "id": "pvp-ms-read-controls-unset",
+   "what": "the Client's controls are not given the sensitivity in force",
+   "guards": [
+    "mouse-sensitivity-declaration 4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    frame.mouseSensitivity = static_cast<float>(settings->mouseSensitivity);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: settings: the mouse sensitivity in force*",
+   "expect": "pvp-settings-sensitivity-turn"
   },
   {
    "id": "pvp-frame-no-default-fonts",

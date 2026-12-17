@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"gyo.local/object_fps_pvp/services/internal/api"
 	"gyo.local/object_fps_pvp/services/matches"
@@ -16,6 +17,12 @@ func TestAStartRetriesAnUnansweredAllocationWithTheSameKey(t *testing.T) {
 	var mu sync.Mutex
 	var keys []string
 	allocator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/internal/v1/matches" {
+			// A read of the started room asks for a fresh ticket: not an
+			// allocation.
+			api.WriteJSON(w, http.StatusOK, matches.Ticket{Server: "127.0.0.1:1", UserID: 1, Token: "00"})
+			return
+		}
 		mu.Lock()
 		keys = append(keys, r.Header.Get(api.HeaderIdempotency))
 		first := len(keys) == 1
@@ -47,10 +54,19 @@ func TestAStartRetriesAnUnansweredAllocationWithTheSameKey(t *testing.T) {
 	room := send(http.MethodPost, "/internal/v1/rooms", `{"team_rules":"survival","map":"pvp_training_v1"}`)
 	path := "/internal/v1/rooms/" + jsonID(room)
 	send(http.MethodPost, path+"/ready", `{"ready":true}`)
-	started := send(http.MethodPost, path+"/start", "")
+	if answer := send(http.MethodPost, path+"/start", ""); answer["state"] != Starting {
+		t.Fatalf("the start answered %v, want the room starting", answer)
+	}
+	started := send(http.MethodGet, path, "")
+	for deadline := time.Now().Add(5 * time.Second); started["state"] == Starting && time.Now().Before(deadline); {
+		time.Sleep(2 * time.Millisecond)
+		started = send(http.MethodGet, path, "")
+	}
 	if started["state"] != Started {
 		t.Fatalf("the start after one dropped allocation: %v", started)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if len(keys) != 2 || keys[0] == "" || keys[0] != keys[1] {
 		t.Fatalf("the allocation's keys were %q, want the same key twice", keys)
 	}

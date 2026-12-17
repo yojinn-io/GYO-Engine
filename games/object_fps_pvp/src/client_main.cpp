@@ -161,7 +161,7 @@ std::string HitAt(const GYO::Engine::Picking::PickingState& picking, WatchedRoot
     namespace Ui = GYO::Engine::Ui;
     namespace P = GYO::Engine::Picking;
     std::string hits;
-    for (const P::Hover& hover : picking.Hovered(P::PointerId{P::PointerId::Kind::Mouse, 0})) {
+    for (const P::Hover& hover : picking.Hovered(P::kMousePointer)) {
         const auto* node = nodes.Get<Ui::UiNode>(hover.entity);
         if (node == nullptr) continue;
         const auto* root = roots.Get<Ui::UiRoot>(node->root);

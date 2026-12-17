@@ -48,17 +48,10 @@ struct Followed final {
     std::vector<UnresolvedReference> unresolved;
 };
 
-// Whether a content path is under the folder of another (the folder of a path at the root holds every path).
-bool InFolderOf(const std::string& ownerPath, const std::string& path) {
-    const std::string folder = IoPath::Parent(ownerPath);
-    return folder.empty() || (path.size() > folder.size() && path.starts_with(folder) && path[folder.size()] == '/');
-}
-
-// The id made for a file in the imported file's folder: the imported file's id, '.', the path from that folder with
+// The id made for a file in the imported file's folder: the imported file's id, '.', its path from that folder with
 // '/' as '.' and the last extension dropped. Not checked against the id rules.
-std::string MadeId(const std::string& ownerId, const std::string& ownerPath, const std::string& path) {
-    const std::string folder = IoPath::Parent(ownerPath);
-    std::string relative = folder.empty() ? path : path.substr(folder.size() + 1);
+std::string MadeId(const std::string& ownerId, const std::string& relativePath) {
+    std::string relative = relativePath;
     const std::size_t slash = relative.rfind('/');
     const std::size_t name = slash == std::string::npos ? 0 : slash + 1;
     const std::size_t dot = relative.rfind('.');
@@ -184,12 +177,13 @@ private:
             }
             return std::optional(*entries.front());
         }
-        if (!InFolderOf(request_.path, reference.path)) {
+        const std::optional<std::string> relative = detail::PathFromFolderOf(request_.path, reference.path);
+        if (!relative) {
             unresolved.push_back({reference.writtenPath, "no id can be made for a file outside " + request_.path +
                                                              "'s folder: import it first"});
             return std::optional<Asset::CatalogEntry>{};
         }
-        std::string id = MadeId(request_.id, request_.path, reference.path);
+        std::string id = MadeId(request_.id, *relative);
         if (!Asset::IsValidAssetId(id)) {
             unresolved.push_back({reference.writtenPath, "the id made for it, " + id +
                                                              ", is not an asset id: import it under one first"});
@@ -300,7 +294,7 @@ Result<ImportReport> ImportAsset(const ImportRequest& request) {
     for (const Incoming& file : references) {
         if (file.copied) files.push_back({file.path, file.bytes});
     }
-    auto written = detail::WriteContent(request.contentRoot, *content, files, plan->edits, plan->planned);
+    auto written = detail::WriteContent(request.contentRoot, *content, files, plan->edits, {}, plan->planned);
     if (!written) return Base::Err(std::move(written).error());
 
     RegistrationPlan& registered = plan->registrations.front();

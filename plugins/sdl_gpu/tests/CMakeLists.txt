@@ -1,8 +1,9 @@
 # Tests of sdl_gpu (docs/architecture/target/v2/sdl.zh-Hant.md, "sdl_gpu"). They come and go with its row (Design
 # Invariant SDL-2). None includes SDL3/: they drive the adapter through its interface (src/GPUDevice.hpp) and the
 # Plugin through a Product.
-#   sdl_gpu.startup, sdl_gpu.shaders, sdl_gpu.present (label cpu): the startup errors, the embedded shaders against
-#     render's ABI and the present mode's fallback chain; no GPU, every CI row. sdl_gpu.contracts, sdl_gpu.unwritten
+#   sdl_gpu.startup, sdl_gpu.shaders, sdl_gpu.present, sdl_gpu.validation (label cpu): the startup errors, the embedded
+#     shaders against render's ABI, the present mode's fallback chain and how GYO_GPU_VALIDATION decides where
+#     SDLGPUOptions::validation is unset; no GPU, every CI row (sdl_gpu.validation_on, sdl_gpu.validation_off with it set). sdl_gpu.contracts, sdl_gpu.unwritten
 #     (label cpu): the checks the backend makes on a frame's data before it draws (RP-3), no GPU. sdl_gpu.framedraws
 #     (label cpu): the adapter's account of a frame's drawings until it is handed to the GPU. sdl_gpu.shader_data (label
 #     cpu): render's ShaderLoader reads what sdl_gpu's shader processor writes.
@@ -78,8 +79,15 @@ add_test(NAME sdl_gpu.present COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu pre
 # Every vertex and pixel shader pair of render's ABI links on Direct3D 12, read from the DXIL (LinkageTests.cpp,
 # DxilLinkage.hpp; no GPU, label cpu; v8-arch-gyo2-d3d12-pipeline T1a).
 add_test(NAME sdl_gpu.linkage COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu linkage:*")
-set_tests_properties(sdl_gpu.startup sdl_gpu.shaders sdl_gpu.present sdl_gpu.linkage PROPERTIES LABELS "cpu" TIMEOUT 60
-    FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+# The GPU API's validation (gpu-validation declaration, section 2.3): how GYO_GPU_VALIDATION is read, and the adapter
+# reading it through SDL with it set (no device made: no GPU).
+add_test(NAME sdl_gpu.validation COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu validation:*")
+add_test(NAME sdl_gpu.validation_on COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu validation_on:*" --no-skip)
+add_test(NAME sdl_gpu.validation_off COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu validation_off:*" --no-skip)
+set_tests_properties(sdl_gpu.validation_on PROPERTIES ENVIRONMENT "GYO_GPU_VALIDATION=1")
+set_tests_properties(sdl_gpu.validation_off PROPERTIES ENVIRONMENT "GYO_GPU_VALIDATION=0")
+set_tests_properties(sdl_gpu.startup sdl_gpu.shaders sdl_gpu.present sdl_gpu.linkage sdl_gpu.validation sdl_gpu.validation_on
+    sdl_gpu.validation_off PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 add_test(NAME sdl_gpu.pass2d COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu pass2d:*")
 add_test(NAME sdl_gpu.pass3d COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu pass3d:*")
 add_test(NAME sdl_gpu.frames COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu frames:*")
