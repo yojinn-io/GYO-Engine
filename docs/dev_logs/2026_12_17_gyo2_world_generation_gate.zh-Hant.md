@@ -136,3 +136,12 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
 - 突變 14 條（改寫 5、新增 8、殺手被改 1）：第一輪 11/14，補 G12 的判定、G13 的本地輸入、`wg-uplink-newest` 的殺手後 14/14 killed（`q23-mutants*.txt`）。
 - 文件：宣告 5.3、5.5、5.6 加修訂註記；net 頁第 8 節、NT-13 第 2、4 條、RC-NT30、RC-NT31；核准頁 X-13～X-15、第 3、4 節。
 - 遊戲端（加入時序改了）：world 344/344（1 skipped）、client 250/250（`q23-world-all.txt`、`q23-client-all.txt`）；net 266/266（`q23-net-all-r2.txt`）。
+
+## S6：第二批與【2】【3】的審查（2026-12-18）
+
+- 設計審查 Opus／high、純淨 Code Review Fable／high（機制級：net 的閘門），平行。摘要 `review-s6-design.md`、`review-s6-pure.md`。
+- 主會話問【4】的前提（三種情況）：讀程式回答——新連線的 Peer 留著後送達；換 World 後重建的 Peer 丟並計數（`ServerHost` 跨 World 記著舊世代）；暫停中的 Peer 的 `LegMovesOn` 仍會被扣下（`told` 記了就不再送）。
+- **B-1（blocker）重現**：換段前約一個 RTT 內連上的 Client 收不到 `LegMovesOn`、跟不上（`[pvp-legs-just-connected]`，`b1-before-fix.txt`）。X-15 的保留讓 outbox 提早清空，`MoveOnToNextLeg` 的「outbox 空＝已交出」不再成立。修法交主會話（建議：Client World 綁定後照 `MatchInfo` 的段跟過去），未修；主會話排在使用者的【4】之後。先失敗的測試不提交（會讓 L1 紅），差分存 `b1-failing-test.diff`。
+- 自己處理：G14（留著的排在前面、照順序）、G15（斷線時留著的 Client 訊息計 Unsent，Engine 補上）、G13 加強；`Uplink` 收成 `UplinkOf`、確認與 `DiffReset` 直接取綁定的世代、`sendMessage` 拆迴圈、`AskedGenerationOf`／`SetAskedGeneration`、`SendMirroredClientMessage`、測試的 `paused` 用詞、連續空行；net 頁 NT-13 第 4 條、行號、「第一個新 tick」、RC-NT30 補斷線與獨立訊息；核准頁 5.1 表、5.4 處置表、`kSentBefore` 明寫「已放寬、無人接手」。
+- 突變：新增 `wg-held-after-outgoing`、`wg-unbound-inputs-newest`、`wg-waiting-unsent-uncounted`；find 隨整理改寫 `sd-reset-before-confirm`、`wg-unasked-messages-kept`、`wg-unbound-inputs`。
+- net 全部 268/268、182357 個斷言（`s6-net-all.txt`）；突變 8/8 killed（`s6-mutants.txt`）。

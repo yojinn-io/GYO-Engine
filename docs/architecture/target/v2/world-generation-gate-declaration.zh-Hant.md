@@ -156,7 +156,7 @@
 
 - 伺服器換 World 時（`ReceiveNet` 替已連上的連線重建 Peer，`NetModule.cpp:89-99`），新帳本標成暫停。暫停中：`ReplicateOut` 不送結構、值、Resource；送給這個 Peer 的伺服器訊息丟掉並計數（`PeerLedger` 新計數）。換 World 之後才連上的連線不暫停（它的 World 為現在的世代而開）。
 - `ReadClient` 收到 `Resync`：照現在清帳本、記 epoch（`:235-250`）；**信封的世代等於現在的世代才解除暫停**。舊世代的 `Resync` 只清帳本、記 epoch，仍暫停。
-- **〔實作時修訂，2026-12-17，S4【2】〕**「換 World 之後才連上的連線不暫停（它的 World 為現在的世代而開）」作廢：**新連線的 Peer 也等被要求了才送**。`ServerHost` 記的世代改成「最後一次 `Resync` 要的」（`std::optional`，沒有＝還沒要過），代表「還沒有」的 0 與 `ReceiveNet` 的補寫拿掉。還沒要過的 Peer：伺服器訊息留在 `PeerLedger::heldUntilAsked`，要了現在的世代就在下一個 tick 先送出，保住既有的 R1（`ScenarioTests.cpp`，「一個連線在沒有固定步的幀連上，收得到它連上以後寫的每一則」）；要的是別的世代時計進 `serverMessagesWithheld`（G12）。別家對照：bevy_replicon 對還沒授權的 Client 不送、丟掉並記 log（`src/shared/message/server_message/message_buffer.rs:74-107`），作者在 `Add<AuthorizedClient>` 時才送初始的（`example_backend/examples/tic_tac_toe.rs:360`）；本卡留著，是因為 GYO 的 `PeerConnected` 在要求之前就發，作者看不到「什麼時候要了」。使用者 2026-12-17 選 A（HANDOFF `v8-arch-gyo2-1217-527-q2-explicit-resync`）。
+- **〔實作時修訂，2026-12-17，S4【2】〕**「換 World 之後才連上的連線不暫停（它的 World 為現在的世代而開）」作廢：**新連線的 Peer 也等被要求了才送**。`ServerHost` 記的世代改成「最後一次 `Resync` 要的」（`std::optional`，沒有＝還沒要過），代表「還沒有」的 0 與 `ReceiveNet` 的補寫拿掉。還沒要過的 Peer：伺服器訊息留在 `PeerLedger::heldUntilAsked`，要了現在的世代就在要求被讀到之後的第一個新 tick 先送出，保住既有的 R1（`ScenarioTests.cpp`，「一個連線在沒有固定步的幀連上，收得到它連上以後寫的每一則」）；要的是別的世代時計進 `serverMessagesWithheld`（G12）。別家對照：bevy_replicon 對還沒授權的 Client 不送、丟掉並記 log（`src/shared/message/server_message/message_buffer.rs:74-107`），作者在 `Add<AuthorizedClient>` 時才送初始的（`example_backend/examples/tic_tac_toe.rs:360`）；本卡留著，是因為 GYO 的 `PeerConnected` 在要求之前就發，作者看不到「什麼時候要了」。使用者 2026-12-17 選 A（HANDOFF `v8-arch-gyo2-1217-527-q2-explicit-resync`）。
 - 輸入與 Client 訊息照現在的判定（世代、epoch），不看暫停。
 - `kNetProtocolVersion`＋1（`Handshake.hpp:34`；通道卡先合併時以它的版本為準再＋1）。
 

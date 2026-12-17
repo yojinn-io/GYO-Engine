@@ -212,12 +212,12 @@ void ServerHost::SetEpoch(const std::uint32_t connectionId, const std::uint32_t 
     if (peer != peers_.end()) peer->second.epoch = epoch;
 }
 
-std::optional<std::uint32_t> ServerHost::GenerationOf(const std::uint32_t connectionId) const {
+std::optional<std::uint32_t> ServerHost::AskedGenerationOf(const std::uint32_t connectionId) const {
     const auto peer = peers_.find(connectionId);
     return peer == peers_.end() ? std::nullopt : peer->second.generation;
 }
 
-void ServerHost::SetGeneration(const std::uint32_t connectionId, const std::uint32_t generation) {
+void ServerHost::SetAskedGeneration(const std::uint32_t connectionId, const std::uint32_t generation) {
     const auto peer = peers_.find(connectionId);
     if (peer != peers_.end()) peer->second.generation = generation;
 }

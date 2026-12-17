@@ -1,12 +1,12 @@
 # 合併前核准：World 世代的閘門（`v8-arch-gyo2-world-generation-gate`）
 
-更新：2026-12-17。**狀態：第一批（Engine net）實作完成，審查前；第二批（object_fps_pvp）未動工。PR #527。**
+更新：2026-12-18。**狀態：第一批（Engine net）、第二批（object_fps_pvp）、S4【2】【3】實作完成；S6 審查完成，blocker B-1 已重現、修法待主會話／使用者決定（第 5.4 節）。PR #527。**
 
 宣告：[world-generation-gate-declaration.zh-Hant.md](world-generation-gate-declaration.zh-Hant.md)（修訂 1；使用者 2026-12-16「照建議，都核准」：Q1＝B′、Q2＝B、Q3＝A）。dev_log：[2026_12_17_gyo2_world_generation_gate.zh-Hant.md](../../../dev_logs/2026_12_17_gyo2_world_generation_gate.zh-Hant.md)。證據：`build/evidence/v8-arch-gyo2-world-generation-gate/`（主 checkout，git 不追蹤）。
 
 要你定的事（第二批與審查完成後補齊）：
 
-1. **第 1 節**：條文的最終文字（net 頁的第 3、8 節、NT-8、NT-13、RC-NT28、RC-NT29）。
+1. **第 1 節**：條文的最終文字（net 頁的第 3、8 節、NT-8、NT-13、RC-NT28～RC-NT31）。
 2. **第 2 節**：和宣告的偏差。
 3. **第 3 節**：判定的變更（T10、C11，已經過改判定的檢證；S4【2】【3】帶來的 C7、Module timeout、`kSentBefore` 的輸入或釘住值）。
 4. **第 2 節 X-13～X-15：改了已核准的文字**（S4【2】每個 Client World 都明確 `Resync`、新 Peer 也等被要求；S4【3】未綁定時不送 Client 訊息與輸入）。
@@ -20,6 +20,7 @@
   - 第 8 節〈World 世代與 resync〉改寫：閘門（綁定、較新世代不寫並計數）、伺服器暫停、通知看封包標頭、上行的世代、未綁定時再送 resync；丟棄理由加「較新世代」；範圍的限界拿掉「舊 World 收到新世代」一條。
   - NT-8 補 `NewerGeneration`（九個理由）；**NT-13（World 世代的閘門）**新增。
   - **RC-NT28**（沒有就地跟隨）、**RC-NT29**（Client World 保留中的伺服器訊息不因伺服器換 World 清掉，Client World 換掉時一起消失、不計數）新增。
+  - **RC-NT30**（要求／綁定前留著的訊息沒有上限；World 換掉時消失、不計數；Client 斷線時計 Unsent）、**RC-NT31**（綁定前不送輸入）新增（S4【2】【3】）。
 - 宣告：第 9 節末句與 S7 的「Linux 完整突變重跑」照 2026-12-17 的突變原則改寫（HANDOFF `v8-arch-gyo2-1217-mutation-principle`）。
 
 ---
@@ -58,7 +59,7 @@
 - **S4【2】【3】帶來的（加入多一個來回；判定都不變）**：
   - **C7**（`DiffReplicationTests.cpp`，`[nch-c7-one-channel]`）：「送出的 part＝收到＋遺失」原本在第 260 幀剛好沒有在途的 part 才成立（伺服器每 tick 都在送：Resource 每 tick 變）。加入晚一個來回後，那一幀有 1 個在途（實測 +0～+5 幀：在途 1、1、1、1、2、2…）。**輸入**加一步：伺服器停下後只跑 Client，直到 `InFlightToSelf() == 0`（`REQUIRE`），再比。**守的性質**：值與它的操作只走值通道。**緩的面**：無（等式不變，只把「沒有在途」寫成前提）。**緊的面**：前提明寫、不靠碰巧。證據 `q2-c7-timeout.txt`。
   - **Module timeout**（`ModuleTests.cpp`，「a client that stops answering ends with Timeout」）：Client 最後一幀的 ack 還在路上，伺服器下一幀收到、`lastReceived` 被刷新，3×4 秒只過了 8 秒。**輸入**：Client 停下後，伺服器先跑一幀（時鐘不動）收完在途的，再過 3×4 秒。判定不變。證據同上。
-  - **`kSentBefore`**（`RelationshipReplicationTests.cpp`，`[nr-hide-none-same]`、`[ns-unlimited-same]`）：釘的是整場送出的 bytes 的 hash，加入時序變了就變。**重釘**：兩案的新值完全相同（way 0：17831575157461383946；way 1、2：14075857860618811142），即「沒有 Hide＝N1 前」「預算不夾＝沒有預算」在新時序下仍彼此一致；`370488c04`（【2】之前）兩案照舊值通過（`merge531-net-all.txt`），只加【2】的差分後一起變（`q2-net-all-r3.txt`）。**緩的面**：基準從「N1 前的程式」換成「【2】之後的程式」，N1 前的程式在新時序下的值無法重算——這一點靠兩案一致、與只有【2】的差分這兩項間接支持，未直接證明。
+  - **`kSentBefore`**（`RelationshipReplicationTests.cpp`，`[nr-hide-none-same]`、`[ns-unlimited-same]`）：釘的是整場送出的 bytes 的 hash，加入時序變了就變。**重釘**：兩案的新值完全相同（way 0：17831575157461383946；way 1、2：14075857860618811142），即「沒有 Hide＝N1 前」「預算不夾＝沒有預算」在新時序下仍彼此一致；`370488c04`（【2】之前）兩案照舊值通過（`merge531-net-all.txt`），只加【2】的差分後一起變（`q2-net-all-r3.txt`）。**緩的面**：基準從「N1 前的程式」換成「【2】之後的程式」，N1 前的程式在新時序下的值無法重算——這一點靠兩案一致、與只有【2】的差分這兩項間接支持，未直接證明。**已放寬、沒有別的判定接手**：從此「沒有 Hide 時不多送任何 byte」沒有判定直接守，`kSentBefore` 只是現況的快照加上 way 1、2 彼此相等（S6 設計審查第 5 題）。要你接受這一點。
   - **G3**（`[wg-g3-new-world]`）、**C10**（`[nch-c10-arrives]`、`[nch-c10-not-stale]`）：判定與輸入都不變，仍通過；**通過的理由變了**：「新 Client World 第一幀寫的」現在由 Client 留到綁定後送，不再靠伺服器的 `NetInbox::early`。G3 的測試註解照改。`early` 只剩手寫的原始封包（C10 後半、C10b、C10c）走得到（第 5.4 節的待決）。
   - **R2 b**（`ReplicationTests.cpp`，重連後 `StaleEpoch == 0`）：計數與判定不變，通過。
   - G1～G9、R2 a、S1 兩案：不變，通過。新增 G10～G13。
@@ -92,18 +93,18 @@
 | 指摘 | 處理 |
 |---|---|
 | 設計 B1＝純淨 3：未綁定、已要了新世代的 World 被較舊世代綁住 | **修**（X-6，`43df5747a`）：G9、G9b 先失敗再修；改了已核准的宣告 5.1 文字 |
-| 純淨 1（高）：第一則 `Accepted` 丟失、重送時帶新世代 → 連線永遠收不到 | **待使用者決定**（主會話轉交；建議每個 Client World 都明確 resync，Unity `NetworkStreamInGame` 同形） |
-| 設計 S1：未綁定時上行帶猜的世代，伺服器在路上再換時被丟、Client 不知道 | **待使用者決定**（建議未綁定時不送，留到綁定；最少記成限界） |
-| 純淨 2（中高）：暫停中的 Peer 也發 `PeerConnected`，解除時沒有事件 | **待使用者決定**（建議延到可送時才發；公開介面的時點） |
+| 純淨 1（高）：第一則 `Accepted` 丟失、重送時帶新世代 → 連線永遠收不到 | **修**（S4【2】，使用者選 A；X-13，`e29a4a77b`） |
+| 設計 S1：未綁定時上行帶猜的世代，伺服器在路上再換時被丟、Client 不知道 | **修**（S4【3】，使用者選 B；X-14，`e29a4a77b`） |
+| 純淨 2（中高）：暫停中的 Peer 也發 `PeerConnected`，解除時沒有事件 | **待使用者決定**（S4【4】） |
 | 設計 S2：核准頁漏兩項偏差 | **修**：X-7、X-8 |
 | 純淨 4：`paused` 是衍生值卻另存一份；`ServerHost` 當別層的儲存 | **修**：拿掉 `PeerLedger::paused`，`ReplicateOut` 每幀比 `GenerationOf` 與現在世代；resync 一律記它要的世代。`ServerHost` 記連線層的世代保留（連線跨 World 保留，帳本不保留） |
 | 純淨 8：命名、多餘的 `if (newTick)`、`kReplicaDropCount` 手寫 | **修**：`serverMessagesPaused` → `serverMessagesWithheld`；`outgoing` 只在新 tick 有內容，拿掉多餘判斷；`kReplicaDropCount` 由最後一個列舉值推出。`Kind::Resync` 名字照舊（已在 net 頁登記的協議用詞） |
 | 純淨 9：測試輔助重複、兩個 G7 | **修**：`DropOf`、`FilterLink` 移進 `NetTestSupport.hpp`（4 個檔案的副本拿掉、`DropLink` 併入）；第二個 G7 改名 G7b。各檔的 `Clock`、`Slow()` 是本批之前就有的重複，不在本批範圍，列後續 |
 | 設計 N3：通知可能跳號 | **修**：X-9（net 頁註明） |
-| 純淨 5：Client 端狀態散在 5 個欄位、`Current()` 有副作用 | **暫不動**：形狀會被純淨 1／設計 S1 的決定改變（明確 resync 後 `askedGeneration` 與隱含請求會一起消失），決定後一起整理 |
+| 純淨 5：Client 端狀態散在 5 個欄位、`Current()` 有副作用 | 【2】【3】之後 `askedGeneration` 仍在（重新要求要用它），隱含請求與 `resyncPending` 拿掉了。狀態機化列後續（S6 純淨第 2 項） |
 | 純淨 6：留下的舊 Client World 照送上行 | 設計內：伺服器照世代記 `StaleGeneration`；作者留著舊 World 是自己的選擇（net 頁第 8 節「留著舊 World 就收不到新世代」） |
 | 純淨 7：沒有原地跟上的路 | 設計內（Q2=B，RC-NT28） |
-| 設計 N1、N2：`Accepted()` 防護不一致、確認類上行用 `value_or(0)` | 隨純淨 1 的決定一起處理（兩處都牽涉隱含請求） |
+| 設計 N1、N2：`Accepted()` 防護不一致、確認類上行用 `value_or(0)` | **修**（S6）：隱含請求拿掉後 `Accepted()` 的讀取也沒了；確認與 `DiffReset` 只在處理過值之後送（必定已綁定），改成直接取綁定的世代 |
 | 設計 N4：註解過長 | **修**（隨 `NetModule.cpp` 那段改寫） |
 
 ### 5.2 主會話第 1 題：`Resync` 重送的競態是否列全
@@ -115,9 +116,36 @@
   - (b) 舊 World 已發的可靠訊息以新戳重送：舊 epoch 的記 `StaleEpoch`（G2、T10）；**本 epoch 的會把未綁定的 World 綁在舊世代——這是 B1，已修（G9、G9b）**。
   - (c) `Resync` 送出後世代又變：讀到它的 World 已換 → 清帳本、記 epoch、仍暫停，Client 看到新戳再送（G7b）；已回應、回應晚於新戳到 → 同 B1（G9b）；回應早於新戳到 → 合法綁在舊世代、之後通知，產品再換（設計內）。
 - 其他：`Resync` 被拒送（下一幀再送；B1 的下限用 `newest` 也蓋住這一幀）、一幀內兩次換 World（只通知最新，X-9）、伺服器同一次讀到新舊兩則 `Resync`（OrderedReliable，不會反序）、新 Peer 與 `Resync(現在)` 同幀（不會發生：Client 只能從這個世代的戳得知它）、C10 `early` 與 `Resync` 同幀（G8）、`early` 未放出時換 World（RC-NT26）、暫停中寫的伺服器訊息（G4、C11）。
-- 仍開著的一種：未綁定時寫的上行，伺服器在路上再換（設計 S1，Rc1：30 則收到 25 則）——待使用者決定。
+- 仍開著的一種：未綁定時寫的上行，伺服器在路上再換（設計 S1，Rc1：30 則收到 25 則）——已由 S4【3】關閉（G11）。
 
 ### 5.3 驗證
 
+- S6 之後：見第 5.4 節末。
 - 本機 net 全部 260/260、180406 個斷言（`s4-net-all-r2.txt`，S4 修正後）。
 - S3 時：258/258、180018 個斷言（`s3-net-all.txt`）。
+
+### 5.4 第二批與 S4【2】【3】的審查（S6，`43df5747a`、`b5cdc06be`、`d5feebe9b`、`e29a4a77b`）
+
+設計審查 Opus／high（blocker 1、should 4、nit 6）；純淨 Code Review Fable／high（高 3、中 3、中低 2、低 4）。摘要：`review-s6-design.md`、`review-s6-pure.md`（證據資料夾）。
+
+| 指摘 | 處理 |
+|---|---|
+| **設計 B-1（blocker）**：換段前約一個 RTT 內連上的 Client，`LegMovesOn` 進了 `heldUntilAsked`、outbox 清空，`MoveOnToNextLeg` 換 World，訊息隨舊 World 消失；它從沒綁定、收不到通知，跟不上下一段。X-10 的論證被 X-15 推翻 | **已重現**（`LegSwitchTests.cpp`「a Peer that connects right before the Match moves on」，`[pvp-legs-just-connected]`：`told->legs == 0`、900 幀後仍在另一段；`b1-before-fix.txt`；測試本身先不提交，差分在 `b1-failing-test.diff`，修法定了之後和修正一起提交）。**修法待決**：A（建議）Client World 綁定後 `MatchInfo` 的段和建 World 用的段不同就跟過去（遊戲層，不依賴【4】）；B Match 等所有 Peer 的 `heldUntilAsked` 清空；C Engine 對未綁定 World 綁到更新世代也通知（改 NT-13 第 3 條）。已轉主會話 |
+| 設計 S-1＝純淨 3：新連線與換 World 後重建的 Peer 對 `PeerConnected` 時寫的訊息處理不一致；作者看不到 Peer 的狀態 | **待使用者決定**（S4【4】，`PeerConnected` 的時點）。已向主會話說明三種情況（第 1 種留、第 2、3 種丟並計數） |
+| 純淨 1＝設計 N-5：`NetInbox::early` 只剩手寫封包走得到 | **待使用者決定**（推翻 #530 NT-12 第 7 條，排在【4】之後） |
+| 設計 S-2：留著的訊息「排在前面、同通道照順序」沒有測試守 | **修**：G14 `[wg-g14-order]`（每幀一則編號訊息，要求前留著的與之後的都照寫的順序到）；突變 `wg-held-after-outgoing` |
+| 設計 S-3：G13 只守「送世代 0」，沒守「根本不送」 | **修**：G13 加「未綁定時沒有一幀送過輸入」；突變 `wg-unbound-inputs-newest`（帶最新世代送，伺服器照收也抓得到） |
+| 設計 S-4：核准頁多處過時 | **修**：狀態行、第 1 節 RC、5.1 表（純淨 1、設計 S1、純淨 5、設計 N1／N2）、5.2 末條、5.3 |
+| 設計 N-1：NT-13 第 4 條「留到那時」寫得太寬 | **修**：只有沒要過的 Peer 留，要過別的世代的計數不送 |
+| 設計 N-2：net 頁行號過時 | **修** |
+| 設計 N-3：「下一個 tick」不精確 | **修**：改成「要求被讀到之後的第一個新 tick」 |
+| 設計 N-4＝純淨 4 第 3 點：斷線時留著的 Client 訊息不計數 | **修**：沒有連線時計入 `clientMessagesUnsent` 並清空；G15 `[wg-g15-unsent]`；突變 `wg-waiting-unsent-uncounted` |
+| 設計 N-6：獨立的伺服器訊息也扣到要求之後（replicon 的獨立訊息、Unity 的 RPC 不等） | **記限界**：RC-NT30 補一句，刻意（Peer 要求前不知道它鏡像哪個世代） |
+| 純淨 4：兩條留存佇列沒有上限；flush 被拒就丟 | 上限：RC-NT30（同 RC-NT26 的處理，有點名情境再加）。flush 被拒：和一般送出一致（`clientMessagesRejected`／`reliableRejected` 計數、不重送，net 頁第 8 節「不重送」），不另做 |
+| 純淨 5：遊戲用 `NetOutbox` 空當「已告知」的替身 | 和 B-1 同源，隨 B-1 的修法處理 |
+| 純淨 7：上行的閘門散在三處、`Uplink` 退化 | **修**：`Uplink` 收成 `UplinkOf` 回傳連線；確認、`DiffReset` 不再 `value_or(0)` |
+| 純淨 8：命名 | **修**：`ServerHost::GenerationOf`／`SetGeneration` → `AskedGenerationOf`／`SetAskedGeneration`；`SendUp` → `SendMirroredClientMessage`；測試的 `paused` 變數與訊息改 withheld（`[wg-g1-paused]` 等標籤是突變與文件的識別碼，照舊）。`Current`、`LosingLink` 照舊（本批前就有／測試內） |
+| 純淨 11：測試結構 | **修**：連續空行。`LosingLink` 與 `FilterLink` 合一、「兩件事都到才跟」的測試副本、`epoch` 當替身：列後續（遊戲測試的整理） |
+| 純淨 12：`kReplicaDropCount`、同一行兩個 `for`、`NewerGeneration` 只剩防禦 | 兩個 `for` **修**（拆成 `sendMessage` 與兩個迴圈）；`Count` 列舉值與 `NewerGeneration` 的角色：本批前的形狀，列後續 |
+| 純淨 2：閘門是隱性狀態機 | **列後續**（顯式狀態；牽涉 `Current()` 三處呼叫，不在本卡） |
+| 純淨 6、9、10：下一段算三次、`ServerHost` 存 replication 狀態、三元組三種形狀 | **列後續**（B-1 的修法可能改到第 6 項，屆時一起看） |

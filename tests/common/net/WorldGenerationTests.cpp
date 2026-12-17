@@ -39,12 +39,18 @@ struct ClientSide {
     std::vector<std::uint32_t> notices;
     std::uint32_t pings = 0;
     std::uint32_t written = 0;
+    // The numbered DoorOpened (door from kNumbered on) in the order they were handed out.
+    std::vector<K::EntityId> numbered;
 };
 // At the server: the Pings that reached this World.
 struct ServerSide {
     static constexpr bool kInSummary = false;
     std::uint64_t pings = 0;
+    // While numbering, the server writes a DoorOpened a frame, door kNumbered + 1, + 2, ...
+    bool numbering = false;
+    std::uint32_t numbered = 0;
 };
+constexpr K::EntityId kNumbered = 1'000'000;
 
 K::SystemResult KeepNotices(K::MessageReader<N::ServerWorldReplaced> replaced, K::ResMut<ClientSide> side) {
     for (const N::ServerWorldReplaced* notice : replaced.Read()) side->notices.push_back(notice->generation);
@@ -53,6 +59,17 @@ K::SystemResult KeepNotices(K::MessageReader<N::ServerWorldReplaced> replaced, K
 K::SystemResult WritePings(K::Res<N::NetWorldLink> link, K::ResMut<ClientSide> side, K::MessageWriter<Ping> pings) {
     if (link->clientPeer == 0 || side.Read().written >= side.Read().pings) return {};
     pings.Send(Ping{side->written++});
+    return {};
+}
+K::SystemResult NumberDoors(K::ResMut<ServerSide> side, K::MessageWriter<DoorOpened> opened) {
+    if (!side.Read().numbering) return {};
+    opened.Send(DoorOpened{kNumbered + ++side->numbered, 1});
+    return {};
+}
+K::SystemResult KeepNumbered(K::MessageReader<DoorOpened> opened, K::ResMut<ClientSide> side) {
+    for (const DoorOpened* message : opened.Read()) {
+        if (message->door > kNumbered) side->numbered.push_back(message->door);
+    }
     return {};
 }
 K::SystemResult TakePings(K::MessageReader<N::FromPeer<Ping>> pings, K::ResMut<ServerSide> side) {
@@ -82,6 +99,8 @@ void RegisterGateGame(O::WorldSetup& s, const GameRules rules, const std::uint32
     N::NetEntry net(s);
     net.ClientMessage<Ping>("Ping", std::string(kTestChannel), PingCodec());
     if (client) r.AddSystem<&KeepNotices>(MainUpdate("KeepNotices", false));
+    if (client) r.AddSystem<&KeepNumbered>(MainUpdate("KeepNumbered", false));
+    r.AddSystem<&NumberDoors>(MainUpdate("NumberDoors", true));
     r.AddSystem<&WritePings>(MainUpdate("WritePings", false));
     r.AddSystem<&TakePings>(MainUpdate("TakePings", true));
     s.Prepare([pings](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
@@ -167,9 +186,8 @@ struct Gate {
         return ids[0];
     }
     // The server sends nothing of its World to the client: its client World is for an earlier server World.
-    bool Withholds() { return ServerService().Server()->GenerationOf(ConnectionId()) != ServerService().Generation(); }
+    bool Withholds() { return ServerService().Server()->AskedGenerationOf(ConnectionId()) != ServerService().Generation(); }
 };
-
 
 } // namespace
 
@@ -299,21 +317,21 @@ TEST_CASE("replication: G4 the server's messages for a client World of an earlie
     // The new server World announces its doors at its tick 1 and 25 (AnnounceDoors).
     gate.ReplaceServer();
     gate.Frames(10);
-    CHECK_MESSAGE(gate.Ledger().serverMessagesSent == 0, "[wg-g4-not-sent] the new World sends the paused Peer none");
+    CHECK_MESSAGE(gate.Ledger().serverMessagesSent == 0, "[wg-g4-not-sent] the new World sends the withheld Peer none");
     CHECK_MESSAGE(DropOf(gate.Replica().drops, N::ReplicaDrop::NewerGeneration) == newerBefore,
                   "[wg-g4-not-sent] nothing of the new World came to be dropped");
-    const std::uint64_t paused = gate.Ledger().serverMessagesWithheld;
-    CHECK_MESSAGE(paused > 0, "[wg-g4-counted] the new World's messages for the paused Peer are counted");
+    const std::uint64_t withheld = gate.Ledger().serverMessagesWithheld;
+    CHECK_MESSAGE(withheld > 0, "[wg-g4-counted] the new World's messages for the withheld Peer are counted");
     CHECK_MESSAGE(gate.ClientWorld().Resource<ClientLog>()->messages == messagesBefore, "[wg-g4-not-sent] none reached the old client World");
     gate.ReplaceClient();
     gate.Frames(30);
-    CHECK_MESSAGE(gate.Ledger().serverMessagesWithheld == paused, "[wg-g4-resumed] none counted once the client World asked");
+    CHECK_MESSAGE(gate.Ledger().serverMessagesWithheld == withheld, "[wg-g4-resumed] none counted once the client World asked");
     CHECK_MESSAGE(gate.ClientWorld().Resource<ClientLog>()->messages > 0, "[wg-g4-resumed] the later ones reach the new client World");
 }
 
 namespace {
 
-// One run of G5: per frame from the server's replacement on, whether the Peer is paused, the value parts sent to it
+// One run of G5: per frame from the server's replacement on, whether the server withholds this World from the Peer, the value parts sent to it
 // and received by the client, and the counts at the end.
 struct GateTrace {
     std::vector<std::tuple<bool, std::uint64_t, std::uint64_t>> frames;
@@ -355,11 +373,11 @@ TEST_CASE("replication: G5 a replaced server World sends a client World values o
     CHECK(first.equal);
     bool resumed = false;
     for (std::size_t frame = 0; frame < first.frames.size(); ++frame) {
-        const auto& [paused, sent, received] = first.frames[frame];
+        const auto& [withholds, sent, received] = first.frames[frame];
         CAPTURE(frame);
-        if (paused) {
-            CHECK_MESSAGE(!resumed, "[wg-g5-once] paused only until the resync");
-            CHECK_MESSAGE(sent == 0, "[wg-g5-nothing-sent] nothing is sent while paused");
+        if (withholds) {
+            CHECK_MESSAGE(!resumed, "[wg-g5-once] withheld only until the resync");
+            CHECK_MESSAGE(sent == 0, "[wg-g5-nothing-sent] nothing is sent while withheld");
             CHECK_MESSAGE(received == 0, "[wg-g5-nothing-received] the new client World receives nothing before its resync");
         } else {
             resumed = true;
@@ -445,7 +463,7 @@ TEST_CASE("replication: G8 a later server World takes a client World's messages 
     // A new client World: its resync asks for the first server World and reaches the server at its next frame.
     gate.ReplaceClient();
     gate.ClientFrame();
-    // The second server World reads it (paused: it asks for an earlier World) and keeps its epoch on the connection.
+    // The second server World reads it (withheld: it asks for an earlier World) and keeps its epoch on the connection.
     gate.ReplaceServer();
     gate.ServerFrame();
     REQUIRE(gate.Withholds());
@@ -567,15 +585,56 @@ TEST_CASE("replication: G12 the server messages kept until a client World asks a
     CHECK_MESSAGE((gate.Ledger().valuePartsSent == 0 && gate.Ledger().serverMessagesSent == 0),
                   "[wg-g12-not-sent] nothing of the new World goes to the Peer before its client World asks");
     REQUIRE(!gate.Ledger().heldUntilAsked.empty());
-    REQUIRE(!gate.ServerService().Server()->GenerationOf(gate.ConnectionId()).has_value());
+    REQUIRE(!gate.ServerService().Server()->AskedGenerationOf(gate.ConnectionId()).has_value());
     std::size_t kept = 0;
     for (int i = 0; i < 60 && !gate.Ledger().heldUntilAsked.empty(); ++i) {
         kept = gate.Ledger().heldUntilAsked.size();
         gate.Frames(1);
     }
-    REQUIRE(gate.ServerService().Server()->GenerationOf(gate.ConnectionId()) == std::optional<std::uint32_t>(1));
+    REQUIRE(gate.ServerService().Server()->AskedGenerationOf(gate.ConnectionId()) == std::optional<std::uint32_t>(1));
     CHECK_MESSAGE(gate.Ledger().serverMessagesWithheld == kept, "[wg-g12-counted] the kept ones are counted once the client World asked for the earlier World");
     gate.Frames(120);
     CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(2), "[wg-g12-bound] the client World asks again and mirrors the new World");
     CHECK(StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld()));
+}
+
+TEST_CASE("replication: G14 the server messages kept until a client World asks go first and in order [wg-g14]") {
+    // The client's datagrams wait 20 steps: the server writes a numbered message a frame while the Peer has not asked,
+    // and after.
+    N::MemoryLinkSettings link;
+    link.bToA.fixedDelaySteps = 20;
+    Gate gate(link);
+    for (int i = 0; i < 200 && PeersOf(gate.ServerWorld()).empty(); ++i) gate.Frames(1);
+    REQUIRE(!PeersOf(gate.ServerWorld()).empty());
+    ServerSide numbering = gate.Server();
+    numbering.numbering = true;
+    gate.ServerWorld().SetResource(numbering);
+    for (int i = 0; i < 60 && !gate.ServerService().Server()->AskedGenerationOf(gate.ConnectionId()); ++i) gate.Frames(1);
+    REQUIRE(gate.ServerService().Server()->AskedGenerationOf(gate.ConnectionId()).has_value());
+    REQUIRE(gate.Server().numbered >= 2);
+    gate.Frames(10);
+    ServerSide stopped = gate.Server();
+    stopped.numbering = false;
+    gate.ServerWorld().SetResource(stopped);
+    gate.Frames(60);
+    std::vector<K::EntityId> expected;
+    for (std::uint32_t n = 1; n <= gate.Server().numbered; ++n) expected.push_back(kNumbered + n);
+    CHECK_MESSAGE(gate.Client().numbered == expected, "[wg-g14-order] every one is handed out, in the order written");
+}
+
+TEST_CASE("replication: G15 a client World's messages that wait for a server World are counted unsent when its connection ends [wg-g15]") {
+    // The server's datagrams wait 40 steps: the client World writes its Pings before it mirrors the server World, then
+    // its connection is closed.
+    N::MemoryLinkSettings link;
+    link.aToB.fixedDelaySteps = 40;
+    Gate gate(link, 1000);
+    for (int i = 0; i < 200 && gate.Client().written < 5; ++i) gate.Frames(1);
+    REQUIRE(gate.Client().written >= 5);
+    REQUIRE(!gate.Replica().generation.has_value());
+    REQUIRE(!gate.Replica().waitingClientMessages.empty());
+    gate.clientProduct->Buffer().Find<N::NetService>()->Close();
+    gate.Frames(3);
+    CHECK_MESSAGE(gate.Replica().waitingClientMessages.empty(), "[wg-g15-unsent] none waits once the connection ended");
+    CHECK_MESSAGE(gate.Replica().clientMessagesSent == 0, "[wg-g15-unsent] none was sent");
+    CHECK_MESSAGE(gate.Replica().clientMessagesUnsent == gate.Client().written, "[wg-g15-unsent] each one written is counted unsent");
 }

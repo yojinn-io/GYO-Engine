@@ -307,7 +307,13 @@ TEST_CASE("input: a client World sends no input before it mirrors a server World
         return peer == 0 ? 0 : DropOf(game.ServerWorld().Get<N::PeerLedger>(peer)->drops, N::ReplicaDrop::StaleGeneration);
     };
     auto bound = [&game] { return game.ClientWorld().Resource<N::NetReplicaState>()->generation.has_value(); };
-    for (int i = 0; i < 200 && !bound(); ++i) frame();
+    // The frames a client World that mirrors none had sent an input message in.
+    int sentUnbound = 0;
+    auto unbound = [&] {
+        frame();
+        if (!bound() && game.ClientWorld().Resource<N::NetReplicaState>()->lastInputTick.has_value()) ++sentUnbound;
+    };
+    for (int i = 0; i < 200 && !bound(); ++i) unbound();
     REQUIRE(bound());
     for (int i = 0; i < 10; ++i) frame();
     REQUIRE(game.ClientWorld().Resource<N::NetReplicaState>()->lastInputTick.has_value());
@@ -315,9 +321,10 @@ TEST_CASE("input: a client World sends no input before it mirrors a server World
     REQUIRE(static_cast<bool>(game.clientProduct->ReplaceWorld("Net", {})));
     frame();
     REQUIRE(!bound());
-    for (int i = 0; i < 200 && !bound(); ++i) frame();
+    for (int i = 0; i < 200 && !bound(); ++i) unbound();
     REQUIRE(bound());
     for (int i = 0; i < 20; ++i) frame();
+    CHECK_MESSAGE(sentUnbound == 0, "[wg-g13-none-unbound] a client World sends no input before it mirrors a server World");
     CHECK_MESSAGE(staleOf() == 0, "[wg-g13-none-unbound] the server got no input of another server World");
     CHECK_MESSAGE(game.ClientWorld().Resource<N::NetReplicaState>()->lastInputTick.has_value(), "[wg-g13-sent-bound] the client World sends input once it mirrors one");
 }

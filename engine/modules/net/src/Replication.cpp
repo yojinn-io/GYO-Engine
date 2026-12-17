@@ -310,7 +310,7 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
             server.SetEpoch(connectionId, epoch); // a later server World's ledger starts with it (R2)
             // The World generation gate: the server World the client World asked for. One that asked for an earlier
             // one is sent nothing of this one; it asks again once it knows of this one (ReplicateOut).
-            server.SetGeneration(connectionId, generation);
+            server.SetAskedGeneration(connectionId, generation);
             continue;
         }
         if (kind != static_cast<std::uint8_t>(Kind::Confirm) && kind != static_cast<std::uint8_t>(Kind::DiffReset)) {
@@ -885,7 +885,7 @@ SystemResult ReplicateOut(ReplicaWorld world) {
         });
         if (!hasLedger) continue;
         ReadClient(ledger, *connection, generation, *server, connectionId);
-        const std::optional<std::uint32_t> asked = server->GenerationOf(connectionId);
+        const std::optional<std::uint32_t> asked = server->AskedGenerationOf(connectionId);
         if (asked != generation) {
             // The World generation gate: nothing of this World goes to a client World that asked for another one; its
             // server messages are not kept for later. Before the client World first asks they are kept: it asks for
@@ -1118,10 +1118,7 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             // one needs none.
             // Those kept until the client World asked go first, with the next tick (B2).
             const std::optional<std::uint32_t> needed = structureRefused ? std::optional<std::uint32_t>(tick) : ledger.lastStructureTick;
-            std::vector<OutgoingServerMessage> held;
-            if (newTick) held = std::exchange(ledger.heldUntilAsked, {});
-            for (const std::vector<OutgoingServerMessage>* messages : {&held, &outgoing}) for (const OutgoingServerMessage& message : *messages) {
-                if (message.recipient && *message.recipient != peerEntity) continue;
+            auto sendMessage = [&](const OutgoingServerMessage& message) {
                 const MessageEntryBase& entry = *registry->messages[message.wire];
                 std::vector<std::byte> messageBody;
                 NetWriter messageWriter(messageBody);
@@ -1135,6 +1132,12 @@ SystemResult ReplicateOut(ReplicaWorld world) {
                 } else {
                     ++ledger.reliableRejected;
                 }
+            };
+            if (newTick) {
+                for (const OutgoingServerMessage& message : std::exchange(ledger.heldUntilAsked, {})) sendMessage(message);
+            }
+            for (const OutgoingServerMessage& message : outgoing) {
+                if (!message.recipient || *message.recipient == peerEntity) sendMessage(message);
             }
 
             // The values changed since the client last confirmed them, in parts of whole entities.
@@ -2303,19 +2306,15 @@ std::uint32_t NewestGeneration(const ClientSession& client, const Connection& co
     return stamp ? std::max(accepted, stamp->worldGeneration) : accepted;
 }
 
-// A client's way up: its connection (none: not connected or no Peer yet).
-struct Uplink {
-    Connection* connection = nullptr;
-};
-Uplink UplinkOf(NetService* service, const Kernel::EntityId peer) {
+// A client's connection to send on (none: not connected or no Peer yet).
+Connection* UplinkOf(NetService* service, const Kernel::EntityId peer) {
     ClientSession* client = service != nullptr ? service->Client() : nullptr;
     Connection* connection = client != nullptr && client->State() != ClientState::Disconnected ? client->Transport() : nullptr;
-    if (connection == nullptr || peer == 0) return {};
-    return {connection};
+    return peer == 0 ? nullptr : connection;
 }
 
 // One client message of a client World that mirrors a server World, for that generation and the World's epoch.
-void SendUp(Connection& connection, const NetRegistry& registry, NetReplicaState& state, const std::uint16_t wire,
+void SendMirroredClientMessage(Connection& connection, const NetRegistry& registry, NetReplicaState& state, const std::uint16_t wire,
             std::span<const std::byte> bytes) {
     std::vector<std::byte> body;
     NetWriter writer(body);
@@ -2354,10 +2353,13 @@ SystemResult ApplyReplication(ReplicaWorld world) {
     ClientSession* client = service != nullptr ? service->Client() : nullptr;
     Connection* connection = client != nullptr && client->State() != ClientState::Disconnected ? client->Transport() : nullptr;
     if (connection == nullptr || !registry) {
-        // No connection: no Placed entity receives.
+        // No connection: no Placed entity receives, and the client messages that waited for a server World to mirror
+        // are not sent.
         (void)world.Modify<NetReplicaState>([](NetReplicaState& kept) {
             kept.receiving.clear();
             kept.hiddenPlaced.clear();
+            kept.clientMessagesUnsent += kept.waitingClientMessages.size();
+            kept.waitingClientMessages.clear();
         });
         return MarkNotReceivingAll(world, {});
     }
@@ -2550,7 +2552,7 @@ SystemResult ApplyReplication(ReplicaWorld world) {
     if (!confirmations.empty()) {
         std::vector<std::byte> body;
         NetWriter writer(body);
-        Head(writer, Kind::Confirm, state.generation.value_or(0), state.epoch);
+        Head(writer, Kind::Confirm, *state.generation, state.epoch);
         writer.Value(static_cast<std::uint32_t>(confirmations.size()));
         for (const auto& [tick, index] : confirmations) {
             writer.Value(tick);
@@ -2563,7 +2565,7 @@ SystemResult ApplyReplication(ReplicaWorld world) {
     if (!state.diffResets.empty()) {
         std::vector<std::byte> body;
         NetWriter writer(body);
-        Head(writer, Kind::DiffReset, state.generation.value_or(0), state.epoch);
+        Head(writer, Kind::DiffReset, *state.generation, state.epoch);
         writer.Value(static_cast<std::uint32_t>(state.diffResets.size()));
         for (const auto& [entity, wire] : state.diffResets) {
             writer.Value(entity);
@@ -2582,7 +2584,9 @@ SystemResult ApplyReplication(ReplicaWorld world) {
     }
     // The client messages written before this World mirrored a server World, in order, now that it does.
     if (state.generation && !state.waitingClientMessages.empty()) {
-        for (const WaitingClientMessage& waiting : state.waitingClientMessages) SendUp(*connection, *registry, state, waiting.wire, waiting.bytes);
+        for (const WaitingClientMessage& waiting : state.waitingClientMessages) {
+            SendMirroredClientMessage(*connection, *registry, state, waiting.wire, waiting.bytes);
+        }
         state.waitingClientMessages.clear();
     }
     if (result) result = MarkNotReceivingAll(world, state.receiving);
@@ -2771,8 +2775,8 @@ SystemResult ReceiveClientMessages(ReplicaWorld world) {
 }
 
 void SendClientMessage(const NetWorldLink& link, NetReplicaState& state, const std::uint16_t wire, std::span<const std::byte> bytes) {
-    const Uplink up = UplinkOf(link.service, link.clientPeer);
-    if (up.connection == nullptr) {
+    Connection* connection = UplinkOf(link.service, link.clientPeer);
+    if (connection == nullptr) {
         ++state.clientMessagesUnsent;
         return;
     }
@@ -2782,7 +2786,7 @@ void SendClientMessage(const NetWorldLink& link, NetReplicaState& state, const s
         state.waitingClientMessages.push_back(WaitingClientMessage{wire, std::vector<std::byte>(bytes.begin(), bytes.end())});
         return;
     }
-    SendUp(*up.connection, *link.registry, state, wire, bytes);
+    SendMirroredClientMessage(*connection, *link.registry, state, wire, bytes);
 }
 
 // Client, Main/Last before SendNet: once a tick, each input's last slots of its own Peer, Unreliable.
@@ -2799,19 +2803,18 @@ SystemResult SendInputs(ReplicaWorld world) {
     // One message a tick (D-11).
     const std::uint64_t tick = world.Read<WorldTime::Tick>([](const WorldTime::Tick& t) { return t.value; })->value_or(0);
     bool due = false;
-    const Uplink up = UplinkOf(service, peer);
+    Connection* connection = UplinkOf(service, peer);
     std::uint32_t generation = 0, epoch = 0;
     (void)world.Modify<NetReplicaState>([&](NetReplicaState& state) {
         // The World generation gate: no input before this World mirrors a server World (the server counts the ticks
         // it has none for).
-        if (up.connection == nullptr || !state.generation) return;
+        if (connection == nullptr || !state.generation) return;
         due = !state.lastInputTick || *state.lastInputTick != tick;
         state.lastInputTick = tick;
         generation = *state.generation;
         epoch = state.epoch;
     });
     if (!due) return {};
-    Connection* connection = up.connection;
     for (const auto& entry : registry->inputs) {
         std::vector<std::byte> body;
         NetWriter writer(body);

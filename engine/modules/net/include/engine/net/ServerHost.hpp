@@ -66,8 +66,8 @@ public:
     void SetEpoch(std::uint32_t connectionId, std::uint32_t epoch);
     // The server World generation the client World on one connection asked for with its last resync (none: it has not
     // asked yet; every client World asks once, the World generation gate).
-    [[nodiscard]] std::optional<std::uint32_t> GenerationOf(std::uint32_t connectionId) const;
-    void SetGeneration(std::uint32_t connectionId, std::uint32_t generation);
+    [[nodiscard]] std::optional<std::uint32_t> AskedGenerationOf(std::uint32_t connectionId) const;
+    void SetAskedGeneration(std::uint32_t connectionId, std::uint32_t generation);
     // The bytes of every datagram sent on one connection so far (G-8).
     [[nodiscard]] std::uint64_t BytesSentTo(std::uint32_t connectionId) const;
     [[nodiscard]] Connection* Find(std::uint32_t connectionId) noexcept;

@@ -273,7 +273,6 @@ struct Duo {
     std::uint64_t Pings() { return ServerWorld().Resource<ServerLog>()->pings; }
 };
 
-
 // The channel the server messages go on: the sample's one product channel (kTestChannel). Before the channels (S0)
 // it was 0, shared with the structure.
 constexpr std::size_t kMessageChannel = N::kFirstProductChannel;
@@ -791,7 +790,7 @@ TEST_CASE("channel: C11 a server message a client World holds stays held when th
     const auto& replica = duo.Replica();
     const std::uint64_t stale = DropOf(replica.drops, N::ReplicaDrop::StaleGeneration) - staleBefore;
     MESSAGE("held " << held << ", held now " << replica.heldMessages.size() << ", received " << replica.serverMessagesReceived
-                    << ", paused at the server " << duo.Ledger().serverMessagesWithheld << ", Blobs " << duo.Log().blobs);
+                    << ", withheld at the server " << duo.Ledger().serverMessagesWithheld << ", Blobs " << duo.Log().blobs);
     REQUIRE_MESSAGE(duo.ServerTick() >= 20, "the new World reached the tick of its Blob");
     CHECK_MESSAGE(replica.heldMessages.size() == held, "[nch-c11-kept] the one held for the World it mirrors stays held");
     CHECK_MESSAGE(replica.serverMessagesReceived == received, "[nch-c11-not-sent] none of the new World's reaches it");

@@ -2992,8 +2992,8 @@
     "net NT-12"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "    // The confirmation: only after the parts were processed (written into the World).\n    if (!confirmations.empty()) {\n        std::vector<std::byte> body;\n        NetWriter writer(body);\n        Head(writer, Kind::Confirm, state.generation.value_or(0), state.epoch);\n        writer.Value(static_cast<std::uint32_t>(confirmations.size()));\n        for (const auto& [tick, index] : confirmations) {\n            writer.Value(tick);\n            writer.Value(index);\n        }\n        (void)connection->Send(kConfirmChannel, body);\n        state.confirmationsSent += confirmations.size();\n    }\n    // After the confirmations (the server takes the cursors the parts moved on first, then drops the ones asked for).\n    if (!state.diffResets.empty()) {\n        std::vector<std::byte> body;\n        NetWriter writer(body);\n        Head(writer, Kind::DiffReset, state.generation.value_or(0), state.epoch);\n        writer.Value(static_cast<std::uint32_t>(state.diffResets.size()));\n        for (const auto& [entity, wire] : state.diffResets) {\n            writer.Value(entity);\n            writer.Value(wire);\n        }\n        (void)connection->Send(kConfirmChannel, body);\n        state.diffResetsSent += state.diffResets.size();\n        state.diffResets.clear();\n    }\n",
-   "replace": "    // After the confirmations (the server takes the cursors the parts moved on first, then drops the ones asked for).\n    if (!state.diffResets.empty()) {\n        std::vector<std::byte> body;\n        NetWriter writer(body);\n        Head(writer, Kind::DiffReset, state.generation.value_or(0), state.epoch);\n        writer.Value(static_cast<std::uint32_t>(state.diffResets.size()));\n        for (const auto& [entity, wire] : state.diffResets) {\n            writer.Value(entity);\n            writer.Value(wire);\n        }\n        (void)connection->Send(kConfirmChannel, body);\n        state.diffResetsSent += state.diffResets.size();\n        state.diffResets.clear();\n    }\n    // The confirmation: only after the parts were processed (written into the World).\n    if (!confirmations.empty()) {\n        std::vector<std::byte> body;\n        NetWriter writer(body);\n        Head(writer, Kind::Confirm, state.generation.value_or(0), state.epoch);\n        writer.Value(static_cast<std::uint32_t>(confirmations.size()));\n        for (const auto& [tick, index] : confirmations) {\n            writer.Value(tick);\n            writer.Value(index);\n        }\n        (void)connection->Send(kConfirmChannel, body);\n        state.confirmationsSent += confirmations.size();\n    }\n",
+   "find": "    // The confirmation: only after the parts were processed (written into the World).\n    if (!confirmations.empty()) {\n        std::vector<std::byte> body;\n        NetWriter writer(body);\n        Head(writer, Kind::Confirm, *state.generation, state.epoch);\n        writer.Value(static_cast<std::uint32_t>(confirmations.size()));\n        for (const auto& [tick, index] : confirmations) {\n            writer.Value(tick);\n            writer.Value(index);\n        }\n        (void)connection->Send(kConfirmChannel, body);\n        state.confirmationsSent += confirmations.size();\n    }\n    // After the confirmations (the server takes the cursors the parts moved on first, then drops the ones asked for).\n    if (!state.diffResets.empty()) {\n        std::vector<std::byte> body;\n        NetWriter writer(body);\n        Head(writer, Kind::DiffReset, *state.generation, state.epoch);\n        writer.Value(static_cast<std::uint32_t>(state.diffResets.size()));\n        for (const auto& [entity, wire] : state.diffResets) {\n            writer.Value(entity);\n            writer.Value(wire);\n        }\n        (void)connection->Send(kConfirmChannel, body);\n        state.diffResetsSent += state.diffResets.size();\n        state.diffResets.clear();\n    }\n",
+   "replace": "    // After the confirmations (the server takes the cursors the parts moved on first, then drops the ones asked for).\n    if (!state.diffResets.empty()) {\n        std::vector<std::byte> body;\n        NetWriter writer(body);\n        Head(writer, Kind::DiffReset, *state.generation, state.epoch);\n        writer.Value(static_cast<std::uint32_t>(state.diffResets.size()));\n        for (const auto& [entity, wire] : state.diffResets) {\n            writer.Value(entity);\n            writer.Value(wire);\n        }\n        (void)connection->Send(kConfirmChannel, body);\n        state.diffResetsSent += state.diffResets.size();\n        state.diffResets.clear();\n    }\n    // The confirmation: only after the parts were processed (written into the World).\n    if (!confirmations.empty()) {\n        std::vector<std::byte> body;\n        NetWriter writer(body);\n        Head(writer, Kind::Confirm, *state.generation, state.epoch);\n        writer.Value(static_cast<std::uint32_t>(confirmations.size()));\n        for (const auto& [tick, index] : confirmations) {\n            writer.Value(tick);\n            writer.Value(index);\n        }\n        (void)connection->Send(kConfirmChannel, body);\n        state.confirmationsSent += confirmations.size();\n    }\n",
    "target": "gyo_net_tests",
    "cases": "diff: C8b*",
    "expect": "nch\\-c8b\\-order|clients end with"
@@ -3579,8 +3579,8 @@
     "net NT-13"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            server.SetGeneration(connectionId, generation);\n",
-   "replace": "            server.SetGeneration(connectionId, serverGeneration);\n",
+   "find": "            server.SetAskedGeneration(connectionId, generation);\n",
+   "replace": "            server.SetAskedGeneration(connectionId, serverGeneration);\n",
    "target": "gyo_net_tests",
    "cases": "replication: G7b*",
    "expect": "wg\\-g7\\-older\\-resync"
@@ -3706,7 +3706,7 @@
     "net NT-13"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (newTick) held = std::exchange(ledger.heldUntilAsked, {});\n",
+   "find": "                for (const OutgoingServerMessage& message : std::exchange(ledger.heldUntilAsked, {})) sendMessage(message);\n",
    "replace": "",
    "target": "gyo_net_tests",
    "cases": "scenario: a client connecting in a frame without a fixed step*",
@@ -3762,11 +3762,53 @@
     "net NT-13"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (up.connection == nullptr || !state.generation) return;\n        due = !state.lastInputTick || *state.lastInputTick != tick;\n        state.lastInputTick = tick;\n        generation = *state.generation;\n",
-   "replace": "        if (up.connection == nullptr) return;\n        due = !state.lastInputTick || *state.lastInputTick != tick;\n        state.lastInputTick = tick;\n        generation = state.generation.value_or(0);\n",
+   "find": "        if (connection == nullptr || !state.generation) return;\n        due = !state.lastInputTick || *state.lastInputTick != tick;\n        state.lastInputTick = tick;\n        generation = *state.generation;\n",
+   "replace": "        if (connection == nullptr) return;\n        due = !state.lastInputTick || *state.lastInputTick != tick;\n        state.lastInputTick = tick;\n        generation = state.generation.value_or(0);\n",
    "target": "gyo_net_tests",
    "cases": "input: a client World sends no input*",
    "expect": "wg\\-g13\\-"
+  },
+  {
+   "id": "wg-held-after-outgoing",
+   "what": "the server messages kept until a Peer asked go after the ones of the tick it asked in",
+   "guards": [
+    "world-generation-gate declaration 5.5 (Q2=A, explicit resync)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            if (newTick) {\n                for (const OutgoingServerMessage& message : std::exchange(ledger.heldUntilAsked, {})) sendMessage(message);\n            }\n            for (const OutgoingServerMessage& message : outgoing) {\n                if (!message.recipient || *message.recipient == peerEntity) sendMessage(message);\n            }\n",
+   "replace": "            for (const OutgoingServerMessage& message : outgoing) {\n                if (!message.recipient || *message.recipient == peerEntity) sendMessage(message);\n            }\n            if (newTick) {\n                for (const OutgoingServerMessage& message : std::exchange(ledger.heldUntilAsked, {})) sendMessage(message);\n            }\n",
+   "target": "gyo_net_tests",
+   "cases": "replication: G14*",
+   "expect": "wg\\-g14\\-order"
+  },
+  {
+   "id": "wg-unbound-inputs-newest",
+   "what": "a client World sends input before it mirrors a server World, with the newest generation the connection knows of",
+   "guards": [
+    "world-generation-gate declaration 5.3 (Q3=B, nothing sent before binding)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (connection == nullptr || !state.generation) return;\n        due = !state.lastInputTick || *state.lastInputTick != tick;\n        state.lastInputTick = tick;\n        generation = *state.generation;\n",
+   "replace": "        if (connection == nullptr) return;\n        due = !state.lastInputTick || *state.lastInputTick != tick;\n        state.lastInputTick = tick;\n        generation = state.generation.value_or(NewestGeneration(*service->Client(), *connection));\n",
+   "target": "gyo_net_tests",
+   "cases": "input: a client World sends no input*",
+   "expect": "wg\\-g13\\-none\\-unbound"
+  },
+  {
+   "id": "wg-waiting-unsent-uncounted",
+   "what": "a client World's messages that waited for a server World go uncounted when its connection ends",
+   "guards": [
+    "world-generation-gate declaration 5.3 (Q3=B, nothing sent before binding)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            kept.clientMessagesUnsent += kept.waitingClientMessages.size();\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "replication: G15*",
+   "expect": "wg\\-g15\\-unsent"
   }
  ]
 }

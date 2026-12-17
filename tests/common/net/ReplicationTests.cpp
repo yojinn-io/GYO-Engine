@@ -474,7 +474,6 @@ TEST_CASE("replication: a value sent again unchanged is not written, so Changed<
 
 namespace {
 
-
 void Frames(Game& game, const int count) {
     for (int i = 0; i < count; ++i) {
         game.ServerFrame();

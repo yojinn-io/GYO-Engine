@@ -245,7 +245,6 @@ struct Pings {
     N::NetService& ClientService(const std::size_t i = 0) { return *clientProducts[i]->Buffer().Find<N::NetService>(); }
 };
 
-
 // A client message as the client's connection carries it on its channel: kind, generation, epoch, wire, payload.
 constexpr std::uint8_t kClientMessageKind = 7;
 std::vector<std::byte> RawClientMessage(const std::uint32_t generation, const std::uint32_t epoch, const std::uint16_t wire,
