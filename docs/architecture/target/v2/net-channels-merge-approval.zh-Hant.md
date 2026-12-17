@@ -1,6 +1,6 @@
 # 合併前核准：net 的通道登記機制（`v8-arch-gyo2-net-channels`）
 
-更新：2026-12-17。**狀態：S0～S5 完成（設計審查、純淨 Code Review、修正一輪）；PR #530。**
+更新：2026-12-17。**狀態：S0～S5 完成（設計審查、純淨 Code Review、修正一輪）；L1 綠；等主會話合併。PR #530。**
 
 宣告：[net-channels-declaration.zh-Hant.md](net-channels-declaration.zh-Hant.md)（修訂 2；使用者 2026-12-13「照建議核准。」：Q1＝C、Q2＝A、Q3＝B）。dev_log：[2026_12_17_gyo2_net_channels.zh-Hant.md](../../../dev_logs/2026_12_17_gyo2_net_channels.zh-Hant.md)。證據：`build/evidence/v8-arch-gyo2-net-channels/`（主 checkout，git 不追蹤）。
 
@@ -96,9 +96,17 @@
 - ctest（`cpu|shader` 標籤、名稱含 `object_fps_pvp` 或 `net`）：37/37 通過（`game-ctest-r1.txt`）；gpu 的 `object_fps_pvp.main`、`main_connect`：2/2 通過（`game-main-gpu-r1.txt`）。
 - 突變（這輪新增、改過的 16 條）：16/16 killed（`mutants-r1.txt`）；C10b 的 `nch-early-after-new` killed（`nch-early-after-new-killed.txt`）。
 - 已知限制：RC-NT22～26（net 頁）；M7（保留中被帳本追過時不計數）、resync 拒送重送未驗證。
+- 突變佇列卡（Linux，`nch-530`，head `22464b4b9`）：12-17 原則選出的 45 條，killed 44、survived 0、build_failed 1（`nch-unordered-waits` 的 replace 還用舊名 `DeliverReliable`，改成 `DeliverOrdered` 後本機 killed：`nch-unordered-waits-r2.txt`；佇列卡重跑這一條）。結果在主 checkout 的 `build/evidence/nch-530/summary.txt`。
 
 ---
 
 ## 5. 合併條件
 
-（L1 與突變交接後補。）
+| 條件 | 狀態 |
+|---|---|
+| 核准頁無待決 | 第 1～3 節是要你知道的最終文字、偏差、判定變更；沒有待你選的事 |
+| L1 綠 | run 50019743449（`22464b4b9`）：linux-x64、windows-x64、macos-arm64 全部成功，CI gate 成功。之後只改文件與突變目錄 |
+| 突變已交佇列卡 | 45 條，killed 44、survived 0；build_failed 的 1 條已修，佇列卡只重跑那一條（合併不等結果） |
+| merge-tree 乾淨 | `git merge-tree --write-tree HEAD origin/gyo2` 無衝突；gyo2 在 `964d02740` 之後的 commit 沒動 net |
+
+後續（不在本卡）：M1（`Connection` 種類策略化）、M5（登記 API 改 options struct）、L4、L5（雜湊改長度前綴，要升協議版本）、L6、L8、L9 其餘、M7 未驗證、resync 拒送重送未驗證；C8 在差分修正卡。

@@ -90,4 +90,5 @@ C2（伺服器訊息的片丟了擋住結構）、C9（結構被拒時訊息帶�
 - 驗證：
   - `gyo_net_tests` 全部 243/243、177129 個斷言（`net-all-r1.txt`）。
   - 這輪新增、改過的 16 條突變 16/16 killed（`mutants-r1.txt`）。
+  - 交突變佇列卡的 45 條（Linux）：killed 44、build_failed 1。`nch-unordered-waits` 的 replace 沒跟著改名（我只檢查了 find 唯一，沒檢查 replace 編得過），改正後本機 killed。
   - ctest（`cpu|shader`，名稱含 `object_fps_pvp` 或 `net`）37/37 通過（`game-ctest-r1.txt`）；gpu 的 `object_fps_pvp.main`、`main_connect` 2/2 通過（`game-main-gpu-r1.txt`）。

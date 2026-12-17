@@ -3045,7 +3045,7 @@
    ],
    "file": "engine/modules/net/src/Connection.cpp",
    "find": "    case ChannelKind::UnorderedReliable: DeliverUnordered(channel, index); return;",
-   "replace": "    case ChannelKind::UnorderedReliable: DeliverReliable(channel, index); return;",
+   "replace": "    case ChannelKind::UnorderedReliable: DeliverOrdered(channel, index); return;",
    "target": "gyo_net_tests",
    "cases": "channelkind: UnorderedReliable*",
    "expect": "handed\\ out\\ before\\ an\\ older\\ missing\\ one"
