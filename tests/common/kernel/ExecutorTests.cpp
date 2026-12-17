@@ -530,6 +530,42 @@ std::vector<ChangeStamp> StampsOfTwoRuns() {
 
 } // namespace
 
+namespace {
+SystemResult BumpTag(Query<Write<Tag>> tags) {
+    Mut<Tag> tag = tags.GetMut<Tag>(1);
+    tag->t += 1;
+    Log().push_back("bump:" + std::to_string(tag.LastChanged()));
+    return Ok();
+}
+SystemResult LogLastChanged(Query<Write<Tag>> tags) {
+    Mut<Tag> tag = tags.GetMut<Tag>(1);
+    const ChangeStamp before = tag.LastChanged();
+    static_cast<void>(tag.Read().t);
+    const ChangeStamp afterRead = tag.LastChanged();
+    tag->t += 1;
+    Log().push_back(std::to_string(before) + "," + std::to_string(afterRead) + "," + std::to_string(tag.LastChanged()));
+    return Ok();
+}
+} // namespace
+
+TEST_CASE("J-30: Mut::LastChanged reads the cell's changed stamp; Read keeps it, Get sets this call's") {
+    // BumpTag writes in stage A, LogLastChanged reads and writes in stage B: their call stamps differ.
+    auto rig = MakeRig([](Registrar& r) {
+        Data(r);
+        r.AddSystem<&BumpTag>(B("BumpTag", "A"));
+        r.AddSystem<&LogLastChanged>(B("LogLastChanged", "B"));
+    });
+    World& world = rig->world();
+    world.Insert(1, Tag{0});
+    Log().clear();
+    KERNEL_REQUIRE_RUN_OK(rig->Run());
+    REQUIRE(Log().size() == 2);
+    const std::string bumped = Log()[0].substr(std::string("bump:").size());
+    const std::string own = std::to_string(world.Stamps<Tag>(1)->second);
+    CHECK(bumped != own);
+    CHECK(Log()[1] == bumped + "," + bumped + "," + own);
+}
+
 TEST_CASE("J-30: a skipped System takes its stamp; the same history gives the same stamps; writes mark, reads do not") {
     // Plan: SkippedWriter, sync A, WriteTagOne, ReadTagTwo, sync B, sync C = 6 steps a Run.
     const std::vector<ChangeStamp> first = StampsOfTwoRuns();

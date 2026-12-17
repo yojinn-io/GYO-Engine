@@ -277,7 +277,7 @@ inline std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world
     const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
     REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
     const object_fps_pvp::sim::AnimationInput input =
-        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
+        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitLog>(id), {}, tick,
                              static_cast<std::uint64_t>(kStep), change, holding);
     return PosedShapes(motion->locomotion, input, motion->fades, body.feet, body.yaw);
 }
@@ -291,7 +291,7 @@ inline std::vector<object_fps_pvp::character::HitShape> ShapesHeldAlong(K::World
     const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
     REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
     const object_fps_pvp::sim::AnimationInput input =
-        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
+        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitLog>(id), {}, tick,
                              static_cast<std::uint64_t>(kStep), {}, holding);
     return PosedShapes(motion->locomotion, input, {}, body.feet, body.yaw);
 }
