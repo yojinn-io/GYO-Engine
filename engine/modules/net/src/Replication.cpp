@@ -2709,29 +2709,30 @@ SystemResult SyncClock(Kernel::ExclusiveWorld<Kernel::Writes<WorldTime::Tick, Wo
     ClockSync sync;
     (void)world.Modify<ClockSync>([&](ClockSync& kept) { sync = kept; });
     double scale = 1.0;
-    if (!connected || client->Transport() == nullptr) {
+    const Connection* connection = connected ? client->Transport() : nullptr;
+    if (connection == nullptr || connection->RttSamples() < sync.settings.handshakeSamples) {
+        // Not connected, or before the handshake's RTT samples (an estimate made without the RTT is short by half of
+        // it, and the inputs sent on it come late): nothing is estimated; the first sync after it jumps.
         sync.synced = false;
         sync.consecutive = 0;
         sync.haveOffset = false;
     } else {
-        const Connection& connection = *client->Transport();
-        const auto step = static_cast<double>(
-            world.Read<WorldTime::FixedTime>([](const WorldTime::FixedTime& t) { return t.accumulator.Step(); })->value_or(1));
-        const auto overstep = static_cast<double>(
-            world.Read<WorldTime::FixedTime>([](const WorldTime::FixedTime& t) { return t.accumulator.Overstep(); })->value_or(0));
+        const auto fixed = world.Read<WorldTime::FixedTime>([](const WorldTime::FixedTime& t) { return t; })->value_or(WorldTime::FixedTime{});
+        const auto step = static_cast<double>(fixed.accumulator.Step());
+        const auto overstep = static_cast<double>(fixed.accumulator.Overstep());
         const auto tick = static_cast<double>(world.Read<WorldTime::Tick>([](const WorldTime::Tick& t) { return t.value; })->value_or(0));
         const NetTime now = service->Now();
         std::uint32_t base = 0;
         NetTime at{0};
-        if (const auto stamp = connection.RemoteStamp()) {
+        if (const auto stamp = connection->RemoteStamp()) {
             base = stamp->tick;
-            at = connection.RemoteStampAt();
+            at = connection->RemoteStampAt();
         } else {
             base = client->Accepted()->tick;
             at = client->AcceptedAt();
         }
-        const auto rtt = static_cast<double>(connection.SmoothedRtt().count());
-        const auto jitter = static_cast<double>(connection.Jitter().count());
+        const auto rtt = static_cast<double>(connection->SmoothedRtt().count());
+        const auto jitter = static_cast<double>(connection->Jitter().count());
         // A newer packet updates the smoothed offset between the Match's ticks and the local clock.
         if (!sync.haveOffset || base != sync.lastStampTick || at != sync.lastStampAt) {
             const double raw = static_cast<double>(base) + rtt / 2.0 / step - static_cast<double>(at.count()) / step;
@@ -2751,7 +2752,12 @@ SystemResult SyncClock(Kernel::ExclusiveWorld<Kernel::Writes<WorldTime::Tick, Wo
         sync.remoteTick = remote;
         sync.rttTicks = rtt / step;
         sync.jitterTicks = jitter / step;
-        if (!sync.synced || std::abs(error) > sync.settings.snapTicks) {
+        if (WorldTime::FixedStepSkipped(fixed)) {
+            // This frame's time was not stepped (the World generating, or its own condition): its Tick does not follow
+            // the time, so it is not in sync and is not moved; the first frame that steps again jumps.
+            sync.synced = false;
+            sync.consecutive = 0;
+        } else if (!sync.synced || std::abs(error) > sync.settings.snapTicks) {
             const auto k = static_cast<std::int64_t>(std::llround(error));
             if (k != 0) WorldTime::JumpFixedSteps(world, k);
             sync.synced = true;
