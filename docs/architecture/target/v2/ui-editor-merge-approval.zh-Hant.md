@@ -92,7 +92,11 @@ T4 本體的四輪審查，留下的整理項在 dev_log〈後續〉第 1～12 �
   - `fe6137fa0`：6 條。
   - `ef89a6cc0`／`4e3a3402f`：default_fonts 8 條、imgui 3 條、殺它的測試被改過而重跑的 4 條、預覽 1 條。
   - `12587a276`：18 條。
-- **L1**：**待結果**。
-  - `4e3a3402f` 的 run 49964129085 在跑。
-  - 最終 head 要再跑一次，包括之前 macOS 因 runner 容量不足沒跑成的那次。
-- **merge-tree**：`290e48568` 對 `origin/gyo2` 乾淨。最終 head 待再查。
+- **跟上 gyo2**：merge 兩次，沒有 rebase。
+  - `ecc98e445`：取進 #520、#522、#523、#524 等。衝突在 AssetStore（和 #523「不帶型別的引用」的判法合在一起）、asset 突變目錄、`modules.csv`、asset 頁、PvP 突變目錄。
+    - 本機：ui 331/331、model 340/340、PvP 348/348。
+    - 改過 find 的兩條 asset 突變 `as-store-edge-type-unchecked`、`as-store-untyped-type-checked` 都 killed。
+  - `aa5e0a24a`：取進 #474、#525。衝突在 PvP 的 client 測試（include）和突變目錄，兩邊都保留。
+    - 本機：ui 334/334、model 343/343、PvP 351/351。
+- **L1**：**待結果**。`4e3a3402f`、`ecc98e445` 的 run 都因為 head 過時而取消；只看最終 head 的那次。
+- **merge-tree**：最終 head 待查。
