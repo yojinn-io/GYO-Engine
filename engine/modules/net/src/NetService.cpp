@@ -1,7 +1,11 @@
 #include "engine/net/NetService.hpp"
 
 #include <algorithm>
+#include <string>
 #include <utility>
+
+#include "engine/base/Fnv1a.hpp"
+#include "engine/net/NetModule.hpp"
 
 #include "engine/net/UdpLink.hpp"
 #include "engine/time/MonotonicClock.hpp"
@@ -19,6 +23,25 @@ constexpr std::size_t kMaxDatagramsPerPump = 4096;
 NetService::NetService(NetProductOptions options, std::shared_ptr<Link> link, const std::uint64_t secret,
                        const std::uint64_t idSeed)
     : options_(std::move(options)), link_(std::move(link)), secret_(secret), idSeed_(idSeed) {}
+
+std::optional<std::size_t> NetService::ChannelIndex(const std::string_view name) const {
+    for (std::size_t i = 0; i < options_.channels.size(); ++i) {
+        if (options_.channels[i].name == name) return kFirstProductChannel + i;
+    }
+    return std::nullopt;
+}
+
+std::uint64_t NetService::TransportHash() const {
+    std::string text = "gyo.net.transport/1;";
+    for (const NetChannel& channel : options_.channels) {
+        text += "pc:" + channel.name + ":" + std::to_string(static_cast<int>(channel.kind)) + ":" +
+                std::to_string(static_cast<int>(channel.direction)) + ";";
+    }
+    const ConnectionSettings& transport = options_.session.transport;
+    text += "t:" + std::to_string(transport.mtu) + ":" + std::to_string(transport.maxMessageBytes) + ":" +
+            std::to_string(transport.reliableWindow) + ";";
+    return Base::Fnv1a64(text);
+}
 
 NetTime NetService::Now() const {
     if (options_.clock) return options_.clock();

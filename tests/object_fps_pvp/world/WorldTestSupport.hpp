@@ -8,6 +8,7 @@
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
 #include "object_fps_pvp/world/Player.hpp"
@@ -478,6 +479,7 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     O::ProductDescription description;
     description.name = "pvp-match";
     N::NetProductOptions net;
+    net.channels = object_fps_pvp::world::NetChannels();
     net.role = N::NetRole::Server;
     net.link = std::move(link);
     net.clock = std::move(clock);
@@ -509,6 +511,7 @@ inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameCon
     O::ProductDescription description;
     description.name = "pvp-client";
     N::NetProductOptions net;
+    net.channels = object_fps_pvp::world::NetChannels();
     net.role = N::NetRole::Client;
     net.link = std::move(link);
     net.clock = std::move(clock);

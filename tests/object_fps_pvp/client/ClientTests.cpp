@@ -7,6 +7,7 @@
 #include "../world/WorldTestSupport.hpp"
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/client/ClientWorld.hpp"
 #include "object_fps_pvp/client/Departure.hpp"
 #include "object_fps_pvp/data/ArenaMap.hpp"
@@ -387,6 +388,7 @@ struct Setup final {
         O::ProductDescription description;
         description.name = "pvp-client";
         N::NetProductOptions net;
+        net.channels = object_fps_pvp::world::NetChannels();
         net.role = N::NetRole::Client;
         net.link = std::make_shared<N::MemoryLink>(first.second);
         net.clock = reader;
@@ -6150,6 +6152,7 @@ struct NetworkClient final {
         O::ProductDescription description;
         description.name = "pvp-client";
         N::NetProductOptions net;
+        net.channels = object_fps_pvp::world::NetChannels();
         net.role = N::NetRole::Client;
         description.options.Set(net);
         PC::ClientStart start;

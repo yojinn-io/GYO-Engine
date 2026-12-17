@@ -31,7 +31,9 @@ namespace GYO::Engine::Net {
 // result per entity and tick; net-relationship declaration 6.11), and a relationship's source goes with the
 // structure.
 // 6: the reliable channel carries the product's client messages (ClientMessage, kind 7; save-loadout declaration 5.2).
-inline constexpr std::uint32_t kNetProtocolVersion = 6;
+// 7: the channels (net channels declaration 4.3): structure on 0, values on 1, confirmations, resyncs and DiffReset on
+// 2, inputs on 3, the product's messages on the product's channels from 4 (a client of 6 reads them on others).
+inline constexpr std::uint32_t kNetProtocolVersion = 7;
 
 // Why a connection ended or was never made. Zero is not a reason.
 enum class DisconnectReason : std::uint8_t {

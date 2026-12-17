@@ -35,8 +35,8 @@
     "net-module-declaration D-2"
    ],
    "file": "engine/modules/net/src/Connection.cpp",
-   "find": "    const NetTime resendDelay = std::max(smoothedRtt_ * 3 / 2, settings_.resendMinDelay);",
-   "replace": "    const NetTime resendDelay = settings_.resendMinDelay;",
+   "find": "        const NetTime resendDelay = std::max(\n            NetTime{static_cast<NetTime::rep>(static_cast<double>(smoothedRtt_.count()) * channel.settings.resendFactor)},\n            channel.settings.resendMinDelay);",
+   "replace": "        const NetTime resendDelay = channel.settings.resendMinDelay;",
    "target": "gyo_net_tests",
    "cases": "connection: the resend delay*",
    "expect": "a\\ piece\\ is\\ not\\ resent\\ before\\ 1\\.5\\ x\\ RTT"
@@ -2123,8 +2123,8 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "    if (up.connection->Send(kClientMessageChannel, body)) {",
-   "replace": "    if (up.connection->Send(kReliableChannel, body)) {",
+   "find": "    if (up.connection->Send(*link.registry->clientMessages[wire]->channelIndex, body)) {",
+   "replace": "    if (up.connection->Send(kConfirmChannel, body)) {",
    "target": "gyo_net_tests",
    "cases": "client message: what a client writes*",
    "expect": "\\[nc\\-arrives\\]"
@@ -2201,7 +2201,7 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "    for (const auto& entry : clientMessages) text += \"cm:\" + entry->name + \":\" + std::to_string(entry->version) + \";\";\n",
+   "find": "    for (const auto& entry : clientMessages) text += \"cm:\" + entry->name + \":\" + std::to_string(entry->version) + \":ch=\" + entry->channel + \";\";\n",
    "replace": "",
    "target": "gyo_net_tests",
    "cases": "client message: the protocol hash*",
@@ -2227,8 +2227,8 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size()) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n",
-   "replace": "                !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size()) {\n",
+   "find": "                    registry->clientMessages[wire]->channelIndex != index) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n",
+   "replace": "                    registry->clientMessages[wire]->channelIndex != index) {\n",
    "target": "gyo_net_tests",
    "cases": "client message: what the server cannot read*",
    "expect": "\\[nc\\-dropped\\] unreadable"
@@ -2279,8 +2279,8 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (generation != service->Generation()) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];\n                continue;\n            }\n            if (messageEpoch",
-   "replace": "            if (messageEpoch",
+   "find": "                if (generation != service->Generation()) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];\n                    continue;\n                }\n                std::span<const std::byte> bytes;\n                (void)reader.Bytes(reader.Remaining(), bytes);\n                take(",
+   "replace": "                std::span<const std::byte> bytes;\n                (void)reader.Bytes(reader.Remaining(), bytes);\n                take(",
    "target": "gyo_net_tests",
    "cases": "client message: what the server cannot read*",
    "expect": "\\[nc\\-dropped\\] another server World"
@@ -2292,8 +2292,8 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (messageEpoch != epoch) {",
-   "replace": "            if (false) {",
+   "find": "            if (message.epoch < epoch) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];",
+   "replace": "            if (false) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];",
    "target": "gyo_net_tests",
    "cases": "client message: what the server cannot read*",
    "expect": "\\[nc\\-dropped\\] another client epoch"
@@ -3007,6 +3007,343 @@
    "target": "gyo_net_tests",
    "cases": "diff: T22*",
    "expect": "DI\\-1|DI\\-4|clients end with|AfterDirectWrite|directWrites"
+  },
+  {
+   "id": "nch-reliable-not-popped",
+   "what": "Acknowledge pops the acknowledged messages of an OrderedReliable channel only (the old way): an UnorderedReliable or SequencedReliable sender keeps them",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Connection.cpp",
+   "find": "        if (!IsReliable(channel.settings.kind)) continue;\n        while (!channel.outgoing.empty() && channel.outgoing.front().open == 0) channel.outgoing.pop_front();\n    }\n}",
+   "replace": "        if (channel.settings.kind != ChannelKind::OrderedReliable) continue;\n        while (!channel.outgoing.empty() && channel.outgoing.front().open == 0) channel.outgoing.pop_front();\n    }\n}",
+   "target": "gyo_net_tests",
+   "cases": "channelkind: *",
+   "expect": "senderPending|the\\ sender\\ holds\\ nothing"
+  },
+  {
+   "id": "nch-resend-setting-ignored",
+   "what": "the sender resends after a fixed 1.5 x RTT with no floor, not its channel's settings",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Connection.cpp",
+   "find": "* channel.settings.resendFactor)},\n            channel.settings.resendMinDelay);",
+   "replace": "* 1.5)},\n            NetTime{0});",
+   "target": "gyo_net_tests",
+   "cases": "channelkind: each channel resends*",
+   "expect": "resends\\ after|waits\\ 3|nothing\\ is\\ due"
+  },
+  {
+   "id": "nch-unordered-waits",
+   "what": "an UnorderedReliable channel hands out in order (waits for a missing message)",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Connection.cpp",
+   "find": "    case ChannelKind::UnorderedReliable: DeliverUnordered(channel, index); return;",
+   "replace": "    case ChannelKind::UnorderedReliable: DeliverReliable(channel, index); return;",
+   "target": "gyo_net_tests",
+   "cases": "channelkind: UnorderedReliable*",
+   "expect": "handed\\ out\\ before\\ an\\ older\\ missing\\ one"
+  },
+  {
+   "id": "nch-sequenced-older-delivered",
+   "what": "a sequenced channel hands out a message older than the newest it handed out",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Connection.cpp",
+   "find": "    if (channel.newestDelivered && !SequenceNewer(id, *channel.newestDelivered)) {",
+   "replace": "    if (channel.newestDelivered && id == *channel.newestDelivered) {",
+   "target": "gyo_net_tests",
+   "cases": "channelkind: Sequenced*",
+   "expect": "only\\ increase|Superseded"
+  },
+  {
+   "id": "nch-server-message-on-structure",
+   "what": "the server sends its messages on kStructureChannel, not the channel of their registration",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                if (connection->Send(*entry.channelIndex, messageBody)) {",
+   "replace": "                if (connection->Send(kStructureChannel, messageBody)) {",
+   "target": "gyo_net_tests",
+   "cases": "channel: C2 *",
+   "expect": "nch\\-c2\\-"
+  },
+  {
+   "id": "nch-all-on-first-product-channel",
+   "what": "the server sends every message on the first product channel, whatever its registration",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                if (connection->Send(*entry.channelIndex, messageBody)) {",
+   "replace": "                if (connection->Send(kFirstProductChannel, messageBody)) {",
+   "target": "gyo_net_tests",
+   "cases": "channel: C2b*",
+   "expect": "nch\\-c2b\\-"
+  },
+  {
+   "id": "nch-held-not-waiting",
+   "what": "a server message from a product channel is handed out without waiting for the structure it needs",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        if (!StructureApplied(it->requiredStructure, state.appliedStructureTick)) {\n            ++it;",
+   "replace": "        if (false) {\n            ++it;",
+   "target": "gyo_net_tests",
+   "cases": "channel: C6*",
+   "expect": "nch\\-c6\\-"
+  },
+  {
+   "id": "nch-rejected-structure-old-tick",
+   "what": "when this tick's structure update is refused, a message still needs the last structure sent",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "needed = structureRefused ? std::optional<std::uint32_t>(tick) : ledger.lastStructureTick;",
+   "replace": "needed = structureRefused ? ledger.lastStructureTick : ledger.lastStructureTick;",
+   "target": "gyo_net_tests",
+   "cases": "channel: C9 *",
+   "expect": "nch\\-c9\\-"
+  },
+  {
+   "id": "nch-structure-not-owed",
+   "what": "a refused structure update is not owed: when its changes undo themselves no update goes out, and the message of its tick waits for ever",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                    structureRefused = true;\n                    ledger.structureOwed = true;",
+   "replace": "                    structureRefused = true;",
+   "target": "gyo_net_tests",
+   "cases": "channel: C9b*",
+   "expect": "nch\\-c9b\\-"
+  },
+  {
+   "id": "nch-new-epoch-dropped",
+   "what": "a client message of an epoch newer than the server's ledger is dropped as StaleEpoch, not kept",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "            } else if (message.epoch > epoch) {\n                stillEarly.push_back(std::move(message));",
+   "replace": "            } else if (message.epoch > epoch) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];",
+   "target": "gyo_net_tests",
+   "cases": "channel: C10*",
+   "expect": "nch\\-c10\\-"
+  },
+  {
+   "id": "nch-early-peer-gone-uncounted",
+   "what": "the early messages of a Peer that went are dropped without a count",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        (void)world.Modify<NetInbox>([count](NetInbox& box) { box.earlyDroppedWithPeer += count; });",
+   "replace": "        (void)count;",
+   "target": "gyo_net_tests",
+   "cases": "channel: C10*",
+   "expect": "nch\\-c10\\-peer\\-gone"
+  },
+  {
+   "id": "nch-held-cleared-uncounted",
+   "what": "the server messages held for an older server World are cleared without a count",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        state.drops[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)] += state.heldMessages.size();\n        state.heldMessages.clear();",
+   "replace": "        state.heldMessages.clear();",
+   "target": "gyo_net_tests",
+   "cases": "channel: C11*",
+   "expect": "nch\\-c11\\-"
+  },
+  {
+   "id": "nch-hash-no-table",
+   "what": "the protocol hash does not take the product's channel table",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/NetService.cpp",
+   "find": "    for (const NetChannel& channel : options_.channels) {\n        text += \"pc:\" + channel.name + \":\" + std::to_string(static_cast<int>(channel.kind)) + \":\" +\n                std::to_string(static_cast<int>(channel.direction)) + \";\";\n    }\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "channel: C4*",
+   "expect": "nch\\-c4\\-table"
+  },
+  {
+   "id": "nch-hash-no-transport",
+   "what": "the protocol hash does not take mtu, maxMessageBytes and reliableWindow",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/NetService.cpp",
+   "find": "    text += \"t:\" + std::to_string(transport.mtu) + \":\" + std::to_string(transport.maxMessageBytes) + \":\" +\n            std::to_string(transport.reliableWindow) + \";\";",
+   "replace": "    (void)transport;",
+   "target": "gyo_net_tests",
+   "cases": "channel: C4*",
+   "expect": "nch\\-c4\\-transport"
+  },
+  {
+   "id": "nch-hash-no-message-channel",
+   "what": "the protocol hash does not take a server message's channel",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "std::to_string(entry->version) + \":ch=\" + entry->channel + (entry->independent ? \":independent\" : \"\") + \";\";",
+   "replace": "std::to_string(entry->version) + (entry->independent ? \":independent\" : \"\") + \";\";",
+   "target": "gyo_net_tests",
+   "cases": "channel: C4*",
+   "expect": "nch\\-c4\\-message\\-channel"
+  },
+  {
+   "id": "nch-hash-priority",
+   "what": "the protocol hash takes a channel's priority, a setting of the sender only",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/NetService.cpp",
+   "find": "                std::to_string(static_cast<int>(channel.direction)) + \";\";",
+   "replace": "                std::to_string(static_cast<int>(channel.direction)) + \":\" + std::to_string(channel.priority) + \";\";",
+   "target": "gyo_net_tests",
+   "cases": "channel: C4*",
+   "expect": "nch\\-c4\\-sender\\-only"
+  },
+  {
+   "id": "nch-check-direction",
+   "what": "NT-E7 does not look at a channel's direction",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/NetModule.cpp",
+   "find": "            if (direction != way && direction != ChannelDirection::Both) {",
+   "replace": "            if (direction != way && direction != ChannelDirection::Both && false) {",
+   "target": "gyo_net_tests",
+   "cases": "channel: C3*",
+   "expect": "nch\\-c3\\-direction"
+  },
+  {
+   "id": "nch-check-unknown",
+   "what": "NT-E7 does not report a channel that is not one of the Product's",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/NetModule.cpp",
+   "find": "            if (!index) {\n                context.Report(\"NT-E7\"",
+   "replace": "            if (!index) {\n                if (false) context.Report(\"NT-E7\"",
+   "target": "gyo_net_tests",
+   "cases": "channel: C3*",
+   "expect": "nch\\-c3\\-unknown"
+  },
+  {
+   "id": "nch-wrong-channel-accepted",
+   "what": "the client takes a server message from another product channel than its registration's",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "wire >= registry->messages.size() || registry->messages[wire]->channelIndex != index) {",
+   "replace": "wire >= registry->messages.size()) {",
+   "target": "gyo_net_tests",
+   "cases": "channel: C5*",
+   "expect": "nch\\-c5\\-server"
+  },
+  {
+   "id": "nch-wrong-channel-accepted-server",
+   "what": "the server takes a client message from another product channel than its registration's",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                    !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size() ||\n                    registry->clientMessages[wire]->channelIndex != index) {",
+   "replace": "                    !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size()) {",
+   "target": "gyo_net_tests",
+   "cases": "channel: C5*",
+   "expect": "nch\\-c5\\-client"
+  },
+  {
+   "id": "nch-confirm-on-inputs",
+   "what": "the client sends its confirmations on kInputsChannel",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        (void)connection->Send(kConfirmChannel, body);\n        state.confirmationsSent",
+   "replace": "        (void)connection->Send(kInputsChannel, body);\n        state.confirmationsSent",
+   "target": "gyo_net_tests",
+   "cases": "replication: a tick without changes*",
+   "expect": "a\\ confirmed\\ value\\ is\\ not\\ sent\\ again"
+  },
+  {
+   "id": "nch-values-split",
+   "what": "the server sends its value parts (with their operations) on a second unreliable channel (kInputsChannel)",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                (void)connection->Send(kValuesChannel, body);",
+   "replace": "                (void)connection->Send(kInputsChannel, body);",
+   "target": "gyo_net_tests",
+   "cases": "diff: C7*",
+   "expect": "nch\\-c7\\-"
+  },
+  {
+   "id": "nch-independent-waits",
+   "what": "an independent server message waits for the structure as any other",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                messageWriter.Value(entry.independent ? 0u : StructureOnWire(needed));",
+   "replace": "                messageWriter.Value(StructureOnWire(needed));",
+   "target": "gyo_net_tests",
+   "cases": "channel: C12*",
+   "expect": "nch\\-c12\\-at\\-once|nch\\-c12\\-before\\-entity"
+  },
+  {
+   "id": "nch-early-after-new",
+   "what": "the client messages kept for a newer epoch are taken after the ones read in the same frame, not before (their order on the channel is lost)",
+   "guards": [
+    "net-channels declaration 7",
+    "net NT-12",
+    "net NT-3"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "        // The ones kept before first: they were read before the ones now waiting.\n        if (auto kept = early.find(peer); kept != early.end()) {\n            for (NetInbox::Early& message : kept->second) take(std::move(message));\n        }\n        for (std::size_t c = 0; c < channels.size() && connection != nullptr; ++c) {\n            if (channels[c].direction == ChannelDirection::ServerToClient) continue;\n            const std::size_t index = kFirstProductChannel + c;\n            while (auto message = connection->Pop(index)) {\n                NetReader reader(*message);\n                std::uint8_t kind = 0;\n                std::uint32_t generation = 0, messageEpoch = 0;\n                std::uint16_t wire = 0;\n                if (!reader.Value(kind) || kind != static_cast<std::uint8_t>(Kind::ClientMessage) || !reader.Value(generation) ||\n                    !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size() ||\n                    registry->clientMessages[wire]->channelIndex != index) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n                    continue;\n                }\n                if (generation != service->Generation()) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];\n                    continue;\n                }\n                std::span<const std::byte> bytes;\n                (void)reader.Bytes(reader.Remaining(), bytes);\n                take(NetInbox::Early{wire, messageEpoch, std::vector<std::byte>(bytes.begin(), bytes.end())});\n            }\n        }\n",
+   "replace": "        for (std::size_t c = 0; c < channels.size() && connection != nullptr; ++c) {\n            if (channels[c].direction == ChannelDirection::ServerToClient) continue;\n            const std::size_t index = kFirstProductChannel + c;\n            while (auto message = connection->Pop(index)) {\n                NetReader reader(*message);\n                std::uint8_t kind = 0;\n                std::uint32_t generation = 0, messageEpoch = 0;\n                std::uint16_t wire = 0;\n                if (!reader.Value(kind) || kind != static_cast<std::uint8_t>(Kind::ClientMessage) || !reader.Value(generation) ||\n                    !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size() ||\n                    registry->clientMessages[wire]->channelIndex != index) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n                    continue;\n                }\n                if (generation != service->Generation()) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];\n                    continue;\n                }\n                std::span<const std::byte> bytes;\n                (void)reader.Bytes(reader.Remaining(), bytes);\n                take(NetInbox::Early{wire, messageEpoch, std::vector<std::byte>(bytes.begin(), bytes.end())});\n            }\n        }\n        // The ones kept before first: they were read before the ones now waiting.\n        if (auto kept = early.find(peer); kept != early.end()) {\n            for (NetInbox::Early& message : kept->second) take(std::move(message));\n        }\n",
+   "target": "gyo_net_tests",
+   "cases": "channel: C10b*",
+   "expect": "nch\\-c10b\\-order"
   }
  ]
 }

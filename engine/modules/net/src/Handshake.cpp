@@ -1,5 +1,7 @@
 #include "engine/net/Handshake.hpp"
 
+#include <array>
+#include <cstddef>
 #include <string>
 
 #include "ByteCursor.hpp"
@@ -92,8 +94,11 @@ std::uint64_t ChallengeOf(const std::uint64_t secret, const Endpoint from, const
     U64(writer, secret);
     U64(writer, from.value);
     writer.Bytes(requestBody);
-    const std::string hex = Base::Sha256(keyed);
-    return std::stoull(hex.substr(0, 16), nullptr, 16);
+    // The digest's first 8 bytes, big-endian.
+    const std::array<std::byte, 32> digest = Base::Sha256Digest(keyed);
+    std::uint64_t challenge = 0;
+    for (std::size_t i = 0; i < 8; ++i) challenge = (challenge << 8) | std::to_integer<std::uint64_t>(digest[i]);
+    return challenge;
 }
 
 void EncodeRequestBody(const ConnectRequest& request, std::vector<std::byte>& out) {

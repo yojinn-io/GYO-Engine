@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -23,6 +24,25 @@ namespace GYO::Engine::Net {
 
 enum class NetRole : std::uint8_t { Server = 1, Client };
 
+// Which way a product channel carries messages: a server message needs ServerToClient or Both, a client message
+// ClientToServer or Both (NT-E7). The two directions of a channel are separate streams.
+enum class ChannelDirection : std::uint8_t { ServerToClient = 1, ClientToServer, Both };
+
+// One of the product's channels (NetProductOptions::channels; net channels declaration 4.1), after the net Module's
+// own four: the messages registered on it (NetEntry::ServerMessage, ClientMessage, by its name) share its kind and its
+// order, and wait only behind each other (lightyear crates/transport/transport/src/channel/registry.rs, a channel the
+// author registers with its mode, direction and priority).
+struct NetChannel final {
+    std::string name;
+    ChannelKind kind = ChannelKind::OrderedReliable;
+    ChannelDirection direction = ChannelDirection::Both;
+    // Pieces of a higher priority go into a packet first (ChannelSettings::priority).
+    std::int32_t priority = 0;
+    // The reliable kinds' resend delay: max(resendFactor x RTT, resendMinDelay) (ChannelSettings).
+    double resendFactor = 1.5;
+    NetTime resendMinDelay{0};
+};
+
 // ProductDescription::options.
 struct NetProductOptions final {
     NetRole role = NetRole::Server;
@@ -31,8 +51,12 @@ struct NetProductOptions final {
     // Instead of UDP: a Link the product or a test gives (a MemoryLink end).
     std::shared_ptr<Link> link;
     // Whom a client connects to is not here: each client World says it (NetConnectTarget, net page D-8).
-    // The thresholds and the transport's channels (both ends list the same channels).
+    // The thresholds and the transport's settings; its channels are the net Module's (Configure sets them: its own
+    // four, then channels below).
     SessionSettings session;
+    // The product's channels. Both ends list the same ones in the same order (the protocol hash compares them): a
+    // name each, not empty, not twice (NT-E8).
+    std::vector<NetChannel> channels;
     // A server's product decides before a client is accepted (an Err: Refused).
     ServerHost::Admission admission;
     // The time of the IO layer (liveness and RTT only, never decision data, D-9); none: core/time's monotonic
@@ -87,6 +111,12 @@ public:
     [[nodiscard]] ClientSession* Client() noexcept { return client_ ? &*client_ : nullptr; }
     [[nodiscard]] const ClientSession* Client() const noexcept { return client_ ? &*client_ : nullptr; }
     [[nodiscard]] const NetProductOptions& Options() const noexcept { return options_; }
+    // The transport channel of the product's channel named name (after the net Module's own), or nullopt.
+    [[nodiscard]] std::optional<std::size_t> ChannelIndex(std::string_view name) const;
+    // The product's channels (name, kind, direction, in order) and the transport's wire settings (mtu,
+    // maxMessageBytes, reliableWindow), hashed: what both ends must agree on besides the registrations (NT-12 (2)).
+    // Priorities and resend settings are only the sender's: not taken.
+    [[nodiscard]] std::uint64_t TransportHash() const;
     // The local address of the UDP socket the Module opened, or nullopt (a Link the product gave, or a client whose
     // socket is not open yet: it opens with the first NetConnectTarget).
     [[nodiscard]] std::optional<OS::SocketAddress> UdpAddress() const;

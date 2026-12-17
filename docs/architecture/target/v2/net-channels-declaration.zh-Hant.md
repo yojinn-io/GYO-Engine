@@ -367,7 +367,7 @@ void ClientMessage(std::string name, std::string channel, Codec<M> codec);
 | `nch-diffreset-own-channel` | `DiffReset` 改送另一條通道（`kInputsChannel`） | C8 |
 | `nch-independent-waits`（Q2＝A） | independent 的也等結構 | C12 |
 
-既有的，`find` 落在改動範圍的照 D184 重跑（`docs/architecture/target/v2/scripts/net_mutations.json`）：`nt-challenge-unchecked`、`nt-resync-ignored`、`nc-wrong-channel`、`nc-hash-without-client`、`nc-hash-same-prefix`、`nc-kind-unchecked`、`nt-ordered-no-dedup`、`nt-fragment-incomplete`、`nt-packet-no-dedup`、`nt-timeout-uncounted`、`nt-ack-ignores-pieces`、`nt-value-before-structure`，以及 #499 在基礎裡時 `DiffReset` 那幾條。`find` 因改寫而失效的照原意改寫（不改 `expect`）。完整重跑在合併前背景跑一次（Linux 主機，先問主會話）。
+既有的，`find` 落在改動範圍的照 D184 重跑（`docs/architecture/target/v2/scripts/net_mutations.json`）：`nt-challenge-unchecked`、`nt-resync-ignored`、`nc-wrong-channel`、`nc-hash-without-client`、`nc-hash-same-prefix`、`nc-kind-unchecked`、`nt-ordered-no-dedup`、`nt-fragment-incomplete`、`nt-packet-no-dedup`、`nt-timeout-uncounted`、`nt-ack-ignores-pieces`、`nt-value-before-structure`，以及 #499 在基礎裡時 `DiffReset` 那幾條。`find` 因改寫而失效的照原意改寫（不改 `expect`）。〔2026-12-17 改，主會話 HANDOFF `v8-arch-gyo2-1217-mutation-principle`、`-1217-mutation-decoupled`：只跑三種——改動行上的、本批新加或改過的、殺它的測試本批被改過的；只跑 net 這一層；不做完整重跑。本批該跑的交突變佇列卡，合併不等它的結果。〕
 
 ---
 
@@ -473,3 +473,17 @@ Q1＝B 減約 3 h，Q1＝A 減約 7 h；Q2＝B 減 2 h；Q3＝A 減 1 h。**停�
 - #499 的 `DiffReset` 相關突變數、C7、C8 用到的 #499 測試名（`net.diff`、`[sd-cursor-forward]`）照 #499 的核准資料寫，S0 定了基礎之後對源碼確認。
 - 寫入偵測卡（`v8-arch-gyo2-diff-write-detection`）的內容沒有讀。
 - 印出 protocol hash 的三個測試是比「兩端相同」還是比常數，沒逐一讀。
+
+---
+
+## 13. 實作後的偏離（2026-12-17，動工後補記）
+
+| # | 宣告 | 實作 | 理由 |
+|---|---|---|---|
+| X-1 | 第 5 節：S0 先寫失敗的測試，S1 再改 `Connection` | S1（五種可靠性、每條通道的重送設定）先做、先 commit（`ce8defc1d`），S0 的 C2、C9、C10 之後在舊的路由上跑過、確認失敗（證據 `build/evidence/v8-arch-gyo2-net-channels/s0-*`） | S0 的測試要用 S1 的型別才編得過；失敗的是 S2 的路由，S1 不影響它們的判定 |
+| X-2 | 4.5（B1）：結構被拒時訊息要的結構是本 tick | 加帳本 `PeerLedger::structureOwed`：被拒的改變自己抵消、沒有東西可送時，下一個 tick 照樣送一則空的結構更新 | 只寫「本 tick」時，被拒的改變若在下一 tick 互相抵消，就再也不會有那個 tick 的結構更新，訊息永遠等著。C9b 守它 |
+| X-3 | 6.1 C3：NT-E8 連帶 NT-E1 | 只有 NT-E8 | NT-E8 在 `Configure`（Product 層），報了就不建 `NetService`、Product 建不起來，走不到 World 的 NT-E1。宣告的前提錯了；NT-E1 的訊息維持原文 |
+| X-4 | 6.1 C6：三種通道 | 五種都跑 | Q1＝C 有五種，兩個序列的也要守「等結構」 |
+| X-5 | 6.1 | 多 C9b（見 X-2）、C2b（一條產品通道丟片不擋另一條） | 守新加的 `structureOwed` 與「不同產品通道之間不互相等」 |
+| X-6 | 4.11：RC-NT20～24 | RC-NT22～26（另加 RC-NT26：伺服器為新 epoch 保留的 Client 訊息沒有上限） | #499 E-b（2026-12-16）已用掉 RC-NT20、21。RC-NT26 是 C10 的 epoch 保留帶來的限界 |
+| X-7 | 6.1 C8、第 7 節 `nch-diffreset-own-channel` | 本卡不放 C8 與該突變，移到差分修正卡 | C8 在 gyo2 `964d02740`（本卡之前）上本來就會失敗：#499 差分機制的既有缺陷，不是通道造成的（證據 `build/evidence/v8-arch-gyo2-net-channels/c8-*`；測試 `c8-test.patch`、突變 `c8-mutants.json`）。主會話 2026-12-17 選 B |

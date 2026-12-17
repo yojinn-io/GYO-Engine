@@ -72,13 +72,20 @@ inline void HashValue(Kernel::Hasher& h, const PeerDisconnected& v) {
 }
 
 
-// The transport channels of the net Module (both ends): replication's reliable messages, its values, and the
-// product's client messages.
-inline constexpr std::size_t kReliableChannel = 0;
+// The transport channels of the net Module (both ends; net channels declaration 4.3, after bevy_replicon's
+// ServerChannel::{Updates, Mutations} and ClientChannel::MutationAcks, src/shared/backend/channels.rs:38-49), each one
+// way; then the product's channels (NetProductOptions::channels) from kFirstProductChannel on.
+// Server to client, Ordered Reliable: the structure updates, applied whole and in order.
+inline constexpr std::size_t kStructureChannel = 0;
+// Server to client, Unreliable: the value parts. Every value and diff of one (entity, wire) goes here, one stream
+// (NT-12 (5)).
 inline constexpr std::size_t kValuesChannel = 1;
-// The product's client messages (NetEntry::ClientMessage; save-loadout declaration 5.2): their own reliable channel, so
-// they neither fill the queue the confirmations and resyncs go through nor hold them up behind a large message.
-inline constexpr std::size_t kClientMessageChannel = 2;
+// Client to server, Ordered Reliable: the confirmations, the resyncs and the requests for a whole value (DiffReset),
+// read in the order the client wrote them (NT-12 (6)).
+inline constexpr std::size_t kConfirmChannel = 2;
+// Client to server, Unreliable: the inputs (D-11).
+inline constexpr std::size_t kInputsChannel = 3;
+inline constexpr std::size_t kFirstProductChannel = 4;
 
 class NetModule final : public Orchestration::Module {
 public:

@@ -7,6 +7,7 @@
 #include "engine/authority/AuthorityStrategy.hpp"
 #include "engine/authority/Consistency.hpp"
 #include "engine/authority/Registrations.hpp"
+#include "engine/base/Fnv1a.hpp"
 #include "engine/entity_ids/RangeAllotter.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/kernel/World.hpp"
@@ -43,7 +44,10 @@ Stamp StampOf(const WorldTime::Tick& tick) { return Stamp{static_cast<std::uint3
 
 HandshakeFacts Facts(const NetWorldLink& link, const WorldTime::FixedTime& fixed, const IdRange& range) {
     HandshakeFacts facts;
-    facts.protocolHash = link.registry ? link.registry->Hash() : NetRegistry{}.Hash();
+    // The registrations and the transport (the product's channels, the wire settings: NT-12 (2)), one hash.
+    const std::uint64_t registrations = link.registry ? link.registry->Hash() : NetRegistry{}.Hash();
+    const std::uint64_t transport = link.service != nullptr ? link.service->TransportHash() : 0;
+    facts.protocolHash = Base::Fnv1a64(std::to_string(registrations) + ";" + std::to_string(transport));
     facts.stepNanoseconds = fixed.accumulator.Step();
     facts.idRange = link.idRange.value_or(range);
     facts.fingerprint = link.fingerprint;
@@ -179,9 +183,38 @@ void NetModule::Configure(Orchestration::ProductSetup& setup) {
     const NetProductOptions* given = setup.Options<NetProductOptions>();
     if (given == nullptr) return; // G-1: no settings, nothing made, no socket opened
     NetProductOptions options = *given;
-    // The transport's channels are the net Module's own: replication's reliable messages, its values, then the
-    // product's client messages (their own reliable channel, below the replication's).
-    options.session.transport.channels = {{ChannelKind::OrderedReliable, 1}, {ChannelKind::Unreliable, 0}, {ChannelKind::OrderedReliable, 0}};
+    // The product's channels (NT-E8): a name each, not empty, not twice; with the net Module's four, at most 255 (the
+    // channel is a byte on the wire). Refused like NT-E4: no NetService is made, and the Product is not built.
+    if (kFirstProductChannel + options.channels.size() > 255) {
+        setup.Report("NT-E8", "the net Module's channels: " + std::to_string(options.channels.size()) +
+                                  " product channels and its own " + std::to_string(kFirstProductChannel) + " are more than 255");
+        return;
+    }
+    for (std::size_t i = 0; i < options.channels.size(); ++i) {
+        const std::string& name = options.channels[i].name;
+        if (name.empty()) {
+            setup.Report("NT-E8", "the net Module's channels: product channel " + std::to_string(i) + " has no name");
+            return;
+        }
+        for (std::size_t j = 0; j < i; ++j) {
+            if (options.channels[j].name == name) {
+                setup.Report("NT-E8", "the net Module's channels: the name '" + name + "' is given twice");
+                return;
+            }
+        }
+    }
+    // The transport's channels are the net Module's: its own four (kStructureChannel to kInputsChannel), then the
+    // product's in their order. The reliable ones of its own come first in a packet; their resend settings are the
+    // transport's defaults.
+    std::vector<ChannelSettings> channels = {{ChannelKind::OrderedReliable, 1}, {ChannelKind::Unreliable, 0},
+                                             {ChannelKind::OrderedReliable, 1}, {ChannelKind::Unreliable, 0}};
+    for (const NetChannel& channel : options.channels) {
+        ChannelSettings settings{channel.kind, channel.priority};
+        settings.resendFactor = channel.resendFactor;
+        settings.resendMinDelay = channel.resendMinDelay;
+        channels.push_back(settings);
+    }
+    options.session.transport.channels = std::move(channels);
     std::shared_ptr<Link> link = options.link;
     // A server listens from the start; a client's socket opens with its first NetConnectTarget (net-connect-target
     // 4.5: a Product whose client Worlds never name a server never opens one).
@@ -363,6 +396,24 @@ void NetModule::Check(const Kernel::FrozenRegistry&, Orchestration::WorldCheck& 
     }
     if (!service->Bind(context.WorldName())) {
         context.Report("NT-E3", "World '" + context.WorldName() + "' has a net role, but another World of the Product has one");
+    }
+    // NT-E7: a message's channel is one of the product's, and carries the message's way.
+    if (const NetRegistrations* table = context.Buffer().Find<NetRegistrations>(); table != nullptr) {
+        auto check = [&](const MessageEntryBase& entry, const ChannelDirection way, const char* what) {
+            const std::optional<std::size_t> index = service->ChannelIndex(entry.channel);
+            if (!index) {
+                context.Report("NT-E7", "World '" + context.WorldName() + "': the " + what + " '" + entry.name + "' is on the channel '" +
+                                            entry.channel + "', which is not one of the Product's (NetProductOptions::channels)");
+                return;
+            }
+            const ChannelDirection direction = service->Options().channels[*index - kFirstProductChannel].direction;
+            if (direction != way && direction != ChannelDirection::Both) {
+                context.Report("NT-E7", "World '" + context.WorldName() + "': the " + what + " '" + entry.name + "' is on the channel '" +
+                                            entry.channel + "', which does not carry messages that way");
+            }
+        };
+        for (const auto& entry : table->registry.messages) check(*entry, ChannelDirection::ServerToClient, "server message");
+        for (const auto& entry : table->registry.clientMessages) check(*entry, ChannelDirection::ClientToServer, "client message");
     }
     // K3 (B2 of PR-2's review; the user's U2 (a)): a replicated Resource that rolls back reaches the rollback Module
     // only as ResourceValue<R>, which needs the value type to be the Resource. With another value type its apply

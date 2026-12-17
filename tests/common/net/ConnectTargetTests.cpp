@@ -124,7 +124,7 @@ TEST_CASE("connect-target: J3 a replacement's extra gives the target (the lobby'
 
 TEST_CASE("connect-target: J4 J5 over UDP the socket opens with the first target; a target of the other kind connects to nothing") {
     // A server listens from the start.
-    N::NetProductOptions serverOptions;
+    N::NetProductOptions serverOptions = TestNet();
     serverOptions.role = N::NetRole::Server;
     serverOptions.bind = OS::SocketAddress::Loopback(0);
     End server = GameEnd(N::NetRole::Server, GameRules{});

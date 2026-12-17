@@ -22,6 +22,7 @@
 // left click to fire, R to reload; Tab or Esc gives the mouse back.
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
 #include "object_fps_pvp/client/OverlayLines.hpp"
@@ -470,6 +471,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
     O::ProductDescription description;
     description.name = GYO_GAME_ID;
     N::NetProductOptions net;
+    net.channels = object_fps_pvp::world::NetChannels();
     net.role = N::NetRole::Client;
     net.session = start.config.net;
     description.options.Set(net);
