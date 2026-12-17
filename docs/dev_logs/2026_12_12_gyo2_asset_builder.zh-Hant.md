@@ -492,3 +492,9 @@ Opus／high（`pure-code-reviewer`），範圍 `d10c2ae5d..69db9520d`，只讀 c
 - L1：[run 49792305159](https://github.com/yojinn-io/GYO-Engine/actions/runs/49792305159)，三平台第一次就全過，CI gate 綠。
 - Linux 突變（`container_run.py`，catalogs，`8fa37a653..049e8fddc`，95 條）：seed 4 CPU／8 GiB、`--seed-jobs 4`，2 段各 2 CPU／4 GiB（主會話排的時段；當時主機另有別卡 4 段共 8 CPU，合計 12）。VALID：87 條跑、86 killed、存活 1，8 條只在 macOS（照規則跳過）。結束後 `clean`。證據：主 checkout `build/evidence/ab-items/summary.txt`。
   - 存活的 `tools-ab-record-spelling-first`：只在不分大小寫的卷上有作用。Linux 上測試走「拼法一致、重寫」那一支，`CheckSpelling` 拼法一致時都通過，突變前後行為一樣（Linux 上的等價突變）。darwin 兩輪都 killed。同組的 `tools-ab-case-*` 都標 `"platforms": ["darwin"]`，這條漏標，補上。不改測試、不改判定。
+
+### 合併前核准與 gyo2 合入（2026-12-17）
+
+- 使用者「#522 照建議，四項都選 A」（主會話轉，HANDOFF `v8-arch-gyo2-1217-522-mit-a`）：子宣告第 10 節 M-IT-1～4 標已定；架構頁 AB-DI6 的補充、AB-DI7 去掉「草案」。
+- 合入 origin/gyo2（`e35f773c6`，fetch＋merge，`9e148d160`），無衝突。合進來的程式碼在 Kernel、sdl_gpu、object_fps_pvp、world_inspection，沒碰 `tools/asset_builder`、`tests/asset_builder`。照 `-1217-mutation-principle` 的三類（改動行、本批新加或改過的突變、殺它的測試本批改過的），這張卡的都不受影響，不補跑。
+- L1：[run 49944584730](https://github.com/yojinn-io/GYO-Engine/actions/runs/49944584730)（`9e148d160`）三平台全過，CI gate 綠。
