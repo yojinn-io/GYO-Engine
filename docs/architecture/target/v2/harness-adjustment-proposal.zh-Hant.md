@@ -69,7 +69,7 @@ harness 調整（gyo2 搬到 master 後開動）
 |---|---|---|---|---|---|
 | `harness-rule-log-review` | 本卡 Opus／high | 敵對式檢查 Opus／high（第 8 節） | — | 已完成 | — |
 | `harness-dead-refs` | 本卡 Opus／medium | 主會話讀 diff | — | 2 h | 斷參照的正確指向要改規則意思才能寫通（不是單純換節號）→ 停，交主會話 |
-| `harness-mutation-select` | 本卡 Opus／high | 設計審查 Opus／high（批次表每批固定一步）＋純淨 Code Review Opus／high（工具，非機制級，D3） | Opus／high：重放 #510、#505、#521、#392，逐類說明舊選、新不選的突變仍被什麼守住（改判定的檢證）；必含 #392 的 `gh-linear-flag-not-pushed`、#505 的 4 條（`kr-restore-no-maintain` 等）；#474 的 `pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot` 在對不到的狀態下必須報錯；反例逐類各一（獨立 helper、golden／fixture、刪除或改名的案例、command 型、包裝函式定義的目標、沒有 target 的清單、`find` 對不到與對到兩處） | 8～10 h | (1) 重放時上面任一條已知該選的沒選到 → 停；(2) 新選取比舊的多出一半以上（#392 以外）→ 停，交主會話看取捨；(3) 要改 runner 的判定（killed／stale 的意思）→ 停（改判定） |
+| `harness-mutation-select` | 本卡 Opus／high | 設計審查 Opus／high（批次表每批固定一步）＋純淨 Code Review Opus／high（工具，非機制級，D3） | Opus／high：重放 #510、#505、#521、#392，逐類說明舊選、新不選的突變仍被什麼守住（改判定的檢證）；必含 #392 的 `gh-linear-flag-not-pushed`、#505 的 4 條（`kr-restore-no-maintain` 等）；#474 的 `pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot` 在對不到的狀態下必須報錯；反例逐類各一（獨立 helper、golden／fixture、刪除或改名的案例、command 型、包裝函式定義的目標、沒有 target 的清單、`find` 對不到與對到兩處；`origin/HEAD` 不存在時 `plan` 報錯） | 8～10 h | (1) 重放時上面任一條已知該選的沒選到 → 停；(2) 新選取比舊的多出一半以上（#392 以外）→ 停，交主會話看取捨；(3) 要改 runner 的判定（killed／stale 的意思）→ 停（改判定） |
 | `harness-resident-trim` | 本卡 Opus／medium（只合併、刪除，不寫新規則） | 主會話 | — | 1.5 h | 合併時發現兩處意思不同、要選一邊 → 停，交使用者 |
 | `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | 4 h | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
 | `harness-handoff-split` | 本卡 Opus／medium（`git mv` 部分 low） | 主會話（HANDOFF 的寫入者） | — | 2～3 h | 約好的時段內主會話仍有寫入、merge 有衝突 → 停，重約時段 |
@@ -102,10 +102,11 @@ harness 調整（gyo2 搬到 master 後開動）
 - 「只跑自己這一層」不另寫規則：三種都從這次的 diff 出發，沒動的層選不到。
 - 選取函式抽成一個模組，`container_run.py plan` 與本機 `run_mutations.py`（加 `--changed-since BASE`，印出選到的 id 與理由）共用，不再由卡片手選。`changed-files`、`catalogs`、`all` 保留。
 - 測試：`test_container_run.py` 補三種各自的正例與反例（上表檢證者的清單）。
-- 同批修三件清單問題（主會話轉自搬 master 卡，本卡已查證）：
+- 同批修四件（主會話轉自搬 master 卡，#529 宣告第 9 節；本卡已查證）：
   - (a) `tests/common/authority_scan/mutations.json` 18 條沒有 `target` 也沒有 `command`（它有自己的 runner），`container_run.py:180` 的 `group()` 會丟 `KeyError`：`container_run` 把這種格式的清單排除並在 plan 裡列出「用自己的 runner」。
   - (b) `od-win-connreset-on` 的 `platforms` 寫 `["windows"]`（`docs/architecture/plans/os-subsystem/scripts/mutations.json:2470-2472`），`sys.platform` 是 `win32`，所以哪裡都跳過：改成 `win32`，並掃全部清單的 `platforms` 值一次。
-  - (c) 註解規則不屬這批，見第 6 節 U5。
+  - (c) `container_run.py:53` 寫死 `BASE_REF = "origin/gyo2"`（`plan` 的 `--base-ref` 預設，`:817`、`:854`）。搬遷後的 PR 都指向 master，這個預設會算錯 merge base。改成讀 `origin/HEAD` 指向的預設分支（`git symbolic-ref refs/remotes/origin/HEAD`），讀不到就報錯、要求給 `--base-ref`，不換成另一個寫死的分支名；PR 指向別的分支時照舊手動給 `--base-ref`。改好之前，佇列卡手動給 `--base-ref origin/master`，gyo2 先不刪（搬 master 卡的安排）。
+  - (d) C4 的註解規則不屬這批，見第 6 節 U5（文字在第 3 節）。
 
 **試算**（只讀 git 的原型，主 checkout `build/evidence/v8-arch-gyo2-harness/`）：
 
