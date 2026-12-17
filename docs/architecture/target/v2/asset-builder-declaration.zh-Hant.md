@@ -20,7 +20,7 @@
 | AB-core | **已合併**（#508 → gyo2 `ca9631c08`，使用者說「合併」） | 照第 7 節的步驟。第 1～6 步的程式與測試完成（本機 macOS arm64：`gyo_asset_builder_tests` 49 案例、`gyo_audio_editor_tests` 35 案例、兩個 cli 測試、audio_editor gui 測試全過）。順序調整：第 2 步（搬 `Registration`）與第 6 步（audio_editor 拿掉登記）放在同一個 commit，讓每個 commit 都建得起來。突變：asset_builder 30／30、audio_editor 範圍 A 15／15 killed。修訂 2（第 15 節）對齊 T3 修訂 4（主會話 12-12 核過，合併前核准時一起確認）。第 7 步對齊測試（本機 2 案例過，臨時突變 3／3）與 AB-9（不選遊戲，本機過）完成。第 8 步設計審查（Opus／high，blocker 0）與純淨 Code Review（Fable／high，16 項）的處理完成（dev_log〈第 8 步〉；改判定 5 處；突變重跑 asset 33／33、audio 38／38 killed）。L1 第二次（`a248cf5c3`）三平台過。12-13 修訂 3（第 16 節：路徑只照 `ContentPath`）完成，相關突變 15／15。12-13 T3 修訂 5 核准後做修訂 4（第 17 節：`(model, clip)` 比解析後的路徑）。最後的 HEAD `d6abd6e54`：L1 三平台過、Linux 完整重跑 63／63 killed。**交合併前核准**（[核准頁](asset-builder-merge-approval.zh-Hant.md)）；**修訂 5（第 18 節，12-13 使用者選 A）：catalog 改由 Engine 的 `WriteCatalog` 寫，完成**：本機全量 `ctest -L "cpu|shader"` 328／328、相關突變 108／108；L1 `4751678f6` 三平台過；Linux 相關突變 137／137。**交合併前核准**（[核准頁](asset-builder-merge-approval.zh-Hant.md)） |
 | AB-case-voxel | **已合併**（#513 → gyo2 `0db8a1e21`；合併前 HEAD `4438bfa21`：本機全量 328／328、L1 三平台過、Linux 相關突變 60／60） | 工具交互模式 A 底下屬於 AssetBuilder 的四件事：OS 層 `PathAsStored`、`CaseMismatch`、連同 loader 宣告的引用一起 `import`（voxel 地圖走 (i)）、拿掉 `voxel.catalog`。見[子宣告](asset-builder-case-voxel-declaration.zh-Hant.md)第 0 節；PR #513 |
 | AB-bake | **已合併**（#515 → gyo2 `f65644b00`，使用者說「合併」；HANDOFF `v8-arch-gyo2-1216-merge-503-502-515`） | [子宣告](asset-builder-bake-declaration.zh-Hant.md)：Engine OS 層 `Process::Run`、`Files::ListDirectory`，建置層 `bake.json`／`report.json`，AssetBuilder `bake`。L1 三平台過、Linux 相關突變 69／69 |
-| AB-items | 子宣告交主會話核對（12-16）；清單加 `{id}` 樣板、產生紀錄（Q-IT-1 待使用者定）、刪 catalog 項目；第 5.4 節交主會話判 | [子宣告](asset-builder-items-declaration.zh-Hant.md)；分支 `claude/gyo2-ab-items` |
+| AB-items | **已合併**（#522 `417439b37`，2026-12-17，`-1217-merge-522`）；當初：子宣告交主會話核對（12-16）；清單加 `{id}` 樣板、產生紀錄（Q-IT-1 待使用者定）、刪 catalog 項目；第 5.4 節交主會話判 | [子宣告](asset-builder-items-declaration.zh-Hant.md)；分支 `claude/gyo2-ab-items` |
 
 ---
 
@@ -287,7 +287,7 @@ D1 給了兩個方向（搬過去／拿掉）。判：**登記的程式搬到 As
 v8-arch-gyo2-asset-builder
 ├─ AB-core  Opus／high｜工具骨架、catalog 登記搬家、import、建置清單、build／check、model_events 轉換、audio_editor 拿掉登記   ← 已合併（#508）
 ├─ AB-case-voxel Opus／high｜OS 層實際檔名、CaseMismatch、引用一起 import、拿掉 voxel.catalog（工具交互模式 A）        ← 已合併（#513）
-├─ AB-items Opus／high｜item_db 轉換（輸出的刪除、ParseItem 對齊）                                                         ← 子宣告交核對（asset-builder-items-declaration）
+├─ AB-items Opus／high｜item_db 轉換（輸出的刪除、ParseItem 對齊）                                                         ← 已合併（#522 `417439b37`）＋ 當初子宣告交核對（asset-builder-items-declaration）
 ├─ AB-adopt Opus／high｜把出貨資料改成「中間文件＋清單＋產物」                                                              ← #501、#502 合併後
 └─ AB-bake  Opus／high｜bake：驅動組裝的內容目標（Q-AB-3 選 D 時）                                                         ← 已合併（#515）
 ```

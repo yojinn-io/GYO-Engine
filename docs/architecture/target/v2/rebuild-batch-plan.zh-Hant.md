@@ -449,6 +449,8 @@ Engine 機制
 | **render 的純函式共用**：圖的大小、畫的 z、`RenderLayers` 的遮罩，給 `sprite_render`、`camera_render`、`mesh_render`、`effect_render`、`sprite_picking` 共用；`LayersOf` 已有第五份 | #524 純淨 Code Review 中-2（核准頁「審查裡沒修的」第 1 列，2026-12-17） | 下一次改這些規則，或出現第六份 |
 | **`PickOrder` 的 layer 0（世界）／1（UI）沒有具名常數** | #524 純淨 Code Review 低-4（同表第 2 列） | 下一次動 `picking` 的 `Hits.hpp` |
 | **I4-ui 的色塊與 tooltip 字色**：背包 tooltip 的色塊沒畫、名字與說明合成一個 text（宣告 4.5；使用者決定 A，`v8-arch-gyo2-1213-ui-runtime-color-a`）；`swatch` 還沒用到（#474 純淨審查 N4），一起處理 | #474 合併前核准頁第 3 節第 8、9 列與第 5 節（2026-12-17 登記） | 「gyo.ui 執行期顏色」卡 #518 合併後（#518 已延到搬 master 之後） |
+| **Engine `ContentPath` 加「內容路徑在某資料夾底下的那一段」**：工具裡的 `PathFromFolderOf`／`Below`／`FolderOf` 改用 Engine 的（會改 Engine 公開介面；記憶 tools-use-engine-base） | dev_log `2026_12_12_gyo2_asset_builder`〈兩份審查的處理〉P-nit、〈第二輪純淨 Code Review〉9；#522 收尾轉交（2026-12-17） | 第二個工具也要這種路徑換算時，或 AB-adopt 開卡時 |
+| **AssetBuilder 的轉換器表改由組裝端注入**：現在內建 `model_events`、`item_db`（AB-core 定的做法） | 同上 dev_log〈兩份審查的處理〉P-nit；#522 收尾轉交 | 加第三個轉換器時（例：T4 合併後的 `gyo.ui_source`） |
 
 ## 渲染管線線（全部要做，待開卡）
 
