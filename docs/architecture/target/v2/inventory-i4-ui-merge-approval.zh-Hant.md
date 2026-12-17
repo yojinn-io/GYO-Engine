@@ -6,13 +6,13 @@
 - 事前宣告：[inventory-i4-ui-declaration.zh-Hant.md](inventory-i4-ui-declaration.zh-Hant.md)（修訂 12 核准，Q1～Q4 定案）。
 - 經過與證據：[dev_log](../../../dev_logs/2026_12_13_gyo2_inventory_i4_ui.zh-Hant.md)。
 
-**請你核准的**（兩段式的第二段）：
+**狀態：無待使用者項。** 使用者 2026-12-17 核准第 3～5 節（兩段式的第二段），原話：「#474 背包 I4-ui 的合併前核准，OK全部核准」（主會話轉達；HANDOFF `v8-arch-gyo2-1217-approve-474`，gyo2 `8e6946bed`）。核准的範圍：
 
-- 第 3 節：和宣告不同的地方。
-- 第 4 節：改判定，其中 `[pvp-pause-tab]` 不在宣告第 6 節的範圍內。
+- 第 3 節：和宣告不同的地方（含第 13 條，屍體欄沒有欄頭）。
+- 第 4 節：改判定，含不在宣告第 6 節範圍內的 `[pvp-pause-tab]`。
 - 第 5 節：沒做、交出去的事，以及待開卡清單。
 
-核准後你說「合併」才合併。
+合併由主會話照常設授權做。
 
 ## 1. 判定的結果
 
@@ -81,8 +81,8 @@
 
 ### 觸發後由本線處理
 
-- 色塊：等「gyo.ui 執行期顏色」卡（#518）合併後接上。由主會話在 gyo2 的〈後續小事〉登記，觸發條件是那張卡合併。
-- #512 合併後：`CarriedPlacer::PlaceIn` 的 `CheckPlace` 呼叫跟著改，並加 `refusal.item.taken_this_step`（主會話會通知）。
+- 色塊：等「gyo.ui 執行期顏色」卡（#518）合併後接上。已由主會話登記進 gyo2 的〈後續小事〉（`25265bd11`），觸發條件是那張卡合併。
+- ~~#512 合併後：`CarriedPlacer::PlaceIn` 的 `CheckPlace` 呼叫跟著改，並加 `refusal.item.taken_this_step`~~：#512 已併進本線（`8e5be71cf`），呼叫已照新簽名改；#512 沒有留下 `TakenThisStep`，那個拒絕不加（dev_log「跟上 gyo2：#512」節）。
 
 ### 待開卡清單（審查列為後續的）
 
