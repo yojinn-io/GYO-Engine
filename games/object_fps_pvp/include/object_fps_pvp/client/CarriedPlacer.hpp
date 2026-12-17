@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::client {
@@ -42,15 +43,25 @@ public:
     // is inside it (a container's) going with it into the slot it takes. Refused: the list is as it was.
     PlacedItem Place(const world::PickupContent& item, std::span<const world::CarriedItem> contents = {});
 
+    // Places the item whole, what is inside it with it, into one slot: the slot named slot of the holder at holder (the
+    // indices that reach it from the top of the list; none: the character). The place's problem (world::CheckPlace, a
+    // holder not in the list being NoSuchSlot): the list is as it was.
+    std::optional<world::PlaceProblem> PlaceIn(const world::PickupContent& item, std::span<const world::CarriedItem> contents,
+                                               std::span<const std::size_t> holder, std::string_view slot);
+
     [[nodiscard]] const std::vector<world::CarriedItem>& Carried() const noexcept { return carried_; }
 
+    // The list as an item tree: each entry's id is its pre-order number plus one, the character (the root) kRoot; and
+    // the indices that reach the entry of an id in the list (the root's: none).
+    static constexpr GYO::Kernel::EntityId kRoot = std::numeric_limits<GYO::Kernel::EntityId>::max();
+    [[nodiscard]] const world::ItemTree& Tree() const noexcept { return tree_; }
+    [[nodiscard]] std::span<const std::size_t> PathOf(GYO::Kernel::EntityId id) const noexcept;
+
 private:
-    // The tree as PlanPickup reads it again (after a change): each entry's id is its pre-order number plus one, its
-    // path the indices that reach it; the character (the root) is kRoot.
+    // The tree read again (after a change).
     void Index();
     [[nodiscard]] world::CarriedItem& At(std::size_t id);
 
-    static constexpr GYO::Kernel::EntityId kRoot = std::numeric_limits<GYO::Kernel::EntityId>::max();
 
     const world::GameRules& rules_;
     std::vector<world::CarriedItem> carried_;

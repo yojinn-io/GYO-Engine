@@ -456,7 +456,7 @@ TEST_CASE("world: search: a Match and two Clients: what is revealed reaches only
     CHECK_MESSAGE(seesB.Get<PW::Item>(first) == nullptr, "[pvp-i4s-reveal-shared] another's Client has nothing of it");
     REQUIRE_MESSAGE(seesA.Get<PW::Searching>(a) != nullptr, "[pvp-i4s-public-state] the searcher's Client has its search");
     CHECK(seesA.Get<PW::Searching>(a)->holder == bag);
-    CHECK(seesA.Get<PW::Revealed>(a) != nullptr);
+    CHECK_MESSAGE(seesA.Get<PW::Revealed>(a) == nullptr, "[pvp-i4u-revealed-not-sent] what was revealed is sent as the items, not as a list");
     CHECK_MESSAGE((seesB.Get<PW::Searching>(a) == nullptr && seesB.Get<PW::Revealed>(a) == nullptr), "[pvp-i4s-public-state] another's Client has none of it");
 }
 

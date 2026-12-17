@@ -68,12 +68,6 @@ void Controls::Apply(const ControlsFrame& frame) noexcept {
     } else if (frame.escape) {
         Release();
         pointerRequested_ = false;
-    } else if (frame.tab) {
-        if (captured_) {
-            Release();
-        } else {
-            captured_ = true;
-        }
     } else if (pointerRequested_ && !captured_) {
         captured_ = true;
     } else if (frame.click && frame.insideWindow && !captured_) {
