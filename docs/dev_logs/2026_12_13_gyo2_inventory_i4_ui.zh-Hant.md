@@ -249,3 +249,14 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
 - 本機 macOS x86_64，`test` preset：logic 135／135、world 339／339（1 skip）、client 238／238。
 - 相關突變 71／71 killed，照 12-17 的三種挑（以合併前 `e15e8533d` 為基準）：`find` 落在合併改動行上的 50 條、新加或改過的 52 條、殺它的案例被改到的 55 條（26 個案例），聯集 71 條。清單與 log 在主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-merge512-ids.txt`、`mut-merge512.log`。
 - L1（run 49921447057，head `49043f1dd`）：linux-x64、windows-x64、macos-arm64 與 CI gate 都通過。
+
+## 合併前核准與跟上 gyo2：#524、#520（merge `ea13b23ac`，接 gyo2 `8e6946bed`）
+
+- 使用者 2026-12-17 核准合併前核准頁第 3～5 節：「#474 背包 I4-ui 的合併前核准，OK全部核准」（主會話轉達；HANDOFF `v8-arch-gyo2-1217-approve-474`）。核准頁改成「無待使用者項」。色塊那一列主會話已登記進〈後續小事〉（gyo2 `25265bd11`）。
+- 合進 #524（picking P5・P6）與 #520（開始 → 載入畫面）。文字上沒有衝突；改到的程式碼有 Engine 的 world_picking、world_ui、render，以及本層的 client（`RoomScreen`、`Screens`、`ClientWorld` 等）與 `ClientTests.cpp`。
+- 發現並修正：上一次合 #512（`8e5be71cf`）後，本層有兩條突變的 `find` 對不到：
+  - `pvp-stash-placer-drops-contents`：本線為了和 `PlaceIn` 區分而加長的 `find`，因 #512 改了 `Place` 的縮排而對不到。
+  - `pvp-i4u-stash-slot`：`CheckPlace` 的參數照 #512 改了，突變沒跟著改。
+  - 上一輪的挑選腳本遇到對不到的 `find` 會略過，所以兩條沒進那次的 71 條。兩條的 `find` 和 `replace` 已照現在的程式改（同一個 merge commit），挑選腳本也改成：任何一條的 `find` 不是剛好對到一處就報錯。
+- 本機 macOS x86_64，`test` preset：logic 135／135、world 339／339（1 skip）、client 248／248。
+- 相關突變 25／25 killed，照 12-17 的三種挑（以合併前 `91c747423` 為基準，只挑本層目錄 `games/object_fps_pvp/docs/mutations.json`）：改動行上的 16 條、新加或改過的 24 條（含上面修好的兩條）、殺它的案例被改到的 13 條（12 個案例），聯集 25 條。Engine 的 world_picking 等目錄屬於 Engine 層，由 #524 自己跑過，本卡不跑。清單與 log 在主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-merge524-ids.txt`、`mut-merge524.log`。
