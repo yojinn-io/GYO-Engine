@@ -7,6 +7,7 @@
 #include "gyo/GameConfig.hpp"
 
 #include "engine/audio/AudioFormat.hpp"
+#include "engine/audio/Clip.hpp"
 #include "engine/base/Log.hpp"
 #include "engine/camera/CameraModule.hpp"
 #include "engine/state_machine/Conditions.hpp"
@@ -49,25 +50,6 @@ struct CutsceneRun final {
 // after Main/PreUpdate) and before every System that reads the phase.
 constexpr std::string_view kPhaseStage = "object_fps_pvp.DeparturePhase";
 
-// The scene's timelines once each is there (or failed): the clips of its sound segments are asked for, once a timeline.
-K::SystemResult RequestCutscenes(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetView> view, K::ResMut<CutsceneAssets> assets) {
-    for (const auto& [id, handle] : assets.Read().timelines) {
-        if (assets.Read().expanded.contains(id)) continue;
-        const TL::Timeline* timeline = view->Get(handle);
-        if (timeline == nullptr && view->State(handle) != A::AssetState::Failed) continue;
-        assets->expanded.insert(id);
-        if (timeline == nullptr) continue;
-        for (const TL::Track& track : timeline->Data().tracks) {
-            const TL::Segments* segments = track.kind == kCutsceneSoundTrack ? TL::BodyOf<TL::Segments>(track) : nullptr;
-            if (segments == nullptr) continue;
-            for (const TL::Segment& segment : *segments) {
-                if (!assets.Read().clips.contains(segment.asset)) assets->clips[segment.asset] = requests->Load<AU::Clip>(A::AssetId(segment.asset));
-            }
-        }
-    }
-    return {};
-}
-
 // Main/PreUpdate, Staying: the own player has set off (its record, in the picture).
 K::SystemResult SeeDeparture(K::Res<ClientView> sim, K::ResMut<DepartureRequest> request) {
     if (sim->departure) request->Request(sim->departure->cutscene.empty() ? Departure::NoCutscene : Departure::Starting);
@@ -88,8 +70,8 @@ K::SystemResult DeriveDeparturePhase(K::Res<DepartureState> departure, K::Res<Ga
 }
 
 // Exit Staying: what is asked for once -- the document of the screen the game goes back to, and its gate's timeline (the
-// scene's, so already asked for, unless the scene did not name it: then it joins the scene's, and its sounds are asked
-// for as theirs).
+// scene's, so already asked for, unless the scene did not name it: then it joins the scene's, its segments' assets with
+// it).
 K::SystemResult SetOff(K::Res<ClientView> sim, K::Res<WA::AssetRequests> requests, K::ResMut<NextScreen> next, K::ResMut<CutsceneAssets> assets,
                        K::ResMut<CutsceneRun> run) {
     next->handle = requests->Load<Ui::UiAsset>(A::AssetId(next.Read().document));
@@ -192,8 +174,7 @@ K::SystemResult CloseSkip(K::ResMut<CutsceneSkip> skip) {
 // The sounds of the cutscene (J12): a segment of a sound track entered plays its clip from where the segment is in it,
 // centred, in the volume group its payload names (none of the settings' groups: not played); one left stops.
 K::SystemResult SoundCutscene(K::MessageReader<WTL::TimelineSegment> entered, K::Query<K::Read<WTL::TimelinePlayer>> players,
-                              K::Res<WA::AssetView> view, K::Res<CutsceneAssets> assets, K::Res<CutscenePlayback> playback,
-                              K::ResMut<CutsceneRun> run) {
+                              K::Res<WA::AssetView> view, K::Res<CutscenePlayback> playback, K::ResMut<CutsceneRun> run) {
     const TM::TimePoint at = TM::MonotonicClock::now();
     for (const WTL::TimelineSegment* segment : entered.Read()) {
         if (segment->player != kCutscenePlayer || playback->submitter == nullptr) continue;
@@ -214,8 +195,8 @@ K::SystemResult SoundCutscene(K::MessageReader<WTL::TimelineSegment> entered, K:
         const TL::Segment& played = (*segments)[segment->segment];
         const present::SoundSettings& settings = playback->presentation->sound;
         const std::optional<std::size_t> group = present::FindGroup(settings, played.payload);
-        const auto clip = assets->clips.find(played.asset);
-        const AU::Clip* loaded = clip != assets->clips.end() ? view->Get(clip->second) : nullptr;
+        // The timeline's dependency: held by the asset store as long as the timeline is.
+        const AU::Clip* loaded = view->Get(A::AssetRef<AU::Clip>(A::AssetId(played.asset)));
         if (!group || loaded == nullptr) continue;
         const auto offset = static_cast<std::uint32_t>(std::max(0.0F, segment->clipTime) * static_cast<float>(AU::kSampleRate));
         run->sounds[key] = SendSound(*playback->submitter, *loaded, present::CentredGains(1.0F), *group, settings, at, offset);
@@ -249,7 +230,6 @@ bool IsReadyToGo(K::Res<DepartureLoad> load) { return load->readyToGo; }
 std::vector<WA::UntypedHandle> CutsceneHandles(const CutsceneAssets& assets) {
     std::vector<WA::UntypedHandle> handles;
     for (const auto& [id, timeline] : assets.timelines) handles.push_back(timeline);
-    for (const auto& [id, clip] : assets.clips) handles.push_back(clip);
     return handles;
 }
 
@@ -279,7 +259,6 @@ void BuildDepartureView(O::WorldSetup& setup, K::ConditionRef gameShows) {
     r.AddSystem<&DeriveDeparturePhase>(InFrame("object_fps_pvp.DeriveDeparturePhase", kPhaseStage));
     r.AddSystem<&SeeDeparture>(
         InFrame("object_fps_pvp.SeeDeparture", O::DefaultSchedules::preUpdate, {}, {SM::InState<Departure, Departure::Staying>()}));
-    r.AddSystem<&RequestCutscenes>(InUpdate(std::string(RequestCutscenesSystem::kName)));
     r.AddSystem<&StartCutscene>(InUpdate("object_fps_pvp.StartCutscene", {}, {SM::InState<Departure, Departure::Starting>(), std::move(gameShows)}));
     r.AddSystem<&ClosePages>(InUpdate("object_fps_pvp.ClosePages"));
     r.AddSystem<&RunCutscene>(InUpdate(std::string(RunCutsceneSystem::kName), {}, {SM::InState<Departure, Departure::InCutscene>()}));
