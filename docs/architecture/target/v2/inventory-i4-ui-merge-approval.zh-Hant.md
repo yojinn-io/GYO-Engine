@@ -26,6 +26,7 @@
 | 跟上 gyo2（#521 滑鼠靈敏度 `151e7ac3b`、#504 翻找認屍體 `db6b179f2`） | 衝突已解（mutations.json；#521 的靈敏度案例改用點擊取指標；屍體改用 #504 的 `CorpsesOf`／`ApplyCorpses`）。翻找欄接上屍體（`f7d088611`）。本機 logic 135／135、world 334／334（1 skip）、client 238／238；相關突變 33／33、30／30 killed | dev_log「跟上 gyo2」兩節 |
 | 跟上 gyo2（#512 物品套用 executor 重構 `8e5be71cf`） | 沒有文字衝突；`CarriedPlacer::PlaceIn` 照 #512 的 `CheckPlace` 新簽名改。#512 沒有留下 `TakenThisStep`，原本要加的 `refusal.item.taken_this_step` 不做。本機 logic 135／135、world 339／339（1 skip）、client 238／238；相關突變（12-17 的三種）71／71 killed | dev_log「跟上 gyo2：#512」節 |
 | 跟上 gyo2（#524 picking P5・P6、#520 開始 → 載入畫面，`ea13b23ac`） | 沒有文字衝突。補修 #512 合併後 `find` 對不到的兩條突變（`pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot`）。本機 logic 135／135、world 339／339（1 skip）、client 248／248；相關突變（12-17 的三種）25／25 killed | dev_log「合併前核准與跟上 gyo2：#524、#520」節 |
+| 跟上 gyo2（#522 AB-items、#523 loader 引用宣告，`47835298b`） | 沒有文字衝突。本機 logic 135／135、world 339／339（1 skip）、client 248／248；本層三種突變都是 0 條，不跑 | dev_log「跟上 gyo2：#522、#523」節 |
 | 設計審查（Opus／high） | 1 個 blocker（拖曳後放回原來的元素，物品會被丟掉），已修；S1～S3、S5 的後半與 nit 1～3 也修了 | dev_log「第 7 步 審查與修正」 |
 | 純淨 Code Review（Opus 5.5／high，`pure-code-reviewer`，只給 git 範圍） | 沒有 blocker。照改 S1、S2、S3、S5、S6、N3、N7；S7 查過不成立；其餘列為後續。遊戲層 UI，照主會話指定用 Opus，和實作同模型 | 同上 |
 
@@ -105,4 +106,5 @@
 - ~~完整突變重跑~~：已完成，見第 1 節。開跑前確認了沒有 seed 在跑、CPU 合計 4＋4 ≤ 16。
 - ~~跟上 #504 之後的 L1 三平台~~：run 49875859387（`47063f40c`）通過，見第 1 節。
 - ~~跟上 #512 之後的 L1 三平台~~：run 49921447057（`49043f1dd`）通過，見第 1 節。
-- 跟上 #524、#520 之後的 L1 三平台：見 dev_log「合併前核准與跟上 gyo2：#524、#520」節（派在最後的 head 上）。
+- ~~跟上 #524、#520 之後的 L1 三平台~~：run 49954684925（`2fe0b3da9`）通過。
+- 跟上 #522、#523 之後的 L1 三平台：見 dev_log「跟上 gyo2：#522、#523」節（派在最後的 head 上）。

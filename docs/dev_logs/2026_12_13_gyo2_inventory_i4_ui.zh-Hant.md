@@ -260,3 +260,10 @@ Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claud
   - 上一輪的挑選腳本遇到對不到的 `find` 會略過，所以兩條沒進那次的 71 條。兩條的 `find` 和 `replace` 已照現在的程式改（同一個 merge commit），挑選腳本也改成：任何一條的 `find` 不是剛好對到一處就報錯。
 - 本機 macOS x86_64，`test` preset：logic 135／135、world 339／339（1 skip）、client 248／248。
 - 相關突變 25／25 killed，照 12-17 的三種挑（以合併前 `91c747423` 為基準，只挑本層目錄 `games/object_fps_pvp/docs/mutations.json`）：改動行上的 16 條、新加或改過的 24 條（含上面修好的兩條）、殺它的案例被改到的 13 條（12 個案例），聯集 25 條。Engine 的 world_picking 等目錄屬於 Engine 層，由 #524 自己跑過，本卡不跑。清單與 log 在主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-merge524-ids.txt`、`mut-merge524.log`。
+- 上面那次的 L1（run 49954684925，head `2fe0b3da9`）：三平台與 CI gate 都通過。看結果時 gyo2 又合了 #522、#523，其中 #523 改到本層的 `ClientWorld.cpp`（本線也改過），所以再合一次。
+
+## 跟上 gyo2：#522、#523（merge `47835298b`，接 gyo2 `64eb3e2a5`）
+
+- #522（AB-items）與 #523（loader 的引用宣告）。文字上沒有衝突。本層被改到的只有 client 的 `ClientWorld.cpp`（`TrackReadiness` 的註解與依賴）、`DepartureView`，和背包無關。
+- 本機 macOS x86_64，`test` preset：logic 135／135、world 339／339（1 skip）、client 248／248。
+- 相關突變 0 條，不跑：以 `2fe0b3da9` 為基準，本層目錄的突變沒有落在改動行上的、沒有新加或改過的、`tests/object_fps_pvp` 沒有被改到。1192 條的 `find` 都各只對到一處。清單在主 checkout `build/evidence/v8-arch-gyo2-inventory-i4-ui/mut-merge523-ids.txt`（空）。
