@@ -5,6 +5,7 @@
 # It knows nothing of ECS: what goes into a World lives in engine/modules/world_asset, as engine/time
 # and engine/world_time are split. No external component.
 add_library(gyo_asset STATIC
+    src/AddedValues.cpp
     src/AssetId.cpp
     src/AssetSnapshot.cpp
     src/AssetStore.cpp

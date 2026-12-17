@@ -42,6 +42,7 @@
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
@@ -340,8 +341,10 @@ void PrintResults(const std::string& label, K::World& world) {
             std::cout << at << user << " shot=" << shot->tick << "," << int(shot->kind) << "," << Named(world, shot->target) << ","
                       << int(shot->part) << "," << shot->damage << "," << Float(shot->distance) << "\n";
         }
-        if (const PW::HitRecord* hit = world.Get<PW::HitRecord>(id)) {
-            std::cout << at << user << " hit=" << hit->tick << "," << hit->hits << "," << Named(world, hit->attacker) << "," << int(hit->part)
+        if (const PW::HitLog* log = world.Get<PW::HitLog>(id)) {
+            // The last hit (none: zeros) and the count, as the line has always read.
+            const PW::Hit last = log->Last() != nullptr ? *log->Last() : PW::Hit{};
+            std::cout << at << user << " hit=" << last.tick << "," << log->Count() << "," << Named(world, last.attacker) << "," << int(last.part)
                       << "\n";
         }
         // The default weapon's timing, on the player (unarmed-punch declaration 9.5: the core PvP never fires it).
@@ -425,6 +428,7 @@ struct Lone {
         O::ProductDescription description;
         description.name = "pvp-match";
         N::NetProductOptions net;
+        net.channels = object_fps_pvp::world::NetChannels();
         net.role = N::NetRole::Server;
         net.link = std::make_shared<N::MemoryLink>(links.first);
         net.clock = [c = clock] { return *c; };
@@ -615,6 +619,7 @@ struct Net {
             O::ProductDescription description;
             description.name = "pvp-match";
             N::NetProductOptions net;
+            net.channels = object_fps_pvp::world::NetChannels();
             net.role = N::NetRole::Server;
             net.link = std::make_shared<HubLink>(serverEnds);
             net.clock = reader;
@@ -631,6 +636,7 @@ struct Net {
             O::ProductDescription description;
             description.name = "pvp-client";
             N::NetProductOptions net;
+            net.channels = object_fps_pvp::world::NetChannels();
             net.role = N::NetRole::Client;
             net.link = std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second);
             net.clock = reader;
@@ -725,8 +731,8 @@ void PlayNet(Coverage& coverage, const bool report) {
         net.Frames(4, {Input(0, 0, aimYaw, aimPitch), Input(0, 0, 0)});
         net.Frame({Pressed(Input(0, 0, aimYaw, aimPitch), false, true, false), Input(0, 0, 0)});
         net.Frames(10, {Input(0, 0, aimYaw, aimPitch), Input(0, 0, 0)});
-        const PW::HitRecord* seen = net.Client(1).Get<PW::HitRecord>(two);
-        if (seen != nullptr && seen->hits > 0) coverage.Note("net-hit");
+        const PW::HitLog* seen = net.Client(1).Get<PW::HitLog>(two);
+        if (seen != nullptr && seen->Count() > 0) coverage.Note("net-hit");
         died = net.Match().Get<PW::PlayerCombat>(two)->life == sim::LifeState::Dead;
     }
     if (died) coverage.Note("net-kill");

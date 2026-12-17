@@ -11,6 +11,7 @@
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/world_asset/WorkerPoolExecutor.hpp"
 #include "engine/threads/WorkerPool.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 
 #include <algorithm>
 #include <deque>
@@ -213,6 +214,7 @@ struct HeldMatch {
         O::ProductDescription description;
         description.name = "pvp-match";
         N::NetProductOptions net;
+        net.channels = object_fps_pvp::world::NetChannels();
         net.role = N::NetRole::Server;
         net.link = std::make_shared<N::MemoryLink>(link.first);
         net.clock = [c = clock] { return *c; };

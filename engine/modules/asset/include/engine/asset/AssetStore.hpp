@@ -29,9 +29,9 @@
 // tool that builds no World uses it directly (Request, Pump, Read).
 //
 // The algorithm is Bevy's bevy_asset (5.5): one catalog entry per id, with an
-// info only while the asset is alive; a strong core per Handle with a queue of
-// drops; three branches of a request (no info, info whose core can be upgraded,
-// info whose core went: a revival that skips one drop); maintenance that takes
+// info only while the asset is alive; a strong body per Handle with a queue of
+// drops; three branches of a request (no info, info whose body can be upgraded,
+// info whose body went: a revival that skips one drop); maintenance that takes
 // drops; lives so a late result or a late drop is told from the current one.
 // Every decision is made under one reader-writer lock that also guards the
 // loader table. Under the lock the store only works on its tables: it never
@@ -134,14 +134,27 @@ struct AssetStoreCounts final {
     std::uint64_t dropsStale = 0;
     std::uint64_t dropsSkipped = 0;
     std::uint64_t removals = 0;
+    // Add calls: adds == addsNew + addsReplaced + addsRefused (a new value, a value that replaced the one alive under
+    // its key, a refusal).
+    std::uint64_t adds = 0;
+    std::uint64_t addsNew = 0;
+    std::uint64_t addsReplaced = 0;
+    std::uint64_t addsRefused = 0;
+    // Added values: addsNew == addedRemoved + addedDiscarded + addedAlive (each new value is removed by maintenance,
+    // let go by Shutdown, or alive now). addedRemoved is part of removals. A request of an added value's id counts as
+    // a request (a hit, a revival or a failure), never a new life.
+    std::uint64_t addedRemoved = 0;
+    std::uint64_t addedDiscarded = 0;
+    std::uint64_t addedAlive = 0;
 };
 
 // The store's own read of one id, for tests and tools (5.5: the only place
 // NotRequested appears).
 struct AssetProbe final {
     AssetState state = AssetState::NotRequested;
-    // The life of the info, or of the next one when not alive.
-    std::uint64_t life = 0;
+    // The life of the info, or of the next one when not alive (a catalog entry's); kNoLife for an id the store has
+    // no record of.
+    std::uint64_t life = kNoLife;
     std::uint64_t attempts = 0;
     std::uint32_t dropsToSkip = 0;
 };
@@ -227,6 +240,9 @@ private:
                                                          std::span<const std::string_view> formats);
 [[nodiscard]] std::shared_ptr<const HandleBody> Request(StoreState& state, const AssetId& id,
                                                         std::string_view typeName);
+[[nodiscard]] Base::Result<std::shared_ptr<const HandleBody>, AssetAddFailure>
+Add(StoreState& state, std::string_view key, std::string_view typeName, std::shared_ptr<const void> value,
+    std::type_index type);
 [[nodiscard]] std::shared_ptr<const void> Read(const StoreState& state, const HandleBody* body,
                                                std::type_index type);
 [[nodiscard]] AssetStoreCounts Counts(const StoreState& state);
@@ -326,12 +342,13 @@ public:
     [[nodiscard]] AssetLoaderRegistry Loaders() const { return AssetLoaderRegistry(*state_); }
     [[nodiscard]] AssetStoreDiagnostics Diagnostics() const { return AssetStoreDiagnostics(*state_); }
 
-    // A request (5.5). Refused at the request level, without the lock and
-    // without touching any info, when the id is in no catalog (UnknownId) or
-    // T's type name is not the entry's type (TypeMismatch). Otherwise, under
+    // A request (5.5). Refused at the request level, without touching any info,
+    // when the id names no catalog entry and no added value alive (UnknownId)
+    // or T's type name is not the item's type (TypeMismatch); a catalog id is
+    // refused without the lock. Otherwise, under
     // the lock: no info makes a new life (Queued, WaitingForLoader,
-    // Failed(NoLoader) or Failed(BadSettings)); an info whose core can be
-    // upgraded shares it; an info whose core went gets a new core and skips
+    // Failed(NoLoader) or Failed(BadSettings)); an info whose body can be
+    // upgraded shares it; an info whose body went gets a new body and skips
     // one drop. A Failed info is judged again first. Jobs are submitted after
     // the lock is released.
     template <class T>
@@ -343,6 +360,29 @@ public:
     [[nodiscard]] Handle<T> Request(const AssetRef<T>& reference) {
         return Request<T>(reference.Id());
     }
+    // A value the caller made, put in under the caller's key (Bevy's Assets::insert with an AssetId::Uuid,
+    // crates/bevy_asset/src/assets.rs:325-333, id.rs:40): Loaded at once, no file, no job, no loader. Its id is
+    // AddedAssetId(key) (kAddedAssetIdMark and the key; never one a catalog may hold): the same key gives the same id
+    // whatever the order and timing of Adds, in any store, so a World's Summary does not depend on them. It names a
+    // value only in this store, in this process: not a persistent key (AS-6 is about catalog ids). key is not empty.
+    // An Add of a key alive under T replaces its value: one more revision, every Handle of it reads the new value, and
+    // the Handle returned holds the same item. A new value (its key not alive) has a life no value of this store had.
+    // Refused, with nothing put in and the value let go, after Shutdown (StoreClosed), when T's type name is another
+    // C++ type's (a loader's or an earlier Add's: TypeNameTaken; an Add declares the type name for T as a loader
+    // does) or when the key is alive under another type name (TypeMismatch).
+    // Its life is a requested asset's (unlike Bevy, whose Uuid assets stay until removed): alive while a Handle holds
+    // it; once maintenance removes it, a request of its id is UnknownId (no file to read it again) and an Add of the
+    // key is a new value. A request of the id while it is alive holds the same item (a hit, or a revival after the
+    // last Handle went and before maintenance). Reload, ChangedSinceRead, the content watch and a loader's references
+    // never reach it.
+    template <class T>
+        requires HasAssetTypeName<T>
+    [[nodiscard]] Base::Result<Handle<T>, AssetAddFailure> Add(const std::string_view key, T value) {
+        auto body = Detail::Add(*state_, key, AssetTypeName<T>::value, std::make_shared<const T>(std::move(value)),
+                                std::type_index(typeid(T)));
+        if (!body) return Base::Err(std::move(body).error());
+        return Handle<T>(std::move(*body));
+    }
 
     // Maintenance (5.5, 5.6): takes the queue of drops until it is empty
     // (with what this round pushes). A drop of another life is stale; a drop
@@ -352,8 +392,8 @@ public:
     void Pump();
 
     // The value of the asset the Handle holds, under the read lock; null when
-    // it is not loaded, the Handle has no core, the core is another store's or
-    // the value is not a T.
+    // it is not loaded, the Handle holds nothing, it is another store's or the
+    // value is not a T.
     template <class T>
     [[nodiscard]] std::shared_ptr<const T> Read(const Handle<T>& handle) const {
         return std::static_pointer_cast<const T>(

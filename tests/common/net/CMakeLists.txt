@@ -2,11 +2,13 @@
 # Design Invariants draft in docs/architecture/target/v2/net.zh-Hant.md). "transport:" is judgement G-2 as
 # declared; "header:", "connection:" and "link:" are the unit cases of the header, the Connection and the Links
 # ("link:" also runs G-7 over UDP loopback); "handshake:" is G-3, "liveness:" G-4 (step 1b); "module:" is G-1
-# and the net Module in a Product with a MemoryLink.
+# and the net Module in a Product with a MemoryLink. "channelkind:" and "channel:" are C1 and C2-C12 of the net
+# channels declaration (docs/architecture/target/v2/net-channels-declaration.zh-Hant.md, section 6.1).
 add_executable(gyo_net_tests TestMain.cpp HeaderTests.cpp ConnectionTests.cpp TransportTests.cpp LinkTests.cpp
     SessionTests.cpp ModuleTests.cpp ReplicationTests.cpp ScenarioTests.cpp InputTests.cpp ReconnectTests.cpp ConnectTargetTests.cpp ClockTests.cpp
     ResourceTests.cpp RollbackClientTests.cpp VisibilityTests.cpp PlacedTests.cpp
-    BandwidthTests.cpp RelationshipReplicationTests.cpp ClientMessageTests.cpp)
+    BandwidthTests.cpp RelationshipReplicationTests.cpp ClientMessageTests.cpp DiffReplicationTests.cpp FieldCodecTests.cpp
+    ChannelKindTests.cpp ChannelTests.cpp)
 # GYO::StateMachine: the "statesync:" cases join the state machine and the net Module as a product does (neither
 # Module depends on the other).
 target_link_libraries(gyo_net_tests PRIVATE GYO::Net GYO::StateMachine gyo_test_support doctest::doctest)
@@ -18,7 +20,7 @@ else()
     target_compile_options(gyo_net_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 foreach(group IN ITEMS header connection transport link handshake liveness module replication scenario input reconnect connect-target clock
-    resource statesync k3 visibility placed bandwidth relationship spawn_budget)
+    resource statesync k3 visibility placed bandwidth relationship spawn_budget diff fieldcodec channelkind channel)
     add_test(NAME net.${group} COMMAND gyo_net_tests "--test-case=${group}:*")
     set_tests_properties(net.${group} PROPERTIES LABELS "cpu" TIMEOUT 120
         FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")

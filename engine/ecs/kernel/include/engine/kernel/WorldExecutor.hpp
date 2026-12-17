@@ -182,7 +182,7 @@ private:
     };
     // The change itself and its hook rounds, as one immediate change with stamp; afterChange, when given,
     // is filled right after the change itself.
-    Engine::Base::Result<void, KernelError> ApplyImmediateRecords(Detail::Derive derive, Detail::Relationships relationships,
+    Engine::Base::Result<void, KernelError> ApplyImmediateRecords(Detail::Application application,
                                                                   Detail::SystemContext& call,
                                                                   std::vector<Detail::Record> change, ChangeStamp stamp,
                                                                   const std::string& who, const std::string& where,

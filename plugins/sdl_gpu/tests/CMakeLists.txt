@@ -1,12 +1,13 @@
 # Tests of sdl_gpu (docs/architecture/target/v2/sdl.zh-Hant.md, "sdl_gpu"). They come and go with its row (Design
 # Invariant SDL-2). None includes SDL3/: they drive the adapter through its interface (src/GPUDevice.hpp) and the
 # Plugin through a Product.
-#   sdl_gpu.startup, sdl_gpu.shaders, sdl_gpu.present (label cpu): the startup errors, the embedded shaders against
-#     render's ABI and the present mode's fallback chain; no GPU, every CI row. sdl_gpu.contracts, sdl_gpu.unwritten
+#   sdl_gpu.startup, sdl_gpu.shaders, sdl_gpu.present, sdl_gpu.validation (label cpu): the startup errors, the embedded
+#     shaders against render's ABI, the present mode's fallback chain and how GYO_GPU_VALIDATION decides where
+#     SDLGPUOptions::validation is unset; no GPU, every CI row (sdl_gpu.validation_on, sdl_gpu.validation_off with it set). sdl_gpu.contracts, sdl_gpu.unwritten
 #     (label cpu): the checks the backend makes on a frame's data before it draws (RP-3), no GPU. sdl_gpu.framedraws
 #     (label cpu): the adapter's account of a frame's drawings until it is handed to the GPU. sdl_gpu.shader_data (label
 #     cpu): render's ShaderLoader reads what sdl_gpu's shader processor writes.
-#   sdl_gpu.pass2d, sdl_gpu.pass3d, sdl_gpu.targets, sdl_gpu.phases, sdl_gpu.hdr, sdl_gpu.taa, sdl_gpu.fog, sdl_gpu.bloom, sdl_gpu.material, sdl_gpu.lighting,
+#   sdl_gpu.pass2d, sdl_gpu.pass3d, sdl_gpu.targets, sdl_gpu.phases, sdl_gpu.hdr, sdl_gpu.taa, sdl_gpu.dof, sdl_gpu.motion_blur, sdl_gpu.fog, sdl_gpu.bloom, sdl_gpu.material, sdl_gpu.lighting,
 #     sdl_gpu.shadow, sdl_gpu.ssao, sdl_gpu.decals, sdl_gpu.environment, sdl_gpu.compute, sdl_gpu.game_shader, sdl_gpu.effects, sdl_gpu.frames (label
 #     gpu): the 2D, 3D (with materials), full-screen and depth-only passes (and render targets) drawn on a GPU and read back,
 #     pixel by pixel, with SDL's GPU validation on; frames on a shown window (at least one must reach it), the present mode set from render's Presentation, World replacement. sdl_gpu.budget (label gpu) prints the frame
@@ -49,7 +50,7 @@ file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/processors.json
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/shader_content/required-only.json" CONTENT "${gyo_shader_required_table}\n")
 add_executable(gyo_sdl_gpu_tests TestMain.cpp TestShaders.cpp SDLGPUTests.cpp Pass2DTests.cpp Pass3DTests.cpp PhaseTests.cpp TimingTests.cpp
                HdrTests.cpp MaterialTests.cpp LightingTests.cpp ShadowTests.cpp SsaoTests.cpp DecalTests.cpp LodFadeTests.cpp EnvironmentTests.cpp ShaderDataTests.cpp AntiAliasTests.cpp PostProcessTests.cpp EffectsTests.cpp
-               TaaTests.cpp LinkageTests.cpp TextureCompressTests.cpp)
+               TaaTests.cpp DepthOfFieldTests.cpp MotionBlurTests.cpp LinkageTests.cpp TextureCompressTests.cpp)
 add_dependencies(gyo_sdl_gpu_tests gyo_sdl_gpu_test_shaders)
 target_compile_definitions(gyo_sdl_gpu_tests PRIVATE "GYO_SDL_GPU_TEST_SHADER_DIR=\"${gyo_test_shader_dir}\"")
 # Whether this build compiled DXIL, so sdl_gpu.linkage knows it has pairs to read (and skips none silently).
@@ -78,8 +79,15 @@ add_test(NAME sdl_gpu.present COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu pre
 # Every vertex and pixel shader pair of render's ABI links on Direct3D 12, read from the DXIL (LinkageTests.cpp,
 # DxilLinkage.hpp; no GPU, label cpu; v8-arch-gyo2-d3d12-pipeline T1a).
 add_test(NAME sdl_gpu.linkage COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu linkage:*")
-set_tests_properties(sdl_gpu.startup sdl_gpu.shaders sdl_gpu.present sdl_gpu.linkage PROPERTIES LABELS "cpu" TIMEOUT 60
-    FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+# The GPU API's validation (gpu-validation declaration, section 2.3): how GYO_GPU_VALIDATION is read, and the adapter
+# reading it through SDL with it set (no device made: no GPU).
+add_test(NAME sdl_gpu.validation COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu validation:*")
+add_test(NAME sdl_gpu.validation_on COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu validation_on:*" --no-skip)
+add_test(NAME sdl_gpu.validation_off COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu validation_off:*" --no-skip)
+set_tests_properties(sdl_gpu.validation_on PROPERTIES ENVIRONMENT "GYO_GPU_VALIDATION=1")
+set_tests_properties(sdl_gpu.validation_off PROPERTIES ENVIRONMENT "GYO_GPU_VALIDATION=0")
+set_tests_properties(sdl_gpu.startup sdl_gpu.shaders sdl_gpu.present sdl_gpu.linkage sdl_gpu.validation sdl_gpu.validation_on
+    sdl_gpu.validation_off PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 add_test(NAME sdl_gpu.pass2d COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu pass2d:*")
 add_test(NAME sdl_gpu.pass3d COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu pass3d:*")
 add_test(NAME sdl_gpu.frames COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu frames:*")
@@ -96,6 +104,8 @@ add_test(NAME sdl_gpu.fxaa COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu fxaa:*
 # TAA (render-pipeline D declaration 3.4, D3-5): a still edge converging towards the 4-sample picture, the motion the
 # prepass writes against the CPU's, a reset frame's picture its scene's.
 add_test(NAME sdl_gpu.taa COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu taa:*")
+add_test(NAME sdl_gpu.dof COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu dof:*")
+add_test(NAME sdl_gpu.motion_blur COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu motion blur:*")
 # The distance fog and the bloom (render-pipeline D declaration 1.4, D1-4 and D1-5): each pixel against the CPU
 # references (FogReference.hpp, BloomReference.hpp).
 add_test(NAME sdl_gpu.fog COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu fog:*")
@@ -144,7 +154,7 @@ add_test(NAME sdl_gpu.framedraws COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu 
 add_test(NAME sdl_gpu.unwritten COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu unwritten:*" --no-skip)
 # Prints the declared frame-time budget's measurement (render.zh-Hant.md section 2); judges nothing.
 add_test(NAME sdl_gpu.budget COMMAND gyo_sdl_gpu_tests "--test-case=sdl_gpu budget:*" -s)
-set_tests_properties(sdl_gpu.pass2d sdl_gpu.pass3d sdl_gpu.frames sdl_gpu.targets sdl_gpu.phases sdl_gpu.hdr sdl_gpu.msaa sdl_gpu.fxaa sdl_gpu.taa sdl_gpu.fog sdl_gpu.bloom sdl_gpu.material sdl_gpu.lighting sdl_gpu.shadow sdl_gpu.ssao sdl_gpu.decals sdl_gpu.lod_fade sdl_gpu.environment sdl_gpu.compute sdl_gpu.texture_compress sdl_gpu.game_shader sdl_gpu.effects sdl_gpu.budget PROPERTIES LABELS "gpu" TIMEOUT 120
+set_tests_properties(sdl_gpu.pass2d sdl_gpu.pass3d sdl_gpu.frames sdl_gpu.targets sdl_gpu.phases sdl_gpu.hdr sdl_gpu.msaa sdl_gpu.fxaa sdl_gpu.taa sdl_gpu.dof sdl_gpu.motion_blur sdl_gpu.fog sdl_gpu.bloom sdl_gpu.material sdl_gpu.lighting sdl_gpu.shadow sdl_gpu.ssao sdl_gpu.decals sdl_gpu.lod_fade sdl_gpu.environment sdl_gpu.compute sdl_gpu.texture_compress sdl_gpu.game_shader sdl_gpu.effects sdl_gpu.budget PROPERTIES LABELS "gpu" TIMEOUT 120
     FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 set_tests_properties(sdl_gpu.contracts sdl_gpu.framedraws sdl_gpu.shader_data PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
 set_tests_properties(sdl_gpu.unwritten PROPERTIES LABELS "cpu" TIMEOUT 60 PASS_REGULAR_EXPRESSION "\\[gt-unwritten-asserted\\]")

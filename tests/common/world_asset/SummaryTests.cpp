@@ -4,6 +4,10 @@
 // to hold its Handles.
 #include "WorldAssetSupport.hpp"
 
+#include <fstream>
+#include <iterator>
+#include <string>
+
 namespace WorldAssetTest {
 namespace {
 
@@ -16,14 +20,15 @@ Content WrittenContent(const std::string& name, const bool reversed) {
     return content;
 }
 
-std::unique_ptr<O::Product> Make(const Content& content, AssetTest::ControlledExecutor& executor) {
+std::unique_ptr<O::Product> Make(const Content& content, AssetTest::ControlledExecutor& executor,
+                                 const std::vector<std::string>& worlds = {"S"}) {
     O::ProductDescription description;
     description.name = "summary";
     WA::AssetOptions options;
     options.contentRoot = content.Root();
     options.executor = &executor;
     description.options.Set(options);
-    description.worlds.push_back(AuthorWorld("S"));
+    for (const std::string& world : worlds) description.worlds.push_back(AuthorWorld(world));
     return Build(std::move(description), Units());
 }
 
@@ -50,9 +55,14 @@ TEST_CASE("summary: two catalogs listing the entries in different orders give th
     Hold(*second, {"a.one", "a.two", "a.three"});
     Frame(*first);
     Frame(*second);
-    // The stores' internal indices differ: the catalogs list the entries in reverse orders.
-    REQUIRE(Asset::Detail::HandleAccess::Body(HeldOf(*first, "S").handles.front())->entry !=
-            Asset::Detail::HandleAccess::Body(HeldOf(*second, "S").handles.front())->entry);
+    // The catalogs list the entries in reverse orders (so the stores' tables do).
+    const auto oneListedFirst = [](const Content& content) {
+        std::ifstream in(content.Root() + "/asset_catalog.json", std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        REQUIRE(text.find("a.three") != std::string::npos);
+        return text.find("a.one") < text.find("a.three");
+    };
+    REQUIRE(oneListedFirst(forward) != oneListedFirst(backward));
     CHECK_MESSAGE(SummaryOf(*first) == SummaryOf(*second),
                   "[aw-summary-catalog-order] the Summary depends on the order the catalog lists its entries in");
     // Control: other Handles give another Summary (the Handles are hashed at all).
@@ -77,6 +87,47 @@ TEST_CASE("summary: a new game and a save loaded into the same level give the sa
     REQUIRE(TheSave().seen.size() == 2);
     CHECK(TheSave().seen[0].state == Asset::AssetState::Loaded);  // the save's request hit
     CHECK_MESSAGE(SummaryOf(p) == fresh_start, "[aw-summary-save] the loaded save's Summary differs from the new game's");
+}
+
+TEST_CASE("summary: values added under the same keys give the same Summary, whatever was added before and when "
+          "maintenance ran") {
+    Fresh fresh;
+    const Content content = WrittenContent("summary-added", false);
+    AssetTest::ControlledExecutor executor(AssetTest::ControlledExecutor::Mode::RunNow);
+    // One World adds its two values first thing.
+    auto first = Make(content, executor, {"S", "T"});
+    {
+        TextHandle one = AddedIn(*first, "S", "one", Text("one"));
+        TextHandle two = AddedIn(*first, "S", "two", Text("two"));
+        HeldOf(*first, "S").handles = {std::move(one), std::move(two)};
+    }
+    Frame(*first);
+    // Here the other World adds values first (one let go and removed by maintenance, one kept), and this World adds
+    // its two in the other order.
+    auto second = Make(content, executor, {"S", "T"});
+    HeldOf(*second, "T").handles.push_back(AddedIn(*second, "T", "kept", Text("kept")));
+    {
+        const TextHandle dropped = AddedIn(*second, "T", "dropped", Text("dropped"));
+    }
+    Frame(*second);
+    {
+        TextHandle two = AddedIn(*second, "S", "two", Text("two"));
+        TextHandle one = AddedIn(*second, "S", "one", Text("one"));
+        HeldOf(*second, "S").handles = {std::move(one), std::move(two)};
+    }
+    Frame(*second);
+    CHECK(HeldOf(*first, "S").handles.front().Id() == HeldOf(*second, "S").handles.front().Id());
+    CHECK_MESSAGE(SummaryOf(*first) == SummaryOf(*second),
+                  "[aw-summary-added-order] the Summary depends on the order and timing values were added in");
+    // Control: values under other keys give another Summary.
+    auto third = Make(content, executor, {"S", "T"});
+    {
+        TextHandle one = AddedIn(*third, "S", "one", Text("one"));
+        TextHandle other = AddedIn(*third, "S", "other", Text("two"));
+        HeldOf(*third, "S").handles = {std::move(one), std::move(other)};
+    }
+    Frame(*third);
+    CHECK(SummaryOf(*third) != SummaryOf(*first));
 }
 
 }  // namespace WorldAssetTest

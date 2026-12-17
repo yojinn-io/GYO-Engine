@@ -22,9 +22,11 @@
 // left click to fire, R to reload; Tab or Esc gives the mouse back.
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/client/LocalFiles.hpp"
 #include "object_fps_pvp/client/OverlayLines.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 
 #include "gyo/GameConfig.hpp"
 
@@ -161,7 +163,7 @@ std::string HitAt(const GYO::Engine::Picking::PickingState& picking, WatchedRoot
     namespace Ui = GYO::Engine::Ui;
     namespace P = GYO::Engine::Picking;
     std::string hits;
-    for (const P::Hover& hover : picking.Hovered(P::PointerId{P::PointerId::Kind::Mouse, 0})) {
+    for (const P::Hover& hover : picking.Hovered(P::kMousePointer)) {
         const auto* node = nodes.Get<Ui::UiNode>(hover.entity);
         if (node == nullptr) continue;
         const auto* root = roots.Get<Ui::UiRoot>(node->root);
@@ -469,6 +471,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
     O::ProductDescription description;
     description.name = GYO_GAME_ID;
     N::NetProductOptions net;
+    net.channels = object_fps_pvp::world::NetChannels();
     net.role = N::NetRole::Client;
     net.session = start.config.net;
     description.options.Set(net);
@@ -727,6 +730,10 @@ int main(int argc, char** argv) {
             return loaded;
         }
         for (const std::string& left : presentation->leftOut) Log(GYO::Engine::Base::LogLevel::Warning, left);
+        // The slots' lines are the game's slots' (the character's and every container's; inventory-i4-ui 4.4).
+        for (const std::string& left : PC::LeftOutSlotLines(*game, presentation->lines)) {
+            Log(GYO::Engine::Base::LogLevel::Warning, root + "/ui/lines.json does not write " + left);
+        }
         auto merchants = PC::LoadMerchants(root, PW::ItemTables{game->weapons, game->items}, error);
         if (!merchants) {
             loaded.error = error;

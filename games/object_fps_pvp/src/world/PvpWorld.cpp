@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/Search.hpp"
@@ -100,11 +101,25 @@ void HashValue(K::Hasher& h, const ShotRecord& v) {
     HashValue(h, v.damage);
     HashValue(h, v.distance);
 }
-void HashValue(K::Hasher& h, const HitRecord& v) {
-    HashValue(h, v.tick);
-    HashValue(h, v.hits);
-    HashValue(h, v.attacker);
-    HashValue(h, static_cast<std::uint8_t>(v.part));
+void HashValue(K::Hasher& h, const HitLog& v) {
+    HashValue(h, static_cast<std::uint64_t>(v.hits.size()));
+    for (const Hit& hit : v.hits) {
+        HashValue(h, hit.tick);
+        HashValue(h, hit.attacker);
+        HashValue(h, static_cast<std::uint8_t>(hit.part));
+    }
+}
+
+bool HitLog::ApplyDiff(HitLog& log, const Diff& diff) {
+    switch (diff.op) {
+    case Diff::Op::Add:
+        log.hits.push_back(diff.hit);
+        return true;
+    case Diff::Op::Clear:
+        log.hits.clear();
+        return true;
+    }
+    return false;
 }
 void HashValue(K::Hasher& h, const PickupRecord& v) { HashValue(h, v.tick); }
 void HashValue(K::Hasher& h, const DepartureRecord& v) { HashValue(h, v.gate); }
@@ -258,16 +273,6 @@ N::Codec<ShotRecord> ShotCodec() {
             },
             // 2: a World hit names the Shootable it met in target (overhead-ui declaration 3.5); the bytes are as in 1.
             2};
-}
-N::Codec<HitRecord> HitCodec() {
-    return {[](N::NetWriter& w, const HitRecord& v) {
-                w.Value(v.tick);
-                w.Value(v.hits);
-                w.Value(v.attacker);
-                w.Value(v.part);
-            },
-            [](N::NetReader& r, HitRecord& v) { return r.Value(v.tick) && r.Value(v.hits) && r.Value(v.attacker) && r.Value(v.part); },
-            1};
 }
 N::Codec<PickupRecord> PickupCodec() {
     return {[](N::NetWriter& w, const PickupRecord& v) { w.Value(v.tick); }, [](N::NetReader& r, PickupRecord& v) { return r.Value(v.tick); },
@@ -571,6 +576,13 @@ void Fire(WeaponTiming& timing, PlayerCombat& combat, const sim::WeaponRules& we
     ++combat.shots;
 }
 
+// The end of a change: the weapon in slot (0: the default weapon) is in hand and taken out over its drawSeconds from now.
+void TakeOut(ActiveItem& active, const std::uint32_t slot, const Wielded& weapon, const std::uint64_t now, const std::uint64_t step) {
+    active.slot = slot;
+    active.target = slot;
+    active.readyTick = now + sim::TicksFor(weapon.rules.drawSeconds, step);
+}
+
 // Both ends (the Client predicts its own player): a living player changes weapons (weapon-switch declaration 4.2). A
 // change begins when the player is not putting a weapon away (taking one out may be cut short: the user's decision,
 // v8-arch-gyo2-weapon-switch-draw-interrupt), and the step's select names another slot that holds a weapon, or the default weapon (kSelectDefaultWeapon, slot 0) when another is in hand (an empty slot, a slot holding no weapon, the slot in hand or one the character does not have: no
@@ -616,18 +628,14 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
             const auto hide = inHand ? std::optional<double>{inHand->rules.hideSeconds} : std::nullopt;
             if (now >= PutAwayTick(active.since, hide, step)) {
                 if (const std::optional<Wielded> next = WeaponInSlot(*rules, held, items, id, active.target)) {
-                    active.slot = active.target;
-                    active.readyTick = now + sim::TicksFor(next->rules.drawSeconds, step);
+                    TakeOut(active, active.target, *next, now, step);
                 } else if (active.slot == 0 || inHand) {
                     // The slot it goes to no longer holds a weapon: the change ends where it began.
                     active.target = active.slot;
                 } else {
-                    // Neither end holds a weapon: the default weapon is taken out from now.
-                    const std::optional<Wielded> fallback = WeaponInSlot(*rules, held, items, id, 0);
-                    active.slot = 0;
-                    active.target = 0;
+                    // Neither end holds a weapon: the default weapon is taken out, a change from now.
+                    TakeOut(active, 0, *WeaponInSlot(*rules, held, items, id, 0), now, step);
                     active.since = now;
-                    active.readyTick = now + sim::TicksFor(fallback->rules.drawSeconds, step);
                 }
             }
         }
@@ -718,7 +726,8 @@ K::SystemResult RemoveEmptyStacks(K::Query<K::Read<Stack>> stacks, K::Despawn de
     return {};
 }
 
-K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>, K::Write<ShotRecord>, K::Write<HitRecord>> players,
+K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>, K::Write<ShotRecord>, K::Write<HitLog>> players,
+                           K::Query<K::Write<N::DiffHistory<HitLog>>> hitHistories,
                            K::Query<K::Read<PlayerMotion>, K::Read<Owner>> motions, ActiveQuery active, HeldQuery held, ItemQuery items,
                            K::Query<K::Write<WeaponTiming>> timings, Walls walls, K::Query<K::Read<Shootable>> shootable,
                            K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time, K::Local<character::KeptPoser> kept,
@@ -757,7 +766,7 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
             const auto& rig = *rules->character;
             const std::optional<Wielded> targetWeapon = WieldedBy(*rules, active, held, items, target);
             const sim::AnimationInput input =
-                AnimationInputOf(*motions.Get<Owner>(target), targetBody, targetCombat, *players.Get<HitRecord>(target),
+                AnimationInputOf(*motions.Get<Owner>(target), targetBody, targetCombat, *players.Get<HitLog>(target),
                                  ReloadOf(targetWeapon, targetWeapon ? timings.Get<WeaponTiming>(targetWeapon->state) : nullptr), now,
                                  StepNanos(*time), ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));
             std::vector<Math::Matrix4> modelSpace;
@@ -792,11 +801,8 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
             // The part's share is the target's: how much its body takes there (its final values).
             record.damage = sim::ShotDamage(weapon->rules, FinalCharacterStats(view, target), outcome.part, targetCombat.Read().hp);
             targetCombat->hp -= record.damage;
-            auto hits = players.GetMut<HitRecord>(target);
-            hits->tick = now;
-            ++hits->hits;
-            hits->attacker = shooter;
-            hits->part = outcome.part;
+            (void)N::ApplyDiff(players.GetMut<HitLog>(target), hitHistories.GetMut<N::DiffHistory<HitLog>>(target),
+                               HitLog::Diff{HitLog::Diff::Op::Add, Hit{now, shooter, outcome.part}});
             if (targetCombat.Read().hp == 0) {
                 Die(targetCombat.Get(), WieldedBy(*rules, active, held, items, target), timings, rules->tables.death, now, StepNanos(*time));
             }
@@ -808,7 +814,7 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
 
 // Match: each player's animation moves to this step (its gait and jump, the profile's fades), for the hit shapes the
 // next shots meet.
-K::SystemResult AnimatePlayers(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<HitRecord>, K::Write<PlayerMotion>> players,
+K::SystemResult AnimatePlayers(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Read<PlayerCombat>, K::Read<HitLog>, K::Write<PlayerMotion>> players,
                                ActiveQuery active, HeldQuery held, ItemQuery items, K::Query<K::Read<WeaponTiming>> timings,
                                K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
                                K::Local<character::KeptPoser> kept) {
@@ -816,7 +822,7 @@ K::SystemResult AnimatePlayers(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::
     const std::uint64_t step = StepNanos(*time);
     const character::CharacterRig& rig = *rules->character;
     character::BodyPoser& poser = character::PoserFor(*kept, rules->character);
-    players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody& body, const PlayerCombat& combat, const HitRecord& hits,
+    players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody& body, const PlayerCombat& combat, const HitLog& hits,
                         K::Mut<PlayerMotion> motion) {
         const std::optional<Wielded> weapon = WieldedBy(*rules, active, held, items, id);
         const HeldReload reload = ReloadOf(weapon, weapon ? timings.Get<WeaponTiming>(weapon->state) : nullptr);
@@ -879,7 +885,8 @@ PlayerCombat FreshCombat(const sim::CharacterStats& stats, const std::uint32_t l
 // The Match (and a Local World): a dead player reappears after the death rules' time at the farthest free spawn, with
 // its items: each weapon's magazine full (no rounds taken from its stacks) and its timing cleared (its default weapon's
 // too, on the player), and ActiveItem on the first slot that holds a weapon (0: none, its default weapon).
-K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCombat>, K::Write<HitRecord>> players,
+K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCombat>, K::Write<HitLog>> players,
+                               K::Query<K::Write<N::DiffHistory<HitLog>>> hitHistories,
                                K::Query<K::Write<ActiveItem>> active, HeldQuery held, ItemQuery items,
                                K::Query<K::Write<Magazine>> magazines, K::Query<K::Write<WeaponTiming>> timings, Walls walls,
                                K::Res<GameRules> rules, K::Res<WT::Tick> tick) {
@@ -909,7 +916,7 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
         fresh.shots = shots;
         fresh.lastDryTick = lastDry;
         *players.GetMut<PlayerCombat>(id) = fresh;
-        *players.GetMut<HitRecord>(id) = HitRecord{};
+        (void)N::ApplyDiff(players.GetMut<HitLog>(id), hitHistories.GetMut<N::DiffHistory<HitLog>>(id), HitLog::Diff{HitLog::Diff::Op::Clear, Hit{}});
         if (auto own = timings.GetMut<WeaponTiming>(id); own && !(own.Read() == WeaponTiming{})) own.Get() = WeaponTiming{};
         std::vector<std::pair<std::uint32_t, Item>> holding;
         if (const HeldItems* list = held.Get<HeldItems>(id)) {
@@ -1582,7 +1589,7 @@ K::SystemResult StartMatch(K::Query<K::Read<Owner>, K::Read<PlayerInput>> player
 // player). While the tree lies on the ground, or is a corpse's, an item inside it is seen only by the connections whose
 // player it has been revealed to under that outermost holder (Revealed; inventory-i4-search declaration 4.6), with its
 // stack's count. A connection sees the private data (Magazine, Stack) of every item of its player's tree, before the
-// start and after, and its player's search (Searching, Revealed).
+// start and after, and its player's search (Searching; not Revealed: inventory-i4-ui Q4).
 // Main/Update, after SeatPlayers.
 K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Query<K::Read<N::PeerVisibility>> visibility,
                             K::Query<K::Read<N::Peer>> peers, K::Query<K::Read<N::Placed>> placed, HeldQuery held, ItemQuery items,
@@ -1597,7 +1604,7 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
         K::EntityId root = items.Get<ItemIn>(id)->holder;
         // The holder an item (held or on the ground: items has only the held ones), or a player or a corpse.
         const bool inside = anyItem.Contains(root);
-        while (const ItemIn* up = items.Get<ItemIn>(root)) root = up->holder;
+        root = ItemTree::RootOf(items, root);
         if (inside || corpses.Contains(root)) contained.emplace_back(id, root);
     }
     std::sort(contained.begin(), contained.end());
@@ -1630,7 +1637,6 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
         }
         if (player != 0) {
             own.ShowPrivate<Searching>(player);
-            own.ShowPrivate<Revealed>(player);
             std::vector<K::EntityId> mine;
             for (std::vector<K::EntityId> level{player}; !level.empty();) {
                 std::vector<K::EntityId> inner;
@@ -2205,7 +2211,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     authority.Component<PlayerBody>("PlayerBody");
     authority.Component<PlayerCombat>("PlayerCombat");
     authority.Component<ShotRecord>("ShotRecord");
-    authority.Component<HitRecord>("HitRecord");
+    authority.Component<HitLog>("HitLog");
     authority.Component<PlayerInput>("PlayerInput", {.input = true});
     // The items (inventory-i1 declaration 3.3): Item and ItemIn change only at the Match (no rollback); the weapon's
     // state and the stacks a Client predicts roll back. ItemIn is a relationship: the kernel keeps HeldItems on the
@@ -2260,7 +2266,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         net.Replicate<PlayerBody>("PlayerBody", BodyCodec());
         net.Replicate<PlayerCombat>("PlayerCombat", CombatCodec());
         net.Replicate<ShotRecord>("ShotRecord", ShotCodec());
-        net.Replicate<HitRecord>("HitRecord", HitCodec());
+        // The hits of a life go as their changes (net-sync-diff declaration 5).
+        net.ReplicateDiff<HitLog>("HitLog");
         net.Replicate<Owner>("Owner", OwnerCodec());
         net.Replicate<Item>("Item", ItemCodec());
         // An item is seen with its holder; while its holder is not at a client, the whole item is not either.
@@ -2282,6 +2289,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         // The Match's limit on newly sent entities a tick (inventory-i4-search declaration 4.7); a Client sends none.
         net.SpawnBytesPerTick(options.spawnBytesPerTick);
         R::RollbackEntry(setup).StepSchedule();
+    } else {
+        // A World without the net Module: the hits' history is declared (JudgeShots and RespawnPlayers write through
+        // Net::ApplyDiff) and never made, so ApplyDiff only applies.
+        N::RegisterDiffHistory<HitLog>(r, "HitLog");
     }
 
     const std::string update = std::string(O::DefaultSchedules::update);
@@ -2373,6 +2384,9 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // A weapon picked up (item-funnel-refactor declaration 4.3; written by the authority's MoveItems, read by
     // SwitchWeapons at both ends: a Client reads none), after the search: every authority number before it stays.
     A::AuthorityEntry(setup).Message<WeaponTaken>("WeaponTaken");
+    // What a step took off the ground (written by the authority's MoveItems, read by its SearchItems), after the weapon
+    // picked up: every authority number before it stays.
+    A::AuthorityEntry(setup).Message<TakenOffGround>("TakenOffGround");
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
@@ -2532,7 +2546,7 @@ std::uint32_t ShotClipOf(const Owner& owner, const PlayerCombat& combat) {
     return static_cast<std::uint32_t>(Digest64(h));
 }
 
-sim::AnimationInput AnimationInputOf(const Owner& owner, const PlayerBody& body, const PlayerCombat& combat, const HitRecord& hits,
+sim::AnimationInput AnimationInputOf(const Owner& owner, const PlayerBody& body, const PlayerCombat& combat, const HitLog& hits,
                                      const HeldReload& reload, const std::uint64_t tick, const std::uint64_t stepNanoseconds,
                                      const HeldChange& change, const std::uint32_t holding) {
     const double stepSeconds = static_cast<double>(stepNanoseconds) / 1e9;
@@ -2551,9 +2565,9 @@ sim::AnimationInput AnimationInputOf(const Owner& owner, const PlayerBody& body,
         input.reloadEnd = at(reload.reloadEndTick);
         input.reloadStart = *input.reloadEnd - static_cast<double>(sim::TicksFor(reload.reloadSeconds, stepNanoseconds)) * stepSeconds;
     }
-    if (hits.hits != 0) {
-        input.hitSeconds = at(hits.tick);
-        input.hitPart = hits.part;
+    if (const Hit* last = hits.Last()) {
+        input.hitSeconds = at(last->tick);
+        input.hitPart = last->part;
     }
     // The steps SwitchWeapons counts (sim::TicksFor of the seconds).
     const auto span = [&](const double seconds) { return static_cast<double>(sim::TicksFor(seconds, stepNanoseconds)) * stepSeconds; };
@@ -2570,7 +2584,7 @@ sim::AnimationInput AnimationInputOf(const Owner& owner, const PlayerBody& body,
     return input;
 }
 
-K::EntityId ItemInSlot(K::World& world, const K::EntityId holder, const std::uint32_t slot) { return SlotItem(world, world, holder, slot); }
+K::EntityId ItemInSlot(K::World& world, const K::EntityId holder, const std::uint32_t slot) { return ItemTree::InSlot(world, world, holder, slot); }
 
 std::optional<Wielded> WieldedOf(K::World& world, const K::EntityId player) {
     const GameRules* rules = world.Resource<GameRules>();

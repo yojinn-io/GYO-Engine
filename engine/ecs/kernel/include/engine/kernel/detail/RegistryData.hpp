@@ -131,6 +131,9 @@ struct RelationshipRecord {
     ComponentId target = 0;
     RelationshipKind kind;
     RelationshipOps ops;
+    // An observer of TargetDespawned<R> exists (kernel-follow-target declaration 3.5.3): only then are its
+    // notices collected. Resolved every round.
+    bool targetDespawnedObserved = false;
 };
 
 // One event type's propagation (kernel event propagation declaration 5.1), at the event type id's position:

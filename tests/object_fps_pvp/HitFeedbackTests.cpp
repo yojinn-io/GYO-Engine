@@ -6,6 +6,7 @@
 #include <cmath>
 #include <fstream>
 #include <numbers>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -31,12 +32,14 @@ HitFeedbackSettings ProductSettings() {
     return *settings;
 }
 
-LifeHitRecord Own(std::uint32_t damageCount, std::uint64_t lifeGeneration = 1) {
-    return {.lifeGeneration = lifeGeneration, .damageCount = damageCount};
-}
-
 constexpr Vec3 Self{5, 0, 5};
 constexpr Vec3 EastAttacker{9, 0, 5};
+constexpr Vec3 NorthAttacker{5, 0, 9};
+
+// A life's hits, each by an attacker at attacker (none: not in the state).
+LifeHitRecord Own(std::uint32_t damageCount, std::uint64_t lifeGeneration = 1, std::optional<Vec3> attacker = EastAttacker) {
+    return {.lifeGeneration = lifeGeneration, .attackers = std::vector<std::optional<Vec3>>(damageCount, attacker)};
+}
 } // namespace
 
 TEST_CASE("Hit feedback settings come from the product file and reject invalid values") {
@@ -73,19 +76,19 @@ TEST_CASE("Hit feedback starts once per new hit and never replays old or late sn
     const auto settings = ProductSettings();
     LocalHitFeedback feedback;
     // The first state seen (a join) never plays, even with earlier hits in it.
-    feedback.Observe(Own(2), LifeState::Alive, Self, EastAttacker, 10.0);
+    feedback.Observe(Own(2), LifeState::Alive, Self, 10.0);
     CHECK(feedback.Sample(10.0, 0, settings).flashAlpha == 0);
     // A new hit starts the effect at its observation time.
-    feedback.Observe(Own(3), LifeState::Alive, Self, EastAttacker, 11.0);
+    feedback.Observe(Own(3), LifeState::Alive, Self, 11.0);
     CHECK(feedback.Sample(11.0, 0, settings).flashAlpha == doctest::Approx(settings.flash->peakAlpha));
     CHECK(feedback.Sample(11.15, 0, settings).flashAlpha == doctest::Approx(settings.flash->peakAlpha / 2));
     CHECK(feedback.Sample(11.31, 0, settings).flashAlpha == 0);
     // A duplicate or late snapshot with the same or an older count does not restart it.
-    feedback.Observe(Own(3), LifeState::Alive, Self, EastAttacker, 11.2);
-    feedback.Observe(Own(2), LifeState::Alive, Self, EastAttacker, 11.25);
+    feedback.Observe(Own(3), LifeState::Alive, Self, 11.2);
+    feedback.Observe(Own(2), LifeState::Alive, Self, 11.25);
     CHECK(feedback.Sample(11.31, 0, settings).flashAlpha == 0);
     // Several hits at once start one effect.
-    feedback.Observe(Own(6), LifeState::Alive, Self, EastAttacker, 12.0);
+    feedback.Observe(Own(6), LifeState::Alive, Self, 12.0);
     CHECK(feedback.Sample(12.0, 0, settings).flashAlpha == doctest::Approx(settings.flash->peakAlpha));
     CHECK(feedback.Sample(12.5, 0, settings).hpHighlighted);
     CHECK_FALSE(feedback.Sample(12.61, 0, settings).hpHighlighted);
@@ -94,17 +97,17 @@ TEST_CASE("Hit feedback starts once per new hit and never replays old or late sn
 TEST_CASE("Hit feedback is isolated per life and suppressed by death") {
     const auto settings = ProductSettings();
     LocalHitFeedback feedback;
-    feedback.Observe(Own(0, 1), LifeState::Alive, Self, std::nullopt, 1.0);
+    feedback.Observe(Own(0), LifeState::Alive, Self, 1.0);
     // The first state of a new life, already hit, does not replay.
-    feedback.Observe(Own(1, 2), LifeState::Alive, Self, EastAttacker, 2.0);
+    feedback.Observe(Own(1, 2), LifeState::Alive, Self, 2.0);
     CHECK(feedback.Sample(2.0, 0, settings).flashAlpha == 0);
-    CHECK_FALSE(feedback.Sample(2.0, 0, settings).directionRadians);
+    CHECK(feedback.Sample(2.0, 0, settings).directions.empty());
     // The fatal hit shows death only.
-    feedback.Observe(Own(2, 2), LifeState::Dead, Self, EastAttacker, 3.0);
+    feedback.Observe(Own(2, 2), LifeState::Dead, Self, 3.0);
     const auto dead = feedback.Sample(3.0, 0, settings);
     CHECK(dead.flashAlpha == 0);
     CHECK_FALSE(dead.hpHighlighted);
-    CHECK_FALSE(dead.directionRadians);
+    CHECK(dead.directions.empty());
     CHECK(dead.shakePitchRadians == 0);
 }
 
@@ -114,53 +117,79 @@ TEST_CASE("Hit feedback reports what it did with new hits and why") {
     LocalHitFeedback feedback;
     using enum HitFeedbackOutcome;
     // A join without hits, then one with earlier hits in a new life.
-    CHECK(feedback.Observe(Own(0, 1), LifeState::Alive, Self, std::nullopt, 1.0).outcome == None);
-    const auto newLife = feedback.Observe(Own(2, 2), LifeState::Alive, Self, EastAttacker, 2.0);
+    CHECK(feedback.Observe(Own(0), LifeState::Alive, Self, 1.0).outcome == None);
+    const auto newLife = feedback.Observe(Own(2, 2), LifeState::Alive, Self, 2.0);
     CHECK(newLife.outcome == SuppressedNewLife);
     CHECK(newLife.hits == 2);
     // New hits while alive play; the same count again is nothing new.
-    const auto played = feedback.Observe(Own(4, 2), LifeState::Alive, Self, EastAttacker, 3.0);
+    const auto played = feedback.Observe(Own(4, 2), LifeState::Alive, Self, 3.0);
     CHECK(played.outcome == Played);
     CHECK(played.hits == 2);
-    CHECK(feedback.Observe(Own(4, 2), LifeState::Alive, Self, EastAttacker, 3.1).outcome == None);
+    CHECK(feedback.Observe(Own(4, 2), LifeState::Alive, Self, 3.1).outcome == None);
     // The fatal hit is suppressed by death.
-    const auto dead = feedback.Observe(Own(5, 2), LifeState::Dead, Self, EastAttacker, 4.0);
+    const auto dead = feedback.Observe(Own(5, 2), LifeState::Dead, Self, 4.0);
     CHECK(dead.outcome == SuppressedDead);
     CHECK(dead.hits == 1);
-    CHECK(feedback.Observe(Own(5, 2), LifeState::Dead, Self, EastAttacker, 4.1).outcome == None);
+    CHECK(feedback.Observe(Own(5, 2), LifeState::Dead, Self, 4.1).outcome == None);
 }
 
 TEST_CASE("Hit direction points at the attacker from the same snapshot and turns with the view") {
     const auto settings = ProductSettings();
     LocalHitFeedback feedback;
-    feedback.Observe(Own(0), LifeState::Alive, Self, std::nullopt, 0.0);
-    feedback.Observe(Own(1), LifeState::Alive, Self, EastAttacker, 1.0);
+    feedback.Observe(Own(0), LifeState::Alive, Self, 0.0);
+    feedback.Observe(Own(1), LifeState::Alive, Self, 1.0);
     // Yaw turns +Z toward +X: an attacker at +X is to the right while facing +Z.
     const auto ahead = feedback.Sample(1.0, 0, settings);
-    REQUIRE(ahead.directionRadians);
-    CHECK(*ahead.directionRadians == doctest::Approx(std::numbers::pi / 2));
-    CHECK(ahead.directionAlpha == doctest::Approx(1));
+    REQUIRE(ahead.directions.size() == 1);
+    CHECK(ahead.directions[0].radians == doctest::Approx(std::numbers::pi / 2));
+    CHECK(ahead.directions[0].alpha == doctest::Approx(1));
     // Turning toward the attacker puts it ahead.
     const auto turned = feedback.Sample(1.5, static_cast<float>(std::numbers::pi / 2), settings);
-    REQUIRE(turned.directionRadians);
-    CHECK(std::abs(*turned.directionRadians) < 1e-6F);
-    CHECK(turned.directionAlpha == doctest::Approx(0.5));
-    CHECK_FALSE(feedback.Sample(2.01, 0, settings).directionRadians);
+    REQUIRE(turned.directions.size() == 1);
+    CHECK(std::abs(turned.directions[0].radians) < 1e-6F);
+    CHECK(turned.directions[0].alpha == doctest::Approx(0.5));
+    CHECK(feedback.Sample(2.01, 0, settings).directions.empty());
 
     LocalHitFeedback absent, same;
-    absent.Observe(Own(0), LifeState::Alive, Self, std::nullopt, 0.0);
-    absent.Observe(Own(1), LifeState::Alive, Self, std::nullopt, 1.0);
-    CHECK_FALSE(absent.Sample(1.0, 0, settings).directionRadians);
+    absent.Observe(Own(0), LifeState::Alive, Self, 0.0);
+    absent.Observe(Own(1, 1, std::nullopt), LifeState::Alive, Self, 1.0);
+    CHECK(absent.Sample(1.0, 0, settings).directions.empty());
     CHECK(absent.Sample(1.0, 0, settings).flashAlpha > 0);
-    same.Observe(Own(0), LifeState::Alive, Self, std::nullopt, 0.0);
-    same.Observe(Own(1), LifeState::Alive, Self, Self, 1.0);
-    CHECK_FALSE(same.Sample(1.0, 0, settings).directionRadians);
+    same.Observe(Own(0), LifeState::Alive, Self, 0.0);
+    same.Observe(Own(1, 1, Self), LifeState::Alive, Self, 1.0);
+    CHECK(same.Sample(1.0, 0, settings).directions.empty());
+}
+
+TEST_CASE("Hit direction: each new hit points at its own attacker and fades from its own observation") {
+    const auto settings = ProductSettings();
+    LocalHitFeedback feedback;
+    feedback.Observe(Own(0), LifeState::Alive, Self, 0.0);
+    // Two attackers' hits in one state (two shooters within one round trip): one effect, two directions.
+    LifeHitRecord two{.lifeGeneration = 1, .attackers = {EastAttacker, NorthAttacker}};
+    CHECK(feedback.Observe(two, LifeState::Alive, Self, 1.0).hits == 2);
+    const auto both = feedback.Sample(1.0, 0, settings);
+    REQUIRE_MESSAGE(both.directions.size() == 2, "[pvp-hit-direction-each] one direction per new hit");
+    CHECK(both.directions[0].radians == doctest::Approx(std::numbers::pi / 2));
+    CHECK(std::abs(both.directions[1].radians) < 1e-6F);
+    // A later hit adds its own; the earlier two keep fading from their own start.
+    two.attackers.push_back(EastAttacker);
+    feedback.Observe(two, LifeState::Alive, Self, 1.5);
+    const auto three = feedback.Sample(1.5, 0, settings);
+    REQUIRE(three.directions.size() == 3);
+    CHECK(three.directions[0].alpha == doctest::Approx(0.5));
+    CHECK(three.directions[2].alpha == doctest::Approx(1));
+    const auto later = feedback.Sample(2.2, 0, settings);
+    REQUIRE_MESSAGE(later.directions.size() == 1, "the first two faded, the third still shows");
+    // A hit whose attacker is not in the state has no direction; the others are kept.
+    two.attackers.push_back(std::nullopt);
+    feedback.Observe(two, LifeState::Alive, Self, 2.3);
+    CHECK(feedback.Sample(2.3, 0, settings).directions.size() == 1);
 }
 
 TEST_CASE("Hit shake reaches only the camera: sent view angles are bit-identical with and without it") {
     const auto settings = ProductSettings();
     LocalHitFeedback hits;
-    hits.Observe(Own(0), LifeState::Alive, Self, std::nullopt, 0.0);
+    hits.Observe(Own(0), LifeState::Alive, Self, 0.0);
     ClientView shaken, still;
     shaken.Reset(0.3F, -0.2F);
     still.Reset(0.3F, -0.2F);
@@ -168,7 +197,7 @@ TEST_CASE("Hit shake reaches only the camera: sent view angles are bit-identical
     double now = 1.0;
     bool shook = false;
     for (std::size_t frame = 0; frame < mouse.size(); ++frame, now += 1.0 / 60) {
-        if (frame == 1) hits.Observe(Own(1), LifeState::Alive, Self, EastAttacker, now);
+        if (frame == 1) hits.Observe(Own(1), LifeState::Alive, Self, now);
         shaken.Turn(mouse[frame].first, mouse[frame].second);
         still.Turn(mouse[frame].first, mouse[frame].second);
         const auto sample = hits.Sample(now, shaken.Input().yaw, settings);
@@ -342,8 +371,8 @@ TEST_CASE("Hit feedback settings: a section left out does not show and is told; 
 
     // No flash: a hit shows none, the rest still plays.
     LocalHitFeedback feedback;
-    feedback.Observe(Own(0), LifeState::Alive, Self, std::nullopt, 10.0);
-    feedback.Observe(Own(1), LifeState::Alive, Self, EastAttacker, 11.0);
+    feedback.Observe(Own(0), LifeState::Alive, Self, 10.0);
+    feedback.Observe(Own(1), LifeState::Alive, Self, 11.0);
     const HitFeedbackSample sample = feedback.Sample(11.1, 0, *settings);
     CHECK_MESSAGE(sample.flashAlpha == 0.0F, "[pvp-hit-feedback-section-optional] no flash section: no flash");
     CHECK(sample.hpHighlighted);

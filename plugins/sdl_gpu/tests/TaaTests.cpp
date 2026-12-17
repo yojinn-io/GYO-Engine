@@ -1,6 +1,6 @@
 // TAA on a GPU (render-pipeline D declaration 3.4, D3-5; label gpu, ctest sdl_gpu.taa). sdl_gpu's adapter draws
 // RenderCommands and reads the main target back (GPUDevice::Capture). A camera's frames as camera_render and mesh_render
-// make them: its histories by SyncTaaHistories, its scene drawn jittered (CameraTaa::jitteredClipFromWorld), its
+// make them: its histories by SyncCameraHistories, its scene drawn jittered (CameraTaa::jitteredClipFromWorld), its
 // prepass with motion (PrepassOf), its TAA pass (CameraTaaPass), composed by render (ComposePasses). A still edge,
 // frame by frame, against the tests' CPU reference of the same steps (TaaReference.hpp), on a camera of bytes and on a
 // Hdr one, and its mean over the eight jitters against their coverage; the motion a moving triangle's prepass writes,
@@ -24,6 +24,7 @@
 #include "engine/camera/Camera.hpp"
 #include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/scalar/ColorSpace.hpp"
+#include "engine/render/CameraHistory.hpp"
 #include "engine/render/Compose.hpp"
 #include "engine/render/Pipeline2d.hpp"
 #include "engine/render/Pipeline3d.hpp"
@@ -142,7 +143,7 @@ struct TaaCase {
     R::TargetSize size{kSize, kSize};
     R::RenderTextures textures;
     std::vector<R::TextureId> live;
-    R::TaaHistories histories;
+    R::CameraHistories histories;
     R::CameraPictures pictures;
     R::TextureId picture{};
     R::TextureId depth{};
@@ -176,19 +177,22 @@ struct TaaCase {
     // previousWorld; the motion target read back onto the main target in place of the picture when readMotion.
     Drawn Frame(const bool reset, const Corners& corners, const R::Color8 colour, const M::Matrix4& world, const M::Matrix4& previousWorld,
                 const bool readMotion = false) {
-        R::TaaNeed need;
+        R::CameraHistoryNeed need;
         need.camera = kCamera;
-        need.reset = reset;
+        need.taa = true;
+        need.cut = reset;
         need.hdr = hdr;
         need.clipFromWorld = ClipFromWorld();
         need.clipFromView = ClipFromWorld();
         need.viewSize = {static_cast<float>(kSize), static_cast<float>(kSize)};
-        const std::vector<R::CameraTaa> taas = R::SyncTaaHistories(std::span<const R::TaaNeed>(&need, 1), 1, textures, histories);
-        REQUIRE(taas.size() == 1);
+        const std::vector<R::SyncedCameraHistory> synced = R::SyncCameraHistories(std::span<const R::CameraHistoryNeed>(&need, 1), 1, textures, histories);
+        REQUIRE((synced.size() == 1 && synced[0].taa.has_value()));
+        const R::CameraTaa taas[1] = {*synced[0].taa};
         R::ExtractedCamera camera = CameraOn(picture, std::nullopt, depth);
         camera.prepass = true;
         camera.hdr = hdr;
         camera.tonemapping = R::Tonemapping::Method::None;  // its output pass encodes its light (no curve between)
+        camera.history = synced[0].history;
         camera.taa = taas[0];
         camera.motion = motion;
         R::Pass3D scene = Triangle(R::PhaseTarget(camera, R::CameraPhase::Opaque), depth, taas[0].jitteredClipFromWorld, corners, colour, world);
@@ -231,7 +235,7 @@ struct TaaCase {
     }
 
     ~TaaCase() {
-        static_cast<void>(R::SyncTaaHistories({}, 1, textures, histories));
+        static_cast<void>(R::SyncCameraHistories({}, 1, textures, histories));
         if (pictures.pictures[0].picture.second) textures.Release(*pictures.pictures[0].picture.second);
         for (auto it = live.rbegin(); it != live.rend(); ++it) textures.Release(*it);
         G::FrameTally tally;

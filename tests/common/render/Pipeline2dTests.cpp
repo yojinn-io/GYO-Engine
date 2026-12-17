@@ -107,6 +107,39 @@ TEST_CASE("pipeline2d: a sprite is its picture's size around its anchor, y up, t
                   "[p2-sprite-rect-flip] the region's uv, flipped on x");
 }
 
+TEST_CASE("pipeline2d: a sprite's bounds are customSize, else its rect's size, else the picture's, placed by anchor") {
+    const auto same = [](const M::Rect a, const M::Rect b) {
+        return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+    };
+    R::Sprite sprite;
+    CHECK_MESSAGE(same(R::SpriteBounds(sprite, M::Vec2{4.0F, 2.0F}), M::Rect{-2.0F, -1.0F, 4.0F, 2.0F}),
+                  "[p2-bounds-picture] the picture's size around the centre");
+    sprite.rect = M::Rect{1.0F, 0.0F, 2.0F, 1.0F};
+    CHECK_MESSAGE(same(R::SpriteBounds(sprite, M::Vec2{4.0F, 2.0F}), M::Rect{-1.0F, -0.5F, 2.0F, 1.0F}),
+                  "[p2-bounds-rect] the rect's size");
+    sprite.customSize = M::Vec2{10.0F, 6.0F};
+    CHECK_MESSAGE(same(R::SpriteBounds(sprite, M::Vec2{4.0F, 2.0F}), M::Rect{-5.0F, -3.0F, 10.0F, 6.0F}),
+                  "[p2-bounds-custom] customSize over the rect");
+    // anchor: the four corners at the position.
+    sprite.anchor = M::Vec2{-0.5F, -0.5F};
+    CHECK_MESSAGE(same(R::SpriteBounds(sprite, {}), M::Rect{0.0F, 0.0F, 10.0F, 6.0F}), "[p2-sprite-anchor-size] bottom-left");
+    sprite.anchor = M::Vec2{0.5F, 0.5F};
+    CHECK_MESSAGE(same(R::SpriteBounds(sprite, {}), M::Rect{-10.0F, -6.0F, 10.0F, 6.0F}), "[p2-sprite-anchor-size] top-right");
+    sprite.anchor = M::Vec2{-0.5F, 0.5F};
+    CHECK(same(R::SpriteBounds(sprite, {}), M::Rect{0.0F, -6.0F, 10.0F, 6.0F}));
+    sprite.anchor = M::Vec2{0.5F, -0.5F};
+    CHECK(same(R::SpriteBounds(sprite, {}), M::Rect{-10.0F, 0.0F, 10.0F, 6.0F}));
+    // SpriteGeometry's corners are the bounds'.
+    std::vector<R::Vertex2D> v;
+    std::vector<std::uint32_t> i;
+    sprite.anchor = M::Vec2{0.25F, -0.1F};
+    R::SpriteGeometry(sprite, M::Vec2{4.0F, 2.0F}, v, i);
+    const M::Rect b = R::SpriteBounds(sprite, M::Vec2{4.0F, 2.0F});
+    REQUIRE(v.size() == 4);
+    CHECK((v[0].position.x == b.x && v[0].position.y == b.y + b.height));
+    CHECK((v[2].position.x == b.x + b.width && v[2].position.y == b.y));
+}
+
 TEST_CASE("pipeline2d: one camera's pass has its viewport and clear; world units go to viewport pixels") {
     const R::ExtractedCamera camera = Camera2d();
     REQUIRE(camera.computed.valid);

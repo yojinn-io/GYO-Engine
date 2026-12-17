@@ -499,7 +499,7 @@ TEST_CASE("world: the shot's clip is a hash of the user and its shots: the same 
     other.lastShotTick = 77;
     CHECK_MESSAGE(PW::ShotClipOf(PW::Owner{11}, other) % 2U == clip(11, 4), "[pvp-shot-clip-of] the user and the shots alone");
     // The animation's input carries it.
-    const sim::AnimationInput input = PW::AnimationInputOf(PW::Owner{11}, PW::PlayerBody{}, other, PW::HitRecord{}, PW::HeldReload{}, 80,
+    const sim::AnimationInput input = PW::AnimationInputOf(PW::Owner{11}, PW::PlayerBody{}, other, PW::HitLog{}, PW::HeldReload{}, 80,
                                                            static_cast<std::uint64_t>(kStep), PW::HeldChange{}, PW::HoldingOf(2U));
     CHECK_MESSAGE(input.shotClip == PW::ShotClipOf(PW::Owner{11}, other), "[pvp-shot-clip-input]");
     // Over sixty-four shots one user plays both clips; at the same shots two users do not always play the same.
@@ -941,7 +941,8 @@ TEST_CASE("world: a shot deals the target's share of its character's health; the
     match.Run(1);
     match.Steer(a, Input(0.0F, ChestPitch(5.0F)));
     REQUIRE(match.Combat(b).life == sim::LifeState::Dead);
-    const std::uint64_t died = match.World().Get<PW::HitRecord>(b)->tick;
+    REQUIRE(match.World().Get<PW::HitLog>(b)->Last() != nullptr);
+    const std::uint64_t died = match.World().Get<PW::HitLog>(b)->Last()->tick;
     CHECK_MESSAGE(match.Combat(b).respawnTick == died + Ticks(2.0), "[pvp-final-death-seconds] " << match.Combat(b).respawnTick - died);
     match.RunTo(match.Combat(b).respawnTick);
     REQUIRE(match.Combat(b).life == sim::LifeState::Alive);

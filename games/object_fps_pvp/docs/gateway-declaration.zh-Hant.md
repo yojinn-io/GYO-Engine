@@ -72,8 +72,8 @@ PR 標題 `type(scope): 說明（v8-product-pvp-gateway）`；draft、base 前�
 | `POST /v1/session` | `{"deviceId"}` | `{"userId","sessionToken","expiresAt"}` |
 | `GET /v1/rooms` | — | `{"rooms":[{"id","mode","map","players","capacity","state"}]}`（只列 `open`） |
 | `POST /v1/rooms` | `{"mode","map"}` | 房間（建的人自動加入、是房主） |
-| `GET /v1/rooms/{id}` | — | 房間：成員與準備、狀態；`started` 後多一個 `connect`：**呼叫者自己的** `{"server","userId","token"}`（token 是 admission token 的 hex） |
-| `POST /v1/rooms/{id}/join`、`/ready`（`{"ready"}`）、`/start` | — | 房間 |
+| `GET /v1/rooms/{id}` | — | 房間：成員與準備、狀態；`started` 後多一個 `connect`：**呼叫者自己的** `{"server","userId","token"}`（token 是 admission token 的 hex）；上一次開始沒拿到 Match 時多一個 `start_error`（錯誤碼，到下一次開始前都在）〔`v8-arch-gyo2-start-to-loading`〕 |
+| `POST /v1/rooms/{id}/join`、`/ready`（`{"ready"}`）、`/start` | — | 房間（`start`：受理就回 `starting` 的房間，不等 Match；結果看之後讀到的房間〔`v8-arch-gyo2-start-to-loading`〕） |
 | `POST /v1/rooms/{id}/leave` | — | `{"left":true}` |
 | ~~`GET /v1/saves/me`~~ | — | 自己的存檔（唯讀）〔存檔批撤回 D7，`v8-arch-gyo2-save-loadout-rules`：路由已刪，現在回 404 `unknown_route`（`stack_test.go:331-332`）〕 |
 
@@ -85,13 +85,14 @@ PR 標題 `type(scope): 說明（v8-product-pvp-gateway）`；draft、base 前�
 - 請求 body 上限 4096、拒絕未知欄位（`server.go:229-240`）。
 - 房間的變化用輪詢 `GET /v1/rooms/{id}`（Unity Lobby 也是輪詢；推送之後可加另一個外部 adapter）。
 - 開始後房間無法進入：`started` 的房間 `join` 回 `room_started`，也不在列表裡。
+- 開始只受理、不等 Match〔`v8-arch-gyo2-start-to-loading`，`docs/architecture/target/v2/start-to-loading-declaration.zh-Hant.md` 3.1〕：`start` 檢查完（房主、全員準備）就把房間設成 `starting`、回應，要 Match 在背景做；拿到 → `started`，拿不到 → 回 `open` 並在房間放 `start_error`。全員（房主也一樣）從讀房間知道結果。`starting`／`started` 的房間再收到 `start`，回房間現況（200）。
 
 ### D4 內部協議（服務之間，HTTP/1.1＋JSON，`/internal/v1`）
 
 - 每個請求帶 `X-GYO-User`（gateway 驗過的 userId；`0`＝系統，服務或 Match 發起的）與 `Idempotency-Key`（gateway 原樣轉 Client 的；服務自己發起時自己產生）。登入前的請求（`/v1/session`）不帶 `X-GYO-User`。服務只信任這兩個標頭，不再看 session token；Client 自己送的 `X-GYO-User` 不會被轉送。〔審查 S2〕
 - 冪等：rooms、saves、matches 以（使用者, 路由, 鍵）存第一次**成功（2xx）**的結果，重送回同一結果，進行中的同鍵請求等第一個做完；被拒絕的（4xx、5xx）不存，同一把鍵可以再試（master 也只記成功）。〔審查 S7〕
 - 發內部請求只有一個出口（`internal/api` 的 `Send`），gateway 的轉送與服務之間的呼叫都用它。〔審查 S6〕
-- rooms 向 matches 要 Match：進 `starting` 時產生一把鍵，沒有回應（傳輸錯誤）時用同一把鍵最多送三次，所以一次開始最多起一個 Match。〔審查 S1〕
+- rooms 向 matches 要 Match：進 `starting` 時產生一把鍵，沒有回應（傳輸錯誤）時用同一把鍵最多送三次，所以一次開始最多起一個 Match。〔審查 S1〕這段在 `start` 回應之後於背景進行，不佔 Client 的請求〔`v8-arch-gyo2-start-to-loading`〕。
 - 內部埠只綁 loopback（或部署時的私網）；內部協議不做認證——外部只經 gateway 進來。
 - 新的外部 adapter（例如 WebSocket）只換 gateway 的前面，內部協議不變。
 

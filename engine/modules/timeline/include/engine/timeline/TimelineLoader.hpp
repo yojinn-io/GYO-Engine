@@ -2,10 +2,13 @@
 
 // The gyo.timeline loader: asset type "timeline", format json
 // (docs/architecture/target/v2/timeline.zh-Hant.md section 3). Load reads the
-// document with ParseTimeline. The asset ids a timeline's segments name are
-// not declared as references: their types are the users' (a sound, a model),
-// and the one who plays a segment loads what it names. No settings. A product
-// registers it with AssetLoaderRegistry::Register<TimelineLoader>().
+// document with ParseTimeline and declares the asset id each segment names as
+// an untyped reference (LoadContext::ReferenceUntyped), each id once, in track
+// and segment order: the timeline does not know their types (a sound, a
+// model), the catalog does. So a store holds a loaded timeline's segment assets
+// and its readiness covers them; the one who plays a segment reads what it
+// names by its own type. Curves and markers declare nothing. No settings. A
+// product registers it with AssetLoaderRegistry::Register<TimelineLoader>().
 
 #include <array>
 #include <cstddef>

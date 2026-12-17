@@ -214,7 +214,7 @@ inline void RegisterGame(O::WorldSetup& s, const GameRules rules, const bool ext
     net.Replicate<Target>("Target", TargetCodec());
     net.Replicate<Door>("Door", DoorCodec());
     if (extra) net.Replicate<std::int32_t>("Extra");
-    net.ServerMessage<DoorOpened>("DoorOpened", DoorOpenedCodec());
+    net.ServerMessage<DoorOpened>("DoorOpened", std::string(kTestChannel), DoorOpenedCodec());
     r.AddSystem<&SpawnMap>(Fixed("SpawnMap", true));
     r.AddSystem<&MoveAll>(Fixed("MoveAll", true));
     r.AddSystem<&SpawnSome>(Fixed("SpawnSome", true));

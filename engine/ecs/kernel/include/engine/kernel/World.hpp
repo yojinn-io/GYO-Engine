@@ -54,6 +54,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -227,17 +228,19 @@ public:
 
     // A pointer to write through: the Host in Ready (the column is then left
     // out of the next boundary comparison: a write through the World API) or a
-    // System through the World API (checked as a write, W-5). The changed stamp
-    // becomes the current stamp.
+    // System through the World API (checked as a write, W-5). The cell is
+    // written: its changed stamp becomes the current stamp and it takes the
+    // column's next write number (W-11).
     template <class T>
     [[nodiscard]] T* GetMut(EntityId id) {
         static_assert(!kNoInPlaceWrite<T>,
                       "GYO_KERNEL_REJECT_RELATIONSHIP_WORLD_GET_MUT: a relationship's source and target are not written in place (DI-KS 29)");
         const ComponentId component = Detail::ComponentIdOf(*this, KeyOf<T>());
         Access(Detail::EntryKind::Component, component, Detail::kModeWrite, false);
-        auto* cell = TypedColumn<T>(component).Find(id);
+        auto& column = TypedColumn<T>(component);
+        auto* cell = column.Find(id);
         if (cell == nullptr) return nullptr;
-        cell->changed = WriteStamp();
+        Detail::MarkWritten(column, *cell, WriteStamp());
         return &cell->value;
     }
 
@@ -473,17 +476,13 @@ private:
     // stamp: the sync point's stamp. immediate (S5, WorldExecutor::ImmediateFrom):
     // applies only these records, as one phase of steps 2 to 7; the window, the
     // hook queue and the sync epoch are left alone.
-    // derive: whether the application derives data from the cells it adds (step 5a, Registrar::InitialValue).
-    // Applying records and notifying (OnAdd, OnRemove, observers) is one thing; deriving new data from a new
-    // cell is another, and belongs to a change. A restore puts back what it is given and derives nothing
-    // (DI-KS 12; user 2026-11-22, (a2)); every other application derives.
-    // relationships: how the relationships are kept (DI-KS 30 to 34): a change keeps every
-    // target and expands the Despawn relationships; a restore keeps the targets without
-    // the expansion, and puts back as given each target it names.
+    // application: a change, or a restore (Detail::Application). A restore puts back what it is given: it
+    // derives nothing (step 5a, Registrar::InitialValue; DI-KS 12; user 2026-11-22, (a2)), keeps the
+    // relationship targets without expanding the Despawn relationships, and puts back as given each target it
+    // names (DI-KS 30 to 34). Every other application is a change.
     Engine::Base::Result<void, KernelError> ApplySync(std::uint32_t planPos, std::string_view schedule,
                                                       ChangeStamp stamp, std::vector<Detail::Record>* immediate = nullptr,
-                                                      Detail::Derive derive = Detail::Derive::InitialValues,
-                                                      Detail::Relationships relationships = {});
+                                                      Detail::Application application = {});
     // Spec F-13: counts one dropped spawn and appends its diagnostics record.
     void RecordRejectedSpawn(RejectedSpawn rejected);
     // DI-KS 31: counts one relationship that did not hold and appends its diagnostics record.
@@ -507,8 +506,11 @@ private:
     void RecordKernelDiagnostics(R record);
     // DI-KS 30 with verification on: every relationship's source and target agree (StructureProblem).
     [[nodiscard]] std::optional<std::string> RelationshipProblem() const;
-    // Spec E.5: discards every record not yet applied (hook queue included).
+    // Spec E.5: discards every record not yet applied (hook queue included), and the destroy log.
     void DiscardDeferred() noexcept;
+    // Kernel-follow-target declaration 3.2: whether id was destroyed after the window that starts at start
+    // (Detail::Record::windowStart), by any application since the destroy log was last cleared.
+    [[nodiscard]] bool DestroyedSince(EntityId id, std::uint64_t start) const;
     // Event cursor declaration 3.2: when the outermost Run ends, after the hook
     // rounds (not after a nested run, not after an Err), drops every record that
     // every cursor of its type has read (all of them when no reader has run);
@@ -618,6 +620,9 @@ private:
         // The membership epoch the running step started from (W-3): a System
         // call leaves it unchanged; a nested run sets a new one when it returns.
         std::uint64_t structure = 0;
+        // Where the window of this level's System records starts (Detail::Record::windowStart): the destroy
+        // count when the level began or its last sync point ended (kernel-follow-target declaration 3.2).
+        std::uint64_t windowStart = 0;
     };
     std::vector<RunLevel> runStack_;
     // K0 (spec E.5): the first error of a nested level, kept for the outermost
@@ -654,6 +659,15 @@ private:
     std::uint64_t droppedMissingEntity_ = 0;
     std::uint64_t rejectedSpawns_ = 0;
     std::uint64_t rejectedRelationships_ = 0;
+    // Kernel-follow-target declaration 3.2: the destroy log. Every entity an application destroys gets the
+    // next count; destroyedAt_ keeps each id's last one. Cleared (the count kept) when the outermost Run
+    // ends, when the records are discarded and after a restore; the count only grows, so a window start
+    // taken before a clear names no entity destroyed before it.
+    std::uint64_t destroyCount_ = 0;
+    std::map<EntityId, std::uint64_t> destroyedAt_;
+    // The window start of what a hook or an observer records now: the destroy count when the application
+    // (or the trigger) that runs it began.
+    std::uint64_t applicationStart_ = 0;
 
     // Layer 2: one snapshot per column, resource and message buffer; allocated
     // only with verification on (target/system-contract 2b condition 4).

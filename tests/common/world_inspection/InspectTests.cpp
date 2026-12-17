@@ -100,6 +100,7 @@ K::SystemResult Replacement(K::Res<Counter>) { return {}; }
 K::SystemResult Idle(K::Res<Counter>) { return {}; }
 K::SystemResult OnMassAdded(K::ResMut<Counter>) { return {}; }
 K::SystemResult OnRang(K::On<Rang>) { return {}; }
+K::SystemResult OnUndocked(K::On<K::TargetDespawned<DockedTo>>) { return {}; }
 K::SystemResult Copy(K::ExtractRes<Counter> counter, K::ResMut<Mirror> mirror) {
     mirror->n = counter.Present() ? counter->n : -1;
     return {};
@@ -158,6 +159,8 @@ void RegisterSim(K::Registrar& r) {
     r.AddSystem<&Idle>(idle);
     r.Hook<Mass, &OnMassAdded>(K::HookTrigger::OnAdd, {.name = "OnMassAdded"});
     r.Observer<Rang, &OnRang>({.name = "OnRang"});
+    // The kernel's own event of a relationship (trigger=target_despawned).
+    r.Observer<K::TargetDespawned<DockedTo>, &OnUndocked>({.name = "OnUndocked"});
 }
 
 O::PrepareFn PutSimResources() {

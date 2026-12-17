@@ -105,14 +105,30 @@ struct ShotRecord final {
     friend bool operator==(const ShotRecord&, const ShotRecord&) = default;
 };
 
-// The hits a player took in this life: the tick of the last, how many, who and where (written only at the Match;
-// the hit feedback and the hit sounds read it).
-struct HitRecord final {
+// One hit a player took: when, by whom, where.
+struct Hit final {
     std::uint64_t tick = 0;
-    std::uint32_t hits = 0;
     K::EntityId attacker = 0;
     sim::HitPart part = sim::HitPart::None;
-    friend bool operator==(const HitRecord&, const HitRecord&) = default;
+    friend bool operator==(const Hit&, const Hit&) = default;
+};
+
+// The hits a player took in this life, in order (written only at the Match, through Net::ApplyDiff: a hit is added, a
+// new life clears them; the net Module sends these changes, not the whole list). The hit feedback, the hit sounds, the
+// kill mark and the animation read it.
+struct HitLog final {
+    std::vector<Hit> hits;
+    struct Diff final {
+        enum class Op : std::uint8_t { Add, Clear };
+        Op op = Op::Add;
+        Hit hit;
+    };
+    // Add appends diff.hit, Clear empties the list; both always apply.
+    static bool ApplyDiff(HitLog& log, const Diff& diff);
+    [[nodiscard]] std::uint32_t Count() const noexcept { return static_cast<std::uint32_t>(hits.size()); }
+    // The newest hit (nullptr: none in this life).
+    [[nodiscard]] const Hit* Last() const noexcept { return hits.empty() ? nullptr : &hits.back(); }
+    friend bool operator==(const HitLog&, const HitLog&) = default;
 };
 
 // When a player last picked something up: the tick something moved from the ground to it (0: never). Written only by
@@ -227,7 +243,7 @@ private:
 void HashValue(K::Hasher& h, const PlayerBody& v);
 void HashValue(K::Hasher& h, const PlayerCombat& v);
 void HashValue(K::Hasher& h, const ShotRecord& v);
-void HashValue(K::Hasher& h, const HitRecord& v);
+void HashValue(K::Hasher& h, const HitLog& v);
 void HashValue(K::Hasher& h, const PickupRecord& v);
 void HashValue(K::Hasher& h, const DepartureRecord& v);
 void HashValue(K::Hasher& h, const Owner& v);
@@ -301,6 +317,13 @@ struct WeaponTaken final {
     K::EntityId actor = 0;
     K::EntityId item = 0;
     std::uint64_t tick = 0;
+};
+
+// An item that lay on the ground when this step began was taken into a tree in it (a decision message: written by the
+// authority's MoveItems with the step's changes, by ascending item). It may lie on the ground again when the step ends
+// (dropped in the same step): where it lies then does not tell. SearchItems reads it the same step.
+struct TakenOffGround final {
+    K::EntityId item = 0;
 };
 
 void HashValue(K::Hasher& h, const Item& v);

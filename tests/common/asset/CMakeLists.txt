@@ -19,7 +19,8 @@ add_executable(gyo_asset_tests
     EquivalenceTests.cpp
 )
 find_package(Threads REQUIRED)
-target_link_libraries(gyo_asset_tests PRIVATE GYO::Asset doctest::doctest Threads::Threads)
+# gyo_test_support: the GYO_ASSERT helpers (header only, on GYO::Base, which GYO::Asset already links).
+target_link_libraries(gyo_asset_tests PRIVATE GYO::Asset gyo_test_support doctest::doctest Threads::Threads)
 target_compile_definitions(gyo_asset_tests PRIVATE
     GYO_ASSET_CONTRACT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/contract"
     GYO_ASSET_TEST_BINARY_DIR="${CMAKE_CURRENT_BINARY_DIR}")
