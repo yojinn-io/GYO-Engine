@@ -1,13 +1,15 @@
 # 事前宣告：gyo2 搬到 master 的準備（`v8-arch-gyo2-to-master`）
 
-更新：2026-12-17。Owner：GYO2 主會話開的「任務卡」gyo2 搬 master 準備。**狀態：準備計畫，交使用者核准；搬遷本身等核准後才做，合併進 master 只認使用者明說「合併」**。
-來源：HANDOFF `v8-arch-gyo2-1216-week-close-out`、`-1216-merge-when-done`、`-1217-mutation-principle`、`-1217-review-inputs`。
+更新：2026-12-17（修訂 1）。Owner：GYO2 主會話開的「任務卡」gyo2 搬 master 準備。**狀態：準備計畫，交使用者核准；搬遷本身等核准後才做，合併進 master 只認使用者明說「合併」**。
+來源：HANDOFF `v8-arch-gyo2-1216-week-close-out`、`-1216-merge-when-done`、`-1217-mutation-principle`、`-1217-review-inputs`、`-1217-mutation-decoupled`、`-1217-529-self-judge`。
+
+修訂 1（2026-12-17）：使用者「#529 選A」——第 7 節的 13 項改成本卡自判、經敵對檢查後整份交使用者看，公開 snapshot（第 4 項）仍由使用者定、單獨列在 7.2；第 4 節加搬遷前的閘門（`-1217-mutation-decoupled`：突變和合併脫鉤，佇列清空、存活分好類才搬）；開著的 PR 照 `origin/gyo2` `db506362d` 重查；收尾 PR 和 A 表重疊的地方列在第 5.1 節。敵對檢查（第 9 節）的 blocker 1、should 7、nit 9 都照改，改法寫在各節。
 
 這張卡只寫計畫，不改程式、不改 CI、不開跑 Linux。harness 調整（AGENTS、`agents/`、`.claude/agents/`、HANDOFF／dev_log 結構、突變選取邏輯）在另一張「任務卡」harness 調整。
 
 ## 0. 分段、時間、模型
 
-- 程式：`origin/gyo2` `9e303c809`（2026-12-17 取）；審查文件的基準是 `87eb6df75`（12-14），兩者之間 192 個 commit。
+- 程式：`origin/gyo2` `9e303c809`（2026-12-17 取）；審查文件的基準是 `87eb6df75`（12-14），兩者之間 210 個 commit（不含合併 171；HANDOFF `-1217-review-inputs` 寫的 192 重算不出）。修訂 1 重查開著的 PR 時，`origin/gyo2` 在 `db506362d`（敵對檢查時已到 `acae64c75`，之間只有 docs）（之間合併了 #474、#520、#522～#526）；A 表的位置仍以 `9e303c809` 為準。
 - **分段：上段**（搬遷改的是整個 repo 的主線與 CI 的整合對象，判斷不了是不是只算流程，照 navigator「判斷不了」歸上段）。
 - 本卡：Opus／high。審查重查的子 agent：Opus／high × 3（照領域分）；C 項別家做法的調查：Opus／high × 1。
 - 時間：準備（本宣告）約 4 h。搬遷本身與各批的估時在第 6 節。
@@ -23,7 +25,7 @@
 | 合併後和 gyo2 不同的地方 | 只有 master 那 4 個檔：`plans/entity-store/rereview.zh-Hant.md`（+504，gyo2 沒有）、`dev_logs/2026_11_14_arch_entity_store_rereview`（+48，gyo2 沒有）、`plans/entity-store/README.md`（±2）、`target/README.md`（+28：舊 AGENTS §1／§4／§13／§14.4 編號下的「基盤選項三欄」規則） | `git diff origin/gyo2 fd695c8f3` |
 | 頂層目錄 | master 有、gyo2 沒有：`apps/`、`framework/`、`services/`、`spikes/`；gyo2 新加：`.claude/`、`config/`、`examples/`、`games/`、`plugins/` | `git ls-tree` |
 | 文件 | `docs/` master 716 檔、gyo2 1243 檔；`target/v2/` 282 檔（只在 gyo2）；`dev_logs/` 305 → 565 | 同上 |
-| 開著的 PR | 13 張，**全部 base＝gyo2**（#429、#474、#499、#510、#517、#518、#520、#522～#527；其中 #520、#524 不是 draft） | `gh pr list` |
+| 開著的 PR | 初稿時 13 張；修訂 1（`db506362d`）剩 8 張，**全部 base＝gyo2**、全是 draft：#429、#499、#510、#517、#518、#527、#528（harness 調整）、#529（本卡）。#474、#520、#522～#526 已在 12-17 合併 | `gh pr list`、`gh pr view` |
 | 分支保護 | master：必要檢查 `CI gate`（strict 關）、0 個 review、禁 force push、禁刪除、`enforce_admins` 關。gyo2：**沒有保護**。rulesets：無 | `gh api …/branches/*/protection` |
 | repo | **PUBLIC**；預設分支 master；允許 merge／squash／rebase 三種；不允許 auto-merge（記憶 `pr-merge-method`） | `gh repo view` |
 | 最近的整合 run | master 最後一次 push run：`43561561653`（11-14，`3b411e218`，success）。gyo2 靠主會話 `workflow_dispatch`：`49912518440`（`9e303c809`，success） | `gh run list` |
@@ -35,7 +37,7 @@
 
 | 選項 | 怎麼做 | master 的歷史 | 搬完後 master 的內容 | 開著的 PR | 要動的規則或設定 |
 |---|---|---|---|---|---|
-| **M1 一般合併** | 開 PR `gyo2 → master`，GitHub「Create a merge commit」 | 保留兩邊（master 的 5 個 commit 在歷史裡） | gyo2 ＋ master 那 4 個檔（舊 entity-store 重審 504 行、舊 dev_log、`target/README.md` 多一節舊規則） | 13 張逐張 `gh pr edit --base master`；diff 只多出那 4 個檔以外的東西不會出現（PR 分支沒碰它們），不衝突 | 無 |
+| **M1 一般合併** | 開 PR `gyo2 → master`，GitHub「Create a merge commit」 | 保留兩邊（master 的 5 個 commit 在歷史裡） | gyo2 ＋ master 那 4 個檔（舊 entity-store 重審 504 行、舊 dev_log、`target/README.md` 多一節舊規則） | 開著的 PR 逐張 `gh pr edit --base master`；diff 只多出那 4 個檔以外的東西不會出現（PR 分支沒碰它們），不衝突 | 無 |
 | **M2 合併但內容取 gyo2**（建議） | 從 gyo2 tip 開短命分支 `gyo2-to-master`，在上面 `git merge -s ours origin/master`（tree 和 gyo2 逐位元相同，用 `git diff origin/gyo2 HEAD` 為空來驗），開 PR → master，GitHub「Create a merge commit」 | 保留兩邊 | **＝gyo2**（master 那 4 個檔不帶進來；要看時 `git show 3b411e218:<路徑>`） | 同 M1；retarget 後 diff 只有各卡自己的改動 | 無 |
 | M3 把 master 指到 gyo2 | `git push --force` 或在 GitHub 改分支名（master → `legacy-master`、gyo2 → master） | master 不再含那 5 個 commit（留在 `legacy-master` 或 tag） | ＝gyo2 | 改名時 GitHub 會自動把 base＝gyo2 的 PR 改指新的 master | force push 違反 AGENTS §4 與 master 的保護；改名雖不是 force push，效果一樣是 master 的 ref 非快轉移動，要使用者明說；保護規則要重設到新 master |
 | M4 先把 master 併進 gyo2 再快轉 | gyo2 上 `merge -s ours origin/master`，master 快轉到 gyo2 | 保留兩邊 | ＝gyo2 | 同 M1 | 等於把 master 併進 gyo2（`v8-arch-gyo2-no-master-merge`：「master 不用放到 gyo2」；`-s ours` 不帶內容，但字面上是推翻）；GitHub 的合併按鈕不能快轉，要直接 push 到 master |
@@ -45,11 +47,11 @@
 1. 搬完的內容和驗證過的 gyo2 逐位元相同：L1、Linux 健檢、各卡的核准都是對 gyo2 的 tree 做的；M1 會多出 4 個沒在 gyo2 驗過的檔，其中 `target/README.md` 那一節是舊 AGENTS 編號（§13、§14.4）的規則，gyo2 的 AGENTS 已經沒有那些節。
 2. 不 force push、不改分支名、不推翻 `-no-master-merge`：`-s ours` 的合併 commit 落在短命分支上，gyo2 本身不收 master。
 3. 經 PR 合併：master 的保護（`CI gate`）照常把關，合併方式照 `pr-merge-method`（`gh pr merge --merge`）。
-4. 代價：master 那 4 個檔不在新的 tree 裡。內容是 11-14 對 master 舊 entity-store 的重審與舊規則；gyo2 之後另定了 `v8-arch-gyo2-use-entity-store`。要留的話（例如重審 504 行當參考）可以在 M2 之後另一個 PR 搬進 `docs/architecture/plans/entity-store/`——列在第 7 節待決 1。
+4. 代價：master 那 4 個檔不在新的 tree 裡。內容是 11-14 對 master 舊 entity-store 的重審與舊規則；gyo2 之後另定了 `v8-arch-gyo2-use-entity-store`。要留的話（例如重審 504 行當參考）可以在 M2 之後另一個 PR 搬進 `docs/architecture/plans/entity-store/`——列在第 7.1 節第 1 項（判定：不搬）。
 
-**搬完之後的 gyo2**：13 張開著的 PR retarget 到 master 之後，gyo2 不再收合併。建議打 tag `gyo2-final`（指向搬遷前的 gyo2 tip），分支用 GitHub 的 lock branch 鎖住、留一週再刪（第 7 節待決 2）。
+**搬完之後的 gyo2**：開著的 PR retarget 到 master 之後，gyo2 不再收合併。建議打 tag `gyo2-final`（指向搬遷前的 gyo2 tip），分支用 GitHub 的 lock branch 鎖住、留一週再刪（第 7.1 節第 2 項）。
 
-**文件路徑**：搬遷這一步**不搬文件**。`docs/architecture/target/v2/` 有 282 檔，HANDOFF、記憶、卡片 brief、dev_log 都用這個路徑；搬遷 PR 只做歷史合併，路徑照舊，連結全部有效。master 上的舊文件（`docs/architecture/*.md` 頂層的 legacy、`plans/`）gyo2 本來就帶著，搬完一樣在。「target 變成現況」之後怎麼重排（`target/v2/` 升到 `docs/architecture/`、舊 legacy 退役、HANDOFF 拆檔），屬 harness 卡（HANDOFF 結構）與圖書管理員，搬完再開——列在第 7 節待決 3。
+**文件路徑**：搬遷這一步**不搬文件**。`docs/architecture/target/v2/` 有 282 檔，HANDOFF、記憶、卡片 brief、dev_log 都用這個路徑；搬遷 PR 只做歷史合併，路徑照舊，連結全部有效。master 上的舊文件（`docs/architecture/*.md` 頂層的 legacy、`plans/`）gyo2 本來就帶著，搬完一樣在。「target 變成現況」之後怎麼重排（`target/v2/` 升到 `docs/architecture/`、舊 legacy 退役、HANDOFF 拆檔），屬 harness 卡（HANDOFF 結構）與圖書管理員，搬完再開——第 7.1 節第 3 項。
 
 ## 3. CI 與分支設定
 
@@ -67,13 +69,29 @@
 |---|---|---|
 | 搬遷前 | 加 `gyo2` 進 push 觸發，省掉手動 dispatch | **不改**。這週只收尾；手動 dispatch 運作正常；改 workflow 要連同 `tests/common/ci/test_workflow_gates.py` 的文字比對一起改，為一週的過渡不划算。 |
 | 搬遷 PR | 搬遷 PR 本身（非 draft）在 master 的保護下跑完整的 L1＋`CI gate` | 不改。M2 的 tree 和 gyo2 tip 相同，L1 結果應和 gyo2 最後一次 dispatch 一樣；不同就停下查。 |
-| 合併進 master 的那一刻 | push 觸發 integration run：L1、Quick 打包、**寫 master 的編譯快取**、**發布 3 個公開 snapshot prerelease**（`tools`、`object_fps_pvp`、`object_connect`——`object_connect` 是第一次發） | 發布是對外公開的動作，要使用者明說——第 7 節待決 4。不想在搬遷那一刻發布，就在搬遷 PR 裡讓 `snapshot_plan` 這一次不跑（例如先加一個 repository variable 開關），這要改 workflow，所以列成選項。 |
-| 搬遷後 | `push: [master]` 照舊；13 張 PR 改指 master 後，`pull_request` 照舊判 | 不用改觸發。workflow 開頭的註解「Mainline development: only master pushes integrate」本來就對。 |
+| 合併進 master 的那一刻 | push 觸發 integration run：L1、Quick 打包、**寫 master 的編譯快取**、**發布 3 個公開 snapshot prerelease**（`tools`、`object_fps_pvp`、`object_connect`——`object_connect` 是第一次發） | 發布是對外公開的動作，由使用者定——第 7.2 節。不想在搬遷那一刻發布，要讓 `snapshot_plan` 這一次不跑（例如加一個 repository variable 開關），這要改 workflow。**改動不能放在搬遷 PR 裡**（M2 的前提是搬遷 PR 的 tree 和 gyo2 逐位元相同），要在健檢的 head 之前另開一張指向 gyo2 的小 PR（連同 `tests/common/ci/test_workflow_gates.py`）。發布時還會照保留數刪掉最舊的 snapshot（第 7.2 節）。**發布路徑從 11-14 起沒在 gyo2 的 tree 上跑過**（dispatch 只驗到 Quick），搬遷那一刻是第一次執行，會不會失敗或只發一部分**未確認**；失敗時 master 已經合併，不 revert 搬遷，開指向 master 的小 PR 修。 |
+| 搬遷後 | `push: [master]` 照舊；開著的 PR 改指 master 後，`pull_request` 照舊判 | 不用改觸發。workflow 開頭的註解「Mainline development: only master pushes integrate」本來就對。 |
 | 分支保護 | master 的保護照舊（`CI gate` 必要）；gyo2 lock | 加不加 review 數、strict 等屬 harness 卡的「合併等級」（harness 審核第 5 步），本卡不動。 |
 
-CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。這一節沒有要在搬遷前改 workflow 的項目；待決 4 選「搬遷那次不發布」時才要改。
+CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。這一節沒有要在搬遷前改 workflow 的項目；第 7.2 節選「搬遷那次不發布」時才要改（照上表，另開指向 gyo2 的小 PR）。
 
-## 4. 搬遷前的 gyo2 健檢（`-1217-mutation-principle`）
+## 4. 搬遷前的閘門與 gyo2 健檢（`-1217-mutation-principle`、`-1217-mutation-decoupled`）
+
+### 4.0 閘門（全部成立才開搬遷 PR）
+
+使用者 12-17 把突變和合併脫鉤：各卡合併不等突變，該跑的突變交突變佇列卡（[突變佇列卡](#local_3c900a6b-64f5-464e-888a-1765b500bf48)）在 Linux 主機排；漏掉的測試缺口在搬 master 前收掉。所以搬遷前的閘門是：
+
+1. **使用者的開工條件成立**（原話「完成現在的任務卡，還有後續任務之後」「等其他功能完成了再啟動遷移」；範圍照 HANDOFF `-1216-518-freeze-followups-a` 與現況的「方針」）。三項，由主會話照 HANDOFF 現況的「開著的卡」「計畫內的卡」與〈後續小事〉判，判完告知本卡與突變佇列卡：
+   - (a) 開著的 PR 已合併，或經使用者決定延到搬遷後（#518、#429 已定；harness 卡 #528 的實作批在搬遷前還是搬遷後落地，照 `-1217-master-harness-cards`「落地時間和主會話約」，延後的就算這一類）；
+   - (b) 計畫內已定的卡做完：第 1 波（loader 宣告引用、渲染 G、picking P5／P6、World 世代閘門＋換掉 `legsPlayed`、T4）、net 通道卡（等 #499、#510），第 2 波（T5、#462 後續可做的部分）——名單以閘門判定那天的 HANDOFF 為準；
+   - (c) 範圍 A 的後續（這批卡自己留下的〈後續小事〉與各卡回報的「這條線還剩…」，例如 #474 回報的待開卡）已收，或已登記延到搬遷後。
+2. **健檢 H 跑完**（第 4.1～4.3 節）：以第 1 條成立時的 gyo2 tip 為 head，跑改動檔案聯集上的全部突變。Linux 的部分交突變佇列卡排；`darwin` 36 條在本 Mac、authority_scan 18 條用它自己的 runner。`win32` 65 條**不在閘門裡**（第 7.1 節第 5 項）。
+3. **突變佇列清空**：H 的 head 之後到搬遷之間合併的程式改動，照新原則（改動行上的、新加或改過的、殺它的測試被改過的）各自交佇列；佇列裡沒有待跑或跑到一半的項目。這一條把 H 的 head 到搬遷 tip 之間補上。
+4. **存活都已分類**：H 與佇列跑出的每條存活都分成三類——契約要補、誤用不補、逐欄細項不補。「契約要補」記進〈後續小事〉或開修正卡（第 6.1 節 F0），**不必在搬遷前修完**；分類本身要完成。
+5. **沒有 stale**：H 之前修好 `find` 或寫明理由刪掉——render 的 4 條（〈後續小事〉已列），以及 `acae64c75` 新出現的 `tests/common/asset/mutations.json` 的 `as-store-untyped-unknown-skipped`（`find` 在 `AssetStore.cpp` 0 次）；H 報出新的 stale 也一樣處理。負責：突變佇列卡（Opus／medium，逐條改 `find` 是定型作業；改不了的交該清單所屬的線）。stale 是 Linux 上就修得好的清單維護問題，修了就能跑，所以擋；`win32` 要另一台機器，所以不擋（第 7.1 節第 5 項）。
+
+**記成缺口、不擋搬遷的**：`win32` 65 條（Linux 跑不了；有 Windows 機器的空檔時可以另跑，不排進閘門）；`od-win-connreset-on` 的平台寫成 `"windows"`、在任何平台都不會跑（第 4.1 節；harness 卡 #528 已打算改成 `win32`，改好後歸入前一類）。兩者寫進搬遷 PR 的說明。
+
 
 ### 4.1 範圍（實算）
 
@@ -82,13 +100,14 @@ CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。�
 - **結果：87 份清單、5735 條——等於全部清單（`--scope all` 也是 5735）**。gyo2 是刪舊重建，凍結以來每份清單都是新加或改過，每條突變的 `file` 都在 diff 裡。所以「改動檔案的聯集」在這一次就是「全部」。
 - 在 head 上先用 git 物件預查（不建置）：5713 條 `find` 在檔裡恰好一次；4 條 `find` 找不到（`render_mutations.json`，〈後續小事〉已登記的 render stale 4 條）；18 條在 `tests/common/authority_scan/mutations.json`（格式不同、用自己的 runner）。
 - 不能在 Linux 跑的 102 條：`win32` 65、`darwin` 36、平台寫成 `"windows"` 的 1 條（`os-subsystem` 的 `od-win-connreset-on`：runner 用 `sys.platform` 的前綴比，`windows` 永遠比不到，這條在任何平台都不會跑）。
+- **這是 `9e303c809` 的數字**：`origin/gyo2` 在 `acae64c75` 已是 93 份清單、5958 條；H 的 head 更晚，條數與 4.2 的成本都是下限。
 - 可以沿用過去結果的很少：同一條突變、`file` 與清單都和某次 Linux 有效的 killed 結果逐位元相同的，只有 690 條；其餘 5045 條（2718 條從沒在 Linux 跑過、2327 條之後檔或清單改過）都要跑。所以不建議為了省 12% 去寫沿用邏輯。
 
 工具問題（屬 harness 卡的選取邏輯，本卡不改，經主會話轉）：`container_run.py plan --scope changed-files` 在這個範圍會丟 `KeyError: 'target'`——`group()` 遇到 authority_scan 清單（沒有 `target` 也沒有 `command`）。繞法不改工具：用 `--only-file` 給「除 authority_scan 以外的全部」，那 18 條在本機用 `tests/common/authority_scan/run_mutations.py` 跑。
 
 ### 4.2 成本（實測秒數推估）
 
-資料：主 checkout `build/evidence/*/summary.json` 中 `valid: true` 的 51 次 Linux 執行，8906 個單條秒數（排除每份清單第一條，因為含基準）；平均 70.8 s、中位 67 s。每條取：自己的實測值（2842 條）→ 同一個 target 的平均（1972 條）→ 都沒有（921 條，多是 rollback、audio、state_machine、logging、text 等小模組）。
+資料：主 checkout `build/evidence/*/summary.json` 中 `valid: true` 的 51 次 Linux 執行（本卡的腳本只掃到兩層目錄；全部 71 份裡 `valid: true` 的有 60 份，沒算進的 9 份會讓平均略變，沒重算），8906 個單條秒數（排除每份清單第一條，因為含基準）；平均 70.8 s、中位 67 s。每條取：自己的實測值（2842 條）→ 同一個 target 的平均（1972 條）→ 都沒有（921 條，多是 rollback、audio、state_machine、logging、text 等小模組）。
 
 | 層 | 條數 | 推估（段·小時） |
 |---|---|---|
@@ -103,11 +122,11 @@ CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。�
 主機 16 CPU、約 30.6 GiB，每段 2 CPU／4 GiB：CPU 容 7 段、記憶體容 6 段，取 **6 段**（`linux-mutation-declaration` 2.4 的算法；主會話的上限 CPU 合計 ≤16）。
 
 - **牆鐘：約 11～14 h**（66.6～83.2 ÷ 6），加種子建置約 1 h、`classify` 重跑存活的時間。
-- 本機另跑：`darwin` 36 條（本 Mac，約 0.5 h＋建置）、authority_scan 18 條（自測，幾分鐘）。`win32` 65 條要 Windows 機器——第 7 節待決 5。
+- 本機另跑：`darwin` 36 條（本 Mac，約 0.5 h＋建置）、authority_scan 18 條（自測，幾分鐘）。`win32` 65 條要 Windows 機器——第 7.1 節第 5 項（判定：記成缺口、不擋搬遷）。
 
-### 4.3 排程建議（主會話定）
+### 4.3 排程建議（交突變佇列卡）
 
-一次跑完要佔主機 12～15 h。建議拆三個名稱、各自一個 seed，讓主會話插在其他卡之間：
+一次跑完要佔主機 12～15 h。建議拆三個名稱、各自一個 seed，交突變佇列卡插在其他卡的項目之間（Linux 主機的限制照舊：一次一個 seed、`gyo-` CPU 合計 ≤16，只經 `docker --context gyo-linux`）：
 
 | 名稱 | 內容 | 牆鐘（6 段） |
 |---|---|---|
@@ -115,11 +134,11 @@ CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。�
 | `gyo2-health-kernel` | Kernel 與編排（`plans/kernel`、`orchestration`、`authority`、`rollback`、`net`、`world_time`、`state_machine` 的清單）1741 條 | 約 5.1～5.6 h＋種子 |
 | `gyo2-health-rest` | 其餘 Engine、Plugin、Tool（不含 authority_scan）2825 條 | 約 1.9～4.0 h＋種子 |
 
-都以同一個 head 跑（搬遷 PR 的 head，或主會話指定的 gyo2 tip），不同時開兩個 seed。存活的照 `-1217-mutation-principle` 開修正卡；`classify` 分出的「基點就有」直接進修正卡、「這次改動造成」在這裡不會有（base 是 merge-base，舊 tree 沒有這些清單）——所以健檢的 `classify` 只跑「同 head 單段重跑」那一半，確認不是並行造成的假存活。
+三個名稱都以同一個 head 跑（閘門第 1 條成立時的 gyo2 tip），不同時開兩個 seed。存活照 `-1217-mutation-decoupled` 分三類（契約要補、誤用不補、逐欄細項不補），「契約要補」記進〈後續小事〉或開修正卡（F0）；`classify` 分出的「基點就有」直接進修正卡、「這次改動造成」在這裡不會有（base 是 merge-base，舊 tree 沒有這些清單）——所以健檢的 `classify` 只跑「同 head 單段重跑」那一半，確認不是並行造成的假存活。
 
 ### 4.4 健檢和搬遷的先後
 
-建議**健檢在搬遷 PR 之前跑完**：存活多半是「測試沒守住」，不擋搬遷的正確性，但修正卡要對的是同一份程式；先健檢、再搬遷，修正卡的 PR 直接指 master。健檢的存活不擋搬遷（不是 L1 失敗），列進修正卡的排程（第 6 節）。
+**健檢在搬遷 PR 之前跑完**（閘門第 2 條）。H 的 head 定在閘門第 1 條（使用者的開工條件）成立之後：一個 head 一份結果，修正卡對的是同一份程式；H 開跑之後若還有程式改動合併，靠閘門第 3 條（佇列清空）補上，不重跑 H。存活擋的是「分類」，不擋到「修完」（閘門第 4 條）：存活是測試沒守住，不是行為錯（行為由 L1 三平台守），修正卡排在搬遷之後、PR 直接指 master。
 
 ## 5. 純程式碼審查的處理
 
@@ -129,11 +148,24 @@ CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。�
 - **B 設計層級**：效能、資料佈局、結構、人體工學，要先比過別家再決定。
 - **C 和使用者的既有決定衝突**：逐條交使用者定，本卡不推翻。
 
-重查的總結：`87eb6df75..9e303c809` 之間，engine 只改了 `core/os`、`ecs/kernel`、`world_inspection` 與 `plugins/sdl_gpu`（GPU 驗證層）；net、rollback、render、ui、text、http、physics_3d 一行都沒動。**審查列的缺陷沒有一條被之後的 commit 修掉**；`ApplySync` 從約 500 行長到約 716 行（`World.cpp:1073-1788`）。審查說錯或說得不精確的：被拒的 spawn 不是「靜默」（有 `RejectedSpawns` 計數與診斷）；`Spawn<Bundle<C...>>` 早就有（缺的是 Host 端的 bundle 與 required component）；sdl_window／sdl_gpu 啟動失敗兩邊都報啟動錯誤，不是「建空殼」；HTTP 的 HEAD 不會一直等（對端關閉後回 `Truncated`）；`MetalLayer.mm` 的 `opaque = NO` 是刻意的，而且 iOS 不是建置目標；`core/base`、`core/math` 是 header-only，警告在使用端開。數量類（突變 26 檔／1098 條、7339 個規格標籤、209 處 `.name`）用三種口徑都重算不出審查的數字，表裡寫的是現在重算的值。
+重查的總結：`87eb6df75..9e303c809` 之間，engine 只改了 `core/os`、`ecs/kernel`、`world_inspection` 與 `plugins/sdl_gpu`（GPU 驗證層）；net、rollback、render、ui、text、http、physics_3d 一行都沒動。**審查列的缺陷沒有一條被之後的 commit 修掉**（到 `9e303c809` 為止；修訂 1：A18 之後由 #526 處理，見 5.1）；`ApplySync` 從約 500 行長到約 716 行（`World.cpp:1073-1788`）。審查說錯或說得不精確的：被拒的 spawn 不是「靜默」（有 `RejectedSpawns` 計數與診斷）；`Spawn<Bundle<C...>>` 早就有（缺的是 Host 端的 bundle 與 required component）；sdl_window／sdl_gpu 啟動失敗兩邊都報啟動錯誤，不是「建空殼」；HTTP 的 HEAD 不會一直等（對端關閉後回 `Truncated`）；`MetalLayer.mm` 的 `opaque = NO` 是刻意的，而且 iOS 不是建置目標；`core/base`、`core/math` 是 header-only，警告在使用端開。數量類（突變 26 檔／1098 條、7339 個規格標籤、209 處 `.name`）用三種口徑都重算不出審查的數字，表裡寫的是現在重算的值。
 
 ### 5.1 A：確定缺陷（排修正批次）
 
 每條都附「怎麼重現」；重現都是讀程式推出來的，**還沒寫成測試**（修正卡照 AGENTS §2 第 5 條：先重現、寫成會失敗的測試、再修）。「丟」＝失敗路徑丟掉並計數、不回到一致狀態（審查的第二種系統性偏差）。
+
+**收尾 PR 和 A 表重疊**（修訂 1，`gh pr view --json files` 與 `git diff origin/gyo2...pull/<n>/head`）：位置以 `9e303c809` 為準，下面三張合併後會移動或改變，**每個修正批動工前對當時的 master 重查該批的條目**。
+
+- #510（同步差分的寫入連番）改 `Params.hpp`、`World.hpp`、`World.cpp`、`Replication.cpp`：A5、A6、A10～A12 的位置。特別是 **A6**：#510 讓 `Mut::Get()` 除了 changed stamp 還取該欄的下一個寫入連番，非 const `operator->` 仍經 `Get()`——純讀 `m->x` 會同時讓 `Changed<T>` 和 #510 的直接寫入偵測都看到一次「寫」。這是 #510 那張卡該知道的事，經主會話轉（第 8 節）；A6 的修法仍在 F3，本卡不改它的分支。
+- #517（離場過場的偶發）改 `Connection.hpp`、`Connection.cpp`（含 `Acknowledge`）、`Replication.*`：A7～A13 的位置。
+- #527（World 世代閘門，目前只有宣告）會碰 `GenerationGate`：A1 的位置與內容。
+- **已經合併的**（`git log 9e303c809..acae64c75 -- <檔>`）：`UiText.cpp`（#526，A18 已處理）、`RenderTargets.cpp`、`Pipeline2d.cpp`（R3 引用的位置）、`PvpWorld.cpp`（A22 的入口，5 個 commit）。
+
+**A 表的三層**（修訂 1，敵對檢查指出「A＝讀程式就能證明、可寫成會失敗的測試」這個定義有幾條不符）：
+
+- **確定缺陷**：A1～A3、A7～A14、A16、A17、A19、A23～A26。照表排批。
+- **動到既有規格**（行為是寫明的規格，修就是改規格；**修正卡動工前交使用者定**，照 AGENTS §2 第 6 條）：A5（J-55、DI-KS 18；`SpawnRejectTests.cpp:701-713`）、A6（spec A.6／W-11「Get、非 const `->`、`*` 都算寫入」；`ResMut` 那一半是 DI-KS 28，`target/kernel.zh-Hant.md:119`，使用者 2026-11-23 合併前核准）、A15（rollback 放棄時誰處理）。
+- **候選，先調查或先寫測試確認**：A4（只能故障注入）、A20（後果沒追）、A21（理論上）、A22（入口有沒有擋 NaN 沒確認）、A27（註解）。確認是缺陷才修，不是就關。
 
 | 代號 | 缺陷 | 現在位置 | 重現 | 規模 | 批 |
 |---|---|---|---|---|---|
@@ -154,7 +186,7 @@ CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。�
 | A15 | rollback 確認點超出 depth 時只 `Abandon`＋修剪 inbox，不套權威值（`Correct` 是空的）；`RollbackAbandoned` 在 rollback 模組外沒有讀者。延遲一直大於 depth 時 client 永遠停在錯的預測上（丟） | `engine/modules/rollback/src/StateRollbackStrategy.cpp:207-209、245-251、355`；`RollbackModule.cpp:120-141` | depth＝2，確認點一直落後超過 depth、值不同 → World 的值永遠不被修正 | 中。**做法要使用者定**：`errors-inform-not-prescribe`（異常只告訴外面發生了什麼，不替外面決定處理）下，是 Engine 直接 snap／Resync，還是保證作者收得到 `RollbackAbandoned` 並提供 Resync 的機制——修正卡的動工前核准定 | F2 |
 | A16 | 拿不到 GPU command buffer 時（例：device lost），Texture／Mesh 的建立與更新 op 被清空、receipt 也不確認這幾類；資料端的快取已命中、不會重送，兩端永久不一致（丟） | `plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp:2943-2947`；`engine/modules/render/src/Render.cpp:386-393`；`RenderWorldModule.cpp:36-41` | 在 RenderTextures 層：Create 後用一份沒套用這個 op 的 receipt 跑 `EndFrame` → op 消失 | 中（receipt 逐筆確認或 op log）。**render 與 backend 之間的契約** | F4 |
 | A17 | 字型圖集只增不減；glyph key 含字號，而 UI 字號＝pointSize×連續的 float scale，拖動視窗幾乎每幀一個新字號 | `engine/modules/text/src/GlyphAtlas.cpp:46-79、167`；`engine/modules/ui/src/UiLayout.cpp:455、754-755` | 用 N 種 viewport 寬度重排同一段文字，頁數與 glyph 數一直增加 | 中（量化字號、逐頁逐出；選哪種併 R3） | F4 |
-| A18 | UI 沒有字型 fallback 鏈：text 支援多字型，ui 只傳一個 `FontId`，主字型缺字就是豆腐框 | `engine/modules/ui/src/UiText.cpp:46-50`；`TextStyle.hpp:38-39` | 主字型缺字、第二字型已載入，UI 照樣畫豆腐 | 中 | F4 |
+| A18 | UI 沒有字型 fallback 鏈：text 支援多字型，ui 只傳一個 `FontId`，主字型缺字就是豆腐框 | `engine/modules/ui/src/UiText.cpp:46-50`；`TextStyle.hpp:38-39` | 主字型缺字、第二字型已載入，UI 照樣畫豆腐 | 中 | **已由 #526 處理**（`fe6137fa0` 加 `UiText::AddFallbackFont`）；F4 動工前確認後關 |
 | A19 | 文字輸入的 Backspace 與游標移動以 code point 為單位（text 模組已有 grapheme 的 `Caret` API） | `engine/modules/ui/src/UiInteract.cpp` 約 127-147 | 對 `é`（組合字元）或 👍🏽 按 Backspace 留下殘片 | 小～中 | F4 |
 | A20 | render target `Release` 不檢查依賴它的 `FollowTarget`（候選，後果沒追） | `Render.cpp:298-304` | 建 A、建 `FollowTarget{A}` 的 B、Release A，看 B 的尺寸解析 | 小；先寫測試確認是不是缺陷 | F4 |
 | A21 | `uint32_t bytes = width * height * 4` 在 w×h ≥ 2^30 溢位（`MakeTexture` 通常先擋超過裝置上限的尺寸，實際上難觸發） | `GPUDevice.cpp:2987` | 理論上 | 小 | F6 |
@@ -240,7 +272,7 @@ CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。�
 ```
 gyo2 → master
 ├─ P  準備（本宣告）                     Opus／high      ← 現在
-├─ H  健檢（Linux，3 個名稱）            主會話排程      ← 收尾卡都合併或凍結之後、搬遷之前
+├─ H  健檢（Linux，3 個名稱）            突變佇列卡      ← 開工條件成立之後、搬遷之前
 ├─ M  搬遷（M2）                        Opus／medium    ← 健檢跑完、使用者說「合併」
 ├─ F  修正批次（A 表，PR 指 master）
 │  ├─ F5 建置輸出目錄＋死碼＋警告        Opus／high      ← 搬遷後第一批
@@ -257,59 +289,85 @@ gyo2 → master
 
 | 批 | 內容 | 段 | 實作者 | 純程式碼審查 | 檢證者 | 估時 | 先後的理由 |
 |---|---|---|---|---|---|---|---|
-| H | 健檢（第 4 節） | — | 主會話排程，本卡或主會話開跑（Opus／medium：照工具跑、收結果、分類） | — | — | 牆鐘 11～15 h（3 段） | 搬遷前把「改動檔案的完整重跑」做完（`-1217-mutation-principle`） |
-| M | 搬遷：開分支、`merge -s ours`、驗 tree、PR、L1、等「合併」、retarget 13 張 PR、tag／lock gyo2、HANDOFF、通知各卡 | 上段（主線與整合對象；判斷不了歸上段）；操作本身是 low 的定型作業 | Opus／medium（計畫寫明；定型作業但在上段，不用小模型） | 不需要（tree 和 gyo2 逐位元相同，用 `git diff` 驗） | — | 操作約 1.5 h＋L1 等待 | 健檢跑完、收尾卡都合併或凍結之後 |
+| H | 健檢（第 4 節）＋閘門（第 4.0 節） | **上段**（結果決定搬遷的閘門） | 跑：突變佇列卡（Linux）、本機（`darwin`、authority_scan）；stale 修正：佇列卡 Opus／medium；**存活的三類分類：佇列卡 Opus／high**（分類直接決定閘門第 4 條） | — | 分類由主會話抽查 | 牆鐘 11～15 h（3 個名稱，下限）＋本機約 1 h（未量） | 搬遷前把「改動檔案的完整重跑」做完（`-1217-mutation-principle`），佇列清空、存活分類（`-1217-mutation-decoupled`） |
+| M | 搬遷：開分支、`merge -s ours`、驗 tree、PR、L1、等「合併」、retarget 開著的 PR、tag／lock gyo2、HANDOFF、通知各卡 | 上段（主線與整合對象；判斷不了歸上段）；操作本身是 low 的定型作業 | Opus／medium（計畫寫明；定型作業但在上段，不用小模型） | 不需要（tree 和 gyo2 逐位元相同，用 `git diff` 驗） | — | 操作約 1.5 h＋L1 等待 | 閘門第 4.0 節五條都成立之後 |
 | F5 | A23、A24、A25 | **上段**（A23 改產物位置，連帶打包、CI artifact 與突變清單的路徑） | Opus／high | Opus／high（建置，不是機制） | Opus／high（改到突變清單的 `command` 路徑時） | 約 8 h | 輸出目錄共用會讓本機交替建置時測到別棵樹的 binary，之後每一批的本機驗證都受影響，所以第一個做 |
 | F1 | A7、A8、A9、A10、A11、A13 | **上段**（協議、wire 格式） | Opus／high | **Fable／high**（機制級別，`pure-review-fable-only-for-mechanism`） | Opus／high | 約 16 h | 審查認為「失敗路徑」是最該先修的一類；網路是 PvP 的主戰場（Windows Client＋Linux Match） |
 | F2 | A12、A15 | **上段**（複製與回滾的一致性；A15 的做法要使用者定） | Opus／high | Fable／high | Opus／high | 約 10 h（不含做法的決定） | 接在 F1 後：A12 的 Resync 升級依賴 F1 的 A11（Resync 冷卻） |
-| F3 | A1、A5、A6 | **上段**（Kernel 公開介面；A5 動 DI-KS 18 與 J-55） | Opus／high | Fable／high | Opus／high | 約 10 h | A6、A5 會改作者看得到的語義，排在 R2 之前讓研究卡以修好的行為為準 |
-| F4 | A16、A17、A18、A19、A20 | A16 **上段**（render 與 backend 的契約）；其餘下段 | Opus／high | A16 Fable／high；其餘 Opus／high | Opus／high | 約 16 h | A17 的做法（量化或逐出）可以先做最小版本（量化），完整方案等 R3 |
+| F3 | A1、A5、A6 | **上段**（Kernel 公開介面；A5 動 DI-KS 18 與 J-55，A6 動 A.6／W-11 與 DI-KS 28，兩條的做法動工前交使用者定） | Opus／high | Fable／high | Opus／high | 約 10 h | A6、A5 會改作者看得到的語義，排在 R2 之前讓研究卡以修好的行為為準 |
+| F4 | A16、A17、A19、A20（A18 已由 #526 處理，動工前確認） | A16 **上段**（render 與 backend 的契約）；其餘下段 | Opus／high | A16 Fable／high；其餘 Opus／high | Opus／high | 約 16 h | A17 的做法（量化或逐出）可以先做最小版本（量化），完整方案等 R3 |
 | F6 | A2、A3、A4、A14、A21、A22、A26、A27 | 下段 | Opus／high（A2 的呼叫端改動、A3／A4 的 OS 層要讀懂現有設計，不是逐字修改） | Opus／high | — | 約 8 h | 和 F1～F5 不碰同檔，可以並行；A22 先調查（網路 decode 有沒有擋 NaN），不是缺陷就關 |
 | F0 | 健檢存活的修正卡 | 依存活內容判 | Opus／high | 依內容判 | 依內容判 | 依存活數 | 健檢後；和 F 批碰同檔的併進該批 |
 | R1～R5 | 第 5.2 節 | 研究，不改機制 | Opus／high（每張先量再比） | — | — | 各約 6～10 h | R1、R2 先：Kernel 是所有東西的底；R3、R4 接著；R5 和 harness 卡的 CI 調整一起排 |
 
 - 「純程式碼審查」照 navigator：Fable 只給機制級別（F1、F2、F3、F4 的 A16），其他 Opus（記憶 `fable-paused-use-opus`、`pure-review-fable-only-for-mechanism`，12-16 起「恢復但慎用」）。
-- 每批照現行流程：事前宣告 → 動工前核准 → 重現測試 → 修 → 設計審查 → 突變（`-1217-mutation-principle`：只跑改動行上的、新加或改過的、殺它的測試被改過的）→ L1 → 合併前核准。
-- 修正批次的 PR 指 master，合併仍照 `-1216-merge-when-done` 的常設授權（四條件）；搬遷 PR 本身不在常設授權裡，只認使用者說「合併」。
+- 每批照現行流程：事前宣告 → 動工前核准 → 重現測試 → 修 → 設計審查 → 突變（`-1217-mutation-principle`：(1) 只跑改動行上的、新加或改過的、殺它的測試被改過的；(2) 只跑自己這一層；(3) 不因碰到一個檔就跑整份清單；結果交突變佇列卡，`-1217-mutation-decoupled`）→ L1 → 合併前核准。
+- 修正批次的 PR 指 master，合併仍照 `-1216-merge-when-done` 的常設授權（第 3 條已由 `-1217-mutation-decoupled` 改成「本批該跑的突變已交佇列卡，或是 0 條」）；搬遷 PR 本身不在常設授權裡，只認使用者說「合併」。
 
 ### 6.2 搬遷的步驟（M，核准後才做）
 
-1. 前提：收尾卡都已合併或凍結（凍結的 #518、#429 照舊開著、之後 retarget）；健檢 H 跑完、存活已分類。
+1. 前提：第 4.0 節的閘門五條都成立（開工條件；H 跑完；佇列清空；存活分類；沒有 stale）。若第 7.2 節選「不發布」，那張改 workflow 的小 PR 已在 H 的 head 之前合進 gyo2。
 2. 從當時的 `origin/gyo2` tip 開 `gyo2-to-master`，`git merge -s ours origin/master`；`git diff origin/gyo2 HEAD` 必須為空，不為空就停。
 3. 推送、開 PR → master（非 draft），PR 說明列 tree 相同的證據與健檢結果；`CI gate` 綠。
 4. 使用者說「合併」→ `gh pr merge <n> --merge --match-head-commit <sha>`。
-5. 合併後的 push run：L1、Quick、編譯快取；snapshot 照待決 4 的決定。
-6. 開著的 PR 逐張 `gh pr edit <n> --base master`，逐張確認改動的檔案數與 retarget 前相同。
-7. 打 tag `gyo2-final`（搬遷前的 gyo2 tip），gyo2 照待決 2 處理。
+5. 合併後的 push run：L1、Quick、編譯快取；snapshot 照第 7.2 節的決定。
+6. 開著的 PR 逐張 `gh pr edit <n> --base master`，逐張確認改動的檔案數與 retarget 前相同。`pull_request` 的 types 不含 `edited`（`cross-platform.yml:10-11`），retarget 不會重跑 CI，`CI gate` 沿用對 gyo2 的結果（tree 相同、影響不大）；下一次 push 才會對 master 跑。
+7. 打 tag `gyo2-final`（搬遷前的 gyo2 tip），gyo2 照第 7.1 節第 2 項處理。
+7a. 突變工具的預設 base：`tests/common/mutation/container_run.py:53` 寫死 `BASE_REF = "origin/gyo2"`（`:817` 的 `--base-ref` 預設用它；全 repo 非文件檔裡唯一寫死 gyo2 的地方）。搬遷後拿凍結的 gyo2 當 base 會多選、刪掉 gyo2 後 `plan` 會失敗。改成 `origin/master` 屬 harness 卡（突變選取工具）；改法**不放進搬遷 PR**（tree 要和 gyo2 相同），做成搬遷後第一張指向 master 的小 PR。改好之前，突變佇列卡每次明給 `--base-ref origin/master`，gyo2 不刪。
 8. HANDOFF 一列；通知各卡與主會話：之後 `fetch`＋`merge origin/master`（不是 `origin/gyo2`），PR 的 base 是 master；主會話自己的工作樹改跟 master（記憶 `keep-own-worktree-current` 由主會話更新）。
 
-## 7. 待決（交使用者）
+## 7. 待決的判定（修訂 1：本卡自判，`-1217-529-self-judge`）
 
-| # | 題 | 選項 | 建議 |
-|---|---|---|---|
-| 1 | 搬法 | M1 一般合併（帶回 master 那 4 個舊 docs）／**M2 合併但內容取 gyo2**／M3 master 指到 gyo2（改名或 force）／M4 master 先併進 gyo2 再快轉 | **M2**（第 2 節）。另問：master 那份 504 行的 entity-store 重審要不要另外搬進來當參考（建議不搬，歷史裡查得到） |
-| 2 | 搬完後的 gyo2 | 留著並鎖住（lock branch）、一週後刪／留著不刪／馬上刪 | 打 tag `gyo2-final`、鎖住、一週後刪 |
-| 3 | 文件路徑什麼時候整理（`target/v2/` 升成現況、舊 legacy 退役、HANDOFF 拆檔） | 搬遷時一起／搬遷後另開 | **搬遷後另開**，交 harness 卡（HANDOFF 結構）與圖書管理員；搬遷 PR 不動路徑 |
-| 4 | 合併進 master 的那次 push 會發布 3 個**公開** snapshot prerelease（repo 是 PUBLIC；`object_connect` 是第一次發） | 照常發布／搬遷那次不發（要在搬遷前改 workflow 加一個開關） | 由使用者定；我沒有推薦，因為這是對外公開的動作 |
-| 5 | 健檢的 `win32` 65 條（Linux 跑不了） | 在 Windows 機器跑／這次不跑、記成缺口 | 在 Windows 機器跑（主戰場是 Windows），時間由使用者安排 |
-| 6 | 健檢的時機與拆法 | 搬遷前、拆 3 個名稱（第 4.3 節）／搬遷後／一次跑完 | 搬遷前、拆 3 個，排程交主會話 |
-| 7 | A 表修正批次的順序 | 第 6.1 節：F5 → F1 → F2 → F3 → F4，F6 並行 | 照表；全部在搬遷之後 |
-| 8 | B 表研究卡 | 搬遷後開 R1～R5／只開 R1、R2／先不開 | 搬遷後開，R1、R2 先 |
-| 9 | C1 K2 禁 hash | 維持／收窄成「不准迭代」／交 R1 研究 | 交 R1 |
-| 10 | C2 K3 禁 atomic、只有 Serial | 維持／改 | 維持（LIM-2 的修改條件已寫好，沒量到超預算） |
-| 11 | C3 `GYO_ASSERT` | (a) 輸入在入口驗證、(b) 不加 debug 級、(c) `IM_ASSERT` 照舊 | 三件都照建議；(a) 進 F6 的 A22 |
-| 12 | C4 規格編號 | 錯誤碼名字為主、測試名的條號維持、註解的新規則（交 harness 卡） | 照建議 |
-| 13 | C5 守衛 | 搬遷後做守衛盤點（併進 R5）／現在處理／不處理 | 併進 R5，現在不刪任何守衛 |
+使用者 2026-12-17「#529 選A」：13 項由本卡先判、經敵對檢查（Opus／high，只給這份宣告與使用者原話），整份交使用者看。第 4 項（公開 snapshot）仍由使用者定，單獨列在 7.2。A5（DI-KS 18 與 J-55）、A6（A.6／W-11 與 DI-KS 28，使用者 11-23 核准）與 A15（rollback 放棄時誰處理）的做法不在這 13 項裡：在各自修正卡的動工前核准時交使用者定（第 5.1 節「動到既有規格」）。
 
-A5（DI-KS 18 與 J-55）與 A15（rollback 放棄時誰處理）的做法，在各自修正卡的動工前核准時交使用者定，這裡不先定。
+### 7.1 本卡的判定（12 項）
+
+| # | 題 | 判定 | 理由 | 證據的位置 |
+|---|---|---|---|---|
+| 1 | 搬法 | **M2**（短命分支上 `merge -s ours origin/master`、經 PR 合進 master）。master 那份 504 行的 entity-store 重審**不搬** | 搬完的 tree 和驗過的 gyo2 逐位元相同；不 force push、不改分支名、gyo2 本身不收 master（`-no-master-merge` 不動）；經 PR 讓 `CI gate` 把關。重審的對象是 master 的舊 entity-store，gyo2 之後另定了 `v8-arch-gyo2-use-entity-store`；歷史裡用 `git show 3b411e218:docs/architecture/plans/entity-store/rereview.zh-Hant.md` 查得到 | 第 1 節「合併後和 gyo2 不同的地方」列（`git diff origin/gyo2 fd695c8f3`）；第 2 節表；AGENTS §4；master 保護（`gh api repos/…/branches/master/protection`） |
+| 2 | 搬完後的 gyo2 | 打 tag `gyo2-final`、lock branch；一週後、確認沒有 base＝gyo2 的 PR、且突變工具的預設 base 已改成 master（第 6.2 節 7a）再刪分支 | tag 保住 tip，刪分支之後仍可從 tag 復原；lock 擋住搬遷後誤推到 gyo2；一週讓各卡把 `merge origin/gyo2` 換成 `merge origin/master` | 第 6.2 節步驟 6～8 |
+| 3 | 文件路徑的整理 | **搬遷後另開**，交 harness 卡（HANDOFF 結構）與圖書管理員；搬遷 PR 不動路徑 | `target/v2/` 282 檔被 HANDOFF、記憶、卡片 brief、dev_log 引用；搬遷和改路徑同一個 PR，L1 綠也證明不了連結沒斷；M2 的「tree＝gyo2」也會不成立 | 第 1 節「文件」列；第 2 節「文件路徑」段 |
+| 5 | 健檢的 `win32` 65 條 | **記成缺口、不擋搬遷**；有 Windows 機器的空檔時可以另跑 | 閘門照使用者的原話與 D184 範圍 A 是「Linux 完整重跑」；使用者 12-17 的方向是突變不擋流程（`-1217-mutation-decoupled`），把另約一台機器放進閘門是本卡自己加的條件，所以不加。和 `od-win-connreset-on` 同樣處理。缺口寫進搬遷 PR 的說明 | 第 4.0 節「記成缺口」；這 65 條在主 checkout `build/evidence/` 的 71 份 `summary.json` 裡沒有一次 Windows 執行；`io_user_files_mutations.json`、`os-subsystem/scripts/mutations.json`、`target/v2/scripts/sdl_mutations.json` |
+| 6 | 健檢的時機與拆法 | **搬遷前**；head 定在閘門第 1 條成立之後的 gyo2 tip；拆 3 個名稱交突變佇列卡排 | 一個 head 一份結果，修正卡對同一份程式；H 開跑後的程式改動由各 PR 的新原則進佇列，閘門「佇列清空」補上這一段，不用重跑 H；拆開讓佇列卡插在其他卡之間 | 第 4.0、4.3、4.4 節；HANDOFF `-1217-mutation-principle`、`-1217-mutation-decoupled` |
+| 7 | A 表修正批次的順序 | F5 → F1 → F2 → F3 → F4，F6 並行；**全部在搬遷之後**；每批動工前對當時的 master 重查該批的條目；「動到既有規格」的 A5、A6、A15 在動工前核准時交使用者定，「候選」的 A4、A20～A22、A27 先確認 | F5（輸出目錄共用）影響之後每一批的本機驗證；F1 是網路的失敗路徑；F2 的 A12 依賴 F1 的 A11；F3 改作者看得到的語義、要在 R2 之前。#510、#517、#527 改到 A1、A5～A13 的檔，所以要重查 | 第 6.1 節「先後的理由」欄；第 5.1 節「收尾 PR 和 A 表重疊」 |
+| 8 | B 表研究卡 | 搬遷後開 R1～R5，R1、R2 先；每張只產出「比較＋量測＋建議」，不直接改機制 | Kernel 是其他模組的底，R3、R4 的結論依賴 R1、R2；效能類先量再定 | 第 5.2 節；批次表〈每批的設計審查〉第 5 項（Bevy 為主、至少再比兩家） |
+| 9 | C1 K2 禁 hash | **交 R1**；R1 要把「條文禁的是拿雜湊順序決定順序，K2 連不迭代的查找也擋」這個寬度差列出來 | 單改 K2 解決不了：審查的修法（每型別 `static inline` 快取）會碰到 K4（Kernel 禁非 constexpr 的 static），要和 K4、查找的做法一起比 | 第 5.3 節 C1；`target/kernel.zh-Hant.md:27`；`tests/common/kernel/kernel_guard.py` 的 K2、K4 |
+| 10 | C2 K3 禁 atomic、只有 Serial | **維持 LIM-2 與 K3**；`Sync() const` 的 `const_cast` 放進 R1 | LIM-2 是使用者 11-22 核准、修改條件「量到超預算」沒有觸發；flecs、Unity 的「排程逐個、system 內並行」就是 LIM-2 寫好的第 3 條路；data race 照現行契約走不到 | 第 5.3 節 C2；`target/limits.zh-Hant.md:12`；`Product.hpp:28-30`、`Product.cpp:1166-1170` |
+| 11 | C3 `GYO_ASSERT` | (a) 網路與資料的值在入口檢查、回 `Result`，進 F6 的 A22（先查有沒有缺口）；(b) **不加** debug 級的 assert；(c) `IM_ASSERT` → `GYO_ASSERT` **照舊** | (a) 是 AGENTS §1 第 9 條本來的要求，不是和決定衝突；(b)(c) 和使用者 11-12 `v8-arch-kernel-break-hook`（一個事件一種性質、不分組態）一致，Godot 的 `ERR_FAIL`／`CRASH_COND`、Rust 的 `assert!`、Dear ImGui 也都常開 | 第 5.3 節 C3 |
+| 12 | C4 規格編號 | 錯誤碼：可讀名稱**交 R2**（Kernel 給作者的介面）一起比，不排進修正批。測試名裡的條號**維持**。註解的新規則（先寫為什麼、條號只當索引）**交 harness 卡**；舊註解不集中改寫，碰到時順手改 | 方向（名字為主、代號為輔）照 Bevy、Godot、flecs；但改列舉名的成本不小：`StartupCode::` 在 `9e303c809` 有 23 檔、159 處，其中 `plans/kernel/scripts/mutations.json` 38 處（`find`／`expect`），還有 DI-KS 15 的守衛列著這些值——和「改寫註解會碰到大量突變」同一個理由，所以不單獨開批，交 R2 和其他作者介面一起定。測試名的條號是 DI 守衛欄 → 測試、突變 `guards` → 條文的鏈 | 第 5.3 節 C4；`engine/ecs/kernel/include/engine/kernel/KernelError.hpp:136-148`；`Registry.cpp:120-127`（`ToString` 才是進指紋的文字） |
+| 13 | C5 守衛 | 搬遷後做守衛盤點，**併進 R5**；現在不刪任何守衛 | 原則不衝突：§3 禁的是防誤用的守衛，K2、K3 守的是寫明的 DI 條文；真正要查的是比條文寬的部分（如 C1）與放在 ctest 還是 CI 的 lint 步驟（別家都放 CI／pre-commit），要逐支對照條文 | 第 5.3 節 C5；使用者 11-22 `v8-arch-gyo2-design-review-stage` |
+
+### 7.2 交使用者定：第 4 項，搬遷那次的公開 snapshot
+
+合併進 master 的那次 push 會在 **PUBLIC** repo 發布 3 個公開的 snapshot prerelease：`tools`、`object_fps_pvp`（11-14 起已經有公開的舊版）、`object_connect`（**第一次發**）。內容是 Quick 打包的產物（第 3.1 節）。發布是對外公開的動作，本卡不判、不推薦。
+
+| 選項 | 做法 | 要做的事 |
+|---|---|---|
+| A 照常發布 | 不改任何東西 | 發 3 個新的；每個 train 只保留 5 個 snapshot（`build/ci/common/release_channels.py:46` `SNAPSHOT_KEEP = 5`），`tools`、`object_fps_pvp` 現在各有 5 個，所以**同時刪掉最舊的 `tools-snapshot-20261113-a631274` 與 `object_fps_pvp-snapshot-20261113-a631274`（release 與 tag）**。發布路徑在 gyo2 的 tree 上是第一次執行（第 3.2 節），失敗時開小 PR 修 |
+| B 搬遷那次不發布 | 加一個 repository variable 開關，讓 `snapshot_plan` 這一次不跑 | 在 H 的 head 之前另開一張指向 gyo2 的小 PR 改 `cross-platform.yml` 與 `tests/common/ci/test_workflow_gates.py`（不能放進搬遷 PR，否則 tree 和 gyo2 不同）；之後要不要恢復發布再另定 |
+
+要在 H 的 head 定下來之前決定（選 B 時那張小 PR 要先合進 gyo2）。正式 release（`object_fps_pvp-v1.2.0`、`tools-v2026.10.1` 等）不受 snapshot 的保留數影響。
 
 ## 8. 交給別的卡的事（經主會話）
 
-- **harness 卡**：`container_run.py plan` 遇到 authority_scan 清單會 `KeyError: 'target'`（第 4.1 節；健檢用 `--only-file` 繞過、不改工具）；`od-win-connreset-on` 的平台寫成 `"windows"`，永遠不會跑；C4 若採建議，「註解先寫為什麼」的規則屬 AGENTS；審查第 7 節「突變沒有在 CI 跑」屬 harness 審核的範圍。
-- **主會話**：健檢三個名稱的排程（第 4.3 節）；搬遷後 HANDOFF、記憶 `keep-own-worktree-current`、各卡 brief 的「跟上 gyo2」改成 master。
+- **harness 卡**：`container_run.py plan` 遇到 authority_scan 清單會 `KeyError: 'target'`（第 4.1 節；健檢用 `--only-file` 繞過、不改工具）；`od-win-connreset-on` 的平台寫成 `"windows"`，永遠不會跑；C4 若採建議，「註解先寫為什麼」的規則屬 AGENTS；`container_run.py:53` 的 `BASE_REF = "origin/gyo2"` 搬遷後改成 `origin/master`（第 6.2 節 7a，搬遷後第一張指向 master 的小 PR）；審查第 7 節「突變沒有在 CI 跑」屬 harness 審核的範圍。
+- **突變佇列卡**：健檢 H 的三個名稱（第 4.3 節）排進佇列；H 之前修 stale（閘門第 5 條，5 條）；存活的三類分類（Opus／high）；閘門第 3、4 條的狀態由它回報。H 的 head 等閘門第 1 條成立後由主會話告知。搬遷後、`BASE_REF` 改好之前，明給 `--base-ref origin/master`（第 6.2 節 7a）。
+- **#510 那張卡**：A6 和 #510 的互動（第 5.1 節開頭）：#510 之後，純讀 `m->x` 也會取寫入連番，直接寫入偵測可能看到假的寫入。修法在 F3，這裡只是讓它知道。
+- **#517、#527 的卡**：它們改到 A7～A13、A1 的檔（第 5.1 節開頭），合併後 A 表的位置以修正卡動工前的重查為準；不要求它們順手修。
+- **主會話**：搬遷後 HANDOFF、記憶 `keep-own-worktree-current`、各卡 brief 的「跟上 gyo2」改成 master；閘門第 1 條（開工條件）由主會話判。
 
 ## 9. 這份宣告的檢查
 
 - 數據都是 2026-12-17 實查：git（`origin/gyo2` `9e303c809`，之後前進到 `909cf4b49`，只改 HANDOFF 一行）、`gh`（PR、分支保護、release、run）、選取清單與成本用 `container_run.py` 的 `select` 與主 checkout 的 `build/evidence/*/summary.json` 在本機算（暫存區腳本，不改工具）。
 - 審查重查：三個 Opus／high 子 agent 只讀；本卡抽查了 `Params.hpp:131`、`GenerationGate.cpp:9-15`、`Span.hpp:31-33`、`World.hpp:245-252`、`FileWatch.cpp:113-115`、`Connection.hpp:61`、`Connection.cpp:300-327`、`Replication.cpp:1030-1033`、`StateRollbackStrategy.cpp:205-210`、`Http.cpp:56-66`、`GyoBuild.cmake:3`、`GyoRuntimeDeployment.cmake:47-51`、`KernelError.hpp:142-148`、`examples/sdl_window/main.cpp:87-90`，都和子 agent 的描述一致。
-- **沒有做的**：沒有建置、沒有跑測試、沒有在 Linux 主機跑任何東西；A 表的重現都是讀程式推出來的。這份計畫沒有經過換模型的敵對檢查（navigator：計畫本來就沒有別的重量的檢查，承認這一點）；使用者要的話，可以在核准前加一個 Opus／high 的敵對檢查者，只給它這份宣告與原始要求。
+- **沒有做的**：沒有建置、沒有跑測試、沒有在 Linux 主機跑任何東西；A 表的重現都是讀程式推出來的。修訂 1 的敵對檢查：一個 Opus／high 的子 agent（general-purpose、只讀），只給這份宣告與使用者原話，不給本卡的推理（`-1217-529-self-judge`）。結果 blocker 1、should 7、nit 9，本卡抽查了其中的事實（HANDOFF 的開工範圍、#526 的 fallback、DI-KS 28、`BASE_REF`、`SNAPSHOT_KEEP` 與現有 release、210 個 commit、新的 stale），都成立，全部照改：
+  - B1 閘門第 1 條只看開著的 PR → 改成使用者的開工條件三項（第 4.0 節）。
+  - S1 A18 已由 #526 處理、已合併 PR 的重疊沒列 → 第 5.1 節。
+  - S2 A 表的分法不符自己的定義、A6 動到使用者核准的 DI-KS 28 → A 表分三層，A6 加進「動工前交使用者定」。
+  - S3 突變工具寫死 `origin/gyo2` → 第 6.2 節 7a、第 8 節。
+  - S4 snapshot 選項 A 漏寫會刪舊 prerelease、發布路徑第一次執行 → 第 3.2、7.2 節。
+  - S5 C4 改名的成本與理由對不上、沒排進批 → 第 7.1 節第 12 項改成交 R2。
+  - S6 `win32` 放進閘門是本卡自加 → 第 7.1 節第 5 項改成缺口。
+  - S7 H 沒有段別與分類者、stale 沒負責人 → 第 6.1 節 H 列、第 4.0 節第 5 條。
+  - nit：過時的 13 張、192 個 commit、條數是下限、存活處理兩處不一致、突變原則只列一條、retarget 不重跑 CI、#528 的落地時間、51 次的口徑。
+  同重量的檢查者可能和本卡有共同盲點；計畫沒有別的重量的檢查（navigator 第〈ultracode 的 workflow 的模型〉節承認這一點）。
