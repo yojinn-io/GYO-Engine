@@ -110,3 +110,10 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
 - 和【4】相關：仍在暫停中的 Peer（Client World 還為更早的世代）收到的 `LegMovesOn` 會被扣下不送；新連上的 Peer 不受影響。【4】的決定（`PeerConnected` 的時點）會影響這裡。
 - 文件：game-flow-declaration（兩處）、gateway-client-handoff、safehouse-phase2-declaration 偏離表第 7 項與純淨 Code Review 第 2 項改成「已換掉」；NetChannels.hpp 的通道表加 `LegMovesOn`。
 - client 全部 250/250（`s5-client-all.txt`）。新突變 5 條：4 條第一次就 killed；`pvp-legs-moves-on-notice-alone` 第一次 wrong_failure——前提「收到通知時 `movedTo` 還空」被突變本身破壞（突變一收到通知就設 `movedTo`，Sim World 也在同一幀重建、`noticedGeneration` 歸零）。前提改由 `LosingLink` 觀察：`LegMovesOn` 送到之前已經到過標頭為第 2 代的封包；原程式通過、突變以 `[pvp-legs-client-late-announce]` killed（`s5-mut-notice-alone-r3.txt`、`s5-mutants-r2.txt`）。
+
+## 合併 origin/gyo2（#531 `v8-arch-gyo2-diff-reset-whole`）
+
+- 主會話指示：第二批 commit 後、L1 前 fetch＋merge，net 全部重跑。
+- 衝突兩處：net 頁（更新行、RC 區）、`net_mutations.json`（description、清單尾）。#531 新加 RC-NT27，和本卡的 RC-NT27、RC-NT28 撞號 → 本卡改成 RC-NT28（沒有就地跟隨）、RC-NT29（`heldMessages` 不因伺服器換 World 清掉）；核准頁照改。本 dev_log 前面的段落是當時紀錄，編號照舊不改。
+- `Replication.cpp`、`DiffReplicationTests.cpp` 自動合併。突變 268 條的 find 都唯一。
+- net 全部 262/262、180997 個斷言（`merge531-net-all.txt`）。

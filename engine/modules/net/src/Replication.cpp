@@ -327,7 +327,8 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
         }
         if (kind == static_cast<std::uint8_t>(Kind::DiffReset)) {
             // The client could not apply operations to its value (net-sync-diff declaration 4.7): it dropped its value,
-            // so its cursor goes and the entity's values go again, the Diffable one whole.
+            // so its cursor goes and that value goes again whole. The entity's confirmed point stays: confirmations of
+            // parts sent before the request still arrive after it, and the request alone keeps the value a candidate.
             std::uint32_t count = 0;
             if (!reader.Value(count)) {
                 DropAt(ledger, ReplicaDrop::Malformed);
@@ -345,7 +346,6 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
                 if (known == ledger.entities.end() || ((known->second.mask >> wire) & 1u) == 0) continue;
                 std::erase_if(known->second.cursors, [wire](const DiffCursor& cursor) { return cursor.wire == wire; });
                 known->second.askedWhole |= std::uint64_t{1} << wire;
-                known->second.confirmedStamp = 0;
             }
             continue;
         }
@@ -1190,7 +1190,9 @@ SystemResult ReplicateOut(ReplicaWorld world) {
                     // A relationship's source goes with the structure only (sourceChanged above).
                     if (entry->source) continue;
                     if (((known.mask >> entry->wire) & 1u) == 0 || ((taken->mask >> entry->wire) & 1u) == 0) continue;
-                    if (snapshot.stamps[Snapshot::Slot(*taken, entry->wire)] > known.confirmedStamp) {
+                    // A Diffable value the client asked for whole goes whatever its stamp, until a whole one is confirmed.
+                    const bool asked = entry->diff && ((known.askedWhole >> entry->wire) & 1u) != 0;
+                    if (asked || snapshot.stamps[Snapshot::Slot(*taken, entry->wire)] > known.confirmedStamp) {
                         changedMask |= std::uint64_t{1} << entry->wire;
                     }
                 }
