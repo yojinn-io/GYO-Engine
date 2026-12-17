@@ -69,7 +69,7 @@ Engine 機制
 │  ├─ high｜D 後處理（D1 bloom／霧／調色、D2 MSAA／FXAA、D3 TAA〔等 C4〕）········· **已完成**：D1、D2 #420、D3 #480、RC-D1-2 #495（2026-12-11 `d20553520`）
 │  ├─ high｜E 效果（E0 材質 shader 基盤、E1 粒子〔vertex shader 面向相機〕、E2 拖尾、E3 貼花〔等 C4〕）··· **已完成**：E0、E1 #418、E2 拖尾 #440、E2 效果材質 #446、E3 貼花 #478（2026-12-10）；剩的在〈後續小事〉與 RC-E0-4、RC-E1-7（未排）
 │  ├─ high｜F 效能（F1 貼圖壓縮 KTX2、F2 LOD 漸變〔GPU 算等級、建在 E0 上〕）········ 已核准（第 1 波 F1）
-│  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· **2026-12-16 開卡**（`local_8d6a278a`，`-1216-open-planned-wave1`）；**2026-12-16 動工前核准**（#525，G1 景深 → G2 動態模糊 → G3 `timeline_render`，44～64 h；Q-G-1＝A 鏡頭切換旗標放相機那層、TAA 與 motion blur 共用，`-1216-approve-wave1`）
+│  └─ high｜G 景深＋動態模糊（排在 D3 之後；#416 Q7 A）··························· **12-17 已合併 #525**；**2026-12-16 開卡**（`local_8d6a278a`，`-1216-open-planned-wave1`）；**2026-12-16 動工前核准**（#525，G1 景深 → G2 動態模糊 → G3 `timeline_render`，44～64 h；Q-G-1＝A 鏡頭切換旗標放相機那層、TAA 與 motion blur 共用，`-1216-approve-wave1`）
 ├─ net
 │  ├─ high｜I4-net（N1 跟隨實體可藏〔#413 Q1 A〕、N2 每 tick 新實體上限）········· #415 已合併（`abdc2ec31`）
 │  ├─ high｜同步差分（元件內差分：作者定義的操作記錄＋每 Peer 每元件確認游標＋超窗退回整份；照 replicon `Diffable`；第一個使用者候選 HitLog）··· 研究 #493（`v8-arch-gyo2-net-sync-diff`）；使用者 2026-12-11 定 Q1＝B、Q2＝A（`v8-arch-gyo2-1211-sync-diff-q1b-q2a`），約 38 h，實作未開卡；**2026-12-13 暫停合併**（`-1213-499-hold`：等寫入偵測卡與 net 通道卡結論後整份重看，第 1～6 件核准改暫定）；**2026-12-16 現況**：E-b 的 EB1～EB4 實作完成（`ebe528ce2`，L1 三平台綠 run 49728913318，純淨審查 Fable／high 已處置），本機 sd- 25 條重跑全部 killed、EB3（遊戲層 `HitLog` 拒絕未知操作）完成，最後 `347d33b2a`；剩 Linux 935 條（等 #510 跟上、合入 gyo2 拿到 #514 參數後跑）；審查 #2（拆 `Diffable`）使用者定 A 不拆（`-1216-499-diffable-a`）
@@ -98,7 +98,7 @@ Engine 機制
 | I4-net（N1、N2） | `local_e64fe334`／#415 | Q1–Q3 已定 A（`-i4-net-q1-q3`），已核准（`-approve-415-420`）；實作等 #404 合併 | #413 I4 統合、`-inventory-i4-q1-q3`；`Replication.cpp:445`、`:654-800` |
 | 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場），已核准（`-approve-415-420`）；產品批 #443 已合併（`420f91344`） | 研究 #373、`-skill-cutscene-research-held` |
 | loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`） | `local_29920dd3` | **2026-12-16 開卡**；**12-16 動工前核准**（Q1＝A、Q2＝A，E1＋P1）；範圍兩層（過場 → 片段素材；場景／關卡 → 過場 timeline）；合併前由產品自己把過場素材列進下一個場景的 Ready 群組；原估約 8 個測試、6～8 條突變（只算第一層，第二層待該批估） | `-cutscene-7b-loader-deps`、`-cutscene-assets-follow-scene`；Bevy `bevy_asset/src/loader.rs:672`、`:735`、`bevy_asset/src/server/mod.rs:1160-1171` |
-| 渲染 G 景深＋動態模糊 | `local_8d6a278a` | **2026-12-16 開卡**；排在 D3 之後；**12-16 動工前核准**（Q-G-1＝A） | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
+| 渲染 G 景深＋動態模糊 | `local_8d6a278a` | **2026-12-16 開卡**；排在 D3 之後；**12-16 動工前核准**（Q-G-1＝A）；**12-17 已合併**（#525 `d2cd92896`，`-1217-merge-525`） | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
 | 尋路 Module | — | 方向已定（U4 A），未開卡；排在正式地圖那一期 | `-monster-ai-download-u2-u6`、`-core-first-training-safehouse` |
 | Match 換 World 驗證 | — | 未排（第二期：S0 → E2） | #414 安全屋研究 D2（修訂 5 定 A1：同一個 Match 程序換 World）、S0 |
 | 延遲補償 | — | 未排；歸 Engine 還是遊戲層未判 | 本頁「PV3 延遲補償」那一列 |
@@ -457,6 +457,8 @@ Engine 機制
 | **performance_overlay「沒給字型＝啟動錯誤」**：`PerformanceOverlayOptions::font` 沒給時改用 `default_fonts` 的字型（AGENTS §1.10 預設方便）；改 overlay 的公開選項與宣告 | `performance-overlay-declaration.zh-Hant.md` 第 139 行（「Engine 不帶字型」，已由 `-1217-526-font-as-recommended` 推翻）；`tools-port-declaration.zh-Hant.md` 第 7.8.12 節第 7 點 | #526 合併後，下一次動 `engine/modules/world_performance_overlay` 的批 |
 | **`StartCutscene` 要等 timeline 連同依賴都就緒**（`Ready({timeline}).dependenciesFinished`） | #523 純淨 Code Review（2026-12-17 合併時登記） | 下一次動 `DepartureView.cpp` 過場開始／播放段的批；或實際看到過場開頭的素材（音效、model）比 timeline 晚到、開頭缺聲或缺畫面 |
 | **`AssetView` 加 `State(AssetRef'U')`、`timeline_model` 改讀依賴邊並拿掉 `FollowState::models`**（#523 待開卡 #2，使用者已核准） | #523 核准頁第 6 節（`-1217-approve-523`） | 下一次動 `timeline_model` 或 `AssetView` 的批 |
+| **#525 渲染 G 留下的 6 項結構整理**（子宣告第 2.9 節；會動 D3／C 或 `world_timeline` 的公開介面，本卡不做）：(1)「誰需要 motion」在三個 Module 各寫一次；(2) 每個效果一套跳過旗標與計數（G1 審查 N5、C4 第 6 項同類）；(3) `PrepassNeedOf` 一長串 bool 參數；(4) Note／Settle 的旗標機制兩份複製；(5) timeline 的種類每個欄位手寫一個 struct；(6) `sdl_gpu` 測試的 `Device()` 等 helper 有 18 份 | #525 合併（2026-12-17，`-1217-merge-525`） | (1)(2)(3) 下一個加後處理效果或 prepass 的批；(4)(5) 下一次動 `world_timeline` 種類的批；(6) 下一次大改 `sdl_gpu` 測試的批 |
+| **`cf8ee5dfa` 的 commit 標題把「カメラ」寫成中文「相機」**（不 force push，照原樣留） | #525 卡片回報 | 不處理，只記錄 |
 
 ## 渲染管線線（全部要做，待開卡）
 
