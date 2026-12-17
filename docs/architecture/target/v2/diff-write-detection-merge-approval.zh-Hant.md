@@ -73,6 +73,10 @@
   2. L1 三平台綠：`399d0978a`（run 49836768025）；之後的 commit 只改文件。
   3. 突變已交給突變佇列卡（`dwd-505-full`，1007 條）。
   4. merge-tree 乾淨：`git merge-tree --write-tree HEAD origin/gyo2`（`origin/gyo2` 為 `c61a4e6ae`）沒有衝突。
+### 已知限制
+
+- 經非 const 的 `Mut<T>::operator->` 純讀（`m->x`）也會被算成一次寫：`operator->` 走 `Get()`（`Params.hpp:141`），而 `Get()` 除了 changed stamp 也取寫入序號，所以本卡的直接寫偵測會把它當成直接寫，`Changed<T>` 也同樣命中。這是誤報（多送），不是漏報；行為和 spec A.6／W-11「Get、非 const `->`、`*` 都算寫入」一致。出處：#529 宣告 `gyo2-to-master-declaration.zh-Hant.md` 的 A6（`ResMut` 那一半是 DI-KS 28，使用者 2026-11-23 核准），修法在 F3，修正卡動工前交使用者定；本卡不改。
+
 ---
 
 ## 5. 待開卡清單（批次表〈後續的觸發與開卡〉第 1 項）
