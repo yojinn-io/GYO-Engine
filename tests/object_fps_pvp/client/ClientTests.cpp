@@ -921,7 +921,14 @@ TEST_CASE("client: the other player walks smoothly, a little behind the Match, a
     walk.present = 1;
     walk.yaw = setup.Sim().Get<PW::PlayerBody>(rival)->yaw;
     setup.otherInput = walk;
-    setup.Frames(4 * 6);
+    // Measured from the first frame the other player is shown walking: how soon that comes is the latency and how far
+    // the other Client runs ahead of the Match (its input waits there for its tick), not the blending. It came at
+    // frames 30-31 with no latency and 44-46 with 13 each way; the limit leaves about four steps over that.
+    const GYO::Engine::Math::Vec3 standing = setup.Client().Get<PW::PlayerBody>(rival)->feet;
+    const auto walking = [&] { return GYO::Engine::Math::Length(setup.Client().Get<PW::PlayerBody>(rival)->feet - standing) > 1e-4F; };
+    int waited = 0;
+    for (; waited < 64 && !walking(); ++waited) setup.Frame();
+    REQUIRE_MESSAGE(walking(), "the other player is shown walking within " << waited << " frames");
     // Our own Peer at the Match: the one that controls our player.
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     const auto ownView = [&setup, own]() -> std::optional<N::ViewTime> {
@@ -1789,6 +1796,7 @@ TEST_CASE("client: a corpse is prompted to search; while searching it, that it i
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
     const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(own);
     const float facing = std::cos(body.yaw);
     REQUIRE(std::abs(facing) > 0.99F);
@@ -4937,7 +4945,8 @@ TEST_CASE("client: settings: the mouse sensitivity in force turns the view: half
     setup.Shown();
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
-    const float before = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw;
+    // Turned from this Client's view (where the Match has the player may not have caught up with it yet: TurnTo).
+    const float before = setup.Client().Get<PW::PlayerBody>(own)->yaw;
     setup.Next().motions.push_back(I::MouseMotion{{200.0F, 0.0F}, {}});
     setup.Frames(20);
     CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw ==

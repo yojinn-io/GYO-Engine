@@ -72,3 +72,14 @@ Owner：「任務卡」離場過場偶發（GYO2 重建主會話開出，回報�
   - pvp 73 條：執行器在基準就停了兩次（load 65 與約 20 時都一樣）。原因不是負載：只有 `pvp-character-not-shown` 的 cases 是 `client:*`（整組 client），目錄沒設 `timeout`，預設 300 s 本來就不夠。其他 72 條照執行器跑 **72/72 killed**；這一條用同樣的 find／replace、test 逾時 2400 s 單條跑，214 案中 14 失敗、expect 命中，**killed**。合計 **73/73**。目錄的 timeout 記後續（核准頁第 5 節）。
 - L1 run 49805559295（`16f8a64a5`）：三平台綠。tests.xml：linux-x64 328、macos-arm64 328、windows-x64 334 案，0 失敗；上次失敗的 `object_fps_pvp.world`、`client.2`～`.4` 都通過（證據 `build/evidence/v8-arch-gyo2-depart-shot-flaky/l1-after-fix/`）。
 - Linux 完整重跑（2026-12-17，`88a2e158b`，`docker --context gyo-linux`）：計畫 `pr517-88a2e158b`，範圍是 `95a3d1daa..88a2e158b` 改到的檔案，194 條（net 147、world_time 46、orchestration 1）。seed 4 CPU／8 GiB 建置約 32 分；之後 2 段，各 2 CPU／4 GiB。結果 **VALID，194/194 killed**（survived、wrong_failure、stale 都是 0）。每條平均：`gyo_net_tests` 101 s、`gyo_world_time_tests` 8 s。證據在主 checkout 的 `build/evidence/pr517-88a2e158b/`。跑完已 clean 容器與 volume，image 保留。
+
+## 2026-12-17 合併 origin/gyo2 後的 L1 回歸
+
+- 合併前對 origin/gyo2 核對：gyo2 從 merge-base `95a3d1daa` 之後又合了 #512、#504、#500、#505、#521 等。照「fetch＋merge＋一般推送」合進本分支（`8c575fbab`，沒有衝突）。
+- L1 run 49923994508（`8c575fbab`）：linux 綠，macOS 與 Windows 失敗。本機整組（client 219、world 339、logic 130、net 181、world_time 52、world_timeline 24）第一次全過，第二次 client 有 1 案失敗。三案的原因、修法與五點在宣告第 7 節末小節：
+  - gyo2 新案 corpse 提示、滑鼠靈敏度轉向：`Shown()` 後直接讀 Match 的 yaw，讀到 Client 早送的 0（核准頁第 5 節記的產品競態）。A 之後 Client 面向重生點 π。
+  - 既有案 the other player walks smoothly（delay 13）：固定等待 `Frames(4*6)` 綁在時序上。A／B 讓起步晚約 11 幀（30～31／44～46 對 19／33～35），之後每幀都動。
+- 中途有一次判斷錯：一開始只看到 corpse 案的 `abs(cos(yaw)) > 0.99`，以為它不受影響；本機加不加 `TurnTo` 都過，就撤回了。L1 證明會在 CI 失敗。
+- 停止線 (1) 生效：停下交主會話。主會話依 `v8-arch-gyo2-1216-517-direction-1` 判為同類、判定不改，照備好的修正繼續，要求寫明 (c) 的起步延遲由誰守、上限的來由（600 沒根據，改成實測最差 46 幀＋約 4 tick＝64）。
+- 驗證（修正後）：corpse、靈敏度各 10/10；smoothness 20/20（moved、behind 都 80/80），上限改 64 後再 20/20。突變：殺這三案的 6 條 6/6 killed（`pvp-interp-*` 4 條在上限 64 後重跑）。證據在主 checkout `build/evidence/v8-arch-gyo2-depart-shot-flaky/merged-gyo2/`。
+- **規則對照**：本來該抓到的是合併前對 origin/gyo2 的核對（卡片 brief 的「最後回報前核對殘留」），實際也是它抓到的（合併後的 L1）。停止線 (1) 生效，卡片停下交主會話，屬正常運作。

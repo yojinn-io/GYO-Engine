@@ -103,3 +103,27 @@
 | 收緊的面 | 方向只看第一次變速，反向的時鐘不能靠之後的超前補過 |
 | 放寬的性質由誰守 | 無放寬。追上後回到 1、不 jump、誤差 ≤2 的三條 CHECK 不變 |
 | 根據與證據 | 實際程式：第一次變速 1.05，`clock:*` 5/5；突變：改後由 expect 抓到（dev_log 2026-12-16 節；`build/evidence/…/l1-regression/base-speed-reversed.txt`） |
+
+### 改判定的檢證：合併 gyo2 後的三案（2026-12-17）
+
+- **經過**：合併前對 origin/gyo2 核對，gyo2 從 merge-base `95a3d1daa` 之後又合了多個 PR。合進本分支（`8c575fbab`，沒有衝突）後跑 L1 run 49923994508：linux 綠，macOS 與 Windows 失敗；本機又找到 1 案。碰到第 5 節停止線 (1)，停下交主會話。主會話依 `v8-arch-gyo2-1216-517-direction-1` 判為同一類（讀到還沒定下的 yaw、固定幀數的等待），判定不改，在授權內，照備好的修正繼續。
+- **三案**：
+  - (a) gyo2 新案 `client: a corpse is prompted to search…`：讀 Match 的 yaw 時還是 Client 早送的 0，屍體放在 +Z 前方；之後視角到重生點 π，屍體在背後，提示空白（Windows）。
+  - (b) gyo2 新案 `client: settings: the mouse sensitivity in force turns the view…`：`before` 讀到 Match 的 0，Client 從 π 轉 0.25，結果 -2.89159（＝π+0.25-2π）對期望 0.25（macOS、Windows）。
+  - (c) 既有案 `client: the other player walks smoothly…` delay 13：本機 5/20 失敗（都是 moved 59/80，門檻 60）；engine 六檔換回 gyo2（拿掉 A／B）0/20。逐幀看，只有起步晚，之後每幀都動、中途不停。
+- 下表沒改判定（`CHECK`／`REQUIRE` 的條件與訊息），改的是前提與等待，照規則逐點寫。
+
+| | (a) 放置前 `TurnTo` +Z | (b) `before` 讀 Client 的視角 | (c) 從畫面上對方開始走才量 |
+|---|---|---|---|
+| 守的性質 | 看著屍體時的提示、搜索中的提示、拿掉該行時的空白（不變） | Match 的轉向＝滑鼠量 × 靈敏度，從 Client 的視角起算（不變） | 走路時每幀都顯示在新位置、落在最新確認狀態之後、送出的視角時間帶分數且不超過確認的 tick（不變） |
+| 放寬的面 | 不再在「Match 當下的 yaw」那一側放屍體，一律 +Z（同第一小節的 `TurnTo`） | 不再要求 `Shown()` 時 Match 的 yaw 已等於 Client 的視角。那只是競態的副產品 | 起步延遲不算在量測窗口內。原本隱含「24＋20＝44 幀內開始走」，現在是 64 幀內 |
+| 收緊的面 | 新增 `REQUIRE`：Sim 與 Match 的 yaw 都到 +Z | 無 | 新增 `REQUIRE`：64 幀內開始走。窗口全是走路的幀（實測 80/80，原本 59～75/80），中途停頓會更明顯 |
+| 放寬的性質由誰守 | 同第一小節：「新生命面向重生點」沒有 client 案守，已記後續 | 既有 `client: … the mouse turns the view`（:641）也從 Client 的視角起算；`TurnTo` 的 `REQUIRE` 守 Sim 與 Match 會一致 | 見下 |
+| 根據與證據 | L1 49923994508 log | 同左；-2.89159＋2π＝π＋0.25 | `merged-gyo2/start-frames.txt`、`README.zh-Hant.md` |
+
+(c) 的起步延遲（主會話要求寫明）：
+
+- **實測**（各 15 次，`start-frames.txt`）：從開始送走路輸入到畫面上對方開始動，有 A／B 時 delay 0 是 30～31 幀、delay 13 是 44～46 幀；拿掉 A／B 時是 19 幀、33～35 幀。A／B 讓起步晚約 11 幀（約 2.75 tick，4 幀一 tick），兩種延遲都一樣。不是先前回報的「1～2 幀」：1～2 幀只是超出舊門檻的部分，那次說錯了。
+- **原因（推論）**：對方 Client 的輸入是給它自己下一個 tick 的，到 Match 後要等 Match 跑到那個 tick 才用。B 之後 Client 的領先穩定在 6 tick，舊時序是 4（2026-12-16 實測，`l1-regression/README.zh-Hant.md`），多 2 tick＝8 幀。其餘約 3 幀沒有拆開，未確認。
+- **有沒有其他判定守著**：pvp 層沒有判定守「對方輸入到畫面」的上限。下層有：net 的 `clock:*` 守領先量與估計——`leadMin > 0`、穩定後誤差 ≤2 tick、`[nt-clock-remote]`（remote 估計離 Match ≤2 tick、RTT 5～10 tick）、`[nt-clock-handshake]`。領先量照 lightyear 由 RTT 與 jitter 算，變大是 B 讓第一次同步就知道 RTT 的結果（舊時序第一次同步時 RTT 還是 0，領先偏低、落在 deadband 內沒被拉回）。所以這 11 幀是領先量正確化的成本，不是插值變差。
+- **上限 64 幀的來由**：實測最差 46 幀，加約 4 tick（16 幀）餘量。原本暫定的 600 沒有根據，已改。
