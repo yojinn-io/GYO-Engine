@@ -120,6 +120,26 @@ template <class... Terms, class Filter = AcceptAll>
     return best;
 }
 
+// Every collider the ray meets with t in [0, maxT] (RayHit's units), one hit each (its nearest; on a BoxSet, the nearest
+// of its boxes), by ascending EntityId: the visiting order, not sorted by t (avian's SpatialQuery::ray_hits).
+template <class... Terms, class Filter = AcceptAll>
+[[nodiscard]] Base::Result<std::vector<EntityRayHit>, Physics3dError> RayHits(
+    const Kernel::Query<Terms...>& colliders, const Math::Ray& ray, const float maxT, Filter filter = {}) {
+    Detail::RequireColliderQuery<Terms...>();
+    std::vector<EntityRayHit> hits;
+    auto done = Detail::ForEachCollider(
+        colliders, filter,
+        [&](const Kernel::EntityId entity, const Collider& collider,
+            const Pose& pose) -> Base::Result<bool, Physics3dError> {
+            if (const std::optional<RayHit> hit = CastRay(collider.shape, pose, ray, maxT)) {
+                hits.push_back(EntityRayHit{entity, *hit});
+            }
+            return true;
+        });
+    if (!done) return Base::Err(std::move(done).error());
+    return hits;
+}
+
 // The earliest collider shape (at pose, moving by motion) meets; the pair table of CastShape (Queries.hpp).
 template <class... Terms, class Filter = AcceptAll>
 [[nodiscard]] Base::Result<std::optional<EntityShapeHit>, Physics3dError> CastShape(

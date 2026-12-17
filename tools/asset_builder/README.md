@@ -6,7 +6,8 @@ documents. It reads and writes only files
 `content.json`, its catalogs, the files they list, `asset_build.json`, the
 documents it lists, the files a converter's parameters name, and the file
 `import` is given (which may be outside the content root); it writes the
-imported files, the outputs and the catalogs. No game is linked; a game reads
+imported files, the outputs, the catalogs and the output record
+`asset_build.outputs.json`, and removes the outputs a build no longer makes. No game is linked; a game reads
 what it writes as it reads any content.
 
 ## Build
@@ -74,15 +75,30 @@ gyo_asset_builder check --content assets/<product> [--source <content path>]
   registered as `text` in the first catalog; one listed elsewhere, or as
   another type, is refused. An output may not replace `content.json`,
   `asset_build.json`, a catalog, a build's source or another asset's file.
+- An output a converter makes once per record (an item file per item) has
+  `{id}` in its id and path, as `"object_fps_pvp.item.{id}"` at
+  `"items/{id}/item.json"`; each record's id is put in its place, and the result
+  is held to the same rules.
+- `build` writes `asset_build.outputs.json` beside the manifest: what each
+  source last made. What a source made and no longer makes (an item taken out
+  of the database, or every output of a source the manifest no longer has, when
+  every build is made) is taken out of its catalog and its file removed, so a
+  changed id or path template moves the entries and the files. Only what the
+  record names is removed; a catalog entry an author changed is refused, not
+  changed. Do not edit the record by hand.
+- A file a converter reads (a parameter's, an item's weapon) may not be one a
+  build makes or takes out: it would be read as the last run left it.
 - `check` says what `build` would change and writes nothing. Its reply's data
-  is `{"up_to_date", "missing", "different", "unregistered"}`; a catalog entry
-  pointing elsewhere is refused as `build` refuses it.
+  is `{"up_to_date", "missing", "different", "unregistered", "stale",
+  "record_outdated"}`; a catalog entry pointing elsewhere is refused as `build`
+  refuses it.
 
 Converters:
 
 | source | outputs | params |
 |---|---|---|
 | `gyo.model_events` v1 | `anim_events` (`gyo.anim_events` v2), `event_sounds` (`gyo.event_sounds` v2) | `sound_settings`: the text file (a content path) whose `groups` the sound groups must be in; with no `groups` any group passes, as the game then skips the event sounds |
+| `gyo.item_db` v1 | `list` (`object_fps_pvp.items` v1, the item table), `item` (`object_fps_pvp.item` v4, per record: its id and path have `{id}`) | `weapons`: the weapon table (a content path) an item's weapon must be listed in, relative to its folder; `character`: the character file whose `equipment_slots` kinds, with the items' container kinds, are the slot kinds an item may name |
 
 Exit status: 0 done (check: up to date), 2 usage, 3 a file could not be read or
 written, 4 refused (check: a build would change something).

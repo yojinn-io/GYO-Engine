@@ -695,8 +695,8 @@
     "gateway-declaration 5"
    ],
    "file": "games/object_fps_pvp/services/rooms/rooms.go",
-   "find": "\t\tfound.state = Open\n\t\tcode := \"allocation_failed\"",
-   "replace": "\t\tcode := \"allocation_failed\"",
+   "find": "\t\tfound.state = Open\n\t\tfound.startError = \"allocation_failed\"",
+   "replace": "\t\tfound.startError = \"allocation_failed\"",
    "command": [
     "go",
     "-C",
@@ -706,6 +706,231 @@
     "./services/stack/"
    ],
    "expect": "want open"
+  },
+  {
+   "id": "pvp-stl-start-error-not-shown",
+   "what": "the room does not carry why its last start found no Match",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "StartError: r.startError}",
+   "replace": "}",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/stack/"
+   ],
+   "expect": "want open with start_error no_match_available"
+  },
+  {
+   "id": "pvp-stl-start-error-code-lost",
+   "what": "a start the matches service refused says allocation_failed, not the service's code",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "\t\t\tfound.startError = refused.Code\n",
+   "replace": "",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/stack/"
+   ],
+   "expect": "want open with start_error no_match_available"
+  },
+  {
+   "id": "pvp-stl-start-error-kept",
+   "what": "a new start does not clear the last start's failure",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "\tfound.state = Starting\n\tfound.startError = \"\"\n",
+   "replace": "\tfound.state = Starting\n",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/stack/"
+   ],
+   "expect": "the next start still says the last one failed"
+  },
+  {
+   "id": "pvp-stl-start-waits-for-match",
+   "what": "the start answers only once the Match is allocated",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "\tgo s.allocateFor(found, key, request)\n",
+   "replace": "\ts.mu.Unlock()\n\ts.allocateFor(found, key, request)\n\ts.mu.Lock()\n",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/stack/"
+   ],
+   "expect": "want the room starting"
+  },
+  {
+   "id": "pvp-stl-starting-start-refused",
+   "what": "a start of a starting room is refused",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/services/rooms/rooms.go",
+   "find": "\tif found.state != Open {\n\t\tapi.WriteJSON(w, http.StatusOK, s.view(found, caller))\n",
+   "replace": "\tif found.state != Open {\n\t\tapi.WriteError(w, http.StatusConflict, \"room_starting\")\n",
+   "command": [
+    "go",
+    "-C",
+    "games/object_fps_pvp",
+    "test",
+    "-count=1",
+    "./services/stack/"
+   ],
+   "expect": "FAIL: TestTheStartAnswersBeforeTheMatchAndEveryMemberReadsIt"
+  },
+  {
+   "id": "pvp-stl-press-no-page",
+   "what": "the owner's start with everyone ready keeps the room's page until an answer",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "                    PutLoadingPage(room, roots, time->elapsed, \"pressed start\");\n                    continue;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the owner's start puts the loading page up*",
+   "expect": "pvp-room-start-loading-now"
+  },
+  {
+   "id": "pvp-stl-starting-read-no-page",
+   "what": "a read of the room starting does not put the loading page up",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    if (phase == \"starting\" && !room.starting) {",
+   "replace": "    if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a member's loading page*",
+   "expect": "pvp-room-start-member-loading"
+  },
+  {
+   "id": "pvp-stl-open-read-stays",
+   "what": "a read of the room open again keeps the loading page",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    } else if (phase == \"open\" && room.starting && !room.startAsked) {",
+   "replace": "    } else if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a member's loading page*",
+   "expect": "pvp-room-start-failed-back"
+  },
+  {
+   "id": "pvp-stl-room-page-stays",
+   "what": "the room's page is not taken when the loading page goes up (its start can be pressed again)",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    TakePageRoot(roots, kScreenRoot);\n    PutPageRoot(roots, kLoadingRoot",
+   "replace": "    PutPageRoot(roots, kLoadingRoot",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the owner's start puts the loading page up*",
+   "expect": "pvp-room-start-loading-now"
+  },
+  {
+   "id": "pvp-stl-start-error-not-told",
+   "what": "the room's page does not say why the room's last start found no Match (a member who never saw it starting is not told)",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    } else if (state.room && !state.room->startError.empty()) {",
+   "replace": "    } else if (false) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a member who never saw*",
+   "expect": "pvp-room-start-failed-unseen"
+  },
+  {
+   "id": "pvp-stl-read-failures-not-counted",
+   "what": "reads gone wrong on the loading page never give the room's page back",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    if (now - *state.failingSince >= kReadsGiveUp) StartFailed(state, roots, self, now, \"the room could not be read\");",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: reads of the room going wrong on the loading page*",
+   "expect": "pvp-room-starting-read-problem"
+  },
+  {
+   "id": "pvp-stl-refused-stays-loading",
+   "what": "a start refused on the loading page leaves it up (until a read says the room is open)",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "                StartFailed(room, roots, self, now, result.errorCode);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: the owner's start refused on the loading page*",
+   "expect": "pvp-room-start-refused-back"
+  },
+  {
+   "id": "pvp-stl-word-kept-on-loading",
+   "what": "the word on the owner's press stays through the loading page, over the start's failure",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "    state.said.reset();\n    Note(\"loading page up",
+   "replace": "    Note(\"loading page up",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a start pressed before the room read everyone ready*",
+   "expect": "pvp-room-start-stale-word"
+  },
+  {
+   "id": "pvp-stl-unreadable-not-counted",
+   "what": "an unreadable answer to a read on the loading page is not told there",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
+   "find": "        if (room.starting && !action) ReadWentWrong(room, roots, self, now, why);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: gateway: a read of the room that cannot be read on the loading page*",
+   "expect": "pvp-room-starting-unreadable"
+  },
+  {
+   "id": "pvp-stl-handshake-words-same",
+   "what": "a game from a room says --connect's words when its Match never answers",
+   "guards": [
+    "start-to-loading-declaration 6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "reason = from.room != 0 && sim->endCause == N::DisconnectReason::HandshakeTimeout",
+   "replace": "reason = false && sim->endCause == N::DisconnectReason::HandshakeTimeout",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a game from a room whose Match never answers*",
+   "expect": "pvp-game-handshake-from-room"
   },
   {
    "id": "pvp-gw-rooms-ticket-for-all",
@@ -942,8 +1167,8 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "const bool out = result->status == 404 || result->status == 410 || result->errorCode == \"not_member\";",
-   "replace": "const bool out = result->status == 404 || result->errorCode == \"not_member\";",
+   "find": "const bool out = result.status == 404 || result.status == 410 || result.errorCode == \"not_member\";",
+   "replace": "const bool out = result.status == 404 || result.errorCode == \"not_member\";",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a room whose match*",
    "expect": "pvp-gw-room-gone"
@@ -1697,7 +1922,7 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "    if (room.room && room.room->state == \"started\" && room.room->connect) {",
+   "find": "    if (phase == \"started\" && room.room->connect) {",
    "replace": "    if (false && room.room) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
@@ -2309,8 +2534,8 @@
     "v8-product-pvp-room-ready-lag (the readiness asked)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "            room.room = std::move(*read);\n",
-   "replace": "            room.room = std::move(*read);\n            if (result->tag == \"room\") room.asked.reset();\n",
+   "find": "    room.room = std::move(*read);\n",
+   "replace": "    room.room = std::move(*read);\n    if (result.tag == \"room\") room.asked.reset();\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a read of the room*",
    "expect": "pvp-room-ready-not-undone"
@@ -2335,8 +2560,8 @@
     "v8-product-pvp-room-ready-lag (the start is the owner's; the word on an action stays)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "            if (!action) room.problem.clear();\n",
-   "replace": "            if (!action) {\n                room.problem.clear();\n                room.said.reset();\n            }\n",
+   "find": "    if (!action) room.problem.clear();\n",
+   "replace": "    if (!action) {\n        room.problem.clear();\n        room.said.reset();\n    }\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: a listed room is joined*",
    "expect": "pvp-room-said-stays"
@@ -2361,8 +2586,8 @@
     "v8-product-pvp-room-ready-lag (the readiness asked; the status line)"
    ],
    "file": "games/object_fps_pvp/src/client/RoomScreen.cpp",
-   "find": "if (result->tag == \"ready\" && --room.readyCalls == 0) room.asked.reset();",
-   "replace": "if (result->tag == \"ready\") room.asked.reset();",
+   "find": "if (result.tag == \"ready\" && --room.readyCalls == 0) room.asked.reset();",
+   "replace": "if (result.tag == \"ready\") room.asked.reset();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: two presses of ready*",
    "expect": "pvp-room-ready-last-asked"
@@ -2395,7 +2620,7 @@
   },
   {
    "id": "pvp-room-connect-problem-hidden",
-   "what": "a connect that cannot be read does not show while the word on the start is there",
+   "what": "a connect that cannot be read does not show while the player's word on its start is there",
    "guards": [
     "v8-product-pvp-room-ready-lag (the readiness asked; the status line)"
    ],
@@ -2403,8 +2628,8 @@
    "find": "connect.server;\n        room.said.reset();\n",
    "replace": "connect.server;\n",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: gateway: a started room whose connect*",
-   "expect": "pvp-room-connect-unreadable"
+   "cases": "client: gateway: a member who pressed start*",
+   "expect": "pvp-room-member-connect-unreadable"
   },
   {
    "id": "pvp-arena-not-again",

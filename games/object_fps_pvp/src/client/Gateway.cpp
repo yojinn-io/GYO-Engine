@@ -45,6 +45,7 @@ Room RoomOf(const J::ObjectView& object) {
             room.members.push_back(std::move(read));
         }
     }
+    if (data::HasMember(object, "start_error")) room.startError = data::String(data::Member(object, "start_error"), "start_error");
     if (data::HasMember(object, "connect")) {
         const J::ObjectView connect = data::AsObject(data::Member(object, "connect"), "connect");
         room.connect = RoomConnect{data::String(data::Member(connect, "server"), "server"),
