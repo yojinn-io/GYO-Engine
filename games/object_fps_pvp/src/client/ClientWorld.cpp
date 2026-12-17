@@ -3018,7 +3018,10 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         }
     } else if (sim->ended) {
         notes->endReason = sim->endReason;
-        reason = sim->endReason;
+        // A Match that never answered, reached through a room: the player chose no address (EndText's words are
+        // --connect's).
+        reason = from.room != 0 && sim->endCause == N::DisconnectReason::HandshakeTimeout ? std::string("対戦サーバーから応答がありません")
+                                                                                         : sim->endReason;
         if (attempt && sim->endCause) {
             if (JudgeAttemptEnd(*sim->endCause, sim->endDetail) == ResumeVerdict::Ended) {
                 EndAttempt(from, *entry, *deaths, handIn.Get(), request.Get(), std::move(reason));

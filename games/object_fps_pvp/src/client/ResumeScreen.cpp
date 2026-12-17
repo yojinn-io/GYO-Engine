@@ -43,9 +43,6 @@ struct ResumeActionsSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.ResumeActions";
 };
 
-// The cancel's confirmation, on its own root while it is asked (the waiting's root is taken away meanwhile).
-constexpr K::EntityId kCancelRoot = 3'000'033;
-
 std::int64_t Nanoseconds(const double seconds) { return static_cast<std::int64_t>(seconds * 1e9); }
 
 // The flow as this screen follows it: the ResumeMatch (its entry the save's), the entry's request and list as the game
@@ -180,40 +177,23 @@ K::SystemResult ResumeAttempts(K::Res<WT::RealTime> real, K::ResMut<ResumeFlow> 
     return {};
 }
 
-using CancelRoots = K::CommandsFor<K::Inserts<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>, K::Removes<Ui::UiRoot, Ui::UiRootState, Ui::UiBindings>>;
-
-void PutRoot(CancelRoots& roots, const ResumeFlow& flow, const K::EntityId id, std::string canvas, Ui::UiBindings bindings) {
-    Ui::UiRoot root;
-    root.document = flow.document;
-    root.canvas = std::move(canvas);
-    root.camera = kScreenCamera;
-    roots.Insert(id, std::move(root));
-    roots.Insert(id, Ui::UiRootState{});
-    roots.Insert(id, std::move(bindings));
-}
-
-void TakeRoot(CancelRoots& roots, const K::EntityId id) {
-    roots.Remove<Ui::UiRoot>(id);
-    roots.Remove<Ui::UiRootState>(id);
-    roots.Remove<Ui::UiBindings>(id);
-}
-
 // キャンセル asks once ("対戦を放棄します。持ち物は戻りません"); 放棄する gives the game up (EndResume); 待つ goes back.
 K::SystemResult ResumeActions(K::MessageReader<Ui::UiAction> actions, K::ResMut<ResumeFlow> state, K::ResMut<ScreenRequest> request,
-                              CancelRoots roots) {
+                              PageRoots roots) {
     for (const Ui::UiAction* action : actions.Read()) {
         if (request.Read().next) continue;
         const std::string& id = action->action;
         if (id == "pvp.resume_cancel" && !state.Read().confirming) {
             state->confirming = true;
-            TakeRoot(roots, kScreenRoot);
-            PutRoot(roots, state.Read(), kCancelRoot, "resume_cancel", {});
+            // The cancel's confirmation, on its own root while it is asked (the waiting's root is taken away meanwhile).
+            TakePageRoot(roots, kScreenRoot);
+            PutPageRoot(roots, kCancelRoot, state.Read().document, "resume_cancel", {});
         } else if (id == "pvp.resume_wait" && state.Read().confirming) {
             state->confirming = false;
-            TakeRoot(roots, kCancelRoot);
+            TakePageRoot(roots, kCancelRoot);
             Ui::UiBindings bindings;
             bindings.Set("status", StatusOf(state.Read()));
-            PutRoot(roots, state.Read(), kScreenRoot, "resume", std::move(bindings));
+            PutPageRoot(roots, kScreenRoot, state.Read().document, "resume", std::move(bindings));
         } else if (id == "pvp.resume_abandon" && state.Read().confirming) {
             request->next = End(state.Read(), "対戦を放棄しました");
         }
@@ -280,8 +260,7 @@ void BuildResume(O::WorldSetup& setup, const ScreenChange& change, const std::st
         }
         Ui::UiBindings bindings;
         bindings.Set("status", StatusOf(flow));
-        PlaceScreenDocument(w, "object_fps_pvp.ui.resume", "resume", std::move(bindings), {});
-        if (const auto* document = std::get_if<A::Handle<Ui::UiAsset>>(&w.Get<Ui::UiRoot>(kScreenRoot)->document)) flow.document = *document;
+        flow.document = PlaceScreenDocument(w, "object_fps_pvp.ui.resume", "resume", std::move(bindings), {});
         w.Insert(kCancelRoot, GYO::Engine::Transform::Transform{});
         w.SetResource(std::move(flow));
         return {};
