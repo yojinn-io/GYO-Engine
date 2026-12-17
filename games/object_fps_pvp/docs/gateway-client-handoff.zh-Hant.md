@@ -9,7 +9,7 @@
 
 ```text
 多人 → 大廳 World（房間列表；建房：模式、地圖）→ 房間 World（成員、準備；房主按開始）
-     → 房間變成 started，GET 房間拿到自己的 connect → 遊戲 World（prepare 放 NetConnectTarget）
+     → 房間變成 starting（全員進開房 loading 頁）→ started，GET 房間拿到自己的 connect → 遊戲 World（prepare 放 NetConnectTarget）
      → 離開或 Match 結束 → 回大廳（存檔由 Match 寫，Client 只讀；2026-12-02 存檔批起存檔在 Client，見第 4 節）
 ```
 
@@ -25,10 +25,10 @@
 | `POST /v1/session` | — | `{"deviceId":"<1..128 個可見 ASCII>"}` | `{"userId":7,"sessionToken":"…","expiresAt":<Unix 秒>}` |
 | `GET /v1/rooms` | Bearer | — | `{"rooms":[{"id","mode","map","players","capacity","state":"open"}]}`（只列 open） |
 | `POST /v1/rooms` | Bearer、Idempotency-Key | `{"mode":"<mode id>","map":"<expedition id>"}`（mode：Match 已安裝的模式，`modes/modes.json`；修訂前是 `coop`／`survival`。map：Match 已安裝的遠征，`expeditions/expeditions.json`；2026-12-03 前是 arena id，現有的 arena 各有一個同 id 的一段遠征） | 房間（建的人自動加入、是房主） |
-| `GET /v1/rooms/{id}` | Bearer | — | 房間：`{"id","mode","map","players","capacity","state","owner","members":[{"userId","ready"}],"connect"?}` |
+| `GET /v1/rooms/{id}` | Bearer | — | 房間：`{"id","mode","map","players","capacity","state","owner","members":[{"userId","ready"}],"connect"?,"start_error"?}` |
 | `POST /v1/rooms/{id}/join` | Bearer、Idempotency-Key | — | 房間（加入別的房會自動離開原本的 open 房） |
 | `POST /v1/rooms/{id}/ready` | Bearer、Idempotency-Key | `{"ready":true\|false}` | 房間 |
-| `POST /v1/rooms/{id}/start` | Bearer、Idempotency-Key | — | 房間（`state:"started"`、含呼叫者自己的 `connect`） |
+| `POST /v1/rooms/{id}/start` | Bearer、Idempotency-Key | — | 房間（`state:"starting"`：受理就回、不等 Match；`connect` 從之後 GET 到的 `started` 房間拿）〔2026-12-16 `v8-arch-gyo2-start-to-loading` 起；之前回 `started`＋`connect`〕 |
 | `POST /v1/rooms/{id}/leave` | Bearer、Idempotency-Key | — | `{"left":true}` |
 | ~~`GET /v1/saves/me`~~ | Bearer | — | ~~`{"userId","version","body"}`；body 是存檔（從沒寫過是 `null`）~~〔2026-12-02 存檔批撤回 D7：路由已刪，回 404 `unknown_route`〕 |
 
@@ -36,12 +36,13 @@
 - 請求 body 最大 4096 bytes、不收未知欄位。
 - `connect`＝`{"server":"A.B.C.D:P","userId":7,"token":"<114 個 hex>"}`。**只有 started 房間的成員、而且只有呼叫者自己的那一份**。token 2 分鐘到期；成員每次 GET started 房間都會拿到新的一張（Match 還在就重簽），所以**建遊戲 World 之前、以及重連之前，先 GET 一次房間**拿新的 connect。
 - 房間的變化用輪詢 `GET /v1/rooms/{id}`（建議 0.5～1 秒一次）。
+- 開始的結果看房間（2026-12-16 起）：`starting` 期間 rooms 在背景向 matches 要 Match；拿到 → `started`；拿不到 → 回 `open`，房間多一個 `start_error`（錯誤碼，如 `no_match_available`、`allocation_failed`），到下一次 `start` 前都在，所有成員都讀得到。`starting`／`started` 的房間再 `start`，回房間現況（200）。
 - 錯誤碼（全部）：
   - 401：`no_session`、`invalid_session`、`session_expired`（重新 `POST /v1/session`）；`no_user`（不該從 Gateway 出現）。
   - 400：`invalid_device`（`/v1/session` 的 deviceId 不合）、`invalid_room`（id 不是數字、建房的 body 不合）、`unknown_mode`、`unknown_map`、`invalid_ready`、`invalid_idempotency_key`（超過 128）。
   - 403：`not_owner`、`not_member`。404：`room_not_found`、`unknown_route`、`unsupported_version`（附 `"versions":[1]`）。
   - 409：`room_full`、`room_started`、`room_starting`、`not_all_ready`。410：`match_ended`（Match 已結束，房間刪掉；之後是 404）。413：`body_too_large`。
-  - 500：`identity_store_failed`、`save_store_failed`、`key_failed`、`encode_failed`（服務自己壞了）。502：`service_unavailable`（Gateway 後面的服務連不上）。503：`no_match_available`、`allocation_failed`（房間回到 open，可以再按開始）。
+  - 500：`identity_store_failed`、`save_store_failed`、`key_failed`、`encode_failed`（服務自己壞了）。502：`service_unavailable`（Gateway 後面的服務連不上）。`no_match_available`、`allocation_failed` 自 2026-12-16 起不再是 `start` 的 HTTP 錯誤，改放在房間的 `start_error`（見上）。
 - 開始：房主＋**所有成員（含房主）都 ready**。開始後房間不能加入、不在列表。
 - started 房間也能 `leave`，但**離開後就拿不到 connect、不能重連**（不再是成員）。Client 進遊戲 World 時不要對房間送 leave；回大廳時再送（或不送：started 房間在 Match 結束後由下一次 GET 刪掉，最遲 6 小時）。
 

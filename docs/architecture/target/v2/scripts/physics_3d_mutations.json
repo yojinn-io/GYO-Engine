@@ -102,17 +102,18 @@
   },
   {
    "id": "p3-scale-not-checked",
-   "what": "the World queries ignore a Transform scale other than (1, 1, 1) instead of returning UnsupportedScale",
+   "what": "the World queries ignore a Transform scale other than (1, 1, 1) instead of returning UnsupportedScale; RayHits (physics_picking's query) too",
    "guards": [
     "physics-3d P3-4",
-    "physics-3d-declaration 4.5"
+    "physics-3d-declaration 4.5",
+    "picking-p5-p6-declaration 8 (ray-hits-skips-scale)"
    ],
    "file": "engine/modules/physics_3d/include/engine/physics_3d/SpatialQuery.hpp",
    "find": "        if (!IsUnitScale(transform->scale)) return Base::Err(ScaleError(entity));\n",
    "replace": "",
    "target": "gyo_physics_3d_tests",
-   "cases": "world: a collider whose Transform*",
-   "expect": "\\[p3\\-world\\-scale\\] the scale was ignored"
+   "cases": "world: a collider whose Transform*,world: RayHits*",
+   "expect": "(?=[\\s\\S]*(?:\\[p3\\-world\\-scale\\] the scale was ignored))[\\s\\S]*(?:\\[p3\\-ray\\-hits\\-scale\\])"
   },
   {
    "id": "p3-mas-pull-back-sign",
@@ -211,6 +212,20 @@
    "target": "gyo_physics_3d_tests",
    "cases": "queries: the flags are part*",
    "expect": "\\[p3\\-ie\\-digest\\]"
+  },
+  {
+   "id": "p3-ray-hits-first-only",
+   "what": "RayHits returns only the nearest collider",
+   "guards": [
+    "picking-p5-p6-declaration 4.4",
+    "physics-3d-declaration 4.5"
+   ],
+   "file": "engine/modules/physics_3d/include/engine/physics_3d/SpatialQuery.hpp",
+   "find": "                hits.push_back(EntityRayHit{entity, *hit});",
+   "replace": "                if (hits.empty() || hit->t < hits.front().hit.t) hits.assign(1, EntityRayHit{entity, *hit});",
+   "target": "gyo_physics_3d_tests",
+   "cases": "world: RayHits*",
+   "expect": "\\[p3\\-ray\\-hits\\-all\\]"
   }
  ]
 }

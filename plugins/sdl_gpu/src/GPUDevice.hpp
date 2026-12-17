@@ -109,9 +109,12 @@ public:
     // Starts SDL's video (with GYO's hints, as sdl_window does), makes the GPU device for the formats the shaders were
     // compiled to, claims the window when one is given (nullptr: a device without a window, which draws only to
     // Capture), makes the passes' shaders, samplers and white texture and picks the depth format of 3D passes and Depth
-    // targets (pipelines are made when first drawn with). debug: SDL's GPU validation (the tests; SDL warns and goes on
-    // where the driver has none). A game's shaders come with the frames (RenderShaders::Loaded), not here.
-    [[nodiscard]] static Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> Create(SDL::NativeWindow* window, bool debug = false);
+    // targets (pipelines are made when first drawn with). validation: SDL's GPU validation (SDL warns and goes on where
+    // the driver has none). A game's shaders come with the frames (RenderShaders::Loaded), not here.
+    [[nodiscard]] static Engine::Base::Result<std::unique_ptr<GPUDevice>, DeviceFailure> Create(SDL::NativeWindow* window, bool validation);
+    // The debug a Product's device is made with: asked (SDLGPUOptions::validation) when given, else the environment
+    // variable GYO_GPU_VALIDATION (ValidationFrom, Validation.hpp), read through SDL.
+    [[nodiscard]] static bool ValidationWith(std::optional<bool> asked);
     ~GPUDevice();
     GPUDevice(const GPUDevice&) = delete;
     GPUDevice& operator=(const GPUDevice&) = delete;
@@ -161,6 +164,8 @@ public:
     // each, from 0 to 1), read back from the GPU; nullopt and why when it cannot be (no fallback, not a depth one, a depth
     // format this does not read). For the tests (v8-arch-gyo2-d3d12-pipeline T3: every point shadow face is far).
     [[nodiscard]] std::optional<std::vector<double>> ReadViewDepthFallback(std::uint32_t slot, std::string& why);
+    // Whether the device was made with SDL's GPU validation (what Create was given).
+    [[nodiscard]] bool Validation() const noexcept;
     // The GPU driver SDL chose ("vulkan", "direct3d12", "metal").
     [[nodiscard]] const std::string& DriverName() const noexcept;
     // The device's name as its driver says it (SDL_PROP_GPU_DEVICE_NAME_STRING: no fixed form, to print); empty when the

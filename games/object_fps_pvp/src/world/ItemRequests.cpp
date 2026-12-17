@@ -52,23 +52,23 @@ bool ReadOp(N::NetReader& r, ItemOp& op) {
 }
 
 // Match, Main/Update: each request into the inbox, with the connection's user (never a value the Client sends).
-K::SystemResult AskItemRequests(K::MessageReader<N::FromPeer<ItemRequest>> requests, K::ResMut<ItemRequestLedger> ledger) {
+K::SystemResult AskItemRequests(K::MessageReader<N::FromPeer<ItemRequest>> requests, K::ResMut<ItemInbox> inbox) {
     for (const N::FromPeer<ItemRequest>* request : requests.Read()) {
-        ledger->inbox.Put(ItemAsked{request->userId, request->peer, request->message.request, request->message.op});
+        inbox->Put(ItemAsked{request->userId, request->peer, request->message.request, request->message.op});
     }
     return {};
 }
 
 // Local World, Main/PostUpdate: each request its own Client sent (Main/Update) into the inbox, with the local user.
-K::SystemResult AskLocalItemRequests(K::MessageReader<ItemRequest> requests, K::Res<LocalUser> user, K::ResMut<ItemRequestLedger> ledger) {
-    for (const ItemRequest* request : requests.Read()) ledger->inbox.Put(ItemAsked{user->userId, 0, request->request, request->op});
+K::SystemResult AskLocalItemRequests(K::MessageReader<ItemRequest> requests, K::Res<LocalUser> user, K::ResMut<ItemInbox> inbox) {
+    for (const ItemRequest* request : requests.Read()) inbox->Put(ItemAsked{user->userId, 0, request->request, request->op});
     return {};
 }
 
 // Every World, Main/Update: the results waiting in the outbox, in order.
-K::SystemResult SendItemResults(K::ResMut<ItemRequestLedger> ledger, K::MessageWriter<ItemRequestResult> results) {
-    if (ledger.Read().outbox.Empty()) return {};
-    for (const ItemRequestResult& result : ledger->outbox.TakeAll()) results.Send(result);
+K::SystemResult SendItemResults(K::ResMut<ItemOutbox> outbox, K::MessageWriter<ItemRequestResult> results) {
+    if (outbox.Read().Empty()) return {};
+    for (const ItemRequestResult& result : outbox->TakeAll()) results.Send(result);
     return {};
 }
 
@@ -103,9 +103,13 @@ void RegisterItemRequests(GYO::Engine::Orchestration::WorldSetup& setup) {
     K::Registrar& r = setup.Registrar();
     r.Message<ItemRequest>({.name = "ItemRequest"});
     r.Message<ItemRequestResult>({.name = "ItemRequestResult"});
-    r.Resource<ItemRequestLedger>({.name = "object_fps_pvp.ItemRequestLedger"});
+    r.Resource<ItemRequestRecord>({.name = "object_fps_pvp.ItemRequestRecord"});
+    r.Resource<ItemInbox>({.name = "object_fps_pvp.ItemInbox"});
+    r.Resource<ItemOutbox>({.name = "object_fps_pvp.ItemOutbox"});
     setup.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, GYO::Engine::Orchestration::OrchestrationError> {
-        world.SetResource(ItemRequestLedger{});
+        world.SetResource(ItemRequestRecord{});
+        world.SetResource(ItemInbox{});
+        world.SetResource(ItemOutbox{});
         return {};
     });
     if (Networked(setup)) {

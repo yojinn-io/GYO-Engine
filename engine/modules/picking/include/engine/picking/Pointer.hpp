@@ -23,6 +23,9 @@ struct PointerId final {
     friend auto operator<=>(const PointerId&, const PointerId&) = default;
 };
 
+// The mouse (Bevy's PointerId::Mouse): the pointer world_picking maps input's mouse Messages to.
+inline constexpr PointerId kMousePointer{PointerId::Kind::Mouse, 0};
+
 // Bevy's PointerButton (pointer.rs:165).
 enum class PointerButton : std::uint8_t { Primary, Secondary, Middle };
 inline constexpr std::size_t kPointerButtonCount = 3;

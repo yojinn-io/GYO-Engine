@@ -137,21 +137,27 @@ void RenderImages::EndFrame(RenderTextures& textures) {
     }
 }
 
+Math::Rect SpriteBounds(const Sprite& sprite, const Math::Vec2 pictureSize) noexcept {
+    const Math::Vec2 regionSize = sprite.rect ? Math::Vec2{sprite.rect->width, sprite.rect->height} : pictureSize;
+    const Math::Vec2 size = sprite.customSize.value_or(regionSize);
+    return Math::Rect{(-0.5F - sprite.anchor.x) * size.x, (-0.5F - sprite.anchor.y) * size.y, size.x, size.y};
+}
+
 void SpriteGeometry(const Sprite& sprite, const Math::Vec2 pictureSize, std::vector<Vertex2D>& vertices,
                     std::vector<std::uint32_t>& indices) {
     Math::Rect region{0.0F, 0.0F, pictureSize.x, pictureSize.y};
     if (sprite.rect) region = *sprite.rect;
-    const Math::Vec2 size = sprite.customSize.value_or(Math::Vec2{region.width, region.height});
     float u0 = region.x / pictureSize.x;
     float u1 = (region.x + region.width) / pictureSize.x;
     float v0 = region.y / pictureSize.y;
     float v1 = (region.y + region.height) / pictureSize.y;
     if (sprite.flipX) std::swap(u0, u1);
     if (sprite.flipY) std::swap(v0, v1);
-    const float left = (-0.5F - sprite.anchor.x) * size.x;
-    const float bottom = (-0.5F - sprite.anchor.y) * size.y;
-    const float right = left + size.x;
-    const float top = bottom + size.y;
+    const Math::Rect bounds = SpriteBounds(sprite, pictureSize);
+    const float left = bounds.x;
+    const float bottom = bounds.y;
+    const float right = left + bounds.width;
+    const float top = bottom + bounds.height;
     const auto base = static_cast<std::uint32_t>(vertices.size());
     // y up: the picture's top row (v0) at the top edge.
     vertices.push_back(Vertex2D{{left, top}, {u0, v0}, sprite.color});

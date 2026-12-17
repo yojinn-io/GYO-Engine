@@ -38,7 +38,8 @@ TEST_CASE("sdl_gpu fence reuse: a frame let go when its fence reads done gives i
     // As GPUDevice::Create: the video subsystem first (SDL_GPU's backends are picked with it).
     d.video = SDL_InitSubSystem(SDL_INIT_VIDEO);
     REQUIRE_MESSAGE(d.video, SDL_GetError());
-    d.device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, false, nullptr);
+    // With SDL's validation, as every other sdl_gpu test's device (gpu-validation declaration, section 2.6).
+    d.device = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, true, nullptr);
     REQUIRE_MESSAGE(d.device != nullptr, SDL_GetError());
     MESSAGE("driver: " << std::string(SDL_GetGPUDeviceDriver(d.device)));
 

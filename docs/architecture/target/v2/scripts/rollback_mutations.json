@@ -998,14 +998,14 @@
   },
   {
    "id": "rb-restore-derives-initial-values",
-   "what": "the kernel's Restore derives InitialValue targets: R-2 breaks when a request comes back without its target (review of step 8, A3), and a revived entity gets a target it never had. The rollback's view of ks-restore-derives-initial-values (find/replace rewritten for the relationship batch, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: RestoreFrom passes a Relationships value with the given targets)",
+   "what": "the kernel's Restore derives InitialValue targets: R-2 breaks when a request comes back without its target (review of step 8, A3), and a revived entity gets a target it never had. The rollback's view of ks-restore-derives-initial-values (find/replace rewritten for the relationship batch, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: RestoreFrom passes a Relationships value with the given targets) (moved to the use by v8-arch-gyo2-kernel-follow-target S0, as ks-restore-derives-initial-values: Derive and Relationships are one Detail::Application, so flipping the value at RestoreFrom would also turn the expansion on)",
    "guards": [
     "rollback R-2",
     "kernel DI-KS 12"
    ],
-   "file": "engine/ecs/kernel/src/Executor.cpp",
-   "find": "    return ApplyImmediateRecords(Detail::Derive::Nothing, std::move(relationships), call,\n                                 std::move(records), stamp, who, where);",
-   "replace": "    return ApplyImmediateRecords(Detail::Derive::InitialValues, std::move(relationships), call,\n                                 std::move(records), stamp, who, where);",
+   "file": "engine/ecs/kernel/src/World.cpp",
+   "find": "        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {",
+   "replace": "        if (!data_->initialValues.empty()) {",
    "target": "gyo_rollback_tests",
    "cases": "rollback strategy: R-2: a*InitialValue*",
    "expect": "\\[rb\\-restore\\-no\\-initial\\-value\\]"

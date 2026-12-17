@@ -1,5 +1,7 @@
 #include "object_fps_pvp/world/ItemPlans.hpp"
 
+#include "object_fps_pvp/world/Search.hpp"
+
 #include "engine/base/Assert.hpp"
 
 #include <algorithm>
@@ -9,11 +11,11 @@
 
 namespace object_fps_pvp::world {
 
-std::optional<PlaceProblem> CheckPlace(const GameRules& rules, const ItemTree& into, const Placing& what, const K::EntityId holder,
-                                       const std::uint32_t slot) {
+std::optional<PlaceProblem> CheckPlace(const ItemTree& into, const Placing& what, const K::EntityId holder, const std::uint32_t slot) {
     const std::span<const sim::EquipmentSlot> slots = into.SlotsOf(holder);
     if (slot == 0 || slot > slots.size()) return PlaceProblem::NoSuchSlot;
-    const std::vector<std::string>& kinds = rules.items[what.item.definition].slots;
+    // What goes into a place is an item the rules know (on the ground, or in the authority's trees).
+    const std::vector<std::string>& kinds = into.DefinitionOf(what.item)->slots;
     if (std::find(kinds.begin(), kinds.end(), slots[slot - 1].kind) == kinds.end()) return PlaceProblem::WrongKind;
     if (what.id && (holder == *what.id || into.Within(holder, *what.id))) return PlaceProblem::Cycle;
     if (into.DepthOf(holder) + what.height > kMaxCarriedDepth) return PlaceProblem::TooDeep;
@@ -22,17 +24,15 @@ std::optional<PlaceProblem> CheckPlace(const GameRules& rules, const ItemTree& i
     return std::nullopt;
 }
 
-PickupPlan PlanPickup(const GameRules& rules, const ItemTree& tree, const Item& item, const std::optional<std::uint32_t> count,
+PickupPlan PlanPickup(const ItemTree& tree, const K::EntityId id, const Item& item, const std::optional<std::uint32_t> count,
                       const std::uint32_t height) {
     PickupPlan plan;
-    const sim::ItemDefinition& definition = rules.items[item.definition];
+    // An item picked up is one the rules know (it lies on the ground, or a merchant or the stash found it by its id).
+    const sim::ItemDefinition& definition = *tree.DefinitionOf(item);
     const std::vector<HeldPlace> places = tree.Places();
     const Placing what{item, std::nullopt, height};
-    const auto free = [&](const HeldPlace& place) { return !CheckPlace(rules, tree, what, place.holder, place.slot); };
-    const auto putInto = [&](const HeldPlace& place) {
-        plan.into = place.holder;
-        plan.slot = place.slot;
-    };
+    const auto free = [&](const HeldPlace& place) { return !CheckPlace(tree, what, place.holder, place.slot); };
+    const auto putInto = [&](const HeldPlace& place) { plan.effects.emplace_back(PlaceItem{id, place.holder, place.slot}); };
     // An item that stacks has its count (every stackable item is made with a Stack): a caller without one is wrong.
     GYO_ASSERT(!definition.stack || count.has_value());
     if (!definition.stack) {
@@ -55,7 +55,7 @@ PickupPlan PlanPickup(const GameRules& rules, const ItemTree& tree, const Item& 
             const HeldEntry* entry = tree.In(holder, place->slot);
             if (entry == nullptr || entry->item.definition != item.definition || !entry->count || *entry->count >= *definition.stack) continue;
             const std::uint32_t added = std::min(rest, *definition.stack - *entry->count);
-            plan.merges.emplace_back(entry->id, added);
+            plan.effects.emplace_back(MoveCount{id, entry->id, added});
             rest -= added;
         }
         if (rest != 0) {
@@ -67,7 +67,7 @@ PickupPlan PlanPickup(const GameRules& rules, const ItemTree& tree, const Item& 
         group = end;
     }
     if (rest == 0) return plan;
-    if (plan.merges.empty()) {
+    if (plan.effects.empty()) {
         plan.refused = PickupRefusal::NoRoom;
         return plan;
     }
@@ -91,7 +91,7 @@ ItemRefusal RefusalOf(const PlaceProblem problem) {
 
 } // namespace
 
-MoveDecision PlanMove(const GameRules& rules, const MoveReach& reach, const ItemOp& op) {
+MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
     MovePlan plan;
     const auto refuse = [](const ItemRefusal refusal) { return MoveDecision{refusal}; };
     const ItemTree* searched = reach.searched ? &reach.searched->tree : nullptr;
@@ -123,7 +123,7 @@ MoveDecision PlanMove(const GameRules& rules, const MoveReach& reach, const Item
     if (item == Access::Unrevealed || to == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);
     plan.into = to == Access::Own ? Reached::Own : Reached::Searched;
     const ItemTree& into = to == Access::Own ? reach.own : *searched;
-    const std::optional<PlaceProblem> problem = CheckPlace(rules, into, Placing{from.item, op.item, source.HeightOf(op.item)}, op.holder, op.slot);
+    const std::optional<PlaceProblem> problem = CheckPlace(into, Placing{from.item, op.item, source.HeightOf(op.item)}, op.holder, op.slot);
     // A taken slot may still take a merge (below); any other problem is refused at once.
     if (problem && *problem != PlaceProblem::Taken) return refuse(RefusalOf(*problem));
     if (op.kind == ItemOpKind::Split && (!from.count || op.count == 0 || op.count >= *from.count)) return refuse(ItemRefusal::BadCount);
@@ -143,42 +143,13 @@ MoveDecision PlanMove(const GameRules& rules, const MoveReach& reach, const Item
     const bool merges = there->id != op.item && there->item.definition == from.item.definition && there->count && from.count;
     if (!merges) return refuse(ItemRefusal::SlotTaken);
     const std::uint32_t count = op.kind == ItemOpKind::Move ? *from.count : op.count;
-    const std::uint32_t most = *rules.items[there->item.definition].stack;
+    // Both stacks are of one item the rules know: it stacks (merges said so).
+    const std::uint32_t most = *into.DefinitionOf(there->item)->stack;
     const std::uint32_t added = std::min(count, most - std::min(most, *there->count));
     if (added == 0) return refuse(ItemRefusal::SlotTaken);
     plan.effect = MoveCount{op.item, there->id, added};
     plan.left = count - added;
     return plan;
-}
-
-std::vector<K::EntityId> ApplyToTree(const MovePlan& plan, ItemTree& from, ItemTree& into, const K::EntityId made) {
-    std::vector<K::EntityId> joined;
-    std::visit(EachEffect{[](const std::monostate&) {},
-                          [&](const PlaceItem& place) {
-                              if (&from == &into) {
-                                  HeldEntry* moved = into.Find(place.item);
-                                  moved->in = place.holder;
-                                  moved->slot = place.slot;
-                                  return;
-                              }
-                              std::vector<HeldEntry> moved = from.Take(place.item);
-                              for (const HeldEntry& entry : moved) joined.push_back(entry.id);
-                              into.Graft(std::move(moved), place.holder, place.slot);
-                          },
-                          [&](const MoveCount& count) {
-                              *into.Find(count.onto)->count += count.count;
-                              HeldEntry& left = *from.Find(count.from);
-                              *left.count -= count.count;
-                              if (*left.count == 0) from.Take(count.from);
-                          },
-                          [&](const SplitNew& split) {
-                              *from.Find(split.from)->count -= split.count;
-                              into.Add(HeldEntry{made, split.slot, split.item, split.count, split.holder});
-                              joined.push_back(made);
-                          },
-                          [&](const DetachItem& detach) { from.Take(detach.item); }},
-               plan.effect);
-    return joined;
 }
 
 } // namespace object_fps_pvp::world

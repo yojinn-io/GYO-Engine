@@ -2,6 +2,7 @@
 
 #include "client/ClientExchange.hpp"
 #include "client/DepartureView.hpp"
+#include "client/CorpseView.hpp"
 #include "client/FixtureView.hpp"
 #include "client/FrameEntities.hpp"
 #include "client/GroundView.hpp"
@@ -3017,7 +3018,10 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
         }
     } else if (sim->ended) {
         notes->endReason = sim->endReason;
-        reason = sim->endReason;
+        // A Match that never answered, reached through a room: the player chose no address (EndText's words are
+        // --connect's).
+        reason = from.room != 0 && sim->endCause == N::DisconnectReason::HandshakeTimeout ? std::string("対戦サーバーから応答がありません")
+                                                                                         : sim->endReason;
         if (attempt && sim->endCause) {
             if (JudgeAttemptEnd(*sim->endCause, sim->endDetail) == ResumeVerdict::Ended) {
                 EndAttempt(from, *entry, *deaths, handIn.Get(), request.Get(), std::move(reason));
@@ -3163,10 +3167,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     snapshot.targets = TargetsOf(world);
     snapshot.ground = GroundItemsOf(world);
     snapshot.fixtures = FixturesOf(world);
-    if (world.Types().ComponentIdOf<PW::Corpse>()) {
-        for (const K::EntityId id : world.Keys<PW::Corpse>()) snapshot.corpses.push_back(CorpseSnapshot{id, *world.Get<PW::Corpse>(id)});
-        std::sort(snapshot.corpses.begin(), snapshot.corpses.end(), [](const CorpseSnapshot& a, const CorpseSnapshot& b) { return a.id < b.id; });
-    }
+    snapshot.corpses = CorpsesOf(world);
     snapshot.focus = FocusOf(world);
     if (const auto* rules = world.Resource<PW::GameRules>()) {
         snapshot.arenaId = rules->arena.id;
@@ -3297,13 +3298,7 @@ void ApplySnapshot(ClientExchange& exchange, K::World& world) {
     ApplyTargets(world, *snapshot);
     ApplyGroundItems(world, *snapshot, world.Resource<ClientScreen>()->presentation->itemLooks);
     ApplyFixtures(world, *snapshot);
-    // The corpses, each on the entity of its id (one gone from the picture goes).
-    std::set<K::EntityId> corpses;
-    for (const CorpseSnapshot& corpse : snapshot->corpses) corpses.insert(corpse.id);
-    for (const K::EntityId shown : world.Keys<PW::Corpse>()) {
-        if (!corpses.contains(shown)) world.Despawn(shown);
-    }
-    for (const CorpseSnapshot& corpse : snapshot->corpses) put(corpse.id, corpse.corpse);
+    ApplyCorpses(world, *snapshot);
     // The walls the Sim World built for the arena both Worlds play.
     if (const PW::GameRules* rules = world.Resource<PW::GameRules>();
         snapshot->arenaId == rules->arena.id && rules->wallsDigest != snapshot->wallsDigest) {
@@ -3420,7 +3415,8 @@ void BuildSim(O::WorldSetup& setup) {
     BuildInteractionFocus(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
-    BuildItemRequests(setup, exchange);
+    BuildItemRequests(setup);
+    HandOverItemRequests(setup, *exchange);
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(SimControls{});
         world.SetResource(ClientSessionEnd{});
@@ -3461,7 +3457,7 @@ void BuildSolo(O::WorldSetup& setup) {
     Mount(write, O::DefaultSchedules::fixed, O::DefaultSchedules::first);
     r.AddSystem<&WriteLocalInput>(std::move(write));
     BuildInteractionFocus(setup);
-    BuildItemRequests(setup, nullptr);
+    BuildItemRequests(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
     setup.Prepare([](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -3513,6 +3509,7 @@ void RegisterFrameTypes(O::WorldSetup& setup) {
     RegisterDepartureViewTypes(setup);
     RegisterDoorViewTypes(setup);
     RegisterGroundViewTypes(setup);
+    RegisterCorpseViewTypes(setup);
     RegisterFixtureViewTypes(setup);
     r.Resource<ClientSound>({.name = "object_fps_pvp.ClientSound"});
     r.Resource<ClientOccluders>({.name = "object_fps_pvp.ClientOccluders"});
@@ -3583,12 +3580,13 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&AddViewmodel>(InUpdate("object_fps_pvp.AddViewmodel", {PoseViewmodelSystem{}, RequestAssetsSystem{}}));
     BuildDoorView(setup);
     BuildGroundView(setup);
+    BuildCorpseView(setup);
     BuildFixtureView(setup);
     BuildDepartureView(setup, K::Condition<&GameShowsNow>("object_fps_pvp.GameShows"));
     r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {RunCutsceneSystem{}}));
     // After the focus's kinds wrote the card and ShowHud said whether it may show.
     r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowHudSystem{}, PromptDoorsSystem{}, PromptPickupsSystem{},
-                                                                          PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{}}));
+                                                                          PromptCorpsesSystem{}, PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));

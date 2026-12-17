@@ -11,7 +11,10 @@ Fails (exit 1) when any of these holds:
   2. no forwarded warning #821 in any output: #821 (a depth clear value unlike the texture's optimized one, which SDL
      makes) is the control that the layer and SDL's forwarding are on; without it, 0 errors proves nothing;
   3. no "D3D12 Adapter:" line, or one that names another adapter than --adapter;
-  4. CTest cut a test's output short, so the messages after the cut were not read.
+  4. CTest cut a test's output short, so the messages after the cut were not read;
+  5. a device made without the layer: a test with more "D3D12 Adapter:" lines than "Validation layers enabled" ones.
+     Its errors are not forwarded, so its ERROR 0 proves nothing (a product turns the layer on with
+     GYO_GPU_VALIDATION, which the step sets).
 Whether each test passed is CTest's own result and is not judged here. Exit 2: no readable JUnit file.
 """
 import argparse
@@ -73,7 +76,15 @@ def failures(all_found, adapter):
     cut = [found.test for found in all_found if found.truncated]
     if cut:
         reasons.append(f"CTest cut the output of {', '.join(cut)}: messages after the cut were not read")
+    without = without_layer(all_found)
+    if without:
+        reasons.append(f"devices made without the debug layer: {listed(without)}")
     return reasons
+
+
+def without_layer(all_found):
+    return [f"{found.test} ({len(found.adapters) - found.layer_on} of {len(found.adapters)})"
+            for found in all_found if found.layer_on < len(found.adapters)]
 
 
 def listed(names):
@@ -93,9 +104,7 @@ def render(all_found, reasons):
         f"D3D12 WARNING by id: {by_id(warnings)}",
         f"device creations {len(adapters)} on {listed(sorted(set(adapters)))}, with the debug layer on {layer_on}",
         "verdict: " + ("PASS" if not reasons else "FAIL: " + "; ".join(reasons)),
-        "tests making a device without the debug layer (their errors are not forwarded): "
-        + listed(f"{found.test} ({len(found.adapters) - found.layer_on} of {len(found.adapters)})"
-                 for found in all_found if found.layer_on < len(found.adapters)),
+        "tests making a device without the debug layer (their errors are not forwarded): " + listed(without_layer(all_found)),
         f"tests with no #{CONTROL_ID} in their own output (their ERROR 0 rests on the other tests' control): "
         + listed(found.test for found in all_found if not found.warnings[CONTROL_ID]),
         "",
