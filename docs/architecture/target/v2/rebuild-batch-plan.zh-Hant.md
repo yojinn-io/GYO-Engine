@@ -453,6 +453,8 @@ Engine 機制
 | **AssetBuilder 的轉換器表改由組裝端注入**：現在內建 `model_events`、`item_db`（AB-core 定的做法） | 同上 dev_log〈兩份審查的處理〉P-nit；#522 收尾轉交 | 加第三個轉換器時（例：T4 合併後的 `gyo.ui_source`） |
 | **T2 屍體焦點卡的資訊行**：屍體焦點卡顯示一行資訊；開卡時先問使用者寫死者的名字還是固定字「死体」（和 #474 核准頁偏離第 13 條「屍體欄的欄頭」是同一個選擇） | #504 翻找認屍體最後回報（2026-12-17 封存前補登記） | #504（已合併）與 #474 都合併後開卡 |
 | **T3 焦點提示的 System 改用 SystemSet 排順序** | #504 翻找認屍體最後回報（2026-12-17 封存前補登記） | 下一次加新的焦點種類時 |
+| **遊戲改用 Engine 預設字型**：`object_fps_pvp`、`object_connect` 改用 `default_fonts` 的 BIZ UDPGothic 當主字型，刪掉 `assets/object_*/fonts/` 與 `LICENSES/` 的兩份 BIZ（共約 9 MB）；gyo.ui 文件要能指到 Engine 的字型，但依賴邊指到放入值時 12-17 定案 A 會回 `ReferenceToAddedValue`，要改 ui loader 的引用規則（上段，gyo.ui 契約）；兩個遊戲的 HUD 直接開 `TextContext`（`ClientWorld.cpp:1295-1300`、`RuntimeWorld.cpp:157`），也要接 `Fonts()` 的 fallback，玩家名稱才不缺字；估 4～6 h | `tools-port-declaration.zh-Hant.md` 第 7.8.12 節 Q-F2；`-1217-526-font-as-recommended` | #526 合併，且 #474、#499、#510、#523 都已合併（它們改 `asset_catalog.json`、`pvp_game.json`、`ClientWorld.cpp`） |
+| **performance_overlay「沒給字型＝啟動錯誤」**：`PerformanceOverlayOptions::font` 沒給時改用 `default_fonts` 的字型（AGENTS §1.10 預設方便）；改 overlay 的公開選項與宣告 | `performance-overlay-declaration.zh-Hant.md` 第 139 行（「Engine 不帶字型」，已由 `-1217-526-font-as-recommended` 推翻）；`tools-port-declaration.zh-Hant.md` 第 7.8.12 節第 7 點 | #526 合併後，下一次動 `engine/modules/world_performance_overlay` 的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 
