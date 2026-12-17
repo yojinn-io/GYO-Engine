@@ -85,10 +85,10 @@ CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。�
    - (a) 開著的 PR 已合併，或經使用者決定延到搬遷後（#518、#429 已定；harness 卡 #528 的實作批在搬遷前還是搬遷後落地，照 `-1217-master-harness-cards`「落地時間和主會話約」，延後的就算這一類）；
    - (b) 計畫內已定的卡做完：第 1 波（loader 宣告引用、渲染 G、picking P5／P6、World 世代閘門＋換掉 `legsPlayed`、T4）、net 通道卡（等 #499、#510），第 2 波（T5、#462 後續可做的部分）——名單以閘門判定那天的 HANDOFF 為準；
    - (c) 範圍 A 的後續（這批卡自己留下的〈後續小事〉與各卡回報的「這條線還剩…」，例如 #474 回報的待開卡）已收，或已登記延到搬遷後。
-2. **健檢 H 跑完**（第 4.1～4.3 節）：以第 1 條成立時的 gyo2 tip 為 head，跑改動檔案聯集上的全部突變。Linux 的部分交突變佇列卡排；`darwin` 36 條在本 Mac、authority_scan 18 條用它自己的 runner。`win32` 65 條**不在閘門裡**（第 7.1 節第 5 項）。
+2. **健檢 H 跑完**（第 4.1～4.3 節）：以第 1 條成立時的 gyo2 tip 為 head，跑改動檔案聯集上的全部突變。全部由突變佇列卡負責：Linux 的部分照 6 段（每段 2 CPU／4 GiB）排；本機的 54 條也由它跑、和 H 同一個 head——`darwin` 36 條在 Mac 本機，authority_scan 18 條用它自己的 runner（`tests/common/authority_scan/run_mutations.py`）。`win32` 65 條**不在閘門裡**（第 7.1 節第 5 項）。
 3. **突變佇列清空**：H 的 head 之後到搬遷之間合併的程式改動，照新原則（改動行上的、新加或改過的、殺它的測試被改過的）各自交佇列；佇列裡沒有待跑或跑到一半的項目。這一條把 H 的 head 到搬遷 tip 之間補上。
 4. **存活都已分類**：H 與佇列跑出的每條存活都分成三類——契約要補、誤用不補、逐欄細項不補。「契約要補」記進〈後續小事〉或開修正卡（第 6.1 節 F0），**不必在搬遷前修完**；分類本身要完成。
-5. **沒有 stale**：H 之前修好 `find` 或寫明理由刪掉——render 的 4 條（〈後續小事〉已列），以及 `acae64c75` 新出現的 `tests/common/asset/mutations.json` 的 `as-store-untyped-unknown-skipped`（`find` 在 `AssetStore.cpp` 0 次）；H 報出新的 stale 也一樣處理。負責：突變佇列卡（Opus／medium，逐條改 `find` 是定型作業；改不了的交該清單所屬的線）。stale 是 Linux 上就修得好的清單維護問題，修了就能跑，所以擋；`win32` 要另一台機器，所以不擋（第 7.1 節第 5 項）。
+5. **沒有 stale**：H 之前修好 `find` 或寫明理由刪掉——render 的 4 條（〈後續小事〉已列），以及 `acae64c75` 新出現的 `tests/common/asset/mutations.json` 的 `as-store-untyped-unknown-skipped`（`find` 在 `AssetStore.cpp` 0 次）；H 報出新的 stale 也一樣處理。負責：**#529 卡（本卡）**；修好後本機逐條跑、確認都是 killed（2026-12-17 已做，見第 9 節）。H 報出新的 stale 交突變佇列卡轉該清單所屬的線。stale 是 Linux 上就修得好的清單維護問題，修了就能跑，所以擋；`win32` 要另一台機器，所以不擋（第 7.1 節第 5 項）。
 
 **記成缺口、不擋搬遷的**：`win32` 65 條（Linux 跑不了；有 Windows 機器的空檔時可以另跑，不排進閘門）；`od-win-connreset-on` 的平台寫成 `"windows"`、在任何平台都不會跑（第 4.1 節；harness 卡 #528 已打算改成 `win32`，改好後歸入前一類）。兩者寫進搬遷 PR 的說明。
 
@@ -122,11 +122,11 @@ CI workflow 檔由本卡持有；harness 卡要改 CI 時經主會話協調。�
 主機 16 CPU、約 30.6 GiB，每段 2 CPU／4 GiB：CPU 容 7 段、記憶體容 6 段，取 **6 段**（`linux-mutation-declaration` 2.4 的算法；主會話的上限 CPU 合計 ≤16）。
 
 - **牆鐘：約 11～14 h**（66.6～83.2 ÷ 6），加種子建置約 1 h、`classify` 重跑存活的時間。
-- 本機另跑：`darwin` 36 條（本 Mac，約 0.5 h＋建置）、authority_scan 18 條（自測，幾分鐘）。`win32` 65 條要 Windows 機器——第 7.1 節第 5 項（判定：記成缺口、不擋搬遷）。
+- 本機另跑（突變佇列卡，和 H 同一個 head）：`darwin` 36 條（Mac 本機，約 0.5 h＋建置）、authority_scan 18 條（它自己的 runner，幾分鐘）。`win32` 65 條要 Windows 機器——第 7.1 節第 5 項（判定：記成缺口、不擋搬遷）。
 
 ### 4.3 排程建議（交突變佇列卡）
 
-一次跑完要佔主機 12～15 h。建議拆三個名稱、各自一個 seed，交突變佇列卡插在其他卡的項目之間（Linux 主機的限制照舊：一次一個 seed、`gyo-` CPU 合計 ≤16，只經 `docker --context gyo-linux`）：
+一次跑完要佔主機 12～15 h。建議拆三個名稱、各自一個 seed，每個照 6 段（每段 2 CPU／4 GiB）跑，交突變佇列卡插在其他卡的項目之間（Linux 主機的限制照舊：一次一個 seed、`gyo-` CPU 合計 ≤16，只經 `docker --context gyo-linux`）：
 
 | 名稱 | 內容 | 牆鐘（6 段） |
 |---|---|---|
@@ -289,7 +289,7 @@ gyo2 → master
 
 | 批 | 內容 | 段 | 實作者 | 純程式碼審查 | 檢證者 | 估時 | 先後的理由 |
 |---|---|---|---|---|---|---|---|
-| H | 健檢（第 4 節）＋閘門（第 4.0 節） | **上段**（結果決定搬遷的閘門） | 跑：突變佇列卡（Linux）、本機（`darwin`、authority_scan）；stale 修正：佇列卡 Opus／medium；**存活的三類分類：佇列卡 Opus／high**（分類直接決定閘門第 4 條） | — | 分類由主會話抽查 | 牆鐘 11～15 h（3 個名稱，下限）＋本機約 1 h（未量） | 搬遷前把「改動檔案的完整重跑」做完（`-1217-mutation-principle`），佇列清空、存活分類（`-1217-mutation-decoupled`） |
+| H | 健檢（第 4 節）＋閘門（第 4.0 節） | **上段**（結果決定搬遷的閘門） | 跑：突變佇列卡（Linux 6 段；本機的 `darwin`、authority_scan 也由它跑）；stale 修正：#529 卡（本卡，搬遷前已修）；**存活的三類分類：佇列卡 Opus／high**（分類直接決定閘門第 4 條） | — | 分類由主會話抽查 | 牆鐘 11～15 h（3 個名稱，下限）＋本機約 1 h（未量） | 搬遷前把「改動檔案的完整重跑」做完（`-1217-mutation-principle`），佇列清空、存活分類（`-1217-mutation-decoupled`） |
 | M | 搬遷：開分支、`merge -s ours`、驗 tree、PR、L1、等「合併」、retarget 開著的 PR、tag／lock gyo2、HANDOFF、通知各卡 | 上段（主線與整合對象；判斷不了歸上段）；操作本身是 low 的定型作業 | Opus／medium（計畫寫明；定型作業但在上段，不用小模型） | 不需要（tree 和 gyo2 逐位元相同，用 `git diff` 驗） | — | 操作約 1.5 h＋L1 等待 | 閘門第 4.0 節五條都成立之後 |
 | F5 | A23、A24、A25 | **上段**（A23 改產物位置，連帶打包、CI artifact 與突變清單的路徑） | Opus／high | Opus／high（建置，不是機制） | Opus／high（改到突變清單的 `command` 路徑時） | 約 8 h | 輸出目錄共用會讓本機交替建置時測到別棵樹的 binary，之後每一批的本機驗證都受影響，所以第一個做 |
 | F1 | A7、A8、A9、A10、A11、A13 | **上段**（協議、wire 格式） | Opus／high | **Fable／high**（機制級別，`pure-review-fable-only-for-mechanism`） | Opus／high | 約 16 h | 審查認為「失敗路徑」是最該先修的一類；網路是 PvP 的主戰場（Windows Client＋Linux Match） |
@@ -351,7 +351,7 @@ gyo2 → master
 ## 8. 交給別的卡的事（經主會話）
 
 - **harness 卡**：`container_run.py plan` 遇到 authority_scan 清單會 `KeyError: 'target'`（第 4.1 節；健檢用 `--only-file` 繞過、不改工具）；`od-win-connreset-on` 的平台寫成 `"windows"`，永遠不會跑；C4 若採建議，「註解先寫為什麼」的規則屬 AGENTS；`container_run.py:53` 的 `BASE_REF = "origin/gyo2"` 搬遷後改成 `origin/master`（第 6.2 節 7a，搬遷後第一張指向 master 的小 PR）；審查第 7 節「突變沒有在 CI 跑」屬 harness 審核的範圍。
-- **突變佇列卡**：健檢 H 的三個名稱（第 4.3 節）排進佇列；H 之前修 stale（閘門第 5 條，5 條）；存活的三類分類（Opus／high）；閘門第 3、4 條的狀態由它回報。H 的 head 等閘門第 1 條成立後由主會話告知。搬遷後、`BASE_REF` 改好之前，明給 `--base-ref origin/master`（第 6.2 節 7a）。
+- **突變佇列卡**：健檢 H 的三個名稱（第 4.3 節，每個 6 段）排進佇列；本機的 54 條（`darwin` 36、authority_scan 18）和 H 同一個 head 跑；存活的三類分類（Opus／high）；閘門第 3、4 條的狀態由它回報。H 的 head 等閘門第 1 條成立後由主會話告知。搬遷後、`BASE_REF` 改好之前，明給 `--base-ref origin/master`（第 6.2 節 7a）。
 - **#510 那張卡**：A6 和 #510 的互動（第 5.1 節開頭）：#510 之後，純讀 `m->x` 也會取寫入連番，直接寫入偵測可能看到假的寫入。修法在 F3，這裡只是讓它知道。
 - **#517、#527 的卡**：它們改到 A7～A13、A1 的檔（第 5.1 節開頭），合併後 A 表的位置以修正卡動工前的重查為準；不要求它們順手修。
 - **主會話**：搬遷後 HANDOFF、記憶 `keep-own-worktree-current`、各卡 brief 的「跟上 gyo2」改成 master；閘門第 1 條（開工條件）由主會話判。
@@ -370,4 +370,11 @@ gyo2 → master
   - S6 `win32` 放進閘門是本卡自加 → 第 7.1 節第 5 項改成缺口。
   - S7 H 沒有段別與分類者、stale 沒負責人 → 第 6.1 節 H 列、第 4.0 節第 5 條。
   - nit：過時的 13 張、192 個 commit、條數是下限、存活處理兩處不一致、突變原則只列一條、retarget 不重跑 CI、#528 的落地時間、51 次的口徑。
+- **5 條 stale 的修正**（2026-12-17，主會話改派本卡）：只改突變清單的 `find`（`replace` 跟著 `find` 對齊），不改程式與測試。
+  - `gp-world-no-forget`：`find` 換成 `ForgetTextures();` 接 `ForgetShaders();`（中間多了 `ForgetShaders`）。
+  - `p2-filter-ignored`：建 texture 的地方改成先組 `desc` 再 `Create`，`find` 跟著換到 `desc = TextureDesc{…key.filter…}`。
+  - `p2-new-life-kept`、`p3-mesh-old-life-kept`：條件多了 `revision`，突變改成只拿掉 `life` 的比較、保留 `revision`，所以只打壞「新的 life」這一件。
+  - `as-store-untyped-unknown-skipped`：`found` 改成 `std::optional`，`found == byId_.end()` 換成 `!found`。
+  
+  本機（macOS arm64，`test` preset）用 `run_mutations.py --only` 逐條跑：**5／5 killed**，`expect` 沒改、原始碼跑完已還原。修完後 `render_mutations.json`、`tests/common/asset/mutations.json` 每條的 `find` 都恰好一次。
   同重量的檢查者可能和本卡有共同盲點；計畫沒有別的重量的檢查（navigator 第〈ultracode 的 workflow 的模型〉節承認這一點）。

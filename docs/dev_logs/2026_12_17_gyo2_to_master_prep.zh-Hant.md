@@ -27,3 +27,7 @@ Owner：架構（GYO2 主會話開的「任務卡」gyo2 搬 master 準備）。
 使用者「#529 選A」（HANDOFF `-1217-529-self-judge`）：第 7 節 13 項由本卡自判，交敵對檢查，整份交使用者；公開 snapshot 仍由使用者定（7.2）。同日 `-1217-mutation-decoupled` 加搬遷前的閘門（第 4.0 節）：開工條件、H 跑完、佇列清空、存活三類分好、沒有 stale。
 
 敵對檢查：Opus／high 子 agent（general-purpose、只讀），只給宣告與使用者原話。blocker 1、should 7、nit 9；本卡抽查事實都成立，全部照改。主要的改動：閘門第 1 條改成使用者的開工條件三項（原本只看開著的 PR）；A18 已由 #526 處理；A 表分三層（確定／動到既有規格／候選），A6 動到使用者 11-23 核准的 DI-KS 28，加進動工前交使用者定；突變工具 `container_run.py:53` 寫死 `origin/gyo2`，搬遷後第一張小 PR 改（harness 卡）；snapshot 選項 A 會照保留數刪 2 個舊 prerelease；`win32` 65 條改成缺口、不擋；C4 錯誤碼改名交 R2。
+
+## 5 條 stale 的修正與分工對齊（同日）
+
+主會話把閘門第 5 條的 5 條 stale 改派本卡：render 4 條（`gp-world-no-forget`、`p2-filter-ignored`、`p2-new-life-kept`、`p3-mesh-old-life-kept`）、`as-store-untyped-unknown-skipped`。只改清單的 `find`（`replace` 跟著對齊），本機 macOS arm64 `test` preset 用 `run_mutations.py --only` 逐條跑，5／5 killed。宣告同時照主會話對齊分工：本機 54 條（`darwin` 36、authority_scan 18）由突變佇列卡和 H 同一個 head 跑；H 照 6 段（每段 2 CPU／4 GiB）排。
