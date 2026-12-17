@@ -40,7 +40,7 @@ Owner：任務卡「差分 DiffReset 修正」（GYO2 主會話開）。分支 `
 - **C8 依賴 seed**（純淨 1、2，設計 S1）：舊 C8 換 40 個 seed 實測（`c8-seed-sweep-before-fix.txt`、`c8-seed-sweep-after-fix.txt`）：修正後全部收斂，`ClientAsked` 1～4；修正前只有 16 個不收斂。兩點都成立。
   - 改法：`MemoryLink::SetOutgoingImpairment` 逐幀改 Client→伺服器的固定延遲（請求那一幀之前 4 步，之後每幀少一步），請求和它之後的 3 幀確認同一步到。前提用 `[nch-c8-burst]` 判（伺服器讀到請求的那一幀讀了 4 則確認）。`ClientAsked == 1` 改 `>= 1`（確認之前每 tick 送整份是 DI-7 的語意）。
   - 新 C8：修正前失敗（不收斂、`ClientAsked 0`），修正後通過。宣告寫 C8 判定不改，這是偏差 D-1，交使用者定。
-- **DI-7 依賴 Client 的寫入順序**（設計 S2）：Client 同一幀先寫確認、再寫 `DiffReset`（`Replication.cpp` `ReceiveNet` 末段）。反過來時，同一幀晚到的舊整份的確認在請求之後被讀到，建游標、清請求，Client 卻沒有基準。
+- **DI-7 依賴 Client 的寫入順序**（設計 S2）：Client 同一幀先寫確認、再寫 `DiffReset`（`Replication.cpp` `ApplyReplication` 末段）。反過來時，同一幀晚到的舊整份的確認在請求之後被讀到，建游標、清請求，Client 卻沒有基準。
   - 先試「tick 48 整份＋tick 49 被拒的操作同一幀到」：不成立，tick 49 也送整份（整份確認前伺服器不送操作）。改成 tick 48 的整份延 8 步、和 tick 56（有 Set）的操作同一幀到：C8b。
   - 突變 `sd-reset-before-confirm`（把 `DiffReset` 區塊搬到確認之前）：本機實測只有 C8b 殺得掉，C8、T20 都通過。
 - 文件：DI-7 補結束條件、「整份遺失也會再送」、前提；DI-4 末句與 RC-NT19 的「一次來回」改成「沒有遺失時一次來回」；RC-NT27 補整份遺失的觸發條件。
