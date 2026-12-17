@@ -2,7 +2,7 @@
 
 「任務卡」harness 調整，2026-12-17。上層：GYO2 重建主會話（架構師）。
 
-**狀態**：整體方案（修訂 1，已處置敵對式檢查，第 8 節）。D1～D9 由本卡判定（HANDOFF `v8-arch-gyo2-1217-harness-self-judge`：「你先自己判，完了交給一個subagent做對抗，我最後只看整體方案。」）。**實作在 gyo2 搬到 master 之後開動**（`v8-arch-gyo2-1217-harness-after-master`）；在那之前只做不改規則的準備，規則檔與流程文件都不動。仍要使用者定的事在第 6 節。
+**狀態**：整體方案（修訂 2：U1～U5 改由本卡判定，第 6 節；修訂 1 已處置敵對式檢查，第 8 節）。D1～D9 由本卡判定（HANDOFF `v8-arch-gyo2-1217-harness-self-judge`：「你先自己判，完了交給一個subagent做對抗，我最後只看整體方案。」）；U1～U5 也由本卡判定（使用者 12-17：「你先自己訂」）。**實作在 gyo2 搬到 master 之後開動**（`v8-arch-gyo2-1217-harness-after-master`）；在那之前只做不改規則的準備，規則檔與流程文件都不動。第 6 節的判定，使用者看整體方案時可以推翻。
 
 ## 0. 出處與讀法
 
@@ -26,7 +26,7 @@
 | H4 | 驗收不驗品質屬性 | workflows 無 sanitizer、fuzz | **仍成立**；**移交** | 搬 master 卡 |
 | H5 | AGENTS §3「不加 guard」和實務相反 | 11 支 guard 掃的是寫明的邊界契約（Kernel、OS、plugin 邊界、命名等）；§3 寫的是「不加擋**誤用**的守衛」，設計審查第 4 項（批次表 `:21`）也這樣分。K2／K3 把設計決定藏在 guard 裡，是純代碼審查 C 類 | **不成立**；K2／K3 **移交** | §3 不改 |
 | H6 | harness 一半在 repo 外 | AGENTS.md 會被載入（本 session 的 context 有它）——這點**不成立**。在外的：(1) `~/.claude/CLAUDE.md` 的 side chat 規則與架構師／圖書管理員會話的語言規則，是使用者的全域設定，但內容是 GYO 的卡片流程（起因是 GYO 的事件）；(2) 記憶檔裡的 GYO 流程規則；(3) `~/.claude/agents/xhigh-reviewer.md`（`navigator.md:27`）；(4) `~/Code/GitHome` | **部分成立** | (1) 流程文件按名字指過去、不複製（兩處各一份會分歧；全域設定是使用者的）；(2) D7；(3) D6；(4) 是指路，留 AGENTS |
-| H7 | 規格編號進程式，抵消純淨審查 | 非測試原始碼 `X-n` 形式 1,263 處、錯誤碼 319 處；測試 1,980 處 | **仍成立**；**移交** | 純代碼審查 C 類；若使用者採納搬 master 宣告的 C4（編號寫進註解），「註解先寫為什麼」屬 AGENTS，由本方案承接（第 6 節 U5） |
+| H7 | 規格編號進程式，抵消純淨審查 | 非測試原始碼 `X-n` 形式 1,263 處、錯誤碼 319 處；測試 1,980 處 | **仍成立**；**移交** | 純代碼審查 C 類；若使用者採納搬 master 宣告的 C4（編號寫進註解），「註解先寫為什麼」屬 AGENTS，由本方案承接（第 6 節 U5，文字在第 3 節） |
 | M1 | 常駐內容 82% 是模型與檔位 | 常駐 16,862 位元組，和 12-14 相同；AGENTS 沒有指到現況與流程 | **仍成立** | AGENTS 加指路（經固定入口，D9）；navigator／gearbox 合併重複段 |
 | M2 | 冷庫污染 | 23 份舊 HANDOFF 在 22 個目錄（`docs/architecture/plans/` 15、`docs/object_fps_pvp/plans/` 6、`docs/tools/plans/v8/` 2）；dev_log 565 份無索引；v2 資料夾頂層 247 項 | **仍成立**；**不處理** | 見 D8。dev_log 不建索引（檔名與 id 就是查找鍵） |
 | M3 | 沒有程式碼 → 權威文件對照 | `docs/architecture/README.md` 最後更新 11-23 | **仍成立**；**不處理** | 新增要維護的對照檔，照使用者方向不加；`docs/architecture/README.md` 的斷參照在 `dead-refs` 修 |
@@ -49,7 +49,7 @@
 | 第 6 步 對照表、路徑載入、規格編號 lint | 不做／移交 | M3、H7 |
 | 第 7 步 repo 外 harness 進 repo | 部分成立 | H6、D6、D7 |
 | 第 8 步 生命週期關卡 | 不做 | 又一層分類要維護（使用者方向） |
-| 第 9 步 每條規則 A/B 量效果 | 改做觀察版，**已完成** | 規則效果表；A/B 重放不做（成本高）。這換掉 12-14「先跑第 9 步再定等級」的做法，交使用者確認（第 6 節 U3） |
+| 第 9 步 每條規則 A/B 量效果 | 改做觀察版，**已完成** | 規則效果表；A/B 重放不做（成本高）。這換掉 12-14「先跑第 9 步再定等級」的做法（第 6 節 U3） |
 
 ## 2. 批次
 
@@ -105,7 +105,7 @@ harness 調整（gyo2 搬到 master 後開動）
 - 同批修三件清單問題（主會話轉自搬 master 卡，本卡已查證）：
   - (a) `tests/common/authority_scan/mutations.json` 18 條沒有 `target` 也沒有 `command`（它有自己的 runner），`container_run.py:180` 的 `group()` 會丟 `KeyError`：`container_run` 把這種格式的清單排除並在 plan 裡列出「用自己的 runner」。
   - (b) `od-win-connreset-on` 的 `platforms` 寫 `["windows"]`（`docs/architecture/plans/os-subsystem/scripts/mutations.json:2470-2472`），`sys.platform` 是 `win32`，所以哪裡都跳過：改成 `win32`，並掃全部清單的 `platforms` 值一次。
-  - (c) 見第 6 節 U5（條件式）。
+  - (c) 註解規則不屬這批，見第 6 節 U5。
 
 **試算**（只讀 git 的原型，主 checkout `build/evidence/v8-arch-gyo2-harness/`）：
 
@@ -124,11 +124,12 @@ harness 調整（gyo2 搬到 master 後開動）
 
 | 檔案 | 現在 | 改成 | 批 |
 |---|---|---|---|
-| `AGENTS.md` §4 第 1 項 | 変更は PR で出す。ユーザーが「合併」と言ったときだけ合併する。rebase と force push はしない。 | 変更は PR で出す。合併は、ユーザーの許可（その都度の「合併」、またはユーザーが範囲を決めた常設の許可）があるときだけ行う。rebase と force push はしない。 | dead-refs（U1 定了才寫） |
+| `AGENTS.md` §4 第 1 項 | 変更は PR で出す。ユーザーが「合併」と言ったときだけ合併する。rebase と force push はしない。 | 変更は PR で出す。合併は、ユーザーの許可（その都度の「合併」、またはユーザーが範囲を決めた常設の許可）があるときだけ行う。rebase と force push はしない。 | dead-refs（U1） |
+| `AGENTS.md` §2 第 7 項（**條件式**：搬 master 宣告的 C4 被採納才寫，U5） | 文書は、そのファイルの元の言語で書く。commit と PR は日本語、コードのコメントは英語で書く。 | 末尾に一文を足す：コメントは、まず理由を書く。仕様の条番号は、説明の後に索引として付ける。 | resident-trim |
 | `AGENTS.md` §4 新增 | — | 現況と作業の流れ（事前宣言、承認、合併、ミューテーションテスト）は、`docs/architecture/README.md` の固定の節から辿る。 | process-doc |
 | `docs/architecture/README.md` | `:5` 說 AGENTS 經節名指過來（實際沒有）；`:64` 舊 §7；`:75` `plans/kernel` 寫成進行中 | 加一個固定節（名稱由圖書管理員定，例：Current state and process）指到 HANDOFF 的現況與流程文件；`:5` 的節數照改；`:64` 改 AGENTS §1-8；`:75` 改成「參考、已結束」 | process-doc（圖書管理員持有，經主會話協調） |
 | `agents/navigator.md:27` | `~/.claude/agents/xhigh-reviewer.md` のように… | 例を `.claude/agents/pure-code-reviewer.md` に換える（D6） | dead-refs |
-| `agents/navigator.md:53-54` | モデルは Fable、ギアは high。… | モデルは、機構の審査（Engine の機構、またはそれに準じる複雑な Feature）では Fable、それ以外（ゲーム層の UI、Tool、走査など）では Opus とする。ギアは high。どちらにしたかと理由を報告に書く。Fable を用意できないとき、またはそのバッチの実装者が Fable のときは Opus で行う。 | dead-refs（U2 定了才寫） |
+| `agents/navigator.md:53-54` | モデルは Fable、ギアは high。… | モデルは、機構の審査（Engine の機構、またはそれに準じる複雑な Feature）では Fable、それ以外（ゲーム層の UI、Tool、走査など）では Opus とする。ギアは high。どちらにしたかと理由を報告に書く。Fable を用意できないとき、またはそのバッチの実装者が Fable のときは Opus で行う。 | dead-refs（U2） |
 | `agents/navigator.md:73` | …「モデル／ギア」の形で書き、ユーザーの確認を得てから実行する。 | …「モデル／ギア」の形で事前宣言（または計画）に書き、宣言（計画）の承認で確認を得る。 | resident-trim |
 | `agents/effort-gearbox.md:33` | 各バッチに推奨のギアと…を書き、計画がユーザーに確認されてから実行する。 | 同じ意味に揃える：…を書き、計画（事前宣言）の承認を得てから実行する。 | resident-trim |
 | `agents/navigator.md:86-87` | この規則より前に承認された計画は…補い、ユーザーの確認を得る。 | 刪除（11-25 的過渡條款）。實作前先確認沒有仍在用它的卡 | resident-trim |
@@ -147,11 +148,11 @@ harness 調整（gyo2 搬到 master 後開動）
 |---|---|---|---|
 | D1 | HANDOFF 怎麼拆 | 舊內容整份改名封存（`handoff-2026-11-14_<封存日>.zh-Hant.md`，檔頭寫「封存，不再追加」）；`HANDOFF.md` 留作入口，只放「現況」（覆寫）與封存日之後的新決定列；不遷移舊列；「經過」「下一步」兩節拿掉；合併列照 `-1216-merge-when-done` 的步驟照寫（含規則對照），但只寫一行：merge commit、核准頁連結、四條件的結論、規則對照，數字留在核准頁 | 只拿掉死掉的東西。合併列保留是因為它是規則對照的資料來源（效果表 2.5、2.6 多半出自合併列），也不改使用者核准過的合併步驟。不採 STATE＋index.csv（要逐列判 1,233 列、狀態欄要持續維護） |
 | D2 | 依風險分級核准 | 不建三級制。合併維持常設授權；上段宣告的動工前核准、方向、推翻決定、Engine 公開介面照舊交使用者；計畫的模型／檔位不再另外確認，**併進宣告的核准**（`navigator.md:73`、`effort-gearbox.md:33`） | 確認關卡有價值（`1212-approve-502-rev2-start` 在開工核准時抓到模型選錯；`1212-483-merge-approval-3-5` 在合併核准時抓到漏寫的前提），所以不拿掉確認，只把重複的那道併進宣告核准；使用者也在 `1213-main-judged-order` 明說上段宣告要自己定 |
-| D3 | 純淨審查用 Fable 的範圍 | 寫進 navigator：機構級用 Fable，其他 Opus（使用者確認後寫，第 6 節 U2） | 實務自 12-09 試行、12-16 `-1216-fable-resume-careful` 恢復後照此做；條文與實務不一致就是 C2 那類幽靈規則。**代價**：非機構級的程式沒有換模型的檢查（navigator ultracode 節「別の重みによる検査…純粋な Code Review が担う」），這是接受的取捨；Opus 版抓到過東西的證據只有一列（`1213-tools-path-helpers-engine-io`） |
+| D3 | 純淨審查用 Fable 的範圍 | 寫進 navigator：機構級用 Fable，其他 Opus（第 6 節 U2） | 實務自 12-09 試行、12-16 `-1216-fable-resume-careful` 恢復後照此做；條文與實務不一致就是 C2 那類幽靈規則。**代價**：非機構級的程式沒有換模型的檢查（navigator ultracode 節「別の重みによる検査…純粋な Code Review が担う」），這是接受的取捨；Opus 版抓到過東西的證據只有一列（`1213-tools-path-helpers-engine-io`） |
 | D4 | AGENTS §3「定期的に」 | 不改 | 見 L1 |
 | D5 | 定期健檢 | 不恢復定期；搬到 master 後由 `dead-refs` 對現行規則與流程文件（AGENTS、agents、`.claude/agents`、`docs/architecture/README.md`、v2 README、流程文件、`tests/**/README.md`）掃一次斷參照並修 | 健檢的主要產物是斷參照，C2 證明它會發生；一次掃清，之後由每批設計審查與合併步驟順手修（使用者方向：不加定期機制） |
 | D6 | xhigh-reviewer | navigator 的舉例改成 `pure-code-reviewer`；不搬進 repo | gyo2 的 HANDOFF 從沒用過它，該不該存在→不需要 |
-| D7 | 記憶裡的 GYO 流程規則 | 流程文件收下記憶裡屬「怎麼做」的條目（第 5 節清單）；判斷原則類不搬（那是 AGENTS §1、§2 的換句話說）；`~/.claude/CLAUDE.md` 的 side chat 規則按名字指過去、不複製；記憶刪不刪由使用者（U4） | 規則效果表 2.6：流程規則放記憶與壓縮摘要會漏 |
+| D7 | 記憶裡的 GYO 流程規則 | 流程文件收下記憶裡屬「怎麼做」的條目（第 5 節清單）；判斷原則類不搬（那是 AGENTS §1、§2 的換句話說）；`~/.claude/CLAUDE.md` 的 side chat 規則按名字指過去、不複製；記憶的刪除見 U4 | 規則效果表 2.6：流程規則放記憶與壓縮摘要會漏 |
 | D8 | 舊線封存 | **不做** | 22 個目錄裡有活的東西：`plans/kernel/scripts/mutations.json` 12-16 還在改（#505、#510）；`tests/audio_editor/fixtures/make_reference.py:25` 引用 `plans/audio/scripts`；非 md 檔引用這些路徑的有 32 個。搬家要改程式與突變清單的路徑（清單改路徑會讓選取當成整份新加），而 `git grep` 照樣搜得到 `docs/archive/`，好處不抵成本。突變清單與 scripts 放在 `docs/…/plans/` 下是另一個結構問題，本方案不處理，記為觀察 |
 | D9 | 流程文件放哪 | `docs/architecture/target/v2/card-flow.zh-Hant.md`（搬 master 後的路徑以那時為準），不常駐；AGENTS 經 `docs/architecture/README.md` 的固定節指過去 | 只在開卡、合併時讀；固定入口已是「AGENTS 經節名指過來」的設計，不另開第二套入口 |
 
@@ -164,15 +165,17 @@ harness 調整（gyo2 搬到 master 後開動）
 - 記憶裡的流程條目（D7）：`pr-merge-method`、`ci-watch-interval`／`gh-watch-interval`、`draft-pr-l1-skip`、`close-loop-with-cards`、`archivable-means-card-done`、`check-running-before-sleep`、`probe-runs-need-timeout`、`subagent-no-polling`、`no-home-dir-evidence`、`time-box-and-decision-gate`、`card-title-format`、`dev-log-per-batch`、`linux-host-ssh-key` 的排隊規則、`build-tool-paths`、`mutation-rerun-scope`。
 - side chat 與卡片的上下層規則：寫「見使用者全域設定的 side chat 規則」，不複製。
 
-## 6. 仍要使用者定的事
+## 6. 原本要使用者定的事（本卡判定）
 
-| # | 問題 | 本卡的建議 |
-|---|---|---|
-| U1 | 常設合併授權（`-1216-merge-when-done`，範圍是 gyo2 的卡）搬到 master 之後是否延續到 master 的卡；本方案的 PR 本身怎麼合併（`handoff-split` 的「主會話立刻合併」靠這一題） | 延續（條件照舊四條）；本方案的 PR 因改規則，合併前給使用者看最後 diff |
-| U2 | D3：把「機構級才用 Fable」從試行寫成 navigator 條文（記憶寫「效果好再寫」，效果的判斷是使用者的） | 寫 |
-| U3 | 12-14「先跑第 9 步再定等級」換成觀察版（規則效果表）並據此定 D2 | 接受 |
-| U4 | 流程文件收下記憶的流程條目之後，記憶要不要刪 | 刪（兩處各一份會分歧），由使用者動手 |
-| U5 | （條件式）若使用者採納搬 master 宣告的 C4（規格編號寫進註解），「註解先寫為什麼」的規則進 AGENTS 哪裡 | 等 C4 定了再提文字 |
+使用者 12-17：「你先自己訂」。下面五題由本卡判定；使用者看整體方案時可以推翻任何一題，推翻的照使用者的寫。
+
+| # | 問題 | 判定 | 理由 |
+|---|---|---|---|
+| U1 | 常設合併授權（`-1216-merge-when-done`，範圍是 gyo2 的卡）搬到 master 之後是否延續到 master 的卡；本方案的 PR 本身怎麼合併（`handoff-split` 的「主會話立刻合併」靠這一題） | **延續**，條件照舊四條（核准頁無待決、L1 綠、突變照 `-1217-mutation-principle`、merge-tree 乾淨），由主會話合併、事後通知。本方案的 PR（#528）也照這四條由主會話合併，不另等使用者說「合併」；但規則文字的 diff 必須和第 3 節逐字一致，有任何偏離（多寫、改寫、條件式那列的寫法）就停下交使用者看 | 12-16 起 gyo2 已照這四條運作，搬到 master 只是換分支，條件沒變；使用者「我最後只看整體方案」看的就是第 3 節的逐字改法，等於「改規則前先給使用者看」已做到。AGENTS §4 照第 3 節改寫，讓條文和實務一致（C2 那類幽靈規則） |
+| U2 | D3：把「機構級才用 Fable」從試行寫成 navigator 條文 | **寫**（第 3 節 `navigator.md:53-54`） | 12-09 試行、12-16 恢復後一直照此做；條文寫「Fable」而實務是「機構級才 Fable」，每次開審查都要靠記憶補判準。代價見 D3 |
+| U3 | 12-14「先跑第 9 步再定等級」換成觀察版（規則效果表）並據此定 D2 | **接受** | A/B 重放要對每條規則重跑歷史批次，成本遠大於收益；規則對照 303 列已足夠看出哪些規則有用、哪些沒人用（規則效果表） |
+| U4 | 流程文件收下記憶的流程條目之後，記憶要不要刪 | **刪**。`harness-process-doc` 合併後，本卡把第 5 節清單與流程文件的對應節交主會話，由主會話刪記憶並改 `MEMORY.md` 的索引；本卡不改記憶檔（開卡約束） | 兩處各一份會分歧，而記憶不經 PR、不被審查；留記憶當備份等於留第二份規則 |
+| U5 | 若使用者採納搬 master 宣告的 C4（`gyo2-to-master-declaration.zh-Hant.md` 第 5.3 節 C4、第 7 節待決第 12 項），「註解先寫為什麼」放哪裡 | **放 AGENTS §2 第 7 項句末**，一句（第 3 節條件式那列），不新增項目；C4 沒被採納就不寫 | §2 第 7 項已經管「註解用什麼語言」，同一項補「先寫什麼」不多開位置；它是寫程式的原則而非現況，符合 AGENTS 只放思想與流程的方向。不放流程文件：流程文件管作業步驟，不管程式的寫法 |
 
 ## 7. 不做的事
 
@@ -198,7 +201,7 @@ harness 調整（gyo2 搬到 master 後開動）
 | S5 | §3 三處寫錯（README:64 是 §1-8；README:58 的 §3 是舊節；:22 復活舊規則） | **接受**，已查證（`20a44a2b0^` 的 §7＝Product Ownership and Removability；`:58` 寫於 11-19）。§3 表已改 |
 | S6 | D3 的代價沒寫、批次表 `:16` 沒列、先後會讓審查用錯模型 | **接受**。D3 寫明代價；§3 加批次表；`dead-refs` 先做；D3 寫成條文改列 U2 |
 | S7 | 生效時間不清 | **接受**。改成以宣告核准時點為界，同一張卡不混用兩套選取 |
-| S8 | 缺「等使用者定的事」 | **接受**。加第 6 節 U1～U5 |
+| S8 | 缺「等使用者定的事」 | **接受**。加第 6 節 U1～U5（修訂 2 起由本卡判定） |
 | S9 | 流程文件會帶入矛盾、停止條件新格式、檔位偏低、各批沒停止條件、mutation-select 沒設計審查與單元測試 | **接受**。brief 固定項的合併句同步改；停止條件不定新格式；process-doc 改 high；每批加停止條件；mutation-select 加設計審查與 `test_container_run.py` |
 | S10 | `~/.claude/CLAUDE.md` 的 side chat 規則是 GYO 的卡片流程 | **部分接受**。H6 改判，(1) 列入；處置是流程文件按名字指過去、不複製（全域設定由使用者持有、兩處會分歧） |
 | S11 | AGENTS 直接寫路徑繞過固定入口 | **接受**。改經 `docs/architecture/README.md` 的固定節，節名由圖書管理員定 |
