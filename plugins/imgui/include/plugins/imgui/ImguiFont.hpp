@@ -21,4 +21,10 @@ namespace GYO::Plugins::Imgui {
 // assertion (IM_ASSERT is GYO_ASSERT). The atlas reads the bytes in place and never frees them: they must outlive it.
 ImFont* AddFontFromBytes(ImFontAtlas& atlas, std::span<const std::byte> bytes, float sizePixels);
 
+// Merges a font file's bytes into the font added last (Dear ImGui's ImFontConfig::MergeMode) and answers that font: a
+// character is drawn from the first of its fonts, in the order added, that has a glyph for it (Dear ImGui 1.92 asks
+// them in turn when it loads the glyph), so the fonts merged after the first are its fallbacks. The atlas must have a
+// font already (Dear ImGui's assertion otherwise); bytes as AddFontFromBytes's.
+ImFont* MergeFontFromBytes(ImFontAtlas& atlas, std::span<const std::byte> bytes, float sizePixels);
+
 } // namespace GYO::Plugins::Imgui

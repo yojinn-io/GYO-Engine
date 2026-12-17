@@ -13,8 +13,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -999,6 +1001,78 @@ TEST_CASE("imgui_font: no font bytes, Dear ImGui's own font") {
     };
     Frames(*p, 2);
     CHECK_MESSAGE((latin && !kanji), "[imgui-font-own] Dear ImGui's font: Latin, no kanji");
+}
+
+// A test font's bytes (tests/common/text/fonts), read once and kept for the life of the program: Dear ImGui reads them
+// in place.
+std::span<const std::byte> TestFontBytes(const char* path) {
+    static std::map<std::string, std::vector<std::byte>> files;
+    const auto [file, added] = files.try_emplace(path);
+    if (added) {
+        auto reader = GYO::Engine::OS::Files::FileReader::Open(path);
+        REQUIRE_MESSAGE(static_cast<bool>(reader), path);
+        const auto size = reader.value().Size();
+        REQUIRE(static_cast<bool>(size));
+        file->second.resize(static_cast<std::size_t>(size.value()));
+        std::size_t at = 0;
+        while (at < file->second.size()) {
+            const auto read = reader.value().Read(std::span<std::byte>(file->second).subspan(at));
+            REQUIRE(static_cast<bool>(read));
+            REQUIRE(read.value() > 0);
+            at += read.value();
+        }
+    }
+    return file->second;
+}
+
+TEST_CASE("imgui_font: fallback fonts are merged into the font, in order, for the characters it lacks") {
+    // GyoTextTestLatin has A and no kana; GyoTextTestKana and the library's font both have の; only the library's has 語.
+    constexpr ImWchar kLatin = static_cast<ImWchar>(U'A');
+    constexpr ImWchar kKana = static_cast<ImWchar>(U'の');
+    constexpr ImWchar kLibraryOnly = static_cast<ImWchar>(U'語');
+    struct Found {
+        bool latin = false;
+        bool kana = false;
+        // The font source the kana glyph was loaded from (ImFontGlyph::SourceIdx, the order added); -1 when none.
+        int kanaSource = -1;
+        int libraryOnlySource = -1;
+    };
+    const auto glyphsOf = [&](const WI::WorldImguiOptions& options) {
+        auto p = WithCamera(&options);
+        Found found;
+        widget = [&] {
+            Panel("p", {0, 0}, {100, 100}, [] { ImGui::TextUnformatted("A\xE3\x81\xAE"); });
+            // Loads the glyph at the size drawn if one of the font's sources has it; null if none does.
+            ImFontBaked* baked = ImGui::GetFont()->GetFontBaked(ImGui::GetFontSize());
+            const ImFontGlyph* latin = baked->FindGlyphNoFallback(kLatin);
+            const ImFontGlyph* kana = baked->FindGlyphNoFallback(kKana);
+            const ImFontGlyph* libraryOnly = baked->FindGlyphNoFallback(kLibraryOnly);
+            found.latin = latin != nullptr;
+            found.kana = kana != nullptr;
+            found.kanaSource = kana != nullptr ? static_cast<int>(kana->SourceIdx) : -1;
+            found.libraryOnlySource = libraryOnly != nullptr ? static_cast<int>(libraryOnly->SourceIdx) : -1;
+        };
+        Frames(*p, 2);
+        widget = nullptr;
+        return found;
+    };
+
+    WI::WorldImguiOptions alone;
+    alone.font = TestFontBytes(GYO_IMGUI_TEST_LATIN_FONT);
+    const Found without = glyphsOf(alone);
+    CHECK_MESSAGE((without.latin && !without.kana), "[imgui-font-fallback] without fallback fonts: A, no の");
+
+    WI::WorldImguiOptions merged;
+    merged.font = TestFontBytes(GYO_IMGUI_TEST_LATIN_FONT);
+    merged.fallbackFonts = {TestFontBytes(GYO_IMGUI_TEST_KANA_FONT), Img::ToolFontBytes()};
+    const Found with = glyphsOf(merged);
+    CHECK_MESSAGE(with.latin, "[imgui-font-fallback] A from the font");
+    CHECK_MESSAGE(with.kana, "[imgui-font-fallback] の is a glyph of the font, loaded from a fallback");
+    // Sources in the order merged: 0 the Latin font, 1 the Kana font, 2 the library's (語 tells which one that is).
+    // Both fallbacks have の: the first merged gives it.
+    CHECK_MESSAGE((with.libraryOnlySource == 2 && with.kanaSource == 1),
+                  "[imgui-font-fallback-order] の from the Kana font, merged first: の " << with.kanaSource
+                      << ", 語 " << with.libraryOnlySource);
 }
 
 // ---- T0-l: imgui.ini.

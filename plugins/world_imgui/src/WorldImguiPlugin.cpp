@@ -158,16 +158,20 @@ public:
         return *directory + "/" + kSettingsFileName;
     }
 
-    // The font of the options at their size; no bytes: Dear ImGui's own (Latin only). Bytes that are not a font are
-    // the author's mistake: Dear ImGui's assertion (IM_ASSERT, GYO_ASSERT) stops there.
+    // The font of the options at their size, then their fallback fonts merged into it in order; no bytes: Dear
+    // ImGui's own (Latin only), the fallback fonts merged all the same. Bytes that are not a font are the author's
+    // mistake: Dear ImGui's assertion (IM_ASSERT, GYO_ASSERT) stops there.
     static void AddFont(ImFontAtlas& atlas, const WorldImguiOptions& options) {
         if (options.font.empty()) {
             ImFontConfig config;
             config.SizePixels = options.fontSize;
             atlas.AddFontDefault(&config);
-            return;
+        } else {
+            Img::AddFontFromBytes(atlas, options.font, options.fontSize);
         }
-        Img::AddFontFromBytes(atlas, options.font, options.fontSize);
+        for (const std::span<const std::byte> fallback : options.fallbackFonts) {
+            Img::MergeFontFromBytes(atlas, fallback, options.fontSize);
+        }
     }
 
 private:

@@ -5,12 +5,14 @@
 // one as a Resource of the World the UI lives in (as Bevy keeps its font system and FontAtlasSet in the main world);
 // ui_render reads the atlas through Extract. One user at a time (the text Module's TX-7).
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <vector>
 
 #include "engine/text/FontData.hpp"
 #include "engine/text/GlyphAtlas.hpp"
@@ -30,6 +32,12 @@ public:
 
     // Adds face faceIndex of a font under id (a gyo.ui document's font asset id). An id already added keeps its font.
     [[nodiscard]] Text::TextResult<void> AddFont(std::string id, const Text::FontData& data, std::uint32_t faceIndex = 0);
+    // Adds a font as AddFont does (an id already added keeps its font) and puts it at the end of the fallback order,
+    // once: every Layout's characters its own font has no glyph for are taken from the first of these that has one
+    // (Text::TextStyle::fonts; a character none has is the layout's own font's .notdef). The font itself is not
+    // repeated when it is also the layout's own. Which fonts, if any, is the author's: the Engine adds none.
+    [[nodiscard]] Text::TextResult<void> AddFallbackFont(std::string id, const Text::FontData& data,
+                                                         std::uint32_t faceIndex = 0);
     [[nodiscard]] bool HasFont(std::string_view id) const;
 
     // The layout of utf8 in the font id at sizePx pixels per em. Without maxWidth its lines break only at mandatory
@@ -59,10 +67,13 @@ private:
         Text::HorizontalAlign align = Text::HorizontalAlign::Left;
         std::optional<std::uint32_t> maxWidthBits;
         std::string text;
+        // How many fallback fonts the layout tried: the order only grows, so a layout made before one was added is
+        // not taken for one with it (and its pointer stays valid until the next EndFrame).
+        std::size_t fallbackCount = 0;
 
         friend bool operator<(const Key& a, const Key& b) {
-            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text) <
-                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text);
+            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text, a.fallbackCount) <
+                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text, b.fallbackCount);
         }
     };
     struct Entry {
@@ -74,6 +85,7 @@ private:
     Text::TextContext context_;
     Text::GlyphAtlas atlas_;
     std::map<std::string, Text::FontId, std::less<>> fonts_;
+    std::vector<Text::FontId> fallbacks_;
     std::map<Key, Entry> layouts_;
 };
 

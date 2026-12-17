@@ -32,6 +32,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "engine/kernel/Params.hpp"
 #include "engine/orchestration/Plugin.hpp"
@@ -57,6 +58,9 @@ struct WorldImguiOptions final {
     // The font file's bytes, which must outlive the World: the tools' CJK font inside plugins/imgui by default; empty:
     // Dear ImGui's own (Latin only). Bytes that are not a font stop at Dear ImGui's assertion (a programmer error).
     std::span<const std::byte> font = Imgui::ToolFontBytes();
+    // Fonts merged into that one, in this order (Imgui::MergeFontFromBytes): a character the font has no glyph for is
+    // drawn from the first of these that has one. Each file's bytes must outlive the World, as font's; none by default.
+    std::vector<std::span<const std::byte>> fallbackFonts;
     // The size Dear ImGui draws text at, in logical pixels.
     float fontSize = 18.0F;
     // Where Dear ImGui keeps its windows' places (imgui.ini; section 4.2, point 10): the directory given, or core/os's
