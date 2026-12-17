@@ -468,7 +468,7 @@ struct HeldChange final {
 // stepNanoseconds). change: its change of weapons (HeldChangeOf; the first person's clips and the body's lowered pose
 // read it); holding: what it holds (HoldingOf); its shot's clip from its owner (ShotClipOf).
 [[nodiscard]] sim::AnimationInput AnimationInputOf(const Owner& owner, const PlayerBody& body, const PlayerCombat& combat,
-                                                   const HitRecord& hits, const HeldReload& reload, std::uint64_t tick,
+                                                   const HitLog& hits, const HeldReload& reload, std::uint64_t tick,
                                                    std::uint64_t stepNanoseconds, const HeldChange& change, std::uint32_t holding);
 
 // The item in a holder's slot (0: none): the held item whose ItemIn names the slot (never HeldItems' order, which the

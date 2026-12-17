@@ -1,0 +1,142 @@
+{
+ "version": 1,
+ "description": "Declared mutants of default_fonts and world_default_fonts (docs/architecture/target/v2/default-fonts.zh-Hant.md; tools-port-declaration 7.8.12, v8-arch-gyo2-tools-ui). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added: the embedding itself (without it nothing links), and AddFallbackFont failing after FontData::FromBytes accepted the bytes (only memory can fail there: no test reaches it). The world_imgui defaults' mutants are in plugins/imgui_render/tests/imgui_mutations.json (tools-imgui-font-*). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/common/default_fonts/default_fonts_mutations.json.",
+ "mutants": [
+  {
+   "id": "df-fonts-swapped",
+   "what": "Fonts() gives Noto Sans CJK TC first and BIZ UDPGothic second",
+   "guards": [
+    "default-fonts 2",
+    "tools-port-declaration 7.8.12 point 2"
+   ],
+   "file": "engine/modules/default_fonts/src/DefaultFonts.cpp",
+   "find": "        {\"BIZUDPGothic-Regular\", Detail::BizUdpGothicRegular()},\n        {\"NotoSansTC-Regular\", Detail::NotoSansTcRegular()},\n",
+   "replace": "        {\"NotoSansTC-Regular\", Detail::NotoSansTcRegular()},\n        {\"BIZUDPGothic-Regular\", Detail::BizUdpGothicRegular()},\n",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-fonts-order\\]"
+  },
+  {
+   "id": "df-follow-off",
+   "what": "world_default_fonts is not carried with world_ui (default=no)",
+   "guards": [
+    "default-fonts 3",
+    "tools-port-declaration 7.8.12 point 4"
+   ],
+   "file": "config/modules.csv",
+   "find": ",no,follow,default_fonts;ui;world_ui,",
+   "replace": ",no,no,default_fonts;ui;world_ui,",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-follow\\]"
+  },
+  {
+   "id": "df-world-not-fallback",
+   "what": "the fonts are added to UiText but not put in its fallback order",
+   "guards": [
+    "default-fonts 3"
+   ],
+   "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
+   "find": "        if (auto added = text.AddFallbackFont(font.id, font.data.value()); !added) {",
+   "replace": "        if (auto added = text.AddFont(font.id, font.data.value()); !added) {",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-world-fallback\\]"
+  },
+  {
+   "id": "df-world-default-empty",
+   "what": "DefaultFontsOptions::fallbacks is empty by default (the engine's fonts are not the default list)",
+   "guards": [
+    "default-fonts 3",
+    "tools-port-declaration 7.8.12 point 3"
+   ],
+   "file": "engine/modules/world_default_fonts/include/engine/world_default_fonts/WorldDefaultFontsModule.hpp",
+   "find": "    std::vector<DefaultFonts::EmbeddedFont> fallbacks =\n        std::vector<DefaultFonts::EmbeddedFont>(DefaultFonts::Fonts().begin(), DefaultFonts::Fonts().end());",
+   "replace": "    std::vector<DefaultFonts::EmbeddedFont> fallbacks;",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-world-fallback\\]"
+  },
+  {
+   "id": "df-world-order-reversed",
+   "what": "the list is added last first",
+   "guards": [
+    "default-fonts 3"
+   ],
+   "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
+   "find": "    for (const ReadFont& font : fonts) {",
+   "replace": "    for (const ReadFont& font : std::vector(fonts.rbegin(), fonts.rend())) {",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-world-order\\]"
+  },
+  {
+   "id": "df-world-options-ignored",
+   "what": "the World's DefaultFontsOptions are not read: always the engine's fonts",
+   "guards": [
+    "default-fonts 4"
+   ],
+   "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
+   "find": "        const DefaultFontsOptions& options = given != nullptr ? *given : defaults;",
+   "replace": "        const DefaultFontsOptions& options = given != nullptr ? defaults : defaults;",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-world-options\\]"
+  },
+  {
+   "id": "df-world-failure-untold",
+   "what": "a font of the list that is not a font is left out without telling",
+   "guards": [
+    "default-fonts 5",
+    "AGENTS 1.9"
+   ],
+   "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
+   "find": "            state.failures.push_back(Unusable(font, font.data.error()));\n            continue;\n",
+   "replace": "            continue;\n",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-world-failure\\]"
+  },
+  {
+   "id": "df-world-failure-stops",
+   "what": "a font that cannot be added stops the fonts after it",
+   "guards": [
+    "default-fonts 5"
+   ],
+   "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
+   "find": "            state.failures.push_back(Unusable(font, font.data.error()));\n            continue;\n",
+   "replace": "            state.failures.push_back(Unusable(font, font.data.error()));\n            break;\n",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-world-failure-goes-on\\]"
+  },
+  {
+   "id": "df-world-replace-reads-again",
+   "what": "each build of the World (a replacement too) reads the options' bytes again, not the fonts read at the World's first build",
+   "guards": [
+    "default-fonts 3",
+    "pure review B1 (v8-arch-gyo2-tools-ui)"
+   ],
+   "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
+   "find": "    if (!list) {\n",
+   "replace": "    {\n",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-world-replace\\]"
+  },
+  {
+   "id": "df-world-id-bare-name",
+   "what": "a font of the list is added to UiText under its bare name, an id a document's font may have",
+   "guards": [
+    "default-fonts 1",
+    "pure review B2 (v8-arch-gyo2-tools-ui)"
+   ],
+   "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
+   "find": "        std::string id = Asset::AddedAssetId(\"default_fonts.\" + name).Text();\n",
+   "replace": "        std::string id = name;\n",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-world-id\\]"
+  }
+ ]
+}

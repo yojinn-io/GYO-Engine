@@ -32,7 +32,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "engine/default_fonts/DefaultFonts.hpp"
 #include "engine/kernel/Params.hpp"
 #include "engine/orchestration/Plugin.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
@@ -54,9 +56,16 @@ struct WorldImguiOptions final {
     std::string schedule = std::string(Engine::Orchestration::DefaultSchedules::frame);
     std::string beginStage = std::string(Engine::Orchestration::DefaultSchedules::preUpdate);
     std::string endStage = std::string(Engine::Orchestration::DefaultSchedules::postUpdate);
-    // The font file's bytes, which must outlive the World: the tools' CJK font inside plugins/imgui by default; empty:
-    // Dear ImGui's own (Latin only). Bytes that are not a font stop at Dear ImGui's assertion (a programmer error).
-    std::span<const std::byte> font = Imgui::ToolFontBytes();
+    // The font files' bytes, in order, each of which must outlive the World: the first is the font, the ones after it
+    // are merged into it in this order (Imgui::MergeFontFromBytes), so a character the font has no glyph for is drawn
+    // from the first of them that has one. By default the engine's fonts in their order (default_fonts' Fonts(): BIZ
+    // UDPGothic, then Noto Sans CJK TC). Empty: Dear ImGui's own (Latin only). Bytes that are not a font stop at Dear
+    // ImGui's assertion (a programmer error).
+    std::vector<std::span<const std::byte>> fonts = [] {
+        std::vector<std::span<const std::byte>> bytes;
+        for (const Engine::DefaultFonts::EmbeddedFont& font : Engine::DefaultFonts::Fonts()) bytes.push_back(font.bytes);
+        return bytes;
+    }();
     // The size Dear ImGui draws text at, in logical pixels.
     float fontSize = 18.0F;
     // Where Dear ImGui keeps its windows' places (imgui.ini; section 4.2, point 10): the directory given, or core/os's

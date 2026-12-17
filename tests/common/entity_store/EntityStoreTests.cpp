@@ -167,6 +167,23 @@ TEST_CASE("Entity store insert: a present key fails GYO_ASSERT and leaves the co
     CHECK(Payloads(column) == std::vector<int>{30, 70});
 }
 
+TEST_CASE("Entity store insert in place: the ordered position, the given key, a present key asserts") {
+    // Guard rows 2 and 7 for the overload that makes the element from its members.
+    GYO::Test::ScopedAssertionHandler throwing;
+    std::vector<OnlyId> column;
+    for (const EntityId id : {EntityId{5}, EntityId{1}, EntityId{9}})
+        InsertEntity(column, id, id, int(id) * 10);
+    OnlyId& inserted = InsertEntity(column, 3, EntityId{3}, 30);
+    CHECK(inserted.id == 3);
+    CHECK(inserted.payload == 30);
+    CHECK(Keys(column) == std::vector<EntityId>{1, 3, 5, 9});
+    CHECK(Payloads(column) == std::vector<int>{10, 30, 50, 90});
+    GYO_CHECK_ASSERTS(InsertEntity(column, 5, EntityId{5}, 51));
+    CHECK(Payloads(column) == std::vector<int>{10, 30, 50, 90});
+    // An element whose key is not the one given.
+    GYO_CHECK_ASSERTS(InsertEntity(column, 7, EntityId{8}, 80));
+}
+
 TEST_CASE("Entity store erase: keeps the order of the rest") {
     // Guard row 2: erase the middle and the ends. Swap-and-pop would give
     // 1, 9, 5 after erasing 3.

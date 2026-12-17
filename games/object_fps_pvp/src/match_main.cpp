@@ -88,7 +88,7 @@ struct Seen final {
 };
 
 K::SystemResult LogMatch(K::MessageReader<N::PeerConnected> connected, K::MessageReader<N::PeerDisconnected> disconnected,
-                         K::Query<K::Read<PW::Owner>, K::Read<PW::HitRecord>, K::Read<PW::PlayerCombat>> players,
+                         K::Query<K::Read<PW::Owner>, K::Read<PW::HitLog>, K::Read<PW::PlayerCombat>> players,
                          K::ResMut<Seen> seen) {
     for (const N::PeerConnected* joined : connected.Read()) {
         Log(GYO::Engine::Base::LogLevel::Info, "user " + std::to_string(joined->userId) + " joined");
@@ -96,11 +96,11 @@ K::SystemResult LogMatch(K::MessageReader<N::PeerConnected> connected, K::Messag
     for (const N::PeerDisconnected* gone : disconnected.Read()) {
         Log(GYO::Engine::Base::LogLevel::Info, "user " + std::to_string(gone->userId) + " left (" + gone->detail + ")");
     }
-    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::HitRecord& hits, const PW::PlayerCombat& combat) {
+    players.ForEach([&](K::EntityId, const PW::Owner& owner, const PW::HitLog& hits, const PW::PlayerCombat& combat) {
         if (combat.life == object_fps_pvp::sim::LifeState::Dead && combat.respawnTick > seen.Read().lastKill) {
             seen->lastKill = combat.respawnTick;
             Log(GYO::Engine::Base::LogLevel::Info,
-                "user " + std::to_string(owner.userId) + " was killed (" + std::to_string(hits.hits) + " hits)");
+                "user " + std::to_string(owner.userId) + " was killed (" + std::to_string(hits.Count()) + " hits)");
         }
     });
     return {};

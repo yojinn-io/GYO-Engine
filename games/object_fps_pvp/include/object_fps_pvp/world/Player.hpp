@@ -25,7 +25,7 @@ struct PlayerStart final {
 
 // A player's components. A player keeps its default weapon's timing (WeaponTiming) itself: the default weapon is no
 // item. It carries its search's state (world/Search.hpp) from the start: no search, nothing revealed.
-using PlayerBundle = K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitRecord, PickupRecord, Owner, PlayerInput, PlayerMotion,
+using PlayerBundle = K::Bundle<PlayerBody, PlayerCombat, ShotRecord, HitLog, PickupRecord, Owner, PlayerInput, PlayerMotion,
                                ActiveItem, WeaponTiming, Searching, Revealed>;
 
 namespace detail {
@@ -39,7 +39,7 @@ struct PartsOf<K::Bundle<C...>> {
 
 // A player's components with their first values, in PlayerBundle's order.
 [[nodiscard]] inline detail::PartsOf<PlayerBundle>::Type PlayerParts(const PlayerStart& start) {
-    return {start.body,    start.combat,   ShotRecord{}, HitRecord{},    PickupRecord{}, Owner{start.user},
+    return {start.body,    start.combat,   ShotRecord{}, HitLog{},       PickupRecord{}, Owner{start.user},
             PlayerInput{}, PlayerMotion{}, start.active, WeaponTiming{}, Searching{},    Revealed{}};
 }
 

@@ -22,12 +22,12 @@
     },
     {
       "id": "es-row2-insert-appends",
-      "what": "InsertEntity appends instead of inserting at the lower_bound position (Guard row 2)",
+      "what": "InsertEntity appends instead of inserting at the lower_bound position (Guard row 2) (find rewritten by v8-arch-gyo2-diff-write-detection: the value overload hands its element to the in-place one, which inserts)",
       "file": "engine/ecs/entity_store/include/engine/entity_store/EntityColumns.hpp",
-      "find": "    return *column.insert(position, std::move(value));",
-      "replace": "    static_cast<void>(position);\n    column.push_back(std::move(value));\n    return column.back();",
+      "find": "    const auto inserted = column.emplace(position, std::forward<Args>(args)...);",
+      "replace": "    static_cast<void>(position);\n    const auto inserted = column.emplace(column.end(), std::forward<Args>(args)...);",
       "target": "gyo_entity_store_tests",
-      "expect": "Entity store insert: the ordered position"
+      "expect": "Entity store insert: the ordered position|Entity store insert in place: the ordered position"
     },
     {
       "id": "es-row2-erase-swap-and-pop",
@@ -181,6 +181,15 @@
         "-v"
       ],
       "expect": "FAIL: test_parent_directory_after_an_allowed_prefix_is_reported"
+    },
+    {
+      "id": "es-row7-insert-in-place-key-unchecked",
+      "what": "the in-place InsertEntity does not check that the element it made has the given key: a column can hold an element under another key's position (v8-arch-gyo2-diff-write-detection)",
+      "file": "engine/ecs/entity_store/include/engine/entity_store/EntityColumns.hpp",
+      "find": "    GYO_ASSERT(EntityStore::EntityOf(*inserted) == id);\n",
+      "replace": "",
+      "target": "gyo_entity_store_tests",
+      "expect": "Entity store insert in place"
     }
   ]
 }

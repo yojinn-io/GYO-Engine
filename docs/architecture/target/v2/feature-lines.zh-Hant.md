@@ -284,7 +284,7 @@
 ├─ 進行中
 │  └─ T3 model_viewer｜預覽、播放、事件與事件聲音（工具卡 local_b805c545，2026-12-12「開始 T3」〔`-1212-tools-t3-start`〕）；**2026-12-12 修訂 2 動工前核准**（輸出中間文件 `gyo.model_events` v1，18～25 h，`-1212-approve-t3-start`）；**2026-12-14 合併** #501 `4de50fd4b`（`-1214-merge-501-488-516`；後續 T3-2 orbit 共用、T3-3 見〈後續小事〉）
 ├─ 排隊（已核准，依序）
-│  ├─ T4 ui_editor｜**2026-12-16 開始子批宣告**（工具卡 local_b805c545）；**12-16 動工前核准**（#526 宣告第 7.8 節：Q-T4-1 不讀 catalog；中間文件 `gyo.ui_source` v1；編 `UiDocument`、不動 json；Q-T4-2＝A AssetStore 放入記憶體裡的值（Bevy `Assets::add`），32～42 h；換檔提問 Save／Don't Save／Cancel 接四個工具）
+│  ├─ T4 ui_editor｜**2026-12-17 已合併**（#526 `b903ad2cf`，`-1217-merge-526`；含統一字型 `default_fonts`／`world_default_fonts`）；**2026-12-16 開始子批宣告**（工具卡 local_b805c545）；**12-16 動工前核准**（#526 宣告第 7.8 節：Q-T4-1 不讀 catalog；中間文件 `gyo.ui_source` v1；編 `UiDocument`、不動 json；Q-T4-2＝A AssetStore 放入記憶體裡的值（Bevy `Assets::add`），32～42 h；換檔提問 Save／Don't Save／Cancel 接四個工具）
 │  ├─ T5 地圖編輯器之後的｜線、擠出、選取、移動、對稱、自由相機
 │  └─ T0 的 Windows 輸入法補驗（合併後補，留在 Windows 檢查單）
 ├─ 待開卡（#526 T4 宣告第 7.8.11 節）

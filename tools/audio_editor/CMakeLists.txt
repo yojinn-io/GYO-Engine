@@ -37,6 +37,8 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
     # the render World. The library has no backend; the executable carries sdl_window, sdl_gpu and sdl_audio, the GUI
     # test none (tests/audio_editor).
     add_library(gyo_audio_editor_gui STATIC src/gui/EditorWindow.cpp)
+    # src/gui/EditorAccess.hpp, which the GUI test includes too.
+    target_include_directories(gyo_audio_editor_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_link_libraries(gyo_audio_editor_gui
         PUBLIC gyo_audio_editor_core GYO::Orchestration
         PRIVATE GYO::ImguiToolWindow GYO::Imgui GYO::Kernel)
