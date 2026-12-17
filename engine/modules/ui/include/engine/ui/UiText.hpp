@@ -35,7 +35,8 @@ public:
     // Adds a font as AddFont does (an id already added keeps its font) and puts it at the end of the fallback order,
     // once: every Layout's characters its own font has no glyph for are taken from the first of these that has one
     // (Text::TextStyle::fonts; a character none has is the layout's own font's .notdef). The font itself is not
-    // repeated when it is also the layout's own. Which fonts, if any, is the author's: the Engine adds none.
+    // repeated when it is also the layout's own. UiText adds none itself: world_default_fonts adds the engine's when the
+    // World carries it, and which ones, if any, is the author's.
     [[nodiscard]] Text::TextResult<void> AddFallbackFont(std::string id, const Text::FontData& data,
                                                          std::uint32_t faceIndex = 0);
     [[nodiscard]] bool HasFont(std::string_view id) const;

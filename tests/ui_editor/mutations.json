@@ -300,6 +300,19 @@
    "target": "gyo_ui_editor_tests",
    "cases": "ui.set_rect sets the members given*",
    "expect": "rect\\.position\\.x == 11\\.0F"
+  },
+  {
+   "id": "tools-ui-preview-no-default-fonts",
+   "what": "the preview's World leaves world_default_fonts out: a character the document's font lacks is .notdef",
+   "guards": [
+    "tools-port-declaration 7.8.12 (v8-arch-gyo2-1217-526-font-as-recommended)"
+   ],
+   "file": "tools/ui_editor/src/gui/EditorWindow.cpp",
+   "find": "\"world_ui\", \"world_default_fonts\"};\n",
+   "replace": "\"world_ui\"};\n",
+   "target": "gyo_ui_editor_gui_tests",
+   "cases": "*engine's fallback fonts*",
+   "expect": "\\[ui-editor-preview-fallback\\]"
   }
  ]
 }

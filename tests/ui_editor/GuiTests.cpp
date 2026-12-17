@@ -32,7 +32,9 @@
 #include "engine/render/RenderTargets.hpp"
 #include "engine/render_world/RenderWorldModule.hpp"
 #include "engine/time/MonotonicClock.hpp"
+#include "engine/text/TextLayout.hpp"
 #include "engine/ui/UiNode.hpp"
+#include "engine/ui/UiText.hpp"
 #include "engine/ui/UiRoot.hpp"
 #include "engine/window/Window.hpp"
 #include "engine/window/WindowModule.hpp"
@@ -50,6 +52,7 @@ namespace O = GYO::Engine::Orchestration;
 namespace R = GYO::Engine::Render;
 namespace RW = GYO::Engine::RenderWorld;
 namespace TW = GYO::Plugins::ImguiToolWindow;
+namespace TX = GYO::Engine::Text;
 namespace Ui = GYO::Engine::Ui;
 namespace W = GYO::Engine::Window;
 namespace gui = ui_editor::gui;
@@ -288,6 +291,30 @@ TEST_CASE("A font file that is not a font is a problem of the preview") {
     const std::vector<std::string> problems = gui::PreviewProblems(DocumentWorld(*product));
     REQUIRE(problems.size() == 1);
     CHECK(problems.front().find("not a font") != std::string::npos);
+}
+
+// The preview's text falls back to the engine's fonts: the document's font (a subset without 確, 認, ト nor any of
+// 說啟內戶她) still lays every character out with a glyph.
+TEST_CASE("A character the document's font lacks is drawn in the preview with the engine's fallback fonts") {
+    auto product = Make({});
+    ChooseFont(EditorIn(*product));
+    Add(EditorIn(*product), "text");
+    Frames(*product, 4);
+    REQUIRE(gui::PreviewProblems(DocumentWorld(*product)).empty());
+    const std::string fontId = EditorIn(*product).Document().fonts.at("default");
+    Ui::UiText* text = DocumentWorld(*product).ResourceMut<Ui::UiText>();
+    REQUIRE(text != nullptr);
+    REQUIRE(text->HasFont(fontId));
+    constexpr std::string_view kMixed = "確認ボタン說啟內戶她";
+    const TX::TextLayout* layout = text->Layout(fontId, 16.0F, kMixed);
+    REQUIRE(layout != nullptr);
+    REQUIRE(layout->glyphs.size() == 10);
+    std::size_t notdef = 0;
+    for (const TX::PositionedGlyph& glyph : layout->glyphs) {
+        if (glyph.glyph == 0) ++notdef;
+    }
+    CHECK_MESSAGE(notdef == 0, "[ui-editor-preview-fallback] no character of 確認ボタン說啟內戶她 is .notdef in the "
+                               "preview: " << notdef);
 }
 
 // An element world_ui lays out by a member the gizmo does not hold (its size from its content) has no gizmo: a drag

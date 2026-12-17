@@ -28,6 +28,7 @@
 #include "engine/camera/Camera.hpp"
 #include "engine/camera/CameraModule.hpp"
 #include "engine/camera_render/CameraRenderModule.hpp"
+#include "engine/default_fonts/DefaultFonts.hpp"
 #include "engine/entity_ids/EntityIdsModule.hpp"
 #include "engine/input/Input.hpp"
 #include "engine/input/InputModule.hpp"
@@ -211,8 +212,9 @@ O::RegisteredUnits Units() {
     AddModule<GYO::Engine::WorldRender::WorldRenderModule>(units, "world_render", {"render"});
     AddModule<RW::RenderWorldModule>(units, "render_world", {"render"});
     AddModule<GYO::Engine::CameraRender::CameraRenderModule>(units, "camera_render", {"render", "render_world"});
+    units.rows.push_back(Row("default_fonts", O::UnitKind::Module, true));
     units.rows.push_back(Row("imgui", O::UnitKind::Plugin, true, {"render", "camera"}));
-    AddPlugin<WI::WorldImguiPlugin>(units, "world_imgui", {"imgui", "input", "window", "world_time", "camera"});
+    AddPlugin<WI::WorldImguiPlugin>(units, "world_imgui", {"imgui", "default_fonts", "input", "window", "world_time", "camera"});
     AddPlugin<IR::ImguiRenderPlugin>(units, "imgui_render", {"imgui", "render", "render_world", "camera_render"});
     return units;
 }
@@ -973,8 +975,11 @@ TEST_CASE("imgui_context: two Products interleaved each use their own context, g
 
 // ---- T0-k: the font.
 
-TEST_CASE("imgui_font: Japanese glyphs from the font inside the library, no asset read") {
-    auto p = WithCamera();
+TEST_CASE("imgui_font: Japanese glyphs from the engine's font by default, no asset read") {
+    // The default font alone (BIZ UDPGothic has 日本語), without the default fallback fonts.
+    WI::WorldImguiOptions options;
+    options.fallbackFonts.clear();
+    auto p = WithCamera(&options);
     bool found = false;
     widget = [&] {
         Panel("p", {0, 0}, {100, 100}, [] { ImGui::TextUnformatted("日本語"); });
@@ -990,6 +995,7 @@ TEST_CASE("imgui_font: Japanese glyphs from the font inside the library, no asse
 TEST_CASE("imgui_font: no font bytes, Dear ImGui's own font") {
     WI::WorldImguiOptions options;
     options.font = {};
+    options.fallbackFonts.clear();
     auto p = WithCamera(&options);
     bool latin = false;
     bool kanji = true;
@@ -1001,6 +1007,36 @@ TEST_CASE("imgui_font: no font bytes, Dear ImGui's own font") {
     };
     Frames(*p, 2);
     CHECK_MESSAGE((latin && !kanji), "[imgui-font-own] Dear ImGui's font: Latin, no kanji");
+}
+
+TEST_CASE("imgui_font: by default the engine's fonts, BIZ UDPGothic and then Noto Sans CJK TC for what it lacks") {
+    // BIZ UDPGothic (TrueType) has 確認ボタン and none of 說啟內戶她; Noto Sans CJK TC (CFF outlines, read by Dear
+    // ImGui's stb_truetype) has them all.
+    const std::u32string characters = U"確認ボタン說啟內戶她";
+    constexpr std::size_t kFirstNotInBiz = 5;
+    auto p = WithCamera();
+    // Per character, the font source its glyph was loaded from (ImFontGlyph::SourceIdx, the order added); -1 none.
+    std::vector<int> sources;
+    widget = [&] {
+        Panel("p", {0, 0}, {100, 100}, [] { ImGui::TextUnformatted("確認ボタン說啟內戶她"); });
+        ImFontBaked* baked = ImGui::GetFont()->GetFontBaked(ImGui::GetFontSize());
+        sources.clear();
+        for (const char32_t character : characters) {
+            const ImFontGlyph* glyph = baked->FindGlyphNoFallback(static_cast<ImWchar>(character));
+            sources.push_back(glyph != nullptr ? static_cast<int>(glyph->SourceIdx) : -1);
+        }
+    };
+    Frames(*p, 2);
+    widget = nullptr;
+    std::string seen;
+    for (const int source : sources) seen += std::to_string(source) + " ";
+    REQUIRE(sources.size() == characters.size());
+    CHECK_MESSAGE(std::find(sources.begin(), sources.end(), -1) == sources.end(),
+                  "[imgui-font-default] every character of 確認ボタン說啟內戶她 has a glyph: sources " << seen);
+    // Source 0 is the font (BIZ UDPGothic), 1 the first fallback (Noto Sans CJK TC).
+    CHECK_MESSAGE((sources[0] == 0 && sources[kFirstNotInBiz] == 1),
+                  "[imgui-font-default-source] 確 from BIZ UDPGothic, 說 from Noto Sans CJK TC: sources " << seen);
+    MESSAGE("imgui_font default sources (確認ボタン說啟內戶她): " << seen);
 }
 
 // A test font's bytes (tests/common/text/fonts), read once and kept for the life of the program: Dear ImGui reads them
@@ -1026,7 +1062,8 @@ std::span<const std::byte> TestFontBytes(const char* path) {
 }
 
 TEST_CASE("imgui_font: fallback fonts are merged into the font, in order, for the characters it lacks") {
-    // GyoTextTestLatin has A and no kana; GyoTextTestKana and the library's font both have の; only the library's has 語.
+    // GyoTextTestLatin has A and no kana; GyoTextTestKana and the engine's first font both have の; only the engine's
+    // has 語.
     constexpr ImWchar kLatin = static_cast<ImWchar>(U'A');
     constexpr ImWchar kKana = static_cast<ImWchar>(U'の');
     constexpr ImWchar kLibraryOnly = static_cast<ImWchar>(U'語');
@@ -1059,16 +1096,17 @@ TEST_CASE("imgui_font: fallback fonts are merged into the font, in order, for th
 
     WI::WorldImguiOptions alone;
     alone.font = TestFontBytes(GYO_IMGUI_TEST_LATIN_FONT);
+    alone.fallbackFonts.clear();
     const Found without = glyphsOf(alone);
     CHECK_MESSAGE((without.latin && !without.kana), "[imgui-font-fallback] without fallback fonts: A, no の");
 
     WI::WorldImguiOptions merged;
     merged.font = TestFontBytes(GYO_IMGUI_TEST_LATIN_FONT);
-    merged.fallbackFonts = {TestFontBytes(GYO_IMGUI_TEST_KANA_FONT), Img::ToolFontBytes()};
+    merged.fallbackFonts = {TestFontBytes(GYO_IMGUI_TEST_KANA_FONT), GYO::Engine::DefaultFonts::Fonts()[0].bytes};
     const Found with = glyphsOf(merged);
     CHECK_MESSAGE(with.latin, "[imgui-font-fallback] A from the font");
     CHECK_MESSAGE(with.kana, "[imgui-font-fallback] の is a glyph of the font, loaded from a fallback");
-    // Sources in the order merged: 0 the Latin font, 1 the Kana font, 2 the library's (語 tells which one that is).
+    // Sources in the order merged: 0 the Latin font, 1 the Kana font, 2 the engine's first font (語 tells which one that is).
     // Both fallbacks have の: the first merged gives it.
     CHECK_MESSAGE((with.libraryOnlySource == 2 && with.kanaSource == 1),
                   "[imgui-font-fallback-order] の from the Kana font, merged first: の " << with.kanaSource

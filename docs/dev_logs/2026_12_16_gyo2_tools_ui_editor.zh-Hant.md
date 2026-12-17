@@ -63,6 +63,40 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
   - 第一輪（run 49803318683）在 windows-x64 只因 MSVC 的 C4456（`DragGizmo` 裡的 `scale` 遮住外層的 `scale`）失敗，修在 `8e1a945c9`。
   - 第三輪（run 49831404203，`bfea9b3b6`）linux-x64、windows-x64 通過；macos-arm64 兩次都因 GitHub 的 runner 容量不足沒有被接手而取消，不是測試失敗。
 
+## 12-17 中日文亂碼與字型的統一方案
+
+- **回報**：使用者說，ui_editor 加一個按鈕、按鈕上打漢字或日文，就出現亂碼。
+- **查到的原因**：
+  - ImGui 的輸入、Json 寫出、SDL 到 ImGui 的 UTF-8 都正常，用壞字型的假設也被測試推翻了。
+  - 真正的原因是字型缺字：工具與遊戲用的 BIZ UDPGothic 是日文字型，Big5 常用字 5,401 個缺 396 個（例：說、啟、內、戶、她）。缺的字 ImGui 畫成方框，Engine text 畫成 `.notdef`。
+- **使用者的兩次決定**：
+  - 先是「直接加字體」：`fe6137fa0` 加了 `UiText::AddFallbackFont` 與 ImGui 的 MergeMode。
+  - 再改成「字體得做一個統一方案，tools也是直接調用engine的能力」（HANDOFF `v8-arch-gyo2-1217-unified-font`）。宣告寫成第 7.8.12 節，使用者「字型照建議」核准（`-1217-526-font-as-recommended`）。
+- **做了什麼**：
+  - 新 Engine Module `default_fonts`：只有位元組，依賴 Base；嵌入 BIZ UDPGothic 與 Noto Sans CJK TC Regular。
+  - `world_default_fonts`：建 World 時，經 `UiText::AddFallbackFont` 把清單加進 world_ui。
+  - ImGui 的預設字型改從 `DefaultFonts::Fonts()` 取。拿掉 `Imgui::ToolFontBytes()` 與 `plugins/imgui/fonts/`。
+  - ui_editor 的文件 World 名單加上 `world_default_fonts`。
+- **下載與核對**：
+  - 字型取自 notofonts/noto-cjk `165c01b46ea5` 的 `Sans/SubsetOTF/TC/NotoSansTC-Regular.otf`：5,683,368 bytes，開頭 `OTTO`，SHA-256 `5bab0cb3…37537`。
+  - 授權取自 `a99a4354c689` 的 `Sans/LICENSE`：4,301 bytes。
+  - 兩者都和宣告寫的大小一致。
+- **Big5 覆蓋的實測**：用讀 cmap 的腳本（主 checkout `build/evidence/526-tools-ui/big5_cover.py`）量常用字 5,401 個：BIZ UDPGothic 缺 396，Noto Sans TC 缺 0，合併後缺 0。
+- **stb_truetype 讀 CFF 的實測**：可以讀。
+  - 環境：Dear ImGui 1.92.5，用 world_imgui 的預設選項跑一個 frame。
+  - 「確認ボタン說啟內戶她」十個字的 `FindGlyphNoFallback` 都找得到字形。
+  - `SourceIdx` 依序是 `0 0 0 0 0 1 1 1 1 1`：前五個來自 BIZ，後五個來自 Noto（CFF）。
+- **預覽**：
+  - 實作時發現，宣告的「world_ui 在就自動有 fallback」只對沒有列 Module 名單的 World 成立。ui_editor 的文件 World 有列名單（`EditorWindow.cpp` 的 `documentUnits`），所以照 boot_logo 的規則把 `world_default_fonts` 加進名單。
+  - 測試「A character the document's font lacks is drawn in the preview…」：文件字型用缺「確認ト」與五個繁體字的子集，十個字都不是 `.notdef`。
+  - 突變 `tools-ui-preview-no-default-fonts`（把名單裡那一項拿掉）killed。
+- **和宣告不同的地方**：
+  - World 的部分另立一個 Module `world_default_fonts`。照 `ui`／`world_ui` 的分法：`modules.csv` 一列一個 target，imgui 只連位元組那份、不連 world_ui。
+  - `DefaultFontsOptions` 放在 `WorldDefaultFonts` 這個 namespace。
+  - 字型加不進去時記在 Resource `DefaultFontsState`，World 照常跑。
+- **大小**：嵌入的兩個字型合計 10,198,628 bytes。每建一個 World，`FontData::FromBytes` 會各複製一次（宣告的停止條件寫的「先照做、記數字」）。
+- **突變**：`default_fonts` 8 條、imgui 3 條新加，加上殺它的測試被改過的 4 條重跑，再加預覽 1 條，全部 killed。
+
 ## 和宣告不同的地方
 
 - **Q-T4-2 的 id**：從「store 配」改成「呼叫端給 key」，是使用者的定案，宣告第 7.8 節已寫修訂。
@@ -96,3 +130,5 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
     - 計數器與 `Probe` 的不對稱：catalog 和放入值的生命序號編號方式不同；取代時救回的那一次沒有計數。
     - 測試：`SummaryTests` 用子字串比對 catalog 檔；用錯誤訊息的文字相等證明兩處是同一條規則。
 10. 測試的入口：純粹審查提議改成 Message，但 Message 一樣不是選單那條路，不採用；真正走選單要能注入 ImGui 的輸入。
+11. 列了 Module 名單的 World 不會自動帶 `world_default_fonts`（boot_logo 的規則也一樣）。Object_PvP 的 client World 有列名單：執行檔連進了字型的位元組，但 UiText 沒有 fallback。這一項併進〈後續小事〉「遊戲改用 Engine 預設字型」。
+12. `FontData` 不能不複製地包住嵌入的位元組，每建一個 World 會多複製約 10 MB。要改就得改 text 的公開介面。

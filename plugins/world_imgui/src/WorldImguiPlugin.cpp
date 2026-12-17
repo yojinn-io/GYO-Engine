@@ -710,6 +710,13 @@ Kernel::SystemOptions MountedAt(std::string name, const std::string& schedule, c
 
 } // namespace
 
+std::vector<std::span<const std::byte>> EngineFallbackFonts() {
+    const std::span<const Engine::DefaultFonts::EmbeddedFont> fonts = Engine::DefaultFonts::Fonts();
+    std::vector<std::span<const std::byte>> bytes;
+    for (const Engine::DefaultFonts::EmbeddedFont& font : fonts.subspan(1)) bytes.push_back(font.bytes);
+    return bytes;
+}
+
 void WorldImguiPlugin::Build(Engine::Orchestration::WorldSetup& setup) {
     const WorldImguiOptions options = OptionsOf(setup.Options<WorldImguiOptions>());
     Kernel::Registrar& r = setup.Registrar();

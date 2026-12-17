@@ -456,6 +456,45 @@
    "target": "gyo_imgui_tests",
    "cases": "imgui_font:*",
    "expect": "\\[imgui-font-fallback-order\\]"
+  },
+  {
+   "id": "tools-imgui-font-default-no-fallback",
+   "what": "world_imgui's default fallback fonts are empty: the engine's fonts after the first are not merged",
+   "guards": [
+    "tools-port-declaration 7.8.12 point 4"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "    for (const Engine::DefaultFonts::EmbeddedFont& font : fonts.subspan(1)) bytes.push_back(font.bytes);\n",
+   "replace": "    static_cast<void>(fonts);\n",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_font:*",
+   "expect": "\\[imgui-font-default\\]"
+  },
+  {
+   "id": "tools-imgui-font-default-first-again",
+   "what": "world_imgui's default fallback fonts start with the engine's first font, merged again into itself",
+   "guards": [
+    "tools-port-declaration 7.8.12 point 4"
+   ],
+   "file": "plugins/world_imgui/src/WorldImguiPlugin.cpp",
+   "find": "    for (const Engine::DefaultFonts::EmbeddedFont& font : fonts.subspan(1)) bytes.push_back(font.bytes);\n",
+   "replace": "    for (const Engine::DefaultFonts::EmbeddedFont& font : fonts) bytes.push_back(font.bytes);\n",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_font:*",
+   "expect": "\\[imgui-font-default-source\\]"
+  },
+  {
+   "id": "tools-imgui-font-default-main",
+   "what": "world_imgui's default font is the engine's second font, not its first",
+   "guards": [
+    "tools-port-declaration 7.8.12 point 4"
+   ],
+   "file": "plugins/world_imgui/include/plugins/world_imgui/WorldImguiPlugin.hpp",
+   "find": "    std::span<const std::byte> font = Engine::DefaultFonts::Fonts()[0].bytes;",
+   "replace": "    std::span<const std::byte> font = Engine::DefaultFonts::Fonts()[1].bytes;",
+   "target": "gyo_imgui_tests",
+   "cases": "imgui_font:*",
+   "expect": "\\[imgui-font-default-source\\]"
   }
  ]
 }

@@ -4,7 +4,7 @@
 
 | 列 | 放在哪 | 做什麼 |
 |---|---|---|
-| `imgui` | 函式庫（不進 World） | 釘住版本的 Dear ImGui（1.92.5）、嵌進函式庫的 CJK 字型（BIZ UDPGothic，OFL）、32 位元索引、每個執行緒一個「目前的 context」、兩半之間交接的資料 `ImguiFrame` 與 `ImguiTextureSet` |
+| `imgui` | 函式庫（不進 World） | 釘住版本的 Dear ImGui（1.92.5）、32 位元索引、每個執行緒一個「目前的 context」、兩半之間交接的資料 `ImguiFrame` 與 `ImguiTextureSet` |
 | `world_imgui` | 文件 World（工具的資料所在） | 這個 World 的 context；把 `input`、`window` 的資料餵給 Dear ImGui；畫組字中的字；幀尾把 draw data 抄進 `ImguiFrame`、把 Dear ImGui 的貼圖現在的樣子（帶 revision）放在 `ImguiTextureSet`；Dear ImGui 的意思變了才寫 `TextInputRequest` 與游標（`WindowRequest::cursorIcon`、`cursorVisible`）；送 `CopyToClipboard` |
 | `imgui_render` | 渲染 World（`extractFrom` 文件 World） | 讀抽出的 `ImguiFrame` 與 `ImguiTextureSet`：把為貼圖做的 `RenderTextures` 補到最新的 revision（同一份看兩次不多做事），畫面變成一個相機 Overlay 的 `Pass2D`。不碰 Dear ImGui 的 context |
 
@@ -14,7 +14,7 @@
 
 - 文件 World 放一個 2D 相機在主目標上（`Camera`、`Camera2d`、`CameraTarget{}`、`Projection`）。UI 畫在這個相機上。
 - 工具的 widget 是文件 World 的 System，掛在 `Update`（`ImguiBegin` 在 `PreUpdate`、`input` 的集合之後；`ImguiEnd` 在 `PostUpdate`）。System 裡直接呼叫 `ImGui::…`：那一刻這個 World 的 context 是 current 的，`ImguiEnd` 之後還給執行緒原來的 context。
-- 設定：文件 World 的 `options` 放 `WorldImguiOptions`（字型與字的大小、`imgui.ini` 的位置、`ImguiBegin`／`ImguiEnd` 掛在哪）。字型預設是嵌入的 CJK 字型；`font` 給別的字型檔的位元組（要活得比 World 久），給空的就用 Dear ImGui 自己的字型（只有拉丁字母）。`imgui.ini` 寫在 `settingsDirectory`，沒給時寫在 `UserDataDirectory(settingsOrganization, settingsApplication)`；兩者都沒有就不存。
+- 設定：文件 World 的 `options` 放 `WorldImguiOptions`（字型與字的大小、`imgui.ini` 的位置、`ImguiBegin`／`ImguiEnd` 掛在哪）。字型預設是 Engine 的字型（Engine Module `default_fonts`，[default-fonts.zh-Hant.md](../../docs/architecture/target/v2/default-fonts.zh-Hant.md)）：`font` 是 BIZ UDPGothic，`fallbackFonts` 是 Noto Sans CJK TC（BIZ 沒有的字，例：說、啟）。`font` 給別的字型檔的位元組（要活得比 World 久），給空的就用 Dear ImGui 自己的字型（只有拉丁字母）；`fallbackFonts` 給別的清單或空的。`imgui.ini` 寫在 `settingsDirectory`，沒給時寫在 `UserDataDirectory(settingsOrganization, settingsApplication)`；兩者都沒有就不存。
 
 ## 相機
 

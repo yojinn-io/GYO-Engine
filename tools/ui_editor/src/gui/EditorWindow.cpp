@@ -356,7 +356,9 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
     toolWindow.size = {1600, 960};
     toolWindow.settingsApplication = "ui_editor";
     toolWindow.closeMessage = "The document has changes that are not saved.";
-    toolWindow.documentUnits = {"world_asset", "world_picking", "world_ui"};
+    // world_default_fonts: the engine's fallback fonts in world_ui's UiText, so a character the document's font lacks
+    // is drawn all the same.
+    toolWindow.documentUnits = {"world_asset", "world_picking", "world_ui", "world_default_fonts"};
     toolWindow.renderUnits = {"ui_render"};
     if (windowed) {
         toolWindow.documentBackend = {"sdl_window"};
