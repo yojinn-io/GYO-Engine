@@ -2,7 +2,7 @@
 
 更新：2026-12-17（驗證完成；再合 gyo2 後翻找兩案的 L1 回歸；合併 gyo2 後的 L1 回歸、Linux 完整重跑；2026-12-16 L1 回歸與方向 1；2026-12-14 新頁）。
 
-**狀態：驗證完成（L1 三平台綠；Linux 完整重跑 194/194 killed；翻找兩案的突變 2/2 killed），交使用者核准。合併要使用者另外說「合併」。**
+**狀態：已合併（2026-12-17，#517 `c56e14d18`，`-1217-merge-517`；主會話依常設合併授權合併）。** 合併前的狀態：驗證完成（L1 三平台綠；Linux 完整重跑 194/194 killed；翻找兩案的突變 2/2 killed）。
 
 - PR：[yojinn-io/GYO-Engine#517](https://github.com/yojinn-io/GYO-Engine/pull/517)
 - 宣告：[depart-shot-flaky-declaration.zh-Hant.md](depart-shot-flaky-declaration.zh-Hant.md)（2026-12-13 核准 A＋B；第 6 節是實作紀錄）。
