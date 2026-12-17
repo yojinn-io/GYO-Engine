@@ -92,3 +92,7 @@ asset、timeline、world_timeline 三個目錄共 149 條：VALID，149/149 kill
 - Engine 這一層（asset、timeline、timeline_model、world_timeline 的程式與測試）：gyo2 這段改了 0 個檔。
 - 產品 `ClientWorld.cpp`：gyo2 改的段落與本批的兩段（`TrackReadiness` 的順序表、`BuildGame` 的 `AddSystem`）不重疊，merge 沒有衝突；`DepartureView.*` gyo2 沒改。
 - 在合併後的樹上重算：本批改動行 ±3 行上的突變仍是那 8 條（asset 5、timeline 3），find 都找得到、沒有 stale；產品目錄在本批改動行上沒有突變。殺它們的測試 gyo2 沒改。這 8 條在 Linux 重跑（head `5f333fd19`）與本機都 killed。
+
+## L1 第三次（run 49952461192，合併 gyo2 後的 `0eb0846ba`）：三平台全綠
+
+linux-x64、windows-x64、macos-arm64 success，CI gate success。對 `origin/gyo2` `cfe6c541a` 的 merge-tree 沒有衝突。
