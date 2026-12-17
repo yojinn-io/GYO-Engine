@@ -5,7 +5,7 @@
 
 #include "engine/asset/ContentPath.hpp"
 
-#include <map>
+#include <algorithm>
 #include <utility>
 
 namespace asset_builder::detail {
@@ -22,33 +22,46 @@ std::string Join(const std::vector<std::string>& paths) {
 
 } // namespace
 
-Result<CatalogPlan> PlanCatalogEdits(const Asset::Content& content, const std::span<const RegistrationRequest> requests) {
+Asset::Content WithoutEntries(const Asset::Content& content, const std::span<const std::string> removals) {
+    Asset::Content left = content;
+    for (Asset::Catalog& catalog : left.catalogs) {
+        std::erase_if(catalog.assets, [&](const Asset::CatalogEntry& entry) {
+            return std::find(removals.begin(), removals.end(), entry.id.Text()) != removals.end();
+        });
+    }
+    return left;
+}
+
+Result<CatalogPlan> PlanCatalogEdits(const Asset::Content& content, const std::span<const RegistrationRequest> requests,
+                                     const std::span<const std::string> removals) {
     CatalogPlan plan;
-    plan.planned = content;
-    std::map<std::size_t, std::vector<RegistrationRequest>> byCatalog;
+    plan.planned = WithoutEntries(content, removals);
     for (const RegistrationRequest& request : requests) {
-        auto planned = PlanRegistration(content, request);
+        // Against what the requests before it leave, so an entry one moves away no longer holds its old path.
+        auto planned = PlanRegistration(plan.planned, request);
         if (!planned) return Base::Err(std::move(planned).error());
-        byCatalog[planned->catalog].push_back(request);
+        Asset::Catalog& catalog = plan.planned.catalogs[planned->catalog];
+        catalog = PlannedCatalog(catalog, request);
         plan.registrations.push_back(std::move(planned).value());
     }
-    for (const auto& [catalog, going] : byCatalog) {
-        Asset::Catalog planned = PlannedCatalog(content.catalogs[catalog], going);
-        if (planned == content.catalogs[catalog]) continue; // nothing to register: the file is left as it is
+    for (std::size_t catalog = 0; catalog < content.catalogs.size(); ++catalog) {
+        const Asset::Catalog& planned = plan.planned.catalogs[catalog];
+        if (planned == content.catalogs[catalog]) continue; // nothing to change: the file is left as it is
         auto text = Asset::WriteCatalog(planned, Asset::CatalogLayout::Lines);
         if (!text) {
             return Base::Err(Error::Make(ErrorCode::InvalidCatalog, "the catalog cannot be written",
                                          content.manifest.catalogs[catalog] + ": " + Base::Describe(text.error())));
         }
         plan.edits.push_back({catalog, std::move(text).value()});
-        plan.planned.catalogs[catalog] = std::move(planned);
     }
     return plan;
 }
 
 Result<std::vector<std::string>> WriteContent(const std::string& root, const Asset::Content& content,
                                               const std::span<const FileWrite> files,
-                                              const std::span<const CatalogEdit> edits, const Asset::Content& planned) {
+                                              const std::span<const CatalogEdit> edits,
+                                              const std::span<const std::string> deletions, const Asset::Content& planned,
+                                              const FileWrite* const last) {
     std::vector<std::string> written;
     const auto write = [&](const std::string& contentPath, const std::span<const std::byte> bytes) -> Result<void> {
         if (auto done = WriteFileReplacing(Asset::JoinContentRoot(root, contentPath), bytes); !done) {
@@ -67,6 +80,24 @@ Result<std::vector<std::string>> WriteContent(const std::string& root, const Ass
             return Base::Err(std::move(done).error());
         }
     }
+    std::vector<std::string> removed;
+    const auto before = [&] { return "; written before it: " + Join(written) + "; removed before it: " + Join(removed); };
+    for (const std::string& contentPath : deletions) {
+        if (auto done = RemoveIfPresent(Asset::JoinContentRoot(root, contentPath)); !done) {
+            Error error = std::move(done).error();
+            error.detail += before();
+            return Base::Err(std::move(error));
+        }
+        removed.push_back(contentPath);
+    }
+    const auto readsBack = [&](const FileWrite& file) -> Result<void> {
+        auto bytes = ReadFile(Asset::JoinContentRoot(root, file.contentPath));
+        if (!bytes) return Base::Err(std::move(bytes).error());
+        if (AsText(*bytes) != AsText(file.bytes)) {
+            return Base::Err(Error::Make(ErrorCode::WriteFailed, "a file does not read back as written", file.contentPath));
+        }
+        return {};
+    };
 
     auto reread = ReadContentRoot(root);
     if (!reread || *reread != planned) {
@@ -74,10 +105,21 @@ Result<std::vector<std::string>> WriteContent(const std::string& root, const Ass
                                      "written: " + Join(written)));
     }
     for (const FileWrite& file : files) {
-        auto bytes = ReadFile(Asset::JoinContentRoot(root, file.contentPath));
-        if (!bytes || AsText(*bytes) != AsText(file.bytes)) {
-            return Base::Err(Error::Make(ErrorCode::WriteFailed, "a file does not read back as written", file.contentPath));
+        if (auto done = readsBack(file); !done) return Base::Err(std::move(done).error());
+    }
+    for (const std::string& contentPath : deletions) {
+        auto exists = Exists(Asset::JoinContentRoot(root, contentPath));
+        if (!exists) return Base::Err(std::move(exists).error());
+        if (*exists) return Base::Err(Error::Make(ErrorCode::WriteFailed, "a removed file is still there", contentPath));
+    }
+    if (last != nullptr) {
+        if (auto done = WriteFileReplacing(Asset::JoinContentRoot(root, last->contentPath), last->bytes); !done) {
+            Error error = std::move(done).error();
+            error.detail += before();
+            return Base::Err(std::move(error));
         }
+        written.push_back(last->contentPath);
+        if (auto done = readsBack(*last); !done) return Base::Err(std::move(done).error());
     }
     return written;
 }
