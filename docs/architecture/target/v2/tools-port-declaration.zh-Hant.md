@@ -24,7 +24,7 @@
 | T1b | PR #487、L1 三平台過、toolchain 列三平台過；已合併（#487、`6b677411f`，2026-12-11） | 12-10 主會話轉來開工。<br>寫完：視窗、`gui` 預設變體、`release=true`、`checks.json`。<br>**授權告示**：使用者 12-11 選 A（第 7.5 節）；修訂 3 改成「檔不在只警告」（`v8-arch-gyo2-1211-license-missing-warns`）。<br>審查：設計審查（blocker 0、should 2、nit 7）與純粹 Code Review（Opus，15 點）都做完，處理見第 7.4 節的表。<br>本機（Intel macOS）：ctest 317 全過（doctest 43 案、GUI 3 案），合併 gyo2 後 318；突變 21/21 killed。<br>CI：L1 run 48599353463 三平台過，和 T1a 的時間差在 ±4 分鐘內（dev_log）；package-trial run 48599345603（手動，repo 沒有 `package` label）toolchain 列三平台過。<br>分類與偏離見第 7.4 節 |
 | T2 | 已合併（#490、`4ca33b1f6`，2026-12-12） | 12-11 主會話轉來「開始 T2」。<br>寫完：編輯核心（`51bb54f49`）、`plugins/imgui_tool_window`（原名 `tool_shell`；audio_editor 改用）、`gui` 預設變體、`release=true`、`checks.json`、README（鍵表）。<br>審查：設計審查（blocker 0、should 3、nit 8）；純粹 Code Review 的共用 plugin 用 Fable、voxel＋audio 用 Opus，都沒有 blocker；處理見第 7.6 節的表。工具控制器記成 T5 的第一步。<br>本機（Intel macOS）：ctest 326 全過；突變：共用 plugin 8/8、voxel 60/60、audio 40/40 killed。<br>共用 plugin 先以 `plugins/tool_shell` 提交；使用者 12-11 定名 `imgui_tool_window`（HANDOFF `v8-arch-gyo2-1211-imgui-tool-window`），同一 PR 改名搬到 `plugins/imgui_tool_window/`，突變 ID 改成 `tools-window-*`，用詞表 4.1 的 Plugin 列補通用規則。<br>CI：L1 run 48647801680 三平台全綠（linux-x64、macos-arm64、windows-x64）；改名後 run 48743975953 三平台全綠 |
 | T3 | 已合併（#501、`4de50fd4b`，2026-12-14） | 12-12 主會話轉來「開始 T3」（HANDOFF `v8-arch-gyo2-1212-tools-t3-start`）；修訂 1～7 見第 7.7 節；合併記錄在 HANDOFF `-1214-merge-501-488-516`；留下的 T3-2（orbit 共用）在〈後續小事〉 |
-| T4 | 實作完成，待合併（第 7.8 節）；draft PR #526 | 12-16 主會話轉來「開始 T4」（使用者 12-16「開計劃中的卡」）。基底 `origin/gyo2` `01d5cc51d`。**12-16 動工前核准**（使用者「照建議，都核准」，HANDOFF `v8-arch-gyo2-1216-approve-wave1`）：第 7.8.10 節六項照宣告，**但 Q-T4-2＝A**（不是卡片推薦的 B），估時 32～42 h。**實作中的兩次修訂**：放入值的身分改成呼叫端給 key（12-16 使用者定案 B，HANDOFF `v8-arch-gyo2-1216-approve-512-526-500`）；重建放入值這一部分（12-17 使用者定案 A，HANDOFF `v8-arch-gyo2-1217-approve-526-524-517`）。Engine 那一段純粹 Code Review 四輪（Fable／high），第四輪無 bug。經過見 [dev_log](../../../dev_logs/2026_12_16_gyo2_tools_ui_editor.zh-Hant.md) |
+| T4 | 字型的統一方案待核准（第 7.8.12 節），其餘實作完成；draft PR #526 | 12-16 主會話轉來「開始 T4」（使用者 12-16「開計劃中的卡」）。基底 `origin/gyo2` `01d5cc51d`。**12-16 動工前核准**（使用者「照建議，都核准」，HANDOFF `v8-arch-gyo2-1216-approve-wave1`）：第 7.8.10 節六項照宣告，**但 Q-T4-2＝A**（不是卡片推薦的 B），估時 32～42 h。**實作中的兩次修訂**：放入值的身分改成呼叫端給 key（12-16 使用者定案 B，HANDOFF `v8-arch-gyo2-1216-approve-512-526-500`）；重建放入值這一部分（12-17 使用者定案 A，HANDOFF `v8-arch-gyo2-1217-approve-526-524-517`）。Engine 那一段純粹 Code Review 四輪（Fable／high），第四輪無 bug。**12-17 字型的統一方案**（使用者，HANDOFF `v8-arch-gyo2-1217-unified-font`）：宣告修訂見第 7.8.12 節，**待核准**；缺字 fallback 的機制已做（`fe6137fa0`）。經過見 [dev_log](../../../dev_logs/2026_12_16_gyo2_tools_ui_editor.zh-Hant.md) |
 | T5 | 未開始（排在 T4 合併之後，主會話 12-16） | — |
 
 ---
@@ -1152,6 +1152,132 @@ T4 ui_editor
 2. **AssetBuilder 的 `gyo.ui_source` 轉換器**：照第 7.8.3 節的對應表與第 7.8.4 節的右欄。觸發：T4 合併後；併進 AssetBuilder 線（AB-adopt 或之後的子宣告），brief 帶第 7.8.3、7.8.4 節。
 3. **voxel_map_editor 的換檔提問統一**（改成和另外四個一樣的提問，第 7.8.6 節）。觸發：下一次動 `tools/voxel_map_editor/src/gui/` 的批（和 #497 待開卡 (2) 同批）。
 4. ~~Q-T4-2 選 C 時的作者持有文件圖片~~：Q-T4-2＝A，T4 內做，不開卡。
+
+#### 7.8.12 修訂：字型的統一方案（12-17，**待核准**，核准前不實作）
+
+**起因**：使用者回報 ui_editor 的按鈕打漢字或日文時出現亂碼。原本的做法是：把缺字用的字型放進 `plugins/imgui/fonts/`，再在 imgui 與 UiText 各接一次（HANDOFF `v8-arch-gyo2-1217-526-add-font`）。使用者 12-17 改定方向（HANDOFF `v8-arch-gyo2-1217-unified-font`），原話：「字體得做一個統一方案，tools也是直接調用engine的能力」。這一節取代原本的做法，也取代第 10 節 L-4（「工具的字型放 `plugins/imgui/fonts/`、嵌進 `imgui`」）。
+
+**現況**（照 gyo2 `46168d84b`＋本分支 `fe6137fa0` 查）：
+
+| 誰 | 字型從哪來 | 缺字時 |
+|---|---|---|
+| ImGui（四個工具） | `plugins/imgui/fonts/BIZUDPGothic-Regular.ttf`，建置時嵌進 `gyo_imgui`（`plugins/imgui/CMakeLists.txt:20-28`、`EmbedFont.cmake`），`WorldImguiOptions::font` 的預設值是 `Imgui::ToolFontBytes()` | 方框（ImGui 的 fallback 字元） |
+| world_ui（遊戲的 gyo.ui、ui_editor 預覽、performance_overlay） | 文件的 `fonts` 表指 asset id（`UiDocumentLoader.cpp:48-51`，loader 的依賴邊）；預覽則以路徑加進 UiText（`tools/ui_editor/src/gui/Preview.cpp:119-136`） | `.notdef` |
+| 遊戲自己的 HUD | 直接開 `TextContext`（`games/object_fps_pvp/src/client/ClientWorld.cpp:1295-1300`、`games/object_connect/src/runtime/RuntimeWorld.cpp:157`），字型是 catalog 的 `object_*.font.ui` | `.notdef` |
+| 檔案 | 同一份 `BIZUDPGothic-Regular.ttf`（4,515,260 bytes）在 repo 有三份：`plugins/imgui/fonts/`、`assets/object_fps_pvp/fonts/`、`assets/object_connect/fonts/` | — |
+
+主會話用 Big5 常用字 5,401 個比對：BIZ UDPGothic 缺 396 個（例：說、啟、內、戶、她）。遊戲自己的文字缺字 0 個，但玩家名稱接受任意 Unicode。
+
+`fe6137fa0` 已經加好兩樣機制，都還沒有預設的字型：`UiText::AddFallbackFont`（全文共用一份有序的 fallback 清單），以及 `Imgui::MergeFontFromBytes`＋`WorldImguiOptions::fallbackFonts`（ImGui 的 MergeMode）。
+
+**別家怎麼做**（本機原始碼 `~/Code/GitHome`）：
+
+- **Godot（遊戲執行時）**：
+  - Engine 帶一個預設字型，建置時嵌進 library：`scene/theme/SCsub:13-15` 的 `OpenSans_SemiBold.woff2`。
+  - 選它的地方是 `scene/theme/default_theme.cpp:1416-1433`。註解說刻意選小檔，因為它同時嵌在編輯器與匯出的遊戲裡。
+  - 作者在 Project Settings 的 `gui/theme/custom_font` 換掉它（`scene/theme/theme_db.cpp:58`、`:79-84`）。
+  - 它是 ThemeDB 的 `fallback_font`（`default_theme.cpp:1458`、`theme_db.h:85`）。
+- **Godot（編輯器）**：
+  - 編輯器的 UI 用 Engine 自己的 Control 與 Font 畫，所以「工具用 Engine 的字型能力」是自然成立的。
+  - 嵌進的字型都來自 `thirdparty/fonts/`（`editor/themes/SCsub:9-17`）。主字型 Inter（`editor/themes/editor_fonts.cpp:158`）。
+  - 依序串成 fallbacks（`:199-218`），最後 `default_font->set_fallbacks(fallbacks)`（`:224`）。清單裡有各文字系統的 Noto、作業系統的 Noto Sans CJK（有才加）、`DroidSansFallback`（中文與韓文），以及 `DroidSansJapanese`（日文）。
+  - 作者在 `interface/editor/fonts/main_font` 換主字型（`:271`）。
+  - **這些 CJK fallback 只在編輯器**，不進匯出的遊戲。
+- **Bevy**：
+  - `bevy_text` 在 feature `default_font`（預設開，`Cargo.toml:644`）時，把 `FiraMono-subset.ttf` 編進 crate（`crates/bevy_text/src/lib.rs:85-86`）。
+  - 用 `assets.insert(AssetId::default(), …)` 放進 asset 表（`lib.rs:146-152`）。字型 handle 用預設值的文字就用它；作者在同一個預設 handle 放自己的字型就換掉（`text.rs:284-292`）。
+  - 缺字的 fallback：`FontSource::List` 的有序清單（`text.rs:300`），或 parley/fontique 依作業系統字型自動挑（`text.rs:274-286`、`parley_context.rs:67-90`）。
+  - 關掉 feature 就不帶字型。
+
+**取法**：
+
+- Engine 帶字型，做成可以不連結的 Module，等於 Bevy 的 feature 與 Godot 的嵌入。
+- 主字型＋有序的 fallback 清單，照 Godot 編輯器。
+- 作者可以換主字型與清單，照兩家的設定。
+- 不挑作業系統字型（Bevy、Godot 編輯器都會挑）：結果依機器而變，不合 TX-8（相同輸入、相同結果），也等於 Engine 替作者選字型。
+- 主字型不換成 Godot 那樣只有拉丁字母的小字型：GYO 的工具與遊戲都要日文，BIZ UDPGothic 本來就在三處用。
+
+**統一方案（提案）**：
+
+1. **位置**：新 Engine Module `engine/modules/default_fonts`（`GYO::DefaultFonts`，登記在 `config/modules.csv`）。
+   - 不放 `text`：`text` 只提供機制、不帶資料，第三方的界線是 TX-1。
+   - 不放 `plugins/imgui`：照使用者原話，工具用 Engine 的能力。
+   - 照 `boot_logo` 的先例（Engine Module 在建置時嵌入自己的檔：`engine/modules/boot_logo/CMakeLists.txt:1-10`）。`plugins/imgui/EmbedFont.cmake` 搬過去。
+   - 字型檔與 OFL 全文放 `engine/modules/default_fonts/fonts/`，授權用 `gyo_third_party_license` 登記在這個 target（第 7.5 節的機制）。
+2. **內容與順序**：[0] BIZ UDPGothic Regular（拉丁、假名、JIS 漢字，現有那一份），[1] 補缺字的字型（Q-F1）。
+3. **介面**（名字可在實作時照同組 API 調）：
+   - 位元組的部分只依賴 Base：`std::span<const EmbeddedFont> Fonts() noexcept`，其中 `EmbeddedFont{std::string_view name; std::span<const std::byte> bytes;}`。
+   - World 的部分：建 World 時，把選項裡的清單依序經 `UiText::AddFallbackFont` 加進 world_ui 的 UiText。選項 `DefaultFontsOptions::fallbacks` 的預設是 `Fonts()`。
+   - 兩部分要分成兩個 target 還是一個，實作第 1 步照 `config/modules.csv` 的規則判。目的是讓 imgui plugin 只連位元組那一份，不連到 world_ui。
+4. **誰用**：
+   - **ImGui**：`WorldImguiOptions::font` 的預設改成 `DefaultFonts::Fonts()[0]`，`fallbackFonts` 的預設改成其餘的。拿掉 `Imgui::ToolFontBytes()`、`plugins/imgui/fonts/`，以及 `gyo_imgui` 的字型授權登記。
+   - **world_ui**（遊戲的 gyo.ui、performance_overlay、ui_editor 預覽）：Module 在就自動有 fallback。文件指的字型仍是主字型，缺字才退到 Engine 的清單。gyo.ui 的資料契約不改。
+   - **遊戲直接開 `TextContext` 的 HUD**：自己要的話用 `Fonts()` 的位元組加 fallback。這一批不改遊戲的程式（Q-F2）。
+5. **作者怎麼換**（AGENTS §1.10）：
+   - 不要 Engine 的字型：組合裡不放這個 Module，執行檔就不帶這些位元組（照 Bevy 關 feature）。
+   - 換清單：設 `DefaultFontsOptions::fallbacks`。
+   - 加自己的：`UiText::AddFallbackFont`。
+   - 換 ImGui 的主字型：設 `WorldImguiOptions::font`。
+   - 文件的主字型照舊由作者在 gyo.ui 指定。
+6. **大小**：執行檔多出 BIZ 4.5 MB 加上 Q-F1 的字型。
+   - 遊戲 client 現在本來就在內容裡帶一份 4.5 MB 的 BIZ；Q-F2＝A 時，這份仍在內容裡，執行檔又多出嵌入的一份。
+   - 不畫 UI 的 Product（例：Match 伺服器）不放這個 Module，就不受影響。
+7. **既有決定的變動**：
+   - `performance-overlay-declaration.zh-Hant.md` 第 139 行「GYO 的 Engine 不帶字型（授權與大小）」由使用者的統一方案推翻。
+   - overlay「沒給字型就是啟動錯誤」這一批不改（改成用 Engine 預設要改 overlay 的公開選項），列〈後續小事〉。
+
+**`fe6137fa0` 怎麼接**：
+
+- `UiText::AddFallbackFont` 保留，是 world_ui 這一側的機制（Godot 的 `Font::set_fallbacks`）。
+- `Imgui::MergeFontFromBytes`、`WorldImguiOptions::fallbackFonts` 保留，只改預設值（第 4 點）。
+- 位置都不搬。
+
+**Q-F1 補缺字的字型**（**下載要使用者明確同意**）：
+
+| | 字型 | 取得 | 大小 | 取捨 |
+|---|---|---|---|---|
+| **A（推薦）** | Noto Sans CJK TC Regular（region subset，`NotoSansTC-Regular.otf`，CFF 輪廓），SIL OFL 1.1 | 下載兩個檔：`https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/SubsetOTF/TC/NotoSansTC-Regular.otf`（該檔最後一次變更的 commit，2021-04-30）與 `https://raw.githubusercontent.com/notofonts/noto-cjk/a99a4354c68964f6bfac488d01010b1fb6d9178a/Sans/LICENSE`（4,301 bytes）。下載後記 SHA-256 | 5,683,368 bytes（約 5.4 MiB），進 git | 官方原檔、不經轉換。字形照台灣標準，涵蓋 Big5（未實測，下載後用主會話那 5,401 字驗）。`text` 的資料契約收 `OTTO`；ImGui 1.92 的 stb_truetype 讀 CFF（未實測，第 2 步測） |
+| B | 同 A，用 fontTools 裁成 Big5＋常用符號的子集 | 除了 A 的兩個檔，還要在 Docker 裡裝 fontTools（照 12-12 Mac Docker 輕量工作的許可，不裝進本機 Python） | 未量（估 2 MB 左右） | 小，但不是上游原檔：裁的步驟要寫腳本、留在 repo，換版時重跑；裁掉的字一樣是缺字 |
+| C | Godot 用的 `DroidSansFallback`（Apache 2.0，本機 `~/Code/GitHome/godot/thirdparty/fonts/DroidSansFallback.woff2`，1,192,544 bytes） | 不用下載字型，但 `text` 的契約不收 WOFF2（「font」契約第 1 條），ImGui 也讀不了，所以要轉檔：一樣得在 Docker 裡裝 fontTools＋brotli | 轉成 TTF 後未量 | 2010 年的字型，字形不分地區（「中日共用」字形） |
+
+韓文、泰文、阿拉伯文等，A、B、C 都不涵蓋。玩家名稱裡出現時仍是 `.notdef`；要補就照 Godot 編輯器在清單後再加字型，另開卡。
+
+**Q-F2 重複的字型檔怎麼收**：
+
+| | 做法 | 碰到別卡的檔 |
+|---|---|---|
+| **A（推薦）** | 這一批只收工具那一份（拿掉 `plugins/imgui/fonts/`，Engine 那份成為唯一的嵌入來源）。遊戲兩份照舊，是作者選的內容字型；遊戲經 world_ui 自動得到 Engine 的 fallback。遊戲改用 Engine 的預設、刪掉兩份，另開卡 | 不碰。新增 `config/modules.csv` 一行，#525 也改這個檔，合併時解 |
+| B | 這一批一併讓遊戲改用 Engine 預設、刪掉 `assets/object_*/fonts/` 與 `LICENSES/` 兩份。gyo.ui 文件要能指 Engine 的字型：依賴邊指到放入值，現在是 `ReferenceToAddedValue`（12-17 定案 A），所以要改 ui loader 的引用規則（上段，gyo.ui 的契約） | `assets/object_fps_pvp/asset_catalog.json`、`ui/pvp_game.json`（#474）、`ClientWorld.cpp`（#474、#499、#510、#523）；要等它們合併 |
+
+**步驟與估時**（Q-F1＝A、Q-F2＝A）：
+
+```text
+統一字型（T4 內）
+├─ 第 1 步  high｜default_fonts Module：嵌入、Fonts()、World 的部分、modules.csv、授權登記、測試、突變        3～4 h
+├─ 第 2 步  high｜imgui／world_imgui 改用 Engine：拿掉 ToolFontBytes 與 plugins/imgui/fonts、改預設值          1.5 h
+├─ 第 3 步  high｜顯示測試：「確認ボタン」加繁體字（說、啟、內、戶、她），UiText 與 ImGui 兩邊都沒有缺字；
+│              Big5 常用字 5,401 個的覆蓋實測；預覽實機看一次                                              1.5～2 h
+├─ 第 4 步  medium｜文件：default_fonts 的頁、text／ui／world_imgui／本宣告 L-4 改寫、dev_log                  1 h
+└─ 第 5 步  high｜純粹 Code Review（Engine 機制：Fable／high）、修正、L1 三平台（補 macOS 那次）             2～3 h
+```
+
+- **加 9～11.5 h**。T4 的停止線 63 h 不變。
+- 進度用牆鐘算：核准（12-16 19:15）到這次修訂約 15 h，多個子代理並行，所以不是工時；dev_log 的子代理時間合計也在線內。
+- 不含已做完的 `fe6137fa0`（機制與測試）。
+- Q-F1＝B 時加約 1.5 h（裁字的腳本與 Docker）。Q-F2＝B 時加約 4～6 h（ui loader 的引用規則＋遊戲兩處），而且要等別的卡合併。
+
+**停止條件**（加在第 7.8.9 節之外）：
+
+- `text` 的公開介面要改才放得進 Engine 的字型（例：`FontData` 要能不複製地包住嵌入的位元組）→ 停、回報。照現在的 `FromBytes(std::vector&&)` 會多複製一次，啟動時約 10 MB，先照做並記數字。
+- ImGui 讀不了 Q-F1 的字型 → 停、帶版本與原始碼行號回報。
+- 遊戲包因 `default_fonts` 的授權登記而失敗 → 停。
+
+**要核准的**：
+
+1. 統一方案的位置與形（第 1～7 點）。
+2. Q-F1（推薦 A），以及同意下載 A 的兩個檔。
+3. Q-F2（推薦 A）。
+4. 估時加 9～11.5 h。
 
 ## 8. 停止條件
 
