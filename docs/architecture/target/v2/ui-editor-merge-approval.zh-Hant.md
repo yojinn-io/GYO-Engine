@@ -1,8 +1,8 @@
 # 合併前核准：ui_editor 與字型的統一方案（`v8-arch-gyo2-tools-ui`）
 
-更新：2026-12-17。**狀態：實作完成、純淨審查修正完、驗證完，等合併前核准。** 合併要使用者另外說「合併」。
+更新：2026-12-17。**狀態：已合併（2026-12-17，#526 `b903ad2cf`，`-1217-merge-526`；第 2 節三處差異與第 3 節使用者照建議核准）。**
 
-- PR：[yojinn-io/GYO-Engine#526](https://github.com/yojinn-io/GYO-Engine/pull/526)（draft，base `gyo2`）。
+- PR：[yojinn-io/GYO-Engine#526](https://github.com/yojinn-io/GYO-Engine/pull/526)（已合併，base `gyo2`）。
 - 宣告：[tools-port-declaration.zh-Hant.md](tools-port-declaration.zh-Hant.md) 第 7.8 節（T4 子批宣告），以及第 7.8.12 節（字型的統一方案）。
 - dev_log：[2026_12_16_gyo2_tools_ui_editor.zh-Hant.md](../../../dev_logs/2026_12_16_gyo2_tools_ui_editor.zh-Hant.md)。
 
