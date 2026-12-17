@@ -445,6 +445,11 @@ Engine 機制
 | **#505 Kernel 跟隨卡的結構後續**（核准頁 `kernel-follow-target-merge-approval.zh-Hant.md`〈後續小事〉，純淨 Code Review #1／#11、兩份審查共提的窗口起點）：(1) `ApplySync` 的 `phase` 拆成 Method Object，一起收通知 identity 的型別、`Kind*` 與索引統一、銷毀紀錄清除時機集中、旗標計算的位置、N-4（第 5、5b 步的 `notice` 合併）；(2) `RelationshipTests.cpp` 的 ktf 一節拆成獨立檔、測試工具共用（已大到 MSVC 要 `/bigobj`）；(3) 窗口起點放進 `SystemContext`。render 突變 4 條 stale 已另列 | #505 核准頁 | 下一張動 `ApplySync`／Kernel 關係套用的卡；(2) 也可在下一次加 Relationship 測試時做 |
 | **Windows D3D12 判定逐 device 配對**：`build/ci/windows/d3d12_messages.py` 第 5 條用計數，同一 device 印兩次「Validation layers enabled」會多算一個（未觀測過） | #500 純淨審查 N3、核准頁第 4 節 | 下一次動 `d3d12_messages.py` 的批 |
 | **Linux CI 裝 Vulkan 驗證層**（`VK_LAYER_KHRONOS_validation`）：現在 Lavapipe 上只有 SDL 前端檢查 | #500 宣告第 8 節決定 3、核准頁第 4 節 | 要 Linux 上也有 Vulkan 驗證時（改 CI 套件與 `build/ci/linux-toolchain/Dockerfile`） |
+| **#520 開始就全員進 loading 留下的五件**（dev_log `2026_12_16_gyo2_start_to_loading`〈審查〉）：(1) 頁面狀態改成 sum type；(2) rooms 停止時等背景 goroutine 結束；(3) 讀到 started 但沒有自己的接續先時，開房頁沒有出口；(4) `FakeGateway` 預設仍是舊的「start 直接 started」；(5) `kReadsGiveUp` 不能從外面注入。另：`GatewayErrorText` 處理兩個錯誤碼的那一行已走不到，改它會動既有判定，記在宣告 3.2 | #520 合併（2026-12-17，`-1217-merge-520`） | (1)(3) 下一次動開房／loading 頁流程的批；(2) 下一次動 rooms 服務的停止；(4)(5) 下一次寫用到 `FakeGateway` 或讀房間重試的測試；`GatewayErrorText` 那行：下一次動大廳錯誤文字 |
+| **render 的純函式共用**：圖的大小、畫的 z、`RenderLayers` 的遮罩，給 `sprite_render`、`camera_render`、`mesh_render`、`effect_render`、`sprite_picking` 共用；`LayersOf` 已有第五份 | #524 純淨 Code Review 中-2（核准頁「審查裡沒修的」第 1 列，2026-12-17） | 下一次改這些規則，或出現第六份 |
+| **`PickOrder` 的 layer 0（世界）／1（UI）沒有具名常數** | #524 純淨 Code Review 低-4（同表第 2 列） | 下一次動 `picking` 的 `Hits.hpp` |
+| **I4-ui 的色塊與 tooltip 字色**：背包 tooltip 的色塊沒畫、名字與說明合成一個 text（宣告 4.5；使用者決定 A，`v8-arch-gyo2-1213-ui-runtime-color-a`）；`swatch` 還沒用到（#474 純淨審查 N4），一起處理 | #474 合併前核准頁第 3 節第 8、9 列與第 5 節（2026-12-17 登記） | 「gyo.ui 執行期顏色」卡 #518 合併後（#518 已延到搬 master 之後） |
+
 ## 渲染管線線（全部要做，待開卡）
 
 使用者 2026-11-25：「渲染管線 先記下來。這些都是要做的。」並指定「我說的是上面這個」（`v8-arch-gyo2-render-pipeline-scope`）。下面是使用者指定的清單原樣：

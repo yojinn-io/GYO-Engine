@@ -218,8 +218,13 @@ private:
     std::string lastRefusal_;
 };
 
+// The rectangle a sprite is drawn on, in its entity's local units (its GlobalTransform places it): its size is
+// customSize, else the size of rect, else pictureSize; anchor puts the entity's position in it. SpriteGeometry draws
+// this one; sprite_picking hits it.
+[[nodiscard]] Math::Rect SpriteBounds(const Sprite& sprite, Math::Vec2 pictureSize) noexcept;
+
 // The vertices and indices of a sprite of this size (world units), uv over region (0..1 of the picture), as two
-// triangles.
+// triangles over SpriteBounds.
 void SpriteGeometry(const Sprite& sprite, Math::Vec2 pictureSize, std::vector<Vertex2D>& vertices, std::vector<std::uint32_t>& indices);
 
 // A shape's triangles as a list: a list as it is (a trailing partial triangle dropped), a strip unrolled (each

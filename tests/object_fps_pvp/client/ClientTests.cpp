@@ -3624,6 +3624,8 @@ public:
     [[nodiscard]] int Held() const { return heldCount_; }
     // Reads of room 3 answer 503 busy (the Gateway's trouble) while on.
     void FailRoomReads(const bool fail) { failRoomReads_ = fail; }
+    // Reads of room 3 answer 200 with a body that is not a room while on.
+    void GarbleRoomReads(const bool garble) { garbleRoomReads_ = garble; }
     // A started room 3 gives a connect whose server is not an address.
     void BadConnect(const bool bad) { badConnect_ = bad; }
     // The room's match has ended: reads of the room answer 410 match_ended.
@@ -3639,7 +3641,40 @@ public:
     // Room 3 is started (its reads give the member's connect).
     void StartRoom() {
         const std::lock_guard<std::mutex> lock(mutex_);
+        starting_ = false;
         started_ = true;
+    }
+    // Room 3's start answers as the Gateway does (start-to-loading declaration 3.1): at once, the room starting; its reads
+    // say starting until StartRoom or FailStart. Off: the start answers the room started (an older Gateway's way).
+    void StartLater(const bool later) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        startLater_ = later;
+    }
+    // Room 3 starts (another owner pressed start): its reads say starting.
+    void BeginStarting() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        starting_ = true;
+    }
+    // Room 3's start found no Match: its reads say open, with why (start_error).
+    void FailStart(std::string code) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        starting_ = false;
+        startError_ = std::move(code);
+    }
+    // Starts of room 3 are refused with this code (409) while it is set.
+    void RefuseStart(std::string code) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        refuseStart_ = std::move(code);
+    }
+    // Room 3 is owned by user 9 (ready), with this player (user 7) a member: the player is not its owner.
+    void OwnedByAnother() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        owner_ = 9;
+    }
+    [[nodiscard]] int StartsAsked() {
+        int asked = 0;
+        for (const Seen& seen : Requests()) asked += seen.method == "POST" && seen.target == "/v1/rooms/3/start" ? 1 : 0;
+        return asked;
     }
     // The next read of the rooms answers 401 session_expired (once).
     void ExpireSession() {
@@ -3663,9 +3698,12 @@ private:
                "\r\n\r\n" + body;
     }
     std::string RoomJson(const bool withConnect) const {
+        const std::string other = owner_ == 7 ? std::string() : "{\"userId\":" + std::to_string(owner_) + ",\"ready\":true},";
         std::string json = "{\"id\":3,\"team_rules\":\"" + teamRules_ + "\",\"map\":\"" + map_ + "\",\"players\":1,\"capacity\":4,\"state\":\"" +
-                           (started_ ? "started" : "open") + "\",\"owner\":7,\"members\":[{\"userId\":7," +
-                           (memberName_.empty() ? std::string() : "\"name\":\"" + memberName_ + "\",") + "\"ready\":" + (ready_ ? "true" : "false") + "}]";
+                           (started_ ? "started" : starting_ ? "starting" : "open") + "\",\"owner\":" + std::to_string(owner_) + ",\"members\":[" + other +
+                           "{\"userId\":7," + (memberName_.empty() ? std::string() : "\"name\":\"" + memberName_ + "\",") + "\"ready\":" +
+                           (ready_ ? "true" : "false") + "}]";
+        if (!startError_.empty()) json += ",\"start_error\":\"" + startError_ + "\"";
         if (withConnect && started_) {
             json += std::string(",\"connect\":{\"server\":\"") + (badConnect_ ? "not-an-address" : "127.0.0.1:47000") + "\",\"userId\":7,\"token\":\"00ff\"}";
         }
@@ -3699,6 +3737,7 @@ private:
         }
         if (method == "GET" && target == "/v1/rooms/3") {
             if (failRoomReads_) return {503, "{\"error\":\"busy\"}"};
+            if (garbleRoomReads_) return {200, "{\"room\""};
             if (ended_) return {410, "{\"error\":\"match_ended\"}"};
             return {200, RoomJson(true)};
         }
@@ -3707,7 +3746,13 @@ private:
             return {200, RoomJson(false)};
         }
         if (method == "POST" && target == "/v1/rooms/3/start") {
+            if (!refuseStart_.empty()) return {409, "{\"error\":\"" + refuseStart_ + "\"}"};
             if (!ready_) return {409, "{\"error\":\"not_all_ready\"}"};
+            if (startLater_) {
+                starting_ = true;
+                startError_.clear();
+                return {200, RoomJson(false)};
+            }
             started_ = true;
             return {200, RoomJson(true)};
         }
@@ -3751,6 +3796,7 @@ private:
     std::optional<std::pair<std::string, std::string>> held_;
     std::atomic<int> heldCount_{0};
     std::atomic<bool> failRoomReads_{false};
+    std::atomic<bool> garbleRoomReads_{false};
     std::atomic<bool> badConnect_{false};
     std::thread thread_;
     std::mutex mutex_;
@@ -3764,6 +3810,11 @@ private:
     std::string map_;
     bool ready_ = false;
     bool started_ = false;
+    bool starting_ = false;
+    bool startLater_ = false;
+    std::string startError_;
+    std::string refuseStart_;
+    std::uint64_t owner_ = 7;
 };
 
 bool Asked(FakeGateway& gateway, const std::string& method, const std::string& target) {
@@ -4283,6 +4334,210 @@ TEST_CASE("client: gateway: a started room whose connect cannot be read says so,
     CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("status") == "Gateway の接続先を読めません: not-an-address"; }),
                   "[pvp-room-connect-unreadable] " << setup.Binding("status"));
     CHECK(setup.Screen().screen == PC::Screen::Room);
+}
+
+// ---- The start, under a loading page (start-to-loading declaration 3.2, 3.5).
+
+namespace {
+
+std::string Canvas(Setup& setup);  // the canvas of the screen's root (below)
+
+// Frames until the condition holds, at most `frames`, with a short sleep each (the fake Gateway answers on its thread).
+bool RunUntil(Setup& setup, const std::function<bool()>& done, const int frames = 2000) {
+    for (int i = 0; i < frames && !done(); ++i) {
+        setup.Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return done();
+}
+
+// The room's page with the player ready, as the last read of the room has it (the owner may start with everyone ready).
+void ReadyInRoom(Setup& setup, FakeGateway& gateway) {
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する" && Asked(gateway, "GET", "/v1/rooms/3"); }));
+    setup.Press(I::KeyCode::Enter);
+    // Two reads after the ready call: the Gateway's calls go one at a time, so the second is asked only once the first
+    // was answered and seen by the room (its members all ready).
+    const auto readsAfterReady = [&gateway] {
+        const std::vector<FakeGateway::Seen> seen = gateway.Requests();
+        std::size_t reads = 0;
+        bool after = false;
+        for (const FakeGateway::Seen& request : seen) {
+            after = after || (request.method == "POST" && request.target == "/v1/rooms/3/ready");
+            reads += after && request.method == "GET" && request.target == "/v1/rooms/3" ? 1 : 0;
+        }
+        return reads;
+    };
+    REQUIRE(RunUntil(setup, [&] { return readsAfterReady() >= 2; }));
+}
+
+} // namespace
+
+TEST_CASE("client: gateway: the owner's start puts the loading page up at once; it is asked once; the started room's game follows") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.StartLater(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    ReadyInRoom(setup, gateway);
+    // The start is held (no answer): the loading page is up before it.
+    gateway.Hold("POST", "/v1/rooms/3/start");
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    CHECK_MESSAGE(Canvas(setup) == "starting", "[pvp-room-start-loading-now] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("loading") == "開始しています…", "[pvp-room-start-loading-now] " << setup.Binding("loading"));
+    // Presses on the loading page ask nothing.
+    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Enter);
+    REQUIRE(RunUntil(setup, [&] { return gateway.Held() == 1; }));
+    gateway.Release();
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading").find("対戦サーバーを起動しています") == 0; }),
+                    "[pvp-room-start-loading-now] " << setup.Binding("loading"));
+    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Enter);
+    setup.Frames(20);
+    CHECK_MESSAGE(gateway.StartsAsked() == 1, "[pvp-room-start-once] " << gateway.StartsAsked());
+    CHECK(Canvas(setup) == "starting");
+    gateway.StartRoom();
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), "[pvp-room-start-to-game]");
+}
+
+TEST_CASE("client: gateway: a member's loading page comes with the room starting; a start that found no Match brings the room back, saying why") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OwnedByAnother();
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("start") == "開始（部屋主のみ）"; }));
+    gateway.BeginStarting();
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }), "[pvp-room-start-member-loading] " << Canvas(setup));
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading").find("対戦サーバーを起動しています") == 0; }),
+                  "[pvp-room-start-member-loading] " << setup.Binding("loading"));
+    gateway.FailStart("no_match_available");
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-room-start-failed-back] " << Canvas(setup));
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "対戦を始められませんでした（対戦サーバーを用意できません）。部屋主がもう一度開始できます"; }),
+                  "[pvp-room-start-failed-back] " << setup.Binding("status"));
+}
+
+TEST_CASE("client: gateway: the owner's start that found no Match brings the room back with why, for the owner to start again") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.StartLater(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    ReadyInRoom(setup, gateway);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(RunUntil(setup, [&] { return setup.Binding("loading").find("対戦サーバーを起動しています") == 0; }));
+    gateway.FailStart("allocation_failed");
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-room-start-failed-back] " << Canvas(setup));
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "対戦を始められませんでした（対戦サーバーの準備に失敗しました）。もう一度開始してください"; }),
+                  "[pvp-room-start-failed-back] " << setup.Binding("status"));
+}
+
+TEST_CASE("client: gateway: the owner's start refused on the loading page brings the room's page back at once, saying why") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.StartLater(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    ReadyInRoom(setup, gateway);
+    // A member got unready between the reads: the Gateway refuses the start. The reads go wrong meanwhile, so only the
+    // start's own answer can bring the room's page back.
+    gateway.RefuseStart("not_all_ready");
+    gateway.FailRoomReads(true);
+    gateway.Hold("POST", "/v1/rooms/3/start");
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    REQUIRE(Canvas(setup) == "starting");
+    REQUIRE(RunUntil(setup, [&] { return gateway.Held() == 1; }));
+    gateway.Release();
+    CHECK_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-room-start-refused-back] " << Canvas(setup));
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "全員の準備がまだです"; }),
+                  "[pvp-room-start-refused-back] " << setup.Binding("status"));
+}
+
+TEST_CASE("client: gateway: a start pressed before the room read everyone ready, then taken, leaves no word of its own over its failure") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.StartLater(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する" && Asked(gateway, "GET", "/v1/rooms/3"); }));
+    // The ready call is held: the start is pressed while the last read has the owner not ready, and goes after it.
+    gateway.Hold("POST", "/v1/rooms/3/ready");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(RunUntil(setup, [&] { return gateway.Held() == 1; }));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    gateway.Release();
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }), "[pvp-room-start-stale-word] " << Canvas(setup));
+    gateway.FailStart("allocation_failed");
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-room-start-stale-word] " << Canvas(setup));
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "対戦を始められませんでした（対戦サーバーの準備に失敗しました）。もう一度開始してください"; }),
+                  "[pvp-room-start-stale-word] " << setup.Binding("status"));
+}
+
+TEST_CASE("client: gateway: a member who pressed start, then read the room started with a connect it cannot read, is told so over its word") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OwnedByAnother();
+    gateway.BadConnect(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("start") == "開始（部屋主のみ）"; }));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "開始できるのは部屋主だけです"; }),
+                    "[pvp-room-member-connect-unreadable] " << setup.Binding("status"));
+    // The owner's start went through between two reads: this member's next read finds the room started.
+    gateway.StartRoom();
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "Gateway の接続先を読めません: not-an-address"; }),
+                  "[pvp-room-member-connect-unreadable] " << setup.Binding("status"));
+    CHECK(Canvas(setup) == "room");
+    CHECK(setup.Screen().screen == PC::Screen::Room);
+}
+
+TEST_CASE("client: gateway: a member who never saw the room starting is told its start found no Match") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OwnedByAnother();
+    gateway.FailStart("no_match_available");
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "対戦を始められませんでした（対戦サーバーを用意できません）。部屋主がもう一度開始できます"; }),
+                  "[pvp-room-start-failed-unseen] " << setup.Binding("status"));
+    CHECK(Canvas(setup) == "room");
+}
+
+TEST_CASE("client: gateway: a read of the room that cannot be read on the loading page says why there, as one gone wrong") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OwnedByAnother();
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    gateway.BeginStarting();
+    REQUIRE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }));
+    gateway.GarbleRoomReads(true);
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading").find("Gateway の答えを読めません") == 0; }),
+                  "[pvp-room-starting-unreadable] " << setup.Binding("loading"));
+    CHECK(Canvas(setup) == "starting");
+}
+
+TEST_CASE("client: gateway: reads of the room going wrong on the loading page say why; long enough in a row, the room's page comes back") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OwnedByAnother();
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    gateway.BeginStarting();
+    REQUIRE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }));
+    gateway.FailRoomReads(true);
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading") == "Gateway: busy（再試行しています）"; }),
+                  "[pvp-room-starting-read-problem] " << setup.Binding("loading"));
+    CHECK(Canvas(setup) == "starting");
+    // 30 s of the Client's time with every read gone wrong: the room's page (its way out), saying why.
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }, 20000), "[pvp-room-starting-read-problem] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("status") == "Gateway: busy", "[pvp-room-starting-read-problem] " << setup.Binding("status"));
 }
 
 TEST_CASE("client: gateway: each exchange is kept for the log: what was asked, its answer, how long it waited and took") {
@@ -6890,6 +7145,23 @@ TEST_CASE("client: resume: a refusal is judged by its code, never by its text") 
     CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "token expired") == PC::ResumeVerdict::Ended, "[sv-refusal-uncoded-ends] the text alone");
     CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "[refusal 99] token expired") == PC::ResumeVerdict::Ended, "[sv-refusal-uncoded-ends] an unknown code");
     CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "") == PC::ResumeVerdict::Ended, "[sv-refusal-uncoded-ends] no detail");
+}
+
+TEST_CASE("client: a game from a room whose Match never answers goes back saying the Match did not answer; --connect's words stay") {
+    for (const std::uint64_t room : {std::uint64_t{3}, std::uint64_t{0}}) {
+        CAPTURE(room);
+        PC::ScreenChange game = GameScreen();
+        game.room = room;
+        Setup setup(1, 4, 0, game, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) { start.config.net.handshakeTimeout = std::chrono::milliseconds(500); });
+        CutLink(setup, true);
+        REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame; }, 2000));
+        if (room != 0) {
+            CHECK_MESSAGE(setup.Screen().status == "対戦サーバーから応答がありません", "[pvp-game-handshake-from-room] " << setup.Screen().status);
+        } else {
+            CHECK_MESSAGE(setup.Screen().status == "Match から応答がありません。アドレスと Match の起動を確かめてください",
+                          "[pvp-game-handshake-from-room] " << setup.Screen().status);
+        }
+    }
 }
 
 TEST_CASE("client: resume: a connection that times out joins the game again: the same player, the same request, nothing written or made twice") {
