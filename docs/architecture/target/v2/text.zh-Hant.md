@@ -40,7 +40,7 @@ asset 型別 `"font"`、格式 `ttf`、`otf`、`ttc`、`otc`；loader `FontLoade
 守衛：`gyo_text_adapter_tests`（Unicode 官方 `LineBreakTest.txt` 19,338 件、`GraphemeBreakTest.txt` 766 件全部，件數斷言；檔案的 SHA-256 等於 unicode.org 的）；`LayoutTests.cpp`（日文禁則、語言與強度、混排、行尾空白、溢出、不安全斷開、對齊、行高）。
 
 <a id="tx-5"></a>
-**TX-5 Fallback 與缺字。** 每個字素選字型清單裡第一個有全部字形的字型（default-ignorable 的字元不算）；都沒有就用主字型（清單的第一個），缺字畫它的 `.notdef`。不合法的 UTF-8，每個最大的不合法子序列換成一個 U+FFFD 去 shaping，範圍保留原本的位元組。不查系統字型。
+**TX-5 Fallback 與缺字。** 每個字素選字型清單裡第一個有全部字形的字型（default-ignorable 的字元不算）；都沒有就用主字型（清單的第一個），缺字畫它的 `.notdef`。不合法的 UTF-8，每個最大的不合法子序列換成一個 U+FFFD 去 shaping，範圍保留原本的位元組。不查系統字型。`text` 只給機制、不帶字型；Engine 的預設字型（BIZ UDPGothic、Noto Sans CJK TC）在另一個 Module `default_fonts`（12-17 起，[default-fonts.zh-Hant.md](default-fonts.zh-Hant.md)）。
 守衛：`ShapeTests.cpp`（fallback、`.notdef`、default-ignorable、三種不合法 UTF-8）；`AdapterTests.cpp`（Unicode 第 3 章的例子）。
 
 <a id="tx-6"></a>

@@ -42,8 +42,10 @@
 #include "engine/net/NetService.hpp"
 #include "engine/physics_3d/Collider.hpp"
 #include "engine/physics_3d/Shapes.hpp"
+#include "engine/asset/AssetId.hpp"
 #include "engine/ui/UiNode.hpp"
 #include "engine/ui/UiRoot.hpp"
+#include "engine/ui/UiText.hpp"
 #include "engine/camera/Camera.hpp"
 #include "engine/input/Input.hpp"
 #include "engine/input/InputModule.hpp"
@@ -578,6 +580,12 @@ TEST_CASE("client: it connects, shows the arena and the other player, has the po
     // Every type with a value in those Worlds is in the summary with a hash function or declared out of it (DI-KS 27).
     CHECK_MESSAGE(SummaryErrors(*setup.client).empty(), "[pvp-summary-ok] the Client: " << SummaryErrors(*setup.client));
     CHECK_MESSAGE(SummaryErrors(*setup.match).empty(), "[pvp-summary-ok] the Match: " << SummaryErrors(*setup.match));
+    // The Frame World draws the gyo.ui screens: the engine's fallback fonts are in its UiText (world_default_fonts),
+    // so a character the screens' font lacks (a player's name) has a glyph.
+    const auto* uiText = setup.Client().Resource<GYO::Engine::Ui::UiText>();
+    REQUIRE(uiText != nullptr);
+    CHECK_MESSAGE(uiText->HasFont(GYO::Engine::Asset::AddedAssetId("default_fonts.NotoSansTC-Regular").Text()),
+                  "[pvp-frame-default-fonts] the Frame World's UiText has the engine's fallback fonts");
     // The picture: a 3D pass with the arena and the other player's stand-in body, then the HUD's 2D pass.
     CHECK_MESSAGE(lastPicture.passes3d >= 1, "the world camera draws a 3D pass");
     CHECK_MESSAGE(lastPicture.draws3d >= 2 + ShippedContent()->character->body->meshes.size(),

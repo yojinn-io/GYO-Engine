@@ -113,6 +113,71 @@ TEST_CASE("ui_layout: a text whose font is not in UiText is left out, and the re
     CHECK(All<Ui::UiQuadDraw>(frame.value().drawList).size() == 3);
 }
 
+// ---- UiText's fallback fonts. GyoTextTestLatin has ASCII and no kana; GyoTextTestKana has kana and no ASCII; the BIZ
+// UDPGothic subset has both (の among them). A character no font has is the layout's own font's .notdef (glyph 0).
+
+TEST_CASE("ui_layout: a character the layout's font lacks comes from UiText's fallback fonts, in the order added") {
+    // "Aの": A is the Latin font's, の is not.
+    constexpr std::string_view kText = "A\xE3\x81\xAE";
+    Ui::UiText alone;
+    REQUIRE(alone.AddFont("latin", GYO::Test::UiSupport::Font(GYO_UI_TEST_LATIN_FONT)));
+    const GYO::Engine::Text::TextLayout* missing = alone.Layout("latin", 16.0F, kText);
+    REQUIRE(missing != nullptr);
+    REQUIRE(missing->glyphs.size() == 2);
+    CHECK_MESSAGE((missing->glyphs[1].glyph == 0 && missing->glyphs[1].font == missing->glyphs[0].font),
+                  "[ui-text-fallback] without fallback fonts の is the Latin font's .notdef");
+
+    Ui::UiText text;
+    REQUIRE(text.AddFont("latin", GYO::Test::UiSupport::Font(GYO_UI_TEST_LATIN_FONT)));
+    REQUIRE(text.AddFallbackFont("kana", GYO::Test::UiSupport::Font(GYO_UI_TEST_KANA_FONT)));
+    REQUIRE(text.AddFallbackFont("biz", GYO::Test::UiSupport::Font(GYO_UI_TEST_FONT)));
+    CHECK(text.HasFont("kana"));
+    const GYO::Engine::Text::TextLayout* kana = text.Layout("kana", 16.0F, "\xE3\x81\xAE");
+    REQUIRE(kana != nullptr);
+    REQUIRE(kana->glyphs.size() == 1);
+    const GYO::Engine::Text::TextLayout* both = text.Layout("latin", 16.0F, kText);
+    REQUIRE(both != nullptr);
+    REQUIRE(both->glyphs.size() == 2);
+    CHECK_MESSAGE(both->glyphs[0].glyph != 0, "[ui-text-fallback] A from the Latin font");
+    CHECK_MESSAGE((both->glyphs[1].glyph != 0 && both->glyphs[1].font != both->glyphs[0].font),
+                  "[ui-text-fallback] の from a fallback font, not the Latin font's .notdef");
+    // Both fallback fonts have の: the first added gives it.
+    CHECK_MESSAGE(both->glyphs[1].font == kana->glyphs[0].font, "[ui-text-fallback-order] の from the Kana font");
+}
+
+TEST_CASE("ui_layout: a fallback font added after a text was laid out is used when the text is laid out again") {
+    constexpr std::string_view kText = "A\xE3\x81\xAE";
+    Ui::UiText text;
+    REQUIRE(text.AddFont("latin", GYO::Test::UiSupport::Font(GYO_UI_TEST_LATIN_FONT)));
+    const GYO::Engine::Text::TextLayout* before = text.Layout("latin", 16.0F, kText);
+    REQUIRE(before != nullptr);
+    REQUIRE(before->glyphs.size() == 2);
+    REQUIRE(before->glyphs[1].glyph == 0);
+
+    // Within the same frame (no EndFrame between).
+    REQUIRE(text.AddFallbackFont("kana", GYO::Test::UiSupport::Font(GYO_UI_TEST_KANA_FONT)));
+    const GYO::Engine::Text::TextLayout* after = text.Layout("latin", 16.0F, kText);
+    REQUIRE(after != nullptr);
+    REQUIRE(after->glyphs.size() == 2);
+    CHECK_MESSAGE(after->glyphs[1].glyph != 0, "[ui-text-fallback-cache] the cached layout without it is not reused");
+    // The layout handed out before stays as it was until the next EndFrame.
+    CHECK(before->glyphs[1].glyph == 0);
+
+    // A fallback font added again keeps its place: the order is unchanged and the cached layout is the one reused.
+    REQUIRE(text.AddFallbackFont("kana", GYO::Test::UiSupport::Font(GYO_UI_TEST_KANA_FONT)));
+    CHECK_MESSAGE(text.Layout("latin", 16.0F, kText) == after,
+                  "[ui-text-fallback-cache-kept] the order did not change: the cached layout is the one reused");
+    // An id already added keeps its font (other bytes under it are not read); as the layout's own font it is not
+    // repeated in the order.
+    REQUIRE(text.AddFallbackFont("latin", GYO::Test::UiSupport::Font(GYO_UI_TEST_KANA_FONT)));
+    const GYO::Engine::Text::TextLayout* again = text.Layout("latin", 16.0F, kText);
+    REQUIRE(again != nullptr);
+    REQUIRE(again->glyphs.size() == 2);
+    CHECK(again->glyphs[0].glyph != 0);
+    CHECK(again->glyphs[1].glyph != 0);
+    CHECK(again->glyphs[1].font != again->glyphs[0].font);
+}
+
 TEST_CASE("ui_text_field: a press puts the caret between the glyphs it falls between") {
     UiWorld ui(kDocument, "main", kViewport, TextWithFont());
     // Where the third glyph of the field's text starts: press just left of it.

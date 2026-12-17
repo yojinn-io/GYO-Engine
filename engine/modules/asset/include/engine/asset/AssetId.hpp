@@ -2,6 +2,7 @@
 
 #include <compare>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -13,15 +14,29 @@
 // equal when their strings are equal; there is no hash-only equality.
 //
 // An AssetId holds any string; IsValidAssetId says whether it is in the form a
-// catalog accepts (rule (A) 4 of 5.3). An id that is not in any catalog is
+// catalog accepts (rule (A) 4 of 5.3), IsAddedAssetId whether it is in the form
+// of an added value (AssetStore::Add). An id that is in no catalog is
 // reported where it is looked up, not here.
 
 namespace GYO::Engine::Asset {
 
 inline constexpr std::size_t kMaxAssetIdLength = 128;
 
+// The lives of an id in a store (an item alive from its first Handle to its removal) are numbered from kFirstLife;
+// kNoLife is none (a Handle that holds nothing, an id the store has no record of).
+inline constexpr std::uint64_t kNoLife = 0;
+inline constexpr std::uint64_t kFirstLife = 1;
+
 // ASCII [a-z0-9._-], 1 to kMaxAssetIdLength characters.
 [[nodiscard]] bool IsValidAssetId(std::string_view text) noexcept;
+
+// The form of the ids of values put in with AssetStore::Add: kAddedAssetIdMark and the caller's key, any non-empty
+// text (a file's absolute path, a name the caller chose), such as "+/content/ui/icon.png". The id is the caller's key
+// alone, so the same key names the same value whatever the order values were put in. It names a value only in the
+// store it was put in, in this process, and is not a persistent key (Design Invariant AS-6). The mark is not a
+// character IsValidAssetId allows, so no id in this form is a catalog's.
+inline constexpr char kAddedAssetIdMark = '+';
+[[nodiscard]] bool IsAddedAssetId(std::string_view text) noexcept;
 
 class AssetId final {
 public:
@@ -41,6 +56,9 @@ public:
 private:
     std::string text_;
 };
+
+// The id of the value put in under key (IsAddedAssetId). key is not empty.
+[[nodiscard]] AssetId AddedAssetId(std::string_view key);
 
 namespace Detail {
 

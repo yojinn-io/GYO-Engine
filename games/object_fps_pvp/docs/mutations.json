@@ -15955,6 +15955,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: a corpse searched*",
    "expect": "pvp-i4u-search-corpse"
+  },
+  {
+   "id": "pvp-frame-no-default-fonts",
+   "what": "the Frame World leaves world_default_fonts out: the gyo.ui screens and the overlay get no fallback fonts",
+   "guards": [
+    "tools-port-declaration 7.8.12 (v8-arch-gyo2-1217-526-font-as-recommended)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "\"world_performance_overlay\",\n                   \"world_default_fonts\"};",
+   "replace": "\"world_performance_overlay\"};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: it connects*",
+   "expect": "\\[pvp-frame-default-fonts\\]"
   }
  ]
 }

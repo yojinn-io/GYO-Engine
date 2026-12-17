@@ -68,8 +68,8 @@ struct UiBindingDeclaration final {
     UiBindingType type{UiBindingType::String};
     std::vector<std::string> enumValues;
     std::map<std::string, UiScalarType, std::less<>> itemFields;
-    // A sample value for an editor's preview (ComposePreview, EvaluatePreviewLayout); none: the elements that read
-    // the binding are left out of the preview. The run time (Compose, Update) never reads it.
+    // A sample value for a tool's preview (PreviewBindings, UiLayout.hpp); none: the preview's binding table has no
+    // value for it. The run time (world_ui) never reads it.
     std::optional<UiBindingValue> preview;
 };
 

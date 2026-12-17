@@ -5,6 +5,7 @@
 #include <bit>
 #include <span>
 #include <utility>
+#include <vector>
 
 namespace GYO::Engine::Ui {
 
@@ -26,6 +27,21 @@ Text::TextResult<void> UiText::AddFont(std::string id, const Text::FontData& dat
     return {};
 }
 
+Text::TextResult<void> UiText::AddFallbackFont(std::string id, const Text::FontData& data,
+                                               const std::uint32_t faceIndex) {
+    auto font = fonts_.find(id);
+    if (font == fonts_.end()) {
+        auto added = context_.AddFont(data, faceIndex);
+        if (!added) return Base::Err(std::move(added).error());
+        font = fonts_.emplace(std::move(id), added.value()).first;
+    }
+    if (std::find(fallbacks_.begin(), fallbacks_.end(), font->second) == fallbacks_.end()) {
+        fallbacks_.push_back(font->second);
+        ++fallbackRevision_;
+    }
+    return {};
+}
+
 bool UiText::HasFont(const std::string_view id) const {
     return fonts_.find(id) != fonts_.end();
 }
@@ -38,12 +54,19 @@ const Text::TextLayout* UiText::Layout(const std::string_view fontId, const floa
     if (maxWidth) breakWidth = std::min(*maxWidth, kWidestBreakPx);
     std::optional<std::uint32_t> maxWidthBits;
     if (breakWidth) maxWidthBits = std::bit_cast<std::uint32_t>(*breakWidth);
-    Key key{std::string(fontId), std::bit_cast<std::uint32_t>(sizePx), align, maxWidthBits, std::string(utf8)};
+    Key key{std::string(fontId), std::bit_cast<std::uint32_t>(sizePx), align, maxWidthBits, std::string(utf8),
+            fallbackRevision_};
     if (const auto found = layouts_.find(key); found != layouts_.end()) {
         found->second.used = true;
         return &found->second.layout;
     }
-    const Text::FontId fonts[] = {font->second};
+    // The layout's own font first, then the fallback order without it.
+    std::vector<Text::FontId> fonts;
+    fonts.reserve(1 + fallbacks_.size());
+    fonts.push_back(font->second);
+    for (const Text::FontId fallback : fallbacks_) {
+        if (fallback != font->second) fonts.push_back(fallback);
+    }
     Text::TextSpan span;
     span.byteBegin = 0;
     span.byteEnd = static_cast<std::uint32_t>(utf8.size());

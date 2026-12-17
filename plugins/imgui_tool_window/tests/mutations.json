@@ -35,8 +35,8 @@
     "tools-port-declaration 7.2 T2"
    ],
    "file": "plugins/imgui_tool_window/include/plugins/imgui_tool_window/CloseGuard.hpp",
-   "find": "        state_ = unsaved_ ? State::Asking : State::Idle;\n        return !unsaved_;\n",
-   "replace": "        state_ = State::Idle;\n        return true;\n",
+   "find": "        state_ = unsaved_ ? State::Asking : State::Idle;\n        forReplace_ = false;\n        saving_ = false;\n        return !unsaved_;\n",
+   "replace": "        state_ = State::Idle;\n        forReplace_ = false;\n        saving_ = false;\n        return true;\n",
    "target": "gyo_imgui_tool_window_tests",
    "cases": "With unsaved changes a close request asks*",
    "expect": "CHECK_FALSE\\( Closing\\(\\*product\\) \\) is NOT correct"
@@ -105,6 +105,71 @@
    "target": "gyo_imgui_tool_window_tests",
    "cases": "With unsaved changes a close request asks*",
    "expect": "CHECK_FALSE\\( Closing\\(\\*product\\) \\) is NOT correct"
+  },
+  {
+   "id": "tools-window-replace-skips-prompt",
+   "what": "a tool replaces the document with unsaved changes without asking",
+   "guards": [
+    "tools-port-declaration 7.8.6"
+   ],
+   "file": "plugins/imgui_tool_window/include/plugins/imgui_tool_window/CloseGuard.hpp",
+   "find": "        if (!unsaved_) return true;\n        if (state_ != State::Idle) return false;\n",
+   "replace": "        return true;\n",
+   "target": "gyo_imgui_tool_window_tests",
+   "cases": "Before a replacement with unsaved changes*",
+   "expect": "\\[tools\\-window\\-replace\\-asks\\]"
+  },
+  {
+   "id": "tools-window-save-answer-ignores-failure",
+   "what": "the Save answer goes on (closes, replaces) even when the save failed",
+   "guards": [
+    "tools-port-declaration 7.8.6"
+   ],
+   "file": "plugins/imgui_tool_window/include/plugins/imgui_tool_window/CloseGuard.hpp",
+   "find": "state_ = !saved ? State::Idle : forReplace_ ? State::Replacing : State::Closing;",
+   "replace": "state_ = forReplace_ ? State::Replacing : State::Closing;",
+   "target": "gyo_imgui_tool_window_tests",
+   "cases": "The Save answer goes on only when the save succeeded*",
+   "expect": "\\[tools\\-window\\-save\\-failed\\-stays\\]"
+  },
+  {
+   "id": "tools-window-save-not-offered",
+   "what": "Save is taken from a tool that does not save on it, so the prompt waits for a save that never comes",
+   "guards": [
+    "tools-port-declaration 7.8.6"
+   ],
+   "file": "plugins/imgui_tool_window/include/plugins/imgui_tool_window/CloseGuard.hpp",
+   "find": "            if (saveOffered_) state_ = State::Saving;\n",
+   "replace": "            state_ = State::Saving;\n",
+   "target": "gyo_imgui_tool_window_tests",
+   "cases": "Save is no answer for a tool that does not offer it*",
+   "expect": "\\[tools\\-window\\-save\\-not\\-offered\\]"
+  },
+  {
+   "id": "tools-window-prompt-replace-at-once",
+   "what": "ReplacePrompt::Ask gives the replacement back while something is unsaved, without waiting for the prompt",
+   "guards": [
+    "tools-port-declaration 7.8.6"
+   ],
+   "file": "plugins/imgui_tool_window/include/plugins/imgui_tool_window/ReplacePrompt.hpp",
+   "find": "        if (!guard.ReplaceRequested()) return std::nullopt;\n",
+   "replace": "        static_cast<void>(guard.ReplaceRequested());\n",
+   "target": "gyo_imgui_tool_window_tests",
+   "cases": "ReplacePrompt gives the replacement back*",
+   "expect": "\\[tools-window-prompt-replace-at-once\\]"
+  },
+  {
+   "id": "tools-window-prompt-save-as-ignored",
+   "what": "the outcome of the save as opened for the prompt's Save is not the prompt's",
+   "guards": [
+    "tools-port-declaration 7.8.6"
+   ],
+   "file": "plugins/imgui_tool_window/include/plugins/imgui_tool_window/ReplacePrompt.hpp",
+   "find": "        if (std::exchange(savingAs_, false)) guard.SaveDone(saved);\n",
+   "replace": "        static_cast<void>(std::exchange(savingAs_, false));\n        static_cast<void>(saved);\n        static_cast<void>(guard);\n",
+   "target": "gyo_imgui_tool_window_tests",
+   "cases": "ReplacePrompt's Save goes on only once*",
+   "expect": "\\[tools-window-prompt-save-as-ignored\\]"
   }
  ]
 }
