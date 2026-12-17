@@ -4,6 +4,7 @@
 // step a frame) and a Match with Clients over memory links (the net Module's MemoryLink; the server's end of several
 // links is HubLink, as the net Module's scenario test).
 
+#include <cmath>
 #include <doctest/doctest.h>
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
@@ -46,6 +47,16 @@ namespace PW = object_fps_pvp::world;
 
 // One fixed step of 1/64 s a frame, whatever the clock.
 inline constexpr std::int64_t kStep = 15'625'000;
+
+// The input that looks from an eye at a point (present, nothing pressed).
+inline PW::PlayerInput LookFrom(const GYO::Engine::Math::Vec3 eye, const GYO::Engine::Math::Vec3 point) {
+    const GYO::Engine::Math::Vec3 d = point - eye;
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::atan2(d.x, d.z);
+    look.pitch = std::atan2(-d.y, std::sqrt(d.x * d.x + d.z * d.z));
+    return look;
+}
 
 // The asset store's jobs run at once, on the thread that submits them: a World generates in the same number of frames
 // every run (the store's results still reach a World at its apply point). A Submit made from inside a job is queued and
@@ -378,7 +389,7 @@ inline std::function<void(PW::WorldOptions&)> HandInMatch(const double seconds =
 }
 
 // The item request results an authority sent, as a test reads them (WithItemDriver wraps the World with them); a test
-// puts its requests in the World's ItemRequestLedger inbox itself, as the Match's AskItemRequests does.
+// puts its requests in the World's ItemInbox itself, as the Match's AskItemRequests does.
 struct ItemDriver final {
     static constexpr bool kInSummary = false;
     std::vector<PW::ItemRequestResult> results;

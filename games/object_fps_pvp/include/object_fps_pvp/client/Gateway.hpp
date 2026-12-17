@@ -64,6 +64,8 @@ struct Room final {
     std::uint64_t owner = 0;
     std::vector<RoomMember> members;
     std::optional<RoomConnect> connect;
+    // Why the room's last start found no Match (an error code; empty: none since its last start). Only there.
+    std::string startError;
 };
 
 // One call: what to send. key: the idempotency key (empty: a read, sent without one).

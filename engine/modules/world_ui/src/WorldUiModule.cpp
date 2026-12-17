@@ -1154,9 +1154,7 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
     // The pointer's events of this frame: after picking's hover set when picking runs on the same stage. On an
     // earlier stage UpdateUi reads this frame's events, on a later one the last frame's (a Message waits for its
     // reader).
-    static const WorldPicking::PickingOptions pickingDefaults{};
-    const WorldPicking::PickingOptions* givenPicking = setup.Options<WorldPicking::PickingOptions>();
-    const WorldPicking::PickingOptions& picking = givenPicking != nullptr ? *givenPicking : pickingDefaults;
+    const WorldPicking::PickingOptions& picking = WorldPicking::PickingOptionsOf(setup);
     std::vector<Kernel::OrderTarget> afterPicking = afterInput;
     if (picking.schedule == options.inputSchedule && picking.stage == options.inputStage) {
         afterPicking.push_back(WorldPicking::PickingHoverSet{});
@@ -1186,10 +1184,7 @@ void WorldUiModule::Build(Orchestration::WorldSetup& setup) {
     // and viewport again, so it reads one layout, the last one drawn; on the compose stage only, after it is drawn.
     Kernel::SystemOptions pick;
     pick.name = std::string(PickUiNodesSystem::kName);
-    Kernel::Mount pickMount;
-    pickMount.schedule = picking.schedule;
-    pickMount.stage = picking.stage;
-    pickMount.sets.push_back(WorldPicking::PickingBackendSet{});
+    Kernel::Mount pickMount = WorldPicking::BackendMount(setup);
     if (picking.schedule == options.inputSchedule && picking.stage == options.inputStage) {
         pickMount.after.push_back(SyncUiNodesSystem{});
         pickMount.before.push_back(UpdateUiSystem{});

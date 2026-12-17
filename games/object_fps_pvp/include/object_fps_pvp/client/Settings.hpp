@@ -2,13 +2,14 @@
 
 // The player's settings (game-flow declaration 3.6): the window's size (one of four fixed sizes; the picture keeps its
 // shape inside it: the UI's fit, the cameras' own projection), how the window lies (a window, or borderless
-// fullscreen), VSync, when the player wrote one, the name they sign in with (display-name declaration 4.1), and whether
-// the engine's performance overlay is shown (performance-overlay declaration 4.5). One file per machine in the user's
-// data directory, read when the program starts:
+// fullscreen), VSync, when the player wrote one, the name they sign in with (display-name declaration 4.1), whether
+// the engine's performance overlay is shown (performance-overlay declaration 4.5), and how fast the mouse turns the view
+// (mouse-sensitivity declaration 4.2). One file per machine in the user's data directory, read when the program starts:
 //
 //   {"version": 1, "resolution": [1920, 1080], "windowMode": "windowed" | "borderless", "vsync": true,
-//    "name": "...", "performanceOverlay": false}   (name, performanceOverlay: optional; performanceOverlay
-//                                                    absent: false)
+//    "name": "...", "performanceOverlay": false, "mouseSensitivity": 1.0}
+//   (name, performanceOverlay, mouseSensitivity: optional; performanceOverlay absent: false; mouseSensitivity absent:
+//    1, a positive number otherwise)
 
 #include "engine/base/Result.hpp"
 #include "engine/io/IOError.hpp"
@@ -46,6 +47,9 @@ struct ClientSettings final {
     std::optional<std::string> name{};
     // The engine's performance overlay (performance_overlay's PerformanceOverlayConfig): shown or not.
     bool performanceOverlay = false;
+    // The mouse's turn as a multiple of present's MouseRadiansPerCount (1: that rate). Any positive number: the range a
+    // settings page offers is the page's.
+    double mouseSensitivity = 1.0;
     friend bool operator==(const ClientSettings&, const ClientSettings&) = default;
 };
 

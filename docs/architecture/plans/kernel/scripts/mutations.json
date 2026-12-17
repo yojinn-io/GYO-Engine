@@ -1377,10 +1377,10 @@
     },
     {
       "id": "rs-iv-fc3-step0-skipped",
-      "what": "step 5a does not run for the hook records applied at step 0 (initial value, v8-arch-gyo2-funnel-check) (replace rewritten for v8-arch-gyo2-kernel-subtract-structure: the phase has no pending list; step 0's records are the hooks') (v8-arch-gyo2-batch4-followups: find follows the derive condition A3 put on step 5a)",
+      "what": "step 5a does not run for the hook records applied at step 0 (initial value, v8-arch-gyo2-funnel-check) (replace rewritten for v8-arch-gyo2-kernel-subtract-structure: the phase has no pending list; step 0's records are the hooks') (v8-arch-gyo2-batch4-followups: find follows the derive condition A3 put on step 5a) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty()) {",
-      "replace": "if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty() && (records.empty() || !records.front().emitterHook)) {",
+      "find": "if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {",
+      "replace": "if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty() && (records.empty() || !records.front().emitterHook)) {",
       "target": "gyo_kernel_tests",
       "cases": "initial value:*",
       "expect": "TEST CASE:\\s+initial value: a request recorded by a hook is filled at the next sync point",
@@ -1834,100 +1834,100 @@
     },
     {
       "id": "we-j7-despawn-reverse",
-      "what": "J-7: a despawn destroys in descending ComponentId (carried from claude/arch-kernel-world-exec 50cb2050 by v8-arch-gyo2-hook-flush) (find retargeted to the destroy loop by the adversarial check: in gyo2 the old find hit the OnRemove loop) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change)",
+      "what": "J-7: a despawn destroys in descending ComponentId (carried from claude/arch-kernel-world-exec 50cb2050 by v8-arch-gyo2-hook-flush) (find retargeted to the destroy loop by the adversarial check: in gyo2 the old find hit the OnRemove loop) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    columns_[c]->Erase(id);\n                }",
-      "replace": "                for (std::size_t c = columns_.size(); c-- > 0;) {\n                    columns_[c]->Erase(id);\n                }",
+      "find": "                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        columns_[c]->Erase(id);\n                    }",
+      "replace": "                    for (std::size_t c = columns_.size(); c-- > 0;) {\n                        columns_[c]->Erase(id);\n                    }",
       "target": "gyo_kernel_tests",
       "cases": "J-7:*",
       "expect": "DtorLog\\(\\)\\ ==\\ std::vector<std::string>\\{\"1:1\",\\ \"0:1\"\\}"
     },
     {
       "id": "td-despawn-onremove-descending",
-      "what": "F.2 step 2: a despawn calls OnRemove in descending ComponentId (the property we-j7-despawn-reverse hit before its find was retargeted) (v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (expect: the ComponentIds +2, the kernel's ChildOf and Children come first)",
+      "what": "F.2 step 2: a despawn calls OnRemove in descending ComponentId (the property we-j7-despawn-reverse hit before its find was retargeted) (v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (expect: the ComponentIds +2, the kernel's ChildOf and Children come first) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    if (!columns_[c]->Contains(id)) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
-      "replace": "                for (std::size_t c = columns_.size(); c-- > 0;) {\n                    if (!columns_[c]->Contains(id)) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
+      "find": "                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        if (!columns_[c]->Contains(id)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
+      "replace": "                    for (std::size_t c = columns_.size(); c-- > 0;) {\n                        if (!columns_[c]->Contains(id)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "values: CHECK\\( badge-removed:1/9 mode-removed:1/5 tag-removed:1/4 tag-removed-second:1/4 == "
     },
     {
       "id": "we-despawn-onremove-interleaved",
-      "what": "F.2 step 2: OnRemove and destroy interleave per component (the user chose every OnRemove first, 2026-11-16) (carried from claude/arch-kernel-world-exec 3d87d916 by v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change)",
+      "what": "F.2 step 2: OnRemove and destroy interleave per component (the user chose every OnRemove first, 2026-11-16) (carried from claude/arch-kernel-world-exec 3d87d916 by v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                    if (!hooked) return hooked;\n                }\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    columns_[c]->Erase(id);\n                }",
-      "replace": "                    if (!hooked) return hooked;\n                    columns_[c]->Erase(id);\n                }",
+      "find": "                        if (!hooked) return hooked;\n                    }\n                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        columns_[c]->Erase(id);\n                    }",
+      "replace": "                        if (!hooked) return hooked;\n                        columns_[c]->Erase(id);\n                    }",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "Join\\(Log\\(\\)\\) == \"mode-removed sees tag:7\""
     },
     {
       "id": "td-despawn-onremove-absent-components",
-      "what": "F.2 step 2: a despawn calls OnRemove for components the entity does not have (v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (expect: the ComponentIds +2, the kernel's ChildOf and Children come first)",
+      "what": "F.2 step 2: a despawn calls OnRemove for components the entity does not have (v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (expect: the ComponentIds +2, the kernel's ChildOf and Children come first) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    if (!columns_[c]->Contains(id)) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
-      "replace": "                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
+      "find": "                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        if (!columns_[c]->Contains(id)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
+      "replace": "                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "values: CHECK\\( tag-removed:1/4 tag-removed-second:1/4 mode-removed:1/5 spare-removed:1/8 badge-removed:1/9"
     },
     {
       "id": "td-despawn-cells-kept",
-      "what": "F.2 step 2: a despawn destroys no cell (caught first by the kernel's W-1 structure check, before the case's own CHECK; expect tied to the new case by the adversarial check) (v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change)",
+      "what": "F.2 step 2: a despawn destroys no cell (caught first by the kernel's W-1 structure check, before the case's own CHECK; expect tied to the new case by the adversarial check) (v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    columns_[c]->Erase(id);\n                }\n                entities_.erase(",
-      "replace": "                entities_.erase(",
+      "find": "                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        columns_[c]->Erase(id);\n                    }\n                    entities_.erase(",
+      "replace": "                    entities_.erase(",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "TEST CASE:  J-32: a despawn runs every OnRemove in ascending ComponentId before any cell is destroyed[^=]*StructureBroken \\[W-1\\]: column 'Tag' has entity 1, which is not alive"
     },
     {
       "id": "td-adv-despawn-onremove-never-for-highest-column",
-      "what": "F.2 step 2: a despawn runs no OnRemove for the World's highest ComponentId (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (expect: the ComponentIds +2, the kernel's ChildOf and Children come first)",
+      "what": "F.2 step 2: a despawn runs no OnRemove for the World's highest ComponentId (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (expect: the ComponentIds +2, the kernel's ChildOf and Children come first) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    if (!columns_[c]->Contains(id)) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
-      "replace": "                for (std::size_t c = 0; c + 1 < columns_.size(); ++c) {\n                    if (!columns_[c]->Contains(id)) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
+      "find": "                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        if (!columns_[c]->Contains(id)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
+      "replace": "                    for (std::size_t c = 0; c + 1 < columns_.size(); ++c) {\n                        if (!columns_[c]->Contains(id)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c)",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "values: CHECK\\( tag-removed:1/4 tag-removed-second:1/4 mode-removed:1/5 == "
     },
     {
       "id": "td-adv-despawn-highest-column-not-destroyed",
-      "what": "F.2 step 2: a despawn does not destroy the cell of the World's highest ComponentId (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change)",
+      "what": "F.2 step 2: a despawn does not destroy the cell of the World's highest ComponentId (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    columns_[c]->Erase(id);\n                }\n                entities_.erase(",
-      "replace": "                for (std::size_t c = 0; c + 1 < columns_.size(); ++c) {\n                    columns_[c]->Erase(id);\n                }\n                entities_.erase(",
+      "find": "                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        columns_[c]->Erase(id);\n                    }\n                    entities_.erase(",
+      "replace": "                    for (std::size_t c = 0; c + 1 < columns_.size(); ++c) {\n                        columns_[c]->Erase(id);\n                    }\n                    entities_.erase(",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "TEST CASE:  J-32: a despawn runs every OnRemove in ascending ComponentId before any cell is destroyed[^=]*StructureBroken \\[W-1\\]: column 'Badge' has entity 1, which is not alive"
     },
     {
       "id": "td-adv-despawn-dead-id-check-weakened",
-      "what": "F.2 step 2: a despawn of an id that is not alive reaches the next alive id (caught first by the W-1 structure check) (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawn loop reads what the entity lists and names after the alive check)",
+      "what": "F.2 step 2: a despawn of an id that is not alive reaches the next alive id (caught first by the W-1 structure check) (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawn loop reads what the entity lists and names after the alive check) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                if (!alive(id)) continue;\n                // What it lists and names",
-      "replace": "                // What it lists and names",
+      "find": "                    if (!alive(id)) continue;\n                    // What it lists and names",
+      "replace": "                    // What it lists and names",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "TEST CASE:  J-32: a despawn runs every OnRemove in ascending ComponentId before any cell is destroyed[^=]*StructureBroken \\[W-1\\]: column 'Tag' has entity 4, which is not alive"
     },
     {
       "id": "td-adv-despawn-componentless-entity-stays-alive",
-      "what": "F.2 step 2: a despawned entity with no cell stays in the alive list (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change)",
+      "what": "F.2 step 2: a despawned entity with no cell stays in the alive list (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    columns_[c]->Erase(id);\n                }\n                entities_.erase(",
-      "replace": "                bool erasedAny = false;\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    erasedAny = columns_[c]->Erase(id) || erasedAny;\n                }\n                if (!erasedAny) continue;\n                entities_.erase(",
+      "find": "                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        columns_[c]->Erase(id);\n                    }\n                    entities_.erase(",
+      "replace": "                    bool erasedAny = false;\n                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        erasedAny = columns_[c]->Erase(id) || erasedAny;\n                    }\n                    if (!erasedAny) continue;\n                    entities_.erase(",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "a despawn of an entity without cells removes it from the alive list"
     },
     {
       "id": "td-adv-despawn-onremove-error-swallowed",
-      "what": "F.2 step 2: an Err from a despawn's OnRemove hook is ignored (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change)",
+      "what": "F.2 step 2: an Err from a despawn's OnRemove hook is ignored (found by the adversarial check of the mutant list, Fable; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                    if (!hooked) return hooked;\n                }\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    columns_[c]->Erase(id);",
-      "replace": "                    (void)RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                }\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    columns_[c]->Erase(id);",
+      "find": "                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                    }\n                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        columns_[c]->Erase(id);",
+      "replace": "                        (void)RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                    }\n                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        columns_[c]->Erase(id);",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "an Err from a despawn's OnRemove hook is not swallowed"
@@ -1964,20 +1964,20 @@
     },
     {
       "id": "td-adv-despawn-all-entities-onremove-before-any-destroy",
-      "what": "F.2 step 2: the OnRemove hooks of every despawned entity run before any entity's cells are destroyed (per entity order kept) (found by the adversarial check of the mutant list, Fable; the user chose 2026-11-16 one entity finished before the next; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find/replace rewritten for the relationship batch, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawn loop is a stack of Pending with the Detach work; replace follows)",
+      "what": "F.2 step 2: the OnRemove hooks of every despawned entity run before any entity's cells are destroyed (per entity order kept) (found by the adversarial check of the mutant list, Fable; the user chose 2026-11-16 one entity finished before the next; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find/replace rewritten for the relationship batch, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawn loop is a stack of Pending with the Detach work; replace follows) (find/replace rewritten by v8-arch-gyo2-kernel-follow-target S1: step 2 moved into the expand function, roots for despawns, the destroy log and the notices; same change)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        std::vector<Pending> pending;\n        for (EntityId root : despawns) {\n            // DI-KS 32, 34 (the user's Q4; Bevy's on_despawn before on_discard): an entity, then the whole subtree of\n            // each source of its Despawn relationships in turn, depth first; then the sources of its Detach ones.\n            pending.assign(1, Pending{root, false, {}});\n            while (!pending.empty()) {\n                Pending next = std::move(pending.back());\n                pending.pop_back();\n                const EntityId id = next.id;\n                if (next.detach) {\n                    for (const auto& [kind, source] : next.detached) {\n                        // One despawned already was notified then, its whole entity readable (B3); one this phase\n                        // despawns itself keeps its relationship for its own despawn (S1).\n                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        columns_[kind->row->source]->Erase(source);\n                    }\n                    continue;\n                }\n                if (!alive(id)) continue;\n                // What it lists and names, per relationship, read before it is destroyed.\n                std::vector<std::vector<EntityId>> listed(kinds.size());\n                std::vector<std::optional<EntityId>> named(kinds.size());\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    const Detail::RelationshipRecord& row = *kinds[k].row;\n                    named[k] = row.ops.targetOf(*columns_[row.source], id);\n                    const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], id);\n                    if (cell.list != nullptr) listed[k].assign(cell.list->begin(), cell.list->end());\n                }\n                // OnRemove for every component first (ascending ComponentId), so each hook still reads the whole\n                // entity; then destroy in ascending ComponentId (W-7). (Decided by the user, v8-arch-gyo2-despawn-notify-all-then-destroy.)\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    if (!columns_[c]->Contains(id)) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                    if (!hooked) return hooked;\n                }\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    columns_[c]->Erase(id);\n                }\n                entities_.erase(std::lower_bound(entities_.begin(), entities_.end(), id));\n                ++entitiesEpoch_;\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    if (named[k]) detach(kinds[k], id, *named[k]);\n                }\n                std::vector<EntityId> linked;\n                Pending detached{id, true, {}};\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    Kind& kind = kinds[k];\n                    for (EntityId source : listed[k]) {\n                        // Only a source whose cell names this entity (a target a restore gives may say otherwise).\n                        if (kind.row->ops.targetOf(*columns_[kind.row->source], source) != id) continue;\n                        if (std::binary_search(kind.rewired.begin(), kind.rewired.end(), source)) continue;  // Q3: its record decides\n                        // A restore expands no Despawn: its sources lose their relationship, as Detach ones do.\n                        if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                            linked.push_back(source);\n                            continue;\n                        }\n                        detached.detached.emplace_back(&kind, source);\n                    }\n                }\n                if (!detached.detached.empty()) pending.push_back(std::move(detached));\n                for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n            }\n        }\n",
-      "replace": "        std::vector<EntityId> destroyLater;\n        std::vector<Pending> pending;\n        for (EntityId root : despawns) {\n            // DI-KS 32, 34 (the user's Q4; Bevy's on_despawn before on_discard): an entity, then the whole subtree of\n            // each source of its Despawn relationships in turn, depth first; then the sources of its Detach ones.\n            pending.assign(1, Pending{root, false, {}});\n            while (!pending.empty()) {\n                Pending next = std::move(pending.back());\n                pending.pop_back();\n                const EntityId id = next.id;\n                if (next.detach) {\n                    for (const auto& [kind, source] : next.detached) {\n                        // One despawned already was notified then, its whole entity readable (B3); one this phase\n                        // despawns itself keeps its relationship for its own despawn (S1).\n                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        columns_[kind->row->source]->Erase(source);\n                    }\n                    continue;\n                }\n                if (!alive(id)) continue;\n                // What it lists and names, per relationship, read before it is destroyed.\n                std::vector<std::vector<EntityId>> listed(kinds.size());\n                std::vector<std::optional<EntityId>> named(kinds.size());\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    const Detail::RelationshipRecord& row = *kinds[k].row;\n                    named[k] = row.ops.targetOf(*columns_[row.source], id);\n                    const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], id);\n                    if (cell.list != nullptr) listed[k].assign(cell.list->begin(), cell.list->end());\n                }\n                // OnRemove for every component first (ascending ComponentId), so each hook still reads the whole\n                // entity; then destroy in ascending ComponentId (W-7). (Decided by the user, v8-arch-gyo2-despawn-notify-all-then-destroy.)\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    if (!columns_[c]->Contains(id)) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                    if (!hooked) return hooked;\n                }\n                destroyLater.push_back(id);\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    if (named[k]) detach(kinds[k], id, *named[k]);\n                }\n                std::vector<EntityId> linked;\n                Pending detached{id, true, {}};\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    Kind& kind = kinds[k];\n                    for (EntityId source : listed[k]) {\n                        // Only a source whose cell names this entity (a target a restore gives may say otherwise).\n                        if (kind.row->ops.targetOf(*columns_[kind.row->source], source) != id) continue;\n                        if (std::binary_search(kind.rewired.begin(), kind.rewired.end(), source)) continue;  // Q3: its record decides\n                        // A restore expands no Despawn: its sources lose their relationship, as Detach ones do.\n                        if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                            linked.push_back(source);\n                            continue;\n                        }\n                        detached.detached.emplace_back(&kind, source);\n                    }\n                }\n                if (!detached.detached.empty()) pending.push_back(std::move(detached));\n                for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n            }\n        }\n        for (EntityId id : destroyLater) {\n            if (!alive(id)) continue;\n            for (std::size_t c = 0; c < columns_.size(); ++c) columns_[c]->Erase(id);\n            entities_.erase(std::lower_bound(entities_.begin(), entities_.end(), id));\n            ++entitiesEpoch_;\n        }\n",
+      "find": "            std::vector<Pending> pending;\n            for (EntityId root : roots) {\n                // DI-KS 32, 34 (the user's Q4; Bevy's on_despawn before on_discard): an entity, then the whole subtree of\n                // each source of its Despawn relationships in turn, depth first; then the sources of its Detach ones.\n                pending.assign(1, Pending{root, false, {}});\n                while (!pending.empty()) {\n                    Pending next = std::move(pending.back());\n                    pending.pop_back();\n                    const EntityId id = next.id;\n                    if (next.detach) {\n                        for (const auto& [kind, source] : next.detached) {\n                            // One despawned already was notified then, its whole entity readable (B3); a root of this\n                            // expansion keeps its relationship for its own despawn (S1).\n                            if (!alive(source) || std::binary_search(roots.begin(), roots.end(), source)) continue;\n                            auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                            columns_[kind->row->source]->Erase(source);\n                            notice(source, false, *kind, id, phaseStart, true);\n                        }\n                        continue;\n                    }\n                    if (!alive(id)) continue;\n                    // What it lists and names, per relationship, read before it is destroyed.\n                    std::vector<std::vector<EntityId>> listed(kinds.size());\n                    std::vector<std::optional<EntityId>> named(kinds.size());\n                    for (std::size_t k = 0; k < kinds.size(); ++k) {\n                        const Detail::RelationshipRecord& row = *kinds[k].row;\n                        named[k] = row.ops.targetOf(*columns_[row.source], id);\n                        const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], id);\n                        if (cell.list != nullptr) listed[k].assign(cell.list->begin(), cell.list->end());\n                    }\n                    // OnRemove for every component first (ascending ComponentId), so each hook still reads the whole\n                    // entity; then destroy in ascending ComponentId (W-7). (Decided by the user, v8-arch-gyo2-despawn-notify-all-then-destroy.)\n                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        if (!columns_[c]->Contains(id)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                    }\n                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        columns_[c]->Erase(id);\n                    }\n                    entities_.erase(std::lower_bound(entities_.begin(), entities_.end(), id));\n                    ++entitiesEpoch_;\n                    destroyedAt_[id] = ++destroyCount_;  // the destroy log (kernel-follow-target 3.2)\n                    for (std::size_t k = 0; k < kinds.size(); ++k) {\n                        if (!named[k]) continue;\n                        detach(kinds[k], id, *named[k]);\n                        notice(id, false, kinds[k], *named[k], phaseStart, true);\n                    }\n                    std::vector<EntityId> linked;\n                    Pending detached{id, true, {}};\n                    for (std::size_t k = 0; k < kinds.size(); ++k) {\n                        Kind& kind = kinds[k];\n                        for (EntityId source : listed[k]) {\n                            // Only a source whose cell names this entity (a target a restore gives may say otherwise).\n                            if (kind.row->ops.targetOf(*columns_[kind.row->source], source) != id) continue;\n                            if (std::binary_search(kind.rewired.begin(), kind.rewired.end(), source)) continue;  // Q3: its record decides\n                            // A restore expands no Despawn: its sources lose their relationship, as Detach ones do.\n                            if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                                linked.push_back(source);\n                                continue;\n                            }\n                            detached.detached.emplace_back(&kind, source);\n                        }\n                    }\n                    if (!detached.detached.empty()) pending.push_back(std::move(detached));\n                    for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n                }\n            }\n",
+      "replace": "            std::vector<EntityId> destroyLater;\n            std::vector<Pending> pending;\n            for (EntityId root : roots) {\n                // DI-KS 32, 34 (the user's Q4; Bevy's on_despawn before on_discard): an entity, then the whole subtree of\n                // each source of its Despawn relationships in turn, depth first; then the sources of its Detach ones.\n                pending.assign(1, Pending{root, false, {}});\n                while (!pending.empty()) {\n                    Pending next = std::move(pending.back());\n                    pending.pop_back();\n                    const EntityId id = next.id;\n                    if (next.detach) {\n                        for (const auto& [kind, source] : next.detached) {\n                            // One despawned already was notified then, its whole entity readable (B3); a root of this\n                            // expansion keeps its relationship for its own despawn (S1).\n                            if (!alive(source) || std::binary_search(roots.begin(), roots.end(), source)) continue;\n                            auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                            columns_[kind->row->source]->Erase(source);\n                            notice(source, false, *kind, id, phaseStart, true);\n                        }\n                        continue;\n                    }\n                    if (!alive(id)) continue;\n                    // What it lists and names, per relationship, read before it is destroyed.\n                    std::vector<std::vector<EntityId>> listed(kinds.size());\n                    std::vector<std::optional<EntityId>> named(kinds.size());\n                    for (std::size_t k = 0; k < kinds.size(); ++k) {\n                        const Detail::RelationshipRecord& row = *kinds[k].row;\n                        named[k] = row.ops.targetOf(*columns_[row.source], id);\n                        const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], id);\n                        if (cell.list != nullptr) listed[k].assign(cell.list->begin(), cell.list->end());\n                    }\n                    // OnRemove for every component first (ascending ComponentId), so each hook still reads the whole\n                    // entity; then destroy in ascending ComponentId (W-7). (Decided by the user, v8-arch-gyo2-despawn-notify-all-then-destroy.)\n                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        if (!columns_[c]->Contains(id)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                    }\n                    destroyLater.push_back(id);\n                    for (std::size_t k = 0; k < kinds.size(); ++k) {\n                        if (!named[k]) continue;\n                        detach(kinds[k], id, *named[k]);\n                        notice(id, false, kinds[k], *named[k], phaseStart, true);\n                    }\n                    std::vector<EntityId> linked;\n                    Pending detached{id, true, {}};\n                    for (std::size_t k = 0; k < kinds.size(); ++k) {\n                        Kind& kind = kinds[k];\n                        for (EntityId source : listed[k]) {\n                            // Only a source whose cell names this entity (a target a restore gives may say otherwise).\n                            if (kind.row->ops.targetOf(*columns_[kind.row->source], source) != id) continue;\n                            if (std::binary_search(kind.rewired.begin(), kind.rewired.end(), source)) continue;  // Q3: its record decides\n                            // A restore expands no Despawn: its sources lose their relationship, as Detach ones do.\n                            if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                                linked.push_back(source);\n                                continue;\n                            }\n                            detached.detached.emplace_back(&kind, source);\n                        }\n                    }\n                    if (!detached.detached.empty()) pending.push_back(std::move(detached));\n                    for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n                }\n            }\n            for (EntityId id : destroyLater) {\n                if (!alive(id)) continue;\n                for (std::size_t c = 0; c < columns_.size(); ++c) columns_[c]->Erase(id);\n                entities_.erase(std::lower_bound(entities_.begin(), entities_.end(), id));\n                ++entitiesEpoch_;\n                destroyedAt_[id] = ++destroyCount_;\n            }\n",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "values: CHECK\\( tag-removed:1\\(other-tag=20\\) mode-removed:1\\(other-tag=20\\) tag-removed:2\\(other-tag=10\\) mode-removed:2\\(other-tag=10\\) == "
     },
     {
       "id": "td-adv-despawn-onremove-component-major-across-entities",
-      "what": "F.2 step 2: OnRemove runs in (ComponentId, EntityId) order across the despawned entities instead of (EntityId, ComponentId) (found by the adversarial check of the mutant list, Fable; the user chose 2026-11-16 one entity finished before the next; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawn loop reads every relationship before its OnRemove pass; replace follows)",
+      "what": "F.2 step 2: OnRemove runs in (ComponentId, EntityId) order across the despawned entities instead of (EntityId, ComponentId) (found by the adversarial check of the mutant list, Fable; the user chose 2026-11-16 one entity finished before the next; v8-arch-gyo2-test-debts) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawn loop reads every relationship before its OnRemove pass; replace follows) (find/replace rewritten by v8-arch-gyo2-kernel-follow-target S1: step 2 moved into the expand function, roots for despawns, the destroy log and the notices; same change)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        for (EntityId root : despawns) {\n            // DI-KS 32, 34 (the user's Q4; Bevy's on_despawn before on_discard): an entity, then the whole subtree of\n            // each source of its Despawn relationships in turn, depth first; then the sources of its Detach ones.\n            pending.assign(1, Pending{root, false, {}});\n            while (!pending.empty()) {\n                Pending next = std::move(pending.back());\n                pending.pop_back();\n                const EntityId id = next.id;\n                if (next.detach) {\n                    for (const auto& [kind, source] : next.detached) {\n                        // One despawned already was notified then, its whole entity readable (B3); one this phase\n                        // despawns itself keeps its relationship for its own despawn (S1).\n                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        columns_[kind->row->source]->Erase(source);\n                    }\n                    continue;\n                }\n                if (!alive(id)) continue;\n                // What it lists and names, per relationship, read before it is destroyed.\n                std::vector<std::vector<EntityId>> listed(kinds.size());\n                std::vector<std::optional<EntityId>> named(kinds.size());\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    const Detail::RelationshipRecord& row = *kinds[k].row;\n                    named[k] = row.ops.targetOf(*columns_[row.source], id);\n                    const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], id);\n                    if (cell.list != nullptr) listed[k].assign(cell.list->begin(), cell.list->end());\n                }\n                // OnRemove for every component first (ascending ComponentId), so each hook still reads the whole\n                // entity; then destroy in ascending ComponentId (W-7). (Decided by the user, v8-arch-gyo2-despawn-notify-all-then-destroy.)\n                for (std::size_t c = 0; c < columns_.size(); ++c) {\n                    if (!columns_[c]->Contains(id)) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                    if (!hooked) return hooked;\n                }\n",
-      "replace": "        for (std::size_t c = 0; c < columns_.size(); ++c) {\n            for (EntityId id : despawns) {\n                if (!alive(id)) continue;\n                if (!columns_[c]->Contains(id)) continue;\n                auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                if (!hooked) return hooked;\n            }\n        }\n        for (EntityId root : despawns) {\n            // DI-KS 32, 34 (the user's Q4; Bevy's on_despawn before on_discard): an entity, then the whole subtree of\n            // each source of its Despawn relationships in turn, depth first; then the sources of its Detach ones.\n            pending.assign(1, Pending{root, false, {}});\n            while (!pending.empty()) {\n                Pending next = std::move(pending.back());\n                pending.pop_back();\n                const EntityId id = next.id;\n                if (next.detach) {\n                    for (const auto& [kind, source] : next.detached) {\n                        // One despawned already was notified then, its whole entity readable (B3); one this phase\n                        // despawns itself keeps its relationship for its own despawn (S1).\n                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        columns_[kind->row->source]->Erase(source);\n                    }\n                    continue;\n                }\n                if (!alive(id)) continue;\n                // What it lists and names, per relationship, read before it is destroyed.\n                std::vector<std::vector<EntityId>> listed(kinds.size());\n                std::vector<std::optional<EntityId>> named(kinds.size());\n                for (std::size_t k = 0; k < kinds.size(); ++k) {\n                    const Detail::RelationshipRecord& row = *kinds[k].row;\n                    named[k] = row.ops.targetOf(*columns_[row.source], id);\n                    const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], id);\n                    if (cell.list != nullptr) listed[k].assign(cell.list->begin(), cell.list->end());\n                }\n",
+      "find": "            for (EntityId root : roots) {\n                // DI-KS 32, 34 (the user's Q4; Bevy's on_despawn before on_discard): an entity, then the whole subtree of\n                // each source of its Despawn relationships in turn, depth first; then the sources of its Detach ones.\n                pending.assign(1, Pending{root, false, {}});\n                while (!pending.empty()) {\n                    Pending next = std::move(pending.back());\n                    pending.pop_back();\n                    const EntityId id = next.id;\n                    if (next.detach) {\n                        for (const auto& [kind, source] : next.detached) {\n                            // One despawned already was notified then, its whole entity readable (B3); a root of this\n                            // expansion keeps its relationship for its own despawn (S1).\n                            if (!alive(source) || std::binary_search(roots.begin(), roots.end(), source)) continue;\n                            auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                            columns_[kind->row->source]->Erase(source);\n                            notice(source, false, *kind, id, phaseStart, true);\n                        }\n                        continue;\n                    }\n                    if (!alive(id)) continue;\n                    // What it lists and names, per relationship, read before it is destroyed.\n                    std::vector<std::vector<EntityId>> listed(kinds.size());\n                    std::vector<std::optional<EntityId>> named(kinds.size());\n                    for (std::size_t k = 0; k < kinds.size(); ++k) {\n                        const Detail::RelationshipRecord& row = *kinds[k].row;\n                        named[k] = row.ops.targetOf(*columns_[row.source], id);\n                        const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], id);\n                        if (cell.list != nullptr) listed[k].assign(cell.list->begin(), cell.list->end());\n                    }\n                    // OnRemove for every component first (ascending ComponentId), so each hook still reads the whole\n                    // entity; then destroy in ascending ComponentId (W-7). (Decided by the user, v8-arch-gyo2-despawn-notify-all-then-destroy.)\n                    for (std::size_t c = 0; c < columns_.size(); ++c) {\n                        if (!columns_[c]->Contains(id)) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                    }\n",
+      "replace": "            for (std::size_t c = 0; c < columns_.size(); ++c) {\n                for (EntityId id : roots) {\n                    if (!alive(id)) continue;\n                    if (!columns_[c]->Contains(id)) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                    if (!hooked) return hooked;\n                }\n            }\n            for (EntityId root : roots) {\n                // DI-KS 32, 34 (the user's Q4; Bevy's on_despawn before on_discard): an entity, then the whole subtree of\n                // each source of its Despawn relationships in turn, depth first; then the sources of its Detach ones.\n                pending.assign(1, Pending{root, false, {}});\n                while (!pending.empty()) {\n                    Pending next = std::move(pending.back());\n                    pending.pop_back();\n                    const EntityId id = next.id;\n                    if (next.detach) {\n                        for (const auto& [kind, source] : next.detached) {\n                            // One despawned already was notified then, its whole entity readable (B3); a root of this\n                            // expansion keeps its relationship for its own despawn (S1).\n                            if (!alive(source) || std::binary_search(roots.begin(), roots.end(), source)) continue;\n                            auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                            columns_[kind->row->source]->Erase(source);\n                            notice(source, false, *kind, id, phaseStart, true);\n                        }\n                        continue;\n                    }\n                    if (!alive(id)) continue;\n                    // What it lists and names, per relationship, read before it is destroyed.\n                    std::vector<std::vector<EntityId>> listed(kinds.size());\n                    std::vector<std::optional<EntityId>> named(kinds.size());\n                    for (std::size_t k = 0; k < kinds.size(); ++k) {\n                        const Detail::RelationshipRecord& row = *kinds[k].row;\n                        named[k] = row.ops.targetOf(*columns_[row.source], id);\n                        const Detail::TargetCell cell = row.ops.cellOf(*columns_[row.target], id);\n                        if (cell.list != nullptr) listed[k].assign(cell.list->begin(), cell.list->end());\n                    }\n",
       "target": "gyo_kernel_tests",
       "cases": "J-32:*",
       "expect": "values: CHECK\\( tag-removed:1 tag-removed:2 mode-removed:1 mode-removed:2 == "
@@ -2666,10 +2666,10 @@
       "id": "hf-round-skips-remove",
       "file": "engine/ecs/kernel/src/World.cpp",
       "target": "gyo_kernel_tests",
-      "find": "        for (const auto& [id, component] : net.removes) {\n",
-      "replace": "        for (const auto& [id, component] : net.removes) {\n            if (trackRoundRecorders_) continue;\n",
+      "find": "        // Step 3: remove, (EntityId, ComponentId) ascending; OnRemove while the cell is still readable.\n        for (const auto& [id, component] : net.removes) {\n",
+      "replace": "        // Step 3: remove, (EntityId, ComponentId) ascending; OnRemove while the cell is still readable.\n        for (const auto& [id, component] : net.removes) {\n            if (trackRoundRecorders_) continue;\n",
       "expect": "JoinLog\\(\\)\\ ==\\ \"removed:3\\ removed:4\"",
-      "what": "a round applies no remove (declared: 輪的套用另寫一份只處理生成與插入) (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush) (find rewritten by v8-arch-gyo2-kernel-net-result: step 3 reads the net result's removes)",
+      "what": "a round applies no remove (declared: 輪的套用另寫一份只處理生成與插入) (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush) (find rewritten by v8-arch-gyo2-kernel-net-result: step 3 reads the net result's removes) (find rewritten by v8-arch-gyo2-kernel-follow-target: the step 3 comment pins the loop, net.removes is also read by the follow loop; same change)",
       "cases": "J-54: a round is a whole application*",
       "ran_as": "ck-decl-round-skips-remove",
       "note": "同上"
@@ -2678,10 +2678,10 @@
       "id": "hf-round-skips-initial-values",
       "file": "engine/ecs/kernel/src/World.cpp",
       "target": "gyo_kernel_tests",
-      "find": "        if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty()) {",
-      "replace": "        if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty() && !trackRoundRecorders_) {",
+      "find": "        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {",
+      "replace": "        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty() && !trackRoundRecorders_) {",
       "expect": "rig\\->world\\(\\)\\.Get<Filled>\\(1\\)\\ !=\\ nullptr",
-      "what": "a round fills no initial value (declared: 輪的套用另寫一份只處理生成與插入) (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush) (v8-arch-gyo2-batch4-followups: find follows the derive condition A3 put on step 5a)",
+      "what": "a round fills no initial value (declared: 輪的套用另寫一份只處理生成與插入) (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush) (v8-arch-gyo2-batch4-followups: find follows the derive condition A3 put on step 5a) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "cases": "J-54: a round is a whole application*",
       "ran_as": "ck-decl-round-skips-initial-values",
       "note": "同上",
@@ -2693,10 +2693,10 @@
       "id": "hf-round-skips-onremove",
       "file": "engine/ecs/kernel/src/World.cpp",
       "target": "gyo_kernel_tests",
-      "find": "                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                    if (!hooked) return hooked;",
-      "replace": "                    if (trackRoundRecorders_) continue;\n                    auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                    if (!hooked) return hooked;",
+      "find": "                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                        if (!hooked) return hooked;",
+      "replace": "                        if (trackRoundRecorders_) continue;\n                        auto hooked = RunHooks(HookTrigger::OnRemove, id, static_cast<ComponentId>(c), planPos, schedule, stamp);\n                        if (!hooked) return hooked;",
       "expect": "JoinLog\\(\\)\\ ==\\ \"removed:3\\ removed:4\"",
-      "what": "a round's despawn runs no OnRemove (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush) (v8-arch-gyo2-mutation-prune step 3, subsumption: merged in hf-round-skips-despawn [a round applies no despawn (declared: 輪的套用另寫一份只處理生成與插入) (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush)]) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change)",
+      "what": "a round's despawn runs no OnRemove (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush) (v8-arch-gyo2-mutation-prune step 3, subsumption: merged in hf-round-skips-despawn [a round applies no despawn (declared: 輪的套用另寫一份只處理生成與插入) (added after the adversarial check of the mutant list, v8-arch-gyo2-hook-flush)]) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "cases": "J-54: a round is a whole application*",
       "ran_as": "ck-round-skips-onremove-despawn",
       "note": "同上"
@@ -3249,10 +3249,10 @@
     },
     {
       "id": "sr-same-call-removes-dropped",
-      "what": "3.2: removes of an id the window spawns are skipped (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: step 3 reads the net result's removes)",
+      "what": "3.2: removes of an id the window spawns are skipped (added after the adversarial check of the mutant list) (v8-arch-gyo2-spawn-reject, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-net-result: step 3 reads the net result's removes) (find rewritten by v8-arch-gyo2-kernel-follow-target: the step 3 comment pins the loop, net.removes is also read by the follow loop; same change)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        for (const auto& [id, component] : net.removes) {\n",
-      "replace": "        for (const auto& [id, component] : net.removes) {\n            if (std::any_of(records.begin(), records.end(), [&, target = id](const Record& s) { return s.kind == RecordKind::Spawn && s.entity == target; })) continue;\n",
+      "find": "        // Step 3: remove, (EntityId, ComponentId) ascending; OnRemove while the cell is still readable.\n        for (const auto& [id, component] : net.removes) {\n",
+      "replace": "        // Step 3: remove, (EntityId, ComponentId) ascending; OnRemove while the cell is still readable.\n        for (const auto& [id, component] : net.removes) {\n            if (std::any_of(records.begin(), records.end(), [&, target = id](const Record& s) { return s.kind == RecordKind::Spawn && s.entity == target; })) continue;\n",
       "target": "gyo_kernel_tests",
       "cases": "J-55:*",
       "expect": "J\\-55\\ same\\-call:\\ the\\ remove\\ lands\\ on\\ the\\ alive\\ 7"
@@ -3279,10 +3279,10 @@
     },
     {
       "id": "ns-nested-end-ready",
-      "what": "a nested Run sets the World back to Ready when it ends (v8-arch-gyo2-nested-schedule, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in ns-nested-end-ready-overwrite: the same find and replace, so their cases and assertions now run here; every listed message must appear) (find and replace follow the outermost-Run block that also trims the messages (v8-arch-gyo2-time-events step 3))",
+      "what": "a nested Run sets the World back to Ready when it ends (v8-arch-gyo2-nested-schedule, declaration section 6 judgement 2) (v8-arch-gyo2-mutation-prune merged in ns-nested-end-ready-overwrite: the same find and replace, so their cases and assertions now run here; every listed message must appear) (find and replace follow the outermost-Run block that also trims the messages (v8-arch-gyo2-time-events step 3)) (find rewritten by v8-arch-gyo2-kernel-follow-target: the destroy log is cleared before Ready; same change)",
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "        world.TrimMessages();\n        world.state_ = WorldState::Ready;\n    }",
-      "replace": "        world.TrimMessages();\n    }\n    world.state_ = WorldState::Ready;",
+      "find": "        world.TrimMessages();\n        // Kernel-follow-target declaration 3.2: no record is left to look at the destroy log.\n        world.destroyedAt_.clear();\n        world.state_ = WorldState::Ready;\n    }",
+      "replace": "        world.TrimMessages();\n        // Kernel-follow-target declaration 3.2: no record is left to look at the destroy log.\n        world.destroyedAt_.clear();\n    }\n    world.state_ = WorldState::Ready;",
       "target": "gyo_kernel_tests",
       "cases": "J-56: back in the outer System the World is still*,J-56: back in the outer System a World API overwrite*",
       "expect": "(?=[\\s\\S]*\\[ns\\-back\\-state\\])[\\s\\S]*\\[ns\\-back\\-overwrite\\]"
@@ -3509,10 +3509,10 @@
     },
     {
       "id": "ns-segment-whole-window",
-      "what": "F.2: a nested level's sync points take every level's records (its windowBase is 0) (v8-arch-gyo2-nested-schedule, declaration section 6 judgement 2)",
+      "what": "F.2: a nested level's sync points take every level's records (its windowBase is 0) (v8-arch-gyo2-nested-schedule, declaration section 6 judgement 2) (find rewritten by v8-arch-gyo2-kernel-follow-target: RunLevel has the window start; same change)",
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "world_.runStack_.push_back(World::RunLevel{schedule, world_.window_.size(), world_.MembershipEpoch()});",
-      "replace": "world_.runStack_.push_back(World::RunLevel{schedule, 0, world_.MembershipEpoch()});",
+      "find": "world_.runStack_.push_back(World::RunLevel{schedule, world_.window_.size(), world_.MembershipEpoch(), world_.destroyCount_});",
+      "replace": "world_.runStack_.push_back(World::RunLevel{schedule, 0, world_.MembershipEpoch(), world_.destroyCount_});",
       "target": "gyo_kernel_tests",
       "cases": "J-56: the records of the outer level stay there*",
       "expect": "\\[ns\\-outer\\-records\\-unseen\\]"
@@ -4482,10 +4482,10 @@
     },
     {
       "id": "ks-s5-change-deferred",
-      "what": "S5: the immediate change goes into the window and waits for the sync point (not applied now) (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6) (v8-arch-gyo2-mutation-prune merged in ks-s5-j45-spawn-deferred: the same find and replace, so their cases and assertions now run here; every listed message must appear) (v8-arch-gyo2-batch4-followups: find follows ApplySync's derive argument, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change)",
+      "what": "S5: the immediate change goes into the window and waits for the sync point (not applied now) (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6) (v8-arch-gyo2-mutation-prune merged in ks-s5-j45-spawn-deferred: the same find and replace, so their cases and assertions now run here; every listed message must appear) (v8-arch-gyo2-batch4-followups: find follows ApplySync's derive argument, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, derive, relationships);",
-      "replace": "    world.window_.push_back(std::move(change.front()));\n    change.clear();\n    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, derive, relationships);",
+      "find": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, std::move(application));",
+      "replace": "    world.window_.push_back(std::move(change.front()));\n    change.clear();\n    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, std::move(application));",
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 18: ExclusiveWorld::Spawn takes an id*,J-45:*",
       "expect": "(?=[\\s\\S]*\\[ks\\-s5\\-spawn\\])[\\s\\S]*J\\-45\\ spawn",
@@ -4495,10 +4495,10 @@
     },
     {
       "id": "ks-s5-change-stamp",
-      "what": "S5: the change carries a new stamp instead of the handle's (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6) (v8-arch-gyo2-batch4-followups: find follows ApplySync's derive argument, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change)",
+      "what": "S5: the change carries a new stamp instead of the handle's (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6) (v8-arch-gyo2-batch4-followups: find follows ApplySync's derive argument, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, derive, relationships);",
-      "replace": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, world.stamp_ + 1, &change, derive, relationships);",
+      "find": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, stamp, &change, std::move(application));",
+      "replace": "    Engine::Base::Result<void, KernelError> applied = world.ApplySync(call.planPos, call.schedule, world.stamp_ + 1, &change, std::move(application));",
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 18: ExclusiveWorld::Spawn takes an id*",
       "expect": "\\[ks\\-s5\\-spawn\\-stamp\\]",
@@ -4758,10 +4758,10 @@
     },
     {
       "id": "ks-s6-no-stamp",
-      "what": "S6: the resource step does not mark the resource with the sync point's stamp (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6)",
+      "what": "S6: the resource step does not mark the resource with the sync point's stamp (v8-arch-gyo2-kernel-subtract-structure, segment 3, declaration section 6) (find rewritten by v8-arch-gyo2-kernel-follow-target: the notices are chosen after the resource step; same change)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "            slot.changed = stamp;\n        }\n        return {};",
-      "replace": "        }\n        return {};",
+      "find": "            slot.changed = stamp;\n        }\n\n        // TargetDespawned<R> (declaration 3.5.3)",
+      "replace": "        }\n\n        // TargetDespawned<R> (declaration 3.5.3)",
       "target": "gyo_kernel_tests",
       "cases": "DI-KS 9: Commands::SetResource and RemoveResource are applied*",
       "expect": "\\[ks\\-s6\\-stamp\\]"
@@ -5208,10 +5208,10 @@
     },
     {
       "id": "ks-s8-zone-b-despawn-of-zone-c-dropped",
-      "what": "C3 (19.1) rewritten without the zone: a recorded despawn is dropped (J-52). Only it catches the despawn record reaching the queue",
+      "what": "C3 (19.1) rewritten without the zone: a recorded despawn is dropped (J-52). Only it catches the despawn record reaching the queue (find rewritten by v8-arch-gyo2-kernel-follow-target: Push sets the window start before it queues; same change)",
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "    record.emitterKey = call.access;\n    call.queue->push_back(std::move(record));",
-      "replace": "    record.emitterKey = call.access;\n    if (record.kind == RecordKind::Despawn) return;\n    call.queue->push_back(std::move(record));",
+      "find": "    record.windowStart = call.hook || call.observer ? world.applicationStart_ : world.runStack_.back().windowStart;\n    call.queue->push_back(std::move(record));",
+      "replace": "    record.windowStart = call.hook || call.observer ? world.applicationStart_ : world.runStack_.back().windowStart;\n    if (record.kind == RecordKind::Despawn) return;\n    call.queue->push_back(std::move(record));",
       "target": "gyo_kernel_tests",
       "cases": "J-52: a despawn of an entity with any column is applied (no Z5)*",
       "expect": "J\\-52 entity with Pos: the despawn was not applied"
@@ -6498,13 +6498,13 @@
     },
     {
       "id": "obs-later-round-allowed",
-      "what": "a later round may add an Add or Remove observer to a component the previous version has (like a hook: its cells ran no Add observer but would run Remove ones). The only mutant of R-E7 for observers",
+      "what": "a later round may add an Add or Remove observer to a component the previous version has (like a hook: its cells ran no Add observer but would run Remove ones). The only mutant of R-E7 for observers (find rewritten by v8-arch-gyo2-kernel-follow-target: the later-round check names Add and Remove (TargetDespawned is no cell lifetime); same change)",
       "guards": [
         "kernel DI-KS 10",
         "kernel DI-KS 26"
       ],
       "file": "engine/ecs/kernel/src/Registry.cpp",
-      "find": "        if (observer.trigger != ObserverTrigger::Event && observer.observedId && *observer.observedId < base.components) {",
+      "find": "        if (ofCells && observer.observedId && *observer.observedId < base.components) {",
       "replace": "        if (false) {",
       "target": "gyo_kernel_tests",
       "cases": "J-59: a later round may not add*",
@@ -6811,14 +6811,14 @@
     },
     {
       "id": "obs-round-triggers-not-delivered",
-      "what": "the triggers a round's hooks and observers record are not delivered at the end of that round (DI-KS 9, 10). Only it catches the round's deliver (adversarial check K12, step 7)",
+      "what": "the triggers a round's hooks and observers record are not delivered at the end of that round (DI-KS 9, 10). Only it catches the round's deliver (adversarial check K12, step 7) (find rewritten by v8-arch-gyo2-kernel-follow-target: a restore clears the destroy log before delivering; same change)",
       "guards": [
         "kernel DI-KS 9",
         "kernel DI-KS 10"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        if (Result applied = phase(*immediate); !applied) return applied;\n        return deliver();",
-      "replace": "        if (Result applied = phase(*immediate); !applied) return applied;\n        return {};",
+      "find": "        if (application.kind == Detail::Application::Kind::Restore) destroyedAt_.clear();\n        return deliver();",
+      "replace": "        if (application.kind == Detail::Application::Kind::Restore) destroyedAt_.clear();\n        return {};",
       "target": "gyo_kernel_tests",
       "cases": "J-59: the Host's Trigger in Ready runs the observers now*",
       "expect": "\\[obs\\-host\\-applied\\]"
@@ -7475,13 +7475,13 @@
     },
     {
       "id": "ks-restore-record-by-record",
-      "what": "Restore applies record by record: an OnAdd of the first column does not see the later column (only scenario S5-5 caught it). Only it catches the one immediate change for the kernel (v8-arch-gyo2-batch4-followups: find follows ApplyImmediateRecords' derive parameter, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: RestoreFrom passes a Relationships value with the given targets; replace follows)",
+      "what": "Restore applies record by record: an OnAdd of the first column does not see the later column (only scenario S5-5 caught it). Only it catches the one immediate change for the kernel (v8-arch-gyo2-batch4-followups: find follows ApplyImmediateRecords' derive parameter, A3) (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: RestoreFrom passes a Relationships value with the given targets; replace follows) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "guards": [
         "authority-rollback-declaration 2.1"
       ],
       "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "    return ApplyImmediateRecords(Detail::Derive::Nothing, std::move(relationships), call,\n                                 std::move(records), stamp, who, where);",
-      "replace": "    for (Detail::Record& record : records) {\n        std::vector<Detail::Record> one;\n        one.push_back(std::move(record));\n        auto applied = ApplyImmediateRecords(Detail::Derive::Nothing, relationships, call, std::move(one), stamp, who, where);\n        if (!applied) return applied;\n    }\n    return {};",
+      "find": "    return ApplyImmediateRecords(std::move(application), call, std::move(records), stamp, who, where);",
+      "replace": "    for (Detail::Record& record : records) {\n        std::vector<Detail::Record> one;\n        one.push_back(std::move(record));\n        auto applied = ApplyImmediateRecords(application, call, std::move(one), stamp, who, where);\n        if (!applied) return applied;\n    }\n    return {};",
       "target": "gyo_kernel_tests",
       "cases": "restore: an OnAdd of the first*",
       "expect": "\\[ks\\-restore\\-hooks\\-after\\-any\\-column\\]"
@@ -7542,13 +7542,13 @@
     },
     {
       "id": "ks-restore-derives-initial-values",
-      "what": "Restore derives InitialValue targets from the request cells it puts back (DI-KS 12; user 2026-11-22 (a2): a restore puts back what it is given). Only it catches the restore's no-derive (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: RestoreFrom passes a Relationships value with the given targets)",
+      "what": "Restore derives InitialValue targets from the request cells it puts back (DI-KS 12; user 2026-11-22 (a2): a restore puts back what it is given). Only it catches the restore's no-derive (find/replace rewritten for the relationship batch's despawn loop, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: RestoreFrom passes a Relationships value with the given targets) (moved to the use by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application, so flipping the value at RestoreFrom would also turn the expansion on; the use of step 5a flips the initial values alone)",
       "guards": [
         "kernel DI-KS 12"
       ],
-      "file": "engine/ecs/kernel/src/Executor.cpp",
-      "find": "    return ApplyImmediateRecords(Detail::Derive::Nothing, std::move(relationships), call,\n                                 std::move(records), stamp, who, where);",
-      "replace": "    return ApplyImmediateRecords(Detail::Derive::InitialValues, std::move(relationships), call,\n                                 std::move(records), stamp, who, where);",
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {",
+      "replace": "        if (!data_->initialValues.empty()) {",
       "target": "gyo_kernel_tests",
       "cases": "restore: Restore puts back what it is given*",
       "expect": "\\[ks\\-restore\\-no\\-initial\\-value\\]"
@@ -7687,13 +7687,13 @@
     },
     {
       "id": "kr-erase-no-drop",
-      "what": "a despawned child stays listed in its parent's Children. Only it catches the despawn path not detaching (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawned entity leaves every target it names)",
+      "what": "a despawned child stays listed in its parent's Children. Only it catches the despawn path not detaching (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawned entity leaves every target it names) (find/replace rewritten by v8-arch-gyo2-kernel-follow-target S1: step 2 moved into the expand function, roots for despawns, the destroy log and the notices; same change)",
       "guards": [
         "kernel DI-KS 30"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                    if (named[k]) detach(kinds[k], id, *named[k]);\n",
-      "replace": "",
+      "find": "                        if (!named[k]) continue;\n                        detach(kinds[k], id, *named[k]);\n                        notice(id, false, kinds[k], *named[k], phaseStart, true);\n",
+      "replace": "                        if (!named[k]) continue;\n                        notice(id, false, kinds[k], *named[k], phaseStart, true);\n",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-child\\-despawn\\]"
@@ -7714,27 +7714,27 @@
     },
     {
       "id": "kr-after-initial",
-      "what": "step 5b runs after step 5a: an initial value from Children never sees the Children cell made at this sync point. Only it catches 5b's place before 5a (adversarial check B2) (find/replace rewritten after the design review's refactor, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: step 5b loops over the relationship table; replace follows)",
+      "what": "step 5b runs after step 5a: an initial value from Children never sees the Children cell made at this sync point. Only it catches 5b's place before 5a (adversarial check B2) (find/replace rewritten after the design review's refactor, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: step 5b loops over the relationship table; replace follows) (find/replace rewritten by v8-arch-gyo2-kernel-follow-target: S0 renamed Derive to Detail::Application, step 5b does not record a Detach follower; same change)",
       "guards": [
         "kernel DI-KS 30",
         "kernel-relationship-declaration 5.3"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        // Step 5b: relationships (DI-KS 30, 31, 34), after insert and before the initial values, so an\n        // initial value from a source never rests on a source that does not hold, and one from a target\n        // sees the target cells made here. A spawned source is checked here (its target may be spawned\n        // later in step 4; one that does not hold goes without a hook: nothing saw it); an inserted one was\n        // checked before it was written, and nothing since changed who is alive. Attached in (planPos,\n        // recSeq) order (Q1 (A')); one relationship after another, in table order.\n        for (Kind& kind : kinds) {\n            const Detail::RelationshipOps& ops = kind.row->ops;\n            Detail::ColumnBase& sources = *columns_[kind.row->source];\n            Detail::ColumnBase& targets = *columns_[kind.row->target];\n            std::vector<std::tuple<std::uint32_t, std::uint32_t, EntityId>> order;\n            for (const auto& [source, attach] : kind.attaches) {\n                const std::optional<EntityId> target = ops.targetOf(sources, source);\n                GYO_ASSERT(target.has_value());\n                if (!holds(source, *target)) {\n                    rejectRelationship(kind, *attach.record, source, *target);\n                    sources.Erase(source);\n                    std::erase_if(added, [&](const NewCell& c) { return c.entity == source && c.component == kind.row->source; });\n                    continue;\n                }\n                order.emplace_back(attach.planPos, attach.recSeq, source);\n            }\n            if (!kind.keep) continue;\n            std::sort(order.begin(), order.end());\n            for (const auto& [pos, seq, source] : order) {\n                const EntityId target = *ops.targetOf(sources, source);\n                touch(kind, target);\n                if (kind.row->kind.sources == SourcesPerTarget::One) {\n                    // Q1 (A), as Bevy's one-to-one: the new source replaces the one the target lists.\n                    const Detail::TargetCell cell = ops.cellOf(targets, target);\n                    if (cell.list != nullptr && !cell.list->empty()) {\n                        const EntityId old = (*cell.list)[0];\n                        const auto isOld = [&](const NewCell& c) { return c.entity == old && c.component == kind.row->source; };\n                        if (std::any_of(added.begin(), added.end(), isOld)) {\n                            // A cell this phase added was never notified (B2): it goes without a hook, recorded.\n                            const auto attached = kind.attaches.find(old);\n                            GYO_ASSERT(attached != kind.attaches.end());  // a cell this phase added is attached here\n                            rejectRelationship(kind, *attached->second.record, old, target,\n                                               RelationshipRejectReason::Displaced);\n                            std::erase_if(added, isOld);\n                        } else {\n                            // Its OnRemove reads it still listed, the new one not yet.\n                            auto hooked = RunHooks(HookTrigger::OnRemove, old, kind.row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                        }\n                        sources.Erase(old);\n                        detach(kind, old, target);\n                    }\n                }\n                if (AttachSource(*kind.row, source, target, stamp)) added.push_back(NewCell{target, kind.row->target});\n            }\n            // The net change: a target that lost its last source and got none back loses its cell.\n            std::sort(kind.emptied.begin(), kind.emptied.end());\n            kind.emptied.erase(std::unique(kind.emptied.begin(), kind.emptied.end()), kind.emptied.end());\n            for (EntityId target : kind.emptied) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (!alive(target) || cell.list == nullptr || !cell.list->empty()) continue;\n                auto hooked = RunHooks(HookTrigger::OnRemove, target, kind.row->target, planPos, schedule, stamp);\n                if (!hooked) return hooked;\n                targets.Erase(target);\n            }\n            // A target that ends the phase as it began keeps its changed stamp.\n            for (const auto& [target, was] : kind.before) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (cell.list != nullptr && *cell.list == was.second) *cell.changed = was.first;\n            }\n        }\n\n        // Step 5a: initial values (Registrar::InitialValue). Every cell added by\n        // steps 4 and 5 is looked at once, (EntityId, ComponentId) ascending; a\n        // cell this step adds is looked at in the next round, so a chain of\n        // declarations completes at this sync point. A Target the entity\n        // already has is left as it is, so a round adds each cell at most once\n        // and the rounds end. Only an application that derives (a change, not a restore: DI-KS 12).\n        if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty()) {\n            const auto& rules = data_->initialValues;\n            std::vector<NewCell> round = added;\n            while (!round.empty()) {\n                std::sort(round.begin(), round.end(), byCell);\n                std::vector<NewCell> next;\n                for (const NewCell& cell : round) {\n                    auto rule = std::lower_bound(rules.begin(), rules.end(), cell.component,\n                                                 [](const Detail::InitialValueRecord& r, ComponentId request) {\n                                                     return r.requestId < request;\n                                                 });\n                    for (; rule != rules.end() && rule->requestId == cell.component; ++rule) {\n                        if (rule->put(*columns_[rule->requestId], *columns_[rule->targetId], cell.entity, stamp)) {\n                            next.push_back(NewCell{cell.entity, rule->targetId});\n                        }\n                    }\n                }\n                added.insert(added.end(), next.begin(), next.end());\n                round = std::move(next);\n            }\n        }\n\n",
-      "replace": "        // Step 5a: initial values (Registrar::InitialValue). Every cell added by\n        // steps 4 and 5 is looked at once, (EntityId, ComponentId) ascending; a\n        // cell this step adds is looked at in the next round, so a chain of\n        // declarations completes at this sync point. A Target the entity\n        // already has is left as it is, so a round adds each cell at most once\n        // and the rounds end. Only an application that derives (a change, not a restore: DI-KS 12).\n        if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty()) {\n            const auto& rules = data_->initialValues;\n            std::vector<NewCell> round = added;\n            while (!round.empty()) {\n                std::sort(round.begin(), round.end(), byCell);\n                std::vector<NewCell> next;\n                for (const NewCell& cell : round) {\n                    auto rule = std::lower_bound(rules.begin(), rules.end(), cell.component,\n                                                 [](const Detail::InitialValueRecord& r, ComponentId request) {\n                                                     return r.requestId < request;\n                                                 });\n                    for (; rule != rules.end() && rule->requestId == cell.component; ++rule) {\n                        if (rule->put(*columns_[rule->requestId], *columns_[rule->targetId], cell.entity, stamp)) {\n                            next.push_back(NewCell{cell.entity, rule->targetId});\n                        }\n                    }\n                }\n                added.insert(added.end(), next.begin(), next.end());\n                round = std::move(next);\n            }\n        }\n\n        // Step 5b: relationships (DI-KS 30, 31, 34), after insert and before the initial values, so an\n        // initial value from a source never rests on a source that does not hold, and one from a target\n        // sees the target cells made here. A spawned source is checked here (its target may be spawned\n        // later in step 4; one that does not hold goes without a hook: nothing saw it); an inserted one was\n        // checked before it was written, and nothing since changed who is alive. Attached in (planPos,\n        // recSeq) order (Q1 (A')); one relationship after another, in table order.\n        for (Kind& kind : kinds) {\n            const Detail::RelationshipOps& ops = kind.row->ops;\n            Detail::ColumnBase& sources = *columns_[kind.row->source];\n            Detail::ColumnBase& targets = *columns_[kind.row->target];\n            std::vector<std::tuple<std::uint32_t, std::uint32_t, EntityId>> order;\n            for (const auto& [source, attach] : kind.attaches) {\n                const std::optional<EntityId> target = ops.targetOf(sources, source);\n                GYO_ASSERT(target.has_value());\n                if (!holds(source, *target)) {\n                    rejectRelationship(kind, *attach.record, source, *target);\n                    sources.Erase(source);\n                    std::erase_if(added, [&](const NewCell& c) { return c.entity == source && c.component == kind.row->source; });\n                    continue;\n                }\n                order.emplace_back(attach.planPos, attach.recSeq, source);\n            }\n            if (!kind.keep) continue;\n            std::sort(order.begin(), order.end());\n            for (const auto& [pos, seq, source] : order) {\n                const EntityId target = *ops.targetOf(sources, source);\n                touch(kind, target);\n                if (kind.row->kind.sources == SourcesPerTarget::One) {\n                    // Q1 (A), as Bevy's one-to-one: the new source replaces the one the target lists.\n                    const Detail::TargetCell cell = ops.cellOf(targets, target);\n                    if (cell.list != nullptr && !cell.list->empty()) {\n                        const EntityId old = (*cell.list)[0];\n                        const auto isOld = [&](const NewCell& c) { return c.entity == old && c.component == kind.row->source; };\n                        if (std::any_of(added.begin(), added.end(), isOld)) {\n                            // A cell this phase added was never notified (B2): it goes without a hook, recorded.\n                            const auto attached = kind.attaches.find(old);\n                            GYO_ASSERT(attached != kind.attaches.end());  // a cell this phase added is attached here\n                            rejectRelationship(kind, *attached->second.record, old, target,\n                                               RelationshipRejectReason::Displaced);\n                            std::erase_if(added, isOld);\n                        } else {\n                            // Its OnRemove reads it still listed, the new one not yet.\n                            auto hooked = RunHooks(HookTrigger::OnRemove, old, kind.row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                        }\n                        sources.Erase(old);\n                        detach(kind, old, target);\n                    }\n                }\n                if (AttachSource(*kind.row, source, target, stamp)) added.push_back(NewCell{target, kind.row->target});\n            }\n            // The net change: a target that lost its last source and got none back loses its cell.\n            std::sort(kind.emptied.begin(), kind.emptied.end());\n            kind.emptied.erase(std::unique(kind.emptied.begin(), kind.emptied.end()), kind.emptied.end());\n            for (EntityId target : kind.emptied) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (!alive(target) || cell.list == nullptr || !cell.list->empty()) continue;\n                auto hooked = RunHooks(HookTrigger::OnRemove, target, kind.row->target, planPos, schedule, stamp);\n                if (!hooked) return hooked;\n                targets.Erase(target);\n            }\n            // A target that ends the phase as it began keeps its changed stamp.\n            for (const auto& [target, was] : kind.before) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (cell.list != nullptr && *cell.list == was.second) *cell.changed = was.first;\n            }\n        }\n\n",
+      "find": "        // Step 5b: relationships (DI-KS 30, 31, 34), after insert and before the initial values, so an\n        // initial value from a source never rests on a source that does not hold, and one from a target\n        // sees the target cells made here. A spawned source is checked here (its target may be spawned\n        // later in step 4; one that does not hold goes without a hook: nothing saw it); an inserted one was\n        // checked before it was written, and nothing since changed who is alive. Attached in (planPos,\n        // recSeq) order (Q1 (A')); one relationship after another, in table order.\n        for (Kind& kind : kinds) {\n            const Detail::RelationshipOps& ops = kind.row->ops;\n            Detail::ColumnBase& sources = *columns_[kind.row->source];\n            Detail::ColumnBase& targets = *columns_[kind.row->target];\n            std::vector<std::tuple<std::uint32_t, std::uint32_t, EntityId>> order;\n            for (const auto& [source, attach] : kind.attaches) {\n                const std::optional<EntityId> target = ops.targetOf(sources, source);\n                GYO_ASSERT(target.has_value());\n                if (!holds(source, *target)) {\n                    if (!detachFollowers.contains({source, kind.row->source})) {\n                        rejectRelationship(kind, *attach.record, source, *target);\n                    } else {\n                        notice(source, spawnOf(source), kind, *target, attach.record->windowStart, false);\n                    }\n                    sources.Erase(source);\n                    std::erase_if(added, [&](const NewCell& c) { return c.entity == source && c.component == kind.row->source; });\n                    continue;\n                }\n                order.emplace_back(attach.planPos, attach.recSeq, source);\n            }\n            if (!kind.keep) continue;\n            std::sort(order.begin(), order.end());\n            for (const auto& [pos, seq, source] : order) {\n                const EntityId target = *ops.targetOf(sources, source);\n                touch(kind, target);\n                if (kind.row->kind.sources == SourcesPerTarget::One) {\n                    // Q1 (A), as Bevy's one-to-one: the new source replaces the one the target lists.\n                    const Detail::TargetCell cell = ops.cellOf(targets, target);\n                    if (cell.list != nullptr && !cell.list->empty()) {\n                        const EntityId old = (*cell.list)[0];\n                        const auto isOld = [&](const NewCell& c) { return c.entity == old && c.component == kind.row->source; };\n                        if (std::any_of(added.begin(), added.end(), isOld)) {\n                            // A cell this phase added was never notified (B2): it goes without a hook, recorded.\n                            const auto attached = kind.attaches.find(old);\n                            GYO_ASSERT(attached != kind.attaches.end());  // a cell this phase added is attached here\n                            rejectRelationship(kind, *attached->second.record, old, target,\n                                               RelationshipRejectReason::Displaced);\n                            std::erase_if(added, isOld);\n                        } else {\n                            // Its OnRemove reads it still listed, the new one not yet.\n                            auto hooked = RunHooks(HookTrigger::OnRemove, old, kind.row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                        }\n                        sources.Erase(old);\n                        detach(kind, old, target);\n                    }\n                }\n                if (AttachSource(*kind.row, source, target, stamp)) added.push_back(NewCell{target, kind.row->target});\n            }\n            // The net change: a target that lost its last source and got none back loses its cell.\n            std::sort(kind.emptied.begin(), kind.emptied.end());\n            kind.emptied.erase(std::unique(kind.emptied.begin(), kind.emptied.end()), kind.emptied.end());\n            for (EntityId target : kind.emptied) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (!alive(target) || cell.list == nullptr || !cell.list->empty()) continue;\n                auto hooked = RunHooks(HookTrigger::OnRemove, target, kind.row->target, planPos, schedule, stamp);\n                if (!hooked) return hooked;\n                targets.Erase(target);\n            }\n            // A target that ends the phase as it began keeps its changed stamp.\n            for (const auto& [target, was] : kind.before) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (cell.list != nullptr && *cell.list == was.second) *cell.changed = was.first;\n            }\n        }\n\n        // Step 5a: initial values (Registrar::InitialValue). Every cell added by\n        // steps 4 and 5 is looked at once, (EntityId, ComponentId) ascending; a\n        // cell this step adds is looked at in the next round, so a chain of\n        // declarations completes at this sync point. A Target the entity\n        // already has is left as it is, so a round adds each cell at most once\n        // and the rounds end. Only a change (a restore derives nothing: DI-KS 12).\n        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {\n            const auto& rules = data_->initialValues;\n            std::vector<NewCell> round = added;\n            while (!round.empty()) {\n                std::sort(round.begin(), round.end(), byCell);\n                std::vector<NewCell> next;\n                for (const NewCell& cell : round) {\n                    auto rule = std::lower_bound(rules.begin(), rules.end(), cell.component,\n                                                 [](const Detail::InitialValueRecord& r, ComponentId request) {\n                                                     return r.requestId < request;\n                                                 });\n                    for (; rule != rules.end() && rule->requestId == cell.component; ++rule) {\n                        if (rule->put(*columns_[rule->requestId], *columns_[rule->targetId], cell.entity, stamp)) {\n                            next.push_back(NewCell{cell.entity, rule->targetId});\n                        }\n                    }\n                }\n                added.insert(added.end(), next.begin(), next.end());\n                round = std::move(next);\n            }\n        }\n\n",
+      "replace": "        // Step 5a: initial values (Registrar::InitialValue). Every cell added by\n        // steps 4 and 5 is looked at once, (EntityId, ComponentId) ascending; a\n        // cell this step adds is looked at in the next round, so a chain of\n        // declarations completes at this sync point. A Target the entity\n        // already has is left as it is, so a round adds each cell at most once\n        // and the rounds end. Only a change (a restore derives nothing: DI-KS 12).\n        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {\n            const auto& rules = data_->initialValues;\n            std::vector<NewCell> round = added;\n            while (!round.empty()) {\n                std::sort(round.begin(), round.end(), byCell);\n                std::vector<NewCell> next;\n                for (const NewCell& cell : round) {\n                    auto rule = std::lower_bound(rules.begin(), rules.end(), cell.component,\n                                                 [](const Detail::InitialValueRecord& r, ComponentId request) {\n                                                     return r.requestId < request;\n                                                 });\n                    for (; rule != rules.end() && rule->requestId == cell.component; ++rule) {\n                        if (rule->put(*columns_[rule->requestId], *columns_[rule->targetId], cell.entity, stamp)) {\n                            next.push_back(NewCell{cell.entity, rule->targetId});\n                        }\n                    }\n                }\n                added.insert(added.end(), next.begin(), next.end());\n                round = std::move(next);\n            }\n        }\n\n        // Step 5b: relationships (DI-KS 30, 31, 34), after insert and before the initial values, so an\n        // initial value from a source never rests on a source that does not hold, and one from a target\n        // sees the target cells made here. A spawned source is checked here (its target may be spawned\n        // later in step 4; one that does not hold goes without a hook: nothing saw it); an inserted one was\n        // checked before it was written, and nothing since changed who is alive. Attached in (planPos,\n        // recSeq) order (Q1 (A')); one relationship after another, in table order.\n        for (Kind& kind : kinds) {\n            const Detail::RelationshipOps& ops = kind.row->ops;\n            Detail::ColumnBase& sources = *columns_[kind.row->source];\n            Detail::ColumnBase& targets = *columns_[kind.row->target];\n            std::vector<std::tuple<std::uint32_t, std::uint32_t, EntityId>> order;\n            for (const auto& [source, attach] : kind.attaches) {\n                const std::optional<EntityId> target = ops.targetOf(sources, source);\n                GYO_ASSERT(target.has_value());\n                if (!holds(source, *target)) {\n                    if (!detachFollowers.contains({source, kind.row->source})) {\n                        rejectRelationship(kind, *attach.record, source, *target);\n                    } else {\n                        notice(source, spawnOf(source), kind, *target, attach.record->windowStart, false);\n                    }\n                    sources.Erase(source);\n                    std::erase_if(added, [&](const NewCell& c) { return c.entity == source && c.component == kind.row->source; });\n                    continue;\n                }\n                order.emplace_back(attach.planPos, attach.recSeq, source);\n            }\n            if (!kind.keep) continue;\n            std::sort(order.begin(), order.end());\n            for (const auto& [pos, seq, source] : order) {\n                const EntityId target = *ops.targetOf(sources, source);\n                touch(kind, target);\n                if (kind.row->kind.sources == SourcesPerTarget::One) {\n                    // Q1 (A), as Bevy's one-to-one: the new source replaces the one the target lists.\n                    const Detail::TargetCell cell = ops.cellOf(targets, target);\n                    if (cell.list != nullptr && !cell.list->empty()) {\n                        const EntityId old = (*cell.list)[0];\n                        const auto isOld = [&](const NewCell& c) { return c.entity == old && c.component == kind.row->source; };\n                        if (std::any_of(added.begin(), added.end(), isOld)) {\n                            // A cell this phase added was never notified (B2): it goes without a hook, recorded.\n                            const auto attached = kind.attaches.find(old);\n                            GYO_ASSERT(attached != kind.attaches.end());  // a cell this phase added is attached here\n                            rejectRelationship(kind, *attached->second.record, old, target,\n                                               RelationshipRejectReason::Displaced);\n                            std::erase_if(added, isOld);\n                        } else {\n                            // Its OnRemove reads it still listed, the new one not yet.\n                            auto hooked = RunHooks(HookTrigger::OnRemove, old, kind.row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                        }\n                        sources.Erase(old);\n                        detach(kind, old, target);\n                    }\n                }\n                if (AttachSource(*kind.row, source, target, stamp)) added.push_back(NewCell{target, kind.row->target});\n            }\n            // The net change: a target that lost its last source and got none back loses its cell.\n            std::sort(kind.emptied.begin(), kind.emptied.end());\n            kind.emptied.erase(std::unique(kind.emptied.begin(), kind.emptied.end()), kind.emptied.end());\n            for (EntityId target : kind.emptied) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (!alive(target) || cell.list == nullptr || !cell.list->empty()) continue;\n                auto hooked = RunHooks(HookTrigger::OnRemove, target, kind.row->target, planPos, schedule, stamp);\n                if (!hooked) return hooked;\n                targets.Erase(target);\n            }\n            // A target that ends the phase as it began keeps its changed stamp.\n            for (const auto& [target, was] : kind.before) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (cell.list != nullptr && *cell.list == was.second) *cell.changed = was.first;\n            }\n        }\n\n",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-initial\\-from\\-children\\]"
     },
     {
       "id": "kr-after-onadd",
-      "what": "step 5b runs after the OnAdd step: an Add<ChildOf> observer sees its child not yet listed. Only it catches 5b's place before OnAdd (find/replace rewritten after the design review's refactor, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: step 5b loops over the relationship table; replace follows)",
+      "what": "step 5b runs after the OnAdd step: an Add<ChildOf> observer sees its child not yet listed. Only it catches 5b's place before OnAdd (find/replace rewritten after the design review's refactor, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: step 5b loops over the relationship table; replace follows) (find/replace rewritten by v8-arch-gyo2-kernel-follow-target: S0 renamed Derive to Detail::Application, step 5b does not record a Detach follower; same change)",
       "guards": [
         "kernel DI-KS 30"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        // Step 5b: relationships (DI-KS 30, 31, 34), after insert and before the initial values, so an\n        // initial value from a source never rests on a source that does not hold, and one from a target\n        // sees the target cells made here. A spawned source is checked here (its target may be spawned\n        // later in step 4; one that does not hold goes without a hook: nothing saw it); an inserted one was\n        // checked before it was written, and nothing since changed who is alive. Attached in (planPos,\n        // recSeq) order (Q1 (A')); one relationship after another, in table order.\n        for (Kind& kind : kinds) {\n            const Detail::RelationshipOps& ops = kind.row->ops;\n            Detail::ColumnBase& sources = *columns_[kind.row->source];\n            Detail::ColumnBase& targets = *columns_[kind.row->target];\n            std::vector<std::tuple<std::uint32_t, std::uint32_t, EntityId>> order;\n            for (const auto& [source, attach] : kind.attaches) {\n                const std::optional<EntityId> target = ops.targetOf(sources, source);\n                GYO_ASSERT(target.has_value());\n                if (!holds(source, *target)) {\n                    rejectRelationship(kind, *attach.record, source, *target);\n                    sources.Erase(source);\n                    std::erase_if(added, [&](const NewCell& c) { return c.entity == source && c.component == kind.row->source; });\n                    continue;\n                }\n                order.emplace_back(attach.planPos, attach.recSeq, source);\n            }\n            if (!kind.keep) continue;\n            std::sort(order.begin(), order.end());\n            for (const auto& [pos, seq, source] : order) {\n                const EntityId target = *ops.targetOf(sources, source);\n                touch(kind, target);\n                if (kind.row->kind.sources == SourcesPerTarget::One) {\n                    // Q1 (A), as Bevy's one-to-one: the new source replaces the one the target lists.\n                    const Detail::TargetCell cell = ops.cellOf(targets, target);\n                    if (cell.list != nullptr && !cell.list->empty()) {\n                        const EntityId old = (*cell.list)[0];\n                        const auto isOld = [&](const NewCell& c) { return c.entity == old && c.component == kind.row->source; };\n                        if (std::any_of(added.begin(), added.end(), isOld)) {\n                            // A cell this phase added was never notified (B2): it goes without a hook, recorded.\n                            const auto attached = kind.attaches.find(old);\n                            GYO_ASSERT(attached != kind.attaches.end());  // a cell this phase added is attached here\n                            rejectRelationship(kind, *attached->second.record, old, target,\n                                               RelationshipRejectReason::Displaced);\n                            std::erase_if(added, isOld);\n                        } else {\n                            // Its OnRemove reads it still listed, the new one not yet.\n                            auto hooked = RunHooks(HookTrigger::OnRemove, old, kind.row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                        }\n                        sources.Erase(old);\n                        detach(kind, old, target);\n                    }\n                }\n                if (AttachSource(*kind.row, source, target, stamp)) added.push_back(NewCell{target, kind.row->target});\n            }\n            // The net change: a target that lost its last source and got none back loses its cell.\n            std::sort(kind.emptied.begin(), kind.emptied.end());\n            kind.emptied.erase(std::unique(kind.emptied.begin(), kind.emptied.end()), kind.emptied.end());\n            for (EntityId target : kind.emptied) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (!alive(target) || cell.list == nullptr || !cell.list->empty()) continue;\n                auto hooked = RunHooks(HookTrigger::OnRemove, target, kind.row->target, planPos, schedule, stamp);\n                if (!hooked) return hooked;\n                targets.Erase(target);\n            }\n            // A target that ends the phase as it began keeps its changed stamp.\n            for (const auto& [target, was] : kind.before) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (cell.list != nullptr && *cell.list == was.second) *cell.changed = was.first;\n            }\n        }\n\n        // Step 5a: initial values (Registrar::InitialValue). Every cell added by\n        // steps 4 and 5 is looked at once, (EntityId, ComponentId) ascending; a\n        // cell this step adds is looked at in the next round, so a chain of\n        // declarations completes at this sync point. A Target the entity\n        // already has is left as it is, so a round adds each cell at most once\n        // and the rounds end. Only an application that derives (a change, not a restore: DI-KS 12).\n        if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty()) {\n            const auto& rules = data_->initialValues;\n            std::vector<NewCell> round = added;\n            while (!round.empty()) {\n                std::sort(round.begin(), round.end(), byCell);\n                std::vector<NewCell> next;\n                for (const NewCell& cell : round) {\n                    auto rule = std::lower_bound(rules.begin(), rules.end(), cell.component,\n                                                 [](const Detail::InitialValueRecord& r, ComponentId request) {\n                                                     return r.requestId < request;\n                                                 });\n                    for (; rule != rules.end() && rule->requestId == cell.component; ++rule) {\n                        if (rule->put(*columns_[rule->requestId], *columns_[rule->targetId], cell.entity, stamp)) {\n                            next.push_back(NewCell{cell.entity, rule->targetId});\n                        }\n                    }\n                }\n                added.insert(added.end(), next.begin(), next.end());\n                round = std::move(next);\n            }\n        }\n\n        // Step 6: OnAdd for new cells, (EntityId, ComponentId) ascending; an overwrite is not an add.\n        std::sort(added.begin(), added.end(), byCell);\n        for (const NewCell& cell : added) {\n            auto hooked = RunHooks(HookTrigger::OnAdd, cell.entity, cell.component, planPos, schedule, stamp);\n            if (!hooked) return hooked;\n        }\n\n",
-      "replace": "        // Step 5a: initial values (Registrar::InitialValue). Every cell added by\n        // steps 4 and 5 is looked at once, (EntityId, ComponentId) ascending; a\n        // cell this step adds is looked at in the next round, so a chain of\n        // declarations completes at this sync point. A Target the entity\n        // already has is left as it is, so a round adds each cell at most once\n        // and the rounds end. Only an application that derives (a change, not a restore: DI-KS 12).\n        if (derive == Detail::Derive::InitialValues && !data_->initialValues.empty()) {\n            const auto& rules = data_->initialValues;\n            std::vector<NewCell> round = added;\n            while (!round.empty()) {\n                std::sort(round.begin(), round.end(), byCell);\n                std::vector<NewCell> next;\n                for (const NewCell& cell : round) {\n                    auto rule = std::lower_bound(rules.begin(), rules.end(), cell.component,\n                                                 [](const Detail::InitialValueRecord& r, ComponentId request) {\n                                                     return r.requestId < request;\n                                                 });\n                    for (; rule != rules.end() && rule->requestId == cell.component; ++rule) {\n                        if (rule->put(*columns_[rule->requestId], *columns_[rule->targetId], cell.entity, stamp)) {\n                            next.push_back(NewCell{cell.entity, rule->targetId});\n                        }\n                    }\n                }\n                added.insert(added.end(), next.begin(), next.end());\n                round = std::move(next);\n            }\n        }\n\n        // Step 6: OnAdd for new cells, (EntityId, ComponentId) ascending; an overwrite is not an add.\n        std::sort(added.begin(), added.end(), byCell);\n        for (const NewCell& cell : added) {\n            auto hooked = RunHooks(HookTrigger::OnAdd, cell.entity, cell.component, planPos, schedule, stamp);\n            if (!hooked) return hooked;\n        }\n\n        // Step 5b: relationships (DI-KS 30, 31, 34), after insert and before the initial values, so an\n        // initial value from a source never rests on a source that does not hold, and one from a target\n        // sees the target cells made here. A spawned source is checked here (its target may be spawned\n        // later in step 4; one that does not hold goes without a hook: nothing saw it); an inserted one was\n        // checked before it was written, and nothing since changed who is alive. Attached in (planPos,\n        // recSeq) order (Q1 (A')); one relationship after another, in table order.\n        for (Kind& kind : kinds) {\n            const Detail::RelationshipOps& ops = kind.row->ops;\n            Detail::ColumnBase& sources = *columns_[kind.row->source];\n            Detail::ColumnBase& targets = *columns_[kind.row->target];\n            std::vector<std::tuple<std::uint32_t, std::uint32_t, EntityId>> order;\n            for (const auto& [source, attach] : kind.attaches) {\n                const std::optional<EntityId> target = ops.targetOf(sources, source);\n                GYO_ASSERT(target.has_value());\n                if (!holds(source, *target)) {\n                    rejectRelationship(kind, *attach.record, source, *target);\n                    sources.Erase(source);\n                    std::erase_if(added, [&](const NewCell& c) { return c.entity == source && c.component == kind.row->source; });\n                    continue;\n                }\n                order.emplace_back(attach.planPos, attach.recSeq, source);\n            }\n            if (!kind.keep) continue;\n            std::sort(order.begin(), order.end());\n            for (const auto& [pos, seq, source] : order) {\n                const EntityId target = *ops.targetOf(sources, source);\n                touch(kind, target);\n                if (kind.row->kind.sources == SourcesPerTarget::One) {\n                    // Q1 (A), as Bevy's one-to-one: the new source replaces the one the target lists.\n                    const Detail::TargetCell cell = ops.cellOf(targets, target);\n                    if (cell.list != nullptr && !cell.list->empty()) {\n                        const EntityId old = (*cell.list)[0];\n                        const auto isOld = [&](const NewCell& c) { return c.entity == old && c.component == kind.row->source; };\n                        if (std::any_of(added.begin(), added.end(), isOld)) {\n                            // A cell this phase added was never notified (B2): it goes without a hook, recorded.\n                            const auto attached = kind.attaches.find(old);\n                            GYO_ASSERT(attached != kind.attaches.end());  // a cell this phase added is attached here\n                            rejectRelationship(kind, *attached->second.record, old, target,\n                                               RelationshipRejectReason::Displaced);\n                            std::erase_if(added, isOld);\n                        } else {\n                            // Its OnRemove reads it still listed, the new one not yet.\n                            auto hooked = RunHooks(HookTrigger::OnRemove, old, kind.row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                        }\n                        sources.Erase(old);\n                        detach(kind, old, target);\n                    }\n                }\n                if (AttachSource(*kind.row, source, target, stamp)) added.push_back(NewCell{target, kind.row->target});\n            }\n            // The net change: a target that lost its last source and got none back loses its cell.\n            std::sort(kind.emptied.begin(), kind.emptied.end());\n            kind.emptied.erase(std::unique(kind.emptied.begin(), kind.emptied.end()), kind.emptied.end());\n            for (EntityId target : kind.emptied) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (!alive(target) || cell.list == nullptr || !cell.list->empty()) continue;\n                auto hooked = RunHooks(HookTrigger::OnRemove, target, kind.row->target, planPos, schedule, stamp);\n                if (!hooked) return hooked;\n                targets.Erase(target);\n            }\n            // A target that ends the phase as it began keeps its changed stamp.\n            for (const auto& [target, was] : kind.before) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (cell.list != nullptr && *cell.list == was.second) *cell.changed = was.first;\n            }\n        }\n\n",
+      "find": "        // Step 5b: relationships (DI-KS 30, 31, 34), after insert and before the initial values, so an\n        // initial value from a source never rests on a source that does not hold, and one from a target\n        // sees the target cells made here. A spawned source is checked here (its target may be spawned\n        // later in step 4; one that does not hold goes without a hook: nothing saw it); an inserted one was\n        // checked before it was written, and nothing since changed who is alive. Attached in (planPos,\n        // recSeq) order (Q1 (A')); one relationship after another, in table order.\n        for (Kind& kind : kinds) {\n            const Detail::RelationshipOps& ops = kind.row->ops;\n            Detail::ColumnBase& sources = *columns_[kind.row->source];\n            Detail::ColumnBase& targets = *columns_[kind.row->target];\n            std::vector<std::tuple<std::uint32_t, std::uint32_t, EntityId>> order;\n            for (const auto& [source, attach] : kind.attaches) {\n                const std::optional<EntityId> target = ops.targetOf(sources, source);\n                GYO_ASSERT(target.has_value());\n                if (!holds(source, *target)) {\n                    if (!detachFollowers.contains({source, kind.row->source})) {\n                        rejectRelationship(kind, *attach.record, source, *target);\n                    } else {\n                        notice(source, spawnOf(source), kind, *target, attach.record->windowStart, false);\n                    }\n                    sources.Erase(source);\n                    std::erase_if(added, [&](const NewCell& c) { return c.entity == source && c.component == kind.row->source; });\n                    continue;\n                }\n                order.emplace_back(attach.planPos, attach.recSeq, source);\n            }\n            if (!kind.keep) continue;\n            std::sort(order.begin(), order.end());\n            for (const auto& [pos, seq, source] : order) {\n                const EntityId target = *ops.targetOf(sources, source);\n                touch(kind, target);\n                if (kind.row->kind.sources == SourcesPerTarget::One) {\n                    // Q1 (A), as Bevy's one-to-one: the new source replaces the one the target lists.\n                    const Detail::TargetCell cell = ops.cellOf(targets, target);\n                    if (cell.list != nullptr && !cell.list->empty()) {\n                        const EntityId old = (*cell.list)[0];\n                        const auto isOld = [&](const NewCell& c) { return c.entity == old && c.component == kind.row->source; };\n                        if (std::any_of(added.begin(), added.end(), isOld)) {\n                            // A cell this phase added was never notified (B2): it goes without a hook, recorded.\n                            const auto attached = kind.attaches.find(old);\n                            GYO_ASSERT(attached != kind.attaches.end());  // a cell this phase added is attached here\n                            rejectRelationship(kind, *attached->second.record, old, target,\n                                               RelationshipRejectReason::Displaced);\n                            std::erase_if(added, isOld);\n                        } else {\n                            // Its OnRemove reads it still listed, the new one not yet.\n                            auto hooked = RunHooks(HookTrigger::OnRemove, old, kind.row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                        }\n                        sources.Erase(old);\n                        detach(kind, old, target);\n                    }\n                }\n                if (AttachSource(*kind.row, source, target, stamp)) added.push_back(NewCell{target, kind.row->target});\n            }\n            // The net change: a target that lost its last source and got none back loses its cell.\n            std::sort(kind.emptied.begin(), kind.emptied.end());\n            kind.emptied.erase(std::unique(kind.emptied.begin(), kind.emptied.end()), kind.emptied.end());\n            for (EntityId target : kind.emptied) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (!alive(target) || cell.list == nullptr || !cell.list->empty()) continue;\n                auto hooked = RunHooks(HookTrigger::OnRemove, target, kind.row->target, planPos, schedule, stamp);\n                if (!hooked) return hooked;\n                targets.Erase(target);\n            }\n            // A target that ends the phase as it began keeps its changed stamp.\n            for (const auto& [target, was] : kind.before) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (cell.list != nullptr && *cell.list == was.second) *cell.changed = was.first;\n            }\n        }\n\n        // Step 5a: initial values (Registrar::InitialValue). Every cell added by\n        // steps 4 and 5 is looked at once, (EntityId, ComponentId) ascending; a\n        // cell this step adds is looked at in the next round, so a chain of\n        // declarations completes at this sync point. A Target the entity\n        // already has is left as it is, so a round adds each cell at most once\n        // and the rounds end. Only a change (a restore derives nothing: DI-KS 12).\n        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {\n            const auto& rules = data_->initialValues;\n            std::vector<NewCell> round = added;\n            while (!round.empty()) {\n                std::sort(round.begin(), round.end(), byCell);\n                std::vector<NewCell> next;\n                for (const NewCell& cell : round) {\n                    auto rule = std::lower_bound(rules.begin(), rules.end(), cell.component,\n                                                 [](const Detail::InitialValueRecord& r, ComponentId request) {\n                                                     return r.requestId < request;\n                                                 });\n                    for (; rule != rules.end() && rule->requestId == cell.component; ++rule) {\n                        if (rule->put(*columns_[rule->requestId], *columns_[rule->targetId], cell.entity, stamp)) {\n                            next.push_back(NewCell{cell.entity, rule->targetId});\n                        }\n                    }\n                }\n                added.insert(added.end(), next.begin(), next.end());\n                round = std::move(next);\n            }\n        }\n\n        // Step 6: OnAdd for new cells, (EntityId, ComponentId) ascending; an overwrite is not an add.\n        std::sort(added.begin(), added.end(), byCell);\n        for (const NewCell& cell : added) {\n            auto hooked = RunHooks(HookTrigger::OnAdd, cell.entity, cell.component, planPos, schedule, stamp);\n            if (!hooked) return hooked;\n        }\n\n",
+      "replace": "        // Step 5a: initial values (Registrar::InitialValue). Every cell added by\n        // steps 4 and 5 is looked at once, (EntityId, ComponentId) ascending; a\n        // cell this step adds is looked at in the next round, so a chain of\n        // declarations completes at this sync point. A Target the entity\n        // already has is left as it is, so a round adds each cell at most once\n        // and the rounds end. Only a change (a restore derives nothing: DI-KS 12).\n        if (application.kind == Detail::Application::Kind::Change && !data_->initialValues.empty()) {\n            const auto& rules = data_->initialValues;\n            std::vector<NewCell> round = added;\n            while (!round.empty()) {\n                std::sort(round.begin(), round.end(), byCell);\n                std::vector<NewCell> next;\n                for (const NewCell& cell : round) {\n                    auto rule = std::lower_bound(rules.begin(), rules.end(), cell.component,\n                                                 [](const Detail::InitialValueRecord& r, ComponentId request) {\n                                                     return r.requestId < request;\n                                                 });\n                    for (; rule != rules.end() && rule->requestId == cell.component; ++rule) {\n                        if (rule->put(*columns_[rule->requestId], *columns_[rule->targetId], cell.entity, stamp)) {\n                            next.push_back(NewCell{cell.entity, rule->targetId});\n                        }\n                    }\n                }\n                added.insert(added.end(), next.begin(), next.end());\n                round = std::move(next);\n            }\n        }\n\n        // Step 6: OnAdd for new cells, (EntityId, ComponentId) ascending; an overwrite is not an add.\n        std::sort(added.begin(), added.end(), byCell);\n        for (const NewCell& cell : added) {\n            auto hooked = RunHooks(HookTrigger::OnAdd, cell.entity, cell.component, planPos, schedule, stamp);\n            if (!hooked) return hooked;\n        }\n\n        // Step 5b: relationships (DI-KS 30, 31, 34), after insert and before the initial values, so an\n        // initial value from a source never rests on a source that does not hold, and one from a target\n        // sees the target cells made here. A spawned source is checked here (its target may be spawned\n        // later in step 4; one that does not hold goes without a hook: nothing saw it); an inserted one was\n        // checked before it was written, and nothing since changed who is alive. Attached in (planPos,\n        // recSeq) order (Q1 (A')); one relationship after another, in table order.\n        for (Kind& kind : kinds) {\n            const Detail::RelationshipOps& ops = kind.row->ops;\n            Detail::ColumnBase& sources = *columns_[kind.row->source];\n            Detail::ColumnBase& targets = *columns_[kind.row->target];\n            std::vector<std::tuple<std::uint32_t, std::uint32_t, EntityId>> order;\n            for (const auto& [source, attach] : kind.attaches) {\n                const std::optional<EntityId> target = ops.targetOf(sources, source);\n                GYO_ASSERT(target.has_value());\n                if (!holds(source, *target)) {\n                    if (!detachFollowers.contains({source, kind.row->source})) {\n                        rejectRelationship(kind, *attach.record, source, *target);\n                    } else {\n                        notice(source, spawnOf(source), kind, *target, attach.record->windowStart, false);\n                    }\n                    sources.Erase(source);\n                    std::erase_if(added, [&](const NewCell& c) { return c.entity == source && c.component == kind.row->source; });\n                    continue;\n                }\n                order.emplace_back(attach.planPos, attach.recSeq, source);\n            }\n            if (!kind.keep) continue;\n            std::sort(order.begin(), order.end());\n            for (const auto& [pos, seq, source] : order) {\n                const EntityId target = *ops.targetOf(sources, source);\n                touch(kind, target);\n                if (kind.row->kind.sources == SourcesPerTarget::One) {\n                    // Q1 (A), as Bevy's one-to-one: the new source replaces the one the target lists.\n                    const Detail::TargetCell cell = ops.cellOf(targets, target);\n                    if (cell.list != nullptr && !cell.list->empty()) {\n                        const EntityId old = (*cell.list)[0];\n                        const auto isOld = [&](const NewCell& c) { return c.entity == old && c.component == kind.row->source; };\n                        if (std::any_of(added.begin(), added.end(), isOld)) {\n                            // A cell this phase added was never notified (B2): it goes without a hook, recorded.\n                            const auto attached = kind.attaches.find(old);\n                            GYO_ASSERT(attached != kind.attaches.end());  // a cell this phase added is attached here\n                            rejectRelationship(kind, *attached->second.record, old, target,\n                                               RelationshipRejectReason::Displaced);\n                            std::erase_if(added, isOld);\n                        } else {\n                            // Its OnRemove reads it still listed, the new one not yet.\n                            auto hooked = RunHooks(HookTrigger::OnRemove, old, kind.row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                        }\n                        sources.Erase(old);\n                        detach(kind, old, target);\n                    }\n                }\n                if (AttachSource(*kind.row, source, target, stamp)) added.push_back(NewCell{target, kind.row->target});\n            }\n            // The net change: a target that lost its last source and got none back loses its cell.\n            std::sort(kind.emptied.begin(), kind.emptied.end());\n            kind.emptied.erase(std::unique(kind.emptied.begin(), kind.emptied.end()), kind.emptied.end());\n            for (EntityId target : kind.emptied) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (!alive(target) || cell.list == nullptr || !cell.list->empty()) continue;\n                auto hooked = RunHooks(HookTrigger::OnRemove, target, kind.row->target, planPos, schedule, stamp);\n                if (!hooked) return hooked;\n                targets.Erase(target);\n            }\n            // A target that ends the phase as it began keeps its changed stamp.\n            for (const auto& [target, was] : kind.before) {\n                const Detail::TargetCell cell = ops.cellOf(targets, target);\n                if (cell.list != nullptr && *cell.list == was.second) *cell.changed = was.first;\n            }\n        }\n\n",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-observer\\-add\\]"
@@ -7833,13 +7833,13 @@
     },
     {
       "id": "kr-linked-off",
-      "what": "despawning a parent does not despawn its children. Only it catches the linked despawn being off (find/replace rewritten after the design review's refactor, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawn loop expands the Despawn relationships of the table)",
+      "what": "despawning a parent does not despawn its children. Only it catches the linked despawn being off (find/replace rewritten after the design review's refactor, v8-arch-gyo2-kernel-relationship; same change) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawn loop expands the Despawn relationships of the table) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "guards": [
         "kernel DI-KS 32"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                        if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                            linked.push_back(source);",
-      "replace": "                        if (false) {\n                            linked.push_back(source);",
+      "find": "                            if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                                linked.push_back(source);",
+      "replace": "                            if (false) {\n                                linked.push_back(source);",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-linked\\]"
@@ -7859,14 +7859,14 @@
     },
     {
       "id": "kr-linked-breadth",
-      "what": "linked despawns go breadth first (a queue) instead of depth first. Only it catches the order of the user's Q4 (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawn loop pops Pending entries)",
+      "what": "linked despawns go breadth first (a queue) instead of depth first. Only it catches the order of the user's Q4 (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: the despawn loop pops Pending entries) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "guards": [
         "kernel DI-KS 32",
         "kernel-relationship-declaration Q4"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                Pending next = std::move(pending.back());\n                pending.pop_back();",
-      "replace": "                Pending next = std::move(pending.front());\n                pending.erase(pending.begin());",
+      "find": "                    Pending next = std::move(pending.back());\n                    pending.pop_back();",
+      "replace": "                    Pending next = std::move(pending.front());\n                    pending.erase(pending.begin());",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-linked\\-order\\]"
@@ -7915,13 +7915,13 @@
     },
     {
       "id": "kr-restore-expands",
-      "what": "a restore expands linked despawns: a child alive at the saved state is despawned with a parent born later. Only it catches the restore's expansion being off. Caught where the restore does not name ChildOf: when it does, the RestoreSet's removal of the child's ChildOf already exempts the child (the user's Q3), so [kr-restore-no-expand] cannot tell (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: Relationships is a mode and the given targets)",
+      "what": "a restore expands linked despawns: a child alive at the saved state is despawned with a parent born later. Only it catches the restore's expansion being off. Caught where the restore does not name ChildOf: when it does, the RestoreSet's removal of the child's ChildOf already exempts the child (the user's Q3), so [kr-restore-no-expand] cannot tell (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: Relationships is a mode and the given targets) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "guards": [
         "kernel DI-KS 32",
         "kernel DI-KS 12"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        const bool expandLinked = relationships.mode == Detail::Relationships::Mode::Change;",
+      "find": "        const bool expandLinked = application.kind == Detail::Application::Kind::Change;",
       "replace": "        const bool expandLinked = true;",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
@@ -7950,21 +7950,21 @@
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
       "find": "            kinds.push_back(Kind{&row, !given, {}, {}, {}, {}});",
-      "replace": "            kinds.push_back(Kind{&row, !given && relationships.mode == Detail::Relationships::Mode::Change, {}, {}, {}, {}});",
+      "replace": "            kinds.push_back(Kind{&row, !given && application.kind == Detail::Application::Kind::Change, {}, {}, {}, {}});",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-restore\\-maintain\\]"
     },
     {
       "id": "kr-restore-keeps-dangling",
-      "what": "a child left behind by its despawned parent keeps a ChildOf naming it. Only it catches the left-behind rule (DI-KS 12's added sentence (a)) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: a restore's left-behind sources are taken in the Detach work of the despawn loop)",
+      "what": "a child left behind by its despawned parent keeps a ChildOf naming it. Only it catches the left-behind rule (DI-KS 12's added sentence (a)) (find rewritten by v8-arch-gyo2-kernel-relationship-general step 2: a restore's left-behind sources are taken in the Detach work of the despawn loop) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "guards": [
         "kernel DI-KS 12",
         "kernel DI-KS 32"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        columns_[kind->row->source]->Erase(source);",
-      "replace": "                        (void)kind;",
+      "find": "                            auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                            columns_[kind->row->source]->Erase(source);",
+      "replace": "                            (void)kind;",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-restore\\-unregistered\\-childof\\]"
@@ -8094,14 +8094,14 @@
     },
     {
       "id": "krg-detach-kept",
-      "what": "when a target is despawned, the sources of its Detach relationships keep their relationship (OnRemove runs, the cell stays). Only it catches the Detach work leaving the source cell (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "what": "when a target is despawned, the sources of its Detach relationships keep their relationship (OnRemove runs, the cell stays). Only it catches the Detach work leaving the source cell (v8-arch-gyo2-kernel-relationship-general step 3) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "guards": [
         "kernel DI-KS 34",
         "kernel-relationship-general-declaration 9.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        columns_[kind->row->source]->Erase(source);",
-      "replace": "                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        (void)kind;",
+      "find": "                            auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                            columns_[kind->row->source]->Erase(source);",
+      "replace": "                            auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                            (void)kind;",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[krg\\-detach\\-on\\-target\\-despawn\\]"
@@ -8152,14 +8152,14 @@
     },
     {
       "id": "krg-detach-no-onremove",
-      "what": "the Detach work takes the source's relationship without its OnRemove (and its Remove observers) (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "what": "the Detach work takes the source's relationship without its OnRemove (and its Remove observers) (v8-arch-gyo2-kernel-relationship-general step 3) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "guards": [
         "kernel DI-KS 34",
         "kernel-relationship-general-declaration 9.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                        auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                        if (!hooked) return hooked;\n                        columns_[kind->row->source]->Erase(source);",
-      "replace": "                        columns_[kind->row->source]->Erase(source);",
+      "find": "                            auto hooked = RunHooks(HookTrigger::OnRemove, source, kind->row->source, planPos, schedule, stamp);\n                            if (!hooked) return hooked;\n                            columns_[kind->row->source]->Erase(source);",
+      "replace": "                            columns_[kind->row->source]->Erase(source);",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[krg\\-detach\\-on\\-target\\-despawn\\]"
@@ -8180,56 +8180,56 @@
     },
     {
       "id": "krg-detach-before-linked",
-      "what": "a despawned entity's Detach work runs before the subtrees of its Despawn relationships (Bevy's on_despawn before on_discard reversed) (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "what": "a despawned entity's Detach work runs before the subtrees of its Despawn relationships (Bevy's on_despawn before on_discard reversed) (v8-arch-gyo2-kernel-relationship-general step 3) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "guards": [
         "kernel DI-KS 34",
         "kernel-relationship-general-declaration 9.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                if (!detached.detached.empty()) pending.push_back(std::move(detached));\n                for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n            }\n        }",
-      "replace": "                for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n                if (!detached.detached.empty()) pending.push_back(std::move(detached));\n            }\n        }",
+      "find": "                    if (!detached.detached.empty()) pending.push_back(std::move(detached));\n                    for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n                }\n            }",
+      "replace": "                    for (auto it = linked.rbegin(); it != linked.rend(); ++it) pending.push_back(Pending{*it, false, {}});\n                    if (!detached.detached.empty()) pending.push_back(std::move(detached));\n                }\n            }",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "(?=[\\s\\S]*\\[krg\\-mixed\\-actions\\])[\\s\\S]*\\[krg\\-source\\-in\\-two\\-kinds\\]"
     },
     {
       "id": "krg-own-despawn-ignored",
-      "what": "the Detach work does not skip a source this phase despawns itself: an item with a larger id than its container gets a Detach OnRemove before its own despawn (S1) (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "what": "the Detach work does not skip a source this phase despawns itself: an item with a larger id than its container gets a Detach OnRemove before its own despawn (S1) (v8-arch-gyo2-kernel-relationship-general step 3) (find/replace rewritten by v8-arch-gyo2-kernel-follow-target S1: step 2 moved into the expand function, roots for despawns, the destroy log and the notices; same change)",
       "guards": [
         "kernel DI-KS 32",
         "kernel-relationship-general-declaration 9.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source)) continue;",
-      "replace": "                        if (!alive(source)) continue;",
+      "find": "                            if (!alive(source) || std::binary_search(roots.begin(), roots.end(), source)) continue;",
+      "replace": "                            if (!alive(source)) continue;",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[krg\\-source\\-own\\-despawn\\]"
     },
     {
       "id": "krg-linked-skips-own-despawn",
-      "what": "the Despawn expansion skips a source this phase despawns by a record of its own too (the Detach rule of S1 applied to Despawn): that child goes later, as its own record's root, not in its place in its parent's subtree (KR's depth-first preorder) (v8-arch-gyo2-kernel-relationship-general step 5)",
+      "what": "the Despawn expansion skips a source this phase despawns by a record of its own too (the Detach rule of S1 applied to Despawn): that child goes later, as its own record's root, not in its place in its parent's subtree (KR's depth-first preorder) (v8-arch-gyo2-kernel-relationship-general step 5) (find re-indented by v8-arch-gyo2-kernel-follow-target: step 2 moved into the expand function)",
       "guards": [
         "kernel DI-KS 32",
         "kernel-relationship-general-declaration 6.4"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                        if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                            linked.push_back(source);",
-      "replace": "                        if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                            if (std::binary_search(despawns.begin(), despawns.end(), source)) continue;\n                            linked.push_back(source);",
+      "find": "                            if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                                linked.push_back(source);",
+      "replace": "                            if (expandLinked && kind.row->kind.onTargetDespawn == OnTargetDespawn::Despawn) {\n                                if (std::binary_search(despawns.begin(), despawns.end(), source)) continue;\n                                linked.push_back(source);",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[krg\\-linked\\-own\\-despawn\\]"
     },
     {
       "id": "krg-table-first-only",
-      "what": "the apply steps keep only the first row of the relationship table (ChildOf): an author's relationship is a plain component there (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "what": "the apply steps keep only the first row of the relationship table (ChildOf): an author's relationship is a plain component there (v8-arch-gyo2-kernel-relationship-general step 3) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "guards": [
         "kernel DI-KS 30",
         "kernel-relationship-general-declaration 9.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = std::find(relationships.givenTargets.begin(), relationships.givenTargets.end(),\n                                         row.target) != relationships.givenTargets.end();",
-      "replace": "        for (const Detail::RelationshipRecord& row : std::span(data_->relationships).first(1)) {\n            const bool given = std::find(relationships.givenTargets.begin(), relationships.givenTargets.end(),\n                                         row.target) != relationships.givenTargets.end();",
+      "find": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = std::find(application.givenTargets.begin(), application.givenTargets.end(),\n                                         row.target) != application.givenTargets.end();",
+      "replace": "        for (const Detail::RelationshipRecord& row : std::span(data_->relationships).first(1)) {\n            const bool given = std::find(application.givenTargets.begin(), application.givenTargets.end(),\n                                         row.target) != application.givenTargets.end();",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[krg\\-item\\-in\\-container\\]"
@@ -8250,29 +8250,29 @@
     },
     {
       "id": "krg-restore-flag-shared",
-      "what": "a restore that names one relationship's target puts back every target as given (one flag for the whole phase): HeldItems is not kept when only Children is named (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "what": "a restore that names one relationship's target puts back every target as given (one flag for the whole phase): HeldItems is not kept when only Children is named (v8-arch-gyo2-kernel-relationship-general step 3) (find rewritten by v8-arch-gyo2-kernel-follow-target S0: Derive and Relationships are one Detail::Application)",
       "guards": [
         "kernel DI-KS 12",
         "kernel DI-KS 33",
         "kernel-relationship-general-declaration 9.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = std::find(relationships.givenTargets.begin(), relationships.givenTargets.end(),\n                                         row.target) != relationships.givenTargets.end();",
-      "replace": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = !relationships.givenTargets.empty();",
+      "find": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = std::find(application.givenTargets.begin(), application.givenTargets.end(),\n                                         row.target) != application.givenTargets.end();",
+      "replace": "        for (const Detail::RelationshipRecord& row : data_->relationships) {\n            const bool given = !application.givenTargets.empty();",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[krg\\-restore\\-per\\-kind\\]"
     },
     {
       "id": "krg-restore-keeps-dangling",
-      "what": "a restore leaves an author's (Detach) relationship naming a target it despawns: only the Despawn relationships' sources lose theirs (6.4 item 4: whatever the action). Unlike kr-restore-keeps-dangling, ChildOf still loses its (v8-arch-gyo2-kernel-relationship-general step 3)",
+      "what": "a restore leaves an author's (Detach) relationship naming a target it despawns: only the Despawn relationships' sources lose theirs (6.4 item 4: whatever the action). Unlike kr-restore-keeps-dangling, ChildOf still loses its (v8-arch-gyo2-kernel-relationship-general step 3) (find/replace rewritten by v8-arch-gyo2-kernel-follow-target S1: step 2 moved into the expand function, roots for despawns, the destroy log and the notices; same change)",
       "guards": [
         "kernel DI-KS 12",
         "kernel-relationship-general-declaration 9.2"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source)) continue;",
-      "replace": "                        if (!alive(source) || std::binary_search(despawns.begin(), despawns.end(), source) || (!expandLinked && kind->row->kind.onTargetDespawn == OnTargetDespawn::Detach)) continue;",
+      "find": "                            if (!alive(source) || std::binary_search(roots.begin(), roots.end(), source)) continue;",
+      "replace": "                            if (!alive(source) || std::binary_search(roots.begin(), roots.end(), source) || (!expandLinked && kind->row->kind.onTargetDespawn == OnTargetDespawn::Detach)) continue;",
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[krg\\-restore\\-target\\-gone\\]"
@@ -9156,13 +9156,13 @@
     },
     {
       "id": "prop-next-trigger-interleaves",
-      "what": "the targets of every trigger of a sync point get theirs before the first trigger's later hops (declaration 5.2)",
+      "what": "the targets of every trigger of a sync point get theirs before the first trigger's later hops (declaration 5.2) (find rewritten by v8-arch-gyo2-kernel-follow-target: deliver sends the TargetDespawned notices first; same change)",
       "guards": [
         "kernel DI-KS 10"
       ],
       "file": "engine/ecs/kernel/src/World.cpp",
-      "find": "    auto deliver = [&]() -> Result {\n        for (const Record* r : triggers) {\n",
-      "replace": "    auto deliver = [&]() -> Result {\n        for (const Record* r : triggers) {\n            if (r->hasTarget) (void)RunObservers(ObserverTrigger::Event, r->id, r->value->Payload(), r->entity, planPos, schedule, stamp, false);\n        }\n        for (const Record* r : triggers) {\n",
+      "find": "            if (!observed) return observed;\n        }\n        for (const Record* r : triggers) {\n",
+      "replace": "            if (!observed) return observed;\n        }\n        for (const Record* r : triggers) {\n            if (r->hasTarget) (void)RunObservers(ObserverTrigger::Event, r->id, r->value->Payload(), r->entity, planPos, schedule, stamp, false);\n        }\n        for (const Record* r : triggers) {\n",
       "target": "gyo_kernel_tests",
       "cases": "propagation: of two triggers*",
       "expect": "\\[prop\\-whole\\-trigger\\]"
@@ -9567,6 +9567,366 @@
       "target": "gyo_kernel_tests",
       "cases": "relationship:*",
       "expect": "\\[kr\\-net\\-replace\\-then\\-despawn\\]"
+    },
+    {
+      "id": "ktf-no-new-follower",
+      "what": "a Despawn source this application spawns stays when its target lived in the window (no new follower: the source is kept, its relationship refused) (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 5.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            for (const Source& source : sourceCells) check(source);\n",
+      "replace": "            (void)check;\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-ghost\\-parent\\]"
+    },
+    {
+      "id": "ktf-target-own-record-only",
+      "what": "a target counts as lived only when it has a record of its own (one despawned with its parent at step 2 is missed) (v8-arch-gyo2-kernel-follow-target S3) (find rewritten by the S5 review: one livedInWindow for the follow and condition 2)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 5.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            return DestroyedSince(target, start) || std::binary_search(net.ghosts.begin(), net.ghosts.end(), target) ||\n",
+      "replace": "            return (DestroyedSince(target, start) && std::binary_search(aliveBefore.begin(), aliveBefore.end(), target)) || std::binary_search(net.ghosts.begin(), net.ghosts.end(), target) ||\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-cascaded\\-target\\]"
+    },
+    {
+      "id": "ktf-ghosts-only",
+      "what": "only a ghost target is followed, not one step 2 destroys (v8-arch-gyo2-kernel-follow-target S3) (find rewritten by the S5 review: one livedInWindow for the follow and condition 2)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 5.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            return DestroyedSince(target, start) || std::binary_search(net.ghosts.begin(), net.ghosts.end(), target) ||\n",
+      "replace": "            return false || std::binary_search(net.ghosts.begin(), net.ghosts.end(), target) ||\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-old\\-parent\\-both\\-orders\\]"
+    },
+    {
+      "id": "ktf-stale-followed",
+      "what": "a target destroyed before the record's window is followed too (flecs' behaviour; not TargetNotAlive) (v8-arch-gyo2-kernel-follow-target S3) (find rewritten by the S5 review: one livedInWindow for the follow and condition 2)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 3.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            return DestroyedSince(target, start) || std::binary_search(net.ghosts.begin(), net.ghosts.end(), target) ||\n",
+      "replace": "            return DestroyedSince(target, 0) || std::binary_search(net.ghosts.begin(), net.ghosts.end(), target) ||\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-stale\\-target\\]"
+    },
+    {
+      "id": "ktf-bundle-overwritten-counts",
+      "what": "a spawn bundle's relationship overwritten by an insert of the same application still counts as a source (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 5.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                    if (kind == nullptr || inserted.contains({spawn.entity, part.component}) ||\n",
+      "replace": "                    if (kind == nullptr ||\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-bundle\\-overwritten\\]"
+    },
+    {
+      "id": "ktf-closure-one-round",
+      "what": "the new followers are taken in one pass, not to the closure (a chain's second link stays) (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 5.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                for (auto [at, end] = byTarget.equal_range(next); at != end; ++at) check(sourceCells[at->second]);\n",
+      "replace": "                (void)next;\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-chain\\]"
+    },
+    {
+      "id": "ktf-old-follower-no-onremove",
+      "what": "an old follower is destroyed without the despawn path (no OnRemove, its target side and subtree untouched) (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 5.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            if (Result expanded = expand(oldFollowers); !expanded) return expanded;\n",
+      "replace": "            for (EntityId id : oldFollowers) {\n                if (!alive(id)) continue;\n                for (std::size_t c = 0; c < columns_.size(); ++c) columns_[c]->Erase(id);\n                entities_.erase(std::lower_bound(entities_.begin(), entities_.end(), id));\n                ++entitiesEpoch_;\n                destroyedAt_[id] = ++destroyCount_;\n            }\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-old\\-follower\\]"
+    },
+    {
+      "id": "ktf-new-follower-spawned",
+      "what": "a new follower is still spawned (its OnAdd runs, its relationship then refused) (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 5.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            std::erase_if(net.spawns, [&](const NetSpawn& kept) { return newFollowers.contains(kept.record->entity); });\n",
+      "replace": "",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-ghost\\-parent\\]"
+    },
+    {
+      "id": "ktf-notice-destroyed-as-own",
+      "what": "condition 3 judged by destruction, not by record: a source this application despawns (an old follower, or one despawned with its target) counts as despawned by its own record and is not told (v8-arch-gyo2-kernel-follow-target S3; replaces the declaration's \"old followers merged into despawns\", which never ends: the follower then begins alive, so its insert comes back every round)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 3.5.3"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                if (std::binary_search(despawns.begin(), despawns.end(), candidate.source)) continue;\n",
+      "replace": "                if (std::binary_search(despawns.begin(), despawns.end(), candidate.source) || DestroyedSince(candidate.source, phaseStart)) continue;\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-notice\\-old\\-follower\\]|\\[ktf\\-notice\\-cascade\\]"
+    },
+    {
+      "id": "ktf-detach-recorded",
+      "what": "a Detach source whose target lived in the window is refused with a TargetNotAlive record (step 5b) (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 5.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                    if (!detachFollowers.contains({source, kind.row->source})) {\n",
+      "replace": "                    if (true) {\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-detach\\-ghost\\]"
+    },
+    {
+      "id": "ktf-detach-recorded-step5",
+      "what": "a Detach source whose target lived in the window is refused with a TargetNotAlive record (step 5) (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 5.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                    if (!detachFollowers.contains({winner.entity, winner.id})) {\n",
+      "replace": "                    if (true) {\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-detach\\-ghost\\]"
+    },
+    {
+      "id": "ktf-window-is-application",
+      "what": "a record's window starts when the application that applies it starts (step 0 and an immediate destroy before it are missed) (v8-arch-gyo2-kernel-follow-target S3) (find rewritten by the S5 review: one livedInWindow for the follow and condition 2)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 3.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            return DestroyedSince(target, start) || std::binary_search(net.ghosts.begin(), net.ghosts.end(), target) ||\n",
+      "replace": "            return DestroyedSince(target, phaseStart) || std::binary_search(net.ghosts.begin(), net.ghosts.end(), target) ||\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-step0\\-then\\-window\\]|\\[ktf\\-immediate\\-then\\-window\\]"
+    },
+    {
+      "id": "ktf-immediate-not-logged",
+      "what": "an immediate change's destroys are not in the destroy log (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 3.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                    destroyedAt_[id] = ++destroyCount_;  // the destroy log (kernel-follow-target 3.2)\n",
+      "replace": "                    if (immediate == nullptr) destroyedAt_[id] = ++destroyCount_; else ++destroyCount_;\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-immediate\\-then\\-window\\]"
+    },
+    {
+      "id": "ktf-notice-cascade-silent",
+      "what": "a Despawn source despawned with its target at step 2 gets no TargetDespawned (the DI-KS 32 across windows) (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel DI-KS 10",
+        "kernel-follow-target-declaration 3.5.3"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                        notice(id, false, kinds[k], *named[k], phaseStart, true);\n",
+      "replace": "",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-notice\\-cascade\\]"
+    },
+    {
+      "id": "ktf-notice-detach-silent",
+      "what": "a Detach source detached at step 2 gets no TargetDespawned (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel DI-KS 10",
+        "kernel-follow-target-declaration 3.5.3"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                            notice(source, false, *kind, id, phaseStart, true);\n",
+      "replace": "",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-notice\\-same\\-observer\\]"
+    },
+    {
+      "id": "ktf-notice-own-despawn",
+      "what": "condition 3 dropped: a source despawned by its own record gets a TargetDespawned too (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel DI-KS 10",
+        "kernel-follow-target-declaration 3.5.3"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                if (std::binary_search(despawns.begin(), despawns.end(), candidate.source)) continue;\n",
+      "replace": "",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-notice\\-own\\-despawn\\]"
+    },
+    {
+      "id": "ktf-notice-per-candidate",
+      "what": "one notice per candidate, not one per (source identity, kind) (R-1 sends two) (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel DI-KS 10",
+        "kernel-follow-target-declaration 3.5.3"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            const auto [at, made] = chosen.try_emplace({candidate.source, candidate.kind, candidate.spawned}, candidate.target);\n            GYO_ASSERT(made || at->second == candidate.target);  // one target per key (declaration 10, stop 8)\n",
+      "replace": "            notices.push_back(Notice{candidate.source, kinds[candidate.kind].row->source, candidate.target});\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-notice\\-once\\]"
+    },
+    {
+      "id": "ktf-notice-restore",
+      "what": "a restore sends TargetDespawned too (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel DI-KS 10",
+        "kernel-follow-target-declaration 3.5.3"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            if (application.kind != Detail::Application::Kind::Change || !kind.row->targetDespawnedObserved) return;\n",
+      "replace": "            if (!kind.row->targetDespawnedObserved) return;\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-notice\\-none\\]"
+    },
+    {
+      "id": "ktf-notice-follower-silent",
+      "what": "a new follower gets no TargetDespawned (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel DI-KS 10",
+        "kernel-follow-target-declaration 3.5.3"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                notice(source.entity, true, *source.kind, source.target, source.windowStart, false);\n",
+      "replace": "",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-notice\\-ghost\\-follower\\]"
+    },
+    {
+      "id": "ktf-notice-replaced-target",
+      "what": "condition 2 read literally for a source taken at its target's despawn: a target despawned and spawned again with its id in the same application is alive when it ends, so the old child despawned with it is not told (revision 5 refused this reading; v8-arch-gyo2-kernel-follow-target S5)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel DI-KS 10",
+        "kernel-follow-target-declaration 3.5.3"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "                                  ? DestroyedSince(candidate.target, phaseStart)\n",
+      "replace": "                                  ? DestroyedSince(candidate.target, phaseStart) && !alive(candidate.target)\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-replacement\\-old\\-child\\]"
+    },
+    {
+      "id": "ktf-notice-carries-source",
+      "what": "the notice carries the source as the despawned target (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel DI-KS 10",
+        "kernel-follow-target-declaration 3.5.3"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "            auto observed = RunObservers(ObserverTrigger::TargetDespawned, sent.relationship, &sent.target, sent.source,\n",
+      "replace": "            auto observed = RunObservers(ObserverTrigger::TargetDespawned, sent.relationship, &sent.source, sent.source,\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-notice\\-ghost\\-follower\\]"
+    },
+    {
+      "id": "ktf-notice-after-triggers",
+      "what": "TargetDespawned is sent after the Commands::Trigger events (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel DI-KS 10",
+        "kernel-follow-target-declaration 3.5.3"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "        // Kernel-follow-target declaration 3.5.3: the kernel's TargetDespawned<R> first, then Commands::Trigger.\n        for (const Notice& sent : notices) {\n            auto observed = RunObservers(ObserverTrigger::TargetDespawned, sent.relationship, &sent.target, sent.source,\n                                         planPos, schedule, stamp, false);\n            if (!observed) return observed;\n        }\n        for (const Record* r : triggers) {\n            auto observed = DeliverEvent(r->id, r->value->Payload(),\n                                         r->hasTarget ? std::optional<EntityId>(r->entity) : std::nullopt, r->options,\n                                         planPos, schedule, stamp, false, r->emitter, r->emitterHook);\n            if (!observed) return observed;\n        }\n",
+      "replace": "        for (const Record* r : triggers) {\n            auto observed = DeliverEvent(r->id, r->value->Payload(),\n                                         r->hasTarget ? std::optional<EntityId>(r->entity) : std::nullopt, r->options,\n                                         planPos, schedule, stamp, false, r->emitter, r->emitterHook);\n            if (!observed) return observed;\n        }\n        for (const Notice& sent : notices) {\n            auto observed = RunObservers(ObserverTrigger::TargetDespawned, sent.relationship, &sent.target, sent.source,\n                                         planPos, schedule, stamp, false);\n            if (!observed) return observed;\n        }\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-notice\\-order\\]"
+    },
+    {
+      "id": "ktf-notice-step0-last",
+      "what": "an application's notices go before the earlier application's (step 0's after the window's) (v8-arch-gyo2-kernel-follow-target S3)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel DI-KS 10",
+        "kernel-follow-target-declaration 3.5.3"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "        for (const auto& [key, target] : chosen) {\n            notices.push_back(Notice{std::get<0>(key), kinds[std::get<1>(key)].row->source, target});\n        }\n",
+      "replace": "        std::vector<Notice> mine;\n        for (const auto& [key, target] : chosen) {\n            mine.push_back(Notice{std::get<0>(key), kinds[std::get<1>(key)].row->source, target});\n        }\n        notices.insert(notices.begin(), mine.begin(), mine.end());\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-notice\\-order\\]"
+    },
+    {
+      "id": "ktf-deliver-window-stale",
+      "what": "what the observers of a sync point's pushed events record keeps the window of the application before (a target despawned there counts as lived) (v8-arch-gyo2-kernel-follow-target S5 review)",
+      "guards": [
+        "kernel DI-KS 32",
+        "kernel-follow-target-declaration 3.2"
+      ],
+      "file": "engine/ecs/kernel/src/World.cpp",
+      "find": "        // (as in a hook round, whose application starts after the one that ran it).\n        applicationStart_ = destroyCount_;\n",
+      "replace": "        // (as in a hook round, whose application starts after the one that ran it).\n",
+      "target": "gyo_kernel_tests",
+      "cases": "relationship:*",
+      "expect": "\\[ktf\\-notice\\-records\\-dead\\-target\\]"
+    },
+    {
+      "id": "ktf-later-round-refused",
+      "what": "a later round may not add a TargetDespawned<R> observer (refused as an Add or Remove one would be) (v8-arch-gyo2-kernel-follow-target S5 review)",
+      "guards": [
+        "kernel DI-KS 26",
+        "kernel-follow-target-declaration 5.7"
+      ],
+      "file": "engine/ecs/kernel/src/Registry.cpp",
+      "find": "        const bool ofCells = observer.trigger == ObserverTrigger::Add || observer.trigger == ObserverTrigger::Remove;\n",
+      "replace": "        const bool ofCells = observer.trigger != ObserverTrigger::Event;\n",
+      "target": "gyo_kernel_tests",
+      "cases": "J-59: a later round*",
+      "expect": "\\[obs\\-later\\-round\\]"
     }
   ]
 }

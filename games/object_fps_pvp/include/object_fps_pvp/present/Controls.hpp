@@ -53,6 +53,8 @@ struct ControlsFrame final {
     bool holsterHeld = false;  // the holster key
     // The mouse's motion this frame, in counts (input's AccumulatedMouseMotion; only used while captured).
     GYO::Engine::Math::Vec2 motion{};
+    // The player's sensitivity in force: a count turns the view by MouseRadiansPerCount times this.
+    float mouseSensitivity = 1.0F;
 };
 
 // What the step input is made of (the World's PlayerInput carries the same fields).

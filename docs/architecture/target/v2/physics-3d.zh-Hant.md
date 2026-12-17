@@ -1,6 +1,6 @@
 # 3D 物理（`engine/modules/physics_3d`）
 
-更新：2026-11-23（新頁，`v8-arch-gyo2-physics-3d`）。由來：[事前宣告](physics-3d-declaration.zh-Hant.md)（GYO2 主會話開的任務卡「3D 物理」，薄起步）。**Design Invariants 是草稿，合併前核准定稿。**
+更新：2026-12-16（World 查詢加 `RayHits`，`v8-arch-gyo2-picking-p5-p6`）；2026-11-23（新頁，`v8-arch-gyo2-physics-3d`）。由來：[事前宣告](physics-3d-declaration.zh-Hant.md)（GYO2 主會話開的任務卡「3D 物理」，薄起步）。**Design Invariants 是草稿，合併前核准定稿。**
 
 Owner：架構。程式：`engine/modules/physics_3d/`（`GYO::Engine::Physics3d`，target `GYO::Physics3d`，登記單位 `Physics3dModule`）。行為測試：`tests/common/physics_3d/`。
 
@@ -39,7 +39,7 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 
   其餘回 `Unsupported`。對球、膠囊的掃掠（角色互推）PvP 沒用到。
 - **核進到方塊裡的接觸**：沿面法線推出量最小的面（平手依 −X、+X、−Y、+Y、−Z、+Z）；不一定是真正的最小移動量。兩個核重合時法線是 +X（同 parry）。
-- **World 查詢**：作者自己的 Query 要帶 `Read<Collider>`、`Read<Transform::Transform>`、`Without<Kernel::ChildOf>`（少了 `Without<ChildOf>` 是編譯錯誤 `GYO_PHYSICS3D_REQUIRE_WITHOUT_CHILD_OF`：子實體的姿態合成還沒做）。依 EntityId 遞增走訪；最近者平手取 EntityId 小的。`filter` 通過的實體裡：
+- **World 查詢**（`SpatialQuery.hpp`）：`CastRay`（最近的一個）、`RayHits`（射線穿過的全部 collider，每個一筆：它最近的那一點，`BoxSet` 是最近的那一格；依 EntityId 遞增、不依 `t` 排；avian `SpatialQuery::ray_hits`；`physics_picking` 用它，[picking 頁](picking.zh-Hant.md)第 5 節）、`CastShape`、`ForEachContact`、`Intersections`。作者自己的 Query 要帶 `Read<Collider>`、`Read<Transform::Transform>`、`Without<Kernel::ChildOf>`（少了 `Without<ChildOf>` 是編譯錯誤 `GYO_PHYSICS3D_REQUIRE_WITHOUT_CHILD_OF`：子實體的姿態合成還沒做）。依 EntityId 遞增走訪；最近者平手取 EntityId 小的。`filter` 通過的實體裡：
   - `Transform::scale` 不是逐位元的 (1,1,1)：回 `UnsupportedScale`（被 `filter` 排除的不看）；
   - 有一個組合不支援：整個查詢回 `Unsupported`（detail 帶那個實體）。地圖與玩家同在一個 World 時，掃掠要用 `filter` 排除玩家。
 - **`Collider` 的 `==`** 逐位元，`BoxSet` 先比摘要與個數、相同再逐位元比內容；雜湊收種類、各欄、`BoxSet` 的個數與摘要（CCR-13）。回滾、權威要它時作者自己登記（同 `Transform`）。

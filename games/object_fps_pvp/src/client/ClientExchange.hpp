@@ -112,9 +112,11 @@ struct FixtureSnapshot final {
     std::optional<PW::DeployState> deploy;
 };
 // A corpse as the Sim World has it (inventory-i4-death declaration 4.7): the Frame World draws the character lying there.
+// searching: the own player searches it (inventory-i4-corpse-search declaration 4.5: the prompt).
 struct CorpseSnapshot final {
     K::EntityId id = 0;
     PW::Corpse corpse;
+    bool searching = false;
 };
 struct WorldSnapshot final {
     std::uint64_t version = 0;

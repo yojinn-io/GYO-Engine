@@ -586,8 +586,8 @@
     "render section 7"
    ],
    "file": "engine/modules/render/src/Pipeline2d.cpp",
-   "find": "    const float left = (-0.5F - sprite.anchor.x) * size.x;",
-   "replace": "    const float left = -0.5F * size.x;",
+   "find": "    return Math::Rect{(-0.5F - sprite.anchor.x) * size.x, (-0.5F - sprite.anchor.y) * size.y, size.x, size.y};",
+   "replace": "    return Math::Rect{-0.5F * size.x, (-0.5F - sprite.anchor.y) * size.y, size.x, size.y};",
    "target": "gyo_render_tests",
    "cases": "pipeline2d: a sprite*",
    "expect": "\\[p2\\-sprite\\-anchor\\-size\\]"
@@ -1959,6 +1959,20 @@
    "target": "gyo_render_tests",
    "cases": "render_extract: a handed model's vertices are taken*",
    "expect": "\\[mh\\-status\\-waiting\\]"
+  },
+  {
+   "id": "p2-bounds-rect-ignored",
+   "what": "a sprite's bounds take the picture's size over its rect's",
+   "guards": [
+    "render section 7",
+    "picking-p5-p6-declaration F2"
+   ],
+   "file": "engine/modules/render/src/Pipeline2d.cpp",
+   "find": "    const Math::Vec2 regionSize = sprite.rect ? Math::Vec2{sprite.rect->width, sprite.rect->height} : pictureSize;",
+   "replace": "    const Math::Vec2 regionSize = pictureSize;",
+   "target": "gyo_render_tests",
+   "cases": "pipeline2d: a sprite's bounds*",
+   "expect": "\\[p2\\-bounds\\-rect\\]"
   }
  ]
 }
