@@ -109,6 +109,18 @@ windows-x64 綠；linux-x64 與 macos-arm64 的所有 ctest 都過，但警告�
   - `ei-not-default`（build_failed）：configure 時的登記檢查先擋下來，從 `ec7d89600` 起就是這樣（#462 的紀錄）。
   - 三條都和本線的改動無關，所以沒有再跑 classify。
 
+## 合併前：第二次跟上 gyo2（2026-12-17）
+
+- 主會話通知 #525 和 gyo2 有衝突（期間合了 #524、#520、#512 等）。用 fetch＋merge 合進來（`d5e36d12b`，gyo2 多 106 個 commit），沒有 rebase。
+- 衝突只有一處：`render.zh-Hant.md` 開頭的「更新」行，兩邊各加了一筆 2026-12-16 的紀錄。解法是保留本線那行，把 gyo2 的 `SpriteBounds`（`v8-arch-gyo2-picking-p5-p6`）那筆放在最前面。程式碼都是自動合併，沒有手改。
+- 核對：gyo2 這段沒有改 shader，所以 `sdl_gpu.linkage` 寫死的數量不受影響。`config/modules.csv` 的 `timeline_render` 和 gyo2 新加的 `sprite_picking`、`physics_picking` 都在。
+- 突變：照新原則（HANDOFF `v8-arch-gyo2-1217-mutation-principle`），只看這次解衝突改了什麼。三類都是 0 條：
+  - 改動行上的：只改了文件。
+  - 新加或改過的：沒有。
+  - 殺它的測試被改過的：沒有。
+  - 所以不跑。
+- 順手修了子宣告第 2.3 節第 1 點多出的逗號。
+
 ## 沒做／之後
 
 - G3（`timeline_render`）。第二次的設計審查與純淨 Code Review 在 G2＋G3 之後。

@@ -175,7 +175,7 @@ Opus／high（上段：公開介面＝`MotionBlur`、`MotionVectorPrepass`；D3 
 
 **例子**：出發過場的相機帶 `Hdr`、`MotionBlur{shutterAngle: 0.5, samples: 3}`，不開 TAA。門向兩側滑開；第 2 秒軌道把同一台相機硬切到走廊另一端。每幀：`world_render` 因為 World 有帶 `MotionBlur` 的相機而抄前一幀的 transform → prepass 寫 motion vector → `PostProcess` 裡 motion blur（門的邊沿滑動方向拖影）→ bloom → tonemapping。硬切那一幀，作者設了切換的旗標 → motion blur 不跑（畫面清楚），下一幀起照常。
 
-1. **`MotionVectorPrepass`**（新，公開的標記元件，Bevy 的名字；`Drawables.hpp`，同 C4 的 `DepthPrepass`、`NormalPrepass`）：帶它的相機有 motion vector。`TemporalAntiAliasing` 與 `MotionBlur` **帶來它**（同 SSAO 帶來兩種 prepass，`PrepassNeedOf` 的寫法；GYO 沒有 required component）。作者自己的時間性效果（RP-1：換掉 Engine 的 motion blur）只開這個標記就拿得到 motion vector，不必開 Engine 的 TAA 或 motion blur。MSAA 的相機上不寫 motion（motion target 是單樣本，和多重取樣的深度不能同一個 render pass），，計數（G2 審查後改成不計數，第 2.9 節）。
+1. **`MotionVectorPrepass`**（新，公開的標記元件，Bevy 的名字；`Drawables.hpp`，同 C4 的 `DepthPrepass`、`NormalPrepass`）：帶它的相機有 motion vector。`TemporalAntiAliasing` 與 `MotionBlur` **帶來它**（同 SSAO 帶來兩種 prepass，`PrepassNeedOf` 的寫法；GYO 沒有 required component）。作者自己的時間性效果（RP-1：換掉 Engine 的 motion blur）只開這個標記就拿得到 motion vector，不必開 Engine 的 TAA 或 motion blur。MSAA 的相機上不寫 motion（motion target 是單樣本，和多重取樣的深度不能同一個 render pass），計數（G2 審查後改成不計數，第 2.9 節）。
    - 這推翻 D 段第 3.3 節第 1 點的卡片判「`MotionVectorPrepass` 不做成作者的元件」。那一點的理由是「TAA 本身代表要 motion vector」；現在有第二個使用者（motion blur）和作者換掉它的需要（RP-1），理由不成立。不是使用者的決定，卡片判。
 2. **跨幀的相機狀態一般化**（D3 的 `TaaHistories` → 每台有 motion vector 的相機一份）：
    - `TaaHistories` 改成「帶 motion vector 的相機的歷史」（暫名 `CameraHistories`）：每台存前一幀沒有 jitter 的 `clipFromWorld`、自重設起的幀數；**有 TAA 時再多兩張 TAA 的歷史 target**。鍵、換表整份丟、這一幀不畫就放掉，全照 D3（第 3.3 節第 3 點）。**不新增第二個同步函式**（〈後續小事〉C4 結構整理第 6 項的重複不增加），是把 D3 的那一個放寬。
