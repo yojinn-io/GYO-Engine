@@ -347,7 +347,7 @@ Net::ApplyDiff(players.GetMut<HitLog>(e), histories.GetMut<Net::DiffHistory<HitL
 - **K3**：inbox 收完整的 `T`。比基準舊的整份照收（MC-1）；比基準舊的操作，從確認值歷史（`diffKept`，存 `T` 的複本，修剪到回滾深度，留最新的一份）找起點重建那一 tick 的值（`diffHistoryRebuilt`）。
 - **斷層**：操作的起點比基準新（照設計不會出現，`diffGaps`）或套不上（含 `ApplyDiff` 對未知的操作回 false：生成的 codec 讀得進任何 enum 值，範圍由 `ApplyDiff` 判） → Client 丟掉基準、送 `DiffReset`（`Kind = 8`，可靠）；伺服器拿掉游標、記「Client 要求」（`askedWhole`）；在 Client 確認帶整份的那一則之前，這個 wire 每 tick 都是候選、送整份（原因「Client 要求」），不看實體的確認點，實體的其他元件不跟著重送（DI-7）。實體的確認點不動：`DiffReset` 之前送出的 part 的確認可能在它之後才到（RC-NT27 已修正）。
 - **協議 hash**：diff 型那一段寫 `c:name:gen=<T 的簽名>:v=<kNetVersion>:diff=<T::Diff 的簽名>;`（簽名例：`HitLog` 是 `{vec<{u64,u64,u8}>}`），取代 codec 的版本；沒有 diff 型元件的登記，hash 不變（測試釘住）。一端整份、一端 diff → `ProtocolMismatch`。網路協議版本不變。
-- **不變式**（宣告 4.9）：DI-1 Client 基準的 `T`＝伺服器在那個索引時的 `T`（測試比兩者經生成的 codec 編出的 bytes）；K3 inbox 的每個 `(tick, 值)`＝伺服器那 tick 的 `T`。DI-2 `T` 只因入口或直接寫而變。DI-3 索引只往前、一個索引對一個值。DI-4 游標不超過 Client 的基準（`diffGaps == 0`）；萬一出現，`DiffReset` 一次來回修好（DI-7）。DI-5 一則裡同一個（實體, wire）只有一段，套完才寫一次。DI-6（`v8-arch-gyo2-diff-write-detection`）伺服器只對「自入口最後一次記錄以來沒有被寫過」的 `T` 送操作：入口記下寫完時的寫入序號，送出前的驗證比格現在的寫入序號，不同就送整份並計「直接寫之後」。「寫」照 Kernel W-11：取得可寫存取、覆蓋、新格都算。範圍是 Kernel 的寫入契約：跨 System 呼叫保留參考、之後經它寫，不在契約內。DI-7（`v8-arch-gyo2-diff-reset-whole`）Client 要求整份的（實體, wire），在伺服器收到帶它整份的那一則的確認之前，每個 tick 都是候選，不看實體的確認點。所以 `DiffReset` 的修復和「它之前送出的 part 的確認何時到」無關。
+- **不變式**（宣告 4.9）：DI-1 Client 基準的 `T`＝伺服器在那個索引時的 `T`（測試比兩者經生成的 codec 編出的 bytes）；K3 inbox 的每個 `(tick, 值)`＝伺服器那 tick 的 `T`。DI-2 `T` 只因入口或直接寫而變。DI-3 索引只往前、一個索引對一個值。DI-4 游標不超過 Client 的基準（`diffGaps == 0`）；萬一出現，`DiffReset` 修好：整份被確認之前一直送，沒有遺失時一次來回（DI-7）。DI-5 一則裡同一個（實體, wire）只有一段，套完才寫一次。DI-6（`v8-arch-gyo2-diff-write-detection`）伺服器只對「自入口最後一次記錄以來沒有被寫過」的 `T` 送操作：入口記下寫完時的寫入序號，送出前的驗證比格現在的寫入序號，不同就送整份並計「直接寫之後」。「寫」照 Kernel W-11：取得可寫存取、覆蓋、新格都算。範圍是 Kernel 的寫入契約：跨 System 呼叫保留參考、之後經它寫，不在契約內。DI-7（`v8-arch-gyo2-diff-reset-whole`）Client 要求整份的（實體, wire），在伺服器收到帶它整份的那一則的確認之前（或結構帶整份、實體藏起或結束、Resync 換掉帳本之前），每個 tick 都是候選，不看實體的確認點。所以 `DiffReset` 的修復和「它之前送出的 part 的確認何時到」無關，整份遺失也會再送。前提：Client 同一幀先寫確認、再寫 `DiffReset`，走同一條有序通道（NT-12 (6)）；反過來時，同一幀晚到的舊整份的確認會在請求之後被讀到，把 Client 已丟掉的值當成游標、清掉請求（C8b、突變 `sd-reset-before-confirm`）。
 - **量**（`DiffReplicationTests.cpp` T15：3 個清單、每 tick 一兩個操作、無損、170 幀）：伺服器送出的 bytes，整份 48,321，Diffable 24,693。
 - 第一個使用者：`object_fps_pvp` 的 `HitLog`（一命裡被打的每一次；`JudgeShots` 加一筆、`RespawnPlayers` 清空，都經入口）。
 - 守衛：`DiffReplicationTests.cpp`（`net.diff`）、`FieldCodecTests.cpp`（`net.fieldcodec`）；突變 `net_mutations.json` 的 `sd-*`、`fc-*`。
@@ -607,7 +607,7 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 - **RC-NT16**：只有元件的差分；Resource 的差分（replicon `apply_resource_diff`）等有點名的 Resource。
 - **RC-NT17**：不壓縮操作；操作比整份大也送操作（replicon 同）。有點名的情境量到再看。
 - **RC-NT18**：歷史的索引 u32、不回繞（同 tick 的限界）。一個實體在一個 World 裡 2^32 次操作不在範圍內。
-- **RC-NT19**：斷層（DI-4 說它不會出現）靠 `DiffReset` 一次來回修好（DI-7；修正前和它之前的確認一起到時修不好，RC-NT27）；在那之前 Client 的 World 保留斷層前的值。
+- **RC-NT19**：斷層（DI-4 說它不會出現）靠 `DiffReset` 修好，沒有遺失時一次來回（DI-7；修正前和它之前的確認一起到時修不好，RC-NT27）；在那之前 Client 的 World 保留斷層前的值。
 - **RC-NT20**（E-b，實作，合併前核准定稿）：生成的 codec 不支援 `std::map`（有序，可以安全支援）、有基底類別的型別、C 陣列、超過 32 個欄位的 aggregate。有點名的使用者時再加。
 - **RC-NT21**（E-b，實作，合併前核准定稿）：存檔（`save_version`）不用 `FieldCodec`；它是 net 的。存檔要從欄位生成時再看（簽名與版本的規則可以共用，wire 的穩定性要求不同）。
 - **RC-NT22**（`v8-arch-gyo2-net-channels`，實作，合併前核准定稿）：`reliableWindow`、送件佇列的上限整條連線共用，不分通道（重送設定已分通道）。有點名的產品因一條通道塞滿而讓別條被拒時再分。
@@ -615,5 +615,5 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 - **RC-NT24**（同上）：優先度只排片的先後，沒有頻寬分配與 lightyear 的 `send_frequency`。
 - **RC-NT25**（同上）：只有 GYO 自己的 `Connection`；自帶通道的 backend（replicon `channels.rs:26-28`、lightyear `RepliconChannelMap`）的對應沒有做。換 backend 時，adapter 讀同一份通道表、開同樣或更強保證的通道。
 - **RC-NT26**（同上）：伺服器為新的 epoch 保留的 Client 訊息（`NetInbox::early`）每個 Peer 最多 `inboxCapacity` 則，超過的計 `StaleEpoch`；保留中的不計數，帳本永遠到不了那個 epoch 時（寫壞的 Client）一直留到斷線。Client 的 resync 被自己的連線拒送時下一幀再送（不會因此到不了）。伺服器 World 換掉時，保留的連同舊 World 的 `NetInbox` 一起消失、不計數（同舊 World 的 `undecoded`、`PeerLedger::drops`）。有點名的情境要逾時再加。
-- **RC-NT27**（`v8-arch-gyo2-sync-diff`；**已修正**，`v8-arch-gyo2-diff-reset-whole`）：原本是 `DiffReset` 時伺服器把實體的確認點歸 0，用它表示「要送」。`DiffReset` 和它之前送出的 part 的確認在伺服器的同一次讀取裡一起到時，那些確認把確認點推過 Trail 的改動，那個 wire 不再是候選，整份不送；Client 的值停在 `DiffReset` 之前，直到那個元件再被寫（RC-NT19 的「一次來回修好」不成立）。固定延遲、不亂序時不出現；Client→伺服器的抖動、`DiffReset` 那個封包遺失後重送會讓它們一起到（推論，未實測）。
-  - 修正：「Client 要求」本身讓那個 wire 成為候選（DI-7），拿掉確認點歸 0（使用者 2026-12-17 選 A2，HANDOFF `v8-arch-gyo2-1217-diff-reset-q1-a2`）。C8 釘住，T20 不變。
+- **RC-NT27**（`v8-arch-gyo2-sync-diff`；**已修正**，`v8-arch-gyo2-diff-reset-whole`）：原本是 `DiffReset` 時伺服器把實體的確認點歸 0，用它表示「要送」。`DiffReset` 和它之前送出的 part 的確認在伺服器的同一次讀取裡一起到時，那些確認把確認點推過 Trail 的改動，那個 wire 不再是候選，整份不送；Client 的值停在 `DiffReset` 之前，直到那個元件再被寫（RC-NT19 的「一次來回修好」不成立）。Client→伺服器固定延遲、不亂序，而且那份整份沒有遺失時不出現；Client→伺服器的抖動、`DiffReset` 那個封包遺失後重送會讓它們一起到（推論，未實測），伺服器→Client 遺失那份整份時，之後到的舊確認同樣會蓋掉請求。
+  - 修正：「Client 要求」本身讓那個 wire 成為候選（DI-7），拿掉確認點歸 0（使用者 2026-12-17 選 A2，HANDOFF `v8-arch-gyo2-1217-diff-reset-q1-a2`）。C8 釘住（Client→伺服器的封包逐幀少延一步，請求和它之後的確認同一步到，不依賴 seed），T20 不變；C8b 釘住 DI-7 的前提（Client 先寫確認再寫請求）。

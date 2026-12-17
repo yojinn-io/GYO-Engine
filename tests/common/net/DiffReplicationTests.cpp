@@ -1289,22 +1289,64 @@ TEST_CASE("diff: C7 the values and their operations go on the values' channel on
 }
 
 TEST_CASE("diff: C8 a request for a whole Trail keeps its place among the confirmations over a reordering link (NT-12 (6))") {
+    // The client's datagrams wait kHeld steps (a fixed latency) until it asks for the Trail whole; from the next frame
+    // on each frame's wait one step less, so the request arrives in one step with the confirmations written after it
+    // (of parts the server sent before it read the request), as a burst after jitter or a resend would bring them.
+    constexpr std::uint32_t kHeld = 4;
     Script script;
     script.lastTick = 35;
-    // The client's datagrams are delayed and reordered (up to four steps); the server's are not.
-    N::MemoryLinkSettings settings;
-    settings.seed = 0x5EED0C08u;
-    settings.bToA = {0, 0, 5000, 4, 0};
-    Trails run(settings, {}, script);
+    Trails run({}, {}, script);
+    N::MemoryLink& client = run.links[0].second;
     run.Frames(30);
     ClientRefusals() = 1;
+    client.SetOutgoingImpairment({.fixedDelaySteps = kHeld});
     for (int i = 0; i < 20 && ClientRefusals() > 0; ++i) run.Frames(1);
     REQUIRE(ClientRefusals() == 0);
+    std::uint64_t readWithRequest = 0;
+    for (std::uint32_t frame = 1; frame <= 2 * kHeld; ++frame) {
+        client.SetOutgoingImpairment({.fixedDelaySteps = frame < kHeld ? kHeld - frame : 0});
+        const std::uint64_t requests = run.Ledger().diffResetsReceived;
+        const std::uint64_t confirmations = run.Ledger().confirmationsReceived;
+        run.Frames(1);
+        if (requests == 0 && run.Ledger().diffResetsReceived == 1) readWithRequest = run.Ledger().confirmationsReceived - confirmations;
+    }
+    CHECK_MESSAGE(readWithRequest >= kHeld, "[nch-c8-burst] the server read the request with the confirmations after it: " << readWithRequest);
     run.Frames(80);
     CheckEnd(run);
     CHECK_MESSAGE(run.Replica().diffResetsSent == 1, "[nch-c8-order] the client asked once");
     CHECK_MESSAGE(run.Ledger().diffResetsReceived == 1, "[nch-c8-order] the server read it");
-    CHECK_MESSAGE(Whole(run.Ledger(), N::DiffWhole::ClientAsked) == 1, "[nch-c8-order] and sent the Trail whole once");
+    // The whole value goes every tick until it is confirmed (DI-7), so how many times depends on the link.
+    CHECK_MESSAGE(Whole(run.Ledger(), N::DiffWhole::ClientAsked) >= 1, "[nch-c8-order] and sent the Trail whole");
+}
+
+TEST_CASE("diff: C8b a client that refuses operations in the frame a late whole Trail comes asks after it confirms (NT-12 (6))") {
+    // Tick 48 writes the Trails directly, so ticks 48 and 49 send them whole; tick 48's datagram is held back eight
+    // steps. The client takes tick 49's whole value and confirms it, the server goes on with operations, and tick 48's
+    // whole value comes in the frame of tick 56's operations, whose Set the client refuses. The client confirms both
+    // parts and then asks for the Trail again: the server reads them in that order, so the late whole value's
+    // confirmation does not make the client's dropped value the server's cursor again.
+    constexpr std::uint32_t kLate = 8;
+    Script script;
+    script.lastTick = 70;
+    script.direct = {48};
+    Trails run({}, {}, script);
+    N::MemoryLink& server = run.links[0].first;
+    while (run.ServerTick() < 47) run.Frames(1);
+    server.SetOutgoingImpairment({.fixedDelaySteps = kLate});
+    run.Frames(1);
+    REQUIRE(run.ServerTick() == 48);
+    server.SetOutgoingImpairment({});
+    while (run.ServerTick() < 48 + kLate - 1) run.Frames(1);
+    ClientRefusals() = 1;
+    const std::uint64_t received = run.Replica().valuePartsReceived;
+    run.Frames(1);
+    REQUIRE(run.ServerTick() == 48 + kLate);
+    CHECK_MESSAGE(run.Replica().valuePartsReceived - received == 2, "[nch-c8b-one-frame] tick 48's part came with tick 56's");
+    CHECK_MESSAGE(ClientRefusals() == 0, "[nch-c8b-one-frame] the client refused tick 56's operation");
+    run.Frames(100);
+    CheckEnd(run);
+    CHECK_MESSAGE(run.Replica().diffResetsSent == 1, "[nch-c8b-order] the client asked once");
+    CHECK_MESSAGE(Whole(run.Ledger(), N::DiffWhole::ClientAsked) >= 1, "[nch-c8b-order] the server sent the Trail whole again");
 }
 
 // ---- T22 a write without ApplyDiff in the same System call as ApplyDiff (v8-arch-gyo2-diff-write-detection,
@@ -1501,3 +1543,4 @@ void CheckGauges() {
 TEST_CASE("diff: T23 a float Gauge: the clients' values are the server's, bit for bit") { CheckGauges<Gauge>(); }
 
 TEST_CASE("diff: T23 a Fixed Gauge: every end holds the same integer") { CheckGauges<FixedGauge>(); }
+
