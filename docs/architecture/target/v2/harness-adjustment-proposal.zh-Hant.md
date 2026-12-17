@@ -69,7 +69,7 @@ harness 調整（gyo2 搬到 master 後開動）
 |---|---|---|---|---|---|
 | `harness-rule-log-review` | 本卡 Opus／high | 敵對式檢查 Opus／high（第 8 節） | — | 已完成 | — |
 | `harness-dead-refs` | 本卡 Opus／medium | 主會話讀 diff | — | 2 h | 斷參照的正確指向要改規則意思才能寫通（不是單純換節號）→ 停，交主會話 |
-| `harness-mutation-select` | 本卡 Opus／high | 設計審查 Opus／high（批次表每批固定一步）＋純淨 Code Review Opus／high（工具，非機制級，D3） | Opus／high：重放 #510、#505、#521、#392，逐類說明舊選、新不選的突變仍被什麼守住（改判定的檢證）；必含 #392 的 `gh-linear-flag-not-pushed`、#505 的 4 條（`kr-restore-no-maintain` 等）；反例逐類各一（獨立 helper、golden／fixture、刪除或改名的案例、command 型、包裝函式定義的目標、沒有 target 的清單） | 8～10 h | (1) 重放時上面任一條已知該選的沒選到 → 停；(2) 新選取比舊的多出一半以上（#392 以外）→ 停，交主會話看取捨；(3) 要改 runner 的判定（killed／stale 的意思）→ 停（改判定） |
+| `harness-mutation-select` | 本卡 Opus／high | 設計審查 Opus／high（批次表每批固定一步）＋純淨 Code Review Opus／high（工具，非機制級，D3） | Opus／high：重放 #510、#505、#521、#392，逐類說明舊選、新不選的突變仍被什麼守住（改判定的檢證）；必含 #392 的 `gh-linear-flag-not-pushed`、#505 的 4 條（`kr-restore-no-maintain` 等）；#474 的 `pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot` 在對不到的狀態下必須報錯；反例逐類各一（獨立 helper、golden／fixture、刪除或改名的案例、command 型、包裝函式定義的目標、沒有 target 的清單、`find` 對不到與對到兩處） | 8～10 h | (1) 重放時上面任一條已知該選的沒選到 → 停；(2) 新選取比舊的多出一半以上（#392 以外）→ 停，交主會話看取捨；(3) 要改 runner 的判定（killed／stale 的意思）→ 停（改判定） |
 | `harness-resident-trim` | 本卡 Opus／medium（只合併、刪除，不寫新規則） | 主會話 | — | 1.5 h | 合併時發現兩處意思不同、要選一邊 → 停，交使用者 |
 | `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | 4 h | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
 | `harness-handoff-split` | 本卡 Opus／medium（`git mv` 部分 low） | 主會話（HANDOFF 的寫入者） | — | 2～3 h | 約好的時段內主會話仍有寫入、merge 有衝突 → 停，重約時段 |
@@ -88,7 +88,7 @@ harness 調整（gyo2 搬到 master 後開動）
 現在：`container_run.py:89` 的 `select()`，`changed-files` 取「檔案在 diff 裡」或「新加或改過」的突變。
 
 改成新的 scope `change`（預設），取三種的聯集：
-1. **改動行上的**：在 head 的 `file` 找 `find` 的行範圍，和 `git diff -U0 base head -- file` 的 head 側改動行相交；只刪不加的 hunk 算碰到刪除點的上下兩行。改動檔裡 `find` 找不到或不只一處的（stale）也選，讓 runner 報出來。
+1. **改動行上的**：在 head 的 `file` 找 `find` 的行範圍，和 `git diff -U0 base head -- file` 的 head 側改動行相交；只刪不加的 hunk 算碰到刪除點的上下兩行。**`find` 必須剛好對到一處，否則 `plan` 直接報錯、列出突變 id，不略過**（HANDOFF `-1217-merge-474`：#474 的舊挑選腳本遇到對不到的 `find` 就略過，`pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot` 因此靜默漏選；#474 的腳本已改成報錯）。檢查範圍：`file` 在這次 diff 裡（含被刪或改名）的突變，以及這次新加或改過的突變；沒動的檔案不檢查（上一次動它時已檢查過）。實作時先對全部清單掃一次，現有對不到的列出交主會話，不在這批改寫別線的清單。
 2. **新加或改過的**：沿用 `before.get(id) != m`。清單改名時以 git 的 rename 偵測找 base 側的同一份清單，不把整份當成新加。
 3. **殺它的測試被改過的**，先求「被改的案例」：
    - 測試原始檔裡被改行所在的 doctest 案例（`TEST_CASE`、`TEST_CASE_FIXTURE`、`SCENARIO`、`TEST_CASE_TEMPLATE`），**head 側與 base 側都算**（刪掉或改名的案例用 base 側的名字）。改在案例外（檔案層 helper、fixture）＝該檔所有案例。
