@@ -1,6 +1,6 @@
 # 合併前核准：net 的通道登記機制（`v8-arch-gyo2-net-channels`）
 
-更新：2026-12-17。**狀態：S0～S5 完成（設計審查、純淨 Code Review、修正一輪）；L1 綠；等主會話合併。PR #530。**
+更新：2026-12-17。**狀態：已合併（PR #530，merge `e9f223ef1`，使用者「照建議核准」，`-1217-merge-530`）。**
 
 宣告：[net-channels-declaration.zh-Hant.md](net-channels-declaration.zh-Hant.md)（修訂 2；使用者 2026-12-13「照建議核准。」：Q1＝C、Q2＝A、Q3＝B）。dev_log：[2026_12_17_gyo2_net_channels.zh-Hant.md](../../../dev_logs/2026_12_17_gyo2_net_channels.zh-Hant.md)。證據：`build/evidence/v8-arch-gyo2-net-channels/`（主 checkout，git 不追蹤）。
 
