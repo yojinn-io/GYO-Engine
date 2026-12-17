@@ -85,3 +85,10 @@ linux-x64、windows-x64、macos-arm64 success，CI gate success（含 linux 的 
 ## Linux 完整重跑（head `5f333fd19`）
 
 asset、timeline、world_timeline 三個目錄共 149 條：VALID，149/149 killed（survived 0、wrong_failure 0、stale 0）。`docker --context gyo-linux`，g++-14，seed 4 CPU／8 GiB、兩段各 2 CPU／4 GiB，照主會話排的順序開跑。容器與 volume 已清。對 `origin/gyo2`（`a9b1005e8`）的 merge-tree 沒有衝突。
+
+## 跟上 gyo2（merge `daaa69366`，origin/gyo2 `34c256b25`，落後 125 個提交）與突變的判斷
+
+照 `-1217-mutation-principle` 的三類（改動行上的、本批新加或改過的、殺它的測試本批被改過的）判斷，合進來的改動不需補跑：
+- Engine 這一層（asset、timeline、timeline_model、world_timeline 的程式與測試）：gyo2 這段改了 0 個檔。
+- 產品 `ClientWorld.cpp`：gyo2 改的段落與本批的兩段（`TrackReadiness` 的順序表、`BuildGame` 的 `AddSystem`）不重疊，merge 沒有衝突；`DepartureView.*` gyo2 沒改。
+- 在合併後的樹上重算：本批改動行 ±3 行上的突變仍是那 8 條（asset 5、timeline 3），find 都找得到、沒有 stale；產品目錄在本批改動行上沒有突變。殺它們的測試 gyo2 沒改。這 8 條在 Linux 重跑（head `5f333fd19`）與本機都 killed。
