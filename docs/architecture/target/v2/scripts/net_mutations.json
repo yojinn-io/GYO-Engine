@@ -3579,8 +3579,8 @@
     "net NT-13"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "    if (state.generation && generation < *state.generation) {\n",
-   "replace": "    if (state.generation && (generation < *state.generation || state.noticedGeneration > *state.generation)) {\n",
+   "find": "    if (generation < state.generation.value_or(newest)) {\n",
+   "replace": "    if (generation < state.generation.value_or(newest) || (state.generation && state.noticedGeneration > *state.generation)) {\n",
    "target": "gyo_net_tests",
    "cases": "replication: G6*",
    "expect": "wg\\-g6\\-handed\\-out"
@@ -3598,6 +3598,20 @@
    "target": "gyo_net_tests",
    "cases": "replication: G4*,channel: C11*",
    "expect": "wg\\-g4\\-not\\-sent|nch\\-c11\\-not\\-sent"
+  },
+  {
+   "id": "wg-bind-older-than-newest",
+   "what": "an unbound client World is bound by a message of a server World older than the newest the connection knows of (the design review's B1)",
+   "guards": [
+    "world-generation-gate declaration 5.1",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "    if (generation < state.generation.value_or(newest)) {\n",
+   "replace": "    if (state.generation && generation < *state.generation) {\n",
+   "target": "gyo_net_tests",
+   "cases": "replication: G9*",
+   "expect": "wg\\-g9"
   }
  ]
 }

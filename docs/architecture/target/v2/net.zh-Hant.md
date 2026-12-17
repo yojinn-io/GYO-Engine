@@ -285,9 +285,9 @@ net.ServerMessage<DoorOpened>("DoorOpened", "game", DoorOpenedCodec());   // 走
 **World 世代與 resync**：
 
 - 伺服器每次建 World 時世代加一，寫進標頭與複製的每則訊息。換 World 後，`ReceiveNet` 替已連上的連線重建 Peer 實體，帳本從空開始。
-- **閘門**（`v8-arch-gyo2-world-generation-gate`；bevy_replicon 的 `Disabled`、Unity 的 `NetworkStreamInGame`、lightyear 的 `ReplicationReceiver`）：一個 Client World 只鏡像一個伺服器世代（`NetReplicaState::generation`），取「第一則帶本 World epoch 的訊息」的世代；別的 epoch 的訊息丟掉（`StaleEpoch`）、不決定它。比它舊的計 `StaleGeneration`、比它新的計 `NewerGeneration`，都不寫進它、不改它的狀態；同世代晚到的照常處理。
+- **閘門**（`v8-arch-gyo2-world-generation-gate`；bevy_replicon 的 `Disabled`、Unity 的 `NetworkStreamInGame`、lightyear 的 `ReplicationReceiver`）：一個 Client World 只鏡像一個伺服器世代（`NetReplicaState::generation`），取「第一則帶本 World epoch、且不舊於連線知道的最新世代的訊息」的世代；別的 epoch 的訊息丟掉（`StaleEpoch`）、不決定它；還沒綁定時，比最新世代舊的也丟掉（`StaleGeneration`）、不決定它——那個伺服器 World 已經換掉，這個 World 要的是最新的（舊 World 已發的可靠訊息在換 World 後重送，封包標頭變成新世代，就是這種情況；G9）。比它舊的計 `StaleGeneration`、比它新的計 `NewerGeneration`，都不寫進它、不改它的狀態；同世代晚到的照常處理。
 - **伺服器暫停**：伺服器的連線記著「它的 Client World 是為哪個世代開的」（`ServerHost::GenerationOf`：連線第一次有 Peer 的 World 的世代，resync 帶現在世代時更新）。換 World 後，不是為現在世代開的連線的新帳本暫停（`PeerLedger::paused`）：不送結構、值、Resource；給它的伺服器訊息不送、不留，計 `PeerLedger::serverMessagesPaused`。換 World 之後才連上的連線不暫停。收到帶**現在世代**的 resync 才解除；帶舊世代的 resync 照樣清帳本、記 epoch，仍暫停。輸入與 Client 訊息不看暫停（照世代、epoch 判）。
-- **通知**：連線知道的最新世代＝max（接受時的、封包標頭的；標頭是送出那一刻伺服器的世代）。已綁定的 Client World，最新世代比它的、也比已通知的新時，發一次 `ServerWorldReplaced{generation}`（不看 epoch；同一個世代只發一次、只增）。伺服器暫停時不送複製，通知靠 ack、keepalive、重送封包的標頭。還沒綁定的 World 不通知。留著舊 World 就收不到新世代；要跟上就換 Client World。
+- **通知**：連線知道的最新世代＝max（接受時的、封包標頭的；標頭是送出那一刻伺服器的世代）。已綁定的 Client World，最新世代比它的、也比已通知的新時，發一次 `ServerWorldReplaced{generation}`（不看 epoch；同一個世代只發一次、只增；一幀內看到兩次換 World 只發最新的，中間的世代不發——讀的人不能假設通知連號）。伺服器暫停時不送複製，通知靠 ack、keepalive、重送封包的標頭。還沒綁定的 World 不通知。留著舊 World 就收不到新世代；要跟上就換 Client World。
 - **上行的世代**：輸入、Client 訊息、確認、`DiffReset` 帶綁定的世代（還沒綁定時帶連線知道的最新世代）。換了 World 的伺服器照世代判丟掉舊 Client World 送的（計在 Peer 的 `StaleGeneration`）。
 - Client 的 World 被換掉（第二個以上的 Client World）：新 World 送 resync（帶連線知道的最新世代），伺服器把那個 Peer 的帳本清空、整份重送；舊 epoch 的訊息在 Client 丟掉並計數。還沒綁定的 World 在連線知道更新的世代時再送一次（同 epoch；Client 比伺服器先換、或伺服器在 resync 到之前又換了）。第一個 Client World 以接受時的世代當它要的。epoch＝`NetService` 數到的第幾個 Client World 減一，每個 Client World 遞增，Client 永不從訊息拿（審查 B1、窄複查 R2）。epoch 跟連線走：握手的請求帶當時的 epoch，伺服器的連線記著它（resync 時更新），伺服器換 World 時新帳本從它開始。新連線為現在的 World 而開時不送 resync（重連不會送兩次整份）；連線是為更早的 World 開的才送。
 
@@ -588,11 +588,11 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 <a id="nt-13"></a>
 **NT-13 World 世代的閘門。**〔`v8-arch-gyo2-world-generation-gate`；[事前宣告](world-generation-gate-declaration.zh-Hant.md)第 5.6 節；實作，合併前核准定稿〕
 1. 一個 Client World 同一時間只鏡像一個伺服器世代；較新世代的任何訊息不寫進它。
-2. Client World 的世代綁定只來自帶本 World epoch 的訊息；上行帶綁定的世代（未綁定時帶連線知道的最新世代）。
+2. Client World 的世代綁定只來自帶本 World epoch、且不舊於連線知道的最新世代的訊息；上行帶綁定的世代（未綁定時帶連線知道的最新世代）。
 3. 「伺服器換了 World」的通知只看世代，不看 epoch；同一個世代只通知一次。
 4. 伺服器換 World 後，既有連線要以現在世代的 resync 開始接收；之前不送複製。
 
-守衛：`net.replication` 的 `[wg-*]`（`WorldGenerationTests.cpp`，G1～G8）、`net.channel` 的 C11（`[nch-c11-kept]`、`[nch-c11-not-sent]`、`[nch-c11-paused]`）；突變 `wg-*`。4 的「不送」同時看伺服器端（`serverMessagesSent`）與 Client 端（`NewerGeneration`）：只看 Client 收到的數時，Client 自己的閘門會蓋過伺服器的錯（`wg-paused-sends`）。
+守衛：`net.replication` 的 `[wg-*]`（`WorldGenerationTests.cpp`，G1～G9）、`net.channel` 的 C11（`[nch-c11-kept]`、`[nch-c11-not-sent]`、`[nch-c11-paused]`）；突變 `wg-*`。4 的「不送」同時看伺服器端（`serverMessagesSent`）與 Client 端（`NewerGeneration`）：只看 Client 收到的數時，Client 自己的閘門會蓋過伺服器的錯（`wg-paused-sends`）。
 
 ### Replacement Criteria
 

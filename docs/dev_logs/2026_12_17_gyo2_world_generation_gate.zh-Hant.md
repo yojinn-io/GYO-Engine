@@ -59,3 +59,30 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
   - C11 可採用、第 4 點要修：「沒送」只看 Client 收到的數，Client 的閘門先丟，伺服器照送（M1）抓不到 → C11、G4 加伺服器 `serverMessagesSent == 0` 與 Client `NewerGeneration` 不增；M1 收進目錄 `wg-paused-sends`，killed（`s3-mutants-r3.txt`）。
   - 修正後 net 全部 258/258、180018 個斷言（`s3-net-all.txt`）。
 - 核准頁草稿：`world-generation-gate-merge-approval.zh-Hant.md`（第 3、4 節是這次的判定與突變）。
+
+### 主會話第 2 題的初步讀碼（S6 正式回答前，待第二批以測試確認）
+
+換 World 時，舊 World 已發的伺服器訊息會不會丟：
+- **已交給連線的不丟**：`ReplicateOut`（排在 `last`）把 `NetOutbox` 取出、`Connection::Send` 成功的訊息留在連線的佇列裡；連線屬於 `NetService`（Product 的 Buffer，不隨 World 換掉），之後照常送達；閘門讓仍綁定舊世代的 Client World 照樣收下（G6）。
+- **還在 `NetOutbox` 的會丟**：`ReplicateOut` 只在新 tick 的幀取出訊息（`Replication.cpp` 的 `newTick = box.sentTick != tick`）；沒走固定步的幀寫的訊息留在 `NetOutbox::messages` 等下一個 tick。這時換 World，訊息跟舊 World 一起消失、不計數。
+- **連線拒送的會丟**（和換 World 無關）：`Connection::Send` 失敗只計 `reliableRejected`，不重送。
+- **同一幀才連上的 Peer**：該幀不帶訊息，要等下一個 tick（`net.zh-Hant.md` R1）；換 World 若在那之前，也拿不到。
+- 所以「換 World 之前發的伺服器訊息先交給連線」Engine 現在不保證；宣告第 6 節「全部交出才換」在遊戲端補的就是第二點（`NetOutbox::messages` 空了才換）。Engine 版的做法（換 World 前把 outbox 送出，像 Source 的 changelevel 先送再換）要動 Orchestration 的換 World 流程與 net 的送出點，超出本卡核准範圍，結論交主會話。
+
+## S4 第一批的審查（`53d1f3d2b..739d7311f`）
+
+- 設計審查（Opus／high）：blocker 1、should 2、nit 4；主會話第 1 題的到達順序表 19 種。證據 `review-*.txt`（Rb1、Rb2、Rc1 的暫時測試與暫時修法）。
+- 純淨 Code Review（Fable／high）：高 1、中高 1、中 4、低 3。
+- 兩邊一致的洞：未綁定、已要了較新世代的 Client World，被較舊世代、同 epoch 的訊息綁住（設計審查 B1＝純淨第 3 項；重送的舊可靠訊息帶新戳時最常見）。設計審查以 Rb1、Rb2 在 HEAD 上重現失敗。
+- 純淨第 1 項：第一則 `Accepted` 丟失、重送前伺服器換 World，重送的 `Accepted` 帶新世代 → Client 不再送 resync、伺服器一直暫停（兩端對「接受時隱含要的世代」定義不同）。
+- 設計審查 S1：未綁定時上行用「連線知道的最新世代」是猜的；伺服器在路上再換時 Client 訊息被丟、Client 不知道（Rc1：30 則收到 25 則）。
+- 純淨第 2 項：暫停中的 Peer 一樣發 `PeerConnected`，解除時沒有事件；作者「連上就送初始資訊」會靜默丟掉。
+- 會改已核准的宣告文字或 Engine 對外語意的四項交主會話定；其餘（偏差補寫、命名、測試輔助、`paused` 改衍生值、通知可能跳號的註明）本卡自己處理。
+
+### S4 修正（一）：綁定加下限（B1）
+
+- 先失敗：G9（新連線、第一個伺服器 World 的資料包全丟，換 World 後舊結構以新戳重送）、G9b（新 Client World 的 resync 由第一個 World 回應，回應丟失、換 World 後以新戳重送）。HEAD 上兩案都綁在世代 1（`s4-g9-before-fix.txt`）。
+- 修正：`Current()` 收 `newest`；未綁定時比 `newest` 舊的訊息記 `StaleGeneration`、不綁定（已綁定時照舊比綁定的世代）。用 `newest` 不用 `askedGeneration`：`Resync` 被拒送、`asked` 還沒更新的那一幀也蓋到。
+- net 全部 260/260、180279 個斷言（`s4-net-all.txt`）。突變：新增 `wg-bind-older-than-newest`（G9 殺）；`wg-bound-late-dropped` 的 find 照原意改寫；`Current()` 附近 6 條全部 killed（`s4-mutants*.txt`）。
+- 條文：net 頁第 8 節閘門、NT-13 第 2 條加「不舊於連線知道的最新世代」；通知註明可能跳號；核准頁第 2 節 X-6～X-9。
+- 【2】～【4】（`Accepted` 隱含世代、未綁定時的上行、`PeerConnected` 的時點）等主會話回覆；命名與 `paused` 改衍生值、測試輔助整理會被【2】【4】的改法影響，回覆後一起做。

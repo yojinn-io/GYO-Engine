@@ -32,6 +32,10 @@
 | X-3 | 新增 G8 `[wg-g8]`（殺 `nt-resync-epoch-not-kept`；Gate 加伺服器端的丟包過濾 `dropToClient`） |
 | X-4 | 新增 RC-NT28（C11 改寫後浮出的限界） |
 | X-5 | 突變目錄的增減（第 4 節） |
+| X-6 | **綁定加下限**（S4 設計審查 B1＝純淨第 3 項）：宣告 5.1 寫「那則訊息的世代必定是伺服器那時的世代」，沒有考慮那個 World 已經換掉、而這個 World 已要了新的。未綁定的 Client World 收到比連線知道的最新世代舊的訊息，記 `StaleGeneration`、不綁定（G9、G9b；突變 `wg-bind-older-than-newest`）。NT-13 第 2 條照改 |
+| X-7 | 宣告 5.1 的「知道的最新世代＝max（接受、信封、標頭），放在 `ClientSession`」：實作只取接受與標頭、每幀算出不存（`NewestGeneration`）。等價：信封的世代不大於承載它的封包的戳，`RemoteStamp` 只隨最新的 packetId 更新（`Connection.cpp:443-448`） |
+| X-8 | 宣告 8.1 的 G7 拆兩案：G7（只判通知 {2, 3}，Client 不換）、G7-resync（判綁到 3、狀態相等；`wg-resync-any-generation` 的殺手） |
+| X-9 | 通知可能跳號：一幀內看到兩次換 World 只發最新的（net 頁第 8 節註明；第二批不能假設通知連號） |
 
 ---
 
@@ -51,14 +55,14 @@
 
 本批只跑這一層、只跑改動行上的／新加或改過的／殺手被改過的（12-17 原則）；本機結果，交突變佇列卡另跑。
 
-- 新增 `wg-` 12 條（宣告第 9 節 11 條＋`wg-paused-sends`）：全部 killed。
+- 新增 `wg-` 13 條（宣告第 9 節 11 條＋`wg-paused-sends`、`wg-bind-older-than-newest`）：全部 killed。`wg-bound-late-dropped` 的 find 隨 X-6 改寫，killed。
 - 改寫 find（本批程式改了，意思不變）：`nt-generation-unchecked`、`nt-epoch-taken-from-message`、`nt-first-message-epoch-unchecked`：killed。`nt-epoch-taken-from-message` 的殺手換成 B1 的「舊 epoch 的訊息丟並計數」與 G2（8.3 允許）。
 - 殺手被改的：`nt-structure-none-as-applied`（S1）killed。
 - **`nt-new-ledger-epoch-zero`**：殺手從 R2 a 換成 R2 b（重連），expect 照改。主會話同意（`-1217-527-stop-four`）。
 - **`nt-resync-epoch-not-kept`**：R2 a 改輸入後存活；加 G8 殺它，機制不動（主會話選 A，不拿掉 `SetEpoch`）。
 - `wg-paused-message-sent`：cases 加 C11。
 - 拿掉（被突變的程式已不存在）：`sd-generation-keeps-base`（性質由 G1b、`wg-newer-applied` 守）、`nch-held-cleared-uncounted`（C11 改寫）。
-- 證據：`s1-mutants.txt`、`s1-mutants-r2.txt`、`s3-mutants.txt`、`s3-mutants-r2.txt`、`s3-mutants-r3.txt`。
+- 證據：`s1-mutants.txt`、`s1-mutants-r2.txt`、`s3-mutants.txt`、`s3-mutants-r2.txt`、`s3-mutants-r3.txt`、`s4-mutants.txt`、`s4-mutants-r2.txt`。
 
 ---
 

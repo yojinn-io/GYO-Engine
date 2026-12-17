@@ -483,3 +483,43 @@ TEST_CASE("replication: G8 a later server World takes a client World's messages 
     REQUIRE(gate.Server().pings > 0);
     CHECK_MESSAGE(waited == 0, "[wg-g8-not-held] its Pings are taken at once, not held for its resync");
 }
+
+TEST_CASE("replication: G9 a client World that asked for a newer server World is not bound by a resent message of an older one [wg-g9]") {
+    // Every data datagram of the first server World is lost, so its structure for the client is resent after the
+    // server World was replaced: an older generation's message in a datagram stamped with the newer one.
+    Gate gate({}, 0, GameRules{15, true}, [](const std::span<const std::byte> datagram) {
+        const auto summary = N::Connection::Inspect(datagram);
+        return summary && summary->header.kind == N::PacketKind::Data && summary->header.worldGeneration == 1;
+    });
+    gate.Frames(10);
+    REQUIRE_FALSE(gate.Replica().generation.has_value());
+    gate.ReplaceServer();
+    gate.Frames(40);
+    const N::NetReplicaState& replica = gate.Replica();
+    REQUIRE(replica.askedGeneration == std::optional<std::uint32_t>(2));
+    CHECK_MESSAGE(replica.generation == std::optional<std::uint32_t>(2), "[wg-g9-generation] it mirrors the generation it asked for");
+    CHECK_MESSAGE(DropOf(replica.drops, N::ReplicaDrop::StaleGeneration) > 0, "[wg-g9-counted] the older one's messages are dropped and counted");
+    CHECK_MESSAGE(gate.Client().notices.empty(), "[wg-g9-no-notice] it is told of no replacement");
+    CHECK(StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld()));
+}
+
+TEST_CASE("replication: G9b a new client World whose answer from the older server World is resent after the replacement [wg-g9b]") {
+    // The first server World reads the new client World's resync; its answer is lost and resent after the server
+    // World was replaced, stamped with the newer generation.
+    auto dropping = std::make_shared<bool>(false);
+    Gate gate({}, 0, GameRules{15, true}, [dropping](const std::span<const std::byte> datagram) {
+        const auto summary = N::Connection::Inspect(datagram);
+        return *dropping && summary && summary->header.kind == N::PacketKind::Data && summary->header.worldGeneration == 1;
+    });
+    gate.Frames(30);
+    *dropping = true;
+    gate.ReplaceClient();
+    gate.Frames(3);
+    REQUIRE_FALSE(gate.Replica().generation.has_value());
+    gate.ReplaceServer();
+    gate.Frames(40);
+    const N::NetReplicaState& replica = gate.Replica();
+    CHECK_MESSAGE(replica.generation == std::optional<std::uint32_t>(2), "[wg-g9b-generation] it mirrors the generation it asked for");
+    CHECK_MESSAGE(gate.Client().notices.empty(), "[wg-g9b-no-notice] it is told of no replacement");
+    CHECK(StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld()));
+}

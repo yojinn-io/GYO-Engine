@@ -2258,14 +2258,15 @@ SystemResult ApplyValues(ReplicaWorld& world, const NetRegistry& registry, NetRe
 // Reads the generation and epoch after the kind; false when the message is to be dropped (counted). A client World
 // mirrors one server World (the World generation gate): an older or a newer generation's message is not written into
 // it. Its generation is the one of the first message of its own epoch (B1, R2: the epoch is never taken from a
-// message; a message of an earlier epoch says nothing about the server World this one is sent).
-bool Current(NetReplicaState& state, NetReader& reader) {
+// message; a message of an earlier epoch says nothing about the server World this one is sent) that is not older than
+// newest, the newest server World the connection knows of: an older one is gone, and this World asked for newest.
+bool Current(NetReplicaState& state, NetReader& reader, const std::uint32_t newest) {
     std::uint32_t generation = 0, epoch = 0;
     if (!reader.Value(generation) || !reader.Value(epoch)) {
         Drop(state, ReplicaDrop::Malformed);
         return false;
     }
-    if (state.generation && generation < *state.generation) {
+    if (generation < state.generation.value_or(newest)) {
         Drop(state, ReplicaDrop::StaleGeneration);
         return false;
     }
@@ -2354,7 +2355,7 @@ SystemResult ApplyReplication(ReplicaWorld world) {
             Drop(state, ReplicaDrop::Malformed);
             continue;
         }
-        if (!Current(state, reader)) continue;
+        if (!Current(state, reader, newest)) continue;
         if (result = ApplyStructure(world, *registry, state, reader, rolling); !result) break;
     }
     // The product's channels from the server: server messages, each kept until the structure it needs is applied
@@ -2378,7 +2379,7 @@ SystemResult ApplyReplication(ReplicaWorld world) {
                 Drop(state, ReplicaDrop::Malformed);
                 continue;
             }
-            if (!Current(state, reader)) continue;
+            if (!Current(state, reader, newest)) continue;
             std::uint16_t wire = 0;
             std::uint32_t structureTick = 0, length = 0;
             std::span<const std::byte> bytes;
@@ -2409,7 +2410,7 @@ SystemResult ApplyReplication(ReplicaWorld world) {
             Drop(state, ReplicaDrop::Malformed);
             continue;
         }
-        if (!Current(state, reader)) continue;
+        if (!Current(state, reader, newest)) continue;
         std::span<const std::byte> rest;
         std::uint32_t structureTick = 0;
         if (!reader.Value(part.tick) || !reader.Value(structureTick) || !reader.Value(part.part) ||
