@@ -105,8 +105,8 @@
 | 條件 | 狀態 |
 |---|---|
 | 核准頁無待決 | 第 1～3 節是要你知道的最終文字、偏差、判定變更；沒有待你選的事 |
-| L1 綠 | run 50019743449（`22464b4b9`）：linux-x64、windows-x64、macos-arm64 全部成功，CI gate 成功。之後只改文件與突變目錄 |
+| L1 綠 | run 50019743449（`22464b4b9`）：linux-x64、windows-x64、macos-arm64 全部成功，CI gate 成功。merge gyo2 後的 L1 見 PR |
 | 突變已交佇列卡 | 45 條，killed 44、survived 0；build_failed 的 1 條已修，佇列卡只重跑那一條（合併不等結果） |
-| merge-tree 乾淨 | `git merge-tree --write-tree HEAD origin/gyo2` 無衝突；gyo2 在 `964d02740` 之後的 commit 沒動 net |
+| merge-tree 乾淨 | gyo2 合入 #517（clock sync 的 `RttSamples`）後，本分支 merge origin/gyo2（`fa0660896`，`Connection.cpp` include 一行衝突，兩邊都留）；merge 後 `gyo_net_tests` 246/246、ctest（`cpu\|shader`，`object_fps_pvp`、`net`、`world_time`）45/45、gpu main 2/2（`*-r2.txt`）。協議版本與 `Kind` 沒被別張卡動到 |
 
 後續（不在本卡）：M1（`Connection` 種類策略化）、M5（登記 API 改 options struct）、L4、L5（雜湊改長度前綴，要升協議版本）、L6、L8、L9 其餘、M7 未驗證、resync 拒送重送未驗證；C8 在差分修正卡。
