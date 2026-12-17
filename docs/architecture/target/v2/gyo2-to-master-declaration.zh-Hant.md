@@ -69,7 +69,7 @@
 |---|---|---|
 | 搬遷前 | 加 `gyo2` 進 push 觸發，省掉手動 dispatch | **不改**。這週只收尾；手動 dispatch 運作正常；改 workflow 要連同 `tests/common/ci/test_workflow_gates.py` 的文字比對一起改，為一週的過渡不划算。 |
 | 搬遷 PR | 搬遷 PR 本身（非 draft）在 master 的保護下跑完整的 L1＋`CI gate` | 不改。M2 的 tree 和 gyo2 tip 相同，L1 結果應和 gyo2 最後一次 dispatch 一樣；不同就停下查。 |
-| 合併進 master 的那一刻 | push 觸發 integration run：L1、Quick 打包、**寫 master 的編譯快取**、**發布 3 個公開 snapshot prerelease**（`tools`、`object_fps_pvp`、`object_connect`——`object_connect` 是第一次發） | 發布是對外公開的動作，由使用者定——第 7.2 節。不想在搬遷那一刻發布，要讓 `snapshot_plan` 這一次不跑（例如加一個 repository variable 開關），這要改 workflow。**改動不能放在搬遷 PR 裡**（M2 的前提是搬遷 PR 的 tree 和 gyo2 逐位元相同），要在健檢的 head 之前另開一張指向 gyo2 的小 PR（連同 `tests/common/ci/test_workflow_gates.py`）。發布時還會照保留數刪掉最舊的 snapshot（第 7.2 節）。**發布路徑從 11-14 起沒在 gyo2 的 tree 上跑過**（dispatch 只驗到 Quick），搬遷那一刻是第一次執行，會不會失敗或只發一部分**未確認**；失敗時 master 已經合併，不 revert 搬遷，開指向 master 的小 PR 修。 |
+| 合併進 master 的那一刻 | push 觸發 integration run：L1、Quick 打包、**寫 master 的編譯快取**、**發布 3 個公開 snapshot prerelease**（`tools`、`object_fps_pvp`、`object_connect`——`object_connect` 是第一次發） | 發布是對外公開的動作，由使用者定——第 7.2 節，**已定 A 照常發布**。（未採用的 B：）不想在搬遷那一刻發布，要讓 `snapshot_plan` 這一次不跑（例如加一個 repository variable 開關），這要改 workflow。**改動不能放在搬遷 PR 裡**（M2 的前提是搬遷 PR 的 tree 和 gyo2 逐位元相同），要在健檢的 head 之前另開一張指向 gyo2 的小 PR（連同 `tests/common/ci/test_workflow_gates.py`）。發布時還會照保留數刪掉最舊的 snapshot（第 7.2 節）。**發布路徑從 11-14 起沒在 gyo2 的 tree 上跑過**（dispatch 只驗到 Quick），搬遷那一刻是第一次執行，會不會失敗或只發一部分**未確認**；失敗時 master 已經合併，不 revert 搬遷，開指向 master 的小 PR 修。 |
 | 搬遷後 | `push: [master]` 照舊；開著的 PR 改指 master 後，`pull_request` 照舊判 | 不用改觸發。workflow 開頭的註解「Mainline development: only master pushes integrate」本來就對。 |
 | 分支保護 | master 的保護照舊（`CI gate` 必要）；gyo2 lock | 加不加 review 數、strict 等屬 harness 卡的「合併等級」（harness 審核第 5 步），本卡不動。 |
 
