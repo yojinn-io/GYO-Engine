@@ -60,6 +60,7 @@
 
 ## 計畫與批次的紀錄
 
+- [gyo2-to-master-declaration.zh-Hant.md](gyo2-to-master-declaration.zh-Hant.md)：`v8-arch-gyo2-to-master` 的事前宣告（gyo2 搬到 master 的準備：兩邊的差距、搬法 M1～M4（建議 M2）、CI 與分支設定、搬遷前健檢 5735 條的範圍與成本、純程式碼審查的 A／B／C 處理表、修正批次與研究卡；交使用者核准，搬遷等其他卡收完後才做）。
 - [mouse-sensitivity-declaration.zh-Hant.md](mouse-sensitivity-declaration.zh-Hant.md)：`v8-arch-gyo2-mouse-sensitivity` 的事前宣告（object_fps_pvp 設定頁加滑鼠靈敏度：倍率×基準常數、設定檔加可省略的 `mouseSensitivity` 不升版本、滑桿範圍只放 UI；上段，使用者 2026-12-16 動工前核准「照建議，都核准」）。
 - [mouse-sensitivity-merge-approval.zh-Hant.md](mouse-sensitivity-merge-approval.zh-Hant.md)：`v8-arch-gyo2-mouse-sensitivity` 的合併前核准頁（和宣告的出入、審查提出但建議不改的四項、待開卡）。
 - [boot-logo-declaration.zh-Hant.md](boot-logo-declaration.zh-Hant.md)：`v8-arch-gyo2-boot-logo` 的事前宣告（修訂 1，使用者 2026-11-28 動工前核准「照建議，核准」；Q1 條件式預設帶、Q4 取代 PvP 的開始畫面、Q5 PvP 先開窗在 Logo 期間讀資料）。
