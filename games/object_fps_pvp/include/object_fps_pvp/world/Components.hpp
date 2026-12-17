@@ -303,6 +303,13 @@ struct WeaponTaken final {
     std::uint64_t tick = 0;
 };
 
+// An item that lay on the ground when this step began was taken into a tree in it (a decision message: written by the
+// authority's MoveItems with the step's changes, by ascending item). It may lie on the ground again when the step ends
+// (dropped in the same step): where it lies then does not tell. SearchItems reads it the same step.
+struct TakenOffGround final {
+    K::EntityId item = 0;
+};
+
 void HashValue(K::Hasher& h, const Item& v);
 void HashValue(K::Hasher& h, const Magazine& v);
 void HashValue(K::Hasher& h, const WeaponTiming& v);

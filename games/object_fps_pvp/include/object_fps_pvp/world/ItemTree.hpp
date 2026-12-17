@@ -5,8 +5,9 @@
 // item's own tree goes. The bottom of the item rules: the plans (world/ItemPlans.hpp), the moves (MoveItems), the
 // search (world/Search.hpp) and a reload's rounds read it; none of them walks HeldItems itself.
 //
-// Depth (flecs' ecs_get_depth): a player's root is 0 (OfPlayer), a container on the ground's 1, where it goes when it
-// is picked up (OfGround); an item is one deeper than the holder it is in. A tree may go no deeper than
+// Depth (flecs' ecs_get_depth): a player's root is 0 (OfPlayer), a corpse's too -- its tree is the dead player's, and a
+// corpse is never picked up (OfCorpse) -- a container on the ground's 1, where it goes when it is picked up (OfGround);
+// an item is one deeper than the holder it is in. A tree may go no deeper than
 // kMaxCarriedDepth: an item of height h fits in a holder of depth d when d + h <= kMaxCarriedDepth.
 
 #include "object_fps_pvp/world/Carried.hpp"
@@ -14,7 +15,9 @@
 
 #include "engine/kernel/Kernel.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -45,6 +48,16 @@ struct HeldPlace final {
 using PickupHeldQuery = K::Query<K::Read<HeldItems>>;
 using PickupInQuery = K::Query<K::Read<Item>, K::Read<ItemIn>>;
 
+// The character a corpse's player played: its equipment slots and its rig (none: the content has no character). 0 is
+// the players' (rules.slots, rules.character), the only character there is until a character table is read.
+struct CorpseCharacter final {
+    std::span<const sim::EquipmentSlot> slots;
+    const character::CharacterRig* rig = nullptr;
+};
+[[nodiscard]] CorpseCharacter CharacterOf(const GameRules& rules, const Corpse& corpse);
+// A corpse's slot list: its character's (CharacterOf).
+[[nodiscard]] inline std::span<const sim::EquipmentSlot> CorpseSlots(const GameRules& rules, const Corpse& corpse) { return CharacterOf(rules, corpse).slots; }
+
 class ItemTree final {
 public:
     // root: the holder; own: its slot list (a player's: the character's; a container's: its definition's); depth: the
@@ -59,6 +72,12 @@ public:
                                            K::EntityId player) {
         return Of(rules, held, items, stacks, player, rules.slots, 0);
     }
+    // A corpse's tree (its slot list: CorpseSlots), read as OfPlayer's.
+    template <class Held, class Items, class Stacks>
+    [[nodiscard]] static ItemTree OfCorpse(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks,
+                                           K::EntityId corpse, const Corpse& lying) {
+        return Of(rules, held, items, stacks, corpse, CorpseSlots(rules, lying), 0);
+    }
     // A container on the ground's tree (definition: the container's, which the rules know), read as OfPlayer's.
     template <class Held, class Items, class Stacks>
     [[nodiscard]] static ItemTree OfGround(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks,
@@ -67,16 +86,17 @@ public:
     }
 
     [[nodiscard]] K::EntityId Root() const noexcept { return root_; }
+    // An item's definition (nullptr: one the rules do not know, as a save may name): the one place the item rules look
+    // a definition up. An item the rules do not know has no slots, goes into none and is no ammunition.
+    [[nodiscard]] const sim::ItemDefinition* DefinitionOf(const Item& item) const;
     [[nodiscard]] const std::vector<HeldEntry>& Entries() const noexcept { return entries_; }
     [[nodiscard]] const HeldEntry* Find(K::EntityId id) const;
-    [[nodiscard]] HeldEntry* Find(K::EntityId id);
     // Whether the holder is the root or an item in the tree.
     [[nodiscard]] bool Holds(K::EntityId holder) const { return holder == root_ || Find(holder) != nullptr; }
     // A holder's slot list (empty: an item that is no container).
     [[nodiscard]] std::span<const sim::EquipmentSlot> SlotsOf(K::EntityId holder) const;
     // The item in a holder's slot (none: the slot is free).
     [[nodiscard]] const HeldEntry* In(K::EntityId holder, std::uint32_t slot) const;
-    [[nodiscard]] HeldEntry* In(K::EntityId holder, std::uint32_t slot);
     // How deep a holder in the tree is (the holder: the root or an item in the tree, as Holds says).
     [[nodiscard]] std::uint32_t DepthOf(K::EntityId holder) const;
     // How deep an item's own tree goes (1: it holds nothing); the root's: its whole tree.
@@ -91,23 +111,47 @@ public:
     // The items in the places' order.
     [[nodiscard]] std::vector<const HeldEntry*> InPlaceOrder() const;
 
-    void Add(const HeldEntry& entry) { entries_.push_back(entry); }
+    // The changes a tree takes; each keeps its indexes (an entry's holder and slot change only through Move, Graft).
+    void Add(const HeldEntry& entry);
+    // The item (in the tree) goes into the holder's slot, what is inside it with it.
+    void Move(K::EntityId item, K::EntityId holder, std::uint32_t slot);
+    // A stack's count (the item: a stack in the tree).
+    void SetCount(K::EntityId item, std::uint32_t count);
     // The item and what is inside it leave the tree: they are returned, the item first.
     std::vector<HeldEntry> Take(K::EntityId item);
     // An item and what is inside it (subtree, the item first, as Take returns it) join the tree in a holder's slot: only
     // the item's holder and slot change.
     void Graft(std::vector<HeldEntry> subtree, K::EntityId holder, std::uint32_t slot);
 
+    // What a System or a World reads of where an item is, without the whole tree (each a Get<T>(id), as Of reads):
+    // the item in a holder's slot (0: none), the held item whose ItemIn names the slot -- never HeldItems' order;
+    template <class Held, class Items>
+    [[nodiscard]] static K::EntityId InSlot(const Held& held, const Items& items, K::EntityId holder, std::uint32_t slot);
+    // and an item's outermost holder (the item itself when it is in none; a tree is no deeper than kMaxCarriedDepth).
+    template <class Items>
+    [[nodiscard]] static K::EntityId RootOf(const Items& items, K::EntityId item);
+
 private:
     template <class Held, class Items, class Stacks>
     [[nodiscard]] static ItemTree Of(const GameRules& rules, const Held& held, const Items& items, const Stacks& stacks, K::EntityId root,
                                      std::span<const sim::EquipmentSlot> own, std::uint32_t depth);
+
+    HeldEntry& At(K::EntityId id);
+    // The items directly in a holder, by slot.
+    [[nodiscard]] const std::vector<K::EntityId>& ChildrenOf(K::EntityId holder) const;
+    void Link(const HeldEntry& entry);
+    void Unlink(const HeldEntry& entry);
+    void Index();
 
     const GameRules* rules_;
     K::EntityId root_;
     std::span<const sim::EquipmentSlot> own_;
     std::uint32_t depth_;
     std::vector<HeldEntry> entries_;
+    // Each item's place in entries_, and each holder's items by slot (Bevy's Children: a holder's own list, so no
+    // query walks every entry).
+    std::map<K::EntityId, std::size_t> at_;
+    std::map<K::EntityId, std::vector<K::EntityId>> children_;
 };
 
 template <class Held, class Items, class Stacks>
@@ -130,6 +174,27 @@ ItemTree ItemTree::Of(const GameRules& rules, const Held& held, const Items& ite
     };
     walk(walk, root, depth + 1);
     return ItemTree(rules, root, own, depth, std::move(entries));
+}
+
+template <class Held, class Items>
+K::EntityId ItemTree::InSlot(const Held& held, const Items& items, const K::EntityId holder, const std::uint32_t slot) {
+    const HeldItems* list = held.template Get<HeldItems>(holder);
+    if (list == nullptr || slot == 0) return 0;
+    for (const K::EntityId id : *list) {
+        const ItemIn* in = items.template Get<ItemIn>(id);
+        if (in != nullptr && in->slot == slot) return id;
+    }
+    return 0;
+}
+
+template <class Items>
+K::EntityId ItemTree::RootOf(const Items& items, K::EntityId item) {
+    for (std::uint32_t depth = 0; depth <= kMaxCarriedDepth; ++depth) {
+        const ItemIn* up = items.template Get<ItemIn>(item);
+        if (up == nullptr) break;
+        item = up->holder;
+    }
+    return item;
 }
 
 } // namespace object_fps_pvp::world

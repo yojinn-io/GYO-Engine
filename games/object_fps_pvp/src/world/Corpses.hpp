@@ -8,8 +8,11 @@
 //   FixedUpdate/PostUpdate LeaveCorpses  the authority (Match, Local), in ItemMoveSet (after JudgeShots), before
 //                                        MoveItems: each player that died in this step, by ascending id, where the
 //                                        rules say corpse
+//   FixedUpdate/First PoseCorpses        both ends: a corpse, the first time a World has it, lies as a Sensor box a
+//                                        player reaches (inventory-i4-corpse-search declaration 4.3)
 // A player that leaves the match by itself dies by the same rule at Main/Update (LeaveAsDead, world/PvpWorld.cpp).
 
+#include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/Wielding.hpp"
@@ -17,6 +20,8 @@
 #include "engine/base/Result.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
+#include "engine/physics_3d/Shapes.hpp"
+#include "engine/transform/Transform.hpp"
 
 #include <cstdint>
 #include <string>
@@ -37,7 +42,20 @@ using CorpseCommands = K::CommandsFor<K::Inserts<ItemIn>, K::Removes<>>;
                                                                             const HeldQuery& held, const ItemQuery& items, CorpseSpawn& spawn,
                                                                             CorpseCommands& commands);
 
-// Registers Corpse (decision data, never rolled back; replicated at a net's ends) and LeaveCorpses. After every
+// The box a corpse lies in, in its body's space (its feet at the origin, facing +Z): its centre and half extents. Both
+// ends make it alike (inventory-i4-corpse-search declaration 4.3): around the hit shapes of its character's last pose
+// dead (character::FinalDeathPose), the body a shot meets and the Client draws lying there. No character (rig null):
+// the standing body (body) laid down backwards from its feet, 2 x radius wide and thick.
+struct CorpseShape final {
+    Math::Vec3 centre{};
+    Math::Vec3 half{};
+};
+[[nodiscard]] CorpseShape CorpseShapeOf(const character::CharacterRig* rig, const sim::BodySize& body);
+// The corpse's box (a Cuboid of the shape's half extents) where it lies: at, turned by yaw.
+[[nodiscard]] GYO::Engine::Physics3d::Cuboid CorpseBox(const CorpseShape& shape);
+[[nodiscard]] GYO::Engine::Transform::Transform CorpsePose(const CorpseShape& shape, const Corpse& corpse);
+
+// Registers Corpse (decision data, never rolled back; replicated at a net's ends), LeaveCorpses and PoseCorpses. After every
 // registration of the core and the scene kinds: their authority numbers and wire ids stay.
 void RegisterCorpses(O::WorldSetup& setup);
 

@@ -188,7 +188,7 @@ AllotterExhausted [W-9]: the entity allotter's range is used up world=test-world
    - 同一個 System 裡**先加上再移除**同一個元件：原本沒有的就沒有，也不通知；原本有的被拿掉。
    - 同一個 System 裡**先移除再加上**實體原本就有的元件：替換，hook 看到移除再加上（不是覆寫）。
    - **先刪除再生成**同一個 id：替換，hook 看到舊的移除、新的加上。刪除之前記的變更不落在新的實體上。
-   - 生成又刪除的父實體，它的子實體的關係會被拒（留 `RejectedRelationship`），子實體本身留下。
+   - 生成又刪除的父實體（或這一窗裡被刪的父實體），同一次套用才掛上去的子實體照關係的宣告處理：`ChildOf` 這類「跟著刪」的，子實體也不存在（本來就活著的子實體照常被刪、跑 OnRemove）；「拆開」的，子實體留下、沒有那個關係。兩種都不留 `RejectedRelationship`，Kernel 送 `TargetDespawned<R>` 告訴 observer「哪個來源的目標被刪了」。`RejectedRelationship` 的 `TargetNotAlive` 只留給指向窗口開始前就不在的 id（寫錯的 id）。（2026-12-12，`v8-arch-gyo2-kernel-follow-target`；取代 #498 的「子實體留下、留紀錄」）
 
    原本（2026-11-11，`v8-arch-gyo2-sync-order-keep`）是同類的變更排在一起、不照記錄的先後，所以上面前兩種的結果和直覺相反。使用者 2026-11-30 定「一個 tick＝一次 commit，只送淨結果」（`v8-arch-gyo2-net-tick-as-commit`），2026-12-11 選照淨結果套用（`v8-arch-gyo2-kernel-net-result`）。兩個沒寫先後的 System 對同一個 id 一個刪除、一個生成時，結果看登記的先後（限制頁 LIM-10）。
 

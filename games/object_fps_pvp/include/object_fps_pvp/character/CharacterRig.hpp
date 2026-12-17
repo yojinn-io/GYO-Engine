@@ -165,6 +165,10 @@ const Animation::PlaybackPlan& AnimateBody(const CharacterRig& rig, sim::Locomot
 // each node's matrix (ModelSpace).
 void PoseBody(const CharacterRig& rig, BodyPoser& poser, std::vector<Math::Matrix4>& modelSpace);
 
+// The body in model space at the end of its death: dead since 0, moved past the end of its longest clip (the death
+// clip's clock clamps: its last pose, whatever its length), from the profile's rules with fresh fades.
+[[nodiscard]] std::vector<Math::Matrix4> FinalDeathPose(const CharacterRig& rig);
+
 // Every node's model-space matrix of a local pose.
 void ModelSpace(const CharacterRig& rig, const std::vector<Model::LocalTransform>& local, std::vector<Math::Matrix4>& out);
 
