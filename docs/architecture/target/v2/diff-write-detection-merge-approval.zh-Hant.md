@@ -1,6 +1,6 @@
 # 合併前核准：同步差分的直接寫偵測（`v8-arch-gyo2-diff-write-detection`）
 
-更新：2026-12-17。**狀態：K1、N1、R 完成（審查、修正一輪），已接上 #499 E-b（`347d33b2a`、`f791c1d72`，審查 #2＝A 不拆 `Diffable`）並併入 gyo2（`1c640ff95`，含 #498 與 #505）；本機驗證過，L1 三平台綠（`399d0978a`）。合併條件見 §4 末：核准頁、L1、merge-tree 三條都已滿足；突變照 `-1217-mutation-decoupled` 交給突變佇列卡，不等結果。合併照常設授權（`-1216-merge-when-done`）由主會話做。本卡含 #499 與其 E-b：一起合併。**
+更新：2026-12-17。**已合併（2026-12-17，#510 `8862974ee`，含 #499 E-b；`-1217-merge-510`，使用者「#510 照建議核准」）。** 以下是合併前的狀態：**狀態：K1、N1、R 完成（審查、修正一輪），已接上 #499 E-b（`347d33b2a`、`f791c1d72`，審查 #2＝A 不拆 `Diffable`）並併入 gyo2（`1c640ff95`，含 #498 與 #505）；本機驗證過，L1 三平台綠（`399d0978a`）。合併條件見 §4 末：核准頁、L1、merge-tree 三條都已滿足；突變照 `-1217-mutation-decoupled` 交給突變佇列卡，不等結果。合併照常設授權（`-1216-merge-when-done`）由主會話做。本卡含 #499 與其 E-b：一起合併。**
 
 宣告：[diff-write-detection-declaration.zh-Hant.md](diff-write-detection-declaration.zh-Hant.md)（修訂 2；使用者 2026-12-13 選 Q1＝A，原話「照建議」，HANDOFF `v8-arch-gyo2-1213-diff-write-q1-a`）。dev_log：[2026_12_13_gyo2_diff_write_detection.zh-Hant.md](../../../dev_logs/2026_12_13_gyo2_diff_write_detection.zh-Hant.md)。PR：yojinn-io/GYO-Engine#510（draft，base `gyo2`，含 #499 的分支 `fd4d2518c` 與其 E-b `347d33b2a`）。
 
