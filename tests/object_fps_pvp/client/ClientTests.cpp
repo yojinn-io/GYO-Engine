@@ -19,6 +19,7 @@
 #include "object_fps_pvp/client/Save.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
 #include "gyo_test/LoopbackListener.hpp"
@@ -387,6 +388,7 @@ struct Setup final {
         O::ProductDescription description;
         description.name = "pvp-client";
         N::NetProductOptions net;
+        net.channels = object_fps_pvp::world::NetChannels();
         net.role = N::NetRole::Client;
         net.link = std::make_shared<N::MemoryLink>(first.second);
         net.clock = reader;
@@ -6211,6 +6213,7 @@ struct NetworkClient final {
         O::ProductDescription description;
         description.name = "pvp-client";
         N::NetProductOptions net;
+        net.channels = object_fps_pvp::world::NetChannels();
         net.role = N::NetRole::Client;
         description.options.Set(net);
         PC::ClientStart start;

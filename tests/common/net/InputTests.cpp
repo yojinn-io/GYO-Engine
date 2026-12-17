@@ -111,7 +111,7 @@ struct InputGame {
         links.second.SetInjectionObserver([&lost](N::MemoryLink::Injection kind, std::span<const std::byte> datagram) {
             if (kind != N::MemoryLink::Injection::Loss) return;
             const auto summary = N::Connection::Inspect(datagram);
-            if (summary && summary->piecesPerChannel.size() > N::kValuesChannel) lost += summary->piecesPerChannel[N::kValuesChannel];
+            if (summary && summary->piecesPerChannel.size() > N::kInputsChannel) lost += summary->piecesPerChannel[N::kInputsChannel];
         });
     }
     void Build() {

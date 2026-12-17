@@ -2,6 +2,7 @@
 
 #include "object_fps_pvp/world/Components.hpp"
 #include "object_fps_pvp/world/GameSystems.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 
 #include "engine/net/NetModule.hpp"
 #include "engine/net/Replication.hpp"
@@ -114,8 +115,8 @@ void RegisterItemRequests(GYO::Engine::Orchestration::WorldSetup& setup) {
     });
     if (Networked(setup)) {
         N::NetEntry net(setup);
-        net.ClientMessage<ItemRequest>("ItemRequest", ItemRequestCodec());
-        net.ServerMessage<ItemRequestResult>("ItemRequestResult", ItemRequestResultCodec(),
+        net.ClientMessage<ItemRequest>("ItemRequest", std::string(kItemRequestsChannel), ItemRequestCodec());
+        net.ServerMessage<ItemRequestResult>("ItemRequestResult", std::string(kItemRequestsChannel), ItemRequestResultCodec(),
                                              [](const ItemRequestResult& m) -> std::optional<K::EntityId> { return m.peer; });
         r.AddSystem<&AskItemRequests>(FrameSystem("AskItemRequests", std::string(GYO::Engine::Orchestration::DefaultSchedules::update), N::OnServer()));
     } else {

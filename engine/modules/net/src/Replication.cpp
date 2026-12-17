@@ -39,10 +39,14 @@ std::uint64_t NetRegistry::Hash() const {
         text += ";";
     }
     for (const auto& entry : resources) text += "r:" + entry->name + ":" + std::to_string(entry->version) + ";";
-    for (const auto& entry : messages) text += "m:" + entry->name + ":" + std::to_string(entry->version) + ";";
+    // A message's channel (by name; net channels declaration 4.6), and a server message that does not wait for the
+    // structure: both change what the other end reads.
+    for (const auto& entry : messages) {
+        text += "m:" + entry->name + ":" + std::to_string(entry->version) + ":ch=" + entry->channel + (entry->independent ? ":independent" : "") + ";";
+    }
     // The client's messages (save-loadout declaration 5.2): their own prefix, so a server and a client message of one
     // name are told apart, and a registry without them hashes as before.
-    for (const auto& entry : clientMessages) text += "cm:" + entry->name + ":" + std::to_string(entry->version) + ";";
+    for (const auto& entry : clientMessages) text += "cm:" + entry->name + ":" + std::to_string(entry->version) + ":ch=" + entry->channel + ";";
     for (const auto& entry : inputs) {
         text += "i:" + entry->name + ":" + std::to_string(entry->version) + ":" + std::to_string(entry->redundancy) + ";";
     }
@@ -69,11 +73,12 @@ bool IsClient(Kernel::Res<NetWorldRole> role) { return role->role == NetRole::Cl
 
 namespace {
 
-// The kinds of replication's messages: the first byte of each. Structure, Confirm, ServerMessage and Resync go on the
-// reliable channel, Values and Inputs on the values channel, ClientMessage on the client messages' channel. DiffReset
-// (a client asks for Diffable values whole: net-sync-diff declaration 4.6, 4.7) goes on the reliable channel; only two
-// ends that both register a Diffable component (the same protocol hash) send it. After the kind: the server World's
-// generation and the client's resync epoch (u32 each).
+// The kinds of replication's messages: the first byte of each. Each goes on one channel (NT-12 (1)): Structure on
+// kStructureChannel, Values on kValuesChannel, Confirm, Resync and DiffReset on kConfirmChannel (in the order the
+// client wrote them, NT-12 (6)), Inputs on kInputsChannel, ServerMessage and ClientMessage on the product channel their
+// registration names. DiffReset (a client asks for Diffable values whole: net-sync-diff declaration 4.6, 4.7) is sent
+// only between two ends that both register a Diffable component (the same protocol hash). After the kind: the server
+// World's generation and the client's resync epoch (u32 each).
 enum class Kind : std::uint8_t {
     Structure = 1,
     Confirm = 2,
@@ -274,11 +279,12 @@ bool StructureApplied(const std::optional<std::uint32_t> needed, const std::opti
     return !needed || (applied && *needed <= *applied);
 }
 
-// The client's messages on the reliable channel: confirmations and resyncs, read by the server before it sends.
-// What cannot be read, is of another kind, generation or epoch is dropped and counted on the Peer (D-12).
+// The client's messages on the confirmations' channel: confirmations, resyncs and requests for whole values, read by the
+// server before it sends, in the order the client wrote them (NT-12 (6)). What cannot be read, is of another kind,
+// generation or epoch is dropped and counted on the Peer (D-12).
 void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t serverGeneration, ServerHost& server,
                 const std::uint32_t connectionId) {
-    while (auto message = connection.Pop(kReliableChannel)) {
+    while (auto message = connection.Pop(kConfirmChannel)) {
         NetReader reader(*message);
         std::uint8_t kind = 0;
         std::uint32_t generation = 0, epoch = 0;
@@ -294,6 +300,7 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
             ledger.pending.clear();
             ledger.resources.clear();
             ledger.lastStructureTick.reset();
+            ledger.structureOwed = false; // everything is sent again
             // What waited is sent with the structure again: no accumulated priority carries over (M1 of PR-2's review).
             ledger.waiting.clear();
             ledger.waitedTicks.clear();
@@ -1025,10 +1032,13 @@ SystemResult ReplicateOut(ReplicaWorld world) {
                 restructured.push_back(entity);
                 ++opCount;
             }
-            if (opCount > 0) {
+            // The structure update of this tick refused by the connection (its queue full): its changes stay on the
+            // ledger and go with a later tick's update.
+            bool structureRefused = false;
+            if (opCount > 0 || ledger.structureOwed) {
                 writer.Value(opCount);
                 writer.Bytes(ops);
-                if (connection->Send(kReliableChannel, structure)) {
+                if (connection->Send(kStructureChannel, structure)) {
                     // An entity removed at the client, or sent whole with its structure, waits no more: its accumulated
                     // priority does not carry over to a later change (M1 of PR-2's review).
                     for (const Kernel::EntityId gone : despawned) {
@@ -1052,11 +1062,14 @@ SystemResult ReplicateOut(ReplicaWorld world) {
                         std::erase(ledger.hidden, restructured[i]);
                     }
                     ledger.lastStructureTick = tick;
+                    ledger.structureOwed = false;
                     ++ledger.structuresSent;
                     settleSpawns();
                 } else {
                     ++ledger.reliableRejected;
                     restructured.clear();
+                    structureRefused = true;
+                    ledger.structureOwed = true;
                 }
             } else {
                 ledger.placedGoneSent = placedGone.size();  // every removed Placed entity was already handled
@@ -1076,17 +1089,22 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             ledger.followCycles += NewIn(ledger.cycles, cycles.keys);
             ledger.cycles = cycles.keys;
 
-            // The server messages of this frame, after the structure they may point into.
+            // The server messages of this frame, each on its channel, after the structure they may point into: they
+            // need the structure the client has once this tick's update is applied. When this tick's update was
+            // refused, its changes go with a later tick's, so the message needs this tick (NT-12 (4)); an independent
+            // one needs none.
+            const std::optional<std::uint32_t> needed = structureRefused ? std::optional<std::uint32_t>(tick) : ledger.lastStructureTick;
             for (const OutgoingServerMessage& message : outgoing) {
                 if (message.recipient && *message.recipient != peerEntity) continue;
+                const MessageEntryBase& entry = *registry->messages[message.wire];
                 std::vector<std::byte> messageBody;
                 NetWriter messageWriter(messageBody);
                 Head(messageWriter, Kind::ServerMessage, generation, ledger.epoch);
                 messageWriter.Value(message.wire);
-                messageWriter.Value(StructureOnWire(ledger.lastStructureTick));
+                messageWriter.Value(entry.independent ? 0u : StructureOnWire(needed));
                 messageWriter.Value(static_cast<std::uint32_t>(message.bytes.size()));
                 messageWriter.Bytes(message.bytes);
-                if (connection->Send(kReliableChannel, messageBody)) {
+                if (connection->Send(*entry.channelIndex, messageBody)) {
                     ++ledger.serverMessagesSent;
                 } else {
                     ++ledger.reliableRejected;
@@ -2244,6 +2262,8 @@ bool Current(NetReplicaState& state, NetReader& reader) {
         // A new server World attaches its Placed entities again.
         state.receiving.clear();
         state.hiddenPlaced.clear();
+        // The older World's server messages still waiting for their structure: dropped, counted.
+        state.drops[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)] += state.heldMessages.size();
         state.heldMessages.clear();
         state.ticks.clear();
         state.written.clear();
@@ -2306,36 +2326,57 @@ SystemResult ApplyReplication(ReplicaWorld world) {
         std::vector<std::byte> body;
         NetWriter writer(body);
         Head(writer, Kind::Resync, state.generation.value_or(0), state.epoch);
-        (void)connection->Send(kReliableChannel, body);
-        (void)world.Modify<NetWorldLink>([](NetWorldLink& link) { link.resyncPending = false; });
+        // Refused (the queue is full): asked again next frame. Lost, the server would never reach this World's epoch.
+        if (connection->Send(kConfirmChannel, body)) {
+            (void)world.Modify<NetWorldLink>([](NetWorldLink& link) { link.resyncPending = false; });
+        }
     }
 
     SystemResult result;
-    // The reliable channel, in order: structure updates are applied as they come; a server message waits for the
-    // structure before it, which is already applied when it is read.
-    while (auto message = connection->Pop(kReliableChannel)) {
+    // The structure channel, in order: structure updates are applied as they come.
+    while (auto message = connection->Pop(kStructureChannel)) {
         NetReader reader(*message);
         std::uint8_t kind = 0;
-        if (!reader.Value(kind)) {
+        if (!reader.Value(kind) || kind != static_cast<std::uint8_t>(Kind::Structure)) {
             Drop(state, ReplicaDrop::Malformed);
             continue;
         }
         if (!Current(state, reader)) continue;
-        if (kind == static_cast<std::uint8_t>(Kind::Structure)) {
-            if (result = ApplyStructure(world, *registry, state, reader, rolling); !result) break;
-        } else if (kind == static_cast<std::uint8_t>(Kind::ServerMessage)) {
+        if (result = ApplyStructure(world, *registry, state, reader, rolling); !result) break;
+    }
+    // The product's channels from the server: server messages, each kept until the structure it needs is applied
+    // (NT-12 (4)). One on another channel than its registration's is not the server's (Malformed).
+    const std::vector<NetChannel>& channels = service->Options().channels;
+    // What came on a channel the server does not send on (the net Module's client-to-server ones, a product channel of
+    // that way): not the server's; read so it does not fill the channel, and counted.
+    for (const std::size_t index : {kConfirmChannel, kInputsChannel}) {
+        while (connection->Pop(index)) Drop(state, ReplicaDrop::Malformed);
+    }
+    for (std::size_t c = 0; c < channels.size() && result; ++c) {
+        const std::size_t index = kFirstProductChannel + c;
+        if (channels[c].direction == ChannelDirection::ClientToServer) {
+            while (connection->Pop(index)) Drop(state, ReplicaDrop::Malformed);
+            continue;
+        }
+        while (auto message = connection->Pop(index)) {
+            NetReader reader(*message);
+            std::uint8_t kind = 0;
+            if (!reader.Value(kind) || kind != static_cast<std::uint8_t>(Kind::ServerMessage)) {
+                Drop(state, ReplicaDrop::Malformed);
+                continue;
+            }
+            if (!Current(state, reader)) continue;
             std::uint16_t wire = 0;
             std::uint32_t structureTick = 0, length = 0;
             std::span<const std::byte> bytes;
-            if (!reader.Value(wire) || !reader.Value(structureTick) || !reader.Value(length) || !reader.Bytes(length, bytes)) {
+            if (!reader.Value(wire) || !reader.Value(structureTick) || !reader.Value(length) || !reader.Bytes(length, bytes) ||
+                wire >= registry->messages.size() || registry->messages[wire]->channelIndex != index) {
                 Drop(state, ReplicaDrop::Malformed);
                 continue;
             }
             ++state.serverMessagesReceived;
             state.heldMessages.push_back(
                 {StructureFromWire(structureTick), {wire, std::vector<std::byte>(bytes.begin(), bytes.end())}});
-        } else {
-            Drop(state, ReplicaDrop::Malformed);
         }
     }
     // A server message is handed out once the structure tick it needs is applied (C-MS1).
@@ -2467,7 +2508,7 @@ SystemResult ApplyReplication(ReplicaWorld world) {
             writer.Value(tick);
             writer.Value(index);
         }
-        (void)connection->Send(kReliableChannel, body);
+        (void)connection->Send(kConfirmChannel, body);
         state.confirmationsSent += confirmations.size();
     }
     // After the confirmations (the server takes the cursors the parts moved on first, then drops the ones asked for).
@@ -2480,7 +2521,7 @@ SystemResult ApplyReplication(ReplicaWorld world) {
             writer.Value(entity);
             writer.Value(wire);
         }
-        (void)connection->Send(kReliableChannel, body);
+        (void)connection->Send(kConfirmChannel, body);
         state.diffResetsSent += state.diffResets.size();
         state.diffResets.clear();
     }
@@ -2502,8 +2543,8 @@ SystemResult NotifyReplica(Kernel::ResMut<NetReplicaState> state, Kernel::Messag
 
 namespace GYO::Engine::Net::Detail {
 
-// Server, Main/First after ReceiveNet: each Peer's input messages (the values channel carries only those from a
-// client) into its buffers, within the window of the server's tick.
+// Server, Main/First after ReceiveNet: each Peer's input messages (the inputs' channel) into its buffers, within the
+// window of the server's tick.
 SystemResult ReceiveInputs(ReplicaWorld world) {
     NetService* service = nullptr;
     std::shared_ptr<const NetRegistry> registry;
@@ -2523,7 +2564,7 @@ SystemResult ReceiveInputs(ReplicaWorld world) {
         for (const auto& input : registry->inputs) input->ensure(world, peer);
         // What cannot be read, or is of another server World, is dropped and counted on the Peer (D-12, D-4).
         std::array<std::uint64_t, kReplicaDropCount> dropped{};
-        while (auto message = connection->Pop(kValuesChannel)) {
+        while (auto message = connection->Pop(kInputsChannel)) {
             NetReader reader(*message);
             std::uint8_t kind = 0;
             std::uint32_t generation = 0, epoch = 0;
@@ -2552,9 +2593,11 @@ SystemResult ReceiveInputs(ReplicaWorld world) {
     return {};
 }
 
-// Server, Main/First after ReceiveNet: each Peer's client messages (their own channel), kept by wire id for
-// DeliverClientMessages in this frame's PreUpdate; what cannot be read, is of another kind, server World or client epoch
-// is dropped and counted on the Peer. The payloads DeliverClientMessages could not decode last frame are counted here.
+// Server, Main/First after ReceiveNet: each Peer's client messages (the product's channels from the client), kept by
+// wire id for DeliverClientMessages in this frame's PreUpdate; what cannot be read, is of another kind, server World or
+// an older client epoch is dropped and counted on the Peer. One under a newer epoch than the Peer's ledger (a new client
+// World's, read before its Resync: they go on different channels) waits in NetInbox::early until the ledger reaches it
+// (NT-12 (7)). The payloads DeliverClientMessages could not decode last frame are counted here.
 SystemResult ReceiveClientMessages(ReplicaWorld world) {
     NetService* service = nullptr;
     std::shared_ptr<const NetRegistry> registry;
@@ -2567,10 +2610,24 @@ SystemResult ReceiveClientMessages(ReplicaWorld world) {
     ServerHost* server = service != nullptr ? service->Server() : nullptr;
     if (server == nullptr || !registry) return {};
     std::map<Kernel::EntityId, std::uint64_t> undecoded;
+    std::map<Kernel::EntityId, std::vector<NetInbox::Early>> early;
     (void)world.Modify<NetInbox>([&](NetInbox& box) {
         undecoded.swap(box.undecoded);
+        early.swap(box.early);
         if (box.byWire.size() < registry->clientMessages.size()) box.byWire.resize(registry->clientMessages.size());
     });
+    // The early messages of a Peer that went: no ledger to reach their epoch.
+    for (auto it = early.begin(); it != early.end();) {
+        const bool present = std::any_of(peers.begin(), peers.end(), [&](const auto& one) { return one.second == it->first; });
+        if (present) {
+            ++it;
+            continue;
+        }
+        const std::uint64_t count = it->second.size();
+        (void)world.Modify<NetInbox>([count](NetInbox& box) { box.earlyDroppedWithPeer += count; });
+        it = early.erase(it);
+    }
+    const std::vector<NetChannel>& channels = service->Options().channels;
     for (const auto& [connectionId, peer] : peers) {
         Connection* connection = server->Find(connectionId);
         std::uint64_t userId = 0;
@@ -2583,34 +2640,66 @@ SystemResult ReceiveClientMessages(ReplicaWorld world) {
         (void)world.Read<PeerLedger>(peer, [&](const PeerLedger& ledger) { epoch = ledger.epoch; });
         std::uint64_t received = 0;
         std::vector<std::pair<std::uint16_t, IncomingClientMessage>> taken;
-        while (connection != nullptr) {
-            auto message = connection->Pop(kClientMessageChannel);
-            if (!message) break;
-            NetReader reader(*message);
-            std::uint8_t kind = 0;
-            std::uint32_t generation = 0, messageEpoch = 0;
-            std::uint16_t wire = 0;
-            if (!reader.Value(kind) || kind != static_cast<std::uint8_t>(Kind::ClientMessage) || !reader.Value(generation) ||
-                !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size()) {
-                ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];
-                continue;
-            }
-            if (generation != service->Generation()) {
-                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];
-                continue;
-            }
-            if (messageEpoch != epoch) {
+        std::vector<NetInbox::Early> stillEarly;
+        // One message of this Peer under its epoch: taken, kept for a later epoch, or dropped as older. At most as many
+        // are kept as the channel's inbox holds (the connection's inboxCapacity); beyond, a newer one is dropped as
+        // StaleEpoch, as before it was kept.
+        const std::size_t keep = connection != nullptr ? connection->Settings().inboxCapacity : std::numeric_limits<std::size_t>::max();
+        auto take = [&](NetInbox::Early message) {
+            if (message.epoch < epoch) {
                 ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];
+            } else if (message.epoch > epoch) {
+                if (stillEarly.size() >= keep) {
+                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];
+                    return;
+                }
+                stillEarly.push_back(std::move(message));
+            } else {
+                taken.emplace_back(message.wire, IncomingClientMessage{peer, userId, std::move(message.bytes)});
+                ++received;
+            }
+        };
+        // The ones kept before first: they were read before the ones now waiting.
+        if (auto kept = early.find(peer); kept != early.end()) {
+            for (NetInbox::Early& message : kept->second) take(std::move(message));
+        }
+        // What came on a channel the client does not send on (the net Module's server-to-client ones, a product channel
+        // of that way): not the client's; read so it does not fill the channel, and counted.
+        if (connection != nullptr) {
+            for (const std::size_t index : {kStructureChannel, kValuesChannel}) {
+                while (connection->Pop(index)) ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];
+            }
+        }
+        for (std::size_t c = 0; c < channels.size() && connection != nullptr; ++c) {
+            const std::size_t index = kFirstProductChannel + c;
+            if (channels[c].direction == ChannelDirection::ServerToClient) {
+                while (connection->Pop(index)) ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];
                 continue;
             }
-            std::span<const std::byte> bytes;
-            (void)reader.Bytes(reader.Remaining(), bytes);
-            taken.emplace_back(wire, IncomingClientMessage{peer, userId, std::vector<std::byte>(bytes.begin(), bytes.end())});
-            ++received;
+            while (auto message = connection->Pop(index)) {
+                NetReader reader(*message);
+                std::uint8_t kind = 0;
+                std::uint32_t generation = 0, messageEpoch = 0;
+                std::uint16_t wire = 0;
+                if (!reader.Value(kind) || kind != static_cast<std::uint8_t>(Kind::ClientMessage) || !reader.Value(generation) ||
+                    !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size() ||
+                    registry->clientMessages[wire]->channelIndex != index) {
+                    ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];
+                    continue;
+                }
+                if (generation != service->Generation()) {
+                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];
+                    continue;
+                }
+                std::span<const std::byte> bytes;
+                (void)reader.Bytes(reader.Remaining(), bytes);
+                take(NetInbox::Early{wire, messageEpoch, std::vector<std::byte>(bytes.begin(), bytes.end())});
+            }
         }
-        if (!taken.empty()) {
+        if (!taken.empty() || !stillEarly.empty()) {
             (void)world.Modify<NetInbox>([&](NetInbox& box) {
                 for (auto& [wire, message] : taken) box.byWire[wire].push_back(std::move(message));
+                if (!stillEarly.empty()) box.early[peer] = std::move(stillEarly);
             });
         }
         if (received == 0 && dropped == std::array<std::uint64_t, kReplicaDropCount>{}) continue;
@@ -2651,7 +2740,7 @@ void SendClientMessage(const NetWorldLink& link, NetReplicaState& state, const s
     Head(writer, Kind::ClientMessage, up.generation, up.epoch);
     writer.Value(wire);
     writer.Bytes(bytes);
-    if (up.connection->Send(kClientMessageChannel, body)) {
+    if (up.connection->Send(*link.registry->clientMessages[wire]->channelIndex, body)) {
         ++state.clientMessagesSent;
     } else {
         ++state.clientMessagesRejected;
@@ -2688,7 +2777,7 @@ SystemResult SendInputs(ReplicaWorld world) {
         NetWriter writer(body);
         Head(writer, Kind::Inputs, generation, epoch);
         writer.Value(entry->wire);
-        if (entry->encodeRecent(world, peer, writer)) (void)connection->Send(kValuesChannel, body);
+        if (entry->encodeRecent(world, peer, writer)) (void)connection->Send(kInputsChannel, body);
     }
     return {};
 }

@@ -176,6 +176,13 @@ struct MessageEntryBase {
     std::uint32_t version = 1;
     std::uint16_t wire = 0;
     Kernel::TypeKey key;
+    // The product channel it goes on (NetProductOptions::channels, by name), and that channel's transport index;
+    // nullopt when the Product has no such channel (NT-E7: the World is not built).
+    std::string channel;
+    std::optional<std::size_t> channelIndex;
+    // A server message that does not wait for the structure of its tick (NetEntry::Independent; bevy_replicon's
+    // independent events): handed out when it arrives.
+    bool independent = false;
     virtual ~MessageEntryBase() = default;
 };
 
@@ -288,6 +295,18 @@ struct NetInbox final {
     static constexpr bool kInSummary = false;
     // By the client message's wire id.
     std::vector<std::vector<IncomingClientMessage>> byWire;
+    // A client message under a newer epoch than its Peer's ledger (a new client World's, read before its Resync: the
+    // two go on different channels, NT-12 (7)), by Peer: kept with its wire id and epoch until the ledger reaches
+    // that epoch; dropped as StaleEpoch when the Peer goes or the ledger passes it.
+    struct Early final {
+        std::uint16_t wire = 0;
+        std::uint32_t epoch = 0;
+        std::vector<std::byte> bytes;
+    };
+    std::map<Kernel::EntityId, std::vector<Early>> early;
+    // Early messages of a Peer that went before its ledger reached their epoch: dropped (StaleEpoch; counted here, its
+    // ledger went with it).
+    std::uint64_t earlyDroppedWithPeer = 0;
     // Handed to the World as FromPeer<M>.
     std::uint64_t delivered = 0;
     // Payloads M's codec could not read, by Peer: counted Malformed on the Peer by the next ReceiveClientMessages.
@@ -378,6 +397,9 @@ struct PeerLedger final {
     // The tick of the newest structure update sent; nullopt before the first (S1: tick 0 is a structure tick too).
     std::optional<std::uint32_t> lastStructureTick;
     std::optional<std::uint32_t> lastSentTick;
+    // A structure update was refused (its queue full): the server messages of its tick need that tick (NT-12 (4)), so
+    // a later tick sends one even when nothing is left to change (its changes may have undone themselves).
+    bool structureOwed = false;
     // The client World's epoch, set by its resync (its World was replaced): older messages are dropped there.
     std::uint32_t epoch = 0;
     // Counts (G-5 item 4).
@@ -894,8 +916,8 @@ SystemResult DeliverServerMessages(Kernel::MessageWriter<M> writer, Kernel::Res<
     return {};
 }
 
-// Client: hands one client message's bytes to the connection on the client messages' channel (under the server World's
-// generation and this client World's epoch, as the inputs go), counting what happened.
+// Client: hands one client message's bytes to the connection on its channel (under the server World's generation and
+// this client World's epoch, as the inputs go), counting what happened.
 void SendClientMessage(const NetWorldLink& link, NetReplicaState& state, std::uint16_t wire, std::span<const std::byte> bytes);
 
 // Client, Main/PostUpdate: reads the World's M with its own cursor and sends each to the server.
@@ -936,7 +958,7 @@ SystemResult DeliverClientMessages(Kernel::MessageWriter<FromPeer<M>> writer, Ke
     return {};
 }
 
-// Server, Main/First after ReceiveNet: reads the clients' messages (their own channel) into NetInbox.
+// Server, Main/First after ReceiveNet: reads the clients' messages (the product's channels) into NetInbox.
 SystemResult ReceiveClientMessages(ReplicaWorld world);
 
 // Marks a System authority.OneEndOnly in a World with an authority strategy; nothing in one without (K1).
@@ -1332,8 +1354,12 @@ public:
     // A World message M the server sends to every Peer (or to the one recipient names), after the structure update
     // of its tick; the client writes it into its Message<M> once that structure is applied. Not counted for the
     // confirmation point (D-7). M is registered as a Message by the author at both ends.
+    // It goes on the product channel named channel (NetProductOptions::channels; NT-E7 when there is none, or it does
+    // not carry messages from the server). Messages on one channel keep their order among themselves, but for an
+    // independent one (Independent below); messages on different channels do not wait for each other, and none waits
+    // for the structure on another channel than to be handed out after it.
     template <class M>
-    void ServerMessage(std::string name, Codec<M> codec,
+    void ServerMessage(std::string name, std::string channel, Codec<M> codec,
                        std::function<std::optional<Kernel::EntityId>(const M&)> recipient = {}) {
         GYO_ASSERT(codec.encode && codec.decode && "NetEntry::ServerMessage<M>: give M's codec (encode and decode)");
         auto entry = std::make_shared<MessageEntry<M>>();
@@ -1341,6 +1367,8 @@ public:
         entry->version = codec.version;
         entry->wire = static_cast<std::uint16_t>(table_->registry.messages.size());
         entry->key = Kernel::KeyOf<M>();
+        entry->channelIndex = ChannelIndexOf(channel);
+        entry->channel = std::move(channel);
         entry->codec = std::move(codec);
         entry->recipient = std::move(recipient);
         table_->registry.messages.push_back(entry);
@@ -1355,20 +1383,39 @@ public:
         }
     }
 
+    // The server message M (registered by ServerMessage) does not wait for any structure: the client hands it out as
+    // it arrives, also before the entities it names (bevy_replicon's independent events). Part of the protocol hash.
+    // On a channel it shares with messages that wait, it overtakes the older ones still waiting (bevy_replicon gives
+    // each event a channel of its own): give it a channel of its own when that order matters.
+    template <class M>
+    void Independent() {
+        for (auto& entry : table_->registry.messages) {
+            if (entry->key != Kernel::KeyOf<M>()) continue;
+            auto independent = std::make_shared<MessageEntry<M>>(static_cast<const MessageEntry<M>&>(*entry));
+            independent->independent = true;
+            entry = std::move(independent);
+            return;
+        }
+        GYO_ASSERT(false && "NetEntry::Independent<M>: register M with ServerMessage first");
+    }
+
     // A World message M a client sends to the server (save-loadout declaration 5.2): the client's product writes M
-    // into its Message<M>; the client sends each one on its own Ordered Reliable channel while it is connected (written
-    // with no connection, or refused by it: counted, not sent again); the server writes FromPeer<M> (the message, its
+    // into its Message<M>; the client sends each one on the product channel named channel (NT-E7 when there is none,
+    // or it does not carry messages from the client) while it is connected (written with no connection, or refused by
+    // it: counted, not sent again); the server writes FromPeer<M> (the message, its
     // Peer and that Peer's userId) into its Message<FromPeer<M>>. Not an input: it is bound to no tick, not predicted,
     // not rolled back. M is registered as a Message by the author at both ends; FromPeer<M> is registered here at both
     // ends (the same registrations at each end).
     template <class M>
-    void ClientMessage(std::string name, Codec<M> codec) {
+    void ClientMessage(std::string name, std::string channel, Codec<M> codec) {
         GYO_ASSERT(codec.encode && codec.decode && "NetEntry::ClientMessage<M>: give M's codec (encode and decode)");
         auto entry = std::make_shared<MessageEntry<M>>();
         entry->name = name;
         entry->version = codec.version;
         entry->wire = static_cast<std::uint16_t>(table_->registry.clientMessages.size());
         entry->key = Kernel::KeyOf<M>();
+        entry->channelIndex = ChannelIndexOf(channel);
+        entry->channel = std::move(channel);
         entry->codec = std::move(codec);
         table_->registry.clientMessages.push_back(entry);
         setup_->Registrar().Message<FromPeer<M>>({.name = "FromPeer:" + name});
@@ -1509,6 +1556,12 @@ public:
     }
 
 private:
+    // The transport index of the product channel named channel, or nullopt (no NetService, no such channel).
+    [[nodiscard]] std::optional<std::size_t> ChannelIndexOf(const std::string& channel) const {
+        const NetService* service = setup_->ProductBuffer().Find<NetService>();
+        return service != nullptr ? service->ChannelIndex(channel) : std::nullopt;
+    }
+
     Orchestration::WorldSetup* setup_;
     NetRegistrations* table_;
     std::string fixedSchedule_ = std::string(Orchestration::DefaultSchedules::fixed);

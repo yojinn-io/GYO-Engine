@@ -578,7 +578,7 @@ void RegisterMovesOnly(O::WorldSetup& s, const GameRules rules) {
     net.Replicate<Health>("Health", HealthCodec());
     net.Replicate<Target>("Target", TargetCodec());
     net.Replicate<Door>("Door", DoorCodec());
-    net.ServerMessage<DoorOpened>("DoorOpened", DoorOpenedCodec());
+    net.ServerMessage<DoorOpened>("DoorOpened", std::string(kTestChannel), DoorOpenedCodec());
     r.AddSystem<&MoveAll>(Fixed("MoveAll", true));
     s.Prepare([rules](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(rules);
@@ -649,20 +649,20 @@ TEST_CASE("replication: what the server drops from a client is counted on its Pe
     REQUIRE(up != nullptr);
     const std::uint32_t generation = game.ServerService().Generation();
     // Cut short; an unknown kind; a confirmation of another epoch; an input message cut short.
-    REQUIRE(up->Send(N::kReliableChannel, std::vector<std::byte>{std::byte{2}}).has_value());
-    REQUIRE(up->Send(N::kReliableChannel, ClientMessage(99, generation, 0)).has_value());
-    REQUIRE(up->Send(N::kReliableChannel, ClientMessage(2, generation, 7, {0})).has_value());
-    REQUIRE(up->Send(N::kValuesChannel, std::vector<std::byte>{std::byte{6}}).has_value());
+    REQUIRE(up->Send(N::kConfirmChannel, std::vector<std::byte>{std::byte{2}}).has_value());
+    REQUIRE(up->Send(N::kConfirmChannel, ClientMessage(99, generation, 0)).has_value());
+    REQUIRE(up->Send(N::kConfirmChannel, ClientMessage(2, generation, 7, {0})).has_value());
+    REQUIRE(up->Send(N::kInputsChannel, std::vector<std::byte>{std::byte{6}}).has_value());
     Frames(game, 5);
     const auto ledger = game.LedgerOfFirstPeer();
     CHECK_MESSAGE(DropOf(ledger.drops, N::ReplicaDrop::Malformed) == 3, "S4: unreadable messages and unknown kinds are counted");
     CHECK_MESSAGE(DropOf(ledger.drops, N::ReplicaDrop::StaleEpoch) == 1, "S4: a confirmation of another epoch is counted");
     // A confirmation of another generation, then an input message of another generation (each checked on its own).
-    REQUIRE(up->Send(N::kReliableChannel, ClientMessage(2, generation + 5, 0, {0})).has_value());
+    REQUIRE(up->Send(N::kConfirmChannel, ClientMessage(2, generation + 5, 0, {0})).has_value());
     Frames(game, 5);
     const std::uint64_t afterConfirm = DropOf(game.LedgerOfFirstPeer().drops, N::ReplicaDrop::StaleGeneration);
     CHECK_MESSAGE(afterConfirm == 1, "small thing 2: a confirmation of another generation is dropped and counted");
-    REQUIRE(up->Send(N::kValuesChannel, ClientMessage(6, generation + 5, 0)).has_value());
+    REQUIRE(up->Send(N::kInputsChannel, ClientMessage(6, generation + 5, 0)).has_value());
     Frames(game, 5);
     CHECK_MESSAGE(DropOf(game.LedgerOfFirstPeer().drops, N::ReplicaDrop::StaleGeneration) - afterConfirm == 1,
                   "small thing 2: an input message of another generation is dropped and counted");
@@ -691,7 +691,7 @@ TEST_CASE("replication: a structure update for an entity the client does not hav
     writer.Value(std::uint32_t{8});
     writer.Value(std::int32_t{1});
     writer.Value(std::int32_t{2});
-    REQUIRE(game.ServerService().Server()->Find(ids[0])->Send(N::kReliableChannel, body).has_value());
+    REQUIRE(game.ServerService().Server()->Find(ids[0])->Send(N::kStructureChannel, body).has_value());
     Frames(game, 3);
     CHECK_MESSAGE(DropOf(game.Replica().drops, N::ReplicaDrop::MissingTarget) == before + 1,
                   "S4: a structure update's component for a missing entity is counted");

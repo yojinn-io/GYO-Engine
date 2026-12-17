@@ -1,6 +1,6 @@
 # 網路 Module（`engine/modules/net`）
 
-更新：2026-11-22（新頁，`v8-arch-gyo2-net-module` 第 1 步前半 1a：傳輸層）；2026-11-23（第 3 步後半 3b：對時、W-8；新增第 10 節，第 9 節拿掉 3a 的暫時做法，NT-1、NT-4 補 3b）；2026-11-23（第 3 步前半 3a：輸入、重連、CCR-8；新增第 9 節，第 3、7、8 節補，NT-1、NT-3、NT-10 補 3a）；2026-11-23（第 2 步：元件的複製、伺服器訊息、`OnServer()`／`OnClient()`、World 世代；新增第 8 節，第 7 節補登記的東西，NT-1、NT-3、NT-8、NT-9、NT-10 補第 2 步）；2026-11-22（第 1 步後半 1b：握手、存活、登記單位、Peer 實體、套用點；第 1、2 節改寫，第 3 節補握手的種類與 payload，新增第 6、7 節，NT-1、NT-6、NT-7、NT-8、NT-10 補 1b）。由來：[事前宣告](net-module-declaration.zh-Hant.md)（修訂 2，2026-11-22 動工前核准「照建議，全部核准」）D-2、D-3、D-12、第 8 節 G-2、第 12 節。**Design Invariants 與 Replacement Criteria 是草稿，最終文字在合併前核准定稿。**本頁照 1a、1b、第 2 步、3a、3b 的實作寫。；2026-11-23（PR-1 合併前設計審查的修正：B1、B2、S1～S4、小事 1～7，dev_log review_fixes）；2026-11-30（`v8-arch-gyo2-net-relationship`：關係的複製與一則＝一次 commit，新增第 15 節，NT-1、NT-8、NT-9 補句、NT-11 新增，RC-NT10～13；[事前宣告](net-relationship-declaration.zh-Hant.md)修訂 8，使用者 2026-11-30 動工前核准；**實作，最終文字在合併前核准定稿**）；2026-12-02（`v8-arch-gyo2-save-loadout` 第 1 步：遊戲登記的 Client 訊息，第 8 節加「Client 訊息」，第 3 節的網路協議版本改 6，第 7 節補通道與登記，NT-1、NT-3、NT-6 補句，RC-NT14；[存檔批宣告](save-loadout-declaration.zh-Hant.md)第 5、16 節，使用者 2026-12-01 動工前核准 `v8-arch-gyo2-save-loadout-approved`；**實作，最終文字在合併前核准定稿**）；2026-12-03（`v8-arch-gyo2-i4-net` 第 1 步：`PeerVisibility` 三態、跟隨中的實體也能藏，第 14、15 節、NT-1、NT-11 (2) 補；第 2 步：新實體的上限 `SpawnBytesPerTick`，第 14 節、NT-1 補；[事前宣告](i4-net-declaration.zh-Hant.md)修訂 1，使用者 2026-12-02 動工前核准；**實作，最終文字在合併前核准定稿**）；2026-12-12（`v8-arch-gyo2-sync-diff`：元件內差分，第 8 節加〈元件內差分〉，RC-NT15～19；[事前宣告](net-sync-diff-declaration.zh-Hant.md)修訂 1，使用者 2026-12-12 動工前核准；**實作，最終文字在合併前核准定稿**）；2026-12-13（RC-NT15 從限界改成缺陷：使用者合併前核准時判定是機制的缺口，PR #499 是缺陷版，修正卡 `v8-arch-gyo2-diff-write-detection`，HANDOFF `v8-arch-gyo2-1213-diff-write-detection-card`）；2026-12-13（`v8-arch-gyo2-diff-write-detection` N1：入口與送出前的驗證改比 Kernel 的寫入序號（W-11），第 8 節「作者介面」「直接寫」改寫，DI-6 新增，RC-NT15 改成已修正；[事前宣告](diff-write-detection-declaration.zh-Hant.md)，使用者 2026-12-13 選 Q1＝A、動工前核准 `v8-arch-gyo2-1213-diff-write-q1-a`；**實作，最終文字在合併前核准定稿**）；2026-12-16（`v8-arch-gyo2-sync-diff` E-b：Engine 從型別的欄位生成無損 codec（`FieldCodec`），差分路徑只用它；第 8 節的編碼與〈元件內差分〉改寫，RC-NT20、RC-NT21；[E-b 宣告](net-sync-diff-eb-declaration.zh-Hant.md)修訂 1，使用者 2026-12-13 動工前核准 `v8-arch-gyo2-1213-approve-499-eb`；**實作，最終文字在合併前核准定稿**）
+更新：2026-11-22（新頁，`v8-arch-gyo2-net-module` 第 1 步前半 1a：傳輸層）；2026-11-23（第 3 步後半 3b：對時、W-8；新增第 10 節，第 9 節拿掉 3a 的暫時做法，NT-1、NT-4 補 3b）；2026-11-23（第 3 步前半 3a：輸入、重連、CCR-8；新增第 9 節，第 3、7、8 節補，NT-1、NT-3、NT-10 補 3a）；2026-11-23（第 2 步：元件的複製、伺服器訊息、`OnServer()`／`OnClient()`、World 世代；新增第 8 節，第 7 節補登記的東西，NT-1、NT-3、NT-8、NT-9、NT-10 補第 2 步）；2026-11-22（第 1 步後半 1b：握手、存活、登記單位、Peer 實體、套用點；第 1、2 節改寫，第 3 節補握手的種類與 payload，新增第 6、7 節，NT-1、NT-6、NT-7、NT-8、NT-10 補 1b）。由來：[事前宣告](net-module-declaration.zh-Hant.md)（修訂 2，2026-11-22 動工前核准「照建議，全部核准」）D-2、D-3、D-12、第 8 節 G-2、第 12 節。**Design Invariants 與 Replacement Criteria 是草稿，最終文字在合併前核准定稿。**本頁照 1a、1b、第 2 步、3a、3b 的實作寫。；2026-11-23（PR-1 合併前設計審查的修正：B1、B2、S1～S4、小事 1～7，dev_log review_fixes）；2026-11-30（`v8-arch-gyo2-net-relationship`：關係的複製與一則＝一次 commit，新增第 15 節，NT-1、NT-8、NT-9 補句、NT-11 新增，RC-NT10～13；[事前宣告](net-relationship-declaration.zh-Hant.md)修訂 8，使用者 2026-11-30 動工前核准；**實作，最終文字在合併前核准定稿**）；2026-12-02（`v8-arch-gyo2-save-loadout` 第 1 步：遊戲登記的 Client 訊息，第 8 節加「Client 訊息」，第 3 節的網路協議版本改 6，第 7 節補通道與登記，NT-1、NT-3、NT-6 補句，RC-NT14；[存檔批宣告](save-loadout-declaration.zh-Hant.md)第 5、16 節，使用者 2026-12-01 動工前核准 `v8-arch-gyo2-save-loadout-approved`；**實作，最終文字在合併前核准定稿**）；2026-12-03（`v8-arch-gyo2-i4-net` 第 1 步：`PeerVisibility` 三態、跟隨中的實體也能藏，第 14、15 節、NT-1、NT-11 (2) 補；第 2 步：新實體的上限 `SpawnBytesPerTick`，第 14 節、NT-1 補；[事前宣告](i4-net-declaration.zh-Hant.md)修訂 1，使用者 2026-12-02 動工前核准；**實作，最終文字在合併前核准定稿**）；2026-12-12（`v8-arch-gyo2-sync-diff`：元件內差分，第 8 節加〈元件內差分〉，RC-NT15～19；[事前宣告](net-sync-diff-declaration.zh-Hant.md)修訂 1，使用者 2026-12-12 動工前核准；**實作，最終文字在合併前核准定稿**）；2026-12-13（RC-NT15 從限界改成缺陷：使用者合併前核准時判定是機制的缺口，PR #499 是缺陷版，修正卡 `v8-arch-gyo2-diff-write-detection`，HANDOFF `v8-arch-gyo2-1213-diff-write-detection-card`）；2026-12-13（`v8-arch-gyo2-diff-write-detection` N1：入口與送出前的驗證改比 Kernel 的寫入序號（W-11），第 8 節「作者介面」「直接寫」改寫，DI-6 新增，RC-NT15 改成已修正；[事前宣告](diff-write-detection-declaration.zh-Hant.md)，使用者 2026-12-13 選 Q1＝A、動工前核准 `v8-arch-gyo2-1213-diff-write-q1-a`；**實作，最終文字在合併前核准定稿**）；2026-12-16（`v8-arch-gyo2-sync-diff` E-b：Engine 從型別的欄位生成無損 codec（`FieldCodec`），差分路徑只用它；第 8 節的編碼與〈元件內差分〉改寫，RC-NT20、RC-NT21；[E-b 宣告](net-sync-diff-eb-declaration.zh-Hant.md)修訂 1，使用者 2026-12-13 動工前核准 `v8-arch-gyo2-1213-approve-499-eb`；**實作，最終文字在合併前核准定稿**）；2026-12-17（`v8-arch-gyo2-net-channels`：通道登記機制。傳輸層的可靠性五種、每條通道的重送設定；同步自己的四條通道、產品的通道表、訊息選通道；第 2、3、4、5、7、8 節改寫，NT-1、NT-3、NT-8 補，NT-12 新增，RC-NT22～26（宣告寫的 RC-NT20～24 和 E-b 撞號，改號）；[事前宣告](net-channels-declaration.zh-Hant.md)修訂 2，使用者 2026-12-13「照建議核准。」（Q1＝C、Q2＝A、Q3＝B）；**實作，最終文字在合併前核准定稿**）
 
 Owner：架構。程式：`engine/modules/net/`（`GYO::Engine::Net`，target `GYO::Net`，登記單位 `NetModule`）。行為測試：`tests/common/net/`（ctest `net.header`、`net.connection`、`net.transport`、`net.link`、`net.handshake`、`net.liveness`、`net.module`、`net.replication`、`net.scenario`、`net.input`、`net.reconnect`、`net.clock`、`net.relationship`，標籤 `cpu`；負向編譯樣本 `net.relationship_compile_fail`，configure 時）；突變清單 [`scripts/net_mutations.json`](scripts/net_mutations.json)（`nt-`、`nr-`、`nc-`）。Client 訊息的案例（`ClientMessageTests.cpp`，`client message:`、`[nc-…]`）在 `gyo_net_tests` 裡，但 ctest 的 group 清單（`tests/common/net/CMakeLists.txt:19-20`）沒有 `client message`，所以沒有 ctest 跑它們（2026-12-02 查到，待補）。
 
@@ -57,7 +57,7 @@ GYO::WorldTime、GYO::Rollback、GYO::Authority、GYO::EntityIds   ◄── GYO
 | 欄位 | 預設 | 系譜 |
 |---|---|---|
 | `mtu` | 1200 | lightyear `crates/io/link/src/mtu.rs:5` `DEFAULT_MTU` |
-| 重送延遲 | `max(1.5 × 平滑 RTT, resendMinDelay)`；`resendMinDelay` 預設 0 | lightyear `channel/builder.rs:620-638` `ReliableSettings`（`rtt_resend_factor` 1.5、`rtt_resend_min_delay` 預設 0） |
+| 重送延遲 | `max(resendFactor × 平滑 RTT, resendMinDelay)`，每條通道各自設定（`ChannelSettings`，`v8-arch-gyo2-net-channels`）；預設 1.5、0 | lightyear `channel/builder.rs:620-638` `ReliableSettings`（`rtt_resend_factor` 1.5、`rtt_resend_min_delay` 預設 0） |
 | 平滑 RTT | 第一個樣本直接採用，之後 `rtt += (樣本 − rtt) / 12`，整數奈秒 | lightyear `crates/core/sync/src/ping/estimator.rs:4` `RTT_EWMA_ALPHA = 1/12` |
 | `fragmentTimeout` | 3000 ms | lightyear `channel/receive.rs:53` `DISCARD_AFTER` |
 | `maxMessageBytes` | 16 MiB | lightyear `channel/fragments/receive.rs` `DEFAULT_MAX_FRAGMENTED_MESSAGE_SIZE` |
@@ -117,7 +117,7 @@ GYO::WorldTime、GYO::Rollback、GYO::Authority、GYO::EntityIds   ◄── GYO
 
 | 欄位 | 大小 | 說明 |
 |---|---|---|
-| 網路協議版本 | u32 | `kNetProtocolVersion`（6；6 起可靠通道多一種遊戲登記的 Client 訊息（種類 7，第 8 節「Client 訊息」），`v8-arch-gyo2-save-loadout`；5 起結構更新多「替換」（op 5），關係的來源隨結構走，`v8-arch-gyo2-net-relationship`；4 起結構更新多「附上」「藏起」兩種操作，`v8-arch-gyo2-interact-door`；2 起接受帶 salt、請求帶 epoch，審查 S2、窄複查 R2；3 起每則值訊息帶延後清單，PR-2 第 5 步，PR-2 審查 M2：PR-1 的 2 已進 gyo2，所以升版）：標頭之上的訊息的意思；標頭的 `kProtocolVersion` 是分幀，不同就根本讀不了 |
+| 網路協議版本 | u32 | `kNetProtocolVersion`（7；7 起通道的編號與用途改變（第 7 節：0 結構更新、1 值、2 確認類、3 輸入、4 起產品通道），`v8-arch-gyo2-net-channels`；6 起可靠通道多一種遊戲登記的 Client 訊息（種類 7，第 8 節「Client 訊息」），`v8-arch-gyo2-save-loadout`；5 起結構更新多「替換」（op 5），關係的來源隨結構走，`v8-arch-gyo2-net-relationship`；4 起結構更新多「附上」「藏起」兩種操作，`v8-arch-gyo2-interact-door`；2 起接受帶 salt、請求帶 epoch，審查 S2、窄複查 R2；3 起每則值訊息帶延後清單，PR-2 第 5 步，PR-2 審查 M2：PR-1 的 2 已進 gyo2，所以升版）：標頭之上的訊息的意思；標頭的 `kProtocolVersion` 是分幀，不同就根本讀不了 |
 | 協議雜湊 | u64 | 網路的登記的雜湊；1b 還沒有複製的登記，是空登記的雜湊（`NetProtocolHash`） |
 | 步長 | u64 | 奈秒（時間 Module 的 `FixedTime` 的步長） |
 | 配發器範圍 | u64＋u64 | [first, last] |
@@ -138,7 +138,7 @@ GYO::WorldTime、GYO::Rollback、GYO::Authority、GYO::EntityIds   ◄── GYO
 |---|---|---|
 | 通道 | u8 | 通道的編號（兩端照同樣的順序列通道） |
 | flags | u8 | bit 0：分片；其他位元必須是 0 |
-| id | u16 | Ordered Reliable：通道內的訊息序號；Unreliable 的分片訊息：重組用的編號；Unreliable 不分片：0 |
+| id | u16 | 可靠的三種與序列的兩種：通道內的訊息序號；Unreliable 的分片訊息：重組用的編號；Unreliable 不分片：0 |
 | 分片序號 | u16 | 只在分片時有 |
 | 分片總數 | u16 | 只在分片時有；2 以上 |
 | 長度 | u16 | 這一片的位元組數 |
@@ -149,12 +149,18 @@ GYO::WorldTime、GYO::Rollback、GYO::Authority、GYO::EntityIds   ◄── GYO
 
 ## 4. 通道、確認、重送
 
-- **兩種通道**（宣告 D-2，第 2 節沒有 F 列要別的）：
+- **五種通道**（宣告 D-2 的兩種；`v8-arch-gyo2-net-channels` 加三種，[通道宣告](net-channels-declaration.zh-Hant.md)第 4.2 節，Q1＝C；照 lightyear `ChannelMode` 的五種）：
   - `Unreliable`：每則最多一次、不保證順序；分片的訊息全到才交出，`fragmentTimeout` 內沒到齊就整則丟。
   - `OrderedReliable`：每則恰好一次、照送的順序；收方去重、缺號時等。
+  - `UnorderedReliable`：每則恰好一次、到齊就交出，不等缺號；收方在窗內去重（已交出的再到計 `DuplicateMessage`）。
+  - `SequencedUnreliable`：不重送；每則有序號，比已交出的最新那則舊的就丟（`Superseded`）；一則完整時，還在組的更舊的也丟。組裝中的位置（`maxPendingFragmented`）滿時讓出最舊的那則（`BufferFull`），不拒收較新的。
+  - `SequencedReliable`：重送到被確認；收方只留最新的一則，比已交出的舊的丟（`Superseded`）；那片照樣算收到、封包照樣確認，送方就停止重送。最後一則一定交出。
+  - `reliableWindow`：送方是可靠的三種各自在途的上限；收方只有 `OrderedReliable`、`UnorderedReliable` 有窗（超出窗的片照舊拒收不確認），`SequencedReliable` 只留最新一則、沒有窗。判斷用 `IsReliable(kind)`、`IsSequenced(kind)`、`HasReceiveWindow(kind)`（`Connection.hpp`）。
+  - `SequencedReliable` 的送方和有序可靠一樣保留並重送每則未確認的訊息，收方只交出最新的（照 lightyear：`crates/transport/transport/src/channel/send.rs:128` 的 `SequencedReliable` 走同一個 reliable sender）。種類不上 wire，兩端的通道表由協議雜湊比（第 7 節）。
+- **重送設定在通道上**：`ChannelSettings::resendFactor`、`resendMinDelay`（照 lightyear `ReliableSettings`）；只影響送方，不進協議雜湊。`ConnectionSettings::resendMinDelay` 已拿掉。`resendFactor` 要有限、不為負（產品通道由 `NT-E8` 擋；`Connection` 收到別的是程式錯誤）；延遲在 double 裡算、上限夾在 `NetTime` 的範圍內。
 - **優先度**：每條通道一個數值；裝封包時先放優先度高的通道的片，相同的照通道的順序（第 5 步才用到頻寬分配）。
 - **確認**（Gaffer 式，照 lightyear）：packet id 只增；每個標頭確認對方最新的 packet id 與它之前 32 個；封包被確認 ⇒ 它帶的可靠訊息的片被確認。
-- **重送在訊息層**：可靠的片在重送延遲之後還沒被確認，就放進下一個封包（不是重送舊封包）。
+- **重送在訊息層**：可靠的片在那條通道的重送延遲之後還沒被確認，就放進下一個封包（不是重送舊封包）。
 - **被確認之後就不能丟**：一個封包裡只要有一片可靠訊息超出收方的窗，整個封包在被使用之前就拒收（`ReliableWindowFull`），不記成收到、不確認，送方會重送。
 - **AckOnly**：收到要求確認的封包、而這一輪沒有資料要送時，送一個 AckOnly。
 
@@ -172,6 +178,7 @@ GYO::WorldTime、GYO::Rollback、GYO::Authority、GYO::EntityIds   ◄── GYO
 | `DuplicateMessage` | 片 | 已收過的可靠片 |
 | `FragmentTimeout` | 片 | Unreliable 的分片訊息逾時沒到齊 |
 | `BufferFull` | 片 | Unreliable 的收件佇列滿，或分片重組的位置滿 |
+| `Superseded` | 片 | 序列的通道：比已交出的最新那則舊，或比剛交出的那則舊、還在組的（`v8-arch-gyo2-net-channels`） |
 | `SendRejected` | 訊息 | `Send` 拒收（送件佇列滿，或大於 `maxMessageBytes`） |
 | `UnknownSource` | datagram | 連線層：沒有連線的來源送來的資料封包（含斷線之後才到的） |
 | `Unexpected` | datagram | 連線層：不合狀態的握手封包（送到伺服器的挑戰、連上後才到的 `Accepted`、小於挑戰的請求） |
@@ -220,7 +227,20 @@ GYO::WorldTime、GYO::Rollback、GYO::Authority、GYO::EntityIds   ◄── GYO
   - 3a：兩端 ECS 元件 `PeerControls`、每種輸入的 `PeerInput:<名字>` 與入口 `ApplyInput:<名字>`；伺服器 `ReceiveInputs`（`ExclusiveWorld`），Client `SendInputs`（`ExclusiveWorld`），有權威策略時都標 `OneEndOnly`。
   - Client：Resource `NetReplicaState`、訊息 `ServerWorldReplaced`、System `ApplyReplication`（`Main`／`First`，在 `ReceiveNet` 之後，`ExclusiveWorld`）、`NotifyReplica`（`Main`／`PreUpdate`）、每種伺服器訊息一個 `DeliverServerMessages:<名字>`（`Main`／`PreUpdate`）。
   - 有權威策略的 World：`ReplicateOut`、`ApplyReplication`、`DeliverServerMessages:*` 也標 `authority.OneEndOnly`（它們用 `ExclusiveWorld` 或寫遊戲的訊息，只在一端）。
-  - 傳輸的通道由網路 Module 定：0 號 Ordered Reliable（結構更新、確認、伺服器訊息、resync）、1 號 Unreliable（值）、2 號 Ordered Reliable（`kClientMessageChannel`，遊戲的 Client 訊息；優先度 0，低於 0 號；`NetModule.cpp:170-172`、`NetModule.hpp:75-81`）。〔`v8-arch-gyo2-save-loadout` 第 1 步；實作，最終文字在合併前核准定稿〕
+  - 傳輸的通道由網路 Module 定（`NetModule::Configure`；`v8-arch-gyo2-net-channels`，[通道宣告](net-channels-declaration.zh-Hant.md)第 4.1、4.3 節；實作，最終文字在合併前核准定稿）：同步自己的四條在前面，每條只用一個方向；之後是產品的通道表 `NetProductOptions::channels`，照順序。產品給的 `session.transport.channels` 被覆蓋（它是 net 的）。
+
+    | 編號 | 常數 | 方向 | 種類 | 優先度 | 放的 |
+    |---|---|---|---|---|---|
+    | 0 | `kStructureChannel` | 伺服器 → Client | Ordered Reliable | 1 | 結構更新 |
+    | 1 | `kValuesChannel` | 伺服器 → Client | Unreliable | 0 | 值（含差分的操作與整份） |
+    | 2 | `kConfirmChannel` | Client → 伺服器 | Ordered Reliable | 1 | 確認、resync、`DiffReset` |
+    | 3 | `kInputsChannel` | Client → 伺服器 | Unreliable | 0 | 輸入 |
+    | 4～ | `kFirstProductChannel` 起 | 產品定 | 產品定 | 產品定 | 產品的伺服器訊息、Client 訊息 |
+
+    對應 bevy_replicon 的 `ServerChannel::{Updates, Mutations}`、`ClientChannel::MutationAcks`（`src/shared/backend/channels.rs:38-49`），多一條輸入。值只有一條、確認類只有一條的理由是 NT-12 (5)、(6)。
+  - **產品的通道表**：`NetChannel{name, kind, direction, priority, resendFactor, resendMinDelay}`；`ChannelDirection` 是 `ServerToClient`、`ClientToServer`、`Both`（兩個方向是不同的序號流）。名字空的、重名、`resendFactor` 不是有限的非負數、連同 net 的四條超過 `kMaxChannels`（255）條 → `NT-E8`，不建 `NetService`，Product 建不起來（同 `NT-E4`）。`NetService::ChannelIndex(name)` 給產品通道的傳輸編號。
+  - 同步的四條在用的方向上只收上表的訊息，別的種類計 `Malformed`。對方送到自己只送不收的通道（net 的兩條、只有反方向的產品通道）的，照樣讀出、計 `Malformed`（伺服器在 `ReceiveClientMessages`、Client 在 `ApplyReplication`），不會堆滿那條通道。
+  - 通道常數、`SyncChannelSettings()`（net 自己四條的種類與優先度 `kSyncReliablePriority`、`kSyncUnreliablePriority`）在 `NetService.hpp`。
   - Client 訊息（`v8-arch-gyo2-save-loadout` 第 1 步，第 8 節）：伺服器 Resource `NetInbox`、System `ReceiveClientMessages`（`Main`／`First`，在 `ReceiveNet` 之後，`ExclusiveWorld`），每種 Client 訊息一個 `DeliverClientMessages:<名字>`（`Main`／`PreUpdate`）；Client 每種一個 `CollectClientMessages:<名字>`（`Main`／`PostUpdate`）；兩端每種登記訊息 `FromPeer:<名字>`（`FromPeer<M>`）。有權威策略時都標 `authority.OneEndOnly`。
   - Client 角色的 World 選了回滾策略是 K3（第 13 節）。第 4 步之前的 `NT-E5`（「第 4 步才有」）已拿掉。K3 上會回滾、上 wire 的值不是 Resource 本身的複製 Resource 是 `NT-E6`（第 13 節；PR-2 設計審查 B2）。
 
@@ -231,7 +251,7 @@ GYO::WorldTime、GYO::Rollback、GYO::Authority、GYO::EntityIds   ◄── GYO
 ```cpp
 Net::NetEntry net(setup);
 net.Replicate<Position>("Position", PositionCodec());      // 元件；編碼函式逐欄寫
-net.ServerMessage<DoorOpened>("DoorOpened", DoorOpenedCodec());
+net.ServerMessage<DoorOpened>("DoorOpened", "game", DoorOpenedCodec());   // 走產品的通道 "game"（第 7 節）
 ```
 
 - 元件、伺服器訊息、Resource（第 12 節，Q8 (b)）。
@@ -242,7 +262,9 @@ net.ServerMessage<DoorOpened>("DoorOpened", DoorOpenedCodec());
 **送**（伺服器的 `ReplicateOut`，每個 tick、每個 Peer；同一個 tick 不送第二次）：
 
 - **結構更新**：Peer 的帳本記著這個 Client 有哪些實體、每個實體有哪些複製元件（遮罩）。和 World 現在的比：多出來的 → 生成，少了的 → 刪除，遮罩不同 → 加減元件。一則、Ordered Reliable、整則一起套用。結構有變的實體，它的全部複製元件的值併進這一則。沒有變化就不送。連線收下了才改帳本：可靠的送件被拒（佇列滿、太大）時帳本不動、下一個 tick 再做一次，計 `PeerLedger::reliableRejected`（審查 S3）。
-- **伺服器訊息**：收集到的（`CollectServerMessages`，用自己的游標讀 World 的 `Message<M>`），在結構更新之後、同一條 Ordered Reliable 送；帶它要的結構 tick；可以只送給一個 Peer（`recipient`）。取不取出 `NetOutbox` 看整個 World 一份的「上次送出訊息的 tick」（`NetOutbox::sentTick`）：沒有跑固定步的那一幀不取，訊息留到下一個 tick（審查 B2）；那一幀新連上的 Peer 照樣送自己的結構與值，但不帶訊息，訊息在下一個 tick 和其他 Peer 一起到（窄複查 R1）。被連線拒絕的計 `reliableRejected`（那一則不重送）。
+- **伺服器訊息**：收集到的（`CollectServerMessages`，用自己的游標讀 World 的 `Message<M>`），在結構更新之後、送在登記時選的產品通道上（`v8-arch-gyo2-net-channels`；通道名必填、沒有預設，不存在或方向不含伺服器 → Client 是 `NT-E7`）；帶它要的結構 tick；可以只送給一個 Peer（`recipient`）。
+  - **要的結構**：這一 tick 這個 Peer 的結構更新送出去了 → 這一 tick；被連線拒絕 → 也是這一 tick（被拒的改變留在帳本上，之後的 tick 帶著送；改變自己抵消、沒有東西可送時，帳本的 `structureOwed` 讓下一個 tick 照樣送一則空的結構更新，所以這個 tick 一定會被套用）；這一 tick 沒有結構改變 → 上一次送出的結構 tick。
+  - **不等結構的**（`NetEntry::Independent<M>()`，Q2＝A；bevy_replicon 的 independent event）：要的結構寫 0，Client 一到就交出。進協議雜湊。和要等結構的訊息放在同一條通道時，它會越過同一條通道上更早、還在等的訊息（replicon 是一種訊息一條通道，沒有這種情況）；要保持順序就給它自己的通道。取不取出 `NetOutbox` 看整個 World 一份的「上次送出訊息的 tick」（`NetOutbox::sentTick`）：沒有跑固定步的那一幀不取，訊息留到下一個 tick（審查 B2）；那一幀新連上的 Peer 照樣送自己的結構與值，但不帶訊息，訊息在下一個 tick 和其他 Peer 一起到（窄複查 R1）。被連線拒絕的計 `reliableRejected`（那一則不重送）。
 - **要的結構 tick 的寫法**：wire 上是「結構 tick＋1」，0＝還沒有結構更新；tick 0 的結構和其他 tick 一樣（審查 S1）。
 - **值**：帳本裡每個實體記著 Client 上次確認的快照的 World 戳記；元件的變更戳記（Kernel 的 `ReadColumn`）比它新的，送最新的值。Unreliable，分成數則，每則帶 tick、「這個 tick 共幾則」、要的結構 tick；一個實體的資料不拆開（一則約 1100 bytes，放得進一個不分片的封包）。沒有變化也送一則空的（C-RP4）。
 - **一個 tick 編碼一次**（3c）：快照（實體依 id 排序、每個元件一格的變更戳記）每 tick 取一次；一個值第一次有 Peer 要送時編碼，同一個 tick 的其他 Peer 用同樣的位元組（`ReplicateOut` 執行中 World 不變，wire 上的位元組和各自編碼相同）。費用與量法見 dev_log 2026-11-23 step3c（判定 G-12）。
@@ -253,7 +275,9 @@ net.ServerMessage<DoorOpened>("DoorOpened", DoorOpenedCodec());
 - 結構更新照順序整則套用：生成用 `SpawnWithId`（同號，D-4），加元件用 `Insert`，改值用 `Modify`（會打上變更戳記，遊戲的 `Changed<T>` 讀得到），刪除用 `Despawn`。
 - 值等它要的結構 tick 套用後才寫；比已經寫過的（同一個實體、同一個元件）舊的不寫（新的蓋舊的）。
 - **值相同就不寫**（3a，CCR-8）：寫之前用那個型別的編碼函式把現值編碼，和收到的位元組比，相同就不 `Modify`、不打變更戳記（`NetReplicaState::unchangedNotWritten` 計數）。值訊息送的是「自上次確認以來的最新值」，確認還沒到時會重送同一個值；不比就寫的話，遊戲的 `Changed<T>` 分不出伺服器真的換了值。比位元組，所以 `T` 不必有 `==`。
-- 伺服器訊息等它要的結構 tick 套用後，由 `DeliverServerMessages` 寫進 World 的 `Message<M>`；不算進確認點。
+- 伺服器訊息等它要的結構 tick 套用後，由 `DeliverServerMessages` 寫進 World 的 `Message<M>`；不算進確認點。`ApplyReplication` 先讀 `kStructureChannel`，再讀每條方向含伺服器 → Client 的產品通道（只收伺服器訊息；wire id 登記的通道不是它到的那條 → `Malformed`），放進 `heldMessages`，最後把結構已套用的照到達順序放行（`v8-arch-gyo2-net-channels`）。
+  - **交出的時間**：訊息交出時它要的結構一定已套用，但之後的結構也可能已套用（指到的實體可能已經 despawn）。拆通道後兩者的間隔沒有上限（replicon 同）；遊戲處理訊息時要能處理指到的實體已經不在。
+  - 不可靠與序列的產品通道：伺服器訊息丟了就沒有；到了照樣等結構。可靠無序與不可靠：訊息之間不保證先後。
 - **D-7 的兩個條件**（K1 也記，不寫回滾的入口）：第 C 個 tick 的值訊息全部處理過（每則都要等它要的結構套用）。`NetReplicaState::latestConfirmed` 是最新的這種 C，`maxAppliedTick` 是寫進 World 的最新的值或結構的 tick。
 - 丟棄有理由、有計數（`ReplicaDrop`）：舊世代、舊 epoch、讀不了、`SpawnWithId` 被拒、找不到對象（實體或元件已不在；結構更新也算，審查 S4）、比寫過的舊。
 - 伺服器收到 Client 的東西也一樣（審查 S4、小事 2）：確認、resync、輸入訊息讀不了或種類不對是 `Malformed`，確認與輸入的世代不是現在的是 `StaleGeneration`，確認的 epoch 不對是 `StaleEpoch`，計在那個 Peer 的 `PeerLedger::drops`。
@@ -261,7 +285,7 @@ net.ServerMessage<DoorOpened>("DoorOpened", DoorOpenedCodec());
 **World 世代與 resync**：
 
 - 伺服器每次建 World 時世代加一，寫進標頭與複製的每則訊息。換 World 後，`ReceiveNet` 替已連上的連線重建 Peer 實體，帳本從空開始（整份重送）。
-- Client 收到新世代：丟掉舊的進度，發 `ServerWorldReplaced{generation}`；換不換自己的 World 由產品決定。舊世代的訊息丟掉並計數。
+- Client 收到新世代：丟掉舊的進度，發 `ServerWorldReplaced{generation}`；換不換自己的 World 由產品決定。舊世代的訊息丟掉並計數；還在等結構的舊世代伺服器訊息清掉時每則計 `StaleGeneration`（`v8-arch-gyo2-net-channels`）。
 - Client 的 World 被換掉（第二個以上的 Client World）：新 World 送 resync，伺服器把那個 Peer 的帳本清空、整份重送；舊 epoch 的訊息在 Client 丟掉並計數。epoch＝`NetService` 數到的第幾個 Client World 減一，每個 Client World 遞增，Client 永不從訊息拿（審查 B1、窄複查 R2）。epoch 跟連線走：握手的請求帶當時的 epoch，伺服器的連線記著它（resync 時更新），伺服器換 World 時新帳本從它開始。新連線為現在的 World 而開時不送 resync（重連不會送兩次整份）；連線是為更早的 World 開的才送。
 
 **只在一端跑的邏輯**（D-13）：`OnServer()`、`OnClient()` 是讀 `NetWorldRole` 的執行條件。兩端登記同一個 System 加條件，一致性指紋相同，另一端不跑。只能用在有角色的 World。
@@ -282,16 +306,16 @@ net.ServerMessage<DoorOpened>("DoorOpened", DoorOpenedCodec());
 〔[存檔批宣告](save-loadout-declaration.zh-Hant.md)第 5.2 節、決策點 A1（`v8-arch-gyo2-save-loadout-a`）；實作與審查後的偏離在宣告第 16 節；**實作，最終文字在合併前核准定稿**〕伺服器訊息的反方向：遊戲登記一種 World 訊息 `M`，Client 寫的每一則可靠、照順序送到伺服器，伺服器收到的是帶著「從哪條連線來」的 `FromPeer<M>`。net 只收送，不知道內容。產品的第一個用處是存檔批的上繳（`HandInCarried`）與主動離開（`LeaveMatch`）。
 
 ```cpp
-net.ClientMessage<HandInCarried>("HandInCarried", HandInCarriedCodec());   // 兩端照同樣的順序寫
+net.ClientMessage<HandInCarried>("HandInCarried", "object_fps_pvp.MatchFlow", HandInCarriedCodec());   // 兩端照同樣的順序寫
 // 伺服器的 System 讀 Kernel::MessageReader<Net::FromPeer<HandInCarried>>：
 //   FromPeer<M>{peer（那條連線的 Peer 實體）, userId（那個 Peer 的 userId，P12：產品自己對到 Player）, message}
 ```
 
 - **登記**（`NetEntry::ClientMessage<M>`，`Replication.hpp:1090-1116`）：`M` 由作者在兩端登記成 Message（照 `ServerMessage`）；`FromPeer<M>` 由 `NetEntry` 在兩端登記（名字 `FromPeer:<名字>`，兩端的登記相同）。Client 訊息有自己的 wire id（`NetRegistry::clientMessages` 的順序，和伺服器訊息分開）。
 - **協議雜湊**：名字、順序、codec 版本以 `cm:` 前綴進 `NetRegistry::Hash`（`Replication.cpp:40-42`），和伺服器訊息的 `m:` 分開：同名的伺服器訊息與 Client 訊息算出不同的雜湊；沒有 Client 訊息的登記，雜湊和以前相同。兩端登記不同 → `ProtocolMismatch`。
-- **通道**：2 號 Ordered Reliable `kClientMessageChannel`（`NetModule.hpp:79-81`），不和 0 號的確認、resync 共用佇列：產品一次塞滿時不會讓 net 自己的可靠訊息被拒，大訊息也不擋在確認前面（宣告第 16 節 S1）。一則可靠訊息裝一則 Client 訊息：種類 `ClientMessage = 7`（`Replication.cpp:72`）、伺服器 World 世代、Client 的 epoch、wire id，之後到結尾都是 `M` 的位元組（沒有長度欄）。大於一個 datagram 的照可靠通道的分片送，上限是 `maxMessageBytes`。
+- **通道**：登記時選的產品通道（`v8-arch-gyo2-net-channels`；不存在或方向不含 Client → 伺服器是 `NT-E7`）。和 net 自己的確認、resync 不共用佇列（存檔批宣告第 16 節 S1 的分開，由通道表一般化）。協議雜湊帶通道名（`:ch=<名字>`）。一則可靠訊息裝一則 Client 訊息：種類 `ClientMessage = 7`（`Replication.cpp:72`）、伺服器 World 世代、Client 的 epoch、wire id，之後到結尾都是 `M` 的位元組（沒有長度欄）。大於一個 datagram 的照可靠通道的分片送，上限是 `maxMessageBytes`。
 - **Client 送**：`CollectClientMessages:<名字>`（`Main`／`PostUpdate`）用自己的游標讀 World 的 `Message<M>`，逐則編碼交給連線（`SendClientMessage`，`Replication.cpp:2073-2088`）；datagram 在這一幀的 `SendNet` 送出。帶的世代與 epoch 照輸入的取法（`UplinkOf`：看過的最新世代，沒有就用接受時的）。計數在 `NetReplicaState`：`clientMessagesSent`（交給連線）、`clientMessagesUnsent`（寫的時候沒有連線或還沒有 Peer：丟掉）、`clientMessagesRejected`（連線拒收：佇列滿、太大）。**不重送**：沒送出去的就沒了，要送到由產品重送（存檔批的上繳就是重送到收據為止）。
-- **伺服器收**：`ReceiveClientMessages`（`Main`／`First`，在 `ReceiveNet` 之後，`ExclusiveWorld`；`Replication.cpp:1988-2053`）每個 Peer 讀 2 號通道，照 wire id 分桶放進 `NetInbox`；同一幀的 `DeliverClientMessages:<名字>`（`Main`／`PreUpdate`）整桶取出、用 `M` 的 codec 解開，寫進 `Message<FromPeer<M>>`（`NetInbox::delivered` 計數）。丟掉的記在那個 Peer 的 `PeerLedger::drops`：讀不了信封、種類不對、wire id 超出 → `Malformed`；世代不是現在的 → `StaleGeneration`；epoch 不是那條連線的 → `StaleEpoch`；codec 解不開或有剩下的位元組 → 記在 `NetInbox::undecoded`，下一次 `ReceiveClientMessages` 併進那個 Peer 的 `Malformed`。讀到的筆數是 `PeerLedger::clientMessagesReceived`。
+- **伺服器收**：`ReceiveClientMessages`（`Main`／`First`，在 `ReceiveNet` 之後，`ExclusiveWorld`；`Replication.cpp:1988-2053`）每個 Peer 讀方向含 Client → 伺服器的產品通道（4 起），照 wire id 分桶放進 `NetInbox`；同一幀的 `DeliverClientMessages:<名字>`（`Main`／`PreUpdate`）整桶取出、用 `M` 的 codec 解開，寫進 `Message<FromPeer<M>>`（`NetInbox::delivered` 計數）。丟掉的記在那個 Peer 的 `PeerLedger::drops`：讀不了信封、種類不對、wire id 超出 → `Malformed`；世代不是現在的 → `StaleGeneration`；epoch 比那條連線的舊 → `StaleEpoch`；**比它新** → 先放在 `NetInbox::early`（照 Peer，最多那條連線的 `inboxCapacity` 則，超過的計 `StaleEpoch`），等 `ReadClient` 讀到 resync、帳本到了那個 epoch，下一次 `ReceiveClientMessages` 先交出它們（NT-12 (7)；新 Client World 第一幀寫的訊息和它的 resync 走不同通道，沒有先後）；帳本超過它 → `StaleEpoch`；Peer 先斷了 → 丟掉，計 `NetInbox::earlyDroppedWithPeer`（帳本跟著 Peer 不在了）；wire id 登記的通道不是它到的那條 → `Malformed`；codec 解不開或有剩下的位元組 → 記在 `NetInbox::undecoded`，下一次 `ReceiveClientMessages` 併進那個 Peer 的 `Malformed`。讀到的筆數是 `PeerLedger::clientMessagesReceived`。
 - **順序**：同一條連線上的 Client 訊息照寫的順序到；不同型別各自進自己的 `FromPeer<M>`，各自照順序（`[nc-two-types]`）。和輸入（Unreliable）、和伺服器訊息之間不保證先後（Unity `IRpcCommand.cs:75-79` 同樣聲明）。
 - **不是輸入**：不綁 tick、不預測、不回滾、不進 digest（`NetInbox` 的雜湊是空的）。要綁 tick 或要 Client 預測結果的走輸入（第 9 節；RC-NT14）。請求的編號與冪等是產品的，放在 `M` 裡；net 只保證傳輸層不重複（NT-3）。
 - **換 World**：Client 訊息綁伺服器 World 的世代；伺服器換 World 時，舊世代的訊息被丟掉並計數，Client 也不會再收到 `PeerConnected`，所以產品不能只在連線建立時送一次（存檔批的上繳每條連線、每次比對通過都送）。
@@ -516,13 +540,13 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 **草稿**（宣告第 12 節）。最終文字在合併前核准定稿。守衛欄寫 1a 已有的；綁實作方式的守衛（`gyo_expect_links` 等）在 scenario「伺服器＋兩個 Client」通過之後立（AGENTS §3「ガードを立てる時期」；宣告第 8 節）。
 
 <a id="nt-1"></a>
-**NT-1 職責。** 網路 Module 的職責是：(1) 連線（握手、存活、斷線理由）；(2) 傳輸（標頭、ack、通道、分片）；(3) 複製（登記、結構與值、確認、帳本、可見性與跟隨、關係）；(4) 輸入的收送與緩衝、入口；(5) 遊戲的訊息的收送（伺服器訊息；存檔批起兩個方向，加 Client 訊息）；(6) 對時的量測與給時間 Module 的輸入；(7) 丟棄的計數。不存判定資料的副本、不回滾、不認得 Player、不認得特定產品。1a 有 (2)、(7)；1b 有 (1)（握手、存活、斷線理由，第 6 節）；第 2 步有 (3) 的登記、結構與值、確認、帳本（可見性在第 5 步）與 (5)（第 8 節）；3a 有 (4) 的輸入的收送、緩衝、入口與 (1) 的重連（第 9 節）；3b 有 (6) 對時的量測與給時間 Module 的輸入（第 10 節）；Q8 (b) 在 (3) 加 Resource 的複製（第 12 節；實作，合併前核准定稿）；第 4 步在 (3) 加 K3 的寫法（第 13 節；實作，合併前核准定稿）；第 5 步在 (3) 加可見性、元件範圍、優先度（第 14 節；實作，合併前核准定稿）。存檔批第 1 步（`v8-arch-gyo2-save-loadout`）在 (5) 加 Client 訊息：遊戲登記、net 照登記收送、不知道內容，伺服器收到 `FromPeer<M>`（第 8 節「Client 訊息」；實作，合併前核准定稿）；守衛 `[nc-arrives]`、`[nc-two-types]`、`[nc-dropped]` 等，突變 `nc-`；I4-net 在 (3) 加可見性的藏起（三態，跟隨中的實體也讀；第 14、15 節；實作，合併前核准定稿），與新實體的上限（`SpawnBytesPerTick`；第 14 節），守衛 `net.relationship` 的 `[nr-hide-*]`、`net.visibility` 的 `[nt-vis-hide-everything]`、`[nt-vis-last-call-wins]`、`net.spawn_budget`，突變 `nr-hide-*`、`nr-show-keeps-hidden`、`ns-*`。守衛（第 5 步）：`net.visibility`、`net.bandwidth`、`net.k3` 的 NotSent 一案。守衛（第 4 步）：`net.k3` 三案；突變 `nt-k3-*`。守衛（Q8）：`net.resource`、`net.statesync`；突變 `nt-resource-*`。守衛（3b）：`net.clock` 兩案；突變 `nt-clock-*`。守衛：G-6（`net.input`）、G-9（`net.reconnect`）；突變 `nt-input-*`、`nt-held-fires-again`、`nt-reconnect-reuses-connection`、`nt-reconnect-ends-before-check`、`nt-reconnect-old-kept`。第 2 步的守衛：守衛：G-5（`net.replication`）、scenario（`net.scenario`）；突變 `nt-value-before-structure`、`nt-ledger-at-send`、`nt-empty-tick-not-sent`、`nt-ledger-not-advanced`、`nt-generation-unchecked`、`nt-removed-not-encoded`、`nt-resync-ignored`（`nt-k3-as-k2` 隨 NT-E5 拿掉在第 4 步退役，由 `nt-k3-as-k1` 接手）。1b 的守衛：G-3（`net.handshake`）、G-4（`net.liveness`）；突變 `nt-compare-*`、`nt-k1-compared`、`nt-challenge-unchecked`、`nt-admission-ignored`、`nt-request-min-size`、`nt-liveness-not-refreshed`、`nt-keepalive-with-data`、`nt-interrupt-at-threshold`、`nt-timeout-at-threshold`。
+**NT-1 職責。** 網路 Module 的職責是：(1) 連線（握手、存活、斷線理由）；(2) 傳輸（標頭、ack、通道、分片）；(3) 複製（登記、結構與值、確認、帳本、可見性與跟隨、關係）；(4) 輸入的收送與緩衝、入口；(5) 遊戲的訊息的收送（伺服器訊息；存檔批起兩個方向，加 Client 訊息）；(6) 對時的量測與給時間 Module 的輸入；(7) 丟棄的計數。不存判定資料的副本、不回滾、不認得 Player、不認得特定產品。1a 有 (2)、(7)；1b 有 (1)（握手、存活、斷線理由，第 6 節）；第 2 步有 (3) 的登記、結構與值、確認、帳本（可見性在第 5 步）與 (5)（第 8 節）；3a 有 (4) 的輸入的收送、緩衝、入口與 (1) 的重連（第 9 節）；3b 有 (6) 對時的量測與給時間 Module 的輸入（第 10 節）；Q8 (b) 在 (3) 加 Resource 的複製（第 12 節；實作，合併前核准定稿）；第 4 步在 (3) 加 K3 的寫法（第 13 節；實作，合併前核准定稿）；第 5 步在 (3) 加可見性、元件範圍、優先度（第 14 節；實作，合併前核准定稿）。存檔批第 1 步（`v8-arch-gyo2-save-loadout`）在 (5) 加 Client 訊息：遊戲登記、net 照登記收送、不知道內容，伺服器收到 `FromPeer<M>`（第 8 節「Client 訊息」；實作，合併前核准定稿）；守衛 `[nc-arrives]`、`[nc-two-types]`、`[nc-dropped]` 等，突變 `nc-`；I4-net 在 (3) 加可見性的藏起（三態，跟隨中的實體也讀；第 14、15 節；實作，合併前核准定稿），與新實體的上限（`SpawnBytesPerTick`；第 14 節），守衛 `net.relationship` 的 `[nr-hide-*]`、`net.visibility` 的 `[nt-vis-hide-everything]`、`[nt-vis-last-call-wins]`、`net.spawn_budget`，突變 `nr-hide-*`、`nr-show-keeps-hidden`、`ns-*`。守衛（第 5 步）：`net.visibility`、`net.bandwidth`、`net.k3` 的 NotSent 一案。守衛（第 4 步）：`net.k3` 三案；突變 `nt-k3-*`。守衛（Q8）：`net.resource`、`net.statesync`；突變 `nt-resource-*`。守衛（3b）：`net.clock` 兩案；突變 `nt-clock-*`。守衛：G-6（`net.input`）、G-9（`net.reconnect`）；突變 `nt-input-*`、`nt-held-fires-again`、`nt-reconnect-reuses-connection`、`nt-reconnect-ends-before-check`、`nt-reconnect-old-kept`。第 2 步的守衛：守衛：G-5（`net.replication`）、scenario（`net.scenario`）；突變 `nt-value-before-structure`、`nt-ledger-at-send`、`nt-empty-tick-not-sent`、`nt-ledger-not-advanced`、`nt-generation-unchecked`、`nt-removed-not-encoded`、`nt-resync-ignored`（`nt-k3-as-k2` 隨 NT-E5 拿掉在第 4 步退役，由 `nt-k3-as-k1` 接手）。1b 的守衛：G-3（`net.handshake`）、G-4（`net.liveness`）；突變 `nt-compare-*`、`nt-k1-compared`、`nt-challenge-unchecked`、`nt-admission-ignored`、`nt-request-min-size`、`nt-liveness-not-refreshed`、`nt-keepalive-with-data`、`nt-interrupt-at-threshold`、`nt-timeout-at-threshold`。`v8-arch-gyo2-net-channels` 在 (2) 加五種可靠性與每條通道的重送設定，在 (5) 加產品的通道表與訊息選通道（第 4、7、8 節、NT-12；實作，合併前核准定稿）。
 
 <a id="nt-2"></a>
 **NT-2 一套內部協議。** Link 之上只有一種協議；Link 只有 bytes 與連線狀態。1a：`Link` 只有 `Send`、`Receive`；`UdpLink`、`MemoryLink` 換了上層不改（`net.transport` 用 `MemoryLink`、`net.link` 用 `UdpLink`，`Connection` 同一份）。
 
 <a id="nt-3"></a>
-**NT-3 冪等的鍵。** 每一筆帶宣告 D-4 表的鍵，重複收到不改結果。1a：可靠訊息的鍵（連線、通道、訊息序號），重複收到丟掉並計數；封包層以 packet id 去重。第 2 步：值以（World 世代、實體、元件、tick）為鍵，新的蓋舊的、比寫過的舊就不寫並計數；結構以（World 世代、結構 tick）在一條有序的通道上恰好一次。3a：輸入以（Peer, tick）為鍵，只收一次、不覆蓋；值相同就不寫（CCR-8）。Q8：Resource 的值以（World 世代、wire id、tick）為鍵，比寫過的舊就不寫並計數；預設的 apply 值相同就不寫（實作，合併前核准定稿）。存檔批第 1 步：Client 訊息的傳輸鍵同可靠訊息（連線、2 號通道、訊息序號），恰好一次、照順序；舊世代、舊 epoch 的丟掉並計數；請求的冪等由產品放在訊息裡（net 不認得請求，實作，合併前核准定稿）。守衛：G-2（`net.transport`）、G-5、G-6；突變 `nt-ordered-no-dedup`、`nt-packet-no-dedup`、`nt-stale-value-applied`、`nt-input-overwritten`、`nt-ccr8-write-same`。
+**NT-3 冪等的鍵。** 每一筆帶宣告 D-4 表的鍵，重複收到不改結果。1a：可靠訊息的鍵（連線、通道、訊息序號），重複收到丟掉並計數；封包層以 packet id 去重。第 2 步：值以（World 世代、實體、元件、tick）為鍵，新的蓋舊的、比寫過的舊就不寫並計數；結構以（World 世代、結構 tick）在一條有序的通道上恰好一次。3a：輸入以（Peer, tick）為鍵，只收一次、不覆蓋；值相同就不寫（CCR-8）。Q8：Resource 的值以（World 世代、wire id、tick）為鍵，比寫過的舊就不寫並計數；預設的 apply 值相同就不寫（實作，合併前核准定稿）。存檔批第 1 步：Client 訊息的傳輸鍵同可靠訊息（連線、2 號通道、訊息序號），恰好一次、照順序；舊世代、舊 epoch 的丟掉並計數；請求的冪等由產品放在訊息裡（net 不認得請求，實作，合併前核准定稿）。守衛：G-2（`net.transport`）、G-5、G-6；突變 `nt-ordered-no-dedup`、`nt-packet-no-dedup`、`nt-stale-value-applied`、`nt-input-overwritten`、`nt-ccr8-write-same`。`v8-arch-gyo2-net-channels`：可靠無序以（連線、通道、訊息序號）在窗內去重，恰好一次、不保證順序；序列的兩種以通道內的序號只交出更新的（舊的計 `Superseded`）；伺服器訊息與 Client 訊息的傳輸鍵是它們登記的產品通道（實作，合併前核准定稿）。守衛 `net.channelkind`。
 
 <a id="nt-4"></a>
 **NT-4 判定用的時間只有 tick。** 牆鐘只在 IO 層。3b：對時讀牆鐘只為量測，改 World 的只有時間 Module 的 `JumpFixedSteps` 與 `TimeSyncScale`（判定用的仍只有 tick）。1a：`Connection` 不讀時鐘，時間由呼叫者給（`NetTime`），只用來算 RTT、重送與分片逾時；標頭的 tick 照呼叫者給的寫。
@@ -537,7 +561,7 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 **NT-7 依賴。** 網路依賴權威、回滾、時間、entity_ids；它們都不依賴網路；外部組件只經 `core/os`。1b：登記檔 `depends=world_time;rollback;authority;entity_ids`，另連 `GYO::Base`、`GYO::OS`、`GYO::Time`、`GYO::Kernel`、`GYO::Orchestration`。守衛（`net.scenario` 通過後立，AGENTS §3）：`tests/common/net/CMakeLists.txt` 的 `gyo_expect_links(gyo_net …)`（連結集剛好是這五個與登記的四個 Module）；突變 `nt-links-more`。
 
 <a id="nt-8"></a>
-**NT-8 丟棄有理由、有計數。** 第 5 節的十一個理由（1a 九個，1b 加連線層的 `UnknownSource`、`Unexpected`）；`Connection`、`ClientSession`、`ServerHost`、`NetService` 沒有不計數的丟棄出口；複製另有八個理由（`ReplicaDrop`；`v8-arch-gyo2-net-relationship` 加 `RelationshipRejected`：Client 上關係來源的目標不活著，不插入），Link 的失敗發 `NetLinkFailed`。守衛：G-2 的件數突き合わせ（`net.transport`）、`net.connection` 的各案；突變 `nt-timeout-uncounted`、`nt-connid-unchecked`。
+**NT-8 丟棄有理由、有計數。** 第 5 節的十二個理由（1a 九個，1b 加連線層的 `UnknownSource`、`Unexpected`，`v8-arch-gyo2-net-channels` 加序列通道的 `Superseded`）；`Connection`、`ClientSession`、`ServerHost`、`NetService` 沒有不計數的丟棄出口；複製另有八個理由（`ReplicaDrop`；`v8-arch-gyo2-net-relationship` 加 `RelationshipRejected`：Client 上關係來源的目標不活著，不插入），Link 的失敗發 `NetLinkFailed`。守衛：G-2 的件數突き合わせ（`net.transport`）、`net.connection` 的各案；突變 `nt-timeout-uncounted`、`nt-connid-unchecked`。
 
 <a id="nt-9"></a>
 **NT-9 編號。** 伺服器配的實體在 Client 上用同一個編號；範圍由產品分開，握手時檢查不重疊（Q1 核准：兩端同號，照 LIM-7）。第 2 步：Client 用 `SpawnWithId` 生成伺服器配的編號；元件裡的 `EntityId` 原樣上 wire、不用對照表。關係的來源側照一般元件複製，目標編號原樣上 wire；目標側不複製（`Replicate<RelationshipTarget<R>>` 編譯期拒），Client 的 Kernel 由來源推出（第 15 節）。守衛：G-5（實體編號集合與互指的元件逐項相同、`SpawnRejected` 為 0）、`net.relationship_compile_fail`。
@@ -546,6 +570,18 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 **NT-10 每收件者的狀態在 Peer 實體。** 帳本、可見性、輸入緩衝；不進判定、可重建。第 5 步加 `PeerVisibility`（作者填的可見性）與帳本的優先度累積。1b：每條連線一個 `Peer` 實體（伺服器每個 Client 一個、Client 一個），連上時 spawn、斷了 despawn，帶連線識別、使用者 id、丟棄計數；第 2 步加帳本 `PeerLedger`（Client 有的實體與元件遮罩、確認過的戳記、未確認的值訊息；Q8 加每個複製的 Resource 確認過的戳記）；3a 加輸入緩衝 `PeerInput<T>` 與控制的實體 `PeerControls`；可見性在第 5 步加。守衛：`net.module`「a client connects, both Worlds get a Peer, and closing ends the server's with ClosedByRemote」；突變 `nt-peer-not-despawned`。
 
 **NT-11 關係的複製。**〔實作，合併前核准定稿〕(1) 收到的來源一律插入，不就地寫；來源的改值走結構更新；(2) 作者選了跟隨的關係，來源的有效可見性＝往上走到每個根的可見性，而且根在那個 Client 存在，而且來源自己沒被藏起（所有讀可見性的地方；給看不覆蓋跟隨，藏起在兩種模式都有效，I4-net N1）；(3) 目標不在那個 Client 時照作者的選擇扣下整個來源實體或那一格；Client 插入前先查目標；(4) 一則結構更新＝一次 commit：伺服器每個編號一個淨結果（生成、刪除、改了、替換），Client 先完整解析成結果，再套進 World，Kernel 的連帶處理只碰到結果裡也不在的；(5) K3 不回滾的來源等來源與目標都在 World 裡、而且目標的生成已決定過才寫；(6) 協議雜湊收複製的關係來源的宣告（不收跟隨）。目標側的順序不跨端保證。守衛：`net.relationship`、`net.relationship_compile_fail`；突變 `nr-*`（I4-net N1：`[nr-hide-*]`、`[nt-vis-hide-everything]`、`[nt-vis-last-call-wins]`，突變 `nr-hide-*`、`nr-show-keeps-hidden`）。
+
+<a id="nt-12"></a>
+**NT-12 通道的分工。**〔`v8-arch-gyo2-net-channels`；[通道宣告](net-channels-declaration.zh-Hant.md)第 4.9 節；實作，合併前核准定稿〕
+1. net 的四條同步通道只放第 7 節表上的訊息；產品的訊息只走產品登記的通道（`NT-E7`）。
+2. 兩端的通道表（同步的＋產品的：名字、種類、方向、順序）與傳輸的 wire 設定（mtu、`maxMessageBytes`、`reliableWindow`）一致，由協議版本與協議雜湊保證：`facts.protocolHash` 是登記的雜湊（`NetRegistry::Hash`，訊息帶 `:ch=<通道名>`、不等結構的帶 `:independent`）和傳輸的雜湊（`NetService::TransportHash`）合起來；不一致就不連線（`ProtocolMismatch`）。優先度與重送設定只影響送方，不進。
+3. 傳輸層照第 4 節交出：可靠的恰好一次（有序的照順序）；不可靠的最多一次；序列的交出的序號只增。net 在傳輸層之上丟掉的（舊世代、舊 epoch、錯通道）都計數。
+4. 伺服器訊息不論走哪條通道、哪種可靠性，都不在它要的結構 tick 套用前交給 World（C-MS1）；結構被拒送時要的結構是本 tick，之後一定有一則結構更新（`structureOwed`）。登記成不等結構的（`Independent`）除外。
+5. 同一個（實體, wire）的值與差分固定走同一條通道（`kValuesChannel`）；值不分到第二條通道。要拆要先問使用者（改差分的 DI-4：游標一個（實體, wire）一個，前提是一條通道）。
+6. 確認、`DiffReset` 與 resync 留在同一條有序可靠通道（`kConfirmChannel`），伺服器照 Client 寫的順序讀到。要分開，要先讓確認帶序號或世代。
+7. Client 訊息不因和 resync 走不同通道而丟：比伺服器帳本新的 epoch 先保留，帳本跟上後交出。
+
+守衛：`net.channel`（C2～C6、C9～C12）、`net.diff` 的 C7、`net.channelkind`（C1）；突變 `nch-*`（宣告第 7 節）。(6) 的 C8（亂序的 C→S 上要整份）移到差分修正卡：它在本卡之前就因差分的既有缺陷失敗（宣告第 13 節 X-7）。
 
 ### Replacement Criteria
 
@@ -574,3 +610,8 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 - **RC-NT19**：斷層（DI-4 說它不會出現）靠 `DiffReset` 一次來回修好；在那之前 Client 的 World 保留斷層前的值。
 - **RC-NT20**（E-b，實作，合併前核准定稿）：生成的 codec 不支援 `std::map`（有序，可以安全支援）、有基底類別的型別、C 陣列、超過 32 個欄位的 aggregate。有點名的使用者時再加。
 - **RC-NT21**（E-b，實作，合併前核准定稿）：存檔（`save_version`）不用 `FieldCodec`；它是 net 的。存檔要從欄位生成時再看（簽名與版本的規則可以共用，wire 的穩定性要求不同）。
+- **RC-NT22**（`v8-arch-gyo2-net-channels`，實作，合併前核准定稿）：`reliableWindow`、送件佇列的上限整條連線共用，不分通道（重送設定已分通道）。有點名的產品因一條通道塞滿而讓別條被拒時再分。
+- **RC-NT23**（同上）：通道表在 Product 層；同一條連線上換 World 不換通道表。
+- **RC-NT24**（同上）：優先度只排片的先後，沒有頻寬分配與 lightyear 的 `send_frequency`。
+- **RC-NT25**（同上）：只有 GYO 自己的 `Connection`；自帶通道的 backend（replicon `channels.rs:26-28`、lightyear `RepliconChannelMap`）的對應沒有做。換 backend 時，adapter 讀同一份通道表、開同樣或更強保證的通道。
+- **RC-NT26**（同上）：伺服器為新的 epoch 保留的 Client 訊息（`NetInbox::early`）每個 Peer 最多 `inboxCapacity` 則，超過的計 `StaleEpoch`；保留中的不計數，帳本永遠到不了那個 epoch 時（寫壞的 Client）一直留到斷線。Client 的 resync 被自己的連線拒送時下一幀再送（不會因此到不了）。伺服器 World 換掉時，保留的連同舊 World 的 `NetInbox` 一起消失、不計數（同舊 World 的 `undecoded`、`PeerLedger::drops`）。有點名的情境要逾時再加。

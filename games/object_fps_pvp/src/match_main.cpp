@@ -40,6 +40,7 @@
 #include "object_fps_pvp/match/LoadThreads.hpp"
 #include "object_fps_pvp/match/PlayerRoster.hpp"
 #include "object_fps_pvp/world/Config.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include "gyo/GameConfig.hpp"
@@ -326,6 +327,7 @@ int main(int argc, char** argv) {
     description.options.Set(assets);
     description.configure = [](O::ProductSetup& setup) { PW::ConfigureGame(setup); };
     N::NetProductOptions net;
+    net.channels = object_fps_pvp::world::NetChannels();
     net.role = N::NetRole::Server;
     net.bind = GYO::Engine::OS::SocketAddress::Any(port);
     net.admission = admission ? PW::MatchAdmission(seats, std::move(*admission)) : PW::SeatAdmission(seats);

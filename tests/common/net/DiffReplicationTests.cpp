@@ -365,9 +365,15 @@ struct Options {
 // The server's end of the memory link, counting the bytes it sends (T15).
 class CountingLink final : public N::Link {
 public:
-    CountingLink(std::shared_ptr<N::Link> inner, std::shared_ptr<std::uint64_t> bytes) : inner_(std::move(inner)), bytes_(std::move(bytes)) {}
+    CountingLink(std::shared_ptr<N::Link> inner, std::shared_ptr<std::uint64_t> bytes, std::shared_ptr<std::vector<std::uint64_t>> pieces)
+        : inner_(std::move(inner)), bytes_(std::move(bytes)), pieces_(std::move(pieces)) {}
     N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override {
         *bytes_ += datagram.size();
+        // The pieces sent on each channel (NT-12 (5)).
+        if (const auto summary = N::Connection::Inspect(datagram)) {
+            if (pieces_->size() < summary->piecesPerChannel.size()) pieces_->resize(summary->piecesPerChannel.size());
+            for (std::size_t c = 0; c < summary->piecesPerChannel.size(); ++c) (*pieces_)[c] += summary->piecesPerChannel[c];
+        }
         return inner_->Send(to, datagram);
     }
     N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override { return inner_->Receive(buffer); }
@@ -375,6 +381,7 @@ public:
 private:
     std::shared_ptr<N::Link> inner_;
     std::shared_ptr<std::uint64_t> bytes_;
+    std::shared_ptr<std::vector<std::uint64_t>> pieces_;
 };
 
 void RegisterTrails(O::WorldSetup& s, const Options options) {
@@ -537,6 +544,8 @@ struct Trails {
     std::vector<std::unique_ptr<O::Product>> clientProducts;
     bool rollsBack = false;
     std::shared_ptr<std::uint64_t> serverBytes = std::make_shared<std::uint64_t>(0);
+    // The pieces the server sent, by channel.
+    std::shared_ptr<std::vector<std::uint64_t>> serverPieces = std::make_shared<std::vector<std::uint64_t>>();
     // DI-1 over every client, and each client's own.
     std::uint64_t checks = 0;
     std::uint64_t failures = 0;
@@ -573,7 +582,7 @@ struct Trails {
         server = GameEnd(N::NetRole::Server, {});
         server.build = [options](O::WorldSetup& s) { RegisterTrails(s, options); };
         if (options.rollsBack) server.authority = std::make_shared<GYO::Engine::Authority::ServerAuthorityStrategy>();
-        server.net.link = std::make_shared<CountingLink>(std::make_shared<HubLink>(std::move(serverEnds)), serverBytes);
+        server.net.link = std::make_shared<CountingLink>(std::make_shared<HubLink>(std::move(serverEnds)), serverBytes, serverPieces);
         server.net.clock = reader;
         server.net.seed = 17;
         auto s = O::Product::Build(Describe(server), Units(true));
@@ -1250,6 +1259,32 @@ TEST_CASE("diff: T20 a client that cannot apply the operations asks for the Trai
     CHECK(run.Replica().diffResetsSent == 1);
     CHECK(run.Ledger().diffResetsReceived == 1);
     CHECK(Whole(run.Ledger(), N::DiffWhole::ClientAsked) == 1);
+}
+
+// ---- The net channels (net channels declaration 6.1, C7): the values and their operations keep one channel.
+
+TEST_CASE("diff: C7 the values and their operations go on the values' channel only (NT-12 (5))") {
+    Trails run(Impaired(3000, 1500, 3000));
+    auto lost = std::make_shared<std::uint64_t>(0);
+    run.links[0].first.SetInjectionObserver([lost](N::MemoryLink::Injection kind, std::span<const std::byte> datagram) {
+        if (kind != N::MemoryLink::Injection::Loss) return;
+        const auto summary = N::Connection::Inspect(datagram);
+        if (summary && summary->piecesPerChannel.size() > N::kValuesChannel) *lost += summary->piecesPerChannel[N::kValuesChannel];
+    });
+    run.Frames(260);
+    CheckEnd(run);
+    const std::vector<std::uint64_t>& pieces = *run.serverPieces;
+    REQUIRE(pieces.size() > N::kValuesChannel);
+    CHECK(pieces[N::kValuesChannel] > 0);
+    std::uint64_t elsewhere = 0;
+    for (std::size_t c = 0; c < pieces.size(); ++c) {
+        if (c != N::kStructureChannel && c != N::kValuesChannel) elsewhere += pieces[c];
+    }
+    CHECK_MESSAGE(elsewhere == 0, "[nch-c7-one-channel] the server sends on the structure's and the values' channels only");
+    const N::PeerLedger ledger = run.Ledger();
+    CHECK_MESSAGE(ledger.valuePartsSent == run.Replica().valuePartsReceived + *lost,
+                  "[nch-c7-one-channel] every value part sent is received or lost on the values' channel: sent " << ledger.valuePartsSent
+                      << ", received " << run.Replica().valuePartsReceived << ", lost " << *lost);
 }
 
 // ---- T22 a write without ApplyDiff in the same System call as ApplyDiff (v8-arch-gyo2-diff-write-detection,

@@ -42,6 +42,7 @@
 
 #include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
@@ -427,6 +428,7 @@ struct Lone {
         O::ProductDescription description;
         description.name = "pvp-match";
         N::NetProductOptions net;
+        net.channels = object_fps_pvp::world::NetChannels();
         net.role = N::NetRole::Server;
         net.link = std::make_shared<N::MemoryLink>(links.first);
         net.clock = [c = clock] { return *c; };
@@ -617,6 +619,7 @@ struct Net {
             O::ProductDescription description;
             description.name = "pvp-match";
             N::NetProductOptions net;
+            net.channels = object_fps_pvp::world::NetChannels();
             net.role = N::NetRole::Server;
             net.link = std::make_shared<HubLink>(serverEnds);
             net.clock = reader;
@@ -633,6 +636,7 @@ struct Net {
             O::ProductDescription description;
             description.name = "pvp-client";
             N::NetProductOptions net;
+            net.channels = object_fps_pvp::world::NetChannels();
             net.role = N::NetRole::Client;
             net.link = std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second);
             net.clock = reader;
