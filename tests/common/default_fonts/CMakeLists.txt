@@ -3,7 +3,7 @@
 # from the real register (gyo_product_units), so world_default_fonts is carried as config/modules.csv says.
 add_executable(gyo_default_fonts_tests DefaultFontsTests.cpp)
 gyo_product_units(gyo_default_fonts_tests MODULES world_picking world_ui)
-target_link_libraries(gyo_default_fonts_tests PRIVATE GYO::DefaultFonts GYO::WorldDefaultFonts GYO::Ui GYO::Text
+target_link_libraries(gyo_default_fonts_tests PRIVATE GYO::DefaultFonts GYO::WorldDefaultFonts GYO::Ui GYO::Text GYO::Asset
     doctest::doctest)
 target_compile_definitions(gyo_default_fonts_tests PRIVATE
     GYO_DEFAULT_FONTS_TEST_LATIN_FONT="${GYO_REPOSITORY_ROOT}/tests/common/text/fonts/GyoTextTestLatin.ttf")

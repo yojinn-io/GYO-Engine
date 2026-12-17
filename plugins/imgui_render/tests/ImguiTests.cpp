@@ -976,9 +976,9 @@ TEST_CASE("imgui_context: two Products interleaved each use their own context, g
 // ---- T0-k: the font.
 
 TEST_CASE("imgui_font: Japanese glyphs from the engine's font by default, no asset read") {
-    // The default font alone (BIZ UDPGothic has 日本語), without the default fallback fonts.
+    // The default list's first font alone (BIZ UDPGothic has 日本語), nothing merged into it.
     WI::WorldImguiOptions options;
-    options.fallbackFonts.clear();
+    options.fonts.resize(1);
     auto p = WithCamera(&options);
     bool found = false;
     widget = [&] {
@@ -994,8 +994,7 @@ TEST_CASE("imgui_font: Japanese glyphs from the engine's font by default, no ass
 
 TEST_CASE("imgui_font: no font bytes, Dear ImGui's own font") {
     WI::WorldImguiOptions options;
-    options.font = {};
-    options.fallbackFonts.clear();
+    options.fonts.clear();
     auto p = WithCamera(&options);
     bool latin = false;
     bool kanji = true;
@@ -1061,7 +1060,7 @@ std::span<const std::byte> TestFontBytes(const char* path) {
     return file->second;
 }
 
-TEST_CASE("imgui_font: fallback fonts are merged into the font, in order, for the characters it lacks") {
+TEST_CASE("imgui_font: the fonts after the first are merged into it, in order, for the characters it lacks") {
     // GyoTextTestLatin has A and no kana; GyoTextTestKana and the engine's first font both have の; only the engine's
     // has 語.
     constexpr ImWchar kLatin = static_cast<ImWchar>(U'A');
@@ -1095,14 +1094,13 @@ TEST_CASE("imgui_font: fallback fonts are merged into the font, in order, for th
     };
 
     WI::WorldImguiOptions alone;
-    alone.font = TestFontBytes(GYO_IMGUI_TEST_LATIN_FONT);
-    alone.fallbackFonts.clear();
+    alone.fonts = {TestFontBytes(GYO_IMGUI_TEST_LATIN_FONT)};
     const Found without = glyphsOf(alone);
-    CHECK_MESSAGE((without.latin && !without.kana), "[imgui-font-fallback] without fallback fonts: A, no の");
+    CHECK_MESSAGE((without.latin && !without.kana), "[imgui-font-fallback] the Latin font alone: A, no の");
 
     WI::WorldImguiOptions merged;
-    merged.font = TestFontBytes(GYO_IMGUI_TEST_LATIN_FONT);
-    merged.fallbackFonts = {TestFontBytes(GYO_IMGUI_TEST_KANA_FONT), GYO::Engine::DefaultFonts::Fonts()[0].bytes};
+    merged.fonts = {TestFontBytes(GYO_IMGUI_TEST_LATIN_FONT), TestFontBytes(GYO_IMGUI_TEST_KANA_FONT),
+                    GYO::Engine::DefaultFonts::Fonts()[0].bytes};
     const Found with = glyphsOf(merged);
     CHECK_MESSAGE(with.latin, "[imgui-font-fallback] A from the font");
     CHECK_MESSAGE(with.kana, "[imgui-font-fallback] の is a glyph of the font, loaded from a fallback");

@@ -68,13 +68,13 @@ private:
         Text::HorizontalAlign align = Text::HorizontalAlign::Left;
         std::optional<std::uint32_t> maxWidthBits;
         std::string text;
-        // How many fallback fonts the layout tried: the order only grows, so a layout made before one was added is
-        // not taken for one with it (and its pointer stays valid until the next EndFrame).
-        std::size_t fallbackCount = 0;
+        // The fallback order's revision the layout was made with: a layout made before the order changed is not
+        // taken for one after it (and its pointer stays valid until the next EndFrame).
+        std::uint64_t fallbackRevision = 0;
 
         friend bool operator<(const Key& a, const Key& b) {
-            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text, a.fallbackCount) <
-                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text, b.fallbackCount);
+            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text, a.fallbackRevision) <
+                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text, b.fallbackRevision);
         }
     };
     struct Entry {
@@ -87,6 +87,8 @@ private:
     Text::GlyphAtlas atlas_;
     std::map<std::string, Text::FontId, std::less<>> fonts_;
     std::vector<Text::FontId> fallbacks_;
+    // One more each time fallbacks_ changes; never less.
+    std::uint64_t fallbackRevision_ = 0;
     std::map<Key, Entry> layouts_;
 };
 

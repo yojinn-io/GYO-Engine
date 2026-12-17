@@ -96,6 +96,12 @@ Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `clau
   - 字型加不進去時記在 Resource `DefaultFontsState`，World 照常跑。
 - **大小**：嵌入的兩個字型合計 10,198,628 bytes。每建一個 World，`FontData::FromBytes` 會各複製一次（宣告的停止條件寫的「先照做、記數字」）。
 - **突變**：`default_fonts` 8 條、imgui 3 條新加，加上殺它的測試被改過的 4 條重跑，再加預覽 1 條，全部 killed。
+- **純粹審查（Fable／high）後修正**：
+  - B1（use-after-free）：`world_default_fonts` 在 World 第一次建起來時把清單讀成 `FontData`、放進 Product 的 buffer（以 World 名為鍵）；World 替換時 `Build` 再跑也只拿這份，不再讀選項借用的位元組。審查寫的是 prepare 的 lambda 重讀，實際上替換時 `Build` 本身也重跑、重讀選項，所以只把讀取搬進 `Build` 修不好，改放 Product 的 buffer。測試 `the author's bytes are read when the Product is built, …`（`[df-world-replace]`），突變 `df-world-replace-reads-again`。
+  - B2（id 撞名）：加進 `UiText` 的 id 改成 `Asset::AddedAssetId("default_fonts." + 名字)`，`modules.csv` 的 `private_depends` 加 `asset`。測試 `a document's font under a fallback's name is the document's`（`[df-world-id]`），突變 `df-world-id-bare-name`。
+  - D1：`WorldImguiOptions` 的 `font`＋`fallbackFonts` 合成一份有序清單 `fonts`（預設＝`Fonts()` 全部的位元組），拿掉 `EngineFallbackFonts()`；imgui 的字型突變照新形改寫，`tools-imgui-font-default-first-again` 改成 `tools-imgui-font-first-merged-again`（merge 從第一個開始）。
+  - D5：`UiText` 快取鍵的 `fallbackCount` 改成單調遞增的 `fallbackRevision_`（清單真的變動時才加一）；突變加 `ui-text-fallback-revision-unchanged`（`[ui-text-fallback-cache-kept]`）。
+  - T3：`DefaultFontsOptions::fallbacks` 的預設改成明確的 `std::vector(begin, end)`，拿掉多餘的預設建構子。
 
 ## 和宣告不同的地方
 

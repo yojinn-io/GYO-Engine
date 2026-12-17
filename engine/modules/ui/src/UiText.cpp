@@ -37,6 +37,7 @@ Text::TextResult<void> UiText::AddFallbackFont(std::string id, const Text::FontD
     }
     if (std::find(fallbacks_.begin(), fallbacks_.end(), font->second) == fallbacks_.end()) {
         fallbacks_.push_back(font->second);
+        ++fallbackRevision_;
     }
     return {};
 }
@@ -54,7 +55,7 @@ const Text::TextLayout* UiText::Layout(const std::string_view fontId, const floa
     std::optional<std::uint32_t> maxWidthBits;
     if (breakWidth) maxWidthBits = std::bit_cast<std::uint32_t>(*breakWidth);
     Key key{std::string(fontId), std::bit_cast<std::uint32_t>(sizePx), align, maxWidthBits, std::string(utf8),
-            fallbacks_.size()};
+            fallbackRevision_};
     if (const auto found = layouts_.find(key); found != layouts_.end()) {
         found->second.used = true;
         return &found->second.layout;

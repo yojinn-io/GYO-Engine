@@ -1059,8 +1059,8 @@
         "ui-wrap-binding-declaration 3.1"
       ],
       "file": "engine/modules/ui/include/engine/ui/UiText.hpp",
-      "find": "            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text, a.fallbackCount) <\n                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text, b.fallbackCount);",
-      "replace": "            return std::tie(a.font, a.sizeBits, a.align, a.text, a.fallbackCount) <\n                   std::tie(b.font, b.sizeBits, b.align, b.text, b.fallbackCount);",
+      "find": "            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text, a.fallbackRevision) <\n                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text, b.fallbackRevision);",
+      "replace": "            return std::tie(a.font, a.sizeBits, a.align, a.text, a.fallbackRevision) <\n                   std::tie(b.font, b.sizeBits, b.align, b.text, b.fallbackRevision);",
       "target": "gyo_ui_tests",
       "cases": "ui_layout: line_break*",
       "expect": "\\[ui\\-wrap\\-breaks\\]"
@@ -2241,16 +2241,29 @@
     },
     {
       "id": "ui-text-cache-key-no-fallbacks",
-      "what": "UiText's cache does not tell a layout made before a fallback font was added from one after",
+      "what": "UiText's cache does not tell a layout made before the fallback order changed from one after",
       "guards": [
         "ui 4.4"
       ],
       "file": "engine/modules/ui/include/engine/ui/UiText.hpp",
-      "find": "            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text, a.fallbackCount) <\n                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text, b.fallbackCount);",
+      "find": "            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text, a.fallbackRevision) <\n                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text, b.fallbackRevision);",
       "replace": "            return std::tie(a.font, a.sizeBits, a.align, a.maxWidthBits, a.text) <\n                   std::tie(b.font, b.sizeBits, b.align, b.maxWidthBits, b.text);",
       "target": "gyo_ui_tests",
       "cases": "ui_layout:*",
       "expect": "\\[ui\\-text\\-fallback\\-cache\\]"
+    },
+    {
+      "id": "ui-text-fallback-revision-unchanged",
+      "what": "the fallback order's revision goes up when a font already in the order is added again (the order did not change)",
+      "guards": [
+        "ui 4.4"
+      ],
+      "file": "engine/modules/ui/src/UiText.cpp",
+      "find": "        fallbacks_.push_back(font->second);\n        ++fallbackRevision_;\n    }\n",
+      "replace": "        fallbacks_.push_back(font->second);\n    }\n    ++fallbackRevision_;\n",
+      "target": "gyo_ui_tests",
+      "cases": "ui_layout:*",
+      "expect": "\\[ui\\-text\\-fallback\\-cache\\-kept\\]"
     }
   ]
 }

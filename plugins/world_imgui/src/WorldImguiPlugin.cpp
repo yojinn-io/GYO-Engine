@@ -158,19 +158,19 @@ public:
         return *directory + "/" + kSettingsFileName;
     }
 
-    // The font of the options at their size, then their fallback fonts merged into it in order; no bytes: Dear
-    // ImGui's own (Latin only), the fallback fonts merged all the same. Bytes that are not a font are the author's
-    // mistake: Dear ImGui's assertion (IM_ASSERT, GYO_ASSERT) stops there.
+    // The options' first font at their size, then the others merged into it in order; no font: Dear ImGui's own
+    // (Latin only). Bytes that are not a font are the author's mistake: Dear ImGui's assertion (IM_ASSERT,
+    // GYO_ASSERT) stops there.
     static void AddFont(ImFontAtlas& atlas, const WorldImguiOptions& options) {
-        if (options.font.empty()) {
+        if (options.fonts.empty()) {
             ImFontConfig config;
             config.SizePixels = options.fontSize;
             atlas.AddFontDefault(&config);
-        } else {
-            Img::AddFontFromBytes(atlas, options.font, options.fontSize);
+            return;
         }
-        for (const std::span<const std::byte> fallback : options.fallbackFonts) {
-            Img::MergeFontFromBytes(atlas, fallback, options.fontSize);
+        Img::AddFontFromBytes(atlas, options.fonts.front(), options.fontSize);
+        for (std::size_t index = 1; index < options.fonts.size(); ++index) {
+            Img::MergeFontFromBytes(atlas, options.fonts[index], options.fontSize);
         }
     }
 
@@ -709,13 +709,6 @@ Kernel::SystemOptions MountedAt(std::string name, const std::string& schedule, c
 }
 
 } // namespace
-
-std::vector<std::span<const std::byte>> EngineFallbackFonts() {
-    const std::span<const Engine::DefaultFonts::EmbeddedFont> fonts = Engine::DefaultFonts::Fonts();
-    std::vector<std::span<const std::byte>> bytes;
-    for (const Engine::DefaultFonts::EmbeddedFont& font : fonts.subspan(1)) bytes.push_back(font.bytes);
-    return bytes;
-}
 
 void WorldImguiPlugin::Build(Engine::Orchestration::WorldSetup& setup) {
     const WorldImguiOptions options = OptionsOf(setup.Options<WorldImguiOptions>());

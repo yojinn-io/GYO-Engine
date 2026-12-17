@@ -1228,6 +1228,12 @@ T4 ui_editor
    - `performance-overlay-declaration.zh-Hant.md` 第 139 行「GYO 的 Engine 不帶字型（授權與大小）」由使用者的統一方案推翻。
    - overlay「沒給字型就是啟動錯誤」這一批不改（改成用 Engine 預設要改 overlay 的公開選項），列〈後續小事〉。
 
+**實作後的形**（12-17，卡片判；經過見 dev_log）：
+- World 的部分另立 Module `world_default_fonts`，照 `ui`／`world_ui` 的分法。這樣 imgui 只連字型的位元組那一份。
+- `WorldImguiOptions` 的 `font`＋`fallbackFonts` 經純粹審查（D1）改成單一有序清單 `fonts`：第一個是主字型，其餘以 MergeMode 合併；清單空就用 Dear ImGui 自己的字型。上面第 4 點的兩個欄位以這個為準。
+- Engine 的字型在 UiText 的 id 改成放入值的形式（`+default_fonts.<PostScript 名>`），不會和文件字型的 asset id 撞名（審查 B2）。
+- 列了 Module 名單的 World（ui_editor 的文件 World、Object_PvP 的 client）要自己列 `world_default_fonts`，和 boot_logo 的規則一樣。上面第 4 點「Module 在就自動有」只對沒列名單的 World 成立。
+
 **`fe6137fa0` 怎麼接**：
 
 - `UiText::AddFallbackFont` 保留，是 world_ui 這一側的機制（Godot 的 `Font::set_fallbacks`）。

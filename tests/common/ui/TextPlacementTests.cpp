@@ -165,7 +165,8 @@ TEST_CASE("ui_layout: a fallback font added after a text was laid out is used wh
 
     // A fallback font added again keeps its place: the order is unchanged and the cached layout is the one reused.
     REQUIRE(text.AddFallbackFont("kana", GYO::Test::UiSupport::Font(GYO_UI_TEST_KANA_FONT)));
-    CHECK(text.Layout("latin", 16.0F, kText) == after);
+    CHECK_MESSAGE(text.Layout("latin", 16.0F, kText) == after,
+                  "[ui-text-fallback-cache-kept] the order did not change: the cached layout is the one reused");
     // An id already added keeps its font (other bytes under it are not read); as the layout's own font it is not
     // repeated in the order.
     REQUIRE(text.AddFallbackFont("latin", GYO::Test::UiSupport::Font(GYO_UI_TEST_KANA_FONT)));

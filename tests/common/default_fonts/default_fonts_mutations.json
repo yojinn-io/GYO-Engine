@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of default_fonts and world_default_fonts (docs/architecture/target/v2/default-fonts.zh-Hant.md; tools-port-declaration 7.8.12, v8-arch-gyo2-tools-ui). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added: the embedding itself (without it nothing links), and AddFallbackFont failing after FontData::FromBytes accepted the bytes (only memory can fail there: no test reaches it). The world_imgui defaults' mutants are in plugins/imgui_render/tests/imgui_mutations.json (tools-imgui-font-default-*). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/common/default_fonts/default_fonts_mutations.json.",
+ "description": "Declared mutants of default_fonts and world_default_fonts (docs/architecture/target/v2/default-fonts.zh-Hant.md; tools-port-declaration 7.8.12, v8-arch-gyo2-tools-ui). One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added: the embedding itself (without it nothing links), and AddFallbackFont failing after FontData::FromBytes accepted the bytes (only memory can fail there: no test reaches it). The world_imgui defaults' mutants are in plugins/imgui_render/tests/imgui_mutations.json (tools-imgui-font-*). Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <build> --cmake <cmake> --catalog tests/common/default_fonts/default_fonts_mutations.json.",
  "mutants": [
   {
    "id": "df-fonts-swapped",
@@ -37,8 +37,8 @@
     "default-fonts 3"
    ],
    "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
-   "find": "        if (auto added = text.AddFallbackFont(std::string(font.name), data.value()); !added) {",
-   "replace": "        if (auto added = text.AddFont(std::string(font.name), data.value()); !added) {",
+   "find": "        if (auto added = text.AddFallbackFont(font.id, font.data.value()); !added) {",
+   "replace": "        if (auto added = text.AddFont(font.id, font.data.value()); !added) {",
    "target": "gyo_default_fonts_tests",
    "cases": "default_fonts:*",
    "expect": "\\[df-world-fallback\\]"
@@ -51,7 +51,7 @@
     "tools-port-declaration 7.8.12 point 3"
    ],
    "file": "engine/modules/world_default_fonts/include/engine/world_default_fonts/WorldDefaultFontsModule.hpp",
-   "find": "    std::vector<DefaultFonts::EmbeddedFont> fallbacks{DefaultFonts::Fonts().begin(), DefaultFonts::Fonts().end()};",
+   "find": "    std::vector<DefaultFonts::EmbeddedFont> fallbacks =\n        std::vector<DefaultFonts::EmbeddedFont>(DefaultFonts::Fonts().begin(), DefaultFonts::Fonts().end());",
    "replace": "    std::vector<DefaultFonts::EmbeddedFont> fallbacks;",
    "target": "gyo_default_fonts_tests",
    "cases": "default_fonts:*",
@@ -64,8 +64,8 @@
     "default-fonts 3"
    ],
    "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
-   "find": "    for (const DefaultFonts::EmbeddedFont& font : fonts) {",
-   "replace": "    for (const DefaultFonts::EmbeddedFont& font : std::vector(fonts.rbegin(), fonts.rend())) {",
+   "find": "    for (const ReadFont& font : fonts) {",
+   "replace": "    for (const ReadFont& font : std::vector(fonts.rbegin(), fonts.rend())) {",
    "target": "gyo_default_fonts_tests",
    "cases": "default_fonts:*",
    "expect": "\\[df-world-order\\]"
@@ -77,8 +77,8 @@
     "default-fonts 4"
    ],
    "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
-   "find": "    const DefaultFontsOptions& options = given != nullptr ? *given : defaults;",
-   "replace": "    const DefaultFontsOptions& options = given != nullptr ? defaults : defaults;",
+   "find": "        const DefaultFontsOptions& options = given != nullptr ? *given : defaults;",
+   "replace": "        const DefaultFontsOptions& options = given != nullptr ? defaults : defaults;",
    "target": "gyo_default_fonts_tests",
    "cases": "default_fonts:*",
    "expect": "\\[df-world-options\\]"
@@ -91,7 +91,7 @@
     "AGENTS 1.9"
    ],
    "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
-   "find": "            state.failures.push_back(Unusable(font, data.error()));\n            continue;\n",
+   "find": "            state.failures.push_back(Unusable(font, font.data.error()));\n            continue;\n",
    "replace": "            continue;\n",
    "target": "gyo_default_fonts_tests",
    "cases": "default_fonts:*",
@@ -104,11 +104,39 @@
     "default-fonts 5"
    ],
    "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
-   "find": "            state.failures.push_back(Unusable(font, data.error()));\n            continue;\n",
-   "replace": "            state.failures.push_back(Unusable(font, data.error()));\n            break;\n",
+   "find": "            state.failures.push_back(Unusable(font, font.data.error()));\n            continue;\n",
+   "replace": "            state.failures.push_back(Unusable(font, font.data.error()));\n            break;\n",
    "target": "gyo_default_fonts_tests",
    "cases": "default_fonts:*",
    "expect": "\\[df-world-failure-goes-on\\]"
+  },
+  {
+   "id": "df-world-replace-reads-again",
+   "what": "each build of the World (a replacement too) reads the options' bytes again, not the fonts read at the World's first build",
+   "guards": [
+    "default-fonts 3",
+    "pure review B1 (v8-arch-gyo2-tools-ui)"
+   ],
+   "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
+   "find": "    if (!list) {\n",
+   "replace": "    {\n",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-world-replace\\]"
+  },
+  {
+   "id": "df-world-id-bare-name",
+   "what": "a font of the list is added to UiText under its bare name, an id a document's font may have",
+   "guards": [
+    "default-fonts 1",
+    "pure review B2 (v8-arch-gyo2-tools-ui)"
+   ],
+   "file": "engine/modules/world_default_fonts/src/WorldDefaultFontsModule.cpp",
+   "find": "        std::string id = Asset::AddedAssetId(\"default_fonts.\" + name).Text();\n",
+   "replace": "        std::string id = name;\n",
+   "target": "gyo_default_fonts_tests",
+   "cases": "default_fonts:*",
+   "expect": "\\[df-world-id\\]"
   }
  ]
 }

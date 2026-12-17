@@ -14,7 +14,7 @@
 
 - 文件 World 放一個 2D 相機在主目標上（`Camera`、`Camera2d`、`CameraTarget{}`、`Projection`）。UI 畫在這個相機上。
 - 工具的 widget 是文件 World 的 System，掛在 `Update`（`ImguiBegin` 在 `PreUpdate`、`input` 的集合之後；`ImguiEnd` 在 `PostUpdate`）。System 裡直接呼叫 `ImGui::…`：那一刻這個 World 的 context 是 current 的，`ImguiEnd` 之後還給執行緒原來的 context。
-- 設定：文件 World 的 `options` 放 `WorldImguiOptions`（字型與字的大小、`imgui.ini` 的位置、`ImguiBegin`／`ImguiEnd` 掛在哪）。字型預設是 Engine 的字型（Engine Module `default_fonts`，[default-fonts.zh-Hant.md](../../docs/architecture/target/v2/default-fonts.zh-Hant.md)）：`font` 是 BIZ UDPGothic，`fallbackFonts` 是 Noto Sans CJK TC（BIZ 沒有的字，例：說、啟）。`font` 給別的字型檔的位元組（要活得比 World 久），給空的就用 Dear ImGui 自己的字型（只有拉丁字母）；`fallbackFonts` 給別的清單或空的。`imgui.ini` 寫在 `settingsDirectory`，沒給時寫在 `UserDataDirectory(settingsOrganization, settingsApplication)`；兩者都沒有就不存。
+- 設定：文件 World 的 `options` 放 `WorldImguiOptions`（字型與字的大小、`imgui.ini` 的位置、`ImguiBegin`／`ImguiEnd` 掛在哪）。字型是一份有序清單 `fonts`，預設是 Engine 的字型（Engine Module `default_fonts`，[default-fonts.zh-Hant.md](../../docs/architecture/target/v2/default-fonts.zh-Hant.md)）：BIZ UDPGothic，接著 Noto Sans CJK TC（BIZ 沒有的字，例：說、啟）。第一個是主字型，其餘依序 merge 進去；給別的清單就換（每個字型檔的位元組要活得比 World 久），給空的就用 Dear ImGui 自己的字型（只有拉丁字母）。`imgui.ini` 寫在 `settingsDirectory`，沒給時寫在 `UserDataDirectory(settingsOrganization, settingsApplication)`；兩者都沒有就不存。
 
 ## 相機
 

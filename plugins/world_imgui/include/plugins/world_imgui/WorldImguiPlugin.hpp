@@ -51,23 +51,21 @@ struct ImguiEndSystem final {
     static constexpr std::string_view kName = "ImguiEnd";
 };
 
-// The bytes of the engine's fonts after the first (default_fonts' Fonts()), in their order: WorldImguiOptions's
-// fallbackFonts by default.
-[[nodiscard]] std::vector<std::span<const std::byte>> EngineFallbackFonts();
-
 // WorldDescription::options; none given: these.
 struct WorldImguiOptions final {
     std::string schedule = std::string(Engine::Orchestration::DefaultSchedules::frame);
     std::string beginStage = std::string(Engine::Orchestration::DefaultSchedules::preUpdate);
     std::string endStage = std::string(Engine::Orchestration::DefaultSchedules::postUpdate);
-    // The font file's bytes, which must outlive the World: the engine's first font (default_fonts' Fonts()[0], BIZ
-    // UDPGothic) by default; empty: Dear ImGui's own (Latin only). Bytes that are not a font stop at Dear ImGui's
-    // assertion (a programmer error).
-    std::span<const std::byte> font = Engine::DefaultFonts::Fonts()[0].bytes;
-    // Fonts merged into that one, in this order (Imgui::MergeFontFromBytes): a character the font has no glyph for is
-    // drawn from the first of these that has one. Each file's bytes must outlive the World, as font's. By default the
-    // engine's other fonts (EngineFallbackFonts: Noto Sans CJK TC).
-    std::vector<std::span<const std::byte>> fallbackFonts = EngineFallbackFonts();
+    // The font files' bytes, in order, each of which must outlive the World: the first is the font, the ones after it
+    // are merged into it in this order (Imgui::MergeFontFromBytes), so a character the font has no glyph for is drawn
+    // from the first of them that has one. By default the engine's fonts in their order (default_fonts' Fonts(): BIZ
+    // UDPGothic, then Noto Sans CJK TC). Empty: Dear ImGui's own (Latin only). Bytes that are not a font stop at Dear
+    // ImGui's assertion (a programmer error).
+    std::vector<std::span<const std::byte>> fonts = [] {
+        std::vector<std::span<const std::byte>> bytes;
+        for (const Engine::DefaultFonts::EmbeddedFont& font : Engine::DefaultFonts::Fonts()) bytes.push_back(font.bytes);
+        return bytes;
+    }();
     // The size Dear ImGui draws text at, in logical pixels.
     float fontSize = 18.0F;
     // Where Dear ImGui keeps its windows' places (imgui.ini; section 4.2, point 10): the directory given, or core/os's

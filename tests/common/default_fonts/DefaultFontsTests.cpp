@@ -5,6 +5,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <fstream>
 #include <iterator>
@@ -15,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "engine/asset/AssetId.hpp"
 #include "engine/default_fonts/DefaultFonts.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
@@ -90,9 +92,15 @@ Laid LayOut(GYO::Kernel::World& world) {
     return laid;
 }
 
-// The FontId UiText gave the font added under id: the font of a layout in it.
-Text::FontId FontOf(GYO::Kernel::World& world, const std::string_view id) {
-    const Text::TextLayout* layout = world.ResourceMut<Ui::UiText>()->Layout(id, 16.0F, "確");
+// The id world_default_fonts adds a font of its list under: an added value's id (Asset::AddedAssetId), which no
+// document's asset id is.
+std::string FallbackId(const std::string_view name) {
+    return GYO::Engine::Asset::AddedAssetId("default_fonts." + std::string(name)).Text();
+}
+
+// The FontId UiText gave the font world_default_fonts added under name: the font of a layout in it.
+Text::FontId FontOf(GYO::Kernel::World& world, const std::string_view name) {
+    const Text::TextLayout* layout = world.ResourceMut<Ui::UiText>()->Layout(FallbackId(name), 16.0F, "確");
     REQUIRE(layout != nullptr);
     REQUIRE(!layout->glyphs.empty());
     return layout->glyphs.front().font;
@@ -153,7 +161,7 @@ TEST_CASE("default_fonts: DefaultFontsOptions gives the list") {
         GYO::Kernel::World& world = GameOf(*product);
         const Laid laid = LayOut(world);
         const Text::FontId noto = FontOf(world, "NotoSansTC-Regular");
-        CHECK_MESSAGE((!world.ResourceMut<Ui::UiText>()->HasFont("BIZUDPGothic-Regular") && laid.notdef == 0 &&
+        CHECK_MESSAGE((!world.ResourceMut<Ui::UiText>()->HasFont(FallbackId("BIZUDPGothic-Regular")) && laid.notdef == 0 &&
                        laid.layout->glyphs[0].font == noto),
                       "[df-world-options] only the options' font: 確 from Noto Sans CJK TC, no BIZ UDPGothic");
     }
@@ -183,4 +191,43 @@ TEST_CASE("default_fonts: a font of the list that cannot be added is told, and t
                   "[df-world-failure] FontUnusable naming the font, the text Module's failure in detail: "
                       << failure.message << " / " << failure.detail);
     CHECK_MESSAGE(LayOut(world).notdef == 0, "[df-world-failure-goes-on] the font after it is added all the same");
+}
+
+TEST_CASE("default_fonts: the author's bytes are read when the Product is built, and a World replaced keeps the fonts") {
+    // The author's copy of Noto Sans CJK TC, overwritten once the Product is built: what the World replaced gets is
+    // what was read then, not the bytes the options still point at.
+    const std::span<const std::byte> noto = DF::Fonts()[1].bytes;
+    std::vector<std::byte> bytes(noto.begin(), noto.end());
+    WDF::DefaultFontsOptions options;
+    options.fallbacks = {DF::EmbeddedFont{"author-noto", bytes}};
+    auto product = Make(true, &options);
+    REQUIRE(LayOut(GameOf(*product)).notdef == 0);
+    std::fill(bytes.begin(), bytes.end(), std::byte{0});
+
+    auto replaced = product->ReplaceWorld("Game", {});
+    REQUIRE_MESSAGE(static_cast<bool>(replaced), (replaced ? std::string() : replaced.error().message));
+    GYO::Kernel::World& world = GameOf(*product);
+    const WDF::DefaultFontsState* state = world.Resource<WDF::DefaultFontsState>();
+    REQUIRE(state != nullptr);
+    CHECK_MESSAGE(state->failures.empty(), "[df-world-replace] the World replaced adds the font read at the build: "
+                                               << (state->failures.empty() ? std::string() : state->failures.front().detail));
+    CHECK_MESSAGE(LayOut(world).notdef == 0, "[df-world-replace] no character is .notdef in the World replaced");
+}
+
+TEST_CASE("default_fonts: a document's font under a fallback's name is the document's") {
+    // A document's font asset id that is a font's name of the list: the id is the author's, the engine's font is
+    // still a fallback. "A說": A is the Latin font's; 說 only Noto Sans CJK TC's.
+    auto product = Make(true);
+    GYO::Kernel::World& world = GameOf(*product);
+    Ui::UiText* text = world.ResourceMut<Ui::UiText>();
+    REQUIRE(text != nullptr);
+    auto latin = Text::FontData::FromBytes(ReadBytes(GYO_DEFAULT_FONTS_TEST_LATIN_FONT));
+    REQUIRE(static_cast<bool>(latin));
+    REQUIRE(static_cast<bool>(text->AddFont("NotoSansTC-Regular", latin.value())));
+    const Text::TextLayout* layout = text->Layout("NotoSansTC-Regular", 16.0F, "A說");
+    REQUIRE(layout != nullptr);
+    REQUIRE(layout->glyphs.size() == 2);
+    CHECK_MESSAGE((layout->glyphs[0].glyph != 0 && layout->glyphs[0].font != layout->glyphs[1].font &&
+                   layout->glyphs[1].glyph != 0),
+                  "[df-world-id] A from the document's font under NotoSansTC-Regular, 說 from the engine's fallback");
 }
