@@ -448,6 +448,7 @@ Engine 機制
 | **#520 開始就全員進 loading 留下的五件**（dev_log `2026_12_16_gyo2_start_to_loading`〈審查〉）：(1) 頁面狀態改成 sum type；(2) rooms 停止時等背景 goroutine 結束；(3) 讀到 started 但沒有自己的接續先時，開房頁沒有出口；(4) `FakeGateway` 預設仍是舊的「start 直接 started」；(5) `kReadsGiveUp` 不能從外面注入。另：`GatewayErrorText` 處理兩個錯誤碼的那一行已走不到，改它會動既有判定，記在宣告 3.2 | #520 合併（2026-12-17，`-1217-merge-520`） | (1)(3) 下一次動開房／loading 頁流程的批；(2) 下一次動 rooms 服務的停止；(4)(5) 下一次寫用到 `FakeGateway` 或讀房間重試的測試；`GatewayErrorText` 那行：下一次動大廳錯誤文字 |
 | **render 的純函式共用**：圖的大小、畫的 z、`RenderLayers` 的遮罩，給 `sprite_render`、`camera_render`、`mesh_render`、`effect_render`、`sprite_picking` 共用；`LayersOf` 已有第五份 | #524 純淨 Code Review 中-2（核准頁「審查裡沒修的」第 1 列，2026-12-17） | 下一次改這些規則，或出現第六份 |
 | **`PickOrder` 的 layer 0（世界）／1（UI）沒有具名常數** | #524 純淨 Code Review 低-4（同表第 2 列） | 下一次動 `picking` 的 `Hits.hpp` |
+| **I4-ui 的色塊與 tooltip 字色**：背包 tooltip 的色塊沒畫、名字與說明合成一個 text（宣告 4.5；使用者決定 A，`v8-arch-gyo2-1213-ui-runtime-color-a`）；`swatch` 還沒用到（#474 純淨審查 N4），一起處理 | #474 合併前核准頁第 3 節第 8、9 列與第 5 節（2026-12-17 登記） | 「gyo.ui 執行期顏色」卡 #518 合併後（#518 已延到搬 master 之後） |
 
 ## 渲染管線線（全部要做，待開卡）
 
