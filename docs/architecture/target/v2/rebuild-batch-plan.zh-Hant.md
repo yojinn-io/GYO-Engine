@@ -451,6 +451,8 @@ Engine 機制
 | **I4-ui 的色塊與 tooltip 字色**：背包 tooltip 的色塊沒畫、名字與說明合成一個 text（宣告 4.5；使用者決定 A，`v8-arch-gyo2-1213-ui-runtime-color-a`）；`swatch` 還沒用到（#474 純淨審查 N4），一起處理 | #474 合併前核准頁第 3 節第 8、9 列與第 5 節（2026-12-17 登記） | 「gyo.ui 執行期顏色」卡 #518 合併後（#518 已延到搬 master 之後） |
 | **Engine `ContentPath` 加「內容路徑在某資料夾底下的那一段」**：工具裡的 `PathFromFolderOf`／`Below`／`FolderOf` 改用 Engine 的（會改 Engine 公開介面；記憶 tools-use-engine-base） | dev_log `2026_12_12_gyo2_asset_builder`〈兩份審查的處理〉P-nit、〈第二輪純淨 Code Review〉9；#522 收尾轉交（2026-12-17） | 第二個工具也要這種路徑換算時，或 AB-adopt 開卡時 |
 | **AssetBuilder 的轉換器表改由組裝端注入**：現在內建 `model_events`、`item_db`（AB-core 定的做法） | 同上 dev_log〈兩份審查的處理〉P-nit；#522 收尾轉交 | 加第三個轉換器時（例：T4 合併後的 `gyo.ui_source`） |
+| **T2 屍體焦點卡的資訊行**：屍體焦點卡顯示一行資訊；開卡時先問使用者寫死者的名字還是固定字「死体」（和 #474 核准頁偏離第 13 條「屍體欄的欄頭」是同一個選擇） | #504 翻找認屍體最後回報（2026-12-17 封存前補登記） | #504（已合併）與 #474 都合併後開卡 |
+| **T3 焦點提示的 System 改用 SystemSet 排順序** | #504 翻找認屍體最後回報（2026-12-17 封存前補登記） | 下一次加新的焦點種類時 |
 
 ## 渲染管線線（全部要做，待開卡）
 
