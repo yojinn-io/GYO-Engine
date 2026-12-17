@@ -1,6 +1,6 @@
 # 合併前核准：差分 DiffReset 之後伺服器不送整份的修正（`v8-arch-gyo2-diff-reset-whole`）
 
-更新：2026-12-17。**狀態：實作、審查與本機驗證完成，等 L1。**
+更新：2026-12-17。**狀態：已合併（PR #531，merge `df59449c1`，使用者「照建議核准」〔第 1、2 節〕，`-1217-merge-531`）。** L1 run 50056386714（`4be271cde`）三平台與 CI gate 綠；突變佇列卡 `drw-531`（`ec40c1020`）VALID 4/4 killed（主 checkout `build/evidence/drw-531/summary.txt`）。
 
 宣告：[diff-reset-whole-declaration.zh-Hant.md](diff-reset-whole-declaration.zh-Hant.md)（使用者 2026-12-17「A2，核准 DI-7」，HANDOFF `v8-arch-gyo2-1217-diff-reset-q1-a2`）。dev_log：[2026_12_17_gyo2_diff_reset_whole.zh-Hant.md](../../../dev_logs/2026_12_17_gyo2_diff_reset_whole.zh-Hant.md)。PR：yojinn-io/GYO-Engine#531（base `gyo2`）。
 
