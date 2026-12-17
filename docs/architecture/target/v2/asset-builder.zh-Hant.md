@@ -1,6 +1,6 @@
 # AssetBuilder（`tools/asset_builder`）
 
-更新：2026-12-16（AB-items：清單的 `{id}` 樣板、產生紀錄與拿掉、`gyo.item_db` 轉換器，第 2.2、2.3、2.6、4、5 節）；2026-12-12（新頁，`v8-arch-gyo2-asset-builder` 的 AB-core；同日照第 8 步的設計審查與純淨 Code Review 修正：檔案清單、`check` 的資料、`ReplacesKeptFile`、沒有 `groups` 的聲音設定）。由來：[事前宣告](asset-builder-declaration.zh-Hant.md)修訂 1（使用者 2026-12-12 動工前核准：「AssetBuilder 照推薦，核准 AB-core 動工」，Q-AB-1＝A、Q-AB-2＝A、Q-AB-3＝D）。**Design Invariants 與 Replacement Criteria 的最終文字在合併前核准定**（下面是宣告第 8 節的草稿）。
+更新：2026-12-17（AB-items 合併前核准 M-IT-1～4＝A：第 3 節 AB-DI6 的補充、AB-DI7 定稿）；2026-12-16（AB-items：清單的 `{id}` 樣板、產生紀錄與拿掉、`gyo.item_db` 轉換器，第 2.2、2.3、2.6、4、5 節）；2026-12-12（新頁，`v8-arch-gyo2-asset-builder` 的 AB-core；同日照第 8 步的設計審查與純淨 Code Review 修正：檔案清單、`check` 的資料、`ReplacesKeptFile`、沒有 `groups` 的聲音設定）。由來：[事前宣告](asset-builder-declaration.zh-Hant.md)修訂 1（使用者 2026-12-12 動工前核准：「AssetBuilder 照推薦，核准 AB-core 動工」，Q-AB-1＝A、Q-AB-2＝A、Q-AB-3＝D）。**Design Invariants 與 Replacement Criteria 的最終文字在合併前核准定**（下面是宣告第 8 節的草稿）。
 
 Owner：AssetBuilder 卡（工具）。程式：`tools/asset_builder/`（核心靜態庫 `gyo_asset_builder_core`，執行檔 `gyo_asset_builder`，只有 `cli` 變體；`config/tools.csv` 的 `asset_builder`）。行為測試：`tests/asset_builder/`（ctest `gyo_asset_builder_tests`、`gyo_asset_builder.cli`；選了 `object_fps_pvp` 時另有 `gyo_asset_builder.alignment`）。使用說明：`tools/asset_builder/README.md`。
 
@@ -91,8 +91,8 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 - **AB-DI4** 中間文件的格式歸各工具；AssetBuilder 只讀，自己解析。
 - **AB-DI5** 一個檔換位元組、和平台有關的轉換不在 AssetBuilder（歸組裝的處理器，AS-14）；AssetBuilder 最多驅動組裝（AB-bake），不另做一套。
 - **AB-DI6** 清單與 catalog 對同一個輸出說法不同時拒絕，不改 catalog 去配合清單（AS-12：catalog 是 id↔path 的契約）。
-- **AB-DI6 的補充（草案，AB-items；合併前核准時由使用者定）**：產生紀錄證明是 AssetBuilder 登記、這次不再產生的項目（id 仍指著紀錄記的路徑），先處理再和清單對：id 改到別的路徑產生的，原地改 `path`；不再產生的，拿掉。作者改過的項目（id 指著別的路徑、型別不同）照 AB-DI6 拒絕。
-- **AB-DI7（草案，AB-items 設計審查 S3；合併前核准時由使用者定）**：AssetBuilder 只刪產生紀錄記著、這次不再產生的產物；紀錄只由 AssetBuilder 寫，和作者寫的清單分開；不從 id 或路徑的樣子推斷哪些檔是自己的。
+- **AB-DI6 的補充**（AB-items；合併前核准 M-IT-1＝A，使用者 2026-12-17）：產生紀錄證明是 AssetBuilder 登記、這次不再產生的項目（id 仍指著紀錄記的路徑），先處理再和清單對：id 改到別的路徑產生的，原地改 `path`；不再產生的，拿掉。作者改過的項目（id 指著別的路徑、型別不同）照 AB-DI6 拒絕。
+- **AB-DI7**（AB-items 設計審查 S3；合併前核准 M-IT-2＝A，使用者 2026-12-17）：AssetBuilder 只刪產生紀錄記著、這次不再產生的產物；紀錄只由 AssetBuilder 寫，和作者寫的清單分開；不從 id 或路徑的樣子推斷哪些檔是自己的。
 
 守衛：`gyo_asset_builder_tests`（`AB-1`～`AB-6`、`AB-DI3` 的案例，`C2`～`E4` 等登記案例）、`gyo_asset_builder.cli`、`gyo_asset_builder.alignment`（選了 `object_fps_pvp` 時）；突變 `tests/asset_builder/mutations.json`。
 

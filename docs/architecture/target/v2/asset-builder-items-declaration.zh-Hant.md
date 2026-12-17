@@ -12,6 +12,7 @@
 | 2026-12-16 | 設計審查（blocker 0、should 4、nit 7）與純淨 Code Review（must 0、should 10、nit 12）處理完，逐條記在 dev_log「AB-items：兩份審查的處理」。行為的變化：只改樣板時舊項目先拿掉再登記（同 id 回原 catalog）；轉換讀到的檔是輸出時拒絕（N11，卡片判）；紀錄照 `source` 排序、寫完讀回。DI 的兩條草案（AB-DI6 補充、AB-DI7）交合併前核准 |
 | 2026-12-16 | 第二輪純淨 Code Review（must 0）與檢證者（必改 1）處理完：路徑改了的項目改成就地更新（保留位置、catalog、格式、設定與其他欄位），不再先拿掉再登記；`--source` 時 id 搬到範圍外的 build 會拒絕（`InvalidManifest`，要跑全量 `build`）。darwin 突變 95/95 killed；本機全量 334/334、0 警告；L1 run 49792305159 三平台全過（`a0ea71fc8`）。待：Linux 突變（等主會話排時段） |
 | 2026-12-17 | Linux 突變（catalogs，95 條，`049e8fddc`）VALID：86 killed、存活 1（`tools-ab-record-spelling-first`，Linux 上的等價突變，補標只在 darwin），8 條只在 macOS。S6 完，交合併前核准（第 10 節，M-IT-1～4 待使用者定） |
+| 2026-12-17 | **合併前核准：M-IT-1～4 都選 A**（使用者 2026-12-17「#522 照建議，四項都選 A」，主會話轉，HANDOFF `v8-arch-gyo2-1217-522-mit-a`）。第 10 節無待使用者項；架構頁的 DI 草案定稿 |
 
 ## 1. 先用例子講
 
@@ -280,27 +281,27 @@ v8-arch-gyo2-asset-builder AB-items（新 PR）
 3. 動工前核准：範圍＝這份子宣告；估 20 h，超過 30 h 停。
 4. AB-adopt 照總宣告排在 AB-items 之後；AB-items 合併後再交它的子宣告。
 
-## 10. 合併前核准（待使用者定）
+## 10. 合併前核准（無待使用者項）
 
-PR [yojinn-io/GYO-Engine#522](https://github.com/yojinn-io/GYO-Engine/pull/522)（開向 `gyo2`）。驗證見第 0 節最後兩列。以下都是 Design Invariants 的文字或行為判定，卡片不自己定稿。推薦一律是 A。
+PR [yojinn-io/GYO-Engine#522](https://github.com/yojinn-io/GYO-Engine/pull/522)（開向 `gyo2`）。驗證見第 0 節最後兩列。以下都是 Design Invariants 的文字或行為判定，卡片不自己定稿。**四項都已定：A**（使用者 2026-12-17「#522 照建議，四項都選 A」，主會話轉，HANDOFF `v8-arch-gyo2-1217-522-mit-a`）。架構頁第 2.3、3 節的草案已照 A 定稿。
 
-### M-IT-1　AB-DI6 的補充：照產生紀錄搬移、拿掉 catalog 項目（架構頁第 3 節草案）
+### M-IT-1　AB-DI6 的補充：照產生紀錄搬移、拿掉 catalog 項目（架構頁第 3 節）——**已定：A**（使用者 2026-12-17「#522 照建議，四項都選 A」，主會話轉，HANDOFF `v8-arch-gyo2-1217-522-mit-a`）
 
 - A（推薦）：照草案定稿。紀錄證明是 AssetBuilder 登記、這次不再產生的項目先處理再和清單對：改了路徑的原地改 `path`（保留位置、catalog、格式、設定與其他欄位），不再產生的拿掉。作者改過的照 AB-DI6 拒絕。
 - B：不要補充，回到 AB-DI6 原文：清單改了路徑或 id，一律 `CatalogMismatch`，作者手改 catalog。
 - 行為與放寬／收緊的對照：dev_log「改判定的檢證」第三、四項。
 
-### M-IT-2　AB-DI7：只刪紀錄記著的產物（架構頁第 3 節草案）
+### M-IT-2　AB-DI7：只刪紀錄記著的產物（架構頁第 3 節）——**已定：A**（使用者 2026-12-17「#522 照建議，四項都選 A」，主會話轉，HANDOFF `v8-arch-gyo2-1217-522-mit-a`）
 
 - A（推薦）：照草案定稿。只刪產生紀錄記著、這次不再產生的產物；紀錄只由 AssetBuilder 寫，和清單分開；不從 id 或路徑的樣子推斷哪些檔是自己的。
 - B：不刪檔，只報告（`check` 列出 `stale`），由作者刪。
 
-### M-IT-3　AB-DI3 的寫入順序加兩步
+### M-IT-3　AB-DI3 的寫入順序加兩步——**已定：A**（使用者 2026-12-17「#522 照建議，四項都選 A」，主會話轉，HANDOFF `v8-arch-gyo2-1217-522-mit-a`）
 
 - A（推薦）：定稿為「產物、catalog、刪不再產生的產物、產生紀錄」。紀錄最後寫並讀回，中途失敗時紀錄仍是上一次的，重跑會補齊。
 - B：另定順序（請說明）。
 
-### M-IT-4　卡片判的兩個拒絕
+### M-IT-4　卡片判的兩個拒絕——**已定：A**（使用者 2026-12-17「#522 照建議，四項都選 A」，主會話轉，HANDOFF `v8-arch-gyo2-1217-522-mit-a`）
 
 1. N11：轉換器讀的檔是某個 build 要產生或拿掉的檔 → `InvalidManifest`（架構頁第 2.3 節）。理由：那樣讀到的是上次留下的內容，要跑兩次才對、而且沒有提示；這裡只讓它變成看得見的錯誤，不做 build 之間的排序或依賴圖。
 2. `--source` 只建部分 build 時，id 搬到這次範圍外的 build → `InvalidManifest`，要作者跑全量 `build`（dev_log「改判定的檢證」第三項的收緊）。理由：範圍外的 build 不轉換，無法同時改 catalog 與刪舊檔；檢證者發現原本會刪掉舊檔、catalog 卻仍指著它。
