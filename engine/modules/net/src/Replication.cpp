@@ -308,6 +308,10 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
             ledger.spawnWaitedTicks.clear();
             ledger.epoch = epoch;
             server.SetEpoch(connectionId, epoch); // a later server World's ledger starts with it (R2)
+            // The World generation gate: a client World that asked for an earlier server World is sent nothing of
+            // this one; it asks again once it knows of this one.
+            ledger.paused = generation != serverGeneration;
+            if (!ledger.paused) server.SetGeneration(connectionId, generation);
             continue;
         }
         if (kind != static_cast<std::uint8_t>(Kind::Confirm) && kind != static_cast<std::uint8_t>(Kind::DiffReset)) {
@@ -882,6 +886,17 @@ SystemResult ReplicateOut(ReplicaWorld world) {
         });
         if (!hasLedger) continue;
         ReadClient(ledger, *connection, generation, *server, connectionId);
+        if (ledger.paused) {
+            // The World generation gate: nothing of this World goes to a client World that mirrors an earlier one;
+            // its server messages are not kept for later.
+            if (newTick) {
+                for (const OutgoingServerMessage& message : outgoing) {
+                    if (!message.recipient || *message.recipient == peerEntity) ++ledger.serverMessagesPaused;
+                }
+            }
+            (void)world.Modify<PeerLedger>(peerEntity, [&](PeerLedger& kept) { kept = std::move(ledger); });
+            continue;
+        }
         // What this Peer sees (C-VIS1, C-VIS2): an entity it does not see has no components for it, and a private
         // component only when its PeerVisibility shows it.
         std::optional<PeerVisibility> visibility;
@@ -2240,8 +2255,10 @@ SystemResult ApplyValues(ReplicaWorld& world, const NetRegistry& registry, NetRe
     return {};
 }
 
-// Reads the generation and epoch after the kind; false when the message is to be dropped (counted). A newer
-// generation resets what the client knows of the server's World and is noticed.
+// Reads the generation and epoch after the kind; false when the message is to be dropped (counted). A client World
+// mirrors one server World (the World generation gate): an older or a newer generation's message is not written into
+// it. Its generation is the one of the first message of its own epoch (B1, R2: the epoch is never taken from a
+// message; a message of an earlier epoch says nothing about the server World this one is sent).
 bool Current(NetReplicaState& state, NetReader& reader) {
     std::uint32_t generation = 0, epoch = 0;
     if (!reader.Value(generation) || !reader.Value(epoch)) {
@@ -2252,35 +2269,24 @@ bool Current(NetReplicaState& state, NetReader& reader) {
         Drop(state, ReplicaDrop::StaleGeneration);
         return false;
     }
-    if (!state.generation || generation > *state.generation) {
-        // B1, R2: the epoch is never taken from a message; a replaced server World's ledgers start with the
-        // connection's epoch, the one this World has.
-        if (state.generation) state.replacedGenerations.push_back(generation);
-        state.generation = generation;
-        state.appliedStructureTick.reset();
-        state.pendingValues.clear();
-        // A new server World attaches its Placed entities again.
-        state.receiving.clear();
-        state.hiddenPlaced.clear();
-        // The older World's server messages still waiting for their structure: dropped, counted.
-        state.drops[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)] += state.heldMessages.size();
-        state.heldMessages.clear();
-        state.ticks.clear();
-        state.written.clear();
-        state.waitingRelationships.clear();
-        state.resourcesWritten.clear();
-        state.maxAppliedTick = 0;
-        state.latestConfirmed.reset();
-        state.diffBases.clear();
-        state.diffKept.clear();
-        state.diffAsked.clear();
-        state.diffResets.clear();
+    if (state.generation && generation > *state.generation) {
+        Drop(state, ReplicaDrop::NewerGeneration);
+        return false;
     }
     if (epoch < state.epoch) {
         Drop(state, ReplicaDrop::StaleEpoch);
         return false;
     }
+    if (!state.generation) state.generation = generation;
     return true;
+}
+
+// The newest server World generation the connection has been told of: its accept's, or a newer packet's stamp (each
+// packet carries the server's generation when it was sent).
+std::uint32_t NewestGeneration(const ClientSession& client, const Connection& connection) {
+    const std::uint32_t accepted = client.Accepted() ? client.Accepted()->worldGeneration : 0;
+    const std::optional<Stamp> stamp = connection.RemoteStamp();
+    return stamp ? std::max(accepted, stamp->worldGeneration) : accepted;
 }
 
 } // namespace
@@ -2320,15 +2326,22 @@ SystemResult ApplyReplication(ReplicaWorld world) {
     NetReplicaState state;
     (void)world.Modify<NetReplicaState>([&](NetReplicaState& kept) { state = std::move(kept); });
 
-    if (resyncPending) {
+    // The World generation gate: a client World asks for the newest server World the connection knows of. Before it
+    // has one, it asks again when the connection learns of a newer one (the server sends nothing to a client World
+    // that asked for an earlier one).
+    const std::uint32_t newest = NewestGeneration(*client, *connection);
+    const bool askAgain = !state.generation && newest > state.askedGeneration.value_or(client->Accepted()->worldGeneration);
+    if (resyncPending || askAgain) {
         // This World replaced an earlier one on the same connection: ask for everything again, under its epoch (set
         // when it was prepared).
         std::vector<std::byte> body;
         NetWriter writer(body);
-        Head(writer, Kind::Resync, state.generation.value_or(0), state.epoch);
+        Head(writer, Kind::Resync, newest, state.epoch);
         // Refused (the queue is full): asked again next frame. Lost, the server would never reach this World's epoch.
         if (connection->Send(kConfirmChannel, body)) {
             (void)world.Modify<NetWorldLink>([](NetWorldLink& link) { link.resyncPending = false; });
+            state.askedGeneration = newest;
+            ++state.resyncsSent;
         }
     }
 
@@ -2526,6 +2539,12 @@ SystemResult ApplyReplication(ReplicaWorld world) {
         state.diffResets.clear();
     }
     if (rolling != nullptr) PruneKept(state, *rolling);
+    // The server's World was replaced: told once per generation (newer than this World's and the last told), whatever
+    // the epoch. A World that mirrors none yet is not told: it gets the newest.
+    if (state.generation && newest > std::max(*state.generation, state.noticedGeneration)) {
+        state.replacedGenerations.push_back(newest);
+        state.noticedGeneration = newest;
+    }
     if (result) result = MarkNotReceivingAll(world, state.receiving);
     (void)world.Modify<NetReplicaState>([&](NetReplicaState& kept) { kept = std::move(state); });
     return result;
@@ -2714,7 +2733,7 @@ SystemResult ReceiveClientMessages(ReplicaWorld world) {
 namespace {
 
 // A client's way up: its connection (none: not connected or no Peer yet) and the server World and client epoch its
-// messages are for (small thing 2: the newest generation seen, else the one of the accept).
+// messages are for (the World generation gate: the one this World mirrors, else the newest the connection knows of).
 struct Uplink {
     Connection* connection = nullptr;
     std::uint32_t generation = 0;
@@ -2724,7 +2743,7 @@ Uplink UplinkOf(NetService* service, const Kernel::EntityId peer, const NetRepli
     ClientSession* client = service != nullptr ? service->Client() : nullptr;
     Connection* connection = client != nullptr && client->State() != ClientState::Disconnected ? client->Transport() : nullptr;
     if (connection == nullptr || peer == 0) return {};
-    return {connection, state.generation.value_or(client->Accepted() ? client->Accepted()->worldGeneration : 0), state.epoch};
+    return {connection, state.generation.value_or(NewestGeneration(*client, *connection)), state.epoch};
 }
 
 } // namespace

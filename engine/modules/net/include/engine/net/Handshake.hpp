@@ -33,7 +33,10 @@ namespace GYO::Engine::Net {
 // 6: the reliable channel carries the product's client messages (ClientMessage, kind 7; save-loadout declaration 5.2).
 // 7: the channels (net channels declaration 4.3): structure on 0, values on 1, confirmations, resyncs and DiffReset on
 // 2, inputs on 3, the product's messages on the product's channels from 4 (a client of 6 reads them on others).
-inline constexpr std::uint32_t kNetProtocolVersion = 7;
+// 8: the World generation gate (world-generation-gate declaration 5.5): after the server's World was replaced, a
+// connection's client World is sent nothing until it asks with a resync of the current generation (a client of 7
+// would wait for a replication that never comes).
+inline constexpr std::uint32_t kNetProtocolVersion = 8;
 
 // Why a connection ended or was never made. Zero is not a reason.
 enum class DisconnectReason : std::uint8_t {

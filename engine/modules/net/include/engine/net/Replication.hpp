@@ -333,8 +333,10 @@ enum class ReplicaDrop : std::uint8_t {
     // A relationship's source whose target is not alive at this client: not inserted (the kernel would take the
     // relationship the entity has off), the one it has kept (net-relationship declaration 6.2).
     RelationshipRejected,
+    // Of a server World newer than the one this client World mirrors: not written into it (the World generation gate).
+    NewerGeneration,
 };
-inline constexpr std::size_t kReplicaDropCount = 8;
+inline constexpr std::size_t kReplicaDropCount = 9;
 
 // The ledger of one Peer (declaration D-5; on the Peer entity, NT-10): what that client has been sent and has
 // confirmed. It decides what to send; it is not a copy of the game's state.
@@ -402,10 +404,15 @@ struct PeerLedger final {
     bool structureOwed = false;
     // The client World's epoch, set by its resync (its World was replaced): older messages are dropped there.
     std::uint32_t epoch = 0;
+    // The server World was replaced while the client World mirrors an earlier one: nothing is sent to it until it asks
+    // for this World with a resync of the current generation (the World generation gate).
+    bool paused = false;
     // Counts (G-5 item 4).
     std::uint64_t structuresSent = 0;
     std::uint64_t valuePartsSent = 0;
     std::uint64_t serverMessagesSent = 0;
+    // Server messages for this Peer while it was paused: not sent (not kept for later).
+    std::uint64_t serverMessagesPaused = 0;
     std::uint64_t confirmationsReceived = 0;
     // Client messages read from this client (NetEntry::ClientMessage; ReceiveClientMessages), before they are decoded.
     std::uint64_t clientMessagesReceived = 0;
@@ -464,7 +471,15 @@ struct NetPlacedRecord final {
 // The client's receiving side (a Resource of a client World).
 struct NetReplicaState final {
     static constexpr bool kInSummary = false;
+    // The server World this client World mirrors: the generation of the first message of its own epoch; nullopt
+    // before. A newer generation's messages are not written into it.
     std::optional<std::uint32_t> generation;
+    // The generation this World last asked the server for: its resync's, else nullopt (the connection's accept).
+    std::optional<std::uint32_t> askedGeneration;
+    // The newest server World told with ServerWorldReplaced (0: none).
+    std::uint32_t noticedGeneration = 0;
+    // Resyncs sent.
+    std::uint64_t resyncsSent = 0;
     // This client World's epoch: the NetService's count of client Worlds minus one (B1: it grows with every client
     // World of the Product and is never taken from a message).
     std::uint32_t epoch = 0;
@@ -591,8 +606,9 @@ struct NetReplicaState final {
     std::uint64_t diffHistoryRebuilt = 0;
 };
 
-// A retained message on a client: the server's World was replaced (a new generation). Whether to replace the
-// client World is the product's call; when it does, the new World asks the server for everything again.
+// A retained message on a client: the server's World was replaced (a new generation). The client World receives
+// nothing of the new one (the World generation gate); a new client World on the same connection asks the server for
+// everything of it again.
 struct ServerWorldReplaced final {
     std::uint32_t generation = 0;
 };

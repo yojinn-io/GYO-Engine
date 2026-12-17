@@ -785,7 +785,7 @@ TEST_CASE("channel: C10c the client messages kept for a newer epoch are as many 
     CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch) - staleBefore == 2, "[nch-c10c-bounded] the others are counted StaleEpoch");
 }
 
-TEST_CASE("channel: C11 the server messages a client holds for an older server World are counted when they go") {
+TEST_CASE("channel: C11 a server message a client World holds stays held when the server's World is replaced; the new World's are not sent to it") {
     Script script;
     script.spawnAt = {20};
     script.spawnCount = {{20, 150}};
@@ -804,19 +804,27 @@ TEST_CASE("channel: C11 the server messages a client holds for an older server W
     duo.Frames(2);
     const std::size_t held = duo.Replica().heldMessages.size();
     REQUIRE_MESSAGE(held == 1, "the Blob waits for its structure");
-    const std::uint64_t before = DropOf(duo.Replica().drops, N::ReplicaDrop::StaleGeneration);
-    // The new server World's Blob of its tick 20 is the first of its messages to arrive (and is held in turn).
+    const std::uint64_t received = duo.Replica().serverMessagesReceived;
+    const std::uint64_t staleBefore = DropOf(duo.Replica().drops, N::ReplicaDrop::StaleGeneration);
+    const std::uint64_t newerBefore = DropOf(duo.Replica().drops, N::ReplicaDrop::NewerGeneration);
+    // The new server World writes a Blob of its own at its tick 20; the client World stays (the World generation gate).
     REQUIRE(static_cast<bool>(duo.serverProduct->ReplaceWorld("Net", {})));
     duo.Frames(40);
-    const std::uint64_t stale = DropOf(duo.Replica().drops, N::ReplicaDrop::StaleGeneration) - before;
     const auto& replica = duo.Replica();
-    MESSAGE("held " << held << ", counted StaleGeneration " << stale << ", received " << replica.serverMessagesReceived << ", held now "
-                    << replica.heldMessages.size() << ", Blobs " << duo.Log().blobs);
-    REQUIRE_MESSAGE(replica.serverMessagesReceived == 2, "the new World's Blob arrived");
-    CHECK_MESSAGE(stale == held, "[nch-c11-counted] each one held for the older World is counted StaleGeneration");
+    const std::uint64_t stale = DropOf(replica.drops, N::ReplicaDrop::StaleGeneration) - staleBefore;
+    MESSAGE("held " << held << ", held now " << replica.heldMessages.size() << ", received " << replica.serverMessagesReceived
+                    << ", paused at the server " << duo.Ledger().serverMessagesPaused << ", Blobs " << duo.Log().blobs);
+    REQUIRE_MESSAGE(duo.ServerTick() >= 20, "the new World reached the tick of its Blob");
+    CHECK_MESSAGE(replica.heldMessages.size() == held, "[nch-c11-kept] the one held for the World it mirrors stays held");
+    CHECK_MESSAGE(replica.serverMessagesReceived == received, "[nch-c11-not-sent] none of the new World's reaches it");
+    CHECK_MESSAGE(duo.Ledger().serverMessagesSent == 0, "[nch-c11-not-sent] the new World sends it none");
+    CHECK_MESSAGE(DropOf(replica.drops, N::ReplicaDrop::NewerGeneration) == newerBefore,
+                  "[nch-c11-not-sent] nothing of the new World came to be dropped");
+    CHECK_MESSAGE(duo.Ledger().serverMessagesPaused > 0, "[nch-c11-paused] the new World's Blob is counted as not sent");
     CHECK(duo.Log().blobs == 0);
     // Received = handed out + dropped + still held.
-    CHECK(replica.serverMessagesReceived == replica.serverMessagesDelivered + stale + replica.heldMessages.size());
+    CHECK_MESSAGE(replica.serverMessagesReceived == replica.serverMessagesDelivered + stale + replica.heldMessages.size(),
+                  "[nch-c11-balance] received = handed out + dropped + held");
 }
 
 TEST_CASE("channel: C12 an independent server message does not wait for the structure") {

@@ -256,7 +256,7 @@
 
 第二批（`games/object_fps_pvp/docs/mutations.json`）：`pvp-legs-client-ignores-replaced`（收到通知不換）、`pvp-legs-unannounced`（Match 不發 `LegMovesOn`）、`pvp-legs-replace-before-announce`（先換 World 再發）、`pvp-legs-late-peer-unannounced`（新連上的 Peer 不補送）、`pvp-legs-moves-on-notice-alone`（只看通知就換）。拿掉 `pvp-legs-client-ignores-leg`、`pvp-legs-leg-unsaid`。
 
-每批跑相關突變（新的、find 在改動範圍的、殺手被改的，含 8.3 的六個 `nt-`）；合併前在 Linux 主機背景完整重跑一次（`docker --context gyo-linux`，seed 4 CPU／8 GiB，開前確認 `--filter name=seed` 沒有別的 seed、主機 CPU 合計 ≤16）。
+每批跑相關突變（新的、find 在改動範圍的、殺手被改的，含 8.3 的六個 `nt-`），只跑 net 與遊戲各自那一層；交突變佇列卡，合併不等結果。（動工時照主會話 2026-12-17 的突變原則改寫：原文的「合併前在 Linux 主機完整重跑一次」拿掉，HANDOFF `v8-arch-gyo2-1217-mutation-principle`。）
 
 ---
 
@@ -281,7 +281,7 @@
 | S4 | 第一批的設計審查與純淨 Code Review、處理 | 4 h |
 | S5 | 第二批：`LegMovesOn`、補送與「全部交出才換」、Client 兩者都到才換、拿掉 `legsPlayed`、測試輔助、文件、突變、dev_log | 10 h |
 | S6 | 第二批的設計審查與純淨 Code Review、處理 | 4 h |
-| S7 | L1 三平台；本機跑 network 標籤的測試；核心 PvP `compare.py`；Linux 完整突變重跑；合併前核准頁 | 4 h |
+| S7 | L1 三平台；本機跑 network 標籤的測試；核心 PvP `compare.py`；相關突變交佇列卡；合併前核准頁 | 4 h |
 | | **合計** | **44 h** |
 
 Q1＝A 減約 5 h（S2 只剩接收端的 G 案）；Q2＝A′ 加約 7 h、A 加約 20 h；Q3＝B 減約 4 h、C 減約 3 h、D 加約 4 h。

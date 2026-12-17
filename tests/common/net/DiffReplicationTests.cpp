@@ -973,17 +973,24 @@ TEST_CASE("diff: T9 a Placed Trail hidden and seen again (Detach, Retain) keeps 
 }
 
 TEST_CASE("diff: T10 a replaced server World starts the indexes again; the client uses no value of the old one") {
-    Trails run;
+    // A link with latency (three steps each way): the old World's values still on the way reach the new client World.
+    N::MemoryLinkSettings slow;
+    slow.aToB.fixedDelaySteps = 3;
+    slow.bToA.fixedDelaySteps = 3;
+    Trails run(slow);
     run.Frames(40);
     REQUIRE(static_cast<bool>(run.serverProduct->ReplaceWorld("Net", {})));
     run.ServerReplaced();
-    // The client keeps its World (the product decides what to do on being told): the old World's Trails stay there
-    // until the new World's structure comes, so DI-1 is checked from a few frames on.
+    // The client World is replaced too (one that stays gets nothing of the new server World: the World generation
+    // gate); DI-1 is checked once the new World's structure has come, a few frames on.
+    REQUIRE(static_cast<bool>(run.ClientProduct().ReplaceWorld("Net", {})));
     run.paused = true;
     run.Frames(5);
     run.paused = false;
     run.Frames(200);
     CHECK(run.checks > 0);
+    REQUIRE_MESSAGE(run.Replica().drops[static_cast<std::size_t>(N::ReplicaDrop::StaleEpoch)] > 0,
+                    "the old World's values on the way reached the new client World (and were dropped)");
     CHECK_MESSAGE(run.failures == 0, "DI-1: " << run.firstFailure);
     CHECK(run.Replica().diffGaps == 0);
     // The new World's entities reuse ids the old one had: their Trails are the new World's (no old value is used).

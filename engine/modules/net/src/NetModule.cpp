@@ -57,7 +57,7 @@ HandshakeFacts Facts(const NetWorldLink& link, const WorldTime::FixedTime& fixed
 
 // Main/First (the apply point "in", O-12): every waiting datagram into the connection layer; every connection has
 // its Peer entity (spawned with PeerConnected; after the server's World was replaced, the open connections get new
-// ones and an empty ledger), and one that ended is despawned with PeerDisconnected. A Link failure since the last
+// ones and an empty ledger, paused until their client World asks for this World), and one that ended is despawned with PeerDisconnected. A Link failure since the last
 // frame is told with NetLinkFailed.
 SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnectTarget> target,
                         Kernel::Spawn<Kernel::Bundle<Peer, PeerLedger>> spawn, Kernel::Despawn despawn,
@@ -99,6 +99,10 @@ SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnec
             // this server World was made.
             PeerLedger ledger;
             ledger.epoch = server->EpochOf(id);
+            // The World generation gate: a connection whose client World is for an earlier server World is sent
+            // nothing of this one until that client asks for it (a resync of this generation).
+            if (server->GenerationOf(id) == 0) server->SetGeneration(id, service.Generation());
+            ledger.paused = server->GenerationOf(id) != service.Generation();
             auto peer = spawn.New(Peer{id, userId, {}}, std::move(ledger));
             if (!peer) return Base::Err(std::move(peer).error());
             world.peers[id] = *peer;

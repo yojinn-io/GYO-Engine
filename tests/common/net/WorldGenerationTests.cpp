@@ -1,0 +1,485 @@
+// The World generation gate (docs/architecture/target/v2/world-generation-gate-declaration.zh-Hant.md, section 8.1):
+// a client World mirrors one server World; a newer server World's messages are not written into it, the server sends
+// an existing connection nothing of a replaced World until its client World asks for it (a resync of the current
+// generation), and the client is told once per generation. Cases are tagged [wg-...].
+#include <doctest/doctest.h>
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <tuple>
+#include <vector>
+
+#include "GameTestSupport.hpp"
+#include "NetTestSupport.hpp"
+#include "engine/net/MemoryLink.hpp"
+
+namespace N = GYO::Engine::Net;
+using namespace GYO::Test::Net;
+
+namespace {
+
+// A client message the client World writes in its first frames (the uplink's generation).
+struct Ping {
+    std::uint32_t value = 0;
+};
+inline void HashValue(K::Hasher& h, const Ping& v) { HashValue(h, v.value); }
+N::Codec<Ping> PingCodec() {
+    return {[](N::NetWriter& w, const Ping& v) { w.Value(v.value); }, [](N::NetReader& r, Ping& v) { return r.Value(v.value); }, 1};
+}
+
+// At a client: the notices of replaced server Worlds, and the Pings written (one a frame while pings is above 0).
+struct ClientSide {
+    static constexpr bool kInSummary = false;
+    std::vector<std::uint32_t> notices;
+    std::uint32_t pings = 0;
+    std::uint32_t written = 0;
+};
+// At the server: the Pings that reached this World.
+struct ServerSide {
+    static constexpr bool kInSummary = false;
+    std::uint64_t pings = 0;
+};
+
+K::SystemResult KeepNotices(K::MessageReader<N::ServerWorldReplaced> replaced, K::ResMut<ClientSide> side) {
+    for (const N::ServerWorldReplaced* notice : replaced.Read()) side->notices.push_back(notice->generation);
+    return {};
+}
+K::SystemResult WritePings(K::Res<N::NetWorldLink> link, K::ResMut<ClientSide> side, K::MessageWriter<Ping> pings) {
+    if (link->clientPeer == 0 || side.Read().written >= side.Read().pings) return {};
+    pings.Send(Ping{side->written++});
+    return {};
+}
+K::SystemResult TakePings(K::MessageReader<N::FromPeer<Ping>> pings, K::ResMut<ServerSide> side) {
+    side->pings += pings.Read().size();
+    return {};
+}
+
+K::SystemOptions MainUpdate(std::string name, const bool onServer) {
+    K::SystemOptions options;
+    options.name = std::move(name);
+    K::Mount mount;
+    mount.schedule = "Main";
+    mount.stage = "Update";
+    mount.conditions.push_back(onServer ? N::OnServer() : N::OnClient());
+    options.mounts.push_back(std::move(mount));
+    return options;
+}
+
+// The sample game with the Ping and the logs; a client World writes pings Pings once connected (ServerWorldReplaced is
+// a client World's only).
+void RegisterGateGame(O::WorldSetup& s, const GameRules rules, const std::uint32_t pings, const bool client) {
+    RegisterGame(s, rules);
+    auto& r = s.Registrar();
+    r.Message<Ping>({.name = "Ping"});
+    r.Resource<ClientSide>({.name = "ClientSide"});
+    r.Resource<ServerSide>({.name = "ServerSide"});
+    N::NetEntry net(s);
+    net.ClientMessage<Ping>("Ping", std::string(kTestChannel), PingCodec());
+    if (client) r.AddSystem<&KeepNotices>(MainUpdate("KeepNotices", false));
+    r.AddSystem<&WritePings>(MainUpdate("WritePings", false));
+    r.AddSystem<&TakePings>(MainUpdate("TakePings", true));
+    s.Prepare([pings](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        ClientSide side;
+        side.pings = pings;
+        world.SetResource(side);
+        world.SetResource(ServerSide{});
+        return {};
+    });
+}
+
+struct Clock {
+    std::shared_ptr<N::NetTime> now = std::make_shared<N::NetTime>(0);
+    std::function<N::NetTime()> Reader() const {
+        auto shared = now;
+        return [shared] { return *shared; };
+    }
+};
+
+// A Link that passes datagrams to a MemoryLink end, except those drop says to drop.
+class DropLink final : public N::Link {
+public:
+    DropLink(N::MemoryLink inner, std::function<bool(std::span<const std::byte>)> drop) : inner_(std::move(inner)), drop_(std::move(drop)) {}
+    N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override {
+        if (drop_(datagram)) return {};
+        return inner_.Send(to, datagram);
+    }
+    N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override { return inner_.Receive(buffer); }
+
+private:
+    N::MemoryLink inner_;
+    std::function<bool(std::span<const std::byte>)> drop_;
+};
+
+// A server and one client of the sample game over a MemoryLink (the server's datagrams that dropToClient says to drop
+// are lost). The rules stop at tick 15 of each server World, so a
+// World's state is still once its link has drained.
+struct Gate {
+    Clock clock;
+    std::pair<N::MemoryLink, N::MemoryLink> links;
+    End server;
+    End client;
+    std::unique_ptr<O::Product> serverProduct;
+    std::unique_ptr<O::Product> clientProduct;
+
+    explicit Gate(const N::MemoryLinkSettings& link = {}, const std::uint32_t pings = 0, const GameRules rules = GameRules{15, true},
+                  std::function<bool(std::span<const std::byte>)> dropToClient = {})
+        : links(N::MemoryLink::Pair(link)), server(GameEnd(N::NetRole::Server, rules)), client(GameEnd(N::NetRole::Client, rules)) {
+        server.build = [rules](O::WorldSetup& s) { RegisterGateGame(s, rules, 0, false); };
+        client.build = [rules, pings](O::WorldSetup& s) { RegisterGateGame(s, rules, pings, true); };
+        if (dropToClient) {
+            server.net.link = std::make_shared<DropLink>(links.first, std::move(dropToClient));
+        } else {
+            server.net.link = std::make_shared<N::MemoryLink>(links.first);
+        }
+        server.net.clock = clock.Reader();
+        server.net.seed = 11;
+        client.net.link = std::make_shared<N::MemoryLink>(links.second);
+        client.target.server = N::MemoryLink::EndpointA();
+        client.target.userId = 5;
+        client.net.clock = clock.Reader();
+        auto s = O::Product::Build(Describe(server), Units(true));
+        REQUIRE_MESSAGE(static_cast<bool>(s), Reported(s));
+        serverProduct = std::move(*s);
+        auto c = O::Product::Build(Describe(client), Units(true));
+        REQUIRE_MESSAGE(static_cast<bool>(c), Reported(c));
+        clientProduct = std::move(*c);
+    }
+    void ServerFrame() { REQUIRE(static_cast<bool>(serverProduct->RunFrame())); }
+    void ClientFrame() {
+        REQUIRE(static_cast<bool>(clientProduct->RunFrame()));
+        links.first.Advance();
+        *clock.now += Ms(16);
+    }
+    void Frames(const int count) {
+        for (int i = 0; i < count; ++i) {
+            ServerFrame();
+            ClientFrame();
+        }
+    }
+    void ReplaceServer() { REQUIRE(static_cast<bool>(serverProduct->ReplaceWorld("Net", {}))); }
+    void ReplaceClient() { REQUIRE(static_cast<bool>(clientProduct->ReplaceWorld("Net", {}))); }
+    K::World& ServerWorld() { return serverProduct->World("Net").GetWorld(); }
+    K::World& ClientWorld() { return clientProduct->World("Net").GetWorld(); }
+    const N::NetReplicaState& Replica() { return *ClientWorld().Resource<N::NetReplicaState>(); }
+    const ClientSide& Client() { return *ClientWorld().Resource<ClientSide>(); }
+    const ServerSide& Server() { return *ServerWorld().Resource<ServerSide>(); }
+    N::PeerLedger Ledger() {
+        for (const K::EntityId id : ServerWorld().Entities()) {
+            if (const auto* ledger = ServerWorld().Get<N::PeerLedger>(id)) return *ledger;
+        }
+        return {};
+    }
+    N::NetService& ServerService() { return *serverProduct->Buffer().Find<N::NetService>(); }
+    std::uint32_t ConnectionId() {
+        const auto ids = ServerService().Server()->ConnectionIds();
+        REQUIRE(ids.size() == 1);
+        return ids[0];
+    }
+};
+
+std::uint64_t DropOf(const std::array<std::uint64_t, N::kReplicaDropCount>& drops, const N::ReplicaDrop reason) {
+    return drops[static_cast<std::size_t>(reason)];
+}
+
+} // namespace
+
+TEST_CASE("replication: G1 a client World that stays receives nothing of a newer server World [wg-g1]") {
+    Gate gate;
+    gate.Frames(30);
+    const GameState before = StateOf(gate.ServerWorld());
+    REQUIRE(StateOf(gate.ClientWorld()) == before);
+    const std::uint64_t rejectedBefore = DropOf(gate.Replica().drops, N::ReplicaDrop::SpawnRejected);
+    gate.ReplaceServer();
+    gate.Frames(40);
+    REQUIRE_MESSAGE(StateOf(gate.ServerWorld()) != before, "the new server World has its own entities");
+    CHECK_MESSAGE(StateOf(gate.ClientWorld()) == before, "[wg-g1-kept] the client World still mirrors the first server World");
+    CHECK_MESSAGE(DropOf(gate.Replica().drops, N::ReplicaDrop::SpawnRejected) == rejectedBefore,
+                  "[wg-g1-no-spawn] nothing of the new World was spawned into it");
+    CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(1), "[wg-g1-generation] it mirrors generation 1");
+    CHECK_MESSAGE(gate.Client().notices == std::vector<std::uint32_t>{2}, "[wg-g1-notice] told once that the server World is 2");
+    const N::PeerLedger ledger = gate.Ledger();
+    CHECK_MESSAGE(ledger.paused, "[wg-g1-paused] the new server World sends nothing to a client World of the first");
+    CHECK_MESSAGE(ledger.structuresSent == 0, "[wg-g1-no-structure] no structure update went out");
+    CHECK_MESSAGE(ledger.valuePartsSent == 0, "[wg-g1-no-values] no value part went out");
+}
+
+TEST_CASE("replication: G1b a newer generation's message is not written into the client World and is counted [wg-g1b]") {
+    Gate gate;
+    gate.Frames(20);
+    const N::NetReplicaState before = gate.Replica();
+    const GameState state = StateOf(gate.ClientWorld());
+    // A structure update of the next server World, under this client World's epoch: one Position for an entity the
+    // client has not got (as ReplicationTests' S4 case writes it).
+    std::vector<std::byte> body;
+    N::NetWriter writer(body);
+    writer.Value(std::uint8_t{1});
+    writer.Value(gate.ServerService().Generation() + 1);
+    writer.Value(gate.Ledger().epoch);
+    writer.Value(std::uint32_t{100});
+    writer.Value(std::uint32_t{1});
+    writer.Value(K::EntityId{777'777});
+    writer.Value(std::uint8_t{0});
+    writer.Value(std::uint8_t{0});
+    writer.Value(std::uint8_t{1});
+    writer.Value(std::uint16_t{0});
+    writer.Value(std::uint32_t{8});
+    writer.Value(std::int32_t{1});
+    writer.Value(std::int32_t{2});
+    REQUIRE(gate.ServerService().Server()->Find(gate.ConnectionId())->Send(N::kStructureChannel, body).has_value());
+    gate.Frames(3);
+    const N::NetReplicaState& after = gate.Replica();
+    CHECK_MESSAGE(after.generation == before.generation, "[wg-g1b-generation] the client World still mirrors its server World");
+    CHECK_MESSAGE(DropOf(after.drops, N::ReplicaDrop::MissingTarget) == DropOf(before.drops, N::ReplicaDrop::MissingTarget),
+                  "[wg-g1b-not-applied] the update was not applied");
+    CHECK_MESSAGE(after.structuresApplied == before.structuresApplied, "[wg-g1b-not-applied] no structure update was applied");
+    CHECK_MESSAGE(StateOf(gate.ClientWorld()) == state, "[wg-g1b-kept] the World is as it was");
+    CHECK_MESSAGE(DropOf(after.drops, N::ReplicaDrop::NewerGeneration) == DropOf(before.drops, N::ReplicaDrop::NewerGeneration) + 1,
+                  "[wg-g1b-counted] it is counted NewerGeneration");
+}
+
+TEST_CASE("replication: G2 a new client World takes its generation only from a message of its own epoch [wg-g2]") {
+    // Both ways slow: the new client World's queue still holds the first server World's messages of the old epoch
+    // when the second server World's arrive.
+    N::MemoryLinkSettings slow;
+    slow.aToB.fixedDelaySteps = 3;
+    slow.bToA.fixedDelaySteps = 3;
+    Gate gate(slow);
+    gate.Frames(30);
+    gate.ReplaceServer();
+    gate.ServerFrame();
+    gate.ReplaceClient();
+    gate.ClientFrame();
+    gate.Frames(40);
+    CHECK_MESSAGE(gate.Client().notices.empty(), "[wg-g2-no-notice] the new client World is told of no replacement");
+    CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(gate.ServerService().Generation()),
+                  "[wg-g2-generation] it mirrors the current server World");
+    CHECK(StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld()));
+}
+
+TEST_CASE("replication: G2b a client World made before the server's replacement asks again and gets the new one [wg-g2b]") {
+    N::MemoryLinkSettings slow;
+    slow.aToB.fixedDelaySteps = 3;
+    slow.bToA.fixedDelaySteps = 3;
+    Gate gate(slow);
+    gate.Frames(30);
+    // The client World is replaced first: its resync asks for the first server World, which is replaced before the
+    // resync arrives.
+    gate.ReplaceClient();
+    gate.ClientFrame();
+    gate.ReplaceServer();
+    gate.Frames(40);
+    CHECK_MESSAGE(gate.Replica().resyncsSent == 2, "[wg-g2b-asked-again] the second resync asks for the new server World");
+    CHECK_MESSAGE(gate.Replica().askedGeneration == std::optional<std::uint32_t>(2), "[wg-g2b-asked-again] for generation 2");
+    CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(2), "[wg-g2b-generation] it mirrors generation 2");
+    CHECK_MESSAGE(!gate.Ledger().paused, "[wg-g2b-resumed] the server sends to it");
+    CHECK(StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld()));
+}
+
+TEST_CASE("replication: G3 a client World's messages carry the generation it mirrors [wg-g3]") {
+    Gate gate({}, 1000);
+    gate.Frames(30);
+    REQUIRE(gate.Server().pings > 0);
+    gate.ReplaceServer();
+    const std::uint64_t staleBefore = gate.Ledger().drops[static_cast<std::size_t>(N::ReplicaDrop::StaleGeneration)];
+    gate.Frames(20);
+    CHECK_MESSAGE(gate.Server().pings == 0, "[wg-g3-old-world] the new server World takes none of the old client World's Pings");
+    CHECK_MESSAGE(DropOf(gate.Ledger().drops, N::ReplicaDrop::StaleGeneration) > staleBefore,
+                  "[wg-g3-counted] they are dropped as another server World's");
+    // A new client World on the same connection: what it writes from its first frame is taken (the server keeps a
+    // message of a newer epoch until the resync is read, net channels C10).
+    gate.ReplaceClient();
+    const std::uint32_t firstFrame = gate.Client().written;
+    REQUIRE(firstFrame == 0);
+    gate.Frames(30);
+    // It stops writing; the last ones still on the way arrive.
+    ClientSide stopped = gate.Client();
+    stopped.pings = stopped.written;
+    gate.ClientWorld().SetResource(stopped);
+    gate.Frames(10);
+    const std::uint32_t written = gate.Client().written;
+    REQUIRE(written > 0);
+    CHECK_MESSAGE(gate.Server().pings == written, "[wg-g3-new-world] every Ping of the new client World is taken");
+}
+
+TEST_CASE("replication: G4 the server's messages for a client World of an earlier server World are not sent [wg-g4]") {
+    Gate gate;
+    gate.Frames(30);
+    const std::uint64_t messagesBefore = gate.ClientWorld().Resource<ClientLog>()->messages;
+    const std::uint64_t newerBefore = DropOf(gate.Replica().drops, N::ReplicaDrop::NewerGeneration);
+    // The new server World announces its doors at its tick 1 and 25 (AnnounceDoors).
+    gate.ReplaceServer();
+    gate.Frames(10);
+    CHECK_MESSAGE(gate.Ledger().serverMessagesSent == 0, "[wg-g4-not-sent] the new World sends the paused Peer none");
+    CHECK_MESSAGE(DropOf(gate.Replica().drops, N::ReplicaDrop::NewerGeneration) == newerBefore,
+                  "[wg-g4-not-sent] nothing of the new World came to be dropped");
+    const std::uint64_t paused = gate.Ledger().serverMessagesPaused;
+    CHECK_MESSAGE(paused > 0, "[wg-g4-counted] the new World's messages for the paused Peer are counted");
+    CHECK_MESSAGE(gate.ClientWorld().Resource<ClientLog>()->messages == messagesBefore, "[wg-g4-not-sent] none reached the old client World");
+    gate.ReplaceClient();
+    gate.Frames(30);
+    CHECK_MESSAGE(gate.Ledger().serverMessagesPaused == paused, "[wg-g4-resumed] none counted once the client World asked");
+    CHECK_MESSAGE(gate.ClientWorld().Resource<ClientLog>()->messages > 0, "[wg-g4-resumed] the later ones reach the new client World");
+}
+
+namespace {
+
+// One run of G5: per frame from the server's replacement on, whether the Peer is paused, the value parts sent to it
+// and received by the client, and the counts at the end.
+struct GateTrace {
+    std::vector<std::tuple<bool, std::uint64_t, std::uint64_t>> frames;
+    std::uint64_t resyncs = 0;
+    std::array<std::uint64_t, N::kReplicaDropCount> clientDrops{};
+    std::array<std::uint64_t, N::kReplicaDropCount> serverDrops{};
+    bool equal = false;
+    friend bool operator==(const GateTrace&, const GateTrace&) = default;
+};
+
+GateTrace RunReplacement() {
+    N::MemoryLinkSettings slow;
+    slow.aToB.fixedDelaySteps = 2;
+    slow.bToA.fixedDelaySteps = 2;
+    Gate gate(slow);
+    GateTrace trace;
+    gate.Frames(30);
+    gate.ReplaceServer();
+    for (int frame = 0; frame < 60; ++frame) {
+        if (frame == 8) gate.ReplaceClient();
+        gate.Frames(1);
+        const N::PeerLedger ledger = gate.Ledger();
+        const std::uint64_t received = frame >= 8 ? gate.Replica().valuePartsReceived : 0;
+        trace.frames.emplace_back(ledger.paused, ledger.valuePartsSent, received);
+    }
+    trace.resyncs = gate.Replica().resyncsSent;
+    trace.clientDrops = gate.Replica().drops;
+    trace.serverDrops = gate.Ledger().drops;
+    trace.equal = StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld());
+    return trace;
+}
+
+} // namespace
+
+TEST_CASE("replication: G5 a replaced server World sends a client World values only after its resync, the same in two runs [wg-g5]") {
+    const GateTrace first = RunReplacement();
+    const GateTrace second = RunReplacement();
+    CHECK_MESSAGE(first == second, "[wg-g5-same] the same inputs give the same frames and counts");
+    CHECK(first.equal);
+    bool resumed = false;
+    for (std::size_t frame = 0; frame < first.frames.size(); ++frame) {
+        const auto& [paused, sent, received] = first.frames[frame];
+        CAPTURE(frame);
+        if (paused) {
+            CHECK_MESSAGE(!resumed, "[wg-g5-once] paused only until the resync");
+            CHECK_MESSAGE(sent == 0, "[wg-g5-nothing-sent] nothing is sent while paused");
+            CHECK_MESSAGE(received == 0, "[wg-g5-nothing-received] the new client World receives nothing before its resync");
+        } else {
+            resumed = true;
+        }
+    }
+    CHECK_MESSAGE(resumed, "[wg-g5-resumed] the resync ends the pause");
+}
+
+TEST_CASE("replication: G6 a message of the client World's own server World that arrives late is still handed out [wg-g6]") {
+    Gate gate;
+    gate.Frames(30);
+    gate.ReplaceServer();
+    gate.Frames(10);
+    REQUIRE(gate.Client().notices == std::vector<std::uint32_t>{2});
+    const std::uint64_t messagesBefore = gate.ClientWorld().Resource<ClientLog>()->messages;
+    // A DoorOpened of the first server World (generation 1, the client World's epoch), needing no structure, arriving
+    // after the client knows of the second.
+    const std::optional<std::size_t> channel = gate.ServerService().ChannelIndex(kTestChannel);
+    REQUIRE(channel.has_value());
+    std::vector<std::byte> body;
+    N::NetWriter writer(body);
+    writer.Value(std::uint8_t{3});
+    writer.Value(std::uint32_t{1});
+    writer.Value(gate.Replica().epoch);
+    writer.Value(std::uint16_t{0});
+    writer.Value(std::uint32_t{0});
+    std::vector<std::byte> door;
+    N::NetWriter doorWriter(door);
+    DoorOpenedCodec().encode(doorWriter, DoorOpened{1, 1});
+    writer.Value(static_cast<std::uint32_t>(door.size()));
+    writer.Bytes(door);
+    REQUIRE(gate.ServerService().Server()->Find(gate.ConnectionId())->Send(*channel, body).has_value());
+    gate.Frames(3);
+    CHECK_MESSAGE(gate.ClientWorld().Resource<ClientLog>()->messages == messagesBefore + 1,
+                  "[wg-g6-handed-out] the first server World's message reaches the client World of that World");
+}
+
+TEST_CASE("replication: G7 a server World replaced twice is told once each, in order [wg-g7]") {
+    Gate gate;
+    gate.Frames(30);
+    gate.ReplaceServer();
+    gate.Frames(10);
+    gate.ReplaceServer();
+    gate.Frames(10);
+    CHECK_MESSAGE(gate.Client().notices == std::vector<std::uint32_t>({2, 3}), "[wg-g7-told-once] told of 2, then of 3, once each");
+    CHECK(gate.Replica().generation == std::optional<std::uint32_t>(1));
+}
+
+TEST_CASE("replication: G7 a resync for a server World replaced before it is read does not end the pause [wg-g7-resync]") {
+    // The client's messages reach the server at once; the server's take five steps.
+    N::MemoryLinkSettings link;
+    link.aToB.fixedDelaySteps = 5;
+    Gate gate(link);
+    gate.Frames(30);
+    gate.ReplaceServer();
+    for (int i = 0; i < 20 && gate.Client().notices.empty(); ++i) gate.Frames(1);
+    REQUIRE(gate.Client().notices == std::vector<std::uint32_t>{2});
+    // The new client World asks for generation 2; the server is at 3 when the resync arrives.
+    gate.ReplaceClient();
+    gate.ReplaceServer();
+    bool resumedEarly = false;
+    for (int i = 0; i < 40; ++i) {
+        gate.Frames(1);
+        if (gate.Replica().askedGeneration == std::optional<std::uint32_t>(2) && !gate.Ledger().paused) resumedEarly = true;
+    }
+    CHECK_MESSAGE(!resumedEarly, "[wg-g7-older-resync] a resync for generation 2 does not resume the third server World");
+    CHECK_MESSAGE(gate.Replica().askedGeneration == std::optional<std::uint32_t>(3), "[wg-g7-asked-again] the client asked for 3");
+    CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(3), "[wg-g7-generation] it mirrors generation 3");
+    CHECK(StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld()));
+}
+
+TEST_CASE("replication: G8 a later server World takes a client World's messages under the epoch its connection resynced with [wg-g8]") {
+    // The server's datagrams take six steps to the client, the client's none to the server; the second server World's
+    // datagrams are lost, so the client hears of the third one first.
+    N::MemoryLinkSettings link;
+    link.aToB.fixedDelaySteps = 6;
+    Gate gate(link, 1000, GameRules{15, true}, [](const std::span<const std::byte> datagram) {
+        const auto summary = N::Connection::Inspect(datagram);
+        return summary && summary->header.worldGeneration == 2;
+    });
+    gate.Frames(40);
+    REQUIRE(gate.Server().pings > 0);
+    // A new client World: its resync asks for the first server World and reaches the server at its next frame.
+    gate.ReplaceClient();
+    gate.ClientFrame();
+    // The second server World reads it (paused: it asks for an earlier World) and keeps its epoch on the connection.
+    gate.ReplaceServer();
+    gate.ServerFrame();
+    REQUIRE(gate.Ledger().paused);
+    REQUIRE(gate.Ledger().epoch == gate.Replica().epoch);
+    // A third one: its ledger starts with the connection's epoch. The client's next Pings and its resync carry
+    // generation 3.
+    gate.ReplaceServer();
+    gate.ServerFrame();
+    gate.ClientFrame();
+    std::size_t waited = 0;
+    for (int i = 0; i < 40; ++i) {
+        gate.Frames(1);
+        std::size_t now = 0;
+        for (const auto& [peer, kept] : gate.ServerWorld().Resource<N::NetInbox>()->early) now += kept.size();
+        waited = std::max(waited, now);
+    }
+    REQUIRE_MESSAGE(gate.Replica().resyncsSent == 2, "the client World asked again once, for generation 3");
+    REQUIRE(gate.Replica().askedGeneration == std::optional<std::uint32_t>(3));
+    REQUIRE(gate.Replica().generation == std::optional<std::uint32_t>(3));
+    REQUIRE(gate.Server().pings > 0);
+    CHECK_MESSAGE(waited == 0, "[wg-g8-not-held] its Pings are taken at once, not held for its resync");
+}
