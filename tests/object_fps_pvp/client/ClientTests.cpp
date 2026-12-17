@@ -5129,6 +5129,7 @@ TEST_CASE("client: inventory: the search's column shows what was revealed; an it
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
     K::EntityId box = 0;
     for (const K::EntityId id : match.Keys<PW::OnGround>()) {
         if (match.Get<PW::OnGround>(id)->position.x == 7.0F) box = id;
@@ -5196,6 +5197,7 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
     const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(own);
     const float facing = std::cos(body.yaw);
     REQUIRE(std::abs(facing) > 0.99F);

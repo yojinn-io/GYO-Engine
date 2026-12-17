@@ -127,3 +127,18 @@
 - **原因（推論）**：對方 Client 的輸入是給它自己下一個 tick 的，到 Match 後要等 Match 跑到那個 tick 才用。B 之後 Client 的領先穩定在 6 tick，舊時序是 4（2026-12-16 實測，`l1-regression/README.zh-Hant.md`），多 2 tick＝8 幀。其餘約 3 幀沒有拆開，未確認。
 - **有沒有其他判定守著**：pvp 層沒有判定守「對方輸入到畫面」的上限。下層有：net 的 `clock:*` 守領先量與估計——`leadMin > 0`、穩定後誤差 ≤2 tick、`[nt-clock-remote]`（remote 估計離 Match ≤2 tick、RTT 5～10 tick）、`[nt-clock-handshake]`。領先量照 lightyear 由 RTT 與 jitter 算，變大是 B 讓第一次同步就知道 RTT 的結果（舊時序第一次同步時 RTT 還是 0，領先偏低、落在 deadband 內沒被拉回）。所以這 11 幀是領先量正確化的成本，不是插值變差。
 - **上限 64 幀的來由**：實測最差 46 幀，加約 4 tick（16 幀）餘量。原本暫定的 600 沒有根據，已改。
+
+### 改判定的檢證：再合 gyo2（#474）後的翻找兩案（2026-12-17）
+
+- **經過**：之後又兩次追平 gyo2（`c0b6f274a`、`225785b86`），L1 都綠。第三次（`47d797272`，帶進 #474 背包 I4-ui）的 L1 run 49980072984 在 macOS 兩案、Windows 一案失敗，linux 綠：#474 新加的 `client: inventory: the search's column shows what was revealed…`、`client: inventory: a corpse searched shows its character's slots…` 都停在等「[E] 調べる」。gyo2 自己在 `f369fbec8` 的 L1 三平台綠。
+- **重現**：本機只加負載（36 次、48 次、整組 16 次）重現不出來。用 `HeldJobs` 把 asset 工作扣住 60／150 幀（慢機器的載入），兩案每次都失敗；加 `TurnTo` 後每次都通過。
+- **根因**（逐幀量測，`merged-gyo2-474/yaw-timeline.txt`）：有 A／B 時，Client 先看到重生點的 π；約 4 幀後 Match 的 yaw 短暫變成 0（Client 看到自己的玩家之前早送的視角 0 才到），再兩幀被 Client 的 π 蓋回。載入快時，這個窗口在 `Shown()` 之前就過了；載入慢時，ready 與 captured 緊接在看到玩家之後，`Shown()` 正好落在窗口裡。測試照讀到的 0 把人放在箱子的 −Z 側，之後 yaw 回到 π，人背對箱子，提示一直不出來。沒有 A／B 時，早送的 0 一定先到，Client 看到的就是 0，Match 和 Sim 一路都是 0，不會不一致。所以平台差異來自載入速度，linux 的 runner 載得快。(a) 上次寫的「讀到 Client 早送的 0」，指的就是這個窗口。
+- 修法和 (a) 相同：放置前先 `TurnTo` +Z。判定不改。整檔掃過，在 `Shown()` 後沒先 `TurnTo` 就讀 Match yaw 的案，只剩這兩案。另外被掃到的兩案，一案讀的是 Client 自己的 yaw、取相對方向，一案是單機（Solo World，不經 ClockSync），都不屬這一類。
+
+| | 翻找兩案：放置前 `TurnTo` +Z |
+|---|---|
+| 守的性質 | 搜索欄只顯示揭露的內容、拖進搜索中的背包是 Move、屍體欄按角色的格位顯示（不變） |
+| 放寬的面 | 不再沿「`Shown()` 當下 Match 的 yaw」放人，一律 +Z |
+| 收緊的面 | 新增 `REQUIRE`：Sim 與 Match 的 yaw 都到 +Z |
+| 放寬的性質由誰守 | 這兩案本來就不守「`Shown()` 時 Match 的 yaw＝玩家視角」。重生後 Match 的 yaw 短暫閃成 0 約 2 tick，是 Client 在看到自己的玩家之前就送 present 的視角造成的產品競態（核准頁第 5 節）。目前沒有測試守，已記為後續；它多了一個可見的症狀：別人會看到剛重生的玩家朝向閃一下 |
+| 根據與證據 | 主 checkout `build/evidence/v8-arch-gyo2-depart-shot-flaky/merged-gyo2-474/`（L1 log、`slowload-result.txt`、`yaw-timeline.txt`） |

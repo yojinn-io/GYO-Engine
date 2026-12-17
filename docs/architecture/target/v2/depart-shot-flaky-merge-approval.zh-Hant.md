@@ -1,8 +1,8 @@
 # 合併前核准頁：離場過場偶發（`v8-arch-gyo2-depart-shot-flaky`）
 
-更新：2026-12-17（合併 gyo2 後的 L1 回歸、Linux 完整重跑；2026-12-16 L1 回歸與方向 1；2026-12-14 新頁）。
+更新：2026-12-17（再合 gyo2 後翻找兩案的 L1 回歸；合併 gyo2 後的 L1 回歸、Linux 完整重跑；2026-12-16 L1 回歸與方向 1；2026-12-14 新頁）。
 
-**狀態：驗證未完（合併 gyo2 後的三案已修，L1 待確認；Linux 完整重跑 194/194 killed）；完成後交使用者核准。合併要使用者另外說「合併」。**
+**狀態：驗證未完（再合 gyo2 後的翻找兩案已修，L1 待確認；Linux 完整重跑 194/194 killed）；完成後交使用者核准。合併要使用者另外說「合併」。**
 
 - PR：[yojinn-io/GYO-Engine#517](https://github.com/yojinn-io/GYO-Engine/pull/517)
 - 宣告：[depart-shot-flaky-declaration.zh-Hant.md](depart-shot-flaky-declaration.zh-Hant.md)（2026-12-13 核准 A＋B；第 6 節是實作紀錄）。
@@ -21,6 +21,8 @@
 - **本機驗證（2026-12-16，Mac）**：pvp 全組 client 216/216、world 325/325；ctest 49 案中 48 通過，`object_fps_pvp.world` 在 load 約 65 下超過 ctest 120 s 上限（直接跑通過，CPU 57 s，改到的案合計 0.9 s）。D184 突變：world_time 9/9、net 10/10、pvp 73/73（其中 `pvp-character-not-shown` 的 cases 是 `client:*`，執行器的基準 300 s 一定逾時，另以 2400 s 單條跑、比對 expect，見第 5 節）。
 - **Linux 完整重跑（2026-12-17，`88a2e158b`）**：計畫 `pr517-88a2e158b`，範圍是 `95a3d1daa..88a2e158b` 改到的檔案（net 147、world_time 46、orchestration 1）。seed 4 CPU／8 GiB，2 段各 2 CPU／4 GiB。結果 **VALID，194/194 killed**（survived、wrong_failure、stale 都是 0）。證據在主 checkout 的 `build/evidence/pr517-88a2e158b/`（`summary.txt`）。
 - **合併 gyo2 後的 L1 回歸（2026-12-17）**：合併前核對時把 origin/gyo2 合進本分支（`8c575fbab`），L1 run 49923994508 在 macOS、Windows 失敗，本機另找到 1 案。gyo2 新加的 corpse 提示、滑鼠靈敏度兩案讀到還沒定下的 yaw；既有的 smoothness 案是固定等待。判定都不改，改前提與等待。停止線 (1) 生效，主會話依方向 1 判在授權內。smoothness 的起步延遲 A／B 讓它晚約 11 幀（約 2.75 tick，領先量 4→6 的成本），由 net 的 `clock:*` 守；上限 64 幀＝實測最差 46＋約 4 tick。五點在宣告第 7 節末小節。突變 6/6 killed。**規則對照**：合併前的核對抓到；停止線 (1) 生效、卡片停下交主會話，屬正常運作。
+- **合併前核對的 L1**：`b405b5f9d`（run 49946768920）、追平 gyo2 的 `c0b6f274a`（run 49960569205）、`225785b86`（run 49970350723）三平台綠。
+- **再合 gyo2（#474）後的翻找兩案（2026-12-17）**：`47d797272` 的 L1 run 49980072984 在 macOS、Windows 失敗：#474 新加的翻找兩案等不到「[E] 調べる」。只加負載重現不出來；用 `HeldJobs` 把 asset 載入扣 60／150 幀後確定性失敗。根因是重生後 Match 的 yaw 短暫閃成 0 約 2 tick，慢機器上 `Shown()` 落在這個窗口（第 5 節的產品競態）。和 corpse 案同一類，放置前先 `TurnTo`，判定不改。五點在宣告第 7 節末小節，證據在 `build/evidence/v8-arch-gyo2-depart-shot-flaky/merged-gyo2-474/`。突變 `pvp-i4u-search-holder`、`pvp-i4u-search-corpse-left-out` 交突變佇列（HANDOFF `-1217-mutation-decoupled`）。
 
 ## 2. 和宣告不同的一處
 
@@ -59,5 +61,5 @@ A 的訊號從 `TimeDiscarded(NotDriven)` 改成 `FixedTime::pending`（經 worl
 | pause 時 `pending` 是 0、算有走；暫停中誤差超過 10 會 jump（lightyear 一樣）。寫進 net 宣告 D-9 | 第一個要在 net Client 上 pause 的產品 |
 | client 新案的等待條件 `behind()`（`lastError` 8～9.5）是修前的失敗路徑；修後多半走 150 幀上限。前提已用 `REQUIRE` 寫成和路徑無關（生成中＋RTT 已量到），等待可以再簡化 | 下一次動這一案 |
 | 批次表〈後續小事〉「L1 linux-x64 偶發：`[pvp-depart-shot-plays]`」那一列：本 PR 合併後可以關 | 合併時 |
-| 產品（object_fps_pvp Client）：看到自機之前就送出 present=1、預設視角 0 的控制，可能把新生命的重生點 yaw 蓋掉（「新生命面向重生點」被違反）。看到自機前不送轉向、或 Face 之前的控制不帶視角；並補一個 client 案守「加入時面向重生點」 | 下一次動 Client 控制或加入流程的批 |
+| 產品（object_fps_pvp Client）：看到自機之前就送出 present=1、預設視角 0 的控制，可能把新生命的重生點 yaw 蓋掉（「新生命面向重生點」被違反）。A／B 之後最終是重生點勝出，但重生後 Match 的 yaw 仍會短暫閃成 0 約 2 tick（2026-12-17 逐幀量到，`merged-gyo2-474/yaw-timeline.txt`）：別人看得到，而且在慢機器上 `Shown()` 會落在這個窗口，已讓 4 個 client 案在 CI 失敗（corpse、靈敏度、翻找兩案，測試已改成先 `TurnTo`）。看到自機前不送轉向、或 Face 之前的控制不帶視角；並補一個 client 案守「加入時面向重生點」 | 下一次動 Client 控制或加入流程的批 |
 | 突變目錄：`pvp-character-not-shown` 的 cases 是 `client:*`（整組 client），沒設 `timeout`，執行器預設 300 s，基準一定逾時、整個執行器停下（ctest 把 client 拆成多份就是因為整組超過 300 s）。縮小 cases 到守它的案，或設 `timeout` | 下一次動 pvp 突變目錄的批 |
