@@ -1058,8 +1058,8 @@
     "asset-loader-deps-declaration 第 4 節"
    ],
    "file": "engine/modules/asset/src/AssetStore.cpp",
-   "find": "            } else if (found == byId_.end()) {\n                failEdge(AssetLoadFailureCode::UnknownId);",
-   "replace": "            } else if (found == byId_.end() && declared.typeName.empty()) {\n                edge.view.status = EdgeStatus::Skipped;\n                edge.kind = EdgeKind::Skipped;\n                ++counts_.referenceSkipped;\n            } else if (found == byId_.end()) {\n                failEdge(AssetLoadFailureCode::UnknownId);",
+   "find": "            } else if (!found) {\n                failEdge(AssetLoadFailureCode::UnknownId);",
+   "replace": "            } else if (!found && declared.typeName.empty()) {\n                edge.view.status = EdgeStatus::Skipped;\n                edge.kind = EdgeKind::Skipped;\n                ++counts_.referenceSkipped;\n            } else if (!found) {\n                failEdge(AssetLoadFailureCode::UnknownId);",
    "target": "gyo_asset_tests",
    "cases": "depend: an untyped reference to an id*",
    "expect": "an\\ untyped\\ reference\\ to\\ no\\ entry\\ was\\ not\\ UnknownId"

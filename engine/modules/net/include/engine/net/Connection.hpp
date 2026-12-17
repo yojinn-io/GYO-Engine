@@ -216,7 +216,8 @@ public:
     // crates/core/sync/src/ping/estimator.rs: RTT_DEV_EWMA_BETA = 1/6, the first deviation half the first sample, the
     // jitter half the deviation); zero before the first sample.
     [[nodiscard]] NetTime Jitter() const noexcept { return rttDeviation_ / 2; }
-    [[nodiscard]] bool HasRtt() const noexcept { return haveRtt_; }
+    // The RTT samples taken so far (acknowledged packets that elicited one); held at its maximum.
+    [[nodiscard]] std::uint32_t RttSamples() const noexcept { return rttSamples_; }
     // When the newest packet (RemoteStamp) was accepted.
     [[nodiscard]] NetTime RemoteStampAt() const noexcept { return remoteStampAt_; }
 
@@ -318,7 +319,7 @@ private:
     NetTime smoothedRtt_{0};
     NetTime rttDeviation_{0};
     NetTime remoteStampAt_{0};
-    bool haveRtt_ = false;
+    std::uint32_t rttSamples_ = 0;
     std::optional<Stamp> remoteStamp_;
     bool closing_ = false;
     bool closed_ = false;

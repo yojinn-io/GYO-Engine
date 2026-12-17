@@ -209,14 +209,15 @@ void Connection::Acknowledge(const std::uint16_t id, const NetTime now) {
         const NetTime sample = std::max(now - packet.sentAt, NetTime{0});
         // EWMA with lightyear's weight 1/12 (crates/core/sync/src/ping/estimator.rs:4, RTT_EWMA_ALPHA), in
         // integer nanoseconds so every platform computes the same value.
-        if (haveRtt_) {
+        const bool first = rttSamples_ == 0;
+        if (!first) {
             const NetTime error = sample > smoothedRtt_ ? sample - smoothedRtt_ : smoothedRtt_ - sample;
             rttDeviation_ += (error - rttDeviation_) / 6;
         } else {
             rttDeviation_ = sample / 2;
         }
-        smoothedRtt_ = haveRtt_ ? smoothedRtt_ + (sample - smoothedRtt_) / 12 : sample;
-        haveRtt_ = true;
+        smoothedRtt_ = first ? sample : smoothedRtt_ + (sample - smoothedRtt_) / 12;
+        if (rttSamples_ != std::numeric_limits<std::uint32_t>::max()) ++rttSamples_;
     }
     for (const PieceRef& ref : packet.reliablePieces) {
         auto& channel = channels_[ref.channel];

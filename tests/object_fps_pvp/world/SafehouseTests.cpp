@@ -158,11 +158,15 @@ struct GateSession {
         session.Match().GetMut<PW::PlayerBody>(two)->feet = kBeforeGate + Math::Vec3{0.0F, 0.0F, 0.4F};
         session.Frames(30, {Gaze(), Gaze()});
     }
-    // Client i presses E in one step; both look on for frames, ready to go on or not.
+    // Client i presses E in one step (its next tick); both look on until the Match has stepped that tick (the Client is
+    // ahead of it by its clock sync's lead), then for frames more, ready to go on or not.
     void Deploy(const std::size_t i, const int frames = 40, const Ready ready = Ready::Yes) {
         std::vector<std::optional<PW::PlayerInput>> inputs{Gaze(ready), Gaze(ready)};
         inputs[i] = GazeUsing(ready);
+        const auto pressed = TickOf(session.Client(i)) + 1;
         session.Frame(inputs);
+        for (int f = 0; f < 60 && TickOf(session.Match()) < pressed; ++f) session.Frame({Gaze(ready), Gaze(ready)});
+        REQUIRE_MESSAGE(TickOf(session.Match()) >= pressed, "the Match has stepped the press's tick");
         session.Frames(frames, {Gaze(ready), Gaze(ready)});
     }
     K::World& Match() { return session.Match(); }
