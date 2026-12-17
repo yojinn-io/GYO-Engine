@@ -1,6 +1,6 @@
 # 合併前核准：同步差分的直接寫偵測（`v8-arch-gyo2-diff-write-detection`）
 
-更新：2026-12-17。**狀態：K1、N1、R 完成（審查、修正一輪），已接上 #499 E-b（`347d33b2a`，審查 #2＝A 不拆 `Diffable`）並併入 gyo2（`1c640ff95`，含 #498 與 #505）；本機驗證過，L1 見 §4。Linux 範圍 A 的完整重跑排在 Linux 主機的最後，開跑前用當時的 HEAD 重算清單。合併要使用者另外說「合併」。本卡含 #499 與其 E-b：一起重看、一起合併。**
+更新：2026-12-17。**狀態：K1、N1、R 完成（審查、修正一輪），已接上 #499 E-b（`347d33b2a`、`f791c1d72`，審查 #2＝A 不拆 `Diffable`）並併入 gyo2（`1c640ff95`，含 #498 與 #505）；本機驗證過，L1 三平台綠（`399d0978a`）。合併條件見 §4 末：核准頁、L1、merge-tree 三條都已滿足；突變照 `-1217-mutation-decoupled` 交給突變佇列卡，不等結果。合併照常設授權（`-1216-merge-when-done`）由主會話做。本卡含 #499 與其 E-b：一起合併。**
 
 宣告：[diff-write-detection-declaration.zh-Hant.md](diff-write-detection-declaration.zh-Hant.md)（修訂 2；使用者 2026-12-13 選 Q1＝A，原話「照建議」，HANDOFF `v8-arch-gyo2-1213-diff-write-q1-a`）。dev_log：[2026_12_13_gyo2_diff_write_detection.zh-Hant.md](../../../dev_logs/2026_12_13_gyo2_diff_write_detection.zh-Hant.md)。PR：yojinn-io/GYO-Engine#510（draft，base `gyo2`，含 #499 的分支 `fd4d2518c` 與其 E-b `347d33b2a`）。
 
@@ -64,11 +64,15 @@
 - **L1**：`22aba45a3`（run 49014522590）macos-arm64 綠；linux-x64 測試全過但警告閘擋（D-7）；windows-x64 編譯失敗（D-8）。修正後 `9d01315c5`（run 49028241077）三平台綠。
 - **接上 E-b 與併入 gyo2**（2026-12-16，dev_log〈接上 #499 E-b 與併入 gyo2〉）：E-b 沒動本卡的偵測路徑（入口與驗證比寫入序號、T22／T14、本卡 5 條 sd- 突變都不變）。併入 gyo2 的 12 檔衝突照 dev_log 解。本機 `core` 300/300、PvP 11/11、受影響的突變 16/16 killed。L1：`4219c5be8`（run 49806849235）三平台綠。
 - **併入 #505**（2026-12-17，dev_log〈併入 #505〉）：衝突只有 Kernel 突變目錄的 `kr-after-initial`、`kr-after-onadd`，以 #505 的寫法為底、還原段換成本卡連寫入序號一起還原的寫法。本機 `core` 300/300、PvP 11/11、受影響的突變 14/14 killed。L1：`399d0978a`（run 49836768025）三平台綠。
-- **Linux 範圍 A 的完整重跑**：還沒跑。
-  - 範圍重算：changed-files，base＝merge-base `f91a9ccca`（gyo2）、head `5b2d29401`，含 #499 與 E-b：980 條（Kernel 356、net 174、orchestration 14、object_fps_pvp 423、entity-store 12、performance_overlay 1；plan 在證據 `dwd-eb-full/`）。原先 935 條的 plan（base `bac19181a`、head `22aba45a3`）作廢。
-  - 主會話判全跑、不沿用舊結果。估時 6 段約 13.2 h（以 `gyo2-kernel-event-propagation-full` 為樣本，不含 seed 建置）。
-  - 開跑時機：主會話通知才開；排在 Linux 主機的最後（#505 → #520 → #500 → #523 → #522 → #517 → #525 → 本卡）。資源 seed 4 CPU／8 GiB、最多 2 段各 2 CPU／4 GiB（980 條時估約 39.1 h）。
-  - 併入 #505 後清單會變：開跑前用當時的 HEAD 重算並回報新估時；上面 980 條是 `5b2d29401` 時的數字。
+- **Linux 範圍 A 的完整重跑**：已開跑，交給突變佇列卡（HANDOFF `v8-arch-gyo2-1217-mutation-decoupled`：突變和合併脫鉤）。
+  - 範圍：changed-files，base＝merge-base `1c640ff95`（gyo2）、head `f3813c7d0`，含 #499、E-b 與 #505：1007 條（Kernel 381、net 174、object_fps_pvp 424、orchestration 14、entity-store 12、rollback 1、performance_overlay 1；plan 在主 checkout 的證據 `build/evidence/dwd-505-full/`）。之前的 935 條與 980 條 plan 作廢。
+  - 2026-12-17 開跑（名稱 `dwd-505-full`）：開跑前主機沒有別的 seed，CPU 合計 12＋seed 4＝16。seed 4 CPU／8 GiB 建置完自動刪除；2 段 `gyo-mut-dwd-505-full-0`、`-1` 各 2 CPU／4 GiB。估時 2 段約 39.6 h（以 `gyo2-kernel-event-propagation-full` 為樣本，不含 seed 建置）。
+  - 收結果、清容器、分類存活（契約要補／誤用不補／逐欄細項不補）由突變佇列卡做；要補的記進〈後續小事〉或通知該線的卡。
+- **合併條件**（常設授權 `-1216-merge-when-done`，第 (3) 條照 `-1217-mutation-decoupled` 改）：
+  1. 核准頁沒有待決：第 1、2 節的條文與偏差已由主會話核對；審查 #2＝A 已定。
+  2. L1 三平台綠：`399d0978a`（run 49836768025）；之後的 commit 只改文件。
+  3. 突變已交給突變佇列卡（`dwd-505-full`，1007 條）。
+  4. merge-tree 乾淨：`git merge-tree --write-tree HEAD origin/gyo2`（`origin/gyo2` 為 `c61a4e6ae`）沒有衝突。
 ---
 
 ## 5. 待開卡清單（批次表〈後續的觸發與開卡〉第 1 項）

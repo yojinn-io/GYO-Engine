@@ -175,3 +175,11 @@ Owner：任務卡「同步差分的直接寫偵測」（主會話開，local_39b
   - 突變（D184：find 和本卡在合併後的檔裡改的行重疊，或這次改寫的）：Kernel 13 條（`we-w11-mut-no-mark`、`ns-modify-no-changed`、`kr-after-initial`、`kr-after-onadd`、`kr-no-net-diff`、`kr-net-stamp-not-restored`、`sd-last-changed-returns-call-stamp`、`we-seq-get`、`we-seq-modify`、`we-seq-getmut`、`we-seq-relation-attach`／`-detach`／`-restore`）＋ object_fps_pvp 1 條（`pvp-hit-direction-not-drawn`）：14/14 killed（`m505-mutations/`）。
 - L1：`399d0978a` 手動觸發（run 49836768025）三平台綠。
 - Linux 範圍 A 的完整重跑：#505 之後清單會變，開跑前用當時的 HEAD 重算（`container_run.py plan --head HEAD`）。排序照主會話：本卡在 Linux 主機的最後（#505 → #520 → #500 → #523 → #522 → #517 → #525 → 本卡），資源 seed 4 CPU／8 GiB、最多 2 段各 2 CPU／4 GiB；980 條時 2 段估約 39.1 h。
+
+## Linux 完整重跑開跑，交給突變佇列卡（2026-12-17）
+
+- 主會話把本卡移到 #523 之後。#523 的 seed 結束後開跑：當時的 HEAD `f3813c7d0` 重算，base `1c640ff95`，1007 條（比 980 多的：#505 的 Kernel 突變與 rollback 1 條）。估時 2 段約 39.6 h。
+- 開跑前主機沒有別的 seed；CPU 合計 12（loader-deps、stl-full、item-exec-b6 各 2 段）＋本卡 seed 4＝16。記憶體上限合計 32 GiB 比主機 30.6 GiB 多，但實際用量約 11 GiB，照開。seed 建完自動刪除，2 段 `gyo-mut-dwd-505-full-0`、`-1`（各 2 CPU／4 GiB）開跑。
+- 同日使用者決定突變和合併脫鉤（HANDOFF `v8-arch-gyo2-1217-mutation-decoupled`）。這次重跑交給突變佇列卡收結果、清容器、分類存活；交接訊息寫了名稱、commit、證據位置（主 checkout 的 `build/evidence/dwd-505-full/`）與 `wait`／`collect`／`classify`／`clean` 的用法。本卡停掉自己的 `wait`，不再碰這兩個容器。
+- #499 E-b 的分支沒有比本卡新的 commit（`347d33b2a` 與 `f791c1d72` 都已在本卡）。
+- 合併條件：核准頁沒有待決、L1 三平台綠（`399d0978a`）、突變已交給佇列卡、`merge-tree` 對 `origin/gyo2`（`c61a4e6ae`）乾淨。
