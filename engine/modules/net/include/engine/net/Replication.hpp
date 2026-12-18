@@ -193,10 +193,6 @@ struct MessageEntryBase {
     // nullopt when the Product has no such channel (NT-E7: the World is not built).
     std::string channel;
     std::optional<std::size_t> channelIndex;
-    // A server message of the connection, not of a server World (NetEntry::ConnectionScoped; revision 2, 2.3): sent
-    // as it is written, whether its client World asked for this server World or not, and handed out as
-    // FromServerWorld<M> by whichever client World runs.
-    bool connectionScoped = false;
     virtual ~MessageEntryBase() = default;
 };
 
@@ -206,6 +202,49 @@ struct MessageEntry final : MessageEntryBase {
     // The Peer entity to send one message to; nullopt: every Peer.
     std::function<std::optional<Kernel::EntityId>(const M&)> recipient;
 };
+
+// A server message of the connection, not of a server World (revision 2, 2.3): registered once, in the Product's
+// NetProductOptions (AddConnectionMessage), never in a World, so every World of the Product and both ends of a
+// connection read it alike. Part of the transport hash, compared at the handshake. The server sends it on its channel
+// as soon as it is written, whether the Peer is ready or not, under the generation of the World that wrote it; the
+// client hands it out as FromServerWorld<M> in whichever client World runs, bound or not, refused or not.
+struct ConnectionMessageEntryBase {
+    std::string name;
+    std::uint32_t version = 1;
+    Kernel::TypeKey key;
+    // The product channel it goes on (NetProductOptions::channels, by name; NT-E7 when there is none, or it does not
+    // carry messages from the server).
+    std::string channel;
+    // Registers it in a World with a net role: M, FromServerWorld<M>, and the System that sends M (server) or hands out
+    // FromServerWorld<M> (client). The World's author registers neither message.
+    virtual void Install(Orchestration::WorldSetup& setup, NetRole role) const = 0;
+    virtual ~ConnectionMessageEntryBase() = default;
+};
+
+template <class M>
+struct ConnectionMessageEntry final : ConnectionMessageEntryBase {
+    Codec<M> codec;
+    // The Peer entity to send one message to; nullopt: every Peer.
+    std::function<std::optional<Kernel::EntityId>(const M&)> recipient;
+    void Install(Orchestration::WorldSetup& setup, NetRole role) const override;
+};
+
+// Registers the connection-scoped server message M in the Product (revision 2, 2.3): name, channel and codec, once,
+// at both ends alike (the transport hash compares them). The order does not matter: its name is its identity, and its
+// wire id is its place among them by name (NetService::ConnectionMessages). A name given twice: NT-E8.
+template <class M>
+void AddConnectionMessage(NetProductOptions& options, std::string name, std::string channel, Codec<M> codec,
+                          std::function<std::optional<Kernel::EntityId>(const M&)> recipient = {}) {
+    GYO_ASSERT(codec.encode && codec.decode && "AddConnectionMessage<M>: give M's codec (encode and decode)");
+    auto entry = std::make_shared<ConnectionMessageEntry<M>>();
+    entry->name = std::move(name);
+    entry->version = codec.version;
+    entry->key = Kernel::KeyOf<M>();
+    entry->channel = std::move(channel);
+    entry->codec = std::move(codec);
+    entry->recipient = std::move(recipient);
+    options.connectionMessages.push_back(std::move(entry));
+}
 
 // What a server World receives for a client message M (NetEntry::ClientMessage<M>): the message, the Peer entity of the
 // connection it came on, and that Peer's userId (P12: the product maps it to its player).
@@ -218,7 +257,7 @@ struct FromPeer final {
     std::uint64_t userId = 0;
     M message{};
 };
-// What a client World receives for a connection-scoped server message M (NetEntry::ConnectionScoped<M>): the message
+// What a client World receives for a connection-scoped server message M (AddConnectionMessage<M>): the message
 // and the generation of the server World that wrote it (revision 2, 2.3). Handed out by whichever client World runs
 // when it arrives, bound or not; the newest is the author's to keep (a value carried over).
 template <class M>
@@ -492,7 +531,7 @@ struct WaitingClientMessage final {
     std::uint16_t wire = 0;
     std::vector<std::byte> bytes;
 };
-// A connection-scoped server message that arrived (NetEntry::ConnectionScoped): its wire id, the generation of the
+// A connection-scoped server message that arrived (AddConnectionMessage): its wire id, the generation of the
 // server World that wrote it, and its payload; handed out this frame.
 struct ConnectionMessage final {
     std::uint16_t wire = 0;
@@ -963,9 +1002,8 @@ inline Kernel::SystemOptions MountedAt(std::string name, const std::string_view 
     return options;
 }
 
-// Server: one server message written (its outbox entry made): a World message is counted for the connections it is
-// for (2.6) and queued; a connection-scoped one goes to them now (2.3).
-void CollectServerMessage(const NetWorldLink& link, const MessageEntryBase& entry, OutgoingServerMessage out, NetOutbox& outbox);
+// Server: one World message written (its outbox entry made): counted for the connections it is for (2.6) and queued.
+void CollectServerMessage(const NetWorldLink& link, OutgoingServerMessage out, NetOutbox& outbox);
 
 // Server, Main/PostUpdate: reads the World's M with its own cursor and queues each for ReplicateOut.
 template <class M>
@@ -978,7 +1016,44 @@ SystemResult CollectServerMessages(Kernel::MessageReader<M> reader, Kernel::Res<
         if (entry->recipient) out.recipient = entry->recipient(*message);
         NetWriter writer(out.bytes);
         entry->codec.encode(writer, *message);
-        CollectServerMessage(*link, *entry, std::move(out), *outbox);
+        CollectServerMessage(*link, std::move(out), *outbox);
+    }
+    return {};
+}
+
+// Server: sends one connection-scoped message (its wire id, its bytes) to the connections it is for, at once (2.3);
+// from a World not in its place, counted and not sent (2.1a).
+void SendConnectionMessage(const NetWorldLink& link, const ConnectionMessageEntryBase& entry, std::uint16_t wire,
+                           std::optional<Kernel::EntityId> recipient, const std::vector<std::byte>& bytes);
+
+// The Product's entry for the connection-scoped message M and its wire id (its place in the Product's table).
+template <class M>
+struct FoundConnectionMessage {
+    const ConnectionMessageEntry<M>* entry = nullptr;
+    std::uint16_t wire = 0;
+};
+template <class M>
+FoundConnectionMessage<M> FindConnectionMessage(const NetService* service) {
+    if (service == nullptr) return {};
+    const auto& table = service->ConnectionMessages();
+    for (std::size_t i = 0; i < table.size(); ++i) {
+        if (table[i]->key == Kernel::KeyOf<M>()) {
+            return {static_cast<const ConnectionMessageEntry<M>*>(table[i].get()), static_cast<std::uint16_t>(i)};
+        }
+    }
+    return {};
+}
+
+// Server, Main/PostUpdate: sends each connection-scoped M written this frame (revision 2, 2.3).
+template <class M>
+SystemResult SendConnectionMessages(Kernel::MessageReader<M> reader, Kernel::Res<NetWorldLink> link) {
+    const FoundConnectionMessage<M> found = FindConnectionMessage<M>(link->service);
+    for (const M* message : reader.Read()) {
+        if (found.entry == nullptr) continue;
+        std::vector<std::byte> bytes;
+        NetWriter writer(bytes);
+        found.entry->codec.encode(writer, *message);
+        SendConnectionMessage(*link, *found.entry, found.wire, found.entry->recipient ? found.entry->recipient(*message) : std::nullopt, bytes);
     }
     return {};
 }
@@ -988,10 +1063,12 @@ SystemResult CollectServerMessages(Kernel::MessageReader<M> reader, Kernel::Res<
 template <class M>
 SystemResult DeliverConnectionMessages(Kernel::MessageWriter<FromServerWorld<M>> writer, Kernel::Res<NetWorldLink> link,
                                        Kernel::ResMut<NetReplicaState> state) {
-    const MessageEntry<M>* entry = link->registry->template Message<M>();
+    const FoundConnectionMessage<M> found = FindConnectionMessage<M>(link->service);
+    const ConnectionMessageEntry<M>* entry = found.entry;
+    if (entry == nullptr) return {};
     auto& arrived = state->connectionMessages;
     for (auto it = arrived.begin(); it != arrived.end();) {
-        if (it->wire != entry->wire) {
+        if (it->wire != found.wire) {
             ++it;
             continue;
         }
@@ -1471,8 +1548,9 @@ public:
     // of its tick; the client writes it into its Message<M> once that structure is applied. Not counted for the
     // confirmation point (D-7). M is registered as a Message by the author at both ends.
     // It goes on the product channel named channel (NetProductOptions::channels; NT-E7 when there is none, or it does
-    // not carry messages from the server). Messages on one channel keep their order among themselves, but for an
-    // independent one (Independent below); messages on different channels do not wait for each other, and none waits
+    // not carry messages from the server). Messages on one channel keep their order among themselves (a
+    // connection-scoped one, AddConnectionMessage, goes at once and may pass them); messages on different channels do
+    // not wait for each other, and none waits
     // for the structure on another channel than to be handed out after it.
     template <class M>
     void ServerMessage(std::string name, std::string channel, Codec<M> codec,
@@ -1496,27 +1574,6 @@ public:
                 Detail::MountedAt("DeliverServerMessages:" + name, Orchestration::DefaultSchedules::preUpdate));
             // It writes the game's message, which may be decision data, at the client only.
             Detail::MarkOneEnd(*setup_, "DeliverServerMessages:" + name, "the net Module writes the server's messages at the client");
-        }
-    }
-
-    // The server message M (registered by ServerMessage) is the connection's, not the World's (revision 2, 2.3): the
-    // server sends it on its channel as soon as it is written, whether the Peer is ready or not, under the generation of
-    // the World that wrote it; the client hands it out as FromServerWorld<M> in whichever client World runs, bound or
-    // not. Part of the protocol hash.
-    template <class M>
-    void ConnectionScoped() {
-        const auto found = std::find_if(table_->registry.messages.begin(), table_->registry.messages.end(),
-                                        [](const auto& entry) { return entry->key == Kernel::KeyOf<M>(); });
-        GYO_ASSERT(found != table_->registry.messages.end() && "NetEntry::ConnectionScoped<M>: register M with ServerMessage first");
-        auto scoped = std::make_shared<MessageEntry<M>>(static_cast<const MessageEntry<M>&>(**found));
-        scoped->connectionScoped = true;
-        *found = std::move(scoped);
-        const std::string name = (*found)->name;
-        setup_->Registrar().Message<FromServerWorld<M>>({.name = "FromServerWorld:" + name});
-        if (table_->role == NetRole::Client) {
-            setup_->Registrar().AddSystem<&Detail::DeliverConnectionMessages<M>>(
-                Detail::MountedAt("DeliverConnectionMessages:" + name, Orchestration::DefaultSchedules::preUpdate));
-            Detail::MarkOneEnd(*setup_, "DeliverConnectionMessages:" + name, "the net Module writes the server's messages at the client");
         }
     }
 
@@ -1777,5 +1834,20 @@ SystemResult TakeJoin(Kernel::MessageReader<JoinServerWorld> join, Kernel::ResMu
 // connection did not take it (queue full), to be told again.
 [[nodiscard]] bool TellServerWorld(Connection& connection, std::uint32_t generation);
 } // namespace Detail
+
+template <class M>
+void ConnectionMessageEntry<M>::Install(Orchestration::WorldSetup& setup, const NetRole role) const {
+    Kernel::Registrar& r = setup.Registrar();
+    r.Message<M>({.name = name});
+    r.Message<FromServerWorld<M>>({.name = "FromServerWorld:" + name});
+    if (role == NetRole::Server) {
+        r.AddSystem<&Detail::SendConnectionMessages<M>>(
+            Detail::MountedAt("SendConnectionMessages:" + name, Orchestration::DefaultSchedules::postUpdate));
+    } else {
+        r.AddSystem<&Detail::DeliverConnectionMessages<M>>(
+            Detail::MountedAt("DeliverConnectionMessages:" + name, Orchestration::DefaultSchedules::preUpdate));
+        Detail::MarkOneEnd(setup, "DeliverConnectionMessages:" + name, "the net Module writes the server's messages at the client");
+    }
+}
 
 } // namespace GYO::Engine::Net

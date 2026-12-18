@@ -122,7 +122,7 @@ K::SystemResult LogMessages(K::MessageReader<Blob> blobs, K::MessageReader<Note>
     }
     return {};
 }
-// A connection-scoped Blob (NetEntry::ConnectionScoped) is handed out as FromServerWorld<Blob>.
+// A connection-scoped Blob (AddConnectionMessage) is handed out as FromServerWorld<Blob>.
 K::SystemResult LogScopedBlobs(K::MessageReader<N::FromServerWorld<Blob>> blobs, K::Query<K::Read<Marker>> markers, K::ResMut<ChannelLog> log) {
     for (const N::FromServerWorld<Blob>* blob : blobs.Read()) {
         ++log->blobs;
@@ -158,7 +158,8 @@ struct Layout {
 void RegisterChannelGame(O::WorldSetup& s, const Script& script, const Layout& layout) {
     auto& r = s.Registrar();
     r.Component<Marker>({.name = "Marker"});
-    r.Message<Blob>({.name = "Blob"});
+    // A connection-scoped Blob is the Product's (Duo): the net Module registers it in the World.
+    if (!layout.connectionScopedBlob) r.Message<Blob>({.name = "Blob"});
     r.Message<Note>({.name = "Note"});
     r.Message<Ping>({.name = "Ping"});
     r.Resource<Script>({.name = "Script"});
@@ -166,9 +167,8 @@ void RegisterChannelGame(O::WorldSetup& s, const Script& script, const Layout& l
     r.Resource<ServerLog>({.name = "ServerLog"});
     N::NetEntry net(s);
     net.Replicate<Marker>("Marker", MarkerCodec());
-    net.ServerMessage<Blob>("Blob", layout.blob, PointerCodec<Blob>());
+    if (!layout.connectionScopedBlob) net.ServerMessage<Blob>("Blob", layout.blob, PointerCodec<Blob>());
     net.ServerMessage<Note>("Note", layout.note, PointerCodec<Note>());
-    if (layout.connectionScopedBlob) net.ConnectionScoped<Blob>();
     net.ClientMessage<Ping>("Ping", layout.ping, PingCodec());
     r.AddSystem<&RunScript>(Fixed("RunScript", true));
     r.AddSystem<&LogMessages>(InMain("LogMessages", false));
@@ -227,6 +227,7 @@ struct Duo {
             const N::NetRole role = end == &server ? N::NetRole::Server : N::NetRole::Client;
             end->net.role = role;
             end->net.channels = layout.channels;
+            if (layout.connectionScopedBlob) N::AddConnectionMessage<Blob>(end->net, "Blob", layout.blob, PointerCodec<Blob>());
             end->role = N::NetWorldOptions{role, std::nullopt};
             end->range = role == N::NetRole::Server ? E::EntityIdsOptions{1, 100'000} : E::EntityIdsOptions{100'001, 200'000};
             end->build = [script, layout](O::WorldSetup& s) { RegisterChannelGame(s, script, layout); };
@@ -463,6 +464,29 @@ TEST_CASE("channel: C3 a message's channel is one of the Product's and carries i
     Layout clientDown = oneWay;
     clientDown.ping = "down";
     CHECK_MESSAGE(reportedOf(clientDown, false).find("NT-E7") != std::string::npos, "[nch-c3-direction] a client message on a server's channel");
+    // A connection-scoped message is the Product's: its channel is checked there, at both ends.
+    Layout scopedUnknown = unknown;
+    scopedUnknown.connectionScopedBlob = true;
+    CHECK_MESSAGE(reportedOf(scopedUnknown, true).find("NT-E7") != std::string::npos, "[nch-c3-scoped] a connection-scoped message on a channel the Product has not");
+    CHECK_MESSAGE(reportedOf(scopedUnknown, false).find("NT-E7") != std::string::npos, "[nch-c3-scoped] at the client too");
+    Layout scopedUp = serverUp;
+    scopedUp.connectionScopedBlob = true;
+    CHECK_MESSAGE(reportedOf(scopedUp, false).find("NT-E7") != std::string::npos, "[nch-c3-scoped] a connection-scoped message on a client's channel");
+    Layout scopedDown = oneWay;
+    scopedDown.connectionScopedBlob = true;
+    CHECK_MESSAGE(reportedOf(scopedDown, true) == "built", "[nch-c3-scoped] a connection-scoped message on a server's channel");
+    // A connection-scoped message's name is its identity (its wire id is its place by name): given twice, NT-E8.
+    struct Twice {
+        std::uint32_t value = 0;
+    };
+    Layout scoped;
+    scoped.connectionScopedBlob = true;
+    Duo twiceNamed(Script{}, scoped);
+    N::AddConnectionMessage<Twice>(twiceNamed.server.net, "Blob", scoped.blob,
+                                   N::Codec<Twice>{[](N::NetWriter& w, const Twice& v) { w.Value(v.value); },
+                                                   [](N::NetReader& r, Twice& v) { return r.Value(v.value); }, 1});
+    const std::string scopedTwice = Reported(O::Product::Build(Describe(twiceNamed.server), Units(true)));
+    CHECK_MESSAGE(scopedTwice.find("NT-E8") != std::string::npos, "[nch-c3-scoped-twice] a connection-scoped name given twice: " << scopedTwice);
     Layout twice;
     twice.channels = {N::NetChannel{"game"}, N::NetChannel{"game"}};
     const std::string doubled = reportedOf(twice, true);
@@ -495,19 +519,30 @@ TEST_CASE("channel: C4 the protocol hash takes the channels and the wire setting
                   }) == base,
                   "[nch-c4-sender-only] priorities and resend settings are the sender's");
 
-    // The registrations: the channel a message goes on, and whether it is the connection's.
-    auto registryWith = [](const std::string& channel, const bool connectionScoped, const bool client) {
+    // The registrations: the channel a message goes on.
+    auto registryWith = [](const std::string& channel, const bool client) {
         N::NetRegistry registry;
         auto entry = std::make_shared<N::MessageEntry<Ping>>();
         entry->name = "Ping";
         entry->channel = channel;
-        entry->connectionScoped = connectionScoped;
         (client ? registry.clientMessages : registry.messages).push_back(entry);
         return registry.Hash();
     };
-    CHECK_MESSAGE(registryWith("a", false, false) != registryWith("b", false, false), "[nch-c4-message-channel] a server message's channel");
-    CHECK_MESSAGE(registryWith("a", false, true) != registryWith("b", false, true), "[nch-c4-message-channel] a client message's channel");
-    CHECK_MESSAGE(registryWith("a", false, false) != registryWith("a", true, false), "[nch-c4-connection-scoped] a connection-scoped server message");
+    CHECK_MESSAGE(registryWith("a", false) != registryWith("b", false), "[nch-c4-message-channel] a server message's channel");
+    CHECK_MESSAGE(registryWith("a", true) != registryWith("b", true), "[nch-c4-message-channel] a client message's channel");
+    // The connection-scoped messages are the connection's: in the transport hash, by name, version and channel.
+    const auto withBlob = [](const std::string& name, const std::string& channel, const std::uint32_t version) {
+        return [=](N::NetProductOptions& o) {
+            N::Codec<Blob> codec = PointerCodec<Blob>();
+            codec.version = version;
+            N::AddConnectionMessage<Blob>(o, name, channel, codec);
+        };
+    };
+    const std::uint64_t blob = transportOf(withBlob("Blob", "a", 1));
+    CHECK_MESSAGE(blob != base, "[nch-c4-connection-scoped] a connection-scoped server message");
+    CHECK_MESSAGE(transportOf(withBlob("Other", "a", 1)) != blob, "[nch-c4-connection-scoped] its name");
+    CHECK_MESSAGE(transportOf(withBlob("Blob", "b", 1)) != blob, "[nch-c4-connection-scoped] its channel");
+    CHECK_MESSAGE(transportOf(withBlob("Blob", "a", 2)) != blob, "[nch-c4-connection-scoped] its codec's version");
     // Without server and client messages the registrations hash as before the channels.
     CHECK_MESSAGE(N::NetRegistry{}.Hash() == GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;"), "[nch-c4-pinned] an empty registry");
 
@@ -562,6 +597,44 @@ TEST_CASE("channel: C5 a message on another channel than its own is dropped as M
     duo.Frames(5);
     CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::Malformed) - serverBefore == 1, "[nch-c5-server] counted Malformed at the server");
     CHECK_MESSAGE(duo.Pings() == pingsBefore, "[nch-c5-server] it does not reach the World");
+}
+
+TEST_CASE("channel: C5c a connection-scoped message on another channel than its own, or of no connection-scoped message, is dropped as Malformed") {
+    Layout layout;
+    layout.channels = {N::NetChannel{"game"}, N::NetChannel{"other"}};
+    layout.blob = "game";
+    layout.connectionScopedBlob = true;
+    Duo duo(Script{}, layout);
+    duo.Build();
+    duo.Frames(30);
+    REQUIRE(PeersOf(duo.ServerWorld()).size() == 1);
+    const std::size_t game = *duo.ServerService().ChannelIndex("game");
+    const std::size_t other = *duo.ServerService().ChannelIndex("other");
+    const std::uint32_t generation = duo.ServerService().Generation();
+    N::Connection* down = duo.ServerService().Server()->Find(duo.ServerService().Server()->ConnectionIds().front());
+    REQUIRE(down != nullptr);
+    // Kind 11: Head(11, generation, 0), the wire id (u16), the length (u32), the bytes.
+    auto scoped = [generation](const std::uint16_t wire) {
+        const std::vector<std::byte> payload = Encoded(Blob{1, {}});
+        std::vector<std::byte> body;
+        N::NetWriter writer(body);
+        writer.Value(std::uint8_t{11});
+        writer.Value(generation);
+        writer.Value(std::uint32_t{0});
+        writer.Value(wire);
+        writer.Value(static_cast<std::uint32_t>(payload.size()));
+        writer.Bytes(payload);
+        return body;
+    };
+    const std::uint64_t before = DropOf(duo.Replica().drops, N::ReplicaDrop::Malformed);
+    REQUIRE(down->Send(game, scoped(0)).has_value());
+    duo.Frames(5);
+    REQUIRE_MESSAGE(duo.Log().blobs == 1, "[nch-c5c-control] the Blob on its channel is handed out");
+    REQUIRE(down->Send(other, scoped(0)).has_value());
+    REQUIRE(down->Send(game, scoped(1)).has_value());
+    duo.Frames(5);
+    CHECK_MESSAGE(DropOf(duo.Replica().drops, N::ReplicaDrop::Malformed) - before == 2, "[nch-c5c-scoped] each counted Malformed at the client");
+    CHECK_MESSAGE(duo.Log().blobs == 1, "[nch-c5c-scoped] none reaches the World");
 }
 
 TEST_CASE("channel: C5b what comes on a channel the other end does not send on is read and counted Malformed") {

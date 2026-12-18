@@ -153,25 +153,22 @@ struct GameContent final {
 // (the Client hears a cue behind the map at a lower gain; present/SoundCues.hpp HeardGains).
 [[nodiscard]] bool Blocked(const GYO::Engine::Physics3d::BoxSet& walls, const Math::Vec3& a, const Math::Vec3& b);
 
-// What differs from the Match's (FollowMatchContent compares in this order): another team rule, another stage, the same
-// team rule and stage with other rules (the rules digest), another character (the character digest), another arena, the
-// same arena with other bounds, floor, kill height or spawns (the arena digest), the same arena furnished otherwise (the
-// scene digest: its scene's objects), the same arena with other walls (the walls digest). TeamRules, Stage and Arena are
-// another match this Client may have; the others are other content.
-enum class MismatchKind : std::uint8_t { None = 0, TeamRules, Stage, Rules, Character, Arena, ArenaData, Scene, Walls };
+// What differs from the Match's on the same leg (FollowMatchContent compares in this order): other rules (the rules
+// digest), another character (the character digest), the arena with other bounds, floor, kill height or spawns (the
+// arena digest), the arena furnished otherwise (the scene digest: its scene's objects), the arena with other walls (the
+// walls digest). Another leg (arena, team rule or stage) is not joined at all (FollowWorldLeg: the Client follows it).
+enum class MismatchKind : std::uint8_t { None = 0, Rules, Character, ArenaData, Scene, Walls };
 
 // Why this Client cannot play the Match's match (kind None: it can). Set by FollowMatchContent; it only says what
-// differs, the program decides (it may build its game again on matchTeamRules, matchStage and matchArena when it has
-// them -- kind TeamRules, Stage or Arena -- or leave).
+// differs, the program decides (it leaves).
 struct ContentMismatch final {
     static constexpr bool kInSummary = false;
     MismatchKind kind = MismatchKind::None;
     // In the player's words: what differs, with both ends' values.
     std::string reason;
-    // The arena, the team rule and the stage the Match plays.
+    // The arena and the team rule the Match plays.
     std::string matchArena;
     std::string matchTeamRules;
-    std::string matchStage;
     // Every part was compared (the walls too, once this World built its own) and none differs: the content check has
     // passed (a Client hands its items in only then: save-loadout declaration 6.3).
     bool same = false;
@@ -402,8 +399,8 @@ struct LegEnd final {
     bool ended = false;
 };
 void HashValue(K::Hasher&, const LegEnd&);
-// Match -> a Client (peer, a connection-scoped net ServerMessage on kMatchFlowChannel; world-generation-gate declaration
-// revision 2, 3): the leg this Match World plays -- its arena, team rule and stage (content ids). Each Match World tells
+// Match -> a Client (peer, a connection-scoped server message on kMatchFlowChannel, the Product's: SetGameNet;
+// world-generation-gate declaration revision 2, 3): the leg this Match World plays -- its arena, team rule and stage (content ids). Each Match World tells
 // each Peer when it connects to it; a Client reads it as FromServerWorld<WorldLeg> in whichever World it runs. The Peer
 // is not on the wire: a Client reads 0.
 struct WorldLeg final {
@@ -418,6 +415,10 @@ struct WorldLeg final {
     }
     friend bool operator==(const WorldLeg&, const WorldLeg&) = default;
 };
+
+// The game's part of the net Module's product options, the same at the Match and a Client: its channels
+// (NetChannels) and its connection-scoped messages (WorldLeg), registered once in the Product, not in its Worlds.
+void SetGameNet(N::NetProductOptions& options);
 
 // The leg this World is built on (both networked ends): the WorldLeg a Match World tells, a Client World's own.
 struct ThisLeg final {

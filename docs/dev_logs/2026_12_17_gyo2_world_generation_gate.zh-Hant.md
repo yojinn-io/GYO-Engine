@@ -194,3 +194,26 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
 - S15 突變（本機，12-17 原則）：net 55 條 53 killed、2 存活（`nt-request-epoch-missing`：修訂 2 後請求的 epoch 沒有讀者；`nt-clock-no-handshake`：綁定時已有 RTT 樣本）——交主會話決定；orchestration 5/5。
   - 第一輪 45/57：5 條 `no_case`（SessionTests 的案名改了）、1 條 wrong_failure（測試訊息改成 registration hash）、`nt-resync-epoch-not-kept` 存活（G8 走別的世代的分支，同世代的 epoch 由 T4 守 → cases 加 T4）、`wt-t7-generation-at-prepare` 存活（T7 沒看連線層的世代 → 加 `[wt-t7-generation]`）、我新加的 `wt-t3-repeat-announces`、`wt-bs-client-aside` 協議下走不到 → 拿掉。第二輪 8/8。
   - 遊戲層的目錄改動交突變佇列卡。
+
+## 修訂 2：S16 審查與修正、W5 的 wire 身分 A′（2026-12-18）
+
+- S16 審查：設計審查（Opus／high）、純淨 Code Review（Fable／high，`pure-code-reviewer`）。
+- 修正（先寫失敗的測試；T13、F7 是先修後補測試，補完後暫時拿掉修正確認兩案失敗、再放回）：
+  - blocker：遊戲沒有處理 `ServerWorldRefused`，Client 停在 loading。Client 改成把它當連線結束回大廳（「Match と合いません」），Match 放掉座位（`[pvp-refused-*]`）。
+  - F6：Client 要「還沒換上的」世代時，伺服器把它記成有效要求，那個世代換上時不比 facts 就 ready。改成丟掉、計 `StaleGeneration`、記成沒有要任何 World。
+  - T13：W1 連線沒收下（佇列滿）時沒有重送 → `NetWorldLink::untold` 每幀重送。
+  - F7：`ResyncRefused` 連線沒收下時沒有重送 → `PeerLedger::refusalUnsent` 下次讀之前重送。
+  - 連線範圍訊息被連線拒收時沒有計數 → `NetSessionRecord::connectionMessagesRejected`。
+  - 文件不一致（X-R2-7～10）。
+- W5 的 wire 身分（兩份審查都抓到）：原本 wire 用寫它的 World 的登記索引、收方用自己 Client World 的登記解讀，伺服器換到登記不同的 World、或 Client World 被拒時會讀錯。交主會話，使用者定 A′（HANDOFF `-1218-527-w5-identity-product`）：
+  - 連線範圍的訊息只在 Product 的連線層登記一次（`AddConnectionMessage<M>(NetProductOptions&, …)`），World 不登記；`NetModule::Build` 在每個有網路角色的 World 裝上訊息與送／交出的 System。
+  - wire id＝它在 Product 的表裡的序號，收方用連線層的表解讀；名字、版本、通道進傳輸雜湊（`conn:`），握手時比；通道由 `Configure` 檢查（NT-E7）。
+  - 先失敗的兩案 `[wt-w5-identity-server]`、`[wt-w5-identity-refused]`：A′ 前 304 案 2 失敗，A′ 後 net 全過。
+  - 遊戲：`SetGameNet` 填通道與 `WorldLeg`，10 處換掉。
+  - 主會話補：wire 序號照名字排序、不照登記的先後，傳輸雜湊照同一順序（之後換成「名字 → 短 id」的對照表時不必推翻）。先失敗的 `[wt-w5-identity-order]`（兩端登記先後不同）：排序前 `wheres 0`，排序後通過；同名登記兩次報 NT-E8。
+  - 工時重估 3～4 h（原估 A 4～6 h）。
+  - 本機突變（A′ 改到的 10 條：新增 6、改寫 find 4）：10/10 killed（`s16-net-mutants-a2.txt`）；`nch-independent-waits` 拿掉（被突變的分支已不存在）。
+- 主會話對佇列卡回報的補充：TeamRules、Stage、Arena 三個 mismatch 分支在修訂 2 後走不到（Client World 一律手動加入、只加入同一段），照「該不該存在」拿掉，不留作防禦；「同一段、規則不同 → 回大廳」由既有的 `[pvp-team-rules-left]` 守。
+- 佇列卡的 5 條：stage 那條退役；守舊重建分支的 4 條改寫到 `movedTo`；`pvp-legs-moves-without-leg` 加了「只重建一次」的斷言仍存活（本機實跑），原因是 W1 與 `WorldLeg` 一起到，和核准頁 3.2-6 同一種走不到，退役；wrong_failure 3 條加標籤。
+- 本機：net 306、orchestration 148、world 344、client 251 全過。
+- 核心 PvP 的 `compare.py`：遮罩後不同，觸發宣告第 9 節的停止條件。兩個 Client 晚一個 tick 加入，Match 與結果相同（核准頁第 5 節）。停下交主會話。

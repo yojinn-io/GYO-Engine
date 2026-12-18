@@ -6,6 +6,7 @@
 
 #include "engine/base/Fnv1a.hpp"
 
+#include "engine/net/Replication.hpp"
 #include "engine/net/UdpLink.hpp"
 #include "engine/time/MonotonicClock.hpp"
 
@@ -21,7 +22,12 @@ constexpr std::size_t kMaxDatagramsPerPump = 4096;
 
 NetService::NetService(NetProductOptions options, std::shared_ptr<Link> link, const std::uint64_t secret,
                        const std::uint64_t idSeed)
-    : options_(std::move(options)), link_(std::move(link)), secret_(secret), idSeed_(idSeed) {}
+    : options_(std::move(options)), link_(std::move(link)), secret_(secret), idSeed_(idSeed) {
+    // The connection-scoped messages by name, whatever order they were registered in: a name is the identity, the
+    // place in this order the wire id, and the transport hash takes them in it.
+    std::stable_sort(options_.connectionMessages.begin(), options_.connectionMessages.end(),
+                     [](const auto& a, const auto& b) { return a->name < b->name; });
+}
 
 std::optional<std::size_t> NetService::ChannelIndex(const std::string_view name) const {
     for (std::size_t i = 0; i < options_.channels.size(); ++i) {
@@ -64,6 +70,9 @@ std::uint64_t NetService::TransportHash() const {
     for (const NetChannel& channel : options_.channels) {
         text += "pc:" + channel.name + ":" + std::to_string(static_cast<int>(channel.kind)) + ":" +
                 std::to_string(static_cast<int>(channel.direction)) + ";";
+    }
+    for (const auto& message : options_.connectionMessages) {
+        text += "conn:" + message->name + ":" + std::to_string(message->version) + ":ch=" + message->channel + ";";
     }
     const ConnectionSettings& transport = options_.session.transport;
     text += "t:" + std::to_string(transport.mtu) + ":" + std::to_string(transport.maxMessageBytes) + ":" +

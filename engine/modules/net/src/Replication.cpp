@@ -43,7 +43,7 @@ std::uint64_t NetRegistry::Hash() const {
     // A message's channel (by name; net channels declaration 4.6), and a server message of the connection: both
     // change what the other end reads.
     for (const auto& entry : messages) {
-        text += "m:" + entry->name + ":" + std::to_string(entry->version) + ":ch=" + entry->channel + (entry->connectionScoped ? ":connection" : "") + ";";
+        text += "m:" + entry->name + ":" + std::to_string(entry->version) + ":ch=" + entry->channel + ";";
     }
     // The client's messages (save-loadout declaration 5.2): their own prefix, so a server and a client message of one
     // name are told apart, and a registry without them hashes as before.
@@ -2568,9 +2568,12 @@ SystemResult ApplyReplication(ReplicaWorld world) {
                 std::uint32_t generation = 0, epoch = 0, length = 0;
                 std::uint16_t wire = 0;
                 std::span<const std::byte> bytes;
+                // Read with the Product's table, not this World's registrations (both ends' tables are the same:
+                // the transport hash).
+                const auto& table = service->ConnectionMessages();
                 if (!reader.Value(generation) || !reader.Value(epoch) || !reader.Value(wire) || !reader.Value(length) ||
-                    !reader.Bytes(length, bytes) || reader.Remaining() != 0 || wire >= registry->messages.size() ||
-                    !registry->messages[wire]->connectionScoped || registry->messages[wire]->channelIndex != index) {
+                    !reader.Bytes(length, bytes) || reader.Remaining() != 0 || wire >= table.size() ||
+                    service->ChannelIndex(table[wire]->channel) != std::optional<std::size_t>(index)) {
                     Drop(state, ReplicaDrop::Malformed);
                     continue;
                 }
@@ -2772,20 +2775,20 @@ SystemResult NotifyReplica(Kernel::ResMut<NetReplicaState> state, Kernel::Messag
     return {};
 }
 
-void CollectServerMessage(const NetWorldLink& link, const MessageEntryBase& entry, OutgoingServerMessage out, NetOutbox& outbox) {
-    NetService* service = link.service;
-    if (!entry.connectionScoped) {
-        // A World message: held by the World until ReplicateOut sends or withholds it; counted on the connections it
-        // is for while the World is in its place, so what it still holds when the next one takes its place is lost
-        // (2.6).
-        if (service != nullptr && link.swappedIn) {
-            for (const auto& [connectionId, peer] : link.peers) {
-                if (!out.recipient || *out.recipient == peer) service->HoldServerMessage(connectionId);
-            }
+void CollectServerMessage(const NetWorldLink& link, OutgoingServerMessage out, NetOutbox& outbox) {
+    // Held by the World until ReplicateOut sends or withholds it; counted on the connections it is for while the World
+    // is in its place, so what it still holds when the next one takes its place is lost (2.6).
+    if (NetService* service = link.service; service != nullptr && link.swappedIn) {
+        for (const auto& [connectionId, peer] : link.peers) {
+            if (!out.recipient || *out.recipient == peer) service->HoldServerMessage(connectionId);
         }
-        outbox.messages.push_back(std::move(out));
-        return;
     }
+    outbox.messages.push_back(std::move(out));
+}
+
+void SendConnectionMessage(const NetWorldLink& link, const ConnectionMessageEntryBase& entry, const std::uint16_t wire,
+                           const std::optional<Kernel::EntityId> recipient, const std::vector<std::byte>& bytes) {
+    NetService* service = link.service;
     if (service == nullptr) return;
     // A connection-scoped message from a World not in its place: no connection is its (2.1a); counted, not sent.
     if (!link.swappedIn) {
@@ -2793,18 +2796,19 @@ void CollectServerMessage(const NetWorldLink& link, const MessageEntryBase& entr
         return;
     }
     ServerHost* server = service->Server();
-    if (server == nullptr || !entry.channelIndex) return;
+    const std::optional<std::size_t> channel = service->ChannelIndex(entry.channel);
+    if (server == nullptr || !channel) return;
     std::vector<std::byte> body;
     NetWriter writer(body);
     Head(writer, Kind::ConnectionMessage, link.generation, 0);
-    writer.Value(out.wire);
-    writer.Value(static_cast<std::uint32_t>(out.bytes.size()));
-    writer.Bytes(out.bytes);
+    writer.Value(wire);
+    writer.Value(static_cast<std::uint32_t>(bytes.size()));
+    writer.Bytes(bytes);
     // Sent now to the connections it is for, whatever World their client runs (2.3).
     for (const auto& [connectionId, peer] : link.peers) {
-        if (out.recipient && *out.recipient != peer) continue;
+        if (recipient && *recipient != peer) continue;
         Connection* connection = server->Find(connectionId);
-        if (connection != nullptr && !connection->Send(*entry.channelIndex, body)) service->CountConnectionMessageRejected(connectionId);
+        if (connection != nullptr && !connection->Send(*channel, body)) service->CountConnectionMessageRejected(connectionId);
     }
 }
 

@@ -474,7 +474,8 @@ struct Trip {
         const Leg played = s.Current();
         CHECK_MESSAGE(s.Match().Resource<PW::MatchInfo>()->arenaId == s.content->arenas[played.arena].id, "[pvp-legs-match-leg] the Match plays its leg's arena");
         CHECK_MESSAGE(s.Match().Resource<PW::MatchInfo>()->stageId == s.content->rules.stages[played.stage].id, "[pvp-legs-match-leg] and its stage");
-        REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, users) && Phase() == PW::MatchPhase::Playing; }, 900), NotOn(s, users));
+        REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, users) && Phase() == PW::MatchPhase::Playing; }, 900),
+                        "[pvp-legs-all-joined] " << NotOn(s, users));
         float z = -0.4F;
         for (const std::uint64_t user : users) {
             s.Match().GetMut<PW::PlayerBody>(PlayerOf(s.Match(), user))->feet = kBeforeGate + Math::Vec3{0.0F, 0.0F, z};

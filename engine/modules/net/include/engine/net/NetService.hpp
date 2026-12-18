@@ -76,6 +76,9 @@ struct NetChannel final {
     NetTime resendMinDelay = ChannelSettings{}.resendMinDelay;
 };
 
+// A connection-scoped server message's registration (Replication.hpp: AddConnectionMessage).
+struct ConnectionMessageEntryBase;
+
 // ProductDescription::options.
 struct NetProductOptions final {
     NetRole role = NetRole::Server;
@@ -90,6 +93,10 @@ struct NetProductOptions final {
     // The product's channels. Both ends list the same ones in the same order (the protocol hash compares them): a
     // name each, not empty, not twice (NT-E8).
     std::vector<NetChannel> channels;
+    // The connection-scoped server messages (revision 2, 2.3), registered here once (AddConnectionMessage), not in the
+    // Worlds: both ends list the same ones, in any order (the transport hash compares them, by name); a name each.
+    // Every World with a net role gets them (NetModule::Build).
+    std::vector<std::shared_ptr<const ConnectionMessageEntryBase>> connectionMessages;
     // A server's product decides before a client is accepted (an Err: Refused).
     ServerHost::Admission admission;
     // The time of the IO layer (liveness and RTT only, never decision data, D-9); none: core/time's monotonic
@@ -184,6 +191,11 @@ public:
     void AnnounceServerWorld(std::uint32_t generation);
     // The generation of the server World in its place (0: none yet).
     [[nodiscard]] std::uint32_t Generation() const noexcept { return announced_; }
+    // The Product's connection-scoped server messages (NetProductOptions::connectionMessages) sorted by name: the
+    // place of each is its wire id.
+    [[nodiscard]] const std::vector<std::shared_ptr<const ConnectionMessageEntryBase>>& ConnectionMessages() const noexcept {
+        return options_.connectionMessages;
+    }
     // A server connection's record (none for an id it does not have), or the client's connection's (connectionId
     // ignored).
     [[nodiscard]] NetSessionRecord Session(std::uint32_t connectionId = 0) const;

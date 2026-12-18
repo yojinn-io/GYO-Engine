@@ -528,7 +528,7 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     O::ProductDescription description;
     description.name = "pvp-match";
     N::NetProductOptions net;
-    net.channels = object_fps_pvp::world::NetChannels();
+    object_fps_pvp::world::SetGameNet(net);
     net.role = N::NetRole::Server;
     net.link = std::move(link);
     net.clock = std::move(clock);
@@ -560,7 +560,7 @@ inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameCon
     O::ProductDescription description;
     description.name = "pvp-client";
     N::NetProductOptions net;
-    net.channels = object_fps_pvp::world::NetChannels();
+    object_fps_pvp::world::SetGameNet(net);
     net.role = N::NetRole::Client;
     net.link = std::move(link);
     net.clock = std::move(clock);

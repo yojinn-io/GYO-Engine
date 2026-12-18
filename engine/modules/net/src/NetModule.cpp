@@ -1,5 +1,6 @@
 #include "engine/net/NetModule.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <random>
 #include <string>
@@ -224,6 +225,25 @@ void NetModule::Configure(Orchestration::ProductSetup& setup) {
             return;
         }
     }
+    // NT-E8: a connection-scoped message's name is its identity, given once. NT-E7: its channel is one of the
+    // product's, and carries messages from the server.
+    for (std::size_t i = 0; i < options.connectionMessages.size(); ++i) {
+        const auto& message = options.connectionMessages[i];
+        for (std::size_t j = 0; j < i; ++j) {
+            if (options.connectionMessages[j]->name == message->name) {
+                setup.Report("NT-E8", "the net Module's connection-scoped messages: the name '" + message->name + "' is given twice");
+                return;
+            }
+        }
+        const auto channel = std::find_if(options.channels.begin(), options.channels.end(),
+                                          [&](const NetChannel& c) { return c.name == message->channel; });
+        if (channel == options.channels.end() || channel->direction == ChannelDirection::ClientToServer) {
+            setup.Report("NT-E7", "the connection-scoped message '" + message->name + "' is on the channel '" + message->channel + "', which " +
+                                      (channel == options.channels.end() ? "is not one of the Product's (NetProductOptions::channels)"
+                                                                         : "does not carry messages from the server"));
+            return;
+        }
+    }
     // The transport's channels are the net Module's: its own four (kStructureChannel to kInputsChannel), then the
     // product's in their order.
     const auto sync = SyncChannelSettings();
@@ -333,6 +353,10 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
     }
 
     NetService* service = setup.ProductBuffer().Find<NetService>();
+    // The Product's connection-scoped messages (revision 2, 2.3): every World with a net role gets them alike.
+    if (service != nullptr) {
+        for (const auto& message : service->ConnectionMessages()) message->Install(setup, role->role);
+    }
     const NetRole worldRole = role->role;
     const std::optional<IdRange> givenRange = role->idRange;
     const NetJoin join = role->join;

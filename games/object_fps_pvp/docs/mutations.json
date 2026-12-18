@@ -2620,13 +2620,13 @@
   },
   {
    "id": "pvp-arena-not-again",
-   "what": "a Match that plays another arena this Client has: the Client leaves instead of building the game again on it",
+   "what": "a Match that plays another arena this Client has: the Client is not built again on it (it follows the Match's leg, movedTo; world-generation-gate revision 2, 3)",
    "guards": [
     "big-map declaration 15.3, 15.6"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
-   "replace": "GameAgainOn(from, std::string{}, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
+   "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
+   "replace": "request->next = GameAgainOn(from, std::string{}, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another arena*",
    "expect": "pvp-arena-again"
@@ -3277,8 +3277,8 @@
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    } else if (match.rulesDigest != active->rulesDigest) {",
-   "replace": "    } else if (false) {",
+   "find": "    if (match.rulesDigest != active->rulesDigest) {",
+   "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match says its team rule*",
    "expect": "pvp-team-rules-mismatch\\] rules digest"
@@ -3443,13 +3443,13 @@
   },
   {
    "id": "pvp-team-rules-not-followed",
-   "what": "a Client whose Match plays another installed team rule is not built again on it",
+   "what": "a Client whose Match plays another installed team rule is not built again on it (it follows the Match's leg, movedTo)",
    "guards": [
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
-   "replace": "GameAgainOn(from, mismatch.matchArena, std::string{}, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
+   "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
+   "replace": "request->next = GameAgainOn(from, leg.arena, std::string{}, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another team rule*",
    "expect": "pvp-team-rules-again"
@@ -3616,18 +3616,18 @@
    "expect": "refused: id is 1 to 64"
   },
   {
-   "id": "pvp-team-rules-rebuilt",
-   "what": "a Client whose team rule has other rules builds the game again instead of leaving",
+   "id": "pvp-mismatch-not-left",
+   "what": "a Client of the Match's leg with other content (other rules) does not leave: it stays in a game it cannot play",
    "guards": [
     "mode-config-declaration 3.3 (design review S5)",
     "map-is-map-declaration 2.3"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        const bool another = mismatch.kind == PW::MismatchKind::TeamRules || mismatch.kind == PW::MismatchKind::Stage ||\n                             mismatch.kind == PW::MismatchKind::Arena;",
-   "replace": "        const bool another = mismatch.kind != PW::MismatchKind::None;",
+   "find": "    } else if (const PW::ContentMismatch& mismatch = sim->mismatch; mismatch.kind != PW::MismatchKind::None) {",
+   "replace": "    } else if (const PW::ContentMismatch& mismatch = sim->mismatch; false) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a game whose Match plays another team rule*",
-   "expect": "pvp-team-rules-left"
+   "expect": "pvp\\-team\\-rules\\-left"
   },
   {
    "id": "pvp-character-mismatch-unseen",
@@ -7519,8 +7519,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, *entry, *deaths, handIn.Read(),",
-   "replace": "GameAgainOn(from, mismatch.matchArena, mismatch.matchTeamRules, mismatch.matchStage, std::nullopt, *deaths, handIn.Read(),",
+   "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
+   "replace": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, std::nullopt, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: built again on the Match's team rule*",
    "expect": "sv-rebuild-keeps-entry"
@@ -9862,26 +9862,13 @@
   },
   {
    "id": "pvp-stage-not-followed",
-   "what": "a Client of another stage than the Match's leaves instead of building the game again",
+   "what": "a Client of another stage than the Match's is not built again on it (it follows the Match's leg, movedTo)",
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "mismatch.kind == PW::MismatchKind::TeamRules || mismatch.kind == PW::MismatchKind::Stage ||",
-   "replace": "mismatch.kind == PW::MismatchKind::TeamRules ||",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: multiplayer: a game whose Match plays another stage*",
-   "expect": "pvp-stage-followed"
-  },
-  {
-   "id": "pvp-stage-mismatch-unchecked",
-   "what": "another stage is not told: the rules digest says the rules differ",
-   "guards": [
-    "safehouse-phase1-declaration 2.5"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    } else if (match.stageId != active->stageId) {",
-   "replace": "    } else if (false) {",
+   "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
+   "replace": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, std::string{}, *entry, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: a game whose Match plays another stage*",
    "expect": "pvp-stage-followed"
@@ -14266,7 +14253,7 @@
    "replace": "        if (false) {\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: legs: both Clients follow*",
-   "expect": "pvp-legs-client-follows"
+   "expect": "pvp\\-legs\\-client\\-follows|pvp\\-client\\-loaded"
   },
   {
    "id": "pvp-legs-entry-dropped",
@@ -16045,20 +16032,7 @@
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: each Match World tells each Peer its leg*",
-   "expect": "pvp-legs-told|pvp-legs-join"
-  },
-  {
-   "id": "pvp-legs-moves-without-leg",
-   "what": "a Client World told its Match World was replaced moves on before it knows the replacing one's leg (to the newest it knows)",
-   "guards": [
-    "world-generation-gate declaration revision 2, 3"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (const auto found = byGeneration.find(to); found != byGeneration.end()) follow->moveTo = found->second;",
-   "replace": "        follow->moveTo = byGeneration.rbegin()->second;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: legs: the new Match World's ServerWorld and leg lost twice*",
-   "expect": "pvp-legs-client-late-announce"
+   "expect": "pvp\\-legs\\-told|pvp\\-legs\\-join|pvp\\-legs\\-all\\-joined"
   },
   {
    "id": "pvp-legs-join-other-leg",
@@ -16084,7 +16058,7 @@
    "replace": "        for (const N::FromServerWorld<WorldLeg>* leg : told) known->byGeneration[0] = leg->message;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: each Match World tells each Peer its leg*",
-   "expect": "pvp-legs-told|pvp-legs-join"
+   "expect": "pvp\\-legs\\-told|pvp\\-legs\\-join|pvp\\-legs\\-all\\-joined"
   },
   {
    "id": "pvp-legs-known-not-carried",

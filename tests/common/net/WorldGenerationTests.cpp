@@ -45,6 +45,22 @@ inline void HashValue(K::Hasher& h, const Where& v) {
 N::Codec<Where> WhereCodec() {
     return {[](N::NetWriter& w, const Where& v) { w.Value(v.value); }, [](N::NetReader& r, Where& v) { return r.Value(v.value); }, 1};
 }
+// A second connection-scoped server message, never written: the two ends may register it before or after Where.
+struct Alarm {
+    std::uint32_t value = 0;
+};
+inline void HashValue(K::Hasher& h, const Alarm& v) { HashValue(h, v.value); }
+N::Codec<Alarm> AlarmCodec() {
+    return {[](N::NetWriter& w, const Alarm& v) { w.Value(v.value); }, [](N::NetReader& r, Alarm& v) { return r.Value(v.value); }, 1};
+}
+// A server message a World registered "differently" has before Where: that World's own registration indices move on.
+struct Shout {
+    std::uint32_t value = 0;
+};
+inline void HashValue(K::Hasher& h, const Shout& v) { HashValue(h, v.value); }
+N::Codec<Shout> ShoutCodec() {
+    return {[](N::NetWriter& w, const Shout& v) { w.Value(v.value); }, [](N::NetReader& r, Shout& v) { return r.Value(v.value); }, 1};
+}
 // A client message only a client World registered "differently" sends: a registration the other end lacks.
 struct Pong {
     std::uint32_t value = 0;
@@ -184,16 +200,15 @@ void RegisterGateGame(O::WorldSetup& s, const GameRules rules, const std::uint32
     RegisterGame(s, rules);
     auto& r = s.Registrar();
     r.Message<Ping>({.name = "Ping"});
-    r.Message<Where>({.name = "Where"});
     r.Resource<ClientSide>({.name = "ClientSide"});
     r.Resource<ServerSide>({.name = "ServerSide"});
     r.Resource<FailInMain>({.name = "FailInMain"});
     N::NetEntry net(s);
+    if (different) {
+        r.Message<Shout>({.name = "Shout"});
+        net.ServerMessage<Shout>("Shout", std::string(kTestChannel), ShoutCodec());
+    }
     net.ClientMessage<Ping>("Ping", std::string(kTestChannel), PingCodec());
-    net.ServerMessage<Where>("Where", std::string(kTestChannel), WhereCodec(), [](const Where& w) {
-        return w.peer == 0 ? std::nullopt : std::optional<K::EntityId>(w.peer);
-    });
-    net.ConnectionScoped<Where>();
     if (different) {
         r.Message<Pong>({.name = "Pong"});
         net.ClientMessage<Pong>("Pong", std::string(kTestChannel), PongCodec());
@@ -249,6 +264,8 @@ struct GateOptions {
     std::uint32_t where = 0;
     // The server's messages per channel not yet acknowledged (0: the default).
     std::size_t serverSendQueue = 0;
+    // Alarm is registered too: before Where at the server, after it at the client.
+    bool alarmInOtherOrders = false;
 };
 
 struct Clock {
@@ -285,6 +302,16 @@ struct Gate {
             server.net.link = std::make_shared<FilterLink>(links.first, std::move(dropToClient));
         } else {
             server.net.link = std::make_shared<N::MemoryLink>(links.first);
+        }
+        // Where is the connection's: registered once in each Product, not in the Worlds (revision 2, 2.3).
+        for (N::NetProductOptions* net : {&server.net, &client.net}) {
+            const bool alarmFirst = options.alarmInOtherOrders && net == &server.net;
+            const bool alarmAfter = options.alarmInOtherOrders && net == &client.net;
+            if (alarmFirst) N::AddConnectionMessage<Alarm>(*net, "Alarm", std::string(kTestChannel), AlarmCodec());
+            N::AddConnectionMessage<Where>(*net, "Where", std::string(kTestChannel), WhereCodec(), [](const Where& w) {
+                return w.peer == 0 ? std::nullopt : std::optional<K::EntityId>(w.peer);
+            });
+            if (alarmAfter) N::AddConnectionMessage<Alarm>(*net, "Alarm", std::string(kTestChannel), AlarmCodec());
         }
         server.net.clock = clock.Reader();
         server.net.seed = 11;
@@ -1048,6 +1075,43 @@ TEST_CASE("replication: T13 a ServerWorld the connection does not take (queue fu
     gate.Frames(40);
     CHECK_MESSAGE(gate.ClientService().Client()->Announced() == 4, "[wt-t13] told of " << gate.ClientService().Client()->Announced());
     CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(4), "[wt-t13] mirrors " << gate.Replica().generation.value_or(0));
+}
+
+TEST_CASE("replication: W5 a connection-scoped message of a server World registered differently is handed out as itself [wt-w5-identity-server]") {
+    GateOptions options;
+    options.where = 7;
+    Gate gate({}, 0, GameRules{15, true}, {}, false, options);
+    gate.Frames(30);
+    REQUIRE(gate.Client().wheres == (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{1, 7}}));
+    *options.serverDifferent = true;
+    gate.ReplaceServer();
+    gate.Frames(30);
+    CHECK_MESSAGE(gate.Client().wheres == (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{1, 7}, {2, 7}}),
+                  "[wt-w5-identity-server] wheres " << gate.Client().wheres.size());
+    CHECK_MESSAGE(DropOf(gate.Replica().drops, N::ReplicaDrop::Malformed) == 0, "[wt-w5-identity-server] dropped as Malformed");
+}
+
+TEST_CASE("replication: W5 a client World the server World refused still hands out connection-scoped messages [wt-w5-identity-refused]") {
+    GateOptions options;
+    options.where = 7;
+    *options.clientDifferent = true;
+    Gate gate({}, 0, GameRules{15, true}, {}, false, options);
+    gate.Frames(30);
+    REQUIRE(gate.Client().refusals.size() == 1);
+    CHECK_MESSAGE(gate.Client().wheres == (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{1, 7}}),
+                  "[wt-w5-identity-refused] wheres " << gate.Client().wheres.size());
+    CHECK_MESSAGE(DropOf(gate.Replica().drops, N::ReplicaDrop::Malformed) == 0, "[wt-w5-identity-refused] dropped as Malformed");
+}
+
+TEST_CASE("replication: W5 two ends that register the same connection-scoped messages in other orders connect and read them alike [wt-w5-identity-order]") {
+    GateOptions options;
+    options.where = 7;
+    options.alarmInOtherOrders = true;
+    Gate gate({}, 0, GameRules{15, true}, {}, false, options);
+    gate.Frames(30);
+    CHECK_MESSAGE(gate.Client().wheres == (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{1, 7}}),
+                  "[wt-w5-identity-order] wheres " << gate.Client().wheres.size());
+    CHECK_MESSAGE(DropOf(gate.Replica().drops, N::ReplicaDrop::Malformed) == 0, "[wt-w5-identity-order] dropped as Malformed");
 }
 
 TEST_CASE("replication: T7 a replacement that fails tells the client nothing; the old World goes on [wt-t7]") {

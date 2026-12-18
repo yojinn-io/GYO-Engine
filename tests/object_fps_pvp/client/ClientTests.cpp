@@ -408,7 +408,7 @@ struct Setup final {
         O::ProductDescription description;
         description.name = "pvp-client";
         N::NetProductOptions net;
-        net.channels = object_fps_pvp::world::NetChannels();
+        object_fps_pvp::world::SetGameNet(net);
         net.role = N::NetRole::Client;
         net.link = std::make_shared<LosingLink>(first.second, loseAtClient);
         net.clock = reader;
@@ -468,7 +468,7 @@ struct Setup final {
             Frame();
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        REQUIRE_FALSE(waiting());
+        REQUIRE_FALSE_MESSAGE(waiting(), "[pvp-client-loaded] the game is loaded and playing");
     }
     // Frames until the game shows: loaded (Loaded), the loading screen's work done and the match started, the loading
     // page gone (its request is applied the next frame) and the pointer taken by the game (the first frame without the
@@ -1599,7 +1599,7 @@ TEST_CASE("client: a game whose Match plays another team rule is built again on 
         Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, other, 0, ShippedContent());
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
                         "[pvp-team-rules-left] a team rule with other rules is not played");
-        CHECK_MESSAGE(setup.Screen().status.find("の規則が Match と違います") != std::string::npos, setup.Screen().status);
+        CHECK_MESSAGE(setup.Screen().status.find("の規則が Match と違います") != std::string::npos, "[pvp-team-rules-left] " << setup.Screen().status);
     }
     {
         // Another character (the user's decision U1): not played again, back with the reason.
@@ -6276,7 +6276,7 @@ struct NetworkClient final {
         O::ProductDescription description;
         description.name = "pvp-client";
         N::NetProductOptions net;
-        net.channels = object_fps_pvp::world::NetChannels();
+        object_fps_pvp::world::SetGameNet(net);
         net.role = N::NetRole::Client;
         description.options.Set(net);
         PC::ClientStart start;
@@ -9677,11 +9677,21 @@ TEST_CASE("client: legs: the new Match World's ServerWorld and leg lost twice, t
     OtherUsesGate(setup, look);
     TapE(setup);
     const std::string corners = ShippedContent()->arenas[BareArena()].id;
-    const bool followed = FramesUntil(setup, [&] { return setup.Screen().arena == corners; }, 6000);
+    // The Client's game is built again (its Sim World starts generating) only once: on the leg it is told, not on one
+    // it knew before.
+    int builds = 0;
+    bool generating = setup.client->Generating("Sim");
+    const bool followed = FramesUntil(setup, [&] {
+        const bool now = setup.client->Generating("Sim");
+        if (now && !generating) ++builds;
+        generating = now;
+        return setup.Screen().arena == corners;
+    }, 6000);
     REQUIRE(*lost == 2);
     REQUIRE_MESSAGE(*withServerWorld == 2, "the new World's ServerWorld was lost with its leg");
     REQUIRE_MESSAGE(followed, "[pvp-legs-client-late-announce] the Client follows once it is told where");
     CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-legs-client-late-announce] the leg's stage");
+    CHECK_MESSAGE(builds == 1, "[pvp-legs-client-late-announce] built again once, on the leg it is told: " << builds);
 }
 
 TEST_CASE("client: legs: the leg that takes the carried items is handed them in when it is reached") {
