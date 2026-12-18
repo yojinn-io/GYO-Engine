@@ -360,14 +360,15 @@ TEST_CASE("resource: a value sent again unchanged is not written, so Res<T>::Cha
     CHECK(*match.ClientWorld().Resource<Score>() == *match.ServerWorld().Resource<Score>());
 }
 
-TEST_CASE("resource: two ends that replicate different Resources do not connect (ProtocolMismatch)") {
+TEST_CASE("resource: two ends that replicate different Resources: the client World is refused (ProtocolMismatch)") {
     Setup client;
     client.replicateScore = false;
     Match match({}, Setup{}, client);
-    for (int i = 0; i < 4; ++i) match.Frame();
-    const auto& seen = SeenIn(match.ClientWorld()).disconnected;
-    REQUIRE_MESSAGE(seen.size() == 1, "the protocol hash includes the replicated Resources");
-    CHECK(seen[0].reason == N::DisconnectReason::ProtocolMismatch);
+    for (int i = 0; i < 12; ++i) match.Frame();
+    const auto& seen = SeenIn(match.ClientWorld());
+    CHECK_MESSAGE(seen.disconnected.empty(), "the connection stays (the World is refused, Q9)");
+    REQUIRE_MESSAGE(seen.refused.size() == 1, "the registration hash includes the replicated Resources");
+    CHECK(seen.refused[0].reason == N::DisconnectReason::ProtocolMismatch);
 }
 
 namespace {

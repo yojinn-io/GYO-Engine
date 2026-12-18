@@ -78,12 +78,13 @@ std::string Reported(const Built& built) {
     return out.empty() ? built.error().detail : out;
 }
 
-// What the World's PeerConnected and PeerDisconnected messages said (a reader keeps them; the World trims what
-// no reader holds).
+// What the World's PeerConnected and PeerDisconnected messages said, and at a client World the server Worlds that
+// refused it (ServerWorldRefused) (a reader keeps them; the World trims what no reader holds).
 struct Seen {
     static constexpr bool kInSummary = false;
     std::vector<N::PeerConnected> connected;
     std::vector<N::PeerDisconnected> disconnected;
+    std::vector<N::ServerWorldRefused> refused;
 };
 
 inline K::SystemResult RememberPeers(K::MessageReader<N::PeerConnected> connected, K::MessageReader<N::PeerDisconnected> disconnected,
@@ -93,15 +94,26 @@ inline K::SystemResult RememberPeers(K::MessageReader<N::PeerConnected> connecte
     return {};
 }
 
-inline void RegisterSeen(O::WorldSetup& s) {
+inline K::SystemResult RememberRefusals(K::MessageReader<N::ServerWorldRefused> refused, K::ResMut<Seen> seen) {
+    for (const N::ServerWorldRefused* message : refused.Read()) seen->refused.push_back(*message);
+    return {};
+}
+
+inline void RegisterSeen(O::WorldSetup& s, const bool client) {
     s.Registrar().Resource<Seen>({.name = "Seen"});
     K::SystemOptions options;
     options.name = "RememberPeers";
     K::Mount mount;
     mount.schedule = "Main";
     mount.stage = "Update";
-    options.mounts.push_back(std::move(mount));
+    options.mounts.push_back(mount);
     s.Registrar().AddSystem<&RememberPeers>(std::move(options));
+    if (client) {
+        K::SystemOptions refusals;
+        refusals.name = "RememberRefusals";
+        refusals.mounts.push_back(std::move(mount));
+        s.Registrar().AddSystem<&RememberRefusals>(std::move(refusals));
+    }
     s.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(Seen{});
         return {};
@@ -151,8 +163,9 @@ inline O::ProductDescription Describe(const End& end) {
         });
     }
     // The reader of the net messages joins a World with a role.
-    w.build = [build = end.build, reads = end.role.has_value()](O::WorldSetup& s) {
-        if (reads) RegisterSeen(s);
+    w.build = [build = end.build, reads = end.role.has_value(),
+               client = end.role.has_value() && end.role->role == N::NetRole::Client](O::WorldSetup& s) {
+        if (reads) RegisterSeen(s, client);
         if (build) build(s);
     };
     d.worlds.push_back(std::move(w));

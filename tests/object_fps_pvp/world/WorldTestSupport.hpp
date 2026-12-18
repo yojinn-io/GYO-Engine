@@ -450,6 +450,55 @@ inline std::function<void(PW::WorldOptions&)> LegOf(std::shared_ptr<const Leg> l
     };
 }
 
+// What a Client World was told of the Match, kept by a test across the Client's Worlds: the generations of the Match's
+// Worlds that replaced the one it mirrors (net's ServerWorldReplaced), in the order told, and the leg of each Match World
+// its connection met (WorldLeg), by generation.
+struct LegsTold final {
+    std::vector<std::uint32_t> generations;
+    std::map<std::uint32_t, PW::WorldLeg> legs;
+};
+
+struct LegsToldKept final {
+    static constexpr bool kInSummary = false;
+    std::shared_ptr<LegsTold> told;
+};
+
+inline K::SystemResult KeepLegsTold(K::MessageReader<N::ServerWorldReplaced> replaced,
+                                    K::MessageReader<N::FromServerWorld<PW::WorldLeg>> legs, K::Res<LegsToldKept> kept) {
+    for (const N::ServerWorldReplaced* notice : replaced.Read()) kept->told->generations.push_back(notice->generation);
+    for (const N::FromServerWorld<PW::WorldLeg>* leg : legs.Read()) kept->told->legs[leg->generation] = leg->message;
+    return {};
+}
+
+// A Client World's description that keeps what it is told in told (BuildClient's adjust).
+inline std::function<void(O::WorldDescription&)> NotingLegs(std::shared_ptr<LegsTold> told) {
+    return [told = std::move(told)](O::WorldDescription& world) {
+        world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+            inner(setup);
+            setup.Registrar().Resource<LegsToldKept>({.name = "test.LegsToldKept"});
+            K::SystemOptions keep;
+            keep.name = "test.KeepLegsTold";
+            K::Mount mount;
+            mount.schedule = std::string(O::DefaultSchedules::frame);
+            mount.stage = std::string(O::DefaultSchedules::update);
+            keep.mounts.push_back(std::move(mount));
+            setup.Registrar().AddSystem<&KeepLegsTold>(std::move(keep));
+        };
+        world.prepare.push_back([told](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(LegsToldKept{told});
+            return {};
+        });
+    };
+}
+
+// The leg a WorldLeg names in content (none: an id content lacks).
+inline std::optional<Leg> LegNamed(const PW::GameContent& content, const PW::WorldLeg& move) {
+    const auto arena = content.FindArena(move.arenaId);
+    const auto stage = content.FindStage(move.stageId);
+    if (!arena || !stage) return std::nullopt;
+    return Leg{*arena, *stage};
+}
+
 // A copy of content with an expedition of the test's own last, on legs, back to the first after the last; the copy
 // and the expedition's index (for an ExpeditionProgress).
 inline std::pair<std::shared_ptr<const PW::GameContent>, std::size_t> WithExpedition(const std::shared_ptr<const PW::GameContent>& content,
@@ -479,7 +528,7 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     O::ProductDescription description;
     description.name = "pvp-match";
     N::NetProductOptions net;
-    net.channels = object_fps_pvp::world::NetChannels();
+    object_fps_pvp::world::SetGameNet(net);
     net.role = N::NetRole::Server;
     net.link = std::move(link);
     net.clock = std::move(clock);
@@ -511,7 +560,7 @@ inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameCon
     O::ProductDescription description;
     description.name = "pvp-client";
     N::NetProductOptions net;
-    net.channels = object_fps_pvp::world::NetChannels();
+    object_fps_pvp::world::SetGameNet(net);
     net.role = N::NetRole::Client;
     net.link = std::move(link);
     net.clock = std::move(clock);
@@ -602,9 +651,12 @@ struct Session {
         auto reader = [c = clock] { return *c; };
         match = BuildMatch(matchContent ? matchContent : ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, reader, matchArena,
                            std::move(expectUsers), startDeadlineSeconds, teamRules, std::move(playerNames), std::move(carried), adjust, wrapMatch);
+        // The Clients are built on the Match's stage (a Client World joins the Match World of its own leg).
+        const std::optional<std::size_t> stage = clientContent->FindStage(GameWorld(*match).Resource<PW::ThisLeg>()->leg.stageId);
+        REQUIRE(stage.has_value());
         for (int i = 0; i < clientCount; ++i) {
             clients.push_back(BuildClient(clientContent, std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second),
-                                          static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), teamRules));
+                                          static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), teamRules, {}, *stage));
         }
     }
     K::World& Match() { return GameWorld(*match); }

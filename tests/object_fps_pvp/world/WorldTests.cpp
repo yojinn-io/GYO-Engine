@@ -508,7 +508,7 @@ TEST_CASE("world: a Client that leaves takes its player with it and gives its se
     CHECK(PlayerOf(session.Client(0), 2) == 0);
 }
 
-TEST_CASE("world: a Client plays the arena it was built with; the Match playing another one is a content mismatch") {
+TEST_CASE("world: a Client plays the arena it was built with; the Match playing another one is not joined, the Client is told its leg") {
     {
         // Both play the second installed arena (pvp_corners): the same walls, read by each from the map.
         Session session(1, 4, 1);
@@ -527,18 +527,20 @@ TEST_CASE("world: a Client plays the arena it was built with; the Match playing 
         CHECK(client.Resource<PW::ContentMismatch>()->reason.empty());
     }
     {
-        // The Client plays the first; the Match the second: the Client says which one the Match plays, and stays.
+        // The Client plays the first; the Match the second (world-generation-gate declaration revision 2, 3): the Client
+        // World does not join the Match World of another leg; it says which one the Match plays (the Client's program
+        // builds the game again on it), and stays.
         Session session(1, 4, 1, ShippedContent(), {}, 60, 0);
         session.Frames(90);
-        const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
-        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::Arena, mismatch.reason);
-        CHECK_MESSAGE(mismatch.reason.find("pvp_corners_v1") != std::string::npos, mismatch.reason);
-        CHECK(mismatch.matchArena == "pvp_corners_v1");
+        const PW::LegFollow& follow = *session.Client(0).Resource<PW::LegFollow>();
+        REQUIRE_MESSAGE(follow.moveTo.has_value(), "[pvp-legs-other-leg] the Client is told the Match's leg");
+        CHECK(follow.moveTo->arenaId == "pvp_corners_v1");
+        CHECK_MESSAGE(!session.Client(0).Resource<N::NetReplicaState>()->generation.has_value(), "[pvp-legs-other-leg] not joined");
         CHECK(session.Client(0).Resource<PW::GameRules>()->arena.id == "pvp_training_v1");
     }
 }
 
-TEST_CASE("world: the Match says its team rule and rules digest; a Client of another team rule, of the same one with other rules, or of another character, is a content mismatch") {
+TEST_CASE("world: the Match says its team rule and rules digest; a Client of the same team rule with other rules, or of another character, is a content mismatch; of another team rule, told the Match's leg") {
     {
         Session session(1, 4);
         session.Frames(90);
@@ -553,10 +555,12 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of ano
         other->rules.teamRules.front().id = "other";
         Session session(1, 4, 0, other);
         session.Frames(90);
-        const PW::ContentMismatch& mismatch = *session.Client(0).Resource<PW::ContentMismatch>();
-        CHECK_MESSAGE(mismatch.kind == PW::MismatchKind::TeamRules, "[pvp-team-rules-mismatch] team rule 'survival': " << mismatch.reason);
-        CHECK(mismatch.matchTeamRules == "survival");
-        CHECK(mismatch.matchArena == "pvp_training_v1");
+        // Another leg (revision 2, 3): not joined; told the Match's leg.
+        const PW::LegFollow& follow = *session.Client(0).Resource<PW::LegFollow>();
+        REQUIRE_MESSAGE(follow.moveTo.has_value(), "[pvp-legs-other-leg] team rule 'survival'");
+        CHECK(follow.moveTo->teamRulesId == "survival");
+        CHECK(follow.moveTo->arenaId == "pvp_training_v1");
+        CHECK_MESSAGE(!session.Client(0).Resource<N::NetReplicaState>()->generation.has_value(), "[pvp-legs-other-leg] not joined");
     }
     {
         Session session(1, 4, 0, OtherRules());

@@ -214,7 +214,7 @@ struct HeldMatch {
         O::ProductDescription description;
         description.name = "pvp-match";
         N::NetProductOptions net;
-        net.channels = object_fps_pvp::world::NetChannels();
+        object_fps_pvp::world::SetGameNet(net);
         net.role = N::NetRole::Server;
         net.link = std::make_shared<N::MemoryLink>(link.first);
         net.clock = [c = clock] { return *c; };

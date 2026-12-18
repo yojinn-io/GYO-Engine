@@ -426,9 +426,6 @@ struct MatchInfo final {
     std::uint64_t startTick = 0;
     // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
     std::uint64_t matchId = 0;
-    // How many legs of its expedition the match played before this one (safehouse-phase2 declaration E2-e): it changes
-    // when the Match moves on to its next leg (a Client follows it then).
-    std::uint32_t legsPlayed = 0;
     friend bool operator==(const MatchInfo&, const MatchInfo&) = default;
 };
 

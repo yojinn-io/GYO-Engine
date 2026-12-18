@@ -27,8 +27,6 @@
 //                    SendLeave       a LeaveMatch for each send the Frame World asked (through the exchange)
 //                    NoteCarriedReplies the Match's newest receipt and settlement, its LeftMatch (ClientView::receipt,
 //                                    outcome, left)
-//                    NoteLegMove     the Match says another leg than the first one this World was told (MatchInfo's
-//                                    legsPlayed), with its arena: the leg it moved on to (ClientView::movedTo)
 // Frame:
 //   Main/PreUpdate   ReadControls   keys and mouse -> the controls (pointer taken or given back: window's cursor
 //                                   grab; a box over the game, a UI root that takes the input and is shown, has it; the view; the held
@@ -375,8 +373,8 @@ struct ClientView final {
     std::optional<world::CarriedOut> outcome;       // the newest settlement of the Match's on this connection
     bool left = false;                              // the Match let the player leave (world::LeftMatch)
     bool started = false;                           // the match has started (world::MatchInfo::phase)
-    // The leg the Match moved on to (safehouse-phase2 declaration E2-e): its MatchInfo told another leg than the first
-    // one this World was told, with what it plays. None: not moved on, or not said yet.
+    // The leg to build the game on again (safehouse-phase2 declaration E2-e; world-generation-gate declaration revision
+    // 2, 3): the Sim World's world::LegFollow::moveTo. None: it follows the Match World it mirrors.
     struct MatchLeg final {
         std::string arena;
         std::string teamRules;

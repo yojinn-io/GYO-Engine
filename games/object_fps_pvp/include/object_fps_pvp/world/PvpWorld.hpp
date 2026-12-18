@@ -33,6 +33,11 @@
 //                                                (CarriedOut), then the player and its items are gone (one in a vacant
 //                                                seat departs, nothing sent)
 //                       ControlOwnPlayer         Client only: PeerControls and PlayerInput on the player it owns
+//                       TellWorldLeg             Match only: each Peer that connects is told this World's leg
+//                                                (WorldLeg, connection-scoped)
+//                       FollowWorldLeg           Client only: the legs told, by Match World (KnownLegs, carried); joins
+//                                                the Match World of its own leg, or the leg to build the game on again
+//                                                (LegFollow::moveTo)
 //   Main/Update         LoadArena                every end, while the World generates: its arena's map from the asset
 //                                                store, then the walls on a worker (world/ArenaLoad.hpp; MapLoad)
 //   Main/PreUpdate      FollowMatchContent       Client only: whether it plays the Match's team rule and arena with
@@ -148,25 +153,22 @@ struct GameContent final {
 // (the Client hears a cue behind the map at a lower gain; present/SoundCues.hpp HeardGains).
 [[nodiscard]] bool Blocked(const GYO::Engine::Physics3d::BoxSet& walls, const Math::Vec3& a, const Math::Vec3& b);
 
-// What differs from the Match's (FollowMatchContent compares in this order): another team rule, another stage, the same
-// team rule and stage with other rules (the rules digest), another character (the character digest), another arena, the
-// same arena with other bounds, floor, kill height or spawns (the arena digest), the same arena furnished otherwise (the
-// scene digest: its scene's objects), the same arena with other walls (the walls digest). TeamRules, Stage and Arena are
-// another match this Client may have; the others are other content.
-enum class MismatchKind : std::uint8_t { None = 0, TeamRules, Stage, Rules, Character, Arena, ArenaData, Scene, Walls };
+// What differs from the Match's on the same leg (FollowMatchContent compares in this order): other rules (the rules
+// digest), another character (the character digest), the arena with other bounds, floor, kill height or spawns (the
+// arena digest), the arena furnished otherwise (the scene digest: its scene's objects), the arena with other walls (the
+// walls digest). Another leg (arena, team rule or stage) is not joined at all (FollowWorldLeg: the Client follows it).
+enum class MismatchKind : std::uint8_t { None = 0, Rules, Character, ArenaData, Scene, Walls };
 
 // Why this Client cannot play the Match's match (kind None: it can). Set by FollowMatchContent; it only says what
-// differs, the program decides (it may build its game again on matchTeamRules, matchStage and matchArena when it has
-// them -- kind TeamRules, Stage or Arena -- or leave).
+// differs, the program decides (it leaves).
 struct ContentMismatch final {
     static constexpr bool kInSummary = false;
     MismatchKind kind = MismatchKind::None;
     // In the player's words: what differs, with both ends' values.
     std::string reason;
-    // The arena, the team rule and the stage the Match plays.
+    // The arena and the team rule the Match plays.
     std::string matchArena;
     std::string matchTeamRules;
-    std::string matchStage;
     // Every part was compared (the walls too, once this World built its own) and none differs: the content check has
     // passed (a Client hands its items in only then: save-loadout declaration 6.3).
     bool same = false;
@@ -309,15 +311,13 @@ inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kMatchIds{1, 1'000'000
 inline constexpr GYO::Engine::EntityIds::EntityIdsOptions kClientIds{1'000'001, 2'000'000};
 
 // Where a Match is in its expedition (E2-J1), kept by its program across the World's replacements (as Seats are): the
-// expedition (an index into GameContent::expeditions), the leg it plays, the users that leg's start waits for (the
-// first leg: the room's members; a later one: those connected when the leg before it ended, E2-J4) and how many legs
-// the match played before this one. The Match World's description reads it each time the World is built
-// (WorldOptions::expedition); MoveOnToNextLeg moves it on.
+// expedition (an index into GameContent::expeditions), the leg it plays and the users that leg's start waits for (the
+// first leg: the room's members; a later one: those connected when the leg before it ended, E2-J4). The Match World's
+// description reads it each time the World is built (WorldOptions::expedition); MoveOnToNextLeg moves it on.
 struct ExpeditionProgress final {
     std::size_t expedition = 0;
     std::size_t leg = 0;
     std::vector<std::uint64_t> expectUsers;
-    std::uint32_t legsPlayed = 0;
 };
 
 struct WorldOptions final {
@@ -357,14 +357,12 @@ struct WorldOptions final {
     // The Match: its id (MatchInfo::matchId).
     std::uint64_t matchId = 0;
     // The Match: where it is in its expedition (E2-J1; none: it plays arena and stage, and nothing follows them). The
-    // Match World's description reads it each time it builds the World and sets arena, stage, expectUsers, movesOn and
-    // legsPlayed from it (the values given for them are replaced); BuildWorld reads those, not this.
+    // Match World's description reads it each time it builds the World and sets arena, stage, expectUsers and movesOn
+    // from it (the values given for them are replaced); BuildWorld reads those, and this for the leg after it (NextLeg).
     std::shared_ptr<const ExpeditionProgress> expedition{};
     // The Match: this leg has one after it the Match moves on to (NextLeg::exists): the expedition has a leg after it
     // and this leg's stage does not take the carried items (a leg that takes them ends as in the first phase: S2).
     bool movesOn = false;
-    // The Match: how many legs it played before this one (MatchInfo::legsPlayed).
-    std::uint32_t legsPlayed = 0;
 };
 
 
@@ -401,11 +399,59 @@ struct LegEnd final {
     bool ended = false;
 };
 void HashValue(K::Hasher&, const LegEnd&);
+// Match -> a Client (peer, a connection-scoped server message on kMatchFlowChannel, the Product's: SetGameNet;
+// world-generation-gate declaration revision 2, 3): the leg this Match World plays -- its arena, team rule and stage (content ids). Each Match World tells
+// each Peer when it connects to it; a Client reads it as FromServerWorld<WorldLeg> in whichever World it runs. The Peer
+// is not on the wire: a Client reads 0.
+struct WorldLeg final {
+    static constexpr bool kInSummary = false;
+    K::EntityId peer = 0;
+    std::string arenaId;
+    std::string teamRulesId;
+    std::string stageId;
+    // The same leg (the Peer aside).
+    [[nodiscard]] bool SameLeg(const WorldLeg& other) const {
+        return arenaId == other.arenaId && teamRulesId == other.teamRulesId && stageId == other.stageId;
+    }
+    friend bool operator==(const WorldLeg&, const WorldLeg&) = default;
+};
+
+// The game's part of the net Module's product options, the same at the Match and a Client: its channels
+// (NetChannels) and its connection-scoped messages (WorldLeg), registered once in the Product, not in its Worlds.
+void SetGameNet(N::NetProductOptions& options);
+
+// The leg this World is built on (both networked ends): the WorldLeg a Match World tells, a Client World's own.
+struct ThisLeg final {
+    static constexpr bool kInSummary = false;
+    WorldLeg leg;
+};
+
+// A Client: the leg of each Match World its connection met (WorldLeg, by the Match World's generation; the newest
+// kKnownLegs), carried from one Client World to the next (CarryOver).
+inline constexpr std::size_t kKnownLegs = 4;
+struct KnownLegs final {
+    static constexpr bool kInSummary = false;
+    std::map<std::uint32_t, WorldLeg> byGeneration;
+};
+
+// A Client World following the Match (world-generation-gate declaration revision 2, 3; net's NetJoin::Manual): the
+// Match World it asked to join, the newest Match World it was told replaced the one it mirrors (net's
+// ServerWorldReplaced), and the leg to build the game on again (moveTo, read by the Client's program): the replacing
+// Match World's leg once it is known, or, while this World mirrors none, the leg of the newest Match World it knows
+// when that is not its own.
+struct LegFollow final {
+    static constexpr bool kInSummary = false;
+    std::optional<std::uint32_t> joined;
+    std::uint32_t replaced = 0;
+    std::optional<WorldLeg> moveTo;
+};
+
 // The Match: the leg after this one (safehouse-phase2 declaration E2-J2, J3). exists: the Match moves on from this leg
-// (WorldOptions::movesOn).
+// (WorldOptions::movesOn), to (the Peer aside: which one).
 // Once the leg has ended (LegEnd) and every connected player that set off is ready to go, EndLeg sets due, once: the
 // users connected then are those the next leg waits for (expect), and the players in vacant seats depart. The Match's
-// program reads it after the frame and builds the World again on the next leg (MoveOnToNextLeg).
+// program reads it after the frame and builds the World again on the next leg (MoveOnToNextLeg); the new World tells
+// each Peer its leg (WorldLeg).
 struct NextLeg final {
     static constexpr bool kInSummary = false;
     bool exists = false;
@@ -425,10 +471,12 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, WorldEnd end)
 
 // The World descriptions of the three ends, named "Game".
 [[nodiscard]] O::WorldDescription MatchWorld(WorldOptions options);
-// The Match's program between two frames (E2-J2): when its World's leg is over and a next one is due (NextLeg::due),
-// progress moves on to it (LegAfter; its users: NextLeg::expect) and the World "Game" is built again from its
-// description (which reads progress: WorldOptions::expedition). true: it moved on. When the World cannot be built
-// again, progress stays where it was (the error is returned; the older World goes on, its next leg still due).
+// The Match's program between two frames (E2-J2): when its World's leg is over and a next one is due (NextLeg::due)
+// and every server message of the World went to its connection (net's NetOutbox is empty: a frame without a step
+// leaves them for the next; every Peer was told where it goes, NextLeg), progress moves on to it (LegAfter; its users:
+// NextLeg::expect) and the World "Game" is built again from its description (which reads progress:
+// WorldOptions::expedition). true: it moved on. When the World cannot be built again, progress stays where it was (the
+// error is returned; the older World goes on, its next leg still due).
 [[nodiscard]] GYO::Engine::Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, const GameContent& content,
                                                                                      ExpeditionProgress& progress);
 [[nodiscard]] O::WorldDescription ClientWorld(WorldOptions options);

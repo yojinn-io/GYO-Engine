@@ -31,6 +31,7 @@ namespace GYO::Engine::Net {
 struct NetWorldOptions final {
     NetRole role = NetRole::Server;
     std::optional<IdRange> idRange;
+    NetJoin join = NetJoin::Automatic;
 };
 
 // One connection, as an entity (P12: a Peer is not a Player; the product maps userId to its own player). A
@@ -52,6 +53,14 @@ struct PeerConnected final {
     Kernel::EntityId peer = 0;
     std::uint64_t userId = 0;
 };
+// A retained message: from now on the server messages this World writes to the Peer are sent to it (the client World
+// of epoch asked for this server World); the ones written before are not sure to be. Once for each server World and
+// client World epoch: again when the client makes another client World in the same server World (revision 2, 2.4).
+struct PeerReady final {
+    Kernel::EntityId peer = 0;
+    std::uint64_t userId = 0;
+    std::uint32_t epoch = 0;
+};
 // A retained message: a connection ended or was never made. peer is 0 when no Peer entity was made (a client
 // whose handshake was rejected or timed out).
 struct PeerDisconnected final {
@@ -63,6 +72,11 @@ struct PeerDisconnected final {
 inline void HashValue(Kernel::Hasher& h, const PeerConnected& v) {
     HashValue(h, v.peer);
     HashValue(h, v.userId);
+}
+inline void HashValue(Kernel::Hasher& h, const PeerReady& v) {
+    HashValue(h, v.peer);
+    HashValue(h, v.userId);
+    HashValue(h, v.epoch);
 }
 inline void HashValue(Kernel::Hasher& h, const PeerDisconnected& v) {
     HashValue(h, v.peer);

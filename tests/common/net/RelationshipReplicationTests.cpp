@@ -1006,9 +1006,14 @@ struct Sent {
     }
 };
 
-// Taken from the program before N1 (the branch at bbde6236, gyo2 00ea7671, with this test added) on macOS x64. The
-// bytes counted do not depend on the client's random seed: the datagram sizes, and each message from its head.
-constexpr std::uint64_t kSentBefore[3] = {16155866447308088098ULL, 2074634223832065278ULL, 2074634223832065278ULL};
+// Taken from the program before N1 (the branch at bbde6236, gyo2 00ea7671, with this test added) on macOS x64, then
+// taken again when every client World came to ask for its server World with a resync, the server sending a Peer
+// nothing before (the World generation gate, explicit resync; the join one round trip later): the program before it
+// (370488c04) still sent the bytes taken before N1. Taken again with the World transition protocol (revision 2: each
+// Peer is told its server World on the structure channel, the resync carries the client World's facts, the accept no
+// longer does): the program before it (e04c572d8) still sent the bytes above. The bytes counted do not depend on the
+// client's random seed: the datagram sizes, and each message from its head.
+constexpr std::uint64_t kSentBefore[3] = {1464040410275945377ULL, 7823153707982888119ULL, 7823153707982888119ULL};
 
 Sent RunWithoutHide(const int way, const std::uint32_t spawnBytes = 0) {
     Reset();

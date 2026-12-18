@@ -86,8 +86,6 @@ struct ChannelLog {
 struct ServerLog {
     static constexpr bool kInSummary = false;
     std::uint64_t pings = 0;
-    // Their numbers, in the order the server's World read them.
-    std::vector<std::uint32_t> pingNumbers;
 };
 
 K::SystemResult RunScript(K::Res<W::Tick> tick, K::Res<Script> script, K::Spawn<K::Bundle<Marker>> spawn, K::MessageWriter<Blob> blobs,
@@ -124,11 +122,16 @@ K::SystemResult LogMessages(K::MessageReader<Blob> blobs, K::MessageReader<Note>
     }
     return {};
 }
-K::SystemResult CountPings(K::MessageReader<N::FromPeer<Ping>> pings, K::ResMut<ServerLog> log) {
-    for (const N::FromPeer<Ping>* ping : pings.Read()) {
-        ++log->pings;
-        log->pingNumbers.push_back(ping->message.n);
+// A connection-scoped Blob (AddConnectionMessage) is handed out as FromServerWorld<Blob>.
+K::SystemResult LogScopedBlobs(K::MessageReader<N::FromServerWorld<Blob>> blobs, K::Query<K::Read<Marker>> markers, K::ResMut<ChannelLog> log) {
+    for (const N::FromServerWorld<Blob>* blob : blobs.Read()) {
+        ++log->blobs;
+        if (!markers.Contains(blob->message.entity)) ++log->blobsBeforeEntity;
     }
+    return {};
+}
+K::SystemResult CountPings(K::MessageReader<N::FromPeer<Ping>> pings, K::ResMut<ServerLog> log) {
+    log->pings += pings.Read().size();
     return {};
 }
 
@@ -149,13 +152,14 @@ struct Layout {
     std::string blob = std::string(kTestChannel);
     std::string note = std::string(kTestChannel);
     std::string ping = std::string(kTestChannel);
-    bool independentBlob = false;
+    bool connectionScopedBlob = false;
 };
 
 void RegisterChannelGame(O::WorldSetup& s, const Script& script, const Layout& layout) {
     auto& r = s.Registrar();
     r.Component<Marker>({.name = "Marker"});
-    r.Message<Blob>({.name = "Blob"});
+    // A connection-scoped Blob is the Product's (Duo): the net Module registers it in the World.
+    if (!layout.connectionScopedBlob) r.Message<Blob>({.name = "Blob"});
     r.Message<Note>({.name = "Note"});
     r.Message<Ping>({.name = "Ping"});
     r.Resource<Script>({.name = "Script"});
@@ -163,12 +167,12 @@ void RegisterChannelGame(O::WorldSetup& s, const Script& script, const Layout& l
     r.Resource<ServerLog>({.name = "ServerLog"});
     N::NetEntry net(s);
     net.Replicate<Marker>("Marker", MarkerCodec());
-    net.ServerMessage<Blob>("Blob", layout.blob, PointerCodec<Blob>());
+    if (!layout.connectionScopedBlob) net.ServerMessage<Blob>("Blob", layout.blob, PointerCodec<Blob>());
     net.ServerMessage<Note>("Note", layout.note, PointerCodec<Note>());
-    if (layout.independentBlob) net.Independent<Blob>();
     net.ClientMessage<Ping>("Ping", layout.ping, PingCodec());
     r.AddSystem<&RunScript>(Fixed("RunScript", true));
     r.AddSystem<&LogMessages>(InMain("LogMessages", false));
+    if (layout.connectionScopedBlob) r.AddSystem<&LogScopedBlobs>(InMain("LogScopedBlobs", false));
     r.AddSystem<&CountPings>(InMain("CountPings", true));
     s.Prepare([script](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(script);
@@ -178,25 +182,6 @@ void RegisterChannelGame(O::WorldSetup& s, const Script& script, const Layout& l
         return {};
     });
 }
-
-// A Link that passes datagrams to a MemoryLink end, except those drop says to drop (counted).
-class FilterLink final : public N::Link {
-public:
-    explicit FilterLink(N::MemoryLink inner) : inner_(std::move(inner)) {}
-    std::function<bool(std::span<const std::byte>)> drop;
-    std::uint64_t dropped = 0;
-    N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override {
-        if (drop && drop(datagram)) {
-            ++dropped;
-            return {};
-        }
-        return inner_.Send(to, datagram);
-    }
-    N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override { return inner_.Receive(buffer); }
-
-private:
-    N::MemoryLink inner_;
-};
 
 // The pieces a datagram carries on each channel (empty when it cannot be read).
 std::vector<std::uint32_t> PiecesOf(const std::span<const std::byte> datagram) {
@@ -242,6 +227,7 @@ struct Duo {
             const N::NetRole role = end == &server ? N::NetRole::Server : N::NetRole::Client;
             end->net.role = role;
             end->net.channels = layout.channels;
+            if (layout.connectionScopedBlob) N::AddConnectionMessage<Blob>(end->net, "Blob", layout.blob, PointerCodec<Blob>());
             end->role = N::NetWorldOptions{role, std::nullopt};
             end->range = role == N::NetRole::Server ? E::EntityIdsOptions{1, 100'000} : E::EntityIdsOptions{100'001, 200'000};
             end->build = [script, layout](O::WorldSetup& s) { RegisterChannelGame(s, script, layout); };
@@ -291,10 +277,6 @@ struct Duo {
     const N::NetReplicaState& Replica() { return *ClientWorld().Resource<N::NetReplicaState>(); }
     std::uint64_t Pings() { return ServerWorld().Resource<ServerLog>()->pings; }
 };
-
-std::uint64_t DropOf(const std::array<std::uint64_t, N::kReplicaDropCount>& drops, const N::ReplicaDrop reason) {
-    return drops[static_cast<std::size_t>(reason)];
-}
 
 // The channel the server messages go on: the sample's one product channel (kTestChannel). Before the channels (S0)
 // it was 0, shared with the structure.
@@ -350,15 +332,16 @@ Timeline RunHeadOfLine(const bool lose) {
 }
 
 // A run where the structure of tick 20 (150 entities: several pieces) loses its first datagram, so the server message
-// of that tick (on a channel of kind, 16 bytes) arrives before it. independent: the Blob does not wait.
-Timeline RunStructureLost(const N::ChannelKind kind, const bool lose, const bool independent) {
+// of that tick (on a channel of kind, 16 bytes) arrives before it. connectionScoped: the Blob is the connection's and
+// does not wait.
+Timeline RunStructureLost(const N::ChannelKind kind, const bool lose, const bool connectionScoped) {
     Script script;
     script.spawnAt = {20};
     script.spawnCount = {{20, 150}};
     script.blobAt = {{20, 16}};
     Layout layout;
     layout.channels[0].kind = kind;
-    layout.independentBlob = independent;
+    layout.connectionScopedBlob = connectionScoped;
     Duo duo(script, layout);
     if (lose) {
         duo.serverLink->drop = [&duo](const std::span<const std::byte> datagram) {
@@ -394,15 +377,6 @@ std::vector<std::byte> RawClientMessage(const std::uint32_t generation, const st
     writer.Value(epoch);
     writer.Value(wire);
     writer.Bytes(payload);
-    return body;
-}
-// A Resync as a client World writes it (kind 4), under the given epoch.
-std::vector<std::byte> RawResync(const std::uint32_t generation, const std::uint32_t epoch) {
-    std::vector<std::byte> body;
-    N::NetWriter writer(body);
-    writer.Value(std::uint8_t{4});
-    writer.Value(generation);
-    writer.Value(epoch);
     return body;
 }
 std::vector<std::byte> Encoded(const Blob& blob) {
@@ -490,6 +464,29 @@ TEST_CASE("channel: C3 a message's channel is one of the Product's and carries i
     Layout clientDown = oneWay;
     clientDown.ping = "down";
     CHECK_MESSAGE(reportedOf(clientDown, false).find("NT-E7") != std::string::npos, "[nch-c3-direction] a client message on a server's channel");
+    // A connection-scoped message is the Product's: its channel is checked there, at both ends.
+    Layout scopedUnknown = unknown;
+    scopedUnknown.connectionScopedBlob = true;
+    CHECK_MESSAGE(reportedOf(scopedUnknown, true).find("NT-E7") != std::string::npos, "[nch-c3-scoped] a connection-scoped message on a channel the Product has not");
+    CHECK_MESSAGE(reportedOf(scopedUnknown, false).find("NT-E7") != std::string::npos, "[nch-c3-scoped] at the client too");
+    Layout scopedUp = serverUp;
+    scopedUp.connectionScopedBlob = true;
+    CHECK_MESSAGE(reportedOf(scopedUp, false).find("NT-E7") != std::string::npos, "[nch-c3-scoped] a connection-scoped message on a client's channel");
+    Layout scopedDown = oneWay;
+    scopedDown.connectionScopedBlob = true;
+    CHECK_MESSAGE(reportedOf(scopedDown, true) == "built", "[nch-c3-scoped] a connection-scoped message on a server's channel");
+    // A connection-scoped message's name is its identity (its wire id is its place by name): given twice, NT-E8.
+    struct Twice {
+        std::uint32_t value = 0;
+    };
+    Layout scoped;
+    scoped.connectionScopedBlob = true;
+    Duo twiceNamed(Script{}, scoped);
+    N::AddConnectionMessage<Twice>(twiceNamed.server.net, "Blob", scoped.blob,
+                                   N::Codec<Twice>{[](N::NetWriter& w, const Twice& v) { w.Value(v.value); },
+                                                   [](N::NetReader& r, Twice& v) { return r.Value(v.value); }, 1});
+    const std::string scopedTwice = Reported(O::Product::Build(Describe(twiceNamed.server), Units(true)));
+    CHECK_MESSAGE(scopedTwice.find("NT-E8") != std::string::npos, "[nch-c3-scoped-twice] a connection-scoped name given twice: " << scopedTwice);
     Layout twice;
     twice.channels = {N::NetChannel{"game"}, N::NetChannel{"game"}};
     const std::string doubled = reportedOf(twice, true);
@@ -522,19 +519,30 @@ TEST_CASE("channel: C4 the protocol hash takes the channels and the wire setting
                   }) == base,
                   "[nch-c4-sender-only] priorities and resend settings are the sender's");
 
-    // The registrations: the channel a message goes on, and whether it waits for the structure.
-    auto registryWith = [](const std::string& channel, const bool independent, const bool client) {
+    // The registrations: the channel a message goes on.
+    auto registryWith = [](const std::string& channel, const bool client) {
         N::NetRegistry registry;
         auto entry = std::make_shared<N::MessageEntry<Ping>>();
         entry->name = "Ping";
         entry->channel = channel;
-        entry->independent = independent;
         (client ? registry.clientMessages : registry.messages).push_back(entry);
         return registry.Hash();
     };
-    CHECK_MESSAGE(registryWith("a", false, false) != registryWith("b", false, false), "[nch-c4-message-channel] a server message's channel");
-    CHECK_MESSAGE(registryWith("a", false, true) != registryWith("b", false, true), "[nch-c4-message-channel] a client message's channel");
-    CHECK_MESSAGE(registryWith("a", false, false) != registryWith("a", true, false), "[nch-c4-independent] an independent server message");
+    CHECK_MESSAGE(registryWith("a", false) != registryWith("b", false), "[nch-c4-message-channel] a server message's channel");
+    CHECK_MESSAGE(registryWith("a", true) != registryWith("b", true), "[nch-c4-message-channel] a client message's channel");
+    // The connection-scoped messages are the connection's: in the transport hash, by name, version and channel.
+    const auto withBlob = [](const std::string& name, const std::string& channel, const std::uint32_t version) {
+        return [=](N::NetProductOptions& o) {
+            N::Codec<Blob> codec = PointerCodec<Blob>();
+            codec.version = version;
+            N::AddConnectionMessage<Blob>(o, name, channel, codec);
+        };
+    };
+    const std::uint64_t blob = transportOf(withBlob("Blob", "a", 1));
+    CHECK_MESSAGE(blob != base, "[nch-c4-connection-scoped] a connection-scoped server message");
+    CHECK_MESSAGE(transportOf(withBlob("Other", "a", 1)) != blob, "[nch-c4-connection-scoped] its name");
+    CHECK_MESSAGE(transportOf(withBlob("Blob", "b", 1)) != blob, "[nch-c4-connection-scoped] its channel");
+    CHECK_MESSAGE(transportOf(withBlob("Blob", "a", 2)) != blob, "[nch-c4-connection-scoped] its codec's version");
     // Without server and client messages the registrations hash as before the channels.
     CHECK_MESSAGE(N::NetRegistry{}.Hash() == GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;"), "[nch-c4-pinned] an empty registry");
 
@@ -589,6 +597,44 @@ TEST_CASE("channel: C5 a message on another channel than its own is dropped as M
     duo.Frames(5);
     CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::Malformed) - serverBefore == 1, "[nch-c5-server] counted Malformed at the server");
     CHECK_MESSAGE(duo.Pings() == pingsBefore, "[nch-c5-server] it does not reach the World");
+}
+
+TEST_CASE("channel: C5c a connection-scoped message on another channel than its own, or of no connection-scoped message, is dropped as Malformed") {
+    Layout layout;
+    layout.channels = {N::NetChannel{"game"}, N::NetChannel{"other"}};
+    layout.blob = "game";
+    layout.connectionScopedBlob = true;
+    Duo duo(Script{}, layout);
+    duo.Build();
+    duo.Frames(30);
+    REQUIRE(PeersOf(duo.ServerWorld()).size() == 1);
+    const std::size_t game = *duo.ServerService().ChannelIndex("game");
+    const std::size_t other = *duo.ServerService().ChannelIndex("other");
+    const std::uint32_t generation = duo.ServerService().Generation();
+    N::Connection* down = duo.ServerService().Server()->Find(duo.ServerService().Server()->ConnectionIds().front());
+    REQUIRE(down != nullptr);
+    // Kind 11: Head(11, generation, 0), the wire id (u16), the length (u32), the bytes.
+    auto scoped = [generation](const std::uint16_t wire) {
+        const std::vector<std::byte> payload = Encoded(Blob{1, {}});
+        std::vector<std::byte> body;
+        N::NetWriter writer(body);
+        writer.Value(std::uint8_t{11});
+        writer.Value(generation);
+        writer.Value(std::uint32_t{0});
+        writer.Value(wire);
+        writer.Value(static_cast<std::uint32_t>(payload.size()));
+        writer.Bytes(payload);
+        return body;
+    };
+    const std::uint64_t before = DropOf(duo.Replica().drops, N::ReplicaDrop::Malformed);
+    REQUIRE(down->Send(game, scoped(0)).has_value());
+    duo.Frames(5);
+    REQUIRE_MESSAGE(duo.Log().blobs == 1, "[nch-c5c-control] the Blob on its channel is handed out");
+    REQUIRE(down->Send(other, scoped(0)).has_value());
+    REQUIRE(down->Send(game, scoped(1)).has_value());
+    duo.Frames(5);
+    CHECK_MESSAGE(DropOf(duo.Replica().drops, N::ReplicaDrop::Malformed) - before == 2, "[nch-c5c-scoped] each counted Malformed at the client");
+    CHECK_MESSAGE(duo.Log().blobs == 1, "[nch-c5c-scoped] none reaches the World");
 }
 
 TEST_CASE("channel: C5b what comes on a channel the other end does not send on is read and counted Malformed") {
@@ -714,78 +760,15 @@ TEST_CASE("channel: C10 a client message written in a new client World's first f
     CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch) - staleBefore == 1, "[nch-c10-older] an older epoch is counted");
     CHECK(duo.Pings() - pingsBefore == 1);
 
-    // One of a newer epoch waits for the ledger (an older one, or one the ledger passed, is dropped by the same rule as
-    // above); when its Peer goes first, it is dropped and counted.
+    // One of a newer epoch than the ledger is none a client World sends (it sends once it mirrors a server World, after
+    // its Resync): dropped and counted as StaleEpoch too.
     REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 5, 0, Encoded(Ping{3}))).has_value());
     duo.Frames(5);
-    std::size_t waiting = 0;
-    for (const auto& [peer, kept] : duo.ServerWorld().Resource<N::NetInbox>()->early) waiting += kept.size();
-    CHECK_MESSAGE(waiting == 1, "[nch-c10-newer-waits] a newer epoch waits for the ledger");
-    CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch) - staleBefore == 1, "[nch-c10-newer-waits] not counted while it waits");
+    CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch) - staleBefore == 2, "[nch-c10-newer] a newer epoch is counted");
     CHECK(duo.Pings() - pingsBefore == 1);
-    // The client stops: the server times its connection out.
-    for (int i = 0; i < 40; ++i) {
-        REQUIRE(static_cast<bool>(duo.serverProduct->RunFrame()));
-        duo.links.first.Advance();
-        *duo.clock += Ms(16);
-    }
-    REQUIRE(PeersOf(duo.ServerWorld()).empty());
-    CHECK_MESSAGE(duo.ServerWorld().Resource<N::NetInbox>()->earlyDroppedWithPeer == 1, "[nch-c10-peer-gone] dropped and counted with its Peer");
-    CHECK(duo.ServerWorld().Resource<N::NetInbox>()->early.empty());
 }
 
-TEST_CASE("channel: C10b a kept client message is handed out before one read after it, of the same epoch") {
-    Script script;
-    Duo duo(script);
-    duo.Build();
-    duo.Frames(40);
-    REQUIRE(!PeersOf(duo.ServerWorld()).empty());
-    const std::uint32_t generation = duo.ServerService().Generation();
-    const std::uint32_t epoch = duo.Ledger().epoch;
-    const std::size_t channel = *duo.ClientService().ChannelIndex(kTestChannel);
-    N::Connection* up = duo.ClientService().Client()->Transport();
-    REQUIRE(up != nullptr);
-    const std::size_t before = duo.ServerWorld().Resource<ServerLog>()->pingNumbers.size();
-    // A, of the next epoch: kept, the ledger is behind.
-    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 1, 0, Encoded(Ping{10}))).has_value());
-    duo.Frames(2);
-    std::size_t waiting = 0;
-    for (const auto& [peer, kept] : duo.ServerWorld().Resource<N::NetInbox>()->early) waiting += kept.size();
-    REQUIRE(waiting == 1);
-    // The Resync to that epoch: the server reads it at the end of a frame (ReplicateOut), after that frame's client
-    // messages. B, written one frame later, is read in the next frame together with the kept A.
-    REQUIRE(up->Send(N::kConfirmChannel, RawResync(generation, epoch + 1)).has_value());
-    duo.Frame();
-    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 1, 0, Encoded(Ping{11}))).has_value());
-    duo.Frames(4);
-    REQUIRE(duo.Ledger().epoch == epoch + 1);
-    const std::vector<std::uint32_t>& numbers = duo.ServerWorld().Resource<ServerLog>()->pingNumbers;
-    REQUIRE(numbers.size() == before + 2);
-    CHECK_MESSAGE((numbers[before] == 10 && numbers[before + 1] == 11), "[nch-c10b-order] A, written first, is handed out first");
-}
-
-TEST_CASE("channel: C10c the client messages kept for a newer epoch are as many as the channel's inbox holds") {
-    Script script;
-    Duo duo(script);
-    duo.server.net.session.transport.inboxCapacity = 4;
-    duo.Build();
-    duo.Frames(40);
-    REQUIRE(!PeersOf(duo.ServerWorld()).empty());
-    const std::uint32_t generation = duo.ServerService().Generation();
-    const std::uint32_t epoch = duo.Ledger().epoch;
-    const std::size_t channel = *duo.ClientService().ChannelIndex(kTestChannel);
-    N::Connection* up = duo.ClientService().Client()->Transport();
-    REQUIRE(up != nullptr);
-    const std::uint64_t staleBefore = DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch);
-    for (std::uint32_t i = 0; i < 6; ++i) REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 3, 0, Encoded(Ping{20 + i}))).has_value());
-    duo.Frames(10);
-    std::size_t waiting = 0;
-    for (const auto& [peer, kept] : duo.ServerWorld().Resource<N::NetInbox>()->early) waiting += kept.size();
-    CHECK_MESSAGE(waiting == 4, "[nch-c10c-bounded] four are kept");
-    CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch) - staleBefore == 2, "[nch-c10c-bounded] the others are counted StaleEpoch");
-}
-
-TEST_CASE("channel: C11 the server messages a client holds for an older server World are counted when they go") {
+TEST_CASE("channel: C11 a server message a client World holds stays held when the server's World is replaced; the new World's are not sent to it") {
     Script script;
     script.spawnAt = {20};
     script.spawnCount = {{20, 150}};
@@ -804,28 +787,36 @@ TEST_CASE("channel: C11 the server messages a client holds for an older server W
     duo.Frames(2);
     const std::size_t held = duo.Replica().heldMessages.size();
     REQUIRE_MESSAGE(held == 1, "the Blob waits for its structure");
-    const std::uint64_t before = DropOf(duo.Replica().drops, N::ReplicaDrop::StaleGeneration);
-    // The new server World's Blob of its tick 20 is the first of its messages to arrive (and is held in turn).
+    const std::uint64_t received = duo.Replica().serverMessagesReceived;
+    const std::uint64_t staleBefore = DropOf(duo.Replica().drops, N::ReplicaDrop::StaleGeneration);
+    const std::uint64_t newerBefore = DropOf(duo.Replica().drops, N::ReplicaDrop::NewerGeneration);
+    // The new server World writes a Blob of its own at its tick 20; the client World stays (the World generation gate).
     REQUIRE(static_cast<bool>(duo.serverProduct->ReplaceWorld("Net", {})));
     duo.Frames(40);
-    const std::uint64_t stale = DropOf(duo.Replica().drops, N::ReplicaDrop::StaleGeneration) - before;
     const auto& replica = duo.Replica();
-    MESSAGE("held " << held << ", counted StaleGeneration " << stale << ", received " << replica.serverMessagesReceived << ", held now "
-                    << replica.heldMessages.size() << ", Blobs " << duo.Log().blobs);
-    REQUIRE_MESSAGE(replica.serverMessagesReceived == 2, "the new World's Blob arrived");
-    CHECK_MESSAGE(stale == held, "[nch-c11-counted] each one held for the older World is counted StaleGeneration");
+    const std::uint64_t stale = DropOf(replica.drops, N::ReplicaDrop::StaleGeneration) - staleBefore;
+    MESSAGE("held " << held << ", held now " << replica.heldMessages.size() << ", received " << replica.serverMessagesReceived
+                    << ", withheld at the server " << duo.Ledger().serverMessagesWithheld << ", Blobs " << duo.Log().blobs);
+    REQUIRE_MESSAGE(duo.ServerTick() >= 20, "the new World reached the tick of its Blob");
+    CHECK_MESSAGE(replica.heldMessages.size() == held, "[nch-c11-kept] the one held for the World it mirrors stays held");
+    CHECK_MESSAGE(replica.serverMessagesReceived == received, "[nch-c11-not-sent] none of the new World's reaches it");
+    CHECK_MESSAGE(duo.Ledger().serverMessagesSent == 0, "[nch-c11-not-sent] the new World sends it none");
+    CHECK_MESSAGE(DropOf(replica.drops, N::ReplicaDrop::NewerGeneration) == newerBefore,
+                  "[nch-c11-not-sent] nothing of the new World came to be dropped");
+    CHECK_MESSAGE(duo.Ledger().serverMessagesWithheld > 0, "[nch-c11-paused] the new World's Blob is counted as not sent");
     CHECK(duo.Log().blobs == 0);
     // Received = handed out + dropped + still held.
-    CHECK(replica.serverMessagesReceived == replica.serverMessagesDelivered + stale + replica.heldMessages.size());
+    CHECK_MESSAGE(replica.serverMessagesReceived == replica.serverMessagesDelivered + stale + replica.heldMessages.size(),
+                  "[nch-c11-balance] received = handed out + dropped + held");
 }
 
-TEST_CASE("channel: C12 an independent server message does not wait for the structure") {
+TEST_CASE("channel: C12 a connection-scoped server message does not wait for the structure") {
     const Timeline control = RunStructureLost(N::ChannelKind::OrderedReliable, false, true);
     const Timeline lossy = RunStructureLost(N::ChannelKind::OrderedReliable, true, true);
     REQUIRE(lossy.lost == 1);
     REQUIRE_MESSAGE(control.blobFrame >= 0, "[nch-control] without loss the message is handed out");
     CHECK_MESSAGE(lossy.entityFrame > control.entityFrame, "the structure was held back by the loss");
-    CHECK_MESSAGE(lossy.blobFrame == control.blobFrame, "[nch-c12-at-once] the independent Blob is handed out as without the loss");
+    CHECK_MESSAGE(lossy.blobFrame == control.blobFrame, "[nch-c12-at-once] the connection-scoped Blob is handed out as without the loss");
     CHECK_MESSAGE(lossy.log.blobsBeforeEntity == 1, "[nch-c12-before-entity] before its entity");
     // The same Blob registered as an ordinary one waits.
     const Timeline waiting = RunStructureLost(N::ChannelKind::OrderedReliable, true, false);

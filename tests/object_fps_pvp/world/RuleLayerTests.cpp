@@ -83,7 +83,7 @@ TEST_CASE("world: team rules read; one with other rules has another digest, the 
     REQUIRE(content->rules.teamRules.size() == 3);
     CHECK(content->rules.solo == 0);
     CHECK(Multi(*content, 0).digest == Multi(*ShippedContent(), 0).digest);
-    // Another id with the same values: the same rules (the id is compared on its own: MismatchKind::TeamRules).
+    // Another id with the same values: the same rules (the id is compared on its own: a leg of another team rule is another leg, WorldLeg).
     CHECK(Multi(*content, 1).digest == Multi(*content, 0).digest);
     CHECK(Multi(*content, 2).tables.movement.gravity == 9.0F);
     CHECK(Multi(*content, 2).digest != Multi(*content, 0).digest);
