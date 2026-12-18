@@ -211,9 +211,9 @@ struct LegSession {
     }
     // The leg the Client's World is to build the game on again (none: it follows the Match World it mirrors).
     std::optional<Leg> MoveTo(const std::uint64_t user) {
-        const PW::LegFollow* follow = ClientWorld(user).Resource<PW::LegFollow>();
-        if (follow == nullptr || !follow->moveTo) return std::nullopt;
-        const std::optional<Leg> next = LegNamed(*content, *follow->moveTo);
+        const PW::LegFollow* legFollow = ClientWorld(user).Resource<PW::LegFollow>();
+        if (legFollow == nullptr || !legFollow->moveTo) return std::nullopt;
+        const std::optional<Leg> next = LegNamed(*content, *legFollow->moveTo);
         REQUIRE_MESSAGE(next.has_value(), "the Match moved on to a leg of the test's content");
         return next;
     }

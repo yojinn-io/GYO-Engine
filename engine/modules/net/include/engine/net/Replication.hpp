@@ -1830,6 +1830,10 @@ SystemResult NotifyReplica(Kernel::ResMut<NetReplicaState> state, Kernel::Messag
 // Client, Main/Last: the server World the author asked for with JoinServerWorld (NetJoin::Manual), asked for at the
 // next frame.
 SystemResult TakeJoin(Kernel::MessageReader<JoinServerWorld> join, Kernel::ResMut<NetReplicaState> state);
+// Client, Main/Last after TakeJoin, before SendNet: a manual client World sends the resync for the server World it
+// asked for in this same frame, not a frame later in ApplyReplication (Unity sends once NetworkStreamInGame is added;
+// bevy_replicon's author Systems run before its send).
+SystemResult SendJoin(ReplicaWorld world);
 // Server: tells a connection of the server World that met it (its Peer was made; revision 2, 2.2). False: the
 // connection did not take it (queue full), to be told again.
 [[nodiscard]] bool TellServerWorld(Connection& connection, std::uint32_t generation);

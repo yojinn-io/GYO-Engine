@@ -218,3 +218,5 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
 - 本機：net 306、orchestration 148、world 344、client 251 全過。
 - 核心 PvP 的 `compare.py`：遮罩後不同，觸發宣告第 9 節的停止條件。兩個 Client 晚一個 tick 加入，Match 與結果相同（核准頁第 5 節）。停下交主會話。
 - 核心 PvP 晚一個 tick：使用者定 B′（限時確認原因）。在加入路徑每一步記幀（暫時程式，跑完還原）：base 在 t=8 送 `Resync`；head 在 t=8 收到 W1 與 `WorldLeg`、寫 `JoinServerWorld`，t=9 才送 `Resync`（`TakeJoin` 在 `Last` 記下，下一幀 `First` 送）；之後每步晚一幀。確認是手動加入閘多一步。但轉交的新判準「Match 逐位元相同」不成立：Match 在 t=24 有 4 行不同（Client 的第一筆輸入晚一幀到）。宣告第 9 節沒改，停下交主會話。
+- 使用者定 B′′：在 #527 裡消除那一幀。先失敗的 T5b `[wt-t5-same-frame]`（寫下 `JoinServerWorld` 的那一幀 `resyncsSent` 為 0）；加 `SendJoin`（`Last`，`TakeJoin` 之後、`SendNet` 之前），把送 resync 的程式抽成 `AskForServerWorld`。核心 PvP 逐位元相同（遮罩前也相同），t=24 的 Match 也回到相同。突變 2/2 killed。全量：net 307、orchestration 148、world 344、client 251。
+- L1（`b18fcb5de`）：Windows 失敗在 C4458（`LegSwitchTests.cpp` 的區域變數 `follow` 遮蔽成員，`b69057fc5` 引入），改名 `legFollow`。

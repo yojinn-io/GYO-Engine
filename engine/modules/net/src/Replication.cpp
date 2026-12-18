@@ -2410,6 +2410,42 @@ void SendMirroredClientMessage(Connection& connection, const NetRegistry& regist
 
 } // namespace
 
+namespace {
+
+// The World generation gate (2.5): a client World asks for a server World with a resync under its epoch and with its
+// World's facts; the server sends it nothing before. Automatic: the newest the connection was told of, again for a
+// newer one while it mirrors none. Manual: the one the author named (JoinServerWorld). A World that mirrors one asks
+// for no other.
+void AskForServerWorld(ReplicaWorld& world, const NetRegistry& registry, NetReplicaState& state, const ClientSession& client,
+                       Connection& connection, const NetJoin join, const std::optional<IdRange>& givenRange,
+                       const std::optional<std::string>& fingerprint) {
+    state.announcedGeneration = client.Announced();
+    if (state.generation) state.joinRequested.reset();
+    std::optional<std::uint32_t> ask;
+    if (!state.generation) {
+        if (join == NetJoin::Automatic) {
+            if (state.announcedGeneration != 0 && (!state.askedGeneration || state.announcedGeneration > *state.askedGeneration)) {
+                ask = state.announcedGeneration;
+            }
+        } else {
+            ask = state.joinRequested;
+        }
+    }
+    if (!ask) return;
+    std::vector<std::byte> body;
+    NetWriter writer(body);
+    Head(writer, Kind::Resync, *ask, state.epoch);
+    WriteWorldFacts(writer, WorldFactsOf(world, registry, givenRange, fingerprint));
+    // Refused (the queue is full): asked again next frame. Lost, the server would never reach this World's epoch.
+    if (connection.Send(kConfirmChannel, body)) {
+        state.askedGeneration = *ask;
+        state.joinRequested.reset();
+        ++state.resyncsSent;
+    }
+}
+
+} // namespace
+
 SystemResult ApplyReplication(ReplicaWorld world) {
     NetService* service = nullptr;
     std::shared_ptr<const NetRegistry> registry;
@@ -2491,34 +2527,7 @@ SystemResult ApplyReplication(ReplicaWorld world) {
         if (result = ApplyStructure(world, *registry, state, reader, rolling); !result) break;
     }
 
-    // The World generation gate (2.5): a client World asks for a server World with a resync under its epoch and with its
-    // World's facts; the server sends it nothing before. Automatic: the newest the connection was told of, again for a
-    // newer one while it mirrors none. Manual: the one the author named (JoinServerWorld). A World that mirrors one asks
-    // for no other.
-    state.announcedGeneration = client->Announced();
-    if (state.generation) state.joinRequested.reset();
-    std::optional<std::uint32_t> ask;
-    if (!state.generation) {
-        if (join == NetJoin::Automatic) {
-            if (state.announcedGeneration != 0 && (!state.askedGeneration || state.announcedGeneration > *state.askedGeneration)) {
-                ask = state.announcedGeneration;
-            }
-        } else {
-            ask = state.joinRequested;
-        }
-    }
-    if (ask) {
-        std::vector<std::byte> body;
-        NetWriter writer(body);
-        Head(writer, Kind::Resync, *ask, state.epoch);
-        WriteWorldFacts(writer, WorldFactsOf(world, *registry, givenRange, fingerprint));
-        // Refused (the queue is full): asked again next frame. Lost, the server would never reach this World's epoch.
-        if (connection->Send(kConfirmChannel, body)) {
-            state.askedGeneration = *ask;
-            state.joinRequested.reset();
-            ++state.resyncsSent;
-        }
-    }
+    AskForServerWorld(world, *registry, state, *client, *connection, join, givenRange, fingerprint);
     // A server World's refusal of a resync (2.7), on the confirmations' channel: told to the client World that asked
     // (NotifyReplica). Nothing else comes on it from the server.
     while (auto message = connection->Pop(kConfirmChannel)) {
@@ -3034,8 +3043,39 @@ bool TellServerWorld(Connection& connection, const std::uint32_t generation) {
 SystemResult TakeJoin(Kernel::MessageReader<JoinServerWorld> join, Kernel::ResMut<NetReplicaState> state) {
     const std::vector<const JoinServerWorld*> asked = join.Read();
     if (asked.empty()) return {};
-    // The last one written this frame; ignored by a World that mirrors one (ApplyReplication).
+    // The last one written this frame; ignored by a World that mirrors one (SendJoin, ApplyReplication).
     state->joinRequested = asked.back()->generation;
+    return {};
+}
+
+SystemResult SendJoin(ReplicaWorld world) {
+    NetService* service = nullptr;
+    std::shared_ptr<const NetRegistry> registry;
+    bool swappedIn = false;
+    NetJoin join = NetJoin::Automatic;
+    std::optional<IdRange> givenRange;
+    std::optional<std::string> fingerprint;
+    (void)world.Read<NetWorldLink>([&](const NetWorldLink& link) {
+        service = link.service;
+        registry = link.registry;
+        swappedIn = link.swappedIn;
+        join = link.join;
+        givenRange = link.idRange;
+        fingerprint = link.fingerprint;
+    });
+    if (!swappedIn || !registry || join != NetJoin::Manual) return {};
+    ClientSession* client = service != nullptr ? service->Client() : nullptr;
+    Connection* connection = client != nullptr && client->State() != ClientState::Disconnected ? client->Transport() : nullptr;
+    if (connection == nullptr) return {};
+    NetReplicaState state;
+    bool asked = false;
+    (void)world.Modify<NetReplicaState>([&](NetReplicaState& kept) {
+        asked = kept.joinRequested.has_value() && !kept.generation;
+        if (asked) state = std::move(kept);
+    });
+    if (!asked) return {};
+    AskForServerWorld(world, *registry, state, *client, *connection, join, givenRange, fingerprint);
+    (void)world.Modify<NetReplicaState>([&](NetReplicaState& kept) { kept = std::move(state); });
     return {};
 }
 

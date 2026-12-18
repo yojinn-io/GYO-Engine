@@ -1077,6 +1077,24 @@ TEST_CASE("replication: T13 a ServerWorld the connection does not take (queue fu
     CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(4), "[wt-t13] mirrors " << gate.Replica().generation.value_or(0));
 }
 
+TEST_CASE("replication: T5b a client World that writes JoinServerWorld sends its resync in that same frame [wt-t5-same-frame]") {
+    GateOptions options;
+    options.clientJoin = N::NetJoin::Manual;
+    Gate gate({}, 0, GameRules{15, true}, {}, false, options);
+    gate.Frames(30);
+    REQUIRE(!gate.Replica().askedGeneration.has_value());
+    gate.ClientWorld().ResourceMut<ClientSide>()->join = 1;
+    gate.ClientFrame();
+    CHECK_MESSAGE(gate.Replica().resyncsSent == 1, "[wt-t5-same-frame] resyncs sent in the frame JoinServerWorld was written: " << gate.Replica().resyncsSent);
+    CHECK_MESSAGE(gate.Replica().askedGeneration == std::optional<std::uint32_t>(1), "[wt-t5-same-frame] asked for 1");
+    // Out with that frame's datagrams: the server reads it in its next frame.
+    gate.ServerFrame();
+    const auto ids = gate.ServerService().Server()->ConnectionIds();
+    REQUIRE(ids.size() == 1);
+    CHECK_MESSAGE(gate.ServerService().Server()->AskedGenerationOf(ids.front()) == std::optional<std::uint32_t>(1),
+                  "[wt-t5-same-frame] the server read it in its next frame");
+}
+
 TEST_CASE("replication: W5 a connection-scoped message of a server World registered differently is handed out as itself [wt-w5-identity-server]") {
     GateOptions options;
     options.where = 7;

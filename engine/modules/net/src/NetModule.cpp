@@ -35,6 +35,9 @@ struct SendNetSystem final {
 struct SendInputsSystem final {
     static constexpr std::string_view kName = "SendInputs";
 };
+struct TakeJoinSystem final {
+    static constexpr std::string_view kName = "TakeJoin";
+};
 
 using Detail::SystemResult;
 
@@ -323,8 +326,15 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
         apply.mounts.front().after.push_back(ReceiveNetSystem{});
         r.AddSystem<&Detail::ApplyReplication>(std::move(apply));
         r.AddSystem<&Detail::NotifyReplica>(Detail::MountedAt("NotifyReplica", Orchestration::DefaultSchedules::preUpdate));
-        r.AddSystem<&Detail::TakeJoin>(Detail::MountedAt("TakeJoin", Orchestration::DefaultSchedules::last));
+        r.AddSystem<&Detail::TakeJoin>(Detail::MountedAt(std::string(TakeJoinSystem::kName), Orchestration::DefaultSchedules::last));
         Detail::MarkOneEnd(setup, "TakeJoin", "the net Module reads the client World's join at the client");
+        // The join's resync in the frame the author wrote it (revision 2, 2.5): after TakeJoin, out with this frame's
+        // datagrams.
+        Kernel::SystemOptions sendJoin = Detail::MountedAt("SendJoin", Orchestration::DefaultSchedules::last);
+        sendJoin.mounts.front().after.push_back(TakeJoinSystem{});
+        sendJoin.mounts.front().before.push_back(SendNetSystem{});
+        r.AddSystem<&Detail::SendJoin>(std::move(sendJoin));
+        Detail::MarkOneEnd(setup, "SendJoin", "the net Module sends the client World's join at the client");
         // The clock sync (D-9): a Tick writer of the time Module's list (WT-5), at the client only.
         r.Resource<ClockSync>({.name = "ClockSync"});
         Kernel::SystemOptions clock = Detail::MountedAt("SyncClock", Orchestration::DefaultSchedules::last);

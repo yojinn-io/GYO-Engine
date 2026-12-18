@@ -1,6 +1,6 @@
 # 合併前核准：World 世代的閘門（`v8-arch-gyo2-world-generation-gate`）
 
-更新：2026-12-18。**狀態：S16 審查的修正與 W5 的 A′（照名字排序）完成；本機 net 306/306、orchestration 148/148、world 344/344（1 skipped）、client 251/251。⚠ 核心 PvP：兩個 Client 晚一個 tick 加入，使用者定 B′（限時確認原因）。原因已確認（手動加入閘多一幀），但轉交的新判準「Match 逐位元相同」不成立：Match 在 t=24 有 4 行不同（Client 的第一筆輸入也晚一幀）。**宣告第 9 節未改，停下等你定**（第 5 節〈核心 PvP〉）。待你定：第 3.2 節第 6 條的缺口、第 4 節存活的 2 條。PR #527。**
+更新：2026-12-18。**狀態：S16 審查的修正與 W5 的 A′（照名字排序）完成；本機 net 306/306、orchestration 148/148、world 344/344（1 skipped）、client 251/251。核心 PvP：手動加入閘多的一幀照使用者 B′′ 在本批消除（`SendJoin`，X-R2-13），`compare.py` 逐位元相同（連遮罩前也相同），宣告第 9 節的判準不改。待你定：第 3.2 節第 6 條的缺口、第 4 節存活的 2 條。PR #527。**
 
 宣告：[world-generation-gate-declaration-r2.zh-Hant.md](world-generation-gate-declaration-r2.zh-Hant.md)（修訂 2；使用者 2026-12-18「核准 #527 宣告修訂 2」，Q8、Q9 同日定案）。修訂 1 的宣告：[world-generation-gate-declaration.zh-Hant.md](world-generation-gate-declaration.zh-Hant.md)。dev_log：[2026_12_17_gyo2_world_generation_gate.zh-Hant.md](../../../dev_logs/2026_12_17_gyo2_world_generation_gate.zh-Hant.md)。證據：`build/evidence/v8-arch-gyo2-world-generation-gate/`（主 checkout，git 不追蹤）。
 
@@ -49,6 +49,7 @@
 | X-R2-9 | 2.3「換上前寫的計在 session 紀錄」：計在 `NetService::ConnectionMessagesBeforeSwap()`（Product 一份）。那時這個 World 還沒有 Peer，分不到連線 |
 | X-R2-10 | 2.1a「`NetWorldLink` 上一個函式讀 `WorldSwap`」：`ReceiveNet`（`First` 最前面）每幀把它抄進 `NetWorldLink::swappedIn`，各 System 讀這個 bool。效果相同 |
 | X-R2-12 | **公開介面變更（上段：公開介面、wire 身分）**，W5 的 wire 身分照使用者定的 A′：連線範圍的訊息**只在 Product 的連線層登記一次**。(1) `NetEntry::ConnectionScoped<M>()` 拿掉，換成 `AddConnectionMessage<M>(NetProductOptions&, 名字, 通道, codec, recipient)`，存在 `NetProductOptions::connectionMessages`、由 `NetService` 持有；(2) `NetModule::Build` 在每個有網路角色的 World 裝上 `Message<M>`、`FromServerWorld<M>` 與送（伺服器 `SendConnectionMessages<M>`，`PostUpdate`）／交出（Client `DeliverConnectionMessages<M>`，`PreUpdate`）的 System，**作者不再登記 `Message<M>`**（Kernel 對重複登記報錯）；(3) wire id＝它在 Product 的表裡**照名字排序**的序號（主會話 2026-12-18 補：名字是身分、登記的先後不算，傳輸雜湊照同一順序算；之後換成「名字 → 短 id」的每連線對照表時不必推翻，HANDOFF `-1218-unified-identity-mechanism`；同一個名字登記兩次：`Configure` 報 NT-E8），收方用連線層那一份表解讀（不看 World 的登記）；(4) 名字、codec 版本、通道算進傳輸雜湊（`conn:`），握手時比，不一致不連線；登記的雜湊不再帶 `:connection`；(5) 通道不是產品的、或不送伺服器的方向：`Configure` 報 NT-E7（原本在每個 World 的 `Check`）。不加 Assert：只有一份表，結構上不會不一致。遊戲：`SetGameNet(NetProductOptions&)` 填通道與 `WorldLeg`，Match、Client 與測試共 10 處由 `net.channels = NetChannels()` 換成它。**工時重估：3～4 h**（原估 A 4～6 h；A′ 不必在每個 World 比對表、不加 Assert；實作到 net 全過約 0.5 h，照名字排序另約 0.3 h，其餘是全量重跑、文件、L1）。修訂 2 的總估時 55 h、停止線 82 h 不變 |
+| X-R2-13 | **Engine 送出時序的變更（上段：Engine 的送出時序）**，使用者 B′′「在 #527 裡消除那一幀」（HANDOFF `-1218-527-resync-same-frame`）：手動加入（`NetJoin::Manual`）的 resync 原本由下一幀 `First` 的 `ApplyReplication` 送，比 base 的自動加入晚一幀（核心 PvP 的 Client 晚一個 tick 加入，Match 在 t=24 也差 4 行）。改成新的 System `SendJoin`（`Main`／`Last`，`TakeJoin` 之後、`SendNet` 之前）在寫下 `JoinServerWorld` 的同一幀送；送不出（佇列滿）時下一幀 `ApplyReplication` 再要，照舊。「要哪個世代、送 resync」的程式抽成一個函式（`AskForServerWorld`），兩處共用。對照：Unity 是遊戲加上 `NetworkStreamInGame` 後 net 同一幀送出；bevy_replicon 是作者的 System 排在送出之前 |
 | X-R2-11 | S16 審查加的（宣告沒寫、行為的修正）：(1) W1 連線沒收下時每幀重送（`NetWorldLink::untold`，T13）；(2) `ResyncRefused` 連線沒收下時下次讀之前重送（`PeerLedger::refusalUnsent`，F7）；(3) 連線範圍訊息被拒計 `connectionMessagesRejected`；(4) 遊戲：Client 讀到 `ServerWorldRefused` 當成連線結束（「Match と合いません」），回大廳時關連線、Match 放掉座位（`[pvp-refused-*]`）。Engine 照 Q9 保留連線、只告知；處理由遊戲決定 |
 
 ### 改到已核准的文字（宣告修訂 2 第 7 節要求列出）
@@ -94,6 +95,7 @@ S14 檢證者（Opus／high）：15 條中 12 條可採用，3 條要修改（3.
    - T11：預期從 1 改成 `NetOutbox` 實際留著的數（2：沒有固定步的兩幀各寫一則；S10 寫的 1 是算錯）。改後兩邊各自量，比原本嚴（檢證者的暫時突變 `lost += held + 1000` 印出 `1002 == 2`）。
    - `ModuleTests` 的 salt 案：`SetFacts` 拿掉（2.7），改由 `SetTarget` 開新 session。判定不變。
 9. **W5 的身分（A′ 先失敗的三案，新增）**：`[wt-w5-identity-server]`（伺服器換到登記不同的 World，`Where` 仍以正確型別交出）、`[wt-w5-identity-refused]`（Client World 被拒時仍交出）。A′ 之前兩案失敗（`w5-before.txt`：304 案 2 失敗），之後通過。`[wt-w5-identity-order]`（兩端用不同的先後登記同一組連線範圍訊息：握手通過、`Where` 正確交出）：照名字排序之前失敗（`w5-order-before.txt`：`wheres 0`），之後通過。Gate 的 `Where` 改在兩端的 `NetProductOptions` 登記，`RegisterGateGame` 不再登記 `Message<Where>`。
+10. **T5b `[wt-t5-same-frame]`（B′′ 先失敗，新增）**：手動加入的 Client World 寫下 `JoinServerWorld` 的那一幀就送出 resync（`resyncsSent == 1`、`askedGeneration == 1`），伺服器在它的下一幀讀到。修正前失敗（`s16-same-frame-before.txt`：`resyncs sent … 0`），修正後通過。既有判定不變（T5 `[wt-t5-manual]` 的 `resyncsSent == 1` 照舊）。
 
 ### 3.2 遊戲（object_fps_pvp）
 
@@ -135,6 +137,7 @@ S14 檢證者（Opus／high）：15 條中 12 條可採用，3 條要修改（3.
   - `nt-clock-no-handshake`（對時不等 RTT 樣本）：綁定要一個來回，綁定時測試的連線已有 3 個樣本，「沒有 RTT 就估」走不到；是否在別的連線條件下仍可能，未證明。建議保留程式、突變標成修訂 2 後走不到（測試走不到，不為它改測試的連線）。
 - **orchestration**（`orchestration_mutations.json`）：5/5 killed。`or-gate-new-not-counted` 改寫 find；新增 `or-worldswap-replaced-not-in-place`、`-start-not-in-place`、`-built-in-place`；範圍內的 `sc-replace-keeps-old`。`or-skeleton-after-units`、`wg-skeleton-off-unregistered` 在本批之前就已失效（`e04c572d8` 也找不到），列後續。
 - **S16（A′、審查的修正、佇列卡的回報）**：
+  - net（B′′）：`wt-t5-join-next-frame`（`SendJoin` 不送）、`wt-t5-join-after-send`（排在 `SendNet` 之後）2/2 killed（`s16-net-mutants-join.txt`）。被抽成 `AskForServerWorld` 的既有突變 find 仍對得上（意思不變，不重跑）。
   - net：S16 修正 5 條（`wt-t3-repeat-announces` 恢復、`wt-f6-newer-unchecked`、`wt-t13-w1-not-retold`、`wt-f7-refusal-not-resent`、`wt-w5-rejected-uncounted`）5/5 killed（`s16-net-mutants.txt`）。A′ 的 10 條（新增 `wt-w5-identity-world-wire`、`wt-w5-identity-registration-order`、`nch-c3-scoped-name-twice`、`nch-c3-scoped-channel-unchecked`、`nch-c4-scoped-not-hashed`、`nch-c5c-scoped-any-channel`；改寫 find `nch-hash-no-message-channel`、`wg-resync-any-generation`、`wt-t12-scoped-waits-ready`、`wt-w5-rejected-uncounted`）10/10 killed（`s16-net-mutants-a2.txt`）。拿掉 `nch-independent-waits`（被突變的分支已不存在：連線範圍的路與 World 訊息的路不再共用函式）。
   - 遊戲（佇列卡 `bfb077201` 的 12 條：killed 7、存活 2、wrong_failure 3）：
     - `pvp-stage-mismatch-unchecked` 退役（Stage 分支拿掉，X-R2-6）；守舊重建分支的 `pvp-arena-not-again`、`pvp-team-rules-not-followed`、`pvp-stage-not-followed`、`sv-rebuild-new-entry` 改寫到 `movedTo` 的 `GameAgainOn`（意思不變：照 Match 的段重建）；`pvp-team-rules-rebuilt` 換成 `pvp-mismatch-not-left`（同一段、內容不同時不離開）；`pvp-rules-digest-unseen` 改寫 find。
@@ -149,8 +152,9 @@ S14 檢證者（Opus／high）：15 條中 12 條可採用，3 條要修改（3.
 ## 5. 審查與驗證
 
 - 本機（S13 完成時）：net 296/296（`s13-net-all.txt`）、orchestration 148/148（`s13-orchestration-all.txt`）、world 344/344（`s13-world-all.txt`）、client 250/250（`s13-client-2.txt`）。
-- S16：設計審查（Opus／high）、純淨 Code Review（Fable／high），指出的問題已修（第 2 節 X-R2-11、X-R2-12、第 3 節）。本機（S16 修正＋A′ 後）：net 306/306（`s16-net-all.txt`）、orchestration 148/148、world 344/344（1 skipped）、client 251/251（全量 250/251；失敗的是剛改的「leg lost twice」，改後單獨重跑通過）。
-- **核心 PvP（宣告第 9 節；觸發停止條件後，使用者定 B′ 限時確認原因；原因已確認，判準未改，停下）**：base `4fb77d1fc`、head 本次。`report --check` 兩端都通過；`compare.py` 遮罩後**不同**（19324 行，`s16-core-base-plain.txt`／`s16-core-head-plain.txt`）。分析：
+- S16：設計審查（Opus／high）、純淨 Code Review（Fable／high），指出的問題已修（第 2 節 X-R2-11、X-R2-12、第 3 節）。本機（B′′ 後，全量）：net 307/307（`s16-net-all.txt`）、orchestration 148/148、world 344/344（1 skipped）、client 251/251。
+- L1（`b18fcb5de`，run 50276415880）：linux-x64、macos-arm64 通過；windows-x64 失敗在新的編譯警告 C4458（`LegSwitchTests.cpp`，本批 `b69057fc5` 的區域變數 `follow` 遮蔽成員）。已改名，下一次 L1 確認。
+- **核心 PvP（宣告第 9 節）**：**B′′ 之後逐位元相同**（`compare.py`：masked identical、unmasked identical，26955／26955 行；`s16-core-head-plain.txt`）。t=24 的 Match 也回到相同（實跑確認）。`report --check` 通過。以下是 B′′ 之前的紀錄：base `4fb77d1fc`、head 本次。`report --check` 兩端都通過；`compare.py` 遮罩後**不同**（19324 行，`s16-core-base-plain.txt`／`s16-core-head-plain.txt`）。分析：
   - Match 的摘要每個 tick 都相同；兩個 Client 的摘要序列與 base 相同，但**晚一個 tick**（base 在 t=13 有狀態，head 在 t=14；t=16 起逐 tick 相同）。輸出的最後 40 行（遊戲結果、coverage）相同。行數少 22 行，都是 Client 在遊戲裡少一個 tick 的輸出。
   - **原因（確認）**：在加入路徑每一步記下所在的幀（暫時的記錄程式，跑完還原、不 commit；`s16-joinlog-base.txt`、`s16-joinlog-head.txt`，以 Match 的 `net m t=` 行為幀）：
 
@@ -168,7 +172,8 @@ S14 檢證者（Opus／high）：15 條中 12 條可採用，3 條要修改（3.
     - 讀法：Client 晚一幀加入，第一筆輸入也晚一幀到 Match；Match 在那一 tick 把「沒收到」的輸入當成沒有輸入，下一 tick 起相同。是同一個原因的後果，但「Match 逐位元相同」寫不成立。
   - 主會話的指示「原因不是這個，或時間到了還沒查清楚：停下回報、不改判準」：原因是這個，但給的判準不成立，所以**沒有改宣告第 9 節**，停下等你定。可選：A. 判準改成「Match 只在 Client 第一筆輸入到達的 tick 不同（輸入的 `present` 與其後果），其餘逐位元相同；Client 序列相同只差加入的 tick；結果相同」；B. 先拿掉那一幀（例：手動加入的 `Resync` 在寫下 `JoinServerWorld` 的同一幀送出），再比一次、看能否回到逐位元相同。
   - 不論哪個，拿掉這一幀可列後續（例：`FollowWorldLeg` 排在 net 送出之前，或 `TakeJoin` 之後同一幀送 `Resync`）。
-- 未做：L1 的結果（推送後觸發）、merge-tree（推送前檢查）。
+  - **使用者定 B′′（在 #527 裡消除那一幀，A、B 都不採用）**：第 2 節 X-R2-13。之後逐位元相同（上）。
+- L1（B′′ 的 commit）：推送後觸發，結果見 PR。
 - 附錄 A 的待決：B-1 由修訂 2 取代（上）；S4【4】（`PeerConnected` 的時點）與 `NetInbox::early`：S16 前確認是否仍待決。
 
 ---
