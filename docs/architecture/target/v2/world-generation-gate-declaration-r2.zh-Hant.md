@@ -1,6 +1,6 @@
 # 事前宣告 修訂 2：World 轉換協議（`v8-arch-gyo2-world-generation-gate`，PR #527）
 
-2026-12-18 新建。Owner：net Module（「任務卡」World 世代閘門）。**狀態：使用者 2026-12-18 核准（「核准 #527 宣告修訂 2」，`bd022c21b`，HANDOFF `-1218-527-r2-approved`）；敵對檢查修訂 1 有兩題改到已核准的文字（第 10 節 Q8、Q9），等使用者決定後動工。**
+2026-12-18 新建。Owner：net Module（「任務卡」World 世代閘門）。**狀態：使用者 2026-12-18 核准（「核准 #527 宣告修訂 2」，`bd022c21b`，HANDOFF `-1218-527-r2-approved`）；敵對檢查修訂 1 的 Q8、Q9 使用者已定（`-1218-527-q8-worldswap`、`-1218-527-q9-refuse-world`，gyo2 `b6f32fa45`）。動工中（S10 起）。**
 
 **修訂紀錄**
 - 初版 `6212a36bb`；第 10 節理由改寫 `bd022c21b`（使用者核准的版本）。
@@ -9,7 +9,8 @@
   - 特別問題（主會話指定）：T7 沒重現時存活記號是否仍必要 → 必要（W1、W5、Client 都依賴換上的時點），而且應寫進宣告、不留給停止條件（停止條件是給動工前不可知的事；T7 在 S10 寫時 W1 還沒有行為，偵測不到這條路；綁在 T7 上等於改 Q7 的範圍）→ 2.1 拆成 2.1a（無條件，Q8）與 2.1b（T7）。
   - should：2.1a 的清單補齊、統一的閘；T7 加 prepare 失敗；2.1b 列全讀世代的地方；`SetFacts` 順便建立 host／session 的處理；`ConnectAccepted` 的 World 欄位；T3 拆成已綁定／未綁定、同一幀多則 W1；`PeerReady` 的契約改「之後寫的保證、之前的不保證」；World 結束時的計數改邊寫邊計；存活記號沒比過 Orchestration 的既有做法 → Q8。
   - nit：停止條件的例外（T7、R1-K3）；beforeSwap 跑到 `ReceiveNet` 的前提；2.3 引文的出處；2.1 兩點為何都要。
-  - 估時 +3 h（`[wt-bs-*]`、F4、T3 拆開、Q8／Q9 的實作）：54 h，停止線 81 h。 作者 Opus 5.5／high。上段：net 的 wire（新 `Kind`、`Resync` 與握手的內容）、公開介面（`PeerReady`、連線範圍的伺服器訊息、加入閘）、Design Invariants（NT-12、NT-13）、遊戲的網路訊息。
+  - 估時 +3 h（`[wt-bs-*]`、F4、T3 拆開、Q8／Q9 的實作）：54 h，停止線 81 h。
+- Q8、Q9 定案（2026-12-18）：2.1a 照 Q8＝A 改寫（Orchestration 的 `WorldSwap`）；2.7 照 Q9＝A 改寫（`ResyncRefused`）；F1～F3 改寫成「連線還在、事件、重建後 ready」；第 7 節加 Orchestration 頁；估時 +1 h（Orchestration 層的測試、O-8、突變）：55 h，停止線 82 h。 作者 Opus 5.5／high。上段：net 的 wire（新 `Kind`：`ServerWorld`、`ResyncRefused`；`Resync` 與握手的內容）、公開介面（`PeerReady`、`ServerWorldRefused`、連線範圍的伺服器訊息、加入閘）、**Orchestration 的公開 Resource `WorldSwap`（Q8）**、Design Invariants（NT-12、NT-13；Orchestration 的 O-8）、遊戲的網路訊息。
 
 - 依據：World 轉換協議設計（PR #532，`world-transition-protocol-design.zh-Hant.md`，讀的是 `origin/claude/gyo2-world-transition-design-9c9aac`，§7 定案尚未寫回文件）。以下的「設計 4.3」等都指那份文件。
 - 使用者的決定（HANDOFF，gyo2 `a936b10aa`）：
@@ -52,19 +53,21 @@
 
 ### 2.1 換上之前不碰連線層（2.1a）、World 自己的世代（2.1b）
 
-**〔敵對檢查修訂 1 改寫〕** 原文把兩件事都綁在 T7 上。敵對檢查指出：W1 的排入時點（2.2）、W5 在 beforeSwap 寫的計數（2.3）、Client 端的 beforeSwap 都依賴「換上那一刻」，和 T7 測的（世代被提前加一）是不同的事。所以拆成兩件；2.1a 改成無條件，**待使用者決定 Q8**（第 10 節）。
+**〔敵對檢查修訂 1 改寫〕** 原文把兩件事都綁在 T7 上。敵對檢查指出：W1 的排入時點（2.2）、W5 在 beforeSwap 寫的計數（2.3）、Client 端的 beforeSwap 都依賴「換上那一刻」，和 T7 測的（世代被提前加一）是不同的事。所以拆成兩件；**2.1a 無條件做、做法是 Orchestration 的 `WorldSwap`（使用者 Q8＝A，改了已核准的「不改 Orchestration」與 Q7 的適用範圍）**；2.1b 照 T7。
 
 - **現況**（讀碼）：
   - beforeSwap 在新 World 上跑（`Product.cpp:1022-1031`，`RunWith(*fresh, ...)`）。beforeSwap 列的 schedule 含 `First` 時，新 World 的 `ReceiveNet`（`NetModule.cpp:258` 掛在 `First`）會 `Pump` 連線層（`:73`）、`TakeEvents`（`:80`，取了就清空，`ServerHost.hpp:58-59`）、為每條連線建 Peer 並發 `PeerConnected`（`:84-101`）。Client 的新 World 會 `SetTarget`、在 `ApplyReplication` 把舊 Client World 的結構與產品通道訊息 Pop 走、送新 epoch 的 `Resync`（`Replication.cpp:2350-2420`）。Object_PvP 的 `ReplaceWorld("Game", {})`（`PvpWorld.cpp:2561`）沒有 beforeSwap，但機制要對任何作者成立。
   - 伺服器 World 在 net 的 prepare 時 `BeginServerWorld()` 把 Product 層的 `generation_` 加一（`NetService.hpp:163`，`NetModule.cpp:361`），並 `SetFacts(..., true)`（`:378`）。之後的失敗都留下 g+1：後面的 prepare 函式失敗（`Product.cpp:993-996`）、beforeSwap 失敗、Step 5 的 extract reader 失敗（`:1034-1053`）。`ReplicateOut`（`Replication.cpp:803`）、標頭（`NetService.cpp:162`）、`ReceiveInputs`（`:2640`）、`ReceiveClientMessages`（`:2753`）讀的都是 Product 層的「現在」。
   - 現況已有的、和 T7 無關的缺口：新 World 在 beforeSwap 吃掉 `Disconnected`，替換失敗後舊 World 永遠看不到那次斷線（留下 zombie Peer、不發 `PeerDisconnected`）；Client 的新 World 在 beforeSwap Pop 走舊 Client World 的資料。
-- **2.1a 換上之前不碰連線層（無條件；待 Q8 定做法）**：
+- **2.1a 換上之前不碰連線層（無條件；Q8＝A）**：
   - 一個有網路角色的 World 在**換上之前**（prepare、beforeSwap 期間），它的每個 net System 都把連線層當不可用：伺服器不 `Pump`、不 `TakeEvents`、不建 Peer、不發 `PeerConnected`、不排 W1、不送 W5（寫了計數，2.3）、不 `Flush`、不設 facts；Client 不 `SetTarget`、不 Pop 任何通道、不送 `Resync`、輸入、Client 訊息，不對時。統一在 `NetWorldLink` 上一個閘，所有 net System 先經過它（不逐個 System 判斷）。
   - 換上之後的第一幀：伺服器在 `ReceiveNet` 公告自己的世代、為每條連線建 Peer、排 W1；Client 照常。
-  - 「換上了」從哪裡知道（Q8）：
-    - **A（建議）Orchestration 寫一個明確的 Resource**（暫名 `WorldSwap{swappedIn}`）：建 World 時（prepare 之前）寫 `false`，換上（Step 6）時寫 `true`。和 `WorldGeneration`（`Product.cpp:482`，建 World 時寫）、`ExtractSourceSwaps`（`:1057-1061`，換上前寫）同一個做法：Orchestration 在兩次 Run 之間把它知道的事實寫進 World，Module 讀。理由：只有 Orchestration 知道換上的時點；不依賴 Kernel 銷毀 Resource 的順序，也不依賴「一個 Product 只有一個有網路角色的 World」（NT-E3）這條隱性耦合；別的 Module（凡是碰 Product 層共用狀態的）也能用。代價：Orchestration 多一個公開的 Resource（上段）。
-    - B（原宣告）net 自己的存活記號（`NetWorldLink` 隨 World 銷毀）。不改 Orchestration；但是靠銷毀時點與 NT-E3 推「誰換上了」，是推斷不是明說——正是補丁鏈的形狀（「為了實現現在的功能在破壞架構」）。
-    - 對照：Bevy 的狀態轉換用明確的 `OnEnter`／`OnExit` schedule，不讓 System 自己推斷；Unity `DriverMigrationSystem` 由遊戲明確呼叫搬移（`DriverMigrationSystem.cs:24-28`）。
+  - **「換上了」由 Orchestration 明說（Q8＝A）**：Orchestration 新增公開 Resource `WorldSwap{swappedIn}`（`engine/orchestration/include/engine/orchestration/`，暫名照命名規範定）。
+    - 寫的時點：`MakeExecutor` 建 World 時（prepare 之前）寫 `false`，和 `WorldGeneration` 同一處（`Product.cpp:482-488`）；換上（Step 6，`Product.cpp:1090-1102`）時寫 `true`；Product 起始時的 World 在建好、成為那個位置的 World 時寫 `true`。替換失敗時新 World 被丟掉，從沒成為 `true`。
+    - 和 `WorldGeneration`、`ExtractSourceSwaps` 同一個做法：Orchestration 在兩次 Run 之間把它知道的事實寫進 World，Module 讀；Orchestration 不知道 net。`HashValue` 照 `WorldGeneration` 的先例（逐欄）。
+    - net 的閘：`NetWorldLink` 上一個函式讀 `WorldSwap`，所有 net System 先經過它。
+    - 比過（使用者已定）：net 自己的存活記號——靠 World 銷毀的時點推斷、依賴 NT-E3，是推斷不是明說。對照：Bevy 的 `OnEnter`／`OnExit`；Unity `DriverMigrationSystem` 由遊戲明確呼叫（`DriverMigrationSystem.cs:24-28`）。
+    - Orchestration 層的測試（只測它自己的機制，`tests-protect-mechanism-by-layer`）：`[o-worldswap-before]`（prepare 與 beforeSwap 期間是 `false`）、`[o-worldswap-after]`（換上後第一個 Run 起是 `true`）、`[o-worldswap-failed]`（替換失敗時被丟掉的 World 從沒 `true`、舊 World 仍 `true`）、`[o-worldswap-start]`（起始的 World 是 `true`）。
   - 先失敗的測試：`[wt-bs-w1]`（beforeSwap 跑 `First` 之後失敗：Client 收不到 W1{g+1}、沒有通知）、`[wt-bs-events]`（beforeSwap 期間斷線，替換失敗後舊 World 發 `PeerDisconnected`、刪 Peer）、`[wt-bs-client-pop]`（Client 的新 World beforeSwap 後失敗：舊 Client World 收到它的結構與訊息，沒有新 epoch 的 `Resync`）。
 - **2.1b World 自己的世代（Q7：T7 重現了才做）**：
   - 每個伺服器 World 在 prepare 拿到自己的世代，存在 `NetWorldLink`。讀「世代」的每一處都改讀它：`ReplicateOut`、標頭的戳、W1、W5 的信封、`ReadClient` 的 `Resync` 比對、`ReceiveInputs`、`ReceiveClientMessages`。Product 層分成「發號用的計數」與「公告中的世代」（換上時由 2.1a 推進）。
@@ -131,10 +134,11 @@
 - `protocolHash` 拆成兩個值：`transportHash`（連線）與 `registrationHash`（World）。
 - **wire**：`ConnectRequest` 只帶連線的 facts；`Resync` 加上 Client World 的 World facts（設計 W3 寫「格式不動」，是 Q6 定案之前的；Q6＝B 推翻這一點，列進核准頁）。
 - **伺服器**：`ReadClient` 讀到 `Resync`，**只在它要的世代＝本 World 的世代時**用這個伺服器 World 的 World facts 比（敵對檢查修訂 1：別的世代的 `Resync` 不比，免得拿 g+1 的 facts 比 g 的 Client World 而誤判）。一致 → ready。
-- **〔敵對檢查修訂 1，blocker，待使用者決定 Q9〕不一致時怎麼辦**：原文是「以既有的理由結束連線」（照 replicon，`bevy_replicon/src/server.rs:269-293`）。敵對檢查指出這違反第 2 節開頭的判準：World 的事讓連線結束。情境：伺服器從登記不同的 World A 換到 B；剛連上的 Client 的 World 是為 A 建的、還沒綁定（不會收到通知），自動閘收到 W1{B} 就送 `Resync`，一比就斷線——Client 程式本身一致，只是這個 Client World 不對；照 Q5 的契約它應該被換掉，不是丟掉連線。replicon 的一條連線只對一個 World，所以斷線＝拒絕那個 World；GYO 的連線活過 World，不能照搬。
-  - **A（建議）World 層的拒絕**：伺服器回一則 `ResyncRefused{generation, reason, detail}`（新 `Kind`，`kConfirmChannel`；reason 用既有的 `ProtocolMismatch` 等），不 ready、計數，連線保留。Client 的那個 Client World 發 `ServerWorldRefused{generation, reason, detail}`（暫名），作者換 Client World（同 Q5 的契約）。
-  - B：A 再加上 W1 帶伺服器 World 的 World facts，自動閘在 Client 端先比、不一致就不送 `Resync` 並發同一個事件（省一個來回）。伺服器端的比對仍要（手動閘可能照樣放行）。
-  - C（原宣告）結束連線。
+- **不一致時拒絕的是 World，不是連線（Q9＝A；改了已核准的「以既有的理由結束連線」）**：
+  - 伺服器回一則 `ResyncRefused{generation, reason, detail}`（新 `Kind`，`kConfirmChannel`；reason 用既有的 `ProtocolMismatch`、`StepLengthMismatch`、`IdRangeOverlap`、`FingerprintMismatch`，detail 寫是哪一項）。那個 Peer 不 ready、計數（`PeerLedger` 的拒絕數），連線保留；之後同一個連線再送的 `Resync`（新 epoch、對的登記）照常比、一致就 ready。
+  - Client：那個 Client World 讀到 `ResyncRefused`（世代＝它要的、epoch＝它的）時發 `ServerWorldRefused{generation, reason, detail}`（暫名），不綁定。作者照 Q5 的契約換 Client World 再 `Resync`。別的 epoch 的 `ResyncRefused`（較早的 Client World 的）丟並計數。
+  - 理由：Q6 把比對從連線搬到 World，後果也要跟著留在 World 層（第 2 節開頭的判準）；GYO 的連線活過 World，replicon 一條連線只對一個 World（`bevy_replicon/src/server.rs:269-293` 的斷線＝拒絕那個 World），不能照搬。
+  - 比過（使用者已定）：B 再讓 W1 帶 facts、Client 先比（推翻 Q1 的「W1 只帶世代」）；C 結束連線（原宣告）。
 - `NetService::SetFacts` 每幀重設（`NetModule.cpp:154`）與 prepare 時的設（`:378`）拿掉：World facts 由 World 自己在 `ReadClient` 時算，連線層只留連線的 facts。這也拿掉 R4 的 facts 那一半。**〔敵對檢查修訂 1〕** `SetFacts` 現在順便建立 `ServerHost`（`NetService.cpp:50-56`，第一次呼叫時）與每幀的 `ClientSession`（`:59-72`）；拿掉後改成明說的建立：伺服器在第一個換上的伺服器 World 的 `ReceiveNet`、Client 照 `SetTarget`（現在就是 `SetTarget` 決定要不要連），建立時帶連線的 facts。
 - **〔敵對檢查修訂 1〕`ConnectAccepted` 的 World 欄位拿掉**：`tick`、`stepNanoseconds`、`worldGeneration`、`idRange`（`Handshake.hpp:107-115`，取自 World facts，`ServerHost.cpp:156-157`）都是 World 的事實，換 World 就過時。讀者只有 `NewestGeneration` 的世代（改讀 W1）與 `SyncClock` 的 tick（2.8 改成只用綁定世代的戳，綁定前不估）；步長與範圍只有 `SessionTests.cpp:83-86` 讀。拿掉後 `Accepted` 只帶 `connectionId`、`salt`（握手 wire，協議版本 8 內）。
 - `NetService::SetFacts` 每幀重設（`NetModule.cpp:154`）與 prepare 時的設（`:378`）拿掉：World facts 由 World 自己在 `ReadClient` 時算，連線層只留連線的 facts。這也拿掉 R4 的 facts 那一半。
@@ -183,9 +187,10 @@
 
 | # | 內容 | 測試 |
 |---|---|---|
-| F1 | 同一條連線上第二個 Client World 的登記和伺服器 World 不同 → 不 ready，結果照 Q9（A：拒絕事件、連線保留） | `[wt-f1]`：現況不比 → 照常 ready → 失敗 |
-| F2 | 伺服器換到登記不同的 World → 既有連線的 Client World 下一次 `Resync` 被比 | `[wt-f2]`：同上 |
-| F3 | facts 的每一項在 `Resync` 時各以自己的理由被拒（步長、範圍、指紋、登記） | `[wt-f3-*]`：同上 |
+| F1 | 同一條連線上第二個 Client World 的登記和伺服器 World 不同 → **連線還在**、那個 Client World 收到 `ServerWorldRefused`（不綁定、伺服器不送它任何東西）；作者用對的登記重建 Client World 再 `Resync` → ready、收到整份 | `[wt-f1-refused]`、`[wt-f1-connection-kept]`、`[wt-f1-rebuilt-ready]`：現況不比 → 照常 ready → 失敗 |
+| F2 | 伺服器換到登記不同的 World → 既有連線為舊 World 建的 Client World 的 `Resync` 被拒、連線還在；重建成對的再 `Resync` → ready | `[wt-f2-refused]`、`[wt-f2-rebuilt-ready]`：同上 |
+| F3 | facts 的每一項各以自己的 reason 被拒（步長、範圍、指紋、登記），detail 寫是哪一項；伺服器的拒絕數計入 | `[wt-f3-*]`：同上 |
+| F5 | 較早的 Client World 的 `ResyncRefused` 晚到：現在的 Client World 不發事件、計數 | `[wt-f5]`：`ResyncRefused` 不存在 → 失敗 |
 | C1 | `SyncClock` 不用別的世代的標頭戳 | `[wt-c1]`：現況任何世代都用 → 失敗 |
 | I1 | `ReceiveInputs` 丟別的 epoch 的輸入並計數 | `[wt-i1]`：現況只比世代 → 失敗 |
 | P1 | `PeerReady` 每（World × epoch）一次：G16 的四個 tag（s7-wip）＋T4 | 照 s7-wip 改寫 |
@@ -207,7 +212,7 @@
 | P12 | 改寫（Peer＝連線在這個 World 的在場） | 2.4；net 頁 NT-10 補一句 |
 | D-3 | 保留 | 不動 |
 | D-3 (b) 退掉 | 保留 | 帳本留在 Peer；session 紀錄（2.6）不是帳本 |
-| D-3／NT-E3 | 保留 | Q8＝B（存活記號）時 2.1a 依賴它；Q8＝A 不依賴 |
+| D-3／NT-E3 | 保留 | 2.1a 用 `WorldSwap`（Q8＝A），不依賴它 |
 | D-5 世代 | 改寫（待 T7） | 2.1；T7 |
 | D-5 通知 | 改寫 | 2.2（只由 W1 推出）、2.5（契約） |
 | D-6 | 改寫（Q6＝B） | 2.7；F1～F3 |
@@ -272,18 +277,20 @@
 ## 7. 文件
 
 - `net.zh-Hant.md`：第 2 節訊息表（`PeerReady`、`ServerWorld`、連線範圍訊息）；第 3 節 `HandshakeFacts` 與握手；第 8 節「World 世代與 resync」重寫（公告點、W1、加入閘、綁定、ready、session 紀錄）；NT-1 (1)、NT-10、NT-12 (1)(4)(7)、NT-13 (2)(3)(4) 改寫、加 (5)「`PeerReady` 每（World × epoch）一次」、(6)「世代變了 Client World 必須換」；RC-NT26 拿掉、RC-NT30 改寫；新 RC：讀確認通道仍在 `Last`（`PeerReady` 晚一幀）、「延後 ready」沒有設計、`DropOldFirst` 的 beforeSwap 會公告。
+- `orchestration.zh-Hant.md`：O-8（替換）加 `WorldSwap` 的寫入時點（建 World 時 `false`、換上時 `true`、替換失敗的 World 從沒 `true`）；O-4 的職責清單「把 Orchestration 知道的事實寫進 World」那一項（和 `WorldGeneration`、`ExtractSourceSwaps` 並列）；更新行。`orchestration_mutations.json` 加 `WorldSwap` 的突變。
 - `safehouse-phase2-declaration.zh-Hant.md:74`（§1.4）：改成偏離，列膠水量（設計 4.9）。
 - 遊戲文件（第 3 節末）。
-- 核准頁：重寫成本修訂的版本（X 列從修訂 2 起編）；**列出所有改到已核准文字的地方**（本宣告 2.2 的 W3「格式不動」被 Q6 推翻、原宣告第 6 節整節、5.5、5.6、NT-12 (7)、NT-13、D-5、D-6、`Independent`）。
+- 核准頁：重寫成本修訂的版本（X 列從修訂 2 起編）；**列出所有改到已核准文字的地方**（設計 W3「格式不動」被 Q6 推翻、原宣告第 6 節整節、5.5、5.6、NT-12 (7)、NT-13、D-5、D-6、`Independent`、本修訂 2.1 的「不改 Orchestration」（Q8）、2.7 的「結束連線」（Q9））。
 - dev_log：每步同一個 commit。
 
 ---
 
 ## 8. 突變（12-17 原則：只跑這次改動有沒有被守住）
 
-- net（`net_mutations.json`）：新前綴 `wt-`：W1 不推進／標頭仍推進（T1）、W1 重複時再推進（T3）、PeerReady 不看 epoch（T4）、beforeSwap 碰連線層（T7）、綁定不看最後一次 `Resync`（T9）、World 結束不計數（T11、L1）、W5 經 ready（T12）、W5 未綁定不交出（T12）、World facts 不比（F1～F3 各一）、`SyncClock` 用任何世代（C1）、`ReceiveInputs` 不比 epoch（I1）。s7-wip 的 `wg-peer-ready-*`、`nch-new-epoch-taken` 取回並改 expect。find 落在改動行上的既有突變、殺手被改的（第 6 節）一起跑。
+- net（`net_mutations.json`）：新前綴 `wt-`：W1 不推進／標頭仍推進（T1）、W1 重複時再推進（T3）、PeerReady 不看 epoch（T4）、beforeSwap 碰連線層（T7）、綁定不看最後一次 `Resync`（T9）、World 結束不計數（T11、L1）、W5 經 ready（T12）、W5 未綁定不交出（T12）、World facts 不比（F1～F3 各一）、不一致時照舊 ready、`ResyncRefused` 不看 epoch（F5）、`SyncClock` 用任何世代（C1）、`ReceiveInputs` 不比 epoch（I1）。s7-wip 的 `wg-peer-ready-*`、`nch-new-epoch-taken` 取回並改 expect。find 落在改動行上的既有突變、殺手被改的（第 6 節）一起跑。
 - 遊戲（`mutations.json`）：拿掉 `pvp-legs-unannounced`、`pvp-legs-replace-before-announce`、`pvp-legs-late-peer-unannounced`、`pvp-legs-moves-on-notice-alone`、`pvp-legs-told-*` 與 outbox 那條（`:16083`）；新增：Match 不送 `WorldLeg`、Client 不等段就換、手動閘放行不同段、配對不看世代。
-- 本機跑 net 層；遊戲層交突變佇列卡（`local_3c900a6b`），合併不等結果。
+- Orchestration（`orchestration_mutations.json`）：`WorldSwap` 換上時不寫 `true`、建 World 時不寫 `false`、替換失敗時寫 `true`（各由 `[o-worldswap-*]` 殺）。
+- 本機跑 net 與 Orchestration 層；遊戲層交突變佇列卡（`local_3c900a6b`），合併不等結果。
 
 ---
 
@@ -304,20 +311,20 @@
 |---|---|---|
 | S8 | 本宣告；交主會話 | 3 h |
 | S9 | 敵對檢查、修訂、交核准 | 2 h |
-| S10 | 只有宣告的新 API；第 4 節的先失敗測試（T1～T12、BS、F1～F4、C1、I1、L1、R1-K3、T4／G16）；留輸出 | 10 h |
-| S11 | Engine 伺服器：2.1a（Q8 的做法）、T7 決定的 2.1b、W1、`PeerReady` 的鍵、session 紀錄與遺失計數、World facts 到 `Resync`（Q9 的拒絕）、`Accepted` 與 host 的建立、W5 的送方 | 11 h |
+| S10 | 只有宣告的新 API；第 4 節的先失敗測試（T1～T12、BS、F1～F5、C1、I1、L1、R1-K3、T4／G16）與 `[o-worldswap-*]`；留輸出 | 11 h |
+| S11 | Orchestration 的 `WorldSwap`；Engine 伺服器：2.1a、T7 決定的 2.1b、W1、`PeerReady` 的鍵、session 紀錄與遺失計數、World facts 到 `Resync`（`ResyncRefused`）、`Accepted` 與 host 的建立、W5 的送方 | 11 h |
 | S12 | Engine Client：只由 W1 推進、加入閘、綁定＝最後一次 `Resync`、W5 的收方、`SyncClock`、`ReceiveInputs` | 8 h |
 | S13 | 遊戲：拆 `LegMovesOn` 等、`WorldLeg`、跟隨 System＋手動加入閘、換段時留下的訊息逐則查、測試 | 7 h |
 | S14 | 第 6 節的改判定、文件、突變目錄與本機 net 突變、dev_log | 5 h |
 | S15 | 設計審查、純淨 Code Review、處理 | 5 h |
 | S16 | L1 三平台、核心 PvP `compare.py`、突變交佇列卡、核准頁 | 3 h |
-| | **合計（本修訂起）** | **54 h** |
+| | **合計（本修訂起）** | **55 h** |
 
 設計卡估 35～50 h；取上緣，因為 Q6（facts 到 `Resync`，wire 與握手的測試）與 T12 是設計估時之後才加的。
 
-**停止門檻＝54 h × 1.5＝81 h（本修訂起算）**；單一問題超過 2 h 停下回報。另外停下回報：
+**停止門檻＝55 h × 1.5＝82 h（本修訂起算）**；單一問題超過 2 h 停下回報。另外停下回報：
 - 第 4 節某條「先失敗」在現在的程式上沒有失敗（前提錯了）。例外：T7（寫不出失敗就照實記「不會發生」、2.1b 不做）與 R1-K3（現在已照契約就記「通過」）。
-- 2.1a 的做法（Q8 定的那一個）做不出來。
+- `WorldSwap` 的寫入時點和 Orchestration 既有的替換步驟衝突（例：O-8、O-12 的 extract reader 要在換上前看到它）。
 - 第 6 節以外的既有判定要改；或第 6 節列的突變重跑後殺不掉。
 - S13 查到 Client 跨段需要的 World 範圍訊息，而改成 W5 會動到第 3 節以外的遊戲流程。
 - 核心 PvP 的 `compare.py`：遮掉 protocol hash（版本 8、`registrationHash`／`transportHash` 的拆法改變它）與 `MatchInfo` 的行後，其餘有任何位元組不同。
@@ -336,14 +343,10 @@
    - 第 3 節「`PeerReady`」那一條照此改寫。
    - 衍生的待查：回滾 Client World（K3）的契約，見第 4 節 R1-K3、第 11 節。
 
-**〔敵對檢查修訂 1〕待決（改到已核准的文字）**
+**〔敵對檢查修訂 1〕使用者已定（改到已核准的文字）**
 
-2. **Q8：「換上之前不碰連線層」改成無條件，以及怎麼知道換上了**（2.1a）。
-   - 為什麼要問：Q7 的原話是「先寫 T7 重現，重現了就改公告點」，核准的宣告把公告點與存活記號都綁在 T7 上。敵對檢查指出 W1 的排入時點、W5 的計數、Client 端都依賴「換上那一刻」，和 T7 測的事不同；T7 只該管 2.1b（World 自己的世代）。2.1a 無條件做＝改 Q7 的適用範圍。
-   - 做法：**A（建議）Orchestration 在換上時寫一個明確的 Resource**；B 原宣告的 net 存活記號。理由與對照見 2.1。
-3. **Q9：World facts 不一致時，拒絕的是 World，不是連線**（2.7）。
-   - 為什麼要問：核准的宣告寫「結束連線」；Q6 的原話沒說不一致時怎麼辦。
-   - **A（建議）World 層的拒絕（新 `ResyncRefused`，Client World 收到事件，連線保留）**；B：A 再加上 W1 帶 facts、Client 先比；C 原宣告的結束連線。理由見 2.7。
+2. **Q8：2.1a 無條件做；換上由 Orchestration 的 `WorldSwap` 明說**。使用者 2026-12-18：「A（建議）：由 Orchestration 在換上 World 時寫一個明確的 WorldSwap Resource。」（HANDOFF `-1218-527-q8-worldswap`）。比過：B net 自己的存活記號（原宣告）。改了已核准的「不改 Orchestration」與 Q7 的適用範圍（T7 只管 2.1b）。
+3. **Q9：World facts 不一致時拒絕的是 World**：伺服器回 `ResyncRefused`，Client World 收到事件、不 ready，連線保留。使用者 2026-12-18：「走A」（HANDOFF `-1218-527-q9-refuse-world`）。比過：B A＋W1 帶 facts（推翻 Q1）；C 結束連線（原宣告）。改了已核准的 2.7「以既有的理由結束連線」。
 
 其餘照第 2、3 節的建議做（名字是暫名，照命名規範自己定）。
 
@@ -351,12 +354,11 @@
 
 ## 11. 未確認
 
-- Q8 選 A 時：`WorldSwap` 這類 Resource 在 `World::Summary`、K3 快照中的處理（照 `WorldGeneration` 的先例：有 `HashValue`）。
+- `WorldSwap` 在 `World::Summary`、K3 快照中的處理（照 `WorldGeneration` 的先例：有 `HashValue`）；被借出的 World（O-13）帶著它。
 
 - 伺服器訊息交給回滾 Client World（K3）時是否照契約（每則一次、不被回滾吃掉、不重複）：現有測試沒有涵蓋，程式未讀；第 4 節 R1-K3 在 Engine 層查，不靠 Object_PvP 的示範。
 
 - T7 的現況行為（推論會失敗）。
-- Q8 選 B 時：Kernel 銷毀 World 時 Resource 的銷毀時點與順序；`ExclusiveWorld` 期間 Resource 被移出時記號的行為。
 - W1 與 W5 在同一次 `ApplyReplication` 的讀取順序（結構通道先讀、產品通道後讀）是否讓 T12 的某一種順序在同一幀內就配對；測試要兩種都涵蓋。
 - `ConnectAccepted::tick` 在 `SyncClock` 的用法改成「只用綁定世代的戳」後是否還有讀者。
 - 換段時舊 World 留下的訊息（第 3 節）實際有哪些。
