@@ -1,6 +1,6 @@
 # 合併前核准：World 世代的閘門（`v8-arch-gyo2-world-generation-gate`）
 
-更新：2026-12-18。**狀態：S16 審查的修正與 W5 的 A′（照名字排序）完成；本機 net 306/306、orchestration 148/148、world 344/344（1 skipped）、client 251/251。核心 PvP：手動加入閘多的一幀照使用者 B′′ 在本批消除（`SendJoin`，X-R2-13），`compare.py` 逐位元相同（連遮罩前也相同），宣告第 9 節的判準不改。待你定：第 3.2 節第 6 條的缺口、第 4 節存活的 2 條。PR #527。**
+更新：2026-12-18。**狀態：實作完成，沒有待決。S16 審查的修正、W5 的 A′（照名字排序）、核心 PvP 的 B′′（`SendJoin`，X-R2-13）、第 4 節兩條存活突變（`ConnectRequest::epoch` 拿掉，X-R2-14；`handshakeSamples` 的 Engine 層測試）與 3.2-6 的遊戲層測試都照使用者 2026-12-18 的決定做完。本機 net 308/308、orchestration 148/148、world 345/345（1 skipped）、client 251/251；核心 PvP 逐位元相同。PR #527。**
 
 宣告：[world-generation-gate-declaration-r2.zh-Hant.md](world-generation-gate-declaration-r2.zh-Hant.md)（修訂 2；使用者 2026-12-18「核准 #527 宣告修訂 2」，Q8、Q9 同日定案）。修訂 1 的宣告：[world-generation-gate-declaration.zh-Hant.md](world-generation-gate-declaration.zh-Hant.md)。dev_log：[2026_12_17_gyo2_world_generation_gate.zh-Hant.md](../../../dev_logs/2026_12_17_gyo2_world_generation_gate.zh-Hant.md)。證據：`build/evidence/v8-arch-gyo2-world-generation-gate/`（主 checkout，git 不追蹤）。
 
@@ -12,7 +12,8 @@
 2. **第 2 節**：和宣告修訂 2 的偏差。
 3. **第 3 節**：判定的變更（守、緩、緊；S14 由檢證者確認）。
 4. **第 2 節末〈改到已核准的文字〉**：宣告第 7 節要求列出的每一處。
-5. **第 4 節**：存活的 2 條突變（`nt-request-epoch-missing` 要不要連欄位一起拿掉、`nt-clock-no-handshake`）。
+5. ~~**第 4 節**：存活的 2 條突變（`nt-request-epoch-missing` 要不要連欄位一起拿掉、`nt-clock-no-handshake`）。~~ **已定**（使用者 2026-12-18）：`nt-request-epoch-missing` A「拿掉，併進協議版本 8」（X-R2-14，HANDOFF `-1218-527-remove-request-epoch`、`-1218-527-request-epoch-verified`）；`nt-clock-no-handshake` B「測試把 handshakeSamples 調大」（第 3.1 節第 11 條，HANDOFF `-1218-527-clock-handshake-test`）。
+7. ~~**第 3.2 節第 6 條**：`FollowWorldLeg` 的「不分順序」沒有遊戲層測試。~~ **已定 B**（使用者 2026-12-18「在測試裡直接寫入兩則訊息」；HANDOFF `-1218-527-follow-order-test`）：第 3.2 節第 11 條。
 6. ~~**第 5 節〈待定〉**：連線範圍訊息（W5）的 wire 身分（S16 兩份審查都抓到；A／B／C）。~~ **已定 A′**（使用者 2026-12-18：「多處註冊是一個很大的風險來源，不一致之後又會冒出一堆的同步問題」；HANDOFF `-1218-527-w5-identity-product`）。實作見第 2 節 X-R2-12（公開介面變更，上段）。
 
 ---
@@ -50,6 +51,7 @@
 | X-R2-10 | 2.1a「`NetWorldLink` 上一個函式讀 `WorldSwap`」：`ReceiveNet`（`First` 最前面）每幀把它抄進 `NetWorldLink::swappedIn`，各 System 讀這個 bool。效果相同 |
 | X-R2-12 | **公開介面變更（上段：公開介面、wire 身分）**，W5 的 wire 身分照使用者定的 A′：連線範圍的訊息**只在 Product 的連線層登記一次**。(1) `NetEntry::ConnectionScoped<M>()` 拿掉，換成 `AddConnectionMessage<M>(NetProductOptions&, 名字, 通道, codec, recipient)`，存在 `NetProductOptions::connectionMessages`、由 `NetService` 持有；(2) `NetModule::Build` 在每個有網路角色的 World 裝上 `Message<M>`、`FromServerWorld<M>` 與送（伺服器 `SendConnectionMessages<M>`，`PostUpdate`）／交出（Client `DeliverConnectionMessages<M>`，`PreUpdate`）的 System，**作者不再登記 `Message<M>`**（Kernel 對重複登記報錯）；(3) wire id＝它在 Product 的表裡**照名字排序**的序號（主會話 2026-12-18 補：名字是身分、登記的先後不算，傳輸雜湊照同一順序算；之後換成「名字 → 短 id」的每連線對照表時不必推翻，HANDOFF `-1218-unified-identity-mechanism`；同一個名字登記兩次：`Configure` 報 NT-E8），收方用連線層那一份表解讀（不看 World 的登記）；(4) 名字、codec 版本、通道算進傳輸雜湊（`conn:`），握手時比，不一致不連線；登記的雜湊不再帶 `:connection`；(5) 通道不是產品的、或不送伺服器的方向：`Configure` 報 NT-E7（原本在每個 World 的 `Check`）。不加 Assert：只有一份表，結構上不會不一致。遊戲：`SetGameNet(NetProductOptions&)` 填通道與 `WorldLeg`，Match、Client 與測試共 10 處由 `net.channels = NetChannels()` 換成它。**工時重估：3～4 h**（原估 A 4～6 h；A′ 不必在每個 World 比對表、不加 Assert；實作到 net 全過約 0.5 h，照名字排序另約 0.3 h，其餘是全量重跑、文件、L1）。修訂 2 的總估時 55 h、停止線 82 h 不變 |
 | X-R2-13 | **Engine 送出時序的變更（上段：Engine 的送出時序）**，使用者 B′′「在 #527 裡消除那一幀」（HANDOFF `-1218-527-resync-same-frame`）：手動加入（`NetJoin::Manual`）的 resync 原本由下一幀 `First` 的 `ApplyReplication` 送，比 base 的自動加入晚一幀（核心 PvP 的 Client 晚一個 tick 加入，Match 在 t=24 也差 4 行）。改成新的 System `SendJoin`（`Main`／`Last`，`TakeJoin` 之後、`SendNet` 之前）在寫下 `JoinServerWorld` 的同一幀送；送不出（佇列滿）時下一幀 `ApplyReplication` 再要，照舊。「要哪個世代、送 resync」的程式抽成一個函式（`AskForServerWorld`），兩處共用。對照：Unity 是遊戲加上 `NetworkStreamInGame` 後 net 同一幀送出；bevy_replicon 是作者的 System 排在送出之前 |
+| X-R2-14 | **wire 欄位拿掉（上段：協議）**，使用者 A「拿掉，併進協議版本 8」（HANDOFF `-1218-527-remove-request-epoch`）：`ConnectRequest::epoch` 拿掉，**推翻窄複查 R2 的「請求帶 epoch」**。協議版本 8 未合併，併進 8、不另升版。伺服器的連線在第一次 resync 前記 epoch 0（`ServerHost`）；`NetService::SetTarget` 不再收 epoch、`NetWorldLink::clientEpoch` 拿掉。修訂 2 後請求的 epoch 沒有讀者：伺服器送出要 `AskedGenerationOf` 是本世代（只有 resync 設，同時覆寫帳本的 epoch），Client 送輸入與訊息要已綁定，後建的伺服器 World 由 `EpochOf` 取 resync 存回的值——初始 0 不會誤判（使用者在 side chat 查證，HANDOFF `-1218-527-request-epoch-verified`；不加測試，使用者「測試就不用了」）。`ModuleTests` 的 salt 案拿掉 `Request().epoch` 的檢查（第 3.1 節第 12 條） |
 | X-R2-11 | S16 審查加的（宣告沒寫、行為的修正）：(1) W1 連線沒收下時每幀重送（`NetWorldLink::untold`，T13）；(2) `ResyncRefused` 連線沒收下時下次讀之前重送（`PeerLedger::refusalUnsent`，F7）；(3) 連線範圍訊息被拒計 `connectionMessagesRejected`；(4) 遊戲：Client 讀到 `ServerWorldRefused` 當成連線結束（「Match と合いません」），回大廳時關連線、Match 放掉座位（`[pvp-refused-*]`）。Engine 照 Q9 保留連線、只告知；處理由遊戲決定 |
 
 ### 改到已核准的文字（宣告修訂 2 第 7 節要求列出）
@@ -58,6 +60,7 @@
 - 修訂 1 宣告第 6 節整節（`LegMovesOn`、「全部交出才換」）、5.5、5.6；NT-12 (7)、NT-13、D-5、D-6；`Independent`（由連線範圍的訊息取代）。
 - 修訂 2 的 2.3 與 S15 條文的 `NetEntry::ConnectionScoped<M>()`（在 World 登記、進登記的雜湊）：使用者 2026-12-18 定 A′，改成 Product 登記、進傳輸的雜湊（X-R2-12）。
 - 修訂 2 的 2.1「不改 Orchestration」（Q8：`WorldSwap`）；2.7「以既有的理由結束連線」（Q9：`ResyncRefused`）。
+- 窄複查 R2 的「握手的請求帶 epoch」（`net.zh-Hant.md` 第 3 節請求表、第 8 節 epoch）：使用者 2026-12-18 A，拿掉（X-R2-14）。
 - 條文的實際改寫在 S15 寫進第 1 節。
 
 ---
@@ -96,6 +99,8 @@ S14 檢證者（Opus／high）：15 條中 12 條可採用，3 條要修改（3.
    - `ModuleTests` 的 salt 案：`SetFacts` 拿掉（2.7），改由 `SetTarget` 開新 session。判定不變。
 9. **W5 的身分（A′ 先失敗的三案，新增）**：`[wt-w5-identity-server]`（伺服器換到登記不同的 World，`Where` 仍以正確型別交出）、`[wt-w5-identity-refused]`（Client World 被拒時仍交出）。A′ 之前兩案失敗（`w5-before.txt`：304 案 2 失敗），之後通過。`[wt-w5-identity-order]`（兩端用不同的先後登記同一組連線範圍訊息：握手通過、`Where` 正確交出）：照名字排序之前失敗（`w5-order-before.txt`：`wheres 0`），之後通過。Gate 的 `Where` 改在兩端的 `NetProductOptions` 登記，`RegisterGateGame` 不再登記 `Message<Where>`。
 10. **T5b `[wt-t5-same-frame]`（B′′ 先失敗，新增）**：手動加入的 Client World 寫下 `JoinServerWorld` 的那一幀就送出 resync（`resyncsSent == 1`、`askedGeneration == 1`），伺服器在它的下一幀讀到。修正前失敗（`s16-same-frame-before.txt`：`resyncs sent … 0`），修正後通過。既有判定不變（T5 `[wt-t5-manual]` 的 `resyncsSent == 1` 照舊）。
+11. **對時的 `handshakeSamples`（使用者 B，新增）**：`ClockTests` 的「the first sync waits for the author's handshakeSamples」把 `handshakeSamples` 設成 8（綁定時連線只有 3 個樣本），斷言 Client World 已綁定、樣本不到 8 時不估，第一次估時樣本 ≥ 8（`[nt-clock-handshake-samples]`）。緊：「樣本數不到作者設定的值就不估」是帶參數的機制契約，原本測試剛好用預設值 3、綁定時已滿，路走不到。只改測試的對時設定，連線與產品程式不動。`nt-clock-no-handshake` 改由它殺（第 4 節）。
+12. **`ModuleTests` 的 salt 案（X-R2-14）**：拿掉 `CHECK(Request().epoch == i)`（欄位拿掉）；`SetTarget` 不再傳 epoch。salt 的判定不變。緩：請求帶 epoch 不再檢查——欄位本身拿掉，Client World 的 epoch 由 resync 帶，`[wt-*]` 與 R2 b（新連線的訊息帶新 World 的 epoch）照舊守。
 
 ### 3.2 遊戲（object_fps_pvp）
 
@@ -110,14 +115,15 @@ S14 檢證者（Opus／high）：15 條中 12 條可採用，3 條要修改（3.
 6. **`ClientTests.cpp`「遺失兩次」那案**：新 Match World 的 W1（結構通道）與 `WorldLeg`（flow 通道）同一幀送出、在同一個 datagram，「先通知、後段」在這個遊戲不會發生。改成「兩者一起丟兩次（斷言丟的兩包都帶結構）、送到後跟上」。
    - 守：通知與段都到了才跟、跟到對的段。
    - 緩：不再分出「通知先到」的順序。
-   - 接手：Engine 交出的兩種順序由 net T12 守。**`FollowWorldLeg` 的「不分順序」（通知先到時記住、段晚幾幀到再跟）沒有遊戲層測試**：檢證者的暫時突變 M7（每幀忘掉之前收到的通知）在 world legs 7 案、client legs 3 案下存活。分類：這個遊戲的接線讓 W1 與 `WorldLeg` 同一幀寫、同一個 datagram 送、同一時機重送，那條路在現在的接線走不到；要測得改傳輸設定（mtu）硬拆或公開 `FollowWorldLeg` 做單元測試，都是為測試改產品，不做。程式照契約保留（net T12 說兩種順序都可能，範例照契約寫，Q5），列後續（遊戲測試的整理）。修訂前的 stampedFirst 前提在遊戲層從沒成立過，不是本次拿掉的保護。
+   - 接手：Engine 交出的兩種順序由 net T12 守。**`FollowWorldLeg` 的「不分順序」（通知先到時記住、段晚幾幀到再跟）沒有遊戲層測試**：檢證者的暫時突變 M7（每幀忘掉之前收到的通知）在 world legs 7 案、client legs 3 案下存活。分類：這個遊戲的接線讓 W1 與 `WorldLeg` 同一幀寫、同一個 datagram 送、同一時機重送，那條路在現在的接線走不到；要測得改傳輸設定（mtu）硬拆或公開 `FollowWorldLeg` 做單元測試，都是為測試改產品，不做。程式照契約保留（net T12 說兩種順序都可能，範例照契約寫，Q5）。修訂前的 stampedFirst 前提在遊戲層從沒成立過，不是本次拿掉的保護。**使用者定 B（2026-12-18）：測試直接寫入兩則訊息**——第 11 條。
 7. **`LegsGame`**（`ClientTests.cpp`）：另一個 Client 照它 World 的 `LegFollow::moveTo` 重建（原本讀 `LegMovesOn`）。判定不變。
 8. **`SetGameNet`（A′）**：`WorldLeg` 改在 Product 登記（`SetGameNet`），World 不再登記 `Message<WorldLeg>`。Match、Client 程式與測試的 10 處 `net.channels = NetChannels()` 換成 `SetGameNet(net)`。判定不變。
 9. **`[pvp-refused-*]`（S16，新增）**：Match World 拒絕 Client World 時，Client 回大廳、說明是「Match と合いません」、Match 放掉座位。修正前失敗、修正後通過。
 10. **S16 突變佇列的回報（加強，判定不變）**：
-    - 「leg lost twice」加 `[pvp-legs-client-late-announce]` 的「只重建一次」：數 Client 的 Sim World 開始生成的次數，斷言只有一次（在被告知的段）。緊：原本只看最後落點，重建兩次也通過。佇列卡存活的 `pvp-legs-moves-without-leg`（被通知換了、還不知道新段時先移到已知最新的段）**加了這條仍存活**（本機 `s16-pvp-late-mutant.txt`）：這一案的 W1 與 `WorldLeg` 一起丟、一起到，收到通知那一幀已知道新段，突變和原程式走同一條路。屬於上面第 6 條的情形（「通知先到、段晚到」在這個遊戲的接線走不到），照第 6 條的分類退役這條突變，列進同一條後續。
+    - 「leg lost twice」加 `[pvp-legs-client-late-announce]` 的「只重建一次」：數 Client 的 Sim World 開始生成的次數，斷言只有一次（在被告知的段）。緊：原本只看最後落點，重建兩次也通過。佇列卡存活的 `pvp-legs-moves-without-leg`（被通知換了、還不知道新段時先移到已知最新的段）**加了這條仍存活**（本機 `s16-pvp-late-mutant.txt`）：這一案的 W1 與 `WorldLeg` 一起丟、一起到，收到通知那一幀已知道新段，突變和原程式走同一條路。屬於上面第 6 條的情形（「通知先到、段晚到」在這個遊戲的接線走不到），照第 6 條的分類退役這條突變，列進同一條後續。**之後**：第 11 條的測試走得到這條路，突變恢復，由它殺（第 4 節）。
     - 標籤：Trip 的「每個人都在這一段、在玩」加 `[pvp-legs-all-joined]`；`Setup::Loaded()` 加 `[pvp-client-loaded]`；`[pvp-team-rules-left]` 的回大廳理由（「の規則が Match と違います」）加標籤。判定不變，讓突變的 expect 對得上前置步驟的失敗。
     - 「同一段、規則不同 → 回大廳」在 Client 層由既有的 `[pvp-team-rules-left]`（`ClientTests.cpp`「…the same one with other rules, or another character, is left」）守，新增突變 `pvp-mismatch-not-left`（mismatch 不離開）由它殺。
+11. **「通知先到、段晚到」的跟隨（使用者 B，新增）**：`LegSwitchTests` 的「world: legs a Client World told of a replacement before the new Match World's leg follows it once the leg comes」。不連 Match、不改產品：Client World 設成已綁定 Match World 1，測試的 System（`Main`／`PreUpdate`）照 net 的樣子先寫 `FromServerWorld<WorldLeg>{1, 自己的段}`，再寫 `ServerWorldReplaced{2}`，六幀後才寫 `FromServerWorld<WorldLeg>{2, 另一段}`；斷言段到之前 `LegFollow::moveTo` 空（不移到已知最新的段）、段到後是那一段（`[pvp-legs-notice-first]`）。照源碼確認：Engine 發的訊息可以由測試的 System 用 `MessageWriter` 寫（既有 `WriteLeaves` 寫 `N::FromPeer<...>` 同形），不必改產品。緊：補上第 6 條的缺口；檢證者的 M7（每幀忘掉通知，`pvp-legs-notice-forgotten`）與第 10 條廢止的 `pvp-legs-moves-without-leg` 本機都 killed（第 4 節）。
 
 ---
 
@@ -132,11 +138,13 @@ S14 檢證者（Opus／high）：15 條中 12 條可採用，3 條要修改（3.
   - 新增 `wt-` 19 條：T1、T4、BS（伺服器）、T7、T9、T11、L1、T12 兩條、World facts（登記的雜湊、不一致照舊 ready、被拒仍告知 ready、被拒仍送）、F5、C1、I1，全部 killed。
   - 我加了又拿掉的 2 條（協議下走不到）：`wt-t3-repeat-announces`（一條連線、一個 World 只送一則 W1，在有序通道上，同世代或較舊的 W1 不會到）、`wt-bs-client-aside`（`ReceiveNet` 已先擋 `Pump`，舊 World 每幀把收到的取完，旁邊的 World 取不到東西）。
   - 範圍內的 `wt-t7-generation-at-prepare` 第一輪存活：T7 沒看連線層的世代 → T7 加 `[wt-t7-generation]`（加強，既有判定不變），之後 killed。
-- **存活 2 條，要你定**：
+- **存活 2 條，使用者 2026-12-18 已定**（下面是當時的說明）：
   - `nt-request-epoch-missing`（握手請求的 epoch 寫 0）：修訂 2 後每個 World 的交換都從帶 epoch 的 resync 開始，伺服器在讀到 resync 之前什麼都不送，Client 綁定前什麼都不送，請求裡的 epoch 沒有讀者。建議 A：拿掉 `ConnectRequest::epoch`（wire 欄位，推翻窄複查 R2 的「請求帶 epoch」；協議版本 8 未合併，併進 8）；B：保留欄位、突變標成修訂 2 後走不到。
   - `nt-clock-no-handshake`（對時不等 RTT 樣本）：綁定要一個來回，綁定時測試的連線已有 3 個樣本，「沒有 RTT 就估」走不到；是否在別的連線條件下仍可能，未證明。建議保留程式、突變標成修訂 2 後走不到（測試走不到，不為它改測試的連線）。
+  - **結果**：`nt-request-epoch-missing` 隨欄位廢止（A）。`nt-clock-no-handshake` 照 B 改由 `[nt-clock-handshake-samples]` 殺，本機 **killed**（`s16-net-mutants-clock.txt`）。
 - **orchestration**（`orchestration_mutations.json`）：5/5 killed。`or-gate-new-not-counted` 改寫 find；新增 `or-worldswap-replaced-not-in-place`、`-start-not-in-place`、`-built-in-place`；範圍內的 `sc-replace-keeps-old`。`or-skeleton-after-units`、`wg-skeleton-off-unregistered` 在本批之前就已失效（`e04c572d8` 也找不到），列後續。
 - **S16（A′、審查的修正、佇列卡的回報）**：
+  - 遊戲（3.2-6 的 B）：新增 `pvp-legs-notice-forgotten`（M7：`FollowWorldLeg` 每幀把 `LegFollow::replaced` 歸 0）、恢復 `pvp-legs-moves-without-leg`（改由新測試殺），本機 2/2 killed（`s16-pvp-notice-first-mutant.txt`），交佇列卡。
   - net（B′′）：`wt-t5-join-next-frame`（`SendJoin` 不送）、`wt-t5-join-after-send`（排在 `SendNet` 之後）2/2 killed（`s16-net-mutants-join.txt`）。被抽成 `AskForServerWorld` 的既有突變 find 仍對得上（意思不變，不重跑）。
   - net：S16 修正 5 條（`wt-t3-repeat-announces` 恢復、`wt-f6-newer-unchecked`、`wt-t13-w1-not-retold`、`wt-f7-refusal-not-resent`、`wt-w5-rejected-uncounted`）5/5 killed（`s16-net-mutants.txt`）。A′ 的 10 條（新增 `wt-w5-identity-world-wire`、`wt-w5-identity-registration-order`、`nch-c3-scoped-name-twice`、`nch-c3-scoped-channel-unchecked`、`nch-c4-scoped-not-hashed`、`nch-c5c-scoped-any-channel`；改寫 find `nch-hash-no-message-channel`、`wg-resync-any-generation`、`wt-t12-scoped-waits-ready`、`wt-w5-rejected-uncounted`）10/10 killed（`s16-net-mutants-a2.txt`）。拿掉 `nch-independent-waits`（被突變的分支已不存在：連線範圍的路與 World 訊息的路不再共用函式）。
   - 遊戲（佇列卡 `bfb077201` 的 12 條：killed 7、存活 2、wrong_failure 3）：
@@ -173,8 +181,9 @@ S14 檢證者（Opus／high）：15 條中 12 條可採用，3 條要修改（3.
   - 主會話的指示「原因不是這個，或時間到了還沒查清楚：停下回報、不改判準」：原因是這個，但給的判準不成立，所以**沒有改宣告第 9 節**，停下等你定。可選：A. 判準改成「Match 只在 Client 第一筆輸入到達的 tick 不同（輸入的 `present` 與其後果），其餘逐位元相同；Client 序列相同只差加入的 tick；結果相同」；B. 先拿掉那一幀（例：手動加入的 `Resync` 在寫下 `JoinServerWorld` 的同一幀送出），再比一次、看能否回到逐位元相同。
   - 不論哪個，拿掉這一幀可列後續（例：`FollowWorldLeg` 排在 net 送出之前，或 `TakeJoin` 之後同一幀送 `Resync`）。
   - **使用者定 B′′（在 #527 裡消除那一幀，A、B 都不採用）**：第 2 節 X-R2-13。之後逐位元相同（上）。
-- L1（B′′ 的 commit）：推送後觸發，結果見 PR。
-- 附錄 A 的待決：B-1 由修訂 2 取代（上）；S4【4】（`PeerConnected` 的時點）與 `NetInbox::early`：S16 前確認是否仍待決。
+- L1（`d5ed845ae`，B′′ 與 C4458 的修正，run 50287712518）：linux-x64、windows-x64、macos-arm64 全綠。
+- L1（第 4 節與 3.2-6 的 commit）：推送後觸發，結果見 PR。
+- 附錄 A 的待決：都已解決。B-1 由修訂 2 取代（上）；S4【4】（`PeerConnected` 的時點）由使用者 B 加 `PeerReady`（HANDOFF `-1218-527-q4-peer-ready`，`NetModule.hpp` 的 `PeerReady`）；`NetInbox::early` 由使用者 A 拿掉（HANDOFF `-1218-527-remove-early`，第 1 節第 8 節的改寫）。
 
 ---
 

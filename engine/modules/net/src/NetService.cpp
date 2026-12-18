@@ -96,8 +96,7 @@ void NetService::EndClient(const NetTime now) {
     client_.reset();
 }
 
-void NetService::SetTarget(const NetConnectTarget* target, const NetTime now, const std::uint32_t epoch) {
-    targetEpoch_ = epoch;
+void NetService::SetTarget(const NetConnectTarget* target, const NetTime now) {
     // A new client World in its place: what the one before kept for a server World is gone with it (2.6).
     clientSession_.clientMessagesLost += heldClientMessages_;
     heldClientMessages_ = 0;
@@ -143,8 +142,7 @@ void NetService::SetTarget(const NetConnectTarget* target, const NetTime now, co
     // as an old one and dropped until the old connection times out (timeoutAfter, 10 s, shorter than the handshake
     // timeout of 15 s).
     lastSalt_ = std::max(lastSalt_ + 1, static_cast<std::uint64_t>(std::max<NetTime::rep>(now.count(), 0)));
-    // The epoch of the client World that asked for it goes with the connection (R2).
-    client_.emplace(options_.session, ConnectRequest{ConnectionFacts(), target_->userId, target_->token, lastSalt_, targetEpoch_}, now);
+    client_.emplace(options_.session, ConnectRequest{ConnectionFacts(), target_->userId, target_->token, lastSalt_}, now);
 }
 
 void NetService::Failed(NetFailure failure) {

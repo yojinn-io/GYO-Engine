@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the Object_FPS_PVP port (games/object_fps_pvp/docs/port-declaration.zh-Hant.md, section 4; ids pvp-). A mutant is killed only when the named test case fails with the expected message. Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog games/object_fps_pvp/docs/mutations.json. The pvp-gw- mutants (gateway-declaration.zh-Hant.md, section 5) run go test: go on PATH.",
+ "description": "Declared mutants of the Object_FPS_PVP port (games/object_fps_pvp/docs/port-declaration.zh-Hant.md, section 4; ids pvp-). A mutant is killed only when the named test case fails with the expected message. Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog games/object_fps_pvp/docs/mutations.json. The pvp-gw- mutants (gateway-declaration.zh-Hant.md, section 5) run go test: go on PATH. pvp-legs-notice-forgotten: the follow's notice-first order, written into a Client World by a test (the user's B on 3.2-6, 2026-12-18). pvp-legs-moves-without-leg is back, killed by the same test (the newest leg known is the Client's own).",
  "mutants": [
   {
    "id": "pvp-jump-no-gravity",
@@ -16085,6 +16085,33 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a Match World that refuses*",
    "expect": "pvp\\-refused"
+  },
+  {
+   "id": "pvp-legs-notice-forgotten",
+   "what": "a Client World forgets each frame that the Match World it mirrors was replaced (the verifier's M7): told of the replacement before the new World's leg, it never follows",
+   "guards": [
+    "world-generation-gate-declaration revision 2, 3",
+    "the user's B on the approval page 3.2-6 (2026-12-18)"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    for (const N::ServerWorldReplaced* notice : replaced.Read()) {\n        if (notice->generation > follow.Read().replaced) follow->replaced = notice->generation;",
+   "replace": "    follow->replaced = 0;\n    for (const N::ServerWorldReplaced* notice : replaced.Read()) {\n        if (notice->generation > follow.Read().replaced) follow->replaced = notice->generation;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs a Client World told of a replacement before*",
+   "expect": "pvp\\-legs\\-notice\\-first"
+  },
+  {
+   "id": "pvp-legs-moves-without-leg",
+   "what": "a Client World told its Match World was replaced moves on before it knows the replacing one's leg (to the newest it knows)",
+   "guards": [
+    "world-generation-gate declaration revision 2, 3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (const auto found = byGeneration.find(to); found != byGeneration.end()) follow->moveTo = found->second;",
+   "replace": "        follow->moveTo = byGeneration.rbegin()->second;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs a Client World told of a replacement before*",
+   "expect": "pvp\\-legs\\-notice\\-first"
   }
  ]
 }

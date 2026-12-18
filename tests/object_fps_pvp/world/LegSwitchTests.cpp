@@ -27,6 +27,45 @@ constexpr std::uint64_t kMatchId = 0x1e95'c0de'2026'1209ULL;
 Leg Safehouse() { return {SafehouseArena(), Stage("safehouse")}; }
 Leg Corners() { return {BareArena(), Stage("training")}; }
 
+// What a test writes into a Client World as net would: a notice that the Match World it mirrors was replaced, and the
+// leg of a Match World (each written once, at the World's next frame).
+struct Told final {
+    std::optional<std::uint32_t> replaced;
+    std::optional<N::FromServerWorld<PW::WorldLeg>> leg;
+};
+struct ToldKept final {
+    static constexpr bool kInSummary = false;
+    std::shared_ptr<Told> told;
+};
+K::SystemResult WriteTold(K::Res<ToldKept> kept, K::MessageWriter<N::ServerWorldReplaced> replaced,
+                          K::MessageWriter<N::FromServerWorld<PW::WorldLeg>> legs) {
+    if (const auto generation = std::exchange(kept->told->replaced, std::nullopt)) replaced.Send(N::ServerWorldReplaced{*generation});
+    if (auto leg = std::exchange(kept->told->leg, std::nullopt)) legs.Send(std::move(*leg));
+    return {};
+}
+std::function<void(O::WorldDescription&)> Telling(std::shared_ptr<Told> told) {
+    return [told = std::move(told)](O::WorldDescription& world) {
+        world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
+            inner(setup);
+            setup.Registrar().Resource<ToldKept>({.name = "test.ToldKept"});
+            K::SystemOptions write;
+            write.name = "test.WriteTold";
+            K::Mount mount;
+            mount.schedule = std::string(O::DefaultSchedules::frame);
+            mount.stage = std::string(O::DefaultSchedules::preUpdate);
+            write.mounts.push_back(std::move(mount));
+            setup.Registrar().AddSystem<&WriteTold>(std::move(write));
+        };
+        world.prepare.push_back([told](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(ToldKept{told});
+            return {};
+        });
+    };
+}
+PW::WorldLeg LegTold(const PW::GameContent& content, const Leg leg) {
+    return PW::WorldLeg{0, content.arenas[leg.arena].id, content.rules.teamRules[0].id, content.rules.stages[leg.stage].id};
+}
+
 std::uint64_t SpawnsRejected(K::World& world) {
     return world.Resource<N::NetReplicaState>()->drops[static_cast<std::size_t>(N::ReplicaDrop::SpawnRejected)];
 }
@@ -659,4 +698,39 @@ TEST_CASE("measure: legs: the replacement time by arena") {
                                   << " ms; the Client first " << firstClient << " ms, median " << client[2] << " ms, max " << client.back()
                                   << " ms");
     }
+}
+
+// The follow's two orders (world-generation-gate declaration revision 2, 3; Engine's half by net T12): told first that the
+// Match World it mirrors was replaced and only frames later of the new World's leg, a Client World still moves to that
+// leg. Written into the Client World as net would, with no Match: the order the Match's own wiring never makes.
+TEST_CASE("world: legs a Client World told of a replacement before the new Match World's leg follows it once the leg comes") {
+    const std::shared_ptr<const PW::GameContent> content = ShippedContent();
+    const auto told = std::make_shared<Told>();
+    const auto clock = std::make_shared<N::NetTime>(0);
+    auto links = N::MemoryLink::Pair({});
+    const Leg own = Safehouse();
+    auto client = BuildClient(content, std::make_shared<N::MemoryLink>(links.second), 1, [clock] { return *clock; }, own.arena, 0,
+                              Telling(told), own.stage);
+    K::World* world = &GameWorld(*client);
+    // It mirrors Match World 1 (as net's binding leaves it).
+    world->ResourceMut<N::NetReplicaState>()->generation = 1;
+    const auto frame = [&] {
+        REQUIRE(static_cast<bool>(client->RunFrame()));
+        *clock += N::NetTime{kStep};
+        world = &GameWorld(*client);
+    };
+    // Its own Match World's leg is known (the newest known until the new one's comes).
+    told->leg = N::FromServerWorld<PW::WorldLeg>{1, LegTold(*content, own)};
+    frame();
+    REQUIRE(world->Resource<N::NetReplicaState>()->generation == std::optional<std::uint32_t>(1));
+    REQUIRE(!world->Resource<PW::LegFollow>()->moveTo.has_value());
+    told->replaced = 2;
+    for (int i = 0; i < 6; ++i) frame();
+    CHECK_MESSAGE(!world->Resource<PW::LegFollow>()->moveTo.has_value(), "[pvp-legs-notice-first] no leg to move to before it is told it (not the newest it knows)");
+    const PW::WorldLeg next = LegTold(*content, Corners());
+    told->leg = N::FromServerWorld<PW::WorldLeg>{2, next};
+    frame();
+    frame();
+    const std::optional<PW::WorldLeg>& moveTo = world->Resource<PW::LegFollow>()->moveTo;
+    CHECK_MESSAGE(moveTo == std::optional<PW::WorldLeg>(next), "[pvp-legs-notice-first] it moves to the leg told after the notice");
 }

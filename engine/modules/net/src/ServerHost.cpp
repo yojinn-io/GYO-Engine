@@ -79,7 +79,7 @@ void ServerHost::Respond(const Endpoint from, const std::span<const std::byte> b
     const std::uint32_t id = NewConnectionId();
     ConnectionSettings transport = settings_.transport;
     transport.connectionId = id;
-    peers_.emplace(id, Peer{from, request->userId, request->salt, request->epoch, std::nullopt, false, Connection(std::move(transport)), now, now, false, 0});
+    peers_.emplace(id, Peer{from, request->userId, request->salt, 0, std::nullopt, false, Connection(std::move(transport)), now, now, false, 0});
     byEndpoint_[from.value] = id;
     events_.push_back(HostEvent{HostEventKind::Connected, id, request->userId, from, DisconnectReason::Closed});
     replies_.push_back(Reply{from, PacketKind::Accepted, id, {}});

@@ -74,7 +74,7 @@ SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnec
         // A client World's first frame (D-8): its connection. The same live one goes on; another, or none, ends it.
         // Every client World asks for the server World it mirrors with a resync (ApplyReplication).
         world.targetPending = false;
-        service.SetTarget(target.Present() ? &*target : nullptr, service.Now(), world.clientEpoch);
+        service.SetTarget(target.Present() ? &*target : nullptr, service.Now());
     }
     service.Pump(service.Now());
     if (service.LinkFailures() > world.reportedLinkFailures) {
@@ -414,8 +414,8 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
                 world.SetResource(NetInbox{});
             } else {
                 NetReplicaState state;
-                // B1, R2: the epoch grows with every client World of the Product. A new connection carries it in its
-                // request; a World on a connection made for an earlier World asks for a resync (below).
+                // B1, R2: the epoch grows with every client World of the Product. The World tells it with its resync,
+                // on a new connection or on one made for an earlier World (ApplyReplication, SendJoin).
                 const std::uint32_t clientWorlds = service->BeginClientWorld();
                 state.epoch = clientWorlds - 1;
                 world.SetResource(std::move(state));
@@ -425,7 +425,6 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
                 // Whom it connects to is the World's NetConnectTarget, which the product's prepare functions and a
                 // replacement's extra put after this one: read at the World's first frame (ReceiveNet).
                 link.targetPending = true;
-                link.clientEpoch = world.Resource<NetReplicaState>()->epoch;
             }
         }
         world.SetResource(std::move(link));

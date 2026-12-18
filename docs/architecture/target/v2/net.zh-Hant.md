@@ -117,11 +117,10 @@ GYO::WorldTime、GYO::Rollback、GYO::Authority、GYO::EntityIds   ◄── GYO
 
 | 欄位 | 大小 | 說明 |
 |---|---|---|
-| 網路協議版本 | u32 | `kNetProtocolVersion`（8；8 起是 World 轉換協議：握手只比連線的事實、接受不帶 World 的事實，伺服器 World 對每條連線公告自己（`ServerWorld`），Client World 用帶 World facts 的 resync 要了才送，不一致回 `ResyncRefused`，加連線範圍的伺服器訊息（`ConnectionMessage`，種類 11），`v8-arch-gyo2-world-generation-gate` 修訂 2；7 起通道的編號與用途改變（第 7 節：0 結構更新、1 值、2 確認類、3 輸入、4 起產品通道），`v8-arch-gyo2-net-channels`；6 起可靠通道多一種遊戲登記的 Client 訊息（種類 7，第 8 節「Client 訊息」），`v8-arch-gyo2-save-loadout`；5 起結構更新多「替換」（op 5），關係的來源隨結構走，`v8-arch-gyo2-net-relationship`；4 起結構更新多「附上」「藏起」兩種操作，`v8-arch-gyo2-interact-door`；2 起接受帶 salt、請求帶 epoch，審查 S2、窄複查 R2；3 起每則值訊息帶延後清單，PR-2 第 5 步，PR-2 審查 M2：PR-1 的 2 已進 gyo2，所以升版）：標頭之上的訊息的意思；標頭的 `kProtocolVersion` 是分幀，不同就根本讀不了 |
+| 網路協議版本 | u32 | `kNetProtocolVersion`（8；8 起是 World 轉換協議：握手只比連線的事實、接受不帶 World 的事實，伺服器 World 對每條連線公告自己（`ServerWorld`），Client World 用帶 World facts 的 resync 要了才送，不一致回 `ResyncRefused`，加連線範圍的伺服器訊息（`ConnectionMessage`，種類 11），請求不再帶 epoch（Client World 的 epoch 由 resync 帶；使用者 2026-12-18 A，推翻窄複查 R2 的「請求帶 epoch」），`v8-arch-gyo2-world-generation-gate` 修訂 2；7 起通道的編號與用途改變（第 7 節：0 結構更新、1 值、2 確認類、3 輸入、4 起產品通道），`v8-arch-gyo2-net-channels`；6 起可靠通道多一種遊戲登記的 Client 訊息（種類 7，第 8 節「Client 訊息」），`v8-arch-gyo2-save-loadout`；5 起結構更新多「替換」（op 5），關係的來源隨結構走，`v8-arch-gyo2-net-relationship`；4 起結構更新多「附上」「藏起」兩種操作，`v8-arch-gyo2-interact-door`；2 起接受帶 salt、請求帶 epoch（8 拿掉），審查 S2、窄複查 R2；3 起每則值訊息帶延後清單，PR-2 第 5 步，PR-2 審查 M2：PR-1 的 2 已進 gyo2，所以升版）：標頭之上的訊息的意思；標頭的 `kProtocolVersion` 是分幀，不同就根本讀不了 |
 | 傳輸雜湊 | u64 | `NetService::TransportHash()`：產品的通道表、連線範圍的伺服器訊息（照名字排序：名字、codec 版本、通道，`conn:`）與傳輸的 wire 設定（修訂 2 起；登記的雜湊、步長、配發器範圍、指紋改由 resync 帶，第 8 節） |
 | 使用者 id | u64 | 不透明；產品對到自己的 Player |
 | salt | u64 | 3a：每次握手一個；同一次握手重送的回應帶同一個，重連（新的握手）帶更大的（D-8）。審查 S2 起是遞增的：IO 層單調時鐘的奈秒，時鐘沒動時取上一個加一。限界：單調時鐘只在同一個行程內可比，重開的 Client 抽到的 salt 可能比上一個行程的小，這時新握手被當成舊的丟掉，要等舊連線逾時（10 秒，小於握手逾時 15 秒）。接受（Accepted）帶回同一個 salt |
-| epoch | u32 | 窄複查 R2：Client World 的 epoch，伺服器的帳本從它開始 |
 | token | u16＋bytes | 只帶、不驗證（Q7） |
 
 請求的 datagram 不得小於挑戰（32 bytes），不夠就補零：伺服器回的永遠不比收到的大（防放大）；伺服器不回小於挑戰的請求（`Unexpected`）。
@@ -297,7 +296,7 @@ net.ServerMessage<DoorOpened>("DoorOpened", "game", DoorOpenedCodec());   // 走
 - **上行**：輸入、Client 訊息、確認、`DiffReset` 帶綁定的世代與 epoch。未綁定的 World 除了 resync 什麼都不送：Client 訊息留在 `NetReplicaState::waitingClientMessages`，綁定那一幀照寫的順序送出；輸入不送（伺服器照 G-6 計那些 tick 沒有輸入）。伺服器照世代與 epoch 判（`ReceiveClientMessages`、確認、`ReceiveInputs` 都比 epoch；2.8）。
 - **對時**：`SyncClock` 只用綁定世代的標頭戳；綁定前不估（2.8）。
 - **World 結束時的計數**（2.6；連線層的 `NetSessionRecord`，`NetService::Session(connectionId)`）：伺服器 World 為一條連線寫了、到下一個 World 公告時還沒送出的伺服器訊息計 `serverMessagesLost`；Client World 換掉時還留著的 Client 訊息計 `clientMessagesLost`；Client 的連線結束時留著的計 `NetReplicaState::clientMessagesUnsent`。帳本隨 World 結束，這些計數要活過 World，所以放在連線層。
-- **epoch**：`NetService` 數到的第幾個 Client World 減一，每個 Client World 遞增，Client 永不從訊息拿（審查 B1、窄複查 R2）。epoch 跟連線走：握手的請求帶當時的 epoch，伺服器的連線記著它（resync 時更新），伺服器換 World 時新帳本從它開始。
+- **epoch**：`NetService` 數到的第幾個 Client World 減一，每個 Client World 遞增，Client 永不從訊息拿（審查 B1、窄複查 R2）。epoch 跟連線走：伺服器的連線記著最後一次 resync 帶的 epoch（還沒 resync 的連線是 0），伺服器換 World 時新帳本從它開始。修訂 2 起握手的請求不帶 epoch（使用者 2026-12-18 A，推翻窄複查 R2 的「請求帶 epoch」）：resync 之前兩個方向都不送 World 的東西——伺服器送出要 `AskedGenerationOf` 是本世代（只有 resync 設，同時覆寫帳本的 epoch），Client 送輸入與訊息要已綁定（伺服器處理 resync 後才送）；後建的伺服器 World 由 `EpochOf` 取 resync 存回的值，只有從沒 resync 的連線拿到 0，而它兩方向都被閘門擋（HANDOFF `-1218-527-request-epoch-verified`）。
 
 **只在一端跑的邏輯**（D-13）：`OnServer()`、`OnClient()` 是讀 `NetWorldRole` 的執行條件。兩端登記同一個 System 加條件，一致性指紋相同，另一端不跑。只能用在有角色的 World。
 

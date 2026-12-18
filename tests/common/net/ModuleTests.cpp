@@ -285,11 +285,10 @@ TEST_CASE("module: each new handshake of a client carries a larger salt (S2's pr
         // The clock moves on for some handshakes and stands still for others. Each round is a new client World: its
         // target drops the closed session and opens a new one.
         const N::NetTime now = Ms(i < 2 ? 5 : 5 + i);
-        service.SetTarget(&target, now, static_cast<std::uint32_t>(i));
+        service.SetTarget(&target, now);
         REQUIRE(service.Client() != nullptr);
         const std::uint64_t salt = service.Client()->Request().salt;
         CHECK_MESSAGE(salt > previous, "recheck small thing b: a new handshake's salt is larger than the one before");
-        CHECK(service.Client()->Request().epoch == static_cast<std::uint32_t>(i));
         previous = salt;
         service.Close();
         REQUIRE(service.Client()->State() == N::ClientState::Disconnected);

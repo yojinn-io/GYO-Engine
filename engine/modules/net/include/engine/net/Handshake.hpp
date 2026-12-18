@@ -37,7 +37,8 @@ namespace GYO::Engine::Net {
 // connection's facts (version, transport) and the accept carries no World fact; a server World tells each connection
 // of itself (ServerWorld) and sends it nothing until its client World asks with a resync that carries the client
 // World's facts, refused (ResyncRefused) when they differ; connection-scoped server messages (a client of 7 would
-// wait for a replication that never comes).
+// wait for a replication that never comes). The request carries no epoch: a client World's epoch comes with its resync,
+// before which neither side sends the other anything of a World.
 inline constexpr std::uint32_t kNetProtocolVersion = 8;
 
 // Why a connection ended or was never made. Zero is not a reason.
@@ -109,9 +110,6 @@ struct ConnectRequest final {
     // (its Accepted was lost) carries the same salt, a newer handshake from the same endpoint (a reconnect) a larger
     // one, a late copy of an older handshake a smaller one (dropped, it does not end the newer connection) (D-8).
     std::uint64_t salt = 0;
-    // The client World's epoch (R2): the server's ledgers for this connection start with it, also after the server
-    // replaces its World; a client World made later on the same connection changes it with a resync.
-    std::uint32_t epoch = 0;
 
     friend bool operator==(const ConnectRequest&, const ConnectRequest&) = default;
 };

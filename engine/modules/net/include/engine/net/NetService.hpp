@@ -153,8 +153,7 @@ public:
     // transport's kind) closes a live session and connects to nothing; the target of the live session keeps it;
     // another closes it (its last datagrams go out now) and opens a new one; a session that ended is dropped and a new
     // one opened (a reconnect is a new client World). What the client World before kept for a server World is lost.
-    // epoch: the World's (its NetReplicaState::epoch); the new connection's request carries it (R2).
-    void SetTarget(const NetConnectTarget* target, NetTime now, std::uint32_t epoch);
+    void SetTarget(const NetConnectTarget* target, NetTime now);
     // Takes every waiting datagram into the connection layer, then the liveness at now.
     void Pump(NetTime now);
     // Sends what the connection layer has for now, stamped with the World's tick and generation.
@@ -235,7 +234,6 @@ private:
     NetProductOptions options_;
     std::shared_ptr<Link> link_;
     std::optional<Target> target_;
-    std::uint32_t targetEpoch_ = 0;
     std::uint64_t secret_;
     std::uint64_t idSeed_;
     std::optional<ServerHost> server_;

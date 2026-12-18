@@ -115,7 +115,6 @@ void EncodeRequestBody(const ConnectRequest& request, std::vector<std::byte>& ou
     U64(writer, request.facts.transportHash);
     U64(writer, request.userId);
     U64(writer, request.salt);
-    writer.U32(request.epoch);
     Bytes16(writer, request.token);
 }
 
@@ -123,7 +122,7 @@ NetResult<ConnectRequest> DecodeRequestBody(const std::span<const std::byte> bod
     ByteReader reader(body);
     ConnectRequest request;
     if (!reader.U32(request.facts.protocolVersion) || !ReadU64(reader, request.facts.transportHash) ||
-        !ReadU64(reader, request.userId) || !ReadU64(reader, request.salt) || !reader.U32(request.epoch) ||
+        !ReadU64(reader, request.userId) || !ReadU64(reader, request.salt) ||
         !ReadBytes16(reader, request.token)) {
         return Base::Err(Short("a connect request is cut short"));
     }

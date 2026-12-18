@@ -166,6 +166,31 @@ TEST_CASE("clock: the first sync waits for the RTT: right after it the remote es
                                                                                                 << game.ServerTick());
 }
 
+// handshakeSamples is the author's: with more than a connection has when its client World binds, the sync waits after
+// the binding until the connection has that many RTT samples.
+TEST_CASE("clock: the first sync waits for the author's handshakeSamples after the client World mirrors one") {
+    ClockGame game(Latency(3));
+    constexpr std::uint8_t kSamples = 8;
+    game.client->World("Net").GetWorld().ResourceMut<N::ClockSync>()->settings.handshakeSamples = kSamples;
+    N::NetService& service = *game.client->Buffer().Find<N::NetService>();
+    const auto samples = [&service]() -> std::size_t {
+        const N::ClientSession* session = service.Client();
+        const N::Connection* connection = session != nullptr ? session->Transport() : nullptr;
+        return connection != nullptr ? connection->RttSamples() : 0;
+    };
+    bool waitedMirroring = false;
+    std::size_t atFirstSync = 0;
+    for (int i = 0; i < 200 && !game.Sync().synced; ++i) {
+        game.Frame();
+        const bool mirroring = game.client->World("Net").GetWorld().Resource<N::NetReplicaState>()->generation.has_value();
+        if (mirroring && !game.Sync().synced && samples() < kSamples) waitedMirroring = true;
+        if (game.Sync().synced) atFirstSync = samples();
+    }
+    REQUIRE(game.Sync().synced);
+    CHECK_MESSAGE(waitedMirroring, "[nt-clock-handshake-samples] it mirrored a server World with fewer samples than asked, and waited");
+    CHECK_MESSAGE(atFirstSync >= kSamples, "[nt-clock-handshake-samples] the first sync had the author's samples: " << atFirstSync);
+}
+
 // A client World whose fixed steps do not run for some frames (still generating, or its own condition) does not
 // follow the time the clock sync measures: once it steps again it jumps back to its target, rather than catching
 // up a few ticks at 1.05 for a hundred steps while its inputs come late.

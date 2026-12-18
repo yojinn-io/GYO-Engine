@@ -754,7 +754,6 @@ struct NetWorldLink final {
     // A client World: its NetConnectTarget is read at its first frame (targetPending); it asks for everything under its
     // epoch with a resync (ApplyReplication, R2).
     bool targetPending = false;
-    std::uint32_t clientEpoch = 0;
     std::uint64_t reportedLinkFailures = 0;
     // K3 (D-5): a client World with a rollback strategy. The replicated types the rollback Module rolls back (by wire
     // id) go into its inbox; the others are written directly, as at K1. depth: the strategy's DefaultInputLength (the

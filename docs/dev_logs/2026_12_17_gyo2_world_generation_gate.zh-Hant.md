@@ -220,3 +220,9 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
 - 核心 PvP 晚一個 tick：使用者定 B′（限時確認原因）。在加入路徑每一步記幀（暫時程式，跑完還原）：base 在 t=8 送 `Resync`；head 在 t=8 收到 W1 與 `WorldLeg`、寫 `JoinServerWorld`，t=9 才送 `Resync`（`TakeJoin` 在 `Last` 記下，下一幀 `First` 送）；之後每步晚一幀。確認是手動加入閘多一步。但轉交的新判準「Match 逐位元相同」不成立：Match 在 t=24 有 4 行不同（Client 的第一筆輸入晚一幀到）。宣告第 9 節沒改，停下交主會話。
 - 使用者定 B′′：在 #527 裡消除那一幀。先失敗的 T5b `[wt-t5-same-frame]`（寫下 `JoinServerWorld` 的那一幀 `resyncsSent` 為 0）；加 `SendJoin`（`Last`，`TakeJoin` 之後、`SendNet` 之前），把送 resync 的程式抽成 `AskForServerWorld`。核心 PvP 逐位元相同（遮罩前也相同），t=24 的 Match 也回到相同。突變 2/2 killed。全量：net 307、orchestration 148、world 344、client 251。
 - L1（`b18fcb5de`）：Windows 失敗在 C4458（`LegSwitchTests.cpp` 的區域變數 `follow` 遮蔽成員，`b69057fc5` 引入），改名 `legFollow`。
+- L1（`d5ed845ae`，run 50287712518）三平台綠。
+- 核准頁的三件，使用者 2026-12-18 定：
+  - `nt-request-epoch-missing` A：拿掉 `ConnectRequest::epoch`，併進協議版本 8（推翻窄複查 R2 的「請求帶 epoch」）。伺服器的連線在第一次 resync 前記 0，`SetTarget` 不再收 epoch。突變隨欄位廢止，不加測試（side chat 查證初始 0 有三道閘門擋）。
+  - `nt-clock-no-handshake` B：`ClockTests` 加一案，把 `handshakeSamples` 設成 8，斷言綁定後樣本不夠時不估（`[nt-clock-handshake-samples]`）。突變本機 killed。
+  - 3.2-6 B：`LegSwitchTests` 加一案，不連 Match，測試的 System 先寫 `ServerWorldReplaced`、六幀後才寫 `FromServerWorld<WorldLeg>`，斷言跟到對的段（`[pvp-legs-notice-first]`）。先照源碼確認測試能用 `MessageWriter` 寫 Engine 發的訊息（`WriteLeaves` 已有同形），不必改產品。測試先告知自己那一段，所以也抓得到「先移到已知最新的段」：M7（`pvp-legs-notice-forgotten`）與恢復的 `pvp-legs-moves-without-leg` 本機 2/2 killed，交佇列卡。全量：net 308、orchestration 148、world 345（1 skipped）、client 251；核心 PvP 逐位元相同。
+- 核准頁第 5 節「附錄 A 的待決」：S4【4】（`PeerReady`）與 `early`（拿掉）早已照使用者的決定做完，改寫成已解決。

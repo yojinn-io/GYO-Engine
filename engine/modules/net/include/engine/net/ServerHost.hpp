@@ -60,7 +60,8 @@ public:
     [[nodiscard]] std::size_t ConnectionCount() const noexcept { return peers_.size(); }
     [[nodiscard]] std::vector<std::uint32_t> ConnectionIds() const;
     [[nodiscard]] std::uint64_t UserIdOf(std::uint32_t connectionId) const;
-    // The client World's epoch on one connection (R2): from its request, changed by its resyncs.
+    // The client World's epoch on one connection (R2): its last resync's (0 before any; nothing of a World goes either
+    // way before one).
     [[nodiscard]] std::uint32_t EpochOf(std::uint32_t connectionId) const;
     // The server World generation the client World on one connection asked for with its last resync (none: it has not
     // asked yet; every client World asks, the World generation gate), and whether that server World refused it (its
