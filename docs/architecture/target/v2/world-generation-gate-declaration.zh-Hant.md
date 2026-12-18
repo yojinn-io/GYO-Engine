@@ -1,6 +1,6 @@
 # 事前宣告：World 世代的閘門，與換掉 `legsPlayed`（`v8-arch-gyo2-world-generation-gate`）
 
-2026-12-16 新建（修訂 1：敵對式檢查的意見）。Owner：net Module（GYO2 主會話開出的「任務卡」World 世代閘門）。**狀態：動工前已核准（2026-12-16，見下）；先不動工，等 #499、#510、net 通道卡都合併進 `gyo2`、主會話通知後，fetch＋merge 動工（第 7 節）。** 作者 Opus 5.5／high。上段：net 的公開介面、Client 接收端與伺服器送方的行為、協議版本（第一批）；遊戲的網路訊息與 `MatchInfo` codec（第二批）。
+2026-12-16 新建（修訂 1：敵對式檢查的意見）。**2026-12-18 修訂 2（World 轉換協議）在 [`world-generation-gate-declaration-r2.zh-Hant.md`](world-generation-gate-declaration-r2.zh-Hant.md)，取代本文的 5.3～5.6 的一部分、第 6 節、第 9 節的第二批與第 10 節（細目見修訂 2 開頭）。**Owner：net Module（GYO2 主會話開出的「任務卡」World 世代閘門）。**狀態：動工前已核准（2026-12-16，見下）；先不動工，等 #499、#510、net 通道卡都合併進 `gyo2`、主會話通知後，fetch＋merge 動工（第 7 節）。** 作者 Opus 5.5／high。上段：net 的公開介面、Client 接收端與伺服器送方的行為、協議版本（第一批）；遊戲的網路訊息與 `MatchInfo` codec（第二批）。
 
 - 開卡：HANDOFF `v8-arch-gyo2-1210-469-world-generation-a2`（#469 Q1＝A2；使用者 2026-12-10 原話「這個照建議就好。」）；使用者 2026-12-16「開計劃中的卡」（`-1216-planned-cards-in-scope`）。
 - **動工前核准**（HANDOFF `v8-arch-gyo2-1216-approve-wave1`；使用者 2026-12-16 原話「照建議，都核准」）：Q1＝B′（兩端、不加 `Kind`）；Q2＝B（就地跟隨不做，完整版列待開卡）；Q3＝A（Match 在舊 World 先宣告）。先後由主會話照第 7.2 節的提案定：net 通道卡先、本卡後。動工時的模型／檔位：實作、設計審查 Opus／high；純淨 Code Review Fable／high（協議級，Engine 機制）。
