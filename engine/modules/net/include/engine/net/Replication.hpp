@@ -62,6 +62,18 @@ namespace GYO::Engine::Net {
 
 using ReplicaWorld = Kernel::ExclusiveWorld<>;
 
+// How a client World joins a server World (revision 2, 2.5). Automatic: it asks for the server World the connection
+// was told of (ServerWorld) as soon as it is told, and again for a newer one while it mirrors none. Manual: it asks
+// only when the author writes JoinServerWorld (Unity's AutomaticStateReplication off; bevy_replicon's own
+// authorization). A server World ignores it.
+enum class NetJoin : std::uint8_t { Automatic, Manual };
+
+// A World message a client World with NetJoin::Manual writes: ask for the server World of this generation (a resync).
+struct JoinServerWorld final {
+    std::uint32_t generation = 0;
+};
+inline void HashValue(Kernel::Hasher& h, const JoinServerWorld& v) { HashValue(h, v.generation); }
+
 // The World's net role, for the run conditions (registered only in a World with a role).
 struct NetWorldRole final {
     NetRole role = NetRole::Server;
@@ -181,9 +193,10 @@ struct MessageEntryBase {
     // nullopt when the Product has no such channel (NT-E7: the World is not built).
     std::string channel;
     std::optional<std::size_t> channelIndex;
-    // A server message that does not wait for the structure of its tick (NetEntry::Independent; bevy_replicon's
-    // independent events): handed out when it arrives.
-    bool independent = false;
+    // A server message of the connection, not of a server World (NetEntry::ConnectionScoped; revision 2, 2.3): sent
+    // as it is written, whether its client World asked for this server World or not, and handed out as
+    // FromServerWorld<M> by whichever client World runs.
+    bool connectionScoped = false;
     virtual ~MessageEntryBase() = default;
 };
 
@@ -476,6 +489,27 @@ struct WaitingClientMessage final {
     std::uint16_t wire = 0;
     std::vector<std::byte> bytes;
 };
+// A connection-scoped server message that arrived (NetEntry::ConnectionScoped): its wire id, the generation of the
+// server World that wrote it, and its payload; handed out this frame.
+struct ConnectionMessage final {
+    std::uint16_t wire = 0;
+    std::uint32_t generation = 0;
+    std::vector<std::byte> bytes;
+};
+
+// A retained message on a client: the server World of generation refused this client World (its World facts differ
+// from the server World's: reason and detail say which; revision 2, 2.7). Nothing of that server World is sent to it;
+// the connection goes on, and another client World may ask.
+struct ServerWorldRefused final {
+    std::uint32_t generation = 0;
+    DisconnectReason reason = DisconnectReason::ProtocolMismatch;
+    std::string detail;
+};
+inline void HashValue(Kernel::Hasher& h, const ServerWorldRefused& v) {
+    HashValue(h, v.generation);
+    HashValue(h, v.reason);
+    HashValue(h, v.detail);
+}
 
 // The client's receiving side (a Resource of a client World).
 struct NetReplicaState final {
@@ -485,8 +519,11 @@ struct NetReplicaState final {
     std::optional<std::uint32_t> generation;
     // The generation this World last asked the server for with a resync (none: it has not asked yet).
     std::optional<std::uint32_t> askedGeneration;
-    // The newest server World told with ServerWorldReplaced (0: none).
-    std::uint32_t noticedGeneration = 0;
+    // The newest server World the connection was told of when this World last read (its ServerWorld messages; 0: none
+    // yet): an author who joins by hand (NetJoin::Manual) asks for it (revision 2, 2.2, 2.5).
+    std::uint32_t announcedGeneration = 0;
+    // NetJoin::Manual: the generation the author asked for with JoinServerWorld, not asked yet.
+    std::optional<std::uint32_t> joinRequested;
     // Resyncs sent.
     std::uint64_t resyncsSent = 0;
     // This client World's epoch: the NetService's count of client Worlds minus one (B1: it grows with every client
@@ -529,6 +566,10 @@ struct NetReplicaState final {
     };
     std::vector<Held> heldMessages;
     std::vector<std::uint32_t> replacedGenerations;
+    // The refusals of the server World this World asked for (its World facts differ), until NotifyReplica tells them.
+    std::vector<ServerWorldRefused> refusals;
+    // The connection-scoped server messages that arrived this frame (DeliverConnectionMessages hands them out).
+    std::vector<ConnectionMessage> connectionMessages;
     // Counts (G-5 item 4).
     std::uint64_t structuresApplied = 0;
     std::uint64_t valuePartsProcessed = 0;
@@ -626,19 +667,6 @@ struct ServerWorldReplaced final {
 };
 inline void HashValue(Kernel::Hasher& h, const ServerWorldReplaced& v) { HashValue(h, v.generation); }
 
-// A retained message on a client: the server World of generation refused this client World (its World facts differ
-// from the server World's: reason and detail say which; revision 2, 2.7). Nothing of that server World is sent to it;
-// the connection goes on, and another client World may ask.
-struct ServerWorldRefused final {
-    std::uint32_t generation = 0;
-    DisconnectReason reason = DisconnectReason::ProtocolMismatch;
-    std::string detail;
-};
-inline void HashValue(Kernel::Hasher& h, const ServerWorldRefused& v) {
-    HashValue(h, v.generation);
-    HashValue(h, v.reason);
-    HashValue(h, v.detail);
-}
 
 // A retained message: the Link failed (E2; the World goes on). failures is the running count.
 struct NetLinkFailed final {
@@ -664,8 +692,18 @@ struct NetWorldLink final {
     // Server: connection id -> Peer entity. Client: its one Peer entity (0: none yet) and whether its end was
     // reported.
     std::map<std::uint32_t, Kernel::EntityId> peers;
-    // Server: the connections whose client World asked for this server World, told with PeerReady.
-    std::set<std::uint32_t> ready;
+    // Server: connection id -> the client World epoch told with PeerReady (its client World asked for this server World
+    // under that epoch; revision 2, 2.4).
+    std::map<std::uint32_t, std::uint32_t> ready;
+    // Server: this World's own generation (its prepare function's; revision 2, 2.1b), what it stamps, sends and
+    // compares with; and whether the connections were told of it.
+    std::uint32_t generation = 0;
+    bool announced = false;
+    // Whether the World is in its place (Orchestration's WorldSwap, read by ReceiveNet each frame): a World built aside
+    // does not touch the connection layer (revision 2, 2.1a). Every net System that does reads this first.
+    bool swappedIn = false;
+    // Client: how this World joins a server World (NetWorldOptions::join).
+    NetJoin join = NetJoin::Automatic;
     Kernel::EntityId clientPeer = 0;
     bool clientEndReported = false;
     // A client World: its NetConnectTarget is read at its first frame (targetPending); it asks for everything under its
@@ -919,6 +957,10 @@ inline Kernel::SystemOptions MountedAt(std::string name, const std::string_view 
     return options;
 }
 
+// Server: one server message written (its outbox entry made): a World message is counted for the connections it is
+// for (2.6) and queued; a connection-scoped one goes to them now (2.3).
+void CollectServerMessage(const NetWorldLink& link, const MessageEntryBase& entry, OutgoingServerMessage out, NetOutbox& outbox);
+
 // Server, Main/PostUpdate: reads the World's M with its own cursor and queues each for ReplicateOut.
 template <class M>
 SystemResult CollectServerMessages(Kernel::MessageReader<M> reader, Kernel::Res<NetWorldLink> link,
@@ -930,7 +972,32 @@ SystemResult CollectServerMessages(Kernel::MessageReader<M> reader, Kernel::Res<
         if (entry->recipient) out.recipient = entry->recipient(*message);
         NetWriter writer(out.bytes);
         entry->codec.encode(writer, *message);
-        outbox->messages.push_back(std::move(out));
+        CollectServerMessage(*link, *entry, std::move(out), *outbox);
+    }
+    return {};
+}
+
+// Client, Main/PreUpdate: hands out the connection-scoped M that arrived this frame as FromServerWorld<M>, bound to a
+// server World or not (revision 2, 2.3); once each.
+template <class M>
+SystemResult DeliverConnectionMessages(Kernel::MessageWriter<FromServerWorld<M>> writer, Kernel::Res<NetWorldLink> link,
+                                       Kernel::ResMut<NetReplicaState> state) {
+    const MessageEntry<M>* entry = link->registry->template Message<M>();
+    auto& arrived = state->connectionMessages;
+    for (auto it = arrived.begin(); it != arrived.end();) {
+        if (it->wire != entry->wire) {
+            ++it;
+            continue;
+        }
+        M message{};
+        NetReader reader(it->bytes);
+        if (entry->codec.decode(reader, message) && reader.Remaining() == 0) {
+            writer.Send(FromServerWorld<M>{it->generation, std::move(message)});
+            ++state->serverMessagesDelivered;
+        } else {
+            ++state->drops[static_cast<std::size_t>(ReplicaDrop::Malformed)];
+        }
+        it = arrived.erase(it);
     }
     return {};
 }
@@ -1435,23 +1502,16 @@ public:
         const auto found = std::find_if(table_->registry.messages.begin(), table_->registry.messages.end(),
                                         [](const auto& entry) { return entry->key == Kernel::KeyOf<M>(); });
         GYO_ASSERT(found != table_->registry.messages.end() && "NetEntry::ConnectionScoped<M>: register M with ServerMessage first");
-        setup_->Registrar().Message<FromServerWorld<M>>({.name = "FromServerWorld:" + (*found)->name});
-    }
-
-    // The server message M (registered by ServerMessage) does not wait for any structure: the client hands it out as
-    // it arrives, also before the entities it names (bevy_replicon's independent events). Part of the protocol hash.
-    // On a channel it shares with messages that wait, it overtakes the older ones still waiting (bevy_replicon gives
-    // each event a channel of its own): give it a channel of its own when that order matters.
-    template <class M>
-    void Independent() {
-        for (auto& entry : table_->registry.messages) {
-            if (entry->key != Kernel::KeyOf<M>()) continue;
-            auto independent = std::make_shared<MessageEntry<M>>(static_cast<const MessageEntry<M>&>(*entry));
-            independent->independent = true;
-            entry = std::move(independent);
-            return;
+        auto scoped = std::make_shared<MessageEntry<M>>(static_cast<const MessageEntry<M>&>(**found));
+        scoped->connectionScoped = true;
+        *found = std::move(scoped);
+        const std::string name = (*found)->name;
+        setup_->Registrar().Message<FromServerWorld<M>>({.name = "FromServerWorld:" + name});
+        if (table_->role == NetRole::Client) {
+            setup_->Registrar().AddSystem<&Detail::DeliverConnectionMessages<M>>(
+                Detail::MountedAt("DeliverConnectionMessages:" + name, Orchestration::DefaultSchedules::preUpdate));
+            Detail::MarkOneEnd(*setup_, "DeliverConnectionMessages:" + name, "the net Module writes the server's messages at the client");
         }
-        GYO_ASSERT(false && "NetEntry::Independent<M>: register M with ServerMessage first");
     }
 
     // A World message M a client sends to the server (save-loadout declaration 5.2): the client's product writes M
@@ -1702,7 +1762,13 @@ SystemResult ReceiveInputs(ReplicaWorld world);
 SystemResult SendInputs(ReplicaWorld world);
 SystemResult ReplicateOut(ReplicaWorld world);
 SystemResult ApplyReplication(ReplicaWorld world);
-SystemResult NotifyReplica(Kernel::ResMut<NetReplicaState> state, Kernel::MessageWriter<ServerWorldReplaced> replaced);
+SystemResult NotifyReplica(Kernel::ResMut<NetReplicaState> state, Kernel::MessageWriter<ServerWorldReplaced> replaced,
+                           Kernel::MessageWriter<ServerWorldRefused> refused);
+// Client, Main/Last: the server World the author asked for with JoinServerWorld (NetJoin::Manual), asked for at the
+// next frame.
+SystemResult TakeJoin(Kernel::MessageReader<JoinServerWorld> join, Kernel::ResMut<NetReplicaState> state);
+// Server: tells a connection of the server World that met it (its Peer was made; revision 2, 2.2).
+void TellServerWorld(Connection& connection, std::uint32_t generation);
 } // namespace Detail
 
 } // namespace GYO::Engine::Net

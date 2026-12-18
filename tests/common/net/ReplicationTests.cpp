@@ -207,17 +207,21 @@ TEST_CASE("replication: a tick without changes still sends a part, and a confirm
     CHECK(StateOf(game.ClientWorld()) == StateOf(game.ServerWorld()));
 }
 
-TEST_CASE("replication: two ends that replicate differently do not connect (ProtocolMismatch)") {
+TEST_CASE("replication: two ends that replicate differently: the server World refuses the client World (ProtocolMismatch)") {
+    // The registrations are the World's (revision 2, 2.7): compared at the resync; the World is refused, the
+    // connection stays (Q9).
     Game game({}, {}, true);
     game.Build();
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 12; ++i) {
         game.ServerFrame();
         game.ClientFrame();
     }
-    const auto& seen = SeenIn(game.ClientWorld()).disconnected;
-    REQUIRE(seen.size() == 1);
-    CHECK(seen[0].reason == N::DisconnectReason::ProtocolMismatch);
-    CHECK(seen[0].detail.find("protocol hash") != std::string::npos);
+    const auto& seen = SeenIn(game.ClientWorld());
+    CHECK_MESSAGE(seen.disconnected.empty(), "the connection stays");
+    REQUIRE(seen.refused.size() == 1);
+    CHECK(seen.refused[0].reason == N::DisconnectReason::ProtocolMismatch);
+    CHECK(seen.refused[0].detail.find("registration hash") != std::string::npos);
+    CHECK_MESSAGE(!game.Replica().generation.has_value(), "the client World mirrors nothing");
 }
 
 TEST_CASE("replication: a client with a rollback strategy (K3) is built (NT-E5 is gone with step 4)") {
@@ -656,6 +660,11 @@ TEST_CASE("replication: a value part needing the structure of a replaced World's
     // and resent later; the value parts of the next ticks, which need it, arrive first.
     REQUIRE(static_cast<bool>(game.serverProduct->ReplaceWorld("Net", {})));
     REQUIRE(static_cast<bool>(game.clientProduct->ReplaceWorld("Net", {})));
+    // Armed once the new client World asked for the new server World (it was told of it on the structure channel
+    // first: that one is not the update lost).
+    for (int i = 0; i < 20 && game.Replica().resyncsSent == 0; ++i) Frames(game, 1);
+    REQUIRE(game.Replica().resyncsSent > 0);
+    REQUIRE_FALSE(game.Replica().appliedStructureTick.has_value());
     lose->armed = true;
     // The value parts received while no structure is applied yet (they came first).
     std::uint64_t early = 0;
@@ -680,6 +689,11 @@ TEST_CASE("replication: a value part needing the structure of tick 0 waits for i
     Frames(game, 30);
     REQUIRE(static_cast<bool>(game.serverProduct->ReplaceWorld("Net", {})));
     REQUIRE(static_cast<bool>(game.clientProduct->ReplaceWorld("Net", {})));
+    // Armed once the new client World asked for the new server World (it was told of it on the structure channel
+    // first: that one is not the update lost).
+    for (int i = 0; i < 20 && game.Replica().resyncsSent == 0; ++i) Frames(game, 1);
+    REQUIRE(game.Replica().resyncsSent > 0);
+    REQUIRE_FALSE(game.Replica().appliedStructureTick.has_value());
     lose->armed = true;
     for (int i = 0; i < 40 && lose->lost == 0; ++i) Frames(game, 1);
     REQUIRE_MESSAGE(lose->lost == 1, "the structure update of tick 0 was lost");

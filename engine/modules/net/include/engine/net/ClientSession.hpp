@@ -49,6 +49,16 @@ public:
     // The connection layer's own drops (UnknownSource, Unexpected, DecodeFailed of a handshake datagram).
     [[nodiscard]] const std::array<std::uint64_t, kDropReasonCount>& Drops() const noexcept { return drops_; }
     [[nodiscard]] const ConnectRequest& Request() const noexcept { return request_; }
+    // The newest server World this connection was told of (its ServerWorld messages; 0: none yet; revision 2, 2.2):
+    // only a newer one moves it on, so an older or a repeated one changes nothing.
+    [[nodiscard]] std::uint32_t Announced() const noexcept { return announced_; }
+    // Returns the one before when generation is newer, nullopt when it changes nothing.
+    std::optional<std::uint32_t> Announce(const std::uint32_t generation) noexcept {
+        if (generation <= announced_) return std::nullopt;
+        const std::uint32_t before = announced_;
+        announced_ = generation;
+        return before;
+    }
 
 private:
     void End(DisconnectReason reason, std::string detail);
@@ -68,6 +78,7 @@ private:
     NetTime lastSent_{0};
     std::optional<Rejection> ended_;
     std::array<std::uint64_t, kDropReasonCount> drops_{};
+    std::uint32_t announced_ = 0;
 };
 
 } // namespace GYO::Engine::Net

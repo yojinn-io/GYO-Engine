@@ -28,23 +28,11 @@ namespace GYO::Engine::Net {
 
 // WorldDescription::options: the World that takes part in the network, and its role. idRange: the allotter
 // range to compare, when the author replaced entity_ids' RangeAllotter (none: read from RangeAllotter).
-// How a client World joins a server World (revision 2, 2.5). Automatic: it asks for the server World the connection
-// was told of (ServerWorld) as soon as it is told, and again for a newer one while it mirrors none. Manual: it asks
-// only when the author writes JoinServerWorld (Unity's AutomaticStateReplication off; bevy_replicon's own
-// authorization). A server World ignores it.
-enum class NetJoin : std::uint8_t { Automatic, Manual };
-
 struct NetWorldOptions final {
     NetRole role = NetRole::Server;
     std::optional<IdRange> idRange;
     NetJoin join = NetJoin::Automatic;
 };
-
-// A World message a client World with NetJoin::Manual writes: ask for the server World of this generation (a resync).
-struct JoinServerWorld final {
-    std::uint32_t generation = 0;
-};
-inline void HashValue(Kernel::Hasher& h, const JoinServerWorld& v) { HashValue(h, v.generation); }
 
 // One connection, as an entity (P12: a Peer is not a Player; the product maps userId to its own player). A
 // server World has one per accepted client; a client World one for its connection to the server. The network's

@@ -32,9 +32,17 @@ std::optional<Rejection> CompareFacts(const HandshakeFacts& client, const Handsh
         return Rejection{DisconnectReason::ProtocolMismatch, "version: client " + std::to_string(client.protocolVersion) +
                                                                  ", server " + std::to_string(server.protocolVersion)};
     }
-    if (client.protocolHash != server.protocolHash) {
-        return Rejection{DisconnectReason::ProtocolMismatch, "protocol hash: client " + std::to_string(client.protocolHash) +
-                                                                 ", server " + std::to_string(server.protocolHash)};
+    if (client.transportHash != server.transportHash) {
+        return Rejection{DisconnectReason::ProtocolMismatch, "transport hash: client " + std::to_string(client.transportHash) +
+                                                                 ", server " + std::to_string(server.transportHash)};
+    }
+    return std::nullopt;
+}
+
+std::optional<Rejection> CompareWorldFacts(const WorldFacts& client, const WorldFacts& server) {
+    if (client.registrationHash != server.registrationHash) {
+        return Rejection{DisconnectReason::ProtocolMismatch, "registration hash: client " + std::to_string(client.registrationHash) +
+                                                                 ", server " + std::to_string(server.registrationHash)};
     }
     if (client.stepNanoseconds != server.stepNanoseconds) {
         return Rejection{DisconnectReason::StepLengthMismatch, "step ns: client " + std::to_string(client.stepNanoseconds) +
@@ -104,36 +112,20 @@ std::uint64_t ChallengeOf(const std::uint64_t secret, const Endpoint from, const
 void EncodeRequestBody(const ConnectRequest& request, std::vector<std::byte>& out) {
     ByteWriter writer(out);
     writer.U32(request.facts.protocolVersion);
-    U64(writer, request.facts.protocolHash);
-    U64(writer, static_cast<std::uint64_t>(request.facts.stepNanoseconds));
-    U64(writer, request.facts.idRange.first);
-    U64(writer, request.facts.idRange.last);
+    U64(writer, request.facts.transportHash);
     U64(writer, request.userId);
     U64(writer, request.salt);
     writer.U32(request.epoch);
-    writer.U8(request.facts.fingerprint ? 1 : 0);
-    const std::string fingerprint = request.facts.fingerprint.value_or(std::string{});
-    Bytes16(writer, std::as_bytes(std::span(fingerprint.data(), fingerprint.size())));
     Bytes16(writer, request.token);
 }
 
 NetResult<ConnectRequest> DecodeRequestBody(const std::span<const std::byte> body, std::size_t& used) {
     ByteReader reader(body);
     ConnectRequest request;
-    std::uint64_t step = 0;
-    std::uint8_t hasFingerprint = 0;
-    std::vector<std::byte> fingerprint;
-    if (!reader.U32(request.facts.protocolVersion) || !ReadU64(reader, request.facts.protocolHash) ||
-        !ReadU64(reader, step) || !ReadU64(reader, request.facts.idRange.first) ||
-        !ReadU64(reader, request.facts.idRange.last) || !ReadU64(reader, request.userId) || !ReadU64(reader, request.salt) ||
-        !reader.U32(request.epoch) || !reader.U8(hasFingerprint) ||
-        !ReadBytes16(reader, fingerprint) || !ReadBytes16(reader, request.token)) {
+    if (!reader.U32(request.facts.protocolVersion) || !ReadU64(reader, request.facts.transportHash) ||
+        !ReadU64(reader, request.userId) || !ReadU64(reader, request.salt) || !reader.U32(request.epoch) ||
+        !ReadBytes16(reader, request.token)) {
         return Base::Err(Short("a connect request is cut short"));
-    }
-    if (hasFingerprint > 1) return Base::Err(NetFailure::Make(NetFailureCode::MalformedPayload, "a connect request's fingerprint flag is not 0 or 1"));
-    request.facts.stepNanoseconds = static_cast<std::int64_t>(step);
-    if (hasFingerprint == 1) {
-        request.facts.fingerprint = std::string(reinterpret_cast<const char*>(fingerprint.data()), fingerprint.size());
     }
     used = body.size() - reader.Remaining();
     return request;
@@ -143,23 +135,12 @@ void EncodeAccepted(const ConnectAccepted& accepted, std::vector<std::byte>& out
     ByteWriter writer(out);
     writer.U32(accepted.connectionId);
     U64(writer, accepted.salt);
-    writer.U32(accepted.tick);
-    U64(writer, static_cast<std::uint64_t>(accepted.stepNanoseconds));
-    writer.U32(accepted.worldGeneration);
-    U64(writer, accepted.idRange.first);
-    U64(writer, accepted.idRange.last);
 }
 
 NetResult<ConnectAccepted> DecodeAccepted(const std::span<const std::byte> body) {
     ByteReader reader(body);
     ConnectAccepted accepted;
-    std::uint64_t step = 0;
-    if (!reader.U32(accepted.connectionId) || !ReadU64(reader, accepted.salt) || !reader.U32(accepted.tick) || !ReadU64(reader, step) ||
-        !reader.U32(accepted.worldGeneration) || !ReadU64(reader, accepted.idRange.first) ||
-        !ReadU64(reader, accepted.idRange.last)) {
-        return Base::Err(Short("an accept is cut short"));
-    }
-    accepted.stepNanoseconds = static_cast<std::int64_t>(step);
+    if (!reader.U32(accepted.connectionId) || !ReadU64(reader, accepted.salt)) return Base::Err(Short("an accept is cut short"));
     return accepted;
 }
 

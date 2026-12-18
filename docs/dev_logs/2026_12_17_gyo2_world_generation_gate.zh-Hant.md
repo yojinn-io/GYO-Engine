@@ -147,3 +147,41 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
 - net 全部 268/268、182357 個斷言（`s6-net-all.txt`）；突變 8/8 killed（`s6-mutants.txt`）。
 - L1（手動，run 50089131624）：linux、macos 綠；windows 的測試全部通過，但編譯警告閘門因兩個新的 C4456（`asked`、`waiting` 遮蔽外層同名）失敗。外層改名 `askedGeneration`、flush 迴圈改 `message`；find 跟著改的突變 2 條和同幾行的 3 條重跑（`s6-mutants-r2.txt`）。
   - 5/5 killed。
+
+## 修訂 2：S10 先失敗的測試（`e04c572d8`，2026-12-18）
+
+- 宣告修訂 2（`world-generation-gate-declaration-r2.zh-Hant.md`）核准、Q8／Q9 定案後動工（主會話：「改完就從 S10 開始動工，不再做第二輪敵對檢查」）。
+- 寫第 4 節的 T1～T12、BS、F1～F5、C1、I1、L1、R1-K3 與 Orchestration 的 `o-worldswap-*`，加只宣告的 API。修正前：net 295 案 26 案失敗、orchestration 148 案 3 案失敗，全部是新測試（`s10-*.txt`）。
+- T7 重現（舊 World 的標頭變 2、Client 被通知、新 Client World 綁到 2）→ 2.1b 在 S11 做。
+- 漏記：S10 的 commit 沒有附 dev_log，本段在 S11～S13 的 commit 一起補上。
+
+## 修訂 2：S11～S13 實作（2026-12-18）
+
+- Engine（S11、S12）：
+  - Orchestration 寫 `WorldSwap`（建 World 時 `false`、啟動與替換第 6 步 `true`）；net 的每個 System 在沒換上時不碰連線層（2.1a）。
+  - 每個伺服器 World 在 prepare 拿到自己的世代（`BeginServerWorld`），換上後第一幀公告（`AnnounceServerWorld`）；讀世代的每一處改讀 `NetWorldLink::generation`（2.1b）。
+  - W1（`Kind::ServerWorld`）、`ResyncRefused`、連線範圍訊息（`ConnectionScoped` 取代 `Independent`）；facts 分成握手的 `HandshakeFacts` 與 `Resync` 帶的 `WorldFacts`；不一致回 `ResyncRefused`、連線保留（Q9）。
+  - 加入閘（`NetJoin::Automatic`／`Manual`）、綁定＝最後一次 `Resync` 要的世代、ready 以（World × epoch）為鍵、session 紀錄的遺失計數、`SyncClock` 只用綁定世代的戳、`ReceiveInputs` 比 epoch。
+- 除錯中查到並修的實作缺陷：
+  - 未綁定的 Client World 也收到 `ServerWorldReplaced`（G2）：只對已綁定、且新世代較大的發。
+  - 手動加入時綁定較舊的世代而公告已較新：綁定那一幀補發通知；同一幀 W1 已發過就不重發（G9b 出現 {2, 2}）。
+  - 別的世代的 `Resync` 記成 `StaleGeneration`（G11）：那是連線最新的要求、不是丟棄，不計。
+  - 遊戲：`KnownLegs` 被 Prepare 覆蓋（CarryOver 在所有 prepare 之前放入），換段後新 Client World 不知道任何段、永遠不加入（LegSwitch 6 案）。改成沒有才放空的。
+  - 遊戲：Sim World 回大廳時新 World 沒登記 `KnownLegs`，CarryOver 失敗（client 30 案）。不玩遊戲的 Sim World 只登記、不再帶出：下一場（另一條連線）從零開始。
+- 測試輸入的修正（判定不變，改判定的檢證寫在核准頁）：
+  - T9、T12：W1 與連線範圍訊息同一幀送出就在同一個 datagram，丟包分不開；測試的 `Where` 改晚 3 幀送，T9、T12-W5-first 加 4 步延遲（零延遲時 W1 每幀重送、仍同包）。T9 另把值通道一起扣住（只扣結構時值先綁定）。
+  - S1 兩案：丟的第一個結構封包變成 W1；改成 Client World 送出 `Resync` 之後才開始丟。
+  - G8：「連線保留 epoch」的前提改看連線層（`ServerHost::EpochOf`），不看第二個 World 的帳本。
+  - HandIn、Session 的 Client 照 Match 的 stage 建（測試的 Client 原本在 training、Match 在 field；加入閘只加入同一段）。
+- 改了判定（Q9、W1 只由 W1 推進、加入閘的後果；逐條寫進核准頁）：
+  - facts 不一致的端到端 6 案（Replication、Resource、ClientMessage、Diff T13、Link G-7、Module）：斷線 → World 被拒、連線保留。
+  - G9：第一個 World 的資料全丟時 Client 從沒要過它、它什麼都沒送；「舊的被丟並計數」改成「沒有舊的到達」（舊回應的情形由 T9 守）。
+  - G9b：舊 World 的回應在結構通道上排在新 World 的 W1 之前（同一通道、照順序）→ 綁定舊的、再被通知；作者換 Client World 後綁到新的。
+  - `[nr-hide-none-same]`、`[ns-unlimited-same]`：wire 變了，hash 重釘；兩案的新值相同。
+  - 遊戲：Client 建在別的 arena／team rule 時不加入、`LegFollow::moveTo` 指向 Match 的段（原本是 `ContentMismatch`）；`[pvp-leg-generation]` 在新 World 跑過一幀後才檢查。
+  - client「遺失兩次」那案：W1 與 `WorldLeg` 同一包，「先通知後段」在這個遊戲不會發生；改成「兩者一起丟兩次，送到後跟上」（兩種順序由 net T12 守）。
+- 逐則查換段時留在舊 World 的伺服器訊息（宣告第 3 節）：
+  - `CarriedReceived`／`CarriedOut`：Client 每 `hand_in.resend_seconds` 重送 hand-in，下一個 World 照紀錄再回。
+  - `LeftMatch`：Client 照 `leaveResend` 重送 `LeaveMatch`，下一個 World 回 `LeftMatch`（已離開者只回這則）。
+  - `ItemRequestResult`：只用於顯示最後的結果；搬移的結果在複製的狀態裡。
+  - 以上都不需要改成連線範圍。

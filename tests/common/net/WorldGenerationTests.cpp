@@ -88,9 +88,12 @@ struct ServerSide {
     bool greeting = false;
     // The epochs of the PeerReady read, in order.
     std::vector<std::uint32_t> readyEpochs;
-    // When set, a Where of this value goes to each Peer made (PeerConnected).
+    // When set, a Where of this value goes to each Peer made (PeerConnected), kWhereAfter frames later: in another
+    // datagram than the ServerWorld the Peer's connection is told when it is made, so a test can lose one of the two.
     std::uint32_t where = 0;
+    std::vector<std::pair<K::EntityId, int>> whereDue;
 };
+constexpr int kWhereAfter = 3;
 constexpr K::EntityId kNumbered = 1'000'000;
 constexpr K::EntityId kGreeting = 500'000;
 
@@ -136,9 +139,17 @@ K::SystemResult WriteJoin(K::ResMut<ClientSide> side, K::MessageWriter<N::JoinSe
     side->join = 0;
     return {};
 }
-K::SystemResult SendWhere(K::MessageReader<N::PeerConnected> connected, K::Res<ServerSide> side, K::MessageWriter<Where> where) {
-    for (const N::PeerConnected* peer : connected.Read()) {
-        if (side->where != 0) where.Send(Where{peer->peer, side->where});
+K::SystemResult SendWhere(K::MessageReader<N::PeerConnected> connected, K::ResMut<ServerSide> side, K::MessageWriter<Where> where) {
+    if (side.Read().where == 0) return {};
+    ServerSide& state = side.Get();
+    for (const N::PeerConnected* peer : connected.Read()) state.whereDue.emplace_back(peer->peer, kWhereAfter);
+    for (auto it = state.whereDue.begin(); it != state.whereDue.end();) {
+        if (--it->second > 0) {
+            ++it;
+            continue;
+        }
+        where.Send(Where{it->first, state.where});
+        it = state.whereDue.erase(it);
     }
     return {};
 }
@@ -603,7 +614,7 @@ TEST_CASE("replication: G8 a later server World takes a client World's messages 
     gate.ReplaceServer();
     gate.ServerFrame();
     REQUIRE(gate.Withholds());
-    REQUIRE(gate.Ledger().epoch == gate.Replica().epoch);
+    REQUIRE(gate.ServerService().Server()->EpochOf(gate.ConnectionId()) == gate.Replica().epoch);
     // A third one: its ledger starts with the connection's epoch. The client's next Pings and its resync carry
     // generation 3.
     gate.ReplaceServer();
@@ -631,7 +642,9 @@ TEST_CASE("replication: G9 a client World that asked for a newer server World is
     const N::NetReplicaState& replica = gate.Replica();
     REQUIRE(replica.askedGeneration == std::optional<std::uint32_t>(2));
     CHECK_MESSAGE(replica.generation == std::optional<std::uint32_t>(2), "[wg-g9-generation] it mirrors the generation it asked for");
-    CHECK_MESSAGE(DropOf(replica.drops, N::ReplicaDrop::StaleGeneration) > 0, "[wg-g9-counted] the older one's messages are dropped and counted");
+    // Revision 2: the client World never asked for the first server World (it was never told of it: its ServerWorld
+    // was lost), so that World sent it nothing to resend; an older answer that does come is T9's.
+    CHECK_MESSAGE(DropOf(replica.drops, N::ReplicaDrop::StaleGeneration) == 0, "[wg-g9-counted] nothing of the older one reached it");
     CHECK_MESSAGE(gate.Client().notices.empty(), "[wg-g9-no-notice] it is told of no replacement");
     CHECK(StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld()));
 }
@@ -651,9 +664,14 @@ TEST_CASE("replication: G9b a new client World whose answer from the older serve
     REQUIRE_FALSE(gate.Replica().generation.has_value());
     gate.ReplaceServer();
     gate.Frames(40);
-    const N::NetReplicaState& replica = gate.Replica();
-    CHECK_MESSAGE(replica.generation == std::optional<std::uint32_t>(2), "[wg-g9b-generation] it mirrors the generation it asked for");
-    CHECK_MESSAGE(gate.Client().notices.empty(), "[wg-g9b-no-notice] it is told of no replacement");
+    // Revision 2: it asked for the first server World and that World's answer comes on the structure channel before
+    // the second one's ServerWorld (one channel, in order): it mirrors the World it asked for, and is then told of the
+    // newer one (2.5: the author replaces it).
+    CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(1), "[wg-g9b-generation] it mirrors the generation it asked for");
+    CHECK_MESSAGE(gate.Client().notices == std::vector<std::uint32_t>{2}, "[wg-g9b-no-notice] told once of the newer one");
+    gate.ReplaceClient();
+    gate.Frames(40);
+    CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(2), "[wg-g9b-generation] the client World built again mirrors it");
     CHECK(StateOf(gate.ClientWorld()) == StateOf(gate.ServerWorld()));
 }
 
@@ -1030,17 +1048,30 @@ TEST_CASE("replication: T9 an answer to an older resync that arrives after a new
     GateOptions options;
     options.clientJoin = N::NetJoin::Manual;
     options.where = 7;
-    Gate gate({}, 0, GameRules{15, true}, DropWhile(hold.on, hold.channel), false, options);
-    gate.Frames(20);
+    // With latency the ServerWorld is not sent again before the connection-scoped message goes (another datagram).
+    N::MemoryLinkSettings slow;
+    slow.aToB.fixedDelaySteps = 4;
+    slow.bToA.fixedDelaySteps = 4;
+    // The answer is held back whole: its structure and its value parts.
+    Gate gate(slow, 0, GameRules{15, true}, [on = hold.on](const std::span<const std::byte> datagram) {
+        return *on && (Carries(datagram, N::kStructureChannel) || Carries(datagram, N::kValuesChannel));
+    }, false, options);
+    gate.Frames(30);
     REQUIRE_MESSAGE(HasWhere(gate.Client(), 1, 7), "the connection-scoped message of server World 1");
     gate.ClientWorld().ResourceMut<ClientSide>()->join = 1;
     gate.ClientFrame();
+    // Server World 1 reads the resync and answers; its answer is held back.
     *hold.on = true;
-    gate.ServerFrame();
+    for (int i = 0; i < 20 && gate.Withholds(); ++i) gate.Frames(1);
+    REQUIRE_FALSE(gate.Withholds());
+    gate.Frames(2);
     gate.ReplaceServer();
-    gate.ServerFrame();
-    gate.ClientFrame();
+    for (int i = 0; i < 40 && !HasWhere(gate.Client(), 2, 7); ++i) {
+        gate.ServerFrame();
+        gate.ClientFrame();
+    }
     REQUIRE_MESSAGE(HasWhere(gate.Client(), 2, 7), "the author learns of server World 2 from its connection-scoped message");
+    REQUIRE_MESSAGE(!gate.Replica().generation.has_value(), "the answer of server World 1 is still held back");
     gate.ClientWorld().ResourceMut<ClientSide>()->join = 2;
     gate.ClientFrame();
     *hold.on = false;
@@ -1064,11 +1095,13 @@ TEST_CASE("replication: T11 the server messages a replaced server World still he
     gate.ServerWorld().SetResource(W::TimeSampling{1, W::SamplingMode::ManualDelta});
     gate.ServerFrame();
     gate.ServerFrame();
-    REQUIRE_FALSE(gate.ServerWorld().Resource<N::NetOutbox>()->messages.empty());
+    // Each message is for every Peer, and there is one: the outbox holds what this connection would lose.
+    const std::size_t held = gate.ServerWorld().Resource<N::NetOutbox>()->messages.size();
+    REQUIRE(held > 0);
     gate.ReplaceServer();
     gate.Frames(5);
-    CHECK_MESSAGE(gate.ServerService().Session(gate.ConnectionId()).serverMessagesLost == 1,
-                  "[wt-t11] lost " << gate.ServerService().Session(gate.ConnectionId()).serverMessagesLost);
+    CHECK_MESSAGE(gate.ServerService().Session(gate.ConnectionId()).serverMessagesLost == held,
+                  "[wt-t11] lost " << gate.ServerService().Session(gate.ConnectionId()).serverMessagesLost << " of " << held);
 }
 
 TEST_CASE("replication: T12 W1 first: the bound client World is told, then the connection-scoped message comes [wt-t12-w1-first]") {
@@ -1091,10 +1124,14 @@ TEST_CASE("replication: T12 W1 first: the bound client World is told, then the c
 }
 
 TEST_CASE("replication: T12 W5 first: the connection-scoped message is handed out before the client World is told [wt-t12-w5-first]") {
+    // With latency the ServerWorld is not sent again before the connection-scoped message goes (another datagram).
     Holding hold;
     GateOptions options;
     options.where = 7;
-    Gate gate({}, 0, GameRules{15, true}, DropWhile(hold.on, hold.channel), false, options);
+    N::MemoryLinkSettings slow;
+    slow.aToB.fixedDelaySteps = 4;
+    slow.bToA.fixedDelaySteps = 4;
+    Gate gate(slow, 0, GameRules{15, true}, DropWhile(hold.on, hold.channel), false, options);
     gate.Frames(30);
     *hold.on = true;
     gate.ReplaceServer();

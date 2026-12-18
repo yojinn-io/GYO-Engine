@@ -348,6 +348,8 @@ Base::Result<std::unique_ptr<Product>, ProductStartupReport> Product::Build(Prod
         }
     }
     if (!errors.empty()) return Base::Err(ProductStartupReport({}, std::move(errors), {}));
+    // Every World takes its place once all have been prepared.
+    for (WorldSlot& slot : self.worlds_) slot.executor->GetWorld().SetResource(WorldSwap{true});
     return product;
 }
 
@@ -483,6 +485,8 @@ std::unique_ptr<Kernel::WorldExecutor> Product::MakeExecutor(WorldSlot& slot, co
                                                             Kernel::WorldOptions{slot.description.dynamicInsert});
     // Generating from the moment it is built, before its prepare functions (world-gen declaration 5.1, O-14).
     executor->GetWorld().SetResource(WorldGeneration{true, false});
+    // Built aside until it takes its place (O-8; world-generation-gate declaration revision 2, 2.1a).
+    executor->GetWorld().SetResource(WorldSwap{false});
     if (!slot.description.extractFrom.empty()) executor->GetWorld().SetResource(ExtractSourceSwaps{});
     return executor;
 }
@@ -1097,6 +1101,7 @@ Base::Result<void, OrchestrationError> Product::ReplaceWorldSteps(std::string_vi
     slot.registry.reset();
     slot.registry = std::move(registration.registry);
     slot.executor = std::move(fresh);
+    slot.executor->GetWorld().SetResource(WorldSwap{true});
     CountHolding(slot, true);
     slot.frame = std::move(registration.frame);
     slot.carries = std::move(registration.carries);

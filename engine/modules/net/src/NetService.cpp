@@ -30,7 +30,34 @@ std::optional<std::size_t> NetService::ChannelIndex(const std::string_view name)
     return std::nullopt;
 }
 
-NetSessionRecord NetService::Session(const std::uint32_t) const { return {}; }
+NetSessionRecord NetService::Session(const std::uint32_t connectionId) const {
+    if (options_.role == NetRole::Client) return clientSession_;
+    const auto found = sessions_.find(connectionId);
+    return found == sessions_.end() ? NetSessionRecord{} : found->second;
+}
+
+void NetService::ReleaseServerMessage(const std::uint32_t connectionId) {
+    const auto held = heldServerMessages_.find(connectionId);
+    if (held != heldServerMessages_.end() && held->second > 0) --held->second;
+}
+
+void NetService::AnnounceServerWorld(const std::uint32_t generation) {
+    announced_ = generation;
+    for (auto& [connectionId, held] : heldServerMessages_) {
+        sessions_[connectionId].serverMessagesLost += held;
+        held = 0;
+    }
+}
+
+HandshakeFacts NetService::ConnectionFacts() const {
+    HandshakeFacts facts;
+    facts.transportHash = TransportHash();
+    return facts;
+}
+
+void NetService::StartServer() {
+    if (options_.role == NetRole::Server && !server_) server_.emplace(options_.session, ConnectionFacts(), secret_, idSeed_, options_.admission);
+}
 
 std::uint64_t NetService::TransportHash() const {
     std::string text = "gyo.net.transport/1;";
@@ -49,32 +76,6 @@ NetTime NetService::Now() const {
     return NetTime{Time::NowNs()};
 }
 
-void NetService::SetFacts(const HandshakeFacts& facts, const NetTime now, const bool newWorld) {
-    if (options_.role == NetRole::Server) {
-        if (server_) {
-            server_->SetFacts(facts);
-        } else {
-            server_.emplace(options_.session, facts, secret_, idSeed_, options_.admission);
-        }
-        return;
-    }
-    static_cast<void>(newWorld);  // a client's new World is SetTarget's (its first frame)
-    if (!target_) return;  // a client World that connects to nothing (D-8)
-    // A session that ended stays until the next client World's SetTarget (D-8: no reconnect within a World).
-    if (!client_) {
-        // A salt per handshake, larger than the one before (D-8, S2): the IO layer's monotonic time in nanoseconds,
-        // or one more than the last when the clock has not moved. Limit: the monotonic clock is comparable only within
-        // one process, so a client started again may draw a smaller salt than its previous process; its handshake is
-        // then taken as an old one and dropped until the old connection times out (timeoutAfter, 10 s, shorter than
-        // the handshake timeout of 15 s).
-        lastSalt_ = std::max(lastSalt_ + 1, static_cast<std::uint64_t>(std::max<NetTime::rep>(now.count(), 0)));
-        // The epoch of the client World that asked for it goes with the connection (R2): given with the target, so a
-        // World replaced again before its first frame does not shift it.
-        ConnectRequest request{facts, target_->userId, target_->token, lastSalt_, targetEpoch_};
-        client_.emplace(options_.session, std::move(request), now);
-    }
-}
-
 void NetService::EndClient(const NetTime now) {
     if (!client_) return;
     client_->Close(now);
@@ -88,6 +89,9 @@ void NetService::EndClient(const NetTime now) {
 
 void NetService::SetTarget(const NetConnectTarget* target, const NetTime now, const std::uint32_t epoch) {
     targetEpoch_ = epoch;
+    // A new client World in its place: what the one before kept for a server World is gone with it (2.6).
+    clientSession_.clientMessagesLost += heldClientMessages_;
+    heldClientMessages_ = 0;
     std::optional<Target> wanted;
     if (target != nullptr) {
         // The server of this transport's kind: an address over the UDP socket the Module opened, an Endpoint over a
@@ -115,12 +119,23 @@ void NetService::SetTarget(const NetConnectTarget* target, const NetTime now, co
     const bool live = client_ && client_->State() != ClientState::Disconnected;
     if (wanted && target_ && *wanted == *target_ && live) return;  // the same connection goes on into the new World
     // Not kept: its last datagrams go to the old target now (a live one's Disconnect; one closed just before the
-    // replacement still has its Disconnect packets to send), and the next SetFacts opens a new one.
+    // replacement still has its Disconnect packets to send), and a new one is opened.
     EndClient(now);
     target_ = std::move(wanted);
     // A client World that connects to nothing closes the socket the Module opened (a Product back in a World that
     // names no server holds no port; it opens again with the next target). A Link the product gave stays its.
-    if (!target_ && !options_.link) link_.reset();
+    if (!target_) {
+        if (!options_.link) link_.reset();
+        return;
+    }
+    // A salt per handshake, larger than the one before (D-8, S2): the IO layer's monotonic time in nanoseconds, or one
+    // more than the last when the clock has not moved. Limit: the monotonic clock is comparable only within one
+    // process, so a client started again may draw a smaller salt than its previous process; its handshake is then taken
+    // as an old one and dropped until the old connection times out (timeoutAfter, 10 s, shorter than the handshake
+    // timeout of 15 s).
+    lastSalt_ = std::max(lastSalt_ + 1, static_cast<std::uint64_t>(std::max<NetTime::rep>(now.count(), 0)));
+    // The epoch of the client World that asked for it goes with the connection (R2).
+    client_.emplace(options_.session, ConnectRequest{ConnectionFacts(), target_->userId, target_->token, lastSalt_, targetEpoch_}, now);
 }
 
 void NetService::Failed(NetFailure failure) {
@@ -161,7 +176,6 @@ void NetService::Pump(const NetTime now) {
 
 void NetService::Flush(const NetTime now, Stamp stamp) {
     if (!link_) return;  // a client that has had no target: no socket, nothing to send
-    stamp.worldGeneration = generation_;
     if (server_) {
         for (auto& [to, datagram] : server_->Collect(now, stamp)) {
             if (auto sent = link_->Send(to, datagram); !sent) Failed(std::move(sent).error());

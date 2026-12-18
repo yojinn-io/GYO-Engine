@@ -416,13 +416,14 @@ TEST_CASE("client message: the protocol hash takes client messages, apart from s
     CHECK_MESSAGE(versioned.Hash() != client.Hash(), "[nc-hash] the codec version is in the hash");
 }
 
-TEST_CASE("client message: ends that differ in their client messages do not connect (ProtocolMismatch) [nc-mismatch]") {
+TEST_CASE("client message: ends that differ in their client messages: the client World is refused (ProtocolMismatch) [nc-mismatch]") {
     Pings game(1, false);
     game.Build();
-    game.Frames(6);
+    game.Frames(12);
     const auto* seen = game.ClientWorld().Resource<Seen>();
     REQUIRE(seen != nullptr);
-    REQUIRE(seen->disconnected.size() == 1);
-    CHECK(seen->disconnected[0].reason == N::DisconnectReason::ProtocolMismatch);
-    CHECK(game.PeerOf(5) == 0);
+    CHECK_MESSAGE(seen->disconnected.empty(), "the connection stays (the World is refused, Q9)");
+    REQUIRE(seen->refused.size() == 1);
+    CHECK(seen->refused[0].reason == N::DisconnectReason::ProtocolMismatch);
+    CHECK_MESSAGE(!game.Replica().generation.has_value(), "the refused client World mirrors nothing (it sends no client message)");
 }

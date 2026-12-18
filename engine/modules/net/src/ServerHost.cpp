@@ -79,7 +79,7 @@ void ServerHost::Respond(const Endpoint from, const std::span<const std::byte> b
     const std::uint32_t id = NewConnectionId();
     ConnectionSettings transport = settings_.transport;
     transport.connectionId = id;
-    peers_.emplace(id, Peer{from, request->userId, request->salt, request->epoch, std::nullopt, Connection(std::move(transport)), now, now, false, 0});
+    peers_.emplace(id, Peer{from, request->userId, request->salt, request->epoch, std::nullopt, false, Connection(std::move(transport)), now, now, false, 0});
     byEndpoint_[from.value] = id;
     events_.push_back(HostEvent{HostEventKind::Connected, id, request->userId, from, DisconnectReason::Closed});
     replies_.push_back(Reply{from, PacketKind::Accepted, id, {}});
@@ -153,9 +153,7 @@ std::vector<std::pair<Endpoint, std::vector<std::byte>>> ServerHost::Collect(con
         if (reply.kind == PacketKind::Accepted) {
             const auto peer = peers_.find(reply.connectionId);
             if (peer == peers_.end()) continue; // ended before its answer went out
-            Detail::EncodeAccepted(ConnectAccepted{reply.connectionId, peer->second.salt, stamp.tick, facts_.stepNanoseconds,
-                                                   stamp.worldGeneration, facts_.idRange},
-                                   reply.payload);
+            Detail::EncodeAccepted(ConnectAccepted{reply.connectionId, peer->second.salt}, reply.payload);
         }
         out.emplace_back(reply.to, Detail::HandshakeDatagram(reply.kind, reply.connectionId, stamp, reply.payload));
     }
@@ -207,19 +205,23 @@ std::uint32_t ServerHost::EpochOf(const std::uint32_t connectionId) const {
     return peer == peers_.end() ? 0 : peer->second.epoch;
 }
 
-void ServerHost::SetEpoch(const std::uint32_t connectionId, const std::uint32_t epoch) {
-    const auto peer = peers_.find(connectionId);
-    if (peer != peers_.end()) peer->second.epoch = epoch;
-}
 
 std::optional<std::uint32_t> ServerHost::AskedGenerationOf(const std::uint32_t connectionId) const {
     const auto peer = peers_.find(connectionId);
     return peer == peers_.end() ? std::nullopt : peer->second.generation;
 }
 
-void ServerHost::SetAskedGeneration(const std::uint32_t connectionId, const std::uint32_t generation) {
+bool ServerHost::RefusedOf(const std::uint32_t connectionId) const {
     const auto peer = peers_.find(connectionId);
-    if (peer != peers_.end()) peer->second.generation = generation;
+    return peer != peers_.end() && peer->second.refused;
+}
+
+void ServerHost::SetResync(const std::uint32_t connectionId, const std::uint32_t generation, const std::uint32_t epoch, const bool refused) {
+    const auto peer = peers_.find(connectionId);
+    if (peer == peers_.end()) return;
+    peer->second.generation = generation;
+    peer->second.epoch = epoch;
+    peer->second.refused = refused;
 }
 
 std::uint64_t ServerHost::BytesSentTo(const std::uint32_t connectionId) const {

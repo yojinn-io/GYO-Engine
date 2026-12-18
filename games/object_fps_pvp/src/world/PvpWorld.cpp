@@ -360,13 +360,13 @@ N::Codec<MatchInfo> MatchInfoCodec() {
             11};
 }
 
-N::Codec<LegMovesOn> LegMovesOnCodec() {
-    return {[](N::NetWriter& w, const LegMovesOn& v) {
+N::Codec<WorldLeg> WorldLegCodec() {
+    return {[](N::NetWriter& w, const WorldLeg& v) {
                 WriteId(w, v.arenaId);
                 WriteId(w, v.teamRulesId);
                 WriteId(w, v.stageId);
             },
-            [](N::NetReader& r, LegMovesOn& v) { return ReadId(r, v.arenaId) && ReadId(r, v.teamRulesId) && ReadId(r, v.stageId); }, 1};
+            [](N::NetReader& r, WorldLeg& v) { return ReadId(r, v.arenaId) && ReadId(r, v.teamRulesId) && ReadId(r, v.stageId); }, 1};
 }
 
 // ---- The body's shape and the queries against the walls
@@ -1466,19 +1466,50 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
     return {};
 }
 
-// Match, Main/Update after EndLeg (world-generation-gate declaration 6): once the next leg is due, each Peer is told
-// where the Match goes (LegMovesOn), once; a Peer that connects before the Match moves on is told in the frame it is
-// there (net makes Peers before Update). So after a frame every Peer there was told; the Match moves on once the
-// messages went to the connections (MoveOnToNextLeg).
-K::SystemResult AnnounceLeg(K::ResMut<NextLeg> next, K::Query<K::Read<N::Peer>> peers, K::MessageWriter<LegMovesOn> announce) {
-    if (!next.Read().due) return {};
-    peers.ForEach([&](const K::EntityId peer, const N::Peer&) {
-        if (next.Read().told.contains(peer)) return;
-        LegMovesOn told = next.Read().to;
-        told.peer = peer;
-        announce.Send(std::move(told));
-        next->told.insert(peer);
-    });
+// Match, Main/Update (world-generation-gate declaration revision 2, 3): each Peer that connects to this Match World is
+// told its leg (WorldLeg, connection-scoped: it reaches the Client whichever World it runs).
+K::SystemResult TellWorldLeg(K::MessageReader<N::PeerConnected> connected, K::Res<ThisLeg> leg, K::MessageWriter<WorldLeg> tell) {
+    for (const N::PeerConnected* peer : connected.Read()) {
+        WorldLeg told = leg->leg;
+        told.peer = peer->peer;
+        tell.Send(std::move(told));
+    }
+    return {};
+}
+
+// Client, Main/Update: follows the Match from one World to the next (world-generation-gate declaration revision 2, 3;
+// net's NetJoin::Manual). The legs the connection was told (WorldLeg) are kept by Match World generation, across Client
+// Worlds. A World that mirrors a Match World moves on once it was told that World was replaced and knows the leg of the
+// replacing one (in either order). A World that mirrors none joins the newest Match World it knows when that one plays
+// its own leg; else it moves on to that one's leg (the Client's program builds the game again on it).
+K::SystemResult FollowWorldLeg(K::MessageReader<N::FromServerWorld<WorldLeg>> legs, K::MessageReader<N::ServerWorldReplaced> replaced,
+                               K::Res<N::NetReplicaState> replica, K::Res<ThisLeg> own, K::ResMut<KnownLegs> known,
+                               K::ResMut<LegFollow> follow, K::MessageWriter<N::JoinServerWorld> join) {
+    const auto told = legs.Read();
+    if (!told.empty()) {
+        for (const N::FromServerWorld<WorldLeg>* leg : told) known->byGeneration[leg->generation] = leg->message;
+        while (known.Read().byGeneration.size() > kKnownLegs) known->byGeneration.erase(known->byGeneration.begin());
+    }
+    for (const N::ServerWorldReplaced* notice : replaced.Read()) {
+        if (notice->generation > follow.Read().replaced) follow->replaced = notice->generation;
+    }
+    if (follow.Read().moveTo) return {};
+    const auto& byGeneration = known.Read().byGeneration;
+    if (const std::optional<std::uint32_t> mirrored = replica->generation) {
+        const std::uint32_t to = follow.Read().replaced;
+        if (to <= *mirrored) return {};
+        if (const auto found = byGeneration.find(to); found != byGeneration.end()) follow->moveTo = found->second;
+        return {};
+    }
+    if (byGeneration.empty()) return {};
+    const auto& [generation, leg] = *byGeneration.rbegin();
+    if (!leg.SameLeg(own->leg)) {
+        follow->moveTo = leg;
+        return {};
+    }
+    if (follow.Read().joined == generation) return {};
+    follow->joined = generation;
+    join.Send(N::JoinServerWorld{generation});
     return {};
 }
 
@@ -2412,17 +2443,22 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // What a step took off the ground (written by the authority's MoveItems, read by its SearchItems), after the weapon
     // picked up: every authority number before it stays.
     A::AuthorityEntry(setup).Message<TakenOffGround>("TakenOffGround");
-    // Where the Match moves on to (world-generation-gate declaration 6), after what the step took off the ground: every
-    // wire id before it stays. On the flow's channel (a leave the Client sent before is read before it moves on).
+    // The leg of each Match World (world-generation-gate declaration revision 2, 3), after what the step took off the
+    // ground: every wire id before it stays. Connection-scoped, on the flow's channel.
     if (networked) {
-        r.Message<LegMovesOn>({.name = "LegMovesOn"});
-        N::NetEntry(setup).ServerMessage<LegMovesOn>("LegMovesOn", std::string(kMatchFlowChannel), LegMovesOnCodec(),
-                                                     [](const LegMovesOn& m) -> std::optional<K::EntityId> { return m.peer; });
+        r.Resource<ThisLeg>({.name = "ThisLeg"});
+        r.Message<WorldLeg>({.name = "WorldLeg"});
+        N::NetEntry net(setup);
+        net.ServerMessage<WorldLeg>("WorldLeg", std::string(kMatchFlowChannel), WorldLegCodec(),
+                                    [](const WorldLeg& m) -> std::optional<K::EntityId> { return m.peer; });
+        net.ConnectionScoped<WorldLeg>();
     }
-    if (end == WorldEnd::Match) {
-        K::SystemOptions announce = FrameSystem("AnnounceLeg", update, N::OnServer());
-        announce.mounts.front().after = {EndLegSystem{}};
-        r.AddSystem<&AnnounceLeg>(std::move(announce));
+    if (end == WorldEnd::Match) r.AddSystem<&TellWorldLeg>(FrameSystem("TellWorldLeg", update, N::OnServer()));
+    if (end == WorldEnd::Client) {
+        r.Resource<KnownLegs>({.name = "KnownLegs"});
+        r.Resource<LegFollow>({.name = "LegFollow"});
+        setup.CarryOver<KnownLegs>("KnownLegs");
+        r.AddSystem<&FollowWorldLeg>(FrameSystem("FollowWorldLeg", update, N::OnClient()));
     }
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -2447,16 +2483,16 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LegEnd{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
-        NextLeg next{.exists = end == WorldEnd::Match && options.movesOn, .due = false, .expect = {}, .to = {}, .told = {}};
-        if (next.exists) {
-            // The leg after this one (OnProgressLeg set movesOn: the expedition has one), on the same team rule.
-            GYO_ASSERT(options.expedition != nullptr && "movesOn is set from an expedition's progress");
-            const ExpeditionContent& expedition = options.content->expeditions[options.expedition->expedition];
-            const ExpeditionContent::Leg& after = expedition.legs[*LegAfter(expedition, options.expedition->leg)];
-            next.to = LegMovesOn{0, options.content->arenas[after.arena].id, options.content->rules.teamRules[options.teamRules].id,
-                                 options.content->rules.stages[after.stage].id};
+        world.SetResource(NextLeg{.exists = end == WorldEnd::Match && options.movesOn, .due = false, .expect = {}});
+        if (end != WorldEnd::Local) {
+            world.SetResource(ThisLeg{WorldLeg{0, arena.id, options.content->rules.teamRules[options.teamRules].id,
+                                               options.content->rules.stages[options.stage].id}});
         }
-        world.SetResource(std::move(next));
+        if (end == WorldEnd::Client) {
+            // The legs known come over from the Client World before (CarryOver, put before every prepare function).
+            if (world.Resource<KnownLegs>() == nullptr) world.SetResource(KnownLegs{});
+            world.SetResource(LegFollow{});
+        }
         world.SetResource(ActiveRules{options.content->rules.teamRules[played.teamRules].id, options.content->rules.stages[played.stage].id, played.digest});
         // The arena's furnishing: every object of its scene, at every end with the same ids -- with a net, placed at
         // both ends (net's Placed: the Match attaches them, it never spawns them).
@@ -2521,7 +2557,8 @@ O::WorldDescription Describe(WorldOptions options, const N::NetRole role) {
     // here (an empty list is every unit the Product carries).
     world.units = {"entity_ids", "world_time", "world_asset", "rollback", "authority", "net", "transform", "physics_3d"};
     world.options.Set(StepsAfterGenerating());
-    world.options.Set(N::NetWorldOptions{role, std::nullopt});
+    // A Client World joins the Match World that plays its own leg (FollowWorldLeg).
+    world.options.Set(N::NetWorldOptions{role, std::nullopt, role == N::NetRole::Client ? N::NetJoin::Manual : N::NetJoin::Automatic});
     world.options.Set(role == N::NetRole::Server ? kMatchIds : kClientIds);
     world.options.Set(A::AuthorityOptions{std::make_shared<A::ServerAuthorityStrategy>()});
     world.dynamicInsert = false;
@@ -2548,10 +2585,6 @@ Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, c
     const K::World& world = std::as_const(product.World("Game").GetWorld());
     const NextLeg* next = world.Resource<NextLeg>();
     if (next == nullptr || !next->due) return false;
-    // Every Peer there was told where the Match goes (AnnounceLeg, each frame after EndLeg); the World is built again
-    // only once those messages went to the connections (a frame without a step leaves them for the next one; the
-    // world-generation-gate declaration 6).
-    if (const N::NetOutbox* outbox = world.Resource<N::NetOutbox>(); outbox != nullptr && !outbox->messages.empty()) return false;
     const std::optional<std::size_t> after = LegAfter(content.expeditions[progress.expedition], progress.leg);
     GYO_ASSERT(after.has_value() && "NextLeg is due only when the expedition has a leg after this one");
     // The description reads progress as it builds the World: moved on first, put back when it cannot be built.

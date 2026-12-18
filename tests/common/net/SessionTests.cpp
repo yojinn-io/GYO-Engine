@@ -19,7 +19,17 @@ constexpr N::Endpoint kClient{5};
 
 N::HandshakeFacts ServerFacts() {
     N::HandshakeFacts facts;
-    facts.protocolHash = 0x1234;
+    facts.transportHash = 0x1234;
+    return facts;
+}
+
+// The connection's facts are the same at both ends.
+N::HandshakeFacts ClientFacts() { return ServerFacts(); }
+
+// A server World's facts, compared at a client World's resync (revision 2, 2.7).
+N::WorldFacts ServerWorldFacts() {
+    N::WorldFacts facts;
+    facts.registrationHash = 0x5678;
     facts.stepNanoseconds = 15'625'000;
     facts.idRange = {1, 1000};
     facts.fingerprint = std::string("1:server-fingerprint");
@@ -27,8 +37,8 @@ N::HandshakeFacts ServerFacts() {
 }
 
 // A client World with an authority strategy (K2, K3): the same facts but its own range.
-N::HandshakeFacts ClientFacts() {
-    N::HandshakeFacts facts = ServerFacts();
+N::WorldFacts ClientWorldFacts() {
+    N::WorldFacts facts = ServerWorldFacts();
     facts.idRange = {1001, 2000};
     return facts;
 }
@@ -68,7 +78,7 @@ N::PacketKind KindOf(const std::vector<std::byte>& datagram) { return N::DecodeP
 
 } // namespace
 
-TEST_CASE("handshake: matching facts connect, and the accept carries the server's tick, step and range") {
+TEST_CASE("handshake: matching facts connect, and the accept carries the connection, no World fact") {
     N::ServerHost host(Settings(), ServerFacts(), 77, 99);
     N::ClientSession client(Settings(), N::ConnectRequest{ClientFacts(), 42, Bytes({9, 9}), 0}, Ms(0));
     Wire wire{host, client};
@@ -80,10 +90,6 @@ TEST_CASE("handshake: matching facts connect, and the accept carries the server'
     REQUIRE(client.State() == N::ClientState::Connected);
     REQUIRE(client.Accepted().has_value());
     CHECK(client.Accepted()->connectionId != 0);
-    CHECK(client.Accepted()->tick == 501);
-    CHECK(client.Accepted()->worldGeneration == 3);
-    CHECK(client.Accepted()->stepNanoseconds == 15'625'000);
-    CHECK(client.Accepted()->idRange == N::IdRange{1, 1000});
     CHECK(host.ConnectionCount() == 1);
     const auto events = host.TakeEvents();
     REQUIRE(events.size() == 1);
@@ -103,7 +109,7 @@ constexpr N::DisconnectReason kConnected{};
 
 } // namespace
 
-TEST_CASE("handshake: each fact that differs is rejected with its own reason (G-3)") {
+TEST_CASE("handshake: each connection fact that differs is rejected with its own reason (G-3)") {
     REQUIRE(ReasonOf(ClientFacts()) == kConnected);
 
     auto version = ClientFacts();
@@ -112,32 +118,47 @@ TEST_CASE("handshake: each fact that differs is rejected with its own reason (G-
     CHECK(Shake(version).value_or(N::Rejection{}).detail.find("version") != std::string::npos);
 
     auto hash = ClientFacts();
-    hash.protocolHash = 0x9999;
-    CHECK_MESSAGE(ReasonOf(hash) == N::DisconnectReason::ProtocolMismatch, "a protocol hash that differs is ProtocolMismatch");
-    CHECK(Shake(hash).value_or(N::Rejection{}).detail.find("protocol hash") != std::string::npos);
-
-    auto step = ClientFacts();
-    step.stepNanoseconds = 16'666'667;
-    CHECK_MESSAGE(ReasonOf(step) == N::DisconnectReason::StepLengthMismatch, "a step length that differs is StepLengthMismatch");
-
-    auto range = ClientFacts();
-    range.idRange = {1000, 2000};
-    CHECK_MESSAGE(ReasonOf(range) == N::DisconnectReason::IdRangeOverlap, "overlapping allotter ranges are IdRangeOverlap");
-    CHECK(Shake(range).value_or(N::Rejection{}).detail == "client [1000, 2000], server [1, 1000]");
-
-    auto fingerprint = ClientFacts();
-    fingerprint.fingerprint = std::string("1:client-fingerprint");
-    CHECK_MESSAGE(ReasonOf(fingerprint) == N::DisconnectReason::FingerprintMismatch, "a fingerprint that differs is FingerprintMismatch");
+    hash.transportHash = 0x9999;
+    CHECK_MESSAGE(ReasonOf(hash) == N::DisconnectReason::ProtocolMismatch, "a transport hash that differs is ProtocolMismatch");
+    CHECK(Shake(hash).value_or(N::Rejection{}).detail.find("transport hash") != std::string::npos);
 }
 
-TEST_CASE("handshake: a client without an authority strategy is not compared on the fingerprint") {
-    auto k1 = ClientFacts();
+// The World's facts are compared at each resync (revision 2, 2.7), with the reasons the handshake had (G-3).
+std::optional<N::DisconnectReason> WorldReasonOf(const N::WorldFacts& client, const N::WorldFacts& server = ServerWorldFacts()) {
+    const auto mismatch = N::CompareWorldFacts(client, server);
+    return mismatch ? std::optional<N::DisconnectReason>(mismatch->reason) : std::nullopt;
+}
+
+TEST_CASE("handshake: each World fact that differs is refused with its own reason (G-3)") {
+    REQUIRE_FALSE(WorldReasonOf(ClientWorldFacts()).has_value());
+
+    auto hash = ClientWorldFacts();
+    hash.registrationHash = 0x9999;
+    CHECK_MESSAGE(WorldReasonOf(hash) == N::DisconnectReason::ProtocolMismatch, "a registration hash that differs is ProtocolMismatch");
+    CHECK(N::CompareWorldFacts(hash, ServerWorldFacts()).value_or(N::Rejection{}).detail.find("registration hash") != std::string::npos);
+
+    auto step = ClientWorldFacts();
+    step.stepNanoseconds = 16'666'667;
+    CHECK_MESSAGE(WorldReasonOf(step) == N::DisconnectReason::StepLengthMismatch, "a step length that differs is StepLengthMismatch");
+
+    auto range = ClientWorldFacts();
+    range.idRange = {1000, 2000};
+    CHECK_MESSAGE(WorldReasonOf(range) == N::DisconnectReason::IdRangeOverlap, "overlapping allotter ranges are IdRangeOverlap");
+    CHECK(N::CompareWorldFacts(range, ServerWorldFacts()).value_or(N::Rejection{}).detail == "client [1000, 2000], server [1, 1000]");
+
+    auto fingerprint = ClientWorldFacts();
+    fingerprint.fingerprint = std::string("1:client-fingerprint");
+    CHECK_MESSAGE(WorldReasonOf(fingerprint) == N::DisconnectReason::FingerprintMismatch, "a fingerprint that differs is FingerprintMismatch");
+}
+
+TEST_CASE("handshake: a client World without an authority strategy is not compared on the fingerprint") {
+    auto k1 = ClientWorldFacts();
     k1.fingerprint.reset();
-    CHECK_MESSAGE(ReasonOf(k1) == kConnected, "a client without a fingerprint (K1) connects to a server with one");
-    // A client with a fingerprint needs the server to have the same.
-    auto server = ServerFacts();
+    CHECK_MESSAGE(!WorldReasonOf(k1).has_value(), "a client World without a fingerprint (K1) is not refused by a server World with one");
+    // A client World with a fingerprint needs the server World to have the same.
+    auto server = ServerWorldFacts();
     server.fingerprint.reset();
-    CHECK(ReasonOf(ClientFacts(), server) == N::DisconnectReason::FingerprintMismatch);
+    CHECK(WorldReasonOf(ClientWorldFacts(), server) == N::DisconnectReason::FingerprintMismatch);
 }
 
 TEST_CASE("handshake: a response with another server's challenge is rejected") {
@@ -251,7 +272,7 @@ TEST_CASE("handshake: a newer handshake from the same endpoint that is refused l
     // From the same endpoint, with a larger salt: first a refused token, then facts that differ.
     auto stale = N::ConnectRequest{ClientFacts(), 42, Bytes({2}), 2};
     auto differs = N::ConnectRequest{ClientFacts(), 42, Bytes({1}), 3};
-    differs.facts.protocolHash = 0x9999;
+    differs.facts.transportHash = 0x9999;
     for (const auto& request : {stale, differs}) {
         N::ClientSession later(Settings(), request, Ms(2));
         Wire again{host, later};

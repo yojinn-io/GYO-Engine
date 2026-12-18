@@ -14,6 +14,7 @@
 #include "engine/kernel/World.hpp"
 #include "engine/net/UdpLink.hpp"
 #include "engine/orchestration/ScheduleSkeleton.hpp"
+#include "engine/orchestration/WorldSwap.hpp"
 #include "engine/rollback/Registrations.hpp"
 #include "engine/rollback/RollbackStrategy.hpp"
 #include "engine/rollback/Runtime.hpp"
@@ -41,30 +42,30 @@ std::uint64_t RandomSeed() {
     return (static_cast<std::uint64_t>(device()) << 32) ^ device();
 }
 
-Stamp StampOf(const WorldTime::Tick& tick) { return Stamp{static_cast<std::uint32_t>(tick.value), 0}; }
-
-HandshakeFacts Facts(const NetWorldLink& link, const WorldTime::FixedTime& fixed, const IdRange& range) {
-    HandshakeFacts facts;
-    // The registrations and the transport (the product's channels, the wire settings: NT-12 (2)), one hash.
-    const std::uint64_t registrations = link.registry ? link.registry->Hash() : NetRegistry{}.Hash();
-    const std::uint64_t transport = link.service != nullptr ? link.service->TransportHash() : 0;
-    facts.protocolHash = Base::Fnv1a64(std::to_string(registrations) + ";" + std::to_string(transport));
-    facts.stepNanoseconds = fixed.accumulator.Step();
-    facts.idRange = link.idRange.value_or(range);
-    facts.fingerprint = link.fingerprint;
-    return facts;
-}
-
 // Main/First (the apply point "in", O-12): every waiting datagram into the connection layer; every connection has
 // its Peer entity (spawned with PeerConnected; after the server's World was replaced, the open connections get new
-// ones and an empty ledger, paused until their client World asks for this World), and one that ended is despawned with PeerDisconnected. A Link failure since the last
-// frame is told with NetLinkFailed.
-SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnectTarget> target,
+// ones and an empty ledger, paused until their client World asks for this World), and one that ended is despawned
+// with PeerDisconnected. A Link failure since the last frame is told with NetLinkFailed. Only a World in its place
+// (Orchestration's WorldSwap) touches the connection layer (revision 2, 2.1a); every other net System follows what
+// this one read.
+SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnectTarget> target, Kernel::Res<Orchestration::WorldSwap> swap,
                         Kernel::Spawn<Kernel::Bundle<Peer, PeerLedger>> spawn, Kernel::Despawn despawn,
                         Kernel::MessageWriter<PeerConnected> connected, Kernel::MessageWriter<PeerReady> ready,
                         Kernel::MessageWriter<PeerDisconnected> disconnected, Kernel::MessageWriter<NetLinkFailed> failed) {
+    const bool swappedIn = swap.Present() && swap->swappedIn;
+    if (link.Read().swappedIn != swappedIn) link->swappedIn = swappedIn;
+    if (!swappedIn) return {};
     NetWorldLink& world = *link;
     NetService& service = *world.service;
+    if (world.role == NetRole::Server) {
+        // The first server World in its place makes the host; each one, at its first frame there, is the one the
+        // connections are told of (2.1b): what the one before held for them is lost.
+        service.StartServer();
+        if (!world.announced) {
+            world.announced = true;
+            service.AnnounceServerWorld(world.generation);
+        }
+    }
     if (world.targetPending) {
         // A client World's first frame (D-8): its connection. The same live one goes on; another, or none, ends it.
         // Every client World asks for the server World it mirrors with a resync (ApplyReplication).
@@ -103,14 +104,20 @@ SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnec
             auto peer = spawn.New(Peer{id, userId, {}}, std::move(ledger));
             if (!peer) return Base::Err(std::move(peer).error());
             world.peers[id] = *peer;
+            // The connection is told of this server World (2.2), after whatever the one before sent it.
+            if (Connection* connection = server->Find(id)) Detail::TellServerWorld(*connection, world.generation);
             connected.Send(PeerConnected{*peer, userId});
         }
-        // Each Peer whose client World asked for this server World (its resync, read at the end of a frame): from now
-        // on what this World writes to it is sent. Once in this World; a replacing World has its own.
+        // Each Peer whose client World asked for this server World and was not refused (its resync, read at the end of
+        // a frame): from now on what this World writes to it is sent. Once per client World (its epoch) in this World;
+        // a replacing World has its own (2.4).
         for (const auto& [id, peer] : world.peers) {
-            if (world.ready.contains(id) || server->AskedGenerationOf(id) != service.Generation()) continue;
-            world.ready.insert(id);
-            ready.Send(PeerReady{peer, server->UserIdOf(id)});
+            if (server->AskedGenerationOf(id) != world.generation || server->RefusedOf(id)) continue;
+            const std::uint32_t epoch = server->EpochOf(id);
+            const auto told = world.ready.find(id);
+            if (told != world.ready.end() && told->second == epoch) continue;
+            world.ready[id] = epoch;
+            ready.Send(PeerReady{peer, server->UserIdOf(id), epoch});
         }
         return {};
     }
@@ -153,14 +160,15 @@ SystemResult KeepPeerInBeing(Kernel::ExclusiveWorld<> world) {
     return {};
 }
 
-// What both SendNet signatures do: the World's facts, then the connection layer's datagrams, then the Peers'
-// drop counts.
-void Send(NetWorldLink& world, const WorldTime::Tick& tick, const WorldTime::FixedTime& fixed, const IdRange& range,
-          Kernel::Query<Kernel::Write<Peer>>& peers) {
+// Main/Last (the apply point "out", O-12): the connection layer's datagrams, stamped with the World's tick and, at the
+// server, its own generation (2.1b); then the Peers' drop counts. Nothing from a World not in its place (2.1a).
+SystemResult SendNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<WorldTime::Tick> tick, Kernel::Query<Kernel::Write<Peer>> peers) {
+    if (!link.Read().swappedIn) return {};
+    NetWorldLink& world = *link;
     NetService& service = *world.service;
     const NetTime now = service.Now();
-    service.SetFacts(Facts(world, fixed, range), now, false);
-    service.Flush(now, StampOf(tick));
+    const std::uint32_t generation = world.role == NetRole::Server ? world.generation : 0;
+    service.Flush(now, Stamp{static_cast<std::uint32_t>(tick->value), generation});
     if (ServerHost* server = service.Server()) {
         for (const auto& [id, entity] : world.peers) {
             const Connection* connection = server->Find(id);
@@ -171,18 +179,6 @@ void Send(NetWorldLink& world, const WorldTime::Tick& tick, const WorldTime::Fix
         auto peer = peers.GetMut<Peer>(world.clientPeer);
         if (const Connection* connection = client->Transport(); connection != nullptr && peer) peer->drops = connection->Stats().drops;
     }
-}
-
-// Main/Last (the apply point "out", O-12).
-SystemResult SendNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<WorldTime::Tick> tick, Kernel::Res<WorldTime::FixedTime> fixed,
-                     Kernel::Res<EntityIds::RangeAllotter> allotter, Kernel::Query<Kernel::Write<Peer>> peers) {
-    Send(*link, *tick, *fixed, IdRange{allotter->first, allotter->last}, peers);
-    return {};
-}
-// The same when the author gives the range (NetWorldOptions::idRange): RangeAllotter need not be registered.
-SystemResult SendNetGivenRange(Kernel::ResMut<NetWorldLink> link, Kernel::Res<WorldTime::Tick> tick,
-                               Kernel::Res<WorldTime::FixedTime> fixed, Kernel::Query<Kernel::Write<Peer>> peers) {
-    Send(*link, *tick, *fixed, IdRange{}, peers);
     return {};
 }
 
@@ -269,12 +265,7 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
     // A client World's connection (D-8): put by the product's prepare function or a replacement's extra.
     r.Resource<NetConnectTarget>({.name = "NetConnectTarget"});
     r.AddSystem<&ReceiveNet>(Detail::MountedAt(std::string(ReceiveNetSystem::kName), Orchestration::DefaultSchedules::first));
-    Kernel::SystemOptions send = Detail::MountedAt(std::string(SendNetSystem::kName), Orchestration::DefaultSchedules::last);
-    if (role->idRange) {
-        r.AddSystem<&SendNetGivenRange>(std::move(send));
-    } else {
-        r.AddSystem<&SendNet>(std::move(send));
-    }
+    r.AddSystem<&SendNet>(Detail::MountedAt(std::string(SendNetSystem::kName), Orchestration::DefaultSchedules::last));
     const std::string reason = "the net Module's apply point: each end runs its own connection layer";
     Detail::MarkOneEnd(setup, "ReceiveNet", reason);
     Detail::MarkOneEnd(setup, "SendNet", reason);
@@ -303,6 +294,8 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
         apply.mounts.front().after.push_back(ReceiveNetSystem{});
         r.AddSystem<&Detail::ApplyReplication>(std::move(apply));
         r.AddSystem<&Detail::NotifyReplica>(Detail::MountedAt("NotifyReplica", Orchestration::DefaultSchedules::preUpdate));
+        r.AddSystem<&Detail::TakeJoin>(Detail::MountedAt("TakeJoin", Orchestration::DefaultSchedules::last));
+        Detail::MarkOneEnd(setup, "TakeJoin", "the net Module reads the client World's join at the client");
         // The clock sync (D-9): a Tick writer of the time Module's list (WT-5), at the client only.
         r.Resource<ClockSync>({.name = "ClockSync"});
         Kernel::SystemOptions clock = Detail::MountedAt("SyncClock", Orchestration::DefaultSchedules::last);
@@ -333,19 +326,21 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
     NetService* service = setup.ProductBuffer().Find<NetService>();
     const NetRole worldRole = role->role;
     const std::optional<IdRange> givenRange = role->idRange;
+    const NetJoin join = role->join;
     const auto* authority = setup.Options<Authority::AuthorityOptions>();
     const bool strategy = authority != nullptr && authority->strategy != nullptr;
     // K3 (D-5): a client World with a rollback strategy writes what rolls back into the rollback Module's inbox.
     const auto* rollbackOptions = setup.Options<Rollback::RollbackOptions>();
     const std::shared_ptr<Rollback::RollbackStrategy> rollbackStrategy =
         worldRole == NetRole::Client && rollbackOptions != nullptr ? rollbackOptions->strategy : nullptr;
-    setup.Prepare([service, worldRole, givenRange, strategy, rollbackStrategy, &table](Kernel::World& world)
+    setup.Prepare([service, worldRole, givenRange, join, strategy, rollbackStrategy, &table](Kernel::World& world)
                       -> Base::Result<void, Orchestration::OrchestrationError> {
         // Check reported a World with a role and no NetService (NT-E1): no World is built then.
         NetWorldLink link;
         link.service = service;
         link.role = worldRole;
         link.idRange = givenRange;
+        link.join = join;
         link.registry = std::make_shared<const NetRegistry>(table.registry);
         link.valueBytesPerTick = table.valueBytesPerTick;
         link.spawnBytesPerTick = table.spawnBytesPerTick;
@@ -369,7 +364,8 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
         world.SetResource(NetWorldRole{worldRole});
         if (service != nullptr) {
             if (worldRole == NetRole::Server) {
-                service->BeginServerWorld();
+                // Its own generation from now on, whether it takes its place or not (2.1b).
+                link.generation = service->BeginServerWorld();
                 world.SetResource(NetOutbox{});
                 world.SetResource(NetPlacedRecord{});
                 world.SetResource(NetInbox{});
@@ -382,12 +378,7 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
                 world.SetResource(std::move(state));
                 world.SetResource(ClockSync{});
             }
-            const auto* fixed = world.Resource<WorldTime::FixedTime>();
-            const auto* allotter = world.Resource<EntityIds::RangeAllotter>();
-            const IdRange range = allotter != nullptr ? IdRange{allotter->first, allotter->last} : IdRange{};
-            if (worldRole == NetRole::Server) {
-                if (fixed != nullptr) service->SetFacts(Facts(link, *fixed, range), service->Now(), true);
-            } else {
+            if (worldRole == NetRole::Client) {
                 // Whom it connects to is the World's NetConnectTarget, which the product's prepare functions and a
                 // replacement's extra put after this one: read at the World's first frame (ReceiveNet).
                 link.targetPending = true;

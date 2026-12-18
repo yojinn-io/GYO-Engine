@@ -391,17 +391,6 @@ struct SimHandIn final {
     bool left = false;
 };
 
-// The Sim World's part of following the Match to its next leg (safehouse-phase2 declaration E2-e; world-generation-gate
-// declaration 6): the leg the Match said it moves on to (LegMovesOn), whether this World was told the Match's World was
-// replaced (net's ServerWorldReplaced), and the leg it moved on to once both came (the Frame World reads it in the
-// picture: ClientView::movedTo).
-struct SimLegs final {
-    static constexpr bool kInSummary = false;
-    std::optional<ClientView::MatchLeg> announced;
-    bool replaced = false;
-    std::optional<ClientView::MatchLeg> movedTo;
-};
-
 // What the sounds have already played for.
 struct ClientSound final {
     static constexpr bool kInSummary = false;
@@ -1912,19 +1901,6 @@ K::SystemResult NoteCarriedReplies(K::MessageReader<PW::CarriedReceived> receipt
     return {};
 }
 
-// Sim World, Main/Update: the Match moved on once it said where (LegMovesOn: the Match says it before it replaces its
-// World) and this World was told its World was replaced (net's ServerWorldReplaced); both are kept, so they may come in
-// either order, or in one frame. Until the game is built again on that leg, this World keeps the older one: it is sent
-// nothing of the Match's new World (net's World generation gate).
-K::SystemResult NoteLegMove(K::MessageReader<PW::LegMovesOn> moves, K::MessageReader<N::ServerWorldReplaced> replaced,
-                            K::ResMut<SimLegs> legs) {
-    for (const PW::LegMovesOn* move : moves.Read()) legs->announced = ClientView::MatchLeg{move->arenaId, move->teamRulesId, move->stageId};
-    if (!replaced.Read().empty()) legs->replaced = true;
-    if (legs.Read().movedTo || !legs.Read().replaced || !legs.Read().announced) return {};
-    legs->movedTo = legs.Read().announced;
-    return {};
-}
-
 // The single player's entry (save-loadout declaration 6.2): the list it entered with (ScreenChange::carried, the save's
 // carried list as the room read it), whether the Solo World's player made from it has been seen, whether the entries
 // it refused are in the save's stash, and why their write failed (empty: it did not).
@@ -3031,7 +3007,9 @@ WorldSnapshot SnapshotOf(K::World& world) {
         view.started = info->phase == PW::MatchPhase::Playing;
         view.matchId = info->matchId;
     }
-    if (const auto* legs = Find<SimLegs>(world)) view.movedTo = legs->movedTo;
+    if (const auto* follow = Find<PW::LegFollow>(world); follow != nullptr && follow->moveTo) {
+        view.movedTo = ClientView::MatchLeg{follow->moveTo->arenaId, follow->moveTo->teamRulesId, follow->moveTo->stageId};
+    }
     if (const auto* handIn = Find<SimHandIn>(world)) {
         view.receipt = handIn->receipt;
         view.outcome = handIn->outcome;
@@ -3224,8 +3202,6 @@ void BuildSim(O::WorldSetup& setup) {
     r.AddSystem<&SendHandIn>(InUpdate("object_fps_pvp.SendHandIn"));
     r.AddSystem<&SendLeave>(InUpdate("object_fps_pvp.SendLeave"));
     r.AddSystem<&NoteCarriedReplies>(InUpdate("object_fps_pvp.NoteCarriedReplies"));
-    r.Resource<SimLegs>({.name = "object_fps_pvp.SimLegs"});
-    r.AddSystem<&NoteLegMove>(InUpdate("object_fps_pvp.NoteLegMove"));
     BuildInteractionFocus(setup);
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
     GYO_ASSERT(exchange != nullptr && "the Client's Worlds need ConfigureClient (it makes their ClientExchange)");
@@ -3235,7 +3211,6 @@ void BuildSim(O::WorldSetup& setup) {
         world.SetResource(SimControls{});
         world.SetResource(ClientSessionEnd{});
         world.SetResource(SimHandIn{});
-        world.SetResource(SimLegs{});
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {
@@ -4164,6 +4139,9 @@ O::WorldDescription ClientSimWorld(ClientOptions options) {
         if (!SimPlays(screen.screen)) {
             // The rollback strategy of the description still asks which schedule is the step (RB-E10).
             RB::RollbackEntry(setup).StepSchedule();
+            // The legs the game World before knew (it carries them over) end here: this World carries nothing on, so a
+            // game after it (another connection) starts knowing none.
+            setup.Registrar().Resource<PW::KnownLegs>({.name = "KnownLegs"});
             return;
         }
         PW::BuildWorld(setup, {.content = options.content->game, .arena = ArenaOf(screen, options), .teamRules = RoomTeamRulesOf(screen, options),

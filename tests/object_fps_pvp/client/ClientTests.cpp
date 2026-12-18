@@ -9480,16 +9480,14 @@ namespace {
 // A multiplayer game on the first leg of an expedition of the test's own (the shipped safehouse, then the leg next, then
 // the safehouse again; survival: each sets off alone), its save as
 // MultiSave() in directory. The Match's program moves on after each of its frames; the other Client's World is built
-// again on the leg the Match said it moves on to (LegMovesOn) once it was told the Match's World was replaced, as a
-// Client that follows does.
+// again on the leg its World says (world::LegFollow::moveTo: told the Match's World was replaced and that World's leg,
+// WorldLeg), as a Client that follows does.
 struct LegsGame {
     std::shared_ptr<const PW::GameContent> content;
     std::shared_ptr<PW::ExpeditionProgress> progress;
     std::shared_ptr<Leg> otherLeg = std::make_shared<Leg>(Leg{SafehouseArena(), SafehouseStage()});
-    // What the other Client was told, and how much of it it has followed.
+    // What the other Client was told.
     std::shared_ptr<LegsTold> otherTold = std::make_shared<LegsTold>();
-    std::size_t otherFollowed = 0;
-    std::size_t otherFollowedLegs = 0;
     std::unique_ptr<Setup> setup;
     explicit LegsGame(const TempDirectory& directory, const Leg next) {
         WriteStart(directory, MultiSave());
@@ -9506,11 +9504,10 @@ struct LegsGame {
                                    SafehouseArena(), Survival(), NotingLegs(otherTold), SafehouseStage(), LegOf(otherLeg));
         setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
         setup->afterOtherFrame = [this] {
-            if (otherTold->generations.size() <= otherFollowed || otherTold->legs.size() <= otherFollowedLegs) return;
-            const std::optional<Leg> next = LegNamed(*content, otherTold->legs.back());
+            const PW::LegFollow* follow = GameWorld(*setup->other).Resource<PW::LegFollow>();
+            if (follow == nullptr || !follow->moveTo) return;
+            const std::optional<Leg> next = LegNamed(*content, *follow->moveTo);
             REQUIRE(next.has_value());
-            otherFollowed = otherTold->generations.size();
-            otherFollowedLegs = otherTold->legs.size();
             *otherLeg = *next;
             REQUIRE(static_cast<bool>(setup->other->ReplaceWorld("Game", {})));
         };
@@ -9607,7 +9604,7 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     CHECK_MESSAGE(setup.match->Generating("Game") == false, "the Match's World generated");
 }
 
-TEST_CASE("client: legs: told the Match's World was replaced before where it moves on (that message lost twice), the Client follows to it") {
+TEST_CASE("client: legs: the new Match World's ServerWorld and leg lost twice, the Client follows once they come") {
     TempDirectory directory;
     const auto training = ShippedContent()->FindStage("training");
     REQUIRE(training.has_value());
@@ -9616,22 +9613,22 @@ TEST_CASE("client: legs: told the Match's World was replaced before where it mov
     setup.Shown();
     const PW::PlayerInput look = game.AtGate();
     // From now on the Match sends the Client nothing else on the flow's channel: its first two datagrams with it (the
-    // LegMovesOn and its first resend) are lost; the next one arrives. Whether a datagram of the Match's next World (its
-    // stamp: the Client is told of the replacement from it) arrived before that is kept.
+    // new World's WorldLeg and its first resend) are lost; the next one arrives. The new World's ServerWorld goes in the
+    // same frame (written when its Peer is made, WorldLeg at its PeerConnected): it is in those datagrams, lost with them
+    // (which comes first when they travel apart is net's T12).
     const std::size_t flow = *setup.client->Buffer().Find<N::NetService>()->ChannelIndex(PW::kMatchFlowChannel);
     auto lost = std::make_shared<int>(0);
-    auto arrived = std::make_shared<bool>(false);
-    auto stampedFirst = std::make_shared<bool>(false);
-    *setup.loseAtClient = [flow, lost, arrived, stampedFirst](const std::span<const std::byte> datagram) {
+    auto withServerWorld = std::make_shared<int>(0);
+    *setup.loseAtClient = [flow, lost, withServerWorld](const std::span<const std::byte> datagram) {
         const auto summary = N::Connection::Inspect(datagram);
         if (!summary) return false;
         const bool onFlow = summary->piecesPerChannel.size() > flow && summary->piecesPerChannel[flow] != 0;
         if (onFlow && *lost < 2) {
             ++*lost;
+            const bool structure = summary->piecesPerChannel.size() > N::kStructureChannel && summary->piecesPerChannel[N::kStructureChannel] != 0;
+            if (structure) ++*withServerWorld;
             return true;
         }
-        if (onFlow) *arrived = true;
-        if (!*arrived && summary->header.worldGeneration >= 2) *stampedFirst = true;
         return false;
     };
     OtherUsesGate(setup, look);
@@ -9639,7 +9636,7 @@ TEST_CASE("client: legs: told the Match's World was replaced before where it mov
     const std::string corners = ShippedContent()->arenas[BareArena()].id;
     const bool followed = FramesUntil(setup, [&] { return setup.Screen().arena == corners; }, 6000);
     REQUIRE(*lost == 2);
-    REQUIRE_MESSAGE(*stampedFirst, "a datagram of the Match's next World arrived before where it moves on");
+    REQUIRE_MESSAGE(*withServerWorld == 2, "the new World's ServerWorld was lost with its leg");
     REQUIRE_MESSAGE(followed, "[pvp-legs-client-late-announce] the Client follows once it is told where");
     CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-legs-client-late-announce] the leg's stage");
 }

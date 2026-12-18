@@ -90,9 +90,12 @@ struct HandInSession {
         match = BuildMatch(content, std::make_shared<HubLink>(serverEnds), seats, [c = clock] { return *c; }, 0, {}, 60, 0, {}, {}, adjust);
         clients.resize(static_cast<std::size_t>(endpoints));
     }
+    // The Client is built on the Match's stage (a Client World joins the Match World of its own leg).
     void Connect(const std::size_t endpoint, const std::uint64_t user) {
+        const std::optional<std::size_t> stage = content->FindStage(Match().Resource<PW::ThisLeg>()->leg.stageId);
+        REQUIRE(stage.has_value());
         clients[endpoint] = BuildClient(content, std::make_shared<N::MemoryLink>(links[endpoint].second), user, [c = clock] { return *c; },
-                                        0, 0, AddDriver);
+                                        0, 0, AddDriver, *stage);
     }
     // The Client closes (as a program whose window closes): the Match sees the connection end at once.
     void Close(const std::size_t endpoint) {

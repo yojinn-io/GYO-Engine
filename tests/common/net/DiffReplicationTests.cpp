@@ -1072,7 +1072,7 @@ TEST_CASE("diff: T13 ReplicateDiff<Trail> hashes Trail's and its operation's sha
     CHECK((*trail)->diff->hashText == "gen={vec<i32>}:v=1:diff={u8,i32,i32}");
 }
 
-TEST_CASE("diff: T13 a server that replicates Trail whole and a client that replicates it as a Diffable do not connect") {
+TEST_CASE("diff: T13 a server that replicates Trail whole and a client that replicates it as a Diffable: the client World is refused") {
     auto clock = std::make_shared<N::NetTime>(0);
     auto reader = [clock] { return *clock; };
     auto links = N::MemoryLink::Pair({});
@@ -1096,8 +1096,9 @@ TEST_CASE("diff: T13 a server that replicates Trail whole and a client that repl
         *clock += Ms(16);
     }
     const Seen& seen = SeenIn((*c)->World("Net").GetWorld());
-    REQUIRE(!seen.disconnected.empty());
-    CHECK(seen.disconnected[0].reason == N::DisconnectReason::ProtocolMismatch);
+    CHECK_MESSAGE(seen.disconnected.empty(), "the connection stays (the World is refused, Q9)");
+    REQUIRE(!seen.refused.empty());
+    CHECK(seen.refused[0].reason == N::DisconnectReason::ProtocolMismatch);
 }
 
 TEST_CASE("diff: T14 T17 the entry: an empty history only applies; a refused operation changes nothing and is not recorded") {

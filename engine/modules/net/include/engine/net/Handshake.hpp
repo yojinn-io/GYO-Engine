@@ -33,9 +33,11 @@ namespace GYO::Engine::Net {
 // 6: the reliable channel carries the product's client messages (ClientMessage, kind 7; save-loadout declaration 5.2).
 // 7: the channels (net channels declaration 4.3): structure on 0, values on 1, confirmations, resyncs and DiffReset on
 // 2, inputs on 3, the product's messages on the product's channels from 4 (a client of 6 reads them on others).
-// 8: the World generation gate (world-generation-gate declaration 5.5): after the server's World was replaced, a
-// connection's client World is sent nothing until it asks with a resync of the current generation (a client of 7
-// would wait for a replication that never comes).
+// 8: the World transition protocol (world-generation-gate declaration revision 2): the handshake compares only the
+// connection's facts (version, transport) and the accept carries no World fact; a server World tells each connection
+// of itself (ServerWorld) and sends it nothing until its client World asks with a resync that carries the client
+// World's facts, refused (ResyncRefused) when they differ; connection-scoped server messages (a client of 7 would
+// wait for a replication that never comes).
 inline constexpr std::uint32_t kNetProtocolVersion = 8;
 
 // Why a connection ended or was never made. Zero is not a reason.
@@ -73,18 +75,28 @@ struct IdRange final {
     friend constexpr bool operator==(const IdRange&, const IdRange&) noexcept = default;
 };
 
-// What one end brings to the comparison (declaration D-6, F15).
+// What one end brings to the handshake (declaration D-6, F15): the connection's facts, the same for every World of
+// the Product (revision 2, 2.7).
 struct HandshakeFacts final {
     std::uint32_t protocolVersion = kNetProtocolVersion;
-    // The hash of the net Module's registrations (step 2 adds replication; step 1b hashes the empty list).
-    std::uint64_t protocolHash = 0;
+    // The product's channels and the wire settings (NetService::TransportHash).
+    std::uint64_t transportHash = 0;
+
+    friend bool operator==(const HandshakeFacts&, const HandshakeFacts&) = default;
+};
+
+// What a client World and a server World compare when the client World asks for that server World (its resync;
+// revision 2, 2.7): each World's own, compared again for every World.
+struct WorldFacts final {
+    // The hash of the World's net registrations (NetRegistry::Hash).
+    std::uint64_t registrationHash = 0;
     // The World's fixed step length.
     std::int64_t stepNanoseconds = 0;
     IdRange idRange;
     // The consistency fingerprint's text, when the World has an authority strategy (K2, K3); none for K1.
     std::optional<std::string> fingerprint;
 
-    friend bool operator==(const HandshakeFacts&, const HandshakeFacts&) = default;
+    friend bool operator==(const WorldFacts&, const WorldFacts&) = default;
 };
 
 struct ConnectRequest final {
@@ -104,14 +116,12 @@ struct ConnectRequest final {
     friend bool operator==(const ConnectRequest&, const ConnectRequest&) = default;
 };
 
+// The connection's, nothing of a World: a World's facts are compared at its resync, and the server World a connection
+// meets tells it of itself (revision 2, 2.7).
 struct ConnectAccepted final {
     std::uint32_t connectionId = 0;
     // The salt of the handshake it answers: a client takes only the accept of its own handshake (S2).
     std::uint64_t salt = 0;
-    std::uint32_t tick = 0;
-    std::int64_t stepNanoseconds = 0;
-    std::uint32_t worldGeneration = 0;
-    IdRange idRange;
 
     friend bool operator==(const ConnectAccepted&, const ConnectAccepted&) = default;
 };
@@ -139,10 +149,13 @@ struct SessionSettings final {
     ConnectionSettings transport;
 };
 
-// The first mismatch between a client's facts and the server's, in the order version, protocol hash, step
-// length, id ranges, fingerprint; nullopt when they agree. A client without a fingerprint (K1) is not
-// compared on it; a client with one needs the server to have the same.
+// The first mismatch between a client's connection facts and the server's, version then transport; nullopt when they
+// agree.
 [[nodiscard]] std::optional<Rejection> CompareFacts(const HandshakeFacts& client, const HandshakeFacts& server);
+// The first mismatch between a client World's facts and a server World's, in the order registrations, step length,
+// id ranges, fingerprint; nullopt when they agree. A client World without a fingerprint (K1) is not compared on it;
+// one with a fingerprint needs the server World to have the same.
+[[nodiscard]] std::optional<Rejection> CompareWorldFacts(const WorldFacts& client, const WorldFacts& server);
 
 namespace Detail {
 

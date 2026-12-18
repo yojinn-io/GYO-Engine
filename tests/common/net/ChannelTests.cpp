@@ -122,6 +122,14 @@ K::SystemResult LogMessages(K::MessageReader<Blob> blobs, K::MessageReader<Note>
     }
     return {};
 }
+// A connection-scoped Blob (NetEntry::ConnectionScoped) is handed out as FromServerWorld<Blob>.
+K::SystemResult LogScopedBlobs(K::MessageReader<N::FromServerWorld<Blob>> blobs, K::Query<K::Read<Marker>> markers, K::ResMut<ChannelLog> log) {
+    for (const N::FromServerWorld<Blob>* blob : blobs.Read()) {
+        ++log->blobs;
+        if (!markers.Contains(blob->message.entity)) ++log->blobsBeforeEntity;
+    }
+    return {};
+}
 K::SystemResult CountPings(K::MessageReader<N::FromPeer<Ping>> pings, K::ResMut<ServerLog> log) {
     log->pings += pings.Read().size();
     return {};
@@ -144,7 +152,7 @@ struct Layout {
     std::string blob = std::string(kTestChannel);
     std::string note = std::string(kTestChannel);
     std::string ping = std::string(kTestChannel);
-    bool independentBlob = false;
+    bool connectionScopedBlob = false;
 };
 
 void RegisterChannelGame(O::WorldSetup& s, const Script& script, const Layout& layout) {
@@ -160,10 +168,11 @@ void RegisterChannelGame(O::WorldSetup& s, const Script& script, const Layout& l
     net.Replicate<Marker>("Marker", MarkerCodec());
     net.ServerMessage<Blob>("Blob", layout.blob, PointerCodec<Blob>());
     net.ServerMessage<Note>("Note", layout.note, PointerCodec<Note>());
-    if (layout.independentBlob) net.Independent<Blob>();
+    if (layout.connectionScopedBlob) net.ConnectionScoped<Blob>();
     net.ClientMessage<Ping>("Ping", layout.ping, PingCodec());
     r.AddSystem<&RunScript>(Fixed("RunScript", true));
     r.AddSystem<&LogMessages>(InMain("LogMessages", false));
+    if (layout.connectionScopedBlob) r.AddSystem<&LogScopedBlobs>(InMain("LogScopedBlobs", false));
     r.AddSystem<&CountPings>(InMain("CountPings", true));
     s.Prepare([script](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
         world.SetResource(script);
@@ -322,15 +331,16 @@ Timeline RunHeadOfLine(const bool lose) {
 }
 
 // A run where the structure of tick 20 (150 entities: several pieces) loses its first datagram, so the server message
-// of that tick (on a channel of kind, 16 bytes) arrives before it. independent: the Blob does not wait.
-Timeline RunStructureLost(const N::ChannelKind kind, const bool lose, const bool independent) {
+// of that tick (on a channel of kind, 16 bytes) arrives before it. connectionScoped: the Blob is the connection's and
+// does not wait.
+Timeline RunStructureLost(const N::ChannelKind kind, const bool lose, const bool connectionScoped) {
     Script script;
     script.spawnAt = {20};
     script.spawnCount = {{20, 150}};
     script.blobAt = {{20, 16}};
     Layout layout;
     layout.channels[0].kind = kind;
-    layout.independentBlob = independent;
+    layout.connectionScopedBlob = connectionScoped;
     Duo duo(script, layout);
     if (lose) {
         duo.serverLink->drop = [&duo](const std::span<const std::byte> datagram) {
@@ -485,19 +495,19 @@ TEST_CASE("channel: C4 the protocol hash takes the channels and the wire setting
                   }) == base,
                   "[nch-c4-sender-only] priorities and resend settings are the sender's");
 
-    // The registrations: the channel a message goes on, and whether it waits for the structure.
-    auto registryWith = [](const std::string& channel, const bool independent, const bool client) {
+    // The registrations: the channel a message goes on, and whether it is the connection's.
+    auto registryWith = [](const std::string& channel, const bool connectionScoped, const bool client) {
         N::NetRegistry registry;
         auto entry = std::make_shared<N::MessageEntry<Ping>>();
         entry->name = "Ping";
         entry->channel = channel;
-        entry->independent = independent;
+        entry->connectionScoped = connectionScoped;
         (client ? registry.clientMessages : registry.messages).push_back(entry);
         return registry.Hash();
     };
     CHECK_MESSAGE(registryWith("a", false, false) != registryWith("b", false, false), "[nch-c4-message-channel] a server message's channel");
     CHECK_MESSAGE(registryWith("a", false, true) != registryWith("b", false, true), "[nch-c4-message-channel] a client message's channel");
-    CHECK_MESSAGE(registryWith("a", false, false) != registryWith("a", true, false), "[nch-c4-independent] an independent server message");
+    CHECK_MESSAGE(registryWith("a", false, false) != registryWith("a", true, false), "[nch-c4-connection-scoped] a connection-scoped server message");
     // Without server and client messages the registrations hash as before the channels.
     CHECK_MESSAGE(N::NetRegistry{}.Hash() == GYO::Engine::Base::Fnv1a64("gyo.net.registrations/3;"), "[nch-c4-pinned] an empty registry");
 
@@ -727,13 +737,13 @@ TEST_CASE("channel: C11 a server message a client World holds stays held when th
                   "[nch-c11-balance] received = handed out + dropped + held");
 }
 
-TEST_CASE("channel: C12 an independent server message does not wait for the structure") {
+TEST_CASE("channel: C12 a connection-scoped server message does not wait for the structure") {
     const Timeline control = RunStructureLost(N::ChannelKind::OrderedReliable, false, true);
     const Timeline lossy = RunStructureLost(N::ChannelKind::OrderedReliable, true, true);
     REQUIRE(lossy.lost == 1);
     REQUIRE_MESSAGE(control.blobFrame >= 0, "[nch-control] without loss the message is handed out");
     CHECK_MESSAGE(lossy.entityFrame > control.entityFrame, "the structure was held back by the loss");
-    CHECK_MESSAGE(lossy.blobFrame == control.blobFrame, "[nch-c12-at-once] the independent Blob is handed out as without the loss");
+    CHECK_MESSAGE(lossy.blobFrame == control.blobFrame, "[nch-c12-at-once] the connection-scoped Blob is handed out as without the loss");
     CHECK_MESSAGE(lossy.log.blobsBeforeEntity == 1, "[nch-c12-before-entity] before its entity");
     // The same Blob registered as an ordinary one waits.
     const Timeline waiting = RunStructureLost(N::ChannelKind::OrderedReliable, true, false);

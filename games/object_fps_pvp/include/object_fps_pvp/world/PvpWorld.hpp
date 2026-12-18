@@ -33,6 +33,11 @@
 //                                                (CarriedOut), then the player and its items are gone (one in a vacant
 //                                                seat departs, nothing sent)
 //                       ControlOwnPlayer         Client only: PeerControls and PlayerInput on the player it owns
+//                       TellWorldLeg             Match only: each Peer that connects is told this World's leg
+//                                                (WorldLeg, connection-scoped)
+//                       FollowWorldLeg           Client only: the legs told, by Match World (KnownLegs, carried); joins
+//                                                the Match World of its own leg, or the leg to build the game on again
+//                                                (LegFollow::moveTo)
 //   Main/Update         LoadArena                every end, while the World generates: its arena's map from the asset
 //                                                store, then the walls on a worker (world/ArenaLoad.hpp; MapLoad)
 //   Main/PreUpdate      FollowMatchContent       Client only: whether it plays the Match's team rule and arena with
@@ -397,34 +402,60 @@ struct LegEnd final {
     bool ended = false;
 };
 void HashValue(K::Hasher&, const LegEnd&);
-// Match -> a Client (peer, a net ServerMessage on kMatchFlowChannel; world-generation-gate declaration 6): the Match
-// moves on to this leg -- its arena, team rule and stage (content ids). The Match tells every Peer before it builds its
-// World again on that leg (the game's rule: before each replacement of its World the Match says what comes next); a
-// Client follows once it was told this and told its Match's World was replaced (net's ServerWorldReplaced), in either
-// order. The Peer is not on the wire: a Client reads 0.
-struct LegMovesOn final {
+// Match -> a Client (peer, a connection-scoped net ServerMessage on kMatchFlowChannel; world-generation-gate declaration
+// revision 2, 3): the leg this Match World plays -- its arena, team rule and stage (content ids). Each Match World tells
+// each Peer when it connects to it; a Client reads it as FromServerWorld<WorldLeg> in whichever World it runs. The Peer
+// is not on the wire: a Client reads 0.
+struct WorldLeg final {
     static constexpr bool kInSummary = false;
     K::EntityId peer = 0;
     std::string arenaId;
     std::string teamRulesId;
     std::string stageId;
-    friend bool operator==(const LegMovesOn&, const LegMovesOn&) = default;
+    // The same leg (the Peer aside).
+    [[nodiscard]] bool SameLeg(const WorldLeg& other) const {
+        return arenaId == other.arenaId && teamRulesId == other.teamRulesId && stageId == other.stageId;
+    }
+    friend bool operator==(const WorldLeg&, const WorldLeg&) = default;
+};
+
+// The leg this World is built on (both networked ends): the WorldLeg a Match World tells, a Client World's own.
+struct ThisLeg final {
+    static constexpr bool kInSummary = false;
+    WorldLeg leg;
+};
+
+// A Client: the leg of each Match World its connection met (WorldLeg, by the Match World's generation; the newest
+// kKnownLegs), carried from one Client World to the next (CarryOver).
+inline constexpr std::size_t kKnownLegs = 4;
+struct KnownLegs final {
+    static constexpr bool kInSummary = false;
+    std::map<std::uint32_t, WorldLeg> byGeneration;
+};
+
+// A Client World following the Match (world-generation-gate declaration revision 2, 3; net's NetJoin::Manual): the
+// Match World it asked to join, the newest Match World it was told replaced the one it mirrors (net's
+// ServerWorldReplaced), and the leg to build the game on again (moveTo, read by the Client's program): the replacing
+// Match World's leg once it is known, or, while this World mirrors none, the leg of the newest Match World it knows
+// when that is not its own.
+struct LegFollow final {
+    static constexpr bool kInSummary = false;
+    std::optional<std::uint32_t> joined;
+    std::uint32_t replaced = 0;
+    std::optional<WorldLeg> moveTo;
 };
 
 // The Match: the leg after this one (safehouse-phase2 declaration E2-J2, J3). exists: the Match moves on from this leg
 // (WorldOptions::movesOn), to (the Peer aside: which one).
 // Once the leg has ended (LegEnd) and every connected player that set off is ready to go, EndLeg sets due, once: the
-// users connected then are those the next leg waits for (expect), and the players in vacant seats depart. From then on
-// AnnounceLeg tells each Peer where the Match goes (LegMovesOn), once (told), a Peer that connects later too. The Match's
-// program reads it after the frame and builds the World again on the next leg once those messages went to their
-// connections (MoveOnToNextLeg).
+// users connected then are those the next leg waits for (expect), and the players in vacant seats depart. The Match's
+// program reads it after the frame and builds the World again on the next leg (MoveOnToNextLeg); the new World tells
+// each Peer its leg (WorldLeg).
 struct NextLeg final {
     static constexpr bool kInSummary = false;
     bool exists = false;
     bool due = false;
     std::vector<std::uint64_t> expect;
-    LegMovesOn to;
-    std::set<K::EntityId> told;
 };
 
 // EndLeg as an order target (the Match's Main/Update, before SettleRounds).

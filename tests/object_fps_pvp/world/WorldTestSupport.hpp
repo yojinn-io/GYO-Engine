@@ -451,11 +451,11 @@ inline std::function<void(PW::WorldOptions&)> LegOf(std::shared_ptr<const Leg> l
 }
 
 // What a Client World was told of the Match, kept by a test across the Client's Worlds: the generations of the Match's
-// Worlds that replaced the one it mirrors (net's ServerWorldReplaced) and the legs the Match said it moves on to
-// (LegMovesOn), each in the order told.
+// Worlds that replaced the one it mirrors (net's ServerWorldReplaced), in the order told, and the leg of each Match World
+// its connection met (WorldLeg), by generation.
 struct LegsTold final {
     std::vector<std::uint32_t> generations;
-    std::vector<PW::LegMovesOn> legs;
+    std::map<std::uint32_t, PW::WorldLeg> legs;
 };
 
 struct LegsToldKept final {
@@ -463,10 +463,10 @@ struct LegsToldKept final {
     std::shared_ptr<LegsTold> told;
 };
 
-inline K::SystemResult KeepLegsTold(K::MessageReader<N::ServerWorldReplaced> replaced, K::MessageReader<PW::LegMovesOn> moves,
-                                    K::Res<LegsToldKept> kept) {
+inline K::SystemResult KeepLegsTold(K::MessageReader<N::ServerWorldReplaced> replaced,
+                                    K::MessageReader<N::FromServerWorld<PW::WorldLeg>> legs, K::Res<LegsToldKept> kept) {
     for (const N::ServerWorldReplaced* notice : replaced.Read()) kept->told->generations.push_back(notice->generation);
-    for (const PW::LegMovesOn* move : moves.Read()) kept->told->legs.push_back(*move);
+    for (const N::FromServerWorld<PW::WorldLeg>* leg : legs.Read()) kept->told->legs[leg->generation] = leg->message;
     return {};
 }
 
@@ -491,8 +491,8 @@ inline std::function<void(O::WorldDescription&)> NotingLegs(std::shared_ptr<Legs
     };
 }
 
-// The leg a LegMovesOn names in content (none: an id content lacks).
-inline std::optional<Leg> LegNamed(const PW::GameContent& content, const PW::LegMovesOn& move) {
+// The leg a WorldLeg names in content (none: an id content lacks).
+inline std::optional<Leg> LegNamed(const PW::GameContent& content, const PW::WorldLeg& move) {
     const auto arena = content.FindArena(move.arenaId);
     const auto stage = content.FindStage(move.stageId);
     if (!arena || !stage) return std::nullopt;
@@ -651,9 +651,12 @@ struct Session {
         auto reader = [c = clock] { return *c; };
         match = BuildMatch(matchContent ? matchContent : ShippedContent(), std::make_shared<HubLink>(serverEnds), seats, reader, matchArena,
                            std::move(expectUsers), startDeadlineSeconds, teamRules, std::move(playerNames), std::move(carried), adjust, wrapMatch);
+        // The Clients are built on the Match's stage (a Client World joins the Match World of its own leg).
+        const std::optional<std::size_t> stage = clientContent->FindStage(GameWorld(*match).Resource<PW::ThisLeg>()->leg.stageId);
+        REQUIRE(stage.has_value());
         for (int i = 0; i < clientCount; ++i) {
             clients.push_back(BuildClient(clientContent, std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second),
-                                          static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), teamRules));
+                                          static_cast<std::uint64_t>(i + 1), reader, clientArena.value_or(matchArena), teamRules, {}, *stage));
         }
     }
     K::World& Match() { return GameWorld(*match); }
