@@ -9,6 +9,7 @@
 ## 0. 目的、時機、和現有審查的關係
 
 - **目的**：在 gyo2 搬到 master 之後，用通用 Game Engine 的標準，對每個 Module 的現況做一次審核。要找出四類問題：膠水設計、硬編碼、魔術數，以及 Engine 裡為遊戲功能 case 做的結構（風險信號，第 2 節 D）。
+- **全體構成圖**：[diagrams/engine-module-map.ja.svg](diagrams/engine-module-map.ja.svg)（日語）。審核和討論都以這張圖為中心：Module 按領域分欄，按「純程式庫／World 端／描畫 World 端」分列；兩個接縫（接上 World、Extract）是 A 類的主要觀察點。
 - **總判準**：「這段放在 Bevy 或 Godot 裡，會放在 Engine 嗎？會放在哪一層、做成什麼形狀？」GYO 的目標是通用引擎（`v8-arch-rebuild`）：PvP 的強化不能影響其他遊戲，單機遊戲也不能因此多出複雜度。答案和這個目標不合的，就是發現。
 - **和現有審查的分工**：
 

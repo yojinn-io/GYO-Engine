@@ -40,6 +40,7 @@
 - [system-contract-page.zh-Hant.md](system-contract-page.zh-Hant.md)：System 契約的說明頁——怎麼寫一個 System、錯誤怎麼回報、要注意的地方、生成的元件與寫者。寫的是 `claude/gyo2-mechanism` 上能跑的程式。
 - [diagrams/mechanism-runtime.svg](diagrams/mechanism-runtime.svg)：圖一，一個 Product 的機制全貌（11 月 11 日的圖，只換名字）。
 - [diagrams/control-plane-revised.svg](diagrams/control-plane-revised.svg)：圖二，基礎的 System 契約（11 月 11 日的圖，換名字並調整）。
+- [diagrams/engine-module-map.ja.svg](diagrams/engine-module-map.ja.svg)：圖三，Engine 全體構成圖（日語，2026-12-18）——Product、Plugin、Engine Module（按領域分欄，按「純程式庫／World 端／描畫 World 端」分列，標出兩個接縫）、編排層、ECS、Core；右側是 Module 審核的觀點 A～D 與 R1～R5。由 `config/modules.csv`、`config/plugins.csv` 生成。
 
 ## 用詞與命名
 
