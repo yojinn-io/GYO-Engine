@@ -126,6 +126,9 @@ struct NetSessionRecord final {
     std::uint64_t clientMessagesLost = 0;
     // Server: resyncs of this connection's client Worlds refused (their World facts differ from the server World's).
     std::uint64_t resyncsRefused = 0;
+    // Server: connection-scoped server messages for this connection it did not take (queue full, too large): not sent
+    // again (2.3).
+    std::uint64_t connectionMessagesRejected = 0;
 };
 
 class NetService final {
@@ -194,6 +197,8 @@ public:
     }
     // A server World refused a client World's resync on this connection (2.7).
     void CountRefusal(std::uint32_t connectionId) { ++sessions_[connectionId].resyncsRefused; }
+    // A connection did not take a connection-scoped server message (2.3).
+    void CountConnectionMessageRejected(std::uint32_t connectionId) { ++sessions_[connectionId].connectionMessagesRejected; }
     // Connection-scoped server messages a server World wrote before it took its place: not sent (2.3).
     void CountConnectionMessageBeforeSwap() noexcept { ++connectionMessagesBeforeSwap_; }
     [[nodiscard]] std::uint64_t ConnectionMessagesBeforeSwap() const noexcept { return connectionMessagesBeforeSwap_; }

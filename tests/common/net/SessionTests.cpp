@@ -178,6 +178,16 @@ TEST_CASE("handshake: a response with another server's challenge is rejected") {
     CHECK(second.ConnectionCount() == 0);
 }
 
+TEST_CASE("session: T3 only a newer ServerWorld moves the connection on; a repeated or older one changes nothing [wt-t3-session]") {
+    N::ClientSession client(Settings(), N::ConnectRequest{ClientFacts(), 42, {}, 0}, Ms(0));
+    CHECK(client.Announced() == 0);
+    CHECK_MESSAGE(client.Announce(2) == std::optional<std::uint32_t>(0), "[wt-t3-session] the first one moves it on");
+    CHECK_MESSAGE(!client.Announce(2).has_value(), "[wt-t3-session] a repeated one changes nothing");
+    CHECK_MESSAGE(!client.Announce(1).has_value(), "[wt-t3-session] an older one changes nothing");
+    CHECK(client.Announced() == 2);
+    CHECK_MESSAGE(client.Announce(3) == std::optional<std::uint32_t>(2), "[wt-t3-session] a newer one moves it on from the one before");
+}
+
 TEST_CASE("handshake: the product's refusal is Refused with its text") {
     const auto rejected = Shake(ClientFacts(), ServerFacts(), [](const N::ConnectRequest& request, N::Endpoint) -> N::NetResult<void> {
         if (request.userId == 42) {

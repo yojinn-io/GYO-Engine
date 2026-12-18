@@ -1847,29 +1847,33 @@ K::SystemResult ShowOverheads(K::Res<ClientScreen> screen, K::Res<WT::ActiveTime
 
 // The player's words for why the connection ended. A refusal of the Match's admission says the refusal it names (its
 // code: match::DecodeAdmissionRefusal); a detail without a code is said as it came.
-std::string EndText(const N::PeerDisconnected& end) {
-    const auto refusal = end.reason == N::DisconnectReason::Refused ? match::DecodeAdmissionRefusal(end.detail) : std::nullopt;
-    const std::string said = refusal ? std::string(match::AdmissionRefusalName(*refusal)) : end.detail;
+std::string EndText(const N::DisconnectReason reason, const std::string& endDetail) {
+    const auto refusal = reason == N::DisconnectReason::Refused ? match::DecodeAdmissionRefusal(endDetail) : std::nullopt;
+    const std::string said = refusal ? std::string(match::AdmissionRefusalName(*refusal)) : endDetail;
     const std::string detail = said.empty() ? std::string() : "（" + said + "）";
-    switch (end.reason) {
+    switch (reason) {
     case N::DisconnectReason::Refused: return "Match に断られました" + detail;
     case N::DisconnectReason::HandshakeTimeout: return "Match から応答がありません。アドレスと Match の起動を確かめてください";
     case N::DisconnectReason::Timeout: return "Match との接続が切れました（応答がなくなりました）";
     case N::DisconnectReason::ClosedByRemote: return "Match が接続を閉じました";
     case N::DisconnectReason::Closed: return "接続を閉じました";
-    default: return std::string("Match と合いません: ") + N::ToString(end.reason) + detail;
+    default: return std::string("Match と合いません: ") + N::ToString(reason) + detail;
     }
 }
 
 // The connection's end, as the program and the lobby show it (the Frame World's LeaveOnEnd goes back to the lobby with
-// the reason).
-K::SystemResult NoteSessionEnd(K::MessageReader<N::PeerDisconnected> ends, K::ResMut<ClientSessionEnd> session) {
-    for (const N::PeerDisconnected* end : ends.Read()) {
+// the reason). The Match World's refusal of this client World (its World facts differ) ends the game too: this Client
+// cannot play that Match, and the lobby's Sim World, which connects to nothing, closes the connection.
+K::SystemResult NoteSessionEnd(K::MessageReader<N::PeerDisconnected> ends, K::MessageReader<N::ServerWorldRefused> refusals,
+                               K::ResMut<ClientSessionEnd> session) {
+    const auto note = [&session](const N::DisconnectReason reason, const std::string& detail) {
         session->ended = true;
-        session->reason = EndText(*end);
-        session->cause = end->reason;
-        session->detail = end->detail;
-    }
+        session->reason = EndText(reason, detail);
+        session->cause = reason;
+        session->detail = detail;
+    };
+    for (const N::PeerDisconnected* end : ends.Read()) note(end->reason, end->detail);
+    for (const N::ServerWorldRefused* refused : refusals.Read()) note(refused->reason, refused->detail);
     return {};
 }
 

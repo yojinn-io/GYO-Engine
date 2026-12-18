@@ -90,6 +90,7 @@ SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnec
                 world.peers.erase(found);
             }
             world.ready.erase(event.connectionId);
+            world.untold.erase(event.connectionId);
             disconnected.Send(PeerDisconnected{entity, event.userId, event.reason, {}});
         }
         for (const std::uint32_t id : server->ConnectionIds()) {
@@ -105,8 +106,16 @@ SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnec
             if (!peer) return Base::Err(std::move(peer).error());
             world.peers[id] = *peer;
             // The connection is told of this server World (2.2), after whatever the one before sent it.
-            if (Connection* connection = server->Find(id)) Detail::TellServerWorld(*connection, world.generation);
+            world.untold.insert(id);
             connected.Send(PeerConnected{*peer, userId});
+        }
+        for (auto it = world.untold.begin(); it != world.untold.end();) {
+            Connection* connection = server->Find(*it);
+            if (connection == nullptr || Detail::TellServerWorld(*connection, world.generation)) {
+                it = world.untold.erase(it);
+            } else {
+                ++it;
+            }
         }
         // Each Peer whose client World asked for this server World and was not refused (its resync, read at the end of
         // a frame): from now on what this World writes to it is sent. Once per client World (its epoch) in this World;

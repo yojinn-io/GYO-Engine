@@ -4669,6 +4669,49 @@ TEST_CASE("client: gateway: a game that ends on its own goes back to the lobby w
     CHECK_MESSAGE(setup.client->Buffer().Find<N::NetService>()->Client() == nullptr, "no connection is made again");
 }
 
+namespace {
+
+// A server message only the Match registers: its World's registration differs from the Client's.
+struct MatchOnlyNote final {
+    K::EntityId peer = 0;
+    std::uint32_t value = 0;
+};
+inline void HashValue(K::Hasher& h, const MatchOnlyNote& v) {
+    HashValue(h, v.peer);
+    HashValue(h, v.value);
+}
+O::WorldDescription WithMatchOnlyNote(O::WorldDescription description) {
+    description.build = [inner = std::move(description.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Message<MatchOnlyNote>({.name = "test.MatchOnlyNote"});
+        N::NetEntry net(setup);
+        net.ServerMessage<MatchOnlyNote>(
+            "test.MatchOnlyNote", std::string(PW::kMatchFlowChannel),
+            N::Codec<MatchOnlyNote>{[](N::NetWriter& w, const MatchOnlyNote& v) { w.Value(v.value); },
+                                    [](N::NetReader& r, MatchOnlyNote& v) { return r.Value(v.value); }, 1},
+            [](const MatchOnlyNote& m) { return std::optional<K::EntityId>(m.peer); });
+    };
+    return description;
+}
+
+} // namespace
+
+TEST_CASE("client: a Match World that refuses the Client's World sends the game back to the lobby, which says why; the Match frees its place") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), 0, nullptr, {}, WithMatchOnlyNote);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
+                    "[pvp-refused-lobby] the game screen went back to the lobby");
+    CHECK_MESSAGE(setup.Screen().status.find("合いません") != std::string::npos, "[pvp-refused-reason] " << setup.Screen().status);
+    CHECK_MESSAGE(setup.Notes().endReason.find("registration hash") != std::string::npos, "[pvp-refused-reason] " << setup.Notes().endReason);
+    setup.Frames(60);
+    K::World& match = GameWorld(*setup.match);
+    bool stays = false;
+    for (const K::EntityId id : match.Entities()) {
+        const auto* peer = match.Get<N::Peer>(id);
+        stays = stays || (peer != nullptr && peer->userId == 1);
+    }
+    CHECK_FALSE_MESSAGE(stays, "[pvp-refused-freed] the Match still holds the refused Client's connection");
+}
+
 TEST_CASE("client: a Match that closes the connection sends the game back to the lobby; it does not connect again") {
     Setup setup;
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }));

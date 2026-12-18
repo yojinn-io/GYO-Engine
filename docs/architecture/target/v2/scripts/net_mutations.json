@@ -3870,6 +3870,56 @@
    "target": "gyo_net_tests",
    "cases": "input: I1*",
    "expect": "wt\\-i1"
+  },
+  {
+   "id": "wt-t3-repeat-announces",
+   "file": "engine/modules/net/include/engine/net/ClientSession.hpp",
+   "target": "gyo_net_tests",
+   "what": "a repeated or older ServerWorld moves the connection again (T3: only a newer one)",
+   "find": "        if (generation <= announced_) return std::nullopt;",
+   "replace": "        if (generation < announced_) return std::nullopt;",
+   "cases": "session: T3*",
+   "expect": "wt\\-t3\\-session"
+  },
+  {
+   "id": "wt-f6-newer-unchecked",
+   "file": "engine/modules/net/src/Replication.cpp",
+   "target": "gyo_net_tests",
+   "what": "a resync for a server World not yet in its place is recorded as the connection's ask: that World, once in its place, takes it without comparing its facts (2.7)",
+   "find": "            if (generation < serverGeneration) {\n                server.SetResync(connectionId, generation, epoch, false);",
+   "replace": "            if (generation != serverGeneration) {\n                server.SetResync(connectionId, generation, epoch, false);",
+   "cases": "replication: F6*",
+   "expect": "wt\\-f6"
+  },
+  {
+   "id": "wt-t13-w1-not-retold",
+   "file": "engine/modules/net/src/NetModule.cpp",
+   "target": "gyo_net_tests",
+   "what": "a ServerWorld the connection did not take is not told again: the connection never learns of the World (2.2)",
+   "find": "            if (connection == nullptr || Detail::TellServerWorld(*connection, world.generation)) {",
+   "replace": "            if (connection == nullptr || Detail::TellServerWorld(*connection, world.generation) || true) {",
+   "cases": "replication: T13*",
+   "expect": "wt\\-t13"
+  },
+  {
+   "id": "wt-f7-refusal-not-resent",
+   "file": "engine/modules/net/src/Replication.cpp",
+   "target": "gyo_net_tests",
+   "what": "a refusal the connection did not take is not sent again: the client World waits for ever (2.7)",
+   "find": "    if (!ledger.refusalUnsent.empty() && connection.Send(kConfirmChannel, ledger.refusalUnsent)) ledger.refusalUnsent.clear();\n",
+   "replace": "",
+   "cases": "replication: F7*",
+   "expect": "wt\\-f7"
+  },
+  {
+   "id": "wt-w5-rejected-uncounted",
+   "file": "engine/modules/net/src/Replication.cpp",
+   "target": "gyo_net_tests",
+   "what": "a connection-scoped message the connection did not take is not counted on its session (2.3, NT-8)",
+   "find": "        if (connection != nullptr && !connection->Send(*entry.channelIndex, body)) service->CountConnectionMessageRejected(connectionId);",
+   "replace": "        if (connection != nullptr) (void)connection->Send(*entry.channelIndex, body);",
+   "cases": "replication: a connection-scoped message the connection does not take*",
+   "expect": "wt\\-w5\\-rejected"
   }
  ]
 }

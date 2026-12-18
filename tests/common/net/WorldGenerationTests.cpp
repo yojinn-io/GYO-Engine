@@ -92,6 +92,8 @@ struct ServerSide {
     // datagram than the ServerWorld the Peer's connection is told when it is made, so a test can lose one of the two.
     std::uint32_t where = 0;
     std::vector<std::pair<K::EntityId, int>> whereDue;
+    // When set, a Where of this value to every Peer each frame (no recipient named).
+    std::uint32_t whereEach = 0;
 };
 constexpr int kWhereAfter = 3;
 constexpr K::EntityId kNumbered = 1'000'000;
@@ -140,6 +142,7 @@ K::SystemResult WriteJoin(K::ResMut<ClientSide> side, K::MessageWriter<N::JoinSe
     return {};
 }
 K::SystemResult SendWhere(K::MessageReader<N::PeerConnected> connected, K::ResMut<ServerSide> side, K::MessageWriter<Where> where) {
+    if (side.Read().whereEach != 0) where.Send(Where{0, side.Read().whereEach});
     if (side.Read().where == 0) return {};
     ServerSide& state = side.Get();
     for (const N::PeerConnected* peer : connected.Read()) state.whereDue.emplace_back(peer->peer, kWhereAfter);
@@ -187,7 +190,9 @@ void RegisterGateGame(O::WorldSetup& s, const GameRules rules, const std::uint32
     r.Resource<FailInMain>({.name = "FailInMain"});
     N::NetEntry net(s);
     net.ClientMessage<Ping>("Ping", std::string(kTestChannel), PingCodec());
-    net.ServerMessage<Where>("Where", std::string(kTestChannel), WhereCodec(), [](const Where& w) { return std::optional<K::EntityId>(w.peer); });
+    net.ServerMessage<Where>("Where", std::string(kTestChannel), WhereCodec(), [](const Where& w) {
+        return w.peer == 0 ? std::nullopt : std::optional<K::EntityId>(w.peer);
+    });
     net.ConnectionScoped<Where>();
     if (different) {
         r.Message<Pong>({.name = "Pong"});
@@ -242,6 +247,8 @@ struct GateOptions {
     std::shared_ptr<bool> serverDifferent = std::make_shared<bool>(false);
     // The Where each server World writes to each Peer it makes (0: none).
     std::uint32_t where = 0;
+    // The server's messages per channel not yet acknowledged (0: the default).
+    std::size_t serverSendQueue = 0;
 };
 
 struct Clock {
@@ -281,6 +288,7 @@ struct Gate {
         }
         server.net.clock = clock.Reader();
         server.net.seed = 11;
+        if (options.serverSendQueue != 0) server.net.session.transport.sendQueueCapacity = options.serverSendQueue;
         client.net.link = std::make_shared<N::MemoryLink>(links.second);
         client.target.server = N::MemoryLink::EndpointA();
         client.target.userId = 5;
@@ -833,6 +841,38 @@ TEST_CASE("replication: BS a server World built aside does not touch the connect
     CHECK_MESSAGE(gate.Server().pings == 2, "[wt-bs-events] the client messages reached the World in its place: " << gate.Server().pings);
 }
 
+TEST_CASE("replication: BS a connection-scoped message a server World built aside writes is not sent, counted [wt-bs-w5]") {
+    Gate gate;
+    gate.Frames(30);
+    REQUIRE(gate.Replica().generation == std::optional<std::uint32_t>(1));
+    O::ReplaceRequest request = FailingInMain();
+    request.extra = [](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        world.SetResource(FailInMain{true});
+        ServerSide server;
+        server.whereEach = 9;
+        world.SetResource(server);
+        return {};
+    };
+    REQUIRE_FALSE(static_cast<bool>(gate.serverProduct->ReplaceWorld("Net", std::move(request))));
+    gate.Frames(20);
+    CHECK_MESSAGE(gate.ServerService().ConnectionMessagesBeforeSwap() > 0, "[wt-bs-w5] not counted");
+    CHECK_MESSAGE(gate.Client().wheres.empty(), "[wt-bs-w5] sent " << gate.Client().wheres.size());
+}
+
+TEST_CASE("replication: a connection-scoped message the connection does not take (queue full) is counted on its session [wt-w5-rejected]") {
+    GateOptions options;
+    options.serverSendQueue = 2;
+    auto drop = std::make_shared<bool>(false);
+    Gate gate({}, 0, GameRules{15, true}, [drop](std::span<const std::byte>) { return *drop; }, false, options);
+    gate.Frames(40);
+    REQUIRE(gate.Replica().generation == std::optional<std::uint32_t>(1));
+    REQUIRE(gate.ServerService().Session(gate.ConnectionId()).connectionMessagesRejected == 0);
+    *drop = true;  // unacknowledged, the third finds the queue full
+    gate.ServerWorld().ResourceMut<ServerSide>()->whereEach = 9;
+    gate.Frames(5);
+    CHECK_MESSAGE(gate.ServerService().Session(gate.ConnectionId()).connectionMessagesRejected > 0, "[wt-w5-rejected] not counted");
+}
+
 TEST_CASE("replication: BS a server World built aside tells no client of itself [wt-bs-w1]") {
     Gate gate;
     gate.Frames(30);
@@ -988,6 +1028,26 @@ TEST_CASE("replication: T6 a connection made after a replacement is told of the 
     gate.Frames(40);
     CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(2), "[wt-t6] mirrors");
     CHECK_MESSAGE(gate.Client().wheres == (std::vector<std::pair<std::uint32_t, std::uint32_t>>{{2, 7}}), "[wt-t6] wheres " << gate.Client().wheres.size());
+}
+
+TEST_CASE("replication: T13 a ServerWorld the connection does not take (queue full) is sent again [wt-t13]") {
+    GateOptions options;
+    options.serverSendQueue = 2;
+    auto drop = std::make_shared<bool>(false);
+    Gate gate({}, 0, GameRules{15, true}, [drop](std::span<const std::byte>) { return *drop; }, false, options);
+    gate.Frames(40);
+    REQUIRE(gate.Replica().generation == std::optional<std::uint32_t>(1));
+    *drop = true;  // the ServerWorld messages wait unacknowledged, the third finds the queue full
+    for (int i = 0; i < 3; ++i) {
+        gate.ReplaceServer();
+        gate.Frames(2);
+    }
+    *drop = false;
+    gate.Frames(40);
+    gate.ReplaceClient();
+    gate.Frames(40);
+    CHECK_MESSAGE(gate.ClientService().Client()->Announced() == 4, "[wt-t13] told of " << gate.ClientService().Client()->Announced());
+    CHECK_MESSAGE(gate.Replica().generation == std::optional<std::uint32_t>(4), "[wt-t13] mirrors " << gate.Replica().generation.value_or(0));
 }
 
 TEST_CASE("replication: T7 a replacement that fails tells the client nothing; the old World goes on [wt-t7]") {
@@ -1216,6 +1276,44 @@ TEST_CASE("replication: F4 a resync for another server World is not compared wit
     gate.Frames(30);
     CHECK_MESSAGE(RefusedFor(gate.Client(), 1) == 0, "[wt-f4] refused for server World 1 by server World 2");
     CHECK_MESSAGE(RefusedFor(gate.Client(), 2) == 1, "[wt-f4] refused for server World 2: " << gate.Client().refusals.size());
+}
+
+TEST_CASE("replication: F6 a resync for a server World not yet in its place is dropped, counted; that World does not take it unchecked [wt-f6]") {
+    GateOptions options;
+    options.clientJoin = N::NetJoin::Manual;
+    Gate gate({}, 0, GameRules{15, true}, {}, false, options);
+    gate.Frames(30);
+    const std::uint64_t staleBefore = gate.Ledger().drops[static_cast<std::size_t>(N::ReplicaDrop::StaleGeneration)];
+    gate.ClientWorld().ResourceMut<ClientSide>()->join = 2;  // no server World 2 yet
+    gate.Frames(3);
+    gate.ClientWorld().ResourceMut<ClientSide>()->join = 0;
+    gate.Frames(5);
+    REQUIRE(gate.Replica().resyncsSent > 0);
+    CHECK_MESSAGE(gate.Ledger().drops[static_cast<std::size_t>(N::ReplicaDrop::StaleGeneration)] > staleBefore, "[wt-f6-counted] not counted");
+    *options.serverDifferent = true;
+    gate.ReplaceServer();
+    gate.Frames(30);
+    CHECK_MESSAGE(gate.Replica().generation != std::optional<std::uint32_t>(2), "[wt-f6-unchecked] server World 2 took a resync it never compared");
+    CHECK_MESSAGE(gate.ServerService().Server()->AskedGenerationOf(gate.ConnectionId()) != std::optional<std::uint32_t>(2), "[wt-f6-unchecked] recorded as asked");
+}
+
+TEST_CASE("replication: F7 a refusal the connection does not take (queue full) is sent again [wt-f7]") {
+    GateOptions options;
+    options.serverSendQueue = 2;
+    auto drop = std::make_shared<bool>(false);
+    Gate gate({}, 0, GameRules{15, true}, [drop](std::span<const std::byte>) { return *drop; }, false, options);
+    gate.Frames(40);
+    REQUIRE(gate.Replica().generation == std::optional<std::uint32_t>(1));
+    *options.clientDifferent = true;
+    *drop = true;  // the refusals wait unacknowledged, the third finds the queue full
+    for (int i = 0; i < 3; ++i) {
+        gate.ReplaceClient();
+        gate.Frames(3);
+    }
+    *drop = false;
+    gate.Frames(40);
+    REQUIRE(gate.ServerService().Session(gate.ConnectionId()).resyncsRefused == 3);
+    CHECK_MESSAGE(gate.Client().refusals.size() == 1, "[wt-f7] the client World in its place was told " << gate.Client().refusals.size());
 }
 
 TEST_CASE("replication: F5 a refusal of an earlier client World is dropped by the one after it, counted [wt-f5]") {

@@ -11,8 +11,9 @@
 1. **第 1 節**：條文的最終文字（S15 後）。
 2. **第 2 節**：和宣告修訂 2 的偏差。
 3. **第 3 節**：判定的變更（守、緩、緊；S14 由檢證者確認）。
-5. **第 4 節**：存活的 2 條突變（`nt-request-epoch-missing` 要不要連欄位一起拿掉、`nt-clock-no-handshake`）。
 4. **第 2 節末〈改到已核准的文字〉**：宣告第 7 節要求列出的每一處。
+5. **第 4 節**：存活的 2 條突變（`nt-request-epoch-missing` 要不要連欄位一起拿掉、`nt-clock-no-handshake`）。
+6. **第 5 節〈待定〉**：連線範圍訊息（W5）的 wire 身分（S16 兩份審查都抓到；A／B／C）。
 
 ---
 
@@ -39,10 +40,15 @@
 |---|---|
 | X-R2-1 | 2.7「計數（`PeerLedger` 的拒絕數）」：拒絕數放在連線層的 session 紀錄 `NetSessionRecord::resyncsRefused`（`NetService::Session(id)`）。帳本隨 World 結束，拒絕之後 Client 換 Client World 再要，計數要活過 World（第 2 節開頭的判準） |
 | X-R2-2 | 2.2「排入時點」：連線的第一則 W1 不是替換，Client 不發 `ServerWorldReplaced`；之後的只對**已綁定**、且世代比綁定的新的 Client World 發（未綁定的 Client World 由加入閘處理，不通知；G2）。手動加入的 World 綁定的世代比連線已公告的舊時，綁定那一幀補發一次（同一幀 W1 已發過就不重發） |
-| X-R2-3 | 2.4 未定的「別的世代的 `Resync`」：記在連線上（要的世代與 epoch），不比 facts、不計 `StaleGeneration`（那是連線最新的要求，不是丟棄；G11） |
+| X-R2-3 | 2.4 未定的「別的世代的 `Resync`」：**較舊的**記在連線上（要的世代與 epoch），不比 facts、不計 `StaleGeneration`（那是連線最新的要求，不是丟棄；G11）。**還沒換上的**（沒有伺服器 World 公告過）丟掉、計 `StaleGeneration`，連線記成沒有要任何 World（S16 審查：原本記成有效要求，那個世代換上時不比 facts 就 ready；F6） |
 | X-R2-4 | 2.6「`NetInbox` 沒交出的」：不會有。`NetInbox` 由同一個 World 的 `ReceiveClientMessages` 在 `First` 交出，World 結束時沒有剩下的；不另計數 |
 | X-R2-5 | 遊戲：不玩遊戲的 Sim World（大廳等）只登記 `KnownLegs`、不再帶出。從遊戲回大廳時 CarryOver 要求新 World 有登記；下一場是另一條連線，段要從零開始 |
 | X-R2-6 | 宣告第 3 節「段不同就照 g 的段重建」的連帶：Client 建在別的 arena／team rule 時不加入，`ContentMismatch` 的 Arena、TeamRules、Stage 三種在有網路的加入後不再出現（`moveTo` 先處理）；分支照宣告保留（Rules、Character 仍會出現）。遊戲突變 `pvp-team-rules-mismatch-unseen` 因此殺不掉，S15 處理 |
+| X-R2-7 | 宣告只列新種類 9、10：連線範圍的訊息另有 wire 種類 11（`ConnectionMessage`：`Head(11, 世代, 0)`、wire u16、長度 u32、bytes）。協議版本仍是 8（未合併） |
+| X-R2-8 | 2.6「session 紀錄」：只放計數（`serverMessagesLost`、`clientMessagesLost`、`resyncsRefused`、`connectionMessagesRejected`）；Client World 的 epoch 與最後一次要的世代仍在 `ServerHost`（`EpochOf`、`AskedGenerationOf`、`RefusedOf`），`PeerLedger::epoch` 留著（伺服器 World 讀帳本就有，不必每次查連線層）。Client 的 `clientMessagesLost` 在下一個有網路角色的 Client World 的 `SetTarget` 時計（中間換成沒有網路角色的 World 就晚計）；Client 一個行程只有一條連線，紀錄只有一份 |
+| X-R2-9 | 2.3「換上前寫的計在 session 紀錄」：計在 `NetService::ConnectionMessagesBeforeSwap()`（Product 一份）。那時這個 World 還沒有 Peer，分不到連線 |
+| X-R2-10 | 2.1a「`NetWorldLink` 上一個函式讀 `WorldSwap`」：`ReceiveNet`（`First` 最前面）每幀把它抄進 `NetWorldLink::swappedIn`，各 System 讀這個 bool。效果相同 |
+| X-R2-11 | S16 審查加的（宣告沒寫、行為的修正）：(1) W1 連線沒收下時每幀重送（`NetWorldLink::untold`，T13）；(2) `ResyncRefused` 連線沒收下時下次讀之前重送（`PeerLedger::refusalUnsent`，F7）；(3) 連線範圍訊息被拒計 `connectionMessagesRejected`；(4) 遊戲：Client 讀到 `ServerWorldRefused` 當成連線結束（「Match と合いません」），回大廳時關連線、Match 放掉座位（`[pvp-refused-*]`）。Engine 照 Q9 保留連線、只告知；處理由遊戲決定 |
 
 ### 改到已核准的文字（宣告修訂 2 第 7 節要求列出）
 

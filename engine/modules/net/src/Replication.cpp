@@ -340,6 +340,7 @@ bool StructureApplied(const std::optional<std::uint32_t> needed, const std::opti
 // generation or epoch is dropped and counted on the Peer (D-12).
 void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t serverGeneration, ServerHost& server,
                 const std::uint32_t connectionId, const WorldFacts& serverFacts, NetService& service) {
+    if (!ledger.refusalUnsent.empty() && connection.Send(kConfirmChannel, ledger.refusalUnsent)) ledger.refusalUnsent.clear();
     while (auto message = connection.Pop(kConfirmChannel)) {
         NetReader reader(*message);
         std::uint8_t kind = 0;
@@ -349,11 +350,20 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
             continue;
         }
         if (kind == static_cast<std::uint8_t>(Kind::Resync)) {
-            // A client World asks for a server World. For another one than this (one it was told of before this, or a
-            // newer one): recorded on the connection, not compared with this World's facts, nothing of this World sent
+            // A later resync of the client takes the place of a refusal still waiting to be sent.
+            ledger.refusalUnsent.clear();
+            // A client World asks for a server World. For one before this (it was told of it before this World was in
+            // its place): recorded on the connection, not compared with this World's facts, nothing of this World sent
             // to it. Not a drop: the connection's latest ask.
-            if (generation != serverGeneration) {
+            if (generation < serverGeneration) {
                 server.SetResync(connectionId, generation, epoch, false);
+                continue;
+            }
+            // For one not yet in its place (no server World told of it): dropped, counted. The connection asks for no
+            // World, so the one it names, once in its place, takes nothing it has not compared (revision 2, 2.7).
+            if (generation > serverGeneration) {
+                DropAt(ledger, ReplicaDrop::StaleGeneration);
+                server.SetResync(connectionId, 0, epoch, false);
                 continue;
             }
             WorldFacts facts;
@@ -369,7 +379,7 @@ void ReadClient(PeerLedger& ledger, Connection& connection, const std::uint32_t 
                 Head(writer, Kind::ResyncRefused, generation, epoch);
                 writer.Value(static_cast<std::uint8_t>(mismatch->reason));
                 Text(writer, mismatch->detail);
-                (void)connection.Send(kConfirmChannel, body);
+                if (!connection.Send(kConfirmChannel, body)) ledger.refusalUnsent = std::move(body);
                 service.CountRefusal(connectionId);
                 server.SetResync(connectionId, generation, epoch, true);
                 continue;
@@ -2793,7 +2803,8 @@ void CollectServerMessage(const NetWorldLink& link, const MessageEntryBase& entr
     // Sent now to the connections it is for, whatever World their client runs (2.3).
     for (const auto& [connectionId, peer] : link.peers) {
         if (out.recipient && *out.recipient != peer) continue;
-        if (Connection* connection = server->Find(connectionId)) (void)connection->Send(*entry.channelIndex, body);
+        Connection* connection = server->Find(connectionId);
+        if (connection != nullptr && !connection->Send(*entry.channelIndex, body)) service->CountConnectionMessageRejected(connectionId);
     }
 }
 
@@ -3009,11 +3020,11 @@ SystemResult SendInputs(ReplicaWorld world) {
     return {};
 }
 
-void TellServerWorld(Connection& connection, const std::uint32_t generation) {
+bool TellServerWorld(Connection& connection, const std::uint32_t generation) {
     std::vector<std::byte> body;
     NetWriter writer(body);
     Head(writer, Kind::ServerWorld, generation, 0);
-    (void)connection.Send(kStructureChannel, body);
+    return static_cast<bool>(connection.Send(kStructureChannel, body));
 }
 
 SystemResult TakeJoin(Kernel::MessageReader<JoinServerWorld> join, Kernel::ResMut<NetReplicaState> state) {

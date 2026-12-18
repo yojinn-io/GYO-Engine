@@ -117,7 +117,7 @@ GYO::WorldTime、GYO::Rollback、GYO::Authority、GYO::EntityIds   ◄── GYO
 
 | 欄位 | 大小 | 說明 |
 |---|---|---|
-| 網路協議版本 | u32 | `kNetProtocolVersion`（8；8 起是 World 轉換協議：握手只比連線的事實、接受不帶 World 的事實，伺服器 World 對每條連線公告自己（`ServerWorld`），Client World 用帶 World facts 的 resync 要了才送，不一致回 `ResyncRefused`，加連線範圍的伺服器訊息，`v8-arch-gyo2-world-generation-gate` 修訂 2；7 起通道的編號與用途改變（第 7 節：0 結構更新、1 值、2 確認類、3 輸入、4 起產品通道），`v8-arch-gyo2-net-channels`；6 起可靠通道多一種遊戲登記的 Client 訊息（種類 7，第 8 節「Client 訊息」），`v8-arch-gyo2-save-loadout`；5 起結構更新多「替換」（op 5），關係的來源隨結構走，`v8-arch-gyo2-net-relationship`；4 起結構更新多「附上」「藏起」兩種操作，`v8-arch-gyo2-interact-door`；2 起接受帶 salt、請求帶 epoch，審查 S2、窄複查 R2；3 起每則值訊息帶延後清單，PR-2 第 5 步，PR-2 審查 M2：PR-1 的 2 已進 gyo2，所以升版）：標頭之上的訊息的意思；標頭的 `kProtocolVersion` 是分幀，不同就根本讀不了 |
+| 網路協議版本 | u32 | `kNetProtocolVersion`（8；8 起是 World 轉換協議：握手只比連線的事實、接受不帶 World 的事實，伺服器 World 對每條連線公告自己（`ServerWorld`），Client World 用帶 World facts 的 resync 要了才送，不一致回 `ResyncRefused`，加連線範圍的伺服器訊息（`ConnectionMessage`，種類 11），`v8-arch-gyo2-world-generation-gate` 修訂 2；7 起通道的編號與用途改變（第 7 節：0 結構更新、1 值、2 確認類、3 輸入、4 起產品通道），`v8-arch-gyo2-net-channels`；6 起可靠通道多一種遊戲登記的 Client 訊息（種類 7，第 8 節「Client 訊息」），`v8-arch-gyo2-save-loadout`；5 起結構更新多「替換」（op 5），關係的來源隨結構走，`v8-arch-gyo2-net-relationship`；4 起結構更新多「附上」「藏起」兩種操作，`v8-arch-gyo2-interact-door`；2 起接受帶 salt、請求帶 epoch，審查 S2、窄複查 R2；3 起每則值訊息帶延後清單，PR-2 第 5 步，PR-2 審查 M2：PR-1 的 2 已進 gyo2，所以升版）：標頭之上的訊息的意思；標頭的 `kProtocolVersion` 是分幀，不同就根本讀不了 |
 | 傳輸雜湊 | u64 | `NetService::TransportHash()`：產品的通道表與傳輸的 wire 設定（修訂 2 起；登記的雜湊、步長、配發器範圍、指紋改由 resync 帶，第 8 節） |
 | 使用者 id | u64 | 不透明；產品對到自己的 Player |
 | salt | u64 | 3a：每次握手一個；同一次握手重送的回應帶同一個，重連（新的握手）帶更大的（D-8）。審查 S2 起是遞增的：IO 層單調時鐘的奈秒，時鐘沒動時取上一個加一。限界：單調時鐘只在同一個行程內可比，重開的 Client 抽到的 salt 可能比上一個行程的小，這時新握手被當成舊的丟掉，要等舊連線逾時（10 秒，小於握手逾時 15 秒）。接受（Accepted）帶回同一個 salt |
@@ -260,7 +260,7 @@ net.ServerMessage<DoorOpened>("DoorOpened", "game", DoorOpenedCodec());   // 走
 - **結構更新**：Peer 的帳本記著這個 Client 有哪些實體、每個實體有哪些複製元件（遮罩）。和 World 現在的比：多出來的 → 生成，少了的 → 刪除，遮罩不同 → 加減元件。一則、Ordered Reliable、整則一起套用。結構有變的實體，它的全部複製元件的值併進這一則。沒有變化就不送。連線收下了才改帳本：可靠的送件被拒（佇列滿、太大）時帳本不動、下一個 tick 再做一次，計 `PeerLedger::reliableRejected`（審查 S3）。
 - **伺服器訊息**：收集到的（`CollectServerMessages`，用自己的游標讀 World 的 `Message<M>`），在結構更新之後、送在登記時選的產品通道上（`v8-arch-gyo2-net-channels`；通道名必填、沒有預設，不存在或方向不含伺服器 → Client 是 `NT-E7`）；帶它要的結構 tick；可以只送給一個 Peer（`recipient`）。
   - **要的結構**：這一 tick 這個 Peer 的結構更新送出去了 → 這一 tick；被連線拒絕 → 也是這一 tick（被拒的改變留在帳本上，之後的 tick 帶著送；改變自己抵消、沒有東西可送時，帳本的 `structureOwed` 讓下一個 tick 照樣送一則空的結構更新，所以這個 tick 一定會被套用）；這一 tick 沒有結構改變 → 上一次送出的結構 tick。
-  - **連線範圍的**（`NetEntry::ConnectionScoped<M>()`，修訂 2 的 2.3；取代 `Independent<M>()`）：屬於連線、不屬於伺服器 World 的訊息。寫了就送（不看 Peer ready 沒有），帶寫它的 World 的世代，要的結構寫 0；Client 不等結構、不看綁定，在當時跑的 Client World 交出 `FromServerWorld<M>{generation, message}`。最新的由作者保留（例：CarryOver 的 Resource）。進登記的雜湊（`:connection`）。和要等結構的訊息放在同一條通道時，它會越過同一條通道上更早、還在等的訊息；要保持順序就給它自己的通道。取不取出 `NetOutbox` 看整個 World 一份的「上次送出訊息的 tick」（`NetOutbox::sentTick`）：沒有跑固定步的那一幀不取，訊息留到下一個 tick（審查 B2）。被連線拒絕的計 `reliableRejected`（那一則不重送）。
+  - **連線範圍的**（`NetEntry::ConnectionScoped<M>()`，修訂 2 的 2.3；取代 `Independent<M>()`）：屬於連線、不屬於伺服器 World 的訊息。寫它的那一幀就在 `CollectServerMessage` 直接送給它的連線（不經 `NetOutbox`、不看 Peer ready 沒有）；wire 是 `ConnectionMessage`（種類 11，在它登記的通道上：`Head(11, 寫它的 World 的世代, 0)`、wire u16、長度 u32、bytes）。Client 不等結構、不看綁定，在當時跑的 Client World 交出 `FromServerWorld<M>{generation, message}`。最新的由作者保留（例：CarryOver 的 Resource）。進登記的雜湊（`:connection`）。和要等結構的訊息放在同一條通道時，它會越過同一條通道上更早、還在等的訊息；要保持順序就給它自己的通道。連線沒收下的（佇列滿、太大）不重送，計在那條連線的 `NetSessionRecord::connectionMessagesRejected`；沒換上的 World 寫的不送，計 `NetService::ConnectionMessagesBeforeSwap()`（Product 一份：那時這個 World 還沒有 Peer，分不到連線）。wire 用寫它的 World 的登記索引，收方用自己 Client World 的登記解讀：每個 World 的連線範圍訊息要相同（待使用者定，見核准頁）。
 - **要的結構 tick 的寫法**：wire 上是「結構 tick＋1」，0＝還沒有結構更新；tick 0 的結構和其他 tick 一樣（審查 S1）。
 - **值**：帳本裡每個實體記著 Client 上次確認的快照的 World 戳記；元件的變更戳記（Kernel 的 `ReadColumn`）比它新的，送最新的值。Unreliable，分成數則，每則帶 tick、「這個 tick 共幾則」、要的結構 tick；一個實體的資料不拆開（一則約 1100 bytes，放得進一個不分片的封包）。沒有變化也送一則空的（C-RP4）。
 - **一個 tick 編碼一次**（3c）：快照（實體依 id 排序、每個元件一格的變更戳記）每 tick 取一次；一個值第一次有 Peer 要送時編碼，同一個 tick 的其他 Peer 用同樣的位元組（`ReplicateOut` 執行中 World 不變，wire 上的位元組和各自編碼相同）。費用與量法見 dev_log 2026-11-23 step3c（判定 G-12）。
@@ -284,13 +284,14 @@ net.ServerMessage<DoorOpened>("DoorOpened", "game", DoorOpenedCodec());   // 走
 
 - **換上之前不碰連線層**（2.1a）：Orchestration 在每個 World 寫 Resource `WorldSwap{swappedIn}`（建 World 時 `false`，啟動與替換換上時 `true`，O-8）。`ReceiveNet` 每幀把它抄進 `NetWorldLink::swappedIn`；碰連線層的 System 在沒換上時直接返回。新 World 在準備與 `beforeSwap`（替換時在新 World 上跑）期間不 `Pump`、不取事件、不建 Peer、不公告、不送；替換失敗時那個 World 從沒換上，舊 World 照常（T7、BS）。
 - **每個伺服器 World 自己的世代**（2.1b）：伺服器 World 在準備時從 `NetService::BeginServerWorld()` 拿到世代（每次加一），存在 `NetWorldLink::generation`；它寫標頭、送、比都用這個。換上後第一次 `ReceiveNet` 公告（`NetService::AnnounceServerWorld`），之後 `NetService::Generation()` 回它。換上之前就建好的新 World 不改舊 World 的戳（T7）。
-- **公告**（`ServerWorld`，種類 9，`kStructureChannel`）：伺服器 World 為每條連線建 Peer 時（新連線，或換上後替既有連線重建，帳本從空開始）送一則 `ServerWorld{generation}`，在同一條有序通道上排在前一個 World 送的之後。Client 的連線記下知道的最新世代（`ClientSession::Announce`）。封包標頭的世代只是診斷，不推進任何狀態。
-- **通知**：連線的第一則 `ServerWorld` 不是替換。之後的只對**已綁定**、而且世代比綁定的新的 Client World 發 `ServerWorldReplaced{generation}`（同一個世代一次、只增；一幀內兩次換 World 只發最新的）。手動加入的 World 綁定的世代比連線已知的舊時，綁定那一幀補發一次。未綁定的 World 不通知（由加入閘處理）。
+- **公告**（`ServerWorld`，種類 9，`kStructureChannel`）：伺服器 World 為每條連線建 Peer 時（新連線，或換上後替既有連線重建，帳本從空開始）送一則 `ServerWorld{generation}`，在同一條有序通道上排在前一個 World 送的之後。連線沒收下時（佇列滿），之後每幀再送，到收下為止（`NetWorldLink::untold`，T13）。Client 的連線記下知道的最新世代（`ClientSession::Announce`；同一個或較舊的不推進，T3）。封包標頭的世代只是診斷，不推進任何狀態。
+- **通知**：連線的第一則 `ServerWorld` 不是替換。之後的只對**已綁定**、而且世代比綁定的新的 Client World 發 `ServerWorldReplaced{generation}`（同一個世代一次、只增；一幀內換了幾次就照順序各發一次，T3）。手動加入的 World 綁定的世代比連線已知的舊時，綁定那一幀補發一次。未綁定的 World 不通知（由加入閘處理）。
 - **加入閘**（2.5；`NetWorldOptions::join`）：`NetJoin::Automatic`（預設）：Client World 一知道伺服器 World 就送 resync 要它，未綁定時知道更新的再要。`NetJoin::Manual`：作者寫 `JoinServerWorld{generation}` 才要（`TakeJoin`，`Main`／`Last`）。
 - **resync**（種類 4，`kConfirmChannel`）：帶要的世代、Client World 的 epoch、這個 Client World 的 World facts（`WorldFacts`：登記的雜湊、步長、配發器範圍、指紋）。伺服器的連線記下最後一次的要求（世代、epoch，`ServerHost::AskedGenerationOf`、`EpochOf`）。伺服器在 `ReplicateOut`（`Main`／`Last`）讀它。
   - 要的是本 World 的世代：用本 World 的 World facts 比（`CompareWorldFacts`，第 6 節的順序）。一致 → 清帳本、記 epoch，那個 Peer ready；下一幀的 `ReceiveNet` 發 `PeerReady{peer, userId, epoch}`（每個（伺服器 World × Client World epoch）一次，2.4）。
-  - 不一致 → 回 `ResyncRefused{generation, epoch, reason, detail}`（種類 10，`kConfirmChannel`；reason 是 `ProtocolMismatch`（登記的雜湊）、`StepLengthMismatch`、`IdRangeOverlap`、`FingerprintMismatch`），那個 Peer 不 ready，計 `NetSessionRecord::resyncsRefused`，**連線保留**（Q9）。Client World 讀到世代與 epoch 都是自己最後一次要求的拒絕，發 `ServerWorldRefused{generation, reason, detail}`、不綁定；作者換 Client World 再要。別的 epoch 的拒絕計 `StaleEpoch`，已綁定或別的世代的計 `StaleGeneration`。
-  - 要的是別的世代：只記在連線上，不比、不計數（那是連線最新的要求；之後換上的伺服器 World 照它判斷 ready）。
+  - 不一致 → 回 `ResyncRefused{generation, epoch, reason, detail}`（種類 10，`kConfirmChannel`；reason 是 `ProtocolMismatch`（登記的雜湊）、`StepLengthMismatch`、`IdRangeOverlap`、`FingerprintMismatch`），那個 Peer 不 ready，計 `NetSessionRecord::resyncsRefused`，**連線保留**（Q9）。Client World 讀到世代與 epoch 都是自己最後一次要求的拒絕，發 `ServerWorldRefused{generation, reason, detail}`、不綁定；作者換 Client World 再要（`object_fps_pvp` 當成連線結束、回大廳）。連線沒收下拒絕時（佇列滿），下次讀之前再送，到收下或這個 Client 之後的 resync 取代它為止（`PeerLedger::refusalUnsent`，F7）。別的 epoch 的拒絕計 `StaleEpoch`，已綁定或別的世代的計 `StaleGeneration`。
+  - 要的是較舊的世代：只記在連線上，不比、不計數（那是連線最新的要求；本 World 不送給它）。
+  - 要的是還沒換上的世代（沒有伺服器 World 公告過它）：丟掉、計 `StaleGeneration`，連線記成沒有要任何 World；那個世代換上時不會不比 facts 就 ready（F6）。
 - **綁定**：Client World 綁定它最後一次 resync 要的世代（`NetReplicaState::generation`）：收到那個世代、帶本 World epoch 的訊息時綁定。之後比它舊的計 `StaleGeneration`、比它新的計 `NewerGeneration`、別的 epoch 的計 `StaleEpoch`，都不寫進它。留著的 Client World 不再收新世代；要跟上就換 Client World（Q5：Engine 只保證契約，範例在 `object_fps_pvp`）。
 - **伺服器只送給 ready 的 Peer**：沒 ready 時不送結構、值、Resource。這個 World 給它的伺服器訊息不送、不留，計 `PeerLedger::serverMessagesWithheld`（Q3＝A：作者在 `PeerReady` 補送）。連線範圍的訊息不看這個。
 - **上行**：輸入、Client 訊息、確認、`DiffReset` 帶綁定的世代與 epoch。未綁定的 World 除了 resync 什麼都不送：Client 訊息留在 `NetReplicaState::waitingClientMessages`，綁定那一幀照寫的順序送出；輸入不送（伺服器照 G-6 計那些 tick 沒有輸入）。伺服器照世代與 epoch 判（`ReceiveClientMessages`、確認、`ReceiveInputs` 都比 epoch；2.8）。
@@ -596,7 +597,7 @@ net.ReplicateResource<StateMachine<Weather>, Weather>("Weather", weather);
 **NT-13 World 轉換協議。**〔`v8-arch-gyo2-world-generation-gate`；[宣告修訂 2](world-generation-gate-declaration-r2.zh-Hant.md)第 2 節（取代修訂 1 第 5.6 節的四條）；實作，合併前核准定稿〕
 1. 一個 Client World 同一時間只鏡像一個伺服器世代；別的世代的訊息不寫進它。
 2. Client World 綁定它最後一次 resync 要的世代；世代只由 `ServerWorld` 得知，封包標頭不推進任何狀態。上行帶綁定的世代；未綁定時除了 resync 什麼都不送（Client 訊息留到綁定後送）。
-3. 「伺服器換了 World」的通知只對已綁定、世代比綁定的舊的 Client World 發；同一個世代只發一次。
+3. 「伺服器換了 World」的通知只對已綁定的 Client World、在公告的世代比它綁定的新時發；同一個世代只發一次。
 4. 伺服器 World 只對 ready 的 Peer（它的 Client World 用 resync 要了這個 World、World facts 一致）送複製與這個 World 的伺服器訊息；之前寫的伺服器訊息不送、不留、計數。連線範圍的伺服器訊息不看 ready。
 5. `PeerReady` 每個（伺服器 World × Client World epoch）發一次；作者在它之後補送那個 Client 需要的初始訊息（內容要能重送）。
 6. 伺服器換了 World，留著的 Client World 不會跟上；要跟上就換 Client World（Engine 只保證契約，跟隨的規則是作者的，Q5）。

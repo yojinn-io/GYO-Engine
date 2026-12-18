@@ -16098,6 +16098,19 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: each Match World tells each Peer its leg*,world: legs: a Peer that connects right before*",
    "expect": "pvp-legs-join|pvp-legs-just-connected"
+  },
+  {
+   "id": "pvp-legs-refusal-unseen",
+   "what": "the Match World's refusal of the Client's World is not read: the game stays on its screen for ever, the Match keeps the place",
+   "guards": [
+    "world-generation-gate declaration revision 2, 2.7 (S16 review)"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    for (const N::ServerWorldRefused* refused : refusals.Read()) note(refused->reason, refused->detail);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a Match World that refuses*",
+   "expect": "pvp\\-refused"
   }
  ]
 }

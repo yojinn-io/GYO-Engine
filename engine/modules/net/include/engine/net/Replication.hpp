@@ -334,7 +334,7 @@ struct NetInbox final {
 // Why a replication message or value was dropped (D-12): at the client (NetReplicaState), and at the server for what
 // a client sent (PeerLedger: Malformed, StaleEpoch, StaleGeneration).
 enum class ReplicaDrop : std::uint8_t {
-    // Of an older server World (generation).
+    // Of an older server World (generation; at the server, a resync for one not yet in its place too).
     StaleGeneration = 0,
     // Of another resync of this client than the one in effect (at the server, a newer one too: no client World sends
     // under it).
@@ -423,6 +423,9 @@ struct PeerLedger final {
     bool structureOwed = false;
     // The client World's epoch, set by its resync (its World was replaced): older messages are dropped there.
     std::uint32_t epoch = 0;
+    // A refusal of the client World's resync (ResyncRefused, 2.7) the connection did not take (queue full): sent again
+    // before the next read, until taken or a later resync of the client takes its place. Empty: none waiting.
+    std::vector<std::byte> refusalUnsent;
     // Counts (G-5 item 4).
     std::uint64_t structuresSent = 0;
     std::uint64_t valuePartsSent = 0;
@@ -699,6 +702,9 @@ struct NetWorldLink final {
     // compares with; and whether the connections were told of it.
     std::uint32_t generation = 0;
     bool announced = false;
+    // Server: the connections not yet told of this World (its ServerWorld, 2.2; the connection did not take it, queue
+    // full): told again each frame until taken.
+    std::set<std::uint32_t> untold;
     // Whether the World is in its place (Orchestration's WorldSwap, read by ReceiveNet each frame): a World built aside
     // does not touch the connection layer (revision 2, 2.1a). Every net System that does reads this first.
     bool swappedIn = false;
@@ -1767,8 +1773,9 @@ SystemResult NotifyReplica(Kernel::ResMut<NetReplicaState> state, Kernel::Messag
 // Client, Main/Last: the server World the author asked for with JoinServerWorld (NetJoin::Manual), asked for at the
 // next frame.
 SystemResult TakeJoin(Kernel::MessageReader<JoinServerWorld> join, Kernel::ResMut<NetReplicaState> state);
-// Server: tells a connection of the server World that met it (its Peer was made; revision 2, 2.2).
-void TellServerWorld(Connection& connection, std::uint32_t generation);
+// Server: tells a connection of the server World that met it (its Peer was made; revision 2, 2.2). False: the
+// connection did not take it (queue full), to be told again.
+[[nodiscard]] bool TellServerWorld(Connection& connection, std::uint32_t generation);
 } // namespace Detail
 
 } // namespace GYO::Engine::Net
