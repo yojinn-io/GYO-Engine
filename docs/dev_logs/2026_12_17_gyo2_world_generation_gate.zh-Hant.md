@@ -185,3 +185,12 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
   - `LeftMatch`：Client 照 `leaveResend` 重送 `LeaveMatch`，下一個 World 回 `LeftMatch`（已離開者只回這則）。
   - `ItemRequestResult`：只用於顯示最後的結果；搬移的結果在複製的狀態裡。
   - 以上都不需要改成連線範圍。
+
+## 修訂 2：S14 改判定的檢證、S15 文件與突變（2026-12-18）
+
+- S14：檢證者（Opus／high）逐條確認核准頁第 3 節 15 條（守／緩／緊／接手），用暫時突變 M1～M7 驗證。12 條可採用；3 條照改：3.1-1「Client World 沒有綁定」只有兩案斷言；3.1-8 漏列 T11（預期 1→2，S10 算錯）與 `ModuleTests` 的 salt 案；3.2-6「`FollowWorldLeg` 不分順序」沒有遊戲層測試（M7 存活）。
+  - 3.2-6 的處理：這個遊戲的 W1 與 `WorldLeg` 同一幀寫、同一個 datagram 送、同時機重送，「通知先到、段晚幾幀到」在現在的接線走不到；要測得改 mtu 硬拆或公開 `FollowWorldLeg`，都是為測試改產品，不做，記成缺口與後續。
+- S15 文件：net 頁第 1、2、3、6、7、8 節、NT-1／10／12／13、RC-NT26／30／32～34；orchestration O-4、O-8；safehouse-phase2 §1.4；遊戲文件三處；核准頁第 1、3、4 節。
+- S15 突變（本機，12-17 原則）：net 55 條 53 killed、2 存活（`nt-request-epoch-missing`：修訂 2 後請求的 epoch 沒有讀者；`nt-clock-no-handshake`：綁定時已有 RTT 樣本）——交主會話決定；orchestration 5/5。
+  - 第一輪 45/57：5 條 `no_case`（SessionTests 的案名改了）、1 條 wrong_failure（測試訊息改成 registration hash）、`nt-resync-epoch-not-kept` 存活（G8 走別的世代的分支，同世代的 epoch 由 T4 守 → cases 加 T4）、`wt-t7-generation-at-prepare` 存活（T7 沒看連線層的世代 → 加 `[wt-t7-generation]`）、我新加的 `wt-t3-repeat-announces`、`wt-bs-client-aside` 協議下走不到 → 拿掉。第二輪 8/8。
+  - 遊戲層的目錄改動交突變佇列卡。

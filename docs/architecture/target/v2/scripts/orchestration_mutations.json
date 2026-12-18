@@ -4180,8 +4180,8 @@
     "boot-logo-declaration revision 2"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "    slot.executor = std::move(fresh);\n    CountHolding(slot, true);\n",
-   "replace": "    slot.executor = std::move(fresh);\n",
+   "find": "    slot.executor->GetWorld().SetResource(WorldSwap{true});\n    CountHolding(slot, true);\n",
+   "replace": "    slot.executor->GetWorld().SetResource(WorldSwap{true});\n",
    "target": "gyo_orchestration_tests",
    "cases": "O-14: while the generation gate is held*,O-14: a World put in place of another*",
    "expect": "\\[wg\\-gate\\-new\\-counts\\]"
@@ -4213,6 +4213,36 @@
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: it stays its minimum time*",
    "expect": "\\[bl\\-same\\-frame\\]"
+  },
+  {
+   "id": "or-worldswap-replaced-not-in-place",
+   "what": "O-8: a replacement put in its place is not marked in its place (WorldSwap stays false)",
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "    slot.executor->GetWorld().SetResource(WorldSwap{true});\n    CountHolding(slot, true);",
+   "replace": "    CountHolding(slot, true);",
+   "target": "gyo_orchestration_tests",
+   "cases": "O-8: WorldSwap*",
+   "expect": "o\\-worldswap\\-before"
+  },
+  {
+   "id": "or-worldswap-start-not-in-place",
+   "what": "O-8: the Worlds a Product starts with are not marked in their place",
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "    for (WorldSlot& slot : self.worlds_) slot.executor->GetWorld().SetResource(WorldSwap{true});\n",
+   "replace": "",
+   "target": "gyo_orchestration_tests",
+   "cases": "O-8: WorldSwap*",
+   "expect": "o\\-worldswap\\-start"
+  },
+  {
+   "id": "or-worldswap-built-in-place",
+   "what": "O-8: a World is marked in its place when it is built (in its prepare functions and beforeSwap; a failed replacement too)",
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "    executor->GetWorld().SetResource(WorldSwap{false});",
+   "replace": "    executor->GetWorld().SetResource(WorldSwap{true});",
+   "target": "gyo_orchestration_tests",
+   "cases": "O-8: WorldSwap*",
+   "expect": "o\\-worldswap\\-before|o\\-worldswap\\-failed"
   }
  ]
 }

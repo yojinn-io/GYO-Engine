@@ -71,7 +71,7 @@
 
 | 參考 | 做法 | 和 GYO 的對應 | 偏離與膠水 |
 |---|---|---|---|
-| Bevy（主參考） | 同一個 World 換狀態：`OnEnter`／`OnExit`；`DespawnOnExit` 在離開狀態時清掉標記的實體（`bevy/crates/bevy_state/src/state_scoped.rs:145`、`:160-177`） | GYO 的單位是 World（P5「World＝場景」），換段＝換 World，不是換狀態 | 偏離：Bevy 沒有內建網路、一個 App 一個 main World。GYO 的 World 替換是既有機制（O-2、3.9 節），不新增膠水 |
+| Bevy（主參考） | 同一個 World 換狀態：`OnEnter`／`OnExit`；`DespawnOnExit` 在離開狀態時清掉標記的實體（`bevy/crates/bevy_state/src/state_scoped.rs:145`、`:160-177`） | GYO 的單位是 World（P5「World＝場景」），換段＝換 World，不是換狀態 | 偏離：Bevy 沒有內建網路、一個 App 一個 main World。GYO 的 World 替換是既有機制（O-2、3.9 節）。**〔2026-12-18 改寫，`v8-arch-gyo2-world-generation-gate` 修訂 2〕原寫「不新增膠水」不成立**：換段＝換整個 World，「在遊戲中」與帳本跟著 World 結束、新世代的資料不能進舊 World，所以 net 加了換上才公告（`WorldSwap`、每個 World 自己的世代）、`ServerWorld` 公告、加入閘、`PeerReady`、連線範圍的伺服器訊息；遊戲加了 `WorldLeg`、`KnownLegs`、`FollowWorldLeg`（[World 轉換協議設計](world-transition-protocol-design.zh-Hant.md)第 4.9 節的衝突點與膠水量） |
 | bevy_replicon | 在 server 端的 client 實體插 `Disabled` 暫停複製，例子是「client 正在載入關卡」；移除後新實體與最新值補上，中間值不重放（`bevy_replicon/src/lib.rs:566-575`） | GYO 的世代＋帳本清空＋resync 就是「暫停、整份補上」 | 不偏離：形狀相同（整份補上、不重放中間值） |
 | Unity Netcode for Entities | 連線沒有 `NetworkStreamInGame` 時只處理 RPC；關掉自動時由遊戲邏輯（例：RPC 讓雙方同意都準備好）自己加（`com.unity.netcode/Runtime/Connection/NetworkStreamConnectionComponent.cs:82-90`）；拿掉它時重設 ghost collection，註解舉的例子是換場景（`Runtime/Snapshot/GhostSendSystem.cs:813-815`） | 「雙方都準備好才進」＝GYO 的同步點（`kHoldReadyToGo`、`kHoldReady`）由遊戲判 | 不偏離：同步點是遊戲的規則（過場宣告 8.3 (b2)） |
 | lightyear | 換伺服器由範例自己寫（`lightyear/examples/lobby/src/client.rs:425-440` 起的 `receive_start_game_message`：收到開始訊息才換連線目標、換 `AppState`）；開始遊戲由應用的 `handle_start_game` 處理（`examples/lobby/src/server.rs:227`） | 流程在作者層；GYO 的換段也在作者層（`match_main`） | 不偏離 |

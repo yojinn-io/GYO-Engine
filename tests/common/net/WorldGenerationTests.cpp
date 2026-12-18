@@ -1008,6 +1008,8 @@ TEST_CASE("replication: T7 a replacement that fails tells the client nothing; th
         REQUIRE_FALSE(static_cast<bool>(gate.serverProduct->ReplaceWorld("Net", std::move(request))));
     }
     gate.Frames(30);
+    CHECK_MESSAGE(gate.ServerService().Generation() == 1, "[wt-t7-generation] the connection layer's server World is "
+                                                              << gate.ServerService().Generation());
     CHECK_MESSAGE(*newest == 1, "[wt-t7-header] the old World's datagrams are stamped " << *newest);
     CHECK_MESSAGE(gate.Client().notices.empty(), "[wt-t7-no-false-move] told of " << gate.Client().notices.size());
     gate.ReplaceClient();

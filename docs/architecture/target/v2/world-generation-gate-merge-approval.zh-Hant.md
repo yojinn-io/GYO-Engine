@@ -1,6 +1,6 @@
 # 合併前核准：World 世代的閘門（`v8-arch-gyo2-world-generation-gate`）
 
-更新：2026-12-18。**狀態：宣告修訂 2（World 轉換協議）S10～S13 實作完成；本機 net 296/296、orchestration 148/148、object_fps_pvp world 344/344（1 skipped）、client 250/250。S14 的改判定檢證、S15 的文件與突變、S16 的審查與 L1 未做。PR #527。**
+更新：2026-12-18。**狀態：宣告修訂 2（World 轉換協議）S10～S15 完成（實作、改判定的檢證、文件、本機突變）；本機 net 296/296、orchestration 148/148、object_fps_pvp world 344/344（1 skipped）、client 250/250。S16 的審查、L1、核心 PvP 比較未做。待你定：第 3.2 節第 6 條的缺口、第 4 節存活的 2 條。PR #527。**
 
 宣告：[world-generation-gate-declaration-r2.zh-Hant.md](world-generation-gate-declaration-r2.zh-Hant.md)（修訂 2；使用者 2026-12-18「核准 #527 宣告修訂 2」，Q8、Q9 同日定案）。修訂 1 的宣告：[world-generation-gate-declaration.zh-Hant.md](world-generation-gate-declaration.zh-Hant.md)。dev_log：[2026_12_17_gyo2_world_generation_gate.zh-Hant.md](../../../dev_logs/2026_12_17_gyo2_world_generation_gate.zh-Hant.md)。證據：`build/evidence/v8-arch-gyo2-world-generation-gate/`（主 checkout，git 不追蹤）。
 
@@ -11,13 +11,25 @@
 1. **第 1 節**：條文的最終文字（S15 後）。
 2. **第 2 節**：和宣告修訂 2 的偏差。
 3. **第 3 節**：判定的變更（守、緩、緊；S14 由檢證者確認）。
+5. **第 4 節**：存活的 2 條突變（`nt-request-epoch-missing` 要不要連欄位一起拿掉、`nt-clock-no-handshake`）。
 4. **第 2 節末〈改到已核准的文字〉**：宣告第 7 節要求列出的每一處。
 
 ---
 
 ## 1. 條文的最終文字
 
-S15 後補（net 頁第 2、3、8 節、NT-1、NT-10、NT-12、NT-13、RC；orchestration 頁 O-4、O-8；safehouse-phase2 §1.4；遊戲文件）。
+- `docs/architecture/target/v2/net.zh-Hant.md`：
+  - 第 1 節：`Handshake.hpp`（`HandshakeFacts`／`WorldFacts`、`CompareWorldFacts`）、`NetModule.hpp`（`PeerReady`）。
+  - 第 2 節：`ClientSession`、`ServerHost`、`NetService` 三列補修訂 2 的職責（公告的世代、最後一次 resync、session 紀錄）。
+  - 第 3 節：協議版本 8 的說明改寫；請求的「協議雜湊、步長、配發器範圍、指紋」換成「傳輸雜湊」；接受只帶連線識別與 salt。
+  - 第 6 節：握手只比協議版本、傳輸雜湊；World 的四項移到 resync（`CompareWorldFacts`），不一致拒絕 Client World、連線保留。
+  - 第 7 節：不再把 World 的事實交給 `NetService`（`SetFacts` 拿掉），伺服器 World 在準備時拿世代；通道表的確認通道多 `ResyncRefused`（反方向）、結構通道多 `ServerWorld`；`NetWorldOptions::join`；登記多 `PeerReady`、`ServerWorldRefused`、`JoinServerWorld`。
+  - 第 8 節：`Independent` 換成連線範圍的訊息；〈World 世代與 resync〉整段重寫（判準、換上之前不碰連線層、每個 World 自己的世代、公告、通知、加入閘、resync 與拒絕、綁定、只送給 ready 的 Peer、上行、對時、World 結束時的計數、epoch）；Client 訊息的「`NetInbox::early`」拿掉。
+  - NT-1 (1)、NT-10 補句；NT-12 (2)(4)(7) 改寫；**NT-13 改寫成「World 轉換協議」八條**（取代修訂 1 的四條）。
+  - RC-NT26 拿掉；RC-NT30 改寫；**RC-NT32～34 新增**（`PeerReady` 晚一幀、沒有「延後 ready」、`DropOldFirst` 的空檔沒人 `Pump`）。
+- `orchestration.zh-Hant.md`：O-8 末加 `WorldSwap` 的寫入時點與守衛；O-4 的事實清單加 `WorldSwap`（和 `WorldGeneration`、`ExtractSourceSwaps` 同類，不算多一項）。
+- `safehouse-phase2-declaration.zh-Hant.md` §1.4：Bevy 一列的「不新增膠水」改成偏離，列膠水量（設計 4.9）。
+- 遊戲文件：`game-flow-declaration.zh-Hant.md` 換段兩處、`gateway-client-handoff.zh-Hant.md` 換段一處，`LegMovesOn` 換成 `WorldLeg`／`KnownLegs`／`FollowWorldLeg`。
 
 ---
 
@@ -43,34 +55,38 @@ S15 後補（net 頁第 2、3、8 節、NT-1、NT-10、NT-12、NT-13、RC；orch
 
 ## 3. 判定的變更（改判定的檢證）
 
-每條：**守**＝原本守的性質；**緩**＝放寬的面；**緊**＝收緊的面；**接手**＝緩的性質由哪個判定繼續守。證據檔在證據資料夾。S14 由檢證者（Opus／high）用實際資料確認，結果補在各條末。
+每條：**守**＝原本守的性質；**緩**＝放寬的面；**緊**＝收緊的面；**接手**＝緩的性質由哪個判定繼續守。證據檔在證據資料夾。
+
+S14 檢證者（Opus／high）：15 條中 12 條可採用，3 條要修改（3.1-1 的「緊」只有兩案、3.1-8 漏列 T11 與 salt 案、3.2-6 的接手沒有遊戲層測試），已照改。檢證者的暫時突變 M1～M7：M1～M6 被抓到、M7 存活（3.2-6）。HEAD 實跑 net 296、world 344、client 250 全過；工作樹還原確認。
 
 ### 3.1 Engine（net）
 
 1. **facts 不一致的端到端 6 案**（`ReplicationTests.cpp`「two ends that replicate differently」、`ResourceTests.cpp`「different Resources」、`ClientMessageTests.cpp` `[nc-mismatch]`、`DiffReplicationTests.cpp` T13、`LinkTests.cpp` G-7、`ModuleTests.cpp` 指紋與範圍）：
    - 守：兩端不一致時不交換 World 的資料，Client 知道原因。
    - 緩：「斷線」→「World 被拒（`ServerWorldRefused`，理由照舊）、連線保留」（Q9）。幀數 4～6 → 12（多一個來回：W1 → `Resync` → 拒絕）。`ModuleTests` 不再看伺服器沒有 Peer（連線保留，Peer 在）。
-   - 緊：加「連線沒有斷」（`disconnected` 空）、「Client World 沒有綁定」；Replication 案的 detail 從 `protocol hash` 改成 `registration hash`（只指出 World 的那一半）。Link G-7 加「兩條連線都在」。
+   - 緊：加「連線沒有斷」（`disconnected` 空）、「Client World 沒有綁定」（後者只有 Replication、ClientMessage 兩案）；Replication 案的 detail 從 `protocol hash` 改成 `registration hash`（只指出 World 的那一半）。Link G-7 加「兩條連線都在」。
    - 接手：F1～F5（World facts 各項、拒絕看 epoch、同一連線換對的 Client World 後 ready）。
 2. **SessionTests G-3 系列**（「each fact that differs is rejected」、「without an authority strategy」）：握手只比 `protocolVersion`、`transportHash`；World 的四項改成直接比 `CompareWorldFacts`。守：每一項不一致都被拒。緩：時點從握手移到 `Resync`。緊：無。接手：上一條的端到端 6 案、F1～F3。`Accepted` 不再帶 World 欄位，accept 測試不看它們（2.7）。
 3. **ChannelTests C12、C4**：`Independent<Blob>()` → `ConnectionScoped<Blob>()`；判定「不等結構」→「不等任何 World」（交出的形狀帶世代）。C4 的標籤改 `[nch-c4-connection-scoped]`。守：獨立的訊息不被結構卡住。緩：無。緊：連線範圍的訊息在未綁定、換 World 時也交出（T12）。
 4. **G8**（`[wg-g8]`）：前提「第二個 World 讀了舊的 `Resync`、把 epoch 留在連線上」從看第二個 World 的帳本改成看連線層（`ServerHost::EpochOf`）。判定 `[wg-g8-not-held]` 不變。理由：帳本隨 World 結束，epoch 是連線的事（2.6）。
 5. **G9**（`[wg-g9-counted]`）：輸入不變（第一個 World 的資料全丟）。修訂 2 下 Client 從沒收到第一個 World 的 W1、沒要過它，它什麼都沒送；「舊的被丟並計數（> 0）」改成「沒有舊的到達（== 0）」。
    - 守：未綁定的 World 不被舊世代綁住。
-   - 緩：這一案不再走「舊的到了、被丟」那條路。
-   - 接手：T9（要了新的之後舊的回應才到：丟並計數、不綁定）。
+   - 緩：這一案不再走「舊的到了、被丟」那條路。G9 的標題與標籤 `[wg-g9-counted]` 不再描述它實際測的事（W1{1} 也丟了，它測的是「問最新的那一代」）。
+   - 接手：T9（要了新的之後舊的回應才到：丟並計數、不綁定）。檢證者的暫時突變（未綁定時收舊世代）在 `replication:*` 65 案中只有 T9 失敗：舊世代的路只由 T9 守。
 6. **G9b**（`[wg-g9b-*]`）：輸入不變。舊 World 的回應在結構通道上排在新 World 的 W1 之前（同一通道、照順序；標頭只是診斷），Client World 綁定它要的舊世代、之後被通知新的；作者照 Q5 換 Client World 後綁到新的、狀態相等。
    - 守：最後收斂到伺服器現在的 World，狀態相等。
    - 緩：中間多一次「綁定舊的 → 通知 → 換」（附錄 A 的 X-6「綁定加下限」靠標頭得知較新世代，修訂 2 的 2.2 讓標頭只當診斷，這條下限就沒有依據；「要了新的之後不被舊的綁住」由 T9 守）。
-   - 緊：明寫通知恰好一次（`{2}`）。
+   - 緊：明寫通知恰好一次（`{2}`；標籤 `[wg-g9b-no-notice]` 的字面意思與現在的斷言相反，是識別碼，照舊）。
 7. **`[nr-hide-none-same]`、`[ns-unlimited-same]`**（`kSentBefore`）：wire 變了（每個 Peer 收一則 W1、`Resync` 帶 World facts、`Accepted` 少了 World 欄位），hash 重釘：way 0 `1464040410275945377`、way 1、2 `7823153707982888119`。兩案的新值相同；`e04c572d8`（修訂 2 之前）兩案照舊值通過。緩：同附錄 A.3 的說明（基準換成本修訂之後的程式）。
 8. **測試輸入的修正（判定不變）**：
    - T9、T12 兩案：W1 與連線範圍訊息同一幀送出就在同一個 datagram，丟包分不開。測試的 `Where` 改成 `PeerConnected` 後 3 幀送；T9、T12-W5-first 用 4 步延遲（零延遲時 W1 每幀重送、仍同包）；T9 的扣留加上值通道（只扣結構時值先到、先綁定）。
    - S1 兩案：丟的「第一個結構封包」變成了 W1；改成 Client World 送出 `Resync` 之後才開始丟。判定與前提（值先到、結構後到）不變。
+   - T11：預期從 1 改成 `NetOutbox` 實際留著的數（2：沒有固定步的兩幀各寫一則；S10 寫的 1 是算錯）。改後兩邊各自量，比原本嚴（檢證者的暫時突變 `lost += held + 1000` 印出 `1002 == 2`）。
+   - `ModuleTests` 的 salt 案：`SetFacts` 拿掉（2.7），改由 `SetTarget` 開新 session。判定不變。
 
 ### 3.2 遊戲（object_fps_pvp）
 
-1. **`LegSwitchTests.cpp` 拿掉兩案**（「the Match tells every Peer…」、「does not move on while a message … waits」）：守的程式（`LegMovesOn`、outbox 檢查）拿掉。換成「each Match World tells each Peer its leg…」（`[pvp-legs-told]`、`[pvp-legs-join]`）與 `[pvp-legs-just-connected]`（附錄 A 的 B-1，修正前失敗、現在通過）。
+1. **`LegSwitchTests.cpp` 拿掉兩案**（「the Match tells every Peer…」、「does not move on while a message … waits」）：守的程式（`LegMovesOn`、outbox 檢查）拿掉。修訂 1 的 `[pvp-legs-late-peer]` 併進 `[pvp-legs-just-connected]`。換成「each Match World tells each Peer its leg…」（`[pvp-legs-told]`、`[pvp-legs-join]`）與 `[pvp-legs-just-connected]`（附錄 A 的 B-1，修正前失敗、現在通過）。
 2. **harness**：`ToldLeg`、`followedLegs` → 讀 Client World 的 `LegFollow::moveTo`；`SwitchMatch` 不再替 Match 寫 `LegMovesOn`（新 Match World 自己告知）。`LegsTold.legs` 照世代記 `WorldLeg`。
 3. **`[pvp-leg-generation]`**：`SwitchMatch` 之後先跑一幀再看 `Generation()`（2.1b：換上後第一幀公告）。並加「換上之前仍是舊的」。
 4. **HandIn、Session 的 Client 照 Match 的 stage 建**：測試的 Client 原本建在 training、Match 在 field；加入閘只加入同一段。判定不變。
@@ -81,14 +97,27 @@ S15 後補（net 頁第 2、3、8 節、NT-1、NT-10、NT-12、NT-13、RC；orch
 6. **`ClientTests.cpp`「遺失兩次」那案**：新 Match World 的 W1（結構通道）與 `WorldLeg`（flow 通道）同一幀送出、在同一個 datagram，「先通知、後段」在這個遊戲不會發生。改成「兩者一起丟兩次（斷言丟的兩包都帶結構）、送到後跟上」。
    - 守：通知與段都到了才跟、跟到對的段。
    - 緩：不再分出「通知先到」的順序。
-   - 接手：兩種順序由 net T12 守；`FollowWorldLeg` 不分順序（兩件事都知道才設 `moveTo`）。
+   - 接手：Engine 交出的兩種順序由 net T12 守。**`FollowWorldLeg` 的「不分順序」（通知先到時記住、段晚幾幀到再跟）沒有遊戲層測試**：檢證者的暫時突變 M7（每幀忘掉之前收到的通知）在 world legs 7 案、client legs 3 案下存活。分類：這個遊戲的接線讓 W1 與 `WorldLeg` 同一幀寫、同一個 datagram 送、同一時機重送，那條路在現在的接線走不到；要測得改傳輸設定（mtu）硬拆或公開 `FollowWorldLeg` 做單元測試，都是為測試改產品，不做。程式照契約保留（net T12 說兩種順序都可能，範例照契約寫，Q5），列後續（遊戲測試的整理）。修訂前的 stampedFirst 前提在遊戲層從沒成立過，不是本次拿掉的保護。
 7. **`LegsGame`**（`ClientTests.cpp`）：另一個 Client 照它 World 的 `LegFollow::moveTo` 重建（原本讀 `LegMovesOn`）。判定不變。
 
 ---
 
 ## 4. 突變
 
-S15 後補。
+12-17 原則：只跑改動行上的、新加或改過的、殺它的測試被改過的；只跑這一層。本機 `run_mutations.py`。證據 `s15-net-mutants.txt`、`s15-net-mutants-r2.txt`、`s15-orc-mutants.txt`。
+
+- **net**（`net_mutations.json`）：55 條（改寫 28、新增 19、範圍內既有 13，重疊不重算），**53 killed、2 存活（要你定，下面）**。
+  - 改寫 find（本批程式改了，意思不變）28 條：`nt-compare-hash`（改比傳輸雜湊）、`nt-generation-unchecked`（通知改看 W1）、`nt-epoch-taken-from-message`、`nt-first-message-epoch-unchecked`、`wg-bind-any-epoch`、`nt-confirm-generation-unchecked`、`nt-input-generation-unchecked`、`nt-resync-epoch-not-kept`（cases 加 T4：同世代的 epoch 由 T4 守，G8 走別的世代的分支）、`nt-salt-not-increasing`、`nt-target-socket-kept`、`nc-stale-generation-taken`、`nch-hash-no-message-channel`、`nch-independent-waits`（連線範圍的訊息改走 World 訊息的路）、`nch-wrong-way-unread-client`（確認通道現在 Client 也讀，只剩輸入通道）、`wg-newer-applied`、`wg-notice-repeated`（改成綁定那一幀的補發不去重，G9b）、`wg-resync-not-retried`、`wg-first-world-silent`、`wg-pause-skipped`、`wg-resync-any-generation`、`wg-paused-message-sent`、`wg-bound-late-dropped`、`wg-peer-ready-*` 三條、`nt-request-epoch-missing`、`nt-clock-no-handshake`。
+  - 只改 cases／expect：`nt-compare-step`、`-range`、`-fingerprint`（案名改成 `each World fact`）、`nt-resource-hash-missing`（測試訊息改成 registration hash；第一次 wrong_failure）。
+  - 拿掉 2 條（被突變的東西不存在了）：`wg-notice-missing`（標頭不再推進任何狀態，2.2）、`wg-bind-older-than-newest`（X-6 的標頭下限沒有依據了；綁定照最後一次 resync，由 `wt-t9-bind-any` 守）。
+  - 新增 `wt-` 19 條：T1、T4、BS（伺服器）、T7、T9、T11、L1、T12 兩條、World facts（登記的雜湊、不一致照舊 ready、被拒仍告知 ready、被拒仍送）、F5、C1、I1，全部 killed。
+  - 我加了又拿掉的 2 條（協議下走不到）：`wt-t3-repeat-announces`（一條連線、一個 World 只送一則 W1，在有序通道上，同世代或較舊的 W1 不會到）、`wt-bs-client-aside`（`ReceiveNet` 已先擋 `Pump`，舊 World 每幀把收到的取完，旁邊的 World 取不到東西）。
+  - 範圍內的 `wt-t7-generation-at-prepare` 第一輪存活：T7 沒看連線層的世代 → T7 加 `[wt-t7-generation]`（加強，既有判定不變），之後 killed。
+- **存活 2 條，要你定**：
+  - `nt-request-epoch-missing`（握手請求的 epoch 寫 0）：修訂 2 後每個 World 的交換都從帶 epoch 的 resync 開始，伺服器在讀到 resync 之前什麼都不送，Client 綁定前什麼都不送，請求裡的 epoch 沒有讀者。建議 A：拿掉 `ConnectRequest::epoch`（wire 欄位，推翻窄複查 R2 的「請求帶 epoch」；協議版本 8 未合併，併進 8）；B：保留欄位、突變標成修訂 2 後走不到。
+  - `nt-clock-no-handshake`（對時不等 RTT 樣本）：綁定要一個來回，綁定時測試的連線已有 3 個樣本，「沒有 RTT 就估」走不到；是否在別的連線條件下仍可能，未證明。建議保留程式、突變標成修訂 2 後走不到（測試走不到，不為它改測試的連線）。
+- **orchestration**（`orchestration_mutations.json`）：5/5 killed。`or-gate-new-not-counted` 改寫 find；新增 `or-worldswap-replaced-not-in-place`、`-start-not-in-place`、`-built-in-place`；範圍內的 `sc-replace-keeps-old`。`or-skeleton-after-units`、`wg-skeleton-off-unregistered` 在本批之前就已失效（`e04c572d8` 也找不到），列後續。
+- **遊戲**（`games/object_fps_pvp/docs/mutations.json`，交突變佇列卡，不等結果）：拿掉 `pvp-legs-unannounced`、`-replace-before-announce`、`-late-peer-unannounced`、`-moves-on-notice-alone`（`LegMovesOn` 與 outbox 檢查已不存在）、`pvp-team-rules-mismatch-unseen`（X-R2-6：別的 team rule 的 Client 先 `moveTo`、走不到 `ContentMismatch`；由 `pvp-legs-join-other-leg` 守）；改寫 `pvp-legs-client-ignores-replaced`；新增 `pvp-legs-world-leg-unsent`、`-moves-without-leg`、`-join-other-leg`、`-legs-not-by-generation`、`-known-not-carried`。
 
 ---
 

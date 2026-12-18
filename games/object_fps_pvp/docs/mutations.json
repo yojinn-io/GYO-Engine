@@ -3270,19 +3270,6 @@
    "expect": "not a whole number"
   },
   {
-   "id": "pvp-team-rules-mismatch-unseen",
-   "what": "a Client of another team rule than the Match's is not told",
-   "guards": [
-    "map-is-map-declaration 2.3"
-   ],
-   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (match.teamRulesId != active->teamRulesId) {",
-   "replace": "    if (false) {",
-   "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: the Match says its team rule*",
-   "expect": "pvp-team-rules-mismatch\\] team rule 'survival'"
-  },
-  {
    "id": "pvp-rules-digest-unseen",
    "what": "a Client of the same team rule with other rules is not told",
    "guards": [
@@ -16036,68 +16023,81 @@
   },
   {
    "id": "pvp-legs-client-ignores-replaced",
-   "what": "the Client does not heed that the Match's World was replaced: it never follows",
+   "what": "the Client does not heed that the Match World it mirrors was replaced: it never follows",
    "guards": [
-    "world-generation-gate declaration 6"
+    "world-generation-gate declaration revision 2, 3"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (!replaced.Read().empty()) legs->replaced = true;\n",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (notice->generation > follow.Read().replaced) follow->replaced = notice->generation;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: legs: both Clients follow*",
    "expect": "pvp-legs-client-follows"
   },
   {
-   "id": "pvp-legs-moves-on-notice-alone",
-   "what": "the Client moves on once told the Match's World was replaced, not waiting to be told where",
+   "id": "pvp-legs-world-leg-unsent",
+   "what": "a Match World does not tell a Peer its leg: no Client World joins it",
    "guards": [
-    "world-generation-gate declaration 6"
+    "world-generation-gate declaration revision 2, 3"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (legs.Read().movedTo || !legs.Read().replaced || !legs.Read().announced) return {};\n    legs->movedTo = legs.Read().announced;\n",
-   "replace": "    if (legs.Read().movedTo || !legs.Read().replaced) return {};\n    legs->movedTo = legs.Read().announced.value_or(ClientView::MatchLeg{});\n",
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        tell.Send(std::move(told));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: legs: each Match World tells each Peer its leg*",
+   "expect": "pvp-legs-told|pvp-legs-join"
+  },
+  {
+   "id": "pvp-legs-moves-without-leg",
+   "what": "a Client World told its Match World was replaced moves on before it knows the replacing one's leg (to the newest it knows)",
+   "guards": [
+    "world-generation-gate declaration revision 2, 3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (const auto found = byGeneration.find(to); found != byGeneration.end()) follow->moveTo = found->second;",
+   "replace": "        follow->moveTo = byGeneration.rbegin()->second;",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: legs: told the Match's World was replaced before*",
+   "cases": "client: legs: the new Match World's ServerWorld and leg lost twice*",
    "expect": "pvp-legs-client-late-announce"
   },
   {
-   "id": "pvp-legs-unannounced",
-   "what": "the Match does not tell where it moves on: the Clients never follow",
+   "id": "pvp-legs-join-other-leg",
+   "what": "a Client World joins the newest Match World it knows whatever leg it plays",
    "guards": [
-    "world-generation-gate declaration 6"
+    "world-generation-gate declaration revision 2, 3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        announce.Send(std::move(told));\n",
-   "replace": "",
+   "find": "    if (!leg.SameLeg(own->leg)) {",
+   "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: legs: the Match tells every Peer*",
-   "expect": "pvp-legs-announced"
+   "cases": "world: a Client plays the arena it was built with*,world: the Match says its team rule*",
+   "expect": "pvp-legs-other-leg"
   },
   {
-   "id": "pvp-legs-replace-before-announce",
-   "what": "the Match replaces its World before its messages went to the connections",
+   "id": "pvp-legs-legs-not-by-generation",
+   "what": "the legs told are kept without their Match World's generation: the Client World asks for the wrong Match World",
    "guards": [
-    "world-generation-gate declaration 6"
+    "world-generation-gate declaration revision 2, 3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (const N::NetOutbox* outbox = world.Resource<N::NetOutbox>(); outbox != nullptr && !outbox->messages.empty()) return false;\n",
-   "replace": "",
+   "find": "        for (const N::FromServerWorld<WorldLeg>* leg : told) known->byGeneration[leg->generation] = leg->message;",
+   "replace": "        for (const N::FromServerWorld<WorldLeg>* leg : told) known->byGeneration[0] = leg->message;",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: legs: the Match does not move on while*",
-   "expect": "pvp-legs-handed-over"
+   "cases": "world: legs: each Match World tells each Peer its leg*",
+   "expect": "pvp-legs-told|pvp-legs-join"
   },
   {
-   "id": "pvp-legs-late-peer-unannounced",
-   "what": "a Peer that connects after the next leg was due is not told where the Match goes",
+   "id": "pvp-legs-known-not-carried",
+   "what": "the legs a Client knew are dropped when its World is replaced: the new Client World never joins",
    "guards": [
-    "world-generation-gate declaration 6"
+    "world-generation-gate declaration revision 2, 3"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    if (!next.Read().due) return {};\n",
-   "replace": "    if (!next.Read().due || !next.Read().told.empty()) return {};\n",
+   "find": "            if (world.Resource<KnownLegs>() == nullptr) world.SetResource(KnownLegs{});",
+   "replace": "            world.SetResource(KnownLegs{});",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: legs: the Match tells every Peer*",
-   "expect": "pvp-legs-late-peer"
+   "cases": "world: legs: each Match World tells each Peer its leg*,world: legs: a Peer that connects right before*",
+   "expect": "pvp-legs-join|pvp-legs-just-connected"
   }
  ]
 }
