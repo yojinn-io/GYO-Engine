@@ -140,7 +140,8 @@ S14 檢證者（Opus／high）：15 條中 12 條可採用，3 條要修改（3.
     - `pvp-stage-mismatch-unchecked` 退役（Stage 分支拿掉，X-R2-6）；守舊重建分支的 `pvp-arena-not-again`、`pvp-team-rules-not-followed`、`pvp-stage-not-followed`、`sv-rebuild-new-entry` 改寫到 `movedTo` 的 `GameAgainOn`（意思不變：照 Match 的段重建）；`pvp-team-rules-rebuilt` 換成 `pvp-mismatch-not-left`（同一段、內容不同時不離開）；`pvp-rules-digest-unseen` 改寫 find。
     - `pvp-legs-moves-without-leg` 退役（第 3.2 節第 10 條：這個遊戲的接線走不到，同第 6 條）。
     - wrong_failure 3 條（`pvp-legs-world-leg-unsent`、`pvp-legs-legs-not-by-generation`、`pvp-legs-client-leaves-to-lobby`）：前置步驟加標籤（`[pvp-legs-all-joined]`、`[pvp-client-loaded]`），expect 納入。
-    - 新增 `pvp-legs-refusal-unseen`（S16 的拒絕處理）。以上交佇列卡重跑。
+    - 新增 `pvp-legs-refusal-unseen`（S16 的拒絕處理）。
+    - 佇列卡重跑（`b18fcb5de`，Linux 主機，`build/evidence/wgg-527b/summary.txt`）：VALID，10 條 **10 killed**、存活 0、wrong_failure 0、stale 0；加標籤的 3 條由新標籤殺，`pvp-mismatch-not-left` killed（「同一段、規則不同 → 離開」有測試守）。
 - **遊戲**（`games/object_fps_pvp/docs/mutations.json`，交突變佇列卡，不等結果）：拿掉 `pvp-legs-unannounced`、`-replace-before-announce`、`-late-peer-unannounced`、`-moves-on-notice-alone`（`LegMovesOn` 與 outbox 檢查已不存在）、`pvp-team-rules-mismatch-unseen`（X-R2-6：別的 team rule 的 Client 先 `moveTo`、走不到 `ContentMismatch`；由 `pvp-legs-join-other-leg` 守）；改寫 `pvp-legs-client-ignores-replaced`；新增 `pvp-legs-world-leg-unsent`、`-moves-without-leg`、`-join-other-leg`、`-legs-not-by-generation`、`-known-not-carried`。
 
 ---
