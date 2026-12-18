@@ -2,6 +2,7 @@
 // AudioEditorWindow.cpp, its panels as they were; the window, the dialogs and the output now shared: imgui_tool_window's
 // Product, dialog books and close prompt over window's ShowFileDialog and FileDialogResult, the Product's mixer).
 #include "audio_editor/Gui.hpp"
+#include "gui/EditorAccess.hpp"
 
 #include "audio_editor/Edit.hpp"
 #include "audio_editor/Editor.hpp"
@@ -23,6 +24,7 @@
 #include "plugins/imgui_tool_window/Dialogs.hpp"
 #include "plugins/imgui_tool_window/ToolProduct.hpp"
 #include "plugins/imgui_tool_window/ImguiToolWindowPlugin.hpp"
+#include "plugins/imgui_tool_window/ReplacePrompt.hpp"
 
 #include <imgui.h>
 
@@ -67,6 +69,11 @@ struct EditorWindowState final {
     float volume = 0.8F;
     // What the operator reads under the window: what the last call did, or its error.
     std::string status = "Open a WAV or a project from the File menu.";
+    // A WAV or project chosen to open (each replaces what is edited, its path) and the unsaved prompt's answer to it
+    // (imgui_tool_window's CloseGuard).
+    TW::ReplacePrompt<std::string> open;
+    // An open asked for from outside the window's menu (gui::RequestOpen), made next frame as the menu's.
+    std::optional<std::string> openRequest;
 };
 
 std::string Format(const char* format, const double value) {
@@ -75,18 +82,25 @@ std::string Format(const char* format, const double value) {
     return text.data();
 }
 
-// A text field over a std::string (as Dear ImGui's misc/cpp/imgui_stdlib does, which plugins/imgui does not build).
 void LogRefused(const std::string_view name, const Shell::ShellFailure& failure) {
     Base::Log(Base::LogLevel::Error, "audio_editor", std::string(name) + ": " + Base::Describe(failure));
 }
 
 // The menu's, the buttons' and the dialogs' calls. The operator reads what the operation did, or its error, in the
 // window's status; arguments the window cannot write, or a call the shell refuses, are the window's mistake, logged.
-void Run(EditorWindowState& state, const std::string_view name, const Shell::ShellResult<std::string>& arguments) {
-    if (!arguments) return LogRefused(name, arguments.error());
+// True when the operation was done.
+bool Run(EditorWindowState& state, const std::string_view name, const Shell::ShellResult<std::string>& arguments) {
+    if (!arguments) {
+        LogRefused(name, arguments.error());
+        return false;
+    }
     const auto called = state.operations.CallText(*state.editor, name, *arguments);
-    if (!called) return LogRefused(name, called.error());
+    if (!called) {
+        LogRefused(name, called.error());
+        return false;
+    }
     state.status = *called ? (*called)->text : std::string(name) + " failed: " + Base::Describe(called->error());
+    return static_cast<bool>(*called);
 }
 
 // The preview: a render that fails is told.
@@ -144,7 +158,7 @@ private:
             if (ImGui::MenuItem("Open WAV...")) Ask(DialogPurpose::OpenSource);
             if (ImGui::MenuItem("Open Project...")) Ask(DialogPurpose::OpenProject);
             if (ImGui::MenuItem("Save Project", nullptr, false, !editor_.ProjectPath().empty())) {
-                Run(state_, "audio.save_project", PathArgument(editor_.ProjectPath()));
+                Run(state_, OperationForDialog(DialogPurpose::SaveProject), PathArgument(editor_.ProjectPath()));
             }
             if (ImGui::MenuItem("Save Project As...")) Ask(DialogPurpose::SaveProject);
             ImGui::Separator();
@@ -328,7 +342,7 @@ private:
         if (ImGui::Button("Export...")) Ask(DialogPurpose::Output);
         ImGui::SameLine();
         ImGui::BeginDisabled(output.empty());
-        if (ImGui::Button("Export again")) Run(state_, "audio.export", std::string("{}"));
+        if (ImGui::Button("Export again")) Run(state_, OperationForDialog(DialogPurpose::Output), std::string("{}"));
         ImGui::EndDisabled();
         ImGui::EndDisabled();
         ImGui::SameLine();
@@ -342,24 +356,56 @@ private:
     K::MessageWriter<W::WindowCloseRequested>& closes_;
 };
 
+void OpenNow(EditorWindowState& state, const std::string& path) {
+    Run(state, OperationForDialog(DialogPurpose::OpenProject), PathArgument(path));
+}
+
+// Opening replaces what is edited: at once when nothing is unsaved, else after the prompt's answer.
+void RequestOpenNow(EditorWindowState& state, TW::CloseGuard& guard, std::string path) {
+    if (auto now = state.open.Ask(guard, std::move(path))) OpenNow(state, *now);
+}
+
 K::SystemResult EditorUi(K::ResMut<EditorWindowState> state, K::MessageReader<W::FileDialogResult> answers,
                          K::MessageWriter<W::ShowFileDialog> dialogs, K::ResMut<TW::DialogTags> tags,
                          K::MessageWriter<W::WindowCloseRequested> closes, K::ResMut<TW::CloseGuard> guard) {
     EditorWindowState& s = state.Get();
     Editor& editor = *s.editor;
+    TW::CloseGuard& g = guard.Get();
+    s.open.Begin(g, editor.Unsaved());
     for (const W::FileDialogResult* result : answers.Read()) {
         const auto answer = s.dialogs.Take(*result);
         if (!answer) continue;
         if (answer->outcome == W::FileDialogOutcome::Failed) {
             s.status = "The system dialog failed" + (answer->error.empty() ? std::string() : ": " + answer->error);
         }
-        if (answer->outcome == W::FileDialogOutcome::Chosen) {
-            Run(s, OperationForDialog(answer->purpose), PathArgument(answer->path));
+        if (answer->outcome != W::FileDialogOutcome::Chosen) {
+            if (answer->purpose == DialogPurpose::SaveProject) s.open.SaveAsAnswered(g, false);
+            continue;
+        }
+        switch (answer->purpose) {
+        case DialogPurpose::OpenSource:
+        case DialogPurpose::OpenProject: RequestOpenNow(s, g, answer->path); break;
+        case DialogPurpose::SaveProject: {
+            const bool saved = Run(s, OperationForDialog(answer->purpose), PathArgument(answer->path));
+            s.open.SaveAsAnswered(g, saved);
+            break;
+        }
+        case DialogPurpose::Output: Run(s, OperationForDialog(answer->purpose), PathArgument(answer->path)); break;
         }
     }
+    if (s.openRequest) RequestOpenNow(s, g, std::exchange(s.openRequest, std::nullopt).value());
+    // The prompt's Save, saved here (through "save as" when the project has no file).
+    const auto opened = s.open.Turn(g, [&]() -> std::optional<bool> {
+        if (editor.ProjectPath().empty()) {
+            dialogs.Send(s.dialogs.Ask(tags.Get(), DialogPurpose::SaveProject, editor.DialogFor(DialogPurpose::SaveProject)));
+            return std::nullopt;
+        }
+        return Run(s, OperationForDialog(DialogPurpose::SaveProject), PathArgument(editor.ProjectPath()));
+    });
+    if (opened) OpenNow(s, *opened);
     editor.Update(Time::Now());
     Window(editor, s, tags.Get(), dialogs, closes).Draw();
-    guard.Get().SetUnsaved(editor.Unsaved());
+    s.open.End(g, editor.Unsaved());
     return {};
 }
 
@@ -393,6 +439,15 @@ void ConfigurePreview(O::ProductSetup& setup) {
 
 } // namespace
 
+Editor* gui::EditorOf(K::World& world) {
+    EditorWindowState* state = world.ResourceMut<EditorWindowState>();
+    return state != nullptr ? state->editor.get() : nullptr;
+}
+
+void gui::RequestOpen(K::World& world, std::string path) {
+    if (EditorWindowState* state = world.ResourceMut<EditorWindowState>()) state->openRequest = std::move(path);
+}
+
 O::ProductDescription DescribeEditor(const std::string& file, const bool windowed) {
     TW::ToolProductOptions toolWindow;
     toolWindow.name = "audio_editor";
@@ -420,7 +475,7 @@ O::ProductDescription DescribeEditor(const std::string& file, const bool windowe
             EditorWindowState state;
             state.editor = std::make_unique<Editor>(PreviewPlayer(std::move(submitter), mixer));
             state.editor->SetVolume(state.volume);
-            if (!file.empty()) Run(state, "audio.open", PathArgument(file));
+            if (!file.empty()) Run(state, OperationForDialog(DialogPurpose::OpenProject), PathArgument(file));
             w.SetResource(std::move(state));
             return {};
         });

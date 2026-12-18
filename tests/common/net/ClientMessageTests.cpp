@@ -114,8 +114,8 @@ void RegisterPingGame(O::WorldSetup& s, const GameRules rules, const bool withPi
     r.Resource<Received>({.name = "Received"});
     if (withPing) {
         N::NetEntry net(s);
-        net.ClientMessage<Ping>("Ping", PingCodec());
-        net.ClientMessage<Note>("Note", NoteCodec());
+        net.ClientMessage<Ping>("Ping", std::string(kTestChannel), PingCodec());
+        net.ClientMessage<Note>("Note", std::string(kTestChannel), NoteCodec());
     } else {
         // The same World without the client messages on the wire: TakePings still reads FromPeer<M>.
         r.Message<N::FromPeer<Ping>>({.name = "FromPeer:Ping"});
@@ -380,22 +380,28 @@ TEST_CASE("client message: what the server cannot read, or is of another World o
     std::vector<std::byte> ping;
     N::NetWriter writer(ping);
     PingCodec().encode(writer, Ping{9, {1}});
+    const std::size_t channel = *game.ClientService().ChannelIndex(kTestChannel);
     // A wire id no client message has; another kind on the client messages' channel; a payload the codec cannot read.
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 2, ping)).has_value());
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 0, ping, 2)).has_value());
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 0, {std::byte{1}})).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch, 2, ping)).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch, 0, ping, 2)).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch, 0, {std::byte{1}})).has_value());
     game.Frames(5);
     CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::Malformed) == 3, "[nc-dropped] unreadable ones are counted Malformed");
     CHECK_MESSAGE(game.Arrived().empty(), "[nc-dropped] none reaches the World");
     // Another server World; another client epoch.
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation + 3, epoch, 0, ping)).has_value());
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch + 4, 0, ping)).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation + 3, epoch, 0, ping)).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 4, 0, ping)).has_value());
     game.Frames(5);
     CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::StaleGeneration) == 1, "[nc-dropped] another server World");
-    CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::StaleEpoch) == 1, "[nc-dropped] another client epoch");
+    CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::StaleEpoch) == 0, "[nc-dropped] a newer client epoch is not counted at once");
     CHECK(game.Arrived().empty());
+    {
+        std::size_t waiting = 0;
+        for (const auto& [peer, kept] : game.ServerWorld().Resource<N::NetInbox>()->early) waiting += kept.size();
+        CHECK_MESSAGE(waiting == 1, "[nc-dropped] a newer client epoch waits in NetInbox::early");
+    }
     // A well-formed one still arrives.
-    REQUIRE(up->Send(N::kClientMessageChannel, RawClientMessage(generation, epoch, 0, ping)).has_value());
+    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch, 0, ping)).has_value());
     game.Frames(5);
     REQUIRE(game.Arrived().size() == 1);
     CHECK(game.Arrived()[0].message == (Ping{9, {1}}));

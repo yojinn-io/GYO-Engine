@@ -1,7 +1,9 @@
-// The build manifest, gyo.asset_build version 1: what it reads and every rule it refuses by.
+// The build manifest, gyo.asset_build version 1: what it reads and every rule it refuses by, per-record outputs
+// included; and the output record, gyo.asset_build_outputs version 1, as AssetBuilder reads and writes it.
 #include "TestSupport.hpp"
 
 #include "asset_builder/Manifest.hpp"
+#include "asset_builder/OutputRecord.hpp"
 
 #include <string>
 #include <string_view>
@@ -114,4 +116,120 @@ TEST_CASE("AB-1: sources, output paths and ids each name one thing") {
 TEST_CASE("AB-1: text that is not JSON or not an object is refused") {
     CHECK(ParseManifest("{").error().code == ErrorCode::InvalidManifest);
     CHECK(ParseManifest("[]").error().code == ErrorCode::InvalidManifest);
+}
+
+namespace {
+
+// A manifest whose one build has an output made once and one made per record.
+constexpr std::string_view kItems = R"({
+  "schema": "gyo.asset_build",
+  "version": 1,
+  "builds": [
+    {
+      "source": "items/items.item_db.json",
+      "outputs": {
+        "list": { "id": "game.items", "path": "items/items.json", "format": "game.items", "version": 1 },
+        "item": { "id": "game.item.{id}", "path": "items/{id}/item.json", "format": "game.item", "version": 4 }
+      },
+      "params": {}
+    }
+  ]
+}
+)";
+
+std::string RefusedItems(const std::string_view from, const std::string_view to) {
+    const auto manifest = ParseManifest(Replaced(std::string(kItems), from, to));
+    REQUIRE_FALSE(manifest.has_value());
+    CHECK(manifest.error().code == ErrorCode::InvalidManifest);
+    return manifest.error().detail;
+}
+
+} // namespace
+
+TEST_CASE("AB-items: a per-record output has {id} in its id and path, and each record's key is put in its place") {
+    const auto manifest = ParseManifest(kItems);
+    REQUIRE(manifest.has_value());
+    const BuildOutput& list = *manifest->builds[0].Output("list");
+    const BuildOutput& item = *manifest->builds[0].Output("item");
+    CHECK_FALSE(list.PerRecord());
+    REQUIRE(item.PerRecord());
+    CHECK(item.id == "game.item.{id}");
+    const BuildOutput expanded = item.Expanded("nail_ammo");
+    CHECK(expanded == BuildOutput{"item", "game.item.nail_ammo", "items/nail_ammo/item.json", "game.item", 4});
+    CHECK_FALSE(expanded.PerRecord());
+    // Every {id} is replaced; text around it is kept.
+    CHECK(BuildOutput{"r", "a.{id}.{id}", "{id}/x-{id}.json", "f", 1}.Expanded("k") == BuildOutput{"r", "a.k.k", "k/x-k.json", "f", 1});
+    CHECK(list.Expanded("k") == list);
+}
+
+TEST_CASE("AB-items: {id} in one of an output's id and path and not the other is refused") {
+    CHECK(RefusedItems("\"game.item.{id}\"", "\"game.item\"") == "builds[0].outputs.item.id: game.item");
+    CHECK(RefusedItems("\"items/{id}/item.json\"", "\"items/item.json\"") == "builds[0].outputs.item.path: items/item.json");
+}
+
+TEST_CASE("AB-items: a per-record id and path are held to the rules with a key put in, the text as written in the refusal") {
+    CHECK(RefusedItems("\"game.item.{id}\"", "\"Game.item.{id}\"") == "builds[0].outputs.item.id: Game.item.{id}");
+    CHECK(RefusedItems("\"game.item.{id}\"", "\"game.item.{id}.{x}\"") == "builds[0].outputs.item.id: game.item.{id}.{x}");
+    CHECK(RefusedItems("\"items/{id}/item.json\"", "\"/items/{id}/item.json\"") ==
+          "builds[0].outputs.item.path: /items/{id}/item.json");
+    CHECK(RefusedItems("\"items/{id}/item.json\"", "\"items/../{id}.json\"") == "builds[0].outputs.item.path: items/../{id}.json");
+    // A path that is one of the builder's own files is refused, the output record included.
+    CHECK(RefusedItems("\"items/items.json\"", "\"asset_build.outputs.json\"") ==
+          "builds[0].outputs.list.path: asset_build.outputs.json");
+    CHECK(RefusedItems("\"items/items.item_db.json\"", "\"asset_build.outputs.json\"").find("builds[0].source") == 0);
+}
+
+TEST_CASE("AB-items: two per-record outputs written alike are refused as one") {
+    CHECK(RefusedItems("\"game.items\", \"path\": \"items/items.json\"", "\"game.item.{id}\", \"path\": \"items/{id}.json\"") ==
+          "builds[0].outputs.item.id: game.item.{id}");
+}
+
+TEST_CASE("AB-items: an expanded output is held to the manifest's rules") {
+    CHECK(CheckExpanded({"item", "game.item.a", "items/a/item.json", "f", 1}, "here").has_value());
+    const auto id = CheckExpanded({"item", "game.item.A", "items/A/item.json", "f", 1}, "here");
+    REQUIRE_FALSE(id.has_value());
+    CHECK(id.error().code == ErrorCode::InvalidManifest);
+    CHECK(id.error().detail == "here: game.item.A");
+    CHECK(CheckExpanded({"item", "game.item.a", "items/../item.json", "f", 1}, "here").error().detail == "here: items/../item.json");
+    CHECK(CheckExpanded({"item", "game.item.a", "asset_build.json", "f", 1}, "here").error().detail == "here: asset_build.json");
+}
+
+TEST_CASE("AB-items: the output record is read as it is written") {
+    const OutputRecord record{{
+        {"items/items.item_db.json", {{"game.items", "items/items.json"}, {"game.item.a", "items/a/item.json"}}},
+        {"weapons/w/w.model_events.json", {}},
+    }};
+    const std::string text = OutputRecordText(record);
+    CHECK(text == "{\n  \"schema\": \"gyo.asset_build_outputs\",\n  \"version\": 1,\n  \"builds\": [\n    {\n"
+                  "      \"source\": \"items/items.item_db.json\",\n      \"outputs\": [\n"
+                  "        {\"id\": \"game.items\", \"path\": \"items/items.json\"},\n"
+                  "        {\"id\": \"game.item.a\", \"path\": \"items/a/item.json\"}\n      ]\n    },\n    {\n"
+                  "      \"source\": \"weapons/w/w.model_events.json\",\n      \"outputs\": []\n    }\n  ]\n}\n");
+    const auto read = ParseOutputRecord(text);
+    REQUIRE(read.has_value());
+    CHECK(*read == record);
+    CHECK(read->Find("weapons/w/w.model_events.json") == &read->builds[1]);
+    CHECK(read->Find("x.json") == nullptr);
+    CHECK(OutputRecordText({}) == "{\n  \"schema\": \"gyo.asset_build_outputs\",\n  \"version\": 1,\n  \"builds\": []\n}\n");
+}
+
+TEST_CASE("AB-items: an output record AssetBuilder does not read is refused, naming the record") {
+    const std::string text = OutputRecordText({{{"a.json", {{"game.a", "a/a.json"}}}}});
+    const auto refused = [&](const std::string_view from, const std::string_view to) {
+        const auto record = ParseOutputRecord(Replaced(text, from, to));
+        REQUIRE_FALSE(record.has_value());
+        CHECK(record.error().code == ErrorCode::InvalidManifest);
+        CHECK(record.error().detail.find("asset_build.outputs.json: ") == 0);
+        return record.error().detail.substr(std::string_view("asset_build.outputs.json: ").size());
+    };
+    CHECK(refused("\"gyo.asset_build_outputs\"", "\"gyo.asset_build\"").find("schema") == 0);
+    CHECK(refused("\"version\": 1", "\"version\": 2") == "version");
+    CHECK(refused("\"builds\": [", "\"x\": 1, \"builds\": [") == "x");
+    CHECK(refused("\"source\": \"a.json\"", "\"source\": \"/a.json\"").find("builds[0].source") == 0);
+    CHECK(refused("\"id\": \"game.a\"", "\"id\": \"Game.A\"").find("builds[0].outputs[0].id") == 0);
+    CHECK(refused("\"path\": \"a/a.json\"", "\"path\": \"../a.json\"").find("builds[0].outputs[0].path") == 0);
+    CHECK(refused("\"path\": \"a/a.json\"}", "\"path\": \"a/a.json\", \"x\": 1}") == "builds[0].outputs[0].x");
+    CHECK(refused("{\n      \"source\"", "{\"source\": \"a.json\", \"outputs\": []},\n    {\n      \"source\"")
+              .find("builds[1].source") == 0);
+    CHECK(ParseOutputRecord("{").error().code == ErrorCode::InvalidManifest);
 }

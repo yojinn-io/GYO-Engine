@@ -39,7 +39,7 @@
         "render RD〔相機的畫面〕"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "    if (!hdr && samples <= 1 && !antiAliased) return std::nullopt;",
+      "find": "    if (!hdr && samples <= 1 && !postProcessed) return std::nullopt;",
       "replace": "    if (false) return std::nullopt;",
       "target": "gyo_render_tests",
       "cases": "render_extract: Msaa and Fxaa give*",
@@ -68,7 +68,7 @@
         "render RD-14"
       ],
       "file": "engine/modules/render/src/RenderTargets.cpp",
-      "find": "    if (!hdr && samples <= 1 && !antiAliased) return std::nullopt;",
+      "find": "    if (!hdr && samples <= 1 && !postProcessed) return std::nullopt;",
       "replace": "    if (!hdr && samples <= 1) return std::nullopt;",
       "target": "gyo_render_tests",
       "cases": "render_extract: Msaa and Fxaa give*",

@@ -1098,8 +1098,8 @@
     "time-events-declaration 3.4"
    ],
    "file": "engine/modules/world_time/src/WorldTimeModule.cpp",
-   "find": "    SampleRealTime(real, sampling);\n    if (fixed.pending > 0) {",
-   "replace": "    if (control.paused == 0) SampleRealTime(real, sampling);\n    if (fixed.pending > 0) {",
+   "find": "    SampleRealTime(real, sampling);\n    if (FixedStepSkipped(fixed)) {",
+   "replace": "    if (control.paused == 0) SampleRealTime(real, sampling);\n    if (FixedStepSkipped(fixed)) {",
    "target": "gyo_world_time_tests",
    "cases": "sampling:*",
    "expect": "\\[wt\\-paused\\]"
@@ -1112,8 +1112,8 @@
     "time-events-declaration 3.4"
    ],
    "file": "engine/modules/world_time/src/WorldTimeModule.cpp",
-   "find": "    SampleRealTime(real, sampling);\n    if (fixed.pending > 0) {",
-   "replace": "    SampleRealTime(real, sampling);\n    SampleRealTime(real, sampling);\n    if (fixed.pending > 0) {",
+   "find": "    SampleRealTime(real, sampling);\n    if (FixedStepSkipped(fixed)) {",
+   "replace": "    SampleRealTime(real, sampling);\n    SampleRealTime(real, sampling);\n    if (FixedStepSkipped(fixed)) {",
    "target": "gyo_world_time_tests",
    "cases": "sampling:*",
    "expect": "\\[wt\\-manual\\-delta\\] kept"

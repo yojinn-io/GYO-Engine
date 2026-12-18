@@ -59,7 +59,7 @@ TEST_CASE("connection: the ack bitfield covers the 32 packets before the newest"
 
 TEST_CASE("connection: an acknowledged piece is not sent again; an unacknowledged one is, after the delay") {
     auto settings = TwoChannels();
-    settings.resendMinDelay = Ms(100);
+    settings.channels[kReliable].resendMinDelay = Ms(100);
     N::Connection a(settings);
     N::Connection b(settings);
     REQUIRE(a.Send(kReliable, NumberedMessage(1, 8)).has_value());
@@ -80,7 +80,7 @@ TEST_CASE("connection: an acknowledged piece is not sent again; an unacknowledge
 
 TEST_CASE("connection: the resend delay is max(1.5 x RTT, the floor)") {
     auto settings = TwoChannels();
-    settings.resendMinDelay = Ms(10);
+    settings.channels[kReliable].resendMinDelay = Ms(10);
     N::Connection a(settings);
     N::Connection b(settings);
     // One round trip of 100 ms gives the first RTT sample.
@@ -124,7 +124,7 @@ TEST_CASE("connection: a datagram of another connection is dropped and counted")
 
 TEST_CASE("connection: a reliable piece received twice is handed out once, in order") {
     auto settings = TwoChannels();
-    settings.resendMinDelay = Ms(100);
+    settings.channels[kReliable].resendMinDelay = Ms(100);
     N::Connection a(settings);
     N::Connection b(settings);
     REQUIRE(a.Send(kReliable, NumberedMessage(0, 8)).has_value());

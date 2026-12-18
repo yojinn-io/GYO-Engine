@@ -1,0 +1,31 @@
+#pragma once
+
+// The controls as the game screen's Frame World keeps them (a Resource: ReadControls writes it each frame in
+// Main/PreUpdate, the pages' Systems read what was pressed).
+
+#include "object_fps_pvp/present/Controls.hpp"
+
+#include "engine/kernel/Kernel.hpp"
+
+#include <cstdint>
+
+namespace object_fps_pvp::client {
+
+struct ClientControls final {
+    static constexpr bool kInSummary = false;
+    present::Controls controls;
+    // This frame asks for the pause: it gave the pointer back (Esc, the window's focus lost), or without the pointer Esc
+    // was pressed or the window lost its focus.
+    bool pauseAsked = false;
+    // This frame's E while the game had the pointer (an interaction: the Match is sent it too), its Esc and its Tab (the
+    // inventory's: inventory-i4-ui declaration 4.1).
+    bool interactPressed = false;
+    bool escapePressed = false;
+    bool tabPressed = false;
+    bool focused = true;  // the window had the focus last frame
+    // The life the view was turned to (a new life faces its spawn's yaw).
+    std::uint32_t facedLife = 0;
+    GYO::Kernel::EntityId facedPlayer = 0;
+};
+
+} // namespace object_fps_pvp::client

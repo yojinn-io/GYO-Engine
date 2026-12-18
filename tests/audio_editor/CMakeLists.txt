@@ -35,6 +35,8 @@ if(GYO_TOOL_VARIANT STREQUAL "gui")
         gyo_test_support doctest::doctest)
     include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
     gyo_tool_product_units(gyo_audio_editor_gui_tests)
+    # Open as the window's menu does (src/gui/EditorAccess.hpp).
+    target_include_directories(gyo_audio_editor_gui_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tools/audio_editor/src")
     target_compile_definitions(gyo_audio_editor_gui_tests PRIVATE
         GYO_AUDIO_EDITOR_FIXTURES="${_gyo_audio_editor_fixtures}"
         GYO_AUDIO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/gui-work")

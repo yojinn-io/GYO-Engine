@@ -2,12 +2,14 @@
 
 #include "object_fps_pvp/data/Utf8.hpp"
 #include "object_fps_pvp/sim/ItemDefinition.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 
 #include "engine/net/Replication.hpp"
 
 #include <algorithm>
 #include <limits>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -148,12 +150,16 @@ void RegisterCarriedWire(GYO::Engine::Orchestration::WorldSetup& setup) {
     r.Message<LeaveMatch>({.name = "LeaveMatch"});
     r.Message<LeftMatch>({.name = "LeftMatch"});
     N::NetEntry net(setup);
-    net.ClientMessage<HandInCarried>("HandInCarried", HandInCarriedCodec());
-    net.ServerMessage<CarriedReceived>("CarriedReceived", CarriedReceivedCodec(),
+    // One channel for the whole flow: a hand-in is read before a later leave (NetChannels.hpp).
+    const std::string channel(kMatchFlowChannel);
+    net.ClientMessage<HandInCarried>("HandInCarried", channel, HandInCarriedCodec());
+    net.ServerMessage<CarriedReceived>("CarriedReceived", channel, CarriedReceivedCodec(),
                                        [](const CarriedReceived& m) -> std::optional<K::EntityId> { return m.peer; });
-    net.ServerMessage<CarriedOut>("CarriedOut", CarriedOutCodec(), [](const CarriedOut& m) -> std::optional<K::EntityId> { return m.peer; });
-    net.ClientMessage<LeaveMatch>("LeaveMatch", LeaveMatchCodec());
-    net.ServerMessage<LeftMatch>("LeftMatch", LeftMatchCodec(), [](const LeftMatch& m) -> std::optional<K::EntityId> { return m.peer; });
+    net.ServerMessage<CarriedOut>("CarriedOut", channel, CarriedOutCodec(),
+                                  [](const CarriedOut& m) -> std::optional<K::EntityId> { return m.peer; });
+    net.ClientMessage<LeaveMatch>("LeaveMatch", channel, LeaveMatchCodec());
+    net.ServerMessage<LeftMatch>("LeftMatch", channel, LeftMatchCodec(),
+                                 [](const LeftMatch& m) -> std::optional<K::EntityId> { return m.peer; });
 }
 
 } // namespace object_fps_pvp::world

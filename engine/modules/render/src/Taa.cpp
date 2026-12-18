@@ -12,22 +12,6 @@
 
 namespace GYO::Engine::Render {
 
-namespace {
-
-TextureId MakeHistory(RenderTextures& textures, const std::optional<TextureId>& output, const bool hdr) {
-    RenderTargetDesc desc;
-    desc.size = FollowTarget{output};
-    desc.format = hdr ? RenderTargetFormat::Rgba16Float : RenderTargetFormat::Rgba8Unorm;
-    desc.filter = TextureFilter::Linear;
-    return textures.CreateTarget(desc);
-}
-
-void Release(const TaaHistories::Entry& gone, RenderTextures& textures) {
-    for (const TextureId history : gone.histories) textures.Release(history);
-}
-
-} // namespace
-
 Math::Matrix4 JitterProjection(Math::Matrix4 clipFromView, const Math::Vec2 offset, const Math::Vec2 viewSize) noexcept {
     if (viewSize.x <= 0.0F || viewSize.y <= 0.0F) return clipFromView;
     // Bevy: jitter = offset * (2, -2) / view_size, then clip.xy -= jitter * clip.w: its w_axis.xy -= jitter for an
@@ -42,59 +26,6 @@ Math::Matrix4 JitterProjection(Math::Matrix4 clipFromView, const Math::Vec2 offs
         m[column * 4 + 1] -= y * m[column * 4 + 3];
     }
     return clipFromView;
-}
-
-const TaaHistories::Entry* TaaHistories::Of(const std::uint64_t camera) const noexcept {
-    const auto it = std::find_if(entries.begin(), entries.end(), [&](const Entry& e) { return e.camera == camera; });
-    return it != entries.end() ? &*it : nullptr;
-}
-
-std::vector<CameraTaa> SyncTaaHistories(const std::span<const TaaNeed> needs, const std::uint64_t table, RenderTextures& textures,
-                                        TaaHistories& histories) {
-    if (histories.table != table) {
-        for (const TaaHistories::Entry& gone : histories.entries) Release(gone, textures);
-        histories.entries.clear();
-        histories.table = table;
-    }
-    std::vector<CameraTaa> drawn;
-    std::vector<TaaHistories::Entry> kept;
-    for (const TaaNeed& need : needs) {
-        auto found = std::find_if(histories.entries.begin(), histories.entries.end(), [&](const TaaHistories::Entry& e) { return e.camera == need.camera; });
-        if (found != histories.entries.end() && (found->output != need.output || found->hdr != need.hdr)) {
-            Release(*found, textures);
-            histories.entries.erase(found);
-            found = histories.entries.end();
-        }
-        TaaHistories::Entry entry;
-        bool made = false;
-        if (found != histories.entries.end()) {
-            entry = *found;
-            histories.entries.erase(found);
-        } else {
-            entry.camera = need.camera;
-            entry.output = need.output;
-            entry.hdr = need.hdr;
-            entry.histories = {MakeHistory(textures, need.output, need.hdr), MakeHistory(textures, need.output, need.hdr)};
-            made = true;
-        }
-        // The history the frame before wrote (the other one of the pair, by the count's parity).
-        const TextureId previous = entry.histories[(entry.frames + 1) % 2];
-        CameraTaa taa;
-        taa.reset = need.reset || made || !textures.HasPicture(previous);
-        if (taa.reset) entry.frames = 0;
-        taa.write = entry.histories[entry.frames % 2];
-        taa.read = entry.histories[(entry.frames + 1) % 2];
-        taa.jitter = TaaJitterOf(entry.frames);
-        taa.jitteredClipFromWorld = Math::Multiply(JitterProjection(need.clipFromView, taa.jitter, need.viewSize), need.viewFromWorld);
-        taa.previousClipFromWorld = taa.reset ? need.clipFromWorld : entry.previousClipFromWorld;
-        drawn.push_back(taa);
-        entry.frames += 1;
-        entry.previousClipFromWorld = need.clipFromWorld;
-        kept.push_back(entry);
-    }
-    for (const TaaHistories::Entry& gone : histories.entries) Release(gone, textures);
-    histories.entries = std::move(kept);
-    return drawn;
 }
 
 std::optional<PassFullscreen> CameraTaaPass(RenderShaders& shaders, ExtractedCamera& camera, CameraPictures& pictures, RenderTextures& textures) {

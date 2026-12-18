@@ -4,6 +4,7 @@
 // (ConfigureClient makes it), shared by every screen.
 
 #include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/client/InventoryView.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/world/CarriedWire.hpp"
 #include "object_fps_pvp/world/Components.hpp"
@@ -67,7 +68,7 @@ struct PlayerSnapshot final {
     std::optional<HeldView> held;
     std::optional<PW::PlayerBody> body;
     std::optional<PW::PlayerCombat> combat;
-    std::optional<PW::HitRecord> hits;
+    std::optional<PW::HitLog> hits;
     std::optional<PW::ShotRecord> shot;
     std::optional<PW::PickupRecord> pickup;
     std::optional<PW::PlayerName> name;
@@ -126,6 +127,7 @@ struct WorldSnapshot final {
     std::vector<GroundItemSnapshot> ground;  // every item with OnGround, by ascending id
     std::vector<FixtureSnapshot> fixtures;   // every merchant, stash chest and deploy gate, by ascending id
     std::vector<CorpseSnapshot> corpses;     // every entity with a Corpse, by ascending id
+    InventorySnapshot inventory;             // the own player's (InventoryOf)
     std::optional<K::EntityId> focus;     // what the own player's view would use (InteractionFocus)
     std::string arenaId;                  // the arena the Sim World plays (GameRules)
     std::uint64_t wallsDigest = 0;
@@ -216,12 +218,24 @@ public:
         return std::exchange(itemRequests_, {});
     }
 
+    // The item ops the inventory page asks (inventory-i4-ui declaration 4.3, 4.8): the Frame World's out adds them, the
+    // Sim (or Solo) World's in takes them all, in the order asked, and sends each as a request.
+    void AskItemOps(const std::vector<world::ItemOp>& ops) {
+        if (ops.empty()) return;
+        const std::lock_guard<std::mutex> lock(itemOpsLock_);
+        itemOps_.insert(itemOps_.end(), ops.begin(), ops.end());
+    }
+    [[nodiscard]] std::vector<world::ItemOp> TakeItemOps() {
+        const std::lock_guard<std::mutex> lock(itemOpsLock_);
+        return std::exchange(itemOps_, {});
+    }
+
     // Whether the game is paused (single player's pause: the Frame World's out sets it, the Solo World's in reads it).
     void SetPaused(const bool paused) noexcept { paused_.store(paused, std::memory_order_relaxed); }
     [[nodiscard]] bool Paused() const noexcept { return paused_.load(std::memory_order_relaxed); }
 
     // A screen change (both Worlds are being replaced): neither the picture nor the controls of the World that goes
-    // reach the next one.
+    // reach the next one, nor the item ops it asked.
     void Reset() {
         {
             const std::lock_guard<std::mutex> lock(snapshotLock_);
@@ -235,6 +249,10 @@ public:
             paused_.store(false, std::memory_order_relaxed);
         }
         leaveSends_.store(0, std::memory_order_relaxed);
+        {
+            const std::lock_guard<std::mutex> lock(itemOpsLock_);
+            itemOps_.clear();
+        }
         const std::lock_guard<std::mutex> lock(handInLock_);
         handIn_ = {};
         handInSends_ = 0;
@@ -255,6 +273,8 @@ private:
     std::atomic<std::uint64_t> leaveSends_{0};
     std::mutex itemRequestsLock_;
     ItemRequestsInFlight itemRequests_;
+    std::mutex itemOpsLock_;
+    std::vector<world::ItemOp> itemOps_;
 };
 
 } // namespace object_fps_pvp::client

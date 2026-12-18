@@ -319,6 +319,13 @@ inline const WA::AssetRequests& RequestsOf(O::Product& product, std::string_view
     REQUIRE(requests != nullptr);
     return *requests;
 }
+// An Add the test expects the World's AssetRequests to take: its Handle (a refusal fails the test case).
+template <class T>
+Asset::Handle<T> AddedIn(O::Product& product, std::string_view world, std::string_view key, T value) {
+    auto added = RequestsOf(product, world).Add<T>(key, std::move(value));
+    REQUIRE_MESSAGE(static_cast<bool>(added), "the Add of " << key << " was refused");
+    return std::move(added).value();
+}
 inline Held& HeldOf(O::Product& product, std::string_view name) {
     Held* held = WorldOf(product, name).ResourceMut<Held>();
     REQUIRE(held != nullptr);

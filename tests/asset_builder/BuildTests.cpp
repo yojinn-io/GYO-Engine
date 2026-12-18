@@ -151,7 +151,7 @@ TEST_CASE("AB-4: a build writes both outputs as the mapping gives them and regis
     const auto built = Build(fixture.Request());
     REQUIRE(built.has_value());
     CHECK(built->written == std::vector<std::string>{"weapons/w/w.anim_events.json", "weapons/w/w.event_sounds.json",
-                                                     "asset_catalog.json"});
+                                                     "asset_catalog.json", "asset_build.outputs.json"});
     CHECK(built->registered == std::vector<std::string>{"game.anim_events.w", "game.event_sounds.w"});
     CHECK(ReadText(fixture.root / "weapons/w/w.anim_events.json") == ExpectedAnimEvents(fixture.clip));
     CHECK(ReadText(fixture.root / "weapons/w/w.event_sounds.json") == kExpectedEventSounds);
@@ -540,6 +540,6 @@ TEST_CASE("AB-DI3: a write that fails part way names what it wrote, and building
 
     const auto again = Build(fixture.Request());
     REQUIRE(again.has_value());
-    CHECK(again->written == std::vector<std::string>{"asset_catalog.json"});
+    CHECK(again->written == std::vector<std::string>{"asset_catalog.json", "asset_build.outputs.json"});
     CHECK(Check(fixture.Request())->UpToDate());
 }

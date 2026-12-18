@@ -251,7 +251,11 @@ TEST_CASE("timeline_model: a model that loads after the timeline was skipped is 
         WTL::TimelineBindings bindings;
         bindings.Set("cam", 2);
         w.Insert(1, std::move(bindings));
-        for (int i = 0; i < 8 && !w.Get<WTL::TimelineStatus>(1)->Ready(); ++i) rig.Frame();
+        // Only the timeline's load runs: the model its segment names, its dependency, is queued as it loads and stays
+        // queued.
+        REQUIRE(rig.executor.Pending() == 1);
+        REQUIRE(rig.executor.RunNext());
+        for (int i = 0; i < 8 && !w.Get<WTL::TimelineStatus>(1)->Ready(); ++i) rig.Frame(false);
         REQUIRE(w.Get<WTL::TimelineStatus>(1)->Ready());
         // The model's load is asked for but not run yet; the player is skipped to its end meanwhile.
         w.GetMut<WTL::TimelinePlayer>(1)->Skip();

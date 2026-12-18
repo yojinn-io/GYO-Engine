@@ -10,6 +10,7 @@
 #include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/ItemRequests.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/Player.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/Search.hpp"
@@ -277,7 +278,7 @@ inline std::vector<object_fps_pvp::character::HitShape> ShapesOf(K::World& world
     const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
     REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
     const object_fps_pvp::sim::AnimationInput input =
-        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
+        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitLog>(id), {}, tick,
                              static_cast<std::uint64_t>(kStep), change, holding);
     return PosedShapes(motion->locomotion, input, motion->fades, body.feet, body.yaw);
 }
@@ -291,7 +292,7 @@ inline std::vector<object_fps_pvp::character::HitShape> ShapesHeldAlong(K::World
     const PW::PlayerMotion* motion = world.Get<PW::PlayerMotion>(id);
     REQUIRE_MESSAGE(motion != nullptr, "the World animates the player");
     const object_fps_pvp::sim::AnimationInput input =
-        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitRecord>(id), {}, tick,
+        PW::AnimationInputOf(*world.Get<PW::Owner>(id), body, *world.Get<PW::PlayerCombat>(id), *world.Get<PW::HitLog>(id), {}, tick,
                              static_cast<std::uint64_t>(kStep), {}, holding);
     return PosedShapes(motion->locomotion, input, {}, body.feet, body.yaw);
 }
@@ -478,6 +479,7 @@ inline std::unique_ptr<O::Product> BuildMatch(std::shared_ptr<const PW::GameCont
     O::ProductDescription description;
     description.name = "pvp-match";
     N::NetProductOptions net;
+    net.channels = object_fps_pvp::world::NetChannels();
     net.role = N::NetRole::Server;
     net.link = std::move(link);
     net.clock = std::move(clock);
@@ -509,6 +511,7 @@ inline std::unique_ptr<O::Product> BuildClient(std::shared_ptr<const PW::GameCon
     O::ProductDescription description;
     description.name = "pvp-client";
     N::NetProductOptions net;
+    net.channels = object_fps_pvp::world::NetChannels();
     net.role = N::NetRole::Client;
     net.link = std::move(link);
     net.clock = std::move(clock);

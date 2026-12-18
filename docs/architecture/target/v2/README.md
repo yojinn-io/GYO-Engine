@@ -17,6 +17,7 @@
 - [model.zh-Hant.md](model.zh-Hant.md)：模型 Module（`engine/modules/model`）——模型的 CPU 資料（節點、材質、蒙皮網格、片段）、骨骼動畫第 1 層的純函式（`SampleClip`、`Blend`、`ComputeModelSpace`、相對 rest 的 `Retarget`）、`model`／`fbx` 的 Data Contract 與 `FbxLoader`（ufbx v0.23.1 只在 `src/adapters/ufbx/`）；不依賴 render／GPU／SDL，Match 也能用；Design Invariants MD-1～MD-6 與 RC-MD1～RC-MD4（`v8-arch-gyo2-model`，最終文字在合併前核准定稿）。
 - [json.zh-Hant.md](json.zh-Hant.md)：JSON Module（`engine/modules/json`）的 Design Invariants J-1～J-9 與 Replacement Criteria（最終文字在 `v8-arch-gyo2-json-module` 合併前的合併前核准定稿）。
 - [text.zh-Hant.md](text.zh-Hant.md)：text Module（`engine/modules/text`）——字型的資料契約 `"font"`、FreeType／HarfBuzz／libunibreak 三個 adapter、Design Invariants TX-1～TX-10 與 Replacement Criteria、使用的一方要照做的四件（CCR-14～16）、授權告示的義務（`v8-arch-gyo2-sdl-t`，最終文字在合併前核准定稿）。
+- [default-fonts.zh-Hant.md](default-fonts.zh-Hant.md)：Engine 的預設字型（`engine/modules/default_fonts`、`world_default_fonts`，12-17）——BIZ UDPGothic＋Noto Sans CJK TC 嵌進程式、`world_ui` 的 `UiText` 與 `world_imgui` 的預設 fallback、作者怎麼換、來源與授權
 - [logging.zh-Hant.md](logging.zh-Hant.md)：日誌（`engine/modules/logging`、`engine/modules/world_logging`）——入口 ①②③④⑥、E0 的致命路徑、JSON lines 資料契約、Design Invariants LG-1～LG-11（LG-9 退役）與 Replacement Criteria。trace 是另一個 Module（下一列）。
 - [trace.zh-Hant.md](trace.zh-Hant.md)：trace（Base 的門面 `Trace.hpp`、`engine/modules/trace`）——每執行緒的段堆疊、父子、計時、路徑，經日誌寫出；Kernel 與編排層發的段；Design Invariants TR-1～TR-7 與 Replacement Criteria（最終文字在 `v8-arch-gyo2-trace` 的合併前核准定稿）。
 - [animation.zh-Hant.md](animation.zh-Hant.md)：動畫的選擇與組合（`engine/modules/animation`、`animation_model`）——Profile 與規則片段（`gyo.animation_profile`、`gyo.animation_rules` v1）、`Compile`（序號、正規順序、平手與壓制循環的拒絕）、`Resolve`（每層選規則、壓制、淡入淡出、`PlaybackPlan`，不配置）；Design Invariants AN-1～AN-5（`v8-arch-gyo2-animation-profile`，M2a 起逐批補，草稿，最終文字在合併前核准定稿）。
@@ -60,6 +61,7 @@
 
 ## 計畫與批次的紀錄
 
+- [gyo2-to-master-declaration.zh-Hant.md](gyo2-to-master-declaration.zh-Hant.md)：`v8-arch-gyo2-to-master` 的事前宣告（gyo2 搬到 master 的準備：兩邊的差距、搬法 M1～M4（建議 M2）、CI 與分支設定、搬遷前健檢 5735 條的範圍與成本、純程式碼審查的 A／B／C 處理表、修正批次與研究卡；交使用者核准，搬遷等其他卡收完後才做）。
 - [mouse-sensitivity-declaration.zh-Hant.md](mouse-sensitivity-declaration.zh-Hant.md)：`v8-arch-gyo2-mouse-sensitivity` 的事前宣告（object_fps_pvp 設定頁加滑鼠靈敏度：倍率×基準常數、設定檔加可省略的 `mouseSensitivity` 不升版本、滑桿範圍只放 UI；上段，使用者 2026-12-16 動工前核准「照建議，都核准」）。
 - [mouse-sensitivity-merge-approval.zh-Hant.md](mouse-sensitivity-merge-approval.zh-Hant.md)：`v8-arch-gyo2-mouse-sensitivity` 的合併前核准頁（和宣告的出入、審查提出但建議不改的四項、待開卡）。
 - [boot-logo-declaration.zh-Hant.md](boot-logo-declaration.zh-Hant.md)：`v8-arch-gyo2-boot-logo` 的事前宣告（修訂 1，使用者 2026-11-28 動工前核准「照建議，核准」；Q1 條件式預設帶、Q4 取代 PvP 的開始畫面、Q5 PvP 先開窗在 Logo 期間讀資料）。

@@ -110,9 +110,17 @@ inline void RegisterSeen(O::WorldSetup& s) {
 
 inline const Seen& SeenIn(K::World& world) { return *world.Resource<Seen>(); }
 
+// The product channel the sample games' messages go on (net channels declaration 4.1).
+inline constexpr std::string_view kTestChannel = "game";
+inline N::NetProductOptions TestNet() {
+    N::NetProductOptions options;
+    options.channels = {N::NetChannel{std::string(kTestChannel)}};
+    return options;
+}
+
 // One end: a Product with one World "Net" in the given role.
 struct End {
-    N::NetProductOptions net;
+    N::NetProductOptions net = TestNet();
     // A client World's connection (D-8): put by the World's prepare function when it names a server.
     N::NetConnectTarget target;
     std::optional<N::NetWorldOptions> role;
