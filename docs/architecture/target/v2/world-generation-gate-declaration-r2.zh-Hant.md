@@ -125,7 +125,7 @@
   - `ServerWorldReplaced{g'}` 到了，且 g' 的段已知 → 照它 `GameAgainOn`；段還沒到就等它到（T12）。
   - Client World 用**手動加入閘**：建它時記下為哪一段建；只在知道的段裡、世代 g 的段＝自己的段時寫 `JoinServerWorld{g}`。段不同就照 g 的段重建（B-1，T5）。
   - Client 的 `ContentMismatch` 分支（`LeaveOnEnd`，`ClientWorld.cpp:2805-2814`）保留：它是內容不合時的保護，不是換段的路。
-- **`PeerReady`**：Object_PvP 現在沒有在連上時寫的 World 範圍伺服器訊息（`SeatPlayers`，`PvpWorld.cpp:1240`，不寫訊息）。**建議不為示範硬加**一則；`PeerReady` 的用法由 Engine 的 G16、T4 與 net 頁的說明示範。（要使用者決定的事 1。）
+- **`PeerReady`**：Object_PvP 現在不用這個機制（`SeatPlayers`，`PvpWorld.cpp:1240`，不寫 World 範圍的伺服器訊息），不加示範訊息。契約的 Engine 那一半在 Engine 層驗證，作者那一半寫在 net 頁（第 10 節，使用者已定）。
 - **換段時留在舊 World 的伺服器訊息**：拿掉 `NetOutbox` 空檢查後，換段那一幀寫的 World 範圍訊息（例：`kMatchFlowChannel` 的 `CarriedReceived`、`LeftMatch`）會隨舊 World 結束、計入遺失。S13 逐則查哪些可能在換段前幾幀寫、Client 跨段還需要；需要的改成連線範圍（W5），並寫先失敗的測試；都不需要就照實記錄理由。
 - 文件：`NetChannels.hpp:8` 的說明、`game-flow-declaration.zh-Hant.md:120`、`:295`、`gateway-client-handoff.zh-Hant.md:68`。
 
@@ -161,6 +161,7 @@
 | I1 | `ReceiveInputs` 丟別的 epoch 的輸入並計數 | `[wt-i1]`：現況只比世代 → 失敗 |
 | P1 | `PeerReady` 每（World × epoch）一次：G16 的四個 tag（s7-wip）＋T4 | 照 s7-wip 改寫 |
 | L1 | Client World 換掉時 `waitingClientMessages` 留著的計入 session 紀錄 | `[wt-l1]`：現況不計 → 失敗 |
+| R1-K3 | 回滾 Client World（K3）：`PeerReady` 之後送的伺服器訊息照契約交出——每則一次，不被回滾吃掉、不重複 | `[wt-k3-messages]`（Engine 層，用 `RollbackClientTests` 的 K3 World）。**現有測試沒有涵蓋**：`RollbackClientTests.cpp` 的 K3 案例都不用伺服器訊息，用伺服器訊息的案例（`ReplicationTests.cpp:535` 等、G16）都是不回滾的 World。註解說 Client 訊息「不綁 tick、不預測、不回滾」（`Replication.hpp:1431`），伺服器訊息在 K3 的交出未讀碼確認。S10 先寫：失敗就修（屬 Engine 或 rollback Module 的契約）；現在已照契約就照實記「通過」，留作守這條契約的測試，不算先失敗 |
 
 ---
 
@@ -272,18 +273,18 @@
 |---|---|---|
 | S8 | 本宣告；交主會話 | 3 h |
 | S9 | 敵對檢查、修訂、交核准 | 2 h |
-| S10 | 只有宣告的新 API；第 4 節的先失敗測試（T1～T12、F1～F3、C1、I1、L1、T4／G16）；留輸出 | 8 h |
+| S10 | 只有宣告的新 API；第 4 節的先失敗測試（T1～T12、F1～F3、C1、I1、L1、R1-K3、T4／G16）；留輸出 | 9 h |
 | S11 | Engine 伺服器：T7 的結果決定的公告點與存活記號、自己的世代、W1、`PeerReady` 的鍵、session 紀錄與遺失計數、World facts 到 `Resync`、W5 的送方 | 9 h |
 | S12 | Engine Client：只由 W1 推進、加入閘、綁定＝最後一次 `Resync`、W5 的收方、`SyncClock`、`ReceiveInputs` | 8 h |
 | S13 | 遊戲：拆 `LegMovesOn` 等、`WorldLeg`、跟隨 System＋手動加入閘、換段時留下的訊息逐則查、測試 | 7 h |
 | S14 | 第 6 節的改判定、文件、突變目錄與本機 net 突變、dev_log | 5 h |
 | S15 | 設計審查、純淨 Code Review、處理 | 5 h |
 | S16 | L1 三平台、核心 PvP `compare.py`、突變交佇列卡、核准頁 | 3 h |
-| | **合計（本修訂起）** | **50 h** |
+| | **合計（本修訂起）** | **51 h** |
 
 設計卡估 35～50 h；取上緣，因為 Q6（facts 到 `Resync`，wire 與握手的測試）與 T12 是設計估時之後才加的。
 
-**停止門檻＝50 h × 1.5＝75 h（本修訂起算）**；單一問題超過 2 h 停下回報。另外停下回報：
+**停止門檻＝51 h × 1.5＝76 h（本修訂起算）**；單一問題超過 2 h 停下回報。另外停下回報：
 - T7 寫不出失敗，而 2.1 以外的設計依賴「公告點在換上那一刻」（例：W5 在 beforeSwap 寫的計數）：記錄後問主會話要不要縮 2.1。
 - 第 4 節某條「先失敗」在現在的程式上沒有失敗（前提錯了）。
 - 第 6 節以外的既有判定要改；或第 6 節列的突變重跑後殺不掉。
@@ -293,17 +294,25 @@
 
 ---
 
-## 10. 要使用者決定的事
+## 10. 使用者已定的事
 
-1. **Object_PvP 要不要為 `PeerReady` 加一則示範用的初始訊息**（Q3 的文字說「範例遊戲示範」）。現在 Object_PvP 在連上時不寫任何 World 範圍的伺服器訊息（`SeatPlayers` 不寫）。
-   - A（建議）：不加。`PeerReady` 由 Engine 測試（G16、T4）與 net 頁示範；Object_PvP 之後有初始訊息時再用。理由：為示範加的訊息沒有產品需要，會成為要維護的假需求。
-   - B：加一則（例：把座位結果送給剛 ready 的 Peer），在 Object_PvP 示範可重送的寫法。
+1. **Object_PvP 不為 `PeerReady` 加示範訊息（A）**。使用者 2026-12-18（side chat，轉給本卡）：「但是這個地方是機制而不是需求呀。我們在定的是契約。請用這個標準來判斷。」「同意，轉給 #527 卡片改第 10 節的理由」。比過：A 不加；B 加一則（例：座位結果）。判準：契約是否完整、由誰保證、在哪一層驗證（不是「產品需不需要」）。
+   - 契約分兩半。**Engine 保證**：每個（伺服器 World × epoch）發一次 `PeerReady`；之後寫的 World 範圍伺服器訊息會送到，之前寫的丟並計數。**作者的義務**：在 `PeerReady` 補送該 Client 需要的初始訊息，內容可重送。
+   - Engine 那一半只在 Engine 層驗證（G16、T4、G12）。遊戲層加一則訊息，不讓這個保證多守住任何東西；照分層的測試，遊戲層只在用到機制時測接線（`tests-protect-mechanism-by-layer`）。
+   - 作者那一半寫在 net 頁的契約條文（NT-13 (5)）裡；範例證明不了它。
+   - Object_PvP 現在沒用到這個機制。為了用而加的訊息，驗證的是那則訊息自己的接線，不是契約；等 Object_PvP 有真的初始訊息時，接線測試跟著那個功能來。
+   - B 的座位結果還會讓同一件事有兩個來源：座位本來就走複製。
+   - 本來的理由「沒有產品需要、會成為假需求」拿掉：那是以需求為判準。
+   - 第 3 節「`PeerReady`」那一條照此改寫。
+   - 衍生的待查：回滾 Client World（K3）的契約，見第 4 節 R1-K3、第 11 節。
 
 其餘照第 2、3 節的建議做（名字是暫名，照命名規範自己定）。
 
 ---
 
 ## 11. 未確認
+
+- 伺服器訊息交給回滾 Client World（K3）時是否照契約（每則一次、不被回滾吃掉、不重複）：現有測試沒有涵蓋，程式未讀；第 4 節 R1-K3 在 Engine 層查，不靠 Object_PvP 的示範。
 
 - T7 的現況行為（推論會失敗）。
 - 存活記號：Kernel 銷毀 World 時 Resource 的銷毀時點與順序；`ExclusiveWorld` 期間 Resource 被移出的情況。
