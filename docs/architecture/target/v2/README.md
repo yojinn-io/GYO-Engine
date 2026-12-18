@@ -40,6 +40,7 @@
 - [system-contract-page.zh-Hant.md](system-contract-page.zh-Hant.md)：System 契約的說明頁——怎麼寫一個 System、錯誤怎麼回報、要注意的地方、生成的元件與寫者。寫的是 `claude/gyo2-mechanism` 上能跑的程式。
 - [diagrams/mechanism-runtime.svg](diagrams/mechanism-runtime.svg)：圖一，一個 Product 的機制全貌（11 月 11 日的圖，只換名字）。
 - [diagrams/control-plane-revised.svg](diagrams/control-plane-revised.svg)：圖二，基礎的 System 契約（11 月 11 日的圖，換名字並調整）。
+- [diagrams/engine-module-map.ja.svg](diagrams/engine-module-map.ja.svg)：圖三，Engine 全體構成圖（日語，2026-12-18）——Product、Plugin、Engine Module（按領域分欄，按「純程式庫／World 端／描畫 World 端」分列，標出兩個接縫）、編排層、ECS、Core；右側是 Module 審核的觀點 A～D 與 R1～R5。由 `config/modules.csv`、`config/plugins.csv` 生成。
 
 ## 用詞與命名
 
@@ -59,6 +60,7 @@
 - [nested-queue-spike-synthesis.zh-Hant.md](nested-queue-spike-synthesis.zh-Hant.md)：巢狀時延後的變更怎麼放——三個探索（兩個試做、一個掃描）的統合。草稿，待對抗檢查與使用者判。
 - [stamp-order-spike-synthesis.zh-Hant.md](stamp-order-spike-synthesis.zh-Hant.md)：外層刪除、裡面用同一個編號生成——「用 stamp 分先後」三個探索的統合。草稿，待對抗檢查與使用者判。
 - [module-audit-standard.zh-Hant.md](module-audit-standard.zh-Hant.md)：Module 級的機制與設計審核的標準與規範（成熟引擎的五個做法 R1～R5；四類問題：膠水、硬編碼、魔術數、Engine 裡的遊戲功能 case；步驟、發現的格式、嚴重度；使用者 2026-12-18 定案，審核在搬 master 後開始）。
+- [module-audit-pilot.zh-Hant.md](module-audit-pilot.zh-Hant.md)：Module 審核的試審第一版（world_time、ui＋world_ui、net；2026-12-18）——總表、要使用者決定的 U1～U7、可以排修的、跨 Module 的共同模式、標準的校正建議 S1～S13。
 
 ## 計畫與批次的紀錄
 
