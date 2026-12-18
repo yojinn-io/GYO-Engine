@@ -60,6 +60,7 @@
 - [nested-queue-spike-synthesis.zh-Hant.md](nested-queue-spike-synthesis.zh-Hant.md)：巢狀時延後的變更怎麼放——三個探索（兩個試做、一個掃描）的統合。草稿，待對抗檢查與使用者判。
 - [stamp-order-spike-synthesis.zh-Hant.md](stamp-order-spike-synthesis.zh-Hant.md)：外層刪除、裡面用同一個編號生成——「用 stamp 分先後」三個探索的統合。草稿，待對抗檢查與使用者判。
 - [module-audit-standard.zh-Hant.md](module-audit-standard.zh-Hant.md)：Module 級的機制與設計審核的標準與規範（成熟引擎的五個做法 R1～R5；四類問題：膠水、硬編碼、魔術數、Engine 裡的遊戲功能 case；步驟、發現的格式、嚴重度；使用者 2026-12-18 定案，審核在搬 master 後開始）。
+- [module-audit-pilot.zh-Hant.md](module-audit-pilot.zh-Hant.md)：Module 審核的試審第一版（world_time、ui＋world_ui、net；2026-12-18）——總表、要使用者決定的 U1～U7、可以排修的、跨 Module 的共同模式、標準的校正建議 S1～S13。
 
 ## 計畫與批次的紀錄
 

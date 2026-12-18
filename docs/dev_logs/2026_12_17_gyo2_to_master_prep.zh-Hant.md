@@ -45,3 +45,11 @@ Owner：架構（GYO2 主會話開的「任務卡」gyo2 搬 master 準備）。
 商討：使用者修正 D 類（為特定場景的結構，在遊戲層沒問題，在 Engine 是風險信號；場景指遊戲的功能 case，不是 ECS 那種遊戲通用的 case），我用例子表複述，使用者回「理解正確」；第 8 節 Q1～Q8 使用者回「照建議」。「預設帶的 Module 讓不用它的遊戲付成本」沒有給建議，本卡判這次不查。
 
 只寫文件，沒有審 GYO 的程式、沒有建置或測試。審核在搬 master 後開始，先試審 `world_time`、`ui`＋`world_ui`、`net`。
+
+## 全體構成圖與試審第一版（2026-12-18）
+
+使用者：「先出一版，我會去看的。而且我們會圍繞這些設計進行套路。可以的話，給出一個整體架構圖（日文）。」照標準 Q6 先試審三個 Module（不等搬 master，主會話已知並在〈後續小事〉註記）。
+
+- 全體構成圖 `diagrams/engine-module-map.ja.svg`：由 `config/modules.csv`、`config/plugins.csv` 生成（生成腳本放在主 checkout 的 `build/evidence/v8-arch-gyo2-module-audit-pilot/gen_map.py`）。這張圖的 commit `890b5885a` 晚於 #533 的合併 3 分鐘，所以沒有隨 #533 進 gyo2；主會話決定和試審總結放進同一張 PR。
+- 試審：3 個 Opus／high 子 agent（general-purpose、只讀），各審一個 Module，報告放在 `build/evidence/v8-arch-gyo2-module-audit-pilot/`。本卡每份抽查 3～5 項事實，都成立；net 的 `if (rolling…)` 分支數，報告寫 24，本卡數到 20。總結寫在 `module-audit-pilot.zh-Hant.md`：發現 32 項（機制級 3），D 類 0；要使用者決定的 U1～U7；標準的校正 S1～S13。
+- 沒有建置，也沒有跑測試；`mtu` 超過 2048 會丟包（MA-net-1）是讀程式推出來的，未實測。
