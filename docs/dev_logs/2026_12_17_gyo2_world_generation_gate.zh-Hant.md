@@ -217,3 +217,4 @@ Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claud
 - 佇列卡的 5 條：stage 那條退役；守舊重建分支的 4 條改寫到 `movedTo`；`pvp-legs-moves-without-leg` 加了「只重建一次」的斷言仍存活（本機實跑），原因是 W1 與 `WorldLeg` 一起到，和核准頁 3.2-6 同一種走不到，退役；wrong_failure 3 條加標籤。
 - 本機：net 306、orchestration 148、world 344、client 251 全過。
 - 核心 PvP 的 `compare.py`：遮罩後不同，觸發宣告第 9 節的停止條件。兩個 Client 晚一個 tick 加入，Match 與結果相同（核准頁第 5 節）。停下交主會話。
+- 核心 PvP 晚一個 tick：使用者定 B′（限時確認原因）。在加入路徑每一步記幀（暫時程式，跑完還原）：base 在 t=8 送 `Resync`；head 在 t=8 收到 W1 與 `WorldLeg`、寫 `JoinServerWorld`，t=9 才送 `Resync`（`TakeJoin` 在 `Last` 記下，下一幀 `First` 送）；之後每步晚一幀。確認是手動加入閘多一步。但轉交的新判準「Match 逐位元相同」不成立：Match 在 t=24 有 4 行不同（Client 的第一筆輸入晚一幀到）。宣告第 9 節沒改，停下交主會話。

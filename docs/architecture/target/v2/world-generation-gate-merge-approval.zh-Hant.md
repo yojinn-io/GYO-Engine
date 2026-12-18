@@ -1,6 +1,6 @@
 # 合併前核准：World 世代的閘門（`v8-arch-gyo2-world-generation-gate`）
 
-更新：2026-12-18。**狀態：S16 審查的修正與 W5 的 A′（照名字排序）完成；本機 net 306/306、orchestration 148/148、world 344/344（1 skipped）、client 251/251。⚠ 核心 PvP 的 `compare.py` 觸發宣告第 9 節的停止條件（第 5 節〈核心 PvP〉：兩個 Client 晚一個 tick 加入，其餘一致）——停下等你定。待你定：第 5 節〈核心 PvP〉、第 3.2 節第 6 條的缺口、第 4 節存活的 2 條。PR #527。**
+更新：2026-12-18。**狀態：S16 審查的修正與 W5 的 A′（照名字排序）完成；本機 net 306/306、orchestration 148/148、world 344/344（1 skipped）、client 251/251。⚠ 核心 PvP：兩個 Client 晚一個 tick 加入，使用者定 B′（限時確認原因）。原因已確認（手動加入閘多一幀），但轉交的新判準「Match 逐位元相同」不成立：Match 在 t=24 有 4 行不同（Client 的第一筆輸入也晚一幀）。**宣告第 9 節未改，停下等你定**（第 5 節〈核心 PvP〉）。待你定：第 3.2 節第 6 條的缺口、第 4 節存活的 2 條。PR #527。**
 
 宣告：[world-generation-gate-declaration-r2.zh-Hant.md](world-generation-gate-declaration-r2.zh-Hant.md)（修訂 2；使用者 2026-12-18「核准 #527 宣告修訂 2」，Q8、Q9 同日定案）。修訂 1 的宣告：[world-generation-gate-declaration.zh-Hant.md](world-generation-gate-declaration.zh-Hant.md)。dev_log：[2026_12_17_gyo2_world_generation_gate.zh-Hant.md](../../../dev_logs/2026_12_17_gyo2_world_generation_gate.zh-Hant.md)。證據：`build/evidence/v8-arch-gyo2-world-generation-gate/`（主 checkout，git 不追蹤）。
 
@@ -149,10 +149,24 @@ S14 檢證者（Opus／high）：15 條中 12 條可採用，3 條要修改（3.
 
 - 本機（S13 完成時）：net 296/296（`s13-net-all.txt`）、orchestration 148/148（`s13-orchestration-all.txt`）、world 344/344（`s13-world-all.txt`）、client 250/250（`s13-client-2.txt`）。
 - S16：設計審查（Opus／high）、純淨 Code Review（Fable／high），指出的問題已修（第 2 節 X-R2-11、X-R2-12、第 3 節）。本機（S16 修正＋A′ 後）：net 306/306（`s16-net-all.txt`）、orchestration 148/148、world 344/344（1 skipped）、client 251/251（全量 250/251；失敗的是剛改的「leg lost twice」，改後單獨重跑通過）。
-- **核心 PvP（宣告第 9 節，⚠ 停止條件）**：base `4fb77d1fc`、head 本次。`report --check` 兩端都通過；`compare.py` 遮罩後**不同**（19324 行，`s16-core-base-plain.txt`／`s16-core-head-plain.txt`）。分析：
+- **核心 PvP（宣告第 9 節；觸發停止條件後，使用者定 B′ 限時確認原因；原因已確認，判準未改，停下）**：base `4fb77d1fc`、head 本次。`report --check` 兩端都通過；`compare.py` 遮罩後**不同**（19324 行，`s16-core-base-plain.txt`／`s16-core-head-plain.txt`）。分析：
   - Match 的摘要每個 tick 都相同；兩個 Client 的摘要序列與 base 相同，但**晚一個 tick**（base 在 t=13 有狀態，head 在 t=14；t=16 起逐 tick 相同）。輸出的最後 40 行（遊戲結果、coverage）相同。行數少 22 行，都是 Client 在遊戲裡少一個 tick 的輸出。
-  - 推斷的原因（未確認：沒有在 `bfb077201` 上實跑分辨）：修訂 2 的加入路徑多一步——W1 → `WorldLeg` → `FollowWorldLeg` 在 `Last` 送 `JoinServerWorld` → 下一幀送 `Resync`。A′ 沒有改時點。
-  - 要你定：A. 接受（「Client 晚一 tick 加入」是加入閘的設計後果；第 9 節的判準改成「Match 逐位元相同、Client 序列相同只差加入的 tick、結果相同」）；B. 查清楚是哪一步、能不能不多這一幀。
+  - **原因（確認）**：在加入路徑每一步記下所在的幀（暫時的記錄程式，跑完還原、不 commit；`s16-joinlog-base.txt`、`s16-joinlog-head.txt`，以 Match 的 `net m t=` 行為幀）：
+
+    | 步驟 | base | head |
+    |---|---|---|
+    | Client 收到 W1 | （沒有 W1） | t=8 |
+    | Client 收到 `WorldLeg`（連線範圍訊息）、交給 `FollowWorldLeg` | — | t=8 |
+    | `FollowWorldLeg` 寫 `JoinServerWorld` | — | t=8 |
+    | Client 送 `Resync` | **t=8** | **t=9** |
+    | 伺服器讀 `Resync` | t=10 | t=11 |
+    | Client 第一份資料（綁定） | t=12 | t=13 |
+
+    兩個 Client 相同。W1 與 `WorldLeg` 在 base 送 `Resync` 的同一幀就到了，伺服器先送 W1 不多花時間；多的一幀只在「`JoinServerWorld` 寫下 → `Resync` 送出」：`FollowWorldLeg`（Update）寫、`TakeJoin`（`Last`）記下，`Resync` 由下一幀 `First` 的 `ApplyReplication` 送。之後每一步都晚一幀。
+  - **轉交的新判準不成立**（「Match 的輸出逐位元相同；Client 的摘要序列相同，只差加入的 tick；結果相同」）：逐行比 Match 的輸出（`net m` 的行，兩邊各 6861 行），**t=24 有 4 行不同**：base 在 t=24 已收到兩個 Client 的輸入（`present=1 holds=2`），head 沒有（`present=0`）；因此 Match 這一 tick 的 rest 摘要（`9eba6daa…` 對 `bed19175…`）與 u=1 的朝向不同。t=24 之前、之後的 Match 都相同。Client 序列相同只晚一 tick、最後 40 行相同，這兩條成立。
+    - 讀法：Client 晚一幀加入，第一筆輸入也晚一幀到 Match；Match 在那一 tick 把「沒收到」的輸入當成沒有輸入，下一 tick 起相同。是同一個原因的後果，但「Match 逐位元相同」寫不成立。
+  - 主會話的指示「原因不是這個，或時間到了還沒查清楚：停下回報、不改判準」：原因是這個，但給的判準不成立，所以**沒有改宣告第 9 節**，停下等你定。可選：A. 判準改成「Match 只在 Client 第一筆輸入到達的 tick 不同（輸入的 `present` 與其後果），其餘逐位元相同；Client 序列相同只差加入的 tick；結果相同」；B. 先拿掉那一幀（例：手動加入的 `Resync` 在寫下 `JoinServerWorld` 的同一幀送出），再比一次、看能否回到逐位元相同。
+  - 不論哪個，拿掉這一幀可列後續（例：`FollowWorldLeg` 排在 net 送出之前，或 `TakeJoin` 之後同一幀送 `Resync`）。
 - 未做：L1 的結果（推送後觸發）、merge-tree（推送前檢查）。
 - 附錄 A 的待決：B-1 由修訂 2 取代（上）；S4【4】（`PeerConnected` 的時點）與 `NetInbox::early`：S16 前確認是否仍待決。
 
