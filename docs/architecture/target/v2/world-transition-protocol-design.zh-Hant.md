@@ -1,6 +1,6 @@
 # World 轉換協議（設計）
 
-- **狀態**：設計，未核准。修訂 1（敵對檢查後，見第 10 節）。
+- **狀態**：設計。修訂 1（敵對檢查後，見第 10 節）。第 7 節 Q1～Q7 使用者 2026-12-18 已全部定案（HANDOFF `v8-arch-gyo2-1218-527-shrink-a-protocol`、`v8-arch-gyo2-1218-527-q1-where-generic`～`v8-arch-gyo2-1218-527-q7-announce-at-swap`，gyo2 `a936b10aa`）；定案寫回第 5、6、7 節。
 - **開卡出處**：HANDOFF `v8-arch-gyo2-1218-527-patch-chain-to-harness` 之後，架構師（GYO2 重建主會話）開的任務卡。使用者原話（2026-12-18）：「先做一輪設計，產出『World 轉換協議』：對照 Unity Netcode、replicon、lightyear，列出 GYO2 哪些決定保留、哪些推翻。做完再決定 #527 要縮成什麼樣子。」；「你要找的不是單一方案，要處理的是全局決策」。
 - **讀的程式版本**：gyo2 `cf1fe031d`；#527 分支 `origin/claude/gyo2-world-generation-gate-ce2799` head `6a308efb8`（只讀）。行號以 gyo2 為準；標「#527」的行號以 `6a308efb8` 為準。
 - **作法**：ultracode。3 提案者（A 連線優先、B 資料形式與相容性優先、C 作者使用面優先）、1 統合者、1 敵對檢查者，都是 Opus/high。統合者抽查了根源前提與每家別家的關鍵行（第 2、3 節標「抽查」的），其餘引用標明來自提案。敵對檢查者只拿到本文件與使用者原話；它的指摘由任務卡抽查程式後修訂（第 10 節）。
@@ -183,6 +183,8 @@ R1～R3 是 #527 補丁鏈的根；R4 是這次讀碼看到的相鄰問題，但
 ## 4. 協議本身
 
 ### 4.1 判準（一條）
+
+> **定案註記**（2026-12-18）：Q1＝B、Q5＝B。本節並列 Q1＝A／Q1＝B 兩種寫法的地方，以 Q1＝B（W1 只帶世代＋W5 連線範圍的訊息）為準，Q1＝A 的寫法留作比較；4.8 的跟隨 System 只在範例遊戲示範。
 
 **一樣東西如果在換 World 之後仍然有意義，就放連線層；如果描述的是「這個 World 的內容送到了哪裡」，就放 World 層，隨 World 結束，結束時要計數，不能靜默。** 同一件事不拆在兩層。
 
@@ -380,9 +382,9 @@ Bound(g) ── 第一則帶本 epoch、世代＝最後一次要的 g 的複製�
 | D-3 | 傳輸物件與連線表放 Product 一份 | 保留 | 正是連線層 | net 宣告 D-3 |
 | D-3 (b) 退掉 | 帳本不放傳輸表、放 Peer 實體 | 保留 | 帳本壽命＝（連線 × World），與 Unity、replicon 同形；退掉的是帳本，不是 session | 同上 |
 | D-3／NT-E3 | 一個 Product 只有一個 World 有網路角色 | 保留 | 連線層的狀態靠它決定交給誰讀 | 同上 |
-| D-5 世代 | 換 World 時世代加一、標頭帶它 | 改寫（待重現） | 新 World 在 prepare 拿到自己的世代，連線層在**換上那一刻**才公告；beforeSwap 期間新 World 不碰連線層（4.3）。先寫 T7 的失敗測試重現，再改；理由屬 (1)：只看了成功的換法 | D-5；`NetModule.cpp:361`；`Product.cpp:1021-1029` |
+| D-5 世代 | 換 World 時世代加一、標頭帶它 | 改寫（Q7＝A 定案：先寫 T7 重現，重現了才改公告點；`v8-arch-gyo2-1218-527-q7-announce-at-swap`） | 新 World 在 prepare 拿到自己的世代，連線層在**換上那一刻**才公告；beforeSwap 期間新 World 不碰連線層（4.3）。先寫 T7 的失敗測試重現，再改；理由屬 (1)：只看了成功的換法 | D-5；`NetModule.cpp:361`；`Product.cpp:1021-1029` |
 | D-5 通知 | 「伺服器換了」是一則通知，換不換由產品決定 | 改寫 | 「伺服器在哪」成為連線層狀態（W1），通知只從 W1 推出（標頭世代只當提示）；「換不換」改成契約「必須換」，換成什麼由產品決定（4.3）。(1)：只回答了「換了」，沒回答「換到哪」 | D-5 |
-| D-6 | 握手比對協議雜湊、步長、範圍、指紋 | 改寫（待 Q6） | 新的伺服器 World 換了登記時，既有連線不再比（`ServerHost.cpp:68` 只在握手）。Q6 推薦把 World 的 facts 比對移到 `Resync` | D-6 |
+| D-6 | 握手比對協議雜湊、步長、範圍、指紋 | 改寫（Q6＝B 定案；`v8-arch-gyo2-1218-527-q6-facts-at-resync`） | 新的伺服器 World 換了登記時，既有連線不再比（`ServerHost.cpp:68` 只在握手）。定案：World 的 facts 比對移到 `Resync`，每個 Client World 加入時都比 | D-6 |
 | D-8 | 重連一律是新連線＋新 Client World | 保留 | 正好讓重連和換段走同一條路 | net 宣告 D-8 |
 | R2／審查 B1 | epoch＝Client World 數，不從訊息拿；跟連線走 | 保留 | session 紀錄的核心 | net 頁第 8 節；`ServerHost.hpp:77` |
 | `-net-connect-target-per-world`／`-user` | `NetConnectTarget` 放 Client World，同目標沿用連線 | 保留 | 換段不換連線的根據；伺服器的描述 Resource 和它對稱 | HANDOFF :372-373 |
@@ -390,7 +392,7 @@ Bound(g) ── 第一則帶本 epoch、世代＝最後一次要的 g 的複製�
 | NT-1 (1) | 連線的職責：握手、存活、斷線理由 | 改寫 | 加「session 紀錄與伺服器 World 的描述」 | `net.zh-Hant.md:543` |
 | NT-10 | 每收件者的狀態在 Peer 實體 | 改寫 | 補一句：跨 World 的 session 與 `ServerWorld` 在連線層，不在 Peer | `net.zh-Hant.md:570` |
 | NT-12 (1) | 同步四條通道的分工表 | 保留（表加 `ServerWorld` 一列） | wire 只多一種 | `net.zh-Hant.md:575-` |
-| NT-12 (4) | 伺服器訊息不在結構之前交出，`independent` 除外 | 保留（`independent` 的範圍併入 Q1 的 B：連線範圍的訊息） | — | 同上 |
+| NT-12 (4) | 伺服器訊息不在結構之前交出，`independent` 除外 | 保留（`independent` 的範圍併入 Q1＝B 定案的連線範圍訊息） | — | 同上 |
 | NT-12 (6) | 確認、`DiffReset`、resync 同一條有序通道 | 保留 | 舊 epoch 確認的丟棄靠它 | 同上 |
 | NT-12 (7)／RC-NT26 | 比帳本新的 epoch 的 Client 訊息先保留（`early`） | 推翻（已由使用者 12-18 決定） | 為通道先後補的；【3】之後因果上不會發生。(1)：#530 核准時【3】還沒決定 | `-1218-527-remove-early`（HANDOFF :1309） |
 | `-1217-merge-530` | NT-12 七條定稿 | 改寫 | 只有 (7) 推翻，其餘保留 | HANDOFF :1301 |
@@ -398,17 +400,17 @@ Bound(g) ── 第一則帶本 epoch、世代＝最後一次要的 g 的複製�
 | #527 Q2＝B／RC-NT28 | 不做就地跟隨 | 保留 | 「一個 Client World 綁一代」是本協議的前提 | #527 宣告；#527 net 頁 :631 |
 | #527 Q3＝A | Match 在舊 World 用 `LegMovesOn` 先說下一段 | **推翻** | 一次性事件隨舊 World 死、要求收件者在場又 ready（B-1）。(1)：只考慮「在場的 Peer 換段」，沒考慮新連線、重連 | #527 宣告第 4 節 Q3、第 6 節 |
 | #527 第 6 節「全部交出才換」 | 拿 `NetOutbox` 空與 `told` 當「已告知」 | **推翻** | 遊戲去讀 net 的內部佇列推斷送達，量錯東西（純淨 Code Review 第 5 項）。(2) | #527 `PvpWorld.cpp:2551-2554` |
-| X-15 `heldUntilAsked` | 還沒要過世代的 Peer，伺服器訊息先留著 | **推翻** | 連線範圍的等待放進會死的 World（R2），是 B-1 的直接路徑；`PeerReady` 之後沒有理由留。(2) | #527 `Replication.hpp:417`、`Replication.cpp:888-905` |
+| X-15 `heldUntilAsked` | 還沒要過世代的 Peer，伺服器訊息先留著 | **推翻**（Q3＝A 定案：丟並計數，作者在 `PeerReady` 補送；`v8-arch-gyo2-1218-527-q3-drop-before-ready`） | 連線範圍的等待放進會死的 World（R2），是 B-1 的直接路徑；`PeerReady` 之後沒有理由留。(2) | #527 `Replication.hpp:417`、`Replication.cpp:888-905` |
 | `-1217-527-q2-explicit-resync` | 每個 Client World 明確 `Resync`，新 Peer 也等被要求 | 保留 | ready 的唯一入口 | HANDOFF :1305 |
 | `-1217-527-q3-no-send-unbound` | 綁定前不送 Client 訊息與輸入 | 保留（補計數） | 在 World 層內部，壽命一致；Client World 換掉時留著的要計數 | HANDOFF :1306 |
-| `-1218-527-q4-peer-ready` | 另加「可以送了」的事件，每個世代發一次 | 改寫（Q4） | 形狀保留（兩階段，replicon、lightyear 同形）；鍵從「每個伺服器 World」改成（伺服器 World × epoch），同世代換 Client World 也再發（T4）。(1)：只考慮了「每個世代」，沒考慮同世代的第二個 Client World | HANDOFF :1307 |
-| `-1218-527-b1-follow-matchinfo` | 綁定後照 `MatchInfo` 跟過去；Engine 不改 | **推翻**（Q1） | 原則（跟狀態、不跟事件；Engine 提供機制、作者用不用自己選）保留，做法推翻：作者在綁定前讀不到任何狀態（4.8 前提檢查），所以「Engine 不改」的前提不成立，Engine 要提供「去哪」的載體與加入閘；綁定後補救會先綁錯一次。(1)：把 B-1 當單一競態，沒看成「跨 World 的資訊用事件」這一類 | HANDOFF :1308 |
+| `-1218-527-q4-peer-ready` | 另加「可以送了」的事件，每個世代發一次 | 改寫（Q4＝A 定案；`v8-arch-gyo2-1218-527-q4-key-world-epoch`） | 形狀保留（兩階段，replicon、lightyear 同形）；鍵從「每個伺服器 World」改成（伺服器 World × epoch），同世代換 Client World 也再發（T4）。(1)：只考慮了「每個世代」，沒考慮同世代的第二個 Client World | HANDOFF :1307 |
+| `-1218-527-b1-follow-matchinfo` | 綁定後照 `MatchInfo` 跟過去；Engine 不改 | **推翻**（Q1＝B 定案；`v8-arch-gyo2-1218-527-q1-where-generic`） | 原則（跟狀態、不跟事件；Engine 提供機制、作者用不用自己選）保留，做法推翻：作者在綁定前讀不到任何狀態（4.8 前提檢查），所以「Engine 不改」的前提不成立，Engine 要提供「去哪」的載體與加入閘；綁定後補救會先綁錯一次。(1)：把 B-1 當單一競態，沒看成「跨 World 的資訊用事件」這一類 | HANDOFF :1308 |
 | NT-13 (1) | 一個 Client World 只鏡像一個世代 | 保留 | 閘門的核心 | #527 net 頁 :590 |
 | NT-13 (2) | 綁定取自帶本 epoch、不舊於最新的第一則訊息；未綁定只送 resync | 改寫 | 綁定的世代＝最後一次 `Resync` 要的那一代（明說，不推斷，S10）；「最新」只由 W1 推進；加入閘（自動／手動） | #527 net 頁 :591 |
 | NT-13 (3) | 通知只看世代、每代一次 | 改寫 | 通知只由 W1 推出；加一條契約「世代變了，Client World 必須換」 | #527 net 頁 :592 |
 | NT-13 (4) | 每個 Peer 以當代 resync 開始；訊息「沒要過就留、要過別的就丟」 | 改寫 | 前半保留；後半改成「ready 前丟並計數」，三種命運變一種 | #527 net 頁 :593 |
 | RC-NT29 | Client World 為結構保留的訊息不因伺服器換 World 而清 | 保留 | 屬於已綁定的世代 | #527 net 頁 :632 |
-| RC-NT30 | `heldUntilAsked`／`waitingClientMessages` 沒有上限；`independent` 也扣 | 改寫 | `heldUntilAsked` 拿掉；`waitingClientMessages` 留，World 換掉時計入 session 紀錄；`independent` 的範圍併入 Q1（B 的連線範圍訊息） | #527 net 頁 :633 |
+| RC-NT30 | `heldUntilAsked`／`waitingClientMessages` 沒有上限；`independent` 也扣 | 改寫 | `heldUntilAsked` 拿掉；`waitingClientMessages` 留，World 換掉時計入 session 紀錄；`independent` 的範圍併入 Q1＝B 定案的連線範圍訊息 | #527 net 頁 :633 |
 | RC-NT31 | 綁定前不送輸入 | 保留 | — | #527 net 頁 :634 |
 | `-1210-469-world-generation-a2` | Engine 補閘門，之後換掉 `legsPlayed` | 保留 | — | HANDOFF :920 |
 | `-1217-527-design-questions` (2) | 評估 Engine 是否保證「換 World 前發的先交給連線」 | 改寫成答案 | World 範圍的訊息：不保證、計數；跨 World 的事實用 `ServerWorld` | HANDOFF :1302 |
@@ -416,7 +418,7 @@ Bound(g) ── 第一則帶本 epoch、世代＝最後一次要的 g 的複製�
 | `-1217-diff-reset-q1-a2` 的根因類別 | 不要用會被後到訊息改寫的狀態表達意圖 | 保留，當設計規則 | 標頭世代先於 W1 到時「最新世代」與「去哪」不成對，正是這一類（敵對檢查 B3）；所以「最新」只由 W1 推進 | HANDOFF :1297 |
 | `-1217-527-stop-four` | C11 改寫（保留中照留、`serverMessagesPaused`）、`nt-resync-epoch-not-kept` 加案例 | 改寫 | 「保留中」在 Q3＝A 下不存在（ready 前丟並計數）；C11 與 `nt-resync-epoch-not-kept` 要照 T4、T9 重新對應（s7-wip 已顯示後者存活） | HANDOFF :1303 |
 | Unity `DriverMigrationSystem` 的對照（非 GYO 決定） | 換 World 保留連線的別家路徑 | 參考 | `ReplaceWorld`＋連線在 Product 層與它同形；「去哪」在 Unity 由跟著連線搬的 RPC 說，對應 Q1＝B | `DriverMigrationSystem.cs:24-28`、`:113-116` |
-| `-1217-527-before-move` | #527 在搬 master 前收完 | 保留（Q2＝A、B 時）；推翻（Q2＝C 時） | 第 6 節 | HANDOFF :1300 |
+| `-1217-527-before-move` | #527 在搬 master 前收完 | 保留（Q2＝A 定案；`v8-arch-gyo2-1218-527-shrink-a-protocol`） | 第 6 節：協議做進 #527，#527 仍在搬 master 前收完 | HANDOFF :1300 |
 | `-disconnect-keep-seat`、`-seat-hold-until-round-end` | 座位跨 World 保留在 Product 層的程式 | 保留 | 「跨 World 的放在 World 之上」的先例；重連走同一條路 | HANDOFF :651、:765 |
 | `-disconnect-rules` | 新玩家不能中途加入 | 保留 | 在 admission 做；機制仍支援半路加入 | HANDOFF :390 |
 | `-restore-entry-new-world-default` | 讀檔一律在新 World | 保留 | 一致 | HANDOFF :136 |
@@ -425,13 +427,15 @@ Bound(g) ── 第一則帶本 epoch、世代＝最後一次要的 g 的複製�
 | `-net-is-mechanism-first` | 網路是機制 | 保留 | — | HANDOFF :1080 |
 | `-net-module-declaration-approved` Q2 | 行程內 Link、帳本在 Match 的 Peer | 保留 | 同 D-3 | HANDOFF :277 |
 
-**統計**（修訂 1，共 50 列，其中 1 列是別家參考）：推翻 5 列 6 條（#527 Q3＝A、#527 第 6 節「全部交出才換」、X-15、`-1218-527-b1-follow-matchinfo`、NT-12 (7) 與 RC-NT26——最後兩條使用者 12-18 已決定）；改寫 16 列（含待重現的 D-5 世代時點、待 Q6 的 D-6、改鍵的 `-1218-527-q4-peer-ready`）；`-1217-527-before-move` 視 Q2 而定；其餘保留。**根層的決定（P5、P12、D-3、D-8、R2）都保留**。推翻的都在補丁層與「去哪」的載體；改寫集中在「公告／通知／綁定／ready／等待」五處的語意。
+**統計**（Q1～Q7 定案後，共 50 列，其中 1 列是別家參考）：推翻 5 列 6 條（#527 Q3＝A、#527 第 6 節「全部交出才換」、X-15〔Q3＝A〕、`-1218-527-b1-follow-matchinfo`〔Q1＝B〕、NT-12 (7) 與 RC-NT26——最後兩條使用者 12-18 已決定）；改寫 16 列（含 D-5 世代時點〔Q7＝A，T7 重現後改〕、D-6〔Q6＝B〕、改鍵的 `-1218-527-q4-peer-ready`〔Q4＝A〕）；保留 28 列（含 `-1217-527-before-move`〔Q2＝A〕）。表內已沒有待定的列。**根層的決定（P5、P12、D-3、D-8、R2）都保留**。推翻的都在補丁層與「去哪」的載體；改寫集中在「公告／通知／綁定／ready／等待」五處的語意。
 
 **用決策紀錄的訊號讀**（參考，不是規則；harness 卡 PR #528 `046a9e2d2` 的 `decision-record/README.zh-Hant.md` 第 3 節）：推翻的 5 列都屬 X1（補丁引出新洞）或 X2（補時序的狀態），而且狀態都在不擁有那份資訊的一層（World 存連線的等待、遊戲推斷 net 的送達）；本協議把它們移到擁有者（連線層），或拿掉那份保證。保留的根層決定（P5、P12、D-3、D-8、R2），狀態都在擁有者那一層。所以本表的判準不是「推翻幾條」，是「狀態回到擁有者那一層」（4.1）。
 
 ---
 
 ## 6. #527 的縮法
+
+**定案：A**（使用者 2026-12-18：「A，把協議做進 #527」；HANDOFF `v8-arch-gyo2-1218-527-shrink-a-protocol`）。B、C 留作決定前的比較紀錄。
 
 #527 的 commit（`git log origin/gyo2..6a308efb8`）：宣告 `b6772b898`、`d4ed23979`、`1ca404d94`；Engine `739d7311f`（閘門＋暫停）、`43df5747a`（未綁定不綁舊世代）、`b5cdc06be`（暫停改推導）；遊戲 `d5feebe9b`（`LegMovesOn`、拿掉 `legsPlayed`）；Engine `e29a4a77b`（【2】【3】＋X-15）、`5b1538693`（S6 修正）、`6a308efb8`（C4456）；合併 `53d1f3d2b`、`370488c04`。另有卡片暫停前未提交的 S7（`build/evidence/v8-arch-gyo2-world-generation-gate/s7-wip.diff`，基準 `6a308efb8`，17 檔：`PeerReady`、拿掉 `heldUntilAsked` 與 `early`、`AnnounceLeg` 只告訴就緒的 Peer、`LegSwitchTests` 補照 `MatchInfo` 跟過去；本機 net 266/266、world 346/346、client 250/250；net 突變 11/13，存活 `nt-outbox-taken-per-peer`、`nt-resync-epoch-not-kept`；遊戲突變、compare.py、L1 未跑）。照 AGENTS §4 不 rebase、不 force push，以下都是在分支上加新的 commit。
 
@@ -459,7 +463,7 @@ Bound(g) ── 第一則帶本 epoch、世代＝最後一次要的 g 的複製�
 | 照 `MatchInfo` 跟過去 | (1)：把 B-1 當單一競態，「Engine 不改」的前提不成立（綁定前讀不到任何狀態，4.8） | 不做，改用「去哪」的狀態＋手動加入閘 | 照 s7-wip 做（標缺陷：多讀一次圖、靠事後補救） | 不做 |
 | 拿掉 `early` | 對：【3】之後因果上不會發生 | 做 | 做 | 協議卡做 |
 
-### A　把協議做進 #527（推薦）
+### A　把協議做進 #527（推薦；使用者定案）
 
 - **做法**：#527 出宣告修訂（本協議的範圍），重新動工前核准、敵對檢查後動工。
 - **留下**：Engine 的 `739d7311f`、`43df5747a`、`b5cdc06be`、`e29a4a77b`（【2】【3】部分）、`5b1538693`、`6a308efb8`；`d5feebe9b` 的「拿掉 `legsPlayed`」；s7-wip 的「保留」各列（6.1）。
@@ -494,40 +498,49 @@ Bound(g) ── 第一則帶本 epoch、世代＝最後一次要的 g 的複製�
 
 ---
 
-## 7. 要使用者決定的事
+## 7. 要使用者決定的事（2026-12-18 全部定案）
+
+各題第一行是定案；其下的選項與推薦是決定前的紀錄，不改。
 
 **Q1　「去哪」的載體**（原 Q1 與 Q4 合併，敵對檢查 S8）
+- **定案：B**（使用者 2026-12-18：「B，通用的連線範圍訊息」；HANDOFF `v8-arch-gyo2-1218-527-q1-where-generic`）。
 - A：專用。W1 帶作者的描述位元組，Engine 映成 `NetServerWorld`；加入閘的手動判斷可用「描述相符」。作者寫得最少；Engine 多認得一個概念（「這是伺服器 World 的描述」），內容仍不解讀。
 - B：通用。W1 只帶世代；Engine 提供「連線範圍的伺服器訊息」（W5：不經 World、不看 ready、信封帶送出 World 的世代），作者在每個伺服器 World 的 `PeerConnected` 送「去哪」，Client 取世代最大的；手動加入閘由作者放行。形狀同 Unity（RPC 在換 World 時跟著連線實體搬，`DriverMigrationSystem.cs:113-116`；遊戲手動加 `NetworkStreamInGame`）與 replicon（independent 訊息不看授權，`src/shared/message/server_message.rs:128-143`）。也順便回答 RC-NT30 後半（`independent` 也被扣）。
 - 推薦 B：一個載體涵蓋「去哪」與其他跨 World 的事實（座位收據、踢出理由），Engine 只提供通用機制（AGENTS §1-1），兩家主參考都有對應。代價：作者多寫「取最新」與跟隨 System（範例遊戲示範）；膠水量和 A 同級（約 150～250 行＋測試，推論）。
 - 不採「不改」：維持 World 範圍的事件＋綁定後看 `MatchInfo`，B-1 這一類（換 World 時不在場）沒有結構上的解。
 
 **Q2　#527 的縮法**
+- **定案：A**（使用者 2026-12-18：「A，把協議做進 #527」；HANDOFF `v8-arch-gyo2-1218-527-shrink-a-protocol`）。
 - A：協議做進 #527（推薦）。B：s7-wip 當穩定版先合（缺陷版）。C：#527 不進這次搬 master。
 - 理由見第 6 節。
 
 **Q3　寫給未 ready 的 Peer 的伺服器訊息（推翻 X-15）**
+- **定案：A**（使用者 2026-12-18：「A，丟掉並計數，作者在 PeerReady 補送」；HANDOFF `v8-arch-gyo2-1218-527-q3-drop-before-ready`）。
 - A：丟並計數，作者在 `PeerReady` 送（推薦；replicon `src/lib.rs:576`；s7-wip 已這樣做，X-17 是卡片自己的評估，使用者尚未核准）。
 - B：維持 `heldUntilAsked`。
 - 推薦 A：`PeerReady` 之後留著沒有用途，而留著的佇列住在會死的 World（B-1 的路徑）。
 
 **Q4　`PeerReady` 的鍵（改寫 `-1218-527-q4-peer-ready`）**
+- **定案：A**（使用者 2026-12-18：「A，伺服器 World × Client epoch」；HANDOFF `v8-arch-gyo2-1218-527-q4-key-world-epoch`）。
 - A：（伺服器 World × Client epoch）：同一世代裡 Client 換了 Client World 也再發一次（推薦）。
 - B：維持每個伺服器 World 一次（s7-wip 的做法），同世代換 Client World 時作者自己補送。
 - 推薦 A：B 讓作者在 `PeerReady` 送的初始訊息到不了第二個 Client World（T4）；`Resync` 本來就以 (世代, epoch) 為鍵，ready 跟它一致。
 
 **Q5　「世代變了就換 Client World」的跟隨 System 放哪**（敵對檢查 S7）
+- **定案：B**（使用者 2026-12-18：「B，只在範例遊戲示範，Engine 只保證契約」；HANDOFF `v8-arch-gyo2-1218-527-q5-follow-in-example`）。
 - A：Engine 提供選用的跟隨 System（作者給建構函式與加入閘的判斷）。
 - B：只在範例遊戲（Object_PvP）示範；Engine 只保證契約（世代變了，Client World 不再收新資料、發通知）。
 - 推薦 B：何時換、要不要過場、Loading 畫面放哪是產品規則；Engine 已用閘門與通知保證「不換就收不到」，不會靜默錯。這一條是便利，不是機制的缺口。
 - 不論選哪個，契約「世代變了，Client World 必須換；作者不能選不換」寫進 NT-13。
 
 **Q6　握手 facts 只在握手比（D-6）**
+- **定案：B**（使用者 2026-12-18：「B，移到 Resync，每個 Client World 加入時都比」；HANDOFF `v8-arch-gyo2-1218-527-q6-facts-at-resync`）。
 - A：寫成 RC，等有點名的產品（伺服器的 World 之間登記不同）再做。
 - B：協議卡把 World 的 facts 比對移到 `Resync`（replicon 在授權時比 `ProtocolHash`，`src/server.rs:269-293`）。
 - 推薦 B：`Resync` 本來就是每個 World 的加入點；現況在換了登記的 World 上會靜默不一致，這是機制的缺口，不是功能需求。
 
 **Q7　世代的公告點（R4）**
+- **定案：A**（使用者 2026-12-18：「A，先寫 T7 重現，重現了就改公告點」；HANDOFF `v8-arch-gyo2-1218-527-q7-announce-at-swap`）。
 - A：公告點改到換上那一刻，beforeSwap 期間新 World 的 net System 不碰連線層；先寫 T7 的失敗測試重現（推薦）。
 - B：寫成 RC，不處理。
 - 推薦 A：照現況，beforeSwap 失敗後舊 World 讀 Product 層的世代（#527 `Replication.cpp:803`），會把自己當成 g+1：Client 換 World 後要 g+1，舊 World 接受並把舊內容標成 g+1 送出——假換段＋內容錯配。facts 每幀由 `Send` 重設（`NetModule.cpp:154`），會自己恢復，世代不會。要先證明。
