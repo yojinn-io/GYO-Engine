@@ -30,6 +30,8 @@ std::optional<std::size_t> NetService::ChannelIndex(const std::string_view name)
     return std::nullopt;
 }
 
+NetSessionRecord NetService::Session(const std::uint32_t) const { return {}; }
+
 std::uint64_t NetService::TransportHash() const {
     std::string text = "gyo.net.transport/1;";
     for (const NetChannel& channel : options_.channels) {

@@ -31,6 +31,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -204,6 +205,22 @@ struct FromPeer final {
     std::uint64_t userId = 0;
     M message{};
 };
+// What a client World receives for a connection-scoped server message M (NetEntry::ConnectionScoped<M>): the message
+// and the generation of the server World that wrote it (revision 2, 2.3). Handed out by whichever client World runs
+// when it arrives, bound or not; the newest is the author's to keep (a value carried over).
+template <class M>
+struct FromServerWorld final {
+    static constexpr bool kInSummary = !Kernel::ExcludedFromSummary<M>;
+
+    std::uint32_t generation = 0;
+    M message{};
+};
+template <Kernel::Hashable M>
+void HashValue(Kernel::Hasher& h, const FromServerWorld<M>& v) {
+    HashValue(h, v.generation);
+    HashValue(h, v.message);
+}
+
 template <Kernel::Hashable M>
 void HashValue(Kernel::Hasher& h, const FromPeer<M>& v) {
     HashValue(h, v.peer);
@@ -295,18 +312,6 @@ struct NetInbox final {
     static constexpr bool kInSummary = false;
     // By the client message's wire id.
     std::vector<std::vector<IncomingClientMessage>> byWire;
-    // A client message under a newer epoch than its Peer's ledger (a new client World's, read before its Resync: the
-    // two go on different channels, NT-12 (7)), by Peer: kept with its wire id and epoch until the ledger reaches
-    // that epoch; dropped as StaleEpoch when the Peer goes or the ledger passes it.
-    struct Early final {
-        std::uint16_t wire = 0;
-        std::uint32_t epoch = 0;
-        std::vector<std::byte> bytes;
-    };
-    std::map<Kernel::EntityId, std::vector<Early>> early;
-    // Early messages of a Peer that went before its ledger reached their epoch: dropped (StaleEpoch; counted here, its
-    // ledger went with it).
-    std::uint64_t earlyDroppedWithPeer = 0;
     // Handed to the World as FromPeer<M>.
     std::uint64_t delivered = 0;
     // Payloads M's codec could not read, by Peer: counted Malformed on the Peer by the next ReceiveClientMessages.
@@ -318,7 +323,8 @@ struct NetInbox final {
 enum class ReplicaDrop : std::uint8_t {
     // Of an older server World (generation).
     StaleGeneration = 0,
-    // Of an earlier resync of this client.
+    // Of another resync of this client than the one in effect (at the server, a newer one too: no client World sends
+    // under it).
     StaleEpoch,
     // Cannot be read.
     Malformed,
@@ -408,13 +414,9 @@ struct PeerLedger final {
     std::uint64_t structuresSent = 0;
     std::uint64_t valuePartsSent = 0;
     std::uint64_t serverMessagesSent = 0;
-    // Server messages for this Peer while its client World asked for another server World (the World generation
-    // gate): not sent, not kept for later. Those kept until it first asked (heldUntilAsked) are counted here when it
-    // asked for another one.
+    // Server messages for this Peer while its client World had not asked for this server World (not yet, or for another
+    // one; the World generation gate): not sent, not kept for later.
     std::uint64_t serverMessagesWithheld = 0;
-    // Server messages for this Peer written before its client World first asked for a server World (every client
-    // World asks with a resync; the World generation gate): sent with the next tick once it asked for this one.
-    std::vector<OutgoingServerMessage> heldUntilAsked;
     std::uint64_t confirmationsReceived = 0;
     // Client messages read from this client (NetEntry::ClientMessage; ReceiveClientMessages), before they are decoded.
     std::uint64_t clientMessagesReceived = 0;
@@ -624,6 +626,20 @@ struct ServerWorldReplaced final {
 };
 inline void HashValue(Kernel::Hasher& h, const ServerWorldReplaced& v) { HashValue(h, v.generation); }
 
+// A retained message on a client: the server World of generation refused this client World (its World facts differ
+// from the server World's: reason and detail say which; revision 2, 2.7). Nothing of that server World is sent to it;
+// the connection goes on, and another client World may ask.
+struct ServerWorldRefused final {
+    std::uint32_t generation = 0;
+    DisconnectReason reason = DisconnectReason::ProtocolMismatch;
+    std::string detail;
+};
+inline void HashValue(Kernel::Hasher& h, const ServerWorldRefused& v) {
+    HashValue(h, v.generation);
+    HashValue(h, v.reason);
+    HashValue(h, v.detail);
+}
+
 // A retained message: the Link failed (E2; the World goes on). failures is the running count.
 struct NetLinkFailed final {
     std::uint64_t failures = 0;
@@ -648,6 +664,8 @@ struct NetWorldLink final {
     // Server: connection id -> Peer entity. Client: its one Peer entity (0: none yet) and whether its end was
     // reported.
     std::map<std::uint32_t, Kernel::EntityId> peers;
+    // Server: the connections whose client World asked for this server World, told with PeerReady.
+    std::set<std::uint32_t> ready;
     Kernel::EntityId clientPeer = 0;
     bool clientEndReported = false;
     // A client World: its NetConnectTarget is read at its first frame (targetPending); it asks for everything under its
@@ -1406,6 +1424,18 @@ public:
             // It writes the game's message, which may be decision data, at the client only.
             Detail::MarkOneEnd(*setup_, "DeliverServerMessages:" + name, "the net Module writes the server's messages at the client");
         }
+    }
+
+    // The server message M (registered by ServerMessage) is the connection's, not the World's (revision 2, 2.3): the
+    // server sends it on its channel as soon as it is written, whether the Peer is ready or not, under the generation of
+    // the World that wrote it; the client hands it out as FromServerWorld<M> in whichever client World runs, bound or
+    // not. Part of the protocol hash.
+    template <class M>
+    void ConnectionScoped() {
+        const auto found = std::find_if(table_->registry.messages.begin(), table_->registry.messages.end(),
+                                        [](const auto& entry) { return entry->key == Kernel::KeyOf<M>(); });
+        GYO_ASSERT(found != table_->registry.messages.end() && "NetEntry::ConnectionScoped<M>: register M with ServerMessage first");
+        setup_->Registrar().Message<FromServerWorld<M>>({.name = "FromServerWorld:" + (*found)->name});
     }
 
     // The server message M (registered by ServerMessage) does not wait for any structure: the client hands it out as

@@ -61,8 +61,8 @@ HandshakeFacts Facts(const NetWorldLink& link, const WorldTime::FixedTime& fixed
 // frame is told with NetLinkFailed.
 SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnectTarget> target,
                         Kernel::Spawn<Kernel::Bundle<Peer, PeerLedger>> spawn, Kernel::Despawn despawn,
-                        Kernel::MessageWriter<PeerConnected> connected, Kernel::MessageWriter<PeerDisconnected> disconnected,
-                        Kernel::MessageWriter<NetLinkFailed> failed) {
+                        Kernel::MessageWriter<PeerConnected> connected, Kernel::MessageWriter<PeerReady> ready,
+                        Kernel::MessageWriter<PeerDisconnected> disconnected, Kernel::MessageWriter<NetLinkFailed> failed) {
     NetWorldLink& world = *link;
     NetService& service = *world.service;
     if (world.targetPending) {
@@ -88,6 +88,7 @@ SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnec
                 despawn.Entity(entity);
                 world.peers.erase(found);
             }
+            world.ready.erase(event.connectionId);
             disconnected.Send(PeerDisconnected{entity, event.userId, event.reason, {}});
         }
         for (const std::uint32_t id : server->ConnectionIds()) {
@@ -103,6 +104,13 @@ SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnec
             if (!peer) return Base::Err(std::move(peer).error());
             world.peers[id] = *peer;
             connected.Send(PeerConnected{*peer, userId});
+        }
+        // Each Peer whose client World asked for this server World (its resync, read at the end of a frame): from now
+        // on what this World writes to it is sent. Once in this World; a replacing World has its own.
+        for (const auto& [id, peer] : world.peers) {
+            if (world.ready.contains(id) || server->AskedGenerationOf(id) != service.Generation()) continue;
+            world.ready.insert(id);
+            ready.Send(PeerReady{peer, server->UserIdOf(id)});
         }
         return {};
     }
@@ -255,6 +263,7 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
     r.Resource<NetWorldLink>({.name = "NetWorldLink"});
     r.Resource<NetWorldRole>({.name = "NetWorldRole"});
     r.Message<PeerConnected>({.name = "PeerConnected"});
+    r.Message<PeerReady>({.name = "PeerReady"});
     r.Message<PeerDisconnected>({.name = "PeerDisconnected"});
     r.Message<NetLinkFailed>({.name = "NetLinkFailed"});
     // A client World's connection (D-8): put by the product's prepare function or a replacement's extra.
@@ -288,6 +297,8 @@ void NetModule::Build(Orchestration::WorldSetup& setup) {
     } else {
         r.Resource<NetReplicaState>({.name = "NetReplicaState"});
         r.Message<ServerWorldReplaced>({.name = "ServerWorldReplaced"});
+        r.Message<ServerWorldRefused>({.name = "ServerWorldRefused"});
+        r.Message<JoinServerWorld>({.name = "JoinServerWorld"});
         Kernel::SystemOptions apply = Detail::MountedAt("ApplyReplication", Orchestration::DefaultSchedules::first);
         apply.mounts.front().after.push_back(ReceiveNetSystem{});
         r.AddSystem<&Detail::ApplyReplication>(std::move(apply));

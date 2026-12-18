@@ -328,3 +328,27 @@ TEST_CASE("input: a client World sends no input before it mirrors a server World
     CHECK_MESSAGE(staleOf() == 0, "[wg-g13-none-unbound] the server got no input of another server World");
     CHECK_MESSAGE(game.ClientWorld().Resource<N::NetReplicaState>()->lastInputTick.has_value(), "[wg-g13-sent-bound] the client World sends input once it mirrors one");
 }
+
+TEST_CASE("input: I1 an input message of another client epoch than the Peer's is dropped and counted (revision 2, 2.8) [wt-i1]") {
+    InputGame game({});
+    game.Build();
+    for (int i = 0; i < 200 && !game.ClientWorld().Resource<N::NetReplicaState>()->generation.has_value(); ++i) game.Frame();
+    REQUIRE(game.ClientWorld().Resource<N::NetReplicaState>()->generation.has_value());
+    N::Connection* up = game.clientProduct->Buffer().Find<N::NetService>()->Client()->Transport();
+    REQUIRE(up != nullptr);
+    const K::EntityId peer = game.ServerPeer();
+    REQUIRE(peer != 0);
+    const std::uint32_t generation = game.serverProduct->Buffer().Find<N::NetService>()->Generation();
+    const std::uint32_t epoch = game.ServerWorld().Get<N::PeerLedger>(peer)->epoch;
+    // An input message (kind 6) of this server World under another client epoch: what follows the head is not read.
+    std::vector<std::byte> body;
+    N::NetWriter writer(body);
+    writer.Value(std::uint8_t{6});
+    writer.Value(generation);
+    writer.Value(epoch + 4);
+    REQUIRE(up->Send(N::kInputsChannel, body).has_value());
+    for (int i = 0; i < 5; ++i) game.Frame();
+    const N::PeerLedger* ledger = game.ServerWorld().Get<N::PeerLedger>(peer);
+    CHECK_MESSAGE(DropOf(ledger->drops, N::ReplicaDrop::StaleEpoch) == 1, "[wt-i1] another client epoch: " << DropOf(ledger->drops, N::ReplicaDrop::StaleEpoch));
+    CHECK_MESSAGE(DropOf(ledger->drops, N::ReplicaDrop::Malformed) == 0, "[wt-i1] read past the head");
+}

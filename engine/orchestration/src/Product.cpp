@@ -5,6 +5,7 @@
 #include "engine/orchestration/Product.hpp"
 #include "engine/orchestration/ExtractSourceSwaps.hpp"
 #include "engine/orchestration/WorldGeneration.hpp"
+#include "engine/orchestration/WorldSwap.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/base/Trace.hpp"
@@ -370,6 +371,8 @@ Product::Registration Product::Register(const WorldSlot& slot, bool firstWorld, 
     // (O-2, O-14; world-gen declaration 5.2), the default skeleton when it is on (O-4; time-events declaration 3.6).
     auto own0 = registry->Register(Kernel::RegistrationOwner{kSkeletonOwner, 0}, [&world](Kernel::Registrar& registrar) {
         registrar.Resource<WorldGeneration>({.name = "WorldGeneration"});
+        // Whether the World is the one in its place (O-8; world-generation-gate declaration revision 2, 2.1a).
+        registrar.Resource<WorldSwap>({.name = "WorldSwap"});
         // O-12: the notice of a replaced extract source, in every World that reads one (O-8).
         if (!world.extractFrom.empty()) registrar.Resource<ExtractSourceSwaps>({.name = "ExtractSourceSwaps"});
         if (world.skeleton == ScheduleSkeleton::Default) DeclareDefaultSkeleton(registrar);

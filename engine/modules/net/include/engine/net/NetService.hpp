@@ -115,6 +115,20 @@ struct NetConnectTarget final {
     std::vector<std::byte> token;
 };
 
+// What became of one connection's messages when the World that held them ended (revision 2, 2.6): kept here, where
+// they outlive the World. Counted as they are written and sent; what a World still held when the connection layer
+// moved on to the next one (a replaced server World, a replaced client World) is lost.
+struct NetSessionRecord final {
+    // Server: World messages written for this connection that its server World did not send before it ended.
+    std::uint64_t serverMessagesLost = 0;
+    // Server: client messages of this connection that its server World did not hand out before it ended.
+    std::uint64_t clientMessagesUntaken = 0;
+    // Client: client messages a client World kept until it mirrored a server World, gone with it.
+    std::uint64_t clientMessagesLost = 0;
+    // Server: resyncs of this connection's client Worlds refused (their World facts differ from the server World's).
+    std::uint64_t resyncsRefused = 0;
+};
+
 class NetService final {
 public:
     NetService(NetProductOptions options, std::shared_ptr<Link> link, std::uint64_t secret, std::uint64_t idSeed);
@@ -162,6 +176,9 @@ public:
     // A server World was built (startup or replacement): the World generation goes up (D-5). The current one.
     std::uint32_t BeginServerWorld() noexcept { return ++generation_; }
     [[nodiscard]] std::uint32_t Generation() const noexcept { return generation_; }
+    // A server connection's record (none for an id it does not have), or the client's connection's (connectionId
+    // ignored).
+    [[nodiscard]] NetSessionRecord Session(std::uint32_t connectionId = 0) const;
     // A client World was built: how many so far (a second one asks the server for everything again).
     std::uint32_t BeginClientWorld() noexcept { return ++clientWorlds_; }
 

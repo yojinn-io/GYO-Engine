@@ -86,8 +86,6 @@ struct ChannelLog {
 struct ServerLog {
     static constexpr bool kInSummary = false;
     std::uint64_t pings = 0;
-    // Their numbers, in the order the server's World read them.
-    std::vector<std::uint32_t> pingNumbers;
 };
 
 K::SystemResult RunScript(K::Res<W::Tick> tick, K::Res<Script> script, K::Spawn<K::Bundle<Marker>> spawn, K::MessageWriter<Blob> blobs,
@@ -125,10 +123,7 @@ K::SystemResult LogMessages(K::MessageReader<Blob> blobs, K::MessageReader<Note>
     return {};
 }
 K::SystemResult CountPings(K::MessageReader<N::FromPeer<Ping>> pings, K::ResMut<ServerLog> log) {
-    for (const N::FromPeer<Ping>* ping : pings.Read()) {
-        ++log->pings;
-        log->pingNumbers.push_back(ping->message.n);
-    }
+    log->pings += pings.Read().size();
     return {};
 }
 
@@ -371,15 +366,6 @@ std::vector<std::byte> RawClientMessage(const std::uint32_t generation, const st
     writer.Value(epoch);
     writer.Value(wire);
     writer.Bytes(payload);
-    return body;
-}
-// A Resync as a client World writes it (kind 4), under the given epoch.
-std::vector<std::byte> RawResync(const std::uint32_t generation, const std::uint32_t epoch) {
-    std::vector<std::byte> body;
-    N::NetWriter writer(body);
-    writer.Value(std::uint8_t{4});
-    writer.Value(generation);
-    writer.Value(epoch);
     return body;
 }
 std::vector<std::byte> Encoded(const Blob& blob) {
@@ -691,75 +677,12 @@ TEST_CASE("channel: C10 a client message written in a new client World's first f
     CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch) - staleBefore == 1, "[nch-c10-older] an older epoch is counted");
     CHECK(duo.Pings() - pingsBefore == 1);
 
-    // One of a newer epoch waits for the ledger (an older one, or one the ledger passed, is dropped by the same rule as
-    // above); when its Peer goes first, it is dropped and counted.
+    // One of a newer epoch than the ledger is none a client World sends (it sends once it mirrors a server World, after
+    // its Resync): dropped and counted as StaleEpoch too.
     REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 5, 0, Encoded(Ping{3}))).has_value());
     duo.Frames(5);
-    std::size_t waiting = 0;
-    for (const auto& [peer, kept] : duo.ServerWorld().Resource<N::NetInbox>()->early) waiting += kept.size();
-    CHECK_MESSAGE(waiting == 1, "[nch-c10-newer-waits] a newer epoch waits for the ledger");
-    CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch) - staleBefore == 1, "[nch-c10-newer-waits] not counted while it waits");
+    CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch) - staleBefore == 2, "[nch-c10-newer] a newer epoch is counted");
     CHECK(duo.Pings() - pingsBefore == 1);
-    // The client stops: the server times its connection out.
-    for (int i = 0; i < 40; ++i) {
-        REQUIRE(static_cast<bool>(duo.serverProduct->RunFrame()));
-        duo.links.first.Advance();
-        *duo.clock += Ms(16);
-    }
-    REQUIRE(PeersOf(duo.ServerWorld()).empty());
-    CHECK_MESSAGE(duo.ServerWorld().Resource<N::NetInbox>()->earlyDroppedWithPeer == 1, "[nch-c10-peer-gone] dropped and counted with its Peer");
-    CHECK(duo.ServerWorld().Resource<N::NetInbox>()->early.empty());
-}
-
-TEST_CASE("channel: C10b a kept client message is handed out before one read after it, of the same epoch") {
-    Script script;
-    Duo duo(script);
-    duo.Build();
-    duo.Frames(40);
-    REQUIRE(!PeersOf(duo.ServerWorld()).empty());
-    const std::uint32_t generation = duo.ServerService().Generation();
-    const std::uint32_t epoch = duo.Ledger().epoch;
-    const std::size_t channel = *duo.ClientService().ChannelIndex(kTestChannel);
-    N::Connection* up = duo.ClientService().Client()->Transport();
-    REQUIRE(up != nullptr);
-    const std::size_t before = duo.ServerWorld().Resource<ServerLog>()->pingNumbers.size();
-    // A, of the next epoch: kept, the ledger is behind.
-    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 1, 0, Encoded(Ping{10}))).has_value());
-    duo.Frames(2);
-    std::size_t waiting = 0;
-    for (const auto& [peer, kept] : duo.ServerWorld().Resource<N::NetInbox>()->early) waiting += kept.size();
-    REQUIRE(waiting == 1);
-    // The Resync to that epoch: the server reads it at the end of a frame (ReplicateOut), after that frame's client
-    // messages. B, written one frame later, is read in the next frame together with the kept A.
-    REQUIRE(up->Send(N::kConfirmChannel, RawResync(generation, epoch + 1)).has_value());
-    duo.Frame();
-    REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 1, 0, Encoded(Ping{11}))).has_value());
-    duo.Frames(4);
-    REQUIRE(duo.Ledger().epoch == epoch + 1);
-    const std::vector<std::uint32_t>& numbers = duo.ServerWorld().Resource<ServerLog>()->pingNumbers;
-    REQUIRE(numbers.size() == before + 2);
-    CHECK_MESSAGE((numbers[before] == 10 && numbers[before + 1] == 11), "[nch-c10b-order] A, written first, is handed out first");
-}
-
-TEST_CASE("channel: C10c the client messages kept for a newer epoch are as many as the channel's inbox holds") {
-    Script script;
-    Duo duo(script);
-    duo.server.net.session.transport.inboxCapacity = 4;
-    duo.Build();
-    duo.Frames(40);
-    REQUIRE(!PeersOf(duo.ServerWorld()).empty());
-    const std::uint32_t generation = duo.ServerService().Generation();
-    const std::uint32_t epoch = duo.Ledger().epoch;
-    const std::size_t channel = *duo.ClientService().ChannelIndex(kTestChannel);
-    N::Connection* up = duo.ClientService().Client()->Transport();
-    REQUIRE(up != nullptr);
-    const std::uint64_t staleBefore = DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch);
-    for (std::uint32_t i = 0; i < 6; ++i) REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 3, 0, Encoded(Ping{20 + i}))).has_value());
-    duo.Frames(10);
-    std::size_t waiting = 0;
-    for (const auto& [peer, kept] : duo.ServerWorld().Resource<N::NetInbox>()->early) waiting += kept.size();
-    CHECK_MESSAGE(waiting == 4, "[nch-c10c-bounded] four are kept");
-    CHECK_MESSAGE(DropOf(duo.Ledger().drops, N::ReplicaDrop::StaleEpoch) - staleBefore == 2, "[nch-c10c-bounded] the others are counted StaleEpoch");
 }
 
 TEST_CASE("channel: C11 a server message a client World holds stays held when the server's World is replaced; the new World's are not sent to it") {

@@ -887,20 +887,11 @@ SystemResult ReplicateOut(ReplicaWorld world) {
         ReadClient(ledger, *connection, generation, *server, connectionId);
         const std::optional<std::uint32_t> askedGeneration = server->AskedGenerationOf(connectionId);
         if (askedGeneration != generation) {
-            // The World generation gate: nothing of this World goes to a client World that asked for another one; its
-            // server messages are not kept for later. Before the client World first asks they are kept: it asks for
-            // this World unless the connection knows only an earlier one.
+            // The World generation gate: nothing of this World goes to a Peer whose client World has not asked for it
+            // (yet, or asked for another one); its server messages are counted, not kept for later (PeerReady says
+            // from when they go).
             for (const OutgoingServerMessage& message : outgoing) {
-                if (message.recipient && *message.recipient != peerEntity) continue;
-                if (askedGeneration) {
-                    ++ledger.serverMessagesWithheld;
-                } else {
-                    ledger.heldUntilAsked.push_back(message);
-                }
-            }
-            if (askedGeneration) {
-                ledger.serverMessagesWithheld += ledger.heldUntilAsked.size();
-                ledger.heldUntilAsked.clear();
+                if (!message.recipient || *message.recipient == peerEntity) ++ledger.serverMessagesWithheld;
             }
             (void)world.Modify<PeerLedger>(peerEntity, [&](PeerLedger& kept) { kept = std::move(ledger); });
             continue;
@@ -1116,9 +1107,9 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             // need the structure the client has once this tick's update is applied. When this tick's update was
             // refused, its changes go with a later tick's, so the message needs this tick (NT-12 (4)); an independent
             // one needs none.
-            // Those kept until the client World asked go first, with the next tick (B2).
             const std::optional<std::uint32_t> needed = structureRefused ? std::optional<std::uint32_t>(tick) : ledger.lastStructureTick;
-            auto sendMessage = [&](const OutgoingServerMessage& message) {
+            for (const OutgoingServerMessage& message : outgoing) {
+                if (message.recipient && *message.recipient != peerEntity) continue;
                 const MessageEntryBase& entry = *registry->messages[message.wire];
                 std::vector<std::byte> messageBody;
                 NetWriter messageWriter(messageBody);
@@ -1132,12 +1123,6 @@ SystemResult ReplicateOut(ReplicaWorld world) {
                 } else {
                     ++ledger.reliableRejected;
                 }
-            };
-            if (newTick) {
-                for (const OutgoingServerMessage& message : std::exchange(ledger.heldUntilAsked, {})) sendMessage(message);
-            }
-            for (const OutgoingServerMessage& message : outgoing) {
-                if (!message.recipient || *message.recipient == peerEntity) sendMessage(message);
             }
 
             // The values changed since the client last confirmed them, in parts of whole entities.
@@ -2658,9 +2643,9 @@ SystemResult ReceiveInputs(ReplicaWorld world) {
 
 // Server, Main/First after ReceiveNet: each Peer's client messages (the product's channels from the client), kept by
 // wire id for DeliverClientMessages in this frame's PreUpdate; what cannot be read, is of another kind, server World or
-// an older client epoch is dropped and counted on the Peer. One under a newer epoch than the Peer's ledger (a new client
-// World's, read before its Resync: they go on different channels) waits in NetInbox::early until the ledger reaches it
-// (NT-12 (7)). The payloads DeliverClientMessages could not decode last frame are counted here.
+// another client epoch than the Peer's ledger is dropped and counted on the Peer (a client World sends once it mirrors
+// a server World, so after its Resync was read: one of a newer epoch is no client World's). The payloads
+// DeliverClientMessages could not decode last frame are counted here.
 SystemResult ReceiveClientMessages(ReplicaWorld world) {
     NetService* service = nullptr;
     std::shared_ptr<const NetRegistry> registry;
@@ -2673,23 +2658,10 @@ SystemResult ReceiveClientMessages(ReplicaWorld world) {
     ServerHost* server = service != nullptr ? service->Server() : nullptr;
     if (server == nullptr || !registry) return {};
     std::map<Kernel::EntityId, std::uint64_t> undecoded;
-    std::map<Kernel::EntityId, std::vector<NetInbox::Early>> early;
     (void)world.Modify<NetInbox>([&](NetInbox& box) {
         undecoded.swap(box.undecoded);
-        early.swap(box.early);
         if (box.byWire.size() < registry->clientMessages.size()) box.byWire.resize(registry->clientMessages.size());
     });
-    // The early messages of a Peer that went: no ledger to reach their epoch.
-    for (auto it = early.begin(); it != early.end();) {
-        const bool present = std::any_of(peers.begin(), peers.end(), [&](const auto& one) { return one.second == it->first; });
-        if (present) {
-            ++it;
-            continue;
-        }
-        const std::uint64_t count = it->second.size();
-        (void)world.Modify<NetInbox>([count](NetInbox& box) { box.earlyDroppedWithPeer += count; });
-        it = early.erase(it);
-    }
     const std::vector<NetChannel>& channels = service->Options().channels;
     for (const auto& [connectionId, peer] : peers) {
         Connection* connection = server->Find(connectionId);
@@ -2703,29 +2675,6 @@ SystemResult ReceiveClientMessages(ReplicaWorld world) {
         (void)world.Read<PeerLedger>(peer, [&](const PeerLedger& ledger) { epoch = ledger.epoch; });
         std::uint64_t received = 0;
         std::vector<std::pair<std::uint16_t, IncomingClientMessage>> taken;
-        std::vector<NetInbox::Early> stillEarly;
-        // One message of this Peer under its epoch: taken, kept for a later epoch, or dropped as older. At most as many
-        // are kept as the channel's inbox holds (the connection's inboxCapacity); beyond, a newer one is dropped as
-        // StaleEpoch, as before it was kept.
-        const std::size_t keep = connection != nullptr ? connection->Settings().inboxCapacity : std::numeric_limits<std::size_t>::max();
-        auto take = [&](NetInbox::Early message) {
-            if (message.epoch < epoch) {
-                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];
-            } else if (message.epoch > epoch) {
-                if (stillEarly.size() >= keep) {
-                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];
-                    return;
-                }
-                stillEarly.push_back(std::move(message));
-            } else {
-                taken.emplace_back(message.wire, IncomingClientMessage{peer, userId, std::move(message.bytes)});
-                ++received;
-            }
-        };
-        // The ones kept before first: they were read before the ones now waiting.
-        if (auto kept = early.find(peer); kept != early.end()) {
-            for (NetInbox::Early& message : kept->second) take(std::move(message));
-        }
         // What came on a channel the client does not send on (the net Module's server-to-client ones, a product channel
         // of that way): not the client's; read so it does not fill the channel, and counted.
         if (connection != nullptr) {
@@ -2754,15 +2703,19 @@ SystemResult ReceiveClientMessages(ReplicaWorld world) {
                     ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];
                     continue;
                 }
+                if (messageEpoch != epoch) {
+                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];
+                    continue;
+                }
                 std::span<const std::byte> bytes;
                 (void)reader.Bytes(reader.Remaining(), bytes);
-                take(NetInbox::Early{wire, messageEpoch, std::vector<std::byte>(bytes.begin(), bytes.end())});
+                taken.emplace_back(wire, IncomingClientMessage{peer, userId, std::vector<std::byte>(bytes.begin(), bytes.end())});
+                ++received;
             }
         }
-        if (!taken.empty() || !stillEarly.empty()) {
+        if (!taken.empty()) {
             (void)world.Modify<NetInbox>([&](NetInbox& box) {
                 for (auto& [wire, message] : taken) box.byWire[wire].push_back(std::move(message));
-                if (!stillEarly.empty()) box.early[peer] = std::move(stillEarly);
             });
         }
         if (received == 0 && dropped == std::array<std::uint64_t, kReplicaDropCount>{}) continue;

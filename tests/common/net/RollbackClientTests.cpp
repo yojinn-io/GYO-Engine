@@ -256,6 +256,55 @@ K::SystemOptions FixedAt(std::string name, std::string stage, std::vector<K::Ord
     return options;
 }
 
+// R1-K3 (world-generation-gate declaration revision 2): a server message, one a server frame from PeerReady on, to the
+// client's Peer; the client keeps the numbers handed out in its Main frame (not a step a rollback runs again).
+struct Bell {
+    std::uint32_t n = 0;
+    K::EntityId peer = 0;
+};
+inline void HashValue(K::Hasher& h, const Bell& v) {
+    HashValue(h, v.n);
+    HashValue(h, v.peer);
+}
+struct Bells {
+    static constexpr bool kInSummary = false;
+    K::EntityId peer = 0;
+    bool stop = false;
+    std::uint32_t written = 0;
+    std::vector<std::uint32_t> heard;
+};
+bool& Ringing() {
+    static bool on = false;
+    return on;
+}
+K::SystemResult RingBells(K::MessageReader<N::PeerReady> ready, K::ResMut<Bells> bells, K::MessageWriter<Bell> out) {
+    for (const N::PeerReady* r : ready.Read()) bells->peer = r->peer;
+    if (bells.Read().peer != 0 && !bells.Read().stop) out.Send(Bell{++bells->written, bells.Read().peer});
+    return {};
+}
+K::SystemResult HearBells(K::MessageReader<Bell> in, K::ResMut<Bells> bells) {
+    for (const Bell* bell : in.Read()) bells->heard.push_back(bell->n);
+    return {};
+}
+void RegisterBells(O::WorldSetup& s) {
+    auto& r = s.Registrar();
+    r.Message<Bell>({.name = "Bell"});
+    r.Resource<Bells>({.name = "Bells"});
+    N::NetEntry(s).ServerMessage<Bell>("Bell", std::string(kTestChannel),
+                                       {[](N::NetWriter& w, const Bell& v) { w.Value(v.n); }, [](N::NetReader& rd, Bell& v) { return rd.Value(v.n); }, 1},
+                                       [](const Bell& b) { return std::optional<K::EntityId>(b.peer); });
+    K::SystemOptions ring = N::Detail::MountedAt("RingBells", "Update");
+    ring.mounts.front().conditions.push_back(N::OnServer());
+    r.AddSystem<&RingBells>(std::move(ring));
+    K::SystemOptions hear = N::Detail::MountedAt("HearBells", "Update");
+    hear.mounts.front().conditions.push_back(N::OnClient());
+    r.AddSystem<&HearBells>(std::move(hear));
+    s.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+        world.SetResource(Bells{});
+        return {};
+    });
+}
+
 void RegisterSample(O::WorldSetup& s, const std::int64_t framesPerStep, const std::uint32_t valueBudget = 0, const bool reshape = false) {
     auto& r = s.Registrar();
     A::AuthorityEntry authority(s);
@@ -275,6 +324,7 @@ void RegisterSample(O::WorldSetup& s, const std::int64_t framesPerStep, const st
     net.ValueBytesPerTick(valueBudget);
     net.Input<Push>(PushOptions());
     R::RollbackEntry(s).StepSchedule();
+    if (Ringing()) RegisterBells(s);
     r.AddSystem<&Steer>(FixedAt("Steer", "Update", {}, false));
     r.AddSystem<&MoveBodies>(FixedAt("MoveBodies", "Update", {OrderName<"Steer">{}}, false));
     r.AddSystem<&SpawnCrates>(FixedAt("SpawnCrates", "PostUpdate", {}, true));
@@ -907,4 +957,37 @@ TEST_CASE("k3: a Placed entity is attached without an entry, hidden by its rule 
                           "[net-placed-k3-retain] hidden, no rollback puts its last received value back: " << run.placedJumpsWhileHidden);
         }
     }
+}
+
+TEST_CASE("k3: R1-K3 the server messages written from PeerReady on reach a client World that rolls back, each once, in order [wt-k3-messages]") {
+    Ringing() = true;
+    N::MemoryLinkSettings link;
+    link.aToB.fixedDelaySteps = 3;
+    link.bToA.fixedDelaySteps = 3;
+    Sample sample(link, 1);
+    Ringing() = false;
+    const auto frame = [&sample] {
+        if (N::PeerInput<Push>* local = N::LocalInput<Push>(sample.ClientWorld())) {
+            const auto target = static_cast<std::uint32_t>(sample.ClientTick() + 1);
+            local->Set(target, Push{PushAt(target, 1'000)}, N::ViewTime{target, 0});
+        }
+        REQUIRE(static_cast<bool>(sample.server->RunFrame()));
+        REQUIRE(static_cast<bool>(sample.client->RunFrame()));
+        sample.links.first.Advance();
+        *sample.clock += Ms(16);
+    };
+    for (int i = 0; i < 60 && (sample.Peer(sample.ServerWorld()) == 0 || sample.Peer(sample.ClientWorld()) == 0); ++i) frame();
+    REQUIRE(sample.Peer(sample.ClientWorld()) != 0);
+    sample.ServerWorld().Insert(sample.Peer(sample.ServerWorld()), N::PeerControls{kPlayer});
+    sample.ClientWorld().Insert(sample.Peer(sample.ClientWorld()), N::PeerControls{kPlayer});
+    for (int i = 0; i < 240; ++i) frame();
+    sample.ServerWorld().ResourceMut<Bells>()->stop = true;
+    for (int i = 0; i < 30; ++i) frame();
+    const Bells& server = *sample.ServerWorld().Resource<Bells>();
+    const Bells& client = *sample.ClientWorld().Resource<Bells>();
+    REQUIRE(server.written > 100);
+    REQUIRE_MESSAGE(sample.ClientWorld().Resource<R::RollbackHistory>()->rollbacksForEntries > 0, "the client World did not roll back");
+    std::vector<std::uint32_t> expected(server.written);
+    for (std::uint32_t i = 0; i < server.written; ++i) expected[i] = i + 1;
+    CHECK_MESSAGE(client.heard == expected, "[wt-k3-messages] heard " << client.heard.size() << " of " << server.written);
 }

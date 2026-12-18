@@ -984,7 +984,7 @@
    "replace": "    for (const auto& [connectionId, peerEntity] : peers) {\n        auto sent = world.Read<PeerLedger>(peerEntity, [&](const PeerLedger& kept) { return kept.lastSentTick != tick; });\n        if (sent && sent->has_value() && **sent) newTick = true;\n    }\n    if (newTick) {\n        (void)world.Modify<NetOutbox>([&](NetOutbox& box) {\n            outgoing = std::move(box.messages);\n            box.messages.clear();\n        });\n    }\n",
    "target": "gyo_net_tests",
    "cases": "scenario:*",
-   "expect": "R1:\\ each\\ Peer\\ is\\ sent\\ every\\ server\\ message\\ written\\ since\\ it\\ joined"
+   "expect": "R1:\\ each\\ Peer\\ is\\ sent\\ every\\ server\\ message\\ written\\ since\\ it\\ was\\ ready"
   },
   {
    "id": "nt-request-epoch-missing",
@@ -2307,8 +2307,8 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                if (generation != service->Generation()) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];\n                    continue;\n                }\n                std::span<const std::byte> bytes;\n                (void)reader.Bytes(reader.Remaining(), bytes);\n                take(",
-   "replace": "                std::span<const std::byte> bytes;\n                (void)reader.Bytes(reader.Remaining(), bytes);\n                take(",
+   "find": "                if (generation != service->Generation()) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];\n                    continue;\n                }\n                if (messageEpoch != epoch) {\n",
+   "replace": "                if (messageEpoch != epoch) {\n",
    "target": "gyo_net_tests",
    "cases": "client message: what the server cannot read*",
    "expect": "\\[nc\\-dropped\\] another server World"
@@ -2320,8 +2320,8 @@
     "save-loadout-declaration 5.2, 8.2"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (message.epoch < epoch) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];",
-   "replace": "            if (false) {\n                ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];",
+   "find": "                if (messageEpoch != epoch) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];\n",
+   "replace": "                if (messageEpoch > epoch) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];\n",
    "target": "gyo_net_tests",
    "cases": "channel: C10 *",
    "expect": "nch\\-c10\\-older"
@@ -3179,34 +3179,6 @@
    "expect": "nch\\-c9b\\-"
   },
   {
-   "id": "nch-new-epoch-dropped",
-   "what": "a client message of an epoch newer than the server's ledger is dropped as StaleEpoch, not kept",
-   "guards": [
-    "net-channels declaration 7",
-    "net NT-12"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            } else if (message.epoch > epoch) {\n                if (stillEarly.size() >= keep) {",
-   "replace": "            } else if (message.epoch > epoch) {\n                if (true) {",
-   "target": "gyo_net_tests",
-   "cases": "channel: C10*",
-   "expect": "nch\\-c10\\-"
-  },
-  {
-   "id": "nch-early-peer-gone-uncounted",
-   "what": "the early messages of a Peer that went are dropped without a count",
-   "guards": [
-    "net-channels declaration 7",
-    "net NT-12"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        (void)world.Modify<NetInbox>([count](NetInbox& box) { box.earlyDroppedWithPeer += count; });",
-   "replace": "        (void)count;",
-   "target": "gyo_net_tests",
-   "cases": "channel: C10*",
-   "expect": "nch\\-c10\\-peer\\-gone"
-  },
-  {
    "id": "nch-hash-no-table",
    "what": "the protocol hash does not take the product's channel table",
    "guards": [
@@ -3361,21 +3333,6 @@
    "expect": "nch\\-c12\\-at\\-once|nch\\-c12\\-before\\-entity"
   },
   {
-   "id": "nch-early-after-new",
-   "what": "the client messages kept for a newer epoch are taken after the ones read in the same frame, not before (their order on the channel is lost)",
-   "guards": [
-    "net-channels declaration 7",
-    "net NT-12",
-    "net NT-3"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        // The ones kept before first: they were read before the ones now waiting.\n        if (auto kept = early.find(peer); kept != early.end()) {\n            for (NetInbox::Early& message : kept->second) take(std::move(message));\n        }\n        // What came on a channel the client does not send on (the net Module's server-to-client ones, a product channel\n        // of that way): not the client's; read so it does not fill the channel, and counted.\n        if (connection != nullptr) {\n            for (const std::size_t index : {kStructureChannel, kValuesChannel}) {\n                while (connection->Pop(index)) ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n            }\n        }\n        for (std::size_t c = 0; c < channels.size() && connection != nullptr; ++c) {\n            const std::size_t index = kFirstProductChannel + c;\n            if (channels[c].direction == ChannelDirection::ServerToClient) {\n                while (connection->Pop(index)) ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n                continue;\n            }\n            while (auto message = connection->Pop(index)) {\n                NetReader reader(*message);\n                std::uint8_t kind = 0;\n                std::uint32_t generation = 0, messageEpoch = 0;\n                std::uint16_t wire = 0;\n                if (!reader.Value(kind) || kind != static_cast<std::uint8_t>(Kind::ClientMessage) || !reader.Value(generation) ||\n                    !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size() ||\n                    registry->clientMessages[wire]->channelIndex != index) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n                    continue;\n                }\n                if (generation != service->Generation()) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];\n                    continue;\n                }\n                std::span<const std::byte> bytes;\n                (void)reader.Bytes(reader.Remaining(), bytes);\n                take(NetInbox::Early{wire, messageEpoch, std::vector<std::byte>(bytes.begin(), bytes.end())});\n            }\n        }\n",
-   "replace": "        // What came on a channel the client does not send on (the net Module's server-to-client ones, a product channel\n        // of that way): not the client's; read so it does not fill the channel, and counted.\n        if (connection != nullptr) {\n            for (const std::size_t index : {kStructureChannel, kValuesChannel}) {\n                while (connection->Pop(index)) ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n            }\n        }\n        for (std::size_t c = 0; c < channels.size() && connection != nullptr; ++c) {\n            const std::size_t index = kFirstProductChannel + c;\n            if (channels[c].direction == ChannelDirection::ServerToClient) {\n                while (connection->Pop(index)) ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n                continue;\n            }\n            while (auto message = connection->Pop(index)) {\n                NetReader reader(*message);\n                std::uint8_t kind = 0;\n                std::uint32_t generation = 0, messageEpoch = 0;\n                std::uint16_t wire = 0;\n                if (!reader.Value(kind) || kind != static_cast<std::uint8_t>(Kind::ClientMessage) || !reader.Value(generation) ||\n                    !reader.Value(messageEpoch) || !reader.Value(wire) || wire >= registry->clientMessages.size() ||\n                    registry->clientMessages[wire]->channelIndex != index) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::Malformed)];\n                    continue;\n                }\n                if (generation != service->Generation()) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleGeneration)];\n                    continue;\n                }\n                std::span<const std::byte> bytes;\n                (void)reader.Bytes(reader.Remaining(), bytes);\n                take(NetInbox::Early{wire, messageEpoch, std::vector<std::byte>(bytes.begin(), bytes.end())});\n            }\n        }\n        // The ones kept before first: they were read before the ones now waiting.\n        if (auto kept = early.find(peer); kept != early.end()) {\n            for (NetInbox::Early& message : kept->second) take(std::move(message));\n        }\n",
-   "target": "gyo_net_tests",
-   "cases": "channel: C10b*",
-   "expect": "nch\\-c10b\\-order"
-  },
-  {
    "id": "nch-unordered-no-dedup",
    "what": "an UnorderedReliable receiver takes a piece of a message it already handed out again (no dedup in the window)",
    "guards": [
@@ -3444,20 +3401,6 @@
    "target": "gyo_net_tests",
    "cases": "channel: C5b*",
    "expect": "nch\\-c5b\\-client"
-  },
-  {
-   "id": "nch-early-unbounded",
-   "what": "the server keeps every client message of a newer epoch, with no bound",
-   "guards": [
-    "net-channels declaration 7",
-    "net NT-12"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                if (stillEarly.size() >= keep) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];\n                    return;\n                }\n",
-   "replace": "",
-   "target": "gyo_net_tests",
-   "cases": "channel: C10c*",
-   "expect": "nch\\-c10c\\-bounded"
   },
   {
    "id": "wg-newer-applied",
@@ -3559,7 +3502,7 @@
   },
   {
    "id": "wg-pause-skipped",
-   "what": "the server sends a Peer this World before its client World asked for it",
+   "what": "the server sends a Peer this World before its client World asked for any",
    "guards": [
     "world-generation-gate declaration 5",
     "net NT-13"
@@ -3569,7 +3512,7 @@
    "replace": "        if (askedGeneration && askedGeneration != generation) {\n",
    "target": "gyo_net_tests",
    "cases": "replication: G12*",
-   "expect": "wg\\-g12\\-not\\-sent"
+   "expect": "wg\\-g12\\-"
   },
   {
    "id": "wg-resync-any-generation",
@@ -3671,62 +3614,6 @@
    "expect": "wg\\-g10\\-"
   },
   {
-   "id": "wg-new-peer-asked",
-   "what": "a new connection counts as having asked for a server World (generation 0)",
-   "guards": [
-    "world-generation-gate declaration 5.5 (Q2=A, explicit resync)",
-    "net NT-13"
-   ],
-   "file": "engine/modules/net/src/ServerHost.cpp",
-   "find": "request->epoch, std::nullopt, Connection(std::move(transport))",
-   "replace": "request->epoch, 0u, Connection(std::move(transport))",
-   "target": "gyo_net_tests",
-   "cases": "scenario: a client connecting in a frame without a fixed step*",
-   "expect": "R1: each Peer"
-  },
-  {
-   "id": "wg-unasked-messages-dropped",
-   "what": "the server messages for a Peer whose client World has not asked yet are dropped (counted)",
-   "guards": [
-    "world-generation-gate declaration 5.5 (Q2=A, explicit resync)",
-    "net NT-13"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                    ledger.heldUntilAsked.push_back(message);\n",
-   "replace": "                    ++ledger.serverMessagesWithheld;\n",
-   "target": "gyo_net_tests",
-   "cases": "scenario: a client connecting in a frame without a fixed step*",
-   "expect": "R1: each Peer"
-  },
-  {
-   "id": "wg-unasked-messages-kept",
-   "what": "the server messages kept until a Peer's client World asked are never sent",
-   "guards": [
-    "world-generation-gate declaration 5.5 (Q2=A, explicit resync)",
-    "net NT-13"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                for (const OutgoingServerMessage& message : std::exchange(ledger.heldUntilAsked, {})) sendMessage(message);\n",
-   "replace": "",
-   "target": "gyo_net_tests",
-   "cases": "scenario: a client connecting in a frame without a fixed step*",
-   "expect": "R1: each Peer"
-  },
-  {
-   "id": "wg-unasked-other-uncounted",
-   "what": "the server messages kept for a Peer whose client World then asked for another server World go uncounted",
-   "guards": [
-    "world-generation-gate declaration 5.5 (Q2=A, explicit resync)",
-    "net NT-13"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "                ledger.serverMessagesWithheld += ledger.heldUntilAsked.size();\n",
-   "replace": "",
-   "target": "gyo_net_tests",
-   "cases": "replication: G12*",
-   "expect": "wg\\-g12\\-"
-  },
-  {
    "id": "wg-unbound-sends-dropped",
    "what": "a client World's messages written before it mirrors a server World are dropped (counted unsent)",
    "guards": [
@@ -3769,20 +3656,6 @@
    "expect": "wg\\-g13\\-"
   },
   {
-   "id": "wg-held-after-outgoing",
-   "what": "the server messages kept until a Peer asked go after the ones of the tick it asked in",
-   "guards": [
-    "world-generation-gate declaration 5.5 (Q2=A, explicit resync)",
-    "net NT-13"
-   ],
-   "file": "engine/modules/net/src/Replication.cpp",
-   "find": "            if (newTick) {\n                for (const OutgoingServerMessage& message : std::exchange(ledger.heldUntilAsked, {})) sendMessage(message);\n            }\n            for (const OutgoingServerMessage& message : outgoing) {\n                if (!message.recipient || *message.recipient == peerEntity) sendMessage(message);\n            }\n",
-   "replace": "            for (const OutgoingServerMessage& message : outgoing) {\n                if (!message.recipient || *message.recipient == peerEntity) sendMessage(message);\n            }\n            if (newTick) {\n                for (const OutgoingServerMessage& message : std::exchange(ledger.heldUntilAsked, {})) sendMessage(message);\n            }\n",
-   "target": "gyo_net_tests",
-   "cases": "replication: G14*",
-   "expect": "wg\\-g14\\-order"
-  },
-  {
    "id": "wg-unbound-inputs-newest",
    "what": "a client World sends input before it mirrors a server World, with the newest generation the connection knows of",
    "guards": [
@@ -3809,6 +3682,62 @@
    "target": "gyo_net_tests",
    "cases": "replication: G15*",
    "expect": "wg\\-g15\\-unsent"
+  },
+  {
+   "id": "nch-new-epoch-taken",
+   "what": "a client message of an epoch newer than the server's ledger is taken",
+   "guards": [
+    "world-generation-gate declaration 5.5 (early removed)",
+    "net NT-12"
+   ],
+   "file": "engine/modules/net/src/Replication.cpp",
+   "find": "                if (messageEpoch != epoch) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];\n",
+   "replace": "                if (messageEpoch < epoch) {\n                    ++dropped[static_cast<std::size_t>(ReplicaDrop::StaleEpoch)];\n",
+   "target": "gyo_net_tests",
+   "cases": "channel: C10 *",
+   "expect": "nch\\-c10\\-newer"
+  },
+  {
+   "id": "wg-peer-ready-unsent",
+   "what": "no PeerReady is written",
+   "guards": [
+    "world-generation-gate declaration 5.5 (【4】=B, PeerReady)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/NetModule.cpp",
+   "find": "            ready.Send(PeerReady{peer, server->UserIdOf(id)});\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "replication: G16*",
+   "expect": "wg\\-g16\\-"
+  },
+  {
+   "id": "wg-peer-ready-every-frame",
+   "what": "PeerReady is written every frame, not once a server World",
+   "guards": [
+    "world-generation-gate declaration 5.5 (【4】=B, PeerReady)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/NetModule.cpp",
+   "find": "            world.ready.insert(id);\n",
+   "replace": "",
+   "target": "gyo_net_tests",
+   "cases": "replication: G16*",
+   "expect": "wg\\-g16\\-"
+  },
+  {
+   "id": "wg-peer-ready-before-asked",
+   "what": "PeerReady is written for a Peer whose client World has not asked for this server World",
+   "guards": [
+    "world-generation-gate declaration 5.5 (【4】=B, PeerReady)",
+    "net NT-13"
+   ],
+   "file": "engine/modules/net/src/NetModule.cpp",
+   "find": "            if (world.ready.contains(id) || server->AskedGenerationOf(id) != service.Generation()) continue;\n",
+   "replace": "            if (world.ready.contains(id)) continue;\n",
+   "target": "gyo_net_tests",
+   "cases": "replication: G16*",
+   "expect": "wg\\-g16\\-waits"
   }
  ]
 }

@@ -389,13 +389,8 @@ TEST_CASE("client message: what the server cannot read, or is of another World o
     REQUIRE(up->Send(channel, RawClientMessage(generation, epoch + 4, 0, ping)).has_value());
     game.Frames(5);
     CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::StaleGeneration) == 1, "[nc-dropped] another server World");
-    CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::StaleEpoch) == 0, "[nc-dropped] a newer client epoch is not counted at once");
+    CHECK_MESSAGE(DropOf(game.LedgerOf(5).drops, N::ReplicaDrop::StaleEpoch) == 1, "[nc-dropped] another client epoch (a newer one too)");
     CHECK(game.Arrived().empty());
-    {
-        std::size_t waiting = 0;
-        for (const auto& [peer, kept] : game.ServerWorld().Resource<N::NetInbox>()->early) waiting += kept.size();
-        CHECK_MESSAGE(waiting == 1, "[nc-dropped] a newer client epoch waits in NetInbox::early");
-    }
     // A well-formed one still arrives.
     REQUIRE(up->Send(channel, RawClientMessage(generation, epoch, 0, ping)).has_value());
     game.Frames(5);

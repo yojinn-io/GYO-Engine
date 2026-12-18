@@ -28,10 +28,23 @@ namespace GYO::Engine::Net {
 
 // WorldDescription::options: the World that takes part in the network, and its role. idRange: the allotter
 // range to compare, when the author replaced entity_ids' RangeAllotter (none: read from RangeAllotter).
+// How a client World joins a server World (revision 2, 2.5). Automatic: it asks for the server World the connection
+// was told of (ServerWorld) as soon as it is told, and again for a newer one while it mirrors none. Manual: it asks
+// only when the author writes JoinServerWorld (Unity's AutomaticStateReplication off; bevy_replicon's own
+// authorization). A server World ignores it.
+enum class NetJoin : std::uint8_t { Automatic, Manual };
+
 struct NetWorldOptions final {
     NetRole role = NetRole::Server;
     std::optional<IdRange> idRange;
+    NetJoin join = NetJoin::Automatic;
 };
+
+// A World message a client World with NetJoin::Manual writes: ask for the server World of this generation (a resync).
+struct JoinServerWorld final {
+    std::uint32_t generation = 0;
+};
+inline void HashValue(Kernel::Hasher& h, const JoinServerWorld& v) { HashValue(h, v.generation); }
 
 // One connection, as an entity (P12: a Peer is not a Player; the product maps userId to its own player). A
 // server World has one per accepted client; a client World one for its connection to the server. The network's
@@ -52,6 +65,14 @@ struct PeerConnected final {
     Kernel::EntityId peer = 0;
     std::uint64_t userId = 0;
 };
+// A retained message: from now on the server messages this World writes to the Peer are sent to it (the client World
+// of epoch asked for this server World); the ones written before are not sure to be. Once for each server World and
+// client World epoch: again when the client makes another client World in the same server World (revision 2, 2.4).
+struct PeerReady final {
+    Kernel::EntityId peer = 0;
+    std::uint64_t userId = 0;
+    std::uint32_t epoch = 0;
+};
 // A retained message: a connection ended or was never made. peer is 0 when no Peer entity was made (a client
 // whose handshake was rejected or timed out).
 struct PeerDisconnected final {
@@ -63,6 +84,11 @@ struct PeerDisconnected final {
 inline void HashValue(Kernel::Hasher& h, const PeerConnected& v) {
     HashValue(h, v.peer);
     HashValue(h, v.userId);
+}
+inline void HashValue(Kernel::Hasher& h, const PeerReady& v) {
+    HashValue(h, v.peer);
+    HashValue(h, v.userId);
+    HashValue(h, v.epoch);
 }
 inline void HashValue(Kernel::Hasher& h, const PeerDisconnected& v) {
     HashValue(h, v.peer);
