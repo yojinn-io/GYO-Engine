@@ -1,8 +1,11 @@
 {
  "schema": 1,
- "description": "Milestones of the process (card-flow, milestones): the snapshot commit each one starts counting from. The main session appends one when a milestone report is complete. merge_step.py milestone counts the merged pull requests that change programs since the last one.",
- "every_code_prs": 23,
+ "description": "Milestones of the process (card-flow, milestones): the snapshot commit each one starts counting from. The main session appends one when a milestone report is complete. How many program-changing pull requests make a milestone due is a rule, kept in rule_paths.json.",
  "milestones": [
-  {"commit": "59df6e32c", "date": "2026-12-19", "note": "#539 gyo2 moved to master (the first milestone, main session 12-20)"}
+  {
+   "commit": "59df6e32c",
+   "date": "2026-12-19",
+   "note": "#539 gyo2 moved to master (the first milestone, main session 12-20)"
+  }
  ]
 }

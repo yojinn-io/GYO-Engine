@@ -106,10 +106,29 @@ class RuleClassTests(unittest.TestCase):
         self.assertEqual([], self.repo.reasons(head))
         self.assertEqual(["tests/x/mutations.json: expect of guarding mutant kept changed"], self.repo.review(head))
 
-    def test_changing_a_guarding_find_is_listed_for_review(self):
-        changed = dict(mutant("kept"), find="c")
+    def test_every_changed_field_of_a_guarding_mutant_is_listed_but_its_description(self):
+        changed = dict(mutant("kept"), find="c", file="src/b.cpp", replace="a", command=["true"], what="reworded")
         head = self.mutants_after(changed, mutant("plain", guards=()))
-        self.assertEqual(["tests/x/mutations.json: find of guarding mutant kept changed"], self.repo.review(head))
+        self.assertEqual(["tests/x/mutations.json: command, file, find, replace of guarding mutant kept changed"],
+                         self.repo.review(head))
+
+    def test_taking_one_clause_off_the_guards_is_rule_class(self):
+        self.repo.branch_with({"tests/x/mutations.json": json.dumps({"mutants": [
+            mutant("both", guards=("clause 1", "clause 2"))]})}, name="two")
+        git(self.repo.root, "merge", "-q", "two")
+        self.repo.base = git(self.repo.root, "rev-parse", "HEAD")
+        head = self.mutants_after(mutant("both", guards=("clause 1",)))
+        self.assertEqual(["tests/x/mutations.json: mutant both no longer guards ['clause 2']"],
+                         self.repo.reasons(head))
+
+    def test_deleting_a_whole_list_deletes_its_guarding_mutants(self):
+        head = self.repo.branch_with({"tests/x/mutations.json": None})
+        self.assertEqual(["tests/x/mutations.json: guarding mutant kept deleted"], self.repo.reasons(head))
+
+    def test_a_list_that_does_not_parse_is_an_error_not_an_empty_list(self):
+        head = self.repo.branch_with({"tests/x/mutations.json": "{"})
+        with self.assertRaises(ValueError):
+            self.repo.reasons(head)
 
     def test_the_review_list_does_not_change_the_exit_code(self):
         head = self.mutants_after(mutant("kept", expect="FAIL"), mutant("plain", guards=()))
@@ -132,8 +151,8 @@ class RuleClassTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(0, merge_step.main(["--root", str(self.repo.root), "rule-class", "--base", "master",
                                                  "--head", program]))
-            self.assertEqual(1, merge_step.main(["--root", str(self.repo.root), "rule-class", "--base", "master",
-                                                 "--head", rule]))
+            self.assertEqual(merge_step.VERDICT, merge_step.main(["--root", str(self.repo.root), "rule-class",
+                                                                  "--base", "master", "--head", rule]))
 
 
 class MilestoneTests(unittest.TestCase):
@@ -142,14 +161,16 @@ class MilestoneTests(unittest.TestCase):
         self.addCleanup(self.repo.close)
         self.start = self.repo.base
 
-    def due(self, every):
+    def due(self, every, records=None):
         settings = self.repo.root / "milestones.json"
-        settings.write_text(json.dumps({"every_code_prs": every,
-                                        "milestones": [{"commit": self.start, "date": "d", "note": ""}]}))
+        settings.write_text(json.dumps({"milestones": [{"commit": self.start, "date": "d", "note": ""}]
+                                        if records is None else records}))
+        rules = self.repo.root / "rules.json"
+        rules.write_text(json.dumps(dict(RULES, milestone_every_code_prs=every)))
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            code = merge_step.main(["--root", str(self.repo.root), "milestone", "--head", "master",
-                                    "--milestones", str(settings)])
+            code = merge_step.main(["--root", str(self.repo.root), "--rules", str(rules), "milestone",
+                                    "--head", "master", "--milestones", str(settings)])
         return code, output.getvalue()
 
     def test_only_program_changing_merges_count(self):
@@ -163,8 +184,18 @@ class MilestoneTests(unittest.TestCase):
         self.assertEqual(0, self.due(2)[0])
         self.repo.merge(11, {"src/a.cpp": "int a = 3;\n"})
         code, output = self.due(2)
-        self.assertEqual(1, code)
+        self.assertEqual(merge_step.VERDICT, code)
         self.assertIn("#10 #11", output)
+
+    def test_no_recorded_milestone_is_an_error_not_a_verdict(self):
+        with self.assertRaises(ValueError):
+            self.due(2, records=[])
+
+    def test_a_milestone_off_the_line_is_an_error(self):
+        elsewhere = self.repo.branch_with({"src/c.cpp": "int c;\n"}, name="elsewhere")
+        self.repo.merge(10, {"src/a.cpp": "int a = 2;\n"})
+        with self.assertRaises(ValueError):
+            merge_step.code_merges(self.repo.root, elsewhere, "master")
 
 
 class ColdStoreTests(unittest.TestCase):

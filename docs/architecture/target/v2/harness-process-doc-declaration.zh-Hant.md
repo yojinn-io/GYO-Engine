@@ -97,3 +97,15 @@
 - `pr_timing.py` 在 10.1 的 30 個 PR 上，環節耗時和 `phases.json` 的結果一致（允許的差距寫在 dev_log）。
 - 條款突變全 killed；設計審查、純淨審查、敵對式檢查都已處置。
 - dev_log `docs/dev_logs/2026_12_xx_gyo2_harness_process_doc.zh-Hant.md`，第一行是批次標記。
+
+## 6. 修訂 1（12-20，實作中，主會話的判定）
+
+- **核准**：宣告整份核准。Q1：P4（`pr_timing.py`）拆成另一個 PR，**不屬於規則類**（`rule_paths.json` 不收它），照常設授權合併；第 1 節「規則類，因為 `rule_paths.json` 會收它」以這條為準。Q2：`milestones.json` 第一筆用 #539 的 `59df6e32c`。
+- **P3 的規則類判定收窄**（HANDOFF `-1220-guards-expect-review`）：刪掉帶 `guards` 的突變、或拿掉 `guards` 的任何一條條款，算規則類；改其他欄位（`what` 以外）列進主會話核對清單，不影響結束碼。條款突變照改（`ps-*` 7 條）。
+- **結束碼**（純淨審查 should 3）：判定用 3（規則類、該開里程碑），0 是否；其他非 0 是工具出錯。
+- **門檻放進規則類的檔**（設計審查 should 9）：`milestone_every_code_prs` 從 `milestones.json` 移到 `rule_paths.json`，`milestones.json` 只留每次里程碑的紀錄，主會話追加時不必等「合併」。
+- **失敗退回表的「本批定」三列、PR 大小門檻 2000 行、第 8 節的未定項**：主會話核可。
+- **流程文件路徑**：`build/ci/local/hint_hook.json` 的 `process` 本批改指 `card-flow.zh-Hant.md`（`harness-hooks-declaration.zh-Hant.md:108` 交代本批改）。HANDOFF 現況加一行流程文件的路徑：`handoff-split` 合併後，和 P7 同時做（現況由主會話寫，避免和 `handoff-split` 衝突）。
+- **〈後續小事〉「機制台帳的清點流程」**：(1) 逐列清點、(3) 碰到時補列寫進流程文件第 9 節；(2)「文件段檢查新加的機制有沒有台帳列」改期到 `harness-cold-store` 動工時（「新加的機制」從 diff 判不出來）。
+- **依賴 #548**：流程文件引用的 `-1220-hook-reads-launcher-dir` 在 #548 裡；本批合併前 #548 要先合併。
+

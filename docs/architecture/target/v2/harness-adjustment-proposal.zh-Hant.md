@@ -76,7 +76,7 @@ harness 調整（gyo2 搬到 master 後開動）
 | `harness-mutation-cost` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high（工具，非機制級） | Opus／high：同一份子集（例：game 的 `PvpWorld.cpp`＋`ClientWorld.cpp`＋一個 header，約 100 條）新舊各跑一次，每條結果相同，記錄 segment-h | 3～4 h＋configure 重跑那一步 4～6 h（§2.2；換 linker 建議不評估，待使用者定） | 任何一條結果不同 → 停（這批不改判定；configure 那一步改 11 條突變的 `command`／`expect`，照改判定的檢證）；對照成熟方案後發現移到測試階段會改樣本的契約 → 停，交主會話；ccache 在 Linux 主機的快取 volume 要超出主會話排定的 CPU／磁碟 → 停，交主會話 |
 | `harness-mutation-ledger` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high | Opus／high（12-20 照 10.8 改寫；原本的「因 key 失效被選到」屬 rolling，10.8 已拿掉，敵對式檢查第 2 次 B4）：用 `b910406cc` 的健檢結果寫出第一份快照，`snapshot.jsonl` 只有穩定欄位、依 (`catalog`, `id`) 排序；拿 #527 重放一次 select，第 3 種改用 `killed_by` 交集後，選到的仍包含原本選到、且當時殺得掉的突變（逐條列出差異）；漏抓率用一次假的里程碑資料算得出來 | 8～12 h | 台帳欄位要改 `-1217-mutation-principle` 以外的判定 → 停，交使用者；快照超過 10.8 的停止條件 → 停 |
 | `harness-resident-trim` | 本卡 Opus／medium（只合併、刪除，不寫新規則） | 主會話 | — | 1.5 h | 合併時發現兩處意思不同、要選一邊 → 停，交使用者 |
-| `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | 4 h | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
+| `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | ~~4 h~~ 18～26 h（12-20 重估，見下面「12-20 的現況與重估」） | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
 | `harness-handoff-split` | 本卡 Opus／medium（`git mv` 部分 low） | 主會話（HANDOFF 的寫入者） | — | 2～3 h | 約好的時段內主會話仍有寫入、merge 有衝突 → 停，重約時段 |
 
 **12-20 的現況與重估**（`harness-process-doc` P8；上面的樹與表是 12-19 的計畫，先後以 10.5 為準，這裡記實際的進度與重估後的估時）：

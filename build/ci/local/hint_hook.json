@@ -1,7 +1,7 @@
 {
   "handoff": "docs/architecture/target/v2/HANDOFF.md",
   "status_heading": "## 現況",
-  "process": "docs/architecture/target/v2/rebuild-batch-plan.zh-Hant.md",
+  "process": "docs/architecture/target/v2/card-flow.zh-Hant.md",
   "gap_seconds": 300,
   "overrun": 1.5
 }

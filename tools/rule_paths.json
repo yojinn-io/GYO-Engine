@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "description": "Paths whose change makes a pull request rule-class: it is merged only when the user says so, never under the standing permission. The process document (docs/architecture/target/v2/card-flow.zh-Hant.md) refers here and does not copy the list. An entry ending in / is a folder; one with * is a glob; any other is a file.",
+ "description": "What makes a pull request rule-class, and the merge step's other rule values: a rule-class pull request is merged only when the user says so, never under the standing permission. The process document (docs/architecture/target/v2/card-flow.zh-Hant.md) refers here and does not copy the list. An entry ending in / is a folder; one with * is a glob; any other is a file.",
  "rule_text": [
   "AGENTS.md",
   "agents/",
@@ -23,5 +23,11 @@
   "CMakePresets.json",
   ".github/workflows/"
  ],
- "mutant_lists": "*mutations*.json"
+ "mutant_lists": "*mutations*.json",
+ "mutant_review_ignores": [
+  "id",
+  "what",
+  "guards"
+ ],
+ "milestone_every_code_prs": 23
 }

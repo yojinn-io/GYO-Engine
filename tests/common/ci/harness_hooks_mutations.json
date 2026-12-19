@@ -378,10 +378,10 @@
   },
   {
    "id": "ps-review-misses-changed-expect",
-   "what": "a changed expect of a guarding mutant is not listed for the main session",
+   "what": "a changed field of a guarding mutant is not listed for the main session",
    "file": "tools/merge_step.py",
-   "find": "            changed = [key for key in (\"find\", \"expect\") if now.get(key) != mutant.get(key)]",
-   "replace": "            changed = [key for key in (\"find\",) if now.get(key) != mutant.get(key)]",
+   "find": "        changed = sorted(key for key in set(mutant) | set(now) if key not in ignores and now.get(key) != mutant.get(key))",
+   "replace": "        changed = sorted(key for key in (\"find\",) if now.get(key) != mutant.get(key))",
    "command": [
     "{python}",
     "-B",
@@ -424,8 +424,8 @@
    "id": "ps-cold-store-missing-fails",
    "what": "a missing cold store fails the merge step",
    "file": "tools/merge_step.py",
-   "find": "        return 0\n    return subprocess.run(",
-   "replace": "        return 1\n    return subprocess.run(",
+   "find": "        print(\"cold-store has not landed yet: skipped\")\n        return 0",
+   "replace": "        print(\"cold-store has not landed yet: skipped\")\n        return 1",
    "command": [
     "{python}",
     "-B",
@@ -460,6 +460,50 @@
     "test_merge_step.py"
    ],
    "expect": "(FAIL|ERROR): test_changing_a_guarding_expectation_is_listed_for_review_not_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-guards-shrink-free",
+   "what": "taking one clause off a mutant's guards is not rule-class",
+   "file": "tools/merge_step.py",
+   "find": "        dropped = sorted(set(mutant[\"guards\"]) - set(now.get(\"guards\") or []))",
+   "replace": "        dropped = [] if now.get(\"guards\") else mutant[\"guards\"]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_taking_one_clause_off_the_guards_is_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-broken-list-read-empty",
+   "what": "a mutant list that does not parse is read as empty",
+   "file": "tools/merge_step.py",
+   "find": "        raise ValueError(f\"{where}: not a mutant list ({error})\") from None",
+   "replace": "        return {}",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_list_that_does_not_parse_is_an_error_not_an_empty_list ",
    "guards": [
     "harness-process-doc-declaration P3"
    ]

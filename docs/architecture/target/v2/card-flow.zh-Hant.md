@@ -3,7 +3,7 @@
 
 主會話開卡、卡片做事、主會話合併時照這份做。只收已經定過的規則，不在這裡新寫；每一節附出處（HANDOFF 的決定 id、`harness-adjustment-proposal.zh-Hant.md`（以下稱「方案」）的節號、搬來前的位置）。
 這份屬規則類：改它的 PR 要等使用者說「合併」。規則類的路徑清單只放在 [`tools/rule_paths.json`](../../../../tools/rule_paths.json)，這裡不重抄。
-AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項與 HANDOFF 的現況。side chat 與卡片的上下層，見使用者全域設定的 side chat 規則，這裡不複製。
+AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、HANDOFF 的現況，以及提示 hook 壓縮後注入的內容（`build/ci/local/hint_hook.json` 的 `process`）。side chat 與卡片的上下層，見使用者全域設定的 side chat 規則，這裡不複製。
 
 ## 1. 環節與關卡
 
@@ -13,10 +13,10 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項與
    └─ 實作（每批 dev_log 同一變更）
       └─ 本機檢查（push 前；本機檢查 hook，第 4.1 節）
          └─ 設計審查＋純淨審查（第 3 節；排在最後一次 L1 之前）
+         ├─ 突變（第 4.3 節；和審查同時跑）── 關卡：突變已分類
             └─ 跟上主線一次（只在最後一輪 L1 之前）
                └─ L1 三平台 ── 關卡：L1 綠（第 5.2 節）
-                  └─ 突變（第 4.3 節）── 關卡：突變已分類
-                     └─ 合併前核准頁 ── 關卡：沒有待決
+                  └─ 合併前核准頁 ── 關卡：沒有待決
                         └─ 合併（第 5 節：常設授權四條件，或規則類等「合併」）
                            └─ 卡片做完（最後回報、可封存，第 6 節）
                               └─ 冷庫（`harness-cold-store` 落地後，`tools/merge_step.py cold-store`）
@@ -35,20 +35,20 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項與
 | 合併 | merge commit、HANDOFF 一列 | 第 5 節 |
 | 卡片做完 | 最後回報 | 第 6 節 |
 
-出處：方案 10.2（四要素）、10.5、`-1216-merge-when-done`、`-1219-merge-waits-mutation`。
+出處：方案 10.2（四要素；第 6 點：審查與突變排在最後一次 L1 之前、同時跑）、10.5、`-1216-merge-when-done`、`-1219-merge-waits-mutation`。
 
 ## 2. 開卡 brief 的固定項
 
 搬自批次表〈開卡 brief 的固定項〉（2026-12-10 起，`-1210-merge-steps-followups-and-card-notice`）；12-20 照方案第 5 節改合併、加時間盒、流程文件路徑、批次標記與 PR 大小。每張卡的 brief 都帶上，卡片各自的範圍、決定、先後另寫。
 
-- **身分與回報**：主會話是誰（session id）、回報給它；卡片全程正體中文；文件照原語言，commit／PR 用日語（標題 `type(scope): 說明（批次代號）`），commit 結尾 `Co-Authored-By`，PR 說明結尾 Claude Code 的署名。會話標題用「任務卡」xxx（實作、修正）或「研究卡」xxx（只研究、交決策點）。
+- **身分與回報**：主會話是誰（session id）、回報給它；卡片全程正體中文；文件照原語言，commit／PR 用日語（標題 `type(scope): 說明（批次代號）`），commit 結尾 `Co-Authored-By`，PR 說明結尾 Claude Code 的署名。會話標題用「任務卡」xxx（實作、修正）或「研究卡」xxx（只研究、交決策點）（記憶 `card-title-format`）。
 - **流程文件**：這份的路徑。
 - **批次代號**：同時是批次文件第一行標記用的代號（`<!-- batch: <代號> -->`，第 4.5 節）。
 - **合併與分支**：照 AGENTS §4。常設授權的範圍與條件見第 5 節；規則類 PR 每次等使用者說「合併」。不 rebase、不 force push；跟上 master 用 fetch＋merge（第 5.2 節：只在最後一輪 L1 之前跟一次）。
 - **先後**：先寫事前宣告、動工前核准後才寫程式；模型／檔位照 navigator 與 gearbox 寫在宣告裡。
 - **時間盒**：查問題、量測、修補的工作填估時；實作不填（靠停止條件）。適不適用寫在宣告裡（第 4.4 節）。
 - **PR 大小**：改動（additions＋deletions，含文件）超過 2000 行時，宣告寫明拆不拆、為什麼（第 4.6 節）。
-- **驗證**：每批 dev_log 同一變更；L1 只有三平台；改判定寫「改判定的檢證」五點；突變照第 4.3 節。
+- **驗證**：每批 dev_log 同一變更（記憶 `dev-log-per-batch`）；L1 只有三平台；改判定寫「改判定的檢證」五點；突變照第 4.3 節。
 - **工具**：見第 11 節。
 - **〈後續小事〉裡等這張卡的列**（2026-12-11 起）：開卡前搜〈後續小事〉的「什麼時候做」欄，凡觸發條件是「下一次動 X 的批」而這張卡會動 X、或寫明交給這張卡的，逐列列進 brief，請卡片在宣告裡判「這次做／明寫不做與理由」。
 - **待開卡清單**（2026-12-12 起）：宣告與核准頁裡要「另開卡」的項目列成一節，每項寫觸發條件（PR 號碼或批次代號）。
@@ -67,8 +67,8 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項與
   2. 責任與依賴方向；有沒有用契約以外的 API、繞過連結去 include 別的單位（守衛不擋的部分在這裡看）。
   3. 有沒有更簡單的做法、有沒有堆屎山；能拿掉的是否拿掉。
   4. 會變的規則有沒有被釘死在 Engine 裡；守衛是在守設計的本質，還是在擋誤用。
-  5. 和別家成熟設計的取捨是否合理。**主參考**（`v8-arch-gyo2-hierarchy-bevy-and-primary-reference`）：ECS 相關的機制以 Bevy（含 lightyear、bevy_replicon、avian、rapier）為主參考；偏離 Bevy 或改用別家做法時，宣告與審查要寫明碰到哪些衝突點、要寫多少膠水；Unity、Godot、flecs 當對照與查證，不當混搭的來源。
-  6. **預設值放在資料、Engine 帶預設資料檔**（`v8-arch-gyo2-1210-defaults-in-data-all-modules`）：作者可能想換的規則值與外觀值寫在資料檔，Engine 附預設資料檔；程式碼不寫這些數字。演算法內部常數不算。
+  5. 和別家成熟設計的取捨是否合理。**主參考**（`v8-arch-gyo2-hierarchy-bevy-and-primary-reference`）：ECS 相關的機制以 Bevy（含 lightyear、bevy_replicon、avian、rapier）為主參考；偏離 Bevy 或改用別家做法時，宣告與審查要寫明碰到哪些衝突點、要寫多少膠水；GYO 自己的設計（編排層、權威策略、異常分級、Module／Plugin）寫清楚和 Bevy 的接合點；Unity、Godot、flecs 當對照與查證，不當混搭的來源。
+  6. **預設值放在資料、Engine 帶預設資料檔**（`v8-arch-gyo2-1210-defaults-in-data-all-modules`）：作者可能想換的規則值與外觀值（門檻、時間、顏色、尺寸等）寫在資料檔，Engine 附預設資料檔，建置時嵌入、作者用資產 id 換成自己的（先例：`world_performance_overlay` 的 `data/performance_overlay.ui.json`）；作者沒寫用預設、寫了覆蓋；程式碼不寫這些數字。演算法內部常數（例：數學上的 epsilon）不算。新 Module 一開始就照做；已合併的寫死值列在〈後續小事〉，下次動到該 Module 時一起搬。
 - **產出**：審查報告放主 checkout 的 `build/evidence/<批次>/`；結論寫進合併前核准頁的一節；要使用者定的設計問題在核准時一起交。
 
 ## 4. 驗證
@@ -91,12 +91,13 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項與
 - 合併條件：上面三種都跑完、存活都在核准頁分好類（`-1219-merge-waits-mutation`）。存活不擋合併（`-1219-survivors-do-not-block`）：宣告條文內的缺口在同一個 PR 補；其餘登記到〈後續小事〉，或留到里程碑。
 - Linux 主機不可用時記「突變未跑」，可以合併，主機恢復後補跑（`-1219-merge-waits-mutation` 的降級）。
 - 日常以改動行的自動產生為主，人手清單只留給宣告裡的條款（方案 10.3 合判「高」）。
-- 「改動檔案上的既有突變」的完整重跑不再每 PR 做，改在里程碑（第 9 節）。
+- 全量只在里程碑跑（第 9 節；方案 10.2 第 3 點、10.8），每 PR 不再做「改動檔案上的既有突變」的完整重跑。
+- 純改名的批只跑 `find`／`expect` 受影響的突變；發版時跑完整目錄（記憶 `mutation-rerun-scope`，D185）。
 
 ### 4.4 停止條件、時間盒、改判定的檢證
 
 - **停止條件**：每份宣告都寫，寫成可以數的條件（例：「斷參照的正確指向要改規則的意思才寫得通 → 停，交主會話」「估時超過 1.5 倍 → 停下回報」）。觸發就停下回報，不自己換做法繼續。
-- **時間盒**（`-1219-timebox-field-hint-hook`）：只有查問題、量測、修補的工作填，寫估時；實作不填。超過估時 1.5 倍就停下回報四件事：已花多少時間、得到什麼、還差什麼、值不值得繼續。計時只算 Agent 實際工作的時間，提示 hook 超時後每次工具呼叫都提示。修補不設輪數。每個問題各自一個時間盒（取代舊的「單一問題超過 2 小時」）。每個關卡先問「這一步的結果會改變哪個決定？」，答不出來就不做（記憶 `time-box-and-decision-gate`）。
+- **時間盒**（`-1219-timebox-field-hint-hook`）：只有查問題、量測、修補的工作填，寫估時；實作不填。超過估時 1.5 倍就停下回報四件事：已花多少時間、得到什麼、還差什麼、值不值得繼續。計時只算 Agent 實際工作的時間（`-1220-timebox-active-time`），提示 hook 超時後每次工具呼叫都提示。修補不設輪數。每個問題各自一個時間盒（取代舊的「單一問題超過 2 小時」）。每個關卡先問「這一步的結果會改變哪個決定？」，答不出來就不做（記憶 `time-box-and-decision-gate`）。
 - **改判定的檢證**：Test 或守衛的判定改變時，照 `agents/navigator.md` 検証者的五點寫：守的性質、放寬的面、收緊的面、放寬的性質由誰繼續守、證據的位置。不另定格式。
 - **探測要有逾時**：一次性的探測、probe 測試一律加逾時（Python 的 subprocess timeout 或 CTest 的 TIMEOUT），結束後確認程序已經不在；卡住時先 `sample <pid>` 看堆疊（記憶 `probe-runs-need-timeout`）。
 
@@ -127,17 +128,18 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項與
   2. L1 綠（第 5.2 節）；
   3. 突變已分類（第 4.3 節）；
   4. `git merge-tree` 對當時的 master 乾淨。
-- **規則類 PR** 不在常設授權內，每次等使用者說「合併」：`python3 tools/merge_step.py rule-class --base origin/master --head <PR 的 head>` 結束碼 1 的就是。問「合併」之前固定跑一次敵對式檢查（Opus／high，只給成果物與元要求），結果附在 PR 上（`-1219-rule-pr-and-loop-close`）。清單漏掉的檔，由敵對式檢查與設計審查補抓，抓到就補進 `tools/rule_paths.json`。
+- **規則類 PR** 不在常設授權內，每次等使用者說「合併」：`python3 tools/merge_step.py rule-class --base origin/master --head <PR 的 head>` 結束碼 3 的就是（0＝不是；其他結束碼是工具出錯，不是判定）。問「合併」之前固定跑一次敵對式檢查（Opus／high，只給成果物與元要求），結果附在 PR 上（`-1219-rule-pr-and-loop-close`）。清單漏掉的檔，由敵對式檢查與設計審查補抓，抓到就補進 `tools/rule_paths.json`。
   - **帶 `guards` 的突變條目**（`-1220-guards-expect-review`）：
     - 刪掉它、或拿掉它的 `guards`：算規則類。刪除一定降低驗證強度。
-    - 改了它的 `expect` 或 `find`：不自動算規則類。`rule-class` 把這些條目列成「主會話核對清單」，不影響結束碼。主會話合併前逐條判斷是收緊、跟著程式改寫、還是放寬，結果記在核准頁；判成放寬的，那個 PR 改算規則類。理由：產品 PR 改程式時跟著改 `expect` 是常態；收緊還是放寬程式判不了。
+    - 拿掉 `guards` 裡的任何一條條款：同上，算規則類（主會話 12-20）。
+    - 改了它的其他欄位（`expect`、`find`、`replace`、`file`、`command`、`cases` 等；只有說明文字 `what` 不看，見 `tools/rule_paths.json` 的 `mutant_review_ignores`）：不自動算規則類。`rule-class` 把這些條目列成「主會話核對清單」，不影響結束碼。主會話合併前逐條判斷是收緊、跟著程式改寫、還是放寬，結果記在核准頁；判成放寬的，那個 PR 改算規則類。理由：產品 PR 改程式時跟著改 `expect` 是常態；收緊還是放寬程式判不了。
     - 實例（12-20，#539 之後的 5 個 PR）：
       ```
-      #540（健檢 H 收尾）  規則類：刪了 3 條帶 guards 的突變（ei-not-default、nt-new-ledger-epoch-zero、lg-setlevel-unlocked），另動 tests/common/ci/；核對清單 7 條
-      #541（#540 後的再檢證）不是規則類；核對清單 1 條（wg-paused-message-sent 的 expect）
-      #542  規則類：突變 runner（tests/common/mutation/container_run.py）
-      #545  規則類：hook、ci_scope、tests/common/ci/
-      #546  規則類：AGENTS.md、agents/、.claude/agents/
+      #540（健檢 H 收尾）  結束碼 3，規則類：刪了 3 條帶 guards 的突變（ei-not-default、nt-new-ledger-epoch-zero、lg-setlevel-unlocked），另動 tests/common/ci/；核對清單 9 條
+      #541（#540 後的再檢證）結束碼 0，不是規則類；核對清單 1 條（wg-paused-message-sent 的 expect、find、replace）
+      #542  結束碼 3，規則類：突變 runner（tests/common/mutation/container_run.py）
+      #545  結束碼 3，規則類：hook、ci_scope、tests/common/ci/
+      #546  結束碼 3，規則類：AGENTS.md、agents/、.claude/agents/
       ```
 - 動工前核准、方向、推翻決定、Engine 公開介面、封存，仍照舊由使用者定。
 
@@ -153,12 +155,13 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項與
 2. `gh pr merge <N> --merge --match-head-commit <head>`（repo 不允許 auto-merge；記憶 `pr-merge-method`）。
 3. 取消 PR 那邊還在跑的 run。
 4. HANDOFF 加一列合併列，**只寫一行**：merge commit、核准頁連結、四條件的結論、規則對照；數字留在核准頁（方案 D1）。
-5. 主 checkout 與主會話的工作樹都跟上 origin/master：主 checkout `git -C <主 checkout> merge --ff-only origin/master`（在 master 上、沒有未提交的改動才做，不符合就跳過並記下，不 stash、不切分支）；主會話的工作樹 detach 到最新的 origin/master。每次都做，不分 PR 有沒有改到 hook：hook 從啟動該會話的 project 目錄讀（由主會話開的卡讀主會話的工作樹）。
+5. 主 checkout 與主會話的工作樹都跟上 origin/master：主 checkout `git -C <主 checkout> merge --ff-only origin/master`（在 master 上、沒有未提交的改動才做，不符合就跳過並記下，不 stash、不切分支）；主會話的工作樹 detach 到最新的 origin/master。每次都做，不分 PR 有沒有改到 hook：hook 從啟動該會話的 project 目錄讀（12-20 實測：由主會話開的卡讀主會話的工作樹；「`${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄」「從主 checkout 開的會話讀主 checkout」是推論，未直接證實；`-1220-hook-reads-launcher-dir`，隨 #548 進 master）。
 6. master dispatch cross-platform。
+   - 刪掉這張卡在 Linux 主機上的本機檢查 volume（`gyo-localcheck-<卡的分支>`；方案 10.2 第 2 點）。
 7. **搬後續**：把合併前核准頁與 dev_log 列的「後續」逐條對照〈後續小事〉：新的加、重複的併成一列、已處理的標 commit。
 8. **列出觸發到的後續**：用 `#N` 搜〈後續小事〉的「什麼時候做」欄與 `feature-lines.zh-Hant.md` 的「待開卡」，觸發條件到齊的逐列寫進給使用者的合併回報（「這些前置到齊了，要開嗎？」）；沒有就寫「沒有觸發到的後續」。
 9. **通知卡片**：告訴被合併的卡合併結果，請它對 origin/master 核對殘留再做最後回報。**也通知在等這次合併的卡**（feature-lines、各卡最後一則回報、Linux 主機排隊輪到的卡）動工。
-10. `python3 tools/merge_step.py milestone`：結束碼 1 就開里程碑（第 9 節）。
+10. `python3 tools/merge_step.py milestone`：結束碼 3 就開里程碑（第 9 節；其他非 0 是工具出錯）。
 11. 卡片做完時（第 6 節），`python3 tools/merge_step.py cold-store <批次代號>`（`cold-store` 落地前會印出「跳過」）。
 12. 合併後一則通知使用者（常設授權的合併）。
 
@@ -182,32 +185,34 @@ L1 失敗的分類取自 10.1 的 22 次（`pr-timing/l1_failure_classes.tsv`）
 |---|---|---|
 | L1：平台警告（GCC／MSVC 才有的警告） | 本機檢查 | 修；本機檢查的 Linux 段或 Mac 段該抓卻沒抓到時，查檢查內容的洞（里程碑的退回） |
 | L1：回歸（測試失敗） | 實作 | 照 AGENTS §2 第 5 項：重現 → 失敗的 Test → 修 |
-| L1：平台其他（只在某平台的行為差異） | 實作 | 修；同類第二次出現時，考慮進本機檢查（本批定） |
-| L1：CI 本身（runner、下載、配額） | 不退回 | 重跑一次並記下 run id；同一原因第二次 → 交主會話（本批定） |
-| L1：合併交互（跟上主線後才出現） | 跟上主線那一步 | 在卡的分支上修，不改 master（本批定） |
+| L1：平台其他（只在某平台的行為差異） | 實作 | 修。本機抓不到，留給 L1（方案 10.2 第 2 點）；同類第二次出現時，考慮進本機檢查（本批定） |
+| L1：CI 本身（runner、下載、配額、結果 `abandoned`） | 不退回 | 不是程式的問題，從失敗率裡分開算（方案 10.2 第 2 點）；重跑一次並記下 run id，同一原因第二次 → 交主會話（本批定） |
+| L1：合併交互（跟上主線後才出現） | 跟上主線那一步 | 歸到合併順序與相依（第 10 節；方案 10.2 第 2 點）；在卡的分支上修，不改 master（本批定） |
 | L1：不穩定 | 實作（找修因） | 要修，不靠重跑通過（方案 10.7 補充 3，Google 的做法）；修好前記進〈後續小事〉並寫觸發條件 |
 | 本機檢查降級（主機不可用） | 不退回 | 照降級規則放行並記下；次數在里程碑看 |
 | 時間盒超時 | 停下回報 | 回報四件事（第 4.4 節），由主會話或使用者定要不要繼續 |
 | 突變存活 | 核准頁 | 分類：宣告條文內的缺口在同一個 PR 補；其他登記〈後續小事〉或留到里程碑 |
 | 審查的發現 | 實作 | 每條處置寫進核准頁；不改的寫理由 |
 
-標「本批定」的是 `harness-process-doc` 補上的退回方式（方案 10.2 第 2 點要這張表「照 10.1 的分類各退回哪裡」），其餘照已有的規則：L1：CI 本身、L1：平台其他、L1：合併交互三列。
+方案 10.2 第 2 點要這張表「照 10.1 的分類各退回哪裡」。標「本批定」的是 `harness-process-doc` 在 10.2 第 2 點的處理之外補上的做法，在 L1：CI 本身、L1：平台其他、L1：合併交互三列（主會話 12-20 核可）；其餘照已有的規則。
 
 ## 8. 風險 × 驗證器
 
-照現行規則整理，不新加關卡。上段／下段的判準在 `agents/navigator.md`〈上段と下段〉；規則類的判準在 `tools/rule_paths.json`。
+不另定分欄，各列引用原本的規則（上段／下段的判準在 `agents/navigator.md`〈上段と下段〉；規則類的判準在 `tools/rule_paths.json`）。
 
-| 驗證器 | 下段 | 上段 | 規則類 PR |
-|---|---|---|---|
-| 動工前核准 | 主會話 | 使用者（上段宣告、方向、推翻決定、Engine 公開介面） | 使用者看規則文字的改動 |
-| 模型 | 小模型可用於 low 的定型作業 | 不用小模型 | 同左欄 |
-| 設計審查 | 每批（Opus／high） | 每批（Opus／high） | 每批 |
-| 純淨 Code Review | 每批，Opus | 每批；機構級用 Fable | 每批 |
-| 敵對式檢查 | 宣告要求時 | ultracode 的計畫、宣告要求時 | 問「合併」前固定一次（Opus／high） |
-| 本機檢查 | 每個 tree | 每個 tree | 每個 tree |
-| L1 三平台 | 每 PR | 每 PR | 每 PR |
-| 突變 | 第 4.3 節的三種 | 第 4.3 節的三種＋宣告條款的人手清單 | 同上；改帶 `guards` 的條目本身就使它成為規則類 |
-| 合併 | 常設授權四條件 | 常設授權四條件 | 使用者說「合併」 |
+| 驗證器 | 規則 | 出處 |
+|---|---|---|
+| 動工前核准 | 使用者（上段宣告、方向、推翻決定、Engine 公開介面）；計畫的模型／檔位併在宣告的核准裡 | 方案 D2；`-1216-merge-when-done` |
+| 模型 | 上段的批不用小模型；但上段批裡 low 的定型作業，計畫寫明就可以用小模型 | navigator〈計画が割り当てるモデル〉 |
+| 設計審查 | 每批，Opus／high | 第 3 節 |
+| 純淨 Code Review | 每批；機構級（Engine 的機構或準此的複雜 Feature）用 Fable，其他用 Opus | navigator〈純粋な Code Review〉 |
+| ultracode | 上段、下段都適用；提案者、統合者、敵對式檢查者都是 Opus | navigator〈ultracode の workflow のモデル〉 |
+| 敵對式檢查 | 規則類 PR 問「合併」前固定一次（Opus／high）；其他照宣告 | `-1219-rule-pr-and-loop-close` |
+| 審查的輪數 | 不設上限，看時間盒 | `-1219-timebox-field-hint-hook` |
+| 本機檢查 | 每個 tree | 第 4.1 節 |
+| L1 三平台 | 每 PR | 第 4.2 節 |
+| 突變 | 第 4.3 節的三種；人手清單只給宣告的條款（不分上段下段） | `-1217-mutation-principle`；方案 10.3 |
+| 合併 | 常設授權四條件；規則類等使用者說「合併」 | 第 5.1 節 |
 
 未定（方案 10.2 第 4 點）：下段的卡能不能只留動工前核准、不經合併前核准頁。現在兩道都留；里程碑時看數據再交使用者。
 
@@ -217,7 +222,8 @@ L1 失敗的分類取自 10.1 的 22 次（`pr-timing/l1_failure_classes.tsv`）
 - **報告**（下面都要有才算完成；完成時主會話在 `tools/milestones.json` 追加一筆）：
   - 快照 commit；
   - 校準的數字：漏抓率、本機檢查 hook 的三個數、降級次數、時間盒超時次數；`tools/pr_timing.py` 重算 10.1 的環節耗時與 token（10.6），比較調整前後同類 PR 的中位數；「審查 token ÷ 實作 token」；
-  - 「改動檔案上的既有突變」的完整重跑（存活開修正卡）；
+  - 突變全量（方案 10.2 第 3 點、10.8；漏抓率靠它對答案），存活開修正卡；
+  - 機制台帳逐列清點：每列只能是留、提退役、改條件（`-1220-mechanism-ledger`；〈後續小事〉「機制台帳的清點流程」第 (1) 件）。既有的規則或機制碰到時，補進台帳（同一列第 (3) 件）；
   - 〈後續小事〉逐列清點：每列只能是已完成（寫 commit）、改期（寫新的觸發條件）、不做（寫理由）；
   - 問使用者一次：這一輪哪裡最慢、最煩（10.7 補充 5，不做問卷系統）。
 - **退回**（數字超過門檻 → 動作，交主會話）：漏抓率 > 0 → 調高上限係數；L1 仍失敗在本機檢查該抓的類 → 查檢查內容的洞；降級次數多 → 檢討主機的可用性；時間盒超時多 → 看估時方法。
@@ -225,6 +231,8 @@ L1 失敗的分類取自 10.1 的 22 次（`pr-timing/l1_failure_classes.tsv`）
 - 流程文件本身也是校準的對象：每個里程碑看哪一環變慢，對應改這份。
 
 ## 10. 合併順序與相依
+
+出處：方案第 2 節〈先後〉、10.2 第 2 點（「合併順序與相依」）、10.5 第 1 點。
 
 - 改同一檔的規則類 PR 不並行。
 - 改 `tests/common/mutation/container_run.py` 的批不並行（突變三批：`mutation-cost` → `mutation-ledger` → `mutation-select`）。
