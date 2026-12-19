@@ -474,7 +474,7 @@ TEST_CASE("replication: a value sent again unchanged is not written, so Changed<
 }
 
 // ---- The fixes of the design review before PR-1's merge (dev_log 2026-11-23 review_fixes). Each case first
-// failed on the code before its fix (AGENTS §14.3).
+// failed on the code before its fix (AGENTS §2-5).
 
 namespace {
 
