@@ -406,7 +406,33 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 - `harness-mutation-ledger`：**拿掉**（全量只在里程碑）。
 - `harness-mutation-cost` 排在 `harness-mutation-select` 之前（10.2 第 2 點）。
 - 設計審查、純淨審查：每批都留，排在最後一次 L1 之前（10.2 第 6 點）。
+- `harness-process-doc` 的里程碑重算工具加上 token（10.6）。
 - 人手清單的去留：等 10.3。
 - 建置設定掛點＋mold：不做（`-1219-process-global-plan`）。
 - `harness-hooks`：從「不做」改成「L1 前本機檢查定案後做，用來保證檢查一定被執行」（主會話 12-19 改判，10.2 第 2 點）。範圍只限本機檢查這一個 hook。第 1.1 節「第 2 步 hooks：不做」與第 7 節「不加 hooks」以本條為準。
 - §2 的樹與表在 process-doc 的內容定下來時一起改；這次先在本節記錄。
+
+### 10.6 量 token（使用者 12-19：「把量 token 的方法也寫進方案」）
+
+目的：調整前後每個 PR 用掉多少 token、花在哪個環節，和 10.1 的耗時並列。跟 10.1 一樣只讀既有資料，不新增手動紀錄；收進里程碑重算 10.1 的同一支工具。
+
+**資料來源**（12-19 在本卡自己的紀錄上確認過欄位）：
+
+- 本機每個會話的紀錄 `~/.claude/projects/<工作目錄>/<sessionId>.jsonl`；子代理在 `<sessionId>/subagents/agent-*.jsonl`（`isSidechain` 為 true）。
+- 每則助理訊息有 `message.usage`（`input_tokens`、`cache_creation_input_tokens`、`cache_read_input_tokens`、`output_tokens`）、`message.model`、`message.id`、`gitBranch`、`timestamp`。
+- 同一個 `message.id` 會出現在好幾列（本卡：284 個 id、522 列），每列帶同一份 usage。**要按 `message.id` 去重**，否則會重複計算。
+
+**算法**：
+
+1. 掃所有 GYO 工作目錄的紀錄與子代理紀錄，按 `message.id` 去重。
+2. 用 `gitBranch` 對到 PR 的 `headRefName`（10.1 的 `prs.json`）。分支是 `gyo2` 或 `master` 的（主會話的合併、協調）另列「主會話」，不攤進各 PR。
+3. 用 `timestamp` 對 10.1 的環節界線（第一個 commit、各次 L1、審查、合併），把每則訊息歸到環節。
+4. 四種 token 分開列，再按模型分（Opus／Fable／Sonnet），不合成一個數字：cache 讀取和輸出的成本差很多，合成一個數字會看不出是哪一種在漲。
+5. 輸出放主 checkout `build/evidence/<批次>/token/`，**只放彙總數字**，不複製紀錄內容。
+
+**用法**：
+
+- 里程碑時重算，比較調整前後同類 PR 的中位數；特別看 10.2 第 6 點擔心的兩項：L1 失敗後的來回，以及流程文件的固定成本（每個會話一開頭的 cache 建立）。
+- 樣本：本卡主線（不含子代理，含壓縮前）：輸出 70 萬、cache 讀取 1.11 億、cache 建立 299 萬、未快取輸入 1196。cache 讀取的量是輸出的 150 倍，所以常駐內容和對話長度很可能是大頭（推論，未分環節）。
+
+**量不到的**：雲端會話與其他機器上的會話（紀錄不在本機）；已刪除的會話；Claude Code 可能會清理舊紀錄（保留天數未確認，第一次跑時要先查最早的紀錄日期）。這些在報告裡列成「不在樣本內」，不估算。
