@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the net Module, steps 1a, 1b and 2 (docs/architecture/target/v2/net-module-declaration.zh-Hant.md, D-2, D-3, D-4, D-6, D-8, D-10, D-12, D-13, C-MS1 and judgements G-1 to G-5; Design Invariants draft in docs/architecture/target/v2/net.zh-Hant.md; ids nt-). A mutant is killed only when the named test case fails with the expected message. The replication of relationships (docs/architecture/target/v2/net-relationship-declaration.zh-Hant.md, section 8.2; ids nr-). The client's messages (save-loadout declaration 5.2): ids nc-. The hidden state of PeerVisibility and the spawn budget (docs/architecture/target/v2/i4-net-declaration.zh-Hant.md, section 8.3; ids nr-hide-, nr-show-, ns-). Changes inside a replicated component (docs/architecture/target/v2/net-sync-diff-declaration.zh-Hant.md, section 7; ids sd-). Not added (with the reason): the history kept when T is taken off: no code removes it, so a mutant would add code (guarded by indexesReused == 0 and T19); the client's value updated before the written/K3 checks: equivalent in every reachable state (a late part past the rollback depth whose index is newer than the client's value cannot come: the server sends a changed value every tick until it is confirmed, so a newer value of that entity comes first); the user judged it equivalent (v8-arch-gyo2-1212-499-baseline-order-mutation-equivalent), and the declaration (revision 2) drops it. Rewritten for the new code (find only): nt-ledger-at-send, nt-first-message-epoch-unchecked, nr-relationship-stamp-unset. Retired: sd-reset-keeps-confirmed (a DiffReset no longer puts the entity's confirmed point back to 0; the request alone keeps the value a candidate, net DI-7, v8-arch-gyo2-diff-reset-whole), replaced by sd-asked-not-candidate and sd-reset-not-asked; sd-reset-before-confirm guards the client's order DI-7 rests on. The World generation gate (docs/architecture/target/v2/world-generation-gate-declaration.zh-Hant.md, section 9; ids wg-). Rewritten for the gate (find only, the meaning kept): nt-generation-unchecked (the notice), nt-epoch-taken-from-message and nt-first-message-epoch-unchecked (the epoch check before the binding). Removed with the gate (the code they mutated is gone): sd-generation-keeps-base (T10: the client World is replaced too; a newer World's values are not written, wg-newer-applied), nch-held-cleared-uncounted (C11 rewritten: wg-paused-message-sent). Killers changed: nt-new-ledger-epoch-zero (R2 b), nt-resync-epoch-not-kept (G8). W5 wire identity (A', 2026-12-18: connection-scoped messages registered once in the Product): the wire id is the place by name (the main session, 2026-12-18): wt-w5-identity-registration-order, nch-c3-scoped-name-twice; rewritten for the new code (find only): nch-hash-no-message-channel, wg-resync-any-generation, wt-t12-scoped-waits-ready, wt-w5-rejected-uncounted. Removed (the code it mutated is gone): nch-independent-waits (the World path and the connection-scoped path no longer share a function; the connection-scoped one has no outbox to wait in). The join's resync in the frame JoinServerWorld is written (the user's B'', 2026-12-18; SendJoin): wt-t5-join-next-frame, wt-t5-join-after-send. ConnectRequest::epoch removed (the user's A, 2026-12-18): nt-request-epoch-missing retired with the field. nt-clock-no-handshake killed by a test that sets handshakeSamples above the samples at the binding (the user's B, 2026-12-18).",
+ "description": "Declared mutants of the net Module, steps 1a, 1b and 2 (docs/architecture/target/v2/net-module-declaration.zh-Hant.md, D-2, D-3, D-4, D-6, D-8, D-10, D-12, D-13, C-MS1 and judgements G-1 to G-5; Design Invariants draft in docs/architecture/target/v2/net.zh-Hant.md; ids nt-). A mutant is killed only when the named test case fails with the expected message. The replication of relationships (docs/architecture/target/v2/net-relationship-declaration.zh-Hant.md, section 8.2; ids nr-). The client's messages (save-loadout declaration 5.2): ids nc-. The hidden state of PeerVisibility and the spawn budget (docs/architecture/target/v2/i4-net-declaration.zh-Hant.md, section 8.3; ids nr-hide-, nr-show-, ns-). Changes inside a replicated component (docs/architecture/target/v2/net-sync-diff-declaration.zh-Hant.md, section 7; ids sd-). Not added (with the reason): the history kept when T is taken off: no code removes it, so a mutant would add code (guarded by indexesReused == 0 and T19); the client's value updated before the written/K3 checks: equivalent in every reachable state (a late part past the rollback depth whose index is newer than the client's value cannot come: the server sends a changed value every tick until it is confirmed, so a newer value of that entity comes first); the user judged it equivalent (v8-arch-gyo2-1212-499-baseline-order-mutation-equivalent), and the declaration (revision 2) drops it. Rewritten for the new code (find only): nt-ledger-at-send, nt-first-message-epoch-unchecked, nr-relationship-stamp-unset. Retired: sd-reset-keeps-confirmed (a DiffReset no longer puts the entity's confirmed point back to 0; the request alone keeps the value a candidate, net DI-7, v8-arch-gyo2-diff-reset-whole), replaced by sd-asked-not-candidate and sd-reset-not-asked; sd-reset-before-confirm guards the client's order DI-7 rests on. The World generation gate (docs/architecture/target/v2/world-generation-gate-declaration.zh-Hant.md, section 9; ids wg-). Rewritten for the gate (find only, the meaning kept): nt-generation-unchecked (the notice), nt-epoch-taken-from-message and nt-first-message-epoch-unchecked (the epoch check before the binding). Removed with the gate (the code they mutated is gone): sd-generation-keeps-base (T10: the client World is replaced too; a newer World's values are not written, wg-newer-applied), nch-held-cleared-uncounted (C11 rewritten: wg-paused-message-sent). Killers changed: nt-new-ledger-epoch-zero (R2 b), nt-resync-epoch-not-kept (G8). W5 wire identity (A', 2026-12-18: connection-scoped messages registered once in the Product): the wire id is the place by name (the main session, 2026-12-18): wt-w5-identity-registration-order, nch-c3-scoped-name-twice; rewritten for the new code (find only): nch-hash-no-message-channel, wg-resync-any-generation, wt-t12-scoped-waits-ready, wt-w5-rejected-uncounted. Removed (the code it mutated is gone): nch-independent-waits (the World path and the connection-scoped path no longer share a function; the connection-scoped one has no outbox to wait in). The join's resync in the frame JoinServerWorld is written (the user's B'', 2026-12-18; SendJoin): wt-t5-join-next-frame, wt-t5-join-after-send. ConnectRequest::epoch removed (the user's A, 2026-12-18): nt-request-epoch-missing retired with the field. nt-clock-no-handshake killed by a test that sets handshakeSamples above the samples at the binding (the user's B, 2026-12-18). Health H close (v8-arch-gyo2-health-h-close): retired nt-new-ledger-epoch-zero, equivalent since revision 2: a Peer's ledger epoch is overwritten by its client World's resync (ReadClient) before anything uses it, since the server sends a Peer nothing before that resync and the client sends inputs and messages only once it took a packet of that epoch (v8-arch-gyo2-1218-527-request-epoch-verified; the user: no test). nt-resync-ignored moved to the ledger's reset at a resync; wg-unbound-inputs-newest falls back to the announced generation (NewestGeneration is gone); nt-compare-version and nt-k1-compared follow the renamed cases. nt-k3-peer-not-kept's case asserts its premise first (a rollback after the Peer's birth to a step before it; the client starts ahead of the server, as it does not sync its clock before it binds).",
  "mutants": [
   {
    "id": "nt-ackbits-31",
@@ -175,7 +175,7 @@
    "find": "    if (client.protocolVersion != server.protocolVersion) {",
    "replace": "    if (false) {",
    "target": "gyo_net_tests",
-   "cases": "handshake: each fact*",
+   "cases": "handshake: each connection fact*",
    "expect": "a\\ protocol\\ version\\ that\\ differs\\ is\\ ProtocolMismatch"
   },
   {
@@ -237,7 +237,7 @@
   },
   {
    "id": "nt-k1-compared",
-   "what": "a client without a fingerprint (K1) is compared on it and rejected by a server with one. Only it catches \"K1 is not compared\"",
+   "what": "a client World without a fingerprint (K1) is compared on it and refused by a server World with one. Only it catches \"K1 is not compared\"",
    "guards": [
     "net-module-declaration D-6",
     "net-module-declaration 判定 G-3"
@@ -246,8 +246,8 @@
    "find": "    if (client.fingerprint) {\n        if (!server.fingerprint) {",
    "replace": "    if (client.fingerprint != server.fingerprint) {\n        if (!client.fingerprint || !server.fingerprint) {",
    "target": "gyo_net_tests",
-   "cases": "handshake: a client without an authority strategy*",
-   "expect": "a\\ client\\ without\\ a\\ fingerprint\\ \\(K1\\)\\ connects\\ to\\ a\\ server\\ with\\ one"
+   "cases": "handshake: a client World without an authority strategy*",
+   "expect": "a\\ client\\ World\\ without\\ a\\ fingerprint\\ \\(K1\\)\\ is\\ not\\ refused\\ by\\ a\\ server\\ World\\ with\\ one"
   },
   {
    "id": "nt-challenge-unchecked",
@@ -474,16 +474,16 @@
   },
   {
    "id": "nt-resync-ignored",
-   "what": "the server ignores a client's resync, so a replaced client World gets nothing. Only it catches the resync",
+   "what": "the server takes a replaced client World's resync but keeps the entities its ledger says the World before had, so the new World is not sent them again. Only it catches the reset of the ledger at a resync (moved there by v8-arch-gyo2-health-h-close: every client World binds with a resync, so ignoring the resync stopped the first binding and the case failed before its check)",
    "guards": [
     "net-module-declaration D-5"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (kind == static_cast<std::uint8_t>(Kind::Resync)) {",
-   "replace": "        if (false) {",
+   "find": "            // The client's World was replaced: everything is sent again, under the new epoch.\n            ledger.entities.clear();\n",
+   "replace": "            // The client's World was replaced: everything is sent again, under the new epoch.\n",
    "target": "gyo_net_tests",
-   "cases": "replication: a replaced server World*",
-   "expect": "a\\ replaced\\ client\\ World\\ gets\\ the\\ server's\\ World\\ again"
+   "cases": "replication: a replaced client World resyncs*",
+   "expect": "CHECK\\(\\ StateOf\\(game\\.ClientWorld\\(\\)\\)\\ ==\\ StateOf\\(game\\.ServerWorld\\(\\)\\)\\ \\)\\ is\\ NOT\\ correct"
   },
   {
    "id": "nt-onserver-everywhere",
@@ -973,7 +973,7 @@
   },
   {
    "id": "nt-outbox-taken-per-peer",
-   "what": "The outbox is taken when any Peer has not sent this tick (B2's first fix): a Peer connecting in a frame without a step takes the frame's messages from the others. Only it catches R1",
+   "what": "The outbox is taken when any Peer has not sent this tick (B2's first fix): in a frame without a step, a Peer that is connecting or waiting for its resync takes the frame's messages from the Peers sent that tick. Only it catches R1 (killer rewritten by v8-arch-gyo2-health-h-close: since revision 2 a Peer is ready only after its resync, and the join case no longer has such a frame)",
    "guards": [
     "net-module-declaration D-12",
     "net-module-declaration C-MS1",
@@ -983,22 +983,8 @@
    "find": "    (void)world.Modify<NetOutbox>([&](NetOutbox& box) {\n        newTick = box.sentTick != tick;\n        if (!newTick) return;\n        outgoing = std::move(box.messages);\n        box.messages.clear();\n        box.sentTick = tick;\n    });\n",
    "replace": "    for (const auto& [connectionId, peerEntity] : peers) {\n        auto sent = world.Read<PeerLedger>(peerEntity, [&](const PeerLedger& kept) { return kept.lastSentTick != tick; });\n        if (sent && sent->has_value() && **sent) newTick = true;\n    }\n    if (newTick) {\n        (void)world.Modify<NetOutbox>([&](NetOutbox& box) {\n            outgoing = std::move(box.messages);\n            box.messages.clear();\n        });\n    }\n",
    "target": "gyo_net_tests",
-   "cases": "scenario:*",
-   "expect": "R1:\\ each\\ Peer\\ is\\ sent\\ every\\ server\\ message\\ written\\ since\\ it\\ was\\ ready"
-  },
-  {
-   "id": "nt-new-ledger-epoch-zero",
-   "what": "A server World's new ledger starts with epoch 0, not the connection's. Only it catches R2's ledger start",
-   "guards": [
-    "net-module-declaration D-5",
-    "net 8"
-   ],
-   "file": "engine/modules/net/src/NetModule.cpp",
-   "find": "            ledger.epoch = server->EpochOf(id);\n",
-   "replace": "",
-   "target": "gyo_net_tests",
-   "cases": "replication:*",
-   "expect": "R2\\ b:\\ the\\ new\\ connection's\\ messages\\ carry\\ the\\ new\\ World's\\ epoch"
+   "cases": "scenario: Peers ready in neighbouring*",
+   "expect": "\\[nt\\-r1\\-neighbours\\]\\ each\\ Peer\\ is\\ sent\\ every\\ server\\ message"
   },
   {
    "id": "nt-resync-epoch-not-kept",
@@ -3608,7 +3594,7 @@
    ],
    "file": "engine/modules/net/src/Replication.cpp",
    "find": "        if (connection == nullptr || !state.generation) return;\n        due = !state.lastInputTick || *state.lastInputTick != tick;\n        state.lastInputTick = tick;\n        generation = *state.generation;\n",
-   "replace": "        if (connection == nullptr) return;\n        due = !state.lastInputTick || *state.lastInputTick != tick;\n        state.lastInputTick = tick;\n        generation = state.generation.value_or(NewestGeneration(*service->Client(), *connection));\n",
+   "replace": "        if (connection == nullptr) return;\n        due = !state.lastInputTick || *state.lastInputTick != tick;\n        state.lastInputTick = tick;\n        generation = state.generation.value_or(state.announcedGeneration);\n",
    "target": "gyo_net_tests",
    "cases": "input: a client World sends no input*",
    "expect": "wg\\-g13\\-none\\-unbound"

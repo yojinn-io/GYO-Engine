@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Mutants for the CI policy cases that R0b-3 added or changed and for the cases its adversarial check added (v8-arch-gyo2-r0b3-closeout). A mutant is killed only when the named case fails. Run from the repository root with cmake on PATH: python3 -B tests/common/mutation/run_mutations.py --build-dir <any existing directory> --catalog tests/common/ci/r0b3_mutations.json (no target is built; remove __pycache__ under tests/common/ci and build/ first). Retired in v8-arch-gyo2-build-cleanup: gdir-mirror-drops-build-cmake (MirrorTests no longer pins each branch the mirror carries; it keeps the engine registers regression and what the mirror leaves out, and building the copy in game_copy_integration.py shows what else the copy needs).",
+  "description": "Mutants for the CI policy cases that R0b-3 added or changed and for the cases its adversarial check added (v8-arch-gyo2-r0b3-closeout). A mutant is killed only when the named case fails. Run from the repository root with cmake on PATH: python3 -B tests/common/mutation/run_mutations.py --build-dir <any existing directory> --catalog tests/common/ci/r0b3_mutations.json (no target is built; remove __pycache__ under tests/common/ci and build/ first). Retired in v8-arch-gyo2-build-cleanup: gdir-mirror-drops-build-cmake (MirrorTests no longer pins each branch the mirror carries; it keeps the engine registers regression and what the mirror leaves out, and building the copy in game_copy_integration.py shows what else the copy needs). Health H close (v8-arch-gyo2-health-h-close): ci-shader-target-without-hash takes the hashes out of the real key (the target is defined now, so adding a definition changed nothing).",
   "mutants": [
     {
       "id": "ci-broken-release-selection",
@@ -80,10 +80,10 @@
     },
     {
       "id": "ci-shader-target-without-hash",
-      "what": "the shader tool target is defined while the cache key hashes no source",
-      "file": "build/cmake/GyoGames.cmake",
-      "find": "include_guard(GLOBAL)\n",
-      "replace": "include_guard(GLOBAL)\nExternalProject_Add(gyo_shader_host_tools SOURCE_DIR x)\n",
+      "what": "the shared workflow's shader tool cache key hashes no source while a CMake file defines the target (the target and the hashed key are both there since 5ae22777d, so the mutant takes the hashes out of the key)",
+      "file": ".github/workflows/build-and-validate.yml",
+      "find": "-${{ hashFiles('plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake') }}-${{ hashFiles('plugins/sdl_gpu/shader_tool/**', 'plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp', 'engine/core/os/cmake/GyoProcessCodePage.cmake') }}\n",
+      "replace": "\n",
       "command": [
         "{python}",
         "-B",

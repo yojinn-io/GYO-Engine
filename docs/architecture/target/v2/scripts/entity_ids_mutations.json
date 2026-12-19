@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the default entity allotter (docs/architecture/target/v2/world-gen-declaration.zh-Hant.md, sections 10 and 11; Design Invariants EI-1, EI-2 in docs/architecture/target/v2/entity-ids.zh-Hant.md; ids ei- and the three moved from the kernel's list with RangeAllotter, which keep their ids). A mutant is killed only when the named test case fails with the expected message.",
+ "description": "Declared mutants of the default entity allotter (docs/architecture/target/v2/world-gen-declaration.zh-Hant.md, sections 10 and 11; Design Invariants EI-1, EI-2 in docs/architecture/target/v2/entity-ids.zh-Hant.md; ids ei- and the three moved from the kernel's list with RangeAllotter, which keep their ids). A mutant is killed only when the named test case fails with the expected message. Retired (health H close, v8-arch-gyo2-health-h-close): ei-not-default. No register that leaves entity_ids out of the default units configures: net is carried by default and depends on it, and a default Module that needs a unit not carried by default stops the configure (GyoUnitRegistry.cmake, guarded by ur-default-needs-unlisted-allowed; making the row library-only is refused the same way). That default yes carries a Module is ur-default-ignored's; the test entity_ids.default still checks the generated table. Should net stop depending on entity_ids, a mutant of the row comes back.",
  "mutants": [
   {
    "id": "we-j8-allotter-wraps",
@@ -57,20 +57,6 @@
    "target": "gyo_entity_ids_tests",
    "cases": "module:*",
    "expect": "\\[ei\\-carry\\-kept\\]"
-  },
-  {
-   "id": "ei-not-default",
-   "what": "the register row of entity_ids says default=no: a product that lists no unit carries no allotter. Only it catches the Module being carried by default",
-   "guards": [
-    "entity-ids EI-1",
-    "world-gen-declaration 判定 1"
-   ],
-   "file": "config/modules.csv",
-   "find": "\"The default entity allotter: RangeAllotter registered in every World with a default range\",no,yes,",
-   "replace": "\"The default entity allotter: RangeAllotter registered in every World with a default range\",no,no,",
-   "target": "gyo_entity_ids_default_units_tests",
-   "cases": "default:*",
-   "expect": "\\[ei\\-default\\]"
   },
   {
    "id": "ei-links-more",
