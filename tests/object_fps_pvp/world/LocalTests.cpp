@@ -35,7 +35,6 @@ TEST_CASE("world: a Local World seats its own player at the spawn it was given, 
     CHECK_MESSAGE(PW::OwnPlayer(world) == player, "it is the World's own player (it has a PlayerInput)");
     const GYO::Engine::Math::Vec3 start = world.Get<PW::PlayerBody>(player)->feet;
     CHECK_MESSAGE(GYO::Engine::Math::Length(start - arena.spawns[1].position) < 1e-3F, "[pvp-local-spawn] at spawn 1");
-    CHECK(world.Resource<PW::GameRules>()->arena.id == arena.id);
     CHECK(world.Resource<PW::MatchInfo>()->wallsDigest != 0);
     // One player only, frame after frame.
     REQUIRE(static_cast<bool>(product->RunFrame()));

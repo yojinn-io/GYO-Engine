@@ -549,8 +549,10 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of the
         CHECK(session.Match().Resource<PW::ThisLeg>()->leg.teamRulesId == "survival");
         CHECK(session.Match().Resource<PW::MatchInfo>()->rulesDigest == ShippedContent()->RulesOf(PW::WorldEnd::Match, 0, 0).digest);
         // The Match World tells the Client its leg (WorldLeg), its team rule with it.
+        const std::optional<std::uint32_t> mirrored = session.Client(0).Resource<N::NetReplicaState>()->generation;
         const auto& known = session.Client(0).Resource<PW::KnownLegs>()->byGeneration;
-        CHECK_MESSAGE((!known.empty() && known.rbegin()->second.teamRulesId == "survival"), "[pvp-team-rules-told] the Client is told the Match's team rule");
+        const auto told = mirrored ? known.find(*mirrored) : known.end();
+        CHECK_MESSAGE((told != known.end() && told->second.teamRulesId == "survival"), "[pvp-team-rules-told] the Client is told the Match's team rule");
         CHECK(session.Client(0).Resource<PW::ContentMismatch>()->reason.empty());
     }
     {

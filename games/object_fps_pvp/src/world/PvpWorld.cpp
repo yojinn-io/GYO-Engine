@@ -1761,33 +1761,34 @@ K::SystemResult ControlOwnPlayer(K::Query<K::Read<N::Peer>, K::Without<N::PeerCo
 
 // Client: whether it plays the Match's leg with the same content (MatchInfo), once the Match has said its walls (their
 // digest is not 0). The leg itself (arena, team rule, stage) is the same: a Client World joins only a Match World of its
-// own leg (FollowWorldLeg; world-generation-gate declaration revision 2, 3), so the reason names this World's own. Other
-// rules, another character or the same arena with other data, furnishing or walls is a content mismatch
-// (ContentMismatch): the program leaves (big-map declaration 15.3; map-is-map declaration 2.3). The rules and the character are known at once (this World need not read its own
-// map first); the arena's walls are compared once this World has built its own.
-K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rules, K::Res<ActiveRules> active, K::Res<MapLoad> load,
-                                   K::ResMut<ContentMismatch> mismatch) {
+// own leg (FollowWorldLeg; world-generation-gate declaration revision 2, 3), so the reason names this World's (ThisLeg).
+// Other rules, another character or the same arena with other data, furnishing or walls is a content mismatch
+// (ContentMismatch): the program leaves (big-map declaration 15.3; map-is-map declaration 2.3). The rules and the
+// character are known at once (this World need not read its own map first); the arena's walls are compared once this
+// World has built its own.
+K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rules, K::Res<ActiveRules> active, K::Res<ThisLeg> thisLeg,
+                                   K::Res<MapLoad> load, K::ResMut<ContentMismatch> mismatch) {
     const MatchInfo& match = *info;
     if (match.wallsDigest == 0 || mismatch.Read().kind != MismatchKind::None || mismatch.Read().same) return {};
     const GameRules& own = *rules;
-    const std::string& arenaId = own.arena.id;
+    const WorldLeg& leg = thisLeg->leg;
     MismatchKind kind = MismatchKind::None;
     std::string reason;
     if (match.rulesDigest != active->rulesDigest) {
         kind = MismatchKind::Rules;
-        reason = "team rule '" + active->teamRulesId + "' on stage '" + active->stageId + "' differs from the Match's (rules digest)";
+        reason = "team rule '" + leg.teamRulesId + "' on stage '" + leg.stageId + "' differs from the Match's (rules digest)";
     } else if (match.characterDigest != own.characterDigest) {
         kind = MismatchKind::Character;
         reason = "the character differs from the Match's (character digest: skeleton, clips, hit shapes)";
     } else if (match.arenaDigest != own.arenaDigest) {
         kind = MismatchKind::ArenaData;
-        reason = "arena '" + arenaId + "' differs from the Match's (arena digest: map, bounds, floor, kill height, spawns)";
+        reason = "arena '" + leg.arenaId + "' differs from the Match's (arena digest: map, bounds, floor, kill height, spawns)";
     } else if (match.sceneDigest != own.sceneDigest) {
         kind = MismatchKind::Scene;
-        reason = "arena '" + arenaId + "' is furnished otherwise than the Match's (scene digest)";
+        reason = "arena '" + leg.arenaId + "' is furnished otherwise than the Match's (scene digest)";
     } else if (load->stage == MapStage::Done && match.wallsDigest != own.wallsDigest) {
         kind = MismatchKind::Walls;
-        reason = "arena '" + arenaId + "' differs from the Match's (walls digest)";
+        reason = "arena '" + leg.arenaId + "' differs from the Match's (walls digest)";
     }
     if (kind == MismatchKind::None) {
         if (load->stage == MapStage::Done) mismatch->same = true;
@@ -1795,8 +1796,8 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
     }
     ContentMismatch& found = mismatch.Get();
     found.kind = kind;
-    found.matchArena = arenaId;
-    found.matchTeamRules = active->teamRulesId;
+    found.matchArena = leg.arenaId;
+    found.matchTeamRules = leg.teamRulesId;
     found.reason = std::move(reason);
     return {};
 }
