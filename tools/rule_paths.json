@@ -1,27 +1,31 @@
 {
  "schema": 1,
- "description": "What makes a pull request rule-class, and the merge step's other rule values: a rule-class pull request is merged only when the user says so, never under the standing permission. The process document (docs/architecture/target/v2/card-flow.zh-Hant.md) refers here and does not copy the list. An entry ending in / is a folder; one with * is a glob; any other is a file.",
+ "description": "What makes a pull request rule-class, and the merge step's other rule values: a rule-class pull request is merged only when the user says so, never under the standing permission. The merge step reads this file as it is at the merge base, so a pull request cannot loosen its own verdict. Changes to review_paths are listed for the main session to judge before merging; a loosening one makes the pull request rule-class. The process document (docs/architecture/target/v2/card-flow.zh-Hant.md) refers here and does not copy the list. An entry ending in / is a folder; one with * is a glob (* also crosses /); any other is a file.",
  "rule_text": [
   "AGENTS.md",
+  "*/AGENTS.md",
+  "CLAUDE.md",
+  "*/CLAUDE.md",
   "agents/",
-  ".claude/settings.json",
-  ".claude/agents/",
+  ".claude/",
+  ".mcp.json",
   "docs/architecture/target/v2/card-flow.zh-Hant.md"
  ],
  "rule_programs": [
-  "build/ci/local/",
-  "build/ci/common/ci_scope.py",
-  "build/ci/common/warning_gate.py",
-  "build/ci/common/warning_baseline.json",
+  "build/ci/",
   "tools/cold_store.py",
   "tools/cold_lookup.py",
   "tools/merge_step.py",
   "tools/rule_paths.json",
-  "tests/common/mutation/*.py",
-  "tests/common/mutation/builds.json",
+  "tests/common/mutation/",
+  "tests/common/*/run_mutations.py",
   "tests/common/ci/",
   "CMakePresets.json",
-  ".github/workflows/"
+  ".github/"
+ ],
+ "review_paths": [
+  "tests/common/CMakeLists.txt",
+  "tools/milestones.json"
  ],
  "mutant_lists": "*mutations*.json",
  "mutant_review_ignores": [

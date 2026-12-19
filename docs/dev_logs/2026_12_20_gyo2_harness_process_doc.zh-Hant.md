@@ -22,7 +22,8 @@ Owner：「任務卡」harness 調整。分支 `claude/harness-process-doc`（�
 
 - `tests/common/ci` 全過（含 `test_merge_step.py`）。
 - 條款突變 `ps-*` 7/7 killed（Mac 本機，審查修正後）。
-- 敵對式檢查、L1：見下面補記。
+- 條款突變 `ps-*` 9/9 killed（敵對式檢查修正後）。
+- L1：見下面補記。
 
 ## 審查（12-20）
 
@@ -43,3 +44,15 @@ Owner：「任務卡」harness 調整。分支 `claude/harness-process-doc`（�
   9. 里程碑門檻在非規則類的 `milestones.json` 裡 → 移到 `rule_paths.json`。
   - note：記憶名補上 `card-title-format`、`dev-log-per-batch`、`mutation-rerun-scope`，並搬來它沒搬的「改名批只跑受影響的、發版跑完整目錄」；圖改成審查與突變並列；時間盒的出處改 `-1220-timebox-active-time`；合併步驟補「刪該卡的 volume」；方案表 process-doc 的 4 h 改成重估值。
 - 修正後重跑 #539 之後的 5 個 PR：#540 結束碼 3（刪 3 條，核對 9 條），#541 結束碼 0（核對 1 條），#542、#545、#546 結束碼 3。
+
+## 敵對式檢查（12-20，Opus／high；只給成果物與元要求）
+
+blocker 2、should 4、note 4；處置記在宣告修訂 1 的最後一項。
+
+- 規則類清單漏了 Claude 會載入的設定與規則文字、L1 實際呼叫的程式 → 補進 `rule_paths.json`，測試加 11 個路徑。
+- 測試的註冊點與里程碑紀錄 → 新的 `review_paths`，進核對清單。
+- 清單從執行它的 checkout 讀，PR 改清單就能放寬自己的判定 → 改讀 merge base 的那份；條款突變 `ps-rules-read-from-change`。
+- 合併步驟沒有 `rule-class` 這一步 → 加成第 1 步。
+- 重複的突變 id、`cold-store` 的結束碼 → 修。
+- 修正後重跑 #540～#547：#540、#542、#545、#546 結束碼 3；#541、#543、#544、#547 結束碼 0。`milestone` 仍是 5/23，手數一致。
+

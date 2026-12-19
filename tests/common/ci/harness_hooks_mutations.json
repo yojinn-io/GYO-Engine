@@ -507,6 +507,50 @@
    "guards": [
     "harness-process-doc-declaration P3"
    ]
+  },
+  {
+   "id": "ps-rules-read-from-change",
+   "what": "the rule list is read from the change under judgement instead of the merge base",
+   "file": "tools/merge_step.py",
+   "find": "    rules = settings_at(root, start, arguments.rules, RULES)",
+   "replace": "    rules = settings_at(root, arguments.head, arguments.rules, RULES)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_rules_are_read_at_the_merge_base_not_from_the_change ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-review-paths-unlisted",
+   "what": "a change to a review path is not listed for the main session",
+   "file": "tools/merge_step.py",
+   "find": "            review.append(f\"{path}: changed\")\n            continue",
+   "replace": "            continue",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_review_paths_are_listed_and_do_not_decide ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
   }
  ]
 }

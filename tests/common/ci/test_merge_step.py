@@ -90,12 +90,15 @@ class RuleClassTests(unittest.TestCase):
     def test_rule_text_and_rule_programs_are_rule_class(self):
         for path in ("AGENTS.md", "agents/navigator.md", ".claude/settings.json", "build/ci/local/hint_hook.py",
                      "tests/common/mutation/run_mutations.py", "tests/common/ci/test_x.py", "tools/rule_paths.json",
-                     ".github/workflows/ci.yml"):
+                     ".github/workflows/ci.yml", ".github/actions/native-setup/action.yml", "CLAUDE.md",
+                     "game/CLAUDE.md", "engine/AGENTS.md", ".claude/settings.local.json", ".claude/skills/x/SKILL.md",
+                     ".mcp.json", "build/ci/common/product_registry.py", "tests/common/mutation/CMakeLists.txt",
+                     "tests/common/authority_scan/run_mutations.py"):
             with self.subTest(path=path):
                 self.assertTrue(self.repo.reasons(self.repo.branch_with({path: "x\n"}, name="b-" + path.replace("/", "-").replace(".", "_"))))
 
     def test_a_glob_matches_only_its_pattern(self):
-        self.assertEqual([], self.repo.reasons(self.repo.branch_with({"tests/common/mutation/README.md": "x\n"})))
+        self.assertEqual([], self.repo.reasons(self.repo.branch_with({"tests/common/other/README.md": "x\n"})))
 
     def test_deleting_a_guarding_mutant_is_rule_class(self):
         reasons = self.repo.reasons(self.mutants_after(mutant("plain", guards=())))
@@ -124,6 +127,31 @@ class RuleClassTests(unittest.TestCase):
     def test_deleting_a_whole_list_deletes_its_guarding_mutants(self):
         head = self.repo.branch_with({"tests/x/mutations.json": None})
         self.assertEqual(["tests/x/mutations.json: guarding mutant kept deleted"], self.repo.reasons(head))
+
+    def test_a_repeated_mutant_id_is_an_error(self):
+        head = self.mutants_after(mutant("kept"), mutant("kept"))
+        with self.assertRaises(ValueError):
+            self.repo.reasons(head)
+
+    def test_review_paths_are_listed_and_do_not_decide(self):
+        head = self.repo.branch_with({"tests/common/CMakeLists.txt": "add_subdirectory(x)\n",
+                                      "tools/milestones.json": "{}\n"})
+        self.assertEqual([], self.repo.reasons(head))
+        self.assertEqual(["tests/common/CMakeLists.txt: changed", "tools/milestones.json: changed"],
+                         self.repo.review(head))
+
+    def test_the_rules_are_read_at_the_merge_base_not_from_the_change(self):
+        rules = dict(RULES, rule_text=RULES["rule_text"] + ["special.txt"])
+        self.repo.write("tools/rule_paths.json", json.dumps(rules))
+        self.repo.write("special.txt", "a\n")
+        self.repo.base = self.repo.commit("rules")
+        loosened = dict(rules, rule_text=RULES["rule_text"], rule_programs=[])
+        head = self.repo.branch_with({"tools/rule_paths.json": json.dumps(loosened), "special.txt": "b\n"})
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = merge_step.main(["--root", str(self.repo.root), "rule-class", "--base", "master", "--head", head])
+        self.assertEqual(merge_step.VERDICT, code)
+        self.assertIn("special.txt: rule_text (special.txt)", output.getvalue())
 
     def test_a_list_that_does_not_parse_is_an_error_not_an_empty_list(self):
         head = self.repo.branch_with({"tests/x/mutations.json": "{"})

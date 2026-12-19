@@ -108,4 +108,12 @@
 - **流程文件路徑**：`build/ci/local/hint_hook.json` 的 `process` 本批改指 `card-flow.zh-Hant.md`（`harness-hooks-declaration.zh-Hant.md:108` 交代本批改）。HANDOFF 現況加一行流程文件的路徑：`handoff-split` 合併後，和 P7 同時做（現況由主會話寫，避免和 `handoff-split` 衝突）。
 - **〈後續小事〉「機制台帳的清點流程」**：(1) 逐列清點、(3) 碰到時補列寫進流程文件第 9 節；(2)「文件段檢查新加的機制有沒有台帳列」改期到 `harness-cold-store` 動工時（「新加的機制」從 diff 判不出來）。
 - **依賴 #548**：流程文件引用的 `-1220-hook-reads-launcher-dir` 在 #548 裡；本批合併前 #548 要先合併。
+- **敵對式檢查（12-20，Opus／high）的處置**：blocker 2、should 4、note 4。
+  - 規則類清單補漏（blocker 1、2）：`.claude/` 整個目錄、`CLAUDE.md`、`*/CLAUDE.md`、`*/AGENTS.md`、`.mcp.json`；`build/ci/` 整個目錄、`.github/` 整個目錄、`tests/common/mutation/` 整個目錄、`tests/common/*/run_mutations.py`。近一個月 10 個合併裡，新加的路徑只碰過 #539、#545（本來就是規則類），一般 PR 不會因此變規則類。
+  - 新增 `review_paths`（should 3、6）：`tests/common/CMakeLists.txt`、`tools/milestones.json` 改了就進核對清單、不影響結束碼；判成放寬就算規則類。
+  - 清單從 merge base 讀（should 4）：`rule-class` 讀 merge base 的 `tools/rule_paths.json`，`milestone` 讀 `--head` 的；還沒落地時用工作樹的。
+  - 合併步驟第 1 步改成跑 `rule-class`、判核對清單（should 5）；之後各步順延一號。
+  - 重複的突變 id 報錯；`cold-store` 失敗一律結束碼 1（note 7、8）。
+  - 不改：里程碑「改程式」的定義（note 9）。照 `ci_scope.docs_only`，`docs/` 下的突變清單與腳本算文件、`AGENTS.md` 算程式；在 10.1 的 30 個 PR 上和 `analyze.py` 的定義一樣都是 23 個，里程碑時用 `pr-timing` 重算再看。
+  - 宣告第 4 節「和主會話手動數的一致」（note 10）：12-20 逐個看 `59df6e32c..origin/master` 的 9 個合併動到的頂層目錄，手數也是 #540 #541 #542 #545 #546 共 5 個，和工具一致。
 

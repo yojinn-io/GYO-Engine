@@ -128,7 +128,8 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
   2. L1 綠（第 5.2 節）；
   3. 突變已分類（第 4.3 節）；
   4. `git merge-tree` 對當時的 master 乾淨。
-- **規則類 PR** 不在常設授權內，每次等使用者說「合併」：`python3 tools/merge_step.py rule-class --base origin/master --head <PR 的 head>` 結束碼 3 的就是（0＝不是；其他結束碼是工具出錯，不是判定）。問「合併」之前固定跑一次敵對式檢查（Opus／high，只給成果物與元要求），結果附在 PR 上（`-1219-rule-pr-and-loop-close`）。清單漏掉的檔，由敵對式檢查與設計審查補抓，抓到就補進 `tools/rule_paths.json`。
+- **規則類 PR** 不在常設授權內，每次等使用者說「合併」：`python3 tools/merge_step.py rule-class --base origin/master --head <PR 的 head>` 結束碼 3 的就是（0＝不是；其他結束碼是工具出錯，不是判定）。清單用 merge base 上的那一份，PR 改清單放寬不了自己的判定。問「合併」之前固定跑一次敵對式檢查（Opus／high，只給成果物與元要求），結果附在 PR 上（`-1219-rule-pr-and-loop-close`）。清單漏掉的檔，由敵對式檢查與設計審查補抓，抓到就補進 `tools/rule_paths.json`（12-20 process-doc 的敵對式檢查補了 `.claude/` 整個目錄、巢狀的 `CLAUDE.md`／`AGENTS.md`、`.mcp.json`、`build/ci/` 整個目錄、`.github/` 整個目錄、各處的 `run_mutations.py`）。
+  - **核對路徑**（`rule_paths.json` 的 `review_paths`：`tests/common/CMakeLists.txt`、`tools/milestones.json`）：改了就列進主會話核對清單，不影響結束碼；判成放寬的（例：拿掉 `add_subdirectory(ci)`、在 `milestones.json` 追加一筆不是里程碑的紀錄）改算規則類。理由：加測試目錄、主會話追加里程碑紀錄是常態，放寬與否程式判不了。
   - **帶 `guards` 的突變條目**（`-1220-guards-expect-review`）：
     - 刪掉它、或拿掉它的 `guards`：算規則類。刪除一定降低驗證強度。
     - 拿掉 `guards` 裡的任何一條條款：同上，算規則類（主會話 12-20）。
@@ -136,6 +137,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
     - 實例（12-20，#539 之後的 5 個 PR）：
       ```
       #540（健檢 H 收尾）  結束碼 3，規則類：刪了 3 條帶 guards 的突變（ei-not-default、nt-new-ledger-epoch-zero、lg-setlevel-unlocked），另動 tests/common/ci/；核對清單 9 條
+      （#543、#544、#547 結束碼 0：只動文件）
       #541（#540 後的再檢證）結束碼 0，不是規則類；核對清單 1 條（wg-paused-message-sent 的 expect、find、replace）
       #542  結束碼 3，規則類：突變 runner（tests/common/mutation/container_run.py）
       #545  結束碼 3，規則類：hook、ci_scope、tests/common/ci/
@@ -151,19 +153,20 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 
 `-1216-merge-when-done` 的步驟，加上 `-1210-merge-steps-followups-and-card-notice`、`-1212-followup-triggers`、`-1220-main-checkout-ff`、`-1220-hook-reads-launcher-dir`：
 
-1. PR 轉成 ready。
-2. `gh pr merge <N> --merge --match-head-commit <head>`（repo 不允許 auto-merge；記憶 `pr-merge-method`）。
-3. 取消 PR 那邊還在跑的 run。
-4. HANDOFF 加一列合併列，**只寫一行**：merge commit、核准頁連結、四條件的結論、規則對照；數字留在核准頁（方案 D1）。
-5. 主 checkout 與主會話的工作樹都跟上 origin/master：主 checkout `git -C <主 checkout> merge --ff-only origin/master`（在 master 上、沒有未提交的改動才做，不符合就跳過並記下，不 stash、不切分支）；主會話的工作樹 detach 到最新的 origin/master。每次都做，不分 PR 有沒有改到 hook：hook 從啟動該會話的 project 目錄讀（12-20 實測：由主會話開的卡讀主會話的工作樹；「`${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄」「從主 checkout 開的會話讀主 checkout」是推論，未直接證實；`-1220-hook-reads-launcher-dir`，隨 #548 進 master）。
-6. master dispatch cross-platform。
+1. `python3 tools/merge_step.py rule-class --base origin/master --head <head>`（第 5.1 節）：結束碼 3 → 停，等使用者說「合併」；核對清單逐條判（收緊／跟著程式改寫／放寬），結果記在核准頁，有放寬的也停。
+2. PR 轉成 ready。
+3. `gh pr merge <N> --merge --match-head-commit <head>`（`<head>` 和第 1 步同一個；repo 不允許 auto-merge；記憶 `pr-merge-method`）。
+4. 取消 PR 那邊還在跑的 run。
+5. HANDOFF 加一列合併列，**只寫一行**：merge commit、核准頁連結、四條件的結論、規則對照；數字留在核准頁（方案 D1）。
+6. 主 checkout 與主會話的工作樹都跟上 origin/master：主 checkout `git -C <主 checkout> merge --ff-only origin/master`（在 master 上、沒有未提交的改動才做，不符合就跳過並記下，不 stash、不切分支）；主會話的工作樹 detach 到最新的 origin/master。每次都做，不分 PR 有沒有改到 hook：hook 從啟動該會話的 project 目錄讀（12-20 實測：由主會話開的卡讀主會話的工作樹；「`${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄」「從主 checkout 開的會話讀主 checkout」是推論，未直接證實；`-1220-hook-reads-launcher-dir`，隨 #548 進 master）。
+7. master dispatch cross-platform。
    - 刪掉這張卡在 Linux 主機上的本機檢查 volume（`gyo-localcheck-<卡的分支>`；方案 10.2 第 2 點）。
-7. **搬後續**：把合併前核准頁與 dev_log 列的「後續」逐條對照〈後續小事〉：新的加、重複的併成一列、已處理的標 commit。
-8. **列出觸發到的後續**：用 `#N` 搜〈後續小事〉的「什麼時候做」欄與 `feature-lines.zh-Hant.md` 的「待開卡」，觸發條件到齊的逐列寫進給使用者的合併回報（「這些前置到齊了，要開嗎？」）；沒有就寫「沒有觸發到的後續」。
-9. **通知卡片**：告訴被合併的卡合併結果，請它對 origin/master 核對殘留再做最後回報。**也通知在等這次合併的卡**（feature-lines、各卡最後一則回報、Linux 主機排隊輪到的卡）動工。
-10. `python3 tools/merge_step.py milestone`：結束碼 3 就開里程碑（第 9 節；其他非 0 是工具出錯）。
-11. 卡片做完時（第 6 節），`python3 tools/merge_step.py cold-store <批次代號>`（`cold-store` 落地前會印出「跳過」）。
-12. 合併後一則通知使用者（常設授權的合併）。
+8. **搬後續**：把合併前核准頁與 dev_log 列的「後續」逐條對照〈後續小事〉：新的加、重複的併成一列、已處理的標 commit。
+9. **列出觸發到的後續**：用 `#N` 搜〈後續小事〉的「什麼時候做」欄與 `feature-lines.zh-Hant.md` 的「待開卡」，觸發條件到齊的逐列寫進給使用者的合併回報（「這些前置到齊了，要開嗎？」）；沒有就寫「沒有觸發到的後續」。
+10. **通知卡片**：告訴被合併的卡合併結果，請它對 origin/master 核對殘留再做最後回報。**也通知在等這次合併的卡**（feature-lines、各卡最後一則回報、Linux 主機排隊輪到的卡）動工。
+11. `python3 tools/merge_step.py milestone`：結束碼 3 就開里程碑（第 9 節；其他非 0 是工具出錯）。
+12. 卡片做完時（第 6 節），`python3 tools/merge_step.py cold-store <批次代號>`（`cold-store` 落地前會印出「跳過」）。
+13. 合併後一則通知使用者（常設授權的合併）。
 
 主會話處理完卡片轉來的事，同一回合回覆那張卡：做了什麼、記在哪、它回報裡哪些已過時（記憶 `close-loop-with-cards`）。
 
@@ -173,7 +176,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 - **可封存**的判準是「這張卡的整個任務做完了」，不是「它的 PR 已合併」：卡片標題裡的批次是否全部合併、最後一則回報有沒有「之後還要做」、HANDOFF 有沒有寫「停在／等」（記憶 `archivable-means-card-done`）。說某卡可封存時，同一句帶「這條線還剩…」。
 - **後續的觸發與開卡**（搬自批次表，`-1212-followup-triggers`）：
   1. **核准時就排定待開卡**：宣告或核准頁裡寫「另開卡」的項目，主會話在記錄該次核准的同一個 commit，把它寫進 `feature-lines.zh-Hant.md` 所屬功能線的「待開卡」，附觸發條件；〈後續小事〉那一列的「什麼時候做」欄改指向那一行。
-  2. **合併時列出觸發到的後續**：第 5.3 節第 8 步。
+  2. **合併時列出觸發到的後續**：第 5.3 節第 9 步。
   3. **觸發條件寫成搜得到的形式**：寫 PR 號碼或批次代號（「#498 合併後」「P4 開卡前」），不寫「Kernel 那張做完後」。條件是「下一次動 X 的批」時，X 寫成檔名、目錄或 Module 名。
 - **〈後續小事〉的「什麼時候做」欄不可空**：本機檢查的文件段擋下這欄空著的列（`-1219-rule-pr-and-loop-close`）。
 
@@ -236,7 +239,7 @@ L1 失敗的分類取自 10.1 的 22 次（`pr-timing/l1_failure_classes.tsv`）
 
 - 改同一檔的規則類 PR 不並行。
 - 改 `tests/common/mutation/container_run.py` 的批不並行（突變三批：`mutation-cost` → `mutation-ledger` → `mutation-select`）。
-- 一張卡要等另一個 PR 時，宣告寫「依賴 #N」；等的那個合併後，主會話照第 5.3 節第 9 步通知。
+- 一張卡要等另一個 PR 時，宣告寫「依賴 #N」；等的那個合併後，主會話照第 5.3 節第 10 步通知。
 
 ## 11. 工具與環境
 

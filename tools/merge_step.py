@@ -21,6 +21,8 @@ sys.path.insert(0, str(HERE.parent / "build" / "ci" / "common"))
 import ci_scope  # noqa: E402
 
 VERDICT = 3
+RULES = HERE / "rule_paths.json"
+MILESTONES = HERE / "milestones.json"
 MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) ")
 
 
@@ -53,7 +55,12 @@ def mutants(text: str | None, where: str) -> dict[str, dict]:
         entries = json.loads(text)["mutants"]
     except (ValueError, KeyError, TypeError) as error:
         raise ValueError(f"{where}: not a mutant list ({error})") from None
-    return {entry["id"]: entry for entry in entries}
+    found = {}
+    for entry in entries:
+        if entry["id"] in found:
+            raise ValueError(f"{where}: mutant id {entry['id']} appears twice")
+        found[entry["id"]] = entry
+    return found
 
 
 def guard_changes(root: Path, base: str, head: str, path: str, ignores) -> tuple[list[str], list[str]]:
@@ -84,6 +91,9 @@ def rule_reasons(root: Path, base: str, head: str, rules: dict) -> tuple[list[st
     start = git(root, "merge-base", base, head).strip()
     reasons, review = [], []
     for path in ci_scope.diff_paths(root, start, head):
+        if any(matches(path, entry) for entry in rules["review_paths"]):
+            review.append(f"{path}: changed")
+            continue
         for kind in ("rule_text", "rule_programs"):
             entry = next((entry for entry in rules[kind] if matches(path, entry)), None)
             if entry:
@@ -124,8 +134,19 @@ def read_json(path: Path) -> dict:
     return json.loads(path.read_text("utf-8"))
 
 
+def settings_at(root: Path, revision: str, given: Path | None, default: Path) -> dict:
+    """A settings file as the revision has it, so the change under judgement cannot rewrite its own rules; a file
+    given on the command line wins, and the working tree's copy stands in only before the file has landed."""
+    if given is not None:
+        return read_json(given)
+    text = show(root, revision, default.relative_to(HERE.parent).as_posix())
+    return json.loads(text) if text is not None else read_json(default)
+
+
 def run_rule_class(root: Path, arguments) -> int:
-    reasons, review = rule_reasons(root, arguments.base, arguments.head, read_json(arguments.rules))
+    start = git(root, "merge-base", arguments.base, arguments.head).strip()
+    rules = settings_at(root, start, arguments.rules, RULES)
+    reasons, review = rule_reasons(root, arguments.base, arguments.head, rules)
     for reason in reasons:
         print(reason)
     print("rule-class: wait for the user's word" if reasons else "not rule-class")
@@ -138,8 +159,9 @@ def run_rule_class(root: Path, arguments) -> int:
 
 
 def run_milestone(root: Path, arguments) -> int:
-    due, summary = milestone_due(root, arguments.head, read_json(arguments.milestones),
-                                 read_json(arguments.rules)["milestone_every_code_prs"])
+    due, summary = milestone_due(root, arguments.head,
+                                 settings_at(root, arguments.head, arguments.milestones, MILESTONES),
+                                 settings_at(root, arguments.head, arguments.rules, RULES)["milestone_every_code_prs"])
     print(summary)
     if due:
         print("a milestone is due")
@@ -151,13 +173,15 @@ def run_cold_store(root: Path, arguments) -> int:
     if not store.exists():
         print("cold-store has not landed yet: skipped")
         return 0
-    return subprocess.run([sys.executable, str(store), "move", arguments.batch], cwd=root).returncode
+    # Any failure of the store is an error, never a verdict.
+    return 1 if subprocess.run([sys.executable, str(store), "move", arguments.batch], cwd=root).returncode else 0
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=HERE.parent)
-    parser.add_argument("--rules", type=Path, default=HERE / "rule_paths.json")
+    parser.add_argument("--rules", type=Path, help="default: tools/rule_paths.json at the merge base (rule-class)"
+                        " or at --head (milestone)")
     commands = parser.add_subparsers(dest="command", required=True)
     rule = commands.add_parser("rule-class")
     rule.add_argument("--base", default="origin/master")
@@ -165,7 +189,7 @@ def main(argv=None) -> int:
     rule.set_defaults(run=run_rule_class)
     milestone = commands.add_parser("milestone")
     milestone.add_argument("--head", default="origin/master")
-    milestone.add_argument("--milestones", type=Path, default=HERE / "milestones.json")
+    milestone.add_argument("--milestones", type=Path, help="default: tools/milestones.json at --head")
     milestone.set_defaults(run=run_milestone)
     cold = commands.add_parser("cold-store")
     cold.add_argument("batch")
