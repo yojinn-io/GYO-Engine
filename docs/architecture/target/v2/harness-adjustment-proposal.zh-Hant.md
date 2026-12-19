@@ -105,8 +105,16 @@ harness 調整（gyo2 搬到 master 後開動）
    - 只有 `target` 的：`target` 有任一案例被改。
    - 有 `command` 的：`{exe:NAME}` 當作 target，`--test-case=`／`-tc=` 當作 cases；`ctest -R` 的樣式比對測試名稱；`command` 裡的 repo 路徑有改也選。
 - 「只跑自己這一層」不另寫規則：三種都從這次的 diff 出發，沒動的層選不到。
-- **限界**：殺它的測試所依賴的程式變了（`pvp-stage-info-not-said` 這一類），三種都不保證選到。#527 選得到，是因為它剛好改了 `ClientTests.cpp` 案例外的 `struct Setup`（`b18fcb5de`，:410、:470），第 3 種把整檔展開；這是巧合。結構上的保障由 `harness-mutation-ledger` 的 key 失效與 rolling 提供（研究 #538 §2.2）。
-- **`killed_by` 之後**：`harness-mutation-ledger` 落地後，第 3 種改成「被改的案例 ∩ 台帳的 `killed_by`」，沒有紀錄的突變照上面的 glob；案例外的 fixture 改動仍算整檔（研究 #538 §2.5）。
+- **限界**：殺它的測試所依賴的程式變了（`pvp-stage-info-not-said` 這一類），三種都不保證選到。#527 選得到，是因為它剛好改了 `ClientTests.cpp` 案例外的 `struct Setup`（`b18fcb5de`，:410、:470），第 3 種把整檔展開；這是巧合。~~結構上的保障由 `harness-mutation-ledger` 的 key 失效與 rolling 提供（研究 #538 §2.2）~~：rolling 已在 10.8 拿掉，這一類現在只靠里程碑全量抓。
+- **限界（健檢 H 實例，主會話 12-19 轉來）**：`b910406cc` 的 kernel-rest 健檢有 10 條 wrong_failure／build_failed，全部屬清單維護（佇列卡證據 `build/evidence/v8-arch-gyo2-mutation-queue/gyo2-health-kernel-rest-rerun-classification.md`；Opus／high 子代理只讀程式推出，佇列卡抽查，多數標「推論未驗」）。其中兩類是每個 PR 的選取結構上抓不到的：
+  1. **replace 那一邊用到的符號被刪掉**：`wg-unbound-inputs-newest` 的 replace 呼叫 `NewestGeneration`，`b69057fc5` 刪掉它之後在任何編譯器上都編不過（佇列卡在 `b910406cc` 的 `engine/` 內 `git grep NewestGeneration` 無命中）。select 只看 find 落在哪些改動行，不看 replace。
+     - 候選做法（實作時再判）：plan 時把 replace 裡出現、find 裡沒有的識別字，在 head 做一次 `git grep -w`，找不到就報錯。它便宜，但只抓得到「名字消失」；改簽名、改型別抓不到，那些仍靠全量。
+  2. **殺手之前多了新的失敗點**：5 條（`nt-resync-ignored`、`or-gi-error-ignored`、`g8-beforeswap-failure-swaps`、`g8s3-select-private-dep-unchecked`、`ur-default-needs-unlisted-allowed`）。後來的 commit（推論：`e29a4a77b`、`c361eb885`、`b69057fc5`、`ac1162f61`）在殺手前面加了斷言或先失敗的案例，結果從 killed 變成 wrong_failure。
+     - 新的失敗點有三處落在被測程式（`World.cpp:393` 的斷言、`Product.cpp:1104`、Replication 的綁定條件），第 3 種（殺它的測試被改過）看不到。
+     - 另兩條的新案例加在同一份測試腳本（`UnitRegistryTests.cmake:175`、`:225`），第 3 種**可能**選到，未驗證。
+     - `killed_by` 也幫不上：它記的是上次殺掉它的案例，新的失敗點要重跑才會出現。這一類**只能靠全量**。
+  - 這兩類是**里程碑全量存在的理由之一**：日常的選取只保證「這次改動有沒有被守住」，清單本身隨程式演進而過時，要靠全量定期收。
+`harness-mutation-ledger` 落地後，第 3 種改成「被改的案例 ∩ 台帳的 `killed_by`」，沒有紀錄的突變照上面的 glob；案例外的 fixture 改動仍算整檔（研究 #538 §2.5）。
 - 選取函式抽成一個模組，`container_run.py plan` 與本機 `run_mutations.py`（加 `--changed-since BASE`，印出選到的 id 與理由）共用，不再由卡片手選。`changed-files`、`catalogs`、`all` 保留。
 - 測試：`test_container_run.py` 補三種各自的正例與反例（上表檢證者的清單）。
 - 同批修四件（主會話轉自搬 master 卡，#529 宣告第 9 節；本卡已查證）：
@@ -405,6 +413,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 ### 10.5 批次的改變
 
 - `harness-process-doc`：**主軸**。內容改成四要素＋10.2 加的兩項（合併順序與相依、里程碑重算 10.1 的工具）；產出一份流程文件（環節與關卡、失敗退回表、風險 × 驗證器表、里程碑清單）。估時要在 10.3 的數據出來後重估（現在的 4 h 不夠）。
+- 里程碑全量保留的理由，加上 §2.1 限界的兩類（replace 的符號被刪、殺手前多了新的失敗點），這兩類每個 PR 的選取結構上抓不到。
 - `harness-mutation-ledger`：**加回，用途改**（10.8）：不做 rolling，全量仍只在里程碑；改成給上限內的挑選、`killed_by`、篩除規則用。順序改成 `mutation-cost` → `mutation-ledger` → `mutation-select`（select 要用台帳）。估時在 process-doc 時重估。
 - `harness-mutation-cost` 排在 `harness-mutation-select` 之前（10.2 第 2 點）。
 - 設計審查、純淨審查：每批都留，排在最後一次 L1 之前（10.2 第 6 點）。
