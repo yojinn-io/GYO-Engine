@@ -90,7 +90,7 @@ std::unique_ptr<O::Product> UdpClient(const OS::SocketAddress& server, const GYO
 
 } // namespace
 
-TEST_CASE("link: two Products shake hands over UDP loopback, and a step length that differs is rejected (G-7)") {
+TEST_CASE("link: two Products shake hands over UDP loopback, and a client World of a step length that differs is refused (G-7)") {
     auto server = UdpServer();
     const auto address = server->Buffer().Find<N::NetService>()->UdpAddress();
     REQUIRE(address.has_value());
@@ -101,12 +101,21 @@ TEST_CASE("link: two Products shake hands over UDP loopback, and a step length t
     CHECK(peers[0].userId == 7);
     CHECK(GYO::Test::Net::PeersOf(client->World("Net").GetWorld()).size() == 1);
 
+    // The step length is the World's (revision 2, 2.7): compared at the resync; the World is refused, the connection
+    // stays (Q9).
     auto other = UdpClient(OS::SocketAddress::Loopback(address->port), GYO::Engine::WorldTime::StepLength::FromHz(60.0));
     Shake(*server, *other);
-    const auto ended = GYO::Test::Net::SeenIn(other->World("Net").GetWorld()).disconnected;
-    REQUIRE(ended.size() == 1);
-    CHECK(ended[0].reason == N::DisconnectReason::StepLengthMismatch);
-    CHECK(GYO::Test::Net::PeersOf(server->World("Net").GetWorld()).size() == 1);
+    auto& otherWorld = other->World("Net").GetWorld();
+    for (int i = 0; i < 2000 && GYO::Test::Net::SeenIn(otherWorld).refused.empty(); ++i) {
+        REQUIRE(static_cast<bool>(server->RunFrame()));
+        REQUIRE(static_cast<bool>(other->RunFrame()));
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    const auto& seen = GYO::Test::Net::SeenIn(otherWorld);
+    CHECK_MESSAGE(seen.disconnected.empty(), "the connection stays");
+    REQUIRE(seen.refused.size() == 1);
+    CHECK(seen.refused[0].reason == N::DisconnectReason::StepLengthMismatch);
+    CHECK_MESSAGE(GYO::Test::Net::PeersOf(server->World("Net").GetWorld()).size() == 2, "both connections stay");
 }
 
 TEST_CASE("link: a small G-5 over UDP loopback: the client ends equal to the server (G-7)") {

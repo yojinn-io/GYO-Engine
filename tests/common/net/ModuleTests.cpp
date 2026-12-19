@@ -158,7 +158,9 @@ TEST_CASE("module: a client that stops answering ends with Timeout on the server
     pair.Build();
     pair.Frames(4);
     REQUIRE(PeersOf(pair.ServerWorld()).size() == 1);
-    // Only the server runs from now on; its clock passes the timeout.
+    // Only the server runs from now on: it reads what the client sent last (its clock unchanged), then its clock
+    // passes the timeout.
+    REQUIRE(static_cast<bool>(pair.serverProduct->RunFrame()));
     for (int i = 0; i < 3; ++i) {
         *pair.clock.now += std::chrono::seconds(4);
         REQUIRE(static_cast<bool>(pair.serverProduct->RunFrame()));
@@ -188,11 +190,12 @@ void DecidesHealthAndArmor(O::WorldSetup& s) {
     A::AuthorityEntry(s).Component<Armor>("Armor");
 }
 
-N::DisconnectReason EndOf(Pair& pair) {
-    const auto ended = SeenIn(pair.ClientWorld()).disconnected;
-    REQUIRE(ended.size() == 1);
-    CHECK(ended[0].peer == 0);
-    return ended[0].reason;
+// Why the server World refused the client World (revision 2, Q9: the World is refused, the connection stays).
+N::DisconnectReason RefusalOf(Pair& pair) {
+    const Seen& seen = SeenIn(pair.ClientWorld());
+    CHECK_MESSAGE(seen.disconnected.empty(), "the connection stays");
+    REQUIRE(seen.refused.size() == 1);
+    return seen.refused[0].reason;
 }
 
 } // namespace
@@ -215,9 +218,8 @@ TEST_CASE("module: with authority strategies the fingerprints are compared; a cl
         pair.server.build = &DecidesHealth;
         pair.client.build = &DecidesHealthAndArmor;
         pair.Build();
-        pair.Frames(4);
-        CHECK(PeersOf(pair.ServerWorld()).empty());
-        CHECK(EndOf(pair) == N::DisconnectReason::FingerprintMismatch);
+        pair.Frames(12);
+        CHECK(RefusalOf(pair) == N::DisconnectReason::FingerprintMismatch);
     }
     SUBCASE("a client without a strategy (K1) connects to a server with one") {
         Pair pair;
@@ -231,8 +233,8 @@ TEST_CASE("module: with authority strategies the fingerprints are compared; a cl
         Pair pair;
         pair.client.role->idRange = N::IdRange{500, 600};
         pair.Build();
-        pair.Frames(4);
-        CHECK(EndOf(pair) == N::DisconnectReason::IdRangeOverlap);
+        pair.Frames(12);
+        CHECK(RefusalOf(pair) == N::DisconnectReason::IdRangeOverlap);
     }
 }
 
@@ -278,18 +280,15 @@ TEST_CASE("module: each new handshake of a client carries a larger salt (S2's pr
     options.link = std::make_shared<N::MemoryLink>(links.second);
     N::NetService service(options, options.link, 1, 2);
     const N::NetConnectTarget target{N::MemoryLink::EndpointA(), 1, {}};
-    N::HandshakeFacts facts;
     std::uint64_t previous = 0;
     for (int i = 0; i < 4; ++i) {
         // The clock moves on for some handshakes and stands still for others. Each round is a new client World: its
-        // target (the closed session is dropped), then its first facts open a new session.
+        // target drops the closed session and opens a new one.
         const N::NetTime now = Ms(i < 2 ? 5 : 5 + i);
-        service.SetTarget(&target, now, static_cast<std::uint32_t>(i));
-        service.SetFacts(facts, now, false);
+        service.SetTarget(&target, now);
         REQUIRE(service.Client() != nullptr);
         const std::uint64_t salt = service.Client()->Request().salt;
         CHECK_MESSAGE(salt > previous, "recheck small thing b: a new handshake's salt is larger than the one before");
-        CHECK(service.Client()->Request().epoch == static_cast<std::uint32_t>(i));
         previous = salt;
         service.Close();
         REQUIRE(service.Client()->State() == N::ClientState::Disconnected);

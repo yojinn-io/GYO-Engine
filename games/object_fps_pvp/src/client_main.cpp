@@ -471,7 +471,7 @@ int RunProduct(PC::ClientStart start, const std::uint64_t userId, std::shared_pt
     O::ProductDescription description;
     description.name = GYO_GAME_ID;
     N::NetProductOptions net;
-    net.channels = object_fps_pvp::world::NetChannels();
+    object_fps_pvp::world::SetGameNet(net);
     net.role = N::NetRole::Client;
     net.session = start.config.net;
     description.options.Set(net);

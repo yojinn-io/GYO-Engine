@@ -368,8 +368,8 @@ struct Corpse final {
 void HashValue(K::Hasher& h, const Corpse& v);
 
 // The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team rule's) and
-// its character's body, the same at the Match and every Client (MatchInfo tells the Client which team rule and arena). The
-// simulation reads the body here; the character carries the pose and the hit shapes.
+// its character's body, the same at the Match and every Client (a Client World plays only the Match World of its own
+// leg: WorldLeg). The simulation reads the body here; the character carries the pose and the hit shapes.
 struct GameRules final {
     static constexpr bool kInSummary = false;
     sim::ArenaContent arena;
@@ -405,18 +405,14 @@ struct GameRules final {
 // declaration 3.5).
 enum class MatchPhase : std::uint8_t { Waiting = 0, Playing = 1 };
 
-// The Match tells every Client which arena it plays and the digest of its walls (replicated; port declaration PV14),
-// which team rules and the digest of the rules it plays with (map-is-map declaration 2.3), the digest of its character
+// The Match tells every Client the digest of its arena's walls once they are built (replicated; port declaration PV14;
+// 0: not said yet), the digest of the rules it plays with (map-is-map declaration 2.3), the digest of its character
 // (11.7), its arena's own values and its scene (interact-door declaration 5.4), whether the match has started, and which
-// match this is (a Client compares it with the save's entry before it hands its items in: save-loadout declaration 17.3),
-// and which of its expedition's legs (how many it played before).
+// match this is (a Client compares it with the save's entry before it hands its items in: save-loadout declaration 17.3).
+// Which leg it plays (arena, team rule, stage) is its WorldLeg's (world/PvpWorld.hpp), not here.
 struct MatchInfo final {
     static constexpr bool kInSummary = false;
-    std::string arenaId;
     std::uint64_t wallsDigest = 0;
-    std::string teamRulesId;
-    // The stage the Match plays (its leg's: InstalledRules::stages).
-    std::string stageId;
     std::uint64_t rulesDigest = 0;
     std::uint64_t characterDigest = 0;
     std::uint64_t arenaDigest = 0;
@@ -426,9 +422,6 @@ struct MatchInfo final {
     std::uint64_t startTick = 0;
     // The match's id (not 0 at a Match: --match-id, or one drawn at random when it starts).
     std::uint64_t matchId = 0;
-    // How many legs of its expedition the match played before this one (safehouse-phase2 declaration E2-e): it changes
-    // when the Match moves on to its next leg (a Client follows it then).
-    std::uint32_t legsPlayed = 0;
     friend bool operator==(const MatchInfo&, const MatchInfo&) = default;
 };
 

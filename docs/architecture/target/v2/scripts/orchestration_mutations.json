@@ -2473,8 +2473,8 @@
     "time-events-declaration 3.6"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "    auto own0 = registry->Register(Kernel::RegistrationOwner{kSkeletonOwner, 0}, [&world](Kernel::Registrar& registrar) {\n        registrar.Resource<WorldGeneration>({.name = \"WorldGeneration\"});\n        // O-12: the notice of a replaced extract source, in every World that reads one (O-8).\n        if (!world.extractFrom.empty()) registrar.Resource<ExtractSourceSwaps>({.name = \"ExtractSourceSwaps\"});\n        if (world.skeleton == ScheduleSkeleton::Default) DeclareDefaultSkeleton(registrar);\n    });\n    GYO_ASSERT(static_cast<bool>(own0));\n\n    // Build: every unit of the World in order, then the product's own (always\n    // registered, so a World with no unit still freezes; section 3.3).\n    for (std::size_t index : slot.units) {\n        UnitSlot& unit = units_[index];\n        auto registered = registry->Register(Kernel::RegistrationOwner{unit.row, unit.seq}, [&](Kernel::Registrar& registrar) {\n            WorldSetup setup(world.name, unit.row, registrar, world.options, frame, prepares, carries, *buffer, *buffer_,\n                             exchanges);\n            setup.extractFrom_ = world.extractFrom;\n            unit.unit->Build(setup);\n        });\n        GYO_ASSERT(static_cast<bool>(registered));\n    }\n",
-   "replace": "    auto own0 = registry->Register(Kernel::RegistrationOwner{kSkeletonOwner, 0}, [&world](Kernel::Registrar& registrar) {\n        registrar.Resource<WorldGeneration>({.name = \"WorldGeneration\"});\n        // O-12: the notice of a replaced extract source, in every World that reads one (O-8).\n        if (!world.extractFrom.empty()) registrar.Resource<ExtractSourceSwaps>({.name = \"ExtractSourceSwaps\"});\n    });\n    GYO_ASSERT(static_cast<bool>(own0));\n\n    // Build: every unit of the World in order, then the product's own (always\n    // registered, so a World with no unit still freezes; section 3.3).\n    for (std::size_t index : slot.units) {\n        UnitSlot& unit = units_[index];\n        auto registered = registry->Register(Kernel::RegistrationOwner{unit.row, unit.seq}, [&](Kernel::Registrar& registrar) {\n            WorldSetup setup(world.name, unit.row, registrar, world.options, frame, prepares, carries, *buffer, *buffer_,\n                             exchanges);\n            setup.extractFrom_ = world.extractFrom;\n            unit.unit->Build(setup);\n        });\n        GYO_ASSERT(static_cast<bool>(registered));\n    }\n    if (world.skeleton == ScheduleSkeleton::Default) {\n        auto skeleton = registry->Register(Kernel::RegistrationOwner{kSkeletonOwner, 0}, DeclareDefaultSkeleton);\n        GYO_ASSERT(static_cast<bool>(skeleton));\n    }\n",
+   "find": "    auto own0 = registry->Register(Kernel::RegistrationOwner{kSkeletonOwner, 0}, [&world](Kernel::Registrar& registrar) {\n        registrar.Resource<WorldGeneration>({.name = \"WorldGeneration\"});\n        // Whether the World is the one in its place (O-8; world-generation-gate declaration revision 2, 2.1a).\n        registrar.Resource<WorldSwap>({.name = \"WorldSwap\"});\n        // O-12: the notice of a replaced extract source, in every World that reads one (O-8).\n        if (!world.extractFrom.empty()) registrar.Resource<ExtractSourceSwaps>({.name = \"ExtractSourceSwaps\"});\n        if (world.skeleton == ScheduleSkeleton::Default) DeclareDefaultSkeleton(registrar);\n    });\n    GYO_ASSERT(static_cast<bool>(own0));\n\n    // Build: every unit of the World in order, then the product's own (always\n    // registered, so a World with no unit still freezes; section 3.3).\n    for (std::size_t index : slot.units) {\n        UnitSlot& unit = units_[index];\n        auto registered = registry->Register(Kernel::RegistrationOwner{unit.row, unit.seq}, [&](Kernel::Registrar& registrar) {\n            WorldSetup setup(world.name, unit.row, registrar, world.options, frame, prepares, carries, *buffer, *buffer_,\n                             exchanges);\n            setup.extractFrom_ = world.extractFrom;\n            unit.unit->Build(setup);\n        });\n        GYO_ASSERT(static_cast<bool>(registered));\n    }\n",
+   "replace": "    auto own0 = registry->Register(Kernel::RegistrationOwner{kSkeletonOwner, 0}, [&world](Kernel::Registrar& registrar) {\n        registrar.Resource<WorldGeneration>({.name = \"WorldGeneration\"});\n        // Whether the World is the one in its place (O-8; world-generation-gate declaration revision 2, 2.1a).\n        registrar.Resource<WorldSwap>({.name = \"WorldSwap\"});\n        // O-12: the notice of a replaced extract source, in every World that reads one (O-8).\n        if (!world.extractFrom.empty()) registrar.Resource<ExtractSourceSwaps>({.name = \"ExtractSourceSwaps\"});\n    });\n    GYO_ASSERT(static_cast<bool>(own0));\n\n    // Build: every unit of the World in order, then the product's own (always\n    // registered, so a World with no unit still freezes; section 3.3).\n    for (std::size_t index : slot.units) {\n        UnitSlot& unit = units_[index];\n        auto registered = registry->Register(Kernel::RegistrationOwner{unit.row, unit.seq}, [&](Kernel::Registrar& registrar) {\n            WorldSetup setup(world.name, unit.row, registrar, world.options, frame, prepares, carries, *buffer, *buffer_,\n                             exchanges);\n            setup.extractFrom_ = world.extractFrom;\n            unit.unit->Build(setup);\n        });\n        GYO_ASSERT(static_cast<bool>(registered));\n    }\n    if (world.skeleton == ScheduleSkeleton::Default) {\n        auto skeleton = registry->Register(Kernel::RegistrationOwner{kSkeletonOwner, 0}, DeclareDefaultSkeleton);\n        GYO_ASSERT(static_cast<bool>(skeleton));\n    }\n",
    "target": "gyo_orchestration_tests",
    "cases": "O-4: a unit inserts a stage into Main*",
    "expect": "\\[or\\-skeleton\\-before\\-build\\]"
@@ -3617,8 +3617,8 @@
     "orchestration O-14"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "        registrar.Resource<WorldGeneration>({.name = \"WorldGeneration\"});\n        // O-12: the notice of a replaced extract source, in every World that reads one (O-8).\n        if (!world.extractFrom.empty()) registrar.Resource<ExtractSourceSwaps>({.name = \"ExtractSourceSwaps\"});\n        if (world.skeleton == ScheduleSkeleton::Default) DeclareDefaultSkeleton(registrar);\n",
-   "replace": "        // O-12: the notice of a replaced extract source, in every World that reads one (O-8).\n        if (!world.extractFrom.empty()) registrar.Resource<ExtractSourceSwaps>({.name = \"ExtractSourceSwaps\"});\n        if (world.skeleton == ScheduleSkeleton::Default) {\n            registrar.Resource<WorldGeneration>({.name = \"WorldGeneration\"});\n            DeclareDefaultSkeleton(registrar);\n        }\n",
+   "find": "        registrar.Resource<WorldGeneration>({.name = \"WorldGeneration\"});\n        // Whether the World is the one in its place (O-8; world-generation-gate declaration revision 2, 2.1a).\n        registrar.Resource<WorldSwap>({.name = \"WorldSwap\"});\n        // O-12: the notice of a replaced extract source, in every World that reads one (O-8).\n        if (!world.extractFrom.empty()) registrar.Resource<ExtractSourceSwaps>({.name = \"ExtractSourceSwaps\"});\n        if (world.skeleton == ScheduleSkeleton::Default) DeclareDefaultSkeleton(registrar);\n",
+   "replace": "        // Whether the World is the one in its place (O-8; world-generation-gate declaration revision 2, 2.1a).\n        registrar.Resource<WorldSwap>({.name = \"WorldSwap\"});\n        // O-12: the notice of a replaced extract source, in every World that reads one (O-8).\n        if (!world.extractFrom.empty()) registrar.Resource<ExtractSourceSwaps>({.name = \"ExtractSourceSwaps\"});\n        if (world.skeleton == ScheduleSkeleton::Default) {\n            registrar.Resource<WorldGeneration>({.name = \"WorldGeneration\"});\n            DeclareDefaultSkeleton(registrar);\n        }\n",
    "target": "gyo_orchestration_tests",
    "cases": "O-14: with the skeleton off*",
    "expect": "GYO_ASSERT failed: entry != nullptr && entry->role == TypeRole::Resource"
@@ -4180,8 +4180,8 @@
     "boot-logo-declaration revision 2"
    ],
    "file": "engine/orchestration/src/Product.cpp",
-   "find": "    slot.executor = std::move(fresh);\n    CountHolding(slot, true);\n",
-   "replace": "    slot.executor = std::move(fresh);\n",
+   "find": "    slot.executor->GetWorld().SetResource(WorldSwap{true});\n    CountHolding(slot, true);\n",
+   "replace": "    slot.executor->GetWorld().SetResource(WorldSwap{true});\n",
    "target": "gyo_orchestration_tests",
    "cases": "O-14: while the generation gate is held*,O-14: a World put in place of another*",
    "expect": "\\[wg\\-gate\\-new\\-counts\\]"
@@ -4213,6 +4213,36 @@
    "target": "gyo_boot_logo_tests",
    "cases": "boot_logo: it stays its minimum time*",
    "expect": "\\[bl\\-same\\-frame\\]"
+  },
+  {
+   "id": "or-worldswap-replaced-not-in-place",
+   "what": "O-8: a replacement put in its place is not marked in its place (WorldSwap stays false)",
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "    slot.executor->GetWorld().SetResource(WorldSwap{true});\n    CountHolding(slot, true);",
+   "replace": "    CountHolding(slot, true);",
+   "target": "gyo_orchestration_tests",
+   "cases": "O-8: WorldSwap*",
+   "expect": "o\\-worldswap\\-before"
+  },
+  {
+   "id": "or-worldswap-start-not-in-place",
+   "what": "O-8: the Worlds a Product starts with are not marked in their place",
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "    for (WorldSlot& slot : self.worlds_) slot.executor->GetWorld().SetResource(WorldSwap{true});\n",
+   "replace": "",
+   "target": "gyo_orchestration_tests",
+   "cases": "O-8: WorldSwap*",
+   "expect": "o\\-worldswap\\-start"
+  },
+  {
+   "id": "or-worldswap-built-in-place",
+   "what": "O-8: a World is marked in its place when it is built (in its prepare functions and beforeSwap; a failed replacement too)",
+   "file": "engine/orchestration/src/Product.cpp",
+   "find": "    executor->GetWorld().SetResource(WorldSwap{false});",
+   "replace": "    executor->GetWorld().SetResource(WorldSwap{true});",
+   "target": "gyo_orchestration_tests",
+   "cases": "O-8: WorldSwap*",
+   "expect": "o\\-worldswap\\-before|o\\-worldswap\\-failed"
   }
  ]
 }

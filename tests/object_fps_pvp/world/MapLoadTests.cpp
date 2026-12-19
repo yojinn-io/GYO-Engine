@@ -128,7 +128,6 @@ TEST_CASE("world: a World generates until its map's regions are read and its wal
     REQUIRE(world.Get<GYO::Engine::Physics3d::Collider>(PW::kArenaEntity) != nullptr);
     const std::uint64_t digest = world.Resource<PW::GameRules>()->wallsDigest;
     CHECK(digest != 0);
-    CHECK(world.Resource<PW::MatchInfo>()->arenaId == "kiriyu_town_graybox");
     CHECK(world.Resource<PW::MatchInfo>()->wallsDigest == digest);
     // Then the game is played: the steps run and the player is there.
     REQUIRE(static_cast<bool>(product->RunFrame()));
@@ -214,7 +213,7 @@ struct HeldMatch {
         O::ProductDescription description;
         description.name = "pvp-match";
         N::NetProductOptions net;
-        net.channels = object_fps_pvp::world::NetChannels();
+        object_fps_pvp::world::SetGameNet(net);
         net.role = N::NetRole::Server;
         net.link = std::make_shared<N::MemoryLink>(link.first);
         net.clock = [c = clock] { return *c; };

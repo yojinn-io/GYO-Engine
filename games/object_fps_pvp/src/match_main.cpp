@@ -305,7 +305,7 @@ int main(int argc, char** argv) {
     }
     // Where the Match is in the expedition (E2-J1): its first leg, waiting for the room's members. The World's
     // description reads it each time the World is built; the main loop moves it on (PW::MoveOnToNextLeg).
-    auto progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, expectUsers, 0});
+    auto progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, expectUsers});
 
     // The map is read while the World generates: the asset store reads its files on one thread, the walls are built on
     // another (Bevy keeps IoTaskPool and AsyncComputeTaskPool apart: bevy_tasks/src/usages.rs).
@@ -327,7 +327,7 @@ int main(int argc, char** argv) {
     description.options.Set(assets);
     description.configure = [](O::ProductSetup& setup) { PW::ConfigureGame(setup); };
     N::NetProductOptions net;
-    net.channels = object_fps_pvp::world::NetChannels();
+    object_fps_pvp::world::SetGameNet(net);
     net.role = N::NetRole::Server;
     net.bind = GYO::Engine::OS::SocketAddress::Any(port);
     net.admission = admission ? PW::MatchAdmission(seats, std::move(*admission)) : PW::SeatAdmission(seats);

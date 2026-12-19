@@ -104,16 +104,16 @@ TEST_CASE("scenario: a server and two clients: players move, a door opens, both 
 
 namespace {
 
-// At the server: each PeerConnected answered with a DoorOpened to everybody ("someone joined"), noted with the frame.
+// At the server: each PeerReady answered with a DoorOpened to everybody ("someone joined"), noted with the frame.
 struct Joins {
     static constexpr bool kInSummary = false;
     std::uint64_t frame = 0;
     std::vector<std::pair<std::uint64_t, std::uint64_t>> list; // (frame, user id)
 };
 
-K::SystemResult AnnounceJoins(K::MessageReader<N::PeerConnected> joined, K::ResMut<Joins> log, K::MessageWriter<DoorOpened> opened) {
+K::SystemResult AnnounceJoins(K::MessageReader<N::PeerReady> joined, K::ResMut<Joins> log, K::MessageWriter<DoorOpened> opened) {
     ++log->frame;
-    for (const N::PeerConnected* join : joined.Read()) {
+    for (const N::PeerReady* join : joined.Read()) {
         opened.Send(DoorOpened{0, 1});
         log->list.emplace_back(log->frame, join->userId);
     }
@@ -183,7 +183,7 @@ JoinRun RunJoins(const int delay) {
         for (auto& link : links) link.first.Advance();
         *clock += Ms(16);
     }
-    // Each client gets the message of every join from its own on.
+    // Each client gets the message of every join from its own on (its PeerReady: written before, it is not sent).
     const auto& joins = serverWorld.Resource<Joins>()->list;
     REQUIRE(joins.size() == 3);
     for (std::uint64_t user = 1; user <= 3; ++user) {
@@ -214,7 +214,7 @@ TEST_CASE("scenario: a client connecting in a frame without a fixed step: every 
         sawWithoutStep = sawWithoutStep || run.joinedWithoutStep;
         for (std::size_t i = 0; i < 3; ++i) {
             CAPTURE(i);
-            CHECK_MESSAGE(run.sentToPeer[i] == run.expected[i], "R1: each Peer is sent every server message written since it joined");
+            CHECK_MESSAGE(run.sentToPeer[i] == run.expected[i], "R1: each Peer is sent every server message written since it was ready");
             CHECK(run.received[i] == run.expected[i]);
         }
     }

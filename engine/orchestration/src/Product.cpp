@@ -5,6 +5,7 @@
 #include "engine/orchestration/Product.hpp"
 #include "engine/orchestration/ExtractSourceSwaps.hpp"
 #include "engine/orchestration/WorldGeneration.hpp"
+#include "engine/orchestration/WorldSwap.hpp"
 
 #include "engine/base/Assert.hpp"
 #include "engine/base/Trace.hpp"
@@ -347,6 +348,8 @@ Base::Result<std::unique_ptr<Product>, ProductStartupReport> Product::Build(Prod
         }
     }
     if (!errors.empty()) return Base::Err(ProductStartupReport({}, std::move(errors), {}));
+    // Every World takes its place once all have been prepared.
+    for (WorldSlot& slot : self.worlds_) slot.executor->GetWorld().SetResource(WorldSwap{true});
     return product;
 }
 
@@ -370,6 +373,8 @@ Product::Registration Product::Register(const WorldSlot& slot, bool firstWorld, 
     // (O-2, O-14; world-gen declaration 5.2), the default skeleton when it is on (O-4; time-events declaration 3.6).
     auto own0 = registry->Register(Kernel::RegistrationOwner{kSkeletonOwner, 0}, [&world](Kernel::Registrar& registrar) {
         registrar.Resource<WorldGeneration>({.name = "WorldGeneration"});
+        // Whether the World is the one in its place (O-8; world-generation-gate declaration revision 2, 2.1a).
+        registrar.Resource<WorldSwap>({.name = "WorldSwap"});
         // O-12: the notice of a replaced extract source, in every World that reads one (O-8).
         if (!world.extractFrom.empty()) registrar.Resource<ExtractSourceSwaps>({.name = "ExtractSourceSwaps"});
         if (world.skeleton == ScheduleSkeleton::Default) DeclareDefaultSkeleton(registrar);
@@ -480,6 +485,8 @@ std::unique_ptr<Kernel::WorldExecutor> Product::MakeExecutor(WorldSlot& slot, co
                                                             Kernel::WorldOptions{slot.description.dynamicInsert});
     // Generating from the moment it is built, before its prepare functions (world-gen declaration 5.1, O-14).
     executor->GetWorld().SetResource(WorldGeneration{true, false});
+    // Built aside until it takes its place (O-8; world-generation-gate declaration revision 2, 2.1a).
+    executor->GetWorld().SetResource(WorldSwap{false});
     if (!slot.description.extractFrom.empty()) executor->GetWorld().SetResource(ExtractSourceSwaps{});
     return executor;
 }
@@ -1094,6 +1101,7 @@ Base::Result<void, OrchestrationError> Product::ReplaceWorldSteps(std::string_vi
     slot.registry.reset();
     slot.registry = std::move(registration.registry);
     slot.executor = std::move(fresh);
+    slot.executor->GetWorld().SetResource(WorldSwap{true});
     CountHolding(slot, true);
     slot.frame = std::move(registration.frame);
     slot.carries = std::move(registration.carries);

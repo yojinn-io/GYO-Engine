@@ -93,7 +93,7 @@ N::MemoryLinkSettings Lossy() {
 }
 
 std::string Drops(const N::NetReplicaState& state) {
-    const char* names[] = {"StaleGeneration", "StaleEpoch", "Malformed", "SpawnRejected", "MissingTarget", "StaleValue", "BeyondDepth", "RelationshipRejected"};
+    const char* names[] = {"StaleGeneration", "StaleEpoch", "Malformed", "SpawnRejected", "MissingTarget", "StaleValue", "BeyondDepth", "RelationshipRejected", "NewerGeneration"};
     std::string out;
     for (std::size_t i = 0; i < N::kReplicaDropCount; ++i) out += std::string(i ? " " : "") + names[i] + "=" + std::to_string(state.drops[i]);
     return out;
@@ -207,17 +207,21 @@ TEST_CASE("replication: a tick without changes still sends a part, and a confirm
     CHECK(StateOf(game.ClientWorld()) == StateOf(game.ServerWorld()));
 }
 
-TEST_CASE("replication: two ends that replicate differently do not connect (ProtocolMismatch)") {
+TEST_CASE("replication: two ends that replicate differently: the server World refuses the client World (ProtocolMismatch)") {
+    // The registrations are the World's (revision 2, 2.7): compared at the resync; the World is refused, the
+    // connection stays (Q9).
     Game game({}, {}, true);
     game.Build();
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 12; ++i) {
         game.ServerFrame();
         game.ClientFrame();
     }
-    const auto& seen = SeenIn(game.ClientWorld()).disconnected;
-    REQUIRE(seen.size() == 1);
-    CHECK(seen[0].reason == N::DisconnectReason::ProtocolMismatch);
-    CHECK(seen[0].detail.find("protocol hash") != std::string::npos);
+    const auto& seen = SeenIn(game.ClientWorld());
+    CHECK_MESSAGE(seen.disconnected.empty(), "the connection stays");
+    REQUIRE(seen.refused.size() == 1);
+    CHECK(seen.refused[0].reason == N::DisconnectReason::ProtocolMismatch);
+    CHECK(seen.refused[0].detail.find("registration hash") != std::string::npos);
+    CHECK_MESSAGE(!game.Replica().generation.has_value(), "the client World mirrors nothing");
 }
 
 TEST_CASE("replication: a client with a rollback strategy (K3) is built (NT-E5 is gone with step 4)") {
@@ -474,10 +478,6 @@ TEST_CASE("replication: a value sent again unchanged is not written, so Changed<
 
 namespace {
 
-std::uint64_t DropOf(const std::array<std::uint64_t, N::kReplicaDropCount>& drops, const N::ReplicaDrop reason) {
-    return drops[static_cast<std::size_t>(reason)];
-}
-
 void Frames(Game& game, const int count) {
     for (int i = 0; i < count; ++i) {
         game.ServerFrame();
@@ -589,18 +589,46 @@ void RegisterMovesOnly(O::WorldSetup& s, const GameRules rules) {
 
 } // namespace
 
-TEST_CASE("replication: a value part needing the structure of tick 0 waits for it (S1)") {
-    Game game({}, GameRules{1000, false});
-    const GameRules rules{1000, false};
-    // Each server World starts with five entities of its own ids (put by a prepare function; the client keeps the
-    // first World's when the server's is replaced) and runs no step in its first frame, so its only structure update
-    // is the one of tick 0; afterwards only the positions change.
+namespace {
+
+// A Link that passes datagrams to a MemoryLink end, except the first one carrying a structure update once armed (S1:
+// the structure update is lost; over a link with latency its resend comes after the value parts of the next ticks,
+// which need it).
+class LoseOneStructure final : public N::Link {
+public:
+    explicit LoseOneStructure(N::MemoryLink inner) : inner_(std::move(inner)) {}
+    bool armed = false;
+    std::uint64_t lost = 0;
+    N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override {
+        if (armed) {
+            const auto summary = N::Connection::Inspect(datagram);
+            if (summary && summary->piecesPerChannel.size() > N::kStructureChannel && summary->piecesPerChannel[N::kStructureChannel] > 0) {
+                armed = false;
+                ++lost;
+                return {};
+            }
+        }
+        return inner_.Send(to, datagram);
+    }
+    N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override { return inner_.Receive(buffer); }
+
+private:
+    N::MemoryLink inner_;
+};
+
+// The S1 sample: each server World starts with five entities of its own ids (put by a prepare function); the first
+// one samples 7.8125 ms a frame, the later ones laterSampling (0: no step until the test says so); only the positions
+// change. The server sends through lose.
+std::shared_ptr<LoseOneStructure> MovesOnlyWithLoss(Game& game, const GameRules rules, const std::int64_t laterSampling) {
+    auto lose = std::make_shared<LoseOneStructure>(game.links.first);
+    game.server.net.link = lose;
     auto builds = std::make_shared<K::EntityId>(0);
-    game.server.build = [rules, builds](O::WorldSetup& s) {
+    game.server.build = [rules, builds, laterSampling](O::WorldSetup& s) {
         RegisterMovesOnly(s, rules);
+        const std::int64_t sampling = *builds == 0 ? 7'812'500 : laterSampling;
         const K::EntityId base = 50'000 + 10'000 * (*builds)++;
-        s.Prepare([base](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
-            world.SetResource(W::TimeSampling{7'812'500, W::SamplingMode::ManualDelta});
+        s.Prepare([base, sampling](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            world.SetResource(W::TimeSampling{sampling, W::SamplingMode::ManualDelta});
             for (K::EntityId id = base + 1; id <= base + 5; ++id) {
                 world.Insert(id, Position{static_cast<std::int32_t>(id), 0});
                 world.Insert(id, Health{100});
@@ -608,18 +636,78 @@ TEST_CASE("replication: a value part needing the structure of tick 0 waits for i
             return {};
         });
     };
+    return lose;
+}
+
+// A link with latency (three steps each way): a lost structure update is resent after more than one tick.
+N::MemoryLinkSettings Slow() {
+    N::MemoryLinkSettings slow;
+    slow.aToB.fixedDelaySteps = 3;
+    slow.bToA.fixedDelaySteps = 3;
+    return slow;
+}
+
+} // namespace
+
+TEST_CASE("replication: a value part needing the structure of a replaced World's whole waits for it (S1)") {
+    Game game(Slow(), GameRules{1000, false});
+    auto lose = MovesOnlyWithLoss(game, GameRules{1000, false}, 7'812'500);
     game.Build();
     Frames(game, 30);
     const std::uint64_t missingBefore = DropOf(game.Replica().drops, N::ReplicaDrop::MissingTarget);
-    // The new World's first frame (tick 0): its structure update is lost on the way and resent later; the value part
-    // of tick 1, which needs it, arrives first.
-    game.links.first.SetOutgoingImpairment({10000, 0, 0, 0, 0});
+    // Both Worlds are replaced (the World generation gate: a client World that stays gets nothing of the new server
+    // World). The new server World's first structure update for the new client World, all of it, is lost on the way
+    // and resent later; the value parts of the next ticks, which need it, arrive first.
     REQUIRE(static_cast<bool>(game.serverProduct->ReplaceWorld("Net", {})));
-    game.ServerFrame();
-    game.ClientFrame();
-    game.links.first.SetOutgoingImpairment({0, 0, 0, 0, 0});
-    Frames(game, 40);
+    REQUIRE(static_cast<bool>(game.clientProduct->ReplaceWorld("Net", {})));
+    // Armed once the new client World asked for the new server World (it was told of it on the structure channel
+    // first: that one is not the update lost).
+    for (int i = 0; i < 20 && game.Replica().resyncsSent == 0; ++i) Frames(game, 1);
+    REQUIRE(game.Replica().resyncsSent > 0);
+    REQUIRE_FALSE(game.Replica().appliedStructureTick.has_value());
+    lose->armed = true;
+    // The value parts received while no structure is applied yet (they came first).
+    std::uint64_t early = 0;
+    for (int i = 0; i < 40; ++i) {
+        Frames(game, 1);
+        if (!game.Replica().appliedStructureTick) early = game.Replica().valuePartsReceived;
+    }
+    REQUIRE_MESSAGE(lose->lost == 1, "the new World's structure update was lost once");
+    REQUIRE_MESSAGE(early > 0, "value parts came before the structure they need");
     CHECK_MESSAGE(DropOf(game.Replica().drops, N::ReplicaDrop::MissingTarget) == missingBefore,
+                  "S1: no value is written before the structure it needs");
+    CHECK(StateOf(game.ClientWorld()).positions.count(60'001) == 1);
+}
+
+TEST_CASE("replication: a value part needing the structure of tick 0 waits for it (S1)") {
+    Game game(Slow(), GameRules{1000, false});
+    // Both Worlds are replaced; the new server World runs no step until the test says so, so the structure update the
+    // new client World is sent first is the one of tick 0 (on the wire, tick + 1). It is lost on the way and resent
+    // later; the value parts of the next ticks, which need it, arrive first.
+    auto lose = MovesOnlyWithLoss(game, GameRules{1000, false}, 0);
+    game.Build();
+    Frames(game, 30);
+    REQUIRE(static_cast<bool>(game.serverProduct->ReplaceWorld("Net", {})));
+    REQUIRE(static_cast<bool>(game.clientProduct->ReplaceWorld("Net", {})));
+    // Armed once the new client World asked for the new server World (it was told of it on the structure channel
+    // first: that one is not the update lost).
+    for (int i = 0; i < 20 && game.Replica().resyncsSent == 0; ++i) Frames(game, 1);
+    REQUIRE(game.Replica().resyncsSent > 0);
+    REQUIRE_FALSE(game.Replica().appliedStructureTick.has_value());
+    lose->armed = true;
+    for (int i = 0; i < 40 && lose->lost == 0; ++i) Frames(game, 1);
+    REQUIRE_MESSAGE(lose->lost == 1, "the structure update of tick 0 was lost");
+    REQUIRE(game.ServerTick() == 0);
+    game.ServerWorld().SetResource(W::TimeSampling{7'812'500, W::SamplingMode::ManualDelta});
+    // The value parts received while no structure is applied yet (they came first).
+    std::uint64_t early = 0;
+    for (int i = 0; i < 40; ++i) {
+        Frames(game, 1);
+        if (!game.Replica().appliedStructureTick) early = game.Replica().valuePartsReceived;
+    }
+    REQUIRE(game.ServerTick() > 1);
+    REQUIRE_MESSAGE(early > 0, "value parts came before the structure of tick 0 they need");
+    CHECK_MESSAGE(DropOf(game.Replica().drops, N::ReplicaDrop::MissingTarget) == 0,
                   "S1: no value is written before the structure of tick 0 it needs");
     CHECK(StateOf(game.ClientWorld()).positions.count(60'001) == 1);
 }
@@ -720,7 +808,11 @@ TEST_CASE("replication: client and server replace their Worlds within one latenc
     Frames(game, 20);
     CHECK(StateOf(game.ClientWorld()) == StateOf(game.ServerWorld()));
     // A later server World: its ledger starts with the epoch the client World set on this connection with its resync.
+    // The client World is replaced too (one that stays gets nothing of the new server World: the World generation gate).
     REQUIRE(static_cast<bool>(game.serverProduct->ReplaceWorld("Net", {})));
+    game.ServerFrame();
+    REQUIRE(static_cast<bool>(game.clientProduct->ReplaceWorld("Net", {})));
+    game.ClientFrame();
     Frames(game, 30);
     const auto later = game.LedgerOfFirstPeer().confirmationsReceived;
     Frames(game, 10);

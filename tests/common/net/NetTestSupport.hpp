@@ -2,12 +2,17 @@
 
 // Small helpers shared by the net Module's tests.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
 #include "engine/net/Connection.hpp"
+#include "engine/net/MemoryLink.hpp"
+#include "engine/net/Replication.hpp"
 
 namespace GYO::Test::Net {
 
@@ -52,5 +57,30 @@ N::NetFailureCode CodeOf(const R& result) {
 }
 
 inline N::NetTime Ms(const std::int64_t ms) { return std::chrono::milliseconds(ms); }
+
+// How many replication messages or values were dropped for one reason.
+inline std::uint64_t DropOf(const std::array<std::uint64_t, N::kReplicaDropCount>& drops, const N::ReplicaDrop reason) {
+    return drops[static_cast<std::size_t>(reason)];
+}
+
+// A Link that passes datagrams to a MemoryLink end, except those drop says to drop (counted).
+class FilterLink final : public N::Link {
+public:
+    explicit FilterLink(N::MemoryLink inner, std::function<bool(std::span<const std::byte>)> dropIf = {})
+        : drop(std::move(dropIf)), inner_(std::move(inner)) {}
+    std::function<bool(std::span<const std::byte>)> drop;
+    std::uint64_t dropped = 0;
+    N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override {
+        if (drop && drop(datagram)) {
+            ++dropped;
+            return {};
+        }
+        return inner_.Send(to, datagram);
+    }
+    N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override { return inner_.Receive(buffer); }
+
+private:
+    N::MemoryLink inner_;
+};
 
 } // namespace GYO::Test::Net

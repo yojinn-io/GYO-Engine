@@ -973,17 +973,24 @@ TEST_CASE("diff: T9 a Placed Trail hidden and seen again (Detach, Retain) keeps 
 }
 
 TEST_CASE("diff: T10 a replaced server World starts the indexes again; the client uses no value of the old one") {
-    Trails run;
+    // A link with latency (three steps each way): the old World's values still on the way reach the new client World.
+    N::MemoryLinkSettings slow;
+    slow.aToB.fixedDelaySteps = 3;
+    slow.bToA.fixedDelaySteps = 3;
+    Trails run(slow);
     run.Frames(40);
     REQUIRE(static_cast<bool>(run.serverProduct->ReplaceWorld("Net", {})));
     run.ServerReplaced();
-    // The client keeps its World (the product decides what to do on being told): the old World's Trails stay there
-    // until the new World's structure comes, so DI-1 is checked from a few frames on.
+    // The client World is replaced too (one that stays gets nothing of the new server World: the World generation
+    // gate); DI-1 is checked once the new World's structure has come, a few frames on.
+    REQUIRE(static_cast<bool>(run.ClientProduct().ReplaceWorld("Net", {})));
     run.paused = true;
     run.Frames(5);
     run.paused = false;
     run.Frames(200);
     CHECK(run.checks > 0);
+    REQUIRE_MESSAGE(run.Replica().drops[static_cast<std::size_t>(N::ReplicaDrop::StaleEpoch)] > 0,
+                    "the old World's values on the way reached the new client World (and were dropped)");
     CHECK_MESSAGE(run.failures == 0, "DI-1: " << run.firstFailure);
     CHECK(run.Replica().diffGaps == 0);
     // The new World's entities reuse ids the old one had: their Trails are the new World's (no old value is used).
@@ -1065,7 +1072,7 @@ TEST_CASE("diff: T13 ReplicateDiff<Trail> hashes Trail's and its operation's sha
     CHECK((*trail)->diff->hashText == "gen={vec<i32>}:v=1:diff={u8,i32,i32}");
 }
 
-TEST_CASE("diff: T13 a server that replicates Trail whole and a client that replicates it as a Diffable do not connect") {
+TEST_CASE("diff: T13 a server that replicates Trail whole and a client that replicates it as a Diffable: the client World is refused") {
     auto clock = std::make_shared<N::NetTime>(0);
     auto reader = [clock] { return *clock; };
     auto links = N::MemoryLink::Pair({});
@@ -1089,8 +1096,9 @@ TEST_CASE("diff: T13 a server that replicates Trail whole and a client that repl
         *clock += Ms(16);
     }
     const Seen& seen = SeenIn((*c)->World("Net").GetWorld());
-    REQUIRE(!seen.disconnected.empty());
-    CHECK(seen.disconnected[0].reason == N::DisconnectReason::ProtocolMismatch);
+    CHECK_MESSAGE(seen.disconnected.empty(), "the connection stays (the World is refused, Q9)");
+    REQUIRE(!seen.refused.empty());
+    CHECK(seen.refused[0].reason == N::DisconnectReason::ProtocolMismatch);
 }
 
 TEST_CASE("diff: T14 T17 the entry: an empty history only applies; a refused operation changes nothing and is not recorded") {
@@ -1282,6 +1290,10 @@ TEST_CASE("diff: C7 the values and their operations go on the values' channel on
         if (c != N::kStructureChannel && c != N::kValuesChannel) elsewhere += pieces[c];
     }
     CHECK_MESSAGE(elsewhere == 0, "[nch-c7-one-channel] the server sends on the structure's and the values' channels only");
+    // The server keeps sending (its Resources change each tick): what is on the way when it stops reaches the client
+    // or is lost before the parts are counted.
+    for (int i = 0; i < 60 && run.links[0].second.InFlightToSelf() > 0; ++i) run.ClientFrame();
+    REQUIRE(run.links[0].second.InFlightToSelf() == 0);
     const N::PeerLedger ledger = run.Ledger();
     CHECK_MESSAGE(ledger.valuePartsSent == run.Replica().valuePartsReceived + *lost,
                   "[nch-c7-one-channel] every value part sent is received or lost on the values' channel: sent " << ledger.valuePartsSent

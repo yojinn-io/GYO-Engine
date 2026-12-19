@@ -1,6 +1,7 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Player.hpp"
@@ -334,10 +335,7 @@ N::Codec<PlayerName> PlayerNameCodec() {
 
 N::Codec<MatchInfo> MatchInfoCodec() {
     return {[](N::NetWriter& w, const MatchInfo& v) {
-                WriteId(w, v.arenaId);
                 w.Value(v.wallsDigest);
-                WriteId(w, v.teamRulesId);
-                WriteId(w, v.stageId);
                 w.Value(v.rulesDigest);
                 w.Value(v.characterDigest);
                 w.Value(v.arenaDigest);
@@ -345,19 +343,26 @@ N::Codec<MatchInfo> MatchInfoCodec() {
                 w.Value(static_cast<std::uint8_t>(v.phase));
                 w.Value(v.startTick);
                 w.Value(v.matchId);
-                w.Value(v.legsPlayed);
             },
             [](N::NetReader& r, MatchInfo& v) {
                 std::uint8_t phase = 0;
-                if (!ReadId(r, v.arenaId) || !r.Value(v.wallsDigest) || !ReadId(r, v.teamRulesId) || !ReadId(r, v.stageId) || !r.Value(v.rulesDigest) ||
-                    !r.Value(v.characterDigest) || !r.Value(v.arenaDigest) || !r.Value(v.sceneDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick) ||
-                    !r.Value(v.matchId) || !r.Value(v.legsPlayed)) {
+                if (!r.Value(v.wallsDigest) || !r.Value(v.rulesDigest) || !r.Value(v.characterDigest) || !r.Value(v.arenaDigest) ||
+                    !r.Value(v.sceneDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick) || !r.Value(v.matchId)) {
                     return false;
                 }
                 v.phase = static_cast<MatchPhase>(phase);
                 return true;
             },
-            10};
+            12};
+}
+
+N::Codec<WorldLeg> WorldLegCodec() {
+    return {[](N::NetWriter& w, const WorldLeg& v) {
+                WriteId(w, v.arenaId);
+                WriteId(w, v.teamRulesId);
+                WriteId(w, v.stageId);
+            },
+            [](N::NetReader& r, WorldLeg& v) { return ReadId(r, v.arenaId) && ReadId(r, v.teamRulesId) && ReadId(r, v.stageId); }, 1};
 }
 
 // ---- The body's shape and the queries against the walls
@@ -1457,6 +1462,53 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
     return {};
 }
 
+// Match, Main/Update (world-generation-gate declaration revision 2, 3): each Peer that connects to this Match World is
+// told its leg (WorldLeg, connection-scoped: it reaches the Client whichever World it runs).
+K::SystemResult TellWorldLeg(K::MessageReader<N::PeerConnected> connected, K::Res<ThisLeg> leg, K::MessageWriter<WorldLeg> tell) {
+    for (const N::PeerConnected* peer : connected.Read()) {
+        WorldLeg told = leg->leg;
+        told.peer = peer->peer;
+        tell.Send(std::move(told));
+    }
+    return {};
+}
+
+// Client, Main/Update: follows the Match from one World to the next (world-generation-gate declaration revision 2, 3;
+// net's NetJoin::Manual). The legs the connection was told (WorldLeg) are kept by Match World generation, across Client
+// Worlds. A World that mirrors a Match World moves on once it was told that World was replaced and knows the leg of the
+// replacing one (in either order). A World that mirrors none joins the newest Match World it knows when that one plays
+// its own leg; else it moves on to that one's leg (the Client's program builds the game again on it).
+K::SystemResult FollowWorldLeg(K::MessageReader<N::FromServerWorld<WorldLeg>> legs, K::MessageReader<N::ServerWorldReplaced> replaced,
+                               K::Res<N::NetReplicaState> replica, K::Res<ThisLeg> own, K::ResMut<KnownLegs> known,
+                               K::ResMut<LegFollow> follow, K::MessageWriter<N::JoinServerWorld> join) {
+    const auto told = legs.Read();
+    if (!told.empty()) {
+        for (const N::FromServerWorld<WorldLeg>* leg : told) known->byGeneration[leg->generation] = leg->message;
+        while (known.Read().byGeneration.size() > kKnownLegs) known->byGeneration.erase(known->byGeneration.begin());
+    }
+    for (const N::ServerWorldReplaced* notice : replaced.Read()) {
+        if (notice->generation > follow.Read().replaced) follow->replaced = notice->generation;
+    }
+    if (follow.Read().moveTo) return {};
+    const auto& byGeneration = known.Read().byGeneration;
+    if (const std::optional<std::uint32_t> mirrored = replica->generation) {
+        const std::uint32_t to = follow.Read().replaced;
+        if (to <= *mirrored) return {};
+        if (const auto found = byGeneration.find(to); found != byGeneration.end()) follow->moveTo = found->second;
+        return {};
+    }
+    if (byGeneration.empty()) return {};
+    const auto& [generation, leg] = *byGeneration.rbegin();
+    if (!leg.SameLeg(own->leg)) {
+        follow->moveTo = leg;
+        return {};
+    }
+    if (follow.Read().joined == generation) return {};
+    follow->joined = generation;
+    join.Send(N::JoinServerWorld{generation});
+    return {};
+}
+
 // Match, Main/Update after LeaveOnRequest, TakeHandIns and SeatHandedIn, before SettleRounds: each player whose user
 // left the match by itself (SeatedPlayers::leavingAsDead, in the order noted) dies as a death does (inventory-i4-death
 // declaration 4.8; the user's decision, revision 6): where the death rules leave the items on a corpse (items.on_death),
@@ -1707,42 +1759,36 @@ K::SystemResult ControlOwnPlayer(K::Query<K::Read<N::Peer>, K::Without<N::PeerCo
     return {};
 }
 
-// Client: whether it plays the Match's team rule and arena with the same content (MatchInfo), once the Match has said
-// its walls. Another team rule or arena, or the same one with other rules or walls, is a content mismatch
-// (ContentMismatch): a World plays one team rule and one arena, so the program builds another World or leaves
-// (big-map declaration 15.3; map-is-map declaration 2.3). The team rule, the rules and another arena are known at once
-// (this World need not read its own map first); the same arena's walls are compared once this World has built its own.
-K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rules, K::Res<ActiveRules> active, K::Res<MapLoad> load,
-                                   K::ResMut<ContentMismatch> mismatch) {
+// Client: whether it plays the Match's leg with the same content (MatchInfo), once the Match has said its walls (their
+// digest is not 0). The leg itself (arena, team rule, stage) is the same: a Client World joins only a Match World of its
+// own leg (FollowWorldLeg; world-generation-gate declaration revision 2, 3), so the reason names this World's (ThisLeg).
+// Other rules, another character or the same arena with other data, furnishing or walls is a content mismatch
+// (ContentMismatch): the program leaves (big-map declaration 15.3; map-is-map declaration 2.3). The rules and the
+// character are known at once (this World need not read its own map first); the arena's walls are compared once this
+// World has built its own.
+K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rules, K::Res<ActiveRules> active, K::Res<ThisLeg> thisLeg,
+                                   K::Res<MapLoad> load, K::ResMut<ContentMismatch> mismatch) {
     const MatchInfo& match = *info;
-    if (match.arenaId.empty() || match.wallsDigest == 0 || mismatch.Read().kind != MismatchKind::None || mismatch.Read().same) return {};
+    if (match.wallsDigest == 0 || mismatch.Read().kind != MismatchKind::None || mismatch.Read().same) return {};
     const GameRules& own = *rules;
+    const WorldLeg& leg = thisLeg->leg;
     MismatchKind kind = MismatchKind::None;
     std::string reason;
-    if (match.teamRulesId != active->teamRulesId) {
-        kind = MismatchKind::TeamRules;
-        reason = "the Match plays team rule '" + match.teamRulesId + "', this game '" + active->teamRulesId + "'";
-    } else if (match.stageId != active->stageId) {
-        kind = MismatchKind::Stage;
-        reason = "the Match plays stage '" + match.stageId + "', this game '" + active->stageId + "'";
-    } else if (match.rulesDigest != active->rulesDigest) {
+    if (match.rulesDigest != active->rulesDigest) {
         kind = MismatchKind::Rules;
-        reason = "team rule '" + match.teamRulesId + "' on stage '" + match.stageId + "' differs from the Match's (rules digest)";
+        reason = "team rule '" + leg.teamRulesId + "' on stage '" + leg.stageId + "' differs from the Match's (rules digest)";
     } else if (match.characterDigest != own.characterDigest) {
         kind = MismatchKind::Character;
         reason = "the character differs from the Match's (character digest: skeleton, clips, hit shapes)";
-    } else if (match.arenaId != own.arena.id) {
-        kind = MismatchKind::Arena;
-        reason = "the Match plays arena '" + match.arenaId + "', this game '" + own.arena.id + "'";
     } else if (match.arenaDigest != own.arenaDigest) {
         kind = MismatchKind::ArenaData;
-        reason = "arena '" + match.arenaId + "' differs from the Match's (arena digest: map, bounds, floor, kill height, spawns)";
+        reason = "arena '" + leg.arenaId + "' differs from the Match's (arena digest: map, bounds, floor, kill height, spawns)";
     } else if (match.sceneDigest != own.sceneDigest) {
         kind = MismatchKind::Scene;
-        reason = "arena '" + match.arenaId + "' is furnished otherwise than the Match's (scene digest)";
+        reason = "arena '" + leg.arenaId + "' is furnished otherwise than the Match's (scene digest)";
     } else if (load->stage == MapStage::Done && match.wallsDigest != own.wallsDigest) {
         kind = MismatchKind::Walls;
-        reason = "arena '" + match.arenaId + "' differs from the Match's (walls digest)";
+        reason = "arena '" + leg.arenaId + "' differs from the Match's (walls digest)";
     }
     if (kind == MismatchKind::None) {
         if (load->stage == MapStage::Done) mismatch->same = true;
@@ -1750,9 +1796,8 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
     }
     ContentMismatch& found = mismatch.Get();
     found.kind = kind;
-    found.matchArena = match.arenaId;
-    found.matchTeamRules = match.teamRulesId;
-    found.matchStage = match.stageId;
+    found.matchArena = leg.arenaId;
+    found.matchTeamRules = leg.teamRulesId;
     found.reason = std::move(reason);
     return {};
 }
@@ -1766,7 +1811,7 @@ struct ArenaLoading final {
     static constexpr bool kInSummary = false;
     // The map's asset id (ArenaContent::map).
     std::string map{};
-    // The authority (the Match, a Local World): MatchInfo says its arena and walls.
+    // The authority (the Match, a Local World): MatchInfo says its walls.
     bool announce = false;
     AS::AssetExecutor* jobs = nullptr;
     AS::Handle<VM::VoxelMapAsset> handle{};
@@ -1841,10 +1886,7 @@ K::SystemResult LoadArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
     }
     const std::uint64_t digest = boxes.Digest();
     rules->wallsDigest = digest;
-    if (arena.announce) {
-        info->arenaId = rules.Read().arena.id;
-        info->wallsDigest = digest;
-    }
+    if (arena.announce) info->wallsDigest = digest;
     walls.Insert(kArenaEntity, P::Collider{P::Shape{std::move(boxes)}});
     load->stage = MapStage::Done;
     return {};
@@ -2387,6 +2429,16 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // What a step took off the ground (written by the authority's MoveItems, read by its SearchItems), after the weapon
     // picked up: every authority number before it stays.
     A::AuthorityEntry(setup).Message<TakenOffGround>("TakenOffGround");
+    // The leg of each Match World (world-generation-gate declaration revision 2, 3). WorldLeg itself is the
+    // Product's (SetGameNet): the net Module registers it in every networked World.
+    if (networked) r.Resource<ThisLeg>({.name = "ThisLeg"});
+    if (end == WorldEnd::Match) r.AddSystem<&TellWorldLeg>(FrameSystem("TellWorldLeg", update, N::OnServer()));
+    if (end == WorldEnd::Client) {
+        r.Resource<KnownLegs>({.name = "KnownLegs"});
+        r.Resource<LegFollow>({.name = "LegFollow"});
+        setup.CarryOver<KnownLegs>("KnownLegs");
+        r.AddSystem<&FollowWorldLeg>(FrameSystem("FollowWorldLeg", update, N::OnClient()));
+    }
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
@@ -2411,6 +2463,15 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(CarriedAtEntry{options.carried, {}});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
         world.SetResource(NextLeg{.exists = end == WorldEnd::Match && options.movesOn, .due = false, .expect = {}});
+        if (end != WorldEnd::Local) {
+            world.SetResource(ThisLeg{WorldLeg{0, arena.id, options.content->rules.teamRules[options.teamRules].id,
+                                               options.content->rules.stages[options.stage].id}});
+        }
+        if (end == WorldEnd::Client) {
+            // The legs known come over from the Client World before (CarryOver, put before every prepare function).
+            if (world.Resource<KnownLegs>() == nullptr) world.SetResource(KnownLegs{});
+            world.SetResource(LegFollow{});
+        }
         world.SetResource(ActiveRules{options.content->rules.teamRules[played.teamRules].id, options.content->rules.stages[played.stage].id, played.digest});
         // The arena's furnishing: every object of its scene, at every end with the same ids -- with a net, placed at
         // both ends (net's Placed: the Match attaches them, it never spawns them).
@@ -2425,18 +2486,15 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         start.expect.erase(std::unique(start.expect.begin(), start.expect.end()), start.expect.end());
         start.deadlineSeconds = end == WorldEnd::Local ? 0 : options.startDeadlineSeconds;
         world.SetResource(std::move(start));
-        // The Match (and a Local World) says which arena it plays once its walls are built (LoadArena); a Client's
-        // MatchInfo comes from the Match.
+        // The Match (and a Local World) says its walls once they are built (LoadArena); a Client's MatchInfo comes from
+        // the Match.
         MatchInfo info;
         if (end != WorldEnd::Client) {
-            info.teamRulesId = options.content->rules.teamRules[played.teamRules].id;
-            info.stageId = options.content->rules.stages[played.stage].id;
             info.rulesDigest = played.digest;
             info.arenaDigest = arenaDigest;
             info.sceneDigest = sceneDigest;
             info.characterDigest = options.content->characterDigest;
             info.matchId = options.matchId;
-            info.legsPlayed = options.legsPlayed;
         }
         if (end == WorldEnd::Match && options.expectUsers.empty()) info.phase = MatchPhase::Playing;
         world.SetResource(std::move(info));
@@ -2454,8 +2512,8 @@ WT::WorldTimeOptions StepsAfterGenerating() {
     return time;
 }
 
-// The options the Match's World is built with: with an expedition's progress, its leg, the users its start waits for,
-// whether the Match moves on from it and how many legs it played before (WorldOptions::expedition).
+// The options the Match's World is built with: with an expedition's progress, its leg, the users its start waits for
+// and whether the Match moves on from it (WorldOptions::expedition).
 WorldOptions OnProgressLeg(WorldOptions options) {
     if (!options.expedition) return options;
     const ExpeditionProgress& progress = *options.expedition;
@@ -2466,7 +2524,6 @@ WorldOptions OnProgressLeg(WorldOptions options) {
     options.expectUsers = progress.expectUsers;
     options.movesOn = LegAfter(expedition, progress.leg).has_value() &&
                       !options.content->RulesOf(WorldEnd::Match, options.teamRules, leg.stage).tables.entry.carried;
-    options.legsPlayed = progress.legsPlayed;
     return options;
 }
 
@@ -2477,7 +2534,8 @@ O::WorldDescription Describe(WorldOptions options, const N::NetRole role) {
     // here (an empty list is every unit the Product carries).
     world.units = {"entity_ids", "world_time", "world_asset", "rollback", "authority", "net", "transform", "physics_3d"};
     world.options.Set(StepsAfterGenerating());
-    world.options.Set(N::NetWorldOptions{role, std::nullopt});
+    // A Client World joins the Match World that plays its own leg (FollowWorldLeg).
+    world.options.Set(N::NetWorldOptions{role, std::nullopt, role == N::NetRole::Client ? N::NetJoin::Manual : N::NetJoin::Automatic});
     world.options.Set(role == N::NetRole::Server ? kMatchIds : kClientIds);
     world.options.Set(A::AuthorityOptions{std::make_shared<A::ServerAuthorityStrategy>()});
     world.dynamicInsert = false;
@@ -2501,7 +2559,8 @@ O::WorldDescription Describe(WorldOptions options, const N::NetRole role) {
 O::WorldDescription MatchWorld(WorldOptions options) { return Describe(std::move(options), N::NetRole::Server); }
 
 Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, const GameContent& content, ExpeditionProgress& progress) {
-    const NextLeg* next = std::as_const(product.World("Game").GetWorld()).Resource<NextLeg>();
+    const K::World& world = std::as_const(product.World("Game").GetWorld());
+    const NextLeg* next = world.Resource<NextLeg>();
     if (next == nullptr || !next->due) return false;
     const std::optional<std::size_t> after = LegAfter(content.expeditions[progress.expedition], progress.leg);
     GYO_ASSERT(after.has_value() && "NextLeg is due only when the expedition has a leg after this one");
@@ -2509,7 +2568,6 @@ Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, c
     ExpeditionProgress before = progress;
     progress.leg = *after;
     progress.expectUsers = next->expect;
-    ++progress.legsPlayed;
     if (auto replaced = product.ReplaceWorld("Game", {}); !replaced) {
         progress = std::move(before);
         return Base::Err(std::move(replaced).error());
@@ -2613,6 +2671,12 @@ K::EntityId OwnPlayer(K::World& world) {
         if (owner != nullptr && owner->userId == user->userId && world.Get<PlayerInput>(id) != nullptr) return id;
     }
     return 0;
+}
+
+void SetGameNet(N::NetProductOptions& options) {
+    options.channels = NetChannels();
+    N::AddConnectionMessage<WorldLeg>(options, "WorldLeg", std::string(kMatchFlowChannel), WorldLegCodec(),
+                                      [](const WorldLeg& m) -> std::optional<K::EntityId> { return m.peer; });
 }
 
 } // namespace object_fps_pvp::world

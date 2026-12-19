@@ -35,3 +35,29 @@ Owner：架構（GYO2 主會話開的「任務卡」gyo2 搬 master 準備）。
 ## 核准（同日）
 
 使用者 2026-12-17 核准整份宣告（HANDOFF `v8-arch-gyo2-1217-approve-529`，原話「核准」）；7.2 公開 snapshot 原話「照建議」＝A 照常發布（主會話推薦 A）。宣告狀態改成已核准、7.2 寫成 A、搬遷步驟 5 補上發布後的確認。搬遷與健檢 H 都還沒開始：等主會話判閘門第 1 條（開工條件）成立後，和突變佇列卡一起定 H 的 head。
+
+## Module 級審核的標準與規範（2026-12-18）
+
+使用者在本卡直接交代：「搬到master後，做一個模塊級別的機制和設計審核，當然要以 Game Engine 為標準。目標是找到哪些膠水設計，以及硬編碼的地方、魔術數，特定的場景做的結構機制。你先做一套標準、和規範。我們商討之後在用這些標準和規範看看現在的GYO的設計。」
+
+寫了 `docs/architecture/target/v2/module-audit-standard.zh-Hant.md`：從 Bevy、Godot、Unity Netcode、flecs、avian 的原始碼歸納五個做法 R1～R5（附檔名與行號），定四類問題的定義、信號、不算的情況，以及步驟、發現的格式、嚴重度。批次表〈每批的設計審查〉的 6 項沿用，不重新定義。
+
+商討：使用者修正 D 類（為特定場景的結構，在遊戲層沒問題，在 Engine 是風險信號；場景指遊戲的功能 case，不是 ECS 那種遊戲通用的 case），我用例子表複述，使用者回「理解正確」；第 8 節 Q1～Q8 使用者回「照建議」。「預設帶的 Module 讓不用它的遊戲付成本」沒有給建議，本卡判這次不查。
+
+只寫文件，沒有審 GYO 的程式、沒有建置或測試。審核在搬 master 後開始，先試審 `world_time`、`ui`＋`world_ui`、`net`。
+
+## 全體構成圖與試審第一版（2026-12-18）
+
+使用者：「先出一版，我會去看的。而且我們會圍繞這些設計進行套路。可以的話，給出一個整體架構圖（日文）。」照標準 Q6 先試審三個 Module（不等搬 master，主會話已知並在〈後續小事〉註記）。
+
+- 全體構成圖 `diagrams/engine-module-map.ja.svg`：由 `config/modules.csv`、`config/plugins.csv` 生成（生成腳本放在主 checkout 的 `build/evidence/v8-arch-gyo2-module-audit-pilot/gen_map.py`）。這張圖的 commit `890b5885a` 晚於 #533 的合併 3 分鐘，所以沒有隨 #533 進 gyo2；主會話決定和試審總結放進同一張 PR。
+- 試審：3 個 Opus／high 子 agent（general-purpose、只讀），各審一個 Module，報告放在 `build/evidence/v8-arch-gyo2-module-audit-pilot/`。本卡每份抽查 3～5 項事實，都成立；net 的 `if (rolling…)` 分支數，報告寫 24，本卡數到 20。總結寫在 `module-audit-pilot.zh-Hant.md`：發現 32 項（機制級 3），D 類 0；要使用者決定的 U1～U7；標準的校正 S1～S13。
+- 沒有建置，也沒有跑測試；`mtu` 超過 2048 會丟包（MA-net-1）是讀程式推出來的，未實測。
+
+## 健檢 H 前的 stale 預查（2026-12-19）
+
+主會話通知 #527 合併（`2528e3ff5`），H 的 head 定為 `58d772a68`。本卡照宣告第 4.0 節第 5 條，在 head 上用 git 物件預查全部 93 份清單、6098 條的 `find`，比對方式和 runner 的 `find_replace.mutate` 相同；只讀 git 物件，沒有建置。
+
+- 新出現 2 條 stale：`orchestration_mutations.json` 的 `or-skeleton-after-units`、`wg-skeleton-off-unregistered`。#527 的 `e04c572d8` 在 `Product.cpp` 的 `own0` 加了 `WorldSwap` 的登記，兩條的 `find` 都跨過這一處。修法：在 `find` 與 `replace` 兩邊都補上這一行，突變要驗的東西不變。本機 `run_mutations.py --only` 跑過，結果 2/2 killed。
+- authority_scan 18 條的 `file` 是相對於自己目錄的路徑，換算之後全部只出現一次。
+- 處理（主會話定 A′）：突變佇列卡在收到通知之前，已經在 `58d772a68` 開跑 `gyo2-health-game`，讓它照舊跑完；kernel 和 rest 等這張 PR 合併後，在新的 tip 跑。兩個 head 只差這份清單，game 的清單和它打的程式碼逐位元相同。

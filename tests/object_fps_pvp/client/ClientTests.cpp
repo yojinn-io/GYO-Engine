@@ -269,6 +269,24 @@ std::shared_ptr<const PC::MerchantContent> ShippedMerchants(const PW::GameConten
     return std::make_shared<const PC::MerchantContent>(std::move(*merchants));
 }
 
+// The Client's end of a memory link that loses the datagrams drop says to lose, as they arrive (none: it loses none).
+class LosingLink final : public N::Link {
+public:
+    using Drop = std::function<bool(std::span<const std::byte>)>;
+    LosingLink(N::MemoryLink inner, std::shared_ptr<Drop> drop) : inner_(std::move(inner)), drop_(std::move(drop)) {}
+    N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override { return inner_.Send(to, datagram); }
+    N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override {
+        while (true) {
+            auto received = inner_.Receive(buffer);
+            if (!received || !received->has_value() || !*drop_ || !(*drop_)(buffer.first((*received)->size))) return received;
+        }
+    }
+
+private:
+    N::MemoryLink inner_;
+    std::shared_ptr<Drop> drop_;
+};
+
 struct Setup final {
     // The player's directory when the test gives none (a multiplayer game reads the save before it enters).
     TempDirectory ownDirectory;
@@ -278,6 +296,8 @@ struct Setup final {
     std::unique_ptr<GYO::Engine::Threads::WorkerPool> pool;
     std::unique_ptr<WA::WorkerPoolExecutor> executor;
     std::unique_ptr<O::Product> match, client, other;
+    // Which of the Match's datagrams the Client loses (none: it loses none).
+    std::shared_ptr<LosingLink::Drop> loseAtClient = std::make_shared<LosingLink::Drop>();
 
     // framesPerStep: the Client's frames per fixed step (a real Client draws several frames a step); the Match and the
     // other Client run one frame (one step) every framesPerStep frames, and the clock moves by a Client frame.
@@ -388,9 +408,9 @@ struct Setup final {
         O::ProductDescription description;
         description.name = "pvp-client";
         N::NetProductOptions net;
-        net.channels = object_fps_pvp::world::NetChannels();
+        object_fps_pvp::world::SetGameNet(net);
         net.role = N::NetRole::Client;
-        net.link = std::make_shared<N::MemoryLink>(first.second);
+        net.link = std::make_shared<LosingLink>(first.second, loseAtClient);
         net.clock = reader;
         // Whom it connects to (net-connect-target: the game screen's NetConnectTarget, put by the Sim World's build).
         PC::ClientStart start;
@@ -448,7 +468,7 @@ struct Setup final {
             Frame();
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
-        REQUIRE_FALSE(waiting());
+        REQUIRE_FALSE_MESSAGE(waiting(), "[pvp-client-loaded] the game is loaded and playing");
     }
     // Frames until the game shows: loaded (Loaded), the loading screen's work done and the match started, the loading
     // page gone (its request is applied the next frame) and the pointer taken by the game (the first frame without the
@@ -1579,7 +1599,7 @@ TEST_CASE("client: a game whose Match plays another team rule is built again on 
         Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, other, 0, ShippedContent());
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
                         "[pvp-team-rules-left] a team rule with other rules is not played");
-        CHECK_MESSAGE(setup.Screen().status.find("の規則が Match と違います") != std::string::npos, setup.Screen().status);
+        CHECK_MESSAGE(setup.Screen().status.find("の規則が Match と違います") != std::string::npos, "[pvp-team-rules-left] " << setup.Screen().status);
     }
     {
         // Another character (the user's decision U1): not played again, back with the reason.
@@ -4649,6 +4669,49 @@ TEST_CASE("client: gateway: a game that ends on its own goes back to the lobby w
     CHECK_MESSAGE(setup.client->Buffer().Find<N::NetService>()->Client() == nullptr, "no connection is made again");
 }
 
+namespace {
+
+// A server message only the Match registers: its World's registration differs from the Client's.
+struct MatchOnlyNote final {
+    K::EntityId peer = 0;
+    std::uint32_t value = 0;
+};
+inline void HashValue(K::Hasher& h, const MatchOnlyNote& v) {
+    HashValue(h, v.peer);
+    HashValue(h, v.value);
+}
+O::WorldDescription WithMatchOnlyNote(O::WorldDescription description) {
+    description.build = [inner = std::move(description.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Message<MatchOnlyNote>({.name = "test.MatchOnlyNote"});
+        N::NetEntry net(setup);
+        net.ServerMessage<MatchOnlyNote>(
+            "test.MatchOnlyNote", std::string(PW::kMatchFlowChannel),
+            N::Codec<MatchOnlyNote>{[](N::NetWriter& w, const MatchOnlyNote& v) { w.Value(v.value); },
+                                    [](N::NetReader& r, MatchOnlyNote& v) { return r.Value(v.value); }, 1},
+            [](const MatchOnlyNote& m) { return std::optional<K::EntityId>(m.peer); });
+    };
+    return description;
+}
+
+} // namespace
+
+TEST_CASE("client: a Match World that refuses the Client's World sends the game back to the lobby, which says why; the Match frees its place") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), 0, nullptr, {}, WithMatchOnlyNote);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
+                    "[pvp-refused-lobby] the game screen went back to the lobby");
+    CHECK_MESSAGE(setup.Screen().status.find("合いません") != std::string::npos, "[pvp-refused-reason] " << setup.Screen().status);
+    CHECK_MESSAGE(setup.Notes().endReason.find("registration hash") != std::string::npos, "[pvp-refused-reason] " << setup.Notes().endReason);
+    setup.Frames(60);
+    K::World& match = GameWorld(*setup.match);
+    bool stays = false;
+    for (const K::EntityId id : match.Entities()) {
+        const auto* peer = match.Get<N::Peer>(id);
+        stays = stays || (peer != nullptr && peer->userId == 1);
+    }
+    CHECK_FALSE_MESSAGE(stays, "[pvp-refused-freed] the Match still holds the refused Client's connection");
+}
+
 TEST_CASE("client: a Match that closes the connection sends the game back to the lobby; it does not connect again") {
     Setup setup;
     REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }));
@@ -6213,7 +6276,7 @@ struct NetworkClient final {
         O::ProductDescription description;
         description.name = "pvp-client";
         N::NetProductOptions net;
-        net.channels = object_fps_pvp::world::NetChannels();
+        object_fps_pvp::world::SetGameNet(net);
         net.role = N::NetRole::Client;
         description.options.Set(net);
         PC::ClientStart start;
@@ -9460,17 +9523,20 @@ namespace {
 // A multiplayer game on the first leg of an expedition of the test's own (the shipped safehouse, then the leg next, then
 // the safehouse again; survival: each sets off alone), its save as
 // MultiSave() in directory. The Match's program moves on after each of its frames; the other Client's World is built
-// again on the leg its World was told the Match plays (its MatchInfo), as a Client that follows does.
+// again on the leg its World says (world::LegFollow::moveTo: told the Match's World was replaced and that World's leg,
+// WorldLeg), as a Client that follows does.
 struct LegsGame {
     std::shared_ptr<const PW::GameContent> content;
     std::shared_ptr<PW::ExpeditionProgress> progress;
     std::shared_ptr<Leg> otherLeg = std::make_shared<Leg>(Leg{SafehouseArena(), SafehouseStage()});
+    // What the other Client was told.
+    std::shared_ptr<LegsTold> otherTold = std::make_shared<LegsTold>();
     std::unique_ptr<Setup> setup;
     explicit LegsGame(const TempDirectory& directory, const Leg next) {
         WriteStart(directory, MultiSave());
         auto [legs, expedition] = WithExpedition(ShippedContent(), {Leg{SafehouseArena(), SafehouseStage()}, next});
         content = std::move(legs);
-        progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}, 0});
+        progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}});
         setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
                                         std::function<void(PC::ClientStart&)>{}, nullptr, content, Survival(), nullptr,
                                         [progress = progress](PW::WorldOptions& options) {
@@ -9478,14 +9544,14 @@ struct LegsGame {
                                             options.expedition = progress;
                                         });
         setup->other = BuildClient(content, std::make_shared<N::MemoryLink>(setup->second.second), 2, [c = setup->clock] { return *c; },
-                                   SafehouseArena(), Survival(), {}, SafehouseStage(), LegOf(otherLeg));
+                                   SafehouseArena(), Survival(), NotingLegs(otherTold), SafehouseStage(), LegOf(otherLeg));
         setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
         setup->afterOtherFrame = [this] {
-            const PW::MatchInfo& info = *GameWorld(*setup->other).Resource<PW::MatchInfo>();
-            const auto arena = content->FindArena(info.arenaId);
-            const auto stage = content->FindStage(info.stageId);
-            if (!arena || !stage || (Leg{*arena, *stage} == *otherLeg)) return;
-            *otherLeg = Leg{*arena, *stage};
+            const PW::LegFollow* follow = GameWorld(*setup->other).Resource<PW::LegFollow>();
+            if (follow == nullptr || !follow->moveTo) return;
+            const std::optional<Leg> next = LegNamed(*content, *follow->moveTo);
+            REQUIRE(next.has_value());
+            *otherLeg = *next;
             REQUIRE(static_cast<bool>(setup->other->ReplaceWorld("Game", {})));
         };
     }
@@ -9538,6 +9604,7 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     CHECK(setup.Screen().screen == PC::Screen::MultiGame);
 
     // The own player sets off; once his cutscene is over and he is ready, the Match moves on, and the Client follows.
+    const std::uint32_t epochBefore = setup.Sim().Resource<N::NetReplicaState>()->epoch;
     const int cutscene = GateCutsceneFrames(setup, setup.Sim());
     TapE(setup);
     const std::string corners = ShippedContent()->arenas[BareArena()].id;
@@ -9569,6 +9636,8 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     CHECK_MESSAGE(game.Connection() == before, "[pvp-legs-client-connection] on its connection");
     CHECK_MESSAGE((setup.Screen().entry.has_value() && setup.Screen().entry->request == request), "[pvp-legs-client-entry] with its entry");
     CHECK_MESSAGE(rejected == 0, "[pvp-legs-client-rejected] the older World refused no spawn of the newer");
+    CHECK_MESSAGE(setup.Sim().Resource<N::NetReplicaState>()->epoch == epochBefore + 1,
+                  "[pvp-legs-client-once] the Client builds its game once on the next leg (its map read once)");
     CHECK_MESSAGE(loadingShown, "[pvp-legs-client-loading] the loading screen covers the leg's loading");
     REQUIRE_MESSAGE((PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready), "[pvp-legs-start] the leg starts");
     CHECK_MESSAGE(game.Match().Resource<PW::MatchInfo>()->phase == PW::MatchPhase::Playing, "[pvp-legs-start] once both are ready");
@@ -9576,6 +9645,53 @@ TEST_CASE("client: legs: both Clients follow the Match to its next leg on their 
     CHECK_MESSAGE(PW::OwnPlayer(setup.Sim()) == PlayerOf(game.Match(), 1), "[pvp-legs-client-follows] its own player is the Match's");
     CHECK_MESSAGE(PlayerOf(GameWorld(*setup.other), 2) == PlayerOf(game.Match(), 2), "[pvp-legs-client-follows] and the other's");
     CHECK_MESSAGE(setup.match->Generating("Game") == false, "the Match's World generated");
+}
+
+TEST_CASE("client: legs: the new Match World's ServerWorld and leg lost twice, the Client follows once they come") {
+    TempDirectory directory;
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    LegsGame game(directory, Leg{BareArena(), *training});
+    Setup& setup = *game.setup;
+    setup.Shown();
+    const PW::PlayerInput look = game.AtGate();
+    // From now on the Match sends the Client nothing else on the flow's channel: its first two datagrams with it (the
+    // new World's WorldLeg and its first resend) are lost; the next one arrives. The new World's ServerWorld goes in the
+    // same frame (written when its Peer is made, WorldLeg at its PeerConnected): it is in those datagrams, lost with them
+    // (which comes first when they travel apart is net's T12).
+    const std::size_t flow = *setup.client->Buffer().Find<N::NetService>()->ChannelIndex(PW::kMatchFlowChannel);
+    auto lost = std::make_shared<int>(0);
+    auto withServerWorld = std::make_shared<int>(0);
+    *setup.loseAtClient = [flow, lost, withServerWorld](const std::span<const std::byte> datagram) {
+        const auto summary = N::Connection::Inspect(datagram);
+        if (!summary) return false;
+        const bool onFlow = summary->piecesPerChannel.size() > flow && summary->piecesPerChannel[flow] != 0;
+        if (onFlow && *lost < 2) {
+            ++*lost;
+            const bool structure = summary->piecesPerChannel.size() > N::kStructureChannel && summary->piecesPerChannel[N::kStructureChannel] != 0;
+            if (structure) ++*withServerWorld;
+            return true;
+        }
+        return false;
+    };
+    OtherUsesGate(setup, look);
+    TapE(setup);
+    const std::string corners = ShippedContent()->arenas[BareArena()].id;
+    // The Client's game is built again (its Sim World starts generating) only once: on the leg it is told, not on one
+    // it knew before.
+    int builds = 0;
+    bool generating = setup.client->Generating("Sim");
+    const bool followed = FramesUntil(setup, [&] {
+        const bool now = setup.client->Generating("Sim");
+        if (now && !generating) ++builds;
+        generating = now;
+        return setup.Screen().arena == corners;
+    }, 6000);
+    REQUIRE(*lost == 2);
+    REQUIRE_MESSAGE(*withServerWorld == 2, "the new World's ServerWorld was lost with its leg");
+    REQUIRE_MESSAGE(followed, "[pvp-legs-client-late-announce] the Client follows once it is told where");
+    CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-legs-client-late-announce] the leg's stage");
+    CHECK_MESSAGE(builds == 1, "[pvp-legs-client-late-announce] built again once, on the leg it is told: " << builds);
 }
 
 TEST_CASE("client: legs: the leg that takes the carried items is handed them in when it is reached") {
