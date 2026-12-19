@@ -1,0 +1,45 @@
+<!-- batch: v8-arch-gyo2-harness-hooks -->
+# 2026-12-20 L1 前的本機檢查與 hook（`v8-arch-gyo2-harness-hooks`）
+
+Owner：「任務卡」harness 調整（GYO2 主會話開）。分支 `claude/harness-hooks`，PR #545。宣告 `docs/architecture/target/v2/harness-hooks-declaration.zh-Hant.md`（修訂 3），核准頁 `harness-hooks-merge-approval.zh-Hant.md`。
+
+## 做了什麼
+
+- **第 0 步**（`017d5d079`、`9d7abaa2e`）：
+  - 拿掉 6 處 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`。
+  - `-Wshadow` 修 3 處：`PickupTests.cpp:812`、`SafehouseTests.cpp:512`，以及第 1 步量到的 `GPUDevice.cpp:2358`。
+- **SDL 對照 2 重做**（Linux 主機 8 CPU）：
+  - `014d4fea4`＋修正從頭建：1000 s 成功。
+  - 增量建到 `8e1e9271e`＋修正：790 s 成功（12-19 修正前，這一步失敗）。
+  - wayland 標頭重新產生，`WL_FIXES_ACK_GLOBAL_REMOVE_SINCE_VERSION` 在；容器裡的修正和 commit 的 diff 相同。
+  - 證據：`build/evidence/v8-arch-gyo2-harness-hooks/control2/`。
+- **第 1 步量測**：
+  - Linux：用 `local_check.py` 的 Linux 段，4 CPU／8 GiB 端到端跑。冷建置＋警告閘＋全 `ctest -L cpu` 1898 s；改一個 `.cpp` 的增量 180 s；347 個 cpu 測試兩次都全過。
+  - Mac（Intel MacBook）：全部目標 `-Wshadow` 從頭建 1565 s，`-Wshadow` 只剩 1 條。
+  - 兩邊的首次建置都超過 20 min，hook 與 Mac 段先只提示（宣告第 6.1 節）。
+- **hook 本體**（`build/ci/local/`）：
+  - `local_check.py`：`run` 跑三段（文件段、Mac 段、Linux 段），結果以 tree hash 記在主 checkout 的 `build/evidence/local-check/`；`gate` 是 PreToolUse 的 hook。
+  - `hint_hook.py`：壓縮後重新載入；時間盒用 hook 自己的時間戳計時。
+  - 判定值放在 `local_check.json`；設定檔是 `.claude/settings.json`。
+- **機制台帳**：`harness-mechanism-ledger.zh-Hant.md`，6 列。HANDOFF 加了 `-1220-mechanism-ledger`、`-1220-main-checkout-ff` 兩列。〈後續小事〉兩列。
+
+## 實作中改的（宣告修訂 1～3，主會話判）
+
+- **hook 從主 checkout 讀**：官方文件寫明，桌面版的工作樹會話從主 checkout 讀 settings 與 hooks。宣告原本寫「跟著分支走」，不成立。改成主會話每次合併後，讓主 checkout fast-forward 跟上 master。
+- **時間盒不解析會話紀錄**：會話紀錄的格式是內部的，改用 hook 自己的時間戳。
+- **Mac 段、hook 先只提示**：首次建置超過 20 min。「只提示」的做法是放行、把理由注入給 Claude（`additionalContext`，不給 `permissionDecision`）、寫 log。
+
+## 驗證
+
+- `tests/common/ci`：整套通過（`build.ci`），新加的 `test_local_check.py` 28 個、`test_hint_hook.py` 5 個。
+- 條款突變：`tests/common/ci/harness_hooks_mutations.json`，Mac 本機 10/10 killed。
+- **沒做的**：宣告第 9 節說要在改動行自動產生 Python 突變，這件沒做。repo 沒有 Python 的自動產生工具（對照組 `gen.py` 只處理 C++），改動行目前只靠 10 條條款突變守住。Python 的自動產生交 `harness-mutation-select`（已轉主會話）。
+- **未確認**：
+  - 桌面版從主 checkout 讀 hook 這點，還沒實測。
+  - 只回 `additionalContext`、不給 decision 時，會不會照常走權限流程。
+  - 兩點都等主 checkout 跟上後，在實際會話測。
+- L1：未跑（draft）。
+
+## 審查
+
+（設計審查、純淨 Code Review、敵對式檢查的結果補在這裡）
