@@ -2,25 +2,28 @@
 """The local check before L1, and the push gate that asks for its record.
 
 ``run`` checks the committed HEAD and records the result under its tree hash:
-  - documents: size limits and markers of the process documents (reported, not failing yet);
-  - Mac: an incremental build with -Wshadow in the worktree, its log checked by warning_gate.py (reported, not
-    failing, while ``mac.blocking`` is false);
-  - Linux: an incremental GCC build in a container on the Linux host (docker context), checked by
-    warning_gate.py, then every ``cpu`` test. The host gives way: fixed caps, one check at a time, and
-    when it is unreachable, busy past the queue limit or short of disk the check is degraded, not failed.
-A tree that differs from a passed tree only in documentation reuses its build result; a tree whose
-change from the base touches only documentation needs no build (build/ci/common/ci_scope.py decides both).
+  - documents: size limits and markers of the process documents;
+  - Mac: an incremental build with -Wshadow in the worktree, its log checked by the tree's warning_gate.py;
+  - Linux: an incremental GCC build in a container on the Linux host (docker context), checked by the tree's
+    warning_gate.py, then every test of the check's label. The host gives way: fixed caps, one check at a time;
+    when it is unreachable, busy past the queue limit, short of disk or cannot fetch the sources, the check is
+    degraded, not failed.
+  The Mac and Linux segments run at the same time. Each part blocks only while its ``blocking`` setting is true;
+  otherwise its findings are reported. A tree that differs from a passed tree of its branch only in documentation
+  reuses that build result; a tree whose change from the base is documentation only, or nothing, needs no build
+  (build/ci/common/ci_scope.py decides what documentation is).
 
-``gate`` is the PreToolUse hook of the Bash tool: a ``git push`` passes when the HEAD tree has a passed
-record, and is refused otherwise; while ``gate.blocking`` is false it passes anyway, tells Claude what it would have
-refused, and logs it. It never runs the check itself.
+``gate`` is the PreToolUse hook of the Bash tool: each revision a ``git push`` sends needs a passed record of its
+tree. While ``gate.blocking`` is false the push goes on, Claude is told what the gate would have refused, and it is
+logged. It never runs the check itself.
 """
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,10 +36,14 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "common"))
+sys.path.insert(0, str(HERE))
 
 import ci_scope  # noqa: E402
+from product_registry import TOOLCHAINS  # noqa: E402
+from support import evidence_folder, markdown_section, now  # noqa: E402
 
 SETTINGS = json.loads((HERE / "local_check.json").read_text(encoding="utf-8"))
+STEPS = ("network", "configure", "build", "warnings", "tests")
 
 
 class CheckError(RuntimeError):
@@ -46,14 +53,14 @@ class CheckError(RuntimeError):
 # ---------------------------------------------------------------- processes
 
 @dataclass
-class Shell:
-    """Runs processes; tests replace it."""
+class Runner:
+    """Runs processes without a shell; tests replace it."""
     cwd: Path
 
-    def run(self, args, *, input=None, timeout=None, cwd=None, log=None) -> subprocess.CompletedProcess:
+    def run(self, args, *, stdin=None, timeout=None, cwd=None, log=None) -> subprocess.CompletedProcess:
         out = open(log, "wb") if log else subprocess.PIPE
         try:
-            return subprocess.run(args, cwd=cwd or self.cwd, input=input, stdout=out,
+            return subprocess.run(args, cwd=cwd or self.cwd, input=stdin, stdout=out,
                                   stderr=subprocess.STDOUT if log else subprocess.PIPE, timeout=timeout, check=False)
         finally:
             if log:
@@ -66,27 +73,31 @@ class Shell:
         return result.stdout.decode(errors="replace").strip()
 
 
-def now() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
 # ---------------------------------------------------------------- the repository
 
 @dataclass
 class Repository:
-    shell: Shell
+    runner: Runner
+
+    @property
+    def root(self) -> Path:
+        return self.runner.cwd
 
     def git(self, *args) -> str:
-        return self.shell.text(["git", *args])
+        return self.runner.text(["git", *args])
 
     def tree(self, revision="HEAD") -> str:
-        return self.git("rev-parse", f"{revision}^{{tree}}")
+        return self.git("rev-parse", "--verify", f"{revision}^{{tree}}")
 
     def head(self) -> str:
         return self.git("rev-parse", "HEAD")
 
     def branch(self) -> str:
-        return self.git("rev-parse", "--abbrev-ref", "HEAD")
+        name = self.git("rev-parse", "--abbrev-ref", "HEAD")
+        return name if name != "HEAD" else "detached-" + self.head()[:12]
+
+    def branches(self) -> list[str]:
+        return self.git("for-each-ref", "--format=%(objectname)", "refs/heads").split()
 
     def base(self) -> str:
         return self.git("merge-base", SETTINGS["base_ref"], "HEAD")
@@ -95,26 +106,28 @@ class Repository:
         return self.git("status", "--porcelain", "--untracked-files=no") == ""
 
     def changed(self, old, new) -> list[str]:
-        return ci_scope.diff_paths(self.shell.cwd, old, new)
+        return ci_scope.diff_paths(self.root, old, new)
 
     def added(self, old, new) -> list[str]:
         listing = self.git("diff", "--no-renames", "--diff-filter=A", "--name-only", old, new)
         return [path for path in listing.splitlines() if path]
 
     def show(self, revision, path) -> str | None:
-        result = self.shell.run(["git", "show", f"{revision}:{path}"])
+        result = self.runner.run(["git", "show", f"{revision}:{path}"])
         return result.stdout.decode(errors="replace") if result.returncode == 0 else None
 
     def evidence(self) -> Path:
-        """build/evidence/local-check of the main checkout, shared by every worktree."""
-        common = Path(self.git("rev-parse", "--path-format=absolute", "--git-common-dir"))
-        return common.parent / "build" / "evidence" / "local-check"
+        return evidence_folder(self.root)
 
 
-def only_documentation(paths) -> bool:
-    """ci_scope's rule for a change L1 skips: non-empty and all under docs/."""
-    paths = list(paths)
-    return bool(paths) and all(ci_scope.is_documentation(path) for path in paths)
+def binary_dir(presets: dict, name: str) -> str:
+    """The build directory of a configure preset, relative to the source directory (its own or inherited binaryDir)."""
+    table = {preset["name"]: preset for preset in presets["configurePresets"]}
+    preset = table[name]
+    while "binaryDir" not in preset:
+        parent = preset.get("inherits")
+        preset = table[parent[0] if isinstance(parent, list) else parent]
+    return preset["binaryDir"].replace("${sourceDir}/", "").replace("${presetName}", name)
 
 
 # ---------------------------------------------------------------- records
@@ -129,7 +142,7 @@ class Records:
     def append(self, name, entry) -> None:
         self.folder.mkdir(parents=True, exist_ok=True)
         with open(self.path(name), "a", encoding="utf-8") as stream:
-            stream.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+            stream.write(json.dumps(dict(entry, schema=SETTINGS["schema"]), ensure_ascii=False, sort_keys=True) + "\n")
 
     def read(self, name) -> list[dict]:
         if not self.path(name).exists():
@@ -137,42 +150,31 @@ class Records:
         return [json.loads(line) for line in self.path(name).read_text(encoding="utf-8").splitlines() if line.strip()]
 
     def passed(self) -> list[dict]:
-        return [entry for entry in self.read("records") if entry.get("passed")]
+        # A record written by another schema of this tool says nothing about this one's checks.
+        return [entry for entry in self.read("records")
+                if entry.get("passed") and entry.get("schema") == SETTINGS["schema"]]
 
 
-def build_reusable(repository: Repository, tree: str, records: Records) -> dict | None:
-    """A passed record whose tree differs from `tree` only in documentation (or is `tree`)."""
-    for entry in reversed(records.passed()):
-        if entry.get("build") not in ("passed", "degraded"):
-            continue
+def build_reusable(repository: Repository, tree: str, branch: str, records: Records) -> dict | None:
+    """A recent passed build of the branch whose tree differs from `tree` only in documentation (or is `tree`)."""
+    candidates = [entry for entry in records.passed()
+                  if entry.get("branch") == branch and entry.get("build") in ("passed", "degraded")]
+    for entry in reversed(candidates[-SETTINGS["reuse_window"]:]):
         if entry["tree"] == tree:
             return entry
         try:
-            paths = repository.changed(entry["tree"], tree)
+            if ci_scope.docs_only(repository.changed(entry["tree"], tree)):
+                return entry
         except ci_scope.ScopeError:
             continue
-        if only_documentation(paths):
-            return entry
     return None
 
 
 # ---------------------------------------------------------------- documents
 
-def section_lines(text: str, heading: str) -> int:
-    """Non-blank lines of a level-2 section."""
-    lines, inside = 0, False
-    for line in text.splitlines():
-        if line.startswith("## "):
-            inside = line.strip() == heading
-            continue
-        if inside and line.strip():
-            lines += 1
-    return lines
-
-
 def resident_lines(repository: Repository, revision: str) -> int:
-    """AGENTS.md with the files it imports by a line of `@path`."""
-    text = repository.show(revision, "AGENTS.md") or ""
+    """The resident rules with the files they import by a line of `@path`."""
+    text = repository.show(revision, SETTINGS["documents"]["resident"]) or ""
     total = len(text.splitlines())
     for line in text.splitlines():
         if line.startswith("@"):
@@ -183,15 +185,12 @@ def resident_lines(repository: Repository, revision: str) -> int:
 
 def followup_rows_without_trigger(text: str) -> list[str]:
     """Rows of the follow-up table whose last column (when to do it) is empty."""
-    rows, inside = [], False
-    for line in text.splitlines():
-        if line.startswith("## "):
-            inside = line.strip() == SETTINGS["followups"]["heading"]
-            continue
-        if not inside or not line.startswith("|") or set(line.replace("|", "").strip()) <= set("-: "):
+    rows = []
+    for line in markdown_section(text, SETTINGS["followups"]["heading"]):
+        if not line.startswith("|") or set(line.replace("|", "").strip()) <= set("-: "):
             continue
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if cells and cells[0] != "事項" and not cells[-1]:
+        if cells[0] != SETTINGS["followups"]["header_first_cell"] and not cells[-1]:
             rows.append(cells[0][:60])
     return rows
 
@@ -201,12 +200,12 @@ def document_findings(repository: Repository, base: str, revision: str) -> list[
     findings = []
     handoff = repository.show(revision, limits["handoff"])
     if handoff is not None:
-        status = section_lines(handoff, limits["handoff_status_heading"])
+        status = sum(1 for line in markdown_section(handoff, limits["handoff_status_heading"]) if line.strip())
         if status > limits["handoff_status_lines"]:
-            findings.append(f"{limits['handoff']}: 現況 {status} lines > {limits['handoff_status_lines']}")
+            findings.append(f"{limits['handoff']}: {limits['handoff_status_heading']} {status} lines > {limits['handoff_status_lines']}")
     resident = resident_lines(repository, revision)
     if resident > limits["resident_lines"]:
-        findings.append(f"AGENTS.md with its imports: {resident} lines > {limits['resident_lines']}")
+        findings.append(f"{limits['resident']} with its imports: {resident} lines > {limits['resident_lines']}")
     for path in repository.added(base, revision):
         if path.endswith(".md") and path.startswith(tuple(limits["marked_roots"])):
             first = (repository.show(revision, path) or "").split("\n", 1)[0]
@@ -220,26 +219,35 @@ def document_findings(repository: Repository, base: str, revision: str) -> list[
 
 # ---------------------------------------------------------------- Mac
 
+def warning_gate(repository: Repository, platform: str, log: Path) -> list[str]:
+    """The checked tree's own warning gate and baseline, as L1 runs them."""
+    common = repository.root / "build" / "ci" / "common"
+    return [sys.executable, "-B", str(common / "warning_gate.py"), "check", "--baseline",
+            str(common / "warning_baseline.json"), "--platform", platform, "--root", str(repository.root),
+            "--log", str(log)]
+
+
 def mac_segment(repository: Repository, logs: Path) -> dict:
     mac = SETTINGS["mac"]
     cmake = shutil.which("cmake")
     if cmake is None:
         raise CheckError("cmake is not on PATH")
-    build = repository.shell.cwd / mac["build_dir"]
+    build = repository.root / mac["build_dir"]
     started = time.monotonic()
-    configure = repository.shell.run([cmake, "--preset", mac["preset"], "-B", str(build), *mac["cache"]],
-                                     log=logs / "mac-configure.log")
-    if configure.returncode:
-        return {"result": "failed", "step": "configure", "seconds": round(time.monotonic() - started)}
-    built = repository.shell.run([cmake, "--build", str(build), "--", f"-j{mac['jobs']}"], log=logs / "mac-build.log")
-    gate = repository.shell.run([sys.executable, "-B", str(HERE.parent / "common" / "warning_gate.py"), "check",
-                                 "--baseline", str(HERE.parent / "common" / "warning_baseline.json"),
-                                 "--platform", mac["platform"], "--root", str(repository.shell.cwd),
-                                 "--log", str(logs / "mac-build.log")], log=logs / "mac-gate.log")
-    seconds = round(time.monotonic() - started)
-    if built.returncode:
-        return {"result": "failed", "step": "build", "seconds": seconds}
-    return {"result": "failed" if gate.returncode else "passed", "step": "warnings", "seconds": seconds}
+
+    def result(outcome, step):
+        return {"result": outcome, "step": step, "seconds": round(time.monotonic() - started)}
+
+    if repository.runner.run([cmake, "--preset", mac["preset"], "-B", str(build), *mac["cache"]],
+                             log=logs / "mac-configure.log").returncode:
+        return result("failed", "configure")
+    if repository.runner.run([cmake, "--build", str(build), "--parallel", str(mac["parallel"])],
+                             log=logs / "mac-build.log").returncode:
+        return result("failed", "build")
+    if repository.runner.run(warning_gate(repository, mac["platform"], logs / "mac-build.log"),
+                             log=logs / "mac-gate.log").returncode:
+        return result("failed", "warnings")
+    return result("passed", None)
 
 
 # ---------------------------------------------------------------- Linux host
@@ -247,13 +255,13 @@ def mac_segment(repository: Repository, logs: Path) -> dict:
 @dataclass
 class Host:
     """The Linux host through its docker context."""
-    shell: Shell
+    runner: Runner
     sleep: object = time.sleep
     clock: object = time.monotonic
     linux: dict = field(default_factory=lambda: SETTINGS["linux"])
 
     def docker(self, *args, **options) -> subprocess.CompletedProcess:
-        return self.shell.run(["docker", "--context", self.linux["context"], *args], **options)
+        return self.runner.run(["docker", "--context", self.linux["context"], *args], **options)
 
     def text(self, *args, **options) -> str:
         result = self.docker(*args, **options)
@@ -291,35 +299,29 @@ class Host:
                 return "queue"
             self.sleep(self.linux["poll_seconds"])
 
-    def disk(self, image) -> tuple[int, int]:
+    def disk(self, volume, image) -> tuple[int, int]:
         """(available, total) bytes of the file system holding the volumes."""
-        self.ensure_volume(self.linux["ccache_volume"])
         line = self.text("run", "--rm", "--network", "none", "--label", f"{self.linux['label']}=probe",
-                         "-v", f"{self.linux['ccache_volume']}:/probe", image,
-                         "df", "-B1", "--output=avail,size", "/probe").splitlines()[-1].split()
-        return int(line[0]), int(line[1])
+                         "-v", f"{volume}:/probe", image, "df", "-B1", "--output=avail,size", "/probe").splitlines()[-1]
+        available, total = line.split()
+        return int(available), int(total)
 
     def volumes(self) -> list[str]:
         return self.text("volume", "ls", "--filter", f"label={self.linux['label']}", "--format", "{{.Name}}").split()
 
-    def ensure_volume(self, name, branch=None) -> None:
-        if name not in self.text("volume", "ls", "--format", "{{.Name}}").split():
-            self.text("volume", "create", "--label", f"{self.linux['label']}={branch or 'shared'}", name)
-
-    def make_room(self, volume, image, last_used) -> str | None:
-        """Room for a new check volume, deleting the least recently used check volumes; the reason to degrade, or None."""
+    def make_room(self, volume, branch, image, last_used) -> str | None:
+        """The check volume of the branch, made when missing if the disk keeps its margin, deleting the least
+        recently used check volumes for it; the reason to degrade, or None."""
         if volume in self.volumes():
             return None
-        gib = 1 << 30
-        reserve = (self.linux["tree_gib"] + self.linux["ccache_gib"]) * gib
-        candidates = sorted((name for name in self.volumes()
-                             if name not in (volume, self.linux["ccache_volume"])),
-                            key=lambda name: last_used.get(name, ""))
+        candidates = sorted((name for name in self.volumes()), key=lambda name: last_used.get(name, ""))
+        self.text("volume", "create", "--label", f"{self.linux['label']}={branch}", volume)
         while True:
-            available, total = self.disk(image)
-            if available - reserve >= self.linux["free_fraction"] * total:
+            available, total = self.disk(volume, image)
+            if available - self.linux["tree_gib"] * (1 << 30) >= self.linux["free_fraction"] * total:
                 return None
             if not candidates:
+                self.text("volume", "rm", volume)
                 return "disk"
             self.text("volume", "rm", candidates.pop(0))
 
@@ -328,33 +330,32 @@ def volume_name(branch: str) -> str:
     return SETTINGS["linux"]["volume_prefix"] + re.sub(r"[^A-Za-z0-9_.-]", "-", branch)
 
 
-def image_tag(dockerfile: str) -> str:
-    """The tag tests/common/mutation/container_run.py gives the same Dockerfile."""
-    import hashlib
-    return "gyo-linux-toolchain:df-" + hashlib.sha256(dockerfile.encode()).hexdigest()[:12]
+def image_tag(dockerfile: bytes) -> str:
+    """The tag tests/common/mutation/container_run.py gives the same Dockerfile, so both share one image."""
+    return "gyo-linux-toolchain:df-" + hashlib.sha256(dockerfile).hexdigest()[:12]
 
 
-def container_script(commit: str) -> str:
+def container_script(commit: str, build_dir: str) -> str:
     linux = SETTINGS["linux"]
-    return f"""set -e
-mkdir -p /work/logs /work/home
+    toolchain = TOOLCHAINS[linux["platform"]]
+    configure = shlex.join(["cmake", "--preset", linux["preset"], f"-DCMAKE_C_COMPILER={toolchain['cc']}",
+                            f"-DCMAKE_CXX_COMPILER={toolchain['cxx']}"])
+    return f"""mkdir -p /work/logs /work/home
 cat > /work/in.bundle
-[ -d /work/src/.git ] || git clone --quiet {linux['repository']} /work/src
-cd /work/src
-git fetch --quiet origin
-git fetch --quiet /work/in.bundle 'HEAD:refs/localcheck/head'
-git -c advice.detachedHead=false checkout --quiet --detach --force {commit}
-git clean -fdq -e build/
-set +e
 s=$(date +%s)
-cmake --preset test {' '.join(linux['cache'])} > /work/logs/configure.log 2>&1; c=$?
-b=1; g=1; t=1
-if [ $c -eq 0 ]; then cmake --build --preset test > /work/logs/build.log 2>&1; b=$?; fi
-if [ $b -eq 0 ]; then
-  python3 -B build/ci/common/warning_gate.py check --baseline build/ci/common/warning_baseline.json --platform {linux['platform']} --root /work/src --log /work/logs/build.log > /work/logs/gate.log 2>&1; g=$?
-  ctest --test-dir build/target/_build/test -L cpu -j {linux['cpus']} --output-on-failure > /work/logs/ctest.log 2>&1; t=$?
+n=0; c=1; b=1; g=1; t=1
+{{ [ -d /work/src/.git ] || git clone --quiet {shlex.quote(linux['repository'])} /work/src; }} > /work/logs/fetch.log 2>&1 \\
+  && cd /work/src && git fetch --quiet origin >> /work/logs/fetch.log 2>&1 || n=1
+if [ $n -eq 0 ]; then
+  git fetch --quiet /work/in.bundle 'HEAD:refs/localcheck/head' && git -c advice.detachedHead=false checkout --quiet --detach --force {commit} && git clean -fdq -e build/ || exit 3
+  {configure} > /work/logs/configure.log 2>&1; c=$?
+  if [ $c -eq 0 ]; then cmake --build --preset {shlex.quote(linux['preset'])} > /work/logs/build.log 2>&1; b=$?; fi
+  if [ $b -eq 0 ]; then
+    python3 -B build/ci/common/warning_gate.py check --baseline build/ci/common/warning_baseline.json --platform {linux['platform']} --root /work/src --log /work/logs/build.log > /work/logs/gate.log 2>&1; g=$?
+    ctest --test-dir {shlex.quote(build_dir)} -L {shlex.quote(linux['test_label'])} -j {linux['cpus']} --output-on-failure > /work/logs/ctest.log 2>&1; t=$?
+  fi
 fi
-echo "{{\\"configure\\": $c, \\"build\\": $b, \\"warnings\\": $g, \\"tests\\": $t, \\"seconds\\": $(( $(date +%s)-s ))}}" > /work/logs/result.json
+printf '%s %s %s %s %s %s\\n' $n $c $b $g $t $(( $(date +%s)-s )) > /work/logs/result.txt
 """
 
 
@@ -363,8 +364,8 @@ def linux_segment(repository: Repository, host: Host, logs: Path, records: Recor
     started = time.monotonic()
 
     def degraded(reason):
-        entry = {"time": now(), "tree": repository.tree(), "branch": repository.branch(), "reason": reason}
-        records.append("degrades", entry)
+        records.append("degrades", {"time": now(), "tree": repository.tree(), "branch": repository.branch(),
+                                    "reason": reason})
         return {"result": "degraded", "reason": reason, "seconds": round(time.monotonic() - started)}
 
     if not host.reachable():
@@ -372,81 +373,118 @@ def linux_segment(repository: Repository, host: Host, logs: Path, records: Recor
     reason = host.wait_turn()
     if reason:
         return degraded(reason)
-    image = image_tag((repository.shell.cwd / linux["dockerfile"]).read_text(encoding="utf-8"))
-    if host.docker("image", "inspect", image).returncode:
-        built = host.docker("build", "-t", image, "-",
-                            input=(repository.shell.cwd / linux["dockerfile"]).read_bytes())
-        if built.returncode:
-            raise CheckError("the toolchain image could not be built on the host")
+    dockerfile = (repository.root / linux["dockerfile"]).read_bytes()
+    image = image_tag(dockerfile)
+    if host.docker("image", "inspect", image).returncode and host.docker("build", "-t", image, "-", stdin=dockerfile).returncode:
+        raise CheckError("the toolchain image could not be built on the host")
     branch = repository.branch()
     volume = volume_name(branch)
     last_used = {volume_name(entry.get("branch", "")): entry.get("time", "") for entry in records.read("records")}
-    reason = host.make_room(volume, image, last_used)
+    reason = host.make_room(volume, branch, image, last_used)
     if reason:
         return degraded(reason)
-    host.ensure_volume(volume, branch)
-    bundle = repository.shell.run(["git", "bundle", "create", "-", "HEAD", f"^{repository.base()}"])
+    bundle = repository.runner.run(["git", "bundle", "create", "-", "HEAD", f"^{repository.base()}"])
     if bundle.returncode:
         raise CheckError("git bundle failed: " + bundle.stderr.decode(errors="replace"))
-    commit = repository.head()
-    run = host.docker("run", "--rm", "-i", "--name", linux["container"], "--label", f"{linux['label']}={branch}",
-                      "--cpus", str(linux["cpus"]), "--memory", f"{linux['memory_gib']}g",
-                      "-e", f"CMAKE_BUILD_PARALLEL_LEVEL={linux['cpus']}", "-e", "GOTOOLCHAIN=local",
-                      "-e", "HOME=/work/home", "-v", f"{volume}:/work", "-w", "/work", image,
-                      "sh", "-c", container_script(commit), input=bundle.stdout, timeout=linux["run_seconds"])
+    presets = json.loads((repository.root / "CMakePresets.json").read_text(encoding="utf-8"))
+    script = container_script(repository.head(), binary_dir(presets, linux["preset"]))
+    try:
+        run = host.docker("run", "--rm", "-i", "--name", linux["container"], "--label", f"{linux['label']}={branch}",
+                          "--cpus", str(linux["cpus"]), "--memory", f"{linux['memory_gib']}g",
+                          "-e", f"CMAKE_BUILD_PARALLEL_LEVEL={linux['cpus']}", "-e", "GOTOOLCHAIN=local",
+                          "-e", "HOME=/work/home", "-v", f"{volume}:/work", "-w", "/work", image,
+                          "sh", "-c", script, stdin=bundle.stdout, timeout=linux["run_seconds"])
+    except subprocess.TimeoutExpired:
+        # Killing the client leaves the named container running, and every later check would queue behind it.
+        host.docker("kill", linux["container"])
+        raise CheckError(f"the Linux check ran past {linux['run_seconds']} s; its container was stopped") from None
     stream = host.docker("run", "--rm", "--network", "none", "--label", f"{linux['label']}=probe",
                          "-v", f"{volume}:/work", image, "tar", "-C", "/work", "-cf", "-", "logs")
     if stream.returncode == 0:
-        repository.shell.run(["tar", "-x", "-C", str(logs)], input=stream.stdout)
-    result_file = logs / "logs" / "result.json"
+        repository.runner.run(["tar", "-x", "-C", str(logs)], stdin=stream.stdout)
+    result_file = logs / "logs" / "result.txt"
     if run.returncode or not result_file.exists():
         raise CheckError(f"the Linux check did not finish (exit {run.returncode}); logs in {logs}")
-    result = json.loads(result_file.read_text())
-    passed = all(result[step] == 0 for step in ("configure", "build", "warnings", "tests"))
-    failed = next((step for step in ("configure", "build", "warnings", "tests") if result[step]), None)
-    return {"result": "passed" if passed else "failed", "step": failed, "seconds": result["seconds"]}
+    *codes, seconds = (int(value) for value in result_file.read_text().split())
+    outcome = dict(zip(STEPS, codes))
+    if outcome["network"]:
+        return degraded("network")
+    failed = next((step for step in STEPS if outcome[step]), None)
+    return {"result": "failed" if failed else "passed", "step": failed, "seconds": seconds}
 
 
 # ---------------------------------------------------------------- run
 
+def build_segments(repository: Repository, host: Host, logs: Path, records: Records) -> dict:
+    """The Mac and Linux segments, at the same time (different machines)."""
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        mac = pool.submit(mac_segment, repository, logs)
+        linux = pool.submit(linux_segment, repository, host, logs, records)
+        entry = {"mac": mac.result(), "linux": linux.result()}
+    mac_blocks = SETTINGS["mac"]["blocking"] and entry["mac"]["result"] != "passed"
+    if mac_blocks or entry["linux"]["result"] == "failed":
+        entry["build"] = "failed"
+    else:
+        entry["build"] = "degraded" if entry["linux"]["result"] == "degraded" else "passed"
+    return entry
+
+
 def check(repository: Repository, host: Host, records: Records) -> dict:
     if not repository.clean():
         raise CheckError("commit first: the check records the committed tree")
-    tree, base = repository.tree(), repository.base()
+    tree, base, branch = repository.tree(), repository.base(), repository.branch()
     logs = records.folder / "logs" / tree
     logs.mkdir(parents=True, exist_ok=True)
-    entry = {"time": now(), "tree": tree, "commit": repository.head(), "branch": repository.branch(),
+    entry = {"time": now(), "tree": tree, "commit": repository.head(), "branch": branch,
              "documents": document_findings(repository, base, "HEAD")}
-    if not only_documentation(repository.changed(base, "HEAD")) or not repository.changed(base, "HEAD"):
-        reused = build_reusable(repository, tree, records)
-        if reused:
-            entry["build"], entry["reused"] = reused["build"], reused["tree"]
-        else:
-            entry["mac"] = mac_segment(repository, logs)
-            mac_blocks = SETTINGS["mac"]["blocking"] and entry["mac"]["result"] != "passed"
-            entry["linux"] = ({"result": "skipped"} if mac_blocks
-                              else linux_segment(repository, host, logs, records))
-            if mac_blocks or entry["linux"]["result"] == "failed":
-                entry["build"] = "failed"
-            else:
-                entry["build"] = "degraded" if entry["linux"]["result"] == "degraded" else "passed"
-    else:
+    changed = repository.changed(base, "HEAD")
+    if not changed or ci_scope.docs_only(changed):
         entry["build"] = "exempt"
-    entry["passed"] = entry["build"] != "failed"
+    elif reused := build_reusable(repository, tree, branch, records):
+        entry["build"], entry["reused"] = reused["build"], reused["tree"]
+    else:
+        entry.update(build_segments(repository, host, logs, records))
+    documents_block = SETTINGS["documents"]["blocking"] and bool(entry["documents"])
+    entry["passed"] = entry["build"] != "failed" and not documents_block
     records.append("records", entry)
     return entry
 
 
 # ---------------------------------------------------------------- gate
 
-def pushes(command: str) -> list[str | None]:
-    """The directories (None: the current one) of the plain `git push` commands in a Bash command line."""
-    found, directory = [], None
-    for segment in re.split(r"&&|\|\||;|\||\n", command):
+PUSH_VALUE_OPTIONS = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
+PUSH_EVERY_BRANCH = ("--all", "--branches", "--mirror")
+
+
+def command_segments(command: str) -> list[list[str]]:
+    """The simple commands of a Bash command line, split at its operators outside quotes."""
+    segments = []
+    for line in command.splitlines():
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
         try:
-            words = shlex.split(segment)
+            tokens = list(lexer)
         except ValueError:
-            words = segment.split()
+            tokens = line.split()
+        words = []
+        for token in tokens + [";"]:
+            if token and set(token) <= set("();<>|&"):
+                if words:
+                    segments.append(words)
+                words = []
+            else:
+                words.append(token)
+    return segments
+
+
+def pushes(command: str) -> list[tuple[str | None, list[str]]]:
+    """(directory, revisions) of each plain `git push` in a Bash command line: the directory (None: the current one)
+    from a preceding `cd` or `-C`, the revisions from the refspecs' sources (HEAD without a refspec, every local
+    branch for --all)."""
+    found, directory = [], None
+    for words in command_segments(command):
+        while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+            words = words[1:]
         if words[:1] == ["cd"] and len(words) > 1:
             directory = words[1]
             continue
@@ -460,45 +498,71 @@ def pushes(command: str) -> list[str | None]:
                 index += 2
             else:
                 index += 1
-        if index < len(words) and words[index] == "push":
-            found.append(target)
+        if index >= len(words) or words[index] != "push":
+            continue
+        positional, every, rest = [], False, words[index + 1:]
+        while rest:
+            word = rest.pop(0)
+            if word in PUSH_VALUE_OPTIONS:
+                rest = rest[1:]
+            elif word in PUSH_EVERY_BRANCH:
+                every = True
+            elif not word.startswith("-"):
+                positional.append(word)
+        sources = [spec.lstrip("+").split(":", 1)[0] for spec in positional[1:]]
+        revisions = ["--all"] if every else [source for source in sources if source] or (["HEAD"] if not sources else [])
+        found.append((target, revisions))
     return found
 
 
-def decide(command: str, cwd: Path, records_for) -> tuple[bool, str]:
-    """(allowed, reason) of one Bash command."""
-    for directory in pushes(command):
+def unchecked(command: str, cwd: Path, records_for) -> tuple[list[str], list[str], Repository | None]:
+    """(revisions pushed without a passed record, revisions whose tree is unknown, the pushed repository)."""
+    missing, unknown, pushed = [], [], None
+    for directory, revisions in pushes(command):
         place = (cwd / directory) if directory else cwd
-        repository = Repository(Shell(place.resolve()))
+        repository = Repository(Runner(place.resolve()))
         try:
-            tree = repository.tree()
             records = records_for(repository)
-        except (CheckError, OSError) as error:
-            return False, f"the local check cannot tell which tree is pushed: {error}"
-        if not any(entry["tree"] == tree for entry in records.passed()):
-            return False, (f"no passed local check for the tree {tree[:12]} of {repository.head()[:12]}: "
-                           f"run `python3 build/ci/local/local_check.py run` first "
-                           f"(see docs/architecture/target/v2/harness-hooks-declaration.zh-Hant.md)")
-    return True, ""
+            passed = {entry["tree"] for entry in records.passed()}
+            pushed = pushed or repository
+            if revisions == ["--all"]:
+                revisions = repository.branches()
+        except (CheckError, OSError, subprocess.CalledProcessError) as error:
+            unknown.append(f"{place}: {error}")
+            continue
+        for revision in revisions:
+            try:
+                if repository.tree(revision) not in passed:
+                    missing.append(revision)
+            except CheckError as error:
+                unknown.append(f"{revision}: {error}")
+    return missing, unknown, pushed
 
 
 def gate(stdin, cwd: Path, records_for) -> int:
     event = json.load(stdin)
     command = (event.get("tool_input") or {}).get("command", "")
-    allowed, reason = decide(command, Path(event.get("cwd") or cwd), records_for)
-    if allowed:
+    cwd = Path(event.get("cwd") or cwd)
+    missing, unknown, pushed = unchecked(command, cwd, records_for)
+    if not missing and not unknown:
         return 0
-    blocking = SETTINGS["gate"]["blocking"]
-    records = records_for(Repository(Shell(Path(event.get("cwd") or cwd))))
-    records.append("blocks", {"time": now(), "command": command[:200], "reason": reason,
-                              "session": event.get("session_id"), "would_block": not blocking})
+    blocking = SETTINGS["gate"]["blocking"] and bool(missing)
+    reason = (f"no passed local check for {', '.join(missing)}: run `python3 {HERE / 'local_check.py'} run` first "
+              f"(see {SETTINGS['gate']['declaration']})") if missing else ""
+    try:
+        (records_for(pushed) if pushed else Records(evidence_folder(cwd))).append(
+            "blocks", {"time": now(), "command": command[:200], "missing": missing, "unknown": unknown,
+                       "session": event.get("session_id"), "would_block": bool(missing) and not blocking})
+    except (CheckError, OSError, subprocess.CalledProcessError):
+        pass  # The log is for the milestone count; a push is never refused because it could not be written.
     if blocking:
         print(reason, file=sys.stderr)
         return 2
-    # Not blocking yet: the call goes on through the normal permission flow (no permissionDecision), and Claude
-    # is told what the gate would have said.
-    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
-                      "The push gate is not blocking yet; it would have blocked this push: " + reason}}))
+    if missing:
+        # Not blocking yet: the call goes on through the normal permission flow (no permissionDecision), and Claude
+        # is told what the gate would have said.
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
+                          "The push gate is not blocking yet; it would have blocked this push: " + reason}}))
     return 0
 
 
@@ -508,23 +572,26 @@ def main(argv=None) -> int:
     commands.add_parser("run", help="check the committed HEAD and record the result")
     commands.add_parser("gate", help="the PreToolUse hook: read the event on stdin")
     arguments = parser.parse_args(argv)
-    cwd = Path.cwd()
 
     def records_for(repository):
         return Records(repository.evidence())
 
     if arguments.command == "gate":
-        return gate(sys.stdin, cwd, records_for)
-    repository = Repository(Shell(Path(Repository(Shell(cwd)).git("rev-parse", "--show-toplevel"))))
+        return gate(sys.stdin, Path.cwd(), records_for)
+    repository = Repository(Runner(Path(Runner(Path.cwd()).text(["git", "rev-parse", "--show-toplevel"]))))
+    records = records_for(repository)
     try:
-        entry = check(repository, Host(Shell(repository.shell.cwd)), records_for(repository))
+        entry = check(repository, Host(Runner(repository.root)), records)
     except CheckError as error:
         print(f"local check: no verdict: {error}", file=sys.stderr)
         return 1
-    for finding in entry["documents"]:
-        print(f"document (reported only): {finding}")
+    reported = []
+    if not SETTINGS["documents"]["blocking"]:
+        reported += [f"document: {finding}" for finding in entry["documents"]]
     if entry.get("mac", {}).get("result") == "failed" and not SETTINGS["mac"]["blocking"]:
-        print(f"Mac -Wshadow (reported only): failed at {entry['mac']['step']}; see {records_for(repository).folder}/logs/{entry['tree']}")
+        reported.append(f"Mac -Wshadow: failed at {entry['mac']['step']}; logs in {records.folder / 'logs' / entry['tree']}")
+    for line in reported:
+        print(f"(reported only) {line}")
     print(json.dumps(entry, ensure_ascii=False, indent=1))
     return 0 if entry["passed"] else 1
 

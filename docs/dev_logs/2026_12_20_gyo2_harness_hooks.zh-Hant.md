@@ -31,8 +31,8 @@ Owner：「任務卡」harness 調整（GYO2 主會話開）。分支 `claude/ha
 
 ## 驗證
 
-- `tests/common/ci`：整套通過（`build.ci`），新加的 `test_local_check.py` 28 個、`test_hint_hook.py` 5 個。
-- 條款突變：`tests/common/ci/harness_hooks_mutations.json`，Mac 本機 10/10 killed。
+- `tests/common/ci`：整套通過（`build.ci`），新加的 `test_local_check.py` 28 個、`test_hint_hook.py` 5 個（審查後 42、9）。
+- 條款突變：`tests/common/ci/harness_hooks_mutations.json`，Mac 本機 10/10 killed（審查後 13/13，見下）。
 - **沒做的**：宣告第 9 節說要在改動行自動產生 Python 突變，這件沒做。repo 沒有 Python 的自動產生工具（對照組 `gen.py` 只處理 C++），改動行目前只靠 10 條條款突變守住。Python 的自動產生交 `harness-mutation-select`（已轉主會話）。
 - **未確認**：
   - 桌面版從主 checkout 讀 hook 這點，還沒實測。
@@ -42,4 +42,11 @@ Owner：「任務卡」harness 調整（GYO2 主會話開）。分支 `claude/ha
 
 ## 審查
 
-（設計審查、純淨 Code Review、敵對式檢查的結果補在這裡）
+- 設計審查（Plan，Opus／high）與純淨 Code Review（pure-code-reviewer，Opus／high；工具類，不用 Fable）並行，都沒有 blocker。處置寫在核准頁第 3 節、宣告修訂 4（第 3.4 節）。
+- 最重要的兩條：
+  - 關卡原本判的是 HEAD，不是被推的 revision。改成判 refspec 的來源，命令列照引號切分。
+  - Linux 段逾時會在主機上留下同名容器。改成先 kill 再回報。
+- 其他：docs-only 的判斷收成 `ci_scope.docs_only`；Linux 的 preset 與編譯器改從資料讀；Mac、Linux 兩段改成並行；`documents.blocking` 進資料；拿掉沒用到的 ccache volume；拆出 `support.py`、`hint_hook.json`；時間盒只存兩個數。
+- 改完：`tests/common/ci` 全過（42＋9），條款突變 13/13 killed。
+- 不改的 4 條與理由在核准頁第 3 節；image tag 的共用交 `harness-mutation-cost`（〈後續小事〉）。
+- 敵對式檢查：（補在這裡）

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 import unittest
 from unittest import mock
 
@@ -13,7 +14,7 @@ for folder in ("build", "build/ci/common", "build/ci/local"):
     sys.path.insert(0, str(ROOT / folder))
 from workspace import TemporaryDirectory
 import local_check
-from local_check import Host, Records, Repository, Shell
+from local_check import Host, Records, Repository, Runner
 
 
 def git(path, *args):
@@ -36,7 +37,7 @@ class Workspace:
         self.commit("base")
         git(self.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
         self.records = Records(self.root / "evidence")
-        self.repository = Repository(Shell(self.repo))
+        self.repository = Repository(Runner(self.repo))
 
     def write(self, path, text):
         (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
@@ -56,20 +57,31 @@ class WorkspaceTest(unittest.TestCase):
         self.ws = Workspace()
         self.addCleanup(self.ws.close)
 
-    def decide(self, command):
-        return local_check.decide(command, self.ws.repo, lambda repository: self.ws.records)
+    def passed(self, tree=None, build="passed"):
+        self.ws.records.append("records", {"tree": tree or self.ws.repository.tree(), "branch": "card",
+                                           "passed": True, "build": build})
+
+    def missing(self, command):
+        return local_check.unchecked(command, self.ws.repo, lambda repository: self.ws.records)[0]
 
 
 class PushDetectionTests(unittest.TestCase):
-    def test_push_commands_are_found_with_their_directory(self):
+    def test_push_commands_are_found_with_their_directory_and_revisions(self):
         cases = {
-            "git push": [None],
-            "git push -u origin HEAD": [None],
-            "git -C other push origin x": ["other"],
-            "cd card && git push": ["card"],
-            "git fetch -q && git merge -q origin/master && git push -q": [None],
+            "git push": [(None, ["HEAD"])],
+            "git push -u origin HEAD": [(None, ["HEAD"])],
+            "git push origin other:refs/heads/x": [(None, ["other"])],
+            "git push origin +a b": [(None, ["a", "b"])],
+            "git push origin :gone": [(None, [])],
+            "git push --all origin": [(None, ["--all"])],
+            "git -C other push origin x": [("other", ["x"])],
+            "cd card && git push": [("card", ["HEAD"])],
+            "(cd card && git push)": [("card", ["HEAD"])],
+            "GIT_TRACE=1 git push": [(None, ["HEAD"])],
+            "git fetch -q && git merge -q origin/master && git push -q": [(None, ["HEAD"])],
             "git status": [],
             "echo git push": [],
+            "echo 'a; git push x'": [],
             "git log --grep push": [],
             "gh pr create --title push": [],
         }
@@ -80,31 +92,50 @@ class PushDetectionTests(unittest.TestCase):
 
 class GateTests(WorkspaceTest):
     def test_a_push_without_a_record_is_blocked(self):
-        allowed, reason = self.decide("git push")
-        self.assertFalse(allowed)
-        self.assertIn("local_check.py run", reason)
+        self.assertEqual(self.missing("git push"), ["HEAD"])
 
     def test_a_push_of_a_passed_tree_is_allowed(self):
-        self.ws.records.append("records", {"tree": self.ws.repository.tree(), "passed": True, "build": "passed"})
-        self.assertEqual(self.decide("git push"), (True, ""))
+        self.passed()
+        self.assertEqual(self.missing("git push"), [])
 
     def test_a_failed_record_does_not_open_the_gate(self):
         self.ws.records.append("records", {"tree": self.ws.repository.tree(), "passed": False, "build": "failed"})
-        self.assertFalse(self.decide("git push")[0])
+        self.assertEqual(self.missing("git push"), ["HEAD"])
+
+    def test_a_record_of_another_schema_does_not_open_the_gate(self):
+        with mock.patch.dict(local_check.SETTINGS, {"schema": 0}):
+            self.passed()
+        self.assertEqual(self.missing("git push"), ["HEAD"])
 
     def test_a_record_of_another_tree_does_not_open_the_gate(self):
-        self.ws.records.append("records", {"tree": self.ws.repository.tree(), "passed": True, "build": "passed"})
+        self.passed()
         self.ws.write("docs/a.md", "b\n")
         self.ws.commit("docs")
         # The document segment runs on every tree: a documentation-only change still needs its own run.
-        self.assertFalse(self.decide("git push")[0])
+        self.assertEqual(self.missing("git push"), ["HEAD"])
+
+    def test_the_pushed_revision_is_judged_not_the_checked_out_one(self):
+        checked = self.ws.repository.tree()
+        git(self.ws.repo, "branch", "other")
+        self.ws.write("src/a.cpp", "int b;\n")
+        self.ws.commit("code")
+        self.passed()
+        self.assertEqual(self.missing("git push origin other"), ["other"])
+        self.passed(checked)
+        self.assertEqual(self.missing("git push origin other"), [])
 
     def test_a_degraded_record_opens_the_gate(self):
-        self.ws.records.append("records", {"tree": self.ws.repository.tree(), "passed": True, "build": "degraded"})
-        self.assertTrue(self.decide("git push")[0])
+        self.passed(build="degraded")
+        self.assertEqual(self.missing("git push"), [])
 
     def test_other_commands_are_not_judged(self):
-        self.assertEqual(self.decide("git status && ls"), (True, ""))
+        self.assertEqual(self.missing("git status && ls"), [])
+
+    def test_an_unknown_revision_is_not_blocked(self):
+        missing, unknown, _ = local_check.unchecked("git push origin nothing-here", self.ws.repo,
+                                                    lambda repository: self.ws.records)
+        self.assertEqual(missing, [])
+        self.assertTrue(unknown)
 
     def push_event(self):
         return io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push"},
@@ -115,7 +146,7 @@ class GateTests(WorkspaceTest):
              mock.patch("sys.stderr", new=io.StringIO()) as stderr:
             code = local_check.gate(self.push_event(), self.ws.repo, lambda repository: self.ws.records)
         self.assertEqual(code, 2)
-        self.assertIn("local_check.py run", stderr.getvalue())
+        self.assertIn(str(local_check.HERE / "local_check.py") + " run", stderr.getvalue())
         self.assertEqual([entry["would_block"] for entry in self.ws.records.read("blocks")], [False])
 
     def test_the_hook_not_yet_blocking_lets_the_push_go_tells_claude_and_logs(self):
@@ -138,16 +169,22 @@ class GateTests(WorkspaceTest):
 class ReuseTests(WorkspaceTest):
     def test_a_tree_differing_only_in_documentation_reuses_the_build(self):
         first = self.ws.repository.tree()
-        self.ws.records.append("records", {"tree": first, "passed": True, "build": "passed"})
+        self.passed(first)
         self.ws.write("docs/a.md", "b\n")
         second = self.ws.commit("docs")
-        self.assertEqual(local_check.build_reusable(self.ws.repository, second, self.ws.records)["tree"], first)
+        self.assertEqual(local_check.build_reusable(self.ws.repository, second, "card", self.ws.records)["tree"], first)
+
+    def test_another_branch_s_build_is_not_reused(self):
+        self.passed()
+        self.ws.write("docs/a.md", "b\n")
+        tree = self.ws.commit("docs")
+        self.assertIsNone(local_check.build_reusable(self.ws.repository, tree, "other", self.ws.records))
 
     def test_a_tree_differing_in_code_builds_again(self):
-        self.ws.records.append("records", {"tree": self.ws.repository.tree(), "passed": True, "build": "passed"})
+        self.passed()
         self.ws.write("src/a.cpp", "int b;\n")
         tree = self.ws.commit("code")
-        self.assertIsNone(local_check.build_reusable(self.ws.repository, tree, self.ws.records))
+        self.assertIsNone(local_check.build_reusable(self.ws.repository, tree, "card", self.ws.records))
 
 
 class CheckTests(WorkspaceTest):
@@ -161,12 +198,11 @@ class CheckTests(WorkspaceTest):
         self.ws.write("src/a.cpp", "int b;\n")
         self.ws.commit("code")
 
-    def test_a_blocking_mac_failure_fails_without_asking_the_host(self):
+    def test_a_blocking_mac_failure_fails(self):
         self.code_change()
         with mock.patch.dict(local_check.SETTINGS["mac"], {"blocking": True}):
-            entry, _, linux = self.run_check({"result": "failed"}, None)
+            entry, _, _ = self.run_check({"result": "failed"}, {"result": "passed"})
         self.assertFalse(entry["passed"])
-        linux.assert_not_called()
 
     def test_a_mac_failure_is_reported_only_while_not_blocking(self):
         self.code_change()
@@ -198,9 +234,22 @@ class CheckTests(WorkspaceTest):
     def test_document_findings_are_reported_without_failing(self):
         self.ws.write("docs/architecture/target/v2/new.md", "# no marker\n")
         self.ws.commit("docs")
-        entry, _, _ = self.run_check(None, None)
+        with mock.patch.dict(local_check.SETTINGS["documents"], {"blocking": False}):
+            entry, _, _ = self.run_check(None, None)
         self.assertTrue(entry["documents"])
         self.assertTrue(entry["passed"])
+
+    def test_document_findings_fail_once_blocking(self):
+        self.ws.write("docs/architecture/target/v2/new.md", "# no marker\n")
+        self.ws.commit("docs")
+        with mock.patch.dict(local_check.SETTINGS["documents"], {"blocking": True}):
+            entry, _, _ = self.run_check(None, None)
+        self.assertFalse(entry["passed"])
+
+    def test_no_change_from_the_base_builds_nothing(self):
+        entry, mac, _ = self.run_check(None, None)
+        self.assertEqual(entry["build"], "exempt")
+        mac.assert_not_called()
 
     def test_uncommitted_changes_reach_no_verdict(self):
         self.ws.write("src/a.cpp", "int c;\n")
@@ -239,13 +288,16 @@ class FakeDocker:
         if isinstance(out, Exception):
             raise out
         code, text = (out if isinstance(out, tuple) else (0, out))
-        return subprocess.CompletedProcess(args, code, text.encode(), b"")
+        return subprocess.CompletedProcess(args, code, text if isinstance(text, bytes) else text.encode(), b"")
+
+
+LINUX = dict(local_check.SETTINGS["linux"], container="check", label="checks", mutation_label="mutation",
+             volume_prefix="checks-", cpus=4, host_cpus=16, queue_seconds=1200, poll_seconds=30)
 
 
 def host(docker, **linux):
     clock = iter(range(0, 100000, 30))
-    settings = dict(local_check.SETTINGS["linux"], **linux)
-    return Host(docker, sleep=lambda seconds: None, clock=lambda: next(clock), linux=settings)
+    return Host(docker, sleep=lambda seconds: None, clock=lambda: next(clock), linux=dict(LINUX, **linux))
 
 
 class HostTests(unittest.TestCase):
@@ -255,66 +307,155 @@ class HostTests(unittest.TestCase):
         self.assertEqual(docker.calls[0][0], "version")
 
     def test_the_check_waits_for_the_running_check(self):
-        running = iter(["gyo-localcheck-run", ""])
-        docker = FakeDocker(ps=lambda args, options: next(running) if "name=^gyo-localcheck-run$" in args else "")
+        running = iter(["check", ""])
+        docker = FakeDocker(ps=lambda args, options: next(running) if "name=^check$" in args else "")
         self.assertIsNone(host(docker).wait_turn())
 
     def test_mutation_caps_with_four_more_above_sixteen_queue_then_degrade(self):
-        docker = FakeDocker(ps=lambda args, options: "gyo-mut-a gyo-mut-b" if "label=gyo.mutation.name" in args else "",
+        docker = FakeDocker(ps=lambda args, options: "mut-a mut-b" if "label=mutation" in args else "",
                             inspect=lambda args, options: str(int(7e9)))
         self.assertEqual(host(docker, queue_seconds=60).wait_turn(), "queue")
 
     def test_mutation_caps_leaving_four_cpus_do_not_queue(self):
-        docker = FakeDocker(ps=lambda args, options: "gyo-mut-a" if "label=gyo.mutation.name" in args else "",
+        docker = FakeDocker(ps=lambda args, options: "mut-a" if "label=mutation" in args else "",
                             inspect=lambda args, options: str(int(12e9)))
         self.assertIsNone(host(docker).wait_turn())
 
     def test_an_uncapped_mutation_container_counts_as_the_whole_host(self):
-        docker = FakeDocker(ps=lambda args, options: "gyo-mut-seed", inspect=lambda args, options: "0")
+        docker = FakeDocker(ps=lambda args, options: "mut-seed", inspect=lambda args, options: "0")
         self.assertEqual(host(docker).busy_cpus(), 16.0)
 
     def disk_host(self, frees):
+        """Volumes labelled as checks, and one of the mutation runs that is not."""
         gib = 1 << 30
-        volumes = ["gyo-localcheck-old", "gyo-localcheck-new", "gyo-localcheck-ccache"]
+        volumes = {"checks-old": "checks", "checks-new": "checks", "mutation-seed": "mutation"}
         removed = []
         free = iter(frees)
 
         def volume(args, options):
             if args[1] == "ls":
-                return "\n".join(volumes)
+                label = next((arg.split("=", 1)[1] for arg in args if arg.startswith("label=")), None)
+                return "\n".join(name for name, owner in volumes.items() if label in (None, owner))
+            if args[1] == "create":
+                volumes[args[-1]] = "checks"
             if args[1] == "rm":
-                volumes.remove(args[2])
+                volumes.pop(args[2])
                 removed.append(args[2])
             return ""
 
         docker = FakeDocker(volume=volume, run=lambda args, options: f"Avail Size\n{next(free) * gib} {100 * gib}")
         return host(docker), removed
 
-    def test_room_is_made_by_removing_the_least_recently_used_check_volume_only(self):
+    def test_room_is_made_by_removing_the_least_recently_used_check_volume(self):
         checker, removed = self.disk_host([40, 60])
-        reason = checker.make_room("gyo-localcheck-card", "image", {"gyo-localcheck-old": "1", "gyo-localcheck-new": "2"})
+        reason = checker.make_room("checks-card", "card", "image", {"checks-old": "1", "checks-new": "2"})
         self.assertIsNone(reason)
-        self.assertEqual(removed, ["gyo-localcheck-old"])
+        self.assertEqual(removed, ["checks-old"])
 
-    def test_no_room_after_removing_every_check_volume_degrades(self):
+    def test_no_room_after_removing_every_check_volume_degrades_and_spares_other_volumes(self):
         checker, removed = self.disk_host([10, 10, 10])
-        self.assertEqual(checker.make_room("gyo-localcheck-card", "image", {}), "disk")
-        self.assertNotIn("gyo-localcheck-ccache", removed)
+        self.assertEqual(checker.make_room("checks-card", "card", "image", {}), "disk")
+        self.assertNotIn("mutation-seed", removed)
+        self.assertIn("checks-card", removed)
 
     def test_an_existing_volume_needs_no_room(self):
         checker, removed = self.disk_host([])
-        self.assertIsNone(checker.make_room("gyo-localcheck-old", "image", {}))
+        self.assertIsNone(checker.make_room("checks-old", "old", "image", {}))
         self.assertEqual(removed, [])
 
 
+def logs_tar(result_line: str) -> bytes:
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w") as archive:
+        data = result_line.encode()
+        info = tarfile.TarInfo("logs/result.txt")
+        info.size = len(data)
+        archive.addfile(info, io.BytesIO(data))
+    return stream.getvalue()
+
+
 class LinuxSegmentTests(unittest.TestCase):
+    def setUp(self):
+        self.ws = Workspace()
+        self.addCleanup(self.ws.close)
+        self.ws.write("build/ci/linux-toolchain/Dockerfile", "FROM scratch\n")
+        self.ws.write("CMakePresets.json", json.dumps({"configurePresets": [
+            {"name": "base", "binaryDir": "${sourceDir}/build/target/_build/${presetName}"},
+            {"name": "test", "inherits": "base"}]}))
+        self.ws.write("src/a.cpp", "int b;\n")
+        self.ws.commit("code")
+        self.logs = self.ws.root / "logs"
+        self.logs.mkdir()
+
+    def segment(self, result_line="0 0 0 0 0 120", run=None):
+        def docker_run(args, options):
+            if "--name" in args:
+                return run(args, options) if run else ""
+            if "tar" in args:
+                return logs_tar(result_line)
+            return f"Avail Size\n{90 << 30} {100 << 30}"
+
+        docker = FakeDocker(version=lambda args, options: "27", ps=lambda args, options: "",
+                            image=lambda args, options: "", volume=lambda args, options: "", kill=lambda a, o: "",
+                            run=docker_run)
+        self.docker = docker
+        return local_check.linux_segment(self.ws.repository, host(docker), self.logs, self.ws.records), docker
+
     def test_an_unreachable_host_is_a_logged_degradation(self):
-        ws = Workspace()
-        self.addCleanup(ws.close)
         docker = FakeDocker(version=lambda args, options: (1, ""))
-        result = local_check.linux_segment(ws.repository, host(docker), ws.root, ws.records)
+        result = local_check.linux_segment(self.ws.repository, host(docker), self.logs, self.ws.records)
         self.assertEqual((result["result"], result["reason"]), ("degraded", "unreachable"))
-        self.assertEqual(ws.records.read("degrades")[0]["reason"], "unreachable")
+        self.assertEqual(self.ws.records.read("degrades")[0]["reason"], "unreachable")
+
+    def test_every_step_passing_passes(self):
+        result, _ = self.segment()
+        self.assertEqual((result["result"], result["step"], result["seconds"]), ("passed", None, 120))
+
+    def test_the_first_failed_step_is_named(self):
+        result, _ = self.segment("0 0 0 1 1 120")
+        self.assertEqual((result["result"], result["step"]), ("failed", "warnings"))
+
+    def test_sources_out_of_reach_degrade(self):
+        result, _ = self.segment("1 1 1 1 1 5")
+        self.assertEqual((result["result"], result["reason"]), ("degraded", "network"))
+
+    def test_a_run_past_its_time_reaches_no_verdict_and_kills_the_container(self):
+        with self.assertRaises(local_check.CheckError):
+            self.segment(run=lambda args, options: subprocess.TimeoutExpired(args, options["timeout"]))
+        self.assertIn(["kill", "check"], self.docker.calls)
+
+    def test_the_container_uses_the_platform_compilers_and_the_preset_build_dir(self):
+        _, docker = self.segment()
+        script = next(call for call in docker.calls if "--name" in call)[-1]
+        toolchain = local_check.TOOLCHAINS["linux-x64"]
+        self.assertIn(f"-DCMAKE_CXX_COMPILER={toolchain['cxx']}", script)
+        self.assertIn("ctest --test-dir build/target/_build/test", script)
+
+
+class MacSegmentTests(WorkspaceTest):
+    def run_mac(self, failing):
+        commands = []
+
+        def run(args, **options):
+            commands.append(args)
+            step = "configure" if "--preset" in args else "build" if "--build" in args else "warnings"
+            return subprocess.CompletedProcess(args, 1 if step == failing else 0, b"", b"")
+
+        self.ws.repository.runner.run = run
+        logs = self.ws.root / "logs"
+        logs.mkdir(exist_ok=True)
+        with mock.patch.object(local_check.shutil, "which", return_value="cmake"):
+            return local_check.mac_segment(self.ws.repository, logs), commands
+
+    def test_the_gate_is_the_checked_tree_s_own(self):
+        result, commands = self.run_mac(None)
+        self.assertEqual(result["result"], "passed")
+        self.assertIn(str(self.ws.repo / "build/ci/common/warning_gate.py"), commands[-1])
+
+    def test_a_failed_build_is_not_judged_by_the_warning_gate(self):
+        result, commands = self.run_mac("build")
+        self.assertEqual((result["result"], result["step"]), ("failed", "build"))
+        self.assertEqual(len(commands), 2)
 
 
 if __name__ == "__main__":

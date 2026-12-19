@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-harness-hooks -->
 # 事前宣告：L1 前的本機檢查與 hook（`v8-arch-gyo2-harness-hooks`）
 
-2026-12-20，「任務卡」harness 調整。**修訂 1（12-20，主會話核准後、實作中）**：第 3.3、4、10、13 節（hook 從主 checkout 讀；時間盒改用 hook 自己的時間戳）。**修訂 2（12-20）**：第 3.2 節 Mac 段先只提示（第 6 節的量測）。**修訂 3（12-20）**：hook 先只提示（第 6 節 Linux 量測，停止條件 2）。方案：`harness-adjustment-proposal.zh-Hant.md`（#528，下稱「方案」）第 10.2 節第 2 點、第 10.5 節。主會話 12-20 開工指示：第 1 步是量測、填時間盒；第 0 步與 hook 本體是實作、不填；用 Linux 主機前先問主會話排程；規則類 PR，合併前給使用者看 F6 三樣並先跑一次敵對式檢查，使用者說「合併」才合。
+2026-12-20，「任務卡」harness 調整。**修訂 1（12-20，主會話核准後、實作中）**：第 3.3、4、10、13 節（hook 從主 checkout 讀；時間盒改用 hook 自己的時間戳）。**修訂 2（12-20）**：第 3.2 節 Mac 段先只提示（第 6 節的量測）。**修訂 3（12-20）**：hook 先只提示（第 6 節 Linux 量測，停止條件 2）。**修訂 4（12-20）**：設計審查與純淨 Code Review 後的修正（第 3.4 節）。方案：`harness-adjustment-proposal.zh-Hant.md`（#528，下稱「方案」）第 10.2 節第 2 點、第 10.5 節。主會話 12-20 開工指示：第 1 步是量測、填時間盒；第 0 步與 hook 本體是實作、不填；用 Linux 主機前先問主會話排程；規則類 PR，合併前給使用者看 F6 三樣並先跑一次敵對式檢查，使用者說「合併」才合。
 
 ## 0. 用例子講（只是例子，不是理由）
 
@@ -56,9 +56,9 @@ git push（Claude Code 的 Bash）
 - **Linux 段**：
   - 容器 `gyo-localcheck-run`、標籤 `gyo.localcheck=<分支>`、`--cpus 4 --memory 8g`；同名容器在跑就 `docker wait` 排隊。
   - 起容器前：主機上 `gyo-` 開頭的突變容器 CPU 上限加總＋4 >16 → 排隊（seed 上限落地前的暫行，主會話 12-20 B7）。排隊合計 >20 min → 降級。
-  - volume：每張卡一個 `gyo-localcheck-<分支>`；共用 ccache volume `gyo-localcheck-ccache`（`CCACHE_MAXSIZE=5G`）。建新 volume 前「可用 − 16 GiB − 5 GiB ≥ 總量 30%」，不夠就照 LRU 只刪標籤 `gyo.localcheck` 的 volume；刪完仍不夠 → 降級。不刪別人的容器、volume、image，也不刪突變的 volume。
+  - volume：每張卡一個 `gyo-localcheck-<分支>`；~~共用 ccache volume `gyo-localcheck-ccache`（`CCACHE_MAXSIZE=5G`）~~（修訂 4：不建，image 沒有 ccache，`mutation-cost` 落地時再加）。建新 volume 前「可用 − 16 GiB ≥ 總量 30%」，不夠就照 LRU 只刪標籤 `gyo.localcheck` 的 volume；刪完仍不夠 → 降級。不刪別人的容器、volume、image，也不刪突變的 volume。
   - 程式進容器：不 bind mount；`git bundle` 經 stdin，在 volume 裡的 clone fetch 後 checkout。
-  - image：用 L1 Linux 的同一份 Dockerfile（`ci-linux` preset，g++-14）。`container_run.py` 不改（突變三批會改它）；本批自己寫最少的 docker 呼叫，和 `container_run` 的重複等 `mutation-cost` 時判要不要收（第 8 節）。
+  - image：用 L1 Linux 的同一份 Dockerfile（~~`ci-linux` preset~~ 修訂 4：`test` preset＋`product_registry.TOOLCHAINS["linux-x64"]` 的 cc／cxx，g++-14）。`container_run.py` 不改（突變三批會改它）；本批自己寫最少的 docker 呼叫，和 `container_run` 的重複等 `mutation-cost` 時判要不要收（第 8 節）。
   - 連線：`docker --context gyo-linux` 的第一個呼叫 10 s 沒回應就算連不上（should 16）。
 - **紀錄**：主 checkout 的 `build/evidence/local-check/`（git 不追蹤，各工作樹共用）：`records.jsonl`（tree hash、兩段結果、降級原因、耗時）、`blocks.jsonl`（hook 擋下與誤擋的申報）、`degrades.jsonl`。里程碑的三個數從這裡數。
 
@@ -72,8 +72,22 @@ git push（Claude Code 的 Bash）
   - 代價：主 checkout 有未提交的改動或不在 master 時，hook 停在舊版，直到下一次跟上。
 - **為什麼不用 git 的 pre-push**：pre-commit、husky、lefthook 這類成熟方案都靠每個 clone 各自安裝（`pre-commit install`、`core.hooksPath`），忘了裝就默默不生效，正是 decision-record 4.2 說的「寫成原則就常沒觸發」。Claude Code 的 hook 不用安裝，但要主 checkout 跟上（上一點）；跟上這一步由主會話在合併步驟裡固定做，不靠記得。代價：使用者自己在終端機 push 不經這支 hook（使用者很少 push；L1 仍是 gate）。
 - **只判紀錄**：讀 HEAD 的 tree hash，查 `records.jsonl`。每個 tree 都要有自己的紀錄，因為文件段每個 tree 都跑（12-20 修訂 1：建置段的豁免與沿用在 `run` 裡做，只改文件時 `run` 數秒就完成）。擋下時說明要跑什麼指令；不自動跑、不改寫指令。
-- **不防誤用**：`git -C x push`、別名、腳本裡的 push 不另外攔（no-guards-against-misuse）；只守流程照做時的正常寫法。
+- **不防誤用**：別名、腳本裡的 push 不另外攔（no-guards-against-misuse）；只守流程照做時的正常寫法。~~`git -C x push`~~（修訂 4：`-C`、`cd`、環境變數前綴照解析，第 3.4 節）
 - **生效範圍**：主 checkout 跟上含本批的 master 後，所有卡同時生效（12-20 修訂 1）。合併時已在做的卡，照它已核准的宣告做完（方案第 2 節「生效時間」）；hook 一跟上就會擋，這些卡要先跑一次 `run`。
+
+### 3.4 修訂 4（12-20，設計審查與純淨 Code Review 後；本卡判，主會話事後知會）
+
+兩份審查都沒有 blocker。照下面改，判斷的理由寫在核准頁第 3 節：
+
+- **判被推的 revision，不判 HEAD**：關卡從每個 `git push` 取出 refspec 的來源（沒寫就是 HEAD；`--all` 是所有本地分支），逐一查 `<revision>^{tree}` 的紀錄。命令列改成照引號切分（`shlex` 的 punctuation 模式），`FOO=1 git push`、`(cd x && git push)` 判得到，`echo 'a; git push x'` 不再誤判。讀不出 tree 的 revision 不擋，記 `unknown`（和 hook 本身失敗時放行一致）。
+- **docs-only 的判斷只有一份**：`ci_scope.docs_only(paths)`，L1 的範圍判斷與本機檢查都呼叫它。
+- **Linux 段**：preset、編譯器、建置目錄都從資料讀（`local_check.json` 的 `linux.preset`、`TOOLCHAINS`、`CMakePresets.json` 的 `binaryDir`）。不用 `ci-linux`：它只多開打包（`GYO_ENABLE_PACKAGING=ON`），和警告、測試無關；突變的容器也用 `test`，兩邊建出的東西一樣。逾時會 `docker kill` 同名容器，不留孤兒。容器裡抓不到原始碼（`git clone`／`fetch` 失敗）歸成降級 `network`。
+- **Mac 段**：用被檢查的 tree 自己的 `warning_gate.py` 與基準（和 L1、Linux 段一樣），建置失敗就不跑警告閘；`--parallel` 取代 `-- -jN`。
+- **Mac 段與 Linux 段並行**（不同機器）：新卡第一次 `run` 從約 1 h（1565 s＋1898 s）變成兩者取大。`mac.blocking` 為 true 時也不再「Mac 失敗就跳過 Linux」。
+- **文件段的開關進資料**：`local_check.json` 的 `documents.blocking`（現在 false），三批合併後改這個值，不改程式。
+- **紀錄**：加 `schema`，關卡只認同一個 schema 寫的紀錄；沿用只看同分支最近 50 筆。
+- **hint 的設定獨立成 `hint_hook.json`**；兩支共用的「主 checkout 的 evidence 目錄」「時間戳」「Markdown 小節」收進 `build/ci/local/support.py`。時間盒只存 `worked` 與 `last` 兩個數，不再無限累積時間戳；`timebox start` 蓋掉進行中的時間盒時記一筆 `replaced`。
+- **測試**：Linux 段的通過、失敗步驟、抓不到原始碼、逾時收尾，Mac 段的警告閘與失敗順序，測試不再依賴 `local_check.json` 的值、不再讀真的 HANDOFF。
 
 ## 4. 提示 hook（不擋，`build/ci/local/hint_hook.py`）
 
@@ -129,7 +143,7 @@ git push（Claude Code 的 Bash）
   - 讓位：`gyo-` 容器 CPU 加總的排隊判斷、LRU 只刪 `gyo.localcheck` 標籤的 volume。
   - 提示 hook：沒登記不計時；超過 1.5 倍才注入；等待的區間不計入。
   - docker、git、時鐘都經注入的介面，測試不碰真的主機。
-- 突變（`-1217-mutation-principle` 與方案 10.8）：本批新檔的改動行自動產生（Python，Mac 本機跑，輕）；條款突變另寫在 `tests/common/ci/` 的清單，`guards` 指向本宣告，至少守：沒紀錄放行、文件段變成擋、Mac 段失敗也降級、LRU 刪到別的標籤、等待區間被計入。C++ 兩個測試檔只是改名，CMake 是刪行，都沒有可產生的突變。
+- 突變（`-1217-mutation-principle` 與方案 10.8）：~~本批新檔的改動行自動產生（Python，Mac 本機跑，輕）~~（工具不存在，交 `harness-mutation-select`，核准頁第 2 節）；條款突變另寫在 `tests/common/ci/` 的清單，`guards` 指向本宣告，至少守：沒紀錄放行、文件段變成擋、~~Mac 段失敗也降級~~（修訂 2 後 Mac 段只提示，改守「Linux 段失敗要擋」）、LRU 刪到別的標籤、等待區間被計入。修訂 4 後是 13 條（核准頁第 2 節）。C++ 兩個測試檔只是改名，CMake 是刪行，都沒有可產生的突變。
 
 ## 10. 分批、模型與檔位、估時、停止
 

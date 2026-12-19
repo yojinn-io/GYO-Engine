@@ -39,32 +39,36 @@
 ```
 
 - 三支 hook：push 前的關卡（每次 Bash 呼叫都跑，不是 `git push` 就立刻放行）、時間盒的計時（每次工具呼叫結束時記一個時間戳；沒有登記時間盒就什麼都不做）、壓縮後重新載入（只在壓縮之後）。
-- 判定值都在 `build/ci/local/local_check.json`：`gate.blocking`、`mac.blocking` 現在都是 `false`（只提示）。
+- 判定值都在 `build/ci/local/local_check.json`：`gate.blocking`、`mac.blocking`、`documents.blocking` 現在都是 `false`（只提示）。時間盒的值在 `build/ci/local/hint_hook.json`（修訂 4 分開）。
 
 ### 1.2 擋下／放行的測試輸入
 
 ```
-git push（Bash）
-├─ 這個 tree 有通過的紀錄 ───────────────────────── 放行（test_a_push_of_a_passed_tree_is_allowed）
-├─ 這個 tree 有紀錄，但 Linux 段降級（主機不可用）── 放行（test_a_degraded_record_opens_the_gate）
-├─ 這個 tree 沒有紀錄 ──────────────────────────── 擋（test_a_push_without_a_record_is_blocked）
+git push（Bash）：判每個被推的 revision（refspec 的來源；沒寫是 HEAD；--all 是所有本地分支）
+├─ 它的 tree 有通過的紀錄 ───────────────────────── 放行（test_a_push_of_a_passed_tree_is_allowed）
+├─ 它的 tree 有紀錄，但 Linux 段降級（主機不可用）── 放行（test_a_degraded_record_opens_the_gate）
+├─ 它的 tree 沒有紀錄 ──────────────────────────── 擋（test_a_push_without_a_record_is_blocked）
 │    └─ 現在 gate.blocking=false：放行，把「本來會擋的理由」告訴 Claude，log 記 would_block
 │       （test_the_hook_not_yet_blocking_lets_the_push_go_tells_claude_and_logs）
-├─ 這個 tree 的紀錄是失敗 ──────────────────────── 擋（test_a_failed_record_does_not_open_the_gate）
-└─ 只改文件、但這個 tree 自己沒跑過 ─────────────── 擋（test_a_record_of_another_tree_does_not_open_the_gate）
-     └─ 文件段每個 tree 都跑；只改文件時 `run` 數秒就完成（建置段豁免或沿用）
+├─ 推別的分支：看那個分支，不看手上的 HEAD ───────── test_the_pushed_revision_is_judged_not_the_checked_out_one
+├─ 它的 tree 的紀錄是失敗 ──────────────────────── 擋（test_a_failed_record_does_not_open_the_gate）
+├─ 紀錄是別版 local_check 寫的（schema 不同）────── 擋（test_a_record_of_another_schema_does_not_open_the_gate）
+├─ 只改文件、但這個 tree 自己沒跑過 ─────────────── 擋（test_a_record_of_another_tree_does_not_open_the_gate）
+│    └─ 文件段每個 tree 都跑；只改文件時 `run` 數秒就完成（建置段豁免或沿用）
+└─ 讀不出 tree（revision 不存在等）─────────────── 放行，log 記 unknown（test_an_unknown_revision_is_not_blocked）
 
 不判的指令（直接放行，不寫 log）
 ├─ git status、ls、gh pr create … ──────────────── test_other_commands_are_not_judged
-└─ echo git push、git log --grep push ──────────── PushDetectionTests
+└─ echo git push、echo 'a; git push x'、git log --grep push ── PushDetectionTests
 
-判 push 的寫法：git push…、git -C <目錄> push…、cd <目錄> && git push…（PushDetectionTests）
+判 push 的寫法（PushDetectionTests）
+└─ git push…、git -C <目錄> push…、cd <目錄> && git push…、(cd <目錄> && git push)、FOO=1 git push…
 ```
 
 - **不經這支 hook 的情形**（主會話 12-20 要求寫明）：
   1. **使用者從終端機 push**：不經 Claude Code，不判。L1 仍是 gate。
   2. **hook 從主 checkout 讀**：桌面版的工作樹會話從主 checkout 的 `.claude/settings.json` 讀 hook（官方文件），靠主會話每次合併後讓主 checkout 跟上 master（HANDOFF `-1220-main-checkout-ff`）。**主 checkout 有未提交的改動或不在 master 時，hook 停在舊版**，直到下一次跟上。
-  3. git 別名（例：`git p`）、腳本或 Makefile 裡的 push：不攔（不防誤用）。
+  3. git 別名（例：`git p`）、`bash -c "…"`、`command git push`、腳本或 Makefile 裡的 push：不攔（不防誤用）。
 
 ### 1.3 Linux 主機的使用規則與 Mac 的負載
 
@@ -72,14 +76,51 @@ git push（Bash）
   - 容器 `gyo-localcheck-run`，上限 4 CPU／8 GiB；同時只跑一個（同名容器排隊）。
   - 起容器前，主機上 `gyo-` 突變容器（標籤 `gyo.mutation.name`）的 CPU 上限加總，再加 4 超過 16 就排隊；沒設上限的突變容器當成佔滿 16。
   - 排隊合計超過 20 min、主機 10 s 連不上、磁碟刪完仍不夠 → **降級**：記「GCC 類未檢」，放行。
-  - 磁碟：每張卡一個 volume `gyo-localcheck-<分支>`；建新的之前要「可用 − 16 GiB − 5 GiB ≥ 總量 30%」，不夠就照 LRU 只刪 `gyo.localcheck` 標籤的 volume（不刪共用的 ccache volume、別人的容器／volume／image、突變的 volume）。現在的磁碟只放得下 1 個，換卡時前一張卡的 volume 會被刪。
+  - 磁碟：每張卡一個 volume `gyo-localcheck-<分支>`；建新的之前要「可用 − 16 GiB ≥ 總量 30%」，不夠就照 LRU 只刪 `gyo.localcheck` 標籤的 volume（不刪別人的容器／volume／image、突變的 volume；`test_no_room_after_removing_every_check_volume_degrades_and_spares_other_volumes`）。現在的磁碟只放得下 1 個，換卡時前一張卡的 volume 會被刪。
   - 程式碼經 `git bundle` 從 stdin 送進容器，不 bind mount。
+  - 跑超過 3 h 會 `docker kill` 自己的容器，不留在主機上。
   - 耗時（12-20 實測，4 CPU／8 GiB）：每張新卡第一次 1898 s（冷建置，image 沒有 ccache），之後改一個檔約 180 s。
+- **Mac 段與 Linux 段同時跑**（不同機器），新卡第一次 `run` 的牆鐘時間是兩者取大。
 - **Mac**：每次 `run` 在卡的工作樹 `build/target/_build/localcheck-mac` 增量建全部目標（`-Wshadow`，`-j 6`）。每張新卡第一次從頭建：12-20 實測 Intel MacBook 1565 s，建置目錄約 5.3 GB／卡（卡做完可刪）；之後只重編改到的檔。
 - **現在只提示**：兩邊的首次建置都超過 20 min，hook 與 Mac 段先只提示；各自降到 20 min 以內才改成擋（機制台帳）。
 
 ## 2. 突變
 
-- 條款突變：`tests/common/ci/harness_hooks_mutations.json` 10 條，`guards` 指向本宣告；Mac 本機 10/10 killed（`7ec235998`）。
-- 改動行的自動產生（Python）：**工具不存在，改動行目前只靠 10 條條款突變守，由 `harness-mutation-select` 補**（主會話 12-20；〈後續小事〉一列，觸發「`harness-mutation-select` 動工時」）。
+- 條款突變：`tests/common/ci/harness_hooks_mutations.json` 13 條（修訂 4 後：加「判 HEAD 不判被推的」「逾時不收容器」「沒登記也計時」，「LRU 刪共用 ccache」換成「LRU 刪到別的標籤」），`guards` 指向本宣告；Mac 本機 13/13 killed。
+- 改動行的自動產生（Python）：**工具不存在，改動行目前只靠 13 條條款突變守，由 `harness-mutation-select` 補**（主會話 12-20；〈後續小事〉一列，觸發「`harness-mutation-select` 動工時」）。
 - C++ 的改動：`PickupTests.cpp`、`SafehouseTests.cpp` 是測試裡的改名；`GPUDevice.cpp` 是參數改名；CMake 是刪行。都沒有會改變行為的可產生突變。
+
+## 3. 審查
+
+設計審查（Plan，Opus／high，唯讀）與純淨 Code Review（pure-code-reviewer，Opus／high；工具類，不是機制級，所以不用 Fable）並行，都在 head `31268d999`。兩份都沒有 blocker。原文摘要在主 checkout 的 `build/evidence/v8-arch-gyo2-harness-hooks/review/`。處置（宣告修訂 4，第 3.4 節）：
+
+```
+審查發現
+├─ 改了
+│  ├─ 關卡判 HEAD 不判被推的 revision；命令列手寫切分 ──── 純淨 1 → 判 refspec 來源，照引號切分
+│  ├─ Linux 段逾時拋例外、留孤兒容器 ─────────────────── 純淨 2 → kill 後轉成「無判定」
+│  ├─ ccache volume 建了沒掛 ───────────────────────── 純淨 3、設計 5 → 不建，磁碟公式拿掉 5 GiB
+│  ├─ docs-only 規則兩份 ───────────────────────────── 設計 1 → ci_scope.docs_only
+│  ├─ Linux preset 和編譯器重抄、路徑寫死 ────────────── 設計 2、純淨 13 → 從 TOOLCHAINS 與 CMakePresets 讀
+│  ├─ Mac 段用腳本所在處的警告閘；gate 訊息用相對路徑 ──── 設計 3 → 用被檢查的 tree 的；印絕對路徑；紀錄加 schema
+│  ├─ 兩段依序跑 ───────────────────────────────────── 設計 4 → 並行
+│  ├─ 文件段的「只提示」靠程式 ─────────────────────── 設計 6、純淨 14 → documents.blocking；「事項」進資料
+│  ├─ 測試沒守「只刪自己標籤的 volume」「沒登記不計時」── 設計 7 → 假 docker 照 filter；加測試與突變
+│  ├─ gate 寫 log 沒保護；讀不出 tree 就擋 ─────────────── 純淨 7、設計 11 → 包起來；unknown 放行
+│  ├─ hint 與 local_check 重複、共用設定檔 ─────────────── 純淨 8、設計 12 → support.py、hint_hook.json
+│  ├─ 時間盒時間戳無限增長、start 靜默覆蓋 ─────────────── 純淨 15、16 → 只存兩個數；記 replaced
+│  ├─ 測試依賴設定值、讀真的 HANDOFF、Linux／Mac 段沒測 ─── 純淨 6、17、18 → 測試自帶值與檔案，補測
+│  ├─ 雙重否定、結果列兩次、建置失敗仍跑警告閘 ──────────── 純淨 9、11、12、設計 13 → 改
+│  ├─ HEAD＝base 時 bundle 失敗 ────────────────────── 純淨 10 → 沒改動就豁免
+│  └─ detached HEAD 共用 volume、input 遮蔽 builtin、Shell 名不符 ── 純淨 19 → 用 commit 命名；改名 Runner
+├─ 不改（理由）
+│  ├─ 改用 git 的 pre-push ────────────────────────── 純淨 1 的建議：宣告 3.3 已比過（每個 clone 要安裝、忘了就不生效）；refspec 解析補上了差距
+│  ├─ 拆成四個模組、設定改注入 ─────────────────────── 純淨 5：約 600 行、四段各自是一組函式；Host 已可注入，其他段的測試用 patch.dict 只改單一鍵。等 blocking 打開、行為要變時再拆
+│  ├─ container_script 改成固定檔案＋環境變數 ─────────── 純淨 13 的後半：腳本要跟著 bundle 進容器，固定檔案會是主 checkout 版、和被檢查的 tree 錯位；值已全部 shlex.quote
+│  └─ 主會話自己 push 也經 gate ──────────────────────── 設計 14：照 gate 走即可（主會話的 tree 也跑 run）；現在只提示
+└─ 交出去
+   └─ image tag 與 container_run 是兩處約定 ─────────── 設計 9、純淨 4 → 〈後續小事〉「harness-mutation-cost 動工時」收進 build/ci/common/（本批照宣告第 8 節不改 container_run；hash 改成同樣讀 bytes）
+```
+
+- 改完：`tests/common/ci` 全過（`test_local_check.py` 42、`test_hint_hook.py` 9）；條款突變 13/13 killed。
+- 未確認（不變）：桌面版從主 checkout 讀 hook；只回 `additionalContext` 時照常走權限流程。主 checkout 跟上後在實際會話測。
