@@ -1,6 +1,6 @@
 # 合併前核准：健檢 H 收尾（`v8-arch-gyo2-health-h-close`）
 
-更新：2026-12-19。**狀態：實作完成；純淨 Code Review 已處理，Linux root 容器 killed；L1 見第 5 節。**
+更新：2026-12-19。**狀態：完成。純淨 Code Review 已處理，Linux root 容器 killed，L1 三平台綠（`e5820e599`）。**
 
 **要你定的事：沒有。** 卡片碰到的三個停止點，主會話已經判了（第 2 節）。
 
@@ -52,7 +52,7 @@
 | # | 測試（標籤） | 修改前 | 修改後 | 守的性質 | 緩的面 | 緊的面 | 緩的性質由誰繼續守 |
 |---|---|---|---|---|---|---|---|
 | 1 | `RollbackClientTests`「k3: the client's own Peer entity outlives the rollbacks…」（`[nt-k3-peer-kept]`） | 兩端同時起跑；前提只用 `REQUIRE(inboxConfirmed)`（有值被確認，也就是有回滾跑過）；bornAt 取 Peer 出現那一幀**之後**的 tick | 伺服器晚 8 幀起跑（在官方策略的深度 20 步之內）；包一層把官方策略原樣轉交的策略，記下每次回滾；`REQUIRE [nt-k3-premise]`「至少一次回滾在 bornAt 之後做、目標 < bornAt」；bornAt 取那一幀**之前**最後一步加 1（Peer 出現後記錄的第一步）；之後才斷言 Peer 存活 | 回滾到 Peer 出生以前，不會拿掉 client 自己的 Peer | 拿掉 `inboxConfirmed` 的 REQUIRE | 原本的 REQUIRE 只證明「有回滾」，現在證明「有回滾越過出生點」；修訂 2 之後原輸入到不了這一點，舊測試等於在不成立的前提上通過 | 「有回滾」被新的前提蓋住（越過出生點的回滾一定是回滾） |
-| 2 | `UserFilesTests`「IsNativePathWithin reads a trailing separator the same way when the OS cannot resolve the root」 | 把目錄權限改成 none，讓 `ResolvedPath` 失敗 | 建一個指向自己的目錄 symlink，路徑走進它就失敗（POSIX 的 ELOOP、Windows 的 ERROR_CANT_RESOLVE_FILENAME 都不算缺少的元件），兩邊照字面比較。先 `REQUIRE` 前提「`ResolvedPath` 對 `loop/root` 失敗」；加反例 `loop/rootx` 不在裡面。只有 Windows 建不出 symlink 時印訊息並結束，其他平台建不出就失敗（純淨審查 M3） | OS 解析不了 root 時，結尾的分隔符照樣讀成它指的目錄 | 建不出 symlink 的環境（沒有 Developer Mode 的 Windows），這一案什麼都不檢查。舊寫法在 Windows 上權限擋不住、路徑解析得了，比的是解析後的路徑 | root 底下也走得到「解析不了」那條路（舊寫法在 root 下權限擋不住，`io-within-trailing-kept` 在 Linux root 容器存活，批次表〈後續小事〉container_run 那列） | 能解析的路徑上，結尾分隔符的讀法由「IsNativePathWithin reads a root that ends in a separator as the directory it names」（同檔 `:486`）守。CI 的 Windows runner 能不能建 symlink：**未確認**，L1 後查 |
+| 2 | `UserFilesTests`「IsNativePathWithin reads a trailing separator the same way when the OS cannot resolve the root」 | 把目錄權限改成 none，讓 `ResolvedPath` 失敗 | 建一個指向自己的目錄 symlink，路徑走進它就失敗（POSIX 的 ELOOP、Windows 的 ERROR_CANT_RESOLVE_FILENAME 都不算缺少的元件），兩邊照字面比較。先 `REQUIRE` 前提「`ResolvedPath` 對 `loop/root` 失敗」；加反例 `loop/rootx` 不在裡面。只有 Windows 建不出 symlink 時印訊息並結束，其他平台建不出就失敗（純淨審查 M3） | OS 解析不了 root 時，結尾的分隔符照樣讀成它指的目錄 | 建不出 symlink 的環境（沒有 Developer Mode 的 Windows），這一案什麼都不檢查。舊寫法在 Windows 上權限擋不住、路徑解析得了，比的是解析後的路徑 | root 底下也走得到「解析不了」那條路（舊寫法在 root 下權限擋不住，`io-within-trailing-kept` 在 Linux root 容器存活，批次表〈後續小事〉container_run 那列） | 能解析的路徑上，結尾分隔符的讀法由「IsNativePathWithin reads a root that ends in a separator as the directory it names」（同檔 `:486`）守。CI 的 Windows runner 建得出 symlink（第 5 節） |
 | 3 | `ScenarioTests`「scenario: Peers ready in neighbouring frames across a frame without a step…」（新，`[nt-r1-neighbours]`、`[nt-r1-neighbours-premise]`） | — | 兩個 client，第二個晚 0～4 幀建、伺服器半步一幀；每個 Peer 被送的伺服器訊息數 ≥ 它就緒之後寫的訊息數（`[nt-r1-neighbours]`），≤ join 的總數（`[nt-r1-neighbours-once]`：這組設定只有 join 產生伺服器訊息，所以不會重送），client 收到的數＝Peer 被送的數（`[nt-r1-neighbours-received]`）；至少一輪出現「沒有步的幀寫了 join、前一個 Peer 就緒、後一個 Peer 還沒」的前提 | R1：訊息不漏、不重送，outbox 留下的訊息送給每個已就緒的 Peer | — | 新的判定 | — |
 
 `CoverageTests.cpp` 只改註解，判定不變。
@@ -70,7 +70,9 @@
 - **L1 三平台**：
   - `cf3b431d8`（run 50485352236）：windows-x64、macos-arm64 綠；linux-x64 的建置與測試全部通過，但警告閘失敗：GCC 14 的 `-Wmissing-field-initializers` 對 `{.valueBudget = …, .reshape = …}` 這種 designated initializer 抓到省略了 `SampleOptions::serverLink`。這個成員沒有預設的 member initializer；同一個初始化裡也省略了 `clientStrategy`，但它有預設值，就沒有被警告。Mac 的 clang 不會發這個警告。
   - 修法：`serverLink` 加上 `= {}`。值和原本一樣，沒有改任何斷言或執行行為，所以不重跑突變。
-  - 修正後的 head：結果出來後填。
+  - `3488ad2a9`（run 50491260014）：合併 master 時被取消（主會話合併了 #542、#543，HANDOFF 與批次表〈後續小事〉兩處衝突，都是兩邊在表格末尾加列，兩邊都保留）。
+  - **`e5820e599`（merge origin/master，run 50492293367）：linux-x64、windows-x64、macos-arm64 全綠，CI gate success。**
+  - Windows 的 symlink：`l1-diagnostics-windows-x64` 的 `tests.xml` 裡，`gyo_io_tests` 62/62 通過，輸出有別的 MESSAGE，但沒有「symbolic links unavailable」，所以 CI 的 Windows runner 建得出 symlink，第 3 節第 2 條在 Windows 上有實際檢查。
 - **純淨 Code Review**（`pure-code-reviewer`，Fable 5.2／high；範圍 `59df6e32c..fc88e011d` 的三個測試檔、`CoverageTests.cpp`、`Product.cpp`）：High 1、Medium 4、Low 5，全部在測試程式碼，沒有看到 bug。報告在主 checkout `build/evidence/v8-arch-gyo2-health-h-close/review-pure.md`（審查 agent 唯讀，由卡片照它的回覆存檔）。
 
 | 指摘 | 處理 |

@@ -33,4 +33,4 @@ Owner：任務卡「健檢 H 收尾」（GYO2 主會話開）。分支 `claude/h
 - 純淨 Code Review（Fable 5.2／high）：High 1、Medium 4、Low 5，全部在測試程式碼，沒有 bug。修了 H1（加上界與 client 收到的比對）、M1（共用 `JoinMatch`）、M2（`NotedRollbacks` 改成繼承）、M3（io 的前提、反例、只在 Windows 跳過）、M4（`SampleOptions`）、L1、L3；L2、L4 只修一部分；L5 是 Engine 面的觀察，不改。逐條見核准頁第 5 節。審查 agent 是唯讀的，報告由卡片存檔。
 - 修正後重跑「殺手測試被改過的」突變：net 25/25、rollback 1/1、io 1/1 全部 killed。
 - Linux root 分段容器（佇列卡）：`io-within-trailing-kept` 在 `cf3b431d8` 上 killed 1/1，VALID，uid=0。
-- L1：見核准頁第 5 節。
+- L1：`cf3b431d8` 的 linux-x64 被警告閘擋下（GCC 的 `-Wmissing-field-initializers`，`SampleOptions::serverLink` 沒有預設值；Mac 的 clang 不報），補 `= {}`；合併 master 之後 `e5820e599` 三平台綠（run 50492293367）。
