@@ -26,7 +26,7 @@ Owner：「任務卡」harness 調整。分支 `claude/harness-process-doc`（�
 
 ## 審查（12-20）
 
-報告在主 checkout `build/evidence/v8-arch-gyo2-harness-process-doc/review/`（另存）。
+兩份報告是子代理的回覆，沒有另存成檔；發現與處置都記在下面。
 
 - **純淨 Code Review**（Opus／high；工具，非機制級；只給 `merge_step.py` 與測試）：沒有 blocker，should 5、note 5。
   - 改：只比 `find`／`expect`（→ 除了 `id`、`what`、`guards`，任何欄位變了都列進核對清單，忽略的欄位寫在 `rule_paths.json`）；只抓 `guards` 清空（→ 少任何一條條款就算規則類）；判定與出錯共用結束碼 1（→ 判定用 3）；`main` 一串 if（→ 每個子命令一個 handler）；兩邊解析不一致、base 壞掉會 fail-open（→ 同一個解析，壞掉就報錯）；里程碑起點不是 head 的祖先（→ 報錯）；git 呼叫加逾時；補測試（整份清單刪除、壞 JSON、`guards` 縮小、其他欄位變動、沒有里程碑紀錄）。
