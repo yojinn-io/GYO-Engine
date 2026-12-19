@@ -65,7 +65,7 @@ git push（Claude Code 的 Bash）
 ### 3.3 hook：放 Claude Code，不放 git
 
 - **位置**：repo 的 `.claude/settings.json`，`PreToolUse`、matcher `Bash`，指令裡有 `git … push` 才判。
-- **Claude Code 的 hook 從主 checkout 讀，靠主會話在合併後讓主 checkout 跟上 master**（12-20 修訂 1；實作第一步照官方文件核對時發現，主會話判）：
+- **Claude Code 的 hook 從啟動該會話的 project 目錄讀**（~~從主 checkout 讀~~；12-20 #545 合併後實測（`v8-arch-gyo2-hook-redirect`，HANDOFF `-1220-hook-reads-launcher-dir`）：本卡（由主會話開的卡，合併前開、沒有重開）跑 `git push --dry-run`，hook 在同一會話就生效，執行的是 `GYO-Engine-rederive`（主會話的工作樹，detached 在 `d7c0a3238`）的 `local_check.py`，不是主 checkout 的。推論 `${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄：**未直接證實**（Bash 裡讀不到這個變數，是從注入訊息裡的路徑推出來的）。由主會話開的卡讀主會話的工作樹，從主 checkout 開的會話讀主 checkout；兩處都靠主會話在合併後跟上 origin/master）（12-20 修訂 1；實作第一步照官方文件核對時發現，主會話判）：
   - 官方文件：桌面版 App 的工作樹會話從**主 checkout 的根目錄**讀 settings 與 hooks，`${CLAUDE_PROJECT_DIR}` 也指向那裡（code.claude.com/docs/en/worktrees.md、settings.md）。卡片都是桌面版的工作樹會話，所以生效與否看主 checkout，和卡的分支無關；hook 執行的 `local_check.py` 也是主 checkout 那一份。hook 收到的 `cwd` 是卡的工作樹，檢查對象與 tree hash 不受影響。
   - 原本寫的「設定跟著分支走、工作樹一跟上 master 就生效」不成立。
   - 主會話每次合併任何 PR 之後，對主 checkout 做 `git -C <主 checkout> merge --ff-only origin/master`；條件是主 checkout 在 master 上、沒有未提交的改動，不符合就跳過並記下，不 stash、不切分支。不分 PR 有沒有改到 hook，每次都做（主會話 12-20，HANDOFF `-1220-main-checkout-ff`）。

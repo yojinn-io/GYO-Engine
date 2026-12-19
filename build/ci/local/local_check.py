@@ -536,9 +536,15 @@ def without_heredocs(command: str) -> str:
     return "\n".join(kept)
 
 
+def is_redirection(token: str) -> bool:
+    """>, >>, <, >&, &>, <& and the like: they take a target, and they do not end the command."""
+    return bool(set(token) & set("<>")) and set(token) <= set("<>&|")
+
+
 def command_segments(command: str) -> list[tuple[str, list[str]]]:
     """The simple commands of a Bash command line, split at its operators and line ends outside quotes, each with
-    the operator that ended it."""
+    the operator that ended it. Redirections are left out of the words: the operator, the file descriptor number
+    written before it and the target after it."""
     lexer = shlex.shlex(without_heredocs(command), posix=True, punctuation_chars="();<>|&\n")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -546,11 +552,17 @@ def command_segments(command: str) -> list[tuple[str, list[str]]]:
         tokens = list(lexer)
     except ValueError:
         tokens = without_heredocs(command).split()
-    segments, words = [], []
+    segments, words, target = [], [], False
     for token in tokens + [";"]:
-        if token and set(token) <= set("();<>|&\n"):
+        if token and set(token) <= set("();<>|&\n") and is_redirection(token):
+            if words and words[-1].isdigit():
+                words.pop()  # the descriptor of 2>&1: the lexer cuts it off its operator
+            target = True
+        elif token and set(token) <= set("();<>|&\n"):
             segments.append((token, words))
-            words = []
+            words, target = [], False
+        elif target:
+            target = False
         else:
             words.append(token)
     return segments

@@ -353,6 +353,28 @@
    "guards": [
     "harness-hooks-declaration 3.4"
    ]
+  },
+  {
+   "id": "hh-redirection-is-a-refspec",
+   "what": "a redirection (2>&1, > file) is read as words of the push, so its descriptor or target becomes a refspec",
+   "file": "build/ci/local/local_check.py",
+   "find": "        if token and set(token) <= set(\"();<>|&\\n\") and is_redirection(token):",
+   "replace": "        if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_push_commands_are_found_with_their_directory_and_revisions ",
+   "guards": [
+    "harness-hooks-declaration 3.5"
+   ]
   }
  ]
 }
