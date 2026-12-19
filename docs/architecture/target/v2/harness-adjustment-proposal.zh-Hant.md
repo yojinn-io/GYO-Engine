@@ -60,7 +60,7 @@ harness 調整（gyo2 搬到 master 後開動）
 ├─ harness-rule-log-review     Opus／high   ｜規則對照整理 → 已完成（準備）
 ├─ harness-dead-refs           Opus／medium ｜斷參照、模型矛盾、D3 條文、斷參照掃一次
 ├─ harness-mutation-select     Opus／high   ｜突變選取照新原則做進工具＋三件清單修正
-├─ harness-mutation-cost       Opus／high   ｜分段按檔裝箱＋ccache＋量 compile／link，判定不變（研究 #538 §3.3；§2.2）
+├─ harness-mutation-cost       Opus／high   ｜分段按檔裝箱＋ccache＋編譯失敗樣本移出 configure（研究 #538 §3.3；§2.2）
 ├─ harness-mutation-ledger     Opus／high   ｜結果台帳＋killed_by＋rolling（研究 #538 §2.4、§2.5；兩件待使用者定）
 ├─ harness-resident-trim       Opus／medium ｜navigator／gearbox 合併重複段、刪過渡條款、D2 兩行
 ├─ harness-process-doc         Opus／high   ｜流程收到一處＋經固定入口指路
@@ -72,7 +72,7 @@ harness 調整（gyo2 搬到 master 後開動）
 | `harness-rule-log-review` | 本卡 Opus／high | 敵對式檢查 Opus／high（第 8 節） | — | 已完成 | — |
 | `harness-dead-refs` | 本卡 Opus／medium | 主會話讀 diff | — | 2 h | 斷參照的正確指向要改規則意思才能寫通（不是單純換節號）→ 停，交主會話 |
 | `harness-mutation-select` | 本卡 Opus／high | 設計審查 Opus／high（批次表每批固定一步）＋純淨 Code Review Opus／high（工具，非機制級，D3） | Opus／high：重放 #510、#505、#521、#392，逐類說明舊選、新不選的突變仍被什麼守住（改判定的檢證）；必含 #392 的 `gh-linear-flag-not-pushed`、#505 的 4 條（`kr-restore-no-maintain` 等）；#474 的 `pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot` 在對不到的狀態下必須報錯；反例逐類各一（獨立 helper、golden／fixture、刪除或改名的案例、command 型、包裝函式定義的目標、沒有 target 的清單、`find` 對不到與對到兩處；`origin/HEAD` 不存在時 `plan` 報錯） | 8～10 h | (1) 重放時上面任一條已知該選的沒選到 → 停；(2) 新選取比舊的多出一半以上（#392 以外）→ 停，交主會話看取捨；(3) 要改 runner 的判定（killed／stale 的意思）→ 停（改判定） |
-| `harness-mutation-cost` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high（工具，非機制級） | Opus／high：同一份子集（例：game 的 `PvpWorld.cpp`＋`ClientWorld.cpp`＋一個 header，約 100 條）新舊各跑一次，每條結果相同，記錄 segment-h | 3～4 h（不含換 linker；換不換看 §2.2 的量測） | 任何一條結果不同 → 停（這批不改判定）；ccache 在 Linux 主機的快取 volume 要超出主會話排定的 CPU／磁碟 → 停，交主會話 |
+| `harness-mutation-cost` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high（工具，非機制級） | Opus／high：同一份子集（例：game 的 `PvpWorld.cpp`＋`ClientWorld.cpp`＋一個 header，約 100 條）新舊各跑一次，每條結果相同，記錄 segment-h | 3～4 h＋configure 重跑那一步 4～6 h（§2.2；換 linker 建議不評估，待使用者定） | 任何一條結果不同 → 停（這批不改判定；configure 那一步改 11 條突變的 `command`／`expect`，照改判定的檢證）；對照成熟方案後發現移到測試階段會改樣本的契約 → 停，交主會話；ccache 在 Linux 主機的快取 volume 要超出主會話排定的 CPU／磁碟 → 停，交主會話 |
 | `harness-mutation-ledger` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high | Opus／high：用 `b910406cc` 的健檢結果當種子；拿 #527 重放，`pvp-stage-info-not-said` 要因 key 失效被選到（不靠第 3 種的整檔展開）；失效比例由正式實作重算 | 8～12 h | 使用者還沒定 #538 §7 的兩件（健檢改台帳＋rolling、key 選哪個）→ 不開工；key 的定義改了已核准的 `-1217-mutation-principle` 以外的判定 → 停，交使用者 |
 | `harness-resident-trim` | 本卡 Opus／medium（只合併、刪除，不寫新規則） | 主會話 | — | 1.5 h | 合併時發現兩處意思不同、要選一邊 → 停，交使用者 |
 | `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | 4 h | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
@@ -139,11 +139,31 @@ harness 調整（gyo2 搬到 master 後開動）
 
 - **量什麼**：每條突變的建置時間拆成 compile 和 link 兩段。在 Linux 主機（docker context `gyo-linux`，CPU 照主會話排的上限）取幾條來量：kernel 的 `.cpp` 突變、game 的 `PvpWorld.cpp` 突變，各約 5 條。
 - **怎麼拆**：Ninja 的 `.ninja_log` 每個 edge 有起訖時間，依輸出分成物件檔（compile）和執行檔（link）兩類加總；不改 runner 的判定。
-- **量完再決定**（這一步先不承諾實作）：
-  - link 佔每條建置的比例大 → 評估換更快的 linker（lld 或 mold），放在本批。不改判定，驗證方法同本批（同一份子集新舊各跑一次，每條結果相同）。
-  - 比例小 → 只把數字記進本批的報告，不換。
-  - 「大」的界線在量之前不定，量完把數字和換 linker 的工作量一起交主會話判。
-- 數字和 `.ninja_log` 放主 checkout 的 `build/evidence/v8-arch-gyo2-harness/`。
+- **結果**（12-19 在 Linux 主機量，使用者：「量 compile／link 那步現在先在 Linux 上跑吧」）：head `7f1c663f8`，g++-14＋GNU ld、RelWithDebInfo；2 CPU／4 GiB、`-j 2`、無網路（和突變的段相同）；每條量「套用後建置」與「還原後重編」兩次，不跑測試、不判定。中位數（秒）：
+
+  | 類 | 條數 | 套用後 wall | compile | link | link／wall | 物件檔 | 還原後重編 wall |
+  |---|---|---|---|---|---|---|---|
+  | kernel `.cpp`（World、Executor、Registry、Scheduler） | 5 | 14.5 | 13.2 | 1.2 | 8% | 1 | 15.1 |
+  | `PvpWorld.cpp` | 5 | 98.0 | 93.6 | 4.8 | 5% | 1 | 97.7 |
+  | `Params.hpp`（對照，成本最大的一類） | 3 | 330 | 446（31 個物件檔的 edge 合計，-j 2 並行） | 1.2 | 0.4% | 31 | 337 |
+
+- **結論**：
+  - link 每條 1～5 s、佔 wall 0.4～8%；時間在 compile。**建議不評估 lld／mold（待使用者定，主會話 12-19 轉交）**。
+  - 還原後重編和套用後一樣長：換檔時多付一次整份建置，就是研究 #538 §3.2 的「換檔重編」。本批的按檔分段與 ccache 對的是這塊。
+  - 新發現：`Params.hpp` 每次建置先重跑 CMake configure，約 100～110 s（見下面「configure 重跑」）。
+- **限制**：和健檢 H 的 kernel-rest 5 段（10 CPU）同時跑，磁碟與記憶體頻寬有競爭，絕對秒數可能偏高，比例較可信；每類 3～5 條；configure 的 edge 在 `.ninja_log` 記到 102～218 s，和 wall 對不上，改以 wall − compile／2 − link 估約 105 s；只量 Linux／g++／GNU ld，lld、mold 沒試。不另補量（主會話 12-19 判）：configure 的秒數在本批「同一份子集新舊各跑一次」時一起量。
+- **證據**：主 checkout `build/evidence/v8-arch-gyo2-harness/linkmeasure/`（`README.md`、`results.json` 每個 edge、`summary.tsv`、`configure_deps.txt`、`seed.sh`、`measure.py`、`mutants.json`）。
+
+**configure 重跑：把編譯失敗樣本移出 configure**（本批內一個獨立步驟，主會話 12-19 判；同一張 PR、搬 master 之後）
+
+- **現況**：5 個測試的 CMakeLists 在 configure 時用 `try_compile` 檢查編譯失敗樣本，並把 header 加進 `CMAKE_CONFIGURE_DEPENDS`：`tests/common/kernel/CMakeLists.txt:176-227`（:189-190 是 `engine/kernel/*.hpp` 全部）、`tests/common/net/CMakeLists.txt:61`、`tests/common/physics_3d/CMakeLists.txt:50`、`tests/common/world_asset/CMakeLists.txt:50`、`tests/common/world_logging/CMakeLists.txt:45`。這些 header 上的突變每次套用和還原都重跑整個 configure。
+- **量**：全部清單 6092 條中 390 條的 `file` 在 configure 依賴裡（約 300 條是 header：`Params.hpp` 86、`Replication.hpp` 24、`SystemTraits.hpp` 16……；其餘是本來就屬 CMake 的 `GyoUnitRegistry.cmake` 等）。粗估 15～20 segment-h，**未實測**。
+- **先對照成熟方案**（實作前寫進宣告，附檔名與行號）：
+  - Bevy：compile-fail 是測試階段的 `cargo test`，不在建置設定裡（`crates/bevy_ecs/compile_fail/Cargo.toml:16` 的 `[[test]]`、`tests/ui.rs:3`；CI `tools/ci/src/commands/compile_fail.rs:25`）。
+  - 至少一家 C++：例如 libc++ 的 `.verify.cpp`（lit 在測試階段編），或 CMake 的 `EXCLUDE_FROM_ALL` target＋`WILL_FAIL` 的 ctest。本機沒有這兩者的原始碼，實作時取得後補行號。
+- **契約不變**：每個樣本「control 編得過、每個 rejected 變體以自己的 marker 失敗」照樣檢查（`ExpectStaticAssert.cmake` 的判定不改）；header 突變仍由測試抓到。現在靠 configure 失敗殺的突變有 11 條（kernel 10、logging 1，`expect` 是 configure 的訊息），它們的 `command`／`expect` 要跟著改到測試階段；這是改判定的輸入，照改判定的檢證寫進宣告。
+- **驗證**：同一份子集（含 `Params.hpp` 與上面 11 條）新舊各跑一次，每條結果相同；同時記下 configure 的秒數。
+- **估時**：4～6 h（5 處同一種寫法改成測試階段＋11 條突變的 command／expect＋驗證），另計在本批的 3～4 h 之外。
 
 ## 3. 規則文字的改動（實作時照此寫）
 
