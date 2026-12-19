@@ -2,7 +2,7 @@
 
 > **Legacy**（現況紀錄；`v8-arch-docs-legacy`，2026-11-12）。設計權威在 [`docs/architecture/target/`](../architecture/target/README.md)。本文件只更新兩類事實：仍存在的程式的現況、仍有測試守衛的 Design Invariants。現有程式受本文件的 Design Invariants 約束；新程式（`engine/kernel` 起）受 target 約束。目標設計：[`target/world.zh-Hant.md`](../architecture/target/world.zh-Hant.md) 與 [kernel 規格](../architecture/plans/kernel/spec.zh-Hant.md)；本文件由 Match host 的遷移批修訂（遷移批待 `v8-arch-migration-plan` 排定）。
 
-更新：2026-11-01（`v8-product-entity-contract`）。Owner：`object_fps_pvp`。**狀態：定稿（`v8-product-entity-contract-approve`，2026-11-01）：§12 的 8 個決定全部照建議；`Design Invariants` 節與 Replacement Criteria 作為 Architecture Delta 已核准（AGENTS §3）。** 之後修改條文或門檻都是新的 Architecture Delta。「實作現況」（2026-11-03，`v8-product-match-entity-split` S5）：Match 內部已是五欄（`bodies_`、`combats_`、`animations_`、`actionLedgers_`、`connections_`）＋兩個 Tick 快取（`tickShapes_`、`actionStartCombats_`），E-5、E-7、E-8 的 Match 內部已落地，`RequireEntityOrder` 守 E-5／E-9 的快照順序；E-2、E-3 的配發器與 E-12 的待辦機制在第一個非玩家批才有程式（條文生效、程式尚無非玩家實體）。
+更新：2026-11-01（`v8-product-entity-contract`）。Owner：`object_fps_pvp`。**狀態：定稿（`v8-product-entity-contract-approve`，2026-11-01）：§12 的 8 個決定全部照建議；`Design Invariants` 節與 Replacement Criteria 作為 Architecture Delta 已核准（舊 AGENTS §3）。** 之後修改條文或門檻都是新的 Architecture Delta。「實作現況」（2026-11-03，`v8-product-match-entity-split` S5）：Match 內部已是五欄（`bodies_`、`combats_`、`animations_`、`actionLedgers_`、`connections_`）＋兩個 Tick 快取（`tickShapes_`、`actionStartCombats_`），E-5、E-7、E-8 的 Match 內部已落地，`RequireEntityOrder` 守 E-5／E-9 的快照順序；E-2、E-3 的配發器與 E-12 的待辦機制在第一個非玩家批才有程式（條文生效、程式尚無非玩家實體）。
 
 推導：ultracode（偵察 2×Opus 5.5、提案 3×Opus 5.5、統合 Fable 5.1、敵對檢查 Opus 5.5 xhigh），紀錄在 [v8 HANDOFF](plans/v8/HANDOFF.md)，各 agent 的原始輸出存在主 checkout 的 `build/evidence/v8-product-entity-contract/`（git 管理外）。敵對檢查的 must 3、should 12、note 7 全部處置，見本文末「敵對檢查的處置」。程式行號以工作樹 `1c598a83` 為準，定稿前逐一重核。
 
@@ -131,7 +131,7 @@ inline constexpr EntityId MatchEntityIdLast  = 0x0FFF'FFFF;  // 2^28−1：契�
 
 - 元件＝按 EntityId **嚴格升冪、無重複**的 `std::vector<T>`（下稱「欄」）。每個元素帶自己的 id（`PlayerState::playerId`、`CombatState::playerId`、`PlayerAnimation::playerId`；新結構加 `EntityId id`），用多載 `EntityOf(const T&)` 取鍵；split 不改欄位名，避免 Client 大量修改。
 - 系統＝走欄的自由函數或 `PvpMatch` 的私有成員；多欄交集用雙指標合併；查找用 `std::lower_bound`。
-- 產品層新檔 `EntityColumns.hpp`，只有三個自由函數：`FindEntity(span, id)`、`InsertEntity(vector&, T)`（lower_bound 位置插入，已存在就 Assert；**不是 append**）、`EraseEntity(vector&, id)`（保序 erase）。根據：≥5 處相同的 find／insert／erase（`players_`、`shapes_`、`actionsCombat_`、Connection、之後的 PoseHistory；AGENTS §2「同一 Conversion 的重複」）。不做模板類別、不做 registry。
+- 產品層新檔 `EntityColumns.hpp`，只有三個自由函數：`FindEntity(span, id)`、`InsertEntity(vector&, T)`（lower_bound 位置插入，已存在就 Assert；**不是 append**）、`EraseEntity(vector&, id)`（保序 erase）。根據：≥5 處相同的 find／insert／erase（`players_`、`shapes_`、`actionsCombat_`、Connection、之後的 PoseHistory；舊 AGENTS §2「同一 Conversion 的重複」）。不做模板類別、不做 registry。
   （2026-11-05 註：三個函數與 `StrictlyAscending` 已移到 Engine `GYO::EntityStore`（entity-store Delta，已核准；`v8-arch-entity-store-impl-3a`），本檔變成轉接：讀鍵改為 Engine `EntityKey<T>` 的特化（`playerId` 型別由本檔以 concept 限定的部分特化涵蓋，不再是多載），以 using 宣告保留原名，呼叫處不改。「不做模板類別、不做 registry」在 Engine 的容器版仍成立。）
 - 為什麼 Insert 不是 append：玩家 id 由 Gateway 配，有了 Match 段之後新玩家的 id 一定小於所有 AI 的 id。既有 digest 情境沒有任何一個會插入較小的 id（都是 {1} 或 {1,2} 升冪 Join，combat-rejoin 是 `Rejoin(2)` 而 1 仍在，`AuthorityDigest.cpp:560-567`），所以 append 突變殺不掉，G1 的單元測試必要。
 
@@ -153,7 +153,7 @@ inline constexpr EntityId MatchEntityIdLast  = 0x0FFF'FFFF;  // 2^28−1：契�
 | `poseHistories_` | `PoseHistory` | 新 | 有 Body＋Combat＋Animation 的實體 | 派生歷史；不複寫、不進 digest | rewind 批（§10） |
 | （存在表）`entities_` | `EntityRecord{EntityId id; EntityKind kind; std::uint32_t catalogId;}` | 新 | 全部 | 種類是標籤：只決定有哪些欄、誰提供輸入 | **第一個非玩家批**，不在 split |
 
-- 種類標籤 `EntityKind` 與「種類→元件組合」的 constexpr 表，都在第一個非玩家批才加。split 只有一種實體，加了就是沒有壓力的一般化（AGENTS §1 MUST NOT）。系統不得以種類分支判定，只看有沒有元件（E-4）。
+- 種類標籤 `EntityKind` 與「種類→元件組合」的 constexpr 表，都在第一個非玩家批才加。split 只有一種實體，加了就是沒有壓力的一般化（舊 AGENTS §1 MUST NOT）。系統不得以種類分支判定，只看有沒有元件（E-4）。
 - 投射物只有 id 與生成參數，不進任何每 Tick 的欄（問卷 1-5）。
 - **PlayerState 的拆欄不在 split 做**：`StepMovement` 是 Client 預測與 Match 共用的純規則且自己寫 `lastResolvedCommand`（`Movement.cpp:104`）；預測整份複製 PlayerState（`LocalPlayerPrediction.cpp:79`）；digest 的 `player` 列穿插著游標欄（`AuthorityDigest.cpp:150-166`）。拆欄會改 Client 與 digest 欄序，超出 split「不改 wire 與行為」。拆欄的壓力在第一個 AI 批出現：那一批決定 brain 是否照 Connection 的形狀產生帶序號的 `MovementCommand`（讓 `lastResolvedCommand` 有意義、StepMovement 一行不改——推論，未驗證），或拆成 Body＋InputCursor。契約表標「過渡期：Body 欄存整份 PlayerState」。
 - `MatchRuntimeHost` 的按 PlayerId 的 map（`MatchRuntimeHost.hpp:254-258`，`ingress_` 在 `:267`）、`substitutions_`、`ledger_`、`shotShadow_`、IpcHost 的 `actionLanes`：分類為「host 的輸入來源與診斷」，鍵就是連線實體的 id；非連線實體永遠不會出現在裡面。split 不動。
@@ -264,7 +264,7 @@ inline constexpr EntityId MatchEntityIdLast  = 0x0FFF'FFFF;  // 2^28−1：契�
 
 > 2026-11-13 的標註由 `v8-arch-a6-revision` 加上（legacy 條文的重標，`docs/architecture/plans/kernel/a6-revision-report.zh-Hant.md`）。「已被取代」＝該部件的遷移批完成後，這一條對任何程式都不再成立；「相容（措辭更新）」＝它繼續約束同一份程式，只有措辭或機制換了。遷移批完成前，標註不改變現有程式受的約束；條文本身不在這裡改寫，目標措辭在 [`target/entity-model.zh-Hant.md`](target/entity-model.zh-Hant.md) §2。
 
-本節是 Architecture Delta（AGENTS §3），新增與之後的每一處修改都要使用者同意。守衛測試的設計在 §7；「審查」表示只能靠 code review（AGENTS §13），照 network-architecture 的先例寫明。
+本節是 Architecture Delta（舊 AGENTS §3），新增與之後的每一處修改都要使用者同意。守衛測試的設計在 §7；「審查」表示只能靠 code review（舊 AGENTS §13），照 network-architecture 的先例寫明。
 
 | 編號 | 原則 | 維持的性質 | 未來修改時要問的問題 | 守衛 |
 |---|---|---|---|---|
@@ -285,7 +285,7 @@ inline constexpr EntityId MatchEntityIdLast  = 0x0FFF'FFFF;  // 2^28−1：契�
 
 ### Replacement Criteria
 
-任一條出現就停止修補，向使用者提出「重建或修改」（AGENTS §3）。門檻數字已核准（決定 7 (a)）。
+任一條出現就停止修補，向使用者提出「重建或修改」（舊 AGENTS §3）。門檻數字已核准（決定 7 (a)）。
 
 - RC-1：同時存在的實體實測超過 4,000（需求的 10 倍），或在 Linux Match 上實測欄維護（insert、erase、lower_bound、合併）每 Tick 的 p95 超過 1 ms（16.7 ms 預算的 6%）→ 換結構（例如分頁或索引），但不得換成會改變順序的結構。
 - RC-2：需要回收 id（一個世代內實際用盡，或需要跨世代保留 id）→ E-3 不成立，引入 generation 位元（照 EnTT `combine`／`next` 或 flecs 的遮罩）。〔2026-11-13 `v8-arch-a6-revision`：**相容（措辭更新）**——條件仍是產品的置換條件；處置從「引入 generation 位元」改為「改配發策略」，因為鍵格式已含 generation〕
@@ -296,7 +296,7 @@ inline constexpr EntityId MatchEntityIdLast  = 0x0FFF'FFFF;  // 2^28−1：契�
 
 ## 7. 守衛測試設計
 
-放 `tests/object_fps_pvp/`（新檔 `EntityModelTests.cpp` 與 Python 掃描腳本），CTest 標籤 `cpu`，L1 會跑。這些是依 Agent 理解寫的測試，照 AGENTS §14.2 以突變證明檢出力；突變只跑相關的（D184），只在預期失敗時算 killed。判定之後要改時一律照 §14.4 取使用者核准。
+放 `tests/object_fps_pvp/`（新檔 `EntityModelTests.cpp` 與 Python 掃描腳本），CTest 標籤 `cpu`，L1 會跑。這些是依 Agent 理解寫的測試，照 舊 AGENTS §14.2 以突變證明檢出力；突變只跑相關的（D184），只在預期失敗時算 killed。判定之後要改時一律照舊 §14.4 取使用者核准。
 
 | 守衛 | 批 | 做法與斷言 | 突變（應被殺） |
 |---|---|---|---|
@@ -361,7 +361,7 @@ inline constexpr EntityId MatchEntityIdLast  = 0x0FFF'FFFF;  // 2^28−1：契�
 5. G1、G2、G7 Green；M1～M5 全部被殺。
 6. L1 的 cpu|shader 全部通過。
 7. 範圍的限界：效能不量；network 標籤只在本機；孤兒 animation 若決定 3 選 (b)，寫明 host-poor-connection/corridor 的 golden 仍含該狀態。
-8. AGENTS §3 七點（§11）。
+8. 舊 AGENTS §3 七點（§11）。
 
 估時：split 14～20 h（README 12～18 h；加 G1、G2、G7、RequireEntityOrder、5 個突變、`--scale 10`）；若決定 4 選 (b) 捆綁 map 則 8～12 h。缺陷批 3～5 h。pv10 wire 批粗估 40～60 h、第一個 AI 批（PlayerState 拆欄、配發器、digest v5、Brain、E-12 待辦）粗估 15～25 h，都未精估、不在本批。
 
@@ -376,11 +376,11 @@ inline constexpr EntityId MatchEntityIdLast  = 0x0FFF'FFFF;  // 2^28−1：契�
 - AI 進來時有 Body＋Combat＋Animation 就自動有 PoseHistory，回溯不必改（問卷 4-4）。
 - 現況：程式裡沒有 Rewind／PoseHistory；hitbox-plan 的 R6 寫「沒有」；Match 唯一的歷史是 `animationState`。README 把 split 排在 rewind 之前，正是為了讓姿勢歷史第一個以元件寫。
 
-## 11. Architecture Delta（AGENTS §3 七點）
+## 11. Architecture Delta（舊 AGENTS §3 七點）
 
 三個 Delta：(A) 新增本文件的 `Design Invariants` 節；(B) Match 內部的 Ownership 重整（`v8-product-match-entity-split`）；(C) Data Contract 的未來變更（pv10 建議，本批不實作）。
 
-1. **哪個 Feature 需要**：迷你塔科夫的第一個非玩家實體（AI 小怪，之後 Boss、投射物、地上物品、容器、屍體、門），以及 hitbox-rewind 的姿勢歷史（README「split 排在 rewind 之前，讓姿勢歷史第一個以元件寫」）。明示的目的：架構例行掃描 2026-11-01 開的卡 `v8-product-entity-model`。推導照 AGENTS §2：Feature → Contract（EntityId 空間、元件清單、複寫通道、決定性；pv10 建議）→ Architecture（Match 內部的欄佈局與唯一刪除入口）。(C) 只支撐已點名的 Feature，⑤ 的對局規則不在內。
+1. **哪個 Feature 需要**：迷你塔科夫的第一個非玩家實體（AI 小怪，之後 Boss、投射物、地上物品、容器、屍體、門），以及 hitbox-rewind 的姿勢歷史（README「split 排在 rewind 之前，讓姿勢歷史第一個以元件寫」）。明示的目的：架構例行掃描 2026-11-01 開的卡 `v8-product-entity-model`。推導照 舊 AGENTS §2：Feature → Contract（EntityId 空間、元件清單、複寫通道、決定性；pv10 建議）→ Architecture（Match 內部的欄佈局與唯一刪除入口）。(C) 只支撐已點名的 Feature，⑤ 的對局規則不在內。
 2. **現在的結構有什麼問題**：`PvpMatch::Participant` 把實體元件、輸入來源與診斷捆在同一個結構，鍵是 PlayerId；非玩家實體沒有連線卻會被迫帶著這些欄位，或另開一套容器（Responsibility 重複、Ownership 曖昧）。同一個「按 PlayerId 的 find／insert／erase」在 `players_`、`shapes_`、`actionsCombat_` 與 host 的 map 重複出現（同一 Conversion 的重複）。元件陣列「各刪各的」已造成實證缺陷：host 逐出時只刪 players 與 combat、沒刪 animation（`MatchRuntimeHost.cpp:759-760`），Gateway 的同長檢查會讓整個 Gateway 失效（Lifecycle 的衝突）。`PlayerState` 混著身體、生命、輸入游標與 host 診斷欄位，host 在 Snapshot 之後改寫其中欄位（State Authority 的張力；本批只分類不拆）。「按 id 升冪的平行陣列」在快照層已存在，但只由 `std::map` 隱含保證，沒有條文、沒有守衛。需求要求單一 EntityId 空間，而現在 `player_id` 由 Gateway 配、Match 不知道誰配的；非玩家 id 沒有配發者。
 3. **哪個 Architecture Boundary 變化**：(A) 新增 owner 層級的 Design Invariants 節。(B) `PvpMatch` 內部：Participant 拆成「實體元件欄」「輸入來源欄」「Tick 內派生暫存」三類；刪除收成單一入口。公開介面、`WorldSnapshot`、wire、digest 都不變。(C)（未來，pv10）：Match↔Gateway↔Client 的 Data Contract——`player_id` 的語意擴成 `entity_id`、快照成為每元件一個 repeated 且含所有有該元件的實體、每收件者一份框架、Gateway 的玩家 id 上限常數、`HIT_PLAYER`→`HIT_ENTITY`、CombatState 的公開／私人拆分。Gateway 仍是無狀態邊緣。
 4. **影響的 Module／Product／Tool**：Product `object_fps_pvp`（新檔 EntityId.hpp、EntityColumns.hpp、Match 端私有 EntityAllocation.hpp；PvpMatch.hpp／.cpp；缺陷批另改 MatchRuntimeHost.cpp）；測試 `tests/object_fps_pvp/`（新檔 EntityModelTests.cpp 與掃描腳本；AuthorityDigest.cpp 在 split 不改）；文件（本文件、protocol-v8 附錄 C 的改寫以 pv10 文件承載、plans/v8 README、HANDOFF、dev_log）。(C) 之後：proto、gateway/、Client 端。不碰：`engine/`、`services/gyo_gateway/`、其他產品。（2026-11-05 註：「不碰 `engine/`」由 entity-store Delta（已核准）取代：欄的機制移到 `GYO::EntityStore`，`match_domain` 公開連結它；本項是當時 Delta 的紀錄，不改寫。）

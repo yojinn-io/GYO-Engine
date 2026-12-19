@@ -12,7 +12,7 @@
 
 ## Design Invariants
 
-正式：使用者 2026-11-13 核准（kernel HANDOFF `v8-arch-target-di-approved`）。本節的變更是 Architecture Delta（AGENTS §3），要使用者同意。
+正式：使用者 2026-11-13 核准（kernel HANDOFF `v8-arch-target-di-approved`）。本節的變更是 Architecture Delta（舊 AGENTS §3；現行 AGENTS §2-6：覆蓋使用者的決定前先問），要使用者同意。
 
 <a id="di-ks-1"></a>
 **DI-KS 1.** **描述從簽名推出，一份。** System 的資料存取集合等於其參數型別的 Contribution 聯集（含 bundle 的延後寫、`SetRead` 在 finish 展開的讀；`ExclusiveWorld<…>` 的 Contribution 是所有元件與 Resource 的值的讀寫，不含 `Message` 的讀寫（它可以當場 `Trigger` 推送式事件，DI-KS 10）；`Writes<…>` 是選填的標註，元件與 Resource 都可以列，不改變它的存取、不算寫者，記進登記表的 `annotatedWrites`；它可以在執行中跑 schedule（DI-KS 16～19））；登記 API 不接受手寫的第二份存取宣告；System 是無狀態的可呼叫物，參數只能是 `ParamTraits` 特化過的型別，句柄不可複製、不可移動。守衛：J-10～J-12；J-12「`ExclusiveWorld<Writes<R>>` 不是 R 的寫」「Writes lists a component and a resource in key order and writes neither」；J-59「ExclusiveWorld::Trigger runs the observers now …」。（DI-K2 的推導半；S-1～S-4、S-13；`v8-arch-gyo2-exclusive-writes-optional`；`ExclusiveWorld` 當場觸發：`v8-arch-gyo2-time-events` 10.1；`Writes<…>` 收元件：第 4 批宣告 2.2）（使用者 2026-11-22 核准，`v8-arch-gyo2-authority-rollback`）
@@ -227,7 +227,7 @@
 **RC 21.** **observer 要進 Plan**（草案）：observer 需要進 Plan 的步驟、或要對作者承諾**同一個觸發點內** observer 的先後，才做得出某個 Feature。一連串送達的先後（DI-KS 9 的記錄順序、DI-KS 10 傳播的跳的先後）不在此限（使用者 2026-12-10 Q3）。（同上；限定〔`v8-arch-gyo2-kernel-event-propagation`〕）
 
 <a id="rc-22"></a>
-**RC 22.** **上限依產品分支**（草案）：訊息上限的預設值或丟棄記錄要依產品分支（共通層出現產品專屬的判斷，AGENTS §9）。（同上）
+**RC 22.** **上限依產品分支**（草案）：訊息上限的預設值或丟棄記錄要依產品分支（共通層出現產品專屬的判斷，AGENTS §1-6）。（同上）
 
 <a id="rc-23"></a>
 **RC 23.** **逐型別雜湊不夠**（草案）：作者的雜湊函式漏寫欄位造成的漏報，在比摘要或 digest 的測試裡出現兩次以上；或作者為了比摘要，產品裡要寫雜湊函式的型別過半 → 停下，提「照位元組加檢查」或「反射」的方案。（第 4 批宣告 11.1；DI-KS 27）（使用者 2026-11-22 核准，`v8-arch-gyo2-authority-rollback`）

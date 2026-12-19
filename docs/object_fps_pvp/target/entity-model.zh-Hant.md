@@ -4,7 +4,7 @@
 
 更新：2026-11-13（`v8-arch-a6-revision`，架構師會話建檔；產品條文由 `v8-product-match-sim` 起的產品遷移批寫入）。Owner：`object_fps_pvp`。
 
-這是 legacy [`../entity-model.zh-Hant.md`](../entity-model.zh-Hant.md) 的後繼。放在產品自己的 `target/` 資料夾，是因為產品的欄位不進 Engine 層的設計文件：`docs/architecture/target/world.zh-Hant.md` 只寫通用規則（AGENTS §6、§7）。兩套文件並存期間的規則照 [`docs/architecture/target/README.md`](../../architecture/target/README.md)：現有程式（`PvpMatch`、`MatchRuntimeHost`…）受 legacy 檔的 `Design Invariants` 約束；遷到 Kernel 上的新程式受本檔約束。產品遷移完成時 legacy 檔刪除，本檔搬回 `docs/object_fps_pvp/entity-model.zh-Hant.md`。
+這是 legacy [`../entity-model.zh-Hant.md`](../entity-model.zh-Hant.md) 的後繼。放在產品自己的 `target/` 資料夾，是因為產品的欄位不進 Engine 層的設計文件：`docs/architecture/target/world.zh-Hant.md` 只寫通用規則（AGENTS §1-6、§1-8）。兩套文件並存期間的規則照 [`docs/architecture/target/README.md`](../../architecture/target/README.md)：現有程式（`PvpMatch`、`MatchRuntimeHost`…）受 legacy 檔的 `Design Invariants` 約束；遷到 Kernel 上的新程式受本檔約束。產品遷移完成時 legacy 檔刪除，本檔搬回 `docs/object_fps_pvp/entity-model.zh-Hant.md`。
 
 本檔只寫已經定的事。還沒定的寫「由哪一批的事前宣告定」，不寫成條文。
 
@@ -38,7 +38,7 @@ legacy 檔的 `Design Invariants`（E-1～E-12）與 Replacement Criteria 在 `v
 
 ## Design Invariants
 
-上表 E-3、E-7、E-12 的目標措辭是遷移後新程式的條文，條號沿用 E-n。正式：使用者 2026-11-13 核准（kernel HANDOFF `v8-arch-target-di-approved`）。本節的變更是 Architecture Delta（AGENTS §3），要使用者同意。守衛（G1、G2、G3、G7、G11、G13）對應的條文由 `v8-product-match-sim` 與 `v8-product-match-host` 寫入本節（遷移計畫 §5.2 第 18 列）；寫入前本節只有上表三條。
+上表 E-3、E-7、E-12 的目標措辭是遷移後新程式的條文，條號沿用 E-n。正式：使用者 2026-11-13 核准（kernel HANDOFF `v8-arch-target-di-approved`）。本節的變更是 Architecture Delta（舊 AGENTS §3；現行 AGENTS §2-6：覆蓋使用者的決定前先問），要使用者同意。守衛（G1、G2、G3、G7、G11、G13）對應的條文由 `v8-product-match-sim` 與 `v8-product-match-host` 寫入本節（遷移計畫 §5.2 第 18 列）；寫入前本節只有上表三條。
 
 ### Replacement Criteria
 

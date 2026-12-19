@@ -7,7 +7,7 @@
 ## 1. 範圍
 
 - 只適用 `assets/object_fps_pvp/`。舊的 `object_fps`、`object_fps_v2` 已移除（2026-11-12，`v8-arch-remove-object-fps`）。
-- 標準只寫在本文件與 PvP 自己的測試裡。Engine、共通層、工具不知道這些路徑（AGENTS §7、§9），刪 PvP 時一起刪。
+- 標準只寫在本文件與 PvP 自己的測試裡。Engine、共通層、工具不知道這些路徑（AGENTS §1-6、§1-8），刪 PvP 時一起刪。
 - 素材根的位置（`assets/<id>`）、`content.json`、打包契約是 Engine 的契約，不在本文件的範圍，見 [creating_apps.md](../creating_apps.md)。
 - pack 清單與授權記錄見[附錄 A](#附錄-a素材包清單與授權記錄)。原本記在描述 `object_fps`（v1）的 `docs/architecture/3d-assets.md`，該產品已移除（2026-11-12，`v8-arch-remove-object-fps`），授權段移入本文件、原文件刪除。
 
@@ -232,9 +232,9 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 - 現有結構不符標準的地方列在 `test_asset_catalog.py` 的 `LAYOUT_EXCEPTIONS`。每筆寫違反的規則、路徑，以及由哪一批解除。
 - **例外只能減少**：
-  - 新增例外等於放寬守衛，要經使用者核准（AGENTS §14.4）。
+  - 新增例外等於放寬守衛，要經使用者核准（舊 AGENTS §14.4）。
   - 某一批解除了不一致，就在同一批刪掉對應的例外。例外不再需要時守衛會失敗，所以例外不會留著過期。
-  - 刪除已解除的例外只締不緩，已經事先核准，事後在 dev_log 報告 AGENTS §14.4 的 1～5 項。
+  - 刪除已解除的例外只締不緩，已經事先核准，事後在 dev_log 報告 舊 AGENTS §14.4 的 1～5 項。
 - 依路徑載入的檔原本放在根目錄，是例外；2026-11-05 由 `v8-product-asset-path-loaded-move`（併進 `v8-product-arena-v2`）搬進 `maps/`、`rules/`，例外已刪除。
 
 ## 10. 工具與其他程式
@@ -244,7 +244,7 @@ JSON 不能寫註解（嚴格 RFC 8259），所以換算寫在這裡，不寫在
 
 ## Design Invariants
 
-改這一節（含刪除）要經使用者同意（AGENTS §3）。違反這一節的變更，再小也是 Architecture Delta。
+改這一節（含刪除）要經使用者同意（舊 AGENTS §3；現行 AGENTS §2-6）。違反這一節的變更，再小也是 Architecture Delta。
 
 | 編號 | 約束 | 守衛（`tests/object_fps_pvp/test_asset_catalog.py`） |
 |---|---|---|
