@@ -497,12 +497,16 @@ TEST_CASE("IsNativePathWithin reads a trailing separator the same way when the O
     const UserTree tree;
     std::error_code error;
     std::filesystem::create_directory_symlink(tree.Path("loop"), tree.Path("loop"), error);
-    if (error) {
+    if (error && WindowsPaths()) {
         // Windows needs Developer Mode or a privilege to create links (as in tests/common/os/FilesTests.cpp).
         MESSAGE("symbolic links unavailable here: " << error.message());
         return;
     }
+    REQUIRE_MESSAGE(!error, error.message());
+    REQUIRE_MESSAGE(!GYO::Engine::OS::Files::ResolvedPath(tree.Native("loop/root")),
+                    "the OS cannot resolve a path through a link to itself");
     CHECK(Within(tree.Native("loop/root/doc.json"), tree.Native("loop/root") + "/"));
+    CHECK_FALSE(Within(tree.Native("loop/rootx/doc.json"), tree.Native("loop/root") + "/"));
 }
 
 TEST_CASE("IsNativePathWithin refuses a namespace prefix as the file mapping does") {

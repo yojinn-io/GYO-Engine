@@ -52,8 +52,8 @@
 | # | 測試（標籤） | 修改前 | 修改後 | 守的性質 | 緩的面 | 緊的面 | 緩的性質由誰繼續守 |
 |---|---|---|---|---|---|---|---|
 | 1 | `RollbackClientTests`「k3: the client's own Peer entity outlives the rollbacks…」（`[nt-k3-peer-kept]`） | 兩端同時起跑；前提只用 `REQUIRE(inboxConfirmed)`（有值被確認，也就是有回滾跑過）；bornAt 取 Peer 出現那一幀**之後**的 tick | 伺服器晚 8 幀起跑（在官方策略的深度 20 步之內）；包一層把官方策略原樣轉交的策略，記下每次回滾；`REQUIRE [nt-k3-premise]`「至少一次回滾在 bornAt 之後做、目標 < bornAt」；bornAt 取那一幀**之前**最後一步加 1（Peer 出現後記錄的第一步）；之後才斷言 Peer 存活 | 回滾到 Peer 出生以前，不會拿掉 client 自己的 Peer | 拿掉 `inboxConfirmed` 的 REQUIRE | 原本的 REQUIRE 只證明「有回滾」，現在證明「有回滾越過出生點」；修訂 2 之後原輸入到不了這一點，舊測試等於在不成立的前提上通過 | 「有回滾」被新的前提蓋住（越過出生點的回滾一定是回滾） |
-| 2 | `UserFilesTests`「IsNativePathWithin reads a trailing separator the same way when the OS cannot resolve the root」 | 把目錄權限改成 none，讓 `ResolvedPath` 失敗 | 建一個指向自己的目錄 symlink，路徑走進它就失敗（POSIX 的 ELOOP、Windows 的 ERROR_CANT_RESOLVE_FILENAME 都不算缺少的元件），兩邊照字面比較；建不出 symlink 時印訊息並結束 | OS 解析不了 root 時，結尾的分隔符照樣讀成它指的目錄 | 建不出 symlink 的環境（沒有 Developer Mode 的 Windows），這一案什麼都不檢查。舊寫法在 Windows 上權限擋不住、路徑解析得了，比的是解析後的路徑 | root 底下也走得到「解析不了」那條路（舊寫法在 root 下權限擋不住，`io-within-trailing-kept` 在 Linux root 容器存活，批次表〈後續小事〉container_run 那列） | 能解析的路徑上，結尾分隔符的讀法由「IsNativePathWithin reads a root that ends in a separator as the directory it names」（同檔 `:486`）守。CI 的 Windows runner 能不能建 symlink：**未確認**，L1 後查 |
-| 3 | `ScenarioTests`「scenario: Peers ready in neighbouring frames across a frame without a step…」（新，`[nt-r1-neighbours]`、`[nt-r1-neighbours-premise]`） | — | 兩個 client，第二個晚 0～4 幀建、伺服器半步一幀；每個 Peer 收到的伺服器訊息數 ≥ 它就緒之後寫的訊息數；至少一輪出現「沒有步的幀寫了 join、前一個 Peer 就緒、後一個 Peer 還沒」的前提 | R1：訊息不漏，outbox 留下的訊息送給每個已就緒的 Peer | — | 新的判定 | — |
+| 2 | `UserFilesTests`「IsNativePathWithin reads a trailing separator the same way when the OS cannot resolve the root」 | 把目錄權限改成 none，讓 `ResolvedPath` 失敗 | 建一個指向自己的目錄 symlink，路徑走進它就失敗（POSIX 的 ELOOP、Windows 的 ERROR_CANT_RESOLVE_FILENAME 都不算缺少的元件），兩邊照字面比較。先 `REQUIRE` 前提「`ResolvedPath` 對 `loop/root` 失敗」；加反例 `loop/rootx` 不在裡面。只有 Windows 建不出 symlink 時印訊息並結束，其他平台建不出就失敗（純淨審查 M3） | OS 解析不了 root 時，結尾的分隔符照樣讀成它指的目錄 | 建不出 symlink 的環境（沒有 Developer Mode 的 Windows），這一案什麼都不檢查。舊寫法在 Windows 上權限擋不住、路徑解析得了，比的是解析後的路徑 | root 底下也走得到「解析不了」那條路（舊寫法在 root 下權限擋不住，`io-within-trailing-kept` 在 Linux root 容器存活，批次表〈後續小事〉container_run 那列） | 能解析的路徑上，結尾分隔符的讀法由「IsNativePathWithin reads a root that ends in a separator as the directory it names」（同檔 `:486`）守。CI 的 Windows runner 能不能建 symlink：**未確認**，L1 後查 |
+| 3 | `ScenarioTests`「scenario: Peers ready in neighbouring frames across a frame without a step…」（新，`[nt-r1-neighbours]`、`[nt-r1-neighbours-premise]`） | — | 兩個 client，第二個晚 0～4 幀建、伺服器半步一幀；每個 Peer 被送的伺服器訊息數 ≥ 它就緒之後寫的訊息數（`[nt-r1-neighbours]`），≤ join 的總數（`[nt-r1-neighbours-once]`：這組設定只有 join 產生伺服器訊息，所以不會重送），client 收到的數＝Peer 被送的數（`[nt-r1-neighbours-received]`）；至少一輪出現「沒有步的幀寫了 join、前一個 Peer 就緒、後一個 Peer 還沒」的前提 | R1：訊息不漏、不重送，outbox 留下的訊息送給每個已就緒的 Peer | — | 新的判定 | — |
 
 `CoverageTests.cpp` 只改註解，判定不變。
 
@@ -61,13 +61,29 @@
 
 - **重跑範圍**（12-17 原則）：只跑改過或新加的、殺手測試被改過的。全部在本機 Mac 跑：net 6、orchestration 5、`tt2`、`ci-shader`、`cp-phase`、`sdlp`、`vt-loader`、`io-within-trailing-kept` 各 1，**全部 killed**。`nt-resync-ignored` 第一版存活，改位置後 killed（第 1 節）。
 - 退役 4 條：`nt-new-ledger-epoch-zero`、`ei-not-default`、`lg-setlevel-unlocked`、`g8-bare-world-no-own-register`。
-- 證據：主 checkout `build/evidence/v8-arch-gyo2-health-h-close/`（`*-run.log`、`net-resync-rerun.log`、`io-run.log`、`capture/` 是舊清單的實際輸出）。
+- **審查修正後的重跑**（殺手測試被改過的：`Sample` 改成參數物件會碰到 `RollbackClientTests` 的每一案，R1 兩案換成共用的 `JoinMatch`，io 那一案多了前提與反例）：net 25/25、rollback 1/1（`rb-entry-rollbacks-not-counted`）、`io-within-trailing-kept` 1/1，**全部 killed**。
+- 證據：主 checkout `build/evidence/v8-arch-gyo2-health-h-close/`（`review-fix-*-run.log` 是審查修正後的重跑；`*-run.log`、`net-resync-rerun.log`、`io-run.log`、`capture/` 是舊清單的實際輸出）。
 
 ## 5. 驗證
 
-- **本機測試**（沒有突變的程式，Mac Intel，`test` preset）：`gyo_net_tests` 309/309、`gyo_io_tests` 62/62、`gyo_orchestration_tests` 全過（1028 assertions）。
+- **本機測試**（沒有突變的程式，Mac Intel，`test` preset）：`gyo_net_tests` 309/309、`gyo_io_tests` 62/62、`gyo_orchestration_tests` 全過（1028 assertions）；審查修正後 net、io 再跑一次全過。
 - **L1 三平台**：PR 開出後填。
-- **純淨 Code Review**（`pure-code-reviewer`，Fable／high；範圍 `59df6e32c..fc88e011d` 的三個測試檔、`CoverageTests.cpp`、`Product.cpp`）：結果出來後填。
+- **純淨 Code Review**（`pure-code-reviewer`，Fable 5.2／high；範圍 `59df6e32c..fc88e011d` 的三個測試檔、`CoverageTests.cpp`、`Product.cpp`）：High 1、Medium 4、Low 5，全部在測試程式碼，沒有看到 bug。報告在主 checkout `build/evidence/v8-arch-gyo2-health-h-close/review-pure.md`（審查 agent 唯讀，由卡片照它的回覆存檔）。
+
+| 指摘 | 處理 |
+|---|---|
+| H1 新 R1 測試只有下界 `>=`，擋不住重送，也沒看 client 收到 | **修**：加上界 `≤ join 總數`（`[nt-r1-neighbours-once]`）與 client 端 `ClientLog::messages`＝Peer 被送的數（`[nt-r1-neighbours-received]`）。「就緒前寫的是否送」仍不判（第 2 節第 3 條），所以下界照舊是 `>=` |
+| M1 `RunNeighbourJoins` 複製 `RunJoins` | **修**：抽成共用的 `JoinMatch`（建伺服器、`AddClient`、`Frame(afterServer)`、`Count`），兩個測試只留各自的時機與探測 |
+| M2 `NotedRollbacks` 手寫轉發 8 個 virtual | **修**：改成繼承 `StateRollbackStrategy`、只 override `Restore`（同 `RollbackBudget.cpp` 的 `TimedStrategy`） |
+| M3 io 測試沒斷言前提、一律跳過、沒有反例 | **修**：三點都照建議（第 3 節第 2 條）。「建 link 失敗就跳過」收成共用函式沒做：本檔另外兩處是既有寫法，不在本批 |
+| M4 `Sample` 建構子 6 個位置參數 | **修**：改成 `SampleOptions`（designated initializer），4 個呼叫處一起改 |
+| L1 `kServerLate` 與 depth 沒有綁在一起、用 frame 反推 server 步數 | **修**：測試明寫 `depth = 20`，`static_assert(kServerLate < kDepth)`；改數 server 跑過的幀（`serverFrames > 33`，和原條件等價） |
+| L2 數字看不出依據 | **部分修**：半步取名 `kHalfStepNs`；`delay < 5` 註明是掃描（前提由 `[nt-r1-neighbours-premise]` 兜住）。seed 與 `frame < 160` 照舊 |
+| L3 三元運算當 lvalue、變數名不符 | **修**：改成 `if`，拆出 `peerSpawned`。前提偵測讀 `lastSentTick` 照舊（失準時前提斷言會失敗） |
+| L4 找 Peer entity 的寫法有三種 | **部分修**：本檔加 `PeerEntities`；`GameTestSupport.hpp` 與 `RollbackClientTests` 的既有寫法不動 |
+| L5 rollback Module 對實際執行的 rollback 沒有觀測點 | **不改**：Engine 面的觀察，超出本卡（要改 Engine 就停）；記在這裡 |
+
+修正後重跑「殺手測試被改過的」突變：見第 4 節。
 - **Linux root 容器**：`io-within-trailing-kept` 在 root 的分段容器裡是否 killed，由主會話排 Linux 時段、交佇列卡跑；結果出來之前先開 PR（主會話同意）。
 
 ## 6. 〈後續小事〉

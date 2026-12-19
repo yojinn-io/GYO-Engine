@@ -30,4 +30,6 @@ Owner：任務卡「健檢 H 收尾」（GYO2 主會話開）。分支 `claude/h
 - 本機測試：net 309/309、io 62/62、orchestration 全過。
 - 突變：改過的 18 條全部 killed（核准頁第 4 節）；退役 4 條。
 - 證據：主 checkout `build/evidence/v8-arch-gyo2-health-h-close/`。
-- 純淨 Code Review、L1、Linux root 容器：見核准頁第 5 節。
+- 純淨 Code Review（Fable 5.2／high）：High 1、Medium 4、Low 5，全部在測試程式碼，沒有 bug。修了 H1（加上界與 client 收到的比對）、M1（共用 `JoinMatch`）、M2（`NotedRollbacks` 改成繼承）、M3（io 的前提、反例、只在 Windows 跳過）、M4（`SampleOptions`）、L1、L3；L2、L4 只修一部分；L5 是 Engine 面的觀察，不改。逐條見核准頁第 5 節。審查 agent 是唯讀的，報告由卡片存檔。
+- 修正後重跑「殺手測試被改過的」突變：net 25/25、rollback 1/1、io 1/1 全部 killed。
+- L1、Linux root 容器：見核准頁第 5 節。
