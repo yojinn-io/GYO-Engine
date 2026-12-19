@@ -38,7 +38,11 @@ Owner：「任務卡」harness 調整（GYO2 主會話開）。分支 `claude/ha
   - 桌面版從主 checkout 讀 hook 這點，還沒實測。
   - 只回 `additionalContext`、不給 decision 時，會不會照常走權限流程。
   - 兩點都等主 checkout 跟上後，在實際會話測。
-- L1：未跑（draft）。
+- L1：
+  - 第一次（run 50521750508，head `090007022`）：linux-x64、macos-arm64 過；windows-x64 的 `build.ci` 失敗。
+  - 原因：`test_local_check.py` 的 36 個測試，都在收尾時刪不掉暫存 repo（git 的物件檔是唯讀，Windows 不讓刪）。
+  - 修法：從源頭修共用的 `build/workspace.py`。`TemporaryDirectory.cleanup` 遇到唯讀檔就先改成可寫再刪；`test_ci_scope.py`、`test_plugin_removal.py` 原本各自做同樣的事。
+  - Mac 上唯讀檔本來就刪得掉，所以本機重現不了；是否修好，看下一次 L1。
 
 ## 審查
 
