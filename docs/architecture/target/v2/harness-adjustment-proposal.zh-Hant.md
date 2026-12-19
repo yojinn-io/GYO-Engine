@@ -605,7 +605,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 
 - **#528 合併後的順序**（主會話 12-19 判；使用者問 hook 什麼時候能跟上）：
   1. `harness-hooks` 排最前面，和 `harness-dead-refs` 並行：兩者改的檔不重疊、互不依賴。hooks 只依賴 `build/ci/common/warning_gate.py`（已在 master）與自己的第 0 步。
-  2. 其餘照本節的順序（`resident-trim`、`handoff-split`、`process-doc`、`cold-store`、`mutation-cost` → `mutation-ledger` → `mutation-select`）。
+  2. 其餘照本節與第 2 節原本的先後（突變三批是 `mutation-cost` → `mutation-ledger` → `mutation-select`；`cold-store` 和 `handoff-split` 同一時段，10.9）。
   3. 本機檢查文件段的「現況 ≤40 行、AGENTS ≤60 行、批次標記、〈後續小事〉的觸發欄」，在 `resident-trim`、`handoff-split`、`process-doc` 都合併之前**只提示、不擋**：這些檔還沒整理成新的形狀，現在擋會擋住所有卡。三批都合併後才改成擋。
 - **`harness-hooks` 的估時**（本卡粗估，未含審查的等待；process-doc 時和其他批一起重估）：
   - 第 0 步：拿掉 6 處 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`、修 `PickupTests.cpp:812`、`SafehouseTests.cpp:512` 兩處 `-Wshadow`、重做 SDL 對照 2（Linux 主機機器時間約 30 min：12-19 實測從頭建 987 s＋增量 755 s）→ **2～3 h**。
