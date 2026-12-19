@@ -59,10 +59,10 @@ class Runner:
     """Runs processes without a shell; tests replace it."""
     cwd: Path
 
-    def run(self, args, *, stdin=None, timeout=None, cwd=None, log=None) -> subprocess.CompletedProcess:
+    def run(self, args, *, stdin=None, timeout=None, cwd=None, log=None, env=None) -> subprocess.CompletedProcess:
         out = open(log, "wb") if log else subprocess.PIPE
         try:
-            return subprocess.run(args, cwd=cwd or self.cwd, input=stdin, stdout=out,
+            return subprocess.run(args, cwd=cwd or self.cwd, input=stdin, stdout=out, env=env,
                                   stderr=subprocess.STDOUT if log else subprocess.PIPE, timeout=timeout, check=False)
         finally:
             if log:
@@ -235,22 +235,35 @@ def warning_gate(repository: Repository, platform: str, log: Path) -> list[str]:
             "--log", str(log)]
 
 
+def compiler_cache(repository: Repository) -> tuple[list[str], dict | None]:
+    """The configure arguments and build environment that route the compilers through the Mac's compiler cache; none
+    when it is not installed where the settings say. CCACHE_BASEDIR makes the paths under the worktree relative, and
+    a build directory left out of the hash, so another card's worktree hits the same entries."""
+    cache = SETTINGS["mac"]["compiler_cache"]
+    program = Path(cache["program"]).expanduser()
+    if not program.is_file():
+        return [], None
+    arguments = [f"-DCMAKE_{language}_COMPILER_LAUNCHER={program}" for language in cache["languages"]]
+    return arguments, dict(os.environ, CCACHE_BASEDIR=str(repository.root), **cache["environment"])
+
+
 def mac_segment(repository: Repository, logs: Path) -> dict:
     mac = SETTINGS["mac"]
     cmake = shutil.which("cmake")
     if cmake is None:
         raise CheckError("cmake is not on PATH")
     build = repository.root / mac["build_dir"]
+    launchers, environment = compiler_cache(repository)
     started = time.monotonic()
 
     def result(outcome, step):
         return {"result": outcome, "step": step, "seconds": round(time.monotonic() - started)}
 
-    if repository.runner.run([cmake, "--preset", mac["preset"], "-B", str(build), *mac["cache"]],
-                             log=logs / "mac-configure.log").returncode:
+    if repository.runner.run([cmake, "--preset", mac["preset"], "-B", str(build), *mac["cache"], *launchers],
+                             log=logs / "mac-configure.log", env=environment).returncode:
         return result("failed", "configure")
     if repository.runner.run([cmake, "--build", str(build), "--parallel", str(mac["parallel"])],
-                             log=logs / "mac-build.log").returncode:
+                             log=logs / "mac-build.log", env=environment).returncode:
         return result("failed", "build")
     if repository.runner.run(warning_gate(repository, mac["platform"], logs / "mac-build.log"),
                              log=logs / "mac-gate.log").returncode:

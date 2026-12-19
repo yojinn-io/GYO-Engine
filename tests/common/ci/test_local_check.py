@@ -506,6 +506,20 @@ class MacSegmentTests(WorkspaceTest):
         self.assertEqual(result["result"], "passed")
         self.assertIn(str(self.ws.repo / "build/ci/common/warning_gate.py"), commands[-1])
 
+    def test_an_installed_compiler_cache_serves_every_language_from_the_worktree(self):
+        program = self.ws.root / "ccache"
+        program.write_text("")
+        cache = {"program": str(program), "languages": ["C", "CXX"], "environment": {"CCACHE_NOHASHDIR": "true"}}
+        with mock.patch.dict(local_check.SETTINGS["mac"], {"compiler_cache": cache}):
+            arguments, environment = local_check.compiler_cache(self.ws.repository)
+        self.assertEqual(arguments, [f"-DCMAKE_C_COMPILER_LAUNCHER={program}", f"-DCMAKE_CXX_COMPILER_LAUNCHER={program}"])
+        self.assertEqual((environment["CCACHE_BASEDIR"], environment["CCACHE_NOHASHDIR"]), (str(self.ws.repo), "true"))
+
+    def test_a_missing_compiler_cache_builds_without_it(self):
+        cache = {"program": str(self.ws.root / "absent"), "languages": ["C"], "environment": {}}
+        with mock.patch.dict(local_check.SETTINGS["mac"], {"compiler_cache": cache}):
+            self.assertEqual(local_check.compiler_cache(self.ws.repository), ([], None))
+
     def test_a_setup_the_mac_cannot_do_is_its_own_failure(self):
         with mock.patch.object(local_check.shutil, "which", return_value=None):
             result = local_check.mac_or_setup_failure(self.ws.repository, self.ws.root)

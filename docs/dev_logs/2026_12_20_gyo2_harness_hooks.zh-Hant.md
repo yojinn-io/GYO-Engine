@@ -58,3 +58,17 @@ Owner：「任務卡」harness 調整（GYO2 主會話開）。分支 `claude/ha
   - should：commit 訊息與 heredoc 裡的 `git push` 被當成 push；兩個 run 同時拿到主機；`--delete`、`--tags` 判錯；前景跑 `run` 會被砍。都在本 PR 修（宣告修訂 5）。
   - 機制台帳用了表格，交主會話問使用者。
   - 改完 `tests/common/ci` 全過，條款突變 16/16 killed。
+
+## Mac 的 ccache（修訂 6）
+
+- 使用者：「裝 ccache」，接著選「A 下載官方預先編好的版本（建議）」。
+- 經過：
+  - `brew install ccache` 在這台 Intel Mac（macOS 26.7）沒有 bottle，開始從原始碼編 `llvm@22`，所以停掉，沒有裝上。
+  - 改從官方 release 下載 4.14.4 的 macOS 版。用 OpenSSL 的 Ed25519 照 minisign 格式驗了簽章（官網公鑰），改壞 1 byte 的反向測試會失敗。
+  - 解壓到 `~/Code/Runtime/Builder/ccache-4.14.4/`。
+- 量測（兩個新的暫時工作樹，同一 commit）：
+  - 第一張卡（快取空）1589 s。
+  - 第二張卡 848 s，命中 86.6%。
+  - SDL3-static 的 PCH 有 225 次無法快取。
+- 第二張卡在 20 min 以內，`mac.blocking` 改成 true，交主會話判。
+- L1 第三輪（run 50525136482，head `fce7e3ff3`）三個平台都過，Windows 的暫存資料夾修正有效。

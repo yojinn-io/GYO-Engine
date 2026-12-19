@@ -47,7 +47,7 @@
 
 - **hook 自己出錯一律放行**（修訂 5）：檔案不在就 exit 0；Python 的任何錯誤轉成 exit 1（Claude Code 只顯示錯誤、不擋）。要擋時用輸出的 `permissionDecision: "deny"`，不用 exit 2。
 - 三支 hook：push 前的關卡（每次 Bash 呼叫都跑，不是 `git push` 就立刻放行；實測每次多約 0.1 s）、時間盒的計時（每次工具呼叫結束時記一個時間戳；沒有登記時間盒就什麼都不做）、壓縮後重新載入（只在壓縮之後）。
-- 判定值都在 `build/ci/local/local_check.json`：`gate.blocking`、`mac.blocking`、`documents.blocking` 現在都是 `false`（只提示）。時間盒的值在 `build/ci/local/hint_hook.json`（修訂 4 分開）。
+- 判定值都在 `build/ci/local/local_check.json`：`gate.blocking`、`documents.blocking` 是 `false`（只提示）；`mac.blocking` 修訂 6 改成 `true`（第二張卡的首次建置 848 s，交主會話判）。時間盒的值在 `build/ci/local/hint_hook.json`（修訂 4 分開）。
 
 ### 1.2 擋下／放行的測試輸入
 
@@ -93,8 +93,16 @@ git push（Bash）：判每個被推的 revision（refspec 的來源；沒寫是
   - image 第一次建（Dockerfile 改了才會）沒有 CPU 上限；舊的 image 不清（和突變共用，交 `harness-mutation-cost`）。
   - 耗時（12-20 實測，4 CPU／8 GiB）：每張新卡第一次 1898 s（冷建置，image 沒有 ccache），之後改一個檔約 180 s。
 - **Mac 段與 Linux 段同時跑**（不同機器），新卡第一次 `run` 的牆鐘時間是兩者取大。
+- **Mac 的 ccache**（宣告修訂 6）：使用者 12-20 回答「要讓 harness 卡從 github.com/ccache/ccache 的 v4.14.4 release 下載 ccache-4.14.4-darwin.tar.gz（約 2.2 MB），驗過簽章後放到 ~/Code/Runtime/Builder/ccache-4.14.4/ 嗎？」時，原話是「A 下載官方預先編好的版本（建議）」。在那之前也說過「裝 ccache」。
+  - 先試的 `brew install ccache`：這台 Intel Mac（macOS 26.7）沒有預先編好的 bottle，brew 開始從原始碼編 `llvm@22`（吃滿 16 核，預計好幾小時），所以停掉了，沒有裝上任何東西。
+  - 來源：`gh release download v4.14.4 --repo ccache/ccache`，下載了 `ccache-4.14.4-darwin.tar.gz`（2249858 bytes，sha256 `de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72`）和 `.minisig`，放在隔離的空目錄，沒有在裡面執行任何東西。
+  - 驗證：公鑰取自 ccache 官網 `ccache.dev/download.html` 與 `ccache.dev/minisign.pub`（`RWQX7yXbBedVfI4PNx6FLdFXu9GHUFsr28s4BVGxm4BeybtnX3P06saF`，key id 7C55E705DB25EF17）。本機沒有 minisign，改用 OpenSSL 3.6.5 的 Ed25519，照 minisign 的格式驗兩段：檔案的 BLAKE2b-512 簽章（`ED`）、trusted comment 的全域簽章。結果都是「Signature Verified Successfully」。反向測試：改壞一個 byte 的檔案驗證失敗。腳本在 `build/evidence/v8-arch-gyo2-harness-hooks/ccache/`。
+  - 安裝：解壓到 `~/Code/Runtime/Builder/ccache-4.14.4/`（universal binary）。不改 PATH 與 shell 設定，路徑寫在 `local_check.json` 的 `mac.compiler_cache.program`。快取目錄與上限照預設（`~/Library/Caches/ccache`，5 GiB）。
+  - 接法：configure 時設 `CMAKE_{C,CXX,OBJC,OBJCXX}_COMPILER_LAUNCHER`（和 CI 的 sccache 同一組語言），環境設 `CCACHE_BASEDIR`＝工作樹根目錄、`CCACHE_NOHASHDIR=true`（RelWithDebInfo 有 `-g`，不設的話建置目錄不同就打不中）。路徑上沒有 ccache 時照常建置。
+  - 量測（同一 commit `20580d584`，兩個新的暫時工作樹，只跑 Mac 段）：第一張卡（快取空）1589 s，第二張卡 **848 s**，命中 86.6%，SDL3-static 的 PCH 有 225 次無法快取。量完已刪掉兩個工作樹與建置目錄。
+  - 第二張卡在 20 min 以內，所以 `mac.blocking` 改成 `true`（交主會話判）。快取空的第一張卡仍要約 26 min。
 - **Mac**：每次 `run` 在卡的工作樹 `build/target/_build/localcheck-mac` 增量建全部目標（`-Wshadow`，`-j 6`）。每張新卡第一次從頭建：12-20 實測 Intel MacBook 1565 s，建置目錄約 5.3 GB／卡（卡做完可刪）；之後只重編改到的檔。
-- **現在只提示**：兩邊的首次建置都超過 20 min，hook 與 Mac 段先只提示；各自降到 20 min 以內才改成擋（機制台帳）。
+- **只提示或擋**：Linux 段（hook）的首次建置仍超過 20 min，只提示；Mac 段裝了 ccache 後第二張卡 848 s，修訂 6 改成擋（主會話判）。各自的條件在機制台帳。
 
 ## 2. 突變
 

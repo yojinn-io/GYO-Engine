@@ -22,12 +22,17 @@
     "header_first_cell": "事項"
   },
   "mac": {
-    "blocking": false,
+    "blocking": true,
     "preset": "test",
     "build_dir": "build/target/_build/localcheck-mac",
     "cache": ["-DCMAKE_CXX_FLAGS=-Wshadow"],
     "parallel": 6,
-    "platform": "macos-arm64"
+    "platform": "macos-arm64",
+    "compiler_cache": {
+      "program": "~/Code/Runtime/Builder/ccache-4.14.4/ccache",
+      "languages": ["C", "CXX", "OBJC", "OBJCXX"],
+      "environment": {"CCACHE_NOHASHDIR": "true"}
+    }
   },
   "linux": {
     "context": "gyo-linux",

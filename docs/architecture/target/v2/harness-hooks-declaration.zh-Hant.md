@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-harness-hooks -->
 # 事前宣告：L1 前的本機檢查與 hook（`v8-arch-gyo2-harness-hooks`）
 
-2026-12-20，「任務卡」harness 調整。**修訂 1（12-20，主會話核准後、實作中）**：第 3.3、4、10、13 節（hook 從主 checkout 讀；時間盒改用 hook 自己的時間戳）。**修訂 2（12-20）**：第 3.2 節 Mac 段先只提示（第 6 節的量測）。**修訂 3（12-20）**：hook 先只提示（第 6 節 Linux 量測，停止條件 2）。**修訂 4（12-20）**：設計審查與純淨 Code Review 後的修正（第 3.4 節）。**修訂 5（12-20）**：敵對式檢查後的修正（第 3.5 節）。方案：`harness-adjustment-proposal.zh-Hant.md`（#528，下稱「方案」）第 10.2 節第 2 點、第 10.5 節。主會話 12-20 開工指示：第 1 步是量測、填時間盒；第 0 步與 hook 本體是實作、不填；用 Linux 主機前先問主會話排程；規則類 PR，合併前給使用者看 F6 三樣並先跑一次敵對式檢查，使用者說「合併」才合。
+2026-12-20，「任務卡」harness 調整。**修訂 1（12-20，主會話核准後、實作中）**：第 3.3、4、10、13 節（hook 從主 checkout 讀；時間盒改用 hook 自己的時間戳）。**修訂 2（12-20）**：第 3.2 節 Mac 段先只提示（第 6 節的量測）。**修訂 3（12-20）**：hook 先只提示（第 6 節 Linux 量測，停止條件 2）。**修訂 4（12-20）**：設計審查與純淨 Code Review 後的修正（第 3.4 節）。**修訂 5（12-20）**：敵對式檢查後的修正（第 3.5 節）。**修訂 6（12-20）**：Mac 的 ccache（使用者「裝 ccache」「A 下載官方預先編好的版本（建議）」；第 3.2 節、核准頁 1.3）。方案：`harness-adjustment-proposal.zh-Hant.md`（#528，下稱「方案」）第 10.2 節第 2 點、第 10.5 節。主會話 12-20 開工指示：第 1 步是量測、填時間盒；第 0 步與 hook 本體是實作、不填；用 Linux 主機前先問主會話排程；規則類 PR，合併前給使用者看 F6 三樣並先跑一次敵對式檢查，使用者說「合併」才合。
 
 ## 0. 用例子講（只是例子，不是理由）
 
@@ -52,7 +52,7 @@ git push（Claude Code 的 Bash）
 ### 3.2 建置段
 
 - **範圍判斷**：呼叫 `build/ci/common/ci_scope.py` 的既有函式（`diff_paths`、`is_documentation`），不在 hook 裡另寫一套（主會話 12-19）。基準是 `origin/master` 與 HEAD 的 merge-base。
-- **Mac 段**：工作樹自己的建置目錄 `build/target/_build/localcheck-mac`（加 `-DCMAKE_CXX_FLAGS=-Wshadow`，其餘照 `test` preset），全部目標增量建（ninja 只重編受影響的檔）、`-j 6`，log 交 `warning_gate.py check --platform macos-arm64`。方案原寫「用 §2.1 的 CMake 解析只建涉及的目標」，那個解析在 `mutation-select` 才做；增量建本身只重編受影響的檔，差別只在第一次建置，第 1 步一起量。`-Wshadow` 多出的既有警告怎麼判照第 1 步的結果（第 6 節）。**修訂 2（主會話 12-20）**：Mac 段先只提示、不擋。第 1 步量到全部目標從頭建 1565 s（Intel MacBook），建置目錄在各卡的工作樹、不能跨工作樹共用、Mac 沒有 ccache，所以每張新卡第一次 push 都要從頭建一次；首次建置降到 20 min 以內才改成擋（機制台帳）。Mac 的 ccache 屬本批範圍，使用者同意後在本批做並重量第二張卡的首次建置；`FETCHCONTENT_BASE_DIR` 共用先不做（多張卡同時 configure 是否衝突未查證）。
+- **Mac 段**：工作樹自己的建置目錄 `build/target/_build/localcheck-mac`（加 `-DCMAKE_CXX_FLAGS=-Wshadow`，其餘照 `test` preset），全部目標增量建（ninja 只重編受影響的檔）、`-j 6`，log 交 `warning_gate.py check --platform macos-arm64`。方案原寫「用 §2.1 的 CMake 解析只建涉及的目標」，那個解析在 `mutation-select` 才做；增量建本身只重編受影響的檔，差別只在第一次建置，第 1 步一起量。`-Wshadow` 多出的既有警告怎麼判照第 1 步的結果（第 6 節）。**修訂 2（主會話 12-20）**：Mac 段先只提示、不擋。第 1 步量到全部目標從頭建 1565 s（Intel MacBook），建置目錄在各卡的工作樹、不能跨工作樹共用、Mac 沒有 ccache，所以每張新卡第一次 push 都要從頭建一次；首次建置降到 20 min 以內才改成擋（機制台帳）。Mac 的 ccache 屬本批範圍，使用者同意後在本批做並重量第二張卡的首次建置（**修訂 6**：官方 release 4.14.4，驗過簽章；第二張卡 848 s，`mac.blocking` 改成 true，交主會話判；細節在核准頁 1.3）；`FETCHCONTENT_BASE_DIR` 共用先不做（多張卡同時 configure 是否衝突未查證）。
 - **Linux 段**：
   - 容器 `gyo-localcheck-run`、標籤 `gyo.localcheck=<分支>`、`--cpus 4 --memory 8g`；同名容器在跑就 `docker wait` 排隊。
   - 起容器前：主機上 `gyo-` 開頭的突變容器 CPU 上限加總＋4 >16 → 排隊（seed 上限落地前的暫行，主會話 12-20 B7）。排隊合計 >20 min → 降級。
