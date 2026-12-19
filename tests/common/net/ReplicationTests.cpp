@@ -521,13 +521,16 @@ namespace {
 
 struct SentMessages {
     static constexpr bool kInSummary = false;
+    bool ready = false;
     std::uint64_t frames = 0;
     std::uint64_t sent = 0;
 };
 
-// At the server, Main/Update: one DoorOpened a frame for 40 frames once a client is connected.
-K::SystemResult SendEveryFrame(K::Res<N::NetWorldLink> link, K::ResMut<SentMessages> log, K::MessageWriter<DoorOpened> opened) {
-    if (link->peers.empty() || log.Read().frames >= 40) return {};
+// At the server, Main/Update: one DoorOpened a frame for 40 frames once the client's Peer is ready (PeerReady; one
+// written before is not for it, Q3 = A).
+K::SystemResult SendEveryFrame(K::MessageReader<N::PeerReady> ready, K::ResMut<SentMessages> log, K::MessageWriter<DoorOpened> opened) {
+    if (!ready.Read().empty()) log->ready = true;
+    if (!log.Read().ready || log.Read().frames >= 40) return {};
     ++log->frames;
     opened.Send(DoorOpened{0, 1});
     ++log->sent;
@@ -558,6 +561,135 @@ TEST_CASE("replication: a server message written in a frame without a fixed step
     REQUIRE(sent == 40);
     CHECK_MESSAGE(game.LedgerOfFirstPeer().serverMessagesSent == sent, "B2: every server message written goes out, steps or not");
     CHECK(game.ClientWorld().Resource<ClientLog>()->messages == sent);
+}
+
+// ---- A server message is for the Peers ready when it is written (net 8, Q3 = A: not sent, not kept, counted in
+// serverMessagesWithheld; the author sends what a client needs at PeerReady). A Peer is ready from the ReplicateOut
+// that reads its client World's resync; PeerReady comes in the next frame.
+
+namespace {
+
+struct WrittenMessages {
+    static constexpr bool kInSummary = false;
+    std::uint64_t frame = 0;
+    // The frames a DoorOpened was written in, and the frames each PeerReady came in (with its epoch).
+    std::vector<std::uint64_t> written;
+    std::vector<std::pair<std::uint64_t, std::uint32_t>> readies;
+};
+
+// At the server, Main/Update: one DoorOpened a frame for 80 frames from the frame a Peer exists, each noted with its
+// frame; each PeerReady noted with its frame.
+K::SystemResult WriteAndNoteReady(K::Res<N::NetWorldLink> link, K::MessageReader<N::PeerReady> ready,
+                                  K::ResMut<WrittenMessages> log, K::MessageWriter<DoorOpened> opened) {
+    ++log->frame;
+    for (const N::PeerReady* r : ready.Read()) log->readies.emplace_back(log.Read().frame, r->epoch);
+    if (link->peers.empty() || log.Read().written.size() >= 80) return {};
+    opened.Send(DoorOpened{0, 1});
+    log->written.push_back(log.Read().frame);
+    return {};
+}
+
+// The messages written from a frame on.
+std::uint64_t WrittenFrom(const WrittenMessages& log, const std::uint64_t frame) {
+    return static_cast<std::uint64_t>(std::count_if(log.written.begin(), log.written.end(), [frame](const std::uint64_t at) { return at >= frame; }));
+}
+
+// The B2 sample with WriteAndNoteReady; the server samples `sampling` a frame (a step is 15.625 ms).
+void WriteEveryFrame(Game& game, const std::int64_t sampling) {
+    const GameRules rules{1, false};
+    game.server.build = [rules, sampling](O::WorldSetup& s) {
+        RegisterGame(s, rules);
+        s.Registrar().Resource<WrittenMessages>({.name = "WrittenMessages"});
+        K::SystemOptions options = N::Detail::MountedAt("WriteAndNoteReady", "Update");
+        options.mounts.front().conditions.push_back(N::OnServer());
+        s.Registrar().AddSystem<&WriteAndNoteReady>(std::move(options));
+        s.Prepare([sampling](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            world.SetResource(WrittenMessages{});
+            world.SetResource(W::TimeSampling{sampling, W::SamplingMode::ManualDelta});
+            return {};
+        });
+    };
+}
+
+} // namespace
+
+TEST_CASE("replication: a server message written before its Peer is ready is not sent to it, also not later, and is counted withheld (Q3 = A)") {
+    // A step every frame, and a step every second frame (a message written in a frame without a step waits in the
+    // outbox for the next tick).
+    for (const std::int64_t sampling : {std::int64_t{15'625'000}, std::int64_t{7'812'500}}) {
+        CAPTURE(sampling);
+        Game game({}, GameRules{1, false});
+        WriteEveryFrame(game, sampling);
+        game.Build();
+        Frames(game, 160);
+        const WrittenMessages& log = *game.ServerWorld().Resource<WrittenMessages>();
+        REQUIRE(log.written.size() == 80);
+        REQUIRE(log.readies.size() == 1);
+        const std::uint64_t readyFrame = log.readies.front().first;
+        const std::uint64_t before = log.written.size() - WrittenFrom(log, readyFrame);
+        REQUIRE_MESSAGE(before > 0, "[nt-withheld-premise] messages were written while the Peer existed and was not ready");
+        CAPTURE(readyFrame);
+        const N::PeerLedger ledger = game.LedgerOfFirstPeer();
+        CHECK_MESSAGE(ledger.serverMessagesSent == WrittenFrom(log, readyFrame),
+                      "[nt-withheld-before-ready] the Peer is sent the messages written from its PeerReady's frame on, none before: "
+                          << ledger.serverMessagesSent << " sent, " << WrittenFrom(log, readyFrame) << " written since");
+        CHECK_MESSAGE(ledger.serverMessagesWithheld == before,
+                      "[nt-withheld-counted] each message written before the Peer was ready is counted withheld: "
+                          << ledger.serverMessagesWithheld << " of " << before);
+        CHECK(game.ClientWorld().Resource<ClientLog>()->messages == WrittenFrom(log, readyFrame));
+    }
+}
+
+TEST_CASE("replication: a server message written before a replaced client World's resync is not sent to the new World (Q3 = A, per epoch)") {
+    for (const std::int64_t sampling : {std::int64_t{15'625'000}, std::int64_t{7'812'500}}) {
+        CAPTURE(sampling);
+        Game game({}, GameRules{1, false});
+        WriteEveryFrame(game, sampling);
+        game.Build();
+        Frames(game, 20);
+        REQUIRE(game.ServerWorld().Resource<WrittenMessages>()->readies.size() == 1);
+        REQUIRE(static_cast<bool>(game.clientProduct->ReplaceWorld("Net", {})));
+        Frames(game, 140);
+        const WrittenMessages& log = *game.ServerWorld().Resource<WrittenMessages>();
+        REQUIRE(log.written.size() == 80);
+        REQUIRE(log.readies.size() == 2);
+        REQUIRE(log.readies[1].second != log.readies[0].second);
+        const std::uint64_t readyFrame = log.readies[1].first;
+        CAPTURE(readyFrame);
+        CHECK_MESSAGE(game.ClientWorld().Resource<ClientLog>()->messages == WrittenFrom(log, readyFrame),
+                      "[nt-withheld-epoch] the new client World gets the messages written from its PeerReady's frame on, none before: "
+                          << game.ClientWorld().Resource<ClientLog>()->messages << " got, " << WrittenFrom(log, readyFrame)
+                          << " written since");
+    }
+}
+
+TEST_CASE("replication: a server message written while its Peer was ready, taken once it is not, is counted withheld (Q3 = A)") {
+    Game game({}, GameRules{1, false});
+    WriteEveryFrame(game, 15'625'000);
+    game.Build();
+    Frames(game, 20);
+    REQUIRE(game.ServerWorld().Resource<WrittenMessages>()->readies.size() == 1);
+    const N::PeerLedger before = game.LedgerOfFirstPeer();
+    const std::size_t writtenBefore = game.ServerWorld().Resource<WrittenMessages>()->written.size();
+    // A resync of the same client World for an earlier server World, as a client could send it: recorded on the
+    // connection, so its Peer is no longer ready while its epoch stays (a message written before is still for it).
+    N::Connection* up = game.ClientService().Client()->Transport();
+    REQUIRE(up != nullptr);
+    const std::uint32_t generation = game.ServerService().Generation();
+    REQUIRE(generation > 0);
+    REQUIRE(up->Send(N::kConfirmChannel, ClientMessage(4, generation - 1, before.epoch)).has_value());
+    Frames(game, 10);
+    const N::PeerLedger after = game.LedgerOfFirstPeer();
+    const std::size_t written = game.ServerWorld().Resource<WrittenMessages>()->written.size() - writtenBefore;
+    REQUIRE_MESSAGE(game.ServerService().Server()->AskedGenerationOf(game.ServerService().Server()->ConnectionIds().at(0)) ==
+                        std::optional<std::uint32_t>(generation - 1),
+                    "[nt-withheld-premise] the connection asks for the earlier server World");
+    REQUIRE_MESSAGE(after.epoch == before.epoch, "[nt-withheld-premise] the epoch stays");
+    REQUIRE_MESSAGE(after.serverMessagesWithheld > before.serverMessagesWithheld, "[nt-withheld-premise] messages were withheld");
+    CHECK_MESSAGE((after.serverMessagesSent - before.serverMessagesSent) + (after.serverMessagesWithheld - before.serverMessagesWithheld) == written,
+                  "[nt-withheld-accounted] each message written for the Peer is sent or counted withheld: "
+                      << after.serverMessagesSent - before.serverMessagesSent << " sent, "
+                      << after.serverMessagesWithheld - before.serverMessagesWithheld << " withheld, " << written << " written");
 }
 
 namespace {

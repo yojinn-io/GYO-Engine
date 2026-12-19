@@ -342,6 +342,10 @@ struct OutgoingServerMessage final {
     std::uint16_t wire = 0;
     std::optional<Kernel::EntityId> recipient;
     std::vector<std::byte> bytes;
+    // The connections it is for, fixed when it is written: those whose Peer was ready then, with the epoch of the
+    // client World they were ready for (Q3 = A: a Peer not ready then is not sent it later; bevy_replicon's
+    // MessageBuffer::exclude_client).
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> readyAt{};
 };
 struct NetOutbox final {
     static constexpr bool kInSummary = false;

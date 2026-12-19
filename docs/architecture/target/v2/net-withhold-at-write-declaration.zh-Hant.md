@@ -1,7 +1,7 @@
 # 小宣告：伺服器訊息在寫入時排除還沒 ready 的 Peer（任務卡「net 伺服器訊息就緒前排除（Q3=A）」，2026-12-19）
 
 批次代號：`v8-arch-gyo2-net-withhold-at-write`（上段：回歸修正，碰 net 的 Design Invariants（DI 4）與同步行為）。
-**狀態：等主會話核准動工。**
+**狀態：動工前已核准**（2026-12-19，主會話「宣告核准，可以照你列的順序動工」；第 5 節判「不算牽動公開 API」、第 6 節同意改前提）。
 基準：origin/master `59df6e32c`（#539 搬進 master 後）。證據：主 checkout `build/evidence/v8-arch-gyo2-net-withhold-at-write/`。
 由來：健檢 H 收尾卡（PR #540）的發現；使用者 12-19 同意開卡，方向「改程式符合 Q3＝A，不改規格」。
 
@@ -68,6 +68,8 @@
   - 作者寫的程式不受影響（作者不讀也不寫 `NetOutbox`）。
 - 任何修法都要在寫入時留下標記，標記只能放在 `NetOutbox` 或 `PeerLedger`，兩者都在這個公開標頭裡。
 - 我的判斷：這不算「牽動公開 API」（加欄位、無簽名變更、Engine 從原始碼建置）。主會話判定算的話，停下轉交。
+- **主會話判定（2026-12-19）：不算。** 理由：兩者放在公開標頭，是因為 `CollectServerMessages<M>` 是寫在標頭裡的 template，不是給作者的介面。新欄位要有預設值，讓現有的初始化寫法照舊可用（實作：`readyAt{}`）。
+  - 查證（`git grep`，`games`、`tests`、`examples`、`tools`、`plugins`）：沒有任何程式碼建構或讀取 `OutgoingServerMessage`。`NetOutbox` 只出現兩次：`games/object_fps_pvp/include/object_fps_pvp/world/PvpWorld.hpp:475` 是註解；`tests/common/net/WorldGenerationTests.cpp:1248` 只讀 `messages.size()`。
 
 ## 6. 改判定的檢證（兩個既有案例的前提要改）
 
@@ -91,6 +93,11 @@
 - 這段期間「不送」由同案例的 `[wg-g4-not-sent]` 與新案例的 `[nt-withheld-epoch]` 守。
 - 證據：同上。
 
+**原本守的性質仍由它們守著（主會話要求用突變確認，結果見核准頁第 3 節）**：
+- B2「無步幀寫的訊息不送、等下一個 tick」：在修正後的程式上重跑既有的 `nt-outbox-cleared-without-tick`，殺手是 B2。
+- wg-g4「不送給要舊 World 的 client World」：重跑既有的 `wg-paused-sends`、`wg-paused-message-sent`。後者的 find 落在這次改的行上，所以照新程式改寫 find，意思不變。
+- wg-g4「要求之後恢復」：新增 `nt-withheld-epoch-recorded-wrong`（寫入時記錯 epoch，ready 之後一則也送不出），殺手指定 `[wg-g4-resumed]`。
+
 其他既有案例不改判定。`wg-g12`（ready 前寫的不留）的期望值由 withheld 算出，修正後仍成立（已實測）。
 
 ## 7. 文件
@@ -109,7 +116,10 @@
 | `nt-withheld-write-ignores-ready` | 寫入時不判 ready（拿掉 `ReadyFor` 那行） | `[nt-withheld-before-ready]` |
 | `nt-withheld-epoch-ignored` | 取出時不比 epoch | `[nt-withheld-epoch]` |
 | `nt-withheld-uncounted` | 不送時不計 withheld | `[nt-withheld-counted]` |
-| `nt-withheld-send-ignores-ready` | 取出時不再判 ready（只看 `readyAt`） | 既有 `wg-g4`／新的被拒案例（實作時確認；殺不到就補一個「寫入時 ready、取出前被拒」的案例） |
+| `nt-withheld-send-ignores-ready` | 取出時不再判 ready（只看 `readyAt`） | 新案例 `[nt-withheld-accounted]`（見下） |
+| `nt-withheld-epoch-recorded-wrong` | 寫入時記的 epoch 加一 | `[wg-g4-resumed]`（第 6 節的確認） |
+
+- `nt-withheld-send-ignores-ready`：正常的 client 被拒或換 World 時，epoch 也會一起變，所以走不到「ready 變 false、epoch 沒變」。這一項只影響計數（不 ready 的 Peer 之後一定 `continue`）。補了一個案例：測試從 client 的連線直接送一則「要較舊世代、epoch 不變」的 resync，斷言「每則給 Peer 的訊息不是送出就是計 withheld」（`[nt-withheld-accounted]`）。
 
 - 不加：release 的條件。推論是等價突變：一次取出整個 outbox、release 有 0 下限，結果相同。
 - #540 的 `nt-outbox-taken-per-peer`：改動不碰它的 find，在修正後的程式上再跑一次，確認仍被殺。
