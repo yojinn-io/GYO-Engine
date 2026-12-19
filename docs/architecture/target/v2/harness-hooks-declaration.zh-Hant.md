@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-harness-hooks -->
 # 事前宣告：L1 前的本機檢查與 hook（`v8-arch-gyo2-harness-hooks`）
 
-2026-12-20，「任務卡」harness 調整。方案：`harness-adjustment-proposal.zh-Hant.md`（#528，下稱「方案」）第 10.2 節第 2 點、第 10.5 節。主會話 12-20 開工指示：第 1 步是量測、填時間盒；第 0 步與 hook 本體是實作、不填；用 Linux 主機前先問主會話排程；規則類 PR，合併前給使用者看 F6 三樣並先跑一次敵對式檢查，使用者說「合併」才合。
+2026-12-20，「任務卡」harness 調整。**修訂 1（12-20，主會話核准後、實作中）**：第 3.3、4、10、13 節（hook 從主 checkout 讀；時間盒改用 hook 自己的時間戳）。方案：`harness-adjustment-proposal.zh-Hant.md`（#528，下稱「方案」）第 10.2 節第 2 點、第 10.5 節。主會話 12-20 開工指示：第 1 步是量測、填時間盒；第 0 步與 hook 本體是實作、不填；用 Linux 主機前先問主會話排程；規則類 PR，合併前給使用者看 F6 三樣並先跑一次敵對式檢查，使用者說「合併」才合。
 
 ## 0. 用例子講（只是例子，不是理由）
 
@@ -65,19 +65,24 @@ git push（Claude Code 的 Bash）
 ### 3.3 hook：放 Claude Code，不放 git
 
 - **位置**：repo 的 `.claude/settings.json`，`PreToolUse`、matcher `Bash`，指令裡有 `git … push` 才判。
-- **為什麼不用 git 的 pre-push**：pre-commit、husky、lefthook 這類成熟方案都靠每個 clone 各自安裝（`pre-commit install`、`core.hooksPath`），忘了裝就默默不生效，正是 decision-record 4.2 說的「寫成原則就常沒觸發」。Claude Code 的專案設定跟著分支走，工作樹一跟上 master 就生效、不用安裝。代價：使用者自己在終端機 push 不經這支 hook（使用者很少 push；L1 仍是 gate）。成熟方案的對照在實作時附出處（pre-commit 的 `pre-push` stage）。
-- **只判紀錄**：讀 HEAD 的 tree hash，查 `records.jsonl`；文件 tree 或只差文件的 tree 照第 3.2 節豁免或沿用。擋下時說明缺哪一段、要跑什麼指令；不自動跑、不改寫指令。
+- **Claude Code 的 hook 從主 checkout 讀，靠主會話在合併後讓主 checkout 跟上 master**（12-20 修訂 1；實作第一步照官方文件核對時發現，主會話判）：
+  - 官方文件：桌面版 App 的工作樹會話從**主 checkout 的根目錄**讀 settings 與 hooks，`${CLAUDE_PROJECT_DIR}` 也指向那裡（code.claude.com/docs/en/worktrees.md、settings.md）。卡片都是桌面版的工作樹會話，所以生效與否看主 checkout，和卡的分支無關；hook 執行的 `local_check.py` 也是主 checkout 那一份。hook 收到的 `cwd` 是卡的工作樹，檢查對象與 tree hash 不受影響。
+  - 原本寫的「設定跟著分支走、工作樹一跟上 master 就生效」不成立。
+  - 主會話每次合併任何 PR 之後，對主 checkout 做 `git -C <主 checkout> merge --ff-only origin/master`；條件是主 checkout 在 master 上、沒有未提交的改動，不符合就跳過並記下，不 stash、不切分支。不分 PR 有沒有改到 hook，每次都做（主會話 12-20，HANDOFF `-1220-main-checkout-ff`）。
+  - 代價：主 checkout 有未提交的改動或不在 master 時，hook 停在舊版，直到下一次跟上。
+- **為什麼不用 git 的 pre-push**：pre-commit、husky、lefthook 這類成熟方案都靠每個 clone 各自安裝（`pre-commit install`、`core.hooksPath`），忘了裝就默默不生效，正是 decision-record 4.2 說的「寫成原則就常沒觸發」。Claude Code 的 hook 不用安裝，但要主 checkout 跟上（上一點）；跟上這一步由主會話在合併步驟裡固定做，不靠記得。代價：使用者自己在終端機 push 不經這支 hook（使用者很少 push；L1 仍是 gate）。
+- **只判紀錄**：讀 HEAD 的 tree hash，查 `records.jsonl`。每個 tree 都要有自己的紀錄，因為文件段每個 tree 都跑（12-20 修訂 1：建置段的豁免與沿用在 `run` 裡做，只改文件時 `run` 數秒就完成）。擋下時說明要跑什麼指令；不自動跑、不改寫指令。
 - **不防誤用**：`git -C x push`、別名、腳本裡的 push 不另外攔（no-guards-against-misuse）；只守流程照做時的正常寫法。
-- **生效範圍**：工作樹跟上含本批的 master 後才生效。合併時已在做的卡，照它已核准的宣告做完（方案第 2 節「生效時間」）；hook 一跟上就會擋，這些卡要先跑一次 `run`。
+- **生效範圍**：主 checkout 跟上含本批的 master 後，所有卡同時生效（12-20 修訂 1）。合併時已在做的卡，照它已核准的宣告做完（方案第 2 節「生效時間」）；hook 一跟上就會擋，這些卡要先跑一次 `run`。
 
 ## 4. 提示 hook（不擋，`build/ci/local/hint_hook.py`）
 
 1. **壓縮後重新載入**：`SessionStart`、matcher `compact`，注入 HANDOFF「現況」與流程文件的路徑（`process-doc` 落地前指向批次表）。
 2. **時間盒提示**：
    - 只在登記了時間盒時計時：卡片照宣告或 brief 的「時間盒」欄位執行 `hint_hook.py timebox start --label <名> --hours <估時>`，結束時 `stop`。
-   - `PostToolUse` 時從 hook 收到的會話紀錄（`transcript_path`）算實際工作時間：不算等使用者、等 L1、等 Linux 主機的時間（使用者 12-20 確認 A）。
+   - `PostToolUse` 時 hook 自己記一個時間戳，實際工作時間＝相鄰時間戳的間隔中不超過 5 min 的加總；超過的當成等待（等使用者、等 L1、等 Linux 主機；使用者 12-20 確認 A）。在前景跑超過 5 min 的工具呼叫也算等待。12-20 修訂 1：官方文件（sessions.md）寫明會話紀錄的格式是內部的、每版可能改，不解析它（主會話同意）。5 min 記在機制台帳，里程碑時再看要不要調。
    - 超過估時 1.5 倍後，每次工具呼叫後注入「已超過時間盒，停下回報」，寫 log。
-   - **先驗證**：會話紀錄算得出實際工作時間嗎？做不到就停下回報，不改用牆上時間。
+   - ~~先驗證：會話紀錄算得出實際工作時間嗎？~~（修訂 1：改用 hook 自己的時間戳，不需要解析會話紀錄）
    - 退役條件照方案 10.5，記進機制台帳（第 5 節）。
 
 ## 5. 機制台帳（新，`docs/architecture/target/v2/harness-mechanism-ledger.zh-Hant.md`）
@@ -139,11 +144,11 @@ harness-hooks
 - **停止條件**：
   1. 對照 2 在第 0 步之後仍失敗 → 停，回報。
   2. 第 1 步 (a) 超過 20 min → 不停批，hook 改只提示，數字交主會話。
-  3. 會話紀錄算不出實際工作時間 → 停（只停時間盒提示那一部分），回報。
+  3. ~~會話紀錄算不出實際工作時間 → 停~~（修訂 1：不解析會話紀錄）。
   4. 要動 AGENTS、`agents/`、`.github/workflows/`、`container_run.py` → 停，先告訴主會話。
   5. 任一步超過估時 1.5 倍 → 停，回報。
   6. Mac 重負載、Linux 主機使用 → 事先問（使用者／主會話），不自己開。
-- **完成條件（F6）**：合併前給使用者看三樣，同意才定案：`.claude/settings.json` 的實際 diff；擋下／放行的測試輸入表；Linux 主機的使用規則與 Mac 的負載（第 3.2 節）。之後跑敵對式檢查，使用者說「合併」才合。dev_log 同一變更。
+- **完成條件（F6）**：合併前給使用者看三樣，同意才定案：`.claude/settings.json` 的實際 diff；擋下／放行的測試輸入表（含兩列：使用者從終端機 push 不經 hook；hook 從主 checkout 讀，靠主會話合併後讓主 checkout 跟上 master，主 checkout 有未提交的改動時 hook 停在舊版）；Linux 主機的使用規則與 Mac 的負載（第 3.2 節）。之後跑敵對式檢查，使用者說「合併」才合。dev_log 同一變更。
 
 ## 11. 要使用者決定的事
 
@@ -156,6 +161,6 @@ harness-hooks
 
 ## 13. 未查、未確認
 
-- Claude Code hook 的輸入輸出（`PreToolUse` 擋下的寫法、`SessionStart` 的 `compact` matcher、`PostToolUse` 注入上下文、`transcript_path` 的內容）：本卡依記憶寫，實作第一步照官方文件核對。
+- ~~Claude Code hook 的輸入輸出：本卡依記憶寫~~ → 12-20 照官方文件核對（hooks.md）：`PreToolUse` 以 exit 2＋stderr 擋下，stderr 當成拒絕理由給 Claude；`SessionStart` 的 `compact` 在自動與手動壓縮後都觸發，`additionalContext` 注入；`PostToolUse` 的 `additionalContext` 注入、不擋。主 checkout 的讀法見第 3.3 節；桌面版實際從主 checkout 讀這點，F6 前實測。
 - L1 Linux 的 image 有沒有 ccache。
 - 4 CPU 下的建置耗時、Mac 全部目標 `-Wshadow` 的既有警告數（第 1 步量）。
