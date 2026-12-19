@@ -37,7 +37,7 @@
 - 欄位號與型別（uint32）都不變。部位倍率（頭 2000、軀幹 1000、腿 750）是 Match 的政策，**不上 wire**。
 - 傷害＝shot_damage×permille(part)/1000，中間值用 uint64；建構時驗證能整除、結果 ≥1 且 ≤ maximum_shot_damage（hitbox-plan §9）。
 - Client 的顯示：HUD 的 hp 顯示 ceil(hp/1000)，寫成 `hp/1000 + (hp%1000 != 0)`；射手的命中回饋 `weaponFeedback.lastDamage`（`PvpApplication.cpp:477`）也要換算。
-- `damage_count ≤ maximum_hp`（`adapter.go:152`、`Combat.hpp:169`）在 100000 下幾乎不再約束，是放寬面，照 AGENTS §14.4 揭露（沿用 `v8-product-hit-rules-damage-count` (a)）。
+- `damage_count ≤ maximum_hp`（`adapter.go:152`、`Combat.hpp:169`）在 100000 下幾乎不再約束，是放寬面，照 舊 AGENTS §14.4 揭露（沿用 `v8-product-hit-rules-damage-count` (a)）。
 - 驗收工具裡寫死的數值要跟著改：`combat_gui_evidence.py:25`、`:223`，`network_main.cpp:136`、`:148`、`:159`，`actions_test.go:88`，`adapter_test.go`／`server_test.go` 的 `testRules`。
 - Welcome 的 `CombatRules` 變長約 6 B；Welcome 的最大值是靠加長 arena id 撐到 1200 B 的（`actions_test.go:135`），所以 arena id 的上限少約 6 字元。
 
@@ -55,7 +55,7 @@ Client 現在自己累積步伐相位、移動權重、jog 權重與跳躍階段
 
 新訊息 `PlayerAnimation`，放在 `WorldSnapshot` 的 `repeated animation`（client 8／runtime 7），和 `players` 一對一，帶 `player_id` 與 `life_generation`。
 
-- 不放進 `PlayerState`：C++ 的 `PlayerState`（`Movement.hpp:160-183`）是 `StepMovement` 與預測的狀態，`SeedLead` 整份複製權威（`LocalPlayerPrediction.cpp:79`）；動畫狀態混進去會讓移動的 owner 多管一件事（AGENTS §3）。
+- 不放進 `PlayerState`：C++ 的 `PlayerState`（`Movement.hpp:160-183`）是 `StepMovement` 與預測的狀態，`SeedLead` 整份複製權威（`LocalPlayerPrediction.cpp:79`）；動畫狀態混進去會讓移動的 owner 多管一件事（舊 AGENTS §3）。
 - 先例：`CombatState` 也是獨立的 repeated 訊息，和 players 配對檢查（`adapter.go:79`、`:112-115`）。兩份 proto 的 `WorldSnapshot` 號碼本來就差一位（client 的 `gateway_hold_us`＝5 只在 client 端）。
 
 ### 4.3 欄位（client 與 runtime 同號）
@@ -138,7 +138,7 @@ Client 現在自己累積步伐相位、移動權重、jog 權重與跳躍階段
 
 ## 7. Design Invariants 的變更（hitbox-plan §7，已核准的 Architecture Delta 的落地）
 
-1. `network-architecture.zh-Hant.md:854`（觀測與模擬契約分開）：`view_tick_q16` 成為有界的判定輸入，只由 `ShotRewind` 單一入口讀；守衛 `test_no_decision_reads_the_view_tick` 改成全掃加白名單。照 AGENTS §14.4 **分兩段核准**（`v8-product-hitbox-view-invariant` (a)）：本批只同意改寫與意圖，守衛在 rewind 批第二次核准。
+1. `network-architecture.zh-Hant.md:854`（觀測與模擬契約分開）：`view_tick_q16` 成為有界的判定輸入，只由 `ShotRewind` 單一入口讀；守衛 `test_no_decision_reads_the_view_tick` 改成全掃加白名單。照 舊 AGENTS §14.4 **分兩段核准**（`v8-product-hitbox-view-invariant` (a)）：本批只同意改寫與意圖，守衛在 rewind 批第二次核准。
 2. 新增一列：判定姿勢只由 Match 的權威動畫狀態（`WorldSnapshot.animation` 加權威欄位的純函式）與 Match 的形狀資料決定；Client 的呈現照 snapshot 播放，不參與判定。protocol-v7 §7「命中幾何只讀權威狀態；呈現動畫不參與」相應改寫。
 3. State Authority 的移動：步伐相位、兩個權重、跳躍階段與它的零點，從 Client 的 `PlayerLocomotionState` 改成 Match 權威。Client 只保留呈現用的內插與 holding 凍結。
 4. `PlayerPresentation` 目前**沒有** Design Invariants 節，要先新建（含 Replacement Criteria），再寫「遠端的動畫狀態來自 snapshot」。

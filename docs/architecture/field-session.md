@@ -45,7 +45,7 @@ The user's pipeline (2026-11-08), with one word changed: the collection stage is
 3. **Collection variant.** The intrusive recording of Design Invariant 3: sources or targets the release build does not
    compile, turned on by a build option, built from the same commit and packaged through the trial channel. It records
    and never changes a judgment; the guard is the digest, equal across variants for the same input.
-4. **Field session.** Common and product items declared first (judgments before the data, AGENTS.md §14.1); one kit per
+4. **Field session.** Common and product items declared first (judgments before the data, former AGENTS.md §14.1); one kit per
    machine, every command run before delivery; afterwards the product reads its items and architecture the common ones,
    and a defect found there is fixed from a failing test reproduced with stage 2 (§14.3).
 
@@ -77,7 +77,7 @@ leaves by Esc. Source: `docs/dev_logs/2026_11_09_arch_session_win1_investigation
 
 The product's declaration adds its own items under its own ids, next to the common list: the judgments its batch declared
 (for `object_fps_pvp` on 2026-11-09: lag-l2's rewind range R, K8, the movement diagnostics of pm-detect), with their
-thresholds declared before the session (AGENTS.md §14.1). Everything else recorded is exploratory and is marked so.
+thresholds declared before the session (former AGENTS.md §14.1). Everything else recorded is exploratory and is marked so.
 
 ## The process
 

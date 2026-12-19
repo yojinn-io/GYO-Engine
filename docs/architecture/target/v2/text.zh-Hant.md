@@ -8,7 +8,7 @@ Engine 的字型與文字：載入字型、shaping、換行、排版、點陣化
 
 目錄：`include/engine/text/` 是介面；`src/` 是不碰外部組件的部分（UTF-8 解碼、分段與 fallback、換行的寬度演算法、對齊、游標查詢、圖集）；`src/adapters/<組件>/` 是直接碰外部組件的程式，一個組件一個子目錄（`freetype/`、`harfbuzz/`、`libunibreak/`）；`src/unicode/` 是由 Unicode 資料生成的表（`Default_Ignorable_Code_Point`，生成腳本 `scripts/generate_default_ignorable.py`）。外部組件的宣告在 `third_party/freetype/`、`third_party/harfbuzz/`、`third_party/libunibreak/`（FetchContent 抓官方 release tarball、釘 SHA-256，GYO 自建 target），原始碼在建置目錄的 `_deps/`，不進 repo。
 
-**外部組件的數法**（AGENTS §6）：FreeType 一個、HarfBuzz 一個、libunibreak 一個，各一個 adapter。Unicode 的資料表是生成的我們的程式，不是外部組件。HarfBuzz 的 hb-ft（接 FreeType 的膠水）不用：兩個 adapter 各自從 `FontData` 的位元組建自己的物件。
+**外部組件的數法**（AGENTS §1-4）：FreeType 一個、HarfBuzz 一個、libunibreak 一個，各一個 adapter。Unicode 的資料表是生成的我們的程式，不是外部組件。HarfBuzz 的 hb-ft（接 FreeType 的膠水）不用：兩個 adapter 各自從 `FontData` 的位元組建自己的物件。
 
 ## 資料契約 `"font"`（版本 1）
 
@@ -21,11 +21,11 @@ asset 型別 `"font"`、格式 `ttf`、`otf`、`ttc`、`otc`；loader `FontLoade
 
 ## Design Invariants
 
-守衛欄：行為的測試照常是守衛；綁實作方式的含入掃描在情境測試通過之後才立（AGENTS §3「ガードを立てる時期」）。
+守衛欄：行為的測試照常是守衛；綁實作方式的含入掃描在情境測試通過之後才立（舊 AGENTS §3「ガードを立てる時期」）。
 
 <a id="tx-1"></a>
 **TX-1 唯一的 adapter。** FreeType 的標頭、型別、呼叫只在 `engine/modules/text/src/adapters/freetype/`，HarfBuzz 的只在 `src/adapters/harfbuzz/`，libunibreak 的只在 `src/adapters/libunibreak/`；`include/` 不含、不露出它們的型別；hb-ft 哪裡都不用；只有 `gyo_text` PRIVATE 連 `gyo_freetype`、`gyo_harfbuzz`、`gyo_libunibreak`。測試也只用 adapter 自己的介面（`AdapterTests.cpp` 含入 `src/` 的 adapter 標頭，不含入外部組件的標頭）。
-守衛：`gyo_expect_links(gyo_text GYO::Base GYO::Asset gyo_freetype gyo_harfbuzz gyo_libunibreak)` 與「不露出給使用者」（`tests/common/text/CMakeLists.txt`）；ctest `text.adapter_guard`（`tests/common/text/text_guard.py`：四條含入規則〔含 hb-ft 哪裡都不准〕、三條名字規則、連結規則；根是 `engine/`、`tests/`〔必須存在〕、`build/cmake/` 與根目錄的 `CMakeLists.txt`；每條規則的正例、根不存在時失敗）與 `text.adapter_guard_selftest`。守衛只守 Engine 這一側（使用者的決定，`docs/architecture/plans/kernel/adapter-plugins-plan.zh-Hant.md` 第 15 行；本 Module 2026-11-23 第 B 題再確認）：`plugins/`、產品不掃，Plugin 要不要直接用 FreeType（例：imgui_freetype）是那個 Plugin 的批交使用者的事（AGENTS §6 的例外）。
+守衛：`gyo_expect_links(gyo_text GYO::Base GYO::Asset gyo_freetype gyo_harfbuzz gyo_libunibreak)` 與「不露出給使用者」（`tests/common/text/CMakeLists.txt`）；ctest `text.adapter_guard`（`tests/common/text/text_guard.py`：四條含入規則〔含 hb-ft 哪裡都不准〕、三條名字規則、連結規則；根是 `engine/`、`tests/`〔必須存在〕、`build/cmake/` 與根目錄的 `CMakeLists.txt`；每條規則的正例、根不存在時失敗）與 `text.adapter_guard_selftest`。守衛只守 Engine 這一側（使用者的決定，`docs/architecture/plans/kernel/adapter-plugins-plan.zh-Hant.md` 第 15 行；本 Module 2026-11-23 第 B 題再確認）：`plugins/`、產品不掃，Plugin 要不要直接用 FreeType（例：imgui_freetype）是那個 Plugin 的批交使用者的事（AGENTS §1-4 的例外）。
 
 <a id="tx-2"></a>
 **TX-2 度量一個來源。** 字形的前進量、偏移、行的上下高度只來自 HarfBuzz adapter（內建的 OpenType 字型函式，讀 `hmtx`、`hhea`／`OS/2`，未 hinting）；點陣圖與 bearing 只來自 FreeType adapter；不用 FreeType 回報的前進量（light hinting 會把它捨成整數像素）。所以游標的位置和畫出來的位置一致。
@@ -68,7 +68,7 @@ asset 型別 `"font"`、格式 `ttf`、`otf`、`ttc`、`otc`；loader `FontLoade
 - **RC-TX1 方向與 script**：點名雙向文字或直排的 Feature 出現，而 TX-3 的「依原文順序單調」表達不了視覺順序與邏輯順序的分離 → 停下，交使用者重看排版結果的形狀。
 - **RC-TX2 圖集與快取的記憶體**：有點名的 Feature 量到圖集超過它宣告的記憶體預算，或需要移除字型，或字級連續變化（動畫）讓 HarfBuzz 的已設字級字型快取（以 face 與字級為鍵、沒有上限）一直長 → 加回收與字型的移除；TX-6 的「不移動、不回收」要改，交使用者。
 - **RC-TX7 tab stop**：有 Feature 點名 tab 的對齊 → 在 `LayoutOptions` 加 tab stop 的欄位（現在 tab 當一個空白）。
-- **RC-TX3 兩個 adapter 的度量**：TX-2 守不住（某種字型 FreeType 與 HarfBuzz 的度量不同，必須逐字形修正），或需要 hb-ft → 停下，交使用者（hb-ft 是 AGENTS §6 的例外）。
+- **RC-TX3 兩個 adapter 的度量**：TX-2 守不住（某種字型 FreeType 與 HarfBuzz 的度量不同，必須逐字形修正），或需要 hb-ft → 停下，交使用者（hb-ft 是 AGENTS §1-4 的例外）。
 - **RC-TX4 換行的規則**：要的換行超出 UAX #14 的預設解析（日文的寬鬆禁則切換、泰文的字典切詞），且要在 `text` 裡長出第二套規則 → 評估換成更完整的實作（ICU 一類），交使用者。
 - **RC-TX5 每幀的成本**：宣告判定 7 的停止條件觸發，或 U、R2b 量到排版超過它們的幀時間預算 → 停下重看（排版結果的快取、shaping 的快取），不在呼叫端各自繞。
 - **RC-TX6 彩色字形**：點名的 Feature 要 emoji → 加 RGBA 頁（`AtlasFormat::Rgba8`）與 FreeType 的彩色字形；TX-6 的格式條文要改。

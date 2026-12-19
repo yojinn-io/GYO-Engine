@@ -90,7 +90,7 @@ the main checkout.
    mechanism" for the selection (mutants ow-x8, ow-x14, ow-x15), "Time Waiter reports the os mechanism" for the
    mapping (mutant ow-x7), "Time Waiter backend names stay as consumers log them" for the names; mutant
    `ti-x3-backend-name-changed`.
-8. **The latch is Time's state** (AGENTS.md §3, State Authority): no other component keeps a copy of it or decides on
+8. **The latch is Time's state** (former AGENTS.md §3, State Authority): no other component keeps a copy of it or decides on
    it. engine/core/os never reads the latch; the wake primitive keeps its own pending signal (os.md Invariant 8). Guard:
    structural: `WakeSignal`'s API takes no latch, and engine/core/os cannot reach engine/core/time (os.md Invariant 3, R5 and
    the link check).

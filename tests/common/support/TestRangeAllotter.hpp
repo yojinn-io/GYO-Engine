@@ -3,7 +3,7 @@
 // A range allotter for the tests of the kernel and the orchestration layer (world-gen declaration
 // docs/architecture/target/v2/world-gen-declaration.zh-Hant.md, section 5.10 and section 10). The kernel ships no
 // allotter type (DI-KS 4) and these tests do not link the entity_ids Module, so they declare this test type: a
-// range allotter of the tests' own (one range, monotonic, exhaustion reported), synthetic test data (AGENTS §7);
+// range allotter of the tests' own (one range, monotonic, exhaustion reported), synthetic test data;
 // it need not follow EntityIds::RangeAllotter and nothing keeps the two in step. It lets the kernel's allot machinery be exercised; the properties of the default strategy
 // itself are tested in tests/common/entity_ids/. Header-only; a consumer links the kernel.
 

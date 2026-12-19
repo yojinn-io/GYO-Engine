@@ -897,7 +897,7 @@ Gateway 是無狀態的邊緣：內部訊息保留身分並且冪等，可靠送
 **守衛與變更規則**：
 
 - `gateway/state_whitelist_test.go` 遞迴走訪 Gateway 套件每個 struct 型別的欄位（含指標、map 的鍵與元素、slice、array、channel 與匿名 struct；介面欄位要明列它持有什麼），用 `go/ast` 掃描 `gateway` 與 `gateway/adapter` 的套件變數，以及以 `go` 啟動的函式與閉包裡的區域 map、slice，和分類表比對。新增未分類的欄位、變數或 goroutine 區域狀態，測試就失敗；分類表裡沒有「Match 決策狀態」這個類別。
-- 新增任何 Gateway 狀態欄位（包括把它分進既有類別）都是 Architecture Delta，要經使用者同意（AGENTS.md §3 的 State Authority）。
+- 新增任何 Gateway 狀態欄位（包括把它分進既有類別）都是 Architecture Delta，要經使用者同意（舊 AGENTS.md §3 的 State Authority）。
 - 依內容的判斷（某個允許的欄位被拿來做遊戲判定）測不到，靠審查守。
 - 通用層 `services/gyo_gateway/session` 的狀態由它自己的 owner 管；產品層 Gateway 透過 `reservation.session` 持有它，歸在 connection and session。
 
@@ -951,7 +951,7 @@ Gateway 是無狀態的邊緣：內部訊息保留身分並且冪等，可靠送
   - 「從其他 endpoint 送來、帶同一個 session id 的資料包，不重開時鐘視窗，也不刷新最後驗證時刻」；
   - `state_whitelist_test.go` 不變。
 - **`rebind-on-new-port`**（D188）：worker 驗收的 `CheckHelloCadence`：Welcome 之後、第一份 snapshot 之前，Input 流動、確認前進時，確認停住而 snapshot 仍到時，Hello 都是每 250 ms，而且不更頻繁。
-- **變更規則**：特性測試升格為守衛之後，改變它的判定照 AGENTS.md §14.4（寫出 1～5，取得使用者核准）。
+- **變更規則**：特性測試升格為守衛之後，改變它的判定照 舊 AGENTS.md §14.4（寫出 1～5，取得使用者核准）。
 
 **已知項目**（只記錄）：
 
