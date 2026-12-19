@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {"type": "command", "command": "f=\"${CLAUDE_PROJECT_DIR}/build/ci/local/local_check.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\" gate || exit 1", "timeout": 60}
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {"type": "command", "command": "f=\"${CLAUDE_PROJECT_DIR}/build/ci/local/hint_hook.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\" tool-done || exit 1", "timeout": 10}
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {"type": "command", "command": "f=\"${CLAUDE_PROJECT_DIR}/build/ci/local/hint_hook.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\" session-start || exit 1", "timeout": 10}
+        ]
+      }
+    ]
+  }
+}

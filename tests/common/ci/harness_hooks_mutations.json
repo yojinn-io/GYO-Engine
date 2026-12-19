@@ -1,0 +1,358 @@
+{
+ "version": 1,
+ "description": "Clause mutants of v8-arch-gyo2-harness-hooks (docs/architecture/target/v2/harness-hooks-declaration.zh-Hant.md): the push gate, the local check's verdicts, the host's give-way and the time box. A mutant is killed only when the named case fails. Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <any existing directory> --catalog tests/common/ci/harness_hooks_mutations.json (no target is built; remove __pycache__ under tests/common/ci and build/ first).",
+ "mutants": [
+  {
+   "id": "hh-gate-passes-without-record",
+   "what": "the push gate lets a tree without a passed record through",
+   "file": "build/ci/local/local_check.py",
+   "find": "                if repository.tree(revision) not in passed:",
+   "replace": "                if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_push_without_a_record_is_blocked ",
+   "guards": [
+    "harness-hooks-declaration 3.3"
+   ]
+  },
+  {
+   "id": "hh-gate-judges-head",
+   "what": "the push gate judges the checked-out HEAD instead of the pushed revision",
+   "file": "build/ci/local/local_check.py",
+   "find": "                if repository.tree(revision) not in passed:",
+   "replace": "                if repository.tree() not in passed:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_pushed_revision_is_judged_not_the_checked_out_one ",
+   "guards": [
+    "harness-hooks-declaration 3.3"
+   ]
+  },
+  {
+   "id": "hh-gate-trusts-failed-record",
+   "what": "the push gate takes any record of the tree, failed or not",
+   "file": "build/ci/local/local_check.py",
+   "find": "                if entry.get(\"passed\") and entry.get(\"schema\") == SETTINGS[\"schema\"]]",
+   "replace": "                if entry.get(\"schema\") == SETTINGS[\"schema\"]]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_failed_record_does_not_open_the_gate ",
+   "guards": [
+    "harness-hooks-declaration 3.3"
+   ]
+  },
+  {
+   "id": "hh-hint-decides-permission",
+   "what": "the gate that does not block yet also decides the permission (allow) instead of leaving the normal flow",
+   "file": "build/ci/local/local_check.py",
+   "find": "        print(json.dumps({\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\":",
+   "replace": "        print(json.dumps({\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"additionalContext\":",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_hook_not_yet_blocking_lets_the_push_go_tells_claude_and_logs ",
+   "guards": [
+    "harness-hooks-declaration 6.1"
+   ]
+  },
+  {
+   "id": "hh-documents-fail",
+   "what": "document findings fail the check while they are to be reported only",
+   "file": "build/ci/local/local_check.py",
+   "find": "    documents_block = SETTINGS[\"documents\"][\"blocking\"] and bool(entry[\"documents\"])",
+   "replace": "    documents_block = bool(entry[\"documents\"])",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_document_findings_are_reported_without_failing ",
+   "guards": [
+    "harness-hooks-declaration 3.1"
+   ]
+  },
+  {
+   "id": "hh-linux-failure-passes",
+   "what": "a failed Linux build, warning or test passes the check",
+   "file": "build/ci/local/local_check.py",
+   "find": "    if mac_blocks or entry[\"linux\"][\"result\"] == \"failed\":",
+   "replace": "    if mac_blocks:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_linux_failure_fails ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-host-ignores-mutation-caps",
+   "what": "the check starts without counting the running mutation containers' CPU caps",
+   "file": "build/ci/local/local_check.py",
+   "find": "self.busy_cpus() + self.linux[\"cpus\"] <= self.linux[\"host_cpus\"]",
+   "replace": "self.linux[\"cpus\"] <= self.linux[\"host_cpus\"]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_mutation_caps_with_four_more_above_sixteen_queue_then_degrade ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-unreachable-not-degraded",
+   "what": "an unanswered docker context counts as reachable",
+   "file": "build/ci/local/local_check.py",
+   "find": "        except subprocess.TimeoutExpired:\n            return False",
+   "replace": "        except subprocess.TimeoutExpired:\n            return True",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_an_unanswered_connection_is_unreachable ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-lru-removes-other-label",
+   "what": "making room may delete volumes that are not the check's (no label filter)",
+   "file": "build/ci/local/local_check.py",
+   "find": "        return self.text(\"volume\", \"ls\", \"--filter\", f\"label={self.linux['label']}\", \"--format\", \"{{.Name}}\").split()",
+   "replace": "        return self.text(\"volume\", \"ls\", \"--format\", \"{{.Name}}\").split()",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_no_room_after_removing_every_check_volume_degrades_and_spares_other_volumes ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-stop-leaves-container",
+   "what": "a stopped or timed-out check leaves its container on the host",
+   "file": "build/ci/local/local_check.py",
+   "find": "        host.docker(\"kill\", linux[\"container\"])\n        host.release_lock()",
+   "replace": "        host.release_lock()",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_stopped_check_leaves_nothing_on_the_host ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-docs-change-builds",
+   "what": "a change only under docs/ is built",
+   "file": "build/ci/local/local_check.py",
+   "find": "    if not changed or ci_scope.docs_only(changed):\n        entry[\"build\"] = \"exempt\"",
+   "replace": "    if not changed:\n        entry[\"build\"] = \"exempt\"",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_documentation_change_builds_nothing ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-waiting-counts-as-work",
+   "what": "the time box counts long gaps (waiting) as work",
+   "file": "build/ci/local/hint_hook.py",
+   "find": "(gap if 0 <= gap <= SETTINGS[\"gap_seconds\"] else 0)",
+   "replace": "gap",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_hint_hook.py"
+   ],
+   "expect": "(FAIL|ERROR): test_gaps_longer_than_the_limit_are_waiting ",
+   "guards": [
+    "harness-hooks-declaration 4"
+   ]
+  },
+  {
+   "id": "hh-unregistered-timed",
+   "what": "a tool call starts timing without a registered time box",
+   "file": "build/ci/local/hint_hook.py",
+   "find": "    box = read_box(path)\n    if box is None:\n        return 0",
+   "replace": "    box = read_box(path)\n    if box is None:\n        write_box(path, {\"label\": \"?\", \"hours\": 1, \"worktree\": str(top), \"worked\": 0.0, \"last\": time.time(), \"overrun\": False})\n        return 0",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_hint_hook.py"
+   ],
+   "expect": "(FAIL|ERROR): test_nothing_is_timed_without_a_registered_box ",
+   "guards": [
+    "harness-hooks-declaration 9"
+   ]
+  },
+  {
+   "id": "hh-report-only-blocks",
+   "what": "the gate that is to report only blocks anyway",
+   "file": "build/ci/local/local_check.py",
+   "find": "    blocking = SETTINGS[\"gate\"][\"blocking\"] and bool(missing)",
+   "replace": "    blocking = bool(missing)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_hook_not_yet_blocking_lets_the_push_go_tells_claude_and_logs ",
+   "guards": [
+    "harness-hooks-declaration 6.1"
+   ]
+  },
+  {
+   "id": "hh-two-checks-share-the-slot",
+   "what": "two checks that saw the host free both go on (no slot to take)",
+   "file": "build/ci/local/local_check.py",
+   "find": "                    and self.take_lock(image)):",
+   "replace": "                    and True):",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_slot_taken_by_another_check_queues_then_degrades ",
+   "guards": [
+    "harness-hooks-declaration 3.4"
+   ]
+  },
+  {
+   "id": "hh-deletion-judged",
+   "what": "a branch deletion is judged as a push of that branch",
+   "file": "build/ci/local/local_check.py",
+   "find": "    if none:\n        return target, []\n",
+   "replace": "",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_push_commands_are_found_with_their_directory_and_revisions ",
+   "guards": [
+    "harness-hooks-declaration 3.4"
+   ]
+  }
+ ]
+}

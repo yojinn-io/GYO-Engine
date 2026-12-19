@@ -809,7 +809,7 @@ TEST_CASE("world: pickups: conservation over a random play: each item in one pla
             }
             if (const auto before = seen.find(id); before != seen.end()) {
                 if (now.lives > before->second.lives) {
-                    for (const auto& [rounds, capacity] : before->second.magazines) placedRounds += capacity - rounds;
+                    for (const auto& [loadedRounds, magazineCapacity] : before->second.magazines) placedRounds += magazineCapacity - loadedRounds;
                 }
                 if (before->second.magazineInHand) firedRounds += now.shots - before->second.shots;
             }

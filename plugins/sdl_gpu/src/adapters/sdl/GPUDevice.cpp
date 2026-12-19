@@ -2349,13 +2349,13 @@ struct GPUDevice::State {
     // materials, the shader of the target's colour space, its textures bound in order and its values pushed, its blend
     // in its pipeline) or a depth-only pass's (DepthDraw; colour: its normal target's, of format colourFormat, drawn by
     // the Engine's prepass fragment stage, or none; a draw that names a material of materials takes its vertex stage
-    // for the prepass, else the Engine's). depth is the depth target, cleared to 1 when clearDepth, else as it is (and
+    // for the prepass, else the Engine's). depthTexture is the depth target, cleared to 1 when clearDepth, else as it is (and
     // stored, so a later pass may keep it or sample it). lighting: a 3D pass's (its view's textures), none for a
     // depth-only pass. sky: a 3D pass's sky, drawn after its opaque depth-tested draws and before the rest (render sorts
     // them first, RD-26; Bevy draws it after its opaque and alpha-mask phases, bevy_core_pipeline/src/core_3d/main_opaque_pass_3d_node.rs:83-109).
     template <class Draw>
     void RecordMeshes(SDL_GPUCommandBuffer* cmd, const Target& on, const R::PassWrites& writes, const SDL_GPUColorTargetInfo* colour,
-                      const SDL_GPUTextureFormat colourFormat, SDL_GPUTexture* depth, const bool clearDepth, const R::MeshGeometry& pass,
+                      const SDL_GPUTextureFormat colourFormat, SDL_GPUTexture* depthTexture, const bool clearDepth, const R::MeshGeometry& pass,
                       const std::span<const Draw> draws, const std::span<const R::ExtractedMaterial> materials, const LightBuffers* lights,
                       SDL_GPUBuffer* ranges, const R::ViewLighting* lighting, const std::uint32_t vertexBase, const std::uint32_t indexBase,
                       const std::uint32_t instanceBase, FrameTally& tally, const DepthMotion* motion = nullptr,
@@ -2367,7 +2367,7 @@ struct GPUDevice::State {
         GYO_ASSERT((colour != nullptr || !kColour) && "a 3D pass's draws on its colour");
         const R::TargetSize size = on.size;
         SDL_GPUDepthStencilTargetInfo depthTarget{};
-        depthTarget.texture = depth;
+        depthTarget.texture = depthTexture;
         depthTarget.clear_depth = 1.0F;
         // Cleared unless the pass keeps the depth of the passes before it (SDL cycles a target only when it is
         // cleared). Stored, so a later pass may keep it.

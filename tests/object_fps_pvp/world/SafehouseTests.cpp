@@ -509,8 +509,8 @@ TEST_CASE("world: deploy: a player in a vacant seat does not hold the others; on
     SUBCASE("left") {
         GateSession gate;
         const K::EntityId peer = [&] {
-            for (const auto& [peer, player] : gate.Match().Resource<PW::SeatedPlayers>()->byPeer) {
-                if (player == gate.two) return peer;
+            for (const auto& [seatedPeer, player] : gate.Match().Resource<PW::SeatedPlayers>()->byPeer) {
+                if (player == gate.two) return seatedPeer;
             }
             return K::EntityId{0};
         }();

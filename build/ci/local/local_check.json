@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "base_ref": "origin/master",
+  "reuse_window": 50,
+  "gate": {
+    "blocking": false,
+    "declaration": "docs/architecture/target/v2/harness-hooks-declaration.zh-Hant.md"
+  },
+  "documents": {
+    "blocking": false,
+    "resident": "AGENTS.md",
+    "handoff": "docs/architecture/target/v2/HANDOFF.md",
+    "handoff_status_heading": "## 現況",
+    "handoff_status_lines": 40,
+    "resident_lines": 60,
+    "marked_roots": ["docs/architecture/target/v2/", "docs/dev_logs/"],
+    "marker_pattern": "^<!-- (batch: [A-Za-z0-9_.-]+|spec) -->"
+  },
+  "followups": {
+    "file": "docs/architecture/target/v2/rebuild-batch-plan.zh-Hant.md",
+    "heading": "## 後續小事（卡片交來、還沒排）",
+    "header_first_cell": "事項"
+  },
+  "mac": {
+    "blocking": true,
+    "preset": "test",
+    "build_dir": "build/target/_build/localcheck-mac",
+    "cache": ["-DCMAKE_CXX_FLAGS=-Wshadow"],
+    "parallel": 6,
+    "platform": "macos-arm64",
+    "compiler_cache": {
+      "program": "~/Code/Runtime/Builder/ccache-4.14.4/ccache",
+      "languages": ["C", "CXX", "OBJC", "OBJCXX"],
+      "environment": {"CCACHE_NOHASHDIR": "true"}
+    }
+  },
+  "linux": {
+    "context": "gyo-linux",
+    "repository": "https://github.com/yojinn-io/GYO-Engine.git",
+    "dockerfile": "build/ci/linux-toolchain/Dockerfile",
+    "preset": "test",
+    "platform": "linux-x64",
+    "test_label": "cpu",
+    "container": "gyo-localcheck-run",
+    "lock": "gyo-localcheck-lock",
+    "label": "gyo.localcheck",
+    "mutation_label": "gyo.mutation.name",
+    "volume_prefix": "gyo-localcheck-",
+    "cpus": 4,
+    "memory_gib": 8,
+    "host_cpus": 16,
+    "queue_seconds": 1200,
+    "poll_seconds": 30,
+    "connect_seconds": 10,
+    "run_seconds": 10800,
+    "tree_gib": 16,
+    "free_fraction": 0.30
+  }
+}
