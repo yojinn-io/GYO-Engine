@@ -50,7 +50,7 @@ from pathlib import Path
 REPOSITORY = Path(__file__).resolve().parents[3]
 DOCKERFILE = REPOSITORY / "build" / "ci" / "linux-toolchain" / "Dockerfile"
 REPOSITORY_URL = "https://github.com/yojinn-io/GYO-Engine.git"
-BASE_REF = "origin/gyo2"
+BASE_REF = "origin/master"
 PRESET = "test"
 BUILD_DIR = f"build/target/_build/{PRESET}"  # the binaryDir of CMakePresets.json's base preset for PRESET
 WORK = Path("/work")
