@@ -43,12 +43,12 @@
 | #526 字型段 | 機制級 | 14 | 12（5＋7） | 2 | 0 | v2/ui-editor-merge-approval L62–82 |
 | #531 diff-reset | 機制級 | 8 | 8（3＋5） | 0 | 0 | v2/diff-reset-whole-merge-approval L47–72 |
 | #530 net-channels | 機制級（協議） | 17 | 15 | 2 | 0 | v2/net-channels-merge-approval L71–91 |
-| #527 S4 | 機制級 | 9 | 7 | 0 | 2（6、7「設計內」） | v2/world-generation-gate-merge-approval L265–283 |
+| #527 S4 | 機制級 | 9 | 6 | 0 | 2（6、7「設計內」） | v2/world-generation-gate-merge-approval L265–283（1 條待使用者定，L270） |
 | #527 S6 | 機制級 | 12 | 12（8＋4） | 0 | 0 | 同頁 L305–327 |
 | #540 health-h | 未寫 | 10 | 9 | 1 | 0 | v2/health-h-close-merge-approval L76–89 |
 | #541 withhold | 機制級 | 9 | 8 | 1 | 0 | v2/net-withhold-at-write-merge-approval L74–86 |
 
-小計：指出 495｜採 376（76%）｜不採 108｜誤報 2（0.4%）｜約 9 條待定或無處置紀錄。
+小計：指出 495｜採 375（76%）｜不採 108｜誤報 2（0.4%）｜約 10 條待定或無處置紀錄。其中「級別」欄寫機制級的 24 輪：指出 316｜採 229（72%）｜誤報 2。
 
 ## B. Opus（30 輪；「暫停期」＝12-13～12-15 Fable 停用，`-1213-fable-paused`）
 
@@ -74,18 +74,18 @@
 | #501 修訂 7 | 暫停期；機制級（Engine 公開介面） | 8 | 6 | 2 | 0 | 同檔 L327–342 |
 | #516 container_run | 暫停期 | 8 | 5（4＋1） | 3 | 0 | DL/2026_12_13_gyo2_container_run_step_environment L51–63 |
 | diff-write-detection | 暫停期（Kernel 機制） | 8 | 7（2＋5） | 1 | 0 | v2/diff-write-detection-merge-approval L55、L86–90 |
-| #474 I4-ui | 一般（遊戲層 UI） | 18 | 16（6＋10） | 0 | 1（S7「查過不成立」） | v2/inventory-i4-ui-merge-approval L31（N3 無處置紀錄） |
+| #474 I4-ui | 一般（遊戲層 UI） | 18 | 16（6＋10） | 0 | 1（S7「查過不成立」） | v2/inventory-i4-ui-merge-approval L31 |
 | #512 executor | 一般（遊戲層） | 9 | 6 | 2 | 1（#5：Engine 已保證） | DL/…item_executor_refactor L170–190 |
 | #505 follow-target | 暫停期（Kernel 機制） | 11 | 9（3＋6） | 2 | 0 | DL/…kernel_follow_target L96–122（PR 號由決定 id 推得） |
 | player-bundle | 暫停期 | 7 | 2 | 4 | 1（#7「預期內」） | DL/…player_bundle L113–128 |
 | #517 depart-shot | 暫停期 | 6 | 5 | 1 | 0 | v2/depart-shot-flaky-declaration L74 |
 | #500 gpu-validation | 一般（只把開關轉給 SDL） | 7 | 4（3＋1） | 3 | 0 | DL/2026_12_16_gyo2_gpu_validation L66–76 |
 | #504 corpse-search | 一般（遊戲層） | 11 | 10（9＋1） | 1 | 0 | DL/…inventory_i4_corpse_search L65–86 |
-| #521 mouse-sensitivity | 一般（遊戲層） | 7 | 5（1＋4） | 3 | 0 | v2/mouse-sensitivity-merge-approval L30–52（處置 8 項，報告寫七點） |
+| #521 mouse-sensitivity | 一般（遊戲層） | 8 | 5（1＋4） | 3 | 0 | v2/mouse-sensitivity-merge-approval L30–52（報告寫七點，核准頁處置 8 項；指出照處置數） |
 | #520 start-to-loading | 一般（遊戲層） | 9 | 7（4＋3） | 0 | 1（#3 前半「查證後不成立」） | DL/…start_to_loading L26–38（#5 無處置紀錄） |
 | #537 matchinfo | 一般（遊戲層重構） | 7 | 6（4＋2） | 1 | 0 | v2/matchinfo-leg-ids-merge-approval L67–79 |
 
-小計：指出 297｜採 218（73%）｜不採 73｜誤報 5（1.7%）。其中一般功能 14 輪：指出 158｜採 115（73%）｜誤報 4。暫停期 13 輪：指出 113｜採 89；其中 5 輪文件寫明是機制級或上段（#515、#501 修訂 7、diff-write-detection、#505、P4）。
+小計：指出 298｜採 218（73%）｜不採 73｜誤報 5（1.7%）。照「級別」欄分：「一般」12 輪：指出 123｜採 86（70%）｜不採 32｜誤報 3（2.4%）；「暫停期」12 輪：指出 107｜採 78｜不採 28｜誤報 1，其中 5 輪文件寫明是機制級或上段（#515、#501 修訂 7、diff-write-detection、#505、P4）；「未寫」6 輪：指出 68｜採 54｜不採 13｜誤報 1。小計由本表的列用腳本重算（12-20 敵對式檢查 S5 指出初版的子統計和表對不上）。
 
 ## C. 沒有計入的輪次
 
@@ -98,7 +98,7 @@
 
 ## D. 讀法
 
-1. 採納率兩邊接近（Fable 76%、Opus 73%），誤報都少。這組數字分不出兩種模型的品質，不能單獨證明「機構級用 Fable 比較好」。
+1. 採納率兩邊接近（Fable 76%、Opus 73%；Opus 在一般功能 70%）。誤報率 Opus 一般功能 2.4%（3／123）、Fable 0.4%（2／495），Opus 高一些，但件數少。這組數字分不出兩種模型的品質，不能單獨證明「機構級用 Fable 比較好」。
 2. Fable 在機構級抓到過影響大的缺陷：#498 F-1（DI-KS 9，重現後卡內修）、#499 B1（使用者判為機制缺口並開修正卡）、#527 S4 第 1 項（第一則 `Accepted` 丟失後連線收不到東西）、#530 H1、#524 高-1。
 3. Opus 在一般功能上抓到真缺陷：#466 平行度與平均值算錯、#477 大小寫不同的路徑互相覆蓋、#520 本批引入的退化、#512 輪詢改事件（`-1216-512-taken-by-message`）。
 4. 暫停期 Opus 審機制級也有收穫（#515 的 Windows 反斜線規則、`waitpid` 回 ECHILD 被當成 exit 0）；但沒有一批讓兩種模型都審，漏抓無法比較。

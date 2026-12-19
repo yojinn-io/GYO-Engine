@@ -3,7 +3,7 @@
 This page is the fixed entry for the Engine's architecture documents. It records where each kind of rule lives today
 and is updated whenever that changes (for example when a target document moves back to `docs/architecture/`). It holds
 no rules of its own: each section only points to the document that is the authority. Other documents may link to the
-four section names below, so they do not change.
+section names below, so they do not change.
 
 The docs librarian owns this file, its place and its format. Which authority document and section each entry links to is
 the architect's decision; the batch that moves back or creates an authority document updates the link in the same change.
@@ -61,7 +61,7 @@ or a Cargo workspace manifest at the root). `games.csv` was named `projects.csv`
 What is taken from Cargo and `go.work` is one explicit list at the root that the build reads, and nothing found by
 scanning directories. Unlike their path lists (identity from each member's own manifest), `games.csv` and `tools.csv`
 list names: the directory is derived from the name (`games/<name>/`, `tools/<name>/`) and the identity is that name, so a
-copied game needs a new directory and one register row, no source change (AGENTS.md section 1, item 8).
+copied game needs a new directory and one register row, no source change.
 
 ## Naming
 
