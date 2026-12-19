@@ -77,3 +77,9 @@ git push（Bash）
   - 耗時（12-20 實測，4 CPU／8 GiB）：每張新卡第一次 1898 s（冷建置，image 沒有 ccache），之後改一個檔約 180 s。
 - **Mac**：每次 `run` 在卡的工作樹 `build/target/_build/localcheck-mac` 增量建全部目標（`-Wshadow`，`-j 6`）。每張新卡第一次從頭建：12-20 實測 Intel MacBook 1565 s，建置目錄約 5.3 GB／卡（卡做完可刪）；之後只重編改到的檔。
 - **現在只提示**：兩邊的首次建置都超過 20 min，hook 與 Mac 段先只提示；各自降到 20 min 以內才改成擋（機制台帳）。
+
+## 2. 突變
+
+- 條款突變：`tests/common/ci/harness_hooks_mutations.json` 10 條，`guards` 指向本宣告；Mac 本機 10/10 killed（`7ec235998`）。
+- 改動行的自動產生（Python）：**工具不存在，改動行目前只靠 10 條條款突變守，由 `harness-mutation-select` 補**（主會話 12-20；〈後續小事〉一列，觸發「`harness-mutation-select` 動工時」）。
+- C++ 的改動：`PickupTests.cpp`、`SafehouseTests.cpp` 是測試裡的改名；`GPUDevice.cpp` 是參數改名；CMake 是刪行。都沒有會改變行為的可產生突變。
