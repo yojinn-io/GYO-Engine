@@ -23,7 +23,8 @@ Owner：「任務卡」harness 調整。分支 `claude/harness-process-doc`（�
 - `tests/common/ci` 全過（含 `test_merge_step.py`）。
 - 條款突變 `ps-*` 7/7 killed（Mac 本機，審查修正後）。
 - 條款突變 `ps-*` 9/9 killed（敵對式檢查修正後）。
-- L1：見下面補記。
+- L1：run 50543111329（`806ca02d6`，手動 dispatch）三平台綠，CI gate success。
+- 本機檢查（`local_check.py run`，主會話 12-20 排主機）：`806ca02d6` 的 tree `eeaacfd18` passed。Mac 839 s、Linux 1755 s（4 CPU、主機上沒有別的容器）。文件段只報已知的「AGENTS.md with its imports: 223 lines > 60」（resident-trim 處理）。跑完刪掉 volume `gyo-localcheck-claude-harness-process-doc`。
 
 ## 審查（12-20）
 
