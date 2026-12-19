@@ -46,7 +46,7 @@
 
 ## 4. 突變
 
-照 `-1217-mutation-principle`：只放改動行上的新突變、find 落在改動行上的、殺手測試被改過的。全部在本機 Mac（Intel，`core` preset）跑。審查修正後（`ShareOf`、`ReadyFor` 移位置）find 跟著新程式改寫，全部重跑：13 條 killed，`nt-outbox-taken-per-peer` 等 #540。
+照 `-1217-mutation-principle`：只放改動行上的新突變、find 落在改動行上的、殺手測試被改過的。全部在本機 Mac（Intel，`core` preset）跑。審查修正後（`ShareOf`、`ReadyFor` 移位置）find 跟著新程式改寫，全部重跑：12 條 killed，`nt-outbox-taken-per-peer` 等 #540。#540 合併、merge origin/master（`30cb3499d`）之後，用 `net_mutations.json`（本批的突變已併入）把 13 條全部重跑：13/13 killed。
 
 | 突變 | 種類 | 結果 |
 |---|---|---|
@@ -62,10 +62,10 @@
 | `nt-withheld-share-recipient-ignored` | 新（審查後） | killed（`[nt-recipient-only]`） |
 | `nt-ready-ignores-refusal` | 新（`ReadyFor` 移到內部標頭） | killed（`[wt-f1-refused]`） |
 | `nt-peerready-ignores-generation` | 新（`NetModule.cpp` 改寫的那一行） | killed（`[wt-f1-refused]`） |
-| `nt-outbox-taken-per-peer` | 既有，find 在同一函式 | 用 master 的版本跑是 survived：這條本來就是健檢 H 的存活條目，#540 改寫了它的殺手。#540 合併後用新版重跑（第 5 節） |
+| `nt-outbox-taken-per-peer` | 既有，find 在同一函式 | 用 master（#540 前）的版本跑是 survived：這條本來就是健檢 H 的存活條目，#540 改寫了它的殺手。#540 合併後用它的新版（殺手 `[nt-r1-neighbours]`）重跑：killed |
 
 - 不加：release 的條件。推論是等價突變：一次取出整個 outbox、release 有 0 下限，結果相同。
-- 證據：`mutations-local.txt`、`mutations-local-rerun-wg-paused.txt`（審查前）；`mutations-local-after-review.txt`、`mutations-local-recipient.txt`（審查後）；目錄 `withhold_mutations.json`。
+- 證據：`mutations-local.txt`、`mutations-local-rerun-wg-paused.txt`（審查前）；`mutations-local-after-review.txt`、`mutations-local-recipient.txt`（審查後）；目錄 `withhold_mutations.json`；#540 合併後：`mutations-local-after-540.txt`。
 
 ## 5. 驗證
 
@@ -86,8 +86,8 @@
 | L6 沒有多 Peer、recipient | **recipient 補案例**：寫入時的 recipient 過濾的突變存活（沒有測試用到 recipient），加了「with a recipient」案例（第 2 節）。多 Peer 不加：逐連線的判定由 #540 的 `[nt-r1-neighbours]`（兩個 client，送出數等於就緒後寫的數）守 |
 
 審查修正後：`gyo_net_tests` 312/312；突變重跑見第 4 節。
-- L1 三平台：`ec0ac4808` 上手動觸發 run 50489338695，`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64` 都 success（`f797235d3` 的 run 50487808588 被較新的觸發取消）。merge #540 之後再跑一次。
-- #540 合併後：merge origin/master、重跑 `nt-outbox-taken-per-peer`：（待填）
+- L1 三平台：`ec0ac4808` 上手動觸發 run 50489338695，`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64` 都 success（`f797235d3` 的 run 50487808588 被較新的觸發取消）。merge #540 之後再跑一次（見下一項）。
+- #540 合併後：merge origin/master（`30cb3499d`，沒有衝突）。`gyo_net_tests` 313/313（`final-full-net-after-540.txt`），#540 的 `scenario:*` 3/3；突變 13/13 killed，含 #540 版的 `nt-outbox-taken-per-peer`（第 4 節）。
 
 ## 6. 後續（交主會話判斷是否登記〈後續小事〉）
 

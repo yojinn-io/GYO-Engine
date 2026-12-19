@@ -16,7 +16,7 @@ Owner：任務卡「net 伺服器訊息就緒前排除（Q3=A）」（GYO2 主�
   - lightyear：寫入時就解析目標，沒有 World 層的緩衝。
   - Q3＝A 比 replicon 嚴格，和 lightyear 同方向。
 - **修法**：
-  - `OutgoingServerMessage` 加 `readyAt{}`：寫入時 ready 的（連線、epoch）。
+  - `OutgoingServerMessage` 加 `readyConnections{}`：寫入時 ready 的（連線、epoch），連線 id 遞增（宣告時叫 `readyAt`，審查 M1 改名）。
   - `CollectServerMessage` 只對這些連線 hold。
   - `ReplicateOut` 取出時，連線在其中、現在仍 ready、epoch 相同才送，其餘符合 `recipient` 的計 withheld。
   - 共用的判斷抽成 `ReadyFor`。
@@ -38,4 +38,4 @@ Owner：任務卡「net 伺服器訊息就緒前排除（Q3=A）」（GYO2 主�
 
 ## 驗證
 
-見核准頁第 4、5 節。證據：主 checkout `build/evidence/v8-arch-gyo2-net-withhold-at-write/`。
+見核准頁第 4、5 節。#540 合併後 merge origin/master（`30cb3499d`，沒有衝突）重跑：`gyo_net_tests` 313/313，突變 13/13 killed（含 #540 版的 `nt-outbox-taken-per-peer`）。證據：主 checkout `build/evidence/v8-arch-gyo2-net-withhold-at-write/`。
