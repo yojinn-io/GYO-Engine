@@ -60,7 +60,7 @@ harness 調整（gyo2 搬到 master 後開動）
 ├─ harness-rule-log-review     Opus／high   ｜規則對照整理 → 已完成（準備）
 ├─ harness-dead-refs           Opus／medium ｜斷參照、模型矛盾、D3 條文、斷參照掃一次
 ├─ harness-mutation-select     Opus／high   ｜突變選取照新原則做進工具＋三件清單修正
-├─ harness-mutation-cost       Opus／high   ｜分段按檔裝箱＋ccache，判定不變（研究 #538 §3.3）
+├─ harness-mutation-cost       Opus／high   ｜分段按檔裝箱＋ccache＋量 compile／link，判定不變（研究 #538 §3.3；§2.2）
 ├─ harness-mutation-ledger     Opus／high   ｜結果台帳＋killed_by＋rolling（研究 #538 §2.4、§2.5；兩件待使用者定）
 ├─ harness-resident-trim       Opus／medium ｜navigator／gearbox 合併重複段、刪過渡條款、D2 兩行
 ├─ harness-process-doc         Opus／high   ｜流程收到一處＋經固定入口指路
@@ -72,7 +72,7 @@ harness 調整（gyo2 搬到 master 後開動）
 | `harness-rule-log-review` | 本卡 Opus／high | 敵對式檢查 Opus／high（第 8 節） | — | 已完成 | — |
 | `harness-dead-refs` | 本卡 Opus／medium | 主會話讀 diff | — | 2 h | 斷參照的正確指向要改規則意思才能寫通（不是單純換節號）→ 停，交主會話 |
 | `harness-mutation-select` | 本卡 Opus／high | 設計審查 Opus／high（批次表每批固定一步）＋純淨 Code Review Opus／high（工具，非機制級，D3） | Opus／high：重放 #510、#505、#521、#392，逐類說明舊選、新不選的突變仍被什麼守住（改判定的檢證）；必含 #392 的 `gh-linear-flag-not-pushed`、#505 的 4 條（`kr-restore-no-maintain` 等）；#474 的 `pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot` 在對不到的狀態下必須報錯；反例逐類各一（獨立 helper、golden／fixture、刪除或改名的案例、command 型、包裝函式定義的目標、沒有 target 的清單、`find` 對不到與對到兩處；`origin/HEAD` 不存在時 `plan` 報錯） | 8～10 h | (1) 重放時上面任一條已知該選的沒選到 → 停；(2) 新選取比舊的多出一半以上（#392 以外）→ 停，交主會話看取捨；(3) 要改 runner 的判定（killed／stale 的意思）→ 停（改判定） |
-| `harness-mutation-cost` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high（工具，非機制級） | Opus／high：同一份子集（例：game 的 `PvpWorld.cpp`＋`ClientWorld.cpp`＋一個 header，約 100 條）新舊各跑一次，每條結果相同，記錄 segment-h | 3～4 h | 任何一條結果不同 → 停（這批不改判定）；ccache 在 Linux 主機的快取 volume 要超出主會話排定的 CPU／磁碟 → 停，交主會話 |
+| `harness-mutation-cost` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high（工具，非機制級） | Opus／high：同一份子集（例：game 的 `PvpWorld.cpp`＋`ClientWorld.cpp`＋一個 header，約 100 條）新舊各跑一次，每條結果相同，記錄 segment-h | 3～4 h（不含換 linker；換不換看 §2.2 的量測） | 任何一條結果不同 → 停（這批不改判定）；ccache 在 Linux 主機的快取 volume 要超出主會話排定的 CPU／磁碟 → 停，交主會話 |
 | `harness-mutation-ledger` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high | Opus／high：用 `b910406cc` 的健檢結果當種子；拿 #527 重放，`pvp-stage-info-not-said` 要因 key 失效被選到（不靠第 3 種的整檔展開）；失效比例由正式實作重算 | 8～12 h | 使用者還沒定 #538 §7 的兩件（健檢改台帳＋rolling、key 選哪個）→ 不開工；key 的定義改了已核准的 `-1217-mutation-principle` 以外的判定 → 停，交使用者 |
 | `harness-resident-trim` | 本卡 Opus／medium（只合併、刪除，不寫新規則） | 主會話 | — | 1.5 h | 合併時發現兩處意思不同、要選一邊 → 停，交使用者 |
 | `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | 4 h | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
@@ -132,6 +132,18 @@ harness 調整（gyo2 搬到 master 後開動）
 | 只算 `#include` helper 的檔（`HELPER=1 INCL=1`） | 394 | 72 | 322（和不展開相同，include 比對可能沒生效，未查） |
 
 先前表上的「759」是敵對式檢查當時的中間版本，現在重跑不出來，已拿掉。差距全在「測試被改」。原因不是「只寫 `target`」：kernel 清單 818 條裡只寫 `target` 的只有 25 條（`f3813c7d0` 查過；全部清單 6098 條裡 112 條，研究 #538）。可能的原因是 `cases` 的 glob 寬（kernel 最多的是 `relationship:*` 83 條、`J-55:*` 42 條），以及案例外的 fixture 改動算整檔；兩者在 proto_v4 上都未驗證。glob 寬的那部分由 `harness-mutation-ledger` 的 `killed_by` 縮，fixture 那部分縮不了（研究 #538 §2.5）。**正式的數字由檢證者在實作後重算**，本方案不用「降到多少」當理由：理由是新原則本身（使用者 12-17 定的）與 #392 那類漏選（規則效果表 2.5）。
+
+### 2.2 `harness-mutation-cost` 的量測：compile 和 link 各佔多少
+
+起因：使用者問「只編譯修改部分，再和之前已編好的部分 link」（主會話 12-19 轉）。runner 已經是增量建置：`run_mutations.py:136` 對每條突變只跑 `cmake --build <build> --target <target>`，只重編被改的檔和依賴它的目標，再重新 link。所以剩下要看的是 link 的成本。
+
+- **量什麼**：每條突變的建置時間拆成 compile 和 link 兩段。在 Linux 主機（docker context `gyo-linux`，CPU 照主會話排的上限）取幾條來量：kernel 的 `.cpp` 突變、game 的 `PvpWorld.cpp` 突變，各約 5 條。
+- **怎麼拆**：Ninja 的 `.ninja_log` 每個 edge 有起訖時間，依輸出分成物件檔（compile）和執行檔（link）兩類加總；不改 runner 的判定。
+- **量完再決定**（這一步先不承諾實作）：
+  - link 佔每條建置的比例大 → 評估換更快的 linker（lld 或 mold），放在本批。不改判定，驗證方法同本批（同一份子集新舊各跑一次，每條結果相同）。
+  - 比例小 → 只把數字記進本批的報告，不換。
+  - 「大」的界線在量之前不定，量完把數字和換 linker 的工作量一起交主會話判。
+- 數字和 `.ninja_log` 放主 checkout 的 `build/evidence/v8-arch-gyo2-harness/`。
 
 ## 3. 規則文字的改動（實作時照此寫）
 
