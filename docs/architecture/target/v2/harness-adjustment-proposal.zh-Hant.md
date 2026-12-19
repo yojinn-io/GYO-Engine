@@ -375,12 +375,31 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
          - Apple clang：**4／4 抓到**，四次都由 `-Wshadow` 本身抓到（同一行）。`-Wshadow-all` 多開的 `-Wshadow-uncaptured-local`、`-Wshadow-field-in-constructor` 每個目標多出 6～22 條 MSVC 不報的警告；只開 `-Wshadow` 時多出 2 處（`PickupTests.cpp:812`、`SafehouseTests.cpp:512`，都是 structured binding；MSVC 沒報是從 L1 紀錄推定）。單一目標：全新目錄 configure 4～4.5 min、建置 1～3 min（`-j 6`）。
          - 腳本的錯（記下）：Mac 腳本原本用變數名比對，clang 的訊息不帶變數名，`results.json` 的 `caught` 全是 false；改用 file:line 判定。
          - **SDL3 增量建置失敗 3 次（主會話 12-19 要求查）**：不是隨機。對照 1（`8e1e9271e` 從頭建）成功；對照 2（`014d4fea4` 從頭建後增量到 `8e1e9271e`）在 `SDL_waylandvideo.c:513` 失敗，和實測相同。兩者之間 SDL 從 3.4.0 換成 3.4.22，增量建置裡 `wayland-generated-protocols/` 沒有重新產生（時間戳停在舊建置）。原因推定是 `plugins/sdl/CMakeLists.txt:46` 的 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`：保留壓縮檔的時間戳，CMake 的 CMP0135 寫明換 URL 後依賴它的東西可能不重建（3.24 起預設相反）。master 上 `plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake` 還有 5 處同樣寫法。
-       - **據此對本機檢查與 hook 的設計**：
-         - 內容：GCC 建置＋`warning_gate.py`（已有，直接用）；加 clang 的 `-Wshadow`（不是 `-Wshadow-all`）。`-Wshadow` 要放進下面那個共用的警告函式，L1 的 macOS 也會跟著報，那 2 處 structured binding 要在同一批改掉或判定為不加。
-         - 增量建置的可靠性：**修源頭**，不在 hook 裡加清理邏輯。把 6 處 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE` 改成 FALSE（或拿掉，照 CMP0135 的 NEW），驗收：重做對照 2，要成功。這是程式改動，不屬本卡（只量），交主會話排；在 `harness-hooks` 之前做，否則本機檢查會在每次跟上主線、相依套件換版時誤報。
-         - 在那之前的判讀：本機檢查的建置若失敗在 `_deps/` 裡，記為「相依套件的增量建置」而不是程式的錯，提示清掉該相依的建置目錄再跑；不自動清。
-         - 建置失敗不能當成通過：這次 3 次建置不完整，照樣抓到只是因為出事的檔先編到。
-         - 放哪裡：Linux 主機增量 4～11 min（8 CPU），Mac 單一目標 1～3 min 但 configure 要 4 min 以上（全新目錄；已有建置目錄時不用重來）。兩者的定案和 hook 一起判（下面的「本機檢查的耗時」）。
+       - **據此對本機檢查與 hook 的設計**（主會話 12-19 判；下面的讓位與建置目錄是本卡的設計，交主會話判）：
+         - **內容**：兩類都涵蓋。Mac 的 clang＋`-Wshadow` 守 MSVC 類（1～3 min）；Linux 主機的 GCC＋`warning_gate.py` 守 GCC 類（增量 4～11 min）。依據：#540（12-19）又被 GCC 的 `-Wmissing-field-initializers` 擋下，Mac 抓不到這類；MSVC 類 Mac 加上 `-Wshadow` 抓得到。hook 要求同一個 tree 兩邊都有通過紀錄。
+         - **`-Wshadow`**：只加 `-Wshadow`，不加 `-Wshadow-all`。和下一點「警告旗標收成共用函式」同一批，那 2 處 structured binding 也在那一批改掉。L1 的 macOS 因此和 MSVC 報同一類，多一道防線。
+         - **增量建置的可靠性：修源頭**，排進 `harness-hooks` 的第 0 步（hook 之前做，同一個 PR）。
+           - 範圍：`plugins/sdl/CMakeLists.txt:46`，加上 `plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake` 的 5 處。
+           - 做法：**拿掉** `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`，不改寫成 FALSE。
+             - 根 `CMakeLists.txt:1` 與 `shader_tool/CMakeLists.txt:7` 都是 `cmake_minimum_required(VERSION 3.30)`，CMP0135 因此是 NEW。
+             - CMake 4.4 的 `ExternalProject.cmake`（DOWNLOAD_EXTRACT_TIMESTAMP 一節）寫明：沒給時預設是 false；除非檔案時間戳對專案有意義，否則用 false。
+             - 寫成 FALSE 只是重複預設值。拿掉後，也沒有 TRUE 的寫法留下來讓人照抄。
+           - 驗收：重做對照 2（`014d4fea4` 從頭建 → 增量到 `8e1e9271e`），要成功；這也驗證本卡「原因是時間戳」的推定。若仍失敗，就停下回報，不改 hook 去繞。
+           - 修好之前的暫行判讀：本機檢查的建置失敗在 `_deps/` 裡，就記成「相依套件的增量建置」，只提示清掉該相依的建置目錄，不自動清。
+         - **建置失敗不能當成通過**：這次 3 次建置不完整，照樣抓到只是因為出事的檔先編到。
+         - **Linux 主機的讓位**（主機和突變佇列共用）：
+           - 本機檢查的容器固定上限 4 CPU／8 GiB，名稱 `gyo-localcheck-run`、標籤 `gyo.localcheck=<卡>`。
+           - 這份上限做成**常駐預留**：`container_run` 的 seed 加上限，並把預留從 segment 的預算裡扣掉（現在 seed 沒有上限：`container_run.py:16` 的「CPUs - 2 jobs and no cap」）。
+           - 結果：caps 合計仍 ≤16，本機檢查和 seed、segment 同時跑也不超出，不必等 seed 建完。
+           - 本機檢查同時只跑一個。容器名稱固定，docker 不允許同名，所以第二個要等第一個結束（`docker wait`）；等超過 20 min 就停，報「主機忙」，不跳過檢查。
+           - 這要改 `container_run.py`。它和 `mutation-cost`、`mutation-select` 改的是同一個檔，排在它們之後，不並行（10.5 的先後）。
+         - **Linux 的增量建置目錄**：
+           - 每張卡一個 volume：`gyo-localcheck-<卡的分支>`，同樣標籤。
+             - 不共用一個：不同分支的卡輪流用，每次都等於跨分支增量。這次實測就是這種情形，每次 235～688 s，SDL 換版時還會壞。
+           - 上限 3 個 volume：每個約 12 GiB（`container_run` 實測的建置樹）。建第 4 個時刪掉最久沒用的。合併步驟裡刪該卡的 volume。
+           - 第一次建置的成本：另設一個共用的 ccache volume 來降低。要不要和 `mutation-cost` 的 ccache 共用，在 `mutation-cost` 實作時判。
+           - 程式怎麼進去：不 bind mount（主機規則）。檢查時卡片還沒推送，所以用 `git bundle` 把 base 之後的 commit 經 stdin 送進容器，在 volume 裡的 clone fetch 後 checkout。
+         - **Mac 的建置目錄**：用卡片工作樹自己的建置目錄（已有就增量）。只建這次 diff 涉及的目標，用 §2.1 的 CMake 解析找；解析不出就建全部，不略過。`-j 6`。
        - 實測決定要加哪些警告之後，同一批把警告旗標收成一個共用函式：現在 `-Wall -Wextra -Wpedantic`／`/W4 /permissive-` 在 132 個 CMakeLists／cmake 檔逐一複製，不收的話對齊一次要改 132 處（批次表〈後續小事〉，gyo2 `60e66ff9b`）。
      - 回歸 4 次中的 `os.boundary_guard`：本機跑全 `ctest -L cpu`，不只相關測試（49711025604 的教訓）。
      - 其他平台差異 3 次、跟上後的交互 2 次、偶發 1 次：本機抓不到，留給 L1；交互那 2 次歸到下一點的「合併順序與相依」。
@@ -503,7 +522,10 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
     2. tsan／asan 清單（6 條）在新 runner 下，和佇列卡手動跑的一致。
     3. 故意用 `test` 建置去跑 tsan 清單，要報錯、不跑（反例，確認不會再出假的 survived）。
   - **驗收**：見上面改判定的檢證三項。估時加 3～5 h（原本 1～2 h，加上清單欄位、`builds.json`、分組 seed、`CMakeCache` 檢查），在 process-doc 時和其他批一起重估。
-- `harness-hooks`：從「不做」改成「L1 前本機檢查定案後做，用來保證檢查一定被執行」（主會話 12-19 改判，10.2 第 2 點）。範圍只限本機檢查這一個 hook。完成條件加 F6：合併前給使用者看設定的實際 diff 與擋下／放行的測試輸入表。第 1.1 節「第 2 步 hooks：不做」與第 7 節「不加 hooks」以本條為準。
+- `harness-hooks`：從「不做」改成「L1 前本機檢查定案後做，用來保證檢查一定被執行」（主會話 12-19 改判，10.2 第 2 點）。範圍只限本機檢查這一個 hook。
+  - 第 0 步（主會話 12-19）：拿掉 6 處 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`，重做 SDL 的對照 2 要成功；和 hook 同一個 PR，在 hook 之前做。
+  - 本機檢查兩類都涵蓋（Mac clang `-Wshadow`、Linux GCC＋警告閘）；Linux 主機的讓位與每張卡一個 volume 見 10.2 第 2 點。這要改 `container_run.py`，排在 `mutation-cost`、`mutation-select` 之後。
+  - `-Wshadow` 不在這批：和〈後續小事〉的「警告旗標收成共用函式」同一批。完成條件加 F6：合併前給使用者看設定的實際 diff 與擋下／放行的測試輸入表。第 1.1 節「第 2 步 hooks：不做」與第 7 節「不加 hooks」以本條為準。
 - §2 的樹與表在 process-doc 的內容定下來時一起改；這次先在本節記錄。
 
 ### 10.6 量 token（使用者 12-19：「把量 token 的方法也寫進方案」）
