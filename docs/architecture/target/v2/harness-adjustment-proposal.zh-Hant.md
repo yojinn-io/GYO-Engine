@@ -384,6 +384,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
   - **低**：存活率（存活／有效）≤ 15%，而且抽樣的 20 條存活裡「契約內的測試缺口」≤ 3 條 → 人手清單沒有明顯過擬合，維持「契約條款用人手、改動行用自動」。
   - **高**：存活率 ≥ 30%，或「契約內的測試缺口」≥ 8／20 → 人手清單只守到人想到的地方；日常改以自動產生（改動行）為主，人手只留給宣告裡的條款。
   - 其他 → 交主會話一起判。
+  - 另外用 Google 的角度一起看（10.7 補充 1）：存活的突變裡有多少落在「篩掉也不可惜」的行（log、時間、除錯輸出等）；若佔多數，人手的力氣改放在篩除規則，而不是產生清單。
   - 存活少於 20 條時全部分類，缺口的條數照比例換算（例：存活 10 條、缺口 2 條 ≈ 4／20）。
 - **排程**：head 用 `origin/gyo2` `011735fe9`（程式和 §2.2 量測的 `7f1c663f8` 相同）。等佇列卡的單段重跑結束、主會話通知後才開；同時只建一個 seed。本卡不自己開始。
 
@@ -407,6 +408,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 - `harness-mutation-cost` 排在 `harness-mutation-select` 之前（10.2 第 2 點）。
 - 設計審查、純淨審查：每批都留，排在最後一次 L1 之前（10.2 第 6 點）。
 - `harness-process-doc` 的里程碑重算工具加上 token（10.6）。
+- `harness-process-doc` 加入 10.7 的補充 2～5（PR 大小門檻、不穩定測試的去處、審查的交代、審查 token 比例與里程碑時問使用者一次）。
 - 人手清單的去留：等 10.3。
 - 建置設定掛點＋mold：不做（`-1219-process-global-plan`）。
 - `harness-hooks`：從「不做」改成「L1 前本機檢查定案後做，用來保證檢查一定被執行」（主會話 12-19 改判，10.2 第 2 點）。範圍只限本機檢查這一個 hook。第 1.1 節「第 2 步 hooks：不做」與第 7 節「不加 hooks」以本條為準。
@@ -436,3 +438,62 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 - 樣本：本卡主線（不含子代理，含壓縮前）：輸出 70 萬、cache 讀取 1.11 億、cache 建立 299 萬、未快取輸入 1196。cache 讀取的量是輸出的 150 倍，所以常駐內容和對話長度很可能是大頭（推論，未分環節）。
 
 **量不到的**：雲端會話與其他機器上的會話（紀錄不在本機）；已刪除的會話；Claude Code 可能會清理舊紀錄（保留天數未確認，第一次跑時要先查最早的紀錄日期）。這些在報告裡列成「不在樣本內」，不估算。
+
+### 10.7 和 Google、OpenAI、Anthropic 的對照（使用者 12-19：「調整後的方案，用來和google、open ai、claude 自己的方案做對比」）
+
+來源只取第一手（公司的工程部落格、官方文件、自家工程師的論文、《Software Engineering at Google》）。由子代理（Opus／medium）讀原頁整理；下表每條都讀過原頁，只看到搜尋摘要的另列在「未確認」。**OpenAI 與 Anthropic 都沒找到公開提過突變測試**：這是沒找到（搜尋不算徹底），不是確認沒用。
+
+**來源**
+
+| 代號 | 頁面 |
+|---|---|
+| G-review | https://abseil.io/resources/swe-book/html/ch19.html （Critique 與 presubmit） |
+| G-small | https://google.github.io/eng-practices/review/developer/small-cls.html |
+| G-ci | https://abseil.io/resources/swe-book/html/ch23.html （presubmit／post-submit、TAP、發行候選版） |
+| G-flaky | https://abseil.io/resources/swe-book/html/ch11.html |
+| G-mut18 | https://research.google/pubs/state-of-mutation-testing-at-google/ |
+| G-mut21 | https://ar5iv.labs.arxiv.org/html/2102.11378 （Practical Mutation Testing at Scale；只讀了前約 100k／131k 字） |
+| G-mut21b | https://arxiv.org/abs/2103.07189 （Does mutation testing improve testing practices?） |
+| G-prod | https://abseil.io/resources/swe-book/html/ch07.html |
+| G-dora | https://dora.dev/guides/dora-metrics-four-keys/ |
+| O-harness | https://openai.com/index/harness-engineering/ |
+| O-review | https://openai.com/safety-alignment/scaling-code-verification/ |
+| O-best | https://learn.chatgpt.com/guides/best-practices |
+| A-best | https://code.claude.com/docs/en/best-practices |
+| A-hooks | https://code.claude.com/docs/en/hooks-guide |
+| A-long | https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents |
+| A-context | https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents |
+| A-multi | https://www.anthropic.com/engineering/multi-agent-research-system |
+
+**未確認**（只看到搜尋摘要）：Google 一次只給開發者看一條突變（G-mut21b 的摘要）；Codex 審查「絕大多數」PR（https://openai.com/index/introducing-upgrades-to-codex/ ）；Anthropic 團隊用 GitHub Actions 自動留 PR 留言（https://claude.com/resources/articles/how-anthropic-teams-use-claude-code ）。
+
+**對照**
+
+| 面向 | 三家（出處） | 本方案（調整後） | 異同 |
+|---|---|---|---|
+| 改動前 | Anthropic：先寫規格、新會話實作（A-best）；OpenAI：複雜的先計畫（O-best） | 宣告＋動工前核准 | 一致；我們多了人的核准 |
+| 改動大小 | Google：約 100 行合理、1000 行通常太大，每個改動都要測試（G-small） | 沒管 | **缺**→補充 2 |
+| 本機／presubmit | Google：presubmit 只放快且穩的測試，過了 95%＋也會過其餘的（G-ci）；Anthropic：「每次都必須發生的事，就做成 hook」，強制的集合要小（A-best、A-hooks） | 本機檢查（警告＋全部 CPU 測試）＋只為它設一個 hook，沒擋過就拿掉 | 一致 |
+| 審查 | Google：分析器結果直接出現在審查畫面（G-review）；OpenAI：每個 PR 自動審查，寧可少報也要精準（O-review、O-best）；Anthropic：只讀審查子代理、對照規格、略過風格，要它找問題「總會找到一點什麼」（A-best） | 設計審查＋純淨審查，每批都留，排在最後一次 L1 前（10.2 第 6 點） | 形式一致；**精準與對照宣告沒寫**→補充 4 |
+| CI | Google：TAP 平均約 11 分鐘可送出（G-ci）；OpenAI：合併關卡少，不穩就重跑（O-harness） | L1 三平台，每 PR 約 4 次、4 h | 比兩家都慢、都嚴；三平台是 Engine 的需要，保留 |
+| 突變的範圍 | Google：只做改動且有覆蓋的行，每行最多 1 條（G-mut18、G-mut21） | 只跑改動行、新加或改過的、殺它的測試被改過的 | 方向一致；我們沒有每行上限 |
+| 突變的篩除 | Google：100 多條人手的「無用行」規則（log、時間等）；每改動中位數 820 → 7 條（G-mut21） | 人手寫的是**產生**清單 | Google 的人手放在**篩除**那邊→補充 1 |
+| 突變的上限 | Google：最多顯示「7 × 檔案數」條，中位數 2 條存活（G-mut21） | 沒有上限 | →補充 1 |
+| 突變的呈現 | Google：當審查留言，有「請修／沒用」，預設不擋送出；82～89% 被評為有用（G-mut21） | 存活都要分類完才算做完（擋合併） | 我們較嚴；要不要改**待 10.3 數據後問使用者**（改的是使用者的 `-1216-merge-when-done`），現在不改 |
+| 突變種類 | Google：依歷史的存活率與有用率挑運算子，比隨機好約四到五成（G-mut21） | `mutation-select` 方向相近；台帳已拿掉 | 10.3 之後再看是否需要歷史資料 |
+| 說明文件 | OpenAI：AGENTS.md 約 100 行當目錄（O-harness）；Anthropic：CLAUDE.md 要短，主要放測試與 lint 指令（A-best） | resident-trim、AGENTS 只留核心 | 一致 |
+| 結構守衛 | OpenAI：自訂 linter、結構測試守分層與依賴方向；背景 agent 定期掃偏離、開小 PR（O-harness） | 不加防誤用的守衛，只守寫明的契約；整理靠審查、圖書管理員、里程碑的模組級審查 | 不同，照使用者既有方向；我們的掃描是里程碑時做，不是持續 |
+| 里程碑 | Google：發行候選版從全綠的版本切出，再重跑整套（G-ci） | 全量突變只在里程碑 | 一致 |
+| 不穩定測試 | Google：要修，重跑只會延後修因；約 1% 時測試開始失去價值（G-flaky）；OpenAI：重跑（O-harness） | 失敗退回表沒寫 | **缺**→補充 3，取 Google 的做法 |
+| 量速度 | Google／DORA：改動交付時間、改動失敗率等（G-dora）；Google 不用行數，系統 log 加問卷（G-prod） | 核准→合併的時間（10.1）、L1 失敗率 | 一致；缺主觀感受→補充 5 |
+| 量 token | Anthropic：agent 約聊天的 4 倍、多代理約 15 倍，token 用量解釋 80% 的表現差異（A-multi）；子代理回傳 1000～2000 token 的摘要（A-context）；OpenAI：審查只用產生方 token 的一小部分（O-review） | 10.6 分模型、分環節量 | 缺「審查 ÷ 實作」比例→補充 5 |
+
+**五項補充**（主會話 12-19 同意，括號是主會話的意見）
+
+1. **每個改動的突變條數上限，以及人手的力氣放在篩除那一邊**：併進 10.3 的判讀（已加一條），對照組的結果用這個角度一起判。上限的數字等 10.3 後定。
+2. **PR 大小**：寫成可以數的條件（改動行數的門檻）。門檻從 10.1 的 30 個 PR 算「大小 × L1 失敗次數」的關係得出，不照抄 Google 的 100／1000 行。由 `harness-process-doc` 用 10.1 的資料算，算出前不設門檻。
+3. **不穩定的測試**：失敗退回表加一類「不穩定」→ 退回去修（找修因），不靠重跑通過；10.1 的 22 次失敗裡有 1 次屬此類（macOS `sdl_audio`）。
+4. **審查的交代**：設計審查與純淨審查的 prompt 加上「要精準、少報勝過誤報」；設計審查對照宣告審（純淨審查照 navigator 只讀程式，不給宣告，不變）。
+5. **量**：10.6 的工具加「審查 token ÷ 實作 token」；使用者的主觀感受只做最小版本：里程碑時問使用者一次（這一輪哪裡最慢、最煩），不做問卷系統。
+
+**不改的**：動工前核准、L1 三平台、突變存活擋合併（最後這項待 10.3 後問使用者）。
