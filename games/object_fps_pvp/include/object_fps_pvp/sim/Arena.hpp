@@ -39,7 +39,7 @@ struct ArenaContent final {
     float killHeight = 0.0F;
 };
 
-// The longest id an arena or a team rule has (the bytes MatchInfo carries for each).
+// The longest id an arena or a team rule has (the bytes WorldLeg carries for each).
 inline constexpr std::size_t kMaxContentIdBytes = 64;
 
 inline constexpr std::size_t kMinimumSpawns = 2;

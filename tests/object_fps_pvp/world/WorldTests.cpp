@@ -312,7 +312,9 @@ TEST_CASE("world: two Clients connect, each gets a player, controls its own and 
         CHECK(PlayerOf(client, 1) == one);
         CHECK(PlayerOf(client, 2) == two);
         CHECK(PW::OwnPlayer(client) == (i == 0 ? one : two));
-        CHECK(client.Resource<PW::MatchInfo>()->arenaId == "pvp_training_v1");
+        CHECK(client.Resource<PW::ThisLeg>()->leg.arenaId == "pvp_training_v1");
+        CHECK(client.Resource<PW::MatchInfo>()->wallsDigest == session.Match().Resource<PW::MatchInfo>()->wallsDigest);
+        CHECK(client.Resource<PW::MatchInfo>()->wallsDigest != 0);
         CHECK(client.Resource<PW::ContentMismatch>()->reason.empty());
     }
 }
@@ -544,10 +546,13 @@ TEST_CASE("world: the Match says its team rule and rules digest; a Client of the
     {
         Session session(1, 4);
         session.Frames(90);
-        const PW::MatchInfo& info = *session.Match().Resource<PW::MatchInfo>();
-        CHECK(info.teamRulesId == "survival");
-        CHECK(info.rulesDigest == ShippedContent()->RulesOf(PW::WorldEnd::Match, 0, 0).digest);
-        CHECK(session.Client(0).Resource<PW::MatchInfo>()->teamRulesId == "survival");
+        CHECK(session.Match().Resource<PW::ThisLeg>()->leg.teamRulesId == "survival");
+        CHECK(session.Match().Resource<PW::MatchInfo>()->rulesDigest == ShippedContent()->RulesOf(PW::WorldEnd::Match, 0, 0).digest);
+        // The Match World tells the Client its leg (WorldLeg), its team rule with it.
+        const std::optional<std::uint32_t> mirrored = session.Client(0).Resource<N::NetReplicaState>()->generation;
+        const auto& known = session.Client(0).Resource<PW::KnownLegs>()->byGeneration;
+        const auto told = mirrored ? known.find(*mirrored) : known.end();
+        CHECK_MESSAGE((told != known.end() && told->second.teamRulesId == "survival"), "[pvp-team-rules-told] the Client is told the Match's team rule");
         CHECK(session.Client(0).Resource<PW::ContentMismatch>()->reason.empty());
     }
     {

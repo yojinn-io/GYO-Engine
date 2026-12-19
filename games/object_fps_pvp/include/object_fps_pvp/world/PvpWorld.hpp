@@ -166,7 +166,7 @@ struct ContentMismatch final {
     MismatchKind kind = MismatchKind::None;
     // In the player's words: what differs, with both ends' values.
     std::string reason;
-    // The arena and the team rule the Match plays.
+    // The arena and the team rule the Match plays (this World's own: it joins only the Match World of its own leg).
     std::string matchArena;
     std::string matchTeamRules;
     // Every part was compared (the walls too, once this World built its own) and none differs: the content check has

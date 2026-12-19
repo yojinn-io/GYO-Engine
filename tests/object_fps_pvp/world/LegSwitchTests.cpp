@@ -1,6 +1,6 @@
 // A Match that plays another arena and stage in the same process: the test switches the leg it holds and replaces the
 // Match's World between two frames, twice (A, B, A); its Clients follow on their connections. What stays and what is
-// new after each replacement: the Peers and players, the seats, the admission, MatchInfo and the match's id, the
+// new after each replacement: the Peers and players, the seats, the admission, the legs and the match's id, the
 // Clients' connections, the World generations, and the spawns a Client refused while it still had the older World.
 
 #include "GateSupport.hpp"
@@ -319,8 +319,13 @@ void CheckOnLeg(LegSession& s, const std::vector<std::uint64_t>& users, const Le
         CHECK_MESSAGE((player != 0 && ControlledBy(match, user) == player), "[pvp-leg-peers] his Peer controls it");
         K::World& client = s.ClientWorld(user);
         const PW::MatchInfo& info = *client.Resource<PW::MatchInfo>();
-        CHECK_MESSAGE(info.arenaId == content.arenas[leg.arena].id, "[pvp-leg-info] the Client is told the new arena");
-        CHECK_MESSAGE(info.stageId == content.rules.stages[leg.stage].id, "[pvp-leg-info] and the new stage");
+        const std::optional<std::uint32_t> mirrored = client.Resource<N::NetReplicaState>()->generation;
+        const auto& known = client.Resource<PW::KnownLegs>()->byGeneration;
+        const auto told = mirrored ? known.find(*mirrored) : known.end();
+        REQUIRE_MESSAGE(told != known.end(), "[pvp-leg-info] the Client is told the leg of the Match World it mirrors");
+        CHECK_MESSAGE(told->second.SameLeg(match.Resource<PW::ThisLeg>()->leg), "[pvp-leg-info] the Match World's own leg");
+        CHECK_MESSAGE(LegNamed(content, client.Resource<PW::ThisLeg>()->leg) == std::optional<Leg>(leg),
+                      "[pvp-leg-info] the Client's World is built on the new arena and stage");
         CHECK_MESSAGE(info.arenaDigest == match.Resource<PW::MatchInfo>()->arenaDigest, "[pvp-leg-info] and its digests");
         CHECK_MESSAGE(info.sceneDigest == match.Resource<PW::MatchInfo>()->sceneDigest, "[pvp-leg-info] and its digests");
         CHECK_MESSAGE(info.matchId == kMatchId, "[pvp-leg-match-id] the match's id stays: " << info.matchId);
@@ -329,7 +334,7 @@ void CheckOnLeg(LegSession& s, const std::vector<std::uint64_t>& users, const Le
         CHECK_MESSAGE(PlacedOf(client) == PlacedOf(match), "[pvp-leg-resync] and its furnishing");
         CHECK_MESSAGE(PW::OwnPlayer(client) == player, "[pvp-leg-peers] the Client has its own player back");
     }
-    CHECK(match.Resource<PW::MatchInfo>()->arenaId == content.arenas[leg.arena].id);
+    CHECK(LegNamed(content, match.Resource<PW::ThisLeg>()->leg) == std::optional<Leg>(leg));
     CHECK(match.Resource<PW::MatchInfo>()->matchId == kMatchId);
 }
 
@@ -418,9 +423,9 @@ TEST_CASE("world: legs: a Client that follows late, or keeps the older World, is
         if (how.never) {
             s.Frames(120);
             const PW::ContentMismatch& mismatch = *s.ClientWorld(1).Resource<PW::ContentMismatch>();
-            const PW::MatchInfo& info = *s.ClientWorld(1).Resource<PW::MatchInfo>();
-            CHECK_MESSAGE(s.Rejected(1) == 0, "[pvp-leg-rejected] keeping the older World: no spawn of the newer World refused; told the arena "
-                                                  << info.arenaId << "; mismatch kind " << static_cast<int>(mismatch.kind) << ", same "
+            const PW::WorldLeg& own = s.ClientWorld(1).Resource<PW::ThisLeg>()->leg;
+            CHECK_MESSAGE(s.Rejected(1) == 0, "[pvp-leg-rejected] keeping the older World: no spawn of the newer World refused; its arena "
+                                                  << own.arenaId << "; mismatch kind " << static_cast<int>(mismatch.kind) << ", same "
                                                   << mismatch.same << " (" << mismatch.reason << "); furnishing kept "
                                                   << PlacedOf(s.ClientWorld(1)).size() << ", the Match's " << PlacedOf(s.Match()).size()
                                                   << "; spawns while alive " << s.ClientWorld(1).Resource<N::NetReplicaState>()->entriesWhileAlive);
@@ -509,10 +514,11 @@ struct Trip {
     // Every user on the Match's leg, the leg started, then stood before its gate looking at it.
     void StartedAtGate() {
         // The Match plays its progress's leg (the Clients are told it and follow, so check the Match itself first).
-        REQUIRE(s.FramesUntil([&] { return !s.Match().Resource<PW::MatchInfo>()->arenaId.empty(); }, 300));
+        REQUIRE(s.FramesUntil([&] { return s.Match().Resource<PW::MatchInfo>()->wallsDigest != 0; }, 300));
         const Leg played = s.Current();
-        CHECK_MESSAGE(s.Match().Resource<PW::MatchInfo>()->arenaId == s.content->arenas[played.arena].id, "[pvp-legs-match-leg] the Match plays its leg's arena");
-        CHECK_MESSAGE(s.Match().Resource<PW::MatchInfo>()->stageId == s.content->rules.stages[played.stage].id, "[pvp-legs-match-leg] and its stage");
+        const PW::WorldLeg& leg = s.Match().Resource<PW::ThisLeg>()->leg;
+        CHECK_MESSAGE(leg.arenaId == s.content->arenas[played.arena].id, "[pvp-legs-match-leg] the Match plays its leg's arena");
+        CHECK_MESSAGE(leg.stageId == s.content->rules.stages[played.stage].id, "[pvp-legs-match-leg] and its stage");
         REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, users) && Phase() == PW::MatchPhase::Playing; }, 900),
                         "[pvp-legs-all-joined] " << NotOn(s, users));
         float z = -0.4F;
@@ -593,7 +599,7 @@ TEST_CASE("world: legs: the match plays the next leg on the same seats and id, a
     CHECK_MESSAGE(!s.seats->Left(3), "[pvp-legs-vacant-released] on a leg that takes nothing he has not left the match");
     REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 2}) && trip.Phase() == PW::MatchPhase::Playing; }, 900), NotOn(s, {1, 2}));
     CheckOnLeg(s, {1, 2}, Training(), "B");
-    CHECK_MESSAGE(s.Match().Resource<PW::MatchInfo>()->stageId == "training", "[pvp-legs-next-leg] the next leg's stage");
+    CHECK_MESSAGE(s.Match().Resource<PW::ThisLeg>()->leg.stageId == "training", "[pvp-legs-next-leg] the next leg's stage");
     CHECK_MESSAGE(PeerUsers(s.Match()) == connected, "[pvp-legs-vacant-released] no player of user 3 waits there");
     CHECK_MESSAGE(PlayersOf(s.Match(), 3) == 0, "[pvp-legs-vacant-released] no player of user 3 waits there");
     CHECK(ConnectionOf(*s.Of(1).product) == connection1);
@@ -611,7 +617,7 @@ TEST_CASE("world: legs: the match plays the next leg on the same seats and id, a
     REQUIRE_MESSAGE(s.FramesUntil([&] { return s.progress->leg == 0; }, 10), "[pvp-legs-first-again] after the last leg, the first");
     REQUIRE_MESSAGE(s.FramesUntil([&] { return AllOn(s, {1, 2, 3}) && trip.Phase() == PW::MatchPhase::Playing; }, 900), NotOn(s, {1, 2, 3}));
     CheckOnLeg(s, {1, 2, 3}, Safehouse(), "A again");
-    CHECK_MESSAGE(s.Match().Resource<PW::MatchInfo>()->stageId == "safehouse", "[pvp-legs-first-again]");
+    CHECK_MESSAGE(s.Match().Resource<PW::ThisLeg>()->leg.stageId == "safehouse", "[pvp-legs-first-again]");
     CHECK_MESSAGE(s.seats->Taken() == 3, "[pvp-legs-same-seats]");
     CHECK_MESSAGE(ConnectionOf(*s.Of(1).product) == connection1, "[pvp-legs-same-seats] on the same connections");
     CHECK_MESSAGE(s.match->Buffer().Find<N::NetService>()->Generation() == 3, "two replacements");
@@ -633,7 +639,7 @@ TEST_CASE("world: legs: each Match World tells each Peer its leg; the Client's n
         REQUIRE_MESSAGE((told.legs.contains(1) && told.legs.contains(2)), "[pvp-legs-told] each Match World told its leg: " << told.legs.size());
         CHECK_MESSAGE(LegNamed(*s.content, told.legs.at(1)) == std::optional<Leg>(Safehouse()), "[pvp-legs-told] the first World's leg");
         CHECK_MESSAGE(LegNamed(*s.content, told.legs.at(2)) == std::optional<Leg>(Training()), "[pvp-legs-told] the next World's leg");
-        CHECK_MESSAGE(told.legs.at(2).teamRulesId == s.Match().Resource<PW::MatchInfo>()->teamRulesId, "[pvp-legs-told] on its team rule");
+        CHECK_MESSAGE(told.legs.at(2).teamRulesId == s.Match().Resource<PW::ThisLeg>()->leg.teamRulesId, "[pvp-legs-told] on its team rule");
         CHECK_MESSAGE(told.generations == std::vector<std::uint32_t>{2}, "[pvp-legs-told] told the Match's World was replaced once");
         CHECK_MESSAGE(s.ClientWorld(user).Resource<PW::LegFollow>()->joined == std::optional<std::uint32_t>(2),
                       "[pvp-legs-join] the new World asked for the Match World of its own leg");

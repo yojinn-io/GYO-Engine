@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the Object_FPS_PVP port (games/object_fps_pvp/docs/port-declaration.zh-Hant.md, section 4; ids pvp-). A mutant is killed only when the named test case fails with the expected message. Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog games/object_fps_pvp/docs/mutations.json. The pvp-gw- mutants (gateway-declaration.zh-Hant.md, section 5) run go test: go on PATH. pvp-legs-notice-forgotten: the follow's notice-first order, written into a Client World by a test (the user's B on 3.2-6, 2026-12-18). pvp-legs-moves-without-leg is back, killed by the same test (the newest leg known is the Client's own).",
+ "description": "Declared mutants of the Object_FPS_PVP port (games/object_fps_pvp/docs/port-declaration.zh-Hant.md, section 4; ids pvp-). A mutant is killed only when the named test case fails with the expected message. Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/test --catalog games/object_fps_pvp/docs/mutations.json. The pvp-gw- mutants (gateway-declaration.zh-Hant.md, section 5) run go test: go on PATH. pvp-legs-notice-forgotten: the follow's notice-first order, written into a Client World by a test (the user's B on 3.2-6, 2026-12-18). pvp-legs-moves-without-leg is back, killed by the same test (the newest leg known is the Client's own). pvp-team-rules-info-not-sent and pvp-stage-info-not-said are retired with MatchInfo's leg ids (v8-arch-gyo2-matchinfo-leg-ids): the Match tells its leg in WorldLeg; pvp-leg-team-rules-not-told and pvp-leg-stage-not-told guard it.",
  "mutants": [
   {
    "id": "pvp-jump-no-gravity",
@@ -3284,17 +3284,18 @@
    "expect": "pvp-team-rules-mismatch\\] rules digest"
   },
   {
-   "id": "pvp-team-rules-info-not-sent",
-   "what": "the Match does not say its team rule in MatchInfo",
+   "id": "pvp-leg-team-rules-not-told",
+   "what": "the Match World does not tell its team rule with its leg (WorldLeg)",
    "guards": [
-    "map-is-map-declaration 2.3"
+    "map-is-map-declaration 2.3",
+    "world-generation-gate declaration revision 2, 3 (v8-arch-gyo2-matchinfo-leg-ids)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            info.teamRulesId = options.content->rules.teamRules[played.teamRules].id;",
-   "replace": "            static_cast<void>(played.teamRules);",
+   "find": "        told.peer = peer->peer;\n",
+   "replace": "        told.peer = peer->peer;\n        told.teamRulesId.clear();\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the Match says its team rule*",
-   "expect": "teamRulesId"
+   "expect": "pvp-team-rules-told"
   },
   {
    "id": "pvp-rules-unknown-kind",
@@ -9874,14 +9875,15 @@
    "expect": "pvp-stage-followed"
   },
   {
-   "id": "pvp-stage-info-not-said",
-   "what": "the Match does not say its stage",
+   "id": "pvp-leg-stage-not-told",
+   "what": "the Match World does not tell its stage with its leg (WorldLeg): a Client on another stage cannot follow it",
    "guards": [
-    "safehouse-phase1-declaration 2.5"
+    "safehouse-phase1-declaration 2.5",
+    "world-generation-gate declaration revision 2, 3 (v8-arch-gyo2-matchinfo-leg-ids)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            info.stageId = options.content->rules.stages[played.stage].id;\n",
-   "replace": "",
+   "find": "        told.peer = peer->peer;\n",
+   "replace": "        told.peer = peer->peer;\n        told.stageId.clear();\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: multiplayer: a game whose Match plays another stage*",
    "expect": "pvp-stage-followed"
