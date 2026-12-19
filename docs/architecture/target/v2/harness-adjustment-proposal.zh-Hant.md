@@ -521,7 +521,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
          沒有自動拿掉的條件；三個數交主會話判去留。
        - **完成條件**（主會話 12-19 F6）：合併前給使用者看三樣，使用者同意才算定案：`.claude/settings.json`（或 git hook 設定）的實際 diff；擋下／放行的測試輸入表（哪些指令被擋、哪些放行）；上面的**主機使用規則**（本機檢查不經主會話排程、讓位靠固定預留、磁碟上限）。
        - 範圍：本機檢查分兩段，紀錄分開記（主會話 12-19 判，兩份審查都指出文件類檢查原本幾乎不會執行）。
-         - **文件段**：每個 tree 都跑，不需要建置，數秒內跑完。內容：HANDOFF 現況 ≤40 行、AGENTS ≤60 行（含 @ 匯入的位元組上限，10.9）、新加的批次文件第一行有批次標記（10.9）。
+         - **文件段**：每個 tree 都跑，不需要建置，數秒內跑完。`resident-trim`、`handoff-split`、`process-doc` 合併之前只提示、不擋（10.5 開頭）。內容：HANDOFF 現況 ≤40 行、AGENTS ≤60 行（含 @ 匯入的位元組上限，10.9）、新加的批次文件第一行有批次標記（10.9）。
          - **建置段**：L1 會 skip 的 tree（例：只改文件）豁免。hook 直接呼叫 CI 用的那份範圍判斷，不在 hook 裡另寫一套（兩份會漸漸不一致）（主會話 12-19）。
        - 本機檢查的耗時（跟上 gyo2 後 tree 變了要重跑，所以耗時要和內容一起定）：**不在 Mac 實跑**（重負載要先取得使用者同意），先取既有資料：
          - 本機建置目錄的 `Testing/Temporary/CTestCostData.txt`（只讀）：`build/target/_build/test/` 那份停在 11-12、只有 153 個測試（現在約 339 個），**不夠用**。
@@ -602,6 +602,19 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 結論：四家都**自動產生**、**不維護人手清單**；人只能排除或限定範圍。GYO 的人手清單（`find`／`replace`／`expect`）在業界沒有對應；它的 `expect`（哪條測試、因為什麼失敗）比較接近「契約條款的守衛」，不是 adequacy 量測。這是 10.2 第 3 點把兩者分開的理由。Mull 要 clang／LLVM，GYO 的 Linux 用 g++、Windows 用 MSVC，所以 10.3 只借運算子類，不借工具。
 
 ### 10.5 批次的改變
+
+- **#528 合併後的順序**（主會話 12-19 判；使用者問 hook 什麼時候能跟上）：
+  1. `harness-hooks` 排最前面，和 `harness-dead-refs` 並行：兩者改的檔不重疊、互不依賴。hooks 只依賴 `build/ci/common/warning_gate.py`（已在 master）與自己的第 0 步。
+  2. 其餘照本節的順序（`resident-trim`、`handoff-split`、`process-doc`、`cold-store`、`mutation-cost` → `mutation-ledger` → `mutation-select`）。
+  3. 本機檢查文件段的「現況 ≤40 行、AGENTS ≤60 行、批次標記、〈後續小事〉的觸發欄」，在 `resident-trim`、`handoff-split`、`process-doc` 都合併之前**只提示、不擋**：這些檔還沒整理成新的形狀，現在擋會擋住所有卡。三批都合併後才改成擋。
+- **`harness-hooks` 的估時**（本卡粗估，未含審查的等待；process-doc 時和其他批一起重估）：
+  - 第 0 步：拿掉 6 處 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`、修 `PickupTests.cpp:812`、`SafehouseTests.cpp:512` 兩處 `-Wshadow`、重做 SDL 對照 2（Linux 主機機器時間約 30 min：12-19 實測從頭建 987 s＋增量 755 s）→ **2～3 h**。
+  - 第 1 步：在 Linux 主機以 4 CPU／8 GiB 量從頭建（ccache 有內容）與增量建，各加全 `ctest -L cpu`（機器時間約 1 h，4 CPU 下未量）→ **2～3 h**。
+  - hook 本體 → **12～18 h**：
+    - 本機檢查 hook（tree hash 紀錄、呼叫 CI 範圍判斷、文件段、Mac 段的目標解析、Linux 段的容器、`git bundle`、volume 與磁碟規則、降級、seed 排隊；「該擋／不該擋」的測試輸入）8～12 h；
+    - 提示 hook（壓縮後重新載入、時間盒計時，含先驗證能否從會話紀錄算出實際工作時間）3～5 h；
+    - F6 給使用者看的材料（設定的 diff、擋下／放行表、主機使用規則）約 1 h。
+  - 合計 **16～24 h**。
 
 - `harness-process-doc`：**主軸**。內容改成四要素＋10.2 加的兩項（合併順序與相依、里程碑重算 10.1 的工具）；產出一份流程文件（環節與關卡、失敗退回表、風險 × 驗證器表、里程碑清單）。估時要在 10.3 的數據出來後重估（現在的 4 h 不夠）。
 - 里程碑全量保留的理由，加上 §2.1 限界的兩類（replace 的符號被刪、殺手前多了新的失敗點），這兩類每個 PR 的選取結構上抓不到。
