@@ -21,5 +21,25 @@ Owner：「任務卡」harness 調整。分支 `claude/harness-process-doc`（�
 ## 驗證
 
 - `tests/common/ci` 全過（含 `test_merge_step.py`）。
-- 條款突變 `ps-*` 5/5 killed（Mac 本機）。
-- 設計審查、純淨審查、敵對式檢查、L1：見下面補記。
+- 條款突變 `ps-*` 7/7 killed（Mac 本機，審查修正後）。
+- 敵對式檢查、L1：見下面補記。
+
+## 審查（12-20）
+
+報告在主 checkout `build/evidence/v8-arch-gyo2-harness-process-doc/review/`（另存）。
+
+- **純淨 Code Review**（Opus／high；工具，非機制級；只給 `merge_step.py` 與測試）：沒有 blocker，should 5、note 5。
+  - 改：只比 `find`／`expect`（→ 除了 `id`、`what`、`guards`，任何欄位變了都列進核對清單，忽略的欄位寫在 `rule_paths.json`）；只抓 `guards` 清空（→ 少任何一條條款就算規則類）；判定與出錯共用結束碼 1（→ 判定用 3）；`main` 一串 if（→ 每個子命令一個 handler）；兩邊解析不一致、base 壞掉會 fail-open（→ 同一個解析，壞掉就報錯）；里程碑起點不是 head 的祖先（→ 報錯）；git 呼叫加逾時；補測試（整份清單刪除、壞 JSON、`guards` 縮小、其他欄位變動、沒有里程碑紀錄）。
+  - 不改：冷庫找不到時跳過、結束碼 0（宣告核准的行為，`cold-store` 落地時接上）；自訂的路徑比對（簡單、有測試，換成 git pathspec 是另一套語意）；只數 GitHub 的 merge commit（repo 不允許 auto-merge，一律 `--merge`）。
+- **設計審查**（Opus／high；對照宣告與方案）：沒有 blocker，should 9、note 3。全部照改：
+  1. 里程碑跑的突變範圍寫窄了 → 改回「全量」（10.2 第 3 點、10.8）。
+  2. 風險 × 驗證器表自己分欄，和 navigator、第 5.1 節矛盾 → 改成逐列引用原本的規則與出處。
+  3. 設計審查第 5、6 項搬來時漏了句子 → 照原文補回。
+  4. 失敗退回表的說明句自相矛盾、三列沒帶 10.2 第 2 點的處理 → 改句子、補上。
+  5. `-1220-hook-reads-launcher-dir` 還在 #548 裡、推論寫成事實 → 標「推論，未直接證實」，宣告寫明依賴 #548。
+  6. 提示 hook 仍注入批次表 → `hint_hook.json` 的 `process` 改指流程文件；HANDOFF 現況的路徑在 P7 時加。
+  7. 宣告沒有核准紀錄、Q1 與 dev_log 相反、〈後續小事〉的台帳清點沒判 → 宣告加修訂 1；台帳清點 (1)(3) 寫進第 9 節，(2) 改期。
+  8. 核對清單漏了 `guards` 縮小與 `command`／`file`／`replace` → 同純淨審查的修正。
+  9. 里程碑門檻在非規則類的 `milestones.json` 裡 → 移到 `rule_paths.json`。
+  - note：記憶名補上 `card-title-format`、`dev-log-per-batch`、`mutation-rerun-scope`，並搬來它沒搬的「改名批只跑受影響的、發版跑完整目錄」；圖改成審查與突變並列；時間盒的出處改 `-1220-timebox-active-time`；合併步驟補「刪該卡的 volume」；方案表 process-doc 的 4 h 改成重估值。
+- 修正後重跑 #539 之後的 5 個 PR：#540 結束碼 3（刪 3 條，核對 9 條），#541 結束碼 0（核對 1 條），#542、#545、#546 結束碼 3。
