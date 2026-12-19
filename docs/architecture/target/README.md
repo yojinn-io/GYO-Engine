@@ -14,7 +14,7 @@
 - `docs/architecture/target/`＝**目標架構**：把 Bevy 的抽象能力（World／System Contract／Scheduler／Executor）帶入 GYO 之後各部件的文件、Design Invariants 與 Replacement Criteria、使用者已定的設計決定。
 - `docs/architecture/plans/`＝**過程紀錄**：計畫、HANDOFF、dev_log 的索引、spike 報告、規格草案。
 
-放在 `docs/architecture/` 之下而不是同層另一個資料夾，是因為 AGENTS.md §3 規定 Engine 的 Design Invariants 放在 `docs/architecture/` 配下；目標架構的 DI 也要落在 agent「改 Component 前先讀該 owner 的 DI」會看到的範圍內。
+放在 `docs/architecture/` 之下而不是同層另一個資料夾，是因為 former AGENTS.md §3 規定 Engine 的 Design Invariants 放在 `docs/architecture/` 配下；目標架構的 DI 也要落在 agent「改 Component 前先讀該 owner 的 DI」會看到的範圍內。
 
 ## 命名
 
@@ -44,7 +44,7 @@
 
 ## 目標 DI 與現況 DI 衝突時（架構師決定，2026-11-11）
 
-- 遷移批內的新程式受 target 的 Design Invariants 約束；尚未遷移的舊程式受其 legacy 文件的 Design Invariants 約束。一批同時碰到兩者（例：新 System 要讀舊元件）時，以 target 為準，並在那批的事前宣告列出被取代的 legacy 條文、在 legacy 檔把它標為「已被取代（批次代號）」（措辭統一：架構師 2026-11-12，配合 `v8-arch-docs-legacy`）。這是 AGENTS §3「改 Component 前先讀該 owner 的 Design Invariants」在兩套文件並存期間的解釋：一個 Component 在任一時刻只受一套 DI 約束，由它是否已遷移決定。
+- 遷移批內的新程式受 target 的 Design Invariants 約束；尚未遷移的舊程式受其 legacy 文件的 Design Invariants 約束。一批同時碰到兩者（例：新 System 要讀舊元件）時，以 target 為準，並在那批的事前宣告列出被取代的 legacy 條文、在 legacy 檔把它標為「已被取代（批次代號）」（措辭統一：架構師 2026-11-12，配合 `v8-arch-docs-legacy`）。這是 former AGENTS §3「改 Component 前先讀該 owner 的 Design Invariants」在兩套文件並存期間的解釋：一個 Component 在任一時刻只受一套 DI 約束，由它是否已遷移決定。
 - 遷移批次的事前宣告要寫明它遷移哪些 Component、從此它們受哪份 target 文件約束；遷移完成後文件搬回，衝突自然消失。
 - 目標 DI 本身的變更仍是 Architecture Delta（§3），要使用者同意。
 
@@ -55,7 +55,7 @@
 ## 限制與修改條件（limits 頁）的規則（圖書管理員 2026-11-11 定；兩條解釋由架構師決定）
 
 - 位置：現在 `target/limits.zh-Hant.md`，最終 `docs/architecture/limits.zh-Hant.md`，檔名不變；**逐條搬**，每條 LIM 自帶狀態行，所涉部件遷移完成時整段搬到頂層，未實作的留 target/。編號全域唯一、永不重用、搬動不改號；解除的標 `Lifted in <batch-id>` 不刪。引用一律用編號。
-- **(a) 與 AGENTS §3「Replacement Criteria 寫在部件 DI 節內」的關係（架構師決定）**：詳細內容只在 limits 頁一處（§9 同一事實只在一處維護）；部件文件 DI 節的 Replacement Criteria 對跨部件的條目只列一行「LIM-n：一句摘要」連結到 limits 頁；只屬該部件的置換條件仍寫在部件文件。
+- **(a) 與 former AGENTS §3「Replacement Criteria 寫在部件 DI 節內」的關係（架構師決定）**：詳細內容只在 limits 頁一處（§9 同一事實只在一處維護）；部件文件 DI 節的 Replacement Criteria 對跨部件的條目只列一行「LIM-n：一句摘要」連結到 limits 頁；只屬該部件的置換條件仍寫在部件文件。
 - **(b) 「範囲の限界」寫進受影響批次的事前宣告時的寫法（架構師決定）**：事前宣告寫「LIM-n＋一句摘要」，不能只貼編號；只寫在決定紀錄或 limits 頁裡不算寫進宣告。
 - checkup（圖書管理員）：LIM 編號唯一不重用；條目狀態與所在資料夾一致；部件 RC 引用的 LIM 都存在。
 
@@ -105,7 +105,7 @@
 | [DI-KS 3](kernel.zh-Hant.md#di-ks-3) | 順序只來自 id 與 Plan | 相容：entity-store DI 2、8；entity-model E-5、E-6 |
 | [DI-KS 4](kernel.zh-Hant.md#di-ks-4) | id 由登記順序或配發器決定；World 不配發；鍵格式含 generation、策略歸產品 | 相容：entity-model E-1、E-2。相容（措辭更新）：entity-store DI 1、RC 2；entity-model E-3。取代 entity-store RC 1 |
 | [DI-KS 5](kernel.zh-Hant.md#di-ks-5) | 衝突與順序分開；沒有先後的衝突照登記順序平手（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 新 |
-| [DI-KS 6](kernel.zh-Hant.md#di-ks-6) | ~~獨占寫入是啟動檢查~~ 拿掉：Kernel 不數寫者，伺服器權威策略也不數（[DI-A 8](v2/authority.zh-Hant.md#di-a-8)）（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 新（AGENTS §3 狀態權威在 Kernel 的落點） |
+| [DI-KS 6](kernel.zh-Hant.md#di-ks-6) | ~~獨占寫入是啟動檢查~~ 拿掉：Kernel 不數寫者，伺服器權威策略也不數（[DI-A 8](v2/authority.zh-Hant.md#di-a-8)）（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 新（former AGENTS §3 狀態權威在 Kernel 的落點） |
 | [DI-KS 7](kernel.zh-Hant.md#di-ks-7) | ~~(c) 預設 Serial；Parallel 要逐位元守衛~~ 拿掉；v1 的 Parallel 照 LIM-2 是 D-E17（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 新 |
 | [DI-KS 8](kernel.zh-Hant.md#di-ks-8) | ~~區規則 Z1～Z8 是啟動檢查~~ 拿掉：Z6、Z8 與「`Tick` 只有一個來源」搬到權威 Module 伺服器權威策略的 AU-E5～AU-E7（[權威頁](v2/authority.zh-Hant.md)第 3 節），其餘不搬（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 相容：legacy determinism DI 1、DI 4 |
 | [DI-KS 9](kernel.zh-Hant.md#di-ks-9) | 結構變更延後，在同步點（與最後一個同步點之後的 hook 清空輪）依固定順序套用 | 相容（措辭更新）：entity-store DI 4；entity-model E-12 |

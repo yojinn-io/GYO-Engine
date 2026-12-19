@@ -35,7 +35,7 @@ Plan 的平手鍵寫成程式的規則（Kahn 演算法）：可選節點中取 
 
 ## Design Invariants
 
-正式：使用者 2026-11-13 核准（kernel HANDOFF `v8-arch-target-di-approved`）。本節的變更是 Architecture Delta（AGENTS §3），要使用者同意。
+正式：使用者 2026-11-13 核准（kernel HANDOFF `v8-arch-target-di-approved`）。本節的變更是 Architecture Delta（舊 AGENTS §3；現行 AGENTS §2-6：覆蓋使用者的決定前先問），要使用者同意。
 
 條號不變。標「受 kernel DI-KS n 約束」的條，全文只在 kernel 頁的那一條；其餘是本部件特有的條文。
 

@@ -551,7 +551,7 @@ Known blind spots, left to review:
 7. **No product knowledge, no policy.** No product or tool name, file name, schema or log field appears in
    engine/core/os. Which socket errors are transient, what follows a shutdown request and how a time stamp is formatted
    are decided by the caller.
-8. **State authority** (AGENTS.md §3). engine/core/os owns only its own OS resources and the shutdown-request flag.
+8. **State authority** (former AGENTS.md §3). engine/core/os owns only its own OS resources and the shutdown-request flag.
    Queries (executable path, CPU time, file status) read the OS every time; nothing is cached to decide on. A
    FileWatch is a watch object that holds state of its own, as `WakeSignal` holds its pending signal: its thread, its
    queue and, polling, the last walk it compares with are the watch's, gone with it, never a query's answer kept for
@@ -632,10 +632,10 @@ Known blind spots, left to review:
    an owner declares manifest parts and how they merge (MSVC merges `.manifest` sources, a `.rc` holds one
    resource), or move the manifest out of engine/core/os.
 9. (os-closeout, D78) engine/core/os stays the only place for OS differences, and grows only with observed pressure
-   (the user's owner decision D78 for engine/core/os, stricter than AGENTS.md §2, which lets foundation architecture be designed
+   (the user's owner decision D78 for engine/core/os, stricter than former AGENTS.md §2, which lets foundation architecture be designed
    ahead from foreseen pressure). A batch that moves a site into engine/core/os is accepted
    by CI L1 and the guards alone. If it needs a real-machine L2 or L3, a ★ declaration or a changed test verdict
-   (AGENTS.md §14.4) to be accepted, it is not a pure move: stop, keep the move behaviour-preserving, and hand the
+   (former AGENTS.md §14.4) to be accepted, it is not a pure move: stop, keep the move behaviour-preserving, and hand the
    behaviour change to the product version whose Feature needs it. A component or batch that no observed pressure
    and no Feature needs is not started; OS code outside engine/core/os moves in only when pressure is observed there.
    The user's owner decision can also bring a frozen component back; such a batch is accepted as its own declaration
