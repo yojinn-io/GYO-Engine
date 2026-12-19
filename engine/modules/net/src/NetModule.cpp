@@ -22,6 +22,8 @@
 #include "engine/world_time/TimeTypes.hpp"
 #include "engine/world_time/WorldTimeModule.hpp"
 
+#include "ServerReady.hpp"
+
 namespace GYO::Engine::Net {
 namespace {
 
@@ -125,7 +127,7 @@ SystemResult ReceiveNet(Kernel::ResMut<NetWorldLink> link, Kernel::Res<NetConnec
         // a frame): from now on what this World writes to it is sent. Once per client World (its epoch) in this World;
         // a replacing World has its own (2.4).
         for (const auto& [id, peer] : world.peers) {
-            if (server->AskedGenerationOf(id) != world.generation || server->RefusedOf(id)) continue;
+            if (!Detail::ReadyFor(*server, id, world.generation)) continue;
             const std::uint32_t epoch = server->EpochOf(id);
             const auto told = world.ready.find(id);
             if (told != world.ready.end() && told->second == epoch) continue;

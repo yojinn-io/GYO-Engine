@@ -492,7 +492,8 @@ TEST_CASE("replication: G3 a client World's messages carry the generation it mir
 }
 
 TEST_CASE("replication: G4 the server's messages for a client World of an earlier server World are not sent [wg-g4]") {
-    Gate gate;
+    // The rules run to tick 40: the new server World still writes messages once the new client World has asked.
+    Gate gate({}, 0, GameRules{40, true});
     gate.Frames(30);
     const std::uint64_t messagesBefore = gate.ClientWorld().Resource<ClientLog>()->messages;
     const std::uint64_t newerBefore = DropOf(gate.Replica().drops, N::ReplicaDrop::NewerGeneration);
@@ -506,8 +507,12 @@ TEST_CASE("replication: G4 the server's messages for a client World of an earlie
     CHECK_MESSAGE(withheld > 0, "[wg-g4-counted] the new World's messages for the withheld Peer are counted");
     CHECK_MESSAGE(gate.ClientWorld().Resource<ClientLog>()->messages == messagesBefore, "[wg-g4-not-sent] none reached the old client World");
     gate.ReplaceClient();
+    // A message written before the server reads the new client World's resync is not for it (Q3 = A).
+    for (int i = 0; i < 60 && gate.Withholds(); ++i) gate.Frames(1);
+    REQUIRE_FALSE(gate.Withholds());
+    const std::uint64_t withheldAtAsk = gate.Ledger().serverMessagesWithheld;
     gate.Frames(30);
-    CHECK_MESSAGE(gate.Ledger().serverMessagesWithheld == withheld, "[wg-g4-resumed] none counted once the client World asked");
+    CHECK_MESSAGE(gate.Ledger().serverMessagesWithheld == withheldAtAsk, "[wg-g4-resumed] none counted once the client World asked");
     CHECK_MESSAGE(gate.ClientWorld().Resource<ClientLog>()->messages > 0, "[wg-g4-resumed] the later ones reach the new client World");
 }
 
