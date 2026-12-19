@@ -631,16 +631,23 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
   - HANDOFF「現況」≤ 40 行（現在 30）。
   - 超過時不能靠縮短字句，要拿掉一項。這條是給寫的人的規定，檢查只看數字。
 - **熱庫→冷庫**：
-  - 每份批次文件第一行標 `<!-- batch: <批次代號> -->`。dev_log 本來就以代號命名。
+  - **搬的範圍只看標記，不靠判斷**（主會話 12-19）：第一行是 `<!-- batch: <批次代號> -->` 的檔才搬，其他一律不搬。
+    - 標記只加在批次文件（宣告、核准頁、研究、報告、dev_log）上；新檔由各自的範本帶標記。
+    - 持續維護的規格文件（例：`net.zh-Hant.md`、`orchestration.zh-Hant.md`）不加標記，被批次改過也不搬。
+    - 現況：`origin/gyo2` 的 docs 裡沒有任何檔有這個標記（12-19 查，前 400 份 md 為 0）；dev_log 583 份全在 `docs/dev_logs/`，同一個目錄、全是批次紀錄，一次性搬家時由腳本依目錄補上標記（代號取檔名）。其他已存在的檔，由圖書管理員一次性決定補不補標記（見下面「一次性的搬家」），之後就只看標記。
   - 合併步驟（`-1216-merge-when-done`）加一步：由腳本把該批代號的文件 `git mv` 到冷庫，和合併後的 HANDOFF 列同一個 commit。這只是在既有步驟裡加一個腳本呼叫，不改合併條件。
   - dev_log 照「每批都寫」的規則寫在熱庫，隨批次一起進冷庫。
 - **冷庫的位置**：repo 根目錄的 `archive/`，裡面照原路徑放（例：`archive/docs/architecture/plans/kernel/HANDOFF.md`）。原路徑保留，按代號查時看得出原本在哪。
 
 **hook：不讓 Agent 去找冷庫**
 
-- 用 PreToolUse hook。`Grep`、`Glob`、`Read` 的路徑參數落在 `archive/` 底下時就擋，回一行：「冷庫；要查請用 `cold_lookup <代號>`」。
-- `Bash` 指令字面出現 `archive/` 時也擋，例外是 `cold_lookup`。
-- **按代號查**：`tools/cold_lookup.py <代號>`，只接受代號，不接受自由的搜尋字串。它在 `archive/` 裡找出該代號的檔與段落，印出有上限的內容。這是讀冷庫唯一的路。
+- 用 PreToolUse hook。`Grep`、`Glob`、`Read` 的路徑參數落在 `archive/` 底下時就擋，回一行：「冷庫；要查請用 `cold_lookup <代號或原路徑>`」。
+- `Bash` 指令字面出現 `archive/` 時也擋，沒有例外。
+- **查冷庫**：`tools/cold_lookup.py <代號或原路徑>`，不接受自由的搜尋字串。
+  - 收代號：在 `archive/` 裡找出第一行標了該代號的檔，印出有上限的內容。
+  - 收原路徑（例：`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md`）：`archive/` 保留原路徑，直接換算成 `archive/<原路徑>` 讀出。規格文件、HANDOFF 決定列、記憶裡指向舊路徑的引用，照樣查得到，不必改寫。
+  - 指令上只出現代號或原路徑，不出現 `archive/`，所以不需要 hook 的例外。
+- **腳本不會被自己的 hook 擋**：hook 只攔 Agent 的工具呼叫（指令字面），不攔腳本裡的子程序。合併腳本以 `python tools/cold_store.py move <批次代號>` 呼叫，`archive/` 路徑在腳本裡組，`git mv` 由腳本的子程序執行，指令上不出現 `archive/`。
 - **擋不住的地方**（照實寫）：
   1. 從上層目錄的遞迴搜尋（例：`git grep foo`、`grep -r foo docs/..`），指令裡不會出現 `archive/`，Bash 的字面比對擋不到。補法：在 repo 根目錄放 `.ignore` 列出 `archive/`，ripgrep 系的搜尋會跳過。**Claude Code 的 Grep 工具會不會照 `.ignore` 跳過，未確認**，實作時用反例驗：在冷庫放一個獨有字串，從根目錄搜，命中要是 0。`git grep` 不看 `.ignore`，仍會漏；先量不先加規則：hook 記下每次擋下的指令；里程碑時用 10.6 的會話紀錄，數有幾次 Read 或輸出的路徑落在 `archive/`，就是漏抓次數。
   2. 使用者自己或圖書管理員要整理冷庫時：hook 依環境變數 `GYO_COLD_ACCESS=1` 放行，由使用者在該會話設定，Agent 不自己設。
@@ -651,16 +658,19 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 - 已結束批次的文件、舊 HANDOFF、舊線的 md 第一次搬進冷庫：分類交**圖書管理員**（docs 資料夾結構由他決定），本卡出腳本與名單草稿。
 - 判準：代號對到的 PR 已合併、而且沒有其他進行中的卡引用，就移；拿不準的留在熱庫。
 - 還在用的檔（`scripts/`、`mutations*.json`、被程式引用的）一律不搬。
-- **連結**：熱庫文件裡指向被搬走檔案的連結會斷。搬家腳本同時把這些連結改寫成 `archive/` 的新路徑（連結本身不會被 hook 擋，要讀時再走 `cold_lookup`）。`harness-dead-refs` 的檢查涵蓋 `archive/`。
+- **參照不改寫**（主會話 12-19 改）：規格文件、HANDOFF 決定列、記憶裡指向批次文件舊路徑的引用照原樣留著，用 `cold_lookup <原路徑>` 查。
+  - `harness-dead-refs` 的掃描規則：引用的路徑在樹上存在，或 `archive/<該路徑>` 存在，都算有效；兩者都沒有才算斷參照。指向冷庫的引用不算斷。
+  - 記憶在 repo 外，掃描不到；靠 `cold_lookup` 收原路徑來接。
 - **時機**：搬到 master 之後、`handoff-split` 同一時段（兩者都動 HANDOFF 與 v2 資料夾，分開做會衝突兩次）。
 
 **批次** `harness-cold-store`：本卡 Opus／high（hook 屬強制機制，用錯會讓 Agent 讀不到現況），審查：設計審查 Opus／high＋純淨 Code Review Opus／high（工具，非機制級），估 6～10 h，在 process-doc 時和其他批一起重估。
 
 **驗收**（反例要先失敗）：
-1. 在冷庫放獨有字串：`Grep`、`Glob`、`Read`、`Bash` 帶 `archive/` 都被擋；`cold_lookup <代號>` 讀得到。
+1. 在冷庫放獨有字串：`Grep`、`Glob`、`Read`、`Bash` 帶 `archive/` 都被擋；`cold_lookup <代號>` 和 `cold_lookup <原路徑>` 都讀得到。
 2. 從根目錄搜該字串的命中數，照實記下（Grep 工具與 `git grep` 分開記）。
-3. 合併腳本把一個測試批次的文件移進冷庫，連結改寫後 `dead-refs` 檢查為 0。
-4. cache 上限：故意讓「現況」寫到 41 行，本機檢查要失敗。
+3. 由 Agent 的 Bash 執行 `python tools/cold_store.py move <測試批次代號>`：**不被 hook 擋**，第一行有標記的檔都移進 `archive/<原路徑>`；沒有標記的規格文件（即使被該批改過）留在原處。對照的反例：Agent 直接下 `git mv … archive/…` 要被擋。
+4. 搬完後，`dead-refs` 掃描為 0：舊路徑的引用因為 `archive/<該路徑>` 存在而算有效。另外故意放一個兩邊都不存在的路徑，掃描要報出來。
+5. cache 上限：故意讓「現況」寫到 41 行，本機檢查要失敗。
 
 **停止條件**：
 - 一次性搬家時，拿不準的檔超過 20 份，就停下交圖書管理員和主會話，不自己判。
