@@ -60,7 +60,7 @@ harness 調整（gyo2 搬到 master 後開動）
 ├─ harness-rule-log-review     Opus／high   ｜規則對照整理 → 已完成（準備）
 ├─ harness-dead-refs           Opus／medium ｜斷參照、模型矛盾、D3 條文、斷參照掃一次
 ├─ harness-mutation-select     Opus／high   ｜突變選取照新原則做進工具＋三件清單修正
-├─ harness-mutation-cost       Opus／high   ｜分段按檔裝箱＋ccache＋編譯失敗樣本移出 configure（研究 #538 §3.3；§2.2）
+├─ harness-mutation-cost       Opus／high   ｜分段按檔裝箱＋ccache＋編譯失敗樣本移出 configure＋建置設定傳遞（研究 #538 §3.3；§2.2；10.5）
 ├─ harness-mutation-ledger     Opus／high   ｜結果台帳＋killed_by＋rolling（研究 #538 §2.4、§2.5；兩件待使用者定）
 ├─ harness-resident-trim       Opus／medium ｜navigator／gearbox 合併重複段、刪過渡條款、D2 兩行
 ├─ harness-process-doc         Opus／high   ｜流程收到一處＋經固定入口指路
@@ -410,7 +410,18 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 - `harness-process-doc` 的里程碑重算工具加上 token（10.6）。
 - `harness-process-doc` 加入 10.7 的補充 2～5（PR 大小門檻、不穩定測試的去處、審查的交代、審查 token 比例與里程碑時問使用者一次）。
 - 人手清單的去留：等 10.3。
-- 建置設定掛點＋mold：不做（`-1219-process-global-plan`）。
+- 建置設定掛點：**改判，收進 `harness-mutation-cost`**（主會話 12-19 轉來佇列卡查到的事實，本卡在 `b910406cc` 重看過：`tests/common/mutation/container_run.py` sha256 `d78574f5`）。mold 仍不做（§2.2：link 只佔 0.4～8%）。
+  - **事實**：`PRESET = "test"`（:54）與 `BUILD_DIR`（:55）寫死；seed 固定跑 `cmake --preset test`、`cmake --build --preset test`（:646、:648），加不了 cache 變數；容器的環境變數只帶 `GOTOOLCHAIN` 和 `HOME`（:461）。`CMakePresets.json` 沒有 sanitizer 的 preset（只有 base、dev、test、core、ci-*）。結果：audio 的 tsan／asan 清單（6 條）在 runner 裡跑不了，佇列卡只好手動起容器、用 `run_mutations.py --build-dir` 跑。
+  - **先前不做的理由不成立了**：當時把掛點只看成給 mold 用；現在至少有兩個實際用途，而且第一個本來就在 `mutation-cost` 裡：
+    1. ccache 要設 `CMAKE_CXX_COMPILER_LAUNCHER`（cache 變數）和 `CCACHE_DIR`（環境變數）；
+    2. sanitizer 清單要另外的 flags（`CMAKE_CXX_FLAGS` 等）和環境變數（`TSAN_OPTIONS`、`ASAN_OPTIONS`）。
+    同一個傳遞機制同時解決兩件，分開做反而要改兩次 `container_run.py`（10.5 已寫明 cost、ledger、select 三批都改它、不並行）。
+  - **做法**：runner 不寫死，只原樣傳遞。
+    - `--preset NAME`（預設 `test`，維持現況）、可重複的 `--cache VAR=VALUE`（接在 `cmake --preset` 後成為 `-DVAR=VALUE`）、可重複的 `--env NAME=VALUE`（成為容器的 `-e`）。
+    - `BUILD_DIR` 從 `CMakePresets.json` 該 preset 的 `binaryDir` 推出，不再寫死 `test`。
+    - 這三樣記進 plan 檔，seed 與之後的每段都用同一份；台帳的 `summary.json`（10.8）也記一次，不同建置設定的結果才分得開。
+    - 不改突變清單的格式（清單要用哪組設定，由呼叫的人或佇列卡給），以免動到資料格式。
+  - **驗收加一項**：用 runner 跑 audio 的 tsan／asan 6 條，結果要和佇列卡手動跑的一致（README 在佇列卡證據）。估時加 1～2 h，在 process-doc 時和其他批一起重估。
 - `harness-hooks`：從「不做」改成「L1 前本機檢查定案後做，用來保證檢查一定被執行」（主會話 12-19 改判，10.2 第 2 點）。範圍只限本機檢查這一個 hook。第 1.1 節「第 2 步 hooks：不做」與第 7 節「不加 hooks」以本條為準。
 - §2 的樹與表在 process-doc 的內容定下來時一起改；這次先在本節記錄。
 
