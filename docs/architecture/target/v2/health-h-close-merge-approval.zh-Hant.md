@@ -1,6 +1,6 @@
 # 合併前核准：健檢 H 收尾（`v8-arch-gyo2-health-h-close`）
 
-更新：2026-12-19。**狀態：實作完成；L1、純淨 Code Review、Linux root 容器的確認見第 5 節。**
+更新：2026-12-19。**狀態：實作完成；純淨 Code Review 已處理，Linux root 容器 killed；L1 見第 5 節。**
 
 **要你定的事：沒有。** 卡片碰到的三個停止點，主會話已經判了（第 2 節）。
 
@@ -8,7 +8,7 @@
 
 範圍：測試、突變清單，以及隨清單一起改的條文與註解。不改 Engine 的程式（`Product.cpp` 只改註解）。
 
-文件位置：沒收到搬 master 準備卡的通知，照 `docs/architecture/target/v2/` 現行位置寫。
+文件位置：照 `docs/architecture/target/v2/` 現行位置寫。搬 master 準備卡在 #539 合併後發了通知（PR 的 base 是 master，跟上主線用 `origin/master`），沒有改文件位置。
 
 ---
 
@@ -34,7 +34,7 @@
 | `cp-phase-order-reversed` | 照建議 | 原本反轉的是 `Compose.hpp` 的 `operator[]`，讀和寫一起反轉，所以是等價突變；改到 `Compose.cpp` 的相位迴圈 | killed |
 | `sdlp-every-plugin-added` | 照建議 | expect 接受 cmake 3.31 印成多行的 JSON（`\[\s*"sdl"`） | killed（Mac；Linux 的多行輸出沒有實跑） |
 | `vt-loader-unread` | 照建議 | expect 照實際的拒絕訊息寫（`ShaderDataTests.cpp:60`） | killed |
-| `io-within-trailing-kept` | 照建議 | 殺手測試改成不靠權限（第 3 節第 2 條） | killed（Mac，非 root） |
+| `io-within-trailing-kept` | 照建議 | 殺手測試改成不靠權限（第 3 節第 2 條） | killed（Mac，非 root）；**Linux root 分段容器 killed 1/1，VALID**（head `cf3b431d8`） |
 
 各清單的 `description` 都補了退役與移動的理由。
 
@@ -67,7 +67,10 @@
 ## 5. 驗證
 
 - **本機測試**（沒有突變的程式，Mac Intel，`test` preset）：`gyo_net_tests` 309/309、`gyo_io_tests` 62/62、`gyo_orchestration_tests` 全過（1028 assertions）；審查修正後 net、io 再跑一次全過。
-- **L1 三平台**：PR 開出後填。
+- **L1 三平台**：
+  - `cf3b431d8`（run 50485352236）：windows-x64、macos-arm64 綠；linux-x64 的建置與測試全部通過，但警告閘失敗：GCC 14 的 `-Wmissing-field-initializers` 對 `{.valueBudget = …, .reshape = …}` 這種 designated initializer 抓到省略了 `SampleOptions::serverLink`。這個成員沒有預設的 member initializer；同一個初始化裡也省略了 `clientStrategy`，但它有預設值，就沒有被警告。Mac 的 clang 不會發這個警告。
+  - 修法：`serverLink` 加上 `= {}`。值和原本一樣，沒有改任何斷言或執行行為，所以不重跑突變。
+  - 修正後的 head：結果出來後填。
 - **純淨 Code Review**（`pure-code-reviewer`，Fable 5.2／high；範圍 `59df6e32c..fc88e011d` 的三個測試檔、`CoverageTests.cpp`、`Product.cpp`）：High 1、Medium 4、Low 5，全部在測試程式碼，沒有看到 bug。報告在主 checkout `build/evidence/v8-arch-gyo2-health-h-close/review-pure.md`（審查 agent 唯讀，由卡片照它的回覆存檔）。
 
 | 指摘 | 處理 |
@@ -84,7 +87,7 @@
 | L5 rollback Module 對實際執行的 rollback 沒有觀測點 | **不改**：Engine 面的觀察，超出本卡（要改 Engine 就停）；記在這裡 |
 
 修正後重跑「殺手測試被改過的」突變：見第 4 節。
-- **Linux root 容器**：`io-within-trailing-kept` 在 root 的分段容器裡是否 killed，由主會話排 Linux 時段、交佇列卡跑；結果出來之前先開 PR（主會話同意）。
+- **Linux root 容器**（佇列卡，2026-12-19）：`io-within-trailing-kept` 在 head `cf3b431d8` 上 **killed 1/1，VALID**，沒有突變的基準線也通過。分段容器裡 `id` 是 uid=0(root)（`Config.User` 空）；image `gyo-linux-toolchain:df-78d82e7e3e43`，g++-14 14.2.0，cmake 3.31.6。證據：主 checkout `build/evidence/v8-arch-gyo2-mutation-queue/h540-io/README.md`、`build/evidence/h540-io/summary.txt`。改用自我迴圈 symlink 之後，root 底下也走得到「解析不了」那條路。
 
 ## 6. 〈後續小事〉
 

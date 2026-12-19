@@ -354,7 +354,7 @@ struct SampleOptions {
     std::uint32_t valueBudget = 0;
     bool reshape = false;
     // Wraps the server's end of the link.
-    std::function<std::shared_ptr<N::Link>(N::MemoryLink)> serverLink;
+    std::function<std::shared_ptr<N::Link>(N::MemoryLink)> serverLink = {};
     // The client World's rollback strategy.
     std::shared_ptr<R::RollbackStrategy> clientStrategy = std::make_shared<R::StateRollbackStrategy>();
 };

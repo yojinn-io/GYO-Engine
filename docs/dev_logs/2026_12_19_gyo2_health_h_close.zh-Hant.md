@@ -7,7 +7,7 @@ Owner：任務卡「健檢 H 收尾」（GYO2 主會話開）。分支 `claude/h
 1. 健檢 H 的存活突變，佇列卡已經分類（主 checkout `build/evidence/v8-arch-gyo2-mutation-queue/`）。主會話定了：契約要補 3 條、其餘照清單維護。
 2. 停止條件：`nt-k3` 要改判、`g8-bare` 要改條文時，先交主會話；要改 Engine 程式時停下。
 3. 突變照 12-17 原則，只跑改過的。能在 Mac 本機跑的就在本機跑；Linux 主機由主會話排時段。
-4. 文件位置：沒收到搬 master 準備卡的通知，照 `docs/architecture/target/v2/` 現行位置寫。
+4. 文件位置：照 `docs/architecture/target/v2/` 現行位置寫。搬 master 準備卡後來發了通知，文件位置沒有變。
 
 ## 做了什麼
 
@@ -32,4 +32,5 @@ Owner：任務卡「健檢 H 收尾」（GYO2 主會話開）。分支 `claude/h
 - 證據：主 checkout `build/evidence/v8-arch-gyo2-health-h-close/`。
 - 純淨 Code Review（Fable 5.2／high）：High 1、Medium 4、Low 5，全部在測試程式碼，沒有 bug。修了 H1（加上界與 client 收到的比對）、M1（共用 `JoinMatch`）、M2（`NotedRollbacks` 改成繼承）、M3（io 的前提、反例、只在 Windows 跳過）、M4（`SampleOptions`）、L1、L3；L2、L4 只修一部分；L5 是 Engine 面的觀察，不改。逐條見核准頁第 5 節。審查 agent 是唯讀的，報告由卡片存檔。
 - 修正後重跑「殺手測試被改過的」突變：net 25/25、rollback 1/1、io 1/1 全部 killed。
-- L1、Linux root 容器：見核准頁第 5 節。
+- Linux root 分段容器（佇列卡）：`io-within-trailing-kept` 在 `cf3b431d8` 上 killed 1/1，VALID，uid=0。
+- L1：見核准頁第 5 節。
