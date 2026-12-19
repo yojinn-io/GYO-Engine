@@ -420,8 +420,19 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
     - `--preset NAME`（預設 `test`，維持現況）、可重複的 `--cache VAR=VALUE`（接在 `cmake --preset` 後成為 `-DVAR=VALUE`）、可重複的 `--env NAME=VALUE`（成為容器的 `-e`）。
     - `BUILD_DIR` 從 `CMakePresets.json` 該 preset 的 `binaryDir` 推出，不再寫死 `test`。
     - 這三樣記進 plan 檔，seed 與之後的每段都用同一份；台帳的 `summary.json`（10.8）也記一次，不同建置設定的結果才分得開。
-    - 不改突變清單的格式（清單要用哪組設定，由呼叫的人或佇列卡給），以免動到資料格式。
-  - **驗收加一項**：用 runner 跑 audio 的 tsan／asan 6 條，結果要和佇列卡手動跑的一致（README 在佇列卡證據）。估時加 1～2 h，在 process-doc 時和其他批一起重估。
+    - ~~不改突變清單的格式，由呼叫的人給設定~~（主會話 12-19 改：這會讓健檢 H 的錯再發生——tsan 那 5 條被當成 survived，就是全量的編排不知道這份清單要 sanitizer 建置；select 改到 `SPSCRing.hpp` 也會選到 tsan 清單，呼叫的人不會每次記得。照 A-best「每次都必須發生的事交給程式」，清單和建置的對應要能機械判斷。）
+  - **清單↔建置的對應**（新增可省略欄位，屬資料格式的改動）：
+    - 清單頂層加可省略的 `"build": "<名稱>"`，省略時等於 `test`。舊清單不必改。
+    - 名稱對到設定（`preset`、`cache`、`env`）的表只放一處：`tests/common/mutation/builds.json`。例：`tsan` → `test` preset＋`CMAKE_CXX_FLAGS=-fsanitize=thread`＋`TSAN_OPTIONS=ignore_interceptors_accesses=0`；`asan` 照 asan 清單 description 寫的設定。現在這些只寫在兩份清單的 `description` 散文裡（`docs/architecture/plans/audio/scripts/mutations-tsan.json`、`mutations-asan.json`，`b910406cc`），改成欄位後散文只留說明。
+    - **plan**：依 `build` 分組，不同建置用不同的 seed（照舊同時只建一個 seed），各組的段只複製自己那組的 seed。
+    - **執行時的檢查放在 `run_mutations.py`**（容器和手動 `--build-dir` 兩條路都經過它）：讀 `<build-dir>/CMakeCache.txt`，清單要求的建置在 `builds.json` 裡的每個 cache 變數都要和 cache 一致；不一致就報錯、不跑，不靜默跑出假的 survived。環境變數也由 `run_mutations.py` 依 `builds.json` 自己設，不靠呼叫的人。
+    - **不沿用 `environment` 欄位**：`segment.json`／`run.json` 的 `environment`（`cpu`／`gpu`）是同一份建置裡的**執行步驟**，由 `container_run.py` 依「檢查該突變的 CTest 測試有沒有 `gpu` 標籤」逐條推出（`:740`、`:769`；`gpu` 時加 Xvfb 與 Lavapipe 的環境，`:774`），對應 L1 Linux 的 CPU／GPU 兩步。`build` 是**編譯出來的東西不同**、要另一個 seed，按清單決定。兩者是兩個軸：一條 tsan 突變也可以是 `cpu` 步驟。結果檔另記 `build`，和 `environment` 並列。
+    - 舊 runner 不會拒絕新欄位（`run_mutations.py` 和 `container_run.py` 都不檢查清單的 `version`，未知欄位直接忽略），所以 `version` 不升。runner 一律用被測 commit 自己的版本，新清單不會落到舊 runner 手上。
+  - **改判定的檢證**（新增欄位會改判定的輸入）：
+    1. 舊清單在新 runner 下，結果和原來一樣：用健檢 H 的 `b910406cc` 結果，抽每份清單一段重跑比對。
+    2. tsan／asan 清單（6 條）在新 runner 下，和佇列卡手動跑的一致。
+    3. 故意用 `test` 建置去跑 tsan 清單，要報錯、不跑（反例，確認不會再出假的 survived）。
+  - **驗收**：見上面改判定的檢證三項。估時加 3～5 h（原本 1～2 h，加上清單欄位、`builds.json`、分組 seed、`CMakeCache` 檢查），在 process-doc 時和其他批一起重估。
 - `harness-hooks`：從「不做」改成「L1 前本機檢查定案後做，用來保證檢查一定被執行」（主會話 12-19 改判，10.2 第 2 點）。範圍只限本機檢查這一個 hook。第 1.1 節「第 2 步 hooks：不做」與第 7 節「不加 hooks」以本條為準。
 - §2 的樹與表在 process-doc 的內容定下來時一起改；這次先在本節記錄。
 
