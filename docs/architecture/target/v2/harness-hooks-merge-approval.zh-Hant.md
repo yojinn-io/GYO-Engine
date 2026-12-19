@@ -5,6 +5,13 @@
 
 ## 1. F6：給使用者看的三樣
 
+**使用者同意（附修改）**（2026-12-20，side chat，主會話轉）：
+
+- 「同意，但是「磁碟只放得下一張卡的 volume，換卡時刪掉前一張卡的」可以改了，刪依然刪，但是可以同時多開一些。」
+- 「我改了linux 裡面docker的掛載位置，這次應該磁盤沒問題了。」（`docker info` 的 DockerRootDir＝`/mnt/workload/DataLibrary/volumes`，4 個 image 還在）
+
+處置：1.3 的磁碟改了說明。程式本來就照公式算，沒有寫死只留 1 個，所以沒改程式。
+
 ### 1.1 設定的實際 diff：`.claude/settings.json`（新檔）
 
 ```json
@@ -80,7 +87,7 @@ git push（Bash）：判每個被推的 revision（refspec 的來源；沒寫是
   - 容器 `gyo-localcheck-run`，上限 4 CPU／8 GiB；同時只跑一個：先建固定名稱的容器 `gyo-localcheck-lock` 拿名額（只有一個會成功），拿不到就排隊（修訂 5）。
   - 起容器前，主機上 `gyo-` 突變容器（標籤 `gyo.mutation.name`）的 CPU 上限加總，再加 4 超過 16 就排隊；沒設上限的突變容器當成佔滿 16。
   - 排隊合計超過 20 min、主機 10 s 連不上、磁碟刪完仍不夠 → **降級**：記「GCC 類未檢」，放行。
-  - 磁碟：每張卡一個 volume `gyo-localcheck-<分支>`；建新的之前要「可用 − 16 GiB ≥ 總量 30%」，不夠就照 LRU 只刪 `gyo.localcheck` 標籤的 volume（不刪別人的容器／volume／image、突變的 volume；`test_no_room_after_removing_every_check_volume_degrades_and_spares_other_volumes`）。現在的磁碟只放得下 1 個，換卡時前一張卡的 volume 會被刪。
+  - 磁碟：每張卡一個 volume `gyo-localcheck-<分支>`；建新的之前要「可用 − 16 GiB ≥ 總量 30%」，不夠就照 LRU 只刪 `gyo.localcheck` 標籤的 volume（不刪別人的容器／volume／image、突變的 volume；`test_no_room_after_removing_every_check_volume_degrades_and_spares_other_volumes`）。這條公式本來就允許同時留多個卡的 volume，能留幾個看磁碟的可用量。不夠時照 LRU 刪最久沒用的（使用者 12-20：「刪依然刪，但是可以同時多開一些」）。12-20 使用者把 Docker 的資料目錄移到 `/mnt/workload/DataLibrary/volumes`，新磁碟的可用量：**待補，新資料目錄**（使用者在主機上跑 df 後補）。
   - 程式碼經 `git bundle` 從 stdin 送進容器，不 bind mount。
   - 檢查結束、跑超過 3 h、或 `run` 被中止（SIGTERM）時，`docker kill` 自己的容器並刪掉名額容器，不留在主機上（修訂 5）。名額容器留了超過 3 h 20 min（被 kill -9 等），下一次檢查當成殘留刪掉。
   - image 第一次建（Dockerfile 改了才會）沒有 CPU 上限；舊的 image 不清（和突變共用，交 `harness-mutation-cost`）。
