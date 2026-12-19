@@ -28,7 +28,7 @@
 | H6 | harness 一半在 repo 外 | AGENTS.md 會被載入（本 session 的 context 有它）——這點**不成立**。在外的：(1) `~/.claude/CLAUDE.md` 的 side chat 規則與架構師／圖書管理員會話的語言規則，是使用者的全域設定，但內容是 GYO 的卡片流程（起因是 GYO 的事件）；(2) 記憶檔裡的 GYO 流程規則；(3) `~/.claude/agents/xhigh-reviewer.md`（`navigator.md:27`）；(4) `~/Code/GitHome` | **部分成立** | (1) 流程文件按名字指過去、不複製（兩處各一份會分歧；全域設定是使用者的）；(2) D7；(3) D6；(4) 是指路，留 AGENTS |
 | H7 | 規格編號進程式，抵消純淨審查 | 非測試原始碼 `X-n` 形式 1,263 處、錯誤碼 319 處；測試 1,980 處 | **仍成立**；**移交** | 純代碼審查 C 類；若使用者採納搬 master 宣告的 C4（編號寫進註解），「註解先寫為什麼」屬 AGENTS，由本方案承接（第 6 節 U5，文字在第 3 節） |
 | M1 | 常駐內容 82% 是模型與檔位 | 常駐 16,862 位元組，和 12-14 相同；AGENTS 沒有指到現況與流程 | **仍成立** | AGENTS 加指路（經固定入口，D9）；navigator／gearbox 合併重複段 |
-| M2 | 冷庫污染 | 23 份舊 HANDOFF 在 22 個目錄（`docs/architecture/plans/` 15、`docs/object_fps_pvp/plans/` 6、`docs/tools/plans/v8/` 2）；dev_log 565 份無索引；v2 資料夾頂層 247 項 | **仍成立**；**不處理** | 見 D8。dev_log 不建索引（檔名與 id 就是查找鍵） |
+| M2 | 冷庫污染 | 23 份舊 HANDOFF 在 22 個目錄（`docs/architecture/plans/` 15、`docs/object_fps_pvp/plans/` 6、`docs/tools/plans/v8/` 2）；dev_log 565 份無索引；v2 資料夾頂層 247 項 | **仍成立**；~~不處理~~ → 依 10.9 處理（使用者 12-19 定） | 見 D8。dev_log 不建索引（檔名與 id 就是查找鍵） |
 | M3 | 沒有程式碼 → 權威文件對照 | `docs/architecture/README.md` 最後更新 11-23 | **仍成立**；**不處理** | 新增要維護的對照檔，照使用者方向不加；`docs/architecture/README.md` 的斷參照在 `dead-refs` 修 |
 | M4 | 定期健檢停了 | `docs/checkup/` 最後 commit 11-13 | **仍成立** | D5 |
 | M5 | 純淨審查者的模型規則自相矛盾 | `.claude/agents/pure-code-reviewer.md:5` `model: fable`，同檔又說 launcher 選；`navigator.md:53-54`、`:107` | **仍成立** | 拿掉定義裡的 `model:`；D3 |
@@ -64,7 +64,8 @@ harness 調整（gyo2 搬到 master 後開動）
 ├─ harness-mutation-ledger     Opus／high   ｜結果台帳＋killed_by＋rolling（研究 #538 §2.4、§2.5；兩件待使用者定）
 ├─ harness-resident-trim       Opus／medium ｜navigator／gearbox 合併重複段、刪過渡條款、D2 兩行
 ├─ harness-process-doc         Opus／high   ｜流程收到一處＋經固定入口指路
-└─ harness-handoff-split       Opus／medium ｜HANDOFF 拆開（D1；和主會話約時段）
+├─ harness-handoff-split       Opus／medium ｜HANDOFF 拆開（D1；和主會話約時段）
+└─ harness-cold-store         Opus／high   ｜cache／熱庫／冷庫＋冷庫 hook（10.9）
 ```
 
 | 代號 | 實作者 | 審查者 | 檢證者 | 估時 | 停止條件 |
@@ -200,7 +201,7 @@ harness 調整（gyo2 搬到 master 後開動）
 | D5 | 定期健檢 | 不恢復定期；搬到 master 後由 `dead-refs` 對現行規則與流程文件（AGENTS、agents、`.claude/agents`、`docs/architecture/README.md`、v2 README、流程文件、`tests/**/README.md`）掃一次斷參照並修 | 健檢的主要產物是斷參照，C2 證明它會發生；一次掃清，之後由每批設計審查與合併步驟順手修（使用者方向：不加定期機制） |
 | D6 | xhigh-reviewer | navigator 的舉例改成 `pure-code-reviewer`；不搬進 repo | gyo2 的 HANDOFF 從沒用過它，該不該存在→不需要 |
 | D7 | 記憶裡的 GYO 流程規則 | 流程文件收下記憶裡屬「怎麼做」的條目（第 5 節清單）；判斷原則類不搬（那是 AGENTS §1、§2 的換句話說）；`~/.claude/CLAUDE.md` 的 side chat 規則按名字指過去、不複製；記憶的刪除見 U4 | 規則效果表 2.6：流程規則放記憶與壓縮摘要會漏 |
-| D8 | 舊線封存 | **不做** | 22 個目錄裡有活的東西：`plans/kernel/scripts/mutations.json` 12-16 還在改（#505、#510）；`tests/audio_editor/fixtures/make_reference.py:25` 引用 `plans/audio/scripts`；非 md 檔引用這些路徑的有 32 個。搬家要改程式與突變清單的路徑（清單改路徑會讓選取當成整份新加），而 `git grep` 照樣搜得到 `docs/archive/`，好處不抵成本。突變清單與 scripts 放在 `docs/…/plans/` 下是另一個結構問題，本方案不處理，記為觀察 |
+| D8 | 舊線封存 | ~~不做~~ → **以 10.9 為準**（D8 漏看使用者 11-23 的冷熱庫設計；「`git grep` 照樣搜得到」正是 10.9 的 hook 要擋的） | 22 個目錄裡有活的東西：`plans/kernel/scripts/mutations.json` 12-16 還在改（#505、#510）；`tests/audio_editor/fixtures/make_reference.py:25` 引用 `plans/audio/scripts`；非 md 檔引用這些路徑的有 32 個。搬家要改程式與突變清單的路徑（清單改路徑會讓選取當成整份新加），而 `git grep` 照樣搜得到 `docs/archive/`，好處不抵成本。突變清單與 scripts 放在 `docs/…/plans/` 下是另一個結構問題，本方案不處理，記為觀察 |
 | D9 | 流程文件放哪 | `docs/architecture/target/v2/card-flow.zh-Hant.md`（搬 master 後的路徑以那時為準），不常駐；AGENTS 經 `docs/architecture/README.md` 的固定節指過去 | 只在開卡、合併時讀；固定入口已是「AGENTS 經節名指過來」的設計，不另開第二套入口 |
 
 ## 5. 流程文件收什麼（`harness-process-doc`）
@@ -599,3 +600,68 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 
 1. `snapshot.jsonl` 或 `summary.json` 單一檔 > **5 MB**。
 2. 兩次里程碑之間，快照的 diff 壓縮後 > **2 MB**（`git diff <上次里程碑>..HEAD -- tests/common/mutation/history/ | gzip -c | wc -c`）。
+
+### 10.9 cache／熱庫／冷庫（使用者 12-19：「之前我們談過的冷、熱庫呢？」→「好，冷庫用 hook 擋，寫進 10.9」）
+
+**來源**：使用者 11-23 的設計（主會話當天的對話，未進 HANDOFF）：
+
+- cache：現況、下一步、AGENTS 核心。每個會話都載入，要有容量上限。整份重寫，不往下加；超過上限就拿掉東西，不靠縮短字句擠進去。
+- 熱庫：當前批次的宣告、DI、按路徑載入的規則。每一項掛在一個批次底下，批次的 PR 一合併就整批移走。
+- 冷庫：dev_log、已結束批次的宣告。只增不改，按代號查。**用 hook 解決，不能讓 Agent 去找。**
+
+本方案先前沒有接住這個設計：M2 寫「不處理」，D8 寫「不做」。D8 的理由之一「`git grep` 照樣搜得到 `docs/archive/`」，正是使用者要用 hook 擋的問題。這是判 D8 前沒翻 11-23 紀錄造成的。M2、D8 已改成以本節為準。D8 的另一個理由仍成立：舊目錄裡有還在用的檔（`plans/kernel/scripts/mutations.json` 12-16 還在改、32 個非 md 引用），所以下面**只搬文件，不搬還在用的檔**。
+
+**現況的量**（`origin/gyo2`，12-19）
+
+- AGENTS.md 52 行；HANDOFF「現況」30 行、「決定」1310 行、「經過」169 行。
+- `docs/architecture/target/v2/` 頂層 277 項：宣告 142、核准頁 52、研究 14、報告 3、其他 66（含權威文件）。進行中的和已結束的混在同一層。
+- 舊 HANDOFF 23 份在 22 個目錄；dev_log 583 份。
+
+**三層的定義與移動的時機**（都綁在已經會發生的事件上，由腳本做，不靠 Agent 記得）
+
+| 層 | 放什麼 | 誰讀 | 何時移出 |
+|---|---|---|---|
+| cache | AGENTS.md（含 @ 匯入的檔）、HANDOFF「現況」 | 每個會話都載入 | 不移出；整份覆寫，有上限 |
+| 熱庫 | 權威文件（現行設計，長期留在熱庫）；進行中批次的宣告、核准頁、研究、dev_log；HANDOFF 上次里程碑以來的決定列 | 碰到相關檔案才讀 | 批次文件：該批 PR 合併時；決定列：里程碑時 |
+| 冷庫 | 已結束批次的宣告、核准頁、研究、dev_log；舊 HANDOFF；舊線的 md | **Agent 搜不到**；只能按代號查 | 只進不出 |
+
+- **cache 的上限**（可以數；本機檢查核對，`harness-hooks` 保證檢查一定跑）：
+  - AGENTS.md 本身 ≤ 60 行（現在 52）。
+  - AGENTS.md 加上它 @ 匯入的檔，總位元組 ≤ `resident-trim` 做完後的實測值 × 1.1（數字在 resident-trim 落地時寫死）。
+  - HANDOFF「現況」≤ 40 行（現在 30）。
+  - 超過時不能靠縮短字句，要拿掉一項。這條是給寫的人的規定，檢查只看數字。
+- **熱庫→冷庫**：
+  - 每份批次文件第一行標 `<!-- batch: <批次代號> -->`。dev_log 本來就以代號命名。
+  - 合併步驟（`-1216-merge-when-done`）加一步：由腳本把該批代號的文件 `git mv` 到冷庫，和合併後的 HANDOFF 列同一個 commit。這只是在既有步驟裡加一個腳本呼叫，不改合併條件。
+  - dev_log 照「每批都寫」的規則寫在熱庫，隨批次一起進冷庫。
+- **冷庫的位置**：repo 根目錄的 `archive/`，裡面照原路徑放（例：`archive/docs/architecture/plans/kernel/HANDOFF.md`）。原路徑保留，按代號查時看得出原本在哪。
+
+**hook：不讓 Agent 去找冷庫**
+
+- 用 PreToolUse hook。`Grep`、`Glob`、`Read` 的路徑參數落在 `archive/` 底下時就擋，回一行：「冷庫；要查請用 `cold_lookup <代號>`」。
+- `Bash` 指令字面出現 `archive/` 時也擋，例外是 `cold_lookup`。
+- **按代號查**：`tools/cold_lookup.py <代號>`，只接受代號，不接受自由的搜尋字串。它在 `archive/` 裡找出該代號的檔與段落，印出有上限的內容。這是讀冷庫唯一的路。
+- **擋不住的地方**（照實寫）：
+  1. 從上層目錄的遞迴搜尋（例：`git grep foo`、`grep -r foo docs/..`），指令裡不會出現 `archive/`，Bash 的字面比對擋不到。補法：在 repo 根目錄放 `.ignore` 列出 `archive/`，ripgrep 系的搜尋會跳過。**Claude Code 的 Grep 工具會不會照 `.ignore` 跳過，未確認**，實作時用反例驗：在冷庫放一個獨有字串，從根目錄搜，命中要是 0。`git grep` 不看 `.ignore`，仍會漏；先量不先加規則：hook 記下每次擋下的指令；里程碑時用 10.6 的會話紀錄，數有幾次 Read 或輸出的路徑落在 `archive/`，就是漏抓次數。
+  2. 使用者自己或圖書管理員要整理冷庫時：hook 依環境變數 `GYO_COLD_ACCESS=1` 放行，由使用者在該會話設定，Agent 不自己設。
+- 照 A-best「強制的集合要小」：這個 hook 和本機檢查的 hook 是全部的 hook。里程碑時，擋下次數是 0 而且漏抓也是 0 的話，表示沒人去找冷庫，hook 照 10.2 的規則可以拿掉。
+
+**一次性的搬家**
+
+- 已結束批次的文件、舊 HANDOFF、舊線的 md 第一次搬進冷庫：分類交**圖書管理員**（docs 資料夾結構由他決定），本卡出腳本與名單草稿。
+- 判準：代號對到的 PR 已合併、而且沒有其他進行中的卡引用，就移；拿不準的留在熱庫。
+- 還在用的檔（`scripts/`、`mutations*.json`、被程式引用的）一律不搬。
+- **連結**：熱庫文件裡指向被搬走檔案的連結會斷。搬家腳本同時把這些連結改寫成 `archive/` 的新路徑（連結本身不會被 hook 擋，要讀時再走 `cold_lookup`）。`harness-dead-refs` 的檢查涵蓋 `archive/`。
+- **時機**：搬到 master 之後、`handoff-split` 同一時段（兩者都動 HANDOFF 與 v2 資料夾，分開做會衝突兩次）。
+
+**批次** `harness-cold-store`：本卡 Opus／high（hook 屬強制機制，用錯會讓 Agent 讀不到現況），審查：設計審查 Opus／high＋純淨 Code Review Opus／high（工具，非機制級），估 6～10 h，在 process-doc 時和其他批一起重估。
+
+**驗收**（反例要先失敗）：
+1. 在冷庫放獨有字串：`Grep`、`Glob`、`Read`、`Bash` 帶 `archive/` 都被擋；`cold_lookup <代號>` 讀得到。
+2. 從根目錄搜該字串的命中數，照實記下（Grep 工具與 `git grep` 分開記）。
+3. 合併腳本把一個測試批次的文件移進冷庫，連結改寫後 `dead-refs` 檢查為 0。
+4. cache 上限：故意讓「現況」寫到 41 行，本機檢查要失敗。
+
+**停止條件**：
+- 一次性搬家時，拿不準的檔超過 20 份，就停下交圖書管理員和主會話，不自己判。
+- 任一驗收項做不到（例：Grep 工具不照 `.ignore`，又找不到別的方法），就停下回報，不加更多規則去補。
