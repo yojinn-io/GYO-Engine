@@ -220,3 +220,132 @@ TEST_CASE("scenario: a client connecting in a frame without a fixed step: every 
     }
     CHECK_MESSAGE(sawWithoutStep, "one of the two runs has the third client join in a frame without a step");
 }
+
+// ---- R1 with Peers ready in neighbouring frames (net 8; world-generation-gate declaration revision 2, R1 after
+// PeerReady): a join's message is written in a frame without a step while another Peer has not been sent this tick
+// (it connects or waits for its client World's resync). The message waits in the outbox for the next tick, also for
+// the Peers that were sent this tick.
+
+namespace {
+
+struct NeighbourRun {
+    // Frames without a step in which a join's message was written while a Peer that was sent this tick and a Peer
+    // that was not were both there.
+    int premiseFrames = 0;
+    std::vector<std::uint64_t> expected, sentToPeer;
+};
+
+// Two clients; the second is built `delay` frames after the first. The server runs half a step a frame.
+NeighbourRun RunNeighbourJoins(const int delay) {
+    auto clock = std::make_shared<N::NetTime>(0);
+    auto reader = [clock] { return *clock; };
+    std::vector<std::pair<N::MemoryLink, N::MemoryLink>> links;
+    for (int i = 0; i < 2; ++i) {
+        N::MemoryLinkSettings settings;
+        settings.seed = static_cast<std::uint64_t>(60 + i);
+        links.push_back(N::MemoryLink::Pair(settings));
+    }
+    const GameRules rules{1, false};
+    End server = GameEnd(N::NetRole::Server, rules);
+    server.net.link = std::make_shared<HubLink>(std::vector<N::MemoryLink>{links[0].first, links[1].first});
+    server.net.clock = reader;
+    server.net.seed = 6;
+    server.build = [rules](O::WorldSetup& s) {
+        RegisterGame(s, rules);
+        s.Registrar().Resource<Joins>({.name = "Joins"});
+        K::SystemOptions options = N::Detail::MountedAt("AnnounceJoins", "Update");
+        options.mounts.front().conditions.push_back(N::OnServer());
+        s.Registrar().AddSystem<&AnnounceJoins>(std::move(options));
+        s.Prepare([](K::World& world) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            world.SetResource(Joins{});
+            world.SetResource(W::TimeSampling{7'812'500, W::SamplingMode::ManualDelta});
+            return {};
+        });
+    };
+    auto builtServer = O::Product::Build(Describe(server), Units(true));
+    REQUIRE_MESSAGE(static_cast<bool>(builtServer), Reported(builtServer));
+    auto& match = **builtServer;
+    std::vector<std::unique_ptr<O::Product>> clients;
+    auto addClient = [&](const int i) {
+        End client = GameEnd(N::NetRole::Client, rules);
+        client.range = E::EntityIdsOptions{static_cast<K::EntityId>(200'001 + i * 100'000), static_cast<K::EntityId>(300'000 + i * 100'000)};
+        client.net.link = std::make_shared<N::MemoryLink>(links[static_cast<std::size_t>(i)].second);
+        client.target.server = N::MemoryLink::EndpointA();
+        client.target.userId = static_cast<std::uint64_t>(i + 1);
+        client.net.clock = reader;
+        auto built = O::Product::Build(Describe(client), Units(true));
+        REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
+        clients.push_back(std::move(*built));
+    };
+    NeighbourRun run;
+    auto& serverWorld = match.World("Net").GetWorld();
+    // Whether a Peer of the server World was sent the tick (its ledger's last sent tick).
+    const auto sentAt = [&serverWorld](const K::EntityId peer, const std::uint64_t tick) {
+        const auto* ledger = serverWorld.Get<N::PeerLedger>(peer);
+        return ledger != nullptr && ledger->lastSentTick && *ledger->lastSentTick == tick;
+    };
+    // The Peer entities of the server World.
+    const auto peerEntities = [&serverWorld] {
+        std::vector<K::EntityId> peers;
+        for (const K::EntityId id : serverWorld.Entities()) {
+            if (serverWorld.Get<N::Peer>(id) != nullptr) peers.push_back(id);
+        }
+        return peers;
+    };
+    addClient(0);
+    for (int frame = 0; frame < 160; ++frame) {
+        if (frame == delay) addClient(1);
+        const std::uint64_t tickBefore = serverWorld.Resource<W::Tick>()->value;
+        const std::size_t joinsBefore = serverWorld.Resource<Joins>()->list.size();
+        const std::vector<K::EntityId> peersBefore = peerEntities();
+        bool sentBefore = false, notSentBefore = false;
+        for (const K::EntityId peer : peersBefore) (sentAt(peer, tickBefore) ? sentBefore : notSentBefore) = true;
+        REQUIRE(static_cast<bool>(match.RunFrame()));
+        const bool withoutStep = serverWorld.Resource<W::Tick>()->value == tickBefore;
+        const bool joinWritten = serverWorld.Resource<Joins>()->list.size() > joinsBefore;
+        // A Peer spawned in this frame had not been sent this tick either.
+        notSentBefore = notSentBefore || peerEntities().size() > peersBefore.size();
+        if (withoutStep && joinWritten && sentBefore && notSentBefore) ++run.premiseFrames;
+        for (auto& client : clients) REQUIRE(static_cast<bool>(client->RunFrame()));
+        for (auto& link : links) link.first.Advance();
+        *clock += Ms(16);
+    }
+    // Each client is sent the message of every join from its own on.
+    const auto& joins = serverWorld.Resource<Joins>()->list;
+    REQUIRE(joins.size() == 2);
+    for (std::uint64_t user = 1; user <= 2; ++user) {
+        std::uint64_t own = 0, expected = 0;
+        for (const auto& [frame, id] : joins) {
+            if (id == user) own = frame;
+        }
+        for (const auto& [frame, id] : joins) expected += frame >= own ? 1 : 0;
+        run.expected.push_back(expected);
+        std::uint64_t sent = 0;
+        for (const K::EntityId id : serverWorld.Entities()) {
+            const auto* peer = serverWorld.Get<N::Peer>(id);
+            if (peer != nullptr && peer->userId == user) sent = serverWorld.Get<N::PeerLedger>(id)->serverMessagesSent;
+        }
+        run.sentToPeer.push_back(sent);
+    }
+    return run;
+}
+
+} // namespace
+
+TEST_CASE("scenario: Peers ready in neighbouring frames across a frame without a step: a join's message reaches the Peer sent that tick (R1)") {
+    int premiseRuns = 0;
+    for (int delay = 0; delay < 5; ++delay) {
+        CAPTURE(delay);
+        const NeighbourRun run = RunNeighbourJoins(delay);
+        if (run.premiseFrames > 0) ++premiseRuns;
+        for (std::size_t i = 0; i < 2; ++i) {
+            CAPTURE(i);
+            // R1 says nothing is lost; whether a message written before a Peer was ready reaches it is not asked here.
+            CHECK_MESSAGE(run.sentToPeer[i] >= run.expected[i],
+                          "[nt-r1-neighbours] each Peer is sent every server message written since it was ready: "
+                              << run.sentToPeer[i] << " of " << run.expected[i]);
+        }
+    }
+    CHECK_MESSAGE(premiseRuns > 0, "[nt-r1-neighbours-premise] a run writes a join's message in a frame without a step "
+                                   "while one Peer was sent the tick and another was not");
+}

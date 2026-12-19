@@ -97,13 +97,17 @@
     },
     {
       "id": "tt2-role-backend-fixed",
-      "what": "A role reports a fixed backend instead of its own Waiter's",
+      "what": "A role reports a fixed backend instead of its own Waiter's (darwin and win32 only: on Linux the Waiter's backend is always ConditionVariable, the fixed value, so the mutant is equivalent there)",
       "file": "engine/core/threads/src/RoleThread.cpp",
       "find": "    return state_->waiter.Backend();\n",
       "replace": "    return Time::WaitBackend::ConditionVariable;\n",
       "target": "gyo_threads_tests",
       "cases": "*backend of its own Waiter*",
-      "expect": "CHECK\\( role.WaitBackend\\(\\) == waiter->Backend\\(\\) \\) is NOT correct"
+      "expect": "CHECK\\( role.WaitBackend\\(\\) == waiter->Backend\\(\\) \\) is NOT correct",
+      "platforms": [
+        "darwin",
+        "win32"
+      ]
     },
     {
       "id": "wp-submit-after-stop",

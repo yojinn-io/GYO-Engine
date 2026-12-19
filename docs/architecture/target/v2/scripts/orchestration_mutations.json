@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the orchestration skeleton batch (docs/architecture/target/v2/orchestration-skeleton-declaration.zh-Hant.md, section 9; ids or-). Behaviour tests only: the scans of section 7.4 wait for the scenario segment (v8-arch-gyo2-guards-after-mechanism-stable). G-8 (Fable/high, build/evidence/gyo2-orchestration-skeleton/segment1/g8-check-fable-high.md) added g8- candidates; not added (with the reason): g8-owner-seq-constant: no observable behaviour of the owner sequence (the kernel only compares owners for equality); g8-replace-inside-run-unchecked: equivalent under test: the kernel asserts too (W-3), GYO_CHECK_ASSERTS takes any assertion; g8-old-registry-first: undefined behaviour (use after free) without a sanitizer: not a reliable mutant; g8-carry-box-kept: equivalent for the carried types (one int; move equals copy). v8-arch-gyo2-broken-world-ends-product (user decision, merge approval item 4): one broken World ends the Product. Retired with their property: or-carry-held-dropped (the holding place is gone (an empty place ends the Product; g8s-drop-old-held-dropped guards the values a DropOldFirst replacement takes out)); or-d1-hold-not-old (an interrupted World is not replaced any more); g8-runon-unchecked (RunOn checks nothing now; Ended() at each entry point does (or-ended-*)); g8-runframe-interrupted-unchecked (or-ended-runframe-unchecked); g8-insert-empty-place-code (or-ended-insert-unchecked and or-ended-code-swapped). Rewritten for the new code (find only, or as noted in what): or-gi-last-world, or-gi-error-ignored, g8-gi-flag-only-on-success, or-runschedule-no-gameinit, g8s-runschedule-gameinit-after, or-drop-old-later, g8-frame-list-reversed, g8-frame-error-ignored, g8-replace-gameinit-skipped-on-new, g8-swap-keeps-old-lists, g8-throw-no-giveback, g8s-drop-old-held-dropped, or-d4-empty-first-counted. Added: or-ended-*, or-failure-*, or-drop-fail-*, or-throw-*, or-run-throw-unrecorded. The same day the user took the logging back out (logging is a mechanism of its own, not part of the orchestration layer): the log parameter and its or-log-* mutants never landed; or-failure-logged guards that the layer does not log. time-events step 4 (v8-arch-gyo2-time-events, declaration 6.1 G2 and G6): retired or-gi-domain-unchecked (G2: a game initialization schedule no longer belongs to a domain, D-E12 left the kernel) and or-failure-no-domain (G6: WorldFailure carries no domain); rewrote or-failure-no-tick and or-failure-text-no-tick for the sync point number. time-events step 4 adds the or-skeleton- mutants of the default schedule skeleton (O-4; declaration 3.6). time-events step 6 adds sc-s2-real-time-carried (scenario segment 2, S2-8: RealTime is not carried over a World replacement).",
+ "description": "Declared mutants of the orchestration skeleton batch (docs/architecture/target/v2/orchestration-skeleton-declaration.zh-Hant.md, section 9; ids or-). Behaviour tests only: the scans of section 7.4 wait for the scenario segment (v8-arch-gyo2-guards-after-mechanism-stable). G-8 (Fable/high, build/evidence/gyo2-orchestration-skeleton/segment1/g8-check-fable-high.md) added g8- candidates; not added (with the reason): g8-owner-seq-constant: no observable behaviour of the owner sequence (the kernel only compares owners for equality); g8-replace-inside-run-unchecked: equivalent under test: the kernel asserts too (W-3), GYO_CHECK_ASSERTS takes any assertion; g8-old-registry-first: undefined behaviour (use after free) without a sanitizer: not a reliable mutant; g8-carry-box-kept: equivalent for the carried types (one int; move equals copy). v8-arch-gyo2-broken-world-ends-product (user decision, merge approval item 4): one broken World ends the Product. Retired with their property: or-carry-held-dropped (the holding place is gone (an empty place ends the Product; g8s-drop-old-held-dropped guards the values a DropOldFirst replacement takes out)); or-d1-hold-not-old (an interrupted World is not replaced any more); g8-runon-unchecked (RunOn checks nothing now; Ended() at each entry point does (or-ended-*)); g8-runframe-interrupted-unchecked (or-ended-runframe-unchecked); g8-insert-empty-place-code (or-ended-insert-unchecked and or-ended-code-swapped). Rewritten for the new code (find only, or as noted in what): or-gi-last-world, or-gi-error-ignored, g8-gi-flag-only-on-success, or-runschedule-no-gameinit, g8s-runschedule-gameinit-after, or-drop-old-later, g8-frame-list-reversed, g8-frame-error-ignored, g8-replace-gameinit-skipped-on-new, g8-swap-keeps-old-lists, g8-throw-no-giveback, g8s-drop-old-held-dropped, or-d4-empty-first-counted. Added: or-ended-*, or-failure-*, or-drop-fail-*, or-throw-*, or-run-throw-unrecorded. The same day the user took the logging back out (logging is a mechanism of its own, not part of the orchestration layer): the log parameter and its or-log-* mutants never landed; or-failure-logged guards that the layer does not log. time-events step 4 (v8-arch-gyo2-time-events, declaration 6.1 G2 and G6): retired or-gi-domain-unchecked (G2: a game initialization schedule no longer belongs to a domain, D-E12 left the kernel) and or-failure-no-domain (G6: WorldFailure carries no domain); rewrote or-failure-no-tick and or-failure-text-no-tick for the sync point number. time-events step 4 adds the or-skeleton- mutants of the default schedule skeleton (O-4; declaration 3.6). time-events step 6 adds sc-s2-real-time-carried (scenario segment 2, S2-8: RealTime is not carried over a World replacement). Health H close (v8-arch-gyo2-health-h-close): or-gi-error-ignored, g8-beforeswap-failure-swaps, g8s3-select-private-dep-unchecked, ur-default-needs-unlisted-allowed and ur-follow-without-dependencies expect what they now fail with (each still fails its named case; another check comes first). Health H close: g8-bare-world-no-own-register (skipping the product's own Register when it has no build) is retired. Without a unit and a build, that Register only adds to the Kernel's owners a name nothing reads (owners have no public read); the World's Registry freezes on the orchestration layer's own Register (WorldGeneration, O-2) whatever the skeleton, so the case 'O-2: the product's own build' passes under it. O-2 no longer says the product's own build always goes through one Register. Whether that Register should exist is a follow-up of the batch plan (the next batch that touches orchestration).",
  "mutants": [
   {
    "id": "or-configure-skipped",
@@ -174,13 +174,13 @@
   },
   {
    "id": "or-gi-error-ignored",
-   "what": "O-1: a failing game initialization schedule does not stop RunFrame (find rewritten for v8-arch-gyo2-broken-world-ends-product); expect is the kernel assertion: the next schedule now runs on the interrupted World, RunOn no longer checks",
+   "what": "O-1: a failing game initialization schedule does not stop RunFrame (find rewritten for v8-arch-gyo2-broken-world-ends-product); expect is the kernel's assertion that an interrupted World is only read: the next frame writes WorldGeneration first (since c361eb885)",
    "file": "engine/orchestration/src/Product.cpp",
    "find": "        if (auto ran = RunOn(worlds_.front(), schedule, \"RunGameInit\"); !ran) return ran;",
    "replace": "        static_cast<void>(RunOn(worlds_.front(), schedule, \"RunGameInit\"));",
    "target": "gyo_orchestration_tests",
    "cases": "O-1: a failing game initialization*",
-   "expect": "GYO_ASSERT failed: world\\.state_ == WorldState::Ready"
+   "expect": "GYO_ASSERT failed: mode == Detail::kModeRead"
   },
   {
    "id": "or-insert-before-as-after",
@@ -450,16 +450,6 @@
    "guards": [
     "orchestration O-2"
    ]
-  },
-  {
-   "id": "g8-bare-world-no-own-register",
-   "what": "G-8 candidate (g8-check-fable-high.md)",
-   "file": "engine/orchestration/src/Product.cpp",
-   "find": "    auto own = registry->Register(Kernel::RegistrationOwner{name_, static_cast<std::uint32_t>(units_.size())},",
-   "replace": "    auto own = !world.build ? Base::Result<void, Kernel::KernelError>{} : registry->Register(Kernel::RegistrationOwner{name_, static_cast<std::uint32_t>(units_.size())},",
-   "target": "gyo_orchestration_tests",
-   "cases": "O-2: the product's own build*",
-   "expect": "TEST CASE:  O\\-2: the product's own build"
   },
   {
    "id": "g8-frame-insertions-dropped",
@@ -779,13 +769,13 @@
   },
   {
    "id": "g8-beforeswap-failure-swaps",
-   "what": "G-8 candidate: restore: case 4* | \\[or\\-restore\\-fail\\-b\\] replaced despite",
+   "what": "a replacing World whose schedule before the swap fails is swapped in anyway (G-8 candidate); expect is the kernel's assertion that an interrupted World is only read: the swap writes WorldSwap into it (since b69057fc5), before the case's own check",
    "file": "engine/orchestration/src/Product.cpp",
    "find": "                giveBack(moved);\n                return fail(FromKernel(OrchestrationErrorCode::ReplaceScheduleFailed,\n                                       \"schedule \" + Quoted(schedule) + \" on the new World \" + Quoted(name) + \" failed\",\n                                       std::move(ran).error()));",
    "replace": "                break;",
    "target": "gyo_orchestration_tests",
    "cases": "restore: case 4*",
-   "expect": "\\[or\\-restore\\-fail\\-b\\] replaced despite"
+   "expect": "GYO_ASSERT failed: mode == Detail::kModeRead"
   },
   {
    "id": "g8-carry-after-prepare",
@@ -1327,7 +1317,7 @@
   },
   {
    "id": "g8s3-select-private-dep-unchecked",
-   "what": "step 3 G-8 (S4): g8s3-select-private-dep-unchecked",
+   "what": "step 3 G-8 (S4): a carried unit's private in-World dependency may be left out; the register check stops at its first failing case, follow_listed_without_dependency (added before private_needed_not_listed by v8-arch-gyo2-boot-logo), as for ur-select-dep-unchecked",
    "file": "build/cmake/GyoUnitRegistry.cmake",
    "find": "        foreach(dep IN LISTS depends private)\n            get_property(dep_library_only",
    "replace": "        foreach(dep IN LISTS depends)\n            get_property(dep_library_only",
@@ -1337,7 +1327,7 @@
     "-P",
     "tests/common/cmake/UnitRegistryTests.cmake"
    ],
-   "expect": "Invalid\\ unit\\ register\\ case\\ 'private_needed_not_listed'\\ was\\ accepted",
+   "expect": "Invalid\\ unit\\ register\\ case\\ 'follow_listed_without_dependency'\\ was\\ accepted",
    "timeout": 300
   },
   {
@@ -1737,7 +1727,7 @@
   },
   {
    "id": "ur-default-needs-unlisted-allowed",
-   "what": "step 3 G-8 follow-up: a default Module may depend on an in-World row that is not default",
+   "what": "step 3 G-8 follow-up: a default Module may depend on an in-World row that is not default; default_on_follow (v8-arch-gyo2-boot-logo) and default_needs_listed fail at the same check, the first one listed stops the script",
    "file": "build/cmake/GyoUnitRegistry.cmake",
    "find": "            if(default_on AND NOT dep_library_only AND NOT dep_default)\n",
    "replace": "            if(FALSE)\n",
@@ -1747,7 +1737,7 @@
     "-P",
     "tests/common/cmake/UnitRegistryTests.cmake"
    ],
-   "expect": "Invalid\\ unit\\ register\\ case\\ 'default_needs_listed'\\ was\\ accepted",
+   "expect": "Invalid\\ unit\\ register\\ case\\ '(default_on_follow|default_needs_listed)'\\ was\\ accepted",
    "timeout": 300
   },
   {
@@ -4056,7 +4046,7 @@
   },
   {
    "id": "ur-follow-without-dependencies",
-   "what": "default follow: a Module is carried although an in-World unit it depends on is not",
+   "what": "default follow: a Module is carried although an in-World unit it depends on is not; the selection's own dependency check (gyo_unit_selection) then stops the case that expects it left out",
    "guards": [
     "orchestration O-6",
     "boot-logo-declaration Q1"
@@ -4070,7 +4060,7 @@
     "-P",
     "tests/common/cmake/UnitRegistryTests.cmake"
    ],
-   "expect": "follow:\\ carried\\ with\\ its\\ dependencies,\\ not\\ without",
+   "expect": "'logo'\\ depends\\ on\\ 'draw',\\ which\\ the\\ product\\ does\\ not",
    "timeout": 300
   },
   {

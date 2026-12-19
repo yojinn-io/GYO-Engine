@@ -492,16 +492,17 @@ TEST_CASE("IsNativePathWithin reads a root that ends in a separator as the direc
 }
 
 TEST_CASE("IsNativePathWithin reads a trailing separator the same way when the OS cannot resolve the root") {
-    // A directory nobody may read makes OS::Files::ResolvedPath fail (not a missing component), so both paths
-    // are compared as written. Where permissions do not stop this process (Windows, a superuser) the paths
-    // resolve and the answer is the same.
+    // A link to itself makes OS::Files::ResolvedPath fail (a loop, not a missing component) for every user, a
+    // superuser too, where a directory nobody may read would not: both paths are compared as written.
     const UserTree tree;
-    tree.Write("locked/root/doc.json", "");
     std::error_code error;
-    std::filesystem::permissions(tree.Path("locked"), std::filesystem::perms::none, error);
-    const bool inside = Within(tree.Native("locked/root/doc.json"), tree.Native("locked/root") + "/");
-    std::filesystem::permissions(tree.Path("locked"), std::filesystem::perms::owner_all, error);
-    CHECK(inside);
+    std::filesystem::create_directory_symlink(tree.Path("loop"), tree.Path("loop"), error);
+    if (error) {
+        // Windows needs Developer Mode or a privilege to create links (as in tests/common/os/FilesTests.cpp).
+        MESSAGE("symbolic links unavailable here: " << error.message());
+        return;
+    }
+    CHECK(Within(tree.Native("loop/root/doc.json"), tree.Native("loop/root") + "/"));
 }
 
 TEST_CASE("IsNativePathWithin refuses a namespace prefix as the file mapping does") {

@@ -357,7 +357,8 @@ struct Sample {
     std::unique_ptr<O::Product> server, client;
 
     Sample(const N::MemoryLinkSettings& link, const std::int64_t serverStepsPerFrame, const std::uint32_t valueBudget = 0,
-           const bool reshape = false, const std::function<std::shared_ptr<N::Link>(N::MemoryLink)>& serverLink = {})
+           const bool reshape = false, const std::function<std::shared_ptr<N::Link>(N::MemoryLink)>& serverLink = {},
+           std::shared_ptr<R::RollbackStrategy> clientStrategy = std::make_shared<R::StateRollbackStrategy>())
         : links(N::MemoryLink::Pair(link)) {
         auto reader = [now = clock] { return *now; };
         auto serverReader = [now = clock, ahead = serverAhead] { return *now + *ahead; };
@@ -380,7 +381,7 @@ struct Sample {
         REQUIRE_MESSAGE(static_cast<bool>(builtServer), Reported(builtServer));
         server = std::move(*builtServer);
         auto description = Describe(c);
-        description.worlds[0].options.Set(R::RollbackOptions{std::make_shared<R::StateRollbackStrategy>()});
+        description.worlds[0].options.Set(R::RollbackOptions{std::move(clientStrategy)});
         auto builtClient = O::Product::Build(std::move(description), Units(true));
         REQUIRE_MESSAGE(static_cast<bool>(builtClient), Reported(builtClient));
         client = std::move(*builtClient);
@@ -892,28 +893,67 @@ TEST_CASE("k3: a value of a component that does not roll back, come while its en
     CHECK_MESSAGE(gated.tintSame, "K3: a value of a component that does not roll back, come before the entity is in the World, waits for it");
 }
 
-// Both ends run from the start, but the link delivers nothing until the server is past step 33 (crates from step
-// 30; the link's latency is one Advance and Advance is not called before): the client has recorded steps without a Peer entity when it connects. The clock sync puts the client ahead
-// of the server, so its first confirmed points lie before the step it connected at, and the crates the server says
-// entered make those rollbacks run: they go back past the birth of the client's own Peer entity, which the net
-// Module spawns outside the step (ReceiveNet). The Peer is the connection's, not the game's state: a rollback
-// leaves it alone (the rollback Module's KeepThroughRollback, lightyear's DisableRollback).
+namespace {
+
+// The official strategy, noting each rollback it makes: the step it goes back to and the last step run then.
+class NotedRollbacks final : public R::RollbackStrategy {
+public:
+    struct Rollback {
+        std::uint64_t target = 0;
+        std::uint64_t from = 0;
+    };
+    std::vector<Rollback> rollbacks;
+
+    [[nodiscard]] std::string_view Name() const override { return official_.Name(); }
+    void Check(R::CheckContext& context) override { official_.Check(context); }
+    GYO::Engine::Base::Result<void, K::KernelError> Record(R::RecordContext& context) override { return official_.Record(context); }
+    GYO::Engine::Base::Result<void, K::KernelError> Decide(R::DecideContext& context) override { return official_.Decide(context); }
+    GYO::Engine::Base::Result<void, K::KernelError> Restore(R::RestoreContext& context) override {
+        rollbacks.push_back({context.Target(), context.Tick()});
+        return official_.Restore(context);
+    }
+    GYO::Engine::Base::Result<void, K::KernelError> Resimulate(R::ResimulateContext& context) override {
+        return official_.Resimulate(context);
+    }
+    GYO::Engine::Base::Result<void, K::KernelError> Correct(R::CorrectContext& context) override { return official_.Correct(context); }
+    [[nodiscard]] std::uint32_t DefaultInputLength() const noexcept override { return official_.DefaultInputLength(); }
+
+private:
+    R::StateRollbackStrategy official_;
+};
+
+} // namespace
+
+// The client World starts kServerLate frames before the server World, and the link delivers nothing until the server
+// is past step 33 (crates from step 30; the link's latency is one Advance and Advance is not called before): the
+// client has recorded steps without a Peer entity when it connects, and its step count is ahead of the server's. The
+// net Module spawns the client's own Peer entity outside the step (ReceiveNet), so the steps recorded before the frame
+// it appears in have no Peer. The client does not sync its clock before it binds (net, the World generation gate), so
+// only a client ahead of the server from the start puts the first confirmed points, and the rollbacks the crates the
+// server says entered make, before the Peer's birth: the case asserts that rollback first. The Peer is the
+// connection's, not the game's state: a rollback leaves it alone (the rollback Module's KeepThroughRollback,
+// lightyear's DisableRollback).
 TEST_CASE("k3: the client's own Peer entity outlives the rollbacks to points before it connected") {
     N::MemoryLinkSettings link;
     link.seed = 5;
     link.aToB.fixedDelaySteps = 1;
     link.bToA.fixedDelaySteps = 1;
-    Sample sample(link, 1);
+    auto noted = std::make_shared<NotedRollbacks>();
+    Sample sample(link, 1, 0, false, {}, noted);
+    // Within the official strategy's depth (20 steps): a rollback further back is given up.
+    constexpr int kServerLate = 8;
     K::EntityId peer = 0;
+    // The first step recorded with the Peer: the one after the last step run before the frame that spawned it.
     std::uint64_t bornAt = 0;
     for (int frame = 0; frame < 120 && peer == 0; ++frame) {
-        REQUIRE(static_cast<bool>(sample.server->RunFrame()));
+        const std::uint64_t before = sample.ClientTick();
+        if (frame >= kServerLate) REQUIRE(static_cast<bool>(sample.server->RunFrame()));
         REQUIRE(static_cast<bool>(sample.client->RunFrame()));
         // Nothing is delivered before the server is past step 33.
-        if (frame >= 33) sample.links.first.Advance();
+        if (frame >= 33 + kServerLate) sample.links.first.Advance();
         *sample.clock += Ms(16);
         peer = sample.ClientWorld().Resource<N::NetWorldLink>()->clientPeer;
-        bornAt = sample.ClientTick();
+        bornAt = before + 1;
     }
     REQUIRE_MESSAGE(peer != 0, "the client connects");
     for (int i = 0; i < 40; ++i) {
@@ -923,7 +963,12 @@ TEST_CASE("k3: the client's own Peer entity outlives the rollbacks to points bef
         *sample.clock += Ms(16);
     }
     CAPTURE(bornAt);
-    REQUIRE_MESSAGE(sample.Replica().inboxConfirmed.has_value(), "values were confirmed (the rollbacks ran)");
+    std::uint64_t pastBirth = 0;
+    for (const NotedRollbacks::Rollback& rollback : noted->rollbacks) {
+        if (rollback.from >= bornAt && rollback.target < bornAt) ++pastBirth;
+    }
+    REQUIRE_MESSAGE(pastBirth > 0, "[nt-k3-premise] a rollback made after the Peer was born goes back to a step before it ("
+                                       << noted->rollbacks.size() << " rollbacks)");
     CHECK_MESSAGE(sample.ClientWorld().Alive(peer), "[nt-k3-peer-kept] the client's Peer entity is still alive");
     CHECK(sample.Peer(sample.ClientWorld()) == peer);
 }
