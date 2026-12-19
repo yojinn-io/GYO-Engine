@@ -43,7 +43,6 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${gyo_sdl3_patche
 FetchContent_Declare(SDL3
     URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.22/SDL3-3.4.22.tar.gz
     URL_HASH SHA256=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     PATCH_COMMAND "${CMAKE_COMMAND}"
                   -DSOURCE_DIR=<SOURCE_DIR>
                   "-DPATCH_DIR=${CMAKE_CURRENT_LIST_DIR}/patches"
