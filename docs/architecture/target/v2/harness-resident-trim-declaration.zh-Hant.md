@@ -2,6 +2,7 @@
 # 事前宣告：常駐規則的修剪（`harness-resident-trim`，2026-12-20）
 
 批次代號：`v8-arch-gyo2-harness-resident-trim`。規格：`harness-adjustment-proposal.zh-Hant.md`（以下稱「方案」）第 2 節表 `harness-resident-trim` 列、第 3 節表最後一欄標 `resident-trim` 的各列、第 4 節 D2、第 6 節 U5、10.9「cache 的上限」。
+**核准**（主會話 12-20）：照宣告做；Q1 選 A（`:35` 改成「調査が必要な部分だけ」，對齊使用者 11-19 的原話，不算改意思）；T7 照寫（C4 的方向已在 to-master 宣告 7.1 第 12 項定案，句子由主會話先給使用者看過）。
 基準：origin/master `d7c0a3238`（#545 合併後）。**依賴 #548**（push 關卡的重導向修正，未合併）：兩者都改 `build/ci/local/local_check.py`，但段落不同（#548 改 push 的判讀，本批改文件段）；動工時先 `merge origin/master`，#548 若還沒合併，就等它合併後再改 `local_check.py`，避免兩個規則類 PR 在同一檔上衝突。
 
 ## 1. 開卡 brief 的固定項
