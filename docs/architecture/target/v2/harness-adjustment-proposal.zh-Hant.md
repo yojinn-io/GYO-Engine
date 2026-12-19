@@ -328,7 +328,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 
 ### 10.2 對主會話框架的意見
 
-**同意**：流程四要素（環節的產出與關卡、失敗退回、風險 × 驗證器、里程碑校準）；先量再加速；`harness-process-doc` 當主軸；拿掉 `harness-mutation-ledger`；建置設定掛點＋mold、`harness-hooks` 先不做。
+**同意**：流程四要素（環節的產出與關卡、失敗退回、風險 × 驗證器、里程碑校準）；先量再加速；`harness-process-doc` 當主軸；拿掉 `harness-mutation-ledger`；建置設定掛點＋mold 先不做。`harness-hooks` 改判（見 10.2 第 2 點、10.5）。
 
 **修改**：
 1. **「快」要先定義成可量的數**：從動工前核准到合併的時間，再拆成各環節。**不新增手動紀錄**（主會話 12-19：手動記錄是新負擔，也會漏）：時刻從既有資料算（PR 事件、commit、CI run），`pr-timing/analyze.py`、`gaps.py` 收成里程碑校準用的工具，里程碑時跑一次。資料裡沒有的時刻（核准的時點等）列成限制。
@@ -342,6 +342,11 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
      - 回歸 4 次中的 `os.boundary_guard`：本機跑全 `ctest -L cpu`，不只相關測試（49711025604 的教訓）。
      - 其他平台差異 3 次、跟上後的交互 2 次、偶發 1 次：本機抓不到，留給 L1；交互那 2 次歸到下一點的「合併順序與相依」。
      - CI 本身 3 次：不是程式的問題，從失敗率裡分開算。
+     - **保證本機檢查一定被執行：hook**（主會話 12-19 改判；使用者問「hook不用嗎？給我一個理由」）。49711025604 就是「本機只跑相關測試、沒跑全 ctest」，而且當時已有對應的規則；依 [decision-record](decision-record/README.zh-Hant.md) 4.2／4.3，寫成判斷原則的規則常沒觸發，本機檢查只寫在流程文件裡會重演。hook 把可以數的關卡變成一定執行的手段，本身不加速，但本機檢查要靠它才有效。
+       - 做法方向：hook 不在 push 時跑整套檢查（會阻塞數分鐘），只確認「這個 tree 已有通過本機檢查的紀錄」（以 tree hash 為 key），沒有紀錄就擋下並說明原因；不自動改寫指令。實作時對照成熟方案（例：git 的 pre-push hook、pre-commit 框架），附出處。
+       - 位置二選一，實作時判：Claude Code 的 hook（repo 的 `.claude/settings.json`，跟著版本走）或 git hook（`core.hooksPath`，人和 agent 都適用）。
+       - 每個 hook 附「該擋」與「不該擋」的測試輸入；擋下時寫 log，供里程碑校準；長期沒擋過東西的拿掉。
+       - 先後：警告實測 → 定出本機檢查的內容 → hook。之前討論過的其他 hook 候選（gh `--interval`、Linux 主機的範圍等）和瓶頸無關，不放進這一批。
    - 第二是卡片之間的等待（51 次跟上 merge）。流程文件要有一個要素講「合併順序與相依」：哪些卡會改同一批檔、誰先合、後面的怎麼跟。這是主會話框架沒列的。
    - 第三才是突變：`mutation-select`（縮選取）與 `mutation-cost`（按檔分段、ccache、編譯失敗樣本移出 configure）。兩批都減少「排隊等 Linux」，先後照 10.1：先 `mutation-cost`（不改判定，風險低，直接縮每條的時間），再 `mutation-select`。
 3. **人手清單與自動產生是兩種驗證器，不是二選一**（10.4）：人手清單的 `expect` 寫了「哪條測試、因為什麼失敗」，守的是宣告裡的契約條款；自動產生量的是測試夠不夠（adequacy）。流程文件的「風險 × 驗證器」表把兩者分開列：契約條款 → 人手清單（數量由宣告定）；改動行 → 自動產生（日常、少量）；全量 → 只在里程碑。
@@ -391,5 +396,6 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 - `harness-mutation-ledger`：**拿掉**（全量只在里程碑）。
 - `harness-mutation-cost` 排在 `harness-mutation-select` 之前（10.2 第 2 點）。
 - 人手清單的去留：等 10.3。
-- 建置設定掛點＋mold、`harness-hooks`：不做（`-1219-process-global-plan`）。
+- 建置設定掛點＋mold：不做（`-1219-process-global-plan`）。
+- `harness-hooks`：從「不做」改成「L1 前本機檢查定案後做，用來保證檢查一定被執行」（主會話 12-19 改判，10.2 第 2 點）。範圍只限本機檢查這一個 hook。第 1.1 節「第 2 步 hooks：不做」與第 7 節「不加 hooks」以本條為準。
 - §2 的樹與表在 process-doc 的內容定下來時一起改；這次先在本節記錄。
