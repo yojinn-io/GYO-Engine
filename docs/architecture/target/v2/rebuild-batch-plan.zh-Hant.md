@@ -480,6 +480,9 @@ Engine 機制
 | **logging `SetLevel` 的原子性沒有確定性的測試**：`lg-setlevel-unlocked`（拿掉 `SetLevel` 的鎖）退役。鎖守的是「store 和 `RecomputeFloor` 不可分」的原子性（LG-7）；`floor`／`levels` 都是 `std::atomic`，不是 data race，TSan 抓不到（`-1219-health-h-tsan-done`）；確定化要在 Engine 的兩步之間開 seam，或讓測試讀私有狀態，不為一條突變做 | 健檢 H 收尾 `v8-arch-gyo2-health-h-close`，2026-12-19，主會話判 D | 有人需要並發的確定化工具時（例：導入 loom 類的排程器） |
 | **`Product.cpp:396` 產品自己那次 `Register` 要不要存在**：沒有登記單位、也沒有 `build` 時，它只在 Kernel 的 owners 裡多一個沒人讀的名字；World 的凍結由編排層一開始的 `WorldGeneration` 保證。`g8-bare-world-no-own-register` 因此退役，O-2「一定經過一次 `Register`」拿掉 | 健檢 H 收尾 `v8-arch-gyo2-health-h-close`，2026-12-19 | 下次動 orchestration 的批 |
 | **`NetModule.cpp:106` 新 Peer 帳本的 `epoch`**：`ledger.epoch = server->EpochOf(id)` 在修訂 2 之後會先被 client World 的 resync 蓋掉才有人用，`nt-new-ledger-epoch-zero` 因此是等價突變、退役（`-1218-527-request-epoch-verified`，使用者「測試就不用了」）；這行程式本身留著 | 健檢 H 收尾 `v8-arch-gyo2-health-h-close`，2026-12-19 | 下次動 net 的批 |
+| **net：「以哪個 epoch ready」有兩份紀錄**：ServerHost 的 resync 狀態（收件與送出用）與 `NetWorldLink::ready`（發 `PeerReady` 用，只在斷線時清）。同一個 epoch 先失去 ready、之後又回到 ready 時，不會再發 `PeerReady`，作者不知道要補送中間被扣下的訊息（errors-inform-not-prescribe：Engine 要告訴作者發生了什麼）。先查這個狀態是否真的到不了：到不了就把兩份合成一份，讓它在結構上不可能發生；到得了就發事件 | `v8-arch-gyo2-net-withhold-at-write` 合併前核准頁第 6 節第 1 項、純淨審查 M3（主會話 2026-12-19 登記） | 下次動 net 的 ready／`PeerReady` 的批 |
+| **net：訊息的 epoch 有兩個來源**：收件判斷用 `ServerHost::EpochOf`，訊息標頭用 `PeerLedger::epoch`；ready 時兩者相等，由 `ReadClient` 各分支保證，沒有集中在一處。先問兩個來源是否都該存在，能拿掉一個就不加檢查（no-shit-mountain） | `v8-arch-gyo2-net-withhold-at-write` 合併前核准頁第 6 節第 2 項、純淨審查 M3（主會話 2026-12-19 登記） | 同上 |
+| rollback Module 沒有「實際執行的 rollback」的對外觀測點：對外只有 `RollbackAbandoned`（Runtime.hpp:30）和 `RollbackHistory::rollbacksForEntries` 計數。測試要知道某次 rollback 是否越過某 tick，只能自寫策略包住官方策略（健檢 H 收尾 k3 測試的 `NotedRollbacks`）。方向：要不要提供和 `RollbackAbandoned` 對稱的通知；先查 Bevy 生態（lightyear 的 rollback 事件）怎麼做 | 健檢 H 收尾（#540）純淨審查 L5（信心低，Engine 面的觀察） | 第二個需要觀測實際 rollback 的測試或功能出現時；屬於動 rollback Module 的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 
