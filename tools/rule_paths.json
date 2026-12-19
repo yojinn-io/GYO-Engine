@@ -1,0 +1,27 @@
+{
+ "schema": 1,
+ "description": "Paths whose change makes a pull request rule-class: it is merged only when the user says so, never under the standing permission. The process document (docs/architecture/target/v2/card-flow.zh-Hant.md) refers here and does not copy the list. An entry ending in / is a folder; one with * is a glob; any other is a file.",
+ "rule_text": [
+  "AGENTS.md",
+  "agents/",
+  ".claude/settings.json",
+  ".claude/agents/",
+  "docs/architecture/target/v2/card-flow.zh-Hant.md"
+ ],
+ "rule_programs": [
+  "build/ci/local/",
+  "build/ci/common/ci_scope.py",
+  "build/ci/common/warning_gate.py",
+  "build/ci/common/warning_baseline.json",
+  "tools/cold_store.py",
+  "tools/cold_lookup.py",
+  "tools/merge_step.py",
+  "tools/rule_paths.json",
+  "tests/common/mutation/*.py",
+  "tests/common/mutation/builds.json",
+  "tests/common/ci/",
+  "CMakePresets.json",
+  ".github/workflows/"
+ ],
+ "mutant_lists": "*mutations*.json"
+}

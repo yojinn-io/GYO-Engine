@@ -353,6 +353,94 @@
    "guards": [
     "harness-hooks-declaration 3.4"
    ]
+  },
+  {
+   "id": "ps-rule-class-misses-guards-deletion",
+   "what": "a deleted guarding mutant is not reported",
+   "file": "tools/merge_step.py",
+   "find": "            reasons.append(f\"{path}: guarding mutant {identifier} deleted\")",
+   "replace": "            pass",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_deleting_a_guarding_mutant_is_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-rule-class-misses-loosened-expect",
+   "what": "a changed expectation of a guarding mutant is not reported",
+   "file": "tools/merge_step.py",
+   "find": "        elif now.get(\"expect\") != mutant.get(\"expect\"):",
+   "replace": "        elif False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_changing_a_guarding_expectation_is_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-milestone-counts-docs-only",
+   "what": "documentation-only merges are counted toward the milestone",
+   "file": "tools/merge_step.py",
+   "find": "        if match and not ci_scope.docs_only(ci_scope.diff_paths(root, f\"{commit}^1\", commit)):",
+   "replace": "        if match:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_only_program_changing_merges_count ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-cold-store-missing-fails",
+   "what": "a missing cold store fails the merge step",
+   "file": "tools/merge_step.py",
+   "find": "        return 0\n    return subprocess.run(",
+   "replace": "        return 1\n    return subprocess.run(",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_missing_cold_store_is_skipped ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
   }
  ]
 }
