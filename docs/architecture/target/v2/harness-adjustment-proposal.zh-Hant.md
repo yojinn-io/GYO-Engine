@@ -410,6 +410,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 - 設計審查、純淨審查：每批都留，排在最後一次 L1 之前（10.2 第 6 點）。
 - `harness-process-doc` 的里程碑重算工具加上 token（10.6）。
 - `harness-process-doc` 加入 10.7 的補充 2～5（PR 大小門檻、不穩定測試的去處、審查的交代、審查 token 比例與里程碑時問使用者一次）。
+- `harness-process-doc` 加入 10.9 的批次標記：建立時就寫；要改的地方含批次表〈開卡 brief 的固定項〉（`rebuild-batch-plan.zh-Hant.md:27`）。核對放在本機檢查。
 - 人手清單的去留：等 10.3。
 - 建置設定掛點：**改判，收進 `harness-mutation-cost`**（主會話 12-19 轉來佇列卡查到的事實，本卡在 `b910406cc` 重看過：`tests/common/mutation/container_run.py` sha256 `d78574f5`）。mold 仍不做（§2.2：link 只佔 0.4～8%）。
   - **事實**：`PRESET = "test"`（:54）與 `BUILD_DIR`（:55）寫死；seed 固定跑 `cmake --preset test`、`cmake --build --preset test`（:646、:648），加不了 cache 變數；容器的環境變數只帶 `GOTOOLCHAIN` 和 `HOME`（:461）。`CMakePresets.json` 沒有 sanitizer 的 preset（只有 base、dev、test、core、ci-*）。結果：audio 的 tsan／asan 清單（6 條）在 runner 裡跑不了，佇列卡只好手動起容器、用 `run_mutations.py --build-dir` 跑。
@@ -634,7 +635,11 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
   - **搬的範圍只看標記，不靠判斷**（主會話 12-19）：第一行是 `<!-- batch: <批次代號> -->` 的檔才搬，其他一律不搬。
     - 標記只加在批次文件（宣告、核准頁、研究、報告、dev_log）上；新檔由各自的範本帶標記。
     - 持續維護的規格文件（例：`net.zh-Hant.md`、`orchestration.zh-Hant.md`）不加標記，被批次改過也不搬。
-    - 現況：`origin/gyo2` 的 docs 裡沒有任何檔有這個標記（12-19 查，前 400 份 md 為 0）；dev_log 583 份全在 `docs/dev_logs/`，同一個目錄、全是批次紀錄，一次性搬家時由腳本依目錄補上標記（代號取檔名）。其他已存在的檔，由圖書管理員一次性決定補不補標記（見下面「一次性的搬家」），之後就只看標記。
+    - **標記從哪裡來**（主會話 12-19）：現在沒有任何文件有標記，以後靠建立時就寫上，不靠 Agent 記得：
+      - `harness-process-doc` 的內容加一條：批次文件建立時第一行就寫標記。
+      - 本機檢查加一項：這一批新加的宣告、核准頁（以 `git diff --diff-filter=A <merge-base>..HEAD` 列出的新檔判斷，檔名含 `declaration`、`approval`、`approve`，或在 `docs/dev_logs/` 下）第一行都有標記；缺了就失敗。
+      - 批次表〈開卡 brief 的固定項〉（`rebuild-batch-plan.zh-Hant.md:27`）加一項「批次代號＝標記用的代號」，列為 `harness-process-doc` 要改的地方。
+    - 現況：`origin/gyo2` `c25b4ab4b` 的 `docs/` 全量掃描，md 共 **1232** 份，第一行有標記的 **0** 份（檔內任何位置有標記的也是 0）；dev_log 583 份全在 `docs/dev_logs/`，同一個目錄、全是批次紀錄，一次性搬家時由腳本依目錄補上標記（代號取檔名）。其他已存在的檔，由圖書管理員一次性決定補不補標記（見下面「一次性的搬家」），之後就只看標記。
   - 合併步驟（`-1216-merge-when-done`）加一步：由腳本把該批代號的文件 `git mv` 到冷庫，和合併後的 HANDOFF 列同一個 commit。這只是在既有步驟裡加一個腳本呼叫，不改合併條件。
   - dev_log 照「每批都寫」的規則寫在熱庫，隨批次一起進冷庫。
 - **冷庫的位置**：repo 根目錄的 `archive/`，裡面照原路徑放（例：`archive/docs/architecture/plans/kernel/HANDOFF.md`）。原路徑保留，按代號查時看得出原本在哪。
