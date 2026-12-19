@@ -370,6 +370,17 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
        - GCC 那 5 次（49006034777、48994628034、49793551178、49780089052、49820037039）：在 L1 的 Linux image 用 g++-14＋`build/ci/common/warning_gate.py` 的基準，編那 5 次的 commit，看本地能不能抓到。
        - MSVC 的 C4456／C4458 那 4 次（49803318683、50089131624、50263466807、50276415880）：在 Mac 原生 Apple clang 加 `-Wshadow` 系列，只編出事的單一目標，看抓到幾次；同時記下現有程式碼因此多出幾條新警告（誤報的成本）。Mac 原生只編單一目標，不算重負載。
        - 排程：和 10.3 對照組同一個佇列，同時只建一個 seed；先對照組、再警告量測，主會話通知才開始。
+       - **結果（12-19；證據 `build/evidence/v8-arch-gyo2-harness/warning-measure/`：`linux-results.md`、`mac-results.md`）**：
+         - GCC：**5／5 抓到**，每次閘只列出 L1 點名的那一處（誤報 0）。做法：同一個建置目錄，照 commit 時間依序建（第一個從頭 928 s，其後增量 235～688 s，8 CPU），各用該 commit 自己的 `warning_gate.py` 與基準。
+         - Apple clang：**4／4 抓到**，四次都由 `-Wshadow` 本身抓到（同一行）。`-Wshadow-all` 多開的 `-Wshadow-uncaptured-local`、`-Wshadow-field-in-constructor` 每個目標多出 6～22 條 MSVC 不報的警告；只開 `-Wshadow` 時多出 2 處（`PickupTests.cpp:812`、`SafehouseTests.cpp:512`，都是 structured binding；MSVC 沒報是從 L1 紀錄推定）。單一目標：全新目錄 configure 4～4.5 min、建置 1～3 min（`-j 6`）。
+         - 腳本的錯（記下）：Mac 腳本原本用變數名比對，clang 的訊息不帶變數名，`results.json` 的 `caught` 全是 false；改用 file:line 判定。
+         - **SDL3 增量建置失敗 3 次（主會話 12-19 要求查）**：不是隨機。對照 1（`8e1e9271e` 從頭建）成功；對照 2（`014d4fea4` 從頭建後增量到 `8e1e9271e`）在 `SDL_waylandvideo.c:513` 失敗，和實測相同。兩者之間 SDL 從 3.4.0 換成 3.4.22，增量建置裡 `wayland-generated-protocols/` 沒有重新產生（時間戳停在舊建置）。原因推定是 `plugins/sdl/CMakeLists.txt:46` 的 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`：保留壓縮檔的時間戳，CMake 的 CMP0135 寫明換 URL 後依賴它的東西可能不重建（3.24 起預設相反）。master 上 `plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake` 還有 5 處同樣寫法。
+       - **據此對本機檢查與 hook 的設計**：
+         - 內容：GCC 建置＋`warning_gate.py`（已有，直接用）；加 clang 的 `-Wshadow`（不是 `-Wshadow-all`）。`-Wshadow` 要放進下面那個共用的警告函式，L1 的 macOS 也會跟著報，那 2 處 structured binding 要在同一批改掉或判定為不加。
+         - 增量建置的可靠性：**修源頭**，不在 hook 裡加清理邏輯。把 6 處 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE` 改成 FALSE（或拿掉，照 CMP0135 的 NEW），驗收：重做對照 2，要成功。這是程式改動，不屬本卡（只量），交主會話排；在 `harness-hooks` 之前做，否則本機檢查會在每次跟上主線、相依套件換版時誤報。
+         - 在那之前的判讀：本機檢查的建置若失敗在 `_deps/` 裡，記為「相依套件的增量建置」而不是程式的錯，提示清掉該相依的建置目錄再跑；不自動清。
+         - 建置失敗不能當成通過：這次 3 次建置不完整，照樣抓到只是因為出事的檔先編到。
+         - 放哪裡：Linux 主機增量 4～11 min（8 CPU），Mac 單一目標 1～3 min 但 configure 要 4 min 以上（全新目錄；已有建置目錄時不用重來）。兩者的定案和 hook 一起判（下面的「本機檢查的耗時」）。
        - 實測決定要加哪些警告之後，同一批把警告旗標收成一個共用函式：現在 `-Wall -Wextra -Wpedantic`／`/W4 /permissive-` 在 132 個 CMakeLists／cmake 檔逐一複製，不收的話對齊一次要改 132 處（批次表〈後續小事〉，gyo2 `60e66ff9b`）。
      - 回歸 4 次中的 `os.boundary_guard`：本機跑全 `ctest -L cpu`，不只相關測試（49711025604 的教訓）。
      - 其他平台差異 3 次、跟上後的交互 2 次、偶發 1 次：本機抓不到，留給 L1；交互那 2 次歸到下一點的「合併順序與相依」。
