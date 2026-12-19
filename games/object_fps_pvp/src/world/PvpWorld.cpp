@@ -335,10 +335,7 @@ N::Codec<PlayerName> PlayerNameCodec() {
 
 N::Codec<MatchInfo> MatchInfoCodec() {
     return {[](N::NetWriter& w, const MatchInfo& v) {
-                WriteId(w, v.arenaId);
                 w.Value(v.wallsDigest);
-                WriteId(w, v.teamRulesId);
-                WriteId(w, v.stageId);
                 w.Value(v.rulesDigest);
                 w.Value(v.characterDigest);
                 w.Value(v.arenaDigest);
@@ -349,15 +346,14 @@ N::Codec<MatchInfo> MatchInfoCodec() {
             },
             [](N::NetReader& r, MatchInfo& v) {
                 std::uint8_t phase = 0;
-                if (!ReadId(r, v.arenaId) || !r.Value(v.wallsDigest) || !ReadId(r, v.teamRulesId) || !ReadId(r, v.stageId) || !r.Value(v.rulesDigest) ||
-                    !r.Value(v.characterDigest) || !r.Value(v.arenaDigest) || !r.Value(v.sceneDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick) ||
-                    !r.Value(v.matchId)) {
+                if (!r.Value(v.wallsDigest) || !r.Value(v.rulesDigest) || !r.Value(v.characterDigest) || !r.Value(v.arenaDigest) ||
+                    !r.Value(v.sceneDigest) || !r.Value(phase) || phase > 1 || !r.Value(v.startTick) || !r.Value(v.matchId)) {
                     return false;
                 }
                 v.phase = static_cast<MatchPhase>(phase);
                 return true;
             },
-            11};
+            12};
 }
 
 N::Codec<WorldLeg> WorldLegCodec() {
@@ -1763,34 +1759,35 @@ K::SystemResult ControlOwnPlayer(K::Query<K::Read<N::Peer>, K::Without<N::PeerCo
     return {};
 }
 
-// Client: whether it plays the Match's leg with the same content (MatchInfo), once the Match has said its walls. The
-// leg itself (arena, team rule, stage) is the same: a Client World joins only a Match World of its own leg
-// (FollowWorldLeg; world-generation-gate declaration revision 2, 3). Other rules, another character or the same arena
-// with other data, furnishing or walls is a content mismatch (ContentMismatch): the program leaves (big-map declaration
-// 15.3; map-is-map declaration 2.3). The rules and the character are known at once (this World need not read its own
+// Client: whether it plays the Match's leg with the same content (MatchInfo), once the Match has said its walls (their
+// digest is not 0). The leg itself (arena, team rule, stage) is the same: a Client World joins only a Match World of its
+// own leg (FollowWorldLeg; world-generation-gate declaration revision 2, 3), so the reason names this World's own. Other
+// rules, another character or the same arena with other data, furnishing or walls is a content mismatch
+// (ContentMismatch): the program leaves (big-map declaration 15.3; map-is-map declaration 2.3). The rules and the character are known at once (this World need not read its own
 // map first); the arena's walls are compared once this World has built its own.
 K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rules, K::Res<ActiveRules> active, K::Res<MapLoad> load,
                                    K::ResMut<ContentMismatch> mismatch) {
     const MatchInfo& match = *info;
-    if (match.arenaId.empty() || match.wallsDigest == 0 || mismatch.Read().kind != MismatchKind::None || mismatch.Read().same) return {};
+    if (match.wallsDigest == 0 || mismatch.Read().kind != MismatchKind::None || mismatch.Read().same) return {};
     const GameRules& own = *rules;
+    const std::string& arenaId = own.arena.id;
     MismatchKind kind = MismatchKind::None;
     std::string reason;
     if (match.rulesDigest != active->rulesDigest) {
         kind = MismatchKind::Rules;
-        reason = "team rule '" + match.teamRulesId + "' on stage '" + match.stageId + "' differs from the Match's (rules digest)";
+        reason = "team rule '" + active->teamRulesId + "' on stage '" + active->stageId + "' differs from the Match's (rules digest)";
     } else if (match.characterDigest != own.characterDigest) {
         kind = MismatchKind::Character;
         reason = "the character differs from the Match's (character digest: skeleton, clips, hit shapes)";
     } else if (match.arenaDigest != own.arenaDigest) {
         kind = MismatchKind::ArenaData;
-        reason = "arena '" + match.arenaId + "' differs from the Match's (arena digest: map, bounds, floor, kill height, spawns)";
+        reason = "arena '" + arenaId + "' differs from the Match's (arena digest: map, bounds, floor, kill height, spawns)";
     } else if (match.sceneDigest != own.sceneDigest) {
         kind = MismatchKind::Scene;
-        reason = "arena '" + match.arenaId + "' is furnished otherwise than the Match's (scene digest)";
+        reason = "arena '" + arenaId + "' is furnished otherwise than the Match's (scene digest)";
     } else if (load->stage == MapStage::Done && match.wallsDigest != own.wallsDigest) {
         kind = MismatchKind::Walls;
-        reason = "arena '" + match.arenaId + "' differs from the Match's (walls digest)";
+        reason = "arena '" + arenaId + "' differs from the Match's (walls digest)";
     }
     if (kind == MismatchKind::None) {
         if (load->stage == MapStage::Done) mismatch->same = true;
@@ -1798,8 +1795,8 @@ K::SystemResult FollowMatchContent(K::Res<MatchInfo> info, K::Res<GameRules> rul
     }
     ContentMismatch& found = mismatch.Get();
     found.kind = kind;
-    found.matchArena = match.arenaId;
-    found.matchTeamRules = match.teamRulesId;
+    found.matchArena = arenaId;
+    found.matchTeamRules = active->teamRulesId;
     found.reason = std::move(reason);
     return {};
 }
@@ -1813,7 +1810,7 @@ struct ArenaLoading final {
     static constexpr bool kInSummary = false;
     // The map's asset id (ArenaContent::map).
     std::string map{};
-    // The authority (the Match, a Local World): MatchInfo says its arena and walls.
+    // The authority (the Match, a Local World): MatchInfo says its walls.
     bool announce = false;
     AS::AssetExecutor* jobs = nullptr;
     AS::Handle<VM::VoxelMapAsset> handle{};
@@ -1888,10 +1885,7 @@ K::SystemResult LoadArena(K::Res<WA::AssetRequests> requests, K::Res<WA::AssetVi
     }
     const std::uint64_t digest = boxes.Digest();
     rules->wallsDigest = digest;
-    if (arena.announce) {
-        info->arenaId = rules.Read().arena.id;
-        info->wallsDigest = digest;
-    }
+    if (arena.announce) info->wallsDigest = digest;
     walls.Insert(kArenaEntity, P::Collider{P::Shape{std::move(boxes)}});
     load->stage = MapStage::Done;
     return {};
@@ -2491,12 +2485,10 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         start.expect.erase(std::unique(start.expect.begin(), start.expect.end()), start.expect.end());
         start.deadlineSeconds = end == WorldEnd::Local ? 0 : options.startDeadlineSeconds;
         world.SetResource(std::move(start));
-        // The Match (and a Local World) says which arena it plays once its walls are built (LoadArena); a Client's
-        // MatchInfo comes from the Match.
+        // The Match (and a Local World) says its walls once they are built (LoadArena); a Client's MatchInfo comes from
+        // the Match.
         MatchInfo info;
         if (end != WorldEnd::Client) {
-            info.teamRulesId = options.content->rules.teamRules[played.teamRules].id;
-            info.stageId = options.content->rules.stages[played.stage].id;
             info.rulesDigest = played.digest;
             info.arenaDigest = arenaDigest;
             info.sceneDigest = sceneDigest;
