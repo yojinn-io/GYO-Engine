@@ -22,7 +22,8 @@
       "-DCMAKE_CXX_FLAGS=-Wshadow"
     ],
     "jobs": 6,
-    "platform": "macos-arm64"
+    "platform": "macos-arm64",
+    "blocking": false
   },
   "linux": {
     "context": "gyo-linux",

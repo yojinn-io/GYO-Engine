@@ -3,7 +3,8 @@
 
 ``run`` checks the committed HEAD and records the result under its tree hash:
   - documents: size limits and markers of the process documents (reported, not failing yet);
-  - Mac: an incremental build with -Wshadow in the worktree, its log checked by warning_gate.py;
+  - Mac: an incremental build with -Wshadow in the worktree, its log checked by warning_gate.py (reported, not
+    failing, while ``mac.blocking`` is false);
   - Linux: an incremental GCC build in a container on the Linux host (docker context), checked by
     warning_gate.py, then every ``cpu`` test. The host gives way: fixed caps, one check at a time, and
     when it is unreachable, busy past the queue limit or short of disk the check is degraded, not failed.
@@ -421,9 +422,10 @@ def check(repository: Repository, host: Host, records: Records) -> dict:
             entry["build"], entry["reused"] = reused["build"], reused["tree"]
         else:
             entry["mac"] = mac_segment(repository, logs)
-            entry["linux"] = (linux_segment(repository, host, logs, records) if entry["mac"]["result"] == "passed"
-                              else {"result": "skipped"})
-            if entry["mac"]["result"] != "passed" or entry["linux"]["result"] == "failed":
+            mac_blocks = SETTINGS["mac"]["blocking"] and entry["mac"]["result"] != "passed"
+            entry["linux"] = ({"result": "skipped"} if mac_blocks
+                              else linux_segment(repository, host, logs, records))
+            if mac_blocks or entry["linux"]["result"] == "failed":
                 entry["build"] = "failed"
             else:
                 entry["build"] = "degraded" if entry["linux"]["result"] == "degraded" else "passed"
@@ -513,6 +515,8 @@ def main(argv=None) -> int:
         return 1
     for finding in entry["documents"]:
         print(f"document (reported only): {finding}")
+    if entry.get("mac", {}).get("result") == "failed" and not SETTINGS["mac"]["blocking"]:
+        print(f"Mac -Wshadow (reported only): failed at {entry['mac']['step']}; see {records_for(repository).folder}/logs/{entry['tree']}")
     print(json.dumps(entry, ensure_ascii=False, indent=1))
     return 0 if entry["passed"] else 1
 

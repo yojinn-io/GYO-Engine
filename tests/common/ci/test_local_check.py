@@ -147,11 +147,20 @@ class CheckTests(WorkspaceTest):
         self.ws.write("src/a.cpp", "int b;\n")
         self.ws.commit("code")
 
-    def test_a_mac_failure_fails_without_asking_the_host(self):
+    def test_a_blocking_mac_failure_fails_without_asking_the_host(self):
         self.code_change()
-        entry, _, linux = self.run_check({"result": "failed"}, None)
+        with mock.patch.dict(local_check.SETTINGS["mac"], {"blocking": True}):
+            entry, _, linux = self.run_check({"result": "failed"}, None)
         self.assertFalse(entry["passed"])
         linux.assert_not_called()
+
+    def test_a_mac_failure_is_reported_only_while_not_blocking(self):
+        self.code_change()
+        with mock.patch.dict(local_check.SETTINGS["mac"], {"blocking": False}):
+            entry, _, linux = self.run_check({"result": "failed", "step": "warnings"}, {"result": "passed"})
+        self.assertTrue(entry["passed"])
+        self.assertEqual(entry["mac"]["result"], "failed")
+        linux.assert_called_once()
 
     def test_a_degraded_host_still_passes_and_says_so(self):
         self.code_change()
