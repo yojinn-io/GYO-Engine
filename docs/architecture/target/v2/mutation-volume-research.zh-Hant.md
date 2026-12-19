@@ -7,7 +7,8 @@
 - HANDOFF `v8-arch-gyo2-1217-mutation-principle`（使用者 2026-12-17）：每 PR 只跑改動處；改動檔案上的既有突變改成搬 master 前做一次健檢。
 - harness 方案 `docs/architecture/target/v2/harness-adjustment-proposal.zh-Hant.md`（PR #528，分支 `claude/gyo2-harness-2ad0c4`）§2.1 `harness-mutation-select`：把每 PR 的選取寫進工具。本卡補它沒處理的三件：全量健檢還要不要做、每條突變的成本、清單的總量。
 
-基準：`gyo2` `1061632d7`。GYO 的檔名與行號照這一版。量測的腳本與原始輸出放在主 checkout 的 `build/evidence/v8-arch-gyo2-mutation-volume/`（git 不追蹤）。
+基準：`gyo2` `1061632d7`。GYO 的檔名與行號照這一版，本機量測也在這個 commit 上做（本卡 worktree 的 HEAD）。
+量測的腳本與原始輸出放在主 checkout 的 `build/evidence/v8-arch-gyo2-mutation-volume/`（git 不追蹤）。各節引用的檔名都指這個資料夾裡的檔。
 
 外部資料都讀公開文件，沒有 clone。四個讀文件的 agent 都用 Opus／medium，每一條都附出處。沒拿到的會寫明「未取得」。
 
@@ -84,7 +85,7 @@
 
 ### 2.3 台帳省得了多少（試算）
 
-`invalidate.py`：假設在 BASE 時每條都有結果，算出到 HEAD（`1061632d7`）時要重跑的條數。閉包用 `ninja -t inputs <target>` 取 `.cpp`，header 以模組目錄近似。
+`invalidate.py`（輸出：`invalidate.txt`，主 checkout 的 `build/evidence/v8-arch-gyo2-mutation-volume/`）：假設在 BASE 時每條都有結果，算出到 HEAD（`1061632d7`）時要重跑的條數。閉包用 `ninja -t inputs <target>` 取 `.cpp`，header 以模組目錄近似。
 
 | BASE（距 HEAD） | 改到的檔 | K_file | K_tests | K_closure |
 |---|---|---|---|---|
@@ -140,7 +141,7 @@ harness 卡（12-19 回覆）在 #510 重跑原型：不展開 helper 選到 394
 
 ### 3.1 本機拆量
 
-Mac x86_64、16 執行緒，`cmake --preset test`。只建單一 target（kernel 68 s、game world tests 146 s），跑 `split_time.py`：改檔 → 建置（從 `.ninja_log` 分編譯與連結）→ 帶 `cases` 測試 → 還原 → 再建置。
+Mac x86_64、16 執行緒，在 `1061632d7` 上做 `cmake --preset test`（`configure.log`）。只建單一 target（kernel 68 s，見 `build_kernel.log`；game world tests 146 s，見 `build_world.log`），然後跑 `split_time.py`（輸出：`split_kernel.jsonl`、`split_game.jsonl`，都在主 checkout 的 `build/evidence/v8-arch-gyo2-mutation-volume/`）：改檔 → 建置（從 `.ninja_log` 分編譯與連結）→ 帶 `cases` 測試 → 還原 → 再建置。
 
 | 突變 | 檔 | 突變建置 | 編譯的 object | 帶 cases 測試 | 還原建置 | 整個目標跑一次 |
 |---|---|---|---|---|---|---|
@@ -155,7 +156,7 @@ Mac x86_64、16 執行緒，`cmake --preset test`。只建單一 target（kernel
 
 ### 3.2 Linux 上的換檔重編（不必另外跑，從 log 算出）
 
-`seglog.py` 讀 game 健檢各段的時間戳，看前一條和這一條是不是同一個檔：
+`seglog.py`（輸出：`game-seglog.txt`，主 checkout 的 `build/evidence/v8-arch-gyo2-mutation-volume/`）讀 game 健檢各段的時間戳（主 checkout 的 `build/evidence/gyo2-health-game/seg*/out/`，head `58d772a68`），看前一條和這一條是不是同一個檔：
 
 | 類別 | 條數 | 中位數 | 合計 |
 |---|---|---|---|
