@@ -535,8 +535,13 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 | 單一 CSV | 不用。`killed_by` 是清單、key 是巢狀，CSV 要自己編碼；兩張卡都往檔尾追加，合併時會衝突 |
 | **每次跑一個 JSON Lines 檔** | **採用**。追加、不改；每個 PR 只新增自己的檔，不會衝突 |
 
-- 放進 git：`tests/common/mutation/history/<批次代號>/<run>.jsonl`，和 runner 放一起；Linux 主機跑的由佇列卡帶回同一路徑。
-- 統計用腳本讀全部檔。要交叉查詢時臨時灌進 SQLite，那份是衍生的、可刪，不進 git。
+- **逐 PR 的檔**：放主 checkout 的 `build/evidence/mutation-history/<批次代號>/<run>.jsonl`（不追蹤，和現在證據的放法一樣）；Linux 主機跑的由佇列卡帶回同一路徑。里程碑時併進快照後可以刪。
+- **git 只放里程碑快照**（主會話 12-19 判：現在就採用，不等停止條件）：`tests/common/mutation/history/snapshot.jsonl`，每個突變一筆，依 (`catalog`, `id`) 排序，原地覆寫；另附計數彙總 `summary.json`。
+  - 理由：逐 PR 的檔一旦進 git，歷史就縮不回來（一年約 40 MB）；它們的用途是里程碑校準，不需要在每個 PR 裡審。
+  - `killed_by` 從快照取就夠：快照之後才改的測試，本來就會被 select 的第 3 種（殺它的測試被改過的）選到；快照之後新加的突變沒有紀錄，照舊用 glob。
+  - **快照只放穩定的欄位**：`catalog`、`id`、`file`、`operator`、`outcome`、`killed_by`、`classification`。`head`、`catalog_sha256`、`build_seconds`、`test_seconds`、`platform` 每次全量都會變；放進每一行的話，排序加原地覆寫也會變成整檔都改。所以它們只放進 `summary.json`：`head`、`catalog_sha256` 記一次，秒數記中位數等彙總。這樣 diff 才會只剩實際改變的那些突變。
+- 統計用腳本讀；要交叉查詢時臨時灌進 SQLite（衍生、可刪，不進 git）。
+- **代價**：逐 PR 的資料只在本機，機器清掉就沒了。里程碑之前遺失的話，那一段的校準資料就缺了；計數可以從核准頁上的數字補回，逐筆資料補不回。
 
 **每筆的欄位**（主會話 12-19 列的九項，加三項）
 
@@ -561,18 +566,14 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 - 一次全量約 6100 筆 → 約 **3.2 MB**（未壓縮）。
 - 每個 PR 幾十筆（上限內）。10.1 的 30 個 PR 在 12-12～12-19 合併，約每天 4 個；若一年都這個速度、每 PR 50 筆 → 約 **1500 個 PR × 50 × 530 ≈ 40 MB／年**（未壓縮）。
 - 里程碑若每月一次 → 全量約 **12 × 3.2 ≈ 38 MB／年**（未壓縮）。
-- 合計約 **80 MB／年**（工作目錄，未壓縮）。git 內是壓縮後的物件，實際會小，但壓縮率**未量**（樣本的重複度太高，不能代表）。
+- 以上合計約 **80 MB／年**，都在 `build/evidence/`（不進 git），里程碑後可刪。
+- 進 git 的只有快照：只留穩定欄位，每筆約 **330 bytes**（同一樣本），6100 筆約 **2 MB**；每次里程碑的增量是實際改變的筆數。git 內的壓縮率**未量**。
 
 **保留規則**
 
-- 里程碑時，把上次里程碑以來的逐 PR 檔合併成一份：每個突變只留最後一筆（`killed_by` 的基準），另外產出一份按 `operator`×`outcome`×`classification` 的計數彙總；逐 PR 檔從工作目錄刪除。
-- 里程碑的全量也照這個方式收成「每個突變一筆」，不保留歷次全量的逐筆。
-- 注意：刪檔只縮工作目錄，git 歷史裡的舊物件還在。所以停止條件看的是歷史的增量。
+- 里程碑時：把上次以來 `build/evidence/mutation-history/` 的逐 PR 檔和這次的全量，併成新的快照（每個突變只留最後一筆，只留穩定欄位）與 `summary.json`，原地覆寫後提交。併完後逐 PR 檔可以刪。
 
-**停止條件**（任一成立就停，交主會話；不自行改存放方式）
+**停止條件**（只看快照；任一成立就停，交主會話）
 
-1. `tests/common/mutation/history/` 的工作目錄大小 > **20 MB**（`du -sk`）。
-2. 單一檔 > **5 MB**。
-3. 兩次里程碑之間，這個目錄新增的 git 物件壓縮後合計 > **10 MB**（`git rev-list --objects <上次里程碑>..HEAD -- tests/common/mutation/history/` 接 `git cat-file --batch-check='%(objectsize:disk)'` 加總）。
-
-到時的退路（交主會話選）：逐筆只留在主 checkout `build/evidence/` 與 CI artifact，git 只放里程碑的彙總。
+1. `snapshot.jsonl` 或 `summary.json` 單一檔 > **5 MB**。
+2. 兩次里程碑之間，快照的 diff 壓縮後 > **2 MB**（`git diff <上次里程碑>..HEAD -- tests/common/mutation/history/ | gzip -c | wc -c`）。
