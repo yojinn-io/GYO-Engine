@@ -346,6 +346,12 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
        - 做法方向：hook 不在 push 時跑整套檢查（會阻塞數分鐘），只確認「這個 tree 已有通過本機檢查的紀錄」（以 tree hash 為 key），沒有紀錄就擋下並說明原因；不自動改寫指令。實作時對照成熟方案（例：git 的 pre-push hook、pre-commit 框架），附出處。
        - 位置二選一，實作時判：Claude Code 的 hook（repo 的 `.claude/settings.json`，跟著版本走）或 git hook（`core.hooksPath`，人和 agent 都適用）。
        - 每個 hook 附「該擋」與「不該擋」的測試輸入；擋下時寫 log，供里程碑校準；長期沒擋過東西的拿掉。
+       - 範圍：L1 會 skip 的 tree（例：只改文件）不要求本機檢查的紀錄。hook 直接呼叫 CI 用的那份範圍判斷，不在 hook 裡另寫一套（兩份會漸漸不一致）（主會話 12-19）。
+       - 本機檢查的耗時（跟上 gyo2 後 tree 變了要重跑，所以耗時要和內容一起定）：**不在 Mac 實跑**（重負載要先取得使用者同意），先取既有資料：
+         - 本機建置目錄的 `Testing/Temporary/CTestCostData.txt`（只讀）：`build/target/_build/test/` 那份停在 11-12、只有 153 個測試（現在約 339 個），**不夠用**。
+         - L1 一次綠的 run（50001676289，#517）的步驟時間（1 次 API 呼叫）：macos-arm64「Run CPU, headless and shader tests」411 s、「Build the registered graph and its tests」2428 s（從頭建）；linux-x64 對應 116 s、1673 s。也就是說，測試本身約 2～7 分，成本主要在建置；本機若是增量建置，耗時取決於改了什麼，不是固定值。
+         - 兩者合起來仍不知道「本機增量建置＋全 ctest -L cpu」的實際耗時。要量時寫清楚量什麼、預估多久，交主會話問使用者。
+         - 本機檢查不一定放 Mac：放 Linux 主機更合適的話，Mac 的耗時就不是問題。和警告實測的結果一起判。
        - 先後：警告實測 → 定出本機檢查的內容 → hook。之前討論過的其他 hook 候選（gh `--interval`、Linux 主機的範圍等）和瓶頸無關，不放進這一批。
    - 第二是卡片之間的等待（51 次跟上 merge）。流程文件要有一個要素講「合併順序與相依」：哪些卡會改同一批檔、誰先合、後面的怎麼跟。這是主會話框架沒列的。
    - 第三才是突變：`mutation-select`（縮選取）與 `mutation-cost`（按檔分段、ccache、編譯失敗樣本移出 configure）。兩批都減少「排隊等 Linux」，先後照 10.1：先 `mutation-cost`（不改判定，風險低，直接縮每條的時間），再 `mutation-select`。
