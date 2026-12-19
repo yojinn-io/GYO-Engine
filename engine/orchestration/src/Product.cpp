@@ -381,8 +381,8 @@ Product::Registration Product::Register(const WorldSlot& slot, bool firstWorld, 
     });
     GYO_ASSERT(static_cast<bool>(own0));
 
-    // Build: every unit of the World in order, then the product's own (always
-    // registered, so a World with no unit still freezes; section 3.3).
+    // Build: every unit of the World in order, then the product's own. A World with no unit already froze on the
+    // orchestration layer's own Register above.
     for (std::size_t index : slot.units) {
         UnitSlot& unit = units_[index];
         auto registered = registry->Register(Kernel::RegistrationOwner{unit.row, unit.seq}, [&](Kernel::Registrar& registrar) {

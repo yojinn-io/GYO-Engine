@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Declared mutants of the logging batch (docs/architecture/target/v2/logging-declaration.zh-Hant.md, section 9.4; ids lg-). Each guards a Design Invariant of target/v2/logging.zh-Hant.md (LG-1 to LG-11) or a section of the declaration; the de-duplication mutants of revision 1 are gone with the de-duplication itself (user, 2026-11-20, v8-arch-gyo2-logging-failure-log-then-exit). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/core --catalog tests/common/logging/mutations.json --cmake <cmake>",
+ "description": "Declared mutants of the logging batch (docs/architecture/target/v2/logging-declaration.zh-Hant.md, section 9.4; ids lg-). Each guards a Design Invariant of target/v2/logging.zh-Hant.md (LG-1 to LG-11) or a section of the declaration; the de-duplication mutants of revision 1 are gone with the de-duplication itself (user, 2026-11-20, v8-arch-gyo2-logging-failure-log-then-exit). Run: python3 tests/common/mutation/run_mutations.py --build-dir build/target/_build/core --catalog tests/common/logging/mutations.json --cmake <cmake> Health H close (v8-arch-gyo2-health-h-close, 2026-12-19): lg-setlevel-unlocked (dropping the scoped_lock in SetLevel) is retired. The lock guards an atomicity contract of LG-7: the store of the level and RecomputeFloor happen as one step for another SetLevel. floor and levels are std::atomic (LoggerState.hpp), so dropping the lock is no data race and TSan does not report it (v8-arch-gyo2-1219-health-h-tsan-done; evidence build/evidence/v8-arch-gyo2-mutation-queue/audio-sanitizer/tsan-cross-check.md in the main checkout: no TSan report on either Linux or Mac, the test's own assertion killed it only on some runs). Killing it every time needs a seam in the Engine between the two steps, or a test that reads the private state; neither is made for one mutant. The test 'logger: SetLevel from two threads' stays as it is. The gap is listed in the batch plan's follow-ups (a deterministic concurrency tool, such as a loom-like scheduler).",
  "mutants": [
   {
    "id": "lg-diag-dropped-skipped",
@@ -905,19 +905,6 @@
     "{exe:gyo_logging_terminate_probe}"
    ],
    "expect": "GYO_LOGGING_TERMINATE_TEXT: probe \\(none\\)"
-  },
-  {
-   "id": "lg-setlevel-unlocked",
-   "what": "review S3: SetLevel stores and recomputes the floor without the lock, so two calls at once can leave the floor too high and refuse records silently",
-   "guards": [
-    "logging LG-7"
-   ],
-   "file": "engine/modules/logging/src/Logger.cpp",
-   "find": "                std::scoped_lock lock(state->levelMutex);\n",
-   "replace": "",
-   "target": "gyo_logging_tests",
-   "cases": "logger: SetLevel from two threads*",
-   "expect": "S3: Enabled\\(Trace\\) was false right after SetLevel\\(b, Trace\\)"
   },
   {
    "id": "lg-dupkey-replacement-not-to-taker",
