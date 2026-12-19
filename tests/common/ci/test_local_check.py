@@ -106,13 +106,27 @@ class GateTests(WorkspaceTest):
     def test_other_commands_are_not_judged(self):
         self.assertEqual(self.decide("git status && ls"), (True, ""))
 
-    def test_the_hook_blocks_with_exit_2_and_logs(self):
-        event = {"tool_name": "Bash", "tool_input": {"command": "git push"}, "cwd": str(self.ws.repo), "session_id": "s"}
-        with mock.patch("sys.stderr", new=io.StringIO()) as stderr:
-            code = local_check.gate(io.StringIO(json.dumps(event)), self.ws.repo, lambda repository: self.ws.records)
+    def push_event(self):
+        return io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push"},
+                                       "cwd": str(self.ws.repo), "session_id": "s"}))
+
+    def test_the_blocking_hook_blocks_with_exit_2_and_logs(self):
+        with mock.patch.dict(local_check.SETTINGS["gate"], {"blocking": True}), \
+             mock.patch("sys.stderr", new=io.StringIO()) as stderr:
+            code = local_check.gate(self.push_event(), self.ws.repo, lambda repository: self.ws.records)
         self.assertEqual(code, 2)
         self.assertIn("local_check.py run", stderr.getvalue())
-        self.assertEqual(len(self.ws.records.read("blocks")), 1)
+        self.assertEqual([entry["would_block"] for entry in self.ws.records.read("blocks")], [False])
+
+    def test_the_hook_not_yet_blocking_lets_the_push_go_tells_claude_and_logs(self):
+        with mock.patch.dict(local_check.SETTINGS["gate"], {"blocking": False}), \
+             mock.patch("sys.stdout", new=io.StringIO()) as stdout:
+            code = local_check.gate(self.push_event(), self.ws.repo, lambda repository: self.ws.records)
+        self.assertEqual(code, 0)
+        output = json.loads(stdout.getvalue())["hookSpecificOutput"]
+        self.assertNotIn("permissionDecision", output)
+        self.assertIn("would have blocked", output["additionalContext"])
+        self.assertEqual([entry["would_block"] for entry in self.ws.records.read("blocks")], [True])
 
     def test_the_hook_lets_other_commands_through_silently(self):
         event = {"tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": str(self.ws.repo)}

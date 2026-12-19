@@ -12,7 +12,8 @@ A tree that differs from a passed tree only in documentation reuses its build re
 change from the base touches only documentation needs no build (build/ci/common/ci_scope.py decides both).
 
 ``gate`` is the PreToolUse hook of the Bash tool: a ``git push`` passes when the HEAD tree has a passed
-record, and is refused otherwise. It never runs the check itself.
+record, and is refused otherwise; while ``gate.blocking`` is false it passes anyway, tells Claude what it would have
+refused, and logs it. It never runs the check itself.
 """
 
 from __future__ import annotations
@@ -485,12 +486,19 @@ def gate(stdin, cwd: Path, records_for) -> int:
     event = json.load(stdin)
     command = (event.get("tool_input") or {}).get("command", "")
     allowed, reason = decide(command, Path(event.get("cwd") or cwd), records_for)
-    if not allowed:
-        records = records_for(Repository(Shell(Path(event.get("cwd") or cwd))))
-        records.append("blocks", {"time": now(), "command": command[:200], "reason": reason,
-                                  "session": event.get("session_id")})
+    if allowed:
+        return 0
+    blocking = SETTINGS["gate"]["blocking"]
+    records = records_for(Repository(Shell(Path(event.get("cwd") or cwd))))
+    records.append("blocks", {"time": now(), "command": command[:200], "reason": reason,
+                              "session": event.get("session_id"), "would_block": not blocking})
+    if blocking:
         print(reason, file=sys.stderr)
         return 2
+    # Not blocking yet: the call goes on through the normal permission flow (no permissionDecision), and Claude
+    # is told what the gate would have said.
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext":
+                      "The push gate is not blocking yet; it would have blocked this push: " + reason}}))
     return 0
 
 

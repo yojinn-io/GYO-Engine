@@ -636,6 +636,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 - 里程碑全量保留的理由，加上 §2.1 限界的兩類（replace 的符號被刪、殺手前多了新的失敗點），這兩類每個 PR 的選取結構上抓不到。
 - `harness-mutation-ledger`：**加回，用途改**（10.8）：不做 rolling，全量仍只在里程碑；改成給上限內的挑選、`killed_by`、篩除規則用。順序改成 `mutation-cost` → `mutation-ledger` → `mutation-select`（select 要用台帳）。估時在 process-doc 時重估。
 - `harness-mutation-cost` 排在 `harness-mutation-select` 之前（10.2 第 2 點）。
+- `harness-mutation-cost` 的驗收加一項（主會話 12-20，#545 第 6.1 節）：Linux 容器的 ccache 落地後，用本機檢查的 Linux 段（4 CPU／8 GiB）重量每張新卡的首次建置（#545 實測冷建置 1898 s），結果交主會話判本機檢查要不要從只提示改成擋（機制台帳）。
 - 設計審查、純淨審查：每批都留，排在最後一次 L1 之前（10.2 第 6 點）。
 - `harness-process-doc` 的里程碑重算工具加上 token（10.6）。
 - `harness-process-doc` 加入 10.7 的補充 2～5（PR 大小門檻、不穩定測試的去處、審查的交代、審查 token 比例與里程碑時問使用者一次）。

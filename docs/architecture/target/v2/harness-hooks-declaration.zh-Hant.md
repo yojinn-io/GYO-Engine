@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-harness-hooks -->
 # 事前宣告：L1 前的本機檢查與 hook（`v8-arch-gyo2-harness-hooks`）
 
-2026-12-20，「任務卡」harness 調整。**修訂 1（12-20，主會話核准後、實作中）**：第 3.3、4、10、13 節（hook 從主 checkout 讀；時間盒改用 hook 自己的時間戳）。**修訂 2（12-20）**：第 3.2 節 Mac 段先只提示（第 6 節的量測）。方案：`harness-adjustment-proposal.zh-Hant.md`（#528，下稱「方案」）第 10.2 節第 2 點、第 10.5 節。主會話 12-20 開工指示：第 1 步是量測、填時間盒；第 0 步與 hook 本體是實作、不填；用 Linux 主機前先問主會話排程；規則類 PR，合併前給使用者看 F6 三樣並先跑一次敵對式檢查，使用者說「合併」才合。
+2026-12-20，「任務卡」harness 調整。**修訂 1（12-20，主會話核准後、實作中）**：第 3.3、4、10、13 節（hook 從主 checkout 讀；時間盒改用 hook 自己的時間戳）。**修訂 2（12-20）**：第 3.2 節 Mac 段先只提示（第 6 節的量測）。**修訂 3（12-20）**：hook 先只提示（第 6 節 Linux 量測，停止條件 2）。方案：`harness-adjustment-proposal.zh-Hant.md`（#528，下稱「方案」）第 10.2 節第 2 點、第 10.5 節。主會話 12-20 開工指示：第 1 步是量測、填時間盒；第 0 步與 hook 本體是實作、不填；用 Linux 主機前先問主會話排程；規則類 PR，合併前給使用者看 F6 三樣並先跑一次敵對式檢查，使用者說「合併」才合。
 
 ## 0. 用例子講（只是例子，不是理由）
 
@@ -103,6 +103,13 @@ git push（Claude Code 的 Bash）
   - (a) 超過 20 min → hook 先「只提示、不擋」上線，數字交主會話（主會話 12-20）。
   - Mac `-Wshadow` 既有警告少（≤10 處）→ 併進第 0 步修；多 → 不修，改給 `warning_gate.py` 加 macOS 的 `-Wshadow` 基準（方案 10.2）。門檻 10 是本卡定的，理由：第 0 步的估時只容得下約 10 處的改名。
   - 若 image 沒有 ccache：照樣量、在結果註明，裝 ccache 留給 `mutation-cost`。
+
+### 6.1 量測結果與處置（12-20，修訂 2、3）
+
+- **Linux**（4 CPU／8 GiB，用 `local_check.py` 的 Linux 段端到端，證據 `build/evidence/v8-arch-gyo2-harness-hooks/measure/`）：(a) 新 volume 冷建置（image 沒有 ccache）＋警告閘＋全 `ctest -L cpu` 1898 s；(b) 改一個 `.cpp` 的增量 180 s。347 個 cpu 測試兩次都全過，警告閘都過。主機磁碟只放得下 1 個卡的 volume，所以每張新卡的第一次 push 都是 (a)。
+- **Mac**（Intel MacBook，全部目標 `-Wshadow` 從頭建，`-j 6`）：1565 s（configure 207 s）。`-Wshadow` 全專案只剩 1 條（`GPUDevice.cpp:2358`），≤10 → 併進第 0 步修（`9d7abaa2e`）。建置目錄在各卡工作樹、不能跨工作樹共用、Mac 沒有 ccache，每張新卡第一次 push 都要從頭建。
+- **處置（主會話 12-20）**：(a) 超過 20 min → 停止條件 2：hook 先只提示。做法選 B：沒有紀錄時放行，同時把提示注入給 Claude，並寫一筆 log（`blocks.jsonl` 的 `would_block`）；注入的寫法照官方文件核對（12-20，hooks.md）：`PreToolUse` 輸出 `hookSpecificOutput.additionalContext`、不給 `permissionDecision`，文字會和工具結果一起給 Claude；沒有 decision 時走一般的權限流程，這點文件只對「exit 0 沒有輸出」明寫，只有 `additionalContext` 的情形沒有明寫——**未確認**，F6 前在實際會話測一次（主 checkout 跟上後）。開關是 `local_check.json` 的 `gate.blocking`。Mac 段、Linux 段各自「首次建置降到 20 min 以內才改成擋」，記在機制台帳。
+- **後續**：Linux 的 ccache 留在 `harness-mutation-cost`（改 image 會影響突變容器，本批停止條件 4）；那批落地後重量一次每張新卡的首次建置，再判要不要改成擋。Mac 的 ccache 等使用者回覆，同意就在本批做並重量第二張卡的首次建置。
 
 ## 7. 〈後續小事〉裡碰到本批範圍的
 
