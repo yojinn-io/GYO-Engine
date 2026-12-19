@@ -78,6 +78,10 @@
 | L3 「已知的段」一處看最新、一處看鏡像的世代 | **修**：`WorldTests` 也改看鏡像的世代 |
 | L4 兩條新突變都錨在 `TellWorldLeg`，不證明 `ThisLeg` 建得對；`mutations.json` 檔尾換行被刪 | 換行**修**。錨點照舊：這兩條替代的是「Match 說出它的段」；`ThisLeg` 建錯由 `[pvp-legs-match-leg]` 等段的斷言守 |
 
-### 6.2 本機驗證
+### 6.2 本機驗證（Intel Mac，`test` preset；證據在主 checkout `build/evidence/v8-arch-gyo2-matchinfo-leg-ids/`）
 
-（跑完補）
+- 全量建置成功（`81a62ed2e`）。
+- 測試（`81a62ed2e`）：logic 136/136、world 345/345（1 skipped）、client 251/251（`tests-*.txt`）。
+- 突變（`81a62ed2e`，`run_mutations.py --only`，game 層 22 條）：**22/22 killed**（`mutations-game-22.txt`）。範圍照 12-17 原則：新加的 2 條（`pvp-leg-team-rules-not-told`、`pvp-leg-stage-not-told`），以及殺它的測試本批改過的 20 條：`pvp-local-spawn-fixed`、`pvp-map-not-held`、`pvp-walls-not-held`、`pvp-steps-before-walls`、`pvp-rules-digest-unseen`、`pvp-character-mismatch-unseen`、`pvp-character-not-sent`、`pvp-ws-digest-switch`、`pvp-exp-match-arena-first`、`pvp-legs-end-round-sent`、`pvp-legs-switch-before-ready`、`pvp-legs-each-first-ready-moves`、`pvp-legs-same-arena`、`pvp-legs-never-replaces`、`pvp-legs-vacant-kept`、`pvp-legs-expect-everyone`、`pvp-legs-world-leg-unsent`、`pvp-legs-join-other-leg`、`pvp-legs-legs-not-by-generation`、`pvp-legs-known-not-carried`。改動行上沒有既有突變（`FollowMatchContent` 的 `find` 錨在沒改的行上；全清單的 `find` 在本批後都唯一命中，沒有 stale）。退役的 2 條不跑。
+- Linux 主機：沒用（被健檢 H 佔用）。沒有需要 Linux 的項目。
+- L1：PR #537 的 CI（結果見 PR；主會話合併前核對）。

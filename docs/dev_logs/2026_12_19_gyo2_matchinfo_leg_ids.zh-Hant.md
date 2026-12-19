@@ -18,6 +18,15 @@ Owner：任務卡「MatchInfo 的 leg id」（GYO2 主會話開）。分支 `cla
 - 測試 11 處改判定（核准頁第 4 節）；突變退役 2 條、改寫 2 條（第 5 節）。
 - 純淨審查第 10 項（三元組三種形狀）：`MatchInfo` 是其中一種，本批做到它不再是；剩下的留在〈後續小事〉(5)。
 
+## 審查
+
+純淨 Code Review（`pure-code-reviewer`，Opus／high，範圍 `1061632d7..f1e95e2eb`）：High 0、Medium 3、Low 4。L1（reason 從 `ThisLeg` 取）、L2（兩行恆真斷言刪掉）、L3（看鏡像的世代）、檔尾換行修了（`81a62ed2e`）；M1 補進改判定的檢證第 12 條、欄位不刪；M2 列 (5)；M3 照卡片不加欄位。逐條見核准頁 6.1。
+
+途中一次：第一次建置時 `LocalTests`、`MapLoadTests`、`WorldTests` 各有一處讀 `MatchInfo::arenaId` 編不過——先前的 `git grep` 輸出被 `head` 截斷而漏看。補成第 4 節第 9～11 條。
+
 ## 驗證
 
-（實作後補）
+- 測試：logic 136/136、world 345/345（1 skipped）、client 251/251。
+- 突變：game 層 22 條，22/22 killed（核准頁 6.2）。
+- 證據：主 checkout `build/evidence/v8-arch-gyo2-matchinfo-leg-ids/`。
+- L1：PR #537。
