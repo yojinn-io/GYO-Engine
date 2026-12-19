@@ -20,6 +20,8 @@
 #include "engine/world_time/FixedStep.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
+#include "ServerReady.hpp"
+
 namespace GYO::Engine::Net {
 
 std::uint64_t NetRegistry::Hash() const {
@@ -335,10 +337,28 @@ bool StructureApplied(const std::optional<std::uint32_t> needed, const std::opti
     return !needed || (applied && *needed <= *applied);
 }
 
-// The World generation gate: whether the client World on the connection asked for the server World of this generation
-// and was not refused (its Peer is ready; what this World writes to it is sent).
-bool ReadyFor(const ServerHost& server, const std::uint32_t connectionId, const std::uint32_t generation) {
-    return server.AskedGenerationOf(connectionId) == generation && !server.RefusedOf(connectionId);
+// One Peer's share of this frame's server messages (Q3 = A): into sending, in the order written, those whose
+// connections had it ready for the client World it is ready for now (epoch); the others for it are counted withheld,
+// not kept for later. Each one held for the connection leaves the session's count of what the World holds (2.6).
+std::uint64_t ShareOf(const std::vector<OutgoingServerMessage>& outgoing, const Kernel::EntityId peer,
+                      const std::uint32_t connectionId, const std::optional<std::uint32_t> readyEpoch, NetService& service,
+                      std::vector<std::size_t>& sending) {
+    sending.clear();
+    std::uint64_t withheld = 0;
+    for (std::size_t i = 0; i < outgoing.size(); ++i) {
+        const OutgoingServerMessage& message = outgoing[i];
+        if (message.recipient && *message.recipient != peer) continue;
+        const auto held = std::lower_bound(message.readyConnections.begin(), message.readyConnections.end(), connectionId,
+                                           [](const ReadyConnection& ready, const std::uint32_t id) { return ready.connectionId < id; });
+        const bool wasReady = held != message.readyConnections.end() && held->connectionId == connectionId;
+        if (wasReady) service.ReleaseServerMessage(connectionId);
+        if (wasReady && readyEpoch == held->epoch) {
+            sending.push_back(i);
+        } else {
+            ++withheld;
+        }
+    }
+    return withheld;
 }
 
 // The client's messages on the confirmations' channel: confirmations, resyncs and requests for whole values, read by the
@@ -978,8 +998,8 @@ SystemResult ReplicateOut(ReplicaWorld world) {
     std::vector<Candidate> candidates;
     std::vector<std::byte> candidateBytes;
     std::vector<Kernel::EntityId> deferred;
-    // One Peer's share of this frame's server messages (in the order written).
-    std::vector<const OutgoingServerMessage*> sending;
+    // One Peer's share of this frame's server messages (indexes into outgoing, in the order written).
+    std::vector<std::size_t> sending;
 
     for (const auto& [connectionId, peerEntity] : peers) {
         Connection* connection = server->Find(connectionId);
@@ -992,23 +1012,10 @@ SystemResult ReplicateOut(ReplicaWorld world) {
         });
         if (!hasLedger) continue;
         ReadClient(ledger, *connection, generation, *server, connectionId, facts, *service);
-        // This frame's server messages for the Peer: those written while it was ready for the client World it is ready
-        // for now go to it; the others for it are counted, not kept for later (Q3 = A; PeerReady says from when they
-        // go). Each leaves the session's count of what the World holds for the connection (2.6), sent or withheld.
-        const bool ready = ReadyFor(*server, connectionId, generation);
-        const std::uint32_t epoch = server->EpochOf(connectionId);
-        sending.clear();
-        for (const OutgoingServerMessage& message : outgoing) {
-            if (message.recipient && *message.recipient != peerEntity) continue;
-            service->ReleaseServerMessage(connectionId);
-            const auto at = std::find_if(message.readyAt.begin(), message.readyAt.end(),
-                                         [connectionId](const auto& entry) { return entry.first == connectionId; });
-            if (ready && at != message.readyAt.end() && at->second == epoch) {
-                sending.push_back(&message);
-            } else {
-                ++ledger.serverMessagesWithheld;
-            }
-        }
+        // This frame's server messages for the Peer (PeerReady says from when they go).
+        const bool ready = Detail::ReadyFor(*server, connectionId, generation);
+        const std::optional<std::uint32_t> readyEpoch = ready ? std::optional<std::uint32_t>(server->EpochOf(connectionId)) : std::nullopt;
+        ledger.serverMessagesWithheld += ShareOf(outgoing, peerEntity, connectionId, readyEpoch, *service, sending);
         if (!ready) {
             // The World generation gate: nothing of this World goes to a Peer whose client World has not asked for it
             // (yet, or asked for another one) or was refused.
@@ -1226,8 +1233,8 @@ SystemResult ReplicateOut(ReplicaWorld world) {
             // need the structure the client has once this tick's update is applied. When this tick's update was
             // refused, its changes go with a later tick's, so the message needs this tick (NT-12 (4)).
             const std::optional<std::uint32_t> needed = structureRefused ? std::optional<std::uint32_t>(tick) : ledger.lastStructureTick;
-            for (const OutgoingServerMessage* sent : sending) {
-                const OutgoingServerMessage& message = *sent;
+            for (const std::size_t index : sending) {
+                const OutgoingServerMessage& message = outgoing[index];
                 const MessageEntryBase& entry = *registry->messages[message.wire];
                 std::vector<std::byte> messageBody;
                 NetWriter messageWriter(messageBody);
@@ -2809,8 +2816,8 @@ void CollectServerMessage(const NetWorldLink& link, OutgoingServerMessage out, N
     if (server != nullptr && link.swappedIn) {
         for (const auto& [connectionId, peer] : link.peers) {
             if (out.recipient && *out.recipient != peer) continue;
-            if (!ReadyFor(*server, connectionId, link.generation)) continue;
-            out.readyAt.emplace_back(connectionId, server->EpochOf(connectionId));
+            if (!Detail::ReadyFor(*server, connectionId, link.generation)) continue;
+            out.readyConnections.push_back({connectionId, server->EpochOf(connectionId)});
             service->HoldServerMessage(connectionId);
         }
     }

@@ -337,15 +337,20 @@ struct NetRegistrations final {
     std::uint32_t spawnBytesPerTick = 0;
 };
 
+// A connection whose Peer was ready for a server message, and the epoch of the client World it was ready for.
+struct ReadyConnection final {
+    std::uint32_t connectionId = 0;
+    std::uint32_t epoch = 0;
+};
 // A message the server collected this frame (CollectServerMessages<M>), sent by ReplicateOut after the structure.
 struct OutgoingServerMessage final {
     std::uint16_t wire = 0;
     std::optional<Kernel::EntityId> recipient;
     std::vector<std::byte> bytes;
-    // The connections it is for, fixed when it is written: those whose Peer was ready then, with the epoch of the
-    // client World they were ready for (Q3 = A: a Peer not ready then is not sent it later; bevy_replicon's
-    // MessageBuffer::exclude_client).
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> readyAt{};
+    // The connections it is for, fixed when CollectServerMessage takes it: those whose Peer was ready then, each
+    // with the epoch of the client World it was ready for, in ascending connection id (Q3 = A: a Peer not ready then
+    // is not sent it later; bevy_replicon's MessageBuffer::exclude_client). Filled by CollectServerMessage.
+    std::vector<ReadyConnection> readyConnections{};
 };
 struct NetOutbox final {
     static constexpr bool kInSummary = false;

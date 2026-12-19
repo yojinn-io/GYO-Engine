@@ -294,7 +294,8 @@ net.ServerMessage<DoorOpened>("DoorOpened", "game", DoorOpenedCodec());   // 走
 - **綁定**：Client World 綁定它最後一次 resync 要的世代（`NetReplicaState::generation`）：收到那個世代、帶本 World epoch 的訊息時綁定。之後比它舊的計 `StaleGeneration`、比它新的計 `NewerGeneration`、別的 epoch 的計 `StaleEpoch`，都不寫進它。留著的 Client World 不再收新世代；要跟上就換 Client World（Q5：Engine 只保證契約，範例在 `object_fps_pvp`）。
 - **伺服器只送給 ready 的 Peer**：沒 ready 時不送結構、值、Resource。這個 World 給它的伺服器訊息不送、不留，計 `PeerLedger::serverMessagesWithheld`（Q3＝A：作者在 `PeerReady` 補送）。連線範圍的訊息不看這個。
   - **ready 看寫入時**（`v8-arch-gyo2-net-withhold-at-write`，2026-12-19 修正）：`CollectServerMessage` 寫入時記下當時 ready 的（連線、epoch）；`ReplicateOut` 取出時，連線在其中、現在仍 ready、epoch 相同才送。所以寫入時沒 ready 的 Peer，之後 ready 了也不送：讀到 resync 的那一幀寫的也一樣（`PostUpdate` 早於 `ReplicateOut`），`PeerReady` 那一幀起寫的才送。寫入時 ready、取出前 client World 換掉（epoch 變）或被拒的也不送（新的 client World 由它自己的 `PeerReady` 補送）。修正前是在取出時才判 ready，就緒前留在 outbox 的訊息會在就緒後送出，作者在 `PeerReady` 補送時會重複收到。
-  - `serverMessagesWithheld` 在取出時計：每則、每個符合 `recipient` 但不送的 Peer 加一（含寫入後才連上的 Peer）。
+  - 「寫入時」指 `CollectServerMessages`（`PostUpdate`）收進 outbox 的時候。`PostUpdate` 之後才寫的（例：`Last`）下一幀才收，算下一幀寫的。
+  - `serverMessagesWithheld` 在取出時計：每則、每個符合 `recipient` 但不送的 Peer 加一（含寫入後才連上的 Peer）。帳本隨 World 結束，所以「寫入時沒 ready、沒有步就換了 World」的那幾則不留下任何計數（也不算 `serverMessagesLost`）。
   - 對照：bevy_replicon 在 client 連上時把它排除在既有緩衝之外（`message_buffer.rs` `exclude_client`），授權在送出時判；lightyear 在寫入時就解析目標。GYO 在寫入時判 ready，比 replicon 嚴格，理由是作者在 `PeerReady` 補送（[小宣告](net-withhold-at-write-declaration.zh-Hant.md)第 3 節）。
 - **上行**：輸入、Client 訊息、確認、`DiffReset` 帶綁定的世代與 epoch。未綁定的 World 除了 resync 什麼都不送：Client 訊息留在 `NetReplicaState::waitingClientMessages`，綁定那一幀照寫的順序送出；輸入不送（伺服器照 G-6 計那些 tick 沒有輸入）。伺服器照世代與 epoch 判（`ReceiveClientMessages`、確認、`ReceiveInputs` 都比 epoch；2.8）。
 - **對時**：`SyncClock` 只用綁定世代的標頭戳；綁定前不估（2.8）。
