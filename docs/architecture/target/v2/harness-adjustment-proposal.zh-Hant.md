@@ -79,6 +79,30 @@ harness 調整（gyo2 搬到 master 後開動）
 | `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | 4 h | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
 | `harness-handoff-split` | 本卡 Opus／medium（`git mv` 部分 low） | 主會話（HANDOFF 的寫入者） | — | 2～3 h | 約好的時段內主會話仍有寫入、merge 有衝突 → 停，重約時段 |
 
+**12-20 的現況與重估**（`harness-process-doc` P8；上面的樹與表是 12-19 的計畫，先後以 10.5 為準，這裡記實際的進度與重估後的估時）：
+
+```
+harness 調整（先後照 10.5）
+├─ harness-rule-log-review   已完成
+├─ harness-dead-refs         已合併 #546
+├─ harness-hooks             已合併 #545（10.5 新加）
+│  └─ hook-redirect          #548 等使用者說「合併」（#545 合併後實測找到的 bug）
+├─ harness-resident-trim     宣告已核准；規則文字等使用者看，文件段等 #548          3 h
+├─ harness-handoff-split     宣告已核准；和主會話約時段                              2～3 h
+├─ harness-process-doc       宣告已核准；實作中（P7 等前兩批）                      18～26 h
+│  └─ process-doc P4（pr_timing.py＋token，另一個 PR，常設授權）                    （含在上面）
+├─ harness-mutation-cost     未開始                                                 10～15 h
+├─ harness-mutation-ledger   未開始                                                 8～12 h
+├─ harness-mutation-select   未開始                                                 12～16 h
+└─ harness-cold-store        未開始                                                 6～10 h
+```
+
+- `mutation-cost`：原本 3～4 h＋configure 那一步 4～6 h，10.5 再加建置設定傳遞（清單的 `build` 欄、`builds.json`、分組 seed、`CMakeCache` 檢查）3～5 h，以及 Linux 容器 ccache 落地後重量首次建置（#545 第 6.1 節，機器時間約 1 h）→ **10～15 h**。
+- `mutation-ledger`：10.8 的範圍沒變，維持 **8～12 h**。
+- `mutation-select`：原本 8～10 h，加改動行的自動產生 4～6 h（10.5）；10.3 合判「高」後人手清單只留給條款，選取的規則沒變多 → **12～16 h**。
+- `cold-store`：10.9 的範圍沒變，維持 **6～10 h**；一次性搬家的分類交圖書管理員，等待時間不算。
+- 全部未開始的四批合計 36～53 h；加上進行中的三批 23～32 h，共 59～85 h（不含審查與 Linux 主機排隊的等待）。
+
 全計畫共通的停止條件：要動 AGENTS §1、推翻使用者決定 → 停，問使用者；搬 master 卡改了 `docs/architecture/target/v2/` 的路徑 → 停，先改本方案的路徑；任何一批超出估時 1.5 倍 → 停，回報。
 
 **先後**：搬到 master 之後，`dead-refs` 先做（D3 條文先生效，後面各批的審查照新條文）；`mutation-select`、`resident-trim` 接著；`mutation-cost`、`mutation-ledger` 依序排在 `mutation-select` 之後（三批都改 `container_run.py`，不並行）；`process-doc`、`handoff-split` 在和主會話約好的同一時段落地。~~全部同一張 PR（#528），分 commit~~（12-20：#528 只放方案；各批的先後與並行以 10.5 開頭為準，PR 怎麼拆由主會話排批次時定）。
