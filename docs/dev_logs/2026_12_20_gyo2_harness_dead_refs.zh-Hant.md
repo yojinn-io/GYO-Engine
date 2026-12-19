@@ -24,7 +24,7 @@ Owner：任務卡 `harness-dead-refs`（GYO2 主會話開）。分支 `claude/ha
 
 - 突變：不跑（只改註解與文件，`-1217-mutation-principle` 三種都是 0）。
 - L1：PR 上跑（三個測試檔的註解讓 `ci_scope` 判成非只改文件）。
-- 敵對式檢查（Opus／high，只給 diff 與方案第 3 節的表）：blocker 0、should 7、nit 7。修了漏掃的兩處（反引號形式、§1～§4 的舊引用）、`README:64` 改成刪引用（§1-8 不講複製）、U2 子統計照表重算；`navigator.md:64` 交主會話。處置表在宣告第 8 節。
+- 敵對式檢查（Opus／high，只給 diff 與方案第 3 節的表）：blocker 0、should 7、nit 7。修了漏掃的兩處（反引號形式、§1～§4 的舊引用）、`README:64` 改成刪引用（§1-8 不講複製）、U2 子統計照表重算；`navigator.md:64` 交主會話，主會話判在本 PR 改；批次表 brief 固定項「合併與分支」也改指 AGENTS §4；舊 AGENTS 節的設計文件引用交圖書管理員（〈後續小事〉）。處置表在宣告第 8 節。
 
 ## 教訓
 

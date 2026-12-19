@@ -29,7 +29,7 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 使用者 2026-12-10「brief 範本也寫進去」（HANDOFF `v8-arch-gyo2-1210-merge-steps-followups-and-card-notice`）。之前沒有成文的範本，固定項散在各次 brief 裡；這裡收成一份，每張卡的 brief 都帶上，卡片各自的範圍、決定、先後另寫。
 
 - **身分與回報**：主會話是誰（session id）、回報給它；卡片全程正體中文；文件照原語言，commit／PR 用日語（標題 `type(scope): 說明（批次代號）`），commit 結尾 `Co-Authored-By`，PR 說明結尾 Claude Code 的署名。
-- **合併與分支**：合併只在使用者明說「合併」時由主會話做；不 rebase、不 force push；跟上 gyo2 用 fetch＋merge。
+- **合併與分支**：合併照 AGENTS §4：使用者說「合併」，或在使用者定的常設授權範圍內由主會話做；規則類 PR 不在常設授權內，每次等使用者說「合併」（路徑清單在 `harness-adjustment-proposal.zh-Hant.md` 第 5 節，主會話手動對）；不 rebase、不 force push；跟上 master 用 fetch＋merge。
 - **先後**：先寫事前宣告、動工前核准後才寫程式（宣告卡）；時間盒子（超過估時 1.5 倍或單一問題 >2 h 停下回報）；模型／檔位照 navigator 與 gearbox 寫明。
 - **驗證**：每批 dev_log 同一變更；L1 只有三平台；改判定寫「改判定的檢證」五點。**突變（2026-12-17 起，`-1217-mutation-principle`）**：突變只檢查「這次的改動有沒有被測試守住」，只跑自己這一層、只跑改動處——(1) 改動行上的突變，(2) 本批新加或改過的突變，(3) 殺它的測試本批被改過的突變；沒動的層（例：遊戲卡不碰 Engine）不跑。合併條件看這三種全 killed（或存活已分類）。**每張 PR 不再做「改動檔案上的既有突變」完整重跑**；那是檢查既有測試有沒有退化，改成 gyo2 的定期健檢：gyo2 搬 master 前在 Linux 主機（`docker --context gyo-linux`）跑一次改動檔案的聯集，存活開修正卡。12-17 已在排隊的一輪（#512、#510、#522、#517、#525、#524、#526）照舊跑完。舊的範圍 A 定義見 `linux-mutation-declaration.zh-Hant.md` 第 3 節（健檢沿用）。
 - **工具**：cmake／ninja／gh 用絕對路徑；`gh run watch --interval 60`、同時只開一個；不 sleep 輪詢（背景任務結束會自動通知）；證據放主 checkout `build/evidence/<批次>/`。
@@ -483,6 +483,7 @@ Engine 機制
 | **net：「以哪個 epoch ready」有兩份紀錄**：ServerHost 的 resync 狀態（收件與送出用）與 `NetWorldLink::ready`（發 `PeerReady` 用，只在斷線時清）。同一個 epoch 先失去 ready、之後又回到 ready 時，不會再發 `PeerReady`，作者不知道要補送中間被扣下的訊息（errors-inform-not-prescribe：Engine 要告訴作者發生了什麼）。先查這個狀態是否真的到不了：到不了就把兩份合成一份，讓它在結構上不可能發生；到得了就發事件 | `v8-arch-gyo2-net-withhold-at-write` 合併前核准頁第 6 節第 1 項、純淨審查 M3（主會話 2026-12-19 登記） | 下次動 net 的 ready／`PeerReady` 的批 |
 | **net：訊息的 epoch 有兩個來源**：收件判斷用 `ServerHost::EpochOf`，訊息標頭用 `PeerLedger::epoch`；ready 時兩者相等，由 `ReadClient` 各分支保證，沒有集中在一處。先問兩個來源是否都該存在，能拿掉一個就不加檢查（no-shit-mountain） | `v8-arch-gyo2-net-withhold-at-write` 合併前核准頁第 6 節第 2 項、純淨審查 M3（主會話 2026-12-19 登記） | 同上 |
 | rollback Module 沒有「實際執行的 rollback」的對外觀測點：對外只有 `RollbackAbandoned`（Runtime.hpp:30）和 `RollbackHistory::rollbacksForEntries` 計數。測試要知道某次 rollback 是否越過某 tick，只能自寫策略包住官方策略（健檢 H 收尾 k3 測試的 `NotedRollbacks`）。方向：要不要提供和 `RollbackAbandoned` 對稱的通知；先查 Bevy 生態（lightyear 的 rollback 事件）怎麼做 | 健檢 H 收尾（#540）純淨審查 L5（信心低，Engine 面的觀察） | 第二個需要觀測實際 rollback 的測試或功能出現時；屬於動 rollback Module 的批 |
+| **現行設計文件引用舊 AGENTS 節（約 21 檔、55 行）**：舊 §5～§16 已不存在，有的條目已刪；逐行判「換成現行 §1 的哪一項」或「刪引用」，不改依據的意思；歷史紀錄不改寫。清單：`harness-dead-refs-declaration.zh-Hant.md` 第 3.3 節第 2 列；掃描式與漏掃的兩種寫法見同檔第 3.1 節 | #546（`harness-dead-refs`）宣告第 3.3 節；主會話 12-20 判交圖書管理員 | #546 合併後，圖書管理員 |
 
 ## 渲染管線線（全部要做，待開卡）
 
