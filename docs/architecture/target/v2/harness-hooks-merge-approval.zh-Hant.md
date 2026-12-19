@@ -76,6 +76,16 @@ git push（Bash）：判每個被推的 revision（refspec 的來源；沒寫是
    if …; then git push、time git push、多行指令的任一行
 ```
 
+- **現在實際會不會擋**（主會話 12-20 要求寫明）：`gate.blocking` 是 `false`，所以**整個 hook 現在不擋任何 push**。`mac.blocking=true` 只決定「Mac 段失敗時，這個 tree 算不算通過」：
+  ```
+  Mac 段失敗（mac.blocking=true）
+  └─ 這筆紀錄 passed=false（local_check.py 的 build_segments、check）
+     ├─ run 結束碼 1，輸出寫明失敗在哪一步
+     └─ 這個 tree 沒有通過的紀錄 → git push 時關卡判成「沒有紀錄」
+        └─ gate.blocking=false → 照樣放行，把「本來會擋」告訴 Claude，log 記 would_block
+  ```
+  要等 Linux 段的 ccache 落地（`mutation-cost`）、首次建置降到 20 min 以內、`gate.blocking` 改成 `true`，hook 才會真的擋（機制台帳的 Linux 段那一列）。
+
 - **不經這支 hook 的情形**（主會話 12-20 要求寫明）：
   1. **使用者從終端機 push**：不經 Claude Code，不判。L1 仍是 gate。
   2. **hook 從主 checkout 讀**：桌面版的工作樹會話從主 checkout 的 `.claude/settings.json` 讀 hook（官方文件），靠主會話每次合併後讓主 checkout 跟上 master（HANDOFF `-1220-main-checkout-ff`）。**主 checkout 有未提交的改動或不在 master 時，hook 停在舊版**，直到下一次跟上。
