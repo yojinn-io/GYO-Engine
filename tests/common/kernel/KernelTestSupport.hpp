@@ -7,96 +7,89 @@
 
 #include "engine/kernel/Kernel.hpp"
 
+#include "OrderName.hpp"
+#include "TestRangeAllotter.hpp"
+
 #include <doctest/doctest.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-namespace KernelTest {
+namespace GYO::Test::Kernel {
 
 using namespace GYO::Kernel;
+using GYO::Test::OrderName;
+using GYO::Test::SetName;
+using GYO::Test::TestRangeAllotter;
 
 struct TestPos { std::int32_t x, y, z; };
 struct TestVel { std::int32_t x, y, z; };
 struct TestMarker { std::uint8_t on; };
 struct TestHealth { std::int32_t points; };
 struct TestMode { std::uint32_t mode; };
-struct TestInput { std::uint32_t bits; };
 struct TestDerived { std::int32_t value; };
 struct TestEvent { std::uint32_t id; };
 struct TestOtherEvent { std::uint32_t id; };
 struct TestFrameEvent { std::uint32_t id; };
 struct TestRes { std::int64_t value; };
 struct TestOtherRes { std::int64_t value; };
-struct TestLink { std::uint32_t handle; };
-struct TestFrameTime { std::int64_t ns; };
-struct TestAllotter { std::uint64_t next; };
+// Satisfies EntityAllotter with one 8-byte member, so its registered shape (and
+// the Registry fingerprint goldens of registry-schedule) stays as it was.
+struct TestAllotter {
+    std::uint64_t next;
+    std::optional<EntityId> Allot() { return next++; }
+    bool Owns(EntityId) const { return false; }
+};
 struct TestRecord { std::uint32_t code; };
 struct ReplicatedSet {};
 struct DigestTag {};
 
 inline SystemResult Ok() { return {}; }
 
-// A plugin whose Build is a function (the kernel tests' only plugin shape).
-class TestPlugin final : public Plugin {
-public:
-    TestPlugin(std::string name, std::function<void(Registrar&)> build, std::vector<std::string> required = {},
-               std::function<void(const FrozenRegistry&, FinishContext&)> finish = {})
-        : name_(std::move(name)), build_(std::move(build)), requires_(std::move(required)), finish_(std::move(finish)) {}
+// The kernel registers its own components before any owner (ChildOf and
+// Children: kernel DI-KS 29; declaration v8-arch-gyo2-kernel-relationship 5.1),
+// so an owner's n-th component is ComponentId kFirstOwnerComponent + n.
+inline constexpr ComponentId kFirstOwnerComponent = 2;
 
-    [[nodiscard]] std::string_view Name() const override { return name_; }
-    [[nodiscard]] std::vector<std::string_view> Requires() const override {
-        return std::vector<std::string_view>(requires_.begin(), requires_.end());
+// The kernel's two registration steps over functions, in list order: one
+// Register per (owner name, build), then BuildPlans. Registration units and
+// their lifecycle are the orchestration layer's (v8-arch-gyo2-orchestration-skeleton).
+inline GYO::Engine::Base::Result<void, StartupReport> RegisterAll(
+    Registry& registry, std::vector<std::pair<std::string, std::function<void(Registrar&)>>> builds) {
+    std::uint32_t seq = 0;
+    for (auto& [name, build] : builds) {
+        auto registered = registry.Register(RegistrationOwner{name, seq++}, [&](Registrar& r) {
+            if (build) build(r);
+        });
+        GYO_ASSERT(static_cast<bool>(registered));
     }
-    void Build(Registrar& registrar) override {
-        ++builds;
-        if (build_) build_(registrar);
-    }
-    void Finish(const FrozenRegistry& registry, FinishContext& context) override {
-        ++finishes;
-        if (finish_) finish_(registry, context);
-    }
+    return registry.BuildPlans();
+}
 
-    int builds = 0;
-    int finishes = 0;
-
-private:
-    std::string name_;
-    std::function<void(Registrar&)> build_;
-    std::vector<std::string> requires_;
-    std::function<void(const FrozenRegistry&, FinishContext&)> finish_;
-};
-
-// Schedules most tests use: a Frame clock schedule and a Fixed clock schedule
-// with an ingress stage and rollback.
+// Schedules most tests use: a frame schedule (Update) and a fixed-step schedule (FixedUpdate).
 inline ScheduleOptions UpdateSchedule() {
     ScheduleOptions s;
     s.name = "Update";
-    s.domain = Domain::Frame;
-    s.clock = true;
     s.stages = {"First", "Second"};
     return s;
 }
 
-inline ScheduleOptions FixedSchedule(bool rollback = false) {
+inline ScheduleOptions FixedSchedule() {
     ScheduleOptions s;
     s.name = "FixedUpdate";
-    s.domain = Domain::Fixed;
-    s.clock = true;
-    s.rollbackEnabled = rollback;
     s.stages = {"Ingress", "Simulate", "Present"};
-    s.ingressStage = "Ingress";
     return s;
 }
 
-inline Mount At(std::string schedule, std::string stage, std::vector<std::string> before = {},
-                std::vector<std::string> after = {}) {
+inline Mount At(std::string schedule, std::string stage, std::vector<OrderTarget> before = {},
+                std::vector<OrderTarget> after = {}) {
     Mount m;
     m.schedule = std::move(schedule);
     m.stage = std::move(stage);
@@ -105,52 +98,44 @@ inline Mount At(std::string schedule, std::string stage, std::vector<std::string
     return m;
 }
 
-inline SystemOptions Sys(std::string name, Zone zone, std::vector<Mount> mounts) {
+inline SystemOptions Sys(std::string name, std::vector<Mount> mounts) {
     SystemOptions o;
     o.name = std::move(name);
-    o.zone = zone;
     o.mounts = std::move(mounts);
     return o;
 }
 
-// Registers the common data types; zone C unless stated.
+// Registers the common data types.
 inline void RegisterCommonData(Registrar& r) {
-    r.Component<TestPos>({.name = "TestPos", .zone = Zone::C, .rollback = Rollback::Yes});
-    r.Component<TestVel>({.name = "TestVel", .zone = Zone::C, .rollback = Rollback::Yes});
-    r.Component<TestMarker>({.name = "TestMarker", .zone = Zone::B, .writePolicy = WritePolicy::Shared});
-    r.Component<TestHealth>({.name = "TestHealth", .zone = Zone::C, .rollback = Rollback::Yes});
-    r.Component<TestMode>({.name = "TestMode", .zone = Zone::B});
-    r.Event<TestEvent>({.name = "TestEvent", .zone = Zone::C, .domain = Domain::Fixed});
-    r.Event<TestFrameEvent>({.name = "TestFrameEvent", .zone = Zone::B, .domain = Domain::Frame});
-    r.Resource<TestRes>({.name = "TestRes", .zone = Zone::C, .rollback = Rollback::Yes});
-    r.Resource<TestOtherRes>({.name = "TestOtherRes", .zone = Zone::B});
+    r.Component<TestPos>({.name = "TestPos"});
+    r.Component<TestVel>({.name = "TestVel"});
+    r.Component<TestMarker>({.name = "TestMarker"});
+    r.Component<TestHealth>({.name = "TestHealth"});
+    r.Component<TestMode>({.name = "TestMode"});
+    r.Message<TestEvent>({.name = "TestEvent"});
+    r.Message<TestFrameEvent>({.name = "TestFrameEvent"});
+    r.Resource<TestRes>({.name = "TestRes"});
+    r.Resource<TestOtherRes>({.name = "TestOtherRes"});
 }
 
-// Runs Finish over plugins built from functions, in list order.
+// Registers functions in list order and builds the Plans (RegisterAll).
 struct Built {
-    std::vector<std::unique_ptr<TestPlugin>> plugins;
     std::unique_ptr<Registry> registry;
-    Engine::Base::Result<void, StartupReport> result;
+    GYO::Engine::Base::Result<void, StartupReport> result;
 };
 
 inline Built Finish(std::vector<std::pair<std::string, std::function<void(Registrar&)>>> builds) {
-    Built built{{}, nullptr, {}};
-    std::vector<Plugin*> list;
-    for (auto& [name, build] : builds) {
-        built.plugins.push_back(std::make_unique<TestPlugin>(name, std::move(build)));
-        list.push_back(built.plugins.back().get());
-    }
-    built.registry = std::make_unique<Registry>(list);
-    built.result = built.registry->Finish();
+    Built built{std::make_unique<Registry>(), {}};
+    built.result = RegisterAll(*built.registry, std::move(builds));
     return built;
 }
 
 // One plugin with the common data, the two schedules and the given extra registrations.
-inline Built FinishOne(std::function<void(Registrar&)> extra, bool rollback = false) {
-    return Finish({{"test", [extra = std::move(extra), rollback](Registrar& r) {
+inline Built FinishOne(std::function<void(Registrar&)> extra) {
+    return Finish({{"test", [extra = std::move(extra)](Registrar& r) {
                         RegisterCommonData(r);
                         r.Schedule(UpdateSchedule());
-                        r.Schedule(FixedSchedule(rollback));
+                        r.Schedule(FixedSchedule());
                         extra(r);
                     }}});
 }
@@ -183,8 +168,37 @@ inline bool HasError(const Built& built, StartupCode code) {
     return ErrorCount(built, code) > 0;
 }
 
-inline std::size_t ErrorCount(const Engine::Base::Result<void, StartupReport>& result, StartupCode code) {
+inline std::size_t ErrorCount(const GYO::Engine::Base::Result<void, StartupReport>& result, StartupCode code) {
     return result ? 0 : result.error().Count(code);
+}
+
+// The ties of a finished Registry, each as "schedule: first > second", in the order
+// FrozenRegistry::TieBreaks lists them (empty after a failed Finish).
+inline std::vector<std::string> Ties(const Built& built) {
+    std::vector<std::string> out;
+    if (!built.result) return out;
+    for (const TieBreak& tie : built.registry->Frozen().TieBreaks()) {
+        out.push_back(tie.schedule + ": " + tie.first + " > " + tie.second);
+    }
+    return out;
+}
+
+// The unresolved orders of a finished Registry, each as "schedule: subject before|after|in target", in the order
+// FrozenRegistry::UnresolvedOrders lists them (empty after a failed Finish).
+inline std::vector<std::string> Unresolved(const Registry& registry) {
+    std::vector<std::string> out;
+    for (const UnresolvedOrder& order : registry.Frozen().UnresolvedOrders()) {
+        const char* relation = order.relation == OrderRelation::Before ? " before "
+                               : order.relation == OrderRelation::After ? " after "
+                                                                         : " in ";
+        out.push_back(order.schedule + ": " + order.subject + relation + order.target);
+    }
+    return out;
+}
+
+inline std::vector<std::string> Unresolved(const Built& built) {
+    if (!built.result) return {};
+    return Unresolved(*built.registry);
 }
 
 inline std::vector<std::string> SystemSteps(const Plan& plan) {
@@ -195,6 +209,14 @@ inline std::vector<std::string> SystemSteps(const Plan& plan) {
     return names;
 }
 
+// The World summary of a World every value type of which has a hash function:
+// fails the test case with the error when Summary returns one.
+inline Fingerprint SummaryOf(const World& world) {
+    auto summary = world.Summary();
+    REQUIRE_MESSAGE(static_cast<bool>(summary), (summary ? std::string() : summary.error().Text()));
+    return *summary;
+}
+
 inline std::size_t PositionOf(const Plan& plan, std::string_view name) {
     for (std::size_t i = 0; i < plan.steps.size(); ++i) {
         if (plan.steps[i].name == name) return i;
@@ -202,6 +224,6 @@ inline std::size_t PositionOf(const Plan& plan, std::string_view name) {
     return plan.steps.size();
 }
 
-} // namespace KernelTest
+} // namespace GYO::Test::Kernel
 
-#define KERNEL_REQUIRE_OK(built) REQUIRE_MESSAGE(static_cast<bool>((built).result), KernelTest::Describe(built))
+#define KERNEL_REQUIRE_OK(built) REQUIRE_MESSAGE(static_cast<bool>((built).result), ::GYO::Test::Kernel::Describe(built))

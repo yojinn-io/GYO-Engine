@@ -119,16 +119,25 @@ class InstalledCheckTests(unittest.TestCase):
     def test_generic_products_need_no_startup_and_paths_are_confined(self):
         validate_manifest({**self.contract, "checks": []}, APP, "linux-x64")
         for change in ({"executables": {APP:"../escape"}},
-                       {"required_files": ["/absolute"]}, {"product": "other_app"}):
+                       {"required_files": ["/absolute"]}, {"product": "other_game"}):
             contract = {**self.contract, **change}
             with self.subTest(change=change), self.assertRaises(ValueError):
                 validate_manifest(contract, APP, "linux-x64")
+
+    def test_game_package_holds_only_its_own_executables(self):
+        # A game package carries no other product's executable (AGENTS section 7): the key matches,
+        # the owner is another product, and the owner check is what refuses it.
+        foreign = {"other_game.main": {"owner": "other_game", "role": "main", "path": "bin/other",
+                                       "runtime_dependencies": []}}
+        with self.assertRaisesRegex(ValueError, "must match its owner.role"):
+            validate_manifest({**self.contract, "executables": {**self.contract["executables"], **foreign}},
+                              APP, "linux-x64")
 
     def test_generic_package_rejects_catalog_the_runtime_cannot_load(self):
         assets = self.stage / "bin/assets" / APP
         assets.mkdir(parents=True)
         (assets / "content.json").write_text(json.dumps({
-            "version": 1, "catalogs": ["catalog.json"], "shader_bundles": []}))
+            "version": 1, "catalogs": ["catalog.json"]}))
         (assets / "catalog.json").write_text(json.dumps({
             "version": 1, "assets": [{"path": "data.txt"}]}))
         (assets / "data.txt").write_text("present")
@@ -145,9 +154,6 @@ class InstalledCheckTests(unittest.TestCase):
             with self.subTest(case=case["name"]):
                 documents = {root + "/content.json": case["content"]}
                 documents.update((root + "/" + name, catalog) for name, catalog in case["catalogs"].items())
-                if isinstance(case["content"], dict):
-                    for bundle in case["content"]["shader_bundles"]:
-                        documents[root + "/" + bundle["path"] + "/manifest.json"] = {"programs": []}
                 if case["valid"]:
                     files = required_files(self.contract, documents.__getitem__)
                     self.assertIn(root + "/content.json", files)
@@ -158,18 +164,17 @@ class InstalledCheckTests(unittest.TestCase):
     def write_declared_content(self):
         root = f"bin/assets/{APP}"
         documents = {
-            root + "/content.json": {"version": 1, "catalogs": ["catalog.json"],
-                "shader_bundles": [{"name": "builtin", "path": "shaders/builtin"}]},
+            root + "/content.json": {"version": 1, "catalogs": ["catalog.json"]},
+            # A processed entry is deployed at its source's path with the output format (AS-14).
             root + "/catalog.json": {"version": 1, "assets": [
-                {"id": "data", "type": "custom", "path": "nested/data.bin"}]},
-            root + "/shaders/builtin/manifest.json": {"programs": [{"variants": [
-                {"vertex": {"file": "dxil/vertex.bin"}, "fragment": {"file": "dxil/fragment.bin"}}]}]},
+                {"id": "data", "type": "custom", "path": "nested/data.bin"},
+                {"id": "shader.game", "type": "shader", "path": "shaders/game.hlsl", "format": "shader"}]},
         }
         for relative, document in documents.items():
             path = self.stage / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(document), encoding="utf-8")
-        for relative in ("nested/data.bin", "shaders/builtin/dxil/vertex.bin", "shaders/builtin/dxil/fragment.bin"):
+        for relative in ("nested/data.bin", "shaders/game.hlsl"):
             path = self.stage / root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"declared artifact")
@@ -177,13 +182,13 @@ class InstalledCheckTests(unittest.TestCase):
         self.contract["checks"] = []
         return self.stage / root
 
-    def test_declared_catalog_and_shader_inventory_is_accepted(self):
+    def test_declared_catalog_and_processed_inventory_is_accepted(self):
         self.write_declared_content()
         self.assertTrue(self.run_checks())
 
     def test_undeclared_programs_nested_in_product_assets_are_rejected(self):
         assets = self.write_declared_content()
-        for relative in ("nested/rogue.exe", "shaders/builtin/dxil/rogue"):
+        for relative in ("nested/rogue.exe", "shaders/rogue"):
             path = assets / relative
             path.write_bytes(b"undeclared executable")
             with self.subTest(relative=relative), self.assertRaisesRegex(ValueError, "Unregistered file"):
@@ -411,7 +416,7 @@ class InstalledCheckTests(unittest.TestCase):
         self.assertTrue(self.run_checks(gpu=True, driver="vulkan"))
 
     def test_foreign_game_payload_and_acceptance_executable_are_not_products(self):
-        for relative in ("bin/assets/other_game/data.txt", "bin/gyo_other_game", "bin/gyo_sample_app_acceptance.exe"):
+        for relative in ("bin/assets/other_game/data.txt", "bin/gyo_other_game", "bin/gyo_sample_game_acceptance.exe"):
             with self.subTest(relative=relative):
                 foreign = self.stage / relative
                 foreign.parent.mkdir(parents=True, exist_ok=True)

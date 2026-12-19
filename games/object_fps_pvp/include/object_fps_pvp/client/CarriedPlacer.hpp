@@ -1,0 +1,72 @@
+#pragma once
+
+// A save's carried tree taking items by the pickup's rule (world::PlanPickup: the stacks of the same item first, then
+// the first free place of its kinds -- the character's slots, then the containers it carries), outside any World: what
+// a merchant gives (client/Merchants.hpp) and what the stash gives back (client/Stash.hpp) go in this way, as an item
+// picked up off the ground goes into a player's slots and containers.
+
+#include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/ItemPlans.hpp"
+#include "object_fps_pvp/world/Pickups.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace object_fps_pvp::client {
+
+// Where an item went: the slots of the stacks it was added to, then the slot it took (by name: the character's, or the
+// container's it went into); and how much of a stack did not go in (0: all of it did). Refused (PlanPickup's reason):
+// none of it went in.
+struct PlacedItem final {
+    std::optional<world::PickupRefusal> refused;
+    std::vector<std::string> slots;
+    std::uint32_t left = 0;
+};
+
+// A carried tree items are placed into one by one, each seeing the ones before it. An entry whose item the rules do not
+// know takes its slot (when its holder has the slot) and takes no stack and holds no place; one whose slot its holder
+// (the character, or the container it is inside) does not have takes none. The entries stay as they are but for the
+// stacks added to; an item that takes a slot is added at the end of its holder's list (the character's, or the
+// container's contents).
+class CarriedPlacer final {
+public:
+    CarriedPlacer(const world::GameRules& rules, std::span<const world::CarriedItem> carried);
+
+    // Places what of the item fits (its definition is one of the rules' items, its state one PlanInstance makes), what
+    // is inside it (a container's) going with it into the slot it takes. Refused: the list is as it was.
+    PlacedItem Place(const world::PickupContent& item, std::span<const world::CarriedItem> contents = {});
+
+    // Places the item whole, what is inside it with it, into one slot: the slot named slot of the holder at holder (the
+    // indices that reach it from the top of the list; none: the character). The place's problem (world::CheckPlace, a
+    // holder not in the list being NoSuchSlot): the list is as it was.
+    std::optional<world::PlaceProblem> PlaceIn(const world::PickupContent& item, std::span<const world::CarriedItem> contents,
+                                               std::span<const std::size_t> holder, std::string_view slot);
+
+    [[nodiscard]] const std::vector<world::CarriedItem>& Carried() const noexcept { return carried_; }
+
+    // The list as an item tree: each entry's id is its pre-order number plus one, the character (the root) kRoot; and
+    // the indices that reach the entry of an id in the list (the root's: none).
+    static constexpr GYO::Kernel::EntityId kRoot = std::numeric_limits<GYO::Kernel::EntityId>::max();
+    [[nodiscard]] const world::ItemTree& Tree() const noexcept { return tree_; }
+    [[nodiscard]] std::span<const std::size_t> PathOf(GYO::Kernel::EntityId id) const noexcept;
+
+private:
+    // The tree read again (after a change).
+    void Index();
+    [[nodiscard]] world::CarriedItem& At(std::size_t id);
+
+
+    const world::GameRules& rules_;
+    std::vector<world::CarriedItem> carried_;
+    world::ItemTree tree_;
+    std::vector<std::vector<std::size_t>> paths_;
+};
+
+} // namespace object_fps_pvp::client

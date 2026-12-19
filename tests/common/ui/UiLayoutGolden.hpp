@@ -6,9 +6,10 @@
 #include <limits>
 #include <string_view>
 
-// Exact layout and draw-list regression tables for UiRuntime, captured on
-// master 43bccad (math-foundation B5 prerequisite) with
-// EvaluatePreviewLayout / ComposePreview on the first canvas of kDocument
+// Copied from master tests/common/ui/UiLayoutGolden.hpp (only the namespace and this note changed; ui.zh-Hant.md 6.1).
+// Exact layout and draw-list regression tables, captured on master 43bccad
+// (math-foundation B5 prerequisite) with master's UiRuntime (its
+// EvaluatePreviewLayout / ComposePreview, since removed) on the first canvas of kDocument
 // (UiTestDocument.hpp) and kGoldenSourceDocument (UiGoldenDocument.hpp).
 //
 // Geometry is stored as IEEE-754 binary32 bit patterns and compared with
@@ -19,7 +20,7 @@
 // Colors go through std::pow and are therefore stored as canonical hex and
 // compared bit for bit against DecodeSrgbHexColor on the running platform.
 // ASCII only: non-ASCII text is spelled with \x escapes.
-namespace Engine::Ui::Tests::LayoutGolden {
+namespace GYO::Test::Ui::LayoutGolden {
 
 using Bits4 = std::array<std::uint32_t, 4>;
 
@@ -429,4 +430,4 @@ inline constexpr DrawRow kGolden1000x333Draws[] = {
     {DrawKind::Quad, {0x71B35486U, 0x8EB41B99U, 0x0E101614U, 0x61E710AFU}, {0x71B35486U, 0x00000000U, 0x00000000U, 0x43A68000U},
      {}, "#FEFDFCFF", 0U, ""},
 };
-} // namespace Engine::Ui::Tests::LayoutGolden
+} // namespace GYO::Test::Ui::LayoutGolden

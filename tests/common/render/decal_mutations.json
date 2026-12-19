@@ -1,0 +1,136 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the forward decal (render-effects declaration E.6.4, threshold 10; RD-29 and RD-4's decal addendum as E.6.5 writes them): the view's prepass depth (its copy, its slot, its reads), the decal material, the fade, viewFromClip and the parallax over the decal's size. One per independently wrong decision (tests/common/mutation/README.md, criteria 1 to 3 and 9). The ones in GPUDevice.cpp and the shaders need a GPU (label gpu).",
+ "mutants": [
+  {
+   "id": "dm-no-prepass-depth-drawn",
+   "what": "RD-29: a shader reading the prepass depth on a camera without one is drawn (the white texture bound), not skipped and counted",
+   "guards": [
+    "render-effects-declaration E.6.5 RD-29"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "case Abi::kViewPrepassDepthTexture: return kNoPrepassDepth;",
+   "replace": "case Abi::kViewPrepassDepthTexture: return whiteFallback;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu decals: a camera without*",
+   "expect": "\\[gd\\-no\\-prepass\\-counted\\]"
+  },
+  {
+   "id": "dm-reads-no-prepass-depth",
+   "what": "RD-29 (RP-3): a 3D pass does not count its view's prepass depth as read",
+   "guards": [
+    "render-effects-declaration E.6.5 RD-29"
+   ],
+   "file": "engine/modules/render/src/Render.cpp",
+   "find": "                       if (p.lighting.prepassDepth) reads.push_back(*p.lighting.prepassDepth);\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: a 3D pass reads its view's prepass depth*",
+   "expect": "\\[rd\\-decal\\-reads\\]"
+  },
+  {
+   "id": "dm-no-depth-copy",
+   "what": "RD-29: the prepass does not copy its depth (PassDepth::depthCopy ignored by the backend): the decal has nothing drawn to read",
+   "guards": [
+    "render-effects-declaration E.6.5 RD-29"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "            if (pass.depthCopy) CopyDepth(cmd, on, *pass.depthCopy, tally);\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu decals: the wall within*",
+   "expect": "\\[gd\\-drawn\\]"
+  },
+  {
+   "id": "dm-prepass-no-depth-copy",
+   "what": "RD-29: the camera's prepass does not name its depth copy",
+   "guards": [
+    "render-effects-declaration E.6.5 RD-29"
+   ],
+   "file": "engine/modules/render/src/Prepass.cpp",
+   "find": "    prepass.depthCopy = camera.depthCopy;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "pipeline3d: the prepass is the 3D pass's view*",
+   "expect": "\\[pp\\-prepass\\-depth\\-copy\\]"
+  },
+  {
+   "id": "dm-scene-no-prepass-depth",
+   "what": "RD-29: mesh_render's 3D pass does not take the camera's depth copy as its view's prepass depth",
+   "guards": [
+    "render-effects-declaration E.6.5 RD-29"
+   ],
+   "file": "engine/modules/mesh_render/src/MeshRenderModule.cpp",
+   "find": "            pass->lighting.prepassDepth = camera.depthCopy;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render_extract: SSAO draws the opaque meshes' prepass*",
+   "expect": "\\[pp\\-world\\-depth\\-copy\\]"
+  },
+  {
+   "id": "dm-fade-not-applied",
+   "what": "RD-4 (decal): the decal's alpha does not fade with the distance along its normal (always 1)",
+   "guards": [
+    "render-effects-declaration E.6.5 RD-4 (decal)"
+   ],
+   "file": "engine/modules/render/shaders/ForwardDecal.hlsli",
+   "find": "    info.alpha = saturate(1.0f - abs(along * Vt.z) * inverseDepthFade);",
+   "replace": "    info.alpha = 1.0f;",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu decals: the wall within*",
+   "expect": "\\[gd\\-past\\-fade\\]"
+  },
+  {
+   "id": "dm-fade-not-inverted",
+   "what": "RD-4 (decal): the fade lane holds the fade distance, not its inverse (Bevy's inv_depth_fade_factor)",
+   "guards": [
+    "render-effects-declaration E.6.5 RD-4 (decal)"
+   ],
+   "file": "engine/modules/render/src/StandardMaterial.cpp",
+   "find": "    p.decal[0] = 1.0F / std::max(depthFadeFactor, 0.001F);",
+   "replace": "    p.decal[0] = std::max(depthFadeFactor, 0.001F);",
+   "target": "gyo_render_tests",
+   "cases": "render: ForwardDecalMaterialOf*",
+   "expect": "\\[rd\\-decal\\-material\\-fade\\]"
+  },
+  {
+   "id": "dm-depth-test-kept",
+   "what": "RD-29: the decal material keeps the depth test (the half behind the wall is not drawn)",
+   "guards": [
+    "render-effects-declaration E.6.5 RD-29"
+   ],
+   "file": "engine/modules/render/src/StandardMaterial.cpp",
+   "find": "    out.depthTest = false;\n",
+   "replace": "",
+   "target": "gyo_render_tests",
+   "cases": "render: ForwardDecalMaterialOf*",
+   "expect": "\\[rd\\-decal\\-material\\-depth\\]"
+  },
+  {
+   "id": "dm-view-from-clip-forward",
+   "what": "RD-4 (decal): the view's viewFromClip is the projection itself, not its inverse (the prepass depth's view z wrong)",
+   "guards": [
+    "render-effects-declaration E.6.5 RD-4 (decal)"
+   ],
+   "file": "engine/modules/render/src/Lights.cpp",
+   "find": "    if (const std::optional<Math::Matrix4> viewFromClip = Math::Inverse(camera.computed.clipFromView)) out.viewFromClip = *viewFromClip;",
+   "replace": "    out.viewFromClip = camera.computed.clipFromView;",
+   "target": "gyo_render_tests",
+   "cases": "render: the view's viewFromClip*",
+   "expect": "\\[rd\\-decal\\-view\\-from\\-clip\\]"
+  },
+  {
+   "id": "dm-parallax-not-over-scale",
+   "what": "RD-4 (decal): the parallax's uv change is not divided by the decal's size (Mesh3DVarying::instanceScale)",
+   "guards": [
+    "render-effects-declaration E.6.5 RD-4 (decal)"
+   ],
+   "file": "engine/modules/render/shaders/ForwardDecal.hlsli",
+   "find": "float2(Vt.x / input.instanceScale.x, -Vt.y / input.instanceScale.z)",
+   "replace": "float2(Vt.x, -Vt.y)",
+   "target": "gyo_sdl_gpu_tests",
+   "cases": "sdl_gpu decals: the wall takes the square*",
+   "expect": "\\[gd\\-parallax\\-scale\\]"
+  }
+ ]
+}

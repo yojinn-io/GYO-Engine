@@ -49,7 +49,7 @@ jobs:
         id: registry
         env:
           TRAIN_PRODUCT: ${{ inputs.product }}
-        run: python build/ci/common/app_registry.py --output "$GITHUB_OUTPUT" --product "$TRAIN_PRODUCT"
+        run: python build/ci/common/product_registry.py --output "$GITHUB_OUTPUT" --product "$TRAIN_PRODUCT"
       - name: Test package, draft preparation and smoke failure policies
         run: python -m unittest discover -s tests/common/ci -v
 
@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      # One toolchain product per release platform always exists, including an entirely empty app registry.
+      # One toolchain product per release platform always exists, including an entirely empty game registry.
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     defaults:
       run:
@@ -99,16 +99,16 @@ jobs:
       - name: Configure the selected product and engine verification
         id: configure
         run: |
-          $apps = if ($env:GYO_PRODUCT -eq 'toolchain') { '' } else { $env:GYO_PRODUCT }
-          cmake --preset $env:PRESET "-DGYO_SHADER_HOST_BUILD_DIR=$($env:GITHUB_WORKSPACE.Replace('\', '/'))/$env:GYO_HOST_TOOLS" "-DGYO_APPS=$apps" "-DGYO_TOOLS=$env:GYO_SELECTED_TOOLS" -DBUILD_TESTING=ON -DGYO_ENABLE_PACKAGING=ON 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/configure.log"
+          $games = if ($env:GYO_PRODUCT -eq 'toolchain') { '' } else { $env:GYO_PRODUCT }
+          python build/ci/common/download_retry.py cmake --preset $env:PRESET "-DGYO_SHADER_HOST_BUILD_DIR=$($env:GITHUB_WORKSPACE.Replace('\', '/'))/$env:GYO_HOST_TOOLS" "-DGYO_GAMES=$games" "-DGYO_TOOLS=$env:GYO_SELECTED_TOOLS" -DBUILD_TESTING=ON -DGYO_ENABLE_PACKAGING=ON -DGYO_FILE_WATCH=OFF 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/configure.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $build = Get-Content "build/target/_build/$env:PRESET/gyo-build.json" -Raw | ConvertFrom-Json
           "GYO_BUILD_CONFIG=$($build.configuration)" >> $env:GITHUB_ENV
           "has_shader_tools=$($build.shader_host_tools.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-          "has_shader_bundles=$($build.shader_bundles.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "product_executable=$((@($build.products) -contains $env:GYO_PRODUCT).ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
 
       - name: Verify required offline Metal compilation
-        if: runner.os == 'macOS' && steps.configure.outputs.has_shader_bundles == 'true'
+        if: runner.os == 'macOS' && steps.configure.outputs.has_shader_tools == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -124,7 +124,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.GYO_HOST_TOOLS }}
-          key: shader-tools-v3-sccache-${{ matrix.host }}-${{ matrix.toolchain }}-${{ steps.setup.outputs.compiler }}-${{ hashFiles('engine/render/shaders/pipeline/**', 'build/cmake/GyoShaders.cmake', 'engine/base/include/engine/base/Sha256.hpp') }}
+          # sdl_gpu's shader tool host build (docs/architecture/target/v2/sdl.zh-Hant.md,
+          # sdl_gpu). The key has the pins (Dependencies.cmake), then the tool's own
+          # sources. A change of the tool alone restores the build of the same pins
+          # (restore-keys): DXC and the rest are up to date there and only the tool
+          # is built again; new pins build everything.
+          key: shader-tools-v4-sccache-${{ matrix.host }}-${{ matrix.toolchain }}-${{ steps.setup.outputs.compiler }}-${{ hashFiles('plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake') }}-${{ hashFiles('plugins/sdl_gpu/shader_tool/**', 'plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp', 'engine/core/os/cmake/GyoProcessCodePage.cmake') }}
+          restore-keys: |
+            shader-tools-v4-sccache-${{ matrix.host }}-${{ matrix.toolchain }}-${{ steps.setup.outputs.compiler }}-${{ hashFiles('plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake') }}-
 
       - name: Build the selected graph and its tests
         id: build
@@ -150,27 +157,65 @@ jobs:
       # behind sccache; embedded (/Z7) debug info is MSVC-only and ignored elsewhere.
       # The core preset targets its host, so a cross-built row would only repeat
       # its host row's core baseline; the row's own tests cover its target.
-      - name: Build and test core with optional modules disabled
+      # Once the checkout's own build and tests are done, it removes the SDL
+      # Plugins and their register rows from the checkout, builds and tests the
+      # rest with every remaining Plugin selected, checks SDL was neither added
+      # nor fetched (Design Invariant SDL-2,
+      # docs/architecture/target/v2/sdl.zh-Hant.md) and restores the checkout.
+      # It builds from the checkout's own paths, not a copy: a compiler-cache hit
+      # across two source trees keeps the other tree's std::source_location
+      # paths (sccache with MSVC did, and authority.authority_sources failed).
+      - name: Build and test core without the SDL Plugins
         id: core
         if: always() && matrix.kind == 'toolchain' && matrix.host == matrix.platform && steps.setup.outcome == 'success'
         run: |
-          cmake --preset core -B "build/target/_build/$env:PRESET-core" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-configure.log"
+          python build/ci/common/plugin_removal.py remove --repository . --family sdl 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-removal.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python build/ci/common/download_retry.py cmake --preset core -B "build/target/_build/$env:PRESET-core" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DGYO_PLUGINS=ALL 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-configure.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build "build/target/_build/$env:PRESET-core" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-build.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --test-dir "build/target/_build/$env:PRESET-core" --output-on-failure --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/core-tests.xml" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-tests.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python build/ci/common/plugin_removal.py check --build "build/target/_build/$env:PRESET-core" --family sdl 2>&1 | Tee-Object -Append "build/target/_build/$env:PRESET/logs/core-removal.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python build/ci/common/plugin_removal.py restore --repository . 2>&1 | Tee-Object -Append "build/target/_build/$env:PRESET/logs/core-removal.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify independent copied game fixtures
-        id: app_copy
+        id: game_copy
         if: runner.os == 'Windows' && matrix.kind == 'toolchain' && inputs.profile == 'release'
         timeout-minutes: 60
         run: |
-          python tests/common/ci/app_copy_integration.py --repository "$env:GITHUB_WORKSPACE" --workdir "build/target/_build/$env:PRESET-app-copy" --reuse-cache "build/target/_build/$env:PRESET/CMakeCache.txt" --parallel $env:CMAKE_BUILD_PARALLEL_LEVEL --logs "build/target/_build/$env:PRESET/logs/app-copy" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/app-copy.log"
+          python tests/common/ci/game_copy_integration.py --repository "$env:GITHUB_WORKSPACE" --workdir "build/target/_build/$env:PRESET-game-copy" --reuse-cache "build/target/_build/$env:PRESET/CMakeCache.txt" --parallel $env:CMAKE_BUILD_PARALLEL_LEVEL --logs "build/target/_build/$env:PRESET/logs/game-copy" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/game-copy.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # A toolchain package holds the selected tools. With no tool registered
+      # (the tool registry export selects none on every platform) the row still
+      # builds and tests the engine, but has nothing to assemble: the package
+      # steps below are skipped and this step says so. A game row whose game
+      # registers no product executable yet (gyo-build.json "products", read by
+      # the configure step) is skipped and announced the same way. Every other
+      # game row, and every toolchain row with a tool, assembles its package.
+      - name: Decide whether this row has a package to assemble
+        id: package_plan
+        shell: bash
+        env:
+          GYO_PRODUCT_EXECUTABLE: ${{ steps.configure.outputs.product_executable }}
+        run: |
+          if [ "$GYO_PRODUCT" = toolchain ] && [ -z "$GYO_SELECTED_TOOLS" ]; then
+            echo "::notice::No release tool is selected for $GYO_PACKAGE_PLATFORM: the toolchain row assembles, checks and archives no package (skipped: install, package checks, installed acceptance, archive, upload)."
+            echo "assemble=false" >> "$GITHUB_OUTPUT"
+          elif [ "$GYO_PRODUCT" != toolchain ] && [ "$GYO_PRODUCT_EXECUTABLE" != true ]; then
+            echo "::notice::Game $GYO_PRODUCT registers no product executable yet: the row builds and tests it for $GYO_PACKAGE_PLATFORM but assembles, checks and archives no package (skipped: install, package checks, installed acceptance, archive, upload)."
+            echo "assemble=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "assemble=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Assemble the selected product package
         id: package
+        if: steps.package_plan.outputs.assemble == 'true'
         run: |
           cmake --install "build/target/_build/$env:PRESET" --component $env:GYO_PRODUCT --prefix "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/stage" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/install.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -179,6 +224,7 @@ jobs:
 
       - name: Validate installed native dependencies
         id: package_validation
+        if: steps.package_plan.outputs.assemble == 'true'
         run: |
           python build/acceptance/common/validate_package.py --stage "build/target/_build/$env:PRESET/stage" --product $env:GYO_PRODUCT --logs "build/target/_build/$env:PRESET/logs" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/package-linkage-check.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -186,14 +232,17 @@ jobs:
       - name: Run installed product acceptance
         id: smoke
         timeout-minutes: 20
+        if: steps.package_plan.outputs.assemble == 'true'
         run: |
           python build/acceptance/common/run_package_checks.py --context "build/target/_build/$env:PRESET/packages/$env:GYO_PRODUCT/$env:GYO_BUILD_CONFIG/acceptance-context.json" --stage "build/target/_build/$env:PRESET/stage" --product $env:GYO_PRODUCT --platform $env:GYO_PACKAGE_PLATFORM --revision $env:SOURCE_COMMIT --profile $env:ACCEPTANCE_PROFILE --logs "build/target/_build/$env:PRESET/logs" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/installed-checks.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run common engine and declared product Linux GPU checks
+      # The engine has no render module, so no common engine GPU test runs here;
+      # a product that declares GPU checks still runs them on Lavapipe.
+      - name: Run declared product Linux GPU checks
         id: gpu_smoke
         timeout-minutes: 20
-        if: runner.os == 'Linux' && (matrix.kind == 'toolchain' || steps.package.outputs.has_gpu == 'true')
+        if: runner.os == 'Linux' && steps.package.outputs.has_gpu == 'true'
         shell: bash
         env:
           HAS_PRODUCT_GPU: ${{ steps.package.outputs.has_gpu }}
@@ -213,13 +262,6 @@ jobs:
           mkdir -p "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
           xvfb-run -a -s '-screen 0 1920x1080x24' vulkaninfo --summary > "build/target/_build/$PRESET/logs/vulkan-info.log" 2>&1
-          if [ "$GYO_PRODUCT" = toolchain ]; then
-            xvfb-run -a -s '-screen 0 1920x1080x24' ctest \
-              --test-dir "build/target/_build/$PRESET" -L gpu -R '^render\.' \
-              --no-tests=error --output-on-failure \
-              --output-junit "$GITHUB_WORKSPACE/build/target/_build/$PRESET/logs/common-gpu-tests.xml" \
-              2>&1 | tee "build/target/_build/$PRESET/logs/common-gpu-tests.log"
-          fi
           if [ "$HAS_PRODUCT_GPU" = true ]; then
             xvfb-run -a -s '-screen 0 1920x1080x24' python build/acceptance/common/run_package_checks.py \
               --gpu --driver vulkan --context "build/target/_build/$PRESET/packages/$GYO_PRODUCT/$GYO_BUILD_CONFIG/acceptance-context.json" --stage "build/target/_build/$PRESET/stage" --product "$GYO_PRODUCT" \
@@ -229,6 +271,7 @@ jobs:
 
       - name: Archive the verified product package
         id: archive
+        if: steps.package_plan.outputs.assemble == 'true'
         run: |
           python build/ci/common/archive_package.py --stage "build/target/_build/$env:PRESET/stage" --product $env:GYO_PRODUCT --output "build/target/_build/$env:PRESET/gyo-$env:GYO_PRODUCT-$env:GYO_PACKAGE_PLATFORM.tar.gz" --revision $env:SOURCE_COMMIT --platform $env:GYO_PACKAGE_PLATFORM --cpu-execution $env:GYO_CPU_EXECUTION --smoke-report "build/target/_build/$env:PRESET/logs/acceptance.json" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/archive.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -332,7 +375,7 @@ jobs:
           BUILD_RESULT: ${{ steps.build.outcome }}
           TEST_RESULT: ${{ steps.tests.outcome }}
           CORE_RESULT: ${{ steps.core.outcome }}
-          APP_COPY_RESULT: ${{ steps.app_copy.outcome }}
+          GAME_COPY_RESULT: ${{ steps.game_copy.outcome }}
           SMOKE_RESULT: ${{ steps.smoke.outcome }}
           GPU_RESULT: ${{ steps.gpu_smoke.outcome }}
           ARCHIVE_RESULT: ${{ steps.archive.outcome }}
@@ -350,9 +393,9 @@ jobs:
           | Build | $env:BUILD_RESULT |
           | CPU / shader tests | $env:TEST_RESULT |
           | Core baseline | $env:CORE_RESULT |
-          | Independent app copy (Windows release baseline) | $env:APP_COPY_RESULT |
+          | Independent game copy (Windows release baseline) | $env:GAME_COPY_RESULT |
           | Installed product acceptance | $env:SMOKE_RESULT |
-          | Linux software GPU / engine baseline | $env:GPU_RESULT |
+          | Linux software GPU (declared product checks) | $env:GPU_RESULT |
           | Archive and checksum | $env:ARCHIVE_RESULT |
           | Go vet / test / race (Linux) | $env:GO_RESULT |
           | Go service archives (Linux cross-builds) | $env:GO_SERVICES_RESULT |
@@ -369,7 +412,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require every baseline and configured app/platform job to pass
+      - name: Require every baseline and configured game/platform job to pass
         env:
           PREPARE_RESULT: ${{ needs.prepare.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
@@ -378,5 +421,5 @@ jobs:
             echo '::error::Event checks and every platform build/test/smoke/package must succeed; skipped or cancelled jobs do not pass.'
             exit 1
           fi
-          echo 'All baseline jobs and configured app/platform packages passed.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'All baseline jobs and configured game/platform packages passed.' >> "$GITHUB_STEP_SUMMARY"
 

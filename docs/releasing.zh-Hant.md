@@ -2,7 +2,7 @@
 
 [日本語](releasing.ja.md) · [整體架構](architecture.md) · [渲染驗收](rendering_architecture.zh-Hant.md#r09)
 
-本文說明目前的 CI 與發佈流程。內容依據 `.github/workflows/*.yml`、`.github/actions/native-setup`、`build/ci/common/*.py`、`CMakePresets.json`、`build/acceptance/*/checks.json`、`engine/config/projects.csv` 與 `engine/config/tools.csv`。發現不一致時以程式為準，並修正本文。
+本文說明目前的 CI 與發佈流程。內容依據 `.github/workflows/*.yml`、`.github/actions/native-setup`、`build/ci/common/*.py`、`CMakePresets.json`、`build/acceptance/*/checks.json`、`config/projects.csv` 與 `config/tools.csv`。發現不一致時以程式為準，並修正本文。
 
 - 第 1～9 節：機制與規則
 - 第 10 節：實例（附可直接執行的指令）
@@ -15,7 +15,7 @@
 | 層級 | 何時執行 | 內容 | 擋住什麼 |
 |---|---|---|---|
 | **L1**（合併閘門） | Ready 的 pull request、推送 master、手動執行 Cross-platform CI | 每個平台一個 job，以 `ci-<os>` preset 建置登錄啟用的遊戲、預設工具、Engine 與測試，並執行 `cpu`／`shader` 標籤的測試。Linux 列另外執行 host shader 測試、以 Lavapipe 執行的通用 GPU 測試、core 基準、Go 的 vet／test／race，以及 Go 服務的交叉編譯。不封裝 | PR 合併（`CI gate`） |
-| **master 完整執行**（L1 + Quick） | 推送 master、手動執行 Cross-platform CI | 在 L1 之外，以 `profile: quick` 對全部產品執行 `build-and-validate.yml`。三個 toolchain 列與遊戲各平台列進行封裝、安裝後 Quick 驗收與壓縮，並上傳 Actions artifacts | Snapshot 發佈（全部 train） |
+| **master 完整執行**（L1 + Quick） | 推送 master、在沒有 open PR 的分支（或 tag）手動執行 Cross-platform CI | 在 L1 之外，以 `profile: quick` 對全部產品執行 `build-and-validate.yml`。三個 toolchain 列與遊戲各平台列進行封裝、安裝後 Quick 驗收與壓縮，並上傳 Actions artifacts | Snapshot 發佈（全部 train） |
 | **Release** | **Prepare Release**（手動） | 針對所選 train，以 `profile: release` 建置並驗收三個 toolchain 基準列與該 train 的各列。所有列都執行測試、host shader 測試與 Release checks，Linux 列執行 Go checks | 建立 tag 與 Draft |
 | **L4**（實機） | 由人在實機上執行 | 遊戲以 `release_evidence` 宣告的項目（實體 GPU、真實螢幕等）。CI 不執行 | 遊戲 train 的 Prepare Release（沒有證據參照就在建置前失敗），以及發佈者的確認 |
 
@@ -38,7 +38,7 @@ feature branch ──PR──> L1 ──CI gate──> 合併 ──> master 完
 
 | 產品 | 壓縮檔（各附 `.sha256`） | 平台 | 擁有者 |
 |---|---|---|---|
-| 設計工具鏈（toolchain） | `gyo-toolchain-<platform>.tar.gz`（根目錄 `gyo-toolchain`） | 固定三個：`windows-x64`、`linux-x64`、`macos-arm64` | `engine/config/tools.csv` 中 `release` 啟用的工具（目前為 UI Editor 的 GUI 預設模式）及必要 runtime libraries |
+| 設計工具鏈（toolchain） | `gyo-toolchain-<platform>.tar.gz`（根目錄 `gyo-toolchain`） | 固定三個：`windows-x64`、`linux-x64`、`macos-arm64` | `config/tools.csv` 中 `release` 啟用的工具（目前為 UI Editor 的 GUI 預設模式）及必要 runtime libraries |
 | 遊戲 | `gyo-<game>-<platform>.tar.gz`（根目錄 `gyo-<game>`）；`object_fps_pvp` 含 client（`main`）與 `match` | `projects.csv` 中該遊戲 `enabled` 與平台欄位都啟用者；`macos` 欄同時啟用 `macos-arm64` 與 `macos-x64`，但只發布 `macos-arm64`（`macos-x64` 只供本機建置，見第 5 節） | `apps/<game>`、`assets/<game>`、`build/acceptance/<game>`、`projects.csv` 的那一列 |
 | 遊戲的 Go 服務 | `gyo-<game>-<role>-<platform>.tar.gz`；`object_fps_pvp` 為 `gyo-object_fps_pvp-gateway-linux-x64.tar.gz` 與 `...-windows-x64.tar.gz` | 只有 `gyo_app_add_go_service(... PLATFORMS ...)` 宣告的平台（gateway 為 Linux 與 Windows） | 該遊戲（`apps/<game>/go.mod`） |
 
@@ -56,25 +56,27 @@ feature branch ──PR──> L1 ──CI gate──> 合併 ──> master 完
 | 建立 Draft PR 或推送到 Draft PR | Cross-platform CI、Package trial | `Select CI scope`（CI 政策測試與範圍判定，理由 `draft`）。L1／Quick 略過，`CI gate` 以預期略過通過。Package trial 在沒有標籤時不建置 | `Select CI scope`、`CI gate`、`Select trial packaging`（略過的 job 也會顯示） |
 | 只變更 `docs/` 底下的 PR | 同上 | 理由 `docs-only`。略過 L1，`CI gate` 通過 | 同上 |
 | 已變更程式的 Ready PR，再推送只改 `docs/` 的 commit | 同上 | 理由 `docs-increment`。沿用較早一個 commit 已通過的 L1，略過 L1，`CI gate` 通過；條件見下方。條件不成立時理由為 `pull-request`，照常執行 L1 | 同上 |
+| head 已通過 L1 的 PR 改為 Ready（例如 Draft 時手動執行過） | 同上 | 理由 `head-verified`。head 包含目標分支的尖端時，沿用 head 自己已通過的 L1，略過 L1，`CI gate` 通過；條件與 `docs-increment` 相同（見下方）。目標分支已前進時照常執行 L1 | 同上 |
 | Ready 的 PR（建立、推送、改為 Ready、重新開啟） | 同上 | 理由 `pull-request`。執行三列 `L1 / <platform>`；不跑 Quick，也不封裝 | `Select CI scope`、`L1 / windows-x64`、`L1 / linux-x64`、`L1 / macos-arm64`、`Quick acceptance`（略過）、`CI gate`、`Select trial packaging`（建立／推送／重新開啟時） |
 | 開啟中的 PR 加上 `package` 標籤 | Package trial | 以 Quick 封裝全部產品並上傳 Actions artifacts；標籤存在期間，每次推送都重新建置 | `Trial packages / ...`（不是必要檢查） |
 | 手動執行 **Package trial** | Package trial | 在所選分支執行相同的 Quick 封裝 | — |
 | 推送 master（合併） | Cross-platform CI | L1 + Quick + `CI gate`；通過後 `Snapshot / <train>` 為每條 train 發佈 snapshot；L1 儲存編譯快取 | `L1 / ...`、`Quick acceptance / ...`、`CI gate`、`Plan snapshot trains`、`Snapshot / tools`、`Snapshot / object_fps_pvp` |
-| 手動執行 **Cross-platform CI** | Cross-platform CI | L1 + Quick + `CI gate`（理由 `integration`）；不發佈 snapshot；只有在 master 上執行時才儲存編譯快取。L1 結束後 `Report dispatched L1` 在受測 commit 設定 commit status `L1 (dispatch)`（連到該次執行），並在該分支每個 open PR 建立或更新一則帶標記的留言（commit SHA、各平台 L1 結論、執行 URL）；沒有 PR 的分支只設定 status | 同上（沒有 snapshot）＋`Report dispatched L1`。PR 的 checks 只列 pull_request 事件的執行，所以 Draft PR 上以 `L1 (dispatch)` status 與留言為紀錄 |
+| 在有 open PR 的分支手動執行 **Cross-platform CI** | Cross-platform CI | L1 + `CI gate`（理由 `pull-request-dispatch`），代替 Draft PR 的 L1；不跑 Quick，也不封裝。`Report dispatched L1` 與下一列相同 | `Select CI scope`、`L1 / ...`、`Quick acceptance`（略過）、`CI gate`、`Report dispatched L1` |
+| 在沒有 open PR 的分支（或 tag）手動執行 **Cross-platform CI** | Cross-platform CI | L1 + Quick + `CI gate`（理由 `integration`）；不發佈 snapshot；只有在 master 上執行時才儲存編譯快取。L1 結束後 `Report dispatched L1` 在受測 commit 設定 commit status `L1 (dispatch)`（連到該次執行），並在該分支每個 open PR 建立或更新一則帶標記的留言（commit SHA、各平台 L1 結論、執行 URL）；沒有 PR 的分支只設定 status | 同上（沒有 snapshot）＋`Report dispatched L1`。PR 的 checks 只列 pull_request 事件的執行，所以 Draft PR 上以 `L1 (dispatch)` status 與留言為紀錄 |
 | **Prepare Release** | Prepare Release | 一條 train 的 Release 驗收、tag 與 Draft | `Validate train, version and capture source commit`、`Full release acceptance / ...`、`Prepare verified draft and downloads` |
 | 推送 tag、**Publish release** | 無 | 不建置任何東西；Publish 只公開既有 Draft | — |
 
 - 範圍判定（`build/ci/common/ci_scope.py`）在 job 內進行，不使用觸發條件的 path／draft 篩選，因此 `CI gate` 在每個 PR 事件都會回報。
 - `docs-only` 只認以 `docs/` 開頭的路徑。變更根目錄 `README*.md`、`AGENTS.md` 等檔案的 PR 會執行 L1。重新命名會拆開判定，從 `docs/` 以外移入 `docs/` 的檔案也算非文件變更。
-- `docs-increment`：從 PR head 的前一個 commit 沿第一親代往回找，最多 20 個，找到第一個同時滿足下列條件的 commit，就沿用它的 L1。
-  - 三列 `L1 / <platform>` 的最新 check run 都是 GitHub Actions 的 `success`。略過、取消、失敗或尚未完成都不算。
-  - 從它到 head 的變更只在 `docs/` 底下，判定方式與 `docs-only` 相同。
+- `head-verified`／`docs-increment`：從 PR head 本身開始沿第一親代往回找（head 之外最多 20 個），找到第一個同時滿足下列條件的 commit，就沿用它的 L1。找到 head 本身時理由為 `head-verified`，找到較早的 commit 時為 `docs-increment`。
+  - 三列 `L1 / <platform>` 的 check run 都是 GitHub Actions 的 `success`。同一個 commit 上每次執行各留一組（`filter=latest` 是每個 check suite 各一筆）；取消與略過的列沒有結論、不看，其餘的列每個平台至少一列且全部 `success`。失敗或尚未完成就不沿用。
+  - 從它到 head 的變更只在 `docs/` 底下（head 本身沒有變更），判定方式與 `docs-only` 相同。
   - 目前 master 的尖端是它的祖先。master 只會前進，所以它當時測試的合併結果就是它本身；現在的合併結果就是 head，兩者的程式完全相同。
   - master 前進了、中間有程式變更、程式那次推送的 L1 被新推送取消、或讀取 check run 失敗，一律照常執行 L1。最壞情況是多跑一次，不會略過未測試的程式。
   - `Select CI scope` 的 Summary 會寫出沿用的 commit，或不沿用的原因。
   - 讀取 check run 需要 `checks: read`，往回找需要完整歷史（checkout 的 `fetch-depth: 0`）。前提是 master 不改寫歷史（不 force push）。
 - Draft 判定使用執行開始時讀取的 PR 目前狀態；重新執行舊的 Draft 執行時，若 PR 已改為 Ready 就會跑 L1，仍是 Draft 則再次略過。
-- 同一 PR 的新推送會取消舊執行；master 的執行彼此不取消。
+- 同一 PR 的新事件（推送、改為 Ready、重新開啟）會取消舊執行；同一 ref 的手動執行，新的會取消舊的，被取消的執行不寫 `L1 (dispatch)` status 與留言；推送 master 的執行彼此不取消。
 - 只改 PR 目標分支（`edited`）不會重新執行。目前未支援 merge queue（`merge_group`）；啟用前須先加入該觸發與範圍判定。
 - Package trial 不建置已關閉或已合併的 PR；加上 `package` 以外的標籤也不會取消執行中的 trial。
 
@@ -83,7 +85,7 @@ feature branch ──PR──> L1 ──CI gate──> 合併 ──> master 完
 建議以 branch protection（或 ruleset）把 master 的必要狀態檢查**只設為 `CI gate`**。這項設定在 GitHub 的 Settings → Branches（或 Rules → Rulesets）進行，不在儲存庫檔案中。
 
 - `CI gate` 一定會執行；只有在 `Select CI scope` 成功、被選中的層級（L1、Quick）全部 `success`、未選中的層級為 `skipped` 時才通過。失敗、取消或非預期的略過都算失敗。
-- 不要把 `L1 / <platform>` 或 Quick 各列個別設為必要檢查；它們在 Draft、docs-only 與 docs-increment 時會被略過，個別設定會讓 PR 無法合併。
+- 不要把 `L1 / <platform>` 或 Quick 各列個別設為必要檢查；它們在 Draft、docs-only、docs-increment 與 head-verified 時會被略過，個別設定會讓 PR 無法合併。
 - Package trial 的 check 不設為必要檢查。
 
 ## 5. 平台與驗證等級
@@ -107,6 +109,8 @@ feature branch ──PR──> L1 ──CI gate──> 合併 ──> master 完
 
 - **編譯快取（sccache v0.18.0）**：`native-setup` 讓所有原生 job 的編譯經過 sccache。快取 key 依平台、toolchain、編譯器版本與 preset 區分，因此 `macos-x64` 的目標物件不會與 arm64 混用。儲存的 key 也包含 runner 映像版本（`ImageVersion`）：託管映像是逐步替換的，同一個編譯器版本字串下可能同時存在 SDK 或系統標頭不同的映像，用另一個映像的種子幾乎全部未命中（2026-10-30 的 macOS 命中率 2.8%）。讀取時先找同一映像的最新種子，沒有才退回不分映像的最新種子。**只有 master 上的 L1 會儲存**（推送 master，或在 master 手動執行）；PR 的 L1、Quick、trial 與 Prepare Release 只讀取最新的種子。
 - **Host 工具**：Shader 編譯器等 host 工具依 runner 平台（host）以 `actions/cache` 儲存。目標架構不會帶進 host 工具建置。
+- **釘選的下載**：`native-setup` 把 sccache 的 release 壓縮檔和該列 preset 由 FetchContent 下載的壓縮檔（`_deps/<名稱>-tmp`）存成一筆 `actions/cache`。Key 含平台、preset、sccache 的版本與 SHA-256，以及所有宣告 FetchContent 的 CMake 檔的 git blob，任一個釘選改了就換新的一筆（沒有 restore-keys）。還原的壓縮檔照樣驗雜湊：sccache 由 `native-setup` 驗，FetchContent 由 CMake 依 `URL_HASH` 驗，不符就重新下載。**只有 L1 會儲存**（不分分支，只在沒有命中時、configure 成功後）；Quick、trial 與 Prepare Release 只讀取。不含 core baseline 自己的建置目錄：那次建置要檢查 `_deps` 裡沒有 SDL。
+- **下載重試**：sccache 用 curl 的 `--retry 4 --retry-delay 10 --retry-all-errors`（含 HTTP 錯誤，每次重試會印出原因）。CMake 的 FetchContent 只重試連線錯誤（`ExternalProject/download.cmake.in` 的 curl 代碼 6、7、8、15、28、35），HTTP 錯誤（例如 GitHub release 的 618 `jwt:expired`）會直接讓 configure 失敗，所以 configure 經過 `build/ci/common/download_retry.py`：輸出含 CMake 的下載失敗訊息時最多跑 3 次、間隔 15 秒，每次重試以 `::warning::` 印出 CMake 給的原因；其他失敗立刻回傳。Host 工具在 build 時才下載（只在 host 工具快取沒命中、且釘選改了時），沒有經過這個重試。
 - **測試並行**：L1 與封裝 job 的 ctest 以該列的建置並行數（`CMAKE_BUILD_PARALLEL_LEVEL`，Windows／Linux 為 4、macOS 為 2）同時執行。導入時的壓力測試是每個測試最多 5 次、3 列都沒有失敗（run 41162780271）。會互相干擾的測試要用 `RESOURCE_LOCK` 或 `RUN_SERIAL` 標出，不要讓 CI 改回串行。
 - **Go**：`actions/setup-go` 以各 module 的 `go.mod`／`go.sum` 為 key 快取 module。
 
@@ -148,7 +152,7 @@ feature branch ──PR──> L1 ──CI gate──> 合併 ──> master 完
 2. **手動公開。** 檢查 Draft 後由人按 **Publish release**（或執行 `gh release edit <tag> --draft=false`）。公開不會重新編譯。
 3. **master 當天修復或 revert。** master 完整執行失敗會停下所有 train 的 snapshot，也破壞下一次 Prepare Release 的前提。
 4. **只從完整執行（L1 + Quick、`CI gate`）通過的 master commit 執行 Prepare Release。** Workflow 本身接受任何分支，不檢查這個條件；執行前請依第 10.5 節步驟 1 確認。
-5. 變更 `.github/`、`build/ci/`、`build/acceptance/` 或封裝 CMake 的 PR，因為 L1 不執行封裝與安裝後驗收，合併前要在該分支手動執行 **Cross-platform CI**，或以 `package` 標籤執行 trial，確認 Quick 封裝通過。
+5. 變更 `.github/`、`build/ci/`、`build/acceptance/` 或封裝 CMake 的 PR，因為 L1 不執行封裝與安裝後驗收，合併前要以 `package` 標籤或手動執行 **Package trial**，確認 Quick 封裝通過。在有 open PR 的分支手動執行 Cross-platform CI 只跑 L1。
 6. 本機測試與 workflow 靜態檢查不等於遠端各平台或 Draft 已成功；以所發佈 revision 的 Actions Summary、必要 jobs、驗收報告與附件為準。`docs/dev_logs/` 的歷史紀錄只代表當時 commit 的結果。
 
 ## 10. 實例
@@ -172,12 +176,12 @@ gh pr create --draft --base master --fill        # Draft PR
    gh pr checks <n> --watch
    ```
 
-   會執行 `L1 / windows-x64`、`L1 / linux-x64`、`L1 / macos-arm64` 與 `CI gate`。若改為 Ready 時 head commit 沒有變，新的 `CI gate` 要等 L1 結束才出現，期間仍顯示 Draft 執行的通過結果。**新的 `CI gate` 回報前，不要合併或啟用 auto-merge。**
+   會執行 `L1 / windows-x64`、`L1 / linux-x64`、`L1 / macos-arm64` 與 `CI gate`；head 在 Draft 時已手動執行並通過 L1、且包含 master 的尖端時，理由為 `head-verified`，略過 L1。若改為 Ready 時 head commit 沒有變，新的 `CI gate` 要等 L1 結束才出現，期間仍顯示 Draft 執行的通過結果。**新的 `CI gate` 回報前，不要合併或啟用 auto-merge。**
 3. 之後每次推送都會取消同一 PR 的舊執行並重跑 L1。
 4. 若變更了 `.github/`、`build/ci/`、`build/acceptance/` 或封裝 CMake，合併前也要確認封裝路徑（第 10.3 節，或下列指令）：
 
    ```sh
-   gh workflow run cross-platform.yml --ref feature/ui-text-wrap
+   gh workflow run package-trial.yml --ref feature/ui-text-wrap
    ```
 
 5. 合併：
@@ -322,7 +326,7 @@ Tag 結尾的 7 個字元是 master commit 的 SHA。說明中的「CI verificat
 **遊戲**（例如 `my_game`），只變更該遊戲的內容與登錄資料：
 
 1. 準備 `apps/my_game/`（`CMakeLists.txt`、`project.json`、原始碼）與 `assets/my_game/`（見[建立／複製遊戲](creating_apps.md)）。
-2. 在 `engine/config/projects.csv` 新增一列：
+2. 在 `config/projects.csv` 新增一列：
 
    ```csv
    my_game,My game,,1,1,1,1
@@ -355,7 +359,7 @@ Tag 結尾的 7 個字元是 master commit 的 SHA。說明中的「CI verificat
 **工具**（例如 `level_editor`）：
 
 1. 準備 `tools/level_editor/`（`CMakeLists.txt`、`project.json`）。發佈工具的預設模式必須 `packageable: true`，且 `requires_apps` 為空（見[工具登錄與選擇](tool_projects.md)）。
-2. 在 `engine/config/tools.csv` 新增一列：
+2. 在 `config/tools.csv` 新增一列：
 
    ```csv
    level_editor,Level editor,1,true,true,true,true,true,true

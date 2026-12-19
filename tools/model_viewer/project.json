@@ -1,24 +1,14 @@
 {
-  "version": 1,
-  "display_name": "GYO Model Viewer",
+  "version": 2,
   "default_variant": "gui",
-  "requires_apps": {},
+  "requires_games": {},
   "variants": {
     "gui": {
-      "components": [
-        "UFBX",
-        "SDL_GPU",
-        "SDL_RENDERER",
-        "SDL_INPUT",
-        "IMGUI",
-        "SDL_AUDIO"
-      ],
-      "packageable": false
+      "components": [],
+      "packageable": true
     },
     "cli": {
-      "components": [
-        "UFBX"
-      ],
+      "components": [],
       "packageable": false
     }
   }

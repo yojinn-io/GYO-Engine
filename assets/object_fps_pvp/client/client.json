@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "reconnect": {
+    "retry_seconds": 2,
+    "leave_resend_seconds": 1,
+    "leave_wait_seconds": 3
+  },
+  "hand_in": {
+    "resend_seconds": 1,
+    "give_up_seconds": 10
+  },
+  "net": {
+    "keepalive_seconds": 0.1,
+    "interrupt_seconds": 1,
+    "timeout_seconds": 10,
+    "handshake_timeout_seconds": 15
+  }
+}

@@ -1,0 +1,1 @@
+quiet: WI-3: with no Logger installed nothing is written

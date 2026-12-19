@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "outfitter",
+  "name": "商人",
+  "greeting": {"line": "outfitter.greeting", "text": "手ぶらか。ネイラーなら持っていけ。"},
+  "no_room": {"line": "outfitter.no_room", "text": "持ちきれないな。整理してから、また来い。"},
+  "offers": [
+    {
+      "id": "nailer_kit",
+      "name": "ネイラー一式（無料）",
+      "items": [
+        {"item": "nailer_v2", "rounds": 12},
+        {"item": "nail_ammo", "count": 60},
+        {"item": "nail_ammo", "count": 60}
+      ]
+    }
+  ]
+}

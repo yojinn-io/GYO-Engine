@@ -1,0 +1,231 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the physics_3d Module (docs/architecture/target/v2/physics-3d-declaration.zh-Hant.md, section 6; Design Invariants P3-1 to P3-6 drafted in section 8 for docs/architecture/target/v2/physics-3d.zh-Hant.md; ids p3-). A mutant is killed only when the named test case fails with the expected message.",
+ "mutants": [
+  {
+   "id": "p3-boxset-ray-tie-high-index",
+   "what": "a BoxSet ray keeps the higher index when two boxes tie on t. Only it catches the tie rule of the ray query (the normal of the lower index's face)",
+   "guards": [
+    "physics-3d P3-3",
+    "physics-3d-declaration 4.4"
+   ],
+   "file": "engine/modules/physics_3d/src/Queries.cpp",
+   "find": "(t == best->t && box < best->index)",
+   "replace": "(t == best->t && box > best->index)",
+   "target": "gyo_physics_3d_tests",
+   "cases": "queries: a ray reaching two boxes*",
+   "expect": "\\[p3\\-boxset\\-ray\\-tie\\]"
+  },
+  {
+   "id": "p3-boxset-ray-prune-equal",
+   "what": "the ray traversal skips a node whose entry equals the best t. Only it catches a pruned subtree that holds a tied lower index",
+   "guards": [
+    "physics-3d P3-3",
+    "physics-3d-declaration 4.4"
+   ],
+   "file": "engine/modules/physics_3d/src/Queries.cpp",
+   "find": "if (best && static_cast<float>(reach->enter) > best->t) continue;",
+   "replace": "if (best && static_cast<float>(reach->enter) >= best->t) continue;",
+   "target": "gyo_physics_3d_tests",
+   "cases": "box_set: a node whose entry*",
+   "expect": "\\[p3\\-boxset\\-ray\\-prune\\]"
+  },
+  {
+   "id": "p3-boxset-contact-tie-high-index",
+   "what": "the deepest BoxSet contact keeps the higher index when two boxes tie on distance",
+   "guards": [
+    "physics-3d P3-3",
+    "physics-3d-declaration 4.3"
+   ],
+   "file": "engine/modules/physics_3d/src/Queries.cpp",
+   "find": "} else if (out.empty() || distance < out[0].distance) {",
+   "replace": "} else if (out.empty() || distance <= out[0].distance) {",
+   "target": "gyo_physics_3d_tests",
+   "cases": "queries: contact with a BoxSet*",
+   "expect": "\\[p3\\-boxset\\-contact\\-tie\\]"
+  },
+  {
+   "id": "p3-boxset-cast-tie-high-index",
+   "what": "a BoxSet shape cast keeps the higher index when two boxes tie on time. Only the randomized equivalence catches it (the fixed cases tie on equal witnesses)",
+   "guards": [
+    "physics-3d P3-3",
+    "physics-3d-declaration 4.4"
+   ],
+   "file": "engine/modules/physics_3d/src/Queries.cpp",
+   "find": "if (!best || time < bestTime) {",
+   "replace": "if (!best || time <= bestTime) {",
+   "target": "gyo_physics_3d_tests",
+   "cases": "box_set: every query equals*",
+   "expect": "\\[p3\\-boxset\\-equivalence\\-cast\\]"
+  },
+  {
+   "id": "p3-boxset-candidates-too-small",
+   "what": "the query box that picks BoxSet candidates for contacts and casts is shrunk instead of grown by a margin: boxes the linear scan reports are missed",
+   "guards": [
+    "physics-3d P3-3",
+    "physics-3d-declaration 4.4"
+   ],
+   "file": "engine/modules/physics_3d/src/Queries.cpp",
+   "find": "const double margin = (scale + 1.0) * 1.0e-9;",
+   "replace": "const double margin = -0.25 + 0.0 * scale;",
+   "target": "gyo_physics_3d_tests",
+   "cases": "box_set: every query equals*",
+   "expect": "\\[p3\\-boxset\\-equivalence\\-(?:contact|contacts|cast)\\]"
+  },
+  {
+   "id": "p3-cast-tangential-hits",
+   "what": "with stopAtPenetration false, a tangential motion (Dot(motion, normal1) == 0) from an overlap counts as a hit. Only it catches the boundary of the separation test",
+   "guards": [
+    "physics-3d P3-4",
+    "physics-3d-declaration 4.3"
+   ],
+   "file": "engine/modules/physics_3d/src/Queries.cpp",
+   "find": "if (!options.stopAtPenetration && Math::Dot(s.motion, normal) <= 0.0) return std::nullopt;",
+   "replace": "if (!options.stopAtPenetration && Math::Dot(s.motion, normal) < 0.0) return std::nullopt;",
+   "target": "gyo_physics_3d_tests",
+   "cases": "queries: a cast that starts overlapping*",
+   "expect": "\\[p3\\-cast\\-tangential\\]"
+  },
+  {
+   "id": "p3-collider-hash-no-digest",
+   "what": "Collider's HashValue leaves out the BoxSet digest: two BoxSets of the same count with different boxes hash equal while == says they differ (CCR-13)",
+   "guards": [
+    "physics-3d P3-3",
+    "physics-3d-declaration 4.5"
+   ],
+   "file": "engine/modules/physics_3d/include/engine/physics_3d/Collider.hpp",
+   "find": "    Kernel::HashValue(h, v.Digest());\n",
+   "replace": "",
+   "target": "gyo_physics_3d_tests",
+   "cases": "box_set: the digest and ==*",
+   "expect": "\\[p3\\-collider\\-hash\\] the BoxSet digest"
+  },
+  {
+   "id": "p3-scale-not-checked",
+   "what": "the World queries ignore a Transform scale other than (1, 1, 1) instead of returning UnsupportedScale; RayHits (physics_picking's query) too",
+   "guards": [
+    "physics-3d P3-4",
+    "physics-3d-declaration 4.5",
+    "picking-p5-p6-declaration 8 (ray-hits-skips-scale)"
+   ],
+   "file": "engine/modules/physics_3d/include/engine/physics_3d/SpatialQuery.hpp",
+   "find": "        if (!IsUnitScale(transform->scale)) return Base::Err(ScaleError(entity));\n",
+   "replace": "",
+   "target": "gyo_physics_3d_tests",
+   "cases": "world: a collider whose Transform*,world: RayHits*",
+   "expect": "(?=[\\s\\S]*(?:\\[p3\\-world\\-scale\\] the scale was ignored))[\\s\\S]*(?:\\[p3\\-ray\\-hits\\-scale\\])"
+  },
+  {
+   "id": "p3-mas-pull-back-sign",
+   "what": "CastMove adds the skin distance instead of pulling back by it: the shape ends inside the skin (or past the contact). Only it catches the sign of avian's pull_back",
+   "guards": [
+    "physics-3d P3-1",
+    "physics-3d 3"
+   ],
+   "file": "engine/modules/physics_3d/src/MoveAndSlide.cpp",
+   "find": "        const double back = hitDistance - skinDistance;",
+   "replace": "        const double back = hitDistance + skinDistance;",
+   "target": "gyo_physics_3d_tests",
+   "cases": "move_and_slide: CastMove stops*",
+   "expect": "\\[p3\\-mas\\-pull\\-back\\]"
+  },
+  {
+   "id": "p3-mas-similar-planes-less-blocking",
+   "what": "merging two nearly parallel planes keeps the less blocking one: part of the velocity still points into the more blocking plane",
+   "guards": [
+    "physics-3d P3-1",
+    "physics-3d 3"
+   ],
+   "file": "engine/modules/physics_3d/include/engine/physics_3d/MoveAndSlide.hpp",
+   "find": "if (Math::Dot(n, v) < Math::Dot(ToVec3d(existing), v)) existing = normal;",
+   "replace": "if (Math::Dot(n, v) > Math::Dot(ToVec3d(existing), v)) existing = normal;",
+   "target": "gyo_physics_3d_tests",
+   "cases": "move_and_slide: a nearly parallel*",
+   "expect": "\\[p3\\-mas\\-similar\\-planes\\]"
+  },
+  {
+   "id": "p3-ie-flag-ignored",
+   "what": "BoxSetFlags::FixInternalEdges has no effect: the seam of two coplanar boxes lifts and slows a capsule again (section 12 cases 1, 2)",
+   "guards": [
+    "physics-3d 3",
+    "physics-3d-declaration 12"
+   ],
+   "file": "engine/modules/physics_3d/src/Queries.cpp",
+   "find": "    return Outline{HasFlag(data.flags, BoxSetFlags::FixInternalEdges) ? &data : nullptr, box};",
+   "replace": "    (void)data;\n    return Outline{nullptr, box};",
+   "target": "gyo_physics_3d_tests",
+   "cases": "move_and_slide: with FixInternalEdges*",
+   "expect": "\\[p3\\-ie\\-seam\\-(?:lift|speed)\\]"
+  },
+  {
+   "id": "p3-ie-coverage-ignored",
+   "what": "a flush neighbour continues a face whether or not its extent covers the contact point: the top edge of a step down is clamped as if the lower box continued the top",
+   "guards": [
+    "physics-3d 3",
+    "physics-3d-declaration 12"
+   ],
+   "file": "engine/modules/physics_3d/src/Queries.cpp",
+   "find": "            if (Component(other.minimum, b) <= Component(point, b) && Component(point, b) <= Component(other.maximum, b) &&",
+   "replace": "            if (true || Component(other.minimum, b) <= Component(point, b) && Component(point, b) <= Component(other.maximum, b) &&",
+   "target": "gyo_physics_3d_tests",
+   "cases": "queries: FixInternalEdges keeps*",
+   "expect": "\\[p3\\-ie\\-step\\-edge\\]"
+  },
+  {
+   "id": "p3-ie-outer-edge-clamped",
+   "what": "a face with no neighbour at all counts as continued: a real outer face is treated as interior and its normal component dropped",
+   "guards": [
+    "physics-3d 3",
+    "physics-3d-declaration 12"
+   ],
+   "file": "engine/modules/physics_3d/src/Queries.cpp",
+   "find": "        for (std::uint32_t k = data->faceStart[face]; k < data->faceStart[face + 1]; ++k) {",
+   "replace": "        if (data->faceStart[face] == data->faceStart[face + 1]) return true;\n        for (std::uint32_t k = data->faceStart[face]; k < data->faceStart[face + 1]; ++k) {",
+   "target": "gyo_physics_3d_tests",
+   "cases": "queries: FixInternalEdges keeps*",
+   "expect": "\\[p3\\-ie\\-step\\-edge\\]"
+  },
+  {
+   "id": "p3-ie-face-exit-ignored",
+   "what": "a shape inside a box still leaves through a face a neighbour continues (into the neighbour) instead of the smallest open face",
+   "guards": [
+    "physics-3d 3",
+    "physics-3d-declaration 12"
+   ],
+   "file": "engine/modules/physics_3d/src/Queries.cpp",
+   "find": "    if (!continued(best / 2, best % 2 == 0, exit.onBox)) return exit;",
+   "replace": "    if (true) return exit;",
+   "target": "gyo_physics_3d_tests",
+   "cases": "queries: FixInternalEdges leaves*",
+   "expect": "\\[p3\\-ie\\-face\\-exit\\]"
+  },
+  {
+   "id": "p3-ie-digest-no-flags",
+   "what": "the digest leaves the flags out: two BoxSets of the same boxes with different flags hash equal while == says they differ (CCR-13)",
+   "guards": [
+    "physics-3d 3",
+    "physics-3d-declaration 4.5"
+   ],
+   "file": "engine/modules/physics_3d/src/Shapes.cpp",
+   "find": "    if (flags != BoxSetFlags::None) {\n        digest ^= static_cast<std::uint64_t>(flags);\n        digest *= kFnvPrime;\n    }\n",
+   "replace": "",
+   "target": "gyo_physics_3d_tests",
+   "cases": "queries: the flags are part*",
+   "expect": "\\[p3\\-ie\\-digest\\]"
+  },
+  {
+   "id": "p3-ray-hits-first-only",
+   "what": "RayHits returns only the nearest collider",
+   "guards": [
+    "picking-p5-p6-declaration 4.4",
+    "physics-3d-declaration 4.5"
+   ],
+   "file": "engine/modules/physics_3d/include/engine/physics_3d/SpatialQuery.hpp",
+   "find": "                hits.push_back(EntityRayHit{entity, *hit});",
+   "replace": "                if (hits.empty() || hit->t < hits.front().hit.t) hits.assign(1, EntityRayHit{entity, *hit});",
+   "target": "gyo_physics_3d_tests",
+   "cases": "world: RayHits*",
+   "expect": "\\[p3\\-ray\\-hits\\-all\\]"
+  }
+ ]
+}

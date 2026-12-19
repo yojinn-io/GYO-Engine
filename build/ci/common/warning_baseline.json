@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "platforms": {
+    "linux-x64": [
+      {
+        "file": "<std>/c++/14/bits/shared_ptr_base.h",
+        "kind": "-Wmaybe-uninitialized",
+        "count": 1,
+        "reason": "GCC false positive on std::variant move/swap, kept (v8-arch-gyo2-ci-warnings-maybe-uninit)"
+      },
+      {
+        "file": "<std>/c++/14/bits/stl_vector.h",
+        "kind": "-Wmaybe-uninitialized",
+        "count": 2,
+        "reason": "GCC false positive on std::variant move/swap, kept (v8-arch-gyo2-ci-warnings-maybe-uninit)"
+      },
+      {
+        "file": "engine/modules/render/include/engine/render/RenderCommands.hpp",
+        "kind": "-Wmaybe-uninitialized",
+        "count": 2,
+        "reason": "GCC false positive on std::variant move/swap, kept (v8-arch-gyo2-ci-warnings-maybe-uninit)"
+      }
+    ],
+    "macos-arm64": [],
+    "windows-x64": []
+  }
+}

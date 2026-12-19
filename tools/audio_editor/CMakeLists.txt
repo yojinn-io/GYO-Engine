@@ -1,78 +1,61 @@
-cmake_minimum_required(VERSION 3.30)
-
-# The standalone entry forwards to the repository's one engine build graph.
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR AND NOT DEFINED GYO_CURRENT_TOOL)
-    project(GyoAudioEditor LANGUAGES NONE)
-    option(BUILD_TESTING "Build engine and editor tests" OFF)
-    include(CTest)
-    set(GYO_APPS "" CACHE STRING "Games selected for this build" FORCE)
-    set(GYO_TOOLS "audio_editor" CACHE STRING "Tool selection")
-    get_filename_component(GYO_REPOSITORY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
-    add_subdirectory("${GYO_REPOSITORY_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/repository")
-    return()
-endif()
-
+# The audio editor: a window (the gui variant, the default) and a command line in one executable; the cli variant has
+# the command line only. info reads a WAV; convert renders it as a clip the audio Module plays (48000 Hz PCM16) to a
+# file. Bringing the clip into a game's content (copying and registering it) is AssetBuilder's import. The clip
+# format is the audio Module's (GYO::Audio); asset (GYO::Asset) only joins a version 2 project's content root and path.
+# Files go through engine/io, JSON through the json Module.
 add_library(gyo_audio_editor_core STATIC
     src/Conversion.cpp
     src/Edit.cpp
+    src/Editor.cpp
     src/FileAccess.cpp
+    src/Operations.cpp
     src/PreviewPlayer.cpp
     src/ProjectFile.cpp
     src/SoundExport.cpp
-    src/WavFile.cpp
+    src/Wav.cpp
     src/Waveform.cpp
 )
 target_include_directories(gyo_audio_editor_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(gyo_audio_editor_core PUBLIC cxx_std_20)
-# The clip format comes from GYO::Audio (Design Invariant 2), whose mixer the
-# preview player plays on (its header names the mixer); files are read and
-# written through engine/io (GYO::Engine) and path identity comes from GYO::Os;
-# the catalog entry is placed by the framework layer and its text rewritten by
-# the framework's JSON binding (docs/framework/architecture.md). The project
-# file is the editor's own format, read and written with nlohmann_json
-# (v8-tool-audio-editor-edit-restart).
 target_link_libraries(gyo_audio_editor_core
-    PUBLIC GYO::Base GYO::Audio
-    PRIVATE GYO::Engine GYO::Os GYO::ToolFramework GYO::ToolFrameworkJson nlohmann_json::nlohmann_json
+    PUBLIC GYO::Base GYO::Audio GYO::Time GYO::Window GYO::Shell GYO::Json
+    PRIVATE GYO::Asset GYO::IO GYO::OS
 )
-# Reproducible conversion (Design Invariant 7): no fused multiply-add, so a
-# compiler may not round the filter differently from the plain expression.
+# Reproducible conversion: no fused multiply-add, so a compiler may not round the filter differently from the plain
+# expression (the same source and settings give the same bytes on every platform).
 if(NOT MSVC)
     set_source_files_properties(src/Conversion.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 
+set(_gyo_audio_editor_targets gyo_audio_editor_core gyo_audio_editor)
 add_executable(gyo_audio_editor src/Main.cpp)
 target_compile_features(gyo_audio_editor PRIVATE cxx_std_20)
-# info reads the file through engine/io; the UTF-8 command line and console
-# come from the framework's headless shell.
-target_link_libraries(gyo_audio_editor PRIVATE gyo_audio_editor_core GYO::Engine GYO::ToolFramework)
-
+# The UTF-8 command line and console come from the OS layer.
+target_link_libraries(gyo_audio_editor PRIVATE gyo_audio_editor_core GYO::OS)
 if(GYO_TOOL_VARIANT STREQUAL "gui")
-    foreach(_target IN ITEMS GYO::ToolFrameworkImGui GYO::AudioBackendSDL imgui::core)
-        if(NOT TARGET ${_target})
-            message(FATAL_ERROR "gyo_audio_editor GUI requires the ${_target} target")
-        endif()
-    endforeach()
-    # The window, ImGui's SDL backends and the system dialogs come from the
-    # framework's ImGui binding (its context lends Engine's platform, which
-    # comes with the binding's public link, so the editor does not name it); the
-    # preview plays through GYO::Audio's SDL backend, which keeps SDL inside it
-    # (Design Invariant 1).
-    target_sources(gyo_audio_editor PRIVATE src/AudioEditorWindow.cpp)
-    target_link_libraries(gyo_audio_editor PRIVATE GYO::ToolFrameworkImGui GYO::AudioBackendSDL imgui::core)
-else()
-    target_sources(gyo_audio_editor PRIVATE src/AudioEditorGuiUnavailable.cpp)
+    # The window (plugins/imgui's README): the editor's System on world_imgui in imgui_tool_window's Product, imgui_render in
+    # the render World. The library has no backend; the executable carries sdl_window, sdl_gpu and sdl_audio, the GUI
+    # test none (tests/audio_editor).
+    add_library(gyo_audio_editor_gui STATIC src/gui/EditorWindow.cpp)
+    # src/gui/EditorAccess.hpp, which the GUI test includes too.
+    target_include_directories(gyo_audio_editor_gui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(gyo_audio_editor_gui
+        PUBLIC gyo_audio_editor_core GYO::Orchestration
+        PRIVATE GYO::ImguiToolWindow GYO::Imgui GYO::Kernel)
+    target_sources(gyo_audio_editor PRIVATE src/gui/RunEditor.cpp)
+    target_compile_definitions(gyo_audio_editor PRIVATE GYO_AUDIO_EDITOR_GUI=1)
+    target_link_libraries(gyo_audio_editor PRIVATE gyo_audio_editor_gui GYO::SDLAudio)
+    include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
+    gyo_tool_product_units(gyo_audio_editor PLUGINS sdl_window sdl_audio sdl_gpu)
+    list(APPEND _gyo_audio_editor_targets gyo_audio_editor_gui)
 endif()
+gyo_tool_install_target(TARGET gyo_audio_editor ROLE main)
 
-if(MSVC)
-    foreach(_target IN ITEMS gyo_audio_editor_core gyo_audio_editor)
+foreach(_target IN LISTS _gyo_audio_editor_targets)
+    if(MSVC)
         target_compile_options(${_target} PRIVATE /W4 /permissive- /utf-8)
         target_compile_definitions(${_target} PRIVATE NOMINMAX)
-    endforeach()
-else()
-    foreach(_target IN ITEMS gyo_audio_editor_core gyo_audio_editor)
+    else()
         target_compile_options(${_target} PRIVATE -Wall -Wextra -Wpedantic)
-    endforeach()
-endif()
-
-gyo_tool_install_target(TARGET gyo_audio_editor ROLE main)
+    endif()
+endforeach()

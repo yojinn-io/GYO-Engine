@@ -1,0 +1,9819 @@
+// The Client (client/ClientWorld.hpp) without a window or a GPU: its Sim World (the client World), its Frame World
+// with the Client's Systems (both on the test's thread here: the frame runs Sim, then Frame), its Render World without sdl_gpu (what it would draw is read at the Submit stage), a Match and a second plain Client
+// over memory links, the content read from assets/object_fps_pvp through the asset Module. The input and window
+// Messages are written by a test System where sdl_window writes them.
+#include <doctest/doctest.h>
+
+#include "../world/WorldTestSupport.hpp"
+
+#include "object_fps_pvp/character/CharacterRig.hpp"
+#include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/client/Departure.hpp"
+#include "object_fps_pvp/data/ArenaMap.hpp"
+#include "object_fps_pvp/match/AdmissionRefusal.hpp"
+#include "object_fps_pvp/client/Gateway.hpp"
+#include "object_fps_pvp/client/InventoryView.hpp"
+#include "object_fps_pvp/client/LocalFiles.hpp"
+#include "object_fps_pvp/client/OverlayLines.hpp"
+#include "object_fps_pvp/client/Overhead.hpp"
+#include "object_fps_pvp/client/Save.hpp"
+#include "object_fps_pvp/world/Fixtures.hpp"
+#include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/NetChannels.hpp"
+#include "object_fps_pvp/world/Targets.hpp"
+
+#include "gyo_test/LoopbackListener.hpp"
+#include "object_fps_pvp/client/Screens.hpp"
+#include "object_fps_pvp/present/HitFeedback.hpp"
+#include "object_fps_pvp/sim/PlayerAnimation.hpp"
+#include "object_fps_pvp/sim/WeaponRules.hpp"
+
+#include "engine/asset/Catalog.hpp"
+#include "engine/asset/LoadContext.hpp"
+#include "engine/audio/Clip.hpp"
+#include "engine/model/FbxLoader.hpp"
+#include "engine/audio/AudioFormat.hpp"
+#include "engine/audio/Mixer.hpp"
+#include "engine/base/Log.hpp"
+#include "engine/performance_overlay/PerformanceOverlay.hpp"
+#include "engine/boot_logo/BootLogoModule.hpp"
+#include "engine/image/ImageData.hpp"
+#include "engine/math/scalar/Angle.hpp"
+#include "engine/model/Animation.hpp"
+#include "engine/net/NetService.hpp"
+#include "engine/physics_3d/Collider.hpp"
+#include "engine/physics_3d/Shapes.hpp"
+#include "engine/asset/AssetId.hpp"
+#include "engine/ui/UiNode.hpp"
+#include "engine/ui/UiRoot.hpp"
+#include "engine/ui/UiText.hpp"
+#include "engine/camera/Camera.hpp"
+#include "engine/input/Input.hpp"
+#include "engine/input/InputModule.hpp"
+#include "engine/window/WindowModule.hpp"
+#include "engine/render/Drawables.hpp"
+#include "engine/render/Pipeline3d.hpp"
+#include "engine/render/Presentation.hpp"
+#include "engine/render/RenderCommands.hpp"
+#include "engine/render_world/RenderWorldModule.hpp"
+#include "engine/threads/WorkerPool.hpp"
+#include "engine/timeline/Timeline.hpp"
+#include "engine/world_timeline/TimelinePlayer.hpp"
+#include "engine/time/MonotonicClock.hpp"
+#include "engine/transform/Transform.hpp"
+#include "engine/window/Window.hpp"
+#include "engine/world_asset/WorkerPoolExecutor.hpp"
+#include "engine/world_asset/WorldAssetModule.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <functional>
+#include <cstdlib>
+#include <cctype>
+#include <cstring>
+#include <map>
+#include <span>
+#include <iterator>
+#include <latch>
+#include <limits>
+#include <mutex>
+#include <numbers>
+#include <optional>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <vector>
+#include <random>
+#include <chrono>
+#include <set>
+#include <tuple>
+#include <thread>
+#include <variant>
+
+using namespace object_fps_pvp::test;
+namespace PC = object_fps_pvp::client;
+namespace I = GYO::Engine::Input;
+namespace W = GYO::Engine::Window;
+namespace R = GYO::Engine::Render;
+namespace T = GYO::Engine::Transform;
+namespace WA = GYO::Engine::WorldAsset;
+namespace sim = object_fps_pvp::sim;
+
+namespace BL = GYO::Engine::BootLogo;
+namespace PO = GYO::Engine::PerformanceOverlay;
+
+namespace {
+
+// The start screen's tests turn these on for the Setup they make (the others run without the boot logo and with the
+// content given): the boot logo's options, and the content's load (the start screen runs it; none: given).
+std::optional<BL::BootLogoOptions> setupBootLogo;
+std::function<PC::ClientContent::Loaded()> setupLoad;
+// A test's change to the presentation the Setup loads (none: as shipped).
+std::function<void(PC::PresentationContent&)> setupPresentation;
+// Where the Setup's assets are read from (none: the shipped content root).
+std::optional<std::string> setupContentRoot;
+
+// The shipped map an arena plays, read from its files (its catalog id names maps/<name>/), as the asset store reads it.
+object_fps_pvp::data::ArenaMap ShippedMapOf(const object_fps_pvp::sim::ArenaContent& arena) {
+    const std::string prefix = "object_fps_pvp.map.";
+    REQUIRE(arena.map.rfind(prefix, 0) == 0);
+    const std::string dir = std::string(PVP_CONTENT_ROOT) + "/maps/" + arena.map.substr(prefix.size()) + "/";
+    const auto read = [](const std::string& path) -> std::optional<std::string> {
+        std::ifstream in(path, std::ios::binary);
+        if (!in) return std::nullopt;
+        std::ostringstream text;
+        text << in.rdbuf();
+        return text.str();
+    };
+    std::string error;
+    auto index = read(dir + "map.json");
+    REQUIRE(index.has_value());
+    auto map = object_fps_pvp::data::ReadArenaMap(
+        *index, [&](const std::string& file, std::string&) { return read(dir + file); }, error);
+    REQUIRE_MESSAGE(map.has_value(), error);
+    return std::move(*map);
+}
+
+// Whether a Mesh3d's picture is the map's palette (the Frame World makes its own copy: compared by its pixels).
+bool ShowsPalette(const R::Mesh3d& mesh, const object_fps_pvp::data::ArenaMap& map) {
+    const auto* image = std::get_if<std::shared_ptr<const GYO::Engine::Image::ImageData>>(&mesh.image);
+    if (image == nullptr || *image == nullptr) return false;
+    const auto expected = GYO::Engine::VoxelMap::ExpandVoxelPalette(map.index);
+    const auto pixels = (*image)->Pixels();
+    return (*image)->Width() == expected.width && std::equal(pixels.begin(), pixels.end(), expected.pixels.begin(), expected.pixels.end());
+}
+
+// What the next frame's writer sends, as sdl_window would.
+struct Pending final {
+    static constexpr bool kInSummary = false;
+    std::vector<I::KeyboardInput> keys;
+    std::vector<I::MouseButtonInput> buttons;
+    std::vector<I::CursorMoved> moves;
+    std::vector<I::MouseMotion> motions;
+    std::vector<W::WindowFocused> focus;
+    std::vector<W::WindowResized> sizes;
+    std::vector<I::TextCommitted> committed;
+};
+
+K::SystemResult WriteEvents(K::ResMut<Pending> pending, K::MessageWriter<I::KeyboardInput> keys,
+                            K::MessageWriter<I::MouseButtonInput> buttons, K::MessageWriter<I::CursorMoved> moves,
+                            K::MessageWriter<I::MouseMotion> motions, K::MessageWriter<W::WindowFocused> focus,
+                            K::MessageWriter<W::WindowResized> sizes, K::MessageWriter<I::TextCommitted> committed) {
+    Pending& p = pending.Get();
+    for (auto& m : p.keys) keys.Send(m);
+    for (auto& m : p.buttons) buttons.Send(m);
+    for (auto& m : p.moves) moves.Send(m);
+    for (auto& m : p.motions) motions.Send(m);
+    for (auto& m : p.focus) focus.Send(m);
+    for (auto& m : p.sizes) sizes.Send(m);
+    for (auto& m : p.committed) committed.Send(m);
+    p = {};
+    return {};
+}
+
+// The last frame's picture as the Render World held it at its Submit stage.
+struct Picture final {
+    std::size_t passes3d = 0;
+    std::size_t draws3d = 0;
+    std::size_t passes2d = 0;
+    std::size_t draws2d = 0;
+};
+Picture lastPicture;
+K::SystemResult KeepPicture(K::Res<R::RenderCommands> commands) {
+    Picture p;
+    for (const R::RenderPass& pass : commands->passes) {
+        if (const auto* p3 = std::get_if<R::Pass3D>(&pass)) {
+            ++p.passes3d;
+            p.draws3d += p3->draws.size();
+        } else if (const auto* p2 = std::get_if<R::Pass2D>(&pass)) {
+            ++p.passes2d;
+            p.draws2d += p2->draws.size();
+        }
+    }
+    lastPicture = p;
+    return {};
+}
+
+std::shared_ptr<PW::Seats> SeatsOf(const std::uint32_t capacity) {
+    return std::make_shared<PW::Seats>(capacity);
+}
+
+I::KeyboardInput Key(I::KeyCode code, I::ButtonState state = I::ButtonState::Pressed);
+
+// The game connected to the Match over the memory link.
+PC::ScreenChange GameScreen() {
+    return PC::ScreenChange{.screen = PC::Screen::MultiGame, .connect = N::NetConnectTarget{N::MemoryLink::EndpointA(), 1, {}}};
+}
+
+// Whether the World has a value of Resource T (an empty screen's World may not even register T).
+template <class T>
+bool HasResource(const K::World& world) {
+    return world.Types().ResourceIdOf<T>().has_value() && world.Resource<T>() != nullptr;
+}
+
+// Every order a Product's Worlds write that found no target ("World: subject before|after|in target", joined by "; "; Kernel
+// FrozenRegistry::UnresolvedOrders).
+std::string UnresolvedOrders(O::Product& product) {
+    std::string out;
+    for (const std::string_view name : {"Sim", "Solo", "Frame", "Render", "Game"}) {
+        if (!product.HasWorld(name)) continue;
+        for (const K::UnresolvedOrder& order : product.World(name).GetWorld().Types().UnresolvedOrders()) {
+            const char* relation = order.relation == K::OrderRelation::Before ? " before "
+                                   : order.relation == K::OrderRelation::After ? " after "
+                                                                               : " in ";
+            out += (out.empty() ? "" : "; ") + std::string(name) + ": " + order.subject + relation + order.target;
+        }
+    }
+    return out;
+}
+
+// Every World of a Product whose summary is an error ("World: detail", joined by "; "; Kernel World::Summary, DI-KS 27).
+std::string SummaryErrors(O::Product& product) {
+    std::string out;
+    for (const std::string_view name : {"Sim", "Solo", "Frame", "Render", "Game"}) {
+        if (!product.HasWorld(name)) continue;
+        auto summary = product.World(name).GetWorld().Summary();
+        if (!summary) out += (out.empty() ? "" : "; ") + std::string(name) + ": " + summary.error().detail;
+    }
+    return out;
+}
+
+struct TempDirectory final {
+    std::filesystem::path path;
+    TempDirectory() {
+        std::random_device device;
+        path = std::filesystem::temp_directory_path() / ("gyo-pvp-solo-" + std::to_string(device()));
+        std::filesystem::remove_all(path);
+    }
+    ~TempDirectory() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
+    [[nodiscard]] std::string Utf8() const { return path.generic_string(); }
+};
+
+// The shipped client/client.json (its hand-in seconds: a multiplayer game hands in by them).
+PW::ClientConfig ShippedClientConfig() {
+    std::string error;
+    auto config = PW::ReadClientConfig(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(config.has_value(), error);
+    return *config;
+}
+
+// The shipped merchants (merchants/), their items checked against the game's.
+std::shared_ptr<const PC::MerchantContent> ShippedMerchants(const PW::GameContent& game) {
+    std::string error;
+    auto merchants = PC::LoadMerchants(PVP_CONTENT_ROOT, PW::ItemTables{game.weapons, game.items}, error);
+    REQUIRE_MESSAGE(merchants.has_value(), error);
+    return std::make_shared<const PC::MerchantContent>(std::move(*merchants));
+}
+
+// The Client's end of a memory link that loses the datagrams drop says to lose, as they arrive (none: it loses none).
+class LosingLink final : public N::Link {
+public:
+    using Drop = std::function<bool(std::span<const std::byte>)>;
+    LosingLink(N::MemoryLink inner, std::shared_ptr<Drop> drop) : inner_(std::move(inner)), drop_(std::move(drop)) {}
+    N::NetResult<void> Send(const N::Endpoint to, const std::span<const std::byte> datagram) override { return inner_.Send(to, datagram); }
+    N::NetResult<std::optional<N::ReceivedDatagram>> Receive(const std::span<std::byte> buffer) override {
+        while (true) {
+            auto received = inner_.Receive(buffer);
+            if (!received || !received->has_value() || !*drop_ || !(*drop_)(buffer.first((*received)->size))) return received;
+        }
+    }
+
+private:
+    N::MemoryLink inner_;
+    std::shared_ptr<Drop> drop_;
+};
+
+struct Setup final {
+    // The player's directory when the test gives none (a multiplayer game reads the save before it enters).
+    TempDirectory ownDirectory;
+    std::shared_ptr<N::NetTime> clock = std::make_shared<N::NetTime>(0);
+    std::pair<N::MemoryLink, N::MemoryLink> first = N::MemoryLink::Pair({});
+    std::pair<N::MemoryLink, N::MemoryLink> second = N::MemoryLink::Pair({});
+    std::unique_ptr<GYO::Engine::Threads::WorkerPool> pool;
+    std::unique_ptr<WA::WorkerPoolExecutor> executor;
+    std::unique_ptr<O::Product> match, client, other;
+    // Which of the Match's datagrams the Client loses (none: it loses none).
+    std::shared_ptr<LosingLink::Drop> loseAtClient = std::make_shared<LosingLink::Drop>();
+
+    // framesPerStep: the Client's frames per fixed step (a real Client draws several frames a step); the Match and the
+    // other Client run one frame (one step) every framesPerStep frames, and the clock moves by a Client frame.
+    int framesPerStep = 1;
+    int frame = 0;
+    // The Match does not run (its packets wait): a slow Match.
+    bool holdMatch = false;
+
+    std::shared_ptr<const PC::PresentationContent> presentation;
+    // What the Client's Worlds read (the start screen fills it when it loads).
+    std::shared_ptr<PC::ClientContent> content;
+    // The other Client's input every step (none: it stands).
+    std::optional<PW::PlayerInput> otherInput;
+    // What the Match's program does after each of its frames (none: nothing; an expedition's: moving on to its next leg).
+    std::function<void()> afterMatchFrame;
+    // ... and the other Client's, after each of its frames (none: nothing).
+    std::function<void()> afterOtherFrame;
+
+    // matchArena: the arena the Match plays (the Client starts with arena 0 and follows it). first: the Client's first
+    // screen (none: the game, connected to the Match over the memory link). delayAdvances: a fixed latency of this many
+    // Advance calls each way between the Match and this Client (one Advance a frame). wrapMatch: the test's own Systems
+    // at the Match (BuildMatch's wrap).
+    explicit Setup(const int perStep = 1, const std::uint32_t seats = 4, const std::size_t matchArena = 0,
+                   std::optional<PC::ScreenChange> firstScreen = std::nullopt, std::string dataDirectory = {},
+                   std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt, std::vector<std::uint64_t> expectUsers = {},
+                   const std::uint32_t delayAdvances = 0, const std::function<void(PC::ClientStart&)>& adjust = {},
+                   GYO::Engine::Asset::AssetExecutor* jobs = nullptr, std::shared_ptr<const PW::GameContent> content = ShippedContent(),
+                   const std::size_t matchTeamRules = 0, std::shared_ptr<const PW::GameContent> matchContent = nullptr,
+                   const std::function<void(PW::WorldOptions&)>& matchOptions = {},
+                   const std::function<O::WorldDescription(O::WorldDescription)>& wrapMatch = {})
+        : framesPerStep(perStep) {
+        if (delayAdvances != 0) {
+            N::MemoryLinkSettings link;
+            link.aToB.fixedDelaySteps = delayAdvances;
+            link.bToA.fixedDelaySteps = delayAdvances;
+            first = N::MemoryLink::Pair(link);
+        }
+        auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "test assets", .threadCount = 2});
+        REQUIRE(static_cast<bool>(started));
+        pool = std::make_unique<GYO::Engine::Threads::WorkerPool>(std::move(started).value());
+        executor = std::make_unique<WA::WorkerPoolExecutor>(*pool);
+        auto reader = [c = clock] { return *c; };
+        // The Match's content (none: the Client's) and the other Client's, which plays the Match's arena and team rule.
+        if (!matchContent) matchContent = content;
+        match = BuildMatch(matchContent, std::make_shared<HubLink>(std::vector<N::MemoryLink>{first.first, second.first}), SeatsOf(seats),
+                           reader, matchArena, std::move(expectUsers), 60, matchTeamRules, {}, LoadoutForUsers(), matchOptions, wrapMatch);
+        // The stage the Match plays, as the options give it.
+        PW::WorldOptions played;
+        if (matchOptions) matchOptions(played);
+        other = BuildClient(matchContent, std::make_shared<N::MemoryLink>(second.second), 2, reader, matchArena, matchTeamRules, {}, played.stage);
+
+        std::string error;
+        auto loaded = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+        REQUIRE_MESSAGE(loaded.has_value(), error);
+        if (setupPresentation) setupPresentation(*loaded);
+        this->presentation = std::make_shared<const PC::PresentationContent>(std::move(*loaded));
+        auto given = std::make_shared<PC::ClientContent>();
+        if (setupLoad) {
+            given->load = setupLoad;
+        } else {
+            given->game = content;
+            given->presentation = this->presentation;
+            given->merchants = ShippedMerchants(*content);
+        }
+        this->content = given;
+        PC::ClientOptions options{std::move(given), 0, 1, jobs};
+        O::WorldDescription solo = Stepped(PC::ClientSoloWorld(options), kStep / framesPerStep);
+        O::WorldDescription sim = Stepped(PC::ClientSimWorld(options), kStep / framesPerStep);
+        O::WorldDescription game = Stepped(PC::ClientFrameWorld(options, false), kStep / framesPerStep);
+        game.build = [inner = std::move(game.build)](O::WorldSetup& setup) {
+            inner(setup);
+            K::Registrar& r = setup.Registrar();
+            r.Resource<Pending>({.name = "test.Pending"});
+            K::SystemOptions write;
+            write.name = "test.WriteEvents";
+            K::Mount mount;
+            mount.schedule = std::string(O::DefaultSchedules::frame);
+            mount.stage = std::string(O::DefaultSchedules::preUpdate);
+            mount.before = {I::InputSet{}, W::WindowSet{}};
+            write.mounts.push_back(std::move(mount));
+            r.AddSystem<&WriteEvents>(std::move(write));
+            setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+                Pending first;
+                first.focus.push_back(W::WindowFocused{true, {}});
+                first.sizes.push_back(W::WindowResized{{1280, 720}, 1.0F, {}});
+                first.moves.push_back(I::CursorMoved{{640.0F, 360.0F}, {}});
+                w.SetResource(std::move(first));
+                return {};
+            });
+        };
+        O::WorldDescription render = PC::ClientRenderWorld(false);
+        // The Render World's time moves a Client frame each frame too (the boot logo's).
+        render.prepare.push_back([perFrame = kStep / framesPerStep](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+            w.SetResource(GYO::Engine::WorldTime::TimeSampling{static_cast<GYO::Engine::WorldTime::Nanoseconds>(perFrame),
+                                                                GYO::Engine::WorldTime::SamplingMode::ManualDelta});
+            return {};
+        });
+        render.build = [inner = std::move(render.build)](O::WorldSetup& setup) {
+            inner(setup);
+            K::SystemOptions keep;
+            keep.name = "test.KeepPicture";
+            K::Mount mount;
+            mount.schedule = std::string(O::DefaultSchedules::frame);
+            mount.stage = std::string(GYO::Engine::RenderWorld::kSubmitStage);
+            keep.mounts.push_back(std::move(mount));
+            setup.Registrar().AddSystem<&KeepPicture>(std::move(keep));
+        };
+        O::ProductDescription description;
+        description.name = "pvp-client";
+        N::NetProductOptions net;
+        object_fps_pvp::world::SetGameNet(net);
+        net.role = N::NetRole::Client;
+        net.link = std::make_shared<LosingLink>(first.second, loseAtClient);
+        net.clock = reader;
+        // Whom it connects to (net-connect-target: the game screen's NetConnectTarget, put by the Sim World's build).
+        PC::ClientStart start;
+        start.first = firstScreen.value_or(GameScreen());
+        start.dataDirectory = dataDirectory.empty() ? ownDirectory.Utf8() : std::move(dataDirectory);
+        start.config = ShippedClientConfig();
+        // No Gateway given: one nobody answers at (port 1).
+        start.gateway = gateway.value_or(GYO::Engine::OS::SocketAddress::Loopback(1));
+        if (adjust) adjust(start);
+        // The connection's thresholds are client.json's, as the program sets them.
+        net.session = start.config.net;
+        description.options.Set(net);
+        description.options.Set(PC::PerformanceOverlayFor(start.settings));
+        description.options.Set(std::move(start));
+        BL::BootLogoOptions logo;
+        logo.enabled = false;
+        description.options.Set(setupBootLogo.value_or(logo));
+        description.worlds.push_back(std::move(solo));
+        description.worlds.push_back(std::move(sim));
+        description.worlds.push_back(std::move(game));
+        description.worlds.push_back(std::move(render));
+        description.configure = [](O::ProductSetup& setup) {
+            auto mixer = GYO::Engine::Audio::Mixer::Create({});
+            REQUIRE(static_cast<bool>(mixer));
+            setup.Buffer().Create<GYO::Engine::Audio::Mixer>(std::move(mixer).value());
+            PC::ConfigureClient(setup);
+        };
+        WA::AssetOptions assets;
+        assets.contentRoot = setupContentRoot.value_or(PVP_CONTENT_ROOT);
+        assets.executor = executor.get();
+        description.options.Set(assets);
+        auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
+        REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
+        client = std::move(built).value();
+    }
+    ~Setup() {
+        client.reset();
+        other.reset();
+        match.reset();
+    }
+    // The Frame World (what the player sees) and the Sim World (the client World).
+    K::World& Client() { return client->World("Frame").GetWorld(); }
+    K::World& Sim() { return client->World("Sim").GetWorld(); }
+    K::World& Solo() { return client->World("Solo").GetWorld(); }
+    Pending& Next() { return *Client().ResourceMut<Pending>(); }
+    // Runs frames until the game screen's Worlds have their map (they generate until then; the map is read on the asset
+    // threads) and the own player is there, at most a few seconds: the frames a test counts start from a game that is
+    // played.
+    void Loaded() {
+        const auto waiting = [this] {
+            return client->Generating("Sim") || client->Generating("Solo") || client->Generating("Frame") ||
+                   !PC::StatusOf(Client()).playing;
+        };
+        for (int i = 0; i < 2000 && waiting(); ++i) {
+            Frame();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        REQUIRE_FALSE_MESSAGE(waiting(), "[pvp-client-loaded] the game is loaded and playing");
+    }
+    // Frames until the game shows: loaded (Loaded), the loading screen's work done and the match started, the loading
+    // page gone (its request is applied the next frame) and the pointer taken by the game (the first frame without the
+    // box, ReadControls). Before that a click or Tab is the loading screen's, not the game's, however long the own player
+    // has been there.
+    void Shown() {
+        Loaded();
+        const auto shown = [this] { return PC::StatusOf(Client()).ready && PC::StatusOf(Client()).started; };
+        for (int i = 0; i < 2000 && !shown(); ++i) {
+            Frame();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        REQUIRE_MESSAGE(shown(), "the game shows (loaded, drawn and started)");
+        for (int i = 0; i < 20 && !PC::StatusOf(Client()).captured; ++i) Frame();
+        REQUIRE_MESSAGE(PC::StatusOf(Client()).captured, "the game took the pointer as the loading screen went");
+    }
+    void Frame() {
+        const bool step = frame++ % framesPerStep == 0;
+        if (step && !holdMatch) {
+            REQUIRE(static_cast<bool>(match->RunFrame()));
+            if (afterMatchFrame) afterMatchFrame();
+        }
+        auto ran = client->RunFrame();
+        REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message + "\n" + ran.error().detail));
+        // The screen changes between two frames, as sdl_window's runner does (SDLWindowBetweenFrames).
+        if (PC::ScreenChangeWanted(*client)) {
+            auto changed = PC::ChangeScreen(*client);
+            REQUIRE_MESSAGE(static_cast<bool>(changed), (changed ? std::string() : changed.error().message + "\n" + changed.error().detail));
+        }
+        if (step && other) {
+            // The other Client's input for its next step, when the test steers it.
+            if (otherInput) {
+                if (auto* local = N::LocalInput<PW::PlayerInput>(GameWorld(*other))) {
+                    const auto target = static_cast<std::uint32_t>(TickOf(GameWorld(*other)) + 1);
+                    local->Set(target, *otherInput, N::ViewTime{target, 0});
+                }
+            }
+            REQUIRE(static_cast<bool>(other->RunFrame()));
+            if (afterOtherFrame) afterOtherFrame();
+        }
+        first.first.Advance();
+        second.first.Advance();
+        *clock += N::NetTime(std::chrono::nanoseconds(kStep / framesPerStep));
+        // The asset threads load in the background.
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    void Frames(const int n) {
+        for (int i = 0; i < n; ++i) Frame();
+    }
+    [[nodiscard]] const PC::ScreenChange& Screen() { return client->Buffer().Find<PC::ScreenDirector>()->Current(); }
+    [[nodiscard]] const PC::FrameNotes& Notes() { return *Client().Resource<PC::FrameNotes>(); }
+    // The screen's document root (its UiRoot, its state, its bindings), or 0; not the engine's performance overlay's
+    // (marked PerformanceOverlayRoot).
+    K::EntityId Root() {
+        for (const K::EntityId id : Client().Entities()) {
+            if (Client().Get<GYO::Engine::Ui::UiRoot>(id) != nullptr && Client().Get<PO::PerformanceOverlayRoot>(id) == nullptr) return id;
+        }
+        return 0;
+    }
+    std::string Binding(const std::string_view id) {
+        const auto* bindings = Client().Get<GYO::Engine::Ui::UiBindings>(Root());
+        if (bindings == nullptr) return {};
+        const auto* value = bindings->Find(id);
+        if (value == nullptr) return {};
+        const auto* text = std::get_if<std::string>(value);
+        return text != nullptr ? *text : std::string();
+    }
+    // Runs frames until the screen's document is laid out (the asset threads load it and its font in the background).
+    void Load() {
+        for (int i = 0; i < 400; ++i) {
+            Frames(1);
+            const auto* state = Client().Get<GYO::Engine::Ui::UiRootState>(Root());
+            if (state != nullptr && state->shown) return;
+        }
+    }
+    void Press(const I::KeyCode code) {
+        Next().keys.push_back(Key(code));
+        Frames(1);
+    }
+};
+
+// HUD texts drawn as pictures (HP, ammo, status).
+std::size_t TextPictures(K::World& world) {
+    std::size_t n = 0;
+    for (const K::EntityId id : world.Entities()) {
+        const auto* sprite = world.Get<R::Sprite>(id);
+        if (sprite != nullptr && std::holds_alternative<std::shared_ptr<const GYO::Engine::Image::ImageData>>(sprite->image)) ++n;
+    }
+    return n;
+}
+
+// The entities whose Mesh3d is placed at a player's feet (the meshes of its body).
+std::size_t BodiesAt(K::World& world, const GYO::Engine::Math::Vec3 feet) {
+    std::size_t n = 0;
+    for (const K::EntityId id : world.Entities()) {
+        const auto* mesh = world.Get<R::Mesh3d>(id);
+        const auto* t = world.Get<T::Transform>(id);
+        if (mesh != nullptr && t != nullptr && GYO::Engine::Math::Length(t->translation - feet) < 0.5F) ++n;
+    }
+    return n;
+}
+
+std::uint64_t SoundsSubmitted(O::Product& product) {
+    const auto* mixer = std::as_const(product.Buffer()).Find<GYO::Engine::Audio::Mixer>();
+    return mixer != nullptr ? mixer->Stats().submitted : 0;
+}
+
+I::KeyboardInput Key(const I::KeyCode code, const I::ButtonState state) {
+    I::KeyboardInput key;
+    key.keyCode = code;
+    key.state = state;
+    return key;
+}
+
+} // namespace
+
+TEST_CASE("client: it connects, shows the arena and the other player, has the pointer once the game shows and walks") {
+    Setup setup;
+    setup.Loaded();
+    setup.Frames(120);
+    PC::ClientStatus status = PC::StatusOf(setup.Client());
+    REQUIRE(status.connected);
+    REQUIRE(status.playing);
+    CHECK(status.mismatch.empty());
+    // Every order the Client's and the Match's Worlds write finds its target: a module in another schedule, a set
+    // nobody declared or a System that is not there shows up here, not as a startup error.
+    REQUIRE(setup.client->HasWorld("Frame"));
+    REQUIRE(setup.match->HasWorld("Game"));
+    CHECK_MESSAGE(UnresolvedOrders(*setup.client).empty(), "[pvp-orders-resolved] the Client: " << UnresolvedOrders(*setup.client));
+    CHECK_MESSAGE(UnresolvedOrders(*setup.match).empty(), "[pvp-orders-resolved] the Match: " << UnresolvedOrders(*setup.match));
+    // Every type with a value in those Worlds is in the summary with a hash function or declared out of it (DI-KS 27).
+    CHECK_MESSAGE(SummaryErrors(*setup.client).empty(), "[pvp-summary-ok] the Client: " << SummaryErrors(*setup.client));
+    CHECK_MESSAGE(SummaryErrors(*setup.match).empty(), "[pvp-summary-ok] the Match: " << SummaryErrors(*setup.match));
+    // The Frame World draws the gyo.ui screens: the engine's fallback fonts are in its UiText (world_default_fonts),
+    // so a character the screens' font lacks (a player's name) has a glyph.
+    const auto* uiText = setup.Client().Resource<GYO::Engine::Ui::UiText>();
+    REQUIRE(uiText != nullptr);
+    CHECK_MESSAGE(uiText->HasFont(GYO::Engine::Asset::AddedAssetId("default_fonts.NotoSansTC-Regular").Text()),
+                  "[pvp-frame-default-fonts] the Frame World's UiText has the engine's fallback fonts");
+    // The picture: a 3D pass with the arena and the other player's stand-in body, then the HUD's 2D pass.
+    CHECK_MESSAGE(lastPicture.passes3d >= 1, "the world camera draws a 3D pass");
+    CHECK_MESSAGE(lastPicture.draws3d >= 2 + ShippedContent()->character->body->meshes.size(),
+                  "the arena, the other player's body and the first-person weapon are drawn: " << lastPicture.draws3d);
+    CHECK_MESSAGE(lastPicture.passes2d >= 1, "the HUD camera draws a 2D pass");
+    CHECK_MESSAGE(lastPicture.draws2d >= 1, "the HUD draws");
+    CHECK_MESSAGE(TextPictures(setup.Client()) >= 2, "the HUD shows HP and ammo as text pictures");
+    const K::EntityId rival = PlayerOf(setup.Client(), 2);
+    REQUIRE(rival != 0);
+    const std::size_t bodyMeshes = ShippedContent()->character->body->meshes.size();
+    CHECK_MESSAGE(BodiesAt(setup.Client(), setup.Client().Get<PW::PlayerBody>(rival)->feet) == bodyMeshes,
+                  "the other player's body (every mesh of the model) where it stands");
+    // Its body and the weapon in its hand are drawn with their materials' textures (the model files name them), each
+    // with a white colour.
+    std::set<std::string> bodyImages;
+    std::size_t heldTextured = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        if (mesh == nullptr || setup.Client().Get<K::ChildOf>(id) != nullptr) continue;  // not the first-person parts
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        const auto* image = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData>>(&mesh->image);
+        if (model == nullptr || image == nullptr) continue;
+        CHECK((mesh->color.r == 255 && mesh->color.g == 255 && mesh->color.b == 255 && mesh->color.a == 255));
+        if (model->Id().Text() == ShippedContent()->character->bodyAssetId) bodyImages.insert(image->Id().Text());
+        if (model->Id().Text() == "object_fps_pvp.model.weapon.nailer_v2.world" && image->Id().Text() == "object_fps_pvp.texture.weapon.nailer_v2.world") {
+            ++heldTextured;
+        }
+    }
+    std::set<std::uint32_t> bodyMaterials;  // the materials the body's meshes use (each has its swatch)
+    for (const auto& mesh : ShippedContent()->character->body->meshes) bodyMaterials.insert(mesh.material);
+    CHECK_MESSAGE(bodyImages.size() == bodyMaterials.size(), "[pvp-body-textures] the body's textures: " << bodyImages.size());
+    CHECK_MESSAGE(heldTextured >= 1, "[pvp-held-textured] the weapon in its hand, with its texture");
+    CHECK_MESSAGE(lastPicture.passes3d >= 2, "the world camera and the viewmodel camera each draw a 3D pass");
+    // The camera at the own player's eye.
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const PW::PlayerBody before = *setup.Client().Get<PW::PlayerBody>(own);
+    bool cameraAtEye = false;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) == nullptr || !setup.Client().Get<GYO::Engine::Camera::Camera>(id)->active) continue;
+        const auto* t = setup.Client().Get<T::Transform>(id);
+        cameraAtEye = t != nullptr && t->translation.x == before.feet.x && t->translation.z == before.feet.z &&
+                      t->translation.y == doctest::Approx(before.feet.y + 1.6F);
+    }
+    CHECK(cameraAtEye);
+    // The loading screen gone, the game has the pointer (no click); the window is asked to lock and hide the cursor.
+    setup.Shown();
+    CHECK(PC::StatusOf(setup.Client()).captured);
+    CHECK(setup.Client().Resource<W::WindowRequest>()->cursorGrab == W::CursorGrab::Locked);
+    CHECK_FALSE(setup.Client().Resource<W::WindowRequest>()->cursorVisible);
+    // The mouse turns the view: the camera turns, and the player at the Match turns with it.
+    const auto cameraRotation = [&setup] {
+        for (const K::EntityId id : setup.Client().Entities()) {
+            if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && setup.Client().Get<GYO::Engine::Camera::Camera>(id)->active) {
+                return setup.Client().Get<T::Transform>(id)->rotation;
+            }
+        }
+        return GYO::Engine::Math::Quaternion{};
+    };
+    const auto turnedFrom = cameraRotation();
+    setup.Next().motions.push_back(I::MouseMotion{{200.0F, 0.0F}, {}});
+    setup.Frames(20);
+    const auto turnedTo = cameraRotation();
+    CHECK_MESSAGE((turnedTo.x != turnedFrom.x || turnedTo.y != turnedFrom.y), "the camera turned with the mouse");
+    CHECK(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw == doctest::Approx(GYO::Engine::Math::WrapRadians(before.yaw + 200.0F * 0.0025F)));
+    // W held for a while: the player walks at the Match.
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
+    setup.Frames(40);
+    setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+    setup.Frames(40);
+    const PW::PlayerBody* atMatch = GameWorld(*setup.match).Get<PW::PlayerBody>(own);
+    REQUIRE(atMatch != nullptr);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(atMatch->feet - before.feet) > 1.0F, "the player walked at the Match");
+    CHECK(GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots == 0);
+    // A click fires, and the shot sounds.
+    const std::uint64_t soundsBefore = SoundsSubmitted(*setup.client);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.state = I::ButtonState::Pressed;
+    click.position = {640.0F, 360.0F};
+    setup.Next().buttons.push_back(click);
+    setup.Frames(30);
+    CHECK(GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots == 1);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) > soundsBefore, "the shot was played");
+    // Escape gives the pointer back.
+    setup.Next().keys.push_back(Key(I::KeyCode::Escape));
+    setup.Frame();
+    CHECK_FALSE(PC::StatusOf(setup.Client()).captured);
+    CHECK(setup.Client().Resource<W::WindowRequest>()->cursorVisible);
+}
+
+TEST_CASE("client: a click in a frame that runs no step still fires at the Match (four frames a step)") {
+    Setup setup(4);
+    setup.Loaded();
+    setup.Frames(480);
+    REQUIRE(PC::StatusOf(setup.Client()).playing);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    // The loading screen gone: a click before it is the screen's, not the game's; after it the game has the pointer.
+    setup.Shown();
+    REQUIRE(PC::StatusOf(setup.Client()).captured);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    const auto press = [&](const I::ButtonState state) {
+        click.state = state;
+        setup.Next().buttons.push_back(click);
+        setup.Frame();
+    };
+    setup.Frames(2);
+    // Four shots, each clicked at another place in the four frames of a step, past the cooldown (11 steps).
+    for (int shot = 0; shot < 4; ++shot) {
+        setup.Frames(shot);
+        press(I::ButtonState::Pressed);
+        press(I::ButtonState::Released);
+        setup.Frames(4 * 14 - shot);
+    }
+    setup.Frames(4 * 20);
+    CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots == 4, "every click reached the Match");
+    CHECK(setup.Client().Get<PW::PlayerCombat>(own)->shots == 4);
+}
+
+TEST_CASE("client: E reaches the Match as one interaction press (four frames a step)") {
+    Setup setup(4);
+    setup.Loaded();
+    setup.Frames(480);
+    REQUIRE(PC::StatusOf(setup.Client()).playing);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    setup.Shown();
+    setup.Frames(8);
+    // E down in the second frame of a step, up two frames later; the Match's steps that carry the press are counted.
+    std::set<std::uint64_t> pressedAt;
+    const auto watch = [&] {
+        const PW::PlayerInput* input = GameWorld(*setup.match).Get<PW::PlayerInput>(own);
+        if (input != nullptr && input->Pressed(PW::kPressInteract)) pressedAt.insert(TickOf(GameWorld(*setup.match)));
+    };
+    setup.Frames(1);
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    watch();
+    for (int i = 0; i < 2; ++i) {
+        setup.Frame();
+        watch();
+    }
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    for (int i = 0; i < 4 * 30; ++i) {
+        setup.Frame();
+        watch();
+    }
+    CHECK_MESSAGE(pressedAt.size() == 1, "[pvp-interact-key-sent] one E is the press of exactly one step at the Match: " << pressedAt.size());
+}
+
+// live-frame-sim-thread declaration J5 (R5): the program lends the Sim World to a thread of its own; here the test's
+// "Sim thread" runs its rounds with the Match and the MemoryLink (whose ends are used from one thread), one round a
+// step in real time, while the main thread runs the Frame World's frames and stops 1500 ms between two of them, as
+// when the OS holds the window. The stop is longer than J5's 250 ms so it also passes the controls' stale limit
+// (SimControls: at least 200 ms, longer when the Frame World's frames are slow, as on a CI machine): first the held W goes on, then the movement is neutral and the view stays (the
+// user's decision 2026-11-25, after master's D30); the Match gets an input every step all the while.
+TEST_CASE("client: J5 while the main thread stops, the lent Sim World steps on, the Match gets its input every step, and stale controls stop the movement") {
+    Setup setup;
+    setup.other.reset();
+    setup.Loaded();
+    setup.Frames(120);
+    REQUIRE(PC::StatusOf(setup.Client()).playing);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    // The loading screen gone: a click before it is the screen's, not the game's; after it the game has the pointer.
+    setup.Shown();
+    // W and Space held from here on: every step's input walks forward (and, with the shipped hold_jump, asks to jump)
+    // while the controls are fresh.
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
+    setup.Next().keys.push_back(Key(I::KeyCode::Space));
+    setup.Frames(2);
+
+    auto lent = setup.client->Lend("Sim");
+    REQUIRE_MESSAGE(static_cast<bool>(lent), (lent ? std::string() : lent.error().message));
+    O::WorldLease lease = std::move(lent).value();
+    struct Round final {
+        int phase = 0;  // 0 before the stop, 1 during it, 2 after
+        std::uint64_t simTick = 0;
+        std::uint64_t consumed = 0, missing = 0;  // the Match's counts of this Client's inputs
+        float forward = 0.0F;                     // the input the Match gave the own player this step
+        std::uint8_t present = 0;
+        std::uint8_t jump = 0;
+        float yaw = 0.0F;                         // the own player's view at the Match
+    };
+    std::vector<Round> rounds;
+    std::atomic<int> phase{0};
+    std::atomic<bool> stop{false};
+    std::string simFailure;
+    std::thread simThread([&] {
+        // A round a step of real time (the Sim World's time is the test's step a round: ManualDelta).
+        auto next = std::chrono::steady_clock::now();
+        while (!stop.load()) {
+            Round round;
+            round.phase = phase.load();
+            auto match = setup.match->RunFrame();
+            auto sim = lease.RunRound();
+            if (!match || !sim) {
+                simFailure = !match ? match.error().message : sim.error().message;
+                return;
+            }
+            setup.first.first.Advance();
+            setup.second.first.Advance();
+            *setup.clock += N::NetTime(std::chrono::nanoseconds(kStep));
+            K::World& matchWorld = GameWorld(*setup.match);
+            for (const K::EntityId id : matchWorld.Entities()) {
+                if (const auto* inputs = matchWorld.Get<N::PeerInput<PW::PlayerInput>>(id)) {
+                    round.consumed = inputs->counts.consumed;
+                    round.missing = inputs->counts.missing;
+                }
+            }
+            if (const auto* input = matchWorld.Get<PW::PlayerInput>(own)) {
+                round.forward = input->forward;
+                round.present = input->present;
+                round.jump = input->Pressed(PW::kPressJump) ? 1 : 0;
+            }
+            if (const auto* body = matchWorld.Get<PW::PlayerBody>(own)) round.yaw = body->yaw;
+            round.simTick = TickOf(lease.World());
+            rounds.push_back(round);
+            next += std::chrono::nanoseconds(kStep);
+            std::this_thread::sleep_until(next);
+        }
+    });
+    std::string mainFailure;
+    const auto frames = [&](const int n) {
+        for (int i = 0; i < n && mainFailure.empty(); ++i) {
+            auto ran = setup.client->RunFrame();
+            if (!ran) mainFailure = ran.error().message;
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+        }
+    };
+    frames(20);
+    phase = 1;
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    phase = 2;
+    frames(40);
+    stop = true;
+    simThread.join();
+    setup.client->Return(std::move(lease));
+    REQUIRE_MESSAGE(simFailure.empty(), simFailure);
+    REQUIRE_MESSAGE(mainFailure.empty(), mainFailure);
+    const std::uint64_t frameTick = setup.Client().Resource<PC::ClientView>()->tick;
+
+    std::vector<Round> stopped;
+    for (const Round& round : rounds) {
+        if (round.phase == 1) stopped.push_back(round);
+    }
+    REQUIRE_MESSAGE(stopped.size() >= 10, "[pvp-sim-thread-steps] rounds while the main thread stopped: " << stopped.size());
+    const Round& first = stopped.front();
+    const Round& last = stopped.back();
+    CHECK_MESSAGE(last.simTick - first.simTick == stopped.size() - 1, "[pvp-sim-thread-steps] a step a round: " << first.simTick << ".." << last.simTick);
+    CHECK_MESSAGE(last.consumed - first.consumed == stopped.size() - 1,
+                  "[pvp-sim-thread-input] the Match took this Client's input every step: " << last.consumed - first.consumed);
+    CHECK_MESSAGE(last.missing == first.missing, "[pvp-sim-thread-input] no step without its input: " << last.missing - first.missing);
+    // Fresh at the stop's start: the held W goes on. Stale by its end (1500 ms past the last controls): no movement,
+    // and once stale it stays so; the view stays where it was.
+    CHECK_MESSAGE(first.forward > 0.0F, "[pvp-sim-thread-input] the held W goes on at the stop's start");
+    CHECK_MESSAGE((last.forward == 0.0F && last.present == 0), "[pvp-sim-thread-stale] stale controls move nothing: forward " << last.forward);
+    CHECK_MESSAGE(first.jump != 0, "[pvp-sim-thread-input] the held Space asks to jump at the stop's start");
+    CHECK_MESSAGE(last.jump == 0, "[pvp-hold-stale] stale controls do not jump on a held Space");
+    std::size_t neutralAt = stopped.size();
+    for (std::size_t i = 0; i < stopped.size(); ++i) {
+        if (stopped[i].forward == 0.0F && neutralAt == stopped.size()) neutralAt = i;
+        if (neutralAt < i) CHECK_MESSAGE(stopped[i].forward == 0.0F, "[pvp-sim-thread-stale] W again at round " << i << " of the stop");
+    }
+    // Not at once: the limit is at least 200 ms of the Sim World's time, 12.8 of its steps after the last controls
+    // (which came at most a round or so before the stop), and the Match applies the input of a tick the Client sent a
+    // few steps ahead (its prediction's lead). (No upper bound here: the limit grows with the Frame World's slowest
+    // recent frames; 15 or 16 rounds on the author's machine, 30 on a CI runner.)
+    CHECK_MESSAGE(neutralAt >= 8, "[pvp-sim-thread-stale-limit] neutral from round " << neutralAt << " of the stop");
+    CHECK_MESSAGE(last.yaw == doctest::Approx(first.yaw), "[pvp-sim-thread-stale] the view stays");
+    // After the stop the Frame World shows the newest picture, not the ones it missed; its controls come again and the
+    // held W with them.
+    CHECK_MESSAGE(frameTick > last.simTick, "[pvp-sim-thread-newest] the Frame World's tick " << frameTick << " after the stop's last " << last.simTick);
+    bool walksAgain = false;
+    for (const Round& round : rounds) walksAgain = walksAgain || (round.phase == 2 && round.forward > 0.0F);
+    CHECK_MESSAGE(walksAgain, "[pvp-sim-thread-stale] fresh controls walk again after the stop");
+    // The Sim World is back on the main thread; still connected, still playing.
+    setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+    setup.Next().keys.push_back(Key(I::KeyCode::Space, I::ButtonState::Released));
+    setup.Frames(10);
+    CHECK(PC::StatusOf(setup.Client()).connected);
+    CHECK(PlayerOf(GameWorld(*setup.match), 1) != 0);
+}
+
+// The Sim World lent: the Frame World runs several frames between two of its rounds, and the presses of those frames
+// add up in the exchange (a click in an early frame is not overwritten by the later frames' controls).
+TEST_CASE("client: with the Sim World lent, a click among several frames between two of its rounds fires once") {
+    Setup setup;
+    setup.other.reset();
+    setup.Loaded();
+    setup.Frames(120);
+    REQUIRE(PC::StatusOf(setup.Client()).playing);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    // The loading screen gone: a click before it is the screen's, not the game's; after it the game has the pointer.
+    setup.Shown();
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    setup.Frames(20);
+    const std::uint32_t shotsBefore = GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots;
+    O::WorldLease lease = std::move(setup.client->Lend("Sim")).value();
+    const auto frame = [&setup] { REQUIRE(static_cast<bool>(setup.client->RunFrame())); };
+    const auto round = [&] {
+        REQUIRE(static_cast<bool>(setup.match->RunFrame()));
+        REQUIRE(static_cast<bool>(lease.RunRound()));
+        setup.first.first.Advance();
+        setup.second.first.Advance();
+        *setup.clock += N::NetTime(std::chrono::nanoseconds(kStep));
+    };
+    // Four Frame frames, the click in the first, then one Sim round; then rounds and frames until it reached the Match.
+    click.state = I::ButtonState::Pressed;
+    setup.Next().buttons.push_back(click);
+    frame();
+    click.state = I::ButtonState::Released;
+    setup.Next().buttons.push_back(click);
+    frame();
+    frame();
+    frame();
+    round();
+    for (int i = 0; i < 20; ++i) {
+        frame();
+        round();
+    }
+    setup.client->Return(std::move(lease));
+    CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots == shotsBefore + 1,
+                  "[pvp-exchange-accumulates] one click, one shot: " << GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots - shotsBefore);
+}
+
+// PV17 (port declaration, segment 6): the other player walks; at four frames a step the Frame World shows it at a new
+// place every frame (blended between two confirmed states, not a step at a time), behind the newest confirmed state;
+// the inputs this Client sends carry the time the frame showed (a tick and its fraction).
+TEST_CASE("client: the other player walks smoothly, a little behind the Match, and the inputs carry the time shown") {
+  // No latency, and 13 Advance calls each way (about 100 ms of RTT at 64 Hz: the design review's case where a timeline
+  // following the Match's tick now, as lightyear's does, runs past every state it has).
+  for (const std::uint32_t delay : {0U, 13U}) {
+    CAPTURE(delay);
+    Setup setup(4, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+    setup.Loaded();
+    setup.Frames(480);
+    REQUIRE(PC::StatusOf(setup.Client()).playing);
+    const K::EntityId rival = PlayerOf(setup.Client(), 2);
+    REQUIRE(rival != 0);
+    PW::PlayerInput walk;
+    walk.forward = 1.0F;
+    walk.present = 1;
+    walk.yaw = setup.Sim().Get<PW::PlayerBody>(rival)->yaw;
+    setup.otherInput = walk;
+    // Measured from the first frame the other player is shown walking: how soon that comes is the latency and how far
+    // the other Client runs ahead of the Match (its input waits there for its tick), not the blending. It came at
+    // frames 30-31 with no latency and 44-46 with 13 each way; the limit leaves about four steps over that.
+    const GYO::Engine::Math::Vec3 standing = setup.Client().Get<PW::PlayerBody>(rival)->feet;
+    const auto walking = [&] { return GYO::Engine::Math::Length(setup.Client().Get<PW::PlayerBody>(rival)->feet - standing) > 1e-4F; };
+    int waited = 0;
+    for (; waited < 64 && !walking(); ++waited) setup.Frame();
+    REQUIRE_MESSAGE(walking(), "the other player is shown walking within " << waited << " frames");
+    // Our own Peer at the Match: the one that controls our player.
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const auto ownView = [&setup, own]() -> std::optional<N::ViewTime> {
+        K::World& match = GameWorld(*setup.match);
+        for (const K::EntityId id : match.Entities()) {
+            const auto* controls = match.Get<N::PeerControls>(id);
+            const auto* inputs = match.Get<N::PeerInput<PW::PlayerInput>>(id);
+            if (controls != nullptr && inputs != nullptr && controls->entity == own) return inputs->lastView;
+        }
+        return std::nullopt;
+    };
+    int moved = 0, behind = 0, fractions = 0, viewsAhead = 0;
+    const int frames = 4 * 20;
+    GYO::Engine::Math::Vec3 last = setup.Client().Get<PW::PlayerBody>(rival)->feet;
+    for (int i = 0; i < frames; ++i) {
+        setup.Frame();
+        const GYO::Engine::Math::Vec3 shown = setup.Client().Get<PW::PlayerBody>(rival)->feet;
+        const GYO::Engine::Math::Vec3 newest = setup.Sim().Get<PW::PlayerBody>(rival)->feet;
+        if (GYO::Engine::Math::Length(shown - last) > 1e-4F) ++moved;
+        if (GYO::Engine::Math::Length(newest - shown) > 0.01F) ++behind;
+        last = shown;
+        if (const auto view = ownView()) {
+            if (view->overstep != 0) ++fractions;
+            const auto confirmed = setup.Sim().Resource<N::NetReplicaState>()->latestConfirmed;
+            if (confirmed && view->tick > *confirmed) ++viewsAhead;
+        }
+    }
+    setup.otherInput.reset();
+    CHECK_MESSAGE(moved >= frames * 3 / 4, "[pvp-interp-smooth] the other player moved in " << moved << " of " << frames << " frames");
+    CHECK_MESSAGE(behind >= frames * 3 / 4, "[pvp-interp-behind] shown behind the newest confirmed state in " << behind << " of " << frames << " frames");
+    CHECK_MESSAGE(fractions > 0, "[pvp-interp-view] the view time sent carries the timeline's fraction");
+    CHECK_MESSAGE(viewsAhead == 0, "[pvp-interp-view] the view time sent is never past the confirmed tick: " << viewsAhead);
+  }
+}
+
+namespace {
+// The colour of the hit marker the HUD draws (its strokes run along the diagonals; the crosshair's along the axes), or
+// none when it draws none.
+std::optional<R::Color8> HitMarkerColor(K::World& world) {
+    std::optional<R::Color8> found;
+    for (const K::EntityId id : world.Entities()) {
+        const auto* shape = world.Get<R::Shape2d>(id);
+        if (shape == nullptr || shape->vertices.size() < 2) continue;
+        const auto& a = shape->vertices[0].position;
+        const auto& b = shape->vertices[1].position;
+        if (a.x != b.x && a.y != b.y) found = shape->vertices[0].color;
+    }
+    return found;
+}
+} // namespace
+
+// The own shot that hits shows an X beside the crosshair, another colour for the head (playtest 2026-11-26, item 8). The
+// Match's judgement (ShotRecord) is written here as JudgeShots writes it.
+TEST_CASE("client: an own shot that hits shows the hit marker, in the head colour for a head; it fades") {
+    Setup setup;
+    setup.Loaded();
+    setup.Frames(60);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+    REQUIRE(own != 0);
+    REQUIRE(rival != 0);
+    CHECK_FALSE(HitMarkerColor(setup.Client()).has_value());
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
+    const auto judged = [&](const sim::HitPart part) {
+        K::World& match = GameWorld(*setup.match);
+        PW::ShotRecord record;
+        record.tick = TickOf(match);
+        record.kind = sim::ShotHitKind::Player;
+        record.target = rival;
+        record.part = part;
+        record.damage = 1;
+        *match.GetMut<PW::ShotRecord>(own) = record;
+    };
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+    judged(sim::HitPart::Body);
+    std::optional<R::Color8> body;
+    for (int i = 0; i < 20 && !body; ++i) {
+        setup.Frame();
+        body = HitMarkerColor(setup.Client());
+    }
+    REQUIRE_MESSAGE(body.has_value(), "[pvp-hit-marker] a body hit shows the marker");
+    CHECK(body->r == byte(marker.color[0]));
+    CHECK(body->g == byte(marker.color[1]));
+    CHECK(body->b == byte(marker.color[2]));
+    // Gone after its seconds (64 frames a second here).
+    setup.Frames(static_cast<int>(marker.seconds * 64) + 4);
+    CHECK_MESSAGE(!HitMarkerColor(setup.Client()).has_value(), "[pvp-hit-marker] the marker fades away");
+    judged(sim::HitPart::Head);
+    std::optional<R::Color8> head;
+    for (int i = 0; i < 20 && !head; ++i) {
+        setup.Frame();
+        head = HitMarkerColor(setup.Client());
+    }
+    REQUIRE_MESSAGE(head.has_value(), "[pvp-hit-marker] a head hit shows the marker");
+    CHECK_MESSAGE(head->g == byte(marker.headColor[1]), "[pvp-hit-marker-head] the head colour");
+    CHECK(head->b == byte(marker.headColor[2]));
+}
+
+// The kill's marker (overhead-ui-followup declaration 2.2, K3): from the Match's states, even when the death comes a
+// few frames after the shot.
+TEST_CASE("client: an own shot that kills turns the hit marker into the kill's colour, also when the death comes later") {
+    Setup setup;
+    setup.Loaded();
+    setup.Frames(60);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+    REQUIRE(own != 0);
+    REQUIRE(rival != 0);
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+    // The Match judged an own shot on the rival at its tick (die: the rival's death by the own hit at that tick).
+    const auto judged = [&](const sim::HitPart part) {
+        K::World& match = GameWorld(*setup.match);
+        const std::uint64_t tick = TickOf(match);
+        PW::ShotRecord record;
+        record.tick = tick;
+        record.kind = sim::ShotHitKind::Player;
+        record.target = rival;
+        record.part = part;
+        record.damage = 1;
+        *match.GetMut<PW::ShotRecord>(own) = record;
+        return tick;
+    };
+    const auto die = [&](const std::uint64_t tick) {
+        K::World& match = GameWorld(*setup.match);
+        auto* combat = match.GetMut<PW::PlayerCombat>(rival);
+        combat->hp = 0;
+        combat->life = sim::LifeState::Dead;
+        combat->lifeTick = tick;
+        combat->respawnTick = tick + 100'000;  // no respawn while this case looks
+        // Written directly from outside a System (no Net::ApplyDiff): the Match sends the log whole (the approved path).
+        match.GetMut<PW::HitLog>(rival)->hits.push_back(PW::Hit{tick, own, sim::HitPart::Head});
+    };
+    const auto until = [&](const auto& want) {
+        for (int i = 0; i < 20; ++i) {
+            setup.Frame();
+            if (const auto color = HitMarkerColor(setup.Client()); color && want(*color)) return true;
+        }
+        return false;
+    };
+    const auto isKill = [&](const R::Color8& c) { return c.r == byte(marker.kill->color[0]) && c.g == byte(marker.kill->color[1]) && c.b == byte(marker.kill->color[2]); };
+    // A kill on the head: the kill's colour (over the head's).
+    die(judged(sim::HitPart::Head));
+    CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-client] a killing shot shows the kill's colour");
+    // Gone after the kill's seconds; the rival back to life (the Match's respawn).
+    setup.Frames(static_cast<int>(marker.kill->seconds * 64) + 4);
+    CHECK(!HitMarkerColor(setup.Client()).has_value());
+    {
+        K::World& match = GameWorld(*setup.match);
+        auto* combat = match.GetMut<PW::PlayerCombat>(rival);
+        combat->hp = 100'000;
+        combat->life = sim::LifeState::Alive;
+        ++combat->lives;
+        combat->lifeTick = TickOf(match);
+    }
+    setup.Frames(10);
+    // A body hit that does not kill: the hit colour, never the kill's.
+    judged(sim::HitPart::Body);
+    bool killShown = false;
+    const bool body = until([&](const R::Color8& c) {
+        killShown = killShown || isKill(c);
+        return c.r == byte(marker.color[0]) && c.g == byte(marker.color[1]) && c.b == byte(marker.color[2]);
+    });
+    CHECK_MESSAGE(body, "[pvp-kill-marker-client] a hit that does not kill keeps the hit colour");
+    CHECK_FALSE(killShown);
+    setup.Frames(static_cast<int>(marker.seconds * 64) + 4);
+    // The death a few frames after the shot (its state in a later part): still the kill's.
+    const std::uint64_t tick = judged(sim::HitPart::Body);
+    REQUIRE(until([&](const R::Color8&) { return true; }));
+    die(tick);
+    CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-late-state] the death that came after the shot");
+    // Rapid fire: a newer shot (a miss) came before the death of the marked one: still the kill's.
+    setup.Frames(static_cast<int>(marker.kill->seconds * 64) + 4);
+    {
+        K::World& match = GameWorld(*setup.match);
+        auto* combat = match.GetMut<PW::PlayerCombat>(rival);
+        combat->hp = 100'000;
+        combat->life = sim::LifeState::Alive;
+        ++combat->lives;
+        combat->lifeTick = TickOf(match);
+    }
+    setup.Frames(10);
+    const std::uint64_t first = judged(sim::HitPart::Body);
+    REQUIRE(until([&](const R::Color8&) { return true; }));
+    {
+        K::World& match = GameWorld(*setup.match);
+        PW::ShotRecord miss;
+        miss.tick = TickOf(match);
+        miss.kind = sim::ShotHitKind::Miss;
+        *match.GetMut<PW::ShotRecord>(own) = miss;
+    }
+    setup.Frames(2);
+    die(first);
+    CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-rapid-fire] a newer miss came before the marked shot's death");
+}
+
+// The hit is heard where it lands, by distance (the user's decision of 2026-11-26, playtest item 1: B): a near target's
+// hit sounds, a target across the 250 m map is too far to hear (the hit marker still shows). The Match's judgement is
+// written as JudgeShots writes it.
+TEST_CASE("client: an own hit sounds at the target: heard near, not across the big map") {
+    std::size_t big = 0;
+    for (std::size_t i = 0; i < ShippedContent()->arenas.size(); ++i) {
+        if (ShippedContent()->arenas[i].id == "kiriyu_extraction_250m") big = i;
+    }
+    REQUIRE(big != 0);
+    for (const std::size_t arena : {std::size_t{0}, big}) {
+        CAPTURE(arena);
+        Setup setup(1, 4, arena);
+        setup.Loaded();
+        setup.Frames(60);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+        REQUIRE(own != 0);
+        REQUIRE(rival != 0);
+        REQUIRE(setup.Client().Get<PW::PlayerBody>(rival) != nullptr);
+        const float apart = GYO::Engine::Math::Length(setup.Client().Get<PW::PlayerBody>(rival)->feet -
+                                                      setup.Client().Get<PW::PlayerBody>(own)->feet);
+        const auto& cue = setup.presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::HitConfirmed)];
+        REQUIRE(cue);
+        const bool near = arena == 0;
+        REQUIRE((near ? apart < cue->maximumDistance : apart > cue->maximumDistance));
+        const std::uint64_t before = SoundsSubmitted(*setup.client);
+        K::World& match = GameWorld(*setup.match);
+        PW::ShotRecord record;
+        record.tick = TickOf(match);
+        record.kind = sim::ShotHitKind::Player;
+        record.target = rival;
+        record.part = sim::HitPart::Body;
+        record.damage = 1;
+        *match.GetMut<PW::ShotRecord>(own) = record;
+        bool marked = false;
+        for (int i = 0; i < 20; ++i) {
+            setup.Frame();
+            marked = marked || HitMarkerColor(setup.Client()).has_value();
+        }
+        CHECK_MESSAGE(marked, "the hit marker shows near and far");
+        if (near) {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 1, "[pvp-hit-sound-near] the hit on a near target sounds");
+        } else {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-hit-sound-far] the hit on a far target is not heard");
+        }
+    }
+}
+
+// A cue the sound settings do not write is not played (sound-required declaration 3): the own shot (at the centre) and
+// the hit on a near target (where it lands) sound nothing, and the Client runs on; the hit marker still shows.
+TEST_CASE("client: a cue the sound settings do not write is not played, and the client runs on") {
+    for (const bool written : {true, false}) {
+        CAPTURE(written);
+        if (!written) {
+            setupPresentation = [](PC::PresentationContent& presentation) {
+                for (const auto cue : {object_fps_pvp::present::SoundCue::LocalShot, object_fps_pvp::present::SoundCue::HitConfirmed})
+                    presentation.sound.cues[static_cast<std::size_t>(cue)].reset();
+            };
+        }
+        Setup setup;
+        setupPresentation = nullptr;
+        setup.Loaded();
+        setup.Frames(60);
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+        REQUIRE(own != 0);
+        REQUIRE(rival != 0);
+        const std::uint64_t before = SoundsSubmitted(*setup.client);
+        K::World& match = GameWorld(*setup.match);
+        match.GetMut<PW::PlayerCombat>(own)->lastShotTick = TickOf(match);
+        PW::ShotRecord record;
+        record.tick = TickOf(match);
+        record.kind = sim::ShotHitKind::Player;
+        record.target = rival;
+        record.part = sim::HitPart::Body;
+        record.damage = 1;
+        *match.GetMut<PW::ShotRecord>(own) = record;
+        bool marked = false;
+        for (int i = 0; i < 20; ++i) {
+            setup.Frame();
+            marked = marked || HitMarkerColor(setup.Client()).has_value();
+        }
+        CHECK_MESSAGE(marked, "[sound-unwritten-marker] the hit marker shows");
+        if (written) {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before + 2, "[sound-unwritten-written] the shot and the hit sound: "
+                                                                            << SoundsSubmitted(*setup.client) - before);
+        } else {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[sound-unwritten-silent] neither sounds: "
+                                                                        << SoundsSubmitted(*setup.client) - before);
+        }
+    }
+}
+
+// Space held jumps again on every landing (the shipped movement rules' hold_jump; playtest 2026-11-26, item 7); let go,
+// the player stays down. The press of a tap still jumps once.
+TEST_CASE("client: holding Space jumps again on every landing; letting go stops") {
+    Setup setup;
+    setup.Loaded();
+    setup.Frames(60);
+    REQUIRE(MatchTables(*ShippedContent()).movement.holdJump);
+    // The loading screen gone: a click before it is the screen's, not the game's; after it the game has the pointer.
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    const auto takeoffs = [&](const int frames) {
+        int count = 0;
+        bool grounded = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->grounded != 0;
+        for (int i = 0; i < frames; ++i) {
+            setup.Frame();
+            const bool now = GameWorld(*setup.match).Get<PW::PlayerBody>(own)->grounded != 0;
+            if (grounded && !now) ++count;
+            grounded = now;
+        }
+        return count;
+    };
+    // A jump lasts about 0.52 s (2 x sqrt(2 h / g) at 0.6 m and 18 m/s^2): two seconds held is three or more.
+    setup.Next().keys.push_back(Key(I::KeyCode::Space));
+    const int held = takeoffs(128);
+    CHECK_MESSAGE(held >= 3, "[pvp-hold-jump] two seconds of Space held jumped " << held << " times");
+    setup.Next().keys.push_back(Key(I::KeyCode::Space, I::ButtonState::Released));
+    setup.Frames(64);
+    CHECK_MESSAGE(takeoffs(64) == 0, "[pvp-hold-jump] let go, the player stays down");
+    // A tap: one jump.
+    setup.Next().keys.push_back(Key(I::KeyCode::Space));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::Space, I::ButtonState::Released));
+    CHECK_MESSAGE(takeoffs(128) == 1, "a tap jumps once");
+}
+
+// The other players' steps are heard too, where they walk; a crouched walk is silent (playtest 2026-11-26, item 2).
+TEST_CASE("client: the other player's steps sound while it walks standing, not while it walks crouched") {
+    Setup setup(4);
+    setup.Loaded();
+    setup.Frames(60);
+    const K::EntityId rival = PlayerOf(setup.Client(), 2);
+    REQUIRE(rival != 0);
+    PW::PlayerInput walk;
+    walk.forward = 1.0F;
+    walk.present = 1;
+    walk.yaw = setup.Sim().Get<PW::PlayerBody>(rival)->yaw;
+    walk.Hold(PW::kHoldCrouch, true);
+    setup.otherInput = walk;
+    // Crouching down and walking two seconds (about three metres): no sound at all (our player stands still).
+    setup.Frames(4 * 16);
+    const std::uint64_t crouchedBefore = SoundsSubmitted(*setup.client);
+    const GYO::Engine::Math::Vec3 crouchedFrom = setup.Client().Get<PW::PlayerBody>(rival)->feet;
+    setup.Frames(4 * 128);
+    REQUIRE(GYO::Engine::Math::Length(setup.Client().Get<PW::PlayerBody>(rival)->feet - crouchedFrom) > 2.0F);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == crouchedBefore, "[pvp-crouch-silent] a crouched walk made no sound");
+    // Standing up and walking one more second (three metres, two strides of 1.5): its steps sound.
+    walk.Hold(PW::kHoldCrouch, false);
+    walk.yaw += 3.14159265F;
+    setup.otherInput = walk;
+    const std::uint64_t standingBefore = SoundsSubmitted(*setup.client);
+    setup.Frames(4 * 64);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) >= standingBefore + 1, "[pvp-remote-steps] the other player's steps were played");
+    setup.otherInput.reset();
+}
+
+// A respawn (a new life somewhere else) is a jump, not a walk: the Frame World's copy is at the old place or at the
+// new one, never between (port declaration, segment 6, design 3).
+TEST_CASE("client: the other player's new life is not blended from where it was") {
+    Setup setup(4);
+    setup.Loaded();
+    setup.Frames(480);
+    REQUIRE(PC::StatusOf(setup.Client()).playing);
+    const K::EntityId rival = PlayerOf(setup.Client(), 2);
+    REQUIRE(rival != 0);
+    K::World& match = GameWorld(*setup.match);
+    const GYO::Engine::Math::Vec3 from = match.Get<PW::PlayerBody>(rival)->feet;
+    // Another spawn, far from where it stands.
+    GYO::Engine::Math::Vec3 to = from;
+    for (const auto& spawn : ShippedContent()->arenas[0].spawns) {
+        if (GYO::Engine::Math::Length(spawn.position - from) > GYO::Engine::Math::Length(to - from)) to = spawn.position;
+    }
+    REQUIRE(GYO::Engine::Math::Length(to - from) > 2.0F);
+    match.GetMut<PW::PlayerBody>(rival)->feet = to;
+    match.GetMut<PW::PlayerCombat>(rival)->lifeTick = static_cast<std::uint32_t>(TickOf(match));
+    int between = 0, atNew = 0;
+    for (int i = 0; i < 4 * 20; ++i) {
+        setup.Frame();
+        const GYO::Engine::Math::Vec3 shown = setup.Client().Get<PW::PlayerBody>(rival)->feet;
+        const bool old = GYO::Engine::Math::Length(shown - from) < 0.05F;
+        const bool fresh = GYO::Engine::Math::Length(shown - to) < 0.05F;
+        if (!old && !fresh) ++between;
+        if (fresh) ++atNew;
+    }
+    CHECK_MESSAGE(between == 0, "[pvp-interp-life] frames between the death place and the spawn: " << between);
+    CHECK(atNew > 0);
+}
+
+// The first-person parts in the Frame World: one per mesh of the weapon's model and of the arms', each posed in its own
+// model's nodes and drawn with its material's texture.
+TEST_CASE("client: the first-person weapon and arms are drawn from their own models, poses and textures") {
+    Setup setup;
+    setup.Loaded();
+    setup.Frames(60);
+    REQUIRE(PC::StatusOf(setup.Client()).playing);
+    // Every weapon's parts are there (PoseViewmodel shows the one held): by model asset, the meshes each weapon's models
+    // have (an arms' model may be several weapons').
+    std::map<std::string, std::size_t> expected;
+    std::map<std::string, const GYO::Engine::Model::ModelData*> models;
+    std::set<std::string> weaponModels;  // each weapon's own model (the first of two)
+    std::set<std::string> armsModels;    // the arms' (the last: a weapon of arms alone, the fists, has it only)
+    for (const PC::ViewmodelDefinition& viewmodel : setup.presentation->viewmodels) {
+        if (viewmodel.models.empty()) continue;  // a weapon without a first-person model: nothing drawn
+        REQUIRE(viewmodel.models.size() <= 2);  // the weapon's and the arms', or the arms' alone
+        for (const PC::ViewmodelModel& m : viewmodel.models) {
+            expected[m.asset] += m.model->meshes.size();
+            models[m.asset] = m.model.get();
+        }
+        if (viewmodel.models.size() == 2) weaponModels.insert(viewmodel.models[0].asset);
+        armsModels.insert(viewmodel.models.back().asset);
+    }
+    std::map<std::string, std::size_t> parts;
+    std::set<std::string> shownWeapons;
+    std::set<std::string> images;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        const auto* pose = setup.Client().Get<R::SkinPose>(id);
+        if (mesh == nullptr || pose == nullptr || setup.Client().Get<K::ChildOf>(id) == nullptr) continue;
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        REQUIRE(model != nullptr);
+        const auto which = models.find(model->Id().Text());
+        REQUIRE(which != models.end());
+        ++parts[which->first];
+        // A shown part (of the weapon held, or the arms) is posed in its own model's nodes (the weapon's and the arms'
+        // differ in number); the other weapons' are off the camera's layers.
+        const auto* layers = setup.Client().Get<R::RenderLayers>(id);
+        REQUIRE(layers != nullptr);
+        if (layers->mask != 0U && weaponModels.contains(which->first)) shownWeapons.insert(which->first);
+        if (layers->mask != 0U) {
+            CHECK_MESSAGE(pose->nodes.size() == which->second->nodes.size(),
+                          "[pvp-viewmodel-part-pose] a part posed in another model's nodes: " << pose->nodes.size());
+        }
+        if (const auto* image = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Image::ImageData>>(&mesh->image)) {
+            images.insert(image->Id().Text());
+        }
+    }
+    for (const auto& [asset, count] : expected) {
+        CAPTURE(asset);
+        if (armsModels.contains(asset)) {
+            CHECK_MESSAGE(parts[asset] == count, "[pvp-viewmodel-arms-drawn] arms parts: " << parts[asset]);
+        } else {
+            CHECK_MESSAGE(parts[asset] == count, "[ws-viewmodel-parts] " << parts[asset]);
+        }
+    }
+    CHECK_MESSAGE(shownWeapons.size() == 1U, "[ws-viewmodel-hidden] the weapon held only: " << shownWeapons.size());
+    CHECK_MESSAGE(!images.empty(), "[pvp-model-texture-drawn] the parts drawn with their textures");
+}
+
+// The viewmodel's recoil (port declaration, segment 6): a shot turns the weapon up, the anchor stays, and it comes back.
+TEST_CASE("client: a shot kicks the first-person weapon up and it comes back") {
+    Setup setup;
+    setup.Loaded();
+    setup.Frames(120);
+    REQUIRE(PC::StatusOf(setup.Client()).playing);
+    const PC::ViewmodelDefinition& viewmodel = setup.presentation->viewmodels.front();
+    REQUIRE(viewmodel.recoilKickRadians > 0.0F);
+    CHECK(PC::RecoilRadians(viewmodel, 0.0) == doctest::Approx(viewmodel.recoilKickRadians));
+    CHECK(PC::RecoilRadians(viewmodel, 1.0) < viewmodel.recoilKickRadians * 0.01F);
+    // The kicked placement keeps the anchor where it is and turns the weapon's forward up.
+    const T::Transform rest = PC::ViewmodelPlacement(viewmodel);
+    const T::Transform kicked = PC::ViewmodelPlacement(viewmodel, viewmodel.recoilKickRadians);
+    const auto anchorAt = [&viewmodel](const T::Transform& t) { return GYO::Engine::Math::Rotate(t.rotation, viewmodel.anchor) + t.translation; };
+    CHECK(GYO::Engine::Math::Length(anchorAt(kicked) - anchorAt(rest)) < 1e-4F);
+    // The weapon's forward: what points ahead (+Z, left-handed) at rest.
+    const GYO::Engine::Math::Vec3 forward =
+        GYO::Engine::Math::Rotate(GYO::Engine::Math::Conjugate(rest.rotation), GYO::Engine::Math::Vec3{0.0F, 0.0F, 1.0F});
+    CHECK(GYO::Engine::Math::Rotate(kicked.rotation, forward).y > 0.0F);
+    // The weapon's parts in the Frame World.
+    const auto partRotationY = [&setup, forward]() -> std::optional<float> {
+        for (const K::EntityId id : setup.Client().Entities()) {
+            const auto* t = setup.Client().Get<T::Transform>(id);
+            const auto* layers = setup.Client().Get<R::RenderLayers>(id);
+            if (t != nullptr && layers != nullptr && setup.Client().Get<R::SkinPose>(id) != nullptr &&
+                setup.Client().Get<K::ChildOf>(id) != nullptr) {
+                return GYO::Engine::Math::Rotate(t->rotation, forward).y;
+            }
+        }
+        return std::nullopt;
+    };
+    REQUIRE(partRotationY().has_value());
+    CHECK(*partRotationY() == doctest::Approx(0.0F).epsilon(1e-4));
+    // The loading screen gone: a click before it is the screen's, not the game's; after it the game has the pointer.
+    setup.Shown();
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    const auto press = [&](const I::ButtonState state) {
+        click.state = state;
+        setup.Next().buttons.push_back(click);
+        setup.Frame();
+    };
+    setup.Frames(4);
+    press(I::ButtonState::Pressed);  // fires
+    press(I::ButtonState::Released);
+    setup.Frames(2);
+    CHECK_MESSAGE(*partRotationY() > 0.01F, "[pvp-recoil] the weapon turned up after the shot: " << *partRotationY());
+    setup.Frames(64);
+    CHECK_MESSAGE(*partRotationY() == doctest::Approx(0.0F).epsilon(1e-3), "[pvp-recoil] back at rest a second later: " << *partRotationY());
+}
+
+namespace {
+
+// Runs frames until done says so (at most n); an answer may come from another thread (the Gateway, the asset threads).
+template <class Done>
+bool FramesUntil(Setup& setup, Done done, const int n = 600) {
+    for (int i = 0; i < n; ++i) {
+        if (done()) return true;
+        setup.Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return done();
+}
+
+// Turns this Client's view to yaw by the mouse and waits until its Sim World and the Match both have the own player
+// looking there. The view a Client starts with is its player's yaw as it first saw it, and that depends on whether its
+// first controls (the view 0) reached the Match before it saw the player: a case that needs a direction turns to it.
+bool TurnTo(Setup& setup, K::World& match, const K::EntityId own, const float yaw) {
+    setup.Frames(2);
+    const float now = setup.Sim().Get<PW::PlayerBody>(own)->yaw;
+    setup.Next().motions.push_back(I::MouseMotion{{(yaw - now) / object_fps_pvp::present::MouseRadiansPerCount, 0.0F}, {}});
+    const auto at = [&](const K::World& world) { return std::abs(world.Get<PW::PlayerBody>(own)->yaw - yaw) < 1e-3F; };
+    return FramesUntil(setup, [&] { return at(setup.Sim()) && at(match); });
+}
+
+} // namespace
+
+// The loading waits for both Worlds' maps: the picture made in the Frame World is not enough while the Sim World's
+// walls are still being built (its fixed steps have not started).
+TEST_CASE("client: the loading screen waits for the Sim World's walls, not only for the Frame World's picture") {
+    HeldJobs jobs;
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, &jobs);
+    // The two Worlds read the map from one asset store, each at its own apply point, so either may see it complete
+    // first (a region may finish loading between them). The Frame World asks for the picture in the frame its map
+    // turns Building: the picture is the job asked for after the walls when they were already there (the Sim World
+    // runs first in a frame), else the first.
+    std::optional<std::size_t> picture;
+    REQUIRE(FramesUntil(setup, [&] {
+        if (!picture && setup.Client().Resource<PW::MapLoad>()->stage == PW::MapStage::Building) picture = jobs.Waiting() - 1;
+        return jobs.Waiting() == 2;
+    }));
+    REQUIRE(picture);
+    REQUIRE(jobs.RunAt(*picture));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Client().Resource<PW::MapLoad>()->stage == PW::MapStage::Done; }));
+    REQUIRE(setup.Client().Resource<PC::ClientView>()->mapLoad.stage == PW::MapStage::Building);
+    for (int i = 0; i < 120; ++i) {
+        setup.Frame();
+        REQUIRE_MESSAGE(!PC::StatusOf(setup.Client()).ready, "[pvp-loading-sim-walls] not ready before the Sim World's walls");
+    }
+    CHECK_MESSAGE(setup.Binding("loading") == "地図を組み立てています…",
+                  "[pvp-loading-sim-walls] the assets step waits for the walls: " << setup.Binding("loading"));
+    REQUIRE(jobs.RunOne());
+    CHECK(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).ready; }));
+}
+
+// A Client whose Sim World still builds its walls (its fixed steps do not run) while its clock syncs, over a link of
+// eight frames each way: the walls come when it is 8 to 9.5 ticks behind the sync's target (under the snap margin;
+// a clock sync that kept syncing while the World did not step left it there to catch up at 1.05), or after 150
+// frames. E pressed as soon as the game shows must still reach the Match (the inputs it sends are not late).
+TEST_CASE("client: walls built while the clock syncs, latency eight frames: E pressed as the game shows reaches the Match") {
+    HeldJobs jobs;
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 8, {}, &jobs);
+    const auto behind = [&] {
+        const auto* clock = setup.Sim().Resource<N::ClockSync>();
+        return clock != nullptr && clock->lastError >= 8.0 && clock->lastError <= 9.5;
+    };
+    for (int i = 0; i < 150 && !behind(); ++i) setup.Frame();
+    // The case's premise: the walls come after the connection could sync (its RTT measured), the Sim World not stepping.
+    REQUIRE(setup.client->Generating("Sim"));
+    REQUIRE_MESSAGE(setup.Sim().Resource<N::ClockSync>()->rttTicks >= 16.0,
+                    "the clock has its RTT (eight frames each way) before the walls: " << setup.Sim().Resource<N::ClockSync>()->rttTicks);
+    REQUIRE(FramesUntil(setup, [&] {
+        while (jobs.RunOne()) {
+        }
+        return !setup.client->Generating("Sim") && !setup.client->Generating("Frame");
+    }));
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    std::set<std::uint64_t> pressedAt;
+    setup.afterMatchFrame = [&] {
+        const PW::PlayerInput* input = GameWorld(*setup.match).Get<PW::PlayerInput>(own);
+        if (input != nullptr && input->Pressed(PW::kPressInteract)) pressedAt.insert(TickOf(GameWorld(*setup.match)));
+    };
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    setup.Frames(40);
+    setup.afterMatchFrame = nullptr;
+    CHECK_MESSAGE(pressedAt.size() == 1, "[pvp-interact-after-walls] E pressed as the game shows is a press at the Match: " << pressedAt.size());
+}
+
+// The Match plays another arena than the one the Client starts with (a Match reached by its address): a World plays one
+// arena, so the game is built again on the Match's (big-map declaration 15.3).
+TEST_CASE("client: a game whose Match plays another arena is built again on it") {
+    Setup setup(1, 4, 1);
+    const object_fps_pvp::sim::ArenaContent& played = ShippedContent()->arenas[1];
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().arena == played.id; }),
+                    "[pvp-arena-again] the game is built again on the Match's arena");
+    setup.Loaded();
+    setup.Frames(240);
+    REQUIRE(PC::StatusOf(setup.Client()).playing);
+    REQUIRE(setup.Sim().Resource<PW::GameRules>()->arena.id == played.id);
+    CHECK_MESSAGE(setup.Client().Resource<PW::GameRules>()->arena.id == played.id, "[pvp-frame-arena] the Frame World's rules");
+    const std::uint64_t matchWalls = GameWorld(*setup.match).Resource<PW::GameRules>()->wallsDigest;
+    CHECK(setup.Sim().Resource<PW::GameRules>()->wallsDigest == matchWalls);
+    CHECK(setup.Client().Resource<PW::GameRules>()->wallsDigest == matchWalls);
+    CHECK(PC::StatusOf(setup.Client()).mismatch.empty());
+    const object_fps_pvp::data::ArenaMap map = ShippedMapOf(played);
+    bool drawn = false;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        if (mesh != nullptr && ShowsPalette(*mesh, map)) drawn = true;
+    }
+    CHECK_MESSAGE(drawn, "[pvp-frame-arena] the played arena's picture is drawn");
+}
+
+// The Match plays another team rule than the one the Client starts with (it has both): a World plays one team rule, so
+// the game is built again on the Match's (map-is-map declaration 2.3); a team rule of the same id with other rules
+// cannot be played.
+TEST_CASE("client: a game whose Match plays another team rule is built again on it; the same one with other rules, or another character, is left") {
+    {
+        // Two team rules of other interaction rules: survival and second.
+        auto two = WithReachTeamRules("survival", "second");
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, two, *two->FindTeamRules("second"));
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().teamRules == "second"; }),
+                        "[pvp-team-rules-again] the game is built again on the Match's team rule");
+        setup.Loaded();
+        setup.Frames(120);
+        CHECK(PC::StatusOf(setup.Client()).playing);
+        CHECK(setup.Sim().Resource<PW::ActiveRules>()->teamRulesId == "second");
+        CHECK(setup.Sim().Resource<PW::ContentMismatch>()->reason.empty());
+    }
+    {
+        // The Client's survival has other rules than the Match's: it cannot play it, and goes back with the reason.
+        const auto other = OtherRules();
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, other, 0, ShippedContent());
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
+                        "[pvp-team-rules-left] a team rule with other rules is not played");
+        CHECK_MESSAGE(setup.Screen().status.find("の規則が Match と違います") != std::string::npos, "[pvp-team-rules-left] " << setup.Screen().status);
+    }
+    {
+        // Another character (the user's decision U1): not played again, back with the reason.
+        auto other = std::make_shared<PW::GameContent>(*ShippedContent());
+        other->characterDigest ^= 1;
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, other, 0, ShippedContent());
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
+                        "[pvp-character-left] a game of another character is not played");
+        CHECK_MESSAGE(setup.Screen().status.find("キャラクター") != std::string::npos, setup.Screen().status);
+    }
+}
+
+// The doors (interact-door declaration section 8) in the shipped survival on pvp_arena: its one door (scene id 1) at
+// the hinge (14, 0, 4), facing +Z, its leaf along +X. The own player is put by the Match 0.45 m before the leaf,
+// looking at it along +Z (its view turned there: TurnTo).
+TEST_CASE("client: a door looked at within reach is prompted; E opens it, its picture swings and it is heard; shut again, too") {
+    Setup setup;
+    setup.Shown();
+    constexpr K::EntityId door = PW::SceneEntity(1);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = {14.5F, 0.0F, 4.0F - 0.5F};
+    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
+    const auto shown = [&]() -> const PC::ShownDoor& {
+        const auto& doors = setup.Client().Resource<PC::ClientDoors>()->doors;
+        const auto found = doors.find(door);
+        REQUIRE(found != doors.end());
+        return found->second;
+    };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 開ける"; }), "[pvp-door-prompt] looking at the shut door: " << prompt());
+    CHECK(shown().turned == 0.0F);
+    REQUIRE(shown().picture != 0);
+    // A door the Match is not sending (net's NotReceiving at the Sim World) is not prompted.
+    setup.Sim().Insert(door, GYO::Engine::Net::NotReceiving{});
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pvp-door-prompt-receiving] not sent: no prompt");
+    REQUIRE(static_cast<bool>(setup.Sim().Remove<GYO::Engine::Net::NotReceiving>(door)));
+    REQUIRE(FramesUntil(setup, [&] { return prompt() == "[E] 開ける"; }));
+    // Something else in front of the door (any collider the view meets first, as at the Match): not the door's prompt.
+    {
+        constexpr K::EntityId screen = 6'000'002;
+        const float eye = object_fps_pvp::sim::EyeHeight(setup.Sim().Resource<PW::GameRules>()->body, false);
+        setup.Sim().Insert(screen, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{GYO::Engine::Physics3d::Cuboid{{0.3F, 0.3F, 0.05F}}}});
+        setup.Sim().Insert(screen, T::Transform{GYO::Engine::Math::Vec3{14.5F, eye, 4.0F - 0.25F}});
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pvp-door-prompt-first-hit] the view meets another collider first");
+        REQUIRE(setup.Sim().Despawn(screen));
+        REQUIRE(FramesUntil(setup, [&] { return prompt() == "[E] 開ける"; }));
+    }
+    // E: the Match opens it; the picture swings to it over the presentation's time, and it is heard once (the player
+    // stands still: no other sound).
+    const std::uint64_t soundsBefore = SoundsSubmitted(*setup.client);
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return shown().state && shown().state->open == 1; }), "the Match opened the door");
+    CHECK(match.Get<PW::DoorState>(door)->open == 1);
+    bool between = false;
+    REQUIRE(FramesUntil(setup, [&] {
+        between = between || (shown().turned > 0.0F && shown().turned < 1.0F);
+        return shown().turned == 1.0F;
+    }));
+    CHECK_MESSAGE(between, "[pvp-door-swing] the picture swings: it is between shut and open for a while");
+    const PW::DoorShape& shape = *match.Get<PW::DoorShape>(door);
+    const T::Transform* picture = setup.Client().Get<T::Transform>(shown().picture);
+    REQUIRE(picture != nullptr);
+    CHECK_MESSAGE(picture->translation.x == shape.hinge.x, "[pvp-door-swing] the picture turns about the hinge");
+    CHECK(picture->rotation.y == doctest::Approx(PW::DoorTurn(shape, 1.0F).y));
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == soundsBefore + 1, "[pvp-door-sound] opening is heard once: " << SoundsSubmitted(*setup.client) - soundsBefore);
+    // The open leaf is not before the player any more: nothing to do with what it looks at.
+    CHECK_MESSAGE(prompt().empty(), "[pvp-door-prompt] " << prompt());
+    // Shut again at the Match: heard once, the picture swings back.
+    match.GetMut<PW::DoorState>(door)->open = 0;
+    REQUIRE(FramesUntil(setup, [&] { return shown().turned == 0.0F; }));
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == soundsBefore + 2, "[pvp-door-sound] shutting is heard once: " << SoundsSubmitted(*setup.client) - soundsBefore);
+    CHECK_MESSAGE(prompt() == "[E] 開ける", "[pvp-door-prompt] " << prompt());
+}
+
+// The items on the ground (inventory-i2 declaration 4.10) in the shipped survival on pvp_arena: a box of 60 nails lies at
+// (7.0, 0, 5.0). The own player (entering with a Nailer and four full pockets) is put by the Match 1 m before it along
+// +Z (its view turned there: TurnTo) and looks down at it with the mouse: the box is drawn where it lies and prompted as not fitting; its
+// pockets emptied, as one to pick up; E picks it up and the prompt goes.
+namespace {
+// The own player put 1 m before the box of nail ammunition at (7, 0, 5), looking down at its top (eye 1.6 m, top
+// 0.12 m): the box.
+K::EntityId LookAtGroundBox(Setup& setup) {
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::EntityId box = 0;
+    for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+        if (match.Get<PW::OnGround>(id)->position.x == 7.0F) box = id;
+    }
+    REQUIRE(box != 0);
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F};
+    const float down = std::atan2(1.6F - 0.12F, 1.0F);
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
+    setup.Frame();
+    return box;
+}
+} // namespace
+
+TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting when it would not; E picks it up") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const K::EntityId box = LookAtGroundBox(setup);
+    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
+    const auto info = [&] { return setup.Client().Resource<PC::FocusCard>()->info; };
+    // The card (focus-card declaration 3.5): the action on its line, the item's name and count under it.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない"; }), "[pu-prompt] four full pockets: " << prompt());
+    CHECK_MESSAGE(info() == std::vector<std::string>{"釘 ×60"}, "[pvp-focus-card-pickup-info] its name and count");
+    // The card on the HUD: its action and its info line are two of the HUD's text pictures (gone with the card below).
+    const std::size_t withCard = TextPictures(setup.Client());
+    REQUIRE_MESSAGE(setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) != nullptr, "[pu-prompt] the box is drawn at the Frame World");
+    // Its colour is its file's look (focus-card declaration 3.1), the presentation's: nail_ammo's 0.75, 0.6, 0.2.
+    const auto color = setup.Client().Get<GYO::Engine::Render::Mesh3d>(box)->color;
+    CHECK_MESSAGE((color.r == 191 && color.g == 153 && color.b == 51), "[pvp-item-look-drawn] " << int(color.r) << " " << int(color.g) << " " << int(color.b));
+    CHECK_MESSAGE(setup.Client().Get<T::GlobalTransform>(box) != nullptr, "[pu-drawn] the box has its GlobalTransform (mesh_render draws only those)");
+    REQUIRE(setup.Client().Get<T::Transform>(box) != nullptr);
+    CHECK_MESSAGE(setup.Client().Get<T::Transform>(box)->translation.x == doctest::Approx(7.0F), "[pu-prompt] drawn where it lies");
+    CHECK(setup.Client().Get<T::Transform>(box)->translation.z == doctest::Approx(5.0F));
+    // The pockets emptied (at the Match): it fits.
+    std::vector<K::EntityId> pockets;
+    for (const K::EntityId id : *match.Get<PW::HeldItems>(own)) {
+        if (match.Get<PW::Stack>(id) != nullptr) pockets.push_back(id);
+    }
+    REQUIRE(pockets.size() == 4);
+    for (const K::EntityId id : pockets) REQUIRE(match.Despawn(id));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う"; }), "[pu-prompt] room: " << prompt());
+    CHECK_MESSAGE(info() == std::vector<std::string>{"釘 ×60"}, "[pvp-focus-card-pickup-info]");
+    // E: the Match picks it up; nothing on the ground before the player: no prompt.
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(box) != nullptr; }), "the Match picked it up");
+    CHECK(match.Get<PW::ItemIn>(box)->holder == own);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Client().Get<GYO::Engine::Render::Mesh3d>(box) == nullptr; }),
+                  "[pu-prompt] picked up: no longer drawn on the ground");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pu-prompt] nothing before the player: " << prompt());
+    CHECK_MESSAGE(info().empty(), "[pvp-focus-card-clear] no target: no info");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return TextPictures(setup.Client()) + 2 == withCard; }),
+                  "[pvp-focus-card-drawn] the action and the info line drawn, then not: " << withCard << " " << TextPictures(setup.Client()));
+}
+
+// Without the interface's texts or the card's settings (focus-card declaration 3.3, 3.4): the focus is the box all the
+// same; without the texts the card says nothing, without the settings it is written but not drawn.
+TEST_CASE("client: without the interface's texts the focus card says nothing; without its settings it is not drawn") {
+    std::size_t shipped = 0;
+    for (const int variant : {0, 1, 2}) {
+        CAPTURE(variant);
+        if (variant == 1) setupPresentation = [](PC::PresentationContent& presentation) { presentation.lines = {}; };
+        if (variant == 2) setupPresentation = [](PC::PresentationContent& presentation) { presentation.focusCard = {}; };
+        Setup setup;
+        setupPresentation = nullptr;
+        setup.Shown();
+        const K::EntityId box = LookAtGroundBox(setup);
+        const auto& card = [&]() -> const PC::FocusCard& { return *setup.Client().Resource<PC::FocusCard>(); };
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return card().target == std::optional<K::EntityId>{box}; }), "the box in focus");
+        setup.Frames(5);
+        if (variant == 0) {
+            CHECK(card().action == "持ちきれない");
+            shipped = TextPictures(setup.Client());
+            continue;
+        }
+        REQUIRE(shipped != 0);
+        if (variant == 1) {
+            CHECK_MESSAGE(card().action.empty(), "[pvp-focus-card-no-lines] " << card().action);
+            CHECK_MESSAGE(card().info.empty(), "[pvp-focus-card-no-lines] no info without the action");
+        } else {
+            CHECK_MESSAGE(card().action == "持ちきれない", "[pvp-focus-card-no-settings] written: " << card().action);
+        }
+        CHECK_MESSAGE(TextPictures(setup.Client()) + 2 == shipped, "[pvp-focus-card-not-drawn] " << shipped << " " << TextPictures(setup.Client()));
+    }
+}
+
+// A pack on the ground (inventory-i4-search declaration 4.8): E searches it; while the own player searches it, E picks
+// it up whole, so the prompt says so.
+TEST_CASE("client: a pack on the ground is prompted to search; while searching it, to pick it up") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::EntityId box = 0;
+    for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+        if (match.Get<PW::OnGround>(id)->position.x == 7.0F) box = id;
+    }
+    REQUIRE(box != 0);
+    // The box's place holds a pack instead (a Match-made item: its id the Match's).
+    const PW::OnGround lying = *match.Get<PW::OnGround>(box);
+    const K::EntityId pack = box;
+    match.Remove<PW::Stack>(pack);
+    match.Insert(pack, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "pack_basic")});
+    match.Insert(pack, lying);
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F};
+    // Down at the pack's middle (eye 1.6 m, middle 0.25 m, 1 m ahead).
+    const float down = std::atan2(1.6F - 0.25F, 1.0F);
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
+    setup.Frame();
+    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
+    const auto info = [&] { return setup.Client().Resource<PC::FocusCard>()->info; };
+    // The card (focus-card declaration 3.8): the action from its line, the pack's name under it.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }), "[pvp-i4s-prompt] not searching it: " << prompt());
+    CHECK_MESSAGE(info() == std::vector<std::string>{"バックパック"}, "[pvp-i4s-prompt] its name");
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == pack; }), "the Match: the own player searches it");
+    CHECK_MESSAGE(match.Get<PW::OnGround>(pack) != nullptr, "[pvp-i4s-e-picks] still on the ground");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う" || prompt() == "持ちきれない"; }),
+                  "[pvp-i4s-prompt] searching it: E picks it up: " << prompt());
+    CHECK_MESSAGE(info() == std::vector<std::string>{"バックパック"}, "[pvp-i4s-prompt] its name");
+}
+
+// A corpse in focus (inventory-i4-corpse-search declaration 4.5): not searching it, the card says E searches it; searching
+// it, that it is being searched (the line has no key: E does nothing then); no info line. A lines file without the
+// searching line leaves the card's action empty while searching (focus-card declaration 3.3).
+TEST_CASE("client: a corpse is prompted to search; while searching it, that it is searched; its line left out, nothing") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(own);
+    const float facing = std::cos(body.yaw);
+    REQUIRE(std::abs(facing) > 0.99F);
+    // Nothing else in front: the items on the ground at x = 7 go.
+    std::vector<K::EntityId> lying;
+    for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+        if (std::abs(match.Get<PW::OnGround>(id)->position.x - 7.0F) < 1.5F) lying.push_back(id);
+    }
+    for (const K::EntityId id : lying) match.Despawn(id);
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
+    // A corpse 1 m ahead, lying as the own player faces (a Match-made entity: its id the Match's).
+    const K::EntityId corpse = 7'300'001;
+    match.Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = body.yaw, .tick = 0});
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse) != nullptr; }),
+                    "the Sim World has the corpse and its box");
+    // Down at the middle of its box (eye 1.6 m).
+    const GYO::Engine::Math::Vec3 middle = setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse)->translation;
+    const float ahead = std::abs(middle.z - match.Get<PW::PlayerBody>(own)->feet.z);
+    const float down = std::atan2(1.6F - middle.y, ahead);
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
+    setup.Frame();
+    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
+    const auto info = [&] { return setup.Client().Resource<PC::FocusCard>()->info; };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }), "[pvp-i4cs-prompt] not searching it: " << prompt());
+    CHECK_MESSAGE(info().empty(), "[pvp-i4cs-prompt] no info line");
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == corpse; }), "the Match: the own player searches it");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "調べている"; }), "[pvp-i4cs-searching-key] searching it: " << prompt());
+    CHECK_MESSAGE(info().empty(), "[pvp-i4cs-prompt] no info line");
+    // Without the searching line: nothing to say while searching it.
+    setup.Client().ResourceMut<PC::InterfaceLines>()->lines.texts[static_cast<std::size_t>(object_fps_pvp::present::UiLine::Searching)].reset();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt().empty(); }), "[pvp-i4cs-prompt] the line left out: " << prompt());
+    CHECK_MESSAGE(setup.Client().Resource<PC::FocusCard>()->target == std::optional<K::EntityId>{corpse}, "the corpse is still the focus");
+}
+
+// The drop key (inventory-i4-move declaration 4.7): G asks the Match to drop what is in the own player's hand; with
+// nothing in hand (the fists) it asks nothing. The Match's ledger keeps each request it was asked, by its number.
+TEST_CASE("client: G drops the item in hand at the Match; with the fists in hand it asks nothing") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    const std::uint32_t slot = match.Get<PW::ActiveItem>(own)->slot;
+    REQUIRE(slot != 0);
+    K::EntityId inHand = 0;
+    for (const K::EntityId id : *match.Get<PW::HeldItems>(own)) {
+        if (match.Get<PW::ItemIn>(id)->slot == slot) inHand = id;
+    }
+    REQUIRE(inHand != 0);
+    const auto asked = [&match]() -> std::size_t {
+        const auto* kept = match.Resource<PW::ItemRequestRecord>()->KeptOf(1);
+        return kept == nullptr ? 0 : kept->size();
+    };
+    REQUIRE(asked() == 0U);
+    const auto pressG = [&setup] {
+        setup.Next().keys.push_back(Key(I::KeyCode::G));
+        setup.Frame();
+        setup.Next().keys.push_back(Key(I::KeyCode::G, I::ButtonState::Released));
+        setup.Frame();
+    };
+    pressG();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::OnGround>(inHand) != nullptr; }), "[pvp-i4m-drop-key] G: the Match dropped it");
+    CHECK_MESSAGE(asked() == 1U, "[pvp-i4m-drop-key] one request");
+    CHECK(!match.Resource<PW::ItemRequestRecord>()->KeptOf(1)->front().refused);
+    // The hand empties (S6'); then G asks nothing.
+    REQUIRE(FramesUntil(setup, [&] { return setup.Sim().Get<PW::ActiveItem>(own)->slot == 0; }));
+    setup.Frames(30);
+    CHECK_MESSAGE(asked() == 1U, "[pvp-i4m-drop-key] one press, one request: " << asked());
+    pressG();
+    setup.Frames(30);
+    CHECK_MESSAGE(asked() == 1U, "[pvp-i4m-drop-fists] the fists in hand: no request");
+}
+
+TEST_CASE("client: the door is the arena's: core PvP on pvp_arena shows it; an arena without one has no door to show and no prompt") {
+    // The user's decision (map-is-map declaration 0.1): a scene object is the map's, whatever rules the match plays.
+    {
+        Setup core;
+        core.Shown();
+        CHECK_MESSAGE(FramesUntil(core, [&] { return !core.Client().Resource<PC::ClientDoors>()->doors.empty(); }),
+                      "[pvp-map-is-map] core PvP on pvp_arena shows its door");
+    }
+    Setup setup(1, 4, BareArena());
+    setup.Shown();
+    setup.Frames(30);
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientDoors>()->doors.empty(), "[pvp-door-prompt] no door on an arena without one");
+    CHECK(setup.Client().Resource<PC::FocusCard>()->action.empty());
+}
+
+// The arena's map drawn region by region (big-map declaration section 15, L5): one Mesh3d per region of the played
+// arena's map, each the region's model (read while the Frame World generated), with the region's box, and the 3D
+// camera culled by the visibility Module.
+TEST_CASE("client: the arena is drawn as one Mesh3d per region of its map, each with its box, culled per camera") {
+    Setup setup(1, 4, 1);
+    const object_fps_pvp::sim::ArenaContent& played = ShippedContent()->arenas[1];
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().arena == played.id; }));
+    setup.Loaded();
+    setup.Frames(240);
+    REQUIRE(PC::StatusOf(setup.Client()).playing);
+    const auto pictures = object_fps_pvp::data::RegionPictures(ShippedMapOf(played));
+    REQUIRE(!pictures.empty());
+    std::size_t regions = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        if (mesh == nullptr) continue;
+        // The region's model is handed to the render World: drawn once, its vertices are only on the GPU.
+        const auto* handed = std::get_if<std::shared_ptr<R::HandedModel>>(&mesh->model);
+        if (handed == nullptr || *handed == nullptr) continue;
+        const auto* box = setup.Client().Get<R::Aabb>(id);
+        REQUIRE(box != nullptr);
+        for (const auto& region : pictures) {
+            if (box->local.minimum.x != region.bounds.minimum.x || box->local.minimum.z != region.bounds.minimum.z) continue;
+            ++regions;
+            CHECK_MESSAGE(box->local.maximum.x == region.bounds.maximum.x, "[pvp-region-box] the region's box");
+            CHECK_MESSAGE(((*handed)->Taken() && (*handed)->Model()->meshes.front().positions.empty()),
+                          "[pvp-region-handed] the region's model is handed over and its vertices taken once drawn");
+            // What the render World drew for the entity: the region's own triangles.
+            std::uint32_t indices = 0;
+            for (const auto& item : setup.client->World("Render").GetWorld().Resource<R::Extracted3dItems>()->items) {
+                if (item.entity == id) indices = item.indexCount;
+            }
+            CHECK_MESSAGE(indices == region.model->meshes.front().indices.size(), "[pvp-region-model] the region's faces: " << indices);
+        }
+    }
+    CHECK_MESSAGE(regions == pictures.size(), "[pvp-region-meshes] one Mesh3d per region of the map: " << regions);
+    bool culledList = false;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && setup.Client().Get<R::CulledEntities>(id) != nullptr) {
+            culledList = true;
+        }
+    }
+    CHECK_MESSAGE(culledList, "[pvp-region-culled] the visibility Module checks the 3D camera");
+}
+
+// The loading's warm-up waits for the meshes mesh_render has not made yet (its bytes a frame), as for skipped draws.
+TEST_CASE("client: the loading screen waits while meshes wait for their frame") {
+    Setup setup;
+    std::uint64_t shown = 0;
+    // Meshes waiting all along, nothing skipped. Until the own player comes no frame is shown (so the warm-up's limit
+    // of frames, counted in frames shown, is not spent however slow the machine is); then frames are shown, and still
+    // it is not ready.
+    ++shown;
+    REQUIRE(FramesUntil(setup, [&] {
+        setup.Client().SetResource(PC::DrawnFrames{true, shown, 0, 3});
+        return PC::StatusOf(setup.Client()).playing;
+    }));
+    for (int i = 0; i < 30; ++i) {
+        setup.Client().SetResource(PC::DrawnFrames{true, ++shown, 0, 3});
+        setup.Frame();
+        REQUIRE_MESSAGE(!PC::StatusOf(setup.Client()).ready, "[pvp-loading-waits-meshes] not ready while meshes wait (frame " << shown << ")");
+    }
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+                        setup.Client().SetResource(PC::DrawnFrames{true, ++shown, 0, 0});
+                        return PC::StatusOf(setup.Client()).ready;
+                    }),
+                    "[pvp-loading-waits-meshes] ready once none waits");
+}
+
+// The regions' pictures made on several threads (one job per region): every region drawn, in region order.
+TEST_CASE("client: a map's regions made on several threads are all drawn, in region order") {
+    auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "test pictures", .threadCount = 4});
+    REQUIRE(static_cast<bool>(started));
+    WA::WorkerPoolExecutor jobs(*started);
+    const auto* town = ShippedContent()->Find("kiriyu_town_graybox");
+    REQUIRE(town != nullptr);
+    const std::size_t index = static_cast<std::size_t>(town - ShippedContent()->arenas.data());
+    {
+        Setup setup(1, 4, index, std::nullopt, {}, std::nullopt, {}, 0, {}, &jobs);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().arena == town->id; }), "[pvp-arena-again]");
+        setup.Loaded();
+        const auto pictures = object_fps_pvp::data::RegionPictures(ShippedMapOf(*town));
+        REQUIRE(pictures.size() == 4);
+        std::vector<GYO::Engine::Math::Aabb> drawn;
+        for (const K::EntityId id : setup.Client().Entities()) {  // ascending: the order they were made in
+            const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+            const auto* box = setup.Client().Get<R::Aabb>(id);
+            if (mesh != nullptr && box != nullptr && std::holds_alternative<std::shared_ptr<R::HandedModel>>(mesh->model)) drawn.push_back(box->local);
+        }
+        REQUIRE_MESSAGE(drawn.size() == pictures.size(), "[pvp-regions-parallel] every region: " << drawn.size());
+        for (std::size_t i = 0; i < drawn.size(); ++i) {
+            CAPTURE(i);
+            CHECK_MESSAGE((drawn[i].minimum.x == pictures[i].bounds.minimum.x && drawn[i].minimum.z == pictures[i].bounds.minimum.z),
+                          "[pvp-regions-parallel] in region order");
+        }
+    }
+}
+
+TEST_CASE("client: the other player's stand-in goes when it leaves; closing tells the Match at once") {
+    // Seat rules that keep no seat (the shipped ones keep it until the game ends).
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, HoldContent(0.0));
+    setup.Loaded();
+    setup.Frames(120);
+    const K::EntityId rival = PlayerOf(setup.Client(), 2);
+    REQUIRE(rival != 0);
+    const GYO::Engine::Math::Vec3 at = setup.Client().Get<PW::PlayerBody>(rival)->feet;
+    REQUIRE(BodiesAt(setup.Client(), at) > 0);
+    // The other Client closes, as the program does when its window closes: the Match drops it in a few frames.
+    auto* service = setup.other->Buffer().Find<N::NetService>();
+    REQUIRE(service != nullptr);
+    service->Close();
+    service->Flush(service->Now(), N::Stamp{});
+    setup.other.reset();
+    // The Frame World's copy goes after the Sim World's player: when the timeline passes the tick it left at.
+    int simGone = -1, frameGone = -1;
+    for (int i = 0; i < 20; ++i) {
+        setup.Frame();
+        if (simGone < 0 && !setup.Sim().Alive(rival)) simGone = i;
+        if (frameGone < 0 && !setup.Client().Alive(rival)) frameGone = i;
+    }
+    CHECK_MESSAGE((simGone >= 0 && frameGone > simGone), "[pvp-interp-despawn] the copy goes after the Sim World's player: sim " << simGone << ", frame " << frameGone);
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup.match), 2) == 0, "the Match took the player off without waiting for the timeout");
+    CHECK_MESSAGE(PlayerOf(setup.Client(), 2) == 0, "[pvp-frame-mirror] the Frame World's copy went with the Sim World's player");
+    CHECK(BodiesAt(setup.Client(), at) == 0);
+}
+
+// The rest of what the presentation reads, beside what a ContentFolder has (the weapons among it): the sound settings
+// and the shipped sounds' folder, the interface's files, the controls and the content's index.
+void CopyPresentationFiles(const ContentFolder& folder) {
+    const std::filesystem::path root(PVP_CONTENT_ROOT);
+    for (const char* sub : {"audio", "ui", "controls"}) {
+        std::filesystem::copy(root / sub, folder.root / sub, std::filesystem::copy_options::recursive);
+    }
+    std::filesystem::copy_file(root / "content.json", folder.root / "content.json");
+}
+
+// A cue audio/sfx.json does not write is left out, and LoadPresentation names it for the caller to tell once
+// (sound-required declaration section 3); the product content leaves nothing out.
+TEST_CASE("client: the presentation reads without a cue its sound settings do not write, and names it") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(shipped->leftOut.empty(), "[sound-abandoned-none] the product content leaves nothing out");
+    ContentFolder folder;
+    const std::filesystem::path root(PVP_CONTENT_ROOT);
+    CopyPresentationFiles(folder);
+    std::string text = ContentFolder::ReadText(root / "audio" / "sfx.json");
+    const std::string landing = "\"landing\": {";
+    const auto begin = text.find(landing);
+    REQUIRE(begin != std::string::npos);
+    const auto end = text.find("},", begin);
+    REQUIRE(end != std::string::npos);
+    text.erase(begin, end + 2 - begin);
+    folder.Write("audio/sfx.json", text);
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    CHECK_FALSE(presentation->sound.cues[static_cast<std::size_t>(object_fps_pvp::present::SoundCue::Landing)]);
+    REQUIRE(presentation->leftOut.size() == 1);
+    CHECK_MESSAGE(presentation->leftOut.front() == folder.root.string() + "/audio/sfx.json does not write the cue landing (it is not played)",
+                  "[sound-abandoned-named] " << presentation->leftOut.front());
+}
+
+// Sound settings that write only their version have no groups: no sound with a group is played, the weapons' event
+// sounds included (the main session's ruling v8-arch-gyo2-sound-groups-absent; the weapons' side is the viewmodel's
+// load, unarmed-punch), and the Client starts with them.
+TEST_CASE("client: sound settings without groups sound none of the weapons' event sounds, and the client starts") {
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    folder.Write("audio/sfx.json", "{\"version\": 7}");
+    std::string error;
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), "[pvp-sound-groups-absent] " << error);
+    CHECK_FALSE(presentation->sound.groups);
+    std::size_t sounded = 0;
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sound-groups-absent] no reload sound");
+        CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sound-groups-absent] no shot sound");
+    }
+    // The shipped weapons do sound (two of them, the fists aside), so the check above is about the groups.
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    for (const PC::ViewmodelDefinition& viewmodel : shipped->viewmodels) sounded += viewmodel.shotSound ? 1 : 0;
+    CHECK_MESSAGE(sounded == 2, "[pvp-sound-groups-absent] the shipped weapons' shots sound: " << sounded);
+    // The Client runs with them: the game reaches its first frames and plays without a sound.
+    setupPresentation = [&](PC::PresentationContent& loaded) { loaded = *presentation; };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Loaded();
+    const std::uint64_t before = SoundsSubmitted(*setup.client);
+    setup.Frames(60);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sound-groups-absent] nothing is sounded");
+}
+
+// The interface's texts, the focus card and the items' looks are the presentation's (focus-card declaration 3.3, 3.4,
+// 3.1): the shipped files read whole; without the texts or the card's settings the presentation loads and names each.
+TEST_CASE("client: the presentation reads the interface's texts, the focus card's settings and every item's look") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    CHECK_MESSAGE(object_fps_pvp::present::LeftOut(shipped->lines).empty(), "[pvp-presentation-lines] every line");
+    CHECK_MESSAGE(shipped->focusCard.layout.has_value(), "[pvp-presentation-focus-card]");
+    std::vector<std::string> looked;
+    for (const auto& look : shipped->itemLooks) looked.push_back(look.id);
+    CHECK_MESSAGE(looked == (std::vector<std::string>{"nailer_v2", "nail_ammo", "patchwood_ak", "rifle_ammo", "pack_basic"}),
+                  "[pvp-presentation-item-looks] each item's, in the table's order");
+    for (const char* file : {"lines.json", "focus_card.json"}) {
+        ContentFolder folder;
+        CopyPresentationFiles(folder);
+        std::filesystem::remove(folder.root / "ui" / file);
+        const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+        REQUIRE_MESSAGE(presentation.has_value(), "[pvp-presentation-ui-absent] " << file << ": " << error);
+        REQUIRE_MESSAGE(presentation->leftOut.size() == 1, "[pvp-presentation-ui-absent] " << file);
+        CHECK_MESSAGE(presentation->leftOut.front().find(folder.root.string() + "/ui/" + file + " is not there") == 0,
+                      "[pvp-presentation-ui-absent] " << presentation->leftOut.front());
+    }
+}
+
+// audio/sfx.json not there while the content has weapons (required-assets-fix declaration G5, with the sound-required
+// ruling v8-arch-gyo2-sound-groups-absent): the presentation loads and names the file once, the weapons load without
+// their sounds, and the game plays: a click fires at the Match, and the shot sounds nothing. With the file there, the
+// same shot sounds (so the silence is the file's).
+TEST_CASE("client: no sound settings while there are weapons: the game plays, a shot fires silently, the file is told") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    ContentFolder folder;
+    CopyPresentationFiles(folder);
+    std::filesystem::remove(folder.root / "audio" / "sfx.json");
+    const auto presentation = PC::LoadPresentation(folder.root.string(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), "[pvp-sfx-absent-weapons] " << error);
+    REQUIRE(presentation->leftOut.size() == 1);
+    CHECK_MESSAGE(presentation->leftOut.front() == folder.root.string() + "/audio/sfx.json is not there (the sounds are left out)",
+                  "[pvp-sfx-absent-weapons] " << presentation->leftOut.front());
+    CHECK_FALSE(presentation->sound.groups);
+    REQUIRE_FALSE(presentation->viewmodels.empty());
+    CHECK_MESSAGE(presentation->viewmodels.size() == shipped->viewmodels.size(), "[pvp-sfx-absent-weapons] every weapon loads");
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        CHECK_MESSAGE(viewmodel.reloadSound.clip.empty(), "[pvp-sfx-absent-weapons] no reload sound");
+        CHECK_MESSAGE(!viewmodel.shotSound, "[pvp-sfx-absent-weapons] no shot sound");
+    }
+    for (const bool there : {true, false}) {
+        CAPTURE(there);
+        setupPresentation = [&](PC::PresentationContent& loaded) { loaded = there ? *shipped : *presentation; };
+        Setup setup;
+        setupPresentation = nullptr;
+        setup.Loaded();
+        setup.Frames(120);
+        REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).playing, "[pvp-sfx-absent-weapons] the game plays");
+        const K::EntityId own = PW::OwnPlayer(setup.Sim());
+        REQUIRE(own != 0);
+        // The loading screen gone: a click before it is the screen's, not the game's; after it the game has the pointer.
+        setup.Shown();
+        I::MouseButtonInput click;
+        click.button = I::MouseButton::Left;
+        click.position = {640.0F, 360.0F};
+        const auto press = [&](const I::ButtonState state) {
+            click.state = state;
+            setup.Next().buttons.push_back(click);
+            setup.Frame();
+        };
+        setup.Frames(4);
+        const std::uint32_t shots = GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots;
+        const std::uint64_t before = SoundsSubmitted(*setup.client);
+        press(I::ButtonState::Pressed);  // fires
+        press(I::ButtonState::Released);
+        setup.Frames(20);
+        CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots == shots + 1, "[pvp-sfx-absent-weapons] the shot reached the Match");
+        if (there) {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) > before, "[pvp-sfx-absent-weapons] with the file the shot sounds");
+        } else {
+            CHECK_MESSAGE(SoundsSubmitted(*setup.client) == before, "[pvp-sfx-absent-weapons] without it nothing is sounded: "
+                                                                         << SoundsSubmitted(*setup.client) - before);
+        }
+    }
+}
+
+// Every weapon's first person is placed by its definition: at rest turned by its rotation, its anchor at its offset.
+// A weapon's clip of an event (the first of its row): the test needs the row.
+const PC::ViewmodelClip& ClipOf(const PC::ViewmodelDefinition& viewmodel, const std::string_view event) {
+    const std::vector<PC::ViewmodelClip>* clips = viewmodel.ClipsOf(event);
+    REQUIRE_MESSAGE(clips != nullptr, "no clip for " << event);
+    return clips->front();
+}
+// Every clip of a weapon's events.
+std::vector<const PC::ViewmodelClip*> EveryClip(const PC::ViewmodelDefinition& viewmodel) {
+    std::vector<const PC::ViewmodelClip*> every;
+    for (const auto& [event, clips] : viewmodel.clips) {
+        for (const PC::ViewmodelClip& clip : clips) every.push_back(&clip);
+    }
+    return every;
+}
+
+TEST_CASE("client: every weapon's first-person placement is its definition's rotation, with the anchor at the offset") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    REQUIRE(!presentation->viewmodels.empty());
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        if (viewmodel.models.empty()) continue;  // nothing drawn, nothing placed
+        CAPTURE(viewmodel.models.front().asset);
+        const T::Transform placement = PC::ViewmodelPlacement(viewmodel);
+        for (const Math::Vec3 axis : {Math::Vec3{1, 0, 0}, Math::Vec3{0, 1, 0}, Math::Vec3{0, 0, 1}}) {
+            CHECK(Math::Length(Math::Rotate(placement.rotation, axis) - Math::Rotate(viewmodel.rotation, axis)) < 1e-5F);
+        }
+        CHECK(Math::Length(Math::Rotate(placement.rotation, viewmodel.anchor) + placement.translation - viewmodel.offset) < 1e-4F);
+    }
+}
+
+// The weapon's model, the arms' and a clip file per role are read through the catalog; each clip moves every model, and
+// a node the weapon's and the arms' models both have is in the same place in both (the arms hold the weapon).
+TEST_CASE("client: the first-person arms follow the weapon's clip files, bound by name") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    REQUIRE(!presentation->viewmodels.empty());
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+    if (viewmodel.models.empty()) continue;  // nothing drawn
+    CAPTURE(viewmodel.models.front().asset);
+    const std::size_t count = viewmodel.models.size();
+    REQUIRE(count <= 2);  // the weapon's and the arms', or the arms' alone
+    CHECK(ClipOf(viewmodel, PC::kViewmodelIdle).wrap == GYO::Engine::Model::Wrap::Loop);
+    // The nodes the weapon's and the arms' models share, by name (none: a weapon whose parts hang from its own nodes, or
+    // the arms alone).
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> shared;
+    if (count == 2) {
+        const GYO::Engine::Model::ModelData& weapon = *viewmodel.models[0].model;
+        const GYO::Engine::Model::ModelData& arms = *viewmodel.models[1].model;
+        for (std::uint32_t n = 0; n < weapon.nodes.size(); ++n) {
+            if (const auto other = arms.FindNode(weapon.nodes[n].name)) shared.emplace_back(n, *other);
+        }
+    }
+    REQUIRE_FALSE(viewmodel.clips.empty());
+    for (const PC::ViewmodelClip* clip : EveryClip(viewmodel)) {
+        CAPTURE(clip->asset);
+        REQUIRE(clip->source != nullptr);
+        CHECK(clip->source->meshes.empty());  // a clip file: its skeleton and clip only
+        CHECK(clip->Duration() > 0.0F);
+        std::vector<Math::Matrix4> first;
+        std::size_t moved = 0;  // the frames where a node of the weapon or the arms is not where it starts
+        for (int step = 0; step <= 8; ++step) {
+            const float t = clip->Duration() * static_cast<float>(step) / 8.0F;
+            std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
+            GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], t, GYO::Engine::Model::Wrap::Clamp, sampled);
+            std::vector<std::vector<Math::Matrix4>> posedModels(count);
+            for (std::size_t i = 0; i < count; ++i) PC::PoseViewmodelModel(*viewmodel.models[i].model, clip->bindings[i], sampled, posedModels[i]);
+            // Each bound node is where the clip file itself puts it (so the anchor, found in the clip file, is the
+            // weapon's node too).
+            std::vector<Math::Matrix4> own(clip->source->nodes.size());
+            GYO::Engine::Model::ComputeModelSpace(clip->source->nodes, sampled, own);
+            std::size_t off = 0;
+            for (std::size_t i = 0; i < count; ++i) {
+                const std::vector<Math::Matrix4>& posed = posedModels[i];
+                for (const auto& b : clip->bindings[i]) {
+                    if (std::memcmp(&posed[b.target], &own[b.source], sizeof(Math::Matrix4)) != 0) ++off;
+                }
+            }
+            CHECK_MESSAGE(off == 0, "[pvp-viewmodel-as-clip] t " << t << ": " << off << " bound nodes away from the clip file's pose");
+            std::size_t differ = 0;
+            for (const auto& [w, a] : shared) {
+                if (std::memcmp(&posedModels[0][w], &posedModels[1][a], sizeof(Math::Matrix4)) != 0) ++differ;
+            }
+            CHECK_MESSAGE(differ == 0, "[pvp-viewmodel-arms] t " << t << ": " << differ << " shared nodes apart");
+            std::vector<Math::Matrix4> both;
+            for (const std::vector<Math::Matrix4>& posed : posedModels) both.insert(both.end(), posed.begin(), posed.end());
+            if (step == 0) {
+                first = both;
+            } else if (std::memcmp(both.data(), first.data(), both.size() * sizeof(Math::Matrix4)) != 0) {
+                ++moved;
+            }
+        }
+        // The clip plays: the models move over it.
+        CHECK_MESSAGE(moved > 0, "[pvp-viewmodel-clip-moves] nothing moves over the clip");
+    }
+    }
+}
+
+// A clip file whose nodes miss a joint of the model's skin, or put a node under another parent, cannot drive it.
+TEST_CASE("client: a clip file binds to the first-person models only with every skin joint, each under its parent") {
+    namespace M = GYO::Engine::Model;
+    const auto node = [](const char* name, const std::uint32_t parent) {
+        M::Node n;
+        n.name = name;
+        n.parent = parent;
+        return n;
+    };
+    M::ModelData target;
+    target.nodes = {node("Armature", M::kNoParent), node("root_j", 0), node("hand_j", 1), node("Mesh", 0)};
+    M::Skin skin;
+    skin.joints = {1, 2};
+    skin.inverseBindMatrices.resize(2);
+    target.skins.push_back(skin);
+    std::string error;
+    {
+        const std::vector<M::Node> source = {node("Armature", M::kNoParent), node("root_j", 0), node("hand_j", 1)};
+        const auto bound = PC::BindViewmodelNodes(source, target, error);
+        REQUIRE_MESSAGE(bound.has_value(), error);
+        CHECK(bound->size() == 3);
+    }
+    {
+        const std::vector<M::Node> source = {node("Armature", M::kNoParent), node("root_j", 0)};
+        CHECK_MESSAGE(!PC::BindViewmodelNodes(source, target, error).has_value(), "[pvp-viewmodel-bind-joint] a skin joint left unbound");
+        CHECK_MESSAGE(error.find("hand_j") != std::string::npos, error);
+    }
+    {
+        // hand_j under Armature in the clip's nodes, under root_j in the model's.
+        const std::vector<M::Node> source = {node("Armature", M::kNoParent), node("root_j", 0), node("hand_j", 0)};
+        CHECK_MESSAGE(!PC::BindViewmodelNodes(source, target, error).has_value(), "[pvp-viewmodel-bind-parent] bound under another parent");
+        CHECK_MESSAGE(error.find("hand_j") != std::string::npos, error);
+    }
+    {
+        // root_j at the top of the clip's nodes, under Armature in the model's.
+        const std::vector<M::Node> source = {node("root_j", M::kNoParent), node("hand_j", 0), node("Armature", M::kNoParent)};
+        CHECK_MESSAGE(!PC::BindViewmodelNodes(source, target, error).has_value(), "[pvp-viewmodel-bind-root] a root bound under a parent");
+        CHECK_MESSAGE(error.find("root_j") != std::string::npos, error);
+    }
+    {
+        // The clip file's root scaled by 100 where the model's is not (one exported in centimetres, the other in
+        // metres): the copied values would put the model 100 times off. A rounding difference is not one.
+        std::vector<M::Node> source = {node("Armature", M::kNoParent), node("root_j", 0), node("hand_j", 1)};
+        source[1].rest.scale = {1.0F, 0.9999995F, 1.0F};
+        REQUIRE_MESSAGE(PC::BindViewmodelNodes(source, target, error).has_value(), error);
+        source[0].rest.scale = {100.0F, 100.0F, 100.0F};
+        CHECK_MESSAGE(!PC::BindViewmodelNodes(source, target, error).has_value(), "[pvp-viewmodel-bind-scale] another rest scale bound");
+        CHECK_MESSAGE(error.find("Armature") != std::string::npos, error);
+    }
+}
+
+// The models draw their own materials: every texture a shipped model's file names (by a path from the file) is an
+// image of the catalog whose file is there, and the character, the arms and both weapons have theirs.
+TEST_CASE("client: every texture a shipped model names is an image of the catalog") {
+    namespace AS = GYO::Engine::Asset;
+    auto content = AS::ReadContent(PVP_CONTENT_ROOT);
+    REQUIRE_MESSAGE(content.has_value(), GYO::Engine::Base::Describe(content.error()));
+    struct Paths final : AS::ContentPathIndex {
+        std::map<std::string, std::vector<AS::AssetId>> ids;
+        std::span<const AS::AssetId> IdsAt(const std::string_view path) const override {
+            const auto found = ids.find(std::string(path));
+            return found == ids.end() ? std::span<const AS::AssetId>{} : std::span<const AS::AssetId>(found->second);
+        }
+    } paths;
+    std::map<std::string, const AS::CatalogEntry*> byId;
+    for (const AS::Catalog& catalog : content->catalogs) {
+        for (const AS::CatalogEntry& entry : catalog.assets) {
+            paths.ids[entry.path].push_back(entry.id);
+            byId[entry.id.Text()] = &entry;
+        }
+    }
+    std::map<std::string, std::size_t> textured;
+    for (const auto& [id, entry] : byId) {
+        if (entry->type != "model") continue;
+        CAPTURE(id);
+        GYO::Engine::Model::FbxLoader loader;
+        const auto settings = loader.ParseSettings(entry->settings);
+        REQUIRE(settings.has_value());
+        if (!settings->textures) continue;
+        std::ifstream in(std::string(PVP_CONTENT_ROOT) + "/" + entry->path, std::ios::binary);
+        const std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        std::vector<std::byte> bytes(raw.size());
+        std::memcpy(bytes.data(), raw.data(), raw.size());
+        AS::LoadContext context(entry->id, entry->path, bytes.size(), &paths);
+        const auto model = loader.Load(bytes, *settings, context);
+        REQUIRE(model.has_value());
+        for (const AS::DeclaredReference& reference : context.References()) {
+            CAPTURE(reference.writtenPath);
+            CHECK_MESSAGE(!reference.failure.has_value(), "[pvp-model-textures] " << AS::ToString(*reference.failure));
+            if (reference.failure) continue;
+            const auto image = byId.find(reference.id.Text());
+            REQUIRE(image != byId.end());
+            CHECK(image->second->type == "image");
+            CHECK(std::filesystem::exists(std::filesystem::path(PVP_CONTENT_ROOT) / reference.path));
+        }
+        for (const auto& material : model->materials) {
+            if (!material.baseColorTexture.empty()) ++textured[id];
+        }
+        // A model read with its textures has them.
+        CHECK_MESSAGE(textured[id] > 0, "[pvp-model-textures] no material of it names a texture");
+    }
+}
+
+// ---- Changing weapons (weapon-switch declaration 4.3)
+
+// While a player changes weapons, the first person plays the weapon in hand's Hide over the change's put-away span,
+// then the new one's Draw over its take-out span, each stretched to the rules' time as the reload is.
+TEST_CASE("client: a change of weapons plays Hide, then Draw, each stretched over its span; then the weapon's own clips") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    std::size_t played = 0;
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        // The guns: each has Hide and Draw (the fists have neither, H1).
+        if (viewmodel.ClipsOf(PC::kViewmodelHide) == nullptr || viewmodel.ClipsOf(PC::kViewmodelDraw) == nullptr) continue;
+        ++played;
+        CAPTURE(viewmodel.models.front().asset);
+        const PC::ViewmodelClip& hide = ClipOf(viewmodel, PC::kViewmodelHide);
+        const PC::ViewmodelClip& draw = ClipOf(viewmodel, PC::kViewmodelDraw);
+        sim::AnimationInput input;
+        input.lifeSeconds = 0.0;
+        input.seconds = 10.25;
+        input.hideStart = 10.0;
+        input.hideEnd = 11.0;
+        PC::ViewmodelPick pick = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE(pick.clip == &hide, "[ws-clip-hide]");
+        CHECK_MESSAGE(std::abs(pick.seconds - 0.25F * hide.Duration()) < 1e-5F, "[ws-clip-stretch] a quarter of the way");
+        CHECK_MESSAGE(pick.abandoned.empty(), "[pvp-viewmodel-abandoned] none");
+        // Even mid-reload or right after a shot: the change comes first.
+        input.reloadStart = 9.5;
+        input.reloadEnd = 12.0;
+        input.shotSeconds = 10.2;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).clip == &hide, "[ws-clip-hide] before the reload and the shot");
+        input = sim::AnimationInput{};
+        input.seconds = 21.5;
+        input.drawStart = 21.0;
+        input.drawEnd = 23.0;
+        pick = PC::ViewmodelClipAt(viewmodel, input);
+        CHECK_MESSAGE(pick.clip == &draw, "[ws-clip-draw]");
+        CHECK_MESSAGE(std::abs(pick.seconds - 0.25F * draw.Duration()) < 1e-5F, "[ws-clip-stretch] the draw over its span");
+        // Taken out: the idle.
+        input.seconds = 23.0;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(viewmodel, input).clip == &ClipOf(viewmodel, PC::kViewmodelIdle), "[ws-clip-done]");
+    }
+    CHECK_MESSAGE(played >= 2U, "[ws-clip-hide] the guns");
+}
+
+// The first person's clips by event (unarmed-punch declaration 14.3, as Bevy's AnimationGraph): the data names an
+// event's clips, every row optional; the Client plays the event's clip, and one without a row is abandoned.
+namespace {
+// A clip file of one clip of the duration (picking reads its duration only).
+PC::ViewmodelClip TimedClip(const float duration) {
+    auto source = std::make_shared<GYO::Engine::Model::ModelData>();
+    GYO::Engine::Model::AnimationClip clip;
+    clip.name = "clip";
+    clip.duration = duration;
+    source->clips.push_back(clip);
+    PC::ViewmodelClip timed;
+    timed.asset = "test.clip";
+    timed.source = std::move(source);
+    return timed;
+}
+// Whether a pick passed over event for want of a row; the events it passed over, for a message.
+bool Abandons(const PC::ViewmodelPick& pick, const std::string_view event) {
+    return std::find(pick.abandoned.begin(), pick.abandoned.end(), event) != pick.abandoned.end();
+}
+std::string Joined(const PC::ViewmodelPick& pick) {
+    std::string text;
+    for (const std::string_view event : pick.abandoned) text += std::string{event} + " ";
+    return text;
+}
+
+} // namespace
+
+TEST_CASE("client: the first person plays an event's clip; an event without one is abandoned and the next is played") {
+    PC::ViewmodelDefinition fists;  // Idle and two shots, as the fists' table
+    fists.clips["Idle"] = {TimedClip(2.0F)};
+    fists.clips["Shoot"] = {TimedClip(0.4F), TimedClip(0.45F)};
+    const PC::ViewmodelClip& idle = fists.clips["Idle"][0];
+    sim::AnimationInput input;
+    input.lifeSeconds = 0.0;
+    input.seconds = 10.0;
+    // At rest: the idle; the new life's Draw has no row (told).
+    PC::ViewmodelPick pick = PC::ViewmodelClipAt(fists, input);
+    CHECK_MESSAGE(pick.clip == &idle, "[pvp-viewmodel-event-idle]");
+    CHECK(pick.seconds == 10.0F);
+    CHECK_MESSAGE(Abandons(pick, PC::kViewmodelDraw), "[pvp-viewmodel-abandoned] " << Joined(pick));
+    // Putting away, taking out, reloading: no rows; the idle plays on (the timing is the rules', not the clip's).
+    input.hideStart = 9.95;
+    input.hideEnd = 10.05;
+    pick = PC::ViewmodelClipAt(fists, input);
+    CHECK_MESSAGE(pick.clip == &idle, "[pvp-viewmodel-abandoned-next] the hide abandoned: the idle");
+    CHECK_MESSAGE(Abandons(pick, PC::kViewmodelHide), "[pvp-viewmodel-abandoned] " << Joined(pick));
+    {
+        // A weapon with a Draw but no Hide, changed: while it is put away the coming Draw (its span still ahead) is not
+        // played; the idle is. Once the Draw's span begins, the Draw.
+        PC::ViewmodelDefinition drawOnly;
+        drawOnly.clips["Idle"] = {TimedClip(2.0F)};
+        drawOnly.clips["Draw"] = {TimedClip(0.5F)};
+        sim::AnimationInput change;
+        change.seconds = 10.0;
+        change.hideStart = 9.95;
+        change.hideEnd = 10.05;
+        change.drawStart = 10.05;
+        change.drawEnd = 10.15;
+        pick = PC::ViewmodelClipAt(drawOnly, change);
+        CHECK_MESSAGE(pick.clip == &drawOnly.clips["Idle"][0], "[pvp-viewmodel-span-ahead] a Draw whose span is ahead is not played");
+        CHECK_MESSAGE(Abandons(pick, PC::kViewmodelHide), "[pvp-viewmodel-span-ahead] " << Joined(pick));
+        change.seconds = 10.1;
+        pick = PC::ViewmodelClipAt(drawOnly, change);
+        CHECK_MESSAGE(pick.clip == &drawOnly.clips["Draw"][0], "[pvp-viewmodel-span-ahead] the Draw in its span");
+        CHECK(std::abs(pick.seconds - 0.25F) < 1e-4F);
+    }
+    input = sim::AnimationInput{};
+    input.seconds = 10.0;
+    input.drawStart = 9.95;
+    input.drawEnd = 10.05;
+    CHECK_MESSAGE(Abandons(PC::ViewmodelClipAt(fists, input), PC::kViewmodelDraw), "[pvp-viewmodel-abandoned]");
+    CHECK(PC::ViewmodelClipAt(fists, input).clip == &idle);
+    input = sim::AnimationInput{};
+    input.seconds = 10.0;
+    input.reloadStart = 9.0;
+    input.reloadEnd = 11.0;
+    CHECK_MESSAGE(Abandons(PC::ViewmodelClipAt(fists, input), PC::kViewmodelReload), "[pvp-viewmodel-abandoned]");
+    CHECK(PC::ViewmodelClipAt(fists, input).clip == &idle);
+    // A shot: the clip its shotClip picks (the third person's pick: shotClip modulo the clips), from its start.
+    input = sim::AnimationInput{};
+    input.seconds = 10.1;
+    input.shotSeconds = 10.0;
+    for (const std::uint32_t shotClip : {0U, 1U, 2U, 7U}) {
+        CAPTURE(shotClip);
+        input.shotClip = shotClip;
+        pick = PC::ViewmodelClipAt(fists, input);
+        CHECK_MESSAGE(pick.clip == &fists.clips["Shoot"][shotClip % 2U], "[pvp-viewmodel-shot-pick]");
+        CHECK(std::abs(pick.seconds - 0.1F) < 1e-5F);
+        CHECK_MESSAGE(pick.abandoned.empty(), "[pvp-viewmodel-abandoned] none for a shot it has");
+    }
+    // Past the clip: the idle.
+    input.seconds = 10.5;
+    input.shotClip = 0;
+    CHECK(PC::ViewmodelClipAt(fists, input).clip == &idle);
+    // A weapon with the idle alone: a shot is abandoned.
+    PC::ViewmodelDefinition still;
+    still.clips["Idle"] = {TimedClip(2.0F)};
+    input.seconds = 10.1;
+    pick = PC::ViewmodelClipAt(still, input);
+    CHECK_MESSAGE(pick.clip == &still.clips["Idle"][0], "[pvp-viewmodel-abandoned-next]");
+    CHECK_MESSAGE(Abandons(pick, PC::kViewmodelShoot), "[pvp-viewmodel-abandoned] " << Joined(pick));
+    // No rows at all: nothing to sample.
+    const PC::ViewmodelDefinition none;
+    pick = PC::ViewmodelClipAt(none, input);
+    CHECK_MESSAGE(pick.clip == nullptr, "[pvp-viewmodel-event-none]");
+    // Every event passed over is in the pick, not the first alone: the shot, the new life's Draw and the idle.
+    for (const std::string_view event : {PC::kViewmodelShoot, PC::kViewmodelDraw, PC::kViewmodelIdle}) {
+        CHECK_MESSAGE(Abandons(pick, event), "[pvp-viewmodel-abandoned-every] " << event << " in " << Joined(pick));
+    }
+}
+
+// An event's playing time (viewmodel.animset.json's seconds): the clip is played over it, whatever its own length; a
+// span of the rules' (a change, a reload) stretches its clip over that span, its time or not.
+TEST_CASE("client: an event's playing time plays its clip over it; a span of the rules' plays over the span") {
+    PC::ViewmodelDefinition fists;  // as the fists' table: punches of 0.6 s and 0.8 s played over 0.5 s
+    fists.clips["Idle"] = {TimedClip(2.0F)};
+    fists.clips["Shoot"] = {TimedClip(0.6F), TimedClip(0.8F)};
+    for (PC::ViewmodelClip& punch : fists.clips["Shoot"]) punch.seconds = 0.5F;
+    const PC::ViewmodelClip& idle = fists.clips["Idle"][0];
+    sim::AnimationInput input;
+    input.lifeSeconds = 0.0;
+    input.shotSeconds = 10.0;
+    for (const std::uint32_t shotClip : {0U, 1U}) {
+        CAPTURE(shotClip);
+        input.shotClip = shotClip;
+        const PC::ViewmodelClip& punch = fists.clips["Shoot"][shotClip];
+        // Half way through the 0.5 s: half way through the clip.
+        input.seconds = 10.25;
+        PC::ViewmodelPick pick = PC::ViewmodelClipAt(fists, input);
+        CHECK_MESSAGE(pick.clip == &punch, "[pvp-viewmodel-seconds-played]");
+        CHECK_MESSAGE(std::abs(pick.seconds - 0.5F * punch.Duration()) < 1e-4F, "[pvp-viewmodel-seconds-played] half way: " << pick.seconds);
+        // Just before the 0.5 s: near the clip's end; at it: the idle, though the clip itself is longer.
+        input.seconds = 10.49;
+        pick = PC::ViewmodelClipAt(fists, input);
+        CHECK_MESSAGE(pick.clip == &punch, "[pvp-viewmodel-seconds-length] still the punch");
+        CHECK(std::abs(pick.seconds - 0.98F * punch.Duration()) < 1e-3F);
+        input.seconds = 10.5;
+        CHECK_MESSAGE(PC::ViewmodelClipAt(fists, input).clip == &idle, "[pvp-viewmodel-seconds-length] over at 0.5 s");
+    }
+    // The idle's loop and the new life's Draw played over theirs.
+    PC::ViewmodelDefinition slow;
+    slow.clips["Idle"] = {TimedClip(2.0F)};
+    slow.clips["Idle"][0].seconds = 4.0F;
+    slow.clips["Draw"] = {TimedClip(0.5F)};
+    slow.clips["Draw"][0].seconds = 1.0F;
+    input = sim::AnimationInput{};
+    input.lifeSeconds = 10.0;
+    input.seconds = 10.75;
+    PC::ViewmodelPick pick = PC::ViewmodelClipAt(slow, input);
+    CHECK_MESSAGE(pick.clip == &slow.clips["Draw"][0], "[pvp-viewmodel-seconds-draw] still drawing past the clip's own 0.5 s");
+    CHECK(std::abs(pick.seconds - 0.375F) < 1e-4F);
+    input.seconds = 13.0;
+    pick = PC::ViewmodelClipAt(slow, input);
+    CHECK_MESSAGE(pick.clip == &slow.clips["Idle"][0], "[pvp-viewmodel-seconds-idle]");
+    CHECK_MESSAGE(std::abs(pick.seconds - 6.5F) < 1e-4F, "[pvp-viewmodel-seconds-idle] 13 s of a 4 s loop of a 2 s clip: " << pick.seconds);
+    // A change: the Draw over the rules' span, its own time not read.
+    input = sim::AnimationInput{};
+    input.seconds = 20.05;
+    input.drawStart = 20.0;
+    input.drawEnd = 20.1;
+    pick = PC::ViewmodelClipAt(slow, input);
+    CHECK_MESSAGE(pick.clip == &slow.clips["Draw"][0], "[pvp-viewmodel-seconds-span]");
+    CHECK_MESSAGE(std::abs(pick.seconds - 0.25F) < 1e-4F, "[pvp-viewmodel-seconds-span] half the span: half the clip: " << pick.seconds);
+}
+
+TEST_CASE("client: an abandoned event is told once for each weapon and event") {
+    PC::AbandonedEvents told;
+    CHECK_MESSAGE(told.Note(2, PC::kViewmodelShoot), "[pvp-viewmodel-abandoned-told] the first time");
+    for (int frame = 0; frame < 50; ++frame) CHECK_FALSE_MESSAGE(told.Note(2, PC::kViewmodelShoot), "[pvp-viewmodel-abandoned-once]");
+    CHECK_MESSAGE(told.Note(2, PC::kViewmodelDraw), "[pvp-viewmodel-abandoned-told] another event");
+    CHECK_MESSAGE(told.Note(1, PC::kViewmodelShoot), "[pvp-viewmodel-abandoned-told] another weapon");
+}
+
+// The log lines naming the fists' dropped first-person events (any thread writes them).
+std::mutex fistsToldLock;
+std::vector<std::string> fistsTold;
+void KeepFistsTold(const GYO::Engine::Base::LogMessage& message) noexcept {
+    try {
+        if (message.text.find("fists/weapon.json has no clip for") == std::string_view::npos) return;
+        const std::lock_guard<std::mutex> lock(fistsToldLock);
+        fistsTold.emplace_back(message.text);
+    } catch (...) {
+    }
+}
+
+TEST_CASE("client: the fists' first person: their arms drawn, Idle and the punches played; the Draw, without a row, dropped and told once; the punches keep their timing") {
+    {
+        const std::lock_guard<std::mutex> lock(fistsToldLock);
+        fistsTold.clear();
+    }
+    const GYO::Engine::Base::LogHandler previous = GYO::Engine::Base::SetLogHandler(&KeepFistsTold);
+    struct Restore {
+        GYO::Engine::Base::LogHandler handler;
+        ~Restore() { GYO::Engine::Base::SetLogHandler(handler); }
+    } restore{previous};
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    const auto press = [&] {
+        for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+            click.state = state;
+            setup.Next().buttons.push_back(click);
+            setup.Frame();
+        }
+    };
+    // The Nailer (all five clips) in hand: nothing dropped. Then empty hands at the Match: the fists.
+    setup.Frames(30);
+    {
+        const std::lock_guard<std::mutex> lock(fistsToldLock);
+        REQUIRE(fistsTold.empty());
+    }
+    *GameWorld(*setup.match).GetMut<PW::ActiveItem>(own) = PW::ActiveItem{0, 0, 0, 0};
+    setup.Frames(120);
+    REQUIRE(PW::WieldedOf(setup.Sim(), own).has_value());
+    REQUIRE_MESSAGE(PW::WieldedOf(setup.Sim(), own)->weapon == 2U, "the fists in hand at the Client");
+    // Punches: each reaches the Match; one within the cooldown (0.5 s, 32 steps) does not; one after it does.
+    K::World& match = GameWorld(*setup.match);
+    // A punch, then frames until the Match has stepped the Sim World's tick (the Client is ahead of it by its clock
+    // sync's lead), then 4 more.
+    const auto punch = [&] {
+        press();
+        const std::uint64_t pressed = TickOf(setup.Sim());
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return TickOf(match) >= pressed; }, 60), "the Match has stepped the punch's tick");
+        setup.Frames(4);
+    };
+    const std::uint32_t before = match.Get<PW::PlayerCombat>(own)->shots;
+    punch();
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->shots == before + 1, "[pvp-fists-client-punch] the punch reaches the Match");
+    punch();
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->shots == before + 1, "[pvp-fists-client-cooldown] none within the cooldown");
+    setup.Frames(40);
+    punch();
+    CHECK_MESSAGE(match.Get<PW::PlayerCombat>(own)->shots == before + 2, "[pvp-fists-client-cooldown] one after it");
+    setup.Frames(40);
+    std::vector<std::string> told;
+    {
+        const std::lock_guard<std::mutex> lock(fistsToldLock);
+        told = fistsTold;
+    }
+    CAPTURE(told.size());
+    // The Draw (the fists have no row for it; H1): told once over 120 frames.
+    CHECK_MESSAGE(std::count_if(told.begin(), told.end(), [](const std::string& line) { return line.find(" Draw:") != std::string::npos; }) == 1,
+                  "[pvp-viewmodel-abandoned-once] the fists' Draw");
+    // The punches and the idle have their rows: never dropped.
+    for (const char* event : {" Shoot:", " Idle:"}) {
+        CHECK_MESSAGE(std::none_of(told.begin(), told.end(), [&](const std::string& line) { return line.find(event) != std::string::npos; }),
+                      "[pvp-fists-fp-rows] the fists'" << event << " is played");
+    }
+    CHECK_MESSAGE(told.size() == std::set<std::string>(told.begin(), told.end()).size(), "[pvp-viewmodel-abandoned-once] no line twice");
+    // The fists' arms are on the viewmodel camera's layer, every part of them; no other weapon's first-person part is.
+    const PC::ViewmodelDefinition& fists = setup.presentation->viewmodels[2];
+    REQUIRE(fists.models.size() == 1U);
+    const std::string& fistsArms = fists.models[0].asset;
+    std::set<std::string> gunAssets;  // the guns' models and their arms'
+    for (std::size_t weapon = 0; weapon < 2; ++weapon) {
+        for (const PC::ViewmodelModel& model : setup.presentation->viewmodels[weapon].models) gunAssets.insert(model.asset);
+    }
+    REQUIRE_FALSE(gunAssets.contains(fistsArms));
+    std::size_t armsShown = 0;
+    std::size_t gunsShown = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        const auto* layers = setup.Client().Get<R::RenderLayers>(id);
+        if (mesh == nullptr || layers == nullptr || layers->mask == 0U || setup.Client().Get<K::ChildOf>(id) == nullptr) continue;
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model == nullptr) continue;
+        if (model->Id().Text() == fistsArms) ++armsShown;
+        if (gunAssets.contains(model->Id().Text())) ++gunsShown;
+    }
+    CHECK_MESSAGE(armsShown == fists.models[0].model->meshes.size(), "[pvp-fists-fp-arms-drawn] " << armsShown);
+    CHECK_MESSAGE(gunsShown == 0U, "[ws-viewmodel-hidden] no gun's part with the fists: " << gunsShown);
+}
+
+TEST_CASE("client: a weapon's first-person table reads any of its rows, one clip or several, and each event's playing time; version 1, a missing clip and a time not above 0 do not") {
+    std::string error;
+    const auto shipped = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(shipped.has_value(), error);
+    // The shipped fists: their arms alone; the idle at its own speed and two punches played over 0.5 s; no Reload, Draw
+    // or Hide (H1), no reload sound.
+    REQUIRE(shipped->viewmodels.size() == 3U);
+    const PC::ViewmodelDefinition& fists = shipped->viewmodels[2];
+    CHECK_MESSAGE(fists.models.size() == 1U, "[pvp-fists-fp-rows] the arms alone");
+    REQUIRE_MESSAGE(fists.ClipsOf(PC::kViewmodelIdle) != nullptr, "[pvp-fists-fp-rows] the idle");
+    CHECK_MESSAGE(!fists.ClipsOf(PC::kViewmodelIdle)->front().seconds.has_value(), "[pvp-viewmodel-seconds-optional] the idle at its own speed");
+    REQUIRE_MESSAGE(fists.ClipsOf(PC::kViewmodelShoot) != nullptr, "[pvp-fists-fp-rows] the punches");
+    CHECK_MESSAGE(fists.ClipsOf(PC::kViewmodelShoot)->size() == 2U, "[pvp-fists-fp-rows] two punches");
+    for (const PC::ViewmodelClip& punch : *fists.ClipsOf(PC::kViewmodelShoot)) {
+        CHECK_MESSAGE(punch.seconds == std::optional<float>{0.5F}, "[pvp-viewmodel-seconds-read] " << punch.asset);
+    }
+    for (const std::string_view event : {PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
+        CHECK_MESSAGE(fists.ClipsOf(event) == nullptr, "[pvp-fists-fp-rows] H1: " << event);
+    }
+    CHECK_MESSAGE(fists.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound]");
+    CHECK_MESSAGE(!fists.shotSound.has_value(), "[pvp-fists-no-shot-sound] the fists' punches are silent");
+    // The guns: all five events, the reload's sound and the shot's.
+    for (std::size_t weapon = 0; weapon < 2; ++weapon) {
+        CAPTURE(weapon);
+        for (const std::string_view event : {PC::kViewmodelIdle, PC::kViewmodelShoot, PC::kViewmodelReload, PC::kViewmodelDraw, PC::kViewmodelHide}) {
+            CHECK_MESSAGE(shipped->viewmodels[weapon].ClipsOf(event) != nullptr, "[pvp-viewmodel-guns-five] " << event);
+        }
+        CHECK_FALSE(shipped->viewmodels[weapon].reloadSound.clip.empty());
+        REQUIRE_MESSAGE(shipped->viewmodels[weapon].shotSound.has_value(), "[pvp-gun-shot-sound]");
+        CHECK_MESSAGE(shipped->viewmodels[weapon].shotSound->clip == "object_fps_pvp.audio.gun_shoot", "[pvp-gun-shot-sound]");
+    }
+    // A copy of the content whose Nailer's table is rewritten.
+    const std::filesystem::path root =
+        std::filesystem::temp_directory_path() / ("gyo-pvp-viewmodel-table-" + std::to_string(std::random_device{}()));
+    std::filesystem::copy(PVP_CONTENT_ROOT, root, std::filesystem::copy_options::recursive);
+    struct Remove {
+        std::filesystem::path path;
+        ~Remove() {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } remove{root};
+    const auto table = [&](const std::string& text) {
+        std::ofstream out(root / "weapons" / "nailer_v2" / "viewmodel" / "viewmodel.animset.json", std::ios::binary);
+        out << text;
+    };
+    const std::string idle = R"({"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.idle", "clip": "Armature|Idle"})";
+    const std::string shoot = R"({"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.shoot", "clip": "Armature|Shoot"})";
+    // The idle and two shots (the same clip twice), and a row no event plays: read; no reload sound.
+    table(R"({"version": 2, "clips": {"Idle": )" + idle + R"(, "Shoot": [)" + shoot + ", " + shoot + R"(], "Slash": )" + shoot + "}}");
+    const auto two = PC::LoadPresentation(root.string(), error);
+    REQUIRE_MESSAGE(two.has_value(), "[pvp-viewmodel-rows-optional] " << error);
+    const PC::ViewmodelDefinition& nailer = two->viewmodels[0];
+    CHECK_MESSAGE(nailer.ClipsOf(PC::kViewmodelShoot)->size() == 2U, "[pvp-viewmodel-row-array]");
+    CHECK_MESSAGE(nailer.ClipsOf(PC::kViewmodelReload) == nullptr, "[pvp-viewmodel-rows-optional]");
+    CHECK_MESSAGE(nailer.ClipsOf("Slash") != nullptr, "[pvp-viewmodel-row-kept] a row no event plays yet");
+    CHECK_MESSAGE(nailer.reloadSound.clip.empty(), "[pvp-viewmodel-no-reload-sound] no Reload row: no event, no sound");
+    CHECK_MESSAGE(Math::Length(nailer.anchor - shipped->viewmodels[0].anchor) < 1e-6F, "[pvp-viewmodel-anchor] the Idle's start, as before");
+    // No Idle: anchored at the weapon model's rest pose.
+    table(R"({"version": 2, "clips": {"Shoot": )" + shoot + "}}");
+    const auto restless = PC::LoadPresentation(root.string(), error);
+    REQUIRE_MESSAGE(restless.has_value(), "[pvp-viewmodel-rows-optional] " << error);
+    {
+        const PC::ViewmodelDefinition& weapon = restless->viewmodels[0];
+        const GYO::Engine::Model::ModelData& model = *weapon.models.front().model;
+        std::vector<GYO::Engine::Model::LocalTransform> local(model.nodes.size());
+        GYO::Engine::Model::RestPose(model.nodes, local);
+        std::vector<Math::Matrix4> nodes(local.size());
+        GYO::Engine::Model::ComputeModelSpace(model.nodes, local, nodes);
+        const auto node = model.FindNode("main_j");
+        REQUIRE(node.has_value());
+        const Math::Vec3 rest{nodes[*node].values[12], nodes[*node].values[13], nodes[*node].values[14]};
+        CHECK_MESSAGE(Math::Length(weapon.anchor - rest) < 1e-5F, "[pvp-viewmodel-anchor-rest]");
+    }
+    // Each event's playing time: every clip of its row has it; one for an event without a row is kept unread; a time not
+    // above 0, or not a number, is not read.
+    table(R"({"version": 2, "clips": {"Idle": )" + idle + R"(, "Shoot": [)" + shoot + ", " + shoot + R"(]}, "seconds": {"Shoot": 0.25, "Slash": 1}})");
+    const auto timed = PC::LoadPresentation(root.string(), error);
+    REQUIRE_MESSAGE(timed.has_value(), "[pvp-viewmodel-seconds-read] " << error);
+    for (const PC::ViewmodelClip& shot : *timed->viewmodels[0].ClipsOf(PC::kViewmodelShoot)) {
+        CHECK_MESSAGE(shot.seconds == std::optional<float>{0.25F}, "[pvp-viewmodel-seconds-read]");
+    }
+    CHECK_MESSAGE(!timed->viewmodels[0].ClipsOf(PC::kViewmodelIdle)->front().seconds.has_value(), "[pvp-viewmodel-seconds-optional]");
+    for (const std::string bad : {"0", "-0.5", "\"fast\""}) {
+        CAPTURE(bad);
+        table(R"({"version": 2, "clips": {"Shoot": )" + shoot + R"(}, "seconds": {"Shoot": )" + bad + "}}");
+        CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-seconds-positive]");
+        CHECK_MESSAGE(error.find("seconds") != std::string::npos, error);
+    }
+    // A definition without a model and an empty table: read; nothing to draw, no anchor_node needed, no rows.
+    table(R"({"version": 2, "clips": {"Idle": )" + idle + "}}");
+    {
+        std::ofstream empty(root / "weapons" / "fists" / "viewmodel" / "viewmodel.animset.json", std::ios::binary);
+        empty << R"({"version": 2, "clips": {}})";
+        std::ofstream out(root / "weapons" / "fists" / "viewmodel" / "fists_viewmodel.json", std::ios::binary);
+        out << R"({"version": 1, "animation_set_asset_id": "object_fps_pvp.animset.fists.viewmodel", "offset_meters": [0, 0, 0],)"
+               R"( "rotation_degrees": [0, 0, 0], "scale": 1.0, "vertical_fov_degrees": 55.0, "near_clip": 0.01, "far_clip": 5.0,)"
+               R"( "recoil": {"kick_degrees": 0.0, "recovery_per_second": 18.0}})";
+    }
+    const auto bare = PC::LoadPresentation(root.string(), error);
+    REQUIRE_MESSAGE(bare.has_value(), "[pvp-viewmodel-no-model] " << error);
+    CHECK_MESSAGE(bare->viewmodels[2].models.empty(), "[pvp-viewmodel-no-model]");
+    CHECK_MESSAGE(bare->viewmodels[2].clips.empty(), "[pvp-viewmodel-empty-table]");
+    // Version 1, and a row whose clip the file lacks: not read.
+    table(R"({"version": 1, "clips": {"Idle": )" + idle + "}}");
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-table-version]");
+    CHECK_MESSAGE(error.find("unsupported version") != std::string::npos, error);
+    table(R"({"version": 2, "clips": {"Idle": {"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.idle", "clip": "Armature|Nothing"}}})");
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-clip-missing]");
+    CHECK_MESSAGE(error.find("no clip 'Armature|Nothing'") != std::string::npos, error);
+    // A row neither a clip nor a non-empty array of clips, a clip without its library or its name: not read.
+    for (const auto& [row, named] : std::vector<std::pair<std::string, std::string>>{
+             {"[]", "role 'Idle' is an empty array"},
+             {R"("Armature|Idle")", "role 'Idle'"},
+             {R"({"clip": "Armature|Idle"})", "missing member model_asset_id"},
+             {R"({"model_asset_id": "object_fps_pvp.model.animation.nailer_v2.viewmodel.idle"})", "missing member clip"}}) {
+        table(R"({"version": 2, "clips": {"Idle": )" + row + "}}");
+        CHECK_FALSE_MESSAGE(PC::LoadPresentation(root.string(), error).has_value(), "[pvp-viewmodel-row-refused] " << row);
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-viewmodel-row-refused] " << error << " names " << named);
+    }
+}
+
+// A first-person model of rigid parts on nodes (no skin): each part's node, or a node above it, is one the clips drive,
+// so every part moves with them. Every weapon's model and the arms' that is such a model.
+TEST_CASE("client: every first-person model without a skin hangs its parts from nodes its clips drive, and moves over them") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    for (const PC::ViewmodelDefinition& viewmodel : presentation->viewmodels) {
+        for (std::size_t i = 0; i < viewmodel.models.size(); ++i) {
+            const GYO::Engine::Model::ModelData& model = *viewmodel.models[i].model;
+            if (!model.skins.empty() || model.meshes.empty()) continue;
+            CAPTURE(viewmodel.models[i].asset);
+            for (const PC::ViewmodelClip* clip : EveryClip(viewmodel)) {
+                CAPTURE(clip->asset);
+                std::set<std::uint32_t> bound;
+                for (const auto& b : clip->bindings[i]) bound.insert(b.target);
+                std::size_t loose = 0;
+                for (const auto& mesh : model.meshes) {
+                    std::uint32_t node = mesh.node;
+                    while (node != GYO::Engine::Model::kNoParent && bound.count(node) == 0) node = model.nodes[node].parent;
+                    if (node == GYO::Engine::Model::kNoParent) ++loose;
+                }
+                CHECK_MESSAGE(loose == 0, "[ws-rigid-bound] " << loose << " parts on no driven node");
+                std::vector<Math::Matrix4> first, last;
+                for (const float t : {0.0F, clip->Duration()}) {
+                    std::vector<GYO::Engine::Model::LocalTransform> sampled(clip->source->nodes.size());
+                    GYO::Engine::Model::SampleClip(clip->source->nodes, clip->source->clips[clip->clip], t, GYO::Engine::Model::Wrap::Clamp, sampled);
+                    PC::PoseViewmodelModel(model, clip->bindings[i], sampled, t == 0.0F ? first : last);
+                }
+                std::size_t moved = 0;
+                for (const auto& mesh : model.meshes) {
+                    if (std::memcmp(&first[mesh.node], &last[mesh.node], sizeof(Math::Matrix4)) != 0) ++moved;
+                }
+                if (clip != &ClipOf(viewmodel, PC::kViewmodelIdle)) CHECK_MESSAGE(moved > 0, "[ws-rigid-moves]");
+            }
+        }
+    }
+}
+
+// The third person's weapon hangs from the character's socket its grip names (H1), placed as its world file says: its
+// translation, rotation and scale, whatever their values.
+TEST_CASE("client: each weapon's third-person grip names a socket of the character, placed as its world file says") {
+    std::string error;
+    const auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+    REQUIRE_MESSAGE(presentation.has_value(), error);
+    const auto rig = ShippedContent()->character;
+    REQUIRE(rig != nullptr);
+    const auto hand = object_fps_pvp::character::SocketNode(*rig, "hand_r");
+    REQUIRE(hand.has_value());
+    CHECK_MESSAGE(rig->body->nodes[*hand].name == "hand_r", "[ws-grip-socket] the socket is its node");
+    // Every weapon of the table (weapons.json), its world file (its weapon.json's "world") read here, by the weapon's
+    // order (the presentation's viewmodels are in it).
+    const auto read = [](const std::string& path) {
+        std::ifstream in(std::string(PVP_CONTENT_ROOT) + "/weapons/" + path, std::ios::binary);
+        REQUIRE_MESSAGE(in, path);
+        std::ostringstream text;
+        text << in.rdbuf();
+        return text.str();
+    };
+    const auto list = object_fps_pvp::sim::ParseWeaponList(read("weapons.json"), error);
+    REQUIRE_MESSAGE(list.has_value(), error);
+    // Each weapon's world file's grip (none: a weapon without a world file, the fists: nothing in the hand).
+    std::vector<std::optional<object_fps_pvp::sim::WeaponGrip>> files;
+    for (const std::string& path : *list) {
+        const auto weapon = object_fps_pvp::sim::ParseWeapon(read(path), error);
+        REQUIRE_MESSAGE(weapon.has_value(), path << ": " << error);
+        if (!weapon->world) {
+            files.emplace_back();
+            continue;
+        }
+        const std::string world = path.substr(0, path.find_last_of('/') + 1) + *weapon->world;
+        const auto held = object_fps_pvp::sim::ParseHeldWeapon(read(world), error);
+        REQUIRE_MESSAGE(held.has_value(), world << ": " << error);
+        files.push_back(held->grip);
+    }
+    REQUIRE_MESSAGE(files.size() == presentation->viewmodels.size(), "[ws-grip] one entry for each weapon");
+    REQUIRE_MESSAGE(std::count_if(files.begin(), files.end(), [](const auto& grip) { return grip.has_value(); }) >= 2, "[ws-grip] the guns");
+    for (std::size_t weapon = 0; weapon < files.size(); ++weapon) {
+        const PC::ViewmodelDefinition& viewmodel = presentation->viewmodels[weapon];
+        CAPTURE(weapon);
+        CHECK_MESSAGE(viewmodel.held.has_value() == files[weapon].has_value(), "[ws-grip] held exactly when the weapon has a world file");
+        if (!files[weapon]) continue;
+        REQUIRE_MESSAGE(viewmodel.held.has_value(), "[ws-grip]");
+        CHECK_MESSAGE(object_fps_pvp::character::SocketNode(*rig, viewmodel.held->socket).has_value(), "[ws-grip-socket]");
+        const object_fps_pvp::sim::WeaponGrip& grip = *files[weapon];
+        const Math::Matrix4 expected =
+            Math::ComposeTRS(grip.translation, Math::Quaternion{grip.rotation[0], grip.rotation[1], grip.rotation[2], grip.rotation[3]},
+                             Math::Vec3{grip.scale, grip.scale, grip.scale});
+        float largest = 0.0F;
+        for (int i = 0; i < 16; ++i) largest = std::max(largest, std::abs(viewmodel.held->grip.values[i] - expected.values[i]));
+        CHECK_MESSAGE(largest < 1e-6F, "[ws-grip-composed] " << largest);
+    }
+}
+
+// A presentation file not there is no error: what it gives does not show, and the load names it once (leftOut); the
+// files there are read as before.
+TEST_CASE("client: a presentation file not there: the presentation loads, its effects are left out and told") {
+    TempDirectory copy;
+    std::filesystem::copy(PVP_CONTENT_ROOT, copy.path, std::filesystem::copy_options::recursive);
+    std::filesystem::remove(copy.path / "ui" / "doors.json");
+    std::filesystem::remove(copy.path / "ui" / "hit_feedback.json");
+    // A file there that writes none of its parts: each part it does not write is told.
+    {
+        std::ofstream bare(copy.path / "ui" / "overhead.json", std::ios::binary | std::ios::trunc);
+        bare << R"({"version": 2})";
+    }
+    std::string error;
+    const auto presentation = PC::LoadPresentation(copy.Utf8(), error);
+    REQUIRE_MESSAGE(presentation.has_value(), "[pvp-presentation-file-optional] " << error);
+    CHECK_FALSE(presentation->doors.swingSeconds.has_value());
+    CHECK_FALSE(presentation->hitFeedback.flash.has_value());
+    CHECK_FALSE(presentation->hitFeedback.hitMarker.has_value());
+    CHECK_FALSE(presentation->overhead.label.has_value());
+    CHECK_MESSAGE((presentation->sound.groups && !presentation->sound.groups->empty()), "[pvp-presentation-file-there-read] a file there is read as before");
+    const auto told = [&](const std::string& file) {
+        std::size_t times = 0;
+        for (const std::string& line : presentation->leftOut) times += line.find(file) != std::string::npos ? 1 : 0;
+        return times;
+    };
+    CHECK_MESSAGE(told("ui/doors.json") == 1, "[pvp-presentation-omitted] told once");
+    CHECK_MESSAGE(told("ui/hit_feedback.json") == 1, "[pvp-presentation-omitted] told once");
+    CHECK_MESSAGE(told("ui/overhead.json") == 3, "[pvp-presentation-omitted] each part it does not write");
+    CHECK_MESSAGE(presentation->leftOut.size() == 5, "[pvp-presentation-omitted] only what is left out");
+    // There but not right is still an error, naming the file.
+    {
+        std::ofstream broken(copy.path / "ui" / "overhead.json", std::ios::binary | std::ios::trunc);
+        broken << R"({"version": 1})";
+    }
+    CHECK_FALSE_MESSAGE(PC::LoadPresentation(copy.Utf8(), error).has_value(), "[pvp-presentation-file-there-read]");
+    CHECK(error.find("overhead") != std::string::npos);
+}
+
+// A weapon whose grip names a socket the character does not have: that weapon is not drawn in another player's hand,
+// and the game goes on (the hit shapes do not use the grip).
+TEST_CASE("client: a grip on a socket the character lacks: the weapon is not in the other player's hand, the game goes on") {
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
+            if (viewmodel.held) viewmodel.held->socket = "no_such_socket";
+        }
+    };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Loaded();
+    setup.Frames(120);
+    const PC::ClientStatus status = PC::StatusOf(setup.Client());
+    CHECK_MESSAGE(status.playing, "[pvp-grip-socket-optional] the game goes on");
+    const K::EntityId rival = PlayerOf(setup.Client(), 2);
+    REQUIRE(rival != 0);
+    CHECK_MESSAGE(BodiesAt(setup.Client(), setup.Client().Get<PW::PlayerBody>(rival)->feet) == ShippedContent()->character->body->meshes.size(),
+                  "the other player's body is drawn");
+    // The third-person models of the weapons, from the content the Client plays.
+    std::set<std::string> heldModels;
+    for (const PC::ViewmodelDefinition& viewmodel : setup.presentation->viewmodels) {
+        if (viewmodel.held) heldModels.insert(viewmodel.held->model);
+    }
+    REQUIRE_FALSE(heldModels.empty());
+    std::size_t held = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        if (mesh == nullptr || setup.Client().Get<K::ChildOf>(id) != nullptr) continue;  // not the first-person parts
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model != nullptr && heldModels.count(model->Id().Text()) != 0) ++held;
+    }
+    CHECK_MESSAGE(held == 0, "[pvp-grip-socket-optional] not drawn in its hand: " << held);
+}
+
+TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, the HP in red, the camera shaken") {
+    Setup setup;
+    setup.Loaded();
+    setup.Frames(120);
+    REQUIRE(PC::StatusOf(setup.Client()).playing);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+    REQUIRE(rival != 0);
+    // The Match records a hit on the own player by the other one (as JudgeShots does).
+    {
+        K::World& match = GameWorld(*setup.match);
+        match.GetMut<PW::HitLog>(own)->hits.push_back(PW::Hit{TickOf(match), rival, object_fps_pvp::sim::HitPart::Body});
+        match.GetMut<PW::PlayerCombat>(own)->hp -= 25'000;
+    }
+    const auto arc = [&setup]() -> const R::Shape2d* {
+        // The only HUD shape of dots: four corners each (ui/hit_feedback.json: seven dots).
+        for (const K::EntityId id : setup.Client().Entities()) {
+            const auto* shape = setup.Client().Get<R::Shape2d>(id);
+            if (shape != nullptr && setup.Client().Get<R::Sprite>(id) == nullptr && shape->vertices.size() == 7 * 4) return shape;
+        }
+        return nullptr;
+    };
+    const auto hpRed = [&setup] {
+        for (const K::EntityId id : setup.Client().Entities()) {
+            const auto* sprite = setup.Client().Get<R::Sprite>(id);
+            if (sprite != nullptr && sprite->color.r == 255 && sprite->color.g == 77 && sprite->color.b == 64) return true;
+        }
+        return false;
+    };
+    // The camera's right axis tips out of the horizontal only when it rolls.
+    const auto cameraRoll = [&setup] {
+        for (const K::EntityId id : setup.Client().Entities()) {
+            if (setup.Client().Get<GYO::Engine::Camera::Camera3d>(id) == nullptr || !setup.Client().Get<GYO::Engine::Camera::Camera>(id)->active) continue;
+            return std::abs(GYO::Engine::Math::Rotate(setup.Client().Get<T::Transform>(id)->rotation, {1.0F, 0.0F, 0.0F}).y);
+        }
+        return 0.0F;
+    };
+    CHECK(arc() == nullptr);
+    CHECK_FALSE(hpRed());
+    CHECK(cameraRoll() < 1e-5F);
+    setup.Frames(4);
+    REQUIRE(setup.Client().Get<PW::HitLog>(own)->Count() == 1);
+    const R::Shape2d* shown = arc();
+    REQUIRE_MESSAGE(shown != nullptr, "[pvp-hit-direction] the arc of dots is drawn");
+    // Its middle points from the crosshair toward the attacker, relative to where the player looks.
+    GYO::Engine::Math::Vec2 middle{};
+    for (const auto& vertex : shown->vertices) middle = middle + vertex.position;
+    const GYO::Engine::Math::Vec3 to = setup.Client().Get<PW::PlayerBody>(rival)->feet - setup.Client().Get<PW::PlayerBody>(own)->feet;
+    const float bearing = GYO::Engine::Math::WrapRadians(std::atan2(to.x, to.z) - setup.Client().Get<PW::PlayerBody>(own)->yaw);
+    CHECK(GYO::Engine::Math::WrapRadians(std::atan2(middle.x, middle.y) - bearing) == doctest::Approx(0.0F).epsilon(0.05));
+    CHECK(shown->vertices.front().color.a > 0);
+    CHECK_MESSAGE(hpRed(), "the HP turns red");
+    CHECK_MESSAGE(cameraRoll() > 1e-3F, "the camera rolls with the hit");
+    // A second and a half later all of it has faded.
+    setup.Frames(96);
+    CHECK(arc() == nullptr);
+    CHECK_FALSE(hpRed());
+    CHECK(cameraRoll() < 1e-5F);
+}
+
+TEST_CASE("client: a Match that refuses (no seat) ends the connection: back to the lobby, which says why") {
+    Setup setup(1, 0);
+    const K::World* render = &setup.client->World("Render").GetWorld();
+    for (int i = 0; i < 120 && setup.Screen().screen == PC::Screen::MultiGame; ++i) setup.Frame();
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-session-end] the game screen went back to the lobby");
+    CHECK_MESSAGE(setup.Screen().status.find("断られました") != std::string::npos, setup.Screen().status);
+    CHECK_MESSAGE(setup.Screen().status.find("the match is full") != std::string::npos, setup.Screen().status);
+    CHECK_MESSAGE(setup.Notes().endReason.find("the match is full") != std::string::npos,
+                  "[pvp-notes-carried] the reason is noted for the program, carried into the lobby's Frame World");
+    CHECK_FALSE_MESSAGE(setup.Client().Resource<W::WindowRequest>()->close, "[pvp-screen-window-stays] the window stays open");
+    CHECK_MESSAGE(&setup.client->World("Render").GetWorld() == render, "[pvp-screen-render-stays] the Render World was not replaced");
+    // The lobby's Sim World plays nothing and connects to nothing.
+    CHECK(!HasResource<N::NetConnectTarget>(setup.Sim()));
+    CHECK(!HasResource<PW::GameRules>(setup.Sim()));
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("status").find("the match is full") != std::string::npos, "[pvp-lobby-reason] " << setup.Binding("status"));
+}
+
+namespace {
+
+// The Client starting in the lobby (the Match and the other Client run beside it, unused).
+PC::ScreenChange LobbyFirst(std::string status = {}) { return PC::ScreenChange{.screen = PC::Screen::Lobby, .status = std::move(status)}; }
+
+// The shipped content with two expeditions of its own, whose ids and names are no arena's (safehouse phase 1
+// declaration, E1): "trip" plays the corners; "fixed" the training.
+std::shared_ptr<const PW::GameContent> TwoExpeditions() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    const auto training = content->FindArena("pvp_training_v1");
+    const auto corners = content->FindArena("pvp_corners_v1");
+    REQUIRE((training && corners));
+    content->expeditions = {PW::ExpeditionContent{"trip", "旅", {{*corners}}, PW::AfterLast::Leave},
+                            PW::ExpeditionContent{"fixed", "固定", {{*training}}, PW::AfterLast::Leave}};
+    return content;
+}
+
+// A content with a second team rule, "coop" (合作), not the single player's (map-is-map declaration 2.3), listed before
+// survival or after it.
+std::shared_ptr<const PW::GameContent> WithCoop(const PW::GameContent& base, const bool first) {
+    RulesFolder folder;
+    folder.Write("team_rules/coop.json", R"({"version": 1, "id": "coop", "name": "合作", "solo": false, "rules": {}})");
+    folder.Write("team_rules/team_rules.json", first ? R"({"version": 1, "team_rules": ["coop.json", "survival.json"]})"
+                                           : R"({"version": 1, "team_rules": ["survival.json", "coop.json"]})");
+    std::string error;
+    auto rules = PW::LoadRules(folder.root.string(), error);
+    REQUIRE_MESSAGE(rules.has_value(), error);
+    auto content = std::make_shared<PW::GameContent>(base);
+    content->rules = std::move(*rules);
+    return content;
+}
+
+// The shipped content with every expedition's leg on the field stage (the one that takes the carried items and writes
+// them back): the save's flow at the single player's room, whichever map is chosen.
+std::shared_ptr<const PW::GameContent> AllOnField() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (PW::ExpeditionContent& expedition : content->expeditions) {
+        for (PW::ExpeditionContent::Leg& leg : expedition.legs) leg.stage = Field();
+    }
+    return content;
+}
+
+// TwoExpeditions with coop after survival.
+std::shared_ptr<const PW::GameContent> TwoTeamRules() { return WithCoop(*TwoExpeditions(), false); }
+
+} // namespace
+
+// Portable mode (the user's decision of 2026-11-26, after Godot's self-contained mode): a file named "portable" beside
+// the program puts the settings and the profiles there; without it, the user's data directory.
+TEST_CASE("client: portable mode: the marker beside the program puts the files there; without it, the user's data directory") {
+    std::set<std::string> files;
+    const auto exists = [&files](const std::string& path) { return files.count(path) != 0; };
+    const std::optional<std::string> user = std::string("/home/a/.local/share/GYO/object_fps_pvp");
+    // No marker: the user's data directory.
+    auto place = PC::ChooseDataPlace(std::string("/opt/gyo/bin/object_fps_pvp"), exists, user);
+    REQUIRE(place.has_value());
+    CHECK_FALSE(place->portable);
+    CHECK_MESSAGE(place->directory == *user, "[pvp-portable] without the marker the user's data directory");
+    // The marker beside the program.
+    files.insert("/opt/gyo/bin/portable");
+    place = PC::ChooseDataPlace(std::string("/opt/gyo/bin/object_fps_pvp"), exists, user);
+    REQUIRE(place.has_value());
+    CHECK_MESSAGE(place->portable, "[pvp-portable] the marker turns portable mode on");
+    CHECK_MESSAGE(place->directory == "/opt/gyo/bin", "[pvp-portable] the files beside the program");
+    // A marker somewhere else does not count.
+    files = {"/opt/gyo/portable", "/opt/gyo/bin/object_fps_pvp/portable"};
+    CHECK_FALSE(PC::ChooseDataPlace(std::string("/opt/gyo/bin/object_fps_pvp"), exists, user)->portable);
+    // Windows' separators.
+    CHECK(PC::PortableDirectory("C:\\Games\\GYO\\object_fps_pvp.exe") == "C:\\Games\\GYO");
+    // A macOS app bundle: the directory that holds the .app (the bundle is read-only).
+    CHECK_MESSAGE(PC::PortableDirectory("/Users/a/Games/GYO.app/Contents/MacOS/object_fps_pvp") == "/Users/a/Games",
+                  "[pvp-portable-bundle] beside the .app");
+    files = {"/Users/a/Games/portable"};
+    place = PC::ChooseDataPlace(std::string("/Users/a/Games/GYO.app/Contents/MacOS/object_fps_pvp"), exists, user);
+    REQUIRE(place.has_value());
+    CHECK_MESSAGE((place->portable && place->directory == "/Users/a/Games"), "[pvp-portable-bundle] the marker beside the .app");
+    // Not a bundle: a MacOS directory without Contents in an .app is the program's own directory.
+    CHECK(PC::PortableDirectory("/Users/a/MacOS/object_fps_pvp") == "/Users/a/MacOS");
+    CHECK(PC::PortableDirectory("/Users/a/Tools/Contents/MacOS/object_fps_pvp") == "/Users/a/Tools/Contents/MacOS");
+    // The program's path not known: no portable mode; no user data directory either: nowhere.
+    CHECK_FALSE(PC::ChooseDataPlace(std::nullopt, exists, user)->portable);
+    CHECK_FALSE(PC::ChooseDataPlace(std::nullopt, exists, std::nullopt).has_value());
+    files = {"/opt/gyo/bin/portable"};
+    CHECK(PC::ChooseDataPlace(std::string("/opt/gyo/bin/object_fps_pvp"), exists, std::nullopt)->portable);
+}
+
+// The start screen (boot-logo declaration 4.5, 4.6, revision 2): the content loads while the Frame World generates; the
+// engine's boot logo keeps the Worlds generating while it shows and waits for that loading; the next screen once
+// generation has ended.
+namespace {
+// A load that waits for open (on the test's own thread), then gives the shipped content, or error.
+struct GatedLoad {
+    std::shared_ptr<std::atomic<bool>> open = std::make_shared<std::atomic<bool>>(false);
+    std::string error;
+    std::function<PC::ClientContent::Loaded()> Function() const {
+        return [open = open, error = error] {
+            while (!open->load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            PC::ClientContent::Loaded loaded;
+            if (!error.empty()) {
+                loaded.error = error;
+                return loaded;
+            }
+            std::string problem;
+            auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, problem);
+            if (!presentation) {
+                loaded.error = problem;
+                return loaded;
+            }
+            loaded.game = ShippedContent();
+            loaded.presentation = std::make_shared<const PC::PresentationContent>(std::move(*presentation));
+            loaded.merchants = ShippedMerchants(*loaded.game);
+            return loaded;
+        };
+    }
+};
+struct StartScreen {
+    std::unique_ptr<GYO::Engine::Threads::WorkerPool> pool;
+    std::unique_ptr<WA::WorkerPoolExecutor> jobs;
+    std::unique_ptr<Setup> setup;
+    StartScreen(const GatedLoad& load, std::optional<BL::BootLogoOptions> logo, const std::function<void(PC::ClientStart&)>& adjust = {}) {
+        auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "start screen", .threadCount = 1});
+        REQUIRE(static_cast<bool>(started));
+        pool = std::make_unique<GYO::Engine::Threads::WorkerPool>(std::move(started).value());
+        jobs = std::make_unique<WA::WorkerPoolExecutor>(*pool);
+        setupBootLogo = logo;
+        setupLoad = load.Function();
+        setup = std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Splash}, std::string{}, std::nullopt,
+                                        std::vector<std::uint64_t>{}, 0, adjust, jobs.get());
+        setupBootLogo.reset();
+        setupLoad = nullptr;
+    }
+    bool Generating() { return setup->client->Generating("Frame"); }
+};
+} // namespace
+
+TEST_CASE("client: the start screen loads the content under the boot logo, then the menu once the logo has faded") {
+    GatedLoad load;
+    BL::BootLogoOptions logo;
+    logo.seconds = 0.25;
+    StartScreen screen(load, logo);
+    Setup& setup = *screen.setup;
+    // 1/64 s a frame: past the logo's 0.25 s and its 0.5 s fade, had nothing been loading.
+    setup.Frames(60);
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::Splash && screen.Generating()),
+                  "[pvp-splash-wait-load] the start screen generates (loads) until the content is in");
+    CHECK(setup.content->game == nullptr);
+    load.open->store(true);
+    for (int i = 0; i < 2000 && setup.content->game == nullptr; ++i) setup.Frames(1);
+    REQUIRE_MESSAGE(setup.content->game != nullptr, "[pvp-splash-fills] the content is there for the next screens");
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::Splash && screen.Generating()), "[pvp-splash-wait-fade] the logo fades before the menu");
+    for (int i = 0; i < 200 && setup.Screen().screen == PC::Screen::Splash; ++i) setup.Frames(1);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-menu] then the menu");
+    setup.Load();
+    CHECK(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "menu");
+}
+
+TEST_CASE("client: without a boot logo the start screen goes on as soon as the content is in") {
+    GatedLoad load;
+    load.open->store(true);
+    BL::BootLogoOptions off;
+    off.enabled = false;
+    StartScreen screen(load, off);
+    Setup& setup = *screen.setup;
+    for (int i = 0; i < 2000 && setup.content->game == nullptr; ++i) setup.Frames(1);
+    REQUIRE(setup.content->game != nullptr);
+    setup.Frames(3);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-splash-no-logo] the menu once loaded");
+}
+
+TEST_CASE("client: the start screen goes on to the screen it was given") {
+    GatedLoad load;
+    load.open->store(true);
+    BL::BootLogoOptions off;
+    off.enabled = false;
+    StartScreen screen(load, off, [](PC::ClientStart& start) { start.afterSplash = PC::ScreenChange{.screen = PC::Screen::SoloRoom}; });
+    Setup& setup = *screen.setup;
+    for (int i = 0; i < 2000 && setup.Screen().screen == PC::Screen::Splash; ++i) setup.Frames(1);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-splash-after] ClientStart::afterSplash (--connect's game)");
+}
+
+TEST_CASE("client: content that does not load closes the window from the start screen and says why") {
+    GatedLoad load;
+    load.open->store(true);
+    load.error = "rules/movement_rules.json: missing";
+    BL::BootLogoOptions logo;
+    StartScreen screen(load, logo);
+    Setup& setup = *screen.setup;
+    for (int i = 0; i < 2000 && setup.Notes().content.empty(); ++i) setup.Frames(1);
+    CHECK_MESSAGE(setup.Notes().content == "rules/movement_rules.json: missing", "[pvp-splash-error] why, for the program to log");
+    CHECK_MESSAGE(setup.Client().Resource<W::WindowRequest>()->close, "[pvp-splash-close] the window closes");
+    setup.Frames(5);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Splash, "[pvp-splash-stays] no screen that needs the content");
+}
+
+TEST_CASE("client: the menu goes to the lobby and back; the Render World stays and is told of each new Frame World") {
+    Setup setup(1, 4, 0, PC::ScreenChange{});
+    setup.Load();
+    REQUIRE(setup.Screen().screen == PC::Screen::Menu);
+    CHECK(setup.Binding("status") == "モードを選んでください");
+    CHECK_MESSAGE(!HasResource<PW::GameRules>(setup.Sim()), "[pvp-menu-sim-empty] the menu's Sim World plays nothing");
+    CHECK_MESSAGE(setup.client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-menu-no-connection]");
+    const K::World* render = &setup.client->World("Render").GetWorld();
+    const std::uint64_t swaps = render->Resource<O::ExtractSourceSwaps>()->count;
+    // Multiplayer (the second button), Enter: the lobby.
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    I::KeyboardInput back = Key(I::KeyCode::Tab);
+    back.modifiers.Add(I::KeyModifier::Shift);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-menu-multi]");
+    setup.Load();
+    setup.Frames(1);
+    CHECK_MESSAGE((lastPicture.passes2d >= 1 && lastPicture.draws2d >= 1), "[pvp-lobby-drawn] the render World draws the lobby's UI pass");
+    CHECK_MESSAGE(&setup.client->World("Render").GetWorld() == render, "[pvp-screen-render-stays]");
+    CHECK_MESSAGE(render->Resource<O::ExtractSourceSwaps>()->count == swaps + 1, "[pvp-screen-swaps] the Render World was told");
+    setup.Load();
+    // The lobby's Back (the last of its focus order: Shift+Tab from the first, Enter): the menu again.
+    setup.Next().keys.push_back(back);
+    setup.Frames(1);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-lobby-back]");
+    setup.Load();
+    CHECK(setup.Binding("status") == "モードを選んでください");
+    CHECK_FALSE(setup.Client().Resource<W::WindowRequest>()->close);
+}
+
+TEST_CASE("client: the menu's Quit closes the window; a reason given to the lobby is its first status") {
+    {
+        Setup setup(1, 4, 0, PC::ScreenChange{});
+        setup.Load();
+        for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Enter);
+        CHECK_MESSAGE(setup.Client().Resource<W::WindowRequest>()->close, "[pvp-menu-quit] the window closes");
+    }
+    Setup setup(1, 4, 0, LobbyFirst("Match に断られました（the match is full）"));
+    setup.Load();
+    CHECK(setup.Binding("status") == "Match に断られました（the match is full）");
+}
+
+
+namespace {
+
+// A directory of its own under the system's temporary directory, removed afterwards.
+
+} // namespace
+
+TEST_CASE("client: single player: the room, a game without a server, the pause, the evacuation settles the save") {
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
+    const auto noSocket = [&setup] { return !setup.client->Buffer().Find<N::NetService>()->UdpAddress().has_value(); };
+    setup.Load();
+    // The menu's first button: single player.
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-menu-solo]");
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("record") == "記録はまだありません", setup.Binding("record"));
+    bool socketless = noSocket();
+    for (int game = 1; game <= 2; ++game) {
+        // The room's first button: the game.
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-solo-start]");
+        CHECK_MESSAGE(HasResource<PW::GameRules>(setup.Solo()), "[pvp-solo-world] the Solo World plays");
+        CHECK_MESSAGE(!HasResource<PW::GameRules>(setup.Sim()), "the Sim World does not");
+        // The map is read on the asset threads: wait as Setup::Loaded does (a few seconds at most), not a count of frames
+        // (L1 linux-x64 2026-11-27, with the client tests in four parallel entries: 60 frames were not enough).
+        for (int i = 0; i < 2000 && !PC::StatusOf(setup.Client()).playing; ++i) {
+            setup.Frame();
+            socketless = socketless && noSocket();
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).playing, "[pvp-solo-playing] the own player reached the Frame World");
+        // The loading screen until the game is loaded and drawn; then the Local World starts.
+        CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "loading", "[pvp-loading-shown]");
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started; }), "[pvp-solo-started]");
+        CHECK(PC::StatusOf(setup.Client()).ready);
+        setup.Frames(3);  // the loading page leaves (a request, applied next frame)
+        const K::EntityId own = PW::OwnPlayer(setup.Solo());
+        REQUIRE(own != 0);
+        if (game == 1) {
+            // The game took the pointer as the loading screen went; walk forward: the Solo World moves the player.
+            const GYO::Engine::Math::Vec3 start = setup.Solo().Get<PW::PlayerBody>(own)->feet;
+            REQUIRE(PC::StatusOf(setup.Client()).captured);
+            setup.Next().keys.push_back(Key(I::KeyCode::W));
+            setup.Frames(40);
+            CHECK_MESSAGE(GYO::Engine::Math::Length(setup.Solo().Get<PW::PlayerBody>(own)->feet - start) > 0.5F, "[pvp-solo-walks]");
+            setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+            // Killed once (as a shot leaves it: to respawn some steps later): it respawns, and the game will settle one death.
+            PW::PlayerCombat dead = *setup.Solo().Get<PW::PlayerCombat>(own);
+            dead.hp = 0;
+            dead.life = object_fps_pvp::sim::LifeState::Dead;
+            dead.respawnTick = TickOf(setup.Solo()) + 10;
+            setup.Solo().Insert(own, dead);
+            setup.Frames(16);
+            CHECK(setup.Solo().Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
+            // G with a weapon in hand: the Solo World drops it (the request goes into its own ledger, no Match).
+            K::World& solo = setup.Solo();
+            K::EntityId inHand = 0;
+            if (const std::uint32_t slot = solo.Get<PW::ActiveItem>(own)->slot; slot != 0) {
+                for (const K::EntityId id : *solo.Get<PW::HeldItems>(own)) {
+                    if (solo.Get<PW::ItemIn>(id)->slot == slot) inHand = id;
+                }
+            } else {
+                inHand = 7'000'001;
+                solo.Insert(inHand, PW::Item{*PW::FindItem(*solo.Resource<PW::GameRules>(), "nailer_v2")});
+                solo.Insert(inHand, PW::Magazine{12});
+                solo.Insert(inHand, PW::WeaponTiming{});
+                solo.Insert(inHand, PW::ItemIn{own, 1});
+                solo.Insert(own, PW::ActiveItem::Holding(1));
+                setup.Frames(2);
+            }
+            REQUIRE(inHand != 0);
+            setup.Next().keys.push_back(Key(I::KeyCode::G));
+            setup.Frame();
+            setup.Next().keys.push_back(Key(I::KeyCode::G, I::ButtonState::Released));
+            REQUIRE_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::OnGround>(inHand) != nullptr; }), "[pvp-i4m-drop-solo] G: the Solo World dropped it");
+            CHECK(solo.Get<PW::ItemIn>(inHand) == nullptr);
+        }
+        // Give the pointer back: the pause canvas, and the Solo World's time stops.
+        setup.Press(I::KeyCode::Escape);
+        setup.Frames(2);
+        REQUIRE_MESSAGE(setup.Root() != 0, "[pvp-pause-shown] the pause page's root is there");
+        const auto* overlay = setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root());
+        CHECK_MESSAGE(overlay->canvas == "pause", "[pvp-pause-shown] " << overlay->canvas);
+        const std::uint64_t pausedAt = TickOf(setup.Solo());
+        setup.Frames(10);
+        CHECK_MESSAGE(TickOf(setup.Solo()) == pausedAt, "[pvp-pause-stops] the single player's game stands still");
+        for (int i = 0; i < 400; ++i) {
+            const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+            if (state != nullptr && state->shown) break;
+            setup.Frames(1);
+        }
+        // Enter on the focused button (撤退する) evacuates.
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-solo-evacuate] back to the menu: " << setup.Binding("status"));
+        CHECK_MESSAGE(setup.Screen().status.find("記録しました") != std::string::npos, setup.Screen().status);
+        CHECK_MESSAGE(!HasResource<PW::GameRules>(setup.Solo()), "the menu's Solo World plays nothing");
+        REQUIRE_MESSAGE(std::filesystem::exists(PC::SavePath(directory.Utf8())), "[pvp-solo-saved] the evacuation wrote the save");
+        const auto save = PC::ReadSave(PC::SavePath(directory.Utf8()));
+        REQUIRE_MESSAGE(save.has_value(), "[pvp-solo-saved]");
+        CHECK_MESSAGE(save->record.games == static_cast<std::uint64_t>(game), "[pvp-solo-games] " << save->record.games);
+        CHECK_MESSAGE(save->record.deaths == 1, "[pvp-solo-deaths] the first game's death: " << save->record.deaths);
+        CHECK_MESSAGE(save->carried.empty(), "[pvp-solo-saved] the player had nothing: core PvP writes that back");
+        // The room reads it.
+        setup.Load();
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+        setup.Load();
+        CHECK_MESSAGE(setup.Binding("record") == "出撃 " + std::to_string(game) + " 回・死亡 1 回", "[pvp-solo-record] " << setup.Binding("record"));
+    }
+    CHECK_MESSAGE(socketless, "[pvp-solo-no-socket] no UDP socket was opened throughout");
+    CHECK_MESSAGE(!std::filesystem::exists(directory.path / "device-id"), "[pvp-solo-no-device-id] single player makes no Gateway device id");
+    CHECK_MESSAGE(setup.Notes().failure.empty(), "[pvp-solo-documents] every screen's document was shown: " << setup.Notes().failure);
+}
+
+namespace {
+
+// The single player's game, played: until its player reached the Frame World and the game started (the loading page gone).
+void PlaySolo(Setup& setup) {
+    for (int i = 0; i < 2000 && !PC::StatusOf(setup.Client()).playing; ++i) {
+        setup.Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).playing, "the own player reached the Frame World");
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started; }));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }, 20),
+                    "the game took the pointer as the loading screen went");
+}
+
+// The pause page's 撤退する (its focused button), as the player evacuates.
+void EvacuateSolo(Setup& setup) {
+    setup.Press(I::KeyCode::Escape);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->shown) break;
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "evacuated: " << setup.Screen().status);
+}
+
+std::string FileText(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+// A save whose carried list has the Nailer, a stack and an entry the entry refuses (no such item).
+PC::PlayerSave EnteringSave() {
+    PC::PlayerSave save;
+    save.carried = {{"nailer_v2", "primary", 7, 0}, {"nail_ammo", "pocket_2", 0, 30}, {"ghost", "secondary", 0, 0}};
+    save.stash = {{"nail_ammo", 0, 5}};
+    save.record = {1, 4};
+    return save;
+}
+
+} // namespace
+
+TEST_CASE("client: single player: the save's carried list is the player's; a refused entry goes to the stash; core PvP writes back what it has") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("record") == "出撃 1 回・死亡 4 回", "[sv-solo-record-shown] " << setup.Binding("record"));
+    setup.Press(I::KeyCode::Enter);  // 開始
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[sv-solo-entry] " << setup.Binding("status"));
+    CHECK_MESSAGE(setup.Screen().carried == EnteringSave().carried, "[sv-solo-entry] the save's carried list, as the room read it");
+    PlaySolo(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    const K::EntityId nailer = PW::ItemInSlot(solo, own, 1);
+    REQUIRE_MESSAGE(nailer != 0, "[sv-solo-entry] the Nailer in its slot");
+    CHECK_MESSAGE(solo.Get<PW::Magazine>(nailer)->rounds == 7U, "[sv-solo-entry]");
+    const K::EntityId stack = PW::ItemInSlot(solo, own, 4);
+    REQUIRE(stack != 0);
+    CHECK_MESSAGE(solo.Get<PW::Stack>(stack)->count == 30U, "[sv-solo-entry]");
+    // The refused entry is in the stash, the others stay carried, the record as it was: one write.
+    auto save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{EnteringSave().carried[0], EnteringSave().carried[1]}), "[sv-solo-refused-moved]");
+    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-refused-moved]");
+    CHECK(save->record == (PC::PlayerRecord{1, 4}));
+    const std::string afterEntry = FileText(path);
+    setup.Frames(10);
+    CHECK_MESSAGE(FileText(path) == afterEntry, "[sv-solo-refused-once] not written again");
+    // Killed once (it respawns with its items), five rounds fired after (as the game would), then the evacuation: the
+    // carried list is what the player has now.
+    PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
+    dead.hp = 0;
+    dead.life = object_fps_pvp::sim::LifeState::Dead;
+    dead.respawnTick = TickOf(solo) + 10;
+    solo.Insert(own, dead);
+    setup.Frames(16);
+    REQUIRE(solo.Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Alive);
+    REQUIRE_MESSAGE(PW::ItemInSlot(solo, own, 1) == nailer, "the Nailer stays with the player through its death");
+    solo.GetMut<PW::Magazine>(nailer)->rounds = 2;
+    setup.Frames(2);
+    EvacuateSolo(setup);
+    save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 2, 0}, {"nail_ammo", "pocket_2", 0, 30}}),
+                  "[sv-solo-write-back] " << FileText(path));
+    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}), "[sv-solo-stash-kept] " << FileText(path));
+    CHECK_MESSAGE(save->record == (PC::PlayerRecord{2, 5}), "[sv-solo-record] " << save->record.games << " " << save->record.deaths);
+}
+
+TEST_CASE("client: single player: refused entries that cannot be moved to the stash at the entry are moved by the evacuation") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    const PC::ScreenChange game{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = EnteringSave().carried};
+    Setup setup(1, 4, 0, game, directory.Utf8());
+    // The player's directory becomes a file while the player is made: the save at its path can be neither read nor written.
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    PlaySolo(setup);
+    setup.Frames(4);
+    const std::string atEntry = FileText((moved / "save.json").string());
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    CHECK_MESSAGE(PC::ReadSave(path).value() == EnteringSave(),
+                  "[sv-solo-stash-retried] the entry's write failed: the save as it was " << atEntry);
+    EvacuateSolo(setup);
+    const auto save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    CHECK_MESSAGE(save->carried == (std::vector<PW::CarriedItem>{EnteringSave().carried[0], EnteringSave().carried[1]}),
+                  "[sv-solo-stash-retried] " << FileText(path));
+    CHECK_MESSAGE(save->stash == (std::vector<PC::StashedItem>{{"nail_ammo", 0, 5}, {"ghost", 0, 0}}),
+                  "[sv-solo-stash-retried] " << FileText(path));
+}
+
+TEST_CASE("client: training: a single player's game on the training stage reads and writes nothing of the save") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // 開始: the first map, the training ground
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-train-solo-reads] " << setup.Screen().stage);
+    CHECK_MESSAGE(setup.Screen().carried.empty(), "[pvp-train-solo-reads] the room read nothing: empty-handed");
+    PlaySolo(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    CHECK_MESSAGE(PW::ItemInSlot(solo, own, 1) == 0, "[pvp-train-solo-reads] nothing in hand");
+    PW::PlayerCombat dead = *solo.Get<PW::PlayerCombat>(own);
+    dead.hp = 0;
+    dead.life = object_fps_pvp::sim::LifeState::Dead;
+    dead.respawnTick = TickOf(solo) + 10;
+    solo.Insert(own, dead);
+    setup.Frames(16);
+    EvacuateSolo(setup);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-solo-writes] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: single player: a save that does not read keeps the player in the room, unwritten; a game left midway writes nothing") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    std::filesystem::create_directories(directory.path);
+    const std::string broken = R"({"version": 7, "carried": []})";
+    {
+        std::ofstream out(path, std::ios::binary);
+        out << broken;
+    }
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, AllOnField());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("record").find("記録の形式が違います") != std::string::npos, "[sv-solo-unreadable-shown] " << setup.Binding("record"));
+    setup.Press(I::KeyCode::Enter);  // 開始
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[sv-solo-unreadable-stays]");
+    CHECK_MESSAGE(setup.Binding("status").find("version is 7") != std::string::npos, "[sv-solo-unreadable-stays] " << setup.Binding("status"));
+    CHECK_MESSAGE(FileText(path) == broken, "[sv-solo-unreadable-kept]");
+    // A save that reads (nothing refused): played, the player killed, then the game left without the evacuation.
+    PC::PlayerSave readable = EnteringSave();
+    readable.carried.pop_back();
+    REQUIRE(PC::WriteSave(path, readable).has_value());
+    const std::string before = FileText(path);
+    setup.Press(I::KeyCode::Enter);  // 開始
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    PlaySolo(setup);
+    const K::EntityId own = PW::OwnPlayer(setup.Solo());
+    REQUIRE(own != 0);
+    PW::PlayerCombat dead = *setup.Solo().Get<PW::PlayerCombat>(own);
+    dead.hp = 0;
+    dead.life = object_fps_pvp::sim::LifeState::Dead;
+    dead.respawnTick = TickOf(setup.Solo()) + 10;
+    setup.Solo().Insert(own, dead);
+    setup.Frames(16);
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Menu};
+    setup.Frames(2);
+    REQUIRE(setup.Screen().screen == PC::Screen::Menu);
+    CHECK_MESSAGE(FileText(path) == before, "[sv-solo-midway-unwritten] " << FileText(path));
+}
+
+TEST_CASE("client: leaving the game closes the connection; a new game connects again and sees nothing of the last") {
+    // Seat rules that keep no seat (the shipped ones keep it until the game ends).
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, HoldContent(0.0));
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }));
+    REQUIRE(PlayerOf(GameWorld(*setup.match), 1) != 0);
+    // To the lobby (as its screen's System would ask): the lobby's Sim World has no target, so the session closes.
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
+    setup.Frame();
+    REQUIRE(setup.Screen().screen == PC::Screen::Lobby);
+    setup.Frames(20);
+    CHECK_MESSAGE(setup.client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-screen-leave-closes] no session");
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup.match), 1) == 0, "[pvp-screen-leave-match] the Match took the player off");
+    // The game again. While the Sim World is held elsewhere (lent, as on its own thread), the new Frame World's first
+    // frame sees no picture of the last game.
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = GameScreen();
+    setup.Frame();
+    REQUIRE(setup.Screen().screen == PC::Screen::MultiGame);
+    {
+        auto lent = setup.client->Lend("Sim");
+        REQUIRE(static_cast<bool>(lent));
+        REQUIRE(static_cast<bool>(setup.client->RunFrame()));
+        setup.client->Return(std::move(*lent));
+    }
+    CHECK_MESSAGE(!PC::StatusOf(setup.Client()).playing, "[pvp-screen-exchange-reset] the last game's own player is not shown");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }), "[pvp-screen-reconnects] the new game is played");
+    CHECK(setup.Screen().screen == PC::Screen::MultiGame);
+}
+
+namespace {
+
+// A Gateway that speaks the external protocol v1 (gateway-client-handoff section 2) for one user, on a loopback
+// listener (tests/common/os): every request it is sent, in order; a room made by the user, readied and started.
+class FakeGateway final {
+public:
+    struct Seen final {
+        std::string method;
+        std::string target;
+        std::string authorization;
+        std::string key;
+        std::string body;
+    };
+
+    FakeGateway() {
+        REQUIRE(listener_.Ok());
+        thread_ = std::thread([this] { Serve(); });
+    }
+    ~FakeGateway() {
+        stop_ = true;
+        thread_.join();
+    }
+    [[nodiscard]] GYO::Engine::OS::SocketAddress Address() const { return listener_.Address(); }
+    [[nodiscard]] std::vector<Seen> Requests() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return seen_;
+    }
+    // The open room of another user the lobby lists (and the user can join).
+    void OfferRoom(const std::uint64_t id) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        other_ = id;
+    }
+    // Calls of method to target are held (not answered) until released: a call in flight while the player acts.
+    // Held() counts the calls that came while held.
+    void Hold(std::string method, std::string target) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        held_ = {std::move(method), std::move(target)};
+    }
+    void Release() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        held_.reset();
+    }
+    [[nodiscard]] int Held() const { return heldCount_; }
+    // Reads of room 3 answer 503 busy (the Gateway's trouble) while on.
+    void FailRoomReads(const bool fail) { failRoomReads_ = fail; }
+    // Reads of room 3 answer 200 with a body that is not a room while on.
+    void GarbleRoomReads(const bool garble) { garbleRoomReads_ = garble; }
+    // A started room 3 gives a connect whose server is not an address.
+    void BadConnect(const bool bad) { badConnect_ = bad; }
+    // The room's match has ended: reads of the room answer 410 match_ended.
+    void EndMatch() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        ended_ = true;
+    }
+    // Room 3's member (user 7) is named this in its answers (empty: no name field, as before names).
+    void NameMember(std::string name) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        memberName_ = std::move(name);
+    }
+    // Room 3 is started (its reads give the member's connect).
+    void StartRoom() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        starting_ = false;
+        started_ = true;
+    }
+    // Room 3's start answers as the Gateway does (start-to-loading declaration 3.1): at once, the room starting; its reads
+    // say starting until StartRoom or FailStart. Off: the start answers the room started (an older Gateway's way).
+    void StartLater(const bool later) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        startLater_ = later;
+    }
+    // Room 3 starts (another owner pressed start): its reads say starting.
+    void BeginStarting() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        starting_ = true;
+    }
+    // Room 3's start found no Match: its reads say open, with why (start_error).
+    void FailStart(std::string code) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        starting_ = false;
+        startError_ = std::move(code);
+    }
+    // Starts of room 3 are refused with this code (409) while it is set.
+    void RefuseStart(std::string code) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        refuseStart_ = std::move(code);
+    }
+    // Room 3 is owned by user 9 (ready), with this player (user 7) a member: the player is not its owner.
+    void OwnedByAnother() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        owner_ = 9;
+    }
+    [[nodiscard]] int StartsAsked() {
+        int asked = 0;
+        for (const Seen& seen : Requests()) asked += seen.method == "POST" && seen.target == "/v1/rooms/3/start" ? 1 : 0;
+        return asked;
+    }
+    // The next read of the rooms answers 401 session_expired (once).
+    void ExpireSession() {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        expire_ = true;
+    }
+
+private:
+    static std::string Header(const std::string& request, const std::string& name) {
+        std::string lower = request;
+        for (char& c : lower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        const std::string key = "\r\n" + name + ":";
+        const std::size_t at = lower.find(key);
+        if (at == std::string::npos) return {};
+        std::size_t start = at + key.size();
+        while (start < request.size() && request[start] == ' ') ++start;
+        return request.substr(start, request.find("\r\n", start) - start);
+    }
+    static std::string Answer(const int status, const std::string& body) {
+        return "HTTP/1.1 " + std::to_string(status) + " X\r\nContent-Type: application/json\r\nContent-Length: " + std::to_string(body.size()) +
+               "\r\n\r\n" + body;
+    }
+    std::string RoomJson(const bool withConnect) const {
+        const std::string other = owner_ == 7 ? std::string() : "{\"userId\":" + std::to_string(owner_) + ",\"ready\":true},";
+        std::string json = "{\"id\":3,\"team_rules\":\"" + teamRules_ + "\",\"map\":\"" + map_ + "\",\"players\":1,\"capacity\":4,\"state\":\"" +
+                           (started_ ? "started" : starting_ ? "starting" : "open") + "\",\"owner\":" + std::to_string(owner_) + ",\"members\":[" + other +
+                           "{\"userId\":7," + (memberName_.empty() ? std::string() : "\"name\":\"" + memberName_ + "\",") + "\"ready\":" +
+                           (ready_ ? "true" : "false") + "}]";
+        if (!startError_.empty()) json += ",\"start_error\":\"" + startError_ + "\"";
+        if (withConnect && started_) {
+            json += std::string(",\"connect\":{\"server\":\"") + (badConnect_ ? "not-an-address" : "127.0.0.1:47000") + "\",\"userId\":7,\"token\":\"00ff\"}";
+        }
+        return json + "}";
+    }
+    std::pair<int, std::string> Route(const std::string& method, const std::string& target, const std::string& body) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        if (method == "POST" && target == "/v1/session") return {200, "{\"userId\":7,\"sessionToken\":\"t" + std::to_string(++sessions_) + "\",\"expiresAt\":99}"};
+        if (method == "GET" && target == "/v1/rooms") {
+            if (std::exchange(expire_, false)) return {401, "{\"error\":\"session_expired\"}"};
+            std::string rooms;
+            if (other_ != 0) rooms = "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":2,\"capacity\":4,\"state\":\"open\"}";
+            return {200, "{\"rooms\":[" + rooms + "]}"};
+        }
+        if (method == "POST" && target == "/v1/rooms") {
+            const auto field = [&body](const std::string& name) {
+                const std::size_t at = body.find("\"" + name + "\":\"");
+                if (at == std::string::npos) return std::string();
+                const std::size_t start = at + name.size() + 4;
+                return body.substr(start, body.find('"', start) - start);
+            };
+            teamRules_ = field("team_rules");
+            map_ = field("map");
+            return {200, RoomJson(false)};
+        }
+        if (method == "POST" && target == "/v1/rooms/" + std::to_string(other_) + "/join" && other_ != 0) {
+            return {200, "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[]}"};
+        }
+        if (target == "/v1/rooms/" + std::to_string(other_) && other_ != 0 && method == "GET") {
+            return {200, "{\"id\":" + std::to_string(other_) + ",\"team_rules\":\"survival\",\"map\":\"pvp_corners_v1\",\"players\":3,\"capacity\":4,\"state\":\"open\",\"owner\":9,\"members\":[{\"userId\":9,\"ready\":true},{\"userId\":7,\"ready\":false}]}"};
+        }
+        if (method == "GET" && target == "/v1/rooms/3") {
+            if (failRoomReads_) return {503, "{\"error\":\"busy\"}"};
+            if (garbleRoomReads_) return {200, "{\"room\""};
+            if (ended_) return {410, "{\"error\":\"match_ended\"}"};
+            return {200, RoomJson(true)};
+        }
+        if (method == "POST" && target == "/v1/rooms/3/ready") {
+            ready_ = body.find("true") != std::string::npos;
+            return {200, RoomJson(false)};
+        }
+        if (method == "POST" && target == "/v1/rooms/3/start") {
+            if (!refuseStart_.empty()) return {409, "{\"error\":\"" + refuseStart_ + "\"}"};
+            if (!ready_) return {409, "{\"error\":\"not_all_ready\"}"};
+            if (startLater_) {
+                starting_ = true;
+                startError_.clear();
+                return {200, RoomJson(false)};
+            }
+            started_ = true;
+            return {200, RoomJson(true)};
+        }
+        if (method == "POST" && target.ends_with("/leave")) return {200, "{\"left\":true}"};
+        return {404, "{\"error\":\"unknown_route\"}"};
+    }
+    void Serve() {
+        while (!stop_) {
+            if (!listener_.Accept(std::chrono::milliseconds(50))) continue;
+            const auto request = listener_.ReceiveRequest();
+            if (!request) {
+                listener_.CloseAccepted();
+                continue;
+            }
+            const std::size_t space = request->find(' ');
+            const std::size_t space2 = request->find(' ', space + 1);
+            const std::string method = request->substr(0, space);
+            const std::string target = request->substr(space + 1, space2 - space - 1);
+            const std::size_t bodyAt = request->find("\r\n\r\n");
+            const std::string body = bodyAt == std::string::npos ? std::string() : request->substr(bodyAt + 4);
+            {
+                const std::lock_guard<std::mutex> lock(mutex_);
+                seen_.push_back({method, target, Header(*request, "authorization"), Header(*request, "idempotency-key"), body});
+            }
+            const auto holding = [&] {
+                const std::lock_guard<std::mutex> lock(mutex_);
+                return held_ && held_->first == method && held_->second == target;
+            };
+            if (holding()) {
+                ++heldCount_;
+                while (!stop_ && holding()) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            const auto [status, answer] = Route(method, target, body);
+            (void)listener_.Send(Answer(status, answer));
+            listener_.CloseAccepted();
+        }
+    }
+
+    GYO::Test::LoopbackListener listener_;
+    std::atomic<bool> stop_{false};
+    std::optional<std::pair<std::string, std::string>> held_;
+    std::atomic<int> heldCount_{0};
+    std::atomic<bool> failRoomReads_{false};
+    std::atomic<bool> garbleRoomReads_{false};
+    std::atomic<bool> badConnect_{false};
+    std::thread thread_;
+    std::mutex mutex_;
+    std::vector<Seen> seen_;
+    std::uint64_t other_ = 0;
+    bool expire_ = false;
+    bool ended_ = false;
+    int sessions_ = 0;
+    std::string teamRules_ = "survival";
+    std::string memberName_;
+    std::string map_;
+    bool ready_ = false;
+    bool started_ = false;
+    bool starting_ = false;
+    bool startLater_ = false;
+    std::string startError_;
+    std::string refuseStart_;
+    std::uint64_t owner_ = 7;
+};
+
+bool Asked(FakeGateway& gateway, const std::string& method, const std::string& target) {
+    for (const FakeGateway::Seen& seen : gateway.Requests()) {
+        if (seen.method == method && seen.target == target) return true;
+    }
+    return false;
+}
+
+std::string ListLine(Setup& setup, const std::size_t row, const std::string_view id = "rooms") {
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    if (bindings == nullptr) return {};
+    const auto* value = bindings->Find(id);
+    const auto* list = value != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(value) : nullptr;
+    if (list == nullptr || row >= list->items.size()) return {};
+    const auto found = list->items[row].fields.find("line");
+    const auto* text = found != list->items[row].fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
+    return text != nullptr ? *text : std::string();
+}
+
+} // namespace
+
+TEST_CASE("client: gateway: the requests carry the session's token, an idempotency key on each change, and the answers read") {
+    std::optional<PC::GatewaySession> session = PC::GatewaySession{7, "tok", 99};
+    const auto create = PC::ToHttp(PC::CreateRoomRequest("survival", "pvp_training_v1", "k1"), "127.0.0.1:7700", session);
+    CHECK(create.method == "POST");
+    CHECK(create.target == "/v1/rooms");
+    CHECK(create.host == "127.0.0.1:7700");
+    CHECK(create.body == "{\"team_rules\":\"survival\",\"map\":\"pvp_training_v1\"}");
+    bool bearer = false, key = false;
+    for (const auto& header : create.headers) {
+        bearer = bearer || (header.name == "Authorization" && header.value == "Bearer tok");
+        key = key || (header.name == "Idempotency-Key" && header.value == "k1");
+    }
+    CHECK_MESSAGE(bearer, "[pvp-gw-bearer]");
+    CHECK_MESSAGE(key, "[pvp-gw-key]");
+    const auto list = PC::ToHttp(PC::ListRoomsRequest(), "127.0.0.1:7700", session);
+    for (const auto& header : list.headers) CHECK(header.name != "Idempotency-Key");
+    CHECK(PC::ReadyRequest(3, false, "k").body == "{\"ready\":false}");
+    CHECK(PC::ReadyRequest(3, true, "k").target == "/v1/rooms/3/ready");
+
+    std::string error;
+    const auto room = PC::ParseRoom("{\"id\":3,\"team_rules\":\"survival\",\"map\":\"m\",\"players\":1,\"capacity\":4,\"state\":\"started\",\"owner\":7,"
+                                    "\"members\":[{\"userId\":7,\"ready\":true}],\"connect\":{\"server\":\"1.2.3.4:5\",\"userId\":7,\"token\":\"ab\"}}",
+                                    error);
+    REQUIRE_MESSAGE(room.has_value(), error);
+    CHECK(room->state == "started");
+    REQUIRE(room->connect.has_value());
+    CHECK(room->connect->server == "1.2.3.4:5");
+    CHECK(room->members.size() == 1);
+    CHECK_FALSE(PC::ParseRoom("{\"id\":\"x\"}", error).has_value());
+    CHECK(PC::ErrorCodeOf("{\"error\":\"room_full\"}") == "room_full");
+    CHECK(PC::RandomHex(16).size() == 32);
+}
+
+TEST_CASE("client: name: the settings' name, or the host name's first label; the settings keep it; an old file has none") {
+    int asked = 0;
+    const auto host = [&asked](std::optional<std::string> name) {
+        return [&asked, name] {
+            ++asked;
+            return name;
+        };
+    };
+    PC::ClientSettings settings;
+    CHECK_MESSAGE(PC::PlayerNameCandidate(settings, host("Kuro-MacBook-Pro.local")) == "Kuro-MacBook-Pro", "[pvp-name-first-label]");
+    CHECK(PC::PlayerNameCandidate(settings, host("kuro-pc.example.com")) == "kuro-pc");
+    CHECK(PC::PlayerNameCandidate(settings, host("desktop-7")) == "desktop-7");
+    CHECK(PC::PlayerNameCandidate(settings, host(".local")).empty());
+    CHECK_MESSAGE(PC::PlayerNameCandidate(settings, host(std::nullopt)).empty(), "[pvp-name-no-host]");
+    CHECK(asked == 5);
+    settings.name = "甲 A";
+    CHECK_MESSAGE(PC::PlayerNameCandidate(settings, host("host.local")) == "甲 A", "[pvp-name-settings]");
+    settings.name = "";
+    CHECK_MESSAGE(PC::PlayerNameCandidate(settings, host("host.local")).empty(), "[pvp-name-empty-chosen]");
+    CHECK_MESSAGE(asked == 5, "[pvp-name-host-not-asked] the host name is asked although the settings have a name");
+    // Cut at a UTF-8 boundary: 86 three-byte characters are 258 bytes, 85 of them fit in 256.
+    std::string long_;
+    for (int i = 0; i < 86; ++i) long_ += "名";
+    settings.name = long_;
+    const std::string cut = PC::PlayerNameCandidate(settings, host(std::nullopt));
+    CHECK_MESSAGE(cut.size() == 255, "[pvp-name-cut] " << cut.size());
+    CHECK(cut == long_.substr(0, 255));
+
+    std::string error;
+    for (const std::optional<std::string>& name : {std::optional<std::string>{}, std::optional<std::string>{""}, std::optional<std::string>{"名前 \"q\""}}) {
+        PC::ClientSettings chosen;
+        chosen.name = name;
+        const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+        REQUIRE_MESSAGE(decoded.has_value(), error);
+        CHECK_MESSAGE(decoded->name == name, "[pvp-settings-name] " << PC::EncodeSettings(chosen));
+    }
+    const auto old = PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error);
+    REQUIRE_MESSAGE(old.has_value(), error);
+    CHECK_FALSE(old->name.has_value());
+    CHECK_FALSE(PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"name\":7}", error).has_value());
+}
+
+TEST_CASE("client: name: the session is opened with the name; the room's names are read; a player without one is Player N") {
+    CHECK_MESSAGE(PC::SessionRequest({"d", "名前"}).body == "{\"deviceId\":\"d\",\"name\":\"名前\"}", "[pvp-gw-session-name]");
+    std::string error;
+    // The identity service's answer has the name too; the Client does not need it (the room and the Match give it).
+    CHECK(PC::ParseSession("{\"userId\":7,\"name\":\"甲\",\"sessionToken\":\"t\",\"expiresAt\":9}", error).has_value());
+    const auto room = PC::ParseRoom("{\"id\":3,\"team_rules\":\"survival\",\"map\":\"m\",\"players\":2,\"capacity\":4,\"state\":\"open\",\"owner\":7,"
+                                    "\"members\":[{\"userId\":7,\"name\":\"甲\",\"ready\":true},{\"userId\":9,\"ready\":false}]}",
+                                    error);
+    REQUIRE_MESSAGE(room.has_value(), error);
+    REQUIRE(room->members.size() == 2);
+    CHECK_MESSAGE(room->members[0].name == "甲", "[pvp-gw-member-name]");
+    CHECK(room->members[1].name.empty());
+    CHECK_FALSE(PC::ParseRoom("{\"id\":3,\"team_rules\":\"c\",\"map\":\"m\",\"players\":1,\"capacity\":4,\"state\":\"open\",\"owner\":7,"
+                              "\"members\":[{\"userId\":7,\"name\":1,\"ready\":true}]}",
+                              error)
+                     .has_value());
+    CHECK_MESSAGE(PC::PlayerLabel(12, "") == "Player 12", "[pvp-label-fallback]");
+    CHECK_MESSAGE(PC::PlayerLabel(12, "甲 A") == "甲 A", "[pvp-label-name]");
+}
+
+TEST_CASE("client: name: the lobby signs in with the start's name; the room shows each member's name") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.NameMember("甲 A");
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, [](PC::ClientStart& start) { start.name = "テスト 名前"; });
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return !gateway.Requests().empty(); }));
+    const FakeGateway::Seen first = gateway.Requests().front();
+    REQUIRE(first.target == "/v1/session");
+    CHECK_MESSAGE(first.body.find("\"name\":\"テスト 名前\"") != std::string::npos, "[pvp-gw-session-name] " << first.body);
+    // Make a room (the sixth of the focus order: join, prev, next, team_rules, map, create).
+    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
+    setup.Load();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return ListLine(setup, 0, "members") == "甲 A（部屋主）（自分）  準備中"; }),
+                  "[pvp-room-member-name] " << ListLine(setup, 0, "members"));
+}
+
+TEST_CASE("client: gateway: the lobby lists and records; a made room is readied and started; the game connects where the room says") {
+    TempDirectory directory;
+    PC::PlayerSave save;
+    save.record = {3, 2};
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), save).has_value());
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address());
+    setup.Load();
+    // The record is the local save's, read when the lobby is entered.
+    CHECK_MESSAGE(setup.Binding("record") == "戦績：出撃 3 回・死亡 2 回", "[pvp-gw-record] " << setup.Binding("record"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }), "[pvp-gw-record] " << setup.Binding("notice"));
+    const auto requests = gateway.Requests();
+    REQUIRE_FALSE(requests.empty());
+    CHECK_MESSAGE((requests.front().method == "POST" && requests.front().target == "/v1/session"), "[pvp-gw-session-first]");
+    // The device id is kept in the player's directory.
+    const auto device = PC::ReadLocalText(directory.Utf8() + "/device-id");
+    REQUIRE((device && device->has_value()));
+    CHECK((*device)->size() == 64);
+    // Make a room on the second map: the map is the fifth of the focus order (join, prev, next, team_rules, map, create).
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    const object_fps_pvp::sim::ArenaContent& picked = ShippedContent()->arenas[1];
+    REQUIRE(setup.Binding("map") == "マップ: " + picked.id);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), "[pvp-gw-create] " << setup.Binding("status"));
+    CHECK(setup.Screen().room == 3);
+    CHECK(Asked(gateway, "POST", "/v1/rooms"));
+    setup.Load();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: " + picked.id; }), "[pvp-room-map] " << setup.Binding("map"));
+    // The room's team rule by its name: the installed survival, the lobby's first (map-is-map declaration 2.3).
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-room-team-rules] " << setup.Binding("team_rules"));
+    // Ready (the first button), then start (the second): the game, connected where the started room says.
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する"; }));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備をやめる"; }), "[pvp-gw-ready] " << setup.Binding("status"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), "[pvp-gw-start] " << setup.Binding("status"));
+    REQUIRE(setup.Screen().connect.has_value());
+    const auto* server = std::get_if<GYO::Engine::OS::SocketAddress>(&setup.Screen().connect->server);
+    REQUIRE(server != nullptr);
+    CHECK_MESSAGE(server->ToString() == "127.0.0.1:47000", "[pvp-gw-connect]");
+    CHECK(setup.Screen().connect->userId == 7);
+    CHECK(setup.Screen().connect->token == std::vector<std::byte>{std::byte{0x00}, std::byte{0xff}});
+    CHECK(setup.Screen().room == 3);
+    CHECK_MESSAGE(HasResource<N::NetConnectTarget>(setup.Sim()), "[pvp-screen-sim-target] the game's Sim World has the target");
+    CHECK_MESSAGE(setup.Sim().Resource<PW::LocalUser>()->userId == 7, "[pvp-gw-user] the player is the Gateway's user");
+    // The room's map is the arena the game starts with (the Sim World's and the Frame World's), before any Match says.
+    CHECK_MESSAGE(setup.Screen().arena == picked.id, "[pvp-gw-map] " << setup.Screen().arena);
+    CHECK_MESSAGE(setup.Screen().teamRules == "survival", "[pvp-gw-team-rules] " << setup.Screen().teamRules);
+    CHECK_MESSAGE(setup.Sim().Resource<PW::GameRules>()->arena.id == picked.id, "[pvp-gw-map-sim]");
+    CHECK_MESSAGE(setup.Client().Resource<PW::GameRules>()->arena.id == picked.id, "[pvp-gw-map-frame]");
+    CHECK(setup.Client().Resource<PW::LocalUser>()->userId == 7);
+    // Every call after the session's carried its token; every change its own key.
+    for (const FakeGateway::Seen& seen : gateway.Requests()) {
+        if (seen.target == "/v1/session") continue;
+        CHECK_MESSAGE(seen.authorization == "Bearer t1", "[pvp-gw-token] " << seen.method << " " << seen.target);
+        if (seen.method == "POST") CHECK_MESSAGE(!seen.key.empty(), "[pvp-gw-keys] " << seen.target);
+    }
+    // Give up (the loading screen's 中止, the focused button: this test's Match never answers, so the game never
+    // loads): the room is left and the lobby comes back.
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->shown) break;
+        setup.Frames(1);
+    }
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Asked(gateway, "POST", "/v1/rooms/3/leave"); }), "[pvp-gw-leave-sent]");
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-gw-leave]");
+}
+
+TEST_CASE("client: gateway: the lobby's record is the local save's, read when the lobby is entered; the Gateway is not asked for it") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    // The menu's second button (multiplayer): the lobby.
+    const auto enterLobby = [&] {
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE(setup.Screen().screen == PC::Screen::Lobby);
+        setup.Load();
+    };
+    // The lobby's Back (the last of its focus order: Shift+Tab from the first, Enter): the menu again.
+    const auto backToMenu = [&] {
+        I::KeyboardInput back = Key(I::KeyCode::Tab);
+        back.modifiers.Add(I::KeyModifier::Shift);
+        setup.Next().keys.push_back(back);
+        setup.Frames(1);
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE(setup.Screen().screen == PC::Screen::Menu);
+        setup.Load();
+    };
+    enterLobby();
+    CHECK_MESSAGE(setup.Binding("record") == "戦績：まだありません", "[sv-lobby-record-none] " << setup.Binding("record"));
+    // A save written while the lobby is shown is not read until the lobby is entered again.
+    PC::PlayerSave save;
+    save.record = {2, 5};
+    REQUIRE(PC::WriteSave(path, save).has_value());
+    REQUIRE(FramesUntil(setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }));
+    setup.Frames(5);
+    CHECK_MESSAGE(setup.Binding("record") == "戦績：まだありません", "[sv-lobby-record-once] " << setup.Binding("record"));
+    backToMenu();
+    enterLobby();
+    CHECK_MESSAGE(setup.Binding("record") == "戦績：出撃 2 回・死亡 5 回", "[sv-lobby-record-shown] " << setup.Binding("record"));
+    // A save that does not read: the lobby says why.
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out << R"({"version": 7, "carried": []})";
+    }
+    backToMenu();
+    enterLobby();
+    CHECK_MESSAGE(setup.Binding("record").find("記録の形式が違います") != std::string::npos, "[sv-lobby-record-unreadable] " << setup.Binding("record"));
+    CHECK_MESSAGE(!Asked(gateway, "GET", "/v1/saves/me"), "[sv-lobby-record-local] the lobby asked the Gateway for the record");
+}
+
+TEST_CASE("client: the lobby's rules button goes round the installed team rules; the maps do not follow it; the room is made with the one shown") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoTeamRules());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("team_rules") == "ルール: 生存"; }));
+    CHECK(setup.Binding("map") == "マップ: 旅");
+    // The rules button (the fourth of the focus order): the next team rule (team_rules.json's order), then the first again.
+    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 合作", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 旅", "[pvp-lobby-team-rules] the maps are every team rule's: " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-lobby-team-rules] " << setup.Binding("team_rules"));
+    setup.Press(I::KeyCode::Enter);
+    // The map (fifth), then create (sixth): the room is made with the team rule shown.
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
+    bool made = false;
+    for (const FakeGateway::Seen& seen : gateway.Requests()) {
+        if (seen.method == "POST" && seen.target == "/v1/rooms") made = seen.body.find("\"team_rules\":\"coop\"") != std::string::npos;
+    }
+    CHECK_MESSAGE(made, "[pvp-lobby-team-rules] the room is made with the team rule's id");
+    setup.Load();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("team_rules") == "ルール: 合作"; }), "[pvp-room-team-rules] " << setup.Binding("team_rules"));
+}
+
+TEST_CASE("client: expeditions: a room's map is an expedition: made and shown by it; the started game plays its first leg") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address(), {}, 0, {}, nullptr, TwoExpeditions());
+    setup.Load();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: 旅"; }), "[pvp-exp-name] " << setup.Binding("map"));
+    // The map (the fifth of the focus order), then create.
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-name] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), setup.Binding("status"));
+    bool made = false;
+    for (const FakeGateway::Seen& seen : gateway.Requests()) {
+        if (seen.method == "POST" && seen.target == "/v1/rooms") made = seen.body.find("\"map\":\"fixed\"") != std::string::npos;
+    }
+    CHECK_MESSAGE(made, "[pvp-exp-room-map-id] the room is made with the expedition's id");
+    setup.Load();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("map") == "マップ: 固定"; }), "[pvp-exp-name] " << setup.Binding("map"));
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する"; }));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備をやめる"; }));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), setup.Binding("status"));
+    CHECK_MESSAGE(setup.Screen().arena == "pvp_training_v1", "[pvp-exp-room-leg] " << setup.Screen().arena);
+    CHECK_MESSAGE(setup.Screen().teamRules == "survival", "[pvp-exp-room-leg] the room's team rule: " << setup.Screen().teamRules);
+    CHECK_MESSAGE(setup.Screen().expedition == "fixed", "[pvp-exp-room-leg] " << setup.Screen().expedition);
+    CHECK_MESSAGE(setup.Sim().Resource<PW::GameRules>()->arena.id == "pvp_training_v1", "[pvp-exp-room-leg]");
+}
+
+TEST_CASE("client: gateway: a listed room is joined; a lost session is opened again; a Gateway nobody answers at is told") {
+    {
+        TempDirectory directory;
+        FakeGateway gateway;
+        gateway.OfferRoom(5);
+        Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8(), gateway.Address());
+        setup.Load();
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return ListLine(setup, 0).find("#5") != std::string::npos; }), "[pvp-gw-list] " << setup.Binding("notice"));
+        gateway.ExpireSession();
+        // Within a few lists the session is opened again (a second POST /v1/session) and the list goes on.
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+                            int sessions = 0;
+                            for (const auto& seen : gateway.Requests()) sessions += seen.target == "/v1/session" ? 1 : 0;
+                            return sessions == 2;
+                        }),
+                        "[pvp-gw-reopen] the session is opened again");
+        CHECK_MESSAGE(FramesUntil(setup, [&] {
+                          const auto all = gateway.Requests();
+                          return !all.empty() && all.back().target == "/v1/rooms" && all.back().authorization == "Bearer t2";
+                      }),
+                      "[pvp-gw-reopen] the list is asked again with the new token");
+        // Join: the first button.
+        setup.Press(I::KeyCode::Enter);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Room; }), "[pvp-gw-join] " << setup.Binding("status"));
+        CHECK(setup.Screen().room == 5);
+        CHECK(Asked(gateway, "POST", "/v1/rooms/5/join"));
+        // Not the owner (user 9 is): the start is the owner's, and pressing it says so -- the word stays through the
+        // reads of the room that follow; nothing is asked of the Gateway.
+        setup.Load();
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("start") == "開始（部屋主のみ）"; }), "[pvp-room-start-owner] " << setup.Binding("start"));
+        setup.Press(I::KeyCode::Tab);
+        setup.Press(I::KeyCode::Enter);
+        CHECK_MESSAGE(setup.Binding("status") == "開始できるのは部屋主だけです", "[pvp-room-start-refused] " << setup.Binding("status"));
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(1600);
+        while (std::chrono::steady_clock::now() < until) {
+            setup.Frame();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        CHECK_MESSAGE(setup.Binding("status") == "開始できるのは部屋主だけです", "[pvp-room-said-stays] " << setup.Binding("status"));
+        CHECK_MESSAGE(!Asked(gateway, "POST", "/v1/rooms/5/start"), "[pvp-room-start-refused] the Gateway was asked");
+    }
+    TempDirectory directory;
+    Setup setup(1, 4, 0, LobbyFirst(), directory.Utf8());
+    setup.Load();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("notice").find("接続できません") != std::string::npos; }, 2000),
+                    "[pvp-gw-unreachable] " << setup.Binding("notice"));
+}
+
+// The whole line, run by the services' Go test TestTheRealClientPlaysThroughTheGateway (CTest
+// object_fps_pvp.gateway_client, label network): the Gateway at GYO_PVP_GATEWAY with real Matches behind it, this
+// Client over UDP. Without the variable the case says so and ends.
+TEST_CASE("client: the loading screen covers the game until it is loaded and drawn; then the Match is told it is ready") {
+    Setup setup;
+    setup.Frame();  // the first frame enters the loading page
+    REQUIRE_MESSAGE(setup.Root() != 0, "[pvp-loading-first] the loading page's root is there");
+    const auto* overlay = setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root());
+    CHECK_MESSAGE(overlay->canvas == "loading", "[pvp-loading-first] the first frame shows nothing of the game");
+    double last = 0.0;
+    bool monotonic = true;
+    bool sawProgress = false;
+    // The drawing as the program reports it: a frame shown each frame, no draw skipped.
+    std::uint64_t shown = 0;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+                        setup.Client().SetResource(PC::DrawnFrames{true, ++shown, 0});
+                        const PC::ClientStatus status = PC::StatusOf(setup.Client());
+                        monotonic = monotonic && status.progress >= last;
+                        sawProgress = sawProgress || (status.progress > 0.0 && status.progress < 1.0);
+                        last = status.progress;
+                        if (!status.ready) {
+                            const auto* root = setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root());
+                            if (root == nullptr || root->canvas != "loading") return true;
+                        }
+                        return status.ready;
+                    }),
+                    "[pvp-loading-ready] the game was loaded, drawn and its own player came");
+    CHECK_MESSAGE(PC::StatusOf(setup.Client()).ready, "[pvp-loading-covers] the loading screen stayed until ready");
+    CHECK(monotonic);
+    CHECK_MESSAGE(sawProgress, "[pvp-loading-progress] the bar moved through the loading");
+    CHECK(last == 1.0);
+    // The input says so: the Match's player of this Client is ready.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+                        const K::EntityId own = PlayerOf(GameWorld(*setup.match), 1);
+                        return own != 0 && GameWorld(*setup.match).Get<PW::PlayerInput>(own) != nullptr &&
+                               GameWorld(*setup.match).Get<PW::PlayerInput>(own)->Held(PW::kHoldReady);
+                    }),
+                    "[pvp-loading-told] the Match's player of this Client says it is ready");
+    // A Match played from the first step: the screen is gone.
+    setup.Frames(2);
+    const auto* after = setup.Root() != 0 ? setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root()) : nullptr;
+    CHECK_MESSAGE((after == nullptr || after->canvas != "loading"), "[pvp-loading-gone]");
+    // The game shows when it begins, without the pause (the player's report: it paused as soon as it began, the pointer
+    // being not yet the game's); it takes the pointer without a click (HANDOFF v8-arch-gyo2-pointer-on-enter).
+    setup.Frames(5);
+    CHECK(PC::StatusOf(setup.Client()).captured);
+    const auto* later = setup.Root() != 0 ? setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root()) : nullptr;
+    CHECK_MESSAGE((later == nullptr || later->canvas != "pause"), "[pvp-play-not-paused] no pause when the game begins");
+}
+
+TEST_CASE("client: gateway: a read of the room asked before the player got ready does not turn the button back") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する" && Asked(gateway, "GET", "/v1/rooms/3"); }));
+    // A read of the room goes out and is held: the player gets ready meanwhile.
+    gateway.Hold("GET", "/v1/rooms/3");
+    const auto begin = std::chrono::steady_clock::now();
+    while (gateway.Held() == 0 && std::chrono::steady_clock::now() - begin < std::chrono::seconds(5)) {
+        setup.Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    REQUIRE(gateway.Held() == 1);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(setup.Binding("ready") == "準備をやめる");
+    // The held read answers (the room as it was: not ready), then the ready call goes and answers.
+    gateway.Release();
+    bool turnedBack = false;
+    for (int i = 0; i < 200 && !Asked(gateway, "POST", "/v1/rooms/3/ready"); ++i) {
+        setup.Frame();
+        turnedBack = turnedBack || setup.Binding("ready") == "準備する";
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    for (int i = 0; i < 20; ++i) {
+        setup.Frame();
+        turnedBack = turnedBack || setup.Binding("ready") == "準備する";
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    REQUIRE(Asked(gateway, "POST", "/v1/rooms/3/ready"));
+    CHECK_MESSAGE(!turnedBack, "[pvp-room-ready-not-undone] the read asked before the ready turned the button back");
+    CHECK(setup.Binding("ready") == "準備をやめる");
+}
+
+TEST_CASE("client: gateway: two presses of ready before an answer end as the second asks; a refusal of an action stays") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する" && Asked(gateway, "GET", "/v1/rooms/3"); }));
+    // The room is read every 0.75 s of the Client's time (a step a frame, whatever the machine's speed): the windows
+    // here count the reads the Gateway saw, not the wall clock. Reads after the request at `from` (an index of the
+    // requests seen): one is asked only once the calls before it were answered and seen by the room.
+    const auto readsAfter = [&gateway](const std::size_t from) {
+        const std::vector<FakeGateway::Seen> seen = gateway.Requests();
+        std::size_t reads = 0;
+        for (std::size_t i = from; i < seen.size(); ++i) reads += seen[i].method == "GET" && seen[i].target == "/v1/rooms/3" ? 1 : 0;
+        return reads;
+    };
+    const auto lastOf = [&gateway](const std::string& method, const std::string& target) {
+        const std::vector<FakeGateway::Seen> seen = gateway.Requests();
+        for (std::size_t i = seen.size(); i > 0; --i) {
+            if (seen[i - 1].method == method && seen[i - 1].target == target) return i;
+        }
+        return std::size_t{0};
+    };
+    const auto runUntil = [&setup](const std::function<bool()>& done, const std::function<void()>& each) {
+        for (int i = 0; i < 2000 && !done(); ++i) {
+            setup.Frame();
+            each();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return done();
+    };
+    // Ready, then not ready again, before the first answer: the first answer (ready) does not turn the button.
+    gateway.Hold("POST", "/v1/rooms/3/ready");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return gateway.Held() == 1; }));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(setup.Binding("ready") == "準備する");
+    gateway.Release();
+    bool turned = false;
+    // Both ready calls answered, and two reads after them (the room's word on the readiness, read and shown).
+    REQUIRE(runUntil([&] { return readsAfter(lastOf("POST", "/v1/rooms/3/ready")) >= 2; },
+                     [&] { turned = turned || setup.Binding("ready") != "準備する"; }));
+    CHECK_MESSAGE(!turned, "[pvp-room-ready-last-asked] the first answer turned the button");
+    // The owner starts while not ready: the Gateway refuses (not_all_ready), and the word stays through the reads.
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return Asked(gateway, "POST", "/v1/rooms/3/start"); }));
+    // Three reads after the start: the refusal and at least two reads were answered.
+    REQUIRE(runUntil([&] { return readsAfter(lastOf("POST", "/v1/rooms/3/start")) >= 3; }, [] {}));
+    CHECK_MESSAGE(setup.Binding("status") == "全員の準備がまだです", "[pvp-room-refusal-stays] " << setup.Binding("status"));
+    // A read that goes wrong after it is the newer word: it takes the line.
+    gateway.FailRoomReads(true);
+    const std::size_t failing = gateway.Requests().size();
+    // Two reads seen after the reads went wrong: the first of them (refused) was answered.
+    REQUIRE(runUntil([&] { return readsAfter(failing) >= 2; }, [] {}));
+    CHECK_MESSAGE(setup.Binding("status") == "Gateway: busy", "[pvp-room-problem-shown] " << setup.Binding("status"));
+}
+
+TEST_CASE("client: gateway: a started room whose connect cannot be read says so, over the word on the start") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.BadConnect(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する" && Asked(gateway, "GET", "/v1/rooms/3"); }));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return Asked(gateway, "POST", "/v1/rooms/3/ready"); }));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return Asked(gateway, "POST", "/v1/rooms/3/start"); }));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("status") == "Gateway の接続先を読めません: not-an-address"; }),
+                  "[pvp-room-connect-unreadable] " << setup.Binding("status"));
+    CHECK(setup.Screen().screen == PC::Screen::Room);
+}
+
+// ---- The start, under a loading page (start-to-loading declaration 3.2, 3.5).
+
+namespace {
+
+std::string Canvas(Setup& setup);  // the canvas of the screen's root (below)
+
+// Frames until the condition holds, at most `frames`, with a short sleep each (the fake Gateway answers on its thread).
+bool RunUntil(Setup& setup, const std::function<bool()>& done, const int frames = 2000) {
+    for (int i = 0; i < frames && !done(); ++i) {
+        setup.Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return done();
+}
+
+// The room's page with the player ready, as the last read of the room has it (the owner may start with everyone ready).
+void ReadyInRoom(Setup& setup, FakeGateway& gateway) {
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する" && Asked(gateway, "GET", "/v1/rooms/3"); }));
+    setup.Press(I::KeyCode::Enter);
+    // Two reads after the ready call: the Gateway's calls go one at a time, so the second is asked only once the first
+    // was answered and seen by the room (its members all ready).
+    const auto readsAfterReady = [&gateway] {
+        const std::vector<FakeGateway::Seen> seen = gateway.Requests();
+        std::size_t reads = 0;
+        bool after = false;
+        for (const FakeGateway::Seen& request : seen) {
+            after = after || (request.method == "POST" && request.target == "/v1/rooms/3/ready");
+            reads += after && request.method == "GET" && request.target == "/v1/rooms/3" ? 1 : 0;
+        }
+        return reads;
+    };
+    REQUIRE(RunUntil(setup, [&] { return readsAfterReady() >= 2; }));
+}
+
+} // namespace
+
+TEST_CASE("client: gateway: the owner's start puts the loading page up at once; it is asked once; the started room's game follows") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.StartLater(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    ReadyInRoom(setup, gateway);
+    // The start is held (no answer): the loading page is up before it.
+    gateway.Hold("POST", "/v1/rooms/3/start");
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    CHECK_MESSAGE(Canvas(setup) == "starting", "[pvp-room-start-loading-now] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("loading") == "開始しています…", "[pvp-room-start-loading-now] " << setup.Binding("loading"));
+    // Presses on the loading page ask nothing.
+    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Enter);
+    REQUIRE(RunUntil(setup, [&] { return gateway.Held() == 1; }));
+    gateway.Release();
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading").find("対戦サーバーを起動しています") == 0; }),
+                    "[pvp-room-start-loading-now] " << setup.Binding("loading"));
+    for (int i = 0; i < 3; ++i) setup.Press(I::KeyCode::Enter);
+    setup.Frames(20);
+    CHECK_MESSAGE(gateway.StartsAsked() == 1, "[pvp-room-start-once] " << gateway.StartsAsked());
+    CHECK(Canvas(setup) == "starting");
+    gateway.StartRoom();
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame; }), "[pvp-room-start-to-game]");
+}
+
+TEST_CASE("client: gateway: a member's loading page comes with the room starting; a start that found no Match brings the room back, saying why") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OwnedByAnother();
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("start") == "開始（部屋主のみ）"; }));
+    gateway.BeginStarting();
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }), "[pvp-room-start-member-loading] " << Canvas(setup));
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading").find("対戦サーバーを起動しています") == 0; }),
+                  "[pvp-room-start-member-loading] " << setup.Binding("loading"));
+    gateway.FailStart("no_match_available");
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-room-start-failed-back] " << Canvas(setup));
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "対戦を始められませんでした（対戦サーバーを用意できません）。部屋主がもう一度開始できます"; }),
+                  "[pvp-room-start-failed-back] " << setup.Binding("status"));
+}
+
+TEST_CASE("client: gateway: the owner's start that found no Match brings the room back with why, for the owner to start again") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.StartLater(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    ReadyInRoom(setup, gateway);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(RunUntil(setup, [&] { return setup.Binding("loading").find("対戦サーバーを起動しています") == 0; }));
+    gateway.FailStart("allocation_failed");
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-room-start-failed-back] " << Canvas(setup));
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "対戦を始められませんでした（対戦サーバーの準備に失敗しました）。もう一度開始してください"; }),
+                  "[pvp-room-start-failed-back] " << setup.Binding("status"));
+}
+
+TEST_CASE("client: gateway: the owner's start refused on the loading page brings the room's page back at once, saying why") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.StartLater(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    ReadyInRoom(setup, gateway);
+    // A member got unready between the reads: the Gateway refuses the start. The reads go wrong meanwhile, so only the
+    // start's own answer can bring the room's page back.
+    gateway.RefuseStart("not_all_ready");
+    gateway.FailRoomReads(true);
+    gateway.Hold("POST", "/v1/rooms/3/start");
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    REQUIRE(Canvas(setup) == "starting");
+    REQUIRE(RunUntil(setup, [&] { return gateway.Held() == 1; }));
+    gateway.Release();
+    CHECK_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-room-start-refused-back] " << Canvas(setup));
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "全員の準備がまだです"; }),
+                  "[pvp-room-start-refused-back] " << setup.Binding("status"));
+}
+
+TEST_CASE("client: gateway: a start pressed before the room read everyone ready, then taken, leaves no word of its own over its failure") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.StartLater(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("ready") == "準備する" && Asked(gateway, "GET", "/v1/rooms/3"); }));
+    // The ready call is held: the start is pressed while the last read has the owner not ready, and goes after it.
+    gateway.Hold("POST", "/v1/rooms/3/ready");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(RunUntil(setup, [&] { return gateway.Held() == 1; }));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    gateway.Release();
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }), "[pvp-room-start-stale-word] " << Canvas(setup));
+    gateway.FailStart("allocation_failed");
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }), "[pvp-room-start-stale-word] " << Canvas(setup));
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "対戦を始められませんでした（対戦サーバーの準備に失敗しました）。もう一度開始してください"; }),
+                  "[pvp-room-start-stale-word] " << setup.Binding("status"));
+}
+
+TEST_CASE("client: gateway: a member who pressed start, then read the room started with a connect it cannot read, is told so over its word") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OwnedByAnother();
+    gateway.BadConnect(true);
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    REQUIRE(FramesUntil(setup, [&] { return setup.Binding("start") == "開始（部屋主のみ）"; }));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "開始できるのは部屋主だけです"; }),
+                    "[pvp-room-member-connect-unreadable] " << setup.Binding("status"));
+    // The owner's start went through between two reads: this member's next read finds the room started.
+    gateway.StartRoom();
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "Gateway の接続先を読めません: not-an-address"; }),
+                  "[pvp-room-member-connect-unreadable] " << setup.Binding("status"));
+    CHECK(Canvas(setup) == "room");
+    CHECK(setup.Screen().screen == PC::Screen::Room);
+}
+
+TEST_CASE("client: gateway: a member who never saw the room starting is told its start found no Match") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OwnedByAnother();
+    gateway.FailStart("no_match_available");
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("status") == "対戦を始められませんでした（対戦サーバーを用意できません）。部屋主がもう一度開始できます"; }),
+                  "[pvp-room-start-failed-unseen] " << setup.Binding("status"));
+    CHECK(Canvas(setup) == "room");
+}
+
+TEST_CASE("client: gateway: a read of the room that cannot be read on the loading page says why there, as one gone wrong") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OwnedByAnother();
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    gateway.BeginStarting();
+    REQUIRE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }));
+    gateway.GarbleRoomReads(true);
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading").find("Gateway の答えを読めません") == 0; }),
+                  "[pvp-room-starting-unreadable] " << setup.Binding("loading"));
+    CHECK(Canvas(setup) == "starting");
+}
+
+TEST_CASE("client: gateway: reads of the room going wrong on the loading page say why; long enough in a row, the room's page comes back") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.OwnedByAnother();
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    setup.Load();
+    gateway.BeginStarting();
+    REQUIRE(RunUntil(setup, [&] { return Canvas(setup) == "starting"; }));
+    gateway.FailRoomReads(true);
+    CHECK_MESSAGE(RunUntil(setup, [&] { return setup.Binding("loading") == "Gateway: busy（再試行しています）"; }),
+                  "[pvp-room-starting-read-problem] " << setup.Binding("loading"));
+    CHECK(Canvas(setup) == "starting");
+    // 30 s of the Client's time with every read gone wrong: the room's page (its way out), saying why.
+    REQUIRE_MESSAGE(RunUntil(setup, [&] { return Canvas(setup) == "room"; }, 20000), "[pvp-room-starting-read-problem] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("status") == "Gateway: busy", "[pvp-room-starting-read-problem] " << setup.Binding("status"));
+}
+
+TEST_CASE("client: gateway: each exchange is kept for the log: what was asked, its answer, how long it waited and took") {
+    FakeGateway gateway;
+    PC::GatewayClient client(gateway.Address(), PC::GatewaySignIn{"device", {}});
+    client.Ask("list", PC::ListRoomsRequest());
+    client.Ask("room", PC::RoomRequest(3));
+    // The client's time is what each Update is given: one step per Update. An exchange answered within the Update
+    // that started it took no step, so the list is held for a known number of Updates: it took at least those.
+    constexpr std::int64_t kUpdateStep = 1'000'000;
+    constexpr int kHeldUpdates = 20;
+    gateway.Hold("GET", "/v1/rooms");
+    std::vector<PC::GatewayResult> results;
+    std::int64_t now = 0;
+    int heldUpdates = 0;
+    const auto begin = std::chrono::steady_clock::now();
+    while (results.size() < 2 && std::chrono::steady_clock::now() - begin < std::chrono::seconds(5)) {
+        if (auto result = client.Update(now)) results.push_back(std::move(*result));
+        now += kUpdateStep;
+        if (gateway.Held() == 1 && ++heldUpdates == kHeldUpdates) gateway.Release();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(heldUpdates >= kHeldUpdates);
+    REQUIRE(results.size() == 2);
+    const std::vector<PC::GatewayCallRecord> calls = client.TakeCalls();
+    REQUIRE_MESSAGE(calls.size() == 3, "[pvp-gw-calls-kept] the session's, the list's and the room's: " << calls.size());
+    CHECK((calls[0].session && calls[0].tag == "list" && calls[0].method == "POST" && calls[0].target == "/v1/session" && calls[0].status == 200));
+    CHECK((!calls[1].session && calls[1].tag == "list" && calls[1].method == "GET" && calls[1].target == "/v1/rooms" && calls[1].status == 200));
+    CHECK((calls[2].tag == "room" && calls[2].target == "/v1/rooms/3" && calls[2].status == 200));
+    // The list went at once (its session first: they share its wait); the room's read waited behind both.
+    CHECK((calls[0].waited == 0 && calls[1].waited == 0));
+    CHECK_MESSAGE(calls[2].waited >= calls[0].took + calls[1].took, "[pvp-gw-calls-waited] " << calls[2].waited);
+    CHECK_MESSAGE(calls[1].took >= kHeldUpdates * kUpdateStep, "[pvp-gw-calls-took] " << calls[1].took);
+    CHECK_MESSAGE(client.TakeCalls().empty(), "a take empties them");
+}
+
+TEST_CASE("client: gateway: a game that ends on its own goes back to the lobby without leaving the room, and does not reconnect") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    // The Match refuses (no seat): the connection ends without the player asking.
+    PC::ScreenChange game = GameScreen();
+    game.room = 3;
+    Setup setup(1, 0, 0, game, directory.Utf8(), gateway.Address());
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }));
+    setup.Frames(60);
+    CHECK_MESSAGE(!Asked(gateway, "POST", "/v1/rooms/3/leave"), "[pvp-gw-end-keeps-room] the room is kept: the player may come back");
+    CHECK_MESSAGE(setup.client->Buffer().Find<N::NetService>()->Client() == nullptr, "no connection is made again");
+}
+
+namespace {
+
+// A server message only the Match registers: its World's registration differs from the Client's.
+struct MatchOnlyNote final {
+    K::EntityId peer = 0;
+    std::uint32_t value = 0;
+};
+inline void HashValue(K::Hasher& h, const MatchOnlyNote& v) {
+    HashValue(h, v.peer);
+    HashValue(h, v.value);
+}
+O::WorldDescription WithMatchOnlyNote(O::WorldDescription description) {
+    description.build = [inner = std::move(description.build)](O::WorldSetup& setup) {
+        inner(setup);
+        setup.Registrar().Message<MatchOnlyNote>({.name = "test.MatchOnlyNote"});
+        N::NetEntry net(setup);
+        net.ServerMessage<MatchOnlyNote>(
+            "test.MatchOnlyNote", std::string(PW::kMatchFlowChannel),
+            N::Codec<MatchOnlyNote>{[](N::NetWriter& w, const MatchOnlyNote& v) { w.Value(v.value); },
+                                    [](N::NetReader& r, MatchOnlyNote& v) { return r.Value(v.value); }, 1},
+            [](const MatchOnlyNote& m) { return std::optional<K::EntityId>(m.peer); });
+    };
+    return description;
+}
+
+} // namespace
+
+TEST_CASE("client: a Match World that refuses the Client's World sends the game back to the lobby, which says why; the Match frees its place") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, ShippedContent(), 0, nullptr, {}, WithMatchOnlyNote);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }),
+                    "[pvp-refused-lobby] the game screen went back to the lobby");
+    CHECK_MESSAGE(setup.Screen().status.find("合いません") != std::string::npos, "[pvp-refused-reason] " << setup.Screen().status);
+    CHECK_MESSAGE(setup.Notes().endReason.find("registration hash") != std::string::npos, "[pvp-refused-reason] " << setup.Notes().endReason);
+    setup.Frames(60);
+    K::World& match = GameWorld(*setup.match);
+    bool stays = false;
+    for (const K::EntityId id : match.Entities()) {
+        const auto* peer = match.Get<N::Peer>(id);
+        stays = stays || (peer != nullptr && peer->userId == 1);
+    }
+    CHECK_FALSE_MESSAGE(stays, "[pvp-refused-freed] the Match still holds the refused Client's connection");
+}
+
+TEST_CASE("client: a Match that closes the connection sends the game back to the lobby; it does not connect again") {
+    Setup setup;
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }));
+    // The Match closes this Client's connection (as when the same user's newer connection takes the player over).
+    K::World& match = GameWorld(*setup.match);
+    std::optional<std::uint32_t> connection;
+    for (const K::EntityId id : match.Entities()) {
+        const auto* peer = match.Get<N::Peer>(id);
+        if (peer != nullptr && peer->userId == 1) connection = peer->connectionId;
+    }
+    REQUIRE(connection.has_value());
+    setup.match->Buffer().Find<N::NetService>()->Server()->Close(*connection);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }), "[pvp-closed-lobby]");
+    CHECK_MESSAGE(setup.Screen().status.find("閉じました") != std::string::npos, setup.Screen().status);
+    setup.Frames(60);
+    CHECK_MESSAGE(setup.client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-closed-no-reconnect] no new connection");
+    bool back = false;
+    for (const K::EntityId id : match.Entities()) {
+        const auto* peer = match.Get<N::Peer>(id);
+        back = back || (peer != nullptr && peer->userId == 1);
+    }
+    CHECK_FALSE(back);
+}
+
+TEST_CASE("client: gateway: a room whose match ended sends the room back to the lobby, which says so") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Room, .room = 3}, directory.Utf8(), gateway.Address());
+    REQUIRE(FramesUntil(setup, [&] { return Asked(gateway, "GET", "/v1/rooms/3"); }));
+    gateway.EndMatch();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }), "[pvp-gw-room-gone]");
+    CHECK(setup.Screen().status == "対戦は終わりました");
+}
+
+TEST_CASE("client: gateway: the error codes in the player's words; a call without an answer times out; the device id is kept") {
+    const auto text = [](std::string code, const int status = 409) {
+        PC::GatewayResult result;
+        result.status = status;
+        result.errorCode = std::move(code);
+        return PC::GatewayErrorText(result, "1.2.3.4:5");
+    };
+    CHECK(text("unreachable", 0) == "Gateway（1.2.3.4:5）に接続できません");
+    CHECK(text("timeout", 0) == "Gateway（1.2.3.4:5）から応答がありません");
+    CHECK(text("room_full") == "部屋が満員です");
+    CHECK(text("room_started") == "その部屋はもう始まっています");
+    CHECK(text("room_starting") == "その部屋はもう始まっています");
+    CHECK(text("room_not_found", 404) == "部屋がありません");
+    CHECK(text("not_member", 403) == "この部屋のメンバーではありません");
+    CHECK(text("match_ended", 410) == "対戦は終わりました");
+    CHECK(text("not_owner", 403) == "開始できるのは部屋主だけです");
+    CHECK(text("not_all_ready") == "全員の準備がまだです");
+    CHECK(text("no_match_available", 503) == "対戦を始められませんでした。もう一度開始してください");
+    CHECK(text("unknown_map", 400) == "Gateway がこのマップかルールを知りません");
+    CHECK(text("unknown_team_rules", 400) == "Gateway がこのマップかルールを知りません");
+    CHECK(text("", 500).find("HTTP 500") != std::string::npos);
+    CHECK(text("key_failed", 500) == "Gateway: key_failed");
+    CHECK(text("no_device", 0).find("この端末の ID") == 0);
+
+    // A Gateway that takes the call and never answers: the call times out (the clock is the caller's).
+    GYO::Test::LoopbackListener silent;
+    REQUIRE(silent.Ok());
+    PC::GatewayClient client(silent.Address(), PC::GatewaySignIn{"device", {}}, {}, 1'000'000'000);
+    client.Ask("list", PC::ListRoomsRequest());
+    std::optional<PC::GatewayResult> result;
+    std::thread accept([&silent] { (void)silent.Accept(std::chrono::seconds(5)); });
+    for (int i = 0; i < 200 && !result; ++i) {
+        result = client.Update(static_cast<std::int64_t>(i) * 20'000'000);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    accept.join();
+    REQUIRE_MESSAGE(result.has_value(), "[pvp-gw-timeout] the call never ended");
+    CHECK_MESSAGE(result->errorCode == "timeout", "[pvp-gw-timeout] " << result->errorCode << " " << result->detail);
+    // Kept for the log: the session's exchange (the first of the call) that had no answer.
+    const std::vector<PC::GatewayCallRecord> calls = client.TakeCalls();
+    REQUIRE_MESSAGE(calls.size() == 1, "[pvp-gw-calls-timeout] " << calls.size());
+    CHECK_MESSAGE((calls[0].session && calls[0].status == 0 && calls[0].errorCode == "timeout" && calls[0].took >= 1'000'000'000),
+                  "[pvp-gw-calls-timeout] " << calls[0].errorCode << " " << calls[0].took);
+
+    // The device id kept in its file is the one used again.
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/device-id";
+    REQUIRE(static_cast<bool>(PC::WriteLocalText(path, "kept-device")));
+    std::string error;
+    CHECK_MESSAGE(PC::LoadDeviceId(path, error) == "kept-device", "[pvp-gw-device-kept] " << error);
+}
+
+TEST_CASE("client: the loading screen waits for the Match's start; it is judged on the arena the Match plays") {
+    {
+        // The Match waits for users 1 and 2; the other Client (user 2) never says it is ready.
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {1, 2});
+        REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).ready; }));
+        setup.Frames(10);
+        CHECK_FALSE(PC::StatusOf(setup.Client()).started);
+        REQUIRE_MESSAGE(setup.Root() != 0, "[pvp-loading-waits-start] the loading page's root is there");
+        const auto* root = setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root());
+        CHECK_MESSAGE(root->canvas == "loading", "[pvp-loading-waits-start] ready, but the match has not started: still covered");
+        CHECK(setup.Binding("loading") == "ほかのプレイヤーを待っています…");
+    }
+    // The Match plays arena 1 and is slow: the Client loads arena 0 (its first) before the Match says which; when the
+    // Match comes, the game is built again on arena 1, and is ready only once arena 1 is shown.
+    Setup setup(1, 4, 1);
+    setup.holdMatch = true;
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).progress >= 0.8; }));
+    setup.holdMatch = false;
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().arena == ShippedContent()->arenas[1].id; }));
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).ready; }));
+    const object_fps_pvp::data::ArenaMap shownMap = ShippedMapOf(ShippedContent()->arenas[1]);
+    const object_fps_pvp::data::ArenaMap otherMap = ShippedMapOf(ShippedContent()->arenas[0]);
+    bool shown = false;
+    bool other = false;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        if (mesh == nullptr) continue;
+        shown = shown || ShowsPalette(*mesh, shownMap);
+        other = other || (ShowsPalette(*mesh, otherMap) && !ShowsPalette(*mesh, shownMap));
+    }
+    CHECK_MESSAGE((shown && !other), "[pvp-loading-arena] when ready, the Match's arena is shown (and the first one no more)");
+}
+
+namespace {
+
+// The centre of an element of the root's canvas, in the window's logical pixels (where the cursor points).
+GYO::Engine::Math::Vec2 ElementCentre(Setup& setup, const std::string_view id) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    REQUIRE((state != nullptr && state->shown));
+    // The first element of that id in draw order, where world_ui laid it out (its entity's UiComputedNode).
+    const GYO::Engine::Ui::UiComputedNode* first = nullptr;
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || node->element->id != id) continue;
+        if (first == nullptr || computed->drawOrder < first->drawOrder) first = computed;
+    }
+    if (first == nullptr) FAIL("no element " << id);
+    const GYO::Engine::Math::Rect& b = first->boundsPixels;
+    return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,
+            (state->viewportPosition.y + b.y + b.height * 0.5F) / state->scaleFactor};
+}
+
+// Whether the root shows the canvas, laid out.
+bool CanvasShown(Setup& setup, const std::string_view canvas) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    return state != nullptr && state->shown && setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == canvas;
+}
+
+// A left click at a point of the window: the cursor moves there, the button goes down, then up.
+void ClickAt(Setup& setup, const GYO::Engine::Math::Vec2 at) {
+    setup.Next().moves.push_back(I::CursorMoved{at, {}});
+    setup.Frame();
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.state = I::ButtonState::Pressed;
+    click.position = at;
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+    click.state = I::ButtonState::Released;
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+}
+
+} // namespace
+
+TEST_CASE("client: the pause comes when the window loses its focus; its box keeps the pointer until 続ける, then Tab opens the inventory") {
+    Setup setup;
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
+    setup.Frames(3);  // the loading page leaves (a request, applied next frame)
+    const auto canvas = [&setup] {
+        const auto* root = setup.Root() != 0 ? setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root()) : nullptr;
+        return root != nullptr ? root->canvas : std::string();
+    };
+    REQUIRE(canvas().empty());
+    // The window loses its focus while the game has the pointer: the pause.
+    auto* window = setup.Client().ResourceMut<W::WindowState>();
+    window->known = true;
+    window->physicalSize = {1280, 720};
+    window->focused = false;
+    setup.Frames(2);
+    CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-focus] " << canvas());
+    // Back in focus, the pause's box has the pointer: a click or Tab under it does not give the game the pointer.
+    setup.Client().ResourceMut<W::WindowState>()->focused = true;
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    ClickAt(setup, {20.0F, 20.0F});
+    setup.Frames(2);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-box-pointer] a click under the pause's box is the box's");
+    setup.Press(I::KeyCode::Tab);
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+    setup.Frames(2);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-box-pointer] Tab under the pause's box is the box's");
+    CHECK_MESSAGE(canvas() == "pause", "[pvp-pause-box-pointer] " << canvas());
+    // 続ける: the game again, and the pointer the game's once the box is gone; Tab opens the inventory, not the pause
+    // (inventory-i4-ui declaration 4.1), and Tab again closes it.
+    ClickAt(setup, ElementCentre(setup, "resume"));
+    setup.Frames(2);
+    CHECK_MESSAGE(canvas().empty(), "[pvp-pause-resume] " << canvas());
+    REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-pause-resume] 続ける gives the game the pointer");
+    setup.Press(I::KeyCode::Tab);
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+    setup.Frames(2);
+    CHECK_MESSAGE(canvas() == "inventory", "[pvp-pause-tab] " << canvas());
+    setup.Press(I::KeyCode::Tab);
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+    REQUIRE(FramesUntil(setup, [&] { return canvas().empty() && PC::StatusOf(setup.Client()).captured; }, 20));
+}
+
+namespace {
+
+// Tab pressed and let go.
+void TapTab(Setup& setup) {
+    setup.Press(I::KeyCode::Tab);
+    setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+    setup.Frames(2);
+}
+
+// The page's canvas (empty: none).
+std::string PageOf(Setup& setup) {
+    const auto* root = setup.Root() != 0 ? setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root()) : nullptr;
+    return root != nullptr ? root->canvas : std::string();
+}
+
+// A list binding of the page's root (none: not there, or not a list).
+const GYO::Engine::Ui::UiList* ListBinding(Setup& setup, const std::string_view id) {
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    const auto* value = bindings != nullptr ? bindings->Find(id) : nullptr;
+    return value != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(value) : nullptr;
+}
+
+std::string ItemField(const GYO::Engine::Ui::UiListItem& item, const std::string_view name) {
+    const auto found = item.fields.find(name);
+    const auto* text = found != item.fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
+    return text != nullptr ? *text : std::string();
+}
+
+// The centre of an element of a list's row (its template's id, the row's index), in the window's logical pixels.
+GYO::Engine::Math::Vec2 RowCentre(Setup& setup, const std::string_view id, const std::size_t row) {
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    REQUIRE((state != nullptr && state->shown));
+    for (const K::EntityId entity : setup.Client().Entities()) {
+        const auto* node = setup.Client().Get<GYO::Engine::Ui::UiNode>(entity);
+        const auto* computed = setup.Client().Get<GYO::Engine::Ui::UiComputedNode>(entity);
+        if (node == nullptr || computed == nullptr || node->root != setup.Root() || !computed->shown || node->element->id != id ||
+            node->listItem != row) {
+            continue;
+        }
+        const GYO::Engine::Math::Rect& b = computed->boundsPixels;
+        return {(state->viewportPosition.x + b.x + b.width * 0.5F) / state->scaleFactor,
+                (state->viewportPosition.y + b.y + b.height * 0.5F) / state->scaleFactor};
+    }
+    FAIL("no row " << row << " of " << id);
+    return {};
+}
+
+// A drag with the left button from one point of the window to another (past picking's drag threshold, a few moves),
+// Shift held through it when split.
+// A point off the inventory page's panel (left of it, the canvas fitting the window: the same pixels).
+GYO::Engine::Math::Vec2 OffPage(Setup& setup) {
+    const GYO::Engine::Math::Vec2 panel = ElementCentre(setup, "inv_panel");
+    return {panel.x - 540.0F, panel.y};
+}
+
+void DragFromTo(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Engine::Math::Vec2 to, const bool split = false) {
+    if (split) {
+        // The platform's key event carries the modifiers held with it, Shift's own press too.
+        I::KeyboardInput shift = Key(I::KeyCode::ShiftLeft);
+        shift.modifiers.Add(I::KeyModifier::Shift);
+        setup.Next().keys.push_back(shift);
+        setup.Frame();
+    }
+    setup.Next().moves.push_back(I::CursorMoved{from, {}});
+    setup.Frame();
+    I::MouseButtonInput button;
+    button.button = I::MouseButton::Left;
+    button.state = I::ButtonState::Pressed;
+    button.position = from;
+    setup.Next().buttons.push_back(button);
+    setup.Frame();
+    constexpr int kMoves = 4;
+    for (int i = 1; i <= kMoves; ++i) {
+        const float t = static_cast<float>(i) / kMoves;
+        setup.Next().moves.push_back(I::CursorMoved{{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t}, {}});
+        setup.Frame();
+    }
+    button.state = I::ButtonState::Released;
+    button.position = to;
+    setup.Next().buttons.push_back(button);
+    setup.Frame();
+    if (split) {
+        setup.Next().keys.push_back(Key(I::KeyCode::ShiftLeft, I::ButtonState::Released));
+        setup.Frame();
+    }
+}
+
+// A list's rows as they read: label, item.
+std::string RowsOf(Setup& setup, const std::string_view list) {
+    const GYO::Engine::Ui::UiList* rows = ListBinding(setup, list);
+    if (rows == nullptr) return "(none)";
+    std::string text;
+    for (const auto& row : rows->items) text += "[" + ItemField(row, "label") + "|" + ItemField(row, "item") + "]";
+    return text;
+}
+
+// A binding of the page's root as a value of T (none: not there, or another type).
+template <class T>
+std::optional<T> PageBinding(Setup& setup, const std::string_view id) {
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    const auto* value = bindings != nullptr ? bindings->Find(id) : nullptr;
+    const T* typed = value != nullptr ? std::get_if<T>(value) : nullptr;
+    return typed != nullptr ? std::optional<T>(*typed) : std::nullopt;
+}
+
+} // namespace
+
+TEST_CASE("client: inventory: Tab opens it over the game going on, Tab or Esc closes it and the game takes the pointer; it shows the own tree; no focus card meanwhile") {
+    Setup setup;
+    setup.Shown();
+    LookAtGroundBox(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !PC::StatusOf(setup.Client()).cardAction.empty(); }), "the box's card shows");
+    TapTab(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400), "[pvp-i4u-tab-opens] " << PageOf(setup));
+    CHECK_MESSAGE(!PC::StatusOf(setup.Client()).captured, "[pvp-i4u-box-pointer] the page's box has the pointer");
+    // The game goes on (no pause): the Sim World's steps are pictured on.
+    const std::uint64_t opened = setup.Client().Resource<PC::ClientView>()->tick;
+    setup.Frames(10);
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientView>()->tick > opened, "[pvp-i4u-no-pause]");
+    CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-i4u-no-pause] " << PageOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).cardAction.empty(); }), "[pvp-i4u-card-hidden] the card hides while it is open");
+    // The own column: the character's 7 slots by their lines, the Nailer and the four pockets' boxes in them.
+    const GYO::Engine::Ui::UiList* own = ListBinding(setup, "inv_own");
+    REQUIRE_MESSAGE(own != nullptr, "[pvp-i4u-binding-tree] inv_own");
+    REQUIRE_MESSAGE(own->items.size() == 7U, "[pvp-i4u-binding-tree] " << own->items.size());
+    CHECK_MESSAGE(ItemField(own->items[0], "label") == "メイン武器", "[pvp-i4u-slot-line] " << ItemField(own->items[0], "label"));
+    CHECK_MESSAGE(ItemField(own->items[2], "label") == "ポケット 1", "[pvp-i4u-slot-line] " << ItemField(own->items[2], "label"));
+    CHECK_MESSAGE(ItemField(own->items[2], "item") == "釘 ×60", "[pvp-i4u-binding-tree] " << ItemField(own->items[2], "item"));
+    // Tab again: closed, the pointer the game's and the card back.
+    TapTab(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-i4u-no-return] " << PageOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return !PC::StatusOf(setup.Client()).cardAction.empty(); }), "[pvp-i4u-card-hidden] back once closed");
+    // Esc closes it too (not the pause).
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Press(I::KeyCode::Escape);
+    setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-i4u-esc-closes] " << PageOf(setup));
+}
+
+TEST_CASE("client: inventory: dragging an item asks the Match: onto a slot a Move, off the lists a Drop, back onto its slot nothing; Shift splits a stack by the count chosen") {
+    Setup setup;
+    setup.Shown();
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Frames(3);
+    // The own column: the Nailer, a box of 60 in each of the four pockets (rows 2 to 5), no backpack.
+    REQUIRE_MESSAGE(RowsOf(setup, "inv_own") ==
+                        "[メイン武器|ネイラー（12）][サブ武器|][ポケット 1|釘 ×60][ポケット 2|釘 ×60][ポケット 3|釘 ×60][ポケット 4|釘 ×60][バックパック|]",
+                    RowsOf(setup, "inv_own"));
+    const auto row = [&setup](const std::size_t r) { return ItemField(ListBinding(setup, "inv_own")->items[r], "item"); };
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const auto boxesHeld = [&] {
+        std::size_t n = 0;
+        const PW::ItemTree tree = PW::ItemTree::OfPlayer(*match.Resource<PW::GameRules>(), match, match, match, own);
+        for (const PW::HeldEntry& entry : tree.Entries()) n += match.Resource<PW::GameRules>()->items[entry.item.definition].id == "nail_ammo" ? 1 : 0;
+        return n;
+    };
+    // Pocket 1's box released on the page but on no list (its title): nothing; dragged away and back onto itself (the
+    // element it was dragged from): nothing.
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), ElementCentre(setup, "inv_title"));
+    const GYO::Engine::Math::Vec2 pocket1 = RowCentre(setup, "inv_own_item", 2);
+    DragFromTo(setup, pocket1, {pocket1.x + 15.0F, pocket1.y});
+    setup.Frames(20);
+    CHECK_MESSAGE((boxesHeld() == 4U && row(2) == "釘 ×60"), "[pvp-i4u-on-page] " << RowsOf(setup, "inv_own"));
+    // Dragged off the page: dropped.
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), OffPage(setup));
+    // Until the Match answers the page shows the tree as it is, the item marked as waiting (nothing predicted).
+    const auto waiting = [&setup](const std::size_t r) {
+        const auto& fields = ListBinding(setup, "inv_own")->items[r].fields;
+        const auto found = fields.find("waiting");
+        return found != fields.end() && std::get_if<bool>(&found->second) != nullptr && *std::get_if<bool>(&found->second);
+    };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return waiting(2) || boxesHeld() == 3U; }), "[pvp-i4u-predict] asked");
+    CHECK_MESSAGE((waiting(2) && row(2) == "釘 ×60"), "[pvp-i4u-predict] still in its slot, marked: " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return boxesHeld() == 3U; }), "[pvp-i4u-drop] the Match dropped it: " << boxesHeld());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return row(2).empty(); }), "[pvp-i4u-drop] the page follows: " << RowsOf(setup, "inv_own"));
+    // Pocket 2's box onto pocket 1: moved there.
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 3), RowCentre(setup, "inv_own_label", 2));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return row(2) == "釘 ×60" && row(3).empty(); }), "[pvp-i4u-move] " << RowsOf(setup, "inv_own"));
+    // Back onto its own slot, and released between rows: nothing moves.
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), RowCentre(setup, "inv_own_label", 2));
+    setup.Frames(20);
+    CHECK_MESSAGE(row(2) == "釘 ×60", "[pvp-i4u-same-slot] " << RowsOf(setup, "inv_own"));
+    // Shift-dragged onto the free pocket 2: the count box asks, at half (Esc closes the box, not the page).
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 4), RowCentre(setup, "inv_own_label", 3), true);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }), "[pvp-i4u-split-asks]");
+    CHECK_MESSAGE(PageBinding<std::int64_t>(setup, "inv_split_count") == 30, "[pvp-i4u-split-asks] half of 60");
+    setup.Press(I::KeyCode::Escape);
+    setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+    setup.Frames(3);
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_split_open") == false, "[pvp-i4u-split-esc] the box closes");
+    CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-i4u-split-esc] the page stays: " << PageOf(setup));
+    setup.Frames(10);
+    CHECK_MESSAGE(row(3).empty(), "[pvp-i4u-split-esc] nothing split: " << RowsOf(setup, "inv_own"));
+    // Again, a count near the slider's left end chosen, and 確定: that many of pocket 3's 60 to pocket 2.
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 4), RowCentre(setup, "inv_own_label", 3), true);
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
+    const GYO::Engine::Math::Vec2 slider = ElementCentre(setup, "inv_split_slider");
+    ClickAt(setup, {slider.x - 145.0F, slider.y});  // the slider is 300 wide: near its left end
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::int64_t>(setup, "inv_split_count").value_or(30) < 10; }),
+                    "[pvp-i4u-split-chosen] " << PageBinding<std::int64_t>(setup, "inv_split_count").value_or(-1));
+    const std::int64_t chosen = *PageBinding<std::int64_t>(setup, "inv_split_count");
+    ClickAt(setup, ElementCentre(setup, "inv_split_ok"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return row(3) == "釘 ×" + std::to_string(chosen) && row(4) == "釘 ×" + std::to_string(60 - chosen); }),
+                  "[pvp-i4u-split-chosen] " << chosen << ": " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_split_open") == false, "[pvp-i4u-split] the box closes");
+    // Pocket 4's box onto the secondary weapon's slot: the Match refuses, the page says why, nothing moves.
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 5), RowCentre(setup, "inv_own_label", 1));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_result") == std::optional<std::string>("その枠には入らない"); }),
+                  "[pvp-i4u-refused] " << PageBinding<std::string>(setup, "inv_result").value_or("(none)"));
+    CHECK_MESSAGE(row(5) == "釘 ×60", "[pvp-i4u-refused] " << RowsOf(setup, "inv_own"));
+}
+
+TEST_CASE("client: inventory: the pointer resting on an item shows its tooltip after the delay, by the pointer; not while dragging") {
+    Setup setup;
+    setup.Shown();
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Frames(3);
+    const GYO::Engine::Math::Vec2 nailer = RowCentre(setup, "inv_own_item", 0);
+    setup.Next().moves.push_back(I::CursorMoved{nailer, {}});
+    setup.Frames(2);
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_tip_shown") == false, "[pvp-i4u-tip-delay] not at once");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_tip_shown") == true; }), "[pvp-i4u-tip-shows]");
+    const std::string text = PageBinding<std::string>(setup, "inv_tip_text").value_or("");
+    CHECK_MESSAGE(text.starts_with("ネイラー（12）"), "[pvp-i4u-tip-content] " << text);
+    // Right of and below the pointer (the canvas fits the window: the same pixels here).
+    const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+    const GYO::Engine::Math::Vec2 at = PC::CanvasPoint(*state, state->spawnedDocument->designCanvas.size, nailer);
+    CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_x").value_or(0.0) > at.x, "[pvp-i4u-tip-place]");
+    CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_y").value_or(0.0) > at.y, "[pvp-i4u-tip-place]");
+    // Off the items (onto the title): gone.
+    setup.Next().moves.push_back(I::CursorMoved{ElementCentre(setup, "inv_title"), {}});
+    setup.Frames(2);
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_tip_shown") == false, "[pvp-i4u-tip-leaves]");
+    // A drag under way shows the dragged item by the pointer, and no tooltip.
+    const GYO::Engine::Math::Vec2 box = RowCentre(setup, "inv_own_item", 2);
+    setup.Next().moves.push_back(I::CursorMoved{box, {}});
+    setup.Frame();
+    I::MouseButtonInput button;
+    button.button = I::MouseButton::Left;
+    button.state = I::ButtonState::Pressed;
+    button.position = box;
+    setup.Next().buttons.push_back(button);
+    setup.Frame();
+    for (int i = 1; i <= 3; ++i) {
+        setup.Next().moves.push_back(I::CursorMoved{{box.x + 4.0F * static_cast<float>(i), box.y + 3.0F * static_cast<float>(i)}, {}});
+        setup.Frame();
+    }
+    setup.Frames(60);
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_dragging") == true, "[pvp-i4u-drag-shown]");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_drag_label") == std::optional<std::string>("釘 ×60"), "[pvp-i4u-drag-shown]");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_tip_shown") == false, "[pvp-i4u-tip-not-dragging]");
+    // Esc during the drag ends the drag, not the page; the button then released off the page drops nothing.
+    const std::string before = RowsOf(setup, "inv_own");
+    setup.Press(I::KeyCode::Escape);
+    setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+    setup.Frames(3);
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_dragging") == false, "[pvp-i4u-drag-esc] the drag ends");
+    CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-i4u-drag-esc] the page stays: " << PageOf(setup));
+    setup.Next().moves.push_back(I::CursorMoved{OffPage(setup), {}});
+    setup.Frame();
+    button.state = I::ButtonState::Released;
+    button.position = OffPage(setup);
+    setup.Next().buttons.push_back(button);
+    setup.Frames(20);
+    CHECK_MESSAGE(RowsOf(setup, "inv_own") == before, "[pvp-i4u-drag-esc] nothing dropped: " << RowsOf(setup, "inv_own"));
+}
+
+// The search's column (inventory-i4-ui declaration 7.1, the search's part): searching a pack on the ground, the page's
+// right column is that pack, only what was revealed; an item dragged from the own column onto its free slot is a Move
+// into the pack searched; the search stopped, the column goes.
+TEST_CASE("client: inventory: the search's column shows what was revealed; an item dragged onto it moves into the pack searched") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    K::EntityId box = 0;
+    for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+        if (match.Get<PW::OnGround>(id)->position.x == 7.0F) box = id;
+    }
+    REQUIRE(box != 0);
+    // The box's place holds a pack with two items (slots 1 and 2).
+    const PW::OnGround lying = *match.Get<PW::OnGround>(box);
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    const K::EntityId pack = box;
+    match.Remove<PW::Stack>(pack);
+    match.Insert(pack, PW::Item{*PW::FindItem(rules, "pack_basic")});
+    match.Insert(pack, lying);
+    const K::EntityId first = 6'600'001;
+    const K::EntityId second = 6'600'002;
+    match.Insert(first, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    match.Insert(first, PW::ItemIn{pack, 1});
+    match.Insert(first, PW::Stack{25});
+    match.Insert(second, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    match.Insert(second, PW::ItemIn{pack, 2});
+    match.Insert(second, PW::Stack{35});
+    const float facing = std::cos(match.Get<PW::PlayerBody>(own)->yaw);
+    REQUIRE(std::abs(facing) > 0.99F);
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
+    const float down = std::atan2(1.6F - 0.25F, 1.0F);
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
+    setup.Frame();
+    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
+    REQUIRE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }));
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == pack; }));
+    REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(pack, first); }, 400));
+    REQUIRE(!match.Get<PW::Revealed>(own)->Has(pack, second));
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Frames(3);
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_searching") == true, "[pvp-i4u-search-column] shown while searching");
+    // Only the revealed: slot 1's 25, not slot 2's 35.
+    const std::string searched = RowsOf(setup, "inv_search");
+    CHECK_MESSAGE((searched.find("釘 ×25") != std::string::npos && searched.find("釘 ×35") == std::string::npos), "[pvp-i4u-search-revealed] " << searched);
+    // Pocket 1's box onto the pack's slot 3 (the column's head, then a row a slot): the Match moves it into the pack.
+    const K::EntityId pocket1 = [&] {
+        for (const K::EntityId id : *match.Get<PW::HeldItems>(own)) {
+            if (match.Get<PW::ItemIn>(id)->slot == 3U) return id;
+        }
+        return K::EntityId{0};
+    }();
+    REQUIRE(pocket1 != 0);
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), RowCentre(setup, "inv_search_label", 3));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(pocket1)->holder == pack; }),
+                  "[pvp-i4u-search-move] into the pack searched: " << match.Get<PW::ItemIn>(pocket1)->holder << " " << RowsOf(setup, "inv_search"));
+    // The search stopped (the player steps away): the column goes, though the items are still known.
+    match.GetMut<PW::PlayerBody>(own)->feet = {0.0F, 0.0F, 0.0F};
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_searching") == false; }, 400),
+                  "[pvp-i4u-search-column] gone once the search stops");
+}
+
+// A corpse searched (inventory-i4-ui declaration 4.4; its slots CorpseSlots, inventory-i4-corpse-search declaration 2): the
+// search's column shows the corpse's slots, its character's, each by its slot line, and what was revealed in them; no
+// head, a corpse being no item.
+TEST_CASE("client: inventory: a corpse searched shows its character's slots and what was revealed in them") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    REQUIRE(TurnTo(setup, match, own, 0.0F));
+    const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(own);
+    const float facing = std::cos(body.yaw);
+    REQUIRE(std::abs(facing) > 0.99F);
+    // Nothing else in front: the items on the ground at x = 7 go.
+    std::vector<K::EntityId> lying;
+    for (const K::EntityId id : match.Keys<PW::OnGround>()) {
+        if (std::abs(match.Get<PW::OnGround>(id)->position.x - 7.0F) < 1.5F) lying.push_back(id);
+    }
+    for (const K::EntityId id : lying) match.Despawn(id);
+    match.GetMut<PW::PlayerBody>(own)->feet = {7.0F, 0.0F, 5.0F - 1.0F * facing};
+    // A corpse 1 m ahead with 25 nails in its third slot (the players' character: pocket 1).
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    const K::EntityId corpse = 7'300'001;
+    const K::EntityId nails = 7'300'002;
+    match.Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {7.0F, 0.0F, 5.0F}, .yaw = body.yaw, .tick = 0});
+    match.Insert(nails, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    match.Insert(nails, PW::ItemIn{corpse, 3});
+    match.Insert(nails, PW::Stack{25});
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse) != nullptr; }),
+                    "the Sim World has the corpse and its box");
+    const GYO::Engine::Math::Vec3 middle = setup.Sim().Get<GYO::Engine::Transform::Transform>(corpse)->translation;
+    const float ahead = std::abs(middle.z - match.Get<PW::PlayerBody>(own)->feet.z);
+    const float down = std::atan2(1.6F - middle.y, ahead);
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
+    setup.Frame();
+    const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 調べる"; }), prompt());
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Searching>(own)->holder == corpse; }));
+    REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(corpse, nails); }, 400));
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_search").find("釘 ×25") != std::string::npos; }, 400),
+                    "[pvp-i4u-search-corpse] what was revealed: " << RowsOf(setup, "inv_search"));
+    const std::string searched = RowsOf(setup, "inv_search");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_searching") == true, "[pvp-i4u-search-corpse] shown while searching a corpse");
+    CHECK_MESSAGE((searched.find("[メイン武器|]") != std::string::npos && searched.find("[ポケット 1|釘 ×25]") != std::string::npos &&
+                   searched.find("[バックパック|]") != std::string::npos),
+                  "[pvp-i4u-search-corpse] the character's slots: " << searched);
+}
+
+TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does not open it") {
+    Setup setup;
+    setup.Shown();
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    auto* combat = match.GetMut<PW::PlayerCombat>(own);
+    combat->hp = 0;
+    combat->life = sim::LifeState::Dead;
+    combat->lifeTick = match.Resource<WT::Tick>()->value;
+    combat->respawnTick = combat->lifeTick + 100'000;  // no respawn while this case looks
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup) != "inventory"; }), "[pvp-i4u-death-closes]");
+    TapTab(setup);
+    setup.Frames(5);
+    CHECK_MESSAGE(PageOf(setup) != "inventory", "[pvp-i4u-death-closes] dead, Tab opens nothing");
+}
+
+namespace {
+
+// The loading page's root is up.
+bool LoadingShown(Setup& setup) {
+    const auto* root = setup.Root() != 0 ? setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root()) : nullptr;
+    return root != nullptr && root->canvas == "loading";
+}
+
+} // namespace
+
+TEST_CASE("client: the game takes the pointer as the loading screen goes, without a click: no shot, no pause") {
+    Setup setup;
+    setup.Loaded();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    REQUIRE(LoadingShown(setup));
+    // The left button goes down under the loading screen and stays down: the box's, never the game's trigger.
+    const GYO::Engine::Math::Vec2 corner{20.0F, 20.0F};
+    setup.Next().moves.push_back(I::CursorMoved{corner, {}});
+    setup.Frame();
+    I::MouseButtonInput down;
+    down.button = I::MouseButton::Left;
+    down.state = I::ButtonState::Pressed;
+    down.position = corner;
+    setup.Next().buttons.push_back(down);
+    setup.Frame();
+    // The loading screen's frames: the pointer is not the game's.
+    bool heldWhileLoading = false;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+                        heldWhileLoading = heldWhileLoading || PC::StatusOf(setup.Client()).captured;
+                        return !LoadingShown(setup);
+                    }, 2000),
+                    "the loading screen went");
+    CHECK_FALSE_MESSAGE(heldWhileLoading, "[pvp-enter-takes] the loading screen keeps the pointer");
+    // The first frame that starts without the box takes it, as 続ける does; no click.
+    setup.Frame();
+    REQUIRE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-enter-takes] the game has the pointer once the loading screen is gone");
+    CHECK_MESSAGE(setup.Client().Resource<W::WindowRequest>()->cursorGrab == W::CursorGrab::Locked, "[pvp-enter-locks]");
+    CHECK_FALSE_MESSAGE(setup.Client().Resource<W::WindowRequest>()->cursorVisible, "[pvp-enter-locks]");
+    // Taking the pointer is no shot (the button still down) and no pause.
+    setup.Frames(40);
+    CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots == 0, "[pvp-enter-no-shot]");
+    CHECK_MESSAGE(setup.Root() == 0, "[pvp-enter-no-pause] no box over the game");
+    CHECK(PC::StatusOf(setup.Client()).captured);
+}
+
+TEST_CASE("client: a window without the focus when the loading screen goes takes the pointer when it gets the focus; no shot, no pause") {
+    Setup setup;
+    setup.Loaded();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    // Another window is in front (a second Client on the same machine).
+    auto* window = setup.Client().ResourceMut<W::WindowState>();
+    window->known = true;
+    window->physicalSize = {1280, 720};
+    window->focused = false;
+    REQUIRE(FramesUntil(setup, [&] { return !LoadingShown(setup); }, 2000));
+    setup.Frames(5);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-enter-unfocused-waits] a window without the focus holds no pointer");
+    CHECK_MESSAGE(setup.Root() == 0, "[pvp-enter-unfocused-waits] no pause");
+    // Without the pointer the HUD asks for nothing (no hint to click).
+    CHECK_MESSAGE(PC::StatusOf(setup.Client()).hudStatus.empty(), "[pvp-enter-no-hint] " << PC::StatusOf(setup.Client()).hudStatus);
+    // The window comes to the front: the game takes the pointer, no click needed (the platform keeps the click that
+    // brings a window to the front).
+    setup.Client().ResourceMut<W::WindowState>()->focused = true;
+    setup.Frame();
+    CHECK_MESSAGE(PC::StatusOf(setup.Client()).captured, "[pvp-enter-focus-takes]");
+    setup.Frames(40);
+    CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(own)->shots == 0, "[pvp-enter-focus-takes] no shot");
+    CHECK_MESSAGE(setup.Root() == 0, "[pvp-enter-focus-takes] no pause");
+}
+
+TEST_CASE("client: Esc or the focus lost in the frame the game is entered: the pause, and it stays; the pointer the player's") {
+    for (const bool escape : {true, false}) {
+        CAPTURE(escape);
+        Setup setup;
+        setup.Loaded();
+        // The frame the loading screen asks for the game (ready and started): the next one enters it.
+        REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).ready && PC::StatusOf(setup.Client()).started; }, 2000));
+        REQUIRE(LoadingShown(setup));
+        if (escape) {
+            setup.Next().keys.push_back(Key(I::KeyCode::Escape));
+        } else {
+            auto* window = setup.Client().ResourceMut<W::WindowState>();
+            window->known = true;
+            window->physicalSize = {1280, 720};
+            window->focused = false;
+        }
+        setup.Frame();
+        REQUIRE_FALSE_MESSAGE(LoadingShown(setup), "the game page was entered in this frame");
+        if (escape) setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+        // Once the pause is up it stays, and the pointer stays the player's.
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400), "[pvp-enter-pause-stays] the pause came");
+        setup.Client().ResourceMut<W::WindowState>()->focused = true;  // back in front, under the pause
+        bool left = false;
+        bool taken = false;
+        for (int i = 0; i < 30; ++i) {
+            setup.Frame();
+            left = left || !CanvasShown(setup, "pause");
+            taken = taken || PC::StatusOf(setup.Client()).captured;
+        }
+        CHECK_FALSE_MESSAGE(left, "[pvp-enter-pause-stays] the pause went away");
+        CHECK_FALSE_MESSAGE(taken, "[pvp-enter-pause-stays] the game took the pointer under the pause");
+    }
+}
+
+namespace {
+
+// The engine's performance overlay's root in the Frame World (marked PerformanceOverlayRoot), or null.
+const GYO::Engine::Ui::UiRoot* OverlayRootOf(Setup& setup, const GYO::Engine::Ui::UiRootState** state) {
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* root = setup.Client().Get<GYO::Engine::Ui::UiRoot>(id);
+        if (root == nullptr || setup.Client().Get<PO::PerformanceOverlayRoot>(id) == nullptr) continue;
+        *state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(id);
+        return root;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+TEST_CASE("client: the pause's switch shows or hides the engine's performance overlay at once, and saves the settings") {
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready; }));
+    setup.Frames(3);
+    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-overlay-default-hidden] the settings' default");
+    const GYO::Engine::Ui::UiRootState* state = nullptr;
+    CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-overlay-default-hidden] no overlay root");
+    auto* window = setup.Client().ResourceMut<W::WindowState>();
+    window->known = true;
+    window->physicalSize = {1280, 720};
+    window->focused = false;  // the pause
+    setup.Frames(2);
+    setup.Client().ResourceMut<W::WindowState>()->focused = true;
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オフ");
+    ClickAt(setup, ElementCentre(setup, "performance_overlay"));
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->performanceOverlay, "[pvp-pause-overlay] the settings in force change");
+    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-shown] the overlay is shown at once");
+    CHECK_MESSAGE(setup.Binding("performance_overlay") == "パフォーマンス表示: オン", "[pvp-pause-overlay-label] " << setup.Binding("performance_overlay"));
+    CHECK_MESSAGE(CanvasShown(setup, "pause"), "[pvp-pause-overlay-stays] the pause stays");
+    const PC::LoadedSettings saved = PC::LoadSettings(path);
+    CHECK_MESSAGE((saved.problem.empty() && saved.settings.performanceOverlay), "[pvp-pause-overlay-saved] " << saved.problem);
+    // Its root shows the numbers in the game's font.
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+        const GYO::Engine::Ui::UiRootState* now = nullptr;
+        const auto* root = OverlayRootOf(setup, &now);
+        return root != nullptr && now != nullptr && now->shown;
+    }, 400), "[pvp-overlay-root] the Frame World has the overlay's root");
+    const GYO::Engine::Ui::UiRoot* overlay = OverlayRootOf(setup, &state);
+    CHECK_MESSAGE(!overlay->acceptsInput, "[pvp-overlay-no-input]");
+    CHECK_MESSAGE(!state->failure, "[pvp-overlay-laid-out] " << (state->failure ? state->failure->message : std::string()));
+    ClickAt(setup, ElementCentre(setup, "performance_overlay"));
+    setup.Frames(2);
+    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-pause-overlay-hidden] hidden again");
+    CHECK_MESSAGE(OverlayRootOf(setup, &state) == nullptr, "[pvp-pause-overlay-hidden] no overlay root");
+    CHECK(!PC::LoadSettings(path).settings.performanceOverlay);
+}
+
+TEST_CASE("client: without its own player from the Match the loading screen does not end") {
+    Setup setup;
+    setup.holdMatch = true;  // nothing comes from the Match
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).progress >= 0.85; }));
+    setup.Frames(20);
+    CHECK_MESSAGE(!PC::StatusOf(setup.Client()).ready, "[pvp-loading-needs-player] the assets are done, the own player is not there");
+}
+
+namespace {
+
+// The ResizeWindow and SetWindowMode Messages the Frame World sent (read where sdl_window would apply them).
+std::vector<GYO::Engine::Math::Vec2i> resized;
+std::vector<W::WindowMode> modes;
+K::SystemResult KeepResizes(K::MessageReader<W::ResizeWindow> sent, K::MessageReader<W::SetWindowMode> mode) {
+    for (const W::ResizeWindow* resize : sent.Read()) resized.push_back(resize->size);
+    for (const W::SetWindowMode* set : mode.Read()) modes.push_back(set->mode);
+    return {};
+}
+
+} // namespace
+
+TEST_CASE("client: settings: the sizes offered in turn, applied to the window and saved; the next start reads them") {
+    std::string error;
+    PC::ClientSettings chosen{{1920, 1080}, W::WindowMode::BorderlessFullscreen, false};
+    chosen.performanceOverlay = true;
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    REQUIRE_MESSAGE(decoded.has_value(), error);
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-roundtrip]");
+    const auto old = PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error);
+    REQUIRE_MESSAGE(old.has_value(), error);
+    CHECK_MESSAGE(!old->performanceOverlay, "[pvp-settings-overlay-old] a file without it: hidden");
+    CHECK_FALSE_MESSAGE(
+        PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"performanceOverlay\":1}", error)
+            .has_value(),
+        "[pvp-settings-overlay-type] not a boolean: not read");
+    CHECK_FALSE_MESSAGE(PC::DecodeSettings("{\"version\":1,\"resolution\":[1000,700],\"windowMode\":\"windowed\",\"vsync\":true}", error).has_value(),
+                        "[pvp-settings-fixed-sizes] a size not offered is not read");
+    CHECK_FALSE(PC::DecodeSettings("{\"version\":2,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true}", error).has_value());
+    CHECK(PC::NextResolution({2560, 1440}) == GYO::Engine::Math::Vec2i{1280, 720});
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    REQUIRE(static_cast<bool>(PC::WriteLocalText(path, "not json")));
+    const PC::LoadedSettings bad = PC::LoadSettings(path);
+    CHECK_MESSAGE((bad.settings == PC::ClientSettings{} && !bad.problem.empty()), "[pvp-settings-bad-file] the defaults, and why");
+
+    // The menu's settings: next size twice, borderless, VSync off, the performance overlay shown, apply.
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    PC::ClientStart* start = setup.client->Buffer().Find<PC::ClientStart>();
+    REQUIRE(start != nullptr);
+    resized.clear();
+    modes.clear();
+    // (the Setup has no settings file: the test's directory is given here, as the program gives its own)
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{};
+    start->settingsPath = path;
+    setup.Frame();
+    // Inserted into the menu's Frame World (a replacement resets what was inserted).
+    REQUIRE(static_cast<bool>(setup.client->InsertSystems("Frame", "test", [](K::Registrar& r) {
+        K::SystemOptions keep;
+        keep.name = "test.KeepResizes";
+        K::Mount mount;
+        mount.schedule = std::string(O::DefaultSchedules::frame);
+        mount.stage = std::string(O::DefaultSchedules::last);
+        keep.mounts.push_back(std::move(mount));
+        r.AddSystem<&KeepResizes>(std::move(keep));
+    })));
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // 設定
+    setup.Load();                     // the page's request is applied next frame; its root is laid out then
+    CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "settings", "[pvp-settings-shown]");
+    CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
+    setup.Press(I::KeyCode::Enter);
+    setup.Press(I::KeyCode::Enter);  // 1600, then 1920
+    CHECK(setup.Binding("resolution") == "解像度: 1920 × 1080");
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // borderless
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // VSync off
+    setup.Press(I::KeyCode::Tab);
+    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オフ");
+    setup.Press(I::KeyCode::Enter);  // the performance overlay shown, not applied yet
+    CHECK(setup.Binding("performance_overlay") == "パフォーマンス表示: オン");
+    CHECK_MESSAGE(!setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-not-applied]");
+    setup.Press(I::KeyCode::Tab);  // the mouse sensitivity, left as it is
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // apply
+    setup.Frames(1);
+    REQUIRE_MESSAGE(resized.size() == 1, "[pvp-settings-resize] the window is asked for the new size once");
+    CHECK(resized.front() == GYO::Engine::Math::Vec2i{1920, 1080});
+    REQUIRE_MESSAGE(modes.size() == 1, "[pvp-settings-mode] the window is asked for the mode");
+    CHECK(modes.front() == W::WindowMode::BorderlessFullscreen);
+    setup.Frames(1);  // the Render World's Extract copies VSync
+    CHECK_MESSAGE(setup.client->World("Render").GetWorld().Resource<R::Presentation>()->presentMode == R::PresentMode::AutoNoVsync,
+                  "[pvp-settings-vsync] VSync off reaches render's Presentation");
+    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay] applied: the overlay is shown");
+    CHECK_MESSAGE(setup.Binding("settings_status").find("保存しました") != std::string::npos, setup.Binding("settings_status"));
+    const PC::LoadedSettings saved = PC::LoadSettings(path);
+    CHECK_MESSAGE((saved.problem.empty() && saved.settings == chosen), "[pvp-settings-saved] " << saved.problem);
+    // Carried to the next screen: the lobby and back keep them.
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
+    setup.Frame();
+    CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == chosen, "[pvp-settings-carried]");
+    CHECK_MESSAGE(setup.Client().Resource<PO::PerformanceOverlayConfig>()->visible, "[pvp-settings-overlay-carried] the next screen shows it too");
+}
+
+TEST_CASE("client: settings: the start's settings are the first screen's; what is not applied is dropped when the page is left") {
+    PC::ClientSettings saved{{2560, 1440}, W::WindowMode::Windowed, false};
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&saved](PC::ClientStart& start) { start.settings = saved; });
+    setup.Frames(2);
+    CHECK_MESSAGE(*setup.Client().Resource<PC::ClientSettings>() == saved, "[pvp-settings-start] the settings the program read");
+    CHECK_MESSAGE(setup.client->World("Render").GetWorld().Resource<R::Presentation>()->presentMode == R::PresentMode::AutoNoVsync,
+                  "[pvp-settings-start-vsync] ... their VSync from the first frames");
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // 設定
+    setup.Load();
+    CHECK(setup.Binding("resolution") == "解像度: 2560 × 1440");
+    setup.Press(I::KeyCode::Enter);  // 1280 (round), not applied
+    CHECK(setup.Binding("resolution") == "解像度: 1280 × 720");
+    for (int i = 0; i < 6; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // 戻る
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // 設定 again
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("resolution") == "解像度: 2560 × 1440", "[pvp-settings-dropped] " << setup.Binding("resolution"));
+}
+
+TEST_CASE("client: settings: the mouse sensitivity is saved, a file without it reads 1, and the page's slider changes it when applied") {
+    std::string error;
+    PC::ClientSettings chosen;
+    chosen.mouseSensitivity = 0.55;
+    const auto decoded = PC::DecodeSettings(PC::EncodeSettings(chosen), error);
+    REQUIRE_MESSAGE(decoded.has_value(), error);
+    CHECK_MESSAGE(*decoded == chosen, "[pvp-settings-sensitivity-roundtrip] " << PC::EncodeSettings(chosen));
+    // A file of an earlier Client (12-14's form): the sensitivity it played with, the rest as written.
+    const auto old = PC::DecodeSettings(
+        "{\"version\":1,\"resolution\":[1600,900],\"windowMode\":\"windowed\",\"vsync\":false,\"name\":\"kuro\",\"performanceOverlay\":true}", error);
+    REQUIRE_MESSAGE(old.has_value(), error);
+    CHECK_MESSAGE(old->mouseSensitivity == 1.0, "[pvp-settings-sensitivity-old] a file without it: 1");
+    CHECK_MESSAGE((old->resolution == GYO::Engine::Math::Vec2i{1600, 900} && !old->vsync && old->name == "kuro" && old->performanceOverlay),
+                  "[pvp-settings-sensitivity-old-rest] the rest is read as written");
+    // Any positive number is the player's (the page offers a range; a file written by hand may go past it).
+    const auto beyond = PC::DecodeSettings(
+        "{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"mouseSensitivity\":7.5}", error);
+    REQUIRE_MESSAGE(beyond.has_value(), error);
+    CHECK_MESSAGE(beyond->mouseSensitivity == 7.5, "[pvp-settings-sensitivity-beyond]");
+    // 1e39 and 1e-50 are positive doubles, but no turn as the controls take them (a float: infinite, 0).
+    for (const std::string_view bad : {"0", "-1", "1e39", "1e-50", "\"fast\"", "true"}) {
+        CAPTURE(bad);
+        CHECK_FALSE_MESSAGE(PC::DecodeSettings("{\"version\":1,\"resolution\":[1280,720],\"windowMode\":\"windowed\",\"vsync\":true,\"mouseSensitivity\":" +
+                                                   std::string(bad) + "}",
+                                               error)
+                                .has_value(),
+                            "[pvp-settings-sensitivity-bad] not a positive number: not read");
+    }
+
+    // The page's slider: the arrow keys move it by its step; it is in force once applied, and saved.
+    TempDirectory directory;
+    const std::string path = directory.Utf8() + "/settings.json";
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&path](PC::ClientStart& start) { start.settingsPath = path; });
+    const auto sensitivity = [&setup]() -> double {
+        const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+        const auto* value = bindings != nullptr ? bindings->Find("mouse_sensitivity") : nullptr;
+        const auto* number = value != nullptr ? std::get_if<double>(value) : nullptr;
+        return number != nullptr ? *number : -1.0;
+    };
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // 設定
+    setup.Load();
+    CHECK_MESSAGE(sensitivity() == 1.0, "[pvp-settings-sensitivity-shown] " << sensitivity());
+    for (int i = 0; i < 4; ++i) setup.Press(I::KeyCode::Tab);  // the slider
+    setup.Press(I::KeyCode::ArrowLeft);
+    setup.Press(I::KeyCode::ArrowLeft);
+    CHECK_MESSAGE(sensitivity() == doctest::Approx(0.9), "[pvp-settings-sensitivity-slider] " << sensitivity());
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == 1.0, "[pvp-settings-sensitivity-not-applied]");
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // apply
+    setup.Frames(1);
+    CHECK_MESSAGE(setup.Client().Resource<PC::ClientSettings>()->mouseSensitivity == doctest::Approx(0.9),
+                  "[pvp-settings-sensitivity-applied] " << setup.Binding("settings_status"));
+    const PC::LoadedSettings saved = PC::LoadSettings(path);
+    CHECK_MESSAGE((saved.problem.empty() && saved.settings.mouseSensitivity == doctest::Approx(0.9)), "[pvp-settings-sensitivity-saved] " << saved.problem);
+}
+
+TEST_CASE("client: settings: the mouse sensitivity in force turns the view: half of it, half the turn at the Match") {
+    PC::ClientSettings settings;
+    settings.mouseSensitivity = 0.5;
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [&settings](PC::ClientStart& start) { start.settings = settings; });
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    // Turned from this Client's view (where the Match has the player may not have caught up with it yet: TurnTo).
+    const float before = setup.Client().Get<PW::PlayerBody>(own)->yaw;
+    setup.Next().motions.push_back(I::MouseMotion{{200.0F, 0.0F}, {}});
+    setup.Frames(20);
+    CHECK_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerBody>(own)->yaw ==
+                      doctest::Approx(GYO::Engine::Math::WrapRadians(before + 200.0F * object_fps_pvp::present::MouseRadiansPerCount * 0.5F)),
+                  "[pvp-settings-sensitivity-turn]");
+}
+
+TEST_CASE("client: settings: the resolution is physical pixels: the window is given the logical size at its scale factor") {
+    CHECK(PC::WindowSizeFor({1920, 1080}, 1.25F) == GYO::Engine::Math::Vec2i{1536, 864});
+    CHECK(PC::WindowSizeFor({2560, 1440}, 2.0F) == GYO::Engine::Math::Vec2i{1280, 720});
+    CHECK(PC::WindowSizeFor({1280, 720}, 0.0F) == GYO::Engine::Math::Vec2i{1280, 720});
+    PC::ClientSettings saved{{1920, 1080}, W::WindowMode::Windowed, true};
+    Setup setup(1, 4, 0, PC::ScreenChange{}, {}, std::nullopt, {}, 0, [&saved](PC::ClientStart& start) { start.settings = saved; });
+    REQUIRE(static_cast<bool>(setup.client->InsertSystems("Frame", "test", [](K::Registrar& r) {
+        K::SystemOptions keep;
+        keep.name = "test.KeepResizes";
+        K::Mount mount;
+        mount.schedule = std::string(O::DefaultSchedules::frame);
+        mount.stage = std::string(O::DefaultSchedules::last);
+        keep.mounts.push_back(std::move(mount));
+        r.AddSystem<&KeepResizes>(std::move(keep));
+    })));
+    resized.clear();
+    setup.Frames(3);
+    CHECK_MESSAGE(resized.empty(), "a window at scale 1 is left as it opened");
+    // The window says it is at 125 % (Windows' display scale): it is asked for the logical size of 1920 × 1080 pixels.
+    auto* window = setup.Client().ResourceMut<W::WindowState>();
+    window->known = true;
+    window->scaleFactor = 1.25F;
+    window->physicalSize = {1920, 1080};
+    window->focused = true;
+    // (the Setup's pointer, at the middle of a 1280 x 720 window, would rest on another button of this larger one)
+    setup.Next().moves.push_back(I::CursorMoved{{1.0F, 1.0F}, {}});
+    setup.Frames(2);
+    REQUIRE_MESSAGE(resized.size() == 1, "[pvp-settings-physical] once, when the scale is said");
+    CHECK_MESSAGE((resized.front() == GYO::Engine::Math::Vec2i{1536, 864}), "[pvp-settings-physical] " << resized.front().x);
+    // Applied from the settings page: at the same scale.
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);  // 設定
+    setup.Load();
+    for (int i = 0; i < 5; ++i) setup.Press(I::KeyCode::Tab);
+    resized.clear();
+    setup.Press(I::KeyCode::Enter);  // apply
+    setup.Frames(1);
+    REQUIRE_MESSAGE(resized.size() == 1, setup.Binding("settings_status"));
+    CHECK_MESSAGE((resized.front() == GYO::Engine::Math::Vec2i{1536, 864}), "[pvp-settings-apply-physical] " << resized.front().x);
+    // The window goes to a screen at 200 %: asked again, for that scale.
+    resized.clear();
+    setup.Client().ResourceMut<W::WindowState>()->scaleFactor = 2.0F;
+    setup.Frames(2);
+    REQUIRE_MESSAGE(resized.size() == 1, "[pvp-settings-rescaled] once more, at the new scale");
+    CHECK_MESSAGE((resized.front() == GYO::Engine::Math::Vec2i{960, 540}), "[pvp-settings-rescaled] " << resized.front().x);
+}
+
+TEST_CASE("client: single player: the room is the multiplayer's: the map chosen there is played, any installed one; the rules are survival, fixed") {
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    CHECK_MESSAGE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "solo_room", "[pvp-solo-room-shared]");
+    // The solo team rule (team_rules/: the one the single player plays), by its name; no button changes it.
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-solo-team-rules] " << setup.Binding("team_rules"));
+    const auto& arenas = ShippedContent()->arenas;
+    REQUIRE(arenas.size() >= 2);
+    CHECK(setup.Binding("map") == "マップ: " + arenas[0].id);
+    // The map (the second button), then the start (the first: the focus goes round).
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: " + arenas[1].id, "[pvp-solo-map-next] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-solo-start] " << setup.Binding("status"));
+    CHECK_MESSAGE(setup.Screen().arena == arenas[1].id, "[pvp-solo-map] " << setup.Screen().arena);
+    CHECK_MESSAGE(setup.Solo().Resource<PW::ActiveRules>()->teamRulesId == "survival", "[pvp-solo-team-rules] the survival is played");
+    CHECK_MESSAGE(setup.Solo().Resource<PW::GameRules>()->arena.id == arenas[1].id, "[pvp-solo-map-played]");
+    // 中止 on the loading screen (its focused button): back to the room, on the same map.
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->shown) break;
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "loading");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }), "[pvp-solo-abort]");
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: " + arenas[1].id, "[pvp-solo-map-kept] " << setup.Binding("map"));
+}
+
+TEST_CASE("client: single player: the rules are the solo team rule, wherever team_rules.json lists it") {
+    // A team rule before survival that is not the single player's (map-is-map declaration 2.3: solo, not the first).
+    const auto content = WithCoop(*ShippedContent(), true);
+    REQUIRE(content->rules.solo == 1);
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, content);
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("team_rules") == "ルール: 生存", "[pvp-solo-team-rules] " << setup.Binding("team_rules"));
+    setup.Press(I::KeyCode::Enter);  // 開始 (the focused button)
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, setup.Binding("status"));
+    CHECK_MESSAGE(setup.Solo().Resource<PW::ActiveRules>()->teamRulesId == "survival", "[pvp-solo-team-rules] the solo team rule is played");
+}
+
+TEST_CASE("client: expeditions: the single player's room lists the expeditions by name; the start plays the first leg; back on the same one") {
+    TempDirectory directory;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, TwoExpeditions());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 旅", "[pvp-exp-name] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-name] " << setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, setup.Binding("status"));
+    // The first leg: the training.
+    CHECK_MESSAGE(setup.Screen().arena == "pvp_training_v1", "[pvp-exp-solo-leg] " << setup.Screen().arena);
+    CHECK_MESSAGE(setup.Screen().expedition == "fixed", "[pvp-exp-solo-leg] " << setup.Screen().expedition);
+    CHECK_MESSAGE(setup.Solo().Resource<PW::GameRules>()->arena.id == "pvp_training_v1", "[pvp-exp-solo-leg]");
+    // 中止 on the loading screen: back to the room, on the same expedition.
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->shown) break;
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "loading");
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }));
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: 固定", "[pvp-exp-solo-back] " << setup.Binding("map"));
+}
+
+namespace {
+
+// The labels over the heads (overhead-ui declaration, section 5 C1-C3): the name and the bar pieces of a thing's label.
+struct LabelParts final {
+    K::EntityId name = 0;
+    K::EntityId bar = 0;
+};
+LabelParts PartsOf(K::World& world, const K::EntityId target) {
+    LabelParts parts;
+    for (const K::EntityId id : world.Entities()) {
+        const auto* part = world.Get<PC::OverheadPart>(id);
+        if (part == nullptr || part->target != target) continue;
+        (part->bar ? parts.bar : parts.name) = id;
+    }
+    return parts;
+}
+
+bool NameShows(K::World& world, const K::EntityId part) {
+    const auto* sprite = world.Get<R::Sprite>(part);
+    return sprite != nullptr && sprite->color.a == 255 &&
+           std::holds_alternative<std::shared_ptr<const GYO::Engine::Image::ImageData>>(sprite->image);
+}
+
+// Where this frame's cameras put the anchor on the HUD (no walls), as ShowOverheads places it.
+std::optional<GYO::Engine::Math::Vec2> Expected(K::World& world, const GYO::Engine::Math::Vec3 anchor) {
+    namespace C = GYO::Engine::Camera;
+    K::EntityId eye = 0, flat = 0;
+    for (const K::EntityId id : world.Entities()) {
+        const auto* camera = world.Get<C::Camera>(id);
+        if (camera == nullptr) continue;
+        if (world.Get<C::Camera3d>(id) != nullptr && camera->order == 0 && camera->active) eye = id;
+        if (world.Get<C::Camera2d>(id) != nullptr) flat = id;
+    }
+    REQUIRE(eye != 0);
+    REQUIRE(flat != 0);
+    const PC::OverheadPlacement placed = PC::PlaceOverhead(*world.Get<C::ComputedCamera>(eye), *world.Get<T::GlobalTransform>(eye),
+                                                           *world.Get<C::ComputedCamera>(flat), *world.Get<T::GlobalTransform>(flat), anchor, {});
+    if (const auto* at = std::get_if<GYO::Engine::Math::Vec2>(&placed)) return *at;
+    return std::nullopt;
+}
+
+// The world camera's forward on the ground.
+GYO::Engine::Math::Vec3 GroundForward(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        const auto* camera = world.Get<GYO::Engine::Camera::Camera>(id);
+        if (camera == nullptr || camera->order != 0 || !camera->active || world.Get<GYO::Engine::Camera::Camera3d>(id) == nullptr) continue;
+        GYO::Engine::Math::Vec3 forward = GYO::Engine::Math::Rotate(world.Get<T::Transform>(id)->rotation, {0.0F, 0.0F, 1.0F});
+        forward.y = 0.0F;
+        return forward * (1.0F / GYO::Engine::Math::Length(forward));
+    }
+    FAIL("no world camera");
+    return {};
+}
+
+
+// The other player stood a few metres before the own player's eye (at the Match: the Clients follow it).
+K::EntityId RivalBefore(Setup& setup, const float metres) {
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+    REQUIRE(own != 0);
+    REQUIRE(rival != 0);
+    const GYO::Engine::Math::Vec3 forward = GroundForward(setup.Client());
+    K::World& match = GameWorld(*setup.match);
+    const GYO::Engine::Math::Vec3 feet = match.Get<PW::PlayerBody>(own)->feet;
+    match.GetMut<PW::PlayerBody>(rival)->feet = feet + forward * metres;
+    setup.Frames(90);
+    return rival;
+}
+} // namespace
+
+TEST_CASE("client: overhead: the other player's name stands over its head where the camera sees it, with no bar; the own has none") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& client = setup.Client();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    CHECK_MESSAGE(client.Get<PC::Overhead>(own) == nullptr, "[pvp-overhead-not-own]");
+    const auto* label = client.Get<PC::Overhead>(rival);
+    REQUIRE_MESSAGE(label != nullptr, "[pvp-overhead-player] the other player has a label");
+    const auto* name = client.Get<PW::PlayerName>(rival);
+    CHECK_MESSAGE(label->label == PC::PlayerLabel(2, name != nullptr ? name->text : std::string_view{}), "[pvp-overhead-player-name] " << label->label);
+    CHECK_MESSAGE(!label->health.has_value(), "[pvp-overhead-player-no-bar] a player has no health bar");
+    // Over the head: above the body's top.
+    CHECK(label->anchor.y > client.Get<PW::PlayerBody>(rival)->feet.y + 1.6F);
+    const LabelParts parts = PartsOf(client, rival);
+    REQUIRE(parts.name != 0);
+    CHECK(parts.bar == 0);
+    REQUIRE_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-shown] the name shows");
+    const auto expected = Expected(client, label->anchor);
+    REQUIRE(expected.has_value());
+    const auto& at = client.Get<T::GlobalTransform>(parts.name)->matrix.values;
+    CHECK_MESSAGE(std::abs(at[12] - expected->x) <= 1.0F, "[pvp-overhead-at] " << at[12] << " vs " << expected->x);
+    CHECK(std::abs(at[13] - expected->y) <= 1.0F);
+    // The view turns: in the same frame the name follows this frame's camera.
+    const float before = at[12];
+    setup.Next().motions.push_back(I::MouseMotion{{60.0F, 0.0F}, {}});
+    setup.Frame();
+    const auto turned = Expected(client, client.Get<PC::Overhead>(rival)->anchor);
+    REQUIRE(turned.has_value());
+    const auto& now = client.Get<T::GlobalTransform>(parts.name)->matrix.values;
+    CHECK_MESSAGE(std::abs(now[12] - turned->x) <= 1.0F, "[pvp-overhead-same-frame] " << now[12] << " vs " << turned->x);
+    CHECK(std::abs(now[12] - before) > 5.0F);
+}
+
+// The other player's body as the Match poses it (tp-holding declaration 3.2, 3.3, 3.5): the set of the weapon in its
+// hand, and the lowered pose while it takes that weapon out. Its name stands over its head (the head's middle plus the
+// clearance), so the Client's head is the name less the clearance. The Client shows the other players on its
+// interpolation timeline, a fixed number of steps behind the Match and between two steps, the way it blends two of the
+// Match's states: where the player stands and the time of its clips between the two, the rest (the weapon in hand and
+// its change) the earlier one's. So each frame's head is compared with the Match's moving between the steps around one
+// lag, each step's pose carried on in that step's state; the lag is the one that fits every frame.
+//
+// The draw is made the way SwitchWeapons leaves it once the weapon in hand is put away (no target, readyTick ahead),
+// here for the weapon already in hand, written after the Match's step: its states hold it from the next step on. Taken
+// out at once, the body drops to the lowered pose between two steps; the frames between them show the earlier step's
+// state while the idle moves on. Twice: when the test gets there, and where the idle moves the head the most across the
+// drop (it loops on the Match's time, so there wherever the test starts). A change driven by input, phase by phase on both ends,
+// is SwitchTests' [tp-ends-same].
+TEST_CASE("client: the other player's body is posed as the Match poses it: its weapon's set, and lowered while it takes the weapon out") {
+    namespace Math = GYO::Engine::Math;
+    namespace C = object_fps_pvp::character;
+    // Steps a second; how close the Client's head is to the Match's (the same pose), how far from another set's (the set
+    // moves the head over 1 cm: HoldingTests' [tp-compose-set]), how far the lowered pose takes it at least (about 2 cm
+    // all the way down).
+    constexpr std::uint64_t kPerSecond = 1'000'000'000 / static_cast<std::uint64_t>(kStep);
+    constexpr float kSame = 1e-3F;
+    constexpr float kOtherSet = 0.005F;
+    constexpr float kLowered = 0.003F;
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& client = setup.Client();
+    K::World& match = GameWorld(*setup.match);
+    // The weapon's states the Match has had: standing with it, then each draw from the step after it was written.
+    struct State {
+        HeldPose held;
+        std::uint64_t from = 0;
+    };
+    std::vector<State> states{{HeldPoseOf(match, rival), 0}};
+    const HeldPose steady = states.front().held;
+    REQUIRE(steady.holding != 0U);
+    // The Match's state at step t (an index into states).
+    const auto stateAt = [&](const std::uint64_t t) {
+        std::size_t at = 0;
+        for (std::size_t i = 0; i < states.size(); ++i) {
+            if (states[i].from <= t) at = i;
+        }
+        return at;
+    };
+    // The Match's head at step t, posed with a state (cached: each is asked for many times); own: holding no weapon.
+    std::map<std::tuple<std::uint64_t, std::size_t, bool>, Math::Vec3> heads;
+    const auto headAt = [&](const std::uint64_t t, const std::size_t state, const bool own = false) {
+        const auto key = std::make_tuple(t, state, own);
+        const auto found = heads.find(key);
+        if (found != heads.end()) return found->second;
+        const HeldPose& held = states[state].held;
+        return heads[key] = HeadOf(own ? ShapesHeldAlong(match, rival, t, 0U) : ShapesOf(match, rival, t, held.holding, held.change));
+    };
+    // How far a head is from the Match's between the steps one either side of t - lag, each step's pose carried on in
+    // its state (stateOf: a step's state; own: holding no weapon instead of the weapon).
+    const auto apart = [&](const Math::Vec3 shown, const std::uint64_t t, const std::uint64_t lag, const auto& stateOf, const bool own = false) {
+        float nearest = std::numeric_limits<float>::max();
+        for (std::uint64_t at = t - lag - 1; at < t - lag + 1; ++at) {
+            const std::size_t state = stateOf(at);
+            const Math::Vec3 from = headAt(at, state, own);
+            const Math::Vec3 along = headAt(at + 1, state, own) - from;
+            const float length = Math::Dot(along, along);
+            const float k = length > 0.0F ? std::clamp(Math::Dot(shown - from, along) / length, 0.0F, 1.0F) : 0.0F;
+            nearest = std::min(nearest, Math::Length(from + along * k - shown));
+        }
+        return nearest;
+    };
+    const auto standing = [](std::uint64_t) { return std::size_t{0}; };
+    // The Client's head each frame and the Match's tick then.
+    struct Seen {
+        std::uint64_t tick = 0;
+        Math::Vec3 head{};
+    };
+    std::vector<Seen> seen;
+    const auto watch = [&](const std::uint64_t until) {
+        while (TickOf(match) < until) {
+            setup.Frame();
+            seen.push_back({TickOf(match), client.Get<PC::Overhead>(rival)->anchor -
+                                               Math::Vec3{0.0F, setup.presentation->overhead.label->headClearanceMetres, 0.0F}});
+        }
+    };
+    const std::uint64_t draw = sim::TicksFor(InHand(match, rival)->drawSeconds, static_cast<std::uint64_t>(kStep));
+    // Each draw's first frame, and the step it was written after.
+    std::vector<std::size_t> drawn;
+    std::vector<std::uint64_t> written;
+    // The draw written after the Match's step now; frames until a second after the weapon is out.
+    const auto takeOut = [&] {
+        match.GetMut<PW::ActiveItem>(rival)->readyTick = TickOf(match) + draw;
+        written.push_back(TickOf(match));
+        states.push_back({HeldPoseOf(match, rival), written.back() + 1});
+        drawn.push_back(seen.size());
+        watch(TickOf(match) + draw + kPerSecond);
+    };
+    // Far enough in that a lag of up to a second still has a step either side; a second standing; the first draw.
+    while (TickOf(match) <= kPerSecond + 1) setup.Frame();
+    watch(TickOf(match) + kPerSecond);
+    takeOut();
+    // The second draw written after the step where the idle moves the head the most across the drop (the first draw's,
+    // on its first step) over the steps either side, within one loop of the idle from here.
+    const std::uint64_t dropAt = written.front() + 1;
+    const Math::Vec3 drop = Math::Normalize(headAt(dropAt, 1) - headAt(dropAt, 0));
+    // The loop of the idle the held set plays under the legs (the profile's first layer, standing still).
+    const C::CharacterRig& character = *ShippedContent()->character;
+    C::BodyPoser poser = C::MakeBodyPoser(character);
+    GYO::Engine::Animation::LayerFades fades;
+    sim::AnimationInput still;
+    still.holding = steady.holding;
+    const GYO::Engine::Animation::PlanSample idle =
+        C::ResolveBody(character, sim::Locomotion{}, still, fades, poser).layers.front().Entries().front().samples[0];
+    const double idleSeconds = character.clips[character.binding.clips[idle.clip]].duration;
+    const auto loop = static_cast<std::uint64_t>(std::ceil(idleSeconds * 1e9 / static_cast<double>(kStep)));
+    std::uint64_t across = TickOf(match) + 1;
+    float most = 0.0F;
+    for (std::uint64_t t = across; t < TickOf(match) + 1 + loop; ++t) {
+        const Math::Vec3 moved = headAt(t + 1, 0) - headAt(t - 1, 0);
+        const float sideways = Math::Length(moved - drop * Math::Dot(moved, drop));
+        if (sideways > most) {
+            most = sideways;
+            across = t;
+        }
+    }
+    while (TickOf(match) < across) setup.Frame();
+    takeOut();
+    // The lag that fits every frame (none past a second).
+    std::uint64_t lag = 0;
+    float worst = std::numeric_limits<float>::max();
+    for (std::uint64_t candidate = 0; candidate <= kPerSecond; ++candidate) {
+        float fit = 0.0F;
+        for (const Seen& frame : seen) fit = std::max(fit, apart(frame.head, frame.tick, candidate, stateAt));
+        if (fit < worst) {
+            worst = fit;
+            lag = candidate;
+        }
+    }
+    INFO("lag " << lag << " steps, worst " << worst << "; the idle moves the head across the drop up to " << most << " in two steps");
+    // Standing: the weapon's set, not the character's own.
+    const Seen& first = seen.front();
+    const float fromSet = apart(first.head, first.tick, lag, standing);
+    const float fromOwn = apart(first.head, first.tick, lag, standing, true);
+    INFO("from the weapon's set " << fromSet << ", from the character's own " << fromOwn);
+    CHECK_MESSAGE(fromSet < kSame, "[tp-client-set] the weapon's set, as the Match");
+    CHECK_MESSAGE(fromOwn > kOtherSet, "[tp-client-set] not the character's own");
+    // Every frame on the Match's pose at that one lag; lowered on each draw; back once out.
+    CHECK_MESSAGE(worst < kSame, "[tp-client-lowered] each frame the Match's pose");
+    for (std::size_t d = 0; d < drawn.size(); ++d) {
+        const std::size_t end = d + 1 < drawn.size() ? drawn[d + 1] : seen.size();
+        float lowered = 0.0F;
+        for (std::size_t i = drawn[d]; i < end; ++i) lowered = std::max(lowered, apart(seen[i].head, seen[i].tick, lag, standing));
+        INFO("draw " << d << " lowered by " << lowered);
+        CHECK_MESSAGE(lowered > kLowered, "[tp-client-lowered] the head goes down while the weapon is taken out");
+        CHECK_MESSAGE(apart(seen[end - 1].head, seen[end - 1].tick, lag, standing) < kSame, "[tp-client-lowered] back once out");
+    }
+}
+
+// The Client carries each other player's fades of the animation profile from frame to frame, as the Match keeps them
+// from step to step: a crouch brings the head down over several frames of the fade, not in one. (Made afresh each
+// frame, the fades would hold nothing to fade from, and the head would drop at once.)
+TEST_CASE("client: the other player's body fades from one rule to the next over frames, as the Match's does (pvp-profile)") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& client = setup.Client();
+    const float clearance = setup.presentation->overhead.label->headClearanceMetres;
+    const auto head = [&] { return client.Get<PC::Overhead>(rival)->anchor.y - clearance; };
+    const float standing = head();
+    PW::PlayerInput crouch;
+    crouch.present = 1;
+    crouch.yaw = setup.Sim().Get<PW::PlayerBody>(rival)->yaw;
+    crouch.Hold(PW::kHoldCrouch, true);
+    setup.otherInput = crouch;
+    std::vector<float> heads;
+    for (int i = 0; i < 120; ++i) {
+        setup.Frame();
+        heads.push_back(head());
+    }
+    const float crouched = heads.back();
+    const float drop = standing - crouched;
+    REQUIRE_MESSAGE(drop > 0.2F, "the crouch lowers the head: " << standing << " to " << crouched);
+    // Frames whose head is well between the two (the idles' own motion is far under a twentieth of the drop).
+    int between = 0;
+    for (const float h : heads) {
+        if (h < standing - 0.05F * drop && h > crouched + 0.05F * drop) ++between;
+    }
+    MESSAGE("the head drops " << drop << " m; frames between standing and crouched: " << between);
+    CHECK_MESSAGE(between >= 3, "[pvp-client-fades-kept] the crouch fades in over frames");
+}
+
+TEST_CASE("client: overhead: the other player hit many times still has no health bar") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    for (int shot = 0; shot < 3; ++shot) {
+        K::World& match = GameWorld(*setup.match);
+        match.GetMut<PW::PlayerCombat>(rival)->hp -= 20'000;
+        PW::ShotRecord record;
+        record.tick = TickOf(match);
+        record.kind = sim::ShotHitKind::Player;
+        record.target = rival;
+        record.part = sim::HitPart::Body;
+        record.damage = 20'000;
+        *match.GetMut<PW::ShotRecord>(own) = record;
+        setup.Frames(10);
+    }
+    REQUIRE(setup.Client().Get<PW::PlayerCombat>(rival)->hp < 100'000);
+    const auto* label = setup.Client().Get<PC::Overhead>(rival);
+    REQUIRE(label != nullptr);
+    CHECK_MESSAGE(!label->health.has_value(), "[pvp-overhead-player-no-bar-hit]");
+    CHECK(PartsOf(setup.Client(), rival).bar == 0);
+}
+
+TEST_CASE("client: overhead: turned away the name hides; the other player gone, its label goes") {
+    // Seat rules that keep no seat (the shipped ones keep it until the game ends).
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, {}, nullptr, HoldContent(0.0));
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& client = setup.Client();
+    const LabelParts parts = PartsOf(client, rival);
+    REQUIRE(parts.name != 0);
+    REQUIRE(NameShows(client, parts.name));
+    // Half a turn: the other player is behind the camera.
+    setup.Next().motions.push_back(I::MouseMotion{{std::numbers::pi_v<float> / 0.0025F, 0.0F}, {}});
+    setup.Frames(2);
+    CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-hidden-behind]");
+    CHECK(client.Get<PC::Overhead>(rival) != nullptr);
+    // Back again: shown.
+    setup.Next().motions.push_back(I::MouseMotion{{-std::numbers::pi_v<float> / 0.0025F, 0.0F}, {}});
+    setup.Frames(2);
+    CHECK(NameShows(client, parts.name));
+    // The other Client closes: its label's pieces go with it.
+    auto* service = setup.other->Buffer().Find<N::NetService>();
+    REQUIRE(service != nullptr);
+    service->Close();
+    service->Flush(service->Now(), N::Stamp{});
+    setup.other.reset();
+    setup.Frames(30);
+    CHECK_FALSE(client.Alive(rival));
+    CHECK_MESSAGE(PartsOf(client, rival).name == 0, "[pvp-overhead-gone] the name's piece went with the player");
+}
+
+// The name by the crosshair and the distance (overhead-ui-followup declaration 1.5-1.7, N5).
+TEST_CASE("client: overhead: a name shows only while the crosshair rests on its player, lingers, then fades; smaller far away") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& client = setup.Client();
+    const auto& s = setup.presentation->overhead;
+    const LabelParts parts = PartsOf(client, rival);
+    REQUIRE(parts.name != 0);
+    REQUIRE_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-aimed-shows] the crosshair on the other player");
+    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(1.0F), "[pvp-overhead-name-scale-near] 4 m: full size");
+    // A little aside (0.35 rad): the other player is still on the picture, the crosshair beside it.
+    setup.Next().motions.push_back(I::MouseMotion{{0.35F / 0.0025F, 0.0F}, {}});
+    setup.Frames(2);
+    REQUIRE(Expected(client, client.Get<PC::Overhead>(rival)->anchor).has_value());
+    CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-aim-linger] just after the crosshair left");
+    setup.Frames(static_cast<int>((s.label->name->aimLingerSeconds + s.label->name->aimFadeSeconds) * 64) + 4);
+    CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-unaimed-hides] seen, but not aimed at: no name");
+    CHECK(client.Get<PC::Overhead>(rival) != nullptr);
+    // Back on it: shown again.
+    setup.Next().motions.push_back(I::MouseMotion{{-0.35F / 0.0025F, 0.0F}, {}});
+    setup.Frames(2);
+    CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-aimed-again]");
+    // Far away (still under the crosshair; the arena is 20 m across: the own player back to 6.5 m before its middle,
+    // the other 13 m before it): smaller, by the distance from the eye to the label.
+    {
+        const GYO::Engine::Math::Vec3 forward = GroundForward(client);
+        K::World& match = GameWorld(*setup.match);
+        match.GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Sim()))->feet = GYO::Engine::Math::Vec3{5.0F, 0.0F, 10.0F} - forward * 6.5F;
+        setup.Frames(30);
+    }
+    const K::EntityId far = RivalBefore(setup, 13.0F);
+    REQUIRE(far == rival);
+    REQUIRE(NameShows(client, parts.name));
+    namespace C = GYO::Engine::Camera;
+    GYO::Engine::Math::Vec3 eye{};
+    for (const K::EntityId id : client.Entities()) {
+        const auto* camera = client.Get<C::Camera>(id);
+        if (camera != nullptr && camera->order == 0 && camera->active && client.Get<C::Camera3d>(id) != nullptr) {
+            const auto& m = client.Get<T::GlobalTransform>(id)->matrix.values;
+            eye = {m[12], m[13], m[14]};
+        }
+    }
+    const float distance = GYO::Engine::Math::Distance(eye, client.Get<PC::Overhead>(rival)->anchor);
+    REQUIRE(distance > s.label->name->scaleFullMetres);
+    CHECK_MESSAGE(client.Get<T::Transform>(parts.name)->scale.x == doctest::Approx(object_fps_pvp::present::NameScale(distance, *s.label->name)),
+                  "[pvp-overhead-name-scale-far] " << distance << " m");
+    CHECK(client.Get<T::Transform>(parts.name)->scale.x < 1.0F);
+}
+
+// The kill of a shot the Match really judges (JudgeShots): the own player fires at the rival before it, one hit point
+// left (overhead-ui-followup design review, pure review 6).
+TEST_CASE("client: an own shot the Match judges to kill shows the kill's colour") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+    GameWorld(*setup.match).GetMut<PW::PlayerCombat>(rival)->hp = 1;
+    setup.Frames(5);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.state = I::ButtonState::Pressed;
+    click.position = {640.0F, 360.0F};
+    setup.Next().buttons.push_back(click);
+    setup.Frame();
+    click.state = I::ButtonState::Released;
+    setup.Next().buttons.push_back(click);
+    bool kill = false;
+    for (int i = 0; i < 60 && !kill; ++i) {
+        setup.Frame();
+        const auto color = HitMarkerColor(setup.Client());
+        kill = color && color->r == byte(marker.kill->color[0]) && color->g == byte(marker.kill->color[1]) && color->b == byte(marker.kill->color[2]);
+    }
+    REQUIRE_MESSAGE(GameWorld(*setup.match).Get<PW::PlayerCombat>(rival)->life == sim::LifeState::Dead, "the Match judged the shot to kill");
+    CHECK_MESSAGE(kill, "[pvp-kill-marker-judged] the kill's colour");
+}
+
+namespace {
+
+// A whole Client (the program's Worlds, headless) against a real Gateway: the "network-room:" cases (their Gateway is
+// the services' own, games/object_fps_pvp/services/stack/client_test.go).
+struct NetworkClient final {
+    TempDirectory directory;
+    std::unique_ptr<GYO::Engine::Threads::WorkerPool> pool;
+    std::unique_ptr<WA::WorkerPoolExecutor> executor;
+    std::unique_ptr<O::Product> product;
+
+    explicit NetworkClient(const GYO::Engine::OS::SocketAddress gateway, PC::ScreenChange first = LobbyFirst()) {
+        auto started = GYO::Engine::Threads::WorkerPool::Start({.name = "network assets", .threadCount = 2});
+        REQUIRE(static_cast<bool>(started));
+        pool = std::make_unique<GYO::Engine::Threads::WorkerPool>(std::move(started).value());
+        executor = std::make_unique<WA::WorkerPoolExecutor>(*pool);
+        std::string error;
+        auto presentation = PC::LoadPresentation(PVP_CONTENT_ROOT, error);
+        REQUIRE_MESSAGE(presentation.has_value(), error);
+        PC::ClientOptions options{std::make_shared<PC::ClientContent>(PC::ClientContent{
+                                      ShippedContent(), std::make_shared<const PC::PresentationContent>(std::move(*presentation)),
+                                      ShippedMerchants(*ShippedContent()), {}}),
+                                  0, 0, nullptr};
+        O::ProductDescription description;
+        description.name = "pvp-client";
+        N::NetProductOptions net;
+        object_fps_pvp::world::SetGameNet(net);
+        net.role = N::NetRole::Client;
+        description.options.Set(net);
+        PC::ClientStart start;
+        start.first = std::move(first);
+        start.dataDirectory = directory.Utf8();
+        start.config = ShippedClientConfig();
+        start.gateway = gateway;
+        description.options.Set(PC::PerformanceOverlayFor(start.settings));
+        description.options.Set(start);
+        BL::BootLogoOptions logo;
+        logo.enabled = false;
+        description.options.Set(logo);
+        O::WorldDescription frame = PC::ClientFrameWorld(options, false);
+        frame.build = [inner = std::move(frame.build)](O::WorldSetup& setup) {
+            inner(setup);
+            setup.Registrar().Resource<Pending>({.name = "test.Pending"});
+            K::SystemOptions write;
+            write.name = "test.WriteEvents";
+            K::Mount mount;
+            mount.schedule = std::string(O::DefaultSchedules::frame);
+            mount.stage = std::string(O::DefaultSchedules::preUpdate);
+            mount.before = {I::InputSet{}, W::WindowSet{}};
+            write.mounts.push_back(std::move(mount));
+            setup.Registrar().AddSystem<&WriteEvents>(std::move(write));
+            setup.Prepare([](K::World& w) -> GYO::Engine::Base::Result<void, O::OrchestrationError> {
+                Pending first;
+                first.focus.push_back(W::WindowFocused{true, {}});
+                first.sizes.push_back(W::WindowResized{{1280, 720}, 1.0F, {}});
+                w.SetResource(std::move(first));
+                return {};
+            });
+        };
+        description.worlds.push_back(PC::ClientSoloWorld(options));
+        description.worlds.push_back(PC::ClientSimWorld(options));
+        description.worlds.push_back(std::move(frame));
+        description.worlds.push_back(PC::ClientRenderWorld(false));
+        description.configure = [](O::ProductSetup& setup) { PC::ConfigureClient(setup); };
+        WA::AssetOptions assets;
+        assets.contentRoot = PVP_CONTENT_ROOT;
+        assets.executor = executor.get();
+        description.options.Set(assets);
+        auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
+        REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
+        product = std::move(built).value();
+    }
+    ~NetworkClient() {
+        product.reset();
+        executor.reset();
+        pool.reset();
+    }
+
+    K::World& Frame() { return product->World("Frame").GetWorld(); }
+    const PC::ScreenChange& Screen() { return product->Buffer().Find<PC::ScreenDirector>()->Current(); }
+    // One frame, and the screen it asks for (between frames, as the program does).
+    void Step() {
+        auto ran = product->RunFrame();
+        REQUIRE_MESSAGE(static_cast<bool>(ran), (ran ? std::string() : ran.error().message + "\n" + ran.error().detail));
+        if (PC::ScreenChangeWanted(*product)) REQUIRE(static_cast<bool>(PC::ChangeScreen(*product)));
+    }
+    std::string Binding(const std::string_view id) {
+        for (const K::EntityId e : Frame().Entities()) {
+            const auto* bindings = Frame().Get<GYO::Engine::Ui::UiBindings>(e);
+            if (bindings == nullptr) continue;
+            const auto* value = bindings->Find(id);
+            const auto* text = value != nullptr ? std::get_if<std::string>(value) : nullptr;
+            if (text != nullptr) return *text;
+        }
+        return {};
+    }
+    std::vector<std::string> Lines(const std::string_view id) {
+        std::vector<std::string> lines;
+        for (const K::EntityId e : Frame().Entities()) {
+            const auto* bindings = Frame().Get<GYO::Engine::Ui::UiBindings>(e);
+            const auto* value = bindings != nullptr ? bindings->Find(id) : nullptr;
+            const auto* list = value != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(value) : nullptr;
+            if (list == nullptr) continue;
+            for (const auto& item : list->items) {
+                const auto found = item.fields.find("line");
+                const auto* text = found != item.fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
+                if (text != nullptr) lines.push_back(*text);
+            }
+        }
+        return lines;
+    }
+    bool Loaded() {
+        for (const K::EntityId e : Frame().Entities()) {
+            const auto* state = Frame().Get<GYO::Engine::Ui::UiRootState>(e);
+            if (state != nullptr && state->shown) return true;
+        }
+        return false;
+    }
+    void Key(const I::KeyCode code) { Frame().ResourceMut<Pending>()->keys.push_back(::Key(code)); }
+    void Focus(const bool focused) { Frame().ResourceMut<Pending>()->focus.push_back(W::WindowFocused{focused, {}}); }
+    // The pointer to (x, y) of the 1280 x 720 window, and the left button pressed (released: false) there.
+    void Mouse(const float x, const float y, const bool pressed) {
+        Pending& pending = *Frame().ResourceMut<Pending>();
+        pending.moves.push_back(I::CursorMoved{{x, y}, {}});
+        I::MouseButtonInput button;
+        button.button = I::MouseButton::Left;
+        button.state = pressed ? I::ButtonState::Pressed : I::ButtonState::Released;
+        button.position = {x, y};
+        pending.buttons.push_back(button);
+    }
+};
+
+// A frame of a Client, every 10 ms of real time, until done or the time is up.
+template <class Done>
+bool RunUntil(NetworkClient& client, const Done& done, const double seconds) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+    while (std::chrono::steady_clock::now() < until) {
+        if (done()) return true;
+        client.Step();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    return done();
+}
+
+// A key, and two frames for it to be read.
+void Press(NetworkClient& client, const I::KeyCode code) {
+    client.Key(code);
+    client.Step();
+    client.Step();
+}
+
+// Both Clients a frame each, every 10 ms of real time, until done or the time is up; the time it took.
+template <class Done>
+std::optional<double> RunBoth(NetworkClient& a, NetworkClient& b, const Done& done, const double seconds) {
+    const auto begin = std::chrono::steady_clock::now();
+    const auto until = begin + std::chrono::duration<double>(seconds);
+    while (std::chrono::steady_clock::now() < until) {
+        if (done()) return std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+        a.Step();
+        b.Step();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (done()) return seconds;
+    return std::nullopt;
+}
+
+} // namespace
+
+TEST_CASE("network: through the Gateway: a room made, readied and started, played in the Match, evacuated; the save is read") {
+    const char* address = std::getenv("GYO_PVP_GATEWAY");
+    if (address == nullptr) {
+        MESSAGE("GYO_PVP_GATEWAY is not set: nothing to run against");
+        return;
+    }
+    const auto gateway = PC::ParseMatchAddress(address);
+    REQUIRE(gateway.has_value());
+    NetworkClient client(*gateway);
+    const auto loaded = [&] { return client.Loaded(); };
+    REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Binding("record").find("戦績：") == 0 && client.Binding("record") != "戦績：—"; }, 20),
+                    "the lobby read the record: " << client.Binding("record") << " / " << client.Binding("notice"));
+    const std::string before = client.Binding("record");
+    REQUIRE(RunUntil(client, loaded, 20));
+    // The second map (the fifth button): a field, whose game writes the save (the first, the training ground, does not:
+    // safehouse phase 1 declaration, T); then create (the sixth).
+    for (int i = 0; i < 4; ++i) Press(client, I::KeyCode::Tab);
+    Press(client, I::KeyCode::Enter);
+    Press(client, I::KeyCode::Tab);
+    Press(client, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::Room; }, 20), client.Binding("status"));
+    REQUIRE(RunUntil(client, loaded, 20));
+    Press(client, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Binding("ready") == "準備をやめる"; }, 20), client.Binding("status"));
+    Press(client, I::KeyCode::Tab);
+    Press(client, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::MultiGame; }, 40), "started: " << client.Binding("status"));
+    N::NetService& net = *client.product->Buffer().Find<N::NetService>();
+    REQUIRE_MESSAGE(RunUntil(client, [&] { return PC::StatusOf(client.Frame()).playing; }, 40),
+                    "[pvp-gw-e2e-playing] the own player came from the Match: " << PC::StatusOf(client.Frame()).endReason << " / screen "
+                        << static_cast<int>(client.Screen().screen) << " (" << client.Screen().status << ") / session " << (net.Client() != nullptr)
+                        << " / link failures " << net.LinkFailures() << " / target "
+                        << HasResource<N::NetConnectTarget>(client.product->World("Sim").GetWorld()) << " / connected "
+                        << PC::StatusOf(client.Frame()).connected);
+    // The match starts (this Client was the room's one member, and it is ready): the loading screen goes.
+    REQUIRE_MESSAGE(RunUntil(client, [&] { return PC::StatusOf(client.Frame()).started; }, 20), "[pvp-gw-e2e-started]");
+    // Leave (Esc: the pause; Enter on この対戦を離れる, then on 離れる, the confirmation's focused button): the save is
+    // written, the Match lets the player go, the room is left, the connection closes.
+    for (int i = 0; i < 3; ++i) client.Step();
+    Press(client, I::KeyCode::Escape);
+    for (int i = 0; i < 3; ++i) client.Step();
+    Press(client, I::KeyCode::Enter);
+    for (int i = 0; i < 3; ++i) client.Step();
+    Press(client, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunUntil(client, [&] { return client.Screen().screen == PC::Screen::Lobby; }, 5), "[pvp-gw-e2e-evacuated]");
+    CHECK_MESSAGE(RunUntil(client, [&] { return client.Binding("record").find("出撃 1 回") != std::string::npos; }, 40),
+                  "[pvp-gw-e2e-saved] the record after one game: " << client.Binding("record") << " (before: " << before << ")");
+}
+
+TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A gets ready at once, and stays ready") {
+    const char* address = std::getenv("GYO_PVP_GATEWAY");
+    if (address == nullptr) {
+        MESSAGE("GYO_PVP_GATEWAY is not set: nothing to run against");
+        return;
+    }
+    const auto gateway = PC::ParseMatchAddress(address);
+    REQUIRE(gateway.has_value());
+    // As the player did: A from the menu, B in the lobby.
+    NetworkClient a(*gateway, PC::ScreenChange{});
+    NetworkClient b(*gateway);
+    const auto press = [&](NetworkClient& who, const I::KeyCode code) {
+        who.Key(code);
+        REQUIRE(RunBoth(a, b, [] { return false; }, 0.03) == std::nullopt);
+    };
+    // A plays a single player game on the 250 m map first (the menu's first button; the room's map, the fourth
+    // installed arena; 開始), evacuates (Esc, 撤退する) and goes to the lobby (the menu's second button).
+    REQUIRE(RunBoth(a, b, [&] { return a.Loaded(); }, 20).has_value());
+    press(a, I::KeyCode::Enter);
+    REQUIRE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::SoloRoom && a.Loaded(); }, 20).has_value());
+    press(a, I::KeyCode::Tab);
+    for (int i = 0; i < 3; ++i) press(a, I::KeyCode::Enter);
+    REQUIRE(a.Binding("map") == "マップ: kiriyu_extraction_250m");
+    press(a, I::KeyCode::Tab);
+    press(a, I::KeyCode::Tab);
+    press(a, I::KeyCode::Enter);
+    REQUIRE(a.Screen().screen == PC::Screen::SoloGame);
+    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return PC::StatusOf(a.Frame()).started && PC::StatusOf(a.Frame()).ready; }, 60).has_value(),
+                    "the single player game began");
+    REQUIRE(!RunBoth(a, b, [] { return false; }, 1).has_value());
+    press(a, I::KeyCode::Escape);
+    REQUIRE(RunBoth(a, b, [&] { return a.Loaded(); }, 5).has_value());
+    press(a, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Menu && a.Loaded(); }, 20).has_value(), a.Binding("status"));
+    press(a, I::KeyCode::Tab);
+    press(a, I::KeyCode::Enter);
+    REQUIRE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Lobby && a.Loaded() && b.Loaded() && a.Binding("notice").empty(); }, 20)
+                .has_value());
+    // A makes a room (the sixth button: join, prev, next, team_rules, map, create).
+    for (int i = 0; i < 5; ++i) press(a, I::KeyCode::Tab);
+    press(a, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Room && a.Loaded(); }, 20).has_value(), a.Binding("status"));
+    // B joins it (the first button, the room picked: the only one).
+    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return b.Binding("empty").empty() && !b.Lines("rooms").empty(); }, 20).has_value(), b.Binding("notice"));
+    press(b, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return b.Screen().screen == PC::Screen::Room && b.Loaded(); }, 20).has_value(), b.Binding("status"));
+    // A sees B: then A gets ready at once.
+    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Lines("members").size() == 2; }, 20).has_value(), a.Binding("status"));
+    // As the player does: clicks on 準備する (the room canvas's first button, at 160..440 x 584..636), several times,
+    // each a press and a release a few frames apart; each time A's choice reaches the room and stays.
+    const auto aReady = [&] {
+        for (const std::string& line : b.Lines("members")) {
+            if (line.find("（部屋主）") != std::string::npos) return line.find("準備完了") != std::string::npos;
+        }
+        return false;
+    };
+    for (int round = 0; round < 6; ++round) {
+        const bool want = round % 2 == 0;
+        // From the click (the UI acts on the release): A's ready call, as A kept it, and the room as B reads it.
+        (void)a.Frame().ResourceMut<PC::GatewayClient>()->TakeCalls();
+        // The player comes to A's window from B's.
+        b.Focus(false);
+        a.Focus(true);
+        // Pressed in one frame, released in the next (picking's click goes to the hover of the frame before).
+        a.Mouse(300.0F, 610.0F, true);
+        a.Step();
+        b.Step();
+        a.Mouse(300.0F, 610.0F, false);
+        std::optional<std::int64_t> readyCall;
+        const auto sent = [&] {
+            for (const PC::GatewayCallRecord& call : a.Frame().ResourceMut<PC::GatewayClient>()->TakeCalls()) {
+                if (call.tag == "ready" && !call.session) {
+                    CHECK_MESSAGE(call.status == 200, "[pvp-room-ready-quick] round " << round << ": " << call.status << " " << call.errorCode);
+                    readyCall = call.waited + call.took;
+                }
+            }
+            return readyCall.has_value();
+        };
+        REQUIRE_MESSAGE(RunBoth(a, b, sent, 5).has_value(), "[pvp-room-ready-quick] round " << round << ": A's ready call was not answered");
+        MESSAGE("round " << round << ": A's ready call answered " << static_cast<double>(*readyCall) / 1e9 << " s after it was asked");
+        CHECK_MESSAGE(*readyCall < 500'000'000, "[pvp-room-ready-quick] round " << round);
+        const auto took = RunBoth(a, b, [&] { return a.Binding("ready") == (want ? "準備をやめる" : "準備する") && aReady() == want; }, 10);
+        REQUIRE_MESSAGE(took.has_value(), "[pvp-room-ready-quick] round " << round << ": A's choice never reached the room: A shows '"
+                                                                          << a.Binding("ready") << "', status '" << a.Binding("status") << "'");
+        bool turned = false;
+        RunBoth(a, b, [&] { turned = turned || a.Binding("ready") != (want ? "準備をやめる" : "準備する") || aReady() != want; return false; }, 2);
+        CHECK_MESSAGE(!turned, "[pvp-room-ready-stays] round " << round << ": A's choice turned back");
+        // ... and goes back to B's.
+        a.Focus(false);
+        b.Focus(true);
+    }
+}
+
+// The targets' labels and what is drawn standing between (overhead-ui declaration section 5 C4, C5), in the shipped
+// survival on pvp_arena: targets 101 (2.5, 0, 16) and 102 (8, 0, 16), engaged, no name, 150 points; 103 (15, 0, 16),
+// always, named, 600 points; the door (scene id 1) at the hinge (14, 0, 4), its leaf along +X, 2.1 m high.
+namespace {
+
+constexpr K::EntityId kSmallTarget = PW::SceneEntity(101);
+constexpr K::EntityId kBigTarget = PW::SceneEntity(103);
+constexpr K::EntityId kArenaDoor = PW::SceneEntity(1);
+
+// The own player, its view turned to +Z (TurnTo), `metres` before `at` along it.
+void StandBefore(Setup& setup, const GYO::Engine::Math::Vec3 at, const float metres) {
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    REQUIRE(TurnTo(setup, GameWorld(*setup.match), own, 0.0F));
+    GameWorld(*setup.match).GetMut<PW::PlayerBody>(own)->feet = {at.x, 0.0F, at.z - metres};
+    setup.Frames(60);
+}
+// The other player `metres` beyond `at` along the own player's look.
+K::EntityId RivalBeyond(Setup& setup, const GYO::Engine::Math::Vec3 at, const float metres) {
+    const K::EntityId rival = PlayerOf(GameWorld(*setup.match), 2);
+    REQUIRE(rival != 0);
+    GameWorld(*setup.match).GetMut<PW::PlayerBody>(rival)->feet = {at.x, 0.0F, at.z + metres};
+    setup.Frames(60);
+    return rival;
+}
+
+// A bar's fill (its second rectangle): its width, or none when it draws no fill.
+std::optional<float> FillWidth(const R::Shape2d& bar) {
+    if (bar.vertices.size() < 8) return std::nullopt;
+    float low = bar.vertices[4].position.x, high = low;
+    for (std::size_t i = 4; i < 8; ++i) {
+        low = std::min(low, bar.vertices[i].position.x);
+        high = std::max(high, bar.vertices[i].position.x);
+    }
+    return high - low;
+}
+
+void Judged(Setup& setup, const K::EntityId target, const std::uint32_t damage) {
+    K::World& match = GameWorld(*setup.match);
+    match.GetMut<PW::TargetState>(target)->hp -= damage;
+    PW::ShotRecord record;
+    record.tick = TickOf(match);
+    record.kind = sim::ShotHitKind::World;
+    record.target = target;
+    record.distance = 3.0F;
+    *match.GetMut<PW::ShotRecord>(PW::OwnPlayer(setup.Sim())) = record;
+}
+
+} // namespace
+
+TEST_CASE("client: overhead: a target's bar shows once the own shot hits it, by its health, with the hit marker, and fades") {
+    Setup setup;
+    setup.Shown();
+    StandBefore(setup, {2.5F, 0.0F, 16.0F}, 3.0F);
+    K::World& client = setup.Client();
+    const auto* label = client.Get<PC::Overhead>(kSmallTarget);
+    REQUIRE_MESSAGE(label != nullptr, "[pvp-overhead-target] a target has a label");
+    CHECK(label->label.empty());
+    REQUIRE(label->health.has_value());
+    CHECK(*label->health == 1.0F);
+    CHECK(label->bar == object_fps_pvp::present::OverheadPolicy::Engaged);
+    const PW::TargetShape& shape = *client.Get<PW::TargetShape>(kSmallTarget);
+    CHECK_MESSAGE(label->anchor.y > shape.at.y + shape.size.y, "over its top");
+    // Its box is drawn: mesh_render draws a Mesh3d that has a GlobalTransform.
+    CHECK(client.Get<R::Mesh3d>(kSmallTarget) != nullptr);
+    CHECK_MESSAGE(client.Get<T::GlobalTransform>(kSmallTarget) != nullptr, "[pvp-target-drawn] the target's box has its GlobalTransform");
+    LabelParts parts = PartsOf(client, kSmallTarget);
+    REQUIRE(parts.bar != 0);
+    CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-engaged] not hit: no bar");
+    CHECK(parts.name == 0);
+    CHECK_FALSE(HitMarkerColor(client).has_value());
+    // The own shot hits it (the Match's judgement and the target's state, as JudgeShots and DamageTargets write them).
+    Judged(setup, kSmallTarget, 25'000);
+    bool marked = false;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+                        marked = marked || HitMarkerColor(client).has_value();
+                        return !client.Get<R::Shape2d>(parts.bar)->vertices.empty();
+                    }),
+                    "[pvp-overhead-target-hit] the own hit shows its bar");
+    setup.Frames(5);
+    marked = marked || HitMarkerColor(client).has_value();
+    CHECK_MESSAGE(marked, "[pvp-overhead-target-marker] a hit on a target shows the hit marker");
+    const auto& s = setup.presentation->overhead;
+    const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
+    REQUIRE(width.has_value());
+    CHECK_MESSAGE(*width == doctest::Approx(s.label->bar->widthPixels * 125.0F / 150.0F).epsilon(0.01), "[pvp-overhead-target-fraction] " << *width);
+    // After its hold and its fade: gone.
+    setup.Frames(static_cast<int>((s.engaged->holdSeconds + s.engaged->fadeSeconds) * 64.0) + 16);
+    CHECK_MESSAGE(client.Get<R::Shape2d>(parts.bar)->vertices.empty(), "[pvp-overhead-target-fade] the bar went");
+    // Hit again; the Match stops sending its state (net's NotReceiving at the Sim World): only what has no state, no bar.
+    Judged(setup, kSmallTarget, 25'000);
+    REQUIRE(FramesUntil(setup, [&] { return !client.Get<R::Shape2d>(parts.bar)->vertices.empty(); }));
+    setup.Sim().Insert(kSmallTarget, GYO::Engine::Net::NotReceiving{});
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return client.Get<PW::TargetState>(kSmallTarget) == nullptr; }),
+                    "[pvp-overhead-target-no-state] not sent: the picture has no state");
+    setup.Frames(2);
+    CHECK_MESSAGE(!client.Get<PC::Overhead>(kSmallTarget)->health.has_value(), "[pvp-overhead-target-no-state] no state: no bar");
+    CHECK(client.Get<R::Shape2d>(PartsOf(client, kSmallTarget).bar)->vertices.empty());
+    CHECK_MESSAGE(client.Get<R::Mesh3d>(kSmallTarget) != nullptr, "it stands as it was");
+}
+
+TEST_CASE("client: overhead: an always target shows its name and its bar before any hit") {
+    Setup setup;
+    setup.Shown();
+    StandBefore(setup, {15.0F, 0.0F, 16.0F}, 3.0F);
+    K::World& client = setup.Client();
+    const auto* label = client.Get<PC::Overhead>(kBigTarget);
+    REQUIRE(label != nullptr);
+    CHECK_MESSAGE(label->label == "大きな的", "[pvp-overhead-target-name] " << label->label);
+    CHECK(label->bar == object_fps_pvp::present::OverheadPolicy::Always);
+    const LabelParts parts = PartsOf(client, kBigTarget);
+    REQUIRE(parts.name != 0);
+    REQUIRE(parts.bar != 0);
+    CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-target-always] its name");
+    const auto width = FillWidth(*client.Get<R::Shape2d>(parts.bar));
+    REQUIRE_MESSAGE(width.has_value(), "[pvp-overhead-target-always] its bar, full");
+    CHECK(*width == doctest::Approx(setup.presentation->overhead.label->bar->widthPixels).epsilon(0.01));
+    // Broken (the Match's state): drawn darker.
+    const R::Color8 whole = client.Get<R::Mesh3d>(kBigTarget)->color;
+    GameWorld(*setup.match).GetMut<PW::TargetState>(kBigTarget)->hp = 0;
+    GameWorld(*setup.match).GetMut<PW::TargetState>(kBigTarget)->brokenTick = TickOf(GameWorld(*setup.match));
+    REQUIRE(FramesUntil(setup, [&] { return client.Get<PW::TargetState>(kBigTarget)->brokenTick != 0; }));
+    CHECK_MESSAGE(client.Get<R::Mesh3d>(kBigTarget)->color.r < whole.r, "[pvp-target-broken-drawn] darker while broken");
+}
+
+// A target's name by the crosshair, its bar not (overhead-ui-followup declaration 1.7, N6).
+TEST_CASE("client: overhead: a target's name shows only when aimed at; its bar shows as before, aimed at or not") {
+    Setup setup;
+    setup.Shown();
+    K::World& client = setup.Client();
+    // 6 m before the big target and 2.5 m aside: on the picture, the crosshair beside it.
+    StandBefore(setup, {12.5F, 0.0F, 16.0F}, 6.0F);
+    const LabelParts big = PartsOf(client, kBigTarget);
+    REQUIRE(big.name != 0);
+    REQUIRE(big.bar != 0);
+    REQUIRE(Expected(client, client.Get<PC::Overhead>(kBigTarget)->anchor).has_value());
+    CHECK_MESSAGE(!NameShows(client, big.name), "[pvp-overhead-target-unaimed] not aimed at: no name");
+    CHECK_MESSAGE(FillWidth(*client.Get<R::Shape2d>(big.bar)).has_value(), "[pvp-overhead-target-bar-unaimed] the always bar shows");
+    // An engaged target (102, at (8, 0, 16): on the picture) hit while not aimed at: its bar shows.
+    constexpr K::EntityId kMiddleTarget = PW::SceneEntity(102);
+    Judged(setup, kMiddleTarget, 20'000);
+    REQUIRE(FramesUntil(setup, [&] {
+        const LabelParts small = PartsOf(client, kMiddleTarget);
+        return small.bar != 0 && FillWidth(*client.Get<R::Shape2d>(small.bar)).has_value();
+    }));
+    // Straight before the big target: its name.
+    StandBefore(setup, {15.0F, 0.0F, 16.0F}, 6.0F);
+    CHECK_MESSAGE(NameShows(client, big.name), "[pvp-overhead-target-aimed] aimed at: its name");
+}
+
+// The crosshair stops at what is drawn in front (overhead-ui-followup declaration 1.5, R-a), and a target broken by an
+// own shot is a kill (2.2).
+TEST_CASE("client: overhead: a nameless target in front holds the crosshair; an own shot that breaks a target is a kill") {
+    Setup setup;
+    setup.Shown();
+    K::World& client = setup.Client();
+    // The rival 1.5 m behind target 101 (1.8 m high, no name), the own player 6 m before it: the crosshair (1.6 m up)
+    // meets the target; the label over the rival's head stands above the target's top, in sight.
+    const GYO::Engine::Math::Vec3 small{2.5F, 0.0F, 16.0F};
+    StandBefore(setup, small, 6.0F);
+    const K::EntityId rival = RivalBeyond(setup, small, 1.5F);
+    REQUIRE(client.Get<PC::Overhead>(rival) != nullptr);
+    const LabelParts parts = PartsOf(client, rival);
+    REQUIRE(parts.name != 0);
+    REQUIRE(Expected(client, client.Get<PC::Overhead>(rival)->anchor).has_value());
+    CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-aim-blocked] the target in front holds the crosshair");
+    // The own shot breaks target 101: the kill's colour.
+    const auto& marker = *setup.presentation->hitFeedback.hitMarker;
+    const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
+    K::World& match = GameWorld(*setup.match);
+    const std::uint32_t whole = match.Get<PW::TargetState>(kSmallTarget)->hp;
+    Judged(setup, kSmallTarget, whole);
+    match.GetMut<PW::TargetState>(kSmallTarget)->brokenTick = TickOf(match);
+    bool kill = false;
+    for (int i = 0; i < 20 && !kill; ++i) {
+        setup.Frame();
+        const auto color = HitMarkerColor(client);
+        kill = color && color->r == byte(marker.kill->color[0]) && color->g == byte(marker.kill->color[1]) && color->b == byte(marker.kill->color[2]);
+    }
+    CHECK_MESSAGE(kill, "[pvp-kill-target-client] a broken target is a kill");
+}
+
+// The playtest of 2026-12-06: an own shot at a broken target showed the hit marker. Fired by the own click and judged by
+// the Match (JudgeShots): a broken target shows none; whole again, it does.
+TEST_CASE("client: overhead: an own shot at a broken target shows no hit marker; whole again, it does") {
+    Setup setup;
+    setup.Shown();
+    K::World& client = setup.Client();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    StandBefore(setup, {2.5F, 0.0F, 16.0F}, 3.0F);
+    setup.Frames(30);
+    // A click fires; the marker is watched while the Match's judgement reaches the Client.
+    const auto fire = [&] {
+        const std::uint32_t shots = match.Get<PW::PlayerCombat>(own)->shots;
+        I::MouseButtonInput click;
+        click.button = I::MouseButton::Left;
+        click.position = {640.0F, 360.0F};
+        bool marked = false;
+        for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+            click.state = state;
+            setup.Next().buttons.push_back(click);
+            setup.Frame();
+            marked = marked || HitMarkerColor(client).has_value();
+        }
+        for (int i = 0; i < 30; ++i) {
+            setup.Frame();
+            marked = marked || HitMarkerColor(client).has_value();
+        }
+        REQUIRE(match.Get<PW::PlayerCombat>(own)->shots == shots + 1);
+        return marked;
+    };
+    // Broken at the Match.
+    match.GetMut<PW::TargetState>(kSmallTarget)->hp = 0;
+    REQUIRE(FramesUntil(setup, [&] { return client.Get<PW::TargetState>(kSmallTarget)->brokenTick != 0; }));
+    // The marker of any earlier hit faded (64 frames a second here).
+    setup.Frames(static_cast<int>(setup.presentation->hitFeedback.hitMarker->seconds * 64) + 4);
+    REQUIRE_FALSE(HitMarkerColor(client).has_value());
+    CHECK_MESSAGE(!fire(), "[pvp-target-broken-no-marker] a shot at a broken target shows no hit marker");
+    CHECK(match.Get<PW::ShotRecord>(own)->target == 0);
+    // Whole again after its reset time: a shot at it shows the marker.
+    REQUIRE(FramesUntil(setup, [&] { return client.Get<PW::TargetState>(kSmallTarget)->brokenTick == 0; }, 600));
+    setup.Frames(30);
+    CHECK_MESSAGE(fire(), "[pvp-target-reset-marker] whole again: a shot at it shows the hit marker");
+    CHECK(match.Get<PW::ShotRecord>(own)->target == kSmallTarget);
+}
+
+TEST_CASE("client: overhead: what is drawn hides a name: a shut door, a target; the door's picture swung open shows it") {
+    Setup setup;
+    setup.Shown();
+    K::World& client = setup.Client();
+    // The rival 2 m beyond the shut door, the own player 2 m before it.
+    const GYO::Engine::Math::Vec3 door{14.5F, 0.0F, 4.0F};
+    StandBefore(setup, door, 2.0F);
+    const K::EntityId rival = RivalBeyond(setup, door, 2.0F);
+    REQUIRE(client.Get<PC::Overhead>(rival) != nullptr);
+    const LabelParts parts = PartsOf(client, rival);
+    REQUIRE(parts.name != 0);
+    CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-door-hides] the shut door stands between");
+    // Opened at the Match: while the picture swings it still stands between at first, then the name shows.
+    const auto shown = [&]() -> const PC::ShownDoor& { return client.Resource<PC::ClientDoors>()->doors.at(kArenaDoor); };
+    GameWorld(*setup.match).GetMut<PW::DoorState>(kArenaDoor)->open = 1;
+    REQUIRE(FramesUntil(setup, [&] { return shown().state && shown().state->open == 1; }));
+    CHECK_MESSAGE(shown().turned < 0.5F, "the picture has only begun to swing");
+    CHECK_MESSAGE(!NameShows(client, parts.name), "[pvp-overhead-door-drawn] as the door is drawn, not as its state says");
+    REQUIRE(FramesUntil(setup, [&] { return shown().turned == 1.0F; }));
+    setup.Frames(2);
+    CHECK_MESSAGE(NameShows(client, parts.name), "[pvp-overhead-door-open-shows] swung open, the name shows");
+    // Behind the pillar in the middle of the map: hidden (the walls come from the Sim World's picture).
+    const GYO::Engine::Math::Vec3 pillar{10.5F, 0.0F, 10.5F};
+    StandBefore(setup, pillar, 3.5F);
+    RivalBeyond(setup, pillar, 2.5F);
+    CHECK_MESSAGE(!NameShows(client, PartsOf(client, rival).name), "[pvp-overhead-wall-hides] the map's wall stands between");
+    // Behind the big target (2.4 m high): hidden.
+    const GYO::Engine::Math::Vec3 big{15.0F, 0.0F, 16.0F};
+    StandBefore(setup, big, 3.0F);
+    RivalBeyond(setup, big, 2.0F);
+    CHECK_MESSAGE(!NameShows(client, PartsOf(client, rival).name), "[pvp-overhead-target-hides] a target stands between");
+}
+
+// ---- Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7, 17.3): a Match that seats a connection once its
+// hand-in came (HandInMatch), as the Match program does.
+
+namespace {
+
+// The save a multiplayer test enters with: the core PvP loadout and a seventh entry the Match refuses (index 5).
+PC::PlayerSave MultiSave() {
+    PC::PlayerSave save;
+    save.carried = PlayerLoadout();
+    save.carried.push_back({"nailer_v2", "secondary", 12, 0});
+    save.stash = {{"nail_ammo", 0, 5}};
+    return save;
+}
+
+PC::PlayerSave ReadBack(const TempDirectory& directory) {
+    auto save = PC::ReadSave(PC::SavePath(directory.Utf8()));
+    REQUIRE_MESSAGE(save.has_value(), (save ? std::string() : PC::SaveText(save.error())));
+    return *save;
+}
+
+void WriteStart(const TempDirectory& directory, const PC::PlayerSave& save) {
+    std::filesystem::create_directories(directory.path);
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), save).has_value());
+}
+
+// A multiplayer game against a hand-in Match (its team rule: matchTeamRules), the player's directory given. adjust: the
+// test's change of the Client's start (its client.json).
+std::unique_ptr<Setup> MultiSetup(const TempDirectory& directory, const std::size_t matchTeamRules = 0, std::shared_ptr<const PW::GameContent> content = ShippedContent(),
+                                  std::shared_ptr<const PW::GameContent> matchContent = nullptr,
+                                  const std::function<void(PC::ClientStart&)>& adjust = {}) {
+    return std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, adjust, nullptr,
+                                   std::move(content), matchTeamRules, std::move(matchContent), HandInMatch());
+}
+
+bool Received(const TempDirectory& directory) {
+    const auto save = PC::ReadSave(PC::SavePath(directory.Utf8()));
+    return save && save->entry && save->entry->received;
+}
+
+std::size_t MatchItems(Setup& setup) {
+    std::size_t count = 0;
+    // The items a player holds (not those on the ground a mode places).
+    for (const K::EntityId id : GameWorld(*setup.match).Entities()) count += GameWorld(*setup.match).Get<PW::ItemIn>(id) != nullptr ? 1 : 0;
+    return count;
+}
+
+// The Match kills the own player (user 1): dead now, back after a few steps.
+void KillAtMatch(Setup& setup) {
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId player = PlayerOf(match, 1);
+    REQUIRE(player != 0);
+    auto combat = match.GetMut<PW::PlayerCombat>(player);
+    combat->life = object_fps_pvp::sim::LifeState::Dead;
+    combat->hp = 0;
+    combat->respawnTick = TickOf(match) + 20;
+}
+
+} // namespace
+
+TEST_CASE("client: multiplayer: once the content check passes the entry is written and the list handed in; the receipt empties the carried list") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory);
+    const std::uint64_t request = setup->Screen().entry ? setup->Screen().entry->request : 0;
+    REQUIRE_MESSAGE(request != 0, "[sv-entry-request] the game made an entry");
+    // Before the check passes: no hand-in, so no player at the Match, and the save as it was.
+    bool earlyPlayer = false;
+    bool earlyEntry = false;
+    for (int i = 0; i < 2000 && !setup->Client().Resource<PC::ClientView>()->mismatch.same; ++i) {
+        earlyPlayer = earlyPlayer || PlayerOf(GameWorld(*setup->match), 1) != 0;
+        earlyEntry = earlyEntry || ReadBack(directory).entry.has_value();
+        setup->Frame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    REQUIRE(setup->Client().Resource<PC::ClientView>()->mismatch.same);
+    CHECK_MESSAGE(!earlyPlayer, "[sv-hand-in-after-check] no player before the content check passed");
+    CHECK_MESSAGE(!earlyEntry, "[sv-entry-before-hand-in] no entry before the content check passed");
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }), "[sv-receipt-written]");
+    // What was handed in is the save's carried list, read at the first hand-in (safehouse phase 1 declaration, Q-T3).
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[sv-entry-at-hand-in]");
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(save.carried.empty(), "[sv-receipt-written] the carried list is the Match's now");
+    const std::vector<PC::StashedItem> stash = {{"nail_ammo", 0, 5}, {"nailer_v2", 12, 0}};
+    CHECK_MESSAGE(save.stash == stash, "[sv-receipt-written] the refused entry in the stash");
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 0}), "[sv-record-game-at-receipt]");
+    REQUIRE(save.entry);
+    CHECK_MESSAGE(save.entry->request == request, "[sv-entry-written]");
+    CHECK_MESSAGE(save.entry->match == 0x51aa07c3e2b94f10ULL, "[sv-entry-written] the Match's id");
+    CHECK(save.entry->user == 1);
+    CHECK(MatchItems(*setup) == 5);
+    CHECK(PlayerOf(GameWorld(*setup->match), 1) != 0);
+}
+
+TEST_CASE("client: multiplayer: the entry keeps how long its mode's Match holds a seat (the seat rules' hold_seconds)") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(7.5);
+    auto setup = MultiSetup(directory, 0, content, content);
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    CHECK_MESSAGE(ReadBack(directory).entry->holdSeconds == 7.5, "[ks-entry-hold] copied from the multiplayer end's seat rules");
+}
+
+TEST_CASE("client: multiplayer: the shipped seat rules keep the seat until the game ends: the entry has no hold_seconds") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory, 0);
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    CHECK_MESSAGE(!ReadBack(directory).entry->holdSeconds.has_value(), "[ks-entry-until-end] " << FileText(PC::SavePath(directory.Utf8())));
+}
+
+TEST_CASE("client: multiplayer: a Match of other content is handed nothing: the save stays as it was") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const std::string before = FileText(PC::SavePath(directory.Utf8()));
+    auto setup = MultiSetup(directory, 0, OtherRules(), ShippedContent());
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 2000));
+    setup->Frames(60);
+    CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[sv-mismatch-untouched] the save's bytes as they were");
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[sv-mismatch-untouched] nothing seated");
+}
+
+TEST_CASE("client: multiplayer: the settlement written back: the carried list is what came out, the deaths added, the entry cleared") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(60);
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200), "[sv-outcome-leaves]");
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(save.carried == PlayerLoadout(), "[sv-outcome-write-back] what the player carried out");
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[sv-outcome-deaths] the death in the same write");
+    CHECK_MESSAGE(!save.entry, "[sv-outcome-entry-cleared]");
+    setup->Frames(10);
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[sv-outcome-deaths-once] leaving does not add them again");
+}
+
+TEST_CASE("client: multiplayer: a game whose Match plays another stage is built again on it, the entry kept") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // The Client starts on the training stage (the first: --connect says none); the Match plays the field.
+    auto setup = MultiSetup(directory);
+    const std::uint64_t request = setup->Screen().entry->request;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().stage == "field"; }, 2000), "[pvp-stage-followed] " << setup->Screen().stage);
+    REQUIRE(setup->Screen().entry.has_value());
+    CHECK_MESSAGE(setup->Screen().entry->request == request, "[pvp-stage-followed] the same request");
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 2000), "[pvp-stage-followed] handed in on the Match's stage");
+}
+
+namespace {
+
+// The pause's way out (its focused button), then the leave's confirmation page.
+void AskLeave(Setup& setup) {
+    setup.Press(I::KeyCode::Escape);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->shown) break;
+        setup.Frames(1);
+    }
+    REQUIRE(setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root())->canvas == "pause");
+    CHECK_MESSAGE(setup.Binding("evacuate_label") == "この対戦を離れる", "[ks-leave-named] " << setup.Binding("evacuate_label"));
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    for (int i = 0; i < 400; ++i) {
+        const auto* state = setup.Client().Get<GYO::Engine::Ui::UiRootState>(setup.Root());
+        if (state != nullptr && state->shown) break;
+        setup.Frames(1);
+    }
+}
+
+} // namespace
+
+TEST_CASE("client: training: a multiplayer game on the training stage reads and writes nothing of the save") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = *training](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Client().Resource<PC::ClientView>()->mismatch.same; }, 2000));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 400), "[pvp-train-client-no-hand-in] seated");
+    setup->Frames(60);
+    CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->pending.empty(), "[pvp-train-client-no-hand-in] nothing handed in");
+    CHECK_MESSAGE(MatchItems(*setup) == 0, "[pvp-train-client-no-hand-in] empty-handed at the Match");
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items.empty(), "[pvp-train-client-no-hand-in] no carried list read");
+    // A death, counted by the Client: nothing of it is written either.
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    // The menu's leave, confirmed: the Match lets the player go (not into a held seat), the save byte for byte as it was.
+    setup->Shown();
+    AskLeave(*setup);
+    REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave", "[pvp-train-leave-tells-match] seated: the leave is confirmed");
+    setup->Press(I::KeyCode::Enter);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 400));
+    setup->Frames(10);
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[pvp-train-leave-tells-match] the Match let the player go");
+    CHECK_MESSAGE(GameWorld(*setup->match).Resource<PW::SeatedPlayers>()->vacant.empty(), "[pvp-train-leave-tells-match] no seat held");
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-leave-writes] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: training: a multiplayer game on the training stage ended by the Match goes back to the lobby, writing nothing") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = *training](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) != 0; }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200), "[pvp-train-outcome-leaves]");
+    CHECK_MESSAGE(setup->Screen().status.find("対戦が終わりました") != std::string::npos, "[pvp-train-outcome-leaves] " << setup->Screen().status);
+    setup->Frames(10);
+    // Left by the settlement: its death is not written either (WriteDeathsOnLeave).
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-train-leave-writes] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: multiplayer: built again on the Match's team rule, the entry is kept") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // The Match plays coop, the Client starts on survival (the first): the game is built again on coop.
+    const auto content = WithCoop(*ShippedContent(), false);
+    const auto coop = content->FindTeamRules("coop");
+    REQUIRE(coop.has_value());
+    auto setup = MultiSetup(directory, *coop, content, content);
+    const std::uint64_t request = setup->Screen().entry->request;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().teamRules == "coop"; }, 2000), "the game built again on coop");
+    REQUIRE(setup->Screen().entry.has_value());
+    CHECK_MESSAGE(setup->Screen().entry->request == request, "[sv-rebuild-keeps-entry] the same request");
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    // The list the first hand-in read from the save (safehouse phase 1 declaration, Q-T3).
+    CHECK_MESSAGE(setup->Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[sv-entry-at-hand-in]");
+    CHECK_MESSAGE(MatchItems(*setup) == 5, "[sv-rebuild-keeps-entry] one set of items at the Match");
+}
+
+TEST_CASE("client: multiplayer: while the Match is slow the hand-in is sent again; one receipt is written and nothing is made twice") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    setup->holdMatch = true;
+    setup->Frames(64 * 3);
+    setup->holdMatch = false;
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 400));
+    setup->Frames(120);
+    CHECK_MESSAGE(ReadBack(directory).record.games == 1, "[sv-resend-one-write]");
+    CHECK_MESSAGE(MatchItems(*setup) == 5, "[sv-resend-one-write] one set of items");
+    CHECK(PlayerOf(GameWorld(*setup->match), 1) != 0);
+    CHECK(setup->Screen().screen == PC::Screen::MultiGame);
+    CHECK_MESSAGE(GameWorld(*setup->match).Resource<N::NetInbox>()->delivered >= 2, "[sv-resend] the hand-in came again while the Match was slow");
+}
+
+TEST_CASE("client: multiplayer: no receipt within hand_in.give_up_seconds: ResumeMatch, the entry stays, the carried list as it was") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // A give-up shorter than the net's timeout (client.json's net.timeout_seconds): the game is left by the give-up. The
+    // Match holds a seat (the multiplayer end's seat rules): ResumeMatch has a game to join again.
+    constexpr double kGiveUp = 2.0;
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, [](PC::ClientStart& start) { start.config.handIn.giveUp = kGiveUp; });
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    setup->holdMatch = true;
+    int frames = 0;
+    while (setup->Screen().screen != PC::Screen::ResumeMatch && frames < 64 * 12) {
+        setup->Frame();
+        ++frames;
+    }
+    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::ResumeMatch, "[sv-give-up] [ks-give-up-resumes]");
+    CHECK_MESSAGE(frames >= static_cast<int>(kGiveUp * 64.0) - 4, "[sv-give-up] not before give_up_seconds: " << frames << " frames");
+    CHECK_MESSAGE(frames <= static_cast<int>(kGiveUp * 64.0) + 32, "[sv-give-up] at give_up_seconds, not at the net's timeout: " << frames << " frames");
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(save.entry.has_value(), "[sv-give-up-keeps-entry]");
+    CHECK(!save.entry->received);
+    CHECK_MESSAGE(save.carried == MultiSave().carried, "[sv-give-up-keeps-entry] the carried list not changed");
+    CHECK(save.record.games == 0);
+}
+
+TEST_CASE("client: multiplayer: a receipt that cannot be written leaves the game; the save as it was") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    setup->holdMatch = true;
+    // The player's directory becomes a file: the save at its path can be neither read nor written.
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    const std::string before = FileText((moved / "save.json").string());
+    setup->holdMatch = false;
+    const bool left = FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 400);
+    const std::string after = FileText((moved / "save.json").string());
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    CHECK_MESSAGE(left, "[sv-receipt-write-fails-leaves]");
+    CHECK_MESSAGE(after == before, "[sv-receipt-write-fails-leaves] the save as it was");
+    CHECK(!ReadBack(directory).entry->received);
+}
+
+TEST_CASE("client: multiplayer: two deaths, then the game left: the record's deaths +2, the rest as it was") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    for (int death = 0; death < 2; ++death) {
+        KillAtMatch(*setup);
+        setup->Frames(90);
+    }
+    const PC::PlayerSave before = ReadBack(directory);
+    setup->Client().ResourceMut<PC::ScreenRequest>()->next = PC::ScreenChange{.screen = PC::Screen::Lobby};
+    setup->Frame();
+    REQUIRE(setup->Screen().screen == PC::Screen::Lobby);
+    PC::PlayerSave after = ReadBack(directory);
+    CHECK_MESSAGE(after.record.deaths == before.record.deaths + 2, "[sv-leave-deaths] " << after.record.deaths);
+    after.record.deaths = before.record.deaths;
+    CHECK_MESSAGE(after == before, "[sv-leave-deaths] nothing else changed");
+}
+
+TEST_CASE("client: multiplayer: deaths that cannot be written when the game is left are said after the next screen's status") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    const PC::PlayerSave before = ReadBack(directory);
+    // The player's directory becomes a file: the save at its path can be neither read nor written.
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    setup->Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::Lobby, .status = "接続が切れました"};
+    setup->Frame();
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    REQUIRE(setup->Screen().screen == PC::Screen::Lobby);
+    const std::string status = setup->Screen().status;
+    CHECK_MESSAGE(status.starts_with("接続が切れました　死亡数を記録できません: "), "[sv-leave-deaths-failure-said] " << status);
+    CHECK_MESSAGE(ReadBack(directory) == before, "the save as it was");
+}
+
+// ---- ResumeMatch and the menu's leave (disconnect-keep-seat declaration 4.7, 4.10, 4.11; save-loadout declaration
+// 17.3, 17.4, 17.6): a Match that holds a seat (the multiplayer end's seat rules), the Client's own thresholds (client.json).
+
+namespace {
+
+constexpr std::uint64_t kMatchId = 0x51aa07c3e2b94f10ULL;
+
+// The Client's connection ends by its own timeout after a second of silence; ResumeMatch tries again every second.
+void QuickReconnect(PC::ClientStart& start) {
+    start.config.net.timeoutAfter = std::chrono::seconds(1);
+    start.config.net.handshakeTimeout = std::chrono::milliseconds(500);
+    start.config.reconnect.retry = 1.0;
+}
+
+// The memory link between the Client and the Match loses every datagram both ways (cut), or none.
+void CutLink(Setup& setup, const bool cut) {
+    N::MemoryLinkImpairment impairment;
+    impairment.lossPer10000 = cut ? 10000 : 0;
+    setup.first.first.SetOutgoingImpairment(impairment);
+    setup.first.second.SetOutgoingImpairment(impairment);
+}
+
+// The own player at the Match, and the connection that controls it (0: none).
+K::EntityId ControllerAtMatch(Setup& setup, const K::EntityId player) {
+    K::World& match = GameWorld(*setup.match);
+    for (const K::EntityId id : match.Entities()) {
+        const auto* controls = match.Get<N::PeerControls>(id);
+        if (controls != nullptr && controls->entity == player) return id;
+    }
+    return 0;
+}
+
+
+// A save with an entry of a game the player may still be in (the core PvP loadout already handed in when received).
+PC::PlayerSave EntrySave(const PC::SaveEntry& entry) {
+    PC::PlayerSave save = MultiSave();
+    if (entry.received) {
+        save.carried.clear();
+        save.record.games = 1;
+    }
+    save.entry = entry;
+    return save;
+}
+
+// The Client starting at the start screen (then afterSplash: the menu, unless the test says).
+std::unique_ptr<Setup> StartSetup(const TempDirectory& directory, std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt,
+                                  const std::function<void(PC::ClientStart&)>& adjust = {}) {
+    return std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Splash}, directory.Utf8(), gateway, std::vector<std::uint64_t>{}, 0,
+                                   [adjust](PC::ClientStart& start) {
+                                       start.afterSplash = PC::ScreenChange{.screen = PC::Screen::Menu};
+                                       QuickReconnect(start);
+                                       if (adjust) adjust(start);
+                                   },
+                                   nullptr, HoldContent(30.0), 0, HoldContent(30.0), HandInMatch());
+}
+
+} // namespace
+
+TEST_CASE("client: resume: what ends an attempt's connection: over, or tried again") {
+    using R = N::DisconnectReason;
+    using M = object_fps_pvp::match::AdmissionRefusal;
+    const auto refused = [](const M refusal) { return object_fps_pvp::match::EncodeAdmissionRefusal(refusal); };
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, refused(M::LeftMatch)) == PC::ResumeVerdict::Ended, "[ks-attempt-verdicts]");
+    CHECK(PC::JudgeAttemptEnd(R::Refused, refused(M::MatchFull)) == PC::ResumeVerdict::Ended);
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, refused(M::Expired)) == PC::ResumeVerdict::Retry, "[ks-expired-token-retries]");
+    CHECK(PC::JudgeAttemptEnd(R::Refused, refused(M::User)) == PC::ResumeVerdict::Retry);
+    for (const R reason : {R::ProtocolMismatch, R::FingerprintMismatch, R::StepLengthMismatch, R::IdRangeOverlap, R::ClosedByRemote}) {
+        CHECK_MESSAGE(PC::JudgeAttemptEnd(reason, "") == PC::ResumeVerdict::Ended, "[ks-attempt-verdicts] " << N::ToString(reason));
+    }
+    for (const R reason : {R::ChallengeFailed, R::HandshakeTimeout, R::Timeout}) {
+        CHECK_MESSAGE(PC::JudgeAttemptEnd(reason, "") == PC::ResumeVerdict::Retry, "[ks-attempt-verdicts] " << N::ToString(reason));
+    }
+}
+
+TEST_CASE("client: resume: a refusal is judged by its code, never by its text") {
+    using R = N::DisconnectReason;
+    using M = object_fps_pvp::match::AdmissionRefusal;
+    const auto judged = [](const M refusal) { return PC::JudgeAttemptEnd(R::Refused, object_fps_pvp::match::EncodeAdmissionRefusal(refusal)); };
+    // The token's refusals pass (a later attempt asks for a new token); the seat's do not.
+    for (const M refusal : {M::Length, M::Version, M::Signature, M::Match, M::User, M::Expired}) {
+        CHECK_MESSAGE(judged(refusal) == PC::ResumeVerdict::Retry, "[sv-refusal-token-retries] " << object_fps_pvp::match::AdmissionRefusalName(refusal));
+    }
+    CHECK_MESSAGE(judged(M::LeftMatch) == PC::ResumeVerdict::Ended, "[sv-refusal-left-ends]");
+    CHECK_MESSAGE(judged(M::MatchFull) == PC::ResumeVerdict::Ended, "[sv-refusal-full-ends]");
+    // A refusal without a code this build knows is the game's end, whatever its text says.
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "token expired") == PC::ResumeVerdict::Ended, "[sv-refusal-uncoded-ends] the text alone");
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "[refusal 99] token expired") == PC::ResumeVerdict::Ended, "[sv-refusal-uncoded-ends] an unknown code");
+    CHECK_MESSAGE(PC::JudgeAttemptEnd(R::Refused, "") == PC::ResumeVerdict::Ended, "[sv-refusal-uncoded-ends] no detail");
+}
+
+TEST_CASE("client: a game from a room whose Match never answers goes back saying the Match did not answer; --connect's words stay") {
+    for (const std::uint64_t room : {std::uint64_t{3}, std::uint64_t{0}}) {
+        CAPTURE(room);
+        PC::ScreenChange game = GameScreen();
+        game.room = room;
+        Setup setup(1, 4, 0, game, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) { start.config.net.handshakeTimeout = std::chrono::milliseconds(500); });
+        CutLink(setup, true);
+        REQUIRE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::MultiGame; }, 2000));
+        if (room != 0) {
+            CHECK_MESSAGE(setup.Screen().status == "対戦サーバーから応答がありません", "[pvp-game-handshake-from-room] " << setup.Screen().status);
+        } else {
+            CHECK_MESSAGE(setup.Screen().status == "Match から応答がありません。アドレスと Match の起動を確かめてください",
+                          "[pvp-game-handshake-from-room] " << setup.Screen().status);
+        }
+    }
+}
+
+TEST_CASE("client: resume: a connection that times out joins the game again: the same player, the same request, nothing written or made twice") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    const std::uint64_t request = setup->Screen().entry->request;
+    const K::EntityId player = PlayerOf(GameWorld(*setup->match), 1);
+    REQUIRE(player != 0);
+    KillAtMatch(*setup);
+    setup->Frames(10);
+    REQUIRE(setup->Client().Resource<PC::ClientView>()->ownPlayer != 0);
+    CutLink(*setup, true);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400), "[ks-timeout-resumes]");
+    CHECK_MESSAGE(setup->Screen().deaths == 1, "[ks-resume-deaths-carried] the game's death goes along: " << setup->Screen().deaths);
+    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-timeout-keeps-entry]");
+    CHECK(ReadBack(directory).record.deaths == 0);
+    CutLink(*setup, false);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup->Client()).playing; }, 2000),
+                    "[ks-resume-joins] " << setup->Screen().status);
+    REQUIRE(setup->Screen().entry.has_value());
+    CHECK_MESSAGE(setup->Screen().entry->request == request, "[ks-resume-same-request]");
+    CHECK_MESSAGE(setup->Screen().connect->userId == 1, "[ks-resume-entry-user]");
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ControllerAtMatch(*setup, player) != 0; }, 400), "[ks-resume-takes-over] the new connection controls it");
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == player, "[ks-resume-takes-over] the same player");
+    CHECK_MESSAGE(MatchItems(*setup) == 5, "[ks-resume-takes-over] nothing made twice");
+    const auto receipt = setup->Client().Resource<PC::ClientView>()->receipt;
+    REQUIRE(receipt.has_value());
+    CHECK_MESSAGE(receipt->intact, "[ks-resume-takes-over] the entry's receipt, intact");
+    setup->Frames(30);
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 0}), "[ks-resume-one-receipt] the receipt is not written again");
+    REQUIRE(save.entry.has_value());
+    CHECK(save.entry->request == request);
+    CHECK(save.entry->received);
+    // The game ends: its deaths are the ones before the reconnection too.
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200));
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-resume-deaths-carried] " << ReadBack(directory).record.deaths);
+    CHECK(!ReadBack(directory).entry);
+}
+
+// The item requests a Sim World leaves waiting (inventory-i4-move declaration 4.7): a drop that never got to the Match
+// before the connection was lost is sent again, by its number, by the next Sim World of the match, once it has its
+// player. (That a number asked again is answered from the Match's ledger, not carried out twice: ItemRequestTests.)
+TEST_CASE("client: resume: a drop that did not get through is sent again by the next Sim World; the Match carries it out once") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    // MultiSetup's, with the Match's results read (WithItemDriver).
+    auto setup = std::make_unique<Setup>(1, 4, 0, std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, QuickReconnect, nullptr,
+                                         content, 0, content, HandInMatch(), &WithItemDriver);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    K::World& match = GameWorld(*setup->match);
+    const auto& results = match.Resource<ItemDriver>()->results;
+    const PW::ItemRequestRecord& record = *match.Resource<PW::ItemRequestRecord>();
+    const K::EntityId player = PlayerOf(match, 1);
+    REQUIRE(player != 0);
+    const std::uint32_t slot = match.Get<PW::ActiveItem>(player)->slot;
+    REQUIRE(slot != 0);
+    K::EntityId inHand = 0;
+    for (const K::EntityId id : *match.Get<PW::HeldItems>(player)) {
+        if (match.Get<PW::ItemIn>(id)->slot == slot) inHand = id;
+    }
+    REQUIRE(inHand != 0);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).captured; }, 400), "the game has the pointer: the keys are the player's");
+    // What the Client sends is lost; the Match is still heard (the Client's controls stay fresh: the press is taken).
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    setup->first.second.SetOutgoingImpairment(lost);
+    setup->Next().keys.push_back(Key(I::KeyCode::G));
+    setup->Frame();
+    setup->Next().keys.push_back(Key(I::KeyCode::G, I::ButtonState::Released));
+    setup->Frames(10);
+    REQUIRE_MESSAGE(record.KeptOf(1) == nullptr, "the drop did not get to the Match");
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    CutLink(*setup, false);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup->Client()).playing; }, 2000));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return match.Get<PW::OnGround>(inHand) != nullptr; }, 400),
+                    "[pvp-i4m-resend] the next Sim World sent it again: the Match dropped it");
+    REQUIRE(record.KeptOf(1) != nullptr);
+    CHECK_MESSAGE(record.KeptOf(1)->size() == 1U, "[pvp-i4m-resend] one request, carried out once");
+    REQUIRE(FramesUntil(*setup, [&] { return results.size() == 1U; }));
+    CHECK(results.front().request == record.KeptOf(1)->front().request);
+    CHECK(!results.front().refused);
+    setup->Frames(30);
+    CHECK_MESSAGE(results.size() == 1U, "[pvp-i4m-resend] answered once: the result ended its wait");
+}
+
+TEST_CASE("client: resume: a Match that closes the connection is not joined again: back to the lobby, the entry kept") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    K::World& match = GameWorld(*setup->match);
+    std::optional<std::uint32_t> connection;
+    for (const K::EntityId id : match.Entities()) {
+        const auto* peer = match.Get<N::Peer>(id);
+        if (peer != nullptr && peer->userId == 1) connection = peer->connectionId;
+    }
+    REQUIRE(connection.has_value());
+    setup->match->Buffer().Find<N::NetService>()->Server()->Close(*connection);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }));
+    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::Lobby, "[ks-closed-not-resumed] " << static_cast<int>(setup->Screen().screen));
+    setup->Frames(60);
+    CHECK_MESSAGE(setup->client->Buffer().Find<N::NetService>()->Client() == nullptr, "[ks-closed-not-resumed] no new connection");
+    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-closed-keeps-entry]");
+}
+
+TEST_CASE("client: resume: the Match's seat given up before the attempt: the game is over, the entry cleared, the leaving one death") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    // The Match holds the seat a quarter second (its own value, put into its rules after the rules digest was taken: both
+    // ends agree on the content), from its own timeout of the connection (net's 10 s): the link stays cut until the
+    // player departed there.
+    auto setup = MultiSetup(directory, 0, HoldContent(30.0), HoldContent(30.0), QuickReconnect);
+    GameWorld(*setup->match).ResourceMut<PW::GameRules>()->tables.seat.holdSeconds = 0.25;
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) == 0; }, 64 * 12));
+    CHECK(ReadBack(directory).entry.has_value());
+    CutLink(*setup, false);
+    // Refused at once ("left the match"), not tried again until the hold runs out.
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 64 * 5), "[ks-resume-ended]");
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(!save.entry, "[ks-resume-ended] the entry cleared");
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[ks-resume-ended-death] the leaving is a death (the receipt was written)");
+    CHECK(save.carried.empty());
+    CHECK(OrphanItems(GameWorld(*setup->match)).empty());
+}
+
+TEST_CASE("client: resume: a Match other than the entry's is handed nothing: the game is over") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    const K::EntityId player = PlayerOf(GameWorld(*setup->match), 1);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    // The save's entry names another Match (as when the address now runs another game).
+    PC::PlayerSave other = ReadBack(directory);
+    other.entry->match = kMatchId + 1;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), other).has_value());
+    CutLink(*setup, false);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 3000), "[ks-match-id-checked]");
+    CHECK_MESSAGE(setup->Screen().status.find("別の対戦") != std::string::npos, "[ks-match-id-checked] " << setup->Screen().status);
+    CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-match-id-checked] the entry cleared");
+    CHECK_MESSAGE(ControllerAtMatch(*setup, player) == 0, "[ks-match-id-checked] nothing handed in: the player is not taken over");
+}
+
+TEST_CASE("client: resume: the menu's leave: confirmed, the save written first, the Match lets the player go at once; the menu") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Shown();
+    AskLeave(*setup);
+    REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave", "[ks-leave-confirm]");
+    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-leave-confirm] nothing written before the confirmation");
+    setup->Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-leave-goes] " << setup->Screen().status);
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[ks-leave-departs] the Match let the player go, not into a held seat");
+    CHECK(OrphanItems(GameWorld(*setup->match)).empty());
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(!save.entry, "[ks-leave-entry-cleared]");
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[ks-leave-death] the leaving is a death");
+    setup->Frames(10);
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[ks-leave-death] written once");
+}
+
+TEST_CASE("client: resume: the pause's leave clicked with the mouse: the click is the button's, the pointer stays the player's") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Shown();
+    // The game has the pointer (taken as the loading screen went), then Escape gives it back with the pause.
+    REQUIRE(PC::StatusOf(setup->Client()).captured);
+    setup->Press(I::KeyCode::Escape);
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "pause"); }, 400));
+    REQUIRE_FALSE(PC::StatusOf(setup->Client()).captured);
+    // この対戦を離れる clicked: the leave's confirmation, and the pointer still the player's to click its buttons.
+    ClickAt(*setup, ElementCentre(*setup, "evacuate"));
+    REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "leave"); }, 400));
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] the button's click did not take the pointer");
+    CHECK(setup->Client().Resource<W::WindowRequest>()->cursorVisible);
+    CHECK(setup->Client().Resource<W::WindowRequest>()->cursorGrab == W::CursorGrab::None);
+    // A click under the confirmation, off its buttons, is the box's too.
+    ClickAt(*setup, {20.0F, 20.0F});
+    setup->Frames(2);
+    CHECK_FALSE_MESSAGE(PC::StatusOf(setup->Client()).captured, "[ui-click-not-game] a click under the leave's box");
+    // The pointer is free to press 離れる on the confirmation.
+    ClickAt(*setup, ElementCentre(*setup, "leave"));
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ui-click-not-game] " << setup->Screen().status);
+}
+
+TEST_CASE("client: resume: the leave waits for the Match's answer: a LeaveMatch that does not get through at first gets through later") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Shown();
+    AskLeave(*setup);
+    REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave");
+    // Nothing from the Client reaches the Match for a while (half a second: under the leave's wait, and the Match's
+    // timeout).
+    N::MemoryLinkImpairment lost;
+    lost.lossPer10000 = 10000;
+    setup->first.second.SetOutgoingImpairment(lost);
+    setup->Press(I::KeyCode::Enter);
+    setup->Frames(32);
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) != 0, "the Match has heard nothing yet");
+    setup->first.second.SetOutgoingImpairment({});
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400));
+    setup->Frames(10);
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->match), 1) == 0, "[ks-leave-waits] the Match let the player go, not into a held seat");
+}
+
+TEST_CASE("client: resume: a leave whose save cannot be written stays in the game and sends nothing") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Shown();
+    AskLeave(*setup);
+    REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "leave");
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    setup->Press(I::KeyCode::Enter);
+    setup->Frames(120);
+    const bool stayed = setup->Screen().screen == PC::Screen::MultiGame;
+    const std::string said = setup->Binding("leave_status");
+    const bool kept = PlayerOf(GameWorld(*setup->match), 1) != 0 && ControllerAtMatch(*setup, PlayerOf(GameWorld(*setup->match), 1)) != 0;
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    CHECK_MESSAGE(stayed, "[ks-leave-write-first] the player stays");
+    CHECK_MESSAGE(said.find("離れられません") != std::string::npos, "[ks-leave-write-first] " << said);
+    CHECK_MESSAGE(kept, "[ks-leave-write-first] no LeaveMatch: the Match still has the player, controlled");
+    CHECK(ReadBack(directory).entry.has_value());
+}
+
+TEST_CASE("client: resume: at the start an entry joins its game first, as the entry's user with its request; given up, the menu") {
+    TempDirectory directory;
+    PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryAddress{"127.0.0.1:47000"}, 0.5, true};
+    WriteStart(directory, EntrySave(entry));
+    auto setup = StartSetup(directory);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400), "[ks-start-resumes]");
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 100));
+    REQUIRE(setup->Screen().connect.has_value());
+    CHECK_MESSAGE(setup->Screen().connect->userId == 7, "[ks-resume-entry-user] the entry's user, not the Client's own");
+    const auto* address = std::get_if<GYO::Engine::OS::SocketAddress>(&setup->Screen().connect->server);
+    CHECK_MESSAGE((address != nullptr && address->ToString() == "127.0.0.1:47000"), "[ks-resume-entry-address]");
+    REQUIRE(setup->Screen().entry.has_value());
+    CHECK_MESSAGE(setup->Screen().entry->request == entry.request, "[ks-resume-entry-request]");
+    CHECK(setup->Screen().entry->receipt);
+    // Nobody answers at that address: the entry's hold_seconds from the flow's start, then the menu.
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-resume-gives-up]");
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(!save.entry, "[ks-resume-gives-up] the entry cleared");
+    CHECK_MESSAGE(save.record.deaths == 1, "[ks-resume-gives-up] received: the leaving is a death");
+}
+
+TEST_CASE("client: resume: an entry without hold_seconds is not given up by time: nobody answers, it is tried again") {
+    TempDirectory directory;
+    PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryAddress{"127.0.0.1:47000"}, std::nullopt, true};
+    WriteStart(directory, EntrySave(entry));
+    auto setup = StartSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    const bool ended = FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 64 * 3);
+    CHECK_FALSE_MESSAGE(ended, "[ks-resume-until-end] " << setup->Screen().status);
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[ks-resume-until-end] the attempt still waits for its handshake");
+    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-resume-until-end] the entry kept");
+}
+
+TEST_CASE("client: resume: at the start an entry not received gives up without a death; the carried list as it was") {
+    TempDirectory directory;
+    PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryAddress{"127.0.0.1:47000"}, 0.25, false};
+    WriteStart(directory, EntrySave(entry));
+    auto setup = StartSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 400));
+    CHECK_MESSAGE(setup->Screen().entry->items == MultiSave().carried, "[ks-resume-entry-items] the save's carried list, not handed in yet");
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400));
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK(!save.entry);
+    CHECK_MESSAGE(save.record == PC::PlayerRecord{}, "[ks-resume-not-received] no death");
+    CHECK(save.carried == MultiSave().carried);
+}
+
+TEST_CASE("client: resume: through the entry's Gateway: a new connect from the room; an ended match ends it; trouble is tried again") {
+    FakeGateway gateway;
+    const auto entryAt = [&gateway](const std::uint64_t user) {
+        return PC::SaveEntry{0x9f3c2a7b11d04e58ULL, kMatchId, user, PC::EntryRoom{3, gateway.Address().ToString()}, 30.0, true};
+    };
+    SUBCASE("the room's connect: an attempt as the entry's user, with the room's token") {
+        TempDirectory directory;
+        WriteStart(directory, EntrySave(entryAt(7)));
+        gateway.StartRoom();
+        auto setup = StartSetup(directory);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 400), "[ks-resume-gateway-connect]");
+        CHECK_MESSAGE(Asked(gateway, "GET", "/v1/rooms/3"), "[ks-resume-gateway-connect] the room read at the entry's Gateway");
+        const PC::ScreenChange& attempt = setup->Screen();
+        CHECK(attempt.room == 3);
+        CHECK(attempt.connect->userId == 7);
+        CHECK(attempt.connect->token == std::vector<std::byte>{std::byte{0x00}, std::byte{0xff}});
+        CHECK(attempt.entry->request == 0x9f3c2a7b11d04e58ULL);
+    }
+    SUBCASE("a match that ended (410): the entry cleared, the leaving a death, the menu") {
+        TempDirectory directory;
+        WriteStart(directory, EntrySave(entryAt(7)));
+        gateway.EndMatch();
+        auto setup = StartSetup(directory);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-entry-cleared-on-410]");
+        CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-entry-cleared-on-410]");
+        CHECK(ReadBack(directory).record.deaths == 1);
+        CHECK(setup->Screen().status == "対戦は終わりました");
+    }
+    SUBCASE("the room's connect is another user's: this profile cannot join it") {
+        TempDirectory directory;
+        WriteStart(directory, EntrySave(entryAt(9)));
+        gateway.StartRoom();
+        auto setup = StartSetup(directory);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400), "[ks-resume-other-user]");
+        CHECK(!ReadBack(directory).entry);
+    }
+    SUBCASE("the Gateway in trouble until the entry's hold_seconds: the game given up") {
+        TempDirectory directory;
+        PC::SaveEntry entry = entryAt(7);
+        entry.holdSeconds = 1.5;
+        WriteStart(directory, EntrySave(entry));
+        gateway.FailRoomReads(true);
+        auto setup = StartSetup(directory);
+        REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 64 * 4), "[ks-resume-hold-gives-up]");
+        CHECK(!ReadBack(directory).entry);
+    }
+    SUBCASE("the Gateway's trouble (503): asked again after retry_seconds, the entry kept") {
+        TempDirectory directory;
+        WriteStart(directory, EntrySave(entryAt(7)));
+        gateway.FailRoomReads(true);
+        auto setup = StartSetup(directory);
+        const auto reads = [&] {
+            int n = 0;
+            for (const auto& seen : gateway.Requests()) n += seen.method == "GET" && seen.target == "/v1/rooms/3" ? 1 : 0;
+            return n;
+        };
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return reads() >= 2; }, 400), "[ks-resume-retries]");
+        CHECK(setup->Screen().screen == PC::Screen::ResumeMatch);
+        CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[ks-resume-retries] the entry kept");
+    }
+}
+
+TEST_CASE("client: resume: キャンセル asks once; 放棄する gives the game up (the entry cleared, a death); 待つ goes back") {
+    TempDirectory directory;
+    PC::SaveEntry entry{0x9f3c2a7b11d04e58ULL, kMatchId, 7, PC::EntryRoom{3, "127.0.0.1:1"}, 30.0, true};
+    WriteStart(directory, EntrySave(entry));
+    // The room's Gateway answers nobody (port 1): the screen stays while its reads fail.
+    auto setup = StartSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    setup->Load();
+    REQUIRE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "resume");
+    setup->Press(I::KeyCode::Enter);
+    setup->Load();
+    REQUIRE_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "resume_cancel", "[ks-resume-cancel-asks]");
+    // 待つ (the focused button): back to waiting.
+    setup->Press(I::KeyCode::Enter);
+    setup->Load();
+    CHECK_MESSAGE(setup->Client().Get<GYO::Engine::Ui::UiRoot>(setup->Root())->canvas == "resume", "[ks-resume-cancel-waits]");
+    CHECK(ReadBack(directory).entry.has_value());
+    setup->Press(I::KeyCode::Enter);
+    setup->Load();
+    setup->Press(I::KeyCode::Tab);
+    setup->Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 60), "[ks-resume-abandon]");
+    CHECK_MESSAGE(!ReadBack(directory).entry, "[ks-resume-abandon] the entry cleared");
+    CHECK(ReadBack(directory).record.deaths == 1);
+}
+
+// The number key 2 changes to the AK (weapon-switch declaration 4.3): the Match changes, and the first person follows
+// it -- the AK's parts shown and posed in its own model's nodes, the Nailer's off the camera's layers.
+TEST_CASE("client: the key 2 changes to the AK in slot 2: the Match changes, the first person shows the AK's parts posed and hides the Nailer's; the key is one change") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    // The AK in its secondary slot, put in at the Match (the entry's list gives the Nailer only).
+    K::World& match = GameWorld(*setup.match);
+    const PW::CarriedPlan plan = PW::PlanCarried(*match.Resource<PW::GameRules>(), match.Get<PW::Owner>(own)->userId,
+                                                 std::vector<PW::CarriedItem>{{"patchwood_ak", "secondary", 30, 0}});
+    REQUIRE(plan.refused.empty());
+    K::EntityId nextItem = 7'000'001;
+    const PW::ActiveItem before = *match.Get<PW::ActiveItem>(own);
+    PW::PutCarried(match, own, plan, nextItem);
+    *match.GetMut<PW::ActiveItem>(own) = before;  // the Nailer stays in hand
+    setup.Frames(30);
+    setup.Press(I::KeyCode::Digit2);
+    setup.Next().keys.push_back(Key(I::KeyCode::Digit2, I::ButtonState::Released));
+    setup.Frames(120);
+    CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 2U, "[ws-client-key] the Match changed to slot 2");
+    std::size_t akShown = 0;
+    std::size_t nailerShown = 0;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        const auto* pose = setup.Client().Get<R::SkinPose>(id);
+        const auto* layers = setup.Client().Get<R::RenderLayers>(id);
+        if (mesh == nullptr || pose == nullptr || layers == nullptr || setup.Client().Get<K::ChildOf>(id) == nullptr) continue;
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model == nullptr) continue;
+        if (model->Id().Text() == "object_fps_pvp.model.patchwood_ak" && layers->mask != 0U) {
+            ++akShown;
+            CHECK_MESSAGE(pose->nodes.size() == setup.presentation->viewmodels[1].models[0].model->nodes.size(), "[ws-client-ak-posed]");
+        }
+        if (model->Id().Text() == "object_fps_pvp.model.nailer_v2" && layers->mask != 0U) ++nailerShown;
+    }
+    CHECK_MESSAGE(akShown == setup.presentation->viewmodels[1].models[0].model->meshes.size(), "[ws-client-ak-shown] " << akShown);
+    CHECK_MESSAGE(nailerShown == 0U, "[ws-client-nailer-hidden] " << nailerShown);
+    // Dead and respawned: the first weapon slot in hand, and it stays there (the key was one change, not a held one).
+    {
+        PW::PlayerCombat& combat = *match.GetMut<PW::PlayerCombat>(own);
+        combat.hp = 0;
+        combat.life = sim::LifeState::Dead;
+        combat.respawnTick = TickOf(match) + 4;
+    }
+    setup.Frames(10);
+    REQUIRE(match.Get<PW::PlayerCombat>(own)->life == sim::LifeState::Alive);
+    setup.Frames(120);
+    CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 1U, "[ws-client-select-once] after the respawn the Nailer stays in hand");
+}
+
+namespace {
+
+// Nothing renders the mixer in a test: take and play out what was sent so far (5 s).
+void DrainMixer(GYO::Engine::Audio::Mixer& mixer) {
+    std::vector<std::int16_t> drained(2U * GYO::Engine::Audio::kSampleRate * 5U);
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(drained.data(), drained.size()), GYO::Engine::Time::MonotonicClock::now());
+}
+
+// Where in its clip each play sent since the last render starts: one frame is rendered, which takes them; a play whose
+// time has passed starts at once (late) and has mixed this one frame, one not yet due waits (the schedule delay) where it
+// will start. A playhead counts from the clip's first frame. The plays are found by their handles: the submitter's index
+// plus one in the top 7 bits and its sequence below (Mixer.hpp, SoundHandle), as the Client keeps none.
+std::vector<std::uint32_t> PlayStarts(GYO::Engine::Audio::Mixer& mixer) {
+    namespace AU = GYO::Engine::Audio;
+    std::vector<std::int16_t> one(2U);
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(one.data(), one.size()), GYO::Engine::Time::MonotonicClock::now());
+    std::vector<std::uint32_t> starts;
+    const std::uint64_t submitted = mixer.Stats().submitted;
+    for (std::uint64_t submitter = 1; submitter <= 64; ++submitter) {
+        for (std::uint64_t sequence = 1; sequence <= submitted; ++sequence) {
+            const AU::Playhead head = mixer.PlayheadOf(AU::SoundHandle{(submitter << 57) | sequence});
+            if (head.status == AU::Playhead::Status::Scheduled) starts.push_back(head.clipFrame);
+            if (head.status == AU::Playhead::Status::Playing) starts.push_back(head.clipFrame - 1U);
+        }
+    }
+    return starts;
+}
+
+} // namespace
+
+// v8-arch-gyo2-shot-sound-sync-offset: a shot's sound starts at the shot from its sync point on -- the play skips the
+// frames of its clip before it (PlayRequest::clipOffset), seen at the Client's mixer as where the play starts.
+TEST_CASE("client: a shot's sound is played from its sync point on") {
+    constexpr float kSync = 0.1F; // within the shipped gun_shoot clip (0.32 s)
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
+            if (viewmodel.shotSound) viewmodel.shotSound->syncSeconds = kSync;
+        }
+    };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::World& match = GameWorld(*setup.match);
+    setup.Frames(120);
+    REQUIRE(PW::WieldedOf(setup.Sim(), own)->weapon == 0U); // the Nailer
+    auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    namespace AU = GYO::Engine::Audio;
+    DrainMixer(*mixer);
+    const std::uint32_t shots = match.Get<PW::PlayerCombat>(own)->shots;
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+        click.state = state;
+        setup.Next().buttons.push_back(click);
+        setup.Frame();
+    }
+    setup.Frames(30);
+    REQUIRE(match.Get<PW::PlayerCombat>(own)->shots == shots + 1);
+    const std::vector<std::uint32_t> starts = PlayStarts(*mixer);
+    const std::uint32_t expected = static_cast<std::uint32_t>(std::lround(kSync * AU::kSampleRate));
+    const bool fromSync = std::find(starts.begin(), starts.end(), expected) != starts.end();
+    CAPTURE(starts.size());
+    CHECK_MESSAGE(fromSync, "[pvp-shot-sound-sync] a play starts " << expected << " frames into its clip");
+}
+
+// v8-arch-gyo2-unarmed-punch-review-fixes: a reload's sound is aligned as a shot's -- its sync point at its event; a
+// play that starts after its sync before the event (here the reload begins at its event, 0.2 s after that time) starts
+// that far into its clip, not from its start.
+TEST_CASE("client: a reload's sound that starts after its time starts that far into its clip") {
+    constexpr float kSync = 0.2F; // within the shipped reload clip
+    setupPresentation = [](PC::PresentationContent& presentation) {
+        for (PC::ViewmodelDefinition& viewmodel : presentation.viewmodels) {
+            if (viewmodel.reloadSound.clip.empty()) continue;
+            viewmodel.magazineInSeconds = 0.0F; // the event at the reload's start
+            viewmodel.reloadSound.syncSeconds = kSync;
+        }
+    };
+    Setup setup;
+    setupPresentation = nullptr;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::World& match = GameWorld(*setup.match);
+    setup.Frames(120);
+    REQUIRE(PW::WieldedOf(setup.Sim(), own)->weapon == 0U); // the Nailer
+    const K::EntityId nailer = PW::HeldWeapon(match, own);
+    REQUIRE(nailer != 0);
+    // One round out (and nails carried), so R reloads.
+    REQUIRE(match.Get<PW::Magazine>(nailer)->rounds > 0U);
+    match.GetMut<PW::Magazine>(nailer)->rounds -= 1;
+    REQUIRE(PW::CarriedRounds(match, own, PW::WieldedOf(match, own)->rules.magazine->caliber) > 0U);
+    setup.Frames(10);
+    auto* mixer = setup.client->Buffer().Find<GYO::Engine::Audio::Mixer>();
+    REQUIRE(mixer != nullptr);
+    namespace AU = GYO::Engine::Audio;
+    DrainMixer(*mixer);
+    setup.Press(I::KeyCode::R);
+    setup.Next().keys.push_back(Key(I::KeyCode::R, I::ButtonState::Released));
+    setup.Frames(10);
+    REQUIRE_MESSAGE(match.Get<PW::WeaponTiming>(nailer)->reloadEndTick != 0U, "the reload began");
+    // The frame that first shows the reload is at or after its start: the play starts at least the sync into its clip
+    // (less a step's rounding of the reload's start), not at its first frame.
+    const std::vector<std::uint32_t> starts = PlayStarts(*mixer);
+    const auto lowest = static_cast<std::uint32_t>(std::lround((kSync - 0.05F) * AU::kSampleRate));
+    const auto highest = static_cast<std::uint32_t>(std::lround((kSync + 1.0F) * AU::kSampleRate));
+    const bool intoClip = std::any_of(starts.begin(), starts.end(), [&](const std::uint32_t at) { return at >= lowest && at <= highest; });
+    CAPTURE(starts.size());
+    for (const std::uint32_t at : starts) CAPTURE(at);
+    CHECK_MESSAGE(intoClip, "[pvp-reload-sound-late] a play starts between " << lowest << " and " << highest << " frames into its clip");
+}
+
+// A shot sounds its weapon's shot sound (unarmed-punch declaration 4.8): the fists have none, so a punch, the own or
+// another player's, is silent; the other player's Nailer is heard.
+TEST_CASE("client: a punch is silent, the own and the other player's; the other player's Nailer shot is heard") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId rival = PlayerOf(match, 2);
+    REQUIRE(rival != 0);
+    // Both empty-handed at the Match: the fists.
+    *match.GetMut<PW::ActiveItem>(own) = PW::ActiveItem::Holding(0);
+    *match.GetMut<PW::ActiveItem>(rival) = PW::ActiveItem::Holding(0);
+    setup.Frames(120);
+    REQUIRE(PW::WieldedOf(setup.Sim(), own)->weapon == 2U);
+    // The own punch.
+    const std::uint32_t shots = match.Get<PW::PlayerCombat>(own)->shots;
+    const std::uint64_t ownBefore = SoundsSubmitted(*setup.client);
+    I::MouseButtonInput click;
+    click.button = I::MouseButton::Left;
+    click.position = {640.0F, 360.0F};
+    for (const I::ButtonState state : {I::ButtonState::Pressed, I::ButtonState::Released}) {
+        click.state = state;
+        setup.Next().buttons.push_back(click);
+        setup.Frame();
+    }
+    setup.Frames(30);
+    REQUIRE(match.Get<PW::PlayerCombat>(own)->shots == shots + 1);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == ownBefore, "[pvp-punch-silent] the own punch: " << SoundsSubmitted(*setup.client) - ownBefore);
+    // The other player punches over a second (two punches on its cooldown).
+    PW::PlayerInput fire;
+    fire.present = 1;
+    fire.yaw = match.Get<PW::PlayerBody>(rival)->yaw;
+    fire.Press(PW::kPressFire, true);
+    const std::uint32_t rivalShots = match.Get<PW::PlayerCombat>(rival)->shots;
+    const std::uint64_t remoteBefore = SoundsSubmitted(*setup.client);
+    setup.otherInput = fire;
+    setup.Frames(60);
+    setup.otherInput.reset();
+    setup.Frames(30);
+    REQUIRE(match.Get<PW::PlayerCombat>(rival)->shots > rivalShots);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == remoteBefore,
+                  "[pvp-remote-punch-silent] the other player's punches: " << SoundsSubmitted(*setup.client) - remoteBefore);
+    // Its Nailer in hand again: its shots are heard.
+    *match.GetMut<PW::ActiveItem>(rival) = PW::ActiveItem::Holding(1);
+    setup.Frames(60);
+    const std::uint64_t nailerBefore = SoundsSubmitted(*setup.client);
+    const std::uint32_t nailerShots = match.Get<PW::PlayerCombat>(rival)->shots;
+    setup.otherInput = fire;
+    setup.Frames(20);
+    setup.otherInput.reset();
+    setup.Frames(30);
+    REQUIRE(match.Get<PW::PlayerCombat>(rival)->shots > nailerShots);
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) > nailerBefore, "[pvp-remote-shot-heard] the other player's Nailer");
+}
+
+// F held (unarmed-punch declaration 4.9.1): held to controls.json's seconds the Match holsters (the default weapon in
+// hand), and the Client hears the holster and the draw; held shorter, nothing.
+TEST_CASE("client: F held to its seconds holsters the Nailer at the Match, heard as a holster and a draw; F held shorter does nothing") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(own != 0);
+    K::World& match = GameWorld(*setup.match);
+    REQUIRE(*match.Get<PW::ActiveItem>(own) == PW::ActiveItem::Holding(1));
+    setup.Frames(30);
+    const double hold = setup.presentation->controls.holsterHoldSeconds;
+    const int frames = static_cast<int>(std::ceil(hold * 60.0));
+    // Held for half its seconds: nothing.
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Pressed));
+    setup.Frames(frames / 2);
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Released));
+    setup.Frames(60);
+    CHECK_MESSAGE(*match.Get<PW::ActiveItem>(own) == PW::ActiveItem::Holding(1), "[ws-client-holster-short] held shorter: no change");
+    // Held past its seconds: the holster, heard once as a holster and once as a draw.
+    const std::uint64_t soundsBefore = SoundsSubmitted(*setup.client);
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Pressed));
+    setup.Frames(frames + 10);
+    setup.Next().keys.push_back(Key(I::KeyCode::F, I::ButtonState::Released));
+    setup.Frames(90);
+    CHECK_MESSAGE(match.Get<PW::ActiveItem>(own)->slot == 0U, "[ws-client-holster] the default weapon in hand at the Match");
+    CHECK_MESSAGE(!match.Get<PW::ActiveItem>(own)->Changing(), "[ws-client-holster] the change done");
+    CHECK_MESSAGE(SoundsSubmitted(*setup.client) == soundsBefore + 2,
+                  "[ws-client-holster-sound] the holster and the draw: " << SoundsSubmitted(*setup.client) - soundsBefore);
+}
+
+// The safehouse (safehouse phase 1 declaration S1-g): its merchant, stash chest and gate drawn as boxes; at the gate the
+// prompt says how many of the players there have set off; when all have, the leg ends: a multiplayer game goes back to
+// the lobby, a single player's to its room on the same expedition, and neither touches the save (the safehouse stage
+// takes nothing). The gate stands at x 16.7 to 16.9, z 6.3 to 7.7.
+namespace {
+
+std::size_t SafehouseStage() {
+    const auto stage = ShippedContent()->FindStage("safehouse");
+    REQUIRE(stage.has_value());
+    return *stage;
+}
+
+std::string Prompt(Setup& setup) { return setup.Client().Resource<PC::FocusCard>()->action; }
+
+// A multiplayer game on the safehouse of a content, its save as MultiSave() in directory: the own player (user 1) and
+// the other (user 2) placed at the gate as the S1 case places them.
+std::unique_ptr<Setup> SafehouseGame(const TempDirectory& directory, std::shared_ptr<const PW::GameContent> content) {
+    WriteStart(directory, MultiSave());
+    return std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                   std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content), 0, nullptr,
+                                   [stage = SafehouseStage()](PW::WorldOptions& options) {
+                                       HandInMatch()(options);
+                                       options.stage = stage;
+                                   });
+}
+
+void TapE(Setup& setup) {
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(I::KeyCode::E, I::ButtonState::Released));
+    setup.Frame();
+}
+
+// ---- The departure's cutscene (cutscene product-deploy-shot).
+namespace WTL = GYO::Engine::WorldTimeline;
+
+// The gate the safehouse's cutscene cases set off from, and where they stand to use it: a multiplayer player at its end
+// looking along +Z (its view turned there: TurnTo), any player at its side looking along +X (a single player's view, or
+// the other player's input); the prompt there, with the players counted when they set off together.
+constexpr K::EntityId kGate = PW::SceneEntity(501);
+const GYO::Engine::Math::Vec3 kAtGateEnd{16.8F, 0.0F, 5.5F};
+const GYO::Engine::Math::Vec3 kAtGateSide{15.8F, 0.0F, 7.0F};
+const std::string kDeployPrompt = "[E] 出発する";
+std::string DeployPrompt(const int setOff, const int players) {
+    return kDeployPrompt + "（" + std::to_string(setOff) + "/" + std::to_string(players) + " 人）";
+}
+// The other player's input: looking along +X, ready to go on or not (it has no game screen of its own: the test says).
+PW::PlayerInput OtherLooking(const bool readyToGo) {
+    PW::PlayerInput look;
+    look.present = 1;
+    look.yaw = std::numbers::pi_v<float> / 2;
+    look.Hold(PW::kHoldReadyToGo, readyToGo);
+    return look;
+}
+// ... pressing E for one step.
+void OtherUsesGate(Setup& setup, const PW::PlayerInput& look) {
+    PW::PlayerInput press = look;
+    press.Press(PW::kPressInteract, true);
+    setup.otherInput = press;
+    setup.Frame();
+    setup.otherInput = look;
+}
+
+// The frames of a step each that a length of seconds lasts (a frame and a step are one in these cases).
+constexpr int FramesOf(const double seconds) {
+    const double frames = seconds * 1e9 / static_cast<double>(kStep);
+    const int whole = static_cast<int>(frames);
+    return whole < frames ? whole + 1 : whole;
+}
+
+// The frames the gate's cutscene lasts, read from the timeline the Client loaded with the game: the one the gate's
+// DeployCutscene names in the World that plays (the Sim World, or the single player's Solo World).
+int GateCutsceneFrames(Setup& setup, K::World& playing) {
+    const auto* cutscene = playing.Get<PW::DeployCutscene>(kGate);
+    REQUIRE_MESSAGE(cutscene != nullptr, "the gate names its cutscene");
+    const auto& requests = *setup.Client().Resource<WA::AssetRequests>();
+    const auto handle = requests.Load<GYO::Engine::Timeline::Timeline>(GYO::Engine::Asset::AssetId(cutscene->timeline));
+    const auto* timeline = setup.Client().Resource<WA::AssetView>()->Get(handle);
+    REQUIRE_MESSAGE(timeline != nullptr, "the gate's cutscene is loaded with the game");
+    return FramesOf(timeline->Data().duration);
+}
+
+// A multiplayer departure (declaration 5.1 point 2, revision 3: a bound in frames, not "until ready"): the gate's
+// cutscene played whole (GateCutsceneFrames), what comes next loading after it, and a margin for the departure to be
+// seen, the readiness to reach the Match, its settling and the screen's change. Measured with no latency
+// (step5-departure-frames.txt, three runs each, the same every run): the shipped cutscene 224 frames, the game ended 233
+// frames after the gate's use (together) and 231 (each), 4 frames after the Client was ready to go on; the lobby's
+// document had loaded during the cutscene (asked for as it began). The margin is the 9 frames past the cutscene and 3
+// more, the bound after the readiness the 4 frames and 2 more (a step each way); the loading allows half a second of
+// frames for asset threads slower than the author's machine (it runs on them, in real time). A Match that waited a
+// whole cutscene more (224 frames), or a readiness held back a few steps, is over the bound.
+constexpr int kNextLoadFrames = 30;
+constexpr int kDepartureMargin = 12;
+constexpr int kAfterReadyFrames = 6;
+
+// Whether a player's input holds the readiness to go on (world::kHoldReadyToGo): in its Client's Sim World, the input
+// of the step that Client sends (the Match settles the player in the step it sees it, so its own copy goes with him).
+bool ReadyInInput(K::World& world, const K::EntityId player) {
+    const auto* input = world.Get<PW::PlayerInput>(player);
+    return input != nullptr && input->Held(PW::kHoldReadyToGo);
+}
+bool ReadyToGo(K::World& client) { return client.Resource<PC::DepartureLoad>()->readyToGo; }
+
+// A multiplayer game's departure until its game ends, at most most frames: the frames it took (-1: it did not end), of
+// them those after the Client was first ready to go on (-1: it never was), and the loading screen's words the last
+// frame it was ready and the game had not ended (empty: none).
+struct DepartureFrames final {
+    int total = -1;
+    int afterReady = -1;
+    std::string readyWords;
+};
+DepartureFrames UntilGameEnds(Setup& setup, const int most) {
+    DepartureFrames seen;
+    std::optional<int> readyAt;
+    for (int frame = 1; frame <= most; ++frame) {
+        setup.Frame();
+        if (setup.Screen().screen != PC::Screen::MultiGame) {
+            seen.total = frame;
+            seen.afterReady = readyAt ? frame - *readyAt : -1;
+            return seen;
+        }
+        if (!readyAt && ReadyToGo(setup.Client())) readyAt = frame;
+        if (readyAt) seen.readyWords = setup.Binding("loading");
+    }
+    return seen;
+}
+
+// A cutscene of the test's own (kTestCutscene): kTestCutsceneSeconds long, its camera moving from kTestCameraFrom to
+// kTestCameraTo, a sound over its second half heard at the camera; and the frames it lasts.
+constexpr const char* kTestCutscene = "test.timeline.cutscene";
+constexpr float kTestCutsceneSeconds = 2.0F;
+constexpr int kTestCutsceneFrames = FramesOf(kTestCutsceneSeconds);
+const GYO::Engine::Math::Vec3 kTestCameraFrom{10.0F, 3.0F, 2.0F};
+const GYO::Engine::Math::Vec3 kTestCameraTo{11.0F, 2.5F, 3.0F};
+
+std::string TestCutsceneText() {
+    const auto vec = [](const GYO::Engine::Math::Vec3 v) {
+        std::ostringstream text;
+        text << "[" << v.x << ", " << v.y << ", " << v.z << "]";
+        return text.str();
+    };
+    const std::string camera(PC::kCutsceneCameraBinding);
+    std::ostringstream text;
+    text << R"({"schema": "gyo.timeline", "version": 1, "duration": )" << kTestCutsceneSeconds << R"(, "wrap": "clamp", "tracks": [)"
+         << R"({"kind": "transform.translation", "binding": ")" << camera << R"(", "type": "vec3", "keys": [{"t": 0.0, "value": )"
+         << vec(kTestCameraFrom) << R"(, "interp": "linear"}, {"t": )" << kTestCutsceneSeconds << R"(, "value": )" << vec(kTestCameraTo) << "}]}, "
+         << R"({"kind": ")" << PC::kCutsceneSoundTrack << R"(", "binding": ")" << camera
+         << R"(", "segments": [{"start": 1.0, "end": 2.0, "asset": "object_fps_pvp.audio.door_open", "payload": "effects"}]}]})";
+    return text.str();
+}
+
+// How a TestCutscene's content sets its players off: together or each (the departure rule); whether the scene names
+// the test's cutscene (so the Client asks for it with the game's assets, else only once the player has set off); its
+// timeline's text (none: TestCutsceneText).
+struct TestCutsceneOptions final {
+    bool together = false;
+    bool sceneNamesIt = true;
+    std::optional<std::string> timeline = std::nullopt;
+};
+
+// A content root of the test's own, the shipped one with kTestCutscene in its catalog, the Client's assets read from it
+// while this lives; and the shipped content with the safehouse's gate naming it.
+struct TestCutscene final {
+    TempDirectory root;
+    std::shared_ptr<const PW::GameContent> game;
+    explicit TestCutscene(const TestCutsceneOptions& options = {}) {
+        const std::filesystem::path shipped(PVP_CONTENT_ROOT);
+        std::filesystem::copy(shipped, root.path, std::filesystem::copy_options::recursive);
+        Catalog(R"({"id": ")" + std::string(kTestCutscene) + R"(", "type": "timeline", "path": "timelines/test_cutscene.json"})");
+        Write("timelines/test_cutscene.json", options.timeline.value_or(TestCutsceneText()));
+        auto copy = std::make_shared<PW::GameContent>(*ShippedContent());
+        std::string scene = FileText((shipped / "scenes" / "safehouse_team.json").string());
+        const std::string named = "object_fps_pvp.timeline.safehouse_team_deploy";
+        REQUIRE(scene.find(named) != std::string::npos);
+        scene.replace(scene.find(named), named.size(), kTestCutscene);
+        std::string error;
+        auto read = PW::ParseScene(scene, copy->kinds, PW::ItemTables{copy->weapons, copy->items}, error);
+        REQUIRE_MESSAGE(read.has_value(), error);
+        if (!options.sceneNamesIt) {
+            for (PW::SceneObject& object : read->objects) object.data.timelines.clear();
+        }
+        copy->scenes[SafehouseArena()] = std::move(*read);
+        copy->rules.teamRules[Survival()].layer.tables.departure.together = options.together;
+        game = std::move(copy);
+        setupContentRoot = root.Utf8();
+    }
+    ~TestCutscene() { setupContentRoot.reset(); }
+    TestCutscene(const TestCutscene&) = delete;
+    TestCutscene& operator=(const TestCutscene&) = delete;
+    // An entry put first in its catalog (a JSON object).
+    void Catalog(const std::string& entry) const {
+        std::string catalog = FileText((root.path / "asset_catalog.json").string());
+        const std::string assets = "\"assets\": [";
+        const std::size_t entries = catalog.find(assets);
+        REQUIRE(entries != std::string::npos);
+        catalog.insert(entries + assets.size(), entry + ", ");
+        Write("asset_catalog.json", catalog);
+    }
+    void Write(const std::string& path, const std::string& text) const {
+        std::filesystem::create_directories((root.path / path).parent_path());
+        std::ofstream out(root.path / path, std::ios::binary);
+        out << text;
+    }
+};
+
+// The player of the own departure's cutscene in the Frame World (0: none plays).
+K::EntityId CutscenePlayer(K::World& world) {
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<WTL::TimelinePlayer>(id) != nullptr) return id;
+    }
+    return 0;
+}
+const WTL::TimelinePlayer* PlayingCutscene(K::World& world) {
+    const K::EntityId id = CutscenePlayer(world);
+    return id != 0 ? world.Get<WTL::TimelinePlayer>(id) : nullptr;
+}
+std::optional<PC::Departure> DepartureNow(K::World& world) { return world.Resource<PC::DepartureState>()->Current(); }
+bool SkipOffered(K::World& world) { return world.Resource<PC::CutsceneSkip>()->offered; }
+// The entity the cutscene binds a name to (0: none).
+K::EntityId Bound(K::World& world, const std::string_view name) {
+    const K::EntityId id = CutscenePlayer(world);
+    const auto* bindings = id != 0 ? world.Get<WTL::TimelineBindings>(id) : nullptr;
+    return bindings != nullptr ? bindings->Find(name).value_or(0) : 0;
+}
+// The cameras on that draw the world (3D): before a departure, the own player's eye's (EyeCameras).
+std::vector<K::EntityId> WorldCamerasOn(K::World& world) {
+    std::vector<K::EntityId> cameras;
+    for (const K::EntityId id : world.Entities()) {
+        const auto* camera = world.Get<GYO::Engine::Camera::Camera>(id);
+        if (world.Get<GYO::Engine::Camera::Camera3d>(id) != nullptr && camera != nullptr && camera->active) cameras.push_back(id);
+    }
+    return cameras;
+}
+// The cameras at the own player's eye, on or not.
+std::vector<K::EntityId> EyeCameras(K::World& world) {
+    std::vector<K::EntityId> cameras;
+    for (const K::EntityId id : world.Entities()) {
+        if (world.Get<PC::EyeCamera>(id) != nullptr) cameras.push_back(id);
+    }
+    return cameras;
+}
+
+// The skip's key once (pressed one frame, released the next).
+void TapSkip(Setup& setup) {
+    setup.Next().keys.push_back(Key(PC::kCutsceneSkipKey.key));
+    setup.Frame();
+    setup.Next().keys.push_back(Key(PC::kCutsceneSkipKey.key, I::ButtonState::Released));
+    setup.Frame();
+}
+
+// The skip's key until the own cutscene has ended (skipped) or the game has gone, at most tries times: the frames it
+// took (-1: not).
+int SkipCutscene(Setup& setup, const int tries = 60) {
+    for (int i = 0; i < tries; ++i) {
+        const WTL::TimelinePlayer* playing = PlayingCutscene(setup.Client());
+        if (playing == nullptr || playing->playhead.finished) return 2 * i;
+        TapSkip(setup);
+    }
+    return -1;
+}
+
+// The test's asset threads kept busy until Release (or it goes): what the Client asks for meanwhile does not load. Each
+// of the pool's threads takes one job that waits; the hold is there once every one has started.
+struct HeldAssetThreads {
+    std::shared_ptr<std::latch> entered;
+    std::shared_ptr<std::latch> released = std::make_shared<std::latch>(1);
+    bool held = true;
+    explicit HeldAssetThreads(Setup& setup) {
+        const std::size_t threads = setup.pool->ThreadCount();
+        entered = std::make_shared<std::latch>(static_cast<std::ptrdiff_t>(threads));
+        for (std::size_t i = 0; i < threads; ++i) {
+            REQUIRE(setup.pool->Submit([entered = entered, released = released] {
+                entered->count_down();
+                released->wait();
+            }));
+        }
+        entered->wait();
+    }
+    void Release() {
+        if (!held) return;
+        held = false;
+        released->count_down();
+    }
+    ~HeldAssetThreads() { Release(); }
+    HeldAssetThreads(const HeldAssetThreads&) = delete;
+    HeldAssetThreads& operator=(const HeldAssetThreads&) = delete;
+};
+
+// A single player's game on the safehouse of the Setup's content, the game holding the pointer, the own player stood
+// at the gate's side looking at it (along +X) and its prompt shown: the own player.
+K::EntityId SoloAtGate(Setup& setup) {
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    PlaySolo(setup);
+    const K::EntityId own = PW::OwnPlayer(setup.Solo());
+    REQUIRE(own != 0);
+    setup.Solo().GetMut<PW::PlayerBody>(own)->feet = kAtGateSide;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kDeployPrompt; }), "at the gate: " << Prompt(setup));
+    return own;
+}
+
+} // namespace
+
+TEST_CASE("client: safehouse: two players set off at the gate, the prompt counting them; then the game goes back to the lobby, the save as it was") {
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, Together(ShippedContent()));
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    setup->Shown();
+    CHECK_MESSAGE(setup->Screen().stage == "safehouse", "[pvp-safe-client] " << setup->Screen().stage);
+    for (const std::uint32_t object : {301U, 401U, 501U}) {
+        CAPTURE(object);
+        CHECK_MESSAGE(setup->Client().Get<GYO::Engine::Render::Mesh3d>(PW::SceneEntity(object)) != nullptr,
+                      "[pvp-safe-fixtures-drawn] each fixture is a box in the picture");
+    }
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    const K::EntityId other = PlayerOf(match, 2);
+    REQUIRE((own != 0 && other != 0));
+    // The own player looks along +Z (its view turned there) at the gate's end; the other along +X at its side.
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
+    match.GetMut<PW::PlayerBody>(other)->feet = kAtGateSide;
+    // The other player is the test's input, no game screen of its own: it says it is ready to go on from the start (as
+    // the world cases, declaration section 8.8); the own Client says so once its cutscene is over and the lobby loaded.
+    const PW::PlayerInput look = OtherLooking(true);
+    setup->otherInput = look;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == DeployPrompt(0, 2); }),
+                    "[pvp-safe-prompt-count] at the gate, nobody set off: " << Prompt(*setup));
+    // A gate the Match is not sending (net's NotReceiving at the Sim World) is not prompted.
+    setup->Sim().Insert(kGate, GYO::Engine::Net::NotReceiving{});
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup).empty(); }), "[pvp-safe-prompt-receiving] not sent: no prompt");
+    REQUIRE(static_cast<bool>(setup->Sim().Remove<GYO::Engine::Net::NotReceiving>(kGate)));
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == DeployPrompt(0, 2); }));
+    TapE(*setup);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == DeployPrompt(1, 2); }),
+                    "[pvp-safe-prompt-count] one of two: " << Prompt(*setup));
+    setup->Frames(30);
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[pvp-safe-client-deploy] one of two: the game goes on");
+    const int cutscene = GateCutsceneFrames(*setup, setup->Sim());
+    OtherUsesGate(*setup, look);
+    const DepartureFrames took = UntilGameEnds(*setup, cutscene + kNextLoadFrames + kDepartureMargin);
+    REQUIRE_MESSAGE(took.total >= 0, "[pvp-safe-client-deploy] both set off: the game ends within the gate's cutscene ("
+                                         << cutscene << " frames), the lobby's loading and the margin");
+    CHECK_MESSAGE((took.afterReady >= 0 && took.afterReady <= kAfterReadyFrames),
+                  "[pvp-depart-ready-leaves] the game ends soon after the Client is ready to go on: " << took.afterReady << " frames");
+    CHECK_MESSAGE((took.readyWords.empty() || took.readyWords == "ほかのプレイヤーを待っています…"),
+                  "[pvp-depart-words] together, ready: it waits for the others: " << took.readyWords);
+    CHECK(setup->Screen().screen == PC::Screen::Lobby);
+    setup->Frames(10);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: safehouse: each: the player who uses the gate goes back to the lobby, the prompt without a count; the other plays on") {
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, ShippedContent());
+    const std::string path = PC::SavePath(directory.Utf8());
+    const std::string before = FileText(path);
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    const K::EntityId other = PlayerOf(match, 2);
+    REQUIRE((own != 0 && other != 0));
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
+    match.GetMut<PW::PlayerBody>(other)->feet = kAtGateSide;
+    setup->otherInput = OtherLooking(false);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == kDeployPrompt; }),
+                    "[pvp-depart-each-prompt] each: the prompt says no count: " << Prompt(*setup));
+    const int cutscene = GateCutsceneFrames(*setup, setup->Sim());
+    TapE(*setup);
+    const DepartureFrames took = UntilGameEnds(*setup, cutscene + kNextLoadFrames + kDepartureMargin);
+    REQUIRE_MESSAGE(took.total >= 0, "[pvp-depart-each-client] the one who used the gate: his game ends within the gate's cutscene ("
+                                         << cutscene << " frames), the lobby's loading and the margin");
+    CHECK_MESSAGE((took.afterReady >= 0 && took.afterReady <= kAfterReadyFrames),
+                  "[pvp-depart-ready-leaves] his game ends soon after his Client is ready to go on: " << took.afterReady << " frames");
+    CHECK_MESSAGE((took.readyWords.empty() || took.readyWords == "出発しています…"),
+                  "[pvp-depart-each-words] each, ready: it waits for nobody else: " << took.readyWords);
+    CHECK(setup->Screen().screen == PC::Screen::Lobby);
+    setup->Frames(30);
+    CHECK_MESSAGE(match.Alive(other), "[pvp-depart-each-client] the other plays on at the Match");
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup->other), 2) != 0, "[pvp-depart-each-client] and at its Client");
+    CHECK(!match.Resource<PW::LegEnd>()->ended);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
+}
+
+TEST_CASE("client: safehouse: a single player sets off at the gate: back to its room on the safehouse, the save as it was") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    // The map (the second button) round to the safehouse, then the start (the first: the focus goes round).
+    setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    CHECK(setup.Screen().stage == "safehouse");
+    PlaySolo(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    solo.GetMut<PW::PlayerBody>(own)->feet = kAtGateSide;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kDeployPrompt; }),
+                    "[pvp-depart-each-prompt] the single player's survival sets off alone: no count " << Prompt(setup));
+    TapE(setup);
+    // The gate's cutscene plays (cutscene product-deploy-shot U4 A): the player skips it.
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }));
+    setup.Frames(30);
+    static_cast<void>(SkipCutscene(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 400),
+                    "[pvp-safe-client-solo-deploy] the single player set off: the game ends");
+    CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
+    CHECK_MESSAGE(setup.Screen().status.find("出発しました") != std::string::npos, "[pvp-safe-client-solo-deploy] " << setup.Screen().status);
+    setup.Load();
+    CHECK_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", "[pvp-safe-client-solo-deploy] the same expedition chosen: " << setup.Binding("map"));
+    setup.Frames(10);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
+}
+
+// The departure's cutscene (cutscene product-deploy-shot J5-J10, J20), on a timeline of the test's own: a single player
+// sets off at the gate. While it plays the controls do nothing and the game waits for it; the skip's key is not taken
+// before the room's document is there (U1 A), then it skips the cutscene and the game ends at once.
+TEST_CASE("client: departure cutscene: a single player: the controls locked and the game kept while it plays; its skip key skips it once the room's document is there") {
+    TestCutscene cutscene;
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, cutscene.game);
+    const K::EntityId own = SoloAtGate(setup);
+    K::World& solo = setup.Solo();
+    HeldAssetThreads held(setup);
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60), "[pvp-depart-shot-plays] the gate's cutscene plays");
+    int played = 0;
+    CHECK_MESSAGE(WorldCamerasOn(setup.Client()) == std::vector<K::EntityId>{Bound(setup.Client(), PC::kCutsceneCameraBinding)},
+                  "[pvp-depart-eyes-off] only the cutscene's camera draws the world");
+    // W held: the player does not move.
+    const GYO::Engine::Math::Vec3 at = solo.Get<PW::PlayerBody>(own)->feet;
+    setup.Next().keys.push_back(Key(I::KeyCode::W));
+    setup.Frames(30);
+    setup.Next().keys.push_back(Key(I::KeyCode::W, I::ButtonState::Released));
+    setup.Frame();
+    played += 31;
+    CHECK_MESSAGE(GYO::Engine::Math::Length(solo.Get<PW::PlayerBody>(own)->feet - at) < 0.01F, "[pvp-depart-shot-locked] W moves nothing while it plays");
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-depart-solo-wait] the game waits for the cutscene");
+    // The skip's key while the room's document cannot load: not offered, not taken.
+    CHECK_MESSAGE(!SkipOffered(setup.Client()), "[pvp-depart-skip-ready] no skip offered before the document the game goes back to");
+    TapSkip(setup);
+    TapSkip(setup);
+    played += 4;
+    REQUIRE(PlayingCutscene(setup.Client()) != nullptr);
+    CHECK_MESSAGE(!PlayingCutscene(setup.Client())->playhead.finished, "[pvp-depart-skip-ready] no skip before the document the game goes back to");
+    CHECK(setup.Screen().screen == PC::Screen::SoloGame);
+    held.Release();
+    const bool offered = FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame || SkipOffered(setup.Client()); }, 60);
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::SoloGame && !ReadyToGo(setup.Client())),
+                  "[pvp-depart-ready-when] the room's document there, the cutscene playing: not ready to go on, the game goes on");
+    REQUIRE_MESSAGE((offered && setup.Screen().screen == PC::Screen::SoloGame), "[pvp-depart-skip-ready] offered once the document is there");
+    const int skipping = SkipCutscene(setup);
+    REQUIRE_MESSAGE(skipping >= 0, "[pvp-depart-solo-skip] the skip's key skips the cutscene once the document is there");
+    played += skipping;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 10),
+                    "[pvp-depart-solo-skip] skipped: the game ends at once");
+    CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
+    CHECK_MESSAGE(played < kTestCutsceneFrames, "[pvp-depart-solo-skip] before the cutscene's end: " << played << " frames");
+}
+
+// The single player who does not skip (declaration 5.1 point 4): the game waits for the cutscene to its end (the room's
+// document loaded meanwhile: ready to go on then, revision 3), then ends.
+TEST_CASE("client: departure cutscene: a single player who does not skip is back in the room once the cutscene has played") {
+    TestCutscene cutscene;
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, cutscene.game);
+    static_cast<void>(SoloAtGate(setup));
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60));
+    int frames = 0;
+    while (frames < 2 * kTestCutsceneFrames && setup.Screen().screen == PC::Screen::SoloGame) {
+        setup.Frame();
+        ++frames;
+    }
+    CHECK_MESSAGE(frames >= kTestCutsceneFrames - 10, "[pvp-depart-solo-wait] not before the cutscene's end: " << frames << " frames");
+    CHECK_MESSAGE(frames <= kTestCutsceneFrames + 20, "[pvp-depart-solo-end] by the cutscene's end and a little: " << frames << " frames");
+    CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
+}
+
+// Revision 3 (section 8.5): ready to go on once the cutscene is over and what comes next has loaded, neither alone. Played
+// to its end with the room's document held back: the loading screen covers the game (the default bar, not back to the
+// game) and the game waits; the document there, the game ends.
+TEST_CASE("client: departure cutscene: a single player: played to its end, the room's document not there: the loading screen shows and the game waits") {
+    TestCutscene cutscene;
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, cutscene.game);
+    static_cast<void>(SoloAtGate(setup));
+    HeldAssetThreads held(setup);
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] {
+                        return setup.Screen().screen != PC::Screen::SoloGame || DepartureNow(setup.Client()) == PC::Departure::AfterCutscene;
+                    }, kTestCutsceneFrames + 20),
+                    "the cutscene played to its end");
+    bool covered = true;
+    for (int i = 0; i < 20 && setup.Screen().screen == PC::Screen::SoloGame; ++i) {
+        setup.Frame();
+        covered = covered && setup.Screen().screen == PC::Screen::SoloGame && CanvasShown(setup, "departing");
+    }
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-depart-ready-when] the cutscene over, the room's document not there: the game waits");
+    CHECK(!ReadyToGo(setup.Client()));
+    CHECK_MESSAGE(covered, "[pvp-depart-progress-shown] from the cutscene's end the departure's loading screen covers the game, every frame");
+    CHECK_MESSAGE(setup.Binding("loading") == "データを読み込んでいます…", "[pvp-depart-progress-shown] " << setup.Binding("loading"));
+    // Set off, there is no way back: the departure's loading screen offers no 中止 (Enter, which takes the loading
+    // screen's 中止, does nothing).
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(5);
+    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::SoloGame && CanvasShown(setup, "departing")),
+                  "[pvp-depart-no-abort] Enter on the departure's loading screen aborts nothing");
+    held.Release();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 60),
+                    "[pvp-depart-ready-when] the document there: ready, the game ends");
+    CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
+}
+
+// A cutscene whose timeline does not load (J16): the departure goes on as without one, told once (a warning with the
+// timeline's id and why it failed): nothing plays, the cameras at the eye stay, the single player's game ends once what
+// comes next has loaded.
+namespace {
+
+std::mutex departureToldLock;
+std::vector<std::string> departureTold;
+void KeepDepartureTold(const GYO::Engine::Base::LogMessage& message) noexcept {
+    try {
+        if (message.level != GYO::Engine::Base::LogLevel::Warning || message.text.find(kTestCutscene) == std::string_view::npos) return;
+        const std::lock_guard<std::mutex> lock(departureToldLock);
+        departureTold.emplace_back(message.text);
+    } catch (...) {
+    }
+}
+
+} // namespace
+
+TEST_CASE("client: departure cutscene: its timeline failed to load: told once, none plays and the game ends as without one") {
+    {
+        const std::lock_guard<std::mutex> lock(departureToldLock);
+        departureTold.clear();
+    }
+    const GYO::Engine::Base::LogHandler previous = GYO::Engine::Base::SetLogHandler(&KeepDepartureTold);
+    struct Restore {
+        GYO::Engine::Base::LogHandler handler;
+        ~Restore() { GYO::Engine::Base::SetLogHandler(handler); }
+    } restore{previous};
+    TestCutscene cutscene({.timeline = "not a timeline"});
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, cutscene.game);
+    static_cast<void>(SoloAtGate(setup));
+    const std::vector<K::EntityId> eyes = WorldCamerasOn(setup.Client());
+    REQUIRE(!eyes.empty());
+    CHECK(eyes == EyeCameras(setup.Client()));
+    // The room's document held back: without a cutscene the game waits for it as with one (revision 3, section 8.5).
+    HeldAssetThreads held(setup);
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return DepartureNow(setup.Client()) == PC::Departure::NoCutscene; }, 60),
+                    "[pvp-depart-failed-without] set off: without a cutscene");
+    CHECK(PlayingCutscene(setup.Client()) == nullptr);
+    CHECK_MESSAGE(WorldCamerasOn(setup.Client()) == eyes, "[pvp-depart-failed-without] the cameras at the eye stay on");
+    setup.Frames(30);
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-depart-without-waits-load] no cutscene, the room's document not there: the game waits");
+    CHECK_MESSAGE(CanvasShown(setup, "departing"), "[pvp-depart-without-waits-load] the departure's loading screen covers it");
+    {
+        const auto& requests = *setup.Client().Resource<WA::AssetRequests>();
+        const auto timeline = requests.Load<GYO::Engine::Timeline::Timeline>(GYO::Engine::Asset::AssetId(kTestCutscene));
+        const auto* failure = setup.Client().Resource<WA::AssetView>()->Failure(timeline);
+        REQUIRE(failure != nullptr);
+        const std::lock_guard<std::mutex> lock(departureToldLock);
+        REQUIRE_MESSAGE(departureTold.size() == 1U, "[pvp-depart-failed-told] told once: " << departureTold.size() << " lines");
+        CHECK_MESSAGE(departureTold.front().find(GYO::Engine::Asset::ToString(failure->code)) != std::string::npos,
+                      "[pvp-depart-failed-told] with why it failed: " << departureTold.front());
+    }
+    held.Release();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }, 60), "[pvp-depart-failed-without] the game ends");
+}
+
+// The shipped gate's cutscene (cutscene product-deploy-shot item 1 of the review): the gate stands on its floor (its y
+// the gate's) and only slides along +Z while it plays.
+TEST_CASE("client: departure cutscene: the shipped gate slides along +Z on its floor while its cutscene plays") {
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EnteringSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    static_cast<void>(SoloAtGate(setup));
+    REQUIRE(setup.Solo().Get<PW::DeployGate>(kGate) != nullptr);
+    const GYO::Engine::Math::Vec3 stands = setup.Solo().Get<PW::DeployGate>(kGate)->shape.at;
+    const int frames = GateCutsceneFrames(setup, setup.Solo());
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60));
+    REQUIRE(Bound(setup.Client(), PC::kCutsceneGateBinding) == kGate);
+    float last = stands.z;
+    int seen = 0;
+    while (seen < frames && setup.Screen().screen == PC::Screen::SoloGame) {
+        const auto* placed = setup.Client().Get<T::Transform>(kGate);
+        REQUIRE(placed != nullptr);
+        CHECK_MESSAGE(placed->translation.y == doctest::Approx(stands.y), "[pvp-depart-gate-floor] on its floor: " << placed->translation.y);
+        CHECK_MESSAGE(placed->translation.x == doctest::Approx(stands.x), "[pvp-depart-gate-floor] not across: " << placed->translation.x);
+        CHECK_MESSAGE(placed->translation.z >= last - 1e-4F, "[pvp-depart-gate-floor] along +Z only: " << placed->translation.z << " after " << last);
+        last = placed->translation.z;
+        setup.Frame();
+        ++seen;
+    }
+    CHECK_MESSAGE(last > stands.z + 0.5F, "[pvp-depart-gate-floor] it slid: " << last);
+}
+
+// The departure's cutscene (cutscene product-deploy-shot J2, J5, J7, J8, J20), multiplayer with a latency (eight frames
+// each way), on a timeline of the test's own: its timeline and sound are there when the game shows; seen after the
+// latency it still plays from its start (revision 3, V2 A); the own body is drawn and only the cutscene's camera is on;
+// the skip's key is not taken before the lobby's document is there; the readiness to go on is not sent while it plays; skipped,
+// the skip is no longer offered, the readiness is sent and the camera stays at the cutscene's end until the Match
+// settles the player.
+TEST_CASE("client: departure cutscene: multiplayer: seen late it plays from its start; skipped, ready to go on, its camera stays at its end until the game ends") {
+    TestCutscene cutscene;
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 8,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, cutscene.game, 0, nullptr,
+                                         [stage = SafehouseStage()](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    setup->Shown();
+    {
+        const auto& requests = *setup->Client().Resource<WA::AssetRequests>();
+        const auto& assets = *setup->Client().Resource<WA::AssetView>();
+        const auto timeline = requests.Load<GYO::Engine::Timeline::Timeline>(GYO::Engine::Asset::AssetId(kTestCutscene));
+        const auto clip = requests.Load<GYO::Engine::Audio::Clip>(GYO::Engine::Asset::AssetId("object_fps_pvp.audio.door_open"));
+        CHECK_MESSAGE(assets.Get(timeline) != nullptr, "[pvp-depart-shot-loaded] the cutscene's timeline is there when the game shows");
+        CHECK_MESSAGE(assets.Get(clip) != nullptr, "[pvp-depart-shot-loaded] and the sound its segment plays");
+    }
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    REQUIRE(own != 0);
+    // Looking along +X at the gate's side.
+    REQUIRE(TurnTo(*setup, match, own, std::numbers::pi_v<float> / 2));
+    match.GetMut<PW::PlayerBody>(own)->feet = kAtGateSide;
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kDeployPrompt; }));
+    const std::vector<K::EntityId> eyes = EyeCameras(setup->Client());
+    REQUIRE(!eyes.empty());
+    REQUIRE(WorldCamerasOn(setup->Client()) == eyes);
+    HeldAssetThreads held(*setup);
+    TapE(*setup);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayingCutscene(setup->Client()) != nullptr; }, 120), "[pvp-depart-shot-plays] the gate's cutscene plays");
+    const PC::ClientView& view = *setup->Client().Resource<PC::ClientView>();
+    REQUIRE((view.departure.has_value() && view.synced && view.stepNanoseconds != 0));
+    const double step = static_cast<double>(view.stepNanoseconds) / 1e9;
+    CHECK_MESSAGE(PlayingCutscene(setup->Client())->playhead.time <= 2 * step,
+                  "[pvp-depart-late-from-start] seen after the latency, it plays from its start: " << PlayingCutscene(setup->Client())->playhead.time);
+    const K::EntityId camera = Bound(setup->Client(), PC::kCutsceneCameraBinding);
+    REQUIRE(camera != 0);
+    CHECK_MESSAGE(WorldCamerasOn(setup->Client()) == std::vector<K::EntityId>{camera},
+                  "[pvp-depart-eyes-off] only the cutscene's camera draws the world, the cameras at the eye off");
+    const K::EntityId shown = PlayerOf(setup->Client(), 1);
+    REQUIRE(shown != 0);
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return BodiesAt(setup->Client(), setup->Client().Get<PW::PlayerBody>(shown)->feet) > 0; }, 30),
+                  "[pvp-depart-own-body] the own body is drawn while the cutscene plays");
+    // The skip's key while the lobby's document cannot load: not taken.
+    TapSkip(*setup);
+    TapSkip(*setup);
+    CHECK_MESSAGE(!PlayingCutscene(setup->Client())->playhead.finished, "[pvp-depart-skip-ready] no skip before the document the game goes back to");
+    CHECK_MESSAGE(!ReadyInInput(setup->Sim(), own), "[pvp-depart-ready-sent] not ready while it plays and the lobby's document is not there");
+    held.Release();
+    REQUIRE(FramesUntil(*setup, [&] { return SkipOffered(setup->Client()); }, 60));
+    setup->Frames(20);
+    CHECK_MESSAGE(!ReadyInInput(setup->Sim(), own), "[pvp-depart-ready-sent] the lobby's document there, the cutscene playing: not ready");
+    REQUIRE_MESSAGE(SkipCutscene(*setup) >= 0, "the skip's key skips the cutscene once the lobby's document is there");
+    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "the Match has not settled the player: its readiness comes after the latency");
+    setup->Frames(5);
+    CHECK_MESSAGE(!SkipOffered(setup->Client()), "[pvp-depart-skip-closed] at its end the skip is no longer offered");
+    CHECK(DepartureNow(setup->Client()) == PC::Departure::AfterCutscene);
+    const auto* placed = setup->Client().Get<T::Transform>(camera);
+    REQUIRE(placed != nullptr);
+    CHECK_MESSAGE(GYO::Engine::Math::Length(placed->translation - kTestCameraTo) < 0.01F,
+                  "[pvp-depart-shot-camera] skipped: the cutscene's camera stays at its end, nothing else places it");
+    CHECK_MESSAGE(WorldCamerasOn(setup->Client()) == std::vector<K::EntityId>{camera}, "[pvp-depart-shot-camera] and stays on");
+    bool sent = false;
+    const bool ended = FramesUntil(*setup, [&] {
+        sent = sent || ReadyInInput(setup->Sim(), own);
+        return setup->Screen().screen != PC::Screen::MultiGame;
+    }, kTestCutsceneFrames + 100);
+    CHECK_MESSAGE(sent, "[pvp-depart-ready-sent] skipped with the lobby's document there: ready, sent in the input");
+    REQUIRE_MESSAGE(ended, "the Match settles the player once his readiness reaches it: the game ends");
+    CHECK(setup->Screen().screen == PC::Screen::Lobby);
+}
+
+// The skip is offered only once the document of the screen the game goes back to is there with all it depends on
+// (U1 A): the lobby's document read but its font not (a font of the test's that does not load), it is not.
+TEST_CASE("client: departure cutscene: the skip is not offered while what the lobby's document depends on is not there") {
+    TestCutscene cutscene;
+    cutscene.Catalog(R"({"id": "test.font.broken", "type": "font", "path": "fonts/test_broken.ttf"})");
+    cutscene.Write("fonts/test_broken.ttf", "not a font");
+    std::string lobby = FileText((cutscene.root.path / "ui" / "pvp_lobby.json").string());
+    const std::string font = "\"ui\": \"object_fps_pvp.font.ui\"";
+    REQUIRE(lobby.find(font) != std::string::npos);
+    lobby.replace(lobby.find(font), font.size(), "\"ui\": \"test.font.broken\"");
+    cutscene.Write("ui/pvp_lobby.json", lobby);
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, cutscene.game);
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    REQUIRE(own != 0);
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kDeployPrompt; }));
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return PlayingCutscene(setup->Client()) != nullptr; }, 120));
+    const auto& requests = *setup->Client().Resource<WA::AssetRequests>();
+    const auto& assets = *setup->Client().Resource<WA::AssetView>();
+    const auto document = requests.Load<GYO::Engine::Ui::UiAsset>(GYO::Engine::Asset::AssetId("object_fps_pvp.ui.lobby"));
+    bool documentThere = false;
+    bool offered = false;
+    while (setup->Screen().screen == PC::Screen::MultiGame && PlayingCutscene(setup->Client()) != nullptr &&
+           !PlayingCutscene(setup->Client())->playhead.finished) {
+        const WA::AssetReadiness ready = assets.Ready(std::vector<WA::UntypedHandle>{document});
+        documentThere = documentThere || (ready.allFinished && ready.dependenciesFinished && !ready.complete);
+        offered = offered || SkipOffered(setup->Client());
+        setup->Frame();
+    }
+    REQUIRE_MESSAGE(documentThere, "the lobby's document finished loading, a font it depends on failed");
+    CHECK_MESSAGE(!offered, "[pvp-depart-skip-complete] the skip is not offered while what it depends on is not there");
+}
+
+// A timeline that finishes loading after the departure has come (a Client whose scene's timelines were not asked for
+// beforehand, its asset threads busy as it sets off): it waits for it, then plays it from its start (J16 is only a
+// timeline that failed; revision 3, V2 A).
+TEST_CASE("client: departure cutscene: its timeline loading late: it waits, then plays from its start") {
+    TestCutscene cutscene({.sceneNamesIt = false});
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, cutscene.game);
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    REQUIRE(own != 0);
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kDeployPrompt; }));
+    HeldAssetThreads held(*setup);
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return DepartureNow(setup->Client()) != PC::Departure::Staying; }, 60));
+    setup->Frames(30);
+    CHECK_MESSAGE(DepartureNow(setup->Client()) == PC::Departure::Starting, "[pvp-depart-late-waits] set off, its timeline not there: it waits");
+    CHECK(PlayingCutscene(setup->Client()) == nullptr);
+    held.Release();
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayingCutscene(setup->Client()) != nullptr; }, 60), "[pvp-depart-late-waits] then it plays");
+    const PC::ClientView& view = *setup->Client().Resource<PC::ClientView>();
+    REQUIRE((view.departure.has_value() && view.stepNanoseconds != 0));
+    const double step = static_cast<double>(view.stepNanoseconds) / 1e9;
+    CHECK_MESSAGE(PlayingCutscene(setup->Client())->playhead.time <= 2 * step,
+                  "[pvp-depart-late-from-start] come late, it plays from its start: " << PlayingCutscene(setup->Client())->playhead.time);
+}
+
+// A departure seen before the game shows (a Client that comes back to a game where its player has set off): the cutscene
+// waits for the game, loaded and started, then plays from its start (revision 3, V2 A). The Match expects a third user
+// who does not come: loaded, the game waits for the start; the own player's record is put meanwhile, then the Match
+// starts.
+TEST_CASE("client: departure cutscene: set off before the game shows: it waits for the game, then plays from its start") {
+    TestCutscene cutscene;
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{1, 2, 3}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, cutscene.game, 0, nullptr,
+                                         [stage = SafehouseStage()](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    setup->Loaded();
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).ready; }));
+    REQUIRE(!PC::StatusOf(setup->Client()).started);
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PlayerOf(match, 1);
+    REQUIRE(own != 0);
+    match.Insert(own, PW::DepartureRecord{kGate});
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return DepartureNow(setup->Client()) != PC::Departure::Staying; }, 60),
+                    "the departure is seen while the game waits for its start");
+    setup->Frames(30);
+    CHECK_MESSAGE(DepartureNow(setup->Client()) == PC::Departure::Starting,
+                  "[pvp-depart-waits-game] its timeline there, the game not started: the cutscene waits");
+    CHECK(PlayingCutscene(setup->Client()) == nullptr);
+    CHECK(!PC::StatusOf(setup->Client()).started);
+    // The Match expects the own user only (the test's other Client has no screen: it never says it is ready).
+    match.ResourceMut<PW::MatchStart>()->expect = {1};
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PlayingCutscene(setup->Client()) != nullptr; }, 120),
+                    "[pvp-depart-waits-game] the game started: the cutscene plays");
+    CHECK(PC::StatusOf(setup->Client()).started);
+    const double step = static_cast<double>(setup->Client().Resource<PC::ClientView>()->stepNanoseconds) / 1e9;
+    CHECK_MESSAGE(PlayingCutscene(setup->Client())->playhead.time <= 2 * step,
+                  "[pvp-depart-waits-game] from its start: " << PlayingCutscene(setup->Client())->playhead.time);
+}
+
+// The readiness to go on is not the player's controls (revision 3, section 8.8): the Frame World held (its controls
+// stale), the Sim World still says it, and the Match settles the player when the other gets ready meanwhile. Together:
+// the own Client ready, the other not; the Sim World lent and run alone past the stale limit; then the other ready.
+TEST_CASE("client: departure cutscene: together: ready to go on, the controls gone stale: still said, settled once the other is ready") {
+    TestCutscene cutscene({.together = true});
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, cutscene.game);
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    const K::EntityId other = PlayerOf(match, 2);
+    REQUIRE((own != 0 && other != 0));
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
+    match.GetMut<PW::PlayerBody>(other)->feet = kAtGateSide;
+    const PW::PlayerInput look = OtherLooking(false);
+    setup->otherInput = look;
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == DeployPrompt(0, 2); }));
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == DeployPrompt(1, 2); }));
+    OtherUsesGate(*setup, look);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return ReadyInInput(setup->Sim(), own); }, kTestCutsceneFrames + kNextLoadFrames + kDepartureMargin),
+                    "the cutscene played and the lobby loaded: ready to go on, said in the input");
+    setup->Frames(5);
+    REQUIRE_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "the other not ready: the Match waits");
+    // The Frame World held: only the Match, the Sim World and the other Client run, a step a round (the Sim World's time
+    // a step a round: past the stale limit, at least 200 ms, after 13 rounds).
+    O::WorldLease lease = std::move(setup->client->Lend("Sim")).value();
+    const auto round = [&] {
+        REQUIRE(static_cast<bool>(setup->match->RunFrame()));
+        REQUIRE(static_cast<bool>(lease.RunRound()));
+        if (auto* local = N::LocalInput<PW::PlayerInput>(GameWorld(*setup->other))) {
+            const auto target = static_cast<std::uint32_t>(TickOf(GameWorld(*setup->other)) + 1);
+            local->Set(target, *setup->otherInput, N::ViewTime{target, 0});
+        }
+        REQUIRE(static_cast<bool>(setup->other->RunFrame()));
+        setup->first.first.Advance();
+        setup->second.first.Advance();
+        *setup->clock += N::NetTime(std::chrono::nanoseconds(kStep));
+    };
+    constexpr int kPastStale = 40;
+    for (int i = 0; i < kPastStale; ++i) round();
+    REQUIRE_MESSAGE(match.Alive(own), "the other not ready: the own player is not settled");
+    setup->otherInput = OtherLooking(true);
+    int settledAt = -1;
+    for (int i = 0; i < 30 && settledAt < 0; ++i) {
+        round();
+        if (!match.Alive(own)) settledAt = i;
+    }
+    setup->client->Return(std::move(lease));
+    CHECK_MESSAGE(settledAt >= 0, "[pvp-depart-ready-stale] the controls stale, the readiness still said: settled with the other");
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 60),
+                  "[pvp-depart-ready-stale] the game ends");
+}
+
+// The merchant (merchant declaration 4.1, 4.3, 10.1): looking at it the prompt says E talks; E opens its talk, whose
+// 取引する opens its shop; 受け取る gives the picked offer to the save's carried list, all of it or (the merchant saying
+// so) none; 戻る goes back to the talk, さようなら and Esc to the game. The merchant stands at x 13.6 to 14.4, z 3.6 to
+// 4.4: a single player at x 12.6 looking along +X (the safehouse's spawn), a multiplayer one at z 2.6 looking along +Z
+// (its view turned there: TurnTo), looks at it.
+namespace {
+
+const GYO::Engine::Math::Vec3 kSoloAtMerchant{12.6F, 0.0F, 4.0F};
+const GYO::Engine::Math::Vec3 kMultiAtMerchant{14.0F, 0.0F, 2.6F};
+const std::string kMerchantPrompt = "[E] 話しかける";
+
+std::string Canvas(Setup& setup) {
+    const auto* root = setup.Root() != 0 ? setup.Client().Get<GYO::Engine::Ui::UiRoot>(setup.Root()) : nullptr;
+    return root != nullptr ? root->canvas : std::string();
+}
+
+// A save of the player's that carries nothing, with a stash and a record (a merchant touches neither).
+PC::PlayerSave EmptyHanded() {
+    PC::PlayerSave save;
+    save.stash = {{"nail_ammo", 0, 5}};
+    save.record = {3, 2};
+    return save;
+}
+
+// The single player's game on the safehouse, the game holding the pointer.
+void SoloSafehouse(Setup& setup) {
+    setup.Load();
+    setup.Press(I::KeyCode::Enter);  // シングルプレイ
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
+    setup.Load();
+    setup.Press(I::KeyCode::Tab);
+    for (int i = 0; i < 8 && setup.Binding("map") != "マップ: セーフハウス"; ++i) setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(setup.Binding("map") == "マップ: セーフハウス", setup.Binding("map"));
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE(setup.Screen().screen == PC::Screen::SoloGame);
+    PlaySolo(setup);
+}
+
+// Esc pressed and let go (pressed again, it is a new press).
+void TapEscape(Setup& setup) {
+    setup.Press(I::KeyCode::Escape);
+    setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
+    setup.Frames(2);
+}
+
+// Presses Enter on the page's focused button once the page is shown.
+void PressOn(Setup& setup, const std::string_view canvas, const int tabs = 0) {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, canvas); }, 400), canvas << ": " << Canvas(setup));
+    for (int i = 0; i < tabs; ++i) setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+}
+
+} // namespace
+
+TEST_CASE("client: merchant: a single player talks to it and takes its offer; what does not fit is not given and the save not written") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EmptyHanded()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    // Away from the merchant (at the gate's side) the gate's prompt; at the merchant its own.
+    solo.GetMut<PW::PlayerBody>(own)->feet = kAtGateSide;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kDeployPrompt; }), "[mc-focus-prompt] the gate's: " << Prompt(setup));
+    solo.GetMut<PW::PlayerBody>(own)->feet = kSoloAtMerchant;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kMerchantPrompt; }), "[mc-focus-prompt] " << Prompt(setup));
+    // E elsewhere opens nothing: the player turned away (no prompt), E is the game's.
+    solo.GetMut<PW::PlayerBody>(own)->feet = {14.0F, 0.0F, 9.0F};
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup).empty(); }), "[mc-focus-prompt] turned away: " << Prompt(setup));
+    TapE(setup);
+    setup.Frames(3);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[mc-talk-solo] E at nothing opens no page: " << Canvas(setup));
+    solo.GetMut<PW::PlayerBody>(own)->feet = kSoloAtMerchant;
+    REQUIRE(FramesUntil(setup, [&] { return Prompt(setup) == kMerchantPrompt; }));
+    const std::string before = FileText(path);
+
+    // E: the talk, the merchant's name and greeting; the world goes on; さようなら back to the game, its pointer.
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400), "[mc-talk-solo] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("speaker") == "商人", "[mc-talk-solo] " << setup.Binding("speaker"));
+    CHECK_MESSAGE(setup.Binding("words") == "手ぶらか。ネイラーなら持っていけ。", "[mc-talk-solo] " << setup.Binding("words"));
+    const std::uint64_t talkAt = TickOf(solo);
+    setup.Frames(10);
+    CHECK_MESSAGE(TickOf(solo) > talkAt, "[mc-talk-solo] the single player's game goes on at the talk");
+    PressOn(setup, "talk", 1);  // さようなら
+    CHECK_MESSAGE(Canvas(setup).empty(), "[mc-talk-solo] さようなら: the game " << Canvas(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "[mc-talk-solo] the game takes the pointer");
+    // E again, Esc: the game.
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400));
+    TapEscape(setup);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[mc-talk-solo] Esc: the game " << Canvas(setup));
+    CHECK_MESSAGE(FileText(path) == before, "[mc-talk-solo] the talk writes nothing");
+
+    // E, 取引する: the shop, the offer listed and picked; the world goes on.
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }));
+    TapE(setup);
+    PressOn(setup, "talk");  // 取引する
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400), "[mc-shop-solo] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("title") == "商人", "[mc-shop-solo]");
+    const std::uint64_t shopAt = TickOf(solo);
+    setup.Frames(10);
+    CHECK_MESSAGE(TickOf(solo) > shopAt, "[mc-shop-solo] the single player's game goes on at the shop");
+    CHECK_MESSAGE(FileText(path) == before, "[mc-shop-solo] opening the shop writes nothing");
+    // 受け取る: the save carries the offer; its stash and record as they were.
+    PressOn(setup, "shop");
+    auto given = PC::ReadSave(path);
+    REQUIRE(given.has_value());
+    const std::vector<PW::CarriedItem> carried{{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}, {"nail_ammo", "pocket_2", 0, 60}};
+    CHECK_MESSAGE(given->carried == carried, "[mc-shop-solo] the save carries the offer");
+    PC::PlayerSave rest = *given;
+    rest.carried.clear();
+    CHECK_MESSAGE(rest == EmptyHanded(), "[mc-shop-solo] the stash, the record and the entry as they were");
+    CHECK_MESSAGE(setup.Binding("result") == "ネイラー → primary、釘 ×60 → pocket_1、釘 ×60 → pocket_2",
+                  "[mc-shop-solo] " << setup.Binding("result"));
+    // 受け取る again: primary is taken, nothing is given, the merchant says so; the file not written (it is laid out
+    // otherwise than WriteSave lays it out: written again, it would change).
+    const std::string once = FileText(path) + "\n  \n";
+    {
+        std::ofstream relaid(path, std::ios::binary);
+        relaid << once;
+    }
+    REQUIRE(PC::ReadSave(path).has_value());
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Binding("result") == "持ちきれないな。整理してから、また来い。", "[mc-shop-solo] " << setup.Binding("result"));
+    CHECK_MESSAGE(FileText(path) == once, "[mc-shop-solo] what does not fit writes nothing");
+    // 戻る: the talk; Esc at the shop: the game.
+    PressOn(setup, "shop", 1);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400), "[mc-shop-solo] 戻る: the talk " << Canvas(setup));
+    PressOn(setup, "talk");
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
+    TapEscape(setup);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[mc-shop-solo] Esc: the game " << Canvas(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "[mc-shop-solo] the game takes the pointer");
+    // E at the stash chest (a fixture in focus, not a merchant; x 13.4 to 14.6, z 10.1 to 10.9, 0.8 high: looked at
+    // from x 12.6, the view turned down) opens no talk.
+    solo.GetMut<PW::PlayerBody>(own)->feet = {12.6F, 0.0F, 10.5F};
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, 0.7F / 0.0025F}, {}});
+    const auto focus = [&] { return setup.Client().Resource<PC::FocusCard>()->target; };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return focus() == PW::SceneEntity(401); }),
+                    "[mc-talk-solo] the stash chest in focus: " << (focus() ? *focus() : 0));
+    TapE(setup);
+    setup.Frames(3);
+    CHECK_MESSAGE(Canvas(setup) != "talk", "[mc-talk-solo] E at the stash chest opens no talk: " << Canvas(setup));
+}
+
+namespace {
+
+// The rows of a page's list binding as shown, the picked one marked.
+std::vector<std::string> ListLines(Setup& setup, const std::string& name) {
+    std::vector<std::string> lines;
+    const auto* bindings = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root());
+    const auto* offers = bindings != nullptr ? bindings->Find(name) : nullptr;
+    const auto* list = offers != nullptr ? std::get_if<GYO::Engine::Ui::UiList>(offers) : nullptr;
+    if (list == nullptr) return lines;
+    for (const auto& item : list->items) {
+        const auto found = item.fields.find("line");
+        const auto* text = found != item.fields.end() ? std::get_if<std::string>(&found->second) : nullptr;
+        lines.push_back(text != nullptr ? *text : std::string());
+    }
+    return lines;
+}
+
+// The offers listed with the picked one marked (the shop's binding).
+std::vector<std::string> OfferLines(Setup& setup) { return ListLines(setup, "offers"); }
+
+// The single player at the merchant, its shop open (a save that carries nothing, a stash and a record).
+struct MerchantShopStage {
+    TempDirectory directory;
+    std::string path;
+    std::unique_ptr<Setup> setup;
+    explicit MerchantShopStage(std::shared_ptr<const PW::GameContent> content = ShippedContent(),
+                               std::shared_ptr<const PC::MerchantContent> merchants = nullptr) {
+        path = PC::SavePath(directory.Utf8());
+        REQUIRE(PC::WriteSave(path, EmptyHanded()).has_value());
+        setup = std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                        std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
+        if (merchants) setup->content->merchants = std::move(merchants);
+        SoloSafehouse(*setup);
+        setup->Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup->Solo()))->feet = kSoloAtMerchant;
+        REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == kMerchantPrompt; }));
+        TapE(*setup);
+        PressOn(*setup, "talk");
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "shop"); }, 400), Canvas(*setup));
+    }
+};
+
+} // namespace
+
+TEST_CASE("client: merchant: a save that does not read is not written; the shop says why") {
+    MerchantShopStage stage;
+    {
+        std::ofstream broken(stage.path, std::ios::binary);
+        broken << "{ not a save";
+    }
+    const std::string before = FileText(stage.path);
+    PressOn(*stage.setup, "shop");
+    CHECK_MESSAGE(FileText(stage.path) == before, "[mc-save-unreadable] not written");
+    CHECK_MESSAGE(!stage.setup->Binding("result").empty(), "[mc-save-unreadable] the result says why");
+    CHECK_MESSAGE(stage.setup->Binding("result").find("→") == std::string::npos, "[mc-save-unreadable] " << stage.setup->Binding("result"));
+}
+
+TEST_CASE("client: merchant: one the data does not have says so in its talk; its shop lists nothing and gives nothing") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EmptyHanded()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    setup.content->merchants = std::make_shared<const PC::MerchantContent>();
+    SoloSafehouse(setup);
+    setup.Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup.Solo()))->feet = kSoloAtMerchant;
+    REQUIRE(FramesUntil(setup, [&] { return Prompt(setup) == kMerchantPrompt; }));
+    const std::string before = FileText(path);
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "talk"); }, 400), "[mc-shop-unknown-merchant] " << Canvas(setup));
+    CHECK_MESSAGE(setup.Binding("words").find("outfitter") != std::string::npos, "[mc-shop-unknown-merchant] " << setup.Binding("words"));
+    PressOn(setup, "talk");
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "shop"); }, 400));
+    CHECK_MESSAGE(OfferLines(setup).empty(), "[mc-shop-unknown-merchant] nothing listed");
+    PressOn(setup, "shop");
+    CHECK_MESSAGE(FileText(path) == before, "[mc-shop-unknown-merchant] nothing given");
+}
+
+TEST_CASE("client: merchant: ▲ and ▼ pick the offer 受け取る gives, the picked one marked") {
+    std::string error;
+    const auto game = ShippedContent();
+    auto two = PC::ParseMerchant(R"({"version": 1, "id": "outfitter", "name": "商人",)"
+                                 R"( "greeting": {"line": "o.greeting", "text": "hello"}, "no_room": {"line": "o.no_room", "text": "no room"},)"
+                                 R"( "offers": [{"id": "kit", "name": "Kit", "items": [{"item": "nailer_v2", "rounds": 12}]},)"
+                                 R"( {"id": "box", "name": "Box", "items": [{"item": "nail_ammo", "count": 60}]}]})",
+                                 PW::ItemTables{game->weapons, game->items}, error);
+    REQUIRE_MESSAGE(two.has_value(), error);
+    MerchantShopStage stage(game, std::make_shared<const PC::MerchantContent>(PC::MerchantContent{{std::move(*two)}}));
+    Setup& setup = *stage.setup;
+    const std::vector<std::string> first = OfferLines(setup);
+    REQUIRE_MESSAGE(first.size() == 2, "[mc-shop-offers]");
+    CHECK_MESSAGE((first[0].starts_with("▶") && !first[1].starts_with("▶")), "[mc-shop-offers] the first picked: " << first[0]);
+    PressOn(setup, "shop", 3);  // ▼ (the focus: 受け取る, 戻る, ▲, ▼)
+    const std::vector<std::string> second = OfferLines(setup);
+    REQUIRE(second.size() == 2);
+    CHECK_MESSAGE((!second[0].starts_with("▶") && second[1].starts_with("▶")), "[mc-shop-offers] ▼ picks the second: " << second[1]);
+    setup.Press(I::KeyCode::Tab);  // round to 受け取る
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    auto given = PC::ReadSave(stage.path);
+    REQUIRE(given.has_value());
+    const std::vector<PW::CarriedItem> box{{"nail_ammo", "pocket_1", 0, 60}};
+    CHECK_MESSAGE(given->carried == box, "[mc-shop-offers] the second offer given");
+    PressOn(setup, "shop", 2);  // ▲
+    const std::vector<std::string> back = OfferLines(setup);
+    REQUIRE(back.size() == 2);
+    CHECK_MESSAGE(back[0].starts_with("▶"), "[mc-shop-offers] ▲ picks the first again: " << back[0]);
+}
+
+TEST_CASE("client: merchant: where the stage takes the carried items (written back when the game ends), the merchant gives nothing") {
+    auto taking = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (PW::StageContent& place : taking->rules.stages) {
+        if (place.id == "safehouse") place.layer.tables.entry.carried = true;
+    }
+    MerchantShopStage stage(taking);
+    const std::string before = FileText(stage.path);
+    PressOn(*stage.setup, "shop");
+    CHECK_MESSAGE(stage.setup->Binding("result") == "ここでは受け取れません", "[mc-shop-carried-stage] " << stage.setup->Binding("result"));
+    CHECK_MESSAGE(FileText(stage.path) == before, "[mc-shop-carried-stage] the save not written");
+}
+
+TEST_CASE("client: merchant: in a multiplayer safehouse the shop writes the own save only; the Match decides nothing of it") {
+    TempDirectory directory;
+    PC::PlayerSave start = MultiSave();
+    start.carried.clear();
+    WriteStart(directory, start);
+    const std::string path = PC::SavePath(directory.Utf8());
+    auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = SafehouseStage()](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    REQUIRE(own != 0);
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = kMultiAtMerchant;
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == kMerchantPrompt; }), "[mc-shop-multi] " << Prompt(*setup));
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    const auto held = [&] { return PW::CarriedOf(rules, match, match, match, own); };
+    const std::vector<PW::CarriedItem> heldBefore = held();
+    REQUIRE(match.Resource<PW::Departures>() != nullptr);
+    const std::set<std::uint64_t> departedBefore = match.Resource<PW::Departures>()->users;
+    REQUIRE(match.Get<PW::DeployState>(kGate) != nullptr);
+    const PW::DeployState deployBefore = *match.Get<PW::DeployState>(kGate);
+    const auto saved = PC::ReadSave(path);
+    REQUIRE(saved.has_value());
+    TapE(*setup);
+    PressOn(*setup, "talk");
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "shop"); }, 400), "[mc-shop-multi] " << Canvas(*setup));
+    PressOn(*setup, "shop");
+    const auto given = PC::ReadSave(path);
+    REQUIRE(given.has_value());
+    const std::vector<PW::CarriedItem> carried{{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}, {"nail_ammo", "pocket_2", 0, 60}};
+    CHECK_MESSAGE(given->carried == carried, "[mc-shop-multi] the save carries the offer");
+    PC::PlayerSave rest = *given;
+    rest.carried = saved->carried;
+    CHECK_MESSAGE(rest == *saved, "[mc-shop-multi] the rest of the save as it was");
+    setup->Frames(10);
+    CHECK_MESSAGE(held() == heldBefore, "[mc-shop-multi] the Match's player holds what it held");
+    CHECK_MESSAGE(match.Resource<PW::Departures>()->users == departedBefore, "[mc-shop-multi] E at the merchant sets nobody off");
+    CHECK_MESSAGE(*match.Get<PW::DeployState>(kGate) == deployBefore, "[mc-shop-multi] the gate's count as it was");
+    TapEscape(*setup);
+    CHECK_MESSAGE(Canvas(*setup).empty(), "[mc-shop-multi] Esc: the game " << Canvas(*setup));
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[mc-shop-multi] the game goes on");
+}
+
+// The stash page (safehouse phase 1 declaration section 4): looking at the stash chest the prompt says E opens it; E
+// opens the page, its lists the save's carried list and stash; 預ける and 取り出す move the picked item, each move written;
+// 戻る and Esc go back to the game. The stash chest stands at x 13.4 to 14.6, z 10.1 to 10.9, 0.8 high: a single player at
+// x 12.6 looking along +X, the view turned down, looks at it.
+namespace {
+
+const GYO::Engine::Math::Vec3 kSoloAtStash{12.6F, 0.0F, 10.5F};
+const GYO::Engine::Math::Vec3 kMultiAtStash{14.0F, 0.0F, 9.3F};
+const std::string kStashPrompt = "[E] 倉庫を開く";
+
+// The view turned down (by the mouse) until the stash chest is in focus.
+void LookAtStash(Setup& setup) {
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, 0.7F / 0.0025F}, {}});
+    const auto focus = [&] { return setup.Client().Resource<PC::FocusCard>()->target; };
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return focus() == PW::SceneEntity(401); }), "the stash chest in focus: " << (focus() ? *focus() : 0));
+}
+
+// A save carrying the Nailer and a box, stashing a box, with a record (a move changes neither the record nor the entry).
+PC::PlayerSave StashStart() {
+    PC::PlayerSave save;
+    save.carried = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 40}};
+    save.stash = {{"nail_ammo", 0, 30}};
+    save.record = {3, 2};
+    return save;
+}
+
+// Whether the stash page shows: the inventory's screen, its titles the stash's.
+bool StashShown(Setup& setup) { return CanvasShown(setup, "inventory") && PageBinding<bool>(setup, "inv_stash") == true; }
+
+// The own player's slots as the stash page shows them, from the save: primary, secondary, pocket_1 to 4, backpack.
+std::string CarriedRows(const std::string& primary, const std::string& pocket1, const std::string& pocket2 = {}, const std::string& pocket3 = {},
+                        const std::string& backpack = {}) {
+    return "[メイン武器|" + primary + "][サブ武器|][ポケット 1|" + pocket1 + "][ポケット 2|" + pocket2 + "][ポケット 3|" + pocket3 + "][ポケット 4|][バックパック|" +
+           backpack + "]";
+}
+
+// The single player at the stash chest on the safehouse, the save as given, the page open.
+struct StashPageStage {
+    TempDirectory directory;
+    std::string path;
+    std::unique_ptr<Setup> setup;
+    explicit StashPageStage(const PC::PlayerSave& save, std::shared_ptr<const PW::GameContent> content = ShippedContent()) {
+        path = PC::SavePath(directory.Utf8());
+        REQUIRE(PC::WriteSave(path, save).has_value());
+        setup = std::make_unique<Setup>(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                        std::function<void(PC::ClientStart&)>{}, nullptr, std::move(content));
+        SoloSafehouse(*setup);
+        setup->Solo().GetMut<PW::PlayerBody>(PW::OwnPlayer(setup->Solo()))->feet = kSoloAtStash;
+        LookAtStash(*setup);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == kStashPrompt; }), "[st-prompt] " << Prompt(*setup));
+        TapE(*setup);
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return StashShown(*setup); }, 400), Canvas(*setup));
+    }
+};
+
+// Together (a TestCutscene's content), the own player at the gate's end uses it (one of two set off), then opens a page
+// (open: from where it stands until the page shows); the other uses the gate: both have, the own player sets off. The
+// game, its departure seen.
+std::unique_ptr<Setup> SetOffWithPageOpen(TempDirectory& directory, const TestCutscene& cutscene,
+                                          const std::function<void(Setup&, K::World& match, K::EntityId own)>& open) {
+    auto setup = SafehouseGame(directory, cutscene.game);
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    const K::EntityId other = PlayerOf(match, 2);
+    REQUIRE((own != 0 && other != 0));
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
+    match.GetMut<PW::PlayerBody>(other)->feet = kAtGateSide;
+    const PW::PlayerInput look = OtherLooking(false);
+    setup->otherInput = look;
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == DeployPrompt(0, 2); }));
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == DeployPrompt(1, 2); }));
+    open(*setup, match, own);
+    REQUIRE(DepartureNow(setup->Client()) == PC::Departure::Staying);
+    OtherUsesGate(*setup, look);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return DepartureNow(setup->Client()) != PC::Departure::Staying; }, 120),
+                    "both have used the gate: set off");
+    return setup;
+}
+
+} // namespace
+
+// The search's column in a single player's game (inventory-i4-ui declaration 7.1, the search's part): the Solo World
+// has every item of a pack searched, so the column shows only what the search revealed (its Revealed).
+TEST_CASE("client: inventory: single player: the search's column shows only what the search revealed") {
+    TempDirectory directory;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), StashStart()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, std::function<void(PC::ClientStart&)>{},
+                nullptr, ShippedContent());
+    SoloSafehouse(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    REQUIRE(own != 0);
+    const PW::GameRules& rules = *solo.Resource<PW::GameRules>();
+    const PW::PlayerBody body = *solo.Get<PW::PlayerBody>(own);
+    // A pack on the floor 1 m ahead (the view's direction: sim CombatRules), with two items (slots 1 and 2).
+    const K::EntityId pack = 6'700'000;
+    const K::EntityId first = 6'700'001;
+    const K::EntityId second = 6'700'002;
+    solo.Insert(pack, PW::Item{*PW::FindItem(rules, "pack_basic")});
+    solo.Insert(pack, PW::OnGround{body.feet + Math::Vec3{std::sin(body.yaw), 0.0F, std::cos(body.yaw)}, 0.0F});
+    solo.Insert(first, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    solo.Insert(first, PW::ItemIn{pack, 1});
+    solo.Insert(first, PW::Stack{25});
+    solo.Insert(second, PW::Item{*PW::FindItem(rules, "nail_ammo")});
+    solo.Insert(second, PW::ItemIn{pack, 2});
+    solo.Insert(second, PW::Stack{35});
+    const float down = std::atan2(1.6F - 0.25F, 1.0F) - solo.Get<PW::PlayerBody>(own)->pitch;
+    setup.Next().motions.push_back(I::MouseMotion{{0.0F, down / 0.0025F}, {}});
+    setup.Frame();
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 調べる"; }), Prompt(setup));
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::Searching>(own)->holder == pack; }));
+    REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::Revealed>(own)->Has(pack, first); }, 400));
+    REQUIRE(!solo.Get<PW::Revealed>(own)->Has(pack, second));
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Frames(3);
+    const std::string searched = RowsOf(setup, "inv_search");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_searching") == true, "[pvp-i4u-search-column] " << searched);
+    CHECK_MESSAGE((searched.find("釘 ×25") != std::string::npos && searched.find("釘 ×35") == std::string::npos), "[pvp-i4u-solo-revealed] " << searched);
+    // The page open, the single player's game goes on (only the pause stops the Solo World).
+    const std::uint64_t tick = solo.Resource<WT::Tick>()->value;
+    setup.Frames(30);
+    CHECK_MESSAGE(solo.Resource<WT::Tick>()->value > tick, "[pvp-i4u-solo-not-paused] " << tick);
+}
+
+// The own player sets off with the merchant's talk open (cutscene product-deploy-shot): together, it has used the gate
+// and gone to the merchant before the other uses it. The departure closes the talk, and E at the merchant opens none
+// after it (a departure is not taken back).
+TEST_CASE("client: departure cutscene: the merchant's talk open as the own player sets off closes; E at the merchant then opens none") {
+    TestCutscene cutscene({.together = true});
+    TempDirectory directory;
+    auto setup = SetOffWithPageOpen(directory, cutscene, [](Setup& at, K::World& match, const K::EntityId own) {
+        match.GetMut<PW::PlayerBody>(own)->feet = kMultiAtMerchant;
+        REQUIRE(FramesUntil(at, [&] { return Prompt(at) == kMerchantPrompt; }));
+        TapE(at);
+        REQUIRE(FramesUntil(at, [&] { return CanvasShown(at, "talk"); }, 400));
+    });
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Canvas(*setup).empty(); }, 5),
+                  "[pvp-depart-pages-close] the talk closes as it sets off: " << Canvas(*setup));
+    REQUIRE_MESSAGE(setup->Client().Resource<PC::FocusCard>()->target == std::optional<K::EntityId>{PW::SceneEntity(301)},
+                    "the merchant is still looked at");
+    // The game holding the pointer again (E is the game's only then).
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).captured; }, 20), "the game takes the pointer back as the page closes");
+    TapE(*setup);
+    setup->Frames(5);
+    CHECK_MESSAGE(Canvas(*setup).empty(), "[pvp-depart-no-talk] E at the merchant opens nothing once set off: " << Canvas(*setup));
+}
+
+// The stash page as the merchant's (the departure closes it, E then opens none). The multiplayer view turned along +Z:
+// from z 9.3, the view turned down, it looks at the chest.
+TEST_CASE("client: departure cutscene: the stash page open as the own player sets off closes; E at the stash chest then opens none") {
+    TestCutscene cutscene({.together = true});
+    TempDirectory directory;
+    auto setup = SetOffWithPageOpen(directory, cutscene, [](Setup& at, K::World& match, const K::EntityId own) {
+        match.GetMut<PW::PlayerBody>(own)->feet = kMultiAtStash;
+        LookAtStash(at);
+        REQUIRE(FramesUntil(at, [&] { return Prompt(at) == kStashPrompt; }));
+        TapE(at);
+        REQUIRE(FramesUntil(at, [&] { return StashShown(at); }, 400));
+    });
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Canvas(*setup).empty(); }, 5),
+                  "[pvp-depart-stash-closes] the stash page closes as it sets off: " << Canvas(*setup));
+    REQUIRE_MESSAGE(setup->Client().Resource<PC::FocusCard>()->target == std::optional<K::EntityId>{PW::SceneEntity(401)},
+                    "the stash chest is still looked at");
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).captured; }, 20), "the game takes the pointer back as the page closes");
+    TapE(*setup);
+    setup->Frames(5);
+    CHECK_MESSAGE(Canvas(*setup).empty(), "[pvp-depart-no-stash] E at the stash chest opens nothing once set off: " << Canvas(*setup));
+}
+
+// The inventory as the talk and the stash page (inventory-i4-ui declaration 4.1): the departure closes it, and Tab
+// opens none after it.
+TEST_CASE("client: departure cutscene: the inventory open as the own player sets off closes; Tab then opens none") {
+    TestCutscene cutscene({.together = true});
+    TempDirectory directory;
+    auto setup = SetOffWithPageOpen(directory, cutscene, [](Setup& at, K::World&, K::EntityId) {
+        at.Press(I::KeyCode::Tab);
+        at.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+        REQUIRE(FramesUntil(at, [&] { return CanvasShown(at, "inventory"); }, 400));
+    });
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Canvas(*setup).empty(); }, 5),
+                  "[pvp-i4u-depart-closes] the inventory closes as it sets off: " << Canvas(*setup));
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).captured; }, 20), "the game takes the pointer back as the page closes");
+    setup->Press(I::KeyCode::Tab);
+    setup->Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
+    setup->Frames(5);
+    CHECK_MESSAGE(Canvas(*setup).empty(), "[pvp-i4u-depart-closes] Tab opens nothing once set off: " << Canvas(*setup));
+}
+
+TEST_CASE("client: stash: a single player opens it at the stash chest, puts away and takes out by dragging; each move written, the rest of the save as it was") {
+    StashPageStage stage(StashStart());
+    Setup& setup = *stage.setup;
+    K::World& solo = setup.Solo();
+    // The page: the inventory's screen over the save, its carried tree on the left, the stash on the right; the world
+    // goes on.
+    CHECK_MESSAGE(RowsOf(setup, "inv_own") == CarriedRows("ネイラー（12）", "釘 ×40"), "[st-page-open] " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE(RowsOf(setup, "inv_search") == "[|釘 ×30]", "[st-page-open] " << RowsOf(setup, "inv_search"));
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_searching") == true, "[st-page-open] the stash's list shows");
+    const std::uint64_t openAt = TickOf(solo);
+    setup.Frames(10);
+    CHECK_MESSAGE(TickOf(solo) > openAt, "[st-page-open] the single player's game goes on at the stash page");
+    CHECK_MESSAGE(PC::ReadSave(stage.path).value() == StashStart(), "[st-page-open] opening the page writes nothing");
+
+    // The Nailer dragged onto the stash's list: put away.
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 0), RowCentre(setup, "inv_search_item", 0));
+    PC::PlayerSave expected = StashStart();
+    expected.carried = {{"nail_ammo", "pocket_1", 0, 40}};
+    expected.stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 12, 0}};
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value() == expected; }), "[st-page-move] put away, written; the record as it was");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "ネイラー（12） → 倉庫", "[st-page-move] " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE(RowsOf(setup, "inv_own") == CarriedRows("", "釘 ×40"), "[st-page-move] the lists read again");
+    CHECK_MESSAGE(RowsOf(setup, "inv_search") == "[|釘 ×30][|ネイラー（12）]", "[st-page-move] " << RowsOf(setup, "inv_search"));
+
+    // The stash's box dragged onto pocket_2: taken out whole into it.
+    DragFromTo(setup, RowCentre(setup, "inv_search_item", 0), RowCentre(setup, "inv_own_label", 3));
+    expected.carried = {{"nail_ammo", "pocket_1", 0, 40}, {"nail_ammo", "pocket_2", 0, 30}};
+    expected.stash = {{"nailer_v2", 12, 0}};
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value() == expected; }), "[st-page-move] taken out, written");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "釘 ×30 → ポケット 2", "[st-page-move] " << *PageBinding<std::string>(setup, "inv_result"));
+    // The Nailer back onto primary; the stash empty.
+    DragFromTo(setup, RowCentre(setup, "inv_search_item", 0), RowCentre(setup, "inv_own_label", 0));
+    expected.carried.push_back({"nailer_v2", "primary", 12, 0});
+    expected.stash.clear();
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value() == expected; }), "[st-page-move] the Nailer taken out");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "ネイラー（12） → メイン武器", "[st-page-move]");
+    CHECK_MESSAGE(RowsOf(setup, "inv_search").empty(), "[st-page-move] the stash empty");
+
+    // A move refused (the box onto primary, a weapon's slot): nothing moves, the file not written (laid out otherwise
+    // than WriteSave lays it out: written again, it would change).
+    const std::string relaid = FileText(stage.path) + "\n  \n";
+    {
+        std::ofstream out(stage.path, std::ios::binary);
+        out << relaid;
+    }
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), RowCentre(setup, "inv_own_label", 0));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_result") == "その枠には入らない"; }),
+                  "[st-page-refused] " << *PageBinding<std::string>(setup, "inv_result"));
+    CHECK_MESSAGE(FileText(stage.path) == relaid, "[st-page-refused] what moves nothing writes nothing");
+    // Released off the page, or between rows: nothing (no ground at the stash).
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), OffPage(setup));
+    setup.Frames(3);
+    CHECK_MESSAGE(FileText(stage.path) == relaid, "[st-page-refused] off the lists: nothing");
+
+    // Esc: the game, its pointer; E again opens it.
+    TapEscape(setup);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[st-page-close] Esc: the game " << Canvas(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "[st-page-close] the game takes the pointer");
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return StashShown(setup); }, 400));
+    TapEscape(setup);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[st-page-close] Esc: the game " << Canvas(setup));
+    // E at the merchant opens its talk, not the stash page; E at nothing opens nothing.
+    solo.GetMut<PW::PlayerBody>(PW::OwnPlayer(solo))->feet = {14.0F, 0.0F, 6.0F};
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup).empty(); }), "[st-page-open] turned away: " << Prompt(setup));
+    TapE(setup);
+    setup.Frames(3);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[st-page-open] E at nothing opens no page: " << Canvas(setup));
+}
+
+TEST_CASE("client: stash: a carried item dragged to another slot, into the worn pack and out of it to the stash; each move the save's") {
+    PC::PlayerSave start = StashStart();
+    start.carried.push_back({"pack_basic", "backpack", 0, 0});
+    StashPageStage stage(start);
+    Setup& setup = *stage.setup;
+    // The worn pack's rows: its head, then its six slots (the first two as given).
+    const auto pack = [](const std::string& first, const std::string& second) {
+        return "[バックパック|][バッグ 1|" + first + "][バッグ 2|" + second + "][バッグ 3|][バッグ 4|][バッグ 5|][バッグ 6|]";
+    };
+    REQUIRE_MESSAGE(RowsOf(setup, "inv_worn") == pack("", ""), RowsOf(setup, "inv_worn"));
+    // pocket_1's box into the pack's first slot.
+    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), RowCentre(setup, "inv_worn_label", 1));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_worn") == pack("釘 ×40", ""); }),
+                    "[st-page-carried-move] " << RowsOf(setup, "inv_worn") << " " << *PageBinding<std::string>(setup, "inv_result"));
+    auto read = PC::ReadSave(stage.path);
+    REQUIRE(read.has_value());
+    CHECK_MESSAGE((read->carried == std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 12, 0}, {"pack_basic", "backpack", 0, 0, {{"nail_ammo", "pack_1", 0, 40}}}}),
+                  "[st-page-carried-move] written");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "釘 ×40 → バッグ 1", "[st-page-carried-move]");
+    // The stash's box into the pack's second slot.
+    DragFromTo(setup, RowCentre(setup, "inv_search_item", 0), RowCentre(setup, "inv_worn_label", 2));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_worn") == pack("釘 ×40", "釘 ×30"); }),
+                  "[st-page-carried-move] " << RowsOf(setup, "inv_worn"));
+    // The pack's first box onto the stash (an item inside a container, by its place).
+    DragFromTo(setup, RowCentre(setup, "inv_worn_item", 1), ElementCentre(setup, "inv_search_list"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_search") == "[|釘 ×40]"; }), "[st-page-carried-move] " << RowsOf(setup, "inv_search"));
+    read = PC::ReadSave(stage.path);
+    REQUIRE(read.has_value());
+    CHECK_MESSAGE((read->carried == std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 12, 0}, {"pack_basic", "backpack", 0, 0, {{"nail_ammo", "pack_2", 0, 30}}}}),
+                  "[st-page-carried-move] the pack's box put away, the other stays");
+}
+
+TEST_CASE("client: stash: a save that does not read: the lists empty, the page says why; nothing is written") {
+    StashPageStage stage(StashStart());
+    {
+        std::ofstream broken(stage.path, std::ios::binary);
+        broken << "{ not a save";
+    }
+    // The page read again: Esc, then E.
+    TapEscape(*stage.setup);
+    REQUIRE(FramesUntil(*stage.setup, [&] { return Prompt(*stage.setup) == kStashPrompt; }));
+    TapE(*stage.setup);
+    REQUIRE(FramesUntil(*stage.setup, [&] { return StashShown(*stage.setup); }, 400));
+    CHECK_MESSAGE(FileText(stage.path) == "{ not a save", "[st-page-unreadable] not written");
+    CHECK_MESSAGE(!PageBinding<std::string>(*stage.setup, "inv_result").value_or("").empty(), "[st-page-unreadable] the result says why");
+    CHECK_MESSAGE(RowsOf(*stage.setup, "inv_own") == CarriedRows("", ""), "[st-page-unreadable] " << RowsOf(*stage.setup, "inv_own"));
+    CHECK_MESSAGE(RowsOf(*stage.setup, "inv_search").empty(), "[st-page-unreadable] " << RowsOf(*stage.setup, "inv_search"));
+}
+
+TEST_CASE("client: stash: a save changed while the page is open: the move is the file's, and what it says and shows is what moved") {
+    StashPageStage stage(StashStart());
+    Setup& setup = *stage.setup;
+    REQUIRE(RowsOf(setup, "inv_search") == "[|釘 ×30]");
+    // Written behind the page: the stash's box is 55.
+    PC::PlayerSave behind = StashStart();
+    behind.stash = {{"nail_ammo", 0, 55}};
+    REQUIRE(PC::WriteSave(stage.path, behind).has_value());
+    // The box the page shows as 30 dragged onto pocket_3: the file's 55 go.
+    DragFromTo(setup, RowCentre(setup, "inv_search_item", 0), RowCentre(setup, "inv_own_label", 4));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_result") == "釘 ×55 → ポケット 3"; }),
+                  "[st-page-behind] " << *PageBinding<std::string>(setup, "inv_result"));
+    CHECK_MESSAGE(RowsOf(setup, "inv_search").empty(), "[st-page-behind] the stash the move left");
+    CHECK_MESSAGE(RowsOf(setup, "inv_own") == CarriedRows("ネイラー（12）", "釘 ×40", "", "釘 ×55"), "[st-page-behind] " << RowsOf(setup, "inv_own"));
+}
+
+TEST_CASE("client: stash: where the stage takes the carried items (written back when the game ends), the stash page moves nothing") {
+    auto taking = std::make_shared<PW::GameContent>(*ShippedContent());
+    for (PW::StageContent& place : taking->rules.stages) {
+        if (place.id == "safehouse") place.layer.tables.entry.carried = true;
+    }
+    StashPageStage stage(StashStart(), taking);
+    const std::string before = FileText(stage.path);
+    DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_own_item", 0), RowCentre(*stage.setup, "inv_search_item", 0));
+    CHECK_MESSAGE(FramesUntil(*stage.setup, [&] { return PageBinding<std::string>(*stage.setup, "inv_result") == "ここでは使えません"; }),
+                  "[st-page-carried-stage] " << *PageBinding<std::string>(*stage.setup, "inv_result"));
+    DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_search_item", 0), RowCentre(*stage.setup, "inv_own_label", 3));
+    stage.setup->Frames(3);
+    CHECK_MESSAGE(FileText(stage.path) == before, "[st-page-carried-stage] the save not written");
+}
+
+TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save's items only; the Match decides nothing of it") {
+    TempDirectory directory;
+    PC::PlayerSave start = MultiSave();
+    start.carried = StashStart().carried;
+    start.stash = StashStart().stash;
+    WriteStart(directory, start);
+    const std::string path = PC::SavePath(directory.Utf8());
+    auto setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr,
+                                         [stage = SafehouseStage()](PW::WorldOptions& options) {
+                                             HandInMatch()(options);
+                                             options.stage = stage;
+                                         });
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    const K::EntityId own = PW::OwnPlayer(setup->Sim());
+    REQUIRE(own != 0);
+    // Looking along +Z (the view turned there) from z 9.3, the view turned down.
+    REQUIRE(TurnTo(*setup, match, own, 0.0F));
+    match.GetMut<PW::PlayerBody>(own)->feet = {14.0F, 0.0F, 9.3F};
+    LookAtStash(*setup);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == kStashPrompt; }), "[st-page-multi] " << Prompt(*setup));
+    const PW::GameRules& rules = *match.Resource<PW::GameRules>();
+    const auto held = [&] { return PW::CarriedOf(rules, match, match, match, own); };
+    const std::vector<PW::CarriedItem> heldBefore = held();
+    const auto saved = PC::ReadSave(path);
+    REQUIRE(saved.has_value());
+    TapE(*setup);
+    REQUIRE(FramesUntil(*setup, [&] { return StashShown(*setup); }, 400));
+    DragFromTo(*setup, RowCentre(*setup, "inv_own_item", 0), RowCentre(*setup, "inv_search_item", 0));
+    setup->Frames(2);
+    const auto moved = PC::ReadSave(path);
+    REQUIRE(moved.has_value());
+    CHECK_MESSAGE((moved->carried == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_1", 0, 40}}), "[st-page-multi] the Nailer put away");
+    PC::PlayerSave rest = *moved;
+    rest.carried = saved->carried;
+    rest.stash = saved->stash;
+    CHECK_MESSAGE(rest == *saved, "[st-page-multi] the rest of the save as it was");
+    setup->Frames(10);
+    CHECK_MESSAGE(held() == heldBefore, "[st-page-multi] the Match's player holds what it held");
+    TapEscape(*setup);
+    CHECK_MESSAGE(Canvas(*setup).empty(), "[st-page-multi] Esc: the game " << Canvas(*setup));
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[st-page-multi] the game goes on");
+}
+
+// A name longer than the overlay's row is cut at the row's end (gyo.ui has no overflow): the driver has its own line,
+// so it is seen whatever the name.
+TEST_CASE("client: the performance overlay's GPU lines: the name alone, the driver a line of its own") {
+    const std::vector<PO::PerformanceOverlayLine> lines = PC::GpuLines("NVIDIA GeForce RTX 4070 Laptop GPU", "direct3d12");
+    const std::vector<PO::PerformanceOverlayLine> expected{{"NVIDIA GeForce RTX 4070 Laptop GPU", ""}, {"Driver", "direct3d12"}};
+    CHECK_MESSAGE(lines == expected, "[ol-gpu-driver-line] " << lines.size());
+    const std::vector<PO::PerformanceOverlayLine> unnamed = PC::GpuLines("", "vulkan");
+    REQUIRE(unnamed.size() == 2);
+    CHECK_MESSAGE(unnamed[0].label == "?", "[ol-gpu-unnamed] " << unnamed[0].label);
+}
+
+// The Match moves on to the next leg of its expedition while a whole Client plays it (safehouse phase 2 E2-e, E2-f):
+// a content with an expedition of the test's own (the shipped safehouse, then a leg of the test's), the Match on it, the
+// own Client on its first leg and the other Client (the world tests' client World, user 2) following as the test says.
+namespace {
+
+// A multiplayer game on the first leg of an expedition of the test's own (the shipped safehouse, then the leg next, then
+// the safehouse again; survival: each sets off alone), its save as
+// MultiSave() in directory. The Match's program moves on after each of its frames; the other Client's World is built
+// again on the leg its World says (world::LegFollow::moveTo: told the Match's World was replaced and that World's leg,
+// WorldLeg), as a Client that follows does.
+struct LegsGame {
+    std::shared_ptr<const PW::GameContent> content;
+    std::shared_ptr<PW::ExpeditionProgress> progress;
+    std::shared_ptr<Leg> otherLeg = std::make_shared<Leg>(Leg{SafehouseArena(), SafehouseStage()});
+    // What the other Client was told.
+    std::shared_ptr<LegsTold> otherTold = std::make_shared<LegsTold>();
+    std::unique_ptr<Setup> setup;
+    explicit LegsGame(const TempDirectory& directory, const Leg next) {
+        WriteStart(directory, MultiSave());
+        auto [legs, expedition] = WithExpedition(ShippedContent(), {Leg{SafehouseArena(), SafehouseStage()}, next});
+        content = std::move(legs);
+        progress = std::make_shared<PW::ExpeditionProgress>(PW::ExpeditionProgress{expedition, 0, {}});
+        setup = std::make_unique<Setup>(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0,
+                                        std::function<void(PC::ClientStart&)>{}, nullptr, content, Survival(), nullptr,
+                                        [progress = progress](PW::WorldOptions& options) {
+                                            HandInMatch()(options);
+                                            options.expedition = progress;
+                                        });
+        setup->other = BuildClient(content, std::make_shared<N::MemoryLink>(setup->second.second), 2, [c = setup->clock] { return *c; },
+                                   SafehouseArena(), Survival(), NotingLegs(otherTold), SafehouseStage(), LegOf(otherLeg));
+        setup->afterMatchFrame = [this] { REQUIRE(static_cast<bool>(PW::MoveOnToNextLeg(*setup->match, *content, *progress))); };
+        setup->afterOtherFrame = [this] {
+            const PW::LegFollow* follow = GameWorld(*setup->other).Resource<PW::LegFollow>();
+            if (follow == nullptr || !follow->moveTo) return;
+            const std::optional<Leg> next = LegNamed(*content, *follow->moveTo);
+            REQUIRE(next.has_value());
+            *otherLeg = *next;
+            REQUIRE(static_cast<bool>(setup->other->ReplaceWorld("Game", {})));
+        };
+    }
+    K::World& Match() { return GameWorld(*setup->match); }
+    // The connection the Client holds: its id and the handshake's salt (a new connection has another salt; the id may
+    // be the same one again). None: not accepted.
+    std::optional<std::pair<std::uint32_t, std::uint64_t>> Connection() {
+        const N::ClientSession* session = setup->client->Buffer().Find<N::NetService>()->Client();
+        if (session == nullptr || !session->Accepted()) return std::nullopt;
+        return std::pair{session->Accepted()->connectionId, session->Accepted()->salt};
+    }
+    // Both players at the gate, the other looking at it, ready to go on and ready (as a loaded Client says), each set off
+    // by the gate's prompt: the own player by E, the other by its input.
+    PW::PlayerInput AtGate() {
+        const K::EntityId own = PW::OwnPlayer(setup->Sim());
+        const K::EntityId other = PlayerOf(Match(), 2);
+        REQUIRE((own != 0 && other != 0));
+        REQUIRE(TurnTo(*setup, Match(), own, 0.0F));
+        Match().GetMut<PW::PlayerBody>(own)->feet = kAtGateEnd;
+        Match().GetMut<PW::PlayerBody>(other)->feet = kAtGateSide;
+        PW::PlayerInput look = OtherLooking(true);
+        look.Hold(PW::kHoldReady, true);
+        setup->otherInput = look;
+        REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return Prompt(*setup) == kDeployPrompt; }), "at the gate: " << Prompt(*setup));
+        return look;
+    }
+};
+
+} // namespace
+
+TEST_CASE("client: legs: both Clients follow the Match to its next leg on their connections; the loading screen covers it; the leg starts once both are ready") {
+    TempDirectory directory;
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    LegsGame game(directory, Leg{BareArena(), *training});
+    Setup& setup = *game.setup;
+    setup.Shown();
+    const PW::PlayerInput look = game.AtGate();
+    const auto before = game.Connection();
+    REQUIRE(before.has_value());
+    REQUIRE(setup.Screen().entry.has_value());
+    const std::uint64_t request = setup.Screen().entry->request;
+    const std::uint64_t matchId = game.Match().Resource<PW::MatchInfo>()->matchId;
+
+    // The other sets off and is ready: the own player has not set off, so the Match stays on this leg (Q-E2-1 A).
+    OtherUsesGate(setup, look);
+    setup.Frames(30);
+    CHECK_MESSAGE(game.progress->leg == 0, "[pvp-legs-each-wait] one of two set off and ready: no next leg yet");
+    CHECK_MESSAGE(game.Match().Alive(PlayerOf(game.Match(), 2)), "[pvp-legs-no-end-round] and his game does not end");
+    CHECK(setup.Screen().screen == PC::Screen::MultiGame);
+
+    // The own player sets off; once his cutscene is over and he is ready, the Match moves on, and the Client follows.
+    const std::uint32_t epochBefore = setup.Sim().Resource<N::NetReplicaState>()->epoch;
+    const int cutscene = GateCutsceneFrames(setup, setup.Sim());
+    TapE(setup);
+    const std::string corners = ShippedContent()->arenas[BareArena()].id;
+    std::set<PC::Screen> screens;
+    std::optional<int> movedAt;
+    std::optional<int> followedAt;
+    bool loadingShown = false;
+    bool said = false;
+    std::uint64_t rejected = 0;
+    const int most = cutscene + kNextLoadFrames + kDepartureMargin + 2000;
+    for (int frame = 0; frame < most && !(followedAt && PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready); ++frame) {
+        setup.Frame();
+        screens.insert(setup.Screen().screen);
+        if (!movedAt && game.progress->leg == 1) movedAt = frame;
+        if (!followedAt && setup.Screen().arena == corners) followedAt = frame;
+        if (followedAt) loadingShown = loadingShown || LoadingShown(setup);
+        if (followedAt) said = said || !setup.Screen().status.empty();
+        if (!followedAt) rejected = setup.Sim().Resource<N::NetReplicaState>()->drops[static_cast<std::size_t>(N::ReplicaDrop::SpawnRejected)];
+    }
+    REQUIRE_MESSAGE(movedAt.has_value(), "[pvp-legs-match-moves] both set off and ready: the Match moves on");
+    REQUIRE_MESSAGE(followedAt.has_value(), "[pvp-legs-client-follows] the Client follows to the next leg");
+    MESSAGE("[pvp-legs-client-follows] the Match moved on at frame " << *movedAt << ", the Client followed at " << *followedAt
+                                                                     << "; spawns refused by the older Sim World " << rejected);
+    const std::set<PC::Screen> game1{PC::Screen::MultiGame};
+    CHECK_MESSAGE(screens == game1, "[pvp-legs-client-no-lobby] no other screen (no lobby)");
+    CHECK_MESSAGE(!said, "[pvp-legs-client-no-lobby] nothing is said once it follows: " << setup.Screen().status);
+    CHECK_MESSAGE(setup.Screen().arena == corners, "[pvp-legs-client-follows] the leg's arena");
+    CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-legs-client-follows] the leg's stage");
+    CHECK_MESSAGE(game.Connection() == before, "[pvp-legs-client-connection] on its connection");
+    CHECK_MESSAGE((setup.Screen().entry.has_value() && setup.Screen().entry->request == request), "[pvp-legs-client-entry] with its entry");
+    CHECK_MESSAGE(rejected == 0, "[pvp-legs-client-rejected] the older World refused no spawn of the newer");
+    CHECK_MESSAGE(setup.Sim().Resource<N::NetReplicaState>()->epoch == epochBefore + 1,
+                  "[pvp-legs-client-once] the Client builds its game once on the next leg (its map read once)");
+    CHECK_MESSAGE(loadingShown, "[pvp-legs-client-loading] the loading screen covers the leg's loading");
+    REQUIRE_MESSAGE((PC::StatusOf(setup.Client()).started && PC::StatusOf(setup.Client()).ready), "[pvp-legs-start] the leg starts");
+    CHECK_MESSAGE(game.Match().Resource<PW::MatchInfo>()->phase == PW::MatchPhase::Playing, "[pvp-legs-start] once both are ready");
+    CHECK_MESSAGE(game.Match().Resource<PW::MatchInfo>()->matchId == matchId, "[pvp-legs-match-id] the same match");
+    CHECK_MESSAGE(PW::OwnPlayer(setup.Sim()) == PlayerOf(game.Match(), 1), "[pvp-legs-client-follows] its own player is the Match's");
+    CHECK_MESSAGE(PlayerOf(GameWorld(*setup.other), 2) == PlayerOf(game.Match(), 2), "[pvp-legs-client-follows] and the other's");
+    CHECK_MESSAGE(setup.match->Generating("Game") == false, "the Match's World generated");
+}
+
+TEST_CASE("client: legs: the new Match World's ServerWorld and leg lost twice, the Client follows once they come") {
+    TempDirectory directory;
+    const auto training = ShippedContent()->FindStage("training");
+    REQUIRE(training.has_value());
+    LegsGame game(directory, Leg{BareArena(), *training});
+    Setup& setup = *game.setup;
+    setup.Shown();
+    const PW::PlayerInput look = game.AtGate();
+    // From now on the Match sends the Client nothing else on the flow's channel: its first two datagrams with it (the
+    // new World's WorldLeg and its first resend) are lost; the next one arrives. The new World's ServerWorld goes in the
+    // same frame (written when its Peer is made, WorldLeg at its PeerConnected): it is in those datagrams, lost with them
+    // (which comes first when they travel apart is net's T12).
+    const std::size_t flow = *setup.client->Buffer().Find<N::NetService>()->ChannelIndex(PW::kMatchFlowChannel);
+    auto lost = std::make_shared<int>(0);
+    auto withServerWorld = std::make_shared<int>(0);
+    *setup.loseAtClient = [flow, lost, withServerWorld](const std::span<const std::byte> datagram) {
+        const auto summary = N::Connection::Inspect(datagram);
+        if (!summary) return false;
+        const bool onFlow = summary->piecesPerChannel.size() > flow && summary->piecesPerChannel[flow] != 0;
+        if (onFlow && *lost < 2) {
+            ++*lost;
+            const bool structure = summary->piecesPerChannel.size() > N::kStructureChannel && summary->piecesPerChannel[N::kStructureChannel] != 0;
+            if (structure) ++*withServerWorld;
+            return true;
+        }
+        return false;
+    };
+    OtherUsesGate(setup, look);
+    TapE(setup);
+    const std::string corners = ShippedContent()->arenas[BareArena()].id;
+    // The Client's game is built again (its Sim World starts generating) only once: on the leg it is told, not on one
+    // it knew before.
+    int builds = 0;
+    bool generating = setup.client->Generating("Sim");
+    const bool followed = FramesUntil(setup, [&] {
+        const bool now = setup.client->Generating("Sim");
+        if (now && !generating) ++builds;
+        generating = now;
+        return setup.Screen().arena == corners;
+    }, 6000);
+    REQUIRE(*lost == 2);
+    REQUIRE_MESSAGE(*withServerWorld == 2, "the new World's ServerWorld was lost with its leg");
+    REQUIRE_MESSAGE(followed, "[pvp-legs-client-late-announce] the Client follows once it is told where");
+    CHECK_MESSAGE(setup.Screen().stage == "training", "[pvp-legs-client-late-announce] the leg's stage");
+    CHECK_MESSAGE(builds == 1, "[pvp-legs-client-late-announce] built again once, on the leg it is told: " << builds);
+}
+
+TEST_CASE("client: legs: the leg that takes the carried items is handed them in when it is reached") {
+    TempDirectory directory;
+    const auto field = ShippedContent()->FindStage("field");
+    REQUIRE(field.has_value());
+    LegsGame game(directory, Leg{BareArena(), *field});
+    Setup& setup = *game.setup;
+    setup.Shown();
+    // The safehouse takes nothing: no entry in the save yet.
+    REQUIRE_FALSE(ReadBack(directory).entry.has_value());
+    const PW::PlayerInput look = game.AtGate();
+    REQUIRE(setup.Screen().entry.has_value());
+    const std::uint64_t request = setup.Screen().entry->request;
+    OtherUsesGate(setup, look);
+    TapE(setup);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().stage == "field"; }, 3000), "[pvp-legs-hand-in] the Client follows to the field");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Received(directory); }, 3000), "[pvp-legs-hand-in] handed in, the receipt written");
+    const PC::PlayerSave save = ReadBack(directory);
+    REQUIRE(save.entry);
+    CHECK_MESSAGE(save.entry->request == request, "[pvp-legs-hand-in] the entry's request is the game's");
+    CHECK_MESSAGE(setup.Client().Resource<PC::EntryCarried>()->items == MultiSave().carried, "[pvp-legs-hand-in] what the save carried when it was reached");
+    CHECK_MESSAGE(save.carried.empty(), "[pvp-legs-hand-in] the carried list is the Match's now");
+    CHECK_MESSAGE(PlayerOf(game.Match(), 1) != 0, "[pvp-legs-hand-in] seated at the Match");
+    CHECK(MatchItems(setup) >= 5);
+}
+
+namespace {
+
+// The character body parts in the Frame World (the body model's meshes, not a first-person part): where each stands.
+std::vector<GYO::Engine::Math::Vec3> BodyParts(Setup& setup) {
+    const std::string body = GameWorld(*setup.match).Resource<PW::GameRules>()->character->bodyAssetId;
+    std::vector<GYO::Engine::Math::Vec3> at;
+    for (const K::EntityId id : setup.Client().Entities()) {
+        const auto* mesh = setup.Client().Get<R::Mesh3d>(id);
+        if (mesh == nullptr || setup.Client().Get<R::SkinPose>(id) == nullptr || setup.Client().Get<K::ChildOf>(id) != nullptr) continue;
+        const auto* model = std::get_if<GYO::Engine::Asset::Handle<GYO::Engine::Model::ModelData>>(&mesh->model);
+        if (model != nullptr && model->Id().Text() == body) at.push_back(setup.Client().Get<T::Transform>(id)->translation);
+    }
+    return at;
+}
+
+} // namespace
+
+// A player that leaves the match (LeaveMatch) leaves as dead (inventory-i4-death declaration 4.8): on the training ground
+// its corpse is drawn where it stood, the player no longer.
+TEST_CASE("client: corpses: the other player that leaves the match: its corpse is drawn where it stood") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& match = GameWorld(*setup.match);
+    K::World& client = setup.Client();
+    const std::size_t meshes = BodyParts(setup).size();
+    REQUIRE(meshes > 0);
+    K::EntityId peer = 0;
+    for (const K::EntityId id : match.Keys<N::Peer>()) {
+        if (match.Get<N::Peer>(id)->userId == 2) peer = id;
+    }
+    REQUIRE(peer != 0);
+    match.ResourceMut<Leaves>()->sent.push_back(N::FromPeer<PW::LeaveMatch>{peer, 2, {}});
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return client.Get<PW::PlayerCombat>(rival) == nullptr; }, 600), "the player is gone from the Frame World");
+    setup.Frames(4);
+    REQUIRE(match.Keys<PW::Corpse>().size() == 1);
+    const PW::Corpse& corpse = *match.Get<PW::Corpse>(match.Keys<PW::Corpse>().front());
+    const std::vector<GYO::Engine::Math::Vec3> parts = BodyParts(setup);
+    REQUIRE_MESSAGE(parts.size() == meshes, "[pvp-i4death-corpse-left] the corpse alone: " << parts.size());
+    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(*match.Resource<PW::GameRules>()->character, corpse.at, corpse.yaw);
+    const GYO::Engine::Math::Vec3 expected{placed.values[12], placed.values[13], placed.values[14]};
+    for (const GYO::Engine::Math::Vec3 at : parts) CHECK_MESSAGE(GYO::Engine::Math::Length(at - expected) < 1e-3F, "[pvp-i4death-corpse-left] where it stood");
+}
+
+// A corpse drawn (inventory-i4-death declaration 4.7): the character lying where the corpse is, from the frame its player
+// is shown alive again; never while that player is shown dead (or still alive, before the shown time reaches the death).
+TEST_CASE("client: corpses: the other player's corpse is drawn once it is back, never while it is shown lying dead of that death") {
+    Setup setup;
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    K::World& match = GameWorld(*setup.match);
+    K::World& client = setup.Client();
+    const std::size_t meshes = BodyParts(setup).size();
+    REQUIRE_MESSAGE(meshes > 0, "the other player is drawn");
+    // It falls out of the arena: dead at the next step, its items on a corpse (the training ground).
+    match.GetMut<PW::PlayerBody>(rival)->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    bool corpseCame = false;
+    bool shownDead = false;
+    std::size_t twice = 0;
+    for (int i = 0; i < 8 * 64; ++i) {
+        setup.Frame();
+        corpseCame = corpseCame || !client.Keys<PW::Corpse>().empty();
+        const PW::PlayerCombat* shown = client.Get<PW::PlayerCombat>(rival);
+        REQUIRE(shown != nullptr);
+        if (shown->life == sim::LifeState::Dead) shownDead = true;
+        if (shownDead && shown->life == sim::LifeState::Alive) break;
+        if (BodyParts(setup).size() != meshes) ++twice;
+    }
+    REQUIRE(match.Keys<PW::Corpse>().size() == 1);
+    REQUIRE_MESSAGE(corpseCame, "[pvp-i4death-corpse-client] the corpse reaches the Frame World");
+    REQUIRE_MESSAGE(shownDead, "the death was shown");
+    CHECK_MESSAGE(twice == 0U, "[pvp-i4death-draw-twice] frames with the corpse drawn as well: " << twice);
+    REQUIRE(client.Get<PW::PlayerCombat>(rival)->life == sim::LifeState::Alive);
+    // Back: the corpse is drawn where it lies, beside the player.
+    setup.Frames(4);
+    const std::vector<GYO::Engine::Math::Vec3> parts = BodyParts(setup);
+    CHECK_MESSAGE(parts.size() == 2 * meshes, "[pvp-i4death-corpse-drawn] the player and the corpse: " << parts.size());
+    const PW::Corpse& corpse = *client.Get<PW::Corpse>(match.Keys<PW::Corpse>().front());
+    const GYO::Engine::Math::Matrix4 placed = object_fps_pvp::character::BodyToWorld(*match.Resource<PW::GameRules>()->character, corpse.at, corpse.yaw);
+    const GYO::Engine::Math::Vec3 expected{placed.values[12], placed.values[13], placed.values[14]};
+    const auto lying = std::count_if(parts.begin(), parts.end(), [&](const GYO::Engine::Math::Vec3 at) { return GYO::Engine::Math::Length(at - expected) < 1e-3F; });
+    CHECK_MESSAGE(static_cast<std::size_t>(lying) == meshes, "[pvp-i4death-corpse-drawn] where the corpse lies: " << lying);
+    // It dies again (respawned empty-handed: no second corpse): the first corpse is drawn all the while, beside the player
+    // standing, then lying dead, then standing again.
+    match.GetMut<PW::PlayerBody>(rival)->feet.y = match.Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    bool againDead = false;
+    std::size_t hidden = 0;
+    for (int i = 0; i < 8 * 64; ++i) {
+        setup.Frame();
+        const sim::LifeState life = client.Get<PW::PlayerCombat>(rival)->life;
+        if (life == sim::LifeState::Dead) againDead = true;
+        if (againDead && life == sim::LifeState::Alive) break;
+        if (BodyParts(setup).size() != 2 * meshes) ++hidden;
+    }
+    REQUIRE(againDead);
+    REQUIRE(match.Keys<PW::Corpse>().size() == 1);
+    CHECK_MESSAGE(hidden == 0U, "[pvp-i4death-older-corpse] frames without the first corpse while its player died again: " << hidden);
+}

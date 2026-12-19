@@ -1,0 +1,488 @@
+{
+  "version": 1,
+  "description": "Mutants for the CI policy cases that R0b-3 added or changed and for the cases its adversarial check added (v8-arch-gyo2-r0b3-closeout). A mutant is killed only when the named case fails. Run from the repository root with cmake on PATH: python3 -B tests/common/mutation/run_mutations.py --build-dir <any existing directory> --catalog tests/common/ci/r0b3_mutations.json (no target is built; remove __pycache__ under tests/common/ci and build/ first). Retired in v8-arch-gyo2-build-cleanup: gdir-mirror-drops-build-cmake (MirrorTests no longer pins each branch the mirror carries; it keeps the engine registers regression and what the mirror leaves out, and building the copy in game_copy_integration.py shows what else the copy needs).",
+  "mutants": [
+    {
+      "id": "ci-broken-release-selection",
+      "what": "the repository registers a release tool that has no descriptor (the export fails whatever else is registered)",
+      "file": "config/tools.csv",
+      "find": "name,description,version,enabled,default,release,windows,linux,macos\n",
+      "replace": "name,description,version,enabled,default,release,windows,linux,macos\nghosttool,,,true,false,true,true,true,true\n",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_product_registry.py"
+      ],
+      "expect": "(FAIL|ERROR): test_repository_registries_export_for_ci "
+    },
+    {
+      "id": "ci-gpu-no-pipefail",
+      "what": "the declared product GPU step loses its 'set -euo pipefail'",
+      "file": ".github/workflows/build-and-validate.yml",
+      "find": "          set -euo pipefail\n          mapfile -t icds",
+      "replace": "          mapfile -t icds",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_toolchain_and_declared_product_gpu_checks_are_independent "
+    },
+    {
+      "id": "ci-second-cxx20-project",
+      "what": "another CMake file sets C++20 and does not disable module scanning",
+      "file": "build/cmake/GyoGames.cmake",
+      "find": "include_guard(GLOBAL)\n",
+      "replace": "include_guard(GLOBAL)\nset(CMAKE_CXX_STANDARD 20)\n",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_cxx_compiles_are_not_module_scanned "
+    },
+    {
+      "id": "ci-scan-off-removed",
+      "what": "the main build no longer disables module scanning",
+      "file": "build/cmake/GyoBuild.cmake",
+      "find": "set(CMAKE_CXX_SCAN_FOR_MODULES OFF)\n",
+      "replace": "",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_cxx_compiles_are_not_module_scanned "
+    },
+    {
+      "id": "ci-shader-target-without-hash",
+      "what": "the shader tool target is defined while the cache key hashes no source",
+      "file": "build/cmake/GyoGames.cmake",
+      "find": "include_guard(GLOBAL)\n",
+      "replace": "include_guard(GLOBAL)\nExternalProject_Add(gyo_shader_host_tools SOURCE_DIR x)\n",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_shader_tool_cache_key_hashes_the_tool_sources_once_they_exist "
+    },
+    {
+      "id": "ci-plan-every-toolchain-row",
+      "what": "package_plan skips every toolchain row, with or without tools",
+      "file": ".github/workflows/build-and-validate.yml",
+      "find": "if [ \"$GYO_PRODUCT\" = toolchain ] && [ -z \"$GYO_SELECTED_TOOLS\" ]; then",
+      "replace": "if [ \"$GYO_PRODUCT\" = toolchain ]; then",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_only_a_toolchain_row_without_tools_skips_its_package_and_says_so "
+    },
+    {
+      "id": "ci-plan-every-row-without-tools",
+      "what": "package_plan skips every row without tools, game rows too",
+      "file": ".github/workflows/build-and-validate.yml",
+      "find": "if [ \"$GYO_PRODUCT\" = toolchain ] && [ -z \"$GYO_SELECTED_TOOLS\" ]; then",
+      "replace": "if [ -z \"$GYO_SELECTED_TOOLS\" ]; then",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_only_a_toolchain_row_without_tools_skips_its_package_and_says_so "
+    },
+    {
+      "id": "ci-plan-archive-unconditional",
+      "what": "the archive step ignores package_plan",
+      "file": ".github/workflows/build-and-validate.yml",
+      "find": "        id: archive\n        if: steps.package_plan.outputs.assemble == 'true'\n",
+      "replace": "        id: archive\n",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_only_a_toolchain_row_without_tools_skips_its_package_and_says_so "
+    },
+    {
+      "id": "ci-plan-no-notice",
+      "what": "a skipped package is not announced (find/replace updated to the current code by v8-arch-gyo2-tech-debt-mutations-warning; the property is the same)",
+      "file": ".github/workflows/build-and-validate.yml",
+      "find": "echo \"::notice::No release tool is selected",
+      "replace": "true \"::notice::No release tool is selected",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_only_a_toolchain_row_without_tools_skips_its_package_and_says_so "
+    },
+    {
+      "id": "ci-build-record-field",
+      "what": "the build record drops a field CI reads",
+      "file": "build/cmake/GyoBuild.cmake",
+      "find": "\\\"go_modules\\\":${_gyo_go_modules},",
+      "replace": "",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_build_record_lists_every_field_ci_reads "
+    },
+    {
+      "id": "ci-python-partial-empty",
+      "what": "the Python consumer accepts a selection that is empty on some platforms only",
+      "file": "build/ci/common/product_registry.py",
+      "find": "if any(selected.values()) and not all(selected.values()):",
+      "replace": "if False:",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_product_registry.py"
+      ],
+      "expect": "(FAIL|ERROR): test_selection_empty_on_only_some_platforms_is_rejected "
+    },
+    {
+      "id": "ci-python-silent-empty",
+      "what": "the Python consumer accepts an empty selection without repeating CMake's notice",
+      "file": "build/ci/common/product_registry.py",
+      "find": "        print(notices[0] if notices else \"No tool is selected on any release platform\", file=sys.stderr)",
+      "replace": "        pass",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_product_registry.py"
+      ],
+      "expect": "(FAIL|ERROR): test_empty_tool_registry_selects_no_tool_on_every_platform_and_says_so "
+    },
+    {
+      "id": "ci-cmake-empty-never-refused",
+      "what": "CMake exports an empty selection for a platform although an enabled release tool is registered (the rule kept after 2026-11-26)",
+      "file": "build/cmake/GyoToolRegistry.cmake",
+      "find": "if(selected_count EQUAL 0 AND release_count GREATER 0)",
+      "replace": "if(FALSE)",
+      "command": [
+        "{cmake}",
+        "-DGENERATOR=Ninja",
+        "-DWORK_ROOT=build/target",
+        "-P",
+        "tests/common/cmake/ToolRegistryTests.cmake"
+      ],
+      "expect": "missing_platform_release"
+    },
+    {
+      "id": "ci-tools-train-without-tools",
+      "what": "the release CLI accepts the tools train while no tool is registered",
+      "file": "build/ci/common/release_pipeline.py",
+      "find": "    if train_id == TOOLS_TRAIN and not any(selected_tools.values()):",
+      "replace": "    if False:",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_release_pipeline.py"
+      ],
+      "expect": "(FAIL|ERROR): test_cli_refuses_the_tools_train_while_no_tool_is_registered "
+    },
+    {
+      "id": "gdir-tool-owner-check-skipped",
+      "what": "configure stops refusing a game and a tool with one name (the game register data never reaches gyo_configure_tools, as a missed rename would do); only the project-mode case of cmake.ToolRegistry catches it, the direct call does not",
+      "file": "build/cmake/GyoTools.cmake",
+      "find": "        if(DEFINED GYO_GAME_REGISTRY_DATA)\n",
+      "replace": "        if(FALSE)\n",
+      "command": [
+        "{cmake}",
+        "-DGENERATOR=Ninja",
+        "-DWORK_ROOT=build/target",
+        "-P",
+        "tests/common/cmake/ToolRegistryTests.cmake"
+      ],
+      "expect": "Tool fixture expected 'Game/tool owner collision",
+      "guards": [
+        "AGENTS 7",
+        "build-games-dir-declaration 10.3"
+      ]
+    },
+    {
+      "id": "gdir-identity-id-prefixed",
+      "what": "the generated GYO_GAME_ID gains a prefix; only the bracketed identity line of cmake.ProjectComposition catches it (a substring match did not)",
+      "file": "build/cmake/GyoGameProject.cmake",
+      "find": "#define GYO_GAME_ID \"@id_cpp@\"",
+      "replace": "#define GYO_GAME_ID \"x@id_cpp@\"",
+      "command": [
+        "{cmake}",
+        "-DGENERATOR=Ninja",
+        "-DWORK_ROOT=build/target",
+        "-P",
+        "tests/common/cmake/ProjectCompositionTests.cmake"
+      ],
+      "expect": "Expected '\\[first\\|Fixture",
+      "guards": [
+        "build-games-dir-declaration 2.1",
+        "build-games-dir-declaration 10.3"
+      ]
+    },
+    {
+      "id": "gdir-package-foreign-owner-python",
+      "what": "the package contract stops refusing another product's executable in a game package",
+      "file": "build/acceptance/common/package_contract.py",
+      "find": "(kind == \"game\" and owner != product)",
+      "replace": "(kind == \"app\" and owner != product)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_package_checks.py"
+      ],
+      "expect": "FAIL: test_game_package_holds_only_its_own_executables",
+      "guards": [
+        "AGENTS 7",
+        "build-games-dir-declaration 10.3"
+      ]
+    },
+    {
+      "id": "gdir-package-foreign-owner-cmake",
+      "what": "the build layer stops refusing another owner's executable in a game product",
+      "file": "build/cmake/GyoRuntimeDeployment.cmake",
+      "find": "    if((P_KIND STREQUAL game AND NOT P_OWNER STREQUAL P_PRODUCT) OR",
+      "replace": "    if((P_KIND STREQUAL app AND NOT P_OWNER STREQUAL P_PRODUCT) OR",
+      "command": [
+        "{cmake}",
+        "-DGENERATOR=Ninja",
+        "-DWORK_ROOT=build/target",
+        "-P",
+        "tests/common/cmake/ProductPackagingTests.cmake"
+      ],
+      "expect": "A game product took another owner's executable",
+      "guards": [
+        "AGENTS 7",
+        "build-games-dir-declaration 10.3"
+      ]
+    },
+    {
+      "id": "gdir-gates-positive-owner-path",
+      "what": "real-tree positive control: a common CI definition names games/object_connect; the owner guard of test_workflow_gates must refuse it (it would survive if the guard stopped scanning games/ or matching games/<name>)",
+      "file": ".github/workflows/build-and-validate.yml",
+      "find": "      # One toolchain product per release platform always exists, including an entirely empty game registry.\n",
+      "replace": "      # One toolchain product per release platform always exists, including an entirely empty game registry.\n      # games/object_connect\n",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "FAIL: test_common_ci_definitions_name_no_product_owner_unless_none_is_registered",
+      "guards": [
+        "AGENTS 7",
+        "AGENTS 9",
+        "build-games-dir-declaration 10.3"
+      ]
+    },
+    {
+      "id": "gdir-gates-positive-l1-copy",
+      "what": "real-tree positive control: the L1 tests step runs the game copy integration; the L1 guard must refuse it (it would survive if the forbidden name were left at the old script name)",
+      "file": ".github/workflows/cross-platform.yml",
+      "find": "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n      - name: Run host shader reflection and rejection tests\n",
+      "replace": "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n          python tests/common/ci/game_copy_integration.py --help\n\n      - name: Run host shader reflection and rejection tests\n",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "FAIL: test_l1_builds_every_registered_product_once_per_platform_without_packaging",
+      "guards": [
+        "AGENTS 7",
+        "build-games-dir-declaration 10.3"
+      ]
+    },
+    {
+      "id": "ocp-plan-game-without-executable-assembles",
+      "what": "a game row whose game registers no product executable still assembles (v8-arch-gyo2-object-connect-prep)",
+      "file": ".github/workflows/build-and-validate.yml",
+      "find": "elif [ \"$GYO_PRODUCT\" != toolchain ] && [ \"$GYO_PRODUCT_EXECUTABLE\" != true ]; then",
+      "replace": "elif false; then",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_only_a_toolchain_row_without_tools_skips_its_package_and_says_so "
+    },
+    {
+      "id": "ocp-configure-no-product-executable",
+      "what": "the configure step stops telling the plan whether the game registered a product executable (v8-arch-gyo2-object-connect-prep)",
+      "file": ".github/workflows/build-and-validate.yml",
+      "find": "          \"product_executable=$((@($build.products) -contains $env:GYO_PRODUCT).ToString().ToLowerInvariant())\" >> $env:GITHUB_OUTPUT\n",
+      "replace": "",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_only_a_toolchain_row_without_tools_skips_its_package_and_says_so "
+    },
+    {
+      "id": "ocp-build-record-no-products",
+      "what": "the build record drops the products CI reads (v8-arch-gyo2-object-connect-prep)",
+      "file": "build/cmake/GyoBuild.cmake",
+      "find": ",\\\"products\\\":${_gyo_products}",
+      "replace": "",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ],
+      "expect": "(FAIL|ERROR): test_build_record_lists_every_field_ci_reads "
+    },
+    {
+      "id": "ci-cmake-release-count-ignores-enabled",
+      "what": "a disabled release tool counts as a release tool, so a registry with only a disabled one is refused",
+      "guards": [
+        "v8-arch-gyo2-decisions-2026-11-26-night"
+      ],
+      "file": "build/cmake/GyoToolRegistry.cmake",
+      "find": "            if(enabled AND release)\n",
+      "replace": "            if(release)\n",
+      "command": [
+        "{cmake}",
+        "-DGENERATOR=Ninja",
+        "-DWORK_ROOT=build/target",
+        "-P",
+        "tests/common/cmake/ToolRegistryTests.cmake"
+      ],
+      "expect": "Registry with a disabled release tool only"
+    },
+    {
+      "id": "ci-cmake-release-count-all-tools",
+      "what": "every registered tool counts as a release tool (the rule before 2026-11-26), so a registry without a release tool is refused",
+      "guards": [
+        "v8-arch-gyo2-decisions-2026-11-26-night"
+      ],
+      "file": "build/cmake/GyoToolRegistry.cmake",
+      "find": "            if(enabled AND release)\n",
+      "replace": "            if(TRUE)\n",
+      "command": [
+        "{cmake}",
+        "-DGENERATOR=Ninja",
+        "-DWORK_ROOT=build/target",
+        "-P",
+        "tests/common/cmake/ToolRegistryTests.cmake"
+      ],
+      "expect": "Registry without a release tool"
+    }
+  ]
+}

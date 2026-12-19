@@ -1,6 +1,6 @@
 # Kernel 機制規格：World／System 契約／Registry／Scheduler／Executor
 
-狀態：**規格 v0.4（2026-11-13，`v8-arch-a6-revision`：A.6 存取驗證第三層的條件化條文、G.4 併入 -detect 補列、L.3.1 區判定、「鏈」與「清單」用語統一、對 legacy 文件的行號引用改章節名；v0.3＝2026-11-11，加 -audit 的九項修正與 audit 待決六項的裁決；修訂記錄在文末）**。命名照 `docs/architecture/target/naming.zh-Hant.md`（本稿引用現況程式仍用舊名）。Owner：架構（架構師會話）。日期：2026-11-11。
+狀態：**2026-11-16 K0 `v8-arch-gyo2-nested-schedule` 改了下列各處：§讀法的 `KernelSettings`、A.2、A.4、W-3、W-4、B.3、B.5、S-10、S-13 與新 S-14～S-18、D.2 的 8l／8m 與 D-5、E.2、E.5、X-9 與新 X-11～X-16、H-12、H-13（新）、J.2 的 J-3／J-4／J-10／J-15／J-35／J-45／J-50 與新 J-56～J-58；條文以 `docs/architecture/target/kernel.zh-Hant.md` 為準。** 規格 v0.4（2026-11-13，`v8-arch-a6-revision`：A.6 存取驗證第三層的條件化條文、G.4 併入 -detect 補列、L.3.1 區判定、「鏈」與「清單」用語統一、對 legacy 文件的行號引用改章節名；v0.3＝2026-11-11，加 -audit 的九項修正與 audit 待決六項的裁決；修訂記錄在文末）**。命名照 `docs/architecture/target/naming.zh-Hant.md`（本稿引用現況程式仍用舊名）。Owner：架構（架構師會話）。日期：2026-11-11。
 性質：`v8-arch-kernel-spec` 的統合稿，經一輪對抗檢查（`v8-arch-kernel-spec-adversary`：7 blocker、18 should、9 nit）後的修訂版。只讀產出：未改程式、未 commit。每條的處置見文末「§對抗檢查」；修訂輪新增或改寫的句子在各節以「（修訂：Bn／Sn／Nn）」標出處。待使用者決定的事項彙整在 K.3。
 
 來源：三份提案者稿（Opus／high），各從一個角度推導同一套機制：
@@ -18,7 +18,7 @@
 讀法：
 - 每個部件一節（A～I），固定小節：資料模型／操作／不變量／C++ 實現手段／Bevy 對照與不採的理由／取捨。
 - 不變量寫成可檢查的句子，每條附「檢查」（守衛測試、啟動檢查、編譯失敗測試、文字掃描，或「審查」）。
-- 「啟動錯誤」＝Runtime 建構時（plugin finish 之後、第一次執行 schedule 之前）回報、Runtime 不啟動；全部收集後一次回報，不在第一個就停。**`Result<void, KernelError>` 是 System 的回傳契約，不是錯誤通道**（使用者 2026-11-12）：每個 System 都回傳它，Ok 是正常路徑、Err 是帶上下文的 Programmer Error；驗證關掉時仍回 Ok；它描述「這次執行怎麼結束」，不是一條把錯誤送去別處的管道。「GYO_ASSERT」＝便宜的前置條件與內部不變量（`GYO_ASSERT`，**在每個建置組態都評估**、失敗即 abort，照 error-handling 契約與 `Assert.hpp:21`）。「**驗證**（可關）」＝A.6 的兩層存取核對與句柄 epoch 比對：成本與 World 大小成正比，**不是斷言**；違規記進**本次呼叫的 `SystemContext`**（描述是不可變的，B.1），System 跑完後跳板回 `Err(KernelError)`（以 Err 作為 System 的回傳值（第 17 項）），Executor 記一次、World `Interrupted`；記錯當下只有 `breakOnKernelError` 的 break 掛鉤（會返回），不呼叫 AssertionHandler。驗證有**執行期開關，由啟動參數決定**（使用者 2026-11-12；不是編譯期：程式碼永遠在，Host／runner 把啟動參數寫進 Kernel 的設定 Resource，關閉時每次存取只多一個分支；同一二進位可開著跑場次測試）：開關狀態啟動時寫日誌並放成 Resource（`KernelSettings`：external、zone=B；內含兩個獨立參數——驗證開關與 `breakOnKernelError`，各吃四條件、各一欄日誌；時間點三個、順序固定：Host 在 Registry 凍結前讀一次啟動參數 → 於第一次 `Run` 前的 Ready 窗口寫進 `KernelSettings`（第一次 `Run` 前可寫，之後不可寫） → Executor 在**第一次 `Run` 進入 Running 時**快取它的值並（開著時）配置快照緩衝；第一次 `Run` 之後 Host 再寫它是 GYO_ASSERT（W-6b 表列；「已跑過 Run」是 Executor 的旗標 `hasRun`，E.1，每個 Runtime 一份——LIM-6 的「三個 Runtime 共用同一值」指啟動參數的值，`KernelSettings` 與旗標每個 World／Runtime 各一份）；**任何 System 對它宣告 `Res` 或 `ResMut` 都是啟動錯誤 D-E18**——ingress 若讀到它再寫進 role=Input，(c) 的結果就會隨開關改變；`ExclusiveWorld` 的 untyped 讀能讀到它，但它寫不到 (c)，無害（S-13）；Kernel 自己讀開關在存取模型之外，驗證碼用快取值、不經 Resource 表），「無違規」的報告必附「驗證開著」；release 預設關、測試版預設開，皆明寫在設定；關閉時只是不去查，System 仍回 Ok、Executor 對 Err 的處置不變；關閉時這一類不被偵測，列入 LIM-3。便宜那類（untyped `Commands`、Z5、S-13）永遠查，不受開關影響（使用者 2026-11-12，`v8-arch-kernel-verification-not-assert`；v0.2 原寫「debug 斷言＝GYO_ASSERT 只在 debug 有效」是規格的錯）。「**以 Err 回傳的 Programmer Error**」（本稿舊稱「Result 回報」，2026-11-12 改名：「回報」把 Result 框成載具；使用者 2026-11-11 決定，K.3 第 17 項，取代原稿的「常開檢查巨集」——那其實就是現有 GYO_ASSERT 的形狀）＝以**執行期資料**才能偵測的 Programmer Error（untyped `Commands`、`Despawn`、`ExclusiveWorld` 的寫入違反區規則或獨占），Kernel 的 API 回 `Result<void, KernelError>`，錯誤帶完整上下文（System 名、Plan 位置、命令種類、EntityId、ComponentId、違反的規則代號）；**System 的簽名回 `Result<void, KernelError>`**，收到錯誤後包一層自己的上下文回傳（Go 的 `%w` 鏈），不自己記錄；Executor 是最外層、**只處理一次**：記錄完整鏈路一次（日誌開關在 Executor 的 handler，`Base::Result` 仍是純值）、World 標 `Interrupted`（E.5）；release 也如此，**不靜默**；現場停由啟動參數 `breakOnKernelError` 的掛鉤提供，不綁建置組態。**一個事件只有一種性質**（使用者 2026-11-12 決定，`v8-arch-kernel-break-hook`，借鑑 Go）：一個錯誤要嘛是 GYO_ASSERT（前置條件、常開、終結），要嘛是以 Err 回傳的 Programmer Error；Err 的產生與回傳路上**不呼叫 AssertionHandler、不呼叫任何終結出口**。現場停改為啟動參數 **`breakOnKernelError`**：在 `KernelError` 建構處（記錯當下）放一個**會返回**的 break 掛鉤（預設 debugger trap，無 debugger 時無作用），返回後照常走 Err；它不是 AssertionHandler、不沿用其契約；與建置組態無關，release 二進位也帶。`breakOnKernelError` 放在 `KernelSettings`，與驗證開關獨立（驗證關而 break 開時只對便宜那類生效），吃同樣的四條件，啟動日誌多一欄。參考出處（Go）：error 值回傳＋最外層處理一次＋結束工作單元而非行程（`net/http` 的 handler、Go blog「Error handling and Go」）；panic 對應 GYO_ASSERT；Go 刻意沒有 assert、沒有 debug／release 二分（Go FAQ「Why does Go not have assertions?」）；`runtime.Breakpoint()` 包在旗標後的慣例＝本掛鉤；`GODEBUG` 執行期偵測開關的形狀＝驗證開關的四條件。不照搬的兩點：GYO_ASSERT 不可 recover（C++ 沒有 Go 的 panic 邊界保證）；GYO 的「API 誤用／執行期資料」分界比 Go 標準庫的 panic 更細，保留。最終處置仍是 Programmer Error；Err 攜帶診斷鏈，不表示可恢復；Result 本身是回傳契約，不是為錯誤另開的通道（error-handling.md 已加一列，Delta 已同意）。
+- 「啟動錯誤」＝Runtime 建構時（plugin finish 之後、第一次執行 schedule 之前）回報、Runtime 不啟動；全部收集後一次回報，不在第一個就停。**`Result<void, KernelError>` 是 System 的回傳契約，不是錯誤通道**（使用者 2026-11-12）：每個 System 都回傳它，Ok 是正常路徑、Err 是帶上下文的 Programmer Error；驗證關掉時仍回 Ok；它描述「這次執行怎麼結束」，不是一條把錯誤送去別處的管道。「GYO_ASSERT」＝便宜的前置條件與內部不變量（`GYO_ASSERT`，**在每個建置組態都評估**、失敗即 abort，照 error-handling 契約與 `Assert.hpp:21`）。「**驗證**（可關）」＝A.6 的兩層存取核對與句柄 epoch 比對：成本與 World 大小成正比，**不是斷言**；違規記進**本次呼叫的 `SystemContext`**（描述是不可變的，B.1），System 跑完後跳板回 `Err(KernelError)`（以 Err 作為 System 的回傳值（第 17 項）），Executor 記一次、World `Interrupted`；記錯當下只有 `breakOnKernelError` 的 break 掛鉤（會返回），不呼叫 AssertionHandler。驗證有**執行期開關，由啟動參數決定**（使用者 2026-11-12；不是編譯期：程式碼永遠在，Host／runner 把啟動參數寫進 Kernel 的設定 Resource，關閉時每次存取只多一個分支；同一二進位可開著跑場次測試）：開關狀態啟動時寫日誌並放成 Resource（`KernelSettings`：external、zone=B；內含兩個獨立參數——驗證開關與 `breakOnKernelError`，各吃四條件、各一欄日誌；另有一個不是開關的欄 `hookRoundLimit`（產品的 hook 輪上限預設，F-12；不吃四條件、不寫日誌、不進指紋，第一次 Run 前寫、Executor 快取、0 是 GYO_ASSERT（`v8-arch-gyo2-hook-flush`，使用者 2026-11-15 核准））；時間點三個、順序固定：Host 在 Registry 凍結前讀一次啟動參數 → 於第一次 `Run` 前的 Ready 窗口寫進 `KernelSettings`（第一次 `Run` 前可寫，之後不可寫） → Executor 在**第一次 `Run` 進入 Running 時**快取它的值並（開著時）配置快照緩衝；第一次 `Run` 之後 Host 再寫它是 GYO_ASSERT（W-6b 表列；「已跑過 Run」是 Executor 的旗標 `hasRun`，E.1，每個 Runtime 一份——LIM-6 的「三個 Runtime 共用同一值」指啟動參數的值，`KernelSettings` 與旗標每個 World／Runtime 各一份）；**任何 System 對它宣告 `Res` 或 `ResMut` 都是啟動錯誤 D-E18**——ingress 若讀到它再寫進 role=Input，(c) 的結果就會隨開關改變；`ExclusiveWorld` 讀它也回 Err（S-15；K0 以前寫的是「讀得到、無害」，K0 改成擋：驗證的開關不能影響模擬結果，D-E18 的同一理由）；Kernel 自己讀開關在存取模型之外，驗證碼用快取值、不經 Resource 表），「無違規」的報告必附「驗證開著」；release 預設關、測試版預設開，皆明寫在設定；關閉時只是不去查，System 仍回 Ok、Executor 對 Err 的處置不變；關閉時這一類不被偵測，列入 LIM-3。便宜那類（untyped `Commands`、Z5、S-13）永遠查，不受開關影響（使用者 2026-11-12，`v8-arch-kernel-verification-not-assert`；v0.2 原寫「debug 斷言＝GYO_ASSERT 只在 debug 有效」是規格的錯）。「**以 Err 回傳的 Programmer Error**」（本稿舊稱「Result 回報」，2026-11-12 改名：「回報」把 Result 框成載具；使用者 2026-11-11 決定，K.3 第 17 項，取代原稿的「常開檢查巨集」——那其實就是現有 GYO_ASSERT 的形狀）＝以**執行期資料**才能偵測的 Programmer Error（untyped `Commands`、`Despawn`、`ExclusiveWorld` 的寫入違反區規則或獨占），Kernel 的 API 回 `Result<void, KernelError>`，錯誤帶完整上下文（System 名、Plan 位置、命令種類、EntityId、ComponentId、違反的規則代號）；**System 的簽名回 `Result<void, KernelError>`**，收到錯誤後包一層自己的上下文回傳（Go 的 `%w` 鏈），不自己記錄；Executor 是最外層、**只處理一次**：記錄完整鏈路一次（日誌開關在 Executor 的 handler，`Base::Result` 仍是純值）、World 標 `Interrupted`（E.5）；release 也如此，**不靜默**；現場停由啟動參數 `breakOnKernelError` 的掛鉤提供，不綁建置組態。**一個事件只有一種性質**（使用者 2026-11-12 決定，`v8-arch-kernel-break-hook`，借鑑 Go）：一個錯誤要嘛是 GYO_ASSERT（前置條件、常開、終結），要嘛是以 Err 回傳的 Programmer Error；Err 的產生與回傳路上**不呼叫 AssertionHandler、不呼叫任何終結出口**。現場停改為啟動參數 **`breakOnKernelError`**：在 `KernelError` 建構處（記錯當下）放一個**會返回**的 break 掛鉤（預設 debugger trap，無 debugger 時無作用），返回後照常走 Err；它不是 AssertionHandler、不沿用其契約；與建置組態無關，release 二進位也帶。`breakOnKernelError` 放在 `KernelSettings`，與驗證開關獨立（驗證關而 break 開時只對便宜那類生效），吃同樣的四條件，啟動日誌多一欄。參考出處（Go）：error 值回傳＋最外層處理一次＋結束工作單元而非行程（`net/http` 的 handler、Go blog「Error handling and Go」）；panic 對應 GYO_ASSERT；Go 刻意沒有 assert、沒有 debug／release 二分（Go FAQ「Why does Go not have assertions?」）；`runtime.Breakpoint()` 包在旗標後的慣例＝本掛鉤；`GODEBUG` 執行期偵測開關的形狀＝驗證開關的四條件。不照搬的兩點：GYO_ASSERT 不可 recover（C++ 沒有 Go 的 panic 邊界保證）；GYO 的「API 誤用／執行期資料」分界比 Go 標準庫的 panic 更細，保留。最終處置仍是 Programmer Error；Err 攜帶診斷鏈，不表示可恢復；Result 本身是回傳契約，不是為錯誤另開的通道（error-handling.md 已加一列，Delta 已同意）。
 
 **啟動參數開關的四個條件與兩個限制**（使用者 2026-11-12 同意，側邊會話轉述；缺任一條件就是新的靜默來源）：
 
@@ -63,7 +63,7 @@
 
 ```text
 World
-├── state        : Building | Ready | Running(plan, step) | Applying(sync point) | Interrupted
+├── state        : Building | Ready | Running(一疊：每層 plan, step；K0 起獨占 System 跑的 schedule 疊在上面) | Applying(sync point) | Interrupted
 ├── registry     : const Registry*（finish 後凍結）
 ├── ownerThread  : 只有這條執行緒能存取 World（W-6）
 ├── entities     : vector<EntityId>，嚴格升冪：這個 World 所有活著的實體
@@ -72,6 +72,8 @@ World
 │     ├── values  : 對齊的位元組緩衝，第 i 格 = keys[i] 的元件
 │     ├── added   : vector<ChangeStamp>  與 keys 同長
 │     ├── changed : vector<ChangeStamp>  與 keys 同長
+│     ├── written : vector<uint64>  與 keys 同長：那一格最後一次被寫時取到的寫入序號（W-11；`v8-arch-gyo2-diff-write-detection`）
+│     ├── writeSeq: uint64（這一欄給出的最後一個寫入序號，只增不減；不進摘要、不回滾）
 │     └── epoch   : uint64（成員每變一次 +1；W-3 的 GYO_ASSERT 與句柄失效驗證都用它，所以**開關關閉時仍維護**）
 ├── resources[ResourceId] : { present, bytes, changed: ChangeStamp }
 ├── events[EventTypeId]   : 見 F.3
@@ -95,7 +97,7 @@ World
 - World 本身不配發 id。配發器是一個 Resource（說明名 `EntityAllotter`）：一段 `[first, last]`、單調、用盡時回報錯誤、不回繞。段界由產品 plugin 登記時給（對應 E-2）。
 - 會生成實體的 System 持有 **型別化的** `Spawn<Bundle<A, B, …>>` 參數（修訂：B3）。它推出 `write(EntityAllotter)` **加上 A、B、… 每一個的延後寫**：bundle 的元件型別在簽名上，所以進存取集合、計入 B.3 的寫者數、受 Z2 檢查。因此兩個會生成實體的 System 一定有資料衝突：(c) 區沒寫順序就是歧義錯誤（D 節），(b) 區依登記序平手。「配發序列化」是存取契約推出來的結果，不是另一條規則。id 在**記錄時**就配好（不是套用時），所以延後佇列能依 id 排序套用（F.2）。函式體裡不能決定 bundle 的型別：沒有 untyped 的 Spawn（untyped `Commands` 只能 insert／remove，不能 spawn；F.1）。
 - `EntityAllotter` 是普通 Resource，由產品 plugin 登記並宣告 `zone`（修訂：B3）。在含 (c) 資料的模擬 World 它是 zone=C、`rollback = Yes`（它本來就在快照裡，H.5）；於是 (b) System 持 `Spawn` 就是 Z2 違反（啟動錯誤），(c) 的生成只能由 (c) System 做。在純 (b) 的 World（ClientFrame、編輯器文件）它是 zone=B。
-- `SpawnWithId<Bundle<…>>(id)`（修訂：B3／S3）：以**給定的 id** 生成，存取＝bundle 元件的延後寫（不含 `write(EntityAllotter)`）。用途兩個：(1) 沒有配發器的 World（Client 的模擬 World，E-3；在這種 World 登記帶 `Spawn` 的 System 是「缺 Resource」啟動錯誤 D-E3）；(2) 有配發器的 World 中由**別的配發者**配好的 id（E-2 的玩家段由 Gateway 配）。套用時 id 落在本 World 配發器的 `[first, last]` 內＝Programmer Error（GYO_ASSERT，O(1)，常開）；id 目前活著且本窗沒有 despawn 它＝GYO_ASSERT（F.2 第 4 步同一條）。這兩條是 Kernel 內部的前置條件；**來自外部資料的重複 id**（Gateway 或 wire 送來同一 id 的第二個 join）必須由發出 `SpawnWithId` 的 System 先查 id 是否活著並拒絕（Runtime Error：診斷計數，不 abort；H.2b 第 4 點），不得靠這條 GYO_ASSERT。權威快照寫進 Client 的 (c) 欄**不走** SpawnWithId，走 H.5 的 `Restore`（修訂：S2）。
+- `SpawnWithId<Bundle<…>>(id)`（修訂：B3／S3）：以**給定的 id** 生成，存取＝bundle 元件的延後寫（不含 `write(EntityAllotter)`）。用途兩個：(1) 沒有配發器的 World（Client 的模擬 World，E-3；在這種 World 登記帶 `Spawn` 的 System 是「缺 Resource」啟動錯誤 D-E3）；(2) 有配發器的 World 中由**別的配發者**配好的 id（E-2 的玩家段由 Gateway 配）。套用時 id 落在本 World 配發器的 `[first, last]` 內、id 目前活著且本次套用沒有 despawn 它、或同一個同步點已經生成過它——那一筆由同步點**丟掉並留紀錄**（F.2 第 4 步、F-13；不是錯誤，不中斷）。**來自外部資料的重複 id**（Gateway 或 wire 送來同一 id 的第二個 join）因此不會讓行程終止；發出 `SpawnWithId` 的 System 要回應外面（例如告訴客戶端被拒）時，仍可自己先查 id 是否活著（H.2b 第 4 點）。（2026-11-15 修訂，使用者：原本這兩條是 GYO_ASSERT、外部的重複 id 交給 System 先查；改由機制丟掉，`v8-arch-gyo2-spawn-reject-drop-count-reason`、批次 `v8-arch-gyo2-spawn-reject`。）權威快照寫進 Client 的 (c) 欄**不走** SpawnWithId，走 H.5 的 `Restore`（修訂：S2）。
 
 **ColumnInfo（每個 ComponentId 一份，型別擦除；Registry 擁有）**
 
@@ -118,7 +120,7 @@ ownerPlugin
 - Resource 在 Running 期間不搬動位址。
 
 **ChangeStamp**
-- `uint64`。每一個 Plan 步驟（System 或同步點）開始時，World 取下一個值：stamp 是**依 Plan 順序推進的全域計數**，跨同一 World 的所有 schedule 單調；條件為假被跳過的 System 也消耗它的值（X-5）。取值依 Plan 順序而不依完成先後，所以 Parallel 時與 Serial 相同；同一 World 的 schedule 執行歷史相同時，stamp 序列相同。stamp 不是 (c) 資料（Loading 的批數、Frame 與 Fixed 的交錯會改變它的值，但不改變 (c) 結果——(c) 禁變更過濾，S-9）。
+- `uint64`。每一個 Plan 步驟（System 或同步點）開始時，World 取下一個值：stamp 是**依 Plan 順序推進的全域計數**，跨同一 World 的所有 schedule 單調；條件為假被跳過的 System 也消耗它的值（X-5）。除了執行計畫的每一步，「跑完時清空的每一輪」與「巢狀回來之後」也各取一個新的記號；記號仍然只往前走（F-12（`v8-arch-gyo2-hook-flush`，使用者 2026-11-15 核准）；巢狀（K0，`v8-arch-gyo2-nested-schedule`））；執行歷史相同則序列相同。取值依 Plan 順序而不依完成先後，所以 Parallel 時與 Serial 相同；同一 World 的 schedule 執行歷史相同時，stamp 序列相同。stamp 不是 (c) 資料（Loading 的批數、Frame 與 Fixed 的交錯會改變它的值，但不改變 (c) 結果——(c) 禁變更過濾，S-9）。
 - `tickStamps[domain]` 記每個 tick 的第一個 stamp。複製層用它把「Ledger 已確認到 tick T」換算成 stamp 界線（`changed > tickStamps[T+1] − 1`），這就是 networking 圖 3 第 2 點的機制形式。
 - stamp **不是** (c) 資料：不進回滾快照、不回滾、(c) 區 System 不得用它過濾（G-6）。
 - 見 A.6 取捨 2：這與 DI-K5／networking §1 第 7 條「變更以遊戲 tick 標記」不同。
@@ -130,10 +132,11 @@ ownerPlugin
 | 登記元件、Resource、事件、System、hook | plugin 的 build（C 節） | Building |
 | 插入或移除 Resource 的值 | Host；或經延後佇列的 `resourceOps` | Ready（Host）、Applying（佇列） |
 | 查詢疊代（單欄或多欄交集）、`Get(e)`、讀寫 Resource | System，經受限句柄 | Running |
-| 記錄延後變更 | System（Running）；hook（Applying，記到下一窗） | Running、Applying |
-| 套用延後變更與 hook | Executor 的同步點步驟 | Applying |
+| 記錄延後變更 | System（Running）；hook（Applying，記到下一窗；最後一個同步點觸發的記到接下來的清空輪，F-12） | Running、Applying |
+| 套用延後變更與 hook | Executor 的同步點步驟，與最後一個同步點之後的 hook 清空輪（F-12） | Applying |
 | 快照與還原（回滾集） | Host 或 Runtime 的 Rewind；`Restore` 的來源可以是 PredictionHistory 的一格，或 Host 提供的（可部分的）快照（修訂：S2） | Ready |
-| 推進 domain tick | 只有 clock schedule 的 `Run` 第一步（修訂：B5）；Host 不直接寫 | Running（第一步） |
+| 推進 domain tick | 只有 clock schedule 的 `Run` 第一步（修訂：B5）；Host 不直接寫；巢狀跑的 clock schedule 也由它自己的 `Run` 第一步推進（K0，`v8-arch-gyo2-nested-schedule`，使用者 2026-11-15～16 核准） | Running（第一步） |
+| 跑另一張 schedule（巢狀） | 持有 `ExclusiveWorld<…>` 的 System，經 `RunSchedule`（K0，`v8-arch-gyo2-nested-schedule`，使用者 2026-11-15～16 核准）；hook、run 條件、一般的 System 不能（X-13、E.2） | Running（狀態變成一疊：最外層從 Ready 進入，裡面那張跑完回到 Running） |
 | Host 直接讀寫 World | Host | Ready 且在 ownerThread 上 |
 | 位元組疊代（digest、複製用） | System，經受限句柄 | Running。Kernel 只給順序，編碼是 plugin 的事 |
 
@@ -143,7 +146,7 @@ ownerPlugin
 
 1. 單欄疊代依 EntityId 嚴格升冪。
 2. 多欄查詢是對各欄 keys 的 merge-join（leapfrog），輸出依 EntityId 升冪。
-3. `With<T>`／`Without<T>` 只讀成員關係；成員關係只在同步點改變，所以它不產生衝突邊（D 節），也不減少衝突（D-8）。
+3. `With<T>`／`Without<T>` 只讀成員關係；成員關係只在同步點（與最後一個同步點之後的 hook 清空輪，F-12）改變，所以它不產生衝突邊（D 節），也不減少衝突（D-8）。
 4. 順序不受插入與刪除的歷史、容量、元件登記順序、執行緒影響（W-2）。因為 id 是契約鍵（E-2），Match 與 Client 的 World 對同一組實體產生同一順序，不需要每個 System 自己排序。
 
 ### A.4 參考失效規則
@@ -151,15 +154,16 @@ ownerPlugin
 - 從句柄取得的參考、指標、span、`Mut<T>` 代理，在**該次 System 呼叫返回時**失效。
 - 同步點之後所有參考一律視為失效（插入與刪除會搬動整欄，entity-store「Invalidation」）。
 - 驗證（可關）：句柄記得取得時的 `{column epoch, run id}`，解參考時比對；不符記為違規、以 Err 回傳（W-4）。存下來的裸指標或 `T&` 攔不到（B.5）。
+- `ExclusiveWorld<…>` 的句柄在 `RunSchedule` 回來之後（成功、失敗、被拒絕都一樣）重新有效：它的同步點記號更新成 World 現在的，之後的寫入用新取的 stamp。它不交出指標：元件與 Resource 只在閉包裡讀寫（`Read<T>`、`Modify<T>`），閉包回傳指回 World 裡面的型別在編譯期擋（K0，`v8-arch-gyo2-nested-schedule`，使用者 2026-11-15～16 核准）。
 
 ### A.5 不變量
 
 | # | 不變量 | 檢查 |
 |---|---|---|
-| W-1 | 每個欄的 `keys` 嚴格升冪、無重複；`added`、`changed` 與 `keys` 同長；`entities` 嚴格升冪，且是所有欄 `keys` 的超集合 | 驗證（可關；Applying 期間無 System，由 Executor 以 Kernel 層級的 Err 記錄一次並 Interrupted）：每個同步點後對有改動的欄跑 `StrictlyAscending` 與長度檢查；J-1 |
+| W-1 | 每個欄的 `keys` 嚴格升冪、無重複；`added`、`changed` 與 `keys` 同長；`entities` 嚴格升冪，且是所有欄 `keys` 的超集合 | 驗證（可關；Applying 期間無 System，由 Executor 以 Kernel 層級的 Err 記錄一次並 Interrupted）：每個同步點後（最後一個同步點的 hook 清空輪做完之後再一次）對有改動的欄跑 `StrictlyAscending` 與長度檢查；J-1 |
 | W-2 | 查詢疊代的順序是 EntityId 嚴格升冪（多欄為交集的升冪），只取決於成員集合 | J-2：兩條增刪歷史不同、最後成員相同的 World，疊代序列逐一相同 |
-| W-3 | Running 期間任何欄的成員（`keys`）不變、配發器狀態不變；成員只在 Applying 改變 | GYO_ASSERT（便宜、常開）：欄 `epoch` 在 Running 期間不變；J-3 |
-| W-4 | 句柄只在發出它的那次 System 呼叫內有效；同步點後所有參考失效 | 驗證（可關）比對 epoch 與 run id，違規以 Err 回傳；J-4 |
+| W-3 | 一般的 System 執行期間任何欄的成員（`keys`）不變、配發器狀態不變；成員只在 Applying 改變；獨占的 System 只在它跑的 schedule 的同步點變（K0） | GYO_ASSERT（便宜、常開）：每個 System 呼叫前後欄 `epoch` 相同；獨占的 System 進入巢狀前再比一次、回來後以新的值為基準；J-3、J-56 |
+| W-4 | 句柄只在發出它的那次 System 呼叫內有效；同步點後所有參考失效；`ExclusiveWorld` 的句柄在巢狀回來後重新有效（K0） | 驗證（可關）比對 epoch 與 run id，違規以 Err 回傳；J-4、J-56 |
 | W-5 | 每次經 World API 存取 id 為 X 的欄、Resource 或事件，目前 System 的描述必須宣告 X 有對應種類的存取（讀、寫、延後寫、事件讀、事件寫）；沒有宣告是 Programmer Error | 驗證（可關）：違規記進本次呼叫的 `SystemContext`、跳板回 Err；J-5（spike 判定 (2)） |
 | W-6 | Serial 下 World 的所有存取都在 `ownerThread` 上；Parallel 下（v1 不實作）一個 System 對 World 的存取只能來自 Executor 派它去的那條 worker、且只在該 System 的那次呼叫內，Running 以外的狀態仍只有 `ownerThread`（修訂：S11）；Running 期間「目前沒有 System」的存取（Host 在 schedule 執行中讀 World）是 Programmer Error | GYO_ASSERT（O(1)：執行緒 id 與 state 比對，常開）；J-6、J-15 |
 | W-6b | Host 在 Ready 狀態的寫入只限 A.2 的三類；`KernelSettings` 只能在第一次 `Run` 前寫 | GYO_ASSERT（O(1)：Ready 狀態下查 ColumnInfo 的 zone／role；`KernelSettings` 另查 Executor 的 `hasRun`，常開）；J-6、J-50 |
@@ -167,7 +171,7 @@ ownerPlugin
 | W-8 | 元件型別 nothrow move 且 nothrow destroy | 登記時 `static_assert` |
 | W-9 | World 不配發 id；只有 `EntityAllotter` Resource 配發，單調、不重用、用盡時回報錯誤不回繞；World 內沒有把配發器歸零的操作（世代的切換＝重建 World，A.1；修訂：S4） | J-8，含突變「用盡時回繞」「加 Reset 歸零」 |
 | W-10 | World、Scheduler、Executor 中會影響結果或 Plan 的程式碼，不疊代雜湊容器、不比較指標、不讀時鐘或亂數。排序鍵只有 EntityId、ComponentId（登記順序）、Plan 位置、登記序 | 文字掃描（照 entity-store 守衛列 5、6、8）：Kernel 目錄不出現 `unordered_`、`std::hash` 疊代、`<random>`、`<chrono>`；Parallel 模組之外無 `<thread>`、`<atomic>`；附自測；J-9 |
-| W-11 | 經可變句柄取可變存取時，那格的 `changed` 設為目前 stamp；唯讀存取不寫 | J-30 |
+| W-11 | 經可變句柄取可變存取時，那格的 `changed` 設為目前 stamp；唯讀存取不寫。元件格的 `changed` 每一次被設成目前 stamp、或建新格時，`written` 取欄計數器的下一號；還原 `changed` 時一起還原。一欄裡的號碼只增不減（`v8-arch-gyo2-diff-write-detection`；Resource 沒有號碼） | J-30；`W-11:` 各案（`WriteNumberTests.cpp`）、`[kr-write-number]` |
 
 ### A.6 C++ 實現手段
 
@@ -258,7 +262,7 @@ SystemDescriptor（不可變，finish 時產生）
 
 ### B.3 欄的獨占寫入契約
 
-- `writePolicy == Exclusive` 的欄或 Resource，**在同一個 World 上、跨這個 Runtime 的所有非 Startup schedule**，寫者至多一個。寫者的單位是 **System**（不是 owner plugin；修訂：S1，理由見下）。寫者包括：`Write<T>`／`ResMut<T>` 的 System；型別化 Commands 中宣告 insert／remove `T` 的 System；`Spawn<Bundle<…>>`／`SpawnWithId<Bundle<…>>` 的 bundle 含 `T` 的 System（修訂：B3）；宣告寫 `T` 的 hook。不算寫者：Runtime 的回滾還原、Host 在 Ready 狀態的寫入、**Startup schedule 上的 System**（只跑一次、在任何 clock schedule 之前，與其他寫者沒有同時性；初始化與執行期的權威分開數，修訂：S1）。`ExclusiveWorld` 的 System 寫不到 Exclusive 欄（S-13），所以不計。
+- `writePolicy == Exclusive` 的欄或 Resource，**在同一個 World 上、跨這個 Runtime 的所有非 Startup schedule**，寫者至多一個。寫者的單位是 **System**（不是 owner plugin；修訂：S1，理由見下）。寫者包括：`Write<T>`／`ResMut<T>` 的 System；型別化 Commands 中宣告 insert／remove `T` 的 System；`Spawn<Bundle<…>>`／`SpawnWithId<Bundle<…>>` 的 bundle 含 `T` 的 System（修訂：B3）；宣告寫 `T` 的 hook。不算寫者：Runtime 的回滾還原、Host 在 Ready 狀態的寫入、**Startup schedule 上的 System**（只跑一次、在任何別的 schedule 之前，與其他寫者沒有同時性；初始化與執行期的權威分開數，修訂：S1）。K0 起這個前提由 Kernel 自己保證：Startup 由 Kernel 在第一次執行別的 schedule 之前跑完一次、它執行中不能跑別的 schedule（H-12），不再靠外面只呼叫一次。`ExclusiveWorld` 的 System 寫不到 Exclusive 欄（S-13）；它在 `ExclusiveWorld<Writes<R…>>` 列出來的單一寫者 Resource **算寫者**（S-14，K0）。
 - **Despawn 不算寫者**：它是成員關係結束，不是值的寫入。對 (c) 資料的限制由區規則 Z5 處理。
 - 第二個寫者＝啟動錯誤 D-E2，訊息列出所有寫者的 name 與 `source`。這是 AGENTS §3「狀態的權威只有一個」的機制版。
 - **寫者以 System 計的後果**（修訂：S1）：今天 `bodies_`（`PlayerState`）由三段寫（`ResolveLifeBoundaries` 寫 position 與 lifeState，`PvpMatch.cpp:310-331`；移動迴圈 `StepMovement`，`:571`、`:582`；`Kill` 寫 lifeState 與 respawnTick，`:301-304`）。照 H.4.1 拆成三個 System 就是三個寫者，D-E2 必發。本稿**預期**這條檢查迫使 Body 依 entity-model §3.2 `bodies_` 列已做的欄位分類拆欄（身體、生命、輸入游標、host 診斷四組；目標版在產品的 `docs/object_fps_pvp/target/entity-model.zh-Hant.md` §1），不是把三段併成一個 System，也不是把 Body 改 Shared（S-12 不准）。這是機制要施加的壓力，不是規格自相矛盾；K.2 第 10 條的計數從遷移後開始算，遷移本身的拆欄不算。替代方案「寫者以 owner plugin 計」能免掉拆欄，但 Scheduler 檢查的粒度就變成 plugin 的程式碼組織而不是資料流，所以本稿不採；**使用者 2026-11-11 確認採本稿**（K.3 第 9 項）。
@@ -281,7 +285,7 @@ SystemDescriptor（不可變，finish 時產生）
 2. **型別萃取**：`FunctionTraits<R(*)(Args...)>` 與 `FunctionTraits<R(*)(Args...) noexcept>` 兩個特化（noexcept 是函式型別的一部分）。回傳型別限 `Result<void, KernelError>`（K.3 第 17 項；原稿 `void`）——這是 System 的**回傳契約**，不是錯誤通道：Ok 是正常路徑，每個 System 每次執行都回傳它。只特化預設呼叫慣例（B.6 風險 2）。
 3. **參數映射**：每個參數型別 `P` 必須有 `ParamTraits<P>` 特化，否則 `static_assert(dependent_false<P>)`。`ParamTraits<P>` 提供 `using Contribution = TypeList<Read<A>, Write<B>, …>`（編譯期只收集型別）、`static P Fetch(SystemContext&)`、`static constexpr bool readOnly`。
 4. **允許的參數型別**（全部以值傳遞的小句柄）：`Query<Q…, F…>`（`Q` ∈ `Read<T>`、`Write<T>`；`F` ∈ `With<T>`、`Without<T>`、`Changed<T>`、`Added<T>`）、`Res<T>`、`ResMut<T>`、`EventReader<E>`、`EventWriter<E>`、`Commands`（untyped；只能 insert／remove zone=B、Shared 的欄，F.1）、`CommandsFor<Inserts<…>, Removes<…>>`、`Spawn<Bundle<…>>`、`SpawnWithId<Bundle<…>>`（修訂：B3；bundle 型別進存取集合）、`Despawn`、`Local<T>`、**`CurrentTick`**（Kernel 參數，B-1／N1：目前掛點所在 schedule 的 domain 與該 domain 的 tick；Contribution 是「讀本 System 所有掛點的 domain tick」的聯集，Fetch 依掛點解析——描述仍是一份、S-4 的聯集仍成立；多掛點的 ingress 與 `ApplyMembership` 用它取 `ingestedAt` 與消費規則，函式體不分支於 schedule 名）、**`DiagnosticsWriter<T>`**（v0.3 B-5：只寫的診斷句柄，T 是診斷紀錄型別；`ParamTraits` 的 Contribution 是 effect `Diagnostics`，不是 Component／Resource 的存取，所以不進 Z1 的存取集合、不產生衝突邊（D.1 條件 3 對 `Diagnostics` 不適用）；(c) 區可用，是 S-8 的唯一 effect 例外；寫入帶目前 tick 與 `RollbackActive` 標記，sink 在 Replay 期間丟棄或標記（H-8；修訂 S-3）；sink 本身是 Runtime 外部的 `Diagnostics` 服務（I.1 的 trace writer），不是 World 資料）、`ExclusiveWorld`（必須是唯一參數；只允許 zone=B，S-13）、`Extract<Read<T>>`／`ExtractRes<R>`（只在 extract schedule 合法）、`SetRead<SetId>`（修訂：S13；讀 Registry 中一個**具名元件集合**的全部欄，以型別擦除的位元組疊代加 stamp 提供；集合的成員由各 plugin 在 build 登記、finish 時凍結，所以 Scheduler 在 finish 時知道確切的 ComponentId 集合。這是 replicon「讀全部被複製元件」（replicon.md §3，手寫 SystemParam）與 digest 編碼在本機制的形狀；它不是動態查詢：執行期不查型別、不改集合。`digestSet`（S-12）是其中一個具名集合）。任何 `T&`、`T*`、`const T&`、`World&`、`int`：`static_assert` 擋下。
-5. **編譯期自我衝突檢查**：把所有 Contribution 串成一個 TypeList，O(n²) 的 constexpr 比較：同一 `T` 不得同時 `Read` 與 `Write`（要讀又寫只宣告寫）；`Write<T>` 不得出現兩次；`ResMut<T>` 與 `Res<T>` 不得並存。參數上限 16，讓 pack 運算保持在兩個編譯器的 constexpr 與模板深度預設之內（B.6 風險 3）。
+5. **編譯期自我衝突檢查**：把所有 Contribution 串成一個 TypeList，O(n²) 的 constexpr 比較：同一 `T` 不得同時 `Read` 與 `Write`（要讀又寫只宣告寫）；`Write<T>` 不得出現兩次；`ResMut<T>` 與 `Res<T>` 不得並存。參數上限 16，讓 pack 運算保持在兩個編譯器的 constexpr 與模板深度預設之內（B.6 風險 3）。（參數打包的判法與上限只算簽名上的參數，見 target/kernel DI-KS 1，`v8-arch-gyo2-kernel-systemparam`。）
 6. **型別 → id**：登記時進行，不在編譯期（id 是執行期依登記順序配的）。查不到＝啟動錯誤 R-E4「System X 引用未登記的型別 T」。
 7. **呼叫跳板**（修訂：S8／S9／N8，採 spike 的形狀）：`template <auto Fn> Result<void, KernelError> Thunk(SystemContext& ctx) { auto r = Fn(ParamTraits<Args>::Fetch(ctx)...); return ctx.violations.empty() ? r : Err(KernelError::Siblings(std::move(ctx.violations), std::move(r))); }`（K.3 第 17 項：System 回 Result；驗證記下的違規與 System 自己的 Err 是**並列的獨立錯誤**，`KernelError` 帶一份錯誤清單，不把後者包進前者（§0「並列清單」；清單中每一筆仍各有自己的「上下文鏈」）；Executor 收到 Err 記錄一次並標 Interrupted）。句柄是不可複製、不可移動的 prvalue，經 pack expansion 直接初始化以值接收的參數（C++17 保證的複製省略），所以不能先裝進 `std::tuple` 再 `std::apply`（那要移動）。函式呼叫引數的求值順序未指定（MSVC 與 Clang 不同），因此 **`Fetch` 不得有副作用、不得依賴順序**（只解析指標與 id）：這是契約，J-12 的 System 以兩種引數順序的組合檢查結果相同；不依賴 `[dcl.init.list]/4` 的由左到右保證（歷史上編譯器對它有缺陷，GCC PR 51253）。
 8. **句柄的受限性**（修訂：S8）：`Query<Read<A>>` 只提供 `const A&`；`Write` 才給 `Mut<A>`。句柄**刪除複製（因而不可移動）、建構子私有、只有 `ParamTraits` 的工廠能造**（spike 的做法）：System 在編譯期就不能把句柄存到 `Local`、全域或靜態變數，也不能自己造一個沒宣告的句柄。句柄內只有 id 與 World 的私有指標；World 的型別化存取 API 放在 `detail`，以 friend 或 passkey 只開放給 `ParamTraits`。能存起來的只剩從句柄取出的 `T&`／`T*`（B.5）。
@@ -298,6 +302,7 @@ SystemDescriptor（不可變，finish 時產生）
 | System 內對 `Read` 的參考 `const_cast`、對 `Res` `const_cast`、`reinterpret_cast` 改唯讀欄 | 驗證攔（可關），System 邊界 | A.6 第二層；spike (b1)–(b3)；另有文字掃描（J-17） |
 | 寫了又在返回前寫回原值；經存下的參考**讀**未宣告的欄；物件內堆積成員（`std::vector` 元素）被改 | 不攔 | spike〈判定 2 的上限〉；審查；頁保護是已知但未採的手段（spike 報告末段） |
 | 把 `Mut<T>` 取出的 `T&` 存起來，下次再寫（有宣告 `Write<T>`） | 不攔（存取合法；change stamp 不會更新） | W-4 寫成契約；審查；J-11 的「全量對增量」等價測試能抓到漏標記 |
+| `ExclusiveWorld<…>` 在 `RunSchedule` 之前拿到的指標，之後再用（K0） | 沒有這個形狀：它不交出指標，元件與 Resource 只在閉包裡讀寫，閉包回傳指標、參考、檢視、迭代器（含 `pair`／`tuple` 裡的）編譯不過；**刻意繞路的不攔**：把閉包裡的位址存進捕獲的變數、藏在作者自己的結構或 `std::optional` 裡回傳 | LIM-3；DI-KS 21；J-57 |
 | 讀寫全域或 static 變數（含 `Base::Log` 的 `logHandler`，`Log.hpp:43`；Assert 的 `assertionHandler`，`Assert.hpp:49`，與 `thread_local reportingAssertion`，`Assert.hpp:50`；修訂：S17） | 不攔 | (c) 區 System 的來源檔清單由 `source` 匯出，對這些檔做文字掃描（J-17）：禁止非 constexpr 的 `static`、`thread_local`、`<random>`、`<chrono>`、`std::hash`；log 與 assert 寫出（不讀回）是明列例外（I-5） |
 | 在 `Local<T>` 裡存指向 World 的指標 | 不攔 | (c) 區禁用 Local（S-7）；(b) 區審查 |
 | 經葉子模組的全域狀態（`GlobalCache::Update()` 類） | 不攔 | 葉子三否定條件（I-3）；審查 |
@@ -323,17 +328,22 @@ SystemDescriptor（不可變，finish 時產生）
 |---|---|---|
 | S-1 | System 的可呼叫物無狀態：函式指標或無捕獲 lambda；有捕獲的 lambda、成員函式、泛型 lambda 不能登記 | `static_assert`；J-10（編譯失敗測試） |
 | S-2 | 每個參數型別都有 `ParamTraits` 特化；`World&`、產品物件、裸指標、`int` 不能當參數；回傳型別必須是 `Result<void, KernelError>`（K.3 第 17 項） | 編譯失敗；J-10 |
-| S-3 | 同一 System 內同一 id 不能寫兩次、不能同時讀又寫 | constexpr 檢查；J-11 |
+| S-3 | 同一 System 內同一 id 不能寫兩次、不能同時讀又寫（參數打包展開後判、`ParamSet` 成員之間的例外：見 target/kernel DI-KS 1，`v8-arch-gyo2-kernel-systemparam`） | constexpr 檢查；J-11 |
 | S-4 | derived 存取集合等於各參數 Contribution 的聯集，不多不少；run 條件的 reads 併入；`CurrentTick` 的 Contribution 是所有掛點 domain tick 的讀（Kind `DomainTick`；finish 時依掛點展開） | J-12（spike 判定 (1)：10 個以上簽名）；J-48 |
 | S-5 | run 條件的參數全唯讀 | `static_assert`；J-13 |
 | S-6 | 每個 System 都顯式宣告 `zone`，沒有預設 | finish 檢查（D-E7）；J-14。理由：預設 B 讓 (c) 靜默變寬鬆，預設 C 讓呈現層被迫寫順序 |
 | S-7 | zone=C 的 System 不得有 `Local<T>`（Local 不在 World 裡、不進快照，回滾時殘留） | 啟動錯誤（D-E7）；J-14 |
 | S-8 | zone=C 的 System 不得宣告任何 effect，**唯一例外 `Diagnostics`**（v0.3，audit §3.3；只由持有 `DiagnosticsWriter<T>` 推出，B.4 第 4 點；不可手寫在 `effects`）：只寫不讀回的診斷 sink（trace、log、計數），(c)→(b) 單向，不是 World 資料、不進快照、不影響結果、不產生衝突邊；比照 hook 的例外與 I-5。其他 effect（socket、file、gpu）仍禁 | 啟動錯誤（D-E7）；J-14（含「(c) 宣告 `Io:file` 失敗、持 `DiagnosticsWriter<T>` 通過、手寫 effect `Diagnostics` 失敗」三例） |
 | S-9 | zone=C 的 System 不得用 `Changed`／`Added` 過濾 | 啟動錯誤（D-E7）；J-38 |
-| S-10 | `ExclusiveWorld` 參數單獨出現；exclusive System 與同 stage 的所有 System 衝突（衝突分析視為讀全部 id、寫全部 zone=B 且 Shared 的 id） | `static_assert`；Scheduler |
+| S-10 | `ExclusiveWorld<…>` 參數單獨出現（帶宣告的寫法也是）；exclusive System 與同 stage 的所有 System 衝突（衝突分析視為讀全部 id、寫全部 zone=B 且 Shared 的 id，另加 `Writes<…>` 列出來的 Resource）；它可以在執行中跑 schedule（K0） | `static_assert`；Scheduler；J-10 |
 | S-11 | 獨占寫入：B.3 | finish 檢查 D-E2；J-15 |
 | S-12 | 宣告「進權威 digest」的元件，寫入政策必須是 Exclusive | finish 檢查；J-16 |
-| S-13 | `ExclusiveWorld`（修訂：B4）：只允許 zone=B 的 System（zone=C 持 `ExclusiveWorld`＝D-E7）；它的句柄對所有資料提供唯讀的 untyped 存取，寫入 API 只接受 zone=B 且 `Shared` 的欄與 Resource，對其他 id 的寫入是**以 Err 回傳**（§讀法）的 Programmer Error；它不能 spawn、不能 despawn 帶 zone=C 欄的實體（同 Z5）。因此 exclusive System 永遠不是 Exclusive 欄的寫者、不碰 (c) 資料，B.3 與 Z2 不需要列舉它。編輯器檢視器要改的欄必須登記為 zone=B、Shared，或改用型別化 System | `static_assert`（zone 在登記時給）；記錄當下回 Err；J-45 |
+| S-13 | `ExclusiveWorld`（修訂：B4）：只允許 zone=B 的 System（zone=C 持 `ExclusiveWorld`＝D-E7）；它的句柄對所有資料提供唯讀的 untyped 存取，寫入 API 只接受 zone=B 且 `Shared` 的欄與 Resource，對其他 id 的寫入是**以 Err 回傳**（§讀法）的 Programmer Error；它不能 spawn、不能 despawn 帶 zone=C 欄的實體（同 Z5）。因此 exclusive System 永遠不是 Exclusive **欄**的寫者、不碰 (c) 資料。K0 起：讀寫都在閉包裡（`Read<T>`、`Modify<T>`，介面不交出指標）；單一寫者的 **Resource** 列在 `ExclusiveWorld<Writes<R…>>` 裡就能寫、列出來的算寫者（S-14），所以 B.3 與 Z2 會列舉列出來的那幾個（理由句「寫者的規則不必列舉它」只對元件成立）。編輯器檢視器要改的欄必須登記為 zone=B、Shared（Resource 也可以列在宣告裡），或改用型別化 System | `static_assert`（zone 在登記時給）；記錄當下回 Err；J-45、J-57 |
+| S-14 | `ExclusiveWorld` 寫單一寫者（不是 `Shared`）的 Resource，要列在 `ExclusiveWorld<Writes<R…>>` 裡；列出來的是 System 的「寫 Resource」存取（D-E2 算寫者、Z2、D-E18、親和都照一般的檢查）；沒列的寫入以 Err 回傳；標 `Shared` 的不用列（K0，`v8-arch-gyo2-nested-schedule`，使用者 2026-11-15～16 核准） | 執行期回 Err；J-15、J-57 |
+| S-15 | `ExclusiveWorld` 讀 `KernelSettings`（讀或寫）回 Err，World 中斷：驗證的開關不能影響模擬結果（D-E18 的同一理由）（K0，`v8-arch-gyo2-nested-schedule`，使用者 2026-11-15～16 核准） | 執行期回 Err；J-50 |
+| S-16 | `ExclusiveWorld` 讀執行緒親和不合這張 schedule 的 runner 的 Resource 回 Err，World 中斷（一般 System 的讀在啟動時檢查 X-3，獨占的 System 的讀不在簽名上）（K0） | 執行期回 Err；J-57 |
+| S-17 | 獨占的 System 不能同時是 ingress（否則 Z2 給 ingress 的例外會放它寫 (c) 區的 boundary 輸入）（K0） | 啟動錯誤 D-E7；J-57 |
+| S-18 | hook 不能用 `ExclusiveWorld<Writes<…>>`（hook 經延後紀錄寫，不列 Resource 的寫）；`ExclusiveWorld<>` 可以，但在 hook 裡跑 schedule 回 Err（X-13）（K0） | 啟動錯誤 D-E7；J-57 |
 
 ### B.8 Bevy 對照與不採的理由
 
@@ -444,6 +454,7 @@ ScheduleDef（Host 提供；Kernel 不內建任何名字）
 ├── stages        : [StageName]   固定序列；plugin 在 build 可於具名 stage 前後插入
 ├── syncPoints    : 每個 stage 末一個（預設）＋顯式宣告的具名同步點 [(stage, after System 或 Set)]
 ├── eventTrim     : 哪個同步點修剪該 domain 的事件（預設：最後一個 stage 末）
+├── hookRoundLimit : 可選；最後一個同步點之後的 hook 輪上限（F-12），沒有就用 World 的 `KernelSettings::hookRoundLimit`；0 是 D-E20；進執行計畫指紋，含 (c) System 的 schedule 也進 C 指紋（`v8-arch-gyo2-hook-flush`，使用者 2026-11-15 核准）
 ├── executor      : Serial | Parallel{guardTestId}
 ├── runner        : Main | Role(name)   由 Host 宣告：誰呼叫 Run
 ├── rollbackEnabled : bool
@@ -472,7 +483,7 @@ ScheduleGraph（每個 schedule 一張）
 | 1 | System 任一掛點的 schedule 或 stage 不在這個 Runtime 的 ScheduleDef 中 | 啟動錯誤 D-E1 |
 | 2 | 獨占違反：對每個 Exclusive 欄或 Resource，數這個 World 上所有非 Startup schedule 的寫者（B.3，含 bundle）> 1；digestSet 中有 Shared 欄（S-12） | D-E2 |
 | 3 | 缺 Resource：`Res`／`ResMut`／`Spawn` 讀的 Resource 未登記，或 Startup 結束時仍未初始化且 Host 未宣告「啟動時插入」。不做 Optional 參數（M 節） | D-E3 |
-| 4 | before／after 目標不存在 | D-E4。不靜默忽略：被引用的 System 所屬 plugin 被刪時，引用者必須顯式改（AGENTS §7 的明示依存） |
+| 4 | before／after 目標不存在 | D-E4。不靜默忽略：被引用的 System 所屬 plugin 被刪時，引用者必須顯式改（AGENTS §7 的明示依存）〔`v8-arch-gyo2-typed-order-targets` 推翻：目標改成型別標籤，拼錯是編譯錯誤；目標這一次不在＝那條先後不存在，列進 `FrozenRegistry::UnresolvedOrders`，不是錯誤；D-E4 拿掉。草稿，合併前核准定稿〕 |
 | 5 | 建順序 DAG：stage 序的邊、before／after、set 展開、同步點節點（stage 內的 System 都在它之前；具名同步點以 before／after 連接）。逆 stage 序的 before／after | D-E5 |
 | 6 | 順序圖成環 | D-E6，回報環上的節點名 |
 | 7 | 區規則 Z1～Z8（G.1；Z5 的靜態可判部分）、S-6～S-9、S-13、事件跨 domain 或在非 clock schedule 讀寫（F-9） | D-E7 |
@@ -484,8 +495,11 @@ ScheduleGraph（每個 schedule 一張）
 | 8f | `ingress = true` 的 System 在 `rollbackEnabled` schedule 上的**任一掛點**沒有 `NotInRollback` 條件（逐掛點檢查；H-10；修訂：B7／B-16） | D-E15 |
 | 8g | `rollback = Derived` 的欄在某個 `rollbackEnabled` schedule 中有讀者而順序圖上沒有先於它的同 schedule 立即寫者（A.1；修訂：S15） | D-E16 |
 | 8h | v1 宣告 `Parallel`（任何 schedule）：v1 不實作，不靜默降為 Serial（X-2；修訂：S11） | D-E17 |
-| 8i | 任何 System 對 `KernelSettings` Resource 宣告 `Res` 或 `ResMut`（只有 Host 在第一次 Run 前寫、只有 Kernel 讀——Executor 在第一次 Run 快取驗證開關，`KernelError` 建構處讀 `breakOnKernelError` 的快取；A.6、§讀法；修訂：N-6／B-10／K5） | D-E18 |
+| 8i | 任何 System 對 `KernelSettings` Resource 宣告 `Res` 或 `ResMut`（只有 Host 在第一次 Run 前寫、只有 Kernel 讀——Executor 在第一次 Run 快取驗證開關與 hook 輪上限的預設，`KernelError` 建構處讀 `breakOnKernelError` 的快取；A.6、§讀法；修訂：N-6／B-10／K5） | D-E18 |
 | 8j | 同一個 System 在同一個 schedule 登記兩個掛點（會自我衝突且平手鍵相同；B.1 mounts；修訂：N-8） | D-E19 |
+| 8k | schedule 宣告的 `hookRoundLimit` 是 0（F-12；最少 1）（`v8-arch-gyo2-hook-flush`，使用者 2026-11-15 核准） | D-E20 |
+| 8l | 一個 World 有第二張 Startup schedule（H-12）（K0，`v8-arch-gyo2-nested-schedule`，使用者 2026-11-15～16 核准） | D-E21 |
+| 8m | 獨占的 System 設了 ingress 的旗標（S-17）；hook 用 `ExclusiveWorld<Writes<…>>`（S-18）（K0，`v8-arch-gyo2-nested-schedule`，使用者 2026-11-15～16 核准） | D-E7 |
 | 9 | 衝突邊（D.1 的條件）；同 stage 內的遞移閉包 | — |
 | 10 | 對每條衝突邊 (u, v)：有順序路徑 → **資料衝突**，不是錯誤，序列化、先後由順序邊定。沒有順序路徑 → **歧義**：u 或 v 任一方 zone=C → **啟動錯誤 D-E8**（主張 A），回報兩個 System 的 name、`source` 與衝突的 id；兩方都 zone=B → 加順序邊「registrationSeq 小的在前」，以診斷等級列出 | 三種結果 |
 | 11 | zone=C 的 hook 衝突：同一觸發點（同一 ComponentId 的 OnAdd 或 OnRemove）的兩個 hook 存取衝突且任一方 zone=C（hook 沒有 before／after 可寫） | D-E9（主張 A 延伸到 hook） |
@@ -501,11 +515,11 @@ ScheduleGraph（每個 schedule 一張）
 | D-2 | 每一條衝突邊在最終 DAG 中都有確定的先後 | 計畫建完後自檢（GYO_ASSERT，建計畫只在啟動時跑一次，成本可接受）；J-21 |
 | D-3 | 有 (c) 區端點的衝突邊若無順序路徑，finish 失敗 | J-22，含突變「(c) 歧義改成平手」「不計延後寫」 |
 | D-4 | (b) 區沒有順序的衝突對，registrationSeq 小的先跑 | J-23 |
-| D-5 | D.2 末段錯誤代號表的每一種（D-E1～D-E19、R-E1～R-E6、X-E1～X-E3、F-E1）都讓 finish 失敗且報告指名雙方 | J-24（每種一個最小 Registry，比對錯誤清單） |
+| D-5 | D.2 末段錯誤代號表的每一種（D-E1～D-E21、R-E1～R-E6、X-E1～X-E3、F-E1）都讓 finish 失敗且報告指名雙方 | J-24（每種一個最小 Registry，比對錯誤清單） |
 | D-6 | Plan 在 finish 時建一次；Running 期間不重建、不改步驟；run 條件只決定跑或跳過 | Plan 是 const 物件；審查 |
 | D-7 | Scheduler 只讀描述，不打開函式體，不認識任何型別名稱 | Scheduler 標頭不 include 任何元件型別（掃描）；R-7 |
 | D-8 | With／Without 在 v1 不減少衝突 | J-25：兩個 System 各寫 A，一個帶 `With<B>`、一個帶 `Without<B>`，仍算衝突 |
-| D-9 | (c) 區對登記順序不敏感：把同一組 (c) System 的登記順序任意排列，要嘛全部 D-E8，要嘛每一對衝突 System 的先後相同、World 摘要相同。「World 摘要」＝所有欄的 keys 與值、Resource 的值、事件 payload，**不含** `added`／`changed` stamp、`tickStamps`、Plan 位置（重排無衝突的 System 會改 stamp，那不是 (c) 資料；修訂：N6） | J-44（排列測試；主張 A 的守衛） |
+| D-9 | (c) 區對登記順序不敏感：把同一組 (c) System 的登記順序任意排列，要嘛全部 D-E8，要嘛每一對衝突 System 的先後相同、World 摘要相同。「World 摘要」＝所有欄的 keys 與值、Resource 的值、事件 payload，**不含** `added`／`changed` stamp、`tickStamps`、Plan 位置（重排無衝突的 System 會改 stamp，那不是 (c) 資料；修訂：N6），也不含訊息的寫入序號、紀錄的序號與游標（`v8-arch-gyo2-kernel-summary-messages`，摘要版本 4） | J-44（排列測試；主張 A 的守衛） |
 | D-10 | 全序的平手鍵只有 registrationSeq；不用 name、指標、雜湊 | 突變：改依 name → D-9 仍成立但 J-23 失敗；改依指標 → J-20 失敗 |
 
 ### D.4 C++ 實現手段
@@ -537,7 +551,7 @@ ScheduleGraph（每個 schedule 一張）
 
 1. 歧義的範圍涵蓋延後寫與事件寫（三份一致；提案 1 寫得最明）。
 2. 具名同步點（提案 1、2）對「只在 stage 邊界、要多一個就拆 stage」（提案 3 X2）：採前者。理由：mechanism §3.4 寫「schedule 可以多宣告」；兩者表達力相同，具名同步點在 ScheduleDef 中可檢查，不需要為一個同步點發明 stage 名。
-3. D-E4（before／after 目標不存在）與「錯誤全部收集後一次回報」採提案 2。
+3. D-E4（before／after 目標不存在）與「錯誤全部收集後一次回報」採提案 2。〔D-E4 隨 `v8-arch-gyo2-typed-order-targets` 拿掉，見決定表第 4 列〕
 
 ---
 
@@ -550,7 +564,7 @@ ExecutorConfig（Host 給）
 ├── roles        : { roleName → 執行緒 }（Main 是 Host 綁定的角色之一；Dedicated 用 Engine::Threads::RoleThread）
 └── workerCount  : Parallel 時；Serial 忽略
 
-Executor 狀態（每個 Runtime 一份）：`hasRun`（第一次 Run 進入 Running 時設；W-6b 用）、`KernelSettings` 的快取（驗證開關、`breakOnKernelError`）、快照緩衝（驗證開著時配置）
+Executor 狀態（每個 Runtime 一份）：`hasRun`（第一次 Run 進入 Running 時設；W-6b 用）、`KernelSettings` 的快取（驗證開關、`breakOnKernelError`、hook 輪上限的預設，F-12）、快照緩衝（驗證開著時配置）
 
 每次 Run(world, plan)：呼叫者必須是該 schedule 的 runner 執行緒，且 world.state == Ready
 ```
@@ -558,12 +572,13 @@ Executor 狀態（每個 Runtime 一份）：`hasRun`（第一次 Run 進入 Run
 ### E.2 操作
 
 `Run(world, plan)`：
-1. 斷言 `state == Ready` 且呼叫者在 `ownerThread`；設 `Running`。
+0. （K0）從外面呼叫、這個 World 有 Startup schedule 而且還沒跑過、要跑的不是 Startup 時：先完整地執行一次 Startup（它自己的第 1～3 步、hook 的清空輪、回到閒置），再開始本 `Run` 的全部步驟（所以本 `Run` 第一步推進 tick 的字面不用改）；Startup 出錯就回傳它的錯誤，不跑本 `Run`、不推進它的 tick（H-12）。
+1. 斷言 `state == Ready` 且呼叫者在 `ownerThread`；設 `Running`。**或由獨占 System 發起（K0）**：持有 `ExclusiveWorld<…>` 的 System 呼叫 `RunSchedule`，在它的呼叫裡跑另一張 schedule，World 這時是 Running；執行中的 schedule 記成一疊（「哪張、第幾步」每層一筆）。巢狀的那一層沒有 Ready 窗口的比對：入口先把外層 System 到這裡為止的改動照它自己的邊界比對（有違規就記在它頭上、不進入），再重拍快照；回來後再重拍，外層這一步的成員基準換成新的值，句柄更新同步點記號、取一個新的 stamp。被拒絕（回 Err、World 中斷）：hook 裡（X-13）、閉包裡（X-14）、名字不存在（X-12）、Startup（H-12）或 Startup 執行中（H-13）、extract（X-15）、正在執行中（任何一層，X-11）。中斷的 World 再被要求：不執行，回傳留下的錯誤。
 2. 依 Plan 逐步：
    - **System**：⓪驗證開著時做 A.6 第二層的「呼叫前」比對，有差就以 Kernel 層級的 Err 記錄、Interrupted、不呼叫本 System；①設 `tlCurrent`（條件的讀集合已併入本 System，所以條件在它之下求值——B-5）；②依序求 run 條件（短路；全部為真才執行）；③取 stamp（條件為假也取，X-5）；④`run(ctx)`；⑤驗證開著時做「呼叫後」比對——條件為假時跳過 ④ 仍做 ⑤（比的是 ①～③ 之間條件求值造成的變化），⑤ 結束後 Executor 把 ctx 中剩下的違規（含 ② 求條件時記的）與比對差異一起**併進本 System 的 Siblings 清單**（Thunk 只組 ④ 的部分；System 回 Ok 或 ④ 被跳過時由 Executor 新建 `Err`），帶 System 名與掛點（K-S9）；⑥清 `tlCurrent`。stamp 是**依 Plan 順序推進的全域計數**，跨 schedule 單調（一個 World 一條執行緒、Run 依序執行），Changed／Added 的「上次執行」stamp 與 `Local<T>` 都**以掛點為單位**保存（B-12）。
-   - **SyncPoint**：取 stamp（A.1、F.2 第 4 步用）；設 `Applying`，依 F.2 套用（每個 hook 呼叫前後同樣設／清 `tlCurrent`）；驗證開著時跑 W-1 的欄檢查；`syncEpoch++`；回 `Running`。
+   - **SyncPoint**：取 stamp（A.1、F.2 第 4 步用）；設 `Applying`，依 F.2 套用（每個 hook 呼叫前後同樣設／清 `tlCurrent`）；驗證開著時跑 W-1 的欄檢查；`syncEpoch++`；回 `Running`。計畫的**最後一個同步點**之後（清舊事件在預設位置時，排在它之前），Executor 把這張 schedule 的 hook 佇列一輪一輪套用到空（F-12）：每一輪取一個 stamp、設 `Applying`、照 F.2 完整套用、`syncEpoch++`；輪全部做完後，驗證開著時再跑一次 W-1 並重拍快照。清空輪不是計畫的一步（`v8-arch-gyo2-hook-flush`，使用者 2026-11-15 核准）。
    - **EventTrim**：依 F.3 修剪。
-3. 設 `Ready`。
+3. 設 `Ready`（巢狀的那一層回到 `Running`，外層的 System 接著執行）。每個 System 回來後，World 已中斷（它跑的巢狀出錯、被拒絕或被例外中止）就停下，不跑後面的步驟（K0）。
 
 - **Serial**：在 runner 執行緒上依 Plan 逐一執行。
 - **Parallel**（v1 不實作，只是規格；v1 的 Registry 中出現 `Parallel` 宣告＝啟動錯誤 D-E17，不靜默降為 Serial，修訂：S11）：stage 內依順序 DAG 派工到 worker；一個 System 的順序前驅都完成、且沒有和正在執行的 System 衝突時才派；`affinity == Any` 才能上 worker，有角色的留在 runner；同步點是 barrier；stamp 依 Plan 位置預先分配；佇列依 Plan 位置套用；完成順序不影響任何資料。W-6 在 Parallel 下的形式見 A.5（存取只來自派工的 worker、只在那次呼叫內）。
@@ -593,8 +608,9 @@ Executor 狀態（每個 Runtime 一份）：`hasRun`（第一次 Run 進入 Run
 
 ### E.5 例外
 
-- **Result 的處置**（K.3 第 17 項）：Err 有三個來源——System 回傳（含 E.2 第 ⑤ 步併入的呼叫後比對）、hook 回傳、Executor 自己的 Kernel 層級（呼叫前比對、W-1、F.2 的 Z5 複核）。任一來源出現 `Err(KernelError)` 時，Executor 記錄完整的上下文鏈一次（handler 可換，開關在 Executor 不在 Result）、World 標 `Interrupted`、本次 `Run` 結束；Err 之後的語義與下方例外相同：**所有已記錄但尚未套用**的延後記錄丟棄（含 hook 記到下一窗的）、事件緩衝不動、Diagnostics 的 World 端緩衝**不丟**（B-13：它在交換點交出，Interrupted 時仍可讀）、之後任何 `Run` 都 GYO_ASSERT 直到 `Restore` 或重建；release 同樣處置，不靜默；記錯當下若 `breakOnKernelError` 開著，呼叫會返回的 break 掛鉤後照常走 Err；不呼叫 AssertionHandler（一個事件只有一種性質，§讀法）；Err 分支與下方的例外分支各自獨立。
+- **Result 的處置**（K.3 第 17 項）：Err 有三個來源——System 回傳（含 E.2 第 ⑤ 步併入的呼叫後比對）、hook 回傳、Executor 自己的 Kernel 層級（呼叫前比對、W-1、F.2 的 Z5 複核、F-12 的 hook 輪碰到上限）。清空輪裡出錯時，已套用的輪不退回，這次 Run 還沒做的步驟都不做（清舊事件在預設位置時包括它）（`v8-arch-gyo2-hook-flush`，使用者 2026-11-15 核准）。任一來源出現 `Err(KernelError)` 時，Executor 記錄完整的上下文鏈一次（handler 可換，開關在 Executor 不在 Result）、World 標 `Interrupted`、本次 `Run` 結束；Err 之後的語義與下方例外相同：**所有已記錄但尚未套用**的延後記錄丟棄（含 hook 記到下一窗的）、事件緩衝不動、Diagnostics 的 World 端緩衝**不丟**（B-13：它在交換點交出，Interrupted 時仍可讀）、之後任何 `Run` 都 GYO_ASSERT 直到 `Restore` 或重建；release 同樣處置，不靜默；記錯當下若 `breakOnKernelError` 開著，呼叫會返回的 break 掛鉤後照常走 Err；不呼叫 AssertionHandler（一個事件只有一種性質，§讀法）；Err 分支與下方的例外分支各自獨立。
 - Executor 不捕捉 System 或 hook 拋出的例外。`tlCurrent` 以 RAII 清除。
+- **巢狀（K0）**：裡面那層的 Err 不呼叫錯誤處理：World 中斷、未套用的延後紀錄（每一層的）丟棄、留下錯誤（只留最先發生的）、`RunSchedule` 回 Err；外層 System 回來後，留下的錯誤併進它這次呼叫的清單（它回傳的是同一個就不重列、回傳別的就並列、吞掉也照列），由最外層呼叫一次錯誤處理。例外穿過裡面那層而外層 System 接住時，那一層留下「巢狀執行被例外中止」（X-16），一樣報一次。這是 DI-KS 2「記一次」的延伸（DI-KS 17）。
 - 例外穿出時，World 標記 `Interrupted`：所有已記錄但尚未套用的延後記錄**丟棄**（含 hook 記到下一窗的），事件緩衝不動，Diagnostics 緩衝保留，已套用的部分保持原樣。之後任何 `Run` 在 debug 與 release 都斷言，直到 Host 呼叫 `Restore` 或重建 World。
 - 理由：半個 stage 的狀態不能被下一個 tick 當完整狀態使用。現況 `MatchRuntimeHost::Body` 捕捉例外並停止（`MatchRuntimeHost.cpp:542`），語義一致。
 
@@ -606,11 +622,17 @@ Executor 狀態（每個 Runtime 一份）：`hasRun`（第一次 Run 進入 Run
 | X-2 | 含 zone=C System 的 schedule 預設 Serial；宣告 Parallel 必須指名一個存在、帶 `cpu` 標籤、比對 Serial 與 Parallel 逐位元相同的守衛測試，否則 X-E1；v1 任何 Parallel 宣告都是 D-E17（修訂：S11） | J-27 |
 | X-3 | 親和：schedule 中每個 System 與 Resource 的親和都必須由 runner 滿足；不滿足是 X-E2／X-E3；執行時不符則 GYO_ASSERT | J-28 |
 | X-4 | run 條件每次執行前求值一次，結果不快取 | J-29：條件讀的 Resource 在前一步被改，條件看到新值 |
-| X-5 | 被跳過的 System 也消耗 stamp；同一 World 的 schedule 執行歷史相同時 stamp 序列相同；Parallel 與 Serial 相同 | J-30 |
+| X-5 | 被跳過的 System 也消耗 stamp；「跑完時清空的每一輪」與「巢狀回來之後」也各取一個（F-12；K0）；同一 World 的 schedule 執行歷史相同時 stamp 序列相同；Parallel 與 Serial 相同 | J-30、J-54 |
 | X-6 | v1 不跨執行緒轉送單一 System | 啟動檢查 X-E2／X-E3；審查 |
 | X-7 | Parallel 時每個 System 的 stamp、佇列套用順序、事件 seq 都與 Serial 相同 | J-27 的守衛（Parallel 實作時啟用） |
 | X-8 | Executor 不讀時鐘、不讀亂數、不依執行緒數決定任何順序；worker 數由設定決定、與機器無關 | J-9 文字掃描 |
-| X-9 | `Interrupted` 的 World 不再執行（例外或 Err 都進此狀態） | J-35（含 System 回 Err 的案例） |
+| X-9 | `Interrupted` 的 World 不再執行（例外或 Err 都進此狀態）：從外面 `Run` 是斷言；巢狀時 `RunSchedule` 不執行、回傳留下的錯誤（K0） | J-35（含 System 回 Err 的案例）、J-56 |
+| X-11 | 一張 schedule 同一時間只有一份在執行：巢狀跑正在執行中的（任何一層）回 Err（K0） | J-56 |
+| X-12 | 巢狀跑的名字必須登記過；不存在回 Err（K0） | J-56 |
+| X-13 | 只有獨占的 System 能巢狀；hook 裡呼叫 `RunSchedule` 回 Err；一般的 System 經全域指標呼叫 `Run` 是斷言（X-9 的第一步）（K0） | J-56 |
+| X-14 | `Read`／`Modify` 的閉包裡呼叫 `RunSchedule` 回 Err（K0） | J-56、J-57 |
+| X-15 | extract schedule 不能巢狀跑，回 Err；多個 World 那一批再定（K0） | J-56 |
+| X-16 | 例外穿過巢狀的那一層、外層 System 接住：World 已中斷，留下「巢狀執行被例外中止」，錯誤處理呼叫一次（K0） | J-56 |
 | X-10 | 策略不是決定性：決定性來自 G 的四處契約；Executor 只保證 Serial 下依 Plan 全序執行 | 文字；J-26 |
 
 ### E.7 Bevy 對照與不採的理由
@@ -619,7 +641,7 @@ Executor 狀態（每個 Runtime 一份）：`hasRun`（第一次 Run 進入 Run
 |---|---|---|---|
 | multi_threaded feature → 預設 MultiThreaded；完成順序非決定性 | bevy_core:22 | 預設 Serial；(c) 的 Parallel 要守衛 | mechanism §3.3、主張 B；PR #177 的證據：序列化只是必要條件 |
 | Main、FixedMain、RunFixedMainLoop 強制 SingleThreaded，但 FixedUpdate 等內層用預設 Executor | bevy_core:17 | 每個 schedule 顯式宣告；含 (c) 的預設 Serial | Bevy 的內層預設正是決定性的洞 |
-| 延後佇列依拓撲序 index 套用、佇列內 FIFO | bevy_core:34 | 依 F.2 的「階段＋id」 | 結果不依記錄順序 |
+| 延後佇列依拓撲序 index 套用、佇列內 FIFO | bevy_core:34 | 依 F.2 的「階段＋id」，同鍵先取淨結果 | 結果不依執行時的時序，依 (planPos, recSeq)（`v8-arch-gyo2-kernel-net-result`；不衝突的 System 之間見 LIM-10） |
 | set 條件只求一次 | bevy_core.md **未查證** | 每個成員各求一次 | E.4 |
 | 在 Executor 記 change tick、每個 System 前遞增並記 last_run | bevy_core:50 | stamp 是依 Plan 順序推進的全域計數；World 持有；「上次執行」以掛點為單位 | X-5、X-7 |
 | run condition 求值時機、存取併入 | bevy_core.md **未查證** | X-4、S-4 | — |
@@ -646,31 +668,32 @@ despawns    : vector<EntityId>
 resourceOps : vector<{ResourceId, insert|remove, bytes, planPos, recSeq}>
 ```
 
-- **`recSeq`**（修訂：B1）：每個佇列自己的記錄序號，從 0 起、每記一筆 +1；同一 System 一次呼叫內的紀錄因此有全序。`planPos` 是記錄者在 Plan 中的位置；hook 的紀錄 `planPos` = 它所屬同步點的 Plan 位置、`recSeq` 由 hook 佇列統一計數（hook 的執行順序由 F.2 的階段與 id 決定，所以 recSeq 是決定性的）。(planPos, recSeq) 在一個同步窗內**唯一**：不同 System 的 planPos 不同；同一 System 的 recSeq 不同；hook 佇列是獨立的一個 planPos。排序鍵的唯一性由這兩個欄位保證，不靠 `stable_sort`。
+- **`recSeq`**（修訂：B1）：每個佇列自己的記錄序號，從 0 起、每記一筆 +1；同一 System 一次呼叫內的紀錄因此有全序。`planPos` 是記錄者在 Plan 中的位置；hook 的紀錄 `planPos` = 它所屬同步點的 Plan 位置（最後一個同步點之後的清空輪裡的 hook：最後一個同步點的位置，F-12）、`recSeq` 由 hook 佇列統一計數（hook 的執行順序由 F.2 的階段與 id 決定，所以 recSeq 是決定性的）。(planPos, recSeq) 在一個同步窗內**唯一**：不同 System 的 planPos 不同；同一 System 的 recSeq 不同；hook 佇列是獨立的一個 planPos。排序鍵的唯一性由這兩個欄位保證，不靠 `stable_sort`。
 - 同一個 System 本次呼叫中 `Spawn` 回傳的 id 立即可用於 `Insert`（id 已配好）；因此不需要 provisional handle。
 - 未型別化的 `Commands` 只能 insert／remove zone=B 且 Shared 的欄，不能 spawn；動 zone=C 或 Exclusive 的欄要用 `CommandsFor<Inserts<…>, Removes<…>>`（型別參數進存取集合、參與 D-E2 與區規則）。違反是**以 Err 回傳的 Programmer Error**（§讀法；修訂：S6／B4）：記錄當下查 `ColumnInfo` 的 `zone` 與 `writePolicy`，不符就回 `Err(KernelError)`（帶 System 名、Plan 位置、命令種類、EntityId、ComponentId、規則代號），Executor 記一次並 Interrupted；記錯當下只有 `breakOnKernelError` 掛鉤；release 不靜默（F-10；K.3 第 17 項，修訂 B-8）。理由：untyped `Commands` 是正式 API，不是繞路；GYO_ASSERT 會直接 abort、沒有上下文鏈，而這類錯誤要靠 EntityId／ComponentId／Plan 位置才找得到（K.3 第 17 項）。
 
 ### F.2 同步點的套用（Applying），逐階段
 
-每一步的排序鍵寫死；結果不依**各 System 之間**記錄的先後；同一 System 內的多筆同鍵紀錄依該 System 的記錄序（recSeq，就是函式體的程式順序，Serial 下決定）。階段順序（修訂：S4——Despawn 與 Remove 移到 Spawn 之前，讓同窗「刪 X 再以同 id 生成 X」成立；原稿的 spawn 先、despawn 後會把新實體刪掉）：
+每一步的排序鍵寫死；結果不依執行時的時序，只依 (planPos, recSeq)（沒寫先後、不衝突的 System 之間見限制頁 LIM-10）；同鍵的多筆紀錄，不論來自哪個 System，都依 (planPos, recSeq) 取淨結果（recSeq 就是函式體的程式順序，Serial 下決定；`v8-arch-gyo2-kernel-net-result`，原為「同一 System 內的多筆同鍵紀錄依該 System 的記錄序」）。階段順序（修訂：S4——Despawn 與 Remove 移到 Spawn 之前，讓同窗「刪 X 再以同 id 生成 X」成立；原稿的 spawn 先、despawn 後會把新實體刪掉）：
 
-0. **hook 佇列先套用**：上一個同步窗的 hook 記錄的變更，planPos 為該同步點的 Plan 位置、recSeq 依 hook 佇列計數（F.1）。它們觸發的 hook 同樣記到下一窗。其中的 despawn 在套用前做與第 2 步相同的 **Z5 一次性查核**（(b) hook 記錄時目標沒有 (c) 欄、記錄後同窗被插入 (c) 欄的情況；K-S10）。
+0. **hook 佇列先套用**：上一個同步窗的 hook 記錄的變更，planPos 為該同步點的 Plan 位置、recSeq 依 hook 佇列計數（F.1）。它們觸發的 hook 同樣記到下一窗（最後一個同步點觸發的，記到接下來的清空輪，F-12）。其中的 despawn 在套用前做與第 2 步相同的 **Z5 一次性查核**（(b) hook 記錄時目標沒有 (c) 欄、記錄後同窗被插入 (c) 欄的情況；K-S10）。
 1. **收集**：同步窗內各 System 的佇列。
-2. **Despawn**：依 EntityId 升冪，只對**窗開始時活著**的實體；對不存在的 id 無作用、不計數。**Z5 複核**（B-11／N7）：在套用**任何** despawn 之前，對全部 (b) 發出者的 despawn 目標一次查完——目標**目前**（第 0 步之後）帶 zone=C 欄，或本窗有 (c) 發出者的待套用 insert／`SpawnWithId`——任一命中由 Executor 以 Kernel 層級的 Err 記錄並 Interrupted，本步一筆都不套用；反方向（(c) 先記 Remove 掉最後一個 (c) 欄、(b) 再 despawn）在記錄當下已判違規，是保守的誤判，接受並寫明。對該實體的每個元件依 ComponentId 升冪執行 OnRemove，再移除並 `destroy`，最後從 `entities` 移除。同一 id 記錄兩次只處理一次（冪等）。(b) 發出者對帶 zone=C 欄的實體的 despawn 已在記錄當下回 Err（Z5），不會到這裡。
-3. **Remove**：依 (EntityId 升冪, ComponentId 升冪)。先執行 OnRemove hook（此時格子還讀得到），再移除。移除不存在的格子（含第 2 步已 despawn 的）無作用、不觸發 hook。
-4. **Spawn**：依 EntityId 升冪。加入 `entities`，插入 bundle 的元件；`added` 與 `changed` 設為這個同步點的 stamp。同一 id 本窗記錄兩次 → GYO_ASSERT（便宜、常開；entity-store 契約）；id 在窗開始時活著且本窗未 despawn → GYO_ASSERT（只有 SpawnWithId 會碰到）。
-5. **Insert**：依 (EntityId 升冪, ComponentId 升冪, planPos 升冪, recSeq 升冪)。目標實體不存在（含第 2 步 despawn 的）且不在本窗 spawn → 丟棄，計入診斷計數 `deferredDroppedMissingEntity`（結果，不是錯誤）。格子不存在 → 插入，`added`、`changed` 設 stamp。格子已存在 → 覆寫，`changed` 設 stamp；同一 (實體, 元件) 多筆時 (planPos, recSeq) 最大者勝出（跨 System 的兩筆已被 D-E8 強制寫順序，所以 planPos 的大小就是宣告的先後；同一 System 的兩筆依程式順序，後寫的勝）。同一欄的插入已排序，一次合併套用（A.6）。
+2. **Despawn**：依 EntityId 升冪，只對**第 0 步之後活著**的實體；對不存在的 id 無作用、不計數。**Z5 複核**（B-11／N7）：在套用**任何** despawn 之前，對全部 (b) 發出者的 despawn 目標一次查完——目標**目前**（第 0 步之後）帶 zone=C 欄，或本窗有 (c) 發出者的待套用 insert／`SpawnWithId`——任一命中由 Executor 以 Kernel 層級的 Err 記錄並 Interrupted，本步一筆都不套用；反方向（(c) 先記 Remove 掉最後一個 (c) 欄、(b) 再 despawn）在記錄當下已判違規，是保守的誤判，接受並寫明。對該實體的每個元件依 ComponentId 升冪執行 OnRemove，再移除並 `destroy`，最後從 `entities` 移除。同一 id 記錄兩次只處理一次（冪等）。關係來源被目標的 despawn 連帶刪或拆開與否（kernel DI-KS 32、使用者 Q3）看那一格關係在這次套用的淨結果（依 (planPos, recSeq) 合起來：拿掉、替換、覆寫成別的目標才算改過），不逐筆看紀錄（`v8-arch-gyo2-kernel-net-result` F-1）。(b) 發出者對帶 zone=C 欄的實體的 despawn 已在記錄當下回 Err（Z5），不會到這裡。淨結果不改這一步：Despawn 作用在第 2 步之前活著的實體；對同一次套用裡生成的實體，由下面的淨化處理（生成又刪除＝不存在）。
+   **淨化**（第 2 步之後，`v8-arch-gyo2-kernel-net-result`）：照 (EntityId, planPos, recSeq) 走這次套用的 Spawn／Despawn／Insert／Remove。每個實體的起點是第 2 步之前活著的那一個（只被別的實體的 `OnTargetDespawn::Despawn` 關係在第 2 步連帶刪除、自己沒有 Despawn 的，起點是不存在）。Despawn 結束目前的身分，它之前還沒套用的格紀錄跟著作廢；Spawn 在沒有身分時開始新身分（否則照 F-13 丟掉）；Insert、Remove 落在走到時的身分上，沒有身分的 Insert 丟棄並計入 `deferredDroppedMissingEntity`。每一格只留最後一筆：最後是 Remove → 原本有的拿掉；最後是 Insert → 原本沒有＝加上、原本有且中間沒有 Remove＝覆寫、原本有且中間有 Remove＝替換（OnRemove 後 OnAdd）；生成的 bundle 的格最後是 Remove → 不寫。生成又刪除的身分不生成、不跑 hook 與 observer、不補初始值、不留 `RejectedSpawn`。第 3～5 步只套用淨化留下的。
+3. **Remove**：淨化留下的拿掉與替換，依 (EntityId 升冪, ComponentId 升冪)。先執行 OnRemove hook（此時格子還讀得到），再移除。移除不存在的格子（含第 2 步已 despawn 的）無作用、不觸發 hook。
+4. **Spawn**：淨化留下的生成，依 EntityId 升冪；淨化依 (EntityId, planPos, recSeq) 排序，排序後斷言相鄰鍵不相等（F.6）。加入 `entities`，插入 bundle 的元件（最後一筆是 Remove 的格不寫）；`added` 與 `changed` 設為這個同步點的 stamp。**不能生成的那一筆丟掉並留紀錄**（F-13；2026-11-15 修訂，原本是兩條 GYO_ASSERT）：每筆依「`SpawnWithId` 的 id 落在本 World 配發器的範圍 → 同一次套用裡兩個以上的記錄者（同一個 System 或同一個 hook 算一個）生成這個 id：全部丟掉（結果不隨互不衝突的 System 的登記順序變，D-9；理由看第 2 步之後的狀態） → 淨化走到那一筆時 id 還活著：活著的是這次套用剛生成的（同一個記錄者在這個 id 最後一筆 Despawn 之後第二次生成，留第一筆）或第 0 步生成過的＝這個同步點生成了兩次，否則＝id 還活著」取第一個成立的理由（`v8-arch-gyo2-kernel-net-result`，原為「同一個記錄者留第一筆」不分 Despawn 前後、「id 還活著」看窗開始時）。被丟掉的那一筆不生成、不寫 bundle、不進第 5a 步、不觸發 OnAdd、不取 stamp。
+5. **Insert**：淨化留下的每格一筆，依 (EntityId 升冪, ComponentId 升冪)。走到時實體不存在的 Insert 已在淨化丟棄，計入診斷計數 `deferredDroppedMissingEntity`（結果，不是錯誤；被之後的 Despawn 作廢的不計）。格子不存在 → 插入，`added`、`changed` 設 stamp。格子已存在 → 覆寫，`changed` 設 stamp；同一 (實體, 元件) 多筆時 (planPos, recSeq) 最大的一筆決定，最後是 Remove 就不寫（跨 System 的兩筆有先後時 planPos 的大小就是宣告的先後，沒有先後時照登記順序並列在 TieBreaks；同一 System 的兩筆依程式順序，後寫的決定）。同一欄的插入已排序，一次合併套用（A.6）。
 6. **OnAdd hook**：對 4、5 中**新增**的格子，依 (EntityId 升冪, ComponentId 升冪)；每格的 hook 依登記順序。覆寫不觸發 OnAdd。
 7. **Resource 操作**：依 (ResourceId 升冪, planPos 升冪, recSeq 升冪)。
 8. **清空**佇列；`syncEpoch++`（佇列為空也加）；結束 Applying。
 
-結果：同一窗內刪除 X 又以 `SpawnWithId(X)` 生成（Rejoin 同 id，entity-model §5.3）→ 舊實體銷毀、新實體在下一窗可見，hook 看到 remove 再 add。同一窗內生成 Y（新 id）又 despawn Y：despawn 對窗開始時不存在的 id 無作用，所以 Y 存活——這與原稿「生成又刪除的實體不可見」相反；只有生成者自己（它才知道 Y）能寫出這種程式，本稿把它定義成「生成勝出」並寫明。不留孤兒格：對第 2 步 despawn 的實體的 Insert 在第 5 步被丟棄。
+結果：同一窗內只以 `SpawnWithId(X)` 生成、X 還活著 → 那一筆被丟掉，舊實體不動，留一筆 `RejectedSpawn`（F-13）。同一窗內刪除 X 又以 `SpawnWithId(X)` 生成（Rejoin 同 id，entity-model §5.3）→ 舊實體銷毀、新實體在下一窗可見，hook 看到 remove 再 add；刪除之前記的 Insert 不落在新實體上。同一窗內先生成 X 再刪除 X（X 原本活著）→ 刪除，生成那一筆留 `IdAlive`。同一窗內生成 Y（新 id）又 despawn Y → Y 不存在，不跑 hook 與 observer、不補初始值、不留紀錄（`v8-arch-gyo2-kernel-net-result`；原稿到 2026-12-12 是「生成勝出」：despawn 對窗開始時不存在的 id 無作用，所以 Y 存活）。同一窗內先加上再移除同一格 → 原本沒有的不留、不通知；原本有的拿掉。不留孤兒格：對第 2 步 despawn 的實體的 Insert 在淨化時丟棄。
 
 **同步點的位置**：每個 stage 末（預設），加 ScheduleDef 顯式宣告的具名同步點。Scheduler 不自動插入（mechanism §3.4）。
 
 ### F.3 事件
 
-**資料模型**：每個 EventTypeId 一份 `EventBuffer`，屬 World，帶 `domain` 與 `zone`。每筆 `{tick, writerPos, seq, payload}`：`writerPos` 是寫者在該 domain 的 **clock schedule** 的 Plan 位置；hook 寫的事件 `writerPos` = 它所屬同步點的 Plan 位置、`tick` = 當下的 domain tick（修訂：S12）；`seq` 是寫入計數。緩衝只存兩個 tick：t 與 t−1。**事件只能在該 domain 的 clock schedule 中讀寫**（修訂：S14；F-9）：同 domain 的其他 schedule（例如 Startup 以外、每 tick 另跑的一份）讀或寫事件＝啟動錯誤 F-E1。理由：原稿「schedule 在 domain 內的序」沒有定義，Host 也沒被約束照它執行；另一個 schedule 在修剪點之後執行就會漏讀。跨 schedule 的傳遞用元件或 Resource。
+**資料模型**：每個 EventTypeId 一份 `EventBuffer`，屬 World，帶 `domain` 與 `zone`。每筆 `{tick, writerPos, seq, payload}`：`writerPos` 是寫者在該 domain 的 **clock schedule** 的 Plan 位置；hook 寫的事件 `writerPos` = 它所屬同步點的 Plan 位置（清空輪裡的 hook：最後一個同步點的位置，F-12）、`tick` = 當下的 domain tick（修訂：S12）；`seq` 是寫入計數。緩衝只存兩個 tick：t 與 t−1。**事件只能在該 domain 的 clock schedule 中讀寫**（修訂：S14；F-9）：同 domain 的其他 schedule（例如 Startup 以外、每 tick 另跑的一份）讀或寫事件＝啟動錯誤 F-E1。理由：原稿「schedule 在 domain 內的序」沒有定義，Host 也沒被約束照它執行；另一個 schedule 在修剪點之後執行就會漏讀。跨 schedule 的傳遞用元件或 Resource。
 
 **寫入**：`EventWriter<E>` 是對 E 的寫入；多個寫者彼此衝突，讀者與寫者也衝突。(c) 要求顯式順序；(b) 依登記序平手。所以「本 tick 讀到還是下 tick」在 (c) 是寫明的。
 
@@ -687,7 +710,7 @@ resourceOps : vector<{ResourceId, insert|remove, bytes, planPos, recSeq}>
 
 ### F.4 hook
 
-- 種類：`OnAdd<T>`、`OnRemove<T>`。hook 是受限的 System：參數只能是 `HookCtx{entity, component}`、讀取該實體元件的 `Read<…>`（Get 形式）、`CommandsFor<…>`／`Commands`（寫到**下一個**同步窗）、`EventWriter`、`DiagnosticsWriter<T>`（N-12）；不得有 `Local`、不得有 effect（`Diagnostics` 以外，且只由句柄推出）。存取從簽名推出（同 B.4），寫入計入 B.3 的寫者數；zone 受 Z 規則約束，**Z6 對 hook 同樣適用**：`rollbackEnabled` schedule 的同步點上，zone=C 的 hook 寫的欄與 Resource 必須 `rollback = Yes`（不接受 Derived：hook 維護的衍生狀態沒有「每 tick 的寫者」；修訂：S12）。
+- 種類：`OnAdd<T>`、`OnRemove<T>`。hook 是受限的 System：參數只能是 `HookCtx{entity, component}`、讀取該實體元件的 `Read<…>`（Get 形式）、`CommandsFor<…>`／`Commands`（寫到**下一個**同步窗；最後一個同步點觸發的，寫到接下來的清空輪，F-12）、`EventWriter`、`DiagnosticsWriter<T>`（N-12）；不得有 `Local`、不得有 effect（`Diagnostics` 以外，且只由句柄推出）。存取從簽名推出（同 B.4），寫入計入 B.3 的寫者數；zone 受 Z 規則約束，**Z6 對 hook 同樣適用**：`rollbackEnabled` schedule 的同步點上，zone=C 的 hook 寫的欄與 Resource 必須 `rollback = Yes`（不接受 Derived：hook 維護的衍生狀態沒有「每 tick 的寫者」；修訂：S12）。
 - **同步執行**：在 F.2 的對應階段立刻執行；同一 (元件, 種類) 的多個 hook 依登記順序。hook 的存取在順序圖上掛在同步點節點，所以與 System 之間永遠有順序（D.2 末段）。
 - hook 寫的事件：`writerPos` = 同步點的 Plan 位置（F.3）；因此排在同步點之後的讀者本 tick 讀到、之前的下 tick 讀到，F-7 的「恰好一次」對 hook 寫的事件同樣成立。
 - **Restore 不觸發 hook**（修訂：S12）：快照還原是整欄替換，不是結構變更；用 hook 維護的狀態若要跨回滾正確，必須自己在回滾集（上一條 Z6 對 hook 的規則就是為此）。
@@ -697,22 +720,24 @@ resourceOps : vector<{ResourceId, insert|remove, bytes, planPos, recSeq}>
 
 | # | 不變量 | 檢查 |
 |---|---|---|
-| F-1 | 延後佇列只在 Plan 的同步點步驟套用；Running 期間 System 看不到本窗任何人（含自己）記錄的結構變更 | J-31 |
+| F-1 | 延後佇列只在 Plan 的同步點步驟，與最後一個同步點之後的 hook 清空輪（F-12）套用；Running 期間 System 看不到本窗任何人（含自己）記錄的結構變更 | J-31 |
 | F-2 | 套用順序是 F.2 的 0～8；結果不受各 System **之間**記錄的先後影響；同一 System 內同鍵的多筆依 recSeq；排序鍵 (EntityId, ComponentId, planPos, recSeq) 在一窗內唯一 | J-32：不同 System 執行順序（Plan 重排、無衝突者）、相同記錄集合，World 位元組相同；同一 System 對同一 (e, c) 記兩筆、兩個 hook 對同一 (e, c) 各記一筆，三平台結果相同（golden）；突變：依記錄順序套用、spawn 先於 despawn、不去重、Insert 平手勝者反轉、**丟掉 recSeq 用 `std::sort`**（修訂：B1） |
 | F-3 | 每個 stage 末與宣告的同步點都套用；沒宣告的地方不存在同步點 | J-33 |
-| F-4 | hook 同步執行、依登記順序；hook 記錄的變更屬於下一個同步窗 | J-34；突變：在本次 Applying 立即套用、hook 反序 |
+| F-4 | hook 同步執行、依登記順序；hook 記錄的變更屬於下一個同步窗；最後一個同步點觸發的，在接下來的清空輪套用（F-12） | J-34；突變：在本次 Applying 立即套用、hook 反序 |
 | F-5 | Applying 期間從 System 路徑記錄延後變更會斷言（只有 hook 能記錄） | J-34 |
-| F-6 | 同步點後 `syncEpoch` +1，佇列為空也加 | J-4 |
+| F-6 | 同步點後 `syncEpoch` +1，佇列為空也加；最後一個同步點之後的 hook 清空輪每一輪之後也 +1（F-12） | J-4、J-54 |
 | F-7 | 事件：tick T 寫入的項目，位置在寫者之後的讀者 T 就讀到、之前的讀者 T＋1 讀到，T＋1 的 eventTrim 之後讀不到；每筆對每個執行了的讀者恰好一次 | J-36（寫者與讀者四種相對順序 × 兩個 tick） |
 | F-8 | 讀者讀到的順序＝(tick, writerPos, seq) 升冪 | J-36 |
-| F-9 | 事件的寫者與讀者都在該事件 domain 的 **clock schedule** 中（含 hook：所屬同步點在該 schedule 內） | J-37（F-E1） |
+| F-9 | 事件的寫者與讀者都在該事件 domain 的 **clock schedule** 中（含 hook：所屬同步點在該 schedule 內；清空輪裡的 hook 屬於最後一個同步點） | J-37（F-E1） |
 | F-10 | untyped `Commands` 只能 insert／remove zone=B 且 Shared 的欄、不能 spawn；延後插入 Exclusive 欄的記錄者必須是該欄唯一的寫者 | J-15（S-11 涵蓋延後寫與 bundle）；J-32b（記錄當下回 Err，debug 與 release 都測；修訂：S6） |
 | F-11 | (c) 的 hook 衝突被拒 | J-34（D-E9） |
+| F-12 | 每次 `Run` 正常結束時，這張 schedule 的 hook 佇列是空的。計畫的最後一個同步點之後（清舊事件在預設位置時，排在它之前），Executor 把這張 schedule 的 hook 佇列一輪一輪套用到空；每一輪是一次完整的套用（F.2 的順序、Z5 的重查、漏斗的補值），取一個新的 stamp，`syncEpoch` +1；跨輪不合併。最多 N 輪：N＝schedule 宣告的 `hookRoundLimit`，沒有就用這個 World 的 `KernelSettings::hookRoundLimit`（預設 8），最少 1。第 N 輪之後仍有紀錄是 Err（`HookRoundLimit`）：World 中斷、剩下的丟掉、已套用的輪不退回、這次 `Run` 還沒做的步驟都不做。清空不是執行計畫的一步；以執行計畫指紋與 C 指紋的版本號表示這條規則，兩者並含 schedule 指定的上限（`v8-arch-gyo2-hook-flush`，使用者 2026-11-15 核准） | J-54 |
+| F-13 | 同步點每一次套用的淨化（F.2 第 2 步之後）依 (EntityId, planPos, recSeq) 走生成、排序後斷言相鄰鍵不相等；每筆依「落在配發器的範圍（只對 `SpawnWithId`）→ 同一次套用裡兩個以上的記錄者生成這個 id（全部丟掉，理由看第 2 步之後的狀態）→ 走到那一筆時 id 還活著（活著的是這次套用剛生成的或第 0 步生成過的＝這個同步點生成了兩次，否則＝id 還活著）」取第一個成立的理由，成立就丟掉那一筆：不生成、不寫 bundle、不進第 5a 步、不觸發 OnAdd、不取 stamp。同一個記錄者在這個 id 最後一筆 Despawn 之後生成兩次以上時留第一筆；同一次套用裡生成又刪除的不丟、不留紀錄（不存在）；除此之外同步點的兩次套用各自判（使用者 2026-11-15；`v8-arch-gyo2-kernel-net-result` 改判定點為「走到那一筆時」）。World 加一筆 `RejectedSpawn` 明細（編號、理由、記錄者、記錄者是否 hook、記錄者的區、是否用配發器、schedule、記錄的位置、丟掉的位置、domain tick、生成了兩次時的另一個記錄者）與總數 `RejectedSpawns()`，不是錯誤，`Run` 照常。同一個同步點裡先刪後生不被丟掉（id 落在配發器的範圍時除外）。明細與總數在 World 中斷後保留；runner 以 `TakeDiagnostics` 取走明細，總數不歸零。產品的 System 不能寫 `RejectedSpawn`（`static_assert`）（`v8-arch-gyo2-spawn-reject`，使用者 2026-11-15 核准） | J-55、J-32、J-8 |
 
 ### F.6 C++ 實現手段
 
 - 佇列用每個 System 自己的 arena，存位元組與 `{offset, ComponentId}`；bundle 是型別清單（在 `Spawn<Bundle<…>>` 的簽名上，B3），編譯期展開成對 `ColumnInfo::moveConstruct` 的呼叫。
-- 排序用 `std::sort` 依明確的元組鍵 (EntityId, ComponentId, planPos, recSeq)；鍵在一窗內**唯一**（F.1 的論證），所以等鍵不存在，`std::sort` 在三個標準庫的結果相同；排序後 GYO_ASSERT 相鄰鍵不相等（O(n)，隨排序成本，常開）（修訂：B1。原稿的「鍵唯一」對同一 System 的兩筆與兩個 hook 的兩筆不成立，libstdc++、MSVC STL、libc++ 對等鍵的相對順序不同，libc++ 還有 `_LIBCPP_DEBUG_RANDOMIZE_UNSPECIFIED_STABILITY`）。
+- 排序用 `std::sort` 依明確的元組鍵 (EntityId, ComponentId, planPos, recSeq)（生成用 (EntityId, planPos, recSeq)，2026-11-15 `v8-arch-gyo2-spawn-reject` 加）；鍵在一窗內**唯一**（F.1 的論證），所以等鍵不存在，`std::sort` 在三個標準庫的結果相同；排序後 GYO_ASSERT 相鄰鍵不相等（O(n)，隨排序成本，常開）（修訂：B1。原稿的「鍵唯一」對同一 System 的兩筆與兩個 hook 的兩筆不成立，libstdc++、MSVC STL、libc++ 對等鍵的相對順序不同，libc++ 還有 `_LIBCPP_DEBUG_RANDOMIZE_UNSPECIFIED_STABILITY`）。
 - 事件 payload 存每型別一個 `std::deque` 或環形緩衝；修剪時從前端彈出。
 - hook 以 `HookDesc{name, component, kind, run, access, zone, registrationSeq}` 存，執行方式同 System 的跳板；`tlCurrent` 指向 System 與 hook 共用的存取描述（`const AccessDesc*`），所以 A.6 第一層對兩者同一套（N12）。
 
@@ -721,18 +746,18 @@ resourceOps : vector<{ResourceId, insert|remove, bytes, planPos, recSeq}>
 | Bevy | 證據 | GYO | 理由 |
 |---|---|---|---|
 | Commands 在 spawn 當下配 Entity、結構變更延後 | bevy_core:32 | 相同（配發器是 Resource，由衝突序列化） | — |
-| 套用依拓撲序 index、佇列內 FIFO | bevy_core:34 | F.2 的「階段＋id」，不用 FIFO | 結果不依記錄順序（entity-store DI 4、E-12）；換 plugin 順序不會靜默改結果 |
-| 自動插入 ApplyDeferred；schedule 末 apply_final_deferred | bevy_core:33 | stage 末＋宣告的同步點 | 明寫 |
+| 套用依拓撲序 index、佇列內 FIFO | bevy_core:34 | F.2 的「階段＋id」，同鍵先取淨結果，不用 FIFO | 結果不依執行時的時序，依 (planPos, recSeq)（entity-store DI 4、E-12）；換 plugin 順序不會靜默改結果，例外是 Despawn 與不衝突的 System 對同一個 id 的紀錄（LIM-10，`v8-arch-gyo2-kernel-net-result`） |
+| 自動插入 ApplyDeferred；schedule 末 apply_final_deferred | bevy_core:33 | stage 末＋宣告的同步點 | 明寫（2026-11-15 修訂，使用者：hook 佇列例外——執行器在最後一個同步點之後套用到空；不寫進計畫，以執行計畫與 C 指紋的版本號表示，`v8-arch-gyo2-hook-flush-not-in-plan-bump-versions`） |
 | Messages 雙緩衝，一則最多存活兩次 update | bevy_core:37 | 兩 tick 緩衝、以 writerPos 定讀取 | 效果同（T＋1 末尾），但本 tick 排在寫者之後就讀得到 |
 | message_update 在 First；Fixed 側用 signal | bevy_core:38 | 每個 domain 各自的 eventTrim 寫在 ScheduleDef；跨 domain 禁止 | 寫明，不靠 signal |
 | MessageReader 是 Local 游標 | bevy_core:39 | 無游標，依 Plan 位置 | 回滾安全；(c) 不靠 System 本地狀態 |
 | Observer 同步執行、順序依 EntityHashMap | bevy_core:40 | 不做 Observer（M 節） | 雜湊順序 |
-| Hook：on_add／on_insert／on_discard／on_remove／on_despawn，拿 DeferredWorld，同步 | bevy_core:41 | 只做 OnAdd、OnRemove；hook 的變更進下一窗；存取從簽名推出 | 網路與 render 需要的最小集合（networking §1 第 6 條）；避免同一 Applying 內連鎖 |
+| Hook：on_add／on_insert／on_discard／on_remove／on_despawn，拿 DeferredWorld，同步 | bevy_core:41 | 只做 OnAdd、OnRemove；hook 的變更進下一窗；存取從簽名推出 | 網路與 render 需要的最小集合（networking §1 第 6 條）；避免同一 Applying 內連鎖（2026-11-15 修訂，使用者：最後一個同步點之後做 hook 輪、有上限；中段的同步點照舊，`v8-arch-gyo2-hook-queue-flush-at-run-end`） |
 
 ### F.8 取捨
 
 1. **套用順序「階段＋id」**（採提案 1）對「Plan 位置＋FIFO」（提案 2、3）。提案 2、3 的理由是 id 在套用時才配、記錄時無 id 可排；在本稿的 id 模型下（A.8 取捨 1）id 在記錄時已配好，所以能延伸 entity-store DI 4 到 insert 與 remove，結果與 System 之間的記錄順序無關（System 內部依 recSeq，修訂：B1）。若使用者選 generation 模型，改回提案 2 的順序。階段順序在修訂輪改為 despawn、remove 先於 spawn、insert（修訂：S4），理由見 F.2。
-2. **hook 的變更進下一窗**（採提案 1、2）對「同一同步點內做 hook 輪，最多 N 輪」（提案 3）。理由：與 entity-store「a change caused by a spawn or destroy belongs to the next sync point」一致；避免 N 的設定與連鎖。
+2. **hook 的變更進下一窗**（採提案 1、2）對「同一同步點內做 hook 輪，最多 N 輪」（提案 3）。理由：與 entity-store「a change caused by a spawn or destroy belongs to the next sync point」一致；避免 N 的設定與連鎖。**2026-11-15 修訂（使用者，`v8-arch-gyo2-hook-queue-flush-at-run-end`）**：最後一個同步點例外——在它之後做 hook 輪、最多 N 輪（F-12）；理由：hook 記的變更不能留到這張 schedule 下一次被跑（只跑一次的 schedule 永遠不套用、固定步一幀跑幾次不固定）。中段的同步點仍然不做輪。
 3. **事件無游標、依 Plan 位置讀**（採提案 2）對提案 1（游標在參數狀態、附遺失計數）與提案 3（游標在 World，以 (System, 通道) 為鍵）。理由：無游標時回滾不需要處理游標、Parallel 下也不需要同步；代價是被 run 條件跳過的讀者會錯過，寫明。
 4. 事件保留期三份一致（T＋1 末尾）；跨 domain 禁止採提案 2。
 
@@ -752,7 +777,7 @@ resourceOps : vector<{ResourceId, insert|remove, bytes, planPos, recSeq}>
 | Z2 | zone=C 的資料只由 zone=C 的 System 或 hook 寫入（含 bundle 與 `EntityAllotter`）；例外見 Z3。Runtime 的回滾還原與 Host 在 Ready 狀態對 boundary Resource 的寫入不算 |
 | Z3 | zone=B 且 `ingress = true` 的 System 可寫 `role = Input` 的 zone=C 資料；它必須位於 ScheduleDef 指定為 ingress 的 stage（schedule 的第一個 stage）；可以讀並消費（清空）**自己那一份**收件 external Resource（`LinkMembershipInbound`、`LinkInputInbound`、`AssetInbox`；zone=B 寫 zone=B 的 external 不觸及 Z1／Z7） |
 | Z4 | zone=C 的 System：無 effect（S-8；`Diagnostics` 例外，v0.3）、無 Local（S-7）、無 Changed／Added（S-9）、無 `ExclusiveWorld`（S-13） |
-| Z5 | Despawn 一個帶有 zone=C 欄的實體，發出者必須是 zone=C。檢查：**記錄當下**（Running 期間成員凍結，W-3，所以記錄時就能查目標實體有沒有 zone=C 欄；(b) 發出者 → 記進本次呼叫的 context、跳板回 Err）；套用時 F.2 第 2 步再複核本窗 (c) 的待套用 insert／spawn（B-11）；finish 時對 (b) System 的 `Despawn` 無法靜態判斷目標，不做啟動檢查 |
+| Z5 | Despawn 一個帶有 zone=C 欄的實體，發出者必須是 zone=C。檢查：**記錄當下**（Running 期間成員凍結，W-3，所以記錄時就能查目標實體有沒有 zone=C 欄；(b) 發出者 → 記進本次呼叫的 context、跳板回 Err）；套用時 F.2 第 2 步再複核本窗 (c) 的待套用 insert／spawn（B-11），K0 起也看外面每一層留著的紀錄與那幾張 schedule 的 hook 佇列（指定編號的生成也算；訊息指出在哪一層、哪張 schedule）；finish 時對 (b) System 的 `Despawn` 無法靜態判斷目標，不做啟動檢查 |
 | Z6 | `rollbackEnabled` 的 schedule 上，zone=C 的 System 寫的每個欄與 Resource 必須是 `rollback ∈ {Yes, Derived}`（Derived 另受 D-E16 的順序條件）；zone=C 的 hook 寫的必須是 `rollback = Yes`（修訂：S12） |
 | Z7 | zone=C 的 System 不得寫 `external` Resource（`ResMut<Link>` 在 (c) 是 D-E7）；由 Z1 的「全部存取」涵蓋，單列是為了 J-41 的案例（修訂：B2） |
 | Z8 | `role = Input` 的欄與 Resource 必須 `rollback = No`（修訂：B7）：輸入是以 tick 為鍵的歷史，Rewind 不得抹掉 t0 之後已記錄的輸入，Replay 從它讀 |
@@ -833,7 +858,7 @@ Feature（Derivation Order）：**loading 頁面與分批載入**——按組件
 1. **Startup 只放 Runtime 建構時就確定、不依內容的東西**（登記、固定 Resource）。**世界內容全部經 `Loading` schedule 進來**，初始成員不走 Startup。
 2. Loading 的 stage **固定序**＝**Ingress** → **資產** → 地圖 → 場景 → 可互動物件 → 敵人 → 玩家（ScheduleDef 的資料，Host 給；plugin 掛載入 System）。Ingress 是 Z3 的 ingress stage。ingress System 共**三個**（Loading 掛兩個、FixedUpdate 掛兩個），各只有一種職責、函式體不分支於 schedule 名（目前 domain 與 tick 經 `CurrentTick` 參數取得，B.4；B-1／N1）；**每個 System 消費（讀並清空）自己那一份 external 收件 Resource**，所以 Link 的 inbound 依訊息種類分成各自一個 Resource（`LinkMembershipInbound`、`LinkInputInbound`；外部執行緒依種類填入另一半，交換點一起 swap；I.1），每份只有一個寫者（D-E2 通過；N2）：`StageMembershipRequests`（`LinkMembershipInbound` 的 join／leave → `MembershipRequests`；掛 Loading.Ingress 與 FixedUpdate.Ingress 兩個掛點，行為相同）、`StageAssets`（`AssetInbox` → `AssetStaging`；只掛 Loading.Ingress）、`StageInputs`（`LinkInputInbound` 的動作、輸入、ack、到達時刻 → `InputRing[tick]`；只掛 FixedUpdate.Ingress，H.4.1）。之後各 stage 的 (c) System 只讀暫存。這是 (c) 內容進 World 的唯一路徑（修訂：N-2／B-1）。
 3. **可分批**：Loading schedule 可跑多次（每次一批，數量或時間預算），由 Host 迴圈驅動。Loading 是 **clock schedule**（domain `Loading` 有自己的批次計數 `tick[Loading]`，不是遊戲 tick；S-4）；Startup 無 clock（只跑一次）。資產載入是 IO 服務：完成的資產由 Host 在**交換點**寫進 external 的 `AssetInbox` Resource（與 Link 同形，H.1），Loading 的 Ingress System（(b)）把它搬進 role=Input 的 (c) 暫存 `AssetStaging`，`AssetStaging` 以**請求序號**為鍵（序號由 Host 送請求時配、單調）；套用它的是**一個** (c) System `ApplyStagedAssets`，掛在 Ingress 之後、地圖之前的 stage `資產`，是 `AssetCursor`（(c) Resource）的唯一寫者，只套用**連續完成的前綴**（序號 cursor+1 起連續到齊的那一段）進 `Assets<T>`，缺一筆就停在那裡等下一批（N4 (a)）；之後各 stage 的 (c) System 從 `Assets<T>` 建世界內容，**每個 stage 只在前一個 stage 宣告完成後才跑**：每個 stage 有**一個** (c) 的完成判定 System `Finish<Stage>`（`after` 該 stage 的其他 System；stage 的 System 都放進同名 set，`Finish<Stage>` after 該 set），它是旗標 Resource **`LoadingStageDone<Stage>`**（每個 stage 各一個、Exclusive、單一寫者；不進 digest）的唯一寫者；後一 stage 的全部 System 帶 run 條件「讀前一 stage 的旗標」；所以不會讀到前面 stage 未完成的內容（N4 (b)、K1、K-S3 (a)）。`資產` stage 的完成條件＝`AssetCursor` 等於請求清單長度，清單長度在 role=Input 的 (c) Resource `AssetRequestList` 裡（Host 把完整請求清單放進 `AssetInbox` 的第一批，`StageAssets` 搬進來；K-S3 (b)(c)），所以後面的 stage 都等全部資產套用完才跑。因此 ready 時的 (c) 狀態與配出的 id 只取決於請求清單，不取決於 IO 完成時序；每批中途的狀態取決於前綴長度，等價測試只比 ready 時的狀態（B-3；runtime-composition DI 3 比 (c) 欄與 Resource，排除 role=Input 暫存與 `tick[Loading]`）。**ready 是 (c) 的判定**：`玩家` stage 的 `Finish<玩家>`（after `ApplyMembership`；它不是 `ApplyMembership`，所以 FixedUpdate 掛點不帶 `ResMut<LoadingState>`，K-S3 (d)）在所有 stage 旗標齊時寫 `LoadingState = Ready`（(c) Resource），Host 在交換點讀它並對 Client 發 ready（第 6 點）；旗標未齊不是 Err，是「再跑一批」（N4 (c)）。修剪：`StageAssets` 刪序號 ≤ 游標的暫存（(b) 寫 role=Input，Ingress stage 先於 `資產` stage，順序邊存在；N4 (d)）。role=Input 的暫存（`AssetStaging`、`MembershipRequests`、`InputRing`）因修剪時機隨批數而異，**等價測試不比它們**，也不比 `tick[Loading]`（K-S2）。內容身分由 `ApplyStagedAssets` 從暫存的位元組算（target/assets §1 第 4 點；F.2 不加階段；修訂 S-5／N-2）。
-4. **成員經同一條路**（v1 的實現與這一點的差距見 kernel `HANDOFF.md`〈未結事項〉：v1 的 Match 以 Welcome 隱含 ready、「玩家」stage 不生成初始成員，本點只在合成測試成立；條文不改，pv10 補 ready 事件時回頭驗——遷移計畫 §7 U14）：玩家在「玩家」stage 由 `ApplyMembership` 以 `SpawnWithId` 生成——與中途加入是**同一個 System 的另一個掛點**（B.1 `mounts`，v0.3 B-6：描述一份、寫者算一次，所以不觸發 D-E2），不是 Host 直寫（Z2 無例外）。初始成員的請求由 `StageMembershipRequests`（第 2 點；Loading 與 FixedUpdate 各一個掛點）從 Link 寫進 **`MembershipRequests`**（role=Input、rollback=No、以**請求序號**為鍵——序號由 `StageMembershipRequests` **依寫入順序在本地配發**，計數器放在 `MembershipRequests` 裡（rollback=No），所以序號單調、`ingestedAt` 不遞減；Gateway 的 id 只是 payload，到達亂序不影響序號（N3）；每筆帶 `ingestedAt = {domain, tick}`，由 `CurrentTick` 取得）；`ApplyMembership` 持 (c) 的 **`MembershipCursor`**（rollback=**Yes**：Client 的 FixedUpdate 可回滾，Z6 要求；Derived 會被 D-E16 擋）Resource，它是唯一寫者，依序號消費「序號大於游標、且 `ingestedAt.domain` 不是目前 domain 或 `ingestedAt.tick ≤ tick[目前]`」的請求，碰到第一筆不滿足就停——所以 Rewind 還原游標後 Replay 在每個 tick 消費的請求與原跑法相同（H-5；B-2），同一批請求也不會在下一個 Loading 批或 ready 後第一個 tick 被重複消費。修剪：`StageMembershipRequests` 刪序號 ≤ 游標、且「`ingestedAt.domain ≠ Fixed`，或 `ingestedAt.tick < tick[Fixed] − 深度`」的請求，深度＝PredictionHistory 的深度、沒有 rollbackEnabled schedule 時為 0（(b) 寫 role=Input、讀 (c) 游標，Ingress stage 先於 Simulate，順序邊存在；N10）。**重複的 id**（外部送來同一 id 的第二個 join）：`ApplyMembership` 先查 id 是否活著，活著就拒絕並計入診斷 `membership_rejected_duplicate`（Runtime Error；不得靠 `SpawnWithId` 的 GYO_ASSERT，B-4；修訂：N-8）。`ApplyMembership` **不寫事件**（F-9 的 domain 限制），成員變化由 OnAdd／OnRemove hook 與欄本身可觀察。
+4. **成員經同一條路**（v1 的實現與這一點的差距見 kernel `HANDOFF.md`〈未結事項〉：v1 的 Match 以 Welcome 隱含 ready、「玩家」stage 不生成初始成員，本點只在合成測試成立；條文不改，pv10 補 ready 事件時回頭驗——遷移計畫 §7 U14）：玩家在「玩家」stage 由 `ApplyMembership` 以 `SpawnWithId` 生成——與中途加入是**同一個 System 的另一個掛點**（B.1 `mounts`，v0.3 B-6：描述一份、寫者算一次，所以不觸發 D-E2），不是 Host 直寫（Z2 無例外）。初始成員的請求由 `StageMembershipRequests`（第 2 點；Loading 與 FixedUpdate 各一個掛點）從 Link 寫進 **`MembershipRequests`**（role=Input、rollback=No、以**請求序號**為鍵——序號由 `StageMembershipRequests` **依寫入順序在本地配發**，計數器放在 `MembershipRequests` 裡（rollback=No），所以序號單調、`ingestedAt` 不遞減；Gateway 的 id 只是 payload，到達亂序不影響序號（N3）；每筆帶 `ingestedAt = {domain, tick}`，由 `CurrentTick` 取得）；`ApplyMembership` 持 (c) 的 **`MembershipCursor`**（rollback=**Yes**：Client 的 FixedUpdate 可回滾，Z6 要求；Derived 會被 D-E16 擋）Resource，它是唯一寫者，依序號消費「序號大於游標、且 `ingestedAt.domain` 不是目前 domain 或 `ingestedAt.tick ≤ tick[目前]`」的請求，碰到第一筆不滿足就停——所以 Rewind 還原游標後 Replay 在每個 tick 消費的請求與原跑法相同（H-5；B-2），同一批請求也不會在下一個 Loading 批或 ready 後第一個 tick 被重複消費。修剪：`StageMembershipRequests` 刪序號 ≤ 游標、且「`ingestedAt.domain ≠ Fixed`，或 `ingestedAt.tick < tick[Fixed] − 深度`」的請求，深度＝PredictionHistory 的深度、沒有 rollbackEnabled schedule 時為 0（(b) 寫 role=Input、讀 (c) 游標，Ingress stage 先於 Simulate，順序邊存在；N10）。**重複的 id**（外部送來同一 id 的第二個 join）：`ApplyMembership` 先查 id 是否活著，活著就拒絕並計入診斷 `membership_rejected_duplicate`（Runtime Error，為了回應客戶端；B-4；修訂：N-8）。漏查時 Kernel 在同步點丟掉那一筆並留 `RejectedSpawn` 紀錄（F-13；2026-11-15 修訂：原本寫「不得靠 `SpawnWithId` 的 GYO_ASSERT」，那條斷言已改成丟掉）。`ApplyMembership` **不寫事件**（F-9 的 domain 限制），成員變化由 OnAdd／OnRemove hook 與欄本身可觀察。
 5. **對局時鐘在 Loading 宣告 ready 後才開始**：FixedUpdate 的 domain tick 計數在 ready 時為 0，第一次 `Run` 推進到 1（E.2 第一步加 1），所以第一個被模擬的 tick 是 1；本稿說「從 0 起算」指計數器的起值，「ready 後第一個 tick」指 tick 1（B-15）。Loading 自己的計數不是遊戲 tick。golden 若以對局開始為基準則 34 個不受影響——**遷移批實測確認，不先假設**。
 6. **Client 在收到 Match 的 ready 前停在 loading 狀態**（Frame World 的 (b) Resource 驅動畫面）；ready 是 wire 事件（pv10 事件串流或 Welcome 欄位），記進 pv10-requirements。
 7. **決定性**：載入的內容身分是 (c)，載入順序是 Plan 的函數，ready 時兩端的**世界內容（不含成員）**(c) 狀態可比對；成員在 Client 經 `Restore` 進來（第 8 點）。
@@ -944,6 +969,8 @@ Feature（Derivation Order）：**loading 頁面與分批載入**——按組件
 | H-9 | Rewind／Restore／Replay 只能由 Host 在 Ready 狀態呼叫；在 System 內呼叫斷言 | J-42 |
 | H-10 | `rollbackEnabled` 的 schedule 上，每個 `ingress = true` 的 System 都有 `NotInRollback` 條件（不能以 `rollbackSafe` 代替：ingress 寫 ring，就是會改歷史）；`role = Input` 的資料 `rollback = No`（Z8）（修訂：B7） | D-E15、D-E7；J-42 |
 | H-11 | Restore 不觸發 OnAdd／OnRemove；Restore 寫回的格 `changed` 標目前 stamp（修訂：S12） | J-42c |
+| H-12 | 一個 World 至多一張 Startup schedule（第二張是 D-E21）；Kernel 在這個 World 第一次執行任何別的 schedule 之前完整跑完它一次（在那張推進 tick 之前），之後不再跑；主程式可以在第一幀之前先明確呼叫一次，已經跑過再呼叫是斷言；作者的 System 跑它回 Err（K0，`v8-arch-gyo2-nested-schedule`，使用者 2026-11-15～16 核准） | J-58 |
+| H-13 | Startup 執行中不能跑任何別的 schedule（巢狀跑回 Err）：Startup 的 System 不算寫者，所以它要單獨跑完（K0） | J-58 |
 
 ### H.9 C++ 實現手段
 
@@ -1045,19 +1072,19 @@ Gateway → 外部執行緒 → `LinkMembershipInbound`／`LinkInputInbound`（�
 |---|---|---|---|
 | J-1 | 同步點之後 keys 嚴格升冪、各陣列同長、`entities` 是超集合 | W-1 | 插入改 append；刪除改 swap-and-pop |
 | J-2 | 兩條增刪歷史不同、最後成員相同的 World，單欄與三欄查詢的疊代序列逐一相同 | W-2、G.2 World | 疊代改依插入順序；交集由第一欄驅動卻不依 id 合併 |
-| J-3 | Running 期間對欄做結構修改會斷言（`GYO_CHECK_ASSERTS`）；Spawn 改成立即套用被抓到 | W-3 | 移除 epoch 斷言 |
-| J-4 | 把句柄存到 Local 或 static：**編譯失敗測試**（句柄不可複製、不可移動；修訂：S8）；從句柄取出的 `const T&` 存到 Local、下一次執行時 `const_cast` 寫：驗證在 System 邊界攔、回 Err；只讀：不攔，寫成 Limit 測試固定現況；跨過空佇列的同步點後經句柄的 epoch 驗證攔 | W-4、F-6 | 句柄可複製；移除邊界比對；空佇列不加 syncEpoch |
+| J-3 | Running 期間對欄做結構修改會斷言（`GYO_CHECK_ASSERTS`）；Spawn 改成立即套用被抓到。K0 起放寬：獨占 System 跑的 schedule 的同步點改成員不斷言（巢狀的案例在 J-56；五點與核准在 K0 的 dev_log） | W-3 | 移除 epoch 斷言 |
+| J-4 | 把句柄存到 Local 或 static：**編譯失敗測試**（句柄不可複製、不可移動；修訂：S8）；從句柄取出的 `const T&` 存到 Local、下一次執行時 `const_cast` 寫：驗證在 System 邊界攔、回 Err；只讀：不攔，寫成 Limit 測試固定現況；跨過空佇列的同步點後經句柄的 epoch 驗證攔 K0 起：`ExclusiveWorld` 的句柄在巢狀回來之後（成功或失敗）重新有效、不報過期（J-56「句柄與 stamp」兩案；放寬的五點與核准在 K0 的 dev_log）。 | W-4、F-6 | 句柄可複製；移除邊界比對；空佇列不加 syncEpoch |
 | J-5 | README `-spike` 判定 (2) 的**原文三種繞路**（修訂：S7；不改寫事前宣告）：(a) 存參考——在 System A 由 `Read<T>` 取得參考存到外面，System B 經 `const_cast` 寫：驗證在 B 的邊界攔；(b) 拿裸指標——`reinterpret_cast` 改唯讀欄：驗證在 System 邊界攔；(c) 經未宣告 id 讀 World（經捕獲或全域的 `World*`）：驗證在存取當下攔。三者的違規都以 Err 回傳（帶上下文、Executor 記一次、Interrupted）；驗證關閉時三者都不攔並寫明。另加：只宣告 Read 卻經 World API 取可寫：存取當下攔。spike 的 (a)(b) 只在 System 邊界攔、且有攔不到的形狀；**使用者 2026-11-11 已決定（spike R-01）：判定 (2) 照原文記「成立」，攔不到的形狀記為範圍の限界（spike-report L1～L8），後續批次的事前宣告必須寫上**；本測試照原文寫。另：測試明確打開驗證開關；關閉時同樣三種繞路 System 回 Ok、不攔；「無違規」的報告帶「驗證開著」欄位 | W-5 | 移除每一個核對；核對只比 id 不比 mode；移除邊界比對 |
 | J-6 | Host 在 Running 期間讀寫 World 斷言；Host 在 Ready 寫非 boundary 的 (c) 欄斷言 | W-6、W-6b | 移除 |
 | J-7 | `CountingDtor` 記錄的解構順序：despawn 依 ComponentId，World 解構依 (ComponentId, EntityId) | W-7 | 依登記反序解構 |
 | J-8 | 配發器單調、用盡時回報錯誤、不回繞；沒有配發器的 World 登記 `Spawn` System 在 finish 失敗（D-E3） | W-9 | 用盡時回繞；缺 Resource 檢查被移除 |
 | J-9 | Kernel 目錄的文字掃描（含自測）：無 `unordered_`、`std::hash` 疊代、`<random>`、`<chrono>`；Parallel 模組外無 `<thread>`／`<atomic>`；無非 constexpr `static`／`thread_local`，**白名單只有 `tlCurrent` 與 `TypeKey<T>` 的 `static inline char`**（A.6；修訂：S10）；無產品名 | W-10、X-8、R-7 | 加 `unordered_map` 索引；加函式內 `static` 快取；加一個產品名；白名單加第三個符號（自測必須失敗） |
-| J-10 | 編譯失敗測試（CMake `try_compile` 預期失敗）：帶捕獲的 lambda、泛型 lambda、成員函式、`World&`／`T&`／`int` 參數、回傳 `void` 或非 `Result<void, KernelError>` | S-1、S-2 | 移除 `static_assert` |
+| J-10 | 編譯失敗測試（CMake `try_compile` 預期失敗）：帶捕獲的 lambda、泛型 lambda、成員函式、`World&`／`T&`／`int` 參數、回傳 `void` 或非 `Result<void, KernelError>` K0：`ExclusiveWorld<Writes<…>>` 加第二個參數也是 `ExclusiveWorldNotAlone`（判定不變，加一案）。 | S-1、S-2 | 移除 `static_assert` |
 | J-11 | 編譯失敗測試：同一型別寫兩次、同時讀又寫、`Res` 與 `ResMut` 並存；另做「全量對增量重建」等價測試：以 stamp 做差分重建的結果等於全量（抓漏標記） | S-3、W-11 | 移除檢查；`Mut` 不標記 |
 | J-12 | 12 個以上不同簽名的 System，推出的存取集合與手寫期望逐一相同（static_assert 加執行期；spike 判定 (1) 本機 18 個簽名成立、三平台待 L1），含 Query 的 Read／Write／With／Without／Changed、Res／ResMut、EventReader／Writer、Commands／CommandsFor、`Spawn<Bundle<…>>`（bundle 元件進延後寫，B3）、`SetRead`（finish 展開）、Local、ExclusiveWorld、run 條件併入；另以兩種參數順序的同一 System 檢查 `Fetch` 無順序相依（B.4 第 7 點） | S-4 | 某個參數的 Contribution 漏掉一個型別；bundle 不進存取集合 |
 | J-13 | 編譯失敗測試：run 條件帶 Write 參數 | S-5 | 移除 |
 | J-14 | 漏寫 zone、(c) System 帶 Local、(c) System 宣告 `Io:file` effect，各在 finish 失敗；(c) System 持 `DiagnosticsWriter<T>` 通過（S-8 例外，v0.3） | S-6、S-7、S-8 | 改成預設 (b)；移除各項；**Diagnostics 例外擴大到所有 effect**（通過的案例必須失敗） |
-| J-15 | Exclusive 欄有第二個寫者（立即寫、延後插入、`Spawn<Bundle<T>>`、`SpawnWithId<Bundle<T>>`、hook 各一例），finish 失敗；Startup 的寫者不計（通過）；Shared 欄兩個寫者通過 | S-11、F-10 | 只檢查立即寫；漏算 hook；漏算 CommandsFor；漏算 bundle |
+| J-15 | Exclusive 欄有第二個寫者（立即寫、延後插入、`Spawn<Bundle<T>>`、`SpawnWithId<Bundle<T>>`、hook 各一例），finish 失敗；Startup 的寫者不計（通過）；Shared 欄兩個寫者通過 K0：獨占的 System 在 `Writes<…>` 列出來的單一寫者 Resource 有第二個寫者，D-E2 點名兩邊（判定不變，加一案）。 | S-11、F-10 | 只檢查立即寫；漏算 hook；漏算 CommandsFor；漏算 bundle |
 | J-16 | 宣告進 digest 的 Shared 欄，finish 失敗 | S-12 | 移除 |
 | J-17 | (c) 區來源檔清單的掃描：Kernel 用合成的 (c) System 檔自測；產品守衛讀 Kernel 匯出的清單並掃描。**掃描規則（v0.3，audit §6）**：(1) 掃 include 而非函式名——`engine/time/MonotonicClock.hpp`、`<chrono>`、`<random>`、`<thread>` 在 (c) 檔一律違規；(c) 檔的時間型別用整數 ns（`std::int64_t`），不 include `<chrono>`（今天 `Combat.hpp`、`Movement.hpp` 的型別用法要改）；(2) 掃匿名命名空間與命名空間範圍的非 const 變數（不只 `static` 關鍵字）；(3) 掃第三方全域呼叫（`ImGui::`、`SDL_Get*`／`SDL_*State` 類全域查詢、`TTF_*`）；(4) 掃 `Time::Now`、`Time::NowNs`、`Clock::now` 別名；(5) 掃 `std::function`／lambda 捕獲 `this` 並存入成員（候選列，人工確認） | B.5、G.2 Math、G-5 | 合成檔加 `static int`、`std::random_device`、匿名命名空間的 `int counter`、`Time::Now()` 呼叫、`ImGui::GetIO()`、`SDL_GetMouseState()`、把 `[this]` lambda 存進成員，每種都必須被抓（最後一種列為候選、人工確認） |
 | J-17b | 合成的 headless 組合（沒綁 `Main`）加一個需要 `Main` 的 System＝啟動錯誤 | H-3 | 移除 |
@@ -1067,7 +1094,7 @@ Gateway → 外部執行緒 → `LinkMembershipInbound`／`LinkInputInbound`（�
 | J-21 | 每一條衝突邊在 Plan 中有確定先後 | D-2 | 拿掉 (b) 平手加邊 |
 | J-22 | (c) 歧義在 finish 失敗：立即寫、延後寫對延後寫（同欄）、事件寫各一例；加 before 後通過。**不算歧義的配對通過**（D.1 第 4 條；修訂：S18）：延後寫對立即讀同欄、延後寫對立即寫同欄、延後寫對 With | D-3 | 改成平手；不計延後寫；不計事件寫；把延後寫對立即讀算成衝突（通過的案例必須失敗） |
 | J-23 | (b) 平手依 registrationSeq | D-4、D-10 | 平手改依 name |
-| J-24 | D.2 末段錯誤代號表的每一種（D-E1～D-E19、R-E1～R-E6、X-E1～X-E3、F-E1）一個最小 Registry，比對錯誤清單；報告指名雙方；多個錯誤一次回報 | D-5 | 移除每一項；第一個錯誤就停 |
+| J-24 | D.2 末段錯誤代號表的每一種（D-E1～D-E21、R-E1～R-E6、X-E1～X-E3、F-E1；D-E20 的最小 Registry 在 J-54，D-E21 的在 J-58）一個最小 Registry，比對錯誤清單；報告指名雙方；多個錯誤一次回報 | D-5 | 移除每一項；第一個錯誤就停 |
 | J-25 | With 與 Without 不減少衝突 | D-8 | — |
 | J-26 | Serial 的呼叫序等於 Plan 序 | X-1 | — |
 | J-27 | 含 (c) 的 schedule 設 Parallel 卻無守衛 id，finish 失敗；（Parallel 實作時）Serial 與 Parallel 逐 tick 的 World 雜湊相同，含 stamp、Entity 序列、事件 seq | X-2、X-7 | 移除守衛 id 檢查；套用改依完成順序 |
@@ -1077,10 +1104,10 @@ Gateway → 外部執行緒 → `LinkMembershipInbound`／`LinkInputInbound`（�
 | J-31 | 本窗的 spawn 在同一窗內不可見，過了同步點才可見 | F-1 | 立即套用 |
 | J-32 | 不同 System 執行順序（無衝突者重排）、相同記錄集合，World 位元組相同；同一 System 兩筆同鍵、兩個 hook 各一筆同鍵的勝者有 golden（三平台）；同窗 despawn X 再 `SpawnWithId(X)`：新實體存活、hook 看到 remove 再 add；對已 despawn 實體的 Insert 被丟棄並計數 | F-2 | 依記錄順序套用；spawn 先於 despawn；不去重；Insert 平手勝者反轉；丟掉 recSeq 用 `std::sort`（修訂：B1／S4） |
 | J-32b | untyped `Commands` 動 (c) 或 Exclusive 欄、untyped spawn、(b) System despawn 帶 (c) 欄的實體→**debug 與 release 都**回 Err、Executor 記錄一次並 Interrupted（不呼叫 AssertionHandler，測試不需裝特別的 handler；release 目標的測試同樣觀察 Err 與 Interrupted） | F-10、Z5 | 移除；只在 debug 回 Err（release 目標的測試必須失敗） |
-| J-33 | stage 末與宣告的同步點都套用；未宣告處不套用 | F-3 | 每個 System 後都套用 |
-| J-34 | hook 依登記順序；hook 的變更下一窗才生效；Applying 期間 System 路徑記錄斷言；(c) hook 衝突 finish 失敗 | F-4、F-5、F-11 | 立即套用；hook 反序；移除 D-E9 |
-| J-35 | 三個案例：System 拋例外／System 回 `Err`／Executor 層級的 Err（呼叫前比對抓到 Host 裸指標寫）→World `Interrupted`、未套用的佇列丟棄、Diagnostics 緩衝保留、下一次 Run GYO_ASSERT；Restore 後可用 | E.5、X-9 | 拋出或回 Err 後不標記；丟掉 Diagnostics 緩衝 |
-| J-36 | 事件：寫者與讀者四種相對順序 × 兩個 tick，每筆恰好一次；同 tick 讀到、下 tick 讀到、隔兩 tick 讀不到；讀到的順序＝(tick, writerPos, seq)；hook 寫的事件以同步點位置為 writerPos，之後的讀者本 tick 讀到（修訂：S12） | F-7、F-8 | 一律延一 tick；修剪改在 T 末；`>`／`<` 互換；hook 事件的 writerPos 設 0 |
+| J-33 | stage 末與宣告的同步點都套用；未宣告處不套用（最後一個同步點之後的 hook 清空輪例外，F-12、J-54） | F-3 | 每個 System 後都套用 |
+| J-34 | hook 依登記順序；hook 的變更下一窗才生效（最後一個同步點觸發的在 `Run` 回來之前套用，F-12）；Applying 期間 System 路徑記錄斷言；(c) hook 衝突 finish 失敗 | F-4、F-5、F-11 | 立即套用；hook 反序；移除 D-E9 |
+| J-35 | 三個案例：System 拋例外／System 回 `Err`／Executor 層級的 Err（呼叫前比對抓到 Host 裸指標寫）→World `Interrupted`、未套用的佇列丟棄、Diagnostics 緩衝保留、下一次 Run GYO_ASSERT；Restore 後可用 K0：巢狀出錯記一次的案例在 J-56（只收緊）。 | E.5、X-9 | 拋出或回 Err 後不標記；丟掉 Diagnostics 緩衝 |
+| J-36 | 事件：寫者與讀者四種相對順序 × 兩個 tick，每筆恰好一次；同 tick 讀到、下 tick 讀到、隔兩 tick 讀不到；讀到的順序＝(tick, writerPos, seq)；hook 寫的事件以同步點位置為 writerPos（清空輪裡的 hook 以最後一個同步點的位置），之後的讀者本 tick 讀到（修訂：S12） | F-7、F-8 | 一律延一 tick；修剪改在 T 末；`>`／`<` 互換；hook 事件的 writerPos 設 0 |
 | J-37 | 事件跨 domain，finish 失敗；同 domain 的非 clock schedule 讀或寫事件，finish 失敗（修訂：S14） | F-9 | 移除 |
 | J-38 | (c) System 用 Changed 過濾，finish 失敗 | S-9、G-3 | 移除 |
 | J-39 | (c) System 讀 FrameTime、任何 System 寫 domain tick 或 boundary Resource（ingress 以外），finish 失敗 | G.2 Executor | 移除 |
@@ -1091,15 +1118,20 @@ Gateway → 外部執行緒 → `LinkMembershipInbound`／`LinkInputInbound`（�
 | J-42c | Restore 整欄替換後 OnAdd／OnRemove 不執行；Restore 寫回的格 `changed` = 目前 stamp（修訂：S12） | H-11 | Restore 觸發 hook |
 | J-43 | Extract 期間來源 World 的位元組與 stamps 不變；寫入斷言；來源未凍結先建目標＝啟動錯誤；`Extract<Write>` 編譯失敗 | H-6 | 移除 |
 | J-44 | (c) System 的登記順序做 20 種排列：要嘛全部 D-E8，要嘛每一對衝突 System 的先後與 World 摘要（D-9 的定義：不含 stamps）都不變 | D-9 | 平手改用插入順序以外的不穩定鍵；(c) 歧義改平手 |
-| J-45 | `ExclusiveWorld` System：zone=C 持有它→finish 失敗；(b) 的 exclusive System 寫 zone=C 欄、寫 Exclusive 欄、spawn→回 Err 並 Interrupted（debug 與 release；release 目標觀察 Err）；寫 zone=B 且 Shared 的欄通過；讀任何欄通過（修訂：B4） | S-13 | 移除檢查；只在 debug 回 Err |
+| J-45 | `ExclusiveWorld` System：zone=C 持有它→finish 失敗；(b) 的 exclusive System 寫 zone=C 欄、寫 Exclusive 欄、spawn→回 Err 並 Interrupted（debug 與 release；release 目標觀察 Err）；寫 zone=B 且 Shared 的欄通過；讀任何欄通過（修訂：B4） K0 起用 `Read`／`Modify` 改寫（判定不變）；Resource 的寫入規則放寬（單一寫者的列在宣告裡就能寫，S-14），案例在 J-57、J-15，五點與核准在 K0 的 dev_log。 | S-13 | 移除檢查；只在 debug 回 Err |
 | J-46 | `rollback = Derived` 的欄：讀者前無同 schedule 立即寫者→finish 失敗（D-E16）；有則通過，且 Rewind 後 Replay 第一步讀到的值等於重算值 | A.1 Derived、Z6 | 移除順序檢查 |
 | J-47 | 具名集合：兩個 plugin 各加一個元件進同一集合，`SetRead` 的 System 在 finish 得到兩個 id 的讀；移除其中一個 plugin 後只剩一個；集合中有 (b) 欄而讀者是 (c) → D-E7（修訂：S13） | B.4 第 4 點、Z1 | 展開漏掉後登記的成員 |
 | J-48 | `CurrentTick`：一個 System 掛 Loading 與 FixedUpdate 兩處，各掛點內讀到的 domain 與 tick 是自己 schedule 的；finish 的 reads 含兩個 domain 的 tick | B.4、S-4 | Fetch 固定回第一個掛點；Contribution 只算一個掛點 |
-| J-49 | `MembershipRequests` 消費與回滾：Match 形狀的 Runtime 開 `rollbackEnabled`，在 T1、T2 各記一筆請求，跑到 T3；Rewind 到 T1 後 Replay，T1、T2、T3 各 tick 消費的請求集合與原跑法相同；修剪不刪深度內已消費的請求（Rewind 後要重新消費）；重複 id 的第二個 join 被拒並計數 `membership_rejected_duplicate` | H.2b 第 4 點、H-5 | 游標 rollback=No；消費條件去掉 `ingestedAt.tick ≤ tick`；修剪不看深度；重複 id 直接 SpawnWithId |
-| J-50 | `KernelSettings`：System 宣告 `Res`→D-E18；Host 在第一次 Run 後再寫→GYO_ASSERT；Executor 在第一次 Run 進入 Running 時才讀到值（Ready 窗口寫入後改值有效、Run 後無效） | §讀法、W-6b、D-E18 | 只擋 `ResMut`；凍結時快取 |
+| J-49 | `MembershipRequests` 消費與回滾：Match 形狀的 Runtime 開 `rollbackEnabled`，在 T1、T2 各記一筆請求，跑到 T3；Rewind 到 T1 後 Replay，T1、T2、T3 各 tick 消費的請求集合與原跑法相同；修剪不刪深度內已消費的請求（Rewind 後要重新消費）；重複 id 的第二個 join 被拒並計數 `membership_rejected_duplicate` | H.2b 第 4 點、H-5 | 游標 rollback=No；消費條件去掉 `ingestedAt.tick ≤ tick`；修剪不看深度；重複 id 直接 SpawnWithId（2026-11-15 起 Kernel 會丟掉那一筆，只剩 `membership_rejected_duplicate` 的計數能抓） |
+| J-50 | `KernelSettings`：System 宣告 `Res`→D-E18；Host 在第一次 Run 後再寫→GYO_ASSERT；Executor 在第一次 Run 進入 Running 時才讀到值（Ready 窗口寫入後改值有效、Run 後無效） K0：執行期經 `ExclusiveWorld` 讀或寫 `KernelSettings` 回 Err（S-15；加一案，只收緊）。 | §讀法、W-6b、D-E18 | 只擋 `ResMut`；凍結時快取 |
 | J-51 | 資產連續前綴與 ready：請求 1～5，完成序 3、1、5、2、4，分一批與分五批，ready 時 `Assets<T>` 與各欄逐位元相同（排除 role=Input 暫存）；每批之後 `Assets<T>` 恰等於連續前綴（依套用順序配發的 Handle 序列相同）；後一 stage 在前一 stage 旗標未立時不跑；`AssetCursor` 未到請求清單長度時 `LoadingStageDone<資產>` 不立；每個 `LoadingStageDone<Stage>` 恰一個寫者（第二個寫者→D-E2） | H.2b 第 3 點、runtime-composition DI 3 | 套用非連續的已完成項；stage 不等旗標；游標未到底即立旗標；旗標改成單一 Shared Resource |
 | J-52 | Z5 複核：(b) 在記錄當下對只有 (b) 欄的 X 記 despawn，同窗 (c) 對 X 記 insert（或上一窗 hook 記的 (c) insert 於第 0 步套用）→Executor 層級 Err、Interrupted、本步零筆 despawn 套用（案例另含一筆 EntityId 比 X 小的合法 (b) despawn，確認它也沒套用）；(b) hook 記的 despawn 於下一窗第 0 步前同樣被查核；多掛點的 `Local` 與 `Changed`：掛點 A 第一次執行之後、掛點 B 執行之前寫的變更，A 第二次執行時仍看到；A 與 B 的 Local 互不影響 | F.2 第 0／2 步、B-12 | 複核只看待套用的 insert；第 0 步不查核；despawn 逐筆套用到 Err 為止；上次執行 stamp 以 System 為單位；Local 以 System 為單位 |
 | J-53 | E.2 第 ⑤ 步：System 回 Ok 但呼叫後比對有差→Err（帶 System 名與掛點）、Interrupted；run 條件為假且條件求值時記了 W-5 違規→同樣 Err，不靜默 | E.2、E.5 | ⑤ 的差異不併入；條件為假時跳過 ⑤ |
+| J-54 | 最後一個同步點之後的 hook 清空輪：固定步結尾與只跑一次的 schedule 在 `Run` 回來前套用；三輪的連鎖各取一個 stamp 與 `syncEpoch`；預設上限 8、產品預設與 schedule 指定兩層（較小、較大兩個方向）、每個 World 一份、每次 Run 從 1 數；0 的兩種擋法；指紋與匯出（值、有無、版本）；碰到上限的 Err（F-12、handler 一次、break 掛鉤、hook 名、步驟號、剩下的沒套用）；輪裡出錯時清舊事件不做、已套用的不退回；清舊事件不在預設位置；中段不變；輪在 Applying 裡；一輪是完整的套用（Z5、漏斗、刪除、移除）；同一輪同一格後記的勝；跨輪不合併；驗證開著時輪之後重拍快照；輪裡 hook 寫的事件下一個 tick 每個讀者各一次；例外；中途出錯不做輪 | F-12、X-5、F-6 | 見 `mutations.json` 的 `hf-*` |
+| J-55 | 同步點丟掉不能生成的那一筆：往活著的 id 生成（舊實體不動、其餘照常、不過初始值與 OnAdd）、重入的一對不丟、同一個記錄者留第一筆、兩個記錄者全部丟掉且與登記順序無關、跨兩次套用、hook 的生成在下一個同步點與清空輪被丟、落在配發器的範圍、配發器的 id 撞上、同一次呼叫的插入與移除落在活著的那個、明細的每一欄與順序、取走與總數、中斷後保留、不叫 break 掛鉤、Z5 照舊、不取 stamp、指紋的版本 | F-13 | 見 `mutations.json` 的 `sr-*` |
+| J-56 | 巢狀執行（K0）：獨占的 System 跑 k 次；回到外層時仍是 Running、經公開介面改成員照舊斷言；裡面改成員不斷言、外層看得到；獨占 System 自己繞路改成員（之前、之後）斷言；一般 System 經全域指標 `Run` 斷言；外層的延後紀錄與 hook 佇列留在外層、在外層的同步點套用；Z5 看外面每一層（兩層、三層的最外層與中間層、hook 佇列、`SpawnWithId`、別的實體不擋）；外層刪除後裡面用同一個編號生成（活著與不在）；驗證不誤報、照樣抓得到（裡面、進入前、經公開介面、經存下的位址的前後）；句柄與 stamp；出錯記一次、外層回別的 Err、各種拒絕被吞掉、中斷後再跑、留下最裡面的錯誤、裡面丟出例外（含過了同步點之後）；兩層；hook；事件 | X-9、X-11～X-16、W-3、W-4、F.2、Z5、E.5 | 見 `mutations.json` 的 `ns-*` |
+| J-57 | `ExclusiveWorld<…>` 的讀寫（K0）：閉包回傳複本、值、`std::optional`；指標、參考、`Mut`、`reference_wrapper`、檢視、`span`（含固定長度）、迭代器、`pair`／`tuple` 裡的項（含巢狀與 const）用 `requires` 運算式確認不被接受；沒有 `Get`／`GetMut`；沒有那個元件不呼叫 f；閉包裡再開閉包；閉包丟例外之後可以跑 schedule、內層閉包結束後外層閉包裡仍不能跑；Read 給 const 參考；Resource 的讀（任何、不存在、親和不合）與寫（列出來的、`Shared`、沒列的、(c) 區）、被拒絕時不呼叫 f 也不改值；宣告的檢查（Z2、D-E18、ingress 兩種寫法、hook 的 S-14、只是在 ingress stage 的通過） | S-13～S-15、X-14、D-E2 | 見 `ns-*` |
+| J-58 | Startup 由 Kernel 跑（K0）：只跑一次、在第一張別的 schedule 的第一個 System 之前；讀到的 tick 是還沒推進的值、第一個 tick 的 stamp 是那張自己的；Startup 最後一個同步點的 hook 記錄在自己的清空輪套用、驗證不誤報；主程式先呼叫只跑一次；作者的 System 跑它、它執行中跑別的，回 Err；兩張是 D-E21；主程式第二次或 Kernel 跑過之後呼叫斷言；出錯時觸發的那張不跑、tick 不推進、錯誤處理一次；clock、不帶 clock 的 schedule 都觸發，巢狀不觸發 | H-12、D-E21 | 見 `ns-st-*` |
 
 ### J.3 ミューテーションテスト的對象
 
@@ -1177,7 +1209,7 @@ Gateway → 外部執行緒 → `LinkMembershipInbound`／`LinkInputInbound`（�
 1. ~~Entity 不帶 generation~~ **已決定（使用者 2026-11-11，側邊會話轉述）**：鍵格式＝u64，低 32 index、高 32 generation（Bevy 格式），Kernel 不看兩段意義、疊代依整數值升冪；配發策略是產品的 Resource，PvP 選單調不重用、generation 恆 0，值與今天逐位元相同；stale 句柄偵測能力取決於策略。A.1、A.8 取捨 1、K.1 第 3／4 條已改；K.2 第 2 條取消。部件文件：`docs/architecture/target/world.zh-Hant.md`。
 2. ~~change stamp~~ **已決定（同上）**：接受規格——依 Plan 位置取值的單調 u64 stamp（不重置、不回滾、跨世代不比較）；tick 視角以 `tickStamps` 換算；(c) 區禁用變更過濾（G-3）；DI-K5（blueprint）與 networking §1 第 7 條各改一句（已改）。溢出無實際可能（u64）。
 3. ~~寫入政策預設 Exclusive~~ **已決定（使用者 2026-11-11，側邊會話轉述）**：欄與 Resource 預設 Exclusive，登記時標 `Shared` 允許多寫者；進 digest 的欄禁 Shared（S-12 不變）。B.3.1 新增「獨占下的資料路徑」（獨占欄預設由唯一寫者直接寫；多來源才用漏斗，漏斗可為事件或中間欄；三類資料的表；獨占是啟動檢查非鎖；不採執行期仲裁）。
-4. ~~Despawn 不算獨占寫者~~ **已決定（使用者 2026-11-11，側邊會話轉述）**：採規格——Despawn 不算獨占寫者、不產生衝突邊；(c) 的保護由 Z5；F.2 的套用順序寫死（hook 佇列 → despawn → remove → spawn → insert → OnAdd → resource），despawn 階段內依 EntityId 升冪、冪等、對窗開始不存在的 id 無作用。說明案例見 B.9 取捨 1 與 `docs/architecture/target/world.zh-Hant.md` §4。
+4. ~~Despawn 不算獨占寫者~~ **已決定（使用者 2026-11-11，側邊會話轉述）**：採規格——Despawn 不算獨占寫者、不產生衝突邊；(c) 的保護由 Z5；~~F.2 的套用順序寫死（hook 佇列 → despawn → remove → spawn → insert → OnAdd → resource），despawn 階段內依 EntityId 升冪、冪等、對窗開始不存在的 id 無作用。~~（後半句被 `v8-arch-gyo2-net-tick-as-commit`（2026-11-30）與 `v8-arch-gyo2-1211-kernel-sync-net-result` 取代：每一次套用先取淨結果再分階段套用，despawn 對走到那一筆時不存在的 id 無作用，`v8-arch-gyo2-kernel-net-result`）說明案例見 B.9 取捨 1 與 `docs/architecture/target/world.zh-Hant.md` §4。
 5. ~~讀 (c) 的 (b) System 必須與 (c) 寫者有顯式順序~~ **已決定（使用者 2026-11-11，側邊會話轉述）**：採規格，否則 D-E8。配套慣例「呈現放在模擬之後的 stage」記為**限制**（`docs/architecture/target/limits.zh-Hant.md`）：成本落在呈現 System 的數量，產品線遷移時確認；修改條件＝K.2 第 3 條。
 6. ~~Client 的 Frame 與 Render 兩個 World 合併還是獨立~~ **已決定（使用者 2026-11-11，側邊會話轉述）：分開**（規格推薦案）。渲染 World 自己的 Registry，只經 Extract 唯讀來源，渲染無反饋由機制守（H-6、J-43、DI-KS 13）。理由：合起來看著簡單、代價很高。部件文件：`docs/architecture/target/runtime-composition.zh-Hant.md`。
 7. ~~Architecture Delta~~ **已決定（使用者 2026-11-11 同意，側邊會話轉述）**，三處：(1) `docs/architecture.md`〈Runtime boundaries〉節末禁令段（「The engine must not include game headers…」，2026-11-11 修訂註所在；以下稱「Runtime boundaries 的禁令段」）的禁令改為「Kernel 進 Engine，含 World／System／Scheduler／Executor；plugin ABI 與動態載入仍禁止」；(2) entity-store DI 4 延伸到 insert／remove、DI 5 對 store 本身仍成立、proposed 的 `DeferredChanges`（3b）撤回由 World 延後佇列取代；(3) determinism.md §4.7 正式化。七項說明以 spec 與 mechanism 為計畫層的一次書寫，各批引用（AGENTS §3 新條款，PR #178）。**文件修改本身排進改造的第一個文件批**，不在此做。
@@ -1188,7 +1220,7 @@ Gateway → 外部執行緒 → `LinkMembershipInbound`／`LinkInputInbound`（�
 9. ~~獨占寫者的單位~~ **已決定（使用者 2026-11-11，側邊會話轉述）**：獨占寫者**以 System 計**，Startup schedule 不計；PvP 的 Body 依 entity-model §3.2 `bodies_` 列的欄位分類**拆欄**，不併 System、不改 Shared、不採「以 owner plugin 計」。使用者原話：不拆的話架構改造就沒有意義。拆欄的範圍與 golden 影響由 -audit 量。
 10. ~~Join／Leave 進 tick 內~~ **已決定（使用者 2026-11-11，側邊會話轉述）：採規格**。Ingress 只寫請求進暫存（v0.3 N-8 起是 `MembershipRequests`，不是 `InputRing`），(c) 的 `ApplyMembership` 以 `SpawnWithId`／`Despawn` 生成與刪除；不為 Host 開 Z2／Z5 例外。後果（加入／離開晚最多一 tick；`combat-rejoin` 等 golden 可能差一 tick、要重設基準）記為限制 LIM-5，由產品線在遷移批確認；entity-model §5.2 改寫（排進改造的第一個文件批）。
 11. ~~時間的來源~~ **已決定（使用者 2026-11-11，側邊會話轉述）：採 (i)**。(c) 區的時間只來自兩個來源：World 的 domain tick，與被記錄的 boundary 輸入（Host 每次喚醒取樣一次的 `HostClockSample`、隨每筆輸入進 ring 的到達時刻）；(c) System 自己讀時鐘仍禁止。mechanism §3.3 Executor 列那一句已改；determinism.md DI 4 不動。B6 結案。規則寫進 `docs/architecture/target/determinism.md`。
-12. ~~F.2 的階段順序~~ **已決定（使用者 2026-11-11，與第 4 項一起）**：照規格 F.2。原文：讓同窗「刪 X 再以同 id 生成 X」成立；代價是「同窗生成又刪除同一個新 id」從不可見變成生成勝出。
+12. ~~F.2 的階段順序~~ **已決定（使用者 2026-11-11，與第 4 項一起）**：照規格 F.2。原文：讓同窗「刪 X 再以同 id 生成 X」成立；~~代價是「同窗生成又刪除同一個新 id」從不可見變成生成勝出。~~（被 `v8-arch-gyo2-net-tick-as-commit`（2026-11-30）與 `v8-arch-gyo2-1211-kernel-sync-net-result` 取代：生成又刪除同一個新 id＝不存在，「刪 X 再生成 X」仍成立，`v8-arch-gyo2-kernel-net-result`）
 13. ~~K.2 第 1 條的改寫~~ **已決定（使用者 2026-11-11 核准，側邊會話轉述）**：RC 第 1 條改寫成三個分項——(a) 判定 1 在任一 L1 編譯器不成立→退回顯式宣告加存取驗證；(b) System 自己執行緒上經 World API 的存取在驗證開著時攔不到→驗證層重寫（2026-11-12 改名「debug 核對」→「存取驗證」，語義不變）；(c) 上線後兩次以上「宣告與實際不符、兩層核對與掃描都攔不到、不屬範囲の限界」→評估頁保護或縮小「包」的範圍。
 14. ~~`Parallel` 在 v1 是啟動錯誤 D-E17~~ **已決定（使用者 2026-11-11）**：採規格——v1 任何 Parallel 宣告＝啟動錯誤 D-E17，含只有 (b) 的 schedule（LIM-2）。
 15. ~~事件只在 clock schedule 內讀寫~~ **已決定（使用者 2026-11-11）**：採規格 F-9；同 domain 的其他 schedule 用元件或 Resource 傳遞。

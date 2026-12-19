@@ -1,0 +1,467 @@
+{
+  "version": 1,
+  "description": "Declared mutants of the animation_model Module (docs/architecture/target/v2/animation.zh-Hant.md sections 6 and 7; ids am-), run with python3 tests/common/mutation/run_mutations.py --catalog tests/common/animation_model/mutations.json --build-dir <build dir>. One per independently wrong decision of Design Invariants AN-7 and AN-9, sections 7.1 (Bind), 7.2 (CheckCoverage) and 7.3 (Evaluate), the version of the gyo.bone_masks contract (README criterion 2) and the error kinds of section 4 (tests/common/mutation/README.md, criteria 1 to 3 and 9). Not added (with the reason): AN-6 (the link set: the configure-time gyo_expect_links check stops the build; a CMake link is no decision of this Module's code); AN-8 (the scratch is sized once and Evaluate only writes it: no replacement of a decision adds an allocation); moving a property no entry contributes to (W == 0) by 0 toward the stale accumulator (tried: survives, Lerp(a, b, 0) is a and Slerp(q, r, 0) gave q bit for bit on these poses; an equivalent mutant here); Override before Additive within a layer (the two loops swapped is no single replacement; the test of a layer fading from an override rule to an additive one guards it); the codes UnknownMask and UnknownClip (without the check the lookup's result is used and the run aborts, not a wrong answer; the code test names each) and the bone_masks schema and field checks (each a shape check the contract test names by JSON pointer). Count: 32, the reasons in the M2b dev_log and (am-loop-wrapped-as-float) the review-1 dev_log.",
+  "mutants": [
+    {
+      "id": "am-rest-not-start",
+      "what": "7.3: Evaluate starts from whatever out holds, not the rest pose",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "    Model::RestPose(skeleton, out);",
+      "replace": "    static_cast<void>(skeleton);",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of one layer with one rule is the clip's sample\\, bit for bit\\, at many times (scene 1)",
+      "expect": "TEST CASE:\\s+Evaluate of one layer with one rule[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-normalized-not-scaled",
+      "what": "7.3: a normalized time sampled as seconds (not times the clip's duration)",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "sample.time * duration : sample.time",
+      "replace": "sample.time : sample.time",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate samples a normalized time at that fraction of the clip's duration",
+      "expect": "TEST CASE:\\s+Evaluate samples a normalized time[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-loop-wrapped-as-float",
+      "what": "7.3: a looping time narrowed to a float before its whole cycles are taken off",
+      "guards": [
+        "animation 7.3"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "        seconds = std::fmod(seconds, duration);\n        if (seconds < 0.0) seconds += duration;",
+      "replace": "        static_cast<void>(duration);",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of a looping clip on a clock that has run for days: the pose of the clock's place in the loop",
+      "expect": "TEST CASE:\\s+Evaluate of a looping clip on a clock that has run for days[\\s\\S]*Near\\(pose\\[i\\]\\.(translation|rotation), expected\\[i\\]\\.(translation|rotation)\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-layer-weight-unclamped",
+      "what": "7.3: a layer's weight above 1 not held to 1",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "std::clamp(layer.weight, 0.0F, 1.0F)",
+      "replace": "layer.weight",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of additive entries: each node by entry weight x mask x layer weight\\, a property without keys unchanged",
+      "expect": "TEST CASE:\\s+Evaluate of additive entries[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-override-layer-weight-ignored",
+      "what": "7.3: override entries put on the stack at min(W, 1) without the layer's weight",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "std::min(total[1], 1.0F) * layerWeight, Slerp)",
+      "replace": "std::min(total[1], 1.0F), Slerp)",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate mixes a layer onto the layers below by its weight\\, held to 0..1",
+      "expect": "TEST CASE:\\s+Evaluate mixes a layer onto the layers below[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-stack-unbounded",
+      "what": "7.3: override entries put on the stack at W x layer weight (W not held to 1)",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "std::min(total[1], 1.0F) * layerWeight, Slerp)",
+      "replace": "total[1] * layerWeight, Slerp)",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of a plan written by hand whose weights add up past 1: the layer's contributors mixed\\, onto the layer below by its weight alone",
+      "expect": "TEST CASE:\\s+Evaluate of a plan written by hand[\\s\\S]*CHECK\\( Near\\(rig\\.pose\\[i\\]\\.rotation, Mth::Slerp\\(base\\[i\\]\\.rotation, Mth::Slerp\\(old\\[i\\]\\.rotation, next\\[i\\]\\.rotation, 0\\.5F\\), 0\\.4F\\)\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-w-as-one",
+      "what": "AN-7: override entries put on the stack at the layer's weight, W taken as 1",
+      "guards": [
+        "animation AN-7",
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "std::min(total[1], 1.0F) * layerWeight, Slerp)",
+      "replace": "layerWeight, Slerp)",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate while a rule fades into one of another mask: per bone W is 1\\, 1 - alpha\\, alpha or 0 (masks overlapping in part\\, and not at all)",
+      "expect": "TEST CASE:\\s+Evaluate while a rule fades into one of another mask: per bone W[\\s\\S]*CHECK\\( Near\\(pose\\[i\\]\\.rotation, Mth::Slerp\\(base\\[i\\]\\.rotation, old\\[i\\]\\.rotation, 1\\.0F - alpha\\)\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-full-weight-interpolated",
+      "what": "7.3: a layer at full weight interpolated to its value instead of taking it (an override layer of weight 1 does not pose as its sample)",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "    pose = s >= 1.0F ? value : interpolate(pose, value, s);",
+      "replace": "    pose = s > 1.0F ? value : interpolate(pose, value, s);",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of one layer with one rule is the clip's sample\\, bit for bit\\, at many times (scene 1)",
+      "expect": "TEST CASE:\\s+Evaluate of one layer with one rule[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-zero-layer-applied",
+      "what": "7.3: a layer of weight 0 applied (not skipped)",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "        if (!(layerWeight > 0.0F)) continue;",
+      "replace": "        if (false) continue;",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate mixes a layer onto the layers below by its weight\\, held to 0..1",
+      "expect": "TEST CASE:\\s+Evaluate mixes a layer onto the layers below[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-accumulate-unnormalized",
+      "what": "AN-7: a later contribution mixed in by its weight, not by its share w / W (Bevy's combine)",
+      "guards": [
+        "animation AN-7",
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "    value = mix(value, contribution, w / total);",
+      "replace": "    value = mix(value, contribution, w);",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate while a rule fades into one of another mask with soft edges: the layer's contributors mixed by their share\\, onto the layer below by W",
+      "expect": "TEST CASE:\\s+Evaluate while a rule fades into one of another mask with soft edges[\\s\\S]*CHECK\\( Near\\(pose\\[kSpine\\]\\.rotation, Mth::Slerp\\(base\\[kSpine\\]\\.rotation, mixed, total\\)\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-total-not-accumulated",
+      "what": "AN-7: W is the last contribution's weight, not their sum",
+      "guards": [
+        "animation AN-7",
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "    total += w;",
+      "replace": "    total = w;",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate while a rule fades into one of another mask: per bone W is 1\\, 1 - alpha\\, alpha or 0 (masks overlapping in part\\, and not at all),Evaluate while a rule fades into one of another mask with soft edges: the layer's contributors mixed by their share\\, onto the layer below by W",
+      "expect": "TEST CASE:\\s+Evaluate while a rule fades into one of another mask: per bone W[\\s\\S]*CHECK\\( Near\\(pose\\[i\\]\\.rotation, Mth::Slerp\\(old\\[i\\]\\.rotation, next\\[i\\]\\.rotation, alpha\\)\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-first-total-one",
+      "what": "AN-7: the first contribution's W recorded as 1, not its weight",
+      "guards": [
+        "animation AN-7",
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "        total = w;",
+      "replace": "        total = 1.0F;",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate while a rule fades into one of another mask: per bone W is 1\\, 1 - alpha\\, alpha or 0 (masks overlapping in part\\, and not at all)",
+      "expect": "TEST CASE:\\s+Evaluate while a rule fades into one of another mask: per bone W[\\s\\S]*CHECK\\( Near\\(pose\\[i\\]\\.rotation, Mth::Slerp\\(base\\[i\\]\\.rotation, old\\[i\\]\\.rotation, 1\\.0F - alpha\\)\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-mask-ignored-override",
+      "what": "AN-7: an override entry's mask not applied (every node at its entry weight)",
+      "guards": [
+        "animation AN-7",
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "                const float w = entry.weight * MaskWeight(binding, entry, i);",
+      "replace": "                const float w = entry.weight;",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate with a masked override: the mask's nodes take its clip\\, the others the layer below\\, a soft edge mixes (scene 2),Evaluate while a rule fades into one of another mask: per bone W is 1\\, 1 - alpha\\, alpha or 0 (masks overlapping in part\\, and not at all)",
+      "expect": "TEST CASE:\\s+Evaluate with a masked override[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-keyed-ignored-override",
+      "what": "AN-7: an override entry contributes a translation its clip has no keys for (the rest value)",
+      "guards": [
+        "animation AN-7",
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "                if (keyed & kKeyedTranslation) Accumulate(",
+      "replace": "                if (true) Accumulate(",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate per property: an override clip of rotations only leaves the translations below it",
+      "expect": "TEST CASE:\\s+Evaluate per property[\\s\\S]*CHECK\\( SameBits\\(pose\\[kSpine\\]\\.translation, below\\[kSpine\\]\\.translation\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-additive-takes-override",
+      "what": "7.3: override entries also applied as additive ones",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "            if (entry.blend != Animation::Blend::Additive || !(entry.weight > 0.0F)) continue;",
+      "replace": "            if (!(entry.weight > 0.0F)) continue;",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of one layer with one rule is the clip's sample\\, bit for bit\\, at many times (scene 1)",
+      "expect": "TEST CASE:\\s+Evaluate of one layer with one rule[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-override-takes-additive",
+      "what": "7.3: additive entries also accumulated as override ones",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "            if (entry.blend != Animation::Blend::Override || !(entry.weight > 0.0F)) continue;",
+      "replace": "            if (!(entry.weight > 0.0F)) continue;",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of additive entries: each node by entry weight x mask x layer weight\\, a property without keys unchanged",
+      "expect": "TEST CASE:\\s+Evaluate of additive entries[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-mask-ignored-additive",
+      "what": "AN-7: an additive entry's mask not applied",
+      "guards": [
+        "animation AN-7",
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "scratch.weights[i] = entry.weight * MaskWeight(binding, entry, i) * layerWeight;",
+      "replace": "scratch.weights[i] = entry.weight * layerWeight;",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of additive entries: each node by entry weight x mask x layer weight\\, a property without keys unchanged",
+      "expect": "TEST CASE:\\s+Evaluate of additive entries[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-additive-layer-weight-ignored",
+      "what": "7.3: an additive entry not weighted by its layer's weight",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "scratch.weights[i] = entry.weight * MaskWeight(binding, entry, i) * layerWeight;",
+      "replace": "scratch.weights[i] = entry.weight * MaskWeight(binding, entry, i);",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of additive entries: each node by entry weight x mask x layer weight\\, a property without keys unchanged",
+      "expect": "TEST CASE:\\s+Evaluate of additive entries[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-keyed-ignored-additive",
+      "what": "AN-7: an additive entry adds the rest translation of a node its clip has no translation keys for (M1 design review S1)",
+      "guards": [
+        "animation AN-7",
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "    if (additive) TakeUnkeyed(scratch.sample, binding.keyed[first], scratch.reference);",
+      "replace": "    if (false) TakeUnkeyed(scratch.sample, binding.keyed[first], scratch.reference);",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of additive entries: each node by entry weight x mask x layer weight\\, a property without keys unchanged",
+      "expect": "TEST CASE:\\s+Evaluate of additive entries[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-baked-not-identity",
+      "what": "7.3: a baked reference taken as the motion itself (the entry adds nothing)",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "        std::fill(scratch.reference.begin(), scratch.reference.end(), LocalTransform{});",
+      "replace": "        std::copy(scratch.sample.begin(), scratch.sample.end(), scratch.reference.begin());",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of additive entries: each node by entry weight x mask x layer weight\\, a property without keys unchanged",
+      "expect": "TEST CASE:\\s+Evaluate of additive entries[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-blend1d-keyed-first-only",
+      "what": "AN-7: a 1D blend keyed by its first clip's properties only (not both clips')",
+      "guards": [
+        "animation AN-7",
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "    for (std::size_t i = 0; i < scratch.keyed.size(); ++i) scratch.keyed[i] |= other[i];",
+      "replace": "",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of a 1D blend: the two samples mixed\\, over the properties either clip has keys for",
+      "expect": "TEST CASE:\\s+Evaluate of a 1D blend: the two samples mixed[\\s\\S]*CHECK\\( SameBits\\(pose\\[kSpine\\]\\.translation, rise\\[kSpine\\]\\.translation\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-blend1d-second-ignored",
+      "what": "7.3: a 1D blend plays its first sample only (not mixed toward the second)",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "    Model::Blend(scratch.sample, scratch.second, entry.mix, scratch.sample);",
+      "replace": "",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of a 1D blend whose clips both have keys: their samples mixed by mix",
+      "expect": "TEST CASE:\\s+Evaluate of a 1D blend whose clips both have keys[\\s\\S]*SameBits\\(pose\\[i\\], expected\\[i\\]\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-additive-blend-rest-motion",
+      "what": "AN-7: an additive 1D blend mixes in the rest value of a property its other clip has no keys for, as motion (M2b design review M1)",
+      "guards": [
+        "animation AN-7",
+        "animation 7.3",
+        "animation-profile-declaration 2.6"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "        TakeUnkeyed(scratch.second, other, scratch.reference);",
+      "replace": "",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of an additive 1D blend: a property one clip has no keys for adds nothing from that clip",
+      "expect": "TEST CASE:\\s+Evaluate of an additive 1D blend[\\s\\S]*CHECK\\( Near\\(pose\\[i\\]\\.translation, expected\\[i\\]\\.translation\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-override-blend-mixes-rest",
+      "what": "7.3: an override 1D blend mixes a clip's value with the other clip's rest value where only one has keys (Bevy takes that clip's value)",
+      "guards": [
+        "animation 7.3",
+        "animation-profile-declaration 2.6",
+        "animation 5"
+      ],
+      "file": "engine/modules/animation_model/src/Evaluate.cpp",
+      "find": "        TakeUnkeyed(scratch.sample, binding.keyed[first], scratch.second);",
+      "replace": "",
+      "target": "gyo_animation_model_tests",
+      "cases": "Evaluate of a 1D blend: the two samples mixed\\, over the properties either clip has keys for",
+      "expect": "TEST CASE:\\s+Evaluate of a 1D blend[\\s\\S]*CHECK\\( SameBits\\(pose\\[kSpine\\]\\.translation, rise\\[kSpine\\]\\.translation\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-bind-nodecount-unchecked",
+      "what": "AN-9: a clip of another node count bound (left to the sampling assert)",
+      "guards": [
+        "animation 7.1",
+        "animation AN-9",
+        "animation-profile-declaration 5"
+      ],
+      "file": "engine/modules/animation_model/src/Binding.cpp",
+      "find": "        if (clip.nodeCount != skeleton.size()) {",
+      "replace": "        if (false) {",
+      "target": "gyo_animation_model_tests",
+      "cases": "Bind refuses each broken binding with its code (scene 7)",
+      "expect": "TEST CASE:\\s+Bind refuses each broken binding[\\s\\S]*IncompatibleSkeleton[\\s\\S]*REQUIRE_FALSE\\( bound\\.has_value\\(\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-bind-keyed-translation-dropped",
+      "what": "7.1: a track's translation keys not recorded as keyed",
+      "guards": [
+        "animation 7.1",
+        "animation AN-7"
+      ],
+      "file": "engine/modules/animation_model/src/Binding.cpp",
+      "find": "    if (!track.translation.Empty()) bits |= kKeyedTranslation;",
+      "replace": "",
+      "target": "gyo_animation_model_tests",
+      "cases": "Bind gives each profile clip its pool index\\, each mask its weights\\, and the keyed properties of each node",
+      "expect": "CHECK\\( keyed\\[kSpine\\] == \\(AM::kKeyedTranslation \\| AM::kKeyedRotation\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-bind-duplicate-unchecked",
+      "what": "7.1: two masks of one name taken (DuplicateMask)",
+      "guards": [
+        "animation 7.1",
+        "animation 4"
+      ],
+      "file": "engine/modules/animation_model/src/Binding.cpp",
+      "find": "        if (!names.insert(mask.name).second) return Fail(",
+      "replace": "        if ((names.insert(mask.name), false)) return Fail(",
+      "target": "gyo_animation_model_tests",
+      "cases": "Bind refuses each broken binding with its code (scene 7)",
+      "expect": "TEST CASE:\\s+Bind refuses each broken binding[\\s\\S]*DuplicateMask[\\s\\S]*REQUIRE_FALSE\\( bound\\.has_value\\(\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-bind-weight-range-unchecked",
+      "what": "7.1: a negative or NaN mask weight taken (BadMask)",
+      "guards": [
+        "animation 7.1",
+        "animation 4"
+      ],
+      "file": "engine/modules/animation_model/src/Binding.cpp",
+      "find": "            if (!(weight >= 0.0F && weight <= 1.0F)) {",
+      "replace": "            if (!(weight <= 1.0F)) {",
+      "target": "gyo_animation_model_tests",
+      "cases": "Bind refuses each broken binding with its code (scene 7)",
+      "expect": "TEST CASE:\\s+Bind refuses each broken binding[\\s\\S]*BadMask[\\s\\S]*REQUIRE_FALSE\\( bound\\.has_value\\(\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-bind-weight-count-unchecked",
+      "what": "7.1: mask weights not one per node taken (BadMask)",
+      "guards": [
+        "animation 7.1",
+        "animation 4"
+      ],
+      "file": "engine/modules/animation_model/src/Binding.cpp",
+      "find": "        if (mask.weights.size() != skeleton.size()) {",
+      "replace": "        if (false) {",
+      "target": "gyo_animation_model_tests",
+      "cases": "Bind refuses each broken binding with its code (scene 7)",
+      "expect": "TEST CASE:\\s+Bind refuses each broken binding[\\s\\S]*BadMask[\\s\\S]*REQUIRE_FALSE\\( bound\\.has_value\\(\\) \\) is NOT correct"
+    },
+    {
+      "id": "am-coverage-ignores-unanimated",
+      "what": "AN-9: CheckCoverage does not look at the unanimated names",
+      "guards": [
+        "animation 7.2",
+        "animation AN-9",
+        "animation-profile-declaration 5"
+      ],
+      "file": "engine/modules/animation_model/src/Binding.cpp",
+      "find": "        for (const std::string& name : unanimated) declared = declared || name == target[i].name;",
+      "replace": "        static_cast<void>(unanimated);",
+      "target": "gyo_animation_model_tests",
+      "cases": "CheckCoverage takes a skeleton whose every node is bound or declared unanimated\\, and names the others (scene 7)",
+      "expect": "CHECK\\( still\\.error\\(\\)\\.detail == \\\"hand_l\\\" \\) is NOT correct"
+    },
+    {
+      "id": "am-coverage-ignores-bindings",
+      "what": "AN-9: CheckCoverage counts no node as bound",
+      "guards": [
+        "animation 7.2",
+        "animation AN-9",
+        "animation-profile-declaration 5"
+      ],
+      "file": "engine/modules/animation_model/src/Binding.cpp",
+      "find": "        bound[joint.target] = true;",
+      "replace": "        bound[joint.target] = false;",
+      "target": "gyo_animation_model_tests",
+      "cases": "CheckCoverage takes a skeleton whose every node is bound or declared unanimated\\, and names the others (scene 7)",
+      "expect": "CHECK\\( refused\\.error\\(\\)\\.detail == \\\"hand_l hand_r\\\" \\) is NOT correct"
+    },
+    {
+      "id": "am-masks-version",
+      "what": "6: gyo.bone_masks of another version read as version 1",
+      "guards": [
+        "animation 6",
+        "animation 3"
+      ],
+      "file": "engine/modules/animation_model/src/BoneMasksCodec.cpp",
+      "find": "*version != kBoneMasksVersion",
+      "replace": "false",
+      "target": "gyo_animation_model_contract_tests",
+      "cases": "Bone masks contract refuses each broken shape with its code and the field's JSON pointer",
+      "expect": "TEST CASE:\\s+Bone masks contract refuses[\\s\\S]*REQUIRE_FALSE\\( read\\.has_value\\(\\) \\) is NOT correct[\\s\\S]*logged: \\{\\\"schema\\\":\\\"gyo\\.bone_masks\\\",\\\"version\\\":2"
+    }
+  ]
+}

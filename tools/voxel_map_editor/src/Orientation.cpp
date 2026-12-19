@@ -1,10 +1,10 @@
-#include "gyo/voxel_map_editor/VoxelMap.hpp"
+#include "voxel_map_editor/Grid.hpp"
 
 #include "engine/base/Assert.hpp"
 
 #include <algorithm>
 
-namespace Gyo::Tools::VoxelMapEditor {
+namespace voxel_map_editor {
 namespace {
 
 constexpr Matrix3i Multiply(const Matrix3i& a, const Matrix3i& b) {
@@ -16,7 +16,7 @@ constexpr Matrix3i Multiply(const Matrix3i& a, const Matrix3i& b) {
 }
 
 // Takes +Y to the up direction of o / 4: +Y, -Y, +X, -X, +Z, -Z.
-constexpr std::array<Matrix3i, 6> UpRotations{{
+constexpr std::array<Matrix3i, 6> kUpRotations{{
     {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}},   // identity
     {{{1, 0, 0}, {0, -1, 0}, {0, 0, -1}}}, // half turn about X
     {{{0, 1, 0}, {-1, 0, 0}, {0, 0, 1}}},  // -90 degrees about Z
@@ -26,35 +26,35 @@ constexpr std::array<Matrix3i, 6> UpRotations{{
 }};
 
 // k quarter turns about Y.
-constexpr std::array<Matrix3i, 4> YawRotations{{
+constexpr std::array<Matrix3i, 4> kYawRotations{{
     {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}},
     {{{0, 0, 1}, {0, 1, 0}, {-1, 0, 0}}},
     {{{-1, 0, 0}, {0, 1, 0}, {0, 0, -1}}},
     {{{0, 0, -1}, {0, 1, 0}, {1, 0, 0}}},
 }};
 
-constexpr std::array<Matrix3i, OrientationCount> MakeTable() {
-    std::array<Matrix3i, OrientationCount> table{};
-    for (std::size_t o = 0; o < OrientationCount; ++o) table[o] = Multiply(UpRotations[o / 4], YawRotations[o % 4]);
+constexpr std::array<Matrix3i, kOrientationCount> MakeTable() {
+    std::array<Matrix3i, kOrientationCount> table{};
+    for (std::size_t o = 0; o < kOrientationCount; ++o) table[o] = Multiply(kUpRotations[o / 4], kYawRotations[o % 4]);
     return table;
 }
 
-constexpr std::array<Matrix3i, OrientationCount> Table = MakeTable();
+constexpr std::array<Matrix3i, kOrientationCount> kTable = MakeTable();
 
 Vec3i Turn(const Matrix3i& m, const Vec3i& p) {
     // About the cell's centre: p' = M (p - 8) + 8, in units.
-    const Vec3i d{p[0] - Units / 2, p[1] - Units / 2, p[2] - Units / 2};
+    const Vec3i d{p[0] - kUnits / 2, p[1] - kUnits / 2, p[2] - kUnits / 2};
     Vec3i result{};
     for (int row = 0; row < 3; ++row)
-        result[row] = m[row][0] * d[0] + m[row][1] * d[1] + m[row][2] * d[2] + Units / 2;
+        result[row] = m[row][0] * d[0] + m[row][1] * d[1] + m[row][2] * d[2] + kUnits / 2;
     return result;
 }
 
 } // namespace
 
 const Matrix3i& OrientationMatrix(const std::size_t orientation) {
-    GYO_ASSERT(orientation < OrientationCount);
-    return Table[orientation];
+    GYO_ASSERT(orientation < kOrientationCount);
+    return kTable[orientation];
 }
 
 Box RotateBox(const Box& box, const std::size_t orientation) {
@@ -69,4 +69,4 @@ Box RotateBox(const Box& box, const std::size_t orientation) {
     return result;
 }
 
-} // namespace Gyo::Tools::VoxelMapEditor
+} // namespace voxel_map_editor

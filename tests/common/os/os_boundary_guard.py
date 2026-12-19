@@ -1,6 +1,6 @@
 """Guard for the Design Invariants of engine/os (docs/architecture/os.md).
 
-Outside engine/os/src, C/C++ sources include no OS header (R1), branch on no OS macro in a preprocessor
+Outside engine/core/os/src, C/C++ sources include no OS header (R1), branch on no OS macro in a preprocessor
 condition (R2) and call no listed OS or CRT-split API (R3). Runtime code outside engine/os opens no native file
 directly (R4: fstream, fopen, std::filesystem operations that touch the file system). engine/os itself includes
 no other Engine module, SDL, asio or other library (R5), and converts text with CP_UTF8 through the wide Win32 entry
@@ -10,6 +10,11 @@ Existing sites are frozen in ratchet allowlists named os_boundary_allowlist.txt,
 line is "path rule count # reason": the file must exist and its finding count for that rule must equal count, so
 a new site fails and a removed one asks for the entry to shrink. The Engine allowlist (tests/common/os) may list
 engine/ and tests/common/; any other allowlist only files under its own directory.
+
+A root that must hold sources (REQUIRED_ROOTS) and is absent or holds none is a finding: the root moved, the scan
+broke or --root is not the repository. The other roots hold products, tools and their acceptance programs; while none
+is registered such a root may be absent or hold no C/C++ source, and the guard skips it and names it in the output.
+It is scanned again as soon as it holds one.
 
 Usage: python3 os_boundary_guard.py [--root REPOSITORY]
 Exit status 0 when clean; 1 with one line per finding otherwise.
@@ -21,17 +26,22 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-# Top-level roots scanned for R1-R3, and those of them that are runtime code (R4). No product is named: removing one
-# leaves this list unchanged (AGENTS.md sections 7 and 9).
-ROOTS = ("engine", "apps", "tools", "build/acceptance", "tests")
-RUNTIME_ROOTS = ("engine", "apps", "tools")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
+from source_roots import source_roots  # noqa: E402
+
+# Top-level roots scanned for R1-R3 (the repository's own code, build/cmake/GyoSourceRoots.txt), and those of them
+# that are runtime code (R4). No product is named: removing one leaves these unchanged (AGENTS.md sections 7 and 9).
+ROOTS = source_roots()
+RUNTIME_ROOTS = ("engine", "plugins", "games", "tools")
+# Roots that always exist and hold C/C++ sources; the others are skipped, and reported as skipped, while they hold none.
+REQUIRED_ROOTS = ("engine", "tests")
 SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".mm"}
-# Never scanned: the OS layer's own tests (they may assert per OS), vendored code and build output. engine/os/src is
-# scanned for R5 only; engine/os/include for everything, since public headers must not leak the OS either.
+# Never scanned: the OS layer's own tests (they may assert per OS), vendored code and build output. engine/core/os/src is
+# scanned for R5 only; engine/core/os/include for everything, since public headers must not leak the OS either.
 EXCLUDED = ("tests/common/os/", "third_party/", "build/target/")
-OS_SOURCES = "engine/os/src/"
-# Runtime code that R4 does not cover: the OS layer itself and the separately configured host shader tool.
-R4_EXCLUDED = ("engine/os/", "engine/render/shaders/pipeline/")
+OS_SOURCES = "engine/core/os/src/"
+# Runtime code that R4 does not cover: the OS layer itself.
+R4_EXCLUDED = ("engine/core/os/",)
 ENGINE_ALLOWLIST_DIRECTORY = "tests/common/os"
 ENGINE_ALLOWLIST_SCOPE = ("engine/", "tests/common/")
 ALLOWLIST_NAME = "os_boundary_allowlist.txt"
@@ -131,7 +141,7 @@ def strip_comments_and_strings(text):
 
 def file_findings(relative, text):
     """Yields (line, rule, match) for one file whose repository-relative path is relative."""
-    in_os = relative.startswith("engine/os/")
+    in_os = relative.startswith("engine/core/os/")
     os_source = relative.startswith(OS_SOURCES)
     runtime = relative.startswith(tuple(r + "/" for r in RUNTIME_ROOTS)) and not relative.startswith(R4_EXCLUDED)
     raw_lines = text.splitlines()
@@ -146,7 +156,7 @@ def file_findings(relative, text):
             if kind == '"' and header.startswith(("./", "../")):
                 # A relative include is judged by the file it names: it must stay inside engine/os or engine/base.
                 target = posixpath.normpath(posixpath.join(posixpath.dirname(relative), header))
-                forbidden = not target.startswith(("engine/os/", "engine/base/"))
+                forbidden = not target.startswith(("engine/core/os/", "engine/core/base/"))
             else:
                 forbidden = (kind == '"' and "/" in header and not R5_ALLOWED_QUOTED.match(header)) or (
                     R5_FORBIDDEN_ANGLED.match(header) and not R5_ALLOWED_QUOTED.match(header))
@@ -177,10 +187,16 @@ def file_findings(relative, text):
                     yield number, "R4", match.group(0).rstrip("( ")
 
 
+MISSING_ROOT = "does not exist"
+EMPTY_ROOT = "holds no C/C++ source"
+
+
 def scanned_files(root, roots):
+    """Yields (root, relative, path) per scanned file, or (root, None, reason) for a root with nothing to scan."""
     for top in roots:
         base = root / top
         if not base.is_dir():
+            yield top, None, MISSING_ROOT
             continue
         count = 0
         for path in sorted(base.rglob("*")):
@@ -190,7 +206,7 @@ def scanned_files(root, roots):
             count += 1
             yield top, relative, path
         if count == 0:
-            yield top, None, None
+            yield top, None, EMPTY_ROOT
 
 
 def load_allowlists(root, roots):
@@ -227,12 +243,18 @@ def load_allowlists(root, roots):
     return entries, problems
 
 
-def check(root, roots=ROOTS):
-    """Returns the list of problem lines (empty when the tree satisfies the invariants)."""
+def check(root, roots=ROOTS, skipped=None):
+    """Returns the list of problem lines (empty when the tree satisfies the invariants).
+
+    Each root left unscanned is appended to skipped, when given, as "root (reason)".
+    """
     problems, found = [], {}
     for top, relative, path in scanned_files(root, roots):
         if relative is None:
-            problems.append(f"{top}: no C/C++ source scanned; is the root right?")
+            if top in REQUIRED_ROOTS:
+                problems.append(f"{top}: no C/C++ source scanned ({path}); is the root right?")
+            elif skipped is not None:
+                skipped.append(f"{top} ({path})")
             continue
         for number, rule, match in file_findings(relative, path.read_text(encoding="utf-8", errors="replace")):
             found.setdefault((relative, rule), []).append(f"{relative}:{number}: {rule} {match}")
@@ -257,7 +279,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[3])
     args = parser.parse_args(argv)
-    problems = check(args.root.resolve())
+    skipped = []
+    problems = check(args.root.resolve(), skipped=skipped)
+    for entry in skipped:
+        print(f"OS boundary guard: skipped root {entry}; it is scanned again once it holds a C/C++ source")
     for line in problems:
         print(f"OS boundary guard: {line}")
     if problems:

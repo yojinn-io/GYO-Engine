@@ -1,0 +1,32 @@
+{
+  "schema": "gyo.ui_source",
+  "version": 1,
+  "document": {
+    "schema": "gyo.ui",
+    "version": 6,
+    "design_canvas": {
+      "size": [
+        1280.0,
+        720.0
+      ],
+      "scale_mode": "fit"
+    },
+    "fonts": {
+      "default": "fonts/ui.ttf"
+    },
+    "default_font": "default",
+    "colors": {
+      "transparent": "#00000000"
+    },
+    "actions": [],
+    "bindings": [],
+    "canvases": [
+      {
+        "id": "main",
+        "backdrop_color": "transparent",
+        "focus_order": [],
+        "children": []
+      }
+    ]
+  }
+}

@@ -1,19 +1,15 @@
-#include "gyo/model_viewer/EventDocument.hpp"
-#include "gyo/model_viewer/EventFiles.hpp"
-#include "gyo/model_viewer/ModelContent.hpp"
-#include "gyo/model_viewer/ModelSummary.hpp"
+#if GYO_MODEL_VIEWER_GUI
+#include "model_viewer/Gui.hpp"
+#endif
+#include "model_viewer/Files.hpp"
+#include "model_viewer/Operations.hpp"
+#include "model_viewer/Viewer.hpp"
 
-#include "ViewerWindow.hpp"
+#include "engine/json/Document.hpp"
+#include "engine/os/Console.hpp"
+#include "engine/shell/CommandLine.hpp"
 
-#include "gyo/framework/HeadlessShell.hpp"
-
-#include "engine/base/Error.hpp"
-
-#include <algorithm>
-#include <filesystem>
-#include <initializer_list>
 #include <iostream>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,36 +17,49 @@
 
 namespace {
 
-using namespace Gyo::Tools::ModelViewer;
+using namespace model_viewer;
+namespace Base = GYO::Engine::Base;
 
 constexpr std::string_view kHelp =
     "Usage:\n"
-    "  gyo_model_viewer models    --asset-root <dir> [--asset-catalog <catalog.json>]\n"
-    "  gyo_model_viewer info      --asset-root <dir> [--asset-catalog <catalog.json>] --model <asset id>\n"
-    "  gyo_model_viewer roundtrip --asset-root <dir> [--asset-catalog <catalog.json>] --events <asset id>\n"
-    "  gyo_model_viewer window    [--asset-root <dir> [--asset-catalog <catalog.json>]] [--gpu-driver <driver>]\n"
-    "  gyo_model_viewer measure-preview --asset-root <dir> --csv <file> [--frames <n>] [--gpu-driver <driver>]\n"
+#if GYO_MODEL_VIEWER_GUI
+    "  gyo_model_viewer [<document.model_events.json> | <model.fbx>]\n"
+#endif
+    "  gyo_model_viewer info <model.fbx>\n"
+    "  gyo_model_viewer info <document.model_events.json>\n"
+    "  gyo_model_viewer roundtrip <document.model_events.json>\n"
     "  gyo_model_viewer --help\n"
     "\n"
-    "Without --asset-catalog the asset root is a content root (content.json).\n"
-    "models lists the model assets; info describes a model and its gyo.anim_events\n"
-    "files; roundtrip checks that the viewer would save an events file as Engine\n"
-    "reads it. Nothing is written. window opens the viewer's window (gui variant):\n"
-    "the models, a model's 3D preview and its clips; --gpu-driver is auto, d3d12,\n"
-    "vulkan or metal.\n"
-    "Exit status: 0 done, 2 usage, 3 a file could not be read, 4 content that\n"
-    "cannot be mounted or that Engine or the catalog refuses.\n";
+#if GYO_MODEL_VIEWER_GUI
+    "Without a command the viewer opens its window, with the document or model given.\n"
+    "The commands below need no window.\n"
+#endif
+    "A document (gyo.model_events) holds the events of animation clips and the sounds\n"
+    "they play; it names the model and sound files by paths relative to its folder.\n"
+    "Whether they are content the game can load is AssetBuilder's to check.\n"
+    "info describes a model (nodes, meshes, materials, clips), or a document (its clips\n"
+    "checked against their models, its sounds, the files it names that are not there).\n"
+    "roundtrip reads a document and writes it again in memory; it fails (4) when the\n"
+    "text does not come back byte for byte. Files are only read.\n"
+    "Exit status: 0 done, 2 usage, 3 a file could not be read or written,\n"
+    "4 an invalid document, model or path.\n";
 
-int ExitCode(const ModelViewerError& error) {
+int ExitCode(const Error& error) {
     switch (error.code) {
-    case ModelViewerErrorCode::ReadFailed:
-    case ModelViewerErrorCode::WriteFailed: return 3;
-    default: return 4;
+    case ErrorCode::ReadFailed:
+    case ErrorCode::WriteFailed: return 3;
+    case ErrorCode::InvalidDocument:
+    case ErrorCode::InvalidModel:
+    case ErrorCode::InvalidSound:
+    case ErrorCode::InvalidReference:
+    case ErrorCode::ChangedOnDisk:
+    case ErrorCode::UnknownFileKind: return 4;
     }
+    return 4;
 }
 
-int Fail(const ModelViewerError& error) {
-    std::cerr << "error: " << Engine::Base::Describe(error) << '\n';
+int Fail(const Error& error) {
+    std::cerr << "error: " << Base::Describe(error) << '\n';
     return ExitCode(error);
 }
 
@@ -59,148 +68,81 @@ int Usage(const std::string_view message) {
     return 2;
 }
 
-std::filesystem::path PathOf(const std::string& utf8) {
-    return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
-}
-
-// The options after the command; each takes one value and appears once.
-std::optional<std::map<std::string, std::string, std::less<>>> Options(const std::span<const std::string> arguments,
-                                                                       std::initializer_list<std::string_view> allowed,
-                                                                       std::string& problem) {
-    std::map<std::string, std::string, std::less<>> options;
-    for (std::size_t index = 2; index < arguments.size(); ++index) {
-        const std::string& name = arguments[index];
-        if (std::find(allowed.begin(), allowed.end(), name) == allowed.end()) {
-            problem = "unexpected argument " + name;
-            return std::nullopt;
-        }
-        if (index + 1 >= arguments.size() || options.contains(name)) {
-            problem = name + " needs one value";
-            return std::nullopt;
-        }
-        options[name] = arguments[++index];
-    }
-    return options;
-}
-
-Result<ModelContent, ModelViewerError> MountFrom(const std::map<std::string, std::string, std::less<>>& options) {
-    std::optional<std::filesystem::path> catalog;
-    if (const auto found = options.find("--asset-catalog"); found != options.end()) catalog = PathOf(found->second);
-    return ModelContent::Mount(PathOf(options.at("--asset-root")), catalog);
-}
-
-int Models(const ModelContent& content) {
-    for (const auto* model : content.Models()) std::cout << model->id << '\t' << model->sourcePath << '\n';
+// A command: its words through the operation's parameters, then the call. Usage (2) when the words do not fit; the
+// operation's own error by ExitCode; its text on stdout.
+int Command(const std::string_view operation, const std::span<const std::string> words) {
+    const OperationTable table = MakeOperationTable();
+    const GYO::Engine::Shell::OperationInfo* info = table.Find(operation);
+    if (info == nullptr) return Usage("no such command");
+    auto arguments = GYO::Engine::Shell::ArgumentsFromCommandLine(*info, words);
+    if (!arguments) return Usage(Base::Describe(arguments.error()));
+    // The commands read files only: the viewer they are given is never shown.
+    Viewer viewer{PreviewSounds(std::nullopt)};
+    auto called = table.CallText(viewer, operation, *arguments);
+    if (!called) return Usage(Base::Describe(called.error()));
+    if (!*called) return Fail(called->error());
+    std::cout << (*called)->text;
     return 0;
 }
 
-int Info(const ModelContent& content, const std::string& id) {
-    auto loaded = content.LoadModel(id);
-    if (!loaded) return Fail(loaded.error());
-    std::cout << id << " (" << loaded->path << ")\n" << DescribeModel(*loaded->model);
-    auto candidates = content.EventsFor(id);
-    if (!candidates) return Fail(candidates.error());
-    std::cout << "gyo.anim_events: " << candidates->size() << '\n';
-    for (const auto& candidate : *candidates) {
-        std::cout << "  " << candidate.assetId << ": ";
-        if (!candidate.events) {
-            std::cout << "refused by Engine: " << candidate.refusal << '\n';
-            continue;
-        }
-        // Parsed is not yet valid: binding to this model is Engine's to decide too.
-        if (auto bound = Engine::Model::BindAnimationEvents(*candidate.events, *loaded->model); !bound) {
-            std::cout << "refused by Engine: " << Engine::Base::Describe(bound.error()) << '\n';
-            continue;
-        }
-        std::size_t count = 0;
-        for (const auto& track : candidate.events->tracks) count += track.events.size();
-        std::cout << count << " events in " << candidate.events->tracks.size() << " clips\n";
-    }
-    return 0;
+#if GYO_MODEL_VIEWER_GUI
+// The window's words, read as an operation's (the commands' parser): a document or model, or nothing. Usage (2) when
+// they do not fit.
+int Window(const std::span<const std::string> words) {
+    namespace Shell = GYO::Engine::Shell;
+    namespace Json = GYO::Engine::Json;
+    Shell::Parameter file = Shell::Positional(std::string(key::kFile), "The document or model to open");
+    file.required = false;
+    const Shell::OperationInfo info{
+        .name = "window",
+        .description = "The viewer's window.",
+        .parameters = {std::move(file)}};
+    auto text = Shell::ArgumentsFromCommandLine(info, words);
+    if (!text) return Usage(Base::Describe(text.error()));
+    const auto document = Json::Parse(*text);
+    if (!document) return Usage(Base::Describe(document.error()));
+    const auto member = [&](const std::string_view name) -> std::string {
+        const auto object = document->Root().AsObject();
+        if (!object) return {};
+        const auto value = object->Find(name);
+        if (!value) return {};
+        const auto string = value->AsString();
+        return string ? std::string(*string) : std::string();
+    };
+    const std::string path = member(key::kFile);
+    if (!path.empty() && ClassifyPath(path) == PathKind::Unknown) return Usage("unknown command or file " + path);
+    return RunViewerWindow(path);
 }
-
-int Roundtrip(const ModelContent& content, const std::string& id) {
-    auto text = content.ReadText(id);
-    if (!text) return Fail(text.error());
-    auto parsed = Engine::Model::ParseAnimationEvents(*text);
-    if (!parsed) {
-        return Fail(ModelViewerError::Make(ModelViewerErrorCode::InvalidEvents, "Engine refuses the events",
-                                           Engine::Base::CauseDetail(parsed.error(), id)));
-    }
-    auto loaded = content.LoadModel(parsed->modelAssetId);
-    if (!loaded) return Fail(loaded.error());
-    const auto* asset = content.Find(id);
-    auto opened = OpenEvents(Utf8Path(asset->resolvedPath), loaded->assetId, *loaded->model);
-    if (!opened) return Fail(opened.error());
-    auto written = CheckedText(opened->document.Set(), *loaded->model);
-    if (!written) return Fail(written.error());
-    std::cout << id << ": reads back the same; the text is "
-              << (*written == *text ? "byte for byte the same" : "laid out differently") << '\n';
-    return 0;
-}
+#endif
 
 int Run(const std::span<const std::string> arguments) {
-    if (arguments.size() < 2) return Usage("no command");
-    const std::string_view command = arguments[1];
+    const std::string_view command = arguments.size() < 2 ? std::string_view() : std::string_view(arguments[1]);
     if (command == "--help") {
         std::cout << kHelp;
         return 0;
     }
-    std::string problem;
-    std::optional<std::map<std::string, std::string, std::less<>>> options;
-    std::string_view required;
-    if (command == "models") {
-        options = Options(arguments, {"--asset-root", "--asset-catalog"}, problem);
-    } else if (command == "info") {
-        options = Options(arguments, {"--asset-root", "--asset-catalog", "--model"}, problem);
-        required = "--model";
-    } else if (command == "window") {
-        options = Options(arguments, {"--asset-root", "--asset-catalog", "--gpu-driver"}, problem);
-        if (!options) return Usage(problem);
-        if (options->contains("--asset-catalog") && !options->contains("--asset-root")) {
-            return Usage("--asset-catalog needs --asset-root");
-        }
-        WindowOptions window;
-        if (const auto found = options->find("--asset-root"); found != options->end()) window.assetRoot = found->second;
-        if (const auto found = options->find("--asset-catalog"); found != options->end()) window.assetCatalog = found->second;
-        if (const auto found = options->find("--gpu-driver"); found != options->end()) window.gpuDriver = found->second;
-        return RunViewerWindow(window);
-    } else if (command == "measure-preview") {
-        options = Options(arguments, {"--asset-root", "--csv", "--frames", "--gpu-driver"}, problem);
-        if (!options) return Usage(problem);
-        if (!options->contains("--asset-root") || !options->contains("--csv")) {
-            return Usage("measure-preview needs --asset-root and --csv");
-        }
-        MeasureOptions measure;
-        measure.assetRoot = options->find("--asset-root")->second;
-        measure.csvPath = options->find("--csv")->second;
-        if (const auto found = options->find("--frames"); found != options->end()) {
-            measure.frames = static_cast<std::uint32_t>(std::stoul(found->second));
-        }
-        if (const auto found = options->find("--gpu-driver"); found != options->end()) measure.gpuDriver = found->second;
-        return RunPreviewMeasure(measure);
-    } else if (command == "roundtrip") {
-        options = Options(arguments, {"--asset-root", "--asset-catalog", "--events"}, problem);
-        required = "--events";
-    } else {
-        return Usage("unknown command " + std::string(command));
+    if (const std::string_view operation = OperationForCommand(command); !operation.empty()) {
+        return Command(operation, arguments.subspan(2));
     }
-    if (!options) return Usage(problem);
-    if (!options->contains("--asset-root")) return Usage(std::string(command) + " needs --asset-root");
-    if (!required.empty() && !options->contains(required)) {
-        return Usage(std::string(command) + " needs " + std::string(required));
-    }
-    auto content = MountFrom(*options);
-    if (!content) return Fail(content.error());
-    if (command == "models") return Models(*content);
-    if (command == "info") return Info(*content, options->find("--model")->second);
-    return Roundtrip(*content, options->find("--events")->second);
+#if GYO_MODEL_VIEWER_GUI
+    // No command: the window. The commands are dispatched before anything touches a window or a device, so they run
+    // where there is no display.
+    return Window(arguments.subspan(1));
+#else
+    if (command.empty()) return Usage("no command");
+    return Usage("unknown command " + std::string(command));
+#endif
 }
 
 } // namespace
 
-int main(const int argc, char* argv[]) {
-    // The shell turns the command line into UTF-8 (the narrow argv is the
-    // ANSI code page on Windows) and shows UTF-8 console output as UTF-8.
-    return Gyo::Tools::Framework::RunHeadlessShell(argc, argv, Run, Usage);
+int main(int argc, char* argv[]) {
+    namespace Console = GYO::Engine::OS::Console;
+    const auto output = Console::Utf8ConsoleOutput::Enable();
+    auto arguments = Console::CommandLineUtf8(argc, argv);
+    if (!arguments) {
+        std::cerr << "error: " << Base::Describe(arguments.error()) << '\n';
+        return 2;
+    }
+    return Run(*arguments);
 }

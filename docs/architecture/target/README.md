@@ -4,6 +4,10 @@
 
 資料夾與規則由圖書管理員定（2026-11-11），依使用者的要求「新版架構文件與舊版分開、至少分資料夾、不混放」。
 
+## `v2/`：GYO2 線的文件（使用者 2026-11-14）
+
+`gyo2` 分支上重建的通用引擎（`v8-arch-rebuild`）的文件——宣告、清單、System 契約說明頁、圖、HANDOFF——放在 [`v2/`](v2/README.md)，不放 `docs/architecture/plans/`。本頁以下的規則（平鋪、搬回、legacy）寫的是 2026-11-11 的目標架構那一批；`v2/` 的索引與規則看它自己的 README。
+
 ## 分界
 
 - `docs/architecture/*.md`（頂層檔案）＝**現況**：已實作、正在跑的架構與它們的 Design Invariants。
@@ -18,11 +22,11 @@
 - 搬回時若取代現況的同名文件，取代後刪除舊檔（歷史留在 git），不並存。
 - 搬回的時機：逐部件，在該部件的遷移批完成時；遷移前不整體改寫現況文件，只在有 target 對應的現況文件檔頭加一行「現況文件；目標見 target/…；遷移批完成時取代」（架構師 2026-11-12；遷移批待 `v8-arch-migration-plan` 排定）。framework 三份已標 deprecated 的文件保留到 `framework/` 程式被 plugins 遷移批刪除時，同一個 PR 一起刪。
 - **設計權威與 legacy（`v8-arch-docs-legacy`，使用者 2026-11-12，取代 `v8-arch-docs-next-folder` 的並存做法）**：所有**改變目標架構的**設計決定只寫在 target（範圍見下方「沒有 target 對應的頂層文件」）；下列舊檔降級為 legacy（現況紀錄），檔頭一行以 `> **Legacy**` 開頭，凍結設計內容，只更新兩類事實：仍存在的程式的現況描述、仍有測試守衛的 Design Invariants（例如 entity-store DI 8／9、OS DI、determinism DI 1～3）。另外，被遷移批取代的條文要標「已被取代（批次代號）」（見下方「目標 DI 與現況 DI 衝突時」）。原地標示、不搬資料夾（圖書管理員 2026-11-12，使用者同意：約 300 個引用含程式註解、守衛測試與不改寫的 dev_log；部件遷移完成時本來就會刪檔）。
-  - legacy 清單：`docs/architecture.md`、`architecture/entity-store.md`、`architecture/determinism.md`、`architecture/error-handling.md`、`docs/framework/` 三份（architecture、event-sounds、preview）、`object_fps_pvp/entity-model.zh-Hant.md`、`object_fps_pvp/network-architecture.zh-Hant.md`。操作類文件（建置、發佈、creating_apps、tool_projects、ui_toolchain）沒有 target 對應，不標 legacy。
-  - 遷移期間，現有程式受其 legacy 文件的 Design Invariants 約束；新程式（`engine/kernel` 起）受 target 約束。判斷依據是程式是舊是新，不是文件日期。一個部件遷移完成時，legacy 檔刪、target 檔搬回 `docs/architecture/`，檔名照本節的對照。framework 三份隨 `framework/` 程式被 plugins 遷移批刪除時一起刪。
+  - legacy 清單：`docs/architecture.md`、`architecture/entity-store.md`、`architecture/determinism.md`、`architecture/error-handling.md`、`docs/framework/` 三份（architecture、event-sounds、preview）、`object_fps_pvp/entity-model.zh-Hant.md`、`object_fps_pvp/network-architecture.zh-Hant.md`。操作類文件（建置、發佈、creating_games、tool_projects、ui_toolchain）沒有 target 對應，不標 legacy。
+  - 遷移期間，現有程式受其 legacy 文件的 Design Invariants 約束；新程式（`engine/ecs/kernel` 起）受 target 約束。判斷依據是程式是舊是新，不是文件日期。一個部件遷移完成時，legacy 檔刪、target 檔搬回 `docs/architecture/`，檔名照本節的對照。framework 三份隨 `framework/` 程式被 plugins 遷移批刪除時一起刪。
 
 - **沒有 target 對應的頂層文件**（`v8-arch-docs-scope-of-target`，架構師 2026-11-13）：頂層文件分三種——有 `> **Legacy**` 行的是現況紀錄；沒有 Legacy 行的是正式文件（沒有 target 對應的部件，或已搬回）；target/ 是目標。一個部件的新設計決定寫在哪裡，看它**會不會因改造而改變**：
-  - 改造會改變它（成為 plugin、改成 Resource 或 Host 零件、介面要重定）：在 target/ 開對應檔寫，同一批在頂層原檔加 Legacy 行（開 target 檔的那一批就標，不等遷移完成）。今天屬這一類而還沒有 target 檔的：audio、input、platform-sdl、trace、io（依 `v8-arch-external-components-as-adapters` 與 `v8-arch-engine-or-plugin-criteria`，由規劃批 `v8-arch-adapter-plugins-plan` 逐個定）。
+  - 改造會改變它（成為 plugin、改成 Resource 或 Host 零件、介面要重定）：在 target/ 開對應檔寫，同一批在頂層原檔加 Legacy 行（開 target 檔的那一批就標，不等遷移完成）。今天屬這一類而還沒有 target 檔的：input、platform-sdl、trace、io（audio 已有 target 檔 [`target/v2/audio.zh-Hant.md`](v2/audio.zh-Hant.md)，頂層 `audio.md` 已加 Legacy 行，`v8-arch-gyo2-audio-review`；依 `v8-arch-external-components-as-adapters` 與 `v8-arch-engine-or-plugin-criteria`，由規劃批 `v8-arch-adapter-plugins-plan` 逐個定）。
   - 改造不改變它（留 Engine 且形狀不變，例 collision、math、os、threads、time）：頂層原檔就是權威，新決定直接寫在那裡，不開 target 檔。
   - 一個部件改歸哪一類由架構師在規劃批定、記進 kernel HANDOFF；在定之前，碰到它的新設計決定先問架構師。
 - 文件層級的 Legacy 行與條文層級的「已被取代／相容（措辭更新）」標註是兩件事：前者標整份文件（開 target 檔時），後者標單一條文（`v8-arch-legacy-marks-by-migration-batch`：由各部件的遷移批在動到它時標）。
@@ -48,39 +52,11 @@
 
 **不要用舊思路處理新架構。** 每批事前宣告列選項時，每個選項先問一句：**「這是不是在為舊形狀找位置？」** 是的就不採，即使它最省工。來源：audit 待決第 2 項（Editor 預覽的三個選項都在問「readback 放哪」，等於沿用 ImGuiShell 的形狀，全部不採）、第 1 項（framework 改 DI 還是退役）、第 4 項（AssetManager 選哪個 World 還是拆開）。使用者原話：新架構若沿用舊架構的思路與原則，架構變更就失去意義——思想不變，修改就是在破船上打補丁。
 
-### 基盤選項的三欄與決勝理由（2026-11-14；AGENTS §1、§4、§13、§14.4 的機制，細目由架構師定）
-
-上面那一問只靠一句禁令擋不住：#218 的事前宣告仍以「es-row 突變不動」選了欄佈局（全局審計 2026-11-14，`build/evidence/global-audit-2026-11-14/`）。所以基盤 Architecture 的選項要寫出下面三欄，並由別的 Agent 核對。
-
-**適用**：AGENTS §2 判為基盤的選項——Engine 與 Kernel 的公開介面與資料模型、plugins 層的共通結構、Host／runner 契約、Data Contract 的格式與版本。判斷不了是不是基盤時當基盤。產品內部的遷移批不強制（可以寫）。
-
-**每個選項一列，三欄都要寫：**
-
-| 欄 | 寫什麼 | 不合格 |
-|---|---|---|
-| 系譜 | 這個形狀從哪裡來：舊構造（檔:行或 commit）、參考實作（檔:行）、或從 Feature 新推出 | 只寫「延續」「與 X 一致」「沿用已驗證的」而不寫 X 的出處；只寫「Bevy 也這樣」（參考實作單獨不成根據，AGENTS §2） |
-| 被否決的選項與決勝理由 | 每個被否決的選項，各一句決勝理由 | 決勝理由落在下面「不得當決勝理由」的清單 |
-| 需要它的 Feature 與 Product | 名指的 Feature、使用它的 Product，以及產品的類別（PvP 的 Match／Client、Editor 與工具、其他） | 只寫 DI 或 Contract 編號而不寫它支撐的 Feature；寫「將來可能」 |
-
-**不得當決勝理由**（可以寫進比較的「代價」）：
-- 不必改既有的 Test、守衛、golden、突變一覽，或改它們要走 AGENTS §14.4 的手續。
-- 變更量少、檔案少、工時少。
-- 與 legacy 條文一致、延伸 legacy 條文（legacy 條文本身要另有獨立理由）。
-
-**例外：Test 守的就是 Feature。** 那個 Test 守的性質是計畫名指的 Feature、Contract，或移往的新形狀的 Design Invariants 本身時，「不破壞它」可以當決勝理由。兩個條件都要成立：
-1. 在「需要它的 Feature」欄寫出那個 Feature、Contract 或 DI 的出處（計畫的 Feature 行、Contract 的位置，或 target 的 DI 編號）。DI 只限移往的新形狀的 DI（target 頁的條文）；舊形狀的 legacy DI 不能當例外的理由，即使旁邊寫出它支撐的 Feature 也不行。
-2. 那個 Test 的判定是性質，不是實作的形狀。
-- 屬於例外：產品遷移批的 golden 逐位元不變（Feature＝既有玩法不變，遷移計畫 §1）；Contract 的 wire 相容測試。
-- 不屬於例外：以實作內部斷言的原文當預期失敗的突變；為了保住指紋 golden 而定形的測試型別；守容器佈局、呼叫順序、檔案位置的守衛（除非那個順序或位置就是 Contract）。
-- 判定被否決的設計是必殺突變的守衛（例：spec J-32「依記錄順序套用」、J-34「立即套用」）：守衛固定一個已做的決定是 DI 的正當用法；重新檢討那個決定時，改這些守衛的手續是代價，不是維持原決定的理由。
-
-**核對**：事前宣告或計畫交給使用者前，由與作者不同模型、而且不是小模型的 Agent 核對（`agents/navigator.md` 敵對檢查的下限；基盤的選項一律屬上段）。核對三點——三欄是否齊全、決勝理由是否落在不得清單、例外的兩個條件是否有出處。宣告或計畫裡留一節「選項核對」，寫核對者的模型與發現、作者的處置。核對不能代替使用者的決定。
-
 ## 限制與修改條件（limits 頁）的規則（圖書管理員 2026-11-11 定；兩條解釋由架構師決定）
 
 - 位置：現在 `target/limits.zh-Hant.md`，最終 `docs/architecture/limits.zh-Hant.md`，檔名不變；**逐條搬**，每條 LIM 自帶狀態行，所涉部件遷移完成時整段搬到頂層，未實作的留 target/。編號全域唯一、永不重用、搬動不改號；解除的標 `Lifted in <batch-id>` 不刪。引用一律用編號。
 - **(a) 與 AGENTS §3「Replacement Criteria 寫在部件 DI 節內」的關係（架構師決定）**：詳細內容只在 limits 頁一處（§9 同一事實只在一處維護）；部件文件 DI 節的 Replacement Criteria 對跨部件的條目只列一行「LIM-n：一句摘要」連結到 limits 頁；只屬該部件的置換條件仍寫在部件文件。
-- **(b) 與 AGENTS §14「範囲の限界要寫進受影響批次的事前宣告」的關係（架構師決定）**：事前宣告寫「LIM-n＋一句摘要」，不能只貼編號；只寫在決定紀錄或 limits 頁裡不算寫進宣告。
+- **(b) 「範囲の限界」寫進受影響批次的事前宣告時的寫法（架構師決定）**：事前宣告寫「LIM-n＋一句摘要」，不能只貼編號；只寫在決定紀錄或 limits 頁裡不算寫進宣告。
 - checkup（圖書管理員）：LIM 編號唯一不重用；條目狀態與所在資料夾一致；部件 RC 引用的 LIM 都存在。
 
 ## spec K.3 決定對照表（2026-11-11 全部 17 項已定）
@@ -116,7 +92,7 @@
 
 **已核准**：使用者 2026-11-13 一次核准（遷移計畫 §7 U13；kernel HANDOFF `v8-arch-target-di-approved`）。各頁的 `Design Invariants` 與 Replacement Criteria 都是正式條文（Replacement Criteria 由使用者同日另一句「照建議」核准），變更要使用者同意。
 
-全文條數 **34**＝kernel 頁 15＋各部件頁特有 13＋資料契約 3＋產品的 target 檔 3（`docs/object_fps_pvp/target/entity-model.zh-Hant.md`）。部件頁裡「受 kernel DI-KS n 約束」的條保留標題、內容連到 kernel 頁的那一條：整條都是連結的 15 條不計入；determinism 的 DI 2、DI 3 各拆成兩半（Kernel 的半條是連結，產品與 Host 的半條是本頁特有），算在第二層。「對 legacy」欄：**新**＝legacy 沒有這一條；**相容**＝與仍生效的 legacy 條文同向；**相容（措辭更新）**＝同一性質、措辭或機制換了；**取代**＝該部件遷移完成後 legacy 的那一條不再成立。逐條重標的依據在 `plans/kernel/a6-revision-report.zh-Hant.md`。
+全文條數 **42**＝kernel 頁 23（DI-KS 1～28，拿掉的 6、7、8、22、23 不計；下面第一層的表只列 DI-KS 1～15，16～28 看 kernel 頁）＋各部件頁特有 13＋資料契約 3＋產品的 target 檔 3（`docs/object_fps_pvp/target/entity-model.zh-Hant.md`）。2026-11-22 照 `v8-arch-gyo2-authority-rollback` 之後的 kernel 頁重算（原為 34＝kernel 頁 15＋13＋3＋3）（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准）。2026-11-23 加 DI-KS 28（`v8-arch-gyo2-kernel-res-changed`，使用者 2026-11-23 合併前核准）。部件頁裡「受 kernel DI-KS n 約束」的條保留標題、內容連到 kernel 頁的那一條：整條都是連結的 15 條不計入；determinism 的 DI 2、DI 3 各拆成兩半（Kernel 的半條是連結，產品與 Host 的半條是本頁特有），算在第二層。「對 legacy」欄：**新**＝legacy 沒有這一條；**相容**＝與仍生效的 legacy 條文同向；**相容（措辭更新）**＝同一性質、措辭或機制換了；**取代**＝該部件遷移完成後 legacy 的那一條不再成立。逐條重標的依據在 `plans/kernel/a6-revision-report.zh-Hant.md`。
 
 ### 第一層：跨部件，先讀——[kernel.zh-Hant.md](kernel.zh-Hant.md)
 
@@ -125,20 +101,20 @@
 | 條 | 一句 | 對 legacy |
 |---|---|---|
 | [DI-KS 1](kernel.zh-Hant.md#di-ks-1) | System 的存取集合從簽名推出、只有一份；System 無狀態 | 新 |
-| [DI-KS 2](kernel.zh-Hant.md#di-ks-2) | System 回 `Result<void, KernelError>`；繞路由存取驗證攔；Err 由 Executor 記一次、不靜默 | 新；legacy error-handling「no error chains」一句對 Kernel 收窄（`error-handling.md`） |
+| [DI-KS 2](kernel.zh-Hant.md#di-ks-2) | System 回 `Result<void, KernelError>`；繞路由存取驗證（可關）攔；Err 由最外層 Run 回傳一次並 Interrupted，Kernel 不寫日誌、不靜默（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 新；legacy error-handling「no error chains」一句對 Kernel 收窄（`error-handling.md`） |
 | [DI-KS 3](kernel.zh-Hant.md#di-ks-3) | 順序只來自 id 與 Plan | 相容：entity-store DI 2、8；entity-model E-5、E-6 |
 | [DI-KS 4](kernel.zh-Hant.md#di-ks-4) | id 由登記順序或配發器決定；World 不配發；鍵格式含 generation、策略歸產品 | 相容：entity-model E-1、E-2。相容（措辭更新）：entity-store DI 1、RC 2；entity-model E-3。取代 entity-store RC 1 |
-| [DI-KS 5](kernel.zh-Hant.md#di-ks-5) | 衝突與順序分開；(c) 的歧義是啟動錯誤 | 新 |
-| [DI-KS 6](kernel.zh-Hant.md#di-ks-6) | 獨占寫入是啟動檢查；進 digest 的欄必須獨占 | 新（AGENTS §3 狀態權威在 Kernel 的落點） |
-| [DI-KS 7](kernel.zh-Hant.md#di-ks-7) | (c) 預設 Serial；Parallel 要逐位元守衛 | 新 |
-| [DI-KS 8](kernel.zh-Hant.md#di-ks-8) | 區規則 Z1～Z8 是啟動檢查 | 相容：legacy determinism DI 1、DI 4 |
-| [DI-KS 9](kernel.zh-Hant.md#di-ks-9) | 結構變更延後，在同步點依固定順序套用 | 相容（措辭更新）：entity-store DI 4；entity-model E-12 |
-| [DI-KS 10](kernel.zh-Hant.md#di-ks-10) | 事件無游標、不跨 clock domain | 新 |
+| [DI-KS 5](kernel.zh-Hant.md#di-ks-5) | 衝突與順序分開；沒有先後的衝突照登記順序平手（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 新 |
+| [DI-KS 6](kernel.zh-Hant.md#di-ks-6) | ~~獨占寫入是啟動檢查~~ 拿掉：Kernel 不數寫者，伺服器權威策略也不數（[DI-A 8](v2/authority.zh-Hant.md#di-a-8)）（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 新（AGENTS §3 狀態權威在 Kernel 的落點） |
+| [DI-KS 7](kernel.zh-Hant.md#di-ks-7) | ~~(c) 預設 Serial；Parallel 要逐位元守衛~~ 拿掉；v1 的 Parallel 照 LIM-2 是 D-E17（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 新 |
+| [DI-KS 8](kernel.zh-Hant.md#di-ks-8) | ~~區規則 Z1～Z8 是啟動檢查~~ 拿掉：Z6、Z8 與「`Tick` 只有一個來源」搬到權威 Module 伺服器權威策略的 AU-E5～AU-E7（[權威頁](v2/authority.zh-Hant.md)第 3 節），其餘不搬（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 相容：legacy determinism DI 1、DI 4 |
+| [DI-KS 9](kernel.zh-Hant.md#di-ks-9) | 結構變更延後，在同步點（與最後一個同步點之後的 hook 清空輪）依固定順序套用 | 相容（措辭更新）：entity-store DI 4；entity-model E-12 |
+| [DI-KS 10](kernel.zh-Hant.md#di-ks-10) | 事件兩種（保留式 `Message` 照游標、推送式 `Event`＋`Observer`），都不看時鐘（2026-11-20 改寫，`v8-arch-gyo2-time-events`） | 新 |
 | [DI-KS 11](kernel.zh-Hant.md#di-ks-11) | hook 只有 OnAdd 與 OnRemove | 新 |
-| [DI-KS 12](kernel.zh-Hant.md#di-ks-12) | 回滾所需的狀態全在 World，固定步可重入 | 新 |
+| [DI-KS 12](kernel.zh-Hant.md#di-ks-12) | Kernel 只給回滾用的原語，不做回滾；回滾在回滾 Module（[R-1～R-8](v2/rollback.zh-Hant.md#r-1)）（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 新 |
 | [DI-KS 13](kernel.zh-Hant.md#di-ks-13) | 渲染只經 Extract 唯讀來源 World，無反饋 | 新（legacy preview DI 4 的目標條文在 runtime-composition §3b，不是這一條） |
 | [DI-KS 14](kernel.zh-Hant.md#di-ks-14) | 一個 World 一條執行緒；外部系統只在交換點交換 | 新；與 threads DI 4 相容 |
-| [DI-KS 15](kernel.zh-Hant.md#di-ks-15) | Kernel 中性；Host 保留多時鐘、啟停、交換點，不排 System 順序 | 取代 legacy `docs/architecture.md` 的「Engine 無 system／scheduler／world」禁令（已核准，K.3 第 7 項）與 `RuntimeLoop` 三段 |
+| [DI-KS 15](kernel.zh-Hant.md#di-ks-15) | Kernel 的職責是 ECS（職責清單 13 項）；不認得開局、登記單位、runner、時鐘、區、權威、回滾策略與產品（2026-11-22 改寫，`v8-arch-gyo2-authority-rollback`，使用者 2026-11-22 核准） | 取代 legacy `docs/architecture.md` 的「Engine 無 system／scheduler／world」禁令（已核准，K.3 第 7 項）與 `RuntimeLoop` 三段 |
 
 ### 第二層：各部件特有的條文
 
@@ -159,7 +135,7 @@
 
 | 文件 | 條 | 一句 | 狀態 |
 |---|---|---|---|
-| [`../zone-c-sources.zh-Hant.md`](../zone-c-sources.zh-Hant.md)（`gyo.zone-c-sources` v1） | DI 1～3 | 清單只說哪些檔、不說怎麼判；版本進格式、不認得就拒絕；清單與掃描器都不含產品名的分支 | **正式**（使用者 2026-11-13 核定，`v8-arch-zone-c-sources-promote`）。生產端＝產品（將來是 Kernel 的啟動匯出），消費端＝共用掃描器 `tests/common/zone_scan/` |
+| [`../authority-sources.zh-Hant.md`](../authority-sources.zh-Hant.md)（`gyo.authority-sources` v1，原 `gyo.zone-c-sources`） | DI 1～3 | 清單只說哪些檔、不說怎麼判；版本進格式、不認得就拒絕；清單與掃描器都不含產品名的分支 | **正式**（使用者 2026-11-13 核定，`v8-arch-zone-c-sources-promote`）。生產端＝手寫與權威 Module 的匯出（2026-11-21 起格式名 `gyo.authority-sources`，2026-11-22 頁名跟著改；條文未改），消費端＝共用掃描器 `tests/common/authority_scan/` |
 
 ## 來源與引用
 
@@ -168,15 +144,15 @@
 
 ## 目錄
 
-- [kernel.zh-Hant.md](kernel.zh-Hant.md)：**先讀**。Kernel（`engine/kernel`）的 Design Invariants（DI-KS 1～15）與 Replacement Criteria（RC 1～13）全文；每條有錨點，部件頁連到單一條款。
+- [kernel.zh-Hant.md](kernel.zh-Hant.md)：**先讀**。Kernel（`engine/ecs/kernel`）的 Design Invariants（DI-KS 1～28；6、7、8、22、23 拿掉，編號保留）與 Replacement Criteria（RC 1～25；2、3、10、12 拿掉，7 移到編排層、11 移到回滾 Module，編號保留）全文；每條有錨點，部件頁連到單一條款。
 - [system-contract.zh-Hant.md](system-contract.zh-Hant.md)：System 契約（描述從簽名推出、回 `Result<void, KernelError>`、無狀態）。
 - [error-handling.md](error-handling.md)：錯誤處理的擴充列（以執行期資料偵測的 Programmer Error：Result 帶上下文、Executor 記錄一次並 Interrupted、不靜默）。英文，因為最終併入的 `docs/architecture/error-handling.md` 是英文。
-- [determinism.md](determinism.md)：決定性（區是宣告的契約、(c) 的時間只來自 domain tick 與被記錄的 boundary 輸入、亂數是每實體元件、四處契約）。英文，因為最終併入的 `docs/architecture/determinism.md` 是英文。
+- [determinism.md](determinism.md)：決定性（判定的時間只來自 tick 與被記錄的 boundary 輸入——tick 在時間 Module；區隨第 4 批拿掉，Z6、Z8 與 `Tick` 的寫者檢查在權威 Module 的伺服器權威策略；亂數是每實體元件、四處契約）。英文，因為最終併入的 `docs/architecture/determinism.md` 是英文。
 - [assets.zh-Hant.md](assets.zh-Hant.md)：資產（不選 World、照 Bevy 拆成請求狀態／`Assets<T>`／GPU 資源；載入是外部服務；內容身分 (c)；命名待辦）。
 - [naming.zh-Hant.md](naming.zh-Hant.md)：命名規範五條（歸屬＝namespace 與目錄、分類＝詞性、World＝前綴、區＝位置、禁止舊角色後綴）。
-- [limits.zh-Hant.md](limits.zh-Hant.md)：**限制與修改條件**（使用者 2026-11-11 要求的集中頁；LIM-1～LIM-6；最終位置 `docs/architecture/limits.zh-Hant.md`，逐條搬）。
+- [limits.zh-Hant.md](limits.zh-Hant.md)：**限制與修改條件**（使用者 2026-11-11 要求的集中頁；LIM-1～LIM-8；最終位置 `docs/architecture/limits.zh-Hant.md`，逐條搬）。
 - [runtime-composition.zh-Hant.md](runtime-composition.zh-Hant.md)：Runtime 的組合（Client 的 Frame 與 Render World 分開、Extract 唯讀無反饋、一 World 一執行緒、Match 的 Join／Leave 在 tick 內）。
 - [scheduler.zh-Hant.md](scheduler.zh-Hant.md)：Scheduler（衝突邊與順序邊、歧義處置、(b) 讀 (c) 的顯式順序）。
-- [world.zh-Hant.md](world.zh-Hant.md)：World（鍵格式與配發策略、change stamp、寫入政策預設獨占與資料路徑、結構變更的套用順序與 Despawn、事件只在 clock schedule 內；其餘待規格核准）。
+- [world.zh-Hant.md](world.zh-Hant.md)：World（鍵格式與配發策略、change stamp、寫入政策預設獨占與資料路徑、結構變更的套用順序與 Despawn、事件不屬於任何時鐘；其餘待規格核准）。
 
 規則（使用者 2026-11-11）：spec K.3 的**每一項**決定都要寫進對應的部件文件（Design Invariants 或資料路徑），不只改 spec 的 K.3 與對應節。

@@ -1,0 +1,50 @@
+#include "object_fps_pvp/world/Sight.hpp"
+
+#include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/sim/BodySize.hpp"
+#include "object_fps_pvp/sim/MovementRules.hpp"
+
+#include "engine/physics_3d/SpatialQuery.hpp"
+
+namespace object_fps_pvp::world {
+
+namespace Base = GYO::Engine::Base;
+namespace P = GYO::Engine::Physics3d;
+
+Math::Ray ViewRay(const GameRules& rules, const PlayerBody& body) {
+    const float eye = sim::EyeHeight(rules.body, body.crouched != 0);
+    return Math::Ray{body.feet + Math::Vec3{0.0F, eye, 0.0F}, sim::ViewDirection(body.yaw, body.pitch)};
+}
+
+std::optional<float> FloorAlong(const GameRules& rules, const Math::Ray& ray) {
+    const auto floor = rules.arena.floor;
+    if (!floor) return std::nullopt;
+    if (ray.origin.y <= *floor) return 0.0F;
+    if (ray.direction.y < 0.0F) return (ray.origin.y - *floor) / -ray.direction.y;
+    return std::nullopt;
+}
+
+Base::Result<Math::Vec3, P::Physics3dError> GroundUnder(const Walls& walls, const GameRules& rules, const Math::Vec3 at, const float lift) {
+    const float top = at.y + lift;
+    const Math::Ray down{Math::Vec3{at.x, top, at.z}, Math::Vec3{0.0F, -1.0F, 0.0F}};
+    std::optional<float> below = FloorAlong(rules, down);
+    if (const float range = top - rules.arena.killHeight; range > 0.0F) {
+        auto face = P::CastRay(walls, down, range);
+        if (!face) return Base::Err(std::move(face).error());
+        if (*face && (!below || (*face)->hit.t < *below)) below = (*face)->hit.t;
+    }
+    return Math::Vec3{at.x, below ? top - *below : at.y, at.z};
+}
+
+P::Capsule BodyCapsule(const GameRules& rules, const PlayerBody& body) {
+    const float height = sim::BodyHeight(rules.body, body.crouched != 0);
+    const float r = rules.body.radius;
+    return P::Capsule{body.feet + Math::Vec3{0.0F, r, 0.0F}, body.feet + Math::Vec3{0.0F, height - r, 0.0F}, r};
+}
+
+const PlayerInput& Playable(const PlayerInput& input, const MatchInfo& info, const std::uint64_t tick) {
+    static const PlayerInput none{};
+    return info.phase == MatchPhase::Playing && tick >= info.startTick ? input : none;
+}
+
+} // namespace object_fps_pvp::world

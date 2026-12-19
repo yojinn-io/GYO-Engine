@@ -1,34 +1,52 @@
-add_executable(gyo_audio_editor_core_tests AudioEditorCoreTests.cpp AudioEditorEditTests.cpp)
-target_compile_features(gyo_audio_editor_core_tests PRIVATE cxx_std_20)
-# GYO::Engine and GYO::Audio only for the guard of Design Invariant 2: the
-# converted clip loads through SoundLoader and ClipBank.
-target_link_libraries(gyo_audio_editor_core_tests PRIVATE
-    gyo_audio_editor_core GYO::Engine GYO::Audio doctest::doctest nlohmann_json::nlohmann_json)
-target_compile_definitions(gyo_audio_editor_core_tests PRIVATE
-    GYO_AUDIO_EDITOR_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-add_test(NAME gyo_audio_editor.core COMMAND gyo_audio_editor_core_tests)
-set_tests_properties(gyo_audio_editor.core PROPERTIES LABELS "cpu;editor" TIMEOUT 60)
+# The audio editor's command line: WAV reading, resampling and quantizing (conversion), trim and gain (edit), writing
+# the clip to a file (export), the project file and the commands. The converted clip is read back by the audio Module's
+# sound loader. The operations (shell) are called as the window and the command line call them.
+set(_gyo_audio_editor_fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+
+add_executable(gyo_audio_editor_tests
+    ConversionTests.cpp EditTests.cpp EditorTests.cpp ExportTests.cpp OperationsTests.cpp PreviewTests.cpp
+    ProjectTests.cpp TestMain.cpp)
+target_link_libraries(gyo_audio_editor_tests PRIVATE
+    gyo_audio_editor_core GYO::Audio GYO::Asset GYO::Json GYO::Window doctest::doctest)
+target_compile_definitions(gyo_audio_editor_tests PRIVATE
+    GYO_AUDIO_EDITOR_FIXTURES="${_gyo_audio_editor_fixtures}"
+    GYO_AUDIO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/work")
+if(MSVC)
+    target_compile_options(gyo_audio_editor_tests PRIVATE /W4 /permissive- /utf-8)
+    target_compile_definitions(gyo_audio_editor_tests PRIVATE NOMINMAX)
+else()
+    target_compile_options(gyo_audio_editor_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME gyo_audio_editor_tests COMMAND gyo_audio_editor_tests)
+set_tests_properties(gyo_audio_editor_tests PROPERTIES LABELS "cpu" TIMEOUT 120)
 
 add_test(NAME gyo_audio_editor.cli
     COMMAND ${CMAKE_COMMAND} "-DEDITOR=$<TARGET_FILE:gyo_audio_editor>"
-        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-work" "-DFIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/AudioEditorCliTests.cmake")
-set_tests_properties(gyo_audio_editor.cli PROPERTIES LABELS "cpu;editor" TIMEOUT 60)
+        "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/cli-work" "-DFIXTURES=${_gyo_audio_editor_fixtures}"
+        "-DGUI=$<STREQUAL:${GYO_TOOL_VARIANT},gui>"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/CliTests.cmake")
+set_tests_properties(gyo_audio_editor.cli PROPERTIES LABELS "cpu" TIMEOUT 120)
 
-# audio_editor Design Invariant 1 (docs/audio_editor/architecture.md): no game, and no SDL of its own.
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
-add_test(NAME gyo_audio_editor.dependency_guard
-    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/audio_editor_dependency_guard.py"
-        --root "${GYO_REPOSITORY_ROOT}")
-add_test(NAME gyo_audio_editor.dependency_guard_selftest
-    COMMAND "${Python3_EXECUTABLE}" -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}"
-        -p "test_audio_editor_dependency_guard.py" -v)
-set_tests_properties(gyo_audio_editor.dependency_guard gyo_audio_editor.dependency_guard_selftest
-    PROPERTIES LABELS "cpu;editor" TIMEOUT 60)
-# H-7 host scan (spec H-7, J.4; docs/architecture/plans/kernel/h7-scanner-declaration.zh-Hant.md): this owner's host
-# files in h7-hosts.json, scanned by the common scanner. A report, not a gate (--no-fail): it lists the hand-ordered
-# module calls the kernel migration removes; it fails only on a contract error.
-add_test(NAME gyo_audio_editor.h7_scan
-    COMMAND "${Python3_EXECUTABLE}" -I -B "${GYO_REPOSITORY_ROOT}/tests/common/h7_scan/h7_scan.py" --root "${GYO_REPOSITORY_ROOT}"
-            --list "${CMAKE_CURRENT_SOURCE_DIR}/h7-hosts.json" --report "${CMAKE_CURRENT_BINARY_DIR}/h7_scan/h7-hosts.json" --no-fail)
-set_tests_properties(gyo_audio_editor.h7_scan PROPERTIES LABELS "cpu;editor" TIMEOUT 120)
+if(GYO_TOOL_VARIANT STREQUAL "gui")
+    # The window without a backend: the editor's Product with world_imgui and imgui_render and no sdl_* unit.
+    add_executable(gyo_audio_editor_gui_tests GuiTests.cpp TestMain.cpp)
+    target_link_libraries(gyo_audio_editor_gui_tests PRIVATE
+        gyo_audio_editor_gui GYO::ImguiToolWindow GYO::Camera GYO::Window GYO::Render GYO::RenderWorld GYO::WorldImgui GYO::ImguiRender
+        gyo_test_support doctest::doctest)
+    include("${GYO_REPOSITORY_ROOT}/plugins/imgui_tool_window/ToolProductUnits.cmake")
+    gyo_tool_product_units(gyo_audio_editor_gui_tests)
+    # Open as the window's menu does (src/gui/EditorAccess.hpp).
+    target_include_directories(gyo_audio_editor_gui_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tools/audio_editor/src")
+    target_compile_definitions(gyo_audio_editor_gui_tests PRIVATE
+        GYO_AUDIO_EDITOR_FIXTURES="${_gyo_audio_editor_fixtures}"
+        GYO_AUDIO_EDITOR_WORK="${CMAKE_CURRENT_BINARY_DIR}/gui-work")
+    if(MSVC)
+        target_compile_options(gyo_audio_editor_gui_tests PRIVATE /W4 /permissive- /utf-8)
+        target_compile_definitions(gyo_audio_editor_gui_tests PRIVATE NOMINMAX)
+    else()
+        target_compile_options(gyo_audio_editor_gui_tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME gyo_audio_editor.gui COMMAND gyo_audio_editor_gui_tests)
+    set_tests_properties(gyo_audio_editor.gui PROPERTIES LABELS "cpu" TIMEOUT 120
+                         FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+endif()

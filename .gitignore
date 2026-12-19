@@ -16,6 +16,7 @@
 !/build/acceptance/
 !/build/assemble_runtime.py
 !/build/content_contract.py
+!/build/asset_processing.py
 !/build/workspace.py
 /build-*/
 /cmake-build-*/

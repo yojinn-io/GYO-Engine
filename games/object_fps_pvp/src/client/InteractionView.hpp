@@ -1,0 +1,58 @@
+#pragma once
+
+// What the Client shows of the interaction set and its kinds (interact-door declaration section 8):
+//
+// Sim (or Solo):
+//   Main/Update   FocusInteraction  what the own player's view would use (world::FindInteraction: the Match's rule,
+//                                   at the same end that holds the colliders), into InteractionFocus
+// Frame:
+//   Main/Update   ShowDoors         each door's picture swings toward its state (ui/doors.json's pace)
+//                 PromptDoors       the focus card when the focus is a door (before ShowHud, which shows it)
+//
+// The Sim World's picture carries the doors (DoorSnapshot) and the focus; the Frame World applies them (ApplyDoors).
+
+#include "client/ClientExchange.hpp"
+#include "object_fps_pvp/client/ClientWorld.hpp"
+#include "object_fps_pvp/present/SoundCues.hpp"
+
+#include "engine/kernel/Kernel.hpp"
+#include "engine/math/linear/Vec3.hpp"
+#include "engine/orchestration/Orchestration.hpp"
+
+#include <optional>
+#include <utility>
+#include <vector>
+
+namespace object_fps_pvp::client {
+
+// A sound at a place in the world, for PlaySounds (a door's state that changes).
+using PlacedCue = std::pair<present::SoundCue, GYO::Engine::Math::Vec3>;
+
+// Sim and Solo Worlds: the focus (InteractionFocus) and its System.
+void BuildInteractionFocus(O::WorldSetup& setup);
+// Of the Sim (or Solo) World, for its picture: every entity with a DoorShape, by ascending id; the focus.
+[[nodiscard]] std::vector<DoorSnapshot> DoorsOf(K::World& world);
+[[nodiscard]] std::optional<K::EntityId> FocusOf(const K::World& world);
+
+// Frame World: the resources (in every screen, with the other Frame types; the focus card and the interface's texts
+// too), and the Systems (the game screen).
+void RegisterDoorViewTypes(O::WorldSetup& setup);
+void BuildDoorView(O::WorldSetup& setup);
+// Frame World, the exchange in: a picture's doors and focus. A door's state that changed since the last picture is
+// heard (its cue appended); a door no longer in the picture goes.
+void ApplyDoors(K::World& world, const WorldSnapshot& snapshot, std::vector<PlacedCue>& cues);
+
+// The focus card's action and info lines as the focus's kind says them (each written only when it changed; info: at most
+// present::kFocusCardInfoLines).
+void WriteCard(K::ResMut<FocusCard>& card, std::string action, std::vector<std::string> info);
+
+// PromptDoors as an order target (ShowHud runs after it).
+struct PromptDoorsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PromptDoors";
+};
+// ShowDoors as an order target (the occluders are gathered after it).
+struct ShowDoorsSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.ShowDoors";
+};
+
+} // namespace object_fps_pvp::client

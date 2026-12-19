@@ -12,6 +12,8 @@
 // "before" the next one.
 
 #include "engine/kernel/Kernel.hpp"
+#include "OrderName.hpp"
+#include "RegistryFingerprint.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -23,6 +25,7 @@
 namespace {
 
 using namespace GYO::Kernel;
+using GYO::Test::Kernel::RegistryFingerprintOf;
 
 template <int N>
 struct Column {
@@ -39,8 +42,7 @@ constexpr int kStages = 5;
 
 template <int... C>
 void RegisterColumns(Registrar& r, std::integer_sequence<int, C...>) {
-    (r.Component<Column<C>>({.name = "Column" + std::to_string(C), .zone = Zone::B,
-                             .writePolicy = WritePolicy::Shared}),
+    (r.Component<Column<C>>({.name = "Column" + std::to_string(C)}),
      ...);
 }
 
@@ -49,8 +51,8 @@ void RegisterOne(Registrar& r) {
     Mount m;
     m.schedule = "Update";
     m.stage = "Stage" + std::to_string(S % kStages);
-    if (S % 10 == 0 && S + kStages < kSystems) m.before = {"System" + std::to_string(S + kStages)};
-    r.AddSystem<&Work<S>>({.name = "System" + std::to_string(S), .zone = Zone::B, .mounts = {m}});
+    if constexpr (S % 10 == 0 && S + kStages < kSystems) m.before = {GYO::Test::NumberedOrderName<"System", S + kStages>{}};
+    r.AddSystem<&Work<S>>({.name = "System" + std::to_string(S), .mounts = {m}});
 }
 
 // In chunks of 100: one fold over 500 arguments exceeds AppleClang's expression nesting limit (256).
@@ -64,20 +66,14 @@ void RegisterSystems(Registrar& r, std::integer_sequence<int, Chunk...>) {
     (RegisterChunk<Chunk * 100>(r, std::make_integer_sequence<int, 100>{}), ...);
 }
 
-class SyntheticPlugin final : public Plugin {
-public:
-    std::string_view Name() const override { return "synthetic"; }
-    void Build(Registrar& r) override {
-        RegisterColumns(r, std::make_integer_sequence<int, 50>{});
-        ScheduleOptions s;
-        s.name = "Update";
-        s.domain = Domain::Frame;
-        s.clock = true;
-        for (int i = 0; i < kStages; ++i) s.stages.push_back("Stage" + std::to_string(i));
-        r.Schedule(s);
-        RegisterSystems(r, std::make_integer_sequence<int, kSystems / 100>{});
-    }
-};
+void BuildSynthetic(Registrar& r) {
+    RegisterColumns(r, std::make_integer_sequence<int, 50>{});
+    ScheduleOptions s;
+    s.name = "Update";
+    for (int i = 0; i < kStages; ++i) s.stages.push_back("Stage" + std::to_string(i));
+    r.Schedule(s);
+    RegisterSystems(r, std::make_integer_sequence<int, kSystems / 100>{});
+}
 
 } // namespace
 
@@ -85,10 +81,10 @@ int main() {
     std::vector<double> ms;
     std::string fingerprint;
     for (int run = 0; run < 10; ++run) {
-        SyntheticPlugin plugin;
-        Registry registry({&plugin});
+        Registry registry;
         const auto start = std::chrono::steady_clock::now();
-        const auto result = registry.Finish();
+        static_cast<void>(registry.Register(RegistrationOwner{"synthetic", 0}, &BuildSynthetic));
+        const auto result = registry.BuildPlans();
         const auto end = std::chrono::steady_clock::now();
         if (!result) {
             std::printf("finish failed:\n%s\n", result.error().detail.c_str());
@@ -96,7 +92,7 @@ int main() {
         }
         const double elapsed = std::chrono::duration<double, std::milli>(end - start).count();
         ms.push_back(elapsed);
-        const std::string text = registry.Frozen().RegistryFingerprint().Text();
+        const std::string text = RegistryFingerprintOf(registry.Frozen());
         if (!fingerprint.empty() && text != fingerprint) {
             std::printf("fingerprint changed between runs\n");
             return 1;

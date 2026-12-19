@@ -2,10 +2,10 @@
 
 Scans every C/C++ file and CMakeLists.txt under engine/entity_store/ for:
 
-  W1  a product, tool or connection-role name, in code or comments: object_fps, RetroFPS, fps::pvp, Pvp/pvp,
-      Player/player, Gateway, and the capitalized word Match (the lowercase English verb "match" is allowed).
-      The list is the known consumers' names. Removing a product needs no change here: a name that no longer
-      exists anywhere is harmless. Adding a consumer adds its names.
+  W1  a connection-role name, in code or comments: Player/player, Gateway, and the capitalized word Match (the
+      lowercase English verb "match" is allowed). The names of the old products on master (object_fps, RetroFPS,
+      fps::pvp, Pvp/pvp) were dropped (user 2026-11-19, v8-arch-gyo2-drop-product-aliases): gyo2 has none of
+      those products. A product's names are not listed here.
   W2  an unordered container or a hash: unordered_, std::hash.
   W3  a clock, random source, thread or atomic: an include of <chrono>, <random>, <thread>, <atomic>, <mutex>,
       <condition_variable>, <future>, <shared_mutex>, <stop_token>, <semaphore>, <latch>, <barrier>, <ctime>,
@@ -22,7 +22,8 @@ Scans every C/C++ file and CMakeLists.txt under engine/entity_store/ for:
   W5  an include outside an allowlist: an angle-bracket include of a C++ standard library header named in
       STANDARD_HEADERS (the C++ headers and the <cxxx> C wrappers; no .h C header, no platform header such as
       <pthread.h>, <windows.h>, <unistd.h>, <stdatomic.h> or <threads.h>), or an include (either form) under
-      engine/base/ or engine/entity_store/. The banned standard headers of W3 are in the allowlist so they are
+      engine/base/ or engine/entity_store/ with no ".." segment ("/" and "\\" both separate; an allowed prefix
+      followed by ".." reaches any header, as kernel_guard K5). The banned standard headers of W3 are in the allowlist so they are
       reported once, as W3.
 
 Literals and comments are blanked before W2-W5 (W1 also reads comments: a product name in a comment is product
@@ -36,10 +37,10 @@ import re
 import sys
 from pathlib import Path
 
-SCANNED = "engine/entity_store"
+SCANNED = "engine/ecs/entity_store"
 SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl"}  # CMakeLists.txt: W1 only
 
-W1 = re.compile(r"object_fps|RetroFPS|fps::pvp|\b[Pp]vp|[Pp]layer|Gateway|\bMatch\b")
+W1 = re.compile(r"[Pp]layer|Gateway|\bMatch\b")
 W2 = re.compile(r"\bunordered_\w*|\bstd::hash\b")
 W3_HEADERS = ("chrono", "random", "thread", "atomic", "mutex", "condition_variable", "future", "shared_mutex",
               "stop_token", "semaphore", "latch", "barrier", "ctime", "time.h")
@@ -134,7 +135,8 @@ def file_findings(relative, raw):
         kind, target = include.groups()
         if kind == "<" and target in W3_HEADERS:
             yield number, "W3", "<" + target + ">"
-        if not (target.startswith(ALLOWED_PROJECT_INCLUDES) or (kind == "<" and target in STANDARD_HEADERS)):
+        project = target.startswith(ALLOWED_PROJECT_INCLUDES) and ".." not in re.split(r"[/\\]", target)
+        if not (project or (kind == "<" and target in STANDARD_HEADERS)):
             yield number, "W5", target
     for match in W2.finditer(code):
         yield line_of(code, match.start()), "W2", match.group(0)

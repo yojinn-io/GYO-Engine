@@ -1,17 +1,11 @@
 {
-  "version": 1,
-  "display_name": "GYO Voxel Map Editor",
+  "version": 2,
   "default_variant": "gui",
-  "requires_apps": {},
+  "requires_games": {},
   "variants": {
     "gui": {
-      "components": [
-        "SDL_GPU",
-        "SDL_RENDERER",
-        "SDL_INPUT",
-        "IMGUI"
-      ],
-      "packageable": false
+      "components": [],
+      "packageable": true
     },
     "cli": {
       "components": [],

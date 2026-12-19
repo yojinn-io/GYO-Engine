@@ -2,26 +2,31 @@
   "version": 1,
   "checks": [
     {
-      "name": "editor_cli",
-      "command": [
-        "@PYTHON@",
-        "@CHECK_ROOT@/validate_cli.py",
-        "--executable",
-        "@EXECUTABLE:main@"
-      ],
+      "name": "help",
+      "command": ["@EXECUTABLE:main@", "--help"],
       "environment": [],
-      "profiles": [
-        "quick",
-        "release"
-      ],
-      "platforms": [
-        "windows-x64",
-        "linux-x64",
-        "macos-arm64",
-        "macos-x64"
-      ],
+      "profiles": ["quick", "release"],
+      "platforms": ["windows-x64", "linux-x64", "macos-arm64", "macos-x64"],
       "gpu": false,
-      "timeout": 120
+      "timeout": 60
+    },
+    {
+      "name": "validate",
+      "command": ["@EXECUTABLE:main@", "validate", "@CHECK_ROOT@/sample.ui_source.json"],
+      "environment": [],
+      "profiles": ["quick", "release"],
+      "platforms": ["windows-x64", "linux-x64", "macos-arm64", "macos-x64"],
+      "gpu": false,
+      "timeout": 60
+    },
+    {
+      "name": "roundtrip",
+      "command": ["@EXECUTABLE:main@", "roundtrip", "@CHECK_ROOT@/sample.ui_source.json"],
+      "environment": [],
+      "profiles": ["quick", "release"],
+      "platforms": ["windows-x64", "linux-x64", "macos-arm64", "macos-x64"],
+      "gpu": false,
+      "timeout": 60
     }
   ]
 }

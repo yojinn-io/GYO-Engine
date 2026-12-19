@@ -22,7 +22,7 @@
 | 代號 | 內容 |
 |---|---|
 | `v8-arch-kernel-foundation-first` | 2026-11-10。基盤的協定不等壓力、先設計；功能層才等壓力。寫進 AGENTS §2 的修訂待風紀委員處理（使用者同意後）。 |
-| `v8-arch-kernel-bring-into-gyo` | 2026-11-11。要的是 Bevy 的抽象能力（World／System Contract／Scheduler／Executor）帶入現有 GYO，不是 GYO2；架構改造完成前功能線停。 |
+| `v8-arch-kernel-bring-into-gyo` | 2026-11-11。要的是 Bevy 的抽象能力（World／System Contract／Scheduler／Executor）帶入現有 GYO，不是 GYO2；架構改造完成前功能線停。 **（2026-11-14 由 `v8-arch-gyo2-in-repo` 取代。）** |
 | `v8-arch-kernel-pause-mode` | 2026-11-11。停功能線的定義＝(a)：已開工的卡做到下一個關卡停、更新 HANDOFF；不開新功能卡。事故修正是否繼續仍未定。 |
 | `v8-arch-kernel-delegation` | 2026-11-11。此次架構調整（含 spike）由架構師全權負責：各批自開自跑、每批關卡回報；本線 docs-only PR 在 CI 綠後架構師直接合併並回報；碰 Design Invariants、`spikes/` 以外的程式、Delta 七項仍先給使用者。使用者封存原 spike 卡（task_8f7c5a80），spike 改由架構師會話的子代理執行。 |
 | `v8-arch-kernel-control` | 2026-11-11。使用者：GYO 最大的架構調整，**會話的控制權在主會話**（架構師會話），不交給別的會話或任務卡，避免會話間傳遞造成語意偏差；子代理可以開（使用者澄清「不開並行」指的是控制權，不是禁止子代理）。架構師：各批由主會話開子代理執行、主會話收結果並逐項讀過；原核准的「規格與 spike 同時開」照舊。 |
@@ -33,7 +33,7 @@
 | `v8-arch-kernel-change-stamp` | 2026-11-11（同上，K.3 第 2 項）。接受規格：依 Plan 位置取值的單調 u64 stamp（不重置、不回滾、跨世代不比較）；tick 視角以 tickStamps 換算；(c) 區禁變更過濾；blueprint DI-K5 與 networking §1 第 7 條各改一句。 |
 | `v8-arch-docs-next-folder` | 2026-11-11（同上）。新版架構文件與舊版分開、至少分資料夾、不混放：現況留 `docs/architecture/`，目標架構放 `docs/architecture/target/`（圖書管理員 2026-11-11 定：平鋪、檔名＝搬回後的檔名、英文 Status 行）；每份標「目標架構，尚未實作」或「已實作於哪批」；部件遷移完成後搬回、舊的刪或標廢止，不並存；計畫／HANDOFF／dev_log 留 plans/kernel。 |
 | `v8-arch-kernel-exclusive-default` | 2026-11-11（側邊會話轉述，spec K.3 第 3 項）。欄與 Resource 預設獨占，登記標 Shared 允許多寫者；進 digest 禁 Shared。獨占＝啟動時數寫者、執行期零成本、非鎖；獨占欄預設由唯一寫者直接寫；多來源影響同一欄時才用漏斗（事件或中間欄，可選；使用者更正：不是標準進料方式）；(c) 區多個 EventWriter 仍要顯式順序；整欄替換只用於 Client 收權威狀態。不採資料庫式執行期仲裁（慢 20～100 倍、買不到決定性）。spec B.3.1 新增含三類資料的表。 |
-| `v8-arch-kernel-despawn-not-writer` | 2026-11-11（側邊會話轉述，spec K.3 第 4 項）。採規格：Despawn 不算獨占寫者、不產生衝突邊；(c) 由 Z5 保護；F.2 套用順序寫死（hook 佇列 → despawn → remove → spawn → insert → OnAdd → resource），despawn 依 id 升冪、冪等、對窗開始不存在的 id 無作用；despawn 先於 spawn 為同窗同 id 重連。案例（玩家 10 死亡又退出、玩家 7 擊殺成立）寫進 target/world §4。 |
+| `v8-arch-kernel-despawn-not-writer` | 2026-11-11（側邊會話轉述，spec K.3 第 4 項）。採規格：Despawn 不算獨占寫者、不產生衝突邊；(c) 由 Z5 保護；F.2 套用順序寫死（hook 佇列 → despawn → remove → spawn → insert → OnAdd → resource），despawn 依 id 升冪、冪等、對窗開始不存在的 id 無作用；despawn 先於 spawn 為同窗同 id 重連。案例（玩家 10 死亡又退出、玩家 7 擊殺成立）寫進 target/world §4。 （2026-11-14 補出處：這一項使用者的原話在會話 664b10a9，2026-11-11 10:43～12:19，摘錄見 `v8-arch-gyo2-sync-order-keep`。） |
 | `v8-arch-kernel-b-reads-c-ordered` | 2026-11-11（側邊會話轉述，spec K.3 第 5 項）。採規格：讀 (c) 的 (b) System 必須與 (c) 寫者有顯式順序，否則 D-E8；慣例「呈現放模擬之後的 stage」記為限制 LIM-1（成本在呈現 System 數量，產品線遷移時確認；修改條件 K.2 第 3 條）。使用者另要求新架構文件有「限制與修改條件」集中頁 → `target/limits.zh-Hant.md`（LIM-1～LIM-4；位置待圖書管理員）。 |
 | `v8-arch-kernel-render-world-separate` | 2026-11-11（側邊會話轉述，spec K.3 第 6 項）。Client 的 Frame World 與 Render World 分開；渲染 World 自己的 Registry、只經 Extract 唯讀來源、無反饋由機制守（H-6、J-43、DI-KS 13）。理由：合起來看著簡單、代價很高。部件文件 target/runtime-composition.zh-Hant.md。 |
 | `v8-arch-kernel-delta-approved` | 2026-11-11（側邊會話轉述，spec K.3 第 7 項）。使用者同意 Architecture Delta 三處：architecture.md:136 禁令改為「Kernel 進 Engine（World／System／Scheduler／Executor）；plugin ABI 與動態載入仍禁」；entity-store DI 4 延伸到 insert／remove、DI 5 仍成立、DeferredChanges（3b）撤回；determinism.md §4.7 正式化。七項以 spec／mechanism 為計畫層一次書寫、各批引用。文件修改排進改造的第一個文件批。 |
@@ -41,8 +41,8 @@
 | `v8-arch-kernel-writer-unit-system` | 2026-11-11（側邊會話轉述，spec K.3 第 9 項）。獨占寫者以 System 計、Startup 不計；PvP 的 Body 依 entity-model 第 139 行分類拆欄，不併 System、不改 Shared、不採以 owner plugin 計。使用者：不拆的話架構改造就沒有意義。拆欄範圍與 golden 影響由 -audit 量。 |
 | `v8-arch-kernel-membership-in-tick` | 2026-11-11（側邊會話轉述，spec K.3 第 10 項）。採規格：Join／Leave 進 tick 內，Ingress 只寫請求進暫存（v0.3 N-8 起是 `MembershipRequests`，原記 InputRing），(c) 的 ApplyMembership 以 SpawnWithId／Despawn 生成與刪除；不為 Host 開 Z2／Z5 例外。後果（晚最多一 tick、golden 如 combat-rejoin 可能差一 tick 需重設基準）記為 LIM-5，產品線在遷移批確認；entity-model §5.2 改寫排進第一個文件批。 |
 | `v8-arch-kernel-time-sources` | 2026-11-11（側邊會話轉述，spec K.3 第 11 項，B6 結案）。(c) 區的時間只來自 World 的 domain tick 與被記錄的 boundary 輸入（HostClockSample、隨輸入進 ring 的到達時刻）；(c) System 自己讀時鐘仍禁止。mechanism §3.3 Executor 列已改（含圖）；determinism.md DI 4 不動；規則寫進 target/determinism.md。 |
-| `v8-arch-kernel-k3-12-14-15` | 2026-11-11（側邊會話轉述）。第 12 項：同步點套用順序照 F.2（與第 4 項一起）；第 14 項：v1 任何 Parallel 宣告＝D-E17，含只有 (b) 的 schedule（LIM-2）；第 15 項：事件只在該 domain 的 clock schedule 內讀寫（F-9）。 |
-| `v8-arch-kernel-result-errors` | 2026-11-11（側邊會話轉述，spec K.3 第 17 項，有變更）。不採常開檢查巨集，改 Go 式錯誤處理（原則：不靜默）：untyped 路徑回 Result<void, KernelError> 帶完整上下文；System 簽名改回 Result<void, KernelError>，包一層上下文回傳、不自己記錄；Executor 最外層只處理一次（記錄完整鏈一次、World Interrupted；日誌開關在 Executor 的 handler，Base::Result 仍純值）；release 也如此；~~debug 另在記錯當下呼叫 assertion handler~~（2026-11-12 刪，見 `v8-arch-kernel-break-hook`）。error-handling.md 加一列（Delta 已同意，排第一個文件批）。使用者接受 System 多一行回傳。部件文件 target/system-contract.zh-Hant.md、target/error-handling.md。 |
+| `v8-arch-kernel-k3-12-14-15` | 2026-11-11（側邊會話轉述）。第 12 項：同步點套用順序照 F.2（與第 4 項一起）；第 14 項：v1 任何 Parallel 宣告＝D-E17，含只有 (b) 的 schedule（LIM-2）；第 15 項：事件只在該 domain 的 clock schedule 內讀寫（F-9）。 （2026-11-14 補出處：這一項使用者的原話在會話 664b10a9，2026-11-11 10:43～12:19，摘錄見 `v8-arch-gyo2-sync-order-keep`。） |
+| `v8-arch-kernel-result-errors` | 2026-11-11（側邊會話轉述，spec K.3 第 17 項，有變更）。不採常開檢查巨集，改 Go 式錯誤處理（原則：不靜默）：untyped 路徑回 Result<void, KernelError> 帶完整上下文；System 簽名改回 Result<void, KernelError>，包一層上下文回傳、不自己記錄；Executor 最外層只處理一次（記錄完整鏈一次、World Interrupted；日誌開關在 Executor 的 handler，Base::Result 仍純值）；release 也如此；~~debug 另在記錯當下呼叫 assertion handler~~（2026-11-12 刪，見 `v8-arch-kernel-break-hook`）。error-handling.md 加一列（Delta 已同意，排第一個文件批）。使用者接受 System 多一行回傳。部件文件 target/system-contract.zh-Hant.md、target/error-handling.md。 （2026-11-14 補出處：使用者的原話在會話 664b10a9，2026-11-11 12:20～12:30，摘錄見 `v8-arch-gyo2-err-is-bug-world-readable`。） |
 | `v8-arch-kernel-rc1-rewrite` | 2026-11-11（側邊會話轉述，spec K.3 第 13 項）。使用者核准 RC 第 1 條改寫為三分項（(a) 判定 1 不成立→退回顯式宣告；(b) 經 World 的存取 debug 攔不到→核對層重寫；(c) 上線後兩次以上不屬範囲の限界的不符→頁保護或縮小「包」）。**K.3 全部 17 項定完**；對照表在 target/README。使用者：接下來照計畫，規格與文件更新 → -audit（事前宣告列 L1～L8）→ -spike-pageguard。 |
 | `v8-arch-kernel-audit-third-party` | 2026-11-11（側邊會話轉述）。第三方庫的開源方向在新架構下重核：併進 -audit（third_party/ 每庫一列，I.3 四問判葉子／包／服務，附親和與 zone；結論回寫 #176 判定總表標「依 spec v0.2 重核」）；World 儲存層借 EnTT 或自寫不在 audit 做，等 World 實作批用 W-1～W-11 核對；#176 D2 等 DET-1。 |
 | `v8-arch-kernel-determinism-recheck` | 2026-11-11（側邊會話轉述）。決定性分級契約在新架構下成立，不另開核對卡；四處小改照第一個文件批。-audit 產出加一節：逐模組 zone 判定回對 determinism.md §4 的區表，列漏的模組與標錯的區，交使用者，不改契約。 |
@@ -84,6 +84,8 @@
 | `v8-arch-loading-schedule` | 2026-11-11（側邊會話轉述）。Loading schedule 契約七點（見現況區 2026-11-11 條目）。 |
 | `v8-arch-naming` | 2026-11-11（側邊會話轉述）。命名規範五條（target/naming）。 |
 | `v8-arch-kernel-first-batches` | 2026-11-11。規格（`v8-arch-kernel-spec`，ultracode）、spike（`v8-arch-kernel-spike`）、審查（`v8-arch-kernel-audit`）同時開，audit 等 spec；全部由主會話控制（`v8-arch-kernel-control`）。模型／檔位見 README。 |
+
+2026-11-14 起 GYO2 線的決定（`v8-arch-engine-scope-general`、`v8-arch-gyo2-…`、`v8-arch-rebuild-…` 等三十列）搬到 [target/v2/HANDOFF.md](../../target/v2/HANDOFF.md)。
 
 ## 未定
 
@@ -204,7 +206,11 @@
 
 - 2026-11-13 `v8-arch-adapter-plugins-plan` 複核後的兩次修訂（Opus／high）：第二次照 `v8-arch-adapter-plugins-review` 與 `v8-arch-json-yyjson-raw-number` 改寫（configure 錯誤 9→3、補遺二守衛 7→3、產品側棘輪與白名單刪除、json-adapter 改非條件、新增規劃批 B1 `v8-arch-engine-own-plugins-plan`）；**判定 6 (c) 的 Fable／high 檢查一次**：blocker 4／should 18／nit 7（主要：浮點 `from_chars` 在 macOS 13.3 不可用、shader 工具搬家造成共通 build → plugin 的邊、plugins-editor 的刪除與批序矛盾）；第三次修訂處置全部，B-1、B-3 交使用者後定（`v8-arch-json-fast-float`、`v8-arch-shader-compiler-in-sdl-plugin`）。重算：37 批、非條件 701～1,450 h、關鍵路徑 333～696 h；RC-11 錨點 1,299 h 不調、照實寫超出 151 h；U4 當時接受的代價 70～153 h 現為 116～250 h（知悉）。往產品加步驟的規則照實列 7 條（規劃稿文末），其中 2 條是使用者已定的 Feature 本身。round2 那一句（assets-core 只依賴 world-exec／loading）改為「assets-core 的結束另依賴 plugins-foundation 段 (i)」（未決 16 (a)）。**仍待定、要在指定批之前決定**：`sdl_imgui` 的依賴與登記表達、DI 2 增補第三點與 R3 的關係、產品 System 經 plugin build 函式登記與 R3 的張力、依賴者對 SDL 型別能做什麼、RC-8 對 B1、json-adapter 混進 G2b 基線、json-adapter→adapters-relocate 的串行、Gateway 的 Go module owner 表達（規劃稿處置記錄 S-1、S-3、S-5、S-8、S-9、S-12、S-14）。
 
+- 2026-11-14 之後（全局計畫審計、凍結、`v8-arch-rebuild`、gyo2 上的機制）的經過搬到 [target/v2/HANDOFF.md](../../target/v2/HANDOFF.md) 的〈經過〉。
+
 ## 下一步
+
+- **GYO2 線**（`v8-arch-rebuild`）的下一步見 [target/v2/HANDOFF.md](../../target/v2/HANDOFF.md)。
 
 - 並行線：J-17 掃描器線（任務卡已開始；等它的清單格式草案來核定）、圖書管理員（已確認職責，等使用者「開始」）、CI 準備卡（`v8-arch-kernel-ci-readiness`，已開始）、產品線前置兩批（交接卡 `docs/object_fps_pvp/plans/v8/kernel-prep.zh-Hant.md`；`-detect` 可開、`-zones` 等 J-17 基線）。
 - 架構師線的下一批：遷移批規劃（§3 Delta 計畫層七項、以 audit 的成本形狀分批、plugin 邊界）＋ A.6 修訂吸收 pageguard 的 11 點；等 J-17 清單格式核定與 CI 卡的結論一起排。

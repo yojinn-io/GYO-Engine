@@ -1,27 +1,24 @@
-#include "gyo/voxel_map_editor/Visibility.hpp"
-
-#include "engine/math/scalar/Scalar.hpp"
+#include "voxel_map_editor/Visibility.hpp"
 
 #include <algorithm>
 
-namespace Gyo::Tools::VoxelMapEditor {
-
-namespace Math = Engine::Math;
-
-ChunkView MakeChunkView(const Math::Matrix4& clip, const Math::Vec3 center, const float drawDistance) noexcept {
-    return {Math::MakeFrustum(clip), center, drawDistance};
-}
-
+namespace voxel_map_editor {
 namespace {
+
+namespace Math = GYO::Engine::Math;
 
 // Squared distance in x and z from the center to the box's nearest point.
 float FlatDistance2(const Math::Vec3 center, const Math::Aabb& box) noexcept {
-    const float dx = Math::Max(Math::Max(box.minimum.x - center.x, center.x - box.maximum.x), 0.0F);
-    const float dz = Math::Max(Math::Max(box.minimum.z - center.z, center.z - box.maximum.z), 0.0F);
+    const float dx = std::max({box.minimum.x - center.x, center.x - box.maximum.x, 0.0F});
+    const float dz = std::max({box.minimum.z - center.z, center.z - box.maximum.z, 0.0F});
     return dx * dx + dz * dz;
 }
 
 } // namespace
+
+ChunkView MakeChunkView(const Math::Matrix4& clip, const Math::Vec3 center, const float drawDistance) noexcept {
+    return {Math::MakeFrustum(clip), center, drawDistance};
+}
 
 bool Draws(const ChunkView& view, const Math::Aabb& box) noexcept {
     if (FlatDistance2(view.center, box) > view.drawDistance * view.drawDistance) return false;
@@ -33,17 +30,17 @@ std::optional<std::pair<Vec3i, Vec3i>> ChunkBounds(const GridDocument& document)
     for (const auto& [at, chunk] : document.chunks) {
         Vec3i low{};
         Vec3i high{};
-        for (int axis = 0; axis < 3; ++axis) {
-            low[axis] = at[axis] * ChunkSize;
-            high[axis] = low[axis] + ChunkSize;
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            low[axis] = at[axis] * kChunkSize;
+            high[axis] = low[axis] + kChunkSize;
         }
         if (!bounds) {
             bounds = {low, high};
             continue;
         }
-        for (int axis = 0; axis < 3; ++axis) {
-            bounds->first[axis] = Math::Min(bounds->first[axis], low[axis]);
-            bounds->second[axis] = Math::Max(bounds->second[axis], high[axis]);
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            bounds->first[axis] = std::min(bounds->first[axis], low[axis]);
+            bounds->second[axis] = std::max(bounds->second[axis], high[axis]);
         }
     }
     return bounds;
@@ -55,20 +52,20 @@ float FrameDistance(const std::optional<std::pair<Vec3i, Vec3i>>& bounds, const 
         extent = {static_cast<float>(bounds->second[0] - bounds->first[0]),
                   static_cast<float>(bounds->second[1] - bounds->first[1]),
                   static_cast<float>(bounds->second[2] - bounds->first[2])};
-    return Math::Max(Math::Length(extent) * cellSize * 0.9F, 4.0F * cellSize);
+    return std::max(Math::Length(extent) * cellSize * 0.9F, 4.0F * cellSize);
 }
 
 ZoomRange ZoomLimits(const std::optional<std::pair<Vec3i, Vec3i>>& bounds, const float cellSize) noexcept {
     const float minimum = 2.0F * cellSize;
-    return {minimum, Math::Max(FrameDistance(bounds, cellSize), minimum)};
+    return {minimum, std::max(FrameDistance(bounds, cellSize), minimum)};
 }
 
 float ClampZoom(const float distance, const ZoomRange& range) noexcept {
-    return Math::Clamp(distance, range.minimum, range.maximum);
+    return std::clamp(distance, range.minimum, range.maximum);
 }
 
 float DrawDistanceFor(const float panelDistance, const float cameraDistance) noexcept {
-    return Math::Max(panelDistance, cameraDistance * DrawDistancePerCameraDistance);
+    return std::max(panelDistance, cameraDistance * kDrawDistancePerCameraDistance);
 }
 
 ChosenChunks ChooseChunks(const ChunkView& view, const std::span<const Math::Aabb> boxes, const std::size_t maxChunks) {
@@ -88,4 +85,4 @@ ChosenChunks ChooseChunks(const ChunkView& view, const std::span<const Math::Aab
     return chosen;
 }
 
-} // namespace Gyo::Tools::VoxelMapEditor
+} // namespace voxel_map_editor

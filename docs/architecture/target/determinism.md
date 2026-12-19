@@ -2,7 +2,7 @@
 
 > Status: target, not implemented
 
-Updated 2026-11-13 (`v8-arch-a6-revision`). Owner: architecture (architect session). English because the file it will replace is English.
+Updated 2026-11-22 (`v8-arch-gyo2-authority-rollback` step 7: Design Invariant 1 removed with kernel DI-KS 8, Design Invariant 2 without zones; approved by the user on 2026-11-22); 2026-11-20 (`v8-arch-gyo2-time-events` step 6: the kernel has no clock and no domain tick; the tick is the time Module's `Tick` in `engine/modules/world_time`. Sections 4.7b and 11 and Design Invariant 2 follow; the final text of the invariant is settled at the merge approval); 2026-11-13 (`v8-arch-a6-revision`). Owner: architecture (architect session). English because the file it will replace is English.
 
 This page now carries two things:
 
@@ -110,13 +110,13 @@ Legacy section 4.2a (animation advance entering the digest's `animations` segmen
 ### 4.7a Content identity and contract-data parsing paths (inside; added 2026-11-11, `v8-arch-determinism-table-fix`)
 
 Two (c) paths the table missed, named by what they are rather than by the library (`target/naming.zh-Hant.md`):
-- **Content identity**: the SHA-256 over converted content (`AnimationContentDigest`, `ArenaContentDigest`, section 4.9). Evidence: `engine/base` `Sha256` is the hash; the inputs are the converted bytes. Pays: byte-identical converted content on both ends (section 6 for ufbx). Guard: section 4.9's join-time comparison.
-- **Contract-data parsing**: the strict JSON parse that turns `gyo.*` documents into runtime values (section 4.6). Evidence: `engine/base` `StrictJson`; decimals through `strtod`. Pays: the same document yields the same values on every platform. Guard: VoxelMesh and MapMarkers goldens (section 4.6).
+- **Content identity**: the SHA-256 over converted content (`AnimationContentDigest`, `ArenaContentDigest`, section 4.9). Evidence: `engine/core/base` `Sha256` is the hash; the inputs are the converted bytes. Pays: byte-identical converted content on both ends (section 6 for ufbx). Guard: section 4.9's join-time comparison.
+- **Contract-data parsing**: the strict JSON parse that turns `gyo.*` documents into runtime values (section 4.6). Evidence: `engine/core/base` `StrictJson`; decimals through `strtod`. Pays: the same document yields the same values on every platform. Guard: VoxelMesh and MapMarkers goldens (section 4.6).
 
 ### 4.7b Fixed-step accumulator and the host clock sample (added 2026-11-11, `v8-arch-determinism-table-fix`)
 
-- **Fixed-step accumulator** (today `FixedTickRuntime`'s double accumulator; under the mechanism the runner plugin's accumulator, spec G-6; the "B5" below is the spec's revision tag B5, not a section): decides how many FixedUpdate runs happen this wake-up. It is (b): the count is host timing, not simulation state; the domain tick itself is advanced by the clock schedule (spec B5). Today's double accumulator and `deltaSeconds` are described in spec G-6; the product's step length becomes an integer `FixedStep{stepNs}`.
-- **Host clock sample** (today `engine/time` read through `now_()` callbacks; under the mechanism the `HostClockSample` boundary resource, spec G.2): time is an input to the host-judgement zone, sampled once per wake-up and recorded, never read inside (c) (spec K.3 item 11; section 11 of this page). Pays: the sample is replayable. Guard today: the digest runner's scripted clock (section 2); target guards (not yet implemented): spec J-39, J-17.
+- **Fixed-step accumulator** (today `FixedTickRuntime`'s double accumulator; under the mechanism the time Module's integer `TickAccumulator` in `FixedTime`, `engine/modules/world_time`, since `v8-arch-gyo2-time-events`; the "B5" below is the spec's revision tag B5, not a section): decides how many FixedUpdate runs happen this wake-up. It is (b): the count is host timing, not simulation state; the tick itself is the time Module's `Tick`, advanced once per fixed step by `RunOneFixedStep` (the kernel's clock schedule of spec B5 is gone). Today's double accumulator and `deltaSeconds` are described in spec G-6; the product's step length becomes an integer `FixedStep{stepNs}`.
+- **Host clock sample** (today `engine/core/time` read through `now_()` callbacks; under the mechanism the `HostClockSample` boundary resource, spec G.2): time is an input to the host-judgement zone, sampled once per wake-up and recorded, never read inside (c) (spec K.3 item 11; section 11 of this page). Pays: the sample is replayable. Guard today: the digest runner's scripted clock (section 2); target guards (not yet implemented): spec J-39, J-17.
 
 
 ### 4.8 Math (`GYO::Math`, inside wherever called)
@@ -131,35 +131,39 @@ Two (c) paths the table missed, named by what they are rather than by the librar
 - `ArenaContentDigest` (`Arena.cpp:174-198`): fourteen arena members, decimals parsed by `strtod`, the expanded walls as float bits; compared at join; pinned by `ArenaDigestTests` on every L1 platform.
 - Missing: a literal golden of the product animation digest on every L1 platform (E5, half a day); long term, pose data produced by a tool and read through a data contract, so the runtime runs no FBX conversion at all (the Engine does not carry tool duties).
 
-## 10. Zones are declared contracts, checked at startup
+## 10. Zones: removed in batch 4
 
-Every System, component, resource and event declares `zone ∈ {C, B}`; there is no default (spec S-6). The Kernel does not decide zones, it checks the declarations against each other (rules Z1 to Z8, spec §G.1): a zone=C System's whole access set (reads, writes, membership filters, events, deferred writes, run conditions, set reads) lies in zone=C data; zone=C data is written only by zone=C Systems or hooks, with the single exception of ingress Systems writing `role = Input` data in the ingress stage; zone=C Systems have no effects except the write-only `Diagnostics` sink (`DiagnosticsWriter<T>`, spec S-8 v0.3: one-way (c) to (b), not World data, no conflict edges), no `Local`, no change filters, no `ExclusiveWorld`; `role = Input` data is `rollback = No`. A violation is a startup error, not a runtime check.
+Until batch 4 every System and data type declared `zone ∈ {C, B}` and the kernel checked the declarations against each other at startup (rules Z1 to Z8, spec §G.1). Batch 4 (`v8-arch-gyo2-authority-rollback`) removed zones, roles and the kernel's rollback flag: the kernel no longer knows which data decide the game (DI 1 below; authority [DI-A 2](v2/authority.zh-Hant.md#di-a-2)). What the zone rules protected is now declared and checked by the Modules that own it:
 
-## 11. Where (c) code may take time from (user decision 2026-11-11, spec K.3 item 11)
+- Decision data are what the author registers through the authority Module (`authority.Component<T>`, `Resource<T>`, `Message<M>`, `Mark<T>`); the server-authority strategy checks them against the rollback Module's public registrations at startup (AU-E5 to AU-E9: the tick's one source, Z6, Z8, D-E15, nested schedules).
+- The write-side rules that kept (b) code from writing (c) data are gone, not moved (authority declaration 15.3: the server authority does not count writers).
+- Whether both ends run the same decision code is the consistency fingerprint's job (authority DI-A 5), not a startup error.
 
-A zone=C System may read time from exactly two sources:
+## 11. Where decision code may take time from (user decision 2026-11-11, spec K.3 item 11)
 
-1. **The World's domain tick** (`tick[domain]`, advanced only by the first step of that domain's clock schedule; inside the rollback snapshot).
-2. **Recorded boundary inputs**: zone=C, `role = Input` resources and columns written by the Host while the World is `Ready` or by an ingress System in the ingress stage, and therefore replayable from a record. Today's shapes: `HostClockSample` (the Host samples the clock once per wake-up and writes it), and the arrival time carried with every inbound message (`LinkInputInbound = {arrivalNs, bytes}`, written into `InputRing[tick]` by ingress).
+Code that writes decision data may read time from exactly two sources:
 
-A zone=C System reading a clock itself stays forbidden: wall-clock resources such as `FrameTime` are `external`, zone=B, and rule Z1 keeps (c) away from them; `<chrono>` in a (c) source file is caught by the source-file scan (spec J-17). A System other than ingress declaring a write to a boundary resource, or any System declaring a write to the domain tick, is a startup error (spec J-39).
+1. **The tick**: the time Module's `Tick` Resource (`engine/modules/world_time`, world-time WT-3), advanced only by its fixed-step functions; the kernel keeps no clock since `v8-arch-gyo2-time-events`. Under the server-authority strategy only the time Module's drivers write it (AU-E5), and it is the one decision datum that does not roll back (a resimulation moves it back itself; authority 5.11).
+2. **Recorded boundary inputs**: values written from outside the steps (by the Host while the World is `Ready`, or by an entry System registered with `authority.Ingress`) and recorded by tick through the rollback Module's `rollback.Input<T>`, so a resimulation writes them back (batch 4 declaration section 21). Today's shapes: `HostClockSample` (the Host samples the clock once per wake-up and writes it), and the arrival time carried with every inbound message.
 
-This resolves the conflict between the concept document (`mechanism.zh-Hant.md` §3.3, formerly "time comes only from the tick") and the current contract's DI 4 ("the tick, or a clock injected"): the mechanism text was amended; DI 4 stands. The host-judgement zone (section 2) needs arrival timing and stays (c); its inputs are now data in the ring rather than a clock callback into the tick.
+Decision code reading a clock itself stays forbidden: `<chrono>` and `engine/core/time` in a listed source file are caught by the source-file scan (`tests/common/authority_scan`, format `gyo.authority-sources`). No startup check stops a System from writing a boundary input any more (the kernel's J-39 left with the zones); an input written in a resimulated step is still reported by AU-E6 unless its history is kept.
+
+This resolves the conflict between the concept document (`mechanism.zh-Hant.md` §3.3, formerly "time comes only from the tick") and the current contract's DI 4 ("the tick, or a clock injected"): the mechanism text was amended; DI 4 stands. The host-judgement zone (section 2) needs arrival timing; its inputs are data recorded by tick rather than a clock callback into the tick.
 
 ## 12. Randomness
 
-Random state is a per-entity zone=C component with `rollback = Yes` (entity-model E-10's `Brain.rngState`), seeded by the product and included in the digest. The Kernel provides no random source; a single shared resource was rejected because replaying one entity's order change would disturb every other entity's sequence (spec appendix X20).
+Random state is a per-entity decision component that rolls back (`authority.Component<T>`, registered on the author's behalf as `rollback.Component<T>`) (entity-model E-10's `Brain.rngState`), seeded by the product and included in the digest. The Kernel provides no random source; a single shared resource was rejected because replaying one entity's order change would disturb every other entity's sequence (spec appendix X20).
 
-## 13. The four contracts of a (c) zone (spec §G.2)
+## 13. The four contracts of decision code (spec §G.2)
 
-Serialised execution is necessary, not sufficient (PR #177: the predicted core is serialised today and still shows 1 to 4 ULP differences). A (c) zone rests on one contract in each of four places:
+Serialised execution is necessary, not sufficient (PR #177: the predicted core is serialised today and still shows 1 to 4 ULP differences). Decision code rests on one contract in each of four places:
 
 | Place | Contract | Guards |
 |---|---|---|
 | World | iteration ascending by key; references invalid after a sync point; structural changes only through the deferred queue during a run; queue applied in the fixed order; allocator monotonic and serialised by conflict analysis; no hash or address order | spec J-2, J-3, J-4, J-8, J-9, J-31, J-32 |
-| Executor | one Plan per schedule, (c) ambiguity is a startup error; Serial by default, Parallel only with a bit-identical guard; time from section 11; randomness from section 12 | spec J-20, J-22, J-27, J-39 |
+| Executor | one Plan per schedule, ties by registration order (an ambiguous pair is an error only under `RequireExplicitOrder`); Serial by default, Parallel only with a bit-identical guard; time from section 11; randomness from section 12 | spec J-20, J-22, J-27 |
 | Ingress | external messages enter only through the Link family of inbound Resources (and assets through `AssetInbox`); only ingress Systems write the role=Input staging (`InputRing[tick]`, `MembershipRequests`, `AssetStaging`); arrival time is data; (c) Systems never touch `Link`; in replay the ring is read-only | spec J-40, J-41, J-42 |
-| Math / build | current contract DI 3 (no contraction, no FMA or ISA intrinsics, no fast-math, exact libm only, Math's own transcendental functions after E1); the Kernel cannot check this, it only emits the list of (c) source files for the scan | current contract E0 to E5; spec J-17 |
+| Math / build | current contract DI 3 (no contraction, no FMA or ISA intrinsics, no fast-math, exact libm only, Math's own transcendental functions after E1); the Engine cannot check this, the authority Module only emits the list of decision source files for the scan (`ExportAuthoritySources`) | current contract E0 to E5; spec J-17 |
 
 ## Design Invariants
 
@@ -167,9 +171,9 @@ In force: approved by the user on 2026-11-13 (kernel HANDOFF `v8-arch-target-di-
 
 Item numbers are unchanged. An item marked "bound by kernel DI-KS n" has its full text only in that clause of the kernel page; the others are specific to this component.
 
-1. **Zones are declared, never defaulted, and checked at startup**: bound by kernel [DI-KS 8](kernel.zh-Hant.md#di-ks-8): **full text and guards are in that clause; read it before changing this component**.
-2. **(c) time comes only from the domain tick and recorded boundary inputs.** The kernel half (a boundary resource is written only by the Host while the World is `Ready` or by an ingress System in the ingress stage; the domain tick is advanced only by the first step of its clock schedule and is written by no System and not by the Host directly; a startup error otherwise) is kernel [DI-KS 8](kernel.zh-Hant.md#di-ks-8), required reading. Specific to this page, binding products and Hosts: no (c) source file reads a clock (`<chrono>`, `engine/time`); the Host samples the clock once per wake-up and records it as `HostClockSample`; the arrival time travels with each inbound message as data. Guards: the source-file scan over the product's (c) lists (spec J-17, `docs/architecture/zone-c-sources.zh-Hant.md`); the digest runner's scripted clock; review.
-3. **(c) randomness is per-entity rollback state seeded by the product.** The kernel half (the kernel has no random source) is kernel [DI-KS 15](kernel.zh-Hant.md#di-ks-15), required reading. Specific to this page, binding products: random state is a zone=C component with `rollback = Yes`, seeded by the product and included in its digest; no shared random resource. Guard: the product's digest.
+1. ~~**Zones are declared, never defaulted, and checked at startup**~~ **Removed in batch 4**: kernel [DI-KS 8](kernel.zh-Hant.md#di-ks-8) is removed (`v8-arch-gyo2-authority-rollback`); the kernel has no zones and checks no reads or writes at startup. What moved: in a World that picks the server-authority strategy, decision data written on a resimulated schedule must be rollback state or Derived (Z6), a decision input must not be (Z8), and only the time Module's drivers write `Tick`: authority AU-E6, AU-E7 and AU-E5 ([authority page](v2/authority.zh-Hant.md) section 3). The rest of the zone rules is not carried anywhere. The item number is kept. (approved by the user on 2026-11-22, `v8-arch-gyo2-authority-rollback`)
+2. **Decision time comes only from the tick and recorded boundary inputs.** The kernel half (boundary resources written only by the Host or an ingress System, a startup error otherwise) is removed with kernel [DI-KS 8](kernel.zh-Hant.md#di-ks-8) in batch 4 (`v8-arch-gyo2-authority-rollback`; confirmation list item 11): no startup check guards it any more. The tick is the time Module's `Tick`, not the kernel's (world-time [WT-3](v2/world-time.zh-Hant.md#wt-3)); under the server-authority strategy only the time Module's drivers write it (AU-E5). A recorded input value goes through the rollback Module's `rollback.Input<T>` (history by tick, written back before each resimulated step; batch 4 declaration section 21); the Host clock sample is the network Module's or the product's, and adjusts the real time or target tick fed to the time Module, not the history. Specific to this page, binding products and Hosts: no decision source file reads a clock (`<chrono>`, `engine/core/time`); the Host samples the clock once per wake-up and records it as `HostClockSample`; the arrival time travels with each inbound message as data. Guards: the source-file scan over the product's source lists (`tests/common/authority_scan`, format `gyo.authority-sources`, `docs/architecture/authority-sources.zh-Hant.md`; the export moved to the authority Module); the digest runner's scripted clock; review. (approved by the user on 2026-11-22, `v8-arch-gyo2-authority-rollback`)
+3. **(c) randomness is per-entity rollback state seeded by the product.** The kernel half (the kernel has no random source) is kernel [DI-KS 15](kernel.zh-Hant.md#di-ks-15), required reading. Specific to this page, binding products: random state is a decision component that rolls back (authority registration, on-behalf rollback registration), seeded by the product and included in its digest; no shared random resource. Guard: the product's digest. (approved by the user on 2026-11-22, `v8-arch-gyo2-authority-rollback`)
 
 ### Replacement Criteria
 

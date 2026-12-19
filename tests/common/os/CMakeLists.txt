@@ -1,20 +1,78 @@
 # Tests of the OS layer (docs/architecture/os.md). This is the one common test
 # directory allowed to assert per OS; the boundary guard does not scan it.
-add_executable(gyo_os_tests OsErrorTests.cpp FilesTests.cpp FileWriterTests.cpp FileChangeTests.cpp
-    ProcessTests.cpp ConsoleTests.cpp ThreadTests.cpp)
+add_executable(gyo_os_tests OSErrorTests.cpp FilesTests.cpp FileWriterTests.cpp FileChangeTests.cpp
+    ProcessTests.cpp RunTests.cpp MachineTests.cpp ConsoleTests.cpp ThreadTests.cpp WakeSignalTests.cpp DatagramSocketTests.cpp
+    StreamSocketTests.cpp CaseTiming.cpp)
 # GYO::Threads: ThreadTests reads a role's priority back on the role's thread.
-target_link_libraries(gyo_os_tests PRIVATE GYO::Os GYO::Threads gyo_test_support doctest::doctest)
+target_link_libraries(gyo_os_tests PRIVATE GYO::OS GYO::Threads gyo_test_support doctest::doctest)
 add_test(NAME gyo_os_tests COMMAND gyo_os_tests)
+# The program Process::Run's tests start (RunProbe.cpp).
+add_executable(gyo_os_run_probe RunProbe.cpp)
+target_compile_features(gyo_os_run_probe PRIVATE cxx_std_20)
+find_package(Threads REQUIRED)
+target_link_libraries(gyo_os_run_probe PRIVATE Threads::Threads)
+add_dependencies(gyo_os_tests gyo_os_run_probe)
+target_compile_definitions(gyo_os_tests PRIVATE GYO_OS_RUN_PROBE="$<TARGET_FILE:gyo_os_run_probe>")
+# A loopback TCP listener for tests of StreamSocket and what is built on it (the http Module, a game's calls to its
+# services): the header is neutral, the native socket code stays here in tests/common/os.
+add_library(gyo_test_loopback_listener STATIC LoopbackListener.cpp)
+target_include_directories(gyo_test_loopback_listener PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/listener_include")
+target_link_libraries(gyo_test_loopback_listener PUBLIC GYO::OS)
+if(WIN32)
+    target_link_libraries(gyo_test_loopback_listener PRIVATE ws2_32)
+    target_compile_definitions(gyo_test_loopback_listener PRIVATE NOMINMAX)
+endif()
+target_link_libraries(gyo_os_tests PRIVATE gyo_test_loopback_listener)
 set_tests_properties(gyo_os_tests PROPERTIES LABELS "cpu" TIMEOUT 60)
+# CaseTiming.cpp (v8-arch-gyo2-os-test-timeout) times each case and keeps the
+# log of a failed, slow or killed run here; it changes no check.
+set(gyo_os_case_timing_dir "${CMAKE_CURRENT_BINARY_DIR}/case-timing")
+target_compile_definitions(gyo_os_tests PRIVATE GYO_OS_CASE_TIMING_DIR="${gyo_os_case_timing_dir}")
+
+# FileWatch (Design Invariant 12; render-pipeline declaration 20, O1 and W4): its
+# own executable, so the OFF build (GYO_FILE_WATCH off, L1's core step and the
+# macOS and Windows OFF builds) builds and runs it alone. With the option on it
+# also reaches engine/os's internal queue and file-system table (pure parts).
+add_executable(gyo_os_file_watch_tests FileWatchTests.cpp)
+target_link_libraries(gyo_os_file_watch_tests PRIVATE GYO::OS doctest::doctest)
+target_compile_definitions(gyo_os_file_watch_tests PRIVATE DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+    GYO_TEST_FILE_WATCH=$<BOOL:${GYO_FILE_WATCH}>)
+if(GYO_FILE_WATCH)
+    target_include_directories(gyo_os_file_watch_tests PRIVATE "${GYO_REPOSITORY_ROOT}/engine/core/os/src")
+endif()
+if(MSVC)
+    target_compile_definitions(gyo_os_file_watch_tests PRIVATE NOMINMAX)
+endif()
+add_test(NAME os.file_watch COMMAND gyo_os_file_watch_tests)
+set_tests_properties(os.file_watch PROPERTIES LABELS "cpu" TIMEOUT 60 FAIL_REGULAR_EXPRESSION "test cases: +0 [|]")
+
+# The wait fallback (src/sys/linux/WakeSignal.cpp) uses the standard library only,
+# so it also builds on macOS: the same WakeSignalTests run against it here, and
+# its mutants are killed on a developer's Mac too. It does not link gyo_os, so
+# no executable holds two definitions of WakeSignal::Impl.
+if(NOT WIN32)
+    add_executable(gyo_os_wake_fallback_tests WakeSignalTests.cpp CaseTiming.cpp
+        "${GYO_REPOSITORY_ROOT}/engine/core/os/src/sys/linux/WakeSignal.cpp")
+    target_include_directories(gyo_os_wake_fallback_tests PRIVATE "${GYO_REPOSITORY_ROOT}/engine/core/os/include")
+    target_compile_definitions(gyo_os_wake_fallback_tests PRIVATE
+        GYO_WAKE_SIGNAL_FALLBACK=1 DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
+        GYO_OS_CASE_TIMING_DIR="${gyo_os_case_timing_dir}")
+    target_compile_features(gyo_os_wake_fallback_tests PRIVATE cxx_std_20)
+    find_package(Threads REQUIRED)
+    target_link_libraries(gyo_os_wake_fallback_tests PRIVATE GYO::Base Threads::Threads gyo_test_support
+        doctest::doctest)
+    add_test(NAME os.wake_fallback COMMAND gyo_os_wake_fallback_tests)
+    set_tests_properties(os.wake_fallback PROPERTIES LABELS "cpu" TIMEOUT 60)
+endif()
 
 # Design Invariant 4 (Windows side): the public headers reach no Windows header
 # and define no min or max. A separate executable, since the check must run
 # before doctest's own windows.h.
-add_executable(gyo_os_header_tests OsHeaderHygieneTests.cpp)
-target_link_libraries(gyo_os_header_tests PRIVATE GYO::Os doctest::doctest)
+add_executable(gyo_os_header_tests OSHeaderHygieneTests.cpp)
+target_link_libraries(gyo_os_header_tests PRIVATE GYO::OS doctest::doctest)
 target_compile_definitions(gyo_os_header_tests PRIVATE
-    GYO_OS_INCLUDE_DIR="${GYO_REPOSITORY_ROOT}/engine/os/include"
-    GYO_OS_HYGIENE_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/OsHeaderHygieneTests.cpp")
+    GYO_OS_INCLUDE_DIR="${GYO_REPOSITORY_ROOT}/engine/core/os/include"
+    GYO_OS_HYGIENE_SOURCE="${CMAKE_CURRENT_SOURCE_DIR}/OSHeaderHygieneTests.cpp")
 add_test(NAME os.header_hygiene COMMAND gyo_os_header_tests)
 set_tests_properties(os.header_hygiene PROPERTIES LABELS "cpu" TIMEOUT 60)
 
@@ -31,7 +89,7 @@ set_tests_properties(os.boundary_guard os.boundary_guard_selftest PROPERTIES LAB
 # is started by console_check.py, which exits 77 for a check this runner cannot
 # run (CTest shows it as skipped, so a gap stays visible).
 add_executable(gyo_os_console_probe ConsoleProbe.cpp)
-target_link_libraries(gyo_os_console_probe PRIVATE GYO::Os)
+target_link_libraries(gyo_os_console_probe PRIVATE GYO::OS)
 set(gyo_os_console_checks arguments shutdown)
 if(WIN32)
     list(APPEND gyo_os_console_checks ctrl-c close)
@@ -44,16 +102,22 @@ foreach(check IN LISTS gyo_os_console_checks)
     set_tests_properties(os.console_${name} PROPERTIES LABELS "cpu" TIMEOUT 90 SKIP_RETURN_CODE 77)
 endforeach()
 
+include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectLinks.cmake")
 # The OS layer is the lowest layer above GYO::Base: its links, private and
 # interface alike, are exactly GYO::Base and OS system libraries (Design
-# Invariant 3): on Windows shell32 for CommandLineToArgvW (D49), elsewhere the
-# thread library for pthread_setname_np (D69).
-# gyo_expect_links is defined with the time tests, which configure first.
+# Invariant 3): on Windows shell32 for CommandLineToArgvW (D49) and
+# SHGetFolderPathW (v8-arch-gyo2-os-user-data) and ws2_32 for DatagramSocket
+# (v8-arch-gyo2-net-module step 0), elsewhere the thread library for
+# pthread_setname_np (D69) and the wait fallback's mutex and condition variable
+# (v8-arch-gyo2-os-wait).
 # Checked once the whole project is configured, so an edge added later from
 # another directory is seen too.
 function(gyo_expect_os_links)
     if(WIN32)
-        gyo_expect_links(gyo_os GYO::Base shell32)
+        gyo_expect_links(gyo_os GYO::Base shell32 ws2_32)
+    elseif(APPLE AND GYO_FILE_WATCH)
+        # FSEvents for FileWatch (Design Invariant 3, render-pipeline declaration 20).
+        gyo_expect_links(gyo_os GYO::Base Threads::Threads "-framework CoreServices")
     else()
         gyo_expect_links(gyo_os GYO::Base Threads::Threads)
     endif()
@@ -61,79 +125,9 @@ endfunction()
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_os_links)
 
 # Design Invariant 1: no target outside engine/os gets an OS-identifying compile
-# definition from CMake (a name such as GYO_WINDOWS or WIN32_LEAN_AND_MEAN, or a
-# $<PLATFORM_ID:...> condition), so no source can branch on the OS through one.
-# The definition's value is not read: paths and strings may contain any word.
-# Every target and directory under the scanned roots is checked, without naming
-# a product; engine/os, this directory and third_party may define them.
-# Definitions that name no OS but are set only on one OS (NOMINMAX) are not
-# identification and are allowed.
-function(gyo_os_definition_scope directory out relative_out)
-    file(RELATIVE_PATH relative "${GYO_REPOSITORY_ROOT}" "${directory}")
-    set(${relative_out} "${relative}" PARENT_SCOPE)
-    set(in_scope FALSE)
-    foreach(root IN LISTS GYO_OS_DEFINITION_ROOTS)
-        if(relative STREQUAL root OR relative MATCHES "^${root}/")
-            set(in_scope TRUE)
-        endif()
-    endforeach()
-    foreach(exempt IN LISTS GYO_OS_DEFINITION_EXEMPT)
-        if(relative STREQUAL exempt OR relative MATCHES "^${exempt}/")
-            set(in_scope FALSE)
-        endif()
-    endforeach()
-    set(${out} ${in_scope} PARENT_SCOPE)
-endfunction()
-function(gyo_os_check_definitions owner property entries)
-    foreach(entry IN LISTS entries)
-        set(name "${entry}")
-        if(property MATCHES "OPTIONS$")
-            # Only -D and /D options define macros.
-            if(NOT entry MATCHES "^[-/]D(.+)$")
-                continue()
-            endif()
-            set(name "${CMAKE_MATCH_1}")
-        endif()
-        string(REGEX REPLACE "=.*$" "" name "${name}")
-        string(TOUPPER "${name}" upper)
-        if(upper MATCHES "${GYO_OS_IDENTIFYING_NAME}" OR entry MATCHES "PLATFORM_ID")
-            message(FATAL_ERROR "OS definition guard: ${owner} ${property} has '${entry}'; only engine/os may "
-                                "identify the OS (Design Invariant 1, docs/architecture/os.md)")
-        endif()
-    endforeach()
-endfunction()
-function(gyo_os_walk_definitions directory)
-    gyo_os_definition_scope("${directory}" in_scope relative)
-    if(in_scope)
-        get_property(definitions DIRECTORY "${directory}" PROPERTY COMPILE_DEFINITIONS)
-        gyo_os_check_definitions("directory ${relative}" COMPILE_DEFINITIONS "${definitions}")
-        get_property(options DIRECTORY "${directory}" PROPERTY COMPILE_OPTIONS)
-        gyo_os_check_definitions("directory ${relative}" COMPILE_OPTIONS "${options}")
-        get_property(targets DIRECTORY "${directory}" PROPERTY BUILDSYSTEM_TARGETS)
-        foreach(target IN LISTS targets)
-            foreach(property IN ITEMS COMPILE_DEFINITIONS INTERFACE_COMPILE_DEFINITIONS
-                                      COMPILE_OPTIONS INTERFACE_COMPILE_OPTIONS)
-                get_target_property(values ${target} ${property})
-                if(values)
-                    gyo_os_check_definitions("${target}" ${property} "${values}")
-                endif()
-            endforeach()
-        endforeach()
-    endif()
-    get_property(children DIRECTORY "${directory}" PROPERTY SUBDIRECTORIES)
-    foreach(child IN LISTS children)
-        gyo_os_walk_definitions("${child}")
-    endforeach()
-endfunction()
-function(gyo_expect_no_os_definitions)
-    # Set here, not at file scope: the deferred call runs in the top directory's
-    # scope, and the helpers above see their caller's variables.
-    set(GYO_OS_DEFINITION_ROOTS engine apps tools build/acceptance tests)
-    set(GYO_OS_DEFINITION_EXEMPT engine/os tests/common/os)
-    set(GYO_OS_IDENTIFYING_NAME
-        "(^|[^A-Z0-9])(WIN32|WIN64|WINDOWS|WINNT|WINVER|APPLE|DARWIN|MACOS|MACOSX|OSX|IOS|LINUX|POSIX|UNIX|ANDROID|BSD|FREEBSD|OPENBSD|NETBSD|MINGW|MINGW32|MINGW64|CYGWIN|MSYS|EMSCRIPTEN)([^A-Z]|$)")
-    gyo_os_walk_definitions("${CMAKE_SOURCE_DIR}")
-endfunction()
+# definition from CMake, checked once the project is configured (the check is a
+# module so cmake.ProcessCodePage can run it on synthetic trees).
+include("${CMAKE_CURRENT_SOURCE_DIR}/OsDefinitionCheck.cmake")
 cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_no_os_definitions)
 
 # Design Invariant 11: every executable target under the scanned roots carries

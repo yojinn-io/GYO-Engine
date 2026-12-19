@@ -1,7 +1,8 @@
-#include "gyo/voxel_map_editor/Editing.hpp"
+#include "voxel_map_editor/Editing.hpp"
+
+#include "CellWalk.hpp"
 
 #include "engine/base/Error.hpp"
-#include "engine/math/linear/Vec2.hpp"
 
 #include <algorithm>
 #include <array>
@@ -10,13 +11,15 @@
 #include <span>
 #include <utility>
 
-namespace Gyo::Tools::VoxelMapEditor {
+namespace voxel_map_editor {
 namespace {
 
-namespace Math = Engine::Math;
+namespace Base = GYO::Engine::Base;
+namespace Math = GYO::Engine::Math;
+namespace VM = GYO::Engine::VoxelMap;
 
-Engine::Base::Err<VoxelMapError> Refuse(const VoxelMapErrorCode code, std::string message) {
-    return Engine::Base::Err(VoxelMapError::Make(code, std::move(message)));
+Base::Err<Error> Refuse(const ErrorCode code, std::string message) {
+    return Base::Err(Error::Make(code, std::move(message)));
 }
 
 std::string CellText(const Vec3i& cell) {
@@ -30,11 +33,11 @@ bool AnyCellUses(const GridDocument& document, const std::uint16_t block) {
     return false;
 }
 
-// The grid format decides what a document may hold (one validator): an edited
-// palette or shape library is kept only when its text reads back.
+// The grid format decides what a document may hold (one validator): an edited palette or shape library is kept only
+// when its text reads back.
 Result<void> CheckReadsBack(const GridDocument& document) {
     auto parsed = ParseGrid(WriteGrid(document));
-    if (!parsed) return Engine::Base::Err(std::move(parsed).error());
+    if (!parsed) return Base::Err(std::move(parsed).error());
     return {};
 }
 
@@ -45,13 +48,43 @@ std::optional<std::int32_t> FloorCell(const double value) {
     return static_cast<std::int32_t>(floored);
 }
 
-Math::Vec3 Unproject(const Math::Matrix4& inverse, const float x, const float y, const float z) {
-    const auto& m = inverse.values;
-    const float px = m[0] * x + m[4] * y + m[8] * z + m[12];
-    const float py = m[1] * x + m[5] * y + m[9] * z + m[13];
-    const float pz = m[2] * x + m[6] * y + m[10] * z + m[14];
-    const float pw = m[3] * x + m[7] * y + m[11] * z + m[15];
-    return {px / pw, py / pw, pz / pw};
+// The cell of the edit plane a ray (in relative cell coordinates) crosses, and where along it. The ray meets the
+// layer's far side when coming from above it and its near side when coming from below.
+struct PlaneCrossing final {
+    Vec3i cell{};
+    double t{};
+};
+
+std::optional<PlaneCrossing> CrossPlane(const GridDocument& document, const CellWalk& walk, const EditPlane& plane,
+                                        const std::int32_t maxCells) {
+    if (plane.axis < 0 || plane.axis > 2) return std::nullopt;
+    const auto a = static_cast<std::size_t>(plane.axis);
+    const auto& origin = walk.Origin();
+    const auto& direction = walk.Direction();
+    if (direction[a] == 0.0) return std::nullopt;
+    const double face = direction[a] < 0.0 ? plane.at + 1.0 : static_cast<double>(plane.at);
+    const double t = (face - origin[a]) / direction[a];
+    // Not behind the ray, and not beyond maxCells along it (a ray near the plane meets it far away).
+    if (!(t >= 0.0) || t > static_cast<double>(maxCells)) return std::nullopt;
+    PlaneCrossing crossing{{}, t};
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        if (axis == a) {
+            crossing.cell[axis] = plane.at;
+            continue;
+        }
+        const auto at = FloorCell(origin[axis] + t * direction[axis]);
+        if (!at) return std::nullopt;
+        crossing.cell[axis] = *at;
+    }
+    if (!CellInRange(document, crossing.cell)) return std::nullopt;
+    return crossing;
+}
+
+constexpr std::size_t kMaxRead = 64U * 1024U * 1024U;
+
+std::vector<std::byte> BytesOf(const std::string_view text) {
+    const auto bytes = AsBytes(text);
+    return {bytes.begin(), bytes.end()};
 }
 
 } // namespace
@@ -64,12 +97,19 @@ GridDocument NewGrid() {
 }
 
 bool CellInRange(const GridDocument& document, const Vec3i& cell) noexcept {
-    for (int axis = 0; axis < 3; ++axis) {
+    for (std::size_t axis = 0; axis < 3; ++axis) {
         const std::int64_t at = std::int64_t{cell[axis]} + document.origin[axis];
-        if (at < -CellLimit || at > CellLimit - 1) return false;
+        if (at < -kCellLimit || at > kCellLimit - 1) return false;
     }
     return true;
 }
+
+bool CellValueFits(const GridDocument& document, const Cell value) noexcept {
+    return value.block <= document.blocks.size() && value.orientation < kOrientationCount &&
+           !(value.block == 0 && value.orientation != 0);
+}
+
+// ---- EditSession
 
 EditSession::EditSession(GridDocument document) : document_(std::move(document)) {}
 
@@ -88,7 +128,7 @@ void EditSession::BeginStroke() {
 
 void EditSession::EndStroke() {
     if (!stroke_) return;
-    auto step = std::move(*stroke_);
+    CellStep step = std::move(*stroke_);
     stroke_.reset();
     // A cell set and set back in one drag is no change.
     std::erase_if(step.changes, [](const CellChange& change) { return change.before == change.after; });
@@ -102,7 +142,6 @@ void EditSession::CancelStroke() {
         document_.Set(change->cell, change->before);
         changes_.cells.push_back(change->cell);
     }
-    if (!stroke_->changes.empty()) ++revision_;
     stroke_.reset();
 }
 
@@ -113,15 +152,9 @@ void EditSession::Push(Step step) {
     position_ = steps_.size();
 }
 
-Result<void> EditSession::ApplyCell(const Vec3i& cell, Cell value) {
-    if (!CellInRange(document_, cell))
-        return Refuse(VoxelMapErrorCode::InvalidGrid, "cell " + CellText(cell) + " lies beyond +-2^16 cells");
-    if (value.block > document_.blocks.size())
-        return Refuse(VoxelMapErrorCode::InvalidGrid, "block " + std::to_string(value.block) + " does not exist");
-    if (value.orientation >= OrientationCount)
-        return Refuse(VoxelMapErrorCode::InvalidGrid, "orientation is 0 to 23");
-    if (value.block == 0 && value.orientation != 0)
-        return Refuse(VoxelMapErrorCode::InvalidGrid, "an empty cell has orientation 0");
+Result<void> EditSession::ApplyCell(const Vec3i& cell, const Cell value) {
+    if (!CellInRange(document_, cell)) return Refuse(ErrorCode::InvalidGrid, "cell " + CellText(cell) + " lies beyond +-2^16 cells");
+    if (!CellValueFits(document_, value)) return Refuse(ErrorCode::InvalidGrid, "the cell value is not one the grid can hold");
     const Cell before = document_.At(cell);
     if (before == value) return {};
     const bool ownStroke = !stroke_;
@@ -134,7 +167,6 @@ Result<void> EditSession::ApplyCell(const Vec3i& cell, Cell value) {
         changes.push_back({cell, before, value});
     }
     document_.Set(cell, value);
-    ++revision_;
     changes_.cells.push_back(cell);
     if (ownStroke) EndStroke();
     return {};
@@ -143,9 +175,8 @@ Result<void> EditSession::ApplyCell(const Vec3i& cell, Cell value) {
 Result<void> EditSession::SetCell(const Vec3i& cell, const Cell value) { return ApplyCell(cell, value); }
 
 Result<void> EditSession::PaintCell(const Vec3i& cell, const std::uint16_t block) {
-    if (block == 0) return Refuse(VoxelMapErrorCode::InvalidGrid, "paint takes a block, not empty");
-    if (!CellInRange(document_, cell))
-        return Refuse(VoxelMapErrorCode::InvalidGrid, "cell " + CellText(cell) + " lies beyond +-2^16 cells");
+    if (block == 0) return Refuse(ErrorCode::InvalidGrid, "paint takes a block, not empty");
+    if (!CellInRange(document_, cell)) return Refuse(ErrorCode::InvalidGrid, "cell " + CellText(cell) + " lies beyond +-2^16 cells");
     const Cell current = document_.At(cell);
     if (current.block == 0) return {};
     return ApplyCell(cell, {block, current.orientation});
@@ -154,20 +185,17 @@ Result<void> EditSession::PaintCell(const Vec3i& cell, const std::uint16_t block
 Result<void> EditSession::FillBox(const Vec3i& corner, const Vec3i& other, const Cell value) {
     Vec3i low{};
     Vec3i high{};
-    for (int axis = 0; axis < 3; ++axis) {
+    std::int64_t cells = 1;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
         low[axis] = std::min(corner[axis], other[axis]);
         high[axis] = std::max(corner[axis], other[axis]);
+        cells *= std::int64_t{high[axis]} - low[axis] + 1;
     }
     if (!CellInRange(document_, low) || !CellInRange(document_, high))
-        return Refuse(VoxelMapErrorCode::InvalidGrid, "the box lies beyond +-2^16 cells");
-    std::int64_t cells = 1;
-    for (int axis = 0; axis < 3; ++axis) cells *= std::int64_t{high[axis]} - low[axis] + 1;
-    if (cells > MaxBoxCells)
-        return Refuse(VoxelMapErrorCode::InvalidGrid, "a box changes at most 2^20 cells");
+        return Refuse(ErrorCode::InvalidGrid, "the box lies beyond +-2^16 cells");
+    if (cells > kMaxBoxCells) return Refuse(ErrorCode::InvalidGrid, "a box changes at most 2^20 cells");
     // Checked once, so a refused value changes no cell.
-    if (value.block > document_.blocks.size() || value.orientation >= OrientationCount ||
-        (value.block == 0 && value.orientation != 0))
-        return Refuse(VoxelMapErrorCode::InvalidGrid, "the cell value is not one the grid can hold");
+    if (!CellValueFits(document_, value)) return Refuse(ErrorCode::InvalidGrid, "the cell value is not one the grid can hold");
     const bool ownStroke = !stroke_;
     if (ownStroke) BeginStroke();
     for (std::int32_t y = low[1]; y <= high[1]; ++y)
@@ -177,69 +205,67 @@ Result<void> EditSession::FillBox(const Vec3i& corner, const Vec3i& other, const
     return {};
 }
 
-Result<void> EditSession::ApplyDocument(GridDocument next) {
+Result<void> EditSession::Replace(GridDocument next) {
     if (auto checked = CheckReadsBack(next); !checked) return checked;
     EndStroke();
     DocumentStep step{document_, next};
     document_ = std::move(next);
-    ++revision_;
     changes_.whole = true;
     Push(std::move(step));
     return {};
 }
 
 Result<void> EditSession::AddBlock(Block block) {
-    if (document_.blocks.size() >= MaxBlocks) return Refuse(VoxelMapErrorCode::InvalidGrid, "blocks lists at most 256");
-    auto next = document_;
+    if (document_.blocks.size() >= kMaxBlocks) return Refuse(ErrorCode::InvalidGrid, "blocks lists at most 256");
+    GridDocument next = document_;
     next.blocks.push_back(std::move(block));
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 Result<void> EditSession::UpdateBlock(const std::size_t index, Block block) {
-    if (index >= document_.blocks.size()) return Refuse(VoxelMapErrorCode::InvalidGrid, "no such block");
-    auto next = document_;
+    if (index >= document_.blocks.size()) return Refuse(ErrorCode::InvalidGrid, "no such block");
+    GridDocument next = document_;
     next.blocks[index] = std::move(block);
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 Result<void> EditSession::RemoveBlock(const std::size_t index) {
-    if (index >= document_.blocks.size()) return Refuse(VoxelMapErrorCode::InvalidGrid, "no such block");
+    if (index >= document_.blocks.size()) return Refuse(ErrorCode::InvalidGrid, "no such block");
     const auto removed = static_cast<std::uint16_t>(index + 1);
     if (AnyCellUses(document_, removed))
-        return Refuse(VoxelMapErrorCode::InvalidGrid, "block '" + document_.blocks[index].name + "' is in use");
-    auto next = document_;
+        return Refuse(ErrorCode::InvalidGrid, "block '" + document_.blocks[index].name + "' is in use");
+    GridDocument next = document_;
     next.blocks.erase(next.blocks.begin() + static_cast<std::ptrdiff_t>(index));
     // Later blocks move down by one.
     for (auto& [at, chunk] : next.chunks)
         for (auto& cell : chunk)
             if (cell.block > removed) --cell.block;
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 Result<void> EditSession::AddShape(Shape shape) {
-    if (document_.shapes.size() >= MaxShapes) return Refuse(VoxelMapErrorCode::InvalidGrid, "shapes lists at most 256");
-    auto next = document_;
+    if (document_.shapes.size() >= kMaxShapes) return Refuse(ErrorCode::InvalidGrid, "shapes lists at most 256");
+    GridDocument next = document_;
     next.shapes.push_back(std::move(shape));
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 Result<void> EditSession::UpdateShape(const std::size_t index, Shape shape) {
-    if (index >= document_.shapes.size()) return Refuse(VoxelMapErrorCode::InvalidGrid, "no such shape");
-    auto next = document_;
+    if (index >= document_.shapes.size()) return Refuse(ErrorCode::InvalidGrid, "no such shape");
+    GridDocument next = document_;
     next.shapes[index] = std::move(shape);
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 Result<void> EditSession::RemoveShape(const std::size_t index) {
-    if (index >= document_.shapes.size()) return Refuse(VoxelMapErrorCode::InvalidGrid, "no such shape");
+    if (index >= document_.shapes.size()) return Refuse(ErrorCode::InvalidGrid, "no such shape");
     for (const auto& block : document_.blocks)
-        if (block.shape == index)
-            return Refuse(VoxelMapErrorCode::InvalidGrid, "shape '" + document_.shapes[index].name + "' is in use");
-    auto next = document_;
+        if (block.shape == index) return Refuse(ErrorCode::InvalidGrid, "shape '" + document_.shapes[index].name + "' is in use");
+    GridDocument next = document_;
     next.shapes.erase(next.shapes.begin() + static_cast<std::ptrdiff_t>(index));
     for (auto& block : next.blocks)
         if (block.shape > index) --block.shape;
-    return ApplyDocument(std::move(next));
+    return Replace(std::move(next));
 }
 
 DocumentChanges EditSession::TakeChanges() { return std::exchange(changes_, {}); }
@@ -250,7 +276,7 @@ bool EditSession::CanRedo() const noexcept { return !stroke_ && position_ < step
 bool EditSession::Undo() {
     EndStroke();
     if (position_ == 0) return false;
-    const auto& step = steps_[--position_];
+    const Step& step = steps_[--position_];
     if (const auto* cells = std::get_if<CellStep>(&step)) {
         for (auto change = cells->changes.rbegin(); change != cells->changes.rend(); ++change) {
             document_.Set(change->cell, change->before);
@@ -260,13 +286,12 @@ bool EditSession::Undo() {
         document_ = std::get<DocumentStep>(step).before;
         changes_.whole = true;
     }
-    ++revision_;
     return true;
 }
 
 bool EditSession::Redo() {
     if (stroke_ || position_ >= steps_.size()) return false;
-    const auto& step = steps_[position_++];
+    const Step& step = steps_[position_++];
     if (const auto* cells = std::get_if<CellStep>(&step)) {
         for (const auto& change : cells->changes) {
             document_.Set(change.cell, change.after);
@@ -276,43 +301,10 @@ bool EditSession::Redo() {
         document_ = std::get<DocumentStep>(step).after;
         changes_.whole = true;
     }
-    ++revision_;
     return true;
 }
 
-Math::Matrix4 ViewProjection(const CameraPose& camera, const float aspectRatio) noexcept {
-    // The same composition as Engine's Renderer (engine/render/src/Renderer.cpp,
-    // ViewMatrix and ProjectionMatrix); W4 checks it against a drawn frame.
-    Math::Matrix4 view = Math::MakeTranslation(-camera.position);
-    view = Math::Multiply(Math::MakeRotationZ(-camera.rotationRadians.z), view);
-    view = Math::Multiply(Math::MakeRotationY(-camera.rotationRadians.y), view);
-    view = Math::Multiply(Math::MakeRotationX(-camera.rotationRadians.x), view);
-    const auto projection = Math::MakePerspective(camera.verticalFieldOfViewRadians, aspectRatio, camera.nearClip,
-                                                  camera.farClip);
-    return Math::Multiply(projection, view);
-}
-
-Ray PixelRay(const CameraPose& camera, const int width, const int height, const float pixelX,
-             const float pixelY) noexcept {
-    const float aspect = static_cast<float>(width) / static_cast<float>(height);
-    const auto inverse = Math::Inverse(ViewProjection(camera, aspect)).value_or(Math::Matrix4{});
-    const float x = 2.0F * (pixelX + 0.5F) / static_cast<float>(width) - 1.0F;
-    const float y = 1.0F - 2.0F * (pixelY + 0.5F) / static_cast<float>(height);
-    const auto nearPoint = Unproject(inverse, x, y, 0.0F);
-    const auto farPoint = Unproject(inverse, x, y, 1.0F);
-    return {nearPoint, Math::NormalizeOrZero(farPoint - nearPoint)};
-}
-
-std::optional<Math::Vec2> ProjectToPixel(const CameraPose& camera, const int width, const int height,
-                                         const Math::Vec3 world) noexcept {
-    const auto m = ViewProjection(camera, static_cast<float>(width) / static_cast<float>(height)).values;
-    const float x = m[0] * world.x + m[4] * world.y + m[8] * world.z + m[12];
-    const float y = m[1] * world.x + m[5] * world.y + m[9] * world.z + m[13];
-    const float w = m[3] * world.x + m[7] * world.y + m[11] * world.z + m[15];
-    if (!(w > 0.0F)) return std::nullopt;
-    return Math::Vec2{(x / w + 1.0F) * 0.5F * static_cast<float>(width) - 0.5F,
-                      (1.0F - y / w) * 0.5F * static_cast<float>(height) - 0.5F};
-}
+// ---- picking
 
 Math::Vec3 CellCorner(const GridDocument& document, const Vec3i& cell) noexcept {
     return {static_cast<float>(cell[0] + document.origin[0]) * document.cellSize,
@@ -320,90 +312,24 @@ Math::Vec3 CellCorner(const GridDocument& document, const Vec3i& cell) noexcept 
             static_cast<float>(cell[2] + document.origin[2]) * document.cellSize};
 }
 
-std::optional<PickHit> Pick(const GridDocument& document, const Ray& ray, const EditPlane& plane,
+std::optional<PickHit> Pick(const GridDocument& document, const Math::Ray& ray, const EditPlane& plane,
                             const PickOptions& options, const std::int32_t maxCells) noexcept {
-    // In relative cell coordinates: world / cell_size - origin.
-    const double size = document.cellSize;
-    const std::array<double, 3> origin{ray.origin.x / size - document.origin[0], ray.origin.y / size - document.origin[1],
-                                       ray.origin.z / size - document.origin[2]};
-    const std::array<double, 3> direction{ray.direction.x, ray.direction.y, ray.direction.z};
-    // The plane first: the volume wins only where the ray enters a filled cell
-    // before it meets the plane (whichever the ray meets first).
-    double planeT = std::numeric_limits<double>::infinity();
-    const auto planeHit = [&]() -> std::optional<PickHit> {
-        // The edit plane: the layer of cells whose coordinate on plane.axis is
-        // plane.at. The ray meets its far side when coming from above it, its near
-        // side when coming from below; t is where, along the ray.
-        if (!options.plane || plane.axis < 0 || plane.axis > 2) return std::nullopt;
-        const auto a = static_cast<std::size_t>(plane.axis);
-        if (direction[a] == 0.0) return std::nullopt;
-        const double face = direction[a] < 0.0 ? plane.at + 1.0 : static_cast<double>(plane.at);
-        const double t = (face - origin[a]) / direction[a];
-        // Not behind the ray, and not beyond maxCells along it (a ray near the plane meets it far away).
-        if (!(t >= 0.0) || t > static_cast<double>(maxCells)) return std::nullopt;
-        Vec3i planeCell{};
-        for (std::size_t axis = 0; axis < 3; ++axis) {
-            if (axis == a) {
-                planeCell[axis] = plane.at;
-                continue;
-            }
-            const auto at = FloorCell(origin[axis] + t * direction[axis]);
-            if (!at) return std::nullopt;
-            planeCell[axis] = *at;
-        }
-        if (!CellInRange(document, planeCell)) return std::nullopt;
-        planeT = t;
-        return PickHit{planeCell, {0, 0, 0}, true};
-    }();
-    Vec3i cell{};
-    std::array<int, 3> step{};
-    std::array<double, 3> next{};   // ray parameter at the next boundary on each axis
-    std::array<double, 3> delta{};  // ray parameter across one cell on each axis
-    constexpr double infinity = std::numeric_limits<double>::infinity();
-    for (int axis = 0; axis < 3; ++axis) {
-        if (!std::isfinite(direction[axis])) return std::nullopt;
-        const auto start = FloorCell(origin[axis]);
-        // Far beyond any cell (+-2^16), so the walk of maxCells cannot overflow.
-        if (!start || *start < -(1 << 30) || *start > (1 << 30)) return std::nullopt;
-        cell[axis] = *start;
-        if (direction[axis] > 0.0) {
-            step[axis] = 1;
-            delta[axis] = 1.0 / direction[axis];
-            next[axis] = (static_cast<double>(cell[axis]) + 1.0 - origin[axis]) * delta[axis];
-        } else if (direction[axis] < 0.0) {
-            step[axis] = -1;
-            delta[axis] = -1.0 / direction[axis];
-            next[axis] = (origin[axis] - static_cast<double>(cell[axis])) * delta[axis];
-        } else {
-            delta[axis] = infinity;
-            next[axis] = infinity;
-        }
-    }
-    Vec3i normal{};
-    double entered = 0.0; // where the ray enters the current cell
+    auto walk = CellWalk::Start(document, ray);
+    if (!walk) return std::nullopt;
+    // The plane first: the volume wins only where the ray enters a filled cell before it meets the plane.
+    const std::optional<PlaneCrossing> crossing =
+        options.plane ? CrossPlane(document, *walk, plane, maxCells) : std::nullopt;
+    const double planeT = crossing ? crossing->t : std::numeric_limits<double>::infinity();
     for (std::int32_t walked = 0; walked <= maxCells; ++walked) {
-        // Past the plane, the plane wins; but the cell where the ray meets the plane is the
-        // plane's own cell, whose entry the walk's summed parameter can put a rounding past
-        // planeT (ve-pick-tie): a filled one is the cell, not the plane.
-        if (entered > planeT && !(planeHit && cell == planeHit->cell)) break;
-        if (options.volume && CellInRange(document, cell) && document.At(cell).block != 0)
-            return PickHit{cell, normal, false};
-        int axis = 0;
-        if (next[1] < next[axis]) axis = 1;
-        if (next[2] < next[axis]) axis = 2;
-        if (next[axis] == infinity) break;
-        entered = next[axis];
-        cell[axis] += step[axis];
-        next[axis] += delta[axis];
-        normal = {0, 0, 0};
-        normal[axis] = -step[axis];
+        // Past the plane, the plane wins; but the cell where the ray meets the plane is the plane's own cell, whose
+        // entry the walk's summed parameter can put a rounding past planeT: a filled one is the cell, not the plane.
+        if (walk->Entered() > planeT && !(crossing && walk->Cell() == crossing->cell)) break;
+        if (options.volume && CellInRange(document, walk->Cell()) && document.At(walk->Cell()).block != 0)
+            return PickHit{walk->Cell(), walk->Normal(), false};
+        if (!walk->Advance()) break;
     }
-    return planeHit;
-}
-
-std::optional<PickHit> Pick(const GridDocument& document, const Ray& ray, const std::int32_t planeY,
-                            const std::int32_t maxCells) noexcept {
-    return Pick(document, ray, EditPlane{1, planeY}, PickOptions{}, maxCells);
+    if (!crossing) return std::nullopt;
+    return PickHit{crossing->cell, {0, 0, 0}, true};
 }
 
 Vec3i PlacementCell(const PickHit& hit) noexcept {
@@ -411,59 +337,51 @@ Vec3i PlacementCell(const PickHit& hit) noexcept {
     return {hit.cell[0] + hit.normal[0], hit.cell[1] + hit.normal[1], hit.cell[2] + hit.normal[2]};
 }
 
+// ---- MapPreview
+
 Result<MapPreview> MapPreview::Create(const GridDocument& document) {
     MapPreview preview;
-    if (auto applied = preview.Apply(document, {{}, true}); !applied) return Engine::Base::Err(std::move(applied).error());
+    if (auto applied = preview.Apply(document, {{}, true}); !applied) return Base::Err(std::move(applied).error());
     return preview;
 }
 
 Result<void> MapPreview::Apply(const GridDocument& document, const DocumentChanges& changes) {
-    namespace VM = Engine::VoxelMesh;
-    const auto before = map_ ? map_->index.palette : std::vector<VM::VoxelPaletteEntry>{};
+    const std::vector<VM::VoxelPaletteEntry> before = map_ ? map_->index.palette : std::vector<VM::VoxelPaletteEntry>{};
     std::set<Vec3i> touched;
-    std::optional<BakedMap> next;
     if (changes.whole || !map_) {
         // Everything: the chunks there were and the chunks there are.
+        auto baked = BakeMap(document);
+        if (!baked && baked.error().code != ErrorCode::EmptyMap) return Base::Err(std::move(baked).error());
         if (map_)
             for (const auto& [at, chunk] : map_->chunks) touched.insert(at);
-        auto baked = BakeMap(document);
-        if (!baked && baked.error().code != VoxelMapErrorCode::EmptyMap) return Engine::Base::Err(std::move(baked).error());
+        map_.reset();
         if (baked) {
             for (const auto& [at, chunk] : baked->chunks) touched.insert(at);
-            next = std::move(*baked);
+            map_ = std::move(baked).value();
         }
     } else {
-        // Cell edits leave the palette, the shapes, the origin and the cell size
-        // as they were (those are whole-document changes), so RebakeChunks
-        // rebakes only these chunks, in place, and leaves the map as it was on
+        // Cell edits leave the palette, the shapes, the origin and the cell size as they were (those are
+        // whole-document changes), so RebakeChunks rebakes only these chunks, in place, and leaves the map as it was on
         // an error.
         touched = ChunksTouchedBy(changes.cells);
         if (touched.empty()) return {};
         const std::vector<Vec3i> keys(touched.begin(), touched.end());
-        auto rebaked = RebakeChunks(document, *map_, keys);
-        if (!rebaked && rebaked.error().code != VoxelMapErrorCode::EmptyMap)
-            return Engine::Base::Err(std::move(rebaked).error());
-        if (!rebaked) {
+        if (auto rebaked = RebakeChunks(document, *map_, keys); !rebaked) {
+            if (rebaked.error().code != ErrorCode::EmptyMap) return Base::Err(std::move(rebaked).error());
             for (const auto& [at, chunk] : map_->chunks) touched.insert(at);
             map_.reset();
-        } else {
-            next = std::move(map_);
         }
     }
-    const auto& after = next ? next->index.palette : std::vector<VM::VoxelPaletteEntry>{};
-    const bool samePalette = std::equal(before.begin(), before.end(), after.begin(), after.end(),
-                                        [](const auto& a, const auto& b) { return a.name == b.name && a.faces == b.faces; });
-    if (!samePalette) paletteDirty_ = true;
-    map_ = std::move(next);
+    const std::vector<VM::VoxelPaletteEntry>& after = map_ ? map_->index.palette : std::vector<VM::VoxelPaletteEntry>{};
+    if (before != after) paletteDirty_ = true;
     dirty_.insert(touched.begin(), touched.end());
     return {};
 }
 
 MapPreview::Changes MapPreview::TakeChanges() {
-    namespace VM = Engine::VoxelMesh;
     Changes out;
     for (const auto& at : dirty_) {
-        std::optional<VM::VoxelChunkGeometry> geometry;
+        std::optional<VM::VoxelGeometry> geometry;
         if (map_)
             if (const auto chunk = map_->chunks.find(at); chunk != map_->chunks.end())
                 geometry = VM::ExpandVoxelChunk(chunk->second, map_->index);
@@ -475,92 +393,59 @@ MapPreview::Changes MapPreview::TakeChanges() {
     return out;
 }
 
-namespace {
-
-constexpr std::size_t kMaxRead = 64U * 1024U * 1024U;
-
-// The file's bytes now, or nullopt when it does not exist.
-Result<std::optional<std::vector<std::byte>>> Current(const std::string& path) {
-    auto exists = FileExists(path);
-    if (!exists) return Engine::Base::Err(std::move(exists).error());
-    if (!*exists) return std::optional<std::vector<std::byte>>{};
-    auto bytes = ReadFile(path, kMaxRead);
-    if (!bytes) return Engine::Base::Err(std::move(bytes).error());
-    return std::optional<std::vector<std::byte>>{std::move(*bytes)};
-}
-
-std::span<const std::byte> AsBytes(const std::string& text) {
-    return std::as_bytes(std::span{text.data(), text.size()});
-}
-
-} // namespace
+// ---- files
 
 Result<OpenedEditor> OpenEditor(const std::string& gridPath, const std::string& mapDirectory) {
     OpenedEditor opened;
     opened.files.grid.path = gridPath;
     opened.files.mapDirectory = mapDirectory;
-    opened.files.mapIndex.path = mapDirectory + "/" + std::string(MapIndexFile);
-    auto grid = Current(gridPath);
-    if (!grid) return Engine::Base::Err(std::move(grid).error());
-    auto index = Current(opened.files.mapIndex.path);
-    if (!index) return Engine::Base::Err(std::move(index).error());
+    opened.files.mapIndex.path = mapDirectory + "/" + std::string(kMapIndexFile);
+    auto grid = ReadFileIfPresent(gridPath, kMaxRead);
+    if (!grid) return Base::Err(std::move(grid).error());
+    auto index = ReadFileIfPresent(opened.files.mapIndex.path, kMaxRead);
+    if (!index) return Base::Err(std::move(index).error());
     if (*grid) {
-        const auto& bytes = **grid;
-        auto parsed = ParseGrid({reinterpret_cast<const char*>(bytes.data()), bytes.size()});
-        if (!parsed) return Engine::Base::Err(std::move(parsed).error());
-        opened.document = std::move(*parsed);
+        auto parsed = ParseGrid(AsText(**grid));
+        if (!parsed) return Base::Err(std::move(parsed).error());
+        opened.document = std::move(parsed).value();
     } else {
         opened.document = NewGrid();
     }
-    opened.files.grid.known = std::move(*grid);
-    opened.files.mapIndex.known = std::move(*index);
+    opened.files.grid.known = std::move(grid).value();
+    opened.files.mapIndex.known = std::move(index).value();
     return opened;
 }
 
-Result<SaveResult> SaveEditor(EditorFiles& files, const GridDocument& document, const MapPreview& preview,
-                              const SaveMode mode) {
-    // A map needs one filled cell (Engine's rule M8): saving a grid without one is refused, so the grid on disk
-    // never goes out of step with its map (user, 2026-11-07).
-    if (!preview.Map())
-        return Refuse(VoxelMapErrorCode::EmptyMap, "the map has no filled cell, so it cannot be saved; nothing was written");
+Result<void> SaveEditor(EditorFiles& files, const GridDocument& document, const MapPreview& preview, const SaveMode mode) {
+    // A map needs one filled cell (the voxel_map Module's rule): saving a grid without one is refused, so the grid on
+    // disk never goes out of step with its map.
+    if (!preview.Map()) return Refuse(ErrorCode::EmptyMap, "the map has no filled cell, so it cannot be saved; nothing was written");
     const std::string gridText = WriteGrid(document);
-    // The map's texts first, so a map Engine refuses writes nothing.
-    std::optional<MapText> mapText;
-    {
-        auto written = WriteMap(*preview.Map(), AsBytes(gridText));
-        if (!written) return Engine::Base::Err(std::move(written).error());
-        mapText = std::move(*written);
-    }
+    // The map's texts first, so a map the Module refuses writes nothing.
+    auto mapText = WriteMap(*preview.Map(), AsBytes(gridText));
+    if (!mapText) return Base::Err(std::move(mapText).error());
     if (mode == SaveMode::Checked) {
         for (const EditorFile* file : {&files.grid, &files.mapIndex}) {
-            auto now = Current(file->path);
-            if (!now) return Engine::Base::Err(std::move(now).error());
-            if (*now != file->known)
-                return Refuse(VoxelMapErrorCode::FileChanged, file->path + " changed since it was opened or saved");
+            auto now = ReadFileIfPresent(file->path, kMaxRead);
+            if (!now) return Base::Err(std::move(now).error());
+            if (*now != file->known) return Refuse(ErrorCode::FileChanged, file->path + " changed since it was opened or saved");
         }
     }
-    if (auto written = WriteFileReplacing(files.grid.path, gridText); !written) return Engine::Base::Err(std::move(written).error());
-    const auto gridBytes = AsBytes(gridText);
-    files.grid.known = std::vector<std::byte>(gridBytes.begin(), gridBytes.end());
-    SaveResult result;
-    if (mapText) {
-        // SaveMap's steps, so map.json's known bytes follow as soon as it is replaced.
-        const auto previous = ListedRegionFiles(files.mapDirectory);
-        if (auto written = WriteRegionFiles(files.mapDirectory, *mapText); !written)
-            return Refuse(VoxelMapErrorCode::WriteFailed,
-                          "the grid was saved but its map was not: " + Engine::Base::Describe(written.error()));
-        if (auto replaced = ReplaceMapIndex(files.mapDirectory, *mapText); !replaced)
-            return Refuse(VoxelMapErrorCode::WriteFailed,
-                          "the grid was saved but its map was not: " + Engine::Base::Describe(replaced.error()));
-        const auto indexBytes = AsBytes(mapText->index);
-        files.mapIndex.known = std::vector<std::byte>(indexBytes.begin(), indexBytes.end());
-        result.mapWritten = true;
-        if (auto removed = RemoveStaleRegionFiles(files.mapDirectory, *mapText, previous); !removed)
-            return Refuse(VoxelMapErrorCode::WriteFailed,
-                          "the map was saved but an old region file could not be removed: " +
-                              Engine::Base::Describe(removed.error()));
-    }
-    return result;
+    if (auto written = WriteFileReplacing(files.grid.path, gridText); !written) return written;
+    files.grid.known = BytesOf(gridText);
+    const auto mapFailed = [](const std::string& what, const Error& cause) {
+        return Base::Err(Error::Make(ErrorCode::WriteFailed, what + ": " + Base::Describe(cause)));
+    };
+    // SaveMap's steps, so map.json's known bytes follow as soon as it is replaced.
+    const auto previous = ListedRegionFiles(files.mapDirectory);
+    if (auto written = WriteRegionFiles(files.mapDirectory, *mapText); !written)
+        return mapFailed("the grid was saved but its map was not", written.error());
+    if (auto replaced = ReplaceMapIndex(files.mapDirectory, *mapText); !replaced)
+        return mapFailed("the grid was saved but its map was not", replaced.error());
+    files.mapIndex.known = BytesOf(mapText->index);
+    if (auto removed = RemoveStaleRegionFiles(files.mapDirectory, *mapText, previous); !removed)
+        return mapFailed("the map was saved but an old region file could not be removed", removed.error());
+    return {};
 }
 
-} // namespace Gyo::Tools::VoxelMapEditor
+} // namespace voxel_map_editor

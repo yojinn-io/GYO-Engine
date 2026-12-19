@@ -1,0 +1,177 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the content watch, the view after a reload and AssetModified (render-pipeline declaration section 20, v8-arch-gyo2-render-b3; AS-15, asset.zh-Hant.md section 8). Not added: a new life listed as Modified (two consecutive views of one World never straddle a removal and a new request: the life check stays, unreachable from the tests), and an open failure not recorded (it is the OFF build's case, in L1).",
+ "mutants": [
+  {
+   "id": "wa-watch-default-on",
+   "what": "AS-15, Q-B3-2: watching is on by default",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 W3"
+   ],
+   "file": "engine/modules/world_asset/include/engine/world_asset/AssetWatch.hpp",
+   "find": "    bool enabled = false;",
+   "replace": "    bool enabled = true;",
+   "target": "gyo_world_asset_tests",
+   "cases": "watch: with the default options*",
+   "expect": "CHECK_FALSE\\(\\ WatchOf\\(p\\)\\.Status\\(\\)\\.requested\\ \\)"
+  },
+  {
+   "id": "wa-scan-result-lost",
+   "what": "AS-15: the store's changed scan keeps no result, so what a rescan found is never reloaded",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 W1"
+   ],
+   "file": "engine/modules/asset/src/AssetStore.cpp",
+   "find": "        if (!closed_) scanResult_ = std::move(changed);",
+   "replace": "        (void)changed;",
+   "target": "gyo_world_asset_tests",
+   "cases": "watch: a rescan compares*",
+   "expect": "CHECK\\(\\ StoreOf\\(p\\)\\.Counts\\(\\)\\.reloads\\ ==\\ 1\\ \\)"
+  },
+  {
+   "id": "wa-rescan-ignored",
+   "what": "AS-15: a drain that lost changes starts no rescan",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 W1"
+   ],
+   "file": "engine/modules/world_asset/src/AssetWatcher.cpp",
+   "find": "        ++counts.rescans;\n        rescanWanted_ = true;",
+   "replace": "        ++counts.rescans;",
+   "target": "gyo_world_asset_tests",
+   "cases": "watch: a rescan compares*",
+   "expect": "REQUIRE\\(\\ executor\\.RunNext\\(\\)\\ \\)"
+  },
+  {
+   "id": "wa-changes-uncounted",
+   "what": "AS-15: a change taken is not counted (changes == reloads + ignored fails)",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 W1"
+   ],
+   "file": "engine/modules/world_asset/src/AssetWatcher.cpp",
+   "find": "        ++counts.changes;\n",
+   "replace": "",
+   "target": "gyo_world_asset_tests",
+   "cases": "watch: an atomic replace*",
+   "expect": "counts\\.changes\\ ==\\ counts\\.matched\\ \\+\\ counts\\.ignored"
+  },
+  {
+   "id": "wa-first-value-modified",
+   "what": "AS-15: the first value of a life counts as modified",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 W2"
+   ],
+   "file": "engine/modules/world_asset/src/AssetAccess.hpp",
+   "find": "            if (before != nullptr && before->life == record.life && before->revision > 0 &&",
+   "replace": "            if (before != nullptr && before->life == record.life &&",
+   "target": "gyo_world_asset_tests",
+   "cases": "watch: with the default options*",
+   "expect": "CHECK\\(\\ ReceivedOf\\(p,\\ \"W\"\\)\\.empty\\(\\)\\ \\)"
+  },
+  {
+   "id": "wa-modified-not-cleared",
+   "what": "AS-15: an apply point that pulls nothing keeps the last Modified list",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 W2"
+   ],
+   "file": "engine/modules/world_asset/src/WorldAssetModule.cpp",
+   "find": "    } else if (!view.Read().Modified().empty()) {\n        Detail::AssetAccess::ClearModified(view.Get());\n    }",
+   "replace": "    }",
+   "target": "gyo_world_asset_tests",
+   "cases": "view: after a reload*",
+   "expect": "CHECK\\(\\ ViewOf\\(p,\\ \"W\"\\)\\.Modified\\(\\)\\.empty\\(\\)\\ \\)"
+  },
+  {
+   "id": "wa-ref-revision-zero",
+   "what": "AS-15: a reference's revision reads 0",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 W2"
+   ],
+   "file": "engine/modules/world_asset/include/engine/world_asset/AssetView.hpp",
+   "find": "        const Asset::AssetRecord* record = snapshot_.Find(reference.Id());\n        return record != nullptr ? record->revision : 0;",
+   "replace": "        const Asset::AssetRecord* record = snapshot_.Find(reference.Id());\n        return record != nullptr ? 0 : 0;",
+   "target": "gyo_world_asset_tests",
+   "cases": "view: after a reload*",
+   "expect": "view\\.Revision\\(Asset::AssetRef<Text>\\(Asset::AssetId\\(\"a\\.one\"\\)\\)\\)\\ ==\\ 3"
+  },
+  {
+   "id": "wa-modified-not-sent",
+   "what": "asset 8, Q-B3-3 C: the apply point sends no AssetModified",
+   "guards": [
+    "asset 8",
+    "asset AS-15",
+    "render-pipeline-declaration 20 W5"
+   ],
+   "file": "engine/modules/world_asset/src/WorldAssetModule.cpp",
+   "find": "        for (const Asset::AssetId& id : next.Modified()) modified.Send(AssetModified{id});\n",
+   "replace": "",
+   "target": "gyo_world_asset_tests",
+   "cases": "view: after a reload*",
+   "expect": "ReceivedOf\\(p,\\ world\\)\\ ==\\ std::vector<std::string>\\{\"a\\.one\"\\}"
+  },
+  {
+   "id": "wa-modified-unsorted",
+   "what": "asset 8: the ids of one pull are sent in catalog order, not id order",
+   "guards": [
+    "asset 8",
+    "asset AS-15",
+    "render-pipeline-declaration 20 W5"
+   ],
+   "file": "engine/modules/world_asset/src/AssetAccess.hpp",
+   "find": "        std::sort(modified.begin(), modified.end(),\n                  [](const Asset::AssetId& left, const Asset::AssetId& right) { return left.Text() < right.Text(); });\n",
+   "replace": "",
+   "target": "gyo_world_asset_tests",
+   "cases": "summary: AssetModified is sent in id order*",
+   "expect": "ReceivedOf\\(\\*one,\\ \"W\"\\)\\ ==\\ expected"
+  },
+  {
+   "id": "wa-modified-not-hashed",
+   "what": "asset 8: AssetModified's HashValue writes nothing (other ids, one summary)",
+   "guards": [
+    "asset 8",
+    "asset AS-15",
+    "render-pipeline-declaration 20 W5"
+   ],
+   "file": "engine/modules/world_asset/include/engine/world_asset/AssetModified.hpp",
+   "find": "    HashValue(hasher, message.id);\n",
+   "replace": "    (void)hasher;\n    (void)message;\n",
+   "target": "gyo_world_asset_tests",
+   "cases": "summary: AssetModified's records are hashed*",
+   "expect": "CHECK_FALSE\\(\\ \\*summaryAbc\\ ==\\ \\*summaryAbd\\ \\)"
+  },
+  {
+   "id": "wa-source-ignored",
+   "what": "AS-15, Q-B3-5: an author's source is ignored and the OS layer's FileWatch opened instead",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 W1"
+   ],
+   "file": "engine/modules/world_asset/src/AssetWatcher.cpp",
+   "find": "    if (options.source) {\n        source_ = options.source;",
+   "replace": "    if (false) {\n        source_ = options.source;",
+   "target": "gyo_world_asset_tests",
+   "cases": "watch: an author's source replaces*",
+   "expect": "CHECK_FALSE\\(\\ status\\.backend\\ \\)"
+  },
+  {
+   "id": "wa-source-failure-kept",
+   "what": "AS-15, Q-B3-5: a source that reported a failure is called again",
+   "guards": [
+    "asset AS-15",
+    "render-pipeline-declaration 20 W1"
+   ],
+   "file": "engine/modules/world_asset/src/AssetWatcher.cpp",
+   "find": "        source_ = nullptr;\n",
+   "replace": "",
+   "target": "gyo_world_asset_tests",
+   "cases": "watch: a failure from the author's source*",
+   "expect": "source\\.Calls\\(\\)\\ ==\\ calls"
+  }
+ ]
+}

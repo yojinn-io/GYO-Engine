@@ -5,7 +5,7 @@
     {
       "id": "tt1-waiter-early",
       "what": "A deadline wake may return up to 1 ms before the deadline",
-      "file": "engine/time/src/Waiter.cpp",
+      "file": "engine/core/time/src/Waiter.cpp",
       "find": "        if (bounded && now >= deadline) return {WakeReason::Deadline, deadline, now, LateSince(deadline, now)};",
       "replace": "        if (bounded && now + std::chrono::milliseconds(1) >= deadline) return {WakeReason::Deadline, deadline, now, LateSince(deadline, now)};",
       "target": "gyo_time_tests",
@@ -15,18 +15,35 @@
     {
       "id": "tt1-notify-dropped",
       "what": "Notify signals the platform but never sets the latch",
-      "file": "engine/time/src/Waiter.cpp",
-      "find": "    impl_->notified.store(true, std::memory_order_release);\n    impl_->Signal();",
-      "replace": "    impl_->Signal();",
+      "guards": [
+        "time 3"
+      ],
+      "file": "engine/core/time/src/Waiter.cpp",
+      "find": "    impl_->notified.store(true, std::memory_order_release);\n    impl_->primitive.Signal();",
+      "replace": "    impl_->primitive.Signal();",
       "target": "gyo_time_tests",
       "cases": "*latches a notification sent before the wait*",
       "timeout": 120,
       "expect": "CHECK\\( wake.reason == WakeReason::Notified \\) is NOT correct"
     },
     {
+      "id": "tt1-notify-without-signal",
+      "what": "Notify sets the latch but never signals, so a wait in progress is not woken until its deadline (v8-arch-gyo2-os-wait; only it catches: the signalling half of Notify, where tt1-notify-dropped drops the latch)",
+      "guards": [
+        "time 3"
+      ],
+      "file": "engine/core/time/src/Waiter.cpp",
+      "find": "    impl_->notified.store(true, std::memory_order_release);\n    impl_->primitive.Signal();",
+      "replace": "    impl_->notified.store(true, std::memory_order_release);",
+      "target": "gyo_time_tests",
+      "cases": "*wakes on a notification from another thread*",
+      "timeout": 120,
+      "expect": "CHECK\\( wake\\.reason == WakeReason::Notified \\) is NOT correct"
+    },
+    {
       "id": "tt1-latch-cleared-on-entry",
       "what": "A wait discards a notification sent before it started",
-      "file": "engine/time/src/Waiter.cpp",
+      "file": "engine/core/time/src/Waiter.cpp",
       "find": "    const bool bounded = deadline != TimePoint::max();\n",
       "replace": "    const bool bounded = deadline != TimePoint::max();\n    impl_->notified.store(false, std::memory_order_release);\n",
       "target": "gyo_time_tests",
@@ -37,7 +54,7 @@
     {
       "id": "tt1-latch-never-consumed",
       "what": "A wake leaves the latch set, so notifications never coalesce",
-      "file": "engine/time/src/Waiter.cpp",
+      "file": "engine/core/time/src/Waiter.cpp",
       "find": "        if (impl_->notified.exchange(false, std::memory_order_acq_rel))",
       "replace": "        if (impl_->notified.load(std::memory_order_acquire))",
       "target": "gyo_time_tests",
@@ -47,7 +64,7 @@
     {
       "id": "tt1-stop-without-notify",
       "what": "A stop request sets the flag but does not wake the role's wait",
-      "file": "engine/threads/src/RoleThread.cpp",
+      "file": "engine/core/threads/src/RoleThread.cpp",
       "find": "    state_->stop.store(true, std::memory_order_release);\n    state_->waiter.Notify();",
       "replace": "    state_->stop.store(true, std::memory_order_release);",
       "target": "gyo_threads_tests",
@@ -58,9 +75,12 @@
     {
       "id": "tt1-no-recheck",
       "what": "After a platform wake without the latch, the wait reports the deadline without re-reading the time base",
-      "file": "engine/time/src/Waiter.cpp",
-      "find": "        if (bounded) impl_->Block(std::min<Duration>(deadline - now, MaximumBlock));",
-      "replace": "        if (bounded) {\n            impl_->Block(std::min<Duration>(deadline - now, MaximumBlock));\n            if (!impl_->notified.load()) return {WakeReason::Deadline, deadline, Now(), Duration::zero()};\n        }",
+      "guards": [
+        "time 5"
+      ],
+      "file": "engine/core/time/src/Waiter.cpp",
+      "find": "        if (bounded) impl_->primitive.Block(std::min<Duration>(deadline - now, MaximumBlock));",
+      "replace": "        if (bounded) {\n            impl_->primitive.Block(std::min<Duration>(deadline - now, MaximumBlock));\n            if (!impl_->notified.load()) return {WakeReason::Deadline, deadline, Now(), Duration::zero()};\n        }",
       "target": "gyo_time_tests",
       "cases": "*coalesces several notifications*",
       "expect": "CHECK\\( second.woke >= deadline \\) is NOT correct"
@@ -68,7 +88,7 @@
     {
       "id": "tt1-latch-before-deadline",
       "what": "A pending notification is consumed before a passed deadline is reported",
-      "file": "engine/time/src/Waiter.cpp",
+      "file": "engine/core/time/src/Waiter.cpp",
       "find": "        const auto now = Now();\n        if (bounded && now >= deadline) return {WakeReason::Deadline, deadline, now, LateSince(deadline, now)};\n        if (impl_->notified.exchange(false, std::memory_order_acq_rel))\n            return {WakeReason::Notified, deadline, Now(), Duration::zero()};\n",
       "replace": "        if (impl_->notified.exchange(false, std::memory_order_acq_rel))\n            return {WakeReason::Notified, deadline, Now(), Duration::zero()};\n        const auto now = Now();\n        if (bounded && now >= deadline) return {WakeReason::Deadline, deadline, now, LateSince(deadline, now)};\n",
       "target": "gyo_time_tests",
@@ -76,76 +96,84 @@
       "expect": "CHECK\\( passed.reason == WakeReason::Deadline \\) is NOT correct"
     },
     {
-      "id": "tt2-drop-uncounted",
-      "what": "A line refused for a full queue is not counted",
-      "file": "engine/trace/src/TraceSink.cpp",
-      "find": "        if (impl_->queue.size() >= impl_->capacity) {\n            ++impl_->droppedFull;\n            return false;",
-      "replace": "        if (impl_->queue.size() >= impl_->capacity) {\n            return false;",
-      "target": "gyo_trace_tests",
-      "cases": "*eight producers*",
-      "expect": "CHECK\\( counts.droppedFull > 0 \\) is NOT correct"
-    },
-    {
-      "id": "tt2-accept-after-close",
-      "what": "Push still accepts lines after Close",
-      "file": "engine/trace/src/TraceSink.cpp",
-      "find": "        if (impl_->closed) {\n            ++impl_->droppedClosed;\n            return false;\n        }\n",
-      "replace": "",
-      "target": "gyo_trace_tests",
-      "cases": "*after Close*",
-      "expect": "CHECK_FALSE\\( sink.Push\\(\"after\"\\) \\) is NOT correct"
-    },
-    {
-      "id": "tt2-final-batch-unwritten",
-      "what": "The take after the stop is counted but never written, so the end line comes too early",
-      "file": "engine/trace/src/TraceSink.cpp",
-      "find": "                pending += line;\n                pending += '\\n';\n",
-      "replace": "                if (!stopping) {\n                    pending += line;\n                    pending += '\\n';\n                }\n",
-      "target": "gyo_trace_tests",
-      "cases": "*busy writer*",
-      "expect": "REQUIRE\\( tail.size\\(\\) == 6 \\) is NOT correct"
-    },
-    {
-      "id": "tt2-no-wake",
-      "what": "A Push into an empty queue does not wake the writer",
-      "file": "engine/trace/src/TraceSink.cpp",
-      "find": "    if (wake) impl_->writer->Notify();",
-      "replace": "    static_cast<void>(wake);",
-      "target": "gyo_trace_tests",
-      "cases": "*wakes the writer*",
-      "timeout": 120,
-      "expect": "CHECK\\( seen \\) is NOT correct"
-    },
-    {
-      "id": "tt2-flush-no-wait",
-      "what": "FlushNow returns without waiting for the writer",
-      "file": "engine/trace/src/TraceSink.cpp",
-      "find": "    impl_->writer->Notify();\n    std::unique_lock lock(impl_->progressMutex);\n    impl_->progressChanged.wait_until(lock, deadline,\n        [&] { return impl_->flushedThrough >= target || impl_->writerDone; });\n    return impl_->flushedThrough >= target && !impl_->failed.load(std::memory_order_acquire);",
-      "replace": "    impl_->writer->Notify();\n    return true;",
-      "target": "gyo_trace_tests",
-      "cases": "*FlushNow returns*",
-      "expect": "CHECK\\( size == busy.size\\(\\) \\+ Newline.size\\(\\) \\+ marker.size\\(\\) \\) is NOT correct"
-    },
-    {
-      "id": "tt2-timer-wake",
-      "what": "The writer also wakes on a timer (polling)",
-      "file": "engine/trace/src/TraceSink.cpp",
-      "find": "            const Time::Wake wake = context.Wait();",
-      "replace": "            const Time::Wake wake = context.WaitUntil(Time::Now() + std::chrono::milliseconds(1));",
-      "target": "gyo_trace_tests",
-      "cases": "*wakes the writer*",
-      "timeout": 120,
-      "expect": "GYO_ASSERT failed: wake.reason == Time::WakeReason::Notified"
-    },
-    {
       "id": "tt2-role-backend-fixed",
       "what": "A role reports a fixed backend instead of its own Waiter's",
-      "file": "engine/threads/src/RoleThread.cpp",
+      "file": "engine/core/threads/src/RoleThread.cpp",
       "find": "    return state_->waiter.Backend();\n",
       "replace": "    return Time::WaitBackend::ConditionVariable;\n",
       "target": "gyo_threads_tests",
       "cases": "*backend of its own Waiter*",
       "expect": "CHECK\\( role.WaitBackend\\(\\) == waiter->Backend\\(\\) \\) is NOT correct"
+    },
+    {
+      "id": "wp-submit-after-stop",
+      "what": "A stopped pool still queues a submitted job and answers true (threads.md Invariant 10). Only it reaches the stopping check in Submit",
+      "guards": [
+        "threads 10"
+      ],
+      "file": "engine/core/threads/src/WorkerPool.cpp",
+      "find": "        if (state_->stopping) return false;\n",
+      "replace": "",
+      "target": "gyo_threads_tests",
+      "cases": "WorkerPool takes no job after Stop",
+      "timeout": 120,
+      "expect": "CHECK_FALSE\\( submitted \\) is NOT correct"
+    },
+    {
+      "id": "wp-drain-drops-queued",
+      "what": "Stop with Drain drops the queued jobs as Discard does (threads.md Invariant 11, Drain). Only it reaches the mode test in Stop",
+      "guards": [
+        "threads 11"
+      ],
+      "file": "engine/core/threads/src/WorkerPool.cpp",
+      "find": "        if (mode == StopMode::Discard) dropped.swap(state_->queue);\n",
+      "replace": "        dropped.swap(state_->queue);\n",
+      "target": "gyo_threads_tests",
+      "cases": "WorkerPool Stop with Drain runs the jobs already queued",
+      "timeout": 120,
+      "expect": "CHECK\\( drained == 5 \\+ accepted \\) is NOT correct"
+    },
+    {
+      "id": "wp-discard-returns-early",
+      "what": "Stop with Discard returns before the running job has finished (threads.md Invariant 11, waiting). Only it reaches the join in Stop for Discard",
+      "guards": [
+        "threads 11"
+      ],
+      "file": "engine/core/threads/src/WorkerPool.cpp",
+      "find": "    for (auto& worker : workers_) worker.Join();\n",
+      "replace": "    if (mode == StopMode::Drain) for (auto& worker : workers_) worker.Join();\n",
+      "target": "gyo_threads_tests",
+      "cases": "WorkerPool Stop with Discard drops the queued jobs and waits for the running one",
+      "timeout": 120,
+      "expect": "CHECK\\( waited \\) is NOT correct"
+    },
+    {
+      "id": "wp-discard-keeps-queued",
+      "what": "Stop with Discard runs the queued jobs as Drain does (threads.md Invariant 11, Discard). The opposite of wp-drain-drops-queued on the same line; only it reaches the Discard case's count",
+      "guards": [
+        "threads 11"
+      ],
+      "file": "engine/core/threads/src/WorkerPool.cpp",
+      "find": "        if (mode == StopMode::Discard) dropped.swap(state_->queue);\n",
+      "replace": "",
+      "target": "gyo_threads_tests",
+      "cases": "WorkerPool Stop with Discard drops the queued jobs and waits for the running one",
+      "timeout": 120,
+      "expect": "CHECK\\( queuedRan == 0 \\) is NOT correct"
+    },
+    {
+      "id": "wp-last-in-first-out",
+      "what": "A worker takes the newest job instead of the oldest (threads.md Contracts: jobs start in the order they were submitted). Only it reaches the order case",
+      "guards": [
+        "threads-io-review-declaration Q1"
+      ],
+      "file": "engine/core/threads/src/WorkerPool.cpp",
+      "find": "            job = std::move(queue.front());\n            queue.pop_front();\n",
+      "replace": "            job = std::move(queue.back());\n            queue.pop_back();\n",
+      "target": "gyo_threads_tests",
+      "cases": "WorkerPool starts jobs in the order they were submitted",
+      "timeout": 120,
+      "expect": "CHECK\\( order == expected \\) is NOT correct"
     }
   ]
 }

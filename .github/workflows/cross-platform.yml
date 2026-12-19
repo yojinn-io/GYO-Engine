@@ -14,21 +14,22 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same pull request supersedes its older run. Integration
-# runs never share a group: GitHub replaces even a pending run in a shared
-# group, which would leave a master commit without a gate result, packages
-# or a compiler cache seed.
+# A newer event of the same pull request supersedes its older run, and a newer
+# manual run on the same ref supersedes the older manual run: only the newest
+# commit is merged or reported. Pushes never share a group: GitHub replaces
+# even a pending run in a shared group, which would leave a master commit
+# without a gate result, packages or a compiler cache seed.
 concurrency:
-  group: gyo-ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: gyo-ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.ref) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
   scope:
     name: Select CI scope
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Reading the live draft state needs read access to pull requests; reusing
-    # an earlier L1 result of the pull request reads its check runs.
+    # Reading the live draft state and a manual run's open pull requests needs
+    # read access to pull requests; reusing an L1 result reads check runs.
     permissions:
       contents: read
       pull-requests: read
@@ -51,11 +52,13 @@ jobs:
       # before it; a broken classifier must not silently skip the merge gate.
       - name: Test the CI scope and gate policies
         run: python -m unittest discover -s tests/common/ci -v
-      - name: Classify draft, documentation-only, documentation-increment and integration events
+      - name: Classify draft, documentation-only, verified, manual and integration events
         id: scope
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          REF_TYPE: ${{ github.ref_type }}
+          BRANCH: ${{ github.ref_name }}
           GH_TOKEN: ${{ github.token }}
         run: |
           arguments=(--event-name "$EVENT_NAME" --event-path "$GITHUB_EVENT_PATH")
@@ -64,6 +67,10 @@ jobs:
             # stale; the current state decides whether L1 may be skipped.
             draft=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .draft)
             arguments+=(--live-draft "$draft" --github-repository "$GITHUB_REPOSITORY")
+          elif [ "$EVENT_NAME" = workflow_dispatch ] && [ "$REF_TYPE" = branch ]; then
+            # A manual run on a pull request's branch stands in for its L1.
+            pulls=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$GITHUB_REPOSITORY_OWNER:$BRANCH" --jq length)
+            arguments+=(--open-pull-requests "$pulls")
           fi
           python build/ci/common/ci_scope.py "${arguments[@]}" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
 
@@ -109,17 +116,35 @@ jobs:
       - name: Configure registered products, default tools and engine tests
         id: configure
         run: |
-          cmake --preset $env:PRESET "-DGYO_SHADER_HOST_BUILD_DIR=$($env:GITHUB_WORKSPACE.Replace('\', '/'))/$env:GYO_HOST_TOOLS" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/configure.log"
+          python build/ci/common/download_retry.py cmake --preset $env:PRESET "-DGYO_SHADER_HOST_BUILD_DIR=$($env:GITHUB_WORKSPACE.Replace('\', '/'))/$env:GYO_HOST_TOOLS" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/configure.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $build = Get-Content "build/target/_build/$env:PRESET/gyo-build.json" -Raw | ConvertFrom-Json
           "has_shader_tools=$($build.shader_host_tools.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      # The configure has fetched every archive of the row's pins. L1 is the
+      # only writer of the pinned downloads entry (native-setup): it configures
+      # every registered product, and the acceptance rows of the same preset
+      # restore what it saved. A configure that failed saves nothing.
+      - name: Save the pinned downloads
+        if: steps.setup.outputs.downloads-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.setup.outputs.downloads-path }}
+          key: ${{ steps.setup.outputs.downloads-key }}
 
       - name: Cache pinned native shader tools
         if: steps.configure.outputs.has_shader_tools == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.GYO_HOST_TOOLS }}
-          key: shader-tools-v3-sccache-${{ matrix.host }}-${{ matrix.toolchain }}-${{ steps.setup.outputs.compiler }}-${{ hashFiles('engine/render/shaders/pipeline/**', 'build/cmake/GyoShaders.cmake', 'engine/base/include/engine/base/Sha256.hpp') }}
+          # sdl_gpu's shader tool host build (docs/architecture/target/v2/sdl.zh-Hant.md,
+          # sdl_gpu). The key has the pins (Dependencies.cmake), then the tool's own
+          # sources. A change of the tool alone restores the build of the same pins
+          # (restore-keys): DXC and the rest are up to date there and only the tool
+          # is built again; new pins build everything.
+          key: shader-tools-v4-sccache-${{ matrix.host }}-${{ matrix.toolchain }}-${{ steps.setup.outputs.compiler }}-${{ hashFiles('plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake') }}-${{ hashFiles('plugins/sdl_gpu/shader_tool/**', 'plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp', 'engine/core/os/cmake/GyoProcessCodePage.cmake') }}
+          restore-keys: |
+            shader-tools-v4-sccache-${{ matrix.host }}-${{ matrix.toolchain }}-${{ steps.setup.outputs.compiler }}-${{ hashFiles('plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake') }}-
 
       - name: Build the registered graph and its tests
         id: build
@@ -141,9 +166,11 @@ jobs:
           ctest --test-dir "$env:GYO_HOST_TOOLS" -C Release -L shader --output-on-failure --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/shader-tests.xml" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/shader-tests.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # Same Lavapipe setup and common engine GPU command as the packaging
-      # toolchain job; product GPU checks stay with installed acceptance.
-      - name: Run common engine Linux GPU tests
+      # The GPU tests (label gpu: sdl_gpu's 2D pass read back pixel by pixel,
+      # frames on a hidden window) on Mesa's Lavapipe under Xvfb on Linux; the
+      # Windows row runs them on WARP (below). The macOS row builds them; a
+      # machine with a GPU runs them.
+      - name: Run Linux GPU tests
         id: gpu
         timeout-minutes: 20
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.build.outcome == 'success' }}
@@ -151,7 +178,9 @@ jobs:
         env:
           SDL_VIDEODRIVER: x11
           SDL_AUDIODRIVER: dummy
-          SDL_LOGGING: '*=info'
+          # Every device with SDL's GPU validation, the products' too (gpu-validation declaration, section 3.1): the
+          # image has no Vulkan validation layer, so this adds SDL's own checks.
+          GYO_GPU_VALIDATION: "1"
         run: |
           set -euo pipefail
           mapfile -t icds < <(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print)
@@ -166,45 +195,99 @@ jobs:
           chmod 700 "$XDG_RUNTIME_DIR"
           xvfb-run -a -s '-screen 0 1920x1080x24' vulkaninfo --summary > "build/target/_build/$PRESET/logs/vulkan-info.log" 2>&1
           xvfb-run -a -s '-screen 0 1920x1080x24' ctest \
-            --test-dir "build/target/_build/$PRESET" -L gpu -R '^render\.' \
+            --test-dir "build/target/_build/$PRESET" -L gpu \
             --no-tests=error --output-on-failure \
-            --output-junit "$GITHUB_WORKSPACE/build/target/_build/$PRESET/logs/common-gpu-tests.xml" \
-            2>&1 | tee "build/target/_build/$PRESET/logs/common-gpu-tests.log"
+            --output-junit "$GITHUB_WORKSPACE/build/target/_build/$PRESET/logs/gpu-tests.xml" \
+            2>&1 | tee "build/target/_build/$PRESET/logs/gpu-tests.log"
+
+      # The same GPU tests on Windows' software Direct3D 12 device (WARP) with
+      # the debug layer on (windows-warp-ci-declaration.zh-Hant.md). The runner
+      # has no GPU, so WARP is the adapter SDL takes, and its image has the
+      # debug layer (Graphics Tools). SDL logs the layer's messages and the
+      # adapter's name; CTest keeps every test's whole output in the JUnit file,
+      # which the message check reads: no "D3D12 ERROR", the layer's #821
+      # warning seen (the control that the layer and SDL's logging are on), WARP
+      # on every device made, and the layer on for each of them: the products
+      # turn it on through GYO_GPU_VALIDATION (gpu-validation declaration).
+      - name: Run Windows GPU tests on WARP with the debug layer
+        id: gpu_windows
+        timeout-minutes: 20
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.build.outcome == 'success' }}
+        env:
+          SDL_GPU_DRIVER: direct3d12
+          SDL_LOGGING: gpu=info
+          SDL_AUDIODRIVER: dummy
+          GYO_GPU_VALIDATION: "1"
+        run: |
+          $junit = "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/gpu-tests.xml"
+          ctest --test-dir "build/target/_build/$env:PRESET" -L gpu --no-tests=error --output-on-failure --test-output-size-passed 10485760 --test-output-size-failed 10485760 --output-junit $junit 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/gpu-tests.log"
+          $tests = $LASTEXITCODE
+          python build/ci/windows/d3d12_messages.py --junit $junit --adapter "Microsoft Basic Render Driver" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/gpu-messages.log"
+          $messages = $LASTEXITCODE
+          if ($tests -ne 0) { exit $tests }
+          exit $messages
 
       # Same command as the toolchain packaging row, which also runs it on
       # Windows: the core preset leaves MSVC on /Zi, whose shared per-target
       # PDB is unsafe behind sccache; embedded (/Z7) debug info is MSVC-only.
-      - name: Build and test core with optional modules disabled
+      # Once the checkout's own build and tests are done, it removes the SDL
+      # Plugins and their register rows from the checkout, builds and tests the
+      # rest with every remaining Plugin selected, checks SDL was neither added
+      # nor fetched (Design Invariant SDL-2,
+      # docs/architecture/target/v2/sdl.zh-Hant.md) and restores the checkout.
+      # It builds from the checkout's own paths, not a copy: a compiler-cache hit
+      # across two source trees keeps the other tree's std::source_location
+      # paths (sccache with MSVC did, and authority.authority_sources failed).
+      - name: Build and test core without the SDL Plugins
         id: core
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.setup.outcome == 'success' }}
         run: |
-          cmake --preset core -B "build/target/_build/$env:PRESET-core" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-configure.log"
+          python build/ci/common/plugin_removal.py remove --repository . --family sdl 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-removal.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python build/ci/common/download_retry.py cmake --preset core -B "build/target/_build/$env:PRESET-core" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DGYO_PLUGINS=ALL 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-configure.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build "build/target/_build/$env:PRESET-core" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-build.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --test-dir "build/target/_build/$env:PRESET-core" --output-on-failure --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/core-tests.xml" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/core-tests.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python build/ci/common/plugin_removal.py check --build "build/target/_build/$env:PRESET-core" --family sdl 2>&1 | Tee-Object -Append "build/target/_build/$env:PRESET/logs/core-removal.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python build/ci/common/plugin_removal.py restore --repository . 2>&1 | Tee-Object -Append "build/target/_build/$env:PRESET/logs/core-removal.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # The kernel spike (spikes/kernel, v8-arch-kernel-spike) is a standalone
-      # CMake project outside the GYO build graph. Every L1 row builds and tests
-      # it so the spike report's judgment 1 (access sets derived from System
-      # signatures on MSVC, gcc and AppleClang) is read off CI, not off one
-      # developer machine. Same MSVC debug-info rule as the core step above.
-      # Remove this step when the spike is retired.
-      - name: Build and test the kernel spike
-        id: kernel_spike
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      # File watching off on macOS and Windows (render-pipeline declaration 20,
+      # Q-B3-4 C): Linux's core build above already builds everything with it
+      # off; elsewhere only the OS layer differs (no native backend, no
+      # CoreServices on Apple; configure runs the OS link check), so only its
+      # file-watch test is built and run.
+      - name: Build and test the OS layer with file watching off
+        id: os_off
+        if: ${{ !cancelled() && runner.os != 'Linux' && steps.setup.outcome == 'success' }}
         run: |
-          cmake -S spikes/kernel -B "build/target/_build/$env:PRESET-kernel-spike" -G Ninja -DCMAKE_BUILD_TYPE=Debug '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/kernel-spike-configure.log"
+          python build/ci/common/download_retry.py cmake --preset core -B "build/target/_build/$env:PRESET-os-off" '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=$<$<CONFIG:Debug,RelWithDebInfo>:Embedded>' -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DGYO_FILE_WATCH=OFF 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-configure.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build "build/target/_build/$env:PRESET-kernel-spike" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/kernel-spike-build.log"
+          cmake --build "build/target/_build/$env:PRESET-os-off" --target gyo_os_file_watch_tests 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-build.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir "build/target/_build/$env:PRESET-kernel-spike" --output-on-failure --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/kernel-spike-tests.xml" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/kernel-spike-tests.log"
+          ctest --test-dir "build/target/_build/$env:PRESET-os-off" -R '^os\.file_watch$' --output-on-failure --no-tests=error --output-junit "$env:GITHUB_WORKSPACE/build/target/_build/$env:PRESET/logs/os-off-tests.xml" 2>&1 | Tee-Object "build/target/_build/$env:PRESET/logs/os-off-tests.log"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      # Go work comes only from the configured build record, which always holds
-      # the engine-layer module, so it also runs with no registered game. It
-      # follows the native steps: a Go failure never skips C++ tests or the
+      # Compiler warnings of this row's builds against the reviewed baseline
+      # (build/ci/common/warning_baseline.json): a file and kind above its
+      # count fails the row, the rest stay visible as warning annotations.
+      # It runs after failed tests too; the core build log counts when present.
+      - name: Compare compiler warnings with the baseline
+        id: warnings
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          $logs = @("--log", "build/target/_build/$env:PRESET/logs/build.log")
+          if (Test-Path "build/target/_build/$env:PRESET/logs/core-build.log") { $logs += @("--log", "build/target/_build/$env:PRESET/logs/core-build.log") }
+          if (Test-Path "build/target/_build/$env:PRESET/logs/os-off-build.log") { $logs += @("--log", "build/target/_build/$env:PRESET/logs/os-off-build.log") }
+          python build/ci/common/warning_gate.py check --baseline build/ci/common/warning_baseline.json --platform "${{ matrix.platform }}" @logs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # Go work comes only from the configured build record, so it also runs
+      # with no registered game; the plan says when the record holds no module.
+      # It follows the native steps: a Go failure never skips C++ tests or the
       # compiler cache seed, and the minute it adds stays off the slower rows.
       - name: Plan the recorded Go modules and services
         id: go_plan
@@ -269,8 +352,6 @@ jobs:
             ${{ env.GYO_HOST_TOOLS }}/Testing/Temporary
             build/target/_build/${{ matrix.preset }}-core/CMakeFiles/CMakeConfigureLog.yaml
             build/target/_build/${{ matrix.preset }}-core/Testing/Temporary
-            build/target/_build/${{ matrix.preset }}-kernel-spike/CMakeFiles/CMakeConfigureLog.yaml
-            build/target/_build/${{ matrix.preset }}-kernel-spike/Testing/Temporary
           if-no-files-found: warn
           retention-days: 14
 
@@ -284,8 +365,8 @@ jobs:
           TEST_RESULT: ${{ steps.tests.outcome }}
           SHADER_RESULT: ${{ steps.shaders.outcome }}
           GPU_RESULT: ${{ steps.gpu.outcome }}
+          GPU_WINDOWS_RESULT: ${{ steps.gpu_windows.outcome }}
           CORE_RESULT: ${{ steps.core.outcome }}
-          KERNEL_SPIKE_RESULT: ${{ steps.kernel_spike.outcome }}
           GO_RESULT: ${{ steps.go.outcome }}
           GO_SERVICES_RESULT: ${{ steps.go_services.outcome }}
         run: |
@@ -298,14 +379,14 @@ jobs:
           | Build (registered games, default tools, engine, tests) | $env:BUILD_RESULT |
           | CPU / headless tests | $env:TEST_RESULT |
           | Host shader tests (Linux) | $env:SHADER_RESULT |
-          | Linux software GPU engine tests | $env:GPU_RESULT |
+          | GPU tests on Lavapipe (Linux) | $env:GPU_RESULT |
+          | GPU tests on WARP with the D3D12 debug layer (Windows) | $env:GPU_WINDOWS_RESULT |
           | Core baseline (Linux) | $env:CORE_RESULT |
-          | Kernel spike (spikes/kernel) | $env:KERNEL_SPIKE_RESULT |
           | Go vet / test / race (Linux) | $env:GO_RESULT |
           | Go service cross-builds (Linux) | $env:GO_SERVICES_RESULT |
 
           L1 builds and tests only. Packaging and installed acceptance run on master integration.
-          Only Linux runs GPU tests (software Vulkan); macOS rows have no GPU checks. macos-x64 is a local build target only and has no L1 row.
+          Linux runs the GPU tests on Lavapipe (software Vulkan) and Windows on WARP (software Direct3D 12) with the debug layer; the macOS row builds them. macos-x64 is a local build target only and has no L1 row.
           "@ >> $env:GITHUB_STEP_SUMMARY
 
   quick:
@@ -362,11 +443,12 @@ jobs:
   # Manual runs alone report L1 back as a commit status on the tested commit
   # and one marked comment on each open pull request of the dispatched branch.
   # Listing the run's L1 jobs reads Actions; push and pull request runs skip
-  # this job and never write statuses or comments.
+  # this job and never write statuses or comments. A cancelled run (a newer
+  # manual run on the ref superseded it) verified nothing and reports nothing.
   dispatch_report:
     name: Report dispatched L1
     needs: [scope, l1]
-    if: always() && github.event_name == 'workflow_dispatch'
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

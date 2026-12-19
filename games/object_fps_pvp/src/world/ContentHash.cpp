@@ -1,0 +1,277 @@
+#include "object_fps_pvp/world/ContentHash.hpp"
+
+#include "engine/base/Fnv1a.hpp"
+
+#include <string>
+#include <string_view>
+
+namespace object_fps_pvp::sim {
+
+void HashValue(GYO::Kernel::Hasher& h, const MovementRules& v) {
+    HashValue(h, v.gravity);
+    HashValue(h, v.holdJump);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const MovementAbility& v) {
+    HashValue(h, v.movementSpeed);
+    HashValue(h, v.crouchSpeedScale);
+    HashValue(h, v.jumpSpeed);
+    HashValue(h, v.sprintSpeedScale);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const FallDamage& v) {
+    HashValue(h, v.safeHeight);
+    HashValue(h, v.milliPointsPerMetre);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const DamageRules& v) { HashValue(h, v.fall); }
+
+void HashValue(GYO::Kernel::Hasher& h, const BodySize& v) {
+    HashValue(h, v.height);
+    HashValue(h, v.radius);
+    HashValue(h, v.eyeHeight);
+    HashValue(h, v.crouchHeight);
+    HashValue(h, v.crouchEyeHeight);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const SpawnPoint& v) {
+    HashValue(h, v.position.x);
+    HashValue(h, v.position.y);
+    HashValue(h, v.position.z);
+    HashValue(h, v.yaw);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const ArenaContent& v) {
+    HashValue(h, v.map);
+    HashValue(h, v.width);
+    HashValue(h, v.depth);
+    HashValue(h, v.floor);
+    HashValue(h, v.killHeight);
+    HashValue(h, v.spawns);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const WeaponRules& v) {
+    HashValue(h, v.shotDamage);
+    HashValue(h, v.maximumShotDamage);
+    HashValue(h, v.shotRange);
+    HashValue(h, v.cooldownSeconds);
+    HashValue(h, v.hideSeconds);
+    HashValue(h, v.drawSeconds);
+    HashValue(h, static_cast<std::uint8_t>(v.automatic ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.magazine.has_value() ? 1 : 0));
+    if (v.magazine) {
+        HashValue(h, v.magazine->capacity);
+        HashValue(h, v.magazine->reloadSeconds);
+        HashValue(h, v.magazine->caliber);
+    }
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const ItemLine& v) {
+    HashValue(h, v.line);
+    HashValue(h, v.text);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
+    HashValue(h, v.id);
+    HashValue(h, v.name);
+    HashValue(h, static_cast<std::uint8_t>(v.description.has_value() ? 1 : 0));
+    if (v.description) HashValue(h, *v.description);
+    HashValue(h, static_cast<std::uint64_t>(v.slots.size()));
+    for (const std::string& kind : v.slots) HashValue(h, kind);
+    HashValue(h, static_cast<std::uint8_t>(v.weapon.has_value() ? 1 : 0));
+    HashValue(h, v.weapon.value_or(0));
+    HashValue(h, v.stack.value_or(0));
+    HashValue(h, static_cast<std::uint8_t>(v.ammoCaliber.has_value() ? 1 : 0));
+    HashValue(h, v.ammoCaliber.value_or(std::string()));
+    HashValue(h, static_cast<std::uint64_t>(v.container.size()));
+    for (const EquipmentSlot& slot : v.container) HashValue(h, slot);
+    // Its box on the ground (who reaches it).
+    for (const float value : {v.ground.size.x, v.ground.size.y, v.ground.size.z}) HashValue(h, value);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) {
+    HashValue(h, v.respawnSeconds);
+    HashValue(h, static_cast<std::uint8_t>(v.onDeath));
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const InteractionRules& v) { HashValue(h, v.reach); }
+
+void HashValue(GYO::Kernel::Hasher& h, const GroundItemRules& v) {
+    HashValue(h, v.reach);
+    HashValue(h, v.dropDistance);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const SearchRules& v) {
+    HashValue(h, v.seconds);
+    HashValue(h, static_cast<std::uint8_t>(v.order));
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const EntryRules& v) { HashValue(h, static_cast<std::uint8_t>(v.carried ? 1 : 0)); }
+
+void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v) { HashValue(h, static_cast<std::uint8_t>(v.playersTakeDamage ? 1 : 0)); }
+
+void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v) { HashValue(h, static_cast<std::uint8_t>(v.friendlyFire ? 1 : 0)); }
+
+void HashValue(GYO::Kernel::Hasher& h, const DepartureRules& v) { HashValue(h, static_cast<std::uint8_t>(v.together ? 1 : 0)); }
+
+void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v) {
+    HashValue(h, static_cast<std::uint8_t>(v.holdSeconds.has_value() ? 1 : 0));
+    if (v.holdSeconds) HashValue(h, *v.holdSeconds);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v) {
+    HashValue(h, v.maximumHp);
+    HashValue(h, v.headPermille);
+    HashValue(h, v.bodyPermille);
+    HashValue(h, v.legPermille);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v) {
+    HashValue(h, v.name);
+    HashValue(h, v.kind);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v) {
+    HashValue(h, v.referenceSpeed);
+    HashValue(h, v.walkNativeSpeed);
+    HashValue(h, v.jogNativeSpeed);
+    HashValue(h, v.walkCycleDistance);
+    HashValue(h, v.jogCycleDistance);
+    HashValue(h, v.transitionSeconds);
+    HashValue(h, v.maxFrameDeltaSeconds);
+    HashValue(h, v.shotSeconds);
+    HashValue(h, v.shotSecondsByHolding);
+    HashValue(h, v.jumpStartSeconds);
+    HashValue(h, v.jumpLandSeconds);
+    HashValue(h, v.hitSeconds);
+    HashValue(h, v.aimUpRadians);
+    HashValue(h, v.aimDownRadians);
+}
+
+} // namespace object_fps_pvp::sim
+
+namespace object_fps_pvp::character {
+
+namespace {
+void HashVec3(GYO::Kernel::Hasher& h, const GYO::Engine::Math::Vec3& v) {
+    HashValue(h, v.x);
+    HashValue(h, v.y);
+    HashValue(h, v.z);
+}
+} // namespace
+
+void HashValue(GYO::Kernel::Hasher& h, const HitShapeDefinition& v) {
+    HashValue(h, v.part);
+    HashValue(h, v.ball);
+    HashValue(h, v.node);
+    HashValue(h, v.nodeTo);
+    HashVec3(h, v.offset);
+    HashValue(h, v.radius);
+}
+
+} // namespace object_fps_pvp::character
+
+namespace object_fps_pvp::world {
+
+namespace K = GYO::Kernel;
+namespace Model = GYO::Engine::Model;
+namespace Math = GYO::Engine::Math;
+
+std::uint64_t Digest64(const K::Hasher& hasher) {
+    const auto bytes = hasher.Data();
+    return GYO::Engine::Base::Fnv1a64(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+}
+
+namespace {
+
+// The model's values the digest takes (the Engine's types; the hashing is the game's).
+void HashVec3(K::Hasher& h, const Math::Vec3& v) {
+    HashValue(h, v.x);
+    HashValue(h, v.y);
+    HashValue(h, v.z);
+}
+
+void HashQuaternion(K::Hasher& h, const Math::Quaternion& q) {
+    HashValue(h, q.x);
+    HashValue(h, q.y);
+    HashValue(h, q.z);
+    HashValue(h, q.w);
+}
+
+// A node of the skeleton: its name, parent and rest pose.
+void HashNode(K::Hasher& h, const Model::Node& node) {
+    HashValue(h, node.name);
+    HashValue(h, node.parent);
+    HashVec3(h, node.rest.translation);
+    HashQuaternion(h, node.rest.rotation);
+    HashVec3(h, node.rest.scale);
+}
+
+template <class T, class Each>
+void HashKeys(K::Hasher& h, const Model::Keys<T>& keys, Each each) {
+    HashValue(h, keys.times);
+    HashValue(h, static_cast<std::uint64_t>(keys.values.size()));
+    for (const T& value : keys.values) each(h, value);
+}
+
+// A clip: its name, length, node count and every key of every track.
+void HashClip(K::Hasher& h, const Model::AnimationClip& clip) {
+    HashValue(h, clip.name);
+    HashValue(h, clip.duration);
+    HashValue(h, clip.nodeCount);
+    HashValue(h, static_cast<std::uint64_t>(clip.tracks.size()));
+    for (const Model::Track& track : clip.tracks) {
+        HashValue(h, track.node);
+        HashKeys(h, track.translation, HashVec3);
+        HashKeys(h, track.rotation, HashQuaternion);
+        HashKeys(h, track.scale, HashVec3);
+    }
+}
+
+} // namespace
+
+std::uint64_t CharacterDigest(const character::CharacterRig& character) {
+    K::Hasher h;
+    HashValue(h, std::string("gyo.object_fps_pvp.character/8"));
+    HashValue(h, character.bodyAssetId);
+    HashValue(h, character.bodySize);
+    HashValue(h, character.movementAbility);
+    HashValue(h, static_cast<std::uint64_t>(character.body->nodes.size()));
+    for (const Model::Node& node : character.body->nodes) HashNode(h, node);
+    HashValue(h, static_cast<std::uint64_t>(character.clips.size()));
+    for (const Model::AnimationClip& clip : character.clips) HashClip(h, clip);
+    // What picks the clips and how they go onto the body: the compiled profile (the weapons' rules joined), each of its
+    // clips' index in the pool and each of its masks' weights per node, and the equipment's and the weapon's values by what
+    // a player holds.
+    HashValue(h, GYO::Engine::Animation::CanonicalBytes(character.profile));
+    HashValue(h, character.binding.clips);
+    HashValue(h, character.binding.masks);
+    HashValue(h, character.slots.equipment.values);
+    HashValue(h, character.slots.weapon.values);
+    HashValue(h, character.rules);
+    HashValue(h, character.scale);
+    HashVec3(h, character.anchor);
+    HashValue(h, character.hitShapes);
+    HashValue(h, static_cast<std::uint64_t>(character.equipmentSlots.size()));
+    for (const sim::EquipmentSlot& slot : character.equipmentSlots) HashValue(h, slot);
+    HashValue(h, character.stats);
+    HashValue(h, character.defaultWeapon);
+    return Digest64(h);
+}
+
+std::uint64_t ArenaDigest(const sim::ArenaContent& arena) {
+    K::Hasher h;
+    HashValue(h, std::string("gyo.object_fps_pvp.arena/1"));
+    HashValue(h, arena);
+    return Digest64(h);
+}
+
+std::uint64_t ItemDigest(const sim::ItemDefinition& item) {
+    static constexpr std::string_view kItemDigestTag = "gyo.object_fps_pvp.item/1";
+    K::Hasher h;
+    HashValue(h, std::string(kItemDigestTag));
+    HashValue(h, item);
+    return Digest64(h);
+}
+
+} // namespace object_fps_pvp::world

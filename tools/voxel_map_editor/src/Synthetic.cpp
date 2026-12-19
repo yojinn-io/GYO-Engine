@@ -1,14 +1,11 @@
-#include "gyo/voxel_map_editor/Synthetic.hpp"
+#include "voxel_map_editor/Synthetic.hpp"
 
 #include <random>
 
-// Synthetic maps of the measurements (v8-arch-big-map-tool-chunked "量測",
-// v8-tool-voxel-editor-measure). Their rules are fixed by those declarations.
-namespace Gyo::Tools::VoxelMapEditor {
+// Synthetic maps of the measurements, as master made them (v8-arch-big-map-tool-chunked, v8-tool-voxel-editor-measure),
+// so a bake here and master's can be compared; the km2 maps take their size.
+namespace voxel_map_editor {
 
-// The building-like synthetic map: minstd_rand(20261106), 256 x 48 x 256 cells
-// (16 x 3 x 16 chunks). A one-cell floor every 8 cells, a wall every 16 cells
-// along x and z with random door holes, and per room random stairs and slabs.
 GridDocument BuildingGrid() {
     GridDocument grid;
     grid.shapes = DefaultShapes(); // cube, slab, stair
@@ -57,13 +54,12 @@ GridDocument BuildingGrid() {
     return grid;
 }
 
-GridDocument Km2GroundGrid() {
+GridDocument GroundGrid(const std::int32_t size) {
     GridDocument grid;
     grid.shapes = DefaultShapes();
     grid.blocks = {{"ground", 0, {120, 150, 90, 255}}, {"wall", 0, {120, 130, 140, 255}}};
-    constexpr std::int32_t Size = Km2Cells;
-    for (std::int32_t z = 0; z < Size; ++z)
-        for (std::int32_t x = 0; x < Size; ++x) {
+    for (std::int32_t z = 0; z < size; ++z)
+        for (std::int32_t x = 0; x < size; ++x) {
             grid.Set({x, 0, z}, {1, 0});
             // A wall one cell wide and two high every 64 cells along x and z.
             if (x % 64 == 0 || z % 64 == 0) {
@@ -74,30 +70,31 @@ GridDocument Km2GroundGrid() {
     return grid;
 }
 
-GridDocument Km2BuildingGrid() {
-    // The building map tiled over 2000 x 2000 cells: every 256 x 256 tile is the same building (one seed), so the
-    // tiles line up with chunks and the chunks are copied whole; chunks past 2000 cells are left out.
+GridDocument TiledBuildingGrid(const std::int32_t size) {
+    // The building map tiled over size x size cells: every 256 x 256 tile is the same building (one seed), so the
+    // tiles line up with chunks and the chunks are copied whole; chunks past size cells are left out.
     const GridDocument tile = BuildingGrid();
     GridDocument grid;
     grid.shapes = tile.shapes;
     grid.blocks = tile.blocks;
-    constexpr std::int32_t TileChunks = 256 / ChunkSize;
-    constexpr std::int32_t MapChunks = Km2Cells / ChunkSize; // 125
-    for (std::int32_t tz = 0; tz * TileChunks < MapChunks; ++tz)
-        for (std::int32_t tx = 0; tx * TileChunks < MapChunks; ++tx)
+    constexpr std::int32_t kTileChunks = 256 / kChunkSize;
+    const std::int32_t mapChunks = size / kChunkSize; // 125 for a km
+    for (std::int32_t tz = 0; tz * kTileChunks < mapChunks; ++tz)
+        for (std::int32_t tx = 0; tx * kTileChunks < mapChunks; ++tx)
             for (const auto& [at, cells] : tile.chunks) {
-                const Vec3i key{at[0] + tx * TileChunks, at[1], at[2] + tz * TileChunks};
-                if (key[0] >= MapChunks || key[2] >= MapChunks) continue;
+                const Vec3i key{at[0] + tx * kTileChunks, at[1], at[2] + tz * kTileChunks};
+                if (key[0] >= mapChunks || key[2] >= mapChunks) continue;
                 grid.chunks.emplace(key, cells);
             }
     return grid;
 }
 
-std::optional<GridDocument> SyntheticByName(const std::string_view name) {
+std::optional<GridDocument> SyntheticByName(const std::string_view name, const std::int32_t size) {
+    if (size < kChunkSize || size > kMaxSyntheticCells || size % kChunkSize != 0) return std::nullopt;
     if (name == "building") return BuildingGrid();
-    if (name == "km2-ground") return Km2GroundGrid();
-    if (name == "km2-building") return Km2BuildingGrid();
+    if (name == "km2-ground") return GroundGrid(size);
+    if (name == "km2-building") return TiledBuildingGrid(size);
     return std::nullopt;
 }
 
-} // namespace Gyo::Tools::VoxelMapEditor
+} // namespace voxel_map_editor

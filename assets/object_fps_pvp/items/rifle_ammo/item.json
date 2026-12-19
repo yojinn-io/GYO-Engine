@@ -1,0 +1,3 @@
+{ "version": 4, "id": "rifle_ammo", "name": { "line": "item.rifle_ammo.name", "text": "ライフル弾" },
+  "slots": ["pocket", "pack"], "stack": 60, "ammo": { "caliber": "rifle" },
+  "ground": { "size": [0.2, 0.12, 0.15] }, "look": { "color": [0.4, 0.55, 0.25] } }

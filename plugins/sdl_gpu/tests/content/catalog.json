@@ -1,0 +1,4 @@
+{"version": 1, "assets": [
+  {"id": "test.shader.tint", "type": "shader", "path": "shaders/tint.hlsl", "settings": {"use": "material", "variants": ["encoded", "linear"]}},
+  {"id": "test.text", "type": "text", "path": "readme.txt"}
+]}

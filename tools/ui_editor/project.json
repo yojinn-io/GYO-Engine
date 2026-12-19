@@ -1,22 +1,15 @@
 {
-  "version": 1,
-  "display_name": "GYO UI Editor",
+  "version": 2,
   "default_variant": "gui",
-  "requires_apps": {},
+  "requires_games": {},
   "variants": {
     "gui": {
-      "components": [
-        "SDL_RENDERER",
-        "SDL_INPUT",
-        "SDL_IMAGE",
-        "SDL_TTF",
-        "IMGUI"
-      ],
+      "components": [],
       "packageable": true
     },
     "cli": {
       "components": [],
-      "packageable": false
+      "packageable": true
     }
   }
 }

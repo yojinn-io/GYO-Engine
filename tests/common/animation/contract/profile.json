@@ -1,0 +1,47 @@
+{
+  "schema": "gyo.animation_profile",
+  "version": 1,
+  "dimensions": [
+    { "name": "stance", "values": ["stand", "crouch"] },
+    { "name": "firing", "values": ["no", "yes"] },
+    { "name": "weapon", "values": ["none"], "open": true }
+  ],
+  "params": ["move", "run", "aim"],
+  "clocks": ["life", "gait", "fire"],
+  "variants": ["shot"],
+  "layers": [
+    { "name": "base", "blend": "override", "required": true },
+    { "name": "gait", "blend": "override", "weight": { "param": "move" } },
+    { "name": "aim", "mask": "UpperBody", "weight": 1 },
+    { "name": "action", "mask": "UpperBody", "blend": "additive", "fade_seconds": 0.1 }
+  ],
+  "rules": [
+    { "id": "base.idle", "layer": "base", "when": {},
+      "source": { "clip": { "library": "game.library", "clip": "Idle" },
+                  "time": { "mode": "seconds", "clock": "life", "wrap": "loop" } } },
+    { "id": "base.crouch", "layer": "base", "when": { "stance": "crouch" },
+      "source": { "clip": { "library": "game.library", "clip": "CrouchIdle" },
+                  "time": { "mode": "seconds", "clock": "life", "wrap": "loop" } } },
+    { "id": "gait.stand", "layer": "gait", "when": { "stance": ["stand"] },
+      "source": { "blend1d": { "param": "run", "points": [
+        { "at": 0, "clip": { "library": "game.library", "clip": "Walk" } },
+        { "at": 1, "clip": { "library": "game.library", "clip": "Jog" } } ] },
+        "time": { "mode": "phase", "clock": "gait" } } },
+    { "id": "aim.still", "layer": "aim", "when": {},
+      "source": { "blend1d": { "param": "aim", "points": [
+        { "at": -1, "clip": { "library": "game.library", "clip": "AimUp" } },
+        { "at": 0, "clip": { "library": "game.library", "clip": "AimNeutral" } },
+        { "at": 1, "clip": { "library": "game.library", "clip": "AimDown" } } ] },
+        "time": { "mode": "still", "at": 0 } } },
+    { "id": "action.idle", "layer": "action", "when": {},
+      "source": { "clip": { "library": "game.library", "clip": "Idle" },
+                  "time": { "mode": "seconds", "clock": "life", "wrap": "loop" } },
+      "reference": { "same_clip_at": 0 } },
+    { "id": "action.shoot", "layer": "action", "when": { "firing": "yes" }, "priority": 10,
+      "mask": "RightArm", "fade_seconds": 0.05,
+      "source": { "variants": { "by": "shot", "clips": [
+        { "library": "game.library", "clip": "ShootA" }, { "library": "game.library", "clip": "ShootB" } ] },
+                  "time": { "mode": "progress", "clock": "fire" } },
+      "reference": { "same_clip_at": 0 }, "suppresses": ["aim"] }
+  ]
+}

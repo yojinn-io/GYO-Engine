@@ -6,16 +6,17 @@
 #include <cstdio>
 #include <functional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "PlayheadBoard.hpp"
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Mixer.hpp"
 
-using namespace Engine::Audio;
+using namespace GYO::Engine::Audio;
 using namespace std::chrono_literals;
-using Engine::Time::Duration;
-using Engine::Time::TimePoint;
+using GYO::Engine::Time::Duration;
+using GYO::Engine::Time::TimePoint;
 
 namespace {
 
@@ -27,18 +28,17 @@ Duration Ms(const std::int64_t ms) { return std::chrono::duration_cast<Duration>
 struct Rig final {
     Mixer mixer;
     Submitter submitter;
-    ClipId clip; // 1000 frames
+    Clip clip; // 1000 frames
 };
 
 Rig MakeRig(const std::uint32_t voices = 4) {
-    ClipBank bank;
     const std::vector<std::int16_t> samples(1000, 100);
-    auto clip = bank.Add(Engine::Base::ConstSpan<std::int16_t>(samples.data(), samples.size()), 1, kSampleRate);
+    auto clip = Clip::Make(GYO::Engine::Base::ConstSpan<std::int16_t>(samples.data(), samples.size()), 1, kSampleRate);
     REQUIRE(clip.has_value());
     MixerConfig config;
     config.scheduleDelay = Duration::zero();
     config.maxVoices = voices;
-    auto mixer = Mixer::Create(config, std::move(bank));
+    auto mixer = Mixer::Create(config);
     REQUIRE(mixer.has_value());
     auto submitter = mixer->CreateSubmitter();
     REQUIRE(submitter.has_value());
@@ -47,7 +47,7 @@ Rig MakeRig(const std::uint32_t voices = 4) {
 
 std::vector<std::int16_t> RenderBlock(Mixer& mixer, const std::uint32_t frames, const TimePoint anchor = kAnchor) {
     std::vector<std::int16_t> out(std::size_t{frames} * kChannels, 0);
-    mixer.Render(Engine::Base::Span<std::int16_t>(out.data(), out.size()), anchor);
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(out.data(), out.size()), anchor);
     return out;
 }
 
@@ -285,20 +285,19 @@ constexpr std::uint32_t kReuseLengths[] = {150, 300, 600};
 
 struct ReuseRig final {
     Mixer mixer;
-    std::vector<ClipId> clips;
+    std::vector<Clip> clips;
 };
 
 ReuseRig MakeReuseRig() {
-    ClipBank bank;
-    std::vector<ClipId> clips;
+    std::vector<Clip> clips;
     for (const std::uint32_t frames : kReuseLengths) {
         const std::vector<std::int16_t> samples(frames, 100);
-        clips.push_back(*bank.Add(Engine::Base::ConstSpan<std::int16_t>(samples.data(), samples.size()), 1, kSampleRate));
+        clips.push_back(*Clip::Make(GYO::Engine::Base::ConstSpan<std::int16_t>(samples.data(), samples.size()), 1, kSampleRate));
     }
     MixerConfig config;
     config.scheduleDelay = Duration::zero();
     config.maxVoices = 3;
-    auto created = Mixer::Create(config, std::move(bank));
+    auto created = Mixer::Create(config);
     REQUIRE(created.has_value());
     return ReuseRig{std::move(created).value(), std::move(clips)};
 }
@@ -368,7 +367,7 @@ TEST_CASE("Audio Mixer playheads stay consistent while voices are reused, block 
             firstBlock.push_back(block);
             if ((s + 1) % 4 == 0) REQUIRE(submitter->Stop(sound, anchor + Ms(1)));
         }
-        rig.mixer.Render(Engine::Base::Span<std::int16_t>(out.data(), out.size()), anchor);
+        rig.mixer.Render(GYO::Engine::Base::Span<std::int16_t>(out.data(), out.size()), anchor);
         anchor += Ns(1'333'333);
         for (std::size_t s = 0; s < sounds.size(); ++s) {
             const Playhead now = rig.mixer.PlayheadOf(sounds[s]);
@@ -516,7 +515,7 @@ TEST_CASE("Audio Mixer playheads stay consistent under a polling thread (ThreadS
                 issued.store(next);
                 if (next % 4 == 0) static_cast<void>(submitter->Stop(sound, anchor + Ms(1)));
             }
-            rig.mixer.Render(Engine::Base::Span<std::int16_t>(out.data(), out.size()), anchor);
+            rig.mixer.Render(GYO::Engine::Base::Span<std::int16_t>(out.data(), out.size()), anchor);
             anchor += Ns(1'333'333);
         }
         active.store(false, std::memory_order_release);
@@ -533,4 +532,78 @@ TEST_CASE("Audio Mixer playheads stay consistent under a polling thread (ThreadS
         CHECK(track.playingReads >= kPlayingReads);
         CHECK(track.bad == 0);
     }
+}
+
+TEST_CASE("Audio Mixer never reports a sounding sound as not playing under a polling thread (long sounds)") {
+    // Runs with the stress case above (its CTest, gyo_audio_playhead_stress).
+    // Every voice plays one long sound for the whole run; the renderer renders
+    // 16-frame blocks as fast as it can, short of the clips' end (it keeps
+    // going until the reader has kMinReads, within the bound), while the
+    // reader polls those sounds in a tight loop. Every sound is read Playing
+    // before the reader starts, so every read must be Playing. A board slot
+    // assigned anew while its sound keeps playing (the tag cleared, the state
+    // written, the tag written again) opens a window in every block for every
+    // voice in which a read is NotPlaying; the case above, which polls many
+    // sounds that mostly ended, landed in it only now and then
+    // (au-ctl-stress-reassign-every-block survived twice on gyo2).
+    constexpr std::uint32_t kVoices = 32;
+    constexpr std::uint32_t kBlockFrames = 16;
+    constexpr std::uint64_t kBlocks = 100000; // 1.6 million frames
+    constexpr std::uint32_t kClipFrames = 2'000'000;
+    constexpr std::uint64_t kMinReads = 100000;
+    static_assert(kBlocks * kBlockFrames < kClipFrames);
+    auto clip = Clip::Make(std::vector<std::int16_t>(kClipFrames, 100), 1, kSampleRate);
+    REQUIRE(clip.has_value());
+    MixerConfig config;
+    config.scheduleDelay = Duration::zero();
+    config.maxVoices = kVoices;
+    config.queueCapacity = kVoices;
+    auto created = Mixer::Create(config);
+    REQUIRE(created.has_value());
+    Mixer mixer = std::move(created).value();
+    auto submitter = mixer.CreateSubmitter();
+    REQUIRE(submitter.has_value());
+    std::vector<SoundHandle> sounds;
+    for (std::uint32_t i = 0; i < kVoices; ++i) {
+        sounds.push_back(submitter->Play({*clip, kAnchor}));
+        REQUIRE(sounds.back());
+    }
+    std::vector<std::int16_t> out(std::size_t{kBlockFrames} * kChannels);
+    TimePoint anchor = kAnchor;
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(out.data(), out.size()), anchor);
+    for (const SoundHandle sound : sounds) REQUIRE(mixer.PlayheadOf(sound).status == Playhead::Status::Playing);
+
+    std::atomic<bool> done{false};
+    std::atomic<std::uint64_t> reads{0}; // read by the renderer, which waits for kMinReads
+    std::uint64_t gaps = 0;
+    std::thread reader([&] {
+        while (!done.load(std::memory_order_acquire)) {
+            for (const SoundHandle sound : sounds) {
+                if (mixer.PlayheadOf(sound).status != Playhead::Status::Playing) ++gaps;
+                reads.fetch_add(1, std::memory_order_relaxed);
+            }
+        }
+    });
+    const auto started = std::chrono::steady_clock::now();
+    const auto deadline = started + kStressRunBound;
+    // While it waits for the reader, the renderer still stops short of the clips' end.
+    constexpr std::uint64_t kMostBlocks = kClipFrames / kBlockFrames - 1;
+    static_assert(kBlocks < kMostBlocks);
+    std::uint64_t block = 1;
+    for (; block < kMostBlocks &&
+           (block < kBlocks || reads.load(std::memory_order_relaxed) < kMinReads) &&
+           (block % 256 != 0 || std::chrono::steady_clock::now() < deadline);
+         ++block) {
+        anchor += Ns(333'333);
+        mixer.Render(GYO::Engine::Base::Span<std::int16_t>(out.data(), out.size()), anchor);
+    }
+    done.store(true, std::memory_order_release);
+    reader.join();
+    std::printf("playhead long sounds: %llu blocks in %.1f ms (bound %lld s), reads %llu, not playing %llu\n",
+                static_cast<unsigned long long>(block),
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(),
+                static_cast<long long>(kStressRunBound.count()), static_cast<unsigned long long>(reads.load()),
+                static_cast<unsigned long long>(gaps));
+    CHECK(reads.load() >= kMinReads);
+    CHECK(gaps == 0);
 }

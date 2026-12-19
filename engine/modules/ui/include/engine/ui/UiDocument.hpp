@@ -1,0 +1,268 @@
+#pragma once
+
+// The gyo.ui Data Contract, versions 1 to 5, as data (docs/architecture/target/v2/ui.zh-Hant.md, section 4.1; ported
+// from master's engine/ui/include/engine/ui/UiDocument.hpp). Editor and runtime exchange it; its reading, validation
+// and writing are UiDocumentCodec.hpp.
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "engine/ui/UiTypes.hpp"
+
+namespace GYO::Engine::Ui {
+
+inline constexpr std::string_view kUiSchemaName = "gyo.ui";
+// The newest version this reader reads and writes, and the oldest it reads.
+// Version 2 adds text_field and the string action payload; version 3, text_overflow; version 4, line_break, visible,
+// a rect's position read from a value source, fit_content and the size limits; version 5, pickable; version 6, a
+// background's hovered colour, a button's activate_on and a canvas's hover_moves_focus.
+inline constexpr std::uint32_t kUiSchemaVersion = 6;
+inline constexpr std::uint32_t kUiSchemaMinimumVersion = 1;
+
+enum class UiScaleMode : std::uint8_t {
+    Fit,
+};
+
+struct UiDesignCanvas final {
+    Math::Vec2 size{1280.0F, 720.0F};
+    UiScaleMode scaleMode{UiScaleMode::Fit};
+};
+
+enum class UiActionPayloadType : std::uint8_t {
+    None,
+    Number,
+    String, // version 2
+};
+
+struct UiActionDeclaration final {
+    std::string id;
+    UiActionPayloadType payload{UiActionPayloadType::None};
+};
+
+enum class UiScalarType : std::uint8_t {
+    String,
+    Integer,
+    Number,
+    Boolean,
+    Enum,
+};
+
+enum class UiBindingType : std::uint8_t {
+    String,
+    Integer,
+    Number,
+    Boolean,
+    Enum,
+    List,
+};
+
+struct UiBindingDeclaration final {
+    std::string id;
+    UiBindingType type{UiBindingType::String};
+    std::vector<std::string> enumValues;
+    std::map<std::string, UiScalarType, std::less<>> itemFields;
+    // A sample value for a tool's preview (PreviewBindings, UiLayout.hpp); none: the preview's binding table has no
+    // value for it. The run time (world_ui) never reads it.
+    std::optional<UiBindingValue> preview;
+};
+
+enum class UiValueReferenceKind : std::uint8_t {
+    Binding,
+    ItemField,
+};
+
+struct UiValueReference final {
+    UiValueReferenceKind kind{UiValueReferenceKind::Binding};
+    std::string id;
+};
+
+// A document that does not write a rect, or some of its members, gets these: the element fills its parent (Godot's
+// Full Rect). Index 0 of the two-axis members is x, 1 is y.
+struct UiRectTransform final {
+    Math::Vec2 anchorMin{0.0F, 0.0F};
+    Math::Vec2 anchorMax{1.0F, 1.0F};
+    Math::Vec2 pivot{0.5F, 0.5F};
+    Math::Vec2 position{};
+    Math::Vec2 sizeDelta{};
+    // Version 4: an axis whose position is read from a binding or a list item field (a number or an integer, in
+    // design canvas units) instead of position.
+    std::array<std::optional<UiValueReference>, 2> positionSources;
+    // Version 4: the axes sized by the element's content (anchors on that axis at one point), not by size_delta;
+    // none: not written (neither is), written back as read.
+    std::optional<std::array<bool, 2>> fitContent;
+    // Version 4: the limits the size is held in on each axis, in design canvas units; none: no limit.
+    std::array<std::optional<float>, 2> minSize;
+    std::array<std::optional<float>, 2> maxSize;
+};
+
+struct UiTextPlaceholder final {
+    UiValueReference value;
+    UiNumberFormat format{};
+};
+
+enum class UiTextSourceKind : std::uint8_t {
+    Literal,
+    Value,
+    Compose,
+    Select,
+};
+
+struct UiTextSource final {
+    UiTextSourceKind kind{UiTextSourceKind::Literal};
+    std::string literal;
+    UiValueReference value;
+    UiNumberFormat format{};
+    std::string composeFormat;
+    std::map<std::string, UiTextPlaceholder, std::less<>> placeholders;
+    std::string selectionBinding;
+    std::map<std::string, std::string, std::less<>> cases;
+};
+
+enum class UiColorSourceKind : std::uint8_t {
+    Color,
+    Select,
+};
+
+struct UiColorSource final {
+    UiColorSourceKind kind{UiColorSourceKind::Color};
+    std::string color;
+    std::string selectionBinding;
+    std::map<std::string, std::string, std::less<>> cases;
+};
+
+struct UiTextStyle final {
+    std::string font;
+    float pointSize{16.0F};
+    // None: white.
+    std::optional<UiColorSource> color;
+    UiHorizontalAlign horizontalAlign{UiHorizontalAlign::Left};
+    UiVerticalAlign verticalAlign{UiVerticalAlign::Top};
+    // None: not written, which is clip. A text field's text does not take it (the field shows its caret and
+    // composition instead).
+    std::optional<UiTextOverflow> overflow;
+    // Version 4. None: not written, which is no_wrap. Only a text's and a button's text takes it.
+    std::optional<UiLineBreak> lineBreak;
+};
+
+// A colour named by an element (these, a slider's track, fill and thumb, a placeholder's) is a name in the document's
+// colors; an empty name: not written. A fill not written is not drawn; a placeholder's colour not written is its text
+// colour at 0.6 of its alpha.
+struct UiButtonColors final {
+    std::string normal;
+    std::string focused;
+    std::string pressed;
+    // Version 6: under the pointer. Not filled when not written (a version 5 document written back stays one); drawn
+    // as normal then.
+    std::string hovered;
+};
+
+// When a button acts on the pointer (version 6): on the press, or on the release over the button it was pressed on
+// (a click: picking's PointerClicked).
+enum class UiActivateOn : std::uint8_t {
+    Press,
+    Release,
+};
+
+// "press" / "release"; none for another name.
+[[nodiscard]] std::optional<UiActivateOn> UiActivateOnFromName(std::string_view name) noexcept;
+[[nodiscard]] std::string_view UiActivateOnName(UiActivateOn value) noexcept;
+
+enum class UiElementType : std::uint8_t {
+    Container,
+    Panel,
+    Image,
+    Text,
+    Button,
+    HorizontalSlider,
+    FixedStepList,
+    TextField, // version 2
+};
+
+// Closed v1 element representation. Fields not used by an element kind remain
+// at their defaults and are never serialized.
+struct UiElement final {
+    UiElementType type{UiElementType::Container};
+    std::string id;
+    UiRectTransform rect;
+    std::vector<UiElement> children;
+    // Version 4: a boolean binding or list item field; false leaves the element, its list items and its children out
+    // of the frame. None: always shown.
+    std::optional<UiValueReference> visible;
+    // Version 5: false keeps the element and everything under it out of the pointer's hits (picking's Pickable that
+    // neither hovers nor blocks); true is what an element that does not write it is. A true under a false does not
+    // bring the pointer back. None: not written.
+    std::optional<bool> pickable;
+
+    // panel (its colour), image (its tint); none: not drawn
+    std::optional<UiColorSource> color;
+
+    // image
+    std::string textureAsset;
+    Math::Rect sourceUv{0.0F, 0.0F, 1.0F, 1.0F};
+
+    // text / button
+    UiTextSource text;
+    UiTextStyle textStyle;
+
+    // button / horizontal_slider
+    std::string action;
+    UiButtonColors background;
+    // button, version 6; none: not written, the default of ui_pointer's data (world_ui's ui_pointer.defaults.json).
+    std::optional<UiActivateOn> activateOn;
+
+    // horizontal_slider
+    std::string binding;
+    double minimum{};
+    double maximum{1.0};
+    double step{0.1};
+    UiNumberFormat valueFormat{};
+    std::string trackColor;
+    std::string fillColor;
+    std::string thumbColor;
+
+    // fixed_step_list
+    std::size_t maxItems{};
+    Math::Vec2 itemStep{};
+    std::vector<UiElement> itemTemplate;
+
+    // text_field (also binding, action, background and textStyle); the
+    // length counts code points.
+    std::size_t maxLength{};
+    std::string placeholder;
+    std::string placeholderColor;
+};
+
+struct UiCanvas final {
+    std::string id;
+    std::string backdropColor;
+    std::optional<std::string> defaultFocus;
+    std::optional<std::string> cancelAction;
+    std::vector<std::string> focusOrder;
+    // Version 6: true moves the focus to the element the pointer moves onto (a menu); none: not written, the default
+    // of ui_pointer's data.
+    std::optional<bool> hoverMovesFocus;
+    std::vector<UiElement> children;
+};
+
+struct UiDocument final {
+    // Written back as is; a document built in code stays version 1 unless it
+    // needs a later one (text_field or a string payload: 2; text_overflow: 3; line_break, visible, a position source,
+    // fit_content or a size limit: 4).
+    std::uint32_t version{kUiSchemaMinimumVersion};
+    UiDesignCanvas designCanvas;
+    std::map<std::string, std::string, std::less<>> fonts;
+    std::string defaultFont;
+    std::map<std::string, UiColor, std::less<>> colors;
+    std::vector<UiActionDeclaration> actions;
+    std::vector<UiBindingDeclaration> bindings;
+    std::vector<UiCanvas> canvases;
+};
+
+} // namespace GYO::Engine::Ui

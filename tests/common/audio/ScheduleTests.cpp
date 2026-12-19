@@ -11,10 +11,10 @@
 #include "engine/audio/AudioFormat.hpp"
 #include "engine/audio/Mixer.hpp"
 
-using namespace Engine::Audio;
+using namespace GYO::Engine::Audio;
 using namespace std::chrono_literals;
-using Engine::Time::Duration;
-using Engine::Time::TimePoint;
+using GYO::Engine::Time::Duration;
+using GYO::Engine::Time::TimePoint;
 
 namespace {
 
@@ -25,20 +25,19 @@ const TimePoint kAnchor = TimePoint{} + std::chrono::duration_cast<Duration>(10s
 struct Rig final {
     Mixer mixer;
     Submitter submitter;
-    ClipId impulse;
+    Clip impulse;
 };
 
 Rig MakeRig(const Duration delay = Duration::zero(), const std::uint32_t capacity = 256,
             const std::uint32_t voices = 64) {
-    ClipBank bank;
     const std::vector<std::int16_t> one{kImpulse};
-    auto clip = bank.Add(Engine::Base::ConstSpan<std::int16_t>(one.data(), one.size()), 1, kSampleRate);
+    auto clip = Clip::Make(GYO::Engine::Base::ConstSpan<std::int16_t>(one.data(), one.size()), 1, kSampleRate);
     REQUIRE(clip.has_value());
     MixerConfig config;
     config.scheduleDelay = delay;
     config.queueCapacity = capacity;
     config.maxVoices = voices;
-    auto mixer = Mixer::Create(config, std::move(bank));
+    auto mixer = Mixer::Create(config);
     REQUIRE(mixer.has_value());
     auto submitter = mixer->CreateSubmitter();
     REQUIRE(submitter.has_value());
@@ -47,7 +46,7 @@ Rig MakeRig(const Duration delay = Duration::zero(), const std::uint32_t capacit
 
 std::vector<std::int16_t> RenderBlock(Mixer& mixer, const std::uint32_t frames, const TimePoint anchor) {
     std::vector<std::int16_t> out(std::size_t{frames} * kChannels, 0x5555);
-    mixer.Render(Engine::Base::Span<std::int16_t>(out.data(), out.size()), anchor);
+    mixer.Render(GYO::Engine::Base::Span<std::int16_t>(out.data(), out.size()), anchor);
     return out;
 }
 
@@ -86,7 +85,7 @@ TEST_CASE("Audio Mixer delays every start by 60 ms by default") {
 
 TEST_CASE("Audio Mixer rejects a configuration outside its limits") {
     const auto expectInvalid = [](const MixerConfig& config) {
-        auto mixer = Mixer::Create(config, ClipBank{});
+        auto mixer = Mixer::Create(config);
         REQUIRE_FALSE(mixer.has_value());
         CHECK(mixer.error().code == AudioErrorCode::InvalidConfig);
     };
@@ -113,13 +112,13 @@ TEST_CASE("Audio Mixer rejects a configuration outside its limits") {
     config.maxSubmitters = 64;
     config.queueCapacity = 65536;
     config.scheduleDelay = std::chrono::duration_cast<Duration>(1s);
-    CHECK(Mixer::Create(config, ClipBank{}).has_value());
+    CHECK(Mixer::Create(config).has_value());
 }
 
 TEST_CASE("Audio Mixer hands out each submitter once, also to concurrent callers") {
     MixerConfig config;
     config.maxSubmitters = 8;
-    auto mixer = Mixer::Create(config, ClipBank{});
+    auto mixer = Mixer::Create(config);
     REQUIRE(mixer.has_value());
     std::atomic<int> created{0};
     std::atomic<int> refused{0};
@@ -142,14 +141,13 @@ TEST_CASE("Audio Mixer hands out each submitter once, also to concurrent callers
 }
 
 TEST_CASE("Audio Mixer gives each submitter its own queue") {
-    ClipBank bank;
     const std::vector<std::int16_t> one{kImpulse};
-    const auto clip = *bank.Add(Engine::Base::ConstSpan<std::int16_t>(one.data(), one.size()), 1, kSampleRate);
+    const auto clip = *Clip::Make(GYO::Engine::Base::ConstSpan<std::int16_t>(one.data(), one.size()), 1, kSampleRate);
     MixerConfig config;
     config.maxSubmitters = 3;
     config.queueCapacity = 1;
     config.scheduleDelay = Duration::zero();
-    auto mixer = Mixer::Create(config, std::move(bank));
+    auto mixer = Mixer::Create(config);
     REQUIRE(mixer.has_value());
     std::vector<Submitter> submitters;
     for (int i = 0; i < 3; ++i) submitters.push_back(std::move(mixer->CreateSubmitter()).value());
@@ -319,18 +317,17 @@ TEST_CASE("Audio Mixer balances and plays every request from concurrent producer
     // saturation).
     constexpr int kProducers = 4;
     constexpr int kEach = 5000;
-    ClipBank bank;
-    std::vector<ClipId> clips;
+    std::vector<Clip> clips;
     for (int p = 0; p < kProducers; ++p) {
         const std::vector<std::int16_t> one{static_cast<std::int16_t>(8 * (p + 1))};
-        clips.push_back(*bank.Add(Engine::Base::ConstSpan<std::int16_t>(one.data(), one.size()), 1, kSampleRate));
+        clips.push_back(*Clip::Make(GYO::Engine::Base::ConstSpan<std::int16_t>(one.data(), one.size()), 1, kSampleRate));
     }
     MixerConfig config;
     config.maxSubmitters = kProducers;
     config.queueCapacity = 64;
     config.maxVoices = 1024; // above kProducers * queueCapacity
     config.scheduleDelay = Duration::zero(); // every request starts in the block that takes it
-    auto created = Mixer::Create(config, std::move(bank));
+    auto created = Mixer::Create(config);
     REQUIRE(created.has_value());
     Mixer mixer = std::move(created).value();
 
@@ -363,7 +360,7 @@ TEST_CASE("Audio Mixer balances and plays every request from concurrent producer
     std::int64_t outputSum = 0;
     TimePoint anchor = kAnchor;
     const auto renderOnce = [&] {
-        mixer.Render(Engine::Base::Span<std::int16_t>(block.data(), block.size()), anchor);
+        mixer.Render(GYO::Engine::Base::Span<std::int16_t>(block.data(), block.size()), anchor);
         for (std::size_t f = 0; f < 480; ++f) outputSum += block[f * 2];
         anchor += Ns(10'000'000);
     };
@@ -382,23 +379,47 @@ TEST_CASE("Audio Mixer balances and plays every request from concurrent producer
     CHECK(outputSum == expectedSum.load());
 }
 
-TEST_CASE("Audio Submitter belongs to the first thread that plays through it") {
+TEST_CASE("Audio Submitter plays on another thread after a hand-over") {
+    // One user at a time; the join orders the first thread's calls before the second's.
     Rig rig = MakeRig();
-    std::thread other([&] { CHECK(rig.submitter.Play({rig.impulse, kAnchor})); });
+    SoundHandle first;
+    std::thread other([&] { first = rig.submitter.Play({rig.impulse, kAnchor}); });
     other.join();
-    GYO_CHECK_ASSERTS(rig.submitter.Play({rig.impulse, kAnchor}));
-    CHECK(rig.mixer.Stats().submitted == 1);
+    const SoundHandle second = rig.submitter.Play({rig.impulse, kAnchor}); // the handle sequence carries over
+    CHECK(first);
+    CHECK(second);
+    CHECK(second.value == first.value + 1);
+    static_cast<void>(RenderBlock(rig.mixer, 4, kAnchor));
+    const auto stats = rig.mixer.Stats();
+    CHECK(stats.submitted == 2);
+    CHECK(stats.submitted == stats.playedOnTime + stats.playedLate + stats.droppedQueueFull + stats.droppedNoVoice);
 }
 
-TEST_CASE("Audio Submitter treats a foreign clip, a bad gain and a moved-from handle as Programmer Errors") {
+TEST_CASE("Audio Submitter treats an empty clip, a bad gain and a moved-from handle as Programmer Errors") {
     Rig rig = MakeRig();
-    GYO_CHECK_ASSERTS(rig.submitter.Play({ClipId{2}, kAnchor}));
+    GYO_CHECK_ASSERTS(rig.submitter.Play({Clip{}, kAnchor}));
     GYO_CHECK_ASSERTS(rig.submitter.Play({rig.impulse, kAnchor, -1.0f, 1.0f}));
     GYO_CHECK_ASSERTS(rig.submitter.Play({rig.impulse, kAnchor, 1.0f, kMaxGain + 1.0f}));
     Submitter moved(std::move(rig.submitter));
     GYO_CHECK_ASSERTS(rig.submitter.Play({rig.impulse, kAnchor}));
     CHECK(moved.Play({rig.impulse, kAnchor}));
     CHECK(rig.mixer.Stats().submitted == 1);
+}
+
+TEST_CASE("Audio Mixer starts a play left without a time at once and counts it an hour late") {
+    // PlayRequest::at left at its default (the clock's epoch) is the documented pitfall (Mixer.hpp): the
+    // play starts at the block's first frame, without the delay, and shows in the counters as late.
+    Rig rig = MakeRig(std::chrono::duration_cast<Duration>(60ms));
+    const TimePoint anchor = TimePoint{} + std::chrono::duration_cast<Duration>(2h);
+    PlayRequest forgotten;
+    forgotten.clip = rig.impulse;
+    REQUIRE(rig.submitter.Play(forgotten));
+    const auto out = RenderBlock(rig.mixer, 8, anchor);
+    CHECK(Onsets(out) == std::vector<std::int64_t>{0});
+    const auto stats = rig.mixer.Stats();
+    CHECK(stats.playedLate == 1);
+    // Clamped to an hour before the anchor, the delay added back: 1 h - 60 ms late.
+    CHECK(stats.maxLateness == std::chrono::duration_cast<Duration>(1h - 60ms));
 }
 
 TEST_CASE("Audio Submitter may outlive its Mixer") {
@@ -416,7 +437,7 @@ TEST_CASE("Audio Mixer writes silence where it has nothing to render") {
     for (const std::int16_t sample : out) CHECK(sample == 0);
 
     std::vector<std::int16_t> odd(5, 0x5555);
-    moved.Render(Engine::Base::Span<std::int16_t>(odd.data(), odd.size()), kAnchor);
+    moved.Render(GYO::Engine::Base::Span<std::int16_t>(odd.data(), odd.size()), kAnchor);
     CHECK(odd[0] == kImpulse);
     CHECK(odd[4] == 0);
     CHECK(moved.Stats().renderedFrames == 2);

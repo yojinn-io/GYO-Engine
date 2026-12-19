@@ -3,12 +3,19 @@
 The C++ asset module enforces the same version-1 contract at runtime. Shared
 fixtures under tests/common/fixtures/asset_contract keep the two boundaries in
 agreement; this build-only module has no runtime or game-specific dependencies.
+A catalog entry's path names its source; assembly deploys either that file or
+what a registered processor made of it (asset_processing.py).
 """
 
 import json
 import math
 from pathlib import PurePosixPath
 import re
+
+CONTENT_JSON = "content.json"
+# A written "format" (C++ IsValidFormat, rule 7).
+FORMAT = re.compile(r"[a-z0-9]+")
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
 
 
 def decode_json(text, source="content JSON"):
@@ -59,81 +66,76 @@ def relative_path(value):
     return value
 
 
-def overlaps(left, right):
-    return left == right or left.startswith(right + "/") or right.startswith(left + "/")
-
-
 def validate_content(content):
-    """Validate content.json and return its runtime-only descriptor."""
+    """Validate content.json: integer version 1 and a catalogs array of distinct content paths.
+
+    Members other than version and catalogs are kept as written and not read,
+    as the C++ asset module does (docs/architecture/target/v2/asset.zh-Hant.md,
+    section 3).
+    """
     if (not isinstance(content, dict) or type(content.get("version")) is not int
-            or content["version"] != 1 or not isinstance(content.get("catalogs"), list)
-            or not isinstance(content.get("shader_bundles"), list)):
-        raise ValueError("content.json requires integer version 1, catalogs and shader_bundles arrays")
-    catalogs = []
+            or content["version"] != 1 or not isinstance(content.get("catalogs"), list)):
+        raise ValueError(f"{CONTENT_JSON} requires integer version 1 and a catalogs array")
+    seen = set()
     for value in content["catalogs"]:
         name = relative_path(value)
-        if name == "content.json" or name in catalogs:
+        if name == CONTENT_JSON or name in seen:
             raise ValueError(f"Duplicate or reserved catalog path: {name}")
-        catalogs.append(name)
-    names, paths, bundles = set(), ["content.json", *catalogs], []
-    for bundle in content["shader_bundles"]:
-        if not isinstance(bundle, dict):
-            raise ValueError("content.json shader_bundles entries must be objects")
-        name = bundle.get("name")
-        if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_]*", name) or name in names:
-            raise ValueError(f"Invalid or duplicate shader bundle name: {name!r}")
-        output = relative_path(bundle.get("path"))
-        if any(overlaps(output, occupied) for occupied in paths):
-            raise ValueError(f"Overlapping shader output: {output}")
-        names.add(name)
-        paths.append(output)
-        bundles.append({"name": name, "path": output})
-    return {"version": 1, "catalogs": catalogs, "shader_bundles": bundles}
+        seen.add(name)
 
 
-def catalog_files(content, read_catalog):
-    """Validate the complete catalog set and return its required relative files.
+def path_extension(path):
+    """The extension of the path's last segment (after its last dot), ASCII lowercased, as the C++ PathExtension."""
+    name = path.rsplit("/", 1)[-1]
+    return name.rsplit(".", 1)[1].translate(_ASCII_LOWER) if "." in name else ""
 
-    Content must first pass validate_content. File existence and copying belong
-    to callers; the reader may access a filesystem or an archive.
+
+def _validate_entry(entry, catalog_name):
+    if not isinstance(entry, dict) or any(
+            not isinstance(entry.get(field), str) or not entry[field] for field in ("id", "type", "path")):
+        raise ValueError(f"{catalog_name}: asset entries require nonempty string id/type/path")
+    if relative_path(entry["path"]) == CONTENT_JSON:
+        raise ValueError(f"Asset paths cannot replace {CONTENT_JSON}")
+    # Rules 6 and 7 of the C++ catalog: what a loader or a processor is chosen by.
+    if "format" in entry:
+        if not isinstance(entry["format"], str) or not FORMAT.fullmatch(entry["format"]):
+            raise ValueError(f"{catalog_name}: {entry['id']}: format is not [a-z0-9]+: {entry['format']!r}")
+    elif not path_extension(entry["path"]):
+        raise ValueError(f"{catalog_name}: {entry['id']}: path {entry['path']} has no extension and no format is written")
+    if "settings" in entry and not isinstance(entry["settings"], dict):
+        raise ValueError(f"{catalog_name}: {entry['id']}: settings is not a JSON object")
+
+
+def read_catalogs(content, read_catalog):
+    """Validate the complete catalog set and return {catalog name: catalog}.
+
+    Content must first pass validate_content. File existence belongs to
+    callers; the reader may access a filesystem or an archive.
     """
-    files, identities = set(content["catalogs"]), set()
+    catalogs, identities = {}, set()
     for name in content["catalogs"]:
         catalog = read_catalog(name)
         if (not isinstance(catalog, dict) or type(catalog.get("version")) is not int
                 or catalog["version"] != 1 or not isinstance(catalog.get("assets"), list)):
             raise ValueError(f"{name}: expected integer version 1 and assets array")
         for entry in catalog["assets"]:
-            if not isinstance(entry, dict) or any(
-                    not isinstance(entry.get(field), str) or not entry[field]
-                    for field in ("id", "type", "path")):
-                raise ValueError(f"{name}: asset entries require nonempty string id/type/path")
+            _validate_entry(entry, name)
             if entry["id"] in identities:
                 raise ValueError(f"{name}: duplicate asset id across content catalogs: {entry['id']}")
             identities.add(entry["id"])
-            path = relative_path(entry["path"])
-            if path == "content.json":
-                raise ValueError("Asset paths cannot replace content.json")
-            if any(overlaps(path, bundle["path"]) for bundle in content["shader_bundles"]):
-                raise ValueError(f"Asset path overlaps shader output: {path}")
-            files.add(path)
-    return files
+        catalogs[name] = catalog
+    return catalogs
 
 
-def shader_files(manifest):
-    """List bundle artifacts; shader ABI/bytecode validation remains render-owned."""
-    if not isinstance(manifest, dict) or not isinstance(manifest.get("programs", []), list):
-        raise ValueError("Invalid shader artifact manifest")
-    files = {"manifest.json"}
-    for program in manifest.get("programs", []):
-        if not isinstance(program, dict) or not isinstance(program.get("variants", []), list):
-            raise ValueError("Invalid shader artifact program")
-        for variant in program.get("variants", []):
-            if not isinstance(variant, dict):
-                raise ValueError("Invalid shader artifact variant")
-            for stage in ("vertex", "fragment"):
-                if stage in variant:
-                    if not isinstance(variant[stage], dict):
-                        raise ValueError("Invalid shader artifact stage")
-                    files.add(relative_path(variant[stage].get("file")))
-    return files
+def catalog_files(content, read_catalog):
+    """The relative files a content root needs: its catalogs and every entry's path."""
+    catalogs = read_catalogs(content, read_catalog)
+    return set(catalogs) | {entry["path"] for catalog in catalogs.values() for entry in catalog["assets"]}
+
+
+def effective_format(entry):
+    """The format a loader or processor is chosen by (C++ EffectiveFormat): the written one, else the extension.
+
+    The entry must have passed read_catalogs.
+    """
+    return entry.get("format") or path_extension(entry["path"])

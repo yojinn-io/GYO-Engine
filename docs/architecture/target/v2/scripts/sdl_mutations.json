@@ -1,0 +1,1318 @@
+{
+ "version": 1,
+ "description": "Declared mutants of the SDL line (docs/architecture/target/v2/sdl-declaration.zh-Hant.md; Design Invariants in docs/architecture/target/v2/sdl.zh-Hant.md). Sub-batch P (v8-arch-gyo2-sdl-p): only selected Plugins are added. The plugins/ roots of the OS guards are in docs/architecture/plans/os-subsystem/scripts/mutations.json (sdlp-*). A mutant is killed only when its check fails with the expected message. Run with tests/common/mutation/run_mutations.py --build-dir <a test build> --catalog docs/architecture/target/v2/scripts/sdl_mutations.json. Sub-batch A (v8-arch-gyo2-sdl-a): sdla-* run gyo_sdl_audio_tests with SDL's audio driver set in the environment. Tools line T0 (v8-arch-gyo2-tools-imgui): tools-dialog-* run gyo_sdl_window_tests' file dialog cases (a test launcher, no driver). Client flicker (v8-arch-gyo2-client-flicker): sdlg-ml-* mutate the macOS file of KeepComposited (platforms darwin) and its call when the window is claimed (sdlg-ml-not-wired: a GPU test, label gpu). Direct3D 12 linkage and the point shadows' fallback (v8-arch-gyo2-d3d12-pipeline): d3d12-* (platforms win32: DXIL and Direct3D 12); the declaration's mutant list is in d3d12-pipeline-declaration.zh-Hant.md section 5. SDL and layer boundary scans (v8-arch-gyo2-sdl-boundary-scans): sdlb-* mutate the guarded code (plugin_boundary.guard, tests/common/plugin_boundary/plugin_boundary_guard.py, prints the named finding), the guard (its self-test case fails) or the SDL link check (plugins/sdl/tests/SDLLinkCheck.cmake: the configure of the test build stops with the named link, or sdl.link_check's synthetic case fails); the declaration's list is in sdl-boundary-scans-declaration.zh-Hant.md section 6.",
+ "mutants": [
+  {
+   "id": "sdlp-selection-no-closure",
+   "what": "A selected Plugin no longer brings the Plugins it depends on: sdl_window would be added without the sdl library that fetches SDL",
+   "guards": [
+    "sdl-declaration 9.1",
+    "SDL-2"
+   ],
+   "file": "build/cmake/GyoUnitRegistry.cmake",
+   "find": "            if(dep_kind STREQUAL \"Plugin\")\n                list(APPEND wanted \"${dep}\")\n",
+   "replace": "            if(FALSE)\n                list(APPEND wanted \"${dep}\")\n",
+   "command": [
+    "{cmake}",
+    "-DGYO_UNIT_REGISTRY_TEST_WORK=build/target/_build/test/unit-registry-mutants",
+    "-P",
+    "tests/common/cmake/UnitRegistryTests.cmake"
+   ],
+   "expect": "a\\s+Plugin\\s+brings\\s+the\\s+Plugins\\s+it\\s+depends\\s+on:\\s+expected\\s+'tool;gadget',\\s+got\\s+'gadget'",
+   "timeout": 300
+  },
+  {
+   "id": "sdlp-selection-all-unread",
+   "what": "GYO_PLUGINS=ALL is read as a Plugin's name (the test presets would stop building the Plugins)",
+   "guards": [
+    "sdl-declaration 9.1",
+    "SDL-2"
+   ],
+   "file": "build/cmake/GyoUnitRegistry.cmake",
+   "find": "        if(name STREQUAL \"ALL\")\n",
+   "replace": "        if(FALSE)\n",
+   "command": [
+    "{cmake}",
+    "-DGYO_UNIT_REGISTRY_TEST_WORK=build/target/_build/test/unit-registry-mutants",
+    "-P",
+    "tests/common/cmake/UnitRegistryTests.cmake"
+   ],
+   "expect": "GYO_PLUGINS\\s+names\\s+'ALL',\\s+which\\s+is\\s+no\\s+Plugin",
+   "timeout": 300
+  },
+  {
+   "id": "sdlp-selection-takes-modules",
+   "what": "GYO_PLUGINS takes a Module's name (a Module would be added a second time, from plugins/)",
+   "guards": [
+    "sdl-declaration 9.1",
+    "SDL-2"
+   ],
+   "file": "build/cmake/GyoUnitRegistry.cmake",
+   "find": "        if(NOT name IN_LIST order OR NOT kind STREQUAL \"Plugin\")\n            message(FATAL_ERROR \"GYO_PLUGINS names",
+   "replace": "        if(NOT name IN_LIST order)\n            message(FATAL_ERROR \"GYO_PLUGINS names",
+   "command": [
+    "{cmake}",
+    "-DGYO_UNIT_REGISTRY_TEST_WORK=build/target/_build/test/unit-registry-mutants",
+    "-P",
+    "tests/common/cmake/UnitRegistryTests.cmake"
+   ],
+   "expect": "Invalid\\s+unit\\s+register\\s+case\\s+'plugins_module'\\s+was\\s+accepted",
+   "timeout": 300
+  },
+  {
+   "id": "sdlp-requests-unrecorded",
+   "what": "gyo_product_units no longer records the Plugins a product carries, so the build layer never adds them",
+   "guards": [
+    "sdl-declaration 9.1",
+    "SDL-2"
+   ],
+   "file": "build/cmake/GyoUnitRegistry.cmake",
+   "find": "        set_property(GLOBAL APPEND PROPERTY GYO_PLUGINS_REQUESTED ${ARG_PLUGINS})\n",
+   "replace": "",
+   "command": [
+    "{cmake}",
+    "-DGYO_UNIT_REGISTRY_TEST_WORK=build/target/_build/test/unit-registry-mutants",
+    "-P",
+    "tests/common/cmake/UnitRegistryTests.cmake"
+   ],
+   "expect": "the\\s+Plugins\\s+the\\s+products\\s+carry:\\s+expected\\s+'PROBE_REQUESTED=\\[kit;tool;gadget;tool\\]',\\s+got\\s+'PROBE_REQUESTED=\\[\\]'",
+   "timeout": 300
+  },
+  {
+   "id": "sdlp-every-plugin-added",
+   "what": "The build layer adds every Plugin row again, selected or not (before v8-arch-gyo2-sdl-p): a build with no product fetches SDL",
+   "guards": [
+    "sdl-declaration 9.1",
+    "SDL-2"
+   ],
+   "file": "build/cmake/GyoBuild.cmake",
+   "find": "gyo_plugin_selection(GYO_UNITS GYO_SELECTED_PLUGINS ${_gyo_requested_plugins} ${GYO_PLUGINS})\n",
+   "replace": "gyo_plugin_selection(GYO_UNITS GYO_SELECTED_PLUGINS ALL)\n",
+   "command": [
+    "{cmake}",
+    "-DPARENT_BINARY={build}",
+    "-DWORK_ROOT={build}",
+    "-P",
+    "tests/common/cmake/PluginSelectionTests.cmake"
+   ],
+   "expect": "Plugins added with none selected: \\[ \"sdl\"|did not configure with no Plugin selected",
+   "timeout": 600
+  },
+  {
+   "id": "sdla-not-resumed",
+   "what": "The device stream is opened but never resumed (SDL opens it paused): nothing is rendered",
+   "guards": [
+    "sdl.zh-Hant.md 第 5 節"
+   ],
+   "file": "plugins/sdl_audio/src/adapters/sdl/AudioDevice.cpp",
+   "find": "    if (!SDL_ResumeAudioStreamDevice(self.stream)) {",
+   "replace": "    if (false) {",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{python}",
+    "-c",
+    "import os,subprocess,sys; os.environ['SDL_AUDIO_DRIVER']='dummy'; sys.exit(subprocess.call(sys.argv[1:]))",
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=*registers the sound loader*"
+   ],
+   "expect": "CHECK\\( Advances\\(\\*mixer\\) \\) is NOT correct"
+  },
+  {
+   "id": "sdla-anchor-once",
+   "what": "The callback reads the time base once, at its first call, and maps every later block from that old anchor (SDL-3, audio DI 3)",
+   "guards": [
+    "sdl.zh-Hant.md 第 5 節",
+    "SDL-3",
+    "audio DI 3"
+   ],
+   "file": "plugins/sdl_audio/src/adapters/sdl/AudioDevice.cpp",
+   "find": "        const Time::TimePoint anchor = Time::Now();",
+   "replace": "        static const Time::TimePoint anchor = Time::Now();",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{python}",
+    "-c",
+    "import os,subprocess,sys; os.environ['SDL_AUDIO_DRIVER']='dummy'; sys.exit(subprocess.call(sys.argv[1:]))",
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=dummy: maps a play*"
+   ],
+   "expect": "CHECK\\( offset < 4800 \\+ 16000 \\) is NOT correct"
+  },
+  {
+   "id": "sdla-subsystem-quit-twice",
+   "what": "Stopping one device releases SDL's audio subsystem twice, so another Product's device stops with it",
+   "guards": [
+    "sdl.zh-Hant.md 第 5 節"
+   ],
+   "file": "plugins/sdl_audio/src/adapters/sdl/AudioDevice.cpp",
+   "find": "    if (state_->subsystem) SDL_QuitSubSystem(SDL_INIT_AUDIO);",
+   "replace": "    if (state_->subsystem) SDL_QuitSubSystem(SDL_INIT_AUDIO);\n    if (state_->subsystem) SDL_QuitSubSystem(SDL_INIT_AUDIO);",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{python}",
+    "-c",
+    "import os,subprocess,sys; os.environ['SDL_AUDIO_DRIVER']='dummy'; sys.exit(subprocess.call(sys.argv[1:]))",
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=dummy: two Products*"
+   ],
+   "expect": "CHECK\\( Advances\\(\\*first->Buffer"
+  },
+  {
+   "id": "sdla-failure-is-startup-error",
+   "what": "A device that does not open is reported as a startup error, so a machine without sound cannot run the game",
+   "guards": [
+    "sdl.zh-Hant.md 第 5 節"
+   ],
+   "file": "plugins/sdl_audio/src/SDLAudioPlugin.cpp",
+   "find": "        failure = std::move(device).error();\n",
+   "replace": "        failure = std::move(device).error();\n        setup.Report(\"SA-E3\", failure->message);\n",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{python}",
+    "-c",
+    "import os,subprocess,sys; os.environ['SDL_AUDIO_DRIVER']='gyo-no-such-driver'; sys.exit(subprocess.call(sys.argv[1:]))",
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=unavailable:*"
+   ],
+   "expect": "REQUIRE\\( product.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "sdla-loader-not-registered",
+   "what": "The sound loader is not registered although the Product has an asset store",
+   "guards": [
+    "sdl.zh-Hant.md 第 5 節",
+    "audio 第 1 節"
+   ],
+   "file": "plugins/sdl_audio/src/SDLAudioPlugin.cpp",
+   "find": "        if (auto registered = registry->Register<Audio::WavLoader>(); !registered)",
+   "replace": "        if (auto registered = Engine::Asset::LoaderRegistrationResult{}; !registered)",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{python}",
+    "-c",
+    "import os,subprocess,sys; os.environ['SDL_AUDIO_DRIVER']='dummy'; sys.exit(subprocess.call(sys.argv[1:]))",
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=*registers the sound loader*"
+   ],
+   "expect": "REQUIRE_FALSE\\( other.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "sdla-product-mixer-ignored",
+   "what": "The product's mixer (AudioOutputMixer) is ignored: the output creates its own and plays that",
+   "guards": [
+    "sdl.zh-Hant.md 第 5 節",
+    "sdl-declaration 第 7 節 (ii)"
+   ],
+   "file": "plugins/sdl_audio/src/SDLAudioPlugin.cpp",
+   "find": "    if (const AudioOutputMixer* own = setup.Options<AudioOutputMixer>(); own != nullptr && own->mixer != nullptr) {",
+   "replace": "    if (const AudioOutputMixer* own = nullptr; own != nullptr) {",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{python}",
+    "-c",
+    "import os,subprocess,sys; os.environ['SDL_AUDIO_DRIVER']='dummy'; sys.exit(subprocess.call(sys.argv[1:]))",
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=dummy: plays the product's mixer*"
+   ],
+   "expect": "CHECK\\( product->Buffer\\(\\).Find<Audio::Mixer>\\(\\) == nullptr \\) is NOT correct"
+  },
+  {
+   "id": "sdla-options-ignored",
+   "what": "AudioOutputOptions is not read: the mixer is always made from the defaults, and a configuration outside the limits passes",
+   "guards": [
+    "sdl.zh-Hant.md 第 5 節"
+   ],
+   "file": "plugins/sdl_audio/src/SDLAudioPlugin.cpp",
+   "find": "    const AudioOutputOptions& options = given != nullptr ? *given : defaults;",
+   "replace": "    const AudioOutputOptions& options = defaults;",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{python}",
+    "-c",
+    "import os,subprocess,sys; os.environ['SDL_AUDIO_DRIVER']='dummy'; sys.exit(subprocess.call(sys.argv[1:]))",
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=dummy: a mixer configuration*"
+   ],
+   "expect": "REQUIRE_FALSE\\( product.has_value\\(\\) \\) is NOT correct"
+  },
+  {
+   "id": "sdl-unattended-handler-not-installed",
+   "what": "the unattended SDL assertion handler is not installed: SDL's default handler would show its dialog (the forced case sets the hint to abort as a second net, so it ends without the handler's text instead)",
+   "guards": [
+    "sdl.zh-Hant.md 第 7 節",
+    "render-pipeline-declaration 第 14.9 節"
+   ],
+   "file": "plugins/sdl/tests/adapters/sdl/UnattendedAssertions.cpp",
+   "find": "    SDL_SetAssertionHandler(&FailUnattended, nullptr);\n",
+   "replace": "",
+   "target": "gyo_sdl_tests",
+   "command": [
+    "{cmake}",
+    "-DEXE={build}/plugins/sdl/tests/gyo_sdl_tests",
+    "-P",
+    "plugins/sdl/tests/ExpectUnattendedAbort.cmake"
+   ],
+   "expect": "\\[sdl\\-assert\\-no\\-handler\\-text\\]"
+  },
+  {
+   "id": "tools-dialog-cancel-as-pick",
+   "what": "T0-g: a cancel (an empty list or an empty path) is answered as a choice",
+   "guards": [
+    "tools-port-declaration 7.1 T0-g",
+    "tools-port-declaration 4.2 point 9"
+   ],
+   "file": "plugins/sdl_window/src/adapters/sdl/FileDialogs.cpp",
+   "find": "            answer.outcome = Win::FileDialogOutcome::Cancelled;",
+   "replace": "            answer.outcome = Win::FileDialogOutcome::Chosen;",
+   "target": "gyo_sdl_window_tests",
+   "cases": "sdl_window_dialog:*",
+   "expect": "\\[dialog-cancelled\\]"
+  },
+  {
+   "id": "tools-dialog-failed-as-cancel",
+   "what": "T0-g: SDL's failure (no list) is answered as a cancel",
+   "guards": [
+    "tools-port-declaration 7.1 T0-g",
+    "tools-port-declaration 4.2 point 9"
+   ],
+   "file": "plugins/sdl_window/src/adapters/sdl/FileDialogs.cpp",
+   "find": "            answer.outcome = Win::FileDialogOutcome::Failed;\n            answer.error = SDL_GetError();",
+   "replace": "            answer.outcome = Win::FileDialogOutcome::Cancelled;",
+   "target": "gyo_sdl_window_tests",
+   "cases": "sdl_window_dialog:*",
+   "expect": "\\[dialog-failed\\]"
+  },
+  {
+   "id": "tools-dialog-second-answer-kept",
+   "what": "T0-g: a request stays after a choice, so a second answer is written too",
+   "guards": [
+    "tools-port-declaration 7.1 T0-g",
+    "tools-port-declaration 4.2 point 9"
+   ],
+   "file": "plugins/sdl_window/src/adapters/sdl/FileDialogs.cpp",
+   "find": "    const bool last = answer.outcome != Win::FileDialogOutcome::Failed || pending.answers.empty();",
+   "replace": "    const bool last = pending.answers.empty();",
+   "target": "gyo_sdl_window_tests",
+   "cases": "sdl_window_dialog:*",
+   "expect": "\\[dialog-second-dropped\\]"
+  },
+  {
+   "id": "tools-dialog-filter-unjoined",
+   "what": "T0-g: a filter's extensions are not joined into SDL's pattern",
+   "guards": [
+    "tools-port-declaration 7.1 T0-g",
+    "tools-port-declaration 4.2 point 9"
+   ],
+   "file": "plugins/sdl_window/src/adapters/sdl/FileDialogs.cpp",
+   "find": "        if (!pattern.empty()) pattern += ';';\n",
+   "replace": "",
+   "target": "gyo_sdl_window_tests",
+   "cases": "sdl_window_dialog:*",
+   "expect": "\\[dialog-filter-pattern\\]"
+  },
+  {
+   "id": "sdla-loader-refusal-startup-error",
+   "what": "A refused sound loader is a startup error again (no World is built)",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "plugins/sdl_audio/src/SDLAudioPlugin.cpp",
+   "find": "!registered) loaderFailure = std::move(registered).error();",
+   "replace": "!registered) setup.Report(\"SA-E2\", registered.error().message);",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{python}",
+    "-c",
+    "import os,subprocess,sys; os.environ['SDL_AUDIO_DRIVER']='dummy'; sys.exit(subprocess.call(sys.argv[1:]))",
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=*refuses is told*"
+   ],
+   "expect": "product.has_value\\(\\)"
+  },
+  {
+   "id": "sdla-loader-refusal-untold",
+   "what": "A refused sound loader is not told on the AudioOutput",
+   "guards": [
+    "sound-required-declaration 5"
+   ],
+   "file": "plugins/sdl_audio/src/SDLAudioPlugin.cpp",
+   "find": "!registered) loaderFailure = std::move(registered).error();",
+   "replace": "!registered) static_cast<void>(registered);",
+   "target": "gyo_sdl_audio_tests",
+   "command": [
+    "{python}",
+    "-c",
+    "import os,subprocess,sys; os.environ['SDL_AUDIO_DRIVER']='dummy'; sys.exit(subprocess.call(sys.argv[1:]))",
+    "{exe:gyo_sdl_audio_tests}",
+    "--test-case=*refuses is told*"
+   ],
+   "expect": "sa-loader-refusal-told"
+  },
+  {
+   "id": "sdlg-ml-opaque-kept",
+   "what": "KeepComposited finds the Metal layer but leaves it opaque",
+   "guards": [
+    "client-flicker-declaration 5"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/MetalLayer.mm",
+   "find": "    view.layer.opaque = NO;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_adapter_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_adapter_tests}",
+    "--test-case=sdl_gpu metal layer:*"
+   ],
+   "expect": "ml-not-opaque"
+  },
+  {
+   "id": "sdlg-ml-always-true",
+   "what": "KeepComposited says the layer was kept when the window has no Metal view",
+   "guards": [
+    "client-flicker-declaration 5"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/MetalLayer.mm",
+   "find": "class]]) return WindowCompositing::LayerNotFound;",
+   "replace": "class]]) return WindowCompositing::Kept;",
+   "target": "gyo_sdl_gpu_adapter_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_adapter_tests}",
+    "--test-case=sdl_gpu metal layer:*"
+   ],
+   "expect": "ml-no-view"
+  },
+  {
+   "id": "sdlg-ml-content-view",
+   "what": "KeepComposited looks at the content view's own layer instead of SDL's Metal view",
+   "guards": [
+    "client-flicker-declaration 5"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/MetalLayer.mm",
+   "find": "NSView* view = [nsWindow.contentView viewWithTag:static_cast<NSInteger>(tag)];",
+   "replace": "NSView* view = nsWindow.contentView;",
+   "target": "gyo_sdl_gpu_adapter_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_adapter_tests}",
+    "--test-case=sdl_gpu metal layer:*"
+   ],
+   "expect": "ml-marked"
+  },
+  {
+   "id": "sdlg-ml-not-wired",
+   "what": "GPUDevice does not call KeepComposited when it claims the window",
+   "guards": [
+    "client-flicker-declaration 5"
+   ],
+   "platforms": [
+    "darwin"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "        state->compositing = KeepComposited(sdlWindow);\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "gp-frames-compositing"
+  },
+  {
+   "id": "d3d12-no-restore",
+   "what": "The fragment stage's dropped inputs are found but none is put back",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "if (!kept) missing.push_back(Missing{location, *varying, input.interpolation});",
+   "replace": "if (!kept && false) missing.push_back(Missing{location, *varying, input.interpolation});",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "fullscreen\\.vert x copy\\.frag: pixel SV_POSITION0"
+  },
+  {
+   "id": "d3d12-no-front-end-only",
+   "what": "The second compile is not front end only (no -fcgl through the debug name): the tool notices the legalized SPIR-V (one function) and stops",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "SDL_SetStringProperty(info.props, SDL_SHADERCROSS_PROP_SHADER_DEBUG_NAME_STRING, \"-fcgl\")",
+   "replace": "true",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "the front-end-only compile came back legalized \\(one function\\): -fcgl did not reach DXC",
+   "expect_build_failure": true
+  },
+  {
+   "id": "d3d12-location-plus-16",
+   "what": "An input put back at its location + 16 (no clash): its semantic is one the vertex stage does not write",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "emit(newDecorations, Op::kDecorate, {variable, kDecorationLocation, m.location});",
+   "replace": "emit(newDecorations, Op::kDecorate, {variable, kDecorationLocation, m.location + 16});",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "TEXCOORD1[67]: not written by the vertex shader"
+  },
+  {
+   "id": "d3d12-location-plus-1",
+   "what": "An input put back at its location + 1: it clashes with the next input, and the build's shader processing fails",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "emit(newDecorations, Op::kDecorate, {variable, kDecorationLocation, m.location});",
+   "replace": "emit(newDecorations, Op::kDecorate, {variable, kDecorationLocation, m.location + 1});",
+   "target": "gyo_sdl_gpu_tests",
+   "expect_build_failure": true,
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "Semantic 'TEXCOORD' overlap"
+  },
+  {
+   "id": "d3d12-no-interpolation",
+   "what": "An input put back without its interpolation decorations",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "for (const std::uint32_t decoration : m.interpolation) emit(newDecorations, Op::kDecorate, {variable, decoration});",
+   "replace": "",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "{exe:gyo_sdl_gpu_linkage_fixtures}"
+   ],
+   "expect": "(?s)\\] interp: .*\\] nopersp: .*\\] centroid: .*\\] sample: "
+  },
+  {
+   "id": "d3d12-flat-noperspective-only",
+   "what": "Only Flat and NoPerspective are read as interpolation: Centroid and Sample are not put back",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "constexpr std::array<std::uint32_t, 4> kInterpolation{13, 14, 16, 17};",
+   "replace": "constexpr std::array<std::uint32_t, 4> kInterpolation{13, 14, 13, 14};",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "{exe:gyo_sdl_gpu_linkage_fixtures}"
+   ],
+   "expect": "(?s)\\] centroid: .*\\] sample: "
+  },
+  {
+   "id": "d3d12-no-refusal",
+   "what": "A declared input that is a matrix or an array is neither refused nor put back (the refusal skipped, not undefined behaviour)",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "if (!varying) {",
+   "replace": "if (!varying) continue; if (false) {",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^sdl_gpu\\.linkage_refuses_",
+    "--output-on-failure"
+   ],
+   "expect": "(?s)matrix: the tool exited 0.*array: the tool exited 0.*matread: the tool exited 0"
+  },
+  {
+   "id": "d3d12-compare-no-register",
+   "what": "The comparator does not compare registers",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "out->reg != in.reg || ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-register\\]"
+  },
+  {
+   "id": "d3d12-compare-no-semantic",
+   "what": "The comparator matches by semantic index alone",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "o.semantic == in.semantic && ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-semantic\\]"
+  },
+  {
+   "id": "d3d12-compare-no-index",
+   "what": "The comparator matches by semantic alone",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": " && o.index == in.index",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-index\\]"
+  },
+  {
+   "id": "d3d12-compare-no-mask",
+   "what": "The comparator does not compare masks",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "(in.mask & ~out->mask) != 0 || ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-mask\\]"
+  },
+  {
+   "id": "d3d12-compare-no-type",
+   "what": "The comparator does not compare component types",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": " || out->componentType != in.componentType",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-type\\]"
+  },
+  {
+   "id": "d3d12-compare-every-sv",
+   "what": "The comparator skips every system value, SV_Position too",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "if (std::find(kPixelGenerated.begin(), kPixelGenerated.end(), in.semantic) != kPixelGenerated.end()) continue;",
+   "replace": "if (in.semantic.starts_with(\"SV_\")) continue;",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-position\\]"
+  },
+  {
+   "id": "d3d12-pairs-no-particle-velocity",
+   "what": "The pair table leaves out a 3D vertex stage",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/LinkageTests.cpp",
+   "find": "Abi::kParticleVelocityVertexSource, ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "particle_velocity\\.vert is in no pair"
+  },
+  {
+   "id": "d3d12-point-fallback-unfilled",
+   "what": "The point shadows' fallback is not filled from the cleared depth (B1 undone as far as its faces go)",
+   "guards": [
+    "d3d12-pipeline-declaration 4"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "if (pointShadows) fills.emplace_back(pointShadows.get(), kFallbackPointShadowLayers);",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu shadow: the view's shadow fallbacks*"
+   ],
+   "expect": "\\[gs-fallback-far\\] slot 1 layer 1"
+  },
+  {
+   "id": "d3d12-read-register-offset",
+   "what": "The signature reader takes the system value's field for the register",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "U32(bytes, element + 20)",
+   "replace": "U32(bytes, element + 12)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-read\\] input"
+  },
+  {
+   "id": "d3d12-read-type-offset",
+   "what": "The signature reader takes the system value's field for the component type",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "U32(bytes, element + 16), U32(bytes, element + 12)",
+   "replace": "U32(bytes, element + 12), U32(bytes, element + 12)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-read\\] input"
+  },
+  {
+   "id": "d3d12-read-precision-offset",
+   "what": "The signature reader swaps the system value and the minimum precision",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "U32(bytes, element + 12), U32(bytes, element + 28)",
+   "replace": "U32(bytes, element + 28), U32(bytes, element + 12)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-read\\] input"
+  },
+  {
+   "id": "d3d12-compare-no-system-value",
+   "what": "The comparator does not compare system values",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "out->systemValue != in.systemValue || ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-system-value\\]"
+  },
+  {
+   "id": "d3d12-compare-no-precision",
+   "what": "The comparator does not compare minimum precisions",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "out->minPrecision != in.minPrecision",
+   "replace": "false",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-precision\\]"
+  },
+  {
+   "id": "d3d12-compare-no-front-face",
+   "what": "SV_IsFrontFace is not among the values the pixel shader makes itself",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/tests/DxilLinkage.hpp",
+   "find": "\"SV_ISFRONTFACE\", ",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "\\[lk-pixel-made\\]"
+  },
+  {
+   "id": "d3d12-restore-wrong-width",
+   "what": "Every input is put back as a float4, whatever its declared type",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "Missing{location, *varying, input.interpolation}",
+   "replace": "Missing{location, Varying{Op::kTypeFloat, true, 4}, input.interpolation}",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "x copy\\.frag: pixel TEXCOORD0 r0 mask 15"
+  },
+  {
+   "id": "d3d12-restore-wrong-sign",
+   "what": "Every integer input is put back signed",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "Missing{location, *varying, input.interpolation}",
+   "replace": "Missing{location, Varying{varying->kind, true, varying->components}, input.interpolation}",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "{exe:gyo_sdl_gpu_linkage_fixtures}"
+   ],
+   "expect": "\\] ints: pixel TEXCOORD1 .* type 2 .*vertex TEXCOORD1 .* type 1"
+  },
+  {
+   "id": "d3d12-refuse-dropped-only",
+   "what": "A matrix or an array input is refused only when it is the one dropped; one the stage reads passes even when another input is put back",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "if (!varying) {",
+   "replace": "if (!varying && std::none_of(have.inputs.begin(), have.inputs.end(), [&](const auto& h) { return h.first == location; })) {",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^sdl_gpu\\.linkage_refuses_matread$",
+    "--output-on-failure"
+   ],
+   "expect": "matread: the tool exited 0"
+  },
+  {
+   "id": "d3d12-refuse-with-nothing-put-back",
+   "what": "A matrix or an array input is refused even when nothing is put back (review M2: such a shader linked before the fix)",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "if (missing.empty()) return spirv;",
+   "replace": "if (missing.empty() && !unsupported) return spirv;",
+   "target": "gyo_sdl_gpu_linkage_fixtures",
+   "expect_build_failure": true,
+   "command": [
+    "{exe:gyo_sdl_gpu_linkage_fixtures}"
+   ],
+   "expect": "matall\\.frag\\): input in\\.var\\.TEXCOORD1 at location 1 is not a 32-bit scalar or vector"
+  },
+  {
+   "id": "d3d12-restore-kept-too",
+   "what": "Inputs DXC kept are put back again",
+   "guards": [
+    "d3d12-pipeline-declaration 5"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/ShaderTool.cpp",
+   "find": "const bool kept = std::any_of(have.inputs.begin(), have.inputs.end(), [&](const auto& h) { return h.first == location; });",
+   "replace": "const bool kept = false;",
+   "target": "gyo_sdl_gpu_tests",
+   "expect_build_failure": true,
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu linkage:*"
+   ],
+   "expect": "Semantic 'TEXCOORD' overlap"
+  },
+  {
+   "id": "d3d12-point-fallback-first-face",
+   "what": "The point shadows' fallback copies the far depth to its first face six times (#538's symptom)",
+   "guards": [
+    "d3d12-pipeline-declaration 4"
+   ],
+   "platforms": [
+    "win32"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "farDestination.layer = layer;",
+   "replace": "farDestination.layer = 0;",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu shadow: the view's shadow fallbacks*"
+   ],
+   "expect": "\\[gs-fallback-far\\] slot 1 layer 1"
+  },
+  {
+   "id": "sdlb-engine-includes-plugin",
+   "what": "an engine source includes a Plugin's public header by its include path",
+   "guards": [
+    "sdl.zh-Hant.md 第 1 節（Engine 不 include plugins/）",
+    "AGENTS §1.3"
+   ],
+   "file": "engine/core/os/src/common/OSError.cpp",
+   "find": "#include \"engine/os/OSError.hpp\"\n",
+   "replace": "#include \"engine/os/OSError.hpp\"\n#include \"plugins/sdl_window/SDLWindowPlugin.hpp\"\n",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/plugin_boundary/plugin_boundary_guard.py"
+   ],
+   "expect": "engine/core/os/src/common/OSError\\.cpp:2: engine-includes-plugin plugins/sdl_window/SDLWindowPlugin\\.hpp"
+  },
+  {
+   "id": "sdlb-engine-relative-plugin",
+   "what": "an engine source includes a Plugin's header through a relative path (no include directory names plugins/)",
+   "guards": [
+    "sdl.zh-Hant.md 第 1 節（Engine 不 include plugins/）",
+    "AGENTS §1.3"
+   ],
+   "file": "engine/core/os/src/common/OSError.cpp",
+   "find": "#include \"engine/os/OSError.hpp\"\n",
+   "replace": "#include \"engine/os/OSError.hpp\"\n#include \"../../../../../plugins/sdl/include/plugins/sdl/ClockPair.hpp\"\n",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/plugin_boundary/plugin_boundary_guard.py"
+   ],
+   "expect": "engine/core/os/src/common/OSError\\.cpp:2: engine-includes-plugin \\.\\./\\.\\./\\.\\./\\.\\./\\.\\./plugins/sdl/include/plugins/sdl/ClockPair\\.hpp"
+  },
+  {
+   "id": "sdlb-engine-sdl-header",
+   "what": "an engine source includes an SDL header (engine/ has no SDL)",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4",
+    "SDL-1（engine/ 底下沒有 SDL）"
+   ],
+   "file": "engine/core/os/src/common/OSError.cpp",
+   "find": "#include \"engine/os/OSError.hpp\"\n",
+   "replace": "#include \"engine/os/OSError.hpp\"\n#include <SDL3/SDL_timer.h>\n",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/plugin_boundary/plugin_boundary_guard.py"
+   ],
+   "expect": "engine/core/os/src/common/OSError\\.cpp:2: sdl-outside-adapter SDL3/SDL_timer\\.h \\(engine/ has no SDL"
+  },
+  {
+   "id": "sdlb-sdl-outside-adapter",
+   "what": "an sdl* Plugin's source outside its adapter directory includes SDL",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4"
+   ],
+   "file": "plugins/sdl_window/src/SDLWindowPlugin.cpp",
+   "find": "#include \"plugins/sdl_window/SDLWindowPlugin.hpp\"\n",
+   "replace": "#include \"plugins/sdl_window/SDLWindowPlugin.hpp\"\n#include <SDL3/SDL.h>\n",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/plugin_boundary/plugin_boundary_guard.py"
+   ],
+   "expect": "plugins/sdl_window/src/SDLWindowPlugin\\.cpp:2: sdl-outside-adapter SDL3/SDL\\.h \\(only the sdl\\* Plugins' adapter directories"
+  },
+  {
+   "id": "sdlb-adapter-header-outside",
+   "what": "a Plugin source outside the adapter directory includes a header inside it",
+   "guards": [
+    "SDL-1（adapter 的介面標頭放在 adapter 目錄外）"
+   ],
+   "file": "plugins/sdl_gpu/src/SDLGPUPlugin.cpp",
+   "find": "#include \"plugins/sdl_gpu/SDLGPUPlugin.hpp\"\n",
+   "replace": "#include \"plugins/sdl_gpu/SDLGPUPlugin.hpp\"\n#include \"adapters/sdl/MetalLayer.hpp\"\n",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/plugin_boundary/plugin_boundary_guard.py"
+   ],
+   "expect": "plugins/sdl_gpu/src/SDLGPUPlugin\\.cpp:2: adapter-included-outside adapters/sdl/MetalLayer\\.hpp -> plugins/sdl_gpu/src/adapters/sdl/MetalLayer\\.hpp"
+  },
+  {
+   "id": "sdlb-mm-not-scanned",
+   "what": "the guard reads no .mm file (Apple's Metal layer adapters are Objective-C++)",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4"
+   ],
+   "file": "tests/common/plugin_boundary/plugin_boundary_guard.py",
+   "find": "SCANNED_SUFFIXES = SUFFIXES | {\".m\", \".mm\"}",
+   "replace": "SCANNED_SUFFIXES = SUFFIXES | {\".m\"}",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/plugin_boundary",
+    "-p",
+    "test_plugin_boundary_guard.py",
+    "-v"
+   ],
+   "expect": "FAIL: test_objective_cpp_and_c_files_are_scanned"
+  },
+  {
+   "id": "sdlb-relative-not-resolved",
+   "what": "the guard does not resolve a quoted include against the including file's directory, so ../ into plugins/ is missed",
+   "guards": [
+    "sdl.zh-Hant.md 第 1 節（Engine 不 include plugins/）",
+    "AGENTS §1.3"
+   ],
+   "file": "tests/common/plugin_boundary/plugin_boundary_guard.py",
+   "find": "            if path in self.files:\n                return path\n",
+   "replace": "",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/plugin_boundary",
+    "-p",
+    "test_plugin_boundary_guard.py",
+    "-v"
+   ],
+   "expect": "FAIL: test_engine_relative_include_into_plugins_is_resolved_and_reported"
+  },
+  {
+   "id": "sdlb-link-public",
+   "what": "an sdl* Plugin links SDL PUBLIC, so every target linking the Plugin gets SDL",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4",
+    "SDL-1（SDL3 對 sdl* 的 target 都是 PRIVATE 連結）"
+   ],
+   "file": "plugins/sdl_window/CMakeLists.txt",
+   "find": "GYO::WorldTime SDL3::SDL3-static)",
+   "replace": "GYO::WorldTime PUBLIC SDL3::SDL3-static)",
+   "target": "gyo_base_tests",
+   "expect_build_failure": true,
+   "expect": "gyo_sdl_window \\(plugins/sdl_window\\) links SDL3::SDL3-static PUBLIC or INTERFACE"
+  },
+  {
+   "id": "sdlb-link-outside",
+   "what": "an engine Module links SDL (PRIVATE)",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4",
+    "SDL-1（engine/ 底下沒有 SDL）"
+   ],
+   "file": "engine/modules/asset/CMakeLists.txt",
+   "find": "target_link_libraries(gyo_asset PUBLIC GYO::Base PRIVATE GYO::IO Threads::Threads)",
+   "replace": "target_link_libraries(gyo_asset PUBLIC GYO::Base PRIVATE GYO::IO Threads::Threads SDL3::SDL3-static)",
+   "target": "gyo_base_tests",
+   "expect_build_failure": true,
+   "expect": "gyo_asset \\(engine/modules/asset\\) links SDL3::SDL3-static outside the sdl\\* Plugins"
+  },
+  {
+   "id": "sdlb-link-only-as-public",
+   "what": "the link check reads a static or object library's PRIVATE link ($<LINK_ONLY:...>) as PUBLIC",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4"
+   ],
+   "file": "plugins/sdl/tests/SDLLinkCheck.cmake",
+   "find": " AND NOT entry MATCHES \"^\\\\$<LINK_ONLY:.+>$\"",
+   "replace": "",
+   "command": [
+    "{cmake}",
+    "-DWORK_ROOT={build}",
+    "-P",
+    "plugins/sdl/tests/SDLLinkCheckTests.cmake"
+   ],
+   "timeout": 300,
+   "expect": "clean: configuration failed[\\s\\S]*links \\$<LINK_ONLY:SDL3::SDL3-static> PUBLIC or INTERFACE"
+  },
+  {
+   "id": "sdlb-sdl-library-unchecked",
+   "what": "design review 3: the link check does not look at the sdl row's own library, so GYO::SDL may link SDL PRIVATE",
+   "guards": [
+    "SDL-1（GYO::SDL 本身不帶 SDL）"
+   ],
+   "file": "plugins/sdl/tests/SDLLinkCheck.cmake",
+   "find": "    if(target STREQUAL GYO_SDL_LIBRARY)\n",
+   "replace": "    if(FALSE)\n",
+   "command": [
+    "{cmake}",
+    "-DWORK_ROOT={build}",
+    "-P",
+    "plugins/sdl/tests/SDLLinkCheckTests.cmake"
+   ],
+   "timeout": 300,
+   "expect": "library_links_sdl: configuration unexpectedly succeeded"
+  },
+  {
+   "id": "sdlb-satellite-not-sdl",
+   "what": "design review 2: the link check does not count SDL's satellite libraries (SDL3_<name>::...) as SDL",
+   "guards": [
+    "SDL-1",
+    "AGENTS §1.4"
+   ],
+   "file": "plugins/sdl/tests/SDLLinkCheck.cmake",
+   "find": "|SDL3_[A-Za-z0-9_]+::)\")",
+   "replace": ")\")",
+   "command": [
+    "{cmake}",
+    "-DWORK_ROOT={build}",
+    "-P",
+    "plugins/sdl/tests/SDLLinkCheckTests.cmake"
+   ],
+   "timeout": 300,
+   "expect": "outside_satellite: configuration unexpectedly succeeded"
+  },
+  {
+   "id": "gv-option-ignored",
+   "what": "The Plugin makes the Product's device without the option: SDLGPUOptions::validation never reaches the device",
+   "guards": [
+    "gpu-validation-declaration 2.1",
+    "2.6"
+   ],
+   "file": "plugins/sdl_gpu/src/SDLGPUPlugin.cpp",
+   "find": "GPUDevice::ValidationWith(given != nullptr ? given->validation : std::nullopt)",
+   "replace": "GPUDevice::ValidationWith(std::nullopt)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "\\[gp-frames-validation\\]"
+  },
+  {
+   "id": "gv-status-unset",
+   "what": "SDLGPUStatus::Validation() is not what the device was made with",
+   "guards": [
+    "gpu-validation-declaration 2.1"
+   ],
+   "file": "plugins/sdl_gpu/src/SDLGPUPlugin.cpp",
+   "find": "    service_->validation_ = validation;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "\\[gp-frames-validation\\]"
+  },
+  {
+   "id": "gv-environment-ignored",
+   "what": "The adapter does not read GYO_GPU_VALIDATION: an unset option is always off",
+   "guards": [
+    "gpu-validation-declaration 2.3"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "ValidationFrom(asked, SDL_getenv(kValidationVariable))",
+   "replace": "ValidationFrom(asked, nullptr)",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{cmake}",
+    "-E",
+    "env",
+    "GYO_GPU_VALIDATION=1",
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu validation_on:*",
+    "--no-skip"
+   ],
+   "expect": "\\[sg-validation-env-on\\]"
+  },
+  {
+   "id": "gv-zero-not-off",
+   "what": "\"0\" does not turn it off: any set value turns it on",
+   "guards": [
+    "gpu-validation-declaration 2.3"
+   ],
+   "file": "plugins/sdl_gpu/src/Validation.hpp",
+   "find": "    return value != \"0\";",
+   "replace": "    return true;",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu validation:*"
+   ],
+   "expect": "\\[sg-validation-zero\\]"
+  },
+  {
+   "id": "gv-empty-is-set",
+   "what": "An empty value counts as set (on) instead of off",
+   "guards": [
+    "gpu-validation-declaration 2.3"
+   ],
+   "file": "plugins/sdl_gpu/src/Validation.hpp",
+   "find": "    if (value.empty()) return false;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu validation:*"
+   ],
+   "expect": "\\[sg-validation-empty\\]"
+  },
+  {
+   "id": "gv-environment-over-author",
+   "what": "GYO_GPU_VALIDATION overrides a value the Product gave (the env decides first, unlike Bevy's with_env on the default only)",
+   "guards": [
+    "gpu-validation-declaration 2.3"
+   ],
+   "file": "plugins/sdl_gpu/src/Validation.hpp",
+   "find": "    if (asked.has_value()) return *asked;\n    if (environment == nullptr) return false;\n    const std::string_view value(environment);\n    if (value.empty()) return false;\n    return value != \"0\";",
+   "replace": "    if (environment == nullptr || *environment == '\\0') return asked.value_or(false);\n    return std::string_view(environment) != \"0\";",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu validation:*"
+   ],
+   "expect": "\\[sg-validation-given\\]"
+  },
+  {
+   "id": "gv-create-without-option",
+   "what": "The Plugin works out the validation but makes the Product's device without it",
+   "guards": [
+    "gpu-validation-declaration 2.1"
+   ],
+   "file": "plugins/sdl_gpu/src/SDLGPUPlugin.cpp",
+   "find": "GPUDevice::Create(windows->main, GPUDevice::ValidationWith(",
+   "replace": "GPUDevice::Create(windows->main, false && GPUDevice::ValidationWith(",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "\\[gp-frames-validation\\]"
+  },
+  {
+   "id": "gv-device-validation-unset",
+   "what": "GPUDevice::Validation() does not keep what the device was made with",
+   "guards": [
+    "gpu-validation-declaration 2.1"
+   ],
+   "file": "plugins/sdl_gpu/src/adapters/sdl/GPUDevice.cpp",
+   "find": "    state->validation = validation;\n",
+   "replace": "",
+   "target": "gyo_sdl_gpu_tests",
+   "command": [
+    "{exe:gyo_sdl_gpu_tests}",
+    "--test-case=sdl_gpu frames:*"
+   ],
+   "expect": "\\[gp-frames-validation\\]"
+  },
+  {
+   "id": "gv-judge-no-layer-check",
+   "what": "The Windows GPU step's judge lets a device made without the debug layer pass (condition 5 dropped)",
+   "guards": [
+    "gpu-validation-declaration 3.2"
+   ],
+   "file": "build/ci/windows/d3d12_messages.py",
+   "find": "    if without:\n        reasons.append(",
+   "replace": "    if False:\n        reasons.append(",
+   "command": [
+    "{python}",
+    "-B",
+    "tests/common/ci/test_d3d12_messages.py"
+   ],
+   "expect": "test_a_device_without_the_layer_fails_and_is_named"
+  }
+ ]
+}

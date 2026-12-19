@@ -1,6 +1,6 @@
 # GYO Math
 
-`GYO::Math` (`engine/math`, namespace `Engine::Math`) is the engine-wide math foundation: value types, pure geometry and the coordinate conventions every module shares. It is header-only and depends only on the C++ standard library and `GYO::Base`, the failure-handling layer below it (for `GYO_ASSERT`, see [error handling](error-handling.md)); it knows no module, product or tool.
+`GYO::Math` (`engine/core/math`, namespace `GYO::Engine::Math`) is the engine-wide math foundation: value types, pure geometry and the coordinate conventions every module shares. It is header-only and depends only on the C++ standard library and `GYO::Base`, the failure-handling layer below it (for `GYO_ASSERT`, see [error handling](error-handling.md)); it knows no module, product or tool.
 
 All active code that used the removed vector, matrix and geometry types (Collision, Model, Render, Ui, object_fps_pvp, the UI editor) now uses Math; inactive products still use the removed names and must migrate before re-enabling ([Math migration list](plans/math-foundation/inactive_products.md); later engine work adds the [Result](plans/result-unification/inactive_products.md) and [foundation follow-up](plans/foundation-followups/inactive_products.md) lists). History and evidence: [math-foundation plan](plans/math-foundation/README.md).
 
@@ -19,13 +19,13 @@ A function belongs in Math when it remains meaningful without any domain word: a
 ## Layout
 
 ```text
-engine/math/include/engine/math/
+engine/core/math/include/engine/math/
   linear/    Vec2 Vec3 Vec4 Vec3d VecInt(Vec2i Vec3i) Matrix3 Matrix4 Quaternion
   geometry/  Rect Segment Aabb Ray Plane Sphere Capsule Triangle Frustum Intersection
   scalar/    Scalar Constants Angle ColorSpace
 ```
 
-Include the header of each type used; there is no umbrella header. Engine public headers must not write `using namespace Engine::Math`.
+Include the header of each type used; there is no umbrella header. Engine public headers must not write `using namespace GYO::Engine::Math`.
 
 ## Types
 
@@ -39,11 +39,11 @@ All types are `final` aggregates without constructors, trivially copyable and st
 ## Conventions
 
 - **Space**: left-handed, +X right, +Y up, +Z forward. Angles are radians. Model and world space use metres; Math itself is unitless.
-- **Matrices**: `p' = M * p`. `Multiply(a, b)` applies `b` first, so `Multiply(parent, local)` places a local transform under its parent. Translation is `values[12..14]`. `Matrix4{}` is the identity; `Zero()` (and `Matrix4{{}}`) is all zeros.
+- **Matrices**: `p' = M * p`; `Multiply(matrix, Vec4)` is the full homogeneous product (no divide by w). `Multiply(a, b)` applies `b` first, so `Multiply(parent, local)` places a local transform under its parent. Translation is `values[12..14]`. `Matrix4{}` is the identity; `Zero()` (and `Matrix4{{}}`) is all zeros.
 - **Rotation direction**: `MakeRotationY(a) * (0,0,1) = (sin a, 0, cos a)` (positive yaw turns +Z toward +X); `MakeRotationX(a) * (0,0,1) = (0, -sin a, cos a)` (positive pitch looks down); `MakeRotationZ(a) * (1,0,0) = (cos a, sin a, 0)`.
 - **Euler**: `ComposeEulerXYZ(translation, rotation, scale)` applies scale, then X, Y, Z rotation, then translation.
 - **Quaternions**: `Multiply(a, b)` applies `b` first; `Rotate(q, v)` equals `MakeRotation(q)` applied to `v`.
-- **Clip space**: `MakePerspective` is left-handed with depth 0 at near and 1 at far, clip w = view z. `MakeOrthographicPixels` maps top-left-origin, +Y-down pixels to clip space.
+- **Clip space**: `MakePerspective` is left-handed with depth 0 at near and 1 at far, clip w = view z. `MakeOrthographic(left, right, bottom, top, nearClip, farClip)` is the orthographic projection under the same convention (depth 0 at `nearClip`, 1 at `farClip`, w = 1; `nearClip` may exceed `farClip`, so a larger z is nearer). `MakeOrthographicPixels` maps top-left-origin, +Y-down pixels to clip space.
 - **GPU**: shaders declare `row_major float4x4` and compute `mul(float4(p, 1), M)`. Those 16 floats are the Math `values` in order, so uploads copy without a transpose.
 - **Ray**: `direction` need not be normalized; ray parameters `t` are in units of `|direction|`.
 - **Plane**: `normal` is unit length and points are those with `dot(normal, p) == distance`; `SignedDistance` is positive on the normal side. `MakePlane` normalizes.

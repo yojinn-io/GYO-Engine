@@ -8,7 +8,7 @@ import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from content_contract import decode_json, relative_path, validate_content, catalog_files, shader_files
+from content_contract import decode_json, relative_path, validate_content, catalog_files
 
 # Every package platform a build can target and a product may declare checks for.
 PLATFORMS = ("windows-x64", "linux-x64", "macos-arm64", "macos-x64")
@@ -73,11 +73,11 @@ def validate_manifest(manifest: dict, product: str, platform: str) -> dict:
     if platform not in PLATFORMS:
         raise ValueError(f"Unsupported package platform: {platform}")
     if (not isinstance(manifest, dict) or type(manifest.get("schema_version")) is not int
-            or manifest["schema_version"] != 3 or manifest.get("product") != product
+            or manifest["schema_version"] != 4 or manifest.get("product") != product
             or manifest.get("platform") != platform):
         raise ValueError("Package manifest schema or product/platform identity does not match")
     kind = manifest.get("kind")
-    if kind not in ("app", "toolchain") or (kind == "toolchain") != (product == "toolchain"):
+    if kind not in ("game", "toolchain") or (kind == "toolchain") != (product == "toolchain"):
         raise ValueError("Package kind does not match its product identity")
     configuration = manifest.get("configuration")
     if not isinstance(configuration, str) or not configuration.strip():
@@ -92,7 +92,7 @@ def validate_manifest(manifest: dict, product: str, platform: str) -> dict:
         owner, role = executable.get("owner"), executable.get("role")
         validate_product(owner)
         validate_product(role)
-        if name != f"{owner}.{role}" or (kind == "app" and owner != product):
+        if name != f"{owner}.{role}" or (kind == "game" and owner != product):
             raise ValueError("Package executable key must match its owner.role")
         owners.add(owner)
         path = executable.get("path")
@@ -231,14 +231,11 @@ def required_files(manifest: dict, read_document=None) -> set[str]:
     content_path = f"bin/assets/{manifest['product']}/content.json"
     if read_document is None or content_path not in required:
         return required
-    content = validate_content(read_document(content_path))
+    content = read_document(content_path)
+    validate_content(content)
     root = str(PurePosixPath(content_path).parent)
     required.update(root + "/" + name for name in catalog_files(
         content, lambda name: read_document(root + "/" + name)))
-    for bundle in content["shader_bundles"]:
-        bundle_root = root + "/" + bundle["path"]
-        path = bundle_root + "/manifest.json"
-        required.update(bundle_root + "/" + name for name in shader_files(read_document(path)))
     return required
 
 

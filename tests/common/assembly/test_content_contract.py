@@ -19,15 +19,15 @@ class ContentContractTests(unittest.TestCase):
                 assets = root / "assets"
                 assets.mkdir()
                 (assets / "content.json").write_text(
-                    '{"version":1,"catalogs":["catalog.json"],"shader_bundles":[]}', encoding="utf-8")
+                    '{"version":1,"catalogs":["catalog.json"]}', encoding="utf-8")
                 (assets / "catalog.json").write_text('{"version":1,"assets":[]}', encoding="utf-8")
                 document = "catalog.json" if case["kind"] == "catalog" else "content.json"
                 (assets / document).write_text(case["text"], encoding="utf-8")
                 if case["valid"]:
-                    assemble("sample", "app", root / "stage", assets)
+                    assemble("sample", root / "stage", assets)
                 else:
                     with self.assertRaises(ValueError):
-                        assemble("sample", "app", root / "stage", assets)
+                        assemble("sample", root / "stage", assets)
 
     def test_shared_runtime_content_fixtures(self):
         cases = json.loads((ROOT / "tests/common/fixtures/asset_contract/cases.json").read_text(encoding="utf-8"))["cases"]
@@ -40,20 +40,12 @@ class ContentContractTests(unittest.TestCase):
                 for name, catalog in case["catalogs"].items():
                     (assets / name).write_text(json.dumps(catalog), encoding="utf-8")
                 (assets / "data.txt").write_text("present", encoding="utf-8")
-                shaders = {}
-                content = case["content"]
-                if isinstance(content, dict):
-                    for bundle in content["shader_bundles"]:
-                        source = root / "compiled" / bundle["name"]
-                        source.mkdir(parents=True, exist_ok=True)
-                        (source / "manifest.json").write_text('{"programs":[]}', encoding="utf-8")
-                        shaders[bundle["name"]] = source
                 if case["valid"]:
-                    assemble("sample", "app", root / "stage", assets, shaders)
+                    assemble("sample", root / "stage", assets)
                     self.assertTrue((root / "stage/bin/assets/sample/content.json").is_file())
                 else:
                     with self.assertRaises(ValueError):
-                        assemble("sample", "app", root / "stage", assets, shaders)
+                        assemble("sample", root / "stage", assets)
 
 
 if __name__ == "__main__":

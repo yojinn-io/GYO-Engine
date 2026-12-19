@@ -1,0 +1,532 @@
+"""container_run: which mutants a whole rerun selects, how they are split into segments, when a segment's run
+counts, how a mutant that was not killed is classified, what a run may take of the host and how its containers are
+named. Nothing here starts Docker: start and wait run against a Docker that only records the commands."""
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import container_run
+
+
+def mutant(identifier, file="a.cpp", find="x", replace="y", **rest):
+    return {"id": identifier, "file": file, "find": find, "replace": replace, "expect": "e", **rest}
+
+
+class Select(unittest.TestCase):
+    head = {
+        "c1.json": [mutant("on-changed", file="changed.cpp"), mutant("elsewhere", file="same.cpp"),
+                    mutant("new", file="same.cpp"), mutant("edited", file="same.cpp", replace="z")],
+        "c2.json": [mutant("other-catalog-changed", file="changed.cpp"), mutant("other-same", file="same.cpp")],
+    }
+    base = {
+        "c1.json": [mutant("on-changed", file="changed.cpp"), mutant("elsewhere", file="same.cpp"),
+                    mutant("edited", file="same.cpp")],
+        "c2.json": [mutant("other-catalog-changed", file="changed.cpp"), mutant("other-same", file="same.cpp")],
+    }
+
+    def test_changed_files_takes_mutants_on_changed_files_in_every_catalog(self):
+        selected = container_run.select(self.head, self.base, {"changed.cpp"}, "changed-files")
+        self.assertEqual(selected["c1.json"], ["on-changed", "new", "edited"])
+        self.assertEqual(selected["c2.json"], ["other-catalog-changed"])
+
+    def test_changed_files_takes_every_mutant_of_a_catalog_new_at_head(self):
+        head = {"fresh.json": [mutant("f1", file="same.cpp"), mutant("f2", file="same.cpp")]}
+        self.assertEqual(container_run.select(head, {}, set(), "changed-files"), {"fresh.json": ["f1", "f2"]})
+
+    def test_catalogs_takes_whole_catalogs_the_change_edits(self):
+        selected = container_run.select(self.head, self.base, {"c1.json"}, "catalogs")
+        self.assertEqual(selected, {"c1.json": ["on-changed", "elsewhere", "new", "edited"]})
+
+    def test_all_takes_every_mutant(self):
+        selected = container_run.select(self.head, self.base, set(), "all")
+        self.assertEqual(sum(len(ids) for ids in selected.values()), 6)
+
+    def test_nothing_changed_selects_nothing(self):
+        self.assertEqual(container_run.select(self.base, self.base, set(), "changed-files"), {})
+
+
+class Split(unittest.TestCase):
+    def test_every_mutant_once_and_sizes_differ_by_at_most_one(self):
+        selection = {"b.json": ["b1", "b2", "b3"], "a.json": ["a1", "a2", "a3", "a4"]}
+        segments = container_run.split(selection, 3)
+        flat = sorted((c, i) for segment in segments for c, ids in segment.items() for i in ids)
+        self.assertEqual(flat, sorted((c, i) for c, ids in selection.items() for i in ids))
+        sizes = [sum(len(ids) for ids in segment.values()) for segment in segments]
+        self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+    def test_split_is_deterministic(self):
+        selection = {"a.json": ["a2", "a1"], "b.json": ["b1"]}
+        self.assertEqual(container_run.split(selection, 2), container_run.split(dict(reversed(selection.items())), 2))
+
+    def test_more_segments_than_mutants_leaves_no_empty_segment(self):
+        self.assertEqual(len(container_run.split({"a.json": ["a1", "a2"]}, 5)), 2)
+
+
+def log(*lines):
+    return "".join(f"[2026-12-09T10:00:{n:02d}Z] {line}\n" for n, line in enumerate(lines))
+
+
+class ReadRun(unittest.TestCase):
+    def test_every_requested_mutant_reported_and_counted(self):
+        text = log("m1: killed", "m2: survived", "m3: stale (find is in a.cpp 0 times)", "1/3 killed")
+        outcomes, problems = container_run.read_run(["m1", "m2", "m3"], 1, text)
+        self.assertEqual(outcomes, {"m1": "killed", "m2": "survived", "m3": "stale"})
+        self.assertEqual(problems, [])
+
+    def test_zero_of_zero_does_not_count(self):
+        _, problems = container_run.read_run([], 0, log("0/0 killed"))
+        self.assertTrue(problems)
+
+    def test_a_requested_mutant_without_a_result_does_not_count(self):
+        _, problems = container_run.read_run(["m1", "m2"], 1, log("m1: killed", "1/1 killed"))
+        self.assertTrue(problems)
+
+    def test_a_total_that_disagrees_with_the_lines_does_not_count(self):
+        _, problems = container_run.read_run(["m1", "m2"], 1, log("m1: killed", "m2: survived", "2/2 killed"))
+        self.assertTrue(problems)
+
+    def test_a_baseline_error_does_not_count(self):
+        _, problems = container_run.read_run(["m1"], 2, log("m1: killed", "1/1 killed"))
+        self.assertEqual(problems, ["baseline failed (exit 2)"])
+
+    def test_a_run_without_its_total_line_does_not_count(self):
+        _, problems = container_run.read_run(["m1"], 1, log("m1: killed"))
+        self.assertTrue(problems)
+
+    def test_a_run_of_mutants_all_skipped_on_this_platform_counts(self):
+        text = log("m1: skipped (runs on darwin; this is linux)", "m2: skipped (runs on win32; this is linux)",
+                   "0/0 killed, 2 skipped on this platform")
+        outcomes, problems = container_run.read_run(["m1", "m2"], 0, text)
+        self.assertEqual(outcomes, {"m1": "skipped", "m2": "skipped"})
+        self.assertEqual(problems, [])
+
+    def test_skipped_mutants_are_reported_but_left_out_of_the_total(self):
+        text = log("m2: skipped (runs on win32; this is linux)", "m1: killed", "1/1 killed, 1 skipped on this platform")
+        outcomes, problems = container_run.read_run(["m1", "m2"], 0, text)
+        self.assertEqual(outcomes, {"m1": "killed", "m2": "skipped"})
+        self.assertEqual(problems, [])
+
+    def test_durations_between_results(self):
+        text = ("[2026-12-09T10:00:00Z] started\n[2026-12-09T10:01:00Z] m1: killed\n"
+                "[2026-12-09T10:01:50Z] m2: killed\n[2026-12-09T10:01:51Z] 2/2 killed\n")
+        self.assertEqual(container_run.durations(text), {"m1": 60.0, "m2": 50.0})
+
+    def test_skipped_mutants_leave_the_baseline_with_the_first_timed_one(self):
+        text = ("[2026-12-09T10:00:00Z] started\n[2026-12-09T10:00:00Z] m0: skipped (runs on win32; this is linux)\n"
+                "[2026-12-09T10:02:00Z] m1: killed\n[2026-12-09T10:02:00Z] m2: stale (find is in a.cpp 0 times)\n"
+                "[2026-12-09T10:02:40Z] m3: survived\n")
+        self.assertEqual(container_run.durations(text), {"m1": 120.0, "m3": 40.0})
+
+
+class Classify(unittest.TestCase):
+    def test_killed_when_run_alone(self):
+        self.assertEqual(container_run.classify("killed", "survived"), "killed-alone")
+
+    def test_absent_or_changed_at_the_base_is_this_change(self):
+        self.assertEqual(container_run.classify("survived", None), "this-change")
+
+    def test_killed_at_the_base_is_this_change(self):
+        self.assertEqual(container_run.classify("survived", "killed"), "this-change")
+
+    def test_the_same_outcome_at_the_base_was_already_there(self):
+        self.assertEqual(container_run.classify("wrong_failure", "wrong_failure"), "base")
+
+    def test_another_outcome_at_the_base_is_this_change(self):
+        self.assertEqual(container_run.classify("survived", "stale"), "this-change")
+
+
+class Judge(unittest.TestCase):
+    plan = {"name": "n", "head": "h1", "base": "b1", "scope": "changed-files",
+            "groups": {"c.json": {"m1": "t_tests", "m2": "t_tests", "m3": "command:go"}}}
+    run_record = {"image": "i", "segments": [{"c.json": ["m1", "m3"]}, {"c.json": ["m2"]}]}
+    texts = {(0, "c_cpu.log"): log("started", "m1: killed", "m3: killed", "2/2 killed"),
+             (0, "c_cpu1.log"): log("started", "m1: killed", "1/1 killed"),
+             (0, "c_gpu.log"): log("started", "m3: killed", "1/1 killed"),
+             (1, "c_cpu.log"): log("started", "m2: survived", "0/1 killed")}
+
+    def record(self, head="h1", finished=True, runs=None, ids=("m1", "m3")):
+        return {"head": head, "finished": finished,
+                "runs": [{"catalog": "c.json", "environment": "cpu", "ids": list(ids), "log": "c_cpu.log", "exit": 1}]
+                if runs is None else runs}
+
+    def judged(self, records):
+        return container_run.judge(self.plan, self.run_record, records, lambda index, name: self.texts[(index, name)])
+
+    def run_entry(self, environment, ids, log):
+        return {"catalog": "c.json", "environment": environment, "ids": ids, "log": log, "exit": 0}
+
+    def test_a_complete_run_counts(self):
+        summary = self.judged([self.record(), self.record(ids=["m2"])])
+        self.assertTrue(summary["valid"], summary["problems"])
+        self.assertEqual(summary["counts"], {"total": 3, "killed": 2, "survived": 1, "wrong_failure": 0, "stale": 0})
+        self.assertEqual(summary["outcomes"], {"c.json": {"m1": "killed", "m3": "killed", "m2": "survived"}})
+
+    def test_a_catalog_run_once_per_step_counts(self):
+        steps = [self.run_entry("cpu", ["m1"], "c_cpu1.log"), self.run_entry("gpu", ["m3"], "c_gpu.log")]
+        summary = self.judged([self.record(runs=steps), self.record(ids=["m2"])])
+        self.assertTrue(summary["valid"], summary["problems"])
+        self.assertEqual(summary["outcomes"], {"c.json": {"m1": "killed", "m3": "killed", "m2": "survived"}})
+        self.assertEqual([r["environment"] for r in summary["segments"][0]["runs"]], ["cpu", "gpu"])
+
+    def test_runs_that_leave_out_or_repeat_a_planned_mutant_do_not_count(self):
+        for ids in ((["m1"],), (["m1"], ["m1", "m3"])):
+            with self.subTest(ids=ids):
+                runs = [self.run_entry("cpu", part, "c_cpu1.log") for part in ids]
+                self.assertFalse(self.judged([self.record(runs=runs), self.record(ids=["m2"])])["valid"])
+
+    def test_another_head_does_not_count(self):
+        self.assertFalse(self.judged([self.record(), self.record(head="h2", ids=["m2"])])["valid"])
+
+    def test_an_unfinished_segment_does_not_count(self):
+        self.assertFalse(self.judged([self.record(), self.record(finished=False, ids=["m2"])])["valid"])
+
+    def test_a_catalog_not_run_does_not_count(self):
+        self.assertFalse(self.judged([self.record(), self.record(runs=[])])["valid"])
+
+    def test_a_missing_segment_record_does_not_count(self):
+        self.assertFalse(self.judged([self.record(), None])["valid"])
+
+    def test_group_means_keep_each_runs_first_timed_mutant_apart(self):
+        summary = self.judged([self.record(), self.record(ids=["m2"])])
+        means, first = container_run.group_means(self.plan, summary)
+        self.assertEqual(means, {"command:go": 1.0})
+        self.assertEqual(first, 1.0)
+
+
+class SegmentCount(unittest.TestCase):
+    def test_the_smaller_of_what_cpus_and_memory_hold(self):
+        self.assertEqual(container_run.segment_count(32, 16.0), 3)
+        self.assertEqual(container_run.segment_count(10, 64.0), 4)
+
+    def test_a_small_host_still_runs_one(self):
+        self.assertEqual(container_run.segment_count(2, 4.0), 1)
+
+    def test_the_disk_holds_the_seed_and_its_copies_with_a_margin(self):
+        self.assertEqual(container_run.disk_count(8.0, 30.0), 4)
+        self.assertEqual(container_run.disk_count(8.0, 28.0), 3)
+        self.assertEqual(container_run.disk_count(8.0, 2.0), 1)
+
+
+class Estimate(unittest.TestCase):
+    def test_sum_over_groups_shared_by_segments(self):
+        seconds = container_run.estimate({"world": 60.0, "go": 20.0}, {"world": 10, "go": 5}, 2, 1.0)
+        self.assertEqual(seconds, 350.0)
+
+    def test_baselines_are_added_per_run(self):
+        self.assertEqual(container_run.estimate({"world": 60.0}, {"world": 10}, 2, 1.0, 100.0, 4), 500.0)
+
+    def test_a_group_without_a_sample_takes_the_slowest_sample(self):
+        seconds = container_run.estimate({"world": 60.0, "go": 20.0}, {"client": 2}, 1, 1.0)
+        self.assertEqual(seconds, 120.0)
+
+
+GIB = 2**30
+
+
+class LimitsOfARun(unittest.TestCase):
+    def test_by_default_the_seed_builds_with_the_hosts_cpus_less_two_without_a_cap(self):
+        self.assertEqual(container_run.Limits().seed(16), (14, None, None))
+
+    def test_seed_jobs_and_the_seed_cap_are_set_apart(self):
+        self.assertEqual(container_run.Limits(seed_jobs=2).seed(16), (2, None, None))
+        self.assertEqual(container_run.Limits(seed_cpus=4.0, seed_memory_gib=8).seed(16), (14, 4.0, 8))
+
+    def test_by_default_segments_fit_at_two_cpus_and_four_gib_and_share_the_host(self):
+        limits = container_run.Limits()
+        self.assertEqual(limits.fit(16, 30.6, 12.0, 90.0), container_run.segment_count(16, 30.6))
+        self.assertEqual(limits.segment(16, 30.6, 3), (14 / 3, 8))
+
+    def test_an_asked_segment_size_sets_how_many_fit_and_what_each_gets(self):
+        limits = container_run.Limits(segment_cpus=4.0, segment_memory_gib=6)
+        self.assertEqual(limits.fit(16, 30.6, 12.0, 90.0), 3)
+        self.assertEqual(limits.segment(16, 30.6, 3), (4.0, 6))
+
+    def test_asked_segments_are_at_most_what_fits(self):
+        self.assertEqual(container_run.Limits(segments=2).wanted(6), 2)
+        self.assertEqual(container_run.Limits(segments=9).wanted(6), 6)
+        self.assertEqual(container_run.Limits().wanted(6), 6)
+
+    def test_one_asked_axis_leaves_the_other_to_the_default(self):
+        limits = container_run.Limits(segment_cpus=4.0)
+        self.assertEqual(limits.fit(16, 30.6, 12.0, 90.0), 3)
+        self.assertEqual(limits.segment(16, 30.6, 3), (4.0, 8))
+
+
+class RecordingDocker(container_run.Docker):
+    """A Docker that answers like a 16-CPU, 30 GiB host and records what it is asked to run."""
+
+    def __init__(self, wait_times_out=False):
+        super().__init__("test")
+        self.commands, self.wait_times_out = [], wait_times_out
+
+    def run(self, *arguments, **options):
+        self.commands.append(arguments)
+        if arguments[0] == "wait" and self.wait_times_out:
+            raise subprocess.TimeoutExpired(arguments, options.get("timeout"))
+
+    def output(self, *arguments):
+        self.commands.append(arguments)
+        if arguments[0] == "info":
+            return f"16 {30 * GIB}"
+        if option(arguments, "--name") == "gyo-mut-n-probe":
+            return f"{12 * 2**20}\n{90 * 2**20}"
+        raise AssertionError(arguments)
+
+    def succeeds(self, *arguments):
+        return True
+
+    def image(self, dockerfile):
+        return "image", "sha256:image"
+
+    def labelled(self, kind, name):
+        return []
+
+    def containers(self):
+        """{name: options} of every container it was asked to start; one without a name stands as None."""
+        return {option(command, "--name"): command for command in self.commands if command[0] == "run"}
+
+
+def option(command, flag):
+    return command[command.index(flag) + 1] if flag in command else None
+
+
+class StartAContainerRun(unittest.TestCase):
+    plan = {"name": "n", "head": "h", "base": "b", "scope": "all",
+            "selection": {"c.json": [f"m{i}" for i in range(6)]}, "groups": {}, "not_on_linux": {}}
+
+    def started(self, limits):
+        docker = RecordingDocker()
+        with tempfile.TemporaryDirectory() as root:
+            state = container_run.State(root, "n")
+            state.save("plan.json", self.plan)
+            container_run.start(docker, state, limits, "url")
+            return docker, state.load("run.json")
+
+    def test_every_container_is_named_and_labelled_for_clean(self):
+        docker, _ = self.started(container_run.Limits())
+        containers = docker.containers()
+        self.assertNotIn(None, containers)
+        self.assertIn("gyo-mut-n-seed", containers)
+        self.assertIn("gyo-mut-n-probe", containers)
+        for name, command in containers.items():
+            self.assertTrue(name.startswith("gyo-mut-n-"), name)
+            self.assertEqual(option(command, "--label"), "gyo.mutation.name=n", name)
+
+    def test_only_the_seed_has_a_network(self):
+        docker, _ = self.started(container_run.Limits())
+        for name, command in docker.containers().items():
+            self.assertEqual(option(command, "--network"), None if name == "gyo-mut-n-seed" else "none", name)
+
+    def test_by_default_the_seed_is_uncapped_and_builds_with_the_hosts_cpus_less_two(self):
+        docker, record = self.started(container_run.Limits())
+        seed = docker.containers()["gyo-mut-n-seed"]
+        self.assertEqual((option(seed, "--cpus"), option(seed, "--memory")), (None, None))
+        self.assertIn("CMAKE_BUILD_PARALLEL_LEVEL=14", seed)
+        self.assertEqual(len(record["segments"]), 6)
+        self.assertEqual(record["per_segment"], {"cpus": 2.3, "memory_gib": 4})
+
+    def test_the_asked_seed_and_segments_are_what_the_containers_get(self):
+        limits = container_run.Limits(seed_jobs=2, seed_cpus=4.0, seed_memory_gib=8, segments=2, segment_cpus=2.0,
+                                      segment_memory_gib=4)
+        docker, record = self.started(limits)
+        containers = docker.containers()
+        seed = containers["gyo-mut-n-seed"]
+        self.assertEqual((option(seed, "--cpus"), option(seed, "--memory")), ("4.0", "8g"))
+        self.assertIn("CMAKE_BUILD_PARALLEL_LEVEL=2", seed)
+        segments = {name: c for name, c in containers.items() if "segment" in c}
+        self.assertEqual(sorted(segments), ["gyo-mut-n-0", "gyo-mut-n-1"])
+        for command in segments.values():
+            self.assertEqual((option(command, "--cpus"), option(command, "--memory")), ("2.0", "4g"))
+            self.assertIn("--init", command)
+        self.assertEqual(record["seed"], {"jobs": 2, "cpus": 4.0, "memory_gib": 8})
+
+
+class Wait(unittest.TestCase):
+    def test_segments_past_the_timeout_are_stopped(self):
+        docker = RecordingDocker(wait_times_out=True)
+        with tempfile.TemporaryDirectory() as root:
+            state = container_run.State(root, "n")
+            state.save("run.json", {"segments": [{}, {}]})
+            with self.assertRaises(SystemExit):
+                container_run.wait(docker, state, 0.5)
+        self.assertEqual(docker.commands[-1], ("stop", "gyo-mut-n-0", "gyo-mut-n-1"))
+
+
+class SegmentUnderXvfb(unittest.TestCase):
+    def test_the_gpu_steps_runner_runs_under_its_own_xvfb(self):
+        command = container_run.runner_command("c.json", ["m1", "m2"], gpu=True)
+        self.assertEqual(command[:2], ["xvfb-run", "-a"])
+        self.assertEqual(command[-5:], ["--catalog", "c.json", "--only", "m1", "m2"])
+
+    def test_the_cpu_steps_runner_runs_without_a_display(self):
+        command = container_run.runner_command("c.json", ["m1", "m2"], gpu=False)
+        self.assertNotIn("xvfb-run", command)
+        self.assertEqual(command[-5:], ["--catalog", "c.json", "--only", "m1", "m2"])
+
+    def test_lavapipe_is_the_one_vulkan_driver(self):
+        with tempfile.TemporaryDirectory() as icds:
+            Path(icds, "lvp_icd.x86_64.json").write_text("{}")
+            Path(icds, "radeon_icd.x86_64.json").write_text("{}")
+            environment = container_run.gpu_environment(icds, "/run")
+        self.assertTrue(environment["VK_DRIVER_FILES"].endswith("lvp_icd.x86_64.json"))
+        self.assertEqual(environment["SDL_VIDEODRIVER"], "x11")
+
+    def test_no_or_several_lavapipe_drivers_stop_the_segment(self):
+        for names in ((), ("lvp_icd.x86_64.json", "lvp_icd.i686.json")):
+            with tempfile.TemporaryDirectory() as icds:
+                for name in names:
+                    Path(icds, name).write_text("{}")
+                with self.assertRaises(SystemExit):
+                    container_run.gpu_environment(icds, "/run")
+
+
+def ctest_test(name, label, *command):
+    """One test of `ctest --show-only=json-v1`."""
+    return {"name": name, "command": [f"/work/src/build/{command[0]}", *command[1:]],
+            "properties": [{"name": "LABELS", "value": [label]}]}
+
+
+# What the L1 rows run as CTest tests: the window's tests on SDL's dummy driver in the CPU step, the GPU device's
+# frames under Xvfb in the GPU step, and the GPU device's contracts (no GPU) in the CPU step.
+CTEST = [ctest_test("sdl_window.events", "cpu", "gyo_sdl_window_tests", "--test-case=sdl_window:*"),
+         ctest_test("sdl_gpu.frames", "gpu", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu frames:*"),
+         ctest_test("sdl_gpu.contracts", "cpu", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu contracts:*"),
+         ctest_test("sdl_gpu.unwritten", "cpu", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu unwritten:*",
+                    "--no-skip"),
+         ctest_test("render.unit", "cpu", "gyo_render_tests"),
+         ctest_test("sdl_gpu.taa", "gpu-slow", "gyo_sdl_gpu_tests", "--test-case=sdl_gpu taa:*")]
+HOST_TOOLS = [ctest_test("process_texture_gap", "shader", "gyo_shader_host_tools")]
+
+
+class CaseFilters(unittest.TestCase):
+    def test_filters_split_at_unescaped_commas(self):
+        self.assertEqual(container_run.doctest_filters_of(["-s", "-tc=a\\,b,c*", "--test-case=d"]),
+                         ["a,b", "c*", "d"])
+
+    def test_no_filter_is_every_case(self):
+        self.assertIsNone(container_run.doctest_filters_of(["-s"]))
+        self.assertIsNone(container_run.doctest_filters_of(["-tc="]))
+
+    def test_filters_meet_when_a_name_matches_both(self):
+        self.assertTrue(container_run.overlap("sdl_gpu shadow: the view's shadow fallbacks*", "sdl_gpu shadow:*"))
+        self.assertTrue(container_run.overlap("sdl_gpu shadow:*", "sdl_gpu shadow: the view's shadow fallbacks*"))
+        self.assertTrue(container_run.overlap("ab*", "a*c"))
+        self.assertTrue(container_run.overlap("SDL_GPU Frames:*", "sdl_gpu frames:?"))
+
+    def test_filters_that_no_name_matches_both_do_not_meet(self):
+        self.assertFalse(container_run.overlap("sdl_gpu frames:*", "sdl_gpu contracts:*"))
+        self.assertFalse(container_run.overlap("a?c", "abcd"))
+        self.assertFalse(container_run.overlap("*x", "*y"))
+
+
+class FakeRunner:
+    """A run_mutations.py run that reports every mutant it is given killed."""
+
+    def __init__(self, command):
+        ids = command[command.index("--only") + 1:]
+        self.stdout = iter([f"{i}: killed\n" for i in ids] + [f"{len(ids)}/{len(ids)} killed\n"])
+
+    def wait(self):
+        return 0
+
+
+class SegmentEnvironment(unittest.TestCase):
+    """A segment runs each mutant as the L1 Linux row runs the CTest tests its check repeats: under Xvfb with SDL on X11
+    and Lavapipe when one of them is labelled gpu (the GPU step), as they are otherwise (the CPU step)."""
+    catalog = {"mutants": [
+        mutant("sw-held", target="gyo_sdl_window_tests", cases="sdl_window: SetWindowMode makes*"),
+        mutant("gp-frames", target="gyo_sdl_gpu_tests", cases="sdl_gpu frames:*"),
+        mutant("gp-contract", target="gyo_sdl_gpu_tests", cases="sdl_gpu contracts: a view*"),
+        mutant("gp-unwritten", target="gyo_sdl_gpu_tests",
+               command=["{exe:gyo_sdl_gpu_tests}", "-tc=sdl_gpu unwritten:*"]),
+        mutant("gp-frames-command", target="gyo_sdl_gpu_tests",
+               command=["{exe:gyo_sdl_gpu_tests}", "--test-case=sdl_gpu frames:*"]),
+        mutant("gp-every-case", target="gyo_sdl_gpu_tests"),
+        mutant("rd-whole", target="gyo_render_tests"),
+        mutant("sa-tool", target="gyo_shader_host_tools",
+               command=["ctest", "--test-dir", "{build}/host-tools", "-R", "process_texture_gap"]),
+        mutant("gp-by-ctest", target="gyo_sdl_gpu_tests",
+               command=["ctest", "--test-dir", "{build}", "-R", "^sdl_gpu\\.frames$"]),
+        mutant("sw-by-ctest", target="gyo_sdl_window_tests",
+               command=["ctest", "--test-dir", "{build}", "-R", "^sdl_window\\.events$"]),
+        mutant("gp-wrapped", target="gyo_sdl_gpu_tests",
+               command=["{python}", "-c", "wrapper", "{exe:gyo_sdl_gpu_tests}", "--test-case=sdl_gpu frames:*"]),
+        mutant("gp-label-matched", target="gyo_sdl_gpu_tests", cases="sdl_gpu taa:*"),
+        mutant("guard", command=["{python}", "-B", "tests/guard.py"])]}
+
+    def segment(self, ids, listing_exit=0):
+        """{tuple of ids: (command, environment)} of each runner the segment starts for `ids` of c.json, and the
+        segment's record."""
+        started = {}
+
+        def popen(command, cwd, env, **options):
+            started[tuple(command[command.index("--only") + 1:])] = (command, env)
+            return FakeRunner(command)
+
+        def run(command, **options):
+            if command[0] == "git":
+                return subprocess.CompletedProcess(command, 0, "h1\n")
+            if command[0] == "ctest":
+                tests = HOST_TOOLS if command[command.index("--test-dir") + 1].endswith("host-tools") else CTEST
+                return subprocess.CompletedProcess(command, listing_exit,
+                                                   json.dumps({"kind": "ctestInfo", "tests": tests}))
+            raise AssertionError(command)
+
+        with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as icds:
+            Path(icds, "lvp_icd.x86_64.json").write_text("{}")
+            Path(work, "tool").mkdir()
+            Path(work, "tool", "run.json").write_text(json.dumps({"head": "h1", "segments": [{"c.json": ids}]}))
+            Path(work, "src").mkdir()
+            Path(work, "src", "c.json").write_text(json.dumps(self.catalog))
+            with mock.patch.object(container_run, "WORK", Path(work)), \
+                    mock.patch.object(container_run, "ICD_DIRECTORY", Path(icds)), \
+                    mock.patch.object(container_run.subprocess, "Popen", popen), \
+                    mock.patch.object(container_run.subprocess, "run", run), \
+                    mock.patch.dict(os.environ):
+                os.environ.pop("SDL_VIDEODRIVER", None)
+                container_run.segment(0)
+                record = json.loads(Path(work, "out", "segment.json").read_text())
+        return started, record
+
+    def test_a_window_test_of_the_cpu_step_runs_without_x11_or_xvfb(self):
+        started, _ = self.segment(["sw-held"])
+        command, environment = started[("sw-held",)]
+        self.assertIsNone(environment.get("SDL_VIDEODRIVER"))
+        self.assertIsNone(environment.get("VK_DRIVER_FILES"))
+        self.assertNotEqual(command[0], "xvfb-run")
+
+    def test_a_test_of_the_gpu_step_runs_under_xvfb_on_x11_and_lavapipe(self):
+        started, _ = self.segment(["gp-frames"])
+        command, environment = started[("gp-frames",)]
+        self.assertEqual(command[0], "xvfb-run")
+        self.assertEqual(environment["SDL_VIDEODRIVER"], "x11")
+        self.assertTrue(environment["VK_DRIVER_FILES"].endswith("lvp_icd.x86_64.json"))
+
+    def test_a_catalog_runs_once_per_step_with_each_mutant_once(self):
+        ids = [m["id"] for m in self.catalog["mutants"]]
+        started, record = self.segment(ids)
+        gpu = ("gp-frames", "gp-frames-command", "gp-every-case", "gp-by-ctest", "gp-wrapped", "gp-label-matched")
+        cpu = ("sw-held", "gp-contract", "gp-unwritten", "rd-whole", "sa-tool", "sw-by-ctest", "guard")
+        self.assertEqual(set(started), {cpu, gpu})
+        self.assertEqual(started[gpu][1]["SDL_VIDEODRIVER"], "x11")
+        self.assertIsNone(started[cpu][1].get("SDL_VIDEODRIVER"))
+        self.assertEqual([(r["catalog"], tuple(r["ids"])) for r in record["runs"]], [("c.json", cpu), ("c.json", gpu)])
+        self.assertEqual(len({r["log"] for r in record["runs"]}), 2)
+        self.assertTrue(record["finished"])
+
+    def test_the_record_names_the_tests_that_decided_each_step(self):
+        _, record = self.segment(["sw-held", "gp-frames", "guard"])
+        tests = {i: names for r in record["runs"] for i, names in r["tests"].items()}
+        self.assertEqual(tests, {"sw-held": ["sdl_window.events"], "gp-frames": ["sdl_gpu.frames"], "guard": []})
+
+    def test_a_failed_test_listing_stops_the_segment(self):
+        with self.assertRaises(SystemExit):
+            self.segment(["sw-held"], listing_exit=1)
+
+
+if __name__ == "__main__":
+    unittest.main()

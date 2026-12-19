@@ -1,14 +1,16 @@
-#include "gyo/ui_editor/GizmoMath.hpp"
+#include "ui_editor/GizmoMath.hpp"
 
+#include "engine/base/Assert.hpp"
 #include "engine/math/scalar/Scalar.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
-namespace Gyo::Tools::UiEditor {
+namespace ui_editor {
 namespace {
 
-using Engine::Math::Vec2;
+using GYO::Engine::Math::Vec2;
 
 // Handles sit beside the point they move, so the three never overlap.
 constexpr Vec2 kAnchorMinOffset{-9.0F, -9.0F};
@@ -39,7 +41,7 @@ struct DesignRect final {
 };
 
 [[nodiscard]] Vec2 ParentDesignSize(const GizmoFrame& frame) noexcept {
-    const float scale = Engine::Math::Max(0.001F, frame.designScale);
+    const float scale = GYO::Engine::Math::Max(0.001F, frame.designScale);
     return {frame.parentBounds.width / scale, frame.parentBounds.height / scale};
 }
 
@@ -90,9 +92,13 @@ struct EdgeMask final {
         return {-1, 1};
     case GizmoHandle::BottomRight:
         return {1, 1};
-    default:
+    case GizmoHandle::AnchorMin:
+    case GizmoHandle::AnchorMax:
+    case GizmoHandle::Pivot:
+    case GizmoHandle::Move:
         return {};
     }
+    GYO_UNREACHABLE();
 }
 
 // Moves one axis's minimum or maximum edge by delta, snapped when it moved,
@@ -108,14 +114,14 @@ void MoveEdge(float& min, float& size, const int edge, const float delta, const 
         if (snapped) {
             moved = SnapTo(moved, snap.gridSize);
         }
-        min = Engine::Math::Min(moved, max);
+        min = GYO::Engine::Math::Min(moved, max);
         size = max - min;
     } else {
         float moved = max + delta;
         if (snapped) {
             moved = SnapTo(moved, snap.gridSize);
         }
-        size = Engine::Math::Max(moved, min) - min;
+        size = GYO::Engine::Math::Max(moved, min) - min;
     }
 }
 
@@ -125,14 +131,14 @@ void MoveEdge(float& min, float& size, const int edge, const float delta, const 
     if (snap.enabled && snap.gridSize > 0.0F && delta != 0.0F) {
         pixels = SnapTo(pixels, snap.gridSize);
     }
-    return Engine::Math::Clamp(pixels / Engine::Math::Max(0.001F, parent), 0.0F, 1.0F);
+    return GYO::Engine::Math::Clamp(pixels / GYO::Engine::Math::Max(0.001F, parent), 0.0F, 1.0F);
 }
 
 } // namespace
 
 GizmoPoints ComputeGizmoPoints(const GizmoFrame& frame) noexcept {
-    const Engine::Math::Rect& parent = frame.parentBounds;
-    const Engine::Math::Rect& element = frame.elementBounds;
+    const GYO::Engine::Math::Rect& parent = frame.parentBounds;
+    const GYO::Engine::Math::Rect& element = frame.elementBounds;
     GizmoPoints points;
     points.anchorMinLogical = {parent.x + frame.rect.anchorMin.x * parent.width,
         parent.y + frame.rect.anchorMin.y * parent.height};
@@ -148,7 +154,7 @@ GizmoPoints ComputeGizmoPoints(const GizmoFrame& frame) noexcept {
 
 std::optional<GizmoHandle> HitGizmoHandle(const GizmoFrame& frame, const Vec2 mouse, const bool bodyOnTop) noexcept {
     const GizmoPoints points = ComputeGizmoPoints(frame);
-    const Engine::Math::Rect& element = frame.elementBounds;
+    const GYO::Engine::Math::Rect& element = frame.elementBounds;
     const float left = element.x;
     const float top = element.y;
     const float right = element.x + element.width;
@@ -196,8 +202,8 @@ std::optional<GizmoHandle> HitGizmoHandle(const GizmoFrame& frame, const Vec2 mo
 
 GizmoRect DragGizmo(const GizmoHandle handle, const GizmoFrame& start, const Vec2 grab, const Vec2 mouse,
     const GizmoSnap& snap, const GizmoModifiers& modifiers) noexcept {
-    const float scale = Engine::Math::Max(0.001F, start.designScale);
-    const Vec2 delta{(mouse.x - grab.x) / scale, (mouse.y - grab.y) / scale};
+    const float designScale = GYO::Engine::Math::Max(0.001F, start.designScale);
+    const Vec2 delta{(mouse.x - grab.x) / designScale, (mouse.y - grab.y) / designScale};
     const Vec2 parent = ParentDesignSize(start);
     const DesignRect original = Layout(start.rect, parent);
     GizmoRect rect = start.rect;
@@ -220,22 +226,29 @@ GizmoRect DragGizmo(const GizmoHandle handle, const GizmoFrame& start, const Vec
         Vec2& other = minimum ? rect.anchorMax : rect.anchorMin;
         moved = {DragAnchor(moved.x, delta.x, parent.x, snap), DragAnchor(moved.y, delta.y, parent.y, snap)};
         // The dragged anchor pushes the other one instead of stopping at it.
-        other = minimum ? Vec2{Engine::Math::Max(other.x, moved.x), Engine::Math::Max(other.y, moved.y)}
-                        : Vec2{Engine::Math::Min(other.x, moved.x), Engine::Math::Min(other.y, moved.y)};
+        other = minimum ? Vec2{GYO::Engine::Math::Max(other.x, moved.x), GYO::Engine::Math::Max(other.y, moved.y)}
+                        : Vec2{GYO::Engine::Math::Min(other.x, moved.x), GYO::Engine::Math::Min(other.y, moved.y)};
         return Solve(rect, parent, original);
     }
     case GizmoHandle::Pivot: {
-        const Vec2 size{Engine::Math::Max(0.001F, original.size.x), Engine::Math::Max(0.001F, original.size.y)};
+        const Vec2 size{GYO::Engine::Math::Max(0.001F, original.size.x), GYO::Engine::Math::Max(0.001F, original.size.y)};
         float x = rect.pivot.x * size.x + delta.x;
         float y = rect.pivot.y * size.y + delta.y;
         if (snap.enabled && snap.gridSize > 0.0F) {
             x = delta.x != 0.0F ? SnapTo(x, snap.gridSize) : x;
             y = delta.y != 0.0F ? SnapTo(y, snap.gridSize) : y;
         }
-        rect.pivot = {Engine::Math::Clamp(x / size.x, 0.0F, 1.0F), Engine::Math::Clamp(y / size.y, 0.0F, 1.0F)};
+        rect.pivot = {GYO::Engine::Math::Clamp(x / size.x, 0.0F, 1.0F), GYO::Engine::Math::Clamp(y / size.y, 0.0F, 1.0F)};
         return Solve(rect, parent, original);
     }
-    default: {
+    case GizmoHandle::Left:
+    case GizmoHandle::Right:
+    case GizmoHandle::Top:
+    case GizmoHandle::Bottom:
+    case GizmoHandle::TopLeft:
+    case GizmoHandle::TopRight:
+    case GizmoHandle::BottomLeft:
+    case GizmoHandle::BottomRight: {
         const EdgeMask edges = EdgesOf(handle);
         DesignRect target = original;
         MoveEdge(target.min.x, target.size.x, edges.x, delta.x, snap);
@@ -255,7 +268,7 @@ GizmoRect DragGizmo(const GizmoHandle handle, const GizmoFrame& start, const Vec
             // The dragged side's change applies to both sides of the centre.
             const auto mirror = [](float& min, float& size, const float originalMin, const float originalSize) {
                 const float center = originalMin + originalSize * 0.5F;
-                size = Engine::Math::Max(0.0F, originalSize + 2.0F * (size - originalSize));
+                size = GYO::Engine::Math::Max(0.0F, originalSize + 2.0F * (size - originalSize));
                 min = center - size * 0.5F;
             };
             if (edges.x != 0) mirror(target.min.x, target.size.x, original.min.x, original.size.x);
@@ -271,6 +284,17 @@ GizmoRect DragGizmo(const GizmoHandle handle, const GizmoFrame& start, const Vec
         return rect;
     }
     }
+    GYO_UNREACHABLE();
 }
 
-} // namespace Gyo::Tools::UiEditor
+std::optional<std::string_view> GizmoUnsupported(const GYO::Engine::Ui::UiRectTransform& rect) noexcept {
+    const auto any = [](const auto& axes) {
+        return std::any_of(axes.begin(), axes.end(), [](const auto& axis) { return axis.has_value(); });
+    };
+    if (any(rect.positionSources)) return "its position is read from a binding or a list item";
+    if (rect.fitContent && ((*rect.fitContent)[0] || (*rect.fitContent)[1])) return "it is sized by its content";
+    if (any(rect.minSize) || any(rect.maxSize)) return "its size is held within limits";
+    return std::nullopt;
+}
+
+} // namespace ui_editor

@@ -35,7 +35,7 @@ COMMIT = "a" * 40
 OTHER_COMMIT = "b" * 40
 
 
-APP = "sample_app"
+APP = "sample_game"
 ARCHIVE_ROOT = "gyo-" + APP
 METADATA_PATH = ARCHIVE_ROOT + "/build_metadata.json"
 EXPECTED_PAIRS = [(APP, platform) for platform in RELEASE_PLATFORMS]
@@ -62,7 +62,7 @@ def prepare_draft(*args):
 def manifest(platform="windows-x64", product=APP):
     executable = "bin/sample" + (".exe" if platform == "windows-x64" else "")
     return {
-        "schema_version": 3, "configuration": "Release", "product": product, "kind": "toolchain" if product == "toolchain" else "app", "platform": platform,
+        "schema_version": 4, "configuration": "Release", "product": product, "kind": "toolchain" if product == "toolchain" else "game", "platform": platform,
         "executables": {f"{product}.main": {"owner": product, "role": "main", "path": executable, "runtime_dependencies": []}},
         "required_files": ["bin/data/config.json"], "native_files": [],
         "checks": [
@@ -334,6 +334,22 @@ class PackageTests(unittest.TestCase):
             raise RuntimeError("Refusing cleanup outside the test workspace")
         shutil.rmtree(target)
 
+    def tool_registry_arguments(self):
+        """A synthetic tool registry with one packageable release tool on every platform.
+
+        The CLI cases below read it instead of the repository's registry, so they
+        exercise the release flow whatever products and tools the checkout holds.
+        """
+        registry = self.work / "tools.csv"
+        registry.write_text("name,description,version,enabled,default,release,windows,linux,macos\n"
+                            "sample_tool,,,true,false,true,true,true,true\n", encoding="utf-8")
+        descriptor = self.work / "tool-sources/tools/sample_tool/project.json"
+        descriptor.parent.mkdir(parents=True)
+        descriptor.write_text(json.dumps({"version": 2, "default_variant": "native", "requires_games": {},
+                                          "variants": {"native": {"components": [], "packageable": True}}}),
+                              encoding="utf-8")
+        return ["--tool-registry", str(registry), "--repository-root", str(self.work / "tool-sources")]
+
     def write_packages(self, inputs=None):
         for item in inputs or packages():
             (self.work / item.name).write_bytes(item.data)
@@ -381,28 +397,62 @@ class PackageTests(unittest.TestCase):
         # Exercise the real subprocess entry point, including embedded Python's isolated path.
         commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
         event_path, output_path = self.work / "event.json", self.work / "outputs.txt"
-        registry = self.work / "projects.csv"
+        registry = self.work / "games.csv"
         registry.write_text("name,description,version,enabled,windows,linux,macos\n"
-                            "sample_app,,,true,true,false,false\n", encoding="utf-8")
-        event_path.write_text(json.dumps({"inputs": {"train": "sample_app", "version": "v9876.5432.10101",
+                            "sample_game,,,true,true,false,false\n", encoding="utf-8")
+        event_path.write_text(json.dumps({"inputs": {"train": "sample_game", "version": "v9876.5432.10101",
                                                      "prerelease": "false"}}), encoding="utf-8")
         result = subprocess.run([
             sys.executable, str(ROOT / "build/ci/common/release_pipeline.py"),
             "prepare", "--event-path", str(event_path), "--event-name", "workflow_dispatch", "--ref", "refs/heads/main",
             "--commit", commit, "--output", str(output_path),
-            "--registry", str(registry),
+            "--registry", str(registry), *self.tool_registry_arguments(),
         ], text=True, capture_output=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output_path.read_text(encoding="utf-8"),
-                         f"tag=sample_app-v9876.5432.10101\ncommit={commit}\nprerelease=false\n"
-                         "train=sample_app\nproduct=sample_app\nl4_items=\nl4_evidence=\n")
+                         f"tag=sample_game-v9876.5432.10101\ncommit={commit}\nprerelease=false\n"
+                         "train=sample_game\nproduct=sample_game\nl4_items=\nl4_evidence=\n")
+
+    def test_cli_refuses_the_tools_train_while_no_tool_is_registered(self):
+        # No tool, no toolchain package: Prepare Release stops at its first
+        # job, and a draft or snapshot stops before reading any archive, each
+        # with the reason. A registered release tool lifts the refusal.
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+        registry, tools = self.work / "games.csv", self.work / "tools.csv"
+        registry.write_text("name,description,version,enabled,windows,linux,macos\n", encoding="utf-8")
+        tools.write_text("name,description,version,enabled,default,release,windows,linux,macos\n", encoding="utf-8")
+        event = self.work / "event.json"
+        event.write_text(json.dumps({"inputs": {"train": "tools", "version": "v2099.12.1"}}), encoding="utf-8")
+        output = self.work / "outputs.txt"
+        script = [sys.executable, str(ROOT / "build/ci/common/release_pipeline.py")]
+        empty = ["--registry", str(registry), "--tool-registry", str(tools), "--repository-root", str(self.work)]
+        prepare = ["prepare", "--event-path", str(event), "--event-name", "workflow_dispatch",
+                   "--ref", "refs/heads/main", "--commit", commit, "--output", str(output)]
+        archives = ["--train", "tools", "--commit", commit, "--package-directory", str(self.work),
+                    "--service-directory", str(self.work), "--output", str(output)]
+        commands = {"prepare": prepare,
+                    "draft": ["draft", "--tag", "tools-v2099.12.1", "--prerelease", "false", *archives],
+                    "snapshot": ["snapshot", *archives]}
+        environment = {**os.environ, "GH_TOKEN": "", "GH_REPO": ""}
+        for name, command in commands.items():
+            with self.subTest(command=name):
+                result = subprocess.run([*script, *command, *empty], text=True, capture_output=True, check=False,
+                                        env=environment)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn("Train tools has nothing to release: no enabled release tool is registered", result.stderr)
+                self.assertFalse(output.exists())
+        result = subprocess.run([*script, *prepare, "--registry", str(registry), *self.tool_registry_arguments()],
+                                text=True, capture_output=True, check=False, env=environment)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("tag=tools-v2099.12.1\n", output.read_text(encoding="utf-8"))
 
     def test_prepare_cli_requires_the_declared_release_evidence(self):
         commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-        registry, contracts = self.work / "projects.csv", self.work / "contracts"
+        registry, contracts = self.work / "games.csv", self.work / "contracts"
         registry.write_text("name,description,version,enabled,windows,linux,macos\n"
-                            "sample_app,,,true,true,false,false\n", encoding="utf-8")
-        contract = contracts / "build/acceptance/sample_app/checks.json"
+                            "sample_game,,,true,true,false,false\n", encoding="utf-8")
+        tool_registry = self.tool_registry_arguments()
+        contract = contracts / "build/acceptance/sample_game/checks.json"
         contract.parent.mkdir(parents=True)
         contract.write_text(json.dumps({"version": 1, "checks": [], "release_evidence": [
             {"name": "visible_latency", "description": "Timed GUI latency run", "platforms": ["windows-x64"]}]}),
@@ -411,13 +461,13 @@ class PackageTests(unittest.TestCase):
         def prepare(inputs):
             event_path, output_path = self.work / "event.json", self.work / "outputs.txt"
             output_path.unlink(missing_ok=True)
-            event_path.write_text(json.dumps({"inputs": {"train": "sample_app", "version": "v9876.5432.10101",
+            event_path.write_text(json.dumps({"inputs": {"train": "sample_game", "version": "v9876.5432.10101",
                                                          "prerelease": "false", **inputs}}), encoding="utf-8")
             result = subprocess.run([
                 sys.executable, str(ROOT / "build/ci/common/release_pipeline.py"),
                 "prepare", "--event-path", str(event_path), "--event-name", "workflow_dispatch",
                 "--ref", "refs/heads/main", "--commit", commit, "--output", str(output_path),
-                "--registry", str(registry), "--acceptance-root", str(contracts),
+                "--registry", str(registry), *tool_registry, "--acceptance-root", str(contracts),
             ], text=True, capture_output=True, check=False)
             return result, output_path
 
@@ -440,11 +490,15 @@ class PackageTests(unittest.TestCase):
     def test_draft_cli_reads_a_dash_value_in_the_workflow_form(self):
         # The workflow passes --l4-evidence=VALUE, which argparse never reads
         # as another option; the mismatched commit stops before any API call.
+        registry = self.work / "games.csv"
+        registry.write_text("name,description,version,enabled,windows,linux,macos\n"
+                            "sample_game,,,true,true,false,false\n", encoding="utf-8")
         result = subprocess.run([
             sys.executable, str(ROOT / "build/ci/common/release_pipeline.py"),
-            "draft", "--train", "sample_app", "--tag", "sample_app-v1.0.0", "--commit", "0" * 40,
+            "draft", "--train", "sample_game", "--tag", "sample_game-v1.0.0", "--commit", "0" * 40,
             "--prerelease", "false", "--package-directory", str(self.work), "--service-directory", str(self.work),
             "--l4-evidence=-issue#12", "--output", str(self.work / "outputs.txt"),
+            "--registry", str(registry), *self.tool_registry_arguments(),
         ], text=True, capture_output=True, check=False, env={**os.environ, "GH_TOKEN": "", "GH_REPO": ""})
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("expected one argument", result.stderr)
@@ -506,15 +560,15 @@ class PackageTests(unittest.TestCase):
             prepare_draft(api, "v1.2.3", COMMIT, False, inputs)
         self.assertEqual(api.calls, [])
 
-    def test_archive_rejects_another_app_installation_even_with_valid_own_evidence(self):
-        other = json.dumps(manifest(product="other_app")).encode()
-        item = package(extra_files=[(manifest_path("other_app"), other)])
-        with self.assertRaisesRegex(ReleaseError, "another product installation: other_app"):
+    def test_archive_rejects_another_game_installation_even_with_valid_own_evidence(self):
+        other = json.dumps(manifest(product="other_game")).encode()
+        item = package(extra_files=[(manifest_path("other_game"), other)])
+        with self.assertRaisesRegex(ReleaseError, "another product installation: other_game"):
             validate_archive(item.name, item.data, item.platform, COMMIT)
 
     def test_path_traversal_absolute_and_duplicate_members_fail(self):
-        for name in ("../escape", "/absolute", "gyo-sample_app/../../escape", "other/file",
-                     "gyo-sample_app\\escape", "C:/escape", METADATA_PATH):
+        for name in ("../escape", "/absolute", "gyo-sample_game/../../escape", "other/file",
+                     "gyo-sample_game\\escape", "C:/escape", METADATA_PATH):
             item = package(extra=[tarfile.TarInfo(name)])
             with self.subTest(name=name), self.assertRaises(ReleaseError):
                 validate_archive(item.name, item.data, item.platform, COMMIT)
@@ -590,7 +644,7 @@ class DraftTests(unittest.TestCase):
         self.assertFalse(any(path == "/git/refs" for _, path, _ in api.calls))
 
     def test_unexpected_managed_assets_block_all_remote_mutation(self):
-        extra = package(product="other_app", commit=OTHER_COMMIT)
+        extra = package(product="other_game", commit=OTHER_COMMIT)
         for names in ((extra.name,), (extra.name + ".sha256",),
                       (extra.name, extra.name + ".sha256")):
             api = FakeApi()
@@ -616,7 +670,7 @@ class DraftTests(unittest.TestCase):
     def test_final_verification_rejects_managed_assets_added_during_upload(self):
         api = FakeApi()
         upload = api.upload
-        extra = package(product="other_app", commit=OTHER_COMMIT)
+        extra = package(product="other_game", commit=OTHER_COMMIT)
 
         def upload_with_unexpected_asset(release_id, name, data):
             result = upload(release_id, name, data)

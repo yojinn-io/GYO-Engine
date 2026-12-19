@@ -1,0 +1,13 @@
+{
+  "schema": "gyo.anim_events",
+  "version": 2,
+  "clips": [
+    {
+      "model_asset_id": "object_fps_pvp.model.animation.patchwood_ak.viewmodel.reload",
+      "clip": "Reload",
+      "events": [
+        { "seconds": 1.727, "event": "magazine_in" }
+      ]
+    }
+  ]
+}

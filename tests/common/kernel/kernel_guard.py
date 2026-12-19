@@ -3,13 +3,14 @@
 Sources of the rules: docs/architecture/target/kernel.zh-Hant.md DI-KS 3 (order comes only from ids and the
 Plan) and DI-KS 15 (the kernel is neutral, owns no thread, reads no clock or random source);
 docs/architecture/target/naming.zh-Hant.md DI 4 (Engine names are neutral); docs/architecture/target/
-error-handling.md DI 2 (the Executor's handler is the only place a kernel error is logged). Declared in
+error-handling.md DI 2 (the kernel has no error handler and no log call; error levels D1 removed the
+Executor's exemption). Declared in
 docs/architecture/plans/kernel/kernel-scaffold-declaration.zh-Hant.md section 3.1.
 
 Scans every C/C++ file and CMakeLists.txt under engine/kernel/ for:
 
   K1  a product or tool name, or a connection-role word, in code or comments (CMakeLists.txt included):
-        (i)   the ids registered in engine/config/projects.csv and engine/config/tools.csv, as words:
+        (i)   the ids registered in config/games.csv and config/tools.csv, as words:
               - as written (snake form), ignoring case, bounded by the start or end of the text or by a character
                 that is not a letter or digit ("_" is a boundary): id arena matches arena, ARENA_SIZE, k_arena;
               - in CamelCase, case-sensitive, from the start of a word (no uppercase letter before it, so an
@@ -21,8 +22,9 @@ Scans every C/C++ file and CMakeLists.txt under engine/kernel/ for:
               product's registered id). The cost of a collision falls on the new product's name, not on the
               common layer (AGENTS 7, 12). Adding a product needs no change here; a removed product's id is no
               longer banned once its registration row is gone.
-        (ii)  PRODUCT_ALIASES: names of registered products that the registry id does not spell.
-        (iii) ROLE_WORDS: connection-role words (entity_store W1).
+        (ii)  ROLE_WORDS: connection-role words (entity_store W1).
+      No alias list for names the registry id does not spell: the four aliases of the old products on master
+      (RetroFPS, fps::pvp, Pvp, Gyo::Tools) were dropped (user 2026-11-18, v8-arch-gyo2-mutation-prune).
       The registry must be readable: a missing file or a missing "name" column is a finding (fail closed).
   K2  an unordered container or a hash: unordered_, std::hash, and hash< (std::hash under using namespace std).
   K3  a clock, random source, thread or atomic: an include of <chrono>, <random>, <thread>, <atomic>, <mutex>,
@@ -43,18 +45,46 @@ Scans every C/C++ file and CMakeLists.txt under engine/kernel/ for:
       writable-symbol guard kernel_symbols.py) never sees it (review B8; architect 2026-11-13). Allowed: constexpr
       or consteval, const applied to the variable (not only to a pointee), inline functions and inline namespaces.
   K5  an include outside an allowlist: a C++ standard library header (STANDARD_HEADERS) in angle brackets, or a
-      project include under engine/base/ or engine/kernel/ with no ".." in it. No capability module, no platform
+      project include under engine/base/, engine/entity_store/ (Delta-3, world-exec) or engine/kernel/ with no ".."
+      in it. No capability module, no platform
       header. An include directive (#include, #include_next, #import, %:include) whose target cannot be read
       as <...> or "..." (a macro, for example) is reported too (fail closed).
-  K6  a log call outside the Executor: Log(, SetLogHandler, an include of engine/base/Log.hpp, <iostream>,
+  K6  a log call anywhere in the kernel: Log(, SetLogHandler, an include of engine/base/Log.hpp, <iostream>,
       <cstdio> or <print>, std::cout, std::cerr, std::clog, std::print, std::println, printf, fprintf, vprintf,
-      vfprintf, puts, fputs, putchar, perror, fwrite, SDL_Log*. A file whose name starts with "Executor" is exempt
-      from K6 only; every other rule applies to it.
+      vfprintf, puts, fputs, putchar, perror, fwrite, SDL_Log*. No file is exempt (the Executor's exemption ended
+      with error levels D1: the outermost Run returns the Err).
   K7  the identifiers far, near, FAR and NEAR (macros in windef.h; PRs #152 and #163 each broke the MSVC build).
+  K8  GYO::Base's issuer of numbers in the kernel: the identifier IdIssuer, or Base's thread serial state
+      threadSerials / threadSerial. The kernel asks which thread runs through GYO::Engine::Base::CurrentThreadSerial()
+      only (DI-KS 14; user 2026-11-18, v8-arch-gyo2-kernel-subtract-structure): an IdIssuer is an atomic counter,
+      cross-thread state that K3 keeps out of the kernel but does not name. Read in every scanned file, the
+      Executor's included, and in CMakeLists.txt outside "#" comments (a target_compile_definitions alias). An
+      include line is not read (its target names the header the kernel needs for CurrentThreadSerial). The kernel's
+      own names may not be these three either. Limits (text level, the rest is review, like the scaffold
+      declaration's LIM-7): a name built by token pasting (##) or split by a line continuation, an asm label or a
+      compiler builtin such as __atomic_fetch_add; and the comment and literal blanking shared by K2-K8 does not
+      read a prefixed character literal (L'"') or a prefixed raw string (LR"(...)") right, so text after one on
+      the same line can hide a name (an existing gap of J-9, recorded apart).
+  K9  a name of what moved out of the kernel to the orchestration layer: the registration units (Plugin,
+      FinishContext, InstallRunner, Requires(, the plugin list), game initialization (the startup schedule and its
+      checks) and the runner owners (DI-KS 15: the kernel knows no game initialization, registration unit or
+      runner). Read in the raw text of every scanned C/C++ file (comments and string literals included, so the old
+      rule codes "H-12"/"H-13" are seen). Kept from the one-time scan G-3 of the orchestration-skeleton
+      declaration (section 11), made standing by v8-arch-gyo2-time-events step 1 (that declaration's section 7.4).
+      StartupCode and StartupReport are the kernel's startup errors and stay allowed.
+      Since v8-arch-gyo2-authority-rollback step 1 also the clock that moved out to the time Module (K9_CLOCK: the
+      old clock domain, CurrentTick, the tick-to-stamp table, the time Module's type names), written as identifiers
+      so the comments saying the kernel keeps no clock stay allowed.
+      Since v8-arch-gyo2-exchange step 0 also the names of what the kernel no longer has (K9_REMOVED: the zones,
+      the write policy and the exclusive-writer check, the rollback flags and roles, the ingress flag, the digest
+      marks, the C fingerprint and the zone rule codes; DI-KS 15: the kernel knows no zone, authority or rollback
+      strategy), the one-time scan of authority-rollback-declaration section 13 (judgment 4) made standing as its
+      section 9.5 deferred. Written as identifiers, so lower-case prose in comments saying the kernel keeps no zone
+      or digest stays allowed; a capitalized identifier (Zone..., Rollback::, "Z1") counts in a comment too.
   K0  a file under engine/kernel/ that this guard cannot scan: anything but SUFFIXES and CMakeLists.txt. A file
       type the guard does not read would otherwise pass every rule unseen.
 
-Comments and literals are blanked before K2-K7, keeping every line and column, so an include target is read from
+Comments and literals are blanked before K2-K8, keeping every line and column, so an include target is read from
 the raw text at the column where the code has the directive. Files are read as UTF-8 with an optional BOM. The scan root engine/kernel must exist and hold files: an
 empty or missing root is a finding, so the guard never passes by scanning nothing.
 
@@ -67,20 +97,15 @@ import re
 import sys
 from pathlib import Path
 
-SCANNED = "engine/kernel"
-REGISTRIES = ("engine/config/projects.csv", "engine/config/tools.csv")
-SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp", ".tpp", ".inc", ".ixx"}
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "support"))
+from source_text import (  # noqa: E402  (the C/C++ text reading shared by the guards)
+    DIRECTIVE, STANDARD_HEADERS, SUFFIXES, TARGET, camel_case, line_of, strip_comments_and_strings)
+
+SCANNED = "engine/ecs/kernel"
+REGISTRIES = ("config/games.csv", "config/tools.csv")
 # CMakeLists.txt: K1 only. Any other file under engine/kernel/ is K0.
 
-# (ii) Product names the registry id does not spell. One line each: which product, which kind of name, and why
-# the id does not give it.
-PRODUCT_ALIASES = (
-    r"RetroFPS",     # object_fps_pvp: include directory of its sources (apps/object_fps_pvp/src/RetroFPS); not derived from the id
-    r"fps::pvp",     # object_fps_pvp: C++ namespace of its code; the id splits as object/fps/pvp, not fps::pvp
-    r"\b[Pp]vp",     # object_fps_pvp: the short product word used in its type names (PvpMatch); only the id's last part
-    r"Gyo::Tools",   # the four tools (tools.csv): their shared C++ namespace root; not part of any tool id
-)
-# (iii) Connection-role words; source: entity_store guard W1 (tests/common/entity_store/entity_store_guard.py).
+# (ii) Connection-role words; source: entity_store guard W1 (tests/common/entity_store/entity_store_guard.py).
 # "Match" only as a whole capitalized word, so "matches", "Matcher" and "rematch" stay allowed.
 ROLE_WORDS = (r"\bMatch\b", r"[Pp]layer", r"Gateway")
 
@@ -94,20 +119,40 @@ LOG_HEADERS = ("iostream", "cstdio", "print", "engine/base/Log.hpp")
 K6 = re.compile(r"\bLog\s*\(|\bSetLogHandler\b|\bstd::(?:c(?:out|err|log)|println|print)\b|\bSDL_Log\w*"
                 r"|(?<![\w:.])(?:std::)?(?:v?f?printf|f?puts|putchar|perror|fwrite)\s*\(")
 K7 = re.compile(r"\b(?:far|near|FAR|NEAR)\b")
-DIRECTIVE = re.compile(r"^[ \t]*(?:#|%:)[ \t]*(?:include_next|include|import)\b")
-TARGET = re.compile(r"[ \t]*([<\"])([^>\"]+)[>\"]")
-ALLOWED_PROJECT_INCLUDES = ("engine/base/", "engine/kernel/")
-STANDARD_HEADERS = frozenset("""
-    algorithm any array atomic barrier bit bitset charconv chrono compare complex concepts condition_variable
-    coroutine deque exception execution expected filesystem flat_map flat_set format forward_list fstream
-    functional future generator initializer_list iomanip ios iosfwd iostream istream iterator latch limits list
-    locale map mdspan memory memory_resource mutex new numbers numeric optional ostream print queue random ranges
-    ratio regex scoped_allocator semaphore set shared_mutex source_location span spanstream sstream stack
-    stacktrace stdexcept stop_token streambuf string string_view syncstream system_error thread tuple type_traits
-    typeindex typeinfo unordered_map unordered_set utility valarray variant vector version
-    cassert cctype cerrno cfenv cfloat cinttypes climits clocale cmath csetjmp csignal cstdarg cstddef cstdint
-    cstdio cstdlib cstring ctime cuchar cwchar cwctype
-""".split())
+K8 = re.compile(r"\b(?:IdIssuer|threadSerials?)\b")
+K9_MOVED = (
+    r"\bclass\s+Plugin\b", r"\bFinishContext\b", r"\bInstallRunner\b", r"\bRequires\s*\(",
+    r"std::vector<Plugin\s*\*>", r"Registry::Finish\b", r"\.startup\b", r"\bstartup(?:_|Ran_|Running_|Schedule)\b",
+    r"\bStartupScope\b", r"\bRunStartup\b", r"\bStartupNotNestable\b", r"\bStartupRunning\b", r"\bDE21\b",
+    r"\bRE[136]\b", r'"H-1[23]"', r"\bPluginRecord\b", r"\bCheckPluginList\b", r"\bCheckRunners\b",
+    r"\brunnerOwners\b")
+# The clock that moved out to the time Module (v8-arch-gyo2-clock-out-of-kernel; added by
+# v8-arch-gyo2-authority-rollback step 1, the guard time-events-declaration 6.3 deferred to batch 4): the kernel's old
+# clock domain, its tick, the tick-to-stamp table and the time Module's type names. Written as identifiers only, so
+# the kernel's comments saying it keeps no clock ("clock", "tick") stay allowed.
+K9_CLOCK = (
+    r"\bDomainTick\w*", r"\bCurrentTick\b", r"\bTickStamp\w*", r"\btickStamps_?\b", r"\bkTickStampSlots\b",
+    r"\bDomainName\b", r"\benum\s+class\s+Domain\b", r"\bDomain::\w+", r"\brejectTick\b", r"\btickOfSchedule\b",
+    r"\boptions\.clock\b", r"\bbool\s+clock\b",
+    r"\b(?:VirtualTime|FixedTime|RealTime|ActiveTime|TimeControl|Resimulation|TickWriters|TickAccumulator)\b")
+# What the kernel no longer has (v8-arch-gyo2-authority-rollback took it out; made standing by
+# v8-arch-gyo2-exchange step 0, the guard authority-rollback-declaration 9.5 deferred). Source: the patterns of
+# that declaration's judgment 4, written as identifiers (an identifier holding Zone, zoneX, .zone, .external,
+# ingress...) so lower-case prose in comments ("the kernel keeps no zone or digest") stays allowed; a capitalized
+# identifier (Zone..., Rollback::, "Z1") counts in a comment too. The digest itself is the authority Module's
+# (DI-A 12): only the kernel's old digest marks are named here. The old startup codes (DE2, DE9, XE1, ...) are not
+# listed: the StartupCode set is pinned by "DI-KS 15: the StartupCode values" (RegistryTests.cpp).
+K9_REMOVED = (
+    r"\b\w*Zone\w*", r"\bzone[A-Z]\w*", r"\.zone\b", r"\b[Ww]ritePolicy\b", r"\bCheckExclusiveWriters\b",
+    r"\bFunnel\w*", r"\bRollback::", r"\benum\s+class\s+(?:Role|Rollback)\b", r"\bRole::(?:Input|State)\b",
+    r"\brollback(?:Enabled|Safe|Active)\b", r"\bnotInRollback\b", r"\bingress\w*", r"\bbool\s+external\b",
+    r"\.external\b", r"\b\w*DigestSet\b", r"\bdigestMarks\b", r"\bk?CFingerprint\w*", r"\bparallelGuardTest\b",
+    r'"Z[0-9]"')
+K9 = tuple(re.compile(p) for p in K9_MOVED + K9_CLOCK + K9_REMOVED)
+# engine/entity_store/: Delta-3 of the migration plan (user 2026-11-13, world-exec): the World's columns are kept by
+# entity_store's algorithms (target/world section 6, layout 2). The link side is pinned by
+# gyo_expect_links(gyo_kernel GYO::Base GYO::EntityStore) in tests/common/kernel/CMakeLists.txt.
+ALLOWED_PROJECT_INCLUDES = ("engine/base/", "engine/entity_store/", "engine/kernel/")
 STATIC = re.compile(r"\b(?:static|thread_local)\b")
 INLINE = re.compile(r"\binline\b")
 TYPE_KEYWORDS = frozenset("void bool char wchar_t char8_t char16_t char32_t short int long float double signed "
@@ -121,49 +166,10 @@ ALLOWED_STATICS = {
     # Access verification module: a thread_local pointer to the current System's context, read only while
     # verification is on; takes no part in ordering or results.
     "tlCurrent": r"^(?:static\s+|inline\s+)*thread_local\s+(?:const\s+)?[\w:<>]+\s*\*\s*tlCurrent\s*$",
-    # TypeKey<T>'s static inline char (engine/kernel/include/engine/kernel/TypeKey.hpp, Detail::TypeKeyOf<T>):
+    # TypeKey<T>'s static inline char (engine/ecs/kernel/include/engine/kernel/TypeKey.hpp, Detail::TypeKeyOf<T>):
     # only its address is used, as a lookup key (W-10 second sentence). Named by the registry-schedule batch.
     "typeKeyAnchor": r"^static\s+inline\s+char\s+typeKeyAnchor\s*$",
 }
-
-
-def strip_comments_and_strings(text):
-    """Replaces comments, string and character literals with spaces, keeping line breaks."""
-    out, i, n = [], 0, len(text)
-    while i < n:
-        c = text[i]
-        if text.startswith("//", i):
-            end = text.find("\n", i)
-            end = n if end < 0 else end
-            out.append(" " * (end - i)); i = end
-        elif text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            end = n if end < 0 else end + 2
-            out.append(re.sub(r"[^\n]", " ", text[i:end])); i = end
-        elif c == "R" and text.startswith('R"', i) and (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")):
-            delimiter_end = text.find("(", i + 2)
-            closing = ")" + text[i + 2:delimiter_end] + '"'
-            end = text.find(closing, delimiter_end)
-            end = n if end < 0 else end + len(closing)
-            out.append(re.sub(r"[^\n]", " ", text[i:end])); i = end
-        elif c in "\"'" and not (c == "'" and i > 0 and text[i - 1].isalnum()):
-            # A ' after a digit or letter is a digit separator (1'000), not a character literal.
-            j = i + 1
-            while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            end = min(j + 1, n)
-            out.append(re.sub(r"[^\n]", " ", text[i:end])); i = end
-        else:
-            out.append(c); i += 1
-    return "".join(out)
-
-
-def line_of(text, offset):
-    return text.count("\n", 0, offset) + 1
-
-
-def camel_case(identifier):
-    return "".join(part[:1].upper() + part[1:] for part in identifier.split("_") if part)
 
 
 def registered_patterns(identifier):
@@ -280,12 +286,18 @@ def file_findings(relative, raw, name_patterns):
                 f"{match.group(0)} (registered id {identifier}: either the kernel uses a product's name, so change "
                 f"the kernel, or a newly registered product id is an Engine generic word, so change that "
                 f"product's registered id)")
-    for pattern in [re.compile(p) for p in PRODUCT_ALIASES + ROLE_WORDS]:
+    for pattern in [re.compile(p) for p in ROLE_WORDS]:
         for match in pattern.finditer(raw):
             yield line_of(raw, match.start()), "K1", match.group(0)
+    if Path(relative).name == "CMakeLists.txt":
+        for number, line in enumerate(raw.split("\n"), start=1):
+            for match in K8.finditer(line.split("#", 1)[0]):
+                yield number, "K8", match.group(0)
     if Path(relative).suffix not in SUFFIXES:
         return
-    executor_file = Path(relative).name.startswith("Executor")
+    for pattern in K9:
+        for match in pattern.finditer(raw):
+            yield line_of(raw, match.start()), "K9", match.group(0)
     code = strip_comments_and_strings(raw)
     # Include targets in quotes are string literals, which the stripping blanks. The stripping keeps every line and
     # column, so the target is read from the raw text right after the directive the code shows. split("\n"), not
@@ -301,9 +313,10 @@ def file_findings(relative, raw, name_patterns):
         kind, target = include.groups()
         if kind == "<" and target in K3_HEADERS:
             yield number, "K3", "<" + target + ">"
-        if target in LOG_HEADERS and not executor_file:
+        if target in LOG_HEADERS:
             yield number, "K6", target
-        project = target.startswith(ALLOWED_PROJECT_INCLUDES) and ".." not in target.split("/")
+        # ".." between "/" or "\\" separators (a backslash path reaches outside the allowlist on Windows too).
+        project = target.startswith(ALLOWED_PROJECT_INCLUDES) and ".." not in re.split(r"[/\\]", target)
         if not (project or (kind == "<" and target in STANDARD_HEADERS)):
             yield number, "K5", target
     for match in K2.finditer(code):
@@ -323,11 +336,15 @@ def file_findings(relative, raw, name_patterns):
         finding = inline_variable(code, match.start())
         if finding:
             yield line_of(code, match.start()), "K4", "inline " + finding
-    if not executor_file:
-        for match in K6.finditer(code):
-            yield line_of(code, match.start()), "K6", match.group(0).rstrip("( ")
+    for match in K6.finditer(code):
+        yield line_of(code, match.start()), "K6", match.group(0).rstrip("( ")
     for match in K7.finditer(code):
         yield line_of(code, match.start()), "K7", match.group(0)
+    code_lines = code.split("\n")
+    for match in K8.finditer(code):
+        number = line_of(code, match.start())
+        if not DIRECTIVE.match(code_lines[number - 1]):
+            yield number, "K8", match.group(0)
 
 
 def all_files(root):

@@ -1,8 +1,9 @@
-#include "gyo/audio_editor/Waveform.hpp"
+#include "audio_editor/Waveform.hpp"
 
 #include <algorithm>
+#include <cstddef>
 
-namespace Gyo::Tools::AudioEditor {
+namespace audio_editor {
 
 std::vector<WaveColumn> Waveform(const std::span<const double> samples, const std::size_t columns) {
     std::vector<WaveColumn> result;
@@ -19,4 +20,4 @@ std::vector<WaveColumn> Waveform(const std::span<const double> samples, const st
     return result;
 }
 
-} // namespace Gyo::Tools::AudioEditor
+} // namespace audio_editor

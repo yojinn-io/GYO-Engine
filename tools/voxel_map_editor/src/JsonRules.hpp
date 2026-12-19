@@ -1,110 +1,129 @@
 #pragma once
 
-#include "gyo/voxel_map_editor/VoxelMap.hpp"
+#include "voxel_map_editor/Grid.hpp"
 
-#include <nlohmann/json.hpp>
+#include "engine/json/Document.hpp"
+#include "engine/json/Writer.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <set>
+#include <initializer_list>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
-// The strict JSON reading shared by the tool's parsers (gyo.voxel_grid and box
-// import). Thrown inside parsing only and turned into VoxelMapError at the end.
-namespace Gyo::Tools::VoxelMapEditor::JsonRules {
+// The strict JSON reading shared by the tool's parsers (gyo.voxel_grid and box import), on the json Module. A rule
+// that breaks gives a Problem (message and the path of the offending value), turned into the tool's Error at the end.
+namespace voxel_map_editor::JsonRules {
 
-using Json = nlohmann::json;
+namespace Json = GYO::Engine::Json;
 
-struct Invalid final {
+struct Problem final {
     std::string message;
     std::string path;
 };
+using Check = std::optional<Problem>;
 
-[[noreturn]] inline void Fail(std::string message, std::string path) {
-    throw Invalid{std::move(message), std::move(path)};
-}
+inline Check Broken(std::string message, std::string path) { return Problem{std::move(message), std::move(path)}; }
 
 inline std::string At(const std::string& path, const std::size_t index) {
     return path + "[" + std::to_string(index) + "]";
 }
-
-inline void RequireExactKeys(const Json& object, const std::set<std::string>& keys, const std::string& path) {
-    for (const auto& key : keys)
-        if (!object.contains(key)) Fail("missing field '" + key + "'", path);
-    for (const auto& item : object.items())
-        if (!keys.contains(item.key())) Fail("unknown field '" + item.key() + "'", path);
+inline std::string Field(const std::string& path, const std::string_view key) {
+    return path.empty() ? std::string(key) : path + "." + std::string(key);
 }
 
-// The DOM keeps the last of repeated keys, so repeats are caught while parsing.
-inline Json ParseWithoutRepeatedKeys(const std::string_view text) {
-    std::vector<std::set<std::string>> open;
-    Json::parser_callback_t callback = [&open](int, const Json::parse_event_t event, Json& parsed) {
-        if (event == Json::parse_event_t::object_start) {
-            open.emplace_back();
-        } else if (event == Json::parse_event_t::object_end) {
-            open.pop_back();
-        } else if (event == Json::parse_event_t::key) {
-            const auto key = parsed.get<std::string>();
-            if (!open.back().insert(key).second) Fail("repeated key '" + key + "'", "");
-        }
-        return true;
-    };
-    try {
-        return Json::parse(text.begin(), text.end(), callback);
-    } catch (const Json::exception& failure) {
-        Fail(std::string("not JSON: ") + failure.what(), "");
-    }
+// The object at path with exactly these keys; repeated keys are refused by Json::Parse already.
+inline Check ExactObject(const Json::Value& value, const std::initializer_list<std::string_view> keys,
+                         const std::string& path, const std::string_view what, std::optional<Json::ObjectView>& out) {
+    const auto object = value.AsObject();
+    if (!object) return Broken(std::string(what) + " is an object", path);
+    for (const std::string_view key : keys)
+        if (!object->Find(key)) return Broken("missing field '" + std::string(key) + "'", path);
+    for (const Json::Member member : *object)
+        if (std::find(keys.begin(), keys.end(), member.key) == keys.end())
+            return Broken("unknown field '" + std::string(member.key) + "'", path);
+    out = *object;
+    return std::nullopt;
 }
+
+inline Json::Value Get(const Json::ObjectView& object, const std::string_view key) { return *object.Find(key); }
 
 // Raw integers are bounded before any arithmetic, so sums cannot overflow.
-inline constexpr std::int64_t RawIntegerLimit = std::int64_t{1} << 30;
+inline constexpr std::int64_t kRawIntegerLimit = std::int64_t{1} << 30;
 
-inline std::int64_t Integer(const Json& value, const std::string& path) {
-    if (!value.is_number_integer()) Fail("an integer is expected", path);
-    if (value.is_number_unsigned()) {
-        const auto unsignedValue = value.get<std::uint64_t>();
-        if (unsignedValue > static_cast<std::uint64_t>(RawIntegerLimit)) Fail("the integer is too large", path);
-        return static_cast<std::int64_t>(unsignedValue);
+inline Check Integer(const Json::Value& value, const std::string& path, std::int64_t& out) {
+    if (value.GetKind() != Json::Kind::Number || !value.IsIntegerLiteral())
+        return Broken("an integer is expected", path);
+    const auto number = value.AsInt64();
+    if (!number || *number < -kRawIntegerLimit || *number > kRawIntegerLimit)
+        return Broken("the integer is too large", path);
+    out = *number;
+    return std::nullopt;
+}
+
+template <std::size_t N>
+Check Integers(const Json::Value& value, const std::string& path, const std::string_view what,
+               std::array<std::int64_t, N>& out) {
+    const auto array = value.AsArray();
+    if (!array || array->Size() != N) return Broken(std::string(what), path);
+    std::size_t i = 0;
+    for (const Json::Value item : *array) {
+        if (Check broken = Integer(item, At(path, i), out[i])) return broken;
+        ++i;
     }
-    const auto signedValue = value.get<std::int64_t>();
-    if (signedValue < -RawIntegerLimit || signedValue > RawIntegerLimit) Fail("the integer is too large", path);
-    return signedValue;
+    return std::nullopt;
 }
 
-inline std::array<std::int64_t, 3> Triple(const Json& value, const std::string& path) {
-    if (!value.is_array() || value.size() != 3) Fail("three integers are expected", path);
-    return {Integer(value[0], At(path, 0)), Integer(value[1], At(path, 1)), Integer(value[2], At(path, 2))};
+inline Check Triple(const Json::Value& value, const std::string& path, std::array<std::int64_t, 3>& out) {
+    return Integers(value, path, "three integers are expected", out);
 }
 
-// The same names as Engine's palette names: 1 to 64 of a-z, 0-9, '_' and '.'.
-inline std::string Name(const Json& value, const std::string& path) {
-    const bool valid = value.is_string() && [&] {
-        const auto& name = value.get_ref<const std::string&>();
-        return !name.empty() && name.size() <= 64 && std::all_of(name.begin(), name.end(), [](const char c) {
-            return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
-        });
-    }();
-    if (!valid) Fail("a name is 1 to 64 characters of a-z, 0-9, '_' and '.'", path);
-    return value.get<std::string>();
+// The same names as the map's palette names: 1 to 64 of a-z, 0-9, '_' and '.'.
+inline bool IsName(const std::string_view name) {
+    return !name.empty() && name.size() <= 64 && std::all_of(name.begin(), name.end(), [](const char c) {
+               return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.';
+           });
 }
 
-inline std::array<std::uint8_t, 4> Colour(const Json& value, const std::string& path) {
-    if (!value.is_array() || value.size() != 4) Fail("a colour is four integers", path);
-    std::array<std::uint8_t, 4> colour{};
+inline Check Name(const Json::Value& value, const std::string& path, std::string& out) {
+    const auto text = value.AsString();
+    if (!text || !IsName(*text)) return Broken("a name is 1 to 64 characters of a-z, 0-9, '_' and '.'", path);
+    out = std::string(*text);
+    return std::nullopt;
+}
+
+inline Check Colour(const Json::Value& value, const std::string& path, std::array<std::uint8_t, 4>& out) {
+    std::array<std::int64_t, 4> channels{};
+    if (Check broken = Integers(value, path, "a colour is four integers", channels)) return broken;
     for (std::size_t channel = 0; channel < 4; ++channel) {
-        const auto v = Integer(value[channel], At(path, channel));
-        if (v < 0 || v > 255) Fail("a colour channel is 0 to 255", At(path, channel));
-        colour[channel] = static_cast<std::uint8_t>(v);
+        if (channels[channel] < 0 || channels[channel] > 255) return Broken("a colour channel is 0 to 255", At(path, channel));
+        out[channel] = static_cast<std::uint8_t>(channels[channel]);
     }
-    return colour;
+    return std::nullopt;
 }
 
-// A float as the shortest decimal of its double, which reads back (decimal to
-// nearest double to nearest float) as the same float.
-inline std::string FloatText(const float value) { return Json(static_cast<double>(value)).dump(); }
+// A float as the shortest decimal of its double (the json Module's writer), which reads back (decimal to nearest
+// double to nearest float) as the same float.
+inline std::string FloatText(const float value) {
+    std::string out;
+    Json::Writer writer(out);
+    writer.Double(static_cast<double>(value));
+    // A finite float always writes; cell sizes are checked finite before they get here.
+    (void)writer.Finish();
+    return out;
+}
 
-} // namespace Gyo::Tools::VoxelMapEditor::JsonRules
+// A JSON string of a name. Names are validated (IsName), so no character needs escaping; the json Module's writer
+// is used all the same, so the text is right whatever it holds.
+inline std::string Quoted(const std::string_view text) {
+    std::string out;
+    Json::Writer writer(out);
+    writer.String(text);
+    (void)writer.Finish();
+    return out;
+}
+
+} // namespace voxel_map_editor::JsonRules

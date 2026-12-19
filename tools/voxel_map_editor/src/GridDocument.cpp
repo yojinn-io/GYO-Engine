@@ -1,165 +1,185 @@
-#include "gyo/voxel_map_editor/VoxelMap.hpp"
+#include "voxel_map_editor/Grid.hpp"
 
 #include "JsonRules.hpp"
-
-#include "engine/voxel_mesh/VoxelMesh.hpp"
-
-#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <set>
 #include <utility>
 
-namespace Gyo::Tools::VoxelMapEditor {
+namespace voxel_map_editor {
 namespace {
 
-using Json = nlohmann::json;
 using namespace JsonRules;
 
-Vec3i ChunkOf(const Vec3i& cell) {
-    Vec3i chunk{};
-    for (int axis = 0; axis < 3; ++axis) {
-        // Floor division, so negative cells land in negative chunks.
-        chunk[axis] = cell[axis] >= 0 ? cell[axis] / ChunkSize : -((-cell[axis] + ChunkSize - 1) / ChunkSize);
-    }
-    return chunk;
-}
-
-Box ParseBox(const Json& value, const std::string& path) {
-    if (!value.is_object()) Fail("a box is an object", path);
-    RequireExactKeys(value, {"min", "max"}, path);
-    const auto minimum = Triple(value.at("min"), path + ".min");
-    const auto maximum = Triple(value.at("max"), path + ".max");
-    Box box;
-    for (int axis = 0; axis < 3; ++axis) {
-        if (minimum[axis] < 0 || minimum[axis] > Units) Fail("a shape coordinate is 0 to 16", At(path + ".min", axis));
-        if (maximum[axis] < 0 || maximum[axis] > Units) Fail("a shape coordinate is 0 to 16", At(path + ".max", axis));
-        if (!(minimum[axis] < maximum[axis])) Fail("min is below max on every axis", path);
+Check ParseBox(const Json::Value& value, const std::string& path, Box& box) {
+    std::optional<Json::ObjectView> object;
+    if (Check broken = ExactObject(value, {"min", "max"}, path, "a box", object)) return broken;
+    std::array<std::int64_t, 3> minimum{}, maximum{};
+    if (Check broken = Triple(Get(*object, "min"), path + ".min", minimum)) return broken;
+    if (Check broken = Triple(Get(*object, "max"), path + ".max", maximum)) return broken;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        if (minimum[axis] < 0 || minimum[axis] > kUnits) return Broken("a shape coordinate is 0 to 16", At(path + ".min", axis));
+        if (maximum[axis] < 0 || maximum[axis] > kUnits) return Broken("a shape coordinate is 0 to 16", At(path + ".max", axis));
+        if (!(minimum[axis] < maximum[axis])) return Broken("min is below max on every axis", path);
         box.minimum[axis] = static_cast<std::int32_t>(minimum[axis]);
         box.maximum[axis] = static_cast<std::int32_t>(maximum[axis]);
     }
-    return box;
+    return std::nullopt;
 }
 
-GridDocument ParseDocument(const std::string_view text) {
-    if (text.size() > MaxGridTextBytes) Fail("the text exceeds 16 MiB", "");
-    const auto document = ParseWithoutRepeatedKeys(text);
-    if (!document.is_object()) Fail("the document is an object", "");
-    RequireExactKeys(document, {"schema", "version", "origin", "cell_size", "shapes", "blocks", "chunks"}, "");
-    const auto& schema = document.at("schema");
-    if (!schema.is_string() || schema.get<std::string>() != GridSchema)
-        Fail("schema is '" + std::string(GridSchema) + "'", "schema");
-    const auto& version = document.at("version");
-    if (!version.is_number_integer() || version.get<long long>() != GridVersion)
-        Fail("version is " + std::to_string(GridVersion), "version");
-
-    GridDocument result;
-    const auto origin = Triple(document.at("origin"), "origin");
-    for (int axis = 0; axis < 3; ++axis) {
-        if (origin[axis] < -CellLimit || origin[axis] > CellLimit) Fail("origin is within +-2^16 cells", At("origin", axis));
-        result.origin[axis] = static_cast<std::int32_t>(origin[axis]);
-    }
-    if (result.origin[1] != 0) Fail("origin y is 0: the floor is the y = 0 plane", At("origin", 1));
-    const auto& cellSize = document.at("cell_size");
-    if (!cellSize.is_number()) Fail("cell_size is a number", "cell_size");
-    result.cellSize = static_cast<float>(cellSize.get<double>());
-    if (!(result.cellSize >= Engine::VoxelMesh::MinCellSize) || !(result.cellSize <= Engine::VoxelMesh::MaxCellSize))
-        Fail("cell_size is within [2^-16, 2^16]", "cell_size");
-
-    const auto& shapes = document.at("shapes");
-    if (!shapes.is_array() || shapes.empty() || shapes.size() > MaxShapes) Fail("shapes lists 1 to 256 shapes", "shapes");
+Check ParseShapes(const Json::Value& value, GridDocument& result) {
+    const auto shapes = value.AsArray();
+    if (!shapes || shapes->Size() == 0 || shapes->Size() > kMaxShapes) return Broken("shapes lists 1 to 256 shapes", "shapes");
     std::set<std::string> names;
-    for (std::size_t i = 0; i < shapes.size(); ++i) {
-        const auto path = At("shapes", i);
-        const auto& entry = shapes[i];
-        if (!entry.is_object()) Fail("a shape is an object", path);
-        RequireExactKeys(entry, {"name", "boxes"}, path);
-        Shape shape{Name(entry.at("name"), path + ".name"), {}};
-        if (!names.insert(shape.name).second) Fail("a shape name repeats", path + ".name");
-        const auto& boxes = entry.at("boxes");
-        if (!boxes.is_array() || boxes.empty()) Fail("boxes lists one or more boxes", path + ".boxes");
-        for (std::size_t b = 0; b < boxes.size(); ++b) shape.boxes.push_back(ParseBox(boxes[b], At(path + ".boxes", b)));
+    std::size_t i = 0;
+    for (const Json::Value entry : *shapes) {
+        const auto path = At("shapes", i++);
+        std::optional<Json::ObjectView> object;
+        if (Check broken = ExactObject(entry, {"name", "boxes"}, path, "a shape", object)) return broken;
+        Shape shape;
+        if (Check broken = Name(Get(*object, "name"), path + ".name", shape.name)) return broken;
+        if (!names.insert(shape.name).second) return Broken("a shape name repeats", path + ".name");
+        const auto boxes = Get(*object, "boxes").AsArray();
+        if (!boxes || boxes->Size() == 0) return Broken("boxes lists one or more boxes", path + ".boxes");
+        std::size_t b = 0;
+        for (const Json::Value item : *boxes) {
+            Box box;
+            if (Check broken = ParseBox(item, At(path + ".boxes", b++), box)) return broken;
+            shape.boxes.push_back(box);
+        }
         result.shapes.push_back(std::move(shape));
     }
+    return std::nullopt;
+}
 
-    const auto& blocks = document.at("blocks");
-    if (!blocks.is_array() || blocks.empty() || blocks.size() > MaxBlocks) Fail("blocks lists 1 to 256 blocks", "blocks");
-    names.clear();
-    for (std::size_t i = 0; i < blocks.size(); ++i) {
-        const auto path = At("blocks", i);
-        const auto& entry = blocks[i];
-        if (!entry.is_object()) Fail("a block is an object", path);
-        RequireExactKeys(entry, {"name", "shape", "color"}, path);
-        Block block{Name(entry.at("name"), path + ".name"), 0, {}};
-        if (!names.insert(block.name).second) Fail("a block name repeats", path + ".name");
-        const auto shape = Integer(entry.at("shape"), path + ".shape");
+Check ParseBlocks(const Json::Value& value, GridDocument& result) {
+    const auto blocks = value.AsArray();
+    if (!blocks || blocks->Size() == 0 || blocks->Size() > kMaxBlocks) return Broken("blocks lists 1 to 256 blocks", "blocks");
+    std::set<std::string> names;
+    std::size_t i = 0;
+    for (const Json::Value entry : *blocks) {
+        const auto path = At("blocks", i++);
+        std::optional<Json::ObjectView> object;
+        if (Check broken = ExactObject(entry, {"name", "shape", "color"}, path, "a block", object)) return broken;
+        Block block;
+        if (Check broken = Name(Get(*object, "name"), path + ".name", block.name)) return broken;
+        if (!names.insert(block.name).second) return Broken("a block name repeats", path + ".name");
+        std::int64_t shape = 0;
+        if (Check broken = Integer(Get(*object, "shape"), path + ".shape", shape)) return broken;
         if (shape < 0 || shape >= static_cast<std::int64_t>(result.shapes.size()))
-            Fail("shape names a shape", path + ".shape");
+            return Broken("shape names a shape", path + ".shape");
         block.shape = static_cast<std::uint32_t>(shape);
-        block.color = Colour(entry.at("color"), path + ".color");
+        if (Check broken = Colour(Get(*object, "color"), path + ".color", block.color)) return broken;
         result.blocks.push_back(std::move(block));
     }
+    return std::nullopt;
+}
 
-    const auto& chunks = document.at("chunks");
-    if (!chunks.is_array()) Fail("chunks is an array", "chunks");
+// The runs at chunkPath.runs: every cell of the chunk, at least one of them a block.
+Check ParseRuns(const Json::Value& value, const std::string& chunkPath, const GridDocument& result,
+                ChunkCellsArray& cells) {
+    const auto path = chunkPath + ".runs";
+    const auto runs = value.AsArray();
+    if (!runs || runs->Size() == 0) return Broken("runs lists one or more runs", path);
+    std::int64_t filled = 0;
+    bool anyBlock = false;
+    Cell last{};
+    std::size_t r = 0;
+    for (const Json::Value run : *runs) {
+        const auto runPath = At(path, r);
+        std::array<std::int64_t, 3> parts{};
+        if (Check broken = Integers(run, runPath, "a run is [block, orientation, count]", parts)) return broken;
+        const auto [block, orientation, count] = parts;
+        if (block < 0 || block > static_cast<std::int64_t>(result.blocks.size()))
+            return Broken("block is 0 (empty) or names a block", At(runPath, 0));
+        if (orientation < 0 || orientation >= static_cast<std::int64_t>(kOrientationCount))
+            return Broken("orientation is 0 to 23", At(runPath, 1));
+        if (block == 0 && orientation != 0) return Broken("an empty cell has orientation 0", At(runPath, 1));
+        if (count < 1 || filled + count > kChunkCells)
+            return Broken("the runs of a chunk cover exactly 4096 cells", At(runPath, 2));
+        const Cell cell{static_cast<std::uint16_t>(block), static_cast<std::uint8_t>(orientation)};
+        if (r > 0 && cell == last) return Broken("a run repeats the run before it", runPath);
+        std::fill_n(cells.begin() + filled, count, cell);
+        filled += count;
+        anyBlock = anyBlock || block != 0;
+        last = cell;
+        ++r;
+    }
+    if (filled != kChunkCells) return Broken("the runs of a chunk cover exactly 4096 cells", path);
+    if (!anyBlock) return Broken("a chunk has at least one block", chunkPath);
+    return std::nullopt;
+}
+
+Check ParseChunks(const Json::Value& value, GridDocument& result) {
+    const auto chunks = value.AsArray();
+    if (!chunks) return Broken("chunks is an array", "chunks");
     const Vec3i* previous = nullptr;
-    for (std::size_t i = 0; i < chunks.size(); ++i) {
-        const auto path = At("chunks", i);
-        const auto& entry = chunks[i];
-        if (!entry.is_object()) Fail("a chunk is an object", path);
-        RequireExactKeys(entry, {"at", "runs"}, path);
-        const auto at = Triple(entry.at("at"), path + ".at");
+    std::size_t i = 0;
+    for (const Json::Value entry : *chunks) {
+        const auto path = At("chunks", i++);
+        std::optional<Json::ObjectView> object;
+        if (Check broken = ExactObject(entry, {"at", "runs"}, path, "a chunk", object)) return broken;
+        std::array<std::int64_t, 3> at{};
+        if (Check broken = Triple(Get(*object, "at"), path + ".at", at)) return broken;
         Vec3i key{};
-        for (int axis = 0; axis < 3; ++axis) {
+        for (std::size_t axis = 0; axis < 3; ++axis) {
             // Loose bound only: which cells lie in range is checked per filled cell below.
-            if (at[axis] < -CellLimit || at[axis] > CellLimit) Fail("a chunk lies beyond +-2^16 cells", At(path + ".at", axis));
+            if (at[axis] < -kCellLimit || at[axis] > kCellLimit)
+                return Broken("a chunk lies beyond +-2^16 cells", At(path + ".at", axis));
             key[axis] = static_cast<std::int32_t>(at[axis]);
         }
-        if (previous && !(*previous < key)) Fail("chunks are in strictly increasing order", path + ".at");
-        const auto& runs = entry.at("runs");
-        if (!runs.is_array() || runs.empty()) Fail("runs lists one or more runs", path + ".runs");
+        if (previous && !(*previous < key)) return Broken("chunks are in strictly increasing order", path + ".at");
         ChunkCellsArray cells{};
-        std::int64_t filled = 0;
-        bool anyBlock = false;
-        Cell last{};
-        for (std::size_t r = 0; r < runs.size(); ++r) {
-            const auto runPath = At(path + ".runs", r);
-            const auto& run = runs[r];
-            if (!run.is_array() || run.size() != 3) Fail("a run is [block, orientation, count]", runPath);
-            const auto block = Integer(run[0], At(runPath, 0));
-            const auto orientation = Integer(run[1], At(runPath, 1));
-            const auto count = Integer(run[2], At(runPath, 2));
-            if (block < 0 || block > static_cast<std::int64_t>(result.blocks.size()))
-                Fail("block is 0 (empty) or names a block", At(runPath, 0));
-            if (orientation < 0 || orientation >= static_cast<std::int64_t>(OrientationCount))
-                Fail("orientation is 0 to 23", At(runPath, 1));
-            if (block == 0 && orientation != 0) Fail("an empty cell has orientation 0", At(runPath, 1));
-            if (count < 1 || filled + count > ChunkCells) Fail("the runs of a chunk cover exactly 4096 cells", At(runPath, 2));
-            const Cell cell{static_cast<std::uint16_t>(block), static_cast<std::uint8_t>(orientation)};
-            if (r > 0 && cell == last) Fail("a run repeats the run before it", runPath);
-            std::fill_n(cells.begin() + filled, count, cell);
-            filled += count;
-            anyBlock = anyBlock || block != 0;
-            last = cell;
-        }
-        if (filled != ChunkCells) Fail("the runs of a chunk cover exactly 4096 cells", path + ".runs");
-        if (!anyBlock) Fail("a chunk has at least one block", path);
+        if (Check broken = ParseRuns(Get(*object, "runs"), path, result, cells)) return broken;
         // Every filled cell, after adding origin, lies within [-2^16, 2^16 - 1].
-        for (std::int32_t y = 0; y < ChunkSize; ++y)
-            for (std::int32_t z = 0; z < ChunkSize; ++z)
-                for (std::int32_t x = 0; x < ChunkSize; ++x) {
+        for (std::int32_t y = 0; y < kChunkSize; ++y)
+            for (std::int32_t z = 0; z < kChunkSize; ++z)
+                for (std::int32_t x = 0; x < kChunkSize; ++x) {
                     if (cells[CellIndex(x, y, z)].block == 0) continue;
-                    const std::array<std::int64_t, 3> cell{key[0] * std::int64_t{ChunkSize} + x + result.origin[0],
-                                                           key[1] * std::int64_t{ChunkSize} + y + result.origin[1],
-                                                           key[2] * std::int64_t{ChunkSize} + z + result.origin[2]};
-                    for (int axis = 0; axis < 3; ++axis)
-                        if (cell[axis] < -CellLimit || cell[axis] > CellLimit - 1)
-                            Fail("a cell lies beyond [-2^16, 2^16 - 1] after adding origin", path);
+                    const std::array<std::int64_t, 3> cell{key[0] * std::int64_t{kChunkSize} + x + result.origin[0],
+                                                           key[1] * std::int64_t{kChunkSize} + y + result.origin[1],
+                                                           key[2] * std::int64_t{kChunkSize} + z + result.origin[2]};
+                    for (std::size_t axis = 0; axis < 3; ++axis)
+                        if (cell[axis] < -kCellLimit || cell[axis] > kCellLimit - 1)
+                            return Broken("a cell lies beyond [-2^16, 2^16 - 1] after adding origin", path);
                 }
         const auto inserted = result.chunks.emplace(key, cells);
         previous = &inserted.first->first;
     }
-    return result;
+    return std::nullopt;
+}
+
+Check ParseDocument(const std::string_view text, GridDocument& result) {
+    if (text.size() > kMaxGridTextBytes) return Broken("the text exceeds 16 MiB", "");
+    auto document = Json::Parse(text);
+    if (!document) return Broken("not JSON: " + GYO::Engine::Base::Describe(document.error()), "");
+    std::optional<Json::ObjectView> root;
+    if (Check broken = ExactObject(document->Root(), {"schema", "version", "origin", "cell_size", "shapes", "blocks", "chunks"},
+                                   "", "the document", root))
+        return broken;
+    const auto schema = Get(*root, "schema").AsString();
+    if (!schema || *schema != kGridSchema) return Broken("schema is '" + std::string(kGridSchema) + "'", "schema");
+    std::int64_t version = 0;
+    if (Integer(Get(*root, "version"), "version", version) || version != kGridVersion)
+        return Broken("version is " + std::to_string(kGridVersion), "version");
+
+    std::array<std::int64_t, 3> origin{};
+    if (Check broken = Triple(Get(*root, "origin"), "origin", origin)) return broken;
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        if (origin[axis] < -kCellLimit || origin[axis] > kCellLimit)
+            return Broken("origin is within +-2^16 cells", At("origin", axis));
+        result.origin[axis] = static_cast<std::int32_t>(origin[axis]);
+    }
+    if (result.origin[1] != 0) return Broken("origin y is 0: the floor is the y = 0 plane", At("origin", 1));
+    const auto cellSize = Get(*root, "cell_size").AsDouble();
+    if (!cellSize) return Broken("cell_size is a number", "cell_size");
+    result.cellSize = static_cast<float>(*cellSize);
+    if (!(result.cellSize >= kMinCellSize) || !(result.cellSize <= kMaxCellSize))
+        return Broken("cell_size is within [2^-16, 2^16]", "cell_size");
+
+    if (Check broken = ParseShapes(Get(*root, "shapes"), result)) return broken;
+    if (Check broken = ParseBlocks(Get(*root, "blocks"), result)) return broken;
+    return ParseChunks(Get(*root, "chunks"), result);
 }
 
 void WriteBox(std::string& out, const Box& box) {
@@ -170,20 +190,29 @@ void WriteBox(std::string& out, const Box& box) {
 
 } // namespace
 
+Vec3i ChunkOf(const Vec3i& cell) noexcept {
+    Vec3i chunk{};
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        // Floor division, so negative cells land in negative chunks.
+        chunk[axis] = cell[axis] >= 0 ? cell[axis] / kChunkSize : -((-cell[axis] + kChunkSize - 1) / kChunkSize);
+    }
+    return chunk;
+}
+
 Cell GridDocument::At(const Vec3i& cell) const {
     const auto chunk = ChunkOf(cell);
     const auto found = chunks.find(chunk);
     if (found == chunks.end()) return {};
-    return found->second[CellIndex(cell[0] - chunk[0] * ChunkSize, cell[1] - chunk[1] * ChunkSize,
-                                   cell[2] - chunk[2] * ChunkSize)];
+    return found->second[CellIndex(cell[0] - chunk[0] * kChunkSize, cell[1] - chunk[1] * kChunkSize,
+                                   cell[2] - chunk[2] * kChunkSize)];
 }
 
 void GridDocument::Set(const Vec3i& cell, Cell value) {
     // An empty cell has no orientation: the format's one form of "empty".
     if (value.block == 0) value.orientation = 0;
     const auto chunk = ChunkOf(cell);
-    const auto index = CellIndex(cell[0] - chunk[0] * ChunkSize, cell[1] - chunk[1] * ChunkSize,
-                                 cell[2] - chunk[2] * ChunkSize);
+    const auto index = CellIndex(cell[0] - chunk[0] * kChunkSize, cell[1] - chunk[1] * kChunkSize,
+                                 cell[2] - chunk[2] * kChunkSize);
     auto found = chunks.find(chunk);
     if (found == chunks.end()) {
         if (value.block == 0) return;
@@ -204,25 +233,23 @@ std::vector<Shape> DefaultShapes() {
 }
 
 Result<GridDocument> ParseGrid(const std::string_view text) {
-    try {
-        return ParseDocument(text);
-    } catch (Invalid& invalid) {
-        return Engine::Base::Err(VoxelMapError::Make(VoxelMapErrorCode::InvalidGrid,
-                                                     "gyo.voxel_grid: " + std::move(invalid.message),
-                                                     std::move(invalid.path)));
-    }
+    GridDocument result;
+    if (Check broken = ParseDocument(text, result))
+        return GYO::Engine::Base::Err(
+            Error::Make(ErrorCode::InvalidGrid, "gyo.voxel_grid: " + std::move(broken->message), std::move(broken->path)));
+    return result;
 }
 
 std::string WriteGrid(const GridDocument& document) {
-    std::string out = "{\n  \"schema\": \"" + std::string(GridSchema) + "\",\n  \"version\": " +
-                      std::to_string(GridVersion) + ",\n";
+    std::string out = "{\n  \"schema\": \"" + std::string(kGridSchema) + "\",\n  \"version\": " +
+                      std::to_string(kGridVersion) + ",\n";
     out += "  \"origin\": [" + std::to_string(document.origin[0]) + ", " + std::to_string(document.origin[1]) + ", " +
            std::to_string(document.origin[2]) + "],\n";
     out += "  \"cell_size\": " + FloatText(document.cellSize) + ",\n";
     out += "  \"shapes\": [\n";
     for (std::size_t i = 0; i < document.shapes.size(); ++i) {
         const auto& shape = document.shapes[i];
-        out += "    { \"name\": " + Json(shape.name).dump() + ", \"boxes\": [";
+        out += "    { \"name\": " + Quoted(shape.name) + ", \"boxes\": [";
         for (std::size_t b = 0; b < shape.boxes.size(); ++b) {
             if (b) out += ", ";
             WriteBox(out, shape.boxes[b]);
@@ -233,7 +260,7 @@ std::string WriteGrid(const GridDocument& document) {
     out += "  ],\n  \"blocks\": [\n";
     for (std::size_t i = 0; i < document.blocks.size(); ++i) {
         const auto& block = document.blocks[i];
-        out += "    { \"name\": " + Json(block.name).dump() + ", \"shape\": " + std::to_string(block.shape) +
+        out += "    { \"name\": " + Quoted(block.name) + ", \"shape\": " + std::to_string(block.shape) +
                ", \"color\": [" + std::to_string(block.color[0]) + ", " + std::to_string(block.color[1]) + ", " +
                std::to_string(block.color[2]) + ", " + std::to_string(block.color[3]) + "] }";
         out += i + 1 < document.blocks.size() ? ",\n" : "\n";
@@ -260,4 +287,4 @@ std::string WriteGrid(const GridDocument& document) {
     return out;
 }
 
-} // namespace Gyo::Tools::VoxelMapEditor
+} // namespace voxel_map_editor

@@ -1,6 +1,5 @@
-#include "gyo/audio_editor/Conversion.hpp"
+#include "audio_editor/Conversion.hpp"
 
-#include "engine/audio/AudioFormat.hpp"
 #include "engine/base/Fnv1a.hpp"
 
 #include <algorithm>
@@ -8,7 +7,7 @@
 #include <numbers>
 #include <random>
 
-namespace Gyo::Tools::AudioEditor {
+namespace audio_editor {
 namespace {
 
 // convert_wav.py's filter: these three numbers are its specification.
@@ -77,23 +76,8 @@ QuantizedSamples Quantize(const std::vector<std::vector<double>>& planes, const 
     return result;
 }
 
-std::uint64_t DitherSeed(const std::string_view assetId) noexcept {
-    return Engine::Base::Fnv1a64(assetId);
+std::uint64_t DitherSeed(const std::string_view name) noexcept {
+    return GYO::Engine::Base::Fnv1a64(name);
 }
 
-ConvertedClip ConvertToClip(const DecodedWav& source, const std::uint64_t seed) {
-    std::vector<std::vector<double>> resampled;
-    resampled.reserve(source.planes.size());
-    for (const std::vector<double>& plane : source.planes) {
-        resampled.push_back(Resample(plane, source.sampleRate, Engine::Audio::kSampleRate));
-    }
-    QuantizedSamples quantized = Quantize(resampled, seed);
-    ConvertedClip clip;
-    clip.sampleRate = Engine::Audio::kSampleRate;
-    clip.channels = static_cast<std::uint16_t>(source.planes.size());
-    clip.samples = std::move(quantized.interleaved);
-    clip.saturated = quantized.saturated;
-    return clip;
-}
-
-} // namespace Gyo::Tools::AudioEditor
+} // namespace audio_editor
