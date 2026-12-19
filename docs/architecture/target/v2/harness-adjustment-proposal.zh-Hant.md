@@ -346,12 +346,12 @@ harness 調整（gyo2 搬到 master 後開動）
 - 九批放同一張 PR（O-S22、F-N7）：實作的 PR 怎麼拆，由主會話排批次時照「PR 以功能線為單位」定，本方案不定。
 - nit（F-N1～N10、O-N2～N8）：不影響流程的判定；數字的出處、重複的合併條件（F-N5）、寫死的數字（F-N2）在 process-doc 把內容搬進流程文件時一併整理。
 
-**本卡加的、要主會話確認的**
+**本卡加的**（主會話 12-19 四項都確認）
 - 磁碟不足也走降級（10.2）：主會話列的是連不上與排隊超過 20 min，本卡依同一理由加上磁碟。
 - seed 上限落地前，本機檢查遇到 seed 在跑就排隊（10.2、10.5）：hooks 移到突變三批之前，seed 還沒有上限，不這樣做的話守不住 CPU 合計 ≤16。
 - 漏抓率只數「行在兩次里程碑之間被改過」的缺口（10.8）：行沒改過的缺口原本就有，不是選取漏掉的。
 - 上限的排序（10.8）：主會話列了三類；既有清單在改動行上的條目（含新加或改過的）本卡排在同一行的自動產生之前。
-- Mac 段的 `-Wshadow`（F-S15、O-S6）：hooks 移到前面後，Mac 段開 `-Wshadow` 時，`PickupTests.cpp:812`、`SafehouseTests.cpp:512` 兩處既有警告會讓碰到那兩個目標的卡失敗；而修這兩處在〈後續小事〉的警告旗標那一批。要嘛把那兩處的修正併進 hooks 第 0 步，要嘛 Mac 段只看這次改動行上的警告；本卡沒改，交主會話判。
+- Mac 段的 `-Wshadow`（F-S15、O-S6）：hooks 移到前面後，Mac 段開 `-Wshadow` 時，`PickupTests.cpp:812`、`SafehouseTests.cpp:512` 兩處既有警告會讓碰到那兩個目標的卡失敗；而修這兩處在〈後續小事〉的警告旗標那一批。選項：A 把那兩處的修正併進 hooks 第 0 步；B Mac 段只看這次改動行上的警告。**主會話 12-19 判 A**：併進第 0 步，和 SDL 修源頭同一個 PR；〈後續小事〉警告旗標那一列把這兩處從範圍拿掉（10.2、10.5 已改）。
 
 ## 9. 整理時的參考 case（未處理）
 
@@ -447,7 +447,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
          - **SDL3 增量建置失敗 3 次（主會話 12-19 要求查）**：不是隨機。對照 1（`8e1e9271e` 從頭建）成功；對照 2（`014d4fea4` 從頭建後增量到 `8e1e9271e`）在 `SDL_waylandvideo.c:513` 失敗，和實測相同。兩者之間 SDL 從 3.4.0 換成 3.4.22，增量建置裡 `wayland-generated-protocols/` 沒有重新產生（時間戳停在舊建置）。原因推定是 `plugins/sdl/CMakeLists.txt:46` 的 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`：保留壓縮檔的時間戳，CMake 的 CMP0135 寫明換 URL 後依賴它的東西可能不重建（3.24 起預設相反）。master 上 `plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake` 還有 5 處同樣寫法。
        - **據此對本機檢查與 hook 的設計**（主會話 12-19 判；讓位與建置目錄是本卡的設計，主會話 12-19 核准，磁碟上限照下面的實測改）：
          - **內容**：兩類都涵蓋。Mac 的 clang＋`-Wshadow` 守 MSVC 類（1～3 min）；Linux 主機的 GCC＋`warning_gate.py` 守 GCC 類（增量 4～11 min，這是 8 CPU 量的；4 CPU 下的耗時在 hook 擋 push 之前量，見下面「耗時」）。依據：#540（12-19）又被 GCC 的 `-Wmissing-field-initializers` 擋下，Mac 抓不到這類；MSVC 類 Mac 加上 `-Wshadow` 抓得到。hook 要求同一個 tree 兩邊都有通過紀錄。
-         - **`-Wshadow`**：只加 `-Wshadow`，不加 `-Wshadow-all`。和下一點「警告旗標收成共用函式」同一批，那 2 處 structured binding 也在那一批改掉。L1 的 macOS 因此和 MSVC 報同一類，多一道防線。
+         - **`-Wshadow`**：只加 `-Wshadow`，不加 `-Wshadow-all`。加旗標這件和下一點「警告旗標收成共用函式」同一批。那 2 處 structured binding 的修正併進 `harness-hooks` 第 0 步（主會話 12-19 判 A：hooks 移到前面後，Mac 段開 `-Wshadow` 時這兩處會讓碰到那兩個目標的卡失敗），不在警告旗標那批。L1 的 macOS 因此和 MSVC 報同一類，多一道防線。
          - **增量建置的可靠性：修源頭**，排進 `harness-hooks` 的第 0 步（hook 之前做，同一個 PR）。
            - 範圍：`plugins/sdl/CMakeLists.txt:46`，加上 `plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake` 的 5 處。
            - 做法：**拿掉** `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`，不改寫成 FALSE。
@@ -618,10 +618,10 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
   - **驗收**：見上面改判定的檢證三項。估時加 3～5 h（原本 1～2 h，加上清單欄位、`builds.json`、分組 seed、`CMakeCache` 檢查），在 process-doc 時和其他批一起重估。
 - `harness-hooks`：從「不做」改成「L1 前本機檢查定案後做，用來保證檢查一定被執行」（主會話 12-19 改判，10.2 第 2 點）。範圍只限本機檢查這一個 hook。
   - **先後（主會話 12-19 判）**：`harness-hooks` 排在 `mutation-cost`、`mutation-ledger`、`mutation-select` **之前**。hooks 依賴的是 `warning_gate.py` 與第 0 步的 SDL 修正，不依賴突變那三批；這樣才符合 10.2 第 2 點「L1 第一、突變第三」。`container_run.py` 的 seed 上限仍留在突變那幾批；落地前本機檢查遇到 seed 在跑就排隊（10.2 第 2 點）。
-  - 第 0 步（主會話 12-19）：拿掉 6 處 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`，重做 SDL 的對照 2 要成功；和 hook 同一個 PR，在 hook 之前做。
+  - 第 0 步（主會話 12-19）：拿掉 6 處 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`，重做 SDL 的對照 2 要成功；同一步修 `PickupTests.cpp:812`、`SafehouseTests.cpp:512` 兩處 structured binding 的 `-Wshadow` 警告（主會話 12-19 判 A），Mac 段開 `-Wshadow` 單一目標建置不再報這兩處。和 hook 同一個 PR，在 hook 之前做。
   - 第 1 步：在 4 CPU 下量從頭建與增量建的耗時；從頭建超過 20 min，hook 先「只提示、不擋」上線，數字交主會話（10.2 第 2 點）。
   - 本機檢查兩類都涵蓋（Mac clang `-Wshadow`、Linux GCC＋警告閘），分文件段與建置段；主機不可用時降級；Linux 主機的讓位與每張卡一個 volume 見 10.2 第 2 點。
-  - `-Wshadow` 不在這批：和〈後續小事〉的「警告旗標收成共用函式」同一批。完成條件加 F6：合併前給使用者看設定的實際 diff、擋下／放行的測試輸入表，以及 Linux 主機的使用規則（10.2 第 2 點），使用者同意才算定案。第 1.1 節「第 2 步 hooks：不做」與第 7 節「不加 hooks」以本條為準。
+  - 對全部目標加 `-Wshadow` 旗標不在這批：和〈後續小事〉的「警告旗標收成共用函式」同一批（那兩處的修正在本批第 0 步）。完成條件加 F6：合併前給使用者看設定的實際 diff、擋下／放行的測試輸入表，以及 Linux 主機的使用規則（10.2 第 2 點），使用者同意才算定案。第 1.1 節「第 2 步 hooks：不做」與第 7 節「不加 hooks」以本條為準。
 - §2 的樹與表在 process-doc 的內容定下來時一起改；這次先在本節記錄。
 
 ### 10.6 量 token（使用者 12-19：「把量 token 的方法也寫進方案」）
