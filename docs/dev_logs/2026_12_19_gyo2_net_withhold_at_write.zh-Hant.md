@@ -29,13 +29,12 @@ Owner：任務卡「net 伺服器訊息就緒前排除（Q3=A）」（GYO2 主�
   - wg-g4：規則延到 tick 40；「之後不再計」的基準點改成讀到 resync 之後。
   - 原本守的性質用突變確認仍由它們守著（核准頁第 3 節）。
 - **公開標頭**：主會話判「不算牽動公開 API」（宣告第 5 節）。新欄位有預設值。
+- **純淨 Code Review**（Fable 5.2／high）：High 0、Medium 3、Low 6，沒有 bug。修了 M2（release 只對 hold 過的）、M3（`ReadyFor` 移到內部標頭 `src/ServerReady.hpp`，三處共用）、M1 的最小版（具名 `ReadyConnection`、`readyConnections`、`lower_bound`）、L1（文件寫明判定在 `CollectServerMessages` 收進 outbox 時）、L2（抽成 `ShareOf`）、L4（premise 改查 `ServerHost::EpochOf`）、L5 的一部分。M1 不改成 watermark：每則帶收件者的形狀和 replicon、lightyear 同型。逐條在核准頁第 5 節。
+- **recipient**：補突變時發現，World 的伺服器訊息沒有任何測試用到 recipient（寫入時的 recipient 過濾的突變存活）。加了一個案例，兩側的過濾都由它守。
 
 途中出過的錯：
 - `wg-paused-message-sent` 的 find 落在這次改的行上，第一次跑突變時對不上。照新程式改寫 find，意思不變。
 - 原本以為「`ready &&` 那一項」可以靠被拒的情境殺掉；讀程式發現被拒時 epoch 也會一起變，正常的 client 走不到。改成由測試直接送一則 resync 來造出這個狀態。
-
-- **純淨 Code Review**（Fable 5.2／high）：High 0、Medium 3、Low 6，沒有 bug。修了 M2（release 只對 hold 過的）、M3（`ReadyFor` 移到內部標頭 `src/ServerReady.hpp`，三處共用）、M1 的最小版（具名 `ReadyConnection`、`readyConnections`、`lower_bound`）、L1（文件寫明判定在 `CollectServerMessages` 收進 outbox 時）、L2（抽成 `ShareOf`）、L4（premise 改查 `ServerHost::EpochOf`）、L5 的一部分。M1 不改成 watermark：每則帶收件者的形狀和 replicon、lightyear 同型。逐條在核准頁第 5 節。
-- **recipient**：補突變時發現，World 的伺服器訊息沒有任何測試用到 recipient（寫入時的 recipient 過濾的突變存活）。加了一個案例，兩側的過濾都由它守。
 
 ## 驗證
 

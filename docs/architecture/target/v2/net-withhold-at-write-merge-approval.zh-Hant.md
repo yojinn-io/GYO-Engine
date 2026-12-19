@@ -86,7 +86,7 @@
 | L6 沒有多 Peer、recipient | **recipient 補案例**：寫入時的 recipient 過濾的突變存活（沒有測試用到 recipient），加了「with a recipient」案例（第 2 節）。多 Peer 不加：逐連線的判定由 #540 的 `[nt-r1-neighbours]`（兩個 client，送出數等於就緒後寫的數）守 |
 
 審查修正後：`gyo_net_tests` 312/312；突變重跑見第 4 節。
-- L1 三平台：（待填）
+- L1 三平台：`ec0ac4808` 上手動觸發 run 50489338695，`L1 / linux-x64`、`L1 / windows-x64`、`L1 / macos-arm64` 都 success（`f797235d3` 的 run 50487808588 被較新的觸發取消）。merge #540 之後再跑一次。
 - #540 合併後：merge origin/master、重跑 `nt-outbox-taken-per-peer`：（待填）
 
 ## 6. 後續（交主會話判斷是否登記〈後續小事〉）
