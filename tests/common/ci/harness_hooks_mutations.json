@@ -1,0 +1,226 @@
+{
+ "version": 1,
+ "description": "Clause mutants of v8-arch-gyo2-harness-hooks (docs/architecture/target/v2/harness-hooks-declaration.zh-Hant.md): the push gate, the local check's verdicts, the host's give-way and the time box. A mutant is killed only when the named case fails. Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <any existing directory> --catalog tests/common/ci/harness_hooks_mutations.json (no target is built; remove __pycache__ under tests/common/ci and build/ first).",
+ "mutants": [
+  {
+   "id": "hh-gate-passes-without-record",
+   "what": "the push gate lets a tree without a passed record through",
+   "file": "build/ci/local/local_check.py",
+   "find": "        if not any(entry[\"tree\"] == tree for entry in records.passed()):",
+   "replace": "        if False and not any(entry[\"tree\"] == tree for entry in records.passed()):",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_push_without_a_record_is_blocked ",
+   "guards": [
+    "harness-hooks-declaration 3.3"
+   ]
+  },
+  {
+   "id": "hh-gate-trusts-failed-record",
+   "what": "the push gate takes any record of the tree, failed or not",
+   "file": "build/ci/local/local_check.py",
+   "find": "        return [entry for entry in self.read(\"records\") if entry.get(\"passed\")]",
+   "replace": "        return self.read(\"records\")",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_failed_record_does_not_open_the_gate ",
+   "guards": [
+    "harness-hooks-declaration 3.3"
+   ]
+  },
+  {
+   "id": "hh-hint-decides-permission",
+   "what": "the gate that does not block yet also decides the permission (allow) instead of leaving the normal flow",
+   "file": "build/ci/local/local_check.py",
+   "find": "    print(json.dumps({\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"additionalContext\":",
+   "replace": "    print(json.dumps({\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"allow\", \"additionalContext\":",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_hook_not_yet_blocking_lets_the_push_go_tells_claude_and_logs ",
+   "guards": [
+    "harness-hooks-declaration 6.1"
+   ]
+  },
+  {
+   "id": "hh-documents-fail",
+   "what": "document findings fail the check while they are to be reported only",
+   "file": "build/ci/local/local_check.py",
+   "find": "    entry[\"passed\"] = entry[\"build\"] != \"failed\"",
+   "replace": "    entry[\"passed\"] = entry[\"build\"] != \"failed\" and not entry[\"documents\"]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_document_findings_are_reported_without_failing ",
+   "guards": [
+    "harness-hooks-declaration 3.1"
+   ]
+  },
+  {
+   "id": "hh-linux-failure-passes",
+   "what": "a failed Linux build, warning or test passes the check",
+   "file": "build/ci/local/local_check.py",
+   "find": "            if mac_blocks or entry[\"linux\"][\"result\"] == \"failed\":",
+   "replace": "            if mac_blocks:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_linux_failure_fails ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-host-ignores-mutation-caps",
+   "what": "the check starts without counting the running mutation containers' CPU caps",
+   "file": "build/ci/local/local_check.py",
+   "find": "            if not self.check_running() and self.busy_cpus() + self.linux[\"cpus\"] <= self.linux[\"host_cpus\"]:",
+   "replace": "            if not self.check_running() and self.linux[\"cpus\"] <= self.linux[\"host_cpus\"]:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_mutation_caps_with_four_more_above_sixteen_queue_then_degrade ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-unreachable-not-degraded",
+   "what": "an unanswered docker context counts as reachable",
+   "file": "build/ci/local/local_check.py",
+   "find": "        except subprocess.TimeoutExpired:\n            return False",
+   "replace": "        except subprocess.TimeoutExpired:\n            return True",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_an_unanswered_connection_is_unreachable ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-lru-removes-shared-cache",
+   "what": "making room may delete the shared ccache volume",
+   "file": "build/ci/local/local_check.py",
+   "find": "                             if name not in (volume, self.linux[\"ccache_volume\"])),",
+   "replace": "                             if name != volume),",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_no_room_after_removing_every_check_volume_degrades ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-docs-change-builds",
+   "what": "a change only under docs/ is built",
+   "file": "build/ci/local/local_check.py",
+   "find": "    return bool(paths) and all(ci_scope.is_documentation(path) for path in paths)",
+   "replace": "    return False",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_documentation_change_builds_nothing ",
+   "guards": [
+    "harness-hooks-declaration 3.2"
+   ]
+  },
+  {
+   "id": "hh-waiting-counts-as-work",
+   "what": "the time box counts long gaps (waiting) as work",
+   "file": "build/ci/local/hint_hook.py",
+   "find": "    return sum(later - earlier for earlier, later in zip(stamps, stamps[1:]) if later - earlier <= gap)",
+   "replace": "    return sum(later - earlier for earlier, later in zip(stamps, stamps[1:]))",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_hint_hook.py"
+   ],
+   "expect": "(FAIL|ERROR): test_gaps_longer_than_the_limit_are_waiting ",
+   "guards": [
+    "harness-hooks-declaration 4"
+   ]
+  }
+ ]
+}

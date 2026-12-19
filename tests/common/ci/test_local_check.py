@@ -195,6 +195,13 @@ class CheckTests(WorkspaceTest):
         self.assertTrue(entry["passed"])
         mac.assert_not_called()
 
+    def test_document_findings_are_reported_without_failing(self):
+        self.ws.write("docs/architecture/target/v2/new.md", "# no marker\n")
+        self.ws.commit("docs")
+        entry, _, _ = self.run_check(None, None)
+        self.assertTrue(entry["documents"])
+        self.assertTrue(entry["passed"])
+
     def test_uncommitted_changes_reach_no_verdict(self):
         self.ws.write("src/a.cpp", "int c;\n")
         with self.assertRaises(local_check.CheckError):
