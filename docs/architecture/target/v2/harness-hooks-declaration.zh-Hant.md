@@ -65,11 +65,11 @@ git push（Claude Code 的 Bash）
 ### 3.3 hook：放 Claude Code，不放 git
 
 - **位置**：repo 的 `.claude/settings.json`，`PreToolUse`、matcher `Bash`，指令裡有 `git … push` 才判。
-- **Claude Code 的 hook 從啟動該會話的 project 目錄讀**（~~從主 checkout 讀~~；12-20 #545 合併後實測（`v8-arch-gyo2-hook-redirect`，HANDOFF `-1220-hook-reads-launcher-dir`）：本卡（由主會話開的卡，合併前開、沒有重開）跑 `git push --dry-run`，hook 在同一會話就生效，執行的是 `GYO-Engine-rederive`（主會話的工作樹，detached 在 `d7c0a3238`）的 `local_check.py`，不是主 checkout 的。推論 `${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄：**未直接證實**（Bash 裡讀不到這個變數，是從注入訊息裡的路徑推出來的）。由主會話開的卡讀主會話的工作樹，從主 checkout 開的會話讀主 checkout；兩處都靠主會話在合併後跟上 origin/master）（12-20 修訂 1；實作第一步照官方文件核對時發現，主會話判）：
-  - 官方文件：桌面版 App 的工作樹會話從**主 checkout 的根目錄**讀 settings 與 hooks，`${CLAUDE_PROJECT_DIR}` 也指向那裡（code.claude.com/docs/en/worktrees.md、settings.md）。卡片都是桌面版的工作樹會話，所以生效與否看主 checkout，和卡的分支無關；hook 執行的 `local_check.py` 也是主 checkout 那一份。hook 收到的 `cwd` 是卡的工作樹，檢查對象與 tree hash 不受影響。
+- **Claude Code 的 hook 從啟動該會話的 project 目錄讀**（~~從主 checkout 讀~~；12-20 #545 合併後實測（`v8-arch-gyo2-hook-redirect`，HANDOFF `-1220-hook-reads-launcher-dir`）：本卡（由主會話開的卡，合併前開、沒有重開）跑 `git push --dry-run`，hook 在同一會話就生效，執行的是 `GYO-Engine-rederive`（主會話的工作樹，detached 在 `d7c0a3238`）的 `local_check.py`，不是主 checkout 的。推論 `${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄：**未直接證實**（Bash 裡讀不到這個變數，是從注入訊息裡的路徑推出來的）。由主會話開的卡讀主會話的工作樹（實測），從主 checkout 開的會話讀主 checkout（**未確認**，只是照同一推論）；兩處都靠主會話在合併後跟上 origin/master）（12-20 修訂 1；實作第一步照官方文件核對時發現，主會話判）：
+  - **以下兩點是官方文件的說法，與 12-20 實測不符**（實測只有一個樣本：由主會話開的卡讀的是主會話的工作樹）：官方文件：桌面版 App 的工作樹會話從**主 checkout 的根目錄**讀 settings 與 hooks，`${CLAUDE_PROJECT_DIR}` 也指向那裡（code.claude.com/docs/en/worktrees.md、settings.md）。卡片都是桌面版的工作樹會話，所以生效與否看主 checkout，和卡的分支無關；hook 執行的 `local_check.py` 也是主 checkout 那一份。hook 收到的 `cwd` 是卡的工作樹，檢查對象與 tree hash 不受影響。
   - 原本寫的「設定跟著分支走、工作樹一跟上 master 就生效」不成立。
   - 主會話每次合併任何 PR 之後，對主 checkout 做 `git -C <主 checkout> merge --ff-only origin/master`；條件是主 checkout 在 master 上、沒有未提交的改動，不符合就跳過並記下，不 stash、不切分支。不分 PR 有沒有改到 hook，每次都做（主會話 12-20，HANDOFF `-1220-main-checkout-ff`）。
-  - 代價：主 checkout 有未提交的改動或不在 master 時，hook 停在舊版，直到下一次跟上。
+  - 代價：讀 hook 的那個目錄（實測：開卡會話的工作樹；主 checkout 開的會話讀主 checkout，**未確認**）有未提交的改動、不在最新的 master 時，hook 就是那個版本，直到下一次跟上。
 - **為什麼不用 git 的 pre-push**：pre-commit、husky、lefthook 這類成熟方案都靠每個 clone 各自安裝（`pre-commit install`、`core.hooksPath`），忘了裝就默默不生效，正是 decision-record 4.2 說的「寫成原則就常沒觸發」。Claude Code 的 hook 不用安裝，但要主 checkout 跟上（上一點）；跟上這一步由主會話在合併步驟裡固定做，不靠記得。代價：使用者自己在終端機 push 不經這支 hook（使用者很少 push；L1 仍是 gate）。
 - **只判紀錄**：讀 HEAD 的 tree hash，查 `records.jsonl`。每個 tree 都要有自己的紀錄，因為文件段每個 tree 都跑（12-20 修訂 1：建置段的豁免與沿用在 `run` 裡做，只改文件時 `run` 數秒就完成）。擋下時說明要跑什麼指令；不自動跑、不改寫指令。
 - **不防誤用**：別名、腳本裡的 push 不另外攔（no-guards-against-misuse）；只守流程照做時的正常寫法。~~`git -C x push`~~（修訂 4：`-C`、`cd`、環境變數前綴照解析，第 3.4 節）
@@ -98,6 +98,7 @@ git push（Claude Code 的 Bash）
   - 真的要擋時（`gate.blocking` 為 true）用輸出的 `permissionDecision: "deny"`＋exit 0，不靠 exit 2。
 - **多行指令與 heredoc**：只在引號外的換行切開，heredoc 的本文跳過。`git commit -m "…\ngit push origin master …"` 不再被當成 push（會汙染機制台帳的「誤擋」數）。
 - **兩個 run 同時看到主機空著**：用固定名稱的容器 `gyo-localcheck-lock` 當名額（`docker create` 同名只有一個會成功），拿到名額才建 volume、跑檢查；結束時（含逾時、被中止）收掉容器並放開名額。名額的容器超過 `run_seconds + queue_seconds` 還在，當成被殺掉的檢查留下的，刪掉再拿。
+- **重導向**（12-20 `v8-arch-gyo2-hook-redirect` 追加）：`>`、`>>`、`<`、`>&`、`&>` 這類不切段，跳過它的目標；緊貼在符號前的 fd（`2>&1` 的 `2`、`{fd}>` 的 `{fd}`）不是 refspec，隔了空白的數字（`git push origin 2 >log`）是。
 - **`--delete`、`-d`、`--tags`** 不判 revision；`if …; then git push`、`time git push` 判得到；`(cd sub && …); git push` 括號結束後回到原目錄。
 - **在前景跑 `run` 會被砍**：擋下的訊息寫明在背景跑、用主 checkout 的絕對路徑。`run` 收到 SIGTERM 時照樣收掉主機上的容器與名額（Linux 段改在主執行緒跑，Mac 段在背景執行緒）。
 - **Mac 段的例外**（例如 cmake 不在 PATH）記成 Mac 段失敗（`setup`），不讓整個 `run` 沒有判定。

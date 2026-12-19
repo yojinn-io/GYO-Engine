@@ -541,22 +541,51 @@ def is_redirection(token: str) -> bool:
     return bool(set(token) & set("<>")) and set(token) <= set("<>&|")
 
 
+DESCRIPTOR = re.compile(r"(\d+|\{[A-Za-z_][A-Za-z0-9_]*\})(?=[<>])")
+
+
+def without_descriptors(command: str) -> str:
+    """The command line without the file descriptors written onto a redirection (the 2 of 2>&1, {fd} of {fd}>log),
+    outside quotes. Only a descriptor touching its operator is one: `git push origin 2 >log` pushes 2."""
+    kept, quote, index = [], None, 0
+    while index < len(command):
+        character = command[index]
+        if quote:
+            if character == "\\" and quote == '"':
+                kept.append(command[index:index + 2])
+                index += 2
+                continue
+            quote = None if character == quote else quote
+        elif character in "'\"":
+            quote = character
+        elif character == "\\":
+            kept.append(command[index:index + 2])
+            index += 2
+            continue
+        elif index == 0 or command[index - 1] in " \t\n();|&<>":
+            match = DESCRIPTOR.match(command, index)
+            if match:
+                index = match.end()
+                continue
+        kept.append(character)
+        index += 1
+    return "".join(kept)
+
+
 def command_segments(command: str) -> list[tuple[str, list[str]]]:
     """The simple commands of a Bash command line, split at its operators and line ends outside quotes, each with
-    the operator that ended it. Redirections are left out of the words: the operator, the file descriptor number
-    written before it and the target after it."""
-    lexer = shlex.shlex(without_heredocs(command), posix=True, punctuation_chars="();<>|&\n")
+    the operator that ended it. Redirections are left out of the words: their descriptor, operator and target."""
+    text = without_descriptors(without_heredocs(command))
+    lexer = shlex.shlex(text, posix=True, punctuation_chars="();<>|&\n")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
     try:
         tokens = list(lexer)
     except ValueError:
-        tokens = without_heredocs(command).split()
+        tokens = text.split()
     segments, words, target = [], [], False
     for token in tokens + [";"]:
         if token and set(token) <= set("();<>|&\n") and is_redirection(token):
-            if words and words[-1].isdigit():
-                words.pop()  # the descriptor of 2>&1: the lexer cuts it off its operator
             target = True
         elif token and set(token) <= set("();<>|&\n"):
             segments.append((token, words))

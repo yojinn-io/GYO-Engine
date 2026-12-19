@@ -88,7 +88,7 @@ git push（Bash）：判每個被推的 revision（refspec 的來源；沒寫是
 
 - **不經這支 hook 的情形**（主會話 12-20 要求寫明）：
   1. **使用者從終端機 push**：不經 Claude Code，不判。L1 仍是 gate。
-  2. **hook 從啟動該會話的 project 目錄讀**（~~從主 checkout 讀~~）：12-20 #545 合併後實測（`v8-arch-gyo2-hook-redirect`，HANDOFF `-1220-hook-reads-launcher-dir`）：本卡（由主會話開的卡，合併前開、沒有重開）跑 `git push --dry-run`，hook 在同一會話就生效，執行的是 `GYO-Engine-rederive`（主會話的工作樹，detached 在 `d7c0a3238`）的 `local_check.py`，不是主 checkout 的。推論 `${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄：**未直接證實**（Bash 裡讀不到這個變數，是從注入訊息裡的路徑推出來的）。由主會話開的卡讀主會話的工作樹（`GYO-Engine-rederive`），從主 checkout 開的會話讀主 checkout；兩處都靠主會話每次合併後跟上 origin/master（HANDOFF `-1220-main-checkout-ff`、`-1220-hook-reads-launcher-dir`）。**那個目錄有未提交的改動、不在最新的 master，或停在別的分支時，hook 就是那個版本**，直到下一次跟上。
+  2. **hook 從啟動該會話的 project 目錄讀**（~~從主 checkout 讀~~）：12-20 #545 合併後實測（`v8-arch-gyo2-hook-redirect`，HANDOFF `-1220-hook-reads-launcher-dir`）：本卡（由主會話開的卡，合併前開、沒有重開）跑 `git push --dry-run`，hook 在同一會話就生效，執行的是 `GYO-Engine-rederive`（主會話的工作樹，detached 在 `d7c0a3238`）的 `local_check.py`，不是主 checkout 的。推論 `${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄：**未直接證實**（Bash 裡讀不到這個變數，是從注入訊息裡的路徑推出來的）。由主會話開的卡讀主會話的工作樹（`GYO-Engine-rederive`，實測），從主 checkout 開的會話讀主 checkout（**未確認**，只是照同一推論；唯一的實測已和官方文件不符）；兩處都靠主會話每次合併後跟上 origin/master（HANDOFF `-1220-main-checkout-ff`、`-1220-hook-reads-launcher-dir`）。**那個目錄有未提交的改動、不在最新的 master，或停在別的分支時，hook 就是那個版本**，直到下一次跟上。
   3. git 別名（例：`git p`）、`bash -c "…"`、`command git push`、腳本或 Makefile 裡的 push：不攔（不防誤用）。
 
 ### 1.3 Linux 主機的使用規則與 Mac 的負載
@@ -153,7 +153,7 @@ git push（Bash）：判每個被推的 revision（refspec 的來源；沒寫是
 ```
 
 - 改完：`tests/common/ci` 全過（`test_local_check.py` 42、`test_hint_hook.py` 9）；條款突變 13/13 killed（修訂 5 後見第 4 節）。
-- ~~未確認（不變）：桌面版從主 checkout 讀 hook；只回 `additionalContext` 時照常走權限流程。主 checkout 跟上後在實際會話測。~~ 12-20 合併後實測：hook 從啟動該會話的 project 目錄讀（見 1.2 第 2 點）；只提示時注入文字照常出現、工具呼叫照常執行、沒有跳出權限確認，`blocks.jsonl` 記 `would_block=true`。
+- ~~未確認（不變）：桌面版從主 checkout 讀 hook；只回 `additionalContext` 時照常走權限流程。主 checkout 跟上後在實際會話測。~~ 12-20 合併後實測：hook 從啟動該會話的 project 目錄讀（見 1.2 第 2 點）；只提示時注入文字照常出現、工具呼叫照常執行，`blocks.jsonl` 記 `would_block=true`。**「照常走權限流程」仍未確認**：測的時候會話在 auto 模式，沒跳出權限確認也可能是 auto 模式直接放行，分不出來。
 
 ## 4. 敵對式檢查
 
