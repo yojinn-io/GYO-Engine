@@ -51,28 +51,32 @@ def guarded(text: str | None) -> dict[str, dict]:
     return {mutant["id"]: mutant for mutant in mutants if isinstance(mutant, dict) and mutant.get("guards")}
 
 
-def weakened_guards(root: Path, base: str, head: str, path: str) -> list[str]:
-    """Guarding mutants a list change deletes, unguards, or whose expectation it changes. A changed expectation
-    counts as loosened: whether a new pattern accepts only what the old one did cannot be decided here."""
+def guard_changes(root: Path, base: str, head: str, path: str) -> tuple[list[str], list[str]]:
+    """(weakened, to review) for one mutant list. Deleting a guarding mutant, or dropping its guards, always weakens
+    the check. A changed `find` or `expect` may tighten it, follow a rewrite of the code or loosen it; a program
+    cannot tell which, so the main session judges each one before merging."""
     before = guarded(show(root, base, path))
     after_text = show(root, head, path)
     after = {mutant["id"]: mutant for mutant in (json.loads(after_text).get("mutants", []) if after_text else [])
              if isinstance(mutant, dict)}
-    reasons = []
+    weakened, review = [], []
     for identifier, mutant in before.items():
         now = after.get(identifier)
         if now is None:
-            reasons.append(f"{path}: guarding mutant {identifier} deleted")
+            weakened.append(f"{path}: guarding mutant {identifier} deleted")
         elif not now.get("guards"):
-            reasons.append(f"{path}: mutant {identifier} no longer guards {mutant['guards']}")
-        elif now.get("expect") != mutant.get("expect"):
-            reasons.append(f"{path}: expectation of guarding mutant {identifier} changed")
-    return reasons
+            weakened.append(f"{path}: mutant {identifier} no longer guards {mutant['guards']}")
+        else:
+            changed = [key for key in ("find", "expect") if now.get(key) != mutant.get(key)]
+            if changed:
+                review.append(f"{path}: {' and '.join(changed)} of guarding mutant {identifier} changed")
+    return weakened, review
 
 
-def rule_reasons(root: Path, base: str, head: str, rules: dict) -> list[str]:
+def rule_reasons(root: Path, base: str, head: str, rules: dict) -> tuple[list[str], list[str]]:
+    """(why the change is rule-class, guarding mutants the main session checks before merging)."""
     start = git(root, "merge-base", base, head).strip()
-    reasons = []
+    reasons, review = [], []
     for path in ci_scope.diff_paths(root, start, head):
         for kind in ("rule_text", "rule_programs"):
             entry = next((entry for entry in rules[kind] if matches(path, entry)), None)
@@ -81,8 +85,10 @@ def rule_reasons(root: Path, base: str, head: str, rules: dict) -> list[str]:
                 break
         else:
             if fnmatch.fnmatchcase(Path(path).name, rules["mutant_lists"]):
-                reasons.extend(weakened_guards(root, start, head, path))
-    return reasons
+                weakened, changed = guard_changes(root, start, head, path)
+                reasons.extend(weakened)
+                review.extend(changed)
+    return reasons, review
 
 
 def code_merges(root: Path, since: str, head: str) -> list[int]:
@@ -113,10 +119,16 @@ def main(argv=None) -> int:
     root = arguments.root.resolve()
 
     if arguments.command == "rule-class":
-        reasons = rule_reasons(root, arguments.base, arguments.head, json.loads(arguments.rules.read_text("utf-8")))
+        reasons, review = rule_reasons(root, arguments.base, arguments.head,
+                                       json.loads(arguments.rules.read_text("utf-8")))
         for reason in reasons:
             print(reason)
         print("rule-class: wait for the user's word" if reasons else "not rule-class")
+        if review:
+            print("for the main session to judge before merging (tightened, rewritten with the code, or loosened;"
+                  " loosened makes it rule-class):")
+            for item in review:
+                print(f"  {item}")
         return 1 if reasons else 0
     if arguments.command == "milestone":
         settings = json.loads(arguments.milestones.read_text("utf-8"))

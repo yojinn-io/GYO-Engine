@@ -245,7 +245,7 @@ harness 調整（gyo2 搬到 master 後開動）
   - **規則類 PR**（主會話 12-19 判，兩份審查都指出原清單漏了執行規則的程式）：原則是**動到規則文字、或會降低驗證強度的檔**都算。路徑清單：
     - 規則文字：`AGENTS.md`、`agents/`、`.claude/settings.json`、`.claude/agents/`、流程文件（D9 的 `card-flow.zh-Hant.md`）。
     - 執行規則的程式：hook 腳本與它呼叫的範圍判斷（`build/ci/common/ci_scope.py`）、`tools/cold_store.py`、`tools/cold_lookup.py`、`tools/merge_step.py`、`tools/rule_paths.json`；`build/ci/common/warning_gate.py` 與 `build/ci/common/warning_baseline.json`；突變 runner（`tests/common/mutation/` 的 `.py` 與 `builds.json`）；`tests/common/ci/`；`CMakePresets.json` 與警告旗標的共用函式（收成共用函式之後）；`.github/workflows/`。
-    - 可以機械判斷的條件（12-20 補，should 4）：刪掉或改弱帶 `guards` 的突變條目（`mutations*.json` 裡 `guards` 非空的條目被刪，或它的 `expect` 被放寬）也算規則類。
+    - 可以機械判斷的條件（12-20 補，should 4；同日主會話收窄，`-1220-guards-expect-review`）：刪掉帶 `guards` 的突變條目、或拿掉它的 `guards`，算規則類。改了它的 `expect` 或 `find` 不自動算：合併腳本列成「主會話核對清單」，主會話合併前判收緊／跟著程式改寫／放寬，判成放寬的才改算規則類。實測（`tools/merge_step.py`，#539 之後的 5 個 PR）：原本的寫法（`expect` 改了就當放寬）讓 #541 這種跟著程式改 `expect` 的 PR 也成了規則類；收窄後 #540（刪了 3 條帶 guards 的突變）仍是規則類，#541 只列進核對清單。實例在流程文件第 5.1 節。
     - **怎麼守**（使用者 12-19：規則類的改動 hook 攔不住，靠 Agent 審查與對抗）：防線不是攔截，是合併權限。
       - 合併步驟的腳本拿 PR 改動的路徑對照上面的清單，對中就拒絕用常設授權合併，改等使用者說「合併」。這一步只判「是不是規則類」，可以機械判斷。
       - **腳本由誰做**（主會話 12-20 判，敵對式檢查第 2 次 B1：原本沒有任何一批負責）：`tools/merge_step.py` 由 `harness-process-doc` 那批做，負責三件：規則類的路徑判斷、里程碑計數（10.5）、呼叫 `cold_store`（10.9）。**落地之前**：規則類 PR 由主會話手動對清單；里程碑的 23 個 PR 由主會話手動數，數到就記在 HANDOFF 現況。

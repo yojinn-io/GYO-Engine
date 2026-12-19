@@ -128,7 +128,17 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項與
   3. 突變已分類（第 4.3 節）；
   4. `git merge-tree` 對當時的 master 乾淨。
 - **規則類 PR** 不在常設授權內，每次等使用者說「合併」：`python3 tools/merge_step.py rule-class --base origin/master --head <PR 的 head>` 結束碼 1 的就是。問「合併」之前固定跑一次敵對式檢查（Opus／high，只給成果物與元要求），結果附在 PR 上（`-1219-rule-pr-and-loop-close`）。清單漏掉的檔，由敵對式檢查與設計審查補抓，抓到就補進 `tools/rule_paths.json`。
-  - **後果要知道**：刪掉帶 `guards` 的突變條目、或改它的 `expect`，都算規則類（`expect` 改了就當作放寬，程式判斷不了新的正規式是否只收舊的收得到的字串）。12-20 用 #539 之後的 5 個 PR 實跑，#540、#541（健檢 H 收尾的清單修正）就落在這一類。
+  - **帶 `guards` 的突變條目**（`-1220-guards-expect-review`）：
+    - 刪掉它、或拿掉它的 `guards`：算規則類。刪除一定降低驗證強度。
+    - 改了它的 `expect` 或 `find`：不自動算規則類。`rule-class` 把這些條目列成「主會話核對清單」，不影響結束碼。主會話合併前逐條判斷是收緊、跟著程式改寫、還是放寬，結果記在核准頁；判成放寬的，那個 PR 改算規則類。理由：產品 PR 改程式時跟著改 `expect` 是常態；收緊還是放寬程式判不了。
+    - 實例（12-20，#539 之後的 5 個 PR）：
+      ```
+      #540（健檢 H 收尾）  規則類：刪了 3 條帶 guards 的突變（ei-not-default、nt-new-ledger-epoch-zero、lg-setlevel-unlocked），另動 tests/common/ci/；核對清單 7 條
+      #541（#540 後的再檢證）不是規則類；核對清單 1 條（wg-paused-message-sent 的 expect）
+      #542  規則類：突變 runner（tests/common/mutation/container_run.py）
+      #545  規則類：hook、ci_scope、tests/common/ci/
+      #546  規則類：AGENTS.md、agents/、.claude/agents/
+      ```
 - 動工前核准、方向、推翻決定、Engine 公開介面、封存，仍照舊由使用者定。
 
 ### 5.2 「L1 綠」的定義

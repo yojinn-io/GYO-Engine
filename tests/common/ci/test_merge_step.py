@@ -67,7 +67,10 @@ class Repository:
         self.base = git(self.root, "rev-parse", "HEAD")
 
     def reasons(self, head):
-        return merge_step.rule_reasons(self.root, "master", head, RULES)
+        return merge_step.rule_reasons(self.root, "master", head, RULES)[0]
+
+    def review(self, head):
+        return merge_step.rule_reasons(self.root, "master", head, RULES)[1]
 
     def close(self):
         self.temporary.cleanup()
@@ -98,9 +101,23 @@ class RuleClassTests(unittest.TestCase):
         reasons = self.repo.reasons(self.mutants_after(mutant("plain", guards=())))
         self.assertEqual(["tests/x/mutations.json: guarding mutant kept deleted"], reasons)
 
-    def test_changing_a_guarding_expectation_is_rule_class(self):
-        reasons = self.repo.reasons(self.mutants_after(mutant("kept", expect="FAIL"), mutant("plain", guards=())))
-        self.assertEqual(["tests/x/mutations.json: expectation of guarding mutant kept changed"], reasons)
+    def test_changing_a_guarding_expectation_is_listed_for_review_not_rule_class(self):
+        head = self.mutants_after(mutant("kept", expect="FAIL"), mutant("plain", guards=()))
+        self.assertEqual([], self.repo.reasons(head))
+        self.assertEqual(["tests/x/mutations.json: expect of guarding mutant kept changed"], self.repo.review(head))
+
+    def test_changing_a_guarding_find_is_listed_for_review(self):
+        changed = dict(mutant("kept"), find="c")
+        head = self.mutants_after(changed, mutant("plain", guards=()))
+        self.assertEqual(["tests/x/mutations.json: find of guarding mutant kept changed"], self.repo.review(head))
+
+    def test_the_review_list_does_not_change_the_exit_code(self):
+        head = self.mutants_after(mutant("kept", expect="FAIL"), mutant("plain", guards=()))
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = merge_step.main(["--root", str(self.repo.root), "rule-class", "--base", "master", "--head", head])
+        self.assertEqual(0, code)
+        self.assertIn("expect of guarding mutant kept changed", output.getvalue())
 
     def test_unguarding_a_mutant_is_rule_class(self):
         reasons = self.repo.reasons(self.mutants_after(mutant("kept", guards=()), mutant("plain", guards=())))
