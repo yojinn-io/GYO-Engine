@@ -375,7 +375,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
          - Apple clang：**4／4 抓到**，四次都由 `-Wshadow` 本身抓到（同一行）。`-Wshadow-all` 多開的 `-Wshadow-uncaptured-local`、`-Wshadow-field-in-constructor` 每個目標多出 6～22 條 MSVC 不報的警告；只開 `-Wshadow` 時多出 2 處（`PickupTests.cpp:812`、`SafehouseTests.cpp:512`，都是 structured binding；MSVC 沒報是從 L1 紀錄推定）。單一目標：全新目錄 configure 4～4.5 min、建置 1～3 min（`-j 6`）。
          - 腳本的錯（記下）：Mac 腳本原本用變數名比對，clang 的訊息不帶變數名，`results.json` 的 `caught` 全是 false；改用 file:line 判定。
          - **SDL3 增量建置失敗 3 次（主會話 12-19 要求查）**：不是隨機。對照 1（`8e1e9271e` 從頭建）成功；對照 2（`014d4fea4` 從頭建後增量到 `8e1e9271e`）在 `SDL_waylandvideo.c:513` 失敗，和實測相同。兩者之間 SDL 從 3.4.0 換成 3.4.22，增量建置裡 `wayland-generated-protocols/` 沒有重新產生（時間戳停在舊建置）。原因推定是 `plugins/sdl/CMakeLists.txt:46` 的 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`：保留壓縮檔的時間戳，CMake 的 CMP0135 寫明換 URL 後依賴它的東西可能不重建（3.24 起預設相反）。master 上 `plugins/sdl_gpu/shader_tool/cmake/Dependencies.cmake` 還有 5 處同樣寫法。
-       - **據此對本機檢查與 hook 的設計**（主會話 12-19 判；下面的讓位與建置目錄是本卡的設計，交主會話判）：
+       - **據此對本機檢查與 hook 的設計**（主會話 12-19 判；讓位與建置目錄是本卡的設計，主會話 12-19 核准，磁碟上限照下面的實測改）：
          - **內容**：兩類都涵蓋。Mac 的 clang＋`-Wshadow` 守 MSVC 類（1～3 min）；Linux 主機的 GCC＋`warning_gate.py` 守 GCC 類（增量 4～11 min）。依據：#540（12-19）又被 GCC 的 `-Wmissing-field-initializers` 擋下，Mac 抓不到這類；MSVC 類 Mac 加上 `-Wshadow` 抓得到。hook 要求同一個 tree 兩邊都有通過紀錄。
          - **`-Wshadow`**：只加 `-Wshadow`，不加 `-Wshadow-all`。和下一點「警告旗標收成共用函式」同一批，那 2 處 structured binding 也在那一批改掉。L1 的 macOS 因此和 MSVC 報同一類，多一道防線。
          - **增量建置的可靠性：修源頭**，排進 `harness-hooks` 的第 0 步（hook 之前做，同一個 PR）。
@@ -396,8 +396,16 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
          - **Linux 的增量建置目錄**：
            - 每張卡一個 volume：`gyo-localcheck-<卡的分支>`，同樣標籤。
              - 不共用一個：不同分支的卡輪流用，每次都等於跨分支增量。這次實測就是這種情形，每次 235～688 s，SDL 換版時還會壞。
-           - 上限 3 個 volume：每個約 12 GiB（`container_run` 實測的建置樹）。建第 4 個時刪掉最久沒用的。合併步驟裡刪該卡的 volume。
+           - ~~上限 3 個 volume~~ → **上限依實際空間算**（主會話 12-19：留至少 30% 餘量）。
+             - 實測（12-19，只經 `gyo-linux` context）：docker 根目錄 `/mnt/data`，`df` 92 G、已用 35 G、**可用 53 G**；`docker system df`：image 5 個 13.0 GB、容器 2 個 2.7 GB、volume 1 個、build cache 2.6 GB。
+             - 每個建置樹的大小：`container_run` 歷次記錄的 built tree 是 10.8～16.3 GiB，取 16 GiB 計。
+             - 規則：建新的本機檢查 volume 前，要「可用空間 − 16 GiB − ccache 上限」仍 ≥ 總量的 30%（約 28 G）。ccache 設 `CCACHE_MAXSIZE=5G`。
+             - **照現在的數字只放得下 1 個**：53 − 16 − 5 = 32 ≥ 28；放 2 個時 53 − 32 − 5 = 16 < 28。設計上「每張卡一個 volume」保留，但實際同時只有 1 個，換卡時 LRU 刪掉前一張卡的，等於跨分支增量（第 0 步修好之後，代價是 235～688 s 那一級的建置時間）。主機加大磁碟後依同一條式子自動變多，不改程式。
+             - 空間不夠時：只照 LRU 刪最久沒用的**本機檢查 volume**（標籤 `gyo.localcheck`）。不刪別人的容器、volume、image（例：`gyo-perf-hud-restyle`、`ollama`），也不刪突變的 volume；刪完仍不夠就停，報「主機磁碟不足」，不跳過檢查。
+             - 突變那邊不用另改：`container_run` 的 segment 數本來就依當下的可用空間算（`disk_count`，`container_run.py:122`），本機檢查佔掉的空間會讓它少開 segment。
+           - 合併步驟裡刪該卡的 volume。
            - 第一次建置的成本：另設一個共用的 ccache volume 來降低。要不要和 `mutation-cost` 的 ccache 共用，在 `mutation-cost` 實作時判。
+           - **主機使用規則**（主會話 12-19 要寫明）：現行規則是「主會話排順序、等通知才開、同時一個 seed、CPU 合計 ≤16」。hook 自動在主機上起容器，是這條規則之外**新增的一種用法**：本機檢查**不經主會話排程**，讓位靠固定預留（4 CPU／8 GiB 常駐預留、同名容器排隊、等 20 min 報「主機忙」）與上面的磁碟規則。這守得住 CPU 合計 ≤16，也不和 seed 搶（主會話判可以）。
            - 程式怎麼進去：不 bind mount（主機規則）。檢查時卡片還沒推送，所以用 `git bundle` 把 base 之後的 commit 經 stdin 送進容器，在 volume 裡的 clone fetch 後 checkout。
          - **Mac 的建置目錄**：用卡片工作樹自己的建置目錄（已有就增量）。只建這次 diff 涉及的目標，用 §2.1 的 CMake 解析找；解析不出就建全部，不略過。`-j 6`。
        - 實測決定要加哪些警告之後，同一批把警告旗標收成一個共用函式：現在 `-Wall -Wextra -Wpedantic`／`/W4 /permissive-` 在 132 個 CMakeLists／cmake 檔逐一複製，不收的話對齊一次要改 132 處（批次表〈後續小事〉，gyo2 `60e66ff9b`）。
@@ -408,7 +416,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
        - 做法方向：hook 不在 push 時跑整套檢查（會阻塞數分鐘），只確認「這個 tree 已有通過本機檢查的紀錄」（以 tree hash 為 key），沒有紀錄就擋下並說明原因；不自動改寫指令。實作時對照成熟方案（例：git 的 pre-push hook、pre-commit 框架），附出處。
        - 位置二選一，實作時判：Claude Code 的 hook（repo 的 `.claude/settings.json`，跟著版本走）或 git hook（`core.hooksPath`，人和 agent 都適用）。
        - 每個 hook 附「該擋」與「不該擋」的測試輸入；擋下時寫 log，供里程碑校準；長期沒擋過東西的拿掉。
-       - **完成條件**（主會話 12-19 F6）：合併前給使用者看兩樣：`.claude/settings.json`（或 git hook 設定）的實際 diff；擋下／放行的測試輸入表（哪些指令被擋、哪些放行）。
+       - **完成條件**（主會話 12-19 F6）：合併前給使用者看三樣，使用者同意才算定案：`.claude/settings.json`（或 git hook 設定）的實際 diff；擋下／放行的測試輸入表（哪些指令被擋、哪些放行）；上面的**主機使用規則**（本機檢查不經主會話排程、讓位靠固定預留、磁碟上限）。
        - 範圍：L1 會 skip 的 tree（例：只改文件）不要求本機檢查的紀錄。hook 直接呼叫 CI 用的那份範圍判斷，不在 hook 裡另寫一套（兩份會漸漸不一致）（主會話 12-19）。
        - 本機檢查的耗時（跟上 gyo2 後 tree 變了要重跑，所以耗時要和內容一起定）：**不在 Mac 實跑**（重負載要先取得使用者同意），先取既有資料：
          - 本機建置目錄的 `Testing/Temporary/CTestCostData.txt`（只讀）：`build/target/_build/test/` 那份停在 11-12、只有 153 個測試（現在約 339 個），**不夠用**。
@@ -525,7 +533,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 - `harness-hooks`：從「不做」改成「L1 前本機檢查定案後做，用來保證檢查一定被執行」（主會話 12-19 改判，10.2 第 2 點）。範圍只限本機檢查這一個 hook。
   - 第 0 步（主會話 12-19）：拿掉 6 處 `DOWNLOAD_EXTRACT_TIMESTAMP TRUE`，重做 SDL 的對照 2 要成功；和 hook 同一個 PR，在 hook 之前做。
   - 本機檢查兩類都涵蓋（Mac clang `-Wshadow`、Linux GCC＋警告閘）；Linux 主機的讓位與每張卡一個 volume 見 10.2 第 2 點。這要改 `container_run.py`，排在 `mutation-cost`、`mutation-select` 之後。
-  - `-Wshadow` 不在這批：和〈後續小事〉的「警告旗標收成共用函式」同一批。完成條件加 F6：合併前給使用者看設定的實際 diff 與擋下／放行的測試輸入表。第 1.1 節「第 2 步 hooks：不做」與第 7 節「不加 hooks」以本條為準。
+  - `-Wshadow` 不在這批：和〈後續小事〉的「警告旗標收成共用函式」同一批。完成條件加 F6：合併前給使用者看設定的實際 diff、擋下／放行的測試輸入表，以及 Linux 主機的使用規則（10.2 第 2 點），使用者同意才算定案。第 1.1 節「第 2 步 hooks：不做」與第 7 節「不加 hooks」以本條為準。
 - §2 的樹與表在 process-doc 的內容定下來時一起改；這次先在本節記錄。
 
 ### 10.6 量 token（使用者 12-19：「把量 token 的方法也寫進方案」）
