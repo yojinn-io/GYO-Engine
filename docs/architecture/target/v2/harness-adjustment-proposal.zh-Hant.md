@@ -60,6 +60,8 @@ harness 調整（gyo2 搬到 master 後開動）
 ├─ harness-rule-log-review     Opus／high   ｜規則對照整理 → 已完成（準備）
 ├─ harness-dead-refs           Opus／medium ｜斷參照、模型矛盾、D3 條文、斷參照掃一次
 ├─ harness-mutation-select     Opus／high   ｜突變選取照新原則做進工具＋三件清單修正
+├─ harness-mutation-cost       Opus／high   ｜分段按檔裝箱＋ccache，判定不變（研究 #538 §3.3）
+├─ harness-mutation-ledger     Opus／high   ｜結果台帳＋killed_by＋rolling（研究 #538 §2.4、§2.5；兩件待使用者定）
 ├─ harness-resident-trim       Opus／medium ｜navigator／gearbox 合併重複段、刪過渡條款、D2 兩行
 ├─ harness-process-doc         Opus／high   ｜流程收到一處＋經固定入口指路
 └─ harness-handoff-split       Opus／medium ｜HANDOFF 拆開（D1；和主會話約時段）
@@ -70,13 +72,15 @@ harness 調整（gyo2 搬到 master 後開動）
 | `harness-rule-log-review` | 本卡 Opus／high | 敵對式檢查 Opus／high（第 8 節） | — | 已完成 | — |
 | `harness-dead-refs` | 本卡 Opus／medium | 主會話讀 diff | — | 2 h | 斷參照的正確指向要改規則意思才能寫通（不是單純換節號）→ 停，交主會話 |
 | `harness-mutation-select` | 本卡 Opus／high | 設計審查 Opus／high（批次表每批固定一步）＋純淨 Code Review Opus／high（工具，非機制級，D3） | Opus／high：重放 #510、#505、#521、#392，逐類說明舊選、新不選的突變仍被什麼守住（改判定的檢證）；必含 #392 的 `gh-linear-flag-not-pushed`、#505 的 4 條（`kr-restore-no-maintain` 等）；#474 的 `pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot` 在對不到的狀態下必須報錯；反例逐類各一（獨立 helper、golden／fixture、刪除或改名的案例、command 型、包裝函式定義的目標、沒有 target 的清單、`find` 對不到與對到兩處；`origin/HEAD` 不存在時 `plan` 報錯） | 8～10 h | (1) 重放時上面任一條已知該選的沒選到 → 停；(2) 新選取比舊的多出一半以上（#392 以外）→ 停，交主會話看取捨；(3) 要改 runner 的判定（killed／stale 的意思）→ 停（改判定） |
+| `harness-mutation-cost` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high（工具，非機制級） | Opus／high：同一份子集（例：game 的 `PvpWorld.cpp`＋`ClientWorld.cpp`＋一個 header，約 100 條）新舊各跑一次，每條結果相同，記錄 segment-h | 3～4 h | 任何一條結果不同 → 停（這批不改判定）；ccache 在 Linux 主機的快取 volume 要超出主會話排定的 CPU／磁碟 → 停，交主會話 |
+| `harness-mutation-ledger` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high | Opus／high：用 `b910406cc` 的健檢結果當種子；拿 #527 重放，`pvp-stage-info-not-said` 要因 key 失效被選到（不靠第 3 種的整檔展開）；失效比例由正式實作重算 | 8～12 h | 使用者還沒定 #538 §7 的兩件（健檢改台帳＋rolling、key 選哪個）→ 不開工；key 的定義改了已核准的 `-1217-mutation-principle` 以外的判定 → 停，交使用者 |
 | `harness-resident-trim` | 本卡 Opus／medium（只合併、刪除，不寫新規則） | 主會話 | — | 1.5 h | 合併時發現兩處意思不同、要選一邊 → 停，交使用者 |
 | `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | 4 h | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
 | `harness-handoff-split` | 本卡 Opus／medium（`git mv` 部分 low） | 主會話（HANDOFF 的寫入者） | — | 2～3 h | 約好的時段內主會話仍有寫入、merge 有衝突 → 停，重約時段 |
 
 全計畫共通的停止條件：要動 AGENTS §1、推翻使用者決定 → 停，問使用者；搬 master 卡改了 `docs/architecture/target/v2/` 的路徑 → 停，先改本方案的路徑；任何一批超出估時 1.5 倍 → 停，回報。
 
-**先後**：搬到 master 之後，`dead-refs` 先做（D3 條文先生效，後面各批的審查照新條文）；`mutation-select`、`resident-trim` 接著；`process-doc`、`handoff-split` 在和主會話約好的同一時段落地。全部同一張 PR（#528），分 commit；PR 改指 master。
+**先後**：搬到 master 之後，`dead-refs` 先做（D3 條文先生效，後面各批的審查照新條文）；`mutation-select`、`resident-trim` 接著；`mutation-cost`、`mutation-ledger` 依序排在 `mutation-select` 之後（三批都改 `container_run.py`，不並行）；`process-doc`、`handoff-split` 在和主會話約好的同一時段落地。全部同一張 PR（#528），分 commit；PR 改指 master。
 
 **生效時間**（以「宣告核准的時點」為界）：
 - 本方案的 PR 合併**之後核准的宣告**照新規則（含新突變選取、流程文件）。
@@ -100,6 +104,8 @@ harness 調整（gyo2 搬到 master 後開動）
    - 只有 `target` 的：`target` 有任一案例被改。
    - 有 `command` 的：`{exe:NAME}` 當作 target，`--test-case=`／`-tc=` 當作 cases；`ctest -R` 的樣式比對測試名稱；`command` 裡的 repo 路徑有改也選。
 - 「只跑自己這一層」不另寫規則：三種都從這次的 diff 出發，沒動的層選不到。
+- **限界**：殺它的測試所依賴的程式變了（`pvp-stage-info-not-said` 這一類），三種都不保證選到。#527 選得到，是因為它剛好改了 `ClientTests.cpp` 案例外的 `struct Setup`（`b18fcb5de`，:410、:470），第 3 種把整檔展開；這是巧合。結構上的保障由 `harness-mutation-ledger` 的 key 失效與 rolling 提供（研究 #538 §2.2）。
+- **`killed_by` 之後**：`harness-mutation-ledger` 落地後，第 3 種改成「被改的案例 ∩ 台帳的 `killed_by`」，沒有紀錄的突變照上面的 glob；案例外的 fixture 改動仍算整檔（研究 #538 §2.5）。
 - 選取函式抽成一個模組，`container_run.py plan` 與本機 `run_mutations.py`（加 `--changed-since BASE`，印出選到的 id 與理由）共用，不再由卡片手選。`changed-files`、`catalogs`、`all` 保留。
 - 測試：`test_container_run.py` 補三種各自的正例與反例（上表檢證者的清單）。
 - 同批修四件（主會話轉自搬 master 卡，#529 宣告第 9 節；本卡已查證）：
