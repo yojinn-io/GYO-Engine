@@ -4,7 +4,7 @@
       {
         "matcher": "Bash",
         "hooks": [
-          {"type": "command", "command": "python3 \"${CLAUDE_PROJECT_DIR}/build/ci/local/local_check.py\" gate", "timeout": 60}
+          {"type": "command", "command": "f=\"${CLAUDE_PROJECT_DIR}/build/ci/local/local_check.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\" gate || exit 1", "timeout": 60}
         ]
       }
     ],
@@ -12,7 +12,7 @@
       {
         "matcher": "*",
         "hooks": [
-          {"type": "command", "command": "python3 \"${CLAUDE_PROJECT_DIR}/build/ci/local/hint_hook.py\" tool-done", "timeout": 10}
+          {"type": "command", "command": "f=\"${CLAUDE_PROJECT_DIR}/build/ci/local/hint_hook.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\" tool-done || exit 1", "timeout": 10}
         ]
       }
     ],
@@ -20,7 +20,7 @@
       {
         "matcher": "compact",
         "hooks": [
-          {"type": "command", "command": "python3 \"${CLAUDE_PROJECT_DIR}/build/ci/local/hint_hook.py\" session-start", "timeout": 10}
+          {"type": "command", "command": "f=\"${CLAUDE_PROJECT_DIR}/build/ci/local/hint_hook.py\"; [ -f \"$f\" ] || exit 0; python3 \"$f\" session-start || exit 1", "timeout": 10}
         ]
       }
     ]

@@ -37,6 +37,7 @@
     "platform": "linux-x64",
     "test_label": "cpu",
     "container": "gyo-localcheck-run",
+    "lock": "gyo-localcheck-lock",
     "label": "gyo.localcheck",
     "mutation_label": "gyo.mutation.name",
     "volume_prefix": "gyo-localcheck-",

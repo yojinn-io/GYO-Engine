@@ -1,5 +1,6 @@
 """Pin the push gate and the local check's verdicts: what is blocked, what passes, when the host is given up."""
 
+import datetime
 import io
 import json
 from pathlib import Path
@@ -79,6 +80,15 @@ class PushDetectionTests(unittest.TestCase):
             "(cd card && git push)": [("card", ["HEAD"])],
             "GIT_TRACE=1 git push": [(None, ["HEAD"])],
             "git fetch -q && git merge -q origin/master && git push -q": [(None, ["HEAD"])],
+            "git push origin --delete old": [(None, [])],
+            "git push --tags": [(None, [])],
+            "if true; then git push; fi": [(None, ["HEAD"])],
+            "time git push": [(None, ["HEAD"])],
+            "(cd sub && ls); git push": [(None, ["HEAD"])],
+            "git status\ngit push origin y": [(None, ["y"])],
+            'git commit -m "fix\ngit push origin master later"': [],
+            "gh pr create --body \"$(cat <<'EOF'\ngit push origin feature\nEOF\n)\"": [],
+            "cat <<EOF > notes\ngit push x\nEOF\ngit push": [(None, ["HEAD"])],
             "git status": [],
             "echo git push": [],
             "echo 'a; git push x'": [],
@@ -141,12 +151,14 @@ class GateTests(WorkspaceTest):
         return io.StringIO(json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push"},
                                        "cwd": str(self.ws.repo), "session_id": "s"}))
 
-    def test_the_blocking_hook_blocks_with_exit_2_and_logs(self):
+    def test_the_blocking_hook_denies_by_its_output_not_its_exit_code_and_logs(self):
         with mock.patch.dict(local_check.SETTINGS["gate"], {"blocking": True}), \
-             mock.patch("sys.stderr", new=io.StringIO()) as stderr:
+             mock.patch("sys.stdout", new=io.StringIO()) as stdout:
             code = local_check.gate(self.push_event(), self.ws.repo, lambda repository: self.ws.records)
-        self.assertEqual(code, 2)
-        self.assertIn(str(local_check.HERE / "local_check.py") + " run", stderr.getvalue())
+        self.assertEqual(code, 0)
+        output = json.loads(stdout.getvalue())["hookSpecificOutput"]
+        self.assertEqual(output["permissionDecision"], "deny")
+        self.assertIn(str(local_check.HERE / "local_check.py") + " run", output["permissionDecisionReason"])
         self.assertEqual([entry["would_block"] for entry in self.ws.records.read("blocks")], [False])
 
     def test_the_hook_not_yet_blocking_lets_the_push_go_tells_claude_and_logs(self):
@@ -164,6 +176,14 @@ class GateTests(WorkspaceTest):
         code = local_check.gate(io.StringIO(json.dumps(event)), self.ws.repo, lambda repository: self.ws.records)
         self.assertEqual(code, 0)
         self.assertEqual(self.ws.records.read("blocks"), [])
+
+
+class RecordTests(WorkspaceTest):
+    def test_a_broken_line_is_skipped(self):
+        self.passed()
+        with open(self.ws.records.path("records"), "a", encoding="utf-8") as stream:
+            stream.write('{"tree": "cut by a cra\n')
+        self.assertEqual(len(self.ws.records.passed()), 1)
 
 
 class ReuseTests(WorkspaceTest):
@@ -291,7 +311,7 @@ class FakeDocker:
         return subprocess.CompletedProcess(args, code, text if isinstance(text, bytes) else text.encode(), b"")
 
 
-LINUX = dict(local_check.SETTINGS["linux"], container="check", label="checks", mutation_label="mutation",
+LINUX = dict(local_check.SETTINGS["linux"], container="check", lock="lock", label="checks", mutation_label="mutation",
              volume_prefix="checks-", cpus=4, host_cpus=16, queue_seconds=1200, poll_seconds=30)
 
 
@@ -308,18 +328,42 @@ class HostTests(unittest.TestCase):
 
     def test_the_check_waits_for_the_running_check(self):
         running = iter(["check", ""])
-        docker = FakeDocker(ps=lambda args, options: next(running) if "name=^check$" in args else "")
-        self.assertIsNone(host(docker).wait_turn())
+        docker = FakeDocker(ps=lambda args, options: next(running) if "name=^check$" in args else "",
+                            inspect=lambda args, options: (1, ""))
+        self.assertIsNone(host(docker).wait_turn("image"))
 
     def test_mutation_caps_with_four_more_above_sixteen_queue_then_degrade(self):
         docker = FakeDocker(ps=lambda args, options: "mut-a mut-b" if "label=mutation" in args else "",
                             inspect=lambda args, options: str(int(7e9)))
-        self.assertEqual(host(docker, queue_seconds=60).wait_turn(), "queue")
+        self.assertEqual(host(docker, queue_seconds=60).wait_turn("image"), "queue")
 
     def test_mutation_caps_leaving_four_cpus_do_not_queue(self):
         docker = FakeDocker(ps=lambda args, options: "mut-a" if "label=mutation" in args else "",
-                            inspect=lambda args, options: str(int(12e9)))
-        self.assertIsNone(host(docker).wait_turn())
+                            inspect=lambda args, options: str(int(12e9)) if "lock" not in args else (1, ""))
+        self.assertIsNone(host(docker).wait_turn("image"))
+
+    def test_a_slot_taken_by_another_check_queues_then_degrades(self):
+        docker = FakeDocker(inspect=lambda args, options: (1, ""), create=lambda args, options: (1, "name in use"))
+        self.assertEqual(host(docker, queue_seconds=60).wait_turn("image"), "queue")
+
+    def test_the_slot_is_a_container_of_a_fixed_name(self):
+        docker = FakeDocker(inspect=lambda args, options: (1, ""))
+        self.assertIsNone(host(docker).wait_turn("image"))
+        self.assertIn(["create", "--name", "lock"], [call[:3] for call in docker.calls])
+
+    def test_a_slot_left_by_a_killed_check_is_freed(self):
+        docker = FakeDocker(inspect=lambda args, options: "2026-12-20T00:00:00.123456789Z")
+        checker = host(docker)
+        checker.wall = lambda: datetime.datetime(2026, 12, 21, tzinfo=datetime.timezone.utc).timestamp()
+        self.assertIsNone(checker.wait_turn("image"))
+        self.assertIn(["rm", "-f", "lock"], docker.calls)
+
+    def test_a_recent_slot_is_not_freed(self):
+        docker = FakeDocker(inspect=lambda args, options: "2026-12-20T00:00:00Z", create=lambda a, o: (1, ""))
+        checker = host(docker, queue_seconds=60)
+        checker.wall = lambda: datetime.datetime(2026, 12, 20, 0, 10, tzinfo=datetime.timezone.utc).timestamp()
+        self.assertEqual(checker.wait_turn("image"), "queue")
+        self.assertNotIn(["rm", "-f", "lock"], docker.calls)
 
     def test_an_uncapped_mutation_container_counts_as_the_whole_host(self):
         docker = FakeDocker(ps=lambda args, options: "mut-seed", inspect=lambda args, options: "0")
@@ -396,8 +440,8 @@ class LinuxSegmentTests(unittest.TestCase):
             return f"Avail Size\n{90 << 30} {100 << 30}"
 
         docker = FakeDocker(version=lambda args, options: "27", ps=lambda args, options: "",
-                            image=lambda args, options: "", volume=lambda args, options: "", kill=lambda a, o: "",
-                            run=docker_run)
+                            inspect=lambda args, options: (1, ""), image=lambda args, options: "",
+                            volume=lambda args, options: "", kill=lambda a, o: "", run=docker_run)
         self.docker = docker
         return local_check.linux_segment(self.ws.repository, host(docker), self.logs, self.ws.records), docker
 
@@ -419,14 +463,24 @@ class LinuxSegmentTests(unittest.TestCase):
         result, _ = self.segment("1 1 1 1 1 5")
         self.assertEqual((result["result"], result["reason"]), ("degraded", "network"))
 
-    def test_a_run_past_its_time_reaches_no_verdict_and_kills_the_container(self):
+    def test_a_run_past_its_time_reaches_no_verdict_and_leaves_nothing_on_the_host(self):
         with self.assertRaises(local_check.CheckError):
             self.segment(run=lambda args, options: subprocess.TimeoutExpired(args, options["timeout"]))
         self.assertIn(["kill", "check"], self.docker.calls)
+        self.assertIn(["rm", "-f", "lock"], self.docker.calls)
+
+    def test_a_stopped_check_leaves_nothing_on_the_host(self):
+        def stopped(args, options):
+            raise SystemExit(143)  # SIGTERM, as main() turns it
+
+        with self.assertRaises(SystemExit):
+            self.segment(run=stopped)
+        self.assertIn(["kill", "check"], self.docker.calls)
+        self.assertIn(["rm", "-f", "lock"], self.docker.calls)
 
     def test_the_container_uses_the_platform_compilers_and_the_preset_build_dir(self):
         _, docker = self.segment()
-        script = next(call for call in docker.calls if "--name" in call)[-1]
+        script = next(call for call in docker.calls if call[0] == "run" and "--name" in call)[-1]
         toolchain = local_check.TOOLCHAINS["linux-x64"]
         self.assertIn(f"-DCMAKE_CXX_COMPILER={toolchain['cxx']}", script)
         self.assertIn("ctest --test-dir build/target/_build/test", script)
@@ -451,6 +505,11 @@ class MacSegmentTests(WorkspaceTest):
         result, commands = self.run_mac(None)
         self.assertEqual(result["result"], "passed")
         self.assertIn(str(self.ws.repo / "build/ci/common/warning_gate.py"), commands[-1])
+
+    def test_a_setup_the_mac_cannot_do_is_its_own_failure(self):
+        with mock.patch.object(local_check.shutil, "which", return_value=None):
+            result = local_check.mac_or_setup_failure(self.ws.repository, self.ws.root)
+        self.assertEqual((result["result"], result["step"]), ("failed", "setup"))
 
     def test_a_failed_build_is_not_judged_by_the_warning_gate(self):
         result, commands = self.run_mac("build")

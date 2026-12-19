@@ -49,4 +49,8 @@ Owner：「任務卡」harness 調整（GYO2 主會話開）。分支 `claude/ha
 - 其他：docs-only 的判斷收成 `ci_scope.docs_only`；Linux 的 preset 與編譯器改從資料讀；Mac、Linux 兩段改成並行；`documents.blocking` 進資料；拿掉沒用到的 ccache volume；拆出 `support.py`、`hint_hook.json`；時間盒只存兩個數。
 - 改完：`tests/common/ci` 全過（42＋9），條款突變 13/13 killed。
 - 不改的 4 條與理由在核准頁第 3 節；image tag 的共用交 `harness-mutation-cost`（〈後續小事〉）。
-- 敵對式檢查：（補在這裡）
+- 敵對式檢查（Opus／high，只給宣告、PR diff、使用者原話）判「不能照現狀合併」：
+  - blocker：Python 自己的 exit 2（找不到檔、argparse 用法錯）會被 PreToolUse 當成擋下，主 checkout 不在 master 時連 `ls` 都會被擋。改成 settings 先看檔案在不在、非 0 一律轉成 1，要擋時用 `permissionDecision: "deny"`。
+  - should：commit 訊息與 heredoc 裡的 `git push` 被當成 push；兩個 run 同時拿到主機；`--delete`、`--tags` 判錯；前景跑 `run` 會被砍。都在本 PR 修（宣告修訂 5）。
+  - 機制台帳用了表格，交主會話問使用者。
+  - 改完 `tests/common/ci` 全過，條款突變 16/16 killed。

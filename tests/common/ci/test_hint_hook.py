@@ -84,6 +84,18 @@ class HookTests(unittest.TestCase):
         self.assertIn(hint_hook.SETTINGS["process"], output)
         self.assertNotIn("not this", output)
 
+    def test_a_removed_worktree_adds_nothing_and_does_not_fail(self):
+        with mock.patch("sys.stdin", new=io.StringIO(json.dumps({"cwd": str(self.repo / "gone")}))), \
+             mock.patch("sys.stdout", new=io.StringIO()) as stdout:
+            self.assertEqual(hint_hook.main(["tool-done"]), 0)
+        self.assertEqual(stdout.getvalue(), "")
+
+    def test_a_torn_box_file_is_not_timed(self):
+        path = hint_hook.box_file(self.folder, self.repo)
+        path.parent.mkdir(parents=True)
+        path.write_text('{"label": "x", "hou', encoding="utf-8")
+        self.assertEqual(self.hook("tool-done", {}), "")
+
     def test_other_session_starts_add_nothing(self):
         self.assertEqual(self.hook("session-start", {"source": "startup"}), "")
 

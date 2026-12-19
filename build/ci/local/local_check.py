@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+import datetime
 import hashlib
 import json
 import os
@@ -30,6 +31,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -147,7 +149,13 @@ class Records:
     def read(self, name) -> list[dict]:
         if not self.path(name).exists():
             return []
-        return [json.loads(line) for line in self.path(name).read_text(encoding="utf-8").splitlines() if line.strip()]
+        entries = []
+        for line in self.path(name).read_text(encoding="utf-8").splitlines():
+            try:
+                entries.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue  # A line cut by a crash says nothing; the others still count.
+        return entries
 
     def passed(self) -> list[dict]:
         # A record written by another schema of this tool says nothing about this one's checks.
@@ -258,6 +266,7 @@ class Host:
     runner: Runner
     sleep: object = time.sleep
     clock: object = time.monotonic
+    wall: object = time.time
     linux: dict = field(default_factory=lambda: SETTINGS["linux"])
 
     def docker(self, *args, **options) -> subprocess.CompletedProcess:
@@ -289,11 +298,34 @@ class Host:
     def check_running(self) -> bool:
         return bool(self.text("ps", "--filter", f"name=^{self.linux['container']}$", "--format", "{{.Names}}"))
 
-    def wait_turn(self) -> str | None:
-        """Wait until no other check runs and the caps leave room; the reason to degrade, or None."""
+    def lock_age(self) -> float | None:
+        """Seconds since the lock container was created, or None when there is none."""
+        result = self.docker("inspect", "--format", "{{.Created}}", self.linux["lock"])
+        if result.returncode:
+            return None
+        stamp = result.stdout.decode().strip()
+        whole, _, fraction = stamp.rstrip("Z").partition(".")
+        created = datetime.datetime.fromisoformat(whole).replace(tzinfo=datetime.timezone.utc)
+        return self.wall() - created.timestamp()
+
+    def take_lock(self, image) -> bool:
+        """Take the host's one check slot: creating a container of a fixed name succeeds for one caller only, so two
+        checks that saw the host free at the same time cannot both go on."""
+        age = self.lock_age()
+        if age is not None and age > self.linux["run_seconds"] + self.linux["queue_seconds"]:
+            self.docker("rm", "-f", self.linux["lock"])  # left by a check that was killed before it could clean up
+        return self.docker("create", "--name", self.linux["lock"], "--label", f"{self.linux['label']}=lock",
+                           "--network", "none", image, "true").returncode == 0
+
+    def release_lock(self) -> None:
+        self.docker("rm", "-f", self.linux["lock"])
+
+    def wait_turn(self, image) -> str | None:
+        """Wait until the caps leave room and the check slot is taken; the reason to degrade, or None (holding it)."""
         deadline = self.clock() + self.linux["queue_seconds"]
         while True:
-            if not self.check_running() and self.busy_cpus() + self.linux["cpus"] <= self.linux["host_cpus"]:
+            if (not self.check_running() and self.busy_cpus() + self.linux["cpus"] <= self.linux["host_cpus"]
+                    and self.take_lock(image)):
                 return None
             if self.clock() >= deadline:
                 return "queue"
@@ -370,13 +402,23 @@ def linux_segment(repository: Repository, host: Host, logs: Path, records: Recor
 
     if not host.reachable():
         return degraded("unreachable")
-    reason = host.wait_turn()
-    if reason:
-        return degraded(reason)
     dockerfile = (repository.root / linux["dockerfile"]).read_bytes()
     image = image_tag(dockerfile)
     if host.docker("image", "inspect", image).returncode and host.docker("build", "-t", image, "-", stdin=dockerfile).returncode:
         raise CheckError("the toolchain image could not be built on the host")
+    reason = host.wait_turn(image)
+    if reason:
+        return degraded(reason)
+    try:
+        return run_on_host(repository, host, image, logs, records, degraded)
+    finally:
+        # Also when this process is stopped (SIGTERM, a cut Bash call): nothing of the check stays on the host.
+        host.docker("kill", linux["container"])
+        host.release_lock()
+
+
+def run_on_host(repository: Repository, host: Host, image: str, logs: Path, records: Records, degraded) -> dict:
+    linux = host.linux
     branch = repository.branch()
     volume = volume_name(branch)
     last_used = {volume_name(entry.get("branch", "")): entry.get("time", "") for entry in records.read("records")}
@@ -395,8 +437,6 @@ def linux_segment(repository: Repository, host: Host, logs: Path, records: Recor
                           "-e", "HOME=/work/home", "-v", f"{volume}:/work", "-w", "/work", image,
                           "sh", "-c", script, stdin=bundle.stdout, timeout=linux["run_seconds"])
     except subprocess.TimeoutExpired:
-        # Killing the client leaves the named container running, and every later check would queue behind it.
-        host.docker("kill", linux["container"])
         raise CheckError(f"the Linux check ran past {linux['run_seconds']} s; its container was stopped") from None
     stream = host.docker("run", "--rm", "--network", "none", "--label", f"{linux['label']}=probe",
                          "-v", f"{volume}:/work", image, "tar", "-C", "/work", "-cf", "-", "logs")
@@ -415,12 +455,24 @@ def linux_segment(repository: Repository, host: Host, logs: Path, records: Recor
 
 # ---------------------------------------------------------------- run
 
+def mac_or_setup_failure(repository: Repository, logs: Path) -> dict:
+    """The Mac segment; a setup it cannot do (no cmake) is its own failure, not the whole check's."""
+    try:
+        return mac_segment(repository, logs)
+    except (CheckError, OSError) as error:
+        return {"result": "failed", "step": "setup", "error": str(error), "seconds": 0}
+
+
 def build_segments(repository: Repository, host: Host, logs: Path, records: Records) -> dict:
     """The Mac and Linux segments, at the same time (different machines)."""
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        mac = pool.submit(mac_segment, repository, logs)
-        linux = pool.submit(linux_segment, repository, host, logs, records)
-        entry = {"mac": mac.result(), "linux": linux.result()}
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        # Linux in this thread: a SIGTERM reaches it, and its cleanup runs.
+        mac = pool.submit(mac_or_setup_failure, repository, logs)
+        linux = linux_segment(repository, host, logs, records)
+        entry = {"mac": mac.result(), "linux": linux}
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     mac_blocks = SETTINGS["mac"]["blocking"] and entry["mac"]["result"] != "passed"
     if mac_blocks or entry["linux"]["result"] == "failed":
         entry["build"] = "failed"
@@ -452,67 +504,98 @@ def check(repository: Repository, host: Host, records: Records) -> dict:
 
 # ---------------------------------------------------------------- gate
 
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+SHELL_KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "time", "command", "exec", "!", "{"}
+
+
+def without_heredocs(command: str) -> str:
+    """The command line without the bodies of its here-documents (text, not commands)."""
+    lines, kept, ending = command.split("\n"), [], None
+    for line in lines:
+        if ending is not None:
+            if line.strip() == ending:
+                ending = None
+            continue
+        kept.append(line)
+        match = HEREDOC.search(line)
+        if match:
+            ending = match.group(2)
+    return "\n".join(kept)
+
+
+def command_segments(command: str) -> list[tuple[str, list[str]]]:
+    """The simple commands of a Bash command line, split at its operators and line ends outside quotes, each with
+    the operator that ended it."""
+    lexer = shlex.shlex(without_heredocs(command), posix=True, punctuation_chars="();<>|&\n")
+    lexer.whitespace = " \t\r"
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        tokens = without_heredocs(command).split()
+    segments, words = [], []
+    for token in tokens + [";"]:
+        if token and set(token) <= set("();<>|&\n"):
+            segments.append((token, words))
+            words = []
+        else:
+            words.append(token)
+    return segments
+
+
 PUSH_VALUE_OPTIONS = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
 PUSH_EVERY_BRANCH = ("--all", "--branches", "--mirror")
-
-
-def command_segments(command: str) -> list[list[str]]:
-    """The simple commands of a Bash command line, split at its operators outside quotes."""
-    segments = []
-    for line in command.splitlines():
-        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
-        lexer.whitespace_split = True
-        try:
-            tokens = list(lexer)
-        except ValueError:
-            tokens = line.split()
-        words = []
-        for token in tokens + [";"]:
-            if token and set(token) <= set("();<>|&"):
-                if words:
-                    segments.append(words)
-                words = []
-            else:
-                words.append(token)
-    return segments
+PUSH_NO_REVISION = ("--delete", "-d", "--tags")
 
 
 def pushes(command: str) -> list[tuple[str | None, list[str]]]:
     """(directory, revisions) of each plain `git push` in a Bash command line: the directory (None: the current one)
-    from a preceding `cd` or `-C`, the revisions from the refspecs' sources (HEAD without a refspec, every local
-    branch for --all)."""
-    found, directory = [], None
-    for words in command_segments(command):
-        while words and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0]):
+    from a preceding `cd` (undone when its subshell closes) or `-C`, the revisions from the refspecs' sources (HEAD
+    without a refspec, every local branch for --all, none for a deletion or --tags)."""
+    found, directory, saved = [], None, []
+    for operator, words in command_segments(command):
+        while words and (words[0] in SHELL_KEYWORDS or re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", words[0])):
             words = words[1:]
         if words[:1] == ["cd"] and len(words) > 1:
             directory = words[1]
-            continue
-        if words[:1] != ["git"]:
-            continue
-        index, target = 1, directory
-        while index < len(words) and words[index].startswith("-"):
-            if words[index] in ("-C", "-c") and index + 1 < len(words):
-                if words[index] == "-C":
-                    target = os.path.join(target, words[index + 1]) if target else words[index + 1]
-                index += 2
-            else:
-                index += 1
-        if index >= len(words) or words[index] != "push":
-            continue
-        positional, every, rest = [], False, words[index + 1:]
-        while rest:
-            word = rest.pop(0)
-            if word in PUSH_VALUE_OPTIONS:
-                rest = rest[1:]
-            elif word in PUSH_EVERY_BRANCH:
-                every = True
-            elif not word.startswith("-"):
-                positional.append(word)
-        sources = [spec.lstrip("+").split(":", 1)[0] for spec in positional[1:]]
-        revisions = ["--all"] if every else [source for source in sources if source] or (["HEAD"] if not sources else [])
-        found.append((target, revisions))
+        elif words[:1] == ["git"]:
+            push = git_push(words, directory)
+            if push:
+                found.append(push)
+        if "(" in operator:
+            saved.append(directory)
+        if ")" in operator and saved:
+            directory = saved.pop()
     return found
+
+
+def git_push(words: list[str], directory: str | None) -> tuple[str | None, list[str]] | None:
+    index, target = 1, directory
+    while index < len(words) and words[index].startswith("-"):
+        if words[index] in ("-C", "-c") and index + 1 < len(words):
+            if words[index] == "-C":
+                target = os.path.join(target, words[index + 1]) if target else words[index + 1]
+            index += 2
+        else:
+            index += 1
+    if index >= len(words) or words[index] != "push":
+        return None
+    positional, every, none, rest = [], False, False, words[index + 1:]
+    while rest:
+        word = rest.pop(0)
+        if word in PUSH_VALUE_OPTIONS:
+            rest = rest[1:]
+        elif word in PUSH_EVERY_BRANCH:
+            every = True
+        elif word in PUSH_NO_REVISION:
+            none = True
+        elif not word.startswith("-"):
+            positional.append(word)
+    if none:
+        return target, []
+    sources = [spec.lstrip("+").split(":", 1)[0] for spec in positional[1:]]
+    revisions = ["--all"] if every else [source for source in sources if source] or (["HEAD"] if not sources else [])
+    return target, revisions
 
 
 def unchecked(command: str, cwd: Path, records_for) -> tuple[list[str], list[str], Repository | None]:
@@ -547,7 +630,8 @@ def gate(stdin, cwd: Path, records_for) -> int:
     if not missing and not unknown:
         return 0
     blocking = SETTINGS["gate"]["blocking"] and bool(missing)
-    reason = (f"no passed local check for {', '.join(missing)}: run `python3 {HERE / 'local_check.py'} run` first "
+    reason = (f"no passed local check for {', '.join(missing)}: run `python3 {HERE / 'local_check.py'} run` first, "
+              f"in the background (run_in_background; a first build takes over 30 min) "
               f"(see {SETTINGS['gate']['declaration']})") if missing else ""
     try:
         (records_for(pushed) if pushed else Records(evidence_folder(cwd))).append(
@@ -556,8 +640,10 @@ def gate(stdin, cwd: Path, records_for) -> int:
     except (CheckError, OSError, subprocess.CalledProcessError):
         pass  # The log is for the milestone count; a push is never refused because it could not be written.
     if blocking:
-        print(reason, file=sys.stderr)
-        return 2
+        # A decision in the output, not exit code 2: Python itself exits 2 on its own errors, and those must not block.
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                                 "permissionDecisionReason": reason}}))
+        return 0
     if missing:
         # Not blocking yet: the call goes on through the normal permission flow (no permissionDecision), and Claude
         # is told what the gate would have said.
@@ -578,6 +664,7 @@ def main(argv=None) -> int:
 
     if arguments.command == "gate":
         return gate(sys.stdin, Path.cwd(), records_for)
+    signal.signal(signal.SIGTERM, lambda number, frame: sys.exit(128 + number))
     repository = Repository(Runner(Path(Runner(Path.cwd()).text(["git", "rev-parse", "--show-toplevel"]))))
     records = records_for(repository)
     try:

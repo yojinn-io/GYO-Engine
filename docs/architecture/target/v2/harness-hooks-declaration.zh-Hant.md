@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-harness-hooks -->
 # 事前宣告：L1 前的本機檢查與 hook（`v8-arch-gyo2-harness-hooks`）
 
-2026-12-20，「任務卡」harness 調整。**修訂 1（12-20，主會話核准後、實作中）**：第 3.3、4、10、13 節（hook 從主 checkout 讀；時間盒改用 hook 自己的時間戳）。**修訂 2（12-20）**：第 3.2 節 Mac 段先只提示（第 6 節的量測）。**修訂 3（12-20）**：hook 先只提示（第 6 節 Linux 量測，停止條件 2）。**修訂 4（12-20）**：設計審查與純淨 Code Review 後的修正（第 3.4 節）。方案：`harness-adjustment-proposal.zh-Hant.md`（#528，下稱「方案」）第 10.2 節第 2 點、第 10.5 節。主會話 12-20 開工指示：第 1 步是量測、填時間盒；第 0 步與 hook 本體是實作、不填；用 Linux 主機前先問主會話排程；規則類 PR，合併前給使用者看 F6 三樣並先跑一次敵對式檢查，使用者說「合併」才合。
+2026-12-20，「任務卡」harness 調整。**修訂 1（12-20，主會話核准後、實作中）**：第 3.3、4、10、13 節（hook 從主 checkout 讀；時間盒改用 hook 自己的時間戳）。**修訂 2（12-20）**：第 3.2 節 Mac 段先只提示（第 6 節的量測）。**修訂 3（12-20）**：hook 先只提示（第 6 節 Linux 量測，停止條件 2）。**修訂 4（12-20）**：設計審查與純淨 Code Review 後的修正（第 3.4 節）。**修訂 5（12-20）**：敵對式檢查後的修正（第 3.5 節）。方案：`harness-adjustment-proposal.zh-Hant.md`（#528，下稱「方案」）第 10.2 節第 2 點、第 10.5 節。主會話 12-20 開工指示：第 1 步是量測、填時間盒；第 0 步與 hook 本體是實作、不填；用 Linux 主機前先問主會話排程；規則類 PR，合併前給使用者看 F6 三樣並先跑一次敵對式檢查，使用者說「合併」才合。
 
 ## 0. 用例子講（只是例子，不是理由）
 
@@ -31,7 +31,7 @@
 
 ```
 卡片改完、要推之前
-  └─ python3 build/ci/local/local_check.py run
+  └─ python3 <主 checkout>/build/ci/local/local_check.py run（在背景跑；修訂 5：還沒跟上 master 的卡的工作樹裡沒有這個檔）
        ├─ 文件段（每個 tree，數秒）→ 現在只提示
        ├─ 這個 tree 和某個有建置段紀錄的 tree 只差文件？ → 沿用，不建
        ├─ L1 會 skip 的 tree？（呼叫 ci_scope.py 的判斷）→ 建置段豁免
@@ -41,7 +41,7 @@
             └─ git bundle 經 stdin → volume 裡增量建 → warning_gate.py check → 全 ctest -L cpu
   └─ 兩段都過（或 Linux 段降級）→ 記一筆紀錄（key＝tree hash）
 git push（Claude Code 的 Bash）
-  └─ PreToolUse hook：這個 tree 有紀錄？ 有 → 放行；沒有 → 擋下並說明，寫 log
+  └─ PreToolUse hook：被推的每個 revision 的 tree 有紀錄？ 有 → 放行；沒有 → 擋下並說明，寫 log（修訂 4、5）
 ```
 
 ### 3.1 文件段
@@ -88,6 +88,20 @@ git push（Claude Code 的 Bash）
 - **紀錄**：加 `schema`，關卡只認同一個 schema 寫的紀錄；沿用只看同分支最近 50 筆。
 - **hint 的設定獨立成 `hint_hook.json`**；兩支共用的「主 checkout 的 evidence 目錄」「時間戳」「Markdown 小節」收進 `build/ci/local/support.py`。時間盒只存 `worked` 與 `last` 兩個數，不再無限累積時間戳；`timebox start` 蓋掉進行中的時間盒時記一筆 `replaced`。
 - **測試**：Linux 段的通過、失敗步驟、抓不到原始碼、逾時收尾，Mac 段的警告閘與失敗順序，測試不再依賴 `local_check.json` 的值、不再讀真的 HANDOFF。
+
+### 3.5 修訂 5（12-20，敵對式檢查後；本卡判，主會話事後知會）
+
+敵對式檢查（Opus／high，只給宣告、PR diff、使用者原話）判「不能照現狀合併」：blocker 1、should 4。全部在本 PR 修：
+
+- **（blocker）Python 自己的 exit 2 會擋下每個 Bash 呼叫**：`python3` 找不到檔、argparse 用法錯都是 exit 2，PreToolUse 把 exit 2 當成擋下。主 checkout 不在 master、或以後搬走 `local_check.py` 時，連 `ls` 都會被擋。改成：
+  - settings 的指令先看檔案在不在，不在就放行；Python 的任何非 0 一律轉成 1（不擋的錯誤）。
+  - 真的要擋時（`gate.blocking` 為 true）用輸出的 `permissionDecision: "deny"`＋exit 0，不靠 exit 2。
+- **多行指令與 heredoc**：只在引號外的換行切開，heredoc 的本文跳過。`git commit -m "…\ngit push origin master …"` 不再被當成 push（會汙染機制台帳的「誤擋」數）。
+- **兩個 run 同時看到主機空著**：用固定名稱的容器 `gyo-localcheck-lock` 當名額（`docker create` 同名只有一個會成功），拿到名額才建 volume、跑檢查；結束時（含逾時、被中止）收掉容器並放開名額。名額的容器超過 `run_seconds + queue_seconds` 還在，當成被殺掉的檢查留下的，刪掉再拿。
+- **`--delete`、`-d`、`--tags`** 不判 revision；`if …; then git push`、`time git push` 判得到；`(cd sub && …); git push` 括號結束後回到原目錄。
+- **在前景跑 `run` 會被砍**：擋下的訊息寫明在背景跑、用主 checkout 的絕對路徑。`run` 收到 SIGTERM 時照樣收掉主機上的容器與名額（Linux 段改在主執行緒跑，Mac 段在背景執行緒）。
+- **Mac 段的例外**（例如 cmake 不在 PATH）記成 Mac 段失敗（`setup`），不讓整個 `run` 沒有判定。
+- **韌性**：`records.jsonl` 有壞掉的行就跳過；`hint_hook` 的 cwd 不存在、stdin 不是 JSON、時間盒檔讀到一半都不報錯；時間盒檔整個寫完才換上（並行的工具呼叫）。
 
 ## 4. 提示 hook（不擋，`build/ci/local/hint_hook.py`）
 
@@ -138,7 +152,7 @@ git push（Claude Code 的 Bash）
 ## 9. 測試與突變
 
 - `tests/common/ci/test_local_check.py`、`test_hint_hook.py`（跑在既有的 `build.ci` CTest）：
-  - 該擋／不該擋的輸入表（F6 第 2 樣）：沒紀錄的 tree push → 擋；有紀錄 → 放行；只差文件 → 放行；L1 會 skip 的 tree → 放行；降級紀錄 → 放行；不是 push 的指令（`git status`、`echo git push` 以外的一般指令）→ 不判。
+  - 該擋／不該擋的輸入表（F6 第 2 樣）：沒紀錄的 tree push → 擋；有紀錄 → 放行；~~只差文件 → 放行；L1 會 skip 的 tree → 放行~~（修訂 1 起每個 tree 都要自己的紀錄，只改文件時 `run` 數秒；這兩種在 `run` 裡沿用或豁免建置段）；降級紀錄 → 放行；不是 push 的指令（`git status`、`echo git push` 以外的一般指令）→ 不判。
   - 降級：連線逾時、排隊逾時、磁碟不足各自記對原因；Mac 段失敗不降級。
   - 讓位：`gyo-` 容器 CPU 加總的排隊判斷、LRU 只刪 `gyo.localcheck` 標籤的 volume。
   - 提示 hook：沒登記不計時；超過 1.5 倍才注入；等待的區間不計入。

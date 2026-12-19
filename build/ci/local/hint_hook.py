@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -27,8 +28,27 @@ SETTINGS = json.loads((HERE / "hint_hook.json").read_text(encoding="utf-8"))
 
 
 def toplevel(cwd: Path) -> Path | None:
-    result = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True, check=False)
+    try:
+        result = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True,
+                                check=False)
+    except OSError:
+        return None  # the worktree was removed under the session, or git is missing: nothing to time
     return Path(result.stdout.strip()) if result.returncode == 0 else None
+
+
+def read_box(path: Path) -> dict | None:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def write_box(path: Path, box: dict) -> None:
+    """Whole or not at all: parallel tool calls read the file while another writes it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f"{path.name}.{os.getpid()}")
+    temporary.write_text(json.dumps(box), encoding="utf-8")
+    os.replace(temporary, path)
 
 
 def box_file(folder: Path, top: Path) -> Path:
@@ -71,16 +91,17 @@ def timebox(action: str, label: str | None, hours: float | None, cwd: Path) -> i
         return 1
     folder = evidence_folder(top)
     path = box_file(folder, top)
+    old = read_box(path)
+    if old is not None:
+        log(folder, old, "stop" if action == "stop" else "replaced")
     if path.exists():
-        log(folder, json.loads(path.read_text(encoding="utf-8")), "stop" if action == "stop" else "replaced")
         path.unlink()
     if action == "start":
         if not label or not hours:
             print("start needs --label and --hours", file=sys.stderr)
             return 1
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"label": label, "hours": hours, "worktree": str(top), "worked": 0.0,
-                                    "last": time.time(), "overrun": False}), encoding="utf-8")
+        write_box(path, {"label": label, "hours": hours, "worktree": str(top), "worked": 0.0, "last": time.time(),
+                         "overrun": False})
     return 0
 
 
@@ -97,7 +118,10 @@ def main(argv=None) -> int:
 
     if arguments.command == "timebox":
         return timebox(arguments.action, arguments.label, arguments.hours, Path.cwd())
-    event = json.load(sys.stdin)
+    try:
+        event = json.load(sys.stdin)
+    except json.JSONDecodeError:
+        return 0
     top = toplevel(Path(event.get("cwd") or "."))
     if top is None:
         return 0
@@ -107,13 +131,14 @@ def main(argv=None) -> int:
         return 0
     folder = evidence_folder(top)
     path = box_file(folder, top)
-    if not path.exists():
+    box = read_box(path)
+    if box is None:
         return 0
-    data, hint = tool_done(json.loads(path.read_text(encoding="utf-8")), time.time())
+    data, hint = tool_done(box, time.time())
     if hint and not data["overrun"]:
         data["overrun"] = True
         log(folder, data, "overrun")
-    path.write_text(json.dumps(data), encoding="utf-8")
+    write_box(path, data)
     if hint:
         emit("PostToolUse", hint)
     return 0
