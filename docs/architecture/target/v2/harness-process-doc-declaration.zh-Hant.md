@@ -2,6 +2,7 @@
 # 事前宣告：流程收到一處（`harness-process-doc`，2026-12-20）
 
 批次代號：`v8-arch-gyo2-harness-process-doc`。規格：`harness-adjustment-proposal.zh-Hant.md`（以下稱「方案」）第 2 節表 `harness-process-doc` 列、第 3 節 `docs/architecture/README.md` 列、第 4 節 D7、D9、第 5 節、第 6 節 U4、10.2、10.5（`process-doc` 各點、里程碑）、10.6、10.7 補充 2～5、10.9「標記從哪裡來」。
+**核准**（主會話 12-20）：估時 18～26 h 同意；P7 等前兩批合併後再做。Q1：P4（`pr_timing.py`）拆成另一個 PR，**不屬於規則類**，照常設授權合併（`rule_paths.json` 不收它；fewer-prs 管的是同一條功能線，P4 是獨立的工具）。Q2：`milestones.json` 第一筆用 #539 的 merge commit `59df6e32c`。U4 的記憶對照表做好就交主會話，記憶的刪改由主會話做。
 基準：origin/master `d7c0a3238`。**依賴**：#548（`tests/common/ci/` 與 `harness_hooks_mutations.json` 同檔）、`harness-resident-trim`（文件段的兩條上限）、`harness-handoff-split`（新的 HANDOFF 形狀）都合併之後才動 `build/ci/local/local_check.json`（第 2 節 P7）；其他部分可以先做。
 
 方案定這批是**主軸**：流程文件是之後每張卡開卡、合併時讀的那一份。

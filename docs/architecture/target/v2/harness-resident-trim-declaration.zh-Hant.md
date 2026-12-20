@@ -2,6 +2,7 @@
 # 事前宣告：常駐規則的修剪（`harness-resident-trim`，2026-12-20）
 
 批次代號：`v8-arch-gyo2-harness-resident-trim`。規格：`harness-adjustment-proposal.zh-Hant.md`（以下稱「方案」）第 2 節表 `harness-resident-trim` 列、第 3 節表最後一欄標 `resident-trim` 的各列、第 4 節 D2、第 6 節 U5、10.9「cache 的上限」。
+**核准**（主會話 12-20）：照宣告做；Q1 選 A（`:35` 改成「調査が必要な部分だけ」，對齊使用者 11-19 的原話，不算改意思）；T7 照寫（C4 的方向已在 to-master 宣告 7.1 第 12 項定案，句子由主會話先給使用者看過）。
 基準：origin/master `d7c0a3238`（#545 合併後）。**依賴 #548**（push 關卡的重導向修正，未合併）：兩者都改 `build/ci/local/local_check.py`，但段落不同（#548 改 push 的判讀，本批改文件段）；動工時先 `merge origin/master`，#548 若還沒合併，就等它合併後再改 `local_check.py`，避免兩個規則類 PR 在同一檔上衝突。
 
 ## 1. 開卡 brief 的固定項
@@ -67,3 +68,26 @@
 - 本批 head 上跑文件段，`resident_lines`、`resident_bytes` 兩條都不報。
 - `resident_bytes` 的值寫進 `local_check.json` 與機制台帳。
 - dev_log `docs/dev_logs/2026_12_xx_gyo2_harness_resident_trim.zh-Hant.md`，第一行是批次標記。
+
+## 6. 第 3 節的結果（12-20）
+
+- `resident_bytes`＝18655：本批做完後（含第 7 節的規則文字修正）`AGENTS.md`（54 行、3423 bytes）＋`agents/effort-gearbox.md`（3845）＋`agents/navigator.md`（9691）＝16959 bytes，× 1.1＝18654.9，進位。第一次實作時量的是 16752（→ 18428），第 7 節的修正讓 navigator 變長，重量後改。
+- 五點的第 5 點（證據）：
+  - `d7c0a3238` 上用當時的程式：「AGENTS.md with its imports: 223 lines > 60」（#549 的本機檢查紀錄 `806ca02d6` 也是這一條）。
+  - 新程式：`d7c0a3238` 是 53 行、17507 bytes，本批 head 是 54 行、16959 bytes，兩邊都不報。
+  - 反例兩個寫成測試（`test_local_check.py` 的 `ResidentTests`）：AGENTS 61 行報「61 lines > 60」；匯入的檔超過上限 1 byte 時報出位元組那一條，等於上限時不報。AGENTS 53 行＋匯入 200 行不報行數（舊判定會報）。
+- 條款突變 `documents-resident-counts-imports`、`documents-bytes-unchecked` killed；`harness_hooks_mutations.json` 全部 21/21 killed。
+- T5 的停止條件 (2)：12-20 動工時開著的 PR 是 #518（12-13 建）、#429（12-04 建）、#549、#550，都晚於這條過渡條款適用的時點，沒有卡在用它，照刪。條款的文字 `git blame` 是 2026-11-01（`a025af18d`）；第 2 節寫的「11-25」以 blame 為準。
+
+## 7. 敵對式檢查（12-20，Opus／high）
+
+blocker 0、should 4、note 6。
+
+- 規則文字（主會話核可：都是把合併時放寬或縮窄的範圍找回原意，或去掉重複，不算新規則）：
+  1. navigator〈モデルを決める人〉檔位的豁免改成「ユーザーが承認した計画（事前宣言）の指定」。T1 之後宣告可能由主會話核准，原文「改めて」的前提是使用者已確認過。
+  2. 「起動前にモデル、ギア…を主会話に示す」拉回不限範圍的一項（原本 gearbox 的獨立項適用於所有子 Agent）。
+  3. 「定義に model や effort を持つ Agent」改成分軸寫（`pure-code-reviewer` 只有 effort）。
+  4. gearbox〈ギアを決める人〉的「主会話のギア」去掉，指向 navigator（兩處同義）。
+- 文件段：匯入改成照 Claude Code 的讀法遞迴展開（行中的 `@` 也算、code 裡的不算、路徑相對於匯入它的檔、最多 5 層、每個檔只算一次），用原始 bytes 計數，找不到的匯入檔報出；補行數等於上限不報的測試；條款突變加 `documents-imports-one-level`。沒有巢狀匯入，數字不受影響；規則文字修正後重量是 54 行、16959 bytes，上限改成 18655（第 6 節）。
+- 不在本批：`docs/checkup/documentation/README.md:16` 指向舊節名（主會話已轉圖書管理員）；repo 外 `~/.claude/agents/xhigh-reviewer.md` 的描述和 T3 矛盾（主會話問使用者）。
+

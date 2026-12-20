@@ -2,6 +2,7 @@
 # 事前宣告：HANDOFF 拆開（`harness-handoff-split`，2026-12-20）
 
 批次代號：`v8-arch-gyo2-harness-handoff-split`。規格：`harness-adjustment-proposal.zh-Hant.md`（以下稱「方案」）第 2 節表 `harness-handoff-split` 列、第 3 節 `v2/README.md:6` 列、第 4 節 D1、10.9「決定列不進冷庫」。
+**核准**（主會話 12-20）：照宣告做；不和 `cold-store` 綁在一起、本批在 `process-doc` 之前合併、封存檔標 `<!-- spec -->` 都同意。時段：本卡開始動 HANDOFF 時傳訊息給主會話，主會話停止合併所有會動到 HANDOFF 的 PR，直到本卡回報「時段結束」；時段內的工作 ≤1 h。
 基準：origin/master `d7c0a3238`。不依賴 #548（本批不碰 `build/ci/`）。
 
 ## 1. 開卡 brief 的固定項
