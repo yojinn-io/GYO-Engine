@@ -433,11 +433,14 @@ def linux_compiler_cache(linux: dict) -> CompilerCache:
     paths. No CCACHE_BASEDIR: it makes the compiler's paths relative, so __FILE__ and std::source_location name
     ../../.. paths, and a test that checks a source lies under the repository root fails (tests/common/authority's
     sources; v8-arch-gyo2-harness-mutation-cost revision 2).
-    tests/common/mutation/container_run.py uses the same."""
+    Precompiled headers are off (the settings' "configure"): ccache cannot cache a compile that uses one without
+    loosening its checks (sloppiness), and only dependencies turn them on, as the ci-windows preset does for its cache
+    (v8-arch-gyo2-harness-mutation-cost revision 3). tests/common/mutation/container_run.py uses the same."""
     cache = linux["compiler_cache"]
     options = ["-v", f"{cache['volume']}:{cache['mount']}", "-e", f"CCACHE_DIR={cache['mount']}",
                "-e", f"CCACHE_MAXSIZE={cache['max_gib']}Gi", "-e", "CCACHE_UMASK=002"]
-    return CompilerCache(options, ["-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"],
+    return CompilerCache(options, ["-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache",
+                                   *cache["configure"]],
                          cache["volume"], cache["label"], cache["max_gib"])
 
 

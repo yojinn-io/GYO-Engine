@@ -66,7 +66,18 @@
   - `mc-segments-ignore-cache-room`、`mc-check-volume-ignores-cache-room`：突變的分段、本機檢查的 volume，磁碟沒有扣 ccache 的上限。
   - 原有的 `cr-seed-jobs-ignored` 跟著程式改寫 `find`／`replace`（seed 的 jobs 改成依上限算，舊的 `find` 已不存在）；守的條款不變（指定的 `--seed-jobs` 要照用），`expect` 不變。整份清單 38/38 killed。
 - 編譯失敗樣本的條款突變（宣告 5.4，`tests/common/support/compile_fail_mutations.json`）：`cf-judgement-inverted`（`ExpectStaticAssert.cmake` 的判定反轉）、`cf-control-broken`（control 拿不到 include 目錄），由 `world_logging.compile_fail_sample` 殺；Mac 2/2 killed。
-- Linux（待主會話排時段）：宣告第 5 節 1～3、5、6；新舊逐條對照表放 evidence。
+- Linux（主會話 12-21 排的時段；evidence 在主 checkout 的 `build/evidence/v8-arch-gyo2-harness-mutation-cost/`）：
+  - **E1**（CMake 3.31.6，`e1-linux-cmake-3.31.6.txt`）：和 Mac 相同。
+  - **新舊逐條對照**（宣告 5.1，`old-vs-new.txt`；子集 `subset-old.txt` 59 條、`subset-new.txt` 68 條）：
+    - 舊：runner 取自 `GYO-Engine-rederive`（97303aabe，runner 和 81b69e245 相同），被測 81b69e245，映像 `df-78d82e7e3e43`（gcc `~24.04.1`）。59/59 killed，valid。
+    - 新：被測 `b7dad823e`，映像 `df-8d0ec922e3a9`（gcc `~24.04.2`、ccache 4.9.1）。63/63 killed；tsan 5 條 baseline 失敗（修訂 3），所以 valid=False。
+    - 兩邊都有的 59 條：結果全同，0 條不同。gcc 差一個 patch 版，但沒有任何一條結果不同，所以不必排除編譯器的因素。
+    - 段的組成與實際執行順序記在 `old-vs-new.txt`：各段合計換檔從 26 次降到 2 次（`18fde8f70` 之後按檔分段確實生效）。
+    - 時間：舊的 seed 19 min、各段 53.7 min、每條秒數合計 12630 s；新的 seed 25 min（含建映像與 test、tsan、asan 三個建置）、各段 29 min、合計 3839 s。kernel 每條 249 → 127 s；test 建置的 configure 112 → 47 s。
+    - 第一次失敗的啟動（gcc 釘的版本下架）的 log 留在 `failed-start/`。
+  - **反例**（宣告 5.3，`negative-tsan-on-test-build.txt`）：用 test 建置跑 tsan 清單，印 `baseline build 'tsan' does not match …`，exit 2，沒有跑任何突變。
+  - **ccache**（第一次填）：命中 10.6%，2.1 / 5 GiB；319 次因預編譯標頭不能快取（修訂 3 關掉）。
+  - Linux 上不跑的突變（`platforms`）仍留在 selection 裡，由各段的 runner 印成 skipped，所以 seed 照樣建 tsan 的目標；只多幾分鐘，結果仍然正確，不另改。
 
 ## 審查
 

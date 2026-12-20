@@ -145,3 +145,16 @@
   - 改成：每個 build 的 preset、cache 變數、環境寫在 `tests/common/mutation/builds.json`；清單用頂層的 `"build"` 指名；`run_mutations.py` 自己核對 `CMakeCache.txt` 並設環境；plan 記 `catalog_builds` 與 `builds`；`summary.json` 記 `builds`（每份清單在哪個 build 跑）。ccache 的設定只寫在 `build/ci/local/local_check.json` 一處，兩個工具都經 `local_check.linux_compiler_cache()` 讀。
   - 為什麼：一份清單該在哪個 build 跑，是清單的性質，不是每次執行的選項；寫在命令列上，每次執行都要記得帶對，而且 `run_mutations.py` 直接執行時沒有人帶。放在資料裡，runner 能自己拒絕不符的建置目錄（第 5 節 3 的反例）。ccache 的設定放一處，本機檢查和突變不會各自漂移。
   - 第 5 節 5 的「`--env` 沒傳進容器」：沒有 `--env` 了，改由 `mc-build-environment-not-set` 守（runner 不設 build 的環境變數時，`test_a_matching_build_runs_with_its_environment` 失敗）。
+
+## 10. 修訂 3（12-21，Linux 驗證之後，主會話同意）
+
+- **5.2 改為「tsan 在 Mac 跑、asan 在 Linux 跑」**：
+  - 新 runner 在 Linux 跑 tsan 清單時，5 條的 baseline 都是 `FATAL: ThreadSanitizer: unexpected memory mapping`。
+  - 證據：主機的 `/proc/sys/vm/mmap_rnd_bits` 是 32（kernel 7.0.0-44-generic）。gcc-14 的 ThreadSanitizer 在這麼高的 ASLR 熵下找不到可用的記憶體配置，和 runner 無關。
+  - 清單的 5 條加 `"platforms": ["darwin"]`（現有機制）。不改主機的 sysctl（系統設定），不放寬容器的 seccomp（安全設定）。
+  - 新 runner 那次執行判為 `valid=False`，只因為 tsan 這 5 條；其他 63 條（含 asan 1 條）全部 killed。這 63 條能不能當作有效證據，由檢證者判斷。
+- **4.2 補充：共用 ccache 的建置關掉預編譯標頭**（`CMAKE_DISABLE_PRECOMPILE_HEADERS=ON`）：
+  - 第一次填快取時，2209 次編譯有 319 次是「Could not use precompiled header」，沒有被快取。
+  - 不採放寬 ccache 的一致性檢查（sloppiness），因為突變判定的正確性不能冒險。
+  - Engine 自己的程式沒有 `target_precompile_headers`，PCH 都是依賴庫打開的；`ci-windows` preset 為了快取也這樣做（`CMakePresets.json`，`tests/common/ci/test_workflow_gates.py` 有理由）。
+  - 設定寫在 `build/ci/local/local_check.json` 的 `linux.compiler_cache.configure`，由 `linux_compiler_cache()` 交給兩個工具，和 launcher 在同一處。

@@ -859,6 +859,28 @@
         "-p",
         "test_*.py"
       ]
+    },
+    {
+      "id": "mc-precompiled-headers-left-on",
+      "what": "the shared cache's configure arguments leave precompiled headers on, so ccache cannot cache the compiles that use one",
+      "guards": [
+        "harness-mutation-cost declaration revision 3 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "build/ci/local/local_check.py",
+      "find": "                                   *cache[\"configure\"]],",
+      "replace": "                                   ],",
+      "expect": "(?:FAIL|ERROR): test_every_linux_container_shares_the_one_compiler_cache_volume",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_local_check.py"
+      ]
     }
   ]
 }

@@ -61,7 +61,8 @@
       "volume": "gyo-ccache",
       "label": "gyo.ccache",
       "mount": "/ccache",
-      "max_gib": 5
+      "max_gib": 5,
+      "configure": ["-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON"]
     }
   }
 }

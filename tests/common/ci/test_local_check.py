@@ -485,6 +485,7 @@ class HostTests(unittest.TestCase):
         self.assertIn(f"CCACHE_MAXSIZE={cache.max_gib}Gi", options)
         self.assertFalse([o for o in options if o.startswith("CCACHE_BASEDIR")], options)
         self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache", arguments)
+        self.assertIn("-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON", arguments)
         self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache", local_check.container_script("c", "build/x"))
 
     def test_an_existing_volume_needs_no_room(self):
