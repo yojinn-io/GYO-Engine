@@ -19,4 +19,4 @@
 - 五點與證據：宣告第 6 節。
 - `tests/common/ci` 全部 OK（Mac 本機，374 個）；`harness_hooks_mutations.json` 21/21 killed（新加 2 條）。
 - 第一版 `5ccfa2ee1`：L1 run 50638123206 三平台綠；本機檢查 passed（文件段 0 條，Mac 139 s、Linux 1891 s）。
-- 敵對式檢查（Opus／high）：blocker 0、should 4、note 6；處置在宣告第 7 節（規則文字 4 處經主會話核可）。修正後的 L1 與本機檢查：見下面補記。
+- 敵對式檢查（Opus／high）：blocker 0、should 4、note 6；處置在宣告第 7 節（規則文字 4 處經主會話核可）。修正後 `b3780a0d8`：本機檢查 passed（文件段 0 條，Mac 141 s、Linux 152 s；跑完刪掉 volume `gyo-localcheck-claude-harness-resident-trim`）；L1 run 50641573792 三平台綠，CI gate success。
