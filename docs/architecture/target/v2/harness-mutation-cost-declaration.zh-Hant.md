@@ -150,11 +150,29 @@
 
 - **5.2 改為「tsan 在 Mac 跑、asan 在 Linux 跑」**：
   - 新 runner 在 Linux 跑 tsan 清單時，5 條的 baseline 都是 `FATAL: ThreadSanitizer: unexpected memory mapping`。
-  - 證據：主機的 `/proc/sys/vm/mmap_rnd_bits` 是 32（kernel 7.0.0-44-generic）。gcc-14 的 ThreadSanitizer 在這麼高的 ASLR 熵下找不到可用的記憶體配置，和 runner 無關。
+  - 證據：主機的 `/proc/sys/vm/mmap_rnd_bits` 是 32（kernel 7.0.0-44-generic；evidence `linux-host-mmap-rnd-bits.txt`）。gcc-14 的 ThreadSanitizer 在這麼高的 ASLR 熵下找不到可用的記憶體配置，和 runner 無關。
   - 清單的 5 條加 `"platforms": ["darwin"]`（現有機制）。不改主機的 sysctl（系統設定），不放寬容器的 seccomp（安全設定）。
   - 新 runner 那次執行判為 `valid=False`，只因為 tsan 這 5 條；其他 63 條（含 asan 1 條）全部 killed。這 63 條能不能當作有效證據，由檢證者判斷。
 - **4.2 補充：共用 ccache 的建置關掉預編譯標頭**（`CMAKE_DISABLE_PRECOMPILE_HEADERS=ON`）：
-  - 第一次填快取時，2209 次編譯有 319 次是「Could not use precompiled header」，沒有被快取。
+  - 第一次填快取時，2209 次編譯有 319 次是「Could not use precompiled header」，沒有被快取（evidence `mc-new-ccache-after-seed.txt`；當時沒存檔，從本卡的會話紀錄原樣取回；configure 秒數在 `configure-and-ccache.txt`）。
   - 不採放寬 ccache 的一致性檢查（sloppiness），因為突變判定的正確性不能冒險。
   - Engine 自己的程式沒有 `target_precompile_headers`，PCH 都是依賴庫打開的；`ci-windows` preset 為了快取也這樣做（`CMakePresets.json`，`tests/common/ci/test_workflow_gates.py` 有理由）。
   - 設定寫在 `build/ci/local/local_check.json` 的 `linux.compiler_cache.configure`，由 `linux_compiler_cache()` 交給兩個工具，和 launcher 在同一處。
+- **第 5 節 6（#545 6.1 的量測）與 push 關卡**：
+  - Linux 已達標。方案的門檻看「ccache 已有內容」的那次，熱建置 283 s；清空快取後的冷建置 1844 s。
+  - Mac 還沒量：Mac 新工作樹的首次建置能不能命中 ccache，取決於 `CCACHE_BASEDIR`，而 Mac 的 base_dir 有缺陷（修訂 2），另外處理。
+  - `gate.blocking` 維持 false。主會話把「修 Mac base_dir → 量 Mac 新工作樹的首次建置 → 判 `gate.blocking`」併成一項，記進〈後續小事〉。
+
+## 11. 修訂 4（12-21，敵對式檢查之後，主會話同意）
+
+- **4.2 補充：各段只讀共用的 ccache**（`CCACHE_READONLY=1`，只有 seed 寫入）：
+  - 各段編的是突變後的原始檔，沒有人會再用。寫進去，大的突變執行會把上限 5 GiB 的快取沖掉，下一張卡的首次建置又變冷建置（`local-check/` 量到熱 283 s、冷 1844 s）。
+  - 各段 restore 之後的重建，命中的是 seed 寫入的條目。
+- **4.1 補充：seed 與各段把本機檢查的記憶體留出來**：
+  - 規則：本機檢查的 CPU 放得下（`build/ci/local/local_check.py` 的 `wait_turn` 只比 CPU，放得下就不排隊、會同時跑），就連它的記憶體（`local_check.json` 的 8 GiB）一起留；放不下，它會排隊，就不必留。
+  - seed：預設 12 CPU，本機檢查的 4 CPU 放得下，所以預設 `--memory` = 主機記憶體 − `HOST_MEMORY_GIB`（4）− 8；16 CPU／30 GiB 的主機上是 18 GiB。之前 seed 不設記憶體上限，`-j 12` 編 RelWithDebInfo 加上本機檢查，可能超過主機的記憶體，OOM 可能落在本機檢查上。
+  - 各段：預設合計 14 CPU，本機檢查放不下、會排隊，所以預設不變（照舊平分「主機 − 4 GiB」）。用 `--segment-cpus` 要求較小的段時，CPU 放得下，就也留 8 GiB。
+- **4.4 補充：classify 在 base 重跑時，清單的 `build` 也要相同**：清單換了建置（例如搬到 asan），它的突變在 base 會在另一個建置下跑、因此 survived，會被誤歸成「base 原本就有」。換了建置的清單不在 base 重跑，歸為 this-change。
+- **5.1 補充：方案 10.5「改判定的檢證 1」照做**（之前漏了，宣告也沒寫）：從健檢 H（`b910406cc`）抽 gpu 步驟的清單（render 類）與 command 型清單（sdl），只取兩邊內容相同的突變，用新 runner 重跑比對；記下兩邊的映像與 gcc 版本。
+- 條款突變加 8 條：`mc-segments-write-the-cache`、`mc-base-rerun-ignores-build`、`mc-start-drops-the-files`、`mc-plan-without-files`、`mc-start-ignores-the-caches-room`、`mc-seed-takes-the-local-checks-memory`、`mc-segments-take-the-local-checks-memory`、`mc-local-check-always-beside`。後面三條之外的五條，守的是敵對式檢查指出「刪掉也沒有測試會失敗」的接線。
+- 不改的（理由寫在 dev_log）：`test` 建置的 CMakeCache 檢查只擋一個方向；Linux 的 seed 照樣建 tsan（修訂 3 已寫明）。

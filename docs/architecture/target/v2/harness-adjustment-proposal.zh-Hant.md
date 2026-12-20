@@ -698,6 +698,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
     2. sanitizer 清單要另外的 flags（`CMAKE_CXX_FLAGS` 等）和環境變數（`TSAN_OPTIONS`、`ASAN_OPTIONS`）。
     同一個傳遞機制同時解決兩件，分開做反而要改兩次 `container_run.py`（10.5 已寫明 cost、ledger、select 三批都改它、不並行）。
   - **做法**：runner 不寫死，只原樣傳遞。
+    - 註（12-21）：實作時改了。`--preset`／`--cache`／`--env` 這組命令列參數沒有做，改成清單頂層的 `build` 欄位對到 `tests/common/mutation/builds.json`；建置目錄由建置名稱決定（`build/target/_build/<名稱>`），不從 `binaryDir` 推。理由見 `harness-mutation-cost-declaration.zh-Hant.md` 第 9 節（修訂 2）。下面「清單↔建置的對應」照原樣做了。
     - `--preset NAME`（預設 `test`，維持現況）、可重複的 `--cache VAR=VALUE`（接在 `cmake --preset` 後成為 `-DVAR=VALUE`）、可重複的 `--env NAME=VALUE`（成為容器的 `-e`）。
     - `BUILD_DIR` 從 `CMakePresets.json` 該 preset 的 `binaryDir` 推出，不再寫死 `test`。
     - 這三樣記進 plan 檔，seed 與之後的每段都用同一份；台帳的 `summary.json`（10.8）也記一次，不同建置設定的結果才分得開。
