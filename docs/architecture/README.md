@@ -68,6 +68,12 @@ copied game needs a new directory and one register row, no source change.
 What a name in the Engine or a reusable layer may refer to: [`target/naming.zh-Hant.md`](target/naming.zh-Hant.md)
 (Design Invariant 4, "a name is the tag of a concept", is one of its rules).
 
+## Current state and process
+
+- Where the GYO2 line stands now: [`target/v2/HANDOFF.md`](target/v2/HANDOFF.md) (section `現況`).
+- How a card goes from opening to merge (brief, declaration, reviews, merge, milestones):
+  [`target/v2/card-flow.zh-Hant.md`](target/v2/card-flow.zh-Hant.md).
+
 ## Other entries
 
 - Target architecture documents and their status: [`target/README.md`](target/README.md).
