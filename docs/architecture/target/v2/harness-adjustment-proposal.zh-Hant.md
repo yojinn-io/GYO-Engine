@@ -79,29 +79,45 @@ harness 調整（gyo2 搬到 master 後開動）
 | `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | ~~4 h~~ 18～26 h（12-20 重估，見下面「12-20 的現況與重估」） | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
 | `harness-handoff-split` | 本卡 Opus／medium（`git mv` 部分 low） | 主會話（HANDOFF 的寫入者） | — | 2～3 h | 約好的時段內主會話仍有寫入、merge 有衝突 → 停，重約時段 |
 
-**12-20 的現況與重估**（`harness-process-doc` P8；上面的樹與表是 12-19 的計畫，先後以 10.5 為準，這裡記實際的進度與重估後的估時）：
+**12-21 的現況與重估**（`harness-process-doc` P8；上面的樹與表是 12-19 的計畫，留作出處。之後以這裡為準：樹記實際進度，表照流程文件 `card-flow.zh-Hant.md` 第 8 節寫審查與驗證）：
 
 ```
 harness 調整（先後照 10.5）
 ├─ harness-rule-log-review   已完成
 ├─ harness-dead-refs         已合併 #546
-├─ harness-hooks             已合併 #545（10.5 新加）
-│  └─ hook-redirect          #548 等使用者說「合併」（#545 合併後實測找到的 bug）
-├─ harness-resident-trim     宣告已核准；規則文字等使用者看，文件段等 #548          3 h
-├─ harness-handoff-split     宣告已核准；和主會話約時段                              2～3 h
-├─ harness-process-doc       宣告已核准；實作中（P7 等前兩批）                      18～26 h
-│  └─ process-doc P4（pr_timing.py＋token，另一個 PR，常設授權）                    （含在上面）
-├─ harness-mutation-cost     未開始                                                 10～15 h
-├─ harness-mutation-ledger   未開始                                                 8～12 h
-├─ harness-mutation-select   未開始                                                 12～16 h
-└─ harness-cold-store        未開始                                                 6～10 h
+├─ harness-hooks             已合併 #545、#548（hook-redirect）
+├─ harness-resident-trim     已合併 #550（12-21）
+├─ harness-handoff-split     已合併 #551（12-21）
+├─ harness-process-doc       已合併 #549（12-21；P1～P3、P5～P8）
+│  └─ process-doc P4         pr_timing.py＋token，另一個 PR（不是規則類，常設授權）     4～6 h
+├─ harness-mutation-cost     未開始，宣告先交主會話                                     12～18 h
+├─ harness-mutation-ledger   未開始                                                     10～15 h
+├─ harness-mutation-select   未開始                                                     14～20 h
+└─ harness-cold-store        未開始                                                     8～12 h
 ```
 
-- `mutation-cost`：原本 3～4 h＋configure 那一步 4～6 h，10.5 再加建置設定傳遞（清單的 `build` 欄、`builds.json`、分組 seed、`CMakeCache` 檢查）3～5 h，以及 Linux 容器 ccache 落地後重量首次建置（#545 第 6.1 節，機器時間約 1 h）→ **10～15 h**。
-- `mutation-ledger`：10.8 的範圍沒變，維持 **8～12 h**。
-- `mutation-select`：原本 8～10 h，加改動行的自動產生 4～6 h（10.5）；10.3 合判「高」後人手清單只留給條款，選取的規則沒變多 → **12～16 h**。
-- `cold-store`：10.9 的範圍沒變，維持 **6～10 h**；一次性搬家的分類交圖書管理員，等待時間不算。
-- 全部未開始的四批合計 36～53 h；加上進行中的三批 23～32 h，共 59～85 h（不含審查與 Linux 主機排隊的等待）。
+| 代號 | 規則類 | 實作者 | 審查與驗證（流程文件第 8 節） | 估時 |
+|---|---|---|---|---|
+| process-doc P4 | 否（Q1） | 本卡 Opus／high | 設計審查 Opus／high；純淨 Code Review Opus／high（工具）；本機檢查；L1；條款突變 2 條 | 4～6 h |
+| `harness-mutation-cost` | 是（`tests/common/mutation/`） | 本卡 Opus／high | 設計審查；純淨 Code Review Opus／high；檢證者 Opus／high（同一份子集新舊各跑一次、每條結果相同）；問「合併」前敵對式檢查 Opus／high | 12～18 h |
+| `harness-mutation-ledger` | 是 | 本卡 Opus／high | 同上；檢證者照第 2 節的表（第一份快照、#527 重放） | 10～15 h |
+| `harness-mutation-select` | 是 | 本卡 Opus／high | 同上；檢證者照第 2 節的表（重放 #510、#505、#521、#392，改判定的檢證） | 14～20 h |
+| `harness-cold-store` | 是（`tools/cold_store.py`） | 本卡 Opus／high | 同上；一次性搬家的分類交圖書管理員 | 8～12 h |
+
+停止條件照第 2 節的表與下面的共通條件；各批的宣告另寫。
+
+**重估的依據**（12-21）：
+- 已合併的三批（從第一個 commit 到合併的牆鐘，含等 L1、等 Linux 主機、等使用者說「合併」；實際工作時間要等 P4 的 `pr_timing.py` 才量得到）：
+  - `resident-trim`：估 1.5 h → 3 h（12-20 重估），牆鐘約 18.5 h，5 個 commit。敵對式檢查 1 輪，改了 1 次判定的範圍。
+  - `handoff-split`：估 2～3 h，時段內約 20 min（拆開、新入口、README、dev_log），牆鐘含 L1 約 22 min。
+  - `process-doc`：估 18～26 h，牆鐘約 21 h，21 個 commit。範圍追加三次（記憶併入、gearbox 一句、合併步驟的文件段一行），敵對式檢查 3 輪，Linux 本機檢查 3 次（每次約 31 min），另外查出並修掉 Windows `build.ci` 逾時（拆成 18 個 CTest）。
+- 共通的增量：規則類的批每批多 **2～3 h**——問「合併」前的敵對式檢查實際都要 1～2 輪才收斂、每輪處置約 1 h，改程式後本機檢查要重跑（Linux 每次約 31 min 機器時間，佔主機時段）。突變三批與 `cold-store` 都是規則類，各加這一段。
+- `mutation-cost`：10～15 h＋2～3 h → **12～18 h**（Linux 的機器時間另計：新舊子集各一次、ccache 首次建置約 1 h）。
+- `mutation-ledger`：8～12 h＋2～3 h → **10～15 h**。
+- `mutation-select`：12～16 h＋2～3 h → **14～20 h**；10.3 合判「高」後選取以改動行的自動產生為主，人手只留給條款（12-20 已算進）。
+- `cold-store`：6～10 h＋2～3 h → **8～12 h**；一次性搬家的分類交圖書管理員，等待時間不算。
+- P4：原本含在 process-doc 的 18～26 h 裡，拆出來單獨估 **4～6 h**（`pr_timing.py`、token 的讀法、兩條條款突變、本機檢查、L1）。
+- 未開始的合計 **48～71 h**（不含審查與 Linux 主機排隊的等待）。
 
 全計畫共通的停止條件：要動 AGENTS §1、推翻使用者決定 → 停，問使用者；搬 master 卡改了 `docs/architecture/target/v2/` 的路徑 → 停，先改本方案的路徑；任何一批超出估時 1.5 倍 → 停，回報。
 
