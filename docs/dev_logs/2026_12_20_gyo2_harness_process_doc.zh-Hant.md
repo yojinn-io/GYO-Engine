@@ -84,4 +84,6 @@ blocker 2、should 4、note 4；處置記在宣告修訂 1 的最後一項。
 - **`build.ci` 拆成每個模組一個 CTest**（主會話 12-21 選 A）：L1 run 50650102228 的 Windows `build.ci`（整個 `tests/common/ci` 一個 CTest，TIMEOUT 180）第一次逾時，重跑 179.99 s 才過（之前 121～142 s）；#549 的 `test_merge_step` 與 #550 的常駐測試第一次在同一個 tree 上跑。`tests/common/ci/CMakeLists.txt` 改成 `file(GLOB … CONFIGURE_DEPENDS)` 每個 `test_*.py` 一個 `build.ci.<模組>`，命令仍是 `unittest discover -s <同一個目錄> -p <該檔>`（工作目錄不變），LABELS `cpu;build`、TIMEOUT 180 照舊。
   - 名字的引用：`git grep -P 'build\.ci\b'` 在 `.github/`、`tests/common/mutation/`、`tools/`、`build/ci/`、流程文件與突變清單都沒有命中，只有舊文件提到，不改。
   - 數量（取代敵對式檢查）：`ctest -N -L 'cpu|shader'` 改前 348、改後 365（−1＋18）；`-L cpu` 347→364、`-L build` 16→33。本機（Mac）18 個全過，unittest case 合計 401（和改前 discover 相同），牆鐘 20 s，最慢 `local_check` 20.2 s、`merge_step` 16.6 s。三平台 L1 的數字見下一行。
+  - L1 run 50656051207（`d9506d702`）三平台綠。tests.xml 的 CTest 數，和改前 run 50650102228 比：linux 348→365、macos 348→365、windows 354→371（`os.console_close` 照舊 skipped），三平台都是 −1＋18，18 個 `build.ci.*` 全部 run 且通過。Windows 最慢：`build.ci.local_check` 64.8 s、`build.ci.merge_step` 54.5 s（上限 180）。
+  - **unittest case 總數在 CI 上讀不到**：CTest 寫 tests.xml 時，通過的測試輸出只留前 1024 bytes（「This part of the test output was removed since it exceeds the threshold of 1024 bytes」），「Ran N tests」在輸出最後，18 個裡只有 `download_retry`（6）與 `game_copy_integration`（2）看得到，和本機相同。改前的單一 `build.ci` 也一樣讀不到。本機 18 個的合計 401。是否接受這個代替證據，交主會話。
 
