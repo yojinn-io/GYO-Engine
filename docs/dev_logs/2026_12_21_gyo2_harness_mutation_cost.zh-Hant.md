@@ -50,6 +50,12 @@
   - 7 個樣本測試全過。
   - 改寫的 27 條突變以新寫法跑：27/27 killed（主 checkout `build/evidence/v8-arch-gyo2-harness-mutation-cost/mac-samples/run.txt`）。
   - `tests/common/mutation` 100 個、`tests/common/ci/test_local_check.py` 61 個單元測試通過。
+- 條款突變（`tests/common/mutation/runner_mutations.json`，宣告 5.5）：新加 8 條，8/8 killed：
+  - `mc-split-ignores-files`、`mc-segment-files-not-in-a-row`：不按檔分段、段內不按檔排序。
+  - `mc-build-not-checked`、`mc-build-environment-not-set`：不檢查 `CMakeCache`、不設 build 的環境變數。
+  - `mc-cache-not-mounted`、`mc-seed-uncapped`：seed 和各段不掛共用的 ccache、seed 沒有上限。
+  - `mc-segments-ignore-cache-room`、`mc-check-volume-ignores-cache-room`：突變的分段、本機檢查的 volume，磁碟沒有扣 ccache 的上限。
+  - 原有的 `cr-seed-jobs-ignored` 跟著程式改寫 `find`／`replace`（seed 的 jobs 改成依上限算，舊的 `find` 已不存在）；守的條款不變（指定的 `--seed-jobs` 要照用），`expect` 不變。整份清單 38/38 killed。
 - Linux（待主會話排時段）：宣告第 5 節 1～3、5、6；新舊逐條對照表放 evidence。
 
 ## 規則對照（今天三件放在一起：被擋下、或該查的規則沒查，就換方法把同一件事做完）

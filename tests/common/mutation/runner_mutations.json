@@ -202,13 +202,13 @@
     },
     {
       "id": "cr-seed-jobs-ignored",
-      "what": "an asked --seed-jobs is ignored: the seed still builds with the host's CPUs - 2",
+      "what": "an asked --seed-jobs is ignored: the seed still builds with as many jobs as its CPU cap",
       "guards": [
         "container-run-limits-declaration 2"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "        jobs = max(1, cpus - HOST_CPUS) if self.seed_jobs is None else self.seed_jobs\n",
-      "replace": "        jobs = max(1, cpus - HOST_CPUS)\n",
+      "find": "        jobs = max(1, math.floor(cap)) if self.seed_jobs is None else self.seed_jobs\n",
+      "replace": "        jobs = max(1, math.floor(cap))\n",
       "expect": "(?:FAIL|ERROR): test_seed_jobs_and_the_seed_cap_are_set_apart",
       "command": [
         "{python}",
@@ -660,6 +660,182 @@
         "tests/common/mutation",
         "-p",
         "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-split-ignores-files",
+      "what": "a segment is dealt mutants, not whole files, so it switches files and rebuilds",
+      "guards": [
+        "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "            file = files.get(catalog, {}).get(identifier)\n",
+      "replace": "            file = None\n",
+      "expect": "(?:FAIL|ERROR): test_(a_catalogs_mutants_of_one_file_stay_in_one_segment_and_run_in_a_row|whole_files_go_largest_first_to_the_lightest_segment)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-segment-files-not-in-a-row",
+      "what": "a segment runs a catalog's files in the order they were dealt, not file by file",
+      "guards": [
+        "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    return [{catalog: [identifier for _, identifier in sorted(pairs)]\n",
+      "replace": "    return [{catalog: [identifier for _, identifier in pairs]\n",
+      "expect": "(?:FAIL|ERROR): test_a_catalogs_mutants_of_one_file_stay_in_one_segment_and_run_in_a_row",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-build-not-checked",
+      "what": "a catalog runs in a build directory configured for another build",
+      "guards": [
+        "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "    if mismatches:\n",
+      "replace": "    if mismatches and False:\n",
+      "expect": "(?:FAIL|ERROR): test_a_sanitizer_catalog_in_an_ordinary_build_is_refused_not_run",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-build-environment-not-set",
+      "what": "a build's environment (TSAN_OPTIONS) is left to the caller",
+      "guards": [
+        "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "    os.environ.update(builds[name][\"env\"])\n",
+      "replace": "    os.environ.update({})\n",
+      "expect": "(?:FAIL|ERROR): test_a_matching_build_runs_with_its_environment",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-cache-not-mounted",
+      "what": "the seed and the segments compile without the shared compiler cache",
+      "guards": [
+        "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    environment = [\"-e\", \"GOTOOLCHAIN=local\", \"-e\", \"HOME=/work/home\", *cache_options]\n",
+      "replace": "    environment = [\"-e\", \"GOTOOLCHAIN=local\", \"-e\", \"HOME=/work/home\"]\n",
+      "expect": "(?:FAIL|ERROR): test_the_seed_and_every_segment_share_the_one_cache_volume_which_clean_leaves",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-seed-uncapped",
+      "what": "the seed takes the host's CPUs, so the local check queues behind it",
+      "guards": [
+        "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        cap = float(max(1, cpus - local_check_cpus())) if self.seed_cpus is None else self.seed_cpus\n",
+      "replace": "        cap = float(max(1, cpus)) if self.seed_cpus is None else self.seed_cpus\n",
+      "expect": "(?:FAIL|ERROR): test_by_default_the_seed_leaves_the_local_checks_cpus",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-segments-ignore-cache-room",
+      "what": "the segments' copies leave no room for the compiler cache to grow to its cap",
+      "guards": [
+        "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    return max(1, 1 + int((free_gib - DISK_MARGIN_GIB - reserved_gib) // tree_gib))\n",
+      "replace": "    return max(1, 1 + int((free_gib - DISK_MARGIN_GIB) // tree_gib))\n",
+      "expect": "(?:FAIL|ERROR): test_the_disk_keeps_room_for_the_compiler_cache_to_grow_to_its_cap",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-check-volume-ignores-cache-room",
+      "what": "a new local check volume leaves no room for the compiler cache to grow to its cap",
+      "guards": [
+        "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "build/ci/local/local_check.py",
+      "find": "            needed = self.linux[\"tree_gib\"] + self.linux[\"compiler_cache\"][\"max_gib\"]\n",
+      "replace": "            needed = self.linux[\"tree_gib\"]\n",
+      "expect": "(?:FAIL|ERROR): test_the_room_left_counts_the_shared_compiler_cache_at_its_cap",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_local_check.py"
       ]
     }
   ]
