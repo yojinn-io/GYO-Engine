@@ -453,6 +453,7 @@ Engine 機制
 | **net：訊息的 epoch 有兩個來源**：收件判斷用 `ServerHost::EpochOf`，訊息標頭用 `PeerLedger::epoch`；ready 時兩者相等，由 `ReadClient` 各分支保證，沒有集中在一處。先問兩個來源是否都該存在，能拿掉一個就不加檢查（no-shit-mountain） | `v8-arch-gyo2-net-withhold-at-write` 合併前核准頁第 6 節第 2 項、純淨審查 M3（主會話 2026-12-19 登記） | 同上 |
 | rollback Module 沒有「實際執行的 rollback」的對外觀測點：對外只有 `RollbackAbandoned`（Runtime.hpp:30）和 `RollbackHistory::rollbacksForEntries` 計數。測試要知道某次 rollback 是否越過某 tick，只能自寫策略包住官方策略（健檢 H 收尾 k3 測試的 `NotedRollbacks`）。方向：要不要提供和 `RollbackAbandoned` 對稱的通知；先查 Bevy 生態（lightyear 的 rollback 事件）怎麼做 | 健檢 H 收尾（#540）純淨審查 L5（信心低，Engine 面的觀察） | 第二個需要觀測實際 rollback 的測試或功能出現時；屬於動 rollback Module 的批 |
 | **現行設計文件引用舊 AGENTS 節（約 21 檔、55 行）**：舊 §5～§16 已不存在，有的條目已刪；逐行判「換成現行 §1 的哪一項」或「刪引用」，不改依據的意思；歷史紀錄不改寫。清單：`harness-dead-refs-declaration.zh-Hant.md` 第 3.3 節第 2 列；掃描式與漏掃的兩種寫法見同檔第 3.1 節 | #546（`harness-dead-refs`）宣告第 3.3 節；主會話 12-20 判交圖書管理員 | #546 合併後，圖書管理員 |
+| **CI 讀不到通過測試的 unittest case 數**：CTest 寫 tests.xml 時通過的測試輸出只留前 1024 bytes，「Ran N tests」在最後，`build.ci.*` 18 個裡只有 2 個讀得到（拆分前的單一 `build.ci` 也一樣）；改判定的檢證要數 CI 上實際跑到的 case 時沒有證據可讀。選項：產生 CTestCustom.cmake 調高通過測試的輸出上限（artifact 變大）、或由 workflow 的 ctest 參數調 | #549 `harness-process-doc`（拆 `build.ci`，主會話 12-21 選 A：以 CTest 數＋本機 401 代替） | `harness-mutation-cost` 動工時一起看 |
 
 ## 渲染管線線（全部要做，待開卡）
 
