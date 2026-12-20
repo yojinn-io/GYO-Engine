@@ -710,8 +710,14 @@
       "file": "engine/ecs/kernel/include/engine/kernel/SystemTraits.hpp",
       "find": "    } else if constexpr (!std::is_empty_v<F> || !std::is_default_constructible_v<F> ||",
       "replace": "    } else if constexpr (false && (!std::is_empty_v<F> || !std::is_default_constructible_v<F>) &&",
-      "target": "gyo_kernel_tests",
-      "expect_build_failure": true,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
       "expect": "variant CAPTURE failed without\\s+GYO_KERNEL_REJECT_CAPTURE"
     },
     {
@@ -720,8 +726,14 @@
       "file": "engine/ecs/kernel/include/engine/kernel/SystemTraits.hpp",
       "find": "    if constexpr (!std::is_same_v<typename Sig::Return, SystemResult>) {\n        return Rejection::ReturnType;",
       "replace": "    if constexpr (false) {\n        return Rejection::ReturnType;",
-      "target": "gyo_kernel_tests",
-      "expect_build_failure": true,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
       "expect": "variant RETURN failed without\\s+GYO_KERNEL_REJECT_RETURN"
     },
     {
@@ -730,8 +742,14 @@
       "file": "engine/ecs/kernel/include/engine/kernel/SystemTraits.hpp",
       "find": "    } else if constexpr (!Facts::allValid) {\n        return Rejection::Parameter;",
       "replace": "    } else if constexpr (false) {\n        return Rejection::Parameter;",
-      "target": "gyo_kernel_tests",
-      "expect_build_failure": true,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
       "expect": "variant WORLD failed without"
     },
     {
@@ -740,8 +758,14 @@
       "file": "tests/common/kernel/compile_fail/SystemContractSample.cpp",
       "find": "    const auto system = [](Query<Read<SamplePos>>) -> SystemResult { return {}; };",
       "replace": "    const auto system = [value](Query<Read<SamplePos>>) -> SystemResult { return {}; };",
-      "target": "gyo_kernel_tests",
-      "expect_build_failure": true,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
       "expect": "the control did not"
     },
     {
@@ -750,8 +774,14 @@
       "file": "tests/common/kernel/compile_fail/SystemContractSample.cpp",
       "find": "    const auto system = [value](Query<Read<SamplePos>>) -> SystemResult { return value > 0 ? SystemResult{} : SystemResult{}; };",
       "replace": "    const auto system = undeclared_name;",
-      "target": "gyo_kernel_tests",
-      "expect_build_failure": true,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
       "expect": "variant CAPTURE failed without"
     },
     {
@@ -764,8 +794,14 @@
       "file": "tests/common/kernel/compile_fail/SystemContractSample.cpp",
       "find": "    static_assert(std::is_copy_constructible_v<Query<Read<SamplePos>>> || std::is_move_constructible_v<Query<Read<SamplePos>>> ||\n                      std::is_copy_constructible_v<Res<SamplePos>> || std::is_move_constructible_v<Res<SamplePos>> ||\n                      std::is_copy_constructible_v<Commands> || std::is_move_constructible_v<Commands>,\n                  \"GYO_KERNEL_SAMPLE_HANDLE_NOT_COPYABLE: kernel handles are neither copyable nor movable\");\n",
       "replace": "    static_assert(false, \"GYO_KERNEL_SAMPLE_UNRELATED: an unrelated static assertion\");\n    static_assert(std::is_copy_constructible_v<Query<Read<SamplePosTypo>>>, \"GYO_KERNEL_SAMPLE_HANDLE_NOT_COPYABLE: kernel handles are neither copyable nor movable\");\n",
-      "target": "gyo_kernel_tests",
-      "expect_build_failure": true,
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
       "expect": "variant HANDLE_COPY failed without"
     },
     {
@@ -774,9 +810,15 @@
       "file": "engine/ecs/kernel/include/engine/kernel/SystemTraits.hpp",
       "find": "    if constexpr (Sig::member) {\n        return Rejection::MemberFunction;\n    } else if constexpr (!Sig::function) {\n        return Rejection::NotCallable;\n    } else {\n        return Detail::CheckSystemSignature<Sig>();",
       "replace": "    if constexpr (false) {\n        return Rejection::MemberFunction;\n    } else if constexpr (!Sig::function) {\n        return Rejection::NotCallable;\n    } else {\n        return Detail::CheckSystemSignature<Sig>();",
-      "target": "gyo_kernel_tests",
-      "expect": "variant MEMBER failed without",
-      "expect_build_failure": true
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
+      "expect": "variant MEMBER failed without"
     },
     {
       "id": "rs-j10-exclusive-world-not-alone",
@@ -804,9 +846,15 @@
       "file": "engine/ecs/kernel/include/engine/kernel/SystemTraits.hpp",
       "find": "    static constexpr bool value = (One<E>::value || ...);",
       "replace": "    static constexpr bool value = false;",
-      "target": "gyo_kernel_tests",
-      "expect": "variant SELF_CONFLICT compiled",
-      "expect_build_failure": true
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
+      "expect": "variant SELF_CONFLICT compiled"
     },
     {
       "id": "rs-j11-read-write-allowed",
@@ -824,9 +872,15 @@
       "file": "engine/ecs/kernel/include/engine/kernel/SystemTraits.hpp",
       "find": "                if constexpr (sizeof...(P) == 0 || ValidParamFacts<P...>::readOnly) {",
       "replace": "                if constexpr (true) {",
-      "target": "gyo_kernel_tests",
-      "expect": "variant CONDITION_WRITE compiled",
-      "expect_build_failure": true
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
+      "expect": "variant CONDITION_WRITE compiled"
     },
     {
       "id": "rs-j12-condition-reads-dropped",
@@ -1221,9 +1275,15 @@
       "file": "engine/ecs/kernel/include/engine/kernel/SystemTraits.hpp",
       "find": "    static_assert(R != Rejection::MemberFunction,",
       "replace": "    static_assert(true,",
-      "expect": "variant MEMBER compiled",
-      "target": "gyo_kernel_tests",
-      "expect_build_failure": true
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
+      "expect": "variant MEMBER compiled"
     },
     {
       "id": "rs-adv-hook-unchecked",
@@ -1231,9 +1291,15 @@
       "file": "engine/ecs/kernel/include/engine/kernel/Registry.hpp",
       "find": "        Detail::RequireAccepted<SystemRejectionOfFunction<Fn>()>();\n        static_assert(!Detail::HookHoldsMessageReader<Fn>(),",
       "replace": "        static_assert(!Detail::HookHoldsMessageReader<Fn>(),",
-      "expect": "variant HOOK_PARAMETER compiled",
-      "target": "gyo_kernel_tests",
-      "expect_build_failure": true
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
+      "expect": "variant HOOK_PARAMETER compiled"
     },
     {
       "id": "rs-adv-sym-require-ignored",
@@ -2188,9 +2254,15 @@
       "file": "engine/ecs/kernel/include/engine/kernel/Params.hpp",
       "find": "    Handle(const Handle&) = delete;\n    Handle& operator=(const Handle&) = delete;",
       "replace": "    Handle(const Handle&) = default;\n    Handle& operator=(const Handle&) = default;",
-      "target": "gyo_kernel_tests",
-      "expect": "variant HANDLE_COPY compiled",
-      "expect_build_failure": true
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
+      "expect": "variant HANDLE_COPY compiled"
     },
     {
       "id": "we-j7-world-dtor-reverse",
@@ -3273,9 +3345,15 @@
       "file": "engine/ecs/kernel/include/engine/kernel/Params.hpp",
       "find": "    static_assert(!std::is_same_v<Record, RejectedSpawn>,\n                  \"GYO_KERNEL_REJECT_KERNEL_DIAGNOSTICS: RejectedSpawn is the kernel's own diagnostics record (spec F-13)\");\n",
       "replace": "",
-      "target": "gyo_kernel_tests",
-      "expect": "variant KERNEL_DIAGNOSTICS compiled",
-      "expect_build_failure": true
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
+      "expect": "variant KERNEL_DIAGNOSTICS compiled"
     },
     {
       "id": "ns-nested-end-ready",
@@ -6223,9 +6301,15 @@
       "file": "engine/ecs/kernel/include/engine/kernel/Registry.hpp",
       "find": "        static_assert(!Detail::HookHoldsMessageReader<Fn>(),\n                      \"GYO_KERNEL_REJECT_HOOK_MESSAGE_READER: a hook is not a message reader; it has no cursor (event \"\n                      \"cursor declaration 3.2)\");\n",
       "replace": "",
-      "target": "gyo_kernel_tests",
-      "expect": "variant HOOK_MESSAGE_READER compiled",
-      "expect_build_failure": true
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
+      "expect": "variant HOOK_MESSAGE_READER compiled"
     },
     {
       "id": "obs-trigger-runs-nothing",
@@ -6914,9 +6998,15 @@
       "file": "engine/ecs/kernel/include/engine/kernel/Registry.hpp",
       "find": "        static_assert(!Detail::ObserverHoldsExclusiveWorld<Fn>(),\n                      \"GYO_KERNEL_REJECT_OBSERVER_EXCLUSIVE_WORLD: an observer holds no ExclusiveWorld and runs no \"\n                      \"schedule (event cursor declaration 3.3)\");\n",
       "replace": "",
-      "target": "gyo_kernel_tests",
-      "expect": "variant\\s+OBSERVER_EXCLUSIVE_WORLD\\s+failed\\s+without\\s+GYO_KERNEL_REJECT_OBSERVER_EXCLUSIVE_WORLD",
-      "expect_build_failure": true
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
+      "expect": "variant\\s+OBSERVER_EXCLUSIVE_WORLD\\s+failed\\s+without\\s+GYO_KERNEL_REJECT_OBSERVER_EXCLUSIVE_WORLD"
     },
     {
       "id": "obs-observer-on-unchecked",
@@ -6927,9 +7017,15 @@
       "file": "engine/ecs/kernel/include/engine/kernel/Registry.hpp",
       "find": "        static_assert(Detail::ObserverTakesOwnEvent<E, Fn>(),\n                      \"GYO_KERNEL_REJECT_OBSERVER_ON: an observer of E has exactly one On<E> parameter\");\n",
       "replace": "",
-      "target": "gyo_kernel_tests",
-      "expect": "variant\\s+OBSERVER_ON\\s+compiled",
-      "expect_build_failure": true
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^kernel\\.compile_fail_sample$",
+        "--output-on-failure"
+      ],
+      "expect": "variant\\s+OBSERVER_ON\\s+compiled"
     },
     {
       "id": "msg-registry-reader-listed-twice",

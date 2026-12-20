@@ -62,6 +62,9 @@ RERUNS = ("alone", "base")
 # What one segment needs, and what the host keeps for itself.
 SEGMENT_CPUS, SEGMENT_MEMORY_GIB = 2, 4
 HOST_CPUS, HOST_MEMORY_GIB = 2, 4
+# The local check's settings: it queues while the mutation containers' caps and its own pass the host's CPUs, so the
+# seed is capped below what it takes. Read on the host only (the containers get this file alone).
+LOCAL_CHECK = REPOSITORY / "build" / "ci" / "local" / "local_check.json"
 # Disk the host keeps free after every segment's copy of the built tree.
 DISK_MARGIN_GIB = 5
 # The display Xvfb gives the runner, as in the L1 Linux GPU step.
@@ -104,13 +107,31 @@ def select(head, base, changed, scope):
     return selection
 
 
-def split(selection, segments):
-    """Deal the selected mutants, in (catalog, id) order, round robin into at most `segments` segments."""
-    pairs = sorted((catalog, identifier) for catalog, ids in selection.items() for identifier in ids)
-    parts = [{} for _ in range(min(segments, len(pairs)))]
-    for index, (catalog, identifier) in enumerate(pairs):
-        parts[index % len(parts)].setdefault(catalog, []).append(identifier)
-    return parts
+def split(selection, segments, files=None):
+    """Deal the selected mutants into at most `segments` segments, keeping each file's mutants of a catalog together:
+    a segment that moves to another file rebuilds what the last mutant's restore changed, so mixing files costs a
+    rebuild per switch. Whole files go, largest first, to the segment with the fewest mutants so far (the longest
+    processing time first rule); in a segment, a catalog's mutants run file by file. files: {catalog: {id: file}};
+    a mutant without one is a unit of its own."""
+    files = files or {}
+    units = {}
+    for catalog, ids in selection.items():
+        for identifier in ids:
+            file = files.get(catalog, {}).get(identifier)
+            units.setdefault((catalog, file or "\0" + identifier), []).append(identifier)
+    parts = [{} for _ in range(min(segments, len(units)))]
+    loads = [0] * len(parts)
+    for (catalog, file), ids in sorted(units.items(), key=lambda unit: (-len(unit[1]), unit[0])):
+        lightest = min(range(len(parts)), key=lambda index: (loads[index], index))
+        loads[lightest] += len(ids)
+        parts[lightest].setdefault(catalog, []).extend((file, identifier) for identifier in sorted(ids))
+    return [{catalog: [identifier for _, identifier in sorted(pairs)]
+             for catalog, pairs in sorted(part.items(), key=lambda item: (min(item[1]), item[0]))}
+            for part in parts]
+
+
+def local_check_cpus():
+    return json.loads(LOCAL_CHECK.read_text(encoding="utf-8"))["linux"]["cpus"]
 
 
 def segment_count(cpus, memory_gib, segment_cpus=SEGMENT_CPUS, segment_memory_gib=SEGMENT_MEMORY_GIB):
@@ -136,9 +157,11 @@ class Limits:
     segment_memory_gib: int | None = None
 
     def seed(self, cpus):
-        """(build jobs, cpus or None, memory GiB or None) of the seed on a host of `cpus`."""
-        jobs = max(1, cpus - HOST_CPUS) if self.seed_jobs is None else self.seed_jobs
-        return jobs, self.seed_cpus, self.seed_memory_gib
+        """(build jobs, cpus, memory GiB or None) of the seed on a host of `cpus`: by default capped at what the
+        host and the local check leave, and building with as many jobs."""
+        cap = float(max(1, cpus - local_check_cpus())) if self.seed_cpus is None else self.seed_cpus
+        jobs = max(1, math.floor(cap)) if self.seed_jobs is None else self.seed_jobs
+        return jobs, cap, self.seed_memory_gib
 
     def fit(self, cpus, memory_gib, tree_gib, free_gib):
         """How many segments the host and its disk hold; each axis counts at the asked size of a segment, or at
@@ -386,6 +409,7 @@ def make_plan(state, head, base, scope, only=None):
                     for c, ids in selection.items()}
     plan = {"name": state.name, "head": head, "base": base, "scope": scope, "selection": selection,
             "groups": {c: {i: group(by_id[c][i]) for i in ids} for c, ids in selection.items()},
+            "files": {c: {i: by_id[c][i].get("file", "") for i in ids} for c, ids in selection.items()},
             "not_on_linux": {c: ids for c, ids in not_on_linux.items() if ids}}
     state.save("plan.json", plan)
     size = sum(len(ids) for ids in selection.values())
@@ -474,7 +498,7 @@ def start(docker, state, limits, repository_url):
         "du -sk /work | cut -f1; df -k --output=avail /work | tail -1").split())
     tree_gib, free_gib = tree_kib / 2**20, free_kib / 2**20
     fit = limits.fit(cpus, memory_gib, tree_gib, free_gib)
-    parts = split(plan["selection"], limits.wanted(fit))
+    parts = split(plan["selection"], limits.wanted(fit), plan.get("files"))
     share_cpus, share_memory = limits.segment(cpus, memory_gib, len(parts))
     run_record = {"context": docker.context, "repository": repository_url, "image": image, "image_id": image_id,
                   "dockerfile_sha256": sha256(dockerfile), "tool_sha256": sha256(tool),
@@ -818,8 +842,9 @@ def main():
     plan.add_argument("--scope", choices=SCOPES, default="changed-files")
     plan.add_argument("--only-file", help="a file of 'catalog id' lines: keep only these of the selection")
     limits = argparse.ArgumentParser(add_help=False)
-    limits.add_argument("--seed-jobs", type=int, help=f"the seed's build jobs (default: the host's CPUs - {HOST_CPUS})")
-    limits.add_argument("--seed-cpus", type=float, help="the seed container's --cpus (default: none)")
+    limits.add_argument("--seed-jobs", type=int, help="the seed's build jobs (default: its --cpus)")
+    limits.add_argument("--seed-cpus", type=float,
+                        help=f"the seed container's --cpus (default: the host's CPUs less the local check's)")
     limits.add_argument("--seed-memory", type=int, metavar="GIB", help="the seed container's --memory (default: none)")
     limits.add_argument("--segment-cpus", type=float,
                         help=f"each segment's --cpus (default: an even share of the host's CPUs - {HOST_CPUS})")

@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "build": "tsan",
   "description": "Memory-order mutants of the audio plan's SPSC rings. Killed only by a ThreadSanitizer build of gyo_audio_tests (configure with -fsanitize=thread) run with TSAN_OPTIONS=ignore_interceptors_accesses=0, which macOS needs to check the ring's memcpy writes; an ordinary build cannot see them. Run with tests/common/mutation/run_mutations.py --catalog this file --build-dir <the TSan build>. v8-arch-gyo2-sdl-a folded the two hand-written rings of Mixer.cpp into SPSCRing.hpp: au-ctl-clip-handback-relaxed and au-ctl-clip-reclaim-relaxed retired (the same lines as au-sched-play-tail-relaxed and au-sched-render-tail-relaxed now, which cover both rings).",
   "mutants": [
     {

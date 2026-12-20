@@ -50,20 +50,37 @@ class Select(unittest.TestCase):
 
 
 class Split(unittest.TestCase):
-    def test_every_mutant_once_and_sizes_differ_by_at_most_one(self):
-        selection = {"b.json": ["b1", "b2", "b3"], "a.json": ["a1", "a2", "a3", "a4"]}
-        segments = container_run.split(selection, 3)
+    selection = {"b.json": ["b1", "b2", "b3"], "a.json": ["a1", "a2", "a3", "a4", "a5"]}
+    files = {"a.json": {"a1": "x.cpp", "a2": "y.cpp", "a3": "x.cpp", "a4": "z.cpp", "a5": "x.cpp"},
+             "b.json": {"b1": "x.cpp", "b2": "y.cpp", "b3": "y.cpp"}}
+
+    def test_every_mutant_once(self):
+        segments = container_run.split(self.selection, 3, self.files)
         flat = sorted((c, i) for segment in segments for c, ids in segment.items() for i in ids)
-        self.assertEqual(flat, sorted((c, i) for c, ids in selection.items() for i in ids))
-        sizes = [sum(len(ids) for ids in segment.values()) for segment in segments]
-        self.assertLessEqual(max(sizes) - min(sizes), 1)
+        self.assertEqual(flat, sorted((c, i) for c, ids in self.selection.items() for i in ids))
+
+    def test_a_catalogs_mutants_of_one_file_stay_in_one_segment_and_run_in_a_row(self):
+        for segment in container_run.split(self.selection, 3, self.files):
+            for catalog, ids in segment.items():
+                order = [self.files[catalog][i] for i in ids]
+                self.assertEqual(order, sorted(order), (catalog, ids))
+        homes = {(c, self.files[c][i]): n for n, segment in enumerate(container_run.split(self.selection, 3, self.files))
+                 for c, ids in segment.items() for i in ids}
+        self.assertEqual(len(homes), 5)  # every (catalog, file) in exactly one segment: a second home would repeat a key
+
+    def test_whole_files_go_largest_first_to_the_lightest_segment(self):
+        sizes = [sum(len(ids) for ids in segment.values()) for segment in container_run.split(self.selection, 2, self.files)]
+        self.assertEqual(sizes, [4, 4])  # a/x.cpp (3) | b/y.cpp (2), then a/y, a/z, b/x (1 each) to the lighter
+
+    def test_a_mutant_without_a_file_is_a_unit_of_its_own(self):
+        self.assertEqual(len(container_run.split({"a.json": ["a1", "a2"]}, 2)), 2)
 
     def test_split_is_deterministic(self):
-        selection = {"a.json": ["a2", "a1"], "b.json": ["b1"]}
-        self.assertEqual(container_run.split(selection, 2), container_run.split(dict(reversed(selection.items())), 2))
+        reordered = {c: list(reversed(ids)) for c, ids in reversed(self.selection.items())}
+        self.assertEqual(container_run.split(self.selection, 2, self.files), container_run.split(reordered, 2, self.files))
 
-    def test_more_segments_than_mutants_leaves_no_empty_segment(self):
-        self.assertEqual(len(container_run.split({"a.json": ["a1", "a2"]}, 5)), 2)
+    def test_more_segments_than_files_leaves_no_empty_segment(self):
+        self.assertEqual(len(container_run.split(self.selection, 9, self.files)), 5)
 
 
 def log(*lines):
@@ -228,12 +245,12 @@ GIB = 2**30
 
 
 class LimitsOfARun(unittest.TestCase):
-    def test_by_default_the_seed_builds_with_the_hosts_cpus_less_two_without_a_cap(self):
-        self.assertEqual(container_run.Limits().seed(16), (14, None, None))
+    def test_by_default_the_seed_leaves_the_local_checks_cpus_and_builds_with_its_cap(self):
+        self.assertEqual(container_run.Limits().seed(16), (16 - container_run.local_check_cpus(), 16.0 - 4, None))
 
     def test_seed_jobs_and_the_seed_cap_are_set_apart(self):
-        self.assertEqual(container_run.Limits(seed_jobs=2).seed(16), (2, None, None))
-        self.assertEqual(container_run.Limits(seed_cpus=4.0, seed_memory_gib=8).seed(16), (14, 4.0, 8))
+        self.assertEqual(container_run.Limits(seed_jobs=2).seed(16), (2, 12.0, None))
+        self.assertEqual(container_run.Limits(seed_cpus=4.0, seed_memory_gib=8).seed(16), (4, 4.0, 8))
 
     def test_by_default_segments_fit_at_two_cpus_and_four_gib_and_share_the_host(self):
         limits = container_run.Limits()
@@ -321,11 +338,11 @@ class StartAContainerRun(unittest.TestCase):
         for name, command in docker.containers().items():
             self.assertEqual(option(command, "--network"), None if name == "gyo-mut-n-seed" else "none", name)
 
-    def test_by_default_the_seed_is_uncapped_and_builds_with_the_hosts_cpus_less_two(self):
+    def test_by_default_the_seed_leaves_the_local_checks_cpus_and_builds_with_as_many_jobs(self):
         docker, record = self.started(container_run.Limits())
         seed = docker.containers()["gyo-mut-n-seed"]
-        self.assertEqual((option(seed, "--cpus"), option(seed, "--memory")), (None, None))
-        self.assertIn("CMAKE_BUILD_PARALLEL_LEVEL=14", seed)
+        self.assertEqual((option(seed, "--cpus"), option(seed, "--memory")), ("12.0", None))
+        self.assertIn("CMAKE_BUILD_PARALLEL_LEVEL=12", seed)
         self.assertEqual(len(record["segments"]), 6)
         self.assertEqual(record["per_segment"], {"cpus": 2.3, "memory_gib": 4})
 

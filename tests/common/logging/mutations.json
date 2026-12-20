@@ -266,9 +266,15 @@
    "file": "engine/modules/world_logging/include/engine/world_logging/Forward.hpp",
    "find": "    static_assert((Kernel::ParamTraits<P>::readOnly && ...),",
    "replace": "    static_assert(true,",
-   "target": "gyo_world_logging_tests",
-   "expect": "variant WRITE compiled",
-   "expect_build_failure": true
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^world_logging\\.compile_fail_sample$",
+    "--output-on-failure"
+   ],
+   "expect": "variant WRITE compiled"
   },
   {
    "id": "lg-forward-filtered-cursor-kept",
