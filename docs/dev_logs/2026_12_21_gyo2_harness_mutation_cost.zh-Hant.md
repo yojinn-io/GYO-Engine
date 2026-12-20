@@ -77,6 +77,10 @@
     - 第一次失敗的啟動（gcc 釘的版本下架）的 log 留在 `failed-start/`。
   - **反例**（宣告 5.3，`negative-tsan-on-test-build.txt`）：用 test 建置跑 tsan 清單，印 `baseline build 'tsan' does not match …`，exit 2，沒有跑任何突變。
   - **ccache**（第一次填）：命中 10.6%，2.1 / 5 GiB；319 次因預編譯標頭不能快取（修訂 3 關掉）。
+  - **#545 第 6.1 節的驗收**（宣告 5.6，`local-check/`；修訂 3 之後，PCH 關掉）：本機檢查的 Linux 段（4 CPU／8 GiB）。
+    - 冷建置：先清空 `gyo-ccache` 的內容（volume 保留），在 `d33acb978` 上跑。Linux 1844 s，通過（#545 的冷建置 1898 s）。可快取的編譯 1390／1391，命中 2.5%，快取 1.0 GiB。
+    - 熱建置（新卡的首次建置）：刪掉 volume 後重跑同一個 tree，本機檢查沿用了上次的結果（`reused`），沒有建置。改用一個本機的暫時分支（只改 `engine/ecs/kernel/src/World.cpp` 第一行註解，不推，量完刪掉）跑。Linux 283 s，通過，命中 1390／1390。
+    - push 關卡要不要從只提示改成擋，由主會話照 #545 6.1 的門檻判斷。
   - Linux 上不跑的突變（`platforms`）仍留在 selection 裡，由各段的 runner 印成 skipped，所以 seed 照樣建 tsan 的目標；只多幾分鐘，結果仍然正確，不另改。
 
 ## 審查
