@@ -3,7 +3,7 @@
 `gyo2` 分支上重建通用引擎（`v8-arch-rebuild`）的文件都放這裡（使用者 2026-11-14，`v8-arch-gyo2-docs-target-v2`）。
 2026-11-14 以前 Kernel 研究線（改造舊架構）的計畫、規格與紀錄在 [`../../plans/kernel/`](../../plans/kernel/README.md)，是參考，不是這條線的現況。
 
-**先讀**：[HANDOFF.md](HANDOFF.md)（現況、使用者的決定、經過、下一步）。
+**先讀**：[HANDOFF.md](HANDOFF.md)（現況與 2026-12-21 之後的決定）；之前的決定在 [handoff-2026-11-14_2026-12-21.zh-Hant.md](handoff-2026-11-14_2026-12-21.zh-Hant.md)。
 
 ## 給作者看的
 
