@@ -7,7 +7,7 @@
     "declaration": "docs/architecture/target/v2/harness-hooks-declaration.zh-Hant.md"
   },
   "documents": {
-    "blocking": false,
+    "blocking": true,
     "resident": "AGENTS.md",
     "handoff": "docs/architecture/target/v2/HANDOFF.md",
     "handoff_status_heading": "## 現況",

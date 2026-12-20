@@ -98,3 +98,42 @@
 - `pr_timing.py` 在 10.1 的 30 個 PR 上，環節耗時和 `phases.json` 的結果一致（允許的差距寫在 dev_log）。
 - 條款突變全 killed；設計審查、純淨審查、敵對式檢查都已處置。
 - dev_log `docs/dev_logs/2026_12_xx_gyo2_harness_process_doc.zh-Hant.md`，第一行是批次標記。
+
+## 6. 修訂 1（12-20，實作中，主會話的判定）
+
+- **核准**：宣告整份核准。Q1：P4（`pr_timing.py`）拆成另一個 PR，**不屬於規則類**（`rule_paths.json` 不收它），照常設授權合併；第 1 節「規則類，因為 `rule_paths.json` 會收它」以這條為準。Q2：`milestones.json` 第一筆用 #539 的 `59df6e32c`。
+- **P3 的規則類判定收窄**（HANDOFF `-1220-guards-expect-review`）：刪掉帶 `guards` 的突變、或拿掉 `guards` 的任何一條條款，算規則類；改其他欄位（`what` 以外）列進主會話核對清單，不影響結束碼。條款突變照改（`ps-*` 7 條）。
+- **結束碼**（純淨審查 should 3）：判定用 3（規則類、該開里程碑），0 是否；其他非 0 是工具出錯。
+- **門檻放進規則類的檔**（設計審查 should 9）：`milestone_every_code_prs` 從 `milestones.json` 移到 `rule_paths.json`，`milestones.json` 只留每次里程碑的紀錄，主會話追加時不必等「合併」。
+- **失敗退回表的「本批定」三列、PR 大小門檻 2000 行、第 8 節的未定項**：主會話核可。
+- **流程文件路徑**：`build/ci/local/hint_hook.json` 的 `process` 本批改指 `card-flow.zh-Hant.md`（`harness-hooks-declaration.zh-Hant.md:108` 交代本批改）。HANDOFF 現況加一行流程文件的路徑：`handoff-split` 合併後，和 P7 同時做（現況由主會話寫，避免和 `handoff-split` 衝突）。**12-21 實作改放 HANDOFF 的入口（檔頭）**：現況由主會話整段覆寫，放入口不會被蓋掉；流程文件第 1 段同步改。
+- **〈後續小事〉「機制台帳的清點流程」**：(1) 逐列清點、(3) 碰到時補列寫進流程文件第 9 節；(2)「文件段檢查新加的機制有沒有台帳列」改期到 `harness-cold-store` 動工時（「新加的機制」從 diff 判不出來）。
+- **依賴 #548**：流程文件引用的 `-1220-hook-reads-launcher-dir` 在 #548 裡；本批合併前 #548 要先合併。
+- **敵對式檢查（12-20，Opus／high）的處置**：blocker 2、should 4、note 4。
+  - 規則類清單補漏（blocker 1、2）：`.claude/` 整個目錄、`CLAUDE.md`、`*/CLAUDE.md`、`*/AGENTS.md`、`.mcp.json`；`build/ci/` 整個目錄、`.github/` 整個目錄、`tests/common/mutation/` 整個目錄、`tests/common/*/run_mutations.py`。近一個月 10 個合併裡，新加的路徑只碰過 #539、#545（本來就是規則類），一般 PR 不會因此變規則類。
+  - 新增 `review_paths`（should 3、6）：`tests/common/CMakeLists.txt`、`tools/milestones.json` 改了就進核對清單、不影響結束碼；判成放寬就算規則類。
+  - 清單從 merge base 讀（should 4）：`rule-class` 讀 merge base 的 `tools/rule_paths.json`，`milestone` 讀 `--head` 的；還沒落地時用工作樹的。
+  - 合併步驟第 1 步改成跑 `rule-class`、判核對清單（should 5）；之後各步順延一號。
+  - 重複的突變 id 報錯；`cold-store` 失敗一律結束碼 1（note 7、8）。
+  - 不改：里程碑「改程式」的定義（note 9）。照 `ci_scope.docs_only`，`docs/` 下的突變清單與腳本算文件、`AGENTS.md` 算程式；在 10.1 的 30 個 PR 上和 `analyze.py` 的定義一樣都是 23 個，里程碑時用 `pr-timing` 重算再看。
+  - 宣告第 4 節「和主會話手動數的一致」（note 10）：12-20 逐個看 `59df6e32c..origin/master` 的 9 個合併動到的頂層目錄，手數也是 #540 #541 #542 #545 #546 共 5 個，和工具一致。
+
+## 7. 修訂 2（12-21，範圍追加：主會話的記憶併入流程文件）
+
+主會話 12-21 轉來（使用者核准「照計畫做」：主會話的記憶整理，流程類的部分併進 harness）。和 P7 一起合併。
+
+- 流程文件補進 18 條記憶的做法：13 條原本沒收（第 1、2、4.2、4.4、4.6、6、7、10、11 節），5 條補漏句。只收「怎麼做」，事故寫一句或指 HANDOFF id。`fewer-prs` 只搬「一條功能線一個 PR」，它的「push 前先 rebase」「四列 L1」已過時，不搬。
+- 流程文件裡「記憶 `x`」的出處（15 處）改成 HANDOFF id 或一句理由；記憶不在 repo，讀者看不到。舊宣告與 dev_log 是歷史紀錄，不改。
+- 批次表 `:33` 的「單一問題 >2 h」：master 上那一行在〈開卡 brief 的固定項〉裡，本批已把那一節換成指向流程文件的一行（流程文件第 4.4 節寫的是「每個問題各自一個時間盒，取代舊的單一問題超過 2 小時」），不必另改。
+- 機制台帳加一列「主會話的記憶索引（`MEMORY.md`）大小」：上限 15 KB，里程碑時主會話量，連續兩個里程碑在上限內就退役。
+- 增量另做一次敵對式檢查，只給增量的 diff 與主會話的那則訊息。
+- 估時：多 2～3 h（併入 1.5 h、敵對式檢查與處置 1 h）。
+
+## 8. 修訂 3（12-21，範圍追加：gearbox 切換原則第 1 項）
+
+- **推翻 `harness-resident-trim-declaration.zh-Hant.md:40` 的判斷**（那裡寫「`:32` 不改：大而曖昧的要求先計畫，本身就是調查」），理由相反：計畫不是調查；調查的部分照原則 3 另外升 xhigh。:40 已加註指到這裡。
+- 風紀委員核對 #550（resident-trim）後指出一處沒對齊：`agents/effort-gearbox.md`〈ギアの切り替えの原則〉第 1 項「まず ultracode か xhigh で計画し」→「まず ultracode で計画し（使わないときは high）」。理由：和同檔 :11「xhigh は調査が必要なときにだけ使う」與使用者 11-19 的話一致，計畫不是調查（主會話依 12-19 的方針判）。
+- 規則文字：本 PR 是規則類，使用者說「合併」時主會話把這一句一起列出。
+- 敵對式檢查和 P7 增量的敵對式檢查合在一起做。
+- HANDOFF 的一句：`handoff-split` 正在動 HANDOFF，等它合併後跟上 master，在新的 `HANDOFF.md` 裡帶這一句（和 P7 同時）。
+

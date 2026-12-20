@@ -76,8 +76,32 @@ harness 調整（gyo2 搬到 master 後開動）
 | `harness-mutation-cost` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high（工具，非機制級） | Opus／high：同一份子集（例：game 的 `PvpWorld.cpp`＋`ClientWorld.cpp`＋一個 header，約 100 條）新舊各跑一次，每條結果相同，記錄 segment-h | 3～4 h＋configure 重跑那一步 4～6 h（§2.2；換 linker 建議不評估，待使用者定） | 任何一條結果不同 → 停（這批不改判定；configure 那一步改 11 條突變的 `command`／`expect`，照改判定的檢證）；對照成熟方案後發現移到測試階段會改樣本的契約 → 停，交主會話；ccache 在 Linux 主機的快取 volume 要超出主會話排定的 CPU／磁碟 → 停，交主會話 |
 | `harness-mutation-ledger` | 本卡 Opus／high | 設計審查 Opus／high＋純淨 Code Review Opus／high | Opus／high（12-20 照 10.8 改寫；原本的「因 key 失效被選到」屬 rolling，10.8 已拿掉，敵對式檢查第 2 次 B4）：用 `b910406cc` 的健檢結果寫出第一份快照，`snapshot.jsonl` 只有穩定欄位、依 (`catalog`, `id`) 排序；拿 #527 重放一次 select，第 3 種改用 `killed_by` 交集後，選到的仍包含原本選到、且當時殺得掉的突變（逐條列出差異）；漏抓率用一次假的里程碑資料算得出來 | 8～12 h | 台帳欄位要改 `-1217-mutation-principle` 以外的判定 → 停，交使用者；快照超過 10.8 的停止條件 → 停 |
 | `harness-resident-trim` | 本卡 Opus／medium（只合併、刪除，不寫新規則） | 主會話 | — | 1.5 h | 合併時發現兩處意思不同、要選一邊 → 停，交使用者 |
-| `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | 4 h | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
+| `harness-process-doc` | 本卡 Opus／high | 主會話；圖書管理員（固定入口） | — | ~~4 h~~ 18～26 h（12-20 重估，見下面「12-20 的現況與重估」） | 搬來的條文之間互相矛盾、或和改過的 AGENTS 矛盾 → 停，列出交主會話 |
 | `harness-handoff-split` | 本卡 Opus／medium（`git mv` 部分 low） | 主會話（HANDOFF 的寫入者） | — | 2～3 h | 約好的時段內主會話仍有寫入、merge 有衝突 → 停，重約時段 |
+
+**12-20 的現況與重估**（`harness-process-doc` P8；上面的樹與表是 12-19 的計畫，先後以 10.5 為準，這裡記實際的進度與重估後的估時）：
+
+```
+harness 調整（先後照 10.5）
+├─ harness-rule-log-review   已完成
+├─ harness-dead-refs         已合併 #546
+├─ harness-hooks             已合併 #545（10.5 新加）
+│  └─ hook-redirect          #548 等使用者說「合併」（#545 合併後實測找到的 bug）
+├─ harness-resident-trim     宣告已核准；規則文字等使用者看，文件段等 #548          3 h
+├─ harness-handoff-split     宣告已核准；和主會話約時段                              2～3 h
+├─ harness-process-doc       宣告已核准；實作中（P7 等前兩批）                      18～26 h
+│  └─ process-doc P4（pr_timing.py＋token，另一個 PR，常設授權）                    （含在上面）
+├─ harness-mutation-cost     未開始                                                 10～15 h
+├─ harness-mutation-ledger   未開始                                                 8～12 h
+├─ harness-mutation-select   未開始                                                 12～16 h
+└─ harness-cold-store        未開始                                                 6～10 h
+```
+
+- `mutation-cost`：原本 3～4 h＋configure 那一步 4～6 h，10.5 再加建置設定傳遞（清單的 `build` 欄、`builds.json`、分組 seed、`CMakeCache` 檢查）3～5 h，以及 Linux 容器 ccache 落地後重量首次建置（#545 第 6.1 節，機器時間約 1 h）→ **10～15 h**。
+- `mutation-ledger`：10.8 的範圍沒變，維持 **8～12 h**。
+- `mutation-select`：原本 8～10 h，加改動行的自動產生 4～6 h（10.5）；10.3 合判「高」後人手清單只留給條款，選取的規則沒變多 → **12～16 h**。
+- `cold-store`：10.9 的範圍沒變，維持 **6～10 h**；一次性搬家的分類交圖書管理員，等待時間不算。
+- 全部未開始的四批合計 36～53 h；加上進行中的三批 23～32 h，共 59～85 h（不含審查與 Linux 主機排隊的等待）。
 
 全計畫共通的停止條件：要動 AGENTS §1、推翻使用者決定 → 停，問使用者；搬 master 卡改了 `docs/architecture/target/v2/` 的路徑 → 停，先改本方案的路徑；任何一批超出估時 1.5 倍 → 停，回報。
 
@@ -245,7 +269,7 @@ harness 調整（gyo2 搬到 master 後開動）
   - **規則類 PR**（主會話 12-19 判，兩份審查都指出原清單漏了執行規則的程式）：原則是**動到規則文字、或會降低驗證強度的檔**都算。路徑清單：
     - 規則文字：`AGENTS.md`、`agents/`、`.claude/settings.json`、`.claude/agents/`、流程文件（D9 的 `card-flow.zh-Hant.md`）。
     - 執行規則的程式：hook 腳本與它呼叫的範圍判斷（`build/ci/common/ci_scope.py`）、`tools/cold_store.py`、`tools/cold_lookup.py`、`tools/merge_step.py`、`tools/rule_paths.json`；`build/ci/common/warning_gate.py` 與 `build/ci/common/warning_baseline.json`；突變 runner（`tests/common/mutation/` 的 `.py` 與 `builds.json`）；`tests/common/ci/`；`CMakePresets.json` 與警告旗標的共用函式（收成共用函式之後）；`.github/workflows/`。
-    - 可以機械判斷的條件（12-20 補，should 4）：刪掉或改弱帶 `guards` 的突變條目（`mutations*.json` 裡 `guards` 非空的條目被刪，或它的 `expect` 被放寬）也算規則類。
+    - 可以機械判斷的條件（12-20 補，should 4；同日主會話收窄，`-1220-guards-expect-review`）：刪掉帶 `guards` 的突變條目、或拿掉它的 `guards`，算規則類。改了它的 `expect` 或 `find` 不自動算：合併腳本列成「主會話核對清單」，主會話合併前判收緊／跟著程式改寫／放寬，判成放寬的才改算規則類。實測（`tools/merge_step.py`，#539 之後的 5 個 PR）：原本的寫法（`expect` 改了就當放寬）讓 #541 這種跟著程式改 `expect` 的 PR 也成了規則類；收窄後 #540（刪了 3 條帶 guards 的突變）仍是規則類，#541 只列進核對清單。實例在流程文件第 5.1 節。
     - **怎麼守**（使用者 12-19：規則類的改動 hook 攔不住，靠 Agent 審查與對抗）：防線不是攔截，是合併權限。
       - 合併步驟的腳本拿 PR 改動的路徑對照上面的清單，對中就拒絕用常設授權合併，改等使用者說「合併」。這一步只判「是不是規則類」，可以機械判斷。
       - **腳本由誰做**（主會話 12-20 判，敵對式檢查第 2 次 B1：原本沒有任何一批負責）：`tools/merge_step.py` 由 `harness-process-doc` 那批做，負責三件：規則類的路徑判斷、里程碑計數（10.5）、呼叫 `cold_store`（10.9）。**落地之前**：規則類 PR 由主會話手動對清單；里程碑的 23 個 PR 由主會話手動數，數到就記在 HANDOFF 現況。

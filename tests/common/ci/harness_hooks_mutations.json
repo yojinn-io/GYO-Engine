@@ -355,6 +355,204 @@
    ]
   },
   {
+   "id": "ps-rule-class-misses-guards-deletion",
+   "what": "a deleted guarding mutant is not reported",
+   "file": "tools/merge_step.py",
+   "find": "            weakened.append(f\"{path}: guarding mutant {identifier} deleted\")",
+   "replace": "            pass",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_deleting_a_guarding_mutant_is_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-review-misses-changed-expect",
+   "what": "a changed field of a guarding mutant is not listed for the main session",
+   "file": "tools/merge_step.py",
+   "find": "        changed = sorted(key for key in set(mutant) | set(now) if key not in ignores and now.get(key) != mutant.get(key))",
+   "replace": "        changed = sorted(key for key in (\"find\",) if now.get(key) != mutant.get(key))",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_changing_a_guarding_expectation_is_listed_for_review_not_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-milestone-counts-docs-only",
+   "what": "documentation-only merges are counted toward the milestone",
+   "file": "tools/merge_step.py",
+   "find": "        if match and not ci_scope.docs_only(ci_scope.diff_paths(root, f\"{commit}^1\", commit)):",
+   "replace": "        if match:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_only_program_changing_merges_count ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-cold-store-missing-fails",
+   "what": "a missing cold store fails the merge step",
+   "file": "tools/merge_step.py",
+   "find": "        print(\"cold-store has not landed yet: skipped\")\n        return 0",
+   "replace": "        print(\"cold-store has not landed yet: skipped\")\n        return 1",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_missing_cold_store_is_skipped ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-review-decides-merge",
+   "what": "a guarding mutant listed for review makes the change rule-class",
+   "file": "tools/merge_step.py",
+   "find": "                review.extend(changed)",
+   "replace": "                reasons.extend(changed)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_changing_a_guarding_expectation_is_listed_for_review_not_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-guards-shrink-free",
+   "what": "taking one clause off a mutant's guards is not rule-class",
+   "file": "tools/merge_step.py",
+   "find": "        dropped = sorted(set(mutant[\"guards\"]) - set(now.get(\"guards\") or []))",
+   "replace": "        dropped = [] if now.get(\"guards\") else mutant[\"guards\"]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_taking_one_clause_off_the_guards_is_rule_class ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-broken-list-read-empty",
+   "what": "a mutant list that does not parse is read as empty",
+   "file": "tools/merge_step.py",
+   "find": "        raise ValueError(f\"{where}: not a mutant list ({error})\") from None",
+   "replace": "        return {}",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_list_that_does_not_parse_is_an_error_not_an_empty_list ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-rules-read-from-change",
+   "what": "the rule list is read from the change under judgement instead of the merge base",
+   "file": "tools/merge_step.py",
+   "find": "    rules = settings_at(root, start, arguments.rules, RULES)",
+   "replace": "    rules = settings_at(root, arguments.head, arguments.rules, RULES)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_rules_are_read_at_the_merge_base_not_from_the_change ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
+   "id": "ps-review-paths-unlisted",
+   "what": "a change to a review path is not listed for the main session",
+   "file": "tools/merge_step.py",
+   "find": "            review.append(f\"{path}: changed\")\n            continue",
+   "replace": "            continue",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_review_paths_are_listed_and_do_not_decide ",
+   "guards": [
+    "harness-process-doc-declaration P3"
+   ]
+  },
+  {
    "id": "hh-redirection-is-a-refspec",
    "what": "a redirection (2>&1, > file) is read as words of the push, so its descriptor or target becomes a refspec",
    "file": "build/ci/local/local_check.py",
@@ -484,6 +682,50 @@
    "expect": "(FAIL|ERROR): test_nested_and_inline_imports_count_but_code_does_not ",
    "guards": [
     "harness-resident-trim-declaration 3"
+   ]
+  },
+  {
+   "id": "documents-missing-rules-reported",
+   "what": "a tree without its resident rules measures nothing and reports nothing",
+   "file": "build/ci/local/local_check.py",
+   "find": "    pending = [(root, 0)]\n",
+   "replace": "    pending = [(root, 0)] if data else []\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_tree_without_resident_rules_is_reported ",
+   "guards": [
+    "harness-process-doc-declaration P7"
+   ]
+  },
+  {
+   "id": "documents-fix-rebuilds",
+   "what": "a build whose documents failed is not reused after they are fixed",
+   "file": "build/ci/local/local_check.py",
+   "find": "    candidates = [entry for entry in records.built() if entry.get(\"branch\") == branch]",
+   "replace": "    candidates = [entry for entry in records.passed() if entry.get(\"branch\") == branch]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_build_whose_documents_failed_is_reused_once_they_are_fixed ",
+   "guards": [
+    "harness-process-doc-declaration P7"
    ]
   }
  ]

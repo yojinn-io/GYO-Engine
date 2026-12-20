@@ -8,43 +8,9 @@ Owner：架構（GYO2 主會話）。使用者 2026-11-17：「你把過時的�
 
 ---
 
-## 每批的設計審查（2026-11-22 起，每批固定的一步）
+## 每批的設計審查、開卡 brief 的固定項、後續的觸發與開卡
 
-使用者 2026-11-22（`v8-arch-gyo2-design-review-stage`）：「而是要有一個code review的階段。目的不是找bug，而是看這個設計是否合理。」底層刻意不替誤用、亂用加守衛和突變（守衛過多會把設計鎖回舊形狀，master 就是這樣），少掉的那層由這一步補上。
-
-- **時機**：實作與測試都通過之後、交使用者合併前核准之前。
-- **誰做**：審查者 Opus／high，唯讀（和實作者同模型）。換模型的檢查照 `agents/navigator.md`〈純粋な Code Review〉：機構級的純淨 Code Review 用 Fable；其他用 Opus，沒有換模型的檢查（`harness-adjustment-proposal.zh-Hant.md` D3）。這一步第 5 項要讀宣告和 Bevy 的對照，本身不是純淨審查。
-- **看什麼**（設計合不合理，不是找 bug）：
-  1. **機制有沒有分散在各個實現裡**：同一件事只該有一個公開出口，各實現注入自己的那一份；呼叫的一方只用公開介面，不用知道背後是哪個實現。例：os 只有一個對外介面，Linux、Windows、macOS 各自實作；外面完全不必管 OS，只呼叫介面就能用 OS 的能力。
-  2. 責任與依賴方向；有沒有用契約以外的 API、繞過連結去 include 別的單位（守衛不擋的部分在這裡看）。
-  3. 有沒有更簡單的做法、有沒有堆屎山；能拿掉的是否拿掉。
-  4. 會變的規則有沒有被釘死在 Engine 裡；守衛是在守設計的本質，還是在擋誤用。
-  5. 和別家成熟設計的取捨是否合理。**主參考**（使用者 2026-11-23「照建議」，`v8-arch-gyo2-hierarchy-bevy-and-primary-reference`；「主要我不想當縫合怪…衝突點太多。會導致膠水代碼爆炸。」）：ECS 相關的機制以 Bevy（含其生態：lightyear、bevy_replicon、avian、rapier）為主參考；偏離 Bevy 或改用別家做法時，宣告與審查要寫明碰到哪些衝突點、要寫多少膠水；GYO 自己的設計（編排層、權威策略、異常分級、Module／Plugin）寫清楚和 Bevy 的接合點；Unity、Godot、flecs 當對照與查證，不當混搭的來源。
-  6. **預設值放在資料、Engine 帶預設資料檔**（使用者 2026-12-10「選 B」擴到所有 Module，`v8-arch-gyo2-1210-defaults-in-data-all-modules`；AGENTS §1-10「既定值便利、不束縛作者」的具體做法）：作者可能想換的規則值與外觀值（門檻、時間、顏色、尺寸等）寫在資料檔，Engine 附預設資料檔，建置時嵌入、作者用資產 id 換成自己的（先例：`world_performance_overlay` 的 `data/performance_overlay.ui.json`，`performance-overlay.zh-Hant.md` 第 11 行）；作者沒寫用預設、寫了覆蓋；程式碼不寫這些數字。演算法內部常數（例：數學上的 epsilon）不算。新 Module 一開始就照做；已合併的寫死值列在〈後續小事〉，下次動到該 Module 時一起搬。
-- **產出**：審查報告放主 checkout 的 `build/evidence/<批次>/`；結論寫進合併前核准頁的一節；要使用者定的設計問題在核准時一起交。
-- **先例**：第 4 批第 8 步的「整條線的審查」（找出 A3、A5）。
-
-## 開卡 brief 的固定項（2026-12-10 起；主會話開任務卡、研究卡時照這份寫）
-
-使用者 2026-12-10「brief 範本也寫進去」（HANDOFF `v8-arch-gyo2-1210-merge-steps-followups-and-card-notice`）。之前沒有成文的範本，固定項散在各次 brief 裡；這裡收成一份，每張卡的 brief 都帶上，卡片各自的範圍、決定、先後另寫。
-
-- **身分與回報**：主會話是誰（session id）、回報給它；卡片全程正體中文；文件照原語言，commit／PR 用日語（標題 `type(scope): 說明（批次代號）`），commit 結尾 `Co-Authored-By`，PR 說明結尾 Claude Code 的署名。
-- **合併與分支**：合併照 AGENTS §4：使用者說「合併」，或在使用者定的常設授權範圍內由主會話做；規則類 PR 不在常設授權內，每次等使用者說「合併」（路徑清單在 `harness-adjustment-proposal.zh-Hant.md` 第 5 節，主會話手動對）；不 rebase、不 force push；跟上 master 用 fetch＋merge。
-- **先後**：先寫事前宣告、動工前核准後才寫程式（宣告卡）；時間盒子（超過估時 1.5 倍或單一問題 >2 h 停下回報）；模型／檔位照 navigator 與 gearbox 寫明。
-- **驗證**：每批 dev_log 同一變更；L1 只有三平台；改判定寫「改判定的檢證」五點。**突變（2026-12-17 起，`-1217-mutation-principle`）**：突變只檢查「這次的改動有沒有被測試守住」，只跑自己這一層、只跑改動處——(1) 改動行上的突變，(2) 本批新加或改過的突變，(3) 殺它的測試本批被改過的突變；沒動的層（例：遊戲卡不碰 Engine）不跑。合併條件看這三種全 killed（或存活已分類）。**每張 PR 不再做「改動檔案上的既有突變」完整重跑**；那是檢查既有測試有沒有退化，改成 gyo2 的定期健檢：gyo2 搬 master 前在 Linux 主機（`docker --context gyo-linux`）跑一次改動檔案的聯集，存活開修正卡。12-17 已在排隊的一輪（#512、#510、#522、#517、#525、#524、#526）照舊跑完。舊的範圍 A 定義見 `linux-mutation-declaration.zh-Hant.md` 第 3 節（健檢沿用）。
-- **工具**：cmake／ninja／gh 用絕對路徑；`gh run watch --interval 60`、同時只開一個；不 sleep 輪詢（背景任務結束會自動通知）；證據放主 checkout `build/evidence/<批次>/`。
-- **〈後續小事〉裡等這張卡的列**（2026-12-11 起）：開卡前搜〈後續小事〉的「什麼時候做」欄，凡觸發條件是「下一次動 X 的批」而這張卡會動 X、或寫明交給這張卡的，逐列列進 brief，請卡片在宣告裡判「這次做／明寫不做與理由」（#450 重構卡、Kernel 淨結果卡、同步差分卡開卡時漏列，事後補）。
-- **待開卡清單**（2026-12-12 起，〈後續的觸發與開卡〉第 1 項）：宣告與核准頁裡要「另開卡」的項目列成一節，每項寫觸發條件（PR 號碼或批次代號），不只寫「登記到〈後續小事〉」。
-- **最後回報**（新）：PR 合併、主會話通知後，先對 `origin/gyo2` 核對自己列過的殘留與後續（已處理的寫 commit、在〈後續小事〉的寫列、都沒有的列出來），再回報「這張卡做完了，這條線還剩…」；不憑記得的狀態回報。
-- **測試包**（2026-12-11 起，`-1211-package-label`）：PR 貼 `package` label 時，`package-trial.yml` 在 opened／synchronize／reopened／labeled 自動出測試包（Actions artifacts，不建 tag／release、不是必過檢查，新推送取消同 PR 舊的那次）。每次推送都多跑一次打包、吃 API 額度，**只在真的要拿包測的 PR 貼**（工具線、遊戲包），不預設全貼；不貼時照舊 workflow_dispatch。
-
-## 後續的觸發與開卡（2026-12-12 起）
-
-使用者 2026-12-12「三項都做，寫進去」（HANDOFF `v8-arch-gyo2-1212-followup-triggers`）。起因：「又是收卡了才發現有後續」。〈後續小事〉的「什麼時候做」欄是被動的，條件成立那一刻沒有任何步驟去查，所以後續只在卡片最後回報或下一張卡開卡時浮出（`-1212-open-four-followup-cards` 的四件都是這樣）。
-
-1. **核准時就排定待開卡**：宣告或核准頁裡寫「另開卡」的項目，主會話在記錄該次核准的同一個 commit，把它寫進 `feature-lines.zh-Hant.md` 所屬功能線的「待開卡」，附觸發條件；〈後續小事〉那一列的「什麼時候做」欄改指向那一行。卡片在宣告與核准頁裡，把這類項目列成「待開卡清單」一節，每項寫觸發條件。
-2. **合併時列出觸發到的後續**：主會話合併步驟的「搬後續」（`-1210-merge-steps-followups-and-card-notice` (10)）之後加一步——用這次合併的 PR 號碼（`#N`）搜〈後續小事〉的「什麼時候做」欄與 `feature-lines.zh-Hant.md` 的「待開卡」，觸發條件到齊的逐列寫進給使用者的合併回報：「這些前置到齊了，要開嗎？」沒有就寫「沒有觸發到的後續」。
-3. **觸發條件寫成搜得到的形式**：寫 PR 號碼或批次代號（「#498 合併後」「P4 開卡前」），不寫「Kernel 那張做完後」。條件是「下一次動 X 的批」時，X 寫成檔名、目錄或 Module 名（例：`engine/ecs/kernel/`），開卡時拿 brief 的範圍去搜。新寫或改寫的列照這個寫法；舊列在下次碰到時順手改。
+2026-12-20 起搬到流程文件 [card-flow.zh-Hant.md](card-flow.zh-Hant.md)（第 2、3、6 節；`v8-arch-gyo2-harness-process-doc`）。舊文在 git 歷史（這份檔 `d7c0a3238` 的版本）。
 
 ## 設計段（2026-11-17 完成）
 
@@ -476,7 +442,7 @@ Engine 機制
 | **突變 `od-win-connreset-on` 的平台值寫成 `"windows"`**（`docs/architecture/plans/os-subsystem/scripts/mutations.json:2471`）：其他 Windows 突變都是 `"win32"`（34 條），這條在任何平台都不會跑。搬 master 準備宣告第 8 節交給 harness 卡（#528），#528 結束時沒改 | 搬 master 準備卡回報、主會話 12-18 核對 | 下一次動 `mutations.json` 或 net 的 Windows socket 的批；改成 `"win32"` 後在 Windows 跑一次確認 killed |
 | **#527 World 世代閘門留下的後續**（核准頁 `world-generation-gate-merge-approval.zh-Hant.md` 的純淨 Code Review 項目；#527 卡 2026-12-19 最後回報）：(1) **遊戲測試的整理**（純淨 11）：`ClientTests.cpp:273` 的 `LosingLink` 與 net `NetTestSupport.hpp` 的 `FilterLink` 合一、「兩件事都到才跟」的重複測試、測試把 `epoch` 當替身用；(2) **net 測試各檔自帶的 `Clock`／`Slow()`**（純淨 9；`InputTests:83`、`ModuleTests:31`、`ReplicationTests:23`、`ResourceTests:64`，本批之前就有）；(3) **`ReplicaDrop` 的 `Count` 與 `NewerGeneration`**（純淨 12；`NewerGeneration` 只剩防禦用途，`Replication.hpp:395-397`、`Replication.cpp:2378`）；(4) **Client 加入閘改成顯式狀態機**（純淨 2、5：狀態散在多個欄位，`Current()` 有副作用、三處呼叫）；(5) 純淨 6、9、10：下一段算了三次、`ServerHost` 存著 replication 狀態、同一個三元組有三種形狀（核准頁原寫「B-1 的修法可能改到第 6 項」，B-1 後來由 `WorldLeg` 取代，第 6 項是否變化未查證；`MatchInfo` 的散欄位已由 (6) 拿掉，剩 `WorldLeg`、`ClientView::MatchLeg`，`ActiveRules`、`ContentMismatch` 各有部分重複）；(6) ~~**`MatchInfo` 的 leg id 和 `WorldLeg` 重複**~~ **已處理**（`v8-arch-gyo2-matchinfo-leg-ids`，[核准頁](matchinfo-leg-ids-merge-approval.zh-Hant.md)）：三個 id 拿掉、`MatchInfoCodec` 12，「已報出牆」只看 `wallsDigest`；`pvp-stage-info-not-said`、`pvp-team-rules-info-not-sent` 退役，改由 `pvp-leg-stage-not-told`、`pvp-leg-team-rules-not-told` 守 `WorldLeg`。已在 #527 解決、不再記：3.2-6 缺口、拿掉加入多的一幀（B′′）、附錄 A 待決 | #527 合併（2026-12-19，`-1219-merge-527`） | (1) 下一次動 Object_PvP 的 legs／Client 測試的批；(2) 下一次動 net 測試工具的批；(3)(4)(5) 下一次動 net 加入閘或 `Replication`／`ServerHost` 結構的批（搬 master 之後；本週不加新功能）；(6) 已處理（使用者 2026-12-19「MatchInfo 的重複欄位現在處理了吧，反正突變還在跑」） |
 | **編譯警告旗標在 132 個 CMakeLists／cmake 檔逐一複製**（`-Wall -Wextra -Wpedantic`／`/W4 /permissive-`，沒有共用的函式）。2026-12-19 主會話在 harness 卡分類 L1 失敗時看到：22 次失敗裡警告閘佔 9 次（#528 第 10 節，`build/evidence/v8-arch-gyo2-harness/pr-timing/l1_failure_classes.tsv`）；要在平台之間對齊警告（例：clang 加上對應 MSVC C4456／C4458 的 -Wshadow 系列），現在得改 132 處 | 收成一個共用函式（例：`gyo_target_warnings(target)`），之後加減警告只改一處；要加哪些警告由 #528「L1 前的本機檢查」實測決定（12-19 定：只加 `-Wshadow`）。`PickupTests.cpp:812`、`SafehouseTests.cpp:512` 兩處 structured binding 的 `-Wshadow` 修正不在本列範圍，併進 #528 `harness-hooks` 第 0 步（主會話 12-19） | ~~搬 master 後，和 #528 的警告對齊同一批~~ → **#545 合併後**（主會話 12-20：`harness-hooks` 的 Mac 段用 cache 變數加 `-Wshadow`，不動這 132 個檔） |
-| **機制台帳的清點流程**（`v8-arch-gyo2-1220-mechanism-ledger`）：三件——(1) 逐列清點併進里程碑報告的必備項（每列只能是留／提退役／改條件）；(2) 本機檢查的文件段檢查新加的機制（會擋或會提示的規則、hook、關卡）有沒有對應的台帳列；(3) 既有規則碰到時補列。台帳本身與頭 4 列由 #545 建好（`harness-mechanism-ledger.zh-Hant.md`） | 使用者 2026-12-20 在 harness 卡；#545 宣告第 5 節 | `harness-process-doc` 動工時 |
+| **機制台帳的清點流程**（`v8-arch-gyo2-1220-mechanism-ledger`）：三件——(1) 逐列清點併進里程碑報告的必備項（每列只能是留／提退役／改條件）；(2) 本機檢查的文件段檢查新加的機制（會擋或會提示的規則、hook、關卡）有沒有對應的台帳列；(3) 既有規則碰到時補列。台帳本身與頭 4 列由 #545 建好（`harness-mechanism-ledger.zh-Hant.md`） | 使用者 2026-12-20 在 harness 卡；#545 宣告第 5 節 | ~~`harness-process-doc` 動工時~~ 12-20：(1)、(3) 寫進流程文件 `card-flow.zh-Hant.md` 第 9 節（`harness-process-doc`）；(2) 改期：「新加的機制」從 diff 判不出來，`harness-cold-store` 動工時和文件段的其他檢查一起看，判不了就交主會話 |
 | **Python 改動行的突變自動產生**：`harness-hooks`（#545）宣告第 9 節要在改動行自動產生 Python 突變，repo 沒有 Python 的產生工具（對照組 `gen.py` 只處理 C++），#545 的改動行目前只靠 10 條條款突變（`tests/common/ci/harness_hooks_mutations.json`）守。補 Python 的自動產生（`build/ci/`、`tests/common/` 的 `.py` 也會被選到） | #545 核准頁第 2 節；主會話 2026-12-20 | `harness-mutation-select` 動工時 |
 | **Linux image tag 收成共用函式**：`build/ci/local/local_check.py` 的 `image_tag` 和 `tests/common/mutation/container_run.py` 用同一個約定（`gyo-linux-toolchain:df-` ＋ Dockerfile bytes 的 sha256 前 12 位）才會共用同一個 image；一邊改了，主機上就會多一份 image。收進 `build/ci/common/` 的共用函式，兩邊 import（`build/` 不依賴 `tests/`） | #545 核准頁第 3 節（設計審查 9、純淨 4） | `harness-mutation-cost` 動工時 |
 | **object_connect 的 macOS Quick 冷建置可能異常**：master push run 50480300078 的 attempt 1，Quick object_connect／macos-arm64 在第 7 步（建置）跑了 69 分鐘還沒完成，runner 就斷線了（annotation 也列出 CPU／記憶體耗盡的可能），log 沒有上傳。對照：同一個 run 裡，同規模的 object_fps_pvp／macos-arm64 第 7 步花 29 分鐘（sccache 命中 40%），L1 macos-arm64 也建好了 object_connect。attempt 2 的第 7 步只花 2 分 27 秒，但 sccache 命中 83.9%，所以還不能排除。這是 object_connect 第一次在 macOS 跑 Quick，以前沒有基準。再發生時，先拿到建置的 log 或 runner 的記憶體資料，再判斷是記憶體的問題還是建置圖的問題 | HANDOFF `v8-arch-gyo2-1219-moved-to-master`；主會話 2026-12-19 | 下次 object_connect 的 macOS Quick 再斷線或超時 |
@@ -487,6 +453,7 @@ Engine 機制
 | **net：訊息的 epoch 有兩個來源**：收件判斷用 `ServerHost::EpochOf`，訊息標頭用 `PeerLedger::epoch`；ready 時兩者相等，由 `ReadClient` 各分支保證，沒有集中在一處。先問兩個來源是否都該存在，能拿掉一個就不加檢查（no-shit-mountain） | `v8-arch-gyo2-net-withhold-at-write` 合併前核准頁第 6 節第 2 項、純淨審查 M3（主會話 2026-12-19 登記） | 同上 |
 | rollback Module 沒有「實際執行的 rollback」的對外觀測點：對外只有 `RollbackAbandoned`（Runtime.hpp:30）和 `RollbackHistory::rollbacksForEntries` 計數。測試要知道某次 rollback 是否越過某 tick，只能自寫策略包住官方策略（健檢 H 收尾 k3 測試的 `NotedRollbacks`）。方向：要不要提供和 `RollbackAbandoned` 對稱的通知；先查 Bevy 生態（lightyear 的 rollback 事件）怎麼做 | 健檢 H 收尾（#540）純淨審查 L5（信心低，Engine 面的觀察） | 第二個需要觀測實際 rollback 的測試或功能出現時；屬於動 rollback Module 的批 |
 | **現行設計文件引用舊 AGENTS 節（約 21 檔、55 行）**：舊 §5～§16 已不存在，有的條目已刪；逐行判「換成現行 §1 的哪一項」或「刪引用」，不改依據的意思；歷史紀錄不改寫。清單：`harness-dead-refs-declaration.zh-Hant.md` 第 3.3 節第 2 列；掃描式與漏掃的兩種寫法見同檔第 3.1 節 | #546（`harness-dead-refs`）宣告第 3.3 節；主會話 12-20 判交圖書管理員 | #546 合併後，圖書管理員 |
+| **CI 讀不到通過測試的 unittest case 數**：CTest 寫 tests.xml 時通過的測試輸出只留前 1024 bytes，「Ran N tests」在最後，`build.ci.*` 18 個裡只有 2 個讀得到（拆分前的單一 `build.ci` 也一樣）；改判定的檢證要數 CI 上實際跑到的 case 時沒有證據可讀。選項：產生 CTestCustom.cmake 調高通過測試的輸出上限（artifact 變大）、或由 workflow 的 ctest 參數調 | #549 `harness-process-doc`（拆 `build.ci`，主會話 12-21 選 A：以 CTest 數＋本機 401 代替） | `harness-mutation-cost` 動工時一起看 |
 
 ## 渲染管線線（全部要做，待開卡）
 
