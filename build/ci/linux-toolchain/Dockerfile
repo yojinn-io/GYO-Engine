@@ -14,7 +14,10 @@ ARG GO_VERSION=1.24.13
 ENV DEBIAN_FRONTEND=noninteractive
 
 # The native-setup package list, plus what the hosted image already carries
-# (git, curl, python3, procps for ps).
+# (git, curl, python3, procps for ps), and ccache: the local check and the
+# mutation runs share one compiler cache on the host (L1 does not use this
+# image; v8-arch-gyo2-harness-mutation-cost 4.2). Its version is recorded in
+# each seed's versions.json.
 RUN apt-get update && apt-get install -y --no-install-recommends \
         gcc-14=14.2.0-4ubuntu2~24.04.1 g++-14=14.2.0-4ubuntu2~24.04.1 ninja-build=1.11.1-2 pkg-config \
         libasound2-dev libpulse-dev libudev-dev libx11-dev libxext-dev \
@@ -23,6 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libdrm-dev libgbm-dev libegl1-mesa-dev libgl1-mesa-dev libdbus-1-dev \
         mesa-vulkan-drivers vulkan-tools xvfb xauth \
         ca-certificates curl git python3 procps make \
+        ccache \
     && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSL "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" \

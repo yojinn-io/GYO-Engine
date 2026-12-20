@@ -227,6 +227,9 @@ class SegmentCount(unittest.TestCase):
         self.assertEqual(container_run.disk_count(8.0, 28.0), 3)
         self.assertEqual(container_run.disk_count(8.0, 2.0), 1)
 
+    def test_the_disk_keeps_room_for_the_compiler_cache_to_grow_to_its_cap(self):
+        self.assertEqual(container_run.disk_count(8.0, 30.0, reserved_gib=5), 3)
+
 
 class Estimate(unittest.TestCase):
     def test_sum_over_groups_shared_by_segments(self):
@@ -278,10 +281,12 @@ class RecordingDocker(container_run.Docker):
 
     def __init__(self, wait_times_out=False):
         super().__init__("test")
-        self.commands, self.wait_times_out = [], wait_times_out
+        self.commands, self.wait_times_out, self.puts = [], wait_times_out, []
 
     def run(self, *arguments, **options):
         self.commands.append(arguments)
+        if "input" in options:
+            self.puts.append(options["input"])
         if arguments[0] == "wait" and self.wait_times_out:
             raise subprocess.TimeoutExpired(arguments, options.get("timeout"))
 
@@ -373,15 +378,56 @@ class Wait(unittest.TestCase):
         self.assertEqual(docker.commands[-1], ("stop", "gyo-mut-n-0", "gyo-mut-n-1"))
 
 
+class StartWithTheCompilerCache(StartAContainerRun):
+    plan = dict(StartAContainerRun.plan, catalog_builds={"c.json": "tsan"},
+                builds=[{"name": "test", "preset": "test", "cache": {}, "targets": None},
+                        {"name": "tsan", "preset": "test", "cache": {"CMAKE_CXX_FLAGS": "-fsanitize=thread"},
+                         "targets": ["gyo_audio_tests"]}])
+
+    def test_the_seed_and_every_segment_share_the_one_cache_volume_which_clean_leaves(self):
+        docker, _ = self.started(container_run.Limits())
+        self.assertIn(("volume", "create", "--label", "gyo.ccache", "gyo-ccache"), docker.commands)
+        for name, command in docker.containers().items():
+            if name == "gyo-mut-n-seed" or "segment" in command:
+                self.assertIn("gyo-ccache:/ccache", command, name)
+                self.assertIn("CCACHE_BASEDIR=/work/src", command, name)
+
+    def test_the_seed_is_told_every_build_and_the_compiler_launchers(self):
+        docker, _ = self.started(container_run.Limits())
+        puts = [json.loads(data) for data in docker.puts if data.startswith(b"{")]
+        self.assertEqual([b["name"] for b in puts[0]["builds"]], ["test", "tsan"])
+        self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache", puts[0]["configure"])
+        self.assertEqual(puts[-1]["catalog_builds"], {"c.json": "tsan"})
+
+
+class BuildsOfAPlan(unittest.TestCase):
+    known = {"builds": {"test": {"preset": "test", "cache": {}}, "tsan": {"preset": "test", "cache": {"X": "1"}}}}
+    by_id = {"a.json": {"a1": {"target": "t1"}}, "s.json": {"s1": {"target": "gyo_audio_tests"}, "s2": {"command": []}}}
+
+    def builds(self, catalog_builds, known=None):
+        with mock.patch.object(container_run, "git", return_value=json.dumps(known or self.known)):
+            return container_run.builds_of("h" * 40, catalog_builds, self.by_id)
+
+    def test_test_is_built_whole_and_first_and_another_build_only_for_its_mutants_targets(self):
+        builds = self.builds({"a.json": "test", "s.json": "tsan"})
+        self.assertEqual([(b["name"], b["targets"]) for b in builds], [("test", None), ("tsan", ["gyo_audio_tests"])])
+        self.assertEqual(builds[1]["cache"], {"X": "1"})
+
+    def test_a_build_the_tested_commit_does_not_name_stops_the_plan(self):
+        with self.assertRaises(SystemExit):
+            self.builds({"s.json": "msan"})
+
+
 class SegmentUnderXvfb(unittest.TestCase):
     def test_the_gpu_steps_runner_runs_under_its_own_xvfb(self):
-        command = container_run.runner_command("c.json", ["m1", "m2"], gpu=True)
+        command = container_run.runner_command("c.json", ["m1", "m2"], True, "build/target/_build/test")
         self.assertEqual(command[:2], ["xvfb-run", "-a"])
         self.assertEqual(command[-5:], ["--catalog", "c.json", "--only", "m1", "m2"])
 
     def test_the_cpu_steps_runner_runs_without_a_display(self):
-        command = container_run.runner_command("c.json", ["m1", "m2"], gpu=False)
+        command = container_run.runner_command("c.json", ["m1", "m2"], False, "build/target/_build/tsan")
         self.assertNotIn("xvfb-run", command)
+        self.assertEqual(option(command, "--build-dir"), "build/target/_build/tsan")
         self.assertEqual(command[-5:], ["--catalog", "c.json", "--only", "m1", "m2"])
 
     def test_lavapipe_is_the_one_vulkan_driver(self):

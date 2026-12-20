@@ -56,6 +56,13 @@
     "connect_seconds": 10,
     "run_seconds": 10800,
     "tree_gib": 16,
-    "free_fraction": 0.30
+    "free_fraction": 0.30,
+    "compiler_cache": {
+      "volume": "gyo-ccache",
+      "label": "gyo.ccache",
+      "mount": "/ccache",
+      "max_gib": 5,
+      "basedir": "/work/src"
+    }
   }
 }

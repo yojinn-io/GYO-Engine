@@ -405,12 +405,27 @@ class Host:
         self.text("volume", "create", "--label", f"{self.linux['label']}={branch}", volume)
         while True:
             available, total = self.disk(volume, image)
-            if available - self.linux["tree_gib"] * (1 << 30) >= self.linux["free_fraction"] * total:
+            # The shared compiler cache may still grow to its cap on the same disk.
+            needed = self.linux["tree_gib"] + self.linux["compiler_cache"]["max_gib"]
+            if available - needed * (1 << 30) >= self.linux["free_fraction"] * total:
                 return None
             if not candidates:
                 self.text("volume", "rm", volume)
                 return "disk"
             self.text("volume", "rm", candidates.pop(0))
+
+
+def linux_compiler_cache(linux: dict) -> tuple[list[str], list[str]]:
+    """(docker run options, configure arguments) that route a Linux container's compilers through the host's one
+    compiler cache: a volume no check or mutation run owns, so none of them removes it, shared by every container as
+    ccache's manual allows ("Sharing a local cache": one directory, no hard links, umask 002). The sources are always
+    cloned at the same path, and CCACHE_BASEDIR makes the paths under it relative, so every card's build hits it.
+    tests/common/mutation/container_run.py uses the same."""
+    cache = linux["compiler_cache"]
+    options = ["-v", f"{cache['volume']}:{cache['mount']}", "-e", f"CCACHE_DIR={cache['mount']}",
+               "-e", f"CCACHE_MAXSIZE={cache['max_gib']}G", "-e", "CCACHE_UMASK=002",
+               "-e", f"CCACHE_BASEDIR={cache['basedir']}"]
+    return options, ["-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"]
 
 
 def volume_name(branch: str) -> str:
@@ -426,7 +441,7 @@ def container_script(commit: str, build_dir: str) -> str:
     linux = SETTINGS["linux"]
     toolchain = TOOLCHAINS[linux["platform"]]
     configure = shlex.join(["cmake", "--preset", linux["preset"], f"-DCMAKE_C_COMPILER={toolchain['cc']}",
-                            f"-DCMAKE_CXX_COMPILER={toolchain['cxx']}"])
+                            f"-DCMAKE_CXX_COMPILER={toolchain['cxx']}", *linux_compiler_cache(linux)[1]])
     return f"""mkdir -p /work/logs /work/home
 cat > /work/in.bundle
 s=$(date +%s)
@@ -485,9 +500,12 @@ def run_on_host(repository: Repository, host: Host, image: str, logs: Path, reco
         raise CheckError("git bundle failed: " + bundle.stderr.decode(errors="replace"))
     presets = json.loads((repository.root / "CMakePresets.json").read_text(encoding="utf-8"))
     script = container_script(repository.head(), binary_dir(presets, linux["preset"]))
+    cache = linux["compiler_cache"]
+    host.text("volume", "create", "--label", cache["label"], cache["volume"])
     try:
         run = host.docker("run", "--rm", "-i", "--name", linux["container"], "--label", f"{linux['label']}={branch}",
                           "--cpus", str(linux["cpus"]), "--memory", f"{linux['memory_gib']}g",
+                          *linux_compiler_cache(linux)[0],
                           "-e", f"CMAKE_BUILD_PARALLEL_LEVEL={linux['cpus']}", "-e", "GOTOOLCHAIN=local",
                           "-e", "HOME=/work/home", "-v", f"{volume}:/work", "-w", "/work", image,
                           "sh", "-c", script, stdin=bundle.stdout, timeout=linux["run_seconds"])

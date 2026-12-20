@@ -51,8 +51,8 @@ REPOSITORY = Path(__file__).resolve().parents[3]
 DOCKERFILE = REPOSITORY / "build" / "ci" / "linux-toolchain" / "Dockerfile"
 REPOSITORY_URL = "https://github.com/yojinn-io/GYO-Engine.git"
 BASE_REF = "origin/master"
-PRESET = "test"
-BUILD_DIR = f"build/target/_build/{PRESET}"  # the binaryDir of CMakePresets.json's base preset for PRESET
+BUILDS = "tests/common/mutation/builds.json"
+DEFAULT_BUILD = "test"
 WORK = Path("/work")
 # The tool's place in a container keeps its place in the repository, so REPOSITORY stays defined there.
 TOOL = (WORK / "tool" / Path(__file__).resolve().relative_to(REPOSITORY)).as_posix()
@@ -134,16 +134,32 @@ def local_check_cpus():
     return json.loads(LOCAL_CHECK.read_text(encoding="utf-8"))["linux"]["cpus"]
 
 
+def compiler_cache():
+    """(docker run options, configure arguments, cap in GiB) of the host's shared compiler cache, as the local check
+    sets it (build/ci/local/local_check.py: linux_compiler_cache)."""
+    sys.path.insert(0, str(LOCAL_CHECK.parent))
+    import local_check
+    linux = local_check.SETTINGS["linux"]
+    options, arguments = local_check.linux_compiler_cache(linux)
+    return options, arguments, linux["compiler_cache"]
+
+
+def build_dir(name):
+    """Where the seed builds a build of builds.json: its own directory, so two builds of one preset never share a
+    tree (test's is the test preset's binaryDir)."""
+    return f"build/target/_build/{name}"
+
+
 def segment_count(cpus, memory_gib, segment_cpus=SEGMENT_CPUS, segment_memory_gib=SEGMENT_MEMORY_GIB):
     """How many segments of `segment_cpus` and `segment_memory_gib` a host of `cpus` and `memory_gib` holds next to
     what it keeps for itself."""
     return max(1, int(min((cpus - HOST_CPUS) // segment_cpus, (memory_gib - HOST_MEMORY_GIB) // segment_memory_gib)))
 
 
-def disk_count(tree_gib, free_gib):
+def disk_count(tree_gib, free_gib, reserved_gib=0):
     """How many segments fit the disk: the seed's built tree is the first, each other one copies it, and
-    DISK_MARGIN_GIB stays free."""
-    return max(1, 1 + int((free_gib - DISK_MARGIN_GIB) // tree_gib))
+    DISK_MARGIN_GIB stays free besides `reserved_gib` (what the shared compiler cache may still grow to)."""
+    return max(1, 1 + int((free_gib - DISK_MARGIN_GIB - reserved_gib) // tree_gib))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -163,12 +179,12 @@ class Limits:
         jobs = max(1, math.floor(cap)) if self.seed_jobs is None else self.seed_jobs
         return jobs, cap, self.seed_memory_gib
 
-    def fit(self, cpus, memory_gib, tree_gib, free_gib):
+    def fit(self, cpus, memory_gib, tree_gib, free_gib, reserved_gib=0):
         """How many segments the host and its disk hold; each axis counts at the asked size of a segment, or at
         SEGMENT_CPUS and SEGMENT_MEMORY_GIB when none is asked."""
         per_cpus = SEGMENT_CPUS if self.segment_cpus is None else self.segment_cpus
         per_memory = SEGMENT_MEMORY_GIB if self.segment_memory_gib is None else self.segment_memory_gib
-        return min(segment_count(cpus, memory_gib, per_cpus, per_memory), disk_count(tree_gib, free_gib))
+        return min(segment_count(cpus, memory_gib, per_cpus, per_memory), disk_count(tree_gib, free_gib, reserved_gib))
 
     def wanted(self, fit):
         """How many segments to deal the mutants into: the asked number, at most what fits."""
@@ -374,6 +390,26 @@ def catalogs_at(commit):
     return found
 
 
+def builds_of(head, catalog_builds, by_id):
+    """[{name, preset, cache, targets}] the seed builds for the selected catalogs, from the builds.json of the tested
+    commit: test whole (its catalogs name every kind of check), any other build only for its mutants' targets."""
+    try:
+        known = json.loads(git("show", f"{head}:{BUILDS}"))["builds"]
+    except subprocess.CalledProcessError:
+        known = {DEFAULT_BUILD: {"preset": DEFAULT_BUILD, "cache": {}}}
+    names = sorted(set(catalog_builds.values()) | {DEFAULT_BUILD}, key=lambda name: (name != DEFAULT_BUILD, name))
+    unknown = [name for name in names if name not in known]
+    if unknown:
+        raise SystemExit(f"catalogs ask for builds {BUILDS} at {head[:9]} does not name: {', '.join(unknown)}")
+    builds = []
+    for name in names:
+        targets = None if name == DEFAULT_BUILD else sorted(
+            {by_id[c][i]["target"] for c, build in catalog_builds.items() if build == name for i in by_id[c]
+             if "target" in by_id[c][i]})
+        builds.append({"name": name, "preset": known[name]["preset"], "cache": known[name]["cache"], "targets": targets})
+    return builds
+
+
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -407,7 +443,9 @@ def make_plan(state, head, base, scope, only=None):
     not_on_linux = {c: [i for i in ids if by_id[c][i].get("platforms")
                         and not any(p.startswith("linux") for p in by_id[c][i]["platforms"])]
                     for c, ids in selection.items()}
+    catalog_builds = {c: json.loads(git("show", f"{head}:{c}")).get("build", DEFAULT_BUILD) for c in selection}
     plan = {"name": state.name, "head": head, "base": base, "scope": scope, "selection": selection,
+            "catalog_builds": catalog_builds, "builds": builds_of(head, catalog_builds, by_id),
             "groups": {c: {i: group(by_id[c][i]) for i in ids} for c, ids in selection.items()},
             "files": {c: {i: by_id[c][i].get("file", "") for i in ids} for c, ids in selection.items()},
             "not_on_linux": {c: ids for c, ids in not_on_linux.items() if ids}}
@@ -482,9 +520,14 @@ def start(docker, state, limits, repository_url):
     dockerfile, tool = DOCKERFILE.read_bytes(), Path(__file__).read_bytes()
     image, image_id = docker.image(dockerfile)
     label = f"{LABEL}={state.name}"
-    environment = ["-e", "GOTOOLCHAIN=local", "-e", "HOME=/work/home"]
+    cache_options, cache_arguments, cache = compiler_cache()
+    environment = ["-e", "GOTOOLCHAIN=local", "-e", "HOME=/work/home", *cache_options]
     seed_volume = resource(state.name, 0)
-    task = {"head": plan["head"], "repository": repository_url}
+    # A plan from before builds were recorded built the test build only.
+    builds = plan.get("builds") or [{"name": DEFAULT_BUILD, "preset": DEFAULT_BUILD, "cache": {}, "targets": None}]
+    task = {"head": plan["head"], "repository": repository_url, "builds": builds, "configure": cache_arguments,
+            "catalog_builds": plan.get("catalog_builds", {})}
+    docker.run("volume", "create", "--label", cache["label"], cache["volume"], stdout=subprocess.DEVNULL)
     seed_jobs, seed_cpus, seed_memory = limits.seed(cpus)
     docker.run("volume", "create", "--label", label, seed_volume, stdout=subprocess.DEVNULL)
     docker.put(state.name, seed_volume, image, TOOL, tool)
@@ -497,7 +540,7 @@ def start(docker, state, limits, repository_url):
         "run", "--rm", *container_options(state.name, "probe"), "-v", f"{seed_volume}:/work", image, "sh", "-c",
         "du -sk /work | cut -f1; df -k --output=avail /work | tail -1").split())
     tree_gib, free_gib = tree_kib / 2**20, free_kib / 2**20
-    fit = limits.fit(cpus, memory_gib, tree_gib, free_gib)
+    fit = limits.fit(cpus, memory_gib, tree_gib, free_gib, cache["max_gib"])
     parts = split(plan["selection"], limits.wanted(fit), plan.get("files"))
     share_cpus, share_memory = limits.segment(cpus, memory_gib, len(parts))
     run_record = {"context": docker.context, "repository": repository_url, "image": image, "image_id": image_id,
@@ -666,12 +709,18 @@ def seed():
         subprocess.run(["git", "-C", str(source), "fetch", "--quiet", "origin", task["head"]], check=True)
     subprocess.run(["git", "-C", str(source), "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach",
                     task["head"]], check=True)
-    print(f"[{stamp()}] configure", flush=True)
-    logged(["cmake", "--preset", PRESET], logs / "configure.log", source)
-    print(f"[{stamp()}] build", flush=True)
-    logged(["cmake", "--build", "--preset", PRESET], logs / "build.log", source)
+    for build in task["builds"]:
+        directory = build_dir(build["name"])
+        cache = [f"-D{name}={value}" for name, value in build["cache"].items()]
+        print(f"[{stamp()}] configure {build['name']}", flush=True)
+        logged(["cmake", "--preset", build["preset"], "-B", directory, *cache, *task.get("configure", [])],
+               logs / f"configure-{build['name']}.log", source)
+        print(f"[{stamp()}] build {build['name']}", flush=True)
+        targets = ["--target", *build["targets"]] if build["targets"] else []
+        logged(["cmake", "--build", directory, *targets], logs / f"build-{build['name']}.log", source)
     versions = {name: first_line(command) for name, command in (
         ("cxx", [os.environ.get("CXX", "c++"), "--version"]), ("cmake", ["cmake", "--version"]),
+        ("ccache", ["ccache", "--version"]),
         ("ninja", ["ninja", "--version"]), ("python", [sys.executable, "--version"]), ("go", ["go", "version"]),
         ("head", ["git", "-C", str(source), "rev-parse", "HEAD"]))}
     (logs / "versions.json").write_text(json.dumps(versions, indent=2) + "\n", encoding="utf-8")
@@ -688,13 +737,13 @@ def gpu_environment(icd_directory, runtime_directory):
             "VK_ICD_FILENAMES": str(icds[0]), "XDG_RUNTIME_DIR": str(runtime_directory)}
 
 
-def runner_command(catalog, ids, gpu):
+def runner_command(catalog, ids, gpu, directory):
     """One run_mutations.py run over `ids` of `catalog`; for the GPU step under its own Xvfb (xvfb-run is a child of
     the segment, never PID 1). -u: the runner's lines come as they are printed, so each one's time stamp is when it was
     printed."""
     display = ["xvfb-run", "-a", "-s", SCREEN] if gpu else []
     return [*display, sys.executable, "-B", "-u", "tests/common/mutation/run_mutations.py",
-            "--build-dir", BUILD_DIR, "--catalog", catalog, "--only", *ids]
+            "--build-dir", directory, "--catalog", catalog, "--only", *ids]
 
 
 def doctest_filters(text):
@@ -766,10 +815,10 @@ def steps(ids, checked):
     return [(on_gpu, part) for on_gpu, part in by_step if part]
 
 
-def ctest_tests(source, directory):
-    """The tests of a build directory ("{build}" for the build tree) as `ctest --show-only=json-v1` lists them; a
-    listing that fails stops the segment, which then does not finish."""
-    command = ["ctest", "--test-dir", directory.replace("{build}", BUILD_DIR), "--show-only=json-v1"]
+def ctest_tests(source, build, directory):
+    """The tests of a build directory ("{build}" for `build`, the catalog's build tree) as `ctest --show-only=json-v1`
+    lists them; a listing that fails stops the segment, which then does not finish."""
+    command = ["ctest", "--test-dir", directory.replace("{build}", build), "--show-only=json-v1"]
     listed = subprocess.run(command, cwd=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if listed.returncode != 0:
         raise SystemExit(f"{' '.join(command)}: exit {listed.returncode}\n{listed.stdout[-2000:]}")
@@ -784,10 +833,12 @@ def segment(index):
     out.mkdir(exist_ok=True)
     head = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"], stdout=subprocess.PIPE,
                           text=True).stdout.strip()
-    tests_of = functools.cache(functools.partial(ctest_tests, source))
+    builds = task.get("catalog_builds", {})
     record = {"index": index, "head": head, "runs": [], "finished": False}
     for catalog, ids in task["segments"][index].items():
         mutants = {m["id"]: m for m in json.loads((source / catalog).read_text(encoding="utf-8"))["mutants"]}
+        directory = build_dir(builds.get(catalog, DEFAULT_BUILD))
+        tests_of = functools.cache(functools.partial(ctest_tests, source, directory))
         checked = {i: checked_tests(mutants[i], tests_of) for i in ids}
         for gpu, part in steps(ids, checked):
             environment = "gpu" if gpu else "cpu"
@@ -798,7 +849,7 @@ def segment(index):
             variables = {**os.environ, **(gpu_environment(ICD_DIRECTORY, runtime) if gpu else {})}
             with open(out / log, "w", encoding="utf-8") as file:
                 file.write(f"[{stamp()}] started {catalog} ({len(part)} mutants, {environment} step)\n")
-                runner = subprocess.Popen(runner_command(catalog, part, gpu), cwd=source, env=variables,
+                runner = subprocess.Popen(runner_command(catalog, part, gpu, directory), cwd=source, env=variables,
                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                           errors="replace")
                 for line in runner.stdout:
