@@ -218,9 +218,9 @@ harness 調整（先後照 10.5）
 - **先對照成熟方案**（實作前寫進宣告，附檔名與行號）：
   - Bevy：compile-fail 是測試階段的 `cargo test`，不在建置設定裡（`crates/bevy_ecs/compile_fail/Cargo.toml:16` 的 `[[test]]`、`tests/ui.rs:3`；CI `tools/ci/src/commands/compile_fail.rs:25`）。
   - 至少一家 C++：例如 libc++ 的 `.verify.cpp`（lit 在測試階段編），或 CMake 的 `EXCLUDE_FROM_ALL` target＋`WILL_FAIL` 的 ctest。本機沒有這兩者的原始碼，實作時取得後補行號。
-- **契約不變**：每個樣本「control 編得過、每個 rejected 變體以自己的 marker 失敗」照樣檢查（`ExpectStaticAssert.cmake` 的判定不改）；header 突變仍由測試抓到。現在靠 configure 失敗殺的突變有 11 條（kernel 10、logging 1，`expect` 是 configure 的訊息），它們的 `command`／`expect` 要跟著改到測試階段；這是改判定的輸入，照改判定的檢證寫進宣告。
-- **驗證**：同一份子集（含 `Params.hpp` 與上面 11 條）新舊各跑一次，每條結果相同；同時記下 configure 的秒數。
-- **估時**：4～6 h（5 處同一種寫法改成測試階段＋11 條突變的 command／expect＋驗證），另計在本批的 3～4 h 之外。
+- **契約不變**：每個樣本「control 編得過、每個 rejected 變體以自己的 marker 失敗」照樣檢查（`ExpectStaticAssert.cmake` 的判定不改）；header 突變仍由測試抓到。現在靠 configure 失敗殺的突變有 ~~11 條（kernel 10、logging 1，`expect` 是 configure 的訊息）~~ **27 條**（kernel 16、world_asset 10、logging 1；`mutation-cost` 實作時依 `expect` 是樣本訊息機械判定，11 條是本卡少算，主會話 12-21 定在本批 PR 裡更正；另有 7 條 `expect_build_failure` 是一般編譯的 `static_assert`，不改），它們的 `command`／`expect` 要跟著改到測試階段；這是改判定的輸入，照改判定的檢證寫進宣告。
+- **驗證**：同一份子集（含 `Params.hpp` 與上面 ~~11~~ 27 條）新舊各跑一次，每條結果相同；同時記下 configure 的秒數。
+- **估時**：4～6 h（5 處同一種寫法改成測試階段＋~~11~~ 27 條突變的 command／expect＋驗證），另計在本批的 3～4 h 之外。
 
 ## 3. 規則文字的改動（實作時照此寫）
 
@@ -530,7 +530,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
              - 核准頁要列出這筆缺口；L1 仍然是 gate（GCC 類警告照樣由 L1 的 linux-x64 擋）。
              - 依據：GSD 對缺少的外部工具降級、不硬失敗（`~/Code/GitHome/get-shit-done/docs/ARCHITECTURE.md:704`：「the system never hard-fails on a missing tool dependency」）。降級記錄在里程碑時計數（主機不可用的次數與原因）。
              - 磁碟不足也走降級，是本卡依同一個理由加的（主會話列的是連不上與排隊兩種）。
-           - seed 的上限這一改要動 `container_run.py`，留在 `mutation-cost` 那幾批（`harness-hooks` 先做，10.5）。**在它落地之前**（主會話 12-20 改判，敵對式檢查第 2 次 B7：只等 seed 不夠，segment 排滿 16 CPU 時再加 4 就是 20）：本機檢查起容器前，把主機上 `gyo-` 開頭的突變容器（seed 與 segment）的 CPU 上限加總，加上自己的 4 超過 16 就排隊，計入上面的 20 min。
+           - seed 的上限這一改要動 `container_run.py`，留在 `mutation-cost` 那幾批（`harness-hooks` 先做，10.5）。**在它落地之前**（主會話 12-20 改判，敵對式檢查第 2 次 B7：只等 seed 不夠，segment 排滿 16 CPU 時再加 4 就是 20）：本機檢查起容器前，把主機上 `gyo-` 開頭的突變容器（seed 與 segment）的 CPU 上限加總，加上自己的 4 超過 16 就排隊，計入上面的 20 min。**落地（`mutation-cost`，12-21）**：seed 預設的 `--cpus` 是「主機 CPU − 本機檢查的 4」（16 CPU 時 12），seed 在跑時本機檢查不再排隊；加總的規則留著，因為 segment 仍可能排滿主機。
          - **Linux 的增量建置目錄**：
            - 每張卡一個 volume：`gyo-localcheck-<卡的分支>`，同樣標籤。
              - 不共用一個：不同分支的卡輪流用同一個建置目錄，每次都等於跨分支增量（這次實測就是這種情形，每次 235～688 s，SDL 換版時還會壞）。

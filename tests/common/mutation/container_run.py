@@ -2,8 +2,10 @@
 machine alone (Engine-owned; no product dependency).
 
 Every Docker call goes through one context (--context, default gyo-linux): named volumes only, no host path is
-mounted. A container clones the repository at a commit and builds it once (the "test" preset); that volume is copied
-into one volume per segment, each mounted at the same path, so every copy keeps the same absolute paths and up-to-date
+mounted. A container clones the repository at a commit and builds it once: the test build whole, and each other build
+of tests/common/mutation/builds.json a selected catalog asks for (its top-level "build") for its mutants' targets, each
+in build/target/_build/<build>, all through the host's shared compiler cache (build/ci/local/local_check.json); that
+volume is copied into one volume per segment, each mounted at the same path, so every copy keeps the same absolute paths and up-to-date
 build. Each segment runs that commit's own run_mutations.py on its share of the selected mutants, with no network,
 in the environment the L1 Linux row runs the CTest tests a mutant's check repeats in: under Xvfb with SDL on X11 and
 Mesa's Lavapipe, as the GPU step does, when one of them is labelled gpu; as they are, as the CPU step does, otherwise
@@ -13,7 +15,9 @@ build/ci/linux-toolchain/Dockerfile (the L1 linux-x64 toolchain), whatever commi
 
 Every container is named gyo-mut-<name>-... and labelled gyo.mutation.name=<name>, so `clean` finds it. Only the seed,
 which clones the repository, has a network. By default start sizes everything from the host (`docker info`): the
-seed builds with CPUs - 2 jobs and no cap, and the segments share CPUs - 2 and memory - 4 GiB. --seed-jobs,
+seed is capped at the CPUs the local check leaves and builds with as many jobs, and the segments share CPUs - 2 and
+memory - 4 GiB. Each segment gets whole files: a catalog's mutants of one file run in a row in one segment, so a
+segment rebuilds what a restore changed only when it moves to another file. --seed-jobs,
 --seed-cpus, --seed-memory, --segments, --segment-cpus and --segment-memory set each part apart, so a run can share
 the host with others; classify takes the same options for its reruns.
 

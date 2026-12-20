@@ -1,7 +1,7 @@
 {
   "version": 1,
   "build": "asan",
-  "description": "Clip-lifetime mutants of the audio plan, killed only by an AddressSanitizer build of gyo_audio_tests (configure with -fsanitize=address, BUILD_TESTING=ON, no products, for example build/target/_build/audio-asan). Run with tests/common/mutation/run_mutations.py --catalog this file --build-dir <the ASan build>.",
+  "description": "Clip-lifetime mutants of the audio plan, killed only by an AddressSanitizer build of gyo_audio_tests: the build \"asan\" of tests/common/mutation/builds.json (-fsanitize=address, no products). run_mutations.py refuses a build directory configured otherwise; container_run.py builds it.",
   "mutants": [
     {
       "id": "au-clip-entry-back-on-start-asan",

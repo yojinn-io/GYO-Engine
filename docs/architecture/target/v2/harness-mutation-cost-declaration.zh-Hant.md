@@ -124,3 +124,11 @@
 - 第 5 節 1～6 全部做完、結果在 dev_log 與主 checkout `build/evidence/v8-arch-gyo2-harness-mutation-cost/`；E1～E3 的結果寫進 dev_log。
 - 本機檢查、L1 三平台綠；設計審查、純淨 Code Review、檢證、問「合併」前的敵對式檢查都處置完。
 - 方案 10.2 第 2 點的過渡文字、§2.2 的條數照實改掉。
+
+## 8. 修訂 1（12-21，實作中，主會話同意）
+
+- **4.4 seed 不分組**：一個 seed 依序建每個 build；`test` 建全部，其他 build 只建它的突變點名的目標（現在是 `gyo_audio_tests`）。sanitizer 清單要整份建置時再改回分組。
+- **4.4 建置目錄依 build 名稱**：`build/target/_build/<build>`。`tsan`、`asan` 都用 `test` preset，照 `binaryDir` 推會共用同一個目錄；`test` 的目錄和原來相同。
+- **4.5 過渡規則加註、不刪**：seed 有了上限，但各段仍可能排滿主機，「突變容器的 CPU 上限加總＋4 >16 就排隊」仍需要；方案 10.2 第 2 點那段加註落地。
+- **2-3 條數**：靠樣本殺的是 27 條（kernel 16、world_asset 10、logging 1），不是「最多 34 條」；其餘 7 條是一般編譯的錯誤，不改寫（各條與理由見 dev_log `docs/dev_logs/2026_12_21_gyo2_harness_mutation_cost.zh-Hant.md`）。
+- **E1、E2 的結果**：`WILL_FAIL` 把輸出比對的結果整個反轉，表達不了「必須以這個標記失敗」；`try_compile` 不能在 `cmake -P` 用，所以 D1 的驅動是對一個小專案跑 configure（4.3 的做法照此）。
