@@ -36,6 +36,8 @@
 2. **建置目錄由 build 名稱決定**（宣告 4.4「從 preset 的 `binaryDir` 推出」）：`tsan`、`asan` 都用 `test` preset，照 `binaryDir` 推會共用 `build/target/_build/test`。改成 `build/target/_build/<build>`；`test` 的目錄和原來相同。
 3. **方案 10.2 第 2 點的過渡規則留著**（宣告 4.5「同一批改掉那段文字」）：seed 有了上限，但各段仍可能排滿主機，所以「突變容器的 CPU 上限加總＋4 >16 就排隊」仍需要。方案那段加註落地，不刪。
 
+4. **宣告外的改動：Dockerfile 的 gcc-14／g++-14 改釘 `14.2.0-4ubuntu2~24.04.2`**（主會話 12-21 同意）。Linux 驗證時，新 runner 要建含 ccache 的映像，apt 報 `Version '14.2.0-4ubuntu2~24.04.1' for 'gcc-14' was not found`：原本釘的版本已從 Ubuntu 的套件庫下架，和加 ccache 無關，任何重建都會失敗。L1 的 Linux 那一列已經裝 `~24.04.2`（run 50664688374，#555 那次的 log），Dockerfile 的註解也規定「When the L1 row changes, change this file with it」。主機上原有的映像 `df-78d82e7e3e43`（11 天前建）裡是 `.1`；舊 runner 的那次執行用它，所以新舊對照時 gcc 差一個 patch 版，對照表寫明各用哪個映像與 gcc。
+
 ## 實測項
 
 - **E1**（Mac，CMake 4.4.3；Linux 容器的 CMake 3.31.6 待 Linux 時段）：`WILL_FAIL` 是把輸出比對的結果整個反轉，不是「失敗而且輸出相符」：
