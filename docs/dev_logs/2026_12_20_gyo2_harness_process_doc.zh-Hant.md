@@ -93,3 +93,27 @@ blocker 2、should 4、note 4；處置記在宣告修訂 1 的最後一項。
 - 方案第 2 節：「12-20 的現況與重估」換成「12-21 的現況與重估」——樹記實際進度（resident-trim #550、handoff-split #551、process-doc #549 已合併），表照流程文件第 8 節寫各批的規則類與審查，其餘四批與 P4 重估（未開始合計 48～71 h），重估的依據寫在同一處。12-19 的樹與表留作出處。
 - U4：「記憶名 → 流程文件的節」對照表（33 條，逐條在 master `8e0eb05f6` 的流程文件用關鍵字查過行號）交主會話，放在共用筆記 `process-doc-u4-memory-map.md`；記憶的刪改由主會話做。
 
+## P4 `tools/pr_timing.py`（12-21，另一個 PR，不是規則類）
+
+- 把 `build/evidence/v8-arch-gyo2-harness/pr-timing/` 的 `analyze.py`、`gaps.py` 收成一支工具，五個子命令：`fetch`（`gh pr list`＋`gh run list` 兩次呼叫，間隔 2 s，印呼叫次數）、`phases`、`gaps`、`l1`、`tokens`（10.6）。測試在 `tests/common/pr_timing/`（不放 `tests/common/ci/`：那裡是規則類路徑，Q1 定 P4 不是規則類），CTest `tools.pr_timing`（標籤 `cpu;build`），21 個。
+- 條款突變 2 條（`tests/common/pr_timing/pr_timing_mutations.json`）：`token-not-deduplicated`、`main-branch-spread-into-prs`，2/2 killed。
+- 審查（設計審查 Opus／high、純淨 Code Review Opus／high，工具不是機制級）與處置：
+  - 設計 blocker：run 只抓到 450 筆（12-13 起），舊 PR 的 L1 默默算成 0，第一版 dev_log 的數字因此是錯的。**改**：`fetch` 用 `--created` 從「里程碑之後合併的 PR 中最早建立的前一天」抓起；API 的列表上限是 1000 筆，到上限而最早的 run 沒涵蓋到起點時記 `runs_complete: false`，L1 欄位留空（不填 0）。
+  - 設計 should：樣本沒照里程碑劃，#539 的 309 次跟上 merge 主導了 gaps。**改**：`phases`／`gaps`／`l1` 預設從 `tools/milestones.json` 最後一筆起算（`--since` 可改），排除的 PR 與原因寫進輸出（`skipped`）。
+  - 設計 should：環節看不到 L1 失敗後的來回。**改**：每次失敗的 L1 到下一次 L1（或合併）之間記成 `after-failed-l1`。
+  - 純淨審查 高：`l1` 和 `phases` 對「失敗的 L1」定義不同；10 分鐘門檻會漏掉很快失敗的 run。**改**：兩者共用 `counts_as_l1`：合併前開始，而且超過 10 分鐘或結論是 failure（**和 10.1 的差別**：10.1 只看 >10 分鐘，短的失敗沒算）；run 除了分支名還要 `headSha` 是這個 PR 的 commit（分支名重用不會混進來）；`l1` 另列被重跑蓋掉的 run（`attempt` >1）。
+  - 純淨審查 高：分支名、remote、workflow 寫死。**改**：收進 `Settings`，`--workflow`、`--remote`、`--main-branches` 可改；沒有分支的紀錄歸 `outside-sample`（原本歸主會話）。
+  - 純淨審查 高＋設計 should：計算時間的部分沒有測試、git 混在資料裡。**改**：git 的查詢收成 `GitHistory`，測試用假的歷史測樣本、L1 的定義（9／11 分、短的失敗、合併後、別的 commit）、時間切分、中位數門檻、gaps。
+  - 純淨審查 低（實查成立）：同一個 `message.id` 的多列 usage 不一定相同——本機抽 65098 個 id，有 2 個的其中一列是全 0。**改**：每種 token 取最大值。
+  - 其他照改：中位數恢復 10.1 的 `total_h > 0.2`；`tokens` 讀 `phases.json`（不重算 git）；`check` 用字界，不中 `checkout`；子命令用 `set_defaults`；git／gh 失敗時附 stderr；tuple 改 `NamedTuple`。不改：`fetch` 的間隔與呼叫次數（宣告要求，留著）；commit 分類的規則照 10.1，以便和基準比（規則收進 `Settings`，可改）。
+- 實跑（輸出在主 checkout `build/evidence/v8-arch-gyo2-harness/pr-timing-p4/`，只有彙總數字；從里程碑 `59df6e32c` 起算）：
+  - `fetch --limit 30`：30 個 PR，run 從 12-16 起 418 筆、涵蓋完整，2 次 gh 呼叫。樣本 16 個，跳過 14 個（#539 與 11 月的舊 PR：合併在里程碑以前）。
+  - `phases`：改程式 8 個的中位數 total 3.2 h、work 1.8 h、L1 2.5 次、53 分；只改文件 3 個 0.4 h（另 5 個不到 0.2 h，不進中位數）。#549：L1 3 次、重跑 1 次。
+  - `gaps`：跟上 merge 前的間隔 40.4 h（16 段）、突變 33.0 h、到合併 24.0 h。
+  - `l1`：未分類的失敗 2 次（#545、#540），被重跑蓋掉的 1 次（#549 的 Windows 逾時）。
+  - `tokens`：最早的紀錄 2026-10-01，去重後 183062 則，跑 111 s。樣本內各環節的輸出 token：work 204 萬、before-first-commit 31 萬、after-merge 8.6 萬、tail 2.9 萬、after-failed-l1 1.3 萬。審查÷其餘（輸出）：#549 0.69、#550 0.39、#551 0.24。
+- 限制（照實列，不估）：
+  - 會話的 `gitBranch` 是那個工作目錄當下的分支，不一定是卡在做的 PR：本卡在臨時工作樹做 #549 時，主工作樹停在 handoff-split 的分支，那段 token 會記到 #551。工作樹停在預設分支（`claude/<工作樹名>`）時，會進 `outside-sample`。
+  - 「審查」用子代理的類型與說明文字判，主線自己讀 diff 的審查算在其餘。
+  - 雲端、其他機器、已刪除或被清理的紀錄不在樣本內。
+- 規則對照：查 CMake 官方文件時第一次派了 Sonnet（web-fetch），違反 navigator「上段計畫的偵察不用小模型」；改派 Opus 重讀同一組頁面，內容一致（本來就要宣告的 `mutation-cost` 用）。
