@@ -353,6 +353,72 @@
    "guards": [
     "harness-hooks-declaration 3.4"
    ]
+  },
+  {
+   "id": "hh-redirection-is-a-refspec",
+   "what": "a redirection (2>&1, > file) is read as words of the push, so its descriptor or target becomes a refspec",
+   "file": "build/ci/local/local_check.py",
+   "find": "        if token and set(token) <= set(\"();<>|&\\n\") and is_redirection(token):",
+   "replace": "        if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_push_commands_are_found_with_their_directory_and_revisions ",
+   "guards": [
+    "harness-hooks-declaration 3.5"
+   ]
+  },
+  {
+   "file": "build/ci/local/local_check.py",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_push_commands_are_found_with_their_directory_and_revisions ",
+   "guards": [
+    "harness-hooks-declaration 3.5"
+   ],
+   "id": "hh-descriptor-kept",
+   "what": "the descriptor of 2>&1 is kept and read as a refspec",
+   "find": "            match = DESCRIPTOR.match(command, index)",
+   "replace": "            match = None"
+  },
+  {
+   "file": "build/ci/local/local_check.py",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_push_commands_are_found_with_their_directory_and_revisions ",
+   "guards": [
+    "harness-hooks-declaration 3.5"
+   ],
+   "id": "hh-spaced-number-dropped",
+   "what": "a number separated from the redirection by a space (a real argument) is dropped as a descriptor",
+   "find": "DESCRIPTOR = re.compile(r\"(\\d+|\\{[A-Za-z_][A-Za-z0-9_]*\\})(?=[<>])\")",
+   "replace": "DESCRIPTOR = re.compile(r\"(\\d+|\\{[A-Za-z_][A-Za-z0-9_]*\\})(?=\\s*[<>])\")"
   }
  ]
 }
