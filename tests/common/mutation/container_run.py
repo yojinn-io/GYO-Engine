@@ -115,8 +115,9 @@ def split(selection, segments, files=None):
     """Deal the selected mutants into at most `segments` segments, keeping each file's mutants of a catalog together:
     a segment that moves to another file rebuilds what the last mutant's restore changed, so mixing files costs a
     rebuild per switch. Whole files go, largest first, to the segment with the fewest mutants so far (the longest
-    processing time first rule); in a segment, a catalog's mutants run file by file. files: {catalog: {id: file}};
-    a mutant without one is a unit of its own."""
+    processing time first rule). In a segment the runner itself runs a catalog's mutants file by file
+    (run_mutations.file_by_file), so the order of the ids here does not matter; they are sorted only to be
+    deterministic. files: {catalog: {id: file}}; a mutant without one is a unit of its own."""
     files = files or {}
     units = {}
     for catalog, ids in selection.items():
@@ -128,10 +129,8 @@ def split(selection, segments, files=None):
     for (catalog, file), ids in sorted(units.items(), key=lambda unit: (-len(unit[1]), unit[0])):
         lightest = min(range(len(parts)), key=lambda index: (loads[index], index))
         loads[lightest] += len(ids)
-        parts[lightest].setdefault(catalog, []).extend((file, identifier) for identifier in sorted(ids))
-    return [{catalog: [identifier for _, identifier in sorted(pairs)]
-             for catalog, pairs in sorted(part.items(), key=lambda item: (min(item[1]), item[0]))}
-            for part in parts]
+        parts[lightest].setdefault(catalog, []).extend(ids)
+    return [{catalog: sorted(ids) for catalog, ids in sorted(part.items())} for part in parts]
 
 
 def local_check_cpus():

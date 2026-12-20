@@ -671,29 +671,7 @@
       "file": "tests/common/mutation/container_run.py",
       "find": "            file = files.get(catalog, {}).get(identifier)\n",
       "replace": "            file = None\n",
-      "expect": "(?:FAIL|ERROR): test_(a_catalogs_mutants_of_one_file_stay_in_one_segment_and_run_in_a_row|whole_files_go_largest_first_to_the_lightest_segment)",
-      "command": [
-        "{python}",
-        "-B",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "tests/common/mutation",
-        "-p",
-        "test_*.py"
-      ]
-    },
-    {
-      "id": "mc-segment-files-not-in-a-row",
-      "what": "a segment runs a catalog's files in the order they were dealt, not file by file",
-      "guards": [
-        "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
-      ],
-      "file": "tests/common/mutation/container_run.py",
-      "find": "    return [{catalog: [identifier for _, identifier in sorted(pairs)]\n",
-      "replace": "    return [{catalog: [identifier for _, identifier in pairs]\n",
-      "expect": "(?:FAIL|ERROR): test_a_catalogs_mutants_of_one_file_stay_in_one_segment_and_run_in_a_row",
+      "expect": "(?:FAIL|ERROR): test_(a_catalogs_mutants_of_one_file_stay_in_one_segment|whole_files_go_largest_first_to_the_lightest_segment)",
       "command": [
         "{python}",
         "-B",
@@ -836,6 +814,28 @@
         "tests/common/ci",
         "-p",
         "test_local_check.py"
+      ]
+    },
+    {
+      "id": "mc-run-not-file-by-file",
+      "what": "the runner runs a catalog in its own order, switching files (and rebuilding) between mutants of one file",
+      "guards": [
+        "harness-mutation-cost declaration 4.1 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "    mutants = file_by_file([m for m in mutants if m not in skipped])\n",
+      "replace": "    mutants = [m for m in mutants if m not in skipped]\n",
+      "expect": "(?:FAIL|ERROR): test_a_catalogs_mutants_run_file_by_file_in_the_order_each_file_first_appears",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
       ]
     }
   ]

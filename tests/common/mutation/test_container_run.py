@@ -59,14 +59,14 @@ class Split(unittest.TestCase):
         flat = sorted((c, i) for segment in segments for c, ids in segment.items() for i in ids)
         self.assertEqual(flat, sorted((c, i) for c, ids in self.selection.items() for i in ids))
 
-    def test_a_catalogs_mutants_of_one_file_stay_in_one_segment_and_run_in_a_row(self):
-        for segment in container_run.split(self.selection, 3, self.files):
-            for catalog, ids in segment.items():
-                order = [self.files[catalog][i] for i in ids]
-                self.assertEqual(order, sorted(order), (catalog, ids))
-        homes = {(c, self.files[c][i]): n for n, segment in enumerate(container_run.split(self.selection, 3, self.files))
-                 for c, ids in segment.items() for i in ids}
-        self.assertEqual(len(homes), 5)  # every (catalog, file) in exactly one segment: a second home would repeat a key
+    def test_a_catalogs_mutants_of_one_file_stay_in_one_segment(self):
+        homes = {}
+        for n, segment in enumerate(container_run.split(self.selection, 3, self.files)):
+            for c, ids in segment.items():
+                for i in ids:
+                    homes.setdefault((c, self.files[c][i]), set()).add(n)
+        self.assertEqual(len(homes), 5)
+        self.assertEqual({key: len(segments) for key, segments in homes.items() if len(segments) != 1}, {})
 
     def test_whole_files_go_largest_first_to_the_lightest_segment(self):
         sizes = [sum(len(ids) for ids in segment.values()) for segment in container_run.split(self.selection, 2, self.files)]

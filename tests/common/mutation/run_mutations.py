@@ -152,6 +152,16 @@ def command_part(part, build_dir, cmake):
     return part.replace("{build}", build_dir.as_posix())
 
 
+def file_by_file(mutants):
+    """The mutants in a row per file, each file where it first appears: a restore changes that file back, so the next
+    mutant of the same file rebuilds only its dependants once, not once per switch between files
+    (v8-arch-gyo2-harness-mutation-cost 4.1)."""
+    first = {}
+    for index, mutant in enumerate(mutants):
+        first.setdefault(mutant.get("file"), index)
+    return sorted(mutants, key=lambda mutant: first[mutant.get("file")])
+
+
 def check(mutant, build_dir, cmake):
     if mutant.get("target"):
         status, output = run([cmake, "--build", str(build_dir), "--target", mutant["target"]], 1800)
@@ -193,7 +203,7 @@ def main():
     skipped = [m for m in mutants if m.get("platforms") and not sys.platform.startswith(tuple(m["platforms"]))]
     for mutant in skipped:
         print(f"{mutant['id']}: skipped (runs on {', '.join(mutant['platforms'])}; this is {sys.platform})")
-    mutants = [m for m in mutants if m not in skipped]
+    mutants = file_by_file([m for m in mutants if m not in skipped])
     for mutant in {check_key(m): m for m in mutants}.values():
         status, output = check(mutant, build_dir, args.cmake)
         if status != "passed":

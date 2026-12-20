@@ -80,5 +80,20 @@ class Main(unittest.TestCase):
         self.assertIn("0/0 killed", self.run_catalog({"mutants": []}, "")[1])
 
 
+class RunOrder(unittest.TestCase):
+    """The runner restores each mutant's file and rebuilds what changed; mutants of one file in a row rebuild only
+    that file's dependants once, so the runner runs a catalog file by file, each file where it first appears."""
+
+    def test_a_catalogs_mutants_run_file_by_file_in_the_order_each_file_first_appears(self):
+        command = ["{python}", "-c", ""]
+        a, b = "tests/common/mutation/builds.json", "tests/common/mutation/README.md"
+        mutants = [{"id": i, "file": f, "find": "\u0000no such text\u0000", "replace": "", "expect": ".",
+                    "command": command} for i, f in (("a1", a), ("b1", b), ("a2", a), ("b2", b), ("a3", a))]
+        status, out, _ = Main.run_catalog(self, {"mutants": mutants}, "")
+        order = [line.split(":")[0] for line in out.splitlines() if line.endswith(")") and ": stale" in line]
+        self.assertEqual(order, ["a1", "a2", "a3", "b1", "b2"])
+        self.assertEqual(status, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
