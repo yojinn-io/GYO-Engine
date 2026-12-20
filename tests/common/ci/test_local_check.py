@@ -305,6 +305,51 @@ class DocumentTests(WorkspaceTest):
         self.assertFalse(any("has one" in finding for finding in findings))
 
 
+class ResidentTests(WorkspaceTest):
+    """The resident rules: the rules file alone stays short, and with its imports it does not grow."""
+
+    def findings(self, rules_lines, imported_lines, byte_limit=10_000):
+        self.ws.write("AGENTS.md", "@agents/x.md\n" + "rule\n" * (rules_lines - 1))
+        self.ws.write("agents/x.md", "imported\n" * imported_lines)
+        self.ws.commit("rules")
+        return self.checked(byte_limit)
+
+    def checked(self, byte_limit):
+        with mock.patch.dict(local_check.SETTINGS["documents"], {"resident_lines": 60, "resident_bytes": byte_limit}):
+            return [finding for finding in local_check.document_findings(self.ws.repository, "HEAD", "HEAD")
+                    if finding.startswith("AGENTS.md")]
+
+    def test_the_line_limit_counts_the_rules_alone(self):
+        self.assertEqual([], self.findings(53, 200))
+
+    def test_rules_over_the_line_limit_are_reported(self):
+        self.assertEqual(["AGENTS.md: 61 lines > 60"], self.findings(61, 0))
+
+    def test_the_line_limit_itself_passes(self):
+        self.assertEqual([], self.findings(60, 0))
+
+    def test_nested_and_inline_imports_count_but_code_does_not(self):
+        self.ws.write("AGENTS.md", "rules, see @agents/x.md\n`@agents/code.md`\n")
+        self.ws.write("agents/x.md", "@deeper/y.md\n")
+        self.ws.write("agents/deeper/y.md", "y" * 100 + "\n")
+        self.ws.write("agents/code.md", "c" * 1000 + "\n")
+        self.ws.commit("rules")
+        size = sum(len(text) for text in ("rules, see @agents/x.md\n`@agents/code.md`\n", "@deeper/y.md\n",
+                                         "y" * 100 + "\n"))
+        self.assertEqual([f"AGENTS.md with its imports: {size} bytes > {size - 1}"], self.checked(size - 1))
+        self.assertEqual([], self.checked(size))
+
+    def test_an_import_that_does_not_exist_is_reported(self):
+        self.ws.write("AGENTS.md", "@agents/missing.md\n")
+        self.ws.commit("rules")
+        self.assertEqual(["AGENTS.md: imported file agents/missing.md not found"], self.checked(10_000))
+
+    def test_imports_over_the_byte_limit_are_reported(self):
+        size = len("@agents/x.md\n") + len("rule\n") * 9 + len("imported\n") * 200
+        self.assertEqual([f"AGENTS.md with its imports: {size} bytes > {size - 1}"], self.findings(10, 200, size - 1))
+        self.assertEqual([], self.checked(size))
+
+
 class FakeDocker:
     """docker --context answers from a table of handlers keyed by the first docker argument."""
 

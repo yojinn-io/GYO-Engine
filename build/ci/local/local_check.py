@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shlex
 import shutil
@@ -114,9 +115,13 @@ class Repository:
         listing = self.git("diff", "--no-renames", "--diff-filter=A", "--name-only", old, new)
         return [path for path in listing.splitlines() if path]
 
-    def show(self, revision, path) -> str | None:
+    def blob(self, revision, path) -> bytes | None:
         result = self.runner.run(["git", "show", f"{revision}:{path}"])
-        return result.stdout.decode(errors="replace") if result.returncode == 0 else None
+        return result.stdout if result.returncode == 0 else None
+
+    def show(self, revision, path) -> str | None:
+        data = self.blob(revision, path)
+        return data.decode(errors="replace") if data is not None else None
 
     def evidence(self) -> Path:
         return evidence_folder(self.root)
@@ -180,15 +185,42 @@ def build_reusable(repository: Repository, tree: str, branch: str, records: Reco
 
 # ---------------------------------------------------------------- documents
 
-def resident_lines(repository: Repository, revision: str) -> int:
-    """The resident rules with the files they import by a line of `@path`."""
-    text = repository.show(revision, SETTINGS["documents"]["resident"]) or ""
-    total = len(text.splitlines())
-    for line in text.splitlines():
-        if line.startswith("@"):
-            imported = repository.show(revision, line[1:].strip())
-            total += len(imported.splitlines()) if imported else 0
-    return total
+IMPORT = re.compile(r"(?:^|(?<=\s))@([^\s`]+)")
+CODE = re.compile(r"^```.*?^```|`[^`\n]*`", re.MULTILINE | re.DOTALL)
+
+
+def imports(text: str, importer: str) -> list[str]:
+    """Paths a rules file imports the way Claude Code reads them: `@path` at the start of a word, outside code,
+    relative to the importing file. Paths outside the repository (absolute, home) are not the repository's to count."""
+    found = []
+    for target in IMPORT.findall(CODE.sub("", text)):
+        if not target.startswith(("/", "~")):
+            found.append(posixpath.normpath(posixpath.join(posixpath.dirname(importer), target)))
+    return found
+
+
+def resident_size(repository: Repository, revision: str) -> tuple[int, int, list[str]]:
+    """(lines of the resident rules alone, bytes of the rules with every file they import, imports not found).
+    Imports nest up to the depth Claude Code follows; each file counts once."""
+    limits = SETTINGS["documents"]
+    root = limits["resident"]
+    data = repository.blob(revision, root) or b""
+    lines = len(data.decode(errors="replace").splitlines())
+    size, missing, seen = 0, [], set()
+    pending = [(root, 0)]
+    while pending:
+        path, depth = pending.pop()
+        if path in seen:
+            continue
+        seen.add(path)
+        blob = repository.blob(revision, path)
+        if blob is None:
+            missing.append(path)
+            continue
+        size += len(blob)
+        if depth < limits["import_depth"]:
+            pending.extend((target, depth + 1) for target in imports(blob.decode(errors="replace"), path))
+    return lines, size, missing
 
 
 def followup_rows_without_trigger(text: str) -> list[str]:
@@ -211,9 +243,13 @@ def document_findings(repository: Repository, base: str, revision: str) -> list[
         status = sum(1 for line in markdown_section(handoff, limits["handoff_status_heading"]) if line.strip())
         if status > limits["handoff_status_lines"]:
             findings.append(f"{limits['handoff']}: {limits['handoff_status_heading']} {status} lines > {limits['handoff_status_lines']}")
-    resident = resident_lines(repository, revision)
-    if resident > limits["resident_lines"]:
-        findings.append(f"{limits['resident']} with its imports: {resident} lines > {limits['resident_lines']}")
+    lines, size, missing = resident_size(repository, revision)
+    for path in missing:
+        findings.append(f"{limits['resident']}: imported file {path} not found")
+    if lines > limits["resident_lines"]:
+        findings.append(f"{limits['resident']}: {lines} lines > {limits['resident_lines']}")
+    if size > limits["resident_bytes"]:
+        findings.append(f"{limits['resident']} with its imports: {size} bytes > {limits['resident_bytes']}")
     for path in repository.added(base, revision):
         if path.endswith(".md") and path.startswith(tuple(limits["marked_roots"])):
             first = (repository.show(revision, path) or "").split("\n", 1)[0]
