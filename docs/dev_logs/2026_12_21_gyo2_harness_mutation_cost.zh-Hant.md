@@ -45,7 +45,11 @@
   - `WILL_FAIL`＋`FAIL_REGULAR_EXPRESSION`：失敗且相符、失敗且不符都 Passed。
   - 所以用這組內建屬性表達不了「必須以這個標記失敗」。D1 不依賴它。
 - **E2**：`try_compile` 不能在 `cmake -P` 模式用（`try_compile command is not scriptable`）。所以 D1 的驅動是「對一個小專案跑 configure」，不是 `-P` 腳本。
-- **E3**（Mac，第一份數字）：7 個樣本測試 `ctest -j 7` 共 66 s 牆鐘，最長是 `kernel.relationship_compile_fail`（66 s），其次 `kernel.compile_fail_sample` 27 s。以前同樣的編譯在 configure 時做；現在每次跑 `ctest` 都做。L1 三平台與 Linux 本機檢查的增量，在 L1 與 Linux 時段量。
+- **E3**（Mac，第一份數字）：7 個樣本測試 `ctest -j 7` 共 66 s 牆鐘，最長是 `kernel.relationship_compile_fail`（66 s），其次 `kernel.compile_fail_sample` 27 s。以前同樣的編譯在 configure 時做；現在每次跑 `ctest` 都做。L1 三平台的增量（#555 的 run 50664688374 對 #556 的 run 50668497194，各一次，含 runner 的抖動）：
+  - configure（每列兩次建置）：Linux 111→45 s、89→28 s；Mac 175→86 s、163→70 s；Windows 177→70 s、157→56 s。每列省 127／181／208 s。
+  - ctest：Linux 129→148 s、62→106 s（第二個建置也跑樣本）；Mac 379→432 s；Windows 345→445 s。每列多 63／53／100 s。
+  - 淨：每列 L1 快約 64 s（Linux）、128 s（Mac）、108 s（Windows）。樣本在 L1 上最長的是 Windows 的 `kernel.relationship_compile_fail` 138 s。
+  - 本機檢查的增量在 Linux 時段量（第 6 項一起）。
 
 ## 驗證（目前）
 
