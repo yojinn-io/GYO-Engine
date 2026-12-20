@@ -17,11 +17,14 @@ function(gyo_compile_fail_sample label)
     # "|" joins the lists: add_test would split a ";" list into separate arguments.
     string(REPLACE ";" "|" includes "${sample_INCLUDES}")
     string(REPLACE ";" "|" variants "${sample_VARIANTS}")
-    # The sample is compiled as this build compiles: the same compiler, generator, platform and flags.
+    # The sample is compiled as this build compiles: the same compiler, generator, platform, flags and language mode
+    # (CMAKE_CXX_EXTENSIONS: try_compile takes it from the project that calls it, CMP0067, so without it the sample
+    # would build in the compiler's GNU dialect, not the strict one the Engine builds in). A defined variable goes as
+    # it is, empty too, so the sample's own build directory never keeps a value this build no longer has.
     set(forwarded)
-    foreach(variable IN ITEMS CMAKE_CXX_COMPILER CMAKE_MAKE_PROGRAM CMAKE_CXX_FLAGS CMAKE_OSX_SYSROOT
-                              CMAKE_OSX_ARCHITECTURES CMAKE_OSX_DEPLOYMENT_TARGET)
-        if(DEFINED ${variable} AND NOT "${${variable}}" STREQUAL "")
+    foreach(variable IN ITEMS CMAKE_CXX_COMPILER CMAKE_MAKE_PROGRAM CMAKE_CXX_FLAGS CMAKE_CXX_EXTENSIONS
+                              CMAKE_OSX_SYSROOT CMAKE_OSX_ARCHITECTURES CMAKE_OSX_DEPLOYMENT_TARGET)
+        if(DEFINED ${variable})
             list(APPEND forwarded "-D${variable}=${${variable}}")
         endif()
     endforeach()

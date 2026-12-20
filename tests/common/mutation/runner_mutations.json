@@ -735,7 +735,7 @@
         "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "    environment = [\"-e\", \"GOTOOLCHAIN=local\", \"-e\", \"HOME=/work/home\", *cache_options]\n",
+      "find": "    environment = [\"-e\", \"GOTOOLCHAIN=local\", \"-e\", \"HOME=/work/home\", *cache.docker_options]\n",
       "replace": "    environment = [\"-e\", \"GOTOOLCHAIN=local\", \"-e\", \"HOME=/work/home\"]\n",
       "expect": "(?:FAIL|ERROR): test_the_seed_and_every_segment_share_the_one_cache_volume_which_clean_leaves",
       "command": [
@@ -757,7 +757,7 @@
         "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "        cap = float(max(1, cpus - local_check_cpus())) if self.seed_cpus is None else self.seed_cpus\n",
+      "find": "        cap = float(max(1, cpus - reserved_cpus)) if self.seed_cpus is None else self.seed_cpus\n",
       "replace": "        cap = float(max(1, cpus)) if self.seed_cpus is None else self.seed_cpus\n",
       "expect": "(?:FAIL|ERROR): test_by_default_the_seed_leaves_the_local_checks_cpus",
       "command": [
@@ -826,6 +826,28 @@
       "find": "    mutants = file_by_file([m for m in mutants if m not in skipped])\n",
       "replace": "    mutants = [m for m in mutants if m not in skipped]\n",
       "expect": "(?:FAIL|ERROR): test_a_catalogs_mutants_run_file_by_file_in_the_order_each_file_first_appears",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-launchers-not-configured",
+      "what": "the seed mounts the shared cache but configures without the compiler launchers, so nothing goes through it",
+      "guards": [
+        "harness-mutation-cost declaration 4.2 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "\"configure\": cache.configure_arguments,",
+      "replace": "\"configure\": [],",
+      "expect": "(?:FAIL|ERROR): test_the_seed_is_told_every_build_and_the_compiler_launchers",
       "command": [
         "{python}",
         "-B",

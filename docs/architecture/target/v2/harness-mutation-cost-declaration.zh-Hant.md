@@ -133,3 +133,15 @@
 - **4.5 過渡規則加註、不刪**：seed 有了上限，但各段仍可能排滿主機，「突變容器的 CPU 上限加總＋4 >16 就排隊」仍需要；方案 10.2 第 2 點那段加註落地。
 - **2-3 條數**：靠樣本殺的是 27 條（kernel 16、world_asset 10、logging 1），不是「最多 34 條」；其餘 7 條是一般編譯的錯誤，不改寫（各條與理由見 dev_log `docs/dev_logs/2026_12_21_gyo2_harness_mutation_cost.zh-Hant.md`）。
 - **E1、E2 的結果**：`WILL_FAIL` 把輸出比對的結果整個反轉，表達不了「必須以這個標記失敗」；`try_compile` 不能在 `cmake -P` 用，所以 D1 的驅動是對一個小專案跑 configure（4.3 的做法照此）。
+
+## 9. 修訂 2（12-21，審查之後，主會話同意）
+
+- **4.2 的 `CCACHE_BASEDIR` 改為不設**（推翻主會話 Q1 A 的「`CCACHE_BASEDIR` 設對、E3 確認」，由主會話收回）。
+  - 原因：設了 base_dir，ccache 會把傳給編譯器的原始檔路徑改成相對路徑，`__FILE__` 與 `std::source_location` 變成 `../../../../tests/...`。`tests/common/authority` 的 sources 測試因此失敗：`registered outside the repository root AdvanceSynthetic: ../../../../tests/common/authority/sources_fixture/SyntheticSimulation.cpp`。
+  - 重現：用設了 base_dir 的 Mac 本機檢查建置，執行 `cd build/target/_build/localcheck-mac/tests/common/authority && ./gyo_authority_tests --test-case='authority sources:*'`，結果 1 failed。
+  - 不設也能命中：Linux 的本機檢查和突變都 clone 在 `/work/src`、建置目錄相同，絕對路徑本來就一樣。E3 照量命中率；命中率低於預期時先回報主會話，不改回去。
+- **4.4 與方案 10.5 的介面改為 `builds.json`**：
+  - 原本寫的：`container_run.py` 提供 `--preset`、可重複的 `--cache`、`--env`，記進 plan；結果檔另記 `build`，和 `environment` 並列。4.2 的 ccache「經 4.4 的 `--cache`／`--env`」設定。
+  - 改成：每個 build 的 preset、cache 變數、環境寫在 `tests/common/mutation/builds.json`；清單用頂層的 `"build"` 指名；`run_mutations.py` 自己核對 `CMakeCache.txt` 並設環境；plan 記 `catalog_builds` 與 `builds`；`summary.json` 記 `builds`（每份清單在哪個 build 跑）。ccache 的設定只寫在 `build/ci/local/local_check.json` 一處，兩個工具都經 `local_check.linux_compiler_cache()` 讀。
+  - 為什麼：一份清單該在哪個 build 跑，是清單的性質，不是每次執行的選項；寫在命令列上，每次執行都要記得帶對，而且 `run_mutations.py` 直接執行時沒有人帶。放在資料裡，runner 能自己拒絕不符的建置目錄（第 5 節 3 的反例）。ccache 的設定放一處，本機檢查和突變不會各自漂移。
+  - 第 5 節 5 的「`--env` 沒傳進容器」：沒有 `--env` 了，改由 `mc-build-environment-not-set` 守（runner 不設 build 的環境變數時，`test_a_matching_build_runs_with_its_environment` 失敗）。

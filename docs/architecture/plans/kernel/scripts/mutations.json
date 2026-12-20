@@ -716,9 +716,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant CAPTURE failed without\\s+GYO_KERNEL_REJECT_CAPTURE"
+      "expect": "variant CAPTURE failed without\\s+GYO_KERNEL_REJECT_CAPTURE",
+      "timeout": 1800
     },
     {
       "id": "rs-sample-return-accepted",
@@ -732,9 +734,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant RETURN failed without\\s+GYO_KERNEL_REJECT_RETURN"
+      "expect": "variant RETURN failed without\\s+GYO_KERNEL_REJECT_RETURN",
+      "timeout": 1800
     },
     {
       "id": "rs-sample-parameter-unchecked",
@@ -748,9 +752,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant WORLD failed without"
+      "expect": "variant WORLD failed without",
+      "timeout": 1800
     },
     {
       "id": "rs-sample-control-broken",
@@ -764,9 +770,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "the control did not"
+      "expect": "the control did not",
+      "timeout": 1800
     },
     {
       "id": "rs-sample-wrong-failure",
@@ -780,9 +788,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant CAPTURE failed without"
+      "expect": "variant CAPTURE failed without",
+      "timeout": 1800
     },
     {
       "id": "rs-sample-marker-on-error-line",
@@ -800,9 +810,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant HANDLE_COPY failed without"
+      "expect": "variant HANDLE_COPY failed without",
+      "timeout": 1800
     },
     {
       "id": "rs-j10-member-accepted",
@@ -816,9 +828,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant MEMBER failed without"
+      "expect": "variant MEMBER failed without",
+      "timeout": 1800
     },
     {
       "id": "rs-j10-exclusive-world-not-alone",
@@ -852,9 +866,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant SELF_CONFLICT compiled"
+      "expect": "variant SELF_CONFLICT compiled",
+      "timeout": 1800
     },
     {
       "id": "rs-j11-read-write-allowed",
@@ -878,9 +894,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant CONDITION_WRITE compiled"
+      "expect": "variant CONDITION_WRITE compiled",
+      "timeout": 1800
     },
     {
       "id": "rs-j12-condition-reads-dropped",
@@ -1281,9 +1299,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant MEMBER compiled"
+      "expect": "variant MEMBER compiled",
+      "timeout": 1800
     },
     {
       "id": "rs-adv-hook-unchecked",
@@ -1297,9 +1317,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant HOOK_PARAMETER compiled"
+      "expect": "variant HOOK_PARAMETER compiled",
+      "timeout": 1800
     },
     {
       "id": "rs-adv-sym-require-ignored",
@@ -2260,9 +2282,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant HANDLE_COPY compiled"
+      "expect": "variant HANDLE_COPY compiled",
+      "timeout": 1800
     },
     {
       "id": "we-j7-world-dtor-reverse",
@@ -3351,9 +3375,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant KERNEL_DIAGNOSTICS compiled"
+      "expect": "variant KERNEL_DIAGNOSTICS compiled",
+      "timeout": 1800
     },
     {
       "id": "ns-nested-end-ready",
@@ -6307,9 +6333,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant HOOK_MESSAGE_READER compiled"
+      "expect": "variant HOOK_MESSAGE_READER compiled",
+      "timeout": 1800
     },
     {
       "id": "obs-trigger-runs-nothing",
@@ -7004,9 +7032,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant\\s+OBSERVER_EXCLUSIVE_WORLD\\s+failed\\s+without\\s+GYO_KERNEL_REJECT_OBSERVER_EXCLUSIVE_WORLD"
+      "expect": "variant\\s+OBSERVER_EXCLUSIVE_WORLD\\s+failed\\s+without\\s+GYO_KERNEL_REJECT_OBSERVER_EXCLUSIVE_WORLD",
+      "timeout": 1800
     },
     {
       "id": "obs-observer-on-unchecked",
@@ -7023,9 +7053,11 @@
         "{build}",
         "-R",
         "^kernel\\.compile_fail_sample$",
-        "--output-on-failure"
+        "--output-on-failure",
+        "--no-tests=error"
       ],
-      "expect": "variant\\s+OBSERVER_ON\\s+compiled"
+      "expect": "variant\\s+OBSERVER_ON\\s+compiled",
+      "timeout": 1800
     },
     {
       "id": "msg-registry-reader-listed-twice",

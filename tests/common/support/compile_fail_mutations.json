@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Mutants of the compile-failure sample machinery (tests/common/support: the one judgement ExpectStaticAssert.cmake and the sample project compile_fail/ that the samples' tests configure). Each is killed by a sample's test, here world_logging's (one variant, the quickest); the build needs no rebuild, the test configures the sample project itself. v8-arch-gyo2-harness-mutation-cost.",
+  "description": "Mutants of the compile-failure sample machinery (tests/common/support: the one judgement ExpectStaticAssert.cmake and the sample project compile_fail/ that the samples' tests configure). Each is killed by a sample's test, here world_logging's (one variant, the quickest); the test configures the sample project itself, so only a mutant of the helper this build's configure reads (CompileFailSample.cmake) names a target, whose build reconfigures it. v8-arch-gyo2-harness-mutation-cost.",
   "mutants": [
     {
       "id": "cf-judgement-inverted",
@@ -17,9 +17,11 @@
         "--test-dir",
         "{build}",
         "-R",
-        "^world_logging.compile_fail_sample$",
-        "--output-on-failure"
-      ]
+        "^world_logging\\.compile_fail_sample$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "timeout": 1800
     },
     {
       "id": "cf-control-broken",
@@ -36,9 +38,33 @@
         "--test-dir",
         "{build}",
         "-R",
-        "^world_logging.compile_fail_sample$",
-        "--output-on-failure"
-      ]
+        "^world_logging\\.compile_fail_sample$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "timeout": 1800
+    },
+    {
+      "id": "cf-variants-not-passed",
+      "what": "the variants do not reach the sample project, so a sample checks its control alone and passes",
+      "guards": [
+        "harness-mutation-cost declaration 5.4 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/support/CompileFailSample.cmake",
+      "find": "\"-DGYO_SAMPLE_VARIANTS=${variants}\")",
+      "replace": "\"-DGYO_SAMPLE_VARIANTS=\")",
+      "expect": "GYO_SAMPLE_VARIANTS is not set",
+      "target": "gyo_world_logging_tests",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "{build}",
+        "-R",
+        "^world_logging\\.compile_fail_sample$",
+        "--output-on-failure",
+        "--no-tests=error"
+      ],
+      "timeout": 1800
     }
   ]
 }

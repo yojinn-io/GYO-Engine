@@ -28,6 +28,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+from typing import NamedTuple
 import posixpath
 import re
 import shlex
@@ -415,17 +416,29 @@ class Host:
             self.text("volume", "rm", candidates.pop(0))
 
 
-def linux_compiler_cache(linux: dict) -> tuple[list[str], list[str]]:
-    """(docker run options, configure arguments) that route a Linux container's compilers through the host's one
+class CompilerCache(NamedTuple):
+    """The host's one compiler cache as a Linux container uses it."""
+    docker_options: list[str]
+    configure_arguments: list[str]
+    volume: str
+    label: str
+    max_gib: int
+
+
+def linux_compiler_cache(linux: dict) -> CompilerCache:
+    """The docker run options and configure arguments that route a Linux container's compilers through the host's one
     compiler cache: a volume no check or mutation run owns, so none of them removes it, shared by every container as
     ccache's manual allows ("Sharing a local cache": one directory, no hard links, umask 002). The sources are always
-    cloned at the same path, and CCACHE_BASEDIR makes the paths under it relative, so every card's build hits it.
+    cloned at the same path (/work/src) and built in the same directory, so every card's build hits it with absolute
+    paths. No CCACHE_BASEDIR: it makes the compiler's paths relative, so __FILE__ and std::source_location name
+    ../../.. paths, and a test that checks a source lies under the repository root fails (tests/common/authority's
+    sources; v8-arch-gyo2-harness-mutation-cost revision 2).
     tests/common/mutation/container_run.py uses the same."""
     cache = linux["compiler_cache"]
     options = ["-v", f"{cache['volume']}:{cache['mount']}", "-e", f"CCACHE_DIR={cache['mount']}",
-               "-e", f"CCACHE_MAXSIZE={cache['max_gib']}G", "-e", "CCACHE_UMASK=002",
-               "-e", f"CCACHE_BASEDIR={cache['basedir']}"]
-    return options, ["-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"]
+               "-e", f"CCACHE_MAXSIZE={cache['max_gib']}Gi", "-e", "CCACHE_UMASK=002"]
+    return CompilerCache(options, ["-DCMAKE_C_COMPILER_LAUNCHER=ccache", "-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"],
+                         cache["volume"], cache["label"], cache["max_gib"])
 
 
 def volume_name(branch: str) -> str:
@@ -441,7 +454,7 @@ def container_script(commit: str, build_dir: str) -> str:
     linux = SETTINGS["linux"]
     toolchain = TOOLCHAINS[linux["platform"]]
     configure = shlex.join(["cmake", "--preset", linux["preset"], f"-DCMAKE_C_COMPILER={toolchain['cc']}",
-                            f"-DCMAKE_CXX_COMPILER={toolchain['cxx']}", *linux_compiler_cache(linux)[1]])
+                            f"-DCMAKE_CXX_COMPILER={toolchain['cxx']}", *linux_compiler_cache(linux).configure_arguments])
     return f"""mkdir -p /work/logs /work/home
 cat > /work/in.bundle
 s=$(date +%s)
@@ -500,12 +513,12 @@ def run_on_host(repository: Repository, host: Host, image: str, logs: Path, reco
         raise CheckError("git bundle failed: " + bundle.stderr.decode(errors="replace"))
     presets = json.loads((repository.root / "CMakePresets.json").read_text(encoding="utf-8"))
     script = container_script(repository.head(), binary_dir(presets, linux["preset"]))
-    cache = linux["compiler_cache"]
-    host.text("volume", "create", "--label", cache["label"], cache["volume"])
+    cache = linux_compiler_cache(linux)
+    host.text("volume", "create", "--label", cache.label, cache.volume)
     try:
         run = host.docker("run", "--rm", "-i", "--name", linux["container"], "--label", f"{linux['label']}={branch}",
                           "--cpus", str(linux["cpus"]), "--memory", f"{linux['memory_gib']}g",
-                          *linux_compiler_cache(linux)[0],
+                          *cache.docker_options,
                           "-e", f"CMAKE_BUILD_PARALLEL_LEVEL={linux['cpus']}", "-e", "GOTOOLCHAIN=local",
                           "-e", "HOME=/work/home", "-v", f"{volume}:/work", "-w", "/work", image,
                           "sh", "-c", script, stdin=bundle.stdout, timeout=linux["run_seconds"])

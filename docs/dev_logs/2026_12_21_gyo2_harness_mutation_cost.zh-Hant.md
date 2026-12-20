@@ -23,14 +23,16 @@
   - `tests/common/mutation/builds.json`：`test`、`tsan`、`asan`（`preset`、`cache`、`env`）。audio 的 tsan／asan 清單加頂層 `"build"`，說明文字改成指向它。
   - `run_mutations.py`：清單的 build 不在 `builds.json` 裡、或建置目錄的 `CMakeCache.txt` 和該 build 的 cache 變數不符時，印 `baseline …` 並以 2 結束，不跑；相符時把該 build 的 `env` 設進環境。
   - `container_run.py`：plan 記 `catalog_builds` 與 `builds`（讀被測 commit 的 `builds.json`）；seed 依序建每個 build（`test` 建全部，其他 build 只建它的突變點名的目標），各在 `build/target/_build/<build>`；段依 catalog 的 build 選建置目錄。
-- **4.2 ccache**：
+- **4.2 ccache**（修訂 2：不設 `CCACHE_BASEDIR`）：
   - Dockerfile 加 `ccache`（L1 不用這個映像）。
-  - 設定只放一處：`build/ci/local/local_check.json` 的 `linux.compiler_cache`（volume `gyo-ccache`、標籤 `gyo.ccache`、掛在 `/ccache`、上限 5 GiB、`CCACHE_BASEDIR=/work/src`）。`local_check.linux_compiler_cache()` 給出 docker 選項與 configure 參數，`container_run.py` 在主機端呼叫同一個函式。
+  - 設定只放一處：`build/ci/local/local_check.json` 的 `linux.compiler_cache`（volume `gyo-ccache`、標籤 `gyo.ccache`、掛在 `/ccache`、上限 5 GiB）。`local_check.linux_compiler_cache()` 給出 docker 選項與 configure 參數，`container_run.py` 在主機端呼叫同一個函式。
   - 本機檢查與突變的 seed、各段都掛它；`gyo-ccache` 沒有本機檢查或突變的標籤，LRU 刪除與 `clean` 都不會刪它。
   - 磁碟：本機檢查的式子改成「可用 − 16 GiB − 5 GiB ≥ 30%」；突變的 `disk_count` 也先扣 5 GiB。
 - **4.5 seed 的上限**：預設 `--cpus` 是「主機 CPU − 本機檢查的 CPU」（讀 `local_check.json`；16 CPU 時 12），build jobs 同數。
 
 ## 和宣告不同的地方
+
+（1～3 是修訂 1；審查後的 `CCACHE_BASEDIR` 與 4.4 的介面是修訂 2，見宣告第 9 節。）
 
 1. **seed 不分組**（宣告 4.4「各組自己的 seed」）：改成一個 seed 依序建每個 build，`test` 以外只建該 build 的突變點名的目標（現在是 `gyo_audio_tests`）。分組 seed 要讓每段只複製自己那組的 seed，`start()` 要重排；sanitizer 的 build 只建一個目標時，多佔的磁碟小，所以選簡單的做法。sanitizer 清單要整份建置時，再改回分組。
 2. **建置目錄由 build 名稱決定**（宣告 4.4「從 preset 的 `binaryDir` 推出」）：`tsan`、`asan` 都用 `test` preset，照 `binaryDir` 推會共用 `build/target/_build/test`。改成 `build/target/_build/<build>`；`test` 的目錄和原來相同。
@@ -65,6 +67,60 @@
   - 原有的 `cr-seed-jobs-ignored` 跟著程式改寫 `find`／`replace`（seed 的 jobs 改成依上限算，舊的 `find` 已不存在）；守的條款不變（指定的 `--seed-jobs` 要照用），`expect` 不變。整份清單 38/38 killed。
 - 編譯失敗樣本的條款突變（宣告 5.4，`tests/common/support/compile_fail_mutations.json`）：`cf-judgement-inverted`（`ExpectStaticAssert.cmake` 的判定反轉）、`cf-control-broken`（control 拿不到 include 目錄），由 `world_logging.compile_fail_sample` 殺；Mac 2/2 killed。
 - Linux（待主會話排時段）：宣告第 5 節 1～3、5、6；新舊逐條對照表放 evidence。
+
+## 審查
+
+- 設計審查：Opus／high，general-purpose；材料是宣告（含修訂）、方案 §2.2 與 10.2、本 dev_log、分支 diff。
+- 純淨 Code Review：Opus／high，pure-code-reviewer；只給檔案範圍。審的是工具，不是 Engine 的機制，所以照 navigator 用 Opus。
+  - CMake 檔（樣本專案、`CompileFailSample.cmake`、5 個測試目錄）屬 navigator 排在它範圍外的建置設定，它照規則沒讀；CMake 由設計審查覆蓋。
+
+### 處置（改了的）
+
+0. **`CCACHE_BASEDIR` 讓 authority 的 sources 測試失敗**（設計 1，本卡重現）：Linux 改為不設（宣告修訂 2，主會話同意）。`local_check.linux_compiler_cache()` 不再給 `CCACHE_BASEDIR`，測試改成要求它不在選項裡。
+   - Mac 的同一個潛在缺陷不在本批（主會話記進〈後續小事〉）：
+     - master 上的 Mac 本機檢查本來就設 `CCACHE_BASEDIR=<工作樹>`（`build/ci/local/local_check.py:289`，`compiler_cache()`），好讓不同工作樹之間命中。
+     - Mac 段只建置、不跑 ctest，所以一直沒爆，但那份建置裡的 authority 測試是壞的。
+     - 重現：在一個跑過本機檢查的工作樹，執行 `cd build/target/_build/localcheck-mac/tests/common/authority && ./gyo_authority_tests --test-case='authority sources:*'`，得到 `REQUIRE( static_cast<bool>(exported) )` 失敗，logged 是 `registered outside the repository root AdvanceSynthetic: ../../../../tests/common/authority/sources_fixture/SyntheticSimulation.cpp`。
+     - 取捨：「跨工作樹命中」對「建置正確」。
+
+1. **runner 沒有按檔執行**（純淨 1；設計 3 也模擬到 object_fps_pvp 分 7 段時換檔 270 次）。
+   - `run_mutations.py` 用 `--only` 只做過濾，執行仍照清單本身的順序；`split()` 排好的段內順序沒被用到。
+   - 改成 runner 自己做：`file_by_file()` 依每個檔第一次出現的位置分組，同一檔內保持清單順序。
+   - `split()` 的段內排序因此沒有作用，已拿掉；ids 只為了結果固定而排序。
+   - 先寫會失敗的測試 `test_a_catalogs_mutants_run_file_by_file_in_the_order_each_file_first_appears`，再修。
+   - 條款突變：加 `mc-run-not-file-by-file`，刪 `mc-segment-files-not-in-a-row`（它守的排序已經不在了）。
+   - 「同一檔留在同一段」的測試原本是靠段內排序的斷言順帶抓到的；排序拿掉後，`mc-split-ignores-files` 成了 wrong_failure。這個測試已改成真的檢查「每個 (catalog, file) 只在一段」。
+2. **樣本的語言模式**（設計 2）：內層專案沒有拿到 `CMAKE_CXX_EXTENSIONS`，從 `-std=c++20` 變成 `-std=gnu++20`。
+   - 改成轉傳，STATUS 行印出它的值。
+   - 有定義的變數一律轉傳，空值也照傳（設計 4 的 nit：內層的建置目錄不再沿用 cache 裡的舊值）。
+   - 沒有測試能看出這個差別（現有樣本沒有靠 GNU 方言才會不同的 trait），所以只靠 STATUS 行與審查。
+3. **VARIANTS 傳丟時靜默通過**（設計 4）：內層要求 VARIANTS 不是空的；加條款突變 `cf-variants-not-passed`。它改的是外層 configure 讀的檔，所以帶 `target` 讓建置重新 configure。
+4. **逾時**（設計 5）：27 條改寫的突變補 `"timeout": 1800`，和舊的 `cmake --build` 一樣。
+   - 同時加 `--no-tests=error`，並把 `-R` 的 `.` 跳脫（設計 nit）。
+5. **設定的讀法與注入**（純淨 2、3、11）：
+   - `local_check.linux_compiler_cache()` 回傳 `CompilerCache`（NamedTuple）。
+   - `container_run.host_settings()` 只 import 一次 `local_check`，同時給出本機檢查的 CPU 與 cache，不再另讀 json。
+   - `Limits.seed(cpus, reserved_cpus)` 改成注入保留的 CPU，不在值物件裡讀檔；測試用固定的設定，不綁真實的 `local_check.json`。
+   - `CCACHE_MAXSIZE` 改寫成 `5Gi`，和 `max_gib` 一致（設計 nit：`5G` 是十進位）。
+6. **非 test 的 build**（純淨 6、設計 nit）：有突變沒寫 `target` 時，`targets` 明確為 None（建整棵）；seed 用 `is None` 判斷，`[]` 不再被當成「全部」。
+7. **其他**：
+   - ctest 的列表改成每段共用一份快取（純淨 12）。
+   - `RecordingDocker` 記下寫入的目的地（純淨 14）。
+   - `StartWithTheCompilerCache` 不再繼承父類別的測試（純淨 14）。
+   - 加條款突變 `mc-launchers-not-configured`（設計 nit：只掛了 cache，沒帶 launcher 時抓不到）。
+   - 去掉沒有佔位符的 f-string（純淨 16），錯誤訊息的文字修正。
+
+### 不改的（理由）
+
+- **CMakeCache 只檢查一個方向**（純淨 7、設計 7）：改成雙向，要在建置裡加名稱標記，手動建的目錄就跑不了 test 清單。用 tsan 建置跑一般清單時，game 清單的 baseline 會大聲失敗；Engine 清單照跑，結果只是慢。
+- **磁碟式子扣滿 5 GiB**（純淨 10、設計 nit）：主會話 Q1 的決定，屬保守取向。
+- **segment 的 CPU 保留**（純淨 4）：宣告 4.5 只動 seed；segment 和本機檢查的競爭由方案 10.2 的過渡規則處理。
+- **`os.environ.update`**（純淨 8）：runner 是單次執行的程式，設進環境等於傳給每個子程序；測試已隔離環境。
+- **預設 build 的寫法分散**（純淨 9）：舊的 plan 沒有 `builds`／`catalog_builds`，相容的處理還需要；`DEFAULT_BUILD` 兩個模組各一份，因為容器裡的工具只有 `container_run.py` 一個檔。
+- **command 在清單裡重複**（純淨 13）：改成具名的 check 是清單格式的變更，不在本批範圍。
+- **`cmake --build <dir>`**（純淨 15）：`CMakePresets.json` 的 `test` build preset 只設 `configurePreset`，沒有別的設定，結果相同。
+- **classify 的 base 重跑**（設計 8）：只在本 PR 合併前後那段時間，base 的 sanitizer 清單沒有 `"build"`。記下，不改。
+- **Dockerfile 的 ccache 沒釘版本**（設計 nit）：版本記在每個 seed 的 `versions.json`；ccache 的版本不影響編譯結果。
 
 ## 規則對照（今天三件放在一起：被擋下、或該查的規則沒查，就換方法把同一件事做完）
 

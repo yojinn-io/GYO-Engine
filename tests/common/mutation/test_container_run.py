@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -182,6 +183,13 @@ class Judge(unittest.TestCase):
         self.assertEqual(summary["counts"], {"total": 3, "killed": 2, "survived": 1, "wrong_failure": 0, "stale": 0})
         self.assertEqual(summary["outcomes"], {"c.json": {"m1": "killed", "m3": "killed", "m2": "survived"}})
 
+    def test_the_summary_names_the_build_each_catalog_ran_in(self):
+        self.assertEqual(self.judged([self.record(), self.record(ids=["m2"])])["builds"], {"c.json": "test"})
+        plan = dict(self.plan, catalog_builds={"c.json": "tsan"})
+        summary = container_run.judge(plan, self.run_record, [self.record(), self.record(ids=["m2"])],
+                                      lambda index, name: self.texts[(index, name)])
+        self.assertEqual(summary["builds"], {"c.json": "tsan"})
+
     def test_a_catalog_run_once_per_step_counts(self):
         steps = [self.run_entry("cpu", ["m1"], "c_cpu1.log"), self.run_entry("gpu", ["m3"], "c_gpu.log")]
         summary = self.judged([self.record(runs=steps), self.record(ids=["m2"])])
@@ -249,11 +257,11 @@ GIB = 2**30
 
 class LimitsOfARun(unittest.TestCase):
     def test_by_default_the_seed_leaves_the_local_checks_cpus_and_builds_with_its_cap(self):
-        self.assertEqual(container_run.Limits().seed(16), (16 - container_run.local_check_cpus(), 16.0 - 4, None))
+        self.assertEqual(container_run.Limits().seed(16, 4), (12, 12.0, None))
 
     def test_seed_jobs_and_the_seed_cap_are_set_apart(self):
-        self.assertEqual(container_run.Limits(seed_jobs=2).seed(16), (2, 12.0, None))
-        self.assertEqual(container_run.Limits(seed_cpus=4.0, seed_memory_gib=8).seed(16), (4, 4.0, 8))
+        self.assertEqual(container_run.Limits(seed_jobs=2).seed(16, 4), (2, 12.0, None))
+        self.assertEqual(container_run.Limits(seed_cpus=4.0, seed_memory_gib=8).seed(16, 4), (4, 4.0, 8))
 
     def test_by_default_segments_fit_at_two_cpus_and_four_gib_and_share_the_host(self):
         limits = container_run.Limits()
@@ -285,10 +293,12 @@ class RecordingDocker(container_run.Docker):
 
     def run(self, *arguments, **options):
         self.commands.append(arguments)
-        if "input" in options:
-            self.puts.append(options["input"])
         if arguments[0] == "wait" and self.wait_times_out:
             raise subprocess.TimeoutExpired(arguments, options.get("timeout"))
+
+    def put(self, name, volume, image, path, data):
+        self.puts.append((path, data))
+        super().put(name, volume, image, path, data)
 
     def output(self, *arguments):
         self.commands.append(arguments)
@@ -316,17 +326,27 @@ def option(command, flag):
     return command[command.index(flag) + 1] if flag in command else None
 
 
-class StartAContainerRun(unittest.TestCase):
+# The host's settings as start reads them (build/ci/local/local_check.py), fixed here: a local check of 4 CPUs.
+CACHE = types.SimpleNamespace(docker_options=["-v", "cache:/ccache", "-e", "CCACHE_DIR=/ccache"],
+                              configure_arguments=["-DCMAKE_CXX_COMPILER_LAUNCHER=ccache"],
+                              volume="cache", label="cache.label", max_gib=5)
+
+
+class Starting:
     plan = {"name": "n", "head": "h", "base": "b", "scope": "all",
             "selection": {"c.json": [f"m{i}" for i in range(6)]}, "groups": {}, "not_on_linux": {}}
 
     def started(self, limits):
         docker = RecordingDocker()
-        with tempfile.TemporaryDirectory() as root:
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(container_run, "host_settings",
+                                                                     return_value=(4, CACHE)):
             state = container_run.State(root, "n")
             state.save("plan.json", self.plan)
             container_run.start(docker, state, limits, "url")
             return docker, state.load("run.json")
+
+
+class StartAContainerRun(Starting, unittest.TestCase):
 
     def test_every_container_is_named_and_labelled_for_clean(self):
         docker, _ = self.started(container_run.Limits())
@@ -378,23 +398,22 @@ class Wait(unittest.TestCase):
         self.assertEqual(docker.commands[-1], ("stop", "gyo-mut-n-0", "gyo-mut-n-1"))
 
 
-class StartWithTheCompilerCache(StartAContainerRun):
-    plan = dict(StartAContainerRun.plan, catalog_builds={"c.json": "tsan"},
+class StartWithTheCompilerCache(Starting, unittest.TestCase):
+    plan = dict(Starting.plan, catalog_builds={"c.json": "tsan"},
                 builds=[{"name": "test", "preset": "test", "cache": {}, "targets": None},
                         {"name": "tsan", "preset": "test", "cache": {"CMAKE_CXX_FLAGS": "-fsanitize=thread"},
                          "targets": ["gyo_audio_tests"]}])
 
     def test_the_seed_and_every_segment_share_the_one_cache_volume_which_clean_leaves(self):
         docker, _ = self.started(container_run.Limits())
-        self.assertIn(("volume", "create", "--label", "gyo.ccache", "gyo-ccache"), docker.commands)
+        self.assertIn(("volume", "create", "--label", "cache.label", "cache"), docker.commands)
         for name, command in docker.containers().items():
             if name == "gyo-mut-n-seed" or "segment" in command:
-                self.assertIn("gyo-ccache:/ccache", command, name)
-                self.assertIn("CCACHE_BASEDIR=/work/src", command, name)
+                self.assertIn("cache:/ccache", command, name)
 
     def test_the_seed_is_told_every_build_and_the_compiler_launchers(self):
         docker, _ = self.started(container_run.Limits())
-        puts = [json.loads(data) for data in docker.puts if data.startswith(b"{")]
+        puts = [json.loads(data) for destination, data in docker.puts if destination == "/work/tool/run.json"]
         self.assertEqual([b["name"] for b in puts[0]["builds"]], ["test", "tsan"])
         self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache", puts[0]["configure"])
         self.assertEqual(puts[-1]["catalog_builds"], {"c.json": "tsan"})
@@ -402,7 +421,8 @@ class StartWithTheCompilerCache(StartAContainerRun):
 
 class BuildsOfAPlan(unittest.TestCase):
     known = {"builds": {"test": {"preset": "test", "cache": {}}, "tsan": {"preset": "test", "cache": {"X": "1"}}}}
-    by_id = {"a.json": {"a1": {"target": "t1"}}, "s.json": {"s1": {"target": "gyo_audio_tests"}, "s2": {"command": []}}}
+    by_id = {"a.json": {"a1": {"target": "t1"}}, "s.json": {"s1": {"target": "gyo_audio_tests"}},
+             "c.json": {"c1": {"target": "gyo_audio_tests"}, "c2": {"command": []}}}
 
     def builds(self, catalog_builds, known=None):
         with mock.patch.object(container_run, "git", return_value=json.dumps(known or self.known)):
@@ -412,6 +432,10 @@ class BuildsOfAPlan(unittest.TestCase):
         builds = self.builds({"a.json": "test", "s.json": "tsan"})
         self.assertEqual([(b["name"], b["targets"]) for b in builds], [("test", None), ("tsan", ["gyo_audio_tests"])])
         self.assertEqual(builds[1]["cache"], {"X": "1"})
+
+    def test_a_build_with_a_mutant_that_names_no_target_is_built_whole(self):
+        builds = self.builds({"c.json": "tsan"})
+        self.assertEqual([(b["name"], b["targets"]) for b in builds], [("test", None), ("tsan", None)])
 
     def test_a_build_the_tested_commit_does_not_name_stops_the_plan(self):
         with self.assertRaises(SystemExit):

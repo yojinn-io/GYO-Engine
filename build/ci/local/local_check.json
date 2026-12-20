@@ -61,8 +61,7 @@
       "volume": "gyo-ccache",
       "label": "gyo.ccache",
       "mount": "/ccache",
-      "max_gib": 5,
-      "basedir": "/work/src"
+      "max_gib": 5
     }
   }
 }

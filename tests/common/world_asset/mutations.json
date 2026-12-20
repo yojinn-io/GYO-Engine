@@ -74,9 +74,11 @@
     "{build}",
     "-R",
     "^world_asset\\.compile_fail_sample$",
-    "--output-on-failure"
+    "--output-on-failure",
+    "--no-tests=error"
    ],
-   "expect": "variant\\ HANDLE_STATE\\ compiled"
+   "expect": "variant\\ HANDLE_STATE\\ compiled",
+   "timeout": 1800
   },
   {
    "id": "aw-sample-handle-get",
@@ -93,9 +95,11 @@
     "{build}",
     "-R",
     "^world_asset\\.compile_fail_sample$",
-    "--output-on-failure"
+    "--output-on-failure",
+    "--no-tests=error"
    ],
-   "expect": "variant\\ HANDLE_GET\\ compiled"
+   "expect": "variant\\ HANDLE_GET\\ compiled",
+   "timeout": 1800
   },
   {
    "id": "aw-sample-requests-state",
@@ -112,9 +116,11 @@
     "{build}",
     "-R",
     "^world_asset\\.compile_fail_sample$",
-    "--output-on-failure"
+    "--output-on-failure",
+    "--no-tests=error"
    ],
-   "expect": "variant\\ REQUESTS_STATE\\ compiled"
+   "expect": "variant\\ REQUESTS_STATE\\ compiled",
+   "timeout": 1800
   },
   {
    "id": "aw-sample-requests-store",
@@ -131,9 +137,11 @@
     "{build}",
     "-R",
     "^world_asset\\.compile_fail_sample$",
-    "--output-on-failure"
+    "--output-on-failure",
+    "--no-tests=error"
    ],
-   "expect": "variant\\ REQUESTS_STORE\\ compiled"
+   "expect": "variant\\ REQUESTS_STORE\\ compiled",
+   "timeout": 1800
   },
   {
    "id": "aw-sample-view-get-writable",
@@ -150,9 +158,11 @@
     "{build}",
     "-R",
     "^world_asset\\.compile_fail_sample$",
-    "--output-on-failure"
+    "--output-on-failure",
+    "--no-tests=error"
    ],
-   "expect": "variant\\ VIEW_GET_WRITABLE\\ compiled"
+   "expect": "variant\\ VIEW_GET_WRITABLE\\ compiled",
+   "timeout": 1800
   },
   {
    "id": "aw-sample-view-mutation",
@@ -170,9 +180,11 @@
     "{build}",
     "-R",
     "^world_asset\\.compile_fail_sample$",
-    "--output-on-failure"
+    "--output-on-failure",
+    "--no-tests=error"
    ],
-   "expect": "variant\\ VIEW_MUTATION\\ compiled"
+   "expect": "variant\\ VIEW_MUTATION\\ compiled",
+   "timeout": 1800
   },
   {
    "id": "aw-sample-view-copy-assign",
@@ -189,9 +201,11 @@
     "{build}",
     "-R",
     "^world_asset\\.compile_fail_sample$",
-    "--output-on-failure"
+    "--output-on-failure",
+    "--no-tests=error"
    ],
-   "expect": "variant\\ VIEW_COPY_ASSIGN\\ compiled"
+   "expect": "variant\\ VIEW_COPY_ASSIGN\\ compiled",
+   "timeout": 1800
   },
   {
    "id": "aw-sample-view-construct",
@@ -208,9 +222,11 @@
     "{build}",
     "-R",
     "^world_asset\\.compile_fail_sample$",
-    "--output-on-failure"
+    "--output-on-failure",
+    "--no-tests=error"
    ],
-   "expect": "variant\\ VIEW_CONSTRUCT\\ compiled"
+   "expect": "variant\\ VIEW_CONSTRUCT\\ compiled",
+   "timeout": 1800
   },
   {
    "id": "aw-one-store-per-world",
@@ -376,9 +392,11 @@
     "{build}",
     "-R",
     "^world_asset\\.compile_fail_sample$",
-    "--output-on-failure"
+    "--output-on-failure",
+    "--no-tests=error"
    ],
-   "expect": "variant\\ HANDLE_BODY\\ compiled"
+   "expect": "variant\\ HANDLE_BODY\\ compiled",
+   "timeout": 1800
   },
   {
    "id": "aw-sample-handle-life",
@@ -395,9 +413,11 @@
     "{build}",
     "-R",
     "^world_asset\\.compile_fail_sample$",
-    "--output-on-failure"
+    "--output-on-failure",
+    "--no-tests=error"
    ],
-   "expect": "variant\\ HANDLE_LIFE\\ compiled"
+   "expect": "variant\\ HANDLE_LIFE\\ compiled",
+   "timeout": 1800
   },
   {
    "id": "author-overlay-falls-back",

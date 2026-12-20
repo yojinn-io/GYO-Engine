@@ -479,9 +479,11 @@ class HostTests(unittest.TestCase):
         self.assertEqual(removed, ["checks-old"])
 
     def test_every_linux_container_shares_the_one_compiler_cache_volume(self):
-        options, arguments = local_check.linux_compiler_cache(local_check.SETTINGS["linux"])
-        self.assertEqual(options[:2], ["-v", "gyo-ccache:/ccache"])
-        self.assertIn("CCACHE_BASEDIR=/work/src", options)
+        cache = local_check.linux_compiler_cache(local_check.SETTINGS["linux"])
+        options, arguments = cache.docker_options, cache.configure_arguments
+        self.assertEqual(options[:2], ["-v", f"{cache.volume}:/ccache"])
+        self.assertIn(f"CCACHE_MAXSIZE={cache.max_gib}Gi", options)
+        self.assertFalse([o for o in options if o.startswith("CCACHE_BASEDIR")], options)
         self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache", arguments)
         self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache", local_check.container_script("c", "build/x"))
 

@@ -272,9 +272,11 @@
     "{build}",
     "-R",
     "^world_logging\\.compile_fail_sample$",
-    "--output-on-failure"
+    "--output-on-failure",
+    "--no-tests=error"
    ],
-   "expect": "variant WRITE compiled"
+   "expect": "variant WRITE compiled",
+   "timeout": 1800
   },
   {
    "id": "lg-forward-filtered-cursor-kept",
