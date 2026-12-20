@@ -757,7 +757,7 @@
         "harness-mutation-cost declaration 4.1-4.5 (v8-arch-gyo2-harness-mutation-cost)"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "        cap = float(max(1, cpus - reserved_cpus)) if self.seed_cpus is None else self.seed_cpus\n",
+      "find": "        cap = float(max(1, cpus - reserved.cpus)) if self.seed_cpus is None else self.seed_cpus\n",
       "replace": "        cap = float(max(1, cpus)) if self.seed_cpus is None else self.seed_cpus\n",
       "expect": "(?:FAIL|ERROR): test_by_default_the_seed_leaves_the_local_checks_cpus",
       "command": [
@@ -880,6 +880,182 @@
         "tests/common/ci",
         "-p",
         "test_local_check.py"
+      ]
+    },
+    {
+      "id": "mc-segments-write-the-cache",
+      "what": "the segments write the shared cache too, so a large run's mutated objects push the seed's out and the next card builds cold",
+      "guards": [
+        "harness-mutation-cost revision 4 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "                   \"-e\", \"CCACHE_READONLY=1\",\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_only_the_seed_writes_the_cache_and_the_segments_read_it",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-base-rerun-ignores-build",
+      "what": "classify reruns at the base a catalog whose build changed, so its mutants survive there in the other build and pass as the base's failure",
+      "guards": [
+        "harness-mutation-cost revision 4 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    return {c: [i for i in per if head_builds.get(c) == base_builds.get(c)\n                and base_by_id",
+      "replace": "    return {c: [i for i in per if True\n                and base_by_id",
+      "expect": "(?:FAIL|ERROR): test_a_catalog_whose_build_changed_has_nothing_to_compare",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-start-drops-the-files",
+      "what": "start deals the mutants without the plan's files, so one file's mutants spread over the segments again",
+      "guards": [
+        "harness-mutation-cost revision 4 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    parts = split(plan[\"selection\"], limits.wanted(fit), plan.get(\"files\"))",
+      "replace": "    parts = split(plan[\"selection\"], limits.wanted(fit))",
+      "expect": "(?:FAIL|ERROR): test_the_plans_files_keep_one_files_mutants_in_one_segment",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-plan-without-files",
+      "what": "the plan does not name each mutant's file, so start has none to keep together",
+      "guards": [
+        "harness-mutation-cost revision 4 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "            \"files\": {c: {i: by_id[c][i].get(\"file\", \"\") for i in ids} for c, ids in selection.items()},\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_the_plan_names_each_mutants_file",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-start-ignores-the-caches-room",
+      "what": "start counts the disk without the cache's cap, so the segments' copies can take the room the shared cache grows into",
+      "guards": [
+        "harness-mutation-cost revision 4 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    fit = limits.fit(cpus, memory_gib, tree_gib, free_gib, cache.max_gib)",
+      "replace": "    fit = limits.fit(cpus, memory_gib, tree_gib, free_gib)",
+      "expect": "(?:FAIL|ERROR): test_the_disk_keeps_the_caches_room",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-seed-takes-the-local-checks-memory",
+      "what": "the seed's memory cap does not leave a local check that runs beside it its memory, so the two can take more than the host has",
+      "guards": [
+        "harness-mutation-cost revision 4 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "int(memory_gib - HOST_MEMORY_GIB - kept_beside(cpus, cap, reserved))",
+      "replace": "int(memory_gib - HOST_MEMORY_GIB)",
+      "expect": "(?:FAIL|ERROR): test_by_default_the_seed_leaves_the_local_checks_cpus_and_memory_and_builds_with_its_cap",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-segments-take-the-local-checks-memory",
+      "what": "segments a local check fits beside share the host's memory without leaving the check's",
+      "guards": [
+        "harness-mutation-cost revision 4 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "        kept = HOST_MEMORY_GIB + kept_beside(cpus, share_cpus * count, reserved)",
+      "replace": "        kept = HOST_MEMORY_GIB",
+      "expect": "(?:FAIL|ERROR): test_segments_the_local_check_can_run_beside_leave_its_memory",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "mc-local-check-always-beside",
+      "what": "the memory is left for a local check even when its CPUs do not fit beside, so a run that makes it wait still gives up its memory",
+      "guards": [
+        "harness-mutation-cost revision 4 (v8-arch-gyo2-harness-mutation-cost)"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    return reserved.memory_gib if taken_cpus + reserved.cpus <= cpus else 0",
+      "replace": "    return reserved.memory_gib",
+      "expect": "(?:FAIL|ERROR): test_a_seed_the_local_check_cannot_run_beside_keeps_only_the_hosts_memory",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
       ]
     }
   ]

@@ -1,6 +1,8 @@
 """container_run: which mutants a whole rerun selects, how they are split into segments, when a segment's run
 counts, how a mutant that was not killed is classified, what a run may take of the host and how its containers are
 named. Nothing here starts Docker: start and wait run against a Docker that only records the commands."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -140,6 +142,23 @@ class ReadRun(unittest.TestCase):
         self.assertEqual(container_run.durations(text), {"m1": 120.0, "m3": 40.0})
 
 
+class ComparableAtBase(unittest.TestCase):
+    """Which failing mutants are rerun at the base: only one the base has with the same contents, in a catalog that
+    runs in the same build there (a catalog moved to a sanitizer build would otherwise rerun in the test build at the
+    base, survive, and pass as a failure the base already had)."""
+    failing = {"c.json": {"m1": "survived", "m2": "survived"}}
+    head = {"c.json": {"m1": {"id": "m1", "find": "a"}, "m2": {"id": "m2", "find": "b"}}}
+
+    def test_a_mutant_the_base_has_alike_in_the_same_build_is_rerun_there(self):
+        base = {"c.json": {"m1": {"id": "m1", "find": "a"}, "m2": {"id": "m2", "find": "other"}}}
+        self.assertEqual(container_run.comparable_at_base(self.failing, self.head, base, {"c.json": "test"},
+                                                          {"c.json": "test"}), {"c.json": ["m1"]})
+
+    def test_a_catalog_whose_build_changed_has_nothing_to_compare(self):
+        self.assertEqual(container_run.comparable_at_base(self.failing, self.head, self.head, {"c.json": "asan"},
+                                                          {"c.json": "test"}), {"c.json": []})
+
+
 class Classify(unittest.TestCase):
     def test_killed_when_run_alone(self):
         self.assertEqual(container_run.classify("killed", "survived"), "killed-alone")
@@ -255,13 +274,21 @@ class Estimate(unittest.TestCase):
 GIB = 2**30
 
 
+LOCAL = container_run.Reserve(cpus=4, memory_gib=8)
+
+
 class LimitsOfARun(unittest.TestCase):
-    def test_by_default_the_seed_leaves_the_local_checks_cpus_and_builds_with_its_cap(self):
-        self.assertEqual(container_run.Limits().seed(16, 4), (12, 12.0, None))
+    def test_by_default_the_seed_leaves_the_local_checks_cpus_and_memory_and_builds_with_its_cap(self):
+        # 12 CPUs leave the local check its 4, so it runs beside the seed: the seed leaves its 8 GiB too.
+        self.assertEqual(container_run.Limits().seed(16, 30.6, LOCAL), (12, 12.0, 18))
+
+    def test_a_seed_the_local_check_cannot_run_beside_keeps_only_the_hosts_memory(self):
+        # 14 CPUs leave 2, too few for a local check, which waits: the seed need not leave its memory.
+        self.assertEqual(container_run.Limits(seed_cpus=14.0).seed(16, 30.6, LOCAL), (14, 14.0, 26))
 
     def test_seed_jobs_and_the_seed_cap_are_set_apart(self):
-        self.assertEqual(container_run.Limits(seed_jobs=2).seed(16, 4), (2, 12.0, None))
-        self.assertEqual(container_run.Limits(seed_cpus=4.0, seed_memory_gib=8).seed(16, 4), (4, 4.0, 8))
+        self.assertEqual(container_run.Limits(seed_jobs=2).seed(16, 30.6, LOCAL), (2, 12.0, 18))
+        self.assertEqual(container_run.Limits(seed_cpus=4.0, seed_memory_gib=8).seed(16, 30.6, LOCAL), (4, 4.0, 8))
 
     def test_by_default_segments_fit_at_two_cpus_and_four_gib_and_share_the_host(self):
         limits = container_run.Limits()
@@ -277,6 +304,12 @@ class LimitsOfARun(unittest.TestCase):
         self.assertEqual(container_run.Limits(segments=2).wanted(6), 2)
         self.assertEqual(container_run.Limits(segments=9).wanted(6), 6)
         self.assertEqual(container_run.Limits().wanted(6), 6)
+
+    def test_segments_the_local_check_can_run_beside_leave_its_memory(self):
+        # By default the segments take every CPU the host leaves, so a local check waits for them; asked smaller,
+        # 2 x 2 CPUs leave it room, and the segments then share the memory less its 8 GiB.
+        self.assertEqual(container_run.Limits().segment(16, 30.6, 2, LOCAL), (7.0, 13))
+        self.assertEqual(container_run.Limits(segment_cpus=2.0).segment(16, 30.6, 2, LOCAL), (2.0, 9))
 
     def test_one_asked_axis_leaves_the_other_to_the_default(self):
         limits = container_run.Limits(segment_cpus=4.0)
@@ -339,7 +372,7 @@ class Starting:
     def started(self, limits):
         docker = RecordingDocker()
         with tempfile.TemporaryDirectory() as root, mock.patch.object(container_run, "host_settings",
-                                                                     return_value=(4, CACHE)):
+                                                                     return_value=(LOCAL, CACHE)):
             state = container_run.State(root, "n")
             state.save("plan.json", self.plan)
             container_run.start(docker, state, limits, "url")
@@ -366,7 +399,7 @@ class StartAContainerRun(Starting, unittest.TestCase):
     def test_by_default_the_seed_leaves_the_local_checks_cpus_and_builds_with_as_many_jobs(self):
         docker, record = self.started(container_run.Limits())
         seed = docker.containers()["gyo-mut-n-seed"]
-        self.assertEqual((option(seed, "--cpus"), option(seed, "--memory")), ("12.0", None))
+        self.assertEqual((option(seed, "--cpus"), option(seed, "--memory")), ("12.0", "18g"))
         self.assertIn("CMAKE_BUILD_PARALLEL_LEVEL=12", seed)
         self.assertEqual(len(record["segments"]), 6)
         self.assertEqual(record["per_segment"], {"cpus": 2.3, "memory_gib": 4})
@@ -417,6 +450,52 @@ class StartWithTheCompilerCache(Starting, unittest.TestCase):
         self.assertEqual([b["name"] for b in puts[0]["builds"]], ["test", "tsan"])
         self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache", puts[0]["configure"])
         self.assertEqual(puts[-1]["catalog_builds"], {"c.json": "tsan"})
+
+
+    def test_only_the_seed_writes_the_cache_and_the_segments_read_it(self):
+        # A segment's objects are of mutated sources nobody builds again; written, they would push the seed's out of
+        # the capped cache, and the next card's first build would compile cold again.
+        docker, _ = self.started(container_run.Limits())
+        segments = {name: command for name, command in docker.containers().items() if "segment" in command}
+        self.assertTrue(segments)
+        self.assertNotIn("CCACHE_READONLY=1", docker.containers()["gyo-mut-n-seed"])
+        for name, command in segments.items():
+            self.assertIn("CCACHE_READONLY=1", command, name)
+
+
+class StartDealsTheSeedsTree(Starting, unittest.TestCase):
+    """What start() hands on: the plan's files to split() and the cache's cap to the disk count."""
+
+    def test_the_plans_files_keep_one_files_mutants_in_one_segment(self):
+        self.plan = dict(Starting.plan, files={"c.json": {f"m{i}": "a.cpp" for i in range(6)}})
+        _, record = self.started(container_run.Limits())
+        self.assertEqual(len(record["segments"]), 1)
+
+    def test_the_disk_keeps_the_caches_room(self):
+        class SmallDisk(RecordingDocker):
+            def output(self, *arguments):
+                if option(arguments, "--name") == "gyo-mut-n-probe":
+                    self.commands.append(arguments)
+                    return f"{12 * 2**20}\n{42 * 2**20}"
+                return super().output(*arguments)
+
+        with mock.patch.object(container_run, "host_settings", return_value=(LOCAL, CACHE)), \
+                tempfile.TemporaryDirectory() as root:
+            state = container_run.State(root, "n")
+            state.save("plan.json", self.plan)
+            container_run.start(SmallDisk(), state, container_run.Limits(), "url")
+            # 42 GiB free, a 12 GiB tree, a 5 GiB margin: 4 segments, 3 once the cache's 5 GiB is kept.
+            self.assertEqual(len(state.load("run.json")["segments"]), 3)
+
+
+class MakeAPlan(unittest.TestCase):
+    def test_the_plan_names_each_mutants_file(self):
+        catalog = "tests/common/mutation/runner_mutations.json"
+        mutants = json.loads((container_run.REPOSITORY / catalog).read_text())["mutants"][:2]
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
+            state = container_run.State(root, "n")
+            container_run.make_plan(state, "HEAD", "HEAD", "all", {catalog: [m["id"] for m in mutants]})
+            self.assertEqual(state.load("plan.json")["files"], {catalog: {m["id"]: m["file"] for m in mutants}})
 
 
 class BuildsOfAPlan(unittest.TestCase):
