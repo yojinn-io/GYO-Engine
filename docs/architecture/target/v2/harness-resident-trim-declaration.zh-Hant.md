@@ -68,3 +68,13 @@
 - 本批 head 上跑文件段，`resident_lines`、`resident_bytes` 兩條都不報。
 - `resident_bytes` 的值寫進 `local_check.json` 與機制台帳。
 - dev_log `docs/dev_logs/2026_12_xx_gyo2_harness_resident_trim.zh-Hant.md`，第一行是批次標記。
+
+## 6. 第 3 節的結果（12-20）
+
+- `resident_bytes`＝18428：本批 head 上 `AGENTS.md`（54 行、3423 bytes）＋`agents/effort-gearbox.md`（3783）＋`agents/navigator.md`（9546）＝16752 bytes，× 1.1＝18427.2，進位。
+- 五點的第 5 點（證據）：
+  - `d7c0a3238` 上用當時的程式：「AGENTS.md with its imports: 223 lines > 60」（#549 的本機檢查紀錄 `806ca02d6` 也是這一條）。
+  - 新程式：`d7c0a3238` 是 53 行、17507 bytes，本批 head 是 54 行、16752 bytes，兩邊都不報。
+  - 反例兩個寫成測試（`test_local_check.py` 的 `ResidentTests`）：AGENTS 61 行報「61 lines > 60」；匯入的檔超過上限 1 byte 時報出位元組那一條，等於上限時不報。AGENTS 53 行＋匯入 200 行不報行數（舊判定會報）。
+- 條款突變 `documents-resident-counts-imports`、`documents-bytes-unchecked` killed；`harness_hooks_mutations.json` 全部 21/21 killed。
+

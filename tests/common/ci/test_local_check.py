@@ -305,6 +305,32 @@ class DocumentTests(WorkspaceTest):
         self.assertFalse(any("has one" in finding for finding in findings))
 
 
+class ResidentTests(WorkspaceTest):
+    """The resident rules: the rules file alone stays short, and with its imports it does not grow."""
+
+    def findings(self, rules_lines, imported_lines, byte_limit=10_000):
+        self.ws.write("AGENTS.md", "@agents/x.md\n" + "rule\n" * (rules_lines - 1))
+        self.ws.write("agents/x.md", "imported\n" * imported_lines)
+        self.ws.commit("rules")
+        return self.checked(byte_limit)
+
+    def checked(self, byte_limit):
+        with mock.patch.dict(local_check.SETTINGS["documents"], {"resident_lines": 60, "resident_bytes": byte_limit}):
+            return [finding for finding in local_check.document_findings(self.ws.repository, "HEAD", "HEAD")
+                    if finding.startswith("AGENTS.md")]
+
+    def test_the_line_limit_counts_the_rules_alone(self):
+        self.assertEqual([], self.findings(53, 200))
+
+    def test_rules_over_the_line_limit_are_reported(self):
+        self.assertEqual(["AGENTS.md: 61 lines > 60"], self.findings(61, 0))
+
+    def test_imports_over_the_byte_limit_are_reported(self):
+        size = len("@agents/x.md\n") + len("rule\n") * 9 + len("imported\n") * 200
+        self.assertEqual([f"AGENTS.md with its imports: {size} bytes > {size - 1}"], self.findings(10, 200, size - 1))
+        self.assertEqual([], self.checked(size))
+
+
 class FakeDocker:
     """docker --context answers from a table of handlers keyed by the first docker argument."""
 

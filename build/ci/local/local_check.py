@@ -180,15 +180,16 @@ def build_reusable(repository: Repository, tree: str, branch: str, records: Reco
 
 # ---------------------------------------------------------------- documents
 
-def resident_lines(repository: Repository, revision: str) -> int:
-    """The resident rules with the files they import by a line of `@path`."""
+def resident_size(repository: Repository, revision: str) -> tuple[int, int]:
+    """(lines of the resident rules alone, bytes of the rules with the files they import by a line of `@path`)."""
     text = repository.show(revision, SETTINGS["documents"]["resident"]) or ""
-    total = len(text.splitlines())
+    lines = len(text.splitlines())
+    size = len(text.encode("utf-8"))
     for line in text.splitlines():
         if line.startswith("@"):
-            imported = repository.show(revision, line[1:].strip())
-            total += len(imported.splitlines()) if imported else 0
-    return total
+            imported = repository.show(revision, line[1:].strip()) or ""
+            size += len(imported.encode("utf-8"))
+    return lines, size
 
 
 def followup_rows_without_trigger(text: str) -> list[str]:
@@ -211,9 +212,11 @@ def document_findings(repository: Repository, base: str, revision: str) -> list[
         status = sum(1 for line in markdown_section(handoff, limits["handoff_status_heading"]) if line.strip())
         if status > limits["handoff_status_lines"]:
             findings.append(f"{limits['handoff']}: {limits['handoff_status_heading']} {status} lines > {limits['handoff_status_lines']}")
-    resident = resident_lines(repository, revision)
-    if resident > limits["resident_lines"]:
-        findings.append(f"{limits['resident']} with its imports: {resident} lines > {limits['resident_lines']}")
+    lines, size = resident_size(repository, revision)
+    if lines > limits["resident_lines"]:
+        findings.append(f"{limits['resident']}: {lines} lines > {limits['resident_lines']}")
+    if size > limits["resident_bytes"]:
+        findings.append(f"{limits['resident']} with its imports: {size} bytes > {limits['resident_bytes']}")
     for path in repository.added(base, revision):
         if path.endswith(".md") and path.startswith(tuple(limits["marked_roots"])):
             first = (repository.show(revision, path) or "").split("\n", 1)[0]

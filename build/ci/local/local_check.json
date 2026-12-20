@@ -13,6 +13,7 @@
     "handoff_status_heading": "## 現況",
     "handoff_status_lines": 40,
     "resident_lines": 60,
+    "resident_bytes": 18428,
     "marked_roots": ["docs/architecture/target/v2/", "docs/dev_logs/"],
     "marker_pattern": "^<!-- (batch: [A-Za-z0-9_.-]+|spec) -->"
   },
