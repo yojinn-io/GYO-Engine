@@ -6,18 +6,18 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 
 ## 現況
 
-（2026-12-21 主會話更新；master `6c15bfd05`）
+（2026-12-21 主會話更新；master `8e0eb05f6`）
 
 - **方針**：harness 調整進行中（方案 #528 第 10.5 節的順序）。新功能延到 harness 之後：#518、尋路、任務白板、Boss、寶箱、解謎、場景編輯器、設定頁重整＋開發者模式、#429 門研究。12-16 列的卡在搬 master（#539）前都已合併；那時的現況在封存檔。
-- **harness 已合併**：#545 hooks、#546 dead-refs、#548 push 關卡重導向、#550 resident-trim、#551 handoff-split。
-- **harness 進行中**：#549 process-doc（任務卡 `local_df346455`）——跟上 master、搬列 → P7（文件段改成擋）→ 敵對式檢查 → 本機檢查 → L1 → 使用者「合併」（規則類）。之後：P4 `pr_timing` 另開 PR；mutation-cost → mutation-ledger → mutation-select。
-- **記憶整理**（12-21 使用者核准）：衝突的 10 處已改；流程類併進 #549 的 card-flow；#549 合併後主會話把退役條目搬進 `memory/_archive/`、縮短索引（台帳上限 15 KB）。
-- **等 #549 合併後通知**：圖書管理員（`docs/architecture/README.md` 固定節、`docs/checkup/documentation/README.md` :14、:16、:17）；風紀委員（gearbox 原則 1 的 xhigh）。
-- **開著的 PR**：#549；#518、#429 延後。
-- **push 關卡**：只提示、不擋（`gate.blocking=false`），等 mutation-cost 的 Linux ccache 讓冷建置 <20 min。
+- **harness 已合併**：#545 hooks、#546 dead-refs、#548 push 關卡重導向、#549 process-doc（流程文件 `card-flow.zh-Hant.md`、`tools/merge_step.py`、文件段改成擋）、#550 resident-trim、#551 handoff-split。里程碑 8/23（`merge_step.py milestone`）。
+- **harness 進行中**（任務卡 `local_df346455`）：P8 重估其餘各批；P4 `pr_timing` 另開 PR（不是規則類）；之後 mutation-cost → mutation-ledger → mutation-select。
+- **記憶整理**（12-21 使用者核准）已完成：衝突 10 處已改；73 條搬進 `memory/_archive/`（已併進 repo 或過時）、6 組重複已合併；索引 35 KB → 13.7 KB（台帳上限 15 KB）。
+- **等回報**：圖書管理員（`docs/architecture/README.md` 固定節、`docs/checkup/documentation/README.md` :14、:16、:17 的 docs PR）；風紀委員（gearbox 原則 1 的照合）。
+- **開著的 PR**：#518、#429 延後。
+- **push 關卡**：只提示、不擋（`gate.blocking=false`），等 mutation-cost 的 Linux ccache 讓冷建置 <20 min；文件段已改成會擋（記成不通過）。
 - **Linux 主機**：空；主會話排程。
-- **合併**：常設授權四條件（`-1216-merge-when-done`，第 3 條 12-19 改「突變已分類」）；規則類每次等使用者「合併」；合併後主會話工作樹與主 checkout 都跟上 origin/master（`-1220-hook-reads-launcher-dir`）。
-- **等使用者的**：目前沒有（#549 做完後請使用者說「合併」）。
+- **合併**：照 `card-flow.zh-Hant.md` 第 5 節（第 1 步：rule-class＋文件段 0 條）；規則類每次等使用者「合併」；合併後主會話工作樹與主 checkout 都跟上 origin/master。
+- **等使用者的**：目前沒有。
 
 ## 決定（使用者）
 
