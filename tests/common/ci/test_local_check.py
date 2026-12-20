@@ -325,6 +325,25 @@ class ResidentTests(WorkspaceTest):
     def test_rules_over_the_line_limit_are_reported(self):
         self.assertEqual(["AGENTS.md: 61 lines > 60"], self.findings(61, 0))
 
+    def test_the_line_limit_itself_passes(self):
+        self.assertEqual([], self.findings(60, 0))
+
+    def test_nested_and_inline_imports_count_but_code_does_not(self):
+        self.ws.write("AGENTS.md", "rules, see @agents/x.md\n`@agents/code.md`\n")
+        self.ws.write("agents/x.md", "@deeper/y.md\n")
+        self.ws.write("agents/deeper/y.md", "y" * 100 + "\n")
+        self.ws.write("agents/code.md", "c" * 1000 + "\n")
+        self.ws.commit("rules")
+        size = sum(len(text) for text in ("rules, see @agents/x.md\n`@agents/code.md`\n", "@deeper/y.md\n",
+                                         "y" * 100 + "\n"))
+        self.assertEqual([f"AGENTS.md with its imports: {size} bytes > {size - 1}"], self.checked(size - 1))
+        self.assertEqual([], self.checked(size))
+
+    def test_an_import_that_does_not_exist_is_reported(self):
+        self.ws.write("AGENTS.md", "@agents/missing.md\n")
+        self.ws.commit("rules")
+        self.assertEqual(["AGENTS.md: imported file agents/missing.md not found"], self.checked(10_000))
+
     def test_imports_over_the_byte_limit_are_reported(self):
         size = len("@agents/x.md\n") + len("rule\n") * 9 + len("imported\n") * 200
         self.assertEqual([f"AGENTS.md with its imports: {size} bytes > {size - 1}"], self.findings(10, 200, size - 1))

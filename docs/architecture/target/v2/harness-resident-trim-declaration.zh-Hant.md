@@ -71,10 +71,23 @@
 
 ## 6. 第 3 節的結果（12-20）
 
-- `resident_bytes`＝18428：本批 head 上 `AGENTS.md`（54 行、3423 bytes）＋`agents/effort-gearbox.md`（3783）＋`agents/navigator.md`（9546）＝16752 bytes，× 1.1＝18427.2，進位。
+- `resident_bytes`＝18655：本批做完後（含第 7 節的規則文字修正）`AGENTS.md`（54 行、3423 bytes）＋`agents/effort-gearbox.md`（3845）＋`agents/navigator.md`（9691）＝16959 bytes，× 1.1＝18654.9，進位。第一次實作時量的是 16752（→ 18428），第 7 節的修正讓 navigator 變長，重量後改。
 - 五點的第 5 點（證據）：
   - `d7c0a3238` 上用當時的程式：「AGENTS.md with its imports: 223 lines > 60」（#549 的本機檢查紀錄 `806ca02d6` 也是這一條）。
-  - 新程式：`d7c0a3238` 是 53 行、17507 bytes，本批 head 是 54 行、16752 bytes，兩邊都不報。
+  - 新程式：`d7c0a3238` 是 53 行、17507 bytes，本批 head 是 54 行、16959 bytes，兩邊都不報。
   - 反例兩個寫成測試（`test_local_check.py` 的 `ResidentTests`）：AGENTS 61 行報「61 lines > 60」；匯入的檔超過上限 1 byte 時報出位元組那一條，等於上限時不報。AGENTS 53 行＋匯入 200 行不報行數（舊判定會報）。
 - 條款突變 `documents-resident-counts-imports`、`documents-bytes-unchecked` killed；`harness_hooks_mutations.json` 全部 21/21 killed。
+- T5 的停止條件 (2)：12-20 動工時開著的 PR 是 #518（12-13 建）、#429（12-04 建）、#549、#550，都晚於這條過渡條款適用的時點，沒有卡在用它，照刪。條款的文字 `git blame` 是 2026-11-01（`a025af18d`）；第 2 節寫的「11-25」以 blame 為準。
+
+## 7. 敵對式檢查（12-20，Opus／high）
+
+blocker 0、should 4、note 6。
+
+- 規則文字（主會話核可：都是把合併時放寬或縮窄的範圍找回原意，或去掉重複，不算新規則）：
+  1. navigator〈モデルを決める人〉檔位的豁免改成「ユーザーが承認した計画（事前宣言）の指定」。T1 之後宣告可能由主會話核准，原文「改めて」的前提是使用者已確認過。
+  2. 「起動前にモデル、ギア…を主会話に示す」拉回不限範圍的一項（原本 gearbox 的獨立項適用於所有子 Agent）。
+  3. 「定義に model や effort を持つ Agent」改成分軸寫（`pure-code-reviewer` 只有 effort）。
+  4. gearbox〈ギアを決める人〉的「主会話のギア」去掉，指向 navigator（兩處同義）。
+- 文件段：匯入改成照 Claude Code 的讀法遞迴展開（行中的 `@` 也算、code 裡的不算、路徑相對於匯入它的檔、最多 5 層、每個檔只算一次），用原始 bytes 計數，找不到的匯入檔報出；補行數等於上限不報的測試；條款突變加 `documents-imports-one-level`。沒有巢狀匯入，數字不受影響；規則文字修正後重量是 54 行、16959 bytes，上限改成 18655（第 6 節）。
+- 不在本批：`docs/checkup/documentation/README.md:16` 指向舊節名（主會話已轉圖書管理員）；repo 外 `~/.claude/agents/xhigh-reviewer.md` 的描述和 T3 矛盾（主會話問使用者）。
 

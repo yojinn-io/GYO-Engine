@@ -424,8 +424,8 @@
    "id": "documents-resident-counts-imports",
    "what": "the line limit counts the imported files again",
    "file": "build/ci/local/local_check.py",
-   "find": "            size += len(imported.encode(\"utf-8\"))",
-   "replace": "            size += len(imported.encode(\"utf-8\"))\n            lines += len(imported.splitlines())",
+   "find": "    lines = len(data.decode(errors=\"replace\").splitlines())\n    size, missing, seen = 0, [], set()",
+   "replace": "    lines = len(data.decode(errors=\"replace\").splitlines())\n    lines += sum(len((repository.show(revision, target) or \"\").splitlines()) for target in imports(data.decode(), root))\n    size, missing, seen = 0, [], set()",
    "command": [
     "{python}",
     "-B",
@@ -460,6 +460,28 @@
     "test_local_check.py"
    ],
    "expect": "(FAIL|ERROR): test_imports_over_the_byte_limit_are_reported ",
+   "guards": [
+    "harness-resident-trim-declaration 3"
+   ]
+  },
+  {
+   "id": "documents-imports-one-level",
+   "what": "imported files are not followed into the files they import",
+   "file": "build/ci/local/local_check.py",
+   "find": "        if depth < limits[\"import_depth\"]:",
+   "replace": "        if depth < 1:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_nested_and_inline_imports_count_but_code_does_not ",
    "guards": [
     "harness-resident-trim-declaration 3"
    ]
