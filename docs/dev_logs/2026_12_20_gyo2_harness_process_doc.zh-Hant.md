@@ -87,3 +87,9 @@ blocker 2、should 4、note 4；處置記在宣告修訂 1 的最後一項。
   - L1 run 50656051207（`d9506d702`）三平台綠。tests.xml 的 CTest 數，和改前 run 50650102228 比：linux 348→365、macos 348→365、windows 354→371（`os.console_close` 照舊 skipped），三平台都是 −1＋18，18 個 `build.ci.*` 全部 run 且通過。Windows 最慢：`build.ci.local_check` 64.8 s、`build.ci.merge_step` 54.5 s（上限 180）。
   - **unittest case 總數在 CI 上讀不到**：CTest 寫 tests.xml 時，通過的測試輸出只留前 1024 bytes（「This part of the test output was removed since it exceeds the threshold of 1024 bytes」），「Ran N tests」在輸出最後，18 個裡只有 `download_retry`（6）與 `game_copy_integration`（2）看得到，和本機相同。改前的單一 `build.ci` 也一樣讀不到。本機 18 個的合計 401。是否接受這個代替證據，交主會話。
   - 主會話 12-21 選 A：以三平台 CTest 數（−1＋18、18 個都跑且通過、標籤不變）＋本機合計 401 當證據。「CI 讀不到通過測試的 case 數」記進〈後續小事〉，交 `harness-mutation-cost` 一起看。
+
+## P8（12-21，#549 合併後，隨 P4 的 PR）
+
+- 方案第 2 節：「12-20 的現況與重估」換成「12-21 的現況與重估」——樹記實際進度（resident-trim #550、handoff-split #551、process-doc #549 已合併），表照流程文件第 8 節寫各批的規則類與審查，其餘四批與 P4 重估（未開始合計 48～71 h），重估的依據寫在同一處。12-19 的樹與表留作出處。
+- U4：「記憶名 → 流程文件的節」對照表（33 條，逐條在 master `8e0eb05f6` 的流程文件用關鍵字查過行號）交主會話，放在共用筆記 `process-doc-u4-memory-map.md`；記憶的刪改由主會話做。
+
