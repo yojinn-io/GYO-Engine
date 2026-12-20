@@ -2,7 +2,7 @@
 
 GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的決定。2026-11-14～2026-12-21 的現況、決定、經過、下一步封存在 [handoff-2026-11-14_2026-12-21.zh-Hant.md](handoff-2026-11-14_2026-12-21.zh-Hant.md)（不再追加）；2026-11-14 以前 Kernel 研究線的記錄在 [plans/kernel/HANDOFF.md](../../plans/kernel/HANDOFF.md)。
 找某個決定 id：`git grep -n -- '<id>' docs/architecture/target/v2/`（兩份都搜得到）。
-合併列只寫一行：merge commit、核准頁連結、四條件的結論、規則對照（流程文件落地前照 `-1216-merge-when-done`）。之後的經過寫在 dev_log 與合併列，不再寫進這份。
+合併列只寫一行：merge commit、核准頁連結、四條件的結論、規則對照（寫法見流程文件 [card-flow.zh-Hant.md](card-flow.zh-Hant.md) 第 5.3 節；開卡、合併的流程都在那份）。之後的經過寫在 dev_log 與合併列，不再寫進這份。
 
 ## 現況
 

@@ -204,7 +204,10 @@ def resident_size(repository: Repository, revision: str) -> tuple[int, int, list
     Imports nest up to the depth Claude Code follows; each file counts once."""
     limits = SETTINGS["documents"]
     root = limits["resident"]
-    data = repository.blob(revision, root) or b""
+    data = repository.blob(revision, root)
+    if data is None:
+        # A tree without resident rules has nothing resident to measure; only its imports can be missing.
+        return 0, 0, []
     lines = len(data.decode(errors="replace").splitlines())
     size, missing, seen = 0, [], set()
     pending = [(root, 0)]

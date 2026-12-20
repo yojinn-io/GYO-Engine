@@ -3,7 +3,7 @@
 
 主會話開卡、卡片做事、主會話合併時照這份做。只收已經定過的規則，不在這裡新寫；每一節附出處（HANDOFF 的決定 id、`harness-adjustment-proposal.zh-Hant.md`（以下稱「方案」）的節號、搬來前的位置）。
 這份屬規則類：改它的 PR 要等使用者說「合併」。規則類的路徑清單只放在 [`tools/rule_paths.json`](../../../../tools/rule_paths.json)，這裡不重抄。
-AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、HANDOFF 的現況，以及提示 hook 壓縮後注入的內容（`build/ci/local/hint_hook.json` 的 `process`）。side chat 與卡片的上下層，見使用者全域設定的 side chat 規則，這裡不複製。
+AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、HANDOFF 的入口（檔頭），以及提示 hook 壓縮後注入的內容（`build/ci/local/hint_hook.json` 的 `process`）。side chat 與卡片的上下層，見使用者全域設定的 side chat 規則，這裡不複製。
 
 ## 1. 環節與關卡
 

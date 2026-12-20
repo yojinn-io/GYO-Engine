@@ -70,3 +70,12 @@ blocker 2、should 4、note 4；處置記在宣告修訂 1 的最後一項。
   - 權限擋下那列漏了「轉述使用者的話標明對誰說」、夾帶了別條記憶的「不改寫指令繞過」→ 補回、拿掉。
   - note：出處改成使用者日期＋id、推論的理由拿掉、台帳的列補原因與「→ 提退役」、上限寫成 15000 bytes、台帳檔頭補一句也收預算；省略的四句補回。
 - 12-21 跟上 master 時 `HANDOFF.md` 與 `harness_hooks_mutations.json` 衝突，但同一條命令裡的 push 照樣執行，推了 `9537f4cc6`（只改文件，沒有影響）。之後 merge 與 push 之間一律用 `&&` 接（主會話 12-21）。衝突解法：突變清單取聯集（28 條），HANDOFF 兩列都留；解完推 `dbdeac43f`。
+
+## P7 與跟上 #550、#551（12-21）
+
+- 跟上 master（#550 resident-trim、#551 handoff-split）：HANDOFF 衝突以 master 的新 `HANDOFF.md` 為準，本批的 `-1220-guards-expect-review` 搬進新檔的「決定」表（不留在封存檔），加 `-1221-gearbox-plan-gear` 一列（宣告修訂 3）。
+- 新 `HANDOFF.md` 的入口改指流程文件（原本寫「流程文件落地前照 `-1216-merge-when-done`」）；流程文件第 1 段「路徑寫在…HANDOFF 的現況」改成「HANDOFF 的入口」（現況由主會話覆寫，路徑放入口不會被蓋掉）。
+- **P7**：`local_check.json` 的 `documents.blocking` → true。hooks 宣告 3.1 與機制台帳的文件段那一列照實改。
+  - 改判定的檢證（收緊）：守的性質＝常駐內容、HANDOFF 現況、批次標記、〈後續小事〉的觸發欄；放寬的面＝無；收緊的面＝文件段有 finding 的 tree 記成「不通過」（`gate.blocking` 仍 false，push 只提示）；放寬的性質由誰守＝不適用；證據＝本批 head 上文件段 0 條（`document_findings(origin/master, HEAD)` 為空）。
+  - 改成擋之後，`test_local_check` 有 3 個案例失敗：fixture 沒有 `AGENTS.md`，#550 的遞迴計數把缺的根檔報成「imported file AGENTS.md not found」。修正：沒有常駐規則的 tree 不量、不報（只有匯入的檔才算缺）；測試 `test_a_tree_without_resident_rules_has_no_finding`、條款突變 `documents-missing-rules-reported`。
+

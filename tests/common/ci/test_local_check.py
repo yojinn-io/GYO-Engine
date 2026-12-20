@@ -339,6 +339,9 @@ class ResidentTests(WorkspaceTest):
         self.assertEqual([f"AGENTS.md with its imports: {size} bytes > {size - 1}"], self.checked(size - 1))
         self.assertEqual([], self.checked(size))
 
+    def test_a_tree_without_resident_rules_has_no_finding(self):
+        self.assertEqual([], self.checked(10_000))
+
     def test_an_import_that_does_not_exist_is_reported(self):
         self.ws.write("AGENTS.md", "@agents/missing.md\n")
         self.ws.commit("rules")

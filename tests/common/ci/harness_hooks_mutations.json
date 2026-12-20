@@ -683,6 +683,28 @@
    "guards": [
     "harness-resident-trim-declaration 3"
    ]
+  },
+  {
+   "id": "documents-missing-rules-reported",
+   "what": "a tree without resident rules reports them as a missing import",
+   "file": "build/ci/local/local_check.py",
+   "find": "        return 0, 0, []",
+   "replace": "        return 0, 0, [root]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_tree_without_resident_rules_has_no_finding ",
+   "guards": [
+    "harness-process-doc-declaration P7"
+   ]
   }
  ]
 }
