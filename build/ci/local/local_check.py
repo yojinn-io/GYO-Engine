@@ -167,11 +167,15 @@ class Records:
         return [entry for entry in self.read("records")
                 if entry.get("passed") and entry.get("schema") == SETTINGS["schema"]]
 
+    def built(self) -> list[dict]:
+        """Records whose build passed, whatever the documents said: fixing a document changes no build."""
+        return [entry for entry in self.read("records")
+                if entry.get("build") in ("passed", "degraded") and entry.get("schema") == SETTINGS["schema"]]
+
 
 def build_reusable(repository: Repository, tree: str, branch: str, records: Records) -> dict | None:
     """A recent passed build of the branch whose tree differs from `tree` only in documentation (or is `tree`)."""
-    candidates = [entry for entry in records.passed()
-                  if entry.get("branch") == branch and entry.get("build") in ("passed", "degraded")]
+    candidates = [entry for entry in records.built() if entry.get("branch") == branch]
     for entry in reversed(candidates[-SETTINGS["reuse_window"]:]):
         if entry["tree"] == tree:
             return entry
@@ -204,10 +208,7 @@ def resident_size(repository: Repository, revision: str) -> tuple[int, int, list
     Imports nest up to the depth Claude Code follows; each file counts once."""
     limits = SETTINGS["documents"]
     root = limits["resident"]
-    data = repository.blob(revision, root)
-    if data is None:
-        # A tree without resident rules has nothing resident to measure; only its imports can be missing.
-        return 0, 0, []
+    data = repository.blob(revision, root) or b""
     lines = len(data.decode(errors="replace").splitlines())
     size, missing, seen = 0, [], set()
     pending = [(root, 0)]
@@ -248,7 +249,9 @@ def document_findings(repository: Repository, base: str, revision: str) -> list[
             findings.append(f"{limits['handoff']}: {limits['handoff_status_heading']} {status} lines > {limits['handoff_status_lines']}")
     lines, size, missing = resident_size(repository, revision)
     for path in missing:
-        findings.append(f"{limits['resident']}: imported file {path} not found")
+        # Missing rules are a finding of their own: the limits below would otherwise measure nothing.
+        what = "resident rules" if path == limits["resident"] else "imported file"
+        findings.append(f"{limits['resident']}: {what} {path} not found")
     if lines > limits["resident_lines"]:
         findings.append(f"{limits['resident']}: {lines} lines > {limits['resident_lines']}")
     if size > limits["resident_bytes"]:

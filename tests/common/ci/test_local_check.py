@@ -35,6 +35,7 @@ class Workspace:
         git(self.repo, "config", "user.name", "t")
         self.write("src/a.cpp", "int a;\n")
         self.write("docs/a.md", "a\n")
+        self.write("AGENTS.md", "rules\n")
         self.commit("base")
         git(self.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
         self.records = Records(self.root / "evidence")
@@ -206,6 +207,13 @@ class ReuseTests(WorkspaceTest):
         second = self.ws.commit("docs")
         self.assertEqual(local_check.build_reusable(self.ws.repository, second, "card", self.ws.records)["tree"], first)
 
+    def test_a_build_whose_documents_failed_is_reused_once_they_are_fixed(self):
+        first = self.ws.repository.tree()
+        self.ws.records.append("records", {"tree": first, "branch": "card", "passed": False, "build": "passed"})
+        self.ws.write("docs/a.md", "fixed\n")
+        second = self.ws.commit("docs")
+        self.assertEqual(local_check.build_reusable(self.ws.repository, second, "card", self.ws.records)["tree"], first)
+
     def test_another_branch_s_build_is_not_reused(self):
         self.passed()
         self.ws.write("docs/a.md", "b\n")
@@ -339,8 +347,10 @@ class ResidentTests(WorkspaceTest):
         self.assertEqual([f"AGENTS.md with its imports: {size} bytes > {size - 1}"], self.checked(size - 1))
         self.assertEqual([], self.checked(size))
 
-    def test_a_tree_without_resident_rules_has_no_finding(self):
-        self.assertEqual([], self.checked(10_000))
+    def test_a_tree_without_resident_rules_is_reported(self):
+        (self.ws.repo / "AGENTS.md").unlink()
+        self.ws.commit("no rules")
+        self.assertEqual(["AGENTS.md: resident rules AGENTS.md not found"], self.checked(10_000))
 
     def test_an_import_that_does_not_exist_is_reported(self):
         self.ws.write("AGENTS.md", "@agents/missing.md\n")

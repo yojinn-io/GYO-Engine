@@ -106,7 +106,7 @@
 - **結束碼**（純淨審查 should 3）：判定用 3（規則類、該開里程碑），0 是否；其他非 0 是工具出錯。
 - **門檻放進規則類的檔**（設計審查 should 9）：`milestone_every_code_prs` 從 `milestones.json` 移到 `rule_paths.json`，`milestones.json` 只留每次里程碑的紀錄，主會話追加時不必等「合併」。
 - **失敗退回表的「本批定」三列、PR 大小門檻 2000 行、第 8 節的未定項**：主會話核可。
-- **流程文件路徑**：`build/ci/local/hint_hook.json` 的 `process` 本批改指 `card-flow.zh-Hant.md`（`harness-hooks-declaration.zh-Hant.md:108` 交代本批改）。HANDOFF 現況加一行流程文件的路徑：`handoff-split` 合併後，和 P7 同時做（現況由主會話寫，避免和 `handoff-split` 衝突）。
+- **流程文件路徑**：`build/ci/local/hint_hook.json` 的 `process` 本批改指 `card-flow.zh-Hant.md`（`harness-hooks-declaration.zh-Hant.md:108` 交代本批改）。HANDOFF 現況加一行流程文件的路徑：`handoff-split` 合併後，和 P7 同時做（現況由主會話寫，避免和 `handoff-split` 衝突）。**12-21 實作改放 HANDOFF 的入口（檔頭）**：現況由主會話整段覆寫，放入口不會被蓋掉；流程文件第 1 段同步改。
 - **〈後續小事〉「機制台帳的清點流程」**：(1) 逐列清點、(3) 碰到時補列寫進流程文件第 9 節；(2)「文件段檢查新加的機制有沒有台帳列」改期到 `harness-cold-store` 動工時（「新加的機制」從 diff 判不出來）。
 - **依賴 #548**：流程文件引用的 `-1220-hook-reads-launcher-dir` 在 #548 裡；本批合併前 #548 要先合併。
 - **敵對式檢查（12-20，Opus／high）的處置**：blocker 2、should 4、note 4。
@@ -131,6 +131,7 @@
 
 ## 8. 修訂 3（12-21，範圍追加：gearbox 切換原則第 1 項）
 
+- **推翻 `harness-resident-trim-declaration.zh-Hant.md:40` 的判斷**（那裡寫「`:32` 不改：大而曖昧的要求先計畫，本身就是調查」），理由相反：計畫不是調查；調查的部分照原則 3 另外升 xhigh。:40 已加註指到這裡。
 - 風紀委員核對 #550（resident-trim）後指出一處沒對齊：`agents/effort-gearbox.md`〈ギアの切り替えの原則〉第 1 項「まず ultracode か xhigh で計画し」→「まず ultracode で計画し（使わないときは high）」。理由：和同檔 :11「xhigh は調査が必要なときにだけ使う」與使用者 11-19 的話一致，計畫不是調查（主會話依 12-19 的方針判）。
 - 規則文字：本 PR 是規則類，使用者說「合併」時主會話把這一句一起列出。
 - 敵對式檢查和 P7 增量的敵對式檢查合在一起做。
