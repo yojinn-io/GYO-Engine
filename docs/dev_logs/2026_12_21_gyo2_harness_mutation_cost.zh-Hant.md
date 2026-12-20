@@ -1,3 +1,4 @@
+<!-- batch: v8-arch-gyo2-harness-mutation-cost -->
 # 2026-12-21 harness 調整：突變每條的成本（`v8-arch-gyo2-harness-mutation-cost`）
 
 宣告：`docs/architecture/target/v2/harness-mutation-cost-declaration.zh-Hant.md`（主會話 12-21 核准，Q1 A、Q2 同意、Q3 D1、Q4 本批一起改）。規則類。實作者：本卡 Opus／high。

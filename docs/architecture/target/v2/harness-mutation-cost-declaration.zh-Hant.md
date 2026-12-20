@@ -1,3 +1,4 @@
+<!-- batch: v8-arch-gyo2-harness-mutation-cost -->
 # 事前宣告：突變每條的成本（`harness-mutation-cost`，2026-12-21）
 
 主會話 12-21 核准（第 6 節的四件事已定）。行號以 master `8e0eb05f6` 為準。規則類：每次合併等使用者「合併」。
