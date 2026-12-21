@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-harness-mutation-select -->
 # 事前宣告：突變的選取（`harness-mutation-select`，2026-12-21）
 
-草稿，交主會話審。行號以 master `183ab3bd9` 為準。規則類（`tests/common/mutation/`）：每次合併等使用者說「合併」。
+使用者 2026-12-21 核准動工（`3b34b8844`；原話「照建議，Python 另開卡、刪掉的符號要報錯，核准動工」：Q1-B、Q2-A；主會話轉）。行號以 master `183ab3bd9` 為準。規則類（`tests/common/mutation/`）：每次合併等使用者說「合併」。
 
 ## 0. 出處與核心
 
@@ -150,7 +150,7 @@
 
 ### 4.9 條款突變（`tests/common/mutation/runner_mutations.json`，前綴 `sel-`）
 
-- 暫定 14 條（Q2 選 B 時 13 條），每條寫它捕捉、而清單裡別條捕捉不到的誤（README 基準 3）。在 Mac 上跑。
+- 暫定 14 條（Q2-A），每條寫它捕捉、而清單裡別條捕捉不到的誤（README 基準 3）。在 Mac 上跑。
   - 第 1 種：`find` 不是一處時略過而不報錯；只刪不加的 hunk 不算上下兩行。
   - 第 3 種：案例外的改動只算前一個案例；`killed_by` 交集改成聯集（沒有縮）；沒有紀錄時不退回 glob；doctest 比對改回大小寫敏感或 `fnmatch`。
   - CMake：包裝函式定義的執行檔找不到時不報錯。
