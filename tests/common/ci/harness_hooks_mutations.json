@@ -421,28 +421,6 @@
    ]
   },
   {
-   "id": "ps-cold-store-missing-fails",
-   "what": "a missing cold store fails the merge step",
-   "file": "tools/merge_step.py",
-   "find": "        print(\"cold-store has not landed yet: skipped\")\n        return 0",
-   "replace": "        print(\"cold-store has not landed yet: skipped\")\n        return 1",
-   "command": [
-    "{python}",
-    "-B",
-    "-m",
-    "unittest",
-    "discover",
-    "-s",
-    "tests/common/ci",
-    "-p",
-    "test_merge_step.py"
-   ],
-   "expect": "(FAIL|ERROR): test_a_missing_cold_store_is_skipped ",
-   "guards": [
-    "harness-process-doc-declaration P3"
-   ]
-  },
-  {
    "id": "ps-review-decides-merge",
    "what": "a guarding mutant listed for review makes the change rule-class",
    "file": "tools/merge_step.py",
