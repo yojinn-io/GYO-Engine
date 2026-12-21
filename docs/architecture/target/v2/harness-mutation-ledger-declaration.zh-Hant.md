@@ -241,17 +241,30 @@
 
 - **`ledger.py snapshot --catalogs-at <commit>`（宣告外新加的選項，預設 `--master`）**：
   - 快照要拿掉「已退役」的突變：它的結果還在台帳裡，但清單裡已經沒有這條，留著就是一筆不對應任何突變的紀錄。判斷退役要看某個 commit 上的清單。
-  - 原本固定看 `--master`。但第一份快照是在本批合併**之前**產生的（4.4 的 `--assume-merged`），本批新加的 11 條 `ml-` 還不在 master 的清單上，會被當成已退役拿掉；合併後在 master 上重算時它們又會出現，「同一份輸入重算逐位元組相同」就不成立。
+  - 原本固定看 `--master`。但第一份快照是在本批合併**之前**產生的（4.4 的 `--assume-merged`），本批新加的 `ml-` 條目還不在 master 的清單上，會被當成已退役拿掉；合併後在 master 上重算時它們又會出現，「同一份輸入重算逐位元組相同」就不成立。
   - 所以加這個選項，讓第一份快照看本批 head（已 merge master）的清單。合併後在 master 上重算時不給它（預設 master），master 的清單就是本批 head 的清單，兩次結果相同。
-  - 只影響「哪些突變算還存在」，不改任何一條的結果、欄位與排序。
-- **快照與 `unclassified` 選「最新一筆」的規則（宣告外，本卡自己加的；請主會話判斷）**：4.4 的原文是「每個 (`catalog`, `id`) 只留 `time` 最晚的一筆」。實作改成兩點：
+  - 它也是下一點「只收合規紀錄」比對條目、建置與平台時用的清單。
+- **快照只收合規紀錄（收緊；審查 #4(b)，主會話 12-21 判斷）**：
+  - 一筆紀錄要同時符合三件，才進快照；用 `--catalogs-at` 的清單比：
+    - 條目：紀錄的 head 上的條目，和 `--catalogs-at` 上的條目相同（JSON 相等）。條目改過（find、cases、expect、platforms 等）的結果，說的是另一條突變。
+    - 建置：紀錄的 `build` 等於清單要求的 build（`builds.json`；清單沒寫就是 `test`）。
+    - 平台：突變有 `platforms` 時，紀錄的平台在其中。
+  - 不合的只是不進快照，逐次台帳的原始紀錄一筆都不刪；排除的筆數依「結果：原因」記進 `summary.json` 的 `excluded`，產生時也印出。
+  - 理由：健檢 H 在 Linux 用 test 建置跑了 tsan 清單（那時清單還沒有 `build` 與 `platforms`），5 條 survived 本身無效；照舊的規則，之後 Mac 的 killed 與 Linux 的 survived 誰進快照，看誰最後跑。H 也有 43 條描述的是之後改過的條目。
+  - 這是收緊：第一份快照裡有 238 條突變沒有有效紀錄（本批 head 上 6194 條中的 5956 條有），`mutation-select` 對它們退回 glob，只會多選，不會少選，等第一次里程碑的全量補上。
+  - 同一個 head 上不同平台的有效結果不同時，快照只留一筆；這些突變列進 `summary.json` 的 `platforms_differ`，產生時印出警告。「殺手隨平台不同」的風險交給里程碑的漏抓率去量（交 `mutation-select` 的清單）。
+  - 條款突變：`ml-snapshot-admits-changed-entry`、`ml-snapshot-admits-other-build`、`ml-snapshot-admits-other-platform`、`ml-snapshot-keeps-excluded`、`ml-platforms-differ-unlisted`。
+- **快照與 `unclassified` 選「最新一筆」的規則（卡片提出，主會話 12-21 同意）**：4.4 的原文是「每個 (`catalog`, `id`) 只留 `time` 最晚的一筆」。實作改成兩點：
   - 先比紀錄的 head 的 commit 時間，較新的 head 為準；同一個 head 再比 `time`。理由：`classify` 會在 base（較舊的 commit）上重跑，寫入時間比 head 的結果晚；只比 `time` 的話，舊程式的結果會蓋掉新程式的結果。審查也指出 `unclassified` 原本只比 `time`，會讓 head 的存活被 base 的重跑藏起來，已改成同一個規則（`ml-unclassified-by-time-only` 守）。
-  - skipped（沒跑）的紀錄不蓋掉跑過的。理由：沒跑不是任何結果；Linux 全量會把只在 Mac／Windows 跑的突變記成 skipped。
-  - 已知的取捨：commit 時間不是祖先關係，cherry-pick 或時鐘偏差可能排錯；兩條平行分支看 commit 時間，同秒看輸入順序。
-- **條款突變 8 → 13 條**（4.6 寫「暫定 8 條，照實增減」）：多的 5 條是：
+  - skipped（沒跑）的紀錄不蓋掉跑過的，上一份快照的結果也一樣（審查指出原本只在同一批 runs 之內有效，已補上，`ml-snapshot-skipped-replaces-previous` 守）。理由：沒跑不是任何結果；Linux 全量會把只在 Mac／Windows 跑的突變記成 skipped。
+  - 已知的取捨（純粹的 Code Review #9）：commit 時間不是祖先關係，cherry-pick 或時鐘偏差可能排錯；兩條平行分支看 commit 時間，同秒看輸入順序。
+- **條款突變 8 → 22 條**（4.6 寫「暫定 8 條，照實增減」）：多的 14 條是：
   - `ml-snapshot-takes-unmerged-heads`、`ml-miss-rate-ledger-by-any-head`：守第 11 節的修改（只收已合併的 head、依 head 判斷 PR 有沒有台帳）；
-  - `ml-snapshot-latest-by-time-only`、`ml-unclassified-by-time-only`：守上一點本卡自己加的排序；
-  - `ml-miss-rate-any-ledger-ran`：審查後的修正，漏抓率的「跑過」只算改了那一行的 PR 自己的台帳（里程碑的全量也寫在同一個目錄，不限定的話 missed 永遠是 0）。
+  - `ml-snapshot-latest-by-time-only`、`ml-unclassified-by-time-only`、`ml-snapshot-skipped-replaces-previous`：守上一點的排序與 skipped；
+  - `ml-miss-rate-any-ledger-ran`：漏抓率的「跑過」只算改了那一行的 PR 自己的台帳（里程碑的全量也寫在同一個目錄，不限定的話 missed 永遠是 0）；
+  - `ml-killed-by-counts-excused`：should_fail、may_fail、expected_failures 的案例照 doctest 標成沒失敗的，不算殺手（4.2 寫明不算）；
+  - `ml-collect-ledger-failure-stops-judgement`、`ml-runner-crashes-without-git`：台帳寫不進去、沒有 git 時，判定照常（台帳不改判定）；
+  - 上一點「只收合規紀錄」的 5 條。
 - **分類的值用英文**：4.4 寫的四類，在 `classify --as` 與快照裡寫成 `test-gap`、`equivalent`、`filterable`、`out-of-contract`（資料是英文，和其他欄位一致）。
 - **漏抓率的報告多兩類**：`selected`（改了那一行的 PR 的台帳跑過它）、`not_by_a_pull_request`（改它那行的是直接 commit），和 `missed`、`only_without_ledger` 並列，條數都列出。
-- 快照的 CLI 參數名是 `--previous`（4.4 寫 `--from`）。
+- 快照的 CLI 參數名是 `--previous`（4.4 寫 `--from`）；`--classifications` 不給時讀 history 裡全部的 `classifications.jsonl`（和 `miss-rate` 一致）。
