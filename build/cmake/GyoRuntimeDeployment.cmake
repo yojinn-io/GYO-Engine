@@ -65,6 +65,17 @@ function(gyo_install_product_target)
     endif()
     install(TARGETS ${P_TARGET} RUNTIME DESTINATION bin COMPONENT "${P_PRODUCT}")
     gyo_copy_runtime_dlls(${P_TARGET})
+    # Every executable of a product shares one bin, and executables often need
+    # the same DLL, so parallel copies of one file collide on Windows. Each
+    # target copies its own DLL set; chaining the copies within the product
+    # gives every shared file one writer at a time.
+    if(WIN32)
+        get_property(previous GLOBAL PROPERTY GYO_PRODUCT_${P_PRODUCT}_RUNTIME_TARGET)
+        if(previous)
+            add_dependencies(${P_TARGET}--runtime ${previous}--runtime)
+        endif()
+        set_property(GLOBAL PROPERTY GYO_PRODUCT_${P_PRODUCT}_RUNTIME_TARGET ${P_TARGET})
+    endif()
     set(needs_sdl OFF)
     foreach(component IN LISTS P_COMPONENTS)
         if(component MATCHES "^SDL_" OR component STREQUAL IMGUI)
@@ -90,12 +101,17 @@ function(gyo_install_product_target)
         # A local product must resolve exactly the same relative library layout
         # as an installed product, without borrowing libraries from _build.
         set_target_properties(${P_TARGET} PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE)
-        set(script "${CMAKE_CURRENT_BINARY_DIR}/${P_TARGET}-native-$<CONFIG>.cmake")
-        file(GENERATE OUTPUT "${script}" CONTENT
-            "file(MAKE_DIRECTORY [==[${GYO_OUTPUT_ROOT}/${P_PRODUCT}/lib]==])\nfile(COPY [==[$<TARGET_SONAME_FILE:SDL3-shared>]==] DESTINATION [==[${GYO_OUTPUT_ROOT}/${P_PRODUCT}/lib]==] FOLLOW_SYMLINK_CHAIN)\n")
-        add_custom_target(${P_TARGET}--native
-            COMMAND "${CMAKE_COMMAND}" -P "${script}" DEPENDS SDL3-shared VERBATIM)
-        add_dependencies(${P_TARGET} ${P_TARGET}--native)
+        # The library is the same for every executable of the product: one
+        # copy step per product, so no two steps write the same file.
+        set(native gyo_${P_PRODUCT}--native)
+        if(NOT TARGET ${native})
+            set(script "${CMAKE_CURRENT_BINARY_DIR}/gyo_${P_PRODUCT}-native-$<CONFIG>.cmake")
+            file(GENERATE OUTPUT "${script}" CONTENT
+                "file(MAKE_DIRECTORY [==[${GYO_OUTPUT_ROOT}/${P_PRODUCT}/lib]==])\nfile(COPY [==[$<TARGET_SONAME_FILE:SDL3-shared>]==] DESTINATION [==[${GYO_OUTPUT_ROOT}/${P_PRODUCT}/lib]==] FOLLOW_SYMLINK_CHAIN)\n")
+            add_custom_target(${native}
+                COMMAND "${CMAKE_COMMAND}" -P "${script}" DEPENDS SDL3-shared VERBATIM)
+        endif()
+        add_dependencies(${P_TARGET} ${native})
     endif()
     if(MSVC)
         get_property(crt_installed GLOBAL PROPERTY GYO_PRODUCT_${P_PRODUCT}_CRT_INSTALLED)
@@ -105,17 +121,19 @@ function(gyo_install_product_target)
             set_property(GLOBAL PROPERTY GYO_PRODUCT_${P_PRODUCT}_CRT_INSTALLED TRUE)
         endif()
         get_property(crt GLOBAL PROPERTY GYO_MSVC_RUNTIME_LIBRARIES)
+        # The CRT is the same for every executable of the product: one copy
+        # step per product, so no two steps write the same file.
         if(NOT crt_installed)
             foreach(file IN LISTS crt)
                 get_filename_component(name "${file}" NAME)
                 set_property(GLOBAL APPEND PROPERTY GYO_PRODUCT_${P_PRODUCT}_NATIVE_FILES "$<$<NOT:$<CONFIG:Debug>>:bin/${name}>")
             endforeach()
+            set(script "${CMAKE_CURRENT_BINARY_DIR}/gyo_${P_PRODUCT}-crt-$<CONFIG>.cmake")
+            file(GENERATE OUTPUT "${script}" CONTENT
+                "if(NOT [==[$<CONFIG>]==] STREQUAL Debug)\n  file(MAKE_DIRECTORY [==[${output}]==])\n  set(files [==[${crt}]==])\n  foreach(file IN LISTS files)\n    get_filename_component(name \"\${file}\" NAME)\n    file(COPY_FILE \"\${file}\" \"${output}/\${name}\" ONLY_IF_DIFFERENT)\n  endforeach()\nendif()\n")
+            add_custom_target(gyo_${P_PRODUCT}--crt
+                COMMAND "${CMAKE_COMMAND}" -P "${script}" VERBATIM)
         endif()
-        set(script "${CMAKE_CURRENT_BINARY_DIR}/${P_TARGET}-crt-$<CONFIG>.cmake")
-        file(GENERATE OUTPUT "${script}" CONTENT
-            "if(NOT [==[$<CONFIG>]==] STREQUAL Debug)\n  file(MAKE_DIRECTORY [==[${output}]==])\n  set(files [==[${crt}]==])\n  foreach(file IN LISTS files)\n    get_filename_component(name \"\${file}\" NAME)\n    file(COPY_FILE \"\${file}\" \"${output}/\${name}\" ONLY_IF_DIFFERENT)\n  endforeach()\nendif()\n")
-        add_custom_target(${P_TARGET}--crt
-            COMMAND "${CMAKE_COMMAND}" -P "${script}" VERBATIM)
-        add_dependencies(${P_TARGET} ${P_TARGET}--crt)
+        add_dependencies(${P_TARGET} gyo_${P_PRODUCT}--crt)
     endif()
 endfunction()
