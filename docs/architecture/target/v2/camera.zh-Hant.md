@@ -6,7 +6,7 @@ Owner：架構。程式：`engine/modules/camera/`（`GYO::Engine::Camera`，tar
 
 ## 一個例子
 
-Object_Connect 的畫面固定 1280×720。作者生成一個相機：bundle 帶 `Camera2d` 與 `Transform`（相機的視點；`Camera` 不會自己帶 `Transform`）。Kernel 在同一個同步點補上 `Camera`、`CameraTarget{0}`、正交的 `Projection`（`Default2d()`）與 `ComputedCamera`。作者把投影的縮放模式改成 `ScalingFixed{1280, 720}`。有人把視窗大小寫進 `CameraTargetSizes`（之後由子批 W 定的膠水寫；現在是作者或測試）之後，`UpdateCameras` 算出投影。玩家把視窗拉到 2560×1440，滑鼠在右下角：`ViewportToWorld2d(computed, 相機的 GlobalTransform, {2560, 1440})` 回 (640, −360)。節點 z=2、血管 z=1、背景 z=0：z 大的在前面（使用者選 (乙)）。
+Object_Connect 的畫面固定 1280×720。作者生成一個相機：bundle 帶 `Camera2d` 與 `Transform`（相機的視點；`Camera` 不會自己帶 `Transform`）。Kernel 在同一個同步點補上 `Camera`、`CameraTarget{0}`、正交的 `Projection`（`Default2d()`）與 `ComputedCamera`。作者把投影的縮放模式改成 `ScalingFixed{1280, 720}`。有人把視窗大小寫進 `CameraTargetSizes`（之後由子批 W 定的膠水寫；現在是作者或測試）之後，`UpdateCameras` 算出投影。玩家把視窗拉到 2560×1440，滑鼠在右下角：`ViewportToWorld2d(computed, 相機的 GlobalTransform, {2560, 1440})` 回 (640, −360)。節點 z=2、血管 z=1、背景 z=0：z 大的在前面（使用者選 B）。
 
 ## 1. 位置與依賴
 
