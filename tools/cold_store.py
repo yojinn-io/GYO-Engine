@@ -52,7 +52,11 @@ def read_index(root: Path) -> list[Row]:
     path = root / INDEX
     if not path.exists():
         return []
-    lines = path.read_text(encoding="utf-8").splitlines()
+    # Lines end at "\n" only, the one line break the writer refuses in a cell (str.splitlines would also cut at
+    # characters a path may hold, and one such row would make the whole index unreadable).
+    lines = [line.removesuffix("\r") for line in path.read_text(encoding="utf-8").split("\n")]
+    if lines and not lines[-1]:
+        lines.pop()
     if not lines or tuple(lines[0].split("\t")) != COLUMNS:
         raise StoreError(f"{INDEX}: the first line is not the header {' '.join(COLUMNS)}")
     rows = []
@@ -68,22 +72,21 @@ def marker(batch: str) -> str:
     return f"<!-- batch: {batch} -->"
 
 
-def first_line(path: Path) -> str:
-    with path.open("rb") as stream:
-        return stream.readline().decode("utf-8", errors="replace").rstrip("\r\n")
-
-
 def marked(root: Path, batches: list[str]) -> dict[str, list[str]]:
     """For each batch, the tracked Markdown files whose first line is its marker, and nothing else: the marker alone
     decides."""
     wanted = {marker(batch): batch for batch in batches}
     found: dict[str, list[str]] = {batch: [] for batch in batches}
-    for path in sorted(checked_git(root, "ls-files", "-z", "--", "*.md").split("\0")):
-        if path and (root / path).is_file():
-            batch = wanted.get(first_line(root / path))
-            if batch is not None:
-                found[batch].append(path)
-    return found
+    # Markers are read from HEAD, the commit the index records, so the files chosen are the files recorded.
+    done = git(root, "grep", "-z", "-n", "--full-name", "-I", "-e", "^<!-- batch: ", "HEAD", "--", "*.md")
+    if done.returncode not in (0, 1):  # 1: no match at all
+        raise StoreError(f"git grep: {done.stderr.strip()}")
+    for record in done.stdout.splitlines():
+        name, number, text = record.split("\0", 2)
+        batch = wanted.get(text.removesuffix("\r"))
+        if number == "1" and batch is not None:
+            found[batch].append(name.removeprefix("HEAD:"))
+    return {batch: sorted(paths) for batch, paths in found.items()}
 
 
 def refusal(root: Path, found: dict[str, list[str]]) -> str | None:
@@ -119,8 +122,7 @@ def append(root: Path, rows: list[Row]) -> None:
 
 
 def move(root: Path, batches: list[str]) -> list[Row]:
-    read_index(root)  # A broken index is refused before anything changes.
-    found = marked(root, list(dict.fromkeys(batches)))
+    found = marked(root, batches)
     reason = refusal(root, found)
     if reason:
         raise StoreError(reason)

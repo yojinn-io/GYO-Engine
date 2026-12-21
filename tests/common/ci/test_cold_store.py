@@ -190,6 +190,11 @@ class MoveTests(StoreTest):
         code, output = self.repo.move()
         self.assertEqual(0, code, output)
 
+    def test_a_marker_removed_but_not_committed_still_holds_the_file_and_stops_the_move(self):
+        self.repo.write(DECLARATION, "# marker taken out, not committed\n")
+        self.assert_refused()
+        self.assertTrue((self.repo.root / LOG).exists())
+
     def test_a_name_the_index_cannot_hold_is_refused(self):
         self.repo.write("docs/v2/tab.md", "<!-- batch: v8\tbad -->\n")
         self.repo.commit("tab")
@@ -209,9 +214,11 @@ class LookupTests(StoreTest):
         found = subprocess.run(["git", "grep", "-l", UNIQUE], cwd=self.repo.root, capture_output=True, text=True)
         self.assertEqual("", found.stdout)
         self.assertEqual([], list(self.repo.root.rglob(Path(DECLARATION).name)))
-        if shutil.which("rg"):
-            ripgrep = subprocess.run(["rg", "-l", UNIQUE, "."], cwd=self.repo.root, capture_output=True, text=True)
-            self.assertEqual("", ripgrep.stdout)
+
+    @unittest.skipUnless(shutil.which("rg"), "ripgrep, which Claude Code's Grep runs, is not installed here")
+    def test_ripgrep_no_longer_reaches_the_content(self):
+        ripgrep = subprocess.run(["rg", "-l", UNIQUE, "."], cwd=self.repo.root, capture_output=True, text=True)
+        self.assertEqual("", ripgrep.stdout)
 
     def test_a_file_name_search_meets_only_the_index_row(self):
         found = git(self.repo.root, "grep", "-l", Path(DECLARATION).name)
@@ -222,6 +229,21 @@ class LookupTests(StoreTest):
         self.assertEqual(0, code, output)
         self.assertIn(UNIQUE, output)
         self.assertIn(f"# {BATCH} {DECLARATION} @ {self.before[:12]}", output)
+
+    def test_the_pages_put_together_are_the_original_document(self):
+        original = (git(self.repo.root, "show", f"{self.before}:{LOG}") + "\n").splitlines()
+        heading = f"# {BATCH} {LOG} @ {self.before[:12]}"
+        read, page = [], 1
+        while True:
+            code, output = self.repo.lookup(LOG, "--page", str(page), "--lines", "7")
+            if code:
+                break
+            lines = output.splitlines()
+            self.assertRegex(lines[-1], rf"^page {page}/\d+$")
+            read.extend(line for line in lines[:-1] if line != heading)
+            page += 1
+        self.assertGreater(page, 2)
+        self.assertEqual(original, read)
 
     def test_the_batch_reads_every_document(self):
         code, output = self.repo.lookup(BATCH, "--lines", "1000")
@@ -266,6 +288,16 @@ class LookupTests(StoreTest):
         self.assertNotIn(UNIQUE, output)
         self.assertIn(second[:12], output)
         self.assertIn(self.before[:12], output)
+        code, output = self.repo.lookup(BATCH, "--lines", "1000")
+        self.assertEqual(0, code, output)
+        self.assertIn(f"# {BATCH} {DECLARATION} @ {second[:12]} (earlier: {self.before[:12]})", output)
+
+    def test_a_path_holding_a_line_separator_other_than_newline_reads_back(self):
+        index = self.repo.root / cold_store.INDEX
+        with index.open("a", encoding="utf-8", newline="\n") as stream:
+            stream.write(f"v8-odd\tdocs/v2/odd\u2028name.md\t{self.before}\n")
+        rows = cold_store.read_index(self.repo.root)
+        self.assertEqual(("v8-odd", "docs/v2/odd\u2028name.md"), (rows[-1].batch, rows[-1].path))
 
 
 class KnownTests(StoreTest):
@@ -275,10 +307,17 @@ class KnownTests(StoreTest):
         self.assertTrue(cold_lookup.known(self.repo.root, DECLARATION))
         self.assertTrue(cold_lookup.known(self.repo.root, "./" + SPEC))
         self.assertTrue(cold_lookup.known(self.repo.root, "docs/v2"))
+        self.assertTrue(cold_lookup.known(self.repo.root, "docs"))
         self.assertFalse(cold_lookup.known(self.repo.root, "docs/v2/gone.md"))
         code, output = self.repo.lookup("--check", DECLARATION, SPEC, "docs/v2/gone.md")
         self.assertEqual(1, code)
         self.assertEqual(["docs/v2/gone.md"], output.splitlines())
+
+    def test_untracked_files_and_paths_out_of_the_repository_are_not_known(self):
+        self.repo.write("docs/v2/local-only.md", "untracked\n")
+        self.assertFalse(cold_lookup.known(self.repo.root, "docs/v2/local-only.md"))
+        self.assertFalse(cold_lookup.known(self.repo.root, "../" + Path(self.repo.root).name + "/" + SPEC))
+        self.assertFalse(cold_lookup.known(self.repo.root, str(self.repo.root / SPEC)))
 
     def test_every_reference_known_passes(self):
         self.repo.move()

@@ -240,13 +240,13 @@ class ColdStoreTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(1, merge_step.main(["--root", str(repo.root), "cold-store", "v8-x"]))
 
-    def test_the_cold_store_is_called_with_the_batch(self):
+    def test_the_cold_store_is_called_with_the_batches(self):
         repo = Repository()
         self.addCleanup(repo.close)
         repo.write("tools/cold_store.py", "import sys\nopen('called', 'w').write(' '.join(sys.argv[1:]))\n")
         with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(0, merge_step.main(["--root", str(repo.root), "cold-store", "v8-x"]))
-        self.assertEqual("move v8-x", (repo.root / "called").read_text())
+            self.assertEqual(0, merge_step.main(["--root", str(repo.root), "cold-store", "v8-x", "v8-y"]))
+        self.assertEqual("move v8-x v8-y", (repo.root / "called").read_text())
 
 
 if __name__ == "__main__":

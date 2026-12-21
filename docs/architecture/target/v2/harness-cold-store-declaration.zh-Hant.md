@@ -60,7 +60,7 @@ v8-arch-gyo2-harness-hooks	docs/architecture/target/v2/harness-hooks-declaration
 - 參數是索引裡的路徑 → 印那一份；是代號 → 依索引順序印該批全部檔，每份前面一行 `# <代號> <路徑> @ <commit 前 12 字>`。內容用 `git show <commit>:<路徑>`。
 - 兩者都對不到：結束碼 1，印「不在冷庫」；路徑在工作樹時附一句「在工作樹」。
 - 分頁：輸出以行切頁，預設每頁 200 行（`--lines` 可改），`--page N` 從 1 起算；每頁結尾印 `page N/M`。超出頁數：結束碼 1。
-- `known(path)`：路徑在工作樹或在索引裡就是 true。dead-refs 的掃描用它（第 3 節 Q1）。CLI 是 `cold_lookup.py --check <路徑>...`，印出兩邊都沒有的路徑，有就結束碼 1。
+- `known(path)`：路徑在工作樹裡是 tracked 的檔或資料夾，或在索引裡，就是 true（設計審查 D6／純淨審查 #2 後：未追蹤的本機檔不算，結果不依機器而變）。dead-refs 的掃描用它（第 3 節 Q1）。CLI 是 `cold_lookup.py --check <路徑>...`，印出兩邊都沒有的路徑，有就結束碼 1。
 - 索引的讀寫只寫在 `cold_store.py` 一處，`cold_lookup.py` import 它（不加第三個檔：`rule_paths.json` 只列這兩個）。
 
 ### 2.4 呼叫點與文件
@@ -86,7 +86,7 @@ v8-arch-gyo2-harness-hooks	docs/architecture/target/v2/harness-hooks-declaration
 ## 3. 主會話定的事（12-21 核准時答覆）
 
 - **Q1 dead-refs 的掃描放在哪**（**定：A**）：現在 repo 裡沒有 dead-refs 的掃描程式（`harness-dead-refs-declaration.zh-Hant.md:41`：腳本放 scratchpad、命中逐條人看）。
-  - **A（建議）**：規則寫成一個函數 `cold_lookup.known()` 與 `--check`；dead-refs 宣告 :42 補一行「12-2x 起：路徑在工作樹或 `docs/cold-index.tsv` 裡算有效，用 `tools/cold_lookup.py --check` 判」。驗收 3 在測試裡做（fixture 的引用掃描）。理由：掃描的抽取規則（哪些反引號算路徑）在 dead-refs 時要人逐條看，寫成常駐工具會帶進大量誤報；要統一的只有「什麼算存在」這一條。
+  - **A（建議）**：規則寫成一個函數 `cold_lookup.known()` 與 `--check`；dead-refs 宣告 :42 補一行「12-2x 起：路徑在工作樹或 `docs/cold-index.tsv` 裡算有效，用 `tools/cold_lookup.py --check` 判」。驗收 3 在測試裡做（直接把路徑傳給 `--check`；設計審查 D8 後改字面：抽取規則照 Q1 A 不做成工具）。理由：掃描的抽取規則（哪些反引號算路徑）在 dead-refs 時要人逐條看，寫成常駐工具會帶進大量誤報；要統一的只有「什麼算存在」這一條。
   - B：新增 `tools/dead_refs.py`（含抽取規則與範圍清單）。多一個規則類程式、要進 `rule_paths.json`，抽取規則的誤報要另外處理。
 - **Q2 `merge_step.py` 的「落地前跳過」**（**定：A**，另補一條條款突變守「工具不存在時，`merge_step cold-store` 回非 0」：刪掉 `ps-cold-store-missing-fails` 後新行為也要有突變守著）：落地後這個分支永遠走不到（AGENTS §2-2）。
   - **A（建議）**：拿掉分支；工具不存在時和其他失敗一樣結束碼 1。同一變更改 `test_a_missing_cold_store_is_skipped` → 「不存在是錯誤」，刪 `harness_hooks_mutations.json` 的 `ps-cold-store-missing-fails`（帶 `guards: harness-process-doc-declaration P3`；刪帶 guards 的條目本身算規則類，本 PR 已是規則類）。改判定的檢證五點寫在 dev_log。

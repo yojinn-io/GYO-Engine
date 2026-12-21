@@ -7,7 +7,7 @@
     every document of the batch. The output is cut into pages of L lines (default 200); each page ends with
     ``page N/M``.
 ``cold_lookup.py --check <path>...``
-    Print every path that is neither in the working tree nor in the cold store. A reference to a moved document
+    Print every path that is neither tracked in the working tree nor in the cold store. A reference to a moved document
     stays valid: the cold store reads it by its original path.
 
 Exit 0 when found (or every path is known), 1 otherwise or on an error, 2 for wrong arguments.
@@ -22,7 +22,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from cold_store import Row, StoreError, read_index  # noqa: E402
+from cold_store import Row, StoreError, checked_git, read_index  # noqa: E402
 
 PAGE_LINES = 200
 
@@ -31,10 +31,23 @@ def normalized(path: str) -> str:
     return posixpath.normpath(path.replace("\\", "/"))
 
 
-def known(root: Path, path: str) -> bool:
-    """Whether a referenced repository path is in the working tree or in the cold store."""
-    path = normalized(path)
-    return (root / path).exists() or path in {row.path for row in read_index(root)}
+def known_paths(root: Path) -> set[str]:
+    """Every tracked file and folder, and every path of the cold store. Untracked files do not count: whether a
+    reference is broken must not depend on what one machine happens to hold."""
+    files = [path for path in checked_git(root, "ls-files", "-z").split("\0") if path]
+    paths = {".", *files, *(row.path for row in read_index(root))}
+    for path in files:
+        folder = posixpath.dirname(path)
+        while folder and folder not in paths:
+            paths.add(folder)
+            folder = posixpath.dirname(folder)
+    return paths
+
+
+def known(root: Path, path: str, paths: set[str] | None = None) -> bool:
+    """Whether a referenced repository path is tracked in the working tree or in the cold store; a path out of the
+    repository never is."""
+    return normalized(path) in (known_paths(root) if paths is None else paths)
 
 
 def entries(rows: list[Row], key: str) -> list[tuple[Row, list[str]]]:
@@ -43,11 +56,12 @@ def entries(rows: list[Row], key: str) -> list[tuple[Row, list[str]]]:
     by_path = [row for row in rows if row.path == key]
     if by_path:
         return [(by_path[-1], [row.commit for row in by_path[:-1]])]
-    latest: dict[str, Row] = {}
-    for row in rows:
+    latest: dict[str, int] = {}
+    for position, row in enumerate(rows):
         if row.batch == key:
-            latest[row.path] = row
-    return [(row, []) for row in latest.values()]
+            latest[row.path] = position
+    return [(rows[position], [row.commit for row in rows[:position] if row.path == rows[position].path])
+            for position in latest.values()]
 
 
 def document(root: Path, row: Row) -> list[str]:
@@ -87,7 +101,8 @@ def run_lookup(root: Path, arguments) -> int:
 
 
 def run_check(root: Path, arguments) -> int:
-    unknown = [path for path in arguments.check if not known(root, path)]
+    paths = known_paths(root)
+    unknown = [path for path in arguments.check if not known(root, path, paths)]
     for path in unknown:
         print(path)
     return 1 if unknown else 0

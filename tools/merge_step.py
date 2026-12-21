@@ -172,7 +172,7 @@ def run_milestone(root: Path, arguments) -> int:
 def run_cold_store(root: Path, arguments) -> int:
     store = root / "tools" / "cold_store.py"
     # Any failure of the store, a missing store included, is an error, never a verdict.
-    return 1 if subprocess.run([sys.executable, str(store), "move", arguments.batch], cwd=root).returncode else 0
+    return 1 if subprocess.run([sys.executable, str(store), "move", *arguments.batches], cwd=root).returncode else 0
 
 
 def main(argv=None) -> int:
@@ -190,7 +190,7 @@ def main(argv=None) -> int:
     milestone.add_argument("--milestones", type=Path, help="default: tools/milestones.json at --head")
     milestone.set_defaults(run=run_milestone)
     cold = commands.add_parser("cold-store")
-    cold.add_argument("batch")
+    cold.add_argument("batches", nargs="+", metavar="batch")
     cold.set_defaults(run=run_cold_store)
     arguments = parser.parse_args(argv)
     return arguments.run(arguments.root.resolve(), arguments)

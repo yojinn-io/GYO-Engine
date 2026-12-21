@@ -6,8 +6,8 @@
    "id": "cs-marker-anywhere",
    "what": "a marker below the first line moves the file",
    "file": "tools/cold_store.py",
-   "find": "            batch = wanted.get(first_line(root / path))\n",
-   "replace": "            batch = next((b for m, b in wanted.items() if m in (root / path).read_text(encoding=\"utf-8\")), None)\n",
+   "find": "        if number == \"1\" and batch is not None:\n",
+   "replace": "        if batch is not None:\n",
    "command": [
     "{python}",
     "-B",
@@ -28,8 +28,8 @@
    "id": "cs-marker-prefix",
    "what": "a batch whose name extends this one is moved with it",
    "file": "tools/cold_store.py",
-   "find": "            batch = wanted.get(first_line(root / path))\n",
-   "replace": "            batch = next((b for m, b in wanted.items() if first_line(root / path).startswith(m[:-4])), None)\n",
+   "find": "        batch = wanted.get(text.removesuffix(\"\\r\"))\n",
+   "replace": "        batch = next((b for m, b in wanted.items() if text.startswith(m[:-4])), None)\n",
    "command": [
     "{python}",
     "-B",
@@ -42,6 +42,28 @@
     "test_cold_store.py"
    ],
    "expect": "(FAIL|ERROR): test_a_longer_batch_name_is_another_batch ",
+   "guards": [
+    "harness-cold-store-declaration §2.1"
+   ]
+  },
+  {
+   "id": "cs-marker-from-worktree",
+   "what": "markers are read from the working tree, not from the recorded commit",
+   "file": "tools/cold_store.py",
+   "find": "\"^<!-- batch: \", \"HEAD\", \"--\", \"*.md\")",
+   "replace": "\"^<!-- batch: \", \"--\", \"*.md\")",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_cold_store.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_marker_removed_but_not_committed_still_holds_the_file_and_stops_the_move ",
    "guards": [
     "harness-cold-store-declaration §2.1"
    ]
@@ -205,6 +227,28 @@
    ]
   },
   {
+   "id": "cs-index-splitlines",
+   "what": "a path holding another line separator breaks the index",
+   "file": "tools/cold_store.py",
+   "find": "    lines = [line.removesuffix(\"\\r\") for line in path.read_text(encoding=\"utf-8\").split(\"\\n\")]\n",
+   "replace": "    lines = path.read_text(encoding=\"utf-8\").splitlines()\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_cold_store.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_path_holding_a_line_separator_other_than_newline_reads_back ",
+   "guards": [
+    "harness-cold-store-declaration §2.2"
+   ]
+  },
+  {
    "id": "cs-lookup-first-row",
    "what": "a path moved twice reads its first life",
    "file": "tools/cold_lookup.py",
@@ -228,11 +272,56 @@
    ]
   },
   {
+   "id": "cs-batch-earlier-hidden",
+   "what": "a batch lookup hides the earlier lives of a path",
+   "file": "tools/cold_lookup.py",
+   "find": "    return [(rows[position], [row.commit for row in rows[:position] if row.path == rows[position].path])\n",
+   "replace": "    return [(rows[position], [])\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_cold_store.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_latest_row_of_a_path_is_read_and_earlier_ones_are_named ",
+   "guards": [
+    "harness-cold-store-declaration §2.3"
+   ]
+  },
+  {
+   "id": "cs-lookup-drops-line",
+   "what": "a document is read back without its first line",
+   "file": "tools/cold_lookup.py",
+   "find": "    return done.stdout.decode(\"utf-8\", errors=\"replace\").splitlines()\n",
+   "replace": "    return done.stdout.decode(\"utf-8\", errors=\"replace\").splitlines()[1:]\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_cold_store.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_pages_put_together_are_the_original_document ",
+   "guards": [
+    "harness-cold-store-declaration §2.3",
+    "harness-cold-store-declaration §5 1"
+   ]
+  },
+  {
    "id": "cs-known-tree-only",
    "what": "a reference to a moved document counts as broken",
    "file": "tools/cold_lookup.py",
-   "find": "(root / path).exists() or path in {row.path for row in read_index(root)}",
-   "replace": "(root / path).exists()",
+   "find": "    paths = {\".\", *files, *(row.path for row in read_index(root))}\n",
+   "replace": "    paths = {\".\", *files}\n",
    "command": [
     "{python}",
     "-B",
@@ -245,6 +334,29 @@
     "test_cold_store.py"
    ],
    "expect": "(FAIL|ERROR): test_a_path_in_the_tree_or_in_the_index_is_known_and_neither_is_reported ",
+   "guards": [
+    "harness-cold-store-declaration §2.3",
+    "harness-cold-store-declaration §3 Q1"
+   ]
+  },
+  {
+   "id": "cs-known-untracked",
+   "what": "an untracked local file counts as a valid reference",
+   "file": "tools/cold_lookup.py",
+   "find": "    return normalized(path) in (known_paths(root) if paths is None else paths)\n",
+   "replace": "    return (root / normalized(path)).exists() or normalized(path) in (known_paths(root) if paths is None else paths)\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_cold_store.py"
+   ],
+   "expect": "(FAIL|ERROR): test_untracked_files_and_paths_out_of_the_repository_are_not_known ",
    "guards": [
     "harness-cold-store-declaration §2.3",
     "harness-cold-store-declaration §3 Q1"
