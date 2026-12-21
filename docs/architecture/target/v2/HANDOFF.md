@@ -10,10 +10,10 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 
 - **方針**：harness 調整進行中（方案 #528 第 10.5 節的順序）。新功能延到 harness 之後：#518、尋路、任務白板、Boss、寶箱、解謎、場景編輯器、設定頁重整＋開發者模式、#429 門研究。12-16 列的卡在搬 master（#539）前都已合併；那時的現況在封存檔。
 - **harness 已合併**：#545 hooks、#546 dead-refs、#548 push 關卡重導向、#549 process-doc（流程文件 `card-flow.zh-Hant.md`、`tools/merge_step.py`、文件段改成擋）、#550 resident-trim、#551 handoff-split、#555 P4 `pr_timing`（含 P8 重估）、#556 mutation-cost（按檔分段、共用 ccache volume `gyo-ccache`、編譯失敗樣本改成 CTest、`builds.json`；tsan 清單只在 Mac 跑，Mac 補跑 5/5 killed）、#559 cold-store（`tools/cold_store.py`、`tools/cold_lookup.py`、索引 `docs/cold-index.tsv`；冷庫＝git 歷史＋索引）、#558 mutation-ledger（逐次台帳 `build/evidence/mutation-history/`、`ledger.py` 的 classify／unclassified／snapshot／miss-rate、第一份快照 `tests/common/mutation/history/` 5967 條；快照只收合規紀錄，238 條沒有有效紀錄、選取退回 glob；合併後主會話在 master 上重算，兩個檔逐位元組相同；機制台帳已補列）。里程碑 13/23（`merge_step.py milestone`）。
-- **harness 進行中**：冷庫的一次性搬家（主會話，下一列）；之後開 mutation-select（P8 重估 14～20 h；接手 #558 dev_log〈交給 mutation-select〉的清單）。
-- **冷庫的一次性搬家**：圖書管理員定案名單（移 950、留 312；主 checkout `build/evidence/v8-docs-cold-migration/migration-final.tsv`）；**使用者 12-21 定在 ledger 合併後執行，#558 已合併、主會話進行中**（`-1221-cold-migration-after-ledger`）：`migrate.py mark` → 合併 → `migrate.py move`＋HANDOFF 列 → 合併，由主會話做。搬完圖書管理員改 `docs/architecture/README.md` 指向 `plans/kernel/README.md` 的那行。
+- **harness 進行中**：下一批 mutation-select（P8 重估 14～20 h；接手 #558 dev_log〈交給 mutation-select〉的清單），待主會話開卡。
+- **冷庫的一次性搬家**：**已完成**（使用者 12-21 定在 ledger 合併後，`-1221-cold-migration-after-ledger`）。名單是圖書管理員定案（移 950、留 312；主 checkout `build/evidence/v8-docs-cold-migration/migration-final.tsv`）。第 1 步 #567 標記 949 件（1 件原本已有同一個標記）；第 2 步本 PR `tools/cold_store.py move` 一次搬 950 件、712 個代號，索引 `docs/cold-index.tsv`（`commit` 欄都是 `2aba71e9f`）。查舊文件用 `tools/cold_lookup.py <代號或原路徑>`。**待圖書管理員**：改 `docs/architecture/README.md` 指向 `plans/kernel/README.md` 的那行。
 - **記憶整理**（12-21 使用者核准）已完成：衝突 10 處已改；73 條搬進 `memory/_archive/`（已併進 repo 或過時）、6 組重複已合併；索引 35 KB → 13.7 KB（台帳上限 15 KB）。架構健檢會話的記憶檔（約 72 KB、大半過時）：使用者 12-21 指示由那個會話下次開工時自己整理，提示寫在它的記憶檔開頭。
-- **等回報**：目前沒有（圖書管理員的固定節 #553 已合併；風紀委員的 gearbox 原則 1 照合已結案）。
+- **等回報**：圖書管理員改 `docs/architecture/README.md` 那行（冷庫搬家後）。
 - **開著的 PR**：#518、#429 延後。
 - **其他已合併**：#561 Windows CRT 複製的競爭條件（同一產品的多個 target 平行寫同一個執行時檔；`GyoRuntimeDeployment.cmake` 的 CRT、`--native`、`--runtime` 三處加順序，測試 `cmake.RuntimeDeployment`）。起因：#556 合併後的 push run 50717992076 Windows 偶發失敗；同 run 的 macOS 失敗是 runner 連不上 codeload.github.com。 #563、#564、#565：標號格式（決定 `-1221-label-format`，本文在 `card-flow.zh-Hant.md` 第 2 節）。
 - **push 關卡**：只提示、不擋（`gate.blocking=false`）。Linux 段有 ccache 後熱建置 283 s（冷建置 1844 s 只在快取清空時）；Mac 新工作樹首次建置還沒量，改擋與否見批次表〈後續小事〉「Mac 的 ccache base_dir」。文件段已改成會擋（記成不通過）。
