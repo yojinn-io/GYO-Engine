@@ -27,51 +27,19 @@ cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL gyo_expect_world_loggi
 # Design Invariant LG-3 at compile time: the System Forward registers only reads, and a descriptor has what
 # Forward needs. Each variant of compile_fail/ForwardSample.cpp must fail with a static assertion's failure that
 # names its own marker on the same line (tests/common/support/ExpectStaticAssert.cmake); the control must compile
-# (as the kernel's compile_fail samples).
-include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectStaticAssert.cmake")
+# (as the kernel's compile_fail samples; checked by a test on every run, tests/common/support/CompileFailSample.cmake).
+include("${GYO_REPOSITORY_ROOT}/tests/common/support/CompileFailSample.cmake")
 function(gyo_world_logging_compile_fail_samples)
-    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-    set(source "${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/ForwardSample.cpp")
     set(includes "")
     foreach(unit IN ITEMS world_logging logging kernel orchestration base entity_store)
-        # Each unit's public include directory, from its target.
         get_target_property(unit_includes gyo_${unit} INTERFACE_INCLUDE_DIRECTORIES)
         list(APPEND includes ${unit_includes})
     endforeach()
-    set(flags)
-    if(MSVC)
-        set(flags /Zc:preprocessor /permissive-)
-    endif()
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}"
-        "${GYO_REPOSITORY_ROOT}/engine/modules/world_logging/include/engine/world_logging/Forward.hpp")
-    try_compile(accepted SOURCES "${source}"
-        CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${includes}"
-        COMPILE_DEFINITIONS -DGYO_WORLD_LOGGING_SAMPLE_ACCEPTED ${flags}
-        CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
-        OUTPUT_VARIABLE accepted_output
-        NO_CACHE)
-    if(NOT accepted)
-        message(FATAL_ERROR "world_logging.compile_fail_sample: the control did not compile, so a sample "
-            "cannot tell its own failure from a broken setup:\n${accepted_output}")
-    endif()
-    set(summary "control compiled")
-    foreach(variant IN ITEMS WRITE:GYO_WORLD_LOGGING_REJECT_WRITE DESCRIPTOR:GYO_WORLD_LOGGING_REJECT_DESCRIPTOR)
-        string(REPLACE ":" ";" parts "${variant}")
-        list(GET parts 0 name)
-        list(GET parts 1 marker)
-        try_compile(rejected SOURCES "${source}"
-            CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${includes}"
-            COMPILE_DEFINITIONS -DGYO_WORLD_LOGGING_SAMPLE_${name} ${flags}
-            CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
-            OUTPUT_VARIABLE rejected_output
-            NO_CACHE)
-        if(rejected)
-            message(FATAL_ERROR "world_logging.compile_fail_sample: variant ${name} compiled; Forward no longer rejects it")
-        endif()
-        gyo_expect_static_assert_failure(world_logging.compile_fail_sample ${name} ${marker} "${rejected_output}")
-        string(APPEND summary "; ${name} rejected with ${marker}")
-    endforeach()
-    message(STATUS "world_logging.compile_fail_sample (try_compile): ${summary}")
+    gyo_compile_fail_sample(world_logging.compile_fail_sample
+        SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/ForwardSample.cpp"
+        CONTROL GYO_WORLD_LOGGING_SAMPLE_ACCEPTED PREFIX GYO_WORLD_LOGGING_SAMPLE_ REASON "Forward no longer rejects it"
+        INCLUDES ${includes}
+        VARIANTS WRITE:GYO_WORLD_LOGGING_REJECT_WRITE DESCRIPTOR:GYO_WORLD_LOGGING_REJECT_DESCRIPTOR)
 endfunction()
 gyo_world_logging_compile_fail_samples()
 

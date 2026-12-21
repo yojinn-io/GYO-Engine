@@ -2,8 +2,10 @@
 machine alone (Engine-owned; no product dependency).
 
 Every Docker call goes through one context (--context, default gyo-linux): named volumes only, no host path is
-mounted. A container clones the repository at a commit and builds it once (the "test" preset); that volume is copied
-into one volume per segment, each mounted at the same path, so every copy keeps the same absolute paths and up-to-date
+mounted. A container clones the repository at a commit and builds it once: the test build whole, and each other build
+of tests/common/mutation/builds.json a selected catalog asks for (its top-level "build") for its mutants' targets, each
+in build/target/_build/<build>, all through the host's shared compiler cache (build/ci/local/local_check.json); that
+volume is copied into one volume per segment, each mounted at the same path, so every copy keeps the same absolute paths and up-to-date
 build. Each segment runs that commit's own run_mutations.py on its share of the selected mutants, with no network,
 in the environment the L1 Linux row runs the CTest tests a mutant's check repeats in: under Xvfb with SDL on X11 and
 Mesa's Lavapipe, as the GPU step does, when one of them is labelled gpu; as they are, as the CPU step does, otherwise
@@ -13,7 +15,9 @@ build/ci/linux-toolchain/Dockerfile (the L1 linux-x64 toolchain), whatever commi
 
 Every container is named gyo-mut-<name>-... and labelled gyo.mutation.name=<name>, so `clean` finds it. Only the seed,
 which clones the repository, has a network. By default start sizes everything from the host (`docker info`): the
-seed builds with CPUs - 2 jobs and no cap, and the segments share CPUs - 2 and memory - 4 GiB. --seed-jobs,
+seed is capped at the CPUs the local check leaves and builds with as many jobs, and the segments share CPUs - 2 and
+memory - 4 GiB. Each segment gets whole files: a catalog's mutants of one file run in a row in one segment, so a
+segment rebuilds what a restore changed only when it moves to another file. --seed-jobs,
 --seed-cpus, --seed-memory, --segments, --segment-cpus and --segment-memory set each part apart, so a run can share
 the host with others; classify takes the same options for its reruns.
 
@@ -45,14 +49,15 @@ import re
 import subprocess
 import sys
 import tarfile
+import typing
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 DOCKERFILE = REPOSITORY / "build" / "ci" / "linux-toolchain" / "Dockerfile"
 REPOSITORY_URL = "https://github.com/yojinn-io/GYO-Engine.git"
 BASE_REF = "origin/master"
-PRESET = "test"
-BUILD_DIR = f"build/target/_build/{PRESET}"  # the binaryDir of CMakePresets.json's base preset for PRESET
+BUILDS = "tests/common/mutation/builds.json"
+DEFAULT_BUILD = "test"
 WORK = Path("/work")
 # The tool's place in a container keeps its place in the repository, so REPOSITORY stays defined there.
 TOOL = (WORK / "tool" / Path(__file__).resolve().relative_to(REPOSITORY)).as_posix()
@@ -62,6 +67,9 @@ RERUNS = ("alone", "base")
 # What one segment needs, and what the host keeps for itself.
 SEGMENT_CPUS, SEGMENT_MEMORY_GIB = 2, 4
 HOST_CPUS, HOST_MEMORY_GIB = 2, 4
+# The local check's settings: it queues while the mutation containers' caps and its own pass the host's CPUs, so the
+# seed is capped below what it takes. Read on the host only (the containers get this file alone).
+LOCAL_CHECK = REPOSITORY / "build" / "ci" / "local"
 # Disk the host keeps free after every segment's copy of the built tree.
 DISK_MARGIN_GIB = 5
 # The display Xvfb gives the runner, as in the L1 Linux GPU step.
@@ -104,13 +112,56 @@ def select(head, base, changed, scope):
     return selection
 
 
-def split(selection, segments):
-    """Deal the selected mutants, in (catalog, id) order, round robin into at most `segments` segments."""
-    pairs = sorted((catalog, identifier) for catalog, ids in selection.items() for identifier in ids)
-    parts = [{} for _ in range(min(segments, len(pairs)))]
-    for index, (catalog, identifier) in enumerate(pairs):
-        parts[index % len(parts)].setdefault(catalog, []).append(identifier)
-    return parts
+def split(selection, segments, files=None):
+    """Deal the selected mutants into at most `segments` segments, keeping each file's mutants of a catalog together:
+    a segment that moves to another file rebuilds what the last mutant's restore changed, so mixing files costs a
+    rebuild per switch. Whole files go, largest first, to the segment with the fewest mutants so far (the longest
+    processing time first rule). In a segment the runner itself runs a catalog's mutants file by file
+    (run_mutations.file_by_file), so the order of the ids here does not matter; they are sorted only to be
+    deterministic. files: {catalog: {id: file}}; a mutant without one is a unit of its own."""
+    files = files or {}
+    units = {}
+    for catalog, ids in selection.items():
+        for identifier in ids:
+            file = files.get(catalog, {}).get(identifier)
+            units.setdefault((catalog, file or "\0" + identifier), []).append(identifier)
+    parts = [{} for _ in range(min(segments, len(units)))]
+    loads = [0] * len(parts)
+    for (catalog, file), ids in sorted(units.items(), key=lambda unit: (-len(unit[1]), unit[0])):
+        lightest = min(range(len(parts)), key=lambda index: (loads[index], index))
+        loads[lightest] += len(ids)
+        parts[lightest].setdefault(catalog, []).extend(ids)
+    return [{catalog: sorted(ids) for catalog, ids in sorted(part.items())} for part in parts]
+
+
+class Reserve(typing.NamedTuple):
+    """What a local check takes of the host while it runs."""
+    cpus: float
+    memory_gib: float
+
+
+def kept_beside(cpus, taken_cpus, reserved):
+    """The GiB to leave for a local check beside containers that take `taken_cpus` of a host's `cpus`: its memory
+    when its CPUs fit beside them (it then runs instead of waiting, build/ci/local/local_check.py wait_turn), none
+    when they do not."""
+    return reserved.memory_gib if taken_cpus + reserved.cpus <= cpus else 0
+
+
+@functools.cache
+def host_settings():
+    """(what a local check takes, the host's shared compiler cache), both as the local check sets them
+    (build/ci/local/local_check.py, whose settings say both once). Read on the host only: a container has no local
+    check."""
+    sys.path.insert(0, str(LOCAL_CHECK))
+    import local_check
+    linux = local_check.SETTINGS["linux"]
+    return Reserve(linux["cpus"], linux["memory_gib"]), local_check.linux_compiler_cache(linux)
+
+
+def build_dir(name):
+    """Where the seed builds a build of builds.json: its own directory, so two builds of one preset never share a
+    tree (test's is the test preset's binaryDir)."""
+    return f"build/target/_build/{name}"
 
 
 def segment_count(cpus, memory_gib, segment_cpus=SEGMENT_CPUS, segment_memory_gib=SEGMENT_MEMORY_GIB):
@@ -119,10 +170,10 @@ def segment_count(cpus, memory_gib, segment_cpus=SEGMENT_CPUS, segment_memory_gi
     return max(1, int(min((cpus - HOST_CPUS) // segment_cpus, (memory_gib - HOST_MEMORY_GIB) // segment_memory_gib)))
 
 
-def disk_count(tree_gib, free_gib):
+def disk_count(tree_gib, free_gib, reserved_gib=0):
     """How many segments fit the disk: the seed's built tree is the first, each other one copies it, and
-    DISK_MARGIN_GIB stays free."""
-    return max(1, 1 + int((free_gib - DISK_MARGIN_GIB) // tree_gib))
+    DISK_MARGIN_GIB stays free besides `reserved_gib` (what the shared compiler cache may still grow to)."""
+    return max(1, 1 + int((free_gib - DISK_MARGIN_GIB - reserved_gib) // tree_gib))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -135,27 +186,35 @@ class Limits:
     segment_cpus: float | None = None
     segment_memory_gib: int | None = None
 
-    def seed(self, cpus):
-        """(build jobs, cpus or None, memory GiB or None) of the seed on a host of `cpus`."""
-        jobs = max(1, cpus - HOST_CPUS) if self.seed_jobs is None else self.seed_jobs
-        return jobs, self.seed_cpus, self.seed_memory_gib
+    def seed(self, cpus, memory_gib, reserved):
+        """(build jobs, cpus, memory GiB) of the seed on a host of `cpus` and `memory_gib`: by default capped at what
+        the host leaves after a local check's CPUs (`reserved`), building with as many jobs, and at the memory the
+        host leaves after HOST_MEMORY_GIB and, when a local check fits beside it, the check's memory: a build of
+        many jobs could otherwise take the memory of the check that runs beside it."""
+        cap = float(max(1, cpus - reserved.cpus)) if self.seed_cpus is None else self.seed_cpus
+        jobs = max(1, math.floor(cap)) if self.seed_jobs is None else self.seed_jobs
+        memory = (max(1, int(memory_gib - HOST_MEMORY_GIB - kept_beside(cpus, cap, reserved)))
+                  if self.seed_memory_gib is None else self.seed_memory_gib)
+        return jobs, cap, memory
 
-    def fit(self, cpus, memory_gib, tree_gib, free_gib):
+    def fit(self, cpus, memory_gib, tree_gib, free_gib, reserved_gib=0):
         """How many segments the host and its disk hold; each axis counts at the asked size of a segment, or at
         SEGMENT_CPUS and SEGMENT_MEMORY_GIB when none is asked."""
         per_cpus = SEGMENT_CPUS if self.segment_cpus is None else self.segment_cpus
         per_memory = SEGMENT_MEMORY_GIB if self.segment_memory_gib is None else self.segment_memory_gib
-        return min(segment_count(cpus, memory_gib, per_cpus, per_memory), disk_count(tree_gib, free_gib))
+        return min(segment_count(cpus, memory_gib, per_cpus, per_memory), disk_count(tree_gib, free_gib, reserved_gib))
 
     def wanted(self, fit):
         """How many segments to deal the mutants into: the asked number, at most what fits."""
         return fit if self.segments is None else min(self.segments, fit)
 
-    def segment(self, cpus, memory_gib, count):
+    def segment(self, cpus, memory_gib, count, reserved=Reserve(0, 0)):
         """(cpus, memory GiB) of each of `count` segments: on each axis as asked, or an even share of what the host
-        does not keep (memory at least half of SEGMENT_MEMORY_GIB)."""
+        does not keep (memory at least half of SEGMENT_MEMORY_GIB), nor leaves a local check (`reserved`) that fits
+        beside the segments' CPUs."""
         share_cpus = max(1.0, (cpus - HOST_CPUS) / count) if self.segment_cpus is None else self.segment_cpus
-        share_memory = (max(SEGMENT_MEMORY_GIB // 2, int((memory_gib - HOST_MEMORY_GIB) / count))
+        kept = HOST_MEMORY_GIB + kept_beside(cpus, share_cpus * count, reserved)
+        share_memory = (max(SEGMENT_MEMORY_GIB // 2, int((memory_gib - kept) / count))
                         if self.segment_memory_gib is None else self.segment_memory_gib)
         return share_cpus, share_memory
 
@@ -257,6 +316,9 @@ def judge(plan, run, records, logs):
     summary = {key: plan[key] for key in ("name", "head", "base", "scope")}
     summary.update(run={key: run[key] for key in run if key != "segments"},
                    segments=[], outcomes={}, seconds={}, first={}, problems=[])
+    # Which build of builds.json each catalog ran in (a plan from before builds were recorded: the test build).
+    summary["builds"] = {catalog: plan.get("catalog_builds", {}).get(catalog, DEFAULT_BUILD)
+                         for part in run["segments"] for catalog in sorted(part)}
     for index, part in enumerate(run["segments"]):
         record = records[index] or {"runs": []}
         entry = {"index": index, "head": record.get("head"), "finished": record.get("finished", False), "runs": []}
@@ -311,6 +373,14 @@ def classify(alone, at_base):
     return "this-change"
 
 
+def comparable_at_base(failing, head_by_id, base_by_id, head_builds, base_builds):
+    """{catalog: ids} of the failing mutants worth rerunning at the base: the base has each with the same contents, in a
+    catalog run in the same build there; a catalog that moved to another build compares with nothing, since its
+    mutants would run in the other build at the base and survive for that reason alone."""
+    return {c: [i for i in per if head_builds.get(c) == base_builds.get(c)
+                and base_by_id.get(c, {}).get(i) == head_by_id[c][i]] for c, per in failing.items()}
+
+
 def estimate(seconds, sizes, segments, contention, baseline=0.0, runs=0):
     """Seconds a plan takes: each group's mean time per mutant times its mutants, plus `runs` runner baselines of
     `baseline` seconds, shared by the segments and slowed by `contention`; a group the sample has no time for takes
@@ -340,15 +410,40 @@ def evidence_root():
     return common.parent / "build" / "evidence"
 
 
-def catalogs_at(commit):
-    """{catalog path: mutants} of the tracked mutation catalogs at a commit."""
-    found = {}
+def catalogs_at(commit, builds=False):
+    """{catalog path: mutants} of the tracked mutation catalogs at a commit; with `builds`, also {catalog path: the
+    build it asks for}."""
+    found, asked = {}, {}
     for path in git("ls-tree", "-r", "--name-only", commit).splitlines():
         if path.endswith(".json") and "mutations" in Path(path).name:
             data = json.loads(git("show", f"{commit}:{path}"))
             if isinstance(data, dict) and isinstance(data.get("mutants"), list):
                 found[path] = data["mutants"]
-    return found
+                asked[path] = data.get("build", DEFAULT_BUILD)
+    return (found, asked) if builds else found
+
+
+def builds_of(head, catalog_builds, by_id):
+    """[{name, preset, cache, targets}] the seed builds for the selected catalogs, from the builds.json of the tested
+    commit: test whole (its catalogs name every kind of check), any other build only for its mutants' targets when
+    every one of them names its target."""
+    try:
+        known = json.loads(git("show", f"{head}:{BUILDS}"))["builds"]
+    except subprocess.CalledProcessError:
+        known = {DEFAULT_BUILD: {"preset": DEFAULT_BUILD, "cache": {}}}
+    names = sorted(set(catalog_builds.values()) | {DEFAULT_BUILD}, key=lambda name: (name != DEFAULT_BUILD, name))
+    unknown = [name for name in names if name not in known]
+    if unknown:
+        raise SystemExit(f"catalogs ask for builds that {BUILDS} at {head[:9]} does not name: {', '.join(unknown)}")
+    builds = []
+    for name in names:
+        mutants = [by_id[c][i] for c, build in catalog_builds.items() if build == name for i in by_id[c]]
+        # None builds the whole tree: the test build, or a build one of whose mutants runs a command without naming
+        # the target it needs.
+        targets = None if name == DEFAULT_BUILD or any("target" not in m for m in mutants) else sorted(
+            {m["target"] for m in mutants})
+        builds.append({"name": name, "preset": known[name]["preset"], "cache": known[name]["cache"], "targets": targets})
+    return builds
 
 
 def sha256(data):
@@ -384,8 +479,11 @@ def make_plan(state, head, base, scope, only=None):
     not_on_linux = {c: [i for i in ids if by_id[c][i].get("platforms")
                         and not any(p.startswith("linux") for p in by_id[c][i]["platforms"])]
                     for c, ids in selection.items()}
+    catalog_builds = {c: json.loads(git("show", f"{head}:{c}")).get("build", DEFAULT_BUILD) for c in selection}
     plan = {"name": state.name, "head": head, "base": base, "scope": scope, "selection": selection,
+            "catalog_builds": catalog_builds, "builds": builds_of(head, catalog_builds, by_id),
             "groups": {c: {i: group(by_id[c][i]) for i in ids} for c, ids in selection.items()},
+            "files": {c: {i: by_id[c][i].get("file", "") for i in ids} for c, ids in selection.items()},
             "not_on_linux": {c: ids for c, ids in not_on_linux.items() if ids}}
     state.save("plan.json", plan)
     size = sum(len(ids) for ids in selection.values())
@@ -458,10 +556,15 @@ def start(docker, state, limits, repository_url):
     dockerfile, tool = DOCKERFILE.read_bytes(), Path(__file__).read_bytes()
     image, image_id = docker.image(dockerfile)
     label = f"{LABEL}={state.name}"
-    environment = ["-e", "GOTOOLCHAIN=local", "-e", "HOME=/work/home"]
+    reserved, cache = host_settings()
+    environment = ["-e", "GOTOOLCHAIN=local", "-e", "HOME=/work/home", *cache.docker_options]
     seed_volume = resource(state.name, 0)
-    task = {"head": plan["head"], "repository": repository_url}
-    seed_jobs, seed_cpus, seed_memory = limits.seed(cpus)
+    # A plan from before builds were recorded built the test build only.
+    builds = plan.get("builds") or [{"name": DEFAULT_BUILD, "preset": DEFAULT_BUILD, "cache": {}, "targets": None}]
+    task = {"head": plan["head"], "repository": repository_url, "builds": builds, "configure": cache.configure_arguments,
+            "catalog_builds": plan.get("catalog_builds", {})}
+    docker.run("volume", "create", "--label", cache.label, cache.volume, stdout=subprocess.DEVNULL)
+    seed_jobs, seed_cpus, seed_memory = limits.seed(cpus, memory_gib, reserved)
     docker.run("volume", "create", "--label", label, seed_volume, stdout=subprocess.DEVNULL)
     docker.put(state.name, seed_volume, image, TOOL, tool)
     docker.put(state.name, seed_volume, image, "/work/tool/run.json", json.dumps(task).encode())
@@ -473,9 +576,9 @@ def start(docker, state, limits, repository_url):
         "run", "--rm", *container_options(state.name, "probe"), "-v", f"{seed_volume}:/work", image, "sh", "-c",
         "du -sk /work | cut -f1; df -k --output=avail /work | tail -1").split())
     tree_gib, free_gib = tree_kib / 2**20, free_kib / 2**20
-    fit = limits.fit(cpus, memory_gib, tree_gib, free_gib)
-    parts = split(plan["selection"], limits.wanted(fit))
-    share_cpus, share_memory = limits.segment(cpus, memory_gib, len(parts))
+    fit = limits.fit(cpus, memory_gib, tree_gib, free_gib, cache.max_gib)
+    parts = split(plan["selection"], limits.wanted(fit), plan.get("files"))
+    share_cpus, share_memory = limits.segment(cpus, memory_gib, len(parts), reserved)
     run_record = {"context": docker.context, "repository": repository_url, "image": image, "image_id": image_id,
                   "dockerfile_sha256": sha256(dockerfile), "tool_sha256": sha256(tool),
                   "host": {"cpus": cpus, "memory_gib": round(memory_gib, 1), "tree_gib": round(tree_gib, 1),
@@ -496,6 +599,9 @@ def start(docker, state, limits, repository_url):
         # --init: a process that reaps and forwards signals is PID 1, not the segment (nor an xvfb-run under it).
         docker.run("run", "-d", "--init", *container_options(state.name, index, cpus=share_cpus, memory_gib=share_memory),
                    "-v", f"{resource(state.name, index)}:/work", *environment,
+                   # A segment only reads the cache: its objects are of mutated sources nobody builds again, and
+                   # written they would push the seed's out of the capped cache.
+                   "-e", "CCACHE_READONLY=1",
                    "-e", f"CMAKE_BUILD_PARALLEL_LEVEL={math.ceil(share_cpus)}", image,
                    "python3", "-B", TOOL, "segment", "--index", str(index),
                    stdout=subprocess.DEVNULL)
@@ -565,10 +671,10 @@ def classify_run(docker, state, limits, repository_url, timeout_hours=None):
     plan = state.load("plan.json")
     failing = {c: {i: o for i, o in per.items() if o not in NOT_FAILURES} for c, per in summary["outcomes"].items()}
     failing = {c: per for c, per in failing.items() if per}
-    at_head, at_base = catalogs_at(plan["head"]), catalogs_at(plan["base"])
+    (at_head, head_builds), (at_base, base_builds) = catalogs_at(plan["head"], True), catalogs_at(plan["base"], True)
     head_by_id = {c: {m["id"]: m for m in at_head[c]} for c in failing}
     base_by_id = {c: {m["id"]: m for m in at_base.get(c, [])} for c in failing}
-    same_at_base = {c: [i for i in per if base_by_id[c].get(i) == head_by_id[c][i]] for c, per in failing.items()}
+    same_at_base = comparable_at_base(failing, head_by_id, base_by_id, head_builds, base_builds)
     results = {suffix: {} for suffix in RERUNS}
     for suffix, commit, only in (("alone", plan["head"], {c: list(per) for c, per in failing.items()}),
                                  ("base", plan["base"], same_at_base)):
@@ -642,12 +748,18 @@ def seed():
         subprocess.run(["git", "-C", str(source), "fetch", "--quiet", "origin", task["head"]], check=True)
     subprocess.run(["git", "-C", str(source), "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach",
                     task["head"]], check=True)
-    print(f"[{stamp()}] configure", flush=True)
-    logged(["cmake", "--preset", PRESET], logs / "configure.log", source)
-    print(f"[{stamp()}] build", flush=True)
-    logged(["cmake", "--build", "--preset", PRESET], logs / "build.log", source)
+    for build in task["builds"]:
+        directory = build_dir(build["name"])
+        cache = [f"-D{name}={value}" for name, value in build["cache"].items()]
+        print(f"[{stamp()}] configure {build['name']}", flush=True)
+        logged(["cmake", "--preset", build["preset"], "-B", directory, *cache, *task.get("configure", [])],
+               logs / f"configure-{build['name']}.log", source)
+        print(f"[{stamp()}] build {build['name']}", flush=True)
+        targets = [] if build["targets"] is None else ["--target", *build["targets"]]
+        logged(["cmake", "--build", directory, *targets], logs / f"build-{build['name']}.log", source)
     versions = {name: first_line(command) for name, command in (
         ("cxx", [os.environ.get("CXX", "c++"), "--version"]), ("cmake", ["cmake", "--version"]),
+        ("ccache", ["ccache", "--version"]),
         ("ninja", ["ninja", "--version"]), ("python", [sys.executable, "--version"]), ("go", ["go", "version"]),
         ("head", ["git", "-C", str(source), "rev-parse", "HEAD"]))}
     (logs / "versions.json").write_text(json.dumps(versions, indent=2) + "\n", encoding="utf-8")
@@ -664,13 +776,13 @@ def gpu_environment(icd_directory, runtime_directory):
             "VK_ICD_FILENAMES": str(icds[0]), "XDG_RUNTIME_DIR": str(runtime_directory)}
 
 
-def runner_command(catalog, ids, gpu):
+def runner_command(catalog, ids, gpu, directory):
     """One run_mutations.py run over `ids` of `catalog`; for the GPU step under its own Xvfb (xvfb-run is a child of
     the segment, never PID 1). -u: the runner's lines come as they are printed, so each one's time stamp is when it was
     printed."""
     display = ["xvfb-run", "-a", "-s", SCREEN] if gpu else []
     return [*display, sys.executable, "-B", "-u", "tests/common/mutation/run_mutations.py",
-            "--build-dir", BUILD_DIR, "--catalog", catalog, "--only", *ids]
+            "--build-dir", directory, "--catalog", catalog, "--only", *ids]
 
 
 def doctest_filters(text):
@@ -742,10 +854,10 @@ def steps(ids, checked):
     return [(on_gpu, part) for on_gpu, part in by_step if part]
 
 
-def ctest_tests(source, directory):
-    """The tests of a build directory ("{build}" for the build tree) as `ctest --show-only=json-v1` lists them; a
-    listing that fails stops the segment, which then does not finish."""
-    command = ["ctest", "--test-dir", directory.replace("{build}", BUILD_DIR), "--show-only=json-v1"]
+def ctest_tests(source, build, directory):
+    """The tests of a build directory ("{build}" for `build`, the catalog's build tree) as `ctest --show-only=json-v1`
+    lists them; a listing that fails stops the segment, which then does not finish."""
+    command = ["ctest", "--test-dir", directory.replace("{build}", build), "--show-only=json-v1"]
     listed = subprocess.run(command, cwd=source, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if listed.returncode != 0:
         raise SystemExit(f"{' '.join(command)}: exit {listed.returncode}\n{listed.stdout[-2000:]}")
@@ -760,10 +872,14 @@ def segment(index):
     out.mkdir(exist_ok=True)
     head = subprocess.run(["git", "-C", str(source), "rev-parse", "HEAD"], stdout=subprocess.PIPE,
                           text=True).stdout.strip()
-    tests_of = functools.cache(functools.partial(ctest_tests, source))
+    builds = task.get("catalog_builds", {})
     record = {"index": index, "head": head, "runs": [], "finished": False}
+    # One listing per build tree and test directory, shared by the catalogs of one build.
+    listing = functools.cache(functools.partial(ctest_tests, source))
     for catalog, ids in task["segments"][index].items():
         mutants = {m["id"]: m for m in json.loads((source / catalog).read_text(encoding="utf-8"))["mutants"]}
+        directory = build_dir(builds.get(catalog, DEFAULT_BUILD))
+        tests_of = functools.partial(listing, directory)
         checked = {i: checked_tests(mutants[i], tests_of) for i in ids}
         for gpu, part in steps(ids, checked):
             environment = "gpu" if gpu else "cpu"
@@ -774,7 +890,7 @@ def segment(index):
             variables = {**os.environ, **(gpu_environment(ICD_DIRECTORY, runtime) if gpu else {})}
             with open(out / log, "w", encoding="utf-8") as file:
                 file.write(f"[{stamp()}] started {catalog} ({len(part)} mutants, {environment} step)\n")
-                runner = subprocess.Popen(runner_command(catalog, part, gpu), cwd=source, env=variables,
+                runner = subprocess.Popen(runner_command(catalog, part, gpu, directory), cwd=source, env=variables,
                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                           errors="replace")
                 for line in runner.stdout:
@@ -818,9 +934,11 @@ def main():
     plan.add_argument("--scope", choices=SCOPES, default="changed-files")
     plan.add_argument("--only-file", help="a file of 'catalog id' lines: keep only these of the selection")
     limits = argparse.ArgumentParser(add_help=False)
-    limits.add_argument("--seed-jobs", type=int, help=f"the seed's build jobs (default: the host's CPUs - {HOST_CPUS})")
-    limits.add_argument("--seed-cpus", type=float, help="the seed container's --cpus (default: none)")
-    limits.add_argument("--seed-memory", type=int, metavar="GIB", help="the seed container's --memory (default: none)")
+    limits.add_argument("--seed-jobs", type=int, help="the seed's build jobs (default: its --cpus)")
+    limits.add_argument("--seed-cpus", type=float,
+                        help="the seed container's --cpus (default: the host's CPUs less the local check's)")
+    limits.add_argument("--seed-memory", type=int, metavar="GIB", help=f"the seed container's --memory (default: the host's memory - {HOST_MEMORY_GIB} GiB, "
+                             "less the local check's when it fits beside the seed)")
     limits.add_argument("--segment-cpus", type=float,
                         help=f"each segment's --cpus (default: an even share of the host's CPUs - {HOST_CPUS})")
     limits.add_argument("--segment-memory", type=int, metavar="GIB",

@@ -68,9 +68,17 @@
    "file": "engine/modules/asset/include/engine/asset/Handle.hpp",
    "find": "    // Names nothing.\n    Handle() = default;\n",
    "replace": "    // Names nothing.\n    Handle() = default;\n    int State() const noexcept { return 0; }\n",
-   "target": "gyo_world_asset_tests",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^world_asset\\.compile_fail_sample$",
+    "--output-on-failure",
+    "--no-tests=error"
+   ],
    "expect": "variant\\ HANDLE_STATE\\ compiled",
-   "expect_build_failure": true
+   "timeout": 1800
   },
   {
    "id": "aw-sample-handle-get",
@@ -81,9 +89,17 @@
    "file": "engine/modules/asset/include/engine/asset/Handle.hpp",
    "find": "    // Names nothing.\n    Handle() = default;\n",
    "replace": "    // Names nothing.\n    Handle() = default;\n    int Get() const noexcept { return 0; }\n",
-   "target": "gyo_world_asset_tests",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^world_asset\\.compile_fail_sample$",
+    "--output-on-failure",
+    "--no-tests=error"
+   ],
    "expect": "variant\\ HANDLE_GET\\ compiled",
-   "expect_build_failure": true
+   "timeout": 1800
   },
   {
    "id": "aw-sample-requests-state",
@@ -94,9 +110,17 @@
    "file": "engine/modules/world_asset/include/engine/world_asset/AssetRequests.hpp",
    "find": "\nprivate:\n    friend struct Detail::AssetAccess;\n    AssetRequests(",
    "replace": "\n    template <class T>\n    int State(const Asset::Handle<T>&) const { return 0; }\n\nprivate:\n    friend struct Detail::AssetAccess;\n    AssetRequests(",
-   "target": "gyo_world_asset_tests",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^world_asset\\.compile_fail_sample$",
+    "--output-on-failure",
+    "--no-tests=error"
+   ],
    "expect": "variant\\ REQUESTS_STATE\\ compiled",
-   "expect_build_failure": true
+   "timeout": 1800
   },
   {
    "id": "aw-sample-requests-store",
@@ -107,9 +131,17 @@
    "file": "engine/modules/world_asset/include/engine/world_asset/AssetRequests.hpp",
    "find": "\nprivate:\n    friend struct Detail::AssetAccess;\n    AssetRequests(",
    "replace": "\n    Asset::AssetStore& Store() const { return *store_; }\n\nprivate:\n    friend struct Detail::AssetAccess;\n    AssetRequests(",
-   "target": "gyo_world_asset_tests",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^world_asset\\.compile_fail_sample$",
+    "--output-on-failure",
+    "--no-tests=error"
+   ],
    "expect": "variant\\ REQUESTS_STORE\\ compiled",
-   "expect_build_failure": true
+   "timeout": 1800
   },
   {
    "id": "aw-sample-view-get-writable",
@@ -120,9 +152,17 @@
    "file": "engine/modules/world_asset/include/engine/world_asset/AssetView.hpp",
    "find": "[[nodiscard]] const T* Get(const Asset::Handle<T>& handle) const {\n        const void* value = ValueOf(Matching(Asset::Detail::HandleAccess::Body(handle).get()), typeid(T));\n        return static_cast<const T*>(value);",
    "replace": "[[nodiscard]] T* Get(const Asset::Handle<T>& handle) const {\n        void* value = const_cast<void*>(ValueOf(Matching(Asset::Detail::HandleAccess::Body(handle).get()), typeid(T)));\n        return static_cast<T*>(value);",
-   "target": "gyo_world_asset_tests",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^world_asset\\.compile_fail_sample$",
+    "--output-on-failure",
+    "--no-tests=error"
+   ],
    "expect": "variant\\ VIEW_GET_WRITABLE\\ compiled",
-   "expect_build_failure": true
+   "timeout": 1800
   },
   {
    "id": "aw-sample-view-mutation",
@@ -134,9 +174,17 @@
    "file": "engine/modules/world_asset/include/engine/world_asset/AssetView.hpp",
    "find": "    [[nodiscard]] std::vector<Asset::FailureRecord> Failures() const { return snapshot_.Failures(); }\n",
    "replace": "    [[nodiscard]] std::vector<Asset::FailureRecord> Failures() const { return snapshot_.Failures(); }\n    void Replace(Asset::AssetSnapshot snapshot) { snapshot_ = std::move(snapshot); }\n",
-   "target": "gyo_world_asset_tests",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^world_asset\\.compile_fail_sample$",
+    "--output-on-failure",
+    "--no-tests=error"
+   ],
    "expect": "variant\\ VIEW_MUTATION\\ compiled",
-   "expect_build_failure": true
+   "timeout": 1800
   },
   {
    "id": "aw-sample-view-copy-assign",
@@ -147,9 +195,17 @@
    "file": "engine/modules/world_asset/include/engine/world_asset/AssetView.hpp",
    "find": "    AssetView& operator=(const AssetView&) = delete;\n",
    "replace": "    AssetView& operator=(const AssetView&) = default;\n",
-   "target": "gyo_world_asset_tests",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^world_asset\\.compile_fail_sample$",
+    "--output-on-failure",
+    "--no-tests=error"
+   ],
    "expect": "variant\\ VIEW_COPY_ASSIGN\\ compiled",
-   "expect_build_failure": true
+   "timeout": 1800
   },
   {
    "id": "aw-sample-view-construct",
@@ -160,9 +216,17 @@
    "file": "engine/modules/world_asset/include/engine/world_asset/AssetView.hpp",
    "find": "private:\n    friend struct Detail::AssetAccess;\n    AssetView(",
    "replace": "    friend struct Detail::AssetAccess;\n    AssetView(",
-   "target": "gyo_world_asset_tests",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^world_asset\\.compile_fail_sample$",
+    "--output-on-failure",
+    "--no-tests=error"
+   ],
    "expect": "variant\\ VIEW_CONSTRUCT\\ compiled",
-   "expect_build_failure": true
+   "timeout": 1800
   },
   {
    "id": "aw-one-store-per-world",
@@ -322,9 +386,17 @@
    "file": "engine/modules/asset/include/engine/asset/Handle.hpp",
    "find": "    // The body (a strong hold or the request-level failure), through Detail::HandleAccess only.\n",
    "replace": "public:\n    // The body (a strong hold or the request-level failure), through Detail::HandleAccess only.\n",
-   "target": "gyo_world_asset_tests",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^world_asset\\.compile_fail_sample$",
+    "--output-on-failure",
+    "--no-tests=error"
+   ],
    "expect": "variant\\ HANDLE_BODY\\ compiled",
-   "expect_build_failure": true
+   "timeout": 1800
   },
   {
    "id": "aw-sample-handle-life",
@@ -335,9 +407,17 @@
    "file": "engine/modules/asset/include/engine/asset/Handle.hpp",
    "find": "    // The life of the asset this Handle holds; kNoLife when it holds nothing. Through Detail::HandleAccess only.\n    [[nodiscard]] std::uint64_t Life() const noexcept { return body_ ? Detail::LifeOf(*body_) : kNoLife; }\n",
    "replace": "public:\n    // The life of the asset this Handle holds; kNoLife when it holds nothing. Through Detail::HandleAccess only.\n    [[nodiscard]] std::uint64_t Life() const noexcept { return body_ ? Detail::LifeOf(*body_) : kNoLife; }\nprivate:\n",
-   "target": "gyo_world_asset_tests",
+   "command": [
+    "ctest",
+    "--test-dir",
+    "{build}",
+    "-R",
+    "^world_asset\\.compile_fail_sample$",
+    "--output-on-failure",
+    "--no-tests=error"
+   ],
    "expect": "variant\\ HANDLE_LIFE\\ compiled",
-   "expect_build_failure": true
+   "timeout": 1800
   },
   {
    "id": "author-overlay-falls-back",

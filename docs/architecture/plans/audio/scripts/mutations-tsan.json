@@ -1,6 +1,7 @@
 {
   "version": 1,
-  "description": "Memory-order mutants of the audio plan's SPSC rings. Killed only by a ThreadSanitizer build of gyo_audio_tests (configure with -fsanitize=thread) run with TSAN_OPTIONS=ignore_interceptors_accesses=0, which macOS needs to check the ring's memcpy writes; an ordinary build cannot see them. Run with tests/common/mutation/run_mutations.py --catalog this file --build-dir <the TSan build>. v8-arch-gyo2-sdl-a folded the two hand-written rings of Mixer.cpp into SPSCRing.hpp: au-ctl-clip-handback-relaxed and au-ctl-clip-reclaim-relaxed retired (the same lines as au-sched-play-tail-relaxed and au-sched-render-tail-relaxed now, which cover both rings).",
+  "build": "tsan",
+  "description": "Memory-order mutants of the audio plan's SPSC rings. Killed only by a ThreadSanitizer build of gyo_audio_tests; an ordinary build cannot see them. The build is \"tsan\" of tests/common/mutation/builds.json: -fsanitize=thread, and TSAN_OPTIONS=ignore_interceptors_accesses=0, which macOS needs to check the ring's memcpy writes. run_mutations.py refuses a build directory configured otherwise and sets the environment itself; container_run.py builds it. v8-arch-gyo2-sdl-a folded the two hand-written rings of Mixer.cpp into SPSCRing.hpp: au-ctl-clip-handback-relaxed and au-ctl-clip-reclaim-relaxed retired (the same lines as au-sched-play-tail-relaxed and au-sched-render-tail-relaxed now, which cover both rings). On Linux the host's kernel (vm.mmap_rnd_bits=32) leaves gcc-14's ThreadSanitizer no memory layout (\"unexpected memory mapping\"), so these run on macOS only (v8-arch-gyo2-harness-mutation-cost revision 3).",
   "mutants": [
     {
       "id": "au-sched-play-head-relaxed",
@@ -13,6 +14,9 @@
       "expect": "ThreadSanitizer: data race",
       "guards": [
         "audio DI 7"
+      ],
+      "platforms": [
+        "darwin"
       ]
     },
     {
@@ -26,6 +30,9 @@
       "expect": "ThreadSanitizer: data race",
       "guards": [
         "audio DI 7"
+      ],
+      "platforms": [
+        "darwin"
       ]
     },
     {
@@ -39,6 +46,9 @@
       "expect": "ThreadSanitizer: data race",
       "guards": [
         "audio DI 7"
+      ],
+      "platforms": [
+        "darwin"
       ]
     },
     {
@@ -52,6 +62,9 @@
       "expect": "ThreadSanitizer: data race",
       "guards": [
         "audio DI 7"
+      ],
+      "platforms": [
+        "darwin"
       ]
     },
     {
@@ -62,7 +75,10 @@
       "replace": "    if (state_->published[0] == ~std::uint64_t{0} || !state_->board.Read(sound.value, read)) return Playhead{};",
       "target": "gyo_audio_tests",
       "cases": "*under a polling thread*",
-      "expect": "ThreadSanitizer: data race"
+      "expect": "ThreadSanitizer: data race",
+      "platforms": [
+        "darwin"
+      ]
     }
   ]
 }

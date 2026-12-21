@@ -159,71 +159,28 @@ endif()
 
 # Compile-failure samples (a) (spec J-10, migration plan U5; after the review
 # also J-11, J-13, member functions and hooks): one source, built
-# at configure time once per variant. The control must compile, so a failure of
+# once per variant by a test (tests/common/support/CompileFailSample.cmake). The control must compile, so a failure of
 # another variant comes from the sample, not from include paths or flags; each
 # rejected variant must fail, and with a static assertion's failure that names
 # its own marker on the same line, so a failure for any other reason is not
 # counted as expected (AGENTS 14.2; the judgement and why the marker alone is not
 # enough: tests/common/support/ExpectStaticAssert.cmake).
-# NO_CACHE: the check runs on every configure; the sample and the kernel headers
-# are configure dependencies, so editing one re-runs the check. Any mismatch
-# stops the configure. CMake folds long FATAL_ERROR messages; mutation
-# expectations use the first words only.
-include("${GYO_REPOSITORY_ROOT}/tests/common/support/ExpectStaticAssert.cmake")
+# The test runs the check every time, so editing a header needs no configure of
+# this build (v8-arch-gyo2-harness-mutation-cost 4.3). Any mismatch fails the
+# test. CMake folds long FATAL_ERROR messages; mutation expectations use the
+# first words only.
+include("${GYO_REPOSITORY_ROOT}/tests/common/support/CompileFailSample.cmake")
 # label: the ctest-like name in the messages; sample: the file under compile_fail/;
 # the rest: NAME:MARKER pairs, one try_compile per variant (-DGYO_KERNEL_SAMPLE_NAME
 # for the System contract sample, -DNAME for the relationship sample: prefix).
 function(gyo_kernel_compile_fail_samples label sample prefix)
-    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
-    set(source "${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/${sample}")
-    # The include directories GYO::Kernel gives its users (kernel, base and,
-    # since world-exec's Delta-3, entity_store).
-    set(includes "${GYO_REPOSITORY_ROOT}/engine/ecs/kernel/include;${GYO_REPOSITORY_ROOT}/engine/core/base/include;${GYO_REPOSITORY_ROOT}/engine/ecs/entity_store/include")
-    # try_compile does not inherit directory compile options; MSVC needs the
-    # standard-conforming preprocessor that engine/base/Assert.hpp requires
-    # (build/cmake/GyoBuild.cmake) and the conformance mode the kernel builds with.
-    set(flags)
-    if(MSVC)
-        set(flags /Zc:preprocessor /permissive-)
-    endif()
-    file(GLOB kernel_headers "${GYO_REPOSITORY_ROOT}/engine/ecs/kernel/include/engine/kernel/*.hpp")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}" ${kernel_headers})
-
-    string(TIMESTAMP start "%s%f")
-    try_compile(accepted SOURCES "${source}"
-        CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${includes}"
-        COMPILE_DEFINITIONS -DGYO_KERNEL_SAMPLE_ACCEPTED ${flags}
-        CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
-        OUTPUT_VARIABLE accepted_output
-        NO_CACHE)
-    string(TIMESTAMP after_control "%s%f")
-    math(EXPR control_ms "(${after_control} - ${start}) / 1000")
-    if(NOT accepted)
-        message(FATAL_ERROR "${label}: the control did not compile, so a sample "
-            "cannot tell its own failure from a broken setup:\n${accepted_output}")
-    endif()
-    set(summary "control compiled in ${control_ms} ms")
-    foreach(variant IN LISTS ARGN)
-        string(REPLACE ":" ";" parts "${variant}")
-        list(GET parts 0 name)
-        list(GET parts 1 marker)
-        string(TIMESTAMP before "%s%f")
-        try_compile(rejected SOURCES "${source}"
-            CMAKE_FLAGS "-DINCLUDE_DIRECTORIES=${includes}"
-            COMPILE_DEFINITIONS -D${prefix}${name} ${flags}
-            CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
-            OUTPUT_VARIABLE rejected_output
-            NO_CACHE)
-        string(TIMESTAMP after "%s%f")
-        math(EXPR variant_ms "(${after} - ${before}) / 1000")
-        if(rejected)
-            message(FATAL_ERROR "${label}: variant ${name} compiled; "
-                "the kernel no longer rejects it")
-        endif()
-        gyo_expect_static_assert_failure(${label} ${name} ${marker} "${rejected_output}")
-        string(APPEND summary "; ${name} rejected with ${marker} in ${variant_ms} ms")
-    endforeach()
-    message(STATUS "${label} (try_compile): ${summary}")
+    # The include directories GYO::Kernel gives its users (kernel, base and, since world-exec's Delta-3,
+    # entity_store).
+    gyo_compile_fail_sample(${label} SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/compile_fail/${sample}"
+        CONTROL GYO_KERNEL_SAMPLE_ACCEPTED PREFIX "${prefix}" REASON "the kernel no longer rejects it"
+        INCLUDES "${GYO_REPOSITORY_ROOT}/engine/ecs/kernel/include" "${GYO_REPOSITORY_ROOT}/engine/core/base/include"
+            "${GYO_REPOSITORY_ROOT}/engine/ecs/entity_store/include"
+        VARIANTS ${ARGN})
 endfunction()
 gyo_kernel_compile_fail_samples(kernel.compile_fail_sample SystemContractSample.cpp GYO_KERNEL_SAMPLE_
     CAPTURE:GYO_KERNEL_REJECT_CAPTURE WORLD:GYO_KERNEL_REJECT_PARAMETER

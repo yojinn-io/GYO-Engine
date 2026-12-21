@@ -472,6 +472,22 @@ class HostTests(unittest.TestCase):
         self.assertNotIn("mutation-seed", removed)
         self.assertIn("checks-card", removed)
 
+    def test_the_room_left_counts_the_shared_compiler_cache_at_its_cap(self):
+        # 50 GiB free of 100: 50 - 16 (a tree) = 34 would keep 30 %, but 50 - 16 - 5 (the cache's cap) = 29 does not.
+        checker, removed = self.disk_host([50, 60])
+        self.assertIsNone(checker.make_room("checks-card", "card", "image", {"checks-old": "1", "checks-new": "2"}))
+        self.assertEqual(removed, ["checks-old"])
+
+    def test_every_linux_container_shares_the_one_compiler_cache_volume(self):
+        cache = local_check.linux_compiler_cache(local_check.SETTINGS["linux"])
+        options, arguments = cache.docker_options, cache.configure_arguments
+        self.assertEqual(options[:2], ["-v", f"{cache.volume}:/ccache"])
+        self.assertIn(f"CCACHE_MAXSIZE={cache.max_gib}Gi", options)
+        self.assertFalse([o for o in options if o.startswith("CCACHE_BASEDIR")], options)
+        self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache", arguments)
+        self.assertIn("-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON", arguments)
+        self.assertIn("-DCMAKE_CXX_COMPILER_LAUNCHER=ccache", local_check.container_script("c", "build/x"))
+
     def test_an_existing_volume_needs_no_room(self):
         checker, removed = self.disk_host([])
         self.assertIsNone(checker.make_room("checks-old", "old", "image", {}))

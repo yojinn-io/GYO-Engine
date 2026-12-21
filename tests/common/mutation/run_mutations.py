@@ -13,7 +13,9 @@ scripts (a source guard, or a script that drives a built probe); with a
 "target" as well, that target is built first. A mutant with "platforms" (prefixes
 of sys.platform, such as "win32", "darwin", "linux") runs only there: it
 mutates code that is compiled on those platforms only, and elsewhere it is
-reported as skipped and left out of the count. Each comma-separated filter of
+reported as skipped and left out of the count. A catalog with a top-level "build" (a name of
+builds.json; "test" when left out) runs only in a build directory whose CMakeCache.txt has that build's cache
+variables, with that build's environment. Each comma-separated filter of
 "cases" must select a test case (doctest --count); a mutant with one that does
 not is reported no_case and not run. A mutant whose find is not in its file
 exactly once is reported stale (see find_replace for line breaks). The
@@ -31,6 +33,7 @@ Exit status: 0 when every selected mutant is killed, 1 otherwise, 2 on a baselin
 import argparse
 import functools
 import json
+import os
 import re
 import subprocess
 import sys
@@ -40,6 +43,8 @@ import find_replace
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 CATALOG = Path(__file__).resolve().with_name("mutations.json")
+BUILDS = Path(__file__).resolve().with_name("builds.json")
+DEFAULT_BUILD = "test"
 
 
 def run(command, timeout):
@@ -115,6 +120,22 @@ def mutants_without_case(mutants, count):
     return unmatched
 
 
+def cache_entries(text):
+    """{name: value} of a CMakeCache.txt's entries (NAME:TYPE=VALUE lines)."""
+    entries = {}
+    for line in text.splitlines():
+        match = re.match(r"^([^#/][^:=]*):[A-Z_]+=(.*)$", line)
+        if match:
+            entries[match.group(1)] = match.group(2)
+    return entries
+
+
+def build_mismatches(build, cache):
+    """The cache variables of `build` (a builds.json entry) that `cache` lacks or sets otherwise, as messages."""
+    return [f"{name} is {cache[name]!r}, the build needs {value!r}" if name in cache else f"{name} is not set, "
+            f"the build needs {value!r}" for name, value in build["cache"].items() if cache.get(name) != value]
+
+
 def check_key(mutant):
     if "command" in mutant:
         return "command|" + mutant.get("target", "") + "|" + "\0".join(mutant["command"])
@@ -129,6 +150,16 @@ def command_part(part, build_dir, cmake):
     if part.startswith("{exe:") and part.endswith("}"):
         return str(executable(build_dir, part[len("{exe:"):-1]))
     return part.replace("{build}", build_dir.as_posix())
+
+
+def file_by_file(mutants):
+    """The mutants in a row per file, each file where it first appears: a restore changes that file back, so the next
+    mutant of the same file rebuilds only its dependants once, not once per switch between files
+    (v8-arch-gyo2-harness-mutation-cost 4.1)."""
+    first = {}
+    for index, mutant in enumerate(mutants):
+        first.setdefault(mutant.get("file"), index)
+    return sorted(mutants, key=lambda mutant: first[mutant.get("file")])
 
 
 def check(mutant, build_dir, cmake):
@@ -152,13 +183,27 @@ def main():
     parser.add_argument("--catalog", default=str(CATALOG))
     args = parser.parse_args()
     build_dir = (REPOSITORY / args.build_dir).resolve()
-    mutants = json.loads((REPOSITORY / args.catalog).read_text(encoding="utf-8"))["mutants"]
+    catalog = json.loads((REPOSITORY / args.catalog).read_text(encoding="utf-8"))
+    mutants = catalog["mutants"]
+    # A catalog run in a build it was not written for would report its mutants survived, not misrun.
+    name = catalog.get("build", DEFAULT_BUILD)
+    builds = json.loads(BUILDS.read_text(encoding="utf-8"))["builds"]
+    if name not in builds:
+        print(f"baseline build {name!r} is not one of {BUILDS.name}: {', '.join(sorted(builds))}")
+        return 2
+    cache_file = build_dir / "CMakeCache.txt"
+    mismatches = build_mismatches(builds[name], cache_entries(cache_file.read_text(encoding="utf-8", errors="replace"))
+                                  if cache_file.is_file() else {})
+    if mismatches:
+        print(f"baseline build {name!r} does not match {cache_file}: " + "; ".join(mismatches))
+        return 2
+    os.environ.update(builds[name]["env"])
     if args.only:
         mutants = [m for m in mutants if m["id"] in args.only]
     skipped = [m for m in mutants if m.get("platforms") and not sys.platform.startswith(tuple(m["platforms"]))]
     for mutant in skipped:
         print(f"{mutant['id']}: skipped (runs on {', '.join(mutant['platforms'])}; this is {sys.platform})")
-    mutants = [m for m in mutants if m not in skipped]
+    mutants = file_by_file([m for m in mutants if m not in skipped])
     for mutant in {check_key(m): m for m in mutants}.values():
         status, output = check(mutant, build_dir, args.cmake)
         if status != "passed":

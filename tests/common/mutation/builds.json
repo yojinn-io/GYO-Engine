@@ -1,0 +1,31 @@
+{
+ "version": 1,
+ "description": "The builds a mutation catalog can ask for (its optional top-level \"build\", \"test\" when left out): the configure preset, the cache variables set on top of it and the environment the checks run in. run_mutations.py refuses to run a catalog in a build directory whose CMakeCache.txt disagrees with its build's cache variables, and sets its environment; container_run.py builds each selected build once in the seed (build/target/_build/<build>; a build other than test only for the targets its mutants name). The compiler cache is not part of a build: container_run.py sets it for every build (v8-arch-gyo2-harness-mutation-cost 4.2, 4.4).",
+ "builds": {
+  "test": {
+   "preset": "test",
+   "cache": {},
+   "env": {}
+  },
+  "tsan": {
+   "preset": "test",
+   "cache": {
+    "CMAKE_C_FLAGS": "-fsanitize=thread",
+    "CMAKE_CXX_FLAGS": "-fsanitize=thread",
+    "GYO_GAMES": ""
+   },
+   "env": {
+    "TSAN_OPTIONS": "ignore_interceptors_accesses=0"
+   }
+  },
+  "asan": {
+   "preset": "test",
+   "cache": {
+    "CMAKE_C_FLAGS": "-fsanitize=address",
+    "CMAKE_CXX_FLAGS": "-fsanitize=address",
+    "GYO_GAMES": ""
+   },
+   "env": {}
+  }
+ }
+}
