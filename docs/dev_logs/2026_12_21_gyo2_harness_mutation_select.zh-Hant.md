@@ -120,5 +120,11 @@
 - `or-skeleton-after-units`（`orchestration_mutations.json`，`Product.cpp`）：fc88e011d 只改了 `find` 範圍內兩行註解，程式沒動。`find` 和 `replace` 裡的註解換成現在的文字。
 - Mac（`706651160` 加上這次的改寫，未 commit 時跑）：4／5 killed（`stale-fix-mac.jsonl`、`stale-fix-mac-net.log`、`stale-fix-mac-orch.log`）。殺手：`wt-f-refused-sent` 是 F3、`wg-peer-ready-before-asked` 是 G16、`wt-f-refused-told-ready` 是 F1、`or-skeleton-after-units` 是 O-4。
 - `wg-pause-skipped` 存活：原本殺它的 G12 `[wg-g12-not-sent]`（e29a4a77b 加的，`world-generation-gate-merge-approval.zh-Hant.md` 第 258 行）在 e04c572d8（修訂 2）被拿掉。現在的 G12 只看伺服器訊息的計數；G1 的 `[wg-g1-no-values]` 只涵蓋「要的是舊世代」，沒有涵蓋「從沒要過」。補回斷言在下一個 commit。
+- **補回 G12 `[wg-g12-not-sent]`**（主會話 12-22 選 B；獨立 commit）：
+  - 經過：e29a4a77b 為了殺 `wg-pause-skipped` 加了這條斷言（「要之前什麼都沒送」，看 `valuePartsSent` 和 `serverMessagesSent`）。e04c572d8（修訂 2）把 G12 改寫成「ready 前寫的伺服器訊息丟掉並計數」，整個測試案例換掉，這條斷言跟著消失。修訂 2 的宣告只改了伺服器訊息的處理，沒有說值和結構可以送給還沒要過的 Peer（主會話查 `2aba71e9f^` 的 `world-generation-gate-declaration-r2.zh-Hant.md` 第 41、267 行）。所以這是改寫時順帶刪掉的保護，不是決定。
+  - 補回的寫法照現在的機制：`heldUntilAsked` 已經不存在，改成在等 Peer 要求的迴圈裡，每一幀開始時只要 `AskedGenerationOf` 還是 nullopt，就檢查 `valuePartsSent` 和 `structuresSent` 都是 0。伺服器訊息那一半由 `[wg-g12-counted]` 守，不再放進這條。
+  - 只收緊，沒有放寬：只加一條 CHECK（和一條 `REQUIRE(unasked > 0)`，確認真的有檢查到），原有的斷言一條都沒動；等待的條件和原本相同，只是從 `for` 的一行展開成迴圈本體。
+  - 原程式通過：`gyo_net_tests` 的 G12 連跑 3 次都通過，整個 `gyo_net_tests` 313／313 通過。
+  - 殺掉突變：`wg-pause-skipped` 在 Mac 上 killed（`g12-not-sent-mac.jsonl`、`g12-not-sent-mac.log`，head `ff4eeaa8c` 加上這次的測試，未 commit 時跑）。手動套上突變跑 G12，294 條斷言只有 `[wg-g12-not-sent]` 失敗（`g12-not-sent-mutant-output.txt`）。
 
 <!-- 待補：L1 -->
