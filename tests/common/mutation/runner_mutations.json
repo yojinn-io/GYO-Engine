@@ -603,8 +603,8 @@
         "container-run-step-environment (dev_log 2026-12-13)"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "                     \"tests\": {i: [t[\"name\"] for t in checked[i]] for i in part}}\n",
-      "replace": "                     \"tests\": {i: [] for i in part}}\n",
+      "find": "                     \"start\": stamp(), \"tests\": {i: [t[\"name\"] for t in checked[i]] for i in part}}\n",
+      "replace": "                     \"start\": stamp(), \"tests\": {i: [] for i in part}}\n",
       "expect": "(?:FAIL|ERROR): test_the_record_names_the_tests_that_decided_each_step",
       "command": [
         "{python}",
@@ -1046,6 +1046,490 @@
       "find": "    return reserved.memory_gib if taken_cpus + reserved.cpus <= cpus else 0",
       "replace": "    return reserved.memory_gib",
       "expect": "(?:FAIL|ERROR): test_a_seed_the_local_check_cannot_run_beside_keeps_only_the_hosts_memory",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-runner-writes-no-ledger",
+      "what": "the runner opens its ledger but writes no line, so a run leaves an empty ledger and every outcome looks recorded",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.1"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "                file.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + \"\\n\")",
+      "replace": "                pass",
+      "expect": "(?:FAIL|ERROR): test_every_mutant_run_is_one_line_with_the_runners_own_outcome",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-killed-by-counts-a-message",
+      "what": "a test case that only logged a MESSAGE or WARN counts as a killer, so killed_by names cases that passed",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.2"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "        if name and FAILURE.search(block):",
+      "replace": "        if name:",
+      "expect": "(?:FAIL|ERROR): test_a_case_that_only_logged_a_message_did_not_fail",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-seconds-swapped",
+      "what": "the build and the test seconds change places, so the cost of a build is counted as the cost of a test",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.1"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "    return Check(status, output, build_seconds, test_seconds)",
+      "replace": "    return Check(status, output, test_seconds, build_seconds)",
+      "expect": "(?:FAIL|ERROR): test_a_target_build_and_its_test_are_timed_apart",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-collect-keeps-no-ledger",
+      "what": "collect leaves the segments' ledgers in the volume, so a Linux run is never in the history",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.3"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    summary[\"ledger\"] = gather_ledger(state, plan, records)",
+      "replace": "    summary[\"ledger\"] = None",
+      "expect": "(?:FAIL|ERROR): test_collect_puts_the_ledger_beside_the_runs_and_names_it_in_the_summary",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-snapshot-unsorted",
+      "what": "the snapshot keeps the order the results came in, so a milestone's diff moves lines that did not change",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "for field in STABLE} for item in sorted(merged)",
+      "replace": "for field in STABLE} for item in merged",
+      "expect": "(?:FAIL|ERROR): test_one_sorted_line_per_mutant_with_the_stable_fields_only",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-snapshot-unstable-fields",
+      "what": "the snapshot keeps every field of a run (head, time, seconds), so every line changes at every milestone",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "    lines = [{field: merged[item].get(field) for field in STABLE}",
+      "replace": "    lines = [dict(merged[item])",
+      "expect": "(?:FAIL|ERROR): test_one_sorted_line_per_mutant_with_the_stable_fields_only",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-snapshot-takes-unmerged-heads",
+      "what": "results of a head that never reached master enter the snapshot, so a branch's state is recorded as the project's",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "        (taken if record[\"head\"] and commits.merged(record[\"head\"]) else left_out).append(record)",
+      "replace": "        taken.append(record)",
+      "expect": "(?:FAIL|ERROR): test_a_head_not_merged_is_left_out",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-snapshot-latest-by-time-only",
+      "what": "a rerun of an older head written later replaces the result of a newer head",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "    chosen = latest(taken, lambda r: (commits.time(r[\"head\"]), r[\"time\"]))",
+      "replace": "    chosen = latest(taken)",
+      "expect": "(?:FAIL|ERROR): test_the_latest_head_wins_even_when_an_older_head_was_run_later",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-miss-rate-counts-unchanged-lines",
+      "what": "a test gap on a line no change touched counts against the selection, though no selection could have picked it",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.5"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "        if not span or not span & changed_lines(since, until, mutant[\"file\"], root):",
+      "replace": "        if not span:",
+      "expect": "(?:FAIL|ERROR): test_the_misses_counted_by_hand",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-miss-rate-keeps-prs-without-ledger",
+      "what": "a gap only pull requests without a ledger touched counts as missed, though no selection ran there",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.5"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "        elif not set(item[\"by\"]) & with_ledger:",
+      "replace": "        elif False:",
+      "expect": "(?:FAIL|ERROR): test_the_misses_counted_by_hand",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-miss-rate-ledger-by-any-head",
+      "what": "every pull request counts as having a ledger, whatever heads the ledgers ran at",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.5"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "    with_ledger = {number for _, number, commits in prs if commits & heads}",
+      "replace": "    with_ledger = {number for _, number, commits in prs}",
+      "expect": "(?:FAIL|ERROR): test_a_ledger_head_outside_every_pull_request_gives_none_a_ledger",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-unclassified-by-time-only",
+      "what": "the survivors to classify are taken by write time alone, so a rerun of the base written after the head's run hides a survivor of the head",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "    results = latest([r for path in run_files(directory) for r in read_lines(path)],\n                     lambda r: (commits.time(r[\"head\"]), r[\"time\"]))",
+      "replace": "    results = latest([r for path in run_files(directory) for r in read_lines(path)])",
+      "expect": "(?:FAIL|ERROR): test_a_base_rerun_written_later_does_not_hide_the_heads_survivor",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-miss-rate-any-ledger-ran",
+      "what": "any ledger that ran a gap counts as its selection, the milestone's whole run included, so no gap is ever missed",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.5"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "        if any(key(record) in ran[number] for number in item[\"by\"]):",
+      "replace": "        if any(key(r) == key(record) for r in ledgers):",
+      "expect": "(?:FAIL|ERROR): test_only_the_ledgers_of_the_pull_requests_that_changed_the_line_count_as_run",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-snapshot-skipped-replaces-previous",
+      "what": "a run that skipped a mutant replaces the previous snapshot's result of it, so a Linux milestone erases what only the Mac or Windows ran",
+      "guards": [
+        "harness-mutation-ledger-declaration 12"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "        if record[\"outcome\"] in NOT_RUN and item in merged:\n            continue\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_a_skipped_run_does_not_replace_the_previous_snapshots_result",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-killed-by-counts-excused",
+      "what": "a should_fail, may_fail or expected_failures case whose asserts failed as marked counts as a killer, though doctest marks it as not failed",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.2"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "    return sorted(failed - excused)",
+      "replace": "    return sorted(failed)",
+      "expect": "(?:FAIL|ERROR): test_a_case_that_failed_as_it_was_marked_to_did_not_fail",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-collect-ledger-failure-stops-judgement",
+      "what": "a ledger collect cannot write stops collect before the summary is written, so the ledger decides whether a run is judged",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.3"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    except OSError as error:\n        # The ledger counts and never decides: the judgement is written without it.",
+      "replace": "    except ValueError as error:\n        # The ledger counts and never decides: the judgement is written without it.",
+      "expect": "(?:FAIL|ERROR): test_a_ledger_that_cannot_be_written_leaves_the_judgement_written",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-runner-crashes-without-git",
+      "what": "the runner crashes where there is no git, so the ledger changes the runner's exit",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.1"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "    except OSError:\n        return None\n    return done.stdout.strip() if done.returncode == 0 else None",
+      "replace": "    except ValueError:\n        return None\n    return done.stdout.strip() if done.returncode == 0 else None",
+      "expect": "(?:FAIL|ERROR): test_no_git_is_no_line_not_a_crash",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-snapshot-admits-changed-entry",
+      "what": "a result of an entry changed since (another find, cases or expect) enters the snapshot as the result of the entry there is",
+      "guards": [
+        "harness-mutation-ledger-declaration 12"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "        if self.entries_at(record[\"head\"]).get(item) != entry:",
+      "replace": "        if False:",
+      "expect": "(?:FAIL|ERROR): test_a_record_of_an_entry_changed_since_is_not",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-snapshot-admits-other-build",
+      "what": "a result of another build than the catalog asks for (a tsan catalog run in the test build) enters the snapshot",
+      "guards": [
+        "harness-mutation-ledger-declaration 12"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "        if record.get(\"build\") != self.builds.get(record[\"catalog\"]):",
+      "replace": "        if False:",
+      "expect": "(?:FAIL|ERROR): test_another_build_or_platform_is_not",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-snapshot-admits-other-platform",
+      "what": "a result of a platform the mutant does not run on (where it is equivalent or not built) enters the snapshot",
+      "guards": [
+        "harness-mutation-ledger-declaration 12"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "        if entry.get(\"platforms\") and not (system and system.startswith(tuple(entry[\"platforms\"]))):",
+      "replace": "        if False:",
+      "expect": "(?:FAIL|ERROR): test_another_build_or_platform_is_not",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-snapshot-keeps-excluded",
+      "what": "the records the catalogs do not admit are counted as excluded and still taken",
+      "guards": [
+        "harness-mutation-ledger-declaration 12"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "        taken = admitted\n",
+      "replace": "        taken = taken\n",
+      "expect": "(?:FAIL|ERROR): test_a_record_the_catalogs_do_not_admit_is_left_to_its_ledger",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-platforms-differ-unlisted",
+      "what": "results of one head that differ by platform are not listed, so the snapshot keeps one of them unseen",
+      "guards": [
+        "harness-mutation-ledger-declaration 12"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "    return sorted([*item] for item, per in outcomes.items()\n                  if len(per) > 1 and len({frozenset(v) for v in per.values()}) > 1)",
+      "replace": "    return []",
+      "expect": "(?:FAIL|ERROR): test_results_that_differ_by_platform_at_one_head_are_listed",
       "command": [
         "{python}",
         "-B",

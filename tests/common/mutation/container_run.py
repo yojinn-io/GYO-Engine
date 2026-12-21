@@ -26,7 +26,9 @@ Subcommands, run from this checkout (results go to <evidence>/<name>/, by defaul
             merge base with --base-ref) and write plan.json; reads git only
   start     make the image if the host lacks it, build the commit, copy it per segment, start the segments (run.json)
   wait      block until every segment has stopped (docker wait); --timeout-hours stops them when it runs out
-  collect   fetch every segment's logs, judge whether the run counts, write summary.json and summary.txt
+  collect   fetch every segment's logs, judge whether the run counts, write summary.json and summary.txt, and put
+            the segments' ledgers together in <evidence>/mutation-history/<branch>/<name>.jsonl (the branch the plan
+            was made on), the ledger run_mutations.py keeps of each mutant run
   estimate  predict a plan's time from a sample run's per-mutant times
   classify  rerun the mutants that were not killed, alone at the head and alone at the base, and classify each
   clean     remove the containers and volumes of a name and of its classify reruns
@@ -401,8 +403,8 @@ def output(command):
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
-def git(*arguments):
-    return output(["git", "-C", str(REPOSITORY), *arguments])
+def git(*arguments, root=REPOSITORY):
+    return output(["git", "-C", str(root), *arguments])
 
 
 def evidence_root():
@@ -410,13 +412,13 @@ def evidence_root():
     return common.parent / "build" / "evidence"
 
 
-def catalogs_at(commit, builds=False):
-    """{catalog path: mutants} of the tracked mutation catalogs at a commit; with `builds`, also {catalog path: the
-    build it asks for}."""
+def catalogs_at(commit, builds=False, root=REPOSITORY):
+    """{catalog path: mutants} of the tracked mutation catalogs at a commit of the repository at `root`; with
+    `builds`, also {catalog path: the build it asks for}."""
     found, asked = {}, {}
-    for path in git("ls-tree", "-r", "--name-only", commit).splitlines():
+    for path in git("ls-tree", "-r", "--name-only", commit, root=root).splitlines():
         if path.endswith(".json") and "mutations" in Path(path).name:
-            data = json.loads(git("show", f"{commit}:{path}"))
+            data = json.loads(git("show", f"{commit}:{path}", root=root))
             if isinstance(data, dict) and isinstance(data.get("mutants"), list):
                 found[path] = data["mutants"]
                 asked[path] = data.get("build", DEFAULT_BUILD)
@@ -480,7 +482,9 @@ def make_plan(state, head, base, scope, only=None):
                         and not any(p.startswith("linux") for p in by_id[c][i]["platforms"])]
                     for c, ids in selection.items()}
     catalog_builds = {c: json.loads(git("show", f"{head}:{c}")).get("build", DEFAULT_BUILD) for c in selection}
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
     plan = {"name": state.name, "head": head, "base": base, "scope": scope, "selection": selection,
+            "branch": "detached" if branch == "HEAD" else branch,
             "catalog_builds": catalog_builds, "builds": builds_of(head, catalog_builds, by_id),
             "groups": {c: {i: group(by_id[c][i]) for i in ids} for c, ids in selection.items()},
             "files": {c: {i: by_id[c][i].get("file", "") for i in ids} for c, ids in selection.items()},
@@ -632,6 +636,7 @@ def collect(docker, state):
         return (state.directory / f"seg{index}" / "out" / name).read_text(encoding="utf-8", errors="replace")
 
     summary = judge(plan, run_record, records, logs)
+    summary["ledger"] = gather_ledger(state, plan, records)
     versions = state.directory / "seed" / "seed" / "versions.json"
     summary["versions"] = json.loads(versions.read_text(encoding="utf-8")) if versions.exists() else None
     state.save("summary.json", summary)
@@ -639,6 +644,26 @@ def collect(docker, state):
     (state.directory / "summary.txt").write_text(text, encoding="utf-8")
     print(text, end="")
     return summary
+
+
+def gather_ledger(state, plan, records):
+    """Put the segments' ledgers together, segment by segment, in <evidence>/mutation-history/<branch>/<name>.jsonl
+    (v8-arch-gyo2-harness-mutation-ledger 4.3), and return that path; None when no segment kept one (a commit whose
+    runner keeps none)."""
+    parts = [state.directory / f"seg{index}" / "out" / r["ledger"]
+             for index, record in enumerate(records) if record for r in record["runs"] if r.get("ledger")]
+    parts = [part for part in parts if part.exists()]
+    if not parts:
+        return None
+    path = state.root / "mutation-history" / plan.get("branch", "detached") / f"{state.name}.jsonl"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(part.read_text(encoding="utf-8") for part in parts), encoding="utf-8")
+    except OSError as error:
+        # The ledger counts and never decides: the judgement is written without it.
+        print(f"ledger: cannot write {path} ({error}); this run is not recorded")
+        return None
+    return path.as_posix()
 
 
 def summary_text(plan, summary):
@@ -776,13 +801,22 @@ def gpu_environment(icd_directory, runtime_directory):
             "VK_ICD_FILENAMES": str(icds[0]), "XDG_RUNTIME_DIR": str(runtime_directory)}
 
 
-def runner_command(catalog, ids, gpu, directory):
-    """One run_mutations.py run over `ids` of `catalog`; for the GPU step under its own Xvfb (xvfb-run is a child of
-    the segment, never PID 1). -u: the runner's lines come as they are printed, so each one's time stamp is when it was
-    printed."""
+def runner_command(catalog, ids, gpu, directory, ledger=None):
+    """One run_mutations.py run over `ids` of `catalog`, keeping its ledger in `ledger` when given; for the GPU step
+    under its own Xvfb (xvfb-run is a child of the segment, never PID 1). -u: the runner's lines come as they are
+    printed, so each one's time stamp is when it was printed."""
     display = ["xvfb-run", "-a", "-s", SCREEN] if gpu else []
     return [*display, sys.executable, "-B", "-u", "tests/common/mutation/run_mutations.py",
-            "--build-dir", directory, "--catalog", catalog, "--only", *ids]
+            "--build-dir", directory, "--catalog", catalog, *(["--ledger", str(ledger)] if ledger else []),
+            "--only", *ids]
+
+
+def keeps_ledger(source):
+    """Whether the checkout's run_mutations.py takes --ledger: a commit from before the ledger (a base rerun) runs
+    without one."""
+    done = subprocess.run([sys.executable, "-B", "tests/common/mutation/run_mutations.py", "--help"], cwd=source,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    return "--ledger" in done.stdout
 
 
 def doctest_filters(text):
@@ -876,6 +910,7 @@ def segment(index):
     record = {"index": index, "head": head, "runs": [], "finished": False}
     # One listing per build tree and test directory, shared by the catalogs of one build.
     listing = functools.cache(functools.partial(ctest_tests, source))
+    ledgers = keeps_ledger(source)
     for catalog, ids in task["segments"][index].items():
         mutants = {m["id"]: m for m in json.loads((source / catalog).read_text(encoding="utf-8"))["mutants"]}
         directory = build_dir(builds.get(catalog, DEFAULT_BUILD))
@@ -885,12 +920,14 @@ def segment(index):
             environment = "gpu" if gpu else "cpu"
             log = re.sub(r"[^A-Za-z0-9]+", "_", catalog) + f"_{environment}.log"
             # Which CTest tests decided each mutant's step (none: a script, or no test runs its executable).
-            entry = {"catalog": catalog, "environment": environment, "ids": part, "log": log, "start": stamp(),
-                     "tests": {i: [t["name"] for t in checked[i]] for i in part}}
+            ledger = log[:-len(".log")] + ".jsonl" if ledgers else None
+            entry = {"catalog": catalog, "environment": environment, "ids": part, "log": log, "ledger": ledger,
+                     "start": stamp(), "tests": {i: [t["name"] for t in checked[i]] for i in part}}
             variables = {**os.environ, **(gpu_environment(ICD_DIRECTORY, runtime) if gpu else {})}
             with open(out / log, "w", encoding="utf-8") as file:
                 file.write(f"[{stamp()}] started {catalog} ({len(part)} mutants, {environment} step)\n")
-                runner = subprocess.Popen(runner_command(catalog, part, gpu, directory), cwd=source, env=variables,
+                runner = subprocess.Popen(runner_command(catalog, part, gpu, directory, ledger and out / ledger),
+                                          cwd=source, env=variables,
                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                           errors="replace")
                 for line in runner.stdout:

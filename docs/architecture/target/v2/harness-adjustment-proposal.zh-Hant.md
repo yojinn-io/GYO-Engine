@@ -880,6 +880,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
 | **每次跑一個 JSON Lines 檔** | **採用**。追加、不改；每個 PR 只新增自己的檔，不會衝突 |
 
 - **逐 PR 的檔**：放主 checkout 的 `build/evidence/mutation-history/<批次代號>/<run>.jsonl`（不追蹤，和現在證據的放法一樣）；Linux 主機跑的由佇列卡帶回同一路徑。里程碑時併進快照後可以刪。
+  - 實作時改成 `<分支名>/<時刻>-<head>.jsonl`（runner 不知道批次代號；主會話 12-21 同意）。判斷一個 PR 有沒有台帳，看台帳的 `head` 是否落在該 PR 的 commit 範圍，不看目錄名。見 `harness-mutation-ledger-declaration.zh-Hant.md` 第 4.1、4.5 節與第 6 節 Q2。
 - **git 只放里程碑快照**（主會話 12-19 判：現在就採用，不等停止條件）：`tests/common/mutation/history/snapshot.jsonl`，每個突變一筆，依 (`catalog`, `id`) 排序，原地覆寫；另附計數彙總 `summary.json`。
   - 理由：逐 PR 的檔一旦進 git，歷史就縮不回來（一年約 40 MB）；它們的用途是里程碑校準，不需要在每個 PR 裡審。
   - `killed_by` 從快照取就夠：快照之後才改的測試，本來就會被 select 的第 3 種（殺它的測試被改過的）選到；快照之後新加的突變沒有紀錄，照舊用 glob。

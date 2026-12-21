@@ -64,3 +64,16 @@ find と replace は LF で書く。CRLF だけのファイル（Windows の `co
 
 時間がかかるので、Linux 主機の docker 容器で走らせる：`container_run.py`（使い方は先頭の docstring。`plan` → `start` → `wait` → `collect` → `classify` → `clean`）。
 既定の範囲は `changed-files`：PR の diff にある `file` のミュータントと、その線で加えた・変えたミュータント（`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md` 第 3 節、使用者 2026-12-09 決定）。
+
+## 結果の台帳（`v8-arch-gyo2-harness-mutation-ledger`）
+
+- `run_mutations.py` は、走らせたミュータントごとに一行の JSON を書く（skipped、stale、no_case も含む）。
+  - 置き場所：主 checkout の `build/evidence/mutation-history/<ブランチ名>/` の下（git では追跡しない）。
+  - `container_run.py collect` は、Linux の各段の台帳を同じ場所に持ち帰る。
+  - 台帳は数えるためだけのもので、判定は変えない。書けなかったときは警告を出し、結果も終了コードもそのまま。
+- `killed_by`：killed になった doctest 型のミュータントについて、失敗した Test case の名前を doctest の出力から読む。`command` 型と `expect_build_failure` 型は空。
+- 生き残ったミュータントの分類は、カードが `ledger.py classify` で書く。分類は `test-gap`、`equivalent`、`filterable`、`out-of-contract` のどれか。
+  まだ分類していないものは `ledger.py unclassified` で一覧できる。
+- 里程碑では次のものを作る。
+  - `ledger.py snapshot`：`tests/common/mutation/history/snapshot.jsonl` と `summary.json`。ミュータントごとに一行で、安定した欄だけを持つ。master に合併済みの head の結果だけを使う。
+  - `ledger.py miss-rate`：漏抓率。ある PR に台帳があるかどうかは、台帳の `head` がその PR の commit の範囲にあるかで判断する。ディレクトリ名では判断しない。
