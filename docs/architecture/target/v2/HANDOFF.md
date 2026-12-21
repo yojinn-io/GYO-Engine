@@ -6,15 +6,15 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 
 ## 現況
 
-（2026-12-21 主會話更新；master `8e0eb05f6`）
+（2026-12-21 主會話更新；master `ba22123fd`）
 
 - **方針**：harness 調整進行中（方案 #528 第 10.5 節的順序）。新功能延到 harness 之後：#518、尋路、任務白板、Boss、寶箱、解謎、場景編輯器、設定頁重整＋開發者模式、#429 門研究。12-16 列的卡在搬 master（#539）前都已合併；那時的現況在封存檔。
-- **harness 已合併**：#545 hooks、#546 dead-refs、#548 push 關卡重導向、#549 process-doc（流程文件 `card-flow.zh-Hant.md`、`tools/merge_step.py`、文件段改成擋）、#550 resident-trim、#551 handoff-split。里程碑 8/23（`merge_step.py milestone`）。
-- **harness 進行中**（任務卡 `local_df346455`）：P8 重估其餘各批；P4 `pr_timing` 另開 PR（不是規則類）；之後 mutation-cost → mutation-ledger → mutation-select。
-- **記憶整理**（12-21 使用者核准）已完成：衝突 10 處已改；73 條搬進 `memory/_archive/`（已併進 repo 或過時）、6 組重複已合併；索引 35 KB → 13.7 KB（台帳上限 15 KB）。
-- **等回報**：圖書管理員（`docs/architecture/README.md` 固定節、`docs/checkup/documentation/README.md` :14、:16、:17 的 docs PR）；風紀委員（gearbox 原則 1 的照合）。
+- **harness 已合併**：#545 hooks、#546 dead-refs、#548 push 關卡重導向、#549 process-doc（流程文件 `card-flow.zh-Hant.md`、`tools/merge_step.py`、文件段改成擋）、#550 resident-trim、#551 handoff-split、#555 P4 `pr_timing`（含 P8 重估）、#556 mutation-cost（按檔分段、共用 ccache volume `gyo-ccache`、編譯失敗樣本改成 CTest、`builds.json`；tsan 清單只在 Mac 跑，Mac 補跑 5/5 killed）。里程碑 10/23（`merge_step.py milestone`）。
+- **harness 進行中**（任務卡 `local_df346455`）：下一批 mutation-ledger（先送事前宣告），之後 mutation-select → cold-store；P8 重估這三批合計 32～47 h。
+- **記憶整理**（12-21 使用者核准）已完成：衝突 10 處已改；73 條搬進 `memory/_archive/`（已併進 repo 或過時）、6 組重複已合併；索引 35 KB → 13.7 KB（台帳上限 15 KB）。架構健檢會話的記憶檔（約 72 KB、大半過時）：使用者 12-21 指示由那個會話下次開工時自己整理，提示寫在它的記憶檔開頭。
+- **等回報**：目前沒有（圖書管理員的固定節 #553 已合併；風紀委員的 gearbox 原則 1 照合已結案）。
 - **開著的 PR**：#518、#429 延後。
-- **push 關卡**：只提示、不擋（`gate.blocking=false`），等 mutation-cost 的 Linux ccache 讓冷建置 <20 min；文件段已改成會擋（記成不通過）。
+- **push 關卡**：只提示、不擋（`gate.blocking=false`）。Linux 段有 ccache 後熱建置 283 s（冷建置 1844 s 只在快取清空時）；Mac 新工作樹首次建置還沒量，改擋與否見批次表〈後續小事〉「Mac 的 ccache base_dir」。文件段已改成會擋（記成不通過）。
 - **Linux 主機**：空；主會話排程。
 - **合併**：照 `card-flow.zh-Hant.md` 第 5 節（第 1 步：rule-class＋文件段 0 條）；規則類每次等使用者「合併」；合併後主會話工作樹與主 checkout 都跟上 origin/master。
 - **等使用者的**：目前沒有。
