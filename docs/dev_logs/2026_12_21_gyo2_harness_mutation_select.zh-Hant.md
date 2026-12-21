@@ -14,7 +14,7 @@
 - **`container_run.py`**：`plan` 預設 scope `change`，加 `--build-dir`、`--cmake`、`--clause`、`--no-reuse`；`--base-ref` 預設讀 `refs/remotes/origin/HEAD`，沒設就停（(c)）；自動產生的清單放進 `plan.json` 的 `generated`，seed clone 之後寫進 `build/mutation-select/auto_mutations.json`，段照一般清單跑；`classify` 的重跑帶著它；自前 runner 的清單在所有 scope 都排除並列出（(a)）。
 - **`run_mutations.py`**：`--selection FILE`（和 `--only` 互斥；審查前是 `--changed-since BASE`，Q8-A 改掉）只跑選取檔裡這份清單的 id，每條印出理由；台帳的 `operator`、`line_sha` 取自條目；清單頂層有 `name` 時台帳以它當 `catalog`。
 - **共用的 helper** 放在葉模組 `tests/common/mutation/catalogs.py`（`is_catalog`、`catalogs_at`、doctest 的篩選拆分、`own_runner`、`default_base_ref`、選項定義）；`container_run.py start` 把它和 `container_run.py` 一起送進容器（審查前放在 `container_run.py`，Q7-A 改掉；宣告第 13 節）。
-- **清單修正**：(b) `od-win-connreset-on` 的 `platforms` `windows` → `win32`（收緊：原本哪裡都跳過，改後在 Windows 跑）；〈後續小事〉:162(b) 兩份清單 `description` 的 `python3 -I -B` → `python3 -B`（只改說明）。
+- **清單修正**：(b) `od-win-connreset-on` 的 `platforms` `windows` → `win32`（收緊：原本哪裡都跳過，改後在 Windows 跑；但 Windows 上未執行（沒有 Windows 本機），會不會被殺掉留待里程碑的全量執行確認）；〈後續小事〉:162(b) 兩份清單 `description` 的 `python3 -I -B` → `python3 -B`（只改說明）。
 - **速度**：#510 的選取原本 240 s，其中 Q2-A 的逐名 `git grep` 152 s、逐檔 `git show` 20 s。改成一次 `git grep -l` 加一次 `cat-file --batch` 讀字、常駐一個 `cat-file --batch` 讀 blob、萬用字元的 regex 快取之後，重放每個 PR 8～18 s（含讀建置模型與舊選取，整支 20～30 s）。
 
 ## 實作中的停止與決定
@@ -29,6 +29,20 @@
 - 檢證者（`verifier.md`、`verifier/`）：用實際資料確認判定變更的說明（第 5 節第 2、3 步的「舊選、新不選」與停止條件）。
 - 索引：`review-index.md`（每條指摘的處置）。主會話 12-21 判 Q7-A、Q8-A、Q10、Q11、Q12，F1、F2、S1、A1 照提案修；Q6、Q9 交使用者，使用者 12-21 定 Q6-A（card-flow 第 4.3 節改在本 PR）、Q9-A 最小版（`selection.py` 的語言物件 `Cxx`）。處置都寫在宣告第 13 節〈審查後的修訂〉。
 - 缺陷 F1、S1 與審查指出的行為差異（F2、Q10、Q11、Q12）都先寫失敗的測試（修之前在 `test_selection.py` 失敗：沿用不是空的、順序沒變、自備 runner 被報錯），再修。
+
+### 第 2 輪：差異審查（`bd83d2ef7..fe980bb50`，主會話 12-22 要求；card-flow 第 3 節要審查排在最後一次 L1 之前）
+
+- 範圍：第 1 輪之後加進來的程式（`e9cdd0611` 起的非 merge commit；merge `97ab7436e` 帶進來的 master 只有文件，不在範圍）。
+- 純淨 Code Review（`review-pure-2.md`，`pure-code-reviewer`，Opus／high，prompt 只寫範圍與檔案清單）：Tool，不是 Engine 的機構，照 navigator 用 Opus。
+- 設計審查（`review-design-2.md`，Opus／high）：對照宣告第 13 節的修訂與本 dev_log〈缺陷〉。
+- 處置（主會話 12-22 判 Q1、Q2，其餘照提案）：
+  - 改程式（各先寫失敗的測試，見〈缺陷〉）：A1 條款層的條目落在改動行上也算涵蓋那一行（兩份都指出）；A2 `ls-tree -z`（純淨審查；審查者說會丟 `TypeError`，查證後是靜默略過）。
+  - 只改文件：宣告第 9、11 節的 5 條加註「已由第 13 節取代」；第 13 節 F2 那句照程式改寫（沿用與 S1 都用 linux，target 是否存在看 Mac 的建置；Q2：S1 維持用 linux，限界寫清楚）；Q9-A「選取只經由它」改成「自動產生這一側只經由它」；Q11 照程式改寫；Q10 補「條款層也交給沿用」；`operator_order` 註明只擋拼錯、漏寫＝停用；本 dev_log 5.6 補 `sel-base-ref-fallback`。
+  - 不改，理由：
+    - runner 不核對選取檔的 `head`（純淨審查列高，設計審查列不需處理）：AGENTS §3「不加防誤用的 guard」；台帳記的是在這個 head 實際跑的結果，結果本身不是假的。
+    - `target_of` 移出語言物件（純淨審查）：「四個點」含 `target_of` 是使用者 12-21 的 Q9-A 決定。
+    - G12 的 `unasked` 改成 `REQUIRE(!asked())`（純淨審查）：只是可讀性。
+  - 列進〈後續小事〉候選：見下面〈後續小事〉的 8 條（platform 由 BuildModel 自己帶，與 7 條重構）。
 
 ## 缺陷（照「重現 → 失敗的測試 → 修」）
 
@@ -73,7 +87,7 @@
 - `test_selection.py`（新，45 條）：改動行、刪除點的上下兩行、`find` 不是一處、`file` 被刪；新加／改過／只改 `what`、清單改名；案例內外、helper 標頭、fixture、刪掉的案例、`killed_by` 交集與退回 glob、doctest 比對（大小寫、方括號、`\,`）、command 型；自動產生（身分、字串串接、降權、清單的 target 優先、這個建置沒有的 target、Q5-A、沒測試與本平台不編、測試目錄外的執行檔）；上限的四層與檔數；Q2-A；自前 runner；建置目錄不是這個 head；沿用；CTest 檔的讀法。
 - `test_container_run.py` 補 5 條（自前 runner 排除並列出、`change` 的 plan 帶自動產生的清單、重跑帶著它、seed 寫進 checkout、`origin/HEAD` 有沒有設）；`test_run_ledger.py` 補 7 條（`operator`／`line_sha`、清單的 `name`、`--changed-since` 的挑選、選不出來時是 baseline 錯誤、和 `--only` 互斥、`changed_since` 本身兩條）。
 - 審查後：`test_catalogs.py`（新：清單的判定、`catalogs_at`、自備 runner、doctest 篩選、`default_base_ref`）；`test_selection.py` 補 F1、F2、S1、Q10、Q11、Q12、`line_share`、settings 檢查、File API 回覆解析的測試；`test_run_ledger.py` 的選取改成讀真的選取檔；`test_container_run.py` 補「送進容器的模組」「容器的選取用 linux」，自備 runner 的測試不再依賴本 repo 的清單。
-- 全部：`python3 -B -m unittest discover -s tests/common/mutation -p 'test_*.py'`，Mac 上 227 條通過；Q9-A 之後 229 條，merge master 之後在 Mac 上 229 條通過。上面的缺陷修好之後 230 條（多了 `Closing`），Mac 上通過；`TMPDIR` 設成名稱含反斜線的目錄也是 230 條通過。CTest 拆成每個模組一個（`mutation.<module>`）。
+- 全部：`python3 -B -m unittest discover -s tests/common/mutation -p 'test_*.py'`，Mac 上 227 條通過；Q9-A 之後 229 條，merge master 之後在 Mac 上 229 條通過。上面的缺陷修好之後 230 條（多了 `Closing`），Mac 上通過；`TMPDIR` 設成名稱含反斜線的目錄也是 230 條通過。CTest 拆成每個模組一個（`mutation.<module>`）。差異審查的 A1、A2 之後 232 條，Mac 上通過。
 - L1（run 50871677066，`fe980bb50`）：Windows 388／388 通過（log 是 `l1-windows-50871677066.log`），`mutation.<module>` 8 個都通過。各模組在 Windows 上的耗時：`selection` 61.54 s、`ledger` 15.89 s、`container_run` 4.56 s、`catalogs` 1.35 s、`builds` 1.15 s、`run_ledger` 0.95 s、`case_filters` 0.20 s、`find_replace` 0.16 s。最慢的 `selection` 約用掉上限 120 s 的一半；比上面估計的 88 s 快，差在哪裡沒有查。macOS 通過。通過的測試 ctest 不印輸出，所以 Windows 上 ResourceWarning 是否消失，L1 看不到；Mac 上已確認沒有。
   - 同一個 run 的 Linux 第 1 次嘗試失敗，失敗的只有 `build.ci.plugin_removal`（`test_copy_removes_the_family_and_the_products_that_carry_it` 裡 `git worktree add` 回傳 128；log 是主 checkout 的 `l1-linux-50871677066.log`）。本批沒有改 `plugin_removal` 和它的測試，同一條分支的前兩輪 L1（50839912524、50852046230）Linux 上這條都通過。主會話重跑失敗的 job，第 2 次嘗試通過（`build.ci.plugin_removal` Passed 1.12 s），CI gate 綠。判為偶發，原因未查明：`git` 的 stderr 被 `capture_output` 收走，沒有留下（見〈後續小事〉）。
 - 這次改動（`f9b34cc41..fe980bb50`）的選取：21 條，全在測試層（`selection-fe980bb50.json`、`this-branch-select-fe980bb50.txt`），Mac 上 21／21 killed（`runner-mac-fe980bb50.jsonl`、`.log`）。上一次加速的改動（`980d8a736..f9b34cc41`）也是 21 條，Mac 上 21／21 killed（`runner-mac-f9b34cc41.*`）。
@@ -121,7 +135,8 @@
 ### 5.6 Mac 的條款突變
 
 - `sel-` 26 條（宣告暫定 16 條，增減見宣告第 13 節）：25／26 killed。存活的 `sel-edited-after-test`：上限改成算清單之後，該測試的條目數不再超過上限，看不出取捨順序；把條目數加到 20、加斷言上限 14 與切掉 7，重跑 killed（`891c52cfb`）。台帳 `sel-mac-891c52cfb.jsonl`、輸出 `sel-mac-891c52cfb.log`。
-- 審查後 38 條，Q9-A 後 39 條（加 13 條：`sel-language-fixed`（Q9-A）、`sel-reuse-other-platform`、`sel-container-host-platform`（F2）、`sel-reuse-auto-test-ignored`（F1）、`sel-missing-exe-ignored`（S1）、`sel-clause-not-forced`（Q10）、`sel-threshold-all-or-nothing`、`sel-rerun-counted-twice`（Q11）、`sel-line-share-fixed`、`sel-settings-unchecked`、`sel-own-runner-deleted-names`（Q12）、`sel-selection-file-ignored`（Q8-A）、`sel-catalogs-not-shipped`（Q7-A）；搬了位置的 7 條改寫 `find`）：Mac 上 38／38 killed。台帳 `sel-mac.jsonl`、輸出 `sel-mac.log`；審查前那次改名 `sel-mac-891c52cfb.*`。
+- 審查後 38 條，Q9-A 後 39 條（加 13 條：`sel-language-fixed`（Q9-A）、`sel-reuse-other-platform`、`sel-container-host-platform`（F2）、`sel-reuse-auto-test-ignored`（F1）、`sel-missing-exe-ignored`（S1）、`sel-clause-not-forced`（Q10）、`sel-threshold-all-or-nothing`、`sel-rerun-counted-twice`（Q11）、`sel-line-share-fixed`、`sel-settings-unchecked`、`sel-own-runner-deleted-names`（Q12）、`sel-selection-file-ignored`（Q8-A）、`sel-catalogs-not-shipped`（Q7-A）；搬了位置的 7 條改寫 `find`，另有 `sel-base-ref-fallback` 的 `file` 與 `command` 搬到 `catalogs.py`／`test_catalogs.py`（差異審查補記））：Mac 上 38／38 killed。台帳 `sel-mac.jsonl`、輸出 `sel-mac.log`；審查前那次改名 `sel-mac-891c52cfb.*`。
+- 差異審查之後 41 條（加 `sel-clause-line-not-covered`（A1）、`sel-quoted-path-missed`（A2）），兩條在 Mac 上都 killed（`review2-fix-mac.jsonl`）。
 - 本批自己的 `change` 選取（`183ab3bd9..891c52cfb`）：跑 95（條款 26、測試被改 69），上限 84（12 個檔）；改動行上的 26 條都是新加的 `sel-`，歸條款層。
 - 宣告第 5 節第 6 步（Q9-A 之後，`a45b9306a`）：選取檔 `selection-a45b9306a.json`（`183ab3bd9..a45b9306a`，跑 108：條款 39、條目 1、測試被改 68；上限 105，15 個檔），用 `run_mutations.py --selection` 在 Mac 跑 runner 清單的 107 條（`od-win-connreset-on` 只在 win32 跑）：107／107 killed（`sel-` 39、`cr-` 25、`ml-` 22、`mc-` 16、`mr-` 5），12-21 22:58 到 12-22 00:28，約 1.5 小時。台帳 `runner-mac-a45b9306a.jsonl`、輸出 `runner-mac-a45b9306a.log`、選取的列印 `this-branch-select-a45b9306a.txt`。跑完工作樹還原（`git status` 只剩本來就沒 commit 的文件）。
 
@@ -144,6 +159,15 @@
 - **沒有檢查「每條清單條目的 `find` 在 head 剛好出現一次」**：改了程式卻沒改清單的 PR 照樣合併，要等下次選取碰到才報錯（下面那 5 條就是這樣過期的）。觸發條件：下次動清單的檢查（`find_replace.py` 或 L1 的清單驗證）。
 
 - **`plugin_removal` 的 git 錯誤要把 stderr 印出來**（5.1 的 Linux 偶發）：`build/ci/common/plugin_removal.py:85` 的 `git()` 用 `capture_output=True` 加 `check=True`，失敗時 `CalledProcessError` 帶著 stderr 卻沒有印出，L1 的 log 只看得到「回傳 128」，偶發的原因查不到。觸發條件：下次動 `plugin_removal.py`，或這條再失敗一次時。
+
+- **platform 由 BuildModel 自己帶**（差異審查，純淨審查 1；主會話 12-22 加）：容器的 plan 用 `linux` 選（沿用與 S1），target 是否存在卻看 Mac 的建置，兩邊的來源不一致；方向安全（只在 Linux 有的 target 會讓 plan 報錯），結構上仍是一處縫隙。觸發條件：下次動 `selection.py` 的平台判定，或容器以外也要用平台選取時。
+- **選取理由用字串前綴編碼**（差異審查，純淨審查 6）：`layered` 用 `startswith` 分層；改成 `Reason(kind, detail)`。觸發條件：下次動 `selection.py` 或 `catalogs.py`（下面六條同）。
+- **`OPERATORS` 和 `CxxOperators.CLASSES` 是兩份重複的清單**（純淨審查 3、設計審查 3）：合法的運算子改由語言物件推出。
+- **cat-file 的解析、`git()`、`REPOSITORY` 各有兩份以上的實作，語意已經分歧**（純淨審查 5）：`blobs_at` 缺檔丟 `CalledProcessError`、`Repository._blob` 回 `None`；`git()` 一個 `strip` 一個不。
+- **送進容器的檔案清單是手寫的**（純淨審查 4）：`catalogs.py` 若改成 import 同目錄的另一個檔，容器要到執行時才失敗；測試只掃 `container_run.py` 的頂層 import。
+- **selection 在頂層 import ledger，因此依賴 `ci_scope`**（純淨審查 8）：把 selection 用到的純函數拆出不碰 `ci_scope` 的模組。
+- **AUTO 的重用規則寫在 `reusable` 裡當特例**（純淨審查 7）：讓 Chooser 的「測試被改」來源也涵蓋自動產生的突變。
+- **`checked_settings` 讓 bool 通過 int 的檢查**（純淨審查 10）：`cap_per_file: true` 會過。
 
 ## HEAD 上 `find` 對不到的清單條目（本批改寫；主會話 12-22 同意）
 
