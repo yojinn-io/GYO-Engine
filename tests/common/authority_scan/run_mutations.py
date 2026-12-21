@@ -23,12 +23,21 @@ import sys
 from pathlib import Path
 
 DIRECTORY = Path(__file__).resolve().parent
-REPOSITORY = DIRECTORY.parents[2]
-# The text edit shared with tests/common/mutation/run_mutations.py, loaded by its path so that nothing else of that
-# directory (it has a run_mutations.py too) can take the place of a module here.
-_SPEC = importlib.util.spec_from_file_location("find_replace", DIRECTORY.parent / "mutation" / "find_replace.py")
-find_replace = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(find_replace)
+
+
+def _mutation_module(name):
+    """A module of tests/common/mutation, loaded by its path so that nothing else of that directory (it has a
+    run_mutations.py too) can take the place of a module here."""
+    spec = importlib.util.spec_from_file_location(name, DIRECTORY.parent / "mutation" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+# The text edit shared with tests/common/mutation/run_mutations.py; the repository root every catalog's "file" is
+# relative to.
+find_replace = _mutation_module("find_replace")
+REPOSITORY = _mutation_module("catalogs").REPOSITORY
 CATALOG = DIRECTORY / "mutations.json"
 TIMEOUT_SECONDS = 300
 

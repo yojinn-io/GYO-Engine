@@ -17,6 +17,7 @@ import argparse
 import dataclasses
 import json
 import sys
+import typing
 
 import catalogs
 import find_replace
@@ -28,74 +29,84 @@ FIELDS = ("file", "find", "replace")
 @dataclasses.dataclass(frozen=True)
 class Failure:
     catalog: str
-    mutant: str  # "" when the catalog as a whole fails
+    mutant: typing.Optional[str]  # None when the catalog as a whole fails; "#N" for the N-th entry without an id
     reason: str
+
+    def key(self):
+        return self.catalog, self.mutant or ""
 
 
 @dataclasses.dataclass(frozen=True)
 class Read:
     """Files read at a commit: their bytes, and the paths whose bytes are not UTF-8 (not read)."""
     contents: dict
-    not_utf8: set
+    not_utf8: frozenset
 
 
-class Check:
-    """The entries of a commit's catalogs against the files they name.
+@dataclasses.dataclass(frozen=True)
+class Result:
+    failures: tuple
+    catalogs: int
+    entries: int
+    files: int
 
-    catalog_texts: {path: text} of the files named as catalogs; read: a set of paths -> Read, called once;
-    present: every path at the commit."""
 
-    def __init__(self, catalog_texts, read, present):
-        self.catalog_texts = catalog_texts
-        self.read = read
-        self.present = present
-        self.catalogs = {}
-        self.files = Read({}, set())
+def check(catalog_texts, read, present, catalogs_not_utf8=frozenset()):
+    """The Result of a commit's catalogs against the files they name.
 
-    def failures(self):
-        found = []
-        for path, text in sorted(self.catalog_texts.items()):
-            try:
-                self.catalogs.update(catalogs.catalogs_in({path: text})[0])
-            except json.JSONDecodeError as error:
-                found.append(Failure(path, "", f"is not JSON ({error})"))
-        named = {m["file"] for mutants in self.catalogs.values() for m in mutants
-                 if isinstance(m, dict) and isinstance(m.get("file"), str)}
-        self.files = self.read(named & self.present)
-        for path, mutants in self.catalogs.items():
-            for mutant in mutants:
-                reason = self.failure_of(mutant)
-                if reason:
-                    found.append(Failure(path, str(mutant.get("id", "")) if isinstance(mutant, dict) else "", reason))
-        return sorted(found, key=lambda f: (f.catalog, f.mutant))
-
-    def failure_of(self, mutant):
-        """Why the runner cannot apply a mutant, or None."""
-        if not isinstance(mutant, dict):
-            return "an entry is not an object"
-        missing = [field for field in FIELDS if not isinstance(mutant.get(field), str)]
-        if missing:
-            return f"lacks {', '.join(missing)}"
-        path = mutant["file"]
-        if path not in self.present:
-            return f"{path} is not at the commit"
-        if path in self.files.not_utf8:
-            return f"{path} is not UTF-8"
+    catalog_texts: {path: text} of the files named as catalogs that are UTF-8; catalogs_not_utf8: those that are not;
+    read: a set of paths -> Read, called once with every file an entry names that is at the commit; present: every
+    path at the commit."""
+    failures = [Failure(path, None, "is not UTF-8") for path in catalogs_not_utf8]
+    found = {}
+    for path, text in catalog_texts.items():
         try:
-            find_replace.mutate(self.files.contents[path], mutant["find"], mutant["replace"])
-        except find_replace.Stale as stale:
-            return f"find is in {path} {stale.count} times, not once"
-        return None
+            found.update(catalogs.catalogs_in({path: text})[0])
+        except json.JSONDecodeError as error:
+            failures.append(Failure(path, None, f"is not JSON ({error})"))
+    named = {m["file"] for mutants in found.values() for m in mutants
+             if isinstance(m, dict) and isinstance(m.get("file"), str)}
+    files = read(named & present)
+    for path, mutants in found.items():
+        for index, mutant in enumerate(mutants, 1):
+            reason = failure_of(mutant, present, files)
+            if reason:
+                failures.append(Failure(path, identity(mutant, index), reason))
+    return Result(tuple(sorted(failures, key=Failure.key)), len(found), sum(map(len, found.values())),
+                  len(files.contents) + len(files.not_utf8))
 
-    def entries(self):
-        return sum(len(mutants) for mutants in self.catalogs.values())
+
+def identity(mutant, index):
+    """An entry's id, or its place in the catalog when it has none."""
+    if isinstance(mutant, dict) and "id" in mutant:
+        return str(mutant["id"])
+    return f"#{index}"
+
+
+def failure_of(mutant, present, files):
+    """Why the runner cannot apply a mutant at the commit, or None."""
+    if not isinstance(mutant, dict):
+        return "the entry is not an object"
+    missing = [field for field in FIELDS if not isinstance(mutant.get(field), str)]
+    if missing:
+        return f"lacks {', '.join(missing)}"
+    path = mutant["file"]
+    if path not in present:
+        return f"{path} is not at the commit"
+    if path in files.not_utf8:
+        return f"{path} is not UTF-8"
+    try:
+        find_replace.mutate(files.contents[path], mutant["find"], mutant["replace"])
+    except find_replace.Stale as stale:
+        return f"find is in {path} {stale.count} times, not once"
+    return None
 
 
 def texts_at(commit, paths, root):
     """({path: text}, {paths that are not UTF-8}) of files at a commit. One `git cat-file --batch` reads them all;
     only when one is not UTF-8 is each read again on its own, to name it."""
     try:
-        return catalogs.blobs_at(commit, paths, root=root), set()
+        return catalogs.blobs_at(commit, paths, root=root), frozenset()
     except UnicodeDecodeError:
         texts, not_utf8 = {}, set()
         for path in paths:
@@ -103,13 +114,13 @@ def texts_at(commit, paths, root):
                 texts.update(catalogs.blobs_at(commit, [path], root=root))
             except UnicodeDecodeError:
                 not_utf8.add(path)
-        return texts, not_utf8
+        return texts, frozenset(not_utf8)
 
 
 def report(failures, commit):
-    lines = [f"{len(failures)} mutation catalog entries do not apply at {commit} the way the runner applies them "
-             f"(find_replace.mutate):"]
-    lines += [f"  {f.catalog}  {f.mutant}:  {f.reason}" if f.mutant else f"  {f.catalog}:  {f.reason}"
+    lines = [f"{len(failures)} failures at {commit}: mutation catalog entries the runner cannot apply "
+             f"(find_replace.mutate), or catalogs it cannot read:"]
+    lines += [f"  {f.catalog}:  {f.reason}" if f.mutant is None else f"  {f.catalog}  {f.mutant}:  {f.reason}"
               for f in failures]
     lines.append("Rewrite the entry's find and replace to the code at this commit, or retire the entry, in this "
                  "change.")
@@ -127,14 +138,11 @@ def main(argv=None, root=catalogs.REPOSITORY):
     def read(paths):
         contents, bad = texts_at(commit, sorted(paths), root)
         return Read({p: text.encode("utf-8") for p, text in contents.items()}, bad)
-    check = Check(texts, read, present)
-    failures = sorted([Failure(p, "", "is not UTF-8") for p in not_utf8] + check.failures(),
-                      key=lambda f: (f.catalog, f.mutant))
-    if failures:
-        print(report(failures, commit))
-    print(f"checked at {commit}: {len(check.catalogs)} catalogs, {check.entries()} entries, "
-          f"{len(check.files.contents) + len(check.files.not_utf8)} files")
-    return 1 if failures else 0
+    result = check(texts, read, present, not_utf8)
+    if result.failures:
+        print(report(result.failures, commit))
+    print(f"checked at {commit}: {result.catalogs} catalogs, {result.entries} entries, {result.files} files")
+    return 1 if result.failures else 0
 
 
 if __name__ == "__main__":

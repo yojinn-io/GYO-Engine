@@ -20,11 +20,15 @@ def mutant(identifier, file="src/a.cpp", find="return 1;", replace="return 2;", 
     return {"id": identifier, "file": file, "find": find, "replace": replace, **fields}
 
 
-def judged(catalogs, files):
-    """The failures of catalogs ({path: text}) against files ({path: bytes}) at a commit."""
-    return catalog_finds.Check(catalogs, lambda paths: catalog_finds.Read(
-        {p: files[p] for p in paths if p in files and files[p] is not None},
-        {p for p in paths if p in files and files[p] is None}), set(files)).failures()
+def judged(catalogs, files, catalogs_not_utf8=frozenset()):
+    """The failures of catalogs ({path: text}) against files ({path: bytes, or None when not UTF-8}) at a commit."""
+    return list(checked(catalogs, files, catalogs_not_utf8).failures)
+
+
+def checked(catalogs, files, catalogs_not_utf8=frozenset()):
+    return catalog_finds.check(catalogs, lambda paths: catalog_finds.Read(
+        {p: files[p] for p in paths if files[p] is not None},
+        frozenset(p for p in paths if files[p] is None)), set(files), catalogs_not_utf8)
 
 
 class Judge(unittest.TestCase):
@@ -72,8 +76,20 @@ class Judge(unittest.TestCase):
 
     def test_a_catalog_that_is_not_json_fails_by_its_path(self):
         failures = judged({"m/mutations.json": "{", "n/mutations.json": catalog(mutant("a"))}, {"src/a.cpp": b"return 1;"})
-        self.assertEqual([(f.catalog, f.mutant) for f in failures], [("m/mutations.json", "")])
+        self.assertEqual([(f.catalog, f.mutant) for f in failures], [("m/mutations.json", None)])
         self.assertIn("not JSON", failures[0].reason)
+
+    def test_a_catalog_that_is_not_utf8_fails_by_its_path(self):
+        failures = judged({"n/mutations.json": catalog(mutant("a"))}, {"src/a.cpp": b"return 1;"},
+                          frozenset({"m/mutations.json"}))
+        self.assertEqual([(f.catalog, f.mutant, f.reason) for f in failures], [("m/mutations.json", None, "is not UTF-8")])
+
+    def test_an_entry_without_an_id_is_named_by_its_place(self):
+        entry = mutant("a", find="absent")
+        del entry["id"]
+        failures = judged({"m/mutations.json": catalog(mutant("ok"), entry, "not an entry")}, {"src/a.cpp": b"return 1;"})
+        self.assertEqual([(f.mutant, f.reason) for f in failures],
+                         [("#2", "find is in src/a.cpp 0 times, not once"), ("#3", "the entry is not an object")])
 
     def test_a_file_named_as_a_catalog_without_mutants_is_not_one(self):
         self.assertEqual(judged({"m/mutations_notes.json": json.dumps({"notes": []})}, {}), [])
@@ -98,21 +114,23 @@ class Judge(unittest.TestCase):
 
         def read(paths):
             asked.append(sorted(paths))
-            return catalog_finds.Read({p: b"return 1;" for p in paths}, set())
-        check = catalog_finds.Check({"m/mutations.json": catalog(mutant("a"), mutant("b"), mutant("c", file="src/b.cpp"))},
-                                    read, {"src/a.cpp", "src/b.cpp"})
-        self.assertEqual(check.failures(), [])
+            return catalog_finds.Read({p: b"return 1;" for p in paths}, frozenset())
+        result = catalog_finds.check({"m/mutations.json": catalog(mutant("a"), mutant("b"), mutant("c", file="src/b.cpp"))},
+                                     read, {"src/a.cpp", "src/b.cpp", "src/c.cpp"})
         self.assertEqual(asked, [["src/a.cpp", "src/b.cpp"]])
+        self.assertEqual(result, catalog_finds.Result((), catalogs=1, entries=3, files=2))
 
 
 class Report(unittest.TestCase):
     def test_the_report_names_the_catalog_the_entry_the_file_and_the_count(self):
         failures = judged({"m/mutations.json": catalog(mutant("a", find="absent"))}, {"src/a.cpp": b"return 1;"})
+        failures.append(catalog_finds.Failure("n/mutations.json", None, "is not JSON (x)"))
         text = catalog_finds.report(failures, "c0ffee")
         self.assertIn("c0ffee", text)
         self.assertIn("m/mutations.json", text)
         self.assertIn("a:", text)
         self.assertIn("find is in src/a.cpp 0 times, not once", text)
+        self.assertIn("  n/mutations.json:  is not JSON (x)", text)
 
 
 class Main(unittest.TestCase):

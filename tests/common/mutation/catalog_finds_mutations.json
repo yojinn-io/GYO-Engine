@@ -9,8 +9,8 @@
         "harness-catalog-find-check-declaration 3"
       ],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "        except find_replace.Stale as stale:\n            return f\"find is in {path} {stale.count} times, not once\"\n",
-      "replace": "        except find_replace.Stale:\n            return None\n",
+      "find": "    except find_replace.Stale as stale:\n        return f\"find is in {path} {stale.count} times, not once\"\n",
+      "replace": "    except find_replace.Stale:\n        return None\n",
       "expect": "(?:FAIL|ERROR): (?:test_a_find_that_is_not_there_once_fails_with_how_many_times_it_is)",
       "command": [
         "{python}",
@@ -53,8 +53,8 @@
         "harness-catalog-find-check-declaration 3"
       ],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "            find_replace.mutate(self.files.contents[path], mutant[\"find\"], mutant[\"replace\"])\n",
-      "replace": "            if self.files.contents[path].count(mutant[\"find\"].encode(\"utf-8\")) != 1:\n                raise find_replace.Stale(0)\n",
+      "find": "        find_replace.mutate(files.contents[path], mutant[\"find\"], mutant[\"replace\"])\n",
+      "replace": "        if files.contents[path].count(mutant[\"find\"].encode(\"utf-8\")) != 1:\n            raise find_replace.Stale(0)\n",
       "expect": "(?:FAIL|ERROR): (?:test_line_breaks_are_matched_as_the_runner_matches_them)",
       "command": [
         "{python}",
@@ -75,8 +75,8 @@
         "harness-catalog-find-check-declaration 3"
       ],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "        if path not in self.present:\n            return f\"{path} is not at the commit\"\n",
-      "replace": "        if path not in self.present:\n            return None\n",
+      "find": "    if path not in present:\n        return f\"{path} is not at the commit\"\n",
+      "replace": "    if path not in present:\n        return None\n",
       "expect": "(?:FAIL|ERROR): (?:test_a_file_that_is_not_at_the_commit_fails)",
       "command": [
         "{python}",
@@ -119,8 +119,8 @@
         "harness-catalog-find-check-declaration 3"
       ],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "        if path in self.files.not_utf8:\n            return f\"{path} is not UTF-8\"\n",
-      "replace": "        if path in self.files.not_utf8:\n            return None\n",
+      "find": "    if path in files.not_utf8:\n        return f\"{path} is not UTF-8\"\n",
+      "replace": "    if path in files.not_utf8:\n        return None\n",
       "expect": "(?:FAIL|ERROR): (?:test_a_file_that_is_not_utf8_fails_and_the_others_are_still_judged)",
       "command": [
         "{python}",
@@ -186,8 +186,8 @@
         "harness-catalog-find-check-declaration 5"
       ],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "            for mutant in mutants:\n                reason = self.failure_of(mutant)\n",
-      "replace": "            for mutant in mutants:\n                reason = None if mutant.get(\"platforms\") else self.failure_of(mutant)\n",
+      "find": "            reason = failure_of(mutant, present, files)\n",
+      "replace": "            reason = None if mutant.get(\"platforms\") else failure_of(mutant, present, files)\n",
       "expect": "(?:FAIL|ERROR): (?:test_entries_for_a_platform_and_command_entries_are_judged_everywhere)",
       "command": [
         "{python}",
@@ -208,9 +208,53 @@
         "harness-catalog-find-check-declaration 9"
       ],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "        return sorted(found, key=lambda f: (f.catalog, f.mutant))\n",
-      "replace": "        return sorted(found, key=lambda f: (f.catalog, f.mutant))[:1]\n",
+      "find": "Result(tuple(sorted(failures, key=Failure.key)),",
+      "replace": "Result(tuple(sorted(failures, key=Failure.key)[:1]),",
       "expect": "(?:FAIL|ERROR): (?:test_every_failure_is_listed_in_catalog_and_id_order)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-catalog-not-utf8-dropped",
+      "what": "a catalog that is not UTF-8 is not reported",
+      "guards": [
+        "harness-catalog-find-check-declaration 3"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "    failures = [Failure(path, None, \"is not UTF-8\") for path in catalogs_not_utf8]\n",
+      "replace": "    failures = []\n",
+      "expect": "(?:FAIL|ERROR): (?:test_a_catalog_that_is_not_utf8_fails_by_its_path)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-no-id-unnamed",
+      "what": "an entry without an id is not named, so the report cannot tell which entry fails",
+      "guards": [
+        "harness-catalog-find-check-declaration 9"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "    return f\"#{index}\"\n",
+      "replace": "    return \"\"\n",
+      "expect": "(?:FAIL|ERROR): (?:test_an_entry_without_an_id_is_named_by_its_place)",
       "command": [
         "{python}",
         "-B",
