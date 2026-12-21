@@ -33,7 +33,7 @@ class Classify(unittest.TestCase):
                                              record("done", "survived", time="2026-12-21T01:00:00.000000Z")])
             write_lines(branch / "b.jsonl", [record("fixed-later", "killed", time="2026-12-21T02:00:00.000000Z")])
             ledger.classify(branch, "c.json", "done", "h1", "equivalent", "same value either way")
-            self.assertEqual([r["id"] for r in ledger.unclassified(branch)], ["left"])
+            self.assertEqual([r["id"] for r in ledger.unclassified(branch, FakeCommits({"h1": 1}))], ["left"])
             [entry] = ledger.read_lines(branch / ledger.CLASSIFICATIONS)
         self.assertEqual((entry["classification"], entry["note"], entry["head"]), ("equivalent", "same value either way",
                                                                                   "h1"))
@@ -43,7 +43,16 @@ class Classify(unittest.TestCase):
             branch = Path(root)
             write_lines(branch / "a.jsonl", [record("m", "survived", head="h2")])
             ledger.classify(branch, "c.json", "m", "h1", "test-gap", "")
-            self.assertEqual(len(ledger.unclassified(branch)), 1)
+            self.assertEqual(len(ledger.unclassified(branch, FakeCommits({"h2": 2}))), 1)
+
+    def test_a_base_rerun_written_later_does_not_hide_the_heads_survivor(self):
+        head = head_of(ledger.REPOSITORY)
+        base = rev_parse(ledger.REPOSITORY, "ba22123fd")
+        with tempfile.TemporaryDirectory() as root:
+            branch = Path(root)
+            write_lines(branch / "run.jsonl", [record("m", "survived", head=head, time="2026-12-21T01:00:00.000000Z")])
+            write_lines(branch / "run-base.jsonl", [record("m", "killed", head=base, time="2026-12-21T02:00:00.000000Z")])
+            self.assertEqual([(r["id"], r["head"]) for r in ledger.unclassified(branch)], [("m", head)])
 
     def test_only_the_four_classes(self):
         with tempfile.TemporaryDirectory() as root, self.assertRaises(SystemExit):
@@ -120,6 +129,11 @@ class Snapshot(unittest.TestCase):
 def run_git(root, *arguments):
     subprocess.run(["git", "-C", str(root), *arguments], check=True, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
+
+
+def rev_parse(root, revision):
+    return subprocess.run(["git", "-C", str(root), "rev-parse", revision], check=True, stdout=subprocess.PIPE,
+                          text=True).stdout.strip()
 
 
 def head_of(root):
@@ -201,6 +215,17 @@ class MissRate(unittest.TestCase):
         self.assertEqual((report["pull_requests"], report["without_ledger"]), ([1, 2], [2]))
         self.assertEqual(report["missed"][0]["by"], [1])
 
+    def test_only_the_ledgers_of_the_pull_requests_that_changed_the_line_count_as_run(self):
+        full = [record("m1", "survived", head=self.until, catalog="cat.json")]
+        classified = {("cat.json", "m1", self.until): "test-gap"}
+        # #1 changed m1's line and has a ledger without it; the milestone's whole run and a ledger from before the
+        # milestone ran it, but no pull request that changed it did.
+        ledgers = [record("m5", "killed", head=self.pr1_head, catalog="cat.json"),
+                   record("m1", "survived", head=self.until, catalog="cat.json"),
+                   record("m1", "killed", head=self.since, catalog="cat.json")]
+        report = ledger.miss_rate(full, ledgers, classified, self.since, self.until, self.root)
+        self.assertEqual(([item["id"] for item in report["missed"]], report["selected"]), (["m1"], []))
+
     def test_a_ledger_head_outside_every_pull_request_gives_none_a_ledger(self):
         full = [record("m1", "survived", head=self.until, catalog="cat.json")]
         classified = {("cat.json", "m1", self.until): "test-gap"}
@@ -226,6 +251,14 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(status, 0)
             self.assertEqual([line["id"] for line in ledger.read_lines(out / "snapshot.jsonl")], [first])
             self.assertIn("left out: results of " + "0" * 40, text.getvalue())
+
+    def test_classify_keeps_the_full_head_a_short_one_names(self):
+        head = head_of(ledger.REPOSITORY)
+        with tempfile.TemporaryDirectory() as root:
+            ledger.main(["--history", root, "classify", "--branch", "b", "--catalog", "c.json", "--id", "m",
+                         "--head", head[:9], "--as", "equivalent"])
+            [entry] = ledger.read_lines(Path(root) / "b" / ledger.CLASSIFICATIONS)
+        self.assertEqual(entry["head"], head)
 
     def test_the_catalogs_of_the_batch_head_keep_its_new_mutants(self):
         head = head_of(ledger.REPOSITORY)

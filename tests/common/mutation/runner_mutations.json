@@ -1299,6 +1299,50 @@
         "-p",
         "test_*.py"
       ]
+    },
+    {
+      "id": "ml-unclassified-by-time-only",
+      "what": "the survivors to classify are taken by write time alone, so a rerun of the base written after the head's run hides a survivor of the head",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "    results = latest([r for path in run_files(directory) for r in read_lines(path)],\n                     lambda r: (commits.time(r[\"head\"]), r[\"time\"]))",
+      "replace": "    results = latest([r for path in run_files(directory) for r in read_lines(path)])",
+      "expect": "(?:FAIL|ERROR): test_a_base_rerun_written_later_does_not_hide_the_heads_survivor",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
+    },
+    {
+      "id": "ml-miss-rate-any-ledger-ran",
+      "what": "any ledger that ran a gap counts as its selection, the milestone's whole run included, so no gap is ever missed",
+      "guards": [
+        "harness-mutation-ledger-declaration 4.5"
+      ],
+      "file": "tests/common/mutation/ledger.py",
+      "find": "        if any(key(record) in ran[number] for number in item[\"by\"]):",
+      "replace": "        if any(key(r) == key(record) for r in ledgers):",
+      "expect": "(?:FAIL|ERROR): test_only_the_ledgers_of_the_pull_requests_that_changed_the_line_count_as_run",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_*.py"
+      ]
     }
   ]
 }

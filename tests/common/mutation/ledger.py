@@ -110,10 +110,14 @@ def classify(directory, catalog, identifier, head, classification, note):
         file.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
 
 
-def unclassified(directory):
-    """The survivors among the latest result of each mutant the branch ran that have no classification."""
+def unclassified(directory, commits=None):
+    """The survivors among the latest result of each mutant the branch ran that have no classification. Latest as in
+    the snapshot: the latest head first, so a rerun of the base written after the head's run does not hide a survivor
+    of the head."""
+    commits = commits or Commits("HEAD")
     known = classifications(classification_files(directory))
-    results = latest([r for path in run_files(directory) for r in read_lines(path)])
+    results = latest([r for path in run_files(directory) for r in read_lines(path)],
+                     lambda r: (commits.time(r["head"]), r["time"]))
     return sorted((r for r in results.values() if r["outcome"] == "survived"
                    and (r["catalog"], r["id"], r["head"]) not in known), key=key)
 
@@ -239,13 +243,17 @@ def touched_by(merge, mutant, root=REPOSITORY):
 
 
 def miss_rate(full, ledgers, classified, since, until, root=REPOSITORY):
-    """The misses of 10.8's calibration. `full` is the milestone's whole run, `ledgers` every pull request's ledger
-    lines since the last milestone. A pull request has a ledger when one of its own commits is a ledger head; which
-    branch directory a line sits in says nothing (one branch can carry several pull requests)."""
+    """The misses of 10.8's calibration. `full` is the milestone's whole run, `ledgers` every ledger line there is. A
+    pull request has a ledger when one of its own commits is a ledger head; which branch directory a line sits in says
+    nothing (one branch can carry several pull requests). A gap counts as selected only when a pull request that
+    changed its line ran it."""
     prs = pull_requests(since, until, root)
     heads = {record["head"] for record in ledgers}
     with_ledger = {number for _, number, commits in prs if commits & heads}
-    ran = {key(record) for record in ledgers if record["outcome"] not in NOT_RUN}
+    # What each pull request's own ledger ran: a ledger of another time, or the milestone's whole run, did not select
+    # anything for it.
+    ran = {number: {key(record) for record in ledgers if record["head"] in commits and record["outcome"] not in NOT_RUN}
+           for _, number, commits in prs}
     report = {"since": since, "until": until, "pull_requests": sorted(n for _, n, _ in prs),
               "without_ledger": sorted({n for _, n, _ in prs} - with_ledger),
               "missed": [], "only_without_ledger": [], "not_by_a_pull_request": [], "selected": []}
@@ -261,7 +269,7 @@ def miss_rate(full, ledgers, classified, since, until, root=REPOSITORY):
             continue  # a gap on a line no change touched was there before: not a miss of the selection
         item = {"catalog": record["catalog"], "id": record["id"],
                 "by": sorted(n for merge, n, _ in prs if touched_by(merge, mutant, root))}
-        if key(record) in ran:
+        if any(key(record) in ran[number] for number in item["by"]):
             report["selected"].append(item)
         elif not item["by"]:
             report["not_by_a_pull_request"].append(item)
@@ -299,8 +307,9 @@ def main(argv=None):
     shot.add_argument("--master", default="origin/master")
     shot.add_argument("--assume-merged", nargs="*", default=[],
                       help="heads taken as merged: a batch whose first snapshot is made before its own merge")
-    shot.add_argument("--catalogs-at", help="the commit whose catalogs say which mutants there are (default: --master;"
-                                            " with --assume-merged, the batch's head that merged master)")
+    shot.add_argument("--catalogs-at", help="the commit whose catalogs say which mutants there are (default: --master)."
+                                            " A first snapshot made before its batch merges gives the batch's head,"
+                                            " which merged master: --master does not have the batch's new mutants yet")
     miss = commands.add_parser("miss-rate")
     miss.add_argument("--full", nargs="+", type=Path, required=True, help="the milestone's whole run (JSON lines)")
     miss.add_argument("--until", default="origin/master")
@@ -309,7 +318,7 @@ def main(argv=None):
     history = args.history or history_root()
 
     if args.command == "classify":
-        classify(history / (args.branch or current_branch()), args.catalog, args.id, args.head,
+        classify(history / (args.branch or current_branch()), args.catalog, args.id, git("rev-parse", args.head).strip(),
                  args.classification, args.note)
         return 0
     if args.command == "unclassified":
