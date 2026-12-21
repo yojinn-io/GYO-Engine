@@ -108,6 +108,11 @@ class Imports(unittest.TestCase):
         self.assertEqual(selection.python_command(start, same), ("discover", ".", "test*.py"))
         self.assertEqual(selection.python_command(["/usr/bin/python3", "tools/x.py"], same), ("script", "tools/x.py"))
         self.assertEqual(selection.python_command(start + ["-k", "fast", "tests/py"], same), ("discover", "tests/py", "test*.py"))
+        # Options as unittest's own parser reads them: a joined value, and --durations taking one.
+        self.assertEqual(selection.python_command(start + ["--pattern=t_*.py", "-stests/py"], same),
+                         ("discover", "tests/py", "t_*.py"))
+        self.assertEqual(selection.python_command(start + ["--durations", "5", "tests/py"], same),
+                         ("discover", "tests/py", "test*.py"))
         for command in (["{python}", "-c", "pass"], ["go", "test"], ["{python}", "-m", "pytest"]):
             self.assertIsNone(selection.python_command(command, same))
 
@@ -151,12 +156,12 @@ class Chosen(unittest.TestCase):
                                          ("py.guard", self.discover("test_guard.py")),
                                          ("py.cli", self.discover("test_cli.py"))])
 
-    def change(self, head_files, base_files=None, **options):
+    def change(self, head_files, base_files=None, model=None, **options):
         base = self.repo.commit({**FILES, **(base_files or {})})
         head = self.repo.commit(head_files)
         with selection.Repository(self.repo.root) as repository:
-            return selection.select(repository, base, head, options.pop("model", None) or self.model(), settings_=HELPERS,
-                                    snapshot={}, **options)
+            return selection.select(repository, base, head, model or self.model(), settings_=HELPERS, snapshot={},
+                                    **options)
 
     @staticmethod
     def command_of(result, path):
@@ -191,6 +196,12 @@ class Chosen(unittest.TestCase):
         self.assertEqual(self.command_of(result, "tools/guard.py"),
                          [["{python}", "-B", "-m", "unittest", "discover", "-k", "fast", "-s", "tests/py", "-p",
                            "test_guard.py", "-t", "."]])
+        model = selection.BuildModel([], [("py.guard", [sys.executable, "-B", "-m", "unittest", "discover",
+                                                        f"--start-directory={root}/tests/py", "--pattern=test_guard.py"])])
+        result = self.change({"tools/guard.py": "def ok(n):\n    return n >= 0\n"}, model=model)
+        self.assertEqual(self.command_of(result, "tools/guard.py"),
+                         [["{python}", "-B", "-m", "unittest", "discover", "--start-directory=tests/py",
+                           "--pattern=test_guard.py"]])
 
     def test_a_test_module_no_ctest_test_loads_is_still_a_test_and_its_module_is_listed_untested(self):
         result = self.change({"tests/py/test_orphan.py": "import unittest\nimport lonely\n\nLIMIT = 0\n",

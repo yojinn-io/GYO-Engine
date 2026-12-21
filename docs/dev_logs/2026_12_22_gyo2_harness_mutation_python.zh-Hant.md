@@ -54,6 +54,10 @@
 ### 5.1 單元測試
 
 - Mac：`tests/common/mutation` 252 條全過（37.9 s）；`test_selection_python.py` 單獨 4.8 s。
+- L1（`7ec25a535`，修訂 3 之前；run 50912699350）：三個平台與 CI gate 都通過。各平台的耗時（CTest 的上限是每條 120 s）：
+  - Windows：`mutation.selection_python` 15.75 s，`mutation.selection` 65.62 s（#576 時 61.54 s）；
+  - macOS：4.17 s，13.70 s；
+  - Linux：0.76 s，2.55 s。
 
 ### 5.2 重放（`replay/`；old＝master `a5cd4103b` 的 `selection.py`，new＝本分支）
 

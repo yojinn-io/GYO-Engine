@@ -99,7 +99,7 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
   - `platforms`：不寫。Python 的測試三個平台都跑；條件式登記的 CTest 測試看不到（Mac 的建置決定，同 #576 純審查 M1 的限界）。
 - **`tests_run_by`（第五個點，Q1-A）**：
   - `… -m unittest discover -s D [-p P]`：D 底下符合 P（預設 `test*.py`）的模組，加上它們遞移 import 的測試 helper（上面的條件 2）。
-  - `{python} [選項] X.py …`：X，加上 X 遞移 import、在測試目錄下的模組（修訂 3，Q3）。X 是 guard 直接跑在 repo 上時，guard 就是這條突變的檢查：guard 被改弱，要重跑它殺的突變。原本回空集合，#539 的重放少選 33 條（設計審查 H1）。
+  - `{python} [選項] X.py …`：X，加上 X 遞移 import、在測試目錄下的模組（修訂 3，Q3）。X 是 guard 直接跑在 repo 上時，guard 就是這條突變的檢查：guard 被改弱，要重跑它殺的突變。原本回空集合：設計審查 H1 盤點清單，直接跑腳本的條目有 33 條，guard 被改時都選不到（修訂 3 的合成範圍量到其中 16 條）。
   - 其他命令回 None。
 
 ### 4.2 Chooser 與共用部分
@@ -199,11 +199,11 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
 - 以下是修訂 3 補寫的（設計審查、純審查提的，主會話定寫成限界）：
   - `if __name__ == "__main__":` 那一行跳過，但它的本體照樣產生突變；本體只在直接執行時跑，被 import 的測試殺不掉，會記成存活，分類時看得出（純審查 M1）。
   - import 用路徑結尾比對，同名模組會同時對到多份（純審查 M3）；和 C++ 的 include 一樣，多對不少對。
-  - `-m unittest -v <檔>`、`-m unittest <模組名>` 這種不經 discover 的寫法不解析，不當候選（設計審查 L2）；現在 43 條 Python 的 CTest 測試都是 discover。
-  - 測試以子程序跑的腳本（`subprocess` 執行某個 `.py`），import 圖看不到，那份腳本可能列成「沒有測試會跑到」（設計審查 L5）。
+  - `-m unittest -v <檔>`、`-m unittest <模組名>` 這種不經 discover 的寫法不解析（設計審查 L2）：不當 `target_of` 的候選；當清單條目的命令時 `tests_run_by` 回 None，它載入的測試檔與 helper 被改時不重選，只剩命令點名的檔本身。現在 Python 的 CTest 測試 67 條（discover 44 條、直接跑腳本 23 條、這種寫法 0 條）；清單裡用這種寫法的有 `tests/common/assembly/mutations.json` 的 24 條（第 2 輪設計審查 L-c）。
+  - 測試以子程序跑的腳本（`subprocess` 執行某個 `.py`），import 圖看不到（設計審查 L5）：那份腳本可能列成「沒有測試會跑到」；它若在 Python 命令點名的目錄下，被改時也不算 fixture（它是讀這條命令的語言的程式碼）。現在 discover 命令的目錄下有 4 份候選（`gen_numbers.py`、`console_check.py`、`run_with_environment.py`、`generate_test_fonts.py`），那些目錄的測試都不以子程序跑它們，實例 0（第 2 輪設計審查 L-d）。C++ 與 cmake 的命令把它們算 fixture（修訂 3 起，同 master）。
   - 同一份檔分給兩個測試模組測時（例：`selection.py` 的 Python 部分由 `test_selection_python.py` 測），`target_of` 照「`test_<檔名>.py` 優先」選到 `test_selection.py`，另一半的突變會記成存活（假漏測）。Linux 端到端的 12 條自動突變裡有 9 條屬這類，改跑 `test_selection_python.py` 後被殺（證據 `linux-e2e/`）。不改排序，靠台帳分類看出；登記〈後續小事〉候選（修訂 3，Q7）。
-  - 上限由各語言共用，不分語言公平分配：一個 PR 同時改 C++ 與 Python 時，誰被上限切掉照 10.8 的分層與 `operator_order`，不保證兩個語言都有（修訂 3，Q6；第 9 節）。
-  - 改寫後的命令在 repo 頂層跑（runner 的 cwd）。CTest 的 `WORKING_DIRECTORY` 不讀；現在 43 條都沒有設定。
+  - 上限由各語言共用，不分語言公平分配：一個 PR 同時改 C++ 與 Python 時，誰被上限切掉照 10.8 的分層與 `operator_order`，不保證兩個語言都有（修訂 3，Q6；第 9 節）。同一層裡的次序是「降權 → 運算子排名 → 路徑字母序 → 行號」，所以同一個運算子時，`build/…` 的 Python 排在 `engine/…` 的 C++ 前面、`tools/…` 排在後面；混合範圍的證據只測到運算子排名不同的競爭（第 2 輪設計審查 L-e）。
+  - 改寫後的命令在 repo 頂層跑（runner 的 cwd）。CTest 的 `WORKING_DIRECTORY` 與 `ENVIRONMENT` 不讀；現在 Python 的 CTest 測試都沒有設定。checkout 外的絕對路徑（例：放在 checkout 外的建置目錄）原樣留下，到容器裡會跑不起來（runner 的 baseline 失敗，看得到）；現在 0 條（第 2 輪設計審查 L-h）。
 
 ## 9. 改判定的檢證（command 型「測試被改」的收窄）
 
@@ -211,7 +211,7 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
 - (b) 放寬的面：命令點名的目錄下，非測試、非 fixture 的檔被改，不再算「測試被改」。共四類：產品 `.py`、`.md`、catalog（`*mutations.json`，修訂 1）、別條命令的測試模組（同一目錄下、這條命令的 `-p` 不載入的 `test_*.py`；設計審查 M2，修訂 3 補列）。修訂 1 列的 CMake 建置檔由修訂 3 撤回，又算 fixture。
 - (b2) 放寬的另一面（修訂 3，Q6）：自動產生的 Python 突變和其他突變共用上限。原本只有 C++ 與清單條目競爭的 PR，現在 Python 的改動行也進來，同一個上限下，原本會跑的清單條目或 C++ 自動突變可能被切掉。切掉的列在選取檔的 `cut`；分層照 10.8（改動行那一層先），不分語言。
 - (c) 收緊的面：
-  - Python 測試 helper 被改，會選到載入 import 它的測試模組的命令（原本只有 helper 在點名的目錄下才選到）。
+  - `test_helpers` 列名的 helper 被改，會選到載入 import 它的測試模組的命令（原本只有 helper 在點名的目錄下才選到）。
   - 直接跑腳本的命令：腳本本身，以及它 import 的、在測試目錄下的模組被改，都算「測試被改」（修訂 3，Q3）。原本只看命令點名的檔，import 的模組看不到。
 - (d) 放寬的那一面誰繼續守：
   - 產品檔的改動，由第 1 種來源（`find` 落在改動行）與自動產生守。
@@ -224,7 +224,10 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
     - 本卡在 `038a89583`（#545）用 `git grep` 查過：這 19 條的命令（`unittest discover -s tests/common/ci -p test_{workflow_gates,product_registry,release_pipeline,package_checks,hint_hook}.py`），以及它們 import 的模組，都不讀 `harness_hooks_mutations.json`。
     - 主會話在 master 用 `git grep` 查過：讀 `mutations.json` 的測試（`test_merge_step`、`test_builds`、`test_catalogs` 等），讀的都是自己在暫存目錄寫的 fixture，不讀 repo 裡真的清單檔。
     - 修訂 1 對 CMake 的查證是錯的（修訂 3）：`test_workflow_gates.py:157` 的 `cmake_sources()` 用 `git ls-files` 讀 repo 裡全部的 CMake 檔。
-- (e) 證據：重放輸出與逐條比對放在證據目錄（第 11 節）的 `replay/`。40 條舊選、新不選的逐條列在 `replay/classify.txt`，核准頁的判定清單標「放寬」。
+- (e) 證據：重放輸出與逐條比對放在證據目錄（第 11 節）的 `replay/`（修訂 1）與 `revision3/replay/`（修訂 3）。
+  - 修訂 1 的 40 條逐條列在 `replay/classify.txt`；其中 21 條（CMake）在修訂 3 又選回。
+  - 修訂 3 的 115 條（#545 19 條、合成 guard 範圍 96 條）逐條列在 `revision3/replay/lost.tsv`。那裡的理由是 master 的理由，master 只回第一個命中的路徑；每條對到的全部路徑由第 2 輪設計審查用 `allpaths.py` 重算（證據 `review2/design-scripts/`），#545 的 19 條另外對到「別條命令的測試模組」2 個路徑，都在 (b) 的類別裡。
+  - 核准頁的判定清單標「放寬」。
 
 ## 10. 要使用者定的（已定）
 
@@ -243,7 +246,7 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
   1. 實作時發現 Chooser 還得認得 Python 的別的東西（第 3 節兩處以外）。
   2. 重放 #545：第 5 節第 2 步「必含」的任一條沒產生、或對到別的 CTest 測試。
   3. 重放 #510、#521：C++ 選到的集合和 master 不同。
-  4. command 型收窄後，舊選、新不選的有任一條不屬於第 9 節 (d) 的兩類。
+  4. command 型收窄後，舊選、新不選的有任一條不屬於第 9 節 (b) 列的類別（原本兩類，修訂 1、3 補列）。
   5. 改寫成 runner 形式的命令在 Mac 上的 baseline 失敗（CTest 跑得過、runner 跑不過）。
   6. 要改 runner 的判定，或台帳的格式（`operator`、`line_sha` 填值以外）。
   7. Q1 選 B 時，C++ 的重放和 master 有任何不同。
@@ -285,17 +288,19 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
   - 錯在哪：修訂 1 說「沒有測試讀 `tests/common/ci/CMakeLists.txt`」。實際上 `tests/common/ci/test_workflow_gates.py:157` 的 `cmake_sources()` 用 `git ls-files` 讀 repo 裡全部的 CMake 檔（`649c954d4` 與 `a5cd4103b` 都在同一行）。
   - 怎麼錯的：本卡查證時用 `git show` 的迴圈加了 `2>/dev/null`，錯誤被吞掉，輸出是空的，被當成「沒有讀」。主會話給的理由（「不是命令的輸入，命令自己直接跑，不經過 CTest 的登記」）也沒查測試會不會讀這些檔。
   - 改成：CMake 建置檔又算 command 型的 fixture，只排除 catalog（第 4.2 節、第 8 節、第 9 節）。#549 那 21 條又選得到（證據 `revision3/replay/`）。
-- **改程式的**（先寫失敗的測試：8 條在修法前失敗、修法後通過，證據 `revision3/tests-before-fix.txt`）：
-  - Q3（設計審查 H1）：直接跑腳本的命令，`tests_run_by` 回傳腳本本身，加上它遞移 import、在測試目錄下的模組（第 4.1 節）。修訂前，guard 被改弱時，guard 負責殺的突變一條都不會選到。合成的「只改 guard」範圍（`a5cd4103b..73ba02873`）：master 選 16 條，修訂前的本分支選 0 條，修訂後 16 條。#539 本身在 master 與本分支都 Unresolved（那段範圍有 4 條過期的清單條目，#576 修掉的那些），無法直接重放。
+- **改程式的**（先寫失敗的測試：7 個測試方法、8 處失敗〈腳本那條有 2 個 subTest〉，修法後通過，證據 `revision3/tests-before-fix.txt`）：
+  - Q3（設計審查 H1）：直接跑腳本的命令，`tests_run_by` 回傳腳本本身，加上它遞移 import、在測試目錄下的模組（第 4.1 節）。修訂前，guard 被改弱時，guard 負責殺的突變一條都不會選到。合成的「只改 guard」範圍（`a5cd4103b..73ba02873`）：master 選 112 條，其中直接跑 guard 的 16 條；修訂前的本分支選 0 條，修訂後選回這 16 條（其餘 96 條是點名目錄下的產品 `.py`，第 9 節 (b)）。#539 本身在 master 與本分支都 Unresolved（那段範圍有 4 條過期的清單條目，#576 修掉的那些），無法直接重放。
   - Q4-A：上面。fixture 的判定改成：不是文件（`document_directories`、新設定 `document_extensions`）、不是 catalog、不是讀這條命令的語言的程式碼（第 4.2 節）。
   - Q5-B（純審查 H2）：測試 helper 改由 `select.json` 的 `test_helpers` 明列（第 4.1 節）。
-  - Q8（設計審查 M6）：關鍵字引數的值、參數的預設值也降權（第 4.1 節）。#576 的重放裡，這類常數是自動突變的大宗（576 處）。
+  - Q8（設計審查 M6）：關鍵字引數的值、參數的預設值也降權（第 4.1 節）。設計審查 M6 的統計：全 repo 的 `.py` 可產生的 5052 條裡，關鍵字引數的常數 576 條（約 11%）；#576 的重放裡，399 條 Python 自動突變中 constant 72 條（第 2 輪設計審查更正：原本這裡寫成「#576 的重放裡的大宗」，錯）。
   - 設計審查 L1：`not (a or b)` 原本會連括號一起拿掉，產生語法錯誤（記成被殺，5 處）；改成只拿掉 `not` 與它後面的空白。
   - 純審查 H1：改寫成 runner 的命令保留 CTest 的其餘引數（第 4.1 節）；M6：discover 的 `-k` 照取值的選項解析；M4：`ctest_modules` 的快取鍵改用建置模型的內容（原本用 `id()`）；L1：`Run.fields` 複製後再放進突變；L2、L3：`same` 改名 `compared_form`、`find` 與 `reusable` 的參數 `generated` 改名 `generated_mutants`（原名遮住同名函式）；L4：兩個語言「取第一個沒降權的候選、都降權才取第一個」抽成共用的 `first_kept`（抽出後 #510、#521、#545 與混合範圍的重放和抽出前逐欄相同）。
 - **沒寫進原宣告、實作時做了的**（設計審查 L4，補記）：
-  - `relative()` 結尾做 `normpath`（`tests/./x`、`a/../b` 這類寫法和 repo 路徑比得起來）。
+  - `relative()` 結尾做 `normpath`（`tests/./x`、`a/../b` 這類寫法和 repo 路徑比得起來），root 也認建置模型的 root 與它 resolve 後的路徑（不只 repository 的 root）。
   - 自動突變也套沿用規則裡的「測試被改」：它的測試被改時重選（第 3 節的 (f)，條款 `sel-py-generated-reused-after-test-change`）。
-  - 運算子表也看 list／set／dict comprehension 裡的比較（`ast.walk` 走得到的節點都看）。
+  - 串接的判定（第 4.1 節「算術」）也把 list comprehension 當成 list 的顯示式（`[x for …] + rest` 不產生）。
+  - 回傳：`return` 的運算式跨行時不產生（替換寫成單行的 `find`，跨行做不到剛好一處）。
+  - `test_changed` 的「命令點名的檔本身」：修訂 2 時是「沒有語言讀這條命令時才算」；修訂 3 起是「不是讀這條命令的語言的程式碼就算」。所以 Python 讀的命令直接點名的別種語言的檔或非程式檔（例：`cvtt.texture_tool` 點名的 png）也算「測試被改」，和 master 相同；只有那個語言自己的程式檔交給它的 `tests_run_by`（第 2 輪設計審查）。
   - 改寫命令時，CTest 命令裡的 `-t` 原本被丟掉，修訂 3 保留（純審查 H1）。
 - **第 9 節的補寫**：(b) 加「別條命令的測試模組」一類（設計審查 M2）；(b2) 上限的擠壓（Q6）；(c) 腳本命令的收緊。`lost.tsv` 改成每條列出舊版的全部理由，再逐條歸類（設計審查 M2）：#545 有 19 條 catalog，合成的 guard 範圍有 96 條產品 `.py`，沒有歸不進去的。
 - **上限的擠壓**（Q6，重放的量）：舊版會跑、新版被切的清單條目：#558 7 條、#549 20 條、#576 9 條。全部列在 `cut`，原因是 Python 的自動突變在改動行那一層，排在「測試被改」那一層之前（10.8）。合成的混合範圍（C++ 與 Python 各改 30 行，上限 14）：C++ 自動突變 9 條全跑，Python 選 8 條跑 5 條。

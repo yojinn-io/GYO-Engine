@@ -1024,17 +1024,39 @@ def python_command(command, relative):
         return "script", relative(command[at])
     if command[at + 1:at + 3] != ["unittest", "discover"]:
         return None
-    options, positional, rest, index = {}, [], command[at + 3:], 0
-    while index < len(rest):
-        if rest[index] in ("-s", "--start-directory", "-p", "--pattern", "-t", "--top-level-directory", "-k"):
-            options[rest[index].lstrip("-")[0]] = rest[index + 1] if index + 1 < len(rest) else ""
-            index += 2
-        else:
-            positional += [] if rest[index].startswith("-") else [rest[index]]
-            index += 1
-    start = options.get("s") or (positional[0] if positional else ".")
-    pattern = options.get("p") or (positional[1] if len(positional) > 1 else "test*.py")
-    return "discover", relative(start), pattern
+    try:
+        parsed, _ = DISCOVER.parse_known_args(command[at + 3:])
+    except ValueError:
+        return None
+    return "discover", relative(parsed.start or "."), parsed.pattern or "test*.py"
+
+
+class CommandParser(argparse.ArgumentParser):
+    """An argument parser that raises ValueError on a command it cannot read, instead of exiting."""
+
+    def error(self, message):
+        raise ValueError(message)
+
+
+def discover_parser():
+    """The arguments of `python -m unittest discover`, as unittest's own parser takes them (CPython
+    Lib/unittest/main.py, _getParentArgParser and _getDiscoveryArgParser): the options that take a value are known,
+    so a value is never read as the start directory or the pattern."""
+    parser = CommandParser(add_help=False)
+    for flags in (("-v", "--verbose"), ("-q", "--quiet"), ("--locals",), ("-f", "--failfast"), ("-c", "--catch"),
+                  ("-b", "--buffer"), ("-h", "--help")):
+        parser.add_argument(*flags, action="store_true")
+    parser.add_argument("--durations")
+    parser.add_argument("-k", action="append")
+    parser.add_argument("-s", "--start-directory", dest="start")
+    parser.add_argument("-p", "--pattern", dest="pattern")
+    parser.add_argument("-t", "--top-level-directory", dest="top")
+    for name in ("start", "pattern", "top"):
+        parser.add_argument(name, nargs="?", default=argparse.SUPPRESS)
+    return parser
+
+
+DISCOVER = discover_parser()
 
 
 class Python:
@@ -1078,7 +1100,8 @@ class Python:
     def ctest_modules(self, chooser):
         """{test name: (its command as the runner runs it, the modules it loads)} of the build's unittest discover
         tests: CTest's command with the runner's interpreter, -B, and the checkout's paths made the repository's."""
-        key = ("python tests", chooser.head, tuple((name, tuple(command)) for name, command in chooser.model.tests))
+        key = ("python tests", chooser.head, tuple(chooser.roots),
+               tuple((name, tuple(command)) for name, command in chooser.model.tests))
         if key in chooser.repository.memo:
             return chooser.repository.memo[key]
         files = chooser.repository.files(chooser.head)
@@ -1277,6 +1300,9 @@ class Chooser:
     def in_repository(self, part):
         """A command part with a path under the checkout made the repository's ("." for the top); others as they
         are."""
+        if part.startswith("-") and "=" in part:
+            option, value = part.split("=", 1)
+            return f"{option}={self.in_repository(value)}"
         return (self.relative(part) or ".") if self.root_of(part.replace("\\", "/")) else part
 
     def relative(self, part):

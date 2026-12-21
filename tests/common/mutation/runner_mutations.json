@@ -3038,13 +3038,13 @@
     },
     {
       "id": "sel-py-k-taken-positional",
-      "what": "the value of discover's -k is taken for the start directory (revision 3, pure review M6)",
+      "what": "discover's -k is not known to take a value, so its value is read as the start directory (round 2 pure review L4: the options as unittest's own parser reads them)",
       "guards": [
         "harness-mutation-python-declaration 12"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": ", \"-t\", \"--top-level-directory\", \"-k\"):",
-      "replace": ", \"-t\", \"--top-level-directory\"):",
+      "find": "    parser.add_argument(\"-k\", action=\"append\")\n",
+      "replace": "",
       "expect": "(?:FAIL|ERROR): test_commands",
       "command": [
         "{python}",
@@ -3067,6 +3067,28 @@
       "file": "tests/common/mutation/selection.py",
       "find": "            run = [\"{python}\", *([] if \"-B\" in flags else [\"-B\"]), *map(chooser.in_repository, command[1:])]",
       "replace": "            run = [\"{python}\", *map(chooser.in_repository, command[1:])]",
+      "expect": "(?:FAIL|ERROR): test_a_generated_command_keeps_the_options_of_its_ctest_command",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-joined-path-absolute",
+      "what": "a path joined to an option (--start-directory=<root>/x) keeps the checkout's absolute path in a generated command (round 2 pure review L7)",
+      "guards": [
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "        if part.startswith(\"-\") and \"=\" in part:\n",
+      "replace": "        if False:\n",
       "expect": "(?:FAIL|ERROR): test_a_generated_command_keeps_the_options_of_its_ctest_command",
       "command": [
         "{python}",
