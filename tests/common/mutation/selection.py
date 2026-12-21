@@ -1,0 +1,1416 @@
+"""Which mutants a change runs: the scope "change" of container_run.py plan, and the selection file this command line
+writes for run_mutations.py --selection (Engine-owned; no product dependency). v8-arch-gyo2-harness-mutation-select,
+after harness proposal 2.1 and 10.8. The selection is made once; what runs is what it chose.
+
+A change is checked where it changed, and nowhere else (card-flow 4.3, -1217-mutation-principle). Four sources, each
+from the diff of a base and a head:
+  line   a catalog mutant whose find lies on a line the change touched (a hunk that only deletes touches the lines
+         around it); its find must be in its file exactly once, or the selection fails and names it
+  entry  a catalog mutant the change added or edited (any field but "what"; a catalog renamed keeps its mutants)
+  test   a catalog mutant whose killing test the change edited: the doctest cases a change touches (a line outside
+         every case touches every case of its file; a helper touches every case of the test files that include it;
+         a fixture touches every case of its test executable), met by the mutant's ledger killers when the snapshot
+         has them, else by its "cases" filters as doctest matches them; a command check by the executables, case
+         filters, ctest names and repository paths it names
+  auto   a mutant generated on a changed line of a source under test (one per line, the operator table of the
+         language its extension names; C and C++ for now), run against the test executable of the same file's catalog mutants, else the most focused
+         (fewest dependencies) of those the build says depend on the file; never written to a catalog
+Which test executable holds a file, and which depends on a library, comes from the build itself: the CMake File API
+(codemodel-v2) of a build directory configured at the head. A file this platform does not build is listed, not
+guessed; a changed source no test executable depends on is listed, not an error. What cannot be resolved (a find not
+there once, a catalog target the build does not define, a build directory of another head, a replacement that uses
+a name the change deleted from the code) stops the selection with every such message.
+
+What runs is capped at cap_per_file (select.json) times the program files the change touched (10.8): every entry
+that carries a clause of this change (a guards label of an entry it adds, or --clause) is taken, outside the cap; at
+least line_share of it goes to the changed lines, catalog mutants first, then the generated ones in operator order;
+the rest to the entries edited off the changed lines, then the mutants whose killing test changed. A mutant this
+branch already ran on the same platform at an earlier head P (killed, or survived and classified) that P..head would
+not select again keeps that result and is not run.
+"""
+import argparse
+import bisect
+import collections
+import dataclasses
+import functools
+import hashlib
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import find_replace
+import ledger
+from catalogs import (CATALOG_NAME, DEFAULT_BUILD, catalogs_at, catalogs_in, default_base_ref, doctest_filters,
+                      doctest_filters_of, is_catalog, own_runner, selection_arguments)
+
+REPOSITORY = Path(__file__).resolve().parents[3]
+SETTINGS = Path(__file__).resolve().with_name("select.json")
+SNAPSHOT = "tests/common/mutation/history/snapshot.jsonl"
+# The catalog name of the generated mutants, in the ledger and the snapshot keys.
+AUTO = "auto"
+# Fields of a catalog entry that say nothing about how it runs (the runner reads none of them).
+DESCRIPTIVE = ("what", "note", "ran_as")
+CXX = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inl", ".ipp", ".mm")
+LINE, ENTRY, TEST, GENERATED, CLAUSE = "line", "entry", "test", "auto", "clause"
+OPERATORS = ("relational", "logical", "arithmetic", "constant", "return")
+REQUIRED = {"cap_per_file": int, "line_share": float, "counted_extensions": list, "counted_names": list,
+            "fixture_ignored_extensions": list, "fixture_ignored_names": list, "operator_order": list,
+            "usefulness_threshold": int, "auto_timeout": int, "test_directory_names": list,
+            "document_directories": list}
+
+
+class Unresolved(Exception):
+    """The selection cannot be made; each message names one thing that failed."""
+
+    def __init__(self, messages):
+        self.messages = sorted(set(messages))
+        super().__init__("\n".join(self.messages))
+
+
+def settings(path=SETTINGS):
+    """select.json, checked once: every value there, of its type, and only operators the generator knows."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return checked_settings(data, path)
+
+
+def checked_settings(data, where="settings"):
+    problems = [f"{name} is missing or not a {kind.__name__}" for name, kind in REQUIRED.items()
+                if not isinstance(data.get(name), (kind, int) if kind is float else kind)]
+    if not problems:
+        unknown = sorted(set(data["operator_order"]) - set(OPERATORS))
+        problems += [f"operator_order names operators the generator does not know: {', '.join(unknown)}"] if unknown else []
+        problems += [] if data["cap_per_file"] >= 1 else ["cap_per_file is below 1"]
+        problems += [] if 0 <= data["line_share"] <= 1 else ["line_share is not between 0 and 1"]
+        problems += [] if data["usefulness_threshold"] >= 1 else ["usefulness_threshold is below 1"]
+    if problems:
+        raise Unresolved([f"{where}: {problem}" for problem in problems])
+    return data
+
+
+# ---- git ----------------------------------------------------------------------------------------------------------
+
+def git(*arguments, root=REPOSITORY):
+    return subprocess.run(["git", "-C", str(root), *arguments], check=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace").stdout
+
+
+class Repository:
+    """What the selection asks git, each once."""
+
+    def __init__(self, root=REPOSITORY):
+        self.root = Path(root)
+        self._batch = None
+        # Per instance, so a closed repository and what it read go together.
+        self.files = functools.cache(self._files)
+        self.blob = functools.cache(self._blob)
+        self.catalogs = functools.cache(self._catalogs)
+        self.includes = functools.cache(self._includes)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def git(self, *arguments):
+        return git(*arguments, root=self.root)
+
+    def commit(self, ref):
+        return self.git("rev-parse", "--verify", ref + "^{commit}").strip()
+
+    def _files(self, commit):
+        # -z: without it git quotes a path that is not ASCII ("donn\303\251es/..."), and a catalog there is not found.
+        return frozenset(filter(None, self.git("ls-tree", "-r", "-z", "--name-only", commit).split("\0")))
+
+    def _blob(self, commit, path):
+        """The bytes of path at commit, or None when it is not there (one cat-file --batch for every read: a git
+        process per file cost a third of the #510 selection)."""
+        if self._batch is None:
+            self._batch = subprocess.Popen(["git", "-C", str(self.root), "cat-file", "--batch"],
+                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self._batch.stdin.write(f"{commit}:{path}\n".encode())
+        self._batch.stdin.flush()
+        header = self._batch.stdout.readline().split()
+        if len(header) != 3:
+            return None
+        data = self._batch.stdout.read(int(header[2]) + 1)[:-1]
+        return data if header[1] == b"blob" else None
+
+    def close(self):
+        if self._batch is not None:
+            # communicate closes stdin (git then exits), reads what is left, waits, and closes stdout: wait alone left
+            # the read end of the pipe to the garbage collector.
+            self._batch.communicate()
+            self._batch = None
+
+    def text(self, commit, path):
+        data = self.blob(commit, path)
+        return None if data is None else data.decode("utf-8", errors="replace")
+
+    def _catalogs(self, commit):
+        # Through the files and the batch already open: no git process of its own.
+        named = sorted(path for path in self.files(commit) if is_catalog(path))
+        return catalogs_in({path: self.text(commit, path) for path in named})[0]
+
+    def _includes(self, commit):
+        """{path: {the repository files it includes}} of the C/C++ files at commit, an include resolved to every file
+        whose path ends with it."""
+        done = subprocess.run(["git", "-C", str(self.root), "grep", "-I", "-E",
+                               r"^[[:space:]]*#[[:space:]]*(include|import)[[:space:]]*[<\"]", commit, "--",
+                               *(f"*{suffix}" for suffix in CXX)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True, encoding="utf-8", errors="replace")
+        if done.returncode not in (0, 1):
+            raise Unresolved([f"git grep of the includes at {commit[:9]} failed: {done.stderr.strip()}"])
+        by_name = collections.defaultdict(set)
+        for path in self.files(commit):
+            parts = path.split("/")
+            for start in range(len(parts)):
+                by_name["/".join(parts[start:])].add(path)
+        found = collections.defaultdict(set)
+        for line in done.stdout.splitlines():
+            _, path, text = line.split(":", 2)
+            match = re.search(r"#\s*(?:include|import)\s*[<\"]([^>\"]+)[>\"]", text)
+            if match:
+                found[path] |= by_name.get(match.group(1).lstrip("./"), set())
+        return found
+
+
+def executing(mutant):
+    """A catalog entry without the fields that only describe it."""
+    return {name: value for name, value in mutant.items() if name not in DESCRIPTIVE}
+
+
+# ---- the diff -----------------------------------------------------------------------------------------------------
+
+@dataclasses.dataclass
+class Diff:
+    """The change from base to head: files by status, and per file the lines it touched on each side."""
+    base: str
+    head: str
+    added: set = dataclasses.field(default_factory=set)        # paths only at head
+    deleted: set = dataclasses.field(default_factory=set)      # paths only at base
+    renamed: dict = dataclasses.field(default_factory=dict)    # base path: head path
+    head_lines: dict = dataclasses.field(default_factory=dict)  # head path: lines added or changed
+    around: dict = dataclasses.field(default_factory=dict)     # head path: the lines around a deletion
+    base_lines: dict = dataclasses.field(default_factory=dict)  # base path: lines removed or changed
+    removed: list = dataclasses.field(default_factory=list)    # (base path, text) of each removed line
+
+    @property
+    def paths(self):
+        """Every path the change touched, on either side."""
+        return set(self.head_lines) | set(self.base_lines) | self.added | self.deleted | set(self.renamed) | set(
+            self.renamed.values()) | set(self.around)
+
+    def touched(self, path):
+        """The head lines of path a catalog mutant's find counts as on: added or changed, or around a deletion."""
+        return self.head_lines.get(path, set()) | self.around.get(path, set())
+
+
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def parse_diff(base, head, name_status, patch):
+    """A Diff from `git diff --name-status -z -M` and `git diff -U0 -M` of base..head."""
+    diff = Diff(base, head)
+    fields = name_status.split("\0")
+    index = 0
+    while index < len(fields) - 1:
+        status = fields[index]
+        if not status:
+            break
+        if status[0] in "RC":
+            old, new = fields[index + 1], fields[index + 2]
+            index += 3
+            if status[0] == "R":
+                diff.renamed[old] = new
+            else:
+                diff.added.add(new)
+        else:
+            path = fields[index + 1]
+            index += 2
+            if status[0] == "A":
+                diff.added.add(path)
+            elif status[0] == "D":
+                diff.deleted.add(path)
+            else:
+                diff.head_lines.setdefault(path, set())
+    old = new = None
+    lines = patch.split("\n")
+    at = 0
+    while at < len(lines):
+        line = lines[at]
+        at += 1
+        if line.startswith("--- "):
+            old = None if line[4:] == "/dev/null" else line[4:].removeprefix("a/")
+        elif line.startswith("+++ "):
+            new = None if line[4:] == "/dev/null" else line[4:].removeprefix("b/")
+        elif line.startswith("@@ "):
+            match = HUNK.match(line)
+            old_start, old_count = int(match.group(1)), int(match.group(2) if match.group(2) is not None else 1)
+            new_start, new_count = int(match.group(3)), int(match.group(4) if match.group(4) is not None else 1)
+            if new is not None:
+                if new_count:
+                    diff.head_lines.setdefault(new, set()).update(range(new_start, new_start + new_count))
+                else:
+                    diff.around.setdefault(new, set()).update((new_start, new_start + 1))
+            if old is not None and old_count:
+                diff.base_lines.setdefault(old, set()).update(range(old_start, old_start + old_count))
+            # The hunk's own lines, counted, so a removed line that starts with "--" is not read as a header.
+            left = old_count + new_count
+            while left and at < len(lines):
+                body = lines[at]
+                at += 1
+                if body.startswith("\\"):
+                    continue
+                left -= 1
+                if body.startswith("-") and old is not None:
+                    diff.removed.append((old, body[1:]))
+    return diff
+
+
+def read_diff(repository, base, head):
+    name_status = repository.git("diff", "--name-status", "-z", "-M", base, head)
+    patch = repository.git("-c", "core.quotePath=false", "diff", "--no-color", "--no-ext-diff", "-M", "-U0",
+                           "--src-prefix=a/", "--dst-prefix=b/", base, head)
+    return parse_diff(base, head, name_status, patch)
+
+
+# ---- C/C++ text ---------------------------------------------------------------------------------------------------
+
+def mask(text, strings=True):
+    """text with comments (and, with `strings`, the contents of string and character literals) turned into spaces,
+    line breaks kept, so every index and line number stays where it was."""
+    out, at, size = list(text), 0, len(text)
+
+    def blank(start, end):
+        for index in range(start, end):
+            if out[index] != "\n":
+                out[index] = " "
+
+    while at < size:
+        if text.startswith("//", at):
+            end = text.find("\n", at)
+            end = size if end < 0 else end
+            blank(at, end)
+            at = end
+        elif text.startswith("/*", at):
+            end = text.find("*/", at + 2)
+            end = size if end < 0 else end + 2
+            blank(at, end)
+            at = end
+        elif text[at] == '"' or (text[at] == "'" and not re.search(r"(?<![\w.])\d[\w'.]*$", text[max(0, at - 40):at])):
+            raw = text[at] == '"' and re.search(r"(?:\b|^)(?:u8|u|U|L)?R$", text[max(0, at - 3):at])
+            if raw:
+                delimiter = text[at + 1:text.find("(", at)]
+                end = text.find(")" + delimiter + '"', at)
+                end = size if end < 0 else end + len(delimiter) + 2
+            else:
+                quote, end = text[at], at + 1
+                while end < size and text[end] != quote and text[end] != "\n":
+                    end += 2 if text[end] == "\\" else 1
+                end = min(end + 1, size)
+            if strings:
+                blank(at + 1, end - 1)
+            at = end
+        else:
+            at += 1
+    return "".join(out)
+
+
+def line_starts(text):
+    return [0] + [index + 1 for index, character in enumerate(text) if character == "\n"]
+
+
+def line_of(starts, index):
+    return bisect.bisect_right(starts, index)
+
+
+def matching(text, at, opening, closing):
+    """The index of the bracket that closes the one at `at` in masked text, or len(text)."""
+    depth = 0
+    for index in range(at, len(text)):
+        if text[index] == opening:
+            depth += 1
+        elif text[index] == closing:
+            depth -= 1
+            if depth == 0:
+                return index
+    return len(text)
+
+
+CASE_MACRO = re.compile(r"\b(TEST_CASE_FIXTURE|TEST_CASE_TEMPLATE|TEST_CASE|SCENARIO)\s*\(")
+LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+
+
+@dataclasses.dataclass(frozen=True)
+class Case:
+    name: str
+    first: int
+    last: int
+
+
+def unescape(literal):
+    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), literal)
+
+
+def cases_of(text):
+    """The doctest cases of a C++ source: each one's name as doctest reports it and the lines from its macro to the
+    end of its body."""
+    masked = mask(text)
+    starts = line_starts(text)
+    cases = []
+    for match in CASE_MACRO.finditer(masked):
+        opened = match.end() - 1
+        closed = matching(masked, opened, "(", ")")
+        arguments, depth, split = [], 0, opened + 1
+        for index in range(opened + 1, closed):
+            depth += masked[index] in "([{<"
+            depth -= masked[index] in ")]}>"
+            if masked[index] == "," and depth == 0:
+                arguments.append((split, index))
+                split = index + 1
+        arguments.append((split, closed))
+        start, end = arguments[1 if match.group(1) == "TEST_CASE_FIXTURE" and len(arguments) > 1 else 0]
+        decorated = masked.find("*", start, end)
+        name = "".join(unescape(m.group(1)) for m in LITERAL.finditer(text[start:end if decorated < 0 else decorated]))
+        if match.group(1) == "SCENARIO":
+            name = "  Scenario: " + name
+        body = masked.find("{", closed)
+        last = matching(masked, body, "{", "}") if body >= 0 else closed
+        cases.append(Case(name, line_of(starts, match.start()), line_of(starts, min(last, len(text) - 1))))
+    return cases
+
+
+def code_lines(text):
+    """The line numbers of text that hold something besides comments and white space."""
+    return {number for number, line in enumerate(mask(text, strings=False).split("\n"), 1) if line.strip()}
+
+
+def touched_cases(text, lines):
+    """The names of the cases of a test source that `lines` touch: a line in a case touches it, a line of code
+    outside every case touches every case of the file; comments and blank lines touch nothing."""
+    cases = cases_of(text)
+    names = set()
+    for line in lines & code_lines(text):
+        owners = [case.name for case in cases if case.first <= line <= case.last]
+        names.update(owners or (case.name for case in cases))
+    return names
+
+
+# ---- doctest filters ----------------------------------------------------------------------------------------------
+
+def wildcard(name, pattern):
+    """doctest's wildcmp: * and ? only, case ignored (its default)."""
+    return _wildcard_regex(pattern).fullmatch(name.lower()) is not None
+
+
+@functools.lru_cache(maxsize=None)
+def _wildcard_regex(pattern):
+    return re.compile("".join(".*" if c == "*" else "." if c == "?" else re.escape(c) for c in pattern.lower()), re.S)
+
+
+# ---- the build (CMake File API) -----------------------------------------------------------------------------------
+
+@dataclasses.dataclass(frozen=True)
+class Target:
+    name: str
+    kind: str
+    directory: str
+    sources: frozenset
+    dependencies: frozenset
+    artifacts: frozenset = frozenset()  # the absolute paths of the files it builds
+
+
+def same_path(path):
+    return os.path.normcase(os.path.normpath(path))
+
+
+class BuildModel:
+    """The targets of a configured build and the executables its tests run."""
+
+    def __init__(self, targets, tests=(), extra_tests=()):
+        self.targets = {t.name: t for t in targets}
+        self.tests = list(tests)  # [(ctest name, command)]
+        built = {same_path(a): n for n, t in self.targets.items() if t.kind == "EXECUTABLE" for a in t.artifacts}
+        # A test runs the executable its command starts with, and one it names in an argument (a script that drives a
+        # probe: cmake -DPROBE=<probe> -P <script>).
+        self.runs = {name: {built[same_path(token)] for part in command for token in (part, part.split("=", 1)[-1])
+                            if same_path(token) in built} for name, command in self.tests}
+        executables = {n for n, t in self.targets.items() if t.kind == "EXECUTABLE"}
+        self.test_executables = (set().union(*self.runs.values()) | set(extra_tests)) & executables
+        self.holding = collections.defaultdict(set)
+        for target in self.targets.values():
+            for source in target.sources:
+                self.holding[source].add(target.name)
+        self.dependents = collections.defaultdict(set)
+        for target in self.targets.values():
+            for dependency in target.dependencies:
+                self.dependents[dependency].add(target.name)
+        self.reach = functools.cache(self.reach)
+
+    def with_tests(self, names):
+        """The model with `names` (catalog targets) counted as test executables too."""
+        model = BuildModel(self.targets.values(), self.tests, set(self.test_executables) | set(names))
+        return model
+
+    def reach(self, target):
+        """How many targets `target` depends on, directly or not: the fewer, the more focused a test executable is."""
+        seen, todo = set(), [target]
+        while todo:
+            for dependency in self.targets[todo.pop()].dependencies - seen:
+                if dependency in self.targets:
+                    seen.add(dependency)
+                    todo.append(dependency)
+        return len(seen)
+
+    def test_executables_of(self, target):
+        """The test executables that are `target` or depend on it: the direct ones, else the nearest."""
+        if target in self.test_executables:
+            return {target}
+        seen, layer = {target}, {target}
+        while layer:
+            found = set().union(*(self.dependents[t] for t in layer)) - seen
+            tests = found & self.test_executables
+            if tests:
+                return tests
+            seen |= found
+            layer = found
+        return set()
+
+    def nearest_test_executables(self, path):
+        """The test executables whose directory is the longest that holds path."""
+        best, chosen = -1, set()
+        for name in self.test_executables:
+            directory = self.targets[name].directory
+            if directory in ("", ".") or path.startswith(directory.rstrip("/") + "/"):
+                length = 0 if directory in ("", ".") else len(directory)
+                if length > best:
+                    best, chosen = length, {name}
+                elif length == best:
+                    chosen.add(name)
+        return chosen
+
+
+def read_model(build_dir, cmake, head, repository_root=REPOSITORY):
+    """The BuildModel of a build directory configured from a checkout at `head`: a query of the CMake File API's
+    codemodel-v2 is written and the build directory configured again (cmake writes the reply), then parse_reply."""
+    build = Path(build_dir).resolve()
+    cache = build / "CMakeCache.txt"
+    if not cache.is_file():
+        raise Unresolved([f"{build} is not a configured build directory (no CMakeCache.txt)"])
+    home = next((line.split("=", 1)[1] for line in cache.read_text(encoding="utf-8", errors="replace").splitlines()
+                 if line.startswith("CMAKE_HOME_DIRECTORY:")), None)
+    if home is None:
+        raise Unresolved([f"{cache} names no CMAKE_HOME_DIRECTORY"])
+    at = git("rev-parse", "HEAD", root=home).strip()
+    if at != head:
+        raise Unresolved([f"{build} was configured from {home} at {at[:9]}, not at the head {head[:9]}"])
+    dirty = git("status", "--porcelain", "--", "*CMakeLists.txt", "*.cmake", root=home).strip()
+    if dirty:
+        raise Unresolved([f"{home} has CMake files not committed at the head:\n{dirty}"])
+    query = build / ".cmake" / "api" / "v1" / "query" / "codemodel-v2"
+    query.parent.mkdir(parents=True, exist_ok=True)
+    query.touch()
+    configured = subprocess.run([cmake, str(build)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                errors="replace")
+    if configured.returncode != 0:
+        raise Unresolved([f"{cmake} {build}: exit {configured.returncode}\n{configured.stdout[-2000:]}"])
+    return parse_reply(build, Path(home).resolve())
+
+
+def parse_reply(build, root):
+    """The BuildModel of the File API reply of a build directory (its one configuration) and of the CTest files CMake
+    wrote there (ctest_tests); source paths are taken relative to `root`, the checkout it was configured from."""
+    build = Path(build)
+    reply = build / ".cmake" / "api" / "v1" / "reply"
+    indexes = sorted(reply.glob("index-*.json"))
+    if not indexes:
+        raise Unresolved([f"{reply} has no reply index"])
+    index = json.loads(indexes[-1].read_text(encoding="utf-8"))
+    model = next((o for o in index["objects"] if o["kind"] == "codemodel"), None)
+    if model is None:
+        raise Unresolved([f"{indexes[-1]} has no codemodel"])
+    configurations = json.loads((reply / model["jsonFile"]).read_text(encoding="utf-8"))["configurations"]
+    if len(configurations) != 1:
+        raise Unresolved([f"{build} has {len(configurations)} configurations; configure one (a single-config "
+                          f"generator) to select against"])
+    configuration = configurations[0]
+    by_id, raw = {}, []
+    for entry in configuration["targets"]:
+        data = json.loads((reply / entry["jsonFile"]).read_text(encoding="utf-8"))
+        by_id[data["id"]] = data["name"]
+        raw.append(data)
+    targets = []
+    for data in raw:
+        sources = set()
+        for source in data.get("sources", []):
+            path = Path(source["path"])
+            path = path if path.is_absolute() else root / path
+            try:
+                sources.add(path.resolve().relative_to(root).as_posix())
+            except ValueError:
+                pass  # outside the repository (a fetched dependency, a generated file)
+        artifacts = frozenset(str(build / a["path"]) if not Path(a["path"]).is_absolute() else a["path"]
+                              for a in data.get("artifacts", []))
+        targets.append(Target(data["name"], data["type"], data["paths"]["source"], frozenset(sources),
+                              frozenset(by_id[d["id"]] for d in data.get("dependencies", []) if d["id"] in by_id),
+                              artifacts))
+    return BuildModel(targets, ctest_tests(build))
+
+
+ADD_TEST = re.compile(r"^\s*add_test\((.*)\)\s*$", re.M)
+SUBDIRS = re.compile(r"^\s*subdirs\((.*)\)\s*$", re.M)
+CMAKE_ARGUMENT = re.compile(r'"((?:[^"\\]|\\.)*)"|\[(=*)\[(.*?)\]\2\]|([^\s()"]+)', re.S)
+
+
+def cmake_arguments(text):
+    return [unescape(m.group(1)) if m.group(1) is not None else m.group(3) if m.group(3) is not None else m.group(4)
+            for m in CMAKE_ARGUMENT.finditer(text)]
+
+
+def ctest_tests(build):
+    """[(name, command)] of the tests of a build directory as CMake wrote them for ctest (CTestTestfile.cmake, from
+    the top one through its subdirs), whether or not their executables are built: ctest --show-only=json-v1 leaves
+    the command out of a test whose executable is not there yet, and a plan runs before the build."""
+    tests, todo = [], [Path(build)]
+    while todo:
+        directory = todo.pop(0)
+        file = directory / "CTestTestfile.cmake"
+        if not file.is_file():
+            continue
+        text = file.read_text(encoding="utf-8", errors="replace")
+        for match in ADD_TEST.finditer(text):
+            arguments = cmake_arguments(match.group(1))
+            tests.append((arguments[0], arguments[1:]))
+        todo.extend(directory / sub for match in SUBDIRS.finditer(text) for sub in cmake_arguments(match.group(1)))
+    return tests
+
+
+# ---- generated mutants --------------------------------------------------------------------------------------------
+
+def swaps(pairs):
+    return [(re.compile(a), b) for a, b in pairs]
+
+
+class CxxOperators:
+    """The operator table of C and C++ sources (harness proposal 10.3, after the control group's generator): one mutant
+    per line, the first operator that applies in the order of `order`; concatenating a string is never turned into a
+    subtraction; a constant on a declaration's initial value, and a bound whose equal case writes the same value, are
+    demoted (taken only when nothing else on the line applies, and ranked last)."""
+    CLASSES = {
+        "relational": swaps([(r"(?<= )<=(?= )", "<"), (r"(?<= )>=(?= )", ">"), (r"(?<= )<(?= )", "<="),
+                             (r"(?<= )>(?= )", ">="), (r"(?<= )==(?= )", "!="), (r"(?<= )!=(?= )", "==")]),
+        "logical": swaps([(r"(?<= )&&(?= )", "||"), (r"(?<= )\|\|(?= )", "&&"), (r"!(?=[A-Za-z_(])", "")]),
+        "arithmetic": swaps([(r"(?<= )\+(?= )", "-"), (r"(?<= )-(?= )", "+"), (r"\+\+", "--"), (r"--", "++")]),
+        "constant": swaps([(r"\btrue\b", "false"), (r"\bfalse\b", "true"), (r"(?<![\w.])0(?![\w.'])", "1"),
+                           (r"(?<![\w.])1(?![\w.'])", "0")]),
+    }
+    RETURN = re.compile(r"^(\s*)return\s+(?!\{\})[^;]+;\s*$")
+    DEFAULTABLE = re.compile(r"^(?:static\s+|inline\s+|constexpr\s+|\[\[nodiscard\]\]\s+)*"
+                             r"(bool|int|unsigned|float|double|std::size_t|size_t|std::u?int(?:8|16|32|64)_t|"
+                             r"std::string|std::optional<.*>|std::vector<.*>)\s+[\w:~]+\s*\(")
+    TOPLEVEL = re.compile(r"^[A-Za-z_\[][^;=]*\)\s*(const\s*)?(noexcept\s*)?(->\s*[^{]+)?\{?\s*$")
+    SKIPPED = re.compile(r"\b(static_)?assert\s*\(|GYO_ASSERT|GYO_DEBUG_ASSERT")
+    DECLARED = re.compile(r"^\s*(?:(?:const|constexpr|static|volatile|unsigned|signed|long|short)\s+)*"
+                          r"(?!return\b|else\b|case\b|delete\b)[A-Za-z_][\w:<>,]*\s*[*&]?\s+[A-Za-z_]\w*\s*"
+                          r"(?:=\s*[^;]+|\{[^;]*\})\s*;\s*$")
+    STRING_LEFT = re.compile(r'(?:"\s*|std::(?:to_)?string\s*\([^()]*\)\s*)$')
+    STRING_RIGHT = re.compile(r'^\s*(?:"|u8"|L"|std::(?:to_)?string\s*\()')
+
+    def __init__(self, order):
+        self.order = list(order)
+
+    def same_value_written(self, raw, start, end):
+        """Whether the comparison at raw[start:end] guards writing one side into the other (if (A < B) A = B;), so its
+        equal case changes nothing."""
+        condition = re.match(r"^\s*(?:else\s+)?if\s*\((.*)\)\s*\{?\s*([^=;]+?)\s*=\s*([^=;]+?)\s*;\s*\}?\s*$", raw)
+        if not condition:
+            return False
+        left = re.split(r"\|\||&&|\(", raw[:start])[-1]
+        right = re.split(r"\|\||&&|\)", raw[end:])[0]
+
+        def bare(text):
+            return re.sub(r"\s+", "", text).lstrip("*")
+
+        return {bare(left), bare(right)} == {bare(condition.group(2)), bare(condition.group(3))}
+
+    def demoted(self, name, raw, start, end):
+        if name == "constant":
+            return bool(self.DECLARED.match(raw))
+        if name == "relational" and raw[start:end] in ("<", "<=", ">", ">="):
+            return self.same_value_written(raw, start, end)
+        return False
+
+    def concatenates(self, name, raw, start, end):
+        return name == "arithmetic" and raw[start:end] in ("+", "-") and (
+            self.STRING_LEFT.search(raw[:start].rstrip()) or self.STRING_RIGHT.search(raw[end:]))
+
+    def mutants(self, text):
+        """{line number: (operator, replacement line, demoted)} of the lines of text a mutant can be made on."""
+        found, function = {}, None
+        masked_text = mask(text)
+        for number, (raw, masked) in enumerate(zip(text.split("\n"), masked_text.split("\n")), 1):
+            stripped = masked.strip()
+            if self.TOPLEVEL.match(raw) and not raw.startswith((" ", "\t")):
+                function = raw
+            if not stripped or stripped.startswith("#") or self.SKIPPED.search(raw):
+                continue
+            first = None
+            for name in self.order:
+                for pattern, replacement in self.CLASSES.get(name, ()):
+                    for match in pattern.finditer(masked):
+                        start, end = match.span()
+                        if self.concatenates(name, raw, start, end):
+                            continue
+                        candidate = (name, raw[:start] + replacement + raw[end:], self.demoted(name, raw, start, end))
+                        if not candidate[2]:
+                            found[number] = candidate
+                            break
+                        first = first or candidate
+                    if number in found:
+                        break
+                if number in found:
+                    break
+                if name == "return" and function and self.DEFAULTABLE.match(function):
+                    returned = self.RETURN.match(raw)
+                    if returned:
+                        found[number] = ("return", f"{returned.group(1)}return {{}};", False)
+                        break
+            if number not in found and first:
+                found[number] = first
+        return found
+
+
+class Cxx:
+    """C and C++: what the selection asks of a language (Q9-A, user 12-21). The four places a language answers
+    differently are its interface: the operator table of its lines, which of its lines are code, whether a file is
+    test code, and which test executable a generated mutant of a file runs. Another language (Python first) adds one
+    such object to LANGUAGES; how its tests map to a test command is its own card's question."""
+    extensions = CXX
+
+    def claims(self, path):
+        return path.endswith(self.extensions)
+
+    def operators(self, order):
+        return CxxOperators(order)
+
+    def code_lines(self, text):
+        return code_lines(text)
+
+    def is_test_source(self, chooser, path):
+        """Whether a file is test code: it has doctest cases, or only test executables build it (or a file that
+        includes it), or no target does and it lies in a test directory."""
+        text = chooser.repository.text(chooser.head, path) or chooser.repository.text(chooser.base, path) or ""
+        if cases_of(text):
+            return True
+        held = chooser.holders(path)
+        if held:
+            return held <= chooser.model.test_executables
+        return is_test_path(path, chooser.test_names)
+
+    def target_of(self, chooser, path):
+        """The test executable a generated mutant of path runs, and the platforms of its file's catalog mutants
+        (None, None: no test runs it; False, None: this platform does not build it)."""
+        catalog_targets = collections.Counter()
+        platforms = set()
+        for mutants in chooser.at_head.values():
+            for mutant in mutants:
+                # A target this build does not define (built on another platform only) cannot run here.
+                if mutant.get("file") == path and mutant.get("target") in chooser.model.targets:
+                    catalog_targets[mutant["target"]] += 1
+                    platforms.add(tuple(mutant.get("platforms") or ()))
+        shared = list(platforms.pop()) if len(platforms) == 1 and () not in platforms else None
+        if catalog_targets:
+            return min(catalog_targets, key=lambda t: (-catalog_targets[t], t)), shared
+        held = chooser.holders(path)
+        if not held:
+            return False, None
+        tests = set().union(*(chooser.model.test_executables_of(t) for t in held))
+        # The most focused of them, as cargo-mutants runs the tests of the file's own package; then by name, so the
+        # choice is the same every time (Q5-A, main session 12-21: by name alone chose an application's smoke run
+        # for 378 of 595 files).
+        return (min(tests, key=lambda t: (chooser.model.reach(t), t)), None) if tests else (None, None)
+
+
+LANGUAGES = (Cxx(),)
+
+
+def language_of(path):
+    """The language object of a file by its extension, or None for a file nothing is generated on."""
+    return next((language for language in LANGUAGES if language.claims(path)), None)
+
+
+def generated(path, text, lines, operators):
+    """The generated mutants of text's `lines` (no catalog fields yet but file, find, replace, operator, line_sha,
+    demoted), and how many of those lines had a mutant whose find is not there once."""
+    made, skipped, every = [], 0, text.split("\n")
+    for number, (operator, replacement, demoted) in sorted(operators.mutants(text).items()):
+        if number not in lines:
+            continue
+        line = every[number - 1]
+        find = line + "\n"
+        if text.count(find) != 1:
+            skipped += 1
+            continue
+        digest = hashlib.sha256(line.encode("utf-8")).hexdigest()
+        made.append({"id": f"auto:{path}:{digest[:12]}:{operator}", "file": path, "find": find,
+                     "replace": replacement + "\n", "operator": operator, "line_sha": digest, "line": number,
+                     "demoted": demoted})
+    return made, skipped
+
+
+def operator_order(settings_, ledger_root=None):
+    """The order generated mutants are taken in. Each operator with at least usefulness_threshold classified survivors
+    in the ledgers (the latest result of each mutant) is ranked by the share of those that were test gaps, highest
+    first, in the places the fixed order of select.json gives the ranked ones; the others keep their places."""
+    fixed = list(settings_["operator_order"])
+    if ledger_root is None or not Path(ledger_root).is_dir():
+        return fixed
+    known = ledger.classifications(ledger.classification_files(ledger_root))
+    records = [r for path in ledger.run_files(ledger_root) for r in ledger.read_lines(path)
+               if r.get("catalog") == AUTO and r.get("head")]
+    survivors, gaps = collections.Counter(), collections.Counter()
+    for record in ledger.latest(records).values():
+        classification = known.get((record["catalog"], record["id"], record["head"]))
+        if record["outcome"] == "survived" and classification:
+            survivors[record.get("operator")] += 1
+            gaps[record.get("operator")] += classification == ledger.TEST_GAP
+    ranked = [o for o in fixed if survivors[o] >= settings_["usefulness_threshold"]]
+    best = iter(sorted(ranked, key=lambda o: (-gaps[o] / survivors[o], fixed.index(o))))
+    return [next(best) if o in ranked else o for o in fixed]
+
+
+# ---- choosing -----------------------------------------------------------------------------------------------------
+
+@dataclasses.dataclass
+class Found:
+    """What one diff selects before the cap: reasons per (catalog, id), and what it could not resolve or run."""
+    reasons: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(list))
+    spans: dict = dataclasses.field(default_factory=dict)       # (catalog, id): (file, first line, last line)
+    auto: dict = dataclasses.field(default_factory=dict)        # id: generated mutant
+    errors: list = dataclasses.field(default_factory=list)
+    untested: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(set))
+    not_built: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(set))
+    skipped_lines: int = 0
+    own_runner: list = dataclasses.field(default_factory=list)
+    new_labels: set = dataclasses.field(default_factory=set)
+    outside_tests: dict = dataclasses.field(default_factory=dict)  # path: the executable outside the test directories
+
+
+def span_of(data, find):
+    """(first line, last line) of the one occurrence of find in data (bytes, line breaks as find_replace matches
+    them), or the number of occurrences when it is not one."""
+    if find_replace.uses_crlf(data):
+        find = find_replace.as_crlf(find)
+    needle = find.encode("utf-8")
+    count = data.count(needle)
+    if count != 1:
+        return count
+    start = data.index(needle)
+    first = data.count(b"\n", 0, start) + 1
+    body = needle[:-1] if needle.endswith(b"\n") else needle
+    return first, first + body.count(b"\n")
+
+
+def is_test_path(path, names):
+    return any(part in names for part in path.split("/")[:-1])
+
+
+@dataclasses.dataclass
+class Touched:
+    """The test cases a change touched: {test executable: case names}, and the changed lines of test sources with
+    cases that no test executable of this build holds (another platform's), {path: lines}."""
+    cases: dict
+    unmapped: dict
+
+
+class Chooser:
+    """The selection of one base..head: the four sources, before the cap."""
+
+    def __init__(self, repository, base, head, model, settings_, snapshot=None):
+        self.repository, self.base, self.head, self.model = repository, base, head, model
+        self.settings = settings_
+        self.diff = read_diff(repository, base, head)
+        self.at_head, self.at_base = repository.catalogs(head), repository.catalogs(base)
+        self.killers = snapshot if snapshot is not None else self.read_snapshot()
+        names = {m["target"] for ms in self.at_head.values() for m in ms if "target" in m}
+        names |= {p[len("{exe:"):-1] for ms in self.at_head.values() for m in ms for p in m.get("command", [])
+                  if p.startswith("{exe:") and p.endswith("}")}
+        self.model = model.with_tests(names & set(model.targets))
+        self.test_names = set(settings_["test_directory_names"])
+        self.documents = tuple(d.rstrip("/") + "/" for d in settings_["document_directories"])
+        self.reachers = functools.cache(self.reachers)
+        self.cases_in = functools.cache(self.cases_in)
+
+    def in_documents(self, path):
+        return path.startswith(self.documents)
+
+    def read_snapshot(self):
+        text = self.repository.text(self.head, SNAPSHOT) or ""
+        killers = {}
+        for line in text.splitlines():
+            record = json.loads(line) if line.strip() else None
+            if record and record.get("outcome") == "killed" and record.get("killed_by"):
+                killers[(record["catalog"], record["id"])] = set(record["killed_by"])
+        return killers
+
+    # -- what kind of file --
+
+    def reachers(self, path):
+        """The files that include path, directly or not, path itself included."""
+        includes = self.repository.includes(self.head)
+        includers = collections.defaultdict(set)
+        for source, included in includes.items():
+            for target in included:
+                includers[target].add(source)
+        seen, todo = {path}, [path]
+        while todo:
+            for source in includers[todo.pop()] - seen:
+                seen.add(source)
+                todo.append(source)
+        return frozenset(seen)
+
+    def holders(self, path):
+        """The targets that build path, or build a file that includes it."""
+        held = set(self.model.holding.get(path, ()))
+        if not held:
+            for reacher in self.reachers(path):
+                held |= self.model.holding.get(reacher, set())
+        return held
+
+    def is_test_source(self, path):
+        language = language_of(path)
+        return language is not None and language.is_test_source(self, path)
+
+    # -- the cases a change touched --
+
+    def cases_in(self, executable):
+        names = set()
+        for source in self.model.targets[executable].sources:
+            if source.endswith(CXX):
+                names.update(c.name for c in cases_of(self.repository.text(self.head, source) or ""))
+        return frozenset(names)
+
+    @functools.cached_property
+    def touched(self):
+        """The Touched of this change."""
+        touched, unmapped = collections.defaultdict(set), collections.defaultdict(set)
+        ignored_ext = tuple(self.settings["fixture_ignored_extensions"])
+        ignored_names = set(self.settings["fixture_ignored_names"])
+        for path in sorted(self.diff.paths):
+            if self.in_documents(path) or is_catalog(path):
+                continue
+            if path.endswith(CXX):
+                self.touch_source(path, touched, unmapped)
+            elif not path.endswith(ignored_ext) and Path(path).name not in ignored_names and is_test_path(
+                    path, self.test_names):
+                for executable in self.model.nearest_test_executables(path):
+                    touched[executable] |= self.cases_in(executable)
+        return Touched(touched, unmapped)
+
+    def executables_of(self, path):
+        held = self.model.holding.get(path, set()) & self.model.test_executables
+        return held or self.model.nearest_test_executables(path)
+
+    def touch_source(self, path, touched, unmapped):
+        head_text = self.repository.text(self.head, path)
+        base_path = next((old for old, new in self.diff.renamed.items() if new == path), path)
+        base_text = self.repository.text(self.base, base_path)
+        texts = [(head_text, self.diff.head_lines.get(path, set()) if path not in self.diff.added else None),
+                 (base_text, self.diff.base_lines.get(base_path, set()) if path not in self.diff.deleted else None)]
+        if any(t is not None and cases_of(t) for t, _ in texts):
+            if not self.executables_of(path):
+                unmapped[path] |= self.diff.head_lines.get(path, set())
+            for executable in self.executables_of(path):
+                for text, lines in texts:
+                    if text is not None:
+                        everything = set(range(1, text.count("\n") + 2))
+                        touched[executable] |= touched_cases(text, everything if lines is None else lines)
+            return
+        if not self.is_test_source(path):
+            return
+        # A helper: every case of the test files that include it; one no test file includes, every case of the
+        # test executables that build it, or of the nearest.
+        reached = [r for r in self.reachers(path) if r != path and r.endswith(CXX)
+                   and cases_of(self.repository.text(self.head, r) or "")]
+        for reacher in reached:
+            for executable in self.executables_of(reacher):
+                touched[executable] |= {c.name for c in cases_of(self.repository.text(self.head, reacher))}
+        if not reached:
+            for executable in (self.holders(path) & self.model.test_executables) or self.executables_of(path):
+                touched[executable] |= self.cases_in(executable)
+
+    # -- the four sources --
+
+    def mutant_of_changed_file(self, mutant):
+        path = mutant.get("file")
+        return path in self.diff.paths
+
+    def check_find(self, catalog, mutant, found):
+        """The span of a catalog mutant's find at the head, or None with an error recorded."""
+        path = mutant["file"]
+        data = self.repository.blob(self.head, path)
+        if data is None:
+            found.errors.append(f"{catalog} {mutant['id']}: {path} is not at the head (removed or renamed); "
+                                f"retire or rewrite the mutant in this change")
+            return None
+        span = span_of(data, mutant["find"])
+        if isinstance(span, int):
+            found.errors.append(f"{catalog} {mutant['id']}: find is in {path} {span} times at the head, not once")
+            return None
+        return span
+
+    def catalog_sources(self, found):
+        renamed = {new: old for old, new in self.diff.renamed.items()}
+        for catalog, mutants in sorted(self.at_head.items()):
+            if own_runner(mutants):
+                found.own_runner.append(catalog)
+                continue
+            before = {m["id"]: executing(m) for m in self.at_base.get(renamed.get(catalog, catalog), [])}
+            for mutant in mutants:
+                key = (catalog, mutant["id"])
+                new = mutant["id"] not in before
+                edited = new or before[mutant["id"]] != executing(mutant)
+                if new:
+                    found.new_labels.update(mutant.get("guards") or ())
+                if edited or self.mutant_of_changed_file(mutant):
+                    span = self.check_find(catalog, mutant, found) if "file" in mutant else None
+                    if span:
+                        found.spans[key] = (mutant["file"], *span)
+                        if set(range(span[0], span[1] + 1)) & self.diff.touched(mutant["file"]):
+                            found.reasons[key].append(f"{LINE}: {mutant['file']}:{span[0]}")
+                if edited:
+                    found.reasons[key].append(ENTRY + (": new" if new else ": edited"))
+                reason = self.test_reason(catalog, mutant)
+                if reason:
+                    found.reasons[key].append(reason)
+
+    def test_reason(self, catalog, mutant):
+        touched = self.touched.cases
+        command = mutant.get("command")
+        if command:
+            return self.command_reason(command, touched)
+        names = touched.get(mutant.get("target"), set())
+        if not names:
+            return None
+        killers = self.killers.get((catalog, mutant["id"]))
+        if killers is not None:
+            met = sorted({k.strip() for k in killers} & {n.strip() for n in names})
+            return f"{TEST}: killer {met[0]!r} changed" if met else None
+        filters = doctest_filters(mutant.get("cases", "")) or None
+        return self.case_reason(names, filters)
+
+    @staticmethod
+    def case_reason(names, filters):
+        if filters is None:
+            return f"{TEST}: {len(names)} case(s) of its executable changed"
+        met = sorted(n for n in names if any(wildcard(n, f) for f in filters))
+        return f"{TEST}: case {met[0]!r} changed" if met else None
+
+    def command_reason(self, command, touched):
+        named = [n for n, part in enumerate(command) if part.startswith("{exe:") and part.endswith("}")]
+        for at in named:
+            names = touched.get(command[at][len("{exe:"):-1], set())
+            if names:
+                reason = self.case_reason(names, doctest_filters_of(command[at + 1:]))
+                if reason:
+                    return reason
+        if command[0] == "ctest" and "-R" in command:
+            pattern = command[command.index("-R") + 1]
+            for name, test_command in self.model.tests:
+                if re.search(pattern, name) and test_command and (
+                        any(touched.get(e) for e in self.model.runs.get(name, ()))
+                        or self.names_changed_path(test_command)):
+                    return f"{TEST}: ctest {name} changed"
+        path = self.names_changed_path(command)
+        return f"{TEST}: {path} changed" if path else None
+
+    def names_changed_path(self, command):
+        """A changed repository path that a command part names (the part itself, or a file under it)."""
+        root = str(self.repository.root.resolve()) + "/"
+        changed = sorted(self.diff.paths)
+        for part in command:
+            for token in re.split(r"[=,]", part):
+                token = token.removeprefix(root).strip("/")
+                if not token or "{" in token or token.startswith("-") or ("/" not in token and "." not in token):
+                    continue
+                for path in changed:
+                    if path == token or path.startswith(token + "/"):
+                        return path
+        return None
+
+    # -- generated mutants --
+
+    def generated_source(self, found, order):
+        for path in sorted(self.diff.head_lines):
+            language = language_of(path)
+            if language is None or self.in_documents(path) or language.is_test_source(self, path):
+                continue
+            text = self.repository.text(self.head, path)
+            lines = self.diff.head_lines[path] & language.code_lines(text or "")
+            if text is None or not lines:
+                continue
+            mutants, skipped = generated(path, text, lines, language.operators(order))
+            found.skipped_lines += skipped
+            if not mutants:
+                continue
+            target, platforms = language.target_of(self, path)
+            if not target:
+                (found.not_built if target is False else found.untested)[path] |= {m["line"] for m in mutants}
+                continue
+            if not is_test_path(self.model.targets[target].directory + "/", self.test_names):
+                found.outside_tests[path] = target
+            for mutant in mutants:
+                mutant.update({"target": target, "expect": "", "timeout": self.settings["auto_timeout"]})
+                if platforms:
+                    mutant["platforms"] = platforms
+                found.auto[mutant["id"]] = mutant
+                found.reasons[(AUTO, mutant["id"])].append(f"{GENERATED}: {path}:{mutant['line']} {mutant['operator']}")
+
+    # -- the names the change deleted (Q2-A) --
+
+    def deleted_names(self, found):
+        """Every catalog mutant whose replacement brings in a name the change removed from the code and the head no
+        longer has (outside the catalogs and the documents, whose replacement strings would keep it). A catalog with a
+        runner of its own is not looked at, as it is by no other source (Q12)."""
+        removed = set()
+        for path, text in self.diff.removed:
+            if not self.in_documents(path) and not is_catalog(path):
+                removed.update(re.findall(r"\b[A-Za-z_]\w{2,}\b", text))
+        if not removed:
+            return
+        users = collections.defaultdict(list)
+        for catalog, mutants in self.at_head.items():
+            if own_runner(mutants):
+                continue
+            for mutant in mutants:
+                brought = set(re.findall(r"\b[A-Za-z_]\w{2,}\b", mutant.get("replace", ""))) - set(
+                    re.findall(r"\b[A-Za-z_]\w{2,}\b", mutant.get("find", "")))
+                for name in brought & removed:
+                    users[name].append(f"{catalog} {mutant['id']}")
+        if not users:
+            return
+        present = self.words_at_head(sorted(users), found)
+        for name in sorted(set(users) - present):
+            for user in users[name]:
+                found.errors.append(f"{user}: its replace uses {name}, which this change removed from the code; "
+                                    f"rewrite or retire it in this change")
+
+    def words_at_head(self, names, found):
+        """The names that are a whole word of a text file at the head outside the documents and the catalogs. One grep lists
+        the files holding any of them, and their words are read once (a grep per name took minutes on #510)."""
+        listed = subprocess.run(["git", "-C", str(self.repository.root), "grep", "-I", "-l", "-w", "-F", "--null",
+                                 "-f", "-", self.head, "--", ".", *(f":(exclude){d}" for d in self.documents),
+                                 f":(exclude)**/{CATALOG_NAME}"],
+                                input="\n".join(names), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                encoding="utf-8", errors="replace")
+        if listed.returncode not in (0, 1):
+            found.errors.append(f"git grep of the removed names failed: {listed.stderr.strip()}")
+            return set(names)
+        paths = [entry.split(":", 1)[1] for entry in listed.stdout.split("\0") if entry]
+        if not paths:
+            return set()
+        blobs = subprocess.run(["git", "-C", str(self.repository.root), "cat-file", "--batch"],
+                               input="".join(f"{self.head}:{path}\n" for path in paths).encode(),
+                               stdout=subprocess.PIPE, check=True).stdout
+        return {word.decode() for word in set(re.findall(rb"[A-Za-z_]\w{2,}", blobs))} & set(names)
+
+    def find(self, order, deleted=True):
+        found = Found()
+        self.catalog_sources(found)
+        self.generated_source(found, order)
+        if deleted:
+            self.deleted_names(found)
+        for path, lines in self.touched.unmapped.items():
+            found.not_built[path] |= lines
+        return found
+
+
+# ---- the cap and the reuse ----------------------------------------------------------------------------------------
+
+@dataclasses.dataclass(kw_only=True)
+class Selection:
+    base: str
+    head: str
+    run: dict           # catalog: [ids], AUTO for the generated
+    reasons: dict       # (catalog, id): [reasons]
+    layers: dict        # (catalog, id): clause | line | entry | test
+    cut: list           # [(catalog, id)] over the cap
+    reused: dict        # (catalog, id): the head whose result it keeps
+    cap: int
+    files: int
+    auto: dict          # the generated catalog ({"name": AUTO, "mutants": [...]})
+    untested: dict      # path: [lines] of changed lines no test executable runs
+    not_built: dict     # path: [lines] this platform does not build
+    own_runner: list
+    skipped_lines: int
+    clauses: list
+    outside_tests: dict  # path: the executable outside the test directories its generated mutants run
+
+    def to_json(self):
+        def keyed(mapping):
+            return [{"catalog": c, "id": i, "value": v} for (c, i), v in sorted(mapping.items())]
+        return {"base": self.base, "head": self.head, "cap": self.cap, "files": self.files,
+                "run": self.run, "reasons": keyed(self.reasons), "layers": keyed(self.layers),
+                "cut": [{"catalog": c, "id": i} for c, i in self.cut], "reused": keyed(self.reused),
+                "untested": self.untested, "not_built": self.not_built, "own_runner": self.own_runner,
+                "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests}
+
+    def summary(self):
+        count = sum(len(ids) for ids in self.run.values())
+        lines = [f"change {self.base[:9]}..{self.head[:9]}: {count} to run, cap {self.cap} "
+                 f"({self.files} program files)"]
+        taken = collections.Counter(self.layers[(c, i)] for c, ids in self.run.items() for i in ids)
+        cut = collections.Counter(self.layers[key] for key in self.cut)
+        lines.append("  " + ", ".join(f"{layer} {taken[layer]}" + (f" (cut {cut[layer]})" if layer != CLAUSE else "")
+                                      for layer in LAYERS) + f"; reused {len(self.reused)}")
+        for path, numbers in sorted(self.untested.items()):
+            lines.append(f"  no test runs the changed lines of {path}: {len(numbers)} ({_ranges(numbers)})")
+        for path, numbers in sorted(self.not_built.items()):
+            lines.append(f"  not built on this platform: {path}: {len(numbers)} changed lines")
+        for path, target in sorted(self.outside_tests.items()):
+            lines.append(f"  generated mutants of {path} run {target}, outside the test directories")
+        for catalog in self.own_runner:
+            lines.append(f"  run by its own runner, not here: {catalog}")
+        if self.skipped_lines:
+            lines.append(f"  changed lines whose generated find is not once in its file: {self.skipped_lines}")
+        return lines
+
+
+LAYERS = (CLAUSE, LINE, ENTRY, TEST)
+
+
+def _ranges(numbers):
+    numbers, parts = sorted(numbers), []
+    for number in numbers:
+        if parts and number == parts[-1][1] + 1:
+            parts[-1][1] = number
+        else:
+            parts.append([number, number])
+    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in parts)
+
+
+def program_files(diff, repository, settings_):
+    """The files the cap counts: sources and tests the change touched and the head still has. A test is any file
+    under a test directory (a fixture too) or a catalog, so a change of only tests, fixtures or catalog entries still
+    runs the mutants they choose (10.8: sources and tests, so that a test-only change is not capped at 0)."""
+    extensions = tuple(settings_["counted_extensions"])
+    names = set(settings_["counted_names"])
+    directories = settings_["test_directory_names"]
+    documents = tuple(d.rstrip("/") + "/" for d in settings_["document_directories"])
+    head_files = repository.files(diff.head)
+    return sorted(p for p in diff.paths if p in head_files and (is_catalog(p) or not p.startswith(documents) and (
+        p.endswith(extensions) or Path(p).name in names or is_test_path(p, directories))))
+
+
+def take_clauses(chooser, found, labels):
+    """Every catalog entry that carries a label of this change's clauses is taken, whether the diff reaches it or not
+    (4.4 layer 0: every entry with these labels counts)."""
+    for catalog, mutants in chooser.at_head.items():
+        if own_runner(mutants):
+            continue
+        for mutant in mutants:
+            held = sorted(set(mutant.get("guards") or ()) & labels)
+            if held and not found.reasons.get((catalog, mutant["id"])):
+                found.reasons[(catalog, mutant["id"])].append(f"{CLAUSE}: {held[0]}")
+
+
+def unbuilt_names(at_head, found, model, platform):
+    """What the chosen catalog mutants that run on `platform` name and the build does not define: a target, or an
+    executable of a command ({exe:NAME})."""
+    errors = []
+    for catalog, mutants in sorted(at_head.items()):
+        for mutant in mutants:
+            if (catalog, mutant["id"]) not in found.reasons or (
+                    mutant.get("platforms") and not platform.startswith(tuple(mutant["platforms"]))):
+                continue
+            if mutant.get("target") and mutant["target"] not in model.targets:
+                errors.append(f"{catalog}: target {mutant['target']} is not a target of the build")
+            for part in mutant.get("command", []):
+                if part.startswith("{exe:") and part.endswith("}") and part[len("{exe:"):-1] not in model.targets:
+                    errors.append(f"{catalog} {mutant['id']}: {part} names no target of the build")
+    return errors
+
+
+def layered(found, chooser, labels, order):
+    """The keys in the order the cap takes them: the clauses (outside the cap), the changed lines (catalog mutants,
+    then the generated ones in operator order), the entries this change edited off its lines, the mutants whose
+    killing test changed."""
+    mutants = {(c, m["id"]): m for c, ms in chooser.at_head.items() for m in ms}
+    clause, line, edited, test = [], [], [], []
+    covered = set()
+    for key in sorted(found.reasons, key=lambda k: (found.spans.get(k, ("", 0))[:2], k)):
+        if key[0] == AUTO:
+            continue
+        reasons = found.reasons[key]
+        on_line = any(r.startswith(LINE) for r in reasons)
+        if on_line:
+            # Whichever layer takes it, a catalog mutant on a changed line runs, so that line needs no generated one.
+            span = found.spans[key]
+            covered.update((span[0], n) for n in range(span[1], span[2] + 1))
+        if set(mutants[key].get("guards") or ()) & labels:
+            clause.append(key)
+        elif on_line:
+            line.append(key)
+        elif any(r.startswith(ENTRY) for r in reasons):
+            edited.append(key)
+        else:
+            test.append(key)
+    rank = {name: index for index, name in enumerate(order)}
+    generated_keys = sorted(
+        ((AUTO, i) for i, m in found.auto.items() if (m["file"], m["line"]) not in covered),
+        key=lambda k: (found.auto[k[1]]["demoted"], rank.get(found.auto[k[1]]["operator"], len(rank)),
+                       found.auto[k[1]]["file"], found.auto[k[1]]["line"]))
+    return clause, line + generated_keys, edited, test
+
+
+def capped(cap, line, rest, line_share):
+    """(taken, cut) of the line and the rest layers: at least line_share of the cap for the lines, what one layer
+    leaves to the other."""
+    reserve = math.ceil(cap * line_share)
+    take_rest = min(len(rest), cap - min(len(line), reserve))
+    take_line = min(len(line), cap - take_rest)
+    return line[:take_line] + rest[:take_rest], line[take_line:] + rest[take_rest:]
+
+
+def reusable(chooser_for, order, keys, targets, ledger_root, branch, head, repository, platform):
+    """{key: P} of the keys whose latest result on the branch on this platform, at a head P before this one, stands:
+    killed, or survived and classified at P, and P..head would not select it again (a generated mutant is selected
+    again when a case of the test executable it runs changed, as a catalog mutant is by its killing test)."""
+    if ledger_root is None:
+        return {}
+    directory = Path(ledger_root) / branch
+    if not directory.is_dir():
+        return {}
+    known = ledger.classifications(ledger.classification_files(directory))
+    records = [r for path in ledger.run_files(directory) for r in ledger.read_lines(path)
+               if r.get("head") and ledger.system_of(r) and platform.startswith(ledger.system_of(r))]
+    commits = ledger.Commits(head, root=repository.root)
+    results = ledger.latest(records, lambda r: (commits.time(r["head"]), r["time"]))
+    candidates = {}
+    for key in keys:
+        record = results.get(key)
+        if not record or record["head"] == head or not commits.merged(record["head"]):
+            continue
+        if record["outcome"] == "killed" or (record["outcome"] == "survived" and (*key, record["head"]) in known):
+            candidates[key] = record["head"]
+    kept = {}
+    for earlier in sorted(set(candidates.values())):
+        again = chooser_for(earlier)
+        reasons, cases = again.find(order, deleted=False).reasons, again.touched.cases
+        for key, at in candidates.items():
+            if at != earlier or reasons.get(key):
+                continue
+            if key[0] == AUTO and cases.get(targets.get(key[1])):
+                continue
+            kept[key] = earlier
+    return kept
+
+
+def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_root=None, branch=None, reuse=True,
+           snapshot=None, platform=sys.platform):
+    """The Selection of base..head (commits) against a BuildModel of the head, for mutants run on `platform` (a
+    sys.platform value); Unresolved when it cannot be made."""
+    settings_ = checked_settings(settings_) if settings_ is not None else settings()
+    order = operator_order(settings_, ledger_root)
+
+    def chooser_for(start):
+        return Chooser(repository, start, head, model, settings_, snapshot)
+
+    chooser = chooser_for(base)
+    found = chooser.find(order)
+    labels = set(clauses) | found.new_labels
+    take_clauses(chooser, found, labels)
+    found.errors.extend(unbuilt_names(chooser.at_head, found, model, platform))
+    if found.errors:
+        raise Unresolved(found.errors)
+    files = program_files(chooser.diff, repository, settings_)
+    cap = settings_["cap_per_file"] * len(files)
+    clause, line, edited, test = layered(found, chooser, labels, order)
+    targets = {i: m["target"] for i, m in found.auto.items()}
+    reused = reusable(chooser_for, order, clause + line + edited + test, targets, ledger_root, branch, head,
+                      repository, platform) if reuse else {}
+    clause, line, edited, test = ([k for k in keys if k not in reused] for keys in (clause, line, edited, test))
+    taken, cut = capped(cap, line, edited + test, settings_["line_share"])
+    layers = ({k: CLAUSE for k in clause} | {k: LINE for k in line} | {k: ENTRY for k in edited}
+              | {k: TEST for k in test})
+    run = collections.defaultdict(list)
+    for catalog, identifier in clause + taken:
+        run[catalog].append(identifier)
+    auto_mutants = [{k: v for k, v in found.auto[i].items() if k not in ("line", "demoted")}
+                    | {"what": "generated on a changed line (v8-arch-gyo2-harness-mutation-select 4.3)"}
+                    for i in run.get(AUTO, [])]
+    return Selection(
+        base=base, head=head, run=dict(run), reasons=dict(found.reasons), layers=layers, cut=cut, reused=reused,
+        cap=cap, files=len(files), auto={"name": AUTO, "build": DEFAULT_BUILD, "mutants": auto_mutants},
+        untested={p: sorted(v) for p, v in found.untested.items()},
+        not_built={p: sorted(v) for p, v in found.not_built.items()}, own_runner=found.own_runner,
+        skipped_lines=found.skipped_lines, clauses=sorted(labels), outside_tests=dict(found.outside_tests))
+
+
+def select_change(root, base, head, build_dir, cmake, *, clauses=(), reuse=True, platform=sys.platform,
+                  ledger_root=None, branch=None):
+    """The Selection of base..head in the checkout at `root`, against its build directory configured at head; the
+    ledgers and the branch default to the checkout's."""
+    with Repository(root) as repository:
+        model = read_model(build_dir, cmake, head, root)
+        return select(repository, base, head, model, clauses=clauses, reuse=reuse, platform=platform,
+                      ledger_root=ledger.history_root(root) if ledger_root is None else ledger_root,
+                      branch=branch or ledger.current_branch(root))
+
+
+# ---- command line -------------------------------------------------------------------------------------------------
+
+def selection_file(root, branch, head):
+    """Where the command line writes the selection of a head by default: beside the ledgers of the main checkout."""
+    return ledger.history_root(root).parent / "mutation-select" / branch / f"{head[:12]}.json"
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--head", default="HEAD")
+    parser.add_argument("--base", help="default: the merge base of --head and --base-ref")
+    parser.add_argument("--base-ref", help="default: origin's default branch (refs/remotes/origin/HEAD)")
+    parser.add_argument("--build-dir", default=f"build/target/_build/{DEFAULT_BUILD}",
+                        help="a build directory configured at the head")
+    parser.add_argument("--cmake", default="cmake")
+    parser.add_argument("--json", help="write the selection here (default: build/evidence/mutation-select/<branch>/"
+                                       "<head>.json of the main checkout); the runner commands it prints read it")
+    selection_arguments(parser)
+    args = parser.parse_args(argv)
+    head = git("rev-parse", "--verify", args.head + "^{commit}").strip()
+    base = git("rev-parse", "--verify", (args.base or git(
+        "merge-base", head, args.base_ref or default_base_ref(REPOSITORY)).strip()) + "^{commit}").strip()
+    try:
+        chosen = select_change(REPOSITORY, base, head, REPOSITORY / args.build_dir, args.cmake, clauses=args.clause,
+                               reuse=not args.no_reuse)
+    except Unresolved as error:
+        print("the selection cannot be made:")
+        for message in error.messages:
+            print("  " + message)
+        return 1
+    path = Path(args.json).resolve() if args.json else selection_file(REPOSITORY, ledger.current_branch(), head)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    auto_path = path.with_name(path.stem + "-auto.json")
+    if chosen.auto["mutants"]:
+        auto_path.write_text(json.dumps(chosen.auto, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(chosen.to_json(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print("\n".join(chosen.summary()))
+    print(f"  selection: {path}")
+    builds = catalogs_at(head, builds=True)[1]
+    for catalog, ids in sorted(chosen.run.items()):
+        build = DEFAULT_BUILD if catalog == AUTO else builds.get(catalog, DEFAULT_BUILD)
+        print(f"  {len(ids):4d} {catalog} (build {build}):")
+        print(f"       python3 -B tests/common/mutation/run_mutations.py --build-dir build/target/_build/{build} "
+              f"--catalog {auto_path if catalog == AUTO else catalog} --selection {path}")
+        for identifier in ids:
+            print(f"         {identifier}: {'; '.join(chosen.reasons[(catalog, identifier)])}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -3452,8 +3452,8 @@
     "net NT-13"
    ],
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (server->AskedGenerationOf(connectionId) != generation || server->RefusedOf(connectionId)) {",
-   "replace": "        if ((server->AskedGenerationOf(connectionId) && server->AskedGenerationOf(connectionId) != generation) || server->RefusedOf(connectionId)) {",
+   "find": "        const bool ready = Detail::ReadyFor(*server, connectionId, generation);",
+   "replace": "        const bool ready = (!server->AskedGenerationOf(connectionId) && !server->RefusedOf(connectionId)) || Detail::ReadyFor(*server, connectionId, generation);",
    "target": "gyo_net_tests",
    "cases": "replication: G12*",
    "expect": "wg\\-g12\\-"
@@ -3663,7 +3663,7 @@
     "net NT-13"
    ],
    "file": "engine/modules/net/src/NetModule.cpp",
-   "find": "            if (server->AskedGenerationOf(id) != world.generation || server->RefusedOf(id)) continue;",
+   "find": "            if (!Detail::ReadyFor(*server, id, world.generation)) continue;",
    "replace": "            if (server->RefusedOf(id)) continue;",
    "target": "gyo_net_tests",
    "cases": "replication: G16*",
@@ -3783,7 +3783,7 @@
    "id": "wt-f-refused-told-ready",
    "what": "a refused client World's Peer is told ready",
    "file": "engine/modules/net/src/NetModule.cpp",
-   "find": "            if (server->AskedGenerationOf(id) != world.generation || server->RefusedOf(id)) continue;",
+   "find": "            if (!Detail::ReadyFor(*server, id, world.generation)) continue;",
    "replace": "            if (server->AskedGenerationOf(id) != world.generation) continue;",
    "target": "gyo_net_tests",
    "cases": "replication: F1*,replication: F2*,replication: F3*",
@@ -3793,8 +3793,8 @@
    "id": "wt-f-refused-sent",
    "what": "a refused client World's Peer is sent the server World",
    "file": "engine/modules/net/src/Replication.cpp",
-   "find": "        if (server->AskedGenerationOf(connectionId) != generation || server->RefusedOf(connectionId)) {",
-   "replace": "        if (server->AskedGenerationOf(connectionId) != generation) {",
+   "find": "        const bool ready = Detail::ReadyFor(*server, connectionId, generation);",
+   "replace": "        const bool ready = server->AskedGenerationOf(connectionId) == generation;",
    "target": "gyo_net_tests",
    "cases": "replication: F1*,replication: F2*,replication: F3*",
    "expect": "wt\\-f"

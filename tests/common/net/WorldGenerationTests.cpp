@@ -771,8 +771,19 @@ TEST_CASE("replication: G12 the server messages written to a Peer before its cli
     ServerSide numbering = gate.Server();
     numbering.numbering = true;
     gate.ServerWorld().SetResource(numbering);
-    for (int i = 0; i < 60 && !gate.ServerService().Server()->AskedGenerationOf(gate.ConnectionId()); ++i) gate.Frames(1);
-    REQUIRE(gate.ServerService().Server()->AskedGenerationOf(gate.ConnectionId()).has_value());
+    // Every frame that ends with the Peer not having asked: nothing of this World has gone to it.
+    const auto asked = [&gate] { return gate.ServerService().Server()->AskedGenerationOf(gate.ConnectionId()).has_value(); };
+    int unasked = 0;
+    bool sentUnasked = false;
+    for (int i = 0; i < 60 && !asked(); ++i) {
+        const N::PeerLedger ledger = gate.Ledger();
+        sentUnasked = sentUnasked || ledger.valuePartsSent != 0 || ledger.structuresSent != 0;
+        ++unasked;
+        gate.Frames(1);
+    }
+    REQUIRE(unasked > 0);
+    CHECK_MESSAGE(!sentUnasked, "[wg-g12-not-sent] no value part or structure update goes to the Peer before its client World asks");
+    REQUIRE(asked());
     const std::uint64_t withheld = gate.Ledger().serverMessagesWithheld;
     REQUIRE(gate.Server().numbered >= 2);
     CHECK_MESSAGE(withheld > 0, "[wg-g12-counted] the ones written before the client World asked are counted");

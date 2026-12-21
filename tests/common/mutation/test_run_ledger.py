@@ -1,5 +1,6 @@
 """run_mutations: every mutant run leaves one ledger line, the killing doctest test cases are read from the run's
 output, and the ledger counts without deciding anything (v8-arch-gyo2-harness-mutation-ledger 4.1, 4.2)."""
+import contextlib
 import datetime
 import io
 import json
@@ -144,6 +145,14 @@ class LedgerLines(unittest.TestCase):
             lines = records(Path(root) / "l.jsonl")
         self.assertEqual([line["killed_by"] for line in lines], [[], [], []])
 
+    def test_a_generated_mutant_keeps_its_operator_and_line(self):
+        with tempfile.TemporaryDirectory() as root:
+            ledger = run_mutations.Ledger(Path(root) / "l.jsonl", self.COMMON)
+            ledger.write({"id": "auto:f.cpp:0123456789ab:relational", "file": "f.cpp", "target": "t",
+                          "operator": "relational", "line_sha": "c" * 64}, "survived")
+            [line] = records(Path(root) / "l.jsonl")
+        self.assertEqual((line["operator"], line["line_sha"]), ("relational", "c" * 64))
+
     def test_a_ledger_that_cannot_be_written_warns_once_and_decides_nothing(self):
         with tempfile.TemporaryDirectory() as root:
             blocker = Path(root) / "file"
@@ -215,6 +224,45 @@ class MainWritesTheLedger(unittest.TestCase):
         self.assertEqual({line["id"]: line["outcome"] for line in lines}, {"skipped": "skipped", "gone": "stale"})
         self.assertTrue(all(line["catalog"] == path.as_posix() and len(line["catalog_sha256"]) == 64
                             and line["build"] == "test" for line in lines))
+
+    def run_main(self, catalog, *arguments, chosen=None):
+        """Run the runner on a catalog of two mutants (a and b); `chosen`, a selection file's content, is written
+        out and named for "{selection}" in the arguments."""
+        mutants = [{"id": "a", "file": "tests/common/mutation/README.md", "find": "\u0000none\u0000", "replace": "",
+                    "expect": ".", "command": ["{python}", "-c", ""]},
+                   {"id": "b", "file": "tests/common/mutation/README.md", "find": "\u0000none\u0000", "replace": "",
+                    "expect": ".", "command": ["{python}", "-c", ""]}]
+        with tempfile.TemporaryDirectory() as root:
+            build, path, ledger = Path(root) / "build", Path(root) / "mutations.json", Path(root) / "l.jsonl"
+            build.mkdir()
+            (build / "CMakeCache.txt").write_text("", encoding="utf-8")
+            path.write_text(json.dumps({**catalog, "mutants": mutants}), encoding="utf-8")
+            selection_file = Path(root) / "selection.json"
+            selection_file.write_text(json.dumps(chosen or {}), encoding="utf-8")
+            arguments = [str(selection_file) if a == "{selection}" else a for a in arguments]
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", ["run_mutations.py", "--build-dir", str(build), "--catalog",
+                                                 str(path), "--ledger", str(ledger), *arguments]), \
+                    redirect_stdout(out):
+                status = run_mutations.main()
+            return status, (records(ledger) if ledger.exists() else []), out.getvalue()
+
+    def test_a_catalog_with_a_name_is_recorded_under_it(self):
+        _, lines, _ = self.run_main({"name": "auto"})
+        self.assertEqual({line["catalog"] for line in lines}, {"auto"})
+
+    def test_a_selection_file_runs_what_it_chose_for_this_catalog_and_nothing_is_selected_again(self):
+        chosen = {"base": "b" * 40, "head": "h" * 40, "run": {"auto": ["b"], "other/mutations.json": ["a"]},
+                  "reasons": [{"catalog": "auto", "id": "b", "value": ["auto: f.cpp:3 relational"]},
+                              {"catalog": "other/mutations.json", "id": "a", "value": ["line: x:1"]}]}
+        status, lines, out = self.run_main({"name": "auto"}, "--selection", "{selection}", chosen=chosen)
+        self.assertEqual([line["id"] for line in lines], ["b"])
+        self.assertIn("b: selected (auto: f.cpp:3 relational)", out)
+
+    def test_a_selection_file_and_only_do_not_go_together(self):
+        with redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):
+            self.run_main({}, "--selection", "{selection}", "--only", "a")
 
 
 if __name__ == "__main__":
