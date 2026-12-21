@@ -299,6 +299,8 @@ def main(argv=None):
     shot.add_argument("--master", default="origin/master")
     shot.add_argument("--assume-merged", nargs="*", default=[],
                       help="heads taken as merged: a batch whose first snapshot is made before its own merge")
+    shot.add_argument("--catalogs-at", help="the commit whose catalogs say which mutants there are (default: --master;"
+                                            " with --assume-merged, the batch's head that merged master)")
     miss = commands.add_parser("miss-rate")
     miss.add_argument("--full", nargs="+", type=Path, required=True, help="the milestone's whole run (JSON lines)")
     miss.add_argument("--until", default="origin/master")
@@ -319,8 +321,8 @@ def main(argv=None):
     if args.command == "snapshot":
         previous = read_lines(args.previous) if args.previous else []
         runs = [record for path in args.runs for record in read_lines(path)]
-        at_master = catalogs_at(args.master)
-        present = {(catalog, m["id"]) for catalog, mutants in at_master.items() for m in mutants}
+        catalogs = catalogs_at(args.catalogs_at or args.master)
+        present = {(catalog, m["id"]) for catalog, mutants in catalogs.items() for m in mutants}
         lines, summary, left_out = snapshot(previous, runs, classifications(args.classifications),
                                             Commits(args.master, args.assume_merged), present)
         for head in sorted({r["head"] or "no head" for r in left_out}):

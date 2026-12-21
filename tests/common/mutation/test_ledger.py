@@ -227,6 +227,19 @@ class CommandLine(unittest.TestCase):
             self.assertEqual([line["id"] for line in ledger.read_lines(out / "snapshot.jsonl")], [first])
             self.assertIn("left out: results of " + "0" * 40, text.getvalue())
 
+    def test_the_catalogs_of_the_batch_head_keep_its_new_mutants(self):
+        head = head_of(ledger.REPOSITORY)
+        catalog = "tests/common/mutation/runner_mutations.json"
+        with tempfile.TemporaryDirectory() as root:
+            runs, out = Path(root) / "runs.jsonl", Path(root) / "history"
+            write_lines(runs, [record("only-on-the-branch", head=head, catalog=catalog)])
+            present = {(catalog, "only-on-the-branch")}
+            with redirect_stdout(io.StringIO()), mock.patch.object(
+                    ledger, "catalogs_at", lambda at: {catalog: [{"id": i} for c, i in present]} if at == head else {}):
+                ledger.main(["--history", root, "snapshot", "--runs", str(runs), "--out", str(out),
+                             "--master", "HEAD", "--catalogs-at", head])
+            self.assertEqual([line["id"] for line in ledger.read_lines(out / "snapshot.jsonl")], ["only-on-the-branch"])
+
 
 if __name__ == "__main__":
     unittest.main()
