@@ -455,6 +455,8 @@ Engine 機制
 | ~~**現行設計文件引用舊 AGENTS 節（約 21 檔、55 行）**：舊 §5～§16 已不存在，有的條目已刪；逐行判「換成現行 §1 的哪一項」或「刪引用」，不改依據的意思；歷史紀錄不改寫。清單：`harness-dead-refs-declaration.zh-Hant.md` 第 3.3 節第 2 列；掃描式與漏掃的兩種寫法見同檔第 3.1 節~~ | #546（`harness-dead-refs`）宣告第 3.3 節；主會話 12-20 判交圖書管理員 | ~~#546 合併後，圖書管理員~~ **已完成**：#547（`fb6bd6800`，33 檔、94 行）；`tests/common/net/CMakeLists.txt:98`、`tests/common/trace/CMakeLists.txt:34` 兩行註解等下次碰到它們的批 |
 | **CI 讀不到通過測試的 unittest case 數**：CTest 寫 tests.xml 時通過的測試輸出只留前 1024 bytes，「Ran N tests」在最後，`build.ci.*` 18 個裡只有 2 個讀得到（拆分前的單一 `build.ci` 也一樣）；改判定的檢證要數 CI 上實際跑到的 case 時沒有證據可讀。選項：產生 CTestCustom.cmake 調高通過測試的輸出上限（artifact 變大）、或由 workflow 的 ctest 參數調 | #549 `harness-process-doc`（拆 `build.ci`，主會話 12-21 選 A：以 CTest 數＋本機 401 代替） | `harness-mutation-cost` 動工時一起看 |
 | **Mac 的 ccache base_dir → 量首次建置 → 判 push 關卡改擋**：本機檢查 Mac 段設了 `CCACHE_BASEDIR`（`build/ci/local/local_check.py:290`），`__FILE__` 變成相對路徑，Mac 段建出的 authority sources 測試是壞的（Mac 段不跑 ctest，所以沒爆）；Linux 已因此不設。順序：先修 Mac 的 base_dir，再量 Mac 新工作樹「從頭建（ccache 已有內容）＋全 `ctest -L cpu`」，對照方案門檻（`harness-adjustment-proposal.zh-Hant.md:587`，20 min 以內）決定 `gate.blocking`。量測是重量級的 Mac 本機執行，要使用者同意 | #556（`harness-mutation-cost`）合併前主會話判，2026-12-21 | harness 各批之後、或下一張動 `local_check.py` 的卡 |
+| **不可發布的工具的 `--runtime` 也寫同一目錄**：`GyoTools.cmake:117-124` 的不可發布工具輸出到 `_tools/<tool>/bin`；同一個工具有兩個以上這種執行檔時，它們的 `--runtime` 寫同一個目錄、彼此沒有順序（#561 修的是產品目錄）。現在有沒有這種工具：未確認 | #561（`v8-arch-gyo2-win-crt-copy-race`）宣告第 5 節，2026-12-21 | 下一次動 `GyoTools.cmake` 或 `gyo_copy_runtime_dlls` 的批 |
+| **game 的非主執行檔不在 `--runtime` 的鏈上**：`GyoGameProject.cmake:97`、`:172` 的非主執行檔輸出到該目錄的 `bin`，不在 #561 的依賴鏈上。現在唯一的非主執行檔（object_fps_pvp 的 match）已登記進產品，還沒觸發 | #561 宣告第 5 節、審查 nit 3，2026-12-21 | 下一次動 `GyoGameProject.cmake` 或 `gyo_copy_runtime_dlls` 的批 |
 
 ## 渲染管線線（全部要做，待開卡）
 
