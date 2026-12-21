@@ -32,9 +32,12 @@ build/evidence/mutation-history/<branch>/<time>-<head>.jsonl in the main checkou
 
 Usage (from the repository root):
   python3 tests/common/mutation/run_mutations.py \
-      --build-dir build/target/_build/test [--cmake PATH] [--only ID ...] [--catalog FILE] [--ledger FILE]
+      --build-dir build/target/_build/test [--cmake PATH] [--only ID ... | --changed-since BASE [--clause LABEL]
+      [--no-reuse]] [--catalog FILE] [--ledger FILE]
 --catalog runs another Engine plan's catalog in the same format (default: the
-mutations.json next to this script).
+mutations.json next to this script). --changed-since runs the mutants of the catalog that selection.py selects for the
+change BASE..HEAD, each printed with why (the build directory must be configured at HEAD). A catalog with a top-level
+"name" (the generated one: "auto") is recorded under that name; a mutant's "operator" and "line_sha" go to its line.
 Exit status: 0 when every selected mutant is killed, 1 otherwise, 2 on a baseline error.
 """
 import argparse
@@ -52,7 +55,9 @@ from pathlib import Path
 
 import typing
 
+import container_run
 import find_replace
+import selection
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 CATALOG = Path(__file__).resolve().with_name("mutations.json")
@@ -281,7 +286,7 @@ class Ledger:
                   "killed_by": killed_by,
                   "build_seconds": result.build_seconds if result else 0.0,
                   "test_seconds": result.test_seconds if result else 0.0,
-                  "operator": None, "line_sha": None,
+                  "operator": mutant.get("operator"), "line_sha": mutant.get("line_sha"),
                   "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")}
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -300,13 +305,40 @@ def catalog_name(path):
         return path.as_posix()
 
 
+def changed_since(args, build_dir, head, name):
+    """{id: reasons} of the mutants of catalog `name` the change args.changed_since..head selects, printed with their
+    reasons; None when the selection cannot be made (v8-arch-gyo2-harness-mutation-select 4.6)."""
+    repository = selection.Repository(REPOSITORY)
+    try:
+        base = repository.commit(args.changed_since)
+        model = selection.read_model(build_dir, args.cmake, head, REPOSITORY)
+        chosen = selection.select(repository, base, head, model, clauses=args.clause,
+                                  ledger_root=selection.history_root(repository),
+                                  branch=selection.current_branch(repository), reuse=not args.no_reuse)
+    except selection.Unresolved as error:
+        print("baseline the selection cannot be made:\n  " + "\n  ".join(error.messages))
+        return None
+    finally:
+        repository.close()
+    print("\n".join(chosen.summary()))
+    picked = {i: chosen.reasons[(name, i)] for i in chosen.run.get(name, [])}
+    for identifier, reasons in picked.items():
+        print(f"{identifier}: selected ({'; '.join(reasons)})")
+    return picked
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--build-dir", required=True)
     parser.add_argument("--cmake", default="cmake")
-    parser.add_argument("--only", nargs="*")
+    chosen = parser.add_mutually_exclusive_group()
+    chosen.add_argument("--only", nargs="*")
+    chosen.add_argument("--changed-since", metavar="BASE",
+                        help="run the mutants of this catalog that the change BASE..HEAD selects (selection.py), "
+                             "with --build-dir configured at HEAD")
     parser.add_argument("--catalog", default=str(CATALOG))
     parser.add_argument("--ledger")
+    container_run.selection_arguments(parser)
     args = parser.parse_args()
     build_dir = (REPOSITORY / args.build_dir).resolve()
     catalog_path = REPOSITORY / args.catalog
@@ -329,10 +361,15 @@ def main():
     head = git_line("rev-parse", "HEAD")
     ledger = Ledger(Path(args.ledger).resolve() if args.ledger else default_ledger(
         head, datetime.datetime.now(datetime.timezone.utc)), {
-        "head": head, "catalog": catalog_name(catalog_path),
+        "head": head, "catalog": catalog.get("name") or catalog_name(catalog_path),
         "catalog_sha256": hashlib.sha256(catalog_bytes).hexdigest(), "build": name, "platform": platform_name()})
     if args.only:
         mutants = [m for m in mutants if m["id"] in args.only]
+    elif args.changed_since:
+        picked = changed_since(args, build_dir, head, catalog.get("name") or catalog_name(catalog_path))
+        if picked is None:
+            return 2
+        mutants = [m for m in mutants if m["id"] in picked]
     skipped = [m for m in mutants if m.get("platforms") and not sys.platform.startswith(tuple(m["platforms"]))]
     for mutant in skipped:
         print(f"{mutant['id']}: skipped (runs on {', '.join(mutant['platforms'])}; this is {sys.platform})")

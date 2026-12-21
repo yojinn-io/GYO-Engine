@@ -509,6 +509,80 @@ class MakeAPlan(unittest.TestCase):
             self.assertEqual(state.load("plan.json")["branch"], "detached" if branch == "HEAD" else branch)
 
 
+    def test_a_catalog_with_its_own_runner_is_left_out_and_named(self):
+        own = "tests/common/authority_scan/mutations.json"
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()) as printed:
+            state = container_run.State(root, "n")
+            container_run.make_plan(state, "HEAD", "HEAD", "all")
+            plan = state.load("plan.json")
+        self.assertIn(own, plan["own_runner"])
+        self.assertNotIn(own, plan["selection"])
+        self.assertIn(f"run by its own runner, not here: {own}", printed.getvalue())
+
+    def test_the_change_scope_plans_the_generated_mutants_as_a_catalog_of_their_own(self):
+        generated = {"name": "auto", "build": "test", "mutants": [
+            mutant("auto:a.cpp:0123456789ab:relational", target="t_tests", platforms=["darwin"])]}
+        chosen = types.SimpleNamespace(to_json=lambda: {"cap": 7}, summary=lambda: ["change: 1 to run"])
+        picked = ({container_run.GENERATED: ["auto:a.cpp:0123456789ab:relational"]},
+                  {container_run.GENERATED: generated}, chosen)
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(container_run, "change_selection", return_value=picked) as selecting:
+            state = container_run.State(root, "n")
+            container_run.make_plan(state, "HEAD", "HEAD", "change", change={"build_dir": "b", "cmake": "cmake",
+                                                                            "clauses": [], "reuse": True})
+            plan = state.load("plan.json")
+        self.assertEqual(selecting.call_args.args[2]["ledger_root"], Path(root) / "mutation-history")
+        self.assertEqual(plan["generated"], {container_run.GENERATED: generated})
+        self.assertEqual(plan["catalog_builds"], {container_run.GENERATED: "test"})
+        self.assertEqual(plan["files"], {container_run.GENERATED: {"auto:a.cpp:0123456789ab:relational": "a.cpp"}})
+        self.assertEqual(plan["not_on_linux"], {container_run.GENERATED: ["auto:a.cpp:0123456789ab:relational"]})
+        self.assertEqual(plan["change"], {"cap": 7})
+
+    def test_a_rerun_of_a_plan_keeps_its_generated_catalog(self):
+        generated = {container_run.GENERATED: {"name": "auto", "mutants": [mutant("g1", target="t_tests")]}}
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
+            state = container_run.State(root, "n")
+            container_run.make_plan(state, "HEAD", "HEAD", "all", {container_run.GENERATED: ["g1"]},
+                                    generated=generated)
+            plan = state.load("plan.json")
+        self.assertEqual(plan["selection"], {container_run.GENERATED: ["g1"]})
+        self.assertEqual(plan["generated"], generated)
+
+
+class SeedWritesTheGeneratedCatalog(unittest.TestCase):
+    def test_the_seed_puts_the_generated_catalog_into_the_checkout(self):
+        catalog = {"name": "auto", "mutants": [mutant("g1", target="t_tests")]}
+        done = subprocess.CompletedProcess([], 0, stdout="v")
+        with tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(container_run, "WORK", Path(work)), \
+                mock.patch.object(container_run.subprocess, "run", return_value=done):
+            (Path(work) / "tool").mkdir()
+            (Path(work) / "tool" / "run.json").write_text(json.dumps(
+                {"head": "h", "repository": "r", "builds": [], "generated": {container_run.GENERATED: catalog}}))
+            container_run.seed()
+            written = json.loads((Path(work) / "src" / container_run.GENERATED).read_text(encoding="utf-8"))
+        self.assertEqual(written, catalog)
+
+
+class DefaultBaseRef(unittest.TestCase):
+    def test_no_default_branch_of_origin_stops_the_plan(self):
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(["git", "init", "-q", directory], check=True)
+            with self.assertRaises(SystemExit) as stopped:
+                container_run.default_base_ref(Path(directory))
+        self.assertIn("--base-ref", str(stopped.exception))
+
+    def test_the_default_branch_of_origin_is_read_from_origin_head(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def git(*arguments):
+                subprocess.run(["git", "-C", directory, *arguments], check=True, stdout=subprocess.DEVNULL)
+            git("init", "-q")
+            git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "c")
+            git("update-ref", "refs/remotes/origin/trunk", "HEAD")
+            git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+            self.assertEqual(container_run.default_base_ref(Path(directory)), "origin/trunk")
+
+
 class GatherTheLedger(unittest.TestCase):
     """collect puts the segments' ledgers together under mutation-history/<branch>/<name>.jsonl
     (v8-arch-gyo2-harness-mutation-ledger 4.3)."""

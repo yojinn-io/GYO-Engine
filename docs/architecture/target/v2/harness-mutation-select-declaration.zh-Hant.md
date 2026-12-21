@@ -56,14 +56,14 @@
 - **沿用上次的結果**：StrykerJS incremental（#538 §2.1，`incremental-differ.ts` 約 L397-439）在「突變的範圍沒被 diff 碰到、殺它的測試沒變」時沿用上次的結果；PIT history 也是同樣的條件。本批的「審查改了程式之後只重跑被改到的」（§2.1〈身分與種子〉）就是這個條件，把「上次」限定在同一條分支、已寫進台帳的結果（第 4.5 節）。
   - 兩者的限界（被測程式的依賴變了抓不到）和 §2.1 的限界相同，照方案交給里程碑全量。
 - **誰殺了它**：PIT 的 killing test、Stryker 的 `killedBy`，本批用台帳的 `killed_by` 縮第 3 種（#538 §2.5）。
-- **測試屬於哪個執行檔**：成熟工具問建置系統（cargo-mutants 用 `cargo metadata`、Mull 用 `compile_commands.json`）。本批的 `plan` 只讀 git（不 configure），所以照方案用文字解析 CMake；偏離的理由與補法見第 4.2 節。
+- **測試屬於哪個執行檔**：成熟工具問建置系統（cargo-mutants 用 `cargo metadata`、Mull 用 `compile_commands.json`）。~~本批的 `plan` 只讀 git（不 configure），所以照方案用文字解析 CMake~~（第 13 節 Q3-A：改用 CMake File API，第 4.2 節）。
 
 ## 4. 產出
 
-### 4.1 選取模組（新檔 `tests/common/mutation/select.py`）
+### 4.1 選取模組（新檔 `tests/common/mutation/selection.py`；原寫 `select.py`，第 13 節）
 
 - 新的 scope `change`，`container_run.py plan` 的預設改成它；`changed-files`、`catalogs`、`all` 保留（搬 master 前的健檢、里程碑的全量照舊用）。
-- 輸入：base、head（commit）。全部從 git 讀，不 checkout、不 configure。
+- 輸入：base、head（commit），以及一個在 head configure 過的建置目錄（第 4.2 節）。程式與清單從 git 讀；測試目標的對應從建置目錄的 CMake File API 讀。
 - 輸出：每條選到的突變帶「理由」（下面四種來源的哪一種、對到哪一行或哪個案例）與「是否計入上限」；另外輸出自動產生的清單（第 4.3 節）。
 - **第 1 種：改動行上的**
   - 檢查的突變：`file` 在這次 diff 裡（含刪除、改名）的，與這次新加或改過的。
@@ -87,15 +87,22 @@
 - **沿用**：第 4.5 節。
 - 「只跑自己這一層」不另寫規則：四種都從這次的 diff 出發。
 
-### 4.2 CMake 的解析（測試執行檔與原始檔）
+### 4.2 測試目標的對應：CMake File API（第 13 節 Q3-A）
 
-- 只讀 git 的文字解析，照方案：
-  - 測試執行檔：`add_executable(NAME …)` 與定義在 repo 裡、內部呼叫 `add_executable(${name} ${ARGN})` 的包裝函式（從 `function(...)` 的內容找出來，不寫死函式名）；來源列表展開 `set(VAR …)`／`list(APPEND|REVERSE …)` 的同檔變數。
-  - 原始檔所屬的 library：`add_library`／`target_sources`。測試執行檔連結哪些 library：`target_link_libraries`（含 `GYO::X` 這類 alias）。
-- **解析不出就報錯，不放寬**：清單引用的 `target`（或 `{exe:NAME}`）找不到定義 → `plan` 報錯並列出。
-- 偏離成熟做法（問建置系統）的理由：`plan` 要對任意 commit 只讀 git 就能算（Linux 的 `plan` 在 Mac 上跑，head 不一定 checkout）。補法：檢證時拿一個 configure 過的建置目錄，用 CMake File API（codemodel-v2）對 HEAD 上全部測試執行檔的原始檔清單比一次，差異逐條列出（第 5 節第 8 步）。有對不上的 → 停（第 7 節）。
+- ~~只讀 git 的文字解析~~（12-21 量測：沒有同檔清單的產品檔 608 個裡約兩成解不出，`cmake_probe.txt`；使用者定 Q3-A）。
+- 來源：一個在 head configure 過的建置目錄（`--build-dir`；預設是清單的 `test` 建置）。plan 在它底下寫 `.cmake/api/v1/query/codemodel-v2`，重跑一次 `cmake <建置目錄>`，讀 reply：
+  - 每個 target 的名字、種類、原始檔（`sources[].path`）、直接相依（`dependencies`）；
+  - 測試執行檔＝`ctest --show-only=json-v1` 的測試所跑的執行檔，加上清單引用的 target 與 `{exe:NAME}`；
+  - 建置目錄的來源樹（`CMakeCache.txt` 的 `CMAKE_HOME_DIRECTORY`）的 `HEAD` 必須是這次的 head，且 CMake 檔沒有未提交的改動；否則報錯。
+- 對應：
+  - 測試原始檔 → 原始檔清單含它的測試執行檔；不在任何 target 的原始檔裡的（golden、fixture、刪掉的測試檔）→ 目錄最接近的測試執行檔（target 所在目錄是它的最長前綴）。
+  - 產品原始檔 → 含它的 library → 直接相依它的測試執行檔；標頭不在原始檔清單時，改用遞移 `#include` 它、而且在某個 target 裡的檔。
+- **限界**：只看得到這個平台 configure 進來的檔。沒有出現在 codemodel、也不是被 include 的檔，列成「本平台不編譯」。Linux 的 `plan` 在 Mac 上跑，所以只在 Linux 或 Windows 編的檔會落在這一類；這類檔的突變照舊由第 1、2 種從清單選（它們的 `target` 由清單寫明），自動產生與第 3 種的對應列出不跑。
+- **報錯與列出**（第 13 節 Q4-B）：
+  - 解析失敗 → `plan` 報錯：清單引用的 `target`（或 `{exe:NAME}`）在 codemodel 裡找不到、reply 讀不到、建置目錄不是這個 head。
+  - 沒有測試會跑到 → 不報錯，列出：改動的產品檔所屬 library 沒有任何測試執行檔相依（或不屬任何 target，例：examples 的 `main.cpp`）。plan 的摘要與 `plan.json` 列出這些檔與改動行數，核准頁照列。
 
-### 4.3 改動行的自動產生（`select.py` 的一部分）
+### 4.3 改動行的自動產生（`selection.py` 的一部分）
 
 - **範圍**：head 側改動行；只看被測的 C/C++ 原始檔（`.cpp`、`.cc`、`.c`、`.hpp`、`.h`、`.inl`、`.mm`），不看測試檔（測試目錄與 `*Tests.cpp`）、CMake、腳本、清單、shader。Python 見 Q1。
 - **產生規則**：照 10.3 的五類，把對照組 `gen.py` 的產生器收進模組。每行最多一條，`find` 用整行（含換行）且必須剛好一處，否則跳過該行（跳過的行數印在 plan 的摘要裡）。對照組之後的兩項修正：
@@ -104,8 +111,8 @@
 - **身分**：`id = auto:<file>:<行內容 sha256 前 12 碼>:<operator>`；`line_sha` 是行內容的 sha256。行號不進身分。日常不抽樣，所以不用種子。
 - **要跑的 target**，依序：
   1. 同檔人手清單的 `target`（多個時取條目最多的；同數時取名字排序第一個，固定可重現）；
-  2. 第 4.2 節：原始檔所屬 library → 直接連結它的測試執行檔（多個時同上規則取一個）；標頭沒有出現在任何來源列表時，改用遞移 `#include` 它的 `.cpp` 所屬的 library；
-  3. 都取不到 → `plan` 報錯並列出檔案，不略過。
+  2. 第 4.2 節的 File API 對應：原始檔所屬 library → 直接相依它的測試執行檔（多個時取名字排序第一個）；
+  3. 都取不到 → 不報錯，列成「沒有測試會跑到」或「本平台不編譯」（第 4.2 節，第 13 節 Q4-B）。
   - `platforms`：同檔人手清單的條目都寫同一組 `platforms` 時沿用；否則不寫。
 - **判定**：`expect` 為空，目標任一失敗就算殺掉（runner 不改）。
 - **不寫進清單檔**：每次 plan 時產生一份暫時的清單，放在證據目錄（本機：主 checkout 的 `build/evidence/mutation-select/<分支名>/`；Linux：`<evidence>/<name>/`，`start` 用 `docker.put` 送進 seed 的 clone）。清單頂層帶 `"name": "auto"`，runner 的台帳以它當 `catalog`（第 4.6 節），快照的鍵因此穩定。
@@ -133,13 +140,13 @@
 
 ### 4.6 `run_mutations.py`
 
-- 加 `--changed-since BASE`：用 `select.py` 選這份 `--catalog` 的突變（取代 `--only` 手選），每條印出理由；`--catalog` 指向自動產生的清單時照常跑。
-- `select.py` 自己的 CLI 印出這次每份清單要下的 runner 指令（含自動產生的那份與它需要的 build），卡片照著跑，不手選。
+- 加 `--changed-since BASE`：用 `selection.py` 選這份 `--catalog` 的突變（取代 `--only` 手選），每條印出理由；`--catalog` 指向自動產生的清單時照常跑。
+- `selection.py` 自己的 CLI 印出這次每份清單要下的 runner 指令（含自動產生的那份與它需要的 build），卡片照著跑，不手選。
 - 台帳：`operator`、`line_sha` 取自突變條目（沒有時 null）；清單頂層有 `name` 時以它當 `catalog`。判定不變。
 
 ### 4.7 `container_run.py`
 
-- `plan` 改用 `select.py`，預設 scope `change`；`--base-ref` 的預設改讀 `git symbolic-ref refs/remotes/origin/HEAD`，讀不到 → 報錯、要求給 `--base-ref`，不換成另一個寫死的分支名（(c)）。
+- `plan` 改用 `selection.py`，預設 scope `change`；`--base-ref` 的預設改讀 `git symbolic-ref refs/remotes/origin/HEAD`，讀不到 → 報錯、要求給 `--base-ref`，不換成另一個寫死的分支名（(c)）。
 - 自動產生的清單存進 `plan.json`，`start` 送進 seed，段照一般清單跑。
 - (a)：沒有 `target` 也沒有 `command` 的清單（`authority_scan`）在 `plan` 排除，摘要列出「用自己的 runner：<清單>」；`group()` 不再丟 `KeyError`。
 
@@ -150,7 +157,7 @@
 
 ### 4.9 條款突變（`tests/common/mutation/runner_mutations.json`，前綴 `sel-`）
 
-- 暫定 14 條（Q2-A），每條寫它捕捉、而清單裡別條捕捉不到的誤（README 基準 3）。在 Mac 上跑。
+- 暫定 16 條（Q2-A 一條、Q4-B 兩條，第 13 節），每條寫它捕捉、而清單裡別條捕捉不到的誤（README 基準 3）。在 Mac 上跑。
   - 第 1 種：`find` 不是一處時略過而不報錯；只刪不加的 hunk 不算上下兩行。
   - 第 3 種：案例外的改動只算前一個案例；`killed_by` 交集改成聯集（沒有縮）；沒有紀錄時不退回 glob；doctest 比對改回大小寫敏感或 `fnmatch`。
   - CMake：包裝函式定義的執行檔找不到時不報錯。
@@ -169,16 +176,16 @@
 
 ## 5. 驗證（檢證者 Opus／high，照方案第 2 節的表）
 
-1. 單元測試：`test_select.py`（新）與 `test_container_run.py` 補正例與反例：獨立 helper、golden／fixture、刪除或改名的案例、command 型、包裝函式定義的目標、沒有 target 的清單、`find` 對不到與對到兩處、`origin/HEAD` 不存在時 `plan` 報錯、上限的四層、沿用。
-2. 重放 #510（`acae64c75..f88256cff`）、#505（`6ab98fd07..7a97f489b`）、#521（`8158d14d5..3fe7fc9fe`）、#392（`fb052422f..3178a5d50`），舊 `changed-files` 與新 `change` 逐條比；舊選、新不選的逐類說明仍被什麼守住（改判定的檢證五點）。
+1. 單元測試：`test_selection.py`（新）與 `test_container_run.py` 補正例與反例：獨立 helper、golden／fixture、刪除或改名的案例、command 型、包裝函式定義的目標、沒有 target 的清單、`find` 對不到與對到兩處、`origin/HEAD` 不存在時 `plan` 報錯、上限的四層、沿用。
+2. 重放 #510（`1c640ff95..f88256cff`）、#505（`e433ee94d..7a97f489b`）、#521（`8fa37a653..3fe7fc9fe`）、#392（`0f403e0b8..3178a5d50`）（範圍是 merge base..head，第 13 節），舊 `changed-files` 與新 `change` 逐條比；舊選、新不選的逐類說明仍被什麼守住（改判定的檢證五點）。
    - 必含：#392 的 `gh-linear-flag-not-pushed`；#505 的 4 條 `kr-*`（`kr-restore-no-maintain` 等，`kernel-follow-target-merge-approval.zh-Hant.md:56`）。
    - 限界：重放用的是現在的快照（`killed_by` 是之後才記的），不是當時的資料；檢證者逐條標出因此而縮掉的。
-3. #474（`ac1767ecd..1fe1f6636`）：`pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot` 在 `find` 對不到的狀態下 `plan` 報錯。
+3. #474（`9e303c809..91c747423`，第 13 節）：`pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot` 在 `find` 對不到的狀態下 `plan` 報錯。
 4. 自動產生：對照組三檔用工具重產，等於 `gen.py` 的候選、只少字串串接那幾條；對照組 29 條存活裡屬兩種形狀的都落進降權。
-5. 對照組三檔的 target 兩種來源（同檔清單、CMake）比對一致。
+5. 對照組三檔的 target 兩種來源（同檔清單、File API）比對一致。
 6. Mac：`runner_mutations.json` 全部條目（含 `sel-`）跑一次，全 killed；本機用 `run_mutations.py --changed-since` 跑一個真的小 diff（一個測試目標）。
 7. Linux：一次端到端的 `container_run`（plan → start → wait → collect，≤ 40 條，含自動產生的），確認自動產生的清單進得了段、台帳帶 `operator`／`line_sha`。時段向主會話申請。
-8. CMake 文字解析和 File API（codemodel-v2）對 HEAD 上全部測試執行檔的原始檔清單比一次。
+8. 驗證 File API 的對應：用它重算 `cmake_probe` 的數字（解出幾個、沒有測試會跑到的幾個、本平台不編譯的幾個），並抽查清單引用的 target 都找得到（含包裝函式、`foreach`、game 的名字），寫進 dev_log。
 
 ## 6. 〈後續小事〉裡等這張卡的列（`rebuild-batch-plan.zh-Hant.md`，行號照 `183ab3bd9`）
 
@@ -200,8 +207,8 @@
 1. 重放時，第 5 節第 2、3 步裡任一條已知該選的沒選到，或該報錯的沒報錯。
 2. 新選取（上限後、含自動產生、不含條款）比舊 `changed-files` 多出一半以上（#392 以外）。
 3. 要改 runner 的判定（killed、stale、wrong_failure 的意思）。
-4. 重放 #510、#505、#521、#392 時，改動的 C/C++ 原始檔裡有任一個第 4.3 節的 target 解析報錯（表示真的 PR 會被 plan 擋下）。
-5. 第 5 節第 5 步兩種 target 來源不一致，或第 8 步 CMake 文字解析和 File API 有差異。
+4. 重放 #510、#505、#521、#392 時，`plan` 因解析失敗報錯（第 4.2 節；列成「沒有測試會跑到」的不算）。
+5. 第 5 節第 5 步兩種 target 來源不一致，或第 8 步清單引用的 target 有 File API 找不到的。
 6. 要改台帳的格式（`operator`、`line_sha` 填值以外），或改 `ledger.py` 的快照、分類規則。
 7. 實作中發現方案的規則互相矛盾，或照方案做會改到流程文件第 4.3 節的原則。
 8. 估時超過 1.5 倍（30 h；Q1-A 時 40 h）。
@@ -209,7 +216,7 @@
 
 ## 8. PR 大小
 
-- 預估：`select.py` 約 700 行、`test_select.py` 約 700 行、`container_run.py`／`run_mutations.py`／測試的改動約 300 行、條款突變約 300 行、文件（宣告、dev_log、README）約 500 行，合計約 2500 行（Q1-A 再加約 600 行）。
+- 預估：`selection.py` 約 700 行、`test_selection.py` 約 700 行、`container_run.py`／`run_mutations.py`／測試的改動約 300 行、條款突變約 300 行、文件（宣告、dev_log、README）約 500 行，合計約 2500 行（Q1-A 再加約 600 行）。
 - **超過 2000 行，不拆**：
   - 程式全是 Python。流程文件第 4.6 節的 ≥2000 行失敗率，大宗是 C++ 的平台警告（17 次裡 8 次），本批沒有這一類。
   - 拆成「選取」與「自動產生」兩個 PR，兩個都是規則類，使用者要說兩次「合併」，L1 也多一輪；而上限的取捨（第 4.4 節）同時用到兩者，分開時第一個 PR 的上限規則不完整。
@@ -252,3 +259,17 @@
 - 第 10 節 Q2-A：判斷「head 已無」時排除突變清單與 `docs/`（主會話 12-21）；第 4.9 節加對應的條款突變。
 - 第 4.9 節：條款突變暫定 12 → 14 條（第 2 種的 (a)(b) 一條、Q2-A 一條）。
 - 第 6 節：:219 改成「主會話已處理」，:231 改成「不需處理」。
+
+## 13. 實作時的修訂（使用者 12-21 定 Q3、Q4；本卡）
+
+- **Q3-A**（使用者原話「照建議，用 File API，沒測試的檔列出不報錯」，主會話轉）：測試目標的對應改用 CMake File API（codemodel-v2），plan 要一個在 head configure 過的建置目錄（第 4.1、4.2 節）。比過的 B：留在只讀 git 的文字解析，補 function、macro、foreach、跨檔變數（+4～6 h，仍不完整）。依據：`build/evidence/v8-arch-gyo2-harness-mutation-select/cmake_probe.txt`（文字解析下，沒有同檔清單的 `.cpp` 114 個解不出 45、標頭 495 個解不出 82；清單引用的 target 有 6 個找不到）。
+  - 限界：只看得到這個平台 configure 進來的檔；Linux 的 `plan` 在 Mac 上跑，只在 Linux／Windows 編的檔列成「本平台不編譯」（第 4.2 節）。
+  - 停止條件 5 與第 5 節第 8 步照改。
+- **Q4-B**：沒有測試會跑到的改動行不報錯，在 plan 摘要與 `plan.json` 列出，核准頁照列；只有解析失敗才報錯（第 4.2、4.3 節）。比過的 A：照方案 :178 報錯。條款突變照改（第 4.9 節）：「沒有測試會跑到時改成報錯」「解析失敗時改成只列出」各一條。
+- **模組改名 `select.py` → `selection.py`**（本卡）：Python 標準庫有 `select`（`subprocess` 會匯入它），同目錄的 `select.py` 會蓋掉它，runner 一跑就壞。
+- **上限的「改動的檔數」**（10.8 寫「原始檔加測試檔」，沒定副檔名；本卡）：改動、而且 head 上還在的檔，算三種：程式檔（副檔名清單放 `select.json`：C/C++、Python、CMake、shader；不在 `docs/` 下）、測試目錄下的任何檔（含 golden、fixture）、突變清單（含 `docs/` 下的）。只改 Python 的 PR（例：本批）上限因此不是 0。
+  - 原本寫「不算突變清單」、測試檔也只算程式副檔名；單元測試寫出來才看到兩個洞：只改 fixture 的 PR 上限是 0，第 3 種的 fixture 規則選到的全被切掉；只改清單的 PR（例：:162(b) 那種修 `find` 的 PR）上限也是 0，第 2 種「改過的條目」一條都跑不到。10.8 算測試檔就是為了不讓「只改測試的 PR 上限是 0」，所以把 fixture 與清單算成測試檔。請主會話看這個判斷。
+- **重放的範圍改用 merge base**（本卡）：第 5 節第 2、3 步原寫的範圍是「合併時 master 的那個 commit..PR 的 head」，兩點的 diff 會把 PR 分支沒有的 master 改動反向算進來（#510 449 個檔；從 merge base 算 56 個）。`plan` 本來就用 `--head` 與 `--base-ref` 的 merge base，重放照它：#510 `1c640ff95..f88256cff`、#505 `e433ee94d..7a97f489b`、#521 `8fa37a653..3fe7fc9fe`、#392 `0f403e0b8..3178a5d50`。10.8 的 #510 重算本來就用 `1c640ff95`。
+  - #474：`find` 對不到的狀態在分支中途（`8e5be71cf` 合進 gyo2 之後到 `91c747423`），最後的 head `1fe1f6636` 已經修好。所以第 3 步改成在 `91c747423` 上重放（base `9e303c809`，它和當時 gyo2 的 merge base），兩條都報錯；`1fe1f6636` 上兩條都選到、不報錯。
+  - 原範圍的 #510 會因 master 那邊的改動報 4 條 render 的 `find` 對不到（:162(a) 那 4 條），從 merge base 算不會；這也說明範圍要用 merge base。
+- **共用的 helper 放在 `container_run.py`**（本卡）：`catalogs_at`、doctest 的篩選拆分、`own_runner`、`default_base_ref`、`--clause`／`--no-reuse` 的選項定義放在 `container_run.py`，`selection.py` 與 `run_mutations.py` 從它匯入；`container_run.py` 只在 `plan` 裡匯入 `selection.py`，因為容器裡只送進 `container_run.py` 一個檔。doctest 的拆分改用照 `parseCommaSepArgs` 的版本（`\\` 也是跳脫），只在條目寫兩個反斜線時和原版不同，現有清單沒有這種寫法。

@@ -1,11 +1,13 @@
 """run_mutations: every mutant run leaves one ledger line, the killing doctest test cases are read from the run's
 output, and the ledger counts without deciding anything (v8-arch-gyo2-harness-mutation-ledger 4.1, 4.2)."""
+import contextlib
 import datetime
 import io
 import json
 import os
 import sys
 import tempfile
+import types
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -144,6 +146,14 @@ class LedgerLines(unittest.TestCase):
             lines = records(Path(root) / "l.jsonl")
         self.assertEqual([line["killed_by"] for line in lines], [[], [], []])
 
+    def test_a_generated_mutant_keeps_its_operator_and_line(self):
+        with tempfile.TemporaryDirectory() as root:
+            ledger = run_mutations.Ledger(Path(root) / "l.jsonl", self.COMMON)
+            ledger.write({"id": "auto:f.cpp:0123456789ab:relational", "file": "f.cpp", "target": "t",
+                          "operator": "relational", "line_sha": "c" * 64}, "survived")
+            [line] = records(Path(root) / "l.jsonl")
+        self.assertEqual((line["operator"], line["line_sha"]), ("relational", "c" * 64))
+
     def test_a_ledger_that_cannot_be_written_warns_once_and_decides_nothing(self):
         with tempfile.TemporaryDirectory() as root:
             blocker = Path(root) / "file"
@@ -215,6 +225,67 @@ class MainWritesTheLedger(unittest.TestCase):
         self.assertEqual({line["id"]: line["outcome"] for line in lines}, {"skipped": "skipped", "gone": "stale"})
         self.assertTrue(all(line["catalog"] == path.as_posix() and len(line["catalog_sha256"]) == 64
                             and line["build"] == "test" for line in lines))
+
+    def run_main(self, catalog, *arguments, picked=None):
+        mutants = [{"id": "a", "file": "tests/common/mutation/README.md", "find": "\u0000none\u0000", "replace": "",
+                    "expect": ".", "command": ["{python}", "-c", ""]},
+                   {"id": "b", "file": "tests/common/mutation/README.md", "find": "\u0000none\u0000", "replace": "",
+                    "expect": ".", "command": ["{python}", "-c", ""]}]
+        with tempfile.TemporaryDirectory() as root:
+            build, path, ledger = Path(root) / "build", Path(root) / "mutations.json", Path(root) / "l.jsonl"
+            build.mkdir()
+            (build / "CMakeCache.txt").write_text("", encoding="utf-8")
+            path.write_text(json.dumps({**catalog, "mutants": mutants}), encoding="utf-8")
+            out = io.StringIO()
+            with mock.patch.object(sys, "argv", ["run_mutations.py", "--build-dir", str(build), "--catalog",
+                                                 str(path), "--ledger", str(ledger), *arguments]), \
+                    mock.patch.object(run_mutations, "changed_since", return_value=picked) as selecting, \
+                    redirect_stdout(out):
+                status = run_mutations.main()
+            return status, (records(ledger) if ledger.exists() else []), selecting
+
+    def test_a_catalog_with_a_name_is_recorded_under_it(self):
+        _, lines, _ = self.run_main({"name": "auto"})
+        self.assertEqual({line["catalog"] for line in lines}, {"auto"})
+
+    def test_changed_since_runs_what_the_selection_picks_for_this_catalog(self):
+        status, lines, selecting = self.run_main({"name": "auto"}, "--changed-since", "abc", "--clause", "d 1",
+                                                 picked={"b": ["line: f.cpp:3"]})
+        self.assertEqual([line["id"] for line in lines], ["b"])
+        args, build, head, name = selecting.call_args.args
+        self.assertEqual((args.changed_since, args.clause, name), ("abc", ["d 1"], "auto"))
+
+    def test_a_selection_that_cannot_be_made_is_a_baseline_error(self):
+        status, lines, _ = self.run_main({}, "--changed-since", "abc", picked=None)
+        self.assertEqual((status, lines), (2, []))
+
+    def test_changed_since_and_only_do_not_go_together(self):
+        with redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):
+            self.run_main({}, "--changed-since", "abc", "--only", "a")
+
+
+class ChangedSince(unittest.TestCase):
+    def test_the_catalogs_ids_come_with_their_reasons(self):
+        chosen = types.SimpleNamespace(run={"auto": ["g"], "c.json": ["x"]},
+                                       reasons={("auto", "g"): ["auto: f.cpp:3 relational"], ("c.json", "x"): ["t"]},
+                                       summary=lambda: ["change: 2 to run"])
+        args = types.SimpleNamespace(changed_since="HEAD", cmake="cmake", clause=[], no_reuse=False)
+        with mock.patch.object(run_mutations.selection, "read_model"), \
+                mock.patch.object(run_mutations.selection, "select", return_value=chosen) as selecting, \
+                redirect_stdout(io.StringIO()) as out:
+            picked = run_mutations.changed_since(args, Path("b"), "h" * 40, "auto")
+        self.assertEqual(picked, {"g": ["auto: f.cpp:3 relational"]})
+        self.assertIn("g: selected (auto: f.cpp:3 relational)", out.getvalue())
+        self.assertTrue(selecting.call_args.kwargs["reuse"])
+
+    def test_what_cannot_be_resolved_is_printed_and_nothing_is_picked(self):
+        args = types.SimpleNamespace(changed_since="HEAD", cmake="cmake", clause=[], no_reuse=True)
+        with mock.patch.object(run_mutations.selection, "read_model",
+                               side_effect=run_mutations.selection.Unresolved(["not at the head"])), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertIsNone(run_mutations.changed_since(args, Path("b"), "h" * 40, "auto"))
+        self.assertIn("not at the head", out.getvalue())
 
 
 if __name__ == "__main__":

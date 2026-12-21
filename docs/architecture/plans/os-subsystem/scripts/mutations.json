@@ -2468,7 +2468,7 @@
         "net-module-declaration 判定 G-7"
       ],
       "platforms": [
-        "windows"
+        "win32"
       ],
       "file": "engine/core/os/src/sys/windows/DatagramSocket.cpp",
       "find": "        BOOL report = FALSE;",

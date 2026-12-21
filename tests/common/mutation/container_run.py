@@ -57,14 +57,15 @@ from pathlib import Path
 REPOSITORY = Path(__file__).resolve().parents[3]
 DOCKERFILE = REPOSITORY / "build" / "ci" / "linux-toolchain" / "Dockerfile"
 REPOSITORY_URL = "https://github.com/yojinn-io/GYO-Engine.git"
-BASE_REF = "origin/master"
 BUILDS = "tests/common/mutation/builds.json"
 DEFAULT_BUILD = "test"
 WORK = Path("/work")
 # The tool's place in a container keeps its place in the repository, so REPOSITORY stays defined there.
 TOOL = (WORK / "tool" / Path(__file__).resolve().relative_to(REPOSITORY)).as_posix()
 LABEL = "gyo.mutation.name"
-SCOPES = ("changed-files", "catalogs", "all")
+SCOPES = ("change", "changed-files", "catalogs", "all")
+# Where a plan's generated mutants go in the tested checkout (build/ is not tracked), as a catalog of their own.
+GENERATED = "build/mutation-select/auto_mutations.json"
 RERUNS = ("alone", "base")
 # What one segment needs, and what the host keeps for itself.
 SEGMENT_CPUS, SEGMENT_MEMORY_GIB = 2, 4
@@ -95,6 +96,12 @@ TIMED = ("killed", "survived", "wrong_failure", "failed", "build_failed", "timeo
 
 
 # ---- choosing and splitting ---------------------------------------------------------------------------------------
+
+def own_runner(mutants):
+    """Whether a catalog's mutants are run by a runner of its own (none names a target or a command): no scope takes
+    them, and the plan names the catalog (v8-arch-gyo2-harness-mutation-select (a))."""
+    return bool(mutants) and all("target" not in m and "command" not in m for m in mutants)
+
 
 def select(head, base, changed, scope):
     """{catalog: [id]} of the mutants a rerun takes; head and base map a catalog's path to its mutants. changed-files
@@ -407,6 +414,16 @@ def git(*arguments, root=REPOSITORY):
     return output(["git", "-C", str(root), *arguments])
 
 
+def default_base_ref(root=REPOSITORY):
+    """origin's default branch (refs/remotes/origin/HEAD); none set stops the plan, never another name ((c))."""
+    done = subprocess.run(["git", "-C", str(root), "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    if done.returncode != 0 or not done.stdout.strip():
+        raise SystemExit("refs/remotes/origin/HEAD is not set: give --base-ref (or run "
+                         "`git remote set-head origin --auto`)")
+    return done.stdout.strip().removeprefix("refs/remotes/")
+
+
 def evidence_root():
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
     return common.parent / "build" / "evidence"
@@ -466,14 +483,53 @@ class State:
         (self.directory / file).write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def make_plan(state, head, base, scope, only=None):
+def catalogs_with(commit, generated=None):
+    """catalogs_at(commit, builds=True) with a plan's generated catalogs ({path: catalog}) added."""
+    found, asked = catalogs_at(commit, builds=True)
+    for path, catalog in (generated or {}).items():
+        found[path], asked[path] = catalog["mutants"], catalog.get("build", DEFAULT_BUILD)
+    return found, asked
+
+
+def change_selection(head, base, change):
+    """The scope "change": selection.py's choice of base..head ({catalog: ids}, the generated catalog under
+    GENERATED), the generated catalogs and what the plan keeps of the selection; change holds build_dir, cmake,
+    clauses, reuse and branch."""
+    # Imported here: a container gets this file alone, and the plan, the one step that selects, runs on the host.
+    import selection as chooser
+    repository = chooser.Repository(REPOSITORY)
+    try:
+        model = chooser.read_model(Path(change["build_dir"]), change["cmake"], head, REPOSITORY)
+        chosen = chooser.select(repository, base, head, model, clauses=change["clauses"],
+                                ledger_root=change["ledger_root"], branch=change["branch"],
+                                reuse=change["reuse"])
+    except chooser.Unresolved as error:
+        raise SystemExit("the selection cannot be made:\n  " + "\n  ".join(error.messages))
+    finally:
+        repository.close()
+    run = {GENERATED if c == chooser.AUTO else c: ids for c, ids in chosen.run.items()}
+    generated = {GENERATED: chosen.auto} if chosen.auto["mutants"] else {}
+    return run, generated, chosen
+
+
+def make_plan(state, head, base, scope, only=None, change=None, generated=None):
     """Write the plan of `state`: the selected mutants of `head` against `base`, kept to `only` ({catalog: ids})
-    when given."""
+    when given; the scope "change" selects with selection.py (change: its options, change_selection), and a rerun
+    of a plan passes on the plan's generated catalogs."""
     head = git("rev-parse", "--verify", head + "^{commit}")
     base = git("rev-parse", "--verify", base + "^{commit}")
-    at_head, at_base = catalogs_at(head), catalogs_at(base)
-    changed = set(git("diff", "--name-only", base, head).splitlines())
-    selection = select(at_head, at_base, changed, scope)
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    branch = "detached" if branch == "HEAD" else branch
+    chosen = None
+    if scope == "change":
+        selection, generated, chosen = change_selection(
+            head, base, {**change, "branch": branch, "ledger_root": state.root / "mutation-history"})
+    at_head, catalog_builds = catalogs_with(head, generated)
+    own = sorted(c for c, mutants in at_head.items() if own_runner(mutants))
+    at_head = {c: mutants for c, mutants in at_head.items() if c not in own}
+    if scope != "change":
+        changed = set(git("diff", "--name-only", base, head).splitlines())
+        selection = select(at_head, catalogs_at(base), changed, scope)
     if only is not None:
         selection = {c: [i for i in ids if i in only.get(c, ())] for c, ids in selection.items()}
         selection = {c: ids for c, ids in selection.items() if ids}
@@ -481,17 +537,22 @@ def make_plan(state, head, base, scope, only=None):
     not_on_linux = {c: [i for i in ids if by_id[c][i].get("platforms")
                         and not any(p.startswith("linux") for p in by_id[c][i]["platforms"])]
                     for c, ids in selection.items()}
-    catalog_builds = {c: json.loads(git("show", f"{head}:{c}")).get("build", DEFAULT_BUILD) for c in selection}
-    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    catalog_builds = {c: catalog_builds[c] for c in selection}
     plan = {"name": state.name, "head": head, "base": base, "scope": scope, "selection": selection,
-            "branch": "detached" if branch == "HEAD" else branch,
-            "catalog_builds": catalog_builds, "builds": builds_of(head, catalog_builds, by_id),
+            "branch": branch, "catalog_builds": catalog_builds, "builds": builds_of(head, catalog_builds, by_id),
             "groups": {c: {i: group(by_id[c][i]) for i in ids} for c, ids in selection.items()},
             "files": {c: {i: by_id[c][i].get("file", "") for i in ids} for c, ids in selection.items()},
-            "not_on_linux": {c: ids for c, ids in not_on_linux.items() if ids}}
+            "not_on_linux": {c: ids for c, ids in not_on_linux.items() if ids},
+            "own_runner": own, "generated": {c: g for c, g in (generated or {}).items() if c in selection}}
+    if chosen is not None:
+        plan["change"] = chosen.to_json()
     state.save("plan.json", plan)
     size = sum(len(ids) for ids in selection.values())
     print(f"{state.name}: {size} mutants in {len(selection)} catalogs ({scope}, {base[:9]}..{head[:9]})")
+    if chosen is not None:
+        print("\n".join("  " + line for line in chosen.summary()))
+    for catalog in own:
+        print(f"  run by its own runner, not here: {catalog}")
     for catalog, ids in sorted(selection.items()):
         print(f"  {catalog}: {len(ids)}")
     for catalog, ids in plan["not_on_linux"].items():
@@ -566,7 +627,7 @@ def start(docker, state, limits, repository_url):
     # A plan from before builds were recorded built the test build only.
     builds = plan.get("builds") or [{"name": DEFAULT_BUILD, "preset": DEFAULT_BUILD, "cache": {}, "targets": None}]
     task = {"head": plan["head"], "repository": repository_url, "builds": builds, "configure": cache.configure_arguments,
-            "catalog_builds": plan.get("catalog_builds", {})}
+            "catalog_builds": plan.get("catalog_builds", {}), "generated": plan.get("generated", {})}
     docker.run("volume", "create", "--label", cache.label, cache.volume, stdout=subprocess.DEVNULL)
     seed_jobs, seed_cpus, seed_memory = limits.seed(cpus, memory_gib, reserved)
     docker.run("volume", "create", "--label", label, seed_volume, stdout=subprocess.DEVNULL)
@@ -696,7 +757,8 @@ def classify_run(docker, state, limits, repository_url, timeout_hours=None):
     plan = state.load("plan.json")
     failing = {c: {i: o for i, o in per.items() if o not in NOT_FAILURES} for c, per in summary["outcomes"].items()}
     failing = {c: per for c, per in failing.items() if per}
-    (at_head, head_builds), (at_base, base_builds) = catalogs_at(plan["head"], True), catalogs_at(plan["base"], True)
+    (at_head, head_builds), (at_base, base_builds) = catalogs_with(plan["head"], plan.get("generated")), catalogs_at(
+        plan["base"], True)
     head_by_id = {c: {m["id"]: m for m in at_head[c]} for c in failing}
     base_by_id = {c: {m["id"]: m for m in at_base.get(c, [])} for c in failing}
     same_at_base = comparable_at_base(failing, head_by_id, base_by_id, head_builds, base_builds)
@@ -707,7 +769,7 @@ def classify_run(docker, state, limits, repository_url, timeout_hours=None):
             continue
         sub = State(state.root, f"{state.name}-{suffix}")
         clean(docker, sub.name)
-        make_plan(sub, commit, plan["base"], "all", only)
+        make_plan(sub, commit, plan["base"], "all", only, generated=plan.get("generated"))
         try:
             start(docker, sub, dataclasses.replace(limits, segments=1), repository_url)
             wait(docker, sub, timeout_hours)
@@ -773,6 +835,10 @@ def seed():
         subprocess.run(["git", "-C", str(source), "fetch", "--quiet", "origin", task["head"]], check=True)
     subprocess.run(["git", "-C", str(source), "-c", "advice.detachedHead=false", "checkout", "--quiet", "--detach",
                     task["head"]], check=True)
+    # The plan's generated mutants, a catalog the segments run like any other (untracked, under build/).
+    for path, catalog in task.get("generated", {}).items():
+        (source / path).parent.mkdir(parents=True, exist_ok=True)
+        (source / path).write_text(json.dumps(catalog, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     for build in task["builds"]:
         directory = build_dir(build["name"])
         cache = [f"-D{name}={value}" for name, value in build["cache"].items()]
@@ -820,9 +886,24 @@ def keeps_ledger(source):
 
 
 def doctest_filters(text):
-    """The case filters of one -tc value, split at each comma not escaped with a backslash and unescaped, as doctest
-    matches them; empty ones dropped."""
-    return [f.replace("\\,", ",") for f in re.split(r"(?<!\\),", text) if f]
+    """The filters of one -tc value as doctest's parseCommaSepArgs makes them: split at each comma not escaped with a
+    backslash, a backslash before a comma or a backslash dropped, empty ones dropped."""
+    filters, current, escaped = [], "", False
+    for character in text:
+        if escaped:
+            escaped = False
+            if character not in ",\\":
+                current += "\\"
+            current += character
+        elif character == "\\":
+            escaped = True
+        elif character == ",":
+            filters.append(current)
+            current = ""
+        else:
+            current += character
+    filters.append(current + ("\\" if escaped else ""))
+    return [f for f in filters if f]
 
 
 def doctest_filters_of(arguments):
@@ -943,6 +1024,14 @@ def segment(index):
 
 # ---- command line -------------------------------------------------------------------------------------------------
 
+def selection_arguments(parser):
+    """The options of the scope "change" that container_run.py plan, run_mutations.py --changed-since and
+    selection.py share."""
+    parser.add_argument("--clause", action="append", default=[], metavar="LABEL",
+                        help="a guards label of this change's declaration: its mutants are outside the cap")
+    parser.add_argument("--no-reuse", action="store_true", help="run again what an earlier head of this branch ran")
+
+
 def read_only_file(path):
     """{catalog: {id}} from a file of 'catalog id' lines."""
     only = {}
@@ -967,8 +1056,13 @@ def main():
     plan = commands.add_parser("plan")
     plan.add_argument("--head", required=True)
     plan.add_argument("--base", help="default: the merge base of --head and --base-ref")
-    plan.add_argument("--base-ref", default=BASE_REF)
-    plan.add_argument("--scope", choices=SCOPES, default="changed-files")
+    plan.add_argument("--base-ref", help="default: origin's default branch (refs/remotes/origin/HEAD); none set is an "
+                                         "error")
+    plan.add_argument("--scope", choices=SCOPES, default="change")
+    plan.add_argument("--build-dir", default=f"build/target/_build/{DEFAULT_BUILD}",
+                      help="change: a build directory of this checkout configured at --head (the CMake File API)")
+    plan.add_argument("--cmake", default="cmake", help="change: the cmake that configured --build-dir")
+    selection_arguments(plan)
     plan.add_argument("--only-file", help="a file of 'catalog id' lines: keep only these of the selection")
     limits = argparse.ArgumentParser(add_help=False)
     limits.add_argument("--seed-jobs", type=int, help="the seed's build jobs (default: its --cpus)")
@@ -1006,8 +1100,11 @@ def main():
     root = Path(args.evidence) if args.evidence else evidence_root()
     docker, state = Docker(args.context), State(root, args.name)
     if args.command == "plan":
-        base = args.base or git("merge-base", args.head, args.base_ref)
-        make_plan(state, args.head, base, args.scope, read_only_file(args.only_file) if args.only_file else None)
+        base = args.base or git("merge-base", args.head, args.base_ref or default_base_ref())
+        change = {"build_dir": REPOSITORY / args.build_dir, "cmake": args.cmake, "clauses": args.clause,
+                  "reuse": not args.no_reuse}
+        make_plan(state, args.head, base, args.scope, read_only_file(args.only_file) if args.only_file else None,
+                  change)
     elif args.command == "start":
         start(docker, state, dataclasses.replace(limits_of(args), segments=args.segments), args.repository_url)
     elif args.command == "wait":
