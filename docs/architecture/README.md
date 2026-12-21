@@ -78,5 +78,6 @@ What a name in the Engine or a reusable layer may refer to: [`target/naming.zh-H
 
 - Target architecture documents and their status: [`target/README.md`](target/README.md).
 - Limits accepted on purpose and the conditions for lifting them: [`target/limits.zh-Hant.md`](target/limits.zh-Hant.md).
-- The kernel rework plan (reference, finished; not a rule): [`plans/kernel/README.md`](plans/kernel/README.md).
+- The kernel rework plan (reference, finished; not a rule): moved to the cold store;
+  read it with `python3 tools/cold_lookup.py old-architecture-plans-kernel`.
 - Rules that several components must follow because of one contract: [cross-component rules](../cross-component-rules.md).
