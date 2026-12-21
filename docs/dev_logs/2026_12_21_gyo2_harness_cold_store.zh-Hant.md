@@ -1,0 +1,45 @@
+<!-- batch: v8-arch-gyo2-harness-cold-store -->
+# 2026-12-21 harness 調整：冷庫（`v8-arch-gyo2-harness-cold-store`）
+
+宣告：`docs/architecture/target/v2/harness-cold-store-declaration.zh-Hant.md`（主會話 12-21 核准；使用者原話「兩份都照你的判斷回覆，讓它們開工」；Q1 A、Q2 A＋補突變、Q3 同意、Q4 錯誤；追加「HEAD 在 origin/master 上」與「進行中的卡引用」的判法）。規則類。實作者：本卡 Opus／high。基準 master `d2b03cb9d`。
+
+## 做了什麼
+
+- `tools/cold_store.py move <批次代號>...`：第一行完全是 `<!-- batch: <代號> -->` 的 tracked md 才搬；`git rm`（不加 `-f`）出工作樹，在 `docs/cold-index.tsv`（`batch	path	commit`，tab 分隔，第一行欄名）追加列，兩者只暫存。拒絕（結束碼 1、什麼都不動）：任一代號 0 份、`HEAD` 不在 `origin/master` 上、索引有未提交的改動、代號或路徑含 tab／換行、索引格式壞掉；標記檔有未提交的改動由 `git rm` 本身拒絕。
+- `tools/cold_lookup.py <代號或原路徑> [--page N] [--lines L]`：路徑取最後一列並列出較早的 commit；代號印該批全部。每份前面 `# <代號> <路徑> @ <commit 12 字>`，每頁結尾 `page N/M`，預設 200 行。`--check <路徑>...` 印出工作樹與索引都沒有的路徑（`known()`，dead-refs 用）。
+- `tools/merge_step.py`：拿掉「落地前跳過」，工具不存在＝錯誤（Q2）；docstring 改成「不 commit」。
+- card-flow :22、:177 改成現況；dead-refs 宣告 :42 補一行指向 `--check`。
+- 實作時的修訂（宣告 §2.1 已寫）：`move` 收多個代號（一次性搬家只能一次做完）；代號的字元限制改成「索引放不下的字元」（字元限制是誤用的守衛，0 份已擋下對不到標記的代號）；「標記檔有未提交改動」改由 `git rm` 拒絕（另寫一次是重複，條款突變存活證明了這點）。
+
+## 驗收（宣告 §5）
+
+1. `tests/common/ci/test_cold_store.py` 的 `LookupTests`（`git grep`、`rglob`、有 `rg` 時跑 `rg`）；另在 master `d2b03cb9d` 的一次性 clone 上搬 `v8-arch-gyo2-harness-hooks`（3 份）：獨有字串「修訂 1（12-20，主會話核准後、實作中）」用 `rg`（Grep 工具同一個實作；本會話沒有 Grep 工具，用 Bash 的 `rg`）、`git grep`、`grep -r` 都 0 命中；`rg --files`、`find -name` 找檔名 0 命中；`rg` 找檔名字串命中 8 份，其中 1 份是索引，其餘 7 份是原本就有的引用（`local_check.json` 等，參照不改寫）。讀法照宣告 Q3（主會話同意：字面修正回方案原意，不是放寬）。
+2. `MoveTests`：標記檔離開工作樹、索引列、`git show <commit>:<路徑>` 與移除前位元組相同；`<!-- spec -->` 與別的代號留下；0 份、未提交改動（工作樹與暫存區）、索引的未提交改動、`HEAD` 不在 `origin/master` 上、tab，全都什麼都沒動且結束碼 1。
+3. `KnownTests`：搬走的舊路徑與工作樹的路徑不報，兩邊都沒有的報出、結束碼 1。
+4. `tests/common/ci/test_local_check.py` 的 `DocumentTests`：HANDOFF〈現況〉40 行不報、41 行報（判定 `local_check.py:247-250` 本來就在；文件段在每個 tree 都跑，只改文件的 tree 也一樣）。
+
+反例先失敗：工具不存在時整個測試模組 import 失敗（12-21 實跑）；各條反例由條款突變逐條證明會失敗（下節）。
+
+## 突變
+
+- 條款突變 `tests/common/ci/cold_store_mutations.json` 14 條，Mac 上跑（只跑 Python，不建置）：**14/14 killed**（第二輪；第一輪 12/13，見下）。
+  - 第一輪存活 `cs-uncommitted-moved`（把狀態檢查整個關掉）：`git rm` 本身就拒絕有改動的檔，狀態檢查對標記檔是重複的。處置：拿掉重複，狀態檢查只看索引；突變改成「`git rm` 加 `-f`」，killed。
+- 退役 `harness_hooks_mutations.json` 的 `ps-cold-store-missing-fails`（守「落地前跳過」，該行為已拿掉）；新行為由 `cs-merge-step-skips-missing-store` 守（主會話 Q2 的要求）。
+- card-flow 4.3 的另兩種：(1) 改動行上的既有突變只有上面退役的那條（`merge_step.py` 其他行沒動；`local_check.py` 沒改）；(3) 殺既有突變的測試 case 本批沒有改（`test_merge_step.py` 只改 `ColdStoreTests`、`test_local_check.py` 只加 case）。改動行的自動產生工具（`harness-mutation-select`）還沒落地，未跑。
+
+## 改判定的檢證（`merge_step cold-store`，navigator 検証者的五點）
+
+1. **守的性質**：合併步驟第 12 步不會在冷庫沒做事時回報成功。
+2. **放寬的面**：無。
+3. **收緊的面**：`tools/cold_store.py` 不存在時，原本印「跳過」回 0，現在回 1（`test_a_missing_cold_store_is_an_error`）；另補「工具回非 0 時 merge_step 回 1」的測試（`test_a_failing_cold_store_is_an_error`，原本只有成功路徑的測試）。
+4. **放寬的性質由誰繼續守**：不適用（沒有放寬）。被刪的測試 `test_a_missing_cold_store_is_skipped` 守的是落地前的過渡行為，工具已落地，不再有要守的性質。
+5. **證據**：本 dev_log 的突變節；`tests/common/ci/test_merge_step.py` `ColdStoreTests`。
+
+## 一次性搬家的名單草稿（宣告 §2.5）
+
+- 主 checkout 的 `build/evidence/` 寫入被 hook 擋下（Write 工具：不從本會話寫其他工作樹的檔），已停下並問主會話放哪；目前放本卡 scratchpad 的 `evidence/`（`migration_draft.py`、`migrate.py`、`migration-draft.tsv`、`migration-unsure.txt`、`migration-followup-keep.txt`、`migration-summary.txt`、`open-prs-2026-12-21T0354Z.json`、`trial-*.txt`、`mutations-run2.txt`）。擋下之前，已用 Bash 在主 checkout 的同一個目錄寫了 `cold-demo.txt`，已告訴主會話。
+- 結果與試走：見宣告 §2.5〈結果〉。**拿不準 62 > 20，停止條件觸發**，交圖書管理員與主會話。
+
+## 後續
+
+- 一次性搬家的執行：圖書管理員定案名單後，主會話排時間（`migrate.py mark` → commit／合併 → `migrate.py move` → commit／合併）。
