@@ -2418,6 +2418,28 @@
         "-p",
         "test_selection.py"
       ]
+    },
+    {
+      "id": "sel-clause-line-not-covered",
+      "what": "a clause entry on a changed line does not cover that line, so a generated mutant tests the same line again and takes a place of the cap (diff review A1)",
+      "guards": [
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "        if on_line:\n            # Whichever layer takes it",
+      "replace": "        if on_line and not set(mutants[key].get(\"guards\") or ()) & labels:\n            # Whichever layer takes it",
+      "expect": "(?:FAIL|ERROR): test_a_line_a_clause_entry_covers_gets_no_generated_one",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
     }
   ]
 }

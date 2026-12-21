@@ -365,6 +365,13 @@ class Generated(Case):
         self.assertEqual(result.auto["mutants"], [])
         self.assertIn("on", self.chosen(result))
 
+    def test_a_line_a_clause_entry_covers_gets_no_generated_one(self):
+        mutants = catalog(mutant("on", find="    return count > 3 && count < 9;\n", replace="x\n", guards=["decl 3"]))
+        result = self.change({"cat/mutations.json": mutants},
+                             {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")}, clauses=["decl 3"])
+        self.assertEqual(result.layers[("cat/mutations.json", "on")], "clause")
+        self.assertEqual(result.auto["mutants"], [])
+
 
 class Languages(Case):
     """The selection asks a language object, found by the file's extension, for the four things a language answers

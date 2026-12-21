@@ -58,6 +58,10 @@
   - 判定的變化（五點）：(a) 守的性質：卡住或失控的測試在 120 s 被砍。(b) 放寬的面：8 個模組加總不再有 120 s 的上限。(c) 收緊的面：每個模組各自受 120 s 限制（`test_selection` 不再和其他模組平分）。(d) 放寬的那一面沒有別的判定在守，也不需要：加總的上限原本就不是要守的性質，它守的是「卡住會被砍」，這一點每個模組仍然成立。(e) 證據：Mac 上 `ctest -R '^mutation\.'` 8 個都通過（`selection` 20.07 s、`ledger` 6.53 s，其他 3 s 內），條數加總 230 條，和 discover 一次跑的條數相同。
   - Windows 的實際耗時在下一輪 L1 看（下面 5.1）。
 
+- **條款層的條目落在改動行上，同一行還會自動產生突變**（差異審查 A1，兩份審查都指出；主會話 12-22 定現在修）：`layered` 只把 line 層條目的行範圍加進 `covered`，帶本批條款標籤的條目分進條款層，它的行範圍就沒有加進去，和「清單突變涵蓋的行不再自動產生」（`test_a_line_a_catalog_mutant_covers_gets_no_generated_one`）不一致。結果是同一行被測兩次，自動產生的那條佔掉上限的一個名額；不會少選。
+  - 先寫失敗的測試 `Generated.test_a_line_a_clause_entry_covers_gets_no_generated_one`（修之前多出一條 `relational` 的自動突變），再改成：條目只要有 line 的理由，不論進哪一層，都把行範圍加進 `covered`。
+  - 新的條款突變 `sel-clause-line-not-covered`（只對條款層不加），Mac 上 killed（`review2-fix-mac.jsonl`）。
+
 ## 檢證（宣告第 5 節；證據都在上面的證據目錄）
 
 ### 5.1 單元測試

@@ -1246,12 +1246,15 @@ def layered(found, chooser, labels, order):
         if key[0] == AUTO:
             continue
         reasons = found.reasons[key]
-        if set(mutants[key].get("guards") or ()) & labels:
-            clause.append(key)
-        elif any(r.startswith(LINE) for r in reasons):
-            line.append(key)
+        on_line = any(r.startswith(LINE) for r in reasons)
+        if on_line:
+            # Whichever layer takes it, a catalog mutant on a changed line runs, so that line needs no generated one.
             span = found.spans[key]
             covered.update((span[0], n) for n in range(span[1], span[2] + 1))
+        if set(mutants[key].get("guards") or ()) & labels:
+            clause.append(key)
+        elif on_line:
+            line.append(key)
         elif any(r.startswith(ENTRY) for r in reasons):
             edited.append(key)
         else:
