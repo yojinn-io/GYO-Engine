@@ -1,0 +1,351 @@
+"""The mutation ledger's tools (Engine-owned; no product dependency). run_mutations.py appends one JSON line per
+mutant run to build/evidence/mutation-history/<branch>/*.jsonl in the main checkout, and container_run.py brings a
+Linux run's lines back there; this tool reads them (v8-arch-gyo2-harness-mutation-ledger 4.4, 4.5).
+
+  classify      record a card's classification of a survivor (the judgement stays the card's; this is its
+                structured copy) in <branch>/classifications.jsonl
+  unclassified  list the survivors of a branch's latest results that have no classification (exit 1 when any)
+  snapshot      merge the last snapshot, the given runs and their classifications into
+                tests/common/mutation/history/snapshot.jsonl and summary.json: one line per mutant, its latest result
+                from heads merged into master only, the stable fields only, sorted, so a milestone's diff is the
+                mutants that changed
+  miss-rate     the milestone's calibration: the survivors of a whole run classified as test gaps, on lines changed
+                since the last milestone, that no pull request's ledger in between has
+
+A ledger counts and never decides: no outcome of run_mutations.py depends on it.
+"""
+import argparse
+import datetime
+import functools
+import json
+import re
+import statistics
+import subprocess
+import sys
+from pathlib import Path
+
+REPOSITORY = Path(__file__).resolve().parents[3]
+SNAPSHOT_DIRECTORY = REPOSITORY / "tests" / "common" / "mutation" / "history"
+MILESTONES = REPOSITORY / "tools" / "milestones.json"
+sys.path.insert(0, str(REPOSITORY / "build" / "ci" / "common"))
+import ci_scope  # noqa: E402
+from container_run import catalogs_at  # noqa: E402
+
+CLASSES = ("test-gap", "equivalent", "filterable", "out-of-contract")
+CLASSIFICATIONS = "classifications.jsonl"
+STABLE = ("catalog", "id", "file", "operator", "outcome", "killed_by", "classification")
+# A run that did not run the mutant says nothing about it.
+NOT_RUN = ("skipped",)
+# 10.8's stop condition 1: one file of the snapshot over 5 MB.
+LIMIT_BYTES = 5 * 1024 * 1024
+
+
+def git(*arguments, root=REPOSITORY):
+    return subprocess.run(["git", "-C", str(root), *arguments], check=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, text=True, encoding="utf-8").stdout
+
+
+def git_ok(*arguments, root=REPOSITORY):
+    return subprocess.run(["git", "-C", str(root), *arguments], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode == 0
+
+
+def history_root():
+    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+    return common.parent / "build" / "evidence" / "mutation-history"
+
+
+def current_branch():
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+    return "detached" if branch == "HEAD" else branch
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def read_lines(path):
+    return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def run_files(directory):
+    """The run ledgers under `directory`, its classifications left out."""
+    return sorted(p for p in Path(directory).rglob("*.jsonl") if p.name != CLASSIFICATIONS)
+
+
+def classification_files(directory):
+    return sorted(Path(directory).rglob(CLASSIFICATIONS))
+
+
+def key(record):
+    return record["catalog"], record["id"]
+
+
+def classifications(files):
+    """{(catalog, id, head): classification}, the latest written for each."""
+    found = {}
+    for path in files:
+        for entry in sorted(read_lines(path), key=lambda e: e["time"]):
+            found[(entry["catalog"], entry["id"], entry["head"])] = entry["classification"]
+    return found
+
+
+def latest(records, order=lambda record: record["time"]):
+    """{(catalog, id): the record `order` puts last}; a run that did not run a mutant loses to any that did."""
+    chosen = {}
+    for record in sorted(records, key=lambda r: (r["outcome"] not in NOT_RUN, order(r))):
+        chosen[key(record)] = record
+    return chosen
+
+
+# ---- classify, unclassified ---------------------------------------------------------------------------------------
+
+def classify(directory, catalog, identifier, head, classification, note):
+    if classification not in CLASSES:
+        raise SystemExit(f"{classification!r} is not one of {', '.join(CLASSES)}")
+    directory.mkdir(parents=True, exist_ok=True)
+    entry = {"catalog": catalog, "id": identifier, "head": head, "classification": classification, "note": note,
+             "time": now()}
+    with open(directory / CLASSIFICATIONS, "a", encoding="utf-8") as file:
+        file.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def unclassified(directory):
+    """The survivors among the latest result of each mutant the branch ran that have no classification."""
+    known = classifications(classification_files(directory))
+    results = latest([r for path in run_files(directory) for r in read_lines(path)])
+    return sorted((r for r in results.values() if r["outcome"] == "survived"
+                   and (r["catalog"], r["id"], r["head"]) not in known), key=key)
+
+
+# ---- snapshot -----------------------------------------------------------------------------------------------------
+
+class Commits:
+    """What the snapshot asks git about heads, each once."""
+
+    def __init__(self, master, assumed_merged=(), root=REPOSITORY):
+        self.master, self.assumed, self.root = master, tuple(assumed_merged), root
+
+    @functools.cache
+    def merged(self, head):
+        """Whether `head` is in master, or in a head taken as merged (a batch whose first snapshot is made before its
+        own merge)."""
+        return any(git_ok("merge-base", "--is-ancestor", head, tip, root=self.root)
+                   for tip in (self.master, *self.assumed))
+
+    @functools.cache
+    def time(self, head):
+        return int(git("show", "-s", "--format=%ct", head, root=self.root).strip())
+
+
+def snapshot(previous, runs, classified, commits, present=None):
+    """(lines, summary, left out): one record per mutant, the stable fields only, sorted by (catalog, id). A mutant's
+    record is the previous snapshot's unless a run of a merged head has one; of those the one at the latest head
+    (commit time) wins, then the one written last. With `present` ({(catalog, id)} of the catalogs at master), a
+    mutant retired since its record is dropped: its record says nothing about any mutant there is."""
+    taken, left_out = [], []
+    for record in runs:
+        (taken if record["head"] and commits.merged(record["head"]) else left_out).append(record)
+    chosen = latest(taken, lambda r: (commits.time(r["head"]), r["time"]))
+    merged = {key(r): r for r in previous}
+    for item, record in chosen.items():
+        merged[item] = {**{field: record.get(field) for field in STABLE},
+                        "classification": classified.get((record["catalog"], record["id"], record["head"]))}
+    retired = sorted(item for item in merged if present is not None and item not in present)
+    lines = [{field: merged[item].get(field) for field in STABLE} for item in sorted(merged)
+             if present is None or item in present]
+    sources = {}
+    for record in chosen.values():
+        sources.setdefault(record["head"], {})[record["catalog"]] = record.get("catalog_sha256")
+    counts = {}
+    for line in lines:
+        counts[line["outcome"]] = counts.get(line["outcome"], 0) + 1
+    seconds = {}
+    for field in ("build_seconds", "test_seconds"):
+        values = [r[field] for r in chosen.values() if isinstance(r.get(field), (int, float))
+                  and r["outcome"] not in NOT_RUN]
+        seconds[field] = {"median": statistics.median(values) if values else None, "of": len(values)}
+    summary = {"mutants": len(lines), "outcomes": dict(sorted(counts.items())), "retired_since": len(retired),
+               "with_killed_by": sum(1 for line in lines if line["killed_by"]),
+               "seconds": seconds,
+               "sources": [{"head": head, "catalogs": dict(sorted(per.items()))}
+                           for head, per in sorted(sources.items())]}
+    return lines, summary, left_out
+
+
+def write_snapshot(directory, lines, summary):
+    """Write snapshot.jsonl and summary.json; the files over 10.8's limit, by name."""
+    directory.mkdir(parents=True, exist_ok=True)
+    texts = {"snapshot.jsonl": "".join(json.dumps(line, ensure_ascii=False, sort_keys=True) + "\n" for line in lines),
+             "summary.json": json.dumps(summary, ensure_ascii=False, indent=1, sort_keys=True) + "\n"}
+    over = []
+    for name, text in texts.items():
+        data = text.encode("utf-8")
+        (directory / name).write_bytes(data)
+        if len(data) > LIMIT_BYTES:
+            over.append(f"{name} {len(data)} bytes")
+    return over
+
+
+# ---- miss-rate ----------------------------------------------------------------------------------------------------
+
+def changed_lines(base, head, path, root=REPOSITORY):
+    """The lines of `path` at `head` that differ from `base` (an added or rewritten line; a deletion marks the line
+    after it)."""
+    lines = set()
+    diff = git("diff", "-U0", base, head, "--", path, root=root)
+    for match in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", diff, re.M):
+        start, count = int(match.group(1)), int(match.group(2) if match.group(2) is not None else 1)
+        lines.update(range(start, start + count) if count else (start, start + 1))
+    return lines
+
+
+def find_span(text, find):
+    """The lines `find` takes in `text`, or None unless it is there exactly once."""
+    if text is None or text.count(find) != 1:
+        return None
+    start = text.count("\n", 0, text.index(find)) + 1
+    return set(range(start, start + find.count("\n") + 1))
+
+
+def show(commit, path, root=REPOSITORY):
+    done = subprocess.run(["git", "-C", str(root), "show", f"{commit}:{path}"], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
+    return done.stdout if done.returncode == 0 else None
+
+
+def catalog_entry(commit, catalog, identifier, root=REPOSITORY):
+    text = show(commit, catalog, root)
+    mutants = json.loads(text)["mutants"] if text else []
+    return next((m for m in mutants if m["id"] == identifier), None)
+
+
+def pull_requests(since, until, root=REPOSITORY):
+    """[(merge, number, {commit of the pull request})] of the program-changing merges on the first-parent line."""
+    found = []
+    for line in git("log", "--first-parent", "--merges", "--format=%H %s", f"{since}..{until}", root=root).splitlines():
+        merge, _, subject = line.partition(" ")
+        number = re.match(r"^Merge pull request #(\d+) ", subject)
+        if not number or ci_scope.docs_only(ci_scope.diff_paths(root, f"{merge}^1", merge)):
+            continue
+        commits = set(git("rev-list", f"{merge}^1..{merge}^2", root=root).split())
+        found.append((merge, int(number.group(1)), commits))
+    return found
+
+
+def touched_by(merge, mutant, root=REPOSITORY):
+    """Whether the pull request merged at `merge` changed the lines the mutant's find takes there."""
+    span = find_span(show(merge, mutant["file"], root), mutant["find"])
+    return bool(span and span & changed_lines(f"{merge}^1", merge, mutant["file"], root))
+
+
+def miss_rate(full, ledgers, classified, since, until, root=REPOSITORY):
+    """The misses of 10.8's calibration. `full` is the milestone's whole run, `ledgers` every pull request's ledger
+    lines since the last milestone. A pull request has a ledger when one of its own commits is a ledger head; which
+    branch directory a line sits in says nothing (one branch can carry several pull requests)."""
+    prs = pull_requests(since, until, root)
+    heads = {record["head"] for record in ledgers}
+    with_ledger = {number for _, number, commits in prs if commits & heads}
+    ran = {key(record) for record in ledgers if record["outcome"] not in NOT_RUN}
+    report = {"since": since, "until": until, "pull_requests": sorted(n for _, n, _ in prs),
+              "without_ledger": sorted({n for _, n, _ in prs} - with_ledger),
+              "missed": [], "only_without_ledger": [], "not_by_a_pull_request": [], "selected": []}
+    for record in latest(full).values():
+        if record["outcome"] != "survived" or classified.get(
+                (record["catalog"], record["id"], record["head"])) != "test-gap":
+            continue
+        mutant = catalog_entry(until, record["catalog"], record["id"], root)
+        if mutant is None or "find" not in mutant:
+            continue
+        span = find_span(show(until, mutant["file"], root), mutant["find"])
+        if not span or not span & changed_lines(since, until, mutant["file"], root):
+            continue  # a gap on a line no change touched was there before: not a miss of the selection
+        item = {"catalog": record["catalog"], "id": record["id"],
+                "by": sorted(n for merge, n, _ in prs if touched_by(merge, mutant, root))}
+        if key(record) in ran:
+            report["selected"].append(item)
+        elif not item["by"]:
+            report["not_by_a_pull_request"].append(item)
+        elif not set(item["by"]) & with_ledger:
+            report["only_without_ledger"].append(item)
+        else:
+            report["missed"].append(item)
+    return report
+
+
+def last_milestone(path=MILESTONES):
+    return json.loads(Path(path).read_text(encoding="utf-8"))["milestones"][-1]["commit"]
+
+
+# ---- command line -------------------------------------------------------------------------------------------------
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--history", type=Path, help="default: build/evidence/mutation-history of the main checkout")
+    commands = parser.add_subparsers(dest="command", required=True)
+    one = commands.add_parser("classify")
+    one.add_argument("--branch", help="default: this checkout's branch")
+    one.add_argument("--catalog", required=True)
+    one.add_argument("--id", required=True)
+    one.add_argument("--head", required=True, help="the head of the run that left the mutant alive")
+    one.add_argument("--as", dest="classification", required=True, choices=CLASSES)
+    one.add_argument("--note", default="")
+    left = commands.add_parser("unclassified")
+    left.add_argument("--branch", help="default: this checkout's branch")
+    shot = commands.add_parser("snapshot")
+    shot.add_argument("--runs", nargs="+", type=Path, required=True, help="run ledgers (JSON lines)")
+    shot.add_argument("--classifications", nargs="*", type=Path, default=[])
+    shot.add_argument("--previous", type=Path, help="the last snapshot.jsonl (default: none, the first snapshot)")
+    shot.add_argument("--out", type=Path, default=SNAPSHOT_DIRECTORY)
+    shot.add_argument("--master", default="origin/master")
+    shot.add_argument("--assume-merged", nargs="*", default=[],
+                      help="heads taken as merged: a batch whose first snapshot is made before its own merge")
+    miss = commands.add_parser("miss-rate")
+    miss.add_argument("--full", nargs="+", type=Path, required=True, help="the milestone's whole run (JSON lines)")
+    miss.add_argument("--until", default="origin/master")
+    miss.add_argument("--since", help="default: the last milestone of tools/milestones.json")
+    args = parser.parse_args(argv)
+    history = args.history or history_root()
+
+    if args.command == "classify":
+        classify(history / (args.branch or current_branch()), args.catalog, args.id, args.head,
+                 args.classification, args.note)
+        return 0
+    if args.command == "unclassified":
+        left = unclassified(history / (args.branch or current_branch()))
+        for record in left:
+            print(f"{record['catalog']} {record['id']} (head {record['head']})")
+        print(f"{len(left)} survivors without a classification")
+        return 1 if left else 0
+    if args.command == "snapshot":
+        previous = read_lines(args.previous) if args.previous else []
+        runs = [record for path in args.runs for record in read_lines(path)]
+        at_master = catalogs_at(args.master)
+        present = {(catalog, m["id"]) for catalog, mutants in at_master.items() for m in mutants}
+        lines, summary, left_out = snapshot(previous, runs, classifications(args.classifications),
+                                            Commits(args.master, args.assume_merged), present)
+        for head in sorted({r["head"] or "no head" for r in left_out}):
+            print(f"left out: results of {head}, not merged into {args.master}")
+        over = write_snapshot(args.out, lines, summary)
+        print(f"{len(lines)} mutants, {summary['with_killed_by']} with killed_by, in {args.out} "
+              f"({summary['retired_since']} retired since their result left out)")
+        print("10.8 stop condition 2, at the milestone after the commit: git diff <last milestone>..HEAD -- "
+              "tests/common/mutation/history/ | gzip -c | wc -c (over 2 MB stops)")
+        for item in over:
+            print(f"10.8 stop condition 1: {item} is over {LIMIT_BYTES} bytes")
+        return 1 if over else 0
+    if args.command == "miss-rate":
+        since = args.since or last_milestone()
+        ledgers = [record for path in run_files(history) for record in read_lines(path)]
+        full = [record for path in args.full for record in read_lines(path)]
+        known = classifications(classification_files(history))
+        report = miss_rate(full, ledgers, known, git("rev-parse", since).strip(), git("rev-parse", args.until).strip())
+        print(json.dumps(report, ensure_ascii=False, indent=1))
+        print(f"missed {len(report['missed'])}; pull requests without a ledger {len(report['without_ledger'])} "
+              f"({len(report['only_without_ledger'])} gaps on their lines alone left out)")
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

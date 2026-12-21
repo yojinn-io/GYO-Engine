@@ -1,0 +1,232 @@
+"""ledger.py: classifications, the survivors left to classify, the milestone snapshot and the miss rate
+(v8-arch-gyo2-harness-mutation-ledger 4.4, 4.5)."""
+import io
+import json
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+import ledger
+
+
+def record(identifier, outcome="killed", head="h1", time="2026-12-21T00:00:00.000000Z", catalog="c.json", **rest):
+    return {"head": head, "catalog": catalog, "catalog_sha256": "s-" + catalog, "id": identifier, "file": "f.cpp",
+            "build": "test", "platform": "linux-x64", "outcome": outcome, "killed_by": rest.pop("killed_by", []),
+            "build_seconds": rest.pop("build_seconds", 1.0), "test_seconds": rest.pop("test_seconds", 2.0),
+            "operator": None, "line_sha": None, "time": time, **rest}
+
+
+def write_lines(path, lines):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+
+
+class Classify(unittest.TestCase):
+    def test_survivors_of_the_latest_results_without_a_classification_are_listed(self):
+        with tempfile.TemporaryDirectory() as root:
+            branch = Path(root) / "claude" / "x"
+            write_lines(branch / "a.jsonl", [record("fixed-later", "survived", time="2026-12-21T01:00:00.000000Z"),
+                                             record("left", "survived", time="2026-12-21T01:00:00.000000Z"),
+                                             record("done", "survived", time="2026-12-21T01:00:00.000000Z")])
+            write_lines(branch / "b.jsonl", [record("fixed-later", "killed", time="2026-12-21T02:00:00.000000Z")])
+            ledger.classify(branch, "c.json", "done", "h1", "equivalent", "same value either way")
+            self.assertEqual([r["id"] for r in ledger.unclassified(branch)], ["left"])
+            [entry] = ledger.read_lines(branch / ledger.CLASSIFICATIONS)
+        self.assertEqual((entry["classification"], entry["note"], entry["head"]), ("equivalent", "same value either way",
+                                                                                  "h1"))
+
+    def test_a_classification_of_another_head_does_not_count(self):
+        with tempfile.TemporaryDirectory() as root:
+            branch = Path(root)
+            write_lines(branch / "a.jsonl", [record("m", "survived", head="h2")])
+            ledger.classify(branch, "c.json", "m", "h1", "test-gap", "")
+            self.assertEqual(len(ledger.unclassified(branch)), 1)
+
+    def test_only_the_four_classes(self):
+        with tempfile.TemporaryDirectory() as root, self.assertRaises(SystemExit):
+            ledger.classify(Path(root), "c.json", "m", "h1", "maybe", "")
+
+
+class FakeCommits:
+    def __init__(self, times, unmerged=()):
+        self.times, self.unmerged = times, set(unmerged)
+
+    def merged(self, head):
+        return head not in self.unmerged
+
+    def time(self, head):
+        return self.times[head]
+
+
+class Snapshot(unittest.TestCase):
+    def test_one_sorted_line_per_mutant_with_the_stable_fields_only(self):
+        runs = [record("b", killed_by=["case b"]), record("a", "survived")]
+        lines, summary, _ = ledger.snapshot([], runs, {("c.json", "a", "h1"): "test-gap"}, FakeCommits({"h1": 1}))
+        self.assertEqual([line["id"] for line in lines], ["a", "b"])
+        self.assertTrue(all(tuple(sorted(line)) == tuple(sorted(ledger.STABLE)) for line in lines))
+        self.assertEqual((lines[0]["classification"], lines[1]["killed_by"]), ("test-gap", ["case b"]))
+        self.assertEqual(summary["sources"], [{"head": "h1", "catalogs": {"c.json": "s-c.json"}}])
+        self.assertEqual((summary["outcomes"], summary["with_killed_by"]), ({"killed": 1, "survived": 1}, 1))
+
+    def test_the_latest_head_wins_even_when_an_older_head_was_run_later(self):
+        runs = [record("m", "killed", head="new", time="2026-12-21T01:00:00.000000Z"),
+                record("m", "survived", head="old", time="2026-12-21T02:00:00.000000Z")]
+        lines, _, _ = ledger.snapshot([], runs, {}, FakeCommits({"new": 20, "old": 10}))
+        self.assertEqual(lines[0]["outcome"], "killed")
+
+    def test_of_one_head_the_line_written_last_wins(self):
+        runs = [record("m", "survived", time="2026-12-21T01:00:00.000000Z"),
+                record("m", "killed", time="2026-12-21T02:00:00.000000Z")]
+        self.assertEqual(ledger.snapshot([], runs, {}, FakeCommits({"h1": 1}))[0][0]["outcome"], "killed")
+
+    def test_a_head_not_merged_is_left_out(self):
+        runs = [record("m", "killed", head="merged"), record("m", "survived", head="branch")]
+        lines, _, left_out = ledger.snapshot([], runs, {}, FakeCommits({"merged": 1, "branch": 2}, {"branch"}))
+        self.assertEqual((lines[0]["outcome"], [r["head"] for r in left_out]), ("killed", ["branch"]))
+
+    def test_a_run_that_skipped_a_mutant_does_not_replace_one_that_ran_it(self):
+        runs = [record("m", "killed", head="mac"), record("m", "skipped", head="linux")]
+        lines, _, _ = ledger.snapshot([], runs, {}, FakeCommits({"mac": 1, "linux": 2}))
+        self.assertEqual(lines[0]["outcome"], "killed")
+
+    def test_the_previous_snapshot_is_kept_for_mutants_not_run_since(self):
+        previous = [{"catalog": "c.json", "id": "old", "file": "f.cpp", "operator": None, "outcome": "killed",
+                     "killed_by": ["x"], "classification": None}]
+        lines, _, _ = ledger.snapshot(previous, [record("new")], {}, FakeCommits({"h1": 1}))
+        self.assertEqual([line["id"] for line in lines], ["new", "old"])
+        self.assertEqual(lines[1]["killed_by"], ["x"])
+
+    def test_a_mutant_retired_since_its_result_is_dropped(self):
+        lines, summary, _ = ledger.snapshot([], [record("kept"), record("retired")], {}, FakeCommits({"h1": 1}),
+                                            {("c.json", "kept")})
+        self.assertEqual(([line["id"] for line in lines], summary["retired_since"]), (["kept"], 1))
+
+    def test_the_same_input_writes_the_same_bytes_and_a_file_over_the_limit_is_named(self):
+        runs = [record(f"m{i}") for i in range(3)]
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+            for directory in (one, two):
+                lines, summary, _ = ledger.snapshot([], runs, {}, FakeCommits({"h1": 1}))
+                self.assertEqual(ledger.write_snapshot(Path(directory), lines, summary), [])
+            for name in ("snapshot.jsonl", "summary.json"):
+                self.assertEqual((Path(one) / name).read_bytes(), (Path(two) / name).read_bytes())
+            with mock.patch.object(ledger, "LIMIT_BYTES", 10):
+                over = ledger.write_snapshot(Path(one), lines, summary)
+        self.assertEqual([item.split()[0] for item in over], ["snapshot.jsonl", "summary.json"])
+
+
+def run_git(root, *arguments):
+    subprocess.run(["git", "-C", str(root), *arguments], check=True, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+
+
+def head_of(root):
+    return subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True, stdout=subprocess.PIPE,
+                          text=True).stdout.strip()
+
+
+class MissRate(unittest.TestCase):
+    """A fake milestone: six survivors classified, three pull requests (one only documentation) and a direct commit,
+    and ledgers kept in a directory named after no branch of them."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        root = self.root = Path(self.directory.name)
+        run_git(root, "init", "-q", "-b", "master")
+        run_git(root, "config", "user.email", "t@example.com")
+        run_git(root, "config", "user.name", "t")
+        self.source = [f"int v{i} = {i};" for i in range(1, 7)]
+        mutants = [{"id": f"m{i}", "file": "src/a.cpp", "find": f"int v{i} = {i};", "replace": f"int v{i} = 0;"}
+                   for i in range(1, 7)]
+        self.write("cat.json", json.dumps({"mutants": mutants}))
+        self.write("src/a.cpp", "\n".join(self.source) + "\n")
+        self.commit("milestone")
+        self.since = head_of(root)
+        self.pr1_head = self.pull_request(1, {"int v1 = 1;": "int v1 = 1; // m1", "int v5 = 5;": "int v5 = 5; // m5",
+                                              "int v6 = 6;": "int v6 = 6; // m6"})
+        self.pull_request(2, {"int v2 = 2;": "int v2 = 2; // m2"})
+        self.pull_request(3, {}, docs=True)
+        self.edit({"int v3 = 3;": "int v3 = 3; // m3"})
+        self.commit("a direct commit")
+        self.until = head_of(root)
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def write(self, path, text):
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(text, encoding="utf-8")
+
+    def edit(self, replacements):
+        text = (self.root / "src/a.cpp").read_text(encoding="utf-8")
+        for old, new in replacements.items():
+            text = text.replace(old, new)
+        self.write("src/a.cpp", text)
+        catalog = json.loads((self.root / "cat.json").read_text(encoding="utf-8"))
+        for mutant in catalog["mutants"]:
+            mutant["find"] = replacements.get(mutant["find"], mutant["find"])
+        self.write("cat.json", json.dumps(catalog))
+
+    def commit(self, message):
+        run_git(self.root, "add", "-A")
+        run_git(self.root, "commit", "-q", "-m", message)
+
+    def pull_request(self, number, replacements, docs=False):
+        run_git(self.root, "switch", "-q", "-c", f"p{number}")
+        if docs:
+            self.write("docs/notes.md", "notes\n")
+        else:
+            self.edit(replacements)
+        self.commit(f"change {number}")
+        head = head_of(self.root)
+        run_git(self.root, "switch", "-q", "master")
+        run_git(self.root, "merge", "-q", "--no-ff", "-m", f"Merge pull request #{number} from o/p{number}",
+                f"p{number}")
+        return head
+
+    def test_the_misses_counted_by_hand(self):
+        full = [record(f"m{i}", "survived", head=self.until, catalog="cat.json") for i in range(1, 7)]
+        classified = {("cat.json", f"m{i}", self.until): "test-gap" for i in range(1, 6)}
+        classified[("cat.json", "m6", self.until)] = "equivalent"
+        ledgers = [record("m5", "killed", head=self.pr1_head, catalog="cat.json")]
+        report = ledger.miss_rate(full, ledgers, classified, self.since, self.until, self.root)
+        ids = {name: [item["id"] for item in report[name]]
+               for name in ("missed", "only_without_ledger", "not_by_a_pull_request", "selected")}
+        # m1: its line changed in #1, which has a ledger without it: missed. m2: changed by #2 alone, which has no
+        # ledger. m3: changed by a direct commit. m4: its line never changed. m5: in #1's ledger. m6: not a gap.
+        self.assertEqual(ids, {"missed": ["m1"], "only_without_ledger": ["m2"], "not_by_a_pull_request": ["m3"],
+                               "selected": ["m5"]})
+        self.assertEqual((report["pull_requests"], report["without_ledger"]), ([1, 2], [2]))
+        self.assertEqual(report["missed"][0]["by"], [1])
+
+    def test_a_ledger_head_outside_every_pull_request_gives_none_a_ledger(self):
+        full = [record("m1", "survived", head=self.until, catalog="cat.json")]
+        classified = {("cat.json", "m1", self.until): "test-gap"}
+        ledgers = [record("m9", "killed", head=self.since, catalog="cat.json")]
+        report = ledger.miss_rate(full, ledgers, classified, self.since, self.until, self.root)
+        self.assertEqual(report["without_ledger"], [1, 2])
+        self.assertEqual([item["id"] for item in report["only_without_ledger"]], ["m1"])
+
+
+class CommandLine(unittest.TestCase):
+    def test_snapshot_writes_the_files_and_leaves_unmerged_heads_out(self):
+        head = head_of(ledger.REPOSITORY)
+        with tempfile.TemporaryDirectory() as root:
+            runs, out = Path(root) / "runs.jsonl", Path(root) / "history"
+            catalog = "tests/common/mutation/runner_mutations.json"
+            first = json.loads((ledger.REPOSITORY / catalog).read_text(encoding="utf-8"))["mutants"][0]["id"]
+            write_lines(runs, [record(first, head=head, catalog=catalog), record("n", head="0" * 40),
+                               record("gone", head=head, catalog=catalog)])
+            text = io.StringIO()
+            with redirect_stdout(text):
+                status = ledger.main(["--history", root, "snapshot", "--runs", str(runs), "--out", str(out),
+                                      "--master", "HEAD"])
+            self.assertEqual(status, 0)
+            self.assertEqual([line["id"] for line in ledger.read_lines(out / "snapshot.jsonl")], [first])
+            self.assertIn("left out: results of " + "0" * 40, text.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
