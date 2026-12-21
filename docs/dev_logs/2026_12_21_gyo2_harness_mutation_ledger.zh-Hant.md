@@ -95,6 +95,23 @@
   - 工作樹有未提交的改動時，台帳看不出來（見下〈缺口〉）。
   - 結構與整潔：紀錄的欄位、outcome 名稱、`mutation-history` 的路徑規則分在三支程式裡；`ledger.py` 為了 `catalogs_at` 引用 `container_run.py`、為了 `docs_only` 引用 CI 的 `ci_scope`；`keeps_ledger` 用 `--help` 偵測；`summary.json` 的秒數與來源只看這一輪選中的紀錄；`--ledger` 的相對路徑以 cwd 解析；runner 還可能寫出 `error`；只認 `Merge pull request #N` 格式的合併；5 MB／2 MB 寫死、2 MB 只印指令。
 
+## L1
+
+- 第一次 dispatch（run `50766955740`，`b5764c07e`）三平台都失敗，失敗的都是 CTest 的 `mutation.runner`，而且都是 `test_ledger` 的同兩條測試：
+  - `CatalogsAdmit.test_a_record_of_an_entry_changed_since_is_not`；
+  - `Classify.test_a_base_rerun_written_later_does_not_hide_the_heads_survivor`。
+- 原因：這兩條拿本 repo 的舊 commit（`b910406cc`、`ba22123fd`）去 `rev-parse`，但 L1 job 的 checkout 是淺 clone，CI 上沒有這兩個 commit（exit 128）。本機有完整歷史，所以本機測試與 local check 都沒抓到。
+- 修法（主會話指定方向；不 skip、不改 CI 的 `fetch-depth`、不改測試的判定）：
+  - 測試在暫存目錄建 git repo，自己做出需要的 commit：
+    - `Classify` 做 base、head 兩個時間不同的 commit，用真的 `Commits` 判斷先後；
+    - `CatalogsAdmit` 做「tsan 清單沒寫 platforms」與「寫了 darwin」兩個 commit。
+  - 為此 `container_run.catalogs_at` 與 `container_run.git` 加 `root` 參數，預設是本 repo，原有呼叫不變；`Catalogs` 把 `root` 傳下去。
+  - 先做過一版改用 `FakeCommits` 與 mock 的修法（`e55ddf53d`），沒有 push，已被這一版（`7fd4c8493`）取代：mock 掉 `catalogs_at` 的版本，測不到「從舊 head 讀清單」這段 git 路徑。
+- 檢查：
+  - `git clone --depth 1`（只有 1 個 commit）上跑 `tests/common/mutation`，159 條 OK。
+  - Mac 上重跑守這兩條測試的條款突變，加上 Catalogs 其餘兩條：`ml-unclassified-by-time-only`、`ml-snapshot-admits-changed-entry`、`ml-snapshot-admits-other-build`、`ml-snapshot-admits-other-platform`，4/4 killed（`ml-shallow-fix-mac-2.txt`）。
+  - 快照不受影響：`Catalogs` 的判定沒有變。
+
 ## 交給 `mutation-select` 的清單
 
 - 分類以 (catalog, id, head) 為鍵，不跨 head 沿用：同一條突變在新 head 上是否仍算 equivalent，是選取的規則。
