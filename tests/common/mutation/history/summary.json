@@ -1,22 +1,31 @@
 {
- "mutants": 6103,
- "outcomes": {
-  "build_failed": 1,
-  "killed": 5982,
-  "no_case": 2,
-  "skipped": 103,
-  "survived": 5,
-  "wrong_failure": 10
+ "excluded": {
+  "build_failed: entry": 2,
+  "killed: entry": 30,
+  "no_case: entry": 2,
+  "skipped: platform": 103,
+  "survived: entry": 3,
+  "survived: entry+build+platform": 5,
+  "survived: entry+platform": 1,
+  "wrong_failure: build": 1,
+  "wrong_failure: entry": 16
  },
+ "mutants": 5967,
+ "outcomes": {
+  "killed": 5965,
+  "survived": 1,
+  "wrong_failure": 1
+ },
+ "platforms_differ": [],
  "retired_since": 6,
  "seconds": {
   "build_seconds": {
-   "median": 20.881,
-   "of": 797
+   "median": 20.6625,
+   "of": 808
   },
   "test_seconds": {
-   "median": 0.548,
-   "of": 797
+   "median": 0.5565,
+   "of": 808
   }
  },
  "sources": [
@@ -37,7 +46,6 @@
   },
   {
    "catalogs": {
-    "docs/architecture/plans/audio/scripts/mutations-asan.json": "3eb4aabb0825fdf14c150e2eb0eb282fd8084f1a049f75afc62f8b575fd2057c",
     "docs/architecture/plans/audio/scripts/mutations.json": "c27427ef495e55854ed49977ccccada51376056e5ee6a77f1a4864b838b708e9",
     "docs/architecture/plans/entity-store/scripts/mutations.json": "5877b657f313869c2904ba5666c3b40fd270dbe1bd0b979595172cde29f3244c",
     "docs/architecture/plans/framework-rework/scripts/io_user_files_mutations.json": "91526e147bbe6341889bdcba3f8c977375f97ff94f333d095b68a49ea2042fe1",
@@ -57,7 +65,6 @@
     "docs/architecture/target/v2/scripts/render_mutations.json": "d8d825e48fcd81843813f248ba4ee2c626b87cb8914875c5cc9d8f65e0c1f743",
     "docs/architecture/target/v2/scripts/rollback_mutations.json": "c04003636a0ad83817e58c753d7e0d79aa523b4702a925ea5c425e1e89136522",
     "docs/architecture/target/v2/scripts/save_version_mutations.json": "e0b1d798522fd9e41d6d8965983294b7609e397b5da7dbdb53aebe19cd0e484a",
-    "docs/architecture/target/v2/scripts/sdl_mutations.json": "c2b1feda1ecc01e44b49dc65aecd413dd29d45e6153adb4fe959cdd1070f812b",
     "docs/architecture/target/v2/scripts/state_machine_mutations.json": "bd7702b225e6f219105b944ecf8c30dbb0dfd8701323effb5eba6c01669e0183",
     "docs/architecture/target/v2/scripts/transform_mutations.json": "e5b8ca7cff031bd321cc639914fd90599acd63d54a002ced2ef4f41f187578d3",
     "docs/architecture/target/v2/scripts/ui_mutations.json": "d9eeeab04831bcc537147f1395ab6f1fea6ad30fb4a9344f871a9b1a07d4ffca",
@@ -109,7 +116,6 @@
     "tests/common/render/target_cache_mutations.json": "fff4fc610906360bf4e36d9767341089ca13997c1dd474cc265933385bab8207",
     "tests/common/render/target_mutations.json": "313456be4e66c22a5abb52697f5ce69cd662b2a79c65dd4cfd040d4316237ca5",
     "tests/common/render/view_fallback_mutations.json": "413add8e31d131f5f944118850b96ae3b21e647321e831f019794439e781b30c",
-    "tests/common/render/view_texture_mutations.json": "c90ea48c30c606f0a6c7e55c19f041b83a9b5e566cd9f4f05b6f13208009a6ec",
     "tests/common/render/visibility_mutations.json": "4edc41af3ebb4bb36a02ea553e71223e71cd22e006cf6fcaac9765eea539586e",
     "tests/common/shell/mutations.json": "9a02735b0252eb07a510fc7e495b6315907b7607f8ccbbf1d5f7ce3a3991bebf",
     "tests/common/sprite_picking/mutations.json": "22e0337969e3cdc18a1f53680cefd52d9b692363b5aabed04b93f4aa8f43634e",
@@ -137,6 +143,12 @@
   },
   {
    "catalogs": {
+    "tests/common/mutation/runner_mutations.json": "b245c48a7ccb081c9af8179cb2c2c741cefda608764d08cdf2383d94f8115695"
+   },
+   "head": "c79fda1a24cca7ec00f17fa6d788a913528247b7"
+  },
+  {
+   "catalogs": {
     "docs/architecture/plans/kernel/scripts/mutations.json": "d9974654b6d4e1c7afe6904894ae7c3250645b028866a71c7bfd1bcbe52ab4c4",
     "docs/architecture/target/v2/scripts/net_mutations.json": "34ac1db3201beef3f0722da80759a907fc884e322488bf2b748142684b3e8a57",
     "docs/architecture/target/v2/scripts/orchestration_mutations.json": "a82e39c3f52ec8a56b5040201322007150e44a93604c3d87fcd006bdf2e6e4bb",
@@ -145,12 +157,6 @@
     "tests/common/performance_overlay/performance_overlay_mutations.json": "7dcb7a70d50d46e896b3dbb93f110f411050de54d292ea408a59f5d11217a1be"
    },
    "head": "d1d7cf722c53e3882bb08a47310cfdf0e51e0c11"
-  },
-  {
-   "catalogs": {
-    "tests/common/mutation/runner_mutations.json": "b76490a005b83ffdc347bb7180e03e8d91b960ab6b4c623aa0eb6b001ae82ce6"
-   },
-   "head": "fe74972fbb1084ab357d5e202ca87e807b2d33f6"
   }
  ],
  "with_killed_by": 673

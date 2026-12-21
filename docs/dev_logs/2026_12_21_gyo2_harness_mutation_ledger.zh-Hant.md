@@ -23,7 +23,7 @@
 
 ### 5.1 runner 的結果不變
 
-- 單元測試 `tests/common/mutation`：merge #559 後 144 條 OK；審查後的修正之後 148 條 OK。
+- 單元測試 `tests/common/mutation`：merge #559 後 144 條 OK；審查後的修正之後 159 條 OK。
 - Mac 跑 `runner_mutations.json` 全部 59 條（`runner-all-mac.txt`）：58/59 killed。前 48 條和 mutation-cost 的 `runner-48-mac.txt` 逐條比，47 條相同；**`cr-deciding-tests-not-recorded` 由 killed 變成 stale**。
   - 原因：本批在 `container_run.py` 把 `"start": stamp()` 移到 `"tests"` 那一行，find 找不到原文。runner 的判定沒變。
   - 處置：只把 find／replace 改成新的排版，expect 與守的性質不變，重跑 killed（`37cf626b7`）。全部清單裡 `file` 指向本批改過的檔的突變，find 都恰好命中一次。
@@ -61,39 +61,52 @@
   - 健檢 H：`gyo2-health-game`（`58d772a68`）、`gyo2-health-kernel-rest`（`b910406cc`）與它的重跑，用 `health_h_to_ledger.py` 轉成台帳格式；H 沒留輸出，所以 `killed_by` 與秒數是空的。
   - mutation-cost 的 `mc-check1`（`a8b127d0d`，valid）；`mc-new` 是 invalid 的 run，不收。
   - mutation-cost 修訂 5 在 Mac 跑的 tsan 清單（`bc0bc9c3e`，5 條）。
-  - `ml-subset527`（`d1d7cf722`）與 Mac 的 `runner_mutations.json` 全量（`fe74972fb`，59/59 killed）。
-- 指令：`ledger.py snapshot --master origin/master --assume-merged 1066e4929 --catalogs-at 1066e4929`，`--runs` 的五個檔與順序、當時的輸出、合併後的重算方式都在 `snapshot-build.txt`（原先這個檔只有輸出，設計審查與檢證者指出後補上；檢證者照它重算，逐位元組相同）。
+  - `ml-subset527`（`d1d7cf722`）與 Mac 的 `runner_mutations.json` 全量（`c79fda1a2`，70/70 killed）。
 - 沒收的 valid run：`mc-old`（`81b69e245`，59 條全 killed，沒有 `killed_by`）。它和 H 對同 59 條的結果相同，收進來只會讓 `summary.json` 的 sources 多一個 head，快照的行不變。
-- `--catalogs-at` 是宣告外新加的選項（宣告第 12 節）：快照要拿掉已退役的突變，判斷要看某個 commit 上的清單。只看 master 的話，第一份快照在本批合併前產生，本批新加的 11 條 `ml-` 不在 master 的清單上，會被當成退役拿掉；合併後在 master 上重算時又會出現，兩次就不再逐位元組相同。給它本批 head（已 merge master）後，和合併後在 master 上重算看到的清單相同。它只決定哪些突變算還存在，不改任何結果、欄位與排序。單元測試 `test_the_catalogs_of_the_batch_head_keep_its_new_mutants` 守它。
-- 結果：6103 條（killed 5982、skipped 103、wrong_failure 10、survived 5、no_case 2、build_failed 1），有 `killed_by` 的 673 條；`snapshot.jsonl` 1572411 bytes、`summary.json` 13378 bytes，都在 10.8 的 5 MB 以內。
-- 同一份輸入產生兩次，兩個檔逐位元組相同。
-- 欄位只有 `catalog`、`id`、`file`、`operator`、`outcome`、`killed_by`、`classification`，依 (`catalog`, `id`) 排序（`ml-snapshot-unsorted`、`ml-snapshot-unstable-fields` 守）。
+- 指令：`ledger.py snapshot --master origin/master --assume-merged 5beac4e76 --catalogs-at 5beac4e76`；`--runs` 的五個檔與順序、輸出、合併後的重算方式都在 `snapshot-build.txt`。第一次產生（`1066e4929`，收錄規則加上之前，6103 條）留在 `snapshot-build-first-1066e4929.txt`；那份原先只有輸出，設計審查與檢證者指出後補上指令，檢證者照它重算，逐位元組相同。
+- `--catalogs-at`（宣告第 12 節）：第一份快照在本批合併前產生，本批新加的 `ml-` 不在 master 的清單上；只看 master 的話會被當成退役拿掉，合併後在 master 上重算時又出現，兩次就不再逐位元組相同。給它本批 head（已 merge master），和合併後在 master 上重算看到的清單相同。它也是「只收合規紀錄」比對用的清單。`test_the_catalogs_of_the_batch_head_keep_its_new_mutants` 守它。
+- **只收合規紀錄**（宣告第 12 節，審查 #4(b)，主會話 12-21 判斷）：條目和 `--catalogs-at` 上的相同、build 是清單要求的、平台在突變的 `platforms` 裡，三件都符合才收。排除的筆數（依紀錄；逐次台帳原樣保留），和審查筆記 E 節的試算逐項相同：
+  - 條目改過：killed 30、wrong_failure 16、survived 3、no_case 2、build_failed 2。
+  - 平台不合：skipped 103。
+  - 條目、build、平台都不合：survived 5（audio 的 tsan 清單，H 在 Linux 用 test 建置跑的）。
+  - 條目與平台不合：survived 1（`tt2-role-backend-fixed`，Linux 上是等價突變）。
+  - build 不合：wrong_failure 1（`au-clip-entry-back-on-start-asan`，H 用 test 建置跑 asan 清單）。
+- 結果：5967 條（killed 5965、survived 1、wrong_failure 1），有 `killed_by` 的 673 條；`snapshot.jsonl` 1539212 bytes、`summary.json` 13238 bytes，都在 10.8 的 5 MB 以內；同一份輸入產生兩次，兩個檔逐位元組相同。
+  - survived 1：`io-within-trailing-kept`，H 的結果；條目沒變，殺它的測試在 health-h-close 改過，所以 select 的第 3 種會選它。
+  - wrong_failure 1：`fc-pickup-info-without-action`，和子集重跑一致。
+  - 同一個 head 上不同平台的有效結果不同的：0（`platforms_differ` 空）。
+- 本批 head（`5beac4e76`）上 6205 條突變中，238 條沒有有效紀錄：上面因條目或平台排除的、H 之後新加的（harness_hooks、cold_store 等）、不寫台帳的 `authority_scan` 18 條。選取時退回 glob（只會多選），等第一次里程碑的全量補上。
 - 被當成已退役拿掉的 6 條（`ei-not-default`、`nt-new-ledger-epoch-zero`、`g8-bare-world-no-own-register`、`pvp-stage-info-not-said`、`pvp-team-rules-info-not-sent`、`lg-setlevel-unlocked`）都是 health-h-close 或之後的批次真正退役的。
-- 本批 head 上有 91 條沒有結果：H 之後加的（harness_hooks 32、cold_store 25、net 9、compile_fail 3、pvp 2、pr_timing 2）與不寫台帳的 `authority_scan` 18。它們在快照裡沒有紀錄，選取時退回 glob，等第一次里程碑的全量補上。
-- 快照的 survived 5、wrong_failure 10 是 H 當時的結果，health-h-close 已處理過（例：`nt-k3-peer-not-kept` 在本批的子集重跑已 killed）；沒有台帳的分類，所以 `classification` 是空的。
-- 合併後在 master 上重算：同一份輸入、同一個順序，`--master <合併 commit>`，不給 `--assume-merged` 與 `--catalogs-at`，兩個檔應逐位元組相同（宣告 4.4）。master 若在 `1066e4929` 之後改過清單（加或退役突變），結果不同是預期的，不算重算失敗。
+- 欄位只有 `catalog`、`id`、`file`、`operator`、`outcome`、`killed_by`、`classification`，依 (`catalog`, `id`) 排序（`ml-snapshot-unsorted`、`ml-snapshot-unstable-fields` 守）。
+- 合併後在 master 上重算：同一份輸入、同一個順序，`--master <合併 commit>`，不給 `--assume-merged` 與 `--catalogs-at`，兩個檔應逐位元組相同（宣告 4.4）。master 若在 `5beac4e76` 之後改過清單（加、退役或改條目），結果不同是預期的，不算重算失敗。
 
 ## 審查（12-21，三份都是 Opus／high）
 
 - 純粹的 Code Review（`pure-code-reviewer`；工具類，照 navigator 用 Opus）、設計審查、檢證者。檢證者的結論：5.2、Q4(a)、Q4(b)、5.5 都成立，沒有碰到停止條件。
-- 修了的（主會話同意；#1、#2 先寫會失敗的測試再修，`cd6b29532`）：
-  - `unclassified` 原本只比寫入時間，`classify` 在 base 上的重跑會藏起 head 的存活 → 和快照同一個「最新」規則。
-  - 漏抓率的「跑過」原本收全部台帳，里程碑的全量也在同一個目錄，missed 會永遠是 0 → 只算改了那一行的 PR 自己的台帳。
-  - `classify --head` 先 `rev-parse` 成完整 sha（給短 sha 時永遠對不上）。
-  - `--catalogs-at` 的 help 原本讀起來像有自動預設 → 改寫。
-- 更正的文件：第 12 節補上本卡自己加的排序規則與理由（原先誤寫成第 11 節的修改）；`snapshot-build.txt` 補指令；Q4(a) 的「其餘 5 條同理」；4.3 的路徑；測試數。
-- 我自己的錯：`mac_tsan_to_ledger.py` 把 Mac 標成 `macos-arm64`，這台是 Intel，應是 `macos-x64`（runner 自己記的就是 `macos-x64`）。evidence 已改正；`platform` 不在快照的欄位裡，快照不受影響。
+- 修了的（主會話同意；每條都先寫會失敗的測試再修）：
+  - `cd6b29532`：`unclassified` 原本只比寫入時間，`classify` 在 base 上的重跑會藏起 head 的存活 → 和快照同一個「最新」規則；漏抓率的「跑過」原本收全部台帳，里程碑的全量也在同一個目錄，missed 會永遠是 0 → 只算改了那一行的 PR 自己的台帳；`classify --head` 先 `rev-parse` 成完整 sha；`--catalogs-at` 的 help 改寫。
+  - `c79fda1a2`：`collect` 寫不進台帳時判定照常寫出（台帳不改判定，優先）；沒有 git 時 runner 不 crash；should_fail、may_fail、expected_failures 照 doctest 標成沒失敗的案例不算殺手（以案例為單位，標記可能在另一個區塊）；skipped 不蓋掉上一份快照的結果；`snapshot` 的分類預設讀 history；快照只收合規紀錄並列出平台不同的結果（#4(b)）。
+  - 新的條款突變 11 條（2＋9），Mac 跑 `runner_mutations.json` 全量 70/70 killed（`runner-all-mac-3.txt`）。
+- 更正的文件：第 12 節的出處（排序規則是卡片提出、主會話 12-21 同意，原先誤寫成第 11 節的修改）；`snapshot-build.txt` 補指令；Q4(a) 的「其餘 5 條同理」；4.3 的路徑；測試數。
+- 我自己的錯：`mac_tsan_to_ledger.py` 把 Mac 標成 `macos-arm64`，這台是 Intel，應是 `macos-x64`（runner 自己記的就是 `macos-x64`）。evidence 已改正並用改正後的檔重新產生快照。
 - 不在本批、記一筆：
-  - 分類以 head 為鍵、不跨 head 沿用（同一條突變在新 head 上是否仍算 equivalent 是選取的規則）→ 交 `mutation-select`。
   - `operator`、`line_sha` 永遠是 null：宣告 4.1 為 `mutation-select` 預留，在有產生者之前留著。
   - commit 時間不是祖先關係（第 12 節的取捨）。
   - 工作樹有未提交的改動時，台帳看不出來（見下〈缺口〉）。
   - 結構與整潔：紀錄的欄位、outcome 名稱、`mutation-history` 的路徑規則分在三支程式裡；`ledger.py` 為了 `catalogs_at` 引用 `container_run.py`、為了 `docs_only` 引用 CI 的 `ci_scope`；`keeps_ledger` 用 `--help` 偵測；`summary.json` 的秒數與來源只看這一輪選中的紀錄；`--ledger` 的相對路徑以 cwd 解析；runner 還可能寫出 `error`；只認 `Merge pull request #N` 格式的合併；5 MB／2 MB 寫死、2 MB 只印指令。
-- 交 `mutation-select` 的清單：
-  - 分類不跨 head 沿用（上面第一點）。
-  - 漏抓率的 `touched_by` 用 `--until` 的 find 去比每個合併點；`--until` 預設 origin/master 而不是全量的 head；`gather_ledger` 對無效的 run 與缺檔不出聲。
-  - `select_proto.py` 對「改過的案例」與 glob 的定義（新舊選法共用，不影響本批的相對結論）：沒有案例的 fixture 標頭檔整個被忽略；第一個案例之後的 helper 改動只算給它前面那一個案例；`fnmatch` 把 `[...]` 當字元類、不處理 `\,`，和 doctest 照字面比不同；crash 會讓 `killed_by` 截斷，台帳不留輸出所以事後無法逐條排除。
-- 等主會話決定的：審查新提出、我提議本批修的幾件（skipped 蓋掉上一份快照、`collect` 寫台帳失敗連 summary 都寫不出、沒有 git 時 runner crash、`--classifications` 預設空、should_fail 案例算進 `killed_by`）；同一條突變在不同平台有結果時快照怎麼收（#4）。
+
+## 交給 `mutation-select` 的清單
+
+- 分類以 (catalog, id, head) 為鍵，不跨 head 沿用：同一條突變在新 head 上是否仍算 equivalent，是選取的規則。
+- 殺手隨平台不同的風險：快照只收合規紀錄，同一條突變只留一個平台的 `killed_by`；殺手若隨平台不同（例：只在某平台編譯的案例），可能少選。由里程碑的漏抓率去量；產生快照時列出的 `platforms_differ` 是線索。
+- 漏抓率：`touched_by` 用 `--until` 的 find 去比每個合併點（同一行被兩個 PR 改過、find 也改過時，前一個 PR 會算不到）；`--until` 預設 origin/master，不是全量那次的 head；`gather_ledger` 對無效的 run 與缺檔不出聲。
+- `select_proto.py` 對「改過的案例」與 glob 的定義（新舊選法共用，不影響本批的相對結論；檢證者指出）：
+  - 沒有案例的 fixture 標頭檔整個被忽略（#527 的 `ModuleTestSupport.hpp`、`NetTestSupport.hpp`、`WorldTestSupport.hpp`）；
+  - 第一個案例之後的 helper 改動只算給它前面那一個案例，不展開成整檔；
+  - `fnmatch` 把 `[...]` 當字元類、不處理 `\,`，和 doctest 照字面比不同；
+  - 用 `add_executable` 找測試執行檔的目錄，`gyo_kernel_test_executable()` 定義的找不到，同目錄過濾就失效（kernel 的 83 條跨執行檔誤選就是這樣來的）。
+- `killed_by` 的完整性：crash 會讓後面的案例不跑而截斷，台帳不留輸出，事後無法逐條排除（檢證者抽 7 條沒有 crash）。
+- 快照裡沒有有效紀錄的 238 條，選取退回 glob。
 
 ## 沒做的與缺口
 
