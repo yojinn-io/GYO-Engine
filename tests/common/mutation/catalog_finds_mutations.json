@@ -1,0 +1,250 @@
+{
+  "version": 1,
+  "description": "Mutants of the clauses of harness-catalog-find-check-declaration (v8-arch-gyo2-harness-catalog-find-check): catalog_finds.py, the check that every catalog entry applies at HEAD, and ci_scope.py's rule that a mutation catalog is not documentation. Each is killed by a unit test (test_catalog_finds.py, test_ci_scope.py), never by mutation.catalogs_at_head (declaration 10.1.1 (b)). Each changes the file's size; run with -B.",
+  "mutants": [
+    {
+      "id": "cf-stale-ignored",
+      "what": "a find that is not there once passes",
+      "guards": [
+        "harness-catalog-find-check-declaration 3"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "        except find_replace.Stale as stale:\n            return f\"find is in {path} {stale.count} times, not once\"\n",
+      "replace": "        except find_replace.Stale:\n            return None\n",
+      "expect": "(?:FAIL|ERROR): (?:test_a_find_that_is_not_there_once_fails_with_how_many_times_it_is)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-no-count",
+      "what": "the failure does not say how many times the find is there",
+      "guards": [
+        "harness-catalog-find-check-declaration 9"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "return f\"find is in {path} {stale.count} times, not once\"",
+      "replace": "return f\"find is in {path} not once\"",
+      "expect": "(?:FAIL|ERROR): (?:test_a_find_that_is_not_there_once_fails_with_how_many_times_it_is|test_the_report_names_the_catalog_the_entry_the_file_and_the_count)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-raw-count",
+      "what": "the find is counted in the raw bytes, not as find_replace.mutate matches it (CRLF)",
+      "guards": [
+        "harness-catalog-find-check-declaration 3"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "            find_replace.mutate(self.files.contents[path], mutant[\"find\"], mutant[\"replace\"])\n",
+      "replace": "            if self.files.contents[path].count(mutant[\"find\"].encode(\"utf-8\")) != 1:\n                raise find_replace.Stale(0)\n",
+      "expect": "(?:FAIL|ERROR): (?:test_line_breaks_are_matched_as_the_runner_matches_them)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-missing-file-ignored",
+      "what": "an entry whose file is not at the commit passes",
+      "guards": [
+        "harness-catalog-find-check-declaration 3"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "        if path not in self.present:\n            return f\"{path} is not at the commit\"\n",
+      "replace": "        if path not in self.present:\n            return None\n",
+      "expect": "(?:FAIL|ERROR): (?:test_a_file_that_is_not_at_the_commit_fails)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-field-unchecked",
+      "what": "an entry without replace is not reported",
+      "guards": [
+        "harness-catalog-find-check-declaration 3"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "FIELDS = (\"file\", \"find\", \"replace\")",
+      "replace": "FIELDS = (\"file\", \"find\")",
+      "expect": "(?:FAIL|ERROR): (?:test_an_entry_without_a_field_the_runner_reads_fails)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-not-utf8-skipped",
+      "what": "an entry whose file is not UTF-8 passes",
+      "guards": [
+        "harness-catalog-find-check-declaration 3"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "        if path in self.files.not_utf8:\n            return f\"{path} is not UTF-8\"\n",
+      "replace": "        if path in self.files.not_utf8:\n            return None\n",
+      "expect": "(?:FAIL|ERROR): (?:test_a_file_that_is_not_utf8_fails_and_the_others_are_still_judged)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-not-utf8-unnamed",
+      "what": "a file that is not UTF-8 is not named",
+      "guards": [
+        "harness-catalog-find-check-declaration 3"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "            except UnicodeDecodeError:\n                not_utf8.add(path)\n",
+      "replace": "            except UnicodeDecodeError:\n                pass\n",
+      "expect": "(?:FAIL|ERROR): (?:test_a_file_that_is_not_utf8_at_the_commit_is_named)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-worktree-read",
+      "what": "the files are read from the working tree, not the commit",
+      "guards": [
+        "harness-catalog-find-check-declaration 3",
+        "harness-catalog-find-check-declaration 10.1.1"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "    def read(paths):\n        contents, bad = texts_at(commit, sorted(paths), root)\n        return Read({p: text.encode(\"utf-8\") for p, text in contents.items()}, bad)\n",
+      "replace": "    def read(paths):\n        return Read({p: (root / p).read_bytes() for p in paths if (root / p).exists()}, set())\n",
+      "expect": "(?:FAIL|ERROR): (?:test_the_working_tree_is_not_read)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-platform-skipped",
+      "what": "an entry for some platforms is not judged",
+      "guards": [
+        "harness-catalog-find-check-declaration 5"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "            for mutant in mutants:\n                reason = self.failure_of(mutant)\n",
+      "replace": "            for mutant in mutants:\n                reason = None if mutant.get(\"platforms\") else self.failure_of(mutant)\n",
+      "expect": "(?:FAIL|ERROR): (?:test_entries_for_a_platform_and_command_entries_are_judged_everywhere)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-first-only",
+      "what": "only the first failure is listed",
+      "guards": [
+        "harness-catalog-find-check-declaration 9"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "        return sorted(found, key=lambda f: (f.catalog, f.mutant))\n",
+      "replace": "        return sorted(found, key=lambda f: (f.catalog, f.mutant))[:1]\n",
+      "expect": "(?:FAIL|ERROR): (?:test_every_failure_is_listed_in_catalog_and_id_order)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cs-catalog-is-docs",
+      "what": "a mutation catalog under docs/ is documentation, so L1 skips a change to it",
+      "guards": [
+        "harness-catalog-find-check-declaration 6",
+        "harness-catalog-find-check-declaration 10.2"
+      ],
+      "file": "build/ci/common/ci_scope.py",
+      "find": "    return any(path.startswith(root) for root in DOCUMENTATION_ROOTS) and not mutation_catalogs.is_catalog(path)\n",
+      "replace": "    return any(path.startswith(root) for root in DOCUMENTATION_ROOTS)\n",
+      "expect": "(?:FAIL|ERROR): (?:test_ready_pull_request_classification|test_a_mutation_catalog_under_docs_is_not_a_documentation_increment)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_ci_scope.py"
+      ]
+    }
+  ]
+}
