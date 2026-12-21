@@ -59,7 +59,8 @@ d5f31762c（#579 修 find 之前）    97      6265            4   ← #579 修�
   4. 讀法照 brief 的 (d)：`git ls-tree -r -z --name-only HEAD` 一次、`catalogs.blobs_at` 讀清單一次、讀被引用的檔一次，共 3 個 git 程序（第 8 節）。不新寫 `cat-file` 的解析（〈後續小事〉:452 (c) 已經嫌多份）。
   - 代價 (i)：Windows 的 CRLF checkout 不再被實際走到；靠 `find_replace.py` 檔頭的等價論證（Windows 的 autocrlf 只在 blob 沒有 CR 時把每個 LF 轉成 CRLF，`mutate()` 對 CRLF 檔把 `find` 轉成 CRLF 再數，次數相同），它由 `test_find_replace.py` 守。現在 634 個被引用的 blob 都沒有 CRLF（第 2 節）。
   - 代價 (ii)：本機改了清單還沒 commit，檢查看的是 HEAD。訊息第一行印出 HEAD 的 sha，不會誤會成檢查了工作樹。L1 與本機檢查的 Linux 段都在 checkout 好的 commit 上跑，兩者沒有差別。
-  - 代價 (iii)：`catalogs.blobs_at` 用 UTF-8 解碼（嚴格）。被引用的檔不是 UTF-8 時，檢查會丟例外、CTest 失敗（不會靜默通過）。現在 634 個都能解碼；`mutate()` 收位元組，所以把文字照 UTF-8 編回去，和原本的位元組相同。
+  - 代價 (iii)：`catalogs.blobs_at` 用 UTF-8 解碼（嚴格）。現在 634 個都能解碼；`mutate()` 收位元組，所以把文字照 UTF-8 編回去，和原本的位元組相同。
+  - **不是 UTF-8 的 blob**（修訂 2，主會話要求）：算不通過，訊息寫出是哪個檔、哪些條目引用它，不跳過。`blobs_at` 一次讀全部，解碼失敗時的例外不帶路徑；所以只在這種失敗時，改成逐檔再讀一次，找出是哪幾個檔（正常時仍是一次 `cat-file --batch`）。其他檔照常判定，所有不通過的一起列出。
 - 「head」：L1 在 PR 的 merge commit 上跑，就是合併後 master 的樣子；流程文件 5.2 要求最後一輪 L1 的 base 等於 master 的 tip。所以 #576、#579 那種「別的 PR 改了程式」的情形，在後合併的那個 PR 的 L1 上被抓到。
 - 檔案不存在、條目缺 `file`／`find`／`replace`（runner 會 `KeyError`）、清單不是合法 JSON，也算不通過。
 
@@ -144,7 +145,7 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
   - 純函數：給 `{清單路徑: 清單文字}`、HEAD 上有的路徑、`{路徑: 內容}`，回傳不通過的條目；路徑基準照 Q2 的結果。
   - `main()`：讀 HEAD（第 3 節，3 個 git 程序）、判定、印第 9 節的訊息，不通過結束碼 1。
   - 清單的定義與讀法用 `catalogs.is_catalog`、`catalogs.catalogs_in`、`catalogs.blobs_at`（只 import，不改 `catalogs.py`）。
-- `test_catalog_finds.py`（新）：合成資料，不讀 repo 真的清單。LF、CRLF、混合換行；0 次、2 次；不在 HEAD；缺欄位；壞 JSON；帶 `platforms` 的照查；command 型照查；訊息含清單、id、次數；全部列完不中途停；CLI 在暫存 git repo 上的結束碼與訊息，以及「工作樹改了、沒 commit，結果照 HEAD」。
+- `test_catalog_finds.py`（新）：合成資料，不讀 repo 真的清單。LF、CRLF、混合換行；0 次、2 次；不在 HEAD；不是 UTF-8 的 blob（失敗、訊息含檔名與引用它的條目，其他條目照常判定）；缺欄位；壞 JSON；帶 `platforms` 的照查；command 型照查；訊息含清單、id、次數；全部列完不中途停；CLI 在暫存 git repo 上的結束碼與訊息，以及「工作樹改了、沒 commit，結果照 HEAD」。
 - `CMakeLists.txt`：另加一條 `add_test(NAME mutation.catalogs_at_head COMMAND python -B catalog_finds.py)`，標籤 `cpu`、TIMEOUT 120。檔名不叫 `test_*.py`，不讓 `unittest discover` 收進去：讀真 repo 的那一次只該由這條 CTest 跑。
 
 #### 10.1.1 突變的命令與這條 CTest（修訂 1，主會話要求 (a)～(d)）
@@ -190,6 +191,7 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 
 - `cf-stale-ignored`（3）：`Stale` 被吞掉 → 0 次、2 次的測試要失敗。
 - `cf-missing-file-ignored`（3）：不在 HEAD 的檔跳過。
+- `cf-not-utf8-skipped`（3，修訂 2）：不是 UTF-8 的檔被跳過 → 上面那條單元測試要失敗。
 - `cf-worktree-read`（3，修訂 1）：讀工作樹而不讀 HEAD → 「工作樹改了、沒 commit」的測試要失敗。
 - `cf-raw-count`（3）：不呼叫 `mutate()`、直接數原始位元組 → CRLF 檔的多行 `find` 的測試要失敗。
 - `cf-platform-skipped`（5）：跳過帶 `platforms` 的條目。
@@ -292,4 +294,10 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 4. **第 13 節**：主會話同意；:162(a)、:388 由主會話合併時改。
 
 其他跟著改的：第 8 節（git 程序 3 次）、第 9 節（訊息印 HEAD 的 sha）、第 16 節（後續候選）。估時不變（8～12 h）。
+
+主會話 12-22 同意修訂 1：確認推翻初稿的「讀工作樹」；(c) 不加 `not_killers`；#579 那條限界的改寫由主會話轉給 Python 卡。
+
+### 修訂 2（2026-12-22，主會話）
+
+- 不是 UTF-8 的 blob 要失敗、寫出檔名，不跳過：第 3 節代價 (iii) 之後加一段；10.1 的單元測試加一條；10.4 加 `cf-not-utf8-skipped`。估時不變。
 
