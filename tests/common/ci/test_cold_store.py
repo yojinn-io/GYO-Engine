@@ -56,10 +56,10 @@ class Repository:
             git(self.root, "update-ref", "refs/remotes/origin/master", head)
         return head
 
-    def move(self, batch=BATCH):
+    def move(self, *batches):
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            code = cold_store.main(["--root", str(self.root), "move", batch])
+            code = cold_store.main(["--root", str(self.root), "move", *(batches or (BATCH,))])
         return code, output.getvalue()
 
     def lookup(self, *args):
@@ -136,13 +136,26 @@ class MoveTests(StoreTest):
         self.assertEqual(0, code)
         self.assertEqual([BATCH, BATCH, "v8-other"], [row.batch for row in cold_store.read_index(self.repo.root)])
 
-    def assert_refused(self, batch=BATCH):
+    def assert_refused(self, *batches):
         before = self.repo.status()
-        code, output = self.repo.move(batch)
+        code, output = self.repo.move(*batches)
         self.assertEqual(1, code, output)
         self.assertEqual(before, self.repo.status())
         self.assertTrue((self.repo.root / SPEC).exists())
         return output
+
+    def test_several_batches_move_together_at_one_commit(self):
+        before = git(self.repo.root, "rev-parse", "HEAD")
+        code, output = self.repo.move(BATCH, "v8-other")
+        self.assertEqual(0, code, output)
+        rows = cold_store.read_index(self.repo.root)
+        self.assertEqual([BATCH, BATCH, "v8-other"], [row.batch for row in rows])
+        self.assertEqual({before}, {row.commit for row in rows})
+        self.assertFalse((self.repo.root / OTHER).exists())
+
+    def test_one_batch_without_documents_stops_them_all(self):
+        self.assertIn("v8-no-such-batch", self.assert_refused(BATCH, "v8-no-such-batch"))
+        self.assertTrue((self.repo.root / DECLARATION).exists())
 
     def test_no_marked_document_is_an_error(self):
         self.assertIn("no tracked Markdown file", self.assert_refused("v8-no-such-batch"))

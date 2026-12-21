@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """The cold store: a finished batch's documents leave the working tree and stay readable from git history.
 
-``move <batch>``  remove from the working tree every tracked Markdown file whose first line is
-                  ``<!-- batch: <batch> -->`` and append one row per file to the index (batch, original path, the
-                  commit that holds its last version). The removal and the index are staged, not committed: the
-                  caller commits them together with its own record of the batch.
+``move <batch>...``  remove from the working tree every tracked Markdown file whose first line is
+                     ``<!-- batch: <batch> -->`` and append one row per file to the index (batch, original path, the
+                     commit that holds its last version). The removal and the index are staged, not committed: the
+                     caller commits them together with its own record of the batches. Several batches move at once
+                     because a second move must wait for the first to be committed, and that commit is not on
+                     origin/master yet.
 
 The commit recorded is HEAD, which must already be on origin/master: master's history is never rewritten, so a commit
 on it can always be read back, while one on an unmerged branch may be collected away.
@@ -71,18 +73,25 @@ def first_line(path: Path) -> str:
         return stream.readline().decode("utf-8", errors="replace").rstrip("\r\n")
 
 
-def marked(root: Path, batch: str) -> list[str]:
-    """Tracked Markdown files whose first line is this batch's marker, and nothing else: the marker alone decides."""
-    wanted = marker(batch)
-    paths = [path for path in checked_git(root, "ls-files", "-z", "--", "*.md").split("\0") if path]
-    return sorted(path for path in paths if (root / path).is_file() and first_line(root / path) == wanted)
+def marked(root: Path, batches: list[str]) -> dict[str, list[str]]:
+    """For each batch, the tracked Markdown files whose first line is its marker, and nothing else: the marker alone
+    decides."""
+    wanted = {marker(batch): batch for batch in batches}
+    found: dict[str, list[str]] = {batch: [] for batch in batches}
+    for path in sorted(checked_git(root, "ls-files", "-z", "--", "*.md").split("\0")):
+        if path and (root / path).is_file():
+            batch = wanted.get(first_line(root / path))
+            if batch is not None:
+                found[batch].append(path)
+    return found
 
 
-def refusal(root: Path, batch: str, paths: list[str]) -> str | None:
+def refusal(root: Path, found: dict[str, list[str]]) -> str | None:
     """Why nothing may be moved, or None."""
-    if not paths:
-        return f"no tracked Markdown file starts with {marker(batch)}"
-    unsafe = [cell for cell in (batch, *paths) if "\t" in cell or "\n" in cell]
+    empty = [batch for batch, paths in found.items() if not paths]
+    if empty:
+        return "no tracked Markdown file starts with " + ", ".join(marker(batch) for batch in empty)
+    unsafe = [cell for batch, paths in found.items() for cell in (batch, *paths) if "\t" in cell or "\n" in cell]
     if unsafe:
         return f"names the index cannot hold (a tab or a line break): {unsafe}"
     # The index is only ever appended to. (A marked file must equal the recorded commit too; git rm without -f
@@ -109,25 +118,25 @@ def append(root: Path, rows: list[Row]) -> None:
             index.write("\t".join(row) + "\n")
 
 
-def move(root: Path, batch: str) -> list[Row]:
+def move(root: Path, batches: list[str]) -> list[Row]:
     read_index(root)  # A broken index is refused before anything changes.
-    paths = marked(root, batch)
-    reason = refusal(root, batch, paths)
+    found = marked(root, list(dict.fromkeys(batches)))
+    reason = refusal(root, found)
     if reason:
         raise StoreError(reason)
     head = checked_git(root, "rev-parse", "--verify", "HEAD").strip()
-    rows = [Row(batch, path, head) for path in paths]
-    checked_git(root, "rm", "-q", "--", *paths)
+    rows = [Row(batch, path, head) for batch, paths in found.items() for path in paths]
+    checked_git(root, "rm", "-q", "--", *(row.path for row in rows))
     append(root, rows)
     checked_git(root, "add", "--", INDEX)
     return rows
 
 
 def run_move(root: Path, arguments) -> int:
-    rows = move(root, arguments.batch)
+    rows = move(root, arguments.batches)
     for row in rows:
-        print(f"moved {row.path}")
-    print(f"{len(rows)} file(s) of {arguments.batch} indexed at {rows[0].commit} in {INDEX}; staged, not committed")
+        print(f"moved {row.batch} {row.path}")
+    print(f"{len(rows)} file(s) indexed at {rows[0].commit} in {INDEX}; staged, not committed")
     return 0
 
 
@@ -136,7 +145,7 @@ def main(argv=None) -> int:
     parser.add_argument("--root", type=Path, default=HERE.parent)
     commands = parser.add_subparsers(dest="command", required=True)
     moving = commands.add_parser("move")
-    moving.add_argument("batch")
+    moving.add_argument("batches", nargs="+", metavar="batch")
     moving.set_defaults(run=run_move)
     arguments = parser.parse_args(argv)
     try:
