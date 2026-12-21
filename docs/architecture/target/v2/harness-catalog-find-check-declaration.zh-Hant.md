@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-harness-catalog-find-check -->
 # 事前宣告：突變清單的 `find` 在 head 剛好一次的檢查（`harness-catalog-find-check`，2026-12-22）
 
-使用者 2026-12-22 核准動工並定 Q1-B、Q2-A（原話「照建議，Q1 選 B、Q2 選 A，核准動工」；主會話轉，依據修訂 2 `7199446ec`）。修訂見第 18 節。行號以 master `c03511856` 為準。改 L1 的判定，規則類（`tests/common/mutation/`、`build/ci/`、`tests/common/*/run_mutations.py`）：合併等使用者說「合併」。
+使用者 2026-12-22 核准動工並定 Q1-B、Q2-A（原話「照建議，Q1 選 B、Q2 選 A，核准動工」；主會話轉，依據修訂 2 `7199446ec`）；同日定 Q3-C、撤回 Q1-B（原話「照建議，Q3 選 C，撤回 Q1-B」，修訂 5）。修訂見第 18 節。行號以 master `c03511856` 為準。改 CI 的必過判定（`cross-platform.yml` 的新 job 與 gate、L1 的 CTest），規則類（`tests/common/mutation/`、`.github/workflows/`、`tests/common/ci/`、`tests/common/*/run_mutations.py`）：合併等使用者說「合併」。
 
 ## 0. 出處與核心
 
@@ -15,7 +15,7 @@
 
 ## 1. 分類、分工、估時
 
-- **上段**：改 L1 的判定（新的必過檢查），也改 L1 的範圍判斷（Q1-B 時）。規則類。
+- **上段**：改 CI 的必過判定（新的必過檢查）；修訂 5 起也改 `cross-platform.yml` 的 gate（Q3-C），不再改 L1 的範圍判斷（撤回 Q1-B）。規則類。
 - 模型／檔位（navigator、gearbox）：
   - 實作者：本卡 Opus／high。
   - 設計審查：Opus／high（對照本宣告）。
@@ -26,6 +26,7 @@
 - **P8 估時**（實作＋測試＋審查與處置＋驗證，不含等 L1、等使用者）：**8～12 h**。
   - 檢查本體與 CLI 1 h；單元測試 1.5 h；CMake 0.2 h；Q1-B 的 `ci_scope.py` 與測試 1 h；Q2-A 的 `authority_scan` 0.7 h；條款突變與 Mac 執行 1 h；第 11 節的驗證（含 #579 的 head、修之前的兩個 commit）1 h；文件（dev_log、機制台帳一列、宣告修訂）1.5 h；兩份審查與處置 1.5～2.5 h；敵對式檢查 0.5 h；本機檢查與 L1 的處置 0.5 h。
   - Q1-A 減 1 h；Q2-B 減 0.5 h、Q2-C 減 0.7 h。
+  - 修訂 5（Q3-C）：另加約 3.5～4.5 h（job、gate、`test_workflow_gates.py`、撤回 Q1-B、條款突變、文件、對 Q3-C 的 diff 的設計審查），合計 11.5～16.5 h，在停止條件 7（18 h）之內。
 - **時間盒**（流程文件 4.4）：實作不填，靠停止條件。只有一項量測性質的工作：L1 的 Windows 上新的 CTest 若超過 30 s（停止條件 3），查原因的時間盒 1 h，超過 1.5 h 停下回報四件事。
 - **不用 Linux 主機**：檢查與條款突變都是 Python（command 型），Mac 跑得了；Linux 由本機檢查的 Linux 段（`ctest -L cpu`）與 L1 跑到。
 
@@ -64,15 +65,23 @@ d5f31762c（#579 修 find 之前）    97      6265            4   ← #579 修�
 - 「head」：L1 在 PR 的 merge commit 上跑，就是合併後 master 的樣子；流程文件 5.2 要求最後一輪 L1 的 base 等於 master 的 tip。所以 #576、#579 那種「別的 PR 改了程式」的情形，在後合併的那個 PR 的 L1 上被抓到。
 - 檔案不存在、條目缺 `file`／`find`／`replace`（runner 會 `KeyError`）、清單不是合法 JSON，也算不通過。
 
-## 4. 放哪一層：L1（不放本機檢查的一段）
+## 4. 放哪一層：CI 的獨立 job＋L1 的 CTest（修訂 5；不放本機檢查的一段）
 
+- **修訂 5（Q3-C）：主要的關卡是 `cross-platform.yml` 的獨立 job `catalogs`**（10.2）：
+  - ubuntu-24.04；checkout `github.sha`（pull_request 是 merge commit），`persist-credentials: false`；先跑 `test_catalog_finds.py`，再跑 `catalog_finds.py`。
+  - 沒有 `needs`、沒有 `if`：每個事件都跑，包括 `ci_scope` 判成不跑 L1 的四種 PR 事件：`draft`、`docs-only`、`docs-increment`（PR 內之後只改文件的 commit，沿用之前的 L1）、`head-verified`（同一個 head 的 L1 在別次 run 跑過）；`build/ci/common/ci_scope.py:178-193`。
+  - gate 的 `needs` 加上它，只接受 `success`（`failure`、`cancelled`、`skipped` 都不過）。
+  - 理由：L1 不跑的事件也可能讓 `find` 過期（第 6 節）；放進 scope job（Q3-B）會讓分類 job 多一個無關的責任，失敗時 gate 只印「no tier can be judged」，又跑在較寬的權限裡（`pull-requests: read`、`checks: read`）。出處：設計審查 S1、純淨審查 3。
+  - 不寫 job 層的 `permissions:`，沿用 workflow 層的 `contents: read`。
+- **L1 的 CTest 保留**（使用者 Q3-C 時定）：給本機檢查 Linux 段的 `ctest -L cpu` 用，push 前就抓得到；L1 上多跑一次，約 1 s。
+- 下面 1～4 是修訂 5 之前放在 L1 的理由。1、4 現在也適用於 job（merge commit、master 的 push run 都跑）；2 的三平台只剩 L1 的 CTest；3 仍是保留 CTest 的理由。
 - **L1 的 CTest**（`mutation.` 前綴、標籤 `cpu`、TIMEOUT 120 s）。理由：
   1. 會出事的是「別的 PR 改了程式」。只有 L1 在 merge commit 上跑；本機檢查只看分支自己的 head，抓不到合併之後才過期的。
   2. 三個平台都跑（修訂 1：讀 HEAD 的 blob 之後，三個平台讀到的內容相同；多平台的意義在 Windows 上 git 與 Python 的行為，例：路徑與程序）。
   3. 本機檢查的 Linux 段本來就跑 `ctest -L cpu`（`build/ci/local/local_check.py:473`），不用另加一段、不用另一份實作、機制台帳不用多一個本機檢查的列。
   4. master 的 push run 也跑，master 上有過期的會立刻看到。
 - **本機檢查另加一段**：不做。抓的東西是 L1 的子集（只看分支 head、只在 Mac／Linux），又要改 `local_check.py`（hook 的規則程式）。
-- L1 不跑的情形見第 6 節（Q1）。
+- L1 不跑的情形見第 6 節（Q1）；修訂 5 起由 job `catalogs` 補上。
 
 ## 5. 平台與自備 runner 的清單（(b)）
 
@@ -102,6 +111,10 @@ d5f31762c（#579 修 find 之前）    97      6265            4   ← #579 修�
   > - **B（建議）**：`ci_scope.is_documentation` 對清單回 false（`catalogs.is_catalog`，用路徑載入 `tests/common/mutation/catalogs.py`，和 `authority_scan` 載入 `find_replace.py` 的做法一樣，不再寫一份 `*mutations*.json`）。只改這種清單的 PR 會跑一整輪 L1。
   >
   > 建議 B：清單是 runner 要執行的測試資料，不是文件；`ci_scope.py:20` 的註解「只碰這些目錄的改動不會影響任何原生建置」講的是建置；清單不進建置，卻是 L1 的檢查要讀的輸入。代價只落在很少見的 PR 上（近 78 次 0 次）。這是收緊（第 12 節）。
+
+- **修訂 5（Q3-C）：撤回 Q1-B**。`ci_scope.py` 與 `test_ci_scope.py` 照 master，不改。只改 `docs/` 底下清單的 PR 仍然不跑 L1，但 job `catalogs` 每個事件都跑，清單照樣被查。
+- Q1-B 沒補到、job 補到的缺口：條目的 `file` 指向 `docs/` 底下的檔時，只改那個檔的 PR 被判成只改文件、L1 跳過。現在 0 條這種條目；`docs/` 底下有 12 個 `.py`。Q1-B 只把清單排除在文件之外，這種 PR 照樣跳過 L1；job 不看範圍，所以補得到。
+- 撤回之後，`build/ci` 也不再依賴 `tests/`（10.2 原本的代價）。
 
 ## 7. 和 AGENTS §3「誤用を防ぐためのガードは足さない」（(c)）
 
@@ -153,7 +166,7 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 - **風險**：突變的命令跑到 `mutation.catalogs_at_head` 時，檢查若因「別的突變」失敗，會造成假的 killed（`expect` 寬）或 `wrong_failure`（`expect` 窄），漏測被蓋掉。
 - **根上的處置**：檢查讀 HEAD 的 blob（第 3 節）。runner 的突變只在工作樹、不 commit，檢查看不到，所以不會因為別的突變失敗。讀 HEAD 之後，這條 CTest 還能讓失敗的突變只有三種檔上的：`catalog_finds.py`、`find_replace.py`、`catalogs.py`（檢查自己真的變了）。
 - **(a) 哪些命令會跑到這條 CTest**（有了上面的處置，跑到也不會造成假 kill，但仍不拿它當殺突變的命令，理由是它不聚焦：它的失敗只說「某條清單對不上」，說不出是哪個性質被測到）：
-  1. 直接跑腳本：`{python} … tests/common/mutation/catalog_finds.py`；
+  1. 直接跑腳本：`{python} … tests/common/mutation/catalog_finds.py`。修訂 5：`test_workflow_gates.py` 以 `--help` 執行它，只確認 job 指名的 CLI 在；argparse 在讀任何東西之前就結束，不做判定，所以不算；
   2. `ctest` 不帶 `-R`、帶 `-L`（例：`-L cpu`），或 `-R` 的樣式對得上 `mutation.catalogs_at_head`；
   3. `unittest discover` 不會跑到：`catalog_finds.py` 不符合 `test*.py`，`main()` 只在當腳本執行時跑。
 - **(b) `cf-` 條款的命令一律是 `test_catalog_finds.py` 的單元測試**（`{python} -B -m unittest discover -s tests/common/mutation -p test_catalog_finds.py`），不是這條 CTest。
@@ -166,20 +179,22 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 
 - 不改：`find_replace.py`（第 3 節）、`catalogs.py`、`selection.py`、`runner_mutations.json`、`select.json`、`test_selection*.py`（Python 卡的檔）、`README.md`（#579 在改；檢查的說明寫在 `catalog_finds.py` 檔頭與 CMake 註解）。
 
-### 10.2 Q1-B：`build/ci/common/ci_scope.py`
+### 10.2 CI 的 job `catalogs` 與 gate（修訂 5，Q3-C；原本的 Q1-B 撤回）
 
-- `is_documentation(path)`：`docs/` 底下、且不是清單。
-- **清單的判定從哪裡來**（修訂 1，主會話要求寫出比較）：
-  - A（選這個）：用路徑載入 `tests/common/mutation/catalogs.py`，呼叫 `catalogs.is_catalog`。載入用 `importlib.util.spec_from_file_location`（同 `tests/common/authority_scan/run_mutations.py:27-29` 載入 `find_replace.py`），不把整個 `tests/common/mutation/` 放進 `sys.path`（那裡有 `run_mutations.py` 等同名模組）。
-  - B：`ci_scope.py` 自己寫一份 `*mutations*.json`，另加一條測試比對兩邊在 repo 每個檔上的判定相同。
-  - C：讀 `tools/rule_paths.json` 的 `mutant_lists`（`merge_step.py` 用的那一份）。
-  - 選 A 的理由：
-    1. 清單的定義只有一份。B 多一份要靠測試對齊；C 讓 L1 的範圍判斷依賴合併規則的資料檔，而且那一份本身已經是第二份定義。
-    2. 「L1 的範圍」和「選取、檢查認哪些檔是清單」本來就該是同一件事：範圍判斷錯了，這條檢查就不跑。
-    3. ~~`build/ci/common/` 已經依賴 repo 裡別處的模組：`product_registry.py:10-11` 把 `build/` 與 `acceptance/common` 放進 `sys.path`。~~（修訂 4：先例不成立，那兩處都不是 `tests/`；這是 `build/ci` 第一條對 `tests/` 的依賴，設計審查指出。）可以接受的理由：`build/ci/` 與 `tests/common/mutation/` 同屬 `tools/rule_paths.json` 的 `rule_programs`（harness 的規則程式），不在 AGENTS §1-3 的 Engine／Game／Tool 分層裡；載入失敗很顯眼（scope job 先跑的 `test_ci_scope` 與分類都會紅）；模組之間沒有循環。`catalogs.py` 只用標準庫與 git（它的檔頭寫明，`container_run` 也因此把它送進容器），在 gate job 裡載入沒有額外的依賴。
-  - A 的代價：`build/ci` 依賴 `tests/common/mutation/` 底下的一支檔；它改名或 `is_catalog` 改名時，`ci_scope` 會在載入時失敗（gate job 紅，不會靜默），`test_ci_scope.py` 也會失敗。`catalogs.py` 是 Python 卡在改的檔，本卡只讀它。
-  - 設計審查請看這一點（依賴方向）。
-- `tests/common/ci/test_ci_scope.py`：只改 `docs/` 底下清單的改動是 L1；清單＋`.md` 一起也是 L1；只改 `.md` 照舊 docs-only。
+- `.github/workflows/cross-platform.yml`：
+  - 新 job `catalogs`，放在 `scope` 之後、`l1` 之前；內容見第 4 節。
+  - gate：`needs: [scope, catalogs, l1, quick]`；env 加 `CATALOGS_RESULT: ${{ needs.catalogs.result }}`。script 在 scope 的判斷之後、L1／Quick 的迴圈之前判 `CATALOGS_RESULT`：不是 `success` 就記錯誤、`status=1`；L1／Quick 照常判完，一起回失敗。
+- `tests/common/ci/test_workflow_gates.py`：
+  - gate 的 `needs` 斷言兩處（gate 的測試、snapshot 的測試）都加上 `catalogs`。
+  - gate 的 env 斷言加 `CATALOGS_RESULT`。
+  - 實跑 gate script 的測試，案例多一個維度 `catalogs`。現有案例配 `success`；另加兩組：L1、Quick「選中且成功」，以及「沒選、skipped」（只改文件的事件）。每組各配 catalogs 的四種結果；期望值加上 `catalogs == "success"`。
+  - 新測試 `test_catalog_find_check_runs_on_every_event_at_the_tested_commit`：
+    - job 沒有 `needs`、`if`、`permissions`、`continue-on-error`，`runs-on: ubuntu-24.04`；
+    - checkout 是 `github.sha`、`persist-credentials: false`；
+    - 單元測試的 step 排在檢查的 step 之前，兩個 step 的命令逐字比對；
+    - `catalog_finds.py --help` 的結束碼是 0。
+  - 不用改：權限表的測試（沒有 job 層的 `permissions:`）、action 固定 sha 的測試（checkout 用同一個 sha）。
+- 撤回 Q1-B：`build/ci/common/ci_scope.py`、`tests/common/ci/test_ci_scope.py` 還原成 `c03511856`（`git diff c03511856` 為空）。原本的內容（`ci_scope` 用路徑載入 `catalogs.is_catalog`，A／B／C 的比較）見 `88aa33b7b` 的這一節。
 
 ### 10.3 Q2-A：`tests/common/authority_scan/`
 
@@ -187,7 +202,7 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 
 ### 10.4 條款突變（新清單 `tests/common/mutation/catalog_finds_mutations.json`）
 
-`runner_mutations.json` 由 Python 卡在改，不加進去，另開一份（先例：`tests/common/ci/cold_store_mutations.json`、`harness_hooks_mutations.json`）。前綴 `cf-`，`guards` 寫本宣告的節號。命令一律是單元測試（10.1.1 (b)）：`cf-` 用 `test_catalog_finds.py`，`cs-` 用 `tests/common/ci` 的 `test_ci_scope.py`。候選（實作時定 `find`）：
+`runner_mutations.json` 由 Python 卡在改，不加進去，另開一份（先例：`tests/common/ci/cold_store_mutations.json`、`harness_hooks_mutations.json`）。前綴 `cf-`（檢查本體）、`cw-`（workflow，修訂 5），`guards` 寫本宣告的節號。命令一律是單元測試（10.1.1 (b)）：`cf-` 用 `test_catalog_finds.py`，`cw-` 用 `tests/common/ci` 的 `test_workflow_gates.py`。候選（實作時定 `find`）：
 
 - `cf-stale-ignored`（3）：`Stale` 被吞掉 → 0 次、2 次的測試要失敗。
 - `cf-missing-file-ignored`（3）：不在 HEAD 的檔跳過。
@@ -197,7 +212,14 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 - `cf-platform-skipped`（5）：跳過帶 `platforms` 的條目。
 - `cf-first-only`（9）：第一條不通過就停。
 - `cf-no-count`（9）：訊息不含次數。
-- `cs-catalog-is-docs`（6，Q1-B）：`is_documentation` 不排除清單。
+- ~~`cs-catalog-is-docs`（6，Q1-B）：`is_documentation` 不排除清單。~~（修訂 5：隨 Q1-B 撤回，刪掉。）
+- 修訂 5（Q3-C）的 `cw-`，file 都是 `.github/workflows/cross-platform.yml`：
+  - `cw-gate-ignores-catalogs`（4、10.2）：gate 不管 catalogs 的結果都過。
+  - `cw-gate-skip-passes`（4、10.2）：gate 只擋 `failure`，`skipped`、`cancelled` 也過。
+  - `cw-gate-not-wired`（4、10.2）：gate 的 env 沒有 `CATALOGS_RESULT`。
+  - `cw-gate-not-waiting`（4、10.2）：gate 的 `needs` 沒有 `catalogs`。
+  - `cw-job-follows-l1`（4、6、10.2）：job 加上 `needs: scope` 與 L1 的 `if`，L1 跳過時它也跳過。
+  - `cw-job-check-dropped`（4、10.2）：job 不再跑檢查（改成 `--help`）。
 - Q2-A 不加突變：`authority_scan` 的 runner 沒有自己的測試，基準錯了會丟例外（第 5 節）；證據是改完的 18/18 killed。
 
 ### 10.5 文件
@@ -221,20 +243,25 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 
 ## 12. 驗證（檢證者 Opus／high）
 
-1. 單元測試：Mac 上 `mutation.*`、`build.ci.*`（Q1-B）、`authority_scan.selftest` 全過。
+1. 單元測試：Mac 上 `mutation.*`、`build.ci.*`（修訂 5：`test_workflow_gates.py`；`test_ci_scope.py` 照 master）、`authority_scan.selftest` 全過。
 2. 檢查在四個 commit 上的結果和第 2 節相同：`c03511856`、`7ec25a535` 0 條；`845071a7e` 正好那 5 條；`d5f31762c` 正好那 4 條（在臨時工作樹上跑，輸出存證據目錄）。
 3. 第 11 節第 2 點的合起來的樹。
 4. 條款突變（10.4）在 Mac 全跑；存活逐條分類。不跑 Linux 主機。
 5. Q2-A：Mac 上跑 `tests/common/authority_scan/run_mutations.py`，18/18 killed。
-6. L1：三平台綠；Windows 上 `mutation.catalogs_at_head` 與 `mutation.catalog_finds` 的耗時記進 dev_log。
+6. L1：三平台綠；Windows 上 `mutation.catalogs_at_head` 與 `mutation.catalog_finds` 的耗時記進 dev_log。修訂 5：job `catalogs` 綠、它的耗時，以及 gate 的 summary 有「Mutation catalog finds: passed.」，也記進 dev_log。
 7. 讀 HEAD 的證據：在 Mac 上把一條條目指向的檔改掉、不 commit，檢查照樣通過；commit 之後才失敗（單元測試也守這一點，`cf-worktree-read`）。
 8. **#579 合併之後**（主會話要求 (d)）：在合起來的樹上對 `catalog_finds.py` 跑一次 change 選取（`selection.py`，範圍是本批的改動），列出每條選到的突變的命令，確認沒有一條是 10.1.1 (a) 的 1、2；同時重跑 10.1.1 的掃描。輸出存證據目錄。#579 晚於本卡合併時，這一步改在 #579 合併後由我補跑（本卡尚未封存時）或交主會話記成後續。
-9. **改判定的檢證**（五點，流程文件 4.4）：
-   - 守的性質：每條清單條目在合併後的樹上可以被 runner 套用（第 3 節）。
-   - 放寬的面：無。
-   - 收緊的面：(a) L1 多一條必過的 CTest；(b) Q1-B 時，只改 `docs/` 底下清單的 PR 從不跑 L1 變成要跑；(c) Q2-A 時 `authority_scan` 的路徑寫法變了，runner 的行為不變（同一個檔）。
-   - 放寬的性質由誰守：沒有放寬。
-   - 證據：第 1～8 步的輸出，在主 checkout `build/evidence/v8-arch-gyo2-harness-catalog-find-check/`。
+9. **改判定的檢證**（五點，流程文件 4.4；修訂 5 重寫，比較對象是 master `c03511856`）：
+   - **守的性質**：每條清單條目，在 CI 測的 commit 上都能被 runner 套用（第 3 節）。CI 測的 commit：PR 是 merge commit，master 是 push 的 commit，手動 run 是被選的 ref。
+   - **放寬的面**：相對 master，無。`ci_scope.py`、`test_ci_scope.py` 和 master 相同，L1 的範圍判斷沒有變。
+     - 相對修訂 4 的本分支：撤回了「只改 `docs/` 底下清單的 PR 要跑 L1」。它守的性質（這種 PR 的清單會被查）改由 job `catalogs` 守，範圍更大（下面 (a)）。
+   - **收緊的面**：
+     - (a) 新的必過 job `catalogs`，每個事件都跑，gate 只接受它的 `success`。L1 不跑的四種 PR 事件（`draft`、`docs-only`、`docs-increment`、`head-verified`，第 4 節）現在也會被擋。修訂 5 之前（Q1-B），只有「只改 `docs/` 底下清單」的 PR 會被擋，而且 draft 時不擋。
+     - (b) L1 多一條必過的 CTest `mutation.catalogs_at_head`（三平台）。
+     - (c) Q2-A：`authority_scan` 的路徑寫法變了，runner 的行為不變（同一個檔）。
+   - **放寬的性質由誰守**：沒有放寬。`docs/` 底下 `.py` 的缺口現在由 job `catalogs` 守：條目的 `file` 指向 `docs/` 底下的檔時，只改那個檔的 PR 被判成只改文件、L1 跳過；job 不看範圍，照樣跑，gate 擋下。現在 0 條這種條目，`docs/` 底下有 12 個 `.py`。守這件事的測試：gate 的實跑測試裡「沒選、skipped」配 catalogs 四種結果的案例，以及 `test_catalog_find_check_runs_on_every_event_at_the_tested_commit`（job 沒有 `needs`／`if`）。突變：`cw-job-follows-l1`、`cw-gate-*`。
+   - **沒有改變的限界**：pull_request 的 merge commit 是事件發生當時的。master 之後又前進時，要到 PR 的下一個事件或 master 的 push run 才會再查，這點和 L1 相同（流程文件 5.2 要求最後一輪 L1 之前跟上 master）。
+   - **證據**：第 1～8 步的輸出，在主 checkout `build/evidence/v8-arch-gyo2-harness-catalog-find-check/`。修訂 5 的部分：`red/test_workflow_gates-q3c-before.txt`（先失敗的 3 條）、`clause-mac-q3c.log`／`.jsonl`（18/18）、`scan-commands-q3c.txt`。
 
 ## 13. 〈後續小事〉裡等這張卡的列（行號照 `c03511856`）
 
@@ -257,13 +284,13 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 2. 需要改 Python 卡的檔（10.1 的「不改」）或 `find_replace.py`。
 3. L1 的 Windows 上 `mutation.catalogs_at_head` 或 `mutation.catalog_finds` 超過 30 s（時間盒 1 h，第 1 節）。
 4. 發現有突變的命令會跑到 `mutation.catalogs_at_head`（10.1.1 (a) 的 1、2），或第 12 節第 8 步選到這種命令。
-5. Q1-B 時，`test_ci_scope.py` 現有的判定有任何一條要改（新加的除外）。
+5. ~~Q1-B 時，`test_ci_scope.py` 現有的判定有任何一條要改（新加的除外）。~~ 修訂 5：`test_workflow_gates.py` 現有的判定，除了 gate 的 `needs`、env 與案例要加上 catalogs 以外，有任何一條要改。
 6. Q2-A 時，`authority_scan` 的 runner 在 Mac 上不是 18/18 killed。
 7. 估時超過 1.5 倍（18 h）。
 
 ## 15. PR 大小
 
-`catalog_finds.py` 約 100、`test_catalog_finds.py` 約 200、CMake 約 10、條款突變約 150、Q1-B 約 40、Q2-A 約 40、文件（宣告、dev_log、台帳一列）約 450，合計約 1000 行，在 2000 行以下。不拆。
+`catalog_finds.py` 約 100、`test_catalog_finds.py` 約 200、CMake 約 10、條款突變約 150、Q1-B 約 40、Q2-A 約 40、文件（宣告、dev_log、台帳一列）約 450，合計約 1000 行，在 2000 行以下。不拆。修訂 5：Q1-B 的 40 行拿掉；workflow 與 `test_workflow_gates.py` 約 70、`cw-` 突變約 120、宣告與 dev_log 約 100，合計仍在 1500 行以下。
 
 ## 16. 待開卡
 
@@ -274,7 +301,8 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 
 ## 17. 要使用者定的
 
-- **Q1**（第 6 節）：A 不改 `ci_scope.py`、登記缺口；**B（建議）** 清單不算文件。
+- **Q1**（第 6 節）：A 不改 `ci_scope.py`、登記缺口；**B（建議）** 清單不算文件。（修訂 5：Q3-C 撤回 B。）
+- **Q3**（修訂 5）：A 維持 L1 的 CTest＋Q1-B；B 在 scope job 加一步；**C（建議）** 獨立 job＋gate、撤回 Q1-B。使用者定 C。
 - **Q2**（第 5 節）：**A（建議）** `authority_scan` 改 repo 根目錄基準；B 檢查認得自備 runner 的基準；C 不查自備 runner 的清單。
 - 主會話：第 3 節修訂 1 推翻了初稿「讀工作樹」（主會話已同意的那一點），改回 brief 的「讀 HEAD 的 blob」，請確認。
 
@@ -322,3 +350,27 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 - 10.2 理由 3 的先例寫錯，改正（設計審查）。
 - 設計審查 S1（在 CI 的獨立 job 跑，可拿掉 Q1-B）推翻使用者定的 Q1-B，交主會話與使用者（Q3）；定了之前照現行（Q1-B）。
 
+### 修訂 5（2026-12-22，Q3）
+
+- 使用者原話：「照建議，Q3 選 C，撤回 Q1-B」（2026-12-22，主會話轉）。Q3 出自設計審查 S1 與純淨審查 3（dev_log〈審查〉）。
+- 主會話指示：
+  - 檢查改成獨立的 CI job（ubuntu、checkout `github.sha`、跑 `catalog_finds.py`）；
+  - gate 的 `needs` 加上它，並檢查它的結果；
+  - 拿掉 Q1-B 的 `ci_scope` 改動、它的測試，以及 `cs-catalog-is-docs`；
+  - CTest 保留，給本機檢查的 `ctest -L cpu` 用；
+  - 改判定的檢證五點重寫；
+  - 補條款突變：gate 不檢查這個 job 的結果時，`test_workflow_gates` 要失敗。
+- 改的節：
+  - 檔頭；
+  - 第 1 節（上段的說明、估時另加 3.5～4.5 h）；
+  - 第 4 節（job 為主、CTest 保留）；
+  - 第 6 節（撤回 Q1-B、`docs/` 底下 `.py` 的缺口）；
+  - 10.1.1 (a) 1（`--help` 不算）；
+  - 10.2（整節改寫）；
+  - 10.4（刪掉 `cs-`、加 `cw-` 6 條）；
+  - 第 12 節第 1、6、9 步；
+  - 停止條件 5；
+  - 第 15、17 節。
+- 我在 Q3 的建議之外多做的：
+  - job 先跑檢查自己的單元測試。理由：只改文件的事件沒有別的地方跑這些測試，壞掉的檢查不能靜默通過；比照 scope job 先跑 `tests/common/ci` 再分類。
+  - `cw-` 除了「gate 不檢查結果」（`cw-gate-ignores-catalogs`、`cw-gate-not-wired`、`cw-gate-not-waiting`），還加了「skipped 也過」與 job 的兩條（`cw-job-follows-l1`、`cw-job-check-dropped`）。
