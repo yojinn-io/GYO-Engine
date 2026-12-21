@@ -2,7 +2,7 @@
 # 事前宣告：冷庫（`harness-cold-store`，2026-12-21）
 
 批次代號：`v8-arch-gyo2-harness-cold-store`。基準：origin/master `d2b03cb9d`（#557 合併後）。分支 `claude/harness-cold-store-50b38f`，PR base master。
-狀態：**等主會話核准**（核准前不動工）。
+狀態：**主會話 12-21 核准**（使用者原話：「兩份都照你的判斷回覆，讓它們開工」）。第 3 節 Q1～Q4 的答覆與兩處追加（第 2.1 節 HEAD 在 origin/master 上、第 2.5 節「進行中的卡引用」的判法）已寫進本版；修訂的 diff 由主會話在合併前看。
 
 ## 0. 出處
 
@@ -38,6 +38,7 @@
    - 對象有未提交的改動（工作樹或暫存區和 `HEAD` 不同）：記下的 commit 會和實際移除的內容不一致。
    - 索引檔有未提交的改動。
    - 代號含 `[A-Za-z0-9_.-]` 以外的字元（和 `local_check.json` 的 `marker_pattern` 同一組字元）。
+   - `HEAD` 不是 `origin/master` 的祖先（含相等）（主會話核准時追加）：方案 10.9「master 不改寫歷史，那個 commit 一直找得到」的前提是 commit 在 master 上；在還沒合併的分支上 move，記下的 commit 可能被 gc 掉，冷庫就讀不回來。有測試與條款突變。
 3. 記下 `HEAD`（完整 40 字的 sha），`git rm` 每個對象，在 `docs/cold-index.tsv` 追加列，`git add` 索引。**不 commit**：主會話和 HANDOFF 列同一個 commit（方案 10.9「和那次的 HANDOFF 列同一個 commit」；card-flow 5.3 第 12 步）。
 4. 印出搬了哪些檔與記下的 commit。
 
@@ -63,33 +64,35 @@ v8-arch-gyo2-harness-hooks	docs/architecture/target/v2/harness-hooks-declaration
 ### 2.4 呼叫點與文件
 
 - card-flow :22 去掉「落地後」；:177 改成現況：`move` 暫存移除與索引、不 commit，和 HANDOFF 列同一個 commit；結束碼非 0 是工具出錯（0 份、未提交的改動）。
-- `tools/merge_step.py`：docstring 去掉「once that tool exists」；「落地前跳過」的分支照第 3 節 Q2 處理。
+- `tools/merge_step.py`：docstring 去掉「once that tool exists」；拿掉「落地前跳過」的分支（第 3 節 Q2）。
 - `harness-dead-refs-declaration.zh-Hant.md:42`：照 Q1 補一行。
 
 ### 2.5 一次性搬家（腳本與名單草稿；分類由圖書管理員定）
 
-- **名單草稿**：主 checkout `build/evidence/v8-arch-gyo2-harness-cold-store/migration-draft.tsv`，欄位：路徑、建議代號、建議（移／留／拿不準）、理由。範圍：`docs/` 底下的 md，不含任何 HANDOFF（決定列不進冷庫）、不含 `harness-*`、不含 `scripts/`、`mutations*.json` 與非 md、不含被程式或建置檔引用的檔（`git grep` 程式與建置檔）、不含進行中的卡引用的檔（主會話給清單；我只能從 linked sessions 看得到的部分判）。
+- **名單草稿**：主 checkout `build/evidence/v8-arch-gyo2-harness-cold-store/migration-draft.tsv`，欄位：路徑、建議代號、建議（移／留／拿不準）、理由。範圍：`docs/` 底下的 md，不含任何 HANDOFF（決定列不進冷庫）、不含 `harness-*`、不含 `scripts/`、`mutations*.json` 與非 md、不含被程式或建置檔引用的檔（`git grep` 程式與建置檔）、不含進行中的卡引用的檔。
+  - **進行中的卡引用的檔**（主會話核准時定）：(a) 開著的 PR（核准時：#518、#429、#558、#559），以 `gh pr list` 取，以它們的批次代號和 PR 改到的檔為準；(b) HANDOFF〈現況〉提到的檔。這兩類建議「留」。名單草稿寫明 PR 清單取的時間點。
+  - `rebuild-batch-plan.zh-Hant.md`〈後續小事〉裡還沒劃掉的列引用到的檔：標成「留」，另列一張清單，不算進「拿不準」。
   - 判準照方案 10.9：代號對到的 PR 已合併、而且沒有其他進行中的卡引用，才建議「移」；拿不準的留在熱庫。
   - dev_log：代號取檔名（方案 10.9「由腳本依目錄補上標記（代號取檔名）」）。
 - **腳本**（也放在上面的 evidence 目錄，不進 repo：只用一次）：讀圖書管理員定案的名單，(1) 替名單上的檔補第一行標記，commit；(2) 依代號逐一呼叫 `tools/cold_store.py move`，移除與索引在下一個 commit。兩步都用 repo 的工具，搬的規則仍然只有「看標記」一條。
 - **不在本 PR 執行搬家**：本 PR 只交工具、名單草稿與腳本。執行由圖書管理員定案後，主會話排時間（方案 10.9 的時機「和 `handoff-split` 同一時段」已過：#557 已合併）。
 - **停止條件**：名單草稿裡「拿不準」超過 20 份 → 停，交圖書管理員和主會話，不自己判（方案 10.9）。照現況（dev_log 592 份、v2 頂層 md 288 份、各 `plans/` md 287 份）**預計會觸發**；觸發時交出的是有分類的草稿與拿不準的清單，不是空手。
 
-## 3. 要主會話定的事
+## 3. 主會話定的事（12-21 核准時答覆）
 
-- **Q1 dead-refs 的掃描放在哪**：現在 repo 裡沒有 dead-refs 的掃描程式（`harness-dead-refs-declaration.zh-Hant.md:41`：腳本放 scratchpad、命中逐條人看）。
+- **Q1 dead-refs 的掃描放在哪**（**定：A**）：現在 repo 裡沒有 dead-refs 的掃描程式（`harness-dead-refs-declaration.zh-Hant.md:41`：腳本放 scratchpad、命中逐條人看）。
   - **A（建議）**：規則寫成一個函數 `cold_lookup.known()` 與 `--check`；dead-refs 宣告 :42 補一行「12-2x 起：路徑在工作樹或 `docs/cold-index.tsv` 裡算有效，用 `tools/cold_lookup.py --check` 判」。驗收 3 在測試裡做（fixture 的引用掃描）。理由：掃描的抽取規則（哪些反引號算路徑）在 dead-refs 時要人逐條看，寫成常駐工具會帶進大量誤報；要統一的只有「什麼算存在」這一條。
   - B：新增 `tools/dead_refs.py`（含抽取規則與範圍清單）。多一個規則類程式、要進 `rule_paths.json`，抽取規則的誤報要另外處理。
-- **Q2 `merge_step.py` 的「落地前跳過」**：落地後這個分支永遠走不到（AGENTS §2-2）。
+- **Q2 `merge_step.py` 的「落地前跳過」**（**定：A**，另補一條條款突變守「工具不存在時，`merge_step cold-store` 回非 0」：刪掉 `ps-cold-store-missing-fails` 後新行為也要有突變守著）：落地後這個分支永遠走不到（AGENTS §2-2）。
   - **A（建議）**：拿掉分支；工具不存在時和其他失敗一樣結束碼 1。同一變更改 `test_a_missing_cold_store_is_skipped` → 「不存在是錯誤」，刪 `harness_hooks_mutations.json` 的 `ps-cold-store-missing-fails`（帶 `guards: harness-process-doc-declaration P3`；刪帶 guards 的條目本身算規則類，本 PR 已是規則類）。改判定的檢證五點寫在 dev_log。
   - B：留著（不動 `test_merge_step.py` 與突變清單）。
-- **Q3 驗收 1 的讀法**：10.9 驗收 1 寫「找該字串或檔名，命中 0」。索引列有原路徑（含檔名），所以用 Grep 找**檔名字串**會命中 `docs/cold-index.tsv`；10.9「冷庫＝git 歷史」也寫了「索引只有代號與路徑，被搜到也不會帶進內容」。本卡的讀法：獨有字串用 Grep 工具、`git grep` 找，命中 0；檔名用 Glob 找，命中 0；Grep 檔名只命中索引那一列，算合格。不同意這個讀法就是停止條件（做不到）。
-- **Q4 `move` 0 份是錯誤**（第 2.1 節）：合併步驟碰到沒有標記檔的批（例：舊卡、標記漏寫）會停在第 12 步。替代是印出「0 份」、結束碼 0。建議錯誤：漏寫標記時才會被發現。
+- **Q3 驗收 1 的讀法**（**定：同意**。這是把驗收 1 的字面修正成方案原本的意思，不是放寬；依據是方案 10.9「索引只有代號與路徑，被搜到也不會帶進內容」）：10.9 驗收 1 寫「找該字串或檔名，命中 0」。索引列有原路徑（含檔名），所以用 Grep 找**檔名字串**會命中 `docs/cold-index.tsv`；10.9「冷庫＝git 歷史」也寫了「索引只有代號與路徑，被搜到也不會帶進內容」。本卡的讀法：獨有字串用 Grep 工具、`git grep` 找，命中 0；檔名用 Glob 找，命中 0；Grep 檔名只命中索引那一列，算合格。
+- **Q4 `move` 0 份是錯誤**（**定：錯誤**）（第 2.1 節）：合併步驟碰到沒有標記檔的批（例：舊卡、標記漏寫）會停在第 12 步。替代是印出「0 份」、結束碼 0。建議錯誤：漏寫標記時才會被發現。
 
 ## 4. 〈後續小事〉裡等這張卡的列
 
 - 批次表 :445「機制台帳的清點流程」(2)：「新加的機制從 diff 判不出來，`harness-cold-store` 動工時和文件段的其他檢查一起看，判不了就交主會話」。
-  - **判：本批不做，交主會話。** 能做的只是代理指標：diff 動了 `.claude/settings.json` 的 hooks、`build/ci/local/local_check.json`、`build/ci/local/hint_hook.json` 而沒動台帳，就報。它本身又是一個會擋的新機制，判不出「改了既有機制的數字」和「新加機制」的差別；和冷庫無關。批次表我不能改（範圍限制），請主會話把這一列的「什麼時候做」改成新的觸發。
+  - **判：本批不做，交主會話**（主會話同意，那一列的觸發由主會話改）。 能做的只是代理指標：diff 動了 `.claude/settings.json` 的 hooks、`build/ci/local/local_check.json`、`build/ci/local/hint_hook.json` 而沒動台帳，就報。它本身又是一個會擋的新機制，判不出「改了既有機制的數字」和「新加機制」的差別；和冷庫無關。批次表我不能改（範圍限制），請主會話把這一列的「什麼時候做」改成新的觸發。
 - 冷庫本身不擋也不提示，不加機制台帳的列（台帳「進」的條件）。
 
 ## 5. 驗收（反例先失敗）
@@ -97,13 +100,13 @@ v8-arch-gyo2-harness-hooks	docs/architecture/target/v2/harness-hooks-declaration
 測試放 `tests/common/ci/test_cold_store.py`（`tests/common/ci/CMakeLists.txt` 的 glob 自動收成 `build.ci.cold_store`，標籤 cpu），在暫存目錄建 git repo 跑；先寫測試、在工具不存在或錯誤實作時確認失敗，再實作。
 
 1. 搬一個測試批次（檔內有獨有字串、檔名獨有）：之後 Grep 工具（ripgrep，從 repo 根目錄）、`git grep` 找字串命中 0；Glob 找檔名命中 0（讀法見 Q3）；`cold_lookup <代號>`、`cold_lookup <原路徑>` 都印出原內容；長檔用 `--page` 讀到最後一頁，內容等於原檔最後幾行。Grep 工具的部分在真 repo 的一次性 clone 上做一次，結果記 dev_log（單元測試用 `rg` 若裝了就跑、沒裝就 skip 並記下）。
-2. `cold_store.py move <代號>`：標記檔離開工作樹、索引多出對應列、`git show <commit>:<路徑>` 和移除前位元組相同；沒有標記的規格文件（`<!-- spec -->`，同一批改過）、標了別的代號的檔留在原處。反例：有未提交改動、0 份、索引有未提交改動時，什麼都沒動且結束碼 1。
+2. `cold_store.py move <代號>`：標記檔離開工作樹、索引多出對應列、`git show <commit>:<路徑>` 和移除前位元組相同；沒有標記的規格文件（`<!-- spec -->`，同一批改過）、標了別的代號的檔留在原處。反例：有未提交改動、0 份、索引有未提交改動、`HEAD` 不在 `origin/master` 上時，什麼都沒動且結束碼 1。
 3. dead-refs：fixture 文件引用搬走的舊路徑 → `--check` 不報；引用兩邊都沒有的路徑 → 報出來、結束碼 1。
 4. cache 上限：fixture 的 HANDOFF「現況」40 行不報、41 行在只改文件的 tree 上 `document_findings` 報出（`tests/common/ci/test_local_check.py` 加一個測試；判定本身 `local_check.py:243-249` 已在，本批不改它）。
 
 ## 6. 突變
 
-- 條款突變：新清單 `tests/common/ci/cold_store_mutations.json`（不在 `tests/common/mutation/` 底下；runner 以 `--catalog` 指定，`harness_hooks_mutations.json` 的 description 有同樣的跑法），每條帶 `guards: harness-cold-store-declaration §2.x`。至少：只看標記（拿掉第一行條件）、記下的是移除前的 `HEAD`、未提交改動要拒絕、0 份要拒絕、索引取最後一列、`known` 看索引、分頁的最後一頁。
+- 條款突變：新清單 `tests/common/ci/cold_store_mutations.json`（不在 `tests/common/mutation/` 底下；runner 以 `--catalog` 指定，`harness_hooks_mutations.json` 的 description 有同樣的跑法），每條帶 `guards: harness-cold-store-declaration §2.x`。至少：只看標記（拿掉第一行條件）、記下的是移除前的 `HEAD`、`HEAD` 不在 `origin/master` 上要拒絕、未提交改動要拒絕、0 份要拒絕、索引取最後一列、`known` 看索引、分頁的最後一頁、`merge_step cold-store` 在工具不存在時回非 0（Q2）。
 - 改動行的自動產生：照 card-flow 4.3。
 - 跑在 Mac 上（這兩份清單都不建置 target，只跑 Python），不用 Linux 主機。
 - 風險：並行的 mutation-ledger（#558）改 `tests/common/mutation/` 的格式時，新清單照它合併後的格式；要改 `tests/common/mutation/` 才跑得了的話 → 停下回報。
