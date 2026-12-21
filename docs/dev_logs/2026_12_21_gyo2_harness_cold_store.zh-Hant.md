@@ -23,7 +23,7 @@
 
 ## 突變
 
-- 條款突變 `tests/common/ci/cold_store_mutations.json`，Mac 上跑（只跑 Python，不建置）：第一輪 12/13 → 第二輪 14/14 → 審查處置後第三輪 **19/19 killed**（主 checkout `build/evidence/v8-arch-gyo2-harness-cold-store/mutations-run3.txt`）。
+- 條款突變 `tests/common/ci/cold_store_mutations.json`，Mac 上跑（只跑 Python，不建置）：第一輪 12/13 → 第二輪 14/14 → 審查處置後第三輪 19/19 → 敵對式檢查處置後第四輪 **25/25 killed**（主 checkout `build/evidence/v8-arch-gyo2-harness-cold-store/mutations-run4.txt`）。
   - 第一輪存活 `cs-uncommitted-moved`（把狀態檢查整個關掉）：`git rm` 本身就拒絕有改動的檔，狀態檢查對標記檔是重複的。處置：拿掉重複，狀態檢查只看索引；突變改成「`git rm` 加 `-f`」，killed。
 - 退役 `harness_hooks_mutations.json` 的 `ps-cold-store-missing-fails`（守「落地前跳過」，該行為已拿掉）；新行為由 `cs-merge-step-skips-missing-store` 守（主會話 Q2 的要求）。
 - card-flow 4.3 的另兩種：(1) 改動行上的既有突變只有上面退役的那條（`merge_step.py` 其他行沒動；`local_check.py` 沒改）；(3) 除了上面退役的那條（殺它的 `test_a_missing_cold_store_is_skipped` 已改寫）以外，殺既有突變的測試 case 本批沒有改（`test_merge_step.py` 只改 `ColdStoreTests`、`test_local_check.py` 只加 case）。改動行的自動產生工具（`harness-mutation-select`）還沒落地，未跑。
@@ -36,6 +36,14 @@
 4. **放寬的性質由誰繼續守**：不適用（沒有放寬）。被刪的測試 `test_a_missing_cold_store_is_skipped` 守的是落地前的過渡行為，工具已落地，不再有要守的性質。
 5. **證據**：本 dev_log 的突變節；`tests/common/ci/test_merge_step.py` `ColdStoreTests`。
 
+## 改判定的檢證（`local_check.json` 的 `marker_pattern`，敵對式檢查 #3）
+
+1. **守的性質**：本機檢查的文件段放行的批次標記，冷庫一定讀得到（兩邊同一個判準）。
+2. **放寬的面**：無。
+3. **收緊的面**：第一行是 `<!-- batch: x -->` 後面接其他文字（例：`<!-- batch: x --> more`）的新檔，原本放行，現在報出來。結尾只有空白的照樣放行，冷庫也改成會搬。
+4. **放寬的性質由誰繼續守**：不適用。
+5. **證據**：`test_local_check.py` `DocumentTests.test_findings_are_reported`（`trailing.md` 放行、`extra.md` 報出）；突變 `cs-marker-pattern-unanchored`；`git grep` 全 repo 現有的標記行都符合新的 pattern（12-21 實跑 0 份不符）。
+
 ## 一次性搬家的名單草稿（宣告 §2.5）
 
 - 主 checkout 的 `build/evidence/` 寫入被 hook 擋下（Write 工具：不從本會話寫其他工作樹的檔），停下問主會話；使用者定（主會話轉，原話「維持原規則，合併前由你把證據複製到主 checkout」）：證據的位置照原規則是主 checkout `build/evidence/v8-arch-gyo2-harness-cold-store/`；卡片寫在自己工作樹的同名目錄（`.gitignore:13` `/build/*`，不進 commit），合併前由主會話複製過去。檔案：`migration_draft.py`、`migrate.py`、`migration-draft.tsv`、`migration-unsure.txt`、`migration-followup-keep.txt`、`migration-summary.txt`、`open-prs-2026-12-21T0354Z.json`、`trial-*.txt`、`mutations-run2.txt`、`mutations-run3.txt`。擋下之前，已用 Bash 在主 checkout 的同一個目錄寫了 `cold-demo.txt`（留著）。
@@ -44,7 +52,7 @@
 
 ## 審查與檢證
 
-設計審查、純淨 Code Review、檢證者（都是 Opus／high）的處置在核准頁 `harness-cold-store-merge-approval.zh-Hant.md` 第 3 節（逐條附處置與理由）；檢證者五點全部成立。
+設計審查、純淨 Code Review、檢證者、問「合併」前的敵對式檢查（都是 Opus／high）的處置在核准頁 `harness-cold-store-merge-approval.zh-Hant.md` 第 3 節（逐條附處置與理由）；檢證者五點全部成立。
 
 ## 後續
 

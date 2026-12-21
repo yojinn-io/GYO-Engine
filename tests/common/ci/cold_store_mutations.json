@@ -28,7 +28,7 @@
    "id": "cs-marker-prefix",
    "what": "a batch whose name extends this one is moved with it",
    "file": "tools/cold_store.py",
-   "find": "        batch = wanted.get(text.removesuffix(\"\\r\"))\n",
+   "find": "        batch = wanted.get(text.rstrip(\" \\t\\r\"))\n",
    "replace": "        batch = next((b for m, b in wanted.items() if text.startswith(m[:-4])), None)\n",
    "command": [
     "{python}",
@@ -69,6 +69,72 @@
    ]
   },
   {
+   "id": "cs-marker-trailing-blank",
+   "what": "a marker with trailing blanks, which the local check accepts, is never moved",
+   "file": "tools/cold_store.py",
+   "find": "        batch = wanted.get(text.rstrip(\" \\t\\r\"))\n",
+   "replace": "        batch = wanted.get(text.removesuffix(\"\\r\"))\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_cold_store.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_marker_with_trailing_blanks_counts ",
+   "guards": [
+    "harness-cold-store-declaration §2.1"
+   ]
+  },
+  {
+   "id": "cs-marker-pattern-unanchored",
+   "what": "the local check accepts a first line the cold store does not read as a marker",
+   "file": "build/ci/local/local_check.json",
+   "find": "-->[ \\\\t\\\\r]*$\"",
+   "replace": "-->\"",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_local_check.py"
+   ],
+   "expect": "(FAIL|ERROR): test_findings_are_reported ",
+   "guards": [
+    "harness-cold-store-declaration §2.1"
+   ]
+  },
+  {
+   "id": "cs-grep-splitlines",
+   "what": "an unrelated file name holding a line separator stops every move",
+   "file": "tools/cold_store.py",
+   "find": "    for record in done.stdout.split(\"\\n\"):\n",
+   "replace": "    for record in done.stdout.splitlines():\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_cold_store.py"
+   ],
+   "expect": "(FAIL|ERROR): test_an_unrelated_file_name_holding_a_line_separator_does_not_stop_the_move ",
+   "guards": [
+    "harness-cold-store-declaration §2.1"
+   ]
+  },
+  {
    "id": "cs-commit-abbreviated",
    "what": "the index records an abbreviated commit",
    "file": "tools/cold_store.py",
@@ -95,8 +161,8 @@
    "id": "cs-uncommitted-moved",
    "what": "an uncommitted change to a marked file is moved and lost",
    "file": "tools/cold_store.py",
-   "find": "checked_git(root, \"rm\", \"-q\", \"--\", *(row.path for row in rows))",
-   "replace": "checked_git(root, \"rm\", \"-q\", \"-f\", \"--\", *(row.path for row in rows))",
+   "find": "checked_git(root, \"--literal-pathspecs\", \"rm\", \"-q\", \"--\", *(row.path for row in rows))",
+   "replace": "checked_git(root, \"--literal-pathspecs\", \"rm\", \"-q\", \"-f\", \"--\", *(row.path for row in rows))",
    "command": [
     "{python}",
     "-B",
@@ -109,6 +175,28 @@
     "test_cold_store.py"
    ],
    "expect": "(FAIL|ERROR): test_an_uncommitted_change_to_a_marked_document_is_refused ",
+   "guards": [
+    "harness-cold-store-declaration §2.1"
+   ]
+  },
+  {
+   "id": "cs-rm-glob-pathspec",
+   "what": "a marked path with glob characters also removes the unmarked files it matches",
+   "file": "tools/cold_store.py",
+   "find": "checked_git(root, \"--literal-pathspecs\", \"rm\", \"-q\", \"--\", *(row.path for row in rows))",
+   "replace": "checked_git(root, \"rm\", \"-q\", \"--\", *(row.path for row in rows))",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_cold_store.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_path_with_glob_characters_moves_only_itself ",
    "guards": [
     "harness-cold-store-declaration §2.1"
    ]
@@ -153,6 +241,28 @@
     "test_cold_store.py"
    ],
    "expect": "(FAIL|ERROR): test_a_head_not_on_origin_master_is_refused ",
+   "guards": [
+    "harness-cold-store-declaration §2.1"
+   ]
+  },
+  {
+   "id": "cs-cannot-tell-passes",
+   "what": "a HEAD that cannot be compared with origin/master is recorded",
+   "file": "tools/cold_store.py",
+   "find": "    if on_master.returncode:\n",
+   "replace": "    if False:\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_cold_store.py"
+   ],
+   "expect": "(FAIL|ERROR): test_no_origin_master_to_compare_with_is_refused ",
    "guards": [
     "harness-cold-store-declaration §2.1"
    ]
@@ -244,6 +354,28 @@
     "test_cold_store.py"
    ],
    "expect": "(FAIL|ERROR): test_a_path_holding_a_line_separator_other_than_newline_reads_back ",
+   "guards": [
+    "harness-cold-store-declaration §2.2"
+   ]
+  },
+  {
+   "id": "cs-append-unended",
+   "what": "a row appended to an index without its last line break joins the row before",
+   "file": "tools/cold_store.py",
+   "find": "        if unended:",
+   "replace": "        if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_cold_store.py"
+   ],
+   "expect": "(FAIL|ERROR): test_an_index_without_its_last_line_break_is_appended_to_cleanly ",
    "guards": [
     "harness-cold-store-declaration §2.2"
    ]

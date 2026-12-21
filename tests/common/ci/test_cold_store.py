@@ -114,6 +114,37 @@ class MoveTests(StoreTest):
         self.repo.move()
         self.assertTrue((self.repo.root / "docs/v2/late.md").exists())
 
+    def test_a_marker_with_trailing_blanks_counts(self):
+        self.repo.write("docs/v2/trailing.md", f"<!-- batch: {BATCH} --> \t\n# trailing\n")
+        self.repo.commit("trailing")
+        self.repo.move()
+        self.assertFalse((self.repo.root / "docs/v2/trailing.md").exists())
+
+    def test_a_path_with_glob_characters_moves_only_itself(self):
+        self.repo.write("docs/v2/a[1].md", f"<!-- batch: {BATCH} -->\n")
+        self.repo.write("docs/v2/a1.md", "# not marked\n")
+        self.repo.commit("glob")
+        code, output = self.repo.move()
+        self.assertEqual(0, code, output)
+        self.assertFalse((self.repo.root / "docs/v2/a[1].md").exists())
+        self.assertTrue((self.repo.root / "docs/v2/a1.md").exists())
+        self.assertNotIn("a1.md", git(self.repo.root, "status", "--porcelain"))
+
+    def test_an_unrelated_file_name_holding_a_line_separator_does_not_stop_the_move(self):
+        self.repo.write("docs/v2/odd\u2028name.md", "<!-- batch: v8-unrelated -->\n")
+        self.repo.commit("odd")
+        code, output = self.repo.move()
+        self.assertEqual(0, code, output)
+
+    def test_an_index_without_its_last_line_break_is_appended_to_cleanly(self):
+        self.repo.move()
+        index = self.repo.root / cold_store.INDEX
+        index.write_bytes(index.read_bytes().rstrip(b"\n"))
+        self.repo.commit("index without its last line break")
+        code, output = self.repo.move("v8-other")
+        self.assertEqual(0, code, output)
+        self.assertEqual([BATCH, BATCH, "v8-other"], [row.batch for row in cold_store.read_index(self.repo.root)])
+
     def test_a_longer_batch_name_is_another_batch(self):
         self.repo.write("docs/v2/longer.md", f"<!-- batch: {BATCH}-2 -->\n")
         self.repo.commit("longer")
@@ -183,6 +214,10 @@ class MoveTests(StoreTest):
         self.repo.commit("unmerged", publish=False)
         self.assertIn("origin/master", self.assert_refused())
         self.assertTrue((self.repo.root / DECLARATION).exists())
+
+    def test_no_origin_master_to_compare_with_is_refused(self):
+        git(self.repo.root, "update-ref", "-d", "refs/remotes/origin/master")
+        self.assertIn("cannot tell", self.assert_refused())
 
     def test_a_head_behind_origin_master_moves(self):
         self.repo.commit("ahead on master")

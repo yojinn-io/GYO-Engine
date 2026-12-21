@@ -42,7 +42,7 @@ docs/architecture/plans/audio/no-such.md
 ## 2. 驗收與突變
 
 - 驗收 1～4：全部通過（dev_log〈驗收〉）。驗收 1 的讀法照宣告 Q3，主會話同意：獨有字串用 `rg`、`git grep` 找命中 0，檔名用 Glob 找命中 0，用 Grep 找檔名只命中索引那一列。這是把字面修正回方案原意，不是放寬。
-- 條款突變 `tests/common/ci/cold_store_mutations.json`：**19/19 killed**（審查處置後的第三輪，Mac）。
+- 條款突變 `tests/common/ci/cold_store_mutations.json`：**25/25 killed**（敵對式檢查處置後的第四輪，Mac；`mutations-run4.txt`）。
 - 改判定的檢證（`merge_step cold-store`）：檢證者 Opus／high 確認五點全部成立，沒有放寬的面。
 
 ## 3. 審查與處置
@@ -84,9 +84,21 @@ docs/architecture/plans/audio/no-such.md
 - `harness-process-doc-declaration.zh-Hant.md:58` 還寫著舊行為（工具不存在就跳過、結束碼 0）→ 不改：那是已結束批次的歷史紀錄。交主會話與圖書管理員判斷要不要加註。
 - `--root` 不存在時，`main()` 在同一個行程內會丟出例外而不是回 1（命令列結束碼仍是 1）→ 不改：符合「錯誤＝非 0」。
 
+### 3.4 問「合併」前的敵對式檢查（Opus／high，只給成果物與元要求；blocker 1、should 4、nit 3）
+
+| # | 指出（實跑） | 處置 |
+|---|---|---|
+| 1 blocker | `git rm` 把路徑當成 glob：有標記的 `a[1].md` 會連帶刪掉沒標記的 `a1.md`，而且索引沒有它的列 | **修**：改用 `git --literal-pathspecs rm`。新增測試與突變 `cs-rm-glob-pathspec`（repo 現有的 md 檔名沒有含 `[]*?` 的） |
+| 2 should | sparse checkout 下 `git rm` 只刪一部分，結束碼 1，但已經動了東西 | 不改：repo 不用 sparse checkout；失敗時結束碼 1，`git status` 看得到。為一種不用的環境加檢查，等於守衛 |
+| 3 should | 本機檢查的 `marker_pattern` 沒有結尾錨點，結尾有空白的標記檔過得了關卡，卻永遠不會被搬 | **修**：兩邊用同一個判準。`local_check.json` 的 pattern 加 `[ \t\r]*$`（收緊：`-->` 後面接其他文字的，改成報出來），`cold_store` 比對前去掉結尾的空白。新增測試與突變 `cs-marker-trailing-blank`、`cs-marker-pattern-unanchored`。repo 現有的標記全部符合新的 pattern |
+| 4 should | 索引缺最後的換行時，追加的第一列會接到上一列後面，整份索引讀不回來 | **修**：追加前先補上換行。不恢復 D2 拿掉的格式檢查（補換行是寫入方的正確性問題，不是防手改）。新增測試與突變 `cs-append-unended` |
+| 5 should | 「判斷不了 HEAD 在不在 origin/master 上」這個分支沒有測試與突變 | **修**：新增「沒有 origin/master」的測試與突變 `cs-cannot-tell-passes` |
+| 6 nit | `--root` 指向子目錄時會搬錯檔 | 不改：合併步驟與預設 `--root` 都是 repo 根目錄；為誤用加守衛違反 AGENTS §3 |
+| 7 nit | 讀 `git grep` 輸出用 `splitlines()`，無關的檔名含 U+2028 時任何批次都搬不了 | **修**：改成只在 `\n` 切行（和 D3 同一個定義）。新增測試與突變 `cs-grep-splitlines` |
+| 8 nit | 非 UTF-8 的 locale 下，非 ASCII 檔名搬不動（失敗是安全的） | **修**：讀 git 輸出固定用 UTF-8（主平台有 Windows）。沒有測試：同一個行程裡換不了 locale |
+
 ## 4. 還沒做的事
 
-- 問「合併」前的敵對式檢查（Opus／high，只給成果物與元要求）：本機檢查與 L1 綠之後做。
 - 本機檢查的 Linux 段與 push：等主會話通知 Linux 主機空出來（主會話 12-21：mutation-ledger 的子集重跑佔 14 CPU）。
 - 一次性搬家：草稿的拿不準有 62 份，超過 20，停止條件觸發，交給圖書管理員。圖書管理員已定案（移 950、留 312）。本 PR 不執行搬家；#559 合併後由主會話排時間。
 

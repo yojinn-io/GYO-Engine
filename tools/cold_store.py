@@ -37,7 +37,8 @@ class Row(NamedTuple):
 
 
 def git(root: Path, *arguments: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *arguments], cwd=root, capture_output=True, text=True)
+    # Git writes paths in UTF-8 whatever the locale says.
+    return subprocess.run(["git", *arguments], cwd=root, capture_output=True, encoding="utf-8")
 
 
 def checked_git(root: Path, *arguments: str) -> str:
@@ -81,9 +82,12 @@ def marked(root: Path, batches: list[str]) -> dict[str, list[str]]:
     done = git(root, "grep", "-z", "-n", "--full-name", "-I", "-e", "^<!-- batch: ", "HEAD", "--", "*.md")
     if done.returncode not in (0, 1):  # 1: no match at all
         raise StoreError(f"git grep: {done.stderr.strip()}")
-    for record in done.stdout.splitlines():
+    for record in done.stdout.split("\n"):
+        if not record:
+            continue
         name, number, text = record.split("\0", 2)
-        batch = wanted.get(text.removesuffix("\r"))
+        # Trailing blanks are allowed, as the local check allows them (local_check.json, marker_pattern).
+        batch = wanted.get(text.rstrip(" \t\r"))
         if number == "1" and batch is not None:
             found[batch].append(name.removeprefix("HEAD:"))
     return {batch: sorted(paths) for batch, paths in found.items()}
@@ -114,9 +118,12 @@ def append(root: Path, rows: list[Row]) -> None:
     path = root / INDEX
     fresh = not path.exists()
     path.parent.mkdir(parents=True, exist_ok=True)
+    unended = not fresh and not path.read_bytes().endswith(b"\n")
     with path.open("a", encoding="utf-8", newline="\n") as index:
         if fresh:
             index.write("\t".join(COLUMNS) + "\n")
+        if unended:  # A last row without its line break would swallow the first row appended.
+            index.write("\n")
         for row in rows:
             index.write("\t".join(row) + "\n")
 
@@ -128,7 +135,8 @@ def move(root: Path, batches: list[str]) -> list[Row]:
         raise StoreError(reason)
     head = checked_git(root, "rev-parse", "--verify", "HEAD").strip()
     rows = [Row(batch, path, head) for batch, paths in found.items() for path in paths]
-    checked_git(root, "rm", "-q", "--", *(row.path for row in rows))
+    # Literal: a path such as a[1].md must not match a1.md, which carries no marker.
+    checked_git(root, "--literal-pathspecs", "rm", "-q", "--", *(row.path for row in rows))
     append(root, rows)
     checked_git(root, "add", "--", INDEX)
     return rows

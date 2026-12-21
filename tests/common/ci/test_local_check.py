@@ -302,6 +302,8 @@ class DocumentTests(WorkspaceTest):
         base = git(self.ws.repo, "rev-parse", "HEAD")
         self.ws.write("docs/architecture/target/v2/new.zh-Hant.md", "# no marker\n")
         self.ws.write("docs/dev_logs/marked.md", "<!-- batch: v8-x -->\n# ok\n")
+        self.ws.write("docs/dev_logs/trailing.md", "<!-- batch: v8-x --> \t\n# ok\n")
+        self.ws.write("docs/dev_logs/extra.md", "<!-- batch: v8-x --> more\n# not a marker the cold store reads\n")
         self.ws.write("docs/architecture/target/v2/rebuild-batch-plan.zh-Hant.md",
                       "## 後續小事（卡片交來、還沒排）\n\n| 事項 | 出處 | 什麼時候做 |\n|---|---|---|\n"
                       "| has one | x | #1 合併後 |\n| has none | x |  |\n")
@@ -309,6 +311,8 @@ class DocumentTests(WorkspaceTest):
         findings = local_check.document_findings(self.ws.repository, base, "HEAD")
         self.assertTrue(any("new.zh-Hant.md" in finding for finding in findings))
         self.assertFalse(any("marked.md" in finding for finding in findings))
+        self.assertFalse(any("trailing.md" in finding for finding in findings))
+        self.assertTrue(any("extra.md" in finding for finding in findings))
         self.assertTrue(any("has none" in finding for finding in findings))
         self.assertFalse(any("has one" in finding for finding in findings))
 
