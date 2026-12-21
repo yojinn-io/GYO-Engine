@@ -99,7 +99,7 @@ docs/architecture/plans/audio/no-such.md
 
 ## 4. 還沒做的事
 
-- 本機檢查的 Linux 段與 push：等主會話通知 Linux 主機空出來（主會話 12-21：mutation-ledger 的子集重跑佔 14 CPU）。
+- 本機檢查與 L1：`e4c0e3c36` 本機檢查（含 Linux 段）通過；L1 第 1 輪 run 50732477196 的 windows-x64 失敗 1 條，原因是測試 fixture 的換行（Windows 文字模式寫成 CRLF、runner 的 autocrlf 在 commit 時轉成 LF），不是工具的錯，已修（dev_log〈L1〉）。修正後的本機檢查與 L1 結果寫在 PR 留言。
 - 一次性搬家：草稿的拿不準有 62 份，超過 20，停止條件觸發，交給圖書管理員。圖書管理員已定案（移 950、留 312）。本 PR 不執行搬家；#559 合併後由主會話排時間。
 
 ## 5. 要使用者決定的
