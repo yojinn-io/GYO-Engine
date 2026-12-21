@@ -148,14 +148,15 @@ class Catalogs:
     """The catalogs a snapshot holds its records to: those at one commit (--catalogs-at), and the entry each record
     ran, from the catalogs at its own head."""
 
-    def __init__(self, at):
-        mutants, self.builds = catalogs_at(at, builds=True)
+    def __init__(self, at, root=REPOSITORY):
+        self.root = root
+        mutants, self.builds = catalogs_at(at, builds=True, root=root)
         self.entries = {(catalog, m["id"]): m for catalog, ms in mutants.items() for m in ms}
         self.present = set(self.entries)
 
     @functools.cache
     def entries_at(self, head):
-        return {(catalog, m["id"]): m for catalog, ms in catalogs_at(head).items() for m in ms}
+        return {(catalog, m["id"]): m for catalog, ms in catalogs_at(head, root=self.root).items() for m in ms}
 
     def reasons(self, record):
         """Why the record says nothing about the mutant there is now (empty: it does). Its entry must be the same as

@@ -403,8 +403,8 @@ def output(command):
     return subprocess.run(command, check=True, stdout=subprocess.PIPE, text=True).stdout.strip()
 
 
-def git(*arguments):
-    return output(["git", "-C", str(REPOSITORY), *arguments])
+def git(*arguments, root=REPOSITORY):
+    return output(["git", "-C", str(root), *arguments])
 
 
 def evidence_root():
@@ -412,13 +412,13 @@ def evidence_root():
     return common.parent / "build" / "evidence"
 
 
-def catalogs_at(commit, builds=False):
-    """{catalog path: mutants} of the tracked mutation catalogs at a commit; with `builds`, also {catalog path: the
-    build it asks for}."""
+def catalogs_at(commit, builds=False, root=REPOSITORY):
+    """{catalog path: mutants} of the tracked mutation catalogs at a commit of the repository at `root`; with
+    `builds`, also {catalog path: the build it asks for}."""
     found, asked = {}, {}
-    for path in git("ls-tree", "-r", "--name-only", commit).splitlines():
+    for path in git("ls-tree", "-r", "--name-only", commit, root=root).splitlines():
         if path.endswith(".json") and "mutations" in Path(path).name:
-            data = json.loads(git("show", f"{commit}:{path}"))
+            data = json.loads(git("show", f"{commit}:{path}", root=root))
             if isinstance(data, dict) and isinstance(data.get("mutants"), list):
                 found[path] = data["mutants"]
                 asked[path] = data.get("build", DEFAULT_BUILD)

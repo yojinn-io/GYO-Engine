@@ -2,6 +2,7 @@
 (v8-arch-gyo2-harness-mutation-ledger 4.4, 4.5)."""
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -47,11 +48,12 @@ class Classify(unittest.TestCase):
 
     def test_a_base_rerun_written_later_does_not_hide_the_heads_survivor(self):
         with tempfile.TemporaryDirectory() as root:
-            branch = Path(root)
-            write_lines(branch / "run.jsonl", [record("m", "survived", head="head", time="2026-12-21T01:00:00.000000Z")])
-            write_lines(branch / "run-base.jsonl", [record("m", "killed", head="base", time="2026-12-21T02:00:00.000000Z")])
-            found = ledger.unclassified(branch, FakeCommits({"head": 2, "base": 1}))
-            self.assertEqual([(r["id"], r["head"]) for r in found], [("m", "head")])
+            repository, branch = Path(root) / "repository", Path(root) / "ledgers"
+            base, head = commits_in(repository, [{"f.cpp": "base\n"}, {"f.cpp": "head\n"}])
+            write_lines(branch / "run.jsonl", [record("m", "survived", head=head, time="2026-12-21T01:00:00.000000Z")])
+            write_lines(branch / "run-base.jsonl", [record("m", "killed", head=base, time="2026-12-21T02:00:00.000000Z")])
+            found = ledger.unclassified(branch, ledger.Commits(head, root=repository))
+            self.assertEqual([(r["id"], r["head"]) for r in found], [("m", head)])
 
     def test_only_the_four_classes(self):
         with tempfile.TemporaryDirectory() as root, self.assertRaises(SystemExit):
@@ -163,6 +165,23 @@ def run_git(root, *arguments):
                    stderr=subprocess.DEVNULL)
 
 
+def commits_in(repository, trees):
+    """A new repository with one commit per tree ({path: text}), a minute apart; their full shas, oldest first."""
+    run_git(repository.parent, "init", "-q", str(repository))
+    shas = []
+    for minute, tree in enumerate(trees):
+        for path, text in tree.items():
+            (repository / path).parent.mkdir(parents=True, exist_ok=True)
+            (repository / path).write_text(text, encoding="utf-8")
+        run_git(repository, "add", "-A")
+        when = f"2026-12-21T00:{minute:02d}:00Z"
+        subprocess.run(["git", "-C", str(repository), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
+                        "-m", str(minute)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
+        shas.append(head_of(repository))
+    return shas
+
+
 def head_of(root):
     return subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], check=True, stdout=subprocess.PIPE,
                           text=True).stdout.strip()
@@ -263,19 +282,27 @@ class MissRate(unittest.TestCase):
 
 
 class CatalogsAdmit(unittest.TestCase):
-    """Catalogs.reasons against this repository: the entry a record ran, its build and its platform."""
+    """Catalogs.reasons against a repository of two commits: a tsan catalog whose mutant named no platforms, then
+    the same mutant run on darwin only."""
+
+    tsan = "audio/mutations-tsan.json"
 
     @classmethod
     def setUpClass(cls):
-        cls.head = head_of(ledger.REPOSITORY)
-        cls.catalogs = ledger.Catalogs(cls.head)
-        cls.tsan = "docs/architecture/plans/audio/scripts/mutations-tsan.json"
-        cls.mutant = next(m for c, i in sorted(cls.catalogs.present) if c == cls.tsan
-                          for m in [cls.catalogs.entries[(c, i)]])
+        cls.directory = tempfile.TemporaryDirectory()
+        repository = Path(cls.directory.name) / "repository"
+        mutant = {"id": "m", "file": "f.cpp", "find": "a", "replace": "b"}
+        trees = [{cls.tsan: json.dumps({"build": "tsan", "mutants": [mutant]})},
+                 {cls.tsan: json.dumps({"build": "tsan", "mutants": [{**mutant, "platforms": ["darwin"]}]})}]
+        cls.older, cls.head = commits_in(repository, trees)
+        cls.catalogs = ledger.Catalogs(cls.head, root=repository)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.directory.cleanup()
 
     def tsan_record(self, **fields):
-        return {**record(self.mutant["id"], head=self.head, catalog=self.tsan, build="tsan", platform="macos-x64"),
-                **fields}
+        return {**record("m", head=self.head, catalog=self.tsan, build="tsan", platform="macos-x64"), **fields}
 
     def test_a_record_of_the_entry_build_and_platform_there_are_is_admitted(self):
         self.assertEqual(self.catalogs.reasons(self.tsan_record()), [])
@@ -285,10 +312,7 @@ class CatalogsAdmit(unittest.TestCase):
                          ["build", "platform"])
 
     def test_a_record_of_an_entry_changed_since_is_not(self):
-        # An older head whose tsan catalog named no platforms: its entry is not the one there is now.
-        older = {k: v for k, v in self.mutant.items() if k != "platforms"}
-        with mock.patch.object(ledger, "catalogs_at", lambda at: {self.tsan: [older]} if at == "older" else {}):
-            self.assertEqual(self.catalogs.reasons(self.tsan_record(head="older")), ["entry"])
+        self.assertEqual(self.catalogs.reasons(self.tsan_record(head=self.older)), ["entry"])
 
     def test_a_retired_mutant_is_left_to_the_retired_count(self):
         self.assertEqual(self.catalogs.reasons(self.tsan_record(id="no-such-mutant")), [])
@@ -341,7 +365,7 @@ class CommandLine(unittest.TestCase):
             runs, out = Path(root) / "runs.jsonl", Path(root) / "history"
             write_lines(runs, [record("only-on-the-branch", head=head, catalog=catalog)])
             present = {(catalog, "only-on-the-branch")}
-            def catalogs_at(at, builds=False):
+            def catalogs_at(at, builds=False, root=None):
                 found = {catalog: [{"id": i} for c, i in present]} if at == head else {}
                 return (found, {catalog: "test"} if found else {}) if builds else found
 
