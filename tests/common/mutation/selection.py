@@ -388,6 +388,11 @@ class Target:
     directory: str
     sources: frozenset
     dependencies: frozenset
+    artifacts: frozenset = frozenset()  # the absolute paths of the files it builds
+
+
+def same_path(path):
+    return os.path.normcase(os.path.normpath(path))
 
 
 class BuildModel:
@@ -396,9 +401,13 @@ class BuildModel:
     def __init__(self, targets, tests=(), extra_tests=()):
         self.targets = {t.name: t for t in targets}
         self.tests = list(tests)  # [(ctest name, command)]
+        built = {same_path(a): n for n, t in self.targets.items() if t.kind == "EXECUTABLE" for a in t.artifacts}
+        # A test runs the executable its command starts with, and one it names in an argument (a script that drives a
+        # probe: cmake -DPROBE=<probe> -P <script>).
+        self.runs = {name: {built[same_path(token)] for part in command for token in (part, part.split("=", 1)[-1])
+                            if same_path(token) in built} for name, command in self.tests}
         executables = {n for n, t in self.targets.items() if t.kind == "EXECUTABLE"}
-        ran = {Path(command[0]).stem for _, command in self.tests if command}
-        self.test_executables = (ran | set(extra_tests)) & executables
+        self.test_executables = (set().union(*self.runs.values()) | set(extra_tests)) & executables
         self.holding = collections.defaultdict(set)
         for target in self.targets.values():
             for source in target.sources:
@@ -443,7 +452,7 @@ class BuildModel:
 
 def read_model(build_dir, cmake, head, repository_root=REPOSITORY):
     """The BuildModel of a build directory configured from a checkout at `head`, from the CMake File API (a query of
-    codemodel-v2 is written and the build directory configured again) and `ctest --show-only=json-v1`."""
+    codemodel-v2 is written and the build directory configured again) and the CTest files CMake wrote (ctest_tests)."""
     build = Path(build_dir).resolve()
     cache = build / "CMakeCache.txt"
     if not cache.is_file():
@@ -490,16 +499,40 @@ def read_model(build_dir, cmake, head, repository_root=REPOSITORY):
                 sources.add(path.resolve().relative_to(root).as_posix())
             except ValueError:
                 pass  # outside the repository (a fetched dependency, a generated file)
+        artifacts = frozenset(str(build / a["path"]) if not Path(a["path"]).is_absolute() else a["path"]
+                              for a in data.get("artifacts", []))
         targets.append(Target(data["name"], data["type"], data["paths"]["source"], frozenset(sources),
-                              frozenset(by_id[d["id"]] for d in data.get("dependencies", []) if d["id"] in by_id)))
-    ctest = str(Path(cmake).with_name("ctest")) if os.sep in cmake else "ctest"
-    listed = subprocess.run([ctest, "--test-dir", str(build), "--show-only=json-v1"], stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, errors="replace")
-    if listed.returncode != 0:
-        raise Unresolved([f"{ctest} --test-dir {build} --show-only=json-v1: exit {listed.returncode}\n"
-                          f"{listed.stderr[-2000:]}"])
-    tests = [(t["name"], t.get("command", [])) for t in json.loads(listed.stdout).get("tests", [])]
-    return BuildModel(targets, tests)
+                              frozenset(by_id[d["id"]] for d in data.get("dependencies", []) if d["id"] in by_id),
+                              artifacts))
+    return BuildModel(targets, ctest_tests(build))
+
+
+ADD_TEST = re.compile(r"^\s*add_test\((.*)\)\s*$", re.M)
+SUBDIRS = re.compile(r"^\s*subdirs\((.*)\)\s*$", re.M)
+CMAKE_ARGUMENT = re.compile(r'"((?:[^"\\]|\\.)*)"|\[(=*)\[(.*?)\]\2\]|([^\s()"]+)', re.S)
+
+
+def cmake_arguments(text):
+    return [unescape(m.group(1)) if m.group(1) is not None else m.group(3) if m.group(3) is not None else m.group(4)
+            for m in CMAKE_ARGUMENT.finditer(text)]
+
+
+def ctest_tests(build):
+    """[(name, command)] of the tests of a build directory as CMake wrote them for ctest (CTestTestfile.cmake, from
+    the top one through its subdirs), whether or not their executables are built: ctest --show-only=json-v1 leaves
+    the command out of a test whose executable is not there yet, and a plan runs before the build."""
+    tests, todo = [], [Path(build)]
+    while todo:
+        directory = todo.pop(0)
+        file = directory / "CTestTestfile.cmake"
+        if not file.is_file():
+            continue
+        text = file.read_text(encoding="utf-8", errors="replace")
+        for match in ADD_TEST.finditer(text):
+            arguments = cmake_arguments(match.group(1))
+            tests.append((arguments[0], arguments[1:]))
+        todo.extend(directory / sub for match in SUBDIRS.finditer(text) for sub in cmake_arguments(match.group(1)))
+    return tests
 
 
 # ---- generated mutants --------------------------------------------------------------------------------------------
@@ -888,7 +921,8 @@ class Chooser:
             pattern = command[command.index("-R") + 1]
             for name, test_command in self.model.tests:
                 if re.search(pattern, name) and test_command and (
-                        touched.get(Path(test_command[0]).stem) or self.names_changed_path(test_command)):
+                        any(touched.get(e) for e in self.model.runs.get(name, ()))
+                        or self.names_changed_path(test_command)):
                     return f"{TEST}: ctest {name} changed"
         path = self.names_changed_path(command)
         return f"{TEST}: {path} changed" if path else None

@@ -46,7 +46,8 @@ SETTINGS = {"cap_per_file": 7, "counted_extensions": [".cpp", ".hpp", ".py"], "c
 def model(extra_targets=(), tests=(("t", ["/b/tests/t/t_tests"]),), library_sources=("src/lib.cpp",)):
     return selection.BuildModel([
         selection.Target("lib", "STATIC_LIBRARY", "src", frozenset(library_sources), frozenset()),
-        selection.Target("t_tests", "EXECUTABLE", "tests/t", frozenset({"tests/t/LibTests.cpp"}), frozenset({"lib"})),
+        selection.Target("t_tests", "EXECUTABLE", "tests/t", frozenset({"tests/t/LibTests.cpp"}), frozenset({"lib"}),
+                         frozenset({"/b/tests/t/t_tests"})),
         *extra_targets], list(tests))
 
 
@@ -443,6 +444,37 @@ class Reuse(Case):
         self.assertEqual(set(classified.reused), {("cat/mutations.json", "kept"), ("cat/mutations.json", "open")})
         self.assertIn("redo", self.chosen(classified))
         self.assertNotIn("kept", self.chosen(classified))
+
+
+class CTestFiles(unittest.TestCase):
+    """What CMake wrote for ctest, read whether or not the executables are built (ctest --show-only=json-v1 leaves
+    the command out of a test whose executable is not there yet)."""
+
+    def test_every_add_test_reachable_through_subdirs_is_read_with_its_arguments_unescaped(self):
+        with tempfile.TemporaryDirectory() as build:
+            root = Path(build)
+            (root / "CTestTestfile.cmake").write_text('subdirs("tests/a")\n', encoding="utf-8")
+            (root / "tests" / "a").mkdir(parents=True)
+            (root / "tests" / "a" / "CTestTestfile.cmake").write_text(
+                f'add_test("a_tests" "{build}/tests/a/a_tests")\n'
+                'set_tests_properties("a_tests" PROPERTIES  LABELS "cpu")\n'
+                f'add_test([=[a.probe]=] "/usr/bin/cmake" "-DPROBE={build}/tests/a/a_probe" "-DQ=\\"x\\"" "-P" "s.cmake")\n',
+                encoding="utf-8")
+            (root / "_deps" / "other").mkdir(parents=True)
+            (root / "_deps" / "other" / "CTestTestfile.cmake").write_text('add_test("unreached" "x")\n')
+            tests = selection.ctest_tests(root)
+        self.assertEqual(tests, [("a_tests", [f"{build}/tests/a/a_tests"]),
+                                 ("a.probe", ["/usr/bin/cmake", f"-DPROBE={build}/tests/a/a_probe", '-DQ="x"', "-P",
+                                              "s.cmake"])])
+
+    def test_an_executable_a_test_runs_or_names_in_an_argument_is_a_test_executable(self):
+        build = selection.BuildModel([
+            selection.Target("a_tests", "EXECUTABLE", "tests/a", frozenset(), frozenset(), frozenset({"/b/a_tests"})),
+            selection.Target("a_probe", "EXECUTABLE", "tests/a", frozenset(), frozenset(), frozenset({"/b/a_probe"})),
+            selection.Target("tool", "EXECUTABLE", "tools", frozenset(), frozenset(), frozenset({"/b/tool"}))],
+            [("a_tests", ["/b/a_tests"]), ("a.probe", ["/usr/bin/cmake", "-DPROBE=/b/a_probe", "-P", "s.cmake"])])
+        self.assertEqual(build.test_executables, {"a_tests", "a_probe"})
+        self.assertEqual(build.runs["a.probe"], {"a_probe"})
 
 
 class Parsing(unittest.TestCase):
