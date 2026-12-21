@@ -6,7 +6,7 @@
 
 ## 1. 給使用者看的兩樣（方案 10.9 完成條件）
 
-試走在 master `d2b03cb9d` 的一次性 clone 上做，沒有進 repo：先用 `migrate.py mark` 替名單草稿的 938 份補標記並 commit，再用 `migrate.py move` 一次搬完。代號是草稿的暫定代號，正式的代號由圖書管理員定。輸出全文：本卡工作樹 `build/evidence/v8-arch-gyo2-harness-cold-store/trial-lookup.txt`。
+試走在 master `d2b03cb9d` 的一次性 clone 上做，沒有進 repo：先用 `migrate.py mark` 替名單草稿的 938 份補標記並 commit，再用 `migrate.py move` 一次搬完。代號是草稿的暫定代號，正式的代號由圖書管理員定。輸出全文：主 checkout `build/evidence/v8-arch-gyo2-harness-cold-store/trial-lookup.txt`。圖書管理員定案後的名單（移 950）也試走過：`migrate.py` 直接讀得了，搬走的檔與代號都和名單一致（`trial-final-move.txt`）。
 
 ### 1.1 索引的格式：`docs/cold-index.tsv`
 
@@ -47,7 +47,7 @@ docs/architecture/plans/audio/no-such.md
 
 ## 3. 審查與處置
 
-報告（含檢證者）都在本卡工作樹的 `build/evidence/v8-arch-gyo2-harness-cold-store/`，位置還等使用者定（dev_log）。
+報告（含檢證者）在主 checkout `build/evidence/v8-arch-gyo2-harness-cold-store/`（使用者定：合併前由主會話從本卡工作樹複製過去）。
 
 ### 3.1 設計審查（Opus／high；blocker 0、should 2、nit 7）
 
@@ -88,9 +88,8 @@ docs/architecture/plans/audio/no-such.md
 
 - 問「合併」前的敵對式檢查（Opus／high，只給成果物與元要求）：本機檢查與 L1 綠之後做。
 - 本機檢查的 Linux 段與 push：等主會話通知 Linux 主機空出來（主會話 12-21：mutation-ledger 的子集重跑佔 14 CPU）。
-- 一次性搬家：拿不準的有 62 份，超過 20，停止條件觸發，已交主會話轉給圖書管理員。本 PR 不執行搬家。
+- 一次性搬家：草稿的拿不準有 62 份，超過 20，停止條件觸發，交給圖書管理員。圖書管理員已定案（移 950、留 312）。本 PR 不執行搬家；#559 合併後由主會話排時間。
 
 ## 5. 要使用者決定的
 
 - 第 1 節的兩樣（索引格式、`cold_lookup` 的輸出）。
-- 證據的位置：主 checkout 的 `build/evidence/` 被 hook 擋下，目前暫放在本卡工作樹（主會話已轉給使用者）。

@@ -23,7 +23,7 @@
 
 ## 突變
 
-- 條款突變 `tests/common/ci/cold_store_mutations.json`，Mac 上跑（只跑 Python，不建置）：第一輪 12/13 → 第二輪 14/14 → 審查處置後第三輪 **19/19 killed**（`build/evidence/v8-arch-gyo2-harness-cold-store/mutations-run3.txt`）。
+- 條款突變 `tests/common/ci/cold_store_mutations.json`，Mac 上跑（只跑 Python，不建置）：第一輪 12/13 → 第二輪 14/14 → 審查處置後第三輪 **19/19 killed**（主 checkout `build/evidence/v8-arch-gyo2-harness-cold-store/mutations-run3.txt`）。
   - 第一輪存活 `cs-uncommitted-moved`（把狀態檢查整個關掉）：`git rm` 本身就拒絕有改動的檔，狀態檢查對標記檔是重複的。處置：拿掉重複，狀態檢查只看索引；突變改成「`git rm` 加 `-f`」，killed。
 - 退役 `harness_hooks_mutations.json` 的 `ps-cold-store-missing-fails`（守「落地前跳過」，該行為已拿掉）；新行為由 `cs-merge-step-skips-missing-store` 守（主會話 Q2 的要求）。
 - card-flow 4.3 的另兩種：(1) 改動行上的既有突變只有上面退役的那條（`merge_step.py` 其他行沒動；`local_check.py` 沒改）；(3) 除了上面退役的那條（殺它的 `test_a_missing_cold_store_is_skipped` 已改寫）以外，殺既有突變的測試 case 本批沒有改（`test_merge_step.py` 只改 `ColdStoreTests`、`test_local_check.py` 只加 case）。改動行的自動產生工具（`harness-mutation-select`）還沒落地，未跑。
@@ -38,7 +38,8 @@
 
 ## 一次性搬家的名單草稿（宣告 §2.5）
 
-- 主 checkout 的 `build/evidence/` 寫入被 hook 擋下（Write 工具：不從本會話寫其他工作樹的檔），停下問主會話；主會話選 B（暫時）：放本卡工作樹的 `build/evidence/v8-arch-gyo2-harness-cold-store/`（`.gitignore:13` `/build/*`，不進 commit），最後的位置由使用者定。檔案：`migration_draft.py`、`migrate.py`、`migration-draft.tsv`、`migration-unsure.txt`、`migration-followup-keep.txt`、`migration-summary.txt`、`open-prs-2026-12-21T0354Z.json`、`trial-*.txt`、`mutations-run2.txt`）。擋下之前，已用 Bash 在主 checkout 的同一個目錄寫了 `cold-demo.txt`，已告訴主會話。
+- 主 checkout 的 `build/evidence/` 寫入被 hook 擋下（Write 工具：不從本會話寫其他工作樹的檔），停下問主會話；使用者定（主會話轉，原話「維持原規則，合併前由你把證據複製到主 checkout」）：證據的位置照原規則是主 checkout `build/evidence/v8-arch-gyo2-harness-cold-store/`；卡片寫在自己工作樹的同名目錄（`.gitignore:13` `/build/*`，不進 commit），合併前由主會話複製過去。檔案：`migration_draft.py`、`migrate.py`、`migration-draft.tsv`、`migration-unsure.txt`、`migration-followup-keep.txt`、`migration-summary.txt`、`open-prs-2026-12-21T0354Z.json`、`trial-*.txt`、`mutations-run2.txt`、`mutations-run3.txt`。擋下之前，已用 Bash 在主 checkout 的同一個目錄寫了 `cold-demo.txt`（留著）。
+- 圖書管理員的定案名單（主 checkout `build/evidence/v8-docs-cold-migration/migration-final.tsv`，移 950、留 312）：`migrate.py` 不用改就能直接讀（含代號欄）。一次性 clone 上試走：補標記 949 份（712 個代號；1 份已有相同標記），`move` 一次搬 950 份，和名單完全一致、代號全部對得上（`trial-final-move.txt`）。
 - 結果與試走：見宣告 §2.5〈結果〉。**拿不準 62 > 20，停止條件觸發**，交圖書管理員與主會話。
 
 ## 審查與檢證
