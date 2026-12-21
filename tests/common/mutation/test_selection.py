@@ -541,12 +541,12 @@ class Reuse(Case):
         with tempfile.TemporaryDirectory() as ledgers:
             self.ledger(ledgers, [{"id": "kept", "head": earlier}, {"id": "redo", "head": earlier},
                                   {"id": "open", "head": earlier, "outcome": "survived"}])
-            result = self.select(base, later, ledger_root=ledgers, branch="main")
+            result = self.select(base, later, ledger_root=ledgers, branch="main", platform="darwin")
             unclassified = set(result.reused)
             self.ledger(ledgers, [{"id": "kept", "head": earlier}, {"id": "redo", "head": earlier},
                                   {"id": "open", "head": earlier, "outcome": "survived"}],
                         [{"id": "open", "head": earlier, "classification": "equivalent"}])
-            classified = self.select(base, later, ledger_root=ledgers, branch="main")
+            classified = self.select(base, later, ledger_root=ledgers, branch="main", platform="darwin")
         self.assertEqual(unclassified, {("cat/mutations.json", "kept")})
         self.assertEqual(set(classified.reused), {("cat/mutations.json", "kept"), ("cat/mutations.json", "open")})
         self.assertIn("redo", self.chosen(classified))

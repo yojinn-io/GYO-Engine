@@ -33,6 +33,7 @@
 ## 缺陷（照「重現 → 失敗的測試 → 修」）
 
 - **只 configure 的建置目錄沒有測試執行檔**：`ctest --show-only=json-v1` 省略執行檔還不存在的測試的 command（413 條裡 311 條），測試執行檔變成 0 個；重放時被「清單引用的 target 也算測試執行檔」蓋住，`file_api_check.py` 才看出來。先寫 `CTestFiles` 兩條失敗的測試，再改成順著 `subdirs` 讀 `CTestTestfile.cmake`、用 File API 的 `artifacts` 對 target（`e22a01708`）。
+- **沿用的測試依賴執行它的機器**（push 前的 `local_check`，Linux 的 `mutation.runner` 失敗）：`Reuse` 的台帳寫死 `macos-arm64`，`test_a_result_of_an_earlier_head_stands_where_nothing_it_depends_on_changed_since` 的選取卻用預設的 `sys.platform`。F2（只沿用同一平台的結果）之後，在 Linux 上沒有東西可沿用。重現就是那次 Linux 的失敗（`build/evidence/local-check/logs/6f92e39941c2…/logs/ctest.log`，主 checkout）。這個測試要守的是「沒改到的才沿用」，和平台無關，所以兩次選取都明確傳 `platform="darwin"`，和 F1、F2 的測試一樣。判定不變，只是不再看是哪台機器在跑。
 
 ## 檢證（宣告第 5 節；證據都在上面的證據目錄）
 
@@ -41,7 +42,7 @@
 - `test_selection.py`（新，45 條）：改動行、刪除點的上下兩行、`find` 不是一處、`file` 被刪；新加／改過／只改 `what`、清單改名；案例內外、helper 標頭、fixture、刪掉的案例、`killed_by` 交集與退回 glob、doctest 比對（大小寫、方括號、`\,`）、command 型；自動產生（身分、字串串接、降權、清單的 target 優先、這個建置沒有的 target、Q5-A、沒測試與本平台不編、測試目錄外的執行檔）；上限的四層與檔數；Q2-A；自前 runner；建置目錄不是這個 head；沿用；CTest 檔的讀法。
 - `test_container_run.py` 補 5 條（自前 runner 排除並列出、`change` 的 plan 帶自動產生的清單、重跑帶著它、seed 寫進 checkout、`origin/HEAD` 有沒有設）；`test_run_ledger.py` 補 7 條（`operator`／`line_sha`、清單的 `name`、`--changed-since` 的挑選、選不出來時是 baseline 錯誤、和 `--only` 互斥、`changed_since` 本身兩條）。
 - 審查後：`test_catalogs.py`（新：清單的判定、`catalogs_at`、自備 runner、doctest 篩選、`default_base_ref`）；`test_selection.py` 補 F1、F2、S1、Q10、Q11、Q12、`line_share`、settings 檢查、File API 回覆解析的測試；`test_run_ledger.py` 的選取改成讀真的選取檔；`test_container_run.py` 補「送進容器的模組」「容器的選取用 linux」，自備 runner 的測試不再依賴本 repo 的清單。
-- 全部：`python3 -B -m unittest discover -s tests/common/mutation -p 'test_*.py'`，Mac 上 227 條通過。
+- 全部：`python3 -B -m unittest discover -s tests/common/mutation -p 'test_*.py'`，Mac 上 227 條通過；Q9-A 之後 229 條，merge master 之後在 Mac 上 229 條通過。
 
 ### 5.2、5.3 重放（`replay.py`，輸出 `replay*-snapshot.txt`、`replay-<base>-<head>-snapshot-183ab3bd9.json`）
 
