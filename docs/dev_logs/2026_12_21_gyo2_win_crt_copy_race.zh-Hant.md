@@ -41,4 +41,10 @@ log 存在工作樹 `build/evidence/v8-arch-gyo2-win-crt-copy-race/red-l1-<job>.
 
 - Mac 直接跑測試：通過，4 個寫入步驟（`after-fix-mac.txt`）。
 - 本機檢查（修正 commit `f2a34da1b`）：Mac 段、Linux 段都通過（`local-check-fix.txt`）。
-- 修正後的 L1：審查後的 commit 再跑（第一次 dispatch run 50744999486 被新的 dispatch 取代）。
+- 審查後的 commit `cfdb1c5d0`：本機檢查 Mac、Linux 都通過（`local-check-review.txt`）。
+- 修正後的 L1：dispatch run 50745938016（`cfdb1c5d0`）三平台全綠，CI gate success。第一次 dispatch run 50744999486（`afe783d9d`）被它取代（cancelled）。
+  - windows-x64（job 156592102788）：`cmake.RuntimeDeployment` Passed 2.26 sec，381/381。
+  - macos-arm64（job 156592102781）：Passed，375/375。
+  - linux-x64（job 156592102709）：Passed，375/375；core 建置 318/318 也含此測試且通過。
+  - Windows 的 2.26 秒表示 fixture 有實際 configure，不是非 Ninja 的略過（ctest 非 verbose 不印 STATUS 行，這點是由時間推得）。
+- 突變：沒有跑。
