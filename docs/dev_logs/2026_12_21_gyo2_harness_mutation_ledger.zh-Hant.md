@@ -43,7 +43,9 @@
 - 腳本 `replay527.py`（只在 evidence；選取不進 `container_run.py`）。舊：第 3 種（glob）。新：有殺手紀錄的，殺手和其測試執行檔目錄下 #527 改過的案例（案例外的改動已展開成該檔所有案例）有交集才選；沒有紀錄的退回 glob。
 - 舊 749、新 661；舊選新不選 88（kernel 83、net 4、pvp 1），新選舊不選 0。
 - (a)：舊選新不選的 88 條，殺手和改過的案例交集 0 條，逐條在 `replay527-summary.txt`。這 88 條都是 glob 配到**別的測試執行檔**的案例名：kernel 的 83 條被 net 的 `relationship: an entity on a cycle … [nr-hide-cycle]`（`tests/common/net/RelationshipReplicationTests.cpp`）配到 `relationship:*`；其餘 5 條同理。
-- (b)：新選法以構造保證選進所有殺手和改過的案例有交集的突變；沒有紀錄的退回 glob。研究 §2.2 的 `pvp-stage-info-not-said` 在 #527 之後的 `f1e95e2eb` 退役（由 `pvp-leg-stage-not-told` 接替），本批 head 上沒有紀錄，所以走 glob 仍被選到，和研究 §2.2 的結果相同；它的 fixture 路徑沒辦法用本批的資料直接驗。
+- (b)：用資料逐條數（`replay527_b.py`，輸出 `replay527-b.txt`）：有殺手紀錄的 673 條中，殺手和該測試執行檔目錄下 #527 改過的案例有交集的 585 條，**新選法沒選到的 0 條**。
+  - 研究 §2.2 的 `pvp-stage-info-not-said` 在 #527 之後的 `f1e95e2eb` 退役（由 `pvp-leg-stage-not-told` 接替），本批 head 上沒有紀錄，所以新選法對它退回 glob，**選到**。
+  - 它經的是 fixture 路徑：glob `client: multiplayer: a game whose Match plays another stage*` 在 `tests/object_fps_pvp/client/ClientTests.cpp` 配到的改過案例只有 1 個（…another stage is built again on it, the entry kept），那個案例自己的行 #527 沒改；它算改過，是因為 #527 改了該檔第一個案例之前的 fixture（含 411、413、471 行），照「案例外的改動＝該檔所有案例」展開。和研究 §2.2 一致。
 - 測試改名（停止條件 4）：殺手名在 #527 合併點不是任何案例的有 3 條（`nt-epoch-taken-from-message`、`nt-first-message-epoch-unchecked`、`nt-outbox-cleared-without-tick`）。用 `git log -S` 對出：殺手案例是 #527 之後由 `f797235d3`／`ec0ac4808`（net-withhold-at-write）加的，所以不是改名，新舊選法都選到這 3 條，不影響 (a)(b)。舊選新不選的 88 條沒有這種殺手。
 
 ### 5.4 漏抓率
@@ -57,7 +59,8 @@
   - mutation-cost 的 `mc-check1`（`a8b127d0d`，valid）；`mc-new` 是 invalid 的 run，不收。
   - mutation-cost 修訂 5 在 Mac 跑的 tsan 清單（`bc0bc9c3e`，5 條）。
   - `ml-subset527`（`d1d7cf722`）與 Mac 的 `runner_mutations.json` 全量（`fe74972fb`，59/59 killed）。
-- 指令：`ledger.py snapshot --master origin/master --assume-merged <本批 head> --catalogs-at <本批 head>`（指令與輸出在 `snapshot-build.txt`）。實作時發現：沒有 `--catalogs-at` 的話，退役判斷看 master 的清單，本批新加的 `ml-` 條目還不在 master 上，會被當成退役拿掉，所以加了這個選項（預設仍是 `--master`）。
+- 指令：`ledger.py snapshot --master origin/master --assume-merged <本批 head> --catalogs-at <本批 head>`（指令與輸出在 `snapshot-build.txt`）。
+- `--catalogs-at` 是宣告外新加的選項（宣告第 12 節）：快照要拿掉已退役的突變，判斷要看某個 commit 上的清單。只看 master 的話，第一份快照在本批合併前產生，本批新加的 11 條 `ml-` 不在 master 的清單上，會被當成退役拿掉；合併後在 master 上重算時又會出現，兩次就不再逐位元組相同。給它本批 head（已 merge master）後，和合併後在 master 上重算看到的清單相同。它只決定哪些突變算還存在，不改任何結果、欄位與排序。單元測試 `test_the_catalogs_of_the_batch_head_keep_its_new_mutants` 守它。
 - 結果：6103 條（killed 5982、skipped 103、wrong_failure 10、survived 5、no_case 2、build_failed 1），有 `killed_by` 的 673 條；`snapshot.jsonl` 1572411 bytes、`summary.json` 13378 bytes，都在 10.8 的 5 MB 以內。
 - 同一份輸入產生兩次，兩個檔逐位元組相同。
 - 欄位只有 `catalog`、`id`、`file`、`operator`、`outcome`、`killed_by`、`classification`，依 (`catalog`, `id`) 排序（`ml-snapshot-unsorted`、`ml-snapshot-unstable-fields` 守）。
