@@ -133,6 +133,13 @@ class Lines(Case):
         self.assertNotIn("off", self.chosen(result))
         self.assertTrue(result.reasons[("cat/mutations.json", "on")][0].startswith("line"))
 
+    def test_a_catalog_under_a_path_that_is_not_ascii_is_read(self):
+        mutants = catalog(mutant("on", find="value > high", replace="value >= high"))
+        result = self.change({"données/mutations.json": mutants},
+                             {"src/lib.cpp": LIBRARY.replace("value = high;", "value = high; // clamped")})
+        self.assertEqual(self.chosen(result), {"on"})
+        self.assertIn(("données/mutations.json", "on"), result.reasons)
+
     def test_a_deletion_touches_the_lines_around_it(self):
         mutants = catalog(mutant("after", find="    return value;\n", replace="x\n"))
         result = self.change({"cat/mutations.json": mutants},

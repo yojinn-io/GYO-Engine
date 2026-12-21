@@ -2440,6 +2440,28 @@
         "-p",
         "test_selection.py"
       ]
+    },
+    {
+      "id": "sel-quoted-path-missed",
+      "what": "the files of a commit are read without -z, so git quotes a path that is not ASCII and a catalog there is passed over without a word (diff review A2)",
+      "guards": [
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "        return frozenset(filter(None, self.git(\"ls-tree\", \"-r\", \"-z\", \"--name-only\", commit).split(\"\\0\")))",
+      "replace": "        return frozenset(self.git(\"ls-tree\", \"-r\", \"--name-only\", commit).splitlines())",
+      "expect": "(?:FAIL|ERROR): test_a_catalog_under_a_path_that_is_not_ascii_is_read",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
     }
   ]
 }

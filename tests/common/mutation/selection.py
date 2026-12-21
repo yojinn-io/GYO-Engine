@@ -123,7 +123,8 @@ class Repository:
         return self.git("rev-parse", "--verify", ref + "^{commit}").strip()
 
     def _files(self, commit):
-        return frozenset(self.git("ls-tree", "-r", "--name-only", commit).splitlines())
+        # -z: without it git quotes a path that is not ASCII ("donn\303\251es/..."), and a catalog there is not found.
+        return frozenset(filter(None, self.git("ls-tree", "-r", "-z", "--name-only", commit).split("\0")))
 
     def _blob(self, commit, path):
         """The bytes of path at commit, or None when it is not there (one cat-file --batch for every read: a git

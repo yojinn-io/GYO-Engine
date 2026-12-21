@@ -62,6 +62,10 @@
   - 先寫失敗的測試 `Generated.test_a_line_a_clause_entry_covers_gets_no_generated_one`（修之前多出一條 `relational` 的自動突變），再改成：條目只要有 line 的理由，不論進哪一層，都把行範圍加進 `covered`。
   - 新的條款突變 `sel-clause-line-not-covered`（只對條款層不加），Mac 上 killed（`review2-fix-mac.jsonl`）。
 
+- **非 ASCII 路徑下的清單會被默默略過**（差異審查 A2，純淨審查指出；主會話 12-22 定現在修）：`Repository._files` 的 `ls-tree` 沒有 `-z`，git 把非 ASCII 的路徑加上引號再跳脫（`"donn\303\251es/mutations.json"`），`is_catalog` 對不上，這份清單就不會被讀。審查者說會丟 `TypeError`，查證後並非如此，實際是靜默略過。現在 repo 裡沒有非 ASCII 的檔名，所以還沒有發生過。
+  - 先寫失敗的測試 `Lines.test_a_catalog_under_a_path_that_is_not_ascii_is_read`（修之前清單的條目沒被選到，改成自動產生了一條），再改成 `ls-tree -r -z`。`selection.py` 其他輸出路徑的 git 呼叫原本就用 `-z` 或 `core.quotePath=false`。
+  - 新的條款突變 `sel-quoted-path-missed`（拿掉 `-z`），Mac 上 killed（`review2-fix-mac.jsonl`）。
+
 ## 檢證（宣告第 5 節；證據都在上面的證據目錄）
 
 ### 5.1 單元測試
