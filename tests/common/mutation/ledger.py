@@ -148,8 +148,7 @@ class Catalogs:
     """The catalogs a snapshot holds its records to: those at one commit (--catalogs-at), and the entry each record
     ran, from the catalogs at its own head."""
 
-    def __init__(self, at, root=REPOSITORY):
-        self.root = root
+    def __init__(self, at):
         mutants, self.builds = catalogs_at(at, builds=True)
         self.entries = {(catalog, m["id"]): m for catalog, ms in mutants.items() for m in ms}
         self.present = set(self.entries)

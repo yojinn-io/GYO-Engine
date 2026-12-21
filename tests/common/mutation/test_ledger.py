@@ -46,13 +46,12 @@ class Classify(unittest.TestCase):
             self.assertEqual(len(ledger.unclassified(branch, FakeCommits({"h2": 2}))), 1)
 
     def test_a_base_rerun_written_later_does_not_hide_the_heads_survivor(self):
-        head = head_of(ledger.REPOSITORY)
-        base = rev_parse(ledger.REPOSITORY, "ba22123fd")
         with tempfile.TemporaryDirectory() as root:
             branch = Path(root)
-            write_lines(branch / "run.jsonl", [record("m", "survived", head=head, time="2026-12-21T01:00:00.000000Z")])
-            write_lines(branch / "run-base.jsonl", [record("m", "killed", head=base, time="2026-12-21T02:00:00.000000Z")])
-            self.assertEqual([(r["id"], r["head"]) for r in ledger.unclassified(branch)], [("m", head)])
+            write_lines(branch / "run.jsonl", [record("m", "survived", head="head", time="2026-12-21T01:00:00.000000Z")])
+            write_lines(branch / "run-base.jsonl", [record("m", "killed", head="base", time="2026-12-21T02:00:00.000000Z")])
+            found = ledger.unclassified(branch, FakeCommits({"head": 2, "base": 1}))
+            self.assertEqual([(r["id"], r["head"]) for r in found], [("m", "head")])
 
     def test_only_the_four_classes(self):
         with tempfile.TemporaryDirectory() as root, self.assertRaises(SystemExit):
@@ -162,11 +161,6 @@ class Snapshot(unittest.TestCase):
 def run_git(root, *arguments):
     subprocess.run(["git", "-C", str(root), *arguments], check=True, stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
-
-
-def rev_parse(root, revision):
-    return subprocess.run(["git", "-C", str(root), "rev-parse", revision], check=True, stdout=subprocess.PIPE,
-                          text=True).stdout.strip()
 
 
 def head_of(root):
@@ -291,9 +285,10 @@ class CatalogsAdmit(unittest.TestCase):
                          ["build", "platform"])
 
     def test_a_record_of_an_entry_changed_since_is_not(self):
-        # At ba22123fd the tsan catalog named no platforms: its entries are not the ones there are now.
-        self.assertEqual(self.catalogs.reasons(self.tsan_record(head=rev_parse(ledger.REPOSITORY, "b910406cc"))),
-                         ["entry"])
+        # An older head whose tsan catalog named no platforms: its entry is not the one there is now.
+        older = {k: v for k, v in self.mutant.items() if k != "platforms"}
+        with mock.patch.object(ledger, "catalogs_at", lambda at: {self.tsan: [older]} if at == "older" else {}):
+            self.assertEqual(self.catalogs.reasons(self.tsan_record(head="older")), ["entry"])
 
     def test_a_retired_mutant_is_left_to_the_retired_count(self):
         self.assertEqual(self.catalogs.reasons(self.tsan_record(id="no-such-mutant")), [])
