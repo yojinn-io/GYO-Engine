@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 09 批：協議 v6（唯一的 wire 變更）
 
 狀態：完成（2026-10-06；PR [#57](https://github.com/yojinn-io/GYO-Engine/pull/57) 已合併，`5da939f`）。先讀 [進度](README.md)、[交接](HANDOFF.md)、[基線](BASELINE.md) 與

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_anim_authority_client -->
 # PvP v8：v8-product-anim-authority-client（A4：Client 照 snapshot 播放）
 
 日期：2026-10-31。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5（內插交一次 xhigh 審查）。估時 6～9 h，實際約 3 h。

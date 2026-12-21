@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # PvP v6 手動啟動與驗收
 
 更新：2026-10-07。Owner：`object_fps_pvp`。契約：[v6 契約（pv6）](../../protocol-v6.zh-Hant.md)。回報表：[驗收狀態](ACCEPTANCE_STATUS.md)。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_20_gyo2_logging -->
 # 日誌機制（`v8-arch-gyo2-logging`）
 
 日期：2026-11-20～21。分支 `claude/gyo2-logging-10dfcd`（從 `gyo2` 8ec005f2 切出，2026-11-21 rebase 到 e4072b5c，PR #254、#255 之後）；draft PR #256。**狀態：logging 的部分做完，等合併前核准；trace 改成另一個 Module，另寫宣告、另開 PR（使用者 2026-11-21）。**

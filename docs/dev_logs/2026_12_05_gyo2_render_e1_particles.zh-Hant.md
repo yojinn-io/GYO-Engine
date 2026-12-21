@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_render_e1_particles -->
 # 2026-12-05 渲染管線線 E1：粒子與加色混合（`v8-arch-gyo2-render-e1`）
 
 Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e-f678de`（從 `gyo2`），PR #418（base `gyo2`）。作者 Opus 5.5／high。宣告：[E 段小宣告](../architecture/target/v2/render-effects-declaration.zh-Hant.md)第 E.4 節（Q-E1-1 B：面向相機在 vertex shader 算；Q-E1-2 A：一張參數表）。

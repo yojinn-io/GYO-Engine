@@ -1,3 +1,4 @@
+<!-- batch: 2026_09_25_pvp_command_timing_v3 -->
 # PvP v3 命令時序、低延遲與積欠恢復
 
 狀態：實作與自動驗收完成。release版本的CPU、Go race、worker、GPU、網路、

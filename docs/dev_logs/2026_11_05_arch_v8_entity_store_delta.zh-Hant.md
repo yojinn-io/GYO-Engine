@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_05_arch_v8_entity_store_delta -->
 # Engine 架構：v8-arch-entity-store-delta（實體容器的 Architecture Delta 與 Engine 契約）
 
 日期：2026-11-05。分支 `claude/v8-arch-entity-store`。主會話 Fable 5.1；實作者子 agent Opus 5.5／high（general-purpose）；審查者子 agent Opus 5.5／high（general-purpose，唯讀；與實作者同模型，照任務卡）。估時 2.5～3 h，實際約 1.5 h（實作者約 16 分、審查者約 35 分，其餘為主會話的偵察、核對與文件）。

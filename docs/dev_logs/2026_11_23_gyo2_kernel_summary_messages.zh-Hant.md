@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_kernel_summary_messages -->
 # 2026-11-23 World 摘要與訊息（`v8-arch-gyo2-kernel-summary-messages`）
 
 Owner：Kernel（GYO2 主會話開的任務卡 `local_b3d28b59` 的第二件）。分支 `claude/gyo2-kernel-summary-messages-decl`（開向 `gyo2`）。作者 Opus 5.5；宣告的敵對式檢查與窄複查 Fable 5.2／high（唯讀）。

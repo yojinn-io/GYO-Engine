@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v4 -->
 # 第 04 批：Client 武器回饋與遊戲操作
 
 依賴：第 03 批完成。先讀 [交接](HANDOFF.md) 及 [v4 契約](../../protocol-v4.zh-Hant.md)。

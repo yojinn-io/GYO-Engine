@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_required_assets_fix_review -->
 # 2026-12-05 PR A（#433）純粹 Code Review 的回應（`v8-arch-gyo2-required-assets-fix`）
 
 Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825af5` 開）。分支 `claude/gyo2-required-assets-fix`（PR #433）。作者 Opus 5.5／high。

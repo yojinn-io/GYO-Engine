@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_12_gyo2_kernel_systemparam -->
 # 2026-12-12 Kernel SystemParam 打包（`v8-arch-gyo2-kernel-systemparam`）
 
 Owner：「任務卡」Kernel SystemParam 打包（GYO2 重建主會話 `local_cb825af5` 開出）。分支 `claude/gyo2-kernel-systemparam-cd60d5`，PR #506。宣告：`docs/architecture/target/v2/kernel-systemparam-declaration.zh-Hant.md` 修訂 1。

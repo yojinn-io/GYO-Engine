@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 事前宣告：`v8-arch-adapter-plugins-plan`（外部組件改成 adapter plugin 的規劃批）
 
 更新：2026-11-13。Owner：架構（架構師會話）。**狀態：已核准（使用者 2026-11-13「核准，開始」）。**

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 部分報告：`v8-arch-kernel-audit`，範圍 ② framework-tools
 
 更新：2026-11-11。Owner：架構（架構師會話的審查子代理，Opus／high）。**只讀；不改程式、不改契約。** 主會話合併三份部分報告並逐列核對後，才成為 `audit.zh-Hant.md` 的一部分。

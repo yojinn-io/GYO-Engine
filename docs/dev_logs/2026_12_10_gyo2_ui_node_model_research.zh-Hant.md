@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_ui_node_model_research -->
 # 2026-12-10 UI 元素在 runtime 該不該是實體：研究（`v8-research-ui-node-model`）
 
 Owner：研究卡「UI 節點模型」（GYO2 重建主會話開出，HANDOFF `v8-arch-gyo2-1210-ui-node-model-research`）。分支 `claude/gyo2-ui-node-model-research-a12de7`（開向 `gyo2`）。作者 Opus 5.5／high。研究頁：[ui-node-model-research.zh-Hant.md](../architecture/target/v2/research/ui-node-model-research.zh-Hant.md)。

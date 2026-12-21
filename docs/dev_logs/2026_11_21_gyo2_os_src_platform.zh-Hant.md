@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_21_gyo2_os_src_platform -->
 # 2026-11-21 core/os 的平台程式集中到 `src/sys/`（v8-arch-gyo2-os-src-platform）
 
 Owner：架構（os-wait 卡接手）。分支 `claude/gyo2-os-src-platform`，從 `gyo2` 963d06e0（#262 合併後）。

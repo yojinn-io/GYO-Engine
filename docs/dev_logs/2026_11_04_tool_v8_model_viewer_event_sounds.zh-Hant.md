@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_04_tool_v8_model_viewer_event_sounds -->
 # 工具 v8：v8-tool-model-viewer-event-sounds
 
 日期：2026-11-04。分支 `claude/v8-tool-model-viewer-77f310`（PR #146），接在 `v8-framework-close-request` 之後。開工前用 app 的同步把 master（含 PR #145 的 `gyo.event_sounds`）併進分支（`f5f76a5e`）。

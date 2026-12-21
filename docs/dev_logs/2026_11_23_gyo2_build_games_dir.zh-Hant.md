@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_build_games_dir -->
 # 2026-11-23 建置層認 `games/`，建置與 CI 的 app 改叫 game（`v8-arch-gyo2-build-games-dir`）
 
 Owner：建置層的產品登記（`build/cmake`、`build/ci/common`、`config/`）與掃描它的守衛。GYO2 主會話開的任務卡（使用者「開 1、2、3」的第 2 張）。分支 `claude/gyo2-build-games-dir-a85fe4`（開向 `gyo2`）。作者 Opus 5.5。

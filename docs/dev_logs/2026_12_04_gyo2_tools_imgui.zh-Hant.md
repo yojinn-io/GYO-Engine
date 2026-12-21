@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_04_gyo2_tools_imgui -->
 # 2026-12-04 工具移植 T0：Dear ImGui 的三列（`v8-arch-gyo2-tools-imgui`）
 
 Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `claude/gyo2-tools-imgui`（開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[tools-port-declaration.zh-Hant.md](../architecture/target/v2/tools-port-declaration.zh-Hant.md)（修訂 1＋第 2 點的更新，`97593cd4d`）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_real_match_acceptance_repair -->
 # PvP v8：v8-product-real-match-acceptance-repair（修真 Match 開槍的本機驗收）
 
 日期：2026-11-01。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5；W2 的 §14.4 審查：Sonnet 5.5（額外意見）＋ Fable 5.1（審查者）。估時 6～9 h，實際約 3 h。

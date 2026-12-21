@@ -1,3 +1,4 @@
+<!-- batch: v2-kernel-mutation-subsumption-report -->
 # Kernel 突變清單的 subsumption 檢查（`v8-arch-gyo2-mutation-prune` 第 3 步）
 
 日期：2026-11-19。分支 `claude/gyo2-mutation-prune-19c247`（清單是第 2 步之後的 714 個，`801e2d64`；PR #246）。

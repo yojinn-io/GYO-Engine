@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_framework_rework_catalog_structure -->
 # framework 整改：v8-framework-catalog-structure（catalog 登錄的結構與 JSON 文字分開）
 
 日期：2026-11-01。分支 `claude/framework-rework`。檔位 high（主會話，Opus 5.5），沒有子 Agent。估 8～12 h，實際約 2 h。

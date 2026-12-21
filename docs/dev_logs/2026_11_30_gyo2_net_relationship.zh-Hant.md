@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_30_gyo2_net_relationship -->
 # 2026-11-30 關係的網路同步（`v8-arch-gyo2-net-relationship`，nr）
 
 Owner：net Module（GYO2 主會話開的任務卡）。分支 `claude/gyo2-net-relationship`（開向 `gyo2`，PR #393）。模型／檔位：實作第 1～3 步 Opus／high（實際 Opus 5.5）；局部與整批的純粹 Code Review Fable／high（`pure-code-reviewer`，報告自述 Fable 5.2）；設計審查 Opus／high（脈絡分離、唯讀）；宣告的敵對式檢查 Opus／high。

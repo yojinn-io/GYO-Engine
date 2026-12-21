@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # IU-1 的事前宣告（framework 核心的 Input→Ui adapter）
 
 更新：2026-11-02。**狀態：完成**（2026-11-02）。執行：v8-input-ui-adapter 推動會話（使用者 2026-11-01 決定）。底：master `d03c01e2`（PR B #134 合併後）。卡：`input-ui-adapter-card.md`。

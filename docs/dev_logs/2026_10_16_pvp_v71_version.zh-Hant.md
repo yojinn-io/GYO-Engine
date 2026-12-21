@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_16_pvp_v71_version -->
 # PvP v7.1 proto-rename-v7、version-errors：協議改名為 v7，版本 6→7，版本不符時說清楚
 
 日期：2026-10-16。**完成**（proto-rename-v7 `d5104a0`、version-errors `046a0fd`、契約條文 D99 `16216ff`；兩批的四平台 L1 都通過）。

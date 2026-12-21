@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_net_module_step0 -->
 # 2026-11-22 網路 Module 第 0 步：`core/os` 的 UDP socket（v8-arch-gyo2-net-module）
 
 - **Owner**：架構（GYO2 主會話「[GYO2][不良少年]新架構重構」開出的任務卡 `gyo2-net-module`）。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-animation-events -->
 # Animation events (gyo.anim_events)
 
 Owner: Engine, the model and animation owner (`engine/model` → `GYO::Model`; `engine/model/include/engine/model/AnimationEvents.hpp`).

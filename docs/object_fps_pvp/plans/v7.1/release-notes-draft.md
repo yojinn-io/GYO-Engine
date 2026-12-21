@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # v7.1 發行說明草稿（PR #96）
 
 供 PR #96 的說明與發行說明使用；發行前由使用者確認。

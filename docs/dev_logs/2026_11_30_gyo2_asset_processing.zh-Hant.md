@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_30_gyo2_asset_processing -->
 # 2026-11-30 GYO2：asset 處理（來源→處理→部署）
 
 批次代號：`v8-arch-gyo2-asset-processing`。分支 `claude/gyo2-asset-processing`（基於 gyo2 `077f76f8`），PR #399。主會話「[GYO2][不良少年]新架構重構」開的卡。宣告：[asset-processing-declaration.zh-Hant.md](../architecture/target/v2/asset-processing-declaration.zh-Hant.md)（使用者 2026-11-30 選項「照建議」Q-AP-1～4 全 A，動工前核准原話「核准」，核准的版本 `bccaa25b`）。正式頁：[asset.zh-Hant.md](../architecture/target/v2/asset.zh-Hant.md) 第 3 節、第 10 節、AS-12（補）、AS-14、AP-B、RC-AP1～7、RC-AS6。

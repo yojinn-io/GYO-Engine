@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 架構師複核：`v8-arch-adapter-plugins-plan`（PR #212）的壞味道
 
 更新：2026-11-13。Owner：架構（架構師會話，Opus 5.5）。**狀態：給使用者決定的複核意見；未改規劃稿與計畫。**

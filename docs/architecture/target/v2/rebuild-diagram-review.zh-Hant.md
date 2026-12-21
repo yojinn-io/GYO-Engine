@@ -1,3 +1,4 @@
+<!-- batch: v2-rebuild-diagram-review -->
 # 11 月 11 日三張圖的重新評審：能不能復用（`v8-arch-rebuild`）
 
 更新：2026-11-14。Owner：架構（GYO2 重建會話，主會話 Fable 親自讀圖與原文）。**狀態：v2，評審，待使用者確認。別模型檢查（Opus／xhigh，一次）：blocker 3、should 16、nit 11，全部採用；v2 修訂後沒有再檢查。沒有改任何一張圖。**

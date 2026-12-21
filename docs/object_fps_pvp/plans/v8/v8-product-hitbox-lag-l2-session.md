@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # lag-l2＋K8 的 L2 場次手冊
 
 更新：2026-11-07（宣告修訂 8：biome、2～3 人；修訂 9：開著移動診斷）。Owner：`object_fps_pvp`。判定以[事前宣告](v8-product-hitbox-lag-l2-declaration.md)為準；這份只寫怎麼做，兩者不一致時以宣告為準。K8 的內容見 [hitbox-acceptance 宣告](v8-product-hitbox-acceptance-declaration.md) A4。

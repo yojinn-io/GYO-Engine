@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v4 -->
 # 第 02 批：權威射擊核心
 
 依賴：第 01 批完成。先讀 [交接](HANDOFF.md) 及 [v4 契約](../../protocol-v4.zh-Hant.md)。

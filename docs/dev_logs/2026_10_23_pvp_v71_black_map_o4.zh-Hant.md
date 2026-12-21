@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_23_pvp_v71_black_map_o4 -->
 # PvP v7.1 black-map-observation O4：L2 全部案例與產品 Client 的觀測跑次
 
 日期：2026-10-23。**完成**（O4）。

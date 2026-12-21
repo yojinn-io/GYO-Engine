@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_stale_cleanup -->
 # 2026-11-22 GYO2：三件清理（include 守衛的 `..`、master 時代的突變清單、文件路徑）
 
 批次代號：`v8-arch-gyo2-stale-cleanup`。分支 `claude/gyo2-stale-cleanup-9690e7`（從 `gyo2` 45f13757，#266 合併後）。任務卡，主會話「[GYO2][不良少年]新架構重構」開的。實作者 Opus 5.5／high。

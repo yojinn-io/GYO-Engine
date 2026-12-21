@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_04_tool_v8_audio_editor_regions -->
 # 工具 v8：v8-tool-audio-editor-regions
 
 日期：2026-11-04。分支 `claude/v8-tool-audio-editor-edit`（PR #141，接在 `-edit` 之後，同一條功能線），從 `3fb15495` 開工。

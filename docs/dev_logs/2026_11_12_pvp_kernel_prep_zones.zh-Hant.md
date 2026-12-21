@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_12_pvp_kernel_prep_zones -->
 # PvP v8：v8-product-kernel-prep-zones（kernel 改造前置第二批：位置＝區）
 
 日期：2026-11-12。Owner：`object_fps_pvp`（執行者：架構師會話開的任務卡）。計畫：交接卡 [kernel-prep](../object_fps_pvp/plans/v8/kernel-prep.zh-Hant.md) 第二批；[事前宣告](../object_fps_pvp/plans/v8/v8-product-kernel-prep-zones-declaration.md)架構師 2026-11-12 核定（六個決定點全採 (a)）。base origin/master `3061e879`。

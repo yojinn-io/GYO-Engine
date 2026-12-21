@@ -1,3 +1,4 @@
+<!-- batch: v2-item-funnel-refactor -->
 # 合併前核准：物品漏斗的整理（`v8-arch-gyo2-item-funnel-refactor`）
 
 日期：2026-12-12。分支 `claude/gyo2-item-funnel-refactor-28935b`（draft PR #483，base `gyo2`；B0 merge 的 gyo2 是 `ffed5c8c2`）。事前宣告：[item-funnel-refactor-declaration.zh-Hant.md](item-funnel-refactor-declaration.zh-Hant.md)（修訂 1 動工前核准；實作後修訂 3）。經過與證據：[dev_log](../../../dev_logs/2026_12_10_gyo2_item_funnel_refactor.zh-Hant.md)。

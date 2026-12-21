@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_12_arch_kernel_spec_v03 -->
 # 架構 v8：v8-arch-kernel-spec-v03（規格 v0.3：audit 九項修訂、承認済み Delta 的第一個文件批、五輪對抗／複核）
 
 日期：2026-11-12。Owner：架構（kernel 研究線）。計畫：[kernel README](../architecture/plans/kernel/README.md) 批次表的 `-spec-v03` 列、[事前宣告](../architecture/plans/kernel/spec-v03-declaration.zh-Hant.md)。PR [#182](https://github.com/yojinn-io/GYO-Engine/pull/182)（docs-only，24 個檔，合併 commit `eb501731`）。

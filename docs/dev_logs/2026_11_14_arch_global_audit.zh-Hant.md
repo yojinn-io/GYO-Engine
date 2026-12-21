@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_14_arch_global_audit -->
 # Kernel 研究線：v8-arch-global-audit（全局計畫審計）
 
 日期：2026-11-14。Owner：架構（架構師會話）。分支 `claude/arch-rederive-detect`。報告：[global-audit.zh-Hant.md](../architecture/target/v2/global-audit.zh-Hant.md)。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_03_gyo2_tp_holding -->
 # 2026-12-03 第三人稱持握（`v8-arch-gyo2-tp-holding`）
 
 Owner：「任務卡」第三人稱持握批（GYO2 重建主會話開出，HANDOFF `v8-arch-gyo2-tp-holding-card`）。分支 `claude/gyo2-tp-holding-22749a`（PR #410，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[tp-holding-declaration.zh-Hant.md](../architecture/target/v2/tp-holding-declaration.zh-Hant.md)。

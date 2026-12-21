@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_08_gyo2_windows_warp_ci -->
 # 2026-12-08 Windows L1 在 WARP＋D3D12 驗證層上跑 gpu 測試（`v8-arch-gyo2-windows-warp-ci`）
 
 Owner：GYO2 主會話開的任務卡。分支 `claude/gyo2-windows-warp-ci`（從 `gyo2`），PR #457（draft）。作者 Opus 5.5／high。宣告：[windows-warp-ci-declaration](../architecture/target/v2/windows-warp-ci-declaration.zh-Hant.md)（修訂 1）。

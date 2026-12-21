@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_30_gyo2_overhead_ui_followup -->
 # 2026-11-30～12-01 頭頂名字的遠處顯示與擊殺時的準心（`v8-arch-gyo2-overhead-ui-followup`）
 
 Owner：11-30 試玩問題的任務卡。分支 `claude/gyo2-overhead-ui-followup`（PR #400，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[overhead-ui-followup-declaration.zh-Hant.md](../architecture/target/v2/overhead-ui-followup-declaration.zh-Hant.md)（修訂 1，1da45446）。HANDOFF 的來源列 `v8-arch-gyo2-playtest-1130-findings`。

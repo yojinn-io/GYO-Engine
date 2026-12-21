@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # worker-windows-timing：worker 驗收在 Windows MSVC 上的時間判定失敗（D216；第 3 步的事前宣告 2026-10-28 核准，D217）
 
 ## 現象

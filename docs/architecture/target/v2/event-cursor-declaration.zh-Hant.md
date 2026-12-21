@@ -1,3 +1,4 @@
+<!-- batch: v2-event-cursor -->
 # 事件游標：事前宣告（修訂 6）
 
 > **2026-11-23 更正**（`v8-arch-gyo2-kernel-summary-messages`，[事前宣告](kernel-summary-messages-declaration.zh-Hant.md)，使用者選 (b)）：第 3.2 節表「驗證與摘要」一列的「World 摘要含游標與寫入序號」不再成立。摘要版本 4 對訊息只收留著的筆數與內容，不收寫入序號與紀錄的序號（歷史的計數：收了的話，多寫過一筆、早已修剪掉，之後每一次摘要也都會不同），也不收游標表（游標是狀態，明知不收：鍵跟登記順序走，見 Kernel RC 25）。本頁內文不改寫。

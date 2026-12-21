@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 事前宣告：`v8-arch-kernel-spec-v03`（規格修訂 v0.3 與第一個文件批）
 
 更新：2026-11-11。Owner：架構（架構師會話）。**狀態：使用者 2026-11-11「開始」；執行中（主會話自寫，docs-only）。**

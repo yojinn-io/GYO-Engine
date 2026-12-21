@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_16_gyo2_module_plugin_definition -->
 # Module／Plugin 的定義收斂（`v8-arch-gyo2-module-plugin-definition`）
 
 日期：2026-11-16。分支 `gyo2`。由 GYO2 主會話提出的任務卡做。

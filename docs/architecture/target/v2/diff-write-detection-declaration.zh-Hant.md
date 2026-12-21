@@ -1,3 +1,4 @@
+<!-- batch: v2-diff-write-detection -->
 # 事前宣告：同步差分的直接寫偵測（補 RC-NT15）（`v8-arch-gyo2-diff-write-detection`）
 
 更新：2026-12-13（使用者定 Q1＝A，動工前核准：`v8-arch-gyo2-1213-diff-write-q1-a`）；2026-12-13（主會話判定 Q2 與實作基礎：`v8-arch-gyo2-1213-main-judged-order`）；2026-12-13（修訂 2：每格寫入數改成每欄單調的寫入序號）；2026-12-13（修訂 1：推薦從 C 改成 B′）；2026-12-13（初版）。Owner：net Module 與 Kernel（GYO2 主會話開出的任務卡 local_39bc50d4）。**狀態：動工前核准（2026-12-13）。Q1＝A（使用者 side chat「照建議」，`v8-arch-gyo2-1213-diff-write-q1-a`）；Q2 與實作基礎由主會話判定（第 10 節）。實作中：K1 → N1 → R。**作者 Opus 5.5／high（上段：Kernel 的變更偵測與資料模型、net 的公開介面、同步差分的保證）。

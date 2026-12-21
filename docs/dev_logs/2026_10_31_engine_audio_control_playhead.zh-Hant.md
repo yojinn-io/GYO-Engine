@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_engine_audio_control_playhead -->
 # 2026-10-31 公布播放位置（`v8-engine-audio-control-playhead`）
 
 Owner：Engine（`GYO::Audio`）。計畫：[CONTROL](../architecture/plans/audio/CONTROL.md)「分批」。契約：[audio.md](../architecture/audio.md) Design Invariant 4、「Playheads」。

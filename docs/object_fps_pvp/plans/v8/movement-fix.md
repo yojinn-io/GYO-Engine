@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # 角色移動的缺陷：pm-detect → pm-vertical（產品線）
 
 更新：2026-11-07。Owner：`object_fps_pvp`（產品會話）。來源：使用者用 biome 試玩後的回饋，架構師分類（[big-map HANDOFF](../../../architecture/plans/big-map/HANDOFF.md)「觀測：試玩回饋」；決定 `v8-arch-big-map-gravity`、`v8-arch-big-map-scale`）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_tool_v8_assets_anim_events -->
 # 工具 v8：v8-tool-assets-anim-events（動畫事件的通用格式，手工階段）
 
 日期：2026-10-31。分支 `claude/nifty-lovelace-dd931a`（切自 `origin/claude/v8-tool-handoff-cleanup` `3182ac53`，因為規劃文件 `assets.md` 還沒進 master）。檔位 high，引擎 Opus 5.5。估 6～8 h。

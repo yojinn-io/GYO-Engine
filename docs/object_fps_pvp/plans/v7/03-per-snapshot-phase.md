@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7 -->
 # 第 03 批：每份 snapshot 進相位追蹤（任務 2 的一半）
 
 狀態：**完成**，和第 04 批一起隨 P1b 的 PR [#71](https://github.com/yojinn-io/GYO-Engine/pull/71) 合併（`660310e`，2026-10-09）。（先前：）**實作完成，移到 P1b**（2026-10-08，使用者決定 D40）。分支 `claude/pvp-v7-p1b`（`03b2ea7`，自 P1a 的 `7f13f03`）；和第 04 批一起合併。依賴第 02 批。

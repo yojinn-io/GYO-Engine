@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_16_pvp_v71_drop_report -->
 # PvP v7.1 drop-report：Gateway 把丟了什麼、為什麼丟，回報給 Match
 
 日期：2026-10-16。**完成**（`598b609`；L1 通過；事前宣告的逐則相等在 2026-10-17 的 edge-input-passthrough L2 成立）。

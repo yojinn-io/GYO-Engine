@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # PvP v5 手動啟動與完整驗收
 
 更新：2026-10-03。Owner：`object_fps_pvp`。契約：[Protocol v5](../../protocol-v5.zh-Hant.md)。回報表：[驗收狀態](ACCEPTANCE_STATUS.md)。

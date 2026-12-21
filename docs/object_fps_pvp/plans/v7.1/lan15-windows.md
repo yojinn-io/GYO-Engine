@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # lan15-windows：Windows LAN 場次（規劃草案）
 
 更新：2026-10-29。Owner：`object_fps_pvp`。**狀態：規劃中。第 2～6 項已決定（D232），第 1 項（日期與人數）等使用者。** 使用者：「選 1：…接著規劃 lan15。」（D231）

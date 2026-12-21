@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_23_pvp_v71_black_map_o3 -->
 # PvP v7.1 black-map-observation O3：用已知樣本確認觀測，並驗證 H1
 
 日期：2026-10-23。**完成**（O3）。

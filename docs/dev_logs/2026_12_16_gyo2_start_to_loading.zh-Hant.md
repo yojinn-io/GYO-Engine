@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_16_gyo2_start_to_loading -->
 # 2026-12-16 房主按「開始」的那一刻全員進 loading（`v8-arch-gyo2-start-to-loading`）
 
 Owner：「任務卡」開始即 loading（GYO2 重建主會話開出，回報主會話）。分支 `claude/gyo2-start-to-loading-6c887e`，PR #520（開向 `gyo2`）。宣告：[start-to-loading-declaration.zh-Hant.md](../architecture/target/v2/start-to-loading-declaration.zh-Hant.md)（2026-12-16 使用者核准：「核准，開始實作」）。實作者 Opus 5.5／high（本卡）。

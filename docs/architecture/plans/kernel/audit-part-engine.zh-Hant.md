@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 部分報告：`v8-arch-kernel-audit` 範圍 ①　`engine/*`
 
 更新：2026-11-11。Owner：架構（架構師會話的子代理，審查者）。**性質：三份並行部分報告之一，主會話合併並逐列核對後才進 `audit.zh-Hant.md`；本檔不是結論。**

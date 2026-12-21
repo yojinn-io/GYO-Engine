@@ -1,3 +1,4 @@
+<!-- batch: v2-msvc-14-51-ice-research -->
 # Windows 本機 MSVC 14.51 建置 `CombinationTests.cpp` 時的 ICE：研究（`v8-research-msvc-ice`）
 
 2026-12-08 新建。Owner：研究卡（GYO2 重建主會話開出；來源是批次表〈後續小事〉的「Windows 本機 MSVC 14.51 … ICE」一列）。作者 Opus 5.5／high。**只研究、不實作**：選哪個選項由使用者決定。

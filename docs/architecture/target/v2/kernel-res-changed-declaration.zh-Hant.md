@@ -1,3 +1,4 @@
+<!-- batch: v2-kernel-res-changed -->
 # 事前宣告：System 讀得到 Resource 被寫過（`v8-arch-gyo2-kernel-res-changed`）
 
 更新：2026-11-23（修訂 1）。Owner：Kernel（GYO2 主會話開出的任務卡）。**狀態：使用者 2026-11-23 核准（原話「3.1 選 (a)，其他照建議，開始」）。**

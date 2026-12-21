@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_16_gyo2_gpu_validation -->
 # 2026-12-16 產品端可開 GPU 驗證層（`v8-arch-gyo2-gpu-validation`）
 
 Owner：「任務卡」sdl_gpu 驗證層選項（GYO2 重建主會話開出，回報主會話）。分支 `claude/gyo2-gpu-validation-43b643`，PR #500（draft，開向 `gyo2`）。宣告 [gpu-validation-declaration.zh-Hant.md](../architecture/target/v2/gpu-validation-declaration.zh-Hant.md)（`8d9bff809`），使用者 2026-12-12 動工前核准、第 8 節四件照推薦（「A，下一件」，HANDOFF `v8-arch-gyo2-1212-approve-500-start`）；等 #488（SDL 3.4.22）合併（`77782ecb1`），2026-12-16 跟上 `gyo2`（fetch＋merge，`fb1c8109e`）後動工。實作者 Opus 5.5／high（本卡）；設計審查 Opus／high；純淨 Code Review 也是 Opus／high（主會話動工時改定：這批只把開關轉給 SDL，沒有自己的邏輯，不用 Fable；和實作者同模型）。

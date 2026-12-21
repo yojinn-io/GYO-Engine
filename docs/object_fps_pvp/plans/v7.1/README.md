@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # PvP v7.1 hotfix 分批計畫
 
 更新：2026-10-21（after-re-evaluate 的判斷與批次草案，D158；v7.1 成為穩定基線，D157）；初版 2026-10-15。Owner：`object_fps_pvp`。

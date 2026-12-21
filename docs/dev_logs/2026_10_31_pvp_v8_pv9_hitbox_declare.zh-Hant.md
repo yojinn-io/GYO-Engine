@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_pv9_hitbox_declare -->
 # PvP v8：pv9-hitbox-declare（pv9 的 wire 需求一次推完）
 
 日期：2026-10-31。分支 `claude/pvp-v8-after-pv8`。檔位 ultracode（三案 Opus 5.5、審查 Opus 5.5、對抗 Sonnet 5.5）。估時 7～11 h（原 5～8 h，因 `pv9-scope-hitbox-and-rewind` 加入 rewind-line），workflow 約 19 分鐘＋整理約 1 h。

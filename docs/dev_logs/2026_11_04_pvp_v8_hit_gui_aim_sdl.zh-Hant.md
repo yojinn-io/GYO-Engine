@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_04_pvp_v8_hit_gui_aim_sdl -->
 # PvP v8：v8-product-hit-gui-aim-sdl（SDL 排程瞄軀幹的正式驗收）
 
 日期：2026-11-04。分支 `claude/pvp-v8-after-pv8`。主會話 Opus 5.5／medium，沒有子 agent。估時 1～2 h，實際約 0.5 h（不含等待負載下降）。

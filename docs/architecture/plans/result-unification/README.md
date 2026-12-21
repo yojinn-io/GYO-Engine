@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-result-unification -->
 # Assert／Result 統一：分批計畫與進度
 
 更新：2026-10-04。Owner：Engine（`engine/base`，R1 起為獨立 target `GYO::Base`）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_03_gyo2_safehouse_phase1 -->
 # 2026-12-03 安全屋第一期（`v8-product-expedition` 等）
 
 Owner：任務卡（主會話開）。分支 `claude/gyo2-safehouse-phase1-e785a1`（開向 `gyo2`）。作者 Opus 5.5／high。宣告：[safehouse-phase1-declaration.zh-Hant.md](../architecture/target/v2/safehouse-phase1-declaration.zh-Hant.md)。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_29_gyo2_boot_logo_max_wait -->
 # 2026-11-29 啟動 Logo 最長等 30 秒（`v8-arch-gyo2-boot-logo-max-wait`）
 
 Owner：「任務卡」啟動 Logo（由 GYO2 重建主會話開出）。分支 `claude/gyo2-boot-logo-max-wait`（開向 `gyo2`）。作者 Opus 5.5／high。前一批：[2026_11_28_gyo2_boot_logo](2026_11_28_gyo2_boot_logo.zh-Hant.md)（#383，已合進 `gyo2`）。

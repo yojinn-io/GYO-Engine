@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_24_engine_ip3_log_bridge_handshake -->
 # Engine IP-3 追記：並行日誌橋測試的開始握手
 
 日期：2026-10-24。分支 `claude/engine-log-bridge-handshake`。檔位 high。

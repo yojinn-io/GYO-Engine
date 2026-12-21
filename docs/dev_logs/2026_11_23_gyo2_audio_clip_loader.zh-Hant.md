@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_audio_clip_loader -->
 # 2026-11-23 GYO2：audio 那一側的小批（clip 的來源、音效 loader）
 
 批次代號：`v8-arch-gyo2-audio-clip-loader`。分支 `claude/gyo2-audio-clip-loader-7e1559`（從 `gyo2` 641a1f26；開工時 merge 到 2d7db6c0）。任務卡 `gyo2-audio-clip-loader`，主會話「[GYO2][不良少年]新架構重構」開的卡。宣告：[audio-clip-loader-declaration.zh-Hant.md](../architecture/target/v2/audio-clip-loader-declaration.zh-Hant.md)（修訂 2，使用者 2026-11-23 動工前核准「照建議，全部核准」，HANDOFF `v8-arch-gyo2-audio-clip-loader-approved`）。頁：[audio.zh-Hant.md](../architecture/target/v2/audio.zh-Hant.md)。

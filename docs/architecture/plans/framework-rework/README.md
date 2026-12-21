@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-rework -->
 # framework 整改：分批計畫與進度
 
 更新：2026-11-01。Owner：Engine（`engine/platform/sdl`、`engine/io`）與 framework（`framework/`）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_pvp_v8_lobby_fullwidth -->
 # PvP v8：v8-product-lobby-fullwidth（大廳位址欄的全形轉半形）
 
 日期：2026-10-30。分支 `claude/v8-tool-ui-ime-observe`（[PR #111](https://github.com/yojinn-io/GYO-Engine/pull/111)）。檔位 medium，引擎 Opus 5.5。估 1～2 h，實際約 0.5 h。由工具線會話做（使用者指定，HANDOFF `v8-tool-ime-plan`）。

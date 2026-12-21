@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_10_arch_v8_determinism_levels -->
 # 架構 v8：決定性的等級與邊界（`v8-arch-determinism-levels`）
 
 日期：2026-11-10～11。分支 `claude/arch-determinism-levels`（切自 origin/master `a75152d8`）。docs-only；不改程式、旗標、golden。

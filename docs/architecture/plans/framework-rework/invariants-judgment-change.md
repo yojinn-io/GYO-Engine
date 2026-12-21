@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-rework -->
 # framework 收尾：例外清單拿掉、DI 4 定稿的判定變更（已核准）
 
 日期：2026-11-01。批次 v8-framework-invariants（PR B）。依 AGENTS.md §3（Design Invariants 的變更）與 §14.4（Design Invariants 的守衛判定變更）提出。

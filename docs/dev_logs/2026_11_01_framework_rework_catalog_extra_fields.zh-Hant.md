@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_framework_rework_catalog_extra_fields -->
 # framework 整改：v8-framework-catalog-extra-fields（更新條目時保留其他欄位，D-6）
 
 日期：2026-11-01。分支 `claude/framework-rework`。檔位 high（主會話，Opus 5.5），沒有子 Agent。估 2～3 h，實際約 1.5 h。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-input-and-present -->
 # 輸入與呈現：分批計畫與進度
 
 更新：2026-10-22（IP-3、IP-4 完成，含 L3）；2026-10-21（IP-3／IP-4 核准，D31）；2026-10-14。Owner：Engine（`engine/input`、`engine/input/backend/sdl`、`engine/platform/sdl`、`engine/render/backend/sdl_gpu`；IP-5 原本另含 `engine/io` 的原子寫入，2026-10-09 延後；`engine/runtime` 只讀）。

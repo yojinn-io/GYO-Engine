@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_05_pvp_v8_asset_guard_product_use -->
 # PvP v8：補回「只被測試引用的素材」守衛的檢出力（v8-product-asset-guard-product-use）
 
 日期：2026-11-05。分支 `claude/fix-asset-guard-product-use-eb5795`（從 master `4a88f67f`）。計畫：[asset-layout](../object_fps_pvp/plans/v8/asset-layout.md)。標準：[PvP 素材標準](../object_fps_pvp/assets.zh-Hant.md)。

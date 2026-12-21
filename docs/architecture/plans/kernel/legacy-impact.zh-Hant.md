@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 舊架構文件對新架構的影響掃描（`v8-arch-legacy-impact-scan`）
 
 更新：2026-11-12。Owner：架構（架構師會話開出的任務卡）。**狀態：掃描完成；對抗複核見 §8。只讀：未改任何舊文件、target、spec、測試。**

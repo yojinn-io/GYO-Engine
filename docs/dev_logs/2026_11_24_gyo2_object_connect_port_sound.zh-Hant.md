@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_24_gyo2_object_connect_port_sound -->
 # 2026-11-24 Object_Connect 移植實作第 2 段：聲音（`v8-product-object-connect-port`）
 
 Owner：產品（Object_Connect）。GYO2 主會話開的任務卡（使用者「開 Object_Connect 移植實作 卡」；主會話 2026-11-24 轉告 A #306 已合併、第 2 段可以開始）。分支 `claude/gyo2-object-connect-audio-d5884a`（開向 `gyo2`，疊在第 1 段 #314 上）。作者 Opus 5.5／high。

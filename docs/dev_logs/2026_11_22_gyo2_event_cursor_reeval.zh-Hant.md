@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_event_cursor_reeval -->
 # 2026-11-22 事件游標的重評（`v8-arch-gyo2-event-cursor-reeval`）
 
 Owner：架構（GYO2 主會話開的任務卡）。分支 `claude/elastic-jones-5af7fa`（開向 `gyo2`）。作者 Opus 5.5；宣告的敵對式檢查與合併前的設計審查 Fable 5.2／high（唯讀）。

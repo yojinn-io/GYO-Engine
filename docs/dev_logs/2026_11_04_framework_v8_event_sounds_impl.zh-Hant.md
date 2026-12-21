@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_04_framework_v8_event_sounds_impl -->
 # framework v8：v8-arch-event-sounds-impl（`gyo.event_sounds` 的核心、JSON 綁定、測試、突變與守衛）
 
 日期：2026-11-04。分支 `claude/recursing-dijkstra-38a360`（基底 PR #142 `ad348a0c`，#142 尚未合併）。上段（新 Data Contract、Design Invariants、守衛正向清單）。実装者：主會話 Opus 5.5／high；審査者：Opus 5.5／high 子 Agent（唯讀）；§14.4 検証者：Fable 5.1／high 子 Agent（唯讀，使用者同意 D-es-2）。估 3.5～5.5 h，實際約 1 h。

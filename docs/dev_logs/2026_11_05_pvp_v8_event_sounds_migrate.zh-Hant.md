@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_05_pvp_v8_event_sounds_migrate -->
 # PvP v8：v8-product-event-sounds-migrate（換彈聲改讀 framework 的 gyo.event_sounds）
 
 日期：2026-11-05。分支 `claude/pvp-v8-after-pv8`。主會話 Opus 5.5／high；審查者子 agent Opus 5.5／high（general-purpose，唯讀）。估時 4～6 h，到停下時約 1 h。

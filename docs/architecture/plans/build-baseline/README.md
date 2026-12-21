@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-build-baseline -->
 # 建置基線：平台與工具鏈的支援範圍（提案）
 
 更新：2026-10-27。Owner：Engine（平台支援範圍、CI 結構、`engine/os` Windows 後端的實作規則）。

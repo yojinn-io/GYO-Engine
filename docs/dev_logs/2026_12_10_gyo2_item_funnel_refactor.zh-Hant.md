@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_item_funnel_refactor -->
 # 2026-12-10 物品漏斗的整理：事前宣告（`v8-arch-gyo2-item-funnel-refactor`）
 
 Owner：Object_FPS_PVP（GYO2 主會話開的 #450 重構卡）。分支 `claude/gyo2-item-funnel-refactor-28935b`（開向 `gyo2`，draft PR）。模型／檔位：宣告 Opus 5.5／high。

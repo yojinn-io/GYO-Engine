@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_04_gyo2_render_d2_msaa_fxaa -->
 # 2026-12-04 渲染管線線 D2：MSAA 與 FXAA、相機的畫面一般化（`v8-arch-gyo2-render-d2`）
 
 Owner：渲染 D 段的任務卡。分支 `claude/gyo2-render-d-4b5070`（從 `gyo2`），PR #420（base `gyo2`）。作者 Opus 5.5／high。宣告：[D 段小宣告](../architecture/target/v2/render-pipeline-d-declaration.zh-Hant.md)第 0、2 節。

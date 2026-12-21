@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-os-subsystem -->
 # OS 子系統：盤點與收口提案
 
 日期：2026-10-28。任務卡「盤點 OS 子系統並收口到支撐遊戲運行」。

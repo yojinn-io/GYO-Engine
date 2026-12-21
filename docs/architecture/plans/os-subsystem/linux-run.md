@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-os-subsystem -->
 # OS 子系統：Linux 項目的執行（os-linux-run）
 
 建立：2026-10-28。決定：D75、D77（[交接](HANDOFF.md)的決策紀錄）。

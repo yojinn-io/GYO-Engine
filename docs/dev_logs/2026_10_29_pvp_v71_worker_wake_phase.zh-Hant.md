@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_29_pvp_v71_worker_wake_phase -->
 # PvP v7.1 之後：worker 探針的 ACK 相位與 D226 的計時器喚醒（worker-wake-phase）
 
 日期：2026-10-29。分支 `claude/pvp-worker-ack-phase-91261b`（從 master `62fd7ebf`）。Owner：`object_fps_pvp`。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_asset_buns_fixture -->
 # PvP v8：buns 髮型改成測試 fixture（v8-product-asset-buns-fixture）
 
 日期：2026-11-01。分支 `claude/v8-asset-layout`（PR [#125](https://github.com/yojinn-io/GYO-Engine/pull/125)）。計畫：[asset-layout](../object_fps_pvp/plans/v8/asset-layout.md)。標準：[PvP 素材標準](../object_fps_pvp/assets.zh-Hant.md)。

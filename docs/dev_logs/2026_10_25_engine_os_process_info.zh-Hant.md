@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_25_engine_os_process_info -->
 # Engine os-process-info：執行檔路徑、CPU 時間、本地時間搬進 engine/os
 
 日期：2026-10-25。**完成**：四平台 L1 通過（[run 40194493434](https://github.com/yojinn-io/GYO-Engine/actions/runs/40194493434)，和 os-guard-wide 一起跑）。

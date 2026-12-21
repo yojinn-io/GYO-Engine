@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_24_gyo2_pvp_port_model -->
 # 2026-11-24 PvP 移植實作第 3 段：角色、骨骼動畫、viewmodel、骨頭上的 hitbox（`v8-product-pvp-port`）
 
 Owner：產品（Object_FPS_PVP）。GYO2 主會話開的任務卡（PvP 移植實作）。作者 Opus 5.5／high。疊在第 2 段（#325）上。

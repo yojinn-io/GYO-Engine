@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_ui_skip_element_review -->
 # 2026-12-05 B2 純粹 Code Review 的回應（`v8-arch-gyo2-ui-skip-element`）
 
 Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825af5` 開）。分支 `claude/gyo2-required-fix-engine`（PR B #436）。作者 Opus 5.5／high。B2 本體見 [2026_12_05_gyo2_ui_skip_element.zh-Hant.md](2026_12_05_gyo2_ui_skip_element.zh-Hant.md)。

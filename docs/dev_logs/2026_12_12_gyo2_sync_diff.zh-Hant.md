@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_12_gyo2_sync_diff -->
 # 2026-12-12 net 的同步差分（作者定義的操作記錄）與 HitLog（`v8-arch-gyo2-sync-diff`）
 
 Owner：任務卡「同步差分」（主會話開，local_2a57d7a5）。分支 `claude/gyo2-sync-diff-51bbdc`（開向 `gyo2`，PR #499）。作者 Opus 5.5／high。宣告：[net-sync-diff-declaration.zh-Hant.md](../architecture/target/v2/net-sync-diff-declaration.zh-Hant.md)。

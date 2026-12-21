@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_03_gyo2_render_f1_texture_compress -->
 # 2026-12-03 渲染管線線 F1：mip 與貼圖壓縮（`v8-arch-gyo2-render-f1`）
 
 Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `gyo2`），PR #419（base `gyo2`）。作者 Opus 5.5／high。宣告：[F 段小宣告](../architecture/target/v2/render-pipeline-f-declaration.zh-Hant.md)第 1 節（實作時的調整在第 1.11 節）。

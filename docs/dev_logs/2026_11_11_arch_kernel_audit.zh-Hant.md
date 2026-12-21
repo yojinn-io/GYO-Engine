@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_11_arch_kernel_audit -->
 # 2026-11-11 架構：`v8-arch-kernel-audit`（現有模組對規格 v0.2 的審查）
 
 Owner：架構（架構師會話）。計畫：`docs/architecture/plans/kernel/`（README 批次表、audit-declaration、audit）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_23_pvp_v71_outage_resync -->
 # PvP v7.1 outage-resync：斷線恢復＝重新對時
 
 日期：2026-10-23 起。分支 `claude/pvp-v71-outage-resync`（從 master `cdb9b07`）。

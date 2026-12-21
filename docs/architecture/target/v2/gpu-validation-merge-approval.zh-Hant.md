@@ -1,3 +1,4 @@
+<!-- batch: v2-gpu-validation -->
 # 合併前核准：產品端可開 GPU 驗證層（`v8-arch-gyo2-gpu-validation`）
 
 更新：2026-12-16。**狀態：等合併前核准。** PR [yojinn-io/GYO-Engine#500](https://github.com/yojinn-io/GYO-Engine/pull/500)（draft，base `gyo2`）。宣告：[gpu-validation-declaration.zh-Hant.md](gpu-validation-declaration.zh-Hant.md)（動工前核准：HANDOFF `v8-arch-gyo2-1212-approve-500-start`；決定 1 改成選項優先：`v8-arch-gyo2-1216-500-validation-b`；C1 的預期修訂：`v8-arch-gyo2-1216-approve-512-526-500`）。dev_log：[2026_12_16_gyo2_gpu_validation.zh-Hant.md](../../../dev_logs/2026_12_16_gyo2_gpu_validation.zh-Hant.md)。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_04_engine_result_r2 -->
 # Engine Assert／Result 統一 R2：Result 的寫法
 
 日期：2026-10-04。Owner：Engine（`GYO::Base`），連帶 engine 全模組、tests 與文件。

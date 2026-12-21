@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_04_engine_result_r0 -->
 # Engine Assert／Result 統一 R0：任務校正
 
 日期：2026-10-04。Owner：Engine（`engine/base`），連帶測試與計畫紀錄。

@@ -1,3 +1,4 @@
+<!-- batch: v2-gyo2-to-master -->
 # 事前宣告：gyo2 搬到 master 的準備（`v8-arch-gyo2-to-master`）
 
 更新：2026-12-17（修訂 1，已核准）。Owner：GYO2 主會話開的「任務卡」gyo2 搬 master 準備。**狀態：使用者 2026-12-17 核准（HANDOFF `v8-arch-gyo2-1217-approve-529`，原話「核准」；7.2 原話「照建議」＝A 照常發布）。搬遷等第 4.0 節閘門五條都成立才開始；合併進 master 只認使用者明說「合併」**。

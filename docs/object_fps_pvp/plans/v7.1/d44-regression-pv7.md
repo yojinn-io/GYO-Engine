@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # d44-regression-pv7：pv7 上線後的 D44 回歸（計畫，第 1 版）
 
 - 狀態：**結案**：session 第 3 次完成，290 個 case-run＋60 Hz 長測 0 事件，「未再現」（第 15 節）。

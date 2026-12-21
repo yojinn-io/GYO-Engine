@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_05_tool_v8_voxel_map_editor_core -->
 # 工具 v8：v8-tool-voxel-map-editor-core（格子格式、build、CLI）
 
 日期：2026-11-05。分支 `claude/v8-tool-voxel-map-plan`（PR #152）。上段；實作是主會話（Opus 5.5／high），審查是子 Agent（Opus 5.5／high）。事前宣告在 [voxel-map-editor.md](../tools/plans/v8/voxel-map-editor.md)「v8-tool-voxel-map-editor-core 的事前宣告」，2026-11-05 使用者核准（「核准」）；實作和宣告的差異在審查前回報，使用者確認（「確認，送審查」）。

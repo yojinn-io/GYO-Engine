@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_exchange -->
 # 2026-11-22 GYO2：第 5 批 多個 World、交換點、Product 層 Resource
 
 批次代號：`v8-arch-gyo2-exchange`。分支 `claude/gyo2-exchange-81ea9f`（從 `gyo2` 45f13757；開工時 merge 了 `gyo2` 0f0ab8a5，含第 0 步的 #268）。任務卡，主會話「[GYO2][不良少年]新架構重構」開的。實作者 Opus 5.5／high；敵對式檢查與設計審查是 Fable 5.2／high（唯讀）。

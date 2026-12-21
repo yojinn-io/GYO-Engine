@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-event-sounds -->
 # 動畫事件 → 聲音（`gyo.event_sounds`）：framework 擁有的組合格式
 
 更新：2026-11-04。Owner：framework（`framework/`）。架構卡 `v8-arch-event-sounds-contract`。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_au_z6_survivor -->
 # 2026-11-22 GYO2：權威 Module 的突變 `au-z6-skipped-counted` 存活的原因與修正
 
 批次代號：`v8-arch-gyo2-au-z6-survivor`。分支 `claude/gyo2-au-z6-survivor-327c3b`（基於 `gyo2` 879350d4，#272 合併後）。任務卡，主會話「[GYO2][不良少年]新架構重構」開的。實作者 Opus 5.5／high。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v4 -->
 # 第 01 批：v4 契約與 v3 基線
 
 前置：既有 v3 可運行。執行進度以 [README](README.md) 為準。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 02 批：驗收工具可信化
 
 狀態：完成（2026-10-04；02a 依 D14 改為先移入再刪除，見 [dev_log](../../../dev_logs/2026_10_04_pvp_v6_batch02.zh-Hant.md)）。先讀 [進度](README.md)、[交接](HANDOFF.md)、[基線](BASELINE.md) 與 [第01批](01-plan-and-baseline.md)。

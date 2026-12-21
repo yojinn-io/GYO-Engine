@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_render_d1_2_fog_shadow -->
 # 2026-12-10 渲染管線線 RC-D1-2：霧的散射照方向光陰影衰減（`v8-arch-gyo2-render-d1-2`）
 
 Owner：渲染 D 段的任務卡。分支 `claude/gyo2-render-d1-2`（從 D3 的 `claude/gyo2-render-d3` 開；#480 合併後 merge gyo2 再開 PR）。作者 Opus 5.5／high。宣告：[D 段小宣告](../architecture/target/v2/render-pipeline-d-declaration.zh-Hant.md)第 6 節。

@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # 模型檢視工具依賴守衛的判定變更（`v8-tool-model-viewer-preview`，AGENTS §14.4）
 
 **狀態：已核准（2026-11-04，使用者：「核准，提交 -preview」）。**

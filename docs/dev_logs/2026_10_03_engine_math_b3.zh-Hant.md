@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_03_engine_math_b3 -->
 # Engine Math 基礎統一 B3：Model 改用 GYO::Math
 
 日期：2026-10-03。Owner：Engine（`GYO::Model`），連帶 ufbx loader、`render/model` 與 `object_fps_pvp`。

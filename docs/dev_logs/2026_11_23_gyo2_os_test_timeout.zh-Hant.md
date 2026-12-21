@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_os_test_timeout -->
 # 2026-11-23 os 測試在本機偶爾跑很久或逾時（`v8-arch-gyo2-os-test-timeout`）
 
 件數の突き合わせ：一致（負載掃描 `load-sweep` 8 次、`split-sweep` 10 次、`yield-sweep` 8 次，每次都有輸出檔；case-timing 檔照設計只留失敗、超過 5 秒、被殺的執行，其餘刪掉；沒有其他丟棄）

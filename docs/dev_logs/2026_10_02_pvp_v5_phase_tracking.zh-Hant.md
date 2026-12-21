@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_02_pvp_v5_phase_tracking -->
 # PvP v5 第03批：持續相位追蹤、token bucket worker與連線品質移出
 
 日期：2026-10-02。Owner：object_fps_pvp。

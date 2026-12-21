@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_13_gyo2_item_executor_refactor -->
 # 2026-12-13 物品套用 executor 重構（`v8-arch-gyo2-item-executor-refactor`）
 
 Owner：Object_FPS_PVP（GYO2 主會話開的任務卡「物品套用 executor 重構」）。分支 `claude/gyo2-item-executor-refactor-fe8030`（draft PR #512，base `gyo2`）。宣告：[item-executor-refactor-declaration.zh-Hant.md](../architecture/target/v2/item-executor-refactor-declaration.zh-Hant.md)。

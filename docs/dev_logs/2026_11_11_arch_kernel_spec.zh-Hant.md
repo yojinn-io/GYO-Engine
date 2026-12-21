@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_11_arch_kernel_spec -->
 # 2026-11-11 架構：`v8-arch-kernel-spec`（規格 v0.1 → v0.2）
 
 Owner：架構（架構師會話）。計畫：`docs/architecture/plans/kernel/`（README 批次表、HANDOFF）。**本 dev_log 於 2026-11-12 補寫**（圖書管理員 2026-11-12 健檢指出缺漏；AGENTS §15 要求 dev_log 與批同一變更，本批當時漏了）。

@@ -1,3 +1,4 @@
+<!-- batch: v2-item-executor-refactor -->
 # 合併前核准：物品套用 executor 重構（`v8-arch-gyo2-item-executor-refactor`）
 
 日期：2026-12-16。分支 `claude/gyo2-item-executor-refactor-fe8030`（draft PR #512，base `gyo2`）。事前宣告：[item-executor-refactor-declaration.zh-Hant.md](item-executor-refactor-declaration.zh-Hant.md)（修訂 0 動工前核准；實作後修訂 2、3、4）。經過與證據：[dev_log](../../../dev_logs/2026_12_13_gyo2_item_executor_refactor.zh-Hant.md)。

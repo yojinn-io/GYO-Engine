@@ -1,3 +1,4 @@
+<!-- batch: v2-health-h-close -->
 # 合併前核准：健檢 H 收尾（`v8-arch-gyo2-health-h-close`）
 
 更新：2026-12-19。**狀態：完成。純淨 Code Review 已處理，Linux root 容器 killed，L1 三平台綠（`e5820e599`）。**

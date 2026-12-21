@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-big-map -->
 # 大地圖（區塊化地圖）計畫（`v8-arch-big-map`）
 
 更新：2026-11-06。Owner：架構（Engine 契約的判斷）；各批的實作 owner 見下表。卡片由架構師會話（「[Job][架構師]例行架構掃描」）開出。

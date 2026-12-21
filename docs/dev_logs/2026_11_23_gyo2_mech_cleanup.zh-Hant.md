@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_mech_cleanup -->
 # 2026-11-23 GYO2：累積的機械式清理（突變清單、日誌測試的暫存檔、dev_log 狀態行）
 
 批次代號：`v8-arch-gyo2-mech-cleanup`。分支 `claude/gyo2-mech-cleanup-44273a`（從 `gyo2` 0bb64a28）。任務卡，主會話「[GYO2][不良少年]新架構重構」開的（使用者「開 1、2、3」的第 3 張）。實作者 Opus 5.5／medium；突變退役判斷的審查者 Opus 5.5／high（唯讀）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_threads_io_review -->
 # 2026-11-22 threads、io 重審（`v8-arch-gyo2-threads-io-review`）
 
 **狀態：已合併（PR #277，merge 0f3be2cc）。**（本行由 `v8-arch-gyo2-mech-cleanup` 補上。）

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_21_gyo2_stale_mutants -->
 # 2026-11-21 GYO2：os-subsystem 清單裡 6 個在基準上跑不起來的突變
 
 批次代號：`v8-arch-gyo2-stale-mutants`。分支 `claude/gyo2-stale-mutants-b80896`（從 `gyo2` f25837b0）。任務卡，主會話「[GYO2][不良少年]新架構重構」開的。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-rework -->
 # v8-engine-io-user-files：契約、行為變更與條文（已核准）
 
 日期：2026-11-01。依 AGENTS.md §3（Engine 公開介面的變更，Architecture Delta AD2）與 §14.3（缺陷的處理）提出。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_18_pvp_v71_cause_hitbox -->
 # PvP v7.1 cause-records、hitbox-fields：原因紀錄（E2、動作拒收回覆、Leave 原因）與 hitbox 欄位、E 和 S 的影子紀錄
 
 日期：2026-10-18。**完成**（cause-records `d63f722`；hitbox-fields `91b0264`、`time_ns` 補充 `6f3c1a0`；兩批都是行為不變；README 的 L2 欄是「只記錄」，沒有單獨的 L2 session）。

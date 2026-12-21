@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_01_gyo2_inventory_i2 -->
 # 2026-12-01 I2 訓練圖地上的武器與子彈、撿起（`v8-arch-gyo2-inventory-i2`）
 
 Owner：任務卡（主會話開）。分支 `claude/gyo2-inventory-i2`（PR #401，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[inventory-i2-declaration.zh-Hant.md](../architecture/target/v2/inventory-i2-declaration.zh-Hant.md)（修訂 6）；統合宣告 S8 照它第 9.2 節改。

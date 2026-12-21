@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # v8 工具：voxel 地圖編輯器的手感調查與大地圖量測（`ve-feel-survey`、`ve-scale-measure`）事前宣告
 
 更新：2026-11-07。Owner：voxel 地圖編輯器線（本會話）。

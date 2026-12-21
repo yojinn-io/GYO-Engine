@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 件数の突き合わせ：一致（四個環境都一致。重放：每環境 10 個行程，每次 golden 37 個 digest 都等於 fixture（`eb018478` 的 `authority_golden.txt`）、golden-match 11,520／golden-host 3,300／long4 3,600 次計時固定、每 tick 樣本檔逐情境筆數＝該情境 tick 數（10／10），long4 digest `60b4eafc…` 四環境全同，37 個 digest 四環境全同；World 列 LN、LD 與 MD 相同（MN 因標準庫不同另列，見 §3）。真實行程：LN、LD 各 10 場，每場 60 個統計視窗逐窗「advance＝overrun＝wake」，破口 0，Advance 數對 60 Hz 期望比值 1.000；RSS 取樣 598／607～608 筆。載入、冷啟動各 10／10。ELF 五個 SHA-256 在 LN、LD、MD 三處相同，image id 在 LD、MD 相同。MD、MN 沿用前一張卡的對帳，並以本卡的腳本重算一次，結果相同）
 
 # v8-arch-measure-env-baseline 報告：四環境的實機對比基線

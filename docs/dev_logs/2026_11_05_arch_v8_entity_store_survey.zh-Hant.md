@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_05_arch_v8_entity_store_survey -->
 # Engine 架構：v8-arch-entity-store-survey（實體容器的參照調查：Bevy ECS 與 EnTT）
 
 日期：2026-11-05。分支 `claude/v8-arch-entity-store`（自 master `318b4e66` 切出）。主會話 Fable 5.1；實作者子 agent Opus 5.5／high（general-purpose）；敵對檢查者子 agent Fable 5.1／xhigh（xhigh-reviewer，唯讀；與實作者不同模型，依 `agents/navigator.md` 避免盲點重疊）。估時 2.5～3.5 h，實際約 2.5 h（實作者約 55 分、檢查者約 40 分、修正約 30 分，其餘為主會話的偵察、文件與核對）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_kernel_event_propagation_research -->
 # 2026-12-10 Kernel 推送式事件的傳播：研究（`v8-research-kernel-event-propagation`）
 
 Owner：「研究卡」Kernel 事件傳播（GYO2 主會話 2026-12-10 開）。分支 `claude/gyo2-kernel-event-propagation-9241d9`（從 gyo2 `364be0557` 開，開向 `gyo2`）。研究 Opus 5.5／high；flecs 與 Unity Entities 的偵察交給一個子 agent（general-purpose，Opus／high，只讀）。

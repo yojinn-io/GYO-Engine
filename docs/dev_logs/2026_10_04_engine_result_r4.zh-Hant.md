@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_04_engine_result_r4 -->
 # Engine Assert／Result 統一 R4：Model、ui／render 的轉換與 API 誤用
 
 日期：2026-10-04。Owner：Engine（model、render、ui、`GYO::Base`），連帶 pvp 的被迫修改。

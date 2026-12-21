@@ -1,3 +1,4 @@
+<!-- batch: v2-kernel-systemparam -->
 # 事前宣告：Kernel SystemParam 打包（`v8-arch-gyo2-kernel-systemparam`）
 
 **修訂 1**（2026-12-12；修訂 0 的敵對式檢查的處理在第 13 節）。**2026-12-12 動工前核准**：Q1～Q4 全選 A，範圍就是修訂 1（`9025d942a`），估時 19 h（16～23）。純淨 Code Review 用 Fable／high（HANDOFF `v8-arch-gyo2-1212-approve-506-start`；決定寫在第 11 節）。Owner：「任務卡」Kernel SystemParam 打包（GYO2 重建主會話 `local_cb825af5` 開出，回報主會話）。分支 `claude/gyo2-kernel-systemparam-cd60d5`，draft PR 開向 `gyo2`；宣告與之後的實作同一條功能線、同一張 PR。

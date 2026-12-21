@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_04_engine_result_r6 -->
 # Engine Assert／Result 統一 R6：收尾
 
 日期：2026-10-04。Owner：Engine（`GYO::Base`），連帶文件、共通測試與計畫紀錄。

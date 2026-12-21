@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_pvp_port_lobby -->
 # 2026-11-25 PvP 移植實作第 5 段：大廳（`v8-product-pvp-port`）
 
 Owner：產品（Object_FPS_PVP）。GYO2 主會話開的任務卡（PvP 移植實作）。作者 Opus 5.5／high。分支疊在第 3 段（#327）上，並 merge 了 origin/gyo2（U 卡 #322、#326）。

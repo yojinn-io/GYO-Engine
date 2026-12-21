@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_tool_v8_ui_editor_element_schema -->
 # 工具 v8：v8-tool-ui-editor-element-schema（元素的知識集中到一張表）
 
 日期：2026-10-30。分支 `claude/v8-tool-ui-editor-gizmo`。檔位 high，引擎 Opus 5.5。估 5～8 h，實際約 1 h。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_18_pvp_v71_edge_rate_limit -->
 # PvP v7.1 edge-rate-limit：限速改成 token bucket（K1），並跑 edge-actions-passthrough 的 L2
 
 日期：2026-10-18。**完成**（限速修正 `7bb1f84`；分析器重新凍結 `c82ecc5`、雜湊漏改修正 `ed3481c`；L2 通過，紀錄 `548bff1`）。edge 系列在這批完成。

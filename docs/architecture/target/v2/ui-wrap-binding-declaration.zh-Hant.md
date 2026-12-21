@@ -1,3 +1,4 @@
+<!-- batch: v2-ui-wrap-binding -->
 # 事前宣告：gyo.ui 的文字換行，與元素的顯示、位置由 binding 決定（`v8-arch-gyo2-ui-wrap-binding`）
 
 更新：2026-12-09（新頁）。Owner：架構（GYO2 主會話開的任務卡，研究 #471 第 6 節的「卡 2」）。**狀態：實作中（2026-12-10 使用者動工前核准修訂 5，原話「核准」，HANDOFF `v8-arch-gyo2-1210-approve-472-start`）**。

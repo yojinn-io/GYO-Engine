@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # 多通道評估：觀測到的協議壓力要不要用多通道處理
 
 更新：2026-10-30。Owner：`object_fps_pvp`。**性質：評估與建議，等使用者決定（文末）。** 起因：使用者「現在已經觀測到協議壓力，是否要使用多通道來做處理，請進行評估」。前置資料：[protocol-v8](../../protocol-v8.zh-Hant.md) §6、[協議壓力調研](protocol-pressure-survey.md)。

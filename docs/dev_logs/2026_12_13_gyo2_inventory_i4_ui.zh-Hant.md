@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_13_gyo2_inventory_i4_ui -->
 # 2026-12-13 背包畫面：Tab 開頁、三欄、結果文字、翻找欄、tooltip、放到指定格（`v8-arch-gyo2-inventory-i4-ui`）
 
 Owner：Object_FPS_PVP（GYO2 主會話開的 I4-ui 任務卡）。分支 `claude/gyo2-inventory-i4-ui-c8c61e`（開向 `gyo2`，draft PR #474）。模型／檔位：實作 Opus／high（實際 Opus 5.5）。宣告：[inventory-i4-ui-declaration.zh-Hant.md](../architecture/target/v2/inventory-i4-ui-declaration.zh-Hant.md)（修訂 12）。

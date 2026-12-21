@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_03_pvp_v8_evict_animation_orphan -->
 # PvP v8：v8-product-evict-animation-orphan（host 逐出時 snapshot 的 animation 沒刪）
 
 日期：2026-11-03。分支 `claude/gifted-khorana-d38ac5`（entity-line）。檔位 high、上段（回歸修正）；實作者主會話 Fable 5.1、§14.4 檢證者 Opus 5.5（high，唯讀）。估 3～5 h，實際約 3.5 h（含兩次突變基準逾時的重跑與模型分派不一致的停頓）。

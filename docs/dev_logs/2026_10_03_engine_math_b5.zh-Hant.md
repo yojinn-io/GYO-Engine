@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_03_engine_math_b5 -->
 # Engine Math 基礎統一 B5：Ui 與 ui_editor 改用 GYO::Math
 
 日期：2026-10-03。Owner：Engine（`GYO::Ui`、UiRenderer），連帶 `tools/ui_editor` 與 `object_fps_pvp`。

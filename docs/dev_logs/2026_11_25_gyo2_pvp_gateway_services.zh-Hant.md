@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_pvp_gateway_services -->
 # 2026-11-25 PvP Gateway 移植第 1 段：Gateway 與後面的服務（`v8-product-pvp-gateway`）
 
 Owner：Object_FPS_PVP（產品）。GYO2 主會話開的任務卡（PvP Gateway 移植）。作者 Opus 5.5／high。

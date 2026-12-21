@@ -1,3 +1,4 @@
+<!-- batch: v2-sdl-boundary-scans -->
 # SDL 與層的界線掃描：事前宣告（`v8-arch-gyo2-sdl-boundary-scans`）
 
 任務卡，2026-12-08。修訂 0：寫完，交主會話給使用者核准（動工前核准）。作者 Opus 5.5／high。

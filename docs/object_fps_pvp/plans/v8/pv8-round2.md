@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # pv8-design 第 2 輪：協議壓力點的通道設計
 
 更新：2026-10-30。Owner：`object_fps_pvp`。**狀態：6 項已決定（全部照建議，`pv8-round2-picks`）；已寫進 protocol-v8 並定稿（`pv8-final-approve-round2`）。下一步是 pv8-line 的 A 層。** 起因：`pv8-scope-reopen`、`pv8-design-round2-ultracode`（[HANDOFF](HANDOFF.md)）。需求用典型值（[pv8-requirements](pv8-requirements.md)）。

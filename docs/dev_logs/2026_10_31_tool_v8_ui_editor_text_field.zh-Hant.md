@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_tool_v8_ui_editor_text_field -->
 # 工具 v8：v8-tool-ui-editor-text-field（ui_editor 編輯與預覽 text_field）
 
 日期：2026-10-31。分支 `claude/v8-tool-ui-editor-text-field`（切自 master `80d14f22`）。檔位 high，引擎 Opus 5.5。估 8～12 h，實際約 6 分鐘（00:16～00:22，牆上時間）。

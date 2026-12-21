@@ -1,3 +1,4 @@
+<!-- batch: v2-map-is-map -->
 # 合併前核准：地圖與模式分開（`v8-arch-gyo2-map-is-map`）
 
 日期：2026-12-03。分支 `claude/gyo2-map-is-map`（PR #422，base `gyo2`）。事前宣告：[map-is-map-declaration.zh-Hant.md](map-is-map-declaration.zh-Hant.md)（修訂 2；動工前核准 `v8-arch-gyo2-map-is-map-start-impl`「#422 核准」；Q1～Q6 照推薦 `v8-arch-gyo2-map-is-map-q1-q6`）。紀錄：[dev_log](../../../dev_logs/2026_12_03_gyo2_map_is_map.zh-Hant.md)。

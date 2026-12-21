@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_14_gyo2_initial_value -->
 # GYO2 重建：漏斗工具 `Registrar::InitialValue`（`v8-arch-rebuild`）
 
 日期：2026-11-14。Owner：架構（GYO2 重建會話）。分支 `claude/gyo2-funnel`（從 `claude/gyo2-mechanism` 切出，併入 `gyo2` 與文件分支）。決定：[HANDOFF](../architecture/target/v2/HANDOFF.md) 的 `v8-arch-gyo2-spawn-writer-funnel`、`v8-arch-gyo2-count-reverted-funnel-a`；用法與規則：[System 契約說明頁](../architecture/target/v2/system-contract-page.zh-Hant.md)第 8 節。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_04_engine_math_b6b -->
 # Engine Math 基礎統一 B6b：pvp 表現層改用 GYO::Math
 
 日期：2026-10-04。Owner：`object_fps_pvp`（app_support 與 `SnapshotTimeline`）。

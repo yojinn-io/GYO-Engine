@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_28_gyo2_display_name -->
 # 2026-11-28 玩家的顯示名稱（`v8-arch-gyo2-display-name`）
 
 Owner：顯示名稱的任務卡。分支 `claude/gyo2-display-name-d94fe2`（PR #376，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[display-name-declaration.zh-Hant.md](../architecture/target/v2/display-name-declaration.zh-Hant.md)。

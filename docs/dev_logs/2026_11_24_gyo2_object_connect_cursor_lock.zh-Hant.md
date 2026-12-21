@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_24_gyo2_object_connect_cursor_lock -->
 # 2026-11-24 Object_Connect：拖線時鎖住游標（`v8-product-object-connect-port`）
 
 Owner：產品（Object_Connect）。移植實作卡的後續（使用者「處理掉那個游標問題」）。分支 `claude/gyo2-object-connect-cursor-lock-d5884a`（開向 `gyo2`）。作者 Opus 5.5／high。取捨寫在盤點第 12 節。

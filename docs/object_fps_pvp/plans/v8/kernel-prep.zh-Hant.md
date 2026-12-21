@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # 交接卡：產品線的 kernel 改造前置（`v8-product-kernel-prep`）
 
 建立：2026-11-12（架構師會話）。Owner：`object_fps_pvp`（內容歸產品）。**執行者：架構師開的任務卡**（使用者 2026-11-12：v8 產品會話只處理 v8 版本，改造與產品遷移完成後再接手）。本卡是計畫＋記錄器：現況節由執行的任務卡更新；每批照 AGENTS §14 寫事前宣告（`v8-product-kernel-prep-<批>-declaration.md`）、經使用者核准再開工；完成時 dev_log 與該批同一變更。

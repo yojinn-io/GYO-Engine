@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_27_gyo2_mode_config -->
 # 2026-11-27 模式配置（`v8-arch-gyo2-mode-config`）
 
 Owner：模式配置的任務卡。分支 `claude/gyo2-mode-config-declaration`（PR #367，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[mode-config-declaration.zh-Hant.md](../architecture/target/v2/mode-config-declaration.zh-Hant.md)，結果寫在第 11 節。

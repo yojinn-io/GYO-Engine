@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_kernel_res_changed -->
 # 2026-11-23 Resource 的變更偵測（`v8-arch-gyo2-kernel-res-changed`）
 
 Owner：Kernel（GYO2 主會話開的任務卡）。分支 `claude/gyo2-kernel-res-changed-b8b796`（開向 `gyo2`）。作者 Opus 5.5；宣告的敵對式檢查與合併前的設計審查 Fable 5.2／high（唯讀）。

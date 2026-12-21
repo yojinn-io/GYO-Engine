@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 01 批：計畫、分批與基線
 
 狀態：完成，2026-10-04（PR #39，CI 通過）。先讀 [進度](README.md)、[交接](HANDOFF.md)。

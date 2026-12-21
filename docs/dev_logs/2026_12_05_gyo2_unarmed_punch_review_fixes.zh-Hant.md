@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_unarmed_punch_review_fixes -->
 # 2026-12-05 空手揮拳 #437 審查的處置（`v8-arch-gyo2-unarmed-punch-review-fixes`，宣告修訂 21）
 
 Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `claude/gyo2-punch-review-fixes`（從 `origin/gyo2` `c695e4a38` 開；#437 已合併 `60007b475`）。作者 Opus 5.5／high。宣告：[unarmed-punch-declaration.zh-Hant.md](../architecture/target/v2/unarmed-punch-declaration.zh-Hant.md) 修訂 21。

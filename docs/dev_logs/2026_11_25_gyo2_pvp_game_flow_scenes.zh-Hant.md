@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_pvp_game_flow_scenes -->
 # 2026-11-25 遊戲流程框架第 1 段：主菜單與場景切換（`v8-product-pvp-game-flow`）
 
 Owner：產品（Object_FPS_PVP）＋`sdl_window` 的 runner。GYO2 主會話開的任務卡（遊戲流程框架）。作者 Opus 5.5／high。

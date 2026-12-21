@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # v8 工具：voxel 地圖編輯器（`v8-tool-voxel-map-editor`）
 
 更新：2026-11-05（`v8-tool-voxel-map-plan`）。Owner：新工具 `voxel_map_editor`（編輯器、格子格式、build）；Engine（建置產物的格式與讀取器）；framework（3D 預覽元件，owner 是架構會話）；`object_fps_pvp`（arena v2、step-up）。記錄器是 [voxel-map-editor-HANDOFF.md](voxel-map-editor-HANDOFF.md)（2026-11-05 以前在工具線的 [HANDOFF](HANDOFF.md)），工具線的總覽在 [README](README.md)。

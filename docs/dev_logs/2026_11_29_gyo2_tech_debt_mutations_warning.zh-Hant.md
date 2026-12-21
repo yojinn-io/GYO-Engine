@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_29_gyo2_tech_debt_mutations_warning -->
 # 2026-11-29 技術負債兩件：突變的 find 對不上、`Render.cpp:225` 的初始化警告（`v8-arch-gyo2-tech-debt-mutations-warning`）
 
 Owner：「任務卡」技術負債兩件（GYO2 重構主會話開）。分支 `claude/gyo2-tech-debt-mutations-warning`（開向 `gyo2`，base `2e4706b8`）。作者 Opus 5.5／high。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_14_gyo2_strict_order -->
 # GYO2 重建：歧義的嚴格模式 `Registrar::RequireExplicitOrder`（`v8-arch-gyo2-strict-order`）
 
 日期：2026-11-14。Owner：架構（GYO2 重建線，架構師會話開出的任務卡）。分支 `claude/gyo2-strict-order-48a0e6`（從 `gyo2` 的 051d686c 切出）。根據：使用者核准當作「基礎的 System 契約」的圖二 `docs/architecture/target/v2/diagrams/control-plane-revised.svg` 的歧義框「嚴格模式（選用）：啟動錯誤」；重構稿 M3b（`rebuild-concept.zh-Hant.md` 1.6 節：「升成啟動錯誤」是選用的，由要它的那一層開）；先例 `Registrar::RequireExplicitZones`（`v8-arch-gyo2-zone-default-b`）。

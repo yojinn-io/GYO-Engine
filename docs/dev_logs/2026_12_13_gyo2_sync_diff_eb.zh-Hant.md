@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_13_gyo2_sync_diff_eb -->
 # 2026-12-13 同步差分 E-b：Engine 從型別的欄位生成無損 codec（`v8-arch-gyo2-sync-diff`）
 
 Owner：任務卡「同步差分」（主會話開）。分支 `claude/gyo2-sync-diff-eb`（從 `4b83f8933` 開，還沒開 PR）。作者 Opus 5.5／high。宣告：[net-sync-diff-eb-declaration.zh-Hant.md](../architecture/target/v2/net-sync-diff-eb-declaration.zh-Hant.md)（修訂 1，`df8823d0a`）。

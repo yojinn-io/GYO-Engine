@@ -1,3 +1,4 @@
+<!-- batch: v2-inventory-i4-search -->
 # 合併前核准：翻找（`v8-arch-gyo2-inventory-i4-search`）
 
 日期：2026-12-11。分支 `claude/gyo2-inventory-i4-search-115668`（draft PR #475，base `gyo2`，已 merge 跟上 `d07f14b91`）。事前宣告：[inventory-i4-search-declaration.zh-Hant.md](inventory-i4-search-declaration.zh-Hant.md)（修訂 7 動工前核准「核准 #476 #475 動工」；實作後修訂 8）。經過與證據：[dev_log](../../../dev_logs/2026_12_10_gyo2_inventory_i4_search.zh-Hant.md)。

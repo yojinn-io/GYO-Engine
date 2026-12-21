@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_framework_rework_engine_access -->
 # framework 整改：v8-framework-engine-access（framework 可用任何 Engine 模組、共通功能先放 framework）
 
 日期：2026-11-01。分支 `claude/framework-rework`。上段（Design Invariants 與其守衛）。実装者：主會話 Opus 5.5／high；§14.4 検証者：Fable 5.1／high（使用者同意）。估 3～5 h，實際約 3.5 h（含因 PR #132 重做的約 1 h）。

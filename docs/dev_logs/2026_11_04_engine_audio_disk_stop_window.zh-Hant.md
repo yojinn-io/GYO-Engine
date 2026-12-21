@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_04_engine_audio_disk_stop_window -->
 # Engine audio：`audio_sdl.disk` 停止 frame 偶發失敗的修正
 
 日期：2026-11-04。批次代號 `v8-engine-audio-disk-stop-window`。**完成**（判定變更經使用者核准，AGENTS §14.4；CI 等 PR）。計畫見 [audio 計畫](../architecture/plans/audio/README.md)。

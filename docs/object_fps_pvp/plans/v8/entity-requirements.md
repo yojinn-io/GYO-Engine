@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # 實體需求問卷：迷你塔科夫的實體種類、數量與歸屬
 
 更新：2026-11-01（`v8-product-tarkov-requirements`）。Owner：`object_fps_pvp`。**狀態：全照典型值（`v8-product-entity-req-typical-values`，2026-11-01）；之後可以逐題改。第 7 節是主會話的建議，待確認。** 起因：架構例行掃描開出的「PvP Match 的實體資料模型」卡（`v8-product-entity-model`，[HANDOFF](HANDOFF.md)）；使用者 2026-11-01 決定迷你塔科夫是 `object_fps_pvp` 的演進（README「未決事項」a），要在第一個非玩家實體進來前把資料模型定好。

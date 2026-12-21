@@ -1,3 +1,4 @@
+<!-- batch: v2-ui-node-model-research -->
 # UI 元素在 runtime 該不該是實體：研究（`v8-research-ui-node-model`）
 
 2026-12-10 新建。Owner：研究卡（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1210-ui-node-model-research`）。作者 Opus 5.5／high。**只研究、不實作**；`gyo.ui` 的格式與程式碼都不改。給使用者的選項在第 7 節，推薦在第 8 節。

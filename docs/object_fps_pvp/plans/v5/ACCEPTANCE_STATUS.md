@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # PvP v5 驗收狀態與回報表
 
 更新：2026-10-03。Owner：`object_fps_pvp`。**完整驗收已通過（macOS）；v5升格為穩定基線，見[STABLE_BASELINE](STABLE_BASELINE.md)。**

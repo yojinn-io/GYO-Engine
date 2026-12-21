@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 06 批：pvp 改經 Engine 取得輸入（第11項的產品端）
 
 狀態：完成（2026-10-05；見 [dev_log](../../../dev_logs/2026_10_05_pvp_v6_batch06.zh-Hant.md)）。依賴 Engine IP-1 與第 04 批完成。

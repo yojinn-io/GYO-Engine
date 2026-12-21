@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_pvp_v8_seq_narrow -->
 # PvP v8：pv8-seq-narrow（序號欄位縮窄成 uint32、刪 match_id、預留號碼）
 
 日期：2026-10-30。分支 `claude/pvp-v8-pv8-line`。檔位 high（大小釘局部 xhigh）｜Opus 5.5；§14.4 的審查者 Sonnet 5.5。

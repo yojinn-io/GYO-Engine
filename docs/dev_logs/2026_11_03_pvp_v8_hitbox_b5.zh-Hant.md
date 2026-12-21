@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_03_pvp_v8_hitbox_b5 -->
 # PvP v8：v8-product-hitbox-b5（A2：Client 畫的骨骼與 Match 判定的骨骼差多少）
 
 日期：2026-11-03。分支 `claude/pvp-v8-after-pv8`。上段｜Opus 5.5／high。估時 2～3 h，實際約 1 h。

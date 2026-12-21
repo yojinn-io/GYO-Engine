@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # PvP v7.1 LAN 場次手冊（lan15-windows）
 
 更新：2026-10-29。Owner：`object_fps_pvp`。規則：[lan15-declaration.md](lan15-declaration.md)（第 2.1 版，D236、D237）。這份手冊只寫怎麼做；判定以宣告為準，兩者不一致時以宣告為準。比照 [v7 的手冊](../v7/LAN_TEST.md)。

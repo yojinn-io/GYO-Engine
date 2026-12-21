@@ -1,3 +1,4 @@
+<!-- batch: v2-audio-review -->
 # 重審報告與事前宣告：audio（`v8-arch-gyo2-audio-review`）
 
 更新：2026-11-22（修訂 2；動工前核准）。Owner：架構（GYO2 主會話開的任務卡 `gyo2-audio-review`）。**狀態：動工前核准（使用者 2026-11-22）。使用者說「開始」之前不改程式。**

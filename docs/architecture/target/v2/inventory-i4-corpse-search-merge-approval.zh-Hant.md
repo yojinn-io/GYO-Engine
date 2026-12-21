@@ -1,3 +1,4 @@
+<!-- batch: v2-inventory-i4-corpse-search -->
 # 合併前核准：翻找認屍體（`v8-arch-gyo2-inventory-i4-corpse-search`）
 
 日期：2026-12-16。分支 `claude/intelligent-bun-6820e6`（draft PR #504，base `gyo2`，已 merge 跟上 `46168d84b`，含 #503、#506）。事前宣告：[inventory-i4-corpse-search-declaration.zh-Hant.md](inventory-i4-corpse-search-declaration.zh-Hant.md)（修訂 2 已核准，修訂 3 記核准；Q1＝A）。經過與證據：[dev_log](../../../dev_logs/2026_12_16_gyo2_inventory_i4_corpse_search.zh-Hant.md)。

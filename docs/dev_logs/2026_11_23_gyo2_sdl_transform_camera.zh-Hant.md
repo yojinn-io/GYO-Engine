@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_sdl_transform_camera -->
 # 2026-11-23 `transform` 與 `camera` Module（SDL 線子批 X1，`v8-arch-gyo2-sdl-transform-camera`）
 
 Owner：架構（GYO2 主會話開的任務卡）。分支 `claude/youthful-mcnulty-8c4678`（開向 `gyo2`）。作者 Opus 5.5。

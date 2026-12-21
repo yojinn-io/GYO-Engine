@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # 05 驗收 runner 同時啟動 Match 與 Gateway 的競態
 
 狀態：已解決（驗收器修正）。發現與修正：2026-10-02。Owner：`object_fps_pvp`。

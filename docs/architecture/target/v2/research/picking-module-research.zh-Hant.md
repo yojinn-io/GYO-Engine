@@ -1,3 +1,4 @@
+<!-- batch: v2-picking-module-research -->
 # 指標交互（picking）Module：研究（`v8-research-picking`）
 
 2026-12-10 新建。Owner：研究卡（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1210-picking-module-research`、`-1210-474-i4-ui-q1-picking-module`、`-1210-472-drop-pointer-half`）。作者 Opus 5.5／high。**只研究、不實作**；要使用者決定的問題在第 9 節，分批與估時在第 8 節。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_27_engine_os_path_utf8_sweep -->
 # Engine os-path-utf8-sweep：剩下的窄字串路徑改 UTF-8
 
 日期：2026-10-27。**完成**：Red 的 L1 如預期（[run 40431320545](https://github.com/yojinn-io/GYO-Engine/actions/runs/40431320545)，`f86f8e00`）；Green 的 L1 （[run 40433158383](https://github.com/yojinn-io/GYO-Engine/actions/runs/40433158383)，`bfea4f6b`）全部成功；windows-x64 上 Red 那次失敗的 6 項（engine_tests、object_fps_pvp.cpu、match_ingress_cli、gyo_ui_editor.core、content_cli、preview）都通過，ctest 95／95。

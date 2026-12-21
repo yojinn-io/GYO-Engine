@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_12_arch_j17_scanner -->
 # 架構 v8：v8-arch-j17-scanner（J-17 掃描器：(c) 區來源檔的文字守衛、清單契約 v1、pvp 基線）
 
 日期：2026-11-12。Owner：架構（J-17 掃描器線，架構師開出的並行線）。計畫與記錄器：[交接卡 j17-scanner.zh-Hant.md](../architecture/plans/kernel/j17-scanner.zh-Hant.md)（判定門檻與基線清單在卡上，架構師 2026-11-12 核定）。PR：[#192](https://github.com/yojinn-io/GYO-Engine/pull/192)。

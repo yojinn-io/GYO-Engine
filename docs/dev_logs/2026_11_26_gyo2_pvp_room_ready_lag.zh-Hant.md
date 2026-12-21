@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_26_gyo2_pvp_room_ready_lag -->
 # 2026-11-26 房間裡「準備」按不下去的調查（`v8-product-pvp-room-ready-lag`）
 
 Owner：產品（Object_FPS_PVP）。GYO2 主會話轉來的使用者實機回報，遊戲流程框架任務卡處理。作者 Opus 5.5／high。

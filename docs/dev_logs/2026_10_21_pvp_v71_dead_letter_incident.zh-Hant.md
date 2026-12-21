@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_21_pvp_v71_dead_letter_incident -->
 # PvP v7.1 dead-letter-position＋incident-close：死信維持兩份契約，兩份事故紀錄結案
 
 日期：2026-10-20～21。**完成**（dead-letter-position：計畫 `34c7756`、守衛 `572cc39`、結案 `8ecfe17`；incident-close `786115a`；四層總表 `71f550e`；只改文件與一個 Go 守衛）。

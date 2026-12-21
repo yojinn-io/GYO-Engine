@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_19_gyo2_mutation_prune -->
 # Kernel 突變清單的盤點與退役（`v8-arch-gyo2-mutation-prune`）
 
 日期：2026-11-18～19。分支 `claude/gyo2-mutation-prune-19c247`（從 `8b912a1e`；第 2 步前合併 `origin/gyo2` `f48af791`，即第 2 批 PR #244 合併後）。**狀態：第 2 步、第 3 步完成（清單 777 → 714 → 663），PR #246 已合併（27e2404b）；後續「空 expect」另開分支 `claude/gyo2-empty-expect`。**

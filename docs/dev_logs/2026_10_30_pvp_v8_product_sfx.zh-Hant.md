@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_pvp_v8_product_sfx -->
 # v8-product-sfx：PvP 的音效
 
 日期：2026-10-30。**完成到 PR**：音效已接上，L1、突變、使用者試聽與戰鬥短測完成；產品 L2 沒有執行（宣告草案未核准）。Engine 部分見 [audio 計畫](../architecture/plans/audio/README.md)。v8 計畫（`docs/object_fps_pvp/plans/v8/`）由產品會話同步，本批不改。

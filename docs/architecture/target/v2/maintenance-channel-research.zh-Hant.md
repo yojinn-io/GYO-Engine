@@ -1,3 +1,4 @@
+<!-- batch: v2-maintenance-channel-research -->
 # 研究：Engine 要不要留「維修通道」（`v8-arch-gyo2-maintenance-channel-research`）
 
 更新：2026-12-01（修訂 1）。Owner：Kernel（GYO2 主會話開出的研究卡）。**狀態：使用者已定 A'（第 8.1 節，HANDOFF `v8-arch-gyo2-maintenance-channel-a-prime`）；第 10 節是「維修通道 Module」新批宣告的材料。本卡不改程式。**

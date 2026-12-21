@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # 架構評估請求：動畫事件 → 聲音的對應由誰持有（`v8-tool-anim-event-sound-request`）
 
 日期：2026-11-04。提出：v8 工具線（audio_editor 的會話）。交給：架構師（例行架構掃描的會話）。

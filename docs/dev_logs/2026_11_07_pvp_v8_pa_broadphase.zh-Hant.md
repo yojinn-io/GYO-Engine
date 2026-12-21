@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_07_pvp_v8_pa_broadphase -->
 # PvP v8：v8-product-pa-broadphase（牆的查詢改用 StaticAabbGrid，撤掉 1024 上限）
 
 日期：2026-11-07。分支 `claude/pvp-v8-pa-broadphase`。主會話 Opus 5.5／high；審查者 Opus（engine-grid 會話）；驗證者 Fable／xhigh（general-purpose 子 agent，唯讀）。估 6～10 h。

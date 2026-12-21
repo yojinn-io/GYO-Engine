@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_03_pvp_v8_match_entity_split -->
 # PvP v8：v8-product-match-entity-split（Match 內部拆成實體元件欄與輸入來源欄）
 
 日期：2026-11-03。分支 `claude/gifted-khorana-d38ac5`（entity-line）。檔位 high、S3／S5 局部 xhigh；上段（Architecture 判斷、DI 守衛測試）；實作者主會話 Fable 5.1、審查者 `xhigh-reviewer` Opus 5.5 xhigh、§14.4 檢證者未用到（沒有判定變更）。事前宣告：[v8-product-match-entity-split-declaration](../object_fps_pvp/plans/v8/v8-product-match-entity-split-declaration.md)（已同意）。估 14～20 h，實際約 7 h（含審查、33 個突變重跑與一次停下的等待）。

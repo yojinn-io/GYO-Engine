@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_sdl_plugins_base -->
 # 2026-11-23 SDL 線子批 P：`plugins/` 的建置基礎（`v8-arch-gyo2-sdl-p`）
 
 Owner：架構（`plugins/sdl*`）。GYO2 主會話開的任務卡（使用者「開 P、I」）。分支 `claude/gyo2-sdl-p-plugins-9ed786`（開向 `gyo2`）。作者 Opus 5.5／high。

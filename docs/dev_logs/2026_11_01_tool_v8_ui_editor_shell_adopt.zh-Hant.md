@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_tool_v8_ui_editor_shell_adopt -->
 # 工具 v8：v8-tool-ui-editor-path-dialog-adopt＋v8-tool-ui-editor-shell-adopt（T1＋T3a）
 
 日期：2026-11-01。分支 `claude/v8-tool-framework-rework`（已併 master `3954f7e7`＝PR #127 與 `d4a79c4a`＝PR #130）。

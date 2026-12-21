@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_09_gyo2_animation_judge_set_mutants -->
 # 2026-12-09 GYO2 動畫 Profile：完整突變重跑的兩條 survived（`[tp-judge-set]`）
 
 批次：v8-arch-gyo2-animation-profile（PR #462），完整突變重跑之後的處置。

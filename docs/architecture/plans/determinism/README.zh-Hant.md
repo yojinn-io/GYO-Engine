@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-determinism -->
 # 決定性的等級與守衛擴張（`v8-arch-determinism-levels`）
 
 更新：2026-11-11。Owner：Engine（架構）。任務卡由架構師會話（例行架構掃描）於 2026-11-10 開出，起因是使用者在 side chat 提出

@@ -1,3 +1,4 @@
+<!-- batch: v2-player-bundle -->
 # player bundle 單一出處＋`CorpseMatch` 改用 `PlayedMatch`——事前宣告（`v8-arch-gyo2-player-bundle`）
 
 任務卡 2026-12-12（主會話開；決定 HANDOFF `v8-arch-gyo2-1212-open-four-followup-cards`，使用者原話「又是收卡了才發現有後續，4張卡開了」，提案卡 task_55251031）。範圍＝背包線 I4 純淨 Code Review 留下、#483 B0 判「另開一張卡」的兩件：

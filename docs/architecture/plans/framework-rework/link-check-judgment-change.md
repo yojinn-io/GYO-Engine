@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-rework -->
 # framework 連結檢查的判定變更（回歸修補，已核准）
 
 日期：2026-11-01。依 AGENTS.md §14.3（缺陷的處理）與 §14.4（Design Invariants 的守衛判定變更）提出。

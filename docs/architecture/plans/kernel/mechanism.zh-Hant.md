@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 機制設計稿：把 Bevy 的抽象能力帶入 GYO
 
 更新：2026-11-11。Owner：架構（架構師會話）。**性質：設計稿 v0.1，概念基準，未定案、未開工。**

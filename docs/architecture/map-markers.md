@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-map-markers -->
 # Map markers (gyo.map_markers)
 
 Owner: Engine (`engine/map_markers` → `GYO::MapMarkers`; `engine/map_markers/include/engine/map_markers/MapMarkers.hpp`).

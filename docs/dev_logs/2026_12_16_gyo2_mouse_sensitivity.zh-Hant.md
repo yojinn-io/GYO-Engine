@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_16_gyo2_mouse_sensitivity -->
 # 2026-12-16 滑鼠靈敏度（`v8-arch-gyo2-mouse-sensitivity`）
 
 Owner：Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-mouse-sensitivity-11add8`（開向 `gyo2`，draft PR #521）。模型／檔位：實作 Opus 5.5／high。

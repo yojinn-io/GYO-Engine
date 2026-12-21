@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_16_gyo2_asset_loader_deps -->
 # 2026-12-16 loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`）
 
 Owner：Engine（asset、timeline）＋ Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-asset-loader-deps-14b34e`（開向 `gyo2`，draft PR #523）。模型／檔位：實作 Opus 5.5／high。

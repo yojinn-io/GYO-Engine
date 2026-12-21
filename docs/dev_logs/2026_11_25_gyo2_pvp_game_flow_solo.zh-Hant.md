@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_pvp_game_flow_solo -->
 # 2026-11-25 遊戲流程框架第 2 段：單人（`v8-product-pvp-game-flow`）
 
 Owner：產品（Object_FPS_PVP）。GYO2 主會話開的任務卡（遊戲流程框架）。作者 Opus 5.5／high。分支疊在第 1 段（#346）上。

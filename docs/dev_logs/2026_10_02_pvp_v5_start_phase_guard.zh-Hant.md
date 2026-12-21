@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_02_pvp_v5_start_phase_guard -->
 # PvP v5 第03批：A1低幀率守門與暫緩結案
 
 日期：2026-10-01～10-02。Owner：object_fps_pvp。

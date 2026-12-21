@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_hitbox_data_pose -->
 # PvP v8：v8-product-hitbox-data-pose（D2：Client 與 Match 共用姿勢組合）
 
 日期：2026-11-01。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5。估時 4～6 h，實際約 1.5 h。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-big-map -->
 # 大地圖 engine-format：區塊地圖格式與標記層（`v8-arch-big-map-engine-format`）
 
 更新：2026-11-06。Owner：Engine（`GYO::VoxelMesh`、新 `GYO::MapMarkers`；`GYO::Collision` 只改契約文件的 RC）。

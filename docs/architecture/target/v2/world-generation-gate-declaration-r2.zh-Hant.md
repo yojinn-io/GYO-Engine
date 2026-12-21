@@ -1,3 +1,4 @@
+<!-- batch: v2-world-generation-gate -->
 # 事前宣告 修訂 2：World 轉換協議（`v8-arch-gyo2-world-generation-gate`，PR #527）
 
 2026-12-18 新建。Owner：net Module（「任務卡」World 世代閘門）。**狀態：使用者 2026-12-18 核准（「核准 #527 宣告修訂 2」，`bd022c21b`，HANDOFF `-1218-527-r2-approved`）；敵對檢查修訂 1 的 Q8、Q9 使用者已定（`-1218-527-q8-worldswap`、`-1218-527-q9-refuse-world`，gyo2 `b6f32fa45`）。動工中（S10 起）。**

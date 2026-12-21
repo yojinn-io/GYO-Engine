@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_06_gyo2_performance_overlay_restyle -->
 # 2026-12-06 效能 HUD 照 Metal HUD 重排樣式（`v8-arch-gyo2-performance-overlay-restyle`）
 
 Owner：「任務卡」效能 HUD 照 Metal HUD 重排樣式（架構師開的卡）。分支 `claude/gyo2-perf-hud-restyle`（PR 開向 `gyo2`）。作者 Opus 5.5／high。宣告：[performance-overlay-restyle-declaration.zh-Hant.md](../architecture/target/v2/performance-overlay-restyle-declaration.zh-Hant.md)（第 10 節是核准後的修訂）；Module 頁：[performance-overlay.zh-Hant.md](../architecture/target/v2/performance-overlay.zh-Hant.md)。

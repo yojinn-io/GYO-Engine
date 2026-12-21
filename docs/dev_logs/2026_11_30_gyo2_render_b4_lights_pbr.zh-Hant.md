@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_30_gyo2_render_b4_lights_pbr -->
 # 2026-11-30 渲染管線線 B4：光與 PBR（`v8-arch-gyo2-render-b4`）
 
 Owner：渲染管線線 B4 的卡片。分支 `claude/gyo2-render-b4`（從 `gyo2`），PR #396（base `gyo2`）。作者 Opus 5.5／high。宣告：[渲染管線宣告](../architecture/target/v2/render-pipeline-declaration.zh-Hant.md)第 19 節（19.12 是實作時補上的、19.13 是審查之後的修訂 1、19.14 是交使用者的新題）。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # dead-letter-position：確認 D57（計畫，第 1 版）
 
 - 狀態：**結案**（D145 選 (a+)；四平台 L1 通過，run 39441359248；第 5 節）。

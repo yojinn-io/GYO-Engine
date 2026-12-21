@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_29_pvp_v8_plan_sync -->
 # PvP v8：v8-plan-sync（範圍、順序、分批、檔位與引擎）
 
 日期：2026-10-29。分支 `claude/pvp-v8-plan-sync`（從 origin/master `62fd7ebf`）。檔位 medium，引擎 Opus 5.5。

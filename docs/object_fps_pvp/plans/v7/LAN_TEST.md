@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7 -->
 # PvP v7 LAN 聯機測試手冊
 
 更新：2026-10-15（補上第 16 批 L2 的結果）。Owner：`object_fps_pvp`。來源：lan-kit-v7（[HANDOFF](HANDOFF.md) 的 D81）。比照 [v6 的手冊](../v6/LAN_TEST.md)。

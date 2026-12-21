@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_03_gyo2_map_is_map -->
 # 2026-12-03 地圖與模式分開（`v8-arch-gyo2-map-is-map`）
 
 Owner：「任務卡」地圖與模式分開（主會話 2026-12-03 開）。分支 `claude/gyo2-map-is-map`（PR #422，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[map-is-map-declaration.zh-Hant.md](../architecture/target/v2/map-is-map-declaration.zh-Hant.md)（修訂 2，`e991bee4`）。

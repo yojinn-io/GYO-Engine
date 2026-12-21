@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-input-and-present -->
 # ip3c 判定變更提案（AGENTS §14.4 的 1～5，第 3 版，D34；獨立核對 3 輪後定稿）
 
 - 狀態：**已核准**（D35，2026-10-22）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_hit_clip_by_part -->
 # PvP v8：v8-product-hit-clip-by-part（P1：受擊動作依部位）
 
 日期：2026-11-01。分支 `claude/pvp-v8-after-pv8`。上段｜實装者 Opus 5.5／high；審查者 Opus 5.5／xhigh（`xhigh-reviewer`）。估時 4～6 h，實際約 2 h。

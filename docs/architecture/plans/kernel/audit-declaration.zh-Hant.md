@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 事前宣告：`v8-arch-kernel-audit`（現有模組對規格的審查）
 
 更新：2026-11-11。Owner：架構（架構師會話）。**狀態：完成。五條判定成立（對抗複核 4/5）；報告 audit.zh-Hant.md。**

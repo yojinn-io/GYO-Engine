@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-result-unification -->
 # GYO Assert／Result 統一計畫（核准版）
 
 核准：2026-10-04。Owner：Engine（`engine/base`，R1 起為 `GYO::Base`）。進度見 [README](README.md)，紀錄見 [HANDOFF](HANDOFF.md)。

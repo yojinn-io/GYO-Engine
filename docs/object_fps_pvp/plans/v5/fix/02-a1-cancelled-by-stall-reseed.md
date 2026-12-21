@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # 02 stall reseed 使 A1 在整個 epoch 失效（開局卡頓）
 
 狀態：**已解決（已被[08](./08-a1-clock-drift.md)取代：2026-10-02以持續相位追蹤＋token bucket worker處理，PR #11合併為`bec86b7`；第03批結案驗收通過）**。Owner：`object_fps_pvp`。

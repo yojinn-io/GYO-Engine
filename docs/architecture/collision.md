@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-collision -->
 # Collision: the static broadphase
 
 Owner: Engine (`engine/collision` → `GYO::Collision`; `engine/collision/include/engine/collision/StaticAabbGrid.hpp`).

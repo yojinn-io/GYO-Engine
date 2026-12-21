@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_engine_audio_control_live -->
 # 2026-10-31 控制層在 SDL 上的驗證與收尾（`v8-engine-audio-control-live`）
 
 Owner：Engine（`GYO::Audio`、`GYO::AudioBackendSDL`）。計畫：[CONTROL](../architecture/plans/audio/CONTROL.md)。契約：[audio.md](../architecture/audio.md)。

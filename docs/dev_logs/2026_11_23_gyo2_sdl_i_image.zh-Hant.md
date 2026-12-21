@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_sdl_i_image -->
 # 2026-11-23 GYO2：SDL 線子批 I（image Module＋stb_image adapter）
 
 批次代號：`v8-arch-gyo2-sdl-i`。分支 `claude/gyo2-sdl-i-image-c86adf`（從 `gyo2` dd09651a）。任務卡 `gyo2-sdl-i-image`，主會話「[GYO2][不良少年]新架構重構」開的卡（使用者「開 P、I」）。根據：[SDL 總宣告](../architecture/target/v2/sdl-declaration.zh-Hant.md)修訂 21 第 10 節的 I（使用者 2026-11-23「SDL 照建議核准」，`v8-arch-gyo2-sdl-declaration-approved`）、[asset 宣告](../architecture/target/v2/asset-declaration.zh-Hant.md) 5.4、5.11、第 13 節；`v8-arch-gyo2-sdl-q2-ufbx-stb-module`。新 AGENTS（#296）下不另寫事前宣告，卡片的取捨寫在頁的第 5 節。頁：[image.zh-Hant.md](../architecture/target/v2/image.zh-Hant.md)。

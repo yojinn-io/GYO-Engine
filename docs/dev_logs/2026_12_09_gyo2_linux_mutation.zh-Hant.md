@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_09_gyo2_linux_mutation -->
 # 2026-12-09 在 Linux 主機的 docker 容器裡跑突變的完整重跑（`v8-arch-gyo2-linux-mutation`）
 
 Owner：「任務卡」Linux 突變（GYO2 主會話 2026-12-09 開）。分支 `claude/gyo2-linux-mutation-06605d`（從 gyo2 `1a48982a8` 開，開向 `gyo2`），PR #466。實作 Opus 5.5／high。

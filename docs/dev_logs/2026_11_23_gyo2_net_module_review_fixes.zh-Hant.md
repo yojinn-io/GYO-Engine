@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_net_module_review_fixes -->
 # 2026-11-23 網路 Module：PR-1 合併前設計審查的修正（v8-arch-gyo2-net-module）
 
 - **Owner**：架構（GYO2 主會話「[GYO2][不良少年]新架構重構」開出的任務卡 `gyo2-net-module`）。

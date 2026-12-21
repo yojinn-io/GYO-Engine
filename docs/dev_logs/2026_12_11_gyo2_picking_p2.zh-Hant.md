@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_11_gyo2_picking_p2 -->
 # 2026-12-11 picking P2：World 端 `world_picking`（`v8-arch-gyo2-picking-p2`）
 
 Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1211-merge-476-495-491` 一列裡的開卡）。分支 `claude/gyo2-picking-p2-12da5b`（開向 `gyo2`，draft PR #496）。作者 Opus 5.5／high。宣告：[picking-p2-declaration](../architecture/target/v2/picking-p2-declaration.zh-Hant.md)（修訂 1）。

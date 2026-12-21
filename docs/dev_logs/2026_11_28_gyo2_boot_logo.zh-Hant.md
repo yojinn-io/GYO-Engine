@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_28_gyo2_boot_logo -->
 # 2026-11-28 Engine 的啟動 Logo（`v8-arch-gyo2-boot-logo`）
 
 Owner：「任務卡」啟動 Logo（由 GYO2 重建主會話開出）。分支 `claude/gyo2-boot-logo`（draft PR #383，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[boot-logo-declaration.zh-Hant.md](../architecture/target/v2/boot-logo-declaration.zh-Hant.md)（修訂 1、修訂 2）；Module 頁：[boot-logo.zh-Hant.md](../architecture/target/v2/boot-logo.zh-Hant.md)。

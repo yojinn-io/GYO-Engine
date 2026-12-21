@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_16_gyo2_inventory_i4_corpse_search -->
 # 2026-12-16 翻找認屍體（`v8-arch-gyo2-inventory-i4-corpse-search`）
 
 Owner：「任務卡」翻找認屍體（GYO2 主會話開的卡）。分支 `claude/intelligent-bun-6820e6`（開向 `gyo2`，draft PR #504）。作者 Opus 5.5／high。宣告：[inventory-i4-corpse-search-declaration](../architecture/target/v2/inventory-i4-corpse-search-declaration.zh-Hant.md)（修訂 3）。

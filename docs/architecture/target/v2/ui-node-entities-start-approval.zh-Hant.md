@@ -1,3 +1,4 @@
+<!-- batch: v2-ui-node-entities -->
 # 動工前核准頁：UI 元素載入後每個一個實體（`v8-arch-gyo2-ui-node-entities`）
 
 2026-12-10（修訂 1：加第 8 點外觀預設值放資料、B4 批、78 h）。宣告：[ui-node-entities-declaration.zh-Hant.md](ui-node-entities-declaration.zh-Hant.md)。研究：[research/ui-node-model-research.zh-Hant.md](research/ui-node-model-research.zh-Hant.md)（使用者選 B，HANDOFF `v8-arch-gyo2-1210-482-ui-node-model-b`）。上段（`GYO::Ui`／`GYO::WorldUi` 的公開型別、Design Invariants、節點模型）。

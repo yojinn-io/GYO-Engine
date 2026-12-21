@@ -1,3 +1,4 @@
+<!-- batch: v2-os-wait -->
 # 事前宣告：core/time 的等待改呼叫 core/os（`v8-arch-gyo2-os-wait`）
 
 更新：2026-11-21（修訂 3）。Owner：架構（GYO2 主會話「[GYO2][不良少年]新架構重構」開出的任務卡）。

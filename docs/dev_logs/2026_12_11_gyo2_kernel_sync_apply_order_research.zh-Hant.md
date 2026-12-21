@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_11_gyo2_kernel_sync_apply_order_research -->
 # 2026-12-11 Kernel 同步點套用延遲指令的順序：研究（`v8-arch-gyo2-kernel-sync-apply-order`）
 
 Owner：研究卡（GYO2 重建主會話開出；使用者 2026-12-11 在主會話說「現在開研究卡」）。分支 `claude/gyo2-kernel-sync-apply-order-research`（開向 `gyo2`）。作者 Opus 5.5／high。研究頁：[kernel-sync-apply-order-research.zh-Hant.md](../architecture/target/v2/research/kernel-sync-apply-order-research.zh-Hant.md)。

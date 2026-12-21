@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_tool_v8_ui_ime_observe -->
 # 工具 v8：v8-tool-ui-ime-observe（輸入法檢測）
 
 日期：2026-10-30。分支 `claude/v8-tool-ui-ime-observe`（[PR #111](https://github.com/yojinn-io/GYO-Engine/pull/111)）。檔位 medium，引擎 Opus 5.5。估 2～4 h＋實機一次；Mac 端實際約 1.5 h，Windows 場次約 2 分鐘的操作。

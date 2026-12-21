@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # IU-3 的 Build Graph Delta（`v8-input-ui-adapter-pvp-build`）
 
 更新：2026-11-01。**狀態：已同意**（`v8-input-ui-adapter-pvp-build-form`，2026-11-01，使用者：「同意 (a)」）。DI 1 改寫的條文全文在 IU-3 的事前宣告交使用者核准。起草：v8-input-ui-adapter 推動會話（使用者 2026-11-01 決定 IU-1、IU-3 由本會話執行）。卡：`docs/object_fps_pvp/plans/v8/input-ui-adapter-card.md`（分支 `claude/pvp-v8-after-pv8`，commit `9725f9d9`）。查證的基準：master `654df310`。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_namespace_root -->
 # 2026-11-22 namespace 的根統一＋守衛（`v8-arch-gyo2-namespace-root`）
 
 Owner：架構（GYO2 主會話開的任務卡）。分支 `claude/gyo2-namespace-root-c22a63`（draft PR #266，base `gyo2`）。實作者 Opus 5.5／high；敵對式檢查 Fable 5.2／high（唯讀）。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v4 -->
 # PvP v4 穩定基線
 
 升格日期：2026-09-28。Owner：`object_fps_pvp`。

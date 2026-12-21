@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # pv8-design：pv8 契約的設計（蹲下、衝刺）
 
 更新：2026-10-29（第 3 版：依 v8-product-ads-cancel 取消 ADS、改寫蹲跳規則）；第 2 版（pv8-design-air-calibration）、第 1 版同日。Owner：`object_fps_pvp`。**狀態：第 1 輪（蹲下與衝刺）完成，2026-10-30 定稿後因 `pv8-scope-reopen` 重開；新範圍的設計見 [pv8 需求問卷](pv8-requirements.md) 之後的第 2 輪。** 本文件之後只作設計紀錄；條文以 protocol-v8 為準。

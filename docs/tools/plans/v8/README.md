@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # v8 工具線計畫（④）
 
 更新：2026-10-30（`v8-tool-plan`）。Owner：三個工具各自的 owner（見各節）；本文件是 v8 ④ 的規劃，產品的 v8 計畫在 [object_fps_pvp v8 README](../../../object_fps_pvp/plans/v8/README.md)。

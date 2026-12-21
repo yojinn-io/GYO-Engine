@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_19_gyo2_mutation_volume_research -->
 # 2026-12-19 突變量過大的研究（`v8-arch-gyo2-mutation-volume`）
 
 Owner：架構（GYO2 主會話開的研究卡，和「任務卡」harness 調整 #528 一起做）。分支 `claude/gyo2-mutation-volume-research-c83726`（開向 `gyo2`，只改文件）。模型／檔位：本卡 Opus 5.5／high；讀外部文件的四個 web-fetch 子 agent 用 Opus／medium。

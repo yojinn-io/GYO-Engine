@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_17_gyo2_world_generation_gate -->
 # 2026-12-17 World 世代的閘門（`v8-arch-gyo2-world-generation-gate`）
 
 Owner：任務卡「World 世代閘門」（GYO2 主會話開）。分支 `claude/gyo2-world-generation-gate-ce2799`（開向 `gyo2`，PR #527）。作者 Opus 5.5／high。宣告：[world-generation-gate-declaration.zh-Hant.md](../architecture/target/v2/world-generation-gate-declaration.zh-Hant.md)（修訂 1）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_art_source_out -->
 # PvP v8：交付檔移到 repo 外的美術儲存（v8-product-art-source-out）
 
 日期：2026-11-01。在主 checkout（`/Users/karasu/Code/Source/GYO-Engine`，`master` 停在 `5d688aaf`）操作；文件的更新在 PR [#125](https://github.com/yojinn-io/GYO-Engine/pull/125)。計畫：[asset-layout](../object_fps_pvp/plans/v8/asset-layout.md)。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # `-spike-pageguard` 報告：頁保護作為存取驗證的第三層
 
 日期：2026-11-12。Owner：架構（kernel 研究線）。事前宣告：[spike-pageguard-declaration.zh-Hant.md](spike-pageguard-declaration.zh-Hant.md)。程式：`spikes/kernel/`（`PageGuard.hpp`／`src/PageGuard.cpp`／`tests/PageGuardTests.cpp`，commit `85312dc2`＋`a1e82e46`）。證據：主 checkout `build/evidence/kernel-pageguard/`（git 管理外；含實作者兩輪、敵對檢查報告 `adversary-report.md`、主會話驗證 `verify-main-session-r2.txt`）。

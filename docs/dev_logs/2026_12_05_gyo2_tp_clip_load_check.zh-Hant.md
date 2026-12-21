@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_tp_clip_load_check -->
 # 2026-12-05 拿掉第三人稱 shoot／reload 片段的載入檢查（`v8-product-tp-clip-load-check`，A2）
 
 Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825af5` 開）。分支 `claude/gyo2-required-assets-fix`（PR #433）。作者 Opus 5.5／high。宣告：[required-assets-fix-declaration.zh-Hant.md](../architecture/target/v2/required-assets-fix-declaration.zh-Hant.md)（第 4.1 節 G7；第 6 節 A2 一列）。

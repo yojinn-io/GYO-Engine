@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-entity-store -->
 # 實體容器（entity store）：Architecture Delta
 
 更新：2026-11-05（`v8-arch-entity-store-delta`）。Owner：Engine（架構）。

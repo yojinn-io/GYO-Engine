@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_26_engine_os_files_write -->
 # Engine os-files-write：寫入原語，消費端的 arena 讀取與 trace 寫檔改走 engine/io
 
 日期：2026-10-26。**完成**：四平台 L1 通過（[run 40213916104](https://github.com/yojinn-io/GYO-Engine/actions/runs/40213916104)）。

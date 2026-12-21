@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_engine_audio_record -->
 # Engine v8-engine-audio-record：disk 驅動的起音量測（只記錄）
 
 日期：2026-10-30。**完成**（第一輪停在決策點，使用者選 A 後完成）。計畫見 [audio 計畫](../architecture/plans/audio/README.md)。

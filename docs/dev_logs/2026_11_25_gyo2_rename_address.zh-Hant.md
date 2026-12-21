@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_rename_address -->
 # 2026-11-25 `OS::DatagramAddress` 改名為 `SocketAddress`（`v8-arch-gyo2-rename-address`）
 
 Owner：Engine（core/os、net、http）。改名的任務卡（GYO2 主會話開的任務卡）做。作者 Opus 5.5。

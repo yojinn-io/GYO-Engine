@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # pv8-seq-narrow 的事前宣告
 
 更新：2026-10-30。Owner：`object_fps_pvp`。**狀態：已核准（`pv8-seq-narrow-declaration-approve`，2026-10-30）：test-changes (a)、merged-streams (a)。完成：N1 0 差分、N5 12／12＋proto 手動 3／3、N6 100／100；T1～T5 已核准（`pv8-seq-narrow-test-changes-approve`），見 [dev_log](../../../dev_logs/2026_10_30_pvp_v8_seq_narrow.zh-Hant.md)。** 契約：[protocol-v8](../../protocol-v8.zh-Hant.md) §2a（縮窄、刪除、預留）與 §6（大小）（已定稿，`pv8-final-approve-round2`）。檔位 high（大小釘局部 xhigh）｜Opus 5.5，估時 6～10 h（超過 15 h 停下回報）。

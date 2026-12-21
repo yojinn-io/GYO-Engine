@@ -1,3 +1,4 @@
+<!-- batch: v2-anim-inventory-research -->
 # 骨骼動畫需求盤點：研究（`v8-research-anim-inventory`）
 
 2026-12-03。Owner：研究卡（GYO2 重建主會話開出）。使用者原話：「開一張研究卡，看一下我們現在需要什麼骨骼動畫。把研究成果做成列表。」

@@ -1,3 +1,4 @@
+<!-- batch: v2-world-gen -->
 # 合併前核准：生成世界＋預設的實體配發器（`v8-arch-gyo2-world-gen`）
 
 更新：2026-11-22。**狀態：合併前核准（使用者 2026-11-22，原話「照建議，全部核准」）。合併要使用者另外說「合併」。**PR [yojinn-io/GYO-Engine#272](https://github.com/yojinn-io/GYO-Engine/pull/272)。宣告：[world-gen-declaration.zh-Hant.md](world-gen-declaration.zh-Hant.md) 修訂 2（2026-11-22 動工前核准）。dev_log：[2026_11_22_gyo2_world_gen.zh-Hant.md](../../../dev_logs/2026_11_22_gyo2_world_gen.zh-Hant.md)。

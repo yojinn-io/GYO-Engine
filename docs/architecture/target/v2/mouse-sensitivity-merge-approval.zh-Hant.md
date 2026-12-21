@@ -1,3 +1,4 @@
+<!-- batch: v2-mouse-sensitivity -->
 # 合併前核准：滑鼠靈敏度（`v8-arch-gyo2-mouse-sensitivity`）
 
 更新：2026-12-16。**狀態：等合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#521](https://github.com/yojinn-io/GYO-Engine/pull/521)（draft，base `gyo2`）。宣告：[mouse-sensitivity-declaration.zh-Hant.md](mouse-sensitivity-declaration.zh-Hant.md)（動工前核准：HANDOFF `v8-arch-gyo2-1216-approve-521-522`，使用者原話「照建議，都核准」）。dev_log：[2026_12_16_gyo2_mouse_sensitivity.zh-Hant.md](../../../dev_logs/2026_12_16_gyo2_mouse_sensitivity.zh-Hant.md)。

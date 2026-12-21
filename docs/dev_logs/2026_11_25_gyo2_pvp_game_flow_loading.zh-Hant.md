@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_pvp_game_flow_loading -->
 # 2026-11-25 遊戲流程框架第 4 段：loading 與就緒、Match 開始前的相關性（`v8-product-pvp-game-flow`）
 
 Owner：產品（Object_FPS_PVP）。GYO2 主會話開的任務卡（遊戲流程框架）。作者 Opus 5.5／high。分支疊在第 3 段（#349）上。

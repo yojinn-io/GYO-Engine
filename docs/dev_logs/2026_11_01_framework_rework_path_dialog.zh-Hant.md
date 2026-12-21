@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_framework_rework_path_dialog -->
 # framework 整改：v8-engine-platform-path-dialog（選擇窗的 OS 半進 Engine）
 
 日期：2026-11-01。分支 `claude/framework-rework`。檔位 high；回呼與生命週期一段 xhigh 唯讀審查（引擎繼承）；對抗式檢查 Sonnet（檔位繼承）。主會話引擎 Opus 5.5。估 12～16 h，實際約 6 h。

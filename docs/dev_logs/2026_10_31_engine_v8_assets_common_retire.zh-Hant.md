@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_engine_v8_assets_common_retire -->
 # Engine v8：刪除 assets/common（v8-engine-assets-common-retire）
 
 日期：2026-10-31。分支 `claude/v8-asset-layout`（PR [#125](https://github.com/yojinn-io/GYO-Engine/pull/125)）。計畫：[asset-layout](../object_fps_pvp/plans/v8/asset-layout.md)。

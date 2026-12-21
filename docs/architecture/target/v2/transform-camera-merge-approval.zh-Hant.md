@@ -1,3 +1,4 @@
+<!-- batch: v2-transform-camera -->
 # 合併前核准：`transform` 與 `camera` Module（SDL 線子批 X1，`v8-arch-gyo2-sdl-transform-camera`）
 
 更新：2026-11-23。Owner：架構（GYO2 主會話開的任務卡）。**狀態：合併前核准（2026-11-23）**——使用者「KR 合併；X1 照建議核准，跟上 KR 後 L1 過了就合併」（主會話轉達，HANDOFF `v8-arch-gyo2-sdl-transform-camera-merge-approved`）：第 3 節第 1 題選 (a)（CCR-13＋各型別自己寫逐位元的 `==`）、第 2 題照建議（各 Module 自己補）、第 2 節和宣告不同的三處與第 4 節 DI 的最終文字一起確認；跟上 KR（#295）、L1 三平台通過後合併。 宣告：[transform-camera-declaration.zh-Hant.md](transform-camera-declaration.zh-Hant.md)（修訂 1，2026-11-23 動工前核准）。紀錄：[dev_log](../../../dev_logs/2026_11_23_gyo2_sdl_transform_camera.zh-Hant.md)。

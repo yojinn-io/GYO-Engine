@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-time-threads-trace -->
 # 時間、執行緒與 Trace：批次計畫
 
 更新：2026-10-08。狀態：TT-1 完成；TT-2 完成（2026-10-21，PR #82 合併，`5ee499a`；開始於 2026-10-20，消費端 D139；和計畫的差異見本文件 TT-2 節末的「實作時的調整」）。先讀 [進度與執行規則](README.md)、[交接](HANDOFF.md)。

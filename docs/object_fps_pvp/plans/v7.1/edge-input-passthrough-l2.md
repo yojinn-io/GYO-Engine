@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # edge-input-passthrough 的 L2 事前宣告（第 3 版，2026-10-16 使用者核准，D109）
 
 - 狀態：**定稿**（2026-10-16 使用者核准，D109；第 10 節照建議：J4a 1.5 倍、跑 soak-long、睡眠那段在本 session 結束後接著做、次數照第 5 節）。以下保留草稿的文字（AGENTS.md §14.1：核准後不放寬）。

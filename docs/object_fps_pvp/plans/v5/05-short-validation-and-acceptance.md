@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # 第 05 批：整合短測與驗收交付
 
 狀態：**已完成（2026-10-03）**：子批次05-1～05-5，完整驗收通過，v5升格（[STABLE_BASELINE](STABLE_BASELINE.md)）；經過見[交接](HANDOFF.md)「第05批進度」。

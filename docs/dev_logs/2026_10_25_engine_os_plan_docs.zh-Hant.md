@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_25_engine_os_plan_docs -->
 # Engine os-plan-docs：OS 子系統的計畫
 
 日期：2026-10-25。**計畫已核准**（D46：開放決策 1、14、15 照建議，同意 A1～A3 的 Delta）；程式尚未動。

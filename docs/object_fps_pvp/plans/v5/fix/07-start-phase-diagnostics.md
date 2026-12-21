@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # 07 啟動相位的觀測與記錄（w、調整量、撤回、取消）
 
 狀態：已解決（已被[08](./08-a1-clock-drift.md)取代）。2026-10-02。Owner：`object_fps_pvp`。

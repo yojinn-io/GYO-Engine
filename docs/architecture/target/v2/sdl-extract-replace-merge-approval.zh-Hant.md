@@ -1,3 +1,4 @@
+<!-- batch: v2-sdl-extract-replace -->
 # 合併前核准：Extract 的來源被替換（`v8-arch-gyo2-sdl-r1b`，SDL 線子批 R1b）
 
 日期：2026-11-25。分支 `claude/gyo2-sdl-r1b-extract-replace-8886f8`（PR #334，base `gyo2`）。事前宣告：[sdl-extract-replace-declaration.zh-Hant.md](sdl-extract-replace-declaration.zh-Hant.md)（修訂 1；使用者 2026-11-25 動工前核准「選 B，開始」）。

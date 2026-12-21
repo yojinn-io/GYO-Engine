@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_engine_audio_control_clips -->
 # 2026-10-31 輸出執行中載入與卸載片段（`v8-engine-audio-control-clips`）
 
 Owner：Engine（`GYO::Audio`）。計畫：[CONTROL](../architecture/plans/audio/CONTROL.md)「分批」。契約：[audio.md](../architecture/audio.md)。

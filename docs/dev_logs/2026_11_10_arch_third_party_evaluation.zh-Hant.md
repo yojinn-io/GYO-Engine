@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_10_arch_third_party_evaluation -->
 # 架構 v8：v8-arch-third-party-evaluation（第三方方案 vs 自製子系統的評估）
 
 日期：2026-11-10。分支 `claude/arch-third-party-evaluation`（切自 master `a75152d8`）。卡片由架構師會話（「[Job][架構師]例行架構掃描」）開出。

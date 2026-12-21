@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # observability-tools：觀測工具（計畫，第 1 版）
 
 - 狀態：**結案**（OT-1～OT-6；D152、D153；四平台 L1 #517 通過：第 1 次 macos-x64 是 `N-movement-recovery-flake` 的第 2 個實例，重跑通過）。

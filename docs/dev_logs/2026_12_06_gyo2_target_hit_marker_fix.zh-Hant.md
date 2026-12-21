@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_06_gyo2_target_hit_marker_fix -->
 # 2026-12-06 射擊壞掉的靶子不再亮命中提示（`v8-product-target-hit-marker-fix`）
 
 Owner：「任務卡」靶子命中提示（GYO2 主會話 2026-12-06 開）。分支 `claude/gyo2-target-hit-marker-69c86b`（從 gyo2 `adb177f54` 開，開向 `gyo2`）。實作 Opus 5.5／high。

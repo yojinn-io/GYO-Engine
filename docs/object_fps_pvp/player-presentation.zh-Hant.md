@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-player-presentation -->
 # 遠端玩家的呈現（`PlayerPresentation`）
 
 Owner：`object_fps_pvp`。程式：`apps/object_fps_pvp/include/RetroFPS/Pvp/PlayerPresentation.hpp`、`src/Pvp/PlayerPresentation.cpp`；Match 的權威動畫狀態在 `PlayerAnimation.hpp`（`match_domain`）。

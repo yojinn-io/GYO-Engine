@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_28_gyo2_model_pose_ik -->
 # 2026-11-28 model 的姿勢運算與 two-bone IK（`v8-arch-gyo2-model-pose-ops`、`v8-arch-gyo2-model-two-bone-ik`）
 
 Owner：model 姿勢運算與 IK 的任務卡（由 GYO2 重建主會話開出）。分支 `claude/gyo2-model-pose-ik`（PR #377，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[model-pose-ik-declaration.zh-Hant.md](../architecture/target/v2/model-pose-ik-declaration.zh-Hant.md)。

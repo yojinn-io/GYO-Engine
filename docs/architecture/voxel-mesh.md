@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-voxel-mesh -->
 # Voxel mesh (gyo.voxel_map, gyo.voxel_region; gyo.voxel_mesh, deprecated)
 
 Owner: Engine (`engine/voxel_mesh` → `GYO::VoxelMesh`; `engine/voxel_mesh/include/engine/voxel_mesh/VoxelMesh.hpp`).

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_28_engine_os_closeout -->
 # Engine os-closeout：OS 子系統盤點與收口
 
 日期：2026-10-28。**本機完成**：os-freeze-wait（從 OS 分支撤出 os-wait-backend）與 os-closeout-docs（計畫文件改成收口後的狀態，寫下今後的規則）；os-handoff-v71（和消費端的會話對齊）也完成。四平台 L1 通過（run 40646224836）。os-land-master 等消費端發行後。

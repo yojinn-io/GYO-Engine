@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 16 批：房間上限 4 人
 
 狀態：完成（2026-10-07 開始，分支 `claude/pvp-v6-batch16` 自 master `7886848`；規劃：ultracode workflow `wf_45d62ed8-68c`，對抗檢查的 major 3、minor 8 已處理）。程式（commit 1～7、9～11）完成，L1 本機通過，L2、L3 完成（[dev_log](../../../dev_logs/2026_10_07_pvp_v6_batch16.zh-Hant.md)）。**完成**，PR [#63](https://github.com/yojinn-io/GYO-Engine/pull/63) 待合併。

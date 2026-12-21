@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_tool_v8_ui_editor_gizmo_fix -->
 # 工具 v8：v8-tool-ui-editor-gizmo-fix（拖動與縮放改成 Unity 式）
 
 日期：2026-10-30。分支 `claude/v8-tool-ui-editor-gizmo`（切自 master `2d78b753`）。檔位 high，引擎 Opus 5.5。估 3 h，實際約 1 h。

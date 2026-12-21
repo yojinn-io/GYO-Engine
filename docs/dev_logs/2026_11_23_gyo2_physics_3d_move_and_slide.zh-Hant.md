@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_physics_3d_move_and_slide -->
 # 2026-11-23 3D 物理：MoveAndSlide（運動學角色的機制，`v8-arch-gyo2-physics-3d`）
 
 Owner：架構（`engine/modules/physics_3d`）。同一張「3D 物理」任務卡；主會話 2026-11-23 定「角色控制器在這張卡接著做，另開一個 PR，疊在 #309 上」。分支 `claude/gyo2-physics-3d-move-and-slide`（開向 `claude/gyo2-physics-3d-7d88e9`，#309 合併後改開向 `gyo2`）。作者 Opus 5.5／high；實作子 Agent Opus／high；設計審查 Opus／high（**作者與審查者同為 Opus**：Fable 暫停）。

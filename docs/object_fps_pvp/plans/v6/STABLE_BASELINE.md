@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # PvP v6 穩定基線
 
 > **缺陷版（2026-10-14 標記，使用者決定 D69）**：本基線（master `c7d6dd3`、量測來源 `fee92ff`、tag `object_fps_pvp-v1.1.0`）帶著「Gateway 悄悄丟掉已解析的命令、Match 的遲到量測被截斷」的整合缺陷（見下面「已知問題」與 [事故紀錄](../v7/Incident/2026-10-10-gateway-silent-drop.md)）。**不重新發佈**；修正在 v7 第 08c 批（PR #73）。本基線的權威狀態與裁決正確，但凡是依賴「Match 看到的遲到」的數字（late 修正、相位追蹤、backlog 餘裕、頻率類的結論）都是在截斷的資料上量到的，不得當成乾淨的基準引用；要比較時以 v7 第 08c 批之後的量測為準。

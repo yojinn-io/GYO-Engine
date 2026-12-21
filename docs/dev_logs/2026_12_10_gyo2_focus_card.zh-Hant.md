@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_focus_card -->
 # 2026-12-10 互動提示與物品資訊的資料化（焦點卡）（`v8-arch-gyo2-focus-card`）
 
 Owner：任務卡「焦點卡」（主會話開，研究 #471 第 6 節的卡 1）。分支 `claude/gyo2-focus-card-560506`（開向 `gyo2`，PR #473）。作者 Opus 5.5／high。宣告：[focus-card-declaration.zh-Hant.md](../architecture/target/v2/focus-card-declaration.zh-Hant.md)。

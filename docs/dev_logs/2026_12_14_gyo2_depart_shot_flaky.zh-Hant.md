@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_14_gyo2_depart_shot_flaky -->
 # 2026-12-14 離場過場偶發：clock sync 在 World 不走 step 時離開同步、handshake（`v8-arch-gyo2-depart-shot-flaky`）
 
 Owner：「任務卡」離場過場偶發（GYO2 重建主會話開出，回報主會話）。分支 `claude/mystifying-elbakyan-b19e45`，PR #517（draft，開向 `gyo2`）。宣告：[depart-shot-flaky-declaration.zh-Hant.md](../architecture/target/v2/depart-shot-flaky-declaration.zh-Hant.md)（2026-12-13 核准 A＋B，使用者「照建議」）。合併前核准頁：[depart-shot-flaky-merge-approval.zh-Hant.md](../architecture/target/v2/depart-shot-flaky-merge-approval.zh-Hant.md)。實作者 Opus 5.5／high（本卡）。

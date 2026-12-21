@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7 -->
 # 2026-10-10 事故：Gateway 悄悄丟掉已解析的命令，Match 的遲到量測被截斷
 
 ## 1. 摘要

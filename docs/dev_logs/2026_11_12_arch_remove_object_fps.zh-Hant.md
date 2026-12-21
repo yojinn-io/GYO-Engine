@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_12_arch_remove_object_fps -->
 # 架構 v8：v8-arch-remove-object-fps（移除 object_fps、object_fps_v2、object_fps_preview，兼驗 §7 removability）
 
 日期：2026-11-12。Owner：架構（kernel 線）。計畫：[kernel README](../architecture/plans/kernel/README.md) 批次表的 `-remove-object-fps` 列、事前宣告 `docs/architecture/plans/kernel/remove-object-fps-declaration.zh-Hant.md`（使用者 2026-11-12「A 刪、B 搬 pvp、C 照宣告，開始」）。決定來源：spec K.3 第 8 項、audit 待決第 3 項（`v8-arch-remove-runtimeport-animinstance`）。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v4 -->
 # PvP v4 手動啟動與完整驗收
 
 適用版本：2026-09-28驗收完成的 **v4穩定基線**。Owner：`object_fps_pvp`。

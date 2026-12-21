@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_sdl_transform_hierarchy -->
 # 2026-11-23 `transform` 的父子傳播（SDL 線子批 X2，`v8-arch-gyo2-sdl-transform-hierarchy`）
 
 Owner：架構（GYO2 主會話開的任務卡「開X2、Object_Connect 移植準備的卡」）。分支 `claude/gyo2-sdl-x2-hierarchy-9f813f`（開向 `gyo2`，基準 7be54ccb）。作者 Opus 5.5。

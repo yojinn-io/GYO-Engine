@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_23_pvp_v71_black_map_o2 -->
 # PvP v7.1 black-map-observation O2：截遊戲視窗的觀測外掛
 
 日期：2026-10-23。**完成**（O2）。

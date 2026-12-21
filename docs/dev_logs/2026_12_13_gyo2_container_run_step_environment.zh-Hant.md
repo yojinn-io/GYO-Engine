@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_13_gyo2_container_run_step_environment -->
 # 2026-12-13 `container_run.py` 的 runner 環境照 L1 的步驟分開（`v8-arch-gyo2-container-run-step-env`）
 
 Owner：「任務卡」container_run 分段環境（GYO2 重建主會話開出，回報主會話）。分支 `claude/quirky-heisenberg-d2b06d`（從 `gyo2` `e0456d89c` 開），PR #516（draft，開向 `gyo2`）。實作者 Opus 5.5／high（本卡）；設計審查與純淨 Code Review 都是 Opus／high（Fable 暫停）。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-big-map -->
 # 大地圖 survey：以來源與量測檢驗方案 v0.1（`v8-arch-big-map-survey`）
 
 更新：2026-11-06。Owner：架構。計畫：[README](README.md)；假說：[proposal-v0.1](proposal-v0.1.zh-Hant.md)；記錄：[HANDOFF](HANDOFF.md)。

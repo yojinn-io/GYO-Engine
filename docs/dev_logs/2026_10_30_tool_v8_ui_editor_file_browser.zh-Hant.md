@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_tool_v8_ui_editor_file_browser -->
 # 工具 v8：v8-tool-ui-editor-file-browser（SDL3 系統選擇窗）
 
 日期：2026-10-30。分支 `claude/v8-tool-line-3a892c`。檔位 high，引擎 Opus 5.5。估 3～5 h。

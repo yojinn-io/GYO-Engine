@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_pvp_v8_obs_bytes -->
 # PvP v8：pv8-obs-bytes（實際位元組與超車比例的觀測）
 
 日期：2026-10-30。分支 `claude/pvp-v8-pv8-line`。檔位 medium，引擎 Opus 5.5。

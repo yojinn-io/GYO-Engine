@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # re-evaluate：這些項目還需不需要繼續（判斷清單，第 2 版）
 
 - 狀態：**結案**（D154、D155）。

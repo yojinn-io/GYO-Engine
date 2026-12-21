@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-audio -->
 # 音效（GYO::Audio）：分批計畫與進度
 
 更新：2026-10-30。Owner：Engine（新增 `engine/audio` → `GYO::Audio`、`engine/audio/backend/sdl` → `GYO::AudioBackendSDL`）。

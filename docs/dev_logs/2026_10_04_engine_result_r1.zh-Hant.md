@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_04_engine_result_r1 -->
 # Engine Assert／Result 統一 R1：概念文件與 Assert
 
 日期：2026-10-04。Owner：Engine（`GYO::Base`），連帶 Math、Collision、Runtime、測試與文件。

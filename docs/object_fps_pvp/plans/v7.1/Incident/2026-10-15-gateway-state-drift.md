@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # 2026-10-15 設計事故：Gateway 由無狀態的邊緣漂移成持有 Match 決策狀態
 
 ## 1. 摘要

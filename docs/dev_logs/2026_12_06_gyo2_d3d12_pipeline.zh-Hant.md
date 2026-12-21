@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_06_gyo2_d3d12_pipeline -->
 # 2026-12-06 D3D12 繪圖管線建立失敗：DXIL 那條路補回 FS 被 DXC 刪掉的輸入（A5′-name）、cube fallback 改走 scratch＋copy（B1）（`v8-arch-gyo2-d3d12-pipeline`）
 
 Owner：「任務卡」D3D12 繪圖管線建立失敗（Windows 實作卡；溝通經 Mac 的同名任務卡轉主會話）。分支 `claude/gyo2-d3d12-pipeline-win`（工作樹 `D:\gyo-d3d12`）。作者 Opus 5.5／high。宣告：[d3d12-pipeline-declaration.zh-Hant.md](../architecture/target/v2/d3d12-pipeline-declaration.zh-Hant.md)，實作依修訂 4（`3e83a2b85`）；修訂 2〜4 的經過記在下面。

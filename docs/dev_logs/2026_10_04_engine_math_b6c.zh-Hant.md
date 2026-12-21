@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_04_engine_math_b6c -->
 # Engine Math 基礎統一 B6c：pvp 未編譯的 29 個檔案改用 GYO::Math
 
 日期：2026-10-04。Owner：`object_fps_pvp`（沒有被任何 target 編譯的 29 個來源檔）。

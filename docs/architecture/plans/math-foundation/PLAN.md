@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-math-foundation -->
 # GYO Math 基礎統一整改計畫（核准版）
 
 核准：2026-10-03。Owner：Engine（新增模組 `GYO::Math`）。進度見 [README](README.md)，紀錄見 [HANDOFF](HANDOFF.md)。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_26_engine_os_trace_writers -->
 # Engine os-trace-writers：trace 寫檔改走 engine/os
 
 日期：2026-10-26。**完成**：Invariant 7 與 os.md Invariant 2 由使用者定案（D60）；四平台 L1 通過（[run 40339587478](https://github.com/yojinn-io/GYO-Engine/actions/runs/40339587478)）。

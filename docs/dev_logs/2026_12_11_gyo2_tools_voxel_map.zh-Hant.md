@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_11_gyo2_tools_voxel_map -->
 # 2026-12-11 工具移植 T2：voxel_map_editor 最小可用版與共用 plugin `imgui_tool_window`（原名 `tool_shell`；`v8-arch-gyo2-tools-map`）
 
 Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `claude/gyo2-tools-voxel-map`（開向 `gyo2`）。作者 Opus 5.5／high。宣告：[tools-port-declaration.zh-Hant.md](../architecture/target/v2/tools-port-declaration.zh-Hant.md) 第 5.2 節、第 6.1 節 T2 列、第 7.2 節、第 7.6 節。

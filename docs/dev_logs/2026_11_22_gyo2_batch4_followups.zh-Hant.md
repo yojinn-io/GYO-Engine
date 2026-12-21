@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_batch4_followups -->
 # 2026-11-22 GYO2：第 4 批留下的三件後續
 
 批次代號：`v8-arch-gyo2-batch4-followups`。分支 `claude/gyo2-batch4-followups-a38a84`（從 `gyo2` bb5d010d，第 4 批 #259 合併後），PR #265。任務卡，主會話「[GYO2][不良少年]新架構重構」開的。實作者 Opus 5.5／high；敵對式檢查者與設計審查者都是 Fable 5.2／high（唯讀）。

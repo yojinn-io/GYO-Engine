@@ -1,3 +1,4 @@
+<!-- batch: v2-kernel-mutation-prune-report -->
 # Kernel 突變清單的盤點與退役候選（`v8-arch-gyo2-mutation-prune` 第 1 步）
 
 日期：2026-11-18。分支 `claude/gyo2-mutation-prune-19c247`（基於 `8b912a1e`，第 2 批分支的最後一個 commit）。

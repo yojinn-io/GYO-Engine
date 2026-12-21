@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_25_engine_os_skeleton -->
 # Engine os-skeleton：建立 engine/os 與守衛
 
 日期：2026-10-25。**完成**：四平台 L1 通過（run 40173730672，和 A2、A3 一起跑）。

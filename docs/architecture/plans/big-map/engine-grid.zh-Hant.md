@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-big-map -->
 # 大地圖 engine-grid：靜態 broadphase 與解析替換（`v8-arch-big-map-engine-grid`）
 
 更新：2026-11-06。Owner：Engine（`GYO::Collision`、`GYO::VoxelMesh` 的內部、`GYO::Base` 的一個標頭）。

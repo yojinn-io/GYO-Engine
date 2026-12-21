@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_17_gyo2_net_channels -->
 # 2026-12-17 net 的通道登記機制（`v8-arch-gyo2-net-channels`）
 
 Owner：任務卡「net 通道登記機制」（GYO2 主會話開）。分支 `claude/gyo2-net-channels-b64fac`（開向 `gyo2`）。作者 Opus 5.5／high。宣告：[net-channels-declaration.zh-Hant.md](../architecture/target/v2/net-channels-declaration.zh-Hant.md)（修訂 2），實作後的偏離在宣告第 13 節。

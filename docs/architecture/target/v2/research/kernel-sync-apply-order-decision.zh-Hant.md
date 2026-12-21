@@ -1,3 +1,4 @@
+<!-- batch: v2-kernel-sync-apply-order-decision -->
 # Kernel 同步點套用延遲指令的順序：決策材料（`v8-arch-gyo2-1211-kernel-sync-decision-card`）
 
 2026-12-11 新建。Owner：決策卡（GYO2 重建主會話開出）。**只整理決策材料，不改程式、不重做研究**；結論由使用者決定，本文提供推薦與判斷依據。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_01_gyo2_registry_fingerprint -->
 # 2026-12-01 Registry 指紋移出 Engine（`v8-arch-gyo2-registry-fingerprint`）
 
 Owner：Kernel（GYO2 主會話開的任務卡）。分支 `claude/gyo2-registry-fingerprint`（開向 `gyo2`，PR #402）。模型／檔位：宣告與實作第 0～2 步 Opus／high，第 3 步（條文、本紀錄）Opus／medium（實際都是 Opus 5.5）；宣告的敵對式檢查 Opus／high、脈絡分離；第 4 步審查見下。

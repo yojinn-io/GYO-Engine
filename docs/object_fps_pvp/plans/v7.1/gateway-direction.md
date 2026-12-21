@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # Gateway 的方向評估
 
 更新：2026-10-16。Owner：`object_fps_pvp`。**狀態：已決定。D-8：(a) 無狀態邊緣，順序守住 D90（[交接](HANDOFF.md) D94）；D-9～D-15 照建議（D95）。內容已寫進 [protocol-v7 草案](../../protocol-v7.zh-Hant.md) §2a 與 [README](README.md)。**

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_24_gyo2_sdl_r2a_render_core -->
 # 2026-11-24 SDL 線子批 R2a：`render`、`render_world` 與 `sdl_gpu`（`v8-arch-gyo2-sdl-r2a`）
 
 Owner：架構。GYO2 主會話開的任務卡（使用者「開 R2a」）。分支 `claude/gyo2-sdl-r2a-render-core-26af90`（開向 `gyo2`）。作者 Opus 5.5／high。

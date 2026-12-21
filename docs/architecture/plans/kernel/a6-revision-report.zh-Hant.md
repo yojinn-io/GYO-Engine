@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 報告：`v8-arch-a6-revision`（spec A.6 修訂＋legacy 處置＋Kernel 的 DI 落 target）
 
 件数の突き合わせ：**不一致（兩處，都是宣告的口徑與實際不同，下面說明）**——24 列落字 24／24：一致；36 條重標 17＋19＝36：一致；legacy 行號引用 事前 **14** 命中→0（宣告寫基準 13：legacy-impact 把 spec 同一行的兩個行號算一處，掃描器每個行號算一次，是同一組引用）：口徑不一致；目標 DI 清單 34＝kernel 頁 15＋各部件頁特有 19（宣告原寫「各檔 DI 節條數之和」，經使用者的決定改寫，見〈停止條件 3〉）：依修正後的判定一致；docs 以外的 diff 0：一致。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-foundation-followups -->
 # 基礎後續整理：分批計畫與進度
 
 更新：2026-10-07。Owner：Engine（collision、render、ui、base、asset、input、共通測試、建置登錄、`tools/ui_editor` 的對應部分）。

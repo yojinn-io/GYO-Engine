@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_inventory_i4_death -->
 # 2026-12-10 屍體、死亡與離場（`v8-arch-gyo2-inventory-i4-death`）
 
 Owner：Object_FPS_PVP（GYO2 主會話開的 I4-death 任務卡）。分支 `claude/gyo2-inventory-i4-death-277fd2`（開向 `gyo2`，draft PR #476）。模型／檔位：實作 Opus／high（實際 Opus 5.5）；設計審查 Opus／high（general-purpose）；純粹 Code Review Fable／high（`pure-code-reviewer`，prompt 只給 git 範圍）。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-math-foundation -->
 # Math 基礎統一：分批計畫與進度
 
 更新：2026-10-04。Owner：Engine（新增模組 `GYO::Math`）。

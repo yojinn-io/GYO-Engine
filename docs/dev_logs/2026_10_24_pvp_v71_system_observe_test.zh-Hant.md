@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_24_pvp_v71_system_observe_test -->
 # PvP v7.1 after-re-evaluate：系統其餘＋觀測＋測試
 
 日期：2026-10-24 起。分支 `claude/pvp-v71-system-observe-test`（從 master `23fab75`）。

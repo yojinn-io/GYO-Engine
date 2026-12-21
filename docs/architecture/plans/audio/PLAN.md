@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-audio -->
 # 音效（GYO::Audio）：批次計畫
 
 更新：2026-10-31。**狀態：已核准（2026-10-30）。** 2026-10-31：範圍的「做」與「不做」各加註控制層重建（[CONTROL](CONTROL.md)）移入的項目；其餘不變。 標「待決定」的地方對應 [HANDOFF](HANDOFF.md) 的代號；6 項全部照建議核准（HANDOFF「決策紀錄」），本文依建議寫成，內容不變。

@@ -1,3 +1,4 @@
+<!-- batch: v2-kernel-subtract-structure -->
 # 事前宣告：Kernel 減法・結構段（`v8-arch-gyo2-kernel-subtract-structure`）
 
 更新：2026-11-17（修訂 2）。Owner：架構（GYO2 主會話開的任務卡）。**狀態：第一段核准（2026-11-17）；三段實作完成（2026-11-18，至 ac55aa12）；S10 停在 AGENTS §14 的停止條件、等使用者選修法；合併前的第二段核准未做。**

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_02_gyo2_save_loadout -->
 # 2026-12-02 存檔批——Client 存檔、聯機上繳與結算回傳、斷線保留座位、撤掉 Gateway D7（`v8-arch-gyo2-save-loadout`）
 
 Owner：存檔批任務卡（GYO2 主會話開）。分支 `claude/gyo2-save-loadout`（開向 `gyo2`，draft PR #404）。#406（`v8-arch-gyo2-disconnect-keep-seat`，斷線保留座位、自動重連、主動離開）照 Q7 A 併進本批，當成第 3 步的 K1～K5。模型／檔位：宣告 Opus／high；實作第 1 步、第 2 步、第 3 步 3a～3c Opus／high（general-purpose），第 4 步 Opus／medium；局部純粹 Code Review Fable／high（`pure-code-reviewer`）；宣告的敵對式檢查 Opus／high（脈絡分離）；K4（文件、突變維護、本紀錄）Opus／medium。

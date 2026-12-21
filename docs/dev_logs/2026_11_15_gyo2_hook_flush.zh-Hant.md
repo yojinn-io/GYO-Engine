@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_15_gyo2_hook_flush -->
 # hook 的紀錄在 schedule 跑完時套用（`v8-arch-gyo2-hook-flush`）
 
 日期：2026-11-15。分支 `claude/gyo2-hook-flush-fa1569`（從 `gyo2` 3a06056b 開出）。PR [#234](https://github.com/yojinn-io/GYO-Engine/pull/234)（目標 `gyo2`）。

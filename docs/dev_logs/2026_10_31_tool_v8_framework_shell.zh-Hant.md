@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_tool_v8_framework_shell -->
 # 工具 v8：v8-tool-framework-shell（framework 層的工具部分）
 
 日期：2026-10-31。分支 `claude/v8-tool-framework-shell`（切自 master `3d5fe1a5`）。檔位 medium～high，引擎 Opus 5.5。估 3～5 h；從「開始」到測試與突變全過約 35 分鐘（22:04～22:39，牆上時間，含 Design Invariants 的關卡與等待回覆，以及新建置樹第一次編譯 DXC 的約 15 分鐘）。

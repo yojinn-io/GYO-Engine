@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_19_gyo2_net_withhold_at_write -->
 # 2026-12-19 伺服器訊息在寫入時排除還沒 ready 的 Peer（`v8-arch-gyo2-net-withhold-at-write`）
 
 Owner：任務卡「net 伺服器訊息就緒前排除（Q3=A）」（GYO2 主會話開）。分支 `claude/net-withhold-fix-d1bf31`，開向 `master`，基礎 `59df6e32c`（#539 搬 master 之後）。作者 Opus 5.5。宣告：[net-withhold-at-write-declaration.zh-Hant.md](../architecture/target/v2/net-withhold-at-write-declaration.zh-Hant.md)。核准頁：[net-withhold-at-write-merge-approval.zh-Hant.md](../architecture/target/v2/net-withhold-at-write-merge-approval.zh-Hant.md)。

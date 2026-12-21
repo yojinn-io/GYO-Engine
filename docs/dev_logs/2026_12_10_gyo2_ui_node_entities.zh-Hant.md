@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_ui_node_entities -->
 # 2026-12-10 GYO2：UI 元素載入後每個一個實體（`v8-arch-gyo2-ui-node-entities`）
 
 宣告：[ui-node-entities-declaration.zh-Hant.md](../architecture/target/v2/ui-node-entities-declaration.zh-Hant.md)（修訂 1）。動工前核准：使用者「核准」（主會話轉交，HANDOFF `v8-arch-gyo2-1210-approve-482-start`）。#472 已合併（`d9be46bd9`），本分支 merge `gyo2` 後動工。實作 Opus 5.5／high。

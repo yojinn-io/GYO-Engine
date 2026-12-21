@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_04_engine_math_scalar_unification -->
 # Engine Math 基礎統一 後續：純量 Min／Max／Clamp 的統一
 
 日期：2026-10-04。Owner：Engine（`GYO::Math`），連帶使用 Math 的模組、工具與 `object_fps_pvp`。

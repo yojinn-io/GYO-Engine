@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_framework_rework_plan -->
 # framework 整改：v8-framework-rework-plan（定計畫）
 
 日期：2026-11-01。分支 `claude/elated-antonelli-4dbcac`（切自 master `ebfe3225`）。檔位：規劃用 ultracode，文件 medium；主會話引擎由 Fable 5.1 換成 Opus 5.5（使用者切換）。估 2～3 h（文件部分）；規劃的 workflow 約 39 分鐘（6 個子 Agent）。

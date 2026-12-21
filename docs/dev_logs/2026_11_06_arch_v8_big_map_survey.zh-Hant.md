@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_06_arch_v8_big_map_survey -->
 # 架構 v8：v8-arch-big-map-survey（大地圖的參照調查與量測）
 
 日期：2026-11-06。分支 `claude/v8-arch-big-map-survey`（切自 master `2cd57244`）。卡片由架構師會話開出。

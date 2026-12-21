@@ -1,3 +1,4 @@
+<!-- batch: v2-diff-write-detection-research -->
 # 同步差分的直接寫偵測：研究（`v8-arch-gyo2-diff-write-detection`）
 
 2026-12-13 新建；同日修訂 1（重現結果與敵對式檢查：推薦從 C 改成 B′）、修訂 2（第 2 次敵對式檢查：每格寫入數改成每欄單調的寫入序號），見文末修訂紀錄。Owner：「任務卡」同步差分的直接寫偵測（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1213-diff-write-detection-card`、`v8-arch-gyo2-1213-499-hold`）。作者 Opus 5.5／high。**只研究、不改程式。** 推薦在第 6 節，要使用者決定的在第 10 節。

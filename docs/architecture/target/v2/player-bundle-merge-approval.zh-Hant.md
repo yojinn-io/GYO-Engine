@@ -1,3 +1,4 @@
+<!-- batch: v2-player-bundle -->
 # 合併前核准：player bundle 單一出處＋測試台收成 `PlayedMatch`（`v8-arch-gyo2-player-bundle`）
 
 更新：2026-12-14。**狀態：等合併前核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#503](https://github.com/yojinn-io/GYO-Engine/pull/503)（draft，base `gyo2`）。宣告：[player-bundle-declaration.zh-Hant.md](player-bundle-declaration.zh-Hant.md) 修訂 6（動工前核准的對象是修訂 5）。dev_log：[2026_12_13_gyo2_player_bundle.zh-Hant.md](../../../dev_logs/2026_12_13_gyo2_player_bundle.zh-Hant.md)。

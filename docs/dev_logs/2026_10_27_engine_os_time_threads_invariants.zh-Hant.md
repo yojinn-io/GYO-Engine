@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_27_engine_os_time_threads_invariants -->
 # Engine time-threads-invariants：time 與 threads 的設計約束
 
 日期：2026-10-27。**完成**：使用者同意兩個 Design Invariants 節（D61）。這一批只改文件與測試，不改產品程式碼。

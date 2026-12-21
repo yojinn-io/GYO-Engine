@@ -1,3 +1,4 @@
+<!-- batch: 2026_09_25_pvp_rejoin_lifecycle -->
 # 2026-09-25 — PvP Esc 重入的身分標示與人數更新
 
 ## 回報與範圍

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_06_gyo2_pointer_on_enter -->
 # 2026-12-06 進場時遊戲自動拿指標（`v8-product-pointer-on-enter`）
 
 Owner：「任務卡」Client 指標（GYO2 主會話 2026-12-06 開）。分支 `claude/gyo2-pointer-on-enter-fd0e16`（從 gyo2 `b5241c5a0` 開，開向 `gyo2`）。實作 Opus 5.5／high。

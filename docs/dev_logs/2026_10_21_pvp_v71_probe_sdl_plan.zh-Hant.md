@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_21_pvp_v71_probe_sdl_plan -->
 # PvP v7.1 worker-probe-repair、sdl-isolation-plan：修好 worker probe，排定 SDL 隔離的計畫
 
 日期：2026-10-21。**完成**（worker-probe-repair：probe 修正 `d2844a5`、新突變 `5044702`、紀錄 `82d5f2b`；sdl-isolation-plan：草案 `b2024c3`、紀錄 `d0e5b57`、計畫核准 `56892f7`（D160））。

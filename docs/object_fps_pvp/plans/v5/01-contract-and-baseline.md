@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # 第01批：v5契約與v4基線
 
 狀態：已完成，2026-09-28。先讀 [進度](README.md)、[交接](HANDOFF.md)。

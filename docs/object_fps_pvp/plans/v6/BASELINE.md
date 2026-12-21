@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # v6 第 01 批：基線
 
 日期：2026-10-04。Owner：`object_fps_pvp`。這是 v6 開發的起點，**不是 v6 驗收**。

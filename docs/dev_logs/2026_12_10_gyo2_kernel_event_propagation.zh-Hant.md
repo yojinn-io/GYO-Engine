@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_kernel_event_propagation -->
 # 2026-12-10 GYO2：Kernel 推送式事件沿關係傳播（實作）
 
 批次代號 `v8-arch-gyo2-kernel-event-propagation`；事前宣告 `docs/architecture/target/v2/kernel-event-propagation-declaration.zh-Hant.md` 修訂 1（`6b1a7be55`），使用者 2026-12-10 動工前核准（HANDOFF `v8-arch-gyo2-1210-approve-481-start`）。研究與宣告的經過在 `2026_12_10_gyo2_kernel_event_propagation_research.zh-Hant.md`。

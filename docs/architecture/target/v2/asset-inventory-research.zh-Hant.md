@@ -1,3 +1,4 @@
+<!-- batch: v2-asset-inventory-research -->
 # 素材總盤點：研究（`v8-research-asset-inventory`）
 
 2026-12-03。研究卡（GYO2 重建主會話開；使用者原話「開一張卡盤點聲音和貼圖、模型、動畫」）。模型／檔位 Opus／high。**只做研究**：不改程式、不下載素材、不改任何宣告。

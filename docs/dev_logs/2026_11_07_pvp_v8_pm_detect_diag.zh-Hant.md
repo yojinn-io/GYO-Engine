@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_07_pvp_v8_pm_detect_diag -->
 # PvP v8：v8-product-pm-detect-diag（移動診斷，只記錄）
 
 日期：2026-11-07。分支 `claude/pvp-v8-lag-l2-biome-kit`。主會話 Opus 5.5／high；審查者 Opus 5.5／high（general-purpose 子 agent，唯讀）。估 4～6 h。

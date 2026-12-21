@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7 -->
 # 第 09a 批：輸入送出被釘住（Client token bucket）
 
 狀態：**完成**：09a-impl（`c26f9c4`）與 09b 一起做合併 L2（09ab-L2 132／132；Jab5 不成立，記為已知限制，D71），隨 P2 的 PR [#73](https://github.com/yojinn-io/GYO-Engine/pull/73) 合併（`6d3f287`，2026-10-14）。（先前：）**設計完成（草案），實作前停下：D44 的提前條件**（2026-10-10）。PR 線 P2（PR #73）。排在第 09 批 S1 之後、第 09b 批之前（D47①）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_28_gyo2_render_a3_gpu_debug -->
 # 2026-11-28 渲染管線線 A3：GPU 除錯與計時（`v8-arch-gyo2-render-a3`）
 
 Owner：渲染管線線のカード。分支 `claude/gyo2-render-a3`（`claude/gyo2-render-a` 的 `859258d6`＝PR #370 的 head 之上；A4 同時在另一個工作樹，之後兩條都 merge 回 `claude/gyo2-render-a`）。作者 Opus 5.5／high（子 Agent）。宣告：[渲染管線宣告](../architecture/target/v2/render-pipeline-declaration.zh-Hant.md)第 15 節（A3 小宣告）；[SDL 頁](../architecture/target/v2/sdl.zh-Hant.md)第 7 節「除錯標記與計時」。

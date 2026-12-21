@@ -1,3 +1,4 @@
+<!-- batch: v2-audio-clip-loader -->
 # 合併前核准：audio 那一側的小批（`v8-arch-gyo2-audio-clip-loader`）
 
 更新：2026-11-23。**狀態：合併前核准（使用者 2026-11-23，四件都已回覆）。合併要使用者另外說「合併」。** 宣告：[audio-clip-loader-declaration.zh-Hant.md](audio-clip-loader-declaration.zh-Hant.md)（修訂 2，使用者 2026-11-23 動工前核准）。dev_log：[2026_11_23_gyo2_audio_clip_loader.zh-Hant.md](../../../dev_logs/2026_11_23_gyo2_audio_clip_loader.zh-Hant.md)。

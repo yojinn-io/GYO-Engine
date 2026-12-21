@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_audio_review -->
 # 2026-11-22 GYO2：第 6 批 audio 重審
 
 批次代號：`v8-arch-gyo2-audio-review`。分支 `claude/gyo2-audio-review-71df0d`（從 `gyo2` eacab4d7；中途 merge 到 8e894776）。任務卡 `gyo2-audio-review`，主會話「[GYO2][不良少年]新架構重構」開的卡。宣告：[audio-review-declaration.zh-Hant.md](../architecture/target/v2/audio-review-declaration.zh-Hant.md)（修訂 2，使用者 2026-11-22 動工前核准「照建議，全部核准」，HANDOFF `v8-arch-gyo2-audio-review-approved`）。新頁：[audio.zh-Hant.md](../architecture/target/v2/audio.zh-Hant.md)。

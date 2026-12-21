@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-audio -->
 # 音效（GYO::Audio）：控制層重建計畫
 
 更新：2026-10-31。**狀態：完成（2026-10-31）。** 9 項決策全部照建議核准（見 [HANDOFF](HANDOFF.md) 決策紀錄），6 批都已完成，[audio.md](../../audio.md) 的 Invariants 與 RC 都已成立。各批與計畫的差異記在各自的 dev_log 與 HANDOFF「現況」。

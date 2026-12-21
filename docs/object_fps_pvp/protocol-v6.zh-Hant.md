@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-protocol-v6 -->
 # PvP Protocol v6：受擊、arena 內容與 Collision 契約
 
 更新：2026-10-14：輸入送出與相位追蹤的修訂註記（v7 第 09a／09b 批，D68）。2026-10-11：Runtime 輸入流的修訂（v7 第 08c 批，D53）。2026-10-08（升格，第 14b 批，D26）。2026-10-07：房間容量 4 人的修訂（第 16 批，D22／D23）。Owner：`object_fps_pvp`。

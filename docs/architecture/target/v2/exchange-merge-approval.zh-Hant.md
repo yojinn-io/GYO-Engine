@@ -1,3 +1,4 @@
+<!-- batch: v2-exchange -->
 # 合併前核准：多個 World、交換點、Product 層 Resource（`v8-arch-gyo2-exchange`）
 
 件數の突き合わせ：該当なし（本批的判定沒有送出與收到的件數）。

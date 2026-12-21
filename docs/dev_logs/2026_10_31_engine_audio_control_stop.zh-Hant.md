@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_engine_audio_control_stop -->
 # 2026-10-31 聲音代號與停止（`v8-engine-audio-control-stop`）
 
 Owner：Engine（`GYO::Audio`）。計畫：[CONTROL](../architecture/plans/audio/CONTROL.md)「分批」。契約：[audio.md](../architecture/audio.md)。

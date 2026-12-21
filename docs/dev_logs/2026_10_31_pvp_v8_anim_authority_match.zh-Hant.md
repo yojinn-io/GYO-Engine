@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_anim_authority_match -->
 # PvP v8：v8-product-anim-authority-match（A2：Match 每 Tick 推進動畫狀態）
 
 日期：2026-10-31。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5。估時 4～6 h，實際約 1.5 h。

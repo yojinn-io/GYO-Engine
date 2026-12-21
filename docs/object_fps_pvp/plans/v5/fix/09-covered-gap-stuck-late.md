@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # 09 涵蓋空檔後 Client 卡在「剛好遲到」（連續 Held 直到 Starvation 重設）
 
 狀態：**已解決（2026-10-02實作與CPU驗證完成（PR #11）；第03批結案驗收通過）**。2026-10-02於[08](./08-a1-clock-drift.md)的模擬評估中發現。Owner：`object_fps_pvp`。

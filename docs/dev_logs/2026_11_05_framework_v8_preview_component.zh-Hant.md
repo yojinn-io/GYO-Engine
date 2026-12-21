@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_05_framework_v8_preview_component -->
 # framework v8：v8-framework-preview-component（3D 預覽元件抽到 framework，model_viewer 改用）
 
 日期：2026-11-05～06。分支 `claude/v8-framework-preview-component`（基底本機 master `54948874`）。上段（framework 公開介面、Design Invariants、守衛正向清單）。

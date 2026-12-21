@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-third-party-evaluation -->
 # 第三方方案評估（`v8-arch-third-party-evaluation`）
 
 更新：2026-11-10。Owner：架構（Engine 契約的判斷）。卡片由架構師會話（「[Job][架構師]例行架構掃描」）開出。

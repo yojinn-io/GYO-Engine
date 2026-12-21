@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_24_gyo2_pvp_port_k3_peer -->
 # 2026-11-24 PvP 移植：K3 Client 的 Peer 實體被回滾刪掉（`v8-product-pvp-port`）
 
 Owner：架構（回滾 Module、網路 Module）。在 PvP 移植實作的任務卡裡發現、修正（事前宣告 `games/object_fps_pvp/docs/port-declaration.zh-Hant.md`）。作者 Opus 5.5／high。

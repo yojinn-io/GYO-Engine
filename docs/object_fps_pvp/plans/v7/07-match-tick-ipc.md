@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7 -->
 # 第 07 批：Match 的 Tick 改用 Waiter，IpcHost 改用 asio
 
 狀態：**完成**（2026-10-09；A `ffe9a99`、B `10003b9`；L2 通過）。PR 線 P2（PR #73）。依賴第 06 批（`7da6b0d`，本批的 before 是第 06 批的頭）。

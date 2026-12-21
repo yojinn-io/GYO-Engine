@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-time-threads-trace -->
 # 時間、執行緒與 Trace：分批計畫與進度
 
 更新：2026-10-21。Owner：Engine（新增 `engine/time`、`engine/threads`、`engine/trace`；`engine/runtime` 與 `engine/render/backend/sdl_gpu` 只改時鐘來源）。

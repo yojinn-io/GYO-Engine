@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_tool_v8_audio_editor_convert -->
 # 工具 v8：v8-tool-audio-editor-convert（音效工具：轉換與登錄）
 
 日期：2026-10-31。分支 `claude/v8-tool-audio-editor`（切自 `claude/v8-tool-handoff-cleanup` 的 `3182ac53`，該分支切自 master `16326f78`）。檔位 high（重新取樣局部 xhigh），引擎 Opus 5.5。估 6～10 h；從核准規劃到測試全過約 50 分鐘（18:05～18:55，牆上時間，含 Design Invariants 的關卡與等待回覆）。沒有用 xhigh 審查：重新取樣是移植，以腳本的參考向量和突變檢查驗證。

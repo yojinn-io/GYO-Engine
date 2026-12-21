@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_28_engine_os_windows_run -->
 # OS 子系統：Windows 自動項目 第 1 次（os-windows-run，D73）
 
 日期：2026-10-28。分支 `claude/os-windows-run`。計畫見 [windows-run.md](../architecture/plans/os-subsystem/windows-run.md)。

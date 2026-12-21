@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_physics_3d_internal_edges -->
 # 2026-11-23 3D 物理：`BoxSet` 的內部邊（S1，`v8-arch-gyo2-physics-3d`）
 
 Owner：架構（`engine/modules/physics_3d`）。同一張「3D 物理」任務卡；主會話 2026-11-23：「請在本卡開第三個 PR 做 (b)：照 parry 的 `FIX_INTERNAL_EDGES`，`BoxSet` 加一個作者可選的旗標，疊在 #311 上」「閾值在看結果之前就定好」。分支 `claude/gyo2-physics-3d-internal-edges`（開向 #311 的分支）。作者 Opus 5.5／high；實作子 Agent Opus／high。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_performance_overlay -->
 # 2026-12-05 Engine 的效能 HUD（`v8-arch-gyo2-performance-overlay`）
 
 Owner：「任務卡」效能 HUD Module（架構師開的卡）。分支 `claude/gyo2-performance-overlay`（PR 開向 `gyo2`）。作者 Opus 5.5／high。宣告：[performance-overlay-declaration.zh-Hant.md](../architecture/target/v2/performance-overlay-declaration.zh-Hant.md)（修訂 1，第 10 節是實作時的調整）；Module 頁：[performance-overlay.zh-Hant.md](../architecture/target/v2/performance-overlay.zh-Hant.md)。

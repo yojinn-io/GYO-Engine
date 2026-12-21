@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 審查部分報告：`product-thirdparty`（`v8-arch-kernel-audit`）
 
 更新：2026-11-11。Owner：架構（架構師會話的子代理；審查者 Opus／high）。只讀：未改程式、未改契約。三份部分報告之一，主會話合併成 `audit.zh-Hant.md` 並逐列核對；本檔的判定是**提案**，不是結論。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_23_pvp_v71_black_map_o1 -->
 # PvP v7.1 black-map-observation O1：把遊戲視窗截圖分類的分析器
 
 日期：2026-10-23。**完成**（O1）。

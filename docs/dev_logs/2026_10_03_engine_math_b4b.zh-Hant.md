@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_03_engine_math_b4b -->
 # Engine Math 基礎統一 B4b：Renderer 矩陣切換到 Math 慣例
 
 日期：2026-10-03。Owner：Engine（`GYO::Render`）。

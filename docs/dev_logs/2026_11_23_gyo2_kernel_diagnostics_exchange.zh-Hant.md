@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_kernel_diagnostics_exchange -->
 # 2026-11-23 Kernel 診斷紀錄接上交換函式「出」（`v8-arch-gyo2-kernel-diagnostics-exchange`）
 
 Owner：日誌（world_logging）＋編排層的條文（GYO2 主會話開的任務卡）。分支 `claude/gifted-booth-2f61ba`（開向 `gyo2`）。作者 Opus 5.5。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_12_arch_kernel_ci_readiness -->
 # 架構 v8：v8-arch-kernel-ci-readiness（kernel 進 L1 的接法、spike 測試升格、Windows VEH 在 CI）
 
 日期：2026-11-12。Owner：架構（kernel 研究線；架構師會話開的任務卡，子會話執行）。報告：[ci-readiness.zh-Hant.md](../architecture/plans/kernel/ci-readiness.zh-Hant.md)。計畫：[kernel README](../architecture/plans/kernel/README.md) 文件清單。

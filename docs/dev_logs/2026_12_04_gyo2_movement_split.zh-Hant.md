@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_04_gyo2_movement_split -->
 # 2026-12-04 移動屬性分兩邊（`v8-arch-gyo2-movement-split`）
 
 Owner：「任務卡」移動屬性分兩邊（主會話 2026-12-04 開）。分支 `claude/gyo2-movement-split-e6c303`（PR #425，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[movement-split-declaration.zh-Hant.md](../architecture/target/v2/movement-split-declaration.zh-Hant.md)（修訂 1，`e67020756`）。

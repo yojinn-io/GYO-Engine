@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_window_mode_vsync -->
 # 2026-11-25 視窗模式（窗口／無邊框全屏）與 VSync（`v8-arch-gyo2-window-mode-vsync`）
 
 Owner：Engine（`window`、`render` 的契約）＋Plugin（`sdl_window`、`sdl_gpu`）。GYO2 主會話開的 Engine 任務卡。分支 `claude/gyo2-window-mode-vsync-fc8cba`（開向 `gyo2`）。作者 Opus 5.5／high。宣告：[window-mode-vsync-declaration](../architecture/target/v2/window-mode-vsync-declaration.zh-Hant.md)。

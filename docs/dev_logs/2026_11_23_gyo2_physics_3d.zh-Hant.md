@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_physics_3d -->
 # 2026-11-23 3D 物理 Module 薄起步（`v8-arch-gyo2-physics-3d`）
 
 Owner：架構（`engine/modules/physics_3d`）。GYO2 主會話開的任務卡（使用者「開 W、A、3D 物理、PvP 移植準備」）。分支 `claude/gyo2-physics-3d-7d88e9`（開向 `gyo2`）。作者 Opus 5.5／high（卡片會話）；實作子 Agent Opus／high；設計審查 Opus／high（**作者與審查者同為 Opus**：Fable 暫停）。

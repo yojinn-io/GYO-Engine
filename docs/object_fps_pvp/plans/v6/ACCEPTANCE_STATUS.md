@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # PvP v6 驗收狀態與回報表
 
 更新：2026-10-08。Owner：`object_fps_pvp`。**v6 已升格為穩定基線（[STABLE_BASELINE](STABLE_BASELINE.md)）**：14a 完成；LAN 聯機測試完成；14b 依使用者決定（D26）縮減為在最終來源上重跑一次短測，全部通過；GUI 三輪、兩組長測與時鐘漂移「跳過（使用者決定）」。

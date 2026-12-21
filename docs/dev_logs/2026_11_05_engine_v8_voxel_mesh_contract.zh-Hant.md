@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_05_engine_v8_voxel_mesh_contract -->
 # Engine v8：v8-engine-voxel-mesh-contract（gyo.voxel_mesh 契約與讀取器）
 
 日期：2026-11-05。分支 `claude/v8-tool-voxel-map-plan`（PR #152）。上段；實作是主會話（Opus 5.5／high），審查是子 Agent（Opus 5.5／high）。事前宣告在 [voxel-map-editor.md](../tools/plans/v8/voxel-map-editor.md)「v8-engine-voxel-mesh-contract 的事前宣告」，2026-11-05 使用者核准（「核准」）。

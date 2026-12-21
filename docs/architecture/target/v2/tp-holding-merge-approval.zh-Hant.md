@@ -1,3 +1,4 @@
+<!-- batch: v2-tp-holding -->
 # 合併前核准：第三人稱持握（`v8-arch-gyo2-tp-holding`）
 
 日期：2026-12-04。分支 `claude/gyo2-tp-holding-22749a`（PR #410，base `gyo2`）。事前宣告：[tp-holding-declaration.zh-Hant.md](tp-holding-declaration.zh-Hant.md)（使用者 2026-12-02 動工前核准「#410 照建議」，P1～P4 都選 A）。紀錄：[dev_log](../../../dev_logs/2026_12_03_gyo2_tp_holding.zh-Hant.md)。

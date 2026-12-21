@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_03_engine_math_b4a -->
 # Engine Math 基礎統一 B4a：Render 型別與 helper 改用 GYO::Math
 
 日期：2026-10-03。Owner：Engine（`GYO::Render`），連帶 `render/model`、UiRenderer、`object_fps_pvp`。

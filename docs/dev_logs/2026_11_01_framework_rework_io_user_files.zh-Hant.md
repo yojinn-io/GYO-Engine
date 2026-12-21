@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_framework_rework_io_user_files -->
 # framework 整改：v8-engine-io-user-files（使用者檔案的缺口補進 engine/io）
 
 日期：2026-11-01。分支 `claude/framework-rework`。檔位 high；路徑包含判定與原子寫一段 xhigh 唯讀審查（引擎繼承）。主會話引擎 Opus 5.5。估 6～8 h，實際約 4.5 h。

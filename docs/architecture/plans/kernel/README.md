@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # Kernel 研究線：GYO 的組合協定（設計圖）
 
 更新：2026-11-12。Owner：架構（架構師會話）。**狀態：改造中。規格 v0.3 定稿（K.3 全 17 項已定）；-spike、-audit、-spec-v03、-spike-pageguard、-remove-object-fps、-ci-readiness 完成；並行線（J-17 掃描器、圖書管理員、產品前置 -detect、風紀委員）已開；架構師線下一批：遷移批規劃（`v8-arch-migration-plan`）。**

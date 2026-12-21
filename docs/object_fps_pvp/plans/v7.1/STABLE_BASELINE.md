@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # PvP v7.1 穩定基線
 
 > **狀態：升格完成（2026-10-21）。** master `5ee499a`（PR #82 合併）的 CI #541 全部通過，v7.1 成為穩定基線（D157）。v7.1 沒有專門的整體驗收批；驗收由兩條 PR 線（pv7-line：PR #78；after-pv7：PR #82）各批的 L1、L2、L3 構成，最後一次整體回歸是 `d44-regression-pv7`。

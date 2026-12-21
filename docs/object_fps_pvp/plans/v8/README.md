@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # PvP v8 分批計畫
 
 更新：2026-10-29（`v8-docs-plan-sync`：範圍、順序、分批、檔位與引擎，v8-product-scope、v8-product-order、v8-product-flow-after-tools、pv8-scope-crouch-sprint）；初版 2026-10-07。Owner：`object_fps_pvp`。

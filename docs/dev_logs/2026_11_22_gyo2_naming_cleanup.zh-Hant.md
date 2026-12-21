@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_naming_cleanup -->
 # 2026-11-22 命名收尾（`v8-arch-gyo2-naming-cleanup`）
 
 Owner：架構（GYO2 主會話開的任務卡）。分支 `claude/gyo2-naming-cleanup`（PR 開向 `gyo2`）。實作者 Opus 5.5／high；設計審查 Fable 5.2／high（唯讀）。

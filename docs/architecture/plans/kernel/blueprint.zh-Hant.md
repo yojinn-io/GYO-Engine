@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # GYO Kernel 設計圖：從 Bevy 抽出的不變量，與 GYO 刻意的偏離
 
 更新：2026-11-10。Owner：架構（架構師會話）。**性質：設計圖（研究稿）。這裡的 DI-K 是候選，使用者核准後才成為 `Design Invariants`。**

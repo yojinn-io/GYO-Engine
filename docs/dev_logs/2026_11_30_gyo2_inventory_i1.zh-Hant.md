@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_30_gyo2_inventory_i1 -->
 # 2026-11-30 I1 武器實體掛在玩家的裝備欄（`v8-arch-gyo2-inventory-i1`）
 
 Owner：任務卡（原 W1 卡）。分支 `claude/infallible-mayer-554ad2`（PR #390，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[inventory-i1-declaration.zh-Hant.md](../architecture/target/v2/inventory-i1-declaration.zh-Hant.md)、[inventory-integration-declaration.zh-Hant.md](../architecture/target/v2/inventory-integration-declaration.zh-Hant.md)。

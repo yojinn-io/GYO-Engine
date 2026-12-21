@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_26_gyo2_pvp_gw_took_flaky -->
 # 2026-11-26 Gateway 呼叫紀錄的 `took` 測試在 Windows 偶發失敗（`v8-product-pvp-game-flow`）
 
 Owner：產品（Object_FPS_PVP）。大地圖卡發現、GYO2 主會話轉來，遊戲流程框架任務卡處理。作者 Opus 5.5／high。

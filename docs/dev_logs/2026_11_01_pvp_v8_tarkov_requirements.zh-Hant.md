@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_tarkov_requirements -->
 # PvP v8：v8-product-tarkov-requirements（迷你塔科夫的實體需求問卷）
 
 日期：2026-11-01。分支 `claude/gifted-khorana-d38ac5`（worktree `gifted-khorana-d38ac5`，切自 master `8a175c0a`，途中合併 `d4a79c4a`）。檔位 medium、下段，主會話 Fable 5.1 直接做，沒有子 agent。估時 2～3 h，實際約 1.5 h（含開工前的行號核對與規則更新的同步）。

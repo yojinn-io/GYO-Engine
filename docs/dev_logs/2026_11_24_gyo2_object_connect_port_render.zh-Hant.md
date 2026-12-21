@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_24_gyo2_object_connect_port_render -->
 # 2026-11-24 Object_Connect 移植實作第 3 段：畫面（`v8-product-object-connect-port`）
 
 Owner：產品（Object_Connect）。GYO2 主會話開的任務卡（使用者「開 Object_Connect 移植實作 卡」；主會話 2026-11-24 轉告 R2a #315 已合併；使用者在本卡說「繼續」）。分支 `claude/gyo2-object-connect-render-d5884a`（開向 `gyo2`，疊在第 2 段 #316 上）。作者 Opus 5.5／high。

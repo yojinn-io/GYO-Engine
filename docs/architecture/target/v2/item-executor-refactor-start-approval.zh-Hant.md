@@ -1,3 +1,4 @@
+<!-- batch: v2-item-executor-refactor -->
 # 動工前核准：物品套用 executor 重構（`v8-arch-gyo2-item-executor-refactor`）
 
 日期：2026-12-13。事前宣告：[item-executor-refactor-declaration.zh-Hant.md](item-executor-refactor-declaration.zh-Hant.md)（修訂 0）。分支 `claude/gyo2-item-executor-refactor-fe8030`（draft PR，base `gyo2`）。來源：#483 合併前核准頁第 5 節，你 2026-12-12 決定開這張卡（HANDOFF `v8-arch-gyo2-1212-483-merge-approval-3-5`）。

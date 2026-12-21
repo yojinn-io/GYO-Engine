@@ -1,3 +1,4 @@
+<!-- batch: v2-nested-queue-spike-synthesis -->
 # 巢狀時延後的變更：試做的統合（`v8-arch-gyo2-nested-details`）
 
 更新：2026-11-15。Owner：架構（GYO2 重建會話）。**狀態：統合的草稿，待對抗檢查；結論待使用者判。這份文件不改任何已定的決定。**

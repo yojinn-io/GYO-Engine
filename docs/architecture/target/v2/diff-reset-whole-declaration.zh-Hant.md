@@ -1,3 +1,4 @@
+<!-- batch: v2-diff-reset-whole -->
 # 小宣告：DiffReset 之後伺服器不送整份（任務卡「差分 DiffReset 修正」，2026-12-17）
 
 批次代號：`v8-arch-gyo2-diff-reset-whole`（上段：缺陷修正，碰 net 的 Design Invariants 與同步行為）。

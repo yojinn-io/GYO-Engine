@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_11_arch_kernel_spike -->
 # 架構 v8：v8-arch-kernel-spike（C++ 能不能從簽名推出存取集合、能不能攔住繞路）
 
 日期：2026-11-11。Owner：架構（kernel 研究線）。計畫：[kernel README](../architecture/plans/kernel/README.md) 批次表的 `-spike` 列（事前宣告）、[mechanism](../architecture/plans/kernel/mechanism.zh-Hant.md) §1 第 2 項與 §3.5。

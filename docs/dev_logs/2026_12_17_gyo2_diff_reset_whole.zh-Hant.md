@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_17_gyo2_diff_reset_whole -->
 # 2026-12-17 差分 DiffReset 之後伺服器不送整份的修正（`v8-arch-gyo2-diff-reset-whole`）
 
 Owner：任務卡「差分 DiffReset 修正」（GYO2 主會話開）。分支 `claude/gyo2-diff-reset-whole`（開向 `gyo2`）。作者 Opus 5.5／high。宣告：[diff-reset-whole-declaration.zh-Hant.md](../architecture/target/v2/diff-reset-whole-declaration.zh-Hant.md)。證據：主 checkout `build/evidence/v8-arch-gyo2-diff-reset-whole/`（先讀 `README.txt`）。

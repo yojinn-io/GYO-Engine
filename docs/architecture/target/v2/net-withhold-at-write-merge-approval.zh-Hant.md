@@ -1,3 +1,4 @@
+<!-- batch: v2-net-withhold-at-write -->
 # 合併前核准：伺服器訊息在寫入時排除還沒 ready 的 Peer（`v8-arch-gyo2-net-withhold-at-write`）
 
 更新：2026-12-19。**狀態：實作完成；L1 見第 5 節。**
