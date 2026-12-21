@@ -26,7 +26,11 @@
   - 新測試 `test_catalog_find_check_runs_on_every_event_at_the_tested_commit`。
 - **撤回 Q1-B**：`ci_scope.py`、`test_ci_scope.py` 還原成 `c03511856`；上面那條 Q1-B 不再適用。
 - **CTest `mutation.catalogs_at_head` 保留**：給本機檢查的 `ctest -L cpu` 用。
-- **條款突變**：刪 `cs-catalog-is-docs`，加 `cw-` 6 條；共 18 條（`cf-` 12、`cw-` 6）。
+- **條款突變**：刪 `cs-catalog-is-docs`，加 `cw-` 6 條；共 18 條（`cf-` 12、`cw-` 6）。審查後再加 `cw-step-` 2 條，共 20 條。
+- **Q3-C 的設計審查**（Opus／high，`review-design-q3c.md`）：沒有 blocker。處置見宣告修訂 6。
+  - S1：step 層的 `if`／`continue-on-error` 沒被鎖，測試補上，並加 2 條突變。
+  - N1～N4：改文件與 `catalog_finds.py` 的 docstring。
+  - N5：不改。
 
 ## 先失敗的測試（宣告：先寫測試，再寫檢查）
 
@@ -49,7 +53,8 @@
 - **Q2-A**（Mac，`authority-scan-q2a.log`、`authority-scan-q2a.json`）：`authority_scan` 自己的 runner 18／18 killed。審查後改用 `catalogs.REPOSITORY`，再跑 18／18 killed（`authority-scan-review1.log`）。
 - **Q3-C**（Mac）：
   - `tests/common/ci` 全部通過；只有 1 條 skip，是 `test_cold_store` 的 ripgrep，原本就有。
-  - 條款突變 18／18 killed（`clause-mac-q3c.log`、`.jsonl`）。
+  - 條款突變 18／18 killed（`clause-mac-q3c.log`、`.jsonl`）。審查後 20 條再跑（`clause-mac-q3c-review.log`、`.jsonl`）。
+  - 審查的 S1：在檢查的 step 加 `continue-on-error: true`，`test_workflow_gates` 照樣全過（`red/s1-step-continue-on-error-before-fix.txt`）；改了 job 測試之後，在同一個改法下失敗 1 條（`red/s1-step-continue-on-error-after-test.txt`）。
   - 突變命令的掃描（`scan-commands-q3c.txt`）。
   - `test_workflow_gates` 會以 `--help` 執行 `catalog_finds.py`，只確認 CLI 在。argparse 在讀任何東西之前結束，不做判定，所以不算「跑到檢查」（宣告 10.1.1 (a) 1）。
   - `/usr/bin/ruby` 的 YAML 解析得了 workflow；jobs 的順序是 `scope, catalogs, l1, quick, gate, …`。

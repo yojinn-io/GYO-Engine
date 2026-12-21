@@ -113,7 +113,7 @@ d5f31762c（#579 修 find 之前）    97      6265            4   ← #579 修�
   > 建議 B：清單是 runner 要執行的測試資料，不是文件；`ci_scope.py:20` 的註解「只碰這些目錄的改動不會影響任何原生建置」講的是建置；清單不進建置，卻是 L1 的檢查要讀的輸入。代價只落在很少見的 PR 上（近 78 次 0 次）。這是收緊（第 12 節）。
 
 - **修訂 5（Q3-C）：撤回 Q1-B**。`ci_scope.py` 與 `test_ci_scope.py` 照 master，不改。只改 `docs/` 底下清單的 PR 仍然不跑 L1，但 job `catalogs` 每個事件都跑，清單照樣被查。
-- Q1-B 沒補到、job 補到的缺口：條目的 `file` 指向 `docs/` 底下的檔時，只改那個檔的 PR 被判成只改文件、L1 跳過。現在 0 條這種條目；`docs/` 底下有 12 個 `.py`。Q1-B 只把清單排除在文件之外，這種 PR 照樣跳過 L1；job 不看範圍，所以補得到。
+- Q1-B 沒補到、job 補到的缺口：條目的 `file` 指向 `docs/` 底下任何檔時（不只 `.py`；修訂 6），只改那個檔的 PR 被判成只改文件、L1 跳過。現在 0 條這種條目；`docs/` 底下除了 `.md` 和清單，有 12 個 `.py`、7 個 `.txt`、6 個 `.tsv`、6 個 `.svg` 等。Q1-B 只把清單排除在文件之外，這種 PR 照樣跳過 L1；job 不看範圍，所以補得到。
 - 撤回之後，`build/ci` 也不再依賴 `tests/`（10.2 原本的代價）。
 
 ## 7. 和 AGENTS §3「誤用を防ぐためのガードは足さない」（(c)）
@@ -189,7 +189,7 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
   - gate 的 env 斷言加 `CATALOGS_RESULT`。
   - 實跑 gate script 的測試，案例多一個維度 `catalogs`。現有案例配 `success`；另加兩組：L1、Quick「選中且成功」，以及「沒選、skipped」（只改文件的事件）。每組各配 catalogs 的四種結果；期望值加上 `catalogs == "success"`。
   - 新測試 `test_catalog_find_check_runs_on_every_event_at_the_tested_commit`：
-    - job 沒有 `needs`、`if`、`permissions`、`continue-on-error`，`runs-on: ubuntu-24.04`；
+    - job 沒有 `needs`、`permissions`；job 和它的 step 都沒有 `if`、`continue-on-error`（修訂 6：step 層也鎖），`runs-on: ubuntu-24.04`；
     - checkout 是 `github.sha`、`persist-credentials: false`；
     - 單元測試的 step 排在檢查的 step 之前，兩個 step 的命令逐字比對；
     - `catalog_finds.py --help` 的結束碼是 0。
@@ -220,6 +220,9 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
   - `cw-gate-not-waiting`（4、10.2）：gate 的 `needs` 沒有 `catalogs`。
   - `cw-job-follows-l1`（4、6、10.2）：job 加上 `needs: scope` 與 L1 的 `if`，L1 跳過時它也跳過。
   - `cw-job-check-dropped`（4、10.2）：job 不再跑檢查（改成 `--help`）。
+  - 修訂 6（Q3-C 的設計審查 S1）：
+    - `cw-step-check-softened`（4、10.2）：檢查的 step 加 `continue-on-error: true`，檢查失敗時 job 照樣 success。
+    - `cw-step-check-conditional`（4、10.2）：檢查的 step 加 `if`，只在 push 跑。
 - Q2-A 不加突變：`authority_scan` 的 runner 沒有自己的測試，基準錯了會丟例外（第 5 節）；證據是改完的 18/18 killed。
 
 ### 10.5 文件
@@ -227,7 +230,7 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 - dev_log `docs/dev_logs/2026_12_22_gyo2_harness_catalog_find_check.zh-Hant.md`（同一變更）。
 - 機制台帳 `harness-mechanism-ledger.zh-Hant.md` 加一列（會擋的機制）：
   - 為什麼加：#576 的 5 條、#579 的 4 條。
-  - 量什麼：L1 上這條 CTest 擋下的次數（PR 數）、其中不是清單過期的（誤擋）次數。
+  - 量什麼：job `catalogs` 擋下的 PR 數（其中 L1 沒跑的事件幾次）、其中不是清單過期的（誤擋）次數（修訂 6，和台帳一致；修訂 5 之前是 L1 上這條 CTest 擋下的次數）。
   - 退役條件：清單不再用文字 `find` 定位（例：改成由工具從程式產生）時。
 - 批次表〈後續小事〉、HANDOFF 由主會話在合併時改（流程文件 5.3 第 8 步）；我在 dev_log 列出要改的列。
 
@@ -256,12 +259,14 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
    - **放寬的面**：相對 master，無。`ci_scope.py`、`test_ci_scope.py` 和 master 相同，L1 的範圍判斷沒有變。
      - 相對修訂 4 的本分支：撤回了「只改 `docs/` 底下清單的 PR 要跑 L1」。它守的性質（這種 PR 的清單會被查）改由 job `catalogs` 守，範圍更大（下面 (a)）。
    - **收緊的面**：
-     - (a) 新的必過 job `catalogs`，每個事件都跑，gate 只接受它的 `success`。L1 不跑的四種 PR 事件（`draft`、`docs-only`、`docs-increment`、`head-verified`，第 4 節）現在也會被擋。修訂 5 之前（Q1-B），只有「只改 `docs/` 底下清單」的 PR 會被擋，而且 draft 時不擋。
+     - (a) 新的必過 job `catalogs`，每個事件都跑，gate 只接受它的 `success`。L1 不跑的四種 PR 事件（`draft`、`docs-only`、`docs-increment`、`head-verified`，第 4 節）現在也會被擋。修訂 5 之前（Q1-B），只有「只改 `docs/` 底下清單」的 PR，以及 PR 內之後只改這種清單的 commit 會被擋，而且 draft 時不擋（修訂 6）。
      - (b) L1 多一條必過的 CTest `mutation.catalogs_at_head`（三平台）。
      - (c) Q2-A：`authority_scan` 的路徑寫法變了，runner 的行為不變（同一個檔）。
-   - **放寬的性質由誰守**：沒有放寬。`docs/` 底下 `.py` 的缺口現在由 job `catalogs` 守：條目的 `file` 指向 `docs/` 底下的檔時，只改那個檔的 PR 被判成只改文件、L1 跳過；job 不看範圍，照樣跑，gate 擋下。現在 0 條這種條目，`docs/` 底下有 12 個 `.py`。守這件事的測試：gate 的實跑測試裡「沒選、skipped」配 catalogs 四種結果的案例，以及 `test_catalog_find_check_runs_on_every_event_at_the_tested_commit`（job 沒有 `needs`／`if`）。突變：`cw-job-follows-l1`、`cw-gate-*`。
+   - **放寬的性質由誰守**：沒有放寬。`docs/` 底下的缺口現在由 job `catalogs` 守：條目的 `file` 指向 `docs/` 底下任何檔時（現在 0 條；`docs/` 底下有 12 個 `.py` 等），只改那個檔的 PR 被判成只改文件、L1 跳過；job 不看範圍，照樣跑，gate 擋下。
+     - 守「過期的 find 被放行」的：gate 的實跑測試（catalogs 不是 `success` 就失敗，含「沒選、skipped」的組）、`test_catalog_find_check_runs_on_every_event_at_the_tested_commit`（job 和 step 都沒有 `if`、`continue-on-error`，檢查的命令逐字比對）。突變：`cw-gate-*`、`cw-step-*`、`cw-job-check-dropped`。
+     - 守「只改文件的 PR 被誤擋」的（修訂 6，設計審查 N1：job 跟著 L1 跳過時，gate 會擋而不是放行）：同一條 job 測試（job 沒有 `needs`、`if`）。突變：`cw-job-follows-l1`。
    - **沒有改變的限界**：pull_request 的 merge commit 是事件發生當時的。master 之後又前進時，要到 PR 的下一個事件或 master 的 push run 才會再查，這點和 L1 相同（流程文件 5.2 要求最後一輪 L1 之前跟上 master）。
-   - **證據**：第 1～8 步的輸出，在主 checkout `build/evidence/v8-arch-gyo2-harness-catalog-find-check/`。修訂 5 的部分：`red/test_workflow_gates-q3c-before.txt`（先失敗的 3 條）、`clause-mac-q3c.log`／`.jsonl`（18/18）、`scan-commands-q3c.txt`。
+   - **證據**：第 1～8 步的輸出，在主 checkout `build/evidence/v8-arch-gyo2-harness-catalog-find-check/`。修訂 5 的部分：`red/test_workflow_gates-q3c-before.txt`（先失敗的 3 條）、`clause-mac-q3c.log`／`.jsonl`（18/18）、`scan-commands-q3c.txt`。修訂 6 的部分：`red/s1-step-continue-on-error-before-fix.txt`（step 層的 `continue-on-error` 改法下，測試照樣通過）、`red/s1-step-continue-on-error-after-test.txt`（改了測試之後失敗）、`clause-mac-q3c-review.log`／`.jsonl`。
 
 ## 13. 〈後續小事〉裡等這張卡的列（行號照 `c03511856`）
 
@@ -374,3 +379,17 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 - 我在 Q3 的建議之外多做的：
   - job 先跑檢查自己的單元測試。理由：只改文件的事件沒有別的地方跑這些測試，壞掉的檢查不能靜默通過；比照 scope job 先跑 `tests/common/ci` 再分類。
   - `cw-` 除了「gate 不檢查結果」（`cw-gate-ignores-catalogs`、`cw-gate-not-wired`、`cw-gate-not-waiting`），還加了「skipped 也過」與 job 的兩條（`cw-job-follows-l1`、`cw-job-check-dropped`）。
+
+### 修訂 6（2026-12-22，Q3-C 的設計審查之後；Opus／high，報告在證據目錄 `review-design-q3c.md`）
+
+- 結論：沒有 blocker。
+- S1（should）：`test_workflow_gates.py` 只鎖 job 層的 `if`、`continue-on-error`；step 層加上它們，檢查失敗或被跳過時 job 仍是 success、gate 放行，測試卻照樣通過。我在本機重現過（證據 `red/s1-step-continue-on-error-before-fix.txt`）。
+  - **改**：job 測試對整個 job 禁止任何縮排的 `if:` 與 `continue-on-error`（10.2）。
+  - 10.4 加 `cw-step-check-softened`、`cw-step-check-conditional`。
+- N1：`cw-job-follows-l1` 守的是「誤擋」，不是「放行」。**改**第 12 節第 9 步的說法。
+- N2：`docs/` 底下的缺口不只 `.py`。**改**第 6 節、第 12 節第 9 步。
+- N3：Q1-B 也擋 docs-increment 裡的清單改動。**改**第 12 節第 9 步 (a)。
+- N4：
+  - 10.5「量什麼」**改**成和台帳一致；
+  - `catalog_finds.py` 檔頭的 docstring **改**成寫出 CI job 與 CTest 兩處。
+- N5（scope 失敗時，summary 不記 catalogs 的結果）：**不改**。gate 的判定照樣正確；scope 失敗時，既有的寫法也不判 L1、Quick。
