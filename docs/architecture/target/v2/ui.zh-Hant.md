@@ -79,12 +79,12 @@ Bevy 6a911653f（`~/Code/GitHome/bevy`）；第二家 Godot（`~/Code/GitHome/go
 
 比過的（研究頁第 7 節）：
 
-- **(甲) 文件樹**（2026-11 U 批卡片照 L17 選的、2026-12-10 之前的現行程式）：一份文件一個實體＋一個 `UiRuntime`，元素只是資料、身分是 id 字串。原本的理由 1「`gyo.ui` 是 uGUI 型資料契約，走 (乙) 是縫合怪」把存儲格式和 runtime 結構混在一起（使用者指出）；理由 3 的 UI Toolkit 先例其實是「每個元素一個物件」（研究頁第 4 節）。代價：元素拿不到元件、`ChildOf`，picking 的 Trigger 在 UI 只能從根傳。
+- **(a) 文件樹**（2026-11 U 批卡片照 L17 選的、2026-12-10 之前的現行程式）：一份文件一個實體＋一個 `UiRuntime`，元素只是資料、身分是 id 字串。原本的理由 1「`gyo.ui` 是 uGUI 型資料契約，走 (b) 是縫合怪」把存儲格式和 runtime 結構混在一起（使用者指出）；理由 3 的 UI Toolkit 先例其實是「每個元素一個物件」（研究頁第 4 節）。代價：元素拿不到元件、`ChildOf`，picking 的 Trigger 在 UI 只能從根傳。
 - **鏡像**（文件與 `UiRuntime` 為真、元素實體當鏡像）：Bevy 拿掉 `UiSurface` 的那一種形（「實體樹＋另一棵要同步的樹」，`2e26874eb` 的說明寫它長期是 bug 的來源）。
 
 偏離 Bevy 的地方：layout 演算法是 RectTransform（資料契約定的，膠水 0）；binding 是根上的 `UiBindings`（Bevy 沒有，一個 System）；`focus_order` 是 id 陣列（查根上的 id 表，同 Godot 的 NodePath）；排字快取照舊以內容為鍵（UI-RC2）。Kernel 沒有盯著某個實體的 observer，作者在單一元素上的寫法是「標記元件＋全域 observer 用 `Target()` 篩」（[事前宣告](ui-node-entities-declaration.zh-Hant.md)第 3.7 節）。
 
-**實作合併前**，第 4～9 節描述的仍是 (甲) 的現行程式；實作的 PR 同時改寫它們。
+**實作合併前**，第 4～9 節描述的仍是 (a) 的現行程式；實作的 PR 同時改寫它們。
 
 ## 4. 設計（Contract）
 
