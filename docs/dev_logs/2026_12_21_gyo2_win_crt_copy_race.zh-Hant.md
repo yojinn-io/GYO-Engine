@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-win-crt-copy-race -->
 # 2026-12-21 修正：同一產品目錄的執行期檔案複製競爭（`v8-arch-gyo2-win-crt-copy-race`）
 
-宣告：`docs/architecture/target/v2/win-crt-copy-race-declaration.zh-Hant.md`（主會話 12-21 核准，選 B：三處一起修；取證選 (a)：先推只有測試的 commit、dispatch L1 看 Windows 紅，再推修正）。下段。實作者：本卡 Opus／medium。基準 master `5ad6fe9cf`。
+宣告：`docs/architecture/target/v2/win-crt-copy-race-declaration.zh-Hant.md`（主會話 12-21 核准，選 B：三處一起修；取證方式是先推只有測試的 commit、dispatch L1 看 Windows 紅，再推修正）。下段。實作者：本卡 Opus／medium。基準 master `5ad6fe9cf`。
 
 ## 由來
 

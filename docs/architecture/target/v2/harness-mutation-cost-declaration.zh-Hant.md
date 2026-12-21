@@ -24,7 +24,7 @@
    - `tests/common/kernel/CMakeLists.txt:176-227`（:189-190 是 `engine/ecs/kernel/include/engine/kernel/*.hpp` 全部）、`tests/common/net/CMakeLists.txt:51-91`、`tests/common/physics_3d/CMakeLists.txt:50-79`、`tests/common/world_asset/CMakeLists.txt:50-89`、`tests/common/world_logging/CMakeLists.txt:45-`。
    - 判定只有一處：`tests/common/support/ExpectStaticAssert.cmake:17-22`（「靜態斷言失敗＋標記在同一行」，2026-11-23 的 compile-fail-judgement 收成共用）。
    - 結果：這些 header 上的突變每次套用、還原都重跑整個 configure，約 105 s（§2.2，`Params.hpp`）。全部 6092 條中 390 條的 `file` 在 configure 依賴裡。
-   - 這個形狀的來源：kernel-scaffold 宣告 :71「(a) configure 時 `try_compile` 預期失敗（spec J-10 原文）」，當時 ci-readiness :48 列了 (a)／(b) 兩種形狀要選，選 (a) 是為了先證明形狀能在三平台跑。沒有找到「必須在 configure 階段」的理由；那時還沒有突變的成本問題。
+   - 這個形狀的來源：kernel-scaffold 宣告 :71 選的是「configure 時 `try_compile` 預期失敗」（spec J-10 原文）。當時 ci-readiness :48 列了兩種形狀要選：configure 時 `try_compile` 預期失敗，或像 spike 那樣把拒絕條件做成 trait 再用 doctest 檢查；選前者是為了先證明這個形狀能在三平台跑。沒有找到「必須在 configure 階段」的理由；那時還沒有突變的成本問題。
 3. **靠 configure 失敗殺的突變**：方案 §2.2 寫 11 條（kernel 10、logging 1），**這是少算**。依 `expect` 文字掃全部清單，`expect_build_failure` 而且 `expect` 是樣本訊息（`variant … compiled`、`failed without`、`the control did not`、`GYO_KERNEL_REJECT_*`）的有 34 條：kernel 22、world_asset 10、logging 1、net 1。其中有些（例：`fc-zero-size-element`）其實是一般編譯的 `static_assert`，不是 configure。確切清單在第 1 步機械判定（見 4.3）。
 4. **建置設定寫死**：`PRESET = "test"`、`BUILD_DIR`（`container_run.py:54-55`）；seed 固定跑 `cmake --preset test`（:646、:648）；容器環境變數只有 `GOTOOLCHAIN`、`HOME`（:461）。audio 的 tsan／asan 清單（6 條）在 runner 裡跑不了。
 5. **seed 沒有 CPU 上限**：`Limits.seed` 預設 `cpus=None`（:138-141）。本機檢查的 `busy_cpus`（`build/ci/local/local_check.py:343-350`）把沒有上限的突變容器算成整台 16 CPU，所以 seed 在跑時，本機檢查一定排隊。方案 10.2 第 2 點把這一改留在本批。
