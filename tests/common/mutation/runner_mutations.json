@@ -603,8 +603,8 @@
         "container-run-step-environment (dev_log 2026-12-13)"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "                     \"tests\": {i: [t[\"name\"] for t in checked[i]] for i in part}}\n",
-      "replace": "                     \"tests\": {i: [] for i in part}}\n",
+      "find": "                     \"start\": stamp(), \"tests\": {i: [t[\"name\"] for t in checked[i]] for i in part}}\n",
+      "replace": "                     \"start\": stamp(), \"tests\": {i: [] for i in part}}\n",
       "expect": "(?:FAIL|ERROR): test_the_record_names_the_tests_that_decided_each_step",
       "command": [
         "{python}",
