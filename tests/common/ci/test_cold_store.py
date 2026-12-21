@@ -36,6 +36,8 @@ class Repository:
         git(self.root, "init", "-q", "-b", "master")
         git(self.root, "config", "user.email", "t@example.invalid")
         git(self.root, "config", "user.name", "t")
+        # The bytes written are the bytes committed on every platform (Windows runners convert line ends).
+        git(self.root, "config", "core.autocrlf", "false")
         self.write(DECLARATION, f"<!-- batch: {BATCH} -->\n# declaration\n{UNIQUE}\n")
         self.write(LOG, f"<!-- batch: {BATCH} -->\n" + "".join(f"line {n}\n" for n in range(1, 451)))
         self.write(SPEC, f"<!-- spec -->\n# net\nchanged by {BATCH}\n")
@@ -46,7 +48,7 @@ class Repository:
     def write(self, path, text):
         target = self.root / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
+        target.write_text(text, encoding="utf-8", newline="\n")
 
     def commit(self, message, publish=True):
         git(self.root, "add", "-A")

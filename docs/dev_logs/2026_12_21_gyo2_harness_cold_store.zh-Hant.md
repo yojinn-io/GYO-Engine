@@ -50,6 +50,13 @@
 - 圖書管理員的定案名單（主 checkout `build/evidence/v8-docs-cold-migration/migration-final.tsv`，移 950、留 312）：`migrate.py` 不用改就能直接讀（含代號欄）。一次性 clone 上試走：補標記 949 份（712 個代號；1 份已有相同標記），`move` 一次搬 950 份，和名單完全一致、代號全部對得上（`trial-final-move.txt`）。
 - 結果與試走：見宣告 §2.5〈結果〉。**拿不準 62 > 20，停止條件觸發**，交圖書管理員與主會話。
 
+## L1
+
+- 第 1 輪 run 50732477196（head `e4c0e3c36`）：linux-x64、macos-arm64 綠；windows-x64 失敗 1 條 `build.ci.cold_store`（`test_marked_documents_leave_the_tree_and_are_indexed_at_the_commit_before_removal`：工作樹的位元組是 `\r\n`，`git show` 是 `\n`）。
+  - 原因在測試，不在工具：fixture 用 Python 文字模式寫檔，Windows 寫成 CRLF；runner 的 git 開著 `core.autocrlf`，commit 時轉成 LF。工具讀的是 commit 的內容，這是對的。
+  - 重現（Mac）：全域設定 `core.autocrlf=true`，舊測試的寫檔換成 CRLF → 失敗；新測試 → 通過（`build/evidence/v8-arch-gyo2-harness-cold-store/crlf-repro.txt`）。
+  - 修：fixture 的 repo 設 `core.autocrlf false`，寫檔固定 `\n`。分類：平台其他（card-flow 第 7 節）。
+
 ## 審查與檢證
 
 設計審查、純淨 Code Review、檢證者、問「合併」前的敵對式檢查（都是 Opus／high）的處置在核准頁 `harness-cold-store-merge-approval.zh-Hant.md` 第 3 節（逐條附處置與理由）；檢證者五點全部成立。
