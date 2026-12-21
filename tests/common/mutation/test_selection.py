@@ -3,8 +3,10 @@ repository with a base and a head commit and a build model written out by hand (
 import json
 import subprocess
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import selection
 
@@ -360,6 +362,46 @@ class Generated(Case):
                                   "cat/mutations.json": mutants})
         self.assertEqual(result.auto["mutants"], [])
         self.assertIn("on", self.chosen(result))
+
+
+class Languages(Case):
+    """The selection asks a language object, found by the file's extension, for the four things a language answers
+    differently: its operator table, its code lines, whether a file is test code, and the test a mutant runs."""
+
+    class StandIn:
+        """A stand-in language (not any real one's rules) for an extension the cap counts: a line is code unless it
+        starts with "#", no file is test code, and "exit 0" is its one operator."""
+
+        def claims(self, path):
+            return path.endswith(".py")
+
+        def operators(self, order):
+            return types.SimpleNamespace(mutants=lambda text: {
+                number: ("return", line.replace("exit 0", "exit 1"), False)
+                for number, line in enumerate(text.split("\n"), 1) if "exit 0" in line})
+
+        def code_lines(self, text):
+            return {n for n, line in enumerate(text.split("\n"), 1) if line and not line.startswith("#")}
+
+        def is_test_source(self, chooser, path):
+            return False
+
+        def target_of(self, chooser, path):
+            return "t_tests", ["linux"]
+
+    def test_a_file_of_a_language_object_gets_its_mutants_its_way(self):
+        with mock.patch.object(selection, "LANGUAGES", (selection.Cxx(), self.StandIn())):
+            result = self.change({"tool.py": "#!/bin/sh\nexit 0\n"},
+                                 {"tool.py": "#!/bin/sh\n# exit 0\ntrue && exit 0\n"})
+        auto = result.auto["mutants"]
+        self.assertEqual([(m["find"], m["replace"], m["target"], m["platforms"]) for m in auto],
+                         [("true && exit 0\n", "true && exit 1\n", "t_tests", ["linux"])])
+
+    def test_a_file_no_language_claims_gets_no_generated_mutant(self):
+        result = self.change({"tool.py": "#!/bin/sh\nexit 0\n"}, {"tool.py": "#!/bin/sh\n# exit 0\ntrue && exit 0\n"})
+        self.assertEqual(result.auto["mutants"], [])
+        self.assertIsNone(selection.language_of("tool.py"))
+        self.assertIsInstance(selection.language_of("src/lib.cpp"), selection.Cxx)
 
 
 class Cap(Case):

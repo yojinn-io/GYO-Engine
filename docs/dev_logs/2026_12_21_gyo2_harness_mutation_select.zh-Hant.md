@@ -27,7 +27,7 @@
 - 純粹的 Code Review（`review-pure.md`，`pure-code-reviewer`，只給範圍 `183ab3bd9..bd83d2ef7` 的 `tests/common/mutation/`）：Tool，不是 Engine 的機構，照 navigator 用 Opus。
 - 設計審查（`review-design.md`）：對照宣告與方案 10.x。
 - 檢證者（`verifier.md`、`verifier/`）：用實際資料確認判定變更的說明（第 5 節第 2、3 步的「舊選、新不選」與停止條件）。
-- 索引：`review-index.md`（每條指摘的處置）。主會話 12-21 判 Q7-A、Q8-A、Q10、Q11、Q12，F1、F2、S1、A1 照提案修；Q6、Q9 交使用者。處置都寫在宣告第 13 節〈審查後的修訂〉。
+- 索引：`review-index.md`（每條指摘的處置）。主會話 12-21 判 Q7-A、Q8-A、Q10、Q11、Q12，F1、F2、S1、A1 照提案修；Q6、Q9 交使用者，使用者 12-21 定 Q6-A（card-flow 第 4.3 節改在本 PR）、Q9-A 最小版（`selection.py` 的語言物件 `Cxx`）。處置都寫在宣告第 13 節〈審查後的修訂〉。
 - 缺陷 F1、S1 與審查指出的行為差異（F2、Q10、Q11、Q12）都先寫失敗的測試（修之前在 `test_selection.py` 失敗：沿用不是空的、順序沒變、自備 runner 被報錯），再修。
 
 ## 缺陷（照「重現 → 失敗的測試 → 修」）
@@ -65,7 +65,7 @@
 - 停止條件 1、2、4 都不成立（2：#392 以外最大 0.55）。
 - **舊選、新不選的**（`old_not_new.txt`，帶快照）：五個 PR 全部是同一類，「它的檔被改了，但 `find` 不在改動行上，殺它的測試也沒被改」：#510 814、#505 460、#521 237、#392 6、#474 234。另外新選到、被上限切掉的舊選條目：#510 104、#505 56、#521 2、#392 15、#474 232。
   - 這是 10.8 與使用者的原則刻意縮掉的（「我要的是快，全量作為里程碑收尾後才做的」）：改動行之外、測試沒改的條目交給里程碑全量，用漏抓率（`ledger.py miss-rate`）量選取漏了什麼。逐條的「仍被什麼守住」由檢證者照改判定的五點確認（`verifier.md`，審查前的 1719 條全數確認同一類）。
-  - 上限切掉的第 3 種（測試被改）和 card-flow 第 4.3 節「三種都跑完」衝突，是 Q6，等使用者。
+  - 上限切掉的第 3 種（測試被改）和 card-flow 第 4.3 節「三種都跑完」衝突（Q6）：使用者 12-21 定 Q6-A，card-flow 改成「三種在上限內跑；被切掉的在核准頁逐條列出」（本 PR）。
 
 ### 5.4 自動產生對照組（`control_compare.py`，輸出 `control_compare.json`）
 
@@ -86,8 +86,13 @@
 ### 5.6 Mac 的條款突變
 
 - `sel-` 26 條（宣告暫定 16 條，增減見宣告第 13 節）：25／26 killed。存活的 `sel-edited-after-test`：上限改成算清單之後，該測試的條目數不再超過上限，看不出取捨順序；把條目數加到 20、加斷言上限 14 與切掉 7，重跑 killed（`891c52cfb`）。台帳 `sel-mac-891c52cfb.jsonl`、輸出 `sel-mac-891c52cfb.log`。
-- 審查後 38 條（加 12 條：`sel-reuse-other-platform`、`sel-container-host-platform`（F2）、`sel-reuse-auto-test-ignored`（F1）、`sel-missing-exe-ignored`（S1）、`sel-clause-not-forced`（Q10）、`sel-threshold-all-or-nothing`、`sel-rerun-counted-twice`（Q11）、`sel-line-share-fixed`、`sel-settings-unchecked`、`sel-own-runner-deleted-names`（Q12）、`sel-selection-file-ignored`（Q8-A）、`sel-catalogs-not-shipped`（Q7-A）；搬了位置的 7 條改寫 `find`）：Mac 上 38／38 killed。台帳 `sel-mac.jsonl`、輸出 `sel-mac.log`；審查前那次改名 `sel-mac-891c52cfb.*`。
+- 審查後 38 條，Q9-A 後 39 條（加 13 條：`sel-language-fixed`（Q9-A）、`sel-reuse-other-platform`、`sel-container-host-platform`（F2）、`sel-reuse-auto-test-ignored`（F1）、`sel-missing-exe-ignored`（S1）、`sel-clause-not-forced`（Q10）、`sel-threshold-all-or-nothing`、`sel-rerun-counted-twice`（Q11）、`sel-line-share-fixed`、`sel-settings-unchecked`、`sel-own-runner-deleted-names`（Q12）、`sel-selection-file-ignored`（Q8-A）、`sel-catalogs-not-shipped`（Q7-A）；搬了位置的 7 條改寫 `find`）：Mac 上 38／38 killed。台帳 `sel-mac.jsonl`、輸出 `sel-mac.log`；審查前那次改名 `sel-mac-891c52cfb.*`。
 - 本批自己的 `change` 選取（`183ab3bd9..891c52cfb`）：跑 95（條款 26、測試被改 69），上限 84（12 個檔）；改動行上的 26 條都是新加的 `sel-`，歸條款層。
+
+## 〈後續小事〉候選（主會話合併時登記到批次表）
+
+- **漏抓率看不到被上限切掉的第 3 種**（Q6-A 的代價）：`ledger.py miss-rate` 只比對跑過的，被上限切掉的「測試被改」突變，在里程碑全量裡殺不殺都不會回到這次選取的統計。觸發條件：下次動 `ledger.py`。
+- **command 型突變的「測試被改」以目錄判定，非程式檔（`.md` 等）也會觸發**：命令點名的目錄下有任何檔被改就算，所以只改 `tests/common/mutation/README.md` 也會選到 runner 清單的全部 68 條（本批自己的選取，理由都印成「`README.md` changed」）。方向是過選、安全，本批不改。觸發條件：下次動 `selection.py`（原稿寫 `select.py`，已改名），或某個只改文件的 PR 因此被選到超過 30 條時。
 
 ## HEAD 上 `find` 對不到的清單條目（只列出，不在本批改寫；`stale_at_head.txt`）
 

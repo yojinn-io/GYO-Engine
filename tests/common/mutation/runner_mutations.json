@@ -1818,7 +1818,7 @@
         "harness-mutation-select-declaration 13"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "        return (min(tests, key=lambda t: (self.model.reach(t), t)), None) if tests else (None, None)",
+      "find": "        return (min(tests, key=lambda t: (chooser.model.reach(t), t)), None) if tests else (None, None)",
       "replace": "        return (min(tests), None) if tests else (None, None)",
       "expect": "(?:FAIL|ERROR): test_of_the_test_executables_that_depend_on_the_file_the_most_focused_runs_it",
       "command": [
@@ -2395,6 +2395,28 @@
         "tests/common/mutation",
         "-p",
         "test_container_run.py"
+      ]
+    },
+    {
+      "id": "sel-language-fixed",
+      "what": "the generated mutants ignore the language objects and take C++ by its extension, so another language cannot be added (Q9-A)",
+      "guards": [
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "            language = language_of(path)\n            if language is None or self.in_documents(path)",
+      "replace": "            language = Cxx() if path.endswith(CXX) else None\n            if language is None or self.in_documents(path)",
+      "expect": "(?:FAIL|ERROR): test_a_file_of_a_language_object_gets_its_mutants_its_way",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
       ]
     }
   ]

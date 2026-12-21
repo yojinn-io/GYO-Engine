@@ -12,8 +12,8 @@ from the diff of a base and a head:
          a fixture touches every case of its test executable), met by the mutant's ledger killers when the snapshot
          has them, else by its "cases" filters as doctest matches them; a command check by the executables, case
          filters, ctest names and repository paths it names
-  auto   a mutant generated on a changed line of a C/C++ source under test (one per line, the operator table of its
-         extension), run against the test executable of the same file's catalog mutants, else the most focused
+  auto   a mutant generated on a changed line of a source under test (one per line, the operator table of the
+         language its extension names; C and C++ for now), run against the test executable of the same file's catalog mutants, else the most focused
          (fewest dependencies) of those the build says depend on the file; never written to a catalog
 Which test executable holds a file, and which depends on a library, comes from the build itself: the CMake File API
 (codemodel-v2) of a build directory configured at the head. A file this platform does not build is listed, not
@@ -681,9 +681,63 @@ class CxxOperators:
         return found
 
 
-def operators_for(path, order):
-    """The operator table of a file by its extension, or None for a file nothing is generated on."""
-    return CxxOperators(order) if path.endswith(CXX) else None
+class Cxx:
+    """C and C++: what the selection asks of a language (Q9-A, user 12-21). The four places a language answers
+    differently are its interface: the operator table of its lines, which of its lines are code, whether a file is
+    test code, and which test executable a generated mutant of a file runs. Another language (Python first) adds one
+    such object to LANGUAGES; how its tests map to a test command is its own card's question."""
+    extensions = CXX
+
+    def claims(self, path):
+        return path.endswith(self.extensions)
+
+    def operators(self, order):
+        return CxxOperators(order)
+
+    def code_lines(self, text):
+        return code_lines(text)
+
+    def is_test_source(self, chooser, path):
+        """Whether a file is test code: it has doctest cases, or only test executables build it (or a file that
+        includes it), or no target does and it lies in a test directory."""
+        text = chooser.repository.text(chooser.head, path) or chooser.repository.text(chooser.base, path) or ""
+        if cases_of(text):
+            return True
+        held = chooser.holders(path)
+        if held:
+            return held <= chooser.model.test_executables
+        return is_test_path(path, chooser.test_names)
+
+    def target_of(self, chooser, path):
+        """The test executable a generated mutant of path runs, and the platforms of its file's catalog mutants
+        (None, None: no test runs it; False, None: this platform does not build it)."""
+        catalog_targets = collections.Counter()
+        platforms = set()
+        for mutants in chooser.at_head.values():
+            for mutant in mutants:
+                # A target this build does not define (built on another platform only) cannot run here.
+                if mutant.get("file") == path and mutant.get("target") in chooser.model.targets:
+                    catalog_targets[mutant["target"]] += 1
+                    platforms.add(tuple(mutant.get("platforms") or ()))
+        shared = list(platforms.pop()) if len(platforms) == 1 and () not in platforms else None
+        if catalog_targets:
+            return min(catalog_targets, key=lambda t: (-catalog_targets[t], t)), shared
+        held = chooser.holders(path)
+        if not held:
+            return False, None
+        tests = set().union(*(chooser.model.test_executables_of(t) for t in held))
+        # The most focused of them, as cargo-mutants runs the tests of the file's own package; then by name, so the
+        # choice is the same every time (Q5-A, main session 12-21: by name alone chose an application's smoke run
+        # for 378 of 595 files).
+        return (min(tests, key=lambda t: (chooser.model.reach(t), t)), None) if tests else (None, None)
+
+
+LANGUAGES = (Cxx(),)
+
+
+def language_of(path):
+    """The language object of a file by its extension, or None for a file nothing is generated on."""
+    return next((language for language in LANGUAGES if language.claims(path)), None)
 
 
 def generated(path, text, lines, operators):
@@ -825,15 +879,8 @@ class Chooser:
         return held
 
     def is_test_source(self, path):
-        """Whether a C/C++ file is test code: it has doctest cases, or only test executables build it (or a file
-        that includes it), or no target does and it lies in a test directory."""
-        text = self.repository.text(self.head, path) or self.repository.text(self.base, path) or ""
-        if cases_of(text):
-            return True
-        held = self.holders(path)
-        if held:
-            return held <= self.model.test_executables
-        return is_test_path(path, self.test_names)
+        language = language_of(path)
+        return language is not None and language.is_test_source(self, path)
 
     # -- the cases a change touched --
 
@@ -994,43 +1041,20 @@ class Chooser:
 
     # -- generated mutants --
 
-    def target_of(self, path):
-        """The test executable a generated mutant of path runs, and the platforms of its file's catalog mutants
-        (None, None: no test runs it; False, None: this platform does not build it)."""
-        catalog_targets = collections.Counter()
-        platforms = set()
-        for mutants in self.at_head.values():
-            for mutant in mutants:
-                # A target this build does not define (built on another platform only) cannot run here.
-                if mutant.get("file") == path and mutant.get("target") in self.model.targets:
-                    catalog_targets[mutant["target"]] += 1
-                    platforms.add(tuple(mutant.get("platforms") or ()))
-        shared = list(platforms.pop()) if len(platforms) == 1 and () not in platforms else None
-        if catalog_targets:
-            return min(catalog_targets, key=lambda t: (-catalog_targets[t], t)), shared
-        held = self.holders(path)
-        if not held:
-            return False, None
-        tests = set().union(*(self.model.test_executables_of(t) for t in held))
-        # The most focused of them, as cargo-mutants runs the tests of the file's own package; then by name, so the
-        # choice is the same every time (Q5-A, main session 12-21: by name alone chose an application's smoke run
-        # for 378 of 595 files).
-        return (min(tests, key=lambda t: (self.model.reach(t), t)), None) if tests else (None, None)
-
     def generated_source(self, found, order):
         for path in sorted(self.diff.head_lines):
-            operators = operators_for(path, order)
-            if operators is None or self.in_documents(path) or self.is_test_source(path):
+            language = language_of(path)
+            if language is None or self.in_documents(path) or language.is_test_source(self, path):
                 continue
             text = self.repository.text(self.head, path)
-            lines = self.diff.head_lines[path] & code_lines(text or "")
+            lines = self.diff.head_lines[path] & language.code_lines(text or "")
             if text is None or not lines:
                 continue
-            mutants, skipped = generated(path, text, lines, operators)
+            mutants, skipped = generated(path, text, lines, language.operators(order))
             found.skipped_lines += skipped
             if not mutants:
                 continue
-            target, platforms = self.target_of(path)
+            target, platforms = language.target_of(self, path)
             if not target:
                 (found.not_built if target is False else found.untested)[path] |= {m["line"] for m in mutants}
                 continue
