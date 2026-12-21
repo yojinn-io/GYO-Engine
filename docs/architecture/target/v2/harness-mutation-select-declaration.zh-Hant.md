@@ -92,7 +92,7 @@
 - ~~只讀 git 的文字解析~~（12-21 量測：沒有同檔清單的產品檔 608 個裡約兩成解不出，`cmake_probe.txt`；使用者定 Q3-A）。
 - 來源：一個在 head configure 過的建置目錄（`--build-dir`；預設是清單的 `test` 建置）。plan 在它底下寫 `.cmake/api/v1/query/codemodel-v2`，重跑一次 `cmake <建置目錄>`，讀 reply：
   - 每個 target 的名字、種類、原始檔（`sources[].path`）、直接相依（`dependencies`）；
-  - 測試執行檔＝`ctest --show-only=json-v1` 的測試所跑的執行檔，加上清單引用的 target 與 `{exe:NAME}`；
+  - 測試執行檔＝CMake 寫給 ctest 的測試（`CTestTestfile.cmake`；原寫 `ctest --show-only=json-v1`，第 13 節）所跑的執行檔，加上清單引用的 target 與 `{exe:NAME}`；
   - 建置目錄的來源樹（`CMakeCache.txt` 的 `CMAKE_HOME_DIRECTORY`）的 `HEAD` 必須是這次的 head，且 CMake 檔沒有未提交的改動；否則報錯。
 - 對應：
   - 測試原始檔 → 原始檔清單含它的測試執行檔；不在任何 target 的原始檔裡的（golden、fixture、刪掉的測試檔）→ 目錄最接近的測試執行檔（target 所在目錄是它的最長前綴）。
@@ -111,7 +111,7 @@
 - **身分**：`id = auto:<file>:<行內容 sha256 前 12 碼>:<operator>`；`line_sha` 是行內容的 sha256。行號不進身分。日常不抽樣，所以不用種子。
 - **要跑的 target**，依序：
   1. 同檔人手清單的 `target`（多個時取條目最多的；同數時取名字排序第一個，固定可重現）；
-  2. 第 4.2 節的 File API 對應：原始檔所屬 library → 直接相依它的測試執行檔（多個時取名字排序第一個）；
+  2. 第 4.2 節的 File API 對應：原始檔所屬 library → 直接相依它的測試執行檔（多個時取遞移相依最少的，同數取名字排序第一個；第 13 節 Q5-A）；
   3. 都取不到 → 不報錯，列成「沒有測試會跑到」或「本平台不編譯」（第 4.2 節，第 13 節 Q4-B）。
   - `platforms`：同檔人手清單的條目都寫同一組 `platforms` 時沿用；否則不寫。
 - **判定**：`expect` 為空，目標任一失敗就算殺掉（runner 不改）。
@@ -272,4 +272,11 @@
 - **重放的範圍改用 merge base**（本卡）：第 5 節第 2、3 步原寫的範圍是「合併時 master 的那個 commit..PR 的 head」，兩點的 diff 會把 PR 分支沒有的 master 改動反向算進來（#510 449 個檔；從 merge base 算 56 個）。`plan` 本來就用 `--head` 與 `--base-ref` 的 merge base，重放照它：#510 `1c640ff95..f88256cff`、#505 `e433ee94d..7a97f489b`、#521 `8fa37a653..3fe7fc9fe`、#392 `0f403e0b8..3178a5d50`。10.8 的 #510 重算本來就用 `1c640ff95`。
   - #474：`find` 對不到的狀態在分支中途（`8e5be71cf` 合進 gyo2 之後到 `91c747423`），最後的 head `1fe1f6636` 已經修好。所以第 3 步改成在 `91c747423` 上重放（base `9e303c809`，它和當時 gyo2 的 merge base），兩條都報錯；`1fe1f6636` 上兩條都選到、不報錯。
   - 原範圍的 #510 會因 master 那邊的改動報 4 條 render 的 `find` 對不到（:162(a) 那 4 條），從 merge base 算不會；這也說明範圍要用 merge base。
+- **Q5-A，主會話 12-21 判（10.8／宣告 4.3 規則（2）的取捨）**：規則（2）有多個候選時，取遞移相依的 target 數最少（最聚焦）的測試執行檔，同數再取名字排序第一個。原本寫「取名字排序第一個」。
+  - 量到的：很多應用程式直接連 library，ctest 又把它們當 smoke test 跑，所以也算測試執行檔。照名字取，595 個檔裡有 378 個選到不在測試目錄下的執行檔（例：`Log.hpp` → `gyo_audio_editor`）；照 Q5-A 剩 37 個，多半是應用程式自己的 `main.cpp`、`Run*.cpp`（`build/evidence/v8-arch-gyo2-harness-mutation-select/target_choice.txt`）。
+  - 比過的：Q5-B 只在測試目錄下取名字第一個（`Log.hpp` 仍選到 `gyo_audio_editor_gui_tests`）；Q5-C 照原文。
+  - 仍然選到測試目錄以外的執行檔時，plan 的摘要與 `plan.json`（`outside_tests`）列出檔與執行檔，核准頁照列。
+- **測試執行檔的來源改讀 CMake 寫的 `CTestTestfile.cmake`**（本卡，缺陷修正）：只 configure、還沒 build 的建置目錄，`ctest --show-only=json-v1` 會省略執行檔不存在的測試的 command（413 條裡 311 條），測試執行檔因此變成 0 個。改成順著 `subdirs` 讀 `CTestTestfile.cmake` 的 `add_test`，用 File API 的 `artifacts` 對到 target；引數裡出現的執行檔（`cmake -DPROBE=<probe> -P`）也算這個測試跑的。處理順序：先寫失敗的測試，再修。
+- **規則（1）只取這個建置有定義的 target**（本卡）：同檔人手清單的 `target` 只在別的平台建（例：`gyo_io_unc_probe` 在 `if(WIN32)` 裡）時，不拿它當自動產生的 target，改走規則（2）；不然 plan 會排一條這個建置跑不了的突變。
+- **降權的常數也含 `true`／`false`**（本卡）：第 4.3 節寫「帶初值的區域變數宣告上的 `0`↔`1`」，實作對宣告初值上的 `true`↔`false` 也降權。對照組同形狀的存活 `bool newTick = false;`（Replication 907，到不了）、`ledger.structureOwed = false;`（394，不是宣告，沒被降權）。代價：對照組 2 條契約內缺口（Replication 1996 `attachedWires = 0`、PvpWorld 2661 `rounds = 0`）也是宣告初值的形狀，一樣被降權；它們整行只剩這一個運算子，仍然會產生，只是上限吃緊時排最後。
 - **共用的 helper 放在 `container_run.py`**（本卡）：`catalogs_at`、doctest 的篩選拆分、`own_runner`、`default_base_ref`、`--clause`／`--no-reuse` 的選項定義放在 `container_run.py`，`selection.py` 與 `run_mutations.py` 從它匯入；`container_run.py` 只在 `plan` 裡匯入 `selection.py`，因為容器裡只送進 `container_run.py` 一個檔。doctest 的拆分改用照 `parseCommaSepArgs` 的版本（`\\` 也是跳脫），只在條目寫兩個反斜線時和原版不同，現有清單沒有這種寫法。

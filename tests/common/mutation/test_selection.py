@@ -293,6 +293,34 @@ class Generated(Case):
                              {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")}, build=build)
         self.assertEqual({m["target"] for m in result.auto["mutants"]}, {"own_tests"})
 
+    def app(self, depends=("lib", "extra")):
+        return model(extra_targets=[
+            selection.Target("aaa_app", "EXECUTABLE", "apps", frozenset({"apps/main.cpp"}), frozenset(depends),
+                             frozenset({"/b/apps/aaa_app"})),
+            selection.Target("extra", "STATIC_LIBRARY", "extra", frozenset(), frozenset())],
+            tests=(("t", ["/b/tests/t/t_tests"]), ("app.smoke", ["/b/apps/aaa_app", "--smoke"])))
+
+    def test_of_the_test_executables_that_depend_on_the_file_the_most_focused_runs_it(self):
+        result = self.change({}, {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")}, build=self.app())
+        self.assertEqual({m["target"] for m in result.auto["mutants"]}, {"t_tests"})
+        self.assertEqual(result.outside_tests, {})
+
+    def test_a_generated_mutant_that_runs_an_executable_outside_the_test_directories_is_listed(self):
+        build = self.app()
+        build = selection.BuildModel([t for t in build.targets.values() if t.name != "t_tests"], build.tests)
+        result = self.change({}, {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")}, build=build)
+        self.assertEqual({m["target"] for m in result.auto["mutants"]}, {"aaa_app"})
+        self.assertEqual(result.outside_tests, {"src/lib.cpp": "aaa_app"})
+        self.assertTrue(any("src/lib.cpp" in line and "aaa_app" in line for line in result.summary()))
+
+    def test_a_catalog_target_this_build_lacks_is_passed_over_for_the_generated_ones(self):
+        mutants = catalog(*(mutant(f"w{n}", find="return value", replace=f"return {n}", target="win_only_tests",
+                                   platforms=["win32"]) for n in range(3)),
+                          mutant("o", find="return value", replace="return 9"))
+        result = self.change({"cat/mutations.json": mutants},
+                             {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")})
+        self.assertEqual({m["target"] for m in result.auto["mutants"]}, {"t_tests"})
+
     def test_a_changed_source_no_test_depends_on_is_listed_not_an_error(self):
         build = model(extra_targets=[selection.Target("tool", "EXECUTABLE", "src", frozenset({"src/tool.cpp"}),
                                                       frozenset())])

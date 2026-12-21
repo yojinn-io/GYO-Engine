@@ -12,8 +12,8 @@ from the diff of a base and a head:
          has them, else by its "cases" filters as doctest matches them; a command check by the executables, case
          filters, ctest names and repository paths it names
   auto   a mutant generated on a changed line of a C/C++ source under test (one per line, the operator table of its
-         extension), run against the test executable of the same file's catalog mutants, else the one the build
-         says depends on the file; never written to a catalog
+         extension), run against the test executable of the same file's catalog mutants, else the most focused
+         (fewest dependencies) of those the build says depend on the file; never written to a catalog
 Which test executable holds a file, and which depends on a library, comes from the build itself: the CMake File API
 (codemodel-v2) of a build directory configured at the head. A file this platform does not build is listed, not
 guessed; a changed source no test executable depends on is listed, not an error. What cannot be resolved (a find not
@@ -422,6 +422,17 @@ class BuildModel:
         model = BuildModel(self.targets.values(), self.tests, set(self.test_executables) | set(names))
         return model
 
+    @functools.lru_cache(maxsize=None)
+    def reach(self, target):
+        """How many targets `target` depends on, directly or not: the fewer, the more focused a test executable is."""
+        seen, todo = set(), [target]
+        while todo:
+            for dependency in self.targets[todo.pop()].dependencies - seen:
+                if dependency in self.targets:
+                    seen.add(dependency)
+                    todo.append(dependency)
+        return len(seen)
+
     def test_executables_of(self, target):
         """The test executables that are `target` or depend on it: the direct ones, else the nearest."""
         if target in self.test_executables:
@@ -696,6 +707,7 @@ class Found:
     skipped_lines: int = 0
     own_runner: list = dataclasses.field(default_factory=list)
     new_labels: set = dataclasses.field(default_factory=set)
+    outside_tests: dict = dataclasses.field(default_factory=dict)  # path: the executable outside the test directories
 
 
 def span_of(data, find):
@@ -950,7 +962,8 @@ class Chooser:
         platforms = set()
         for mutants in self.at_head.values():
             for mutant in mutants:
-                if mutant.get("file") == path and mutant.get("target"):
+                # A target this build does not define (built on another platform only) cannot run here.
+                if mutant.get("file") == path and mutant.get("target") in self.model.targets:
                     catalog_targets[mutant["target"]] += 1
                     platforms.add(tuple(mutant.get("platforms") or ()))
         shared = list(platforms.pop()) if len(platforms) == 1 and () not in platforms else None
@@ -960,7 +973,10 @@ class Chooser:
         if not held:
             return False, None
         tests = set().union(*(self.model.test_executables_of(t) for t in held))
-        return (min(tests), None) if tests else (None, None)
+        # The most focused of them, as cargo-mutants runs the tests of the file's own package; then by name, so the
+        # choice is the same every time (Q5-A, main session 12-21: by name alone chose an application's smoke run
+        # for 378 of 595 files).
+        return (min(tests, key=lambda t: (self.model.reach(t), t)), None) if tests else (None, None)
 
     def generated_source(self, found, order):
         for path in sorted(self.diff.head_lines):
@@ -979,6 +995,8 @@ class Chooser:
             if not target:
                 (found.not_built if target is False else found.untested)[path] |= {m["line"] for m in mutants}
                 continue
+            if not is_test_path(self.model.targets[target].directory + "/", self.settings["test_directory_names"]):
+                found.outside_tests[path] = target
             for mutant in mutants:
                 mutant.update({"target": target, "expect": "", "timeout": self.settings["auto_timeout"]})
                 if platforms:
@@ -1060,6 +1078,7 @@ class Selection:
     own_runner: list
     skipped_lines: int
     clauses: list
+    outside_tests: dict  # path: the executable outside the test directories its generated mutants run
 
     def to_json(self):
         def keyed(mapping):
@@ -1068,7 +1087,7 @@ class Selection:
                 "run": self.run, "reasons": keyed(self.reasons), "layers": keyed(self.layers),
                 "cut": [{"catalog": c, "id": i} for c, i in self.cut], "reused": keyed(self.reused),
                 "untested": self.untested, "not_built": self.not_built, "own_runner": self.own_runner,
-                "skipped_lines": self.skipped_lines, "clauses": self.clauses}
+                "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests}
 
     def summary(self):
         count = sum(len(ids) for ids in self.run.values())
@@ -1081,6 +1100,8 @@ class Selection:
             lines.append(f"  no test runs the changed lines of {path}: {len(numbers)} ({_ranges(numbers)})")
         for path, numbers in sorted(self.not_built.items()):
             lines.append(f"  not built on this platform: {path}: {len(numbers)} changed lines")
+        for path, target in sorted(self.outside_tests.items()):
+            lines.append(f"  generated mutants of {path} run {target}, outside the test directories")
         for catalog in self.own_runner:
             lines.append(f"  run by its own runner, not here: {catalog}")
         if self.skipped_lines:
@@ -1212,7 +1233,8 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
     return Selection(base, head, dict(run), {k: v for k, v in found.reasons.items()}, layers, cut, reused, cap,
                      len(files), {"name": AUTO, "build": DEFAULT_BUILD, "mutants": auto_mutants},
                      {p: sorted(v) for p, v in found.untested.items()},
-                     {p: sorted(v) for p, v in found.not_built.items()}, found.own_runner, found.skipped_lines, labels)
+                     {p: sorted(v) for p, v in found.not_built.items()}, found.own_runner, found.skipped_lines, labels,
+                     dict(found.outside_tests))
 
 
 # ---- command line -------------------------------------------------------------------------------------------------
