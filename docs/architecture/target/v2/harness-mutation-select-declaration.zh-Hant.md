@@ -157,7 +157,7 @@
 
 ### 4.9 條款突變（`tests/common/mutation/runner_mutations.json`，前綴 `sel-`）
 
-- 暫定 16 條（Q2-A 一條、Q4-B 兩條，第 13 節），每條寫它捕捉、而清單裡別條捕捉不到的誤（README 基準 3）。在 Mac 上跑。
+- 暫定 16 條（Q2-A 一條、Q4-B 兩條，第 13 節；實作 26 條，第 13 節），每條寫它捕捉、而清單裡別條捕捉不到的誤（README 基準 3）。在 Mac 上跑。
   - 第 1 種：`find` 不是一處時略過而不報錯；只刪不加的 hunk 不算上下兩行。
   - 第 3 種：案例外的改動只算前一個案例；`killed_by` 交集改成聯集（沒有縮）；沒有紀錄時不退回 glob；doctest 比對改回大小寫敏感或 `fnmatch`。
   - CMake：包裝函式定義的執行檔找不到時不報錯。
@@ -279,4 +279,5 @@
 - **測試執行檔的來源改讀 CMake 寫的 `CTestTestfile.cmake`**（本卡，缺陷修正）：只 configure、還沒 build 的建置目錄，`ctest --show-only=json-v1` 會省略執行檔不存在的測試的 command（413 條裡 311 條），測試執行檔因此變成 0 個。改成順著 `subdirs` 讀 `CTestTestfile.cmake` 的 `add_test`，用 File API 的 `artifacts` 對到 target；引數裡出現的執行檔（`cmake -DPROBE=<probe> -P`）也算這個測試跑的。處理順序：先寫失敗的測試，再修。
 - **規則（1）只取這個建置有定義的 target**（本卡）：同檔人手清單的 `target` 只在別的平台建（例：`gyo_io_unc_probe` 在 `if(WIN32)` 裡）時，不拿它當自動產生的 target，改走規則（2）；不然 plan 會排一條這個建置跑不了的突變。
 - **降權的常數也含 `true`／`false`**（本卡）：第 4.3 節寫「帶初值的區域變數宣告上的 `0`↔`1`」，實作對宣告初值上的 `true`↔`false` 也降權。對照組同形狀的存活 `bool newTick = false;`（Replication 907，到不了）、`ledger.structureOwed = false;`（394，不是宣告，沒被降權）。代價：對照組 2 條契約內缺口（Replication 1996 `attachedWires = 0`、PvpWorld 2661 `rounds = 0`）也是宣告初值的形狀，一樣被降權；它們整行只剩這一個運算子，仍然會產生，只是上限吃緊時排最後。
+- **條款突變 16 → 26 條**（本卡）：照第 4.9 節的基準逐項寫，多出的 10 條守實作時才定、或宣告沒細到條文的地方：`sel-ctest-subdirs-ignored`（CTest 檔的讀法）、`sel-target-by-name`（Q5-A）、`sel-missing-target-listed`（清單 target 不在建置是錯誤）、`sel-cap-sources-only`（上限算 fixture 與清單）、`sel-case-sensitive`、`sel-fnmatch`（doctest 比對的兩種錯）、`sel-killers-union`、`sel-no-glob-fallback`（`killed_by` 交集與退回）、`sel-generated-not-seeded`（seed 寫自動清單）、`sel-ledger-catalog-path`（台帳記清單名）。Mac 上 25／26 killed；存活的 `sel-edited-after-test` 是上限改算法後測試的條目數不再超過上限，收緊該測試後 killed（dev_log 5.6）。
 - **共用的 helper 放在 `container_run.py`**（本卡）：`catalogs_at`、doctest 的篩選拆分、`own_runner`、`default_base_ref`、`--clause`／`--no-reuse` 的選項定義放在 `container_run.py`，`selection.py` 與 `run_mutations.py` 從它匯入；`container_run.py` 只在 `plan` 裡匯入 `selection.py`，因為容器裡只送進 `container_run.py` 一個檔。doctest 的拆分改用照 `parseCommaSepArgs` 的版本（`\\` 也是跳脫），只在條目寫兩個反斜線時和原版不同，現有清單沒有這種寫法。
