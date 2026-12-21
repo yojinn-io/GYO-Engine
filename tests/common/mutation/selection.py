@@ -34,6 +34,7 @@ import argparse
 import ast
 import bisect
 import collections
+import copy
 import dataclasses
 import fnmatch
 import functools
@@ -66,7 +67,7 @@ LINE, ENTRY, TEST, GENERATED, CLAUSE = "line", "entry", "test", "auto", "clause"
 REQUIRED = {"cap_per_file": int, "line_share": float, "counted_extensions": list, "counted_names": list,
             "fixture_ignored_extensions": list, "fixture_ignored_names": list, "operator_order": list,
             "usefulness_threshold": int, "auto_timeout": int, "test_directory_names": list,
-            "document_directories": list}
+            "document_directories": list, "document_extensions": list, "test_helpers": list}
 
 
 class Reason(typing.NamedTuple):
@@ -448,7 +449,7 @@ def same_path(path):
     return os.path.normcase(os.path.normpath(path))
 
 
-def same(path):
+def compared_form(path):
     """A path as this system compares them, with forward slashes (a drive letter's case does not count on Windows)."""
     return os.path.normcase(str(path)).replace("\\", "/")
 
@@ -815,9 +816,10 @@ class PythonOperators:
     mutmut (libcst) and cosmic-ray (parso) do, so strings and comments are never changed and `for x in` is no
     comparison. Each operator becomes its one counterpart, as in mutmut's _operator_mapping and _keyword_mapping:
     one mutant per line, the first that applies in the order of `order`. A + or - next to a string, bytes or f-string
-    literal or a list or tuple display (concatenation) is left alone; a 0, 1, True or False a plain assignment writes
-    is demoted (taken only when nothing else on the line applies, and ranked last); the lines of an assert, an
-    import, a decorator and the `if __name__ == "__main__":` guard get none."""
+    literal or a list or tuple display (concatenation) is left alone; a 0, 1, True or False that only sets a value (a
+    plain assignment, a keyword argument, a parameter default) is demoted (taken only when nothing else on the line
+    applies, and ranked last); the lines of an assert, an import, a decorator and the `if __name__ == "__main__":`
+    guard get none."""
     NAMES = ("relational", "logical", "arithmetic", "constant", "return")
     COMPARE = {ast.Lt: ("<", "<="), ast.LtE: ("<=", "<"), ast.Gt: (">", ">="), ast.GtE: (">=", ">"),
                ast.Eq: ("==", "!="), ast.NotEq: ("!=", "=="), ast.Is: ("is", "is not"), ast.IsNot: ("is not", "is"),
@@ -875,8 +877,11 @@ class PythonOperators:
             if first and last and first.start[0] == last.end[0] and first.start[0] not in skipped:
                 found[first.start[0]].append((name, first.start[1], last.end[1], replacement, demoted))
 
-        written = {id(node.value) for node in ast.walk(tree)
-                   if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Constant)}
+        # A constant that only sets a value (assigned, a keyword argument, a parameter default) is demoted.
+        written = {id(node.value) for node in ast.walk(tree) if isinstance(node, (ast.Assign, ast.AnnAssign, ast.keyword))
+                   and isinstance(node.value, ast.Constant)}
+        written |= {id(value) for node in ast.walk(tree) if isinstance(node, ast.arguments)
+                    for value in (*node.defaults, *node.kw_defaults) if isinstance(value, ast.Constant)}
         for node in ast.walk(tree):
             if isinstance(node, ast.Compare):
                 left = node.left
@@ -891,9 +896,10 @@ class PythonOperators:
             elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
                 found_not = operator(start(node), start(node.operand), ["not"])
                 if found_not and found_not[0].start[0] == node.operand.lineno and found_not[0].start[0] not in skipped:
-                    # `not x` -> `x`: the keyword and the space after it go.
-                    found[found_not[0].start[0]].append(("logical", found_not[0].start[1], start(node.operand)[1], "",
-                                                         False))
+                    # `not x` -> `x`: the keyword and the space after it go, a parenthesis after them stays.
+                    row, after = found_not[0].start[0], found_not[0].end[1]
+                    gone = after + len(lines[row - 1][after:]) - len(lines[row - 1][after:].lstrip(" \t"))
+                    found[row].append(("logical", found_not[0].start[1], gone, "", False))
             elif isinstance(node, ast.BinOp) and type(node.op) in self.ARITHMETIC:
                 if not (concatenates(node.left) or concatenates(node.right)):
                     text, swapped = self.ARITHMETIC[type(node.op)]
@@ -1023,7 +1029,7 @@ def python_command(command, relative):
         return None
     options, positional, rest, index = {}, [], command[at + 3:], 0
     while index < len(rest):
-        if rest[index] in ("-s", "--start-directory", "-p", "--pattern", "-t", "--top-level-directory"):
+        if rest[index] in ("-s", "--start-directory", "-p", "--pattern", "-t", "--top-level-directory", "-k"):
             options[rest[index].lstrip("-")[0]] = rest[index + 1] if index + 1 < len(rest) else ""
             index += 2
         else:
@@ -1036,7 +1042,7 @@ def python_command(command, relative):
 
 class Python:
     """Python: the same places as Cxx. A test is a unittest module (test*.py, or what a test's discover pattern
-    loads) or a helper only such modules import; a generated mutant runs the most focused of the build's unittest
+    loads) or a test helper the settings name; a generated mutant runs the most focused of the build's unittest
     discover tests whose modules import the file, as the runner runs a command."""
     extensions = (".py",)
     operator_names = PythonOperators.NAMES
@@ -1074,8 +1080,8 @@ class Python:
 
     def ctest_modules(self, chooser):
         """{test name: (its command as the runner runs it, the modules it loads)} of the build's unittest discover
-        tests: the interpreter is the runner's, with -B, and the paths are the repository's."""
-        key = ("python tests", chooser.head, id(chooser.model))
+        tests: CTest's command with the runner's interpreter, -B, and the checkout's paths made the repository's."""
+        key = ("python tests", chooser.head, tuple((name, tuple(command)) for name, command in chooser.model.tests))
         if key in chooser.repository.memo:
             return chooser.repository.memo[key]
         files = chooser.repository.files(chooser.head)
@@ -1086,9 +1092,9 @@ class Python:
                 continue
             modules = self.discovered(files, parsed[1], parsed[2])
             if modules:
-                flags = [part for part in command[1:command.index("-m")] if part != "-B"]
-                run = ["{python}", "-B", *flags, "-m", "unittest", "discover", "-s", parsed[1] or ".", "-p", parsed[2]]
-                tests[name] = (run + (["-v"] if "-v" in command else []), modules)
+                flags = command[1:command.index("-m")]
+                run = ["{python}", *([] if "-B" in flags else ["-B"]), *map(chooser.in_repository, command[1:])]
+                tests[name] = (run, modules)
         chooser.repository.memo[key] = tests
         return tests
 
@@ -1097,18 +1103,11 @@ class Python:
             path in modules for _, modules in self.ctest_modules(chooser).values())
 
     def is_test_source(self, chooser, path):
-        """Whether a file is test code: a test module, or a helper that only test modules import, in a test directory,
-        that no test of the build runs itself and no catalog mutant is of (a product script, a guard, is imported by
-        its own test only too)."""
-        if self.is_test_module(chooser, path):
-            return True
-        importers = {f for f, imported in self.imports(chooser).items() if path in imported}
-        if not importers or not is_test_path(path, chooser.test_names) or not all(
-                self.is_test_module(chooser, f) for f in importers):
-            return False
-        if any(python_command(command, chooser.relative) == ("script", path) for _, command in chooser.model.tests):
-            return False
-        return not any(m.get("file") == path for mutants in chooser.at_head.values() for m in mutants)
+        """Whether a file is test code: a test module, or a test helper the settings name. A file only tests import
+        is a product otherwise (a guard, a tool under tests/ is imported by its own test only too): a helper left
+        unnamed gets mutants one sees, a tool taken for a helper would get none unseen (revision 3, Q5-B)."""
+        return self.is_test_module(chooser, path) or any(
+            fnmatch.fnmatchcase(path, pattern) for pattern in chooser.settings["test_helpers"])
 
     def target_of(self, chooser, path):
         """The Run of a generated mutant of path: the unittest discover test of the build whose modules reach it
@@ -1131,21 +1130,24 @@ class Python:
         return Run({"command": best[1]}) if best else None
 
     def tests_run_by(self, chooser, command):
-        """The test files a Python command loads, and the test helpers they import (a deleted one too); none for a
-        script that is no test (a guard run over the repository is the product, whose lines are the change's); None
-        for a command that is not Python's."""
+        """The files a Python command checks with, a deleted one too: the test modules unittest discover loads and the
+        test helpers they import; or the script a command runs (a guard over the repository is the check of the
+        mutants it kills, revision 3) and what it imports in a test directory. None for a command that is not
+        Python's."""
         parsed = python_command(command, chooser.relative)
         if parsed is None:
             return None
         files = chooser.repository.files(chooser.head) | chooser.repository.files(chooser.base)
         if parsed[0] == "discover":
             loaded = self.discovered(files, parsed[1], parsed[2]) if parsed[1] is not None else set()
+            belongs = functools.partial(self.is_test_source, chooser)
         else:
-            loaded = {parsed[1]} if parsed[1] and self.is_test_source(chooser, parsed[1]) else set()
+            loaded = {parsed[1]} if parsed[1] else set()
+            belongs = functools.partial(is_test_path, names=chooser.test_names)
         imports, todo = self.imports(chooser), list(loaded)
         while todo:
             for imported in imports.get(todo.pop(), ()):
-                if imported not in loaded and self.is_test_source(chooser, imported):
+                if imported not in loaded and belongs(imported):
                     loaded.add(imported)
                     todo.append(imported)
         return loaded
@@ -1267,15 +1269,24 @@ class Chooser:
         self.cases_in = functools.cache(self.cases_in)
         # The tests' commands name files by absolute path in the checkout the build was configured from, as given or
         # resolved (a temporary directory on Windows has a short name and a long one).
-        self.roots = sorted({same(p) for r in (repository.root, model.root) if r is not None
+        self.roots = sorted({compared_form(p) for r in (repository.root, model.root) if r is not None
                              for p in (Path(r), Path(r).resolve())}, key=len, reverse=True)
+
+    def root_of(self, text):
+        """The checkout root a path (with forward slashes) lies under, or None."""
+        compared = compared_form(text)
+        return next((r for r in self.roots if compared == r or compared.startswith(r + "/")), None)
+
+    def in_repository(self, part):
+        """A command part with a path under the checkout made the repository's ("." for the top); others as they
+        are."""
+        return (self.relative(part) or ".") if self.root_of(part.replace("\\", "/")) else part
 
     def relative(self, part):
         """The repository path a command part names ("" for the top), or None for one outside it or a stand-in."""
         text = part.replace("\\", "/")
-        compared = same(text)
+        root = self.root_of(text)
         # A root can be joined with a doubled slash ("<root>//assets/x").
-        root = next((r for r in self.roots if compared == r or compared.startswith(r + "/")), None)
         if root is not None:
             text = text[len(root):].lstrip("/") or "."
         elif "{" in text or text.startswith("/") or re.match(r"^[A-Za-z]:/", text):
@@ -1466,22 +1477,24 @@ class Chooser:
         path = self.test_changed(command)
         return Reason(TEST, f"{path} changed") if path else None
 
-    def is_fixture(self, path):
-        """Whether a changed file under a directory a command names is an input of its test: not code, a document or
-        a catalog."""
-        return not (self.in_documents(path) or is_catalog(path) or path.endswith(
-            tuple(self.settings["fixture_ignored_extensions"])) or Path(path).name in set(
-            self.settings["fixture_ignored_names"]))
+    def is_fixture(self, path, readers):
+        """Whether a changed file under a directory a command names is an input of its test: not a document, a
+        catalog or code of a language that read the command (`readers`: that language says which of its files the
+        command loads). A CMake file is one, a test may read them (revision 3, Q4-A)."""
+        return not (self.in_documents(path) or path.endswith(tuple(self.settings["document_extensions"]))
+                    or is_catalog(path) or language_of(path) in readers)
 
     def test_changed(self, command):
-        """A changed path that is the test of a command: a test file it loads, as a language reads the command (with
-        the helpers they import); else a file it names itself, of no language that read it; else a fixture under a
-        directory it names (a change of a source or a document there is no change of the test,
-        v8-arch-gyo2-harness-mutation-python 4.2)."""
+        """A changed path that is the test of a command: a file it checks with, as a language reads the command;
+        else a file it names itself, of no language that read it; else a fixture under a directory it names
+        (v8-arch-gyo2-harness-mutation-python 4.2, revision 3)."""
         changed = sorted(self.diff.paths)
-        loaded = [files for files in (language.tests_run_by(self, command) for language in LANGUAGES)
-                  if files is not None]
-        tests = set().union(*loaded)
+        readers = {}
+        for language in LANGUAGES:
+            files = language.tests_run_by(self, command)
+            if files is not None:
+                readers[language] = files
+        tests = set().union(*readers.values())
         hit = next((path for path in changed if path in tests), None)
         if hit:
             return hit
@@ -1491,9 +1504,9 @@ class Chooser:
                 if not token or token.startswith("-") or ("/" not in token and "." not in token):
                     continue
                 for path in changed:
-                    if path == token and not (loaded and language_of(path)):
+                    if path == token and language_of(path) not in readers:
                         return path
-                    if path.startswith(token + "/") and self.is_fixture(path):
+                    if path.startswith(token + "/") and self.is_fixture(path, readers):
                         return path
         return None
 
@@ -1519,7 +1532,7 @@ class Chooser:
             if run.outside:
                 found.outside_tests[path] = run.outside
             for mutant in mutants:
-                mutant.update({**run.fields, "expect": "", "timeout": self.settings["auto_timeout"]})
+                mutant.update({**copy.deepcopy(run.fields), "expect": "", "timeout": self.settings["auto_timeout"]})
                 if run.platforms:
                     mutant["platforms"] = run.platforms
                 found.auto[mutant["id"]] = mutant
@@ -1574,13 +1587,13 @@ class Chooser:
                                stdout=subprocess.PIPE, check=True).stdout
         return {word.decode() for word in set(re.findall(rb"[A-Za-z_]\w{2,}", blobs))} & set(names)
 
-    def find(self, order, deleted=True, generated=None):
-        """The Found of this diff. A generated mutant, of this change or one given (`generated`, those of a later
+    def find(self, order, deleted=True, generated_mutants=None):
+        """The Found of this diff. A generated mutant, of this change or one given (`generated_mutants`, those of a later
         head), is chosen again when its test changed, as a catalog mutant is."""
         found = Found()
         self.catalog_sources(found)
         self.generated_source(found, order)
-        for identifier, mutant in sorted({**(generated or {}), **found.auto}.items()):
+        for identifier, mutant in sorted({**(generated_mutants or {}), **found.auto}.items()):
             reason = self.test_reason(AUTO, mutant)
             if reason:
                 found.reasons[(AUTO, identifier)].append(reason)
@@ -1739,9 +1752,9 @@ def capped(cap, line, rest, line_share):
     return line[:take_line] + rest[:take_rest], line[take_line:] + rest[take_rest:]
 
 
-def reusable(chooser_for, order, keys, generated, ledger_root, branch, head, repository, platform):
+def reusable(chooser_for, order, keys, generated_mutants, ledger_root, branch, head, repository, platform):
     """{key: P} of the keys whose latest result on the branch on this platform, at a head P before this one, stands:
-    killed, or survived and classified at P, and P..head would not select it again (`generated`, this head's
+    killed, or survived and classified at P, and P..head would not select it again (`generated_mutants`, this head's
     generated mutants, are selected again by the test they run as catalog mutants are)."""
     if ledger_root is None:
         return {}
@@ -1762,7 +1775,7 @@ def reusable(chooser_for, order, keys, generated, ledger_root, branch, head, rep
             candidates[key] = record["head"]
     kept = {}
     for earlier in sorted(set(candidates.values())):
-        reasons = chooser_for(earlier).find(order, deleted=False, generated=generated).reasons
+        reasons = chooser_for(earlier).find(order, deleted=False, generated_mutants=generated_mutants).reasons
         for key, at in candidates.items():
             if at == earlier and not reasons.get(key):
                 kept[key] = earlier

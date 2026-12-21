@@ -2153,7 +2153,7 @@
         "harness-mutation-select-declaration 13"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "        reasons = chooser_for(earlier).find(order, deleted=False, generated=generated).reasons",
+      "find": "        reasons = chooser_for(earlier).find(order, deleted=False, generated_mutants=generated_mutants).reasons",
       "replace": "        reasons = chooser_for(earlier).find(order, deleted=False).reasons",
       "expect": "(?:FAIL|ERROR): test_a_generated_result_is_run_again_when_a_case_of_its_test_executable_changed",
       "command": [
@@ -2641,14 +2641,14 @@
     },
     {
       "id": "sel-py-helper-mutated",
-      "what": "a test helper is taken for a product file, so mutants are made of the test",
+      "what": "a test helper the settings name is taken for a product, so mutants are made of the test (revision 3, Q5-B)",
       "guards": [
         "harness-mutation-python-declaration 4.4"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "        if self.is_test_module(chooser, path):\n            return True\n",
-      "replace": "        if self.is_test_module(chooser, path):\n            return True\n        return False\n",
-      "expect": "(?:FAIL|ERROR): test_a_product_script_only_its_test_imports_is_mutated_and_a_test_helper_is_not",
+      "find": "fnmatch.fnmatchcase(path, pattern) for pattern in chooser.settings[\"test_helpers\"])",
+      "replace": "False for pattern in chooser.settings[\"test_helpers\"])",
+      "expect": "(?:FAIL|ERROR): test_a_file_only_tests_import_is_a_product_unless_the_settings_name_it_a_test_helper",
       "command": [
         "{python}",
         "-B",
@@ -2663,14 +2663,14 @@
     },
     {
       "id": "sel-py-imported-by-tests-is-test",
-      "what": "a file only tests import is a test helper wherever it lies, so a product script with its own test gets no mutant",
+      "what": "a file only tests import is a test helper, so a tool or a guard with its own test gets no mutant (revision 3, Q5-B)",
       "guards": [
         "harness-mutation-python-declaration 4.4"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "        if not importers or not is_test_path(path, chooser.test_names) or not all(",
-      "replace": "        if not importers or not all(",
-      "expect": "(?:FAIL|ERROR): test_a_product_script_only_its_test_imports_is_mutated_and_a_test_helper_is_not",
+      "find": "        return self.is_test_module(chooser, path) or any(\n",
+      "replace": "        return self.is_test_module(chooser, path) or all(\n            self.is_test_module(chooser, f) for f, i in self.imports(chooser).items() if path in i) or any(\n",
+      "expect": "(?:FAIL|ERROR): test_a_file_only_tests_import_is_a_product_unless_the_settings_name_it_a_test_helper",
       "command": [
         "{python}",
         "-B",
@@ -2751,13 +2751,13 @@
     },
     {
       "id": "sel-py-start-not-relative",
-      "what": "a generated command keeps CTest's absolute start directory, of the checkout the build was configured in",
+      "what": "a generated command keeps CTest's absolute paths, of the checkout the build was configured in",
       "guards": [
         "harness-mutation-python-declaration 4.4"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "\"-s\", parsed[1] or \".\", \"-p\", parsed[2]]",
-      "replace": "\"-s\", command[command.index(\"-s\") + 1], \"-p\", parsed[2]]",
+      "find": "*map(chooser.in_repository, command[1:])]",
+      "replace": "*command[1:]]",
       "expect": "(?:FAIL|ERROR): test_a_generated_mutant_runs_the_test_of_its_own_name_as_the_runner_runs_it",
       "command": [
         "{python}",
@@ -2794,14 +2794,14 @@
       ]
     },
     {
-      "id": "sel-py-ignored-extension-fixture",
-      "what": "a .md (an extension fixture_ignored_extensions names) under a directory a command names counts as its fixture",
+      "id": "sel-py-document-fixture",
+      "what": "a .md (an extension document_extensions names) under a directory a command names counts as its fixture",
       "guards": [
         "harness-mutation-python-declaration 4.4"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "is_catalog(path) or path.endswith(\n            tuple(self.settings[\"fixture_ignored_extensions\"])) or Path(path)",
-      "replace": "is_catalog(path) or Path(path)",
+      "find": " or path.endswith(tuple(self.settings[\"document_extensions\"]))\n",
+      "replace": "\n",
       "expect": "(?:FAIL|ERROR): test_a_command_is_chosen_by_the_test_files_it_loads_and_the_helpers_they_import",
       "command": [
         "{python}",
@@ -2823,8 +2823,8 @@
         "harness-mutation-python-declaration 12"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "self.in_documents(path) or is_catalog(path) or ",
-      "replace": "self.in_documents(path) or ",
+      "find": "                    or is_catalog(path) or language_of(path) in readers)",
+      "replace": "                    or language_of(path) in readers)",
       "expect": "(?:FAIL|ERROR): test_a_command_is_chosen_by_the_test_files_it_loads_and_the_helpers_they_import",
       "command": [
         "{python}",
@@ -2845,7 +2845,7 @@
         "harness-mutation-python-declaration 4.4"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "        for identifier, mutant in sorted({**(generated or {}), **found.auto}.items()):",
+      "find": "        for identifier, mutant in sorted({**(generated_mutants or {}), **found.auto}.items()):",
       "replace": "        for identifier, mutant in sorted(found.auto.items()):",
       "expect": "(?:FAIL|ERROR): test_a_generated_result_is_reused_until_a_test_module_its_command_loads_changes",
       "command": [
@@ -2880,6 +2880,204 @@
         "tests/common/mutation",
         "-p",
         "test_run_ledger.py"
+      ]
+    },
+    {
+      "id": "sel-py-script-not-checked",
+      "what": "a script a command runs is not the check of its mutants, so weakening a guard selects none of them (revision 3, design review H1)",
+      "guards": [
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "            loaded = {parsed[1]} if parsed[1] else set()",
+      "replace": "            loaded = set()",
+      "expect": "(?:FAIL|ERROR): test_a_script_command_is_chosen_by_its_script_and_what_it_imports_in_a_test_directory",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-script-imports-ignored",
+      "what": "what a script imports in a test directory is not part of its check",
+      "guards": [
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "            belongs = functools.partial(is_test_path, names=chooser.test_names)",
+      "replace": "            belongs = functools.partial(self.is_test_source, chooser)",
+      "expect": "(?:FAIL|ERROR): test_a_script_command_is_chosen_by_its_script_and_what_it_imports_in_a_test_directory",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-cmake-not-fixture",
+      "what": "a CMake file under a directory a command names is no fixture, although a test may read every CMake file (revision 3, Q4-A)",
+      "guards": [
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "                    or is_catalog(path) or language_of(path) in readers)",
+      "replace": "                    or is_catalog(path) or language_of(path) in readers or path.endswith((\".cmake\", \"CMakeLists.txt\")))",
+      "expect": "(?:FAIL|ERROR): test_a_command_is_chosen_by_the_test_files_it_loads_and_the_helpers_they_import",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-other-language-not-fixture",
+      "what": "code of any language under a directory a command names is no fixture, also of one that did not read the command",
+      "guards": [
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "                    or is_catalog(path) or language_of(path) in readers)",
+      "replace": "                    or is_catalog(path) or language_of(path) is not None)",
+      "expect": "(?:FAIL|ERROR): test_a_command_is_chosen_by_its_executable_its_filters_its_ctest_names_and_its_paths",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
+    },
+    {
+      "id": "sel-py-keyword-constant-first",
+      "what": "a constant a keyword argument passes is not demoted, so flush=True takes the line's mutant (revision 3, Q8)",
+      "guards": [
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "isinstance(node, (ast.Assign, ast.AnnAssign, ast.keyword))",
+      "replace": "isinstance(node, (ast.Assign, ast.AnnAssign))",
+      "expect": "(?:FAIL|ERROR): test_a_keyword_argument_and_a_parameter_default_are_demoted",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-default-constant-first",
+      "what": "a parameter default is not demoted (revision 3, Q8)",
+      "guards": [
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "                    for value in (*node.defaults, *node.kw_defaults) if isinstance(value, ast.Constant)}",
+      "replace": "                    for value in () if isinstance(value, ast.Constant)}",
+      "expect": "(?:FAIL|ERROR): test_a_keyword_argument_and_a_parameter_default_are_demoted",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-not-takes-parenthesis",
+      "what": "removing not also removes the parenthesis after it, a syntax error counted as killed (revision 3, design review L1)",
+      "guards": [
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "                    found[row].append((\"logical\", found_not[0].start[1], gone, \"\", False))",
+      "replace": "                    found[row].append((\"logical\", found_not[0].start[1], start(node.operand)[1], \"\", False))",
+      "expect": "(?:FAIL|ERROR): test_not_before_parentheses_keeps_them",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-k-taken-positional",
+      "what": "the value of discover's -k is taken for the start directory (revision 3, pure review M6)",
+      "guards": [
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": ", \"-t\", \"--top-level-directory\", \"-k\"):",
+      "replace": ", \"-t\", \"--top-level-directory\"):",
+      "expect": "(?:FAIL|ERROR): test_commands",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-no-bytecode-flag-added",
+      "what": "a generated command from a CTest command without -B lets the check write bytecode",
+      "guards": [
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "            run = [\"{python}\", *([] if \"-B\" in flags else [\"-B\"]), *map(chooser.in_repository, command[1:])]",
+      "replace": "            run = [\"{python}\", *map(chooser.in_repository, command[1:])]",
+      "expect": "(?:FAIL|ERROR): test_a_generated_command_keeps_the_options_of_its_ctest_command",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
       ]
     }
   ]

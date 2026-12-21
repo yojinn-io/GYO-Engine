@@ -10,6 +10,8 @@ import unittest
 import selection
 from test_selection import SETTINGS, Repo, catalog
 
+HELPERS = {**SETTINGS, "test_helpers": ["tests/py/helper.py"]}
+
 
 def mutated(text, order=selection.PythonOperators.NAMES):
     """{line number: (operator, replacement line, demoted)} of a Python text."""
@@ -42,6 +44,15 @@ class Operators(unittest.TestCase):
                                          2: ("arithmetic", "flag = False; n = a + b", False),
                                          3: ("relational", "if count != 0:", False)})
         self.assertEqual(mutated(text, ("constant", "relational"))[3], ("constant", "if count == 1:", False))
+
+    def test_a_keyword_argument_and_a_parameter_default_are_demoted(self):
+        text = "run(x, flush=True)\ndef f(a=0, *, b=False):\n    pass\nrun(x, flush=True, n=a < b)\n"
+        self.assertEqual(mutated(text), {1: ("constant", "run(x, flush=False)", True),
+                                         2: ("constant", "def f(a=1, *, b=False):", True),
+                                         4: ("relational", "run(x, flush=True, n=a <= b)", False)})
+
+    def test_not_before_parentheses_keeps_them(self):
+        self.assertEqual(mutated("if not (a or b):\n    pass\n"), {1: ("logical", "if (a or b):", False)})
 
     def test_a_return_gives_none_unless_it_already_does(self):
         text = "def f(a):\n    if a:\n        return\n    if a:\n        return None\n    return a\n"
@@ -96,6 +107,7 @@ class Imports(unittest.TestCase):
         self.assertEqual(selection.python_command(start + ["tests/py", "t*.py"], same), ("discover", "tests/py", "t*.py"))
         self.assertEqual(selection.python_command(start, same), ("discover", ".", "test*.py"))
         self.assertEqual(selection.python_command(["/usr/bin/python3", "tools/x.py"], same), ("script", "tools/x.py"))
+        self.assertEqual(selection.python_command(start + ["-k", "fast", "tests/py"], same), ("discover", "tests/py", "test*.py"))
         for command in (["{python}", "-c", "pass"], ["go", "test"], ["{python}", "-m", "pytest"]):
             self.assertIsNone(selection.python_command(command, same))
 
@@ -112,6 +124,10 @@ FILES = {
     "tests/py/test_orphan.py": "import unittest\nimport lonely\n\nLIMIT = 1\n",
     "tests/py/helper.py": "import calc\n\ndef twice(n):\n    return n + n\n",
     "tests/py/data/golden.txt": "1\n",
+    "tests/py/test_cli.py": "import unittest\nimport cli\n",
+    "tests/py/cli.py": "def ok(n):\n    return n > 0\n",
+    "tests/py/scan.py": "import scan_support\n\ndef scan(n):\n    return n > 0\n",
+    "tests/py/scan_support.py": "def words(n):\n    return n > 0\n",
 }
 
 
@@ -132,13 +148,15 @@ class Chosen(unittest.TestCase):
     def model(self):
         return selection.BuildModel([], [("py.a_other", self.discover("test_other.py")),
                                          ("py.all", self.discover("test_[cwg]*.py", "-v")),
-                                         ("py.guard", self.discover("test_guard.py"))])
+                                         ("py.guard", self.discover("test_guard.py")),
+                                         ("py.cli", self.discover("test_cli.py"))])
 
     def change(self, head_files, base_files=None, **options):
         base = self.repo.commit({**FILES, **(base_files or {})})
         head = self.repo.commit(head_files)
         with selection.Repository(self.repo.root) as repository:
-            return selection.select(repository, base, head, self.model(), settings_=SETTINGS, snapshot={}, **options)
+            return selection.select(repository, base, head, options.pop("model", None) or self.model(), settings_=HELPERS,
+                                    snapshot={}, **options)
 
     @staticmethod
     def command_of(result, path):
@@ -157,6 +175,22 @@ class Chosen(unittest.TestCase):
         self.assertEqual(self.command_of(result, "tools/guard.py"),
                          [["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/py", "-p", "test_guard.py"]])
         self.assertEqual(self.command_of(result, "tests/py/helper.py"), [])
+
+    def test_a_file_only_tests_import_is_a_product_unless_the_settings_name_it_a_test_helper(self):
+        result = self.change({"tests/py/cli.py": "def ok(n):\n    return n >= 0\n",
+                              "tests/py/helper.py": "import calc\n\ndef twice(n):\n    return n - n\n"})
+        self.assertEqual(self.command_of(result, "tests/py/cli.py"),
+                         [["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/py", "-p", "test_cli.py"]])
+        self.assertEqual(self.command_of(result, "tests/py/helper.py"), [])
+
+    def test_a_generated_command_keeps_the_options_of_its_ctest_command(self):
+        root = str(self.repo.root)
+        model = selection.BuildModel([], [("py.guard", [sys.executable, "-m", "unittest", "discover", "-k", "fast", "-s",
+                                                        f"{root}/tests/py", "-p", "test_guard.py", "-t", root])])
+        result = self.change({"tools/guard.py": "def ok(n):\n    return n >= 0\n"}, model=model)
+        self.assertEqual(self.command_of(result, "tools/guard.py"),
+                         [["{python}", "-B", "-m", "unittest", "discover", "-k", "fast", "-s", "tests/py", "-p",
+                           "test_guard.py", "-t", "."]])
 
     def test_a_test_module_no_ctest_test_loads_is_still_a_test_and_its_module_is_listed_untested(self):
         result = self.change({"tests/py/test_orphan.py": "import unittest\nimport lonely\n\nLIMIT = 0\n",
@@ -181,12 +215,26 @@ class Chosen(unittest.TestCase):
                 ("tests/py/data/golden.txt", "2\n", ["test: tests/py/data/golden.txt changed"]),
                 ("tests/py/test_other.py", "import unittest\nimport calc\n# more\n", []),
                 ("tests/py/README.md", "x\n", []),
-                ("tests/py/CMakeLists.txt", "x\n", []),
+                ("tests/py/CMakeLists.txt", "x\n", ["test: tests/py/CMakeLists.txt changed"]),
+                ("tests/py/rules.cmake", "x\n", ["test: tests/py/rules.cmake changed"]),
+                ("tests/py/other.py", "x = 1\n", []),
                 ("tests/py/more_mutations.json", "{}", [])):
             with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
                 self.repo = Repo(directory)
                 result = self.change({path: content}, self.command_mutants())
                 self.assertEqual(self.reasons(result, "wide"), expected)
+
+    def test_a_script_command_is_chosen_by_its_script_and_what_it_imports_in_a_test_directory(self):
+        command = ["{python}", "-B", "tests/py/scan.py", "--root", "."]
+        mutants = {"tests/py/mutations.json": catalog(
+            {"id": "scan", "what": "w", "file": "tools/calc.py", "find": "    return value\n",
+             "replace": "    return high\n", "expect": "x", "command": command})}
+        for path, content in (("tests/py/scan.py", "import scan_support\n\ndef scan(n):\n    return n >= 0\n"),
+                              ("tests/py/scan_support.py", "def words(n):\n    return n >= 0\n")):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
+                self.repo = Repo(directory)
+                result = self.change({path: content}, mutants)
+                self.assertEqual(self.reasons(result, "scan"), [f"test: {path} changed"])
 
     def ledger(self, directory, identifier, head):
         branch = os.path.join(directory, "main")
@@ -199,7 +247,7 @@ class Chosen(unittest.TestCase):
         base = self.repo.commit(FILES)
         earlier = self.repo.commit({"tools/guard.py": "def ok(n):\n    return n >= 0\n"})
         with selection.Repository(self.repo.root) as repository:
-            (identifier,) = selection.select(repository, base, earlier, self.model(), settings_=SETTINGS, snapshot={},
+            (identifier,) = selection.select(repository, base, earlier, self.model(), settings_=HELPERS, snapshot={},
                                              reuse=False).run["auto"]
         unrelated = self.repo.commit({"tests/py/test_other.py": "import unittest\nimport calc\n# more\n"})
         weakened = self.repo.commit({"tests/py/test_guard.py": "import unittest\nimport guard\n# less\n"})
@@ -207,7 +255,7 @@ class Chosen(unittest.TestCase):
         for name, head in (("unrelated", unrelated), ("weakened", weakened)):
             with tempfile.TemporaryDirectory() as ledgers, selection.Repository(self.repo.root) as repository:
                 self.ledger(ledgers, identifier, earlier)
-                found[name] = selection.select(repository, base, head, self.model(), settings_=SETTINGS, snapshot={},
+                found[name] = selection.select(repository, base, head, self.model(), settings_=HELPERS, snapshot={},
                                                ledger_root=ledgers, branch="main", platform="darwin")
         self.assertEqual(set(found["unrelated"].reused), {("auto", identifier)})
         self.assertEqual(found["weakened"].reused, {})

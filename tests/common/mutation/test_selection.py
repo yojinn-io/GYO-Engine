@@ -45,7 +45,7 @@ SETTINGS = {"cap_per_file": 7, "counted_extensions": [".cpp", ".hpp", ".py", ".s
             "fixture_ignored_extensions": [".py", ".md"], "fixture_ignored_names": ["CMakeLists.txt"],
             "operator_order": ["relational", "logical", "arithmetic", "constant", "return"],
             "usefulness_threshold": 20, "auto_timeout": 900, "test_directory_names": ["tests", "test"],
-            "line_share": 0.5, "document_directories": ["docs"]}
+            "line_share": 0.5, "document_directories": ["docs"], "document_extensions": [".md"], "test_helpers": []}
 
 
 def model(extra_targets=(), tests=(("t", ["/b/tests/t/t_tests"]),), library_sources=("src/lib.cpp",)):
