@@ -302,6 +302,8 @@ class DocumentTests(WorkspaceTest):
         base = git(self.ws.repo, "rev-parse", "HEAD")
         self.ws.write("docs/architecture/target/v2/new.zh-Hant.md", "# no marker\n")
         self.ws.write("docs/dev_logs/marked.md", "<!-- batch: v8-x -->\n# ok\n")
+        self.ws.write("docs/dev_logs/trailing.md", "<!-- batch: v8-x --> \t\n# ok\n")
+        self.ws.write("docs/dev_logs/extra.md", "<!-- batch: v8-x --> more\n# not a marker the cold store reads\n")
         self.ws.write("docs/architecture/target/v2/rebuild-batch-plan.zh-Hant.md",
                       "## 後續小事（卡片交來、還沒排）\n\n| 事項 | 出處 | 什麼時候做 |\n|---|---|---|\n"
                       "| has one | x | #1 合併後 |\n| has none | x |  |\n")
@@ -309,8 +311,26 @@ class DocumentTests(WorkspaceTest):
         findings = local_check.document_findings(self.ws.repository, base, "HEAD")
         self.assertTrue(any("new.zh-Hant.md" in finding for finding in findings))
         self.assertFalse(any("marked.md" in finding for finding in findings))
+        self.assertFalse(any("trailing.md" in finding for finding in findings))
+        self.assertTrue(any("extra.md" in finding for finding in findings))
         self.assertTrue(any("has none" in finding for finding in findings))
         self.assertFalse(any("has one" in finding for finding in findings))
+
+    def status_findings(self, lines):
+        limits = local_check.SETTINGS["documents"]
+        handoff = limits["handoff"]
+        self.ws.write(handoff, f"# HANDOFF\n\n{limits['handoff_status_heading']}\n\n"
+                      + "".join(f"- item {n}\n" for n in range(lines))
+                      + "\n## 決定\n\n- not counted\n")
+        self.ws.commit("status")
+        return [finding for finding in local_check.document_findings(self.ws.repository, "HEAD", "HEAD")
+                if finding.startswith(handoff)]
+
+    def test_the_status_at_its_limit_passes(self):
+        self.assertEqual([], self.status_findings(local_check.SETTINGS["documents"]["handoff_status_lines"]))
+
+    def test_the_status_one_line_over_its_limit_is_reported(self):
+        self.assertEqual(1, len(self.status_findings(local_check.SETTINGS["documents"]["handoff_status_lines"] + 1)))
 
 
 class ResidentTests(WorkspaceTest):

@@ -16,7 +16,7 @@
     "resident_bytes": 18655,
     "import_depth": 5,
     "marked_roots": ["docs/architecture/target/v2/", "docs/dev_logs/"],
-    "marker_pattern": "^<!-- (batch: [A-Za-z0-9_.-]+|spec) -->"
+    "marker_pattern": "^<!-- (batch: [A-Za-z0-9_.-]+|spec) -->[ \\t\\r]*$"
   },
   "followups": {
     "file": "docs/architecture/target/v2/rebuild-batch-plan.zh-Hant.md",

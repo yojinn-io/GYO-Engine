@@ -19,7 +19,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
                   └─ 合併前核准頁 ── 關卡：沒有待決
                         └─ 合併（第 5 節：常設授權四條件，或規則類等「合併」）
                            └─ 卡片做完（最後回報、可封存，第 6 節）
-                              └─ 冷庫（`harness-cold-store` 落地後，`tools/merge_step.py cold-store`）
+                              └─ 冷庫（`tools/merge_step.py cold-store`）
 ```
 
 | 環節 | 產出 | 關卡（可以數的條件） |
@@ -174,7 +174,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 9. **列出觸發到的後續**：用 `#N` 搜〈後續小事〉的「什麼時候做」欄與 `feature-lines.zh-Hant.md` 的「待開卡」，觸發條件到齊的逐列寫進給使用者的合併回報（「這些前置到齊了，要開嗎？」）；沒有就寫「沒有觸發到的後續」。
 10. **通知卡片**：告訴被合併的卡合併結果，請它對 origin/master 核對殘留再做最後回報。**也通知在等這次合併的卡**（feature-lines、各卡最後一則回報、Linux 主機排隊輪到的卡）動工。
 11. `python3 tools/merge_step.py milestone`：結束碼 3 就開里程碑（第 9 節；其他非 0 是工具出錯）。
-12. 卡片做完時（第 6 節），`python3 tools/merge_step.py cold-store <批次代號>`（`cold-store` 落地前會印出「跳過」）。
+12. 卡片做完時（第 6 節），`python3 tools/merge_step.py cold-store <批次代號>`：第一行標了該代號的檔 `git rm` 出工作樹、`docs/cold-index.tsv` 追加列，兩者都只暫存，和那次的 HANDOFF 列同一個 commit（方案 10.9）。在 master 上跑：`HEAD` 不在 `origin/master` 上、對到 0 份、索引或標記檔有未提交的改動，都是結束碼 1，什麼都不動。查冷庫用 `python3 tools/cold_lookup.py <代號或原路徑> [--page N]`。
 13. 合併後一則通知使用者（常設授權的合併）。
 
 HANDOFF 的「現況」：每批開始、到里程碑（子批完成、PR 開或合併、驗收、決定）、停下時，和那件工作同一變更更新；停下等使用者或回報里程碑之前，先更新現況再回報。「等你決定」只列真的要使用者定的，定了就搬進決定列（使用者 2026-10-02「交接文件也是一個記錄器」；10-09 加現況節，因為 HANDOFF 一再落後於實際）。
