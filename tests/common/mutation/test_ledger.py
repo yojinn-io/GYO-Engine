@@ -70,6 +70,18 @@ class FakeCommits:
         return self.times[head]
 
 
+class FakeCatalogs:
+    """The catalogs a snapshot holds records to: `present` mutants, and per (catalog, id, head) the reasons a record
+    is excluded."""
+
+    def __init__(self, present, excluded=None):
+        self.present, self.excluded = set(present), excluded or {}
+
+    def reasons(self, record):
+        item = (record["catalog"], record["id"])
+        return self.excluded.get((*item, record["head"]), [])
+
+
 class Snapshot(unittest.TestCase):
     def test_one_sorted_line_per_mutant_with_the_stable_fields_only(self):
         runs = [record("b", killed_by=["case b"]), record("a", "survived")]
@@ -101,6 +113,12 @@ class Snapshot(unittest.TestCase):
         lines, _, _ = ledger.snapshot([], runs, {}, FakeCommits({"mac": 1, "linux": 2}))
         self.assertEqual(lines[0]["outcome"], "killed")
 
+    def test_a_skipped_run_does_not_replace_the_previous_snapshots_result(self):
+        previous = [{"catalog": "c.json", "id": "m", "file": "f.cpp", "operator": None, "outcome": "killed",
+                     "killed_by": ["x"], "classification": None}]
+        lines, _, _ = ledger.snapshot(previous, [record("m", "skipped")], {}, FakeCommits({"h1": 1}))
+        self.assertEqual((lines[0]["outcome"], lines[0]["killed_by"]), ("killed", ["x"]))
+
     def test_the_previous_snapshot_is_kept_for_mutants_not_run_since(self):
         previous = [{"catalog": "c.json", "id": "old", "file": "f.cpp", "operator": None, "outcome": "killed",
                      "killed_by": ["x"], "classification": None}]
@@ -110,8 +128,23 @@ class Snapshot(unittest.TestCase):
 
     def test_a_mutant_retired_since_its_result_is_dropped(self):
         lines, summary, _ = ledger.snapshot([], [record("kept"), record("retired")], {}, FakeCommits({"h1": 1}),
-                                            {("c.json", "kept")})
+                                            FakeCatalogs({("c.json", "kept")}))
         self.assertEqual(([line["id"] for line in lines], summary["retired_since"]), (["kept"], 1))
+
+    def test_a_record_the_catalogs_do_not_admit_is_left_to_its_ledger(self):
+        # The invalid result of a later head is excluded; the valid one of an earlier head stays.
+        runs = [record("m", "killed", head="mac", platform="macos-x64"),
+                record("m", "survived", head="linux", platform="linux-x64")]
+        catalogs = FakeCatalogs({("c.json", "m")}, {("c.json", "m", "linux"): ["build", "platform"]})
+        lines, summary, _ = ledger.snapshot([], runs, {}, FakeCommits({"mac": 1, "linux": 2}), catalogs)
+        self.assertEqual((lines[0]["outcome"], summary["excluded"]), ("killed", {"survived: build+platform": 1}))
+
+    def test_results_that_differ_by_platform_at_one_head_are_listed(self):
+        runs = [record("m", "killed", platform="macos-x64"), record("m", "survived", platform="linux-x64"),
+                record("n", "killed", platform="macos-x64"), record("n", "killed", platform="linux-x64"),
+                record("o", "skipped", platform="linux-x64"), record("o", "killed", platform="macos-x64")]
+        _, summary, _ = ledger.snapshot([], runs, {}, FakeCommits({"h1": 1}))
+        self.assertEqual(summary["platforms_differ"], [["c.json", "m", "h1"]])
 
     def test_the_same_input_writes_the_same_bytes_and_a_file_over_the_limit_is_named(self):
         runs = [record(f"m{i}") for i in range(3)]
@@ -235,6 +268,37 @@ class MissRate(unittest.TestCase):
         self.assertEqual([item["id"] for item in report["only_without_ledger"]], ["m1"])
 
 
+class CatalogsAdmit(unittest.TestCase):
+    """Catalogs.reasons against this repository: the entry a record ran, its build and its platform."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.head = head_of(ledger.REPOSITORY)
+        cls.catalogs = ledger.Catalogs(cls.head)
+        cls.tsan = "docs/architecture/plans/audio/scripts/mutations-tsan.json"
+        cls.mutant = next(m for c, i in sorted(cls.catalogs.present) if c == cls.tsan
+                          for m in [cls.catalogs.entries[(c, i)]])
+
+    def tsan_record(self, **fields):
+        return {**record(self.mutant["id"], head=self.head, catalog=self.tsan, build="tsan", platform="macos-x64"),
+                **fields}
+
+    def test_a_record_of_the_entry_build_and_platform_there_are_is_admitted(self):
+        self.assertEqual(self.catalogs.reasons(self.tsan_record()), [])
+
+    def test_another_build_or_platform_is_not(self):
+        self.assertEqual(self.catalogs.reasons(self.tsan_record(build="test", platform="linux-x64")),
+                         ["build", "platform"])
+
+    def test_a_record_of_an_entry_changed_since_is_not(self):
+        # At ba22123fd the tsan catalog named no platforms: its entries are not the ones there are now.
+        self.assertEqual(self.catalogs.reasons(self.tsan_record(head=rev_parse(ledger.REPOSITORY, "b910406cc"))),
+                         ["entry"])
+
+    def test_a_retired_mutant_is_left_to_the_retired_count(self):
+        self.assertEqual(self.catalogs.reasons(self.tsan_record(id="no-such-mutant")), [])
+
+
 class CommandLine(unittest.TestCase):
     def test_snapshot_writes_the_files_and_leaves_unmerged_heads_out(self):
         head = head_of(ledger.REPOSITORY)
@@ -252,6 +316,21 @@ class CommandLine(unittest.TestCase):
             self.assertEqual([line["id"] for line in ledger.read_lines(out / "snapshot.jsonl")], [first])
             self.assertIn("left out: results of " + "0" * 40, text.getvalue())
 
+    def test_snapshot_reads_the_classifications_the_history_keeps(self):
+        head = head_of(ledger.REPOSITORY)
+        catalog = "tests/common/mutation/runner_mutations.json"
+        first = json.loads((ledger.REPOSITORY / catalog).read_text(encoding="utf-8"))["mutants"][0]["id"]
+        with tempfile.TemporaryDirectory() as root:
+            runs, out = Path(root) / "runs.jsonl", Path(root) / "history"
+            write_lines(runs, [record(first, "survived", head=head, catalog=catalog,
+                                      build=json.loads((ledger.REPOSITORY / catalog).read_text(encoding="utf-8"))
+                                      .get("build", "test"))])
+            ledger.classify(Path(root) / "b", catalog, first, head, "equivalent", "")
+            with redirect_stdout(io.StringIO()):
+                ledger.main(["--history", root, "snapshot", "--runs", str(runs), "--out", str(out), "--master", "HEAD"])
+            [line] = ledger.read_lines(out / "snapshot.jsonl")
+        self.assertEqual(line["classification"], "equivalent")
+
     def test_classify_keeps_the_full_head_a_short_one_names(self):
         head = head_of(ledger.REPOSITORY)
         with tempfile.TemporaryDirectory() as root:
@@ -267,8 +346,11 @@ class CommandLine(unittest.TestCase):
             runs, out = Path(root) / "runs.jsonl", Path(root) / "history"
             write_lines(runs, [record("only-on-the-branch", head=head, catalog=catalog)])
             present = {(catalog, "only-on-the-branch")}
-            with redirect_stdout(io.StringIO()), mock.patch.object(
-                    ledger, "catalogs_at", lambda at: {catalog: [{"id": i} for c, i in present]} if at == head else {}):
+            def catalogs_at(at, builds=False):
+                found = {catalog: [{"id": i} for c, i in present]} if at == head else {}
+                return (found, {catalog: "test"} if found else {}) if builds else found
+
+            with redirect_stdout(io.StringIO()), mock.patch.object(ledger, "catalogs_at", catalogs_at):
                 ledger.main(["--history", root, "snapshot", "--runs", str(runs), "--out", str(out),
                              "--master", "HEAD", "--catalogs-at", head])
             self.assertEqual([line["id"] for line in ledger.read_lines(out / "snapshot.jsonl")], ["only-on-the-branch"])

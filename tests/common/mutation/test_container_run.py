@@ -552,6 +552,32 @@ class FetchedDocker(container_run.Docker):
 
 
 class CollectKeepsTheLedger(unittest.TestCase):
+    def prepare(self, root):
+        state = container_run.State(root, "n")
+        state.save("plan.json", dict(Judge.plan, branch="claude/x", not_on_linux={}))
+        state.save("run.json", {"image": "i", "segments": [{"c.json": ["m1", "m3"]}, {"c.json": ["m2"]}]})
+        for index, (ids, line) in enumerate(((["m1", "m3"], "1\n"), (["m2"], "2\n"))):
+            out = state.directory / f"seg{index}" / "out"
+            out.mkdir(parents=True)
+            (out / "c_cpu.log").write_text(Judge.texts[(index, "c_cpu.log")], encoding="utf-8")
+            (out / "c_cpu.jsonl").write_text(line, encoding="utf-8")
+            (out / "segment.json").write_text(json.dumps(
+                {"head": "h1", "finished": True, "runs": [{"catalog": "c.json", "environment": "cpu", "ids": ids,
+                                                          "log": "c_cpu.log", "ledger": "c_cpu.jsonl", "exit": 1}]}),
+                encoding="utf-8")
+        return state
+
+    def test_a_ledger_that_cannot_be_written_leaves_the_judgement_written(self):
+        with tempfile.TemporaryDirectory() as root:
+            state = self.prepare(root)
+            (Path(root) / "mutation-history").write_text("not a directory", encoding="utf-8")
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text):
+                summary = container_run.collect(FetchedDocker(), state)
+            self.assertIsNone(summary["ledger"])
+            self.assertTrue(json.loads((state.directory / "summary.json").read_text(encoding="utf-8"))["valid"])
+            self.assertIn("ledger: cannot write", text.getvalue())
+
     def test_collect_puts_the_ledger_beside_the_runs_and_names_it_in_the_summary(self):
         with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
             state = container_run.State(root, "n")

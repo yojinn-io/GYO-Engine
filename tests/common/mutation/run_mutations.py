@@ -214,23 +214,33 @@ SEPARATOR = re.compile(r"^={20,}\s*$", re.M)
 CASE_NAME = re.compile(r"^TEST CASE:  (.*?)\s*$", re.M)
 FAILURE = re.compile(r"^[^\n]*?(?::\d+:|\(\d+\):) (?:FATAL ERROR|ERROR): |^Test case exceeded time limit|"
                      r"^Should have failed but didn't|^Didn't fail exactly|^Aborting - too many failed asserts", re.M)
+# should_fail, may_fail and expected_failures: test_case_end marks a case whose asserts failed as not failed.
+EXCUSED = re.compile(r"^(?:Failed as expected|Allowed to fail|Failed exactly \d+ times as expected) so marking it as "
+                     r"not failed", re.M)
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def failed_cases(output):
     """The doctest test cases that failed in a run's output, sorted, each once (subcases are not names of their own:
-    a selection matches test case names)."""
-    names = set()
+    a selection matches test case names). A case marked as not failed did not fail, in whichever of its blocks the
+    mark comes."""
+    failed, excused = set(), set()
     for block in SEPARATOR.split(COLOUR.sub("", output)):
         name = CASE_NAME.search(block)
         if name and FAILURE.search(block):
-            names.add(name.group(1))
-    return sorted(names)
+            failed.add(name.group(1))
+        if name and EXCUSED.search(block):
+            excused.add(name.group(1))
+    return sorted(failed - excused)
 
 
 def git_line(*arguments):
-    done = subprocess.run(["git", "-C", str(REPOSITORY), *arguments], stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True)
+    """A line git answers, or None: no git, or not a checkout (the ledger then has no head; the run is the same)."""
+    try:
+        done = subprocess.run(["git", "-C", str(REPOSITORY), *arguments], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True)
+    except OSError:
+        return None
     return done.stdout.strip() if done.returncode == 0 else None
 
 

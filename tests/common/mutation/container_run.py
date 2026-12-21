@@ -656,8 +656,13 @@ def gather_ledger(state, plan, records):
     if not parts:
         return None
     path = state.root / "mutation-history" / plan.get("branch", "detached") / f"{state.name}.jsonl"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("".join(part.read_text(encoding="utf-8") for part in parts), encoding="utf-8")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(part.read_text(encoding="utf-8") for part in parts), encoding="utf-8")
+    except OSError as error:
+        # The ledger counts and never decides: the judgement is written without it.
+        print(f"ledger: cannot write {path} ({error}); this run is not recorded")
+        return None
     return path.as_posix()
 
 

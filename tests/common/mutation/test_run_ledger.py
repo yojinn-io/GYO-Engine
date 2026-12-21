@@ -65,6 +65,18 @@ class FailedCases(unittest.TestCase):
         self.assertEqual(run_mutations.failed_cases(output), [
             "clock: a slow case", "replication: a resync clears the ledger", "world: a despawned entity is gone"])
 
+    def test_a_case_that_failed_as_it_was_marked_to_did_not_fail(self):
+        # should_fail, may_fail and expected_failures: the case's asserts fail, then test_case_end marks it as not
+        # failed; with subcases the mark can come in a block of its own.
+        for mark in ("Failed as expected so marking it as not failed",
+                     "Allowed to fail so marking it as not failed",
+                     "Failed exactly 1 times as expected so marking it as not failed!"):
+            with self.subTest(mark=mark):
+                one_block = FAILED_CHECK + mark + "\n"
+                apart = FAILED_CHECK + FAILED_CHECK.split("\n\n")[0] + "\n\n" + mark + "\n"
+                for output in (one_block, apart):
+                    self.assertEqual(run_mutations.failed_cases(output + SUMMARY), [])
+
     def test_a_case_that_only_logged_a_message_did_not_fail(self):
         self.assertEqual(run_mutations.failed_cases(ONLY_A_MESSAGE + SUMMARY), [])
 
@@ -162,6 +174,12 @@ class DefaultLedger(unittest.TestCase):
     def test_outside_a_checkout_there_is_none(self):
         with mock.patch.object(run_mutations, "git_line", lambda *a: None):
             self.assertIsNone(run_mutations.default_ledger("0", self.NOW))
+
+
+class WithoutGit(unittest.TestCase):
+    def test_no_git_is_no_line_not_a_crash(self):
+        with mock.patch.object(run_mutations.subprocess, "run", side_effect=FileNotFoundError("git")):
+            self.assertIsNone(run_mutations.git_line("rev-parse", "HEAD"))
 
 
 class PlatformName(unittest.TestCase):

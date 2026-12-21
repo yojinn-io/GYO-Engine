@@ -36,6 +36,8 @@ CLASSIFICATIONS = "classifications.jsonl"
 STABLE = ("catalog", "id", "file", "operator", "outcome", "killed_by", "classification")
 # A run that did not run the mutant says nothing about it.
 NOT_RUN = ("skipped",)
+# The ledger's platform (run_mutations.platform_name) as the catalogs name it in "platforms" (sys.platform prefixes).
+SYSTEMS = {"linux": "linux", "macos": "darwin", "windows": "win32"}
 # 10.8's stop condition 1: one file of the snapshot over 5 MB.
 LIMIT_BYTES = 5 * 1024 * 1024
 
@@ -142,18 +144,65 @@ class Commits:
         return int(git("show", "-s", "--format=%ct", head, root=self.root).strip())
 
 
-def snapshot(previous, runs, classified, commits, present=None):
+class Catalogs:
+    """The catalogs a snapshot holds its records to: those at one commit (--catalogs-at), and the entry each record
+    ran, from the catalogs at its own head."""
+
+    def __init__(self, at, root=REPOSITORY):
+        self.root = root
+        mutants, self.builds = catalogs_at(at, builds=True)
+        self.entries = {(catalog, m["id"]): m for catalog, ms in mutants.items() for m in ms}
+        self.present = set(self.entries)
+
+    @functools.cache
+    def entries_at(self, head):
+        return {(catalog, m["id"]): m for catalog, ms in catalogs_at(head).items() for m in ms}
+
+    def reasons(self, record):
+        """Why the record says nothing about the mutant there is now (empty: it does). Its entry must be the same as
+        the one it ran, its build the one the catalog asks for and its platform one the mutant runs on: a result of
+        another find, another build or a platform the mutant is equivalent or not built on is no result of it."""
+        item = key(record)
+        entry = self.entries.get(item)
+        if entry is None:
+            return []  # retired: dropped with the previous snapshot's lines of it, and counted (retired_since)
+        reasons = []
+        if self.entries_at(record["head"]).get(item) != entry:
+            reasons.append("entry")
+        if record.get("build") != self.builds.get(record["catalog"]):
+            reasons.append("build")
+        system = SYSTEMS.get(str(record.get("platform")).split("-")[0])
+        if entry.get("platforms") and not (system and system.startswith(tuple(entry["platforms"]))):
+            reasons.append("platform")
+        return reasons
+
+
+def snapshot(previous, runs, classified, commits, catalogs=None):
     """(lines, summary, left out): one record per mutant, the stable fields only, sorted by (catalog, id). A mutant's
-    record is the previous snapshot's unless a run of a merged head has one; of those the one at the latest head
-    (commit time) wins, then the one written last. With `present` ({(catalog, id)} of the catalogs at master), a
-    mutant retired since its record is dropped: its record says nothing about any mutant there is."""
-    taken, left_out = [], []
+    record is the previous snapshot's unless a run of a merged head has one that `catalogs` admits; of those the one
+    at the latest head (commit time) wins, then the one written last; a run that did not run it (skipped) does not
+    replace a result. With `catalogs`, a mutant retired since its record is dropped, and a record of another entry,
+    build or platform is excluded: it stays in its ledger, only the snapshot does not take it."""
+    taken, left_out, excluded = [], [], {}
     for record in runs:
         (taken if record["head"] and commits.merged(record["head"]) else left_out).append(record)
+    if catalogs is not None:
+        admitted = []
+        for record in taken:
+            reasons = catalogs.reasons(record)
+            if reasons:
+                label = f"{record['outcome']}: {'+'.join(reasons)}"
+                excluded[label] = excluded.get(label, 0) + 1
+            else:
+                admitted.append(record)
+        taken = admitted
     chosen = latest(taken, lambda r: (commits.time(r["head"]), r["time"]))
     merged = {key(r): r for r in previous}
     for item, record in chosen.items():
+        if record["outcome"] in NOT_RUN and item in merged:
+            continue
         merged[item] = {**record, "classification": classified.get((record["catalog"], record["id"], record["head"]))}
+    present = catalogs.present if catalogs is not None else None
     retired = sorted(item for item in merged if present is not None and item not in present)
     lines = [{field: merged[item].get(field) for field in STABLE} for item in sorted(merged)
              if present is None or item in present]
@@ -169,11 +218,24 @@ def snapshot(previous, runs, classified, commits, present=None):
                   and r["outcome"] not in NOT_RUN]
         seconds[field] = {"median": statistics.median(values) if values else None, "of": len(values)}
     summary = {"mutants": len(lines), "outcomes": dict(sorted(counts.items())), "retired_since": len(retired),
+               "excluded": dict(sorted(excluded.items())), "platforms_differ": platforms_differ(taken),
                "with_killed_by": sum(1 for line in lines if line["killed_by"]),
                "seconds": seconds,
                "sources": [{"head": head, "catalogs": dict(sorted(per.items()))}
                            for head, per in sorted(sources.items())]}
     return lines, summary, left_out
+
+
+def platforms_differ(records):
+    """[(catalog, id, head)] of the mutants whose admitted results at one head differ by platform: the snapshot keeps
+    one, so the choice is listed (a killer that depends on the platform is the milestone's miss rate to measure)."""
+    outcomes = {}
+    for record in records:
+        if record["outcome"] not in NOT_RUN:
+            outcomes.setdefault((record["catalog"], record["id"], record["head"]), {}).setdefault(
+                record.get("platform"), set()).add(record["outcome"])
+    return sorted([*item] for item, per in outcomes.items()
+                  if len(per) > 1 and len({frozenset(v) for v in per.values()}) > 1)
 
 
 def write_snapshot(directory, lines, summary):
@@ -301,7 +363,8 @@ def main(argv=None):
     left.add_argument("--branch", help="default: this checkout's branch")
     shot = commands.add_parser("snapshot")
     shot.add_argument("--runs", nargs="+", type=Path, required=True, help="run ledgers (JSON lines)")
-    shot.add_argument("--classifications", nargs="*", type=Path, default=[])
+    shot.add_argument("--classifications", nargs="*", type=Path,
+                      help="default: every classifications.jsonl of the history")
     shot.add_argument("--previous", type=Path, help="the last snapshot.jsonl (default: none, the first snapshot)")
     shot.add_argument("--out", type=Path, default=SNAPSHOT_DIRECTORY)
     shot.add_argument("--master", default="origin/master")
@@ -330,15 +393,19 @@ def main(argv=None):
     if args.command == "snapshot":
         previous = read_lines(args.previous) if args.previous else []
         runs = [record for path in args.runs for record in read_lines(path)]
-        catalogs = catalogs_at(args.catalogs_at or args.master)
-        present = {(catalog, m["id"]) for catalog, mutants in catalogs.items() for m in mutants}
-        lines, summary, left_out = snapshot(previous, runs, classifications(args.classifications),
-                                            Commits(args.master, args.assume_merged), present)
+        classified = classifications(classification_files(history) if args.classifications is None
+                                     else args.classifications)
+        lines, summary, left_out = snapshot(previous, runs, classified, Commits(args.master, args.assume_merged),
+                                            Catalogs(args.catalogs_at or args.master))
         for head in sorted({r["head"] or "no head" for r in left_out}):
             print(f"left out: results of {head}, not merged into {args.master}")
         over = write_snapshot(args.out, lines, summary)
         print(f"{len(lines)} mutants, {summary['with_killed_by']} with killed_by, in {args.out} "
               f"({summary['retired_since']} retired since their result left out)")
+        for label, count in summary["excluded"].items():
+            print(f"excluded (kept in its ledger): {count} {label}")
+        for catalog, identifier, head in summary["platforms_differ"]:
+            print(f"warning: {catalog} {identifier} differs by platform at {head}; the snapshot keeps one")
         print("10.8 stop condition 2, at the milestone after the commit: git diff <last milestone>..HEAD -- "
               "tests/common/mutation/history/ | gzip -c | wc -c (over 2 MB stops)")
         for item in over:
