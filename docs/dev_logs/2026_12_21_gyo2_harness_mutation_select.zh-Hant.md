@@ -108,10 +108,17 @@
 - **`PathUtils.cpp` 的兩條漏測**（5.7）：磁碟代號 `Z`（`IsAlpha` 的上界），和長度 1、後面接著 `:` 的 `string_view`。觸發條件：下次動 `engine/core/io/src/path/`。
 - **沒有檢查「每條清單條目的 `find` 在 head 剛好出現一次」**：改了程式卻沒改清單的 PR 照樣合併，要等下次選取碰到才報錯（下面那 5 條就是這樣過期的）。觸發條件：下次動清單的檢查（`find_replace.py` 或 L1 的清單驗證）。
 
-## HEAD 上 `find` 對不到的清單條目（只列出，不在本批改寫；`stale_at_head.txt`）
+## HEAD 上 `find` 對不到的清單條目（本批改寫；主會話 12-22 同意）
 
-- `net_mutations.json`：`wg-pause-skipped`、`wt-f-refused-sent`（`Replication.cpp`）、`wg-peer-ready-before-asked`、`wt-f-refused-told-ready`（`NetModule.cpp`）。
-- `orchestration_mutations.json`：`or-skeleton-after-units`（`Product.cpp`）。
-- 這幾個檔下次被改時，`plan` 會報錯要求同一個 PR 改寫或退役。
+選取遇到 `find` 在 head 不是剛好一次的條目會報錯（`stale_at_head.txt`），所以合併後任何改到 net 或 orchestration 的 PR 都會卡在這 5 條。程式搬了位置或只改了註解，突變的意思不變，所以照現在的程式改寫 `find`／`replace`（跟著程式改寫，不是放寬）。改寫用 `fix_stale.py`，舊與新的 `find`／`replace` 全文在 `fix_stale.txt`。`authority_scan` 的條目有自己的 runner，不算在內。
+
+- `wg-pause-skipped`、`wt-f-refused-sent`（`net_mutations.json`，`Replication.cpp`）：f797235d3 把 `ReplicateOut` 的閘門 `if (server->AskedGenerationOf(connectionId) != generation || server->RefusedOf(connectionId)) {` 改成 `const bool ready = Detail::ReadyFor(*server, connectionId, generation);`。新的 `find` 是這一行，`replace` 照原意改寫：
+  - `wg-pause-skipped`：原本是「`(asked && asked != generation) || refused` 才不送」，也就是從沒要過的 Peer 算 ready。新的是 `(!asked && !refused) || ReadyFor(...)`，展開後和原本相同。
+  - `wt-f-refused-sent`：原本拿掉 `|| refused`。新的是 `ready = asked == generation`。
+  - 不突變 `ReadyFor` 本身：f797235d3 加的 `CollectServerMessage` 也呼叫它，改它會連那裡一起改，意思就不同了。
+- `wg-peer-ready-before-asked`、`wt-f-refused-told-ready`（`net_mutations.json`，`NetModule.cpp`）：ec0ac4808 把 `if (server->AskedGenerationOf(id) != world.generation || server->RefusedOf(id)) continue;` 改成 `if (!Detail::ReadyFor(*server, id, world.generation)) continue;`。`find` 改成新的這一行，`replace` 一字不改。
+- `or-skeleton-after-units`（`orchestration_mutations.json`，`Product.cpp`）：fc88e011d 只改了 `find` 範圍內兩行註解，程式沒動。`find` 和 `replace` 裡的註解換成現在的文字。
+- Mac（`706651160` 加上這次的改寫，未 commit 時跑）：4／5 killed（`stale-fix-mac.jsonl`、`stale-fix-mac-net.log`、`stale-fix-mac-orch.log`）。殺手：`wt-f-refused-sent` 是 F3、`wg-peer-ready-before-asked` 是 G16、`wt-f-refused-told-ready` 是 F1、`or-skeleton-after-units` 是 O-4。
+- `wg-pause-skipped` 存活：原本殺它的 G12 `[wg-g12-not-sent]`（e29a4a77b 加的，`world-generation-gate-merge-approval.zh-Hant.md` 第 258 行）在 e04c572d8（修訂 2）被拿掉。現在的 G12 只看伺服器訊息的計數；G1 的 `[wg-g1-no-values]` 只涵蓋「要的是舊世代」，沒有涵蓋「從沒要過」。補回斷言在下一個 commit。
 
 <!-- 待補：L1 -->
