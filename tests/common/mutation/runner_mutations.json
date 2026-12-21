@@ -1862,8 +1862,8 @@
         "harness-mutation-select-declaration 4.3"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "                        if not candidate[2]:",
-      "replace": "                        if True:",
+      "find": "        if not candidate[2]:",
+      "replace": "        if True:",
       "expect": "(?:FAIL|ERROR): test_an_initial_value_and_a_bound_writing_the_same_value_come_last",
       "command": [
         "{python}",

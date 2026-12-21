@@ -621,6 +621,17 @@ def swaps(pairs):
     return [(re.compile(a), b) for a, b in pairs]
 
 
+def first_kept(candidates):
+    """The first (operator, replacement line, demoted) not demoted, else the first one: a demoted mutant is taken only
+    when nothing else on its line applies (harness proposal 10.3, v8-arch-gyo2-harness-mutation-select 4.3)."""
+    first = None
+    for candidate in candidates:
+        if not candidate[2]:
+            return candidate
+        first = first or candidate
+    return first
+
+
 class CxxOperators:
     """The operator table of C and C++ sources (harness proposal 10.3, after the control group's generator): one mutant
     per line, the first operator that applies in the order of `order`; concatenating a string is never turned into a
@@ -684,30 +695,23 @@ class CxxOperators:
                 function = raw
             if not stripped or stripped.startswith("#") or self.SKIPPED.search(raw):
                 continue
-            first = None
-            for name in self.order:
-                for pattern, replacement in self.CLASSES.get(name, ()):
-                    for match in pattern.finditer(masked):
-                        start, end = match.span()
-                        if self.concatenates(name, raw, start, end):
-                            continue
-                        candidate = (name, raw[:start] + replacement + raw[end:], self.demoted(name, raw, start, end))
-                        if not candidate[2]:
-                            found[number] = candidate
-                            break
-                        first = first or candidate
-                    if number in found:
-                        break
-                if number in found:
-                    break
-                if name == "return" and function and self.DEFAULTABLE.match(function):
-                    returned = self.RETURN.match(raw)
-                    if returned:
-                        found[number] = ("return", f"{returned.group(1)}return {{}};", False)
-                        break
-            if number not in found and first:
-                found[number] = first
+            chosen = first_kept(self.line_candidates(raw, masked, function))
+            if chosen:
+                found[number] = chosen
         return found
+
+    def line_candidates(self, raw, masked, function):
+        """The (operator, replacement line, demoted) of one line, in operator order."""
+        for name in self.order:
+            for pattern, replacement in self.CLASSES.get(name, ()):
+                for match in pattern.finditer(masked):
+                    start, end = match.span()
+                    if not self.concatenates(name, raw, start, end):
+                        yield name, raw[:start] + replacement + raw[end:], self.demoted(name, raw, start, end)
+            if name == "return" and function and self.DEFAULTABLE.match(function):
+                returned = self.RETURN.match(raw)
+                if returned:
+                    yield "return", f"{returned.group(1)}return {{}};", False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -930,18 +934,11 @@ class PythonOperators:
         lines = text.split("\n")
         result = {}
         for row, candidates in self.candidates(*parsed, lines).items():
-            raw, first = lines[row - 1], None
-            for name in self.order:
-                for operator, begin, finish, replacement, demoted in sorted(c for c in candidates if c[0] == name):
-                    candidate = (name, raw[:begin] + replacement + raw[finish:], demoted)
-                    if not demoted:
-                        result[row] = candidate
-                        break
-                    first = first or candidate
-                if row in result:
-                    break
-            if row not in result and first:
-                result[row] = first
+            raw = lines[row - 1]
+            chosen = first_kept((name, raw[:begin] + replacement + raw[finish:], demoted) for name in self.order
+                                for _, begin, finish, replacement, demoted in sorted(c for c in candidates if c[0] == name))
+            if chosen:
+                result[row] = chosen
         return result
 
 

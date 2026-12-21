@@ -5,6 +5,7 @@
 - 使用者 12-22 定 Q1-A，並核准動工。
 - 實作中碰到停止條件 4，主會話定 Q2-A（宣告修訂 1）。
 - 實作時的增減寫在修訂 2。
+- 兩份審查之後，主會話定 Q3～Q9，寫在修訂 3（含撤回修訂 1 的 CMake 部分）。
 
 規則類。實作者：本卡 Opus／high。證據：主 checkout 的 `build/evidence/v8-arch-gyo2-harness-mutation-python/`。
 
@@ -16,14 +17,15 @@
   - command 型的「測試被改」改由 `test_changed` 判（:448）：
     - 某個語言的 `tests_run_by` 認得命令時，看它回傳的測試檔；
     - 沒有語言認得時，看命令點名的檔；
-    - 再加上點名目錄下的 fixture。catalog、CMake 建置檔、文件不算 fixture（修訂 1）。
+    - 再加上點名目錄下的 fixture。文件、catalog、讀這條命令的語言的程式碼不算 fixture；CMake 建置檔算（修訂 3 撤回修訂 1 的這一半）。
   - 〈後續小事〉:452 做 (a) `Reason`、(b) 運算子名由語言物件推出、(f) AUTO 的重用特例、(g) bool 不通過 int 的檢查。
 - **`run_mutations.py`**：設 `PYTHONDONTWRITEBYTECODE=1`（宣告 4.3）。
+- **修訂 3**：腳本命令的檢查（Q3）、CMake 回到 fixture（Q4-A）、`select.json` 的 `test_helpers`（Q5-B）、關鍵字引數與參數預設值的常數降權（Q8）、`not (` 保留括號、命令保留 CTest 的引數、`-k`、快取鍵、`first_kept` 等（宣告修訂 3）。`select.json` 加 `document_extensions`、`test_helpers` 兩個鍵。
 - **測試**：
-  - `test_selection_python.py` 18 條；
+  - `test_selection_python.py` 23 條（修訂 3 新加 5 條、改 2 條，先寫、修法前 8 處失敗）；
   - `test_run_ledger.py` 1 條（bytecode）；
   - `test_selection.py` 1 條（雙斜線的回歸）、`StandIn` 跟著介面改。
-- **條款突變**：`runner_mutations.json` 加 19 條 `sel-py-`（修訂 2）。
+- **條款突變**：`runner_mutations.json` 加 28 條 `sel-py-`（修訂 2 的 19 條，修訂 3 加 9 條、改 5 條）。
 - **README**〈選択〉補 Python 的規則（日語）。
 
 ## 實作中的停止與決定
@@ -35,6 +37,17 @@
 - **同一次重放抓到的回歸**：
   - 現象：`relative()` 把「`<root>//assets/...`」去掉 root 後的 `/assets/...` 當成絕對路徑拒掉，#521 少選 2 條 C++ 突變（停止條件 3）。
   - 處理：先寫失敗的測試（撤掉修法時失敗，放回後通過），再修。
+
+- **兩份審查之後**（主會話定 Q3～Q9，宣告修訂 3）：
+  - Q3：直接跑 guard 的命令，guard 被改時一條也選不到（設計審查 H1）。改成腳本與它在測試目錄下 import 的模組都算命令的檢查。
+  - Q4-A：修訂 1 的 CMake 查證錯了。`git show` 的迴圈加了 `2>/dev/null`，錯誤被吞成空輸出，被當成「沒有讀」；實際上 `test_workflow_gates.py:157` 讀 repo 的全部 CMake 檔。主會話的理由也沒查測試會不會讀。撤回，CMake 又算 fixture。
+  - 教訓：判定用的查證不吞錯誤輸出；「零命中」要先確認指令本身成功。
+
+## 審查（Opus／high，兩份）
+
+- 讀的是哪棵樹：兩位審查者讀的是 `d5f31762c` 的乾淨工作樹，不是突變執行時就地改檔的那棵（主會話問過，本卡確認）。證據 `review/`（transcript 兩份、設計審查用的腳本）。
+- 純審查（`pure-code-reviewer`，只讀程式碼與測試）：H1、H2、M1～M7、L1～L8。設計審查（讀宣告與程式）：H1、M1～M6、L1～L5。處理由主會話定（Q3～Q9 與「四」），逐項寫在宣告修訂 3。
+- 修訂 3 的差異要再過第 2 輪審查（純審查與設計審查），在最後一次 L1 之前。
 
 ## 檢證（宣告第 5 節）
 
@@ -59,6 +72,34 @@
 
   「選」是上限前的候選數；上限後要跑的數字在 `replay/summary-new.txt`（#545：107 條，其中改動行 88 條）。
 
+- **修訂 3 之後的重放**（`revision3/replay/`，`README.txt` 寫每個範圍的意思）：
+  - C++ 不變：#510、#521 的選取、執行清單、`cut`、各層和 master 相同。
+  - CMake 的 21 條（#549）又選得到。
+  - #539 本身在 master 與本分支都 Unresolved（那段範圍有 4 條過期的清單條目），改用合成範圍：
+    - 只改兩個 guard（`a5cd4103b..73ba02873`）：master 選 112 條，修訂前的本分支 0 條，修訂後 16 條；
+    - 那 16 條就是直接跑 guard 的突變；少的 96 條都是「點名目錄下的產品 `.py`」（`lost.tsv`）。
+  - 上限的擠壓（Q6）：舊版會跑、新版被切的清單條目 #558 7、#549 20、#576 9，全在 `cut`。
+  - 混合範圍（C++ 與 Python 各改 30 行，上限 14）：C++ 自動 9 條全跑，Python 選 8 跑 5。
+  - `lost.tsv`：舊選、新不選的逐條列出舊版的全部理由並歸類，#545 19 條 catalog、guard 範圍 96 條產品 `.py`，沒有歸不進去的。
+
+### 5.3 Mac 執行 #545 的自動突變（`mac545/`）
+
+- `038a89583` 的臨時工作樹，本分支的 runner；40 條，30 條被殺，10 條存活。baseline 都通過，跑完來源已還原。
+- 存活的分類（都是 #545 的程式，不是本卡的）：
+  - 等價 2 條：`local_check.py:198`、`:551`；
+  - 漏測 8 條：`local_check.py:99、212、215、343、366、529`，`hint_hook.py:138`，`workspace.py:13`（只在 Windows 走的路徑）。
+
+### 5.4 Linux 端到端（`linux-e2e/`）
+
+- `container_run`（名字 `hmp-e2e`，head `7ec25a535`，2 段各 7 CPU）：判定 VALID；20 條裡 9 條被殺、11 條存活，沒有 wrong_failure 與 stale。
+  - `sel-py-` 條款突變 8 條：8/8 被殺。
+  - 自動產生的 Python 突變（`selection.py`，跑 `-p test_selection.py`）12 條：1 條被殺。
+  - 台帳每筆都有 `operator` 與 `line_sha`。
+- 存活 11 條，在 `7ec25a535` 的臨時工作樹改跑 `-p test_selection_python.py`：9 條被殺，就是 Q7 的假漏測。剩下 2 條：
+  - 等價：`selection.py:862`（`index < len` → `<=`，迴圈不會走到 `len`）；
+  - 漏測：`selection.py:768`（`Cxx.target_of` 的平台判斷，#576 的邏輯）。
+- 跑完刪了 `hmp-e2e` 的容器與 volume，也刪了本分支的 localcheck volume；Linux 主機只剩 `gyo-ccache`。
+
 ### 5.6 Mac 的條款突變（`clauses/`）
 
 - 19 條 `sel-py-` 全部被殺。
@@ -67,5 +108,7 @@
 ## 〈後續小事〉候選（主會話合併時登記到批次表）
 
 - **C++ 測試側的不對稱**（Q1-A）：doctest 案例、include 圖、fixture 仍在 Chooser，Python 的在語言物件。觸發條件「下一個語言物件」或「下次動 `touched`／`touch_source`」。
-- **catalog、CMake 建置檔不算 command 型的 fixture**（修訂 1）：前提是沒有測試讀 repo 裡真的清單檔或 CMake 檔。觸發條件「新增讀 repo 真實清單檔的測試時」。
+- **catalog 不算 command 型的 fixture**（修訂 1；CMake 的一半由修訂 3 撤回）：前提是沒有測試讀 repo 裡真的清單檔。觸發條件「新增讀 repo 真實清單檔的測試時」。
+- **selection.py 的 Python 部分被 target_of 指向 test_selection.py，產生假的漏測**（Q7）：同一份檔分給兩個測試模組測時，`target_of` 只取一條（`test_<檔名>.py` 優先），另一個模組測的那一半記成存活。Linux 端到端 12 條裡 9 條是這類。觸發條件「台帳裡這類假漏測超過 20 條，或下次動 `target_of` 的排序時」。N 取 20 的理由：一次端到端就出了 9 條；20 條約是兩次改到 `selection.py` 的 Python 部分，表示這不是偶發，再來看要不要改排序（例：取所有直接 import 它的測試模組）。
+- **上限不分語言公平分配**（Q6）：混合 PR 裡誰被切照 10.8 的分層與 `operator_order`，不保證每個語言都有突變跑到。觸發條件「台帳或選取檔出現某個語言的改動行全被切掉的 PR」。
 - **:219 突變 runner 收斂**：本批不做。本批之後，`authority_scan.py` 的改動行會產生自動突變，經主 runner 跑它的 unittest；但 `tests/common/authority_scan/mutations.json` 仍由它自己的 runner 跑、不進台帳，觸發條件「`authority_scan` 的突變進台帳、或被 `container_run` 跑」不成立。供主會話判斷。
