@@ -1772,7 +1772,7 @@
         "harness-mutation-select-declaration 13"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "                (found.not_built if target is False else found.untested)[path] |= {m[\"line\"] for m in mutants}",
+      "find": "                (found.not_built if run is NOT_BUILT else found.untested)[path] |= {m[\"line\"] for m in mutants}",
       "replace": "                found.errors.append(f\"{path}: no test runs it\")",
       "expect": "(?:FAIL|ERROR): test_a_changed_source_no_test_depends_on_is_listed_not_an_error",
       "command": [
@@ -1818,8 +1818,8 @@
         "harness-mutation-select-declaration 13"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "        return (min(tests, key=lambda t: (chooser.model.reach(t), t)), None) if tests else (None, None)",
-      "replace": "        return (min(tests), None) if tests else (None, None)",
+      "find": "            target, shared = min(tests, key=lambda t: (chooser.model.reach(t), t)), None",
+      "replace": "            target, shared = min(tests), None",
       "expect": "(?:FAIL|ERROR): test_of_the_test_executables_that_depend_on_the_file_the_most_focused_runs_it",
       "command": [
         "{python}",
@@ -1973,8 +1973,8 @@
         "harness-mutation-select-declaration 4.5"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "            if at != earlier or reasons.get(key):",
-      "replace": "            if at != earlier:",
+      "find": "            if at == earlier and not reasons.get(key):",
+      "replace": "            if at == earlier:",
       "expect": "(?:FAIL|ERROR): test_a_result_of_an_earlier_head_stands_where_nothing_it_depends_on_changed_since",
       "command": [
         "{python}",
@@ -2153,8 +2153,8 @@
         "harness-mutation-select-declaration 13"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "            if key[0] == AUTO and cases.get(targets.get(key[1])):\n                continue\n",
-      "replace": "",
+      "find": "        reasons = chooser_for(earlier).find(order, deleted=False, generated=generated).reasons",
+      "replace": "        reasons = chooser_for(earlier).find(order, deleted=False).reasons",
       "expect": "(?:FAIL|ERROR): test_a_generated_result_is_run_again_when_a_case_of_its_test_executable_changed",
       "command": [
         "{python}",
