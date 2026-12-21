@@ -44,8 +44,8 @@ from pathlib import Path
 
 import find_replace
 import ledger
-from catalogs import (CATALOG_NAME, DEFAULT_BUILD, catalogs_at, default_base_ref, doctest_filters, doctest_filters_of,
-                      is_catalog, own_runner, selection_arguments)
+from catalogs import (CATALOG_NAME, DEFAULT_BUILD, catalogs_at, catalogs_in, default_base_ref, doctest_filters,
+                      doctest_filters_of, is_catalog, own_runner, selection_arguments)
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 SETTINGS = Path(__file__).resolve().with_name("select.json")
@@ -150,7 +150,9 @@ class Repository:
         return None if data is None else data.decode("utf-8", errors="replace")
 
     def _catalogs(self, commit):
-        return catalogs_at(commit, root=self.root)
+        # Through the files and the batch already open: no git process of its own.
+        named = sorted(path for path in self.files(commit) if is_catalog(path))
+        return catalogs_in({path: self.text(commit, path) for path in named})[0]
 
     def _includes(self, commit):
         """{path: {the repository files it includes}} of the C/C++ files at commit, an include resolved to every file

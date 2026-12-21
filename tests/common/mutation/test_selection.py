@@ -64,8 +64,6 @@ class Repo:
     def __init__(self, directory):
         self.root = Path(directory)
         self.git("init", "-q", "-b", "main")
-        self.git("config", "user.email", "t@example.com")
-        self.git("config", "user.name", "t")
 
     def git(self, *arguments):
         return subprocess.run(["git", "-C", str(self.root), *arguments], check=True, stdout=subprocess.PIPE,
@@ -83,7 +81,9 @@ class Repo:
     def commit(self, files, message="c"):
         self.write(files)
         self.git("add", "-A")
-        self.git("commit", "-q", "--allow-empty", "-m", message)
+        # The author on the command line, not in the config: a git process fewer per repository (Windows starts them
+        # slowly).
+        self.git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", message)
         return self.git("rev-parse", "HEAD")
 
 

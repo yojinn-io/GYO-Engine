@@ -23,16 +23,42 @@ def is_catalog(path):
     return fnmatch.fnmatchcase(Path(path).name, CATALOG_NAME)
 
 
+def blobs_at(commit, paths, root=REPOSITORY):
+    """{path: text} of files at a commit, read by one `git cat-file --batch` (a process per file costs most of the
+    time where starting one is slow, as on Windows)."""
+    request = "".join(f"{commit}:{path}\n" for path in paths).encode("utf-8")
+    output = subprocess.run(["git", "-C", str(root), "cat-file", "--batch"], input=request, check=True,
+                            stdout=subprocess.PIPE).stdout
+    texts, offset = {}, 0
+    for path in paths:
+        end = output.index(b"\n", offset)
+        header = output[offset:end].split()
+        if header[-1] == b"missing":
+            raise subprocess.CalledProcessError(128, ["git", "cat-file", f"{commit}:{path}"])
+        size = int(header[2])
+        texts[path] = output[end + 1:end + 1 + size].decode("utf-8")
+        offset = end + 1 + size + 1
+    return texts
+
+
+def catalogs_in(texts):
+    """({catalog path: mutants}, {catalog path: the build it asks for}) of the files named as catalogs ({path: text}):
+    those that hold a "mutants" list."""
+    found, asked = {}, {}
+    for path, text in texts.items():
+        data = json.loads(text)
+        if isinstance(data, dict) and isinstance(data.get("mutants"), list):
+            found[path] = data["mutants"]
+            asked[path] = data.get("build", DEFAULT_BUILD)
+    return found, asked
+
+
 def catalogs_at(commit, builds=False, root=REPOSITORY):
     """{catalog path: mutants} of the tracked mutation catalogs at a commit of the repository at `root`; with
     `builds`, also {catalog path: the build it asks for}."""
-    found, asked = {}, {}
-    for path in git("ls-tree", "-r", "--name-only", commit, root=root).splitlines():
-        if is_catalog(path):
-            data = json.loads(git("show", f"{commit}:{path}", root=root))
-            if isinstance(data, dict) and isinstance(data.get("mutants"), list):
-                found[path] = data["mutants"]
-                asked[path] = data.get("build", DEFAULT_BUILD)
+    named = [path for path in git("ls-tree", "-r", "-z", "--name-only", commit, root=root).split("\0")
+             if path and is_catalog(path)]
+    found, asked = catalogs_in(blobs_at(commit, named, root=root))
     return (found, asked) if builds else found
 
 

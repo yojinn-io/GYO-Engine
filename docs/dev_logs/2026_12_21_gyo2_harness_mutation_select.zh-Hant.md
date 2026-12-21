@@ -34,6 +34,17 @@
 
 - **只 configure 的建置目錄沒有測試執行檔**：`ctest --show-only=json-v1` 省略執行檔還不存在的測試的 command（413 條裡 311 條），測試執行檔變成 0 個；重放時被「清單引用的 target 也算測試執行檔」蓋住，`file_api_check.py` 才看出來。先寫 `CTestFiles` 兩條失敗的測試，再改成順著 `subdirs` 讀 `CTestTestfile.cmake`、用 File API 的 `artifacts` 對 target（`e22a01708`）。
 - **沿用的測試依賴執行它的機器**（push 前的 `local_check`，Linux 的 `mutation.runner` 失敗）：`Reuse` 的台帳寫死 `macos-arm64`，`test_a_result_of_an_earlier_head_stands_where_nothing_it_depends_on_changed_since` 的選取卻用預設的 `sys.platform`。F2（只沿用同一平台的結果）之後，在 Linux 上沒有東西可沿用。重現就是那次 Linux 的失敗（`build/evidence/local-check/logs/6f92e39941c2…/logs/ctest.log`，主 checkout）。這個測試要守的是「沒改到的才沿用」，和平台無關，所以兩次選取都明確傳 `platform="darwin"`，和 F1、F2 的測試一樣。判定不變，只是不再看是哪台機器在跑。
+- **`mutation.runner` 在 Windows 的 L1 逾時**（#576 的 run 50839912524：Timeout 120.79 s；linux 和 macos 通過）：不是偶發，是本批讓測試變長。
+  - 主會話比過耗時：master（push run 50817183572）Windows 83.53 s、macOS 9.83 s、Linux 4.48 s；#576 macOS 20.04 s（約 2 倍）、Linux 4.91 s。master 上 Windows 已用掉上限的七成。
+  - 我量了每個模組開的 git 程序數（本機 Mac）：`test_selection` 864 次（新）；`test_container_run` 405 → 711 次；`test_ledger` 567 次（不變）。全部 229 條在本機 67 s，master 約 30 s。Windows 開程序慢，所以差最多。
+  - 原因：`catalogs.catalogs_at` 對每份清單各開一次 `git show`（真的 repo 有 97 份），本批新增的 plan 測試又多叫了幾次。
+  - 修法（治本，不提高 TIMEOUT）：
+    - `catalogs_at` 改成 `ls-tree` 一次加 `cat-file --batch` 一次（`blobs_at`），解析抽成 `catalogs_in`。`test_container_run` 711 → 39 次（21.5 s → 1.9 s），`test_ledger` 567 → 183 次（16.9 s → 6.0 s）。
+    - `selection.py` 的 `Repository._catalogs` 改用已經開著的檔案清單和 `cat-file --batch`，不再自己開 git。
+    - `test_selection.py` 的暫存 repo 不再跑兩次 `git config`，作者改在 commit 時用 `-c` 給。`test_selection` 864 → 644 次（25 s → 19 s）。
+  - 結果：全部 229 條在本機 30.6 s，回到 master 的水準。
+  - 行為不變的檢查：新舊 `catalogs_at` 在 `HEAD`、`183ab3bd9`、`f88256cff`、`acae64c75` 的結果完全相同；#521、#510 重放（`--snapshot 183ab3bd9`）的輸出和之前完全相同（舊的在 `replay-before-speedup/`，這次的輸出 `replay521-speedup.txt`、`replay510-speedup.txt`）。
+  - 失敗的測試：逾時本身就是失敗的 CTest（`mutation.runner`），沒有另寫計時的測試。重跑 L1 的 Windows 耗時記在下面 5.1。
 
 ## 檢證（宣告第 5 節；證據都在上面的證據目錄）
 
