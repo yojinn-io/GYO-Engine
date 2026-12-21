@@ -176,3 +176,12 @@
 - **5.1 補充：方案 10.5「改判定的檢證 1」照做**（之前漏了，宣告也沒寫）：從健檢 H（`b910406cc`）抽 gpu 步驟的清單（render 類）與 command 型清單（sdl），只取兩邊內容相同的突變，用新 runner 重跑比對；記下兩邊的映像與 gcc 版本。
 - 條款突變加 8 條：`mc-segments-write-the-cache`、`mc-base-rerun-ignores-build`、`mc-start-drops-the-files`、`mc-plan-without-files`、`mc-start-ignores-the-caches-room`、`mc-seed-takes-the-local-checks-memory`、`mc-segments-take-the-local-checks-memory`、`mc-local-check-always-beside`。後面三條之外的五條，守的是敵對式檢查指出「刪掉也沒有測試會失敗」的接線。
 - 不改的（理由寫在 dev_log）：`test` 建置的 CMakeCache 檢查只擋一個方向；Linux 的 seed 照樣建 tsan（修訂 3 已寫明）。
+
+## 12. 修訂 5（12-21，使用者同意在 Mac 補跑 tsan）
+
+- **5.2 的 tsan 證據**（修訂 3 改成在 Mac 跑之後，原本沒有證據；檢證者 6(e) 指出）：
+  - 在 Mac 用 `run_mutations.py` 跑 `mutations-tsan.json`，5/5 killed。每條都要求輸出含 `ThreadSanitizer: data race` 才算 killed。
+  - 怎麼跑：`bc0bc9c3e`，Apple clang 21.0.0。建置目錄在 scratchpad，跑完刪掉。用 `test` preset，加 `tsan` build 的設定（`-fsanitize=thread`、`GYO_GAMES=`）。只建 `gyo_audio_tests`，6 核。
+  - 時間：建置 1 分 45 秒，5 條突變 1 分 26 秒。evidence `mac-tsan-run.txt`、`mac-tsan-build.log`。
+  - 和佇列卡以前手動跑的結果一致：audio 各卡的 dev_log 記的都是全部被殺，最近一次是 6/6；`au-ctl-stress-reader-reads-audio-state` 是 1/1。v8-arch-gyo2-sdl-a 之後清單剩 5 條。
+  - 跑的時候，原始檔照常被暫時改寫，跑完都還原了，`git status` 是乾淨的。

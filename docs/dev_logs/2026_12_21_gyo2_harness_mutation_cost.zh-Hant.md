@@ -146,7 +146,12 @@
 - 檢證者：Opus／high，general-purpose；材料是分支 diff、宣告（修訂 1～3）、本 dev_log、evidence。
   - 第 1～4 項成立：改寫的 27 條沒有放寬（只認點名的樣本、`--no-tests=error`、`-R` 錨定，都是收緊）；7 條不改寫的理由成立；新舊 59 條結果全同，gcc 的 patch 版不影響這個結論；新 runner 那次的 63 條可以當證據（tsan 只在 baseline 失敗、沒改過原始檔，用自己的建置目錄，各段的容器互相獨立）。
   - 第 5、6 項指出文件過時或寫錯：條款突變的總數、`cf-*` 3 條與 Linux 3/3、`fc-zero-size-element` 的行號（:288 → :311）、kernel 秒數兩邊組成不同、Mac 27/27 是哪個 commit 的寫法。都照實改了。
-  - 它指出宣告 5.2 的 tsan 部分（修訂 3 改成在 Mac 跑）目前沒有證據。在 Mac 建 TSan 版來跑，算重量級的 Mac 執行，主會話在問使用者。
+  - 它指出宣告 5.2 的 tsan 部分（修訂 3 改成在 Mac 跑）目前沒有證據。在 Mac 建 TSan 版來跑，算重量級的 Mac 執行，主會話問了使用者。
+    - 使用者同意（原話「在 Mac 上補跑 tsan」），宣告修訂 5。`bc0bc9c3e`，Apple clang 21.0.0：
+      - 建置目錄在 scratchpad，用 `test` preset 加 `-fsanitize=thread`、`GYO_GAMES=`，只建 `gyo_audio_tests`，6 核，1 分 45 秒，跑完刪掉。
+      - `mutations-tsan.json` 5/5 killed，每條的輸出都含 `ThreadSanitizer: data race`，5 條共 1 分 26 秒。evidence `mac-tsan-run.txt`、`mac-tsan-build.log`。
+      - 和 audio 各卡以前手動跑的結果一致（全部被殺）。
+      - 實際用的時間比估的 20～25 min 短很多：只建 65 個建置步驟，突變也只重建 `gyo_audio_tests`。
 - 敵對式檢查：Opus／high，general-purpose；只給原始要求（方案）、分支 diff、宣告（含修訂 1～3）、evidence，不給本 dev_log 和審查紀錄。
   - 沒有找到「本來會被殺，現在 survived 或誤判」的路徑。它在 scratch 複本把 40 條條款突變全部套過，都 killed。
   - 改了的（修訂 4）：
