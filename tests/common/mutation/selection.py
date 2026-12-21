@@ -141,8 +141,9 @@ class Repository:
 
     def close(self):
         if self._batch is not None:
-            self._batch.stdin.close()
-            self._batch.wait()
+            # communicate closes stdin (git then exits), reads what is left, waits, and closes stdout: wait alone left
+            # the read end of the pipe to the garbage collector.
+            self._batch.communicate()
             self._batch = None
 
     def text(self, commit, path):

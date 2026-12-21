@@ -1,10 +1,12 @@
 """selection.py: which mutants a change runs (v8-arch-gyo2-harness-mutation-select). Each test builds a small git
 repository with a base and a head commit and a build model written out by hand (what the CMake File API would say)."""
+import gc
 import json
 import subprocess
 import tempfile
 import types
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -590,6 +592,17 @@ class Reuse(Case):
         self.assertEqual(set(after_other.reused), {("auto", identifier)})
 
 
+class Closing(Case):
+    def test_a_closed_repository_leaves_no_pipe_of_its_git_open(self):
+        base = self.repo.commit(BASE_FILES)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always", ResourceWarning)
+            with selection.Repository(self.repo.root) as repository:
+                self.assertEqual(repository.text(base, "src/lib.hpp"), BASE_FILES["src/lib.hpp"])
+            gc.collect()
+        self.assertEqual([str(w.message) for w in caught if issubclass(w.category, ResourceWarning)], [])
+
+
 class OperatorOrder(unittest.TestCase):
     def ledgers(self, directory, survivors):
         """survivors: {operator: (classified survivors, of which test gaps)}; each run twice at its head."""
@@ -620,6 +633,12 @@ class OperatorOrder(unittest.TestCase):
         self.assertEqual(order, ["arithmetic", "logical", "return", "constant", "relational"])
 
 
+def quoted(text):
+    """text as CMake writes it in a quoted argument of a generated file (cmOutputConverter::EscapeForCMake): a Windows
+    build directory (C:\\...\\Temp\\tmpXXX) put in unescaped would lose its backslashes, \\t becoming a tab."""
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$") + '"'
+
+
 class CTestFiles(unittest.TestCase):
     """What CMake wrote for ctest, read whether or not the executables are built (ctest --show-only=json-v1 leaves
     the command out of a test whose executable is not there yet)."""
@@ -627,19 +646,21 @@ class CTestFiles(unittest.TestCase):
     def test_every_add_test_reachable_through_subdirs_is_read_with_its_arguments_unescaped(self):
         with tempfile.TemporaryDirectory() as build:
             root = Path(build)
+            windows = quoted("-DW=C:\\b\\t$x")  # a Windows path, read the same on every platform
             (root / "CTestTestfile.cmake").write_text('subdirs("tests/a")\n', encoding="utf-8")
             (root / "tests" / "a").mkdir(parents=True)
             (root / "tests" / "a" / "CTestTestfile.cmake").write_text(
-                f'add_test("a_tests" "{build}/tests/a/a_tests")\n'
+                f'add_test("a_tests" {quoted(f"{build}/tests/a/a_tests")})\n'
                 'set_tests_properties("a_tests" PROPERTIES  LABELS "cpu")\n'
-                f'add_test([=[a.probe]=] "/usr/bin/cmake" "-DPROBE={build}/tests/a/a_probe" "-DQ=\\"x\\"" "-P" "s.cmake")\n',
+                f'add_test([=[a.probe]=] "/usr/bin/cmake" {quoted(f"-DPROBE={build}/tests/a/a_probe")} "-DQ=\\"x\\""'
+                f' {windows} "-P" "s.cmake")\n',
                 encoding="utf-8")
             (root / "_deps" / "other").mkdir(parents=True)
             (root / "_deps" / "other" / "CTestTestfile.cmake").write_text('add_test("unreached" "x")\n')
             tests = selection.ctest_tests(root)
         self.assertEqual(tests, [("a_tests", [f"{build}/tests/a/a_tests"]),
-                                 ("a.probe", ["/usr/bin/cmake", f"-DPROBE={build}/tests/a/a_probe", '-DQ="x"', "-P",
-                                              "s.cmake"])])
+                                 ("a.probe", ["/usr/bin/cmake", f"-DPROBE={build}/tests/a/a_probe", '-DQ="x"',
+                                              "-DW=C:\\b\\t$x", "-P", "s.cmake"])])
 
     def test_an_executable_a_test_runs_or_names_in_an_argument_is_a_test_executable(self):
         build = selection.BuildModel([
@@ -673,7 +694,7 @@ class Reply(unittest.TestCase):
             (reply / f"{target['name']}.json").write_text(json.dumps(target), encoding="utf-8")
         (reply / "codemodel.json").write_text(json.dumps({"configurations": [
             {"targets": [{"jsonFile": f"{t['name']}.json"} for t in targets]}] * configurations}), encoding="utf-8")
-        (build / "CTestTestfile.cmake").write_text(f'add_test(t "{build}/tests/t/t_tests" "-s")\n',
+        (build / "CTestTestfile.cmake").write_text(f'add_test(t {quoted(f"{build}/tests/t/t_tests")} "-s")\n',
                                                    encoding="utf-8")
 
     def test_targets_sources_dependencies_and_the_executables_tests_run_are_read(self):

@@ -44,7 +44,14 @@
     - `test_selection.py` 的暫存 repo 不再跑兩次 `git config`，作者改在 commit 時用 `-c` 給。`test_selection` 864 → 644 次（25 s → 19 s）。
   - 結果：全部 229 條在本機 30.6 s，回到 master 的水準。
   - 行為不變的檢查：新舊 `catalogs_at` 在 `HEAD`、`183ab3bd9`、`f88256cff`、`acae64c75` 的結果完全相同；#521、#510 重放（`--snapshot 183ab3bd9`）的輸出和之前完全相同（舊的在 `replay-before-speedup/`，這次的輸出 `replay521-speedup.txt`、`replay510-speedup.txt`）。
-  - 失敗的測試：逾時本身就是失敗的 CTest（`mutation.runner`），沒有另寫計時的測試。重跑 L1 的 Windows 耗時記在下面 5.1。
+  - 失敗的測試：逾時本身就是失敗的 CTest（`mutation.runner`），沒有另寫計時的測試。
+  - 重跑 L1（run 50852046230，`f9b34cc41`）：Windows 還是逾時（120.03 s），但被砍之前跑完的條數從 194 條增加到 223 條（共 229 條；上一輪的 log 是 `l1-windows-50839912524-failed.log`）。照下面的缺陷處理。
+- **Windows 上 `test_selection` 有 2 條真的失敗，被逾時蓋住**（run 50852046230 的 `CTestFiles.test_every_add_test_reachable_through_subdirs_is_read_with_its_arguments_unescaped` 和 `Reply.test_targets_sources_dependencies_and_the_executables_tests_run_are_read`；run 50839912524 也有前一條，只是被砍時一起消失；主會話先指出，log 在主 checkout 的 `l1-windows-50852046230.log`）。
+  - 原因在測試資料，不在實作：fixture 用 f-string 把暫存的建置目錄原樣寫進 CMake 的引號參數。Windows 上這個目錄是 `C:\Users\RUNNER~1\AppData\Local\Temp\tmpXXX`，`ctest_tests` 照 CMake 的規則解讀反斜線跳脫，`\U` 等的反斜線被吃掉，`\t` 變成 tab。CMake 自己寫的路徑是正斜線（同一份 log 裡 CMake 產生的路徑，如 `D:/a/GYO-Engine/GYO-Engine/build/target/_build/ci-windows`）；路徑裡真的有反斜線時，CMake 也會寫成 `\\`。所以實作的讀法是對的，fixture 寫了 CMake 不會寫的東西。
+  - 重現（Mac）：`win-ctest-repro-mac.txt`（同一行不跳脫是錯的值，照 CMake 跳脫就對）；`win-ctest-repro-backslash-tmpdir.txt`（把 `TMPDIR` 設成名稱含反斜線的目錄，`f9b34cc41` 的這兩條在 Mac 上照樣失敗，改好之後通過）。
+  - 修法：`test_selection.py` 加 `quoted`，照 CMake 寫引號參數的方式跳脫（`\`、`"`、`$`），兩個 fixture 都用它。`CTestFiles` 的 fixture 另外固定放一個 Windows 形式的參數（`-DW=C:\b\t$x`），所以 Mac 和 Linux 也會檢查到。判定（期望值）沒變；只把測試資料改成 CMake 實際會寫的樣子，再加一個參數。
+- **`Repository.close()` 沒有關 `cat-file --batch` 的 stdout**（L1 的 `ResourceWarning: unclosed file` 在 `selection.py:146`；主會話指出）。Mac 上也重現得了（`python3 -B -m unittest test_selection.Cap` 印出同一個警告）。程序已經 `wait()` 過，沒有留下子程序；留下的是每個 Repository 一個讀端的 fd，要等垃圾回收才關。
+  - 先寫失敗的測試 `Closing.test_a_closed_repository_leaves_no_pipe_of_its_git_open`（關閉後 `gc.collect()`，不能有 `ResourceWarning`；修之前失敗：`['unclosed file <_io.BufferedReader name=5>']`），再把 `close()` 改成 `communicate()`（關 stdin、讀完、等待、關 stdout）。修了之後整份 `test_selection` 沒有這個警告。
 
 ## 檢證（宣告第 5 節；證據都在上面的證據目錄）
 
@@ -53,7 +60,7 @@
 - `test_selection.py`（新，45 條）：改動行、刪除點的上下兩行、`find` 不是一處、`file` 被刪；新加／改過／只改 `what`、清單改名；案例內外、helper 標頭、fixture、刪掉的案例、`killed_by` 交集與退回 glob、doctest 比對（大小寫、方括號、`\,`）、command 型；自動產生（身分、字串串接、降權、清單的 target 優先、這個建置沒有的 target、Q5-A、沒測試與本平台不編、測試目錄外的執行檔）；上限的四層與檔數；Q2-A；自前 runner；建置目錄不是這個 head；沿用；CTest 檔的讀法。
 - `test_container_run.py` 補 5 條（自前 runner 排除並列出、`change` 的 plan 帶自動產生的清單、重跑帶著它、seed 寫進 checkout、`origin/HEAD` 有沒有設）；`test_run_ledger.py` 補 7 條（`operator`／`line_sha`、清單的 `name`、`--changed-since` 的挑選、選不出來時是 baseline 錯誤、和 `--only` 互斥、`changed_since` 本身兩條）。
 - 審查後：`test_catalogs.py`（新：清單的判定、`catalogs_at`、自備 runner、doctest 篩選、`default_base_ref`）；`test_selection.py` 補 F1、F2、S1、Q10、Q11、Q12、`line_share`、settings 檢查、File API 回覆解析的測試；`test_run_ledger.py` 的選取改成讀真的選取檔；`test_container_run.py` 補「送進容器的模組」「容器的選取用 linux」，自備 runner 的測試不再依賴本 repo 的清單。
-- 全部：`python3 -B -m unittest discover -s tests/common/mutation -p 'test_*.py'`，Mac 上 227 條通過；Q9-A 之後 229 條，merge master 之後在 Mac 上 229 條通過。
+- 全部：`python3 -B -m unittest discover -s tests/common/mutation -p 'test_*.py'`，Mac 上 227 條通過；Q9-A 之後 229 條，merge master 之後在 Mac 上 229 條通過。上面的缺陷修好之後 230 條（多了 `Closing`），Mac 上通過；`TMPDIR` 設成名稱含反斜線的目錄也是 230 條通過。
 
 ### 5.2、5.3 重放（`replay.py`，輸出 `replay*-snapshot.txt`、`replay-<base>-<head>-snapshot-183ab3bd9.json`）
 
