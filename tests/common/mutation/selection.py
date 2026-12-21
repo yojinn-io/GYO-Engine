@@ -1176,7 +1176,7 @@ def reusable(chooser_for, order, keys, ledger_root, branch, head, repository):
     directory = Path(ledger_root) / branch
     if not directory.is_dir():
         return {}
-    import ledger  # noqa: PLC0415 (ledger reads the catalogs through container_run, which imports this module)
+    import ledger  # noqa: PLC0415 (it puts build/ci/common on sys.path; only the reuse needs it)
     known = ledger.classifications(ledger.classification_files(directory))
     records = [r for path in ledger.run_files(directory) for r in ledger.read_lines(path)]
     commits = ledger.Commits(head, root=repository.root)

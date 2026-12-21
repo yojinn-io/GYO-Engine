@@ -63,7 +63,24 @@ find と replace は LF で書く。CRLF だけのファイル（Windows の `co
 ## 完全な再実行（PR 線の合併前、D184）
 
 時間がかかるので、Linux 主機の docker 容器で走らせる：`container_run.py`（使い方は先頭の docstring。`plan` → `start` → `wait` → `collect` → `classify` → `clean`）。
-既定の範囲は `changed-files`：PR の diff にある `file` のミュータントと、その線で加えた・変えたミュータント（`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md` 第 3 節、使用者 2026-12-09 決定）。
+既定の範囲は `change`（次の節）。`changed-files`（PR の diff にある `file` のミュータントと、その線で加えた・変えたミュータント。`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md` 第 3 節）、`catalogs`、`all` も残る。清単全体の全量は里程碑のあとにだけ走らせる。
+自前の runner を持つ清単（`target` も `command` もない。例：`tests/common/authority_scan/mutations.json`）はどの範囲でも外し、plan の要約に名前を出す。
+
+## 選取（`v8-arch-gyo2-harness-mutation-select`）
+
+PR ごとに、その改動に関わるミュータントだけを走らせる。`selection.py` が選び、`container_run.py plan`（既定の範囲 `change`）と `run_mutations.py --changed-since BASE` が使う。
+
+- 入力：base と head、それに head で configure した build dir（`--build-dir`、既定は `build/target/_build/test`）。どのテスト実行ファイルがどのファイルを持ち、どの library に依存するかは、CMake File API（codemodel-v2）と、CMake が ctest のために書いた `CTestTestfile.cmake` から読む。build する前でもよい。
+- 選ぶもの（四つの出所）：
+  - line：`find` が改動した行にかかる清単のミュータント。削除だけの hunk は前後の行にかかる。改動したファイルの `find` がちょうど一か所でないときは止まる（#474）。
+  - entry：この改動で加えた・変えた条目。`what` と `description` だけの変更は数えない。
+  - test：殺すテストが変わったミュータント。台帳のスナップショットに `killed_by` があればそれと突き合わせ、なければ `cases` を doctest と同じ規則（`*` と `?`、大文字小文字を区別しない、`\,`）で照合する。
+  - auto：改動した C/C++ の行に自動で作るミュータント（一行一つ、10.3 の五類）。同じファイルの清単の `target`、なければ依存するテスト実行ファイルのうち依存の最も少ないものに対して走らせる。清単には書かず、plan のたびに `"name": "auto"` の清単を作る。
+- 止まるもの：`find` がちょうど一か所でない、清単の `target` がこの build に無い、build dir が head と違う、改動で消した名前を清単の `replace` が使っている。
+- 一覧に出すだけのもの：どのテストも走らせない改動行、この Platform で build しないファイル、テストディレクトリの外の実行ファイルで走らせる自動生成。
+- 上限：`select.json` の係数 × 改動したファイル数（プログラム、テストディレクトリの下のファイル、清単）。この改動が加えた条目の `guards` の宣告（と `--clause`）のミュータントは上限の外。上限の半分以上は改動行に取っておく。
+- 沿用：同じブランチの前の head P で killed（または survived で分類済み）で、P..head では選ばれないミュータントは、走らせ直さない（`--no-reuse` で切る）。
+- 単体で試すとき：`python3 -B tests/common/mutation/selection.py --cmake <cmake>` が選んだものと理由、清単ごとの runner のコマンドを出す。
 
 ## 結果の台帳（`v8-arch-gyo2-harness-mutation-ledger`）
 

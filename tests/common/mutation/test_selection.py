@@ -383,11 +383,14 @@ class Cap(Case):
         self.assertEqual(result.cap, 14)
 
     def test_an_entry_edited_off_the_changed_lines_goes_before_a_mutant_whose_test_changed(self):
-        mutants = [mutant(f"t{n}", find="    return value;\n", replace=f"{n}\n", cases="alpha") for n in range(9)]
+        # More mutants whose test changed than the cap (the catalog and the test file: 2 files, 14) takes.
+        mutants = [mutant(f"t{n}", find="    return value;\n", replace=f"{n}\n", cases="alpha") for n in range(20)]
         edited = mutant("e", find="    return value;\n", replace="e\n", cases="nothing")
         result = self.change({"cat/mutations.json": catalog(*mutants, edited)},
                              {"cat/mutations.json": catalog(*mutants, {**edited, "replace": "e2\n"}),
                               "tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(Ready(4));")})
+        self.assertEqual(result.cap, 14)
+        self.assertEqual(len(result.cut), 7)
         self.assertIn("e", self.chosen(result))
 
 
