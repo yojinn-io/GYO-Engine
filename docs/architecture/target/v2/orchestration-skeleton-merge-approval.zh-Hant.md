@@ -1,3 +1,4 @@
+<!-- batch: v2-orchestration-skeleton -->
 # 合併前核准：編排層的骨架（`v8-arch-gyo2-orchestration-skeleton`）
 
 日期：2026-11-18。分支 `claude/gyo2-orchestration-skeleton-67744c`。事前宣告：[orchestration-skeleton-declaration.zh-Hant.md](orchestration-skeleton-declaration.zh-Hant.md) 修訂 7（2026-11-18 動工前核准）；修訂 8 收本頁第 5 節第 1 點的決定。經過與證據：[dev_log](../../../dev_logs/2026_11_18_gyo2_orchestration_skeleton.zh-Hant.md)。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_render_c2_point_spot_shadow -->
 # 2026-12-10 渲染管線線 C2：點光的 cube shadow、聚光的陰影（`v8-arch-gyo2-render-c2`）
 
 Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c2-point-spot-shadow`（從 `gyo2` `497347a16`，#469、#468 合併後），PR 見下（base `gyo2`）。作者 Opus 5.5／high。宣告：[C 段小宣告](../architecture/target/v2/render-c-shadow-environment-declaration.zh-Hant.md)第 3 節（實作補充第 3.7 節）。

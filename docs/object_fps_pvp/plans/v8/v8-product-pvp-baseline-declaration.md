@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # v8-product-pvp-baseline 事前宣告
 
 更新：2026-11-12。Owner：`object_fps_pvp`（量測對象與量測程式都屬產品；執行者是架構師開的任務卡）。來源：遷移計畫 `docs/architecture/plans/kernel/migration-plan.zh-Hant.md`（分支 `claude/arch-migration-plan`）§2.1 閘門 G2a／G2b、§3.2、§6 預算表 BU-1～BU-8。

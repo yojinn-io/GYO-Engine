@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_21_pvp_v71_observability -->
 # PvP v7.1 observability-tools：相位決策寫進 trace、增量計數、加寬偵測器、遺失種子
 
 日期：2026-10-21。**完成**（OT-2～OT-4 `cbdc2b9`、併回 after-pv7 線 `f34645c`、OT-1／OT-6 `3346379`、結案 `3ca4e6a`；結案後發現的 OT-4 缺陷由 `d5a4cec` 修正；四平台 L1 #503、#511、#517、#532 通過）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_02_framework_rework_invariants -->
 # framework 整改：v8-framework-invariants（收尾：刪舊件、拿掉例外清單、DI 4 定稿）與整條線的總結
 
 日期：2026-11-01～02。分支 `claude/framework-rework`。上段（Design Invariants：DI 4 定稿、守衛清空；公開介面：刪舊公開標頭）。実装者：主會話 Opus 5.5／high（文件與突變 medium）；審査者：Opus 5.5／high 子 Agent；§14.4 検証者：Fable 5.1／high（使用者同意）。估 7～10 h，實際約 5 h。

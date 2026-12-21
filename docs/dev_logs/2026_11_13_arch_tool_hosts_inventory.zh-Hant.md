@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_13_arch_tool_hosts_inventory -->
 # 架構 v8：v8-arch-tool-hosts-inventory（四個工具 host 骨架的盤點）
 
 日期：2026-11-13。Owner：架構（架構師會話開出的任務卡）。計畫：[kernel README](../architecture/plans/kernel/README.md) 文件清單、遷移計畫 §3.24 `v8-arch-plugins-editor` 與 §3.25～3.28 工具四批（分支 `claude/arch-migration-plan`）、使用者決定 `v8-arch-framework-retire`、`v8-arch-plugin-selection-data`。

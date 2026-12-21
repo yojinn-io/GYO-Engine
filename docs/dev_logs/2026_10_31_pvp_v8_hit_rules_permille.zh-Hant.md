@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_hit_rules_permille -->
 # PvP v8：v8-product-hit-rules-permille（血量與傷害改成千分之一點，版本值 9）
 
 日期：2026-10-31。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5。估時 10～16 h，實際約 3 h。

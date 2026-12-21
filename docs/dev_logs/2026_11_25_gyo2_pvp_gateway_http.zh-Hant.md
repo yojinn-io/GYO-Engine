@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_pvp_gateway_http -->
 # 2026-11-25 PvP Gateway 移植第 3 段：core/os 的 TCP 與 http Module（`v8-product-pvp-gateway`）
 
 Owner：Engine（`engine/core/os`、新的 library-only Module `http`、`engine/core/base`）。GYO2 主會話開的任務卡（PvP Gateway 移植）。作者 Opus 5.5／high。疊在第 2 段（PR #337）上。

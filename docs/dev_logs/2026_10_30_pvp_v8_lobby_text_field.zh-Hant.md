@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_pvp_v8_lobby_text_field -->
 # PvP v8：v8-product-lobby-text-field（大廳的位址欄改用 text_field）
 
 日期：2026-10-30。分支 `claude/v8-tool-ui-ime-observe`。檔位 high，引擎 Opus 5.5。估 4～6 h。由工具線會話做（使用者：「大廳改用 text_field」）。

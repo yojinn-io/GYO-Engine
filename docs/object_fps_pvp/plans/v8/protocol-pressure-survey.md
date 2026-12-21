@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # 協議壓力調研：哪些遊戲行為會佔用協議
 
 更新：2026-10-30。Owner：`object_fps_pvp`。**性質：規劃輸入，不是設計決定。** 起因：使用者觀察到「現在壓力來到了協議層」，要一份調研報告（[HANDOFF](HANDOFF.md) pv8-design-remaining-picks），參考主流射擊遊戲、鬥陣特工風格的戰鬥系統，以及塔科夫類的地圖、背包、裝備、簡單武器（沒有改裝）。

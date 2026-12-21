@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-entity-store -->
 # 實體容器的參照調查：Bevy ECS 與 EnTT 的逐機制判定
 
 更新：2026-11-05（`v8-arch-entity-store-survey`）。Owner：Engine（架構）。

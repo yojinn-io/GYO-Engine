@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_hit_rules_leg_wire -->
 # PvP v8：v8-product-hit-rules-leg-wire（wire 與兩端的檢查接受「腿」）
 
 日期：2026-10-31。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5。估時 3～5 h，實際約 1.5 h。

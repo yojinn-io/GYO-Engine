@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # v8-arch-measure-env-baseline 計劃兼事前宣告：四環境的實機對比基線
 
 更新：2026-11-13。Owner：kernel 研究線（架構師開的任務卡；量測對象與量測程式屬 `object_fps_pvp`，本卡只重用、不改其語義）。

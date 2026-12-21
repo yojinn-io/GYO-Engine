@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_ci_flake_connect_target -->
 # 2026-11-25 `net.connect-target` 斷線等待改成有上限的等待（`v8-arch-gyo2-ci-flake-connect-target`）
 
 Owner：Engine（net 的測試）。GYO2 主會話轉來的 hotfix（使用者「fix CI」），作者 Opus 5.5。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # IU-3 的事前宣告（產品宣告使用 framework，遊戲改用共用轉換）
 
 更新：2026-11-02。**狀態：完成**（2026-11-02）。執行：v8-input-ui-adapter 推動會話。底：master `a8a48243`（IU-1，PR #135 合併後）。Build Graph 的 Delta 已同意：[IU-3 Delta](input-ui-adapter-iu3-build-delta.md)，採 (a)。

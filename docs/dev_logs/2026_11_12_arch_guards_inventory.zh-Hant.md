@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_12_arch_guards_inventory -->
 # 架構 v8：v8-arch-guards-inventory（守衛與突變的盤點）
 
 日期：2026-11-12。Owner：架構（架構師會話開出的任務卡）。計畫：[kernel README](../architecture/plans/kernel/README.md) 文件清單、遷移計畫 §3 共通「守衛與突變隨程式一起遷移」與 §5.2（分支 `claude/arch-migration-plan`）、使用者決定 `v8-arch-guards-migrate-with-code`。

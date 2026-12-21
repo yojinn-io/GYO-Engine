@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # after-re-evaluate：這些項目還需不需要繼續（判斷清單，第 2 版）
 
 - 狀態：**判斷已確定**（D158）；第 9 節的批次已核准（D159）：A 選 (a)、B 用 ultracode、C 把 worker-probe-repair 提到最前面、PR 分三條、G2 先不做。

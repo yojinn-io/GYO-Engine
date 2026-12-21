@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_12_gyo2_shell_tools -->
 # 2026-12-12 命令層 `shell`：兩個工具的操作表與審查（第 5～8 步，`v8-arch-gyo2-shell`）
 
 Owner：「任務卡」命令層 shell（GYO2 重建主會話 local_cb825af5 開）。分支 `claude/gyo2-shell-module`（draft PR #497，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[shell-declaration.zh-Hant.md](../architecture/target/v2/shell-declaration.zh-Hant.md)（修訂 2 第 14 節、修訂 3 第 15 節）。合併前核准頁：[shell-merge-approval.zh-Hant.md](../architecture/target/v2/shell-merge-approval.zh-Hant.md)。前一批：[2026_12_11_gyo2_shell_module.zh-Hant.md](2026_12_11_gyo2_shell_module.zh-Hant.md)。

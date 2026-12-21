@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # 第 04 批：完整動作呈現
 
 狀態：**已完成（2026-10-02）**。實作、驗證、使用者決定與延到v6的項目見[第04批dev_log](../../../dev_logs/2026_10_02_pvp_v5_batch04.zh-Hant.md)與[交接](HANDOFF.md)；

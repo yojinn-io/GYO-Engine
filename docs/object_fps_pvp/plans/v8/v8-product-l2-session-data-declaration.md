@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # 11/9 多人實機場次：資料收集事前宣告（v8-product-l2-session-data）
 
 更新：2026-11-08。Owner：`object_fps_pvp`。來源：使用者 2026-11-08 的指示（架構師轉達）：場次的目的是「收集資料」，以 lag-l2 的標準做；每台一個離線 kit，直接啟動，結束後整包交回。

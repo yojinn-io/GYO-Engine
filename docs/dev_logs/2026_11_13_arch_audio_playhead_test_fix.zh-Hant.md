@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_13_arch_audio_playhead_test_fix -->
 # 架構 v8：v8-arch-audio-playhead-test-fix（播放頭輪詢測試的測試方法重訂）
 
 日期：2026-11-13。Owner：架構（架構師會話開出的任務卡）；改動落在 audio 的測試與守衛文件（[audio.md](../architecture/audio.md) DI 4、[CONTROL](../architecture/plans/audio/CONTROL.md) `-playhead` 列）。

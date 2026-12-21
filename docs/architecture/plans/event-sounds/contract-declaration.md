@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-event-sounds -->
 # v8-arch-event-sounds-impl 事前宣告
 
 - 狀態：**核准**（2026-11-04，使用者：「照建議核准」；D-es-1～4 都採建議）。第 1 批 v8-arch-event-sounds-contract-doc 交出。核准後，這裡的判定、突變與試行規則不再放寬（AGENTS §14.1）。

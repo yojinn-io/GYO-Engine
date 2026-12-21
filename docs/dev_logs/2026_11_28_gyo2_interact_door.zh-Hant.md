@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_28_gyo2_interact_door -->
 # 2026-11-28 門與交互的骨架（`v8-arch-gyo2-interact-door`）
 
 Owner：門＋交互骨架的任務卡。分支 `claude/gyo2-interact-door-e11d33`（PR #375，開向 `gyo2`）。作者 Opus 5.5。宣告：[interact-door-declaration.zh-Hant.md](../architecture/target/v2/interact-door-declaration.zh-Hant.md)（修訂 2）。

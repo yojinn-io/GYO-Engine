@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # PvP v5 移動延遲整改回顧 v2：問題抽象層級的上升
 
 更新：2026-10-02。Owner：`object_fps_pvp`。

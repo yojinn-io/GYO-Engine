@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_net_module_pr2_review_fixes -->
 # 2026-11-23 網路 Module PR-2 合併前設計審查的修正（v8-arch-gyo2-net-module PR-2）
 
 - 審查報告：主 checkout `build/evidence/gyo2-net-module/design-review-pr2-opus.md`（審查者 Opus／high，讀碼推得、未實跑）。

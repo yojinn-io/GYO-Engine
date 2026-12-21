@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_framework_rework_shell -->
 # framework 整改：v8-framework-shell（產品外殼與 ImGui 綁定）
 
 日期：2026-11-01。分支 `claude/framework-rework`。第 0 關草圖 ultracode（獨立提案 3、審查合成 1，引擎與檔位繼承；Sonnet 對抗式檢查 1）；實作 high；守衛判定變更由 Sonnet 審查者核對。主會話引擎 Opus 5.5。估 12～16 h（第 0 關後重估 14～17 h），實際約 5 h。

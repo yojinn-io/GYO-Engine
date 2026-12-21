@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-input-and-present -->
 # IP-3 事前宣告（ip3a）
 
 - 狀態：**已核准**（D32，2026-10-21）。核准後，本文件的判定、突變與試行規則在 ip3b～ip3f 不再放寬（AGENTS §14.1）。

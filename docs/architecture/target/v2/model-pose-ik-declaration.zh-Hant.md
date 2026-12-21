@@ -1,3 +1,4 @@
+<!-- batch: v2-model-pose-ik -->
 # model 的姿勢運算與 two-bone IK：事前宣告（`v8-arch-gyo2-model-pose-ops`、`v8-arch-gyo2-model-two-bone-ik`）
 
 任務卡，2026-11-28。這一階段只寫事前宣告，交使用者核准；核准前不寫實作程式。作者 Opus 5.5／high。

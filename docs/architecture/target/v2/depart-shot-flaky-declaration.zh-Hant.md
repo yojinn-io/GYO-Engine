@@ -1,3 +1,4 @@
+<!-- batch: v2-depart-shot-flaky -->
 # 小宣告：`[pvp-depart-shot-plays]` 偶發失敗（任務卡「離場過場偶發」，2026-12-13）
 
 批次代號：`v8-arch-gyo2-depart-shot-flaky`（上段：回歸／偶發缺陷；碰 net 的 clock sync＝時序）。

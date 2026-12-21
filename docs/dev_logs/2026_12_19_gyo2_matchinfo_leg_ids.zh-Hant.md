@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_19_gyo2_matchinfo_leg_ids -->
 # 2026-12-19 `MatchInfo` 不再帶 leg 的 id（`v8-arch-gyo2-matchinfo-leg-ids`）
 
 Owner：任務卡「MatchInfo 的 leg id」（GYO2 主會話開）。分支 `claude/gyo2-matchinfo-leg-ids-d6331c`（開向 `gyo2`，基礎 `1061632d7`）。作者 Opus 5.5／high。核准頁：[matchinfo-leg-ids-merge-approval.zh-Hant.md](../architecture/target/v2/matchinfo-leg-ids-merge-approval.zh-Hant.md)。

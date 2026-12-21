@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_tool_v8_audio_editor_catalog_adopt -->
 # 工具 v8：v8-tool-audio-editor-catalog-adopt（T3b）
 
 日期：2026-11-01。分支 `claude/v8-tool-framework-rework`。

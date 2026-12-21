@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-rework -->
 # framework 整改：批次計畫（第 1 版草案）
 
 更新：2026-11-01。基準：origin/master `6e78090b`（與 `ebfe3225` 只差 `docs/checkup/`）。

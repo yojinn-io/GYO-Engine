@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_26_gyo2_big_map_extraction -->
 # 2026-11-26 大地圖：250 m 圖進 repo、工具規則、voxel_map_editor 登記、Linux 的 GPU 量測（`v8-arch-gyo2-big-map`）
 
 Owner：大地圖線的任務卡。分支 `claude/gyo2-big-map-s4-extraction`，從 #342 的 head `d9c2da35` 分出（#342 等 L1 時不打擾它），開向 `gyo2`。作者 Opus 5.5／high。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_26_pvp_v71_release_full_mutation -->
 # PvP v7.1 發行線：全量突變目錄（D185，第一次）
 
 日期：2026-10-25～26。發行線 `claude/pvp-v71-release`（PR #96）。

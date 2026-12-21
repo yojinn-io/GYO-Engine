@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_11_gyo2_net_sync_diff_research -->
 # 2026-12-11 Engine 的同步差分機制：研究（`v8-arch-gyo2-net-sync-diff`）
 
 Owner：研究卡「同步差分」（GYO2 重建主會話開出；HANDOFF `v8-arch-gyo2-1211-i4ui-q4-revealed-not-sent` 的補充）。分支 `claude/hopeful-perlman-bd22e8`（開向 `gyo2`）。作者 Opus 5.5／high。研究頁：[net-sync-diff-research.zh-Hant.md](../architecture/target/v2/research/net-sync-diff-research.zh-Hant.md)。

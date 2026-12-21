@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_ui_skip_element -->
 # 2026-12-05 ui：只略過失敗的元素（`v8-arch-gyo2-ui-skip-element`，B2）
 
 Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825af5` 開）。分支 `claude/gyo2-required-fix-engine`（PR B，開向 `gyo2`）。作者 Opus 5.5／high。宣告：`docs/architecture/target/v2/required-assets-fix-declaration.zh-Hant.md`（在 PR A #433 的分支上；第 4.3 節 M1、第 6 節 B2 兩列）。

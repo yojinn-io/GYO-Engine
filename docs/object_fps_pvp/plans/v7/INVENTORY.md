@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7 -->
 # PvP v7 盤點：時間、執行緒、sleep、socket 輪詢
 
 日期：2026-10-08。Owner：`object_fps_pvp`。來源 master `9a6fa8e`；行號以這個 commit 為準。

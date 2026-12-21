@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_26_engine_os_io_native_paths -->
 # Engine io-native-paths：file:// 規則對齊作業系統
 
 日期：2026-10-26。**完成**：判定由使用者定案（D55）；四平台 L1 通過（[run 40295007179](https://github.com/yojinn-io/GYO-Engine/actions/runs/40295007179)）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_anim_authority_domain -->
 # PvP v8：v8-product-anim-authority-domain（A1：Match 的整數動畫狀態機）
 
 日期：2026-10-31。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5（狀態機交一次 xhigh 審查）。估時 8～12 h（含 (a-1) 多出的 2～3 h），實際約 6 h。

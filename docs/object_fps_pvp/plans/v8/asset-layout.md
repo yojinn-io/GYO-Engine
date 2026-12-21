@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # PvP v8：素材結構標準化（asset-layout）
 
 更新：2026-11-05。Owner：`object_fps_pvp`（另含 Engine 層的 `v8-engine-assets-common-retire`）。**狀態：`v8-product-asset-layout-doc`、`v8-product-asset-layout-guard` 完成，PR [#125](https://github.com/yojinn-io/GYO-Engine/pull/125) 已開；延後批以外全部完成（`v8-product-art-source-out` 在主 checkout 操作）；PR #125 的 L1 通過，合併（使用者：「L1 過了就合併」）。剩：8 筆授權待使用者提供、延後批 `v8-product-asset-path-loaded-move`。**

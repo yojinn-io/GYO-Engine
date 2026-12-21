@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-foundation-followups -->
 # 基礎後續整理：批次計畫
 
 更新：2026-10-04。基準：master `05042fa`。**全部批次未開始。**（2026-11-12 圖書管理員補註：後續：全部完成並合併，見 HANDOFF） 先讀 [進度](README.md)、[交接](HANDOFF.md)。

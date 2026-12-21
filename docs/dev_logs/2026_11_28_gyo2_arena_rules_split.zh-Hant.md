@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_28_gyo2_arena_rules_split -->
 # 2026-11-28 arena 規則拆出（`v8-arch-gyo2-arena-rules-split`）
 
 Owner：「任務卡」arena 規則拆出。分支 `claude/gyo2-arena-rules-split`（PR #379，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[arena-rules-split-declaration.zh-Hant.md](../architecture/target/v2/arena-rules-split-declaration.zh-Hant.md)，使用者的決定在第 9.1 節，實作結果在第 11 節。

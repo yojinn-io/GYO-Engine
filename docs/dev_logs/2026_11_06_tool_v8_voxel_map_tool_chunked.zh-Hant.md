@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_06_tool_v8_voxel_map_tool_chunked -->
 # 工具 v8：v8-arch-big-map-tool-chunked（區塊化的烘焙、greedy、差分重烘、標記）
 
 日期：2026-11-06。分支 `claude/v8-arch-big-map-tool-chunked`（從 master `915ddc62`）。上段。

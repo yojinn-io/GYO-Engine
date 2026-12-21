@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_connect_optional_images -->
 # 2026-12-05 object_connect 的游標圖與貼圖可缺（`v8-product-connect-optional-images`，A3）
 
 Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825af5` 開）。分支 `claude/gyo2-required-assets-fix`（PR #433）。作者 Opus 5.5／high。宣告：[required-assets-fix-declaration.zh-Hant.md](../architecture/target/v2/required-assets-fix-declaration.zh-Hant.md)（第 4.2 節 C1、C2；第 6 節 A3 一列）。

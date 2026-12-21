@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_14_gyo2_r0b3_closeout -->
 # GYO2 重建：R0b-3 的對抗檢查與收尾（`v8-arch-gyo2-r0b3-closeout`）
 
 日期：2026-11-14。Owner：架構（架構師會話開的任務卡）。分支 `claude/gyo2-r0b3-closeout-3d8070`，PR #230 開到 `gyo2`，未合併（合併由使用者決定）。逐項結果：[R0b 報告](../architecture/target/v2/rebuild-r0b-report.zh-Hant.md)第 3.2 節。被檢查的那一批：[R0b-3 的 dev_log](2026_11_14_gyo2_r0b3_ci.zh-Hant.md)。

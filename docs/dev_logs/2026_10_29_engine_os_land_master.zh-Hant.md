@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_29_engine_os_land_master -->
 # Engine os-land-master：OS 分支併 master
 
 日期：2026-10-29。**完成到 PR**：把消費端發行後的 master 併入 OS 分支，做本機驗證與相關突變，推送並開 PR #104；PR 的四平台 L1 通過（[run 40832108929](https://github.com/yojinn-io/GYO-Engine/actions/runs/40832108929)）。合併待使用者同意。

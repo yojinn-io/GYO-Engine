@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_12_arch_kernel_spike_pageguard -->
 # 架構 v8：v8-arch-kernel-spike-pageguard（頁保護能不能當存取驗證的第三層）
 
 日期：2026-11-12。Owner：架構（kernel 研究線）。計畫：[kernel README](../architecture/plans/kernel/README.md) 批次表的 `-spike-pageguard` 列、[事前宣告](../architecture/plans/kernel/spike-pageguard-declaration.zh-Hant.md)。報告：[spike-pageguard-report.zh-Hant.md](../architecture/plans/kernel/spike-pageguard-report.zh-Hant.md)。PR [#184](https://github.com/yojinn-io/GYO-Engine/pull/184)。

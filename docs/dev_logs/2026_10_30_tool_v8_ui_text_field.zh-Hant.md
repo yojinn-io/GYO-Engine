@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_tool_v8_ui_text_field -->
 # 工具 v8：v8-tool-ui-text-field（gyo.ui v2、text_field、通用編輯狀態）
 
 日期：2026-10-30。分支 `claude/v8-tool-ui-ime-observe`。檔位 high（計畫上編輯狀態局部 xhigh；這次沒有另外開 xhigh 的審查，見「未做」）。引擎 Opus 5.5。估 10～16 h，實際約 15 分鐘（22:27～22:41，牆上時間）。

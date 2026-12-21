@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_26_gyo2_pvp_room_status_flaky -->
 # 2026-11-26 房間狀態列測試在 macos-arm64 偶發失敗（`v8-product-pvp-game-flow`）
 
 Owner：產品（Object_FPS_PVP）。GYO2 主會話轉來，遊戲流程框架任務卡處理。作者 Opus 5.5／high。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-rework -->
 # v8-framework-guard-ratchet：判定變更與 Design Invariants 條文
 
 日期：2026-11-01。依 AGENTS.md §3（Design Invariants 的變更）與 §14.4（守衛判定的變更）提出。

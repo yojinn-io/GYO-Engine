@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # black-map-observation：GUI 測試偶發黑屏的觀測
 
 更新：2026-10-23。Owner：`object_fps_pvp`。對應未結事項 `N-gui-black-map-intermittent`（[v7.1 交接](HANDOFF.md)）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_12_gyo2_kernel_net_result -->
 # 2026-12-12 Kernel 同步點照淨結果套用（`v8-arch-gyo2-kernel-net-result`）
 
 Owner：「任務卡」Kernel 同步點淨結果（GYO2 重建主會話開出，回報主會話）。分支 `claude/gyo2-kernel-net-result-449edd`，PR #498（開向 `gyo2`）。宣告：[kernel-net-result-declaration.zh-Hant.md](../architecture/target/v2/kernel-net-result-declaration.zh-Hant.md) 修訂 1（`b2fdeb601`）。使用者 2026-12-12 核准動工（「A，下一件」＝全部照推薦，HANDOFF `v8-arch-gyo2-1212-approve-498-start`）。實作者 Opus 5.5／high（本卡）。

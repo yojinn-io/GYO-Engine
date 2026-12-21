@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_os_wake_test_backoff -->
 # 2026-11-23 「loses no signal」測試的退避：調查與撤回（`v8-arch-gyo2-os-wake-test-backoff`）
 
 件數の突き合わせ：一致。各次量測送出與留下的行數都相同：

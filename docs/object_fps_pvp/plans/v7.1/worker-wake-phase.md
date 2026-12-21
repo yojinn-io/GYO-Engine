@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # worker 驗收探針：ACK 檢查的相位與 D226 的計時器喚醒（v7.1 之後）
 
 v7.1 留下的兩個未量的問題（HANDOFF「範圍的限界」：「D226 的 2 次計時器喚醒來源不明；ACK 檢查的相位問題沒有量」）。背景與 D225～D227 的量測在 [worker-windows-timing.md](worker-windows-timing.md)。只改 worker 探針（`build/acceptance/object_fps_pvp/worker_main.cpp`），產品程式不改。

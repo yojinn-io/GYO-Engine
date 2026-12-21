@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_entity_contract -->
 # PvP v8：v8-product-entity-contract（實體資料模型的契約）
 
 日期：2026-11-01。分支 `claude/gifted-khorana-d38ac5`（worktree `gifted-khorana-d38ac5`）。檔位 ultracode（契約）、上段；主會話 Fable 5.1。估 6～10 h，實際約 3.5 h（workflow 約 50 分、134 萬 token；整理與寫文件約 2.5 h）。

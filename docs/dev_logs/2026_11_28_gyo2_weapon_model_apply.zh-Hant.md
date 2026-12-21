@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_28_gyo2_weapon_model_apply -->
 # 2026-11-28 武器模型分檔的套用（`v8-arch-gyo2-weapon-model-apply`）
 
 Owner：「任務卡」武器模型分檔的套用。分支 `claude/gyo2-weapon-model-apply-4230d1`（PR #381，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[weapon-model-apply-declaration.zh-Hant.md](../architecture/target/v2/weapon-model-apply-declaration.zh-Hant.md)。

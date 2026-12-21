@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_n13_short_names -->
 # 2026-11-22 N13 短名（`v8-arch-gyo2-n13-short-names`）
 
 Owner：架構（GYO2 主會話開的任務卡）。分支 `claude/gyo2-n13-short-names`（PR #271，開向 `gyo2`）。實作者 Opus 5.5／high；設計審查 Fable 5.2／high（唯讀）。

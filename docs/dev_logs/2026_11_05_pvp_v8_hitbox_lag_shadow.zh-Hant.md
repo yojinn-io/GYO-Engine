@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_05_pvp_v8_hitbox_lag_shadow -->
 # PvP v8：v8-product-hitbox-lag-shadow（影子紀錄 v3：view_lag 以 J 計算）
 
 日期：2026-11-05。分支 `claude/pvp-v8-rewind-line`。主會話 Opus 5.5／medium；審查者子 agent Opus 5.5／high（general-purpose，唯讀；和實作者同一個模型，沒有用別的模型）。估時 1～2 h，實際約 1 h。

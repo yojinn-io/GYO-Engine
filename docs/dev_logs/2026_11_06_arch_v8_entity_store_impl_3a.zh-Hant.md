@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_06_arch_v8_entity_store_impl_3a -->
 # Engine 架構：v8-arch-entity-store-impl-3a（Engine 的 entity store 欄的部分＋pvp 換上）
 
 日期：2026-11-05～11-06。分支 `claude/v8-arch-entity-store`（PR #156，草稿）。主會話 Fable 5.1，途中由使用者改為 Opus 5.5（已核准計畫的模型指派照計畫）。實作者 Opus 5.5／high（第一個在程序結束時中斷，由第二個接手）；審查者 Opus 5.5／high（唯讀）；§14.4 檢證者 Fable 5.1／high（xhigh-reviewer，唯讀）。估時 9～13 h，實際約 4 h（中斷前的實作者時間未精確計入）。

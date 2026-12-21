@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_authority_rollback -->
 # 2026-11-22 權威 Module＋回滾 Module（`v8-arch-gyo2-authority-rollback`，GYO2 第 4 批）
 
 Owner：架構（GYO2 主會話開的任務卡）。分支 `claude/gyo2-authority-rollback-bda9ba`（draft PR #259，base `gyo2`）。事前宣告：[`authority-rollback-declaration.zh-Hant.md`](../architecture/target/v2/authority-rollback-declaration.zh-Hant.md)（修訂 6）。實作者 Opus 5.5／high，審查者 Fable 5.2／high（第 4、5 步各一次）。第 8 步（完整突變、敵對式檢查、§14.4 檢證、整條線的審查）做完時在本頁末追加。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_11_gyo2_tool_ops_mcp_research -->
 # 2026-12-11 工具的操作層、MCP 服務與 `tool_shell` 的形狀：研究（`v8-arch-gyo2-tool-ops-mcp`）
 
 Owner：研究卡「工具的操作層與 MCP」（GYO2 重建主會話開出，HANDOFF `v8-arch-gyo2-1211-490-hold-tool-ops-research`）。分支 `claude/gyo2-tool-ops-mcp`（開向 `gyo2`）。作者 Opus 5.5／high。研究頁：[tool-ops-mcp-research.zh-Hant.md](../architecture/target/v2/research/tool-ops-mcp-research.zh-Hant.md)。

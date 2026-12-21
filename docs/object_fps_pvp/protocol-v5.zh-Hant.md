@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-protocol-v5 -->
 # PvP Protocol v5：人物、跳躍與生命循環契約
 
 更新：2026-10-04（2026-10-14：§1 加 v7 第 09a／09b 批的契約修訂追記，D68）。Owner：`object_fps_pvp`。

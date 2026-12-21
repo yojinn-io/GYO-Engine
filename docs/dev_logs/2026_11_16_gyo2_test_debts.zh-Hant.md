@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_16_gyo2_test_debts -->
 # Kernel 測試的三筆舊帳（`v8-arch-gyo2-test-debts`）
 
 日期：2026-11-16。分支 `claude/gyo2-test-debts-88cebc`（從 `gyo2` 3743eaa8 開出）。

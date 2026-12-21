@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_11_gyo2_move_stutter_sdl_metal_fence -->
 # 2026-12-11 GYO2 移動後卡頓、VRAM 暴增：SDL 3.4.0 的 Metal 後端收不回做完的 command buffer（SDL 升到 3.4.22）
 
 Owner：「任務卡」移動後卡頓（主會話 2026-12-11 開，`v8-arch-gyo2-move-stutter`）。分支 `claude/sharp-darwin-2b290f`（開向 `gyo2`）。作者 Opus 5.5／high。

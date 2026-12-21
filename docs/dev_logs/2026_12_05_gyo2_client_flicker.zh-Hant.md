@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_client_flicker -->
 # 2026-12-05 Client 全螢幕閃爍（macOS、非整數倍縮放的外接螢幕）：讓 Metal 的畫面一直由系統合成
 
 Owner：「任務卡」Client 畫面閃爍（含副螢幕）（主會話 2026-12-05 開）。分支 `claude/gyo2-client-flicker`（開向 `gyo2`，PR #444）。作者 Opus 5.5／high。宣告：[client-flicker-declaration.zh-Hant.md](../architecture/target/v2/client-flicker-declaration.zh-Hant.md) 修訂 1。

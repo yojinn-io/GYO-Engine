@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_29_pvp_v71_worker_windows_and_lan15 -->
 # PvP v7.1：Windows 上的 worker 驗收（D216～D231）與 lan15-windows（D232～D240）
 
 日期：2026-10-28～29。分支 `claude/pvp-v71-release`（PR #96）。

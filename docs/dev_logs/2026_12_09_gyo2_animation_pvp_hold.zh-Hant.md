@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_09_gyo2_animation_pvp_hold -->
 # 2026-12-09 動畫 Profile 線 M4：具名持握（`v8-arch-gyo2-animation-profile` M4 `pvp-hold`）
 
 Owner：「任務卡」動畫 Profile 實作（GYO2 主會話 2026-12-08 開）。分支 `claude/gyo2-animation-profile-51a111`（PR #462，開向 `gyo2`）。實作 Opus 5.5／high。

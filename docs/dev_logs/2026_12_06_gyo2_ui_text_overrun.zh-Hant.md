@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_06_gyo2_ui_text_overrun -->
 # 2026-12-06 gyo.ui 文字超出元素寬時的處理（`v8-arch-gyo2-ui-text-overrun`）
 
 Owner：GYO2 主會話開的任務卡。分支 `claude/gyo2-ui-text-overrun-86a83d`（從 `gyo2`），PR 見完成條件。作者 Opus 5.5／high。宣告：[ui-text-overflow-declaration](../architecture/target/v2/ui-text-overflow-declaration.zh-Hant.md)。

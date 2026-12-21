@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-input-and-present -->
 # IP-4 事前宣告
 
 - 狀態：宣告（2026-10-22，D37 之後；使用者：「其餘意見照你的處理，宣告後做 ip4a。」）。宣告後，這裡的判定、突變與試行規則不再放寬（AGENTS §14.1）。

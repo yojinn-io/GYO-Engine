@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-rework -->
 # framework 可用任何 Engine 模組：DI 2／DI 5 與守衛的判定變更（已核准）
 
 日期：2026-11-01。批次 v8-framework-engine-access。依 AGENTS.md §3（Design Invariants 的變更）與 §14.4（Design Invariants 的守衛判定變更）提出。

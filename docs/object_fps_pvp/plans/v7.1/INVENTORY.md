@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # PvP v7.1 清單核對結果
 
 更新：2026-10-21（D158：after-re-evaluate 的判斷，見 [after-re-evaluate.md](after-re-evaluate.md)；補列 6 項 N-，證據以 `6fbb6a9` 為準；D157：re-evaluate 與 LC-8 的處置、records 已做完的 4 列；先前 2026-10-16：P5 等項目的處置依 D94 改為 `edge-contract`）；初版 2026-10-15。Owner：`object_fps_pvp`。計畫與批次見 [README](README.md)，決策見 [交接](HANDOFF.md)。

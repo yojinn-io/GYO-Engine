@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_02_tool_v8_ui_editor_input_adapter -->
 # 工具 v8：v8-tool-ui-editor-input-adapter（IU-2）
 
 日期：2026-11-02。分支 `claude/v8-tool-ui-editor-input-adapter`，從 master `a8a48243`（IU-1，PR #135）開出。

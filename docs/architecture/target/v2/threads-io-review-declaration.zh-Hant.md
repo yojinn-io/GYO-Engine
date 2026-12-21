@@ -1,3 +1,4 @@
+<!-- batch: v2-threads-io-review -->
 # threads、io 重審：報告與事前宣告（`v8-arch-gyo2-threads-io-review`）
 
 更新：2026-11-22（修訂 1：Fable 5.2／high 敵對式檢查的必修 5、應修 4、輕微 6 全部處理，對照在第 13 節）。Owner：架構（GYO2 主會話開的任務卡 `local_a184932c`）。**狀態：動工前核准（使用者 2026-11-22，原話「Q1 選 a、Q2 選 a、Q3 選 a，開始」；核准的版本 74d38577）。實作段進行中。**

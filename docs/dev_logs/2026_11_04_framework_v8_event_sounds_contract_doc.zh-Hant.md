@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_04_framework_v8_event_sounds_contract_doc -->
 # framework v8：v8-arch-event-sounds-contract-doc（`gyo.event_sounds` 的契約、Design Invariants 與事前宣告）
 
 日期：2026-11-04。分支 `claude/recursing-dijkstra-38a360`（基底 PR #142 `ad348a0c`，#142 尚未合併）。上段（新 Data Contract、Design Invariants）。実装者：主會話 Opus 5.5／high（開工前一度是 Fable 5.1，使用者切換）；本批沒有審査者與検証者（只有文件，第 2 批有）。估 1.5～2.5 h，實際約 0.5 h。

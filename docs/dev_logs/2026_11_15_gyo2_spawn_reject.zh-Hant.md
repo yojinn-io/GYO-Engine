@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_15_gyo2_spawn_reject -->
 # 同步點丟掉不能生成的那一筆（`v8-arch-gyo2-spawn-reject`）
 
 日期：2026-11-15。分支 `claude/gyo2-spawn-reject-da0c9b`（從 `gyo2` `bd11575a` 開出）。PR [#235](https://github.com/yojinn-io/GYO-Engine/pull/235)（目標 `gyo2`）。

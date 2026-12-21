@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_net_module_q8_resources -->
 # 2026-11-23 網路 Module：Resource 的複製與狀態機的 `RequestSilent`（Q8 (b)；第 2 步的補完）（v8-arch-gyo2-net-module）
 
 - **Owner**：架構（GYO2 主會話「[GYO2][不良少年]新架構重構」開出的任務卡 `gyo2-net-module`）。

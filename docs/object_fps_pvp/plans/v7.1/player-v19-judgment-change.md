@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # Player_V19／nailer_v2 換模：兩項判定變更（AGENTS §14.4 的 1～5）
 
 - 狀態：**兩項都已核准**（2026-10-29，使用者）。

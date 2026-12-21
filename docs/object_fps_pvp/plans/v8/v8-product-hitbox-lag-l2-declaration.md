@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # v8-product-hitbox-lag-l2 的事前宣告
 
 更新：2026-11-05。Owner：`object_fps_pvp`。**狀態：已核准**（`v8-product-hitbox-lag-l2-declaration-approve`，2026-11-05，使用者：「Approve as recommended」；`-session` (a)、`-r-quantile` (a)）。

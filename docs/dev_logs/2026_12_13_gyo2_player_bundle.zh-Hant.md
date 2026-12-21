@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_13_gyo2_player_bundle -->
 # 2026-12-13 player bundle 單一出處＋測試台收成 `PlayedMatch`（`v8-arch-gyo2-player-bundle`）
 
 Owner：Object_FPS_PVP（GYO2 主會話開的任務卡）。分支 `claude/gyo2-player-bundle`（開向 `gyo2`，draft PR #503）。模型／檔位：實作 Opus 5.5／high。

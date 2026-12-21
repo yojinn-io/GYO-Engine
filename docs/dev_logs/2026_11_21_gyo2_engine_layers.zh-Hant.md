@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_21_gyo2_engine_layers -->
 # 2026-11-21 GYO2：`engine/` 分層（主會話親自做）
 
 批次代號：`v8-arch-gyo2-engine-layers`。分支 `claude/gyo2-engine-layers`（從 `gyo2` d3371355）。

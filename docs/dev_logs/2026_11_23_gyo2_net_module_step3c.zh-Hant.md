@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_net_module_step3c -->
 # 2026-11-23 網路 Module 第 3c 步：送件的效能（判定 G-12）（v8-arch-gyo2-net-module）
 
 - **Owner**：架構（GYO2 主會話「[GYO2][不良少年]新架構重構」開出的任務卡 `gyo2-net-module`）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_05_tool_v8_voxel_map_plan -->
 # 工具 v8：v8-tool-voxel-map-plan（voxel 地圖編輯器的方案與分批）
 
 日期：2026-11-05。分支 `claude/v8-tool-voxel-map-plan`（切自 origin/master `16710503`）。檔位 medium，模型 Opus 5.5（主會話）；統合者 Fable 5.1／high，共兩輪。

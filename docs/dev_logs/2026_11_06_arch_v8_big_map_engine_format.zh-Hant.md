@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_06_arch_v8_big_map_engine_format -->
 # 架構 v8：v8-arch-big-map-engine-format（區塊地圖格式與標記層）
 
 日期：2026-11-06。分支 `claude/v8-arch-big-map-engine-format`（rebase 到 master `c70e8fdc`，即 PR #161 合併後）。PR #162。

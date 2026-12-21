@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_01_gyo2_world_inspection -->
 # 2026-12-01 維修通道 Module `world_inspection`（`v8-arch-gyo2-maintenance-channel-module`）
 
 Owner：Kernel 線（GYO2 主會話開的任務卡）。分支 `claude/gyo2-maintenance-channel-module`（開向 `gyo2`，PR #407）。模型／檔位：宣告與實作 Opus／high（實際是 Opus 5.5）；宣告的敵對式檢查 Opus／high、脈絡分離；設計審查 Opus／high；純粹 Code Review Fable／high。

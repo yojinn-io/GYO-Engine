@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_30_gyo2_render_b2_game_shader -->
 # 2026-11-30 渲染管線線 B2：遊戲 shader（`v8-arch-gyo2-render-b2`）
 
 Owner：渲染管線線 B2 的卡片。分支 `claude/gyo2-render-b2`（從 `gyo2`），PR #394（base `gyo2`）。作者 Opus 5.5／high。宣告：[渲染管線宣告](../architecture/target/v2/render-pipeline-declaration.zh-Hant.md)第 18 節（實作的補充第 18.11 節、審查第 18.12 節）。

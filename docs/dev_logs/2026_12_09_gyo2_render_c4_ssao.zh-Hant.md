@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_09_gyo2_render_c4_ssao -->
 # 2026-12-09 渲染管線線 C4：depth＋normal prepass、SSAO（`v8-arch-gyo2-render-c4`）
 
 Owner：渲染 C2–C4 的任務卡。分支 `claude/gyo2-render-c4-047b55`（從 `gyo2` `cb409de5d`），PR 見下（base `gyo2`）。作者 Opus 5.5／high。宣告：[C 段小宣告](../architecture/target/v2/render-c-shadow-environment-declaration.zh-Hant.md)第 5 節（實作補充第 5.7 節）。

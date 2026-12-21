@@ -1,3 +1,4 @@
+<!-- batch: v2-os-wake-test-backoff -->
 # 事前宣告：「loses no signal」測試的退避（`v8-arch-gyo2-os-wake-test-backoff`）
 
 更新：2026-11-23（修訂 4）。Owner：OS 層的測試（`tests/common/os`）。GYO2 主會話開的任務卡，分支 `claude/friendly-borg-8cbc08`（開向 `gyo2`）。作者 Opus 5.5。

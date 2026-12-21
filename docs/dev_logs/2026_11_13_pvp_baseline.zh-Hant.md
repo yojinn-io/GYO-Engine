@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_13_pvp_baseline -->
 # PvP v8：v8-product-pvp-baseline（今天的 Match 量多少）
 
 日期：2026-11-12～13。Owner：`object_fps_pvp`（執行者：架構師會話開的任務卡）。計畫：遷移計畫（`docs/architecture/plans/kernel/migration-plan.zh-Hant.md`，分支 `claude/arch-migration-plan`）§3.2；[事前宣告](../object_fps_pvp/plans/v8/v8-product-pvp-baseline-declaration.md)；[報告](../object_fps_pvp/plans/v8/pvp-baseline-report.zh-Hant.md)。

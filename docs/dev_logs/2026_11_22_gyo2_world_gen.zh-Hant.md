@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_world_gen -->
 # 2026-11-22 GYO2：第 5 批 生成世界（重做）＋預設的實體配發器
 
 批次代號：`v8-arch-gyo2-world-gen`。分支 `claude/gyo2-world-gen-77331d`（從 `gyo2` 45f13757；中途 merge #267、#268、#269）。任務卡 `gyo2-world-gen`，主會話「[GYO2][不良少年]新架構重構」開的卡。宣告：[world-gen-declaration.zh-Hant.md](../architecture/target/v2/world-gen-declaration.zh-Hant.md) 修訂 2（使用者 2026-11-22 動工前核准「照建議，全部核准」；同日「開始」）。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7 -->
 # 第 16 批：整合驗收與升格（縮小版，D76）
 
 狀態：**16-plan、16-L1、16-removal、16-D44T、16-declare 完成；16-L2 依宣告不通過（168／171，GUI 戰鬥短測的 HUD 規則），16-L2b 補判通過 → 16-L2 整體通過；16-baseline 完成；16-L3 完成（部分略過，D85）；第 16 批完成**（2026-10-15）。PR 線 P7（分支 `claude/pvp-v7-p7`）。

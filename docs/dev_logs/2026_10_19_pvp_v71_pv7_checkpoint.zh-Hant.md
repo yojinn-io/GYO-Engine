@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_19_pvp_v71_pv7_checkpoint -->
 # PvP v7.1 pv7-checkpoint：A1 之前的整體回歸，v7 基準對現在 232 項 0 停止
 
 日期：2026-10-18～19。**完成**（probe 與連點 runner 的影子紀錄 `7a5e0ea`、宣告第 3 版 `f2c8cfa`、session 結果 `e1b2c40`、結案 `cc222ba`；L2 232／232、0 停止，判定依 D135 以重新標記後的診斷為準）。

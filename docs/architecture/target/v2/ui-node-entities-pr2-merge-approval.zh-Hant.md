@@ -1,3 +1,4 @@
+<!-- batch: v2-ui-node-entities-pr2 -->
 # 合併前核准頁：UI 元素實體 PR-2（`v8-arch-gyo2-ui-node-entities` B3～B5）
 
 更新：2026-12-11（新頁）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_tool_v8_user_files_adopt -->
 # 工具 v8：v8-tool-user-files-adopt（T2）
 
 日期：2026-11-01。分支 `claude/v8-tool-framework-rework`。

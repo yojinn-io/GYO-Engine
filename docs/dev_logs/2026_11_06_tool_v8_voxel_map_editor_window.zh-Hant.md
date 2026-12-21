@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_06_tool_v8_voxel_map_editor_window -->
 # 工具 v8：v8-tool-voxel-map-editor-window（voxel 地圖編輯器的視窗）
 
 - 日期：2026-11-06。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_exchange_guards -->
 # 2026-11-22 GYO2：第 5 批開頭的兩條守衛（第 0 步）
 
 批次代號：`v8-arch-gyo2-exchange` 第 0 步。分支 `claude/gyo2-exchange-guards`（從 `gyo2` 45f13757，#266 之後）。任務卡「多個 World、交換點」（`gyo2-exchange`），主會話「[GYO2][不良少年]新架構重構」開的。實作者 Opus 5.5／high；敵對式檢查者 Fable 5.2／high（唯讀）。

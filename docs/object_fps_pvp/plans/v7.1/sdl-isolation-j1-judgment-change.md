@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # sdl-isolation J1：pointer capture 的凍結 oracle 改成 golden（AGENTS §14.4 的 1～5）
 
 - 狀態：**核准**（v7.1 D169，2026-10-23：golden 全欄位版；v-s08～s10 選 (a)）。方向在 D168（P3＝A）已核准；本文件是判定變更本身的核准，附實測、突變與獨立核對。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-rework -->
 # v8-engine-platform-path-dialog：契約與 Design Invariants 條文
 
 日期：2026-11-01。依 AGENTS.md §3（Engine 公開介面與 Design Invariants 的變更，Architecture Delta AD1）、§14.1（事前宣告的判定不成立）與 §14.4（新 DI 的守衛）提出。

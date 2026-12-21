@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_net_module_step3a -->
 # 2026-11-23 網路 Module 第 3 步前半（3a）：輸入、重連、元件的輸入紀錄（v8-arch-gyo2-net-module）
 
 - **Owner**：架構（GYO2 主會話「[GYO2][不良少年]新架構重構」開出的任務卡 `gyo2-net-module`）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_27_gyo2_render_a2_phases -->
 # 2026-11-27 渲染管線線 A2：camera phase 與 pass 種類（`v8-arch-gyo2-render-a2`）
 
 Owner：渲染管線線のカード。分支 `claude/gyo2-render-a`（A1 `219a37f9` 之上）。作者 Opus 5.5／high（子 Agent）。宣告：[渲染管線宣告](../architecture/target/v2/render-pipeline-declaration.zh-Hant.md)第 14 節（A2 小宣告）；render 頁第 2、3、4、8.2 節、RD-4、RD-11、新 RD-12；SDL 頁第 7 節。

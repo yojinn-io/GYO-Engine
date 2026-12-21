@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-big-map -->
 # 大地圖線的代辦：功能、歸屬批次、觸發條件
 
 更新：2026-11-07（加 4～8；試玩回饋與 `v8-arch-map-scene-split`）。初版 2026-11-06。使用者在 engine-map 批的 side chat（「現在 Map 有分區載入的功能嗎?」）要求把下面三個地圖功能記進 v8 代辦。

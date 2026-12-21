@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_04_engine_math_b7 -->
 # Engine Math 基礎統一 B7：收尾
 
 日期：2026-10-04。Owner：Engine（`GYO::Math`），連帶文件與計畫紀錄。

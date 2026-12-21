@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_pvp_v8_crouch_nowire -->
 # PvP v8：v8-product-crouch 不碰 wire 的部分
 
 日期：2026-10-30。分支 `claude/pvp-v8-pv8-line`。檔位 high，引擎 Opus 5.5。

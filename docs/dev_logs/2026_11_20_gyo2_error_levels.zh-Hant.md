@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_20_gyo2_error_levels -->
 # 異常分級（`v8-arch-gyo2-error-levels`）
 
 日期：2026-11-20。分支 `claude/gyo2-error-levels-170217`（從 `gyo2` 8ec005f2）。**狀態：實作完成，守衛判定 G1～G3 已核准（2026-11-20）；等合併。**

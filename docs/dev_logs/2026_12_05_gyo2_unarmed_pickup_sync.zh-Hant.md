@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_unarmed_pickup_sync -->
 # 2026-12-05 空手揮拳的後續：撿槍走正常換手、開槍聲從對齊點起播（`v8-arch-gyo2-unarmed-punch` 修訂 20）
 
 Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `claude/gyo2-punch-pickup-sync`（從 `origin/gyo2` `f767dc596` 開，#397 合併 `efeb9dd2a` 之後）。作者 Opus 5.5／high。宣告：[unarmed-punch-declaration.zh-Hant.md](../architecture/target/v2/unarmed-punch-declaration.zh-Hant.md) 修訂 20。

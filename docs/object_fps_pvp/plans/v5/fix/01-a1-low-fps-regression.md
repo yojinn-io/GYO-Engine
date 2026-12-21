@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # 01 A1 在低幀率（30／40 FPS）造成 Held 與重設
 
 狀態：已解決。2026-10-02。Owner：`object_fps_pvp`。

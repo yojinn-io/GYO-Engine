@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_typed_order_targets -->
 # 2026-12-05 排序目標改成型別標籤（`v8-arch-gyo2-typed-order-targets`，C1）
 
 Owner：「任務卡」寫死必填的修正（主會話 2026-12-05 開）。分支 `claude/gyo2-typed-order-targets`（PR C ＝ #439，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：`required-assets-fix-declaration.zh-Hant.md`（#433，修訂 2）4.4 節 C1、第 6 節 C1 三列。

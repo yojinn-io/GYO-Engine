@@ -1,3 +1,4 @@
+<!-- batch: v2-kernel-nested-schedule -->
 # 事前宣告：獨占 World 的 System 可以跑一張 schedule（`v8-arch-gyo2-nested-schedule`）
 
 更新：2026-11-16（修訂 6，`v8-arch-gyo2-spawn-reject` 合併後補完）。Owner：架構（GYO2 重建會話）。**狀態：使用者已核准，開工（2026-11-16）。** 第 10 節七件都已定（2026-11-15），包含 J-3、J-45 放寬的方向與要動的 Design Invariants；#235 合併後補完的兩處（第 6 節「外層刪除後裡面用同一個編號生成」的兩案、第 5.4 節指紋固定值的清單）使用者 2026-11-16 核准：「核准 K0」（`v8-arch-gyo2-k0-judgement-approved`）。實作在任務卡 gyo2-nested-schedule。

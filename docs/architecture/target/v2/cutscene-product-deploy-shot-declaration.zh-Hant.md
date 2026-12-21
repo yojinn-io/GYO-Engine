@@ -1,3 +1,4 @@
+<!-- batch: v2-cutscene-product-deploy-shot -->
 # 小宣告：安全屋出發的過場——產品批 `product-deploy-shot`（`v8-arch-gyo2-cutscene`）
 
 **動工前核准（2026-12-05）**：使用者在主會話說「#443 核准，U6～U8 都 A，改回 Opus」（主會話轉）。核准的是整份（含修訂 2）；U6 A、U7 A、U8 A；估時 18～28 h 一併認；第 5.2 節主會話確認。卡片會話改回 Opus 5.5／high。

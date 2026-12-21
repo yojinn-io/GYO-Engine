@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_27_engine_sdl_concurrency_watchdog -->
 # Engine 追記：platform_sdl_concurrency 的逾時、重現嘗試與看門狗
 
 日期：2026-10-27。分支 `claude/engine-sdl-concurrency-watchdog`。檔位 high。

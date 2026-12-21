@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_hitbox_shot_wire -->
 # PvP v8：v8-product-hitbox-shot-wire（S3：Match 接上姿勢模型）
 
 日期：2026-11-01。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5。估時 3～4 h，實際約 2 h（含開工時的停下約 50 分鐘）。

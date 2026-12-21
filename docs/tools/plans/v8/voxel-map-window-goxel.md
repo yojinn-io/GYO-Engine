@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # v8 工具：voxel 地圖編輯器的視窗，照 Goxel 的功能與互動重做（`v8-tool-voxel-window-goxel`）
 
 更新：2026-11-06。Owner：voxel 地圖編輯器線（本會話）。

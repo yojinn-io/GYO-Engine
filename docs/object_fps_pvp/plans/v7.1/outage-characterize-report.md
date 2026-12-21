@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # outage-characterize 特性報告（關卡 `gate-characterize`）
 
 - 計畫：[outage-resync.md](outage-resync.md) 的 `outage-characterize`（D172）。

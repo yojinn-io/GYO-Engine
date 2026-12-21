@@ -1,3 +1,4 @@
+<!-- batch: v2-restore-impl -->
 # 合併前核准：讀檔的實作＋存檔版本（`v8-arch-gyo2-restore-impl`）
 
 更新：2026-11-22。**狀態：合併前核准（使用者 2026-11-22，原話「照建議，全部核准」）。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#276](https://github.com/yojinn-io/GYO-Engine/pull/276)。宣告：[restore-entry-declaration.zh-Hant.md](restore-entry-declaration.zh-Hant.md) 修訂 12 第 18、19 節（2026-11-22 動工前核准；19 節的形狀之後改成純程式庫，見開頭的註記）。dev_log：[2026_11_22_gyo2_restore_impl.zh-Hant.md](../../../dev_logs/2026_11_22_gyo2_restore_impl.zh-Hant.md)。

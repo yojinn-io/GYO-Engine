@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # v8-product-pm-detect-diag 事前宣告
 
 更新：2026-11-07。Owner：`object_fps_pvp`。來源：[movement-fix](movement-fix.md) 的 pm-detect 拆成兩半（使用者 2026-11-07，架構師轉達）：「診斷」在 11/9 場次之前做，「量、判定、修」在 lag-l2 之後。

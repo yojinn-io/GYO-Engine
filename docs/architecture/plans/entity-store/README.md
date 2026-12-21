@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-entity-store -->
 # 實體容器（entity store）：Engine 共通模組的分批計畫
 
 更新：2026-11-05。Owner：Engine（架構）。任務卡 `v8-arch-entity-store`，由架構師會話（例行架構掃描）於 2026-11-05 開出。

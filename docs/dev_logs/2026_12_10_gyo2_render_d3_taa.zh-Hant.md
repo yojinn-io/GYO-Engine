@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_render_d3_taa -->
 # 2026-12-10 渲染管線線 D3：TAA，與修訂 1「目前的畫面」延伸到 tonemapping 之後（`v8-arch-gyo2-render-d3`）
 
 Owner：渲染 D 段的任務卡。分支 `claude/gyo2-render-d3`（從 `gyo2`），PR 見 HANDOFF。作者 Opus 5.5／high。宣告：[D 段小宣告](../architecture/target/v2/render-pipeline-d-declaration.zh-Hant.md)第 3 節、修訂 1 在第 3.10 節，實作後的對照在第 3.11 節。

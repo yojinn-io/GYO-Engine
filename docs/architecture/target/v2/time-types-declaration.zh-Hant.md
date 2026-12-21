@@ -1,3 +1,4 @@
+<!-- batch: v2-time-types -->
 # 事前宣告：累加器與時間的型別（`v8-arch-gyo2-time-types`，設計裡的 T1）
 
 > **由 time-events 宣告取代**（`v8-arch-gyo2-t1-closed-by-time-events`，使用者 2026-11-19）：內容併進[時間 Module＋事件的事前宣告](time-events-declaration.zh-Hant.md)第 2.2、2.3 節，定稿在 [world-time](world-time.zh-Hant.md)。本頁留作紀錄。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_27_gyo2_render_a1_target -->
 # 2026-11-27 渲染管線線 A1：render target（`v8-arch-gyo2-render-a1`）
 
 Owner：渲染管線線のカード。分支 `claude/gyo2-render-a`（從 `origin/gyo2` `172b7546`）。作者 Opus 5.5／high（子 Agent）。宣告：[渲染管線宣告](../architecture/target/v2/render-pipeline-declaration.zh-Hant.md)第 13 節（A1 小宣告）；render 頁第 3 節、RD-3、RD-11；相機頁 CM-1、CM-3、CM-5；SDL 頁第 7 節。

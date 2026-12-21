@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-big-map -->
 > **狀態：假說，由 survey（`v8-arch-big-map-survey`）檢驗。**
 > 來源：架構師會話 2026-11-06 與使用者的討論稿＋方案 v0.1（原檔在架構師會話的 plan 檔，此處為逐字複製，只加這一段）。
 > 使用者已核准「以它為假說去檢驗」。本稿第 3 節的業界細節是憑記憶寫的；與來源不符之處，以 [survey](survey.zh-Hant.md) 為準。

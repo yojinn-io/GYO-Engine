@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # edge-actions-passthrough 的 L2 事前宣告（第 4 版，2026-10-18 使用者預先核准，D117）
 
 - 狀態：**定稿，第 4 版**（D117：第 3 版＋Match 的 `IpcHost::Stop()` 與 rapid runner 停止順序兩個修正的 A commit 與雜湊，門檻與判定不變；使用者預先核准）。第 3 版（D115）的第 1 次 session 在第 29 項停下（rapid runner 收尾競態，HANDOFF 2026-10-18 條目），保留在 `pvp-v71-edge-actions-l2-20261017/`。第 4 版的改動在第 13 節。以下保留第 3 版的文字（§14.1：核准後不放寬）。

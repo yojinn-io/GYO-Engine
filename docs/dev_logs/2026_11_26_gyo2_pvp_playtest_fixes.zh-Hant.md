@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_26_gyo2_pvp_playtest_fixes -->
 # 2026-11-26 LAN 實機場次的 8 項回饋（`v8-product-pvp-playtest-fixes`）
 
 Owner：產品（Object_FPS_PVP）。GYO2 主會話開的任務卡；決定與原話在 `docs/architecture/target/v2/HANDOFF.md` 的 `v8-arch-gyo2-lan-playtest-2026-11-26`，證據在主 checkout 的 `build/evidence/gyo2-lan-session-20261126/`（`REPORT.ja.md`）。作者 Opus 5.5／high（上段：arena／角色／sfx 的資料格式）。一條 PR 線，三段：A 聲音（1–3）、B 移動規則（4、5、7）、C HUD／流程（6、8）。

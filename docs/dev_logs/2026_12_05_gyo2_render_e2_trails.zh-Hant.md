@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_render_e2_trails -->
 # 2026-12-05 渲染管線線 E2：拖尾（`v8-arch-gyo2-render-e2`）
 
 Owner：渲染 E 段的任務卡。本機分支 `claude/gyo2-render-e2-local`（從 #418 的 `0eb9cd615`）。作者 Opus 5.5／high。宣告：[E 段小宣告](../architecture/target/v2/render-effects-declaration.zh-Hant.md)第 E.5 節（下段）。

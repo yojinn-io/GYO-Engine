@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_pvp_v8_pv8_design -->
 # PvP v8：pv8-design（第 1 輪與第 2 輪）
 
 日期：2026-10-29～30。分支 `claude/pvp-v8-pv8-line`。檔位 ultracode（兩輪），引擎：方案與審查 Opus 5.5，偵察與對抗式檢查 Sonnet 5.5。

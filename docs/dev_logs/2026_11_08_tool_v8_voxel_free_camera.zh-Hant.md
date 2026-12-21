@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_08_tool_v8_voxel_free_camera -->
 # 工具 v8：ve-free-camera（自由相機）
 
 日期：2026-11-07～08。分支 `claude/v8-tool-voxel-free-camera`（從 master `1ec57188` 切出）。下段。實作：主會話（Opus 5.5）；審查：Opus／high（唯讀）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_16_gyo2_picking_p5_p6 -->
 # 2026-12-16 picking P5、P6：2D sprite 與 3D collider 的 backend（`v8-arch-gyo2-picking-p5-p6`）
 
 Owner：「任務卡」picking P5／P6（GYO2 主會話開的卡）。分支 `claude/gyo2-picking-p5-p6-2f3376`（開向 `gyo2`，draft PR #524）。作者 Opus 5.5／high。宣告：[picking-p5-p6-declaration](../architecture/target/v2/picking-p5-p6-declaration.zh-Hant.md)（修訂 2）。

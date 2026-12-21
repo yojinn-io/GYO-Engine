@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_02_pvp_v8_input_ui_adapter_iu3 -->
 # IU-3：遊戲宣告使用 framework，改用共用的文字轉換（v8-input-ui-adapter）
 
 日期：2026-11-02。分支 `claude/v8-input-ui-adapter-iu3`，底是 master `a8a48243`（IU-1，PR #135 合併後）。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7 -->
 # P2-log：網路路徑的 10 秒統計（P2 的 before）
 
 狀態：**完成**（2026-10-09；`983e091`，PR [#73](https://github.com/yojinn-io/GYO-Engine/pull/73)）。PR #73 的 CI（macos-arm64）發現 host 的測試對時間太敏感，已修正（`364884f`）。PR 線 P2（P2-log、06、07、08、09）。依賴 P1b（`660310e`）。建議檔位 medium。

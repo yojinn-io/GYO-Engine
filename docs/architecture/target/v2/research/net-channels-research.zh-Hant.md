@@ -1,3 +1,4 @@
+<!-- batch: v2-net-channels-research -->
 # net 的通道登記機制：研究（`v8-arch-gyo2-net-channels`）
 
 2026-12-13 新建。Owner：「任務卡」net 通道登記機制（GYO2 重建主會話開出，HANDOFF `v8-arch-gyo2-1213-net-channels-card`）。作者 Opus 5.5／high。**只研究、不改程式。** 推薦在第 5 節，要使用者決定的在第 6 節。事前宣告另一份：`../net-channels-declaration.zh-Hant.md`。

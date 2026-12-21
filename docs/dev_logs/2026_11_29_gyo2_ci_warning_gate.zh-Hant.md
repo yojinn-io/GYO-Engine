@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_29_gyo2_ci_warning_gate -->
 # 2026-11-29 gyo2 的 L1 警告關卡（`v8-arch-gyo2-ci-warning-gate`）
 
 Owner：「任務卡」CI 警告關卡（由 GYO2 重建主會話開出）。分支 `claude/gyo2-ci-warning-gate`，PR #389（開向 `gyo2`）。作者 Opus 5.5／high；查 GitHub 文件用一個 web-fetch 子 agent（Sonnet／low）。

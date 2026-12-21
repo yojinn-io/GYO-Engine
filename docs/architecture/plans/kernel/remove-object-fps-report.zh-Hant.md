@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # `-remove-object-fps` 報告：移除 object_fps、object_fps_v2、object_fps_preview，並實測 §7 的 removability
 
 日期：2026-11-12。Owner：架構（kernel 研究線）。事前宣告：[remove-object-fps-declaration.zh-Hant.md](remove-object-fps-declaration.zh-Hant.md)。PR #185（分支 `claude/arch-remove-object-fps`，基準 master `56b8dda3`）。證據：主 checkout `build/evidence/remove-object-fps/`（git 管理外；`before-*`／`after-*` 主會話、`impl/` 實作者、`review-report.md` 審查者）。

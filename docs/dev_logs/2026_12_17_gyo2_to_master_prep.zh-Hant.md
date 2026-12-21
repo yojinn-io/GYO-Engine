@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_17_gyo2_to_master_prep -->
 # 2026-12-17 gyo2 搬 master 的準備（`v8-arch-gyo2-to-master`）
 
 Owner：架構（GYO2 主會話開的「任務卡」gyo2 搬 master 準備）。分支 `claude/gyo2-master-prep-a3dc29`（開向 `gyo2`，draft PR）。模型／檔位：本卡 Opus 5.5／high。

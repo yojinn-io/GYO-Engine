@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_tool_v8_ui_invariants -->
 # 工具 v8：v8-tool-ui-invariants（GYO::Ui 與 ui_editor 的 Design Invariants）
 
 日期：2026-10-30。分支 `claude/v8-tool-ui-editor-gizmo`。檔位 medium，引擎 Opus 5.5。估 2～3 h。

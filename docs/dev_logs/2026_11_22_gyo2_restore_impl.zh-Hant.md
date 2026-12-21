@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_restore_impl -->
 # 2026-11-22 GYO2：第 5 批 讀檔的實作＋存檔版本 Module
 
 批次代號：`v8-arch-gyo2-restore-impl`。分支 `claude/gyo2-restore-impl-7e6bc6`（從 `gyo2` 45f13757；中途 merge `origin/gyo2` 879350d4〔#272〕、eacab4d7〔#270〕）。任務卡 `gyo2-restore-impl`，主會話「[GYO2][不良少年]新架構重構」開的卡。宣告：[restore-entry-declaration.zh-Hant.md](../architecture/target/v2/restore-entry-declaration.zh-Hant.md) 修訂 12 第 18、19 節（使用者 2026-11-22 動工前核准「照建議，全部核准」；第 3、4 件再確認「第3件選(a)，第4件不用補查，開始」）。存檔版本 Module 由使用者 2026-11-22 併進本卡（`v8-arch-gyo2-save-version-into-restore`，原話「合併進去。」）。

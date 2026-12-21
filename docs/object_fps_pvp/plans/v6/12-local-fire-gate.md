@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 12 批：本機射擊冷卻閘
 
 狀態：**完成**，PR [#60](https://github.com/yojinn-io/GYO-Engine/pull/60) 已合併（`a9485bf`，2026-10-07）；紀錄見 [dev_log](../../../dev_logs/2026_10_07_pvp_v6_batch12.zh-Hant.md)。（先前：未開始。）對應 v6 [交接](HANDOFF.md)第4項。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_21_gyo2_core_not_registered -->
 # 2026-11-21 core、ecs、orchestration 不再登記成 Module（v8-arch-gyo2-core-not-registered）
 
 Owner：架構（GYO2 主會話）。分支 `claude/gyo2-core-unregistered`，從 `gyo2` f25837b0。

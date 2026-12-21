@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_12_pvp_kernel_prep_detect -->
 # PvP v8：v8-product-kernel-prep-detect（kernel 改造前置第一批：偵測與固定現況）
 
 日期：2026-11-12。Owner：`object_fps_pvp`（執行者：架構師會話開的任務卡）。計畫：交接卡 [kernel-prep](../object_fps_pvp/plans/v8/kernel-prep.zh-Hant.md) 第一批；[事前宣告](../object_fps_pvp/plans/v8/v8-product-kernel-prep-detect-declaration.md)架構師 2026-11-12 核定。base origin/master `1e7625d9`。

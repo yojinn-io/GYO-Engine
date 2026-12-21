@@ -1,3 +1,4 @@
+<!-- batch: v2-asset-loader-deps -->
 # 合併前核准：loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`）
 
 PR #523（`claude/gyo2-asset-loader-deps-14b34e` → `gyo2`）。宣告：[asset-loader-deps-declaration.zh-Hant.md](asset-loader-deps-declaration.zh-Hant.md)（修訂 1）。動工前核准：2026-12-16，HANDOFF `v8-arch-gyo2-1216-approve-wave1`，使用者原話「照建議，都核准」（Q1＝A、Q2＝A）。作者 Opus 5.5／high。

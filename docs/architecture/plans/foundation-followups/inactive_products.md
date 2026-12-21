@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-foundation-followups -->
 # 基礎後續整理：未啟用產品的遷移清單
 
 2026-11-12：三個產品（`object_fps`、`object_fps_v2`、`object_fps_preview`）已移除（`v8-arch-remove-object-fps`），本清單只作歷史紀錄。

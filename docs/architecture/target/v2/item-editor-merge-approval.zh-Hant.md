@@ -1,3 +1,4 @@
+<!-- batch: v2-item-editor -->
 # 合併前核准：物品編輯器（`v8-arch-gyo2-item-editor`）
 
 更新：2026-12-16。

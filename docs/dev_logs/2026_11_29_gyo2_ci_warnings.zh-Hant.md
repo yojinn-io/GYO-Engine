@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_29_gyo2_ci_warnings -->
 # 2026-11-29 gyo2 的 CI 警告（`v8-arch-gyo2-ci-warnings`）
 
 Owner：「任務卡」CI 警告（由 GYO2 重建主會話開出）。分支 `claude/gyo2-ci-warnings-abd84b`（draft PR，開向 `gyo2`）。作者 Opus 5.5／high。

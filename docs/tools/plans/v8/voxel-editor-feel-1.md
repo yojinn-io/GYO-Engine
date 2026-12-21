@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # v8 工具：voxel 地圖編輯器的手感第一批（`ve-feel-1`）事前宣告
 
 更新：2026-11-07。Owner：voxel 地圖編輯器線（本會話）。

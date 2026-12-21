@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 11 批：遠端上半身俯仰瞄準
 
 狀態：**完成**，PR [#61](https://github.com/yojinn-io/GYO-Engine/pull/61) 已合併（`83440ef`，2026-10-07）；紀錄見 [dev_log](../../../dev_logs/2026_10_07_pvp_v6_batch11.zh-Hant.md)。（先前：未開始。）對應 v6 [交接](HANDOFF.md)第1項。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_13_arch_measure_env_baseline -->
 # Kernel 研究線：v8-arch-measure-env-baseline（四環境的實機對比基線）
 
 日期：2026-11-13。Owner：kernel 研究線（架構師開的任務卡；量測對象與程式屬 `object_fps_pvp`，只重用）。分支 `claude/arch-measure-env-baseline`。[事前宣告](../architecture/plans/kernel/measure-env-baseline-declaration.zh-Hant.md)、[報告](../architecture/plans/kernel/measure-env-baseline-report.zh-Hant.md)。

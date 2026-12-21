@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_asset_layout_guard -->
 # PvP v8：素材結構的守衛（v8-product-asset-layout-guard）
 
 日期：2026-10-31。分支 `claude/jolly-heisenberg-78148d`（從 master `3d5fe1a5`，推送為 `claude/v8-asset-layout`；中途合併 master `ebfe3225`）。計畫：[asset-layout](../object_fps_pvp/plans/v8/asset-layout.md)。標準：[PvP 素材標準](../object_fps_pvp/assets.zh-Hant.md)。

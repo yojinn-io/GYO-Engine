@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_kernel_relationship -->
 # 2026-11-23 Kernel 的關係與父子（`v8-arch-gyo2-kernel-relationship`，子批 KR）
 
 Owner：Kernel（GYO2 主會話開的任務卡，使用者「開 1、2、3」的第 1 張）。分支 `claude/gyo2-kernel-hierarchy-06b6eb`（開向 `gyo2`）。作者 Opus 5.5／high；宣告的敵對式檢查 Opus／high（和作者同一個模型：使用者 2026-11-23 經主會話「現在fable用量不夠了，暫時用Opus」）。

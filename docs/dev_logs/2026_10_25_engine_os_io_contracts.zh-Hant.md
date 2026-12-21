@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_25_engine_os_io_contracts -->
 # Engine io-contracts：engine/io 的路徑契約
 
 日期：2026-10-25。**完成**：四平台 L1 通過（run 40173730672，和 A1、A3 一起跑）。

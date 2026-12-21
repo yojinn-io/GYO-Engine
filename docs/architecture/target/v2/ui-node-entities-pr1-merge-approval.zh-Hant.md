@@ -1,3 +1,4 @@
+<!-- batch: v2-ui-node-entities-pr1 -->
 # 合併前核准頁：UI 元素實體 PR-1（`v8-arch-gyo2-ui-node-entities` B1＋B2）
 
 更新：2026-12-11（新頁）。**狀態：等使用者核准。合併要使用者另外說「合併」。** PR [yojinn-io/GYO-Engine#482](https://github.com/yojinn-io/GYO-Engine/pull/482)。宣告：[ui-node-entities-declaration.zh-Hant.md](ui-node-entities-declaration.zh-Hant.md)（修訂 2 第 6 節：PR-1＝B1＋B2）。dev_log：[2026_12_10_gyo2_ui_node_entities.zh-Hant.md](../../../dev_logs/2026_12_10_gyo2_ui_node_entities.zh-Hant.md)。

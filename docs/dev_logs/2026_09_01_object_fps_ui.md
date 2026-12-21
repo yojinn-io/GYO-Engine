@@ -1,3 +1,4 @@
+<!-- batch: 2026_09_01_object_fps_ui -->
 # 為何以 Object_FPS 建立 GYO Text 與可見 UI 閉環
 
 > Historical record: this document preserves the implementation, commands and results from its original date. Paths and ownership may predate the current architecture; use [the current architecture](../architecture.md) and [build guide](../creating_apps.md) for present instructions. These results do not validate later revisions.

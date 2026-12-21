@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_12_gyo2_tools_model_viewer -->
 # 2026-12-12 工具移植 T3：model_viewer 與中間文件 `gyo.model_events`（`v8-arch-gyo2-tools-model`）
 
 Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `claude/gyo2-tools-model-viewer`（開向 `gyo2`，draft PR #501）。作者 Opus 5.5／high。宣告：[tools-port-declaration.zh-Hant.md](../architecture/target/v2/tools-port-declaration.zh-Hant.md) 第 7.7 節（子批宣告修訂 2，加上修訂 3）。

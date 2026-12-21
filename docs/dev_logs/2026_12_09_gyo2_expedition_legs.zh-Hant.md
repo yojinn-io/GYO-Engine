@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_09_gyo2_expedition_legs -->
 # 2026-12-09 安全屋第二期 E2：遠征的換段（`v8-product-expedition-legs`）
 
 Owner：任務卡「安全屋第二期」（主會話開）。分支 `claude/gyo2-expedition-legs`（開向 `gyo2`）。作者 Opus 5.5／high。宣告：[safehouse-phase2-declaration.zh-Hant.md](../architecture/target/v2/safehouse-phase2-declaration.zh-Hant.md) 第 3 節；結果與偏離在第 3.7 節。

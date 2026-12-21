@@ -1,3 +1,4 @@
+<!-- batch: v2-text -->
 # 合併前核准：text Module（`v8-arch-gyo2-sdl-t`）
 
 件數の突き合わせ：一致（`LineBreakTest.txt` 19,338 件＝常數＝比對數、`GraphemeBreakTest.txt` 766 件＝常數＝比對數〔件數由 Python 從原檔數過〕；情境 1,000 幀×30 段；突變 79 killed／79）。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-rework -->
 # v8-framework-shell 第 0 關：外殼草圖（已核准）
 
 日期：2026-11-01。依 PLAN 第 2.4 節「草圖先交核准」與 D-9（ultracode）。

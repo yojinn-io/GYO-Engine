@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_tool_v8_ui_editor_gizmo_math -->
 # 工具 v8：v8-tool-ui-editor-gizmo-math（S-3：gizmo 數學抽成純函式）
 
 日期：2026-10-30。分支 `claude/v8-tool-line-3a892c`。檔位 high，引擎 Opus 5.5。估 3～5 h。

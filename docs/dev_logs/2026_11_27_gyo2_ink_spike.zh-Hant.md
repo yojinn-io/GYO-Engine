@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_27_gyo2_ink_spike -->
 # 2026-11-27 Ink spike：I1 接線與台詞、I2 狀態與場景（`v8-arch-gyo2-ink-spike`）
 
 Owner：Ink spike 任務卡。分支 `claude/gyo2-ink-spike-9fa94f`（PR #366），開向 `gyo2`，途中 merge 了 gyo2 `3825f51b`。作者 Opus 5.5／high。宣告：[ink-spike-declaration.zh-Hant.md](../architecture/target/v2/ink-spike-declaration.zh-Hant.md)；owner 頁：[ink.zh-Hant.md](../architecture/target/v2/ink.zh-Hant.md)。

@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-os-subsystem -->
 # OS 子系統：分批計畫與進度
 
 更新：2026-10-29。Owner：Engine（新增 `engine/os`；`engine/io` 新增原生後端與路徑契約；`engine/time`、`engine/threads`、`engine/trace`、`engine/platform/sdl` 之後改呼叫 `engine/os`）。

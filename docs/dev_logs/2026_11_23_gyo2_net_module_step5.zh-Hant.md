@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_net_module_step5 -->
 # 2026-11-23 網路 Module 第 5 步：相關性、優先度、回滾的 NotSent（v8-arch-gyo2-net-module PR-2）
 
 - **Owner**：架構（GYO2 主會話「[GYO2][不良少年]新架構重構」開出的任務卡 `gyo2-net-module`）。

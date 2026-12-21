@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_09_gyo2_safehouse_phase2 -->
 # 2026-12-09 安全屋第二期（`v8-product-safehouse-spike`）
 
 Owner：任務卡「安全屋第二期」（主會話開）。分支 `claude/gyo2-safehouse-phase2-86c01b`（開向 `gyo2`，PR #463）。作者 Opus 5.5／high。宣告：[safehouse-phase2-declaration.zh-Hant.md](../architecture/target/v2/safehouse-phase2-declaration.zh-Hant.md)。

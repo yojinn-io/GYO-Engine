@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # 模型檢視工具的試用（`v8-tool-model-viewer-trial`，2026-11-04）
 
 宣告見 [model-viewer.md](model-viewer.md) 的「`-trial`」。L2 的兩項（P1、P2）已經量完；L3 由你在 Mac 上操作。

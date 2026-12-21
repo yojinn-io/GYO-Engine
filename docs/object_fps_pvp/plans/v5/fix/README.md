@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # 第03批修正與已知問題
 
 更新：2026-10-02。Owner：`object_fps_pvp`。範圍：v5第03批啟動相位對齊（方案A1）及其專用驗收器。

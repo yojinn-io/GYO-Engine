@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # v8-product-pa-broadphase 事前宣告
 
 更新：2026-11-07。Owner：`object_fps_pvp`。來源：big-map 計畫 `v8-arch-big-map-product-arena-v3` 的第一批（[big-map HANDOFF](../../../architecture/plans/big-map/HANDOFF.md)「product-arena-v3（核准版）」、決定 `v8-arch-big-map-product-order`）。

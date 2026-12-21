@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_24_gyo2_sdl_window_mouse_motion_unit -->
 # 2026-11-24 sdl_window：相對量的單位給產品選（`v8-arch-gyo2-relative-mouse-system-scale`）
 
 Owner：Engine（`sdl_window`、`input` 的契約）。Object_Connect 移植實作卡做的（拖線鎖游標 #328 的設計審查 S1；主會話照新 AGENTS 判選 (1)：作者選，§1-1）。分支 `claude/gyo2-sdl-window-motion-unit-d5884a`（開向 `gyo2`）。作者 Opus 5.5／high。

@@ -1,3 +1,4 @@
+<!-- batch: v2-inventory-i4-death -->
 # 合併前核准：屍體、死亡與離場（`v8-arch-gyo2-inventory-i4-death`）
 
 日期：2026-12-11。分支 `claude/gyo2-inventory-i4-death-277fd2`（draft PR #476，base `gyo2`，已 merge 跟上 `ab62079b6`，含 #475 I4-search）。事前宣告：[inventory-i4-death-declaration.zh-Hant.md](inventory-i4-death-declaration.zh-Hant.md)（修訂 0～9；修訂 6 已核准，Q1＝A、Q2＝D、Q3＝A）。經過與證據：[dev_log](../../../dev_logs/2026_12_10_gyo2_inventory_i4_death.zh-Hant.md)。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_13_arch_kernel_registry_schedule -->
 # 架構 v8：v8-arch-kernel-registry-schedule（Registry、簽名推描述、Scheduler、Plan）
 
 日期：2026-11-13。Owner：架構（架構師會話開出的任務卡）。計畫：[遷移計畫](../architecture/plans/kernel/migration-plan.zh-Hant.md) §3.5、§3 共通、§4 Delta-1、§6 BU-3；事前宣告 [registry-schedule-declaration.zh-Hant.md](../architecture/plans/kernel/registry-schedule-declaration.zh-Hant.md)（使用者 2026-11-13 核准；架構師核定後的修訂 12 點在文末）。

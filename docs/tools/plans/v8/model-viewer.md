@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # 模型檢視工具的事前宣告（`v8-tool-model-viewer`，2026-11-04 核准）
 
 更新：2026-11-04（第 2 版：`-render` 加入 (B′)，重比、重估，建議改為 (B′)；見文末「修訂紀錄」）。Owner：新工具 `model_viewer`（`tools/model_viewer/`，本批建立）。所屬 PR 線：anim-events-line（[assets.md](assets.md)「實作順序」）。記錄器是 [HANDOFF](HANDOFF.md)。

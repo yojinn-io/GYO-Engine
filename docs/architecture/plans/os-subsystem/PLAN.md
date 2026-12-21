@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-os-subsystem -->
 # OS 子系統：批次計畫
 
 更新：2026-10-28。**狀態：收口（D78）。** 本計畫在這裡停止擴大；各批的去留與今後的規則見 [收口提案](closeout.md) 與 [README](README.md)。以下是第 1 版（D46 核准）與之後的修訂，保留作紀錄；第 7.13～7.17 節開頭標了 D78 的去留。

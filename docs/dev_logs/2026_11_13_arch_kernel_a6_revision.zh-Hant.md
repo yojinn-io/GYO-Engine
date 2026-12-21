@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_13_arch_kernel_a6_revision -->
 # 2026-11-13 `v8-arch-a6-revision`：spec v0.4、legacy 處置、Kernel 的 DI 落 target
 
 Owner：架構（架構師會話，Fable／high；對抗檢查 Opus／high 只讀）。只動 `docs/`。宣告：`docs/architecture/plans/kernel/a6-revision-declaration.zh-Hant.md`；報告（判定、36 條重標表、Q10、對抗處置）：`docs/architecture/plans/kernel/a6-revision-report.zh-Hant.md`。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7 -->
 # 第 06 批：Gateway→Client 結果通道改為 30 Hz
 
 狀態：**完成**（2026-10-09）。實作與 L1（`7da6b0d`）、L2 通過；停止條件依 D42 處理（選 (a)）。

@@ -1,3 +1,4 @@
+<!-- batch: v2-inventory-integration -->
 # 物品、裝備與武器規則表：統合宣告（`v8-arch-gyo2-inventory-integration`）
 
 任務卡（原 W1 卡）2026-11-29。這一份只寫**各系統的邊界與關聯**：共用的形狀由誰定、各系統依賴什麼、提供什麼、先後。各批自己的實作細節不寫在這裡，寫在各批的宣告（I1 的在 [inventory-i1-declaration.zh-Hant.md](inventory-i1-declaration.zh-Hant.md)）。**改共用形狀（基盤介面）的工作只放在這一份**；其他各份只引用這裡的編號（S1～S9），要改形狀時先改這一份、交使用者核准。核准前不實作。作者 Opus 5.5／high。

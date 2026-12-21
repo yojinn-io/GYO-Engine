@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_26_engine_os_tool_files -->
 # Engine os-tool-files：UI 編輯器的檔案服務與字型目錄改走 engine/io、engine/os
 
 日期：2026-10-26。**完成**：xhigh 審查已修正，事後發現的差異由使用者定為 D57；四平台 L1 通過（[run 40324361964](https://github.com/yojinn-io/GYO-Engine/actions/runs/40324361964)）。

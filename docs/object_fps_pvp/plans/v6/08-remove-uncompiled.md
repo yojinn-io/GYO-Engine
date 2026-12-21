@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 08 批：刪除未編譯 29 檔與孤兒資產
 
 狀態：完成（2026-10-05；見 [dev_log](../../../dev_logs/2026_10_05_pvp_v6_batch08.zh-Hant.md)）。依賴第 01 批完成。

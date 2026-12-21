@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 守衛與突變的盤點：`v8-arch-guards-inventory`
 
 日期：2026-11-12。Owner：架構（架構師會話開出的任務卡；執行 Fable／high，逐檔讀碼與 grep low）。性質：**只讀盤點**，不改任何守衛、突變、程式；寫入只有本檔、dev_log、kernel README 與 HANDOFF 各一行。

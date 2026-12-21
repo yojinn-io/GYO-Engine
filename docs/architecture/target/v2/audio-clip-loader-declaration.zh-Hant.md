@@ -1,3 +1,4 @@
+<!-- batch: v2-audio-clip-loader -->
 # 事前宣告：audio 那一側的小批（clip 的來源、音效 loader）（`v8-arch-gyo2-audio-clip-loader`）
 
 更新：2026-11-23（修訂 2）。Owner：架構（GYO2 主會話開的任務卡 `gyo2-audio-clip-loader`）。**狀態：動工前核准（使用者 2026-11-23）。使用者說「開始」之前不改程式。**

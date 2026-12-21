@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_03_engine_math_b1 -->
 # Engine Math 基礎統一 B1：GYO::Math 模組
 
 日期：2026-10-03。Owner：Engine（`GYO::Math`）。

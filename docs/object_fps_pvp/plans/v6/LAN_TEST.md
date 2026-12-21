@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # PvP LAN 聯機測試手冊
 
 更新：2026-10-08。Owner：`object_fps_pvp`。來源：[第 17 批](17-lan-test-prep.md)。

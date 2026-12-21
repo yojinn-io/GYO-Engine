@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # v8-product-event-sounds-migrate 的事前宣告
 
 更新：2026-11-05。Owner：`object_fps_pvp`。**狀態：已核准**（`v8-product-event-sounds-migrate-declaration-approve`，2026-11-05，使用者：「照建議核准」；`-listen` (a) 實聽、`-log` (a) 刪 `reload=`、加 `event_sounds=`）。 估時 4～6 h（超過 9 h 停下回報）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_04_gyo2_sound_fill -->
 # 2026-12-04 音效補齊（`v8-arch-gyo2-sound-fill`）
 
 Owner：「任務卡」音效補齊（主會話 2026-12-04 開）。分支 `claude/gyo2-sound-fill`（PR #427，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[sound-fill-declaration.zh-Hant.md](../architecture/target/v2/sound-fill-declaration.zh-Hant.md)。

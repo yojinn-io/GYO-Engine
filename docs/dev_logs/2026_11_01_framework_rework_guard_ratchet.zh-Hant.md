@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_framework_rework_guard_ratchet -->
 # framework 整改：v8-framework-guard-ratchet（先把守衛的規則裝好）
 
 日期：2026-11-01。分支 `claude/framework-rework`（基準 master `6e78090b`）。檔位 high，引擎 Opus 5.5；獨立審查 Sonnet（檔位繼承）。估 7～9 h，實際約 3.5 h。

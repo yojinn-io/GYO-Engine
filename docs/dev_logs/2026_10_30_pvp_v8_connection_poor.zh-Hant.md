@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_pvp_v8_connection_poor -->
 <!--
 來源（2026-10-31 搬進 repo）：作者是 audio-line 會話（local_56d3dc93）開的 connection-poor 會話（local_0b06b609）。
 原本的位置：Claude app 的會話筆記資料夾 `~/Library/Application Support/Claude/side-session-notes/local_56d3dc93-c1b7-4466-ab55-43b9abb25f6c/connection-poor-report.zh-Hant.md`，不在 git。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # sdl-isolation 產品側 IP-4：分批與事前宣告（草案）
 
 - 狀態：**核准**（v7.1 D168，2026-10-23）。P1～P5 照建議：P1 Waiter、P2 中立的 `RenderDeviceInfo` 存取點、P3 golden 加 Engine 補 s06（J1 的 §14.4 核准在 capture_golden_guard 完成後另交）、P4 gui-probe 放進 L2、P5 第 7 節第 2 版。L2 的第 3 版（工具雜湊、開發跑次、乾跑）在頭完成後另交。第 1 版的第 7 節經 D45 對抗式檢查後改寫（第 7.4 節）。

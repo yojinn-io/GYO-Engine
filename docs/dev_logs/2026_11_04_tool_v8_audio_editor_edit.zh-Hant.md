@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_04_tool_v8_audio_editor_edit -->
 # 工具 v8：v8-tool-audio-editor-edit
 
 日期：2026-11-04。分支 `claude/v8-tool-audio-editor-edit`，從 master `b9f79cb7` 開出，開工前合入 master `8a713b1e`（GYO::Audio 播放控制層，PR #139），合併提交 `a9bbe1fb`。

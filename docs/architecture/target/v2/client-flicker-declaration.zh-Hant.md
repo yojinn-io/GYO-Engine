@@ -1,3 +1,4 @@
+<!-- batch: v2-client-flicker -->
 # Client 全螢幕閃爍：事前宣告（`v8-arch-gyo2-client-flicker`）
 
 任務卡「Client 畫面閃爍（含副螢幕）」，2026-12-05。**狀態：修訂 1，等待動工前核准。**

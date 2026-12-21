@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # v8 工具：預覽的距離上限與視錐剔除（`ve-cull`）事前宣告
 
 更新：2026-11-07。Owner：voxel 地圖編輯器線（本會話）。

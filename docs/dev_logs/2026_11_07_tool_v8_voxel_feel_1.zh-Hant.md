@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_07_tool_v8_voxel_feel_1 -->
 # 工具 v8：ve-feel-1（手感第一批）
 
 日期：2026-11-07。分支 `claude/v8-tool-voxel-editor-measure`。下段。實作：主會話（Opus 5.5）；審查：Opus／high（唯讀）。

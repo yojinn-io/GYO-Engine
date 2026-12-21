@@ -1,3 +1,4 @@
+<!-- batch: v2-os-src-platform -->
 # 事前宣告：core/os 的平台實作集中到 `sys/<平台>/`（`v8-arch-gyo2-os-src-platform`）
 
 更新：2026-11-21（修訂 3）。Owner：架構（os-wait 卡接手；使用者：「這個你要處理，你本身就是os的實作者。」）。

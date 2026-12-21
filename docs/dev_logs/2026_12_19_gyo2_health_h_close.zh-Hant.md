@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_19_gyo2_health_h_close -->
 # 2026-12-19 健檢 H 收尾（`v8-arch-gyo2-health-h-close`）
 
 Owner：任務卡「健檢 H 收尾」（GYO2 主會話開）。分支 `claude/health-h-close-c9cb23`，開向 `master`，基礎 `59df6e32c`（#539 搬 master 之後）。作者 Opus 5.5。核准頁：[health-h-close-merge-approval.zh-Hant.md](../architecture/target/v2/health-h-close-merge-approval.zh-Hant.md)。

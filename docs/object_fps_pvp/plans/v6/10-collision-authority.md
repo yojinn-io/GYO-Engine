@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 10 批：Collision 權威變更的 pvp 端（與 FF-9 同一 PR）
 
 狀態：完成（2026-10-07；與 FF-9 同一個 PR [#58](https://github.com/yojinn-io/GYO-Engine/pull/58)，已合併 `7226ca0`；L1、L2 通過，見 [dev_log](../../../dev_logs/2026_10_07_pvp_v6_batch10.zh-Hant.md)）。先讀 [進度](README.md)、[交接](HANDOFF.md)、[v6 契約](../../protocol-v6.zh-Hant.md) §7，

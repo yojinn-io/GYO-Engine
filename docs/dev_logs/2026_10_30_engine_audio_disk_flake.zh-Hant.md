@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_engine_audio_disk_flake -->
 # Engine audio：`audio_sdl.disk` 在 macOS arm64 偶發失敗的修正
 
 日期：2026-10-30。**完成**（本機 Red／Green、30 次重複；CI 等 PR）。計畫見 [audio 計畫](../architecture/plans/audio/README.md)。

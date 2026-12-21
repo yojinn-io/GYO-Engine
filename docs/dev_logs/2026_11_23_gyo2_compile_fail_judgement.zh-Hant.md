@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_compile_fail_judgement -->
 # 2026-11-23 負向編譯樣本的判法（`v8-arch-gyo2-compile-fail-judgement`）
 
 Owner：Kernel（GYO2 主會話開的任務卡 `local_b3d28b59` 的第一件）。分支 `claude/gyo2-kernel-summary-msg-763842`（開向 `gyo2`）。作者 Opus 5.5。

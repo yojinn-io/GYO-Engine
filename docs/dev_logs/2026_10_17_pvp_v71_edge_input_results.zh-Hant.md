@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_17_pvp_v71_edge_input_results -->
 # PvP v7.1 edge-results-resend、edge-input-passthrough、edge-results-passthrough：Gateway 回到無狀態邊緣之一，Match 在 ACK 前重送結果、輸入與結果原樣轉送
 
 日期：2026-10-16～2026-10-17。**完成**（edge-results-resend `5c0d8f5`；edge-input-passthrough B `42f6e88`、A `6d9ecf5`，L2 通過；edge-results-passthrough `f79bb10`，L2 通過）。

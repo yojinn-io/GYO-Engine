@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_07_tool_v8_voxel_pick_tie -->
 # 工具 v8：ve-pick-tie（拾取在編輯平面那一層的平手修正）
 
 日期：2026-11-07。分支 `claude/v8-tool-voxel-editor-measure`。實作：主會話（Opus 5.5／high）。

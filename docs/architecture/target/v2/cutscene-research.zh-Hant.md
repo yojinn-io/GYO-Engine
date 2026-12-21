@@ -1,3 +1,4 @@
+<!-- batch: v2-cutscene-research -->
 # 過場動畫（即時渲染）：成熟方案比較（`v8-arch-gyo2-cutscene-research`）
 
 **狀態：研究紀錄，2026-11-30 併入 gyo2；推薦未經使用者核准，開卡時再定。**

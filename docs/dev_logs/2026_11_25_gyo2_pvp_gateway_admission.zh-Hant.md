@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_pvp_gateway_admission -->
 # 2026-11-25 PvP Gateway 移植第 2 段：Match 驗 admission token（`v8-product-pvp-gateway`）
 
 Owner：Object_FPS_PVP（產品）。GYO2 主會話開的任務卡（PvP Gateway 移植）。作者 Opus 5.5／high。疊在第 1 段（PR #335）上。

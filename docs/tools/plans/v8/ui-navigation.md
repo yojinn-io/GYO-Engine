@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # PvP 的 UI action 對照表的事前宣告（`v8-product-ui-action-check`）
 
 日期：2026-11-05。提出：v8 工具線。**狀態：2026-11-05 核准，由本線（v8 工具線）實作（`v8-product-ui-action-check-approved`）。**

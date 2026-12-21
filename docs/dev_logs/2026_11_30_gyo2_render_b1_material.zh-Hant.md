@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_30_gyo2_render_b1_material -->
 # 2026-11-30 渲染管線線 B1：材質（`v8-arch-gyo2-render-b1`）
 
 Owner：渲染管線線 B1 的卡片。分支 `claude/gyo2-render-b1`（從 `gyo2`），PR #392（base `gyo2`）。作者 Opus 5.5／high。宣告：[渲染管線宣告](../architecture/target/v2/render-pipeline-declaration.zh-Hant.md)第 17 節（17.11 是實作時補上的）。

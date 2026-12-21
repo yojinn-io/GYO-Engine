@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_24_gyo2_sdl_u_ime_cursor_bytes -->
 # 2026-11-24 輸入法組字游標改成位元組（`v8-arch-gyo2-sdl-u` 的後續小 PR）
 
 Owner：架構。子批 U 的任務卡做。分支 `claude/gyo2-sdl-u-ime-cursor-bytes`（疊在 #322 上，開向 `gyo2`）。作者 Opus 5.5／high。

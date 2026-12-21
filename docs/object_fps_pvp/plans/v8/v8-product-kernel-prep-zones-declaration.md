@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # v8-product-kernel-prep-zones 事前宣告
 
 更新：2026-11-12。Owner：`object_fps_pvp`（內容歸產品；執行者是架構師開的任務卡）。來源：交接卡 [kernel-prep](kernel-prep.zh-Hant.md) 第二批；J-17 掃描器卡 [j17-scanner](../../../architecture/plans/kernel/j17-scanner.zh-Hant.md)「給 -zones 批」節。出處：audit `docs/architecture/plans/kernel/audit.zh-Hant.md` §1.3、§4.5；`docs/architecture/target/naming.zh-Hant.md` 第 4 條；清單契約 `docs/architecture/target/zone-c-sources.zh-Hant.md`；spec J-17 規則 1。

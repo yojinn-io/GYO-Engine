@@ -1,3 +1,4 @@
+<!-- batch: v2-net-withhold-at-write -->
 # 小宣告：伺服器訊息在寫入時排除還沒 ready 的 Peer（任務卡「net 伺服器訊息就緒前排除（Q3=A）」，2026-12-19）
 
 批次代號：`v8-arch-gyo2-net-withhold-at-write`（上段：回歸修正，碰 net 的 Design Invariants（DI 4）與同步行為）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_sdl_w_window_input -->
 # 2026-11-23 SDL 線子批 W：`input`、`window` 與 `sdl_window`（`v8-arch-gyo2-sdl-w`）
 
 Owner：架構。GYO2 主會話開的任務卡（使用者「開 W、A、3D 物理、PvP 移植準備」）。分支 `claude/gyo2-sdl-w-window-input-7718bb`（開向 `gyo2`）。作者 Opus 5.5／high。

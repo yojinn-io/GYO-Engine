@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_pvp_v8_contract_round2 -->
 # PvP v8：pv8-contract-round2（第 2 輪寫進 protocol-v8）
 
 日期：2026-10-30。分支 `claude/pvp-v8-pv8-line`。檔位 medium（條文）＋對抗式檢查 1 次（Sonnet 5.5）；引擎 Opus 5.5。

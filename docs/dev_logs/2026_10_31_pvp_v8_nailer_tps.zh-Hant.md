@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_nailer_tps -->
 # PvP v8：第三人稱武器換成 nailer（Nailer2 TPS）
 
 日期：2026-10-31。分支 `claude/pvp-nailer-tps-weapon`（從 master `16326f78`）。

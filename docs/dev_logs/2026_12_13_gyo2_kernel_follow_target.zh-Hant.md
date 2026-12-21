@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_13_gyo2_kernel_follow_target -->
 # 2026-12-13 Kernel 子實體跟著關係目標消失（`v8-arch-gyo2-kernel-follow-target`）
 
 Owner：「任務卡」Kernel 子實體跟著關係目標消失（GYO2 重建主會話開出，回報主會話）。分支 `claude/charming-moser-e88fb9`，PR #505（開向 `gyo2`）。宣告：[kernel-follow-target-declaration.zh-Hant.md](../architecture/target/v2/kernel-follow-target-declaration.zh-Hant.md) 修訂 2＋修訂 3（使用者 2026-12-12 核准動工，HANDOFF `v8-arch-gyo2-1212-approve-505-start`），實作開始時的修訂 4（主會話 2026-12-13 判）。實作者 Opus 5.5／high（本卡）。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # rebind-on-new-port：換埠後的改綁時機與 Hello 間隔（2026-10-25 使用者決定，D187；審查後改為 D188：Hello 一律每 250 ms）
 
 日期：2026-10-25。D181 新增的批次，處理 [silent-branch-asserts.md](silent-branch-asserts.md) 第 8 節的 K5、K6。PR #95，分支 `claude/pvp-v71-system-observe-test`。

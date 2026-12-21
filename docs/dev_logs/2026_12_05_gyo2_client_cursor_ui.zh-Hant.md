@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_client_cursor_ui -->
 # 2026-12-05 Client 的游標與 UI：框出現時放開游標（修確認框鎖住游標）；全螢幕被拒的視窗的點擊座標偏移（修）
 
 Owner：「任務卡」Client 游標與 UI（主會話 2026-12-05 開）。分支 `claude/gyo2-client-cursor-ui`（開向 `gyo2`，draft）。作者 Opus 5.5／high。

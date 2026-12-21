@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-input-and-present -->
 # 輸入與呈現：批次計畫
 
 更新：2026-10-21（IP-3／IP-4 計畫核准，D31，見文末）；2026-10-05。狀態：IP-1、IP-2 完成；IP-3 進行中（ip3a）。（2026-11-12 圖書管理員補註：後續：IP-3、IP-4 已完成，隨 PR #85 合併，`054b08f2`）先讀 [進度與執行規則](README.md)、[交接](HANDOFF.md)。

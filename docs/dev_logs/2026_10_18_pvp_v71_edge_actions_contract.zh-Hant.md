@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_18_pvp_v71_edge_actions_contract -->
 # PvP v7.1 edge-actions-passthrough、edge-analyzers、edge-contract：動作原樣轉送、守恆分析器重新凍結、無狀態邊緣的約束與守衛
 
 日期：2026-10-17～2026-10-18。**完成**（edge-actions-passthrough `45bda2b`、審查修正 `5b4d626`、D117 修正 `67d7da7`；edge-analyzers `4f771d5`；edge-contract `7e2dc09`、`3e0924e`。edge-actions-passthrough 的 L2 兩次 session 停下，最後併入 edge-rate-limit 的 L2 通過）。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # quick-close：關閉 Client 時卡住約 3 秒（2026-10-25：D202 選 q1、門檻核准；D203 加 stalled 判定；macOS 驗收通過，Windows 待跑）
 
 發行線的第二批（INVENTORY `F1`）。唯讀調查，還沒有改任何程式。

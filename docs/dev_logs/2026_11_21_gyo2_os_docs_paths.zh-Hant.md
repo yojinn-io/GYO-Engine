@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_21_gyo2_os_docs_paths -->
 # 2026-11-21 os.md、time.md 的舊路徑與 OS 定義守衛的死條目（v8-arch-gyo2-os-docs-paths）
 
 Owner：架構（GYO2 主會話）。分支 `claude/gyo2-os-docs-paths`，從 `gyo2` 963d06e0（#262 合併後）。

@@ -1,3 +1,4 @@
+<!-- batch: v2-build-games-dir -->
 # 合併前核准：建置層認 `games/`（`v8-arch-gyo2-build-games-dir`）
 
 - PR：[yojinn-io/GYO-Engine#294](https://github.com/yojinn-io/GYO-Engine/pull/294)（draft，到 `gyo2`）

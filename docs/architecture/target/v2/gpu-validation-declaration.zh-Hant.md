@@ -1,3 +1,4 @@
+<!-- batch: v2-gpu-validation -->
 # 事前宣告：產品端可開 GPU 驗證層（v8-arch-gyo2-gpu-validation）
 
 - 日期：2026-12-11

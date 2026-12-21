@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 審查報告：`v8-arch-kernel-audit`（現有模組對規格 v0.2 的審查）
 
 更新：2026-11-11。Owner：架構（架構師會話）。**狀態：完成（五條判定成立；對抗複核 4/5 一致，不一致的一列已重判）；待使用者決定 §3、§4.5 的事項。** 事前宣告：[audit-declaration.zh-Hant.md](audit-declaration.zh-Hant.md)。三份部分報告（逐列證據在這三份，本稿不重複檔名行號）：[engine](audit-part-engine.zh-Hant.md)、[framework-tools](audit-part-framework-tools.zh-Hant.md)、[product-thirdparty](audit-part-product-thirdparty.zh-Hant.md)。主會話逐列讀過三份後合併；判法在三份間對齊（§0）。只讀：未改程式、未改契約。

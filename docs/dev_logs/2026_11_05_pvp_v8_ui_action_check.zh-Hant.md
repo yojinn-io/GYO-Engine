@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_05_pvp_v8_ui_action_check -->
 # PvP v8：大廳的 UI action 改成對照表，啟動時和 UI 檔的宣告雙向比對（v8-product-ui-action-check）
 
 日期：2026-11-05。分支 `claude/v8-tool-line-records`（v8 工具線，切自 master `3cf63a87`）。事前宣告：[ui-navigation.md](../tools/plans/v8/ui-navigation.md)（2026-11-05 核准，`v8-product-ui-action-check-approved`）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_render_d1_bloom_fog_grading -->
 # 2026-12-05 渲染管線線 D1：bloom、霧、color grading（`v8-arch-gyo2-render-d1`）
 
 Owner：渲染 D 段的任務卡。分支 `claude/gyo2-render-d-4b5070`（從 `gyo2`），PR #420（base `gyo2`）。作者 Opus 5.5／high。宣告：[D 段小宣告](../architecture/target/v2/render-pipeline-d-declaration.zh-Hant.md)第 1 節（實作後的對照在第 1.10 節）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_hitbox_data_digest -->
 # PvP v8：v8-product-hitbox-data-digest（D3：動畫內容的校準 `animation_digest`）
 
 日期：2026-11-01。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5。估時 5～6 h，實際約 2 h。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_16_gyo2_render_g1_depth_of_field -->
 # 2026-12-16 渲染管線線 G1：景深（`v8-arch-gyo2-render-g`）
 
 Owner：渲染 G 段的任務卡。分支 `claude/gyo2-render-g-35f83e`（從 `gyo2`），draft PR #525。作者 Opus 5.5／high。宣告：[G 段小宣告](../architecture/target/v2/render-pipeline-g-declaration.zh-Hant.md)第 1 節，實作時的變動在第 1.7 節。

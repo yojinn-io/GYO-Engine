@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v4 -->
 # PvP v4 分批計畫與進度
 
 更新：2026-09-28。Owner：`object_fps_pvp`。

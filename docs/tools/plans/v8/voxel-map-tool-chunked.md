@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # v8 工具：voxel 地圖編輯器的區塊化（`v8-arch-big-map-tool-chunked`）事前宣告
 
 更新：2026-11-06。Owner：voxel 地圖編輯器線（本會話）。上層計畫：[大地圖](../../../architecture/plans/big-map/README.md)；

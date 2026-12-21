@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_03_engine_math_b2 -->
 # Engine Math 基礎統一 B2：Collision 改用 GYO::Math
 
 日期：2026-10-03。Owner：Engine（`GYO::Collision`），連帶 `object_fps_pvp`。

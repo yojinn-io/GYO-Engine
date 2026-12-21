@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-protocol-v4 -->
 # PvP Protocol v4：時間、動作與權威射擊契約
 
 狀態：2026-09-28 第01–05批與追加完整驗收已完成，**v4升格為穩定基線**。

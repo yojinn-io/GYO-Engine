@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_25_pvp_v71_windows_long_path -->
 # PvP v7.1 windows-long-path：發行包解壓到深資料夾時也讀得到 shader（P1～P5）
 
 日期：2026-10-25。分支 `claude/pvp-v71-release`（從 PR #95 的 `a0e6668` 切出，再 `--no-ff` 併進 OS 子系統的 `claude/trusting-joliot-f13b78`，D199）。

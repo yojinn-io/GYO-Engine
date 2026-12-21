@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_optional_presentation -->
 # 2026-12-05 呈現檔與段落可缺、grip 不中斷（`v8-product-optional-presentation`，A1）
 
 Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825af5` 開）。分支 `claude/gyo2-required-assets-fix`（PR #433，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[required-assets-fix-declaration.zh-Hant.md](../architecture/target/v2/required-assets-fix-declaration.zh-Hant.md)（第 4.1 節 G5、G6、G8；第 6 節 A1 三列）。

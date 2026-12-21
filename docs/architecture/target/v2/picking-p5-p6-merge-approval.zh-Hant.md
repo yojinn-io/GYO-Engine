@@ -1,3 +1,4 @@
+<!-- batch: v2-picking-p5-p6 -->
 # picking P5、P6（2D sprite 與 3D collider 的 backend）合併前核准資料（PR #524，2026-12-16）
 
 寫的人：picking P5／P6 任務卡（2026-12-16；主會話要求放進 repo）。PR https://github.com/yojinn-io/GYO-Engine/pull/524（base `gyo2`，ready）。批次代號 `v8-arch-gyo2-picking-p5-p6`。

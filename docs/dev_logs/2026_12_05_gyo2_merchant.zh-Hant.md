@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_merchant -->
 # 2026-12-05 安全屋的商人（`v8-arch-gyo2-merchant`）
 
 Owner：「任務卡」商人（主會話開）。分支 `claude/gyo2-merchant`（PR #411，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[merchant-declaration.zh-Hant.md](../architecture/target/v2/merchant-declaration.zh-Hant.md)（修訂 3）；實作和設計不同的地方記在宣告第 13 節。

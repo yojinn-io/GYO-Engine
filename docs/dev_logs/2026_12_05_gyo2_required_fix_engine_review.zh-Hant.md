@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_required_fix_engine_review -->
 # 2026-12-05 B3、B5、B4 純粹 Code Review 的回應（PR B #436）
 
 Owner：「任務卡」寫死必填的修正（GYO2 重建主會話 `local_cb825af5` 開）。分支 `claude/gyo2-required-fix-engine`（PR B #436）。作者 Opus 5.5／high。本體見 [B3](2026_12_05_gyo2_ui_optional_entries.zh-Hant.md)、[B5](2026_12_05_gyo2_ui_reader_defaults.zh-Hant.md)、[B4](2026_12_05_gyo2_boot_logo_unreadable.zh-Hant.md)。

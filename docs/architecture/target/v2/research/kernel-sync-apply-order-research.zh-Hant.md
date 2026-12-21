@@ -1,3 +1,4 @@
+<!-- batch: v2-kernel-sync-apply-order-research -->
 # Kernel 同步點套用延遲指令的順序：研究（`v8-arch-gyo2-kernel-sync-apply-order`）
 
 2026-12-11 新建。Owner：研究卡（GYO2 重建主會話開出；使用者 2026-12-11 在主會話說「現在開研究卡」）。作者 Opus 5.5／high；flecs、Unity Entities、Unreal Mass 的讀碼由一個子 agent（Opus／high，Explore 唯讀）做，結論由作者抽查。**只研究、不改程式**；要使用者決定的問題在第 7 節。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_29_gyo2_kernel_relationship_general -->
 # 2026-11-29 Kernel 的通用 Relationship（`v8-arch-gyo2-kernel-relationship-general`，krg）
 
 Owner：Kernel（GYO2 主會話開的任務卡）。分支 `claude/gyo2-kernel-relationship-general`（開向 `gyo2`，PR #387）。宣告第 11 節分配的模型／檔位：第 0 步 Opus／medium、第 1～3 步 Opus／high、第 4 步（本紀錄、條文、A/B）Opus／medium（第 4 步實際是 Opus 5.5）；宣告的敵對式檢查 Opus／high、脈絡分離；第 5 步的審查：設計審查 Opus／high、純粹 Code Review Fable／high、§14.4 驗證者 Opus／high，審查後的修正 Opus／high（實際是 Opus 5.5）。

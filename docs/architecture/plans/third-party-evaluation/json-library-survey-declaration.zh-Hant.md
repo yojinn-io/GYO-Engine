@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-third-party-evaluation -->
 # JSON 函式庫的選擇調查：事前宣告（`v8-arch-json-library-survey`）
 
 更新：2026-11-13。Owner：架構。卡片由架構師會話開出。作者：Opus 5.5／high（卡片指定 Opus／high）。

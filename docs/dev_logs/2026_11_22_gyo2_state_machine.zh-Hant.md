@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_state_machine -->
 # 2026-11-22 GYO2：狀態機 Module（`v8-arch-gyo2-state-machine`，第 5 批）
 
 **狀態：已合併（PR #281，merge 1df88fe7；L1 run 45042604998）。**（本行由 `v8-arch-gyo2-mech-cleanup` 補上。）

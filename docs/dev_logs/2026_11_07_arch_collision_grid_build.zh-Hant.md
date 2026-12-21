@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_07_arch_collision_grid_build -->
 # 架構 v8：v8-arch-collision-grid-build（`StaticAabbGrid::Build` 回 Result）
 
 日期：2026-11-07。Owner：Engine（`GYO::Collision`），架構師會話做的小批。計畫：[big-map HANDOFF](../architecture/plans/big-map/HANDOFF.md)「現況：collision-grid-build」。

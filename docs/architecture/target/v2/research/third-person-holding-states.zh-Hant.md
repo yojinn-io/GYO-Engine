@@ -1,3 +1,4 @@
+<!-- batch: v2-third-person-holding-states -->
 # 第三人稱依「手上拿什麼」切換姿勢與動畫：研究（`v8-research-tp-holding`）
 
 更新：2026-12-02（同日記入使用者對 Q1～Q5 的決定，第 9 節；照 Q2 的條件改第 0、4、6、7、8 節）。Owner：研究卡（GYO2 重建主會話開出，HANDOFF `v8-arch-gyo2-tp-holding-research-pending`）。**狀態：研究，不實作。Q1～Q5 使用者已定（HANDOFF `v8-arch-gyo2-tp-holding-q1-q5`，`gyo2` 1dcc316f），決策點已收完。**

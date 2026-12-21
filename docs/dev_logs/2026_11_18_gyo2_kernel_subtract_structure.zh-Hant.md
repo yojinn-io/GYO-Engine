@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_18_gyo2_kernel_subtract_structure -->
 # Kernel 減法・結構段（`v8-arch-gyo2-kernel-subtract-structure`）
 
 日期：2026-11-17～18。分支 `claude/eloquent-joliot-aedd90`（從 `gyo2` a08c16f6 快轉）。第二段核准：使用者 2026-11-18 核准（宣告第 15 節開頭）。**已合併（PR #242，merge 0f1f2d21，2026-11-18）。**

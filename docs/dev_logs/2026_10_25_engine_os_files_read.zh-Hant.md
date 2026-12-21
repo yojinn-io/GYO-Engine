@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_25_engine_os_files_read -->
 # Engine os-files-read：唯讀檔案原語與原生檔案系統
 
 日期：2026-10-25。**完成**：xhigh 審查已修正（D47），四平台 L1 第二次通過（run 40173730672）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_tool_v8_ui_editor_ime_enter -->
 # 工具 v8：v8-tool-ui-editor-ime-enter
 
 日期：2026-11-01。分支 `claude/v8-tool-ui-editor-ime`（切自 `claude/v8-tool-framework-rework`＝PR #131 的 `847062ec`）。

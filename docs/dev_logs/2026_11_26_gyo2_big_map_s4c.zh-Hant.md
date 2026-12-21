@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_26_gyo2_big_map_s4c -->
 # 2026-11-26 大地圖 S4-C：建 World 時才讀地圖（`v8-arch-gyo2-big-map-s4c`）
 
 Owner：大地圖線的任務卡。分支 `claude/gyo2-big-map-s4c-world-load`，從 gyo2 `425d192c` 分出，之後 merge `origin/gyo2`（含 #355）一次，開向 `gyo2`。作者 Opus 5.5／high。宣告：`big-map-declaration.zh-Hant.md` 第 15.6 節。

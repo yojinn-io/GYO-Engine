@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_25_engine_os_console_shutdown -->
 # Engine os-console-shutdown：命令列、主控台輸出、結束要求搬進 engine/os
 
 日期：2026-10-25～26。**完成**：四平台 L1 通過（[run 40205158822](https://github.com/yojinn-io/GYO-Engine/actions/runs/40205158822)）；關閉主控台的檢查在 CI 是 Skipped，留給 lan15 的 Windows 實機（D51）。

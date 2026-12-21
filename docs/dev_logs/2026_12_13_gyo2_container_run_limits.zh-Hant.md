@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_13_gyo2_container_run_limits -->
 # 2026-12-13 `container_run.py` 的資源上限與命名（`v8-arch-gyo2-container-run-limits`）
 
 Owner：「任務卡」container_run 資源上限與命名（GYO2 重建主會話開出，回報主會話）。分支 `claude/gracious-antonelli-e35fda`，PR #514（draft，開向 `gyo2`）。宣告：[container-run-limits-declaration.zh-Hant.md](../architecture/target/v2/container-run-limits-declaration.zh-Hant.md)（下段，交主會話後直接動工）。實作者 Opus 5.5／high（本卡）。

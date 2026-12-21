@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_anim_bottlenecks -->
 # PvP v8：v8-product-anim-bottlenecks（Match 端姿勢的成本與決定性的量測）
 
 日期：2026-10-31。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5。估時 4～6 h，實際約 3 h。

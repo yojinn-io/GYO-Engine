@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_11_gyo2_kernel_sync_decision -->
 # 2026-12-11 Kernel 同步點套用延遲指令的順序：決策材料（`v8-arch-gyo2-1211-kernel-sync-decision-card`）
 
 Owner：決策卡（GYO2 重建主會話開出；使用者 2026-12-11 在 side chat「決策清單」第 4 件，經 side chat 轉主會話，`docs/architecture/target/v2/HANDOFF.md:1121`）。分支 `claude/gyo2-kernel-sync-decision`（從 `gyo2` 開）。作者 Fable／high（Fable 5.2，單一 agent，沒有再開子 agent）——使用者本案指定，和 `agents/navigator.md` 的一般規則不同，依 `AGENTS.md` §2-6。決策材料：[kernel-sync-apply-order-decision.zh-Hant.md](../architecture/target/v2/research/kernel-sync-apply-order-decision.zh-Hant.md)。

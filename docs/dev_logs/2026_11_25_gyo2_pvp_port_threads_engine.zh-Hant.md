@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_pvp_port_threads_engine -->
 # 2026-11-25 PvP 移植實作第 4 段（Engine 部分）：World 交出、live frame、自己的執行緒的 World（`v8-product-pvp-port`）
 
 Owner：Engine（編排層、`sdl_window`）。GYO2 主會話開的任務卡（PvP 移植實作）。作者 Opus 5.5／high。

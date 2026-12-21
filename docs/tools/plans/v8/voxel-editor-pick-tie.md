@@ -1,3 +1,4 @@
+<!-- batch: old-tools-plans-v8 -->
 # v8 工具：拾取在編輯平面那一層的平手修正（`ve-pick-tie`）事前宣告
 
 更新：2026-11-07。Owner：voxel 地圖編輯器線（本會話）。紀錄：[HANDOFF](voxel-map-editor-HANDOFF.md)。

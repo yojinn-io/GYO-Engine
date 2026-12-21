@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-protocol-v9 -->
 # PvP Protocol v9：三部位命中、千分之一點、Match 的權威動畫狀態與回溯
 
 更新：2026-10-31（`pv9-hitbox-declare`）。**狀態：定稿（`pv9-final-approve`，2026-10-31）：第 9 節 6 項照建議 (a)。** 範圍：hitbox-line 與 rewind-line 的 wire 需求一次推完（`pv9-scope-hitbox-and-rewind`）。計畫：[hitbox-plan](plans/v8/hitbox-plan.md) 第 2 版；回溯的設計沿用第 1 版（git `e33d53fc`）。推導：ultracode（三案 Opus 5.5、審查 Opus 5.5、對抗 Sonnet 5.5），紀錄見 [dev_log](../dev_logs/2026_10_31_pvp_v8_pv9_hitbox_declare.zh-Hant.md)。

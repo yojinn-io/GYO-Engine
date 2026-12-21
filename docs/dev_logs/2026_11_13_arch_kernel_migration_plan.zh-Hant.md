@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_13_arch_kernel_migration_plan -->
 # 2026-11-13 架構：`v8-arch-migration-plan`（kernel 改造的遷移批規劃）
 
 Owner：架構（架構師會話）。計畫：`docs/architecture/plans/kernel/`（README 批次樹、HANDOFF、`migration-plan.zh-Hant.md`）。狀態：**規劃稿完成、待使用者核准**；不寫程式。

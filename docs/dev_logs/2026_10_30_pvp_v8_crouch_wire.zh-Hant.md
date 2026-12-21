@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_pvp_v8_crouch_wire -->
 # PvP v8：v8-product-crouch 的 wire 接入（pv8 版本值 8）
 
 日期：2026-10-30。分支 `claude/pvp-v8-pv8-line`。檔位 high（預測與 wire 轉換局部 xhigh）｜Opus 5.5。

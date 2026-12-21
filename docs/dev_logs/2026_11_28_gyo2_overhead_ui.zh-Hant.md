@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_28_gyo2_overhead_ui -->
 # 2026-11-28 頭頂 UI（名字與血條，`v8-arch-gyo2-overhead-ui`）
 
 Owner：頭頂 UI 的任務卡。分支 `claude/gyo2-overhead-ui-f702b2`（PR #372，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[overhead-ui-declaration.zh-Hant.md](../architecture/target/v2/overhead-ui-declaration.zh-Hant.md)（修訂 3，e32eaf02）。

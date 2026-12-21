@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_04_gyo2_render_e0_material_shader -->
 # 2026-12-04 渲染管線線 E0：材質的 shader variant 與 vertex 階段（`v8-arch-gyo2-render-e0`）
 
 Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e-f678de`（從 `gyo2`），PR #418（base `gyo2`）。作者 Opus 5.5／high。宣告：[E 段小宣告](../architecture/target/v2/render-effects-declaration.zh-Hant.md)第 E.3 節。

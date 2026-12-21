@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_net_module_step3b -->
 # 2026-11-23 網路 Module 第 3 步後半（3b）：對時；ECS 元件的 W-8 修正（v8-arch-gyo2-net-module）
 
 - **Owner**：架構（GYO2 主會話「[GYO2][不良少年]新架構重構」開出的任務卡 `gyo2-net-module`）。

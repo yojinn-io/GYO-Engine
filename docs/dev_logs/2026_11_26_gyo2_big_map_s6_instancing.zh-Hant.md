@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_26_gyo2_big_map_s6_instancing -->
 # 2026-11-26 大地圖線 S6：instancing（`v8-arch-gyo2-big-map-s6`）
 
 Owner：大地圖線（GYO2 主會話轉達）。分支 `claude/gyo2-big-map-s6-instancing`（draft PR，開向 `gyo2`）。作者 Opus 5.5／high（子 Agent）。宣告：[大地圖宣告](../architecture/target/v2/big-map-declaration.zh-Hant.md)第 16 節；render 頁第 8.7 節（IN-1～IN-3）。

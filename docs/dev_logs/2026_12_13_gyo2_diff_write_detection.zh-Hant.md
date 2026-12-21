@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_13_gyo2_diff_write_detection -->
 # 2026-12-13 同步差分的直接寫偵測：Kernel 的寫入序號（`v8-arch-gyo2-diff-write-detection`）
 
 Owner：任務卡「同步差分的直接寫偵測」（主會話開，local_39bc50d4）。分支 `claude/gyo2-diff-write-detection-3755f6`（開向 `gyo2`，PR #510）。作者 Opus 5.5／high。宣告：[diff-write-detection-declaration.zh-Hant.md](../architecture/target/v2/diff-write-detection-declaration.zh-Hant.md)（修訂 2）；研究：[diff-write-detection-research.zh-Hant.md](../architecture/target/v2/research/diff-write-detection-research.zh-Hant.md)。

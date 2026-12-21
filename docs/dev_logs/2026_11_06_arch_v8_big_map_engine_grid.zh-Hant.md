@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_06_arch_v8_big_map_engine_grid -->
 # 架構 v8：v8-arch-big-map-engine-grid（靜態 broadphase 與解析替換）
 
 日期：2026-11-06。分支 `claude/v8-arch-big-map-engine-grid`（切自 master `d54b60ef`）。卡片由架構師會話開出（原為 `v8-arch-big-map-engine-map`，途中拆批）。

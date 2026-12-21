@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_08_gyo2_mutation_crlf -->
 # 2026-12-08 突變 runner 在 CRLF 檔上套用多行 `find`（`v8-arch-gyo2-mutation-crlf`）
 
 Owner：「任務卡」突變 runner 換行（GYO2 主會話 2026-12-08 開）。分支 `claude/gyo2-mutation-crlf-b270cf`（從 gyo2 `1b191dd5d` 開，開向 `gyo2`）。實作 Opus 5.5／high。

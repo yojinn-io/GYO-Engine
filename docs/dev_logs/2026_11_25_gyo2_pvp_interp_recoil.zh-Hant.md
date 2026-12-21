@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_pvp_interp_recoil -->
 # 2026-11-25 PvP 第 6 段：遠端玩家內插（PV17）與 viewmodel 後座力（`v8-product-pvp-port-interp`）
 
 Owner：產品（`games/object_fps_pvp`）＋Engine（net 的 `ClockSync` 多存兩個值）。PvP 移植實作卡做。作者 Opus 5.5／high。

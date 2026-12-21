@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 事前宣告：`v8-arch-kernel-spike-pageguard`（頁保護：存取驗證的第三層能不能攔住 L1、L6）
 
 更新：2026-11-12。Owner：架構（架構師會話）。**狀態：執行完成（2026-11-12）。結果：判定 1 照原文不成立（使用者 2026-11-12 選讀法 (i)，宣告文字不改）；2、4、5 成立；3 待 PR #184 的 L1。報告：[spike-pageguard-report.zh-Hant.md](spike-pageguard-report.zh-Hant.md)。**

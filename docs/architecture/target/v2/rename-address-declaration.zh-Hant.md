@@ -1,3 +1,4 @@
+<!-- batch: v2-rename-address -->
 # `OS::DatagramAddress` 改名的事前宣告（`v8-arch-gyo2-rename-address`）
 
 日期：2026-11-25。改名的任務卡（GYO2 主會話開的任務卡）。作者 Opus 5.5／medium；設計審查 Opus／high。

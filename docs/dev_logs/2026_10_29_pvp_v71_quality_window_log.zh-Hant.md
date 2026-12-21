@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_29_pvp_v71_quality_window_log -->
 # PvP v7.1：連線品質窗口失敗時寫出原因（quality-window-log）
 
 日期：2026-10-29。分支 `claude/pvp-quality-window-log-831143`（從 master `62fd7ebf`）。Owner：`object_fps_pvp`。

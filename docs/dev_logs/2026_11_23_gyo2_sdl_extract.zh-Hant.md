@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_sdl_extract -->
 # 2026-11-23 Extract 的執行（`v8-arch-gyo2-sdl-extract`，SDL 線子批 R1a）
 
 Owner：Kernel＋編排層（GYO2 主會話開的任務卡）。分支 `claude/quirky-sinoussi-6065a7`（開向 `gyo2`）。作者 Opus 5.5。

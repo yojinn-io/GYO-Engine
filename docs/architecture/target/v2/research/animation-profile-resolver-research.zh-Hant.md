@@ -1,3 +1,4 @@
+<!-- batch: v2-animation-profile-resolver-research -->
 # 動畫：統一資源管理與資料驅動的選擇與組合：研究（`v8-research-animation-profile`）
 
 - **狀態**：研究。**使用者 2026-12-08 已定 Q1～Q5**（Q1＝A′、其餘都是 A；第 14 節）。第 6 節照 A′ 拆成兩個函式庫重寫。不實作、不改程式。

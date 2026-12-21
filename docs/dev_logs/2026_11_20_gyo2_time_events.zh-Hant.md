@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_20_gyo2_time_events -->
 # 時間 Module＋事件（`v8-arch-gyo2-time-events`）
 
 日期：2026-11-19～2026-11-20。分支 `claude/gyo2-time-events-8fe1bf`（從 `origin/gyo2`；第 3 步開始前 rebase 到 #249 之後）。**狀態：已合併（#253，merge 59fd4da9，2026-11-20），L1 三平台通過。**（第 1～7 步完成，合併前核准 2026-11-20；本行由第 4 批 `v8-arch-gyo2-authority-rollback` 的第一個提交更正。）

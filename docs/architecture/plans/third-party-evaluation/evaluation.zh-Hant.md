@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-third-party-evaluation -->
 # 第三方方案逐列評估（`v8-arch-third-party-evaluation`）
 
 更新：2026-11-10。Owner：架構。評估者：主會話（Fable 5.1／high；卡片指定 Opus，主會話模型由使用者設定）。對抗檢查：第 5 節。

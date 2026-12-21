@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_27_engine_os_wake_record -->
 # Engine os-wake-record：晚醒量測程式合回與 macOS Intel 基準
 
 日期：2026-10-27。**本機完成**：量測程式與程序已合回本分支，並照 D68 量了 macOS Intel 的基準。Windows（沒有視窗、有視窗）與 Linux 要等下一次實機用本批的 commit 量；macOS arm64 沒有實機（D11⑩）。推送要等使用者同意。

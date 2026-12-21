@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_20_pvp_v71_log_contract -->
 # PvP v7.1 log-contract：日誌 Data Contract v1，凍結分析器不會靜默讀錯
 
 日期：2026-10-20。**完成**（計畫 `caf6a81`；core `108ca0d`～`4cc2ec6`、契約文件 `0394d64`；records `a98bceb`～`71c9c76`；只記錄的 L2 `fdb94a4`；四平台 L1 通過後結案）。

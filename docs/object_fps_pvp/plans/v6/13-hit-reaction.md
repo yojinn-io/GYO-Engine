@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 13 批：受擊反應與方向指示
 
 狀態：**完成**，PR [#62](https://github.com/yojinn-io/GYO-Engine/pull/62) 已合併（`7886848`，2026-10-07）；紀錄見 [dev_log](../../../dev_logs/2026_10_07_pvp_v6_batch13.zh-Hant.md)。（先前：未開始。）對應 v6 [交接](HANDOFF.md)第2項（呈現部分；wire 欄位在[第09批](09-protocol-v6.md)）。

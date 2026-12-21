@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_01_pvp_v5_start_phase -->
 # PvP v5 第03批：啟動相位對齊（方案A1）
 
 日期：2026-10-01。Owner：object_fps_pvp。狀態：程式與CPU／Go驗證完成；原生GUI可見延遲短測待重跑。

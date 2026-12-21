@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_13_arch_kernel_scaffold -->
 # 架構 v8：v8-arch-kernel-scaffold（kernel 進 L1 的腳手架）
 
 日期：2026-11-13。Owner：架構（架構師會話開出的任務卡）。計畫：[遷移計畫](../architecture/plans/kernel/migration-plan.zh-Hant.md) §3.3、§3 共通、§4 Delta-1、§7 U5；事前宣告 [kernel-scaffold-declaration.zh-Hant.md](../architecture/plans/kernel/kernel-scaffold-declaration.zh-Hant.md)（架構師 2026-11-13 核定，附 6 點修訂）。

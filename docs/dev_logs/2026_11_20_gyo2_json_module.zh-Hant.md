@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_20_gyo2_json_module -->
 # JSON Module（`v8-arch-gyo2-json-module`）
 
 日期：2026-11-19～20。分支 `claude/gyo2-json-module-9cb753`（從 `gyo2` 7673a419），draft PR #252。**狀態：實作完成，等合併前核准**（[合併前核准頁](../architecture/target/v2/json-module-merge-approval.zh-Hant.md)）。

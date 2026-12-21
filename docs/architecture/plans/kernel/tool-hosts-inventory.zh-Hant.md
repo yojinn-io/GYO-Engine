@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 四個工具 host 骨架的盤點：`v8-arch-tool-hosts-inventory`
 
 更新：2026-11-13。Owner：架構（架構師會話開出的任務卡；本卡會話 Fable／medium，讀碼與對照 high）。**只讀；不改程式、不改守衛、不改契約。**

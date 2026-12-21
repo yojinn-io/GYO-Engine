@@ -1,3 +1,4 @@
+<!-- batch: v2-inventory-equipment-research -->
 # 背包與裝備系統怎麼做（`v8-arch-gyo2-inventory-research`）
 
 更新：2026-11-29（U1～U6 全部定案：決定、批次順序與各批範圍、防複製與翻找預算的要求）；2026-11-28（新建）。Owner：研究卡（由 GYO2 重建主會話開出，`v8-arch-gyo2-inventory-research-start`）。**狀態：只是研究，不實作。U1～U6 全部已決定（第 12 節）；分批照決定調整（第 7 節）。**

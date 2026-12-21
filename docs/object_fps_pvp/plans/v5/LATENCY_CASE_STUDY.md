@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # PvP v5 移動延遲整改回顧：從門檻失守到推翻重構
 
 更新：2026-10-02。Owner：`object_fps_pvp`。範圍：v5第03批「可見延遲P50≤50ms」守門從失守到結案的完整經過。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 07 批：量測基線 B1（IP-2 之後）
 
 狀態：完成（2026-10-06；見 [dev_log](../../../dev_logs/2026_10_06_pvp_v6_batch07.zh-Hant.md)；矩陣以第 07a 批修正後的工具定案）。依賴 Engine IP-2 合併。

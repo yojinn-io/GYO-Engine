@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_engine_audio_plan -->
 # Engine v8-engine-audio-plan：建立音效計畫夾
 
 日期：2026-10-30。**完成**：建立 Engine 的音效計畫夾 [docs/architecture/plans/audio/](../architecture/plans/audio/README.md)（README、PLAN、HANDOFF），使用者同日核准 6 項待決事項全部照建議。沒有動程式。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_18_gyo2_orchestration_skeleton -->
 # 編排層的骨架（`v8-arch-gyo2-orchestration-skeleton`）
 
 日期：2026-11-18～。分支 `claude/gyo2-orchestration-skeleton-67744c`（從 `gyo2` 0f1f2d21）。**狀態：完成——合併前核准（使用者 2026-11-19「核准，開 PR」）；PR #244 L1 三平台通過（60f64cc7），2026-11-19 合併進 `gyo2`（f48af791）。**

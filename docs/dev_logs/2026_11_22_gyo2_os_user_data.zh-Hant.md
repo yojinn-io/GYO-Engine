@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_22_gyo2_os_user_data -->
 # 2026-11-22 GYO2：core/os 加「這個使用者的資料目錄」
 
 批次代號：`v8-arch-gyo2-os-user-data`。分支 `claude/gifted-mirzakhani-4b20a5`（基於 `gyo2` 8e894776）。任務卡，主會話「[GYO2][不良少年]新架構重構」開的。實作者 Opus 5.5／high。事前宣告：[os-user-data-declaration.zh-Hant.md](../architecture/target/v2/os-user-data-declaration.zh-Hant.md)（修訂 1，使用者 2026-11-22「Q1 (b)、Q2 (a)，開始」）。

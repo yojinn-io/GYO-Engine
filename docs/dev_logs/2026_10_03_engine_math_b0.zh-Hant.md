@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_03_engine_math_b0 -->
 # Engine Math 基礎統一 B0：規劃與基線
 
 日期：2026-10-03。Owner：Engine（新增模組 `GYO::Math`）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_hitbox_data_shapes -->
 # PvP v8：v8-product-hitbox-data-shapes（D1：三部位的命中形狀）
 
 日期：2026-10-31～11-01。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5。估時 3～4 h，實際約 2.5 h。

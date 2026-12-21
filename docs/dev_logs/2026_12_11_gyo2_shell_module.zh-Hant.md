@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_11_gyo2_shell_module -->
 # 2026-12-11 命令層 `shell` Module：第 1～4 步（`v8-arch-gyo2-shell`）
 
 Owner：「任務卡」命令層 shell（GYO2 重建主會話 local_cb825af5 開，HANDOFF `v8-arch-gyo2-1211-open-shell-and-sync-diff-cards`）。分支 `claude/gyo2-shell-module`（draft PR #497，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[shell-declaration.zh-Hant.md](../architecture/target/v2/shell-declaration.zh-Hant.md)（修訂 1）。

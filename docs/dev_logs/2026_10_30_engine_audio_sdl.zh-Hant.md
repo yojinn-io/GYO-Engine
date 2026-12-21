@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_engine_audio_sdl -->
 # Engine v8-engine-audio-sdl：SDL 輸出後端
 
 日期：2026-10-30。**完成**（本機 L1 與相關突變；四平台 CI 等 PR 線；Windows 的區塊大小未量）。計畫見 [audio 計畫](../architecture/plans/audio/README.md)，契約見 [audio.md](../architecture/audio.md)。

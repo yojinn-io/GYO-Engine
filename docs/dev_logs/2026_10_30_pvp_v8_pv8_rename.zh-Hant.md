@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_pvp_v8_pv8_rename -->
 # PvP v8：pv8-rename（proto 與套件改名為 v8）
 
 日期：2026-10-30。分支 `claude/pvp-v8-pv8-line`。計畫的檔位是 low｜Sonnet 5.5；實際由主會話（Opus 5.5）直接做，因為只有機械式的替換，交給子 agent 還要另外說明 prompt。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # pv7-design：pv7 契約的設計
 
 更新：2026-10-15。Owner：`object_fps_pvp`。**狀態：完成（2026-10-16，[交接](HANDOFF.md) D96）。** protocol-v7 定稿；PlayerInput／ActionBatch 加 Client 的 GYOP 序號作為診斷欄位；pv7-line 約 178～193 h（使用者接受 177～191 h，加上序號欄位的 1～2 h）。

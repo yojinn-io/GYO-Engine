@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_hitbox_shot_judge -->
 # PvP v8：v8-product-hitbox-shot-judge（S2：依部位判定）
 
 日期：2026-11-01（夜間，使用者睡眠中進行）。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5；同距規則、同 Tick 的放置與暫時動畫狀態交 xhigh 審查（宣告指定）。估時 5～7 h，實際約 3 h。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_09_gyo2_animation_animation_resolver -->
 # 2026-12-09 動畫 Profile 線 M2a：選擇端 Module `animation`（`v8-arch-gyo2-animation-profile` M2a `animation-resolver`）
 
 Owner：「任務卡」動畫 Profile 實作（GYO2 主會話 2026-12-08 開）。分支 `claude/gyo2-animation-profile-51a111`（PR #462，開向 `gyo2`）。實作 Opus 5.5／high。

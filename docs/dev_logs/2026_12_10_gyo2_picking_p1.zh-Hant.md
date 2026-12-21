@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_picking_p1 -->
 # 2026-12-10 picking P1：`picking` 函式庫（`v8-arch-gyo2-picking-p1`）
 
 Owner：「任務卡」GYO2 主會話開的卡（HANDOFF `v8-arch-gyo2-1210-open-picking-p1`，使用者原話「開卡」）。分支 `claude/gyo2-picking-p1-112ac4`（開向 `gyo2`，draft PR）。作者 Opus 5.5／high。宣告：[picking-p1-declaration](../architecture/target/v2/picking-p1-declaration.zh-Hant.md)（修訂 1）。

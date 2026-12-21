@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-platform-sdl -->
 # GYO SDL platform backend
 
 Owner: Engine (`engine/platform/sdl` → `GYO::PlatformSDL`, `engine/input/backend/sdl` → `GYO::InputBackendSDL`,

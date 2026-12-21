@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_03_pvp_v8_hit_gui_aim -->
 # PvP v8：v8-product-hit-gui-aim（P2：GUI 驗收工具瞄軀幹）
 
 日期：2026-11-01～11-03。分支 `claude/pvp-v8-after-pv8`。上段｜實装者 Opus 5.5／high。估時 2～4 h，實際約 6 h（含兩次停下、改用 Docker、找出 `aim()` 的競態）。

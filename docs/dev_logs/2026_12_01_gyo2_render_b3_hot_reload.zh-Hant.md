@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_01_gyo2_render_b3_hot_reload -->
 # 2026-12-01 渲染管線線 B3：熱重載（`v8-arch-gyo2-render-b3`）
 
 Owner：渲染管線線 B3 的卡片。分支 `claude/gyo2-render-b3`（從 `gyo2`），PR #403（base `gyo2`）。作者 Opus 5.5／high。宣告：[渲染管線宣告](../architecture/target/v2/render-pipeline-declaration.zh-Hant.md)第 20 節（實作補充第 20.12 節、審查與 L1 之後的處理第 20.13 節）。

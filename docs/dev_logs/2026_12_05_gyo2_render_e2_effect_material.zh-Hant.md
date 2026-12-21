@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_render_e2_effect_material -->
 # 2026-12-05 渲染管線線 E2 後續：效果自己的材質（`v8-arch-gyo2-render-e2-effect-material`）
 
 Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e2-effect-material`（從 `origin/gyo2` `751ef0b56`）。作者 Opus 5.5／high。宣告：[E 段小宣告](../architecture/target/v2/render-effects-declaration.zh-Hant.md)第 E.5.6 節（上段：效果的材質元件是公開介面）。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # windows-long-path：發行包解壓到深資料夾時開不了 shader（2026-10-25：D193 → L4（D195）→ 子決策定案（D196）→ 分工更正（D197）→ OS 子系統的 PLAN 核准（D198）：A1～A3 由 OS 子系統任務做，併進發行線 PR；P1～P5 由本會話在 A1～A3 完成後實作）
 
 發行線的第一批（INVENTORY `N-windows-max-path`）。唯讀調查，還沒有改任何程式。

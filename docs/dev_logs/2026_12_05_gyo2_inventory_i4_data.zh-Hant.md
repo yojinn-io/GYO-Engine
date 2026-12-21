@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_inventory_i4_data -->
 # 2026-12-05 容器與背包的穿戴格、「身上」的樹、存檔第 2 版與 wire 第 2 版（`v8-arch-gyo2-inventory-i4-data`）
 
 Owner：Object_FPS_PVP（GYO2 主會話開的 I4 統合卡）。分支 `claude/gyo2-inventory-i4-data`（開向 `gyo2`，PR #432）。模型／檔位：實作 Opus／high（實際 Opus 5.5）；審查 Opus／high（general-purpose）；純粹 Code Review Fable／high（`pure-code-reviewer`，報告自述 Fable 5.2）。

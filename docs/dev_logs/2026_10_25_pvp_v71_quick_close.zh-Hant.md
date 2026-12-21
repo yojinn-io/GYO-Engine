@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_25_pvp_v71_quick_close -->
 # PvP v7.1 quick-close：關閉 Client 不再卡在 /leave
 
 日期：2026-10-25。分支 `claude/pvp-v71-release`（PR #96）。

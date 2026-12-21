@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_01_pvp_v8_hitbox_shot_frame -->
 # PvP v8：v8-product-hitbox-shot-frame（S1：Client 的兩段換算抽成共用函式）
 
 日期：2026-11-01。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5。估時 2～3 h，實際約 1 h。

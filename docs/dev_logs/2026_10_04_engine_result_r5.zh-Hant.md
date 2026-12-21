@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_04_engine_result_r5 -->
 # Engine Assert／Result 統一 R5：ui_editor
 
 日期：2026-10-04。Owner：Tool（`tools/ui_editor`），連帶 `tests/ui_editor` 與 `tests/common/runtime_sdl`。

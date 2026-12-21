@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # v8-product-kernel-prep-detect 事前宣告
 
 更新：2026-11-12。Owner：`object_fps_pvp`（內容歸產品；執行者是架構師開的任務卡）。來源：交接卡 [kernel-prep](kernel-prep.zh-Hant.md) 第一批。出處：audit `docs/architecture/plans/kernel/audit.zh-Hant.md` §4.1、§3.4、§1.3；spec `docs/architecture/plans/kernel/spec.zh-Hant.md` G.4。

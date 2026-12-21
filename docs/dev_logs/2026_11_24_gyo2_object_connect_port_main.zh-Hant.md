@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_24_gyo2_object_connect_port_main -->
 # 2026-11-24 Object_Connect 移植實作第 1 段：主程式、輸入、資產（`v8-product-object-connect-port`）
 
 Owner：產品（Object_Connect）。GYO2 主會話開的任務卡（使用者「開 Object_Connect 移植實作 卡」）。分支 `claude/gyo2-object-connect-port-d5884a`（開向 `gyo2`）。作者 Opus 5.5／high。

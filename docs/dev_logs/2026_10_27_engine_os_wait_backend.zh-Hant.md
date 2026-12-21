@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_27_engine_os_wait_backend -->
 # Engine os-wait-backend：Waiter 的等待原語搬進 engine/os
 
 日期：2026-10-27。**完成本機與 L1**（`756073aa`）：macOS Intel 的 L2 通過（事前凍結的 12 項全部通過），xhigh 審查的發現已修，四平台 L1（run 40510515336）第 2 次通過（第 1 次是不相關測試的逾時，見下）。Windows 與 Linux 的 L2 等下一次實機。

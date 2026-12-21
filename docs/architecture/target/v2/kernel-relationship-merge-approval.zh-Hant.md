@@ -1,3 +1,4 @@
+<!-- batch: v2-kernel-relationship -->
 # 合併前核准：Kernel 的關係與父子（`v8-arch-gyo2-kernel-relationship`，子批 KR）
 
 更新：2026-11-23。**狀態：合併前核准（使用者 2026-11-23）。合併要使用者另外說「合併」。**

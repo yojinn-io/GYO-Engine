@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_mesh3d_held -->
 # 2026-11-25 Mesh3d 接作者持有的模型（`v8-arch-gyo2-mesh3d-held`）
 
 Owner：大地圖線的任務卡（大地圖 S1／S2 設計審查 S-6，主會話轉達使用者「S4 同步做」，`v8-arch-gyo2-big-map-s4-parallel`）。分支 `claude/gyo2-mesh3d-held`（開向 `gyo2`）。作者 Opus 5.5／high。

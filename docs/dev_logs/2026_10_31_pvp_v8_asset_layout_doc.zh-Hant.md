@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_asset_layout_doc -->
 # PvP v8：素材標準文件（v8-product-asset-layout-doc）
 
 日期：2026-10-31。分支 `claude/jolly-heisenberg-78148d`（從 master `3d5fe1a5`）。計畫：[asset-layout](../object_fps_pvp/plans/v8/asset-layout.md)。

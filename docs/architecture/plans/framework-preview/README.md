@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-preview -->
 # framework 的 3D 預覽元件（`v8-framework-preview-component`）
 
 更新：2026-11-05。Owner：framework（`framework/`）。卡片由架構師會話開出；批次代號照 PR #152 的計畫表

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_net_connect_target -->
 # 2026-11-25 連線目標跟著 World、socket 延後開（`v8-arch-gyo2-net-connect-target`）
 
 Owner：Engine（net Module）。PvP 移植實作卡（GYO2 主會話開的任務卡）做。作者 Opus 5.5／high。

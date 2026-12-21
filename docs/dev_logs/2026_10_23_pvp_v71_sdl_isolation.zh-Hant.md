@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_23_pvp_v71_sdl_isolation -->
 # PvP v7.1 sdl-isolation 產品側：產品、probe、產品測試不再直接呼叫 SDL
 
 日期：2026-10-21～23。分支 `claude/pvp-v71-sdl-isolation`，和 Engine 的 IP-3／IP-4 在同一個 PR [#85](https://github.com/yojinn-io/GYO-Engine/pull/85)（D29）。PR 尚未合併。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_04_tool_v8_render_offscreen -->
 # 工具 v8：v8-engine-render-offscreen
 
 日期：2026-11-04。分支 `claude/v8-tool-model-viewer-77f310`（PR #146），接在 `-core` 之後。

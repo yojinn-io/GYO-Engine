@@ -1,3 +1,4 @@
+<!-- batch: v2-sdl-extract -->
 # 合併前核准：Extract 的執行（`v8-arch-gyo2-sdl-extract`，SDL 線子批 R1a）
 
 件數の突き合わせ：該当なし（本批的判定沒有送出與收到的件數）。

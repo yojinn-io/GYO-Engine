@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-kernel -->
 # 事前宣告：`v8-arch-a6-revision`（spec A.6 修訂＋legacy 處置＋kernel DI 落 target）
 
 更新：2026-11-13。Owner：架構（架構師會話自寫）。**狀態：已核准（使用者 2026-11-13，側邊會話轉述）；修訂見文末〈停止條件 3 的處置〉。**

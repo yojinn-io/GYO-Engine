@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # v5 第 01 批：v4 基線、素材與測例清單
 
 日期：2026-09-28。Owner：`object_fps_pvp`。這是 v5 開發起點，**不是 v5 驗收**。

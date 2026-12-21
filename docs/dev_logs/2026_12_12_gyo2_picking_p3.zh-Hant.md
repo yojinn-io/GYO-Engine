@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_12_gyo2_picking_p3 -->
 # 2026-12-12 picking P3：UI backend 進 `world_ui`（`v8-arch-gyo2-picking-p3`）
 
 Owner：「任務卡」picking P3（GYO2 主會話開的卡）。分支 `claude/gyo2-picking-p3-69988a`（開向 `gyo2`，draft PR #507）。作者 Opus 5.5／high。宣告：[picking-p3-declaration](../architecture/target/v2/picking-p3-declaration.zh-Hant.md)（修訂 1）。

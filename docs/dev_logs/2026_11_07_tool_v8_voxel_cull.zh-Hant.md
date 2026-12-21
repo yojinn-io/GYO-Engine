@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_07_tool_v8_voxel_cull -->
 # 工具 v8：ve-cull（預覽的繪製距離與視錐剔除）
 
 日期：2026-11-07。分支 `claude/v8-tool-voxel-editor-measure`。上段（觸及 Engine 公開介面）。實作：主會話（Opus 5.5）。

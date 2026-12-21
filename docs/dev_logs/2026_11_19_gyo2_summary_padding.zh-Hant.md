@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_19_gyo2_summary_padding -->
 # World 摘要的 padding：先補 Kernel 的配發器，正式解法在第 4 批（`v8-arch-gyo2-summary-padding-a-then-c`）
 
 日期：2026-11-19。分支 `claude/gyo2-summary-padding`（從 `origin/gyo2` `eedc9a00`）。**狀態：未完全解決。** 這一批只做方案 A；正式解法是 Summary 改成逐型別雜湊（方案 C），排在第 4 批。

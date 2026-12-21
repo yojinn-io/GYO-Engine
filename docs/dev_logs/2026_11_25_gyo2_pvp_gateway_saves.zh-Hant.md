@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_pvp_gateway_saves -->
 # 2026-11-25 PvP Gateway 移植第 4 段：Match 讀寫存檔（`v8-product-pvp-gateway`）
 
 Owner：Object_FPS_PVP（產品）。GYO2 主會話開的任務卡（PvP Gateway 移植）。作者 Opus 5.5／high。疊在第 3 段（PR #339）上。

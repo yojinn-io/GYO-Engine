@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v6 -->
 # 第 17 批：聯機測試準備（地圖與日誌）
 
 狀態：**完成**。PR [#65](https://github.com/yojinn-io/GYO-Engine/pull/65) 已合併（master `c7d6dd3`）；2026-10-08 LAN 聯機測試完成，結果見[驗收狀態](ACCEPTANCE_STATUS.md)的「LAN 聯機測試」（分支 `claude/pvp-v6-batch17` 自 `acbebc9`，第 14a 批之後）。使用者決定見 [HANDOFF](HANDOFF.md) 的 D25。

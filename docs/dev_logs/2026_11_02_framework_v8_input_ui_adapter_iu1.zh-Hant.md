@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_02_framework_v8_input_ui_adapter_iu1 -->
 # IU-1：framework 核心的 Input→Ui adapter 與 ImGui 綁定交出的輸入（v8-input-ui-adapter）
 
 日期：2026-11-02。分支 `claude/v8-input-ui-adapter`，底是 master `d03c01e2`（PR B #134 合併後）。

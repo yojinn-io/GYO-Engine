@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-big-map -->
 # 大地圖 engine-map：事前宣告（`v8-arch-big-map-engine-map`）
 
 更新：2026-11-06。Owner：Engine（`GYO::VoxelMesh`、新 `GYO::MapMarkers`、`GYO::Collision`、`GYO::Base` 的一個標頭）。

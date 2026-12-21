@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_16_gyo2_nested_schedule -->
 # 獨占 World 的 System 可以跑一張 schedule（`v8-arch-gyo2-nested-schedule`，K0）
 
 日期：2026-11-16。分支 `claude/gyo2-nested-schedule-381f0f`（從 `gyo2` `3743eaa8` 開出）。PR [#239](https://github.com/yojinn-io/GYO-Engine/pull/239)（目標 `gyo2`）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_29_pvp_v71_player_v19_nailer -->
 # PvP v7.1：人物換成 Player_V19、第一人稱換成 nailer_v2
 
 日期：2026-10-28～29。分支 `claude/pvp-player-v19`（從 master `5d688aaf`）。要併進 v7.1 發行線、一起進 lan15 測試；合併與 L1 派發由 v7.1 主會話處理。

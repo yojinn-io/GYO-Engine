@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_engine_audio_control_baseline -->
 # 2026-10-31 控制層重建前的基準（`v8-engine-audio-control-baseline`）
 
 Owner：Engine（`GYO::Audio`）。計畫：[CONTROL](../architecture/plans/audio/CONTROL.md)「分批」。

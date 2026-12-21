@@ -1,3 +1,4 @@
+<!-- batch: v2-ci-warning-gate -->
 # L1 的警告關卡：事前宣告（`v8-arch-gyo2-ci-warning-gate`）
 
 任務卡，2026-11-29。**2026-11-29 使用者在 side chat 審第 10 節：Q1～Q4 都「照建議」**（主會話轉來，記在 gyo2 HANDOFF 75bdee29 的 `v8-arch-gyo2-ci-warning-gate-q1`～`-q4`）。**2026-11-29 使用者在主會話核准動工**（「#384 #389 核准，動工」；HANDOFF 575a37c3 `v8-arch-gyo2-ci-warning-gate-approved`），第 1 節的基準清單一起確認。作者 Opus 5.5／high，不開子 agent。

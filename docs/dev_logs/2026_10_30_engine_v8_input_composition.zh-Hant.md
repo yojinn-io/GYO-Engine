@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_engine_v8_input_composition -->
 # Engine v8：v8-engine-input-composition（輸入法的組字事件、輸入區域、平台選項）
 
 日期：2026-10-30。分支 `claude/v8-tool-ui-ime-observe`。檔位 high，引擎 Opus 5.5。估 6～10 h，實際約 1 h。由工具線做（使用者決定，`v8-tool-ime-input-delta`）。

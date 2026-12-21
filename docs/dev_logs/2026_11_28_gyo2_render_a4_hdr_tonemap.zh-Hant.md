@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_28_gyo2_render_a4_hdr_tonemap -->
 # 2026-11-28 渲染管線線 A4：HDR 與 tonemapping（`v8-arch-gyo2-render-a4`）
 
 Owner：渲染管線線的卡片。分支 `claude/gyo2-render-a4`（從 `claude/gyo2-render-a` 的 `859258d6`，PR #370 的 head；之後 merge 回 `claude/gyo2-render-a`）。作者 Opus 5.5／high（子 Agent）。宣告：[渲染管線宣告](../architecture/target/v2/render-pipeline-declaration.zh-Hant.md)第 16 節（A4 小宣告）；render 頁第 2、3、4、8.2 節、RD-4、RD-11、新 RD-13、RC-RD 3；相機頁的更新行；SDL 頁第 7 節。A3（除錯標記與計時）同時在另一個工作樹做，本批沒有碰它的範圍；宣告第 15 節留給 A3。

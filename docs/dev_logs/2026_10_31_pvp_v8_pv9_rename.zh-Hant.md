@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_pv9_rename -->
 # PvP v8：pv9-rename（proto 與套件改名為 v9）
 
 日期：2026-10-31。分支 `claude/pvp-v8-after-pv8`。計畫的檔位是 low｜Sonnet 5.5；照 pv8-rename 的先例由主會話（Opus 5.5）直接做：只有機械式的替換，交給子 agent 還要另外說明 prompt。估時 1～2 h，實際約 40 分鐘。

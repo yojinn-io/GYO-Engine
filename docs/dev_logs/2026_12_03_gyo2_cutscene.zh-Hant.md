@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_03_gyo2_cutscene -->
 # 2026-12-03 過場的機制（`v8-arch-gyo2-cutscene`）
 
 Owner：GYO2 主會話開的任務卡（過場）。分支 `claude/gyo2-cutscene-ca25f2`（開向 `gyo2`，PR #416）。模型／檔位：宣告與實作 Opus／high（實際是 Opus 5.5）。

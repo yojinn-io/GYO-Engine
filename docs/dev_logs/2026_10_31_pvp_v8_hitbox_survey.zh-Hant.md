@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_hitbox_survey -->
 # PvP v8：v8-product-hitbox-survey（正式玩家對 v2 的 11 段 hurt region 的量測）
 
 日期：2026-10-31。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5。估時 3～5 h，實際約 2 h。

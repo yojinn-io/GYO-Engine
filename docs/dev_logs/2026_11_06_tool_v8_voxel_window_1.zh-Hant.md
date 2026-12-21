@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_06_tool_v8_voxel_window_1 -->
 # 工具 v8：v8-tool-voxel-window-1（Goxel 式的視窗：區塊化預覽與存檔、模式×工具、標記）
 
 日期：2026-11-06。分支 `claude/v8-tool-voxel-map-window`（PR #158；master 已 merge 進來，`9c2a2479`）。上段。

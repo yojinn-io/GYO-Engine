@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_23_gyo2_sdl_t_text -->
 # SDL 線子批 T：text Module（`v8-arch-gyo2-sdl-t`）
 
 日期：2026-11-23。分支 `claude/gyo2-sdl-t-text`（從 `gyo2` 545b5a67），draft PR #297。**狀態：實作完成，等合併前核准**（[合併前核准頁](../architecture/target/v2/text-merge-approval.zh-Hant.md)）。

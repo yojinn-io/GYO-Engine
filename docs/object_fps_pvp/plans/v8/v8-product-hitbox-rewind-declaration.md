@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 # v8-product-hitbox-rewind 事前宣告（草稿，待使用者核准）
 
 更新：2026-11-09。Owner：`object_fps_pvp`。rewind-line 的最後一批（[hitbox-plan](hitbox-plan.md) §8；契約 [protocol-v9](../../protocol-v9.zh-Hant.md) §5、§7）。

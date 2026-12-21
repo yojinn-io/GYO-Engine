@@ -1,3 +1,4 @@
+<!-- batch: v2-net-module -->
 # 合併前核准：網路 Module PR-1（`v8-arch-gyo2-net-module`）
 
 - PR：#275（base `gyo2`）。

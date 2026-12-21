@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_01_gyo2_weapon_switch -->
 # 2026-12-01 換槍與 Patchwood AK（`v8-arch-gyo2-weapon-switch`）
 
 Owner：「任務卡」換槍 #384（主會話 2026-12-01 開，接手原武器套用卡的 PR #384）。分支 `claude/gyo2-weapon-switch`（PR #384，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[weapon-switch-declaration.zh-Hant.md](../architecture/target/v2/weapon-switch-declaration.zh-Hant.md)（核准 head `b9dfeb4e`；動工前的對照與決定在第 0.6 節）。

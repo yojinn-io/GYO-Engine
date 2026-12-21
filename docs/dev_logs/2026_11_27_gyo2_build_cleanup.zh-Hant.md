@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_27_gyo2_build_cleanup -->
 # 2026-11-27 建置層清理（`v8-arch-gyo2-build-cleanup`）
 
 Owner：建置層（GYO2 主會話轉來，任務卡）。作者 Opus 5.5／high。

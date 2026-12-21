@@ -1,3 +1,4 @@
+<!-- batch: 2026_09_24_object_fps_pvp -->
 # 2026-09-24：Object_FPS_PVP 聯網 MVP
 
 ## 目的

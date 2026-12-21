@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_inventory_i4_search -->
 # 2026-12-10 翻找：E 開始搜、逐件翻出、只給翻出的人看（`v8-arch-gyo2-inventory-i4-search`）
 
 Owner：Object_FPS_PVP（GYO2 主會話開的 I4-search 任務卡）。分支 `claude/gyo2-inventory-i4-search-115668`（開向 `gyo2`，draft PR #475）。模型／檔位：實作 Opus／high（實際 Opus 5.5）。

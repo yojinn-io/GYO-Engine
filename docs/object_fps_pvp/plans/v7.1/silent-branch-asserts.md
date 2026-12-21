@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # silent-branch-asserts：無聲分支的列點（HEAD `0681463`；2026-10-24 使用者決定，D180）
 
 日期：2026-10-24。after-re-evaluate 的第一批（INVENTORY `N-silent-branches-assert`）。PR #95，分支 `claude/pvp-v71-system-observe-test`。

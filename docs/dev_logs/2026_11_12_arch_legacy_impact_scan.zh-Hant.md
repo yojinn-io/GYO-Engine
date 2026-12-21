@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_12_arch_legacy_impact_scan -->
 # 架構 v8：`v8-arch-legacy-impact-scan`（舊架構文件對新架構的影響掃描）
 
 日期：2026-11-12。Owner：架構（架構師會話開出的任務卡；子會話執行）。分支 `claude/arch-legacy-impact-scan`（自 origin/master `c3ce8e9f` 開、rebase 到 `53ead000`）。模型／檔位：主體 Fable 5.1／high；對抗複核 Opus／high（只讀）。

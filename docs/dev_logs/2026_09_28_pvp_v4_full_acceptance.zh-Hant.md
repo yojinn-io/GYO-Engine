@@ -1,3 +1,4 @@
+<!-- batch: 2026_09_28_pvp_v4_full_acceptance -->
 # PvP v4 完整驗收與穩定基線
 
 日期：2026-09-28。Owner：`object_fps_pvp`。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_30_tool_v8_ui_editor_clipboard_nudge -->
 # 工具 v8：v8-tool-ui-editor-clipboard、v8-tool-ui-editor-nudge（複製貼上、方向鍵微調、Alt／Shift 縮放）
 
 日期：2026-10-30。分支 `claude/v8-tool-ui-editor-small`（切自 master `e31dfdf4`）。檔位 high／medium，引擎 Opus 5.5。估 3～5 h＋2～3 h，兩批合計實際約 1 h。

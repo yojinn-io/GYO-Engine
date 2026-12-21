@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_engine_audio_control_plan -->
 # 2026-10-31 音效控制層重建的計畫（`v8-engine-audio-control-plan`）
 
 Owner：Engine（`GYO::Audio`）。計畫：[CONTROL](../architecture/plans/audio/CONTROL.md)。狀態：草稿，等使用者核准。

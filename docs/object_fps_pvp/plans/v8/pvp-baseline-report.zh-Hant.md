@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v8 -->
 件数の突き合わせ：一致（四組都一致。重放：每次重複的計時次數 golden-match 11,520／golden-host 3,300／long4 3,600 固定、37 個 digest 每次都等於 fixture、long4 digest 全同；真實行程：本機白天 5 場、本機安靜 10 場、容器 10 場，每場 61 個統計視窗逐窗「advance 次數＝overrun 次數＝wake 次數」，破口 0，Advance 數對 60 Hz 期望的比值 0.998～1.000；載入、冷啟動每組 10／10 exit 0）
 
 # v8-product-pvp-baseline 報告：今天的 Match 量多少

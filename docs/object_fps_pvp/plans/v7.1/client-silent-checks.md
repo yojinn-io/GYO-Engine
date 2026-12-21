@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # client-silent-checks：Client 的再檢查與「應為 0」的分支（HEAD `831ccd9`；2026-10-24 使用者決定，D183）
 
 日期：2026-10-24。D181 新增的批次，處理 [silent-branch-asserts.md](silent-branch-asserts.md) 第 8 節的 K1～K4。PR #95，分支 `claude/pvp-v71-system-observe-test`。

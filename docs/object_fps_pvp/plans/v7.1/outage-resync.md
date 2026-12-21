@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7.1 -->
 # outage-resync：斷線恢復＝重新對時（C13 (b)＋UDP 中斷狀態）
 
 - 狀態：**核准**（v7.1 D172，2026-10-23：第 8 節的 D-1～D-14 全部照建議）。`gate-characterize`（D173）：T_int＝0.5 s、N_o＝20 Tick、D-15＝(a)。`gate-contract`（D174）：條文核准。D-13 在 L2 前另行宣告核准。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_15_gyo2_funnel_check -->
 # 漏斗工具的對抗檢查與區規則（`v8-arch-gyo2-funnel-check`）
 
 日期：2026-11-14～15。分支 `gyo2`。PR [#229](https://github.com/yojinn-io/GYO-Engine/pull/229)（合併 `5d01b6f5`）；後續 PR #233。

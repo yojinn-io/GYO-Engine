@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_07_tool_v8_voxel_feel_survey -->
 # 工具 v8：ve-feel-survey（手感調查）
 
 日期：2026-11-07。分支 `claude/v8-tool-voxel-editor-measure`。下段（只量不改）。實作：主會話（Opus 5.5）。

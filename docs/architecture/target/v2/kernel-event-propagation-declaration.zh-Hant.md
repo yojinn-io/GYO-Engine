@@ -1,3 +1,4 @@
+<!-- batch: v2-kernel-event-propagation -->
 # 事前宣告：Kernel 推送式事件沿關係傳播（`v8-arch-gyo2-kernel-event-propagation`）
 
 **修訂 1**（2026-12-10；修訂 0 的敵對式檢查的處理在第 13 節）。Owner：「研究卡」Kernel 事件傳播（GYO2 主會話開，回報主會話）。分支 `claude/gyo2-kernel-event-propagation-9241d9`，PR #481（draft，開向 `gyo2`；研究頁、本宣告與之後的實作同一條功能線、同一張 PR）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_08_gyo2_inventory_i4_move -->
 # 2026-12-08 物品的搬動：一個漏斗、請求與冪等、背包裡的可見性（`v8-arch-gyo2-inventory-i4-move`）
 
 Owner：Object_FPS_PVP（GYO2 主會話開的 I4-move 任務卡）。分支 `claude/gyo2-inventory-i4-move-d32aa4`（開向 `gyo2`，draft PR #450）。模型／檔位：實作 Opus／high（實際 Opus 5.5）；設計審查 Opus／high（general-purpose）；純粹 Code Review Fable／high（`pure-code-reviewer`）。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_12_gyo2_picking_p4 -->
 # 2026-12-12 picking P4：一般 `gyo.ui` 的指標走 picking（`v8-arch-gyo2-picking-p4`）
 
 Owner：「任務卡」picking P4（GYO2 主會話開的卡）。分支 `claude/gyo2-picking-p4-a0434a`（開向 `gyo2`，draft PR #509）。作者 Opus 5.5／high。宣告：[picking-p4-declaration](../architecture/target/v2/picking-p4-declaration.zh-Hant.md)（修訂 1）。

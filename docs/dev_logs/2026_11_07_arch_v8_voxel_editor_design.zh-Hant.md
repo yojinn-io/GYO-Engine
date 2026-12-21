@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_07_arch_v8_voxel_editor_design -->
 # 架構 v8：voxel 地圖編輯器下一階段的設計稿（架構師支援卡）
 
 日期：2026-11-07。分支 `claude/v8-arch-voxel-editor-design`（切自 origin/master `b2781ab7`）。docs-only。

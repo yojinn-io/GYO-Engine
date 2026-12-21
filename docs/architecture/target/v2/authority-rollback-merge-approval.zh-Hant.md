@@ -1,3 +1,4 @@
+<!-- batch: v2-authority-rollback -->
 # 合併前核准：權威 Module＋回滾 Module（`v8-arch-gyo2-authority-rollback`）
 
 件數の突き合わせ：該当なし（本批的判定沒有送出與收到的件數；判定 5 的量測是「件數的突き合わせ：一致」，見第 1 節與 dev_log）。

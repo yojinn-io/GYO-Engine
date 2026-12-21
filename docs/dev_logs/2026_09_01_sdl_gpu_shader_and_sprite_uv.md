@@ -1,3 +1,4 @@
+<!-- batch: 2026_09_01_sdl_gpu_shader_and_sprite_uv -->
 # 為何拆出 SDL_GPU HLSL，並在 Sprite 邊界修正貼圖方向
 
 > Historical record: this document preserves the implementation, commands and results from its original date. Paths and ownership may predate the current architecture; use [the current architecture](../architecture.md) and [build guide](../creating_apps.md) for present instructions. These results do not validate later revisions.

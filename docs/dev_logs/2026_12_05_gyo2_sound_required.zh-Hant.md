@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_05_gyo2_sound_required -->
 # 2026-12-05 音效設定與音效 loader 的寫死必填（`v8-arch-gyo2-sound-required`）
 
 Owner：「任務卡」音效補齊的下一批（主會話 2026-12-04 轉來寫死必填審查的 G4、E4）。分支 `claude/gyo2-sound-required`（PR #435，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[sound-required-declaration.zh-Hant.md](../architecture/target/v2/sound-required-declaration.zh-Hant.md)。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_07_tool_v8_voxel_scale_measure -->
 # 工具 v8：ve-scale-measure（1 km² 合成圖的量測）
 
 日期：2026-11-07。分支 `claude/v8-tool-voxel-editor-measure`（從 PR #169 `1d2f9ffc` 切出）。下段。實作：主會話（Opus 5.5／medium）。

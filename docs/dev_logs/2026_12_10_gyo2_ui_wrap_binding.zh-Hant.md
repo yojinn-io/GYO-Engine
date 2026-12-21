@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_10_gyo2_ui_wrap_binding -->
 # 2026-12-10 gyo.ui 的文字換行，元素的顯示、位置由 binding 決定，框依內容決定大小（`v8-arch-gyo2-ui-wrap-binding`）
 
 Owner：「任務卡」GYO2 主會話開的卡（#471 第 6 節的「卡 2」）。分支 `claude/gyo2-ui-wrap-binding-a584e2`（開向 `gyo2`，PR #472）。實作 Opus 5.5／high。宣告：[ui-wrap-binding-declaration](../architecture/target/v2/ui-wrap-binding-declaration.zh-Hant.md)（修訂 5）。

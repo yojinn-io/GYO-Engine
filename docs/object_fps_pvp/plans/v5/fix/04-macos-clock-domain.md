@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # 04 macOS 上 Python 與 C++ 單調時鐘不一致
 
 狀態：**已解決**。2026-10-01發現並修正，2026-10-02以不計次單案確認。Owner：`object_fps_pvp`（驗收器`build/acceptance/object_fps_pvp`）。

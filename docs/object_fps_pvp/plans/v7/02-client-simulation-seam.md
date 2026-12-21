@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v7 -->
 # 第 02 批：ClientSimulation 接縫（行為不變）
 
 狀態：**完成**，隨 P1a 的 PR [#70](https://github.com/yojinn-io/GYO-Engine/pull/70) 合併（`f3d176d`，2026-10-08）。（先前：）**實作與 L1 完成**（2026-10-08，分支 `claude/pvp-v7-p1a`，自 master `a7cba38`）。PR 線 P1a（02、03a；第 03 批依 D40 移到 P1b），PR 在第 03a 批之後開。紀錄見[交接](HANDOFF.md)的「第 02 批進度」。

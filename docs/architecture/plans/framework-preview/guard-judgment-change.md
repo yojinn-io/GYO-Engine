@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-plans-framework-preview -->
 # 守衛的判定變更（`v8-framework-preview-guard`，AGENTS.md §14.4）
 
 更新：2026-11-05。批次 `v8-framework-preview-component`。兩個守衛都是 Design Invariants 的守衛，所以不論有沒有放寬面，

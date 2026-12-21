@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_04_tool_v8_model_viewer_preview -->
 # 工具 v8：v8-tool-model-viewer-preview
 
 日期：2026-11-04。分支 `claude/v8-tool-model-viewer-77f310`（PR #146），接在 `v8-engine-sdl-renderer-texture` 之後。

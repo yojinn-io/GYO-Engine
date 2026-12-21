@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_pvp_v8_anim_authority_wire -->
 # PvP v8：v8-product-anim-authority-wire（A3：動畫狀態上 wire）
 
 日期：2026-10-31。分支 `claude/pvp-v8-after-pv8`。檔位 high｜Opus 5.5。估時 5～7 h，實際約 2.5 h。

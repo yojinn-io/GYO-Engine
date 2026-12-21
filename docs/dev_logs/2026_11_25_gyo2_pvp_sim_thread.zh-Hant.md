@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_pvp_sim_thread -->
 # 2026-11-25 PvP Client 拆成 Sim／Frame／Render（`v8-product-pvp-port-sim-thread`，第 4 段遊戲部分）
 
 Owner：產品（`games/object_fps_pvp`）。PvP 移植實作卡（GYO2 主會話開的任務卡）做。作者 Opus 5.5／high。

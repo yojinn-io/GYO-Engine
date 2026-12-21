@@ -1,3 +1,4 @@
+<!-- batch: 2026_10_31_engine_audio_windows_blocks -->
 # Engine v8-engine-audio-windows-blocks：Windows 的輸出區塊與回呼間隔（只量測）
 
 日期：2026-10-31。**完成**（只量測與記錄，沒有改程式）。計畫見 [audio 計畫](../architecture/plans/audio/README.md)，契約見 [audio.md](../architecture/audio.md)。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_14_gyo2_mechanism_skeleton -->
 # GYO2 重建：機制的骨架跑通（`v8-arch-rebuild`）
 
 日期：2026-11-14。Owner：架構（GYO2 重建會話）。分支 `claude/gyo2-mechanism`（從 `claude/gyo2-r0b-delete` 切出，含刪除舊實現的那些 commit）。決定與經過：[kernel HANDOFF](../architecture/plans/kernel/HANDOFF.md) 的 `v8-arch-gyo2-*` 各列。

@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_01_gyo2_ci_download_retry -->
 # 2026-12-01 CI 下載的重試與快取（`v8-arch-gyo2-ci-download-retry`）
 
 Owner：CI（GYO2 重構主會話開的任務卡）。分支 `claude/gyo2-ci-download-retry`（開向 `gyo2`，draft PR #408）。模型／檔位：Opus 5.5／主會話繼承（沒有開子 agent）。

@@ -1,3 +1,4 @@
+<!-- batch: old-object_fps_pvp-plans-v5 -->
 # 03 A1 對偶發掉幀敏感（Starvation 重設；55–58 FPS vsync）
 
 狀態：**已解決（已被[08](./08-a1-clock-drift.md)取代：2026-10-02實作與CPU驗證完成（PR #11）；第03批結案驗收通過）**（原為已知問題；根因與處理見下節「根因更新」及[08](./08-a1-clock-drift.md)）。Owner：`object_fps_pvp`。

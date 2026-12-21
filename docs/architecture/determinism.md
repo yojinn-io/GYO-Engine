@@ -1,3 +1,4 @@
+<!-- batch: old-architecture-determinism -->
 # Determinism
 
 > **Legacy** (current-state record; `v8-arch-docs-legacy`, 2026-11-12). Design authority is [`docs/architecture/target/`](target/README.md). This document takes only two kinds of updates: the current state of code that still exists, and Design Invariants that tests still guard. Existing code is bound by this document's Design Invariants; new code (from `engine/kernel` on) by target. Target design: [`target/determinism.md`](target/determinism.md); it replaces this document when the migration batch completes (the batch is set by `v8-arch-migration-plan`).

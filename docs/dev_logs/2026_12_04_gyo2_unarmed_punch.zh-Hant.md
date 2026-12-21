@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_04_gyo2_unarmed_punch -->
 # 2026-12-04 空手揮拳 第 0～3 步、第一人稱事件表與拳頭的第一人稱片段（`v8-arch-gyo2-unarmed-punch`）
 
 Owner：「任務卡」空手揮拳（主會話 2026-11-30 開）。分支 `claude/gyo2-unarmed-punch`（PR #397，開向 `gyo2`，draft）。作者 Opus 5.5／high。宣告：[unarmed-punch-declaration.zh-Hant.md](../architecture/target/v2/unarmed-punch-declaration.zh-Hant.md)（修訂 12 核准、修訂 13 照使用者已定的方向直接做）。

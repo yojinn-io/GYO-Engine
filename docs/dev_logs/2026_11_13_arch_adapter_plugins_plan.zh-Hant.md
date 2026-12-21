@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_13_arch_adapter_plugins_plan -->
 # 2026-11-13 `v8-arch-adapter-plugins-plan`：外部組件改成 adapter plugin 的規劃
 
 Owner：架構（架構師會話）。只動 `docs/`。宣告：`docs/architecture/plans/kernel/adapter-plugins-plan-declaration.zh-Hant.md`（使用者核准）；規劃稿：`docs/architecture/plans/kernel/adapter-plugins-plan.zh-Hant.md`。

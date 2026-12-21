@@ -1,3 +1,4 @@
+<!-- batch: 2026_11_25_gyo2_net_order_mutations -->
 # 2026-11-25 同一 endpoint 重連先驗再換、整理 stale 突變（`v8-arch-gyo2-net-order-mutations`）
 
 Owner：Engine（net）＋突變清單。GYO2 主會話開的小卡做。作者 Opus 5.5。

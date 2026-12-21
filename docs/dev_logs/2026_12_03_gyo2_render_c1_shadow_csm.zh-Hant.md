@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_03_gyo2_render_c1_shadow_csm -->
 # 2026-12-03 渲染管線線 C1：方向光的 cascaded shadow map（`v8-arch-gyo2-render-c1`）
 
 Owner：渲染 C 段的任務卡。分支 `claude/gyo2-render-c-f1beec`（從 `gyo2`），PR #417（base `gyo2`）。作者 Opus 5.5／high。宣告：[C 段小宣告](../architecture/target/v2/render-c-shadow-environment-declaration.zh-Hant.md)第 1、2 節（實作補充第 2.9 節）。
