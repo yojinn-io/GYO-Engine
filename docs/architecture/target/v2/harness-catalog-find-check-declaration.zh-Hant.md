@@ -305,3 +305,10 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 
 - 使用者原話：「照建議，Q1 選 B、Q2 選 A，核准動工」（主會話轉）。依據：修訂 2（`7199446ec`）。
 - Q1-B：`ci_scope` 不把清單當文件（第 6 節、10.2）。Q2-A：`authority_scan` 改 repo 根目錄基準（第 5 節、10.3）。
+
+### 修訂 3（2026-12-22，實作時的增減；詳細在 dev_log〈和宣告不同的地方〉）
+
+- 第 8 節：git 程序 4 個（多一次 `rev-parse`，訊息才印得出 HEAD 的 sha）。
+- 第 10.2 節：`ci_scope.py` docs-increment 的訊息「outside docs/」不改（現有測試斷言這段文字，停止條件 5）；登記〈後續小事〉候選。
+- 第 10.4 節：條款突變 11 條（加 `cf-field-unchecked`、`cf-not-utf8-unnamed`）；「未追蹤的清單不讀」由單元測試守，沒有突變。
+- 第 10.1.1 節的掃描：第一版腳本把 `test_catalog_finds.py` 也當成跑檢查本體，誤報 10 條；改成比對檔名，結果 0 條。
