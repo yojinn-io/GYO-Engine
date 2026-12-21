@@ -66,6 +66,9 @@
 - `test_container_run.py` 補 5 條（自前 runner 排除並列出、`change` 的 plan 帶自動產生的清單、重跑帶著它、seed 寫進 checkout、`origin/HEAD` 有沒有設）；`test_run_ledger.py` 補 7 條（`operator`／`line_sha`、清單的 `name`、`--changed-since` 的挑選、選不出來時是 baseline 錯誤、和 `--only` 互斥、`changed_since` 本身兩條）。
 - 審查後：`test_catalogs.py`（新：清單的判定、`catalogs_at`、自備 runner、doctest 篩選、`default_base_ref`）；`test_selection.py` 補 F1、F2、S1、Q10、Q11、Q12、`line_share`、settings 檢查、File API 回覆解析的測試；`test_run_ledger.py` 的選取改成讀真的選取檔；`test_container_run.py` 補「送進容器的模組」「容器的選取用 linux」，自備 runner 的測試不再依賴本 repo 的清單。
 - 全部：`python3 -B -m unittest discover -s tests/common/mutation -p 'test_*.py'`，Mac 上 227 條通過；Q9-A 之後 229 條，merge master 之後在 Mac 上 229 條通過。上面的缺陷修好之後 230 條（多了 `Closing`），Mac 上通過；`TMPDIR` 設成名稱含反斜線的目錄也是 230 條通過。CTest 拆成每個模組一個（`mutation.<module>`）。
+- L1（run 50871677066，`fe980bb50`）：Windows 388／388 通過（log 是 `l1-windows-50871677066.log`），`mutation.<module>` 8 個都通過。各模組在 Windows 上的耗時：`selection` 61.54 s、`ledger` 15.89 s、`container_run` 4.56 s、`catalogs` 1.35 s、`builds` 1.15 s、`run_ledger` 0.95 s、`case_filters` 0.20 s、`find_replace` 0.16 s。最慢的 `selection` 約用掉上限 120 s 的一半；比上面估計的 88 s 快，差在哪裡沒有查。macOS 通過。通過的測試 ctest 不印輸出，所以 Windows 上 ResourceWarning 是否消失，L1 看不到；Mac 上已確認沒有。
+  - 同一個 run 的 Linux 第 1 次嘗試失敗，失敗的只有 `build.ci.plugin_removal`（`test_copy_removes_the_family_and_the_products_that_carry_it` 裡 `git worktree add` 回傳 128；log 是主 checkout 的 `l1-linux-50871677066.log`）。本批沒有改 `plugin_removal` 和它的測試，同一條分支的前兩輪 L1（50839912524、50852046230）Linux 上這條都通過。主會話重跑失敗的 job，第 2 次嘗試通過（`build.ci.plugin_removal` Passed 1.12 s），CI gate 綠。判為偶發，原因未查明：`git` 的 stderr 被 `capture_output` 收走，沒有留下（見〈後續小事〉）。
+- 這次改動（`f9b34cc41..fe980bb50`）的選取：21 條，全在測試層（`selection-fe980bb50.json`、`this-branch-select-fe980bb50.txt`），Mac 上 21／21 killed（`runner-mac-fe980bb50.jsonl`、`.log`）。上一次加速的改動（`980d8a736..f9b34cc41`）也是 21 條，Mac 上 21／21 killed（`runner-mac-f9b34cc41.*`）。
 
 ### 5.2、5.3 重放（`replay.py`，輸出 `replay*-snapshot.txt`、`replay-<base>-<head>-snapshot-183ab3bd9.json`）
 
@@ -131,6 +134,8 @@
 
 - **`PathUtils.cpp` 的兩條漏測**（5.7）：磁碟代號 `Z`（`IsAlpha` 的上界），和長度 1、後面接著 `:` 的 `string_view`。觸發條件：下次動 `engine/core/io/src/path/`。
 - **沒有檢查「每條清單條目的 `find` 在 head 剛好出現一次」**：改了程式卻沒改清單的 PR 照樣合併，要等下次選取碰到才報錯（下面那 5 條就是這樣過期的）。觸發條件：下次動清單的檢查（`find_replace.py` 或 L1 的清單驗證）。
+
+- **`plugin_removal` 的 git 錯誤要把 stderr 印出來**（5.1 的 Linux 偶發）：`build/ci/common/plugin_removal.py:85` 的 `git()` 用 `capture_output=True` 加 `check=True`，失敗時 `CalledProcessError` 帶著 stderr 卻沒有印出，L1 的 log 只看得到「回傳 128」，偶發的原因查不到。觸發條件：下次動 `plugin_removal.py`，或這條再失敗一次時。
 
 ## HEAD 上 `find` 對不到的清單條目（本批改寫；主會話 12-22 同意）
 
