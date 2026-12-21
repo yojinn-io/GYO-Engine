@@ -7,7 +7,6 @@ import json
 import os
 import sys
 import tempfile
-import types
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -226,7 +225,9 @@ class MainWritesTheLedger(unittest.TestCase):
         self.assertTrue(all(line["catalog"] == path.as_posix() and len(line["catalog_sha256"]) == 64
                             and line["build"] == "test" for line in lines))
 
-    def run_main(self, catalog, *arguments, picked=None):
+    def run_main(self, catalog, *arguments, chosen=None):
+        """Run the runner on a catalog of two mutants (a and b); `chosen`, a selection file's content, is written
+        out and named for "{selection}" in the arguments."""
         mutants = [{"id": "a", "file": "tests/common/mutation/README.md", "find": "\u0000none\u0000", "replace": "",
                     "expect": ".", "command": ["{python}", "-c", ""]},
                    {"id": "b", "file": "tests/common/mutation/README.md", "find": "\u0000none\u0000", "replace": "",
@@ -236,56 +237,32 @@ class MainWritesTheLedger(unittest.TestCase):
             build.mkdir()
             (build / "CMakeCache.txt").write_text("", encoding="utf-8")
             path.write_text(json.dumps({**catalog, "mutants": mutants}), encoding="utf-8")
+            selection_file = Path(root) / "selection.json"
+            selection_file.write_text(json.dumps(chosen or {}), encoding="utf-8")
+            arguments = [str(selection_file) if a == "{selection}" else a for a in arguments]
             out = io.StringIO()
             with mock.patch.object(sys, "argv", ["run_mutations.py", "--build-dir", str(build), "--catalog",
                                                  str(path), "--ledger", str(ledger), *arguments]), \
-                    mock.patch.object(run_mutations, "changed_since", return_value=picked) as selecting, \
                     redirect_stdout(out):
                 status = run_mutations.main()
-            return status, (records(ledger) if ledger.exists() else []), selecting
+            return status, (records(ledger) if ledger.exists() else []), out.getvalue()
 
     def test_a_catalog_with_a_name_is_recorded_under_it(self):
         _, lines, _ = self.run_main({"name": "auto"})
         self.assertEqual({line["catalog"] for line in lines}, {"auto"})
 
-    def test_changed_since_runs_what_the_selection_picks_for_this_catalog(self):
-        status, lines, selecting = self.run_main({"name": "auto"}, "--changed-since", "abc", "--clause", "d 1",
-                                                 picked={"b": ["line: f.cpp:3"]})
+    def test_a_selection_file_runs_what_it_chose_for_this_catalog_and_nothing_is_selected_again(self):
+        chosen = {"base": "b" * 40, "head": "h" * 40, "run": {"auto": ["b"], "other/mutations.json": ["a"]},
+                  "reasons": [{"catalog": "auto", "id": "b", "value": ["auto: f.cpp:3 relational"]},
+                              {"catalog": "other/mutations.json", "id": "a", "value": ["line: x:1"]}]}
+        status, lines, out = self.run_main({"name": "auto"}, "--selection", "{selection}", chosen=chosen)
         self.assertEqual([line["id"] for line in lines], ["b"])
-        args, build, head, name = selecting.call_args.args
-        self.assertEqual((args.changed_since, args.clause, name), ("abc", ["d 1"], "auto"))
+        self.assertIn("b: selected (auto: f.cpp:3 relational)", out)
 
-    def test_a_selection_that_cannot_be_made_is_a_baseline_error(self):
-        status, lines, _ = self.run_main({}, "--changed-since", "abc", picked=None)
-        self.assertEqual((status, lines), (2, []))
-
-    def test_changed_since_and_only_do_not_go_together(self):
+    def test_a_selection_file_and_only_do_not_go_together(self):
         with redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
                 self.assertRaises(SystemExit):
-            self.run_main({}, "--changed-since", "abc", "--only", "a")
-
-
-class ChangedSince(unittest.TestCase):
-    def test_the_catalogs_ids_come_with_their_reasons(self):
-        chosen = types.SimpleNamespace(run={"auto": ["g"], "c.json": ["x"]},
-                                       reasons={("auto", "g"): ["auto: f.cpp:3 relational"], ("c.json", "x"): ["t"]},
-                                       summary=lambda: ["change: 2 to run"])
-        args = types.SimpleNamespace(changed_since="HEAD", cmake="cmake", clause=[], no_reuse=False)
-        with mock.patch.object(run_mutations.selection, "read_model"), \
-                mock.patch.object(run_mutations.selection, "select", return_value=chosen) as selecting, \
-                redirect_stdout(io.StringIO()) as out:
-            picked = run_mutations.changed_since(args, Path("b"), "h" * 40, "auto")
-        self.assertEqual(picked, {"g": ["auto: f.cpp:3 relational"]})
-        self.assertIn("g: selected (auto: f.cpp:3 relational)", out.getvalue())
-        self.assertTrue(selecting.call_args.kwargs["reuse"])
-
-    def test_what_cannot_be_resolved_is_printed_and_nothing_is_picked(self):
-        args = types.SimpleNamespace(changed_since="HEAD", cmake="cmake", clause=[], no_reuse=True)
-        with mock.patch.object(run_mutations.selection, "read_model",
-                               side_effect=run_mutations.selection.Unresolved(["not at the head"])), \
-                redirect_stdout(io.StringIO()) as out:
-            self.assertIsNone(run_mutations.changed_since(args, Path("b"), "h" * 40, "auto"))
-        self.assertIn("not at the head", out.getvalue())
+            self.run_main({}, "--selection", "{selection}", "--only", "a")
 
 
 if __name__ == "__main__":

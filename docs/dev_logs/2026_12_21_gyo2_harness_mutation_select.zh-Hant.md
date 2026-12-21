@@ -12,8 +12,8 @@
   - 測試目標的對應（Q3-A）：在 head configure 過的建置目錄下寫 codemodel-v2 的 query、重跑一次 cmake、讀 reply；測試執行檔讀 CMake 寫的 `CTestTestfile.cmake`（見下面的缺陷）。
   - 預設值放 `tests/common/mutation/select.json`（係數 7、算進上限的副檔名、運算子順序、有用率門檻 20、自動產生的 timeout 900 s、測試目錄名）。
 - **`container_run.py`**：`plan` 預設 scope `change`，加 `--build-dir`、`--cmake`、`--clause`、`--no-reuse`；`--base-ref` 預設讀 `refs/remotes/origin/HEAD`，沒設就停（(c)）；自動產生的清單放進 `plan.json` 的 `generated`，seed clone 之後寫進 `build/mutation-select/auto_mutations.json`，段照一般清單跑；`classify` 的重跑帶著它；自前 runner 的清單在所有 scope 都排除並列出（(a)）。
-- **`run_mutations.py`**：`--changed-since BASE`（和 `--only` 互斥）；台帳的 `operator`、`line_sha` 取自條目；清單頂層有 `name` 時台帳的 `catalog` 用它。判定不變。
-- **共用的 helper** 放在 `container_run.py`（`catalogs_at`、doctest 的篩選拆分、`own_runner`、`default_base_ref`、選項定義），因為容器裡只送進這一個檔（宣告第 13 節）。
+- **`run_mutations.py`**：`--selection FILE`（和 `--only` 互斥；審查前是 `--changed-since BASE`，Q8-A 改掉）只跑選取檔裡這份清單的 id，每條印出理由；台帳的 `operator`、`line_sha` 取自條目；清單頂層有 `name` 時台帳以它當 `catalog`。
+- **共用的 helper** 放在葉模組 `tests/common/mutation/catalogs.py`（`is_catalog`、`catalogs_at`、doctest 的篩選拆分、`own_runner`、`default_base_ref`、選項定義）；`container_run.py start` 把它和 `container_run.py` 一起送進容器（審查前放在 `container_run.py`，Q7-A 改掉；宣告第 13 節）。
 - **清單修正**：(b) `od-win-connreset-on` 的 `platforms` `windows` → `win32`（收緊：原本哪裡都跳過，改後在 Windows 跑）；〈後續小事〉:162(b) 兩份清單 `description` 的 `python3 -I -B` → `python3 -B`（只改說明）。
 - **速度**：#510 的選取原本 240 s，其中 Q2-A 的逐名 `git grep` 152 s、逐檔 `git show` 20 s。改成一次 `git grep -l` 加一次 `cat-file --batch` 讀字、常駐一個 `cat-file --batch` 讀 blob、萬用字元的 regex 快取之後，重放每個 PR 8～18 s（含讀建置模型與舊選取，整支 20～30 s）。
 
@@ -21,6 +21,14 @@
 
 - **Q3、Q4**（12-21，停止條件 9）：只讀 git 的 CMake 文字解析解不出約兩成的產品檔（`cmake_probe.txt`）。使用者定 Q3-A（File API）、Q4-B（沒測試的列出不報錯）。
 - **Q5**（12-21，停止條件 9）：規則（2）「直接相依的測試執行檔取名字第一個」在 595 個檔裡有 378 個選到應用程式的 smoke test。主會話判 Q5-A：取遞移相依最少的，同數取名字。照 Q5-A 仍在測試目錄外的 37 個檔列在 `target_choice.txt`，plan 的摘要與 `plan.json` 的 `outside_tests` 會列出。
+
+## 審查（三份都是 Opus／high；報告在證據目錄）
+
+- 純粹的 Code Review（`review-pure.md`，`pure-code-reviewer`，只給範圍 `183ab3bd9..bd83d2ef7` 的 `tests/common/mutation/`）：Tool，不是 Engine 的機構，照 navigator 用 Opus。
+- 設計審查（`review-design.md`）：對照宣告與方案 10.x。
+- 檢證者（`verifier.md`、`verifier/`）：用實際資料確認判定變更的說明（第 5 節第 2、3 步的「舊選、新不選」與停止條件）。
+- 索引：`review-index.md`（每條指摘的處置）。主會話 12-21 判 Q7-A、Q8-A、Q10、Q11、Q12，F1、F2、S1、A1 照提案修；Q6、Q9 交使用者。處置都寫在宣告第 13 節〈審查後的修訂〉。
+- 缺陷 F1、S1 與審查指出的行為差異（F2、Q10、Q11、Q12）都先寫失敗的測試（修之前在 `test_selection.py` 失敗：沿用不是空的、順序沒變、自備 runner 被報錯），再修。
 
 ## 缺陷（照「重現 → 失敗的測試 → 修」）
 
@@ -32,26 +40,32 @@
 
 - `test_selection.py`（新，45 條）：改動行、刪除點的上下兩行、`find` 不是一處、`file` 被刪；新加／改過／只改 `what`、清單改名；案例內外、helper 標頭、fixture、刪掉的案例、`killed_by` 交集與退回 glob、doctest 比對（大小寫、方括號、`\,`）、command 型；自動產生（身分、字串串接、降權、清單的 target 優先、這個建置沒有的 target、Q5-A、沒測試與本平台不編、測試目錄外的執行檔）；上限的四層與檔數；Q2-A；自前 runner；建置目錄不是這個 head；沿用；CTest 檔的讀法。
 - `test_container_run.py` 補 5 條（自前 runner 排除並列出、`change` 的 plan 帶自動產生的清單、重跑帶著它、seed 寫進 checkout、`origin/HEAD` 有沒有設）；`test_run_ledger.py` 補 7 條（`operator`／`line_sha`、清單的 `name`、`--changed-since` 的挑選、選不出來時是 baseline 錯誤、和 `--only` 互斥、`changed_since` 本身兩條）。
-- 全部：`python3 -B -m unittest discover -s tests/common/mutation -p 'test_*.py'`，Mac 上通過（條數見最後一次執行，寫在合併前的回報）。
+- 審查後：`test_catalogs.py`（新：清單的判定、`catalogs_at`、自備 runner、doctest 篩選、`default_base_ref`）；`test_selection.py` 補 F1、F2、S1、Q10、Q11、Q12、`line_share`、settings 檢查、File API 回覆解析的測試；`test_run_ledger.py` 的選取改成讀真的選取檔；`test_container_run.py` 補「送進容器的模組」「容器的選取用 linux」，自備 runner 的測試不再依賴本 repo 的清單。
+- 全部：`python3 -B -m unittest discover -s tests/common/mutation -p 'test_*.py'`，Mac 上 227 條通過。
 
-### 5.2、5.3 重放（`replay.py`，輸出 `replay*.txt`、`replay-<base>-<head>.json`）
+### 5.2、5.3 重放（`replay.py`，輸出 `replay*-snapshot.txt`、`replay-<base>-<head>-snapshot-183ab3bd9.json`）
 
-- 範圍改用 merge base（宣告第 13 節）。建置模型用本工作樹在自己 head 上 configure 的 `test` 建置，不是各 PR head 的（限界）；`killed_by` 用現在的快照（限界：當時還沒有）。
-- 結果（Q5-A 與 CTest 修正之後重跑的，為準）：
+- 範圍改用 merge base（宣告第 13 節）。建置模型用本工作樹在自己 head 上 configure 的 `test` 建置，不是各 PR head 的（限界）。
+- **更正（檢證者 A1）**：審查前這裡寫「`killed_by` 用現在的快照」，不對。選取讀的是 head commit 上的 `tests/common/mutation/history/snapshot.jsonl`，五個 PR 的 head 都還沒有這個檔，所以那次的 test 來源全部退回 doctest 的 glob。`replay.py` 加了 `--snapshot COMMIT`，改用 `183ab3bd9` 的快照（5967 行，有 `killed_by` 的 killed 673 條）重放，下表以這次為準（審查後的程式：Q10、Q11、F1、F2、S1 之後）。審查前的輸出留在 `replay-before-review/`。
+- 結果：
 
 | PR | 舊 `changed-files` | 新：上限前選到（清單＋自動） | 新：跑 | 新：跑、不含條款 | 不含條款／舊 | 上限（檔數） | 切掉 |
 |---|---|---|---|---|---|---|---|
-| #510 `1c640ff95..f88256cff` | 1007 | 682（444＋238） | 384 | 308 | 0.31 | 308（44） | 296 |
-| #505 `e433ee94d..7a97f489b` | 680 | 355（277＋78） | 233 | 133 | 0.20 | 133（19） | 101 |
-| #521 `8fa37a653..3fe7fc9fe` | 260 | 76（72＋4） | 73 | 63 | 0.24 | 63（9） | 3 |
+| #510 `1c640ff95..f88256cff` | 1007 | 618（380＋238） | 384 | 308 | 0.31 | 308（44） | 232 |
+| #505 `e433ee94d..7a97f489b` | 680 | 385（307＋78） | 263 | 133 | 0.20 | 133（19） | 101 |
+| #521 `8fa37a653..3fe7fc9fe` | 260 | 75（71＋4） | 73 | 63 | 0.24 | 63（9） | 2 |
 | #392 `0f403e0b8..3178a5d50` | 271 | 363（314＋49） | 344 | 315 | 1.16 | 315（45） | 15 |
 | #474 `64eb3e2a5..1fe1f6636` | 513 | 729（490＋239） | 309 | 280 | 0.55 | 280（40） | 413 |
 
-- 必含：#392 `gh-linear-flag-not-pushed`（test：sdl_gpu hdr 的案例被改）跑到；#505 的 4 條 `kr-net-replace-as-same`、`kr-net-rewired-first-record`、`kr-restore-no-maintain`、`kr-same-parent-rewired` 都選到且跑到（`kr-hash` 的案例被改；`kr-restore-no-maintain` 另有 entry: edited）。
+- 分層（條款不計入上限）：#510 條款 76、改動行 154（切 95）、測試被改 154（切 137）；#505 條款 130、改動行 67（切 24）、條目 3、測試被改 63（切 77）；#521 條款 10、改動行 4、測試被改 59（切 2）；#392 條款 29、改動行 58、測試被改 257（切 15）；#474 條款 29、改動行 140（切 108）、條目 2、測試被改 138（切 305）。
+- **因快照而縮掉的**（同一份程式，不帶 `--snapshot` 的 `replay*-nosnapshot.txt` 相比）：#510 64 條、#521 1 條，其他 0；全是第 3 種（測試被改），縮掉的原因是 `killed_by` 裡的案例都沒被改。檢證者在審查前的程式上量到 #510 81 條；差的 17 條現在由 Q10 強制納入條款層（逐條比對 `verifier/withsnap.json`）。「跑」的條數兩者相同（縮掉的本來就在上限外）。
+- **Q10 的影響**：條款層 #505 從 100 條增為 130 條（「跑」233 → 263）；其他 PR 不變。不含條款的「跑」各 PR 都不變。
+- 必含：#392 `gh-linear-flag-not-pushed`（test：sdl_gpu hdr 的案例被改）跑到；#505 的 4 條 `kr-net-replace-as-same`、`kr-net-rewired-first-record`、`kr-restore-no-maintain`、`kr-same-parent-rewired` 都選到且跑到（帶快照時理由是 `killed_by` 裡的案例被改；`kr-restore-no-maintain` 另有 entry: edited）。
 - #474：`find` 對不到的狀態在分支中途，`9e303c809..91c747423` 上 `plan` 報錯並列出 `pvp-i4u-stash-slot`、`pvp-stash-placer-drops-contents`；最後的 head 上兩條都選到、跑到。
 - 停止條件 1、2、4 都不成立（2：#392 以外最大 0.55）。
-- **舊選、新不選的**（`old_not_new.txt`）：五個 PR 全部是同一類，「它的檔被改了，但 `find` 不在改動行上，殺它的測試也沒被改」：#510 756、#505 487、#521 236、#392 6、#474 234。另外新選到、被上限切掉的舊選條目：#510 162、#505 56、#521 3、#392 15、#474 232。
-  - 這是 10.8 與使用者的原則刻意縮掉的（「我要的是快，全量作為里程碑收尾後才做的」）：改動行之外、測試沒改的條目交給里程碑全量，用漏抓率（`ledger.py miss-rate`）量選取漏了什麼。逐條的「仍被什麼守住」由檢證者照改判定的五點確認。
+- **舊選、新不選的**（`old_not_new.txt`，帶快照）：五個 PR 全部是同一類，「它的檔被改了，但 `find` 不在改動行上，殺它的測試也沒被改」：#510 814、#505 460、#521 237、#392 6、#474 234。另外新選到、被上限切掉的舊選條目：#510 104、#505 56、#521 2、#392 15、#474 232。
+  - 這是 10.8 與使用者的原則刻意縮掉的（「我要的是快，全量作為里程碑收尾後才做的」）：改動行之外、測試沒改的條目交給里程碑全量，用漏抓率（`ledger.py miss-rate`）量選取漏了什麼。逐條的「仍被什麼守住」由檢證者照改判定的五點確認（`verifier.md`，審查前的 1719 條全數確認同一類）。
+  - 上限切掉的第 3 種（測試被改）和 card-flow 第 4.3 節「三種都跑完」衝突，是 Q6，等使用者。
 
 ### 5.4 自動產生對照組（`control_compare.py`，輸出 `control_compare.json`）
 
@@ -71,7 +85,8 @@
 
 ### 5.6 Mac 的條款突變
 
-- `sel-` 26 條（宣告暫定 16 條，增減見宣告第 13 節）：25／26 killed。存活的 `sel-edited-after-test`：上限改成算清單之後，該測試的條目數不再超過上限，看不出取捨順序；把條目數加到 20、加斷言上限 14 與切掉 7，重跑 killed（`891c52cfb`）。台帳 `sel-mac.jsonl`、輸出 `sel-mac.log`。
+- `sel-` 26 條（宣告暫定 16 條，增減見宣告第 13 節）：25／26 killed。存活的 `sel-edited-after-test`：上限改成算清單之後，該測試的條目數不再超過上限，看不出取捨順序；把條目數加到 20、加斷言上限 14 與切掉 7，重跑 killed（`891c52cfb`）。台帳 `sel-mac-891c52cfb.jsonl`、輸出 `sel-mac-891c52cfb.log`。
+- 審查後 38 條（加 12 條：`sel-reuse-other-platform`、`sel-container-host-platform`（F2）、`sel-reuse-auto-test-ignored`（F1）、`sel-missing-exe-ignored`（S1）、`sel-clause-not-forced`（Q10）、`sel-threshold-all-or-nothing`、`sel-rerun-counted-twice`（Q11）、`sel-line-share-fixed`、`sel-settings-unchecked`、`sel-own-runner-deleted-names`（Q12）、`sel-selection-file-ignored`（Q8-A）、`sel-catalogs-not-shipped`（Q7-A）；搬了位置的 7 條改寫 `find`）：Mac 上 38／38 killed。台帳 `sel-mac.jsonl`、輸出 `sel-mac.log`；審查前那次改名 `sel-mac-891c52cfb.*`。
 - 本批自己的 `change` 選取（`183ab3bd9..891c52cfb`）：跑 95（條款 26、測試被改 69），上限 84（12 個檔）；改動行上的 26 條都是新加的 `sel-`，歸條款層。
 
 ## HEAD 上 `find` 對不到的清單條目（只列出，不在本批改寫；`stale_at_head.txt`）

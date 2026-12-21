@@ -40,7 +40,8 @@ TEST_CASE("Gamma [tag]") {
 SETTINGS = {"cap_per_file": 7, "counted_extensions": [".cpp", ".hpp", ".py"], "counted_names": ["CMakeLists.txt"],
             "fixture_ignored_extensions": [".py", ".md"], "fixture_ignored_names": ["CMakeLists.txt"],
             "operator_order": ["relational", "logical", "arithmetic", "constant", "return"],
-            "usefulness_threshold": 20, "auto_timeout": 900, "test_directory_names": ["tests", "test"]}
+            "usefulness_threshold": 20, "auto_timeout": 900, "test_directory_names": ["tests", "test"],
+            "line_share": 0.5, "document_directories": ["docs"]}
 
 
 def model(extra_targets=(), tests=(("t", ["/b/tests/t/t_tests"]),), library_sources=("src/lib.cpp",)):
@@ -107,8 +108,12 @@ class Case(unittest.TestCase):
     def change(self, base_files, head_files, build=None, snapshot=None, **options):
         base = self.repo.commit({**BASE_FILES, **base_files})
         head = self.repo.commit(head_files)
-        return selection.select(selection.Repository(self.repo.root), base, head, build or model(),
-                                settings_=SETTINGS, snapshot=snapshot if snapshot is not None else {}, **options)
+        return self.select(base, head, build, snapshot, **options)
+
+    def select(self, base, head, build=None, snapshot=None, **options):
+        with selection.Repository(self.repo.root) as repository:
+            return selection.select(repository, base, head, build or model(), settings_=SETTINGS,
+                                    snapshot=snapshot if snapshot is not None else {}, **options)
 
     def chosen(self, result):
         return {i for ids in result.run.values() for i in ids}
@@ -167,8 +172,7 @@ class Entries(Case):
         base = self.repo.git("rev-parse", "HEAD")
         self.repo.git("mv", "cat/mutations.json", "cat/renamed_mutations.json")
         head = self.repo.commit({})
-        result = selection.select(selection.Repository(self.repo.root), base, head, model(), settings_=SETTINGS,
-                                  snapshot={})
+        result = self.select(base, head)
         self.assertEqual(self.chosen(result), set())
 
 
@@ -341,6 +345,15 @@ class Generated(Case):
                                                                                           "return value; // v")})
         self.assertIn("no_such_tests", str(stopped.exception))
 
+    def test_an_executable_a_command_names_that_the_build_does_not_define_stops_the_selection(self):
+        mutants = catalog(mutant("lost", find="return value", replace="return 0", command=["{exe:no_such_tests}"]),
+                          mutant("elsewhere", find="return value", replace="return 1", platforms=["win32"],
+                                 command=["{exe:win_only_tests}"]))
+        with self.assertRaises(selection.Unresolved) as stopped:
+            self.change({}, {"cat/mutations.json": mutants}, platform="darwin")
+        self.assertIn("no_such_tests", str(stopped.exception))
+        self.assertNotIn("win_only_tests", str(stopped.exception))
+
     def test_a_line_a_catalog_mutant_covers_gets_no_generated_one(self):
         mutants = catalog(mutant("on", find="    return count > 3 && count < 9;\n", replace="x\n"))
         result = self.change({}, {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&"),
@@ -351,12 +364,14 @@ class Generated(Case):
 
 class Cap(Case):
     def test_half_the_cap_is_kept_for_the_lines_and_the_rest_takes_what_they_leave(self):
-        self.assertEqual(selection.capped(4, ["l1", "l2", "l3"], ["t1", "t2", "t3"]),
+        self.assertEqual(selection.capped(4, ["l1", "l2", "l3"], ["t1", "t2", "t3"], 0.5),
                          (["l1", "l2", "t1", "t2"], ["l3", "t3"]))
-        self.assertEqual(selection.capped(4, ["l1"], ["t1", "t2", "t3", "t4"]),
+        self.assertEqual(selection.capped(4, ["l1"], ["t1", "t2", "t3", "t4"], 0.5),
                          (["l1", "t1", "t2", "t3"], ["t4"]))
-        self.assertEqual(selection.capped(4, ["l1", "l2", "l3", "l4", "l5"], ["t1"]),
+        self.assertEqual(selection.capped(4, ["l1", "l2", "l3", "l4", "l5"], ["t1"], 0.5),
                          (["l1", "l2", "l3", "t1"], ["l4", "l5"]))
+        self.assertEqual(selection.capped(4, ["l1", "l2", "l3"], ["t1", "t2", "t3"], 0.75),
+                         (["l1", "l2", "l3", "t1"], ["t2", "t3"]))
 
     def test_the_cap_counts_program_files_and_the_clauses_of_this_change_are_outside_it(self):
         old = [mutant(f"old{n}", find="    return value;\n", replace=f"{n}\n", cases="alpha", guards=["decl 1"])
@@ -373,6 +388,17 @@ class Cap(Case):
         self.assertEqual(clause, {"new", "o0", "o1", "o2"})
         self.assertEqual(len(self.chosen(result)), 4 + 14)
         self.assertEqual(len(result.cut), 6)
+
+    def test_every_entry_with_a_clause_of_this_change_is_taken_whether_or_not_the_diff_reaches_it(self):
+        held = mutant("held", file="src/lib.hpp", find="int Clamp(int, int);\n", replace="x\n", guards=["decl 3"])
+        named = mutant("named", file="src/lib.hpp", find="int Clamp(int, int);\n", replace="y\n", guards=["decl 4"])
+        other = mutant("other", file="src/lib.hpp", find="int Clamp(int, int);\n", replace="z\n", guards=["decl 5"])
+        added = mutant("added", find="return value", replace="return 2", guards=["decl 3"])
+        result = self.change({"cat/mutations.json": catalog(held, named, other)},
+                             {"cat/mutations.json": catalog(held, named, other, added)}, clauses=["decl 4"])
+        clause = {k[1] for k, layer in result.layers.items() if layer == "clause"}
+        self.assertEqual(clause, {"added", "held", "named"})
+        self.assertEqual(self.chosen(result), {"added", "held", "named"})
 
     def test_the_cap_counts_fixtures_and_catalogs_but_not_documents(self):
         result = self.change({"docs/a.md": "a\n", "docs/s/x_mutations.json": catalog()},
@@ -392,6 +418,8 @@ class Cap(Case):
         self.assertEqual(result.cap, 14)
         self.assertEqual(len(result.cut), 7)
         self.assertIn("e", self.chosen(result))
+        self.assertEqual(result.layers[("cat/mutations.json", "e")], "entry")
+        self.assertIn("clause 0, line 0 (cut 0), entry 1 (cut 0), test 13 (cut 7)", result.summary()[1])
 
 
 class Deleted(Case):
@@ -415,6 +443,13 @@ class Deleted(Case):
             self.repo = Repo(directory)
             with self.assertRaises(selection.Unresolved):
                 self.change(base, {"src/other.cpp": "int NewName() { return 1; }\n"})
+
+
+    def test_a_catalog_with_its_own_runner_is_not_held_to_the_removed_names(self):
+        own = {"mutants": [{"id": "z", "file": "scan.py", "find": "a", "replace": "OldName"}]}
+        base = {"src/other.cpp": "int OldName() { return 1; }\n", "own/mutations.json": own}
+        result = self.change(base, {"src/other.cpp": "int NewName() { return 1; }\n"})
+        self.assertEqual(result.own_runner, ["own/mutations.json"])
 
 
 class Settled(Case):
@@ -443,7 +478,8 @@ class Reuse(Case):
         with open(branch / "run.jsonl", "w", encoding="utf-8") as file:
             for record in records:
                 file.write(json.dumps({"time": "2026-12-21T00:00:00.000000Z", "outcome": "killed",
-                                       "catalog": "cat/mutations.json", **record}) + "\n")
+                                       "catalog": "cat/mutations.json", "platform": "macos-arm64",
+                                       **record}) + "\n")
         with open(branch / "classifications.jsonl", "w", encoding="utf-8") as file:
             for entry in classifications:
                 file.write(json.dumps({"time": "2026-12-21T00:00:01.000000Z", "catalog": "cat/mutations.json",
@@ -463,18 +499,83 @@ class Reuse(Case):
         with tempfile.TemporaryDirectory() as ledgers:
             self.ledger(ledgers, [{"id": "kept", "head": earlier}, {"id": "redo", "head": earlier},
                                   {"id": "open", "head": earlier, "outcome": "survived"}])
-            result = selection.select(selection.Repository(self.repo.root), base, later, model(),
-                                      settings_=SETTINGS, snapshot={}, ledger_root=ledgers, branch="main")
+            result = self.select(base, later, ledger_root=ledgers, branch="main")
             unclassified = set(result.reused)
             self.ledger(ledgers, [{"id": "kept", "head": earlier}, {"id": "redo", "head": earlier},
                                   {"id": "open", "head": earlier, "outcome": "survived"}],
                         [{"id": "open", "head": earlier, "classification": "equivalent"}])
-            classified = selection.select(selection.Repository(self.repo.root), base, later, model(),
-                                          settings_=SETTINGS, snapshot={}, ledger_root=ledgers, branch="main")
+            classified = self.select(base, later, ledger_root=ledgers, branch="main")
         self.assertEqual(unclassified, {("cat/mutations.json", "kept")})
         self.assertEqual(set(classified.reused), {("cat/mutations.json", "kept"), ("cat/mutations.json", "open")})
         self.assertIn("redo", self.chosen(classified))
         self.assertNotIn("kept", self.chosen(classified))
+
+
+    def test_a_result_of_another_platform_is_not_reused(self):
+        mutants = catalog(mutant("kept", find="value > high", replace="value >= high"))
+        base = self.repo.commit({**BASE_FILES, "cat/mutations.json": mutants})
+        earlier = self.repo.commit({"src/lib.cpp": LIBRARY.replace("value = high;", "value = high; // a")})
+        later = self.repo.commit({"src/lib.cpp": LIBRARY.replace("value = high;", "value = high; // a")
+                                 .replace("count < 9;", "count < 9; // c")})
+        with tempfile.TemporaryDirectory() as ledgers:
+            self.ledger(ledgers, [{"id": "kept", "head": earlier, "platform": "linux-x64"}])
+            elsewhere = self.select(base, later, ledger_root=ledgers, branch="main",
+                                         platform="darwin")
+            here = self.select(base, later, ledger_root=ledgers, branch="main",
+                                    platform="linux")
+        self.assertEqual(elsewhere.reused, {})
+        self.assertEqual(set(here.reused), {("cat/mutations.json", "kept")})
+
+    def test_a_generated_result_is_run_again_when_a_case_of_its_test_executable_changed(self):
+        base = self.repo.commit(BASE_FILES)
+        source = LIBRARY.replace("count > 2 &&", "count > 3 &&")
+        earlier = self.repo.commit({"src/lib.cpp": source})
+        first = self.select(base, earlier, reuse=False)
+        (identifier,) = first.run["auto"]
+        weakened = self.repo.commit({"tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(true);")})
+        unrelated = self.repo.commit({"README.md": "x\n"})
+        with tempfile.TemporaryDirectory() as ledgers:
+            self.ledger(ledgers, [{"catalog": "auto", "id": identifier, "head": earlier,
+                                   "platform": "macos-arm64"}])
+            after_test = self.select(base, weakened, ledger_root=ledgers, branch="main",
+                                          platform="darwin")
+            self.ledger(ledgers, [{"catalog": "auto", "id": identifier, "head": weakened,
+                                   "platform": "macos-arm64"}])
+            after_other = self.select(base, unrelated, ledger_root=ledgers, branch="main",
+                                           platform="darwin")
+        self.assertEqual(after_test.reused, {})
+        self.assertIn(identifier, after_test.run["auto"])
+        self.assertEqual(set(after_other.reused), {("auto", identifier)})
+
+
+class OperatorOrder(unittest.TestCase):
+    def ledgers(self, directory, survivors):
+        """survivors: {operator: (classified survivors, of which test gaps)}; each run twice at its head."""
+        branch = Path(directory) / "b"
+        branch.mkdir(parents=True)
+        runs, classified = [], []
+        for operator, (count, gaps) in survivors.items():
+            for n in range(count):
+                record = {"catalog": "auto", "id": f"auto:f:{operator}{n}:{operator}", "head": "h",
+                          "outcome": "survived", "operator": operator, "platform": "linux-x64"}
+                runs += [{**record, "time": "2026-12-21T00:00:00.000000Z"},
+                         {**record, "time": "2026-12-21T00:00:01.000000Z"}]
+                classified.append({"catalog": "auto", "id": record["id"], "head": "h",
+                                   "classification": "test-gap" if n < gaps else "equivalent",
+                                   "time": "2026-12-21T00:00:02.000000Z"})
+        (branch / "run.jsonl").write_text("".join(json.dumps(r) + "\n" for r in runs), encoding="utf-8")
+        (branch / "classifications.jsonl").write_text("".join(json.dumps(c) + "\n" for c in classified),
+                                                      encoding="utf-8")
+
+    def test_each_operator_with_enough_classified_survivors_is_ranked_by_usefulness_in_the_places_of_those(self):
+        settings = {**SETTINGS, "usefulness_threshold": 4}
+        with tempfile.TemporaryDirectory() as directory:
+            self.ledgers(directory, {"relational": (4, 1), "arithmetic": (4, 3), "return": (4, 2),
+                                     "logical": (3, 3)})
+            order = selection.operator_order(settings, directory)
+        # logical (3 survivors) and constant (none) keep their places; the other three take the places of those three
+        # by the share of test gaps: arithmetic 3/4, return 2/4, relational 1/4 (a mutant run twice counts once).
+        self.assertEqual(order, ["arithmetic", "logical", "return", "constant", "relational"])
 
 
 class CTestFiles(unittest.TestCase):
@@ -508,6 +609,67 @@ class CTestFiles(unittest.TestCase):
         self.assertEqual(build.runs["a.probe"], {"a_probe"})
 
 
+class Reply(unittest.TestCase):
+    """parse_reply: the File API reply and the CTest files of a build directory, written out by hand."""
+
+    def write(self, build, configurations):
+        reply = build / ".cmake" / "api" / "v1" / "reply"
+        reply.mkdir(parents=True)
+        (reply / "index-1.json").write_text(json.dumps(
+            {"objects": [{"kind": "cache", "jsonFile": "cache.json"},
+                         {"kind": "codemodel", "jsonFile": "codemodel.json"}]}), encoding="utf-8")
+        targets = [
+            {"id": "lib::@1", "name": "lib", "type": "STATIC_LIBRARY", "paths": {"source": "src"},
+             "sources": [{"path": "src/lib.cpp"}, {"path": "/elsewhere/dep.cpp"}]},
+            {"id": "t_tests::@2", "name": "t_tests", "type": "EXECUTABLE", "paths": {"source": "tests/t"},
+             "sources": [{"path": "tests/t/LibTests.cpp"}], "dependencies": [{"id": "lib::@1"}],
+             "artifacts": [{"path": "tests/t/t_tests"}]},
+            {"id": "app::@3", "name": "app", "type": "EXECUTABLE", "paths": {"source": "app"},
+             "sources": [{"path": "app/main.cpp"}], "dependencies": [{"id": "lib::@1"}],
+             "artifacts": [{"path": "app/app"}]}]
+        for target in targets:
+            (reply / f"{target['name']}.json").write_text(json.dumps(target), encoding="utf-8")
+        (reply / "codemodel.json").write_text(json.dumps({"configurations": [
+            {"targets": [{"jsonFile": f"{t['name']}.json"} for t in targets]}] * configurations}), encoding="utf-8")
+        (build / "CTestTestfile.cmake").write_text(f'add_test(t "{build}/tests/t/t_tests" "-s")\n',
+                                                   encoding="utf-8")
+
+    def test_targets_sources_dependencies_and_the_executables_tests_run_are_read(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            build = root / "build"
+            self.write(build, 1)
+            model = selection.parse_reply(build, root)
+        self.assertEqual(set(model.targets), {"lib", "t_tests", "app"})
+        self.assertEqual(model.targets["lib"].sources, frozenset({"src/lib.cpp"}))
+        self.assertEqual(model.targets["t_tests"].dependencies, frozenset({"lib"}))
+        self.assertEqual(model.holding["tests/t/LibTests.cpp"], {"t_tests"})
+        self.assertEqual(model.test_executables, {"t_tests"})
+        self.assertEqual(model.test_executables_of("lib"), {"t_tests"})
+
+    def test_a_reply_of_more_than_one_configuration_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            self.write(root / "build", 2)
+            with self.assertRaises(selection.Unresolved) as stopped:
+                selection.parse_reply(root / "build", root)
+        self.assertIn("2 configurations", str(stopped.exception))
+
+
+class Settings(unittest.TestCase):
+    def test_the_settings_file_is_complete_and_a_missing_value_or_an_unknown_operator_is_an_error(self):
+        selection.settings()
+        with self.assertRaises(selection.Unresolved) as stopped:
+            selection.checked_settings({**SETTINGS, "operator_order": ["relational", "bitwise"],
+                                        "line_share": 2, "cap_per_file": None})
+        message = str(stopped.exception)
+        self.assertIn("cap_per_file is missing", message)
+        with self.assertRaises(selection.Unresolved) as stopped:
+            selection.checked_settings({**SETTINGS, "operator_order": ["relational", "bitwise"], "line_share": 2})
+        self.assertIn("bitwise", str(stopped.exception))
+        self.assertIn("line_share", str(stopped.exception))
+
+
 class Parsing(unittest.TestCase):
     def test_cases_cover_their_body_and_a_scenario_is_named_as_doctest_names_it(self):
         text = ('TEST_CASE("a" "b" * doctest::timeout(5)) {\n  x();\n}\n'
@@ -523,8 +685,6 @@ class Parsing(unittest.TestCase):
         self.assertNotIn("he said", masked)
         self.assertNotIn("// c", masked)
 
-    def test_doctest_filters_split_at_unescaped_commas(self):
-        self.assertEqual(selection.doctest_filters("a\\,b,c,\\x,,"), ["a,b", "c", "\\x"])
 
     def test_a_removed_line_starting_with_dashes_is_not_read_as_a_header(self):
         patch = ("diff --git a/f.lua b/f.lua\n--- a/f.lua\n+++ b/f.lua\n@@ -2,2 +2,1 @@\n--- old comment\n"

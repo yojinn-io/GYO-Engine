@@ -5,11 +5,12 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import types
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest import mock
 
 import container_run
@@ -391,6 +392,18 @@ class StartAContainerRun(Starting, unittest.TestCase):
             self.assertTrue(name.startswith("gyo-mut-n-"), name)
             self.assertEqual(option(command, "--label"), "gyo.mutation.name=n", name)
 
+    def test_the_tool_goes_into_the_seed_volume_with_every_module_of_its_own_directory_it_imports(self):
+        docker, _ = self.started(container_run.Limits())
+        put = dict(docker.puts)
+        here = Path(container_run.__file__).resolve()
+        imported = {name for name in re.findall(r"^(?:from|import) (\w+)", here.read_text(encoding="utf-8"), re.M)
+                    if here.with_name(f"{name}.py").is_file()}
+        self.assertTrue(imported)
+        self.assertEqual(put[container_run.TOOL], here.read_bytes())
+        for name in imported:
+            path = str(PurePosixPath(container_run.TOOL).with_name(f"{name}.py"))
+            self.assertEqual(put.get(path), here.with_name(f"{name}.py").read_bytes(), name)
+
     def test_only_the_seed_has_a_network(self):
         docker, _ = self.started(container_run.Limits())
         for name, command in docker.containers().items():
@@ -510,8 +523,13 @@ class MakeAPlan(unittest.TestCase):
 
 
     def test_a_catalog_with_its_own_runner_is_left_out_and_named(self):
-        own = "tests/common/authority_scan/mutations.json"
-        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()) as printed:
+        own = "own/mutations.json"
+        catalogs = {own: [{"id": "z", "file": "scan.py", "find": "a", "replace": "b"}],
+                    "c/mutations.json": [mutant("m1", target="t_tests")]}
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()) as printed, \
+                mock.patch.object(container_run, "catalogs_with",
+                                  return_value=(catalogs, {c: "test" for c in catalogs})), \
+                mock.patch.object(container_run, "catalogs_at", return_value={}):
             state = container_run.State(root, "n")
             container_run.make_plan(state, "HEAD", "HEAD", "all")
             plan = state.load("plan.json")
@@ -538,6 +556,17 @@ class MakeAPlan(unittest.TestCase):
         self.assertEqual(plan["not_on_linux"], {container_run.GENERATED: ["auto:a.cpp:0123456789ab:relational"]})
         self.assertEqual(plan["change"], {"cap": 7})
 
+    def test_the_change_scope_selects_for_the_linux_containers_on_whatever_host_plans(self):
+        import selection
+        chosen = types.SimpleNamespace(run={"c.json": ["m"]}, auto={"name": "auto", "mutants": []})
+        with mock.patch.object(selection, "select_change", return_value=chosen) as selecting:
+            run, generated, _ = container_run.change_selection("h", "b", {
+                "build_dir": "d", "cmake": "cmake", "clauses": ["x 1"], "reuse": False, "branch": "br",
+                "ledger_root": Path("l")})
+        self.assertEqual(selecting.call_args.kwargs["platform"], "linux")
+        self.assertEqual((selecting.call_args.kwargs["clauses"], selecting.call_args.kwargs["reuse"]), (["x 1"], False))
+        self.assertEqual((run, generated), ({"c.json": ["m"]}, {}))
+
     def test_a_rerun_of_a_plan_keeps_its_generated_catalog(self):
         generated = {container_run.GENERATED: {"name": "auto", "mutants": [mutant("g1", target="t_tests")]}}
         with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
@@ -562,25 +591,6 @@ class SeedWritesTheGeneratedCatalog(unittest.TestCase):
             container_run.seed()
             written = json.loads((Path(work) / "src" / container_run.GENERATED).read_text(encoding="utf-8"))
         self.assertEqual(written, catalog)
-
-
-class DefaultBaseRef(unittest.TestCase):
-    def test_no_default_branch_of_origin_stops_the_plan(self):
-        with tempfile.TemporaryDirectory() as directory:
-            subprocess.run(["git", "init", "-q", directory], check=True)
-            with self.assertRaises(SystemExit) as stopped:
-                container_run.default_base_ref(Path(directory))
-        self.assertIn("--base-ref", str(stopped.exception))
-
-    def test_the_default_branch_of_origin_is_read_from_origin_head(self):
-        with tempfile.TemporaryDirectory() as directory:
-            def git(*arguments):
-                subprocess.run(["git", "-C", directory, *arguments], check=True, stdout=subprocess.DEVNULL)
-            git("init", "-q")
-            git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "c")
-            git("update-ref", "refs/remotes/origin/trunk", "HEAD")
-            git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
-            self.assertEqual(container_run.default_base_ref(Path(directory)), "origin/trunk")
 
 
 class GatherTheLedger(unittest.TestCase):
@@ -743,14 +753,6 @@ HOST_TOOLS = [ctest_test("process_texture_gap", "shader", "gyo_shader_host_tools
 
 
 class CaseFilters(unittest.TestCase):
-    def test_filters_split_at_unescaped_commas(self):
-        self.assertEqual(container_run.doctest_filters_of(["-s", "-tc=a\\,b,c*", "--test-case=d"]),
-                         ["a,b", "c*", "d"])
-
-    def test_no_filter_is_every_case(self):
-        self.assertIsNone(container_run.doctest_filters_of(["-s"]))
-        self.assertIsNone(container_run.doctest_filters_of(["-tc="]))
-
     def test_filters_meet_when_a_name_matches_both(self):
         self.assertTrue(container_run.overlap("sdl_gpu shadow: the view's shadow fallbacks*", "sdl_gpu shadow:*"))
         self.assertTrue(container_run.overlap("sdl_gpu shadow:*", "sdl_gpu shadow: the view's shadow fallbacks*"))

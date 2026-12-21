@@ -1594,7 +1594,7 @@
         "harness-mutation-select-declaration 12"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "DESCRIPTIVE = (\"what\",)",
+      "find": "DESCRIPTIVE = (\"what\", \"note\", \"ran_as\")",
       "replace": "DESCRIPTIVE = ()",
       "expect": "(?:FAIL|ERROR): test_a_new_entry_and_an_edited_one_are_chosen_a_reworded_one_is_not",
       "command": [
@@ -1727,7 +1727,7 @@
         "harness-mutation-select-declaration 13"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "    found.errors.extend(f\"{c}: target {t} is not a target of the build\" for c, t in missing)\n",
+      "find": "            if mutant.get(\"target\") and mutant[\"target\"] not in model.targets:\n                errors.append(f\"{catalog}: target {mutant['target']} is not a target of the build\")\n",
       "replace": "",
       "expect": "(?:FAIL|ERROR): test_a_catalog_target_the_build_does_not_define_stops_the_selection",
       "command": [
@@ -1884,7 +1884,7 @@
         "harness-mutation-select-declaration 4.4"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "    reserve = math.ceil(cap / 2)",
+      "find": "    reserve = math.ceil(cap * line_share)",
       "replace": "    reserve = 0",
       "expect": "(?:FAIL|ERROR): test_half_the_cap_is_kept_for_the_lines_and_the_rest_takes_what_they_leave",
       "command": [
@@ -1929,8 +1929,8 @@
         "harness-mutation-select-declaration 12"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "    return clause, line + generated_keys, edited + test",
-      "replace": "    return clause, line + generated_keys, test + edited",
+      "find": "    taken, cut = capped(cap, line, edited + test, settings_[\"line_share\"])",
+      "replace": "    taken, cut = capped(cap, line, test + edited, settings_[\"line_share\"])",
       "expect": "(?:FAIL|ERROR): test_an_entry_edited_off_the_changed_lines_goes_before_a_mutant_whose_test_changed",
       "command": [
         "{python}",
@@ -1973,8 +1973,8 @@
         "harness-mutation-select-declaration 4.5"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "            if at == earlier and not again.get(key):",
-      "replace": "            if at == earlier:",
+      "find": "            if at != earlier or reasons.get(key):",
+      "replace": "            if at != earlier:",
       "expect": "(?:FAIL|ERROR): test_a_result_of_an_earlier_head_stands_where_nothing_it_depends_on_changed_since",
       "command": [
         "{python}",
@@ -1996,7 +1996,7 @@
         "harness-mutation-select-declaration 10"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "\"-f\", \"-\", self.head, \"--\", \".\", \":(exclude)docs\", \":(exclude)**/*mutations*.json\"],",
+      "find": "\"-f\", \"-\", self.head, \"--\", \".\", *(f\":(exclude){d}\" for d in self.documents),\n                                 f\":(exclude)**/{CATALOG_NAME}\"],",
       "replace": "\"-f\", \"-\", self.head, \"--\", \".\"],",
       "expect": "(?:FAIL|ERROR): test_a_name_still_in_the_code_is_no_error_and_one_kept_only_by_a_catalog_or_docs_is",
       "command": [
@@ -2039,7 +2039,7 @@
       "guards": [
         "harness-mutation-select-declaration 4.7"
       ],
-      "file": "tests/common/mutation/container_run.py",
+      "file": "tests/common/mutation/catalogs.py",
       "find": "        raise SystemExit(\"refs/remotes/origin/HEAD is not set: give --base-ref (or run \"\n                         \"`git remote set-head origin --auto`)\")",
       "replace": "        return \"origin/master\"",
       "expect": "(?:FAIL|ERROR): test_no_default_branch_of_origin_stops_the_plan",
@@ -2052,7 +2052,7 @@
         "-s",
         "tests/common/mutation",
         "-p",
-        "test_container_run.py"
+        "test_catalogs.py"
       ]
     },
     {
@@ -2120,6 +2120,281 @@
         "tests/common/mutation",
         "-p",
         "test_run_ledger.py"
+      ]
+    },
+    {
+      "id": "sel-reuse-other-platform",
+      "what": "a result of another platform is reused, so a mutant killed on Linux is not run on the Mac (F2)",
+      "guards": [
+        "harness-mutation-select-declaration 4.5",
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "               if r.get(\"head\") and ledger.system_of(r) and platform.startswith(ledger.system_of(r))]",
+      "replace": "               if r.get(\"head\")]",
+      "expect": "(?:FAIL|ERROR): test_a_result_of_another_platform_is_not_reused",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
+    },
+    {
+      "id": "sel-reuse-auto-test-ignored",
+      "what": "a generated mutant keeps an earlier result after a case of its test executable was weakened (F1)",
+      "guards": [
+        "harness-mutation-select-declaration 4.5",
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "            if key[0] == AUTO and cases.get(targets.get(key[1])):\n                continue\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_a_generated_result_is_run_again_when_a_case_of_its_test_executable_changed",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
+    },
+    {
+      "id": "sel-missing-exe-ignored",
+      "what": "an {exe:NAME} the build does not define is let through, so its command mutant is silently not chosen (S1)",
+      "guards": [
+        "harness-mutation-select-declaration 4.2",
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "                if part.startswith(\"{exe:\") and part.endswith(\"}\") and part[len(\"{exe:\"):-1] not in model.targets:",
+      "replace": "                if False:",
+      "expect": "(?:FAIL|ERROR): test_an_executable_a_command_names_that_the_build_does_not_define_stops_the_selection",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
+    },
+    {
+      "id": "sel-clause-not-forced",
+      "what": "an entry with a clause label of this change is taken only when the diff reaches it (Q10)",
+      "guards": [
+        "harness-mutation-select-declaration 4.4",
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "            if held and not found.reasons.get((catalog, mutant[\"id\"])):",
+      "replace": "            if False:",
+      "expect": "(?:FAIL|ERROR): test_every_entry_with_a_clause_of_this_change_is_taken_whether_or_not_the_diff_reaches_it",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
+    },
+    {
+      "id": "sel-threshold-all-or-nothing",
+      "what": "operators are ranked only once every one has enough classified survivors (Q11)",
+      "guards": [
+        "harness-mutation-select-declaration 4.4",
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "    ranked = [o for o in fixed if survivors[o] >= settings_[\"usefulness_threshold\"]]",
+      "replace": "    ranked = fixed if all(survivors[o] >= settings_[\"usefulness_threshold\"] for o in fixed) else []",
+      "expect": "(?:FAIL|ERROR): test_each_operator_with_enough_classified_survivors_is_ranked_by_usefulness_in_the_places_of_those",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
+    },
+    {
+      "id": "sel-rerun-counted-twice",
+      "what": "a generated mutant run twice at a head counts as two classified survivors",
+      "guards": [
+        "harness-mutation-select-declaration 4.4",
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "    for record in ledger.latest(records).values():",
+      "replace": "    for record in records:",
+      "expect": "(?:FAIL|ERROR): test_each_operator_with_enough_classified_survivors_is_ranked_by_usefulness_in_the_places_of_those",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
+    },
+    {
+      "id": "sel-line-share-fixed",
+      "what": "the share of the cap kept for the changed lines is a half in the program, not select.json's",
+      "guards": [
+        "harness-mutation-select-declaration 4.4",
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "    reserve = math.ceil(cap * line_share)",
+      "replace": "    reserve = math.ceil(cap * 0.5)",
+      "expect": "(?:FAIL|ERROR): test_half_the_cap_is_kept_for_the_lines_and_the_rest_takes_what_they_leave",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
+    },
+    {
+      "id": "sel-settings-unchecked",
+      "what": "select.json is not checked, so a misspelt operator silently drops a class of generated mutants",
+      "guards": [
+        "harness-mutation-select-declaration 4.4",
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "    if problems:\n        raise Unresolved([f\"{where}: {problem}\" for problem in problems])",
+      "replace": "    if False:\n        pass",
+      "expect": "(?:FAIL|ERROR): test_the_settings_file_is_complete_and_a_missing_value_or_an_unknown_operator_is_an_error",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
+    },
+    {
+      "id": "sel-own-runner-deleted-names",
+      "what": "a catalog with its own runner is held to the removed names, so its replace stops the plan (Q12)",
+      "guards": [
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "        for catalog, mutants in self.at_head.items():\n            if own_runner(mutants):\n                continue\n            for mutant in mutants:\n                brought",
+      "replace": "        for catalog, mutants in self.at_head.items():\n            for mutant in mutants:\n                brought",
+      "expect": "(?:FAIL|ERROR): test_a_catalog_with_its_own_runner_is_not_held_to_the_removed_names",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection.py"
+      ]
+    },
+    {
+      "id": "sel-selection-file-ignored",
+      "what": "the runner runs every mutant of the catalog, not what the selection file chose (Q8-A)",
+      "guards": [
+        "harness-mutation-select-declaration 4.6",
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "        mutants = [m for m in mutants if m[\"id\"] in picked]",
+      "replace": "        pass",
+      "expect": "(?:FAIL|ERROR): test_a_selection_file_runs_what_it_chose_for_this_catalog_and_nothing_is_selected_again",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_run_ledger.py"
+      ]
+    },
+    {
+      "id": "sel-catalogs-not-shipped",
+      "what": "the containers get container_run.py without catalogs.py, so seed and segments fail to import (Q7-A)",
+      "guards": [
+        "harness-mutation-select-declaration 4.7",
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    docker.put(state.name, seed_volume, image, Path(TOOL).with_name(CATALOGS.name).as_posix(), CATALOGS.read_bytes())\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_the_tool_goes_into_the_seed_volume_with_every_module_of_its_own_directory_it_imports",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_container_run.py"
+      ]
+    },
+    {
+      "id": "sel-container-host-platform",
+      "what": "the container plan selects for the host's platform, so Mac results are reused for the Linux run (F2)",
+      "guards": [
+        "harness-mutation-select-declaration 4.5",
+        "harness-mutation-select-declaration 13"
+      ],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "clauses=change[\"clauses\"], reuse=change[\"reuse\"], platform=\"linux\",",
+      "replace": "clauses=change[\"clauses\"], reuse=change[\"reuse\"],",
+      "expect": "(?:FAIL|ERROR): test_the_change_scope_selects_for_the_linux_containers_on_whatever_host_plans",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_container_run.py"
       ]
     }
   ]

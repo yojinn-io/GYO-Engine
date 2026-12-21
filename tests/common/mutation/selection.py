@@ -1,5 +1,6 @@
-"""Which mutants a change runs: the scope "change" of container_run.py plan and of run_mutations.py --changed-since
-(Engine-owned; no product dependency). v8-arch-gyo2-harness-mutation-select, after harness proposal 2.1 and 10.8.
+"""Which mutants a change runs: the scope "change" of container_run.py plan, and the selection file this command line
+writes for run_mutations.py --selection (Engine-owned; no product dependency). v8-arch-gyo2-harness-mutation-select,
+after harness proposal 2.1 and 10.8. The selection is made once; what runs is what it chose.
 
 A change is checked where it changed, and nowhere else (card-flow 4.3, -1217-mutation-principle). Four sources, each
 from the diff of a base and a head:
@@ -20,12 +21,12 @@ guessed; a changed source no test executable depends on is listed, not an error.
 there once, a catalog target the build does not define, a build directory of another head, a replacement that uses
 a name the change deleted from the code) stops the selection with every such message.
 
-What runs is capped at cap_per_file (select.json) times the program files the change touched (10.8): the mutants of
-the clauses of this change (the guards labels of the entries it adds, and --clause) are outside the cap; at least
-half of it goes to the changed lines, catalog mutants first, then the generated ones in operator order; the rest to
-the entries edited off the changed lines, then the mutants whose killing test changed. A mutant this branch already
-ran at an earlier head P (killed, or survived and classified) that P..head would not select again keeps that result
-and is not run.
+What runs is capped at cap_per_file (select.json) times the program files the change touched (10.8): every entry
+that carries a clause of this change (a guards label of an entry it adds, or --clause) is taken, outside the cap; at
+least line_share of it goes to the changed lines, catalog mutants first, then the generated ones in operator order;
+the rest to the entries edited off the changed lines, then the mutants whose killing test changed. A mutant this
+branch already ran on the same platform at an earlier head P (killed, or survived and classified) that P..head would
+not select again keeps that result and is not run.
 """
 import argparse
 import bisect
@@ -42,18 +43,24 @@ import sys
 from pathlib import Path
 
 import find_replace
-from container_run import (DEFAULT_BUILD, catalogs_at, default_base_ref, doctest_filters, doctest_filters_of,
-                           own_runner, selection_arguments)
+import ledger
+from catalogs import (CATALOG_NAME, DEFAULT_BUILD, catalogs_at, default_base_ref, doctest_filters, doctest_filters_of,
+                      is_catalog, own_runner, selection_arguments)
 
 REPOSITORY = Path(__file__).resolve().parents[3]
 SETTINGS = Path(__file__).resolve().with_name("select.json")
 SNAPSHOT = "tests/common/mutation/history/snapshot.jsonl"
 # The catalog name of the generated mutants, in the ledger and the snapshot keys.
 AUTO = "auto"
-# Fields of a catalog entry that say nothing about how it runs.
-DESCRIPTIVE = ("what",)
+# Fields of a catalog entry that say nothing about how it runs (the runner reads none of them).
+DESCRIPTIVE = ("what", "note", "ran_as")
 CXX = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inl", ".ipp", ".mm")
-LINE, ENTRY, TEST, GENERATED = "line", "entry", "test", "auto"
+LINE, ENTRY, TEST, GENERATED, CLAUSE = "line", "entry", "test", "auto", "clause"
+OPERATORS = ("relational", "logical", "arithmetic", "constant", "return")
+REQUIRED = {"cap_per_file": int, "line_share": float, "counted_extensions": list, "counted_names": list,
+            "fixture_ignored_extensions": list, "fixture_ignored_names": list, "operator_order": list,
+            "usefulness_threshold": int, "auto_timeout": int, "test_directory_names": list,
+            "document_directories": list}
 
 
 class Unresolved(Exception):
@@ -65,7 +72,23 @@ class Unresolved(Exception):
 
 
 def settings(path=SETTINGS):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    """select.json, checked once: every value there, of its type, and only operators the generator knows."""
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return checked_settings(data, path)
+
+
+def checked_settings(data, where="settings"):
+    problems = [f"{name} is missing or not a {kind.__name__}" for name, kind in REQUIRED.items()
+                if not isinstance(data.get(name), (kind, int) if kind is float else kind)]
+    if not problems:
+        unknown = sorted(set(data["operator_order"]) - set(OPERATORS))
+        problems += [f"operator_order names operators the generator does not know: {', '.join(unknown)}"] if unknown else []
+        problems += [] if data["cap_per_file"] >= 1 else ["cap_per_file is below 1"]
+        problems += [] if 0 <= data["line_share"] <= 1 else ["line_share is not between 0 and 1"]
+        problems += [] if data["usefulness_threshold"] >= 1 else ["usefulness_threshold is below 1"]
+    if problems:
+        raise Unresolved([f"{where}: {problem}" for problem in problems])
+    return data
 
 
 # ---- git ----------------------------------------------------------------------------------------------------------
@@ -81,6 +104,17 @@ class Repository:
     def __init__(self, root=REPOSITORY):
         self.root = Path(root)
         self._batch = None
+        # Per instance, so a closed repository and what it read go together.
+        self.files = functools.cache(self._files)
+        self.blob = functools.cache(self._blob)
+        self.catalogs = functools.cache(self._catalogs)
+        self.includes = functools.cache(self._includes)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
 
     def git(self, *arguments):
         return git(*arguments, root=self.root)
@@ -88,12 +122,10 @@ class Repository:
     def commit(self, ref):
         return self.git("rev-parse", "--verify", ref + "^{commit}").strip()
 
-    @functools.lru_cache(maxsize=None)
-    def files(self, commit):
+    def _files(self, commit):
         return frozenset(self.git("ls-tree", "-r", "--name-only", commit).splitlines())
 
-    @functools.lru_cache(maxsize=None)
-    def blob(self, commit, path):
+    def _blob(self, commit, path):
         """The bytes of path at commit, or None when it is not there (one cat-file --batch for every read: a git
         process per file cost a third of the #510 selection)."""
         if self._batch is None:
@@ -117,12 +149,10 @@ class Repository:
         data = self.blob(commit, path)
         return None if data is None else data.decode("utf-8", errors="replace")
 
-    @functools.lru_cache(maxsize=None)
-    def catalogs(self, commit):
+    def _catalogs(self, commit):
         return catalogs_at(commit, root=self.root)
 
-    @functools.lru_cache(maxsize=None)
-    def includes(self, commit):
+    def _includes(self, commit):
         """{path: {the repository files it includes}} of the C/C++ files at commit, an include resolved to every file
         whose path ends with it."""
         done = subprocess.run(["git", "-C", str(self.root), "grep", "-I", "-E",
@@ -416,13 +446,13 @@ class BuildModel:
         for target in self.targets.values():
             for dependency in target.dependencies:
                 self.dependents[dependency].add(target.name)
+        self.reach = functools.cache(self.reach)
 
     def with_tests(self, names):
         """The model with `names` (catalog targets) counted as test executables too."""
         model = BuildModel(self.targets.values(), self.tests, set(self.test_executables) | set(names))
         return model
 
-    @functools.lru_cache(maxsize=None)
     def reach(self, target):
         """How many targets `target` depends on, directly or not: the fewer, the more focused a test executable is."""
         seen, todo = set(), [target]
@@ -462,8 +492,8 @@ class BuildModel:
 
 
 def read_model(build_dir, cmake, head, repository_root=REPOSITORY):
-    """The BuildModel of a build directory configured from a checkout at `head`, from the CMake File API (a query of
-    codemodel-v2 is written and the build directory configured again) and the CTest files CMake wrote (ctest_tests)."""
+    """The BuildModel of a build directory configured from a checkout at `head`: a query of the CMake File API's
+    codemodel-v2 is written and the build directory configured again (cmake writes the reply), then parse_reply."""
     build = Path(build_dir).resolve()
     cache = build / "CMakeCache.txt"
     if not cache.is_file():
@@ -485,6 +515,13 @@ def read_model(build_dir, cmake, head, repository_root=REPOSITORY):
                                 errors="replace")
     if configured.returncode != 0:
         raise Unresolved([f"{cmake} {build}: exit {configured.returncode}\n{configured.stdout[-2000:]}"])
+    return parse_reply(build, Path(home).resolve())
+
+
+def parse_reply(build, root):
+    """The BuildModel of the File API reply of a build directory (its one configuration) and of the CTest files CMake
+    wrote there (ctest_tests); source paths are taken relative to `root`, the checkout it was configured from."""
+    build = Path(build)
     reply = build / ".cmake" / "api" / "v1" / "reply"
     indexes = sorted(reply.glob("index-*.json"))
     if not indexes:
@@ -493,8 +530,11 @@ def read_model(build_dir, cmake, head, repository_root=REPOSITORY):
     model = next((o for o in index["objects"] if o["kind"] == "codemodel"), None)
     if model is None:
         raise Unresolved([f"{indexes[-1]} has no codemodel"])
-    configuration = json.loads((reply / model["jsonFile"]).read_text(encoding="utf-8"))["configurations"][0]
-    root = Path(home).resolve()
+    configurations = json.loads((reply / model["jsonFile"]).read_text(encoding="utf-8"))["configurations"]
+    if len(configurations) != 1:
+        raise Unresolved([f"{build} has {len(configurations)} configurations; configure one (a single-config "
+                          f"generator) to select against"])
+    configuration = configurations[0]
     by_id, raw = {}, []
     for entry in configuration["targets"]:
         data = json.loads((reply / entry["jsonFile"]).read_text(encoding="utf-8"))
@@ -666,31 +706,24 @@ def generated(path, text, lines, operators):
 
 
 def operator_order(settings_, ledger_root=None):
-    """The order generated mutants are taken in: the fixed one of select.json, or, once every operator has at least
-    usefulness_threshold classified survivors in the ledgers, the share of those that were test gaps, highest first."""
+    """The order generated mutants are taken in. Each operator with at least usefulness_threshold classified survivors
+    in the ledgers (the latest result of each mutant) is ranked by the share of those that were test gaps, highest
+    first, in the places the fixed order of select.json gives the ranked ones; the others keep their places."""
     fixed = list(settings_["operator_order"])
     if ledger_root is None or not Path(ledger_root).is_dir():
         return fixed
+    known = ledger.classifications(ledger.classification_files(ledger_root))
+    records = [r for path in ledger.run_files(ledger_root) for r in ledger.read_lines(path)
+               if r.get("catalog") == AUTO and r.get("head")]
     survivors, gaps = collections.Counter(), collections.Counter()
-    known = {}
-    for path in sorted(Path(ledger_root).rglob("classifications.jsonl")):
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if line.strip():
-                entry = json.loads(line)
-                known[(entry["catalog"], entry["id"], entry["head"])] = entry["classification"]
-    for path in sorted(Path(ledger_root).rglob("*.jsonl")):
-        if path.name == "classifications.jsonl":
-            continue
-        for line in path.read_text(encoding="utf-8").splitlines():
-            record = json.loads(line) if line.strip() else None
-            if record and record.get("catalog") == AUTO and record.get("outcome") == "survived":
-                classification = known.get((record["catalog"], record["id"], record.get("head")))
-                if classification:
-                    survivors[record.get("operator")] += 1
-                    gaps[record.get("operator")] += classification == "test-gap"
-    if any(survivors[o] < settings_["usefulness_threshold"] for o in fixed):
-        return fixed
-    return sorted(fixed, key=lambda o: (-gaps[o] / survivors[o], fixed.index(o)))
+    for record in ledger.latest(records).values():
+        classification = known.get((record["catalog"], record["id"], record["head"]))
+        if record["outcome"] == "survived" and classification:
+            survivors[record.get("operator")] += 1
+            gaps[record.get("operator")] += classification == ledger.TEST_GAP
+    ranked = [o for o in fixed if survivors[o] >= settings_["usefulness_threshold"]]
+    best = iter(sorted(ranked, key=lambda o: (-gaps[o] / survivors[o], fixed.index(o))))
+    return [next(best) if o in ranked else o for o in fixed]
 
 
 # ---- choosing -----------------------------------------------------------------------------------------------------
@@ -725,20 +758,24 @@ def span_of(data, find):
     return first, first + body.count(b"\n")
 
 
-def is_catalog(path):
-    return path.endswith(".json") and "mutations" in Path(path).name
-
-
 def is_test_path(path, names):
     return any(part in names for part in path.split("/")[:-1])
+
+
+@dataclasses.dataclass
+class Touched:
+    """The test cases a change touched: {test executable: case names}, and the changed lines of test sources with
+    cases that no test executable of this build holds (another platform's), {path: lines}."""
+    cases: dict
+    unmapped: dict
 
 
 class Chooser:
     """The selection of one base..head: the four sources, before the cap."""
 
-    def __init__(self, repository, base, head, model, settings_, snapshot=None, platform=sys.platform):
+    def __init__(self, repository, base, head, model, settings_, snapshot=None):
         self.repository, self.base, self.head, self.model = repository, base, head, model
-        self.settings, self.platform = settings_, platform
+        self.settings = settings_
         self.diff = read_diff(repository, base, head)
         self.at_head, self.at_base = repository.catalogs(head), repository.catalogs(base)
         self.killers = snapshot if snapshot is not None else self.read_snapshot()
@@ -746,9 +783,13 @@ class Chooser:
         names |= {p[len("{exe:"):-1] for ms in self.at_head.values() for m in ms for p in m.get("command", [])
                   if p.startswith("{exe:") and p.endswith("}")}
         self.model = model.with_tests(names & set(model.targets))
-        self.test_names = set(settings_.get("test_directory_names", ("tests", "test")))
-        # Test sources with cases that no test executable of this build holds (another platform's).
-        self.unmapped = collections.defaultdict(set)
+        self.test_names = set(settings_["test_directory_names"])
+        self.documents = tuple(d.rstrip("/") + "/" for d in settings_["document_directories"])
+        self.reachers = functools.cache(self.reachers)
+        self.cases_in = functools.cache(self.cases_in)
+
+    def in_documents(self, path):
+        return path.startswith(self.documents)
 
     def read_snapshot(self):
         text = self.repository.text(self.head, SNAPSHOT) or ""
@@ -761,7 +802,6 @@ class Chooser:
 
     # -- what kind of file --
 
-    @functools.lru_cache(maxsize=None)
     def reachers(self, path):
         """The files that include path, directly or not, path itself included."""
         includes = self.repository.includes(self.head)
@@ -797,7 +837,6 @@ class Chooser:
 
     # -- the cases a change touched --
 
-    @functools.lru_cache(maxsize=None)
     def cases_in(self, executable):
         names = set()
         for source in self.model.targets[executable].sources:
@@ -806,27 +845,27 @@ class Chooser:
         return frozenset(names)
 
     @functools.cached_property
-    def changed_cases(self):
-        """{test executable: the names of its cases the change touched}."""
-        touched = collections.defaultdict(set)
-        ignored_ext = tuple(self.settings.get("fixture_ignored_extensions", ()))
-        ignored_names = set(self.settings.get("fixture_ignored_names", ()))
+    def touched(self):
+        """The Touched of this change."""
+        touched, unmapped = collections.defaultdict(set), collections.defaultdict(set)
+        ignored_ext = tuple(self.settings["fixture_ignored_extensions"])
+        ignored_names = set(self.settings["fixture_ignored_names"])
         for path in sorted(self.diff.paths):
-            if path.startswith("docs/") or is_catalog(path):
+            if self.in_documents(path) or is_catalog(path):
                 continue
             if path.endswith(CXX):
-                self.touch_source(path, touched)
+                self.touch_source(path, touched, unmapped)
             elif not path.endswith(ignored_ext) and Path(path).name not in ignored_names and is_test_path(
                     path, self.test_names):
                 for executable in self.model.nearest_test_executables(path):
                     touched[executable] |= self.cases_in(executable)
-        return touched
+        return Touched(touched, unmapped)
 
     def executables_of(self, path):
         held = self.model.holding.get(path, set()) & self.model.test_executables
         return held or self.model.nearest_test_executables(path)
 
-    def touch_source(self, path, touched):
+    def touch_source(self, path, touched, unmapped):
         head_text = self.repository.text(self.head, path)
         base_path = next((old for old, new in self.diff.renamed.items() if new == path), path)
         base_text = self.repository.text(self.base, base_path)
@@ -834,7 +873,7 @@ class Chooser:
                  (base_text, self.diff.base_lines.get(base_path, set()) if path not in self.diff.deleted else None)]
         if any(t is not None and cases_of(t) for t, _ in texts):
             if not self.executables_of(path):
-                self.unmapped[path] |= self.diff.head_lines.get(path, set())
+                unmapped[path] |= self.diff.head_lines.get(path, set())
             for executable in self.executables_of(path):
                 for text, lines in texts:
                     if text is not None:
@@ -900,7 +939,7 @@ class Chooser:
                     found.reasons[key].append(reason)
 
     def test_reason(self, catalog, mutant):
-        touched = self.changed_cases
+        touched = self.touched.cases
         command = mutant.get("command")
         if command:
             return self.command_reason(command, touched)
@@ -942,7 +981,7 @@ class Chooser:
     def names_changed_path(self, command):
         """A changed repository path that a command part names (the part itself, or a file under it)."""
         root = str(self.repository.root.resolve()) + "/"
-        changed = self.diff.paths
+        changed = sorted(self.diff.paths)
         for part in command:
             for token in re.split(r"[=,]", part):
                 token = token.removeprefix(root).strip("/")
@@ -981,7 +1020,7 @@ class Chooser:
     def generated_source(self, found, order):
         for path in sorted(self.diff.head_lines):
             operators = operators_for(path, order)
-            if operators is None or path.startswith("docs/") or self.is_test_source(path):
+            if operators is None or self.in_documents(path) or self.is_test_source(path):
                 continue
             text = self.repository.text(self.head, path)
             lines = self.diff.head_lines[path] & code_lines(text or "")
@@ -995,7 +1034,7 @@ class Chooser:
             if not target:
                 (found.not_built if target is False else found.untested)[path] |= {m["line"] for m in mutants}
                 continue
-            if not is_test_path(self.model.targets[target].directory + "/", self.settings["test_directory_names"]):
+            if not is_test_path(self.model.targets[target].directory + "/", self.test_names):
                 found.outside_tests[path] = target
             for mutant in mutants:
                 mutant.update({"target": target, "expect": "", "timeout": self.settings["auto_timeout"]})
@@ -1008,15 +1047,18 @@ class Chooser:
 
     def deleted_names(self, found):
         """Every catalog mutant whose replacement brings in a name the change removed from the code and the head no
-        longer has (outside the catalogs and docs/, whose replacement strings would keep it)."""
+        longer has (outside the catalogs and the documents, whose replacement strings would keep it). A catalog with a
+        runner of its own is not looked at, as it is by no other source (Q12)."""
         removed = set()
         for path, text in self.diff.removed:
-            if not path.startswith("docs/") and not is_catalog(path):
+            if not self.in_documents(path) and not is_catalog(path):
                 removed.update(re.findall(r"\b[A-Za-z_]\w{2,}\b", text))
         if not removed:
             return
         users = collections.defaultdict(list)
         for catalog, mutants in self.at_head.items():
+            if own_runner(mutants):
+                continue
             for mutant in mutants:
                 brought = set(re.findall(r"\b[A-Za-z_]\w{2,}\b", mutant.get("replace", ""))) - set(
                     re.findall(r"\b[A-Za-z_]\w{2,}\b", mutant.get("find", "")))
@@ -1031,10 +1073,11 @@ class Chooser:
                                     f"rewrite or retire it in this change")
 
     def words_at_head(self, names, found):
-        """The names that are a whole word of a text file at the head outside docs/ and the catalogs. One grep lists
+        """The names that are a whole word of a text file at the head outside the documents and the catalogs. One grep lists
         the files holding any of them, and their words are read once (a grep per name took minutes on #510)."""
         listed = subprocess.run(["git", "-C", str(self.repository.root), "grep", "-I", "-l", "-w", "-F", "--null",
-                                 "-f", "-", self.head, "--", ".", ":(exclude)docs", ":(exclude)**/*mutations*.json"],
+                                 "-f", "-", self.head, "--", ".", *(f":(exclude){d}" for d in self.documents),
+                                 f":(exclude)**/{CATALOG_NAME}"],
                                 input="\n".join(names), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                 encoding="utf-8", errors="replace")
         if listed.returncode not in (0, 1):
@@ -1054,20 +1097,20 @@ class Chooser:
         self.generated_source(found, order)
         if deleted:
             self.deleted_names(found)
-        for path, lines in self.unmapped.items():
+        for path, lines in self.touched.unmapped.items():
             found.not_built[path] |= lines
         return found
 
 
 # ---- the cap and the reuse ----------------------------------------------------------------------------------------
 
-@dataclasses.dataclass
+@dataclasses.dataclass(kw_only=True)
 class Selection:
     base: str
     head: str
     run: dict           # catalog: [ids], AUTO for the generated
     reasons: dict       # (catalog, id): [reasons]
-    layers: dict        # (catalog, id): clause | line | test
+    layers: dict        # (catalog, id): clause | line | entry | test
     cut: list           # [(catalog, id)] over the cap
     reused: dict        # (catalog, id): the head whose result it keeps
     cap: int
@@ -1093,9 +1136,10 @@ class Selection:
         count = sum(len(ids) for ids in self.run.values())
         lines = [f"change {self.base[:9]}..{self.head[:9]}: {count} to run, cap {self.cap} "
                  f"({self.files} program files)"]
-        by_layer = collections.Counter(self.layers[(c, i)] for c, ids in self.run.items() for i in ids)
-        lines.append("  " + ", ".join(f"{layer} {by_layer[layer]}" for layer in ("clause", "line", "test")) +
-                     f"; cut {len(self.cut)}; reused {len(self.reused)}")
+        taken = collections.Counter(self.layers[(c, i)] for c, ids in self.run.items() for i in ids)
+        cut = collections.Counter(self.layers[key] for key in self.cut)
+        lines.append("  " + ", ".join(f"{layer} {taken[layer]}" + (f" (cut {cut[layer]})" if layer != CLAUSE else "")
+                                      for layer in LAYERS) + f"; reused {len(self.reused)}")
         for path, numbers in sorted(self.untested.items()):
             lines.append(f"  no test runs the changed lines of {path}: {len(numbers)} ({_ranges(numbers)})")
         for path, numbers in sorted(self.not_built.items()):
@@ -1107,6 +1151,9 @@ class Selection:
         if self.skipped_lines:
             lines.append(f"  changed lines whose generated find is not once in its file: {self.skipped_lines}")
         return lines
+
+
+LAYERS = (CLAUSE, LINE, ENTRY, TEST)
 
 
 def _ranges(numbers):
@@ -1126,14 +1173,45 @@ def program_files(diff, repository, settings_):
     extensions = tuple(settings_["counted_extensions"])
     names = set(settings_["counted_names"])
     directories = settings_["test_directory_names"]
+    documents = tuple(d.rstrip("/") + "/" for d in settings_["document_directories"])
     head_files = repository.files(diff.head)
-    return sorted(p for p in diff.paths if p in head_files and (is_catalog(p) or not p.startswith("docs/") and (
+    return sorted(p for p in diff.paths if p in head_files and (is_catalog(p) or not p.startswith(documents) and (
         p.endswith(extensions) or Path(p).name in names or is_test_path(p, directories))))
 
 
-def layered(found, chooser, clauses, order):
-    """[(key, layer)] in the order the cap takes them, and the clause keys."""
-    labels = set(clauses) | found.new_labels
+def take_clauses(chooser, found, labels):
+    """Every catalog entry that carries a label of this change's clauses is taken, whether the diff reaches it or not
+    (4.4 layer 0: every entry with these labels counts)."""
+    for catalog, mutants in chooser.at_head.items():
+        if own_runner(mutants):
+            continue
+        for mutant in mutants:
+            held = sorted(set(mutant.get("guards") or ()) & labels)
+            if held and not found.reasons.get((catalog, mutant["id"])):
+                found.reasons[(catalog, mutant["id"])].append(f"{CLAUSE}: {held[0]}")
+
+
+def unbuilt_names(at_head, found, model, platform):
+    """What the chosen catalog mutants that run on `platform` name and the build does not define: a target, or an
+    executable of a command ({exe:NAME})."""
+    errors = []
+    for catalog, mutants in sorted(at_head.items()):
+        for mutant in mutants:
+            if (catalog, mutant["id"]) not in found.reasons or (
+                    mutant.get("platforms") and not platform.startswith(tuple(mutant["platforms"]))):
+                continue
+            if mutant.get("target") and mutant["target"] not in model.targets:
+                errors.append(f"{catalog}: target {mutant['target']} is not a target of the build")
+            for part in mutant.get("command", []):
+                if part.startswith("{exe:") and part.endswith("}") and part[len("{exe:"):-1] not in model.targets:
+                    errors.append(f"{catalog} {mutant['id']}: {part} names no target of the build")
+    return errors
+
+
+def layered(found, chooser, labels, order):
+    """The keys in the order the cap takes them: the clauses (outside the cap), the changed lines (catalog mutants,
+    then the generated ones in operator order), the entries this change edited off its lines, the mutants whose
+    killing test changed."""
     mutants = {(c, m["id"]): m for c, ms in chooser.at_head.items() for m in ms}
     clause, line, edited, test = [], [], [], []
     covered = set()
@@ -1156,31 +1234,32 @@ def layered(found, chooser, clauses, order):
         ((AUTO, i) for i, m in found.auto.items() if (m["file"], m["line"]) not in covered),
         key=lambda k: (found.auto[k[1]]["demoted"], rank.get(found.auto[k[1]]["operator"], len(rank)),
                        found.auto[k[1]]["file"], found.auto[k[1]]["line"]))
-    return clause, line + generated_keys, edited + test
+    return clause, line + generated_keys, edited, test
 
 
-def capped(cap, line, rest):
-    """(taken, cut) of the line and the rest layers: at least half the cap for the lines, what one layer leaves to
-    the other."""
-    reserve = math.ceil(cap / 2)
+def capped(cap, line, rest, line_share):
+    """(taken, cut) of the line and the rest layers: at least line_share of the cap for the lines, what one layer
+    leaves to the other."""
+    reserve = math.ceil(cap * line_share)
     take_rest = min(len(rest), cap - min(len(line), reserve))
     take_line = min(len(line), cap - take_rest)
     return line[:take_line] + rest[:take_rest], line[take_line:] + rest[take_rest:]
 
 
-def reusable(chooser_for, order, keys, ledger_root, branch, head, repository):
-    """{key: P} of the keys whose latest result on the branch, at a head P before this one, stands: killed, or
-    survived and classified at P, and P..head would not select it again."""
+def reusable(chooser_for, order, keys, targets, ledger_root, branch, head, repository, platform):
+    """{key: P} of the keys whose latest result on the branch on this platform, at a head P before this one, stands:
+    killed, or survived and classified at P, and P..head would not select it again (a generated mutant is selected
+    again when a case of the test executable it runs changed, as a catalog mutant is by its killing test)."""
     if ledger_root is None:
         return {}
     directory = Path(ledger_root) / branch
     if not directory.is_dir():
         return {}
-    import ledger  # noqa: PLC0415 (it puts build/ci/common on sys.path; only the reuse needs it)
     known = ledger.classifications(ledger.classification_files(directory))
-    records = [r for path in ledger.run_files(directory) for r in ledger.read_lines(path)]
+    records = [r for path in ledger.run_files(directory) for r in ledger.read_lines(path)
+               if r.get("head") and ledger.system_of(r) and platform.startswith(ledger.system_of(r))]
     commits = ledger.Commits(head, root=repository.root)
-    results = ledger.latest([r for r in records if r.get("head")], lambda r: (commits.time(r["head"]), r["time"]))
+    results = ledger.latest(records, lambda r: (commits.time(r["head"]), r["time"]))
     candidates = {}
     for key in keys:
         record = results.get(key)
@@ -1190,63 +1269,74 @@ def reusable(chooser_for, order, keys, ledger_root, branch, head, repository):
             candidates[key] = record["head"]
     kept = {}
     for earlier in sorted(set(candidates.values())):
-        again = chooser_for(earlier).find(order, deleted=False).reasons
+        again = chooser_for(earlier)
+        reasons, cases = again.find(order, deleted=False).reasons, again.touched.cases
         for key, at in candidates.items():
-            if at == earlier and not again.get(key):
-                kept[key] = earlier
+            if at != earlier or reasons.get(key):
+                continue
+            if key[0] == AUTO and cases.get(targets.get(key[1])):
+                continue
+            kept[key] = earlier
     return kept
 
 
 def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_root=None, branch=None, reuse=True,
            snapshot=None, platform=sys.platform):
-    """The Selection of base..head (commits) against a BuildModel of the head; Unresolved when it cannot be made."""
-    settings_ = settings_ or settings()
+    """The Selection of base..head (commits) against a BuildModel of the head, for mutants run on `platform` (a
+    sys.platform value); Unresolved when it cannot be made."""
+    settings_ = checked_settings(settings_) if settings_ is not None else settings()
     order = operator_order(settings_, ledger_root)
 
     def chooser_for(start):
-        return Chooser(repository, start, head, model, settings_, snapshot, platform)
+        return Chooser(repository, start, head, model, settings_, snapshot)
 
     chooser = chooser_for(base)
     found = chooser.find(order)
-    missing = sorted({(c, m.get("target") or "") for c, ms in chooser.at_head.items() for m in ms
-                      if (c, m["id"]) in found.reasons and m.get("target") and m["target"] not in model.targets
-                      and (not m.get("platforms") or platform.startswith(tuple(m["platforms"])))})
-    found.errors.extend(f"{c}: target {t} is not a target of the build" for c, t in missing)
+    labels = set(clauses) | found.new_labels
+    take_clauses(chooser, found, labels)
+    found.errors.extend(unbuilt_names(chooser.at_head, found, model, platform))
     if found.errors:
         raise Unresolved(found.errors)
     files = program_files(chooser.diff, repository, settings_)
     cap = settings_["cap_per_file"] * len(files)
-    clause, line, rest = layered(found, chooser, clauses, order)
-    reused = reusable(chooser_for, order, clause + line + rest, ledger_root, branch, head, repository) if reuse else {}
-    line = [k for k in line if k not in reused]
-    rest = [k for k in rest if k not in reused]
-    clause = [k for k in clause if k not in reused]
-    taken, cut = capped(cap, line, rest)
-    layers = {k: "clause" for k in clause} | {k: "line" for k in line} | {k: "test" for k in rest}
+    clause, line, edited, test = layered(found, chooser, labels, order)
+    targets = {i: m["target"] for i, m in found.auto.items()}
+    reused = reusable(chooser_for, order, clause + line + edited + test, targets, ledger_root, branch, head,
+                      repository, platform) if reuse else {}
+    clause, line, edited, test = ([k for k in keys if k not in reused] for keys in (clause, line, edited, test))
+    taken, cut = capped(cap, line, edited + test, settings_["line_share"])
+    layers = ({k: CLAUSE for k in clause} | {k: LINE for k in line} | {k: ENTRY for k in edited}
+              | {k: TEST for k in test})
     run = collections.defaultdict(list)
     for catalog, identifier in clause + taken:
         run[catalog].append(identifier)
     auto_mutants = [{k: v for k, v in found.auto[i].items() if k not in ("line", "demoted")}
                     | {"what": "generated on a changed line (v8-arch-gyo2-harness-mutation-select 4.3)"}
                     for i in run.get(AUTO, [])]
-    labels = sorted(set(clauses) | found.new_labels)
-    return Selection(base, head, dict(run), {k: v for k, v in found.reasons.items()}, layers, cut, reused, cap,
-                     len(files), {"name": AUTO, "build": DEFAULT_BUILD, "mutants": auto_mutants},
-                     {p: sorted(v) for p, v in found.untested.items()},
-                     {p: sorted(v) for p, v in found.not_built.items()}, found.own_runner, found.skipped_lines, labels,
-                     dict(found.outside_tests))
+    return Selection(
+        base=base, head=head, run=dict(run), reasons=dict(found.reasons), layers=layers, cut=cut, reused=reused,
+        cap=cap, files=len(files), auto={"name": AUTO, "build": DEFAULT_BUILD, "mutants": auto_mutants},
+        untested={p: sorted(v) for p, v in found.untested.items()},
+        not_built={p: sorted(v) for p, v in found.not_built.items()}, own_runner=found.own_runner,
+        skipped_lines=found.skipped_lines, clauses=sorted(labels), outside_tests=dict(found.outside_tests))
+
+
+def select_change(root, base, head, build_dir, cmake, *, clauses=(), reuse=True, platform=sys.platform,
+                  ledger_root=None, branch=None):
+    """The Selection of base..head in the checkout at `root`, against its build directory configured at head; the
+    ledgers and the branch default to the checkout's."""
+    with Repository(root) as repository:
+        model = read_model(build_dir, cmake, head, root)
+        return select(repository, base, head, model, clauses=clauses, reuse=reuse, platform=platform,
+                      ledger_root=ledger.history_root(root) if ledger_root is None else ledger_root,
+                      branch=branch or ledger.current_branch(root))
 
 
 # ---- command line -------------------------------------------------------------------------------------------------
 
-def history_root(repository):
-    common = Path(repository.git("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
-    return common.parent / "build" / "evidence" / "mutation-history"
-
-
-def current_branch(repository):
-    branch = repository.git("rev-parse", "--abbrev-ref", "HEAD").strip()
-    return "detached" if branch == "HEAD" else branch
+def selection_file(root, branch, head):
+    """Where the command line writes the selection of a head by default: beside the ledgers of the main checkout."""
+    return ledger.history_root(root).parent / "mutation-select" / branch / f"{head[:12]}.json"
 
 
 def main(argv=None):
@@ -1257,44 +1347,37 @@ def main(argv=None):
     parser.add_argument("--build-dir", default=f"build/target/_build/{DEFAULT_BUILD}",
                         help="a build directory configured at the head")
     parser.add_argument("--cmake", default="cmake")
-    parser.add_argument("--json", help="write the selection here as JSON")
+    parser.add_argument("--json", help="write the selection here (default: build/evidence/mutation-select/<branch>/"
+                                       "<head>.json of the main checkout); the runner commands it prints read it")
     selection_arguments(parser)
     args = parser.parse_args(argv)
-    repository = Repository()
+    head = git("rev-parse", "--verify", args.head + "^{commit}").strip()
+    base = git("rev-parse", "--verify", (args.base or git(
+        "merge-base", head, args.base_ref or default_base_ref(REPOSITORY)).strip()) + "^{commit}").strip()
     try:
-        head = repository.commit(args.head)
-        base = repository.commit(args.base or repository.git(
-            "merge-base", head, args.base_ref or default_base_ref(repository.root)).strip())
-        model = read_model(REPOSITORY / args.build_dir, args.cmake, head)
-        root = history_root(repository)
-        branch = current_branch(repository)
-        chosen = select(repository, base, head, model, clauses=args.clause, ledger_root=root, branch=branch,
-                        reuse=not args.no_reuse)
+        chosen = select_change(REPOSITORY, base, head, REPOSITORY / args.build_dir, args.cmake, clauses=args.clause,
+                               reuse=not args.no_reuse)
     except Unresolved as error:
         print("the selection cannot be made:")
         for message in error.messages:
             print("  " + message)
         return 1
-    finally:
-        repository.close()
-    print("\n".join(chosen.summary()))
-    auto_path = None
+    path = Path(args.json).resolve() if args.json else selection_file(REPOSITORY, ledger.current_branch(), head)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    auto_path = path.with_name(path.stem + "-auto.json")
     if chosen.auto["mutants"]:
-        auto_path = root.parent / "mutation-select" / branch / f"auto-{head[:9]}.json"
-        auto_path.parent.mkdir(parents=True, exist_ok=True)
         auto_path.write_text(json.dumps(chosen.auto, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    builds = catalogs_at(head, builds=True, root=repository.root)[1]
+    path.write_text(json.dumps(chosen.to_json(), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print("\n".join(chosen.summary()))
+    print(f"  selection: {path}")
+    builds = catalogs_at(head, builds=True)[1]
     for catalog, ids in sorted(chosen.run.items()):
-        path = auto_path if catalog == AUTO else catalog
         build = DEFAULT_BUILD if catalog == AUTO else builds.get(catalog, DEFAULT_BUILD)
         print(f"  {len(ids):4d} {catalog} (build {build}):")
         print(f"       python3 -B tests/common/mutation/run_mutations.py --build-dir build/target/_build/{build} "
-              f"--catalog {path} --changed-since {base[:12]}")
+              f"--catalog {auto_path if catalog == AUTO else catalog} --selection {path}")
         for identifier in ids:
             print(f"         {identifier}: {'; '.join(chosen.reasons[(catalog, identifier)])}")
-    if args.json:
-        Path(args.json).write_text(json.dumps(chosen.to_json(), indent=2, ensure_ascii=False) + "\n",
-                                   encoding="utf-8")
     return 0
 
 

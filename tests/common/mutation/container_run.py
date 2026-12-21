@@ -54,14 +54,18 @@ import tarfile
 import typing
 from pathlib import Path
 
+from catalogs import (DEFAULT_BUILD, catalogs_at, default_base_ref, doctest_filters, doctest_filters_of, own_runner,
+                      selection_arguments)
+
 REPOSITORY = Path(__file__).resolve().parents[3]
 DOCKERFILE = REPOSITORY / "build" / "ci" / "linux-toolchain" / "Dockerfile"
 REPOSITORY_URL = "https://github.com/yojinn-io/GYO-Engine.git"
 BUILDS = "tests/common/mutation/builds.json"
-DEFAULT_BUILD = "test"
 WORK = Path("/work")
 # The tool's place in a container keeps its place in the repository, so REPOSITORY stays defined there.
 TOOL = (WORK / "tool" / Path(__file__).resolve().relative_to(REPOSITORY)).as_posix()
+# What the tool imports, shipped beside it.
+CATALOGS = Path(__file__).resolve().with_name("catalogs.py")
 LABEL = "gyo.mutation.name"
 SCOPES = ("change", "changed-files", "catalogs", "all")
 # Where a plan's generated mutants go in the tested checkout (build/ is not tracked), as a catalog of their own.
@@ -82,7 +86,6 @@ SCREEN = "-screen 0 1920x1080x24"
 # executables, not ctest).
 GPU_LABEL = "gpu"
 # The arguments of a doctest executable that filter the test cases it runs.
-CASE_OPTIONS = ("--test-case=", "-tc=")
 ICD_DIRECTORY = Path("/usr/share/vulkan/icd.d")
 # How much slower a mutant runs next to the other segments than alone.
 CONTENTION = 1.2
@@ -96,12 +99,6 @@ TIMED = ("killed", "survived", "wrong_failure", "failed", "build_failed", "timeo
 
 
 # ---- choosing and splitting ---------------------------------------------------------------------------------------
-
-def own_runner(mutants):
-    """Whether a catalog's mutants are run by a runner of its own (none names a target or a command): no scope takes
-    them, and the plan names the catalog (v8-arch-gyo2-harness-mutation-select (a))."""
-    return bool(mutants) and all("target" not in m and "command" not in m for m in mutants)
-
 
 def select(head, base, changed, scope):
     """{catalog: [id]} of the mutants a rerun takes; head and base map a catalog's path to its mutants. changed-files
@@ -414,32 +411,9 @@ def git(*arguments, root=REPOSITORY):
     return output(["git", "-C", str(root), *arguments])
 
 
-def default_base_ref(root=REPOSITORY):
-    """origin's default branch (refs/remotes/origin/HEAD); none set stops the plan, never another name ((c))."""
-    done = subprocess.run(["git", "-C", str(root), "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-    if done.returncode != 0 or not done.stdout.strip():
-        raise SystemExit("refs/remotes/origin/HEAD is not set: give --base-ref (or run "
-                         "`git remote set-head origin --auto`)")
-    return done.stdout.strip().removeprefix("refs/remotes/")
-
-
 def evidence_root():
     common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
     return common.parent / "build" / "evidence"
-
-
-def catalogs_at(commit, builds=False, root=REPOSITORY):
-    """{catalog path: mutants} of the tracked mutation catalogs at a commit of the repository at `root`; with
-    `builds`, also {catalog path: the build it asks for}."""
-    found, asked = {}, {}
-    for path in git("ls-tree", "-r", "--name-only", commit, root=root).splitlines():
-        if path.endswith(".json") and "mutations" in Path(path).name:
-            data = json.loads(git("show", f"{commit}:{path}", root=root))
-            if isinstance(data, dict) and isinstance(data.get("mutants"), list):
-                found[path] = data["mutants"]
-                asked[path] = data.get("build", DEFAULT_BUILD)
-    return (found, asked) if builds else found
 
 
 def builds_of(head, catalog_builds, by_id):
@@ -492,21 +466,18 @@ def catalogs_with(commit, generated=None):
 
 
 def change_selection(head, base, change):
-    """The scope "change": selection.py's choice of base..head ({catalog: ids}, the generated catalog under
-    GENERATED), the generated catalogs and what the plan keeps of the selection; change holds build_dir, cmake,
-    clauses, reuse and branch."""
-    # Imported here: a container gets this file alone, and the plan, the one step that selects, runs on the host.
+    """The scope "change": selection.py's choice of base..head for the Linux containers ({catalog: ids}, the
+    generated catalog under GENERATED), the generated catalogs and the Selection; change holds build_dir, cmake,
+    clauses, reuse, branch and ledger_root."""
+    # Imported here: a container gets this file and catalogs.py, and the plan, the one step that selects, runs on the
+    # host.
     import selection as chooser
-    repository = chooser.Repository(REPOSITORY)
     try:
-        model = chooser.read_model(Path(change["build_dir"]), change["cmake"], head, REPOSITORY)
-        chosen = chooser.select(repository, base, head, model, clauses=change["clauses"],
-                                ledger_root=change["ledger_root"], branch=change["branch"],
-                                reuse=change["reuse"])
+        chosen = chooser.select_change(REPOSITORY, base, head, change["build_dir"], change["cmake"],
+                                       clauses=change["clauses"], reuse=change["reuse"], platform="linux",
+                                       ledger_root=change["ledger_root"], branch=change["branch"])
     except chooser.Unresolved as error:
         raise SystemExit("the selection cannot be made:\n  " + "\n  ".join(error.messages))
-    finally:
-        repository.close()
     run = {GENERATED if c == chooser.AUTO else c: ids for c, ids in chosen.run.items()}
     generated = {GENERATED: chosen.auto} if chosen.auto["mutants"] else {}
     return run, generated, chosen
@@ -551,8 +522,9 @@ def make_plan(state, head, base, scope, only=None, change=None, generated=None):
     print(f"{state.name}: {size} mutants in {len(selection)} catalogs ({scope}, {base[:9]}..{head[:9]})")
     if chosen is not None:
         print("\n".join("  " + line for line in chosen.summary()))
-    for catalog in own:
-        print(f"  run by its own runner, not here: {catalog}")
+    if chosen is None:
+        for catalog in own:
+            print(f"  run by its own runner, not here: {catalog}")
     for catalog, ids in sorted(selection.items()):
         print(f"  {catalog}: {len(ids)}")
     for catalog, ids in plan["not_on_linux"].items():
@@ -632,6 +604,7 @@ def start(docker, state, limits, repository_url):
     seed_jobs, seed_cpus, seed_memory = limits.seed(cpus, memory_gib, reserved)
     docker.run("volume", "create", "--label", label, seed_volume, stdout=subprocess.DEVNULL)
     docker.put(state.name, seed_volume, image, TOOL, tool)
+    docker.put(state.name, seed_volume, image, Path(TOOL).with_name(CATALOGS.name).as_posix(), CATALOGS.read_bytes())
     docker.put(state.name, seed_volume, image, "/work/tool/run.json", json.dumps(task).encode())
     # The seed clones the repository, so it is the one container with a network.
     docker.run("run", "--rm", *container_options(state.name, "seed", network=True, cpus=seed_cpus, memory_gib=seed_memory),
@@ -885,32 +858,6 @@ def keeps_ledger(source):
     return "--ledger" in done.stdout
 
 
-def doctest_filters(text):
-    """The filters of one -tc value as doctest's parseCommaSepArgs makes them: split at each comma not escaped with a
-    backslash, a backslash before a comma or a backslash dropped, empty ones dropped."""
-    filters, current, escaped = [], "", False
-    for character in text:
-        if escaped:
-            escaped = False
-            if character not in ",\\":
-                current += "\\"
-            current += character
-        elif character == "\\":
-            escaped = True
-        elif character == ",":
-            filters.append(current)
-            current = ""
-        else:
-            current += character
-    filters.append(current + ("\\" if escaped else ""))
-    return [f for f in filters if f]
-
-
-def doctest_filters_of(arguments):
-    """The case filters of a doctest executable's arguments, or None when they filter nothing (every case runs)."""
-    return [f for a in arguments for o in CASE_OPTIONS if a.startswith(o) for f in doctest_filters(a[len(o):])] or None
-
-
 def overlap(first, second):
     """Whether two doctest case filters (wildcards * and ?, case ignored, as doctest matches) select a name in
     common."""
@@ -969,7 +916,7 @@ def steps(ids, checked):
     return [(on_gpu, part) for on_gpu, part in by_step if part]
 
 
-def ctest_tests(source, build, directory):
+def ctest_listing(source, build, directory):
     """The tests of a build directory ("{build}" for `build`, the catalog's build tree) as `ctest --show-only=json-v1`
     lists them; a listing that fails stops the segment, which then does not finish."""
     command = ["ctest", "--test-dir", directory.replace("{build}", build), "--show-only=json-v1"]
@@ -990,7 +937,7 @@ def segment(index):
     builds = task.get("catalog_builds", {})
     record = {"index": index, "head": head, "runs": [], "finished": False}
     # One listing per build tree and test directory, shared by the catalogs of one build.
-    listing = functools.cache(functools.partial(ctest_tests, source))
+    listing = functools.cache(functools.partial(ctest_listing, source))
     ledgers = keeps_ledger(source)
     for catalog, ids in task["segments"][index].items():
         mutants = {m["id"]: m for m in json.loads((source / catalog).read_text(encoding="utf-8"))["mutants"]}
@@ -1023,14 +970,6 @@ def segment(index):
 
 
 # ---- command line -------------------------------------------------------------------------------------------------
-
-def selection_arguments(parser):
-    """The options of the scope "change" that container_run.py plan, run_mutations.py --changed-since and
-    selection.py share."""
-    parser.add_argument("--clause", action="append", default=[], metavar="LABEL",
-                        help="a guards label of this change's declaration: its mutants are outside the cap")
-    parser.add_argument("--no-reuse", action="store_true", help="run again what an earlier head of this branch ran")
-
 
 def read_only_file(path):
     """{catalog: {id}} from a file of 'catalog id' lines."""

@@ -29,9 +29,10 @@ SNAPSHOT_DIRECTORY = REPOSITORY / "tests" / "common" / "mutation" / "history"
 MILESTONES = REPOSITORY / "tools" / "milestones.json"
 sys.path.insert(0, str(REPOSITORY / "build" / "ci" / "common"))
 import ci_scope  # noqa: E402
-from container_run import catalogs_at  # noqa: E402
+from catalogs import catalogs_at  # noqa: E402
 
-CLASSES = ("test-gap", "equivalent", "filterable", "out-of-contract")
+TEST_GAP = "test-gap"
+CLASSES = (TEST_GAP, "equivalent", "filterable", "out-of-contract")
 CLASSIFICATIONS = "classifications.jsonl"
 STABLE = ("catalog", "id", "file", "operator", "outcome", "killed_by", "classification")
 # A run that did not run the mutant says nothing about it.
@@ -52,14 +53,19 @@ def git_ok(*arguments, root=REPOSITORY):
                           stderr=subprocess.DEVNULL).returncode == 0
 
 
-def history_root():
-    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").strip())
+def history_root(root=REPOSITORY):
+    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir", root=root).strip())
     return common.parent / "build" / "evidence" / "mutation-history"
 
 
-def current_branch():
-    branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+def current_branch(root=REPOSITORY):
+    branch = git("rev-parse", "--abbrev-ref", "HEAD", root=root).strip()
     return "detached" if branch == "HEAD" else branch
+
+
+def system_of(record):
+    """The sys.platform prefix of the platform a record ran on, or None when it names none."""
+    return SYSTEMS.get(str(record.get("platform")).split("-")[0])
 
 
 def now():
@@ -171,7 +177,7 @@ class Catalogs:
             reasons.append("entry")
         if record.get("build") != self.builds.get(record["catalog"]):
             reasons.append("build")
-        system = SYSTEMS.get(str(record.get("platform")).split("-")[0])
+        system = system_of(record)
         if entry.get("platforms") and not (system and system.startswith(tuple(entry["platforms"]))):
             reasons.append("platform")
         return reasons

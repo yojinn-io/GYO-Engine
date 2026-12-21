@@ -135,12 +135,13 @@
 
 - `plan` 讀這條分支的逐次台帳（`build/evidence/mutation-history/<分支名>/`）：某條選到的突變在先前的 head P 上有結果（killed、survived 且已分類），而對 P..head 用同一套規則再選一次時**沒有**選到它（它的行沒被改、殺它的測試沒被改、條目沒變），就沿用 P 的結果，不重跑；plan 列出沿用了哪些、沿用自哪個 head。
 - 沿用的存活，分類在 P 上，`ledger.py unclassified` 照現行規則看最新結果，所以不必改 `ledger.py`。
+- 只沿用同一平台的結果（主會話 12-21，第 13 節 F2）；自動產生的突變，它要跑的測試執行檔在 P..head 有案例被改就重跑（第 13 節 F1）。
 - `--no-reuse` 關掉沿用（例：跟上 master 之後想全部重跑）。
 - 這對應 #558 交接第 1 項：「同一條突變在新 head 上是否仍算 equivalent，是選取的規則」。本卡的規則：沒被重選就沿用，被重選就重跑、重分類。
 
 ### 4.6 `run_mutations.py`
 
-- 加 `--changed-since BASE`：用 `selection.py` 選這份 `--catalog` 的突變（取代 `--only` 手選），每條印出理由；`--catalog` 指向自動產生的清單時照常跑。
+- 加 `--changed-since BASE`：用 `selection.py` 選這份 `--catalog` 的突變（取代 `--only` 手選），每條印出理由；`--catalog` 指向自動產生的清單時照常跑。（審查後改成 `--selection FILE`，第 13 節 Q8-A。）
 - `selection.py` 自己的 CLI 印出這次每份清單要下的 runner 指令（含自動產生的那份與它需要的 build），卡片照著跑，不手選。
 - 台帳：`operator`、`line_sha` 取自突變條目（沒有時 null）；清單頂層有 `name` 時以它當 `catalog`。判定不變。
 
@@ -183,7 +184,7 @@
 3. #474（`9e303c809..91c747423`，第 13 節）：`pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot` 在 `find` 對不到的狀態下 `plan` 報錯。
 4. 自動產生：對照組三檔用工具重產，等於 `gen.py` 的候選、只少字串串接那幾條；對照組 29 條存活裡屬兩種形狀的都落進降權。
 5. 對照組三檔的 target 兩種來源（同檔清單、File API）比對一致。
-6. Mac：`runner_mutations.json` 全部條目（含 `sel-`）跑一次，全 killed；本機用 `run_mutations.py --changed-since` 跑一個真的小 diff（一個測試目標）。
+6. Mac：`runner_mutations.json` 全部條目（含 `sel-`）跑一次，全 killed；本機用 `run_mutations.py --changed-since` 跑一個真的小 diff（一個測試目標；審查後改成 `--selection`，第 13 節 Q8-A）。
 7. Linux：一次端到端的 `container_run`（plan → start → wait → collect，≤ 40 條，含自動產生的），確認自動產生的清單進得了段、台帳帶 `operator`／`line_sha`。時段向主會話申請。
 8. 驗證 File API 的對應：用它重算 `cmake_probe` 的數字（解出幾個、沒有測試會跑到的幾個、本平台不編譯的幾個），並抽查清單引用的 target 都找得到（含包裝函式、`foreach`、game 的名字），寫進 dev_log。
 
@@ -280,4 +281,26 @@
 - **規則（1）只取這個建置有定義的 target**（本卡）：同檔人手清單的 `target` 只在別的平台建（例：`gyo_io_unc_probe` 在 `if(WIN32)` 裡）時，不拿它當自動產生的 target，改走規則（2）；不然 plan 會排一條這個建置跑不了的突變。
 - **降權的常數也含 `true`／`false`**（本卡）：第 4.3 節寫「帶初值的區域變數宣告上的 `0`↔`1`」，實作對宣告初值上的 `true`↔`false` 也降權。對照組同形狀的存活 `bool newTick = false;`（Replication 907，到不了）、`ledger.structureOwed = false;`（394，不是宣告，沒被降權）。代價：對照組 2 條契約內缺口（Replication 1996 `attachedWires = 0`、PvpWorld 2661 `rounds = 0`）也是宣告初值的形狀，一樣被降權；它們整行只剩這一個運算子，仍然會產生，只是上限吃緊時排最後。
 - **條款突變 16 → 26 條**（本卡）：照第 4.9 節的基準逐項寫，多出的 10 條守實作時才定、或宣告沒細到條文的地方：`sel-ctest-subdirs-ignored`（CTest 檔的讀法）、`sel-target-by-name`（Q5-A）、`sel-missing-target-listed`（清單 target 不在建置是錯誤）、`sel-cap-sources-only`（上限算 fixture 與清單）、`sel-case-sensitive`、`sel-fnmatch`（doctest 比對的兩種錯）、`sel-killers-union`、`sel-no-glob-fallback`（`killed_by` 交集與退回）、`sel-generated-not-seeded`（seed 寫自動清單）、`sel-ledger-catalog-path`（台帳記清單名）。Mac 上 25／26 killed；存活的 `sel-edited-after-test` 是上限改算法後測試的條目數不再超過上限，收緊該測試後 killed（dev_log 5.6）。
-- **共用的 helper 放在 `container_run.py`**（本卡）：`catalogs_at`、doctest 的篩選拆分、`own_runner`、`default_base_ref`、`--clause`／`--no-reuse` 的選項定義放在 `container_run.py`，`selection.py` 與 `run_mutations.py` 從它匯入；`container_run.py` 只在 `plan` 裡匯入 `selection.py`，因為容器裡只送進 `container_run.py` 一個檔。doctest 的拆分改用照 `parseCommaSepArgs` 的版本（`\\` 也是跳脫），只在條目寫兩個反斜線時和原版不同，現有清單沒有這種寫法。
+- **共用的 helper 放在 `container_run.py`**（本卡；審查後由 Q7-A 取代，見下）：`catalogs_at`、doctest 的篩選拆分、`own_runner`、`default_base_ref`、`--clause`／`--no-reuse` 的選項定義放在 `container_run.py`，`selection.py` 與 `run_mutations.py` 從它匯入；`container_run.py` 只在 `plan` 裡匯入 `selection.py`，因為容器裡只送進 `container_run.py` 一個檔。doctest 的拆分改用照 `parseCommaSepArgs` 的版本（`\\` 也是跳脫），只在條目寫兩個反斜線時和原版不同，現有清單沒有這種寫法。
+
+### 審查後的修訂（12-21，三份審查都是 Opus／high；主會話判，Q6、Q9 交使用者）
+
+報告：證據目錄的 `review-pure.md`、`review-design.md`、`verifier.md`。
+
+- **Q7-A，主會話判**（純審查 H1、設計審查 S3）：共用的 helper 移到新的葉模組 `tests/common/mutation/catalogs.py`（`is_catalog`、`catalogs_at`、`own_runner`、doctest 的篩選拆分、`default_base_ref`、`--clause`／`--no-reuse` 的選項定義、`DEFAULT_BUILD`），它只依賴標準庫與 git。`container_run.py`、`selection.py`、`run_mutations.py`、`ledger.py` 都從它匯入；`container_run.py start` 多送一個檔進 seed 的 volume（測試照工具的匯入敘述，確認同目錄被匯入的模組都送了）。理由：原本的位置讓選取規則與 runner 依賴容器編排器、編排器再回頭 lazy import 選取，依賴方向反了；原位置是本卡自定的，代價只多一次 `docker.put`。判斷「哪個檔是清單」只剩 `catalogs.is_catalog` 一處（`CATALOG_NAME` 也給 Q2-A 的 pathspec 用）。
+- **Q8-A，主會話判**（純審查 M2、設計審查 S2）：第 4.6 節的 `run_mutations.py --changed-since BASE` 改成 `--selection FILE`。`selection.py` 的 CLI 選一次，寫出選取檔（預設主 checkout 的 `build/evidence/mutation-select/<分支名>/<head 前 12 碼>.json`，自動產生的清單在旁邊的 `-auto.json`），印出每份清單的 `run_mutations.py --catalog … --selection …`；runner 只讀選取檔裡這份清單的 id，不再重算。理由：單一出口（選一次、照著跑）。原本每份清單各自重算，印出的指令漏帶 `--clause`、`--no-reuse`，asan／tsan 的 build 不建 game 時選取會不同或報錯，前一份清單寫進台帳也可能讓後一份的切點變。runner 因此不再匯入 `selection.py`、`container_run.py`，「選不出來」也不再和 baseline 失敗共用結束碼 2。介面是 harness 工具的 CLI，不是 Engine 的公開介面。
+- **Q10，主會話判**（設計審查問題 1）：照第 4.4 節第 0 層的字面，帶「這次的條款」標籤（這次新加的條目帶的 `guards`，加上 `--clause`）的條目**全部**取進條款層，diff 碰不到的也取，不計入上限；原本只把四種來源已選到的移出上限。自備 runner 的清單不取。
+- **Q11，主會話判**（設計審查問題 4）：有用率的門檻逐運算子判斷（照第 4.4 節第 3 層的字面）。達到門檻的運算子依「存活裡 `test-gap` 的比例」排，填回它們在固定順序裡的位置；沒達到的留在固定順序的位置。原本要所有運算子都達到才改排序。台帳改用 `ledger.py` 的 helper 讀（設計審查 S4）：分類取最新（依時間），同一條突變在同一個 head 重跑只算一次（取 `ledger.latest`）。
+- **Q12，主會話判**（檢證者觀察）：Q2-A 刪掉的名字的檢查也排除自備 runner 的清單，和 (a)「所有 scope 都排除」一致。**限界**：`tests/common/authority_scan/mutations.json` 這類清單在 plan 裡完全看不到——四種來源、Q2-A 的檢查、條款層都不看，只在摘要列出名字。
+- **F1，缺陷修正**（檢證者）：第 4.5 節的條件「殺它的測試沒被改」，自動產生的突變原本沒有套用（它的鍵只從 P..head 的改動行來）。改成：它要跑的測試執行檔在 P..head 有案例被改，就不沿用、重跑。處理順序：先寫失敗的測試（`test_a_generated_result_is_run_again_when_a_case_of_its_test_executable_changed`），再修。
+- **F2／L6，主會話判**（純審查 L6、檢證者 F2）：沿用只取同一平台的結果。台帳的 `platform`（`linux-x64`、`macos-arm64` …）經 `ledger.system_of` 對到 `sys.platform` 的前綴，和選取的平台比。`container_run.py plan` 雖在 Mac 上選，跑的是 Linux 容器，所以傳 `linux`。理由（主會話）：#558 已確認殺手隨平台不同，用別的平台的結果蓋掉這個平台的，選取的語意會錯。第 4.5 節補這一句。
+- **S1，缺陷修正**（設計審查）：第 4.2 節「清單引用的 `target`（或 `{exe:NAME}`）在 codemodel 裡找不到 → 報錯」，`{exe:NAME}` 原本沒做（command 型的突變會靜默不選）。改成：選到的條目、會在這個平台跑的，`target` 與 command 裡的每個 `{exe:NAME}` 都要在建置裡，否則報錯。
+- **A1，dev_log 更正**（檢證者）：重放沒有用到 `killed_by`。選取讀的是 head commit 上的 `snapshot.jsonl`，五個 PR 的 head 都還沒有這個檔。重放腳本加 `--snapshot`，用 `183ab3bd9` 的快照正式補量一次；第 5 節第 2 步「逐條標出因快照而縮掉的」以那次為準（dev_log 5.2）。
+- **已結案（主會話 12-21）**：第 12 節 (b)「`what` 不算改過」；本節「上限的檔數算 fixture 與清單」（fixture 是測試的輸入，清單是驗證本身）。
+- **「改過」改用排除清單**（設計審查 nit 4）：第 12 節 (b) 列的是算的欄位；實作反過來列「runner 不讀的欄位」（`what`、`note`、`ran_as`），其餘都算。比列舉正確：`timeout`、`expect_build_failure` 會影響執行，也算改過。
+- **往上一層找測試執行檔**（設計審查 nit 2）：規則（2）寫「直接相依」；沒有直接相依的測試執行檔時，實作沿著被相依的方向一層層往上找最近的。這會改變 Q4-B「沒有測試會跑到」的名單（變少）。
+- **測試檔的判定**（設計審查 nit 3）：第 4.3 節寫「測試目錄與 `*Tests.cpp`」；實作是「有 doctest 案例，或只被測試執行檔建置（或被 include 進這種檔），或不屬任何 target 而且在測試目錄」。
+- **移進 `select.json`**（設計審查 nit 5 與問題 5、純審查 H2(d)、L3）：保留給改動行的比例 `line_share`（0.5，10.8 的「至少一半」）、文件目錄 `document_directories`（`docs`，原本程式寫死 5 處）。程式裡的第二份預設值拿掉；載入時檢查每個值都在、型別對、運算子都是產生器認得的（拼錯的運算子原本會靜默停用一類）。
+- **其他整理**（純審查 M3、M4、M5、L1、L2，設計審查 nit 6、7、9，檢證者）：`Repository` 改 context manager、快取跟著實例；`changed_cases` 不再順手改狀態（改成回傳 `Touched`）；`read_model` 拆出純解析的 `parse_reply`（補成功路徑的測試；多個 configuration 時報錯）；`Selection` 用 keyword 參數；層名分成 `clause`／`line`／`entry`／`test`，摘要分層印出選到與切掉的條數；「用自己的 runner」只印一次；理由文字裡的路徑照排序（原本每次可能不同）；`container_run.py` 的 `ctest_tests` 改名 `ctest_listing`（和 `selection.py` 讀 CTest 檔的同名函式分開）。
+- **不改**：純審查 M1（Linux 的 plan 在 Mac 上選，平台與建置以 host 為準）——第 4.2 節已寫成限界；F2 之後只有沿用改用 `linux`，target 是否存在仍看 Mac 的建置。
+- **待使用者**：Q6（card-flow 第 4.3 節「三種都跑完」和 10.8 上限的衝突，主會話建議 Q6-A）、Q9（Q1-B 的擴充點只做一半，主會話傾向「Q9-A 最小版」）。回覆前不動 card-flow，也不動擴充點的結構。

@@ -63,24 +63,25 @@ find と replace は LF で書く。CRLF だけのファイル（Windows の `co
 ## 完全な再実行（PR 線の合併前、D184）
 
 時間がかかるので、Linux 主機の docker 容器で走らせる：`container_run.py`（使い方は先頭の docstring。`plan` → `start` → `wait` → `collect` → `classify` → `clean`）。
-既定の範囲は `change`（次の節）。`changed-files`（PR の diff にある `file` のミュータントと、その線で加えた・変えたミュータント。`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md` 第 3 節）、`catalogs`、`all` も残る。清単全体の全量は里程碑のあとにだけ走らせる。
-自前の runner を持つ清単（`target` も `command` もない。例：`tests/common/authority_scan/mutations.json`）はどの範囲でも外し、plan の要約に名前を出す。
+既定の範囲は `change`（次の節「選択」）。`changed-files`（PR の diff にある `file` のミュータントと、その線で加えた・変えたミュータント。`docs/architecture/target/v2/linux-mutation-declaration.zh-Hant.md` 第 3 節）、`catalogs`、`all` も残る。清単全体の全量は里程碑のあとにだけ走らせる。
+自前の runner を持つ清単（`target` も `command` もない。例：`tests/common/authority_scan/mutations.json`）はどの範囲でも外し（選択の四つの出所と、消した名前の照合も見ない）、plan の要約に名前を出す。
+`container_run.py` は、同じディレクトリの `catalogs.py`（清単とは何か、各道具が共有するもの）を容器に一緒に送る。
 
-## 選取（`v8-arch-gyo2-harness-mutation-select`）
+## 選択（`v8-arch-gyo2-harness-mutation-select`）
 
-PR ごとに、その改動に関わるミュータントだけを走らせる。`selection.py` が選び、`container_run.py plan`（既定の範囲 `change`）と `run_mutations.py --changed-since BASE` が使う。
+PR ごとに、その変更に関わるミュータントだけを走らせる。`selection.py` が一度だけ選び、選んだものをそのまま走らせる。`container_run.py plan`（既定の範囲 `change`）は Linux で走らせる前提で選び、本機では `selection.py` が選択ファイルを書いて、`run_mutations.py --selection FILE` がそれを読む。
 
 - 入力：base と head、それに head で configure した build dir（`--build-dir`、既定は `build/target/_build/test`）。どのテスト実行ファイルがどのファイルを持ち、どの library に依存するかは、CMake File API（codemodel-v2）と、CMake が ctest のために書いた `CTestTestfile.cmake` から読む。build する前でもよい。
 - 選ぶもの（四つの出所）：
-  - line：`find` が改動した行にかかる清単のミュータント。削除だけの hunk は前後の行にかかる。改動したファイルの `find` がちょうど一か所でないときは止まる（#474）。
-  - entry：この改動で加えた・変えた条目。`what` と `description` だけの変更は数えない。
+  - line：`find` が変更した行にかかる清単のミュータント。削除だけの hunk は前後の行にかかる。変更したファイルの `find` がちょうど一か所でないときは止まる（#474）。
+  - entry：この変更で加えた・変えたエントリ。runner が読まない欄（`what`、`note`、`ran_as`）だけの変更は数えない。
   - test：殺すテストが変わったミュータント。台帳のスナップショットに `killed_by` があればそれと突き合わせ、なければ `cases` を doctest と同じ規則（`*` と `?`、大文字小文字を区別しない、`\,`）で照合する。
-  - auto：改動した C/C++ の行に自動で作るミュータント（一行一つ、10.3 の五類）。同じファイルの清単の `target`、なければ依存するテスト実行ファイルのうち依存の最も少ないものに対して走らせる。清単には書かず、plan のたびに `"name": "auto"` の清単を作る。
-- 止まるもの：`find` がちょうど一か所でない、清単の `target` がこの build に無い、build dir が head と違う、改動で消した名前を清単の `replace` が使っている。
-- 一覧に出すだけのもの：どのテストも走らせない改動行、この Platform で build しないファイル、テストディレクトリの外の実行ファイルで走らせる自動生成。
-- 上限：`select.json` の係数 × 改動したファイル数（プログラム、テストディレクトリの下のファイル、清単）。この改動が加えた条目の `guards` の宣告（と `--clause`）のミュータントは上限の外。上限の半分以上は改動行に取っておく。
-- 沿用：同じブランチの前の head P で killed（または survived で分類済み）で、P..head では選ばれないミュータントは、走らせ直さない（`--no-reuse` で切る）。
-- 単体で試すとき：`python3 -B tests/common/mutation/selection.py --cmake <cmake>` が選んだものと理由、清単ごとの runner のコマンドを出す。
+  - auto：変更した C/C++ の行に自動で作るミュータント（一行一つ、10.3 の五類）。同じファイルの清単の `target`、なければ依存するテスト実行ファイルのうち依存の最も少ないものに対して走らせる。清単には書かず、plan のたびに `"name": "auto"` の清単を作る。
+- 止まるもの：`find` がちょうど一か所でない、清単の `target` や `{exe:NAME}` がこの build に無い（その Platform で走るものだけ）、build dir が head と違う、変更で消した名前を清単の `replace` が使っている、`select.json` の値が欠けている。
+- 一覧に出すだけのもの：どのテストも走らせない変更行、この Platform で build しないファイル、テストディレクトリの外の実行ファイルで走らせる自動生成。
+- 上限：`select.json` の係数 × 変更したファイル数（プログラム、テストディレクトリの下のファイル、清単）。この変更が加えたエントリの `guards` のラベル（と `--clause`）を持つエントリは、diff が届かなくても全部取り、上限の外に置く。上限の `line_share`（既定 0.5）以上は変更行に取っておく。自動生成の演算子の順は、台帳で分類済みの生き残りが閾値に届いた演算子だけ、そのうちテストの穴だった割合の高い順に並べ替え、届かないものは固定の順の位置に残る。
+- 再利用：同じブランチ、同じ Platform の前の head P で killed（または survived で分類済み）で、P..head では選ばれないミュータントは、走らせ直さない（`--no-reuse` で切る）。自動生成のものは、走らせるテスト実行ファイルの case が P..head で変わったら走らせ直す。
+- 本機：`python3 -B tests/common/mutation/selection.py --cmake <cmake>` が選択ファイル（既定は主 checkout の `build/evidence/mutation-select/<ブランチ名>/<head>.json`、自動生成の清単はその横の `-auto.json`）を書き、選んだものと理由、清単ごとの `run_mutations.py --selection` のコマンドを出す。そのコマンドを順に走らせる。
 
 ## 結果の台帳（`v8-arch-gyo2-harness-mutation-ledger`）
 
