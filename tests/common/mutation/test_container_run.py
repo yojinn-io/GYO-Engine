@@ -498,6 +498,49 @@ class MakeAPlan(unittest.TestCase):
             self.assertEqual(state.load("plan.json")["files"], {catalog: {m["id"]: m["file"] for m in mutants}})
 
 
+    def test_the_plan_names_the_branch_it_was_made_on(self):
+        catalog = "tests/common/mutation/runner_mutations.json"
+        first = json.loads((container_run.REPOSITORY / catalog).read_text())["mutants"][0]["id"]
+        branch = subprocess.run(["git", "-C", str(container_run.REPOSITORY), "rev-parse", "--abbrev-ref", "HEAD"],
+                                stdout=subprocess.PIPE, text=True).stdout.strip()
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
+            state = container_run.State(root, "n")
+            container_run.make_plan(state, "HEAD", "HEAD", "all", {catalog: [first]})
+            self.assertEqual(state.load("plan.json")["branch"], "detached" if branch == "HEAD" else branch)
+
+
+class GatherTheLedger(unittest.TestCase):
+    """collect puts the segments' ledgers together under mutation-history/<branch>/<name>.jsonl
+    (v8-arch-gyo2-harness-mutation-ledger 4.3)."""
+
+    def gather(self, runs_of_segments, plan):
+        with tempfile.TemporaryDirectory() as root:
+            state = container_run.State(root, "n")
+            records = []
+            for index, runs in enumerate(runs_of_segments):
+                out = state.directory / f"seg{index}" / "out"
+                out.mkdir(parents=True)
+                for name, text in runs:
+                    if name and text is not None:
+                        (out / name).write_text(text, encoding="utf-8")
+                records.append({"runs": [{"ledger": name} for name, _ in runs]})
+            path = container_run.gather_ledger(state, plan, records)
+            return (path and Path(path).relative_to(root).as_posix(),
+                    path and Path(path).read_text(encoding="utf-8"))
+
+    def test_every_segments_lines_in_segment_order(self):
+        path, text = self.gather([[("a.jsonl", "1\n"), ("b.jsonl", "2\n")], [("a.jsonl", "3\n")]],
+                                 {"branch": "claude/x"})
+        self.assertEqual(path, "mutation-history/claude/x/n.jsonl")
+        self.assertEqual(text, "1\n2\n3\n")
+
+    def test_runs_without_a_ledger_give_none(self):
+        self.assertEqual(self.gather([[(None, None)]], {"branch": "b"}), (None, None))
+
+    def test_a_plan_from_before_branches_is_detached(self):
+        self.assertEqual(self.gather([[("a.jsonl", "1\n")]], {})[0], "mutation-history/detached/n.jsonl")
+
+
 class BuildsOfAPlan(unittest.TestCase):
     known = {"builds": {"test": {"preset": "test", "cache": {}}, "tsan": {"preset": "test", "cache": {"X": "1"}}}}
     by_id = {"a.json": {"a1": {"target": "t1"}}, "s.json": {"s1": {"target": "gyo_audio_tests"}},
@@ -624,9 +667,9 @@ class SegmentEnvironment(unittest.TestCase):
         mutant("gp-label-matched", target="gyo_sdl_gpu_tests", cases="sdl_gpu taa:*"),
         mutant("guard", command=["{python}", "-B", "tests/guard.py"])]}
 
-    def segment(self, ids, listing_exit=0):
+    def segment(self, ids, listing_exit=0, runner_help="  --ledger LEDGER\n"):
         """{tuple of ids: (command, environment)} of each runner the segment starts for `ids` of c.json, and the
-        segment's record."""
+        segment's record; `runner_help` is what the checkout's run_mutations.py --help prints."""
         started = {}
 
         def popen(command, cwd, env, **options):
@@ -636,6 +679,8 @@ class SegmentEnvironment(unittest.TestCase):
         def run(command, **options):
             if command[0] == "git":
                 return subprocess.CompletedProcess(command, 0, "h1\n")
+            if command[-1] == "--help":
+                return subprocess.CompletedProcess(command, 0, runner_help)
             if command[0] == "ctest":
                 tests = HOST_TOOLS if command[command.index("--test-dir") + 1].endswith("host-tools") else CTEST
                 return subprocess.CompletedProcess(command, listing_exit,
@@ -657,6 +702,19 @@ class SegmentEnvironment(unittest.TestCase):
                 container_run.segment(0)
                 record = json.loads(Path(work, "out", "segment.json").read_text())
         return started, record
+
+    def test_each_run_keeps_its_ledger_beside_its_log(self):
+        started, record = self.segment(["sw-held"])
+        command, _ = started[("sw-held",)]
+        [entry] = record["runs"]
+        self.assertEqual(entry["ledger"], entry["log"][:-len(".log")] + ".jsonl")
+        self.assertEqual(Path(command[command.index("--ledger") + 1]).name, entry["ledger"])
+
+    def test_a_runner_from_before_the_ledger_runs_without_one(self):
+        started, record = self.segment(["sw-held"], runner_help="  --catalog CATALOG\n")
+        command, _ = started[("sw-held",)]
+        self.assertNotIn("--ledger", command)
+        self.assertIsNone(record["runs"][0]["ledger"])
 
     def test_a_window_test_of_the_cpu_step_runs_without_x11_or_xvfb(self):
         started, _ = self.segment(["sw-held"])

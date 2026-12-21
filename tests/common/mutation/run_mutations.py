@@ -23,21 +23,34 @@ unmutated tree must pass every used check first; every
 file is restored afterwards. Python only, with subprocess timeouts, so it runs
 the same on Windows, Linux and macOS.
 
+Each mutant run (skipped, stale and no_case included) appends one JSON line to a ledger: the head, the catalog and
+its hash, the id, the file, the build, the platform, the outcome, the doctest test cases that failed when it was killed
+("killed_by"), and the build and test seconds. The ledger is for counting (ledger.py), never for the outcome: one that
+cannot be written is warned about and the run goes on. By default it is
+build/evidence/mutation-history/<branch>/<time>-<head>.jsonl in the main checkout; --ledger names another file
+(v8-arch-gyo2-harness-mutation-ledger 4.1).
+
 Usage (from the repository root):
   python3 tests/common/mutation/run_mutations.py \
-      --build-dir build/target/_build/test [--cmake PATH] [--only ID ...] [--catalog FILE]
+      --build-dir build/target/_build/test [--cmake PATH] [--only ID ...] [--catalog FILE] [--ledger FILE]
 --catalog runs another Engine plan's catalog in the same format (default: the
 mutations.json next to this script).
 Exit status: 0 when every selected mutant is killed, 1 otherwise, 2 on a baseline error.
 """
 import argparse
+import datetime
 import functools
+import hashlib
 import json
 import os
+import platform
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+import typing
 
 import find_replace
 
@@ -162,17 +175,119 @@ def file_by_file(mutants):
     return sorted(mutants, key=lambda mutant: first[mutant.get("file")])
 
 
+class Check(typing.NamedTuple):
+    """What one check gave: the status, its output, and the seconds its build and its test took (0 for a step it had
+    not: no target to build, or a build that failed before the test)."""
+    status: str
+    output: str
+    build_seconds: float = 0.0
+    test_seconds: float = 0.0
+
+
+def timed(command, timeout):
+    started = time.monotonic()
+    status, output = run(command, timeout)
+    return status, output, round(time.monotonic() - started, 3)
+
+
 def check(mutant, build_dir, cmake):
+    build_seconds = 0.0
     if mutant.get("target"):
-        status, output = run([cmake, "--build", str(build_dir), "--target", mutant["target"]], 1800)
+        status, output, build_seconds = timed([cmake, "--build", str(build_dir), "--target", mutant["target"]], 1800)
         if status != "passed":
-            return "build_failed", output
+            return Check("build_failed", output, build_seconds)
     if "command" in mutant:
-        return run([command_part(part, build_dir, cmake) for part in mutant["command"]], mutant.get("timeout", 300))
-    command = [str(executable(build_dir, mutant["target"]))]
-    if mutant.get("cases"):
-        command.append("-tc=" + mutant["cases"])
-    return run(command, mutant.get("timeout", 300))
+        command = [command_part(part, build_dir, cmake) for part in mutant["command"]]
+    else:
+        command = [str(executable(build_dir, mutant["target"]))]
+        if mutant.get("cases"):
+            command.append("-tc=" + mutant["cases"])
+    status, output, test_seconds = timed(command, mutant.get("timeout", 300))
+    return Check(status, output, build_seconds, test_seconds)
+
+
+# doctest's console report: each test case that logs anything starts after a line of "=" with "TEST CASE:  <name>"
+# (doctest.h ConsoleReporter::logTestStart), and a failure is a line "<file>:<line>: ERROR: " or "FATAL ERROR: "
+# (a failed CHECK or REQUIRE, FAIL, a crash or an exception) or one of the failures test_case_end reports. A test case
+# that only logged a MESSAGE or a WARN is reported the same way but did not fail.
+SEPARATOR = re.compile(r"^={20,}\s*$", re.M)
+CASE_NAME = re.compile(r"^TEST CASE:  (.*?)\s*$", re.M)
+FAILURE = re.compile(r"^[^\n]*?(?::\d+:|\(\d+\):) (?:FATAL ERROR|ERROR): |^Test case exceeded time limit|"
+                     r"^Should have failed but didn't|^Didn't fail exactly|^Aborting - too many failed asserts", re.M)
+COLOUR = re.compile(r"\x1b\[[0-9;]*m")
+
+
+def failed_cases(output):
+    """The doctest test cases that failed in a run's output, sorted, each once (subcases are not names of their own:
+    a selection matches test case names)."""
+    names = set()
+    for block in SEPARATOR.split(COLOUR.sub("", output)):
+        name = CASE_NAME.search(block)
+        if name and FAILURE.search(block):
+            names.add(name.group(1))
+    return sorted(names)
+
+
+def git_line(*arguments):
+    done = subprocess.run(["git", "-C", str(REPOSITORY), *arguments], stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, text=True)
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def platform_name():
+    """linux-x64, macos-arm64, windows-x64 and the like."""
+    system = {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
+    machine = platform.machine().lower()
+    return f"{system}-" + {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64"}.get(machine, machine)
+
+
+def default_ledger(head, now):
+    """build/evidence/mutation-history/<branch>/<time>-<head>.jsonl in the main checkout (a detached HEAD: detached/),
+    or None outside a git checkout."""
+    common = git_line("rev-parse", "--path-format=absolute", "--git-common-dir")
+    if common is None:
+        return None
+    branch = git_line("rev-parse", "--abbrev-ref", "HEAD")
+    branch = "detached" if branch in (None, "HEAD") else branch
+    return (Path(common).parent / "build" / "evidence" / "mutation-history" / branch
+            / f"{now:%Y%m%dT%H%M%SZ}-{(head or 'unknown')[:9]}.jsonl")
+
+
+class Ledger:
+    """Appends one JSON line per mutant run. It counts, it never decides: a ledger that cannot be written is warned
+    about once and the run goes on with the same outcomes and exit status."""
+
+    def __init__(self, path, common):
+        self.path, self.common, self.broken = path, common, path is None
+        if self.broken:
+            print("ledger: no main checkout to write it in; this run is not recorded")
+
+    def write(self, mutant, outcome, result=None):
+        if self.broken:
+            return
+        killed_by = (failed_cases(result.output) if outcome == "killed" and result is not None
+                     and "command" not in mutant and not mutant.get("expect_build_failure") else [])
+        record = {**self.common, "id": mutant["id"], "file": mutant.get("file"), "outcome": outcome,
+                  "killed_by": killed_by,
+                  "build_seconds": result.build_seconds if result else 0.0,
+                  "test_seconds": result.test_seconds if result else 0.0,
+                  "operator": None, "line_sha": None,
+                  "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")}
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as file:
+                file.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+        except OSError as error:
+            self.broken = True
+            print(f"ledger: cannot write {self.path} ({error}); the rest of this run is not recorded")
+
+
+def catalog_name(path):
+    """The catalog's path from the repository root, as the catalogs name each other ("/" on every platform)."""
+    try:
+        return path.resolve().relative_to(REPOSITORY).as_posix()
+    except ValueError:
+        return path.as_posix()
 
 
 def main():
@@ -181,9 +296,12 @@ def main():
     parser.add_argument("--cmake", default="cmake")
     parser.add_argument("--only", nargs="*")
     parser.add_argument("--catalog", default=str(CATALOG))
+    parser.add_argument("--ledger")
     args = parser.parse_args()
     build_dir = (REPOSITORY / args.build_dir).resolve()
-    catalog = json.loads((REPOSITORY / args.catalog).read_text(encoding="utf-8"))
+    catalog_path = REPOSITORY / args.catalog
+    catalog_bytes = catalog_path.read_bytes()
+    catalog = json.loads(catalog_bytes.decode("utf-8"))
     mutants = catalog["mutants"]
     # A catalog run in a build it was not written for would report its mutants survived, not misrun.
     name = catalog.get("build", DEFAULT_BUILD)
@@ -198,14 +316,20 @@ def main():
         print(f"baseline build {name!r} does not match {cache_file}: " + "; ".join(mismatches))
         return 2
     os.environ.update(builds[name]["env"])
+    head = git_line("rev-parse", "HEAD")
+    ledger = Ledger(Path(args.ledger).resolve() if args.ledger else default_ledger(
+        head, datetime.datetime.now(datetime.timezone.utc)), {
+        "head": head, "catalog": catalog_name(catalog_path),
+        "catalog_sha256": hashlib.sha256(catalog_bytes).hexdigest(), "build": name, "platform": platform_name()})
     if args.only:
         mutants = [m for m in mutants if m["id"] in args.only]
     skipped = [m for m in mutants if m.get("platforms") and not sys.platform.startswith(tuple(m["platforms"]))]
     for mutant in skipped:
         print(f"{mutant['id']}: skipped (runs on {', '.join(mutant['platforms'])}; this is {sys.platform})")
+        ledger.write(mutant, "skipped")
     mutants = file_by_file([m for m in mutants if m not in skipped])
     for mutant in {check_key(m): m for m in mutants}.values():
-        status, output = check(mutant, build_dir, args.cmake)
+        status, output, *_ = check(mutant, build_dir, args.cmake)
         if status != "passed":
             print(f"baseline {check_key(mutant)}: {status}\n{output[-2000:]}")
             return 2
@@ -220,6 +344,7 @@ def main():
     for mutant in mutants:
         if mutant["id"] in unmatched:
             print(f"{mutant['id']}: no_case ({', '.join(map(repr, unmatched[mutant['id']]))} select no test case)")
+            ledger.write(mutant, "no_case")
             continue
         path = REPOSITORY / mutant["file"]
         # Bytes, so a restore is byte-identical whatever the line endings are.
@@ -228,10 +353,12 @@ def main():
             mutated = find_replace.mutate(original, mutant["find"], mutant["replace"])
         except find_replace.Stale as stale:
             print(f"{mutant['id']}: stale ({stale})")
+            ledger.write(mutant, "stale")
             continue
         try:
             path.write_bytes(mutated)
-            status, output = check(mutant, build_dir, args.cmake)
+            result = check(mutant, build_dir, args.cmake)
+            status, output = result.status, result.output
         finally:
             path.write_bytes(original)
         detected = "build_failed" if mutant.get("expect_build_failure") else "failed"
@@ -243,6 +370,7 @@ def main():
         else:
             outcome = status if status != "passed" else "survived"
         print(f"{mutant['id']}: {outcome}")
+        ledger.write(mutant, outcome, result)
     # Rebuild the restored sources so the build tree matches the checkout again.
     for target in sorted({m["target"] for m in mutants if "target" in m}):
         run([args.cmake, "--build", str(build_dir), "--target", target], 1800)

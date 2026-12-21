@@ -51,7 +51,9 @@ class Main(unittest.TestCase):
                 (build / "CMakeCache.txt").write_text(cache, encoding="utf-8")
             path.write_text(json.dumps(catalog), encoding="utf-8")
             out = io.StringIO()
-            with mock.patch.object(sys, "argv", ["run_mutations.py", "--build-dir", str(build), "--catalog", str(path)]), \
+            ledger = Path(root) / "ledger.jsonl"
+            with mock.patch.object(sys, "argv", ["run_mutations.py", "--build-dir", str(build), "--catalog", str(path),
+                                                 "--ledger", str(ledger)]), \
                     mock.patch.dict(os.environ, {}, clear=False), redirect_stdout(out):
                 status = run_mutations.main()
                 environment = dict(os.environ)
