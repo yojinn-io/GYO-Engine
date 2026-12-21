@@ -1,0 +1,231 @@
+<!-- batch: v8-arch-gyo2-harness-mutation-python -->
+# 事前宣告：Python 改動行的突變自動產生（`harness-mutation-python`，2026-12-22）
+
+狀態：草稿，交主會話審；動工前由使用者核准（Q1 要使用者定，第 10 節）。行號以 master `a5cd4103b` 為準。規則類（`tests/common/mutation/`）：合併等使用者說「合併」。
+
+## 0. 出處與核心
+
+- **使用者的核心**（原話）：
+  - 12-21（mutation-select Q1-B）：「照建議，Python 另開卡、刪掉的符號要報錯，核准動工」；
+  - 12-22：「Python 自動產生現在開卡」；
+  - 選取的方向出自 12-19：「我要的是快」（`-1219-process-global-plan`）。
+- **這張卡屬於機制**（harness 工具的機制）：以後每張改 `.py` 的卡都會經過它。要想通用性：#576 已把語言會不同的點收成語言物件（Q9-A），加 Python 應該是「加一個語言物件」；做不到就是結構有問題，先停下回報、不繞過去（brief）。**第 3 節就是這個判斷：照現在的介面加不進去，要改兩處，交 Q1。**
+- 起點：批次表 `rebuild-batch-plan.zh-Hant.md`〈後續小事〉:446。#545 `harness-hooks` 宣告第 9 節（:161）要在改動行自動產生 Python 突變，repo 沒有 Python 的產生器，#545 的改動行目前只靠 `tests/common/ci/harness_hooks_mutations.json` 的條款突變守。
+- #576 宣告 `harness-mutation-select-declaration.zh-Hant.md`：4.3（自動產生）、4.4（上限）、4.5（沿用）、第 13 節（Q4-B「沒有測試會跑到的列出、不報錯」；Q5-A「取最聚焦的」；Q9-A 語言物件；「測試來源、doctest、include 圖留給 Python 卡」）。
+- 方案 `harness-adjustment-proposal.zh-Hant.md` 10.3（五類運算子）、10.8（上限 7 × 改動檔數）。流程文件 `card-flow.zh-Hant.md` 第 4.3 節。
+
+## 1. 批次的分類與分工
+
+- **上段**：改的是每張卡的驗收關卡（第 4.3 節選哪些突變），規則類（`tests/common/mutation/`）。也碰到 Q9-A 的介面形狀（第 3 節）。
+- 模型／檔位（navigator、gearbox）：
+  - 實作者：本卡 Opus／high（理解既有設計後的多檔實作）。
+  - 設計審查：Opus／high（對照本宣告）。
+  - 純淨 Code Review：Opus／high。突變工具是 Tool，不是 Engine 的機構（方案第 2 節的表、D3）。
+  - 檢證者：Opus／high（第 5 節的改判定檢證：command 型「測試被改」的收窄）。
+  - 問「合併」前的敵對式檢查：Opus／high，只給成果物與原始要求。
+  - 子代理都明示模型與檔位，不繼承。
+- **估時**（照方案 12-21 重估的寫法：實作＋測試＋審查與處置＋驗證，不含等 L1、等 Linux 主機、等使用者）：**15～21 h**。
+  - Python 語言物件（運算子表、程式行、測試檔判定、import 圖、target）4～5 h；介面兩處與 Chooser 的改動、(f) 沿用、(a)(b)(g) 2～3 h；runner 的環境變數 0.3 h；單元測試 2～3 h；條款突變 1 h；重放與 Mac 執行 2～3 h；Linux 端到端 1 h（不含排隊）；兩份審查與處置 2～3 h；文件 1.5 h。
+  - 比 #576 Q1-A 估的「5～7 h」多：那時沒算介面要改（第 3 節）、〈後續小事〉觸發的列（第 6 節）與 command 型收窄的檢證。
+- **時間盒**（流程文件 4.4）：實作不填。第 5 節第 2 步的重放屬量測，估 2 h，超過 1.5 倍（3 h）停下回報四件事。
+
+## 2. 現況（照程式與量測，不照文件）
+
+- `tests/common/mutation/selection.py`
+  - 語言物件：`Cxx`（:688-736）與 `LANGUAGES`（:739）、`language_of`（:742）。四個點：`operators`、`code_lines`、`is_test_source`、`target_of`。
+  - **自動產生這一側只經由語言物件，但呼叫的一方仍假設 C++**：
+    - `generated_source`（:1048-1072）把 `target_of` 的回傳值當成 CMake target：寫進 `mutant["target"]`，再用 `self.model.targets[target].directory` 判斷「測試目錄以外」。
+    - `select`（:1334）`targets = {i: m["target"] …}`，`reusable`（:1308）用它判斷 F1「它要跑的測試執行檔有案例被改」。沒有 `target` 的自動突變在這裡會 `KeyError`。
+  - **測試這一側（第 3 種來源）直接用 C++ 規則**（Q9-A 刻意留下）：`touched`（:898-913）只對 `CXX` 副檔名找 doctest 案例；其他測試目錄下的檔當 fixture，但 `.py` 在 `fixture_ignored_extensions` 裡（`select.json`），所以**改 `test_*.py` 不會讓任何 `target` 型突變被選**。
+  - command 型突變的「測試被改」：`command_reason`（:1014-1030）→ `names_changed_path`（:1032-1044），命令點名的目錄下任何檔被改都算（〈後續小事〉:448）。`-p test_selection.py` 這種樣式只當字面路徑比，永遠對不到，所以等於整個目錄。
+  - `OPERATORS`（:59）和 `CxxOperators.CLASSES`（:604）兩份清單（〈後續小事〉:452(b)）。
+  - `checked_settings`（:80-91）：`isinstance(True, int)` 成立，`cap_per_file: true` 會通過（:452(g)）。
+- `run_mutations.py`：command 型在 `cwd=REPOSITORY` 下跑（:67-69）；`{python}`、`{cmake}`、`{exe:NAME}`、`{build}` 四個替身（:160-169）。**不設 `PYTHONDONTWRITEBYTECODE`、不清 `__pycache__`**。`-B` 只管直接跑的那個直譯器；測試裡用 `sys.executable` 開的子程序沒有 `-B`，會寫 `.pyc`。Python 用來源的 mtime（秒）與大小驗 `.pyc`：同一秒內改回、長度相同（`==`↔`!=`、`0`↔`1`）時，下一條突變可能讀到前一條的 bytecode（記憶：Python 突變執行器的 pycache）。
+- `container_run.py`：`checked_tests`（:884-909）對沒有 `{exe:}` 的 command 回空，自動的 Python 突變會落在 CPU 步驟，不必改。
+- **量測**（本工作樹在 `a5cd4103b` configure 的 `test` 建置，只 configure 不建；原型 `probe_nolit.py`，證據目錄 `probe/`）：
+  - 非 `docs/` 的 `.py` 118 份；`test*.py` 48 份。CTest 裡 Python 的測試 66 條：`unittest discover` 型的載入 48 個測試模組，直接跑腳本的 21 條。
+  - 其餘 70 份：
+    - 有同檔清單、import 也對得到測試：32；
+    - 只靠 import 對得到 CTest 跑的測試模組：15（`build/ci/common/*.py`、`build/workspace.py`、`build/acceptance/common/*.py` 等）；
+    - 只被測試模組 import、在測試目錄下、CTest 不直接跑：1（`tests/common/ci/game_copy_integration.py`，測試 helper）；
+    - 沒有任何 CTest 跑的測試模組 import 它：22。產生資料的腳本 13（`make_*.py`、`gen_numbers.py`、`generate_*.py`、`regenerate.py`、`games/object_fps_pvp/sounds-src/*.py`）；直接由 CTest 跑、沒有自測的檢查腳本 4（`authority_sources_check.py`、`shader_content_check.py`、`console_check.py`、`check_schema_cases.py`）；其他 5（`authority_scan/run_baseline.py`、`authority_scan/run_mutations.py`、`text/run_with_environment.py`、`time/wake_baseline.py`、`assembly/fixtures/upper_processor.py`）。
+  - 47 份對得到的，每份經 import 對到 1～20 條 CTest 測試；直接 import 的（1 跳）佔 43 份。只靠直接跑的測試腳本才對得到的：0 份。
+  - 字串字面值指名 `.py`（測試用 subprocess 跑腳本）這條規則只影響 2 份，都是測試自己的 fixture 與 runner，不採用。
+  - 清單裡以 `.py` 為 `file` 的條目，command 不全是 `unittest` 的 7 份：guard 5 份（`kernel_guard`、`kernel_symbols`、`logging_guard`、`text_guard`、`trace_guard`）同時有 `unittest` 與「guard 直接跑在 repo 上」兩種（例 `{python} -B tests/common/text/text_guard.py --root .`），`d3d12_messages.py` 直接跑測試腳本，`authority_scan.py` 用自己的 runner。直接跑在 repo 上的守的是「guard 對真的 repo 判得對」，不是 guard 的邏輯，所以不拿清單的命令當自動突變要跑的（第 4.1 節〈要跑的測試〉第 6 點）。
+
+## 3. 結構的判斷：照現在的介面加不進 Python
+
+brief 的前提是「加 Python ＝ 加一個語言物件」。照第 2 節，現在做不到，原因有兩處，都在呼叫語言物件的那一方：
+
+- **(a) `target_of` 的回傳值被當成 CMake target**。Python 沒有 target；它的「測試」是一條命令（CTest 裡的 `python -m unittest discover -s D -p P`）。呼叫的一方要把它寫進 `target`、查 `model.targets`、在沿用裡以 target 找被改的案例，Python 的物件回傳什麼都不對。
+- **(b) 「殺它的測試被改過」這一側沒有語言的點**。C++ 的 doctest 與 include 圖寫在 Chooser 裡（Q9-A 刻意留下）；Python 的測試改動（`test_*.py`、測試 helper）在現在的規則下不會選到任何 Python 的突變，只靠命令點名的目錄（:448 的過選）。
+
+繞過去的做法（例：Python 物件回傳一個假的 target、在 `command_reason` 裡寫死 `unittest` 的解析）就是 brief 說的「繞過去」。所以先停在宣告，交 Q1（第 10 節）。本卡建議 Q1-A：介面改兩處、各為最小：
+
+- `target_of(chooser, path)` 改回傳「怎麼跑」：`Run(fields, platforms, outside)`，`fields` 是突變條目要帶的執行欄位（C++：`{"target": T}`；Python：`{"command": [...]}`），`outside` 是要列進 `outside_tests` 的執行對象（沒有就 None）。`generated_source` 只把 `fields` 併進條目，不再查 `model.targets`。
+- 加第五個點 `tests_run_by(chooser, command)`：一條 command 會載入哪些測試檔（這個語言認不得的命令回 None）。`command_reason` 對 command 型（含 `ctest -R` 對到的 CTest 命令）問各語言；「測試被改」＝改動的檔 ∩ 這些測試檔。`Cxx` 回 None（C++ 的命令經 `{exe:}` 與 doctest 案例判，照舊）。
+- 自動產生的突變也走第 3 種來源（〈後續小事〉:452(f)）：自動突變帶了 `target` 或 `command` 之後，和清單條目一樣用 `test_reason` 判「殺它的測試被改過」；`reusable` 的 AUTO 特例（:1308）拿掉，改成對 P..head 的 Chooser 問 `test_reason`。F1（「它要跑的測試執行檔有案例被改就重跑」）照舊成立：C++ 自動突變沒有 `killed_by` 也沒有 `cases`，`test_reason` 本來就給「該執行檔有任一案例被改」。
+
+C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser 裡，沒有搬進 `Cxx`。這個不對稱照 Q9-A 的「最小版」留著；搬它是 Q1-B。
+
+## 4. 產出
+
+### 4.1 Python 語言物件（`selection.py` 的 `Python`，加進 `LANGUAGES`）
+
+只用標準庫（`ast`、`tokenize`）：容器與 runner 只有 python3，不引入第三方套件。成熟工具 mutmut 用 libcst、cosmic-ray 用 parso 解析（第 7 節），作用相同：運算子只從語法樹上的節點找，字串與註解不會被改。
+
+- **副檔名**：`.py`。
+- **程式行（`code_lines`）**：用 `tokenize`。只有註解、空白、或 docstring（模組、class、函式本體的第一個字串陳述）的行不算。檔案解析不了（`SyntaxError`）時整份不產生，計入摘要的「跳過的行」。
+- **運算子表（`operators`）**：照 10.3 的五類，每行最多一條，依 `operator_order` 取第一個可套的；類別名和 C++ 相同（逐次台帳的有用率因此跨語言合算，第 8 節限界）。對應關係取 mutmut 的「一對一」（mutmut `mutators.py` 的 `_operator_mapping`、`_keyword_mapping`），不取 cosmic-ray 的全排列（每行只產生一條，全排列沒有意義）：
+  - 關係：`<`↔`<=`、`>`↔`>=`、`==`↔`!=`、`is`↔`is not`、`in`↔`not in`。只取 `ast.Compare` 的運算子，所以 `for x in …` 不算。
+  - 邏輯：`and`↔`or`（`ast.BoolOp`）；`not x` → `x`（`ast.UnaryOp(Not)`）。
+  - 算術：二元 `+`↔`-`、`+=`↔`-=`。**串接不產生**（4.3 修正 1 的 Python 版）：任一運算元是字串、bytes、f-string 字面值，或 list、tuple 的顯示式。型別不明的串接（兩個變數都是字串）照樣會產生；mutmut 和 cosmic-ray 都不分型別（第 7 節），這裡也不猜。
+  - 常數：`True`↔`False`、整數 `0`↔`1`。**降權**（4.3 修正 2 的 Python 版）：整行是單純指定、值就是這個常數（`count = 0`、`self.done = False`）。Python 沒有宣告，這是 C++「帶初值的宣告」最接近的形狀；10.3 的對照組只有 C++，Python 沒有存活的資料，先照同一個理由降權，里程碑看有用率。C++ 的另一種降權（`if (A < B) A = B;`）在 Python 是兩行（條件與本體分行），以行為單位看不到，不做。
+  - 回傳：`return <運算式>` → `return None`；運算式本來就是 `None` 的不產生。
+  - 不產生的行：`assert`、`import`、decorator、`if __name__ == "__main__":`（被 import 時永遠不成立，改了也殺不掉），以及 C++ 那邊的 `SKIPPED` 同類（Python 沒有 `GYO_ASSERT`）。
+- **測試檔判定（`is_test_source`）**：下面任一成立就是測試程式碼，不產生突變：
+  1. 檔名符合 `test*.py`（unittest 的預設樣式）或某條 CTest 的 `unittest discover` 對它的目錄寫的 `-p` 樣式；
+  2. 測試 helper：只有測試模組 import 它、在測試目錄下（`test_directory_names`）、CTest 不直接跑它、而且沒有清單條目以它為 `file`（現在 1 份：`game_copy_integration.py`）。
+  - 條件 2 不寫成「只被測試 import」：Python 的產品腳本（`tools/merge_step.py`、各 guard）本來就只被自己的測試 import，那樣會把它們全判成測試。
+- **import 圖**：head 上每個 `.py` 用 `ast` 讀 `import a.b` 與 `from a.b import c`（相對 import 照所在的套件）。解析照 C++ include 的規則：先找 import 它的檔所在目錄，沒有就找所有路徑以 `a/b.py`（或 `a/b/__init__.py`、`a/b/c.py`）結尾的檔。測試常用 `sys.path.insert` 指到 `build/ci/common` 之類的目錄，所以不追 `sys.path`，用路徑結尾比對（和 C++ 一樣會多對，不會少對）。讀法：經 `Repository` 已開著的 `cat-file --batch`，不另開 git 程序（#576 的 Windows 教訓）。
+- **要跑的測試（`target_of`）**：
+  1. 候選：這個建置的 CTest 裡 `unittest discover` 型的測試，它載入的測試模組經 import 圖遞移到達這個檔。
+  2. 取一條最聚焦的（Q5-A 的同一個原則：#576 取遞移相依最少的執行檔）：先取有 `test_<檔名>.py` 直接 import 它的；再取 import 跳數最少的；再取該 CTest 測試載入的模組數最少的；最後取名字排序第一個。
+     - 量到的（`probe/`）：不加第一條時，`selection.py` 會選到 `mutation.container_run`（同是 1 跳、名字排前面），而不是 `mutation.selection`。
+  3. 執行欄位：那條 CTest 的命令改寫成 runner 的形式：`{python} -B -m unittest discover -s <repo 相對路徑> -p <樣式>`（直譯器換 `{python}`、補 `-B`、`-s` 的絕對路徑改相對於 repo；其餘照 CTest）。不用 `ctest -R`：Claude 的 Bash 裡 `ctest` 不在 PATH 上（流程文件第 11 節），而且跑的內容相同。
+  4. 都沒有 → 列進「沒有測試會跑到」（Q4-B），不報錯。Python 沒有「本平台不編譯」這一類。
+  5. 直接跑腳本的 CTest 測試不當候選：它們的引數裡有建置產物（`$<TARGET_FILE:…>`）和 repo 外的路徑，改寫成 runner 的形式容易錯；量測時沒有任何產品檔只靠它們對到（0 份），所以先不做，限界寫明。
+  6. 不採 C++ 的規則（1）「同檔清單的 target」：5 份 guard 的清單混有「guard 直接跑在 repo 上」的命令（第 2 節），拿它跑自動突變只會殺掉「讓 guard 對真 repo 誤報」的那一半，弱掉 guard 的一半一定存活、分類全變成漏測；照條目數取最多的那條命令也不保證是 `unittest`。
+  - `platforms`：不寫。Python 的測試三個平台都跑；條件式登記的 CTest 測試看不到（Mac 的建置決定，同 #576 純審查 M1 的限界）。
+- **`tests_run_by`（第五個點，Q1-A）**：
+  - `… -m unittest discover -s D [-p P]`：D 底下符合 P（預設 `test*.py`）的模組，加上它們遞移 import 的測試 helper（上面的條件 2）。
+  - `{python} [選項] X.py …`：X 是測試檔（`is_test_source`）時，X 和它 import 的測試 helper；X 是產品（guard 直接跑在 repo 上）時，回空集合：guard 本身被改是第 1 種（改動行）的事，不是「測試被改」。
+  - 其他命令回 None。
+
+### 4.2 Chooser 與共用部分
+
+- `generated_source`：照第 3 節併 `Run.fields`；`outside_tests` 由語言給（C++：執行檔不在測試目錄下時給名字；Python：不給，測試模組都在測試目錄或 `tests/` 底下，量到 0 份例外）。
+- `command_reason`（〈後續小事〉:448，**本批做**）：
+  - 某個語言的 `tests_run_by` 認得這條命令：「測試被改」＝改動的檔 ∩ 它回傳的測試檔；
+  - 加上 fixture：命令點名的目錄下、被改的非程式檔（不在 `fixture_ignored_extensions`／`fixture_ignored_names`、不在 `document_directories`）。`.md` 因此不算（:448 的例子：只改 `tests/common/mutation/README.md` 原本選到 runner 清單全部 68 條，之後 0 條）；
+  - `{exe:NAME}` 與 `ctest -R` 的分支照舊；`ctest -R` 對到的 CTest 命令也走上面兩條，不再用整個目錄。
+- 沿用（:452(f)，**本批做**）：第 3 節。
+- (a) 選取理由改成 `Reason(kind, detail)`（:452(a)，**本批做**）：`layered` 不再用 `startswith` 分層；`plan.json` 與選取檔裡的理由照舊寫成字串（`kind: detail`），runner 與台帳不受影響。
+- (b) 合法的運算子名由各語言物件的運算子表推出（:452(b)，**本批做**）：`OPERATORS` 拿掉，`checked_settings` 檢查 `operator_order` 裡的名字是某個語言認得的。
+- (g) `checked_settings` 的型別檢查排除 bool（:452(g)，**本批做**）。
+- 上限：`.py` 本來就在 `counted_extensions`，不改。
+
+### 4.3 `run_mutations.py`
+
+- 開始時設 `PYTHONDONTWRITEBYTECODE=1`（子程序繼承）：突變期間不寫 `.pyc`，第 2 節的「同一秒改回、長度相同讀到舊 bytecode」就不會發生。已有的 `.pyc` 記的是原始來源的 mtime，突變與改回都會讓它失效，不必清。
+- 判定不變（killed、survived、stale、wrong_failure 的意思都不動）。
+
+### 4.4 條款突變（`tests/common/mutation/runner_mutations.json`，前綴 `sel-py-`）
+
+暫定 16 條，每條寫它捕捉、而別條捕捉不到的誤（README 基準 3）。在 Mac 上跑。
+
+- 運算子表：字串裡的運算子也產生；docstring 算程式行；`for x in` 當成比較；串接不跳過；單純指定的常數不降權；`if __name__ == "__main__":` 不跳過；`return None` 也產生。
+- 測試判定：`test*.py` 不認；測試 helper 的條件 2 拿掉（helper 被突變）；條件 2 放寬成「只被測試 import」（產品腳本被判成測試）。
+- import 圖：不先找所在目錄（同名模組對錯）。
+- target：`test_<檔名>.py` 的優先拿掉；不檢查 CTest 有沒有跑那個測試模組；`-s` 不改成相對路徑。
+- `tests_run_by`：`-p` 不看（退回整個目錄）；`.md` 算 fixture。
+- 沿用：自動的 Python 突變在它的測試模組被改後仍沿用。
+- runner：不設 `PYTHONDONTWRITEBYTECODE`。
+- 實作時有增減，寫進本宣告的修訂節並附理由。
+
+### 4.5 文件
+
+- `tests/common/mutation/README.md`〈選取〉補 Python 的規則（日語，照原檔語言）。
+- dev_log `docs/dev_logs/2026_12_22_gyo2_harness_mutation_python.zh-Hant.md`，和程式同一個變更。
+- 流程文件不改。
+
+### 4.6 單元測試的位置（Windows 的時間）
+
+- 新模組 `tests/common/mutation/test_selection_python.py`，CMake 的 glob 會自動登記成 `mutation.selection_python`（每個模組一條 CTest、各自 120 s）。不加進 `test_selection.py`：它在 Windows 已用 63 s（#576 L1 run 50881744132）。
+- 估：約 20 條，大部分只解析文字（運算子表、程式行、import 解析不開 git），開 git 的只有端到端的選取（約 8 條，每條 6～10 次 git）。Mac 約 5～8 s；Windows 照 #576 量到的約 4.6 倍，約 25～40 s。
+- `test_selection.py` 只改受介面影響的（替身語言 `StandIn` 的 `target_of` 回傳 `Run`），不加條數。
+
+## 5. 驗證（檢證者 Opus／high）
+
+1. 單元測試：第 4.6 節；Mac 上 `mutation.*` 全過。
+2. **重放**（範圍是 merge base..head；建置模型用本工作樹在自己 head 上 configure 的 `test` 建置，#576 的同一個限界）：
+   - #545 `fb6bd6800..038a89583`（`build/ci/` 的 `.py` 5 份）、#558 `80a2e9ad1..04417d3f6`（`tests/common/mutation/` 3 份）、#549 `906b6bc89..649c954d4`（`local_check.py`、`merge_step.py`）、#576 `183ab3bd9..018ac6670`。
+   - 每個 PR 新舊逐條比：自動產生的 Python 突變（條數、各對到哪條 CTest）、被上限切掉的、列成「沒有測試會跑到」的；command 型「測試被改」收窄後舊選、新不選的，逐類寫改判定的五點（第 9 節）。
+   - 必含：#545 的 `local_check.py`、`hint_hook.py`、`ci_scope.py` 改動行有可套運算子的，都產生突變，且分別對到 `build.ci.local_check`、`build.ci.hint_hook`、`build.ci.ci_scope`。
+   - C++ 不變：#510 `1c640ff95..f88256cff`、#521 `8fa37a653..3fe7fc9fe` 重放，選到的集合和 master 的 `selection.py` 完全相同（只有理由的寫法因 (a) 不同）。
+3. Mac 執行：#545 重放裡自動產生的 Python 突變（上限內，≤ 40 條），在 `038a89583` 的臨時工作樹用本分支的 runner 跑；存活逐條分類（等價／漏測）。另跑本分支自己的選取（含 `sel-py-` 與自動產生的）。
+4. Linux 端到端：一次 `container_run`（plan → start → wait → collect，≤ 20 條，含自動產生的 Python 突變），確認 command 型的自動清單在容器裡跑得起來、台帳帶 `operator`／`line_sha`。時段向主會話申請。
+5. 改判定的檢證：第 9 節。
+
+## 6. 〈後續小事〉裡等這張卡的列（`rebuild-batch-plan.zh-Hant.md`，行號照 `a5cd4103b`）
+
+- :446 Python 改動行的自動產生：**本卡**。(a)「`.py` 由哪個測試指令守」：第 4.1 節〈要跑的測試〉，取 CTest 的 `unittest discover` 型測試裡最聚焦的一條，改寫成 runner 的命令。(b)「沒有清單的 38 份」：照 Q4-B 列出、不報錯，不補清單（10.3：日常以改動行的自動產生為主，人手清單只留給條款）。現在的數字是 70 份非測試的 `.py` 裡 22 份沒有測試會跑到，其中 13 份是產生資料的腳本（第 2 節）。
+- :448 command 型的「測試被改」以目錄判定：**做**（第 4.2 節）。Python 的 `tests_run_by` 就是它的解法。
+- :452 七項重構：
+  - (a) `Reason(kind, detail)`：**做**。本批要給自動突變加第 3 種的理由，分層會多一種來源，`startswith` 要多一處。
+  - (b) `OPERATORS` 與 `CLASSES` 重複：**做**。加了 Python 表之後重複變成三份。
+  - (c) cat-file 解析、`git()`、`REPOSITORY` 的多份實作：**不做**。橫跨 `catalogs.py`、`ledger.py`，語意已經分歧（缺檔時一個丟例外、一個回 None），要另判哪個對；本批不動那兩個檔。觸發條件不變。
+  - (d) 送進容器的檔案清單手寫：**不做**。`Python` 物件放在 `selection.py`，容器不 import `selection.py`，清單不變。
+  - (e) selection 頂層 import ledger：**不做**。本批不改 import。
+  - (f) AUTO 的重用特例：**做**（第 3 節；不做的話 Python 的自動突變在 `reusable` 會 `KeyError`）。
+  - (g) bool 通過 int 的檢查：**做**（一行）。
+- :451 platform 由 BuildModel 自己帶：**不做**。本批不改平台判定；Python 的自動突變不寫 `platforms`。觸發條件不變。
+- :447 漏抓率看不到被切掉的第 3 種：**不做**。本批不動 `ledger.py`。
+- :450 沒有檢查 `find` 在 head 剛好一次：**不做**。本批不動 `find_replace.py`，也不動 L1 的清單驗證。
+- :174 GPU 環境設定兩處、:176 #516 的三件：**不做**。本批不動 `container_run.py`（第 2 節：command 型落在 CPU 步驟，不必改）。
+- :219 突變 runner 收斂：**不做**。觸發是「`authority_scan` 的突變進台帳、或被 `container_run` 跑」；本批之後 `authority_scan.py` 的改動行會產生自動突變、經主 runner 跑 `authority_scan.selftest` 的 unittest，但 `authority_scan/mutations.json` 這份清單仍由它自己的 runner 跑、不進台帳，觸發不成立。寫進 dev_log 供主會話判斷。
+
+## 7. 成熟方案的對照
+
+- **mutmut**（`boxed/mutmut` main，`src/mutmut/mutation/mutators.py`、`file_mutation.py`，12-22 讀；網頁取得，沒有行號，下面寫符號名）：
+  - 用 libcst 解析（`create_mutations`）；運算子一對一（`_operator_mapping`：`+`↔`-`、`<`↔`<=`、`>`↔`>=`、`==`↔`!=`、`and`↔`or`；`_keyword_mapping`：`is`↔`is not`、`in`↔`not in`；`operator_name`：`True`↔`False`；`operator_remove_unary_ops`：拿掉 `not`）。本卡照這組。
+  - 數字 `n → n+1`、字串加 `XX`、指定改成 `None`、引數拿掉等：本卡不做。10.3 只定五類，每行一條；字串類對我們的工具（多半在比對訊息）大量等價，要加先看里程碑的有用率。
+  - 不分型別，`+` 對字串照樣換（`operator_swap_op`）。本卡多做「字面值的串接不產生」，照 10.3 對照組的修正 1。
+  - 跳過三引號字串（假設是文件）、decorator、annotation（`_skip_node_and_children`）。本卡跳過 docstring 與 decorator，annotation 裡沒有本卡的運算子。
+  - 每個運算子出現處一條；本卡每行一條（10.3、#576 4.3）。
+- **cosmic-ray**（`sixty-north/cosmic-ray` master，`src/cosmic_ray/operators/`）：parso 解析；二元與比較運算子取全排列（`itertools.permutations`），`True`↔`False`、`and`↔`or`，數字 ±1。每行一條時全排列沒有意義，不採。
+- **差異**：兩者都在函式內（mutmut：只突變函式與方法）。本卡照行，不限函式內：我們的腳本多在模組層定常數與表，`if __name__` 那行另外跳過。
+- **測試對應**：mutmut 跑整套測試（或依 coverage 選）；cargo-mutants 跑該 package 的測試（#576 第 3 節）。本卡取 CTest 裡最聚焦的一條，照 #576 Q5-A 的同一個取捨（快，代價是別處殺得掉的會記成存活）。
+
+## 8. 限界
+
+- 只看得到這個平台 configure 進來的 CTest 測試（Mac 的建置；同 #576）。
+- import 圖用路徑結尾比對，不追 `sys.path` 與動態 import（`importlib`、`runpy`）；會多對，可能少對：只用 `importlib` 載入的模組會列成「沒有測試會跑到」。
+- 只跑一條 CTest 測試：別的測試殺得掉的突變會記成存活，分類時看得出（台帳有命令）。
+- 逐次台帳的有用率跨語言合算（運算子類別名相同）。要分語言時再加 `language` 欄位（改台帳格式，停止條件 6）。
+- 型別不明的字串串接仍會產生（第 7 節）。
+- 直接跑腳本的 CTest 測試不當候選（第 4.1 節第 5 點）。
+
+## 9. 改判定的檢證（command 型「測試被改」的收窄）
+
+- (a) 守的性質：command 型突變的驗證本身被改時，這條突變要被重跑。
+- (b) 放寬的面：命令點名的目錄下，非測試、非 fixture 的檔被改（產品 `.py`、`.md`、`.cmake`），不再算「測試被改」。
+- (c) 收緊的面：Python 測試 helper 被改，會選到載入 import 它的測試模組的命令（原本只有 helper 在點名的目錄下才選到）。
+- (d) 放寬的那一面誰繼續守：產品檔的改動由第 1 種（`find` 落在改動行）與自動產生守；`.md` 不是驗證。重放時逐條列出舊選、新不選的，確認每條屬於這兩類之一（第 5 節第 2 步）。
+- (e) 證據：重放輸出與逐條比對放在證據目錄（第 11 節）。
+
+## 10. 要使用者定的
+
+- **Q1：語言物件的介面怎麼改，Python 才能是「加一個語言物件」？**（第 3 節；碰到使用者 12-21 的 Q9-A）
+  - 機制：Q9-A 把四個點收成介面，但呼叫的一方仍把 `target_of` 的回傳當 CMake target，「測試被改」這一側也只有 C++ 的規則。Python 的測試是一條命令，兩處都放不進去。
+  - A：最小擴充。`target_of` 改回傳「怎麼跑」（執行欄位）；加第五個點 `tests_run_by`（一條命令載入哪些測試檔）。C++ 的 doctest、include 圖留在 Chooser（照 Q9-A 的最小版）。估時已含在第 1 節。
+  - B：完整版。A 之外，把 C++ 的測試這一側（doctest 案例、include 圖、fixture）也搬進 `Cxx`，Chooser 只問語言物件。再加 4～6 h、約 300 行；C++ 的重放要逐條相同。
+  - C：不改介面。Python 物件回傳假的 target，或在 `command_reason` 寫死 `unittest` 的解析。就是 brief 說的「繞過去」：Chooser 開始認得 Python，下一個語言又要再繞。
+  - 本卡的看法：**A**。兩處都是 Python 一定要回答、現在答不了的地方（不是猜將來）；B 搬的是 C++ 現在能用的部分，沒有第二個語言需要它，等第三個語言或 C++ 的測試規則要改時再搬。A 留下的不對稱，登記〈後續小事〉，觸發條件「下一個語言物件」或「下次動 `touched`／`touch_source`」。
+
+## 11. 證據、停止條件、PR 大小、待開卡
+
+- **證據**：主 checkout 的 `build/evidence/v8-arch-gyo2-harness-mutation-python/`。現有 `probe/`（原型 `probe.py`、`probe_nolit.py` 與輸出、configure 的 log）。工作樹會話寫主 checkout 用 shell。
+- **停止條件**（任一成立就停，回報主會話）：
+  1. 實作時發現 Chooser 還得認得 Python 的別的東西（第 3 節兩處以外）。
+  2. 重放 #545：第 5 節第 2 步「必含」的任一條沒產生、或對到別的 CTest 測試。
+  3. 重放 #510、#521：C++ 選到的集合和 master 不同。
+  4. command 型收窄後，舊選、新不選的有任一條不屬於第 9 節 (d) 的兩類。
+  5. 改寫成 runner 形式的命令在 Mac 上的 baseline 失敗（CTest 跑得過、runner 跑不過）。
+  6. 要改 runner 的判定，或台帳的格式（`operator`、`line_sha` 填值以外）。
+  7. Q1 選 B 時，C++ 的重放和 master 有任何不同。
+  8. 估時超過 1.5 倍（32 h；Q1-B 時 40 h）。
+  9. 被 hook 或權限擋下，或結果和本宣告的前提不同。
+- **PR 大小**：`selection.py` 約 +450／−80、`test_selection_python.py` 約 450、`test_selection.py` 約 30、`run_mutations.py` 約 10、條款突變約 220、文件（宣告、dev_log、README）約 600，合計約 1850 行，在 2000 行以下（Q1-B 再加約 300，會超過；超過時不拆，理由同 #576 第 8 節：兩個都是規則類，要說兩次「合併」，L1 也多一輪）。
+- **待開卡清單**：無。Q1-A 留下的 C++ 測試側不對稱登記〈後續小事〉（第 10 節）。
+- **依賴**：無（#576 已合併）。
