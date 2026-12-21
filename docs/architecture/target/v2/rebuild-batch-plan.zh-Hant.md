@@ -457,7 +457,7 @@ Engine 機制
 | **Mac 的 ccache base_dir → 量首次建置 → 判 push 關卡改擋**：本機檢查 Mac 段設了 `CCACHE_BASEDIR`（`build/ci/local/local_check.py:290`），`__FILE__` 變成相對路徑，Mac 段建出的 authority sources 測試是壞的（Mac 段不跑 ctest，所以沒爆）；Linux 已因此不設。順序：先修 Mac 的 base_dir，再量 Mac 新工作樹「從頭建（ccache 已有內容）＋全 `ctest -L cpu`」，對照方案門檻（`harness-adjustment-proposal.zh-Hant.md:587`，20 min 以內）決定 `gate.blocking`。量測是重量級的 Mac 本機執行，要使用者同意 | #556（`harness-mutation-cost`）合併前主會話判，2026-12-21 | harness 各批之後、或下一張動 `local_check.py` 的卡 |
 | **不可發布的工具的 `--runtime` 也寫同一目錄**：`GyoTools.cmake:117-124` 的不可發布工具輸出到 `_tools/<tool>/bin`；同一個工具有兩個以上這種執行檔時，它們的 `--runtime` 寫同一個目錄、彼此沒有順序（#561 修的是產品目錄）。現在有沒有這種工具：未確認 | #561（`v8-arch-gyo2-win-crt-copy-race`）宣告第 5 節，2026-12-21 | 下一次動 `GyoTools.cmake` 或 `gyo_copy_runtime_dlls` 的批 |
 | **game 的非主執行檔不在 `--runtime` 的鏈上**：`GyoGameProject.cmake:97`、`:172` 的非主執行檔輸出到該目錄的 `bin`，不在 #561 的依賴鏈上。現在唯一的非主執行檔（object_fps_pvp 的 match）已登記進產品，還沒觸發 | #561 宣告第 5 節、審查 nit 3，2026-12-21 | 下一次動 `GyoGameProject.cmake` 或 `gyo_copy_runtime_dlls` 的批 |
-| **常駐文件裡的漢字標號（甲乙丙丁）換成固定格式**：格式見決定 `v8-arch-gyo2-1221-label-format`。12-21 全 repo `.md` 有 43 檔、161 行像漢字標號（「(甲)」「甲一」「決定甲」「情形甲」「甲、」之類，未逐條分），大多在冷庫一次性搬家要移走的檔裡。字母、數字標號不改。只改常駐的檔；使用者原話的引文保留；掃描用 Python | 主會話 12-21（#558 審查時再犯；使用者 12-21 澄清範圍） | 冷庫一次性搬家合併後 |
+| ~~**常駐文件裡的漢字標號（甲乙丙丁）換成固定格式**：格式見決定 `v8-arch-gyo2-1221-label-format`。12-21 全 repo `.md` 有 43 檔、161 行像漢字標號（「(甲)」「甲一」「決定甲」「情形甲」「甲、」之類，未逐條分），大多在冷庫一次性搬家要移走的檔裡。字母、數字標號不改。只改常駐的檔；使用者原話的引文保留；掃描用 Python~~ **已處理**：冷庫搬家（#568）後，嚴格樣式（加括號的甲乙丙丁、「選乙」）剩 13 檔、43 行；2026-12-21 主會話改完（交使用者選的選項→A～D；UI 節點模型的兩個候選→(a)(b)，因它在 handoff 裡出現在另一組 A／B 之中）。使用者原話保留，旁邊註明舊標號；寬鬆樣式的命中多是一般用字（補丁、護甲、拉丁），不動。 | 主會話 12-21（#558 審查時再犯；使用者 12-21 澄清範圍） | 冷庫一次性搬家合併後 |
 
 ## 渲染管線線（全部要做，待開卡）
 

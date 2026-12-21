@@ -2,7 +2,7 @@
 
 Owner：架構。來源：事前宣告 [text-declaration.zh-Hant.md](text-declaration.zh-Hant.md)（修訂 1，2026-11-23 動工前核准；第 7 節）。最終文字在 `v8-arch-gyo2-sdl-t` 的合併前核准定稿。
 
-Engine 的字型與文字：載入字型、shaping、換行、排版、點陣化進圖集。GYO 自己的介面（`FontData`、`FontLoader`、`TextContext`、`ShapedText`、`TextLayout`、`Caret`、`GlyphAtlas`）後面，是三個外部組件：FreeType（點陣化）、HarfBuzz（shaping、字型的度量）、libunibreak（UAX #14 換行、UAX #29 字素；使用者 2026-11-23 第 1 題選 (丁)）。只依賴 Base 與 Asset（字型的 loader），不進 World（Module 登記檔 `library_only=yes`）。狀態（字型、字形快取、圖集）由呼叫者持有：照 Bevy（`FontCx`、`FontAtlasSet` 是 main world 的 Resource）由 U、R2b 放進 World（跨部件規則 CCR-9：字形快取在擁有它的 Module 自己的 Resource）。
+Engine 的字型與文字：載入字型、shaping、換行、排版、點陣化進圖集。GYO 自己的介面（`FontData`、`FontLoader`、`TextContext`、`ShapedText`、`TextLayout`、`Caret`、`GlyphAtlas`）後面，是三個外部組件：FreeType（點陣化）、HarfBuzz（shaping、字型的度量）、libunibreak（UAX #14 換行、UAX #29 字素；使用者 2026-11-23 第 1 題選 D）。只依賴 Base 與 Asset（字型的 loader），不進 World（Module 登記檔 `library_only=yes`）。狀態（字型、字形快取、圖集）由呼叫者持有：照 Bevy（`FontCx`、`FontAtlasSet` 是 main world 的 Resource）由 U、R2b 放進 World（跨部件規則 CCR-9：字形快取在擁有它的 Module 自己的 Resource）。
 
 **同詞異義**（N1）：asset 已有型別 `"text"`（`Asset::Text`，整份文字檔）。本頁單寫「`text`」指這個 Module；asset 的型別寫「asset 型別 `"text"`」。
 

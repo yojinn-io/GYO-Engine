@@ -96,7 +96,7 @@
 | Q8 | 音效從中段播 | **沒有**：`PlayRequest` 仍無起始偏移（`Mixer.hpp:37-55`） | **已定 A**（修訂 2） |
 | （研究 3.1） | 鎖輸入要不要進 timeline | **有**：帶值 run condition 已實作（`Conditions.hpp:46`） | 不列決策點；卡片判「不進 timeline」（第 7.1 節） |
 | （研究 3.1） | 相機接管 | **有**：`Camera::active`、`order` 照 Bevy（`bevy_camera/src/camera.rs:392`、`:395`） | 不列決策點；卡片判「另一台相機＋activation 軌道」 |
-| （新） | 淡入淡出 | 研究 3.4 的 UI alpha 缺口仍在，且研究的 (甲)(乙) 只為「開場」用例而問 | 新題 Q9：**已定 C**（修訂 2） |
+| （新） | 淡入淡出 | 研究 3.4 的 UI alpha 缺口仍在，且研究的 A、B 只為「開場」用例而問 | 新題 Q9：**已定 C**（修訂 2） |
 
 ## 5. 設計
 
