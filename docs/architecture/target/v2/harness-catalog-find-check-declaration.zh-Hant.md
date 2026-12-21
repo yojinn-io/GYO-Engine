@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-harness-catalog-find-check -->
 # 事前宣告：突變清單的 `find` 在 head 剛好一次的檢查（`harness-catalog-find-check`，2026-12-22）
 
-狀態：草稿，交主會話審。行號以 master `c03511856` 為準。改 L1 的判定，規則類（`tests/common/mutation/`、`build/ci/`、`tests/common/*/run_mutations.py`）：合併等使用者說「合併」。
+狀態：修訂 1（主會話審過初稿，12-22；修訂見第 18 節），等使用者核准動工。行號以 master `c03511856` 為準。改 L1 的判定，規則類（`tests/common/mutation/`、`build/ci/`、`tests/common/*/run_mutations.py`）：合併等使用者說「合併」。
 
 ## 0. 出處與核心
 
@@ -48,15 +48,18 @@ d5f31762c（#579 修 find 之前）    97      6265            4   ← #579 修�
 
 ## 3. 契約（(a)）
 
-**每份清單的每條條目，runner 在這個 checkout 上做 `find_replace.mutate(檔案的位元組, find, replace)` 都不會 `Stale`，也找得到檔案。**
+**每份清單的每條條目，對 HEAD 上的檔做 `find_replace.mutate(檔案的位元組, find, replace)` 都不會 `Stale`，也找得到檔案。**（修訂 1：初稿寫「這個 checkout 上」，改成 HEAD，理由見下面〈讀 HEAD 的 blob〉。）
 
 - 判定直接呼叫 `find_replace.mutate()`，和 runner（`tests/common/mutation/run_mutations.py:383-385`、`tests/common/authority_scan/run_mutations.py:53-56`）同一個呼叫，不另寫計數。CRLF 的處理因此和 runner 一字不差；以後 `mutate()` 改了語意，檢查自動跟著。
   - 不加 `occurrences()` 之類的函數：`find_replace.py` 的 `if uses_crlf(original):` 等三行是 #579 那份 `runner_mutations.json` 的 `find`（`mr-crlf-not-detected`、`mr-replace-not-translated`、`mr-mixed-as-crlf`），多寫一處就變成兩次。
-- **讀 checkout 的檔，不讀 blob**（和 brief 寫的 `cat-file --batch` 不同，理由）：
-  1. runner 讀的就是 checkout 的檔（`path.read_bytes()`）。L1 的 Windows 若是 CRLF 的 checkout，檢查會實際走 `mutate()` 的 CRLF 分支，不靠 `find_replace.py` 檔頭那段等價論證；檢查的輸出印出幾個檔是當 CRLF 讀的，L1 的 log 上看得到。
-  2. 和其他測試一致：ctest 測的是工作樹裡的程式，不是 HEAD。本機改了清單還沒 commit，跑 ctest 看到的是改過的那份。
-  3. 讀內容不開 git 程序（(d)）；只用一次 `git ls-files -z` 列出受追蹤的清單（`-z`：非 ASCII 路徑，#576 的 A2）。
-  - 代價：工作樹上正在被突變的檔會被當成過期。所以檢查不能被任何突變命令跑到（第 10.1 節第 2 點）。
+- **讀 HEAD 的 blob，不讀工作樹**（修訂 1 改回 brief 的寫法；初稿讀工作樹，主會話已同意，這裡推翻自己的初稿，理由）：
+  1. **假的 killed**（主會話審初稿時指出）：讀工作樹時，任何一條突變的命令只要跑到這條檢查，突變本身就會讓自己的 `find` 從工作樹消失，檢查一定失敗。`expect` 寫得寬時記成 killed、蓋掉真正的漏測；寫得窄時記成 `wrong_failure`。突變只改工作樹、不 commit（runner 寫檔、跑完還原，`run_mutations.py:381-394`），讀 HEAD 的檢查看不到它，所以檢查不會因為「別的突變」失敗。這是從原因拿掉風險，不靠「哪些命令不准跑它」的約定（第 10.1 節）。
+  2. 讀 HEAD 之後，這條檢查還能殺的突變，只剩改到檢查自己（`catalog_finds.py`）或它 import 的 `find_replace.py`、`catalogs.py` 的：那是檢查真的變了，殺得合理。
+  3. 和選取一致：`selection.py` 的 `check_find` 讀的也是 head 的 blob（`selection.py:953-965`）。
+  4. 讀法照 brief 的 (d)：`git ls-tree -r -z --name-only HEAD` 一次、`catalogs.blobs_at` 讀清單一次、讀被引用的檔一次，共 3 個 git 程序（第 8 節）。不新寫 `cat-file` 的解析（〈後續小事〉:452 (c) 已經嫌多份）。
+  - 代價 (i)：Windows 的 CRLF checkout 不再被實際走到；靠 `find_replace.py` 檔頭的等價論證（Windows 的 autocrlf 只在 blob 沒有 CR 時把每個 LF 轉成 CRLF，`mutate()` 對 CRLF 檔把 `find` 轉成 CRLF 再數，次數相同），它由 `test_find_replace.py` 守。現在 634 個被引用的 blob 都沒有 CRLF（第 2 節）。
+  - 代價 (ii)：本機改了清單還沒 commit，檢查看的是 HEAD。訊息第一行印出 HEAD 的 sha，不會誤會成檢查了工作樹。L1 與本機檢查的 Linux 段都在 checkout 好的 commit 上跑，兩者沒有差別。
+  - 代價 (iii)：`catalogs.blobs_at` 用 UTF-8 解碼（嚴格）。被引用的檔不是 UTF-8 時，檢查會丟例外、CTest 失敗（不會靜默通過）。現在 634 個都能解碼；`mutate()` 收位元組，所以把文字照 UTF-8 編回去，和原本的位元組相同。
 - 「head」：L1 在 PR 的 merge commit 上跑，就是合併後 master 的樣子；流程文件 5.2 要求最後一輪 L1 的 base 等於 master 的 tip。所以 #576、#579 那種「別的 PR 改了程式」的情形，在後合併的那個 PR 的 L1 上被抓到。
 - 檔案不存在、條目缺 `file`／`find`／`replace`（runner 會 `KeyError`）、清單不是合法 JSON，也算不通過。
 
@@ -64,7 +67,7 @@ d5f31762c（#579 修 find 之前）    97      6265            4   ← #579 修�
 
 - **L1 的 CTest**（`mutation.` 前綴、標籤 `cpu`、TIMEOUT 120 s）。理由：
   1. 會出事的是「別的 PR 改了程式」。只有 L1 在 merge commit 上跑；本機檢查只看分支自己的 head，抓不到合併之後才過期的。
-  2. 三個平台都跑，Windows 的 CRLF checkout 也驗到（第 3 節第 1 點）。
+  2. 三個平台都跑（修訂 1：讀 HEAD 的 blob 之後，三個平台讀到的內容相同；多平台的意義在 Windows 上 git 與 Python 的行為，例：路徑與程序）。
   3. 本機檢查的 Linux 段本來就跑 `ctest -L cpu`（`build/ci/local/local_check.py:473`），不用另加一段、不用另一份實作、機制台帳不用多一個本機檢查的列。
   4. master 的 push run 也跑，master 上有過期的會立刻看到。
 - **本機檢查另加一段**：不做。抓的東西是 L1 的子集（只看分支 head、只在 Mac／Linux），又要改 `local_check.py`（hook 的規則程式）。
@@ -82,6 +85,11 @@ d5f31762c（#579 修 find 之前）    97      6265            4   ← #579 修�
   > - C：不查自備 runner 的清單（和 `selection.py` 一樣跳過，列出來）。這 18 條沒人看。
   >
   > 建議 A：拿掉特例的原因，而不是在新的地方再記一次特例（AGENTS §2-2）。A 的弱點：沒有測試守它的 runner 用哪個基準；但基準錯了 runner 會在 `read_bytes()` 丟例外，不會靜默。這 18 條沒有 `guards`，改 `file` 只進主會話核對清單（流程文件 5.1），屬「跟著程式改寫」。
+
+- **Q2-A 不影響台帳與選取的根據**（修訂 1，主會話查、我核對過）：
+  - 台帳快照 `tests/common/mutation/history/snapshot.jsonl` 裡沒有 `authority_scan` 的條目（`grep -c authority_scan` 為 0）。
+  - `selection.py` 對自備 runner 的清單一律跳過：`:970-972`（`catalog_sources`，列進 `own_runner` 後 `continue`）、`:1088-1089`（`continue`）。
+  - 所以改路徑基準只影響它自己的 runner；改完的 18/18 killed 就是證據（第 12 節第 5 步）。
 
 ## 6. `docs/` 底下的清單與 L1 的範圍（Q1）
 
@@ -105,8 +113,8 @@ d5f31762c（#579 修 find 之前）    97      6265            4   ← #579 修�
 
 ## 8. 速度（(d)）
 
-- git 程序：檢查本體 1 次（`git ls-files -z`）。內容全部讀檔，同一個檔只讀一次。
-- 參考：用 `cat-file --batch` 的重算腳本在 Mac 上 1.1 s（含 6246 次 `mutate()`）。
+- git 程序：檢查本體 3 次（修訂 1）：`ls-tree -r -z --name-only HEAD`、`catalogs.blobs_at` 讀清單、`catalogs.blobs_at` 讀被引用的檔。同一個檔只讀一次（現在 634 個）。
+- 參考：同樣讀法的重算腳本在 Mac 上 1.1 s（含 6246 次 `mutate()`）。
 - Windows：#576 量到的倍率約 4.6 倍（相對 Mac），估 5 s 內。單元測試用暫存目錄、不建 git repo，只有 CLI 的一條測試建一個暫存 repo（約 5 次 git）。
 - 每個 CTest 各自 120 s（#576 拆成 `mutation.<module>` 之後）；新的檢查與它的單元測試是兩個 CTest，不和別的模組分時間。
 - Windows 上新的 CTest 超過 30 s 就停（停止條件 3）。
@@ -116,34 +124,60 @@ d5f31762c（#579 修 find 之前）    97      6265            4   ← #579 修�
 範例（實際文字在實作時定，項目不少於這些）：
 
 ```
-2 mutation catalog entries cannot be applied to this checkout (find_replace.mutate):
+2 mutation catalog entries cannot be applied at HEAD 1a2b3c4d5 (find_replace.mutate):
   docs/architecture/target/v2/scripts/net_mutations.json  wg-pause-skipped:  find is in engine/modules/net/src/Replication.cpp 0 times, not once
-  tests/common/mutation/runner_mutations.json  sel-x:  tests/common/mutation/gone.py is not in the checkout
+  tests/common/mutation/runner_mutations.json  sel-x:  tests/common/mutation/gone.py is not at HEAD
 Rewrite the entry's find and replace to the current code, or retire the entry, in this change.
-checked 97 catalogs, 6246 entries, 1234 files (0 read as CRLF)
+checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 ```
 
-- 每列：清單的路徑、條目的 id、檔案、出現幾次（或「不在 checkout」「缺 `find`」「不是 JSON」）。
+- 第一行印 HEAD 的 sha（修訂 1：讀的是 HEAD，不是工作樹）。
+- 每列：清單的路徑、條目的 id、檔案、出現幾次（或「不在 HEAD」「缺 `find`」「不是 JSON」「不是 UTF-8」）。
 - 依清單、id 排序，所有不通過的一次列完，不在第一條就停。
-- 最後一行是統計，通過時也印（L1 的 log 上看得到查了多少、幾個檔是 CRLF）。
+- 最後一行是統計，通過時也印（L1 的 log 上看得到查了多少）。
 
 ## 10. 產出
 
 ### 10.1 檢查（`tests/common/mutation/`）
 
 - `catalog_finds.py`（新）：
-  - 純函數：給 `{清單路徑: 清單文字}` 與讀檔的函數，回傳不通過的條目；路徑基準照 Q2 的結果。
-  - `main()`：`git ls-files -z` 列出受追蹤的清單，讀檔、判定、印第 9 節的訊息，不通過結束碼 1。
-  - 清單的定義用 `catalogs.is_catalog`、`catalogs.catalogs_in`（只 import，不改 `catalogs.py`）。
-- `test_catalog_finds.py`（新）：合成資料，不讀 repo 真的清單。LF、CRLF、混合換行；0 次、2 次；缺檔；缺欄位；壞 JSON；帶 `platforms` 的照查；command 型照查；訊息含清單、id、次數；全部列完不中途停；CLI 在暫存 git repo 上的結束碼與訊息。
-- `CMakeLists.txt`：另加一條 `add_test(NAME mutation.catalogs_at_head COMMAND python -B catalog_finds.py)`，標籤 `cpu`、TIMEOUT 120。
-  1. 檔名刻意不叫 `test_*.py`：`runner_mutations.json` 的 109 條命令是 `unittest discover -s tests/common/mutation -p test_*.py`。若讀真清單的檢查被它們跑到，每個突變都會讓自己的 `find` 消失，檢查跟著失敗，存活就被記成 `wrong_failure`（第 3 節的代價）。
-  2. 同一個理由也維持 #579 宣告第 8 節的前提（「catalog 與 CMake 建置檔不算 command 型命令的 fixture，前提是沒有測試直接讀 repo 裡真的 catalog」）：真清單只被這條直接跑腳本的 CTest 讀，沒有突變命令會跑到它（現有的 `ctest` 型命令都帶 `-R` 指名，第 2 節的掃描裡沒有一條對得上 `mutation.catalogs_at_head`）。
+  - 純函數：給 `{清單路徑: 清單文字}`、HEAD 上有的路徑、`{路徑: 內容}`，回傳不通過的條目；路徑基準照 Q2 的結果。
+  - `main()`：讀 HEAD（第 3 節，3 個 git 程序）、判定、印第 9 節的訊息，不通過結束碼 1。
+  - 清單的定義與讀法用 `catalogs.is_catalog`、`catalogs.catalogs_in`、`catalogs.blobs_at`（只 import，不改 `catalogs.py`）。
+- `test_catalog_finds.py`（新）：合成資料，不讀 repo 真的清單。LF、CRLF、混合換行；0 次、2 次；不在 HEAD；缺欄位；壞 JSON；帶 `platforms` 的照查；command 型照查；訊息含清單、id、次數；全部列完不中途停；CLI 在暫存 git repo 上的結束碼與訊息，以及「工作樹改了、沒 commit，結果照 HEAD」。
+- `CMakeLists.txt`：另加一條 `add_test(NAME mutation.catalogs_at_head COMMAND python -B catalog_finds.py)`，標籤 `cpu`、TIMEOUT 120。檔名不叫 `test_*.py`，不讓 `unittest discover` 收進去：讀真 repo 的那一次只該由這條 CTest 跑。
+
+#### 10.1.1 突變的命令與這條 CTest（修訂 1，主會話要求 (a)～(d)）
+
+- **風險**：突變的命令跑到 `mutation.catalogs_at_head` 時，檢查若因「別的突變」失敗，會造成假的 killed（`expect` 寬）或 `wrong_failure`（`expect` 窄），漏測被蓋掉。
+- **根上的處置**：檢查讀 HEAD 的 blob（第 3 節）。runner 的突變只在工作樹、不 commit，檢查看不到，所以不會因為別的突變失敗。讀 HEAD 之後，這條 CTest 還能讓失敗的突變只有三種檔上的：`catalog_finds.py`、`find_replace.py`、`catalogs.py`（檢查自己真的變了）。
+- **(a) 哪些命令會跑到這條 CTest**（有了上面的處置，跑到也不會造成假 kill，但仍不拿它當殺突變的命令，理由是它不聚焦：它的失敗只說「某條清單對不上」，說不出是哪個性質被測到）：
+  1. 直接跑腳本：`{python} … tests/common/mutation/catalog_finds.py`；
+  2. `ctest` 不帶 `-R`、帶 `-L`（例：`-L cpu`），或 `-R` 的樣式對得上 `mutation.catalogs_at_head`；
+  3. `unittest discover` 不會跑到：`catalog_finds.py` 不符合 `test*.py`，`main()` 只在當腳本執行時跑。
+- **(b) `cf-` 條款的命令一律是 `test_catalog_finds.py` 的單元測試**（`{python} -B -m unittest discover -s tests/common/mutation -p test_catalog_finds.py`），不是這條 CTest。
+- **(c) 和 #579 選取的關係**（#579 的檔不動，做法交主會話與 Python 卡協調）：
+  - 現況（`f43e56ab5`，修訂 3）：自動突變的 `target_of` 只取 `unittest discover` 型的 CTest（4.1 第 5 點：直接跑腳本的 CTest 不當候選），所以 `catalog_finds.py` 的自動突變會跑 `mutation.catalog_finds`（單元測試），不會跑這條。`tests_run_by` 認得腳本命令（4.1，Q3），但只影響「清單條目的命令跑這支腳本」的情形，現在 0 條。
+  - 4.1 第 5 點寫的是「先不做」的限界，將來可能取消。我的建議：**不必另加排除**，因為讀 HEAD 之後跑到也不會假 kill（上面）；只靠聚焦排序就不會選它（單元測試模組 `test_catalog_finds.py` 直接 import `catalog_finds.py`，照 4.1 第 2 點優先）。
+  - 若主會話或 Python 卡仍要明文排除，做法：`select.json` 加 `not_killers`（CTest 名稱的 fnmatch 樣式，現在一條 `mutation.catalogs_at_head`），`target_of` 跳過這些 CTest，`tests_run_by` 對跑到它們的命令回 None。這要改 `select.json` 與 `selection.py`，屬 Python 卡或之後動 `selection.py` 的卡。
+- **(d) 驗證**：第 12 節第 8 步。
+- **掃描**（證據 `scan_commands.py`、`scan-commands-revision1.txt`）：`c03511856`、`7ec25a535`、`f43e56ab5`（Python 卡工作樹的最新 commit）上，所有 command 型條目（703／722／731 條，其中 `ctest` 命令 40 條）沒有一條符合 (a) 的 1、2。`ctest` 命令都帶 `-R`，指名 `kernel.compile_fail_sample`、`sdl_gpu.linkage_refuses_*` 等。
+
 - 不改：`find_replace.py`（第 3 節）、`catalogs.py`、`selection.py`、`runner_mutations.json`、`select.json`、`test_selection*.py`（Python 卡的檔）、`README.md`（#579 在改；檢查的說明寫在 `catalog_finds.py` 檔頭與 CMake 註解）。
 
 ### 10.2 Q1-B：`build/ci/common/ci_scope.py`
 
 - `is_documentation(path)`：`docs/` 底下、且不是清單。
+- **清單的判定從哪裡來**（修訂 1，主會話要求寫出比較）：
+  - A（選這個）：用路徑載入 `tests/common/mutation/catalogs.py`，呼叫 `catalogs.is_catalog`。載入用 `importlib.util.spec_from_file_location`（同 `tests/common/authority_scan/run_mutations.py:27-29` 載入 `find_replace.py`），不把整個 `tests/common/mutation/` 放進 `sys.path`（那裡有 `run_mutations.py` 等同名模組）。
+  - B：`ci_scope.py` 自己寫一份 `*mutations*.json`，另加一條測試比對兩邊在 repo 每個檔上的判定相同。
+  - C：讀 `tools/rule_paths.json` 的 `mutant_lists`（`merge_step.py` 用的那一份）。
+  - 選 A 的理由：
+    1. 清單的定義只有一份。B 多一份要靠測試對齊；C 讓 L1 的範圍判斷依賴合併規則的資料檔，而且那一份本身已經是第二份定義。
+    2. 「L1 的範圍」和「選取、檢查認哪些檔是清單」本來就該是同一件事：範圍判斷錯了，這條檢查就不跑。
+    3. `build/ci/common/` 已經依賴 repo 裡別處的模組：`product_registry.py:10-11` 把 `build/` 與 `acceptance/common` 放進 `sys.path`。`catalogs.py` 只用標準庫與 git（它的檔頭寫明，`container_run` 也因此把它送進容器），在 gate job 裡載入沒有額外的依賴。
+  - A 的代價：`build/ci` 依賴 `tests/common/mutation/` 底下的一支檔；它改名或 `is_catalog` 改名時，`ci_scope` 會在載入時失敗（gate job 紅，不會靜默），`test_ci_scope.py` 也會失敗。`catalogs.py` 是 Python 卡在改的檔，本卡只讀它。
+  - 設計審查請看這一點（依賴方向）。
 - `tests/common/ci/test_ci_scope.py`：只改 `docs/` 底下清單的改動是 L1；清單＋`.md` 一起也是 L1；只改 `.md` 照舊 docs-only。
 
 ### 10.3 Q2-A：`tests/common/authority_scan/`
@@ -152,15 +186,15 @@ checked 97 catalogs, 6246 entries, 1234 files (0 read as CRLF)
 
 ### 10.4 條款突變（新清單 `tests/common/mutation/catalog_finds_mutations.json`）
 
-`runner_mutations.json` 由 Python 卡在改，不加進去，另開一份（先例：`tests/common/ci/cold_store_mutations.json`、`harness_hooks_mutations.json`）。前綴 `cf-`，`guards` 寫本宣告的節號。候選（實作時定 `find`）：
+`runner_mutations.json` 由 Python 卡在改，不加進去，另開一份（先例：`tests/common/ci/cold_store_mutations.json`、`harness_hooks_mutations.json`）。前綴 `cf-`，`guards` 寫本宣告的節號。命令一律是單元測試（10.1.1 (b)）：`cf-` 用 `test_catalog_finds.py`，`cs-` 用 `tests/common/ci` 的 `test_ci_scope.py`。候選（實作時定 `find`）：
 
 - `cf-stale-ignored`（3）：`Stale` 被吞掉 → 0 次、2 次的測試要失敗。
-- `cf-missing-file-ignored`（3）：缺檔跳過。
+- `cf-missing-file-ignored`（3）：不在 HEAD 的檔跳過。
+- `cf-worktree-read`（3，修訂 1）：讀工作樹而不讀 HEAD → 「工作樹改了、沒 commit」的測試要失敗。
 - `cf-raw-count`（3）：不呼叫 `mutate()`、直接數原始位元組 → CRLF 檔的多行 `find` 的測試要失敗。
 - `cf-platform-skipped`（5）：跳過帶 `platforms` 的條目。
 - `cf-first-only`（9）：第一條不通過就停。
 - `cf-no-count`（9）：訊息不含次數。
-- `cf-untracked-listed`（10.1）：列清單不用 `ls-files`（改成檔案系統的 glob，會讀到未追蹤的檔）——實作時看寫不寫得出會被殺的形式，寫不出就不加，在 dev_log 寫理由。
 - `cs-catalog-is-docs`（6，Q1-B）：`is_documentation` 不排除清單。
 - Q2-A 不加突變：`authority_scan` 的 runner 沒有自己的測試，基準錯了會丟例外（第 5 節）；證據是改完的 18/18 killed。
 
@@ -178,10 +212,10 @@ checked 97 catalogs, 6246 entries, 1234 files (0 read as CRLF)
 - 不動的檔見 10.1。會碰同一個目錄（`tests/common/mutation/`）但不同檔；`CMakeLists.txt` #579 沒有改。
 - **確認方法**：
   1. 現在：#579 的 head `7ec25a535` 上 0 條不通過（第 2 節）。
-  2. 交合併前：在一個臨時工作樹上把本分支與 #579 當時的 head 合起來（`git merge --no-commit`，不 push、不留 commit），跑 `python3 -B tests/common/mutation/catalog_finds.py` 與本批的單元測試，輸出存證據目錄。臨時工作樹用完照教訓移除（先列出忽略檔）。
+  2. 交合併前：在一個臨時工作樹的臨時分支上，把本分支與 #579 當時的 head merge 起來（檢查讀 HEAD，所以要有這個 merge commit；不 push，用完刪掉分支），跑 `python3 -B tests/common/mutation/catalog_finds.py` 與本批的單元測試，輸出存證據目錄。臨時工作樹用完照教訓移除（先列出忽略檔）。
   3. **本卡先合併**：#579 跟上主線之後的 L1 會跑這條檢查（它也要照流程文件 5.2 跟上，因為本批改了程式）。
   4. **#579 先合併**：本卡跟上主線（fetch＋merge，只在最後一輪 L1 之前一次），L1 在合併後的樹上跑。
-- 這條檢查讀真清單：#579 宣告第 8 節的前提仍成立（10.1 第 2 點）。我會把這一點寫在 dev_log，主會話視需要轉給 Python 卡。
+- #579 宣告第 8 節的前提（「catalog 不算 command 型命令的 fixture，前提是沒有測試直接讀 repo 裡真的 catalog」）：這條檢查就是讀真 catalog 的測試，但它只由 `mutation.catalogs_at_head` 跑、讀的是 HEAD，沒有突變的命令會跑到它（10.1.1 的掃描）；catalog 被改時重跑「命令會跑到它的突變」不會多抓到什麼。所以那條前提在實質上仍成立，字面上不成立。建議 Python 卡把那條限界改寫成「沒有被突變命令跑到的測試讀真 catalog」，由主會話轉。
 
 ## 12. 驗證（檢證者 Opus／high）
 
@@ -190,13 +224,15 @@ checked 97 catalogs, 6246 entries, 1234 files (0 read as CRLF)
 3. 第 11 節第 2 點的合起來的樹。
 4. 條款突變（10.4）在 Mac 全跑；存活逐條分類。不跑 Linux 主機。
 5. Q2-A：Mac 上跑 `tests/common/authority_scan/run_mutations.py`，18/18 killed。
-6. L1：三平台綠；Windows 上 `mutation.catalogs_at_head` 與 `mutation.catalog_finds` 的耗時記進 dev_log；檢查印出的 CRLF 檔數記進 dev_log（看 Windows 的 checkout 是不是 CRLF）。
-7. **改判定的檢證**（五點，流程文件 4.4）：
+6. L1：三平台綠；Windows 上 `mutation.catalogs_at_head` 與 `mutation.catalog_finds` 的耗時記進 dev_log。
+7. 讀 HEAD 的證據：在 Mac 上把一條條目指向的檔改掉、不 commit，檢查照樣通過；commit 之後才失敗（單元測試也守這一點，`cf-worktree-read`）。
+8. **#579 合併之後**（主會話要求 (d)）：在合起來的樹上對 `catalog_finds.py` 跑一次 change 選取（`selection.py`，範圍是本批的改動），列出每條選到的突變的命令，確認沒有一條是 10.1.1 (a) 的 1、2；同時重跑 10.1.1 的掃描。輸出存證據目錄。#579 晚於本卡合併時，這一步改在 #579 合併後由我補跑（本卡尚未封存時）或交主會話記成後續。
+9. **改判定的檢證**（五點，流程文件 4.4）：
    - 守的性質：每條清單條目在合併後的樹上可以被 runner 套用（第 3 節）。
    - 放寬的面：無。
    - 收緊的面：(a) L1 多一條必過的 CTest；(b) Q1-B 時，只改 `docs/` 底下清單的 PR 從不跑 L1 變成要跑；(c) Q2-A 時 `authority_scan` 的路徑寫法變了，runner 的行為不變（同一個檔）。
    - 放寬的性質由誰守：沒有放寬。
-   - 證據：第 1～6 步的輸出，在主 checkout `build/evidence/v8-arch-gyo2-harness-catalog-find-check/`。
+   - 證據：第 1～8 步的輸出，在主 checkout `build/evidence/v8-arch-gyo2-harness-catalog-find-check/`。
 
 ## 13. 〈後續小事〉裡等這張卡的列（行號照 `c03511856`）
 
@@ -218,7 +254,7 @@ checked 97 catalogs, 6246 entries, 1234 files (0 read as CRLF)
 1. 合併前任何一次跑檢查，在 master、#579 的 head 或兩者合起來的樹上找到不通過的條目：不自己改那份清單（清單屬於別的批或卡），停下回報清單。
 2. 需要改 Python 卡的檔（10.1 的「不改」）或 `find_replace.py`。
 3. L1 的 Windows 上 `mutation.catalogs_at_head` 或 `mutation.catalog_finds` 超過 30 s（時間盒 1 h，第 1 節）。
-4. 發現有突變命令會跑到讀真清單的檢查（10.1 第 1 點不成立）。
+4. 發現有突變的命令會跑到 `mutation.catalogs_at_head`（10.1.1 (a) 的 1、2），或第 12 節第 8 步選到這種命令。
 5. Q1-B 時，`test_ci_scope.py` 現有的判定有任何一條要改（新加的除外）。
 6. Q2-A 時，`authority_scan` 的 runner 在 Mac 上不是 18/18 killed。
 7. 估時超過 1.5 倍（18 h）。
@@ -229,10 +265,31 @@ checked 97 catalogs, 6246 entries, 1234 files (0 read as CRLF)
 
 ## 16. 待開卡
 
-無。後續候選只有第 13 節的 `span_of` 一條（不開卡，進〈後續小事〉）。
+無。後續候選（不開卡，進〈後續小事〉）：
+- 第 13 節的 `span_of` 一條。
+- `catalogs.blobs_at` 回傳文字（UTF-8 解碼）；檢查要位元組，現在照 UTF-8 編回去（第 3 節代價 (iii)）。觸發條件：下次動 `catalogs.py`（和 :452 (c) 同一次）。
+- 10.1.1 (c) 的 `not_killers`，只在主會話或 Python 卡要明文排除時。
 
 ## 17. 要使用者定的
 
 - **Q1**（第 6 節）：A 不改 `ci_scope.py`、登記缺口；**B（建議）** 清單不算文件。
 - **Q2**（第 5 節）：**A（建議）** `authority_scan` 改 repo 根目錄基準；B 檢查認得自備 runner 的基準；C 不查自備 runner 的清單。
-- 第 3 節「讀 checkout 的檔，不讀 blob」偏離 brief 的 (d) 寫法，請主會話確認。
+- 主會話：第 3 節修訂 1 推翻了初稿「讀工作樹」（主會話已同意的那一點），改回 brief 的「讀 HEAD 的 blob」，請確認。
+
+## 18. 修訂
+
+### 修訂 1（2026-12-22，主會話審初稿之後）
+
+主會話同意結構、契約與放在 L1；Q1-B、Q2-A 照建議交使用者。要求補四點，處理如下：
+
+1. **檢查被拿來當殺突變的命令、造成假 killed**：
+   - 第 3 節：改成讀 HEAD 的 blob。突變只在工作樹，檢查看不到，假 kill 從原因拿掉。這推翻初稿的「讀工作樹」，代價寫在第 3 節。
+   - 第 10.1.1 節：(a) 會跑到它的命令；(b) `cf-` 用單元測試；(c) 和 #579 選取的關係與 `not_killers` 的做法（建議不必加）；掃描 0 條。
+   - 第 10.4 節加 `cf-worktree-read`；第 12 節加第 7、8 步；停止條件 4 改寫。
+   - 第 11 節：#579 宣告第 8 節的前提，字面上不成立、實質上成立，建議 Python 卡改寫那條限界。
+2. **Q2-A 的根據**：第 5 節加台帳快照與 `selection.py:970-972`、`:1088-1089`。
+3. **Q1-B 的依賴方向**：第 10.2 節寫出 A／B／C 的比較與選 A 的理由，請設計審查看。
+4. **第 13 節**：主會話同意；:162(a)、:388 由主會話合併時改。
+
+其他跟著改的：第 8 節（git 程序 3 次）、第 9 節（訊息印 HEAD 的 sha）、第 16 節（後續候選）。估時不變（8～12 h）。
+
