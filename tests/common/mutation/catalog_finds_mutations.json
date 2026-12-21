@@ -405,6 +405,52 @@
         "-p",
         "test_workflow_gates.py"
       ]
+    },
+    {
+      "id": "cw-step-check-softened",
+      "what": "the catalog job passes when its check step fails",
+      "guards": [
+        "harness-catalog-find-check-declaration 4",
+        "harness-catalog-find-check-declaration 10.2"
+      ],
+      "file": ".github/workflows/cross-platform.yml",
+      "find": "        run: python -B tests/common/mutation/catalog_finds.py\n",
+      "replace": "        run: python -B tests/common/mutation/catalog_finds.py\n        continue-on-error: true\n",
+      "expect": "(?:FAIL|ERROR): (?:test_catalog_find_check_runs_on_every_event_at_the_tested_commit)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ]
+    },
+    {
+      "id": "cw-step-check-conditional",
+      "what": "the catalog job skips its check step on pull requests",
+      "guards": [
+        "harness-catalog-find-check-declaration 4",
+        "harness-catalog-find-check-declaration 10.2"
+      ],
+      "file": ".github/workflows/cross-platform.yml",
+      "find": "        run: python -B tests/common/mutation/catalog_finds.py\n",
+      "replace": "        run: python -B tests/common/mutation/catalog_finds.py\n        if: github.event_name == 'push'\n",
+      "expect": "(?:FAIL|ERROR): (?:test_catalog_find_check_runs_on_every_event_at_the_tested_commit)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ]
     }
   ]
 }

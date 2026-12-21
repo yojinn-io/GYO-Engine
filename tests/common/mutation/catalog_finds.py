@@ -7,8 +7,10 @@ that made it so, naming the catalog, the entry, the file and how many times the 
 It reads the commit's blobs, never the working tree: the runner mutates the working tree without committing, so no
 mutant makes this check fail but a mutant of the check itself (or of what it imports). A catalog is what
 catalogs.is_catalog and catalogs.catalogs_in say one is; every entry's file is relative to the repository root.
-CTest runs this script as mutation.catalogs_at_head; it is not a test_*.py module, so no unittest discover of a
-mutant's command loads it.
+The CI workflow's catalogs job runs this script on every event, the documentation-only ones that skip L1 included,
+and the CI gate requires its success; CTest also runs it as mutation.catalogs_at_head, so the local check's
+ctest -L cpu reports a stale find before a push. It is not a test_*.py module, so no unittest discover of a mutant's
+command loads it.
 
 Usage: python3 -B tests/common/mutation/catalog_finds.py [--commit REV]
 Exit status: 0 when every entry applies, 1 otherwise.

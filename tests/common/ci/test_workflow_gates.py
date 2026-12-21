@@ -736,8 +736,11 @@ python() { printf '%s\\n' "$@" > python-arguments; }
     def test_catalog_find_check_runs_on_every_event_at_the_tested_commit(self):
         catalogs = job_block(self.quick, "catalogs")
         # Documentation-only events skip L1, so this job alone sees a change to a
-        # file a catalog entry names there; nothing may deselect or soften it.
-        self.assertNotRegex(catalogs, r"(?m)^    (needs|if|permissions|continue-on-error):")
+        # file a catalog entry names there; nothing may deselect or soften it,
+        # neither the job nor one of its steps.
+        self.assertNotRegex(catalogs, r"(?m)^    (needs|permissions):")
+        self.assertNotRegex(catalogs, r"(?m)^\s+if:")
+        self.assertNotRegex(catalogs, r"continue-on-error")
         self.assertRegex(catalogs, r"(?m)^    runs-on: ubuntu-24\.04$")
         checkout = step_using(catalogs, "actions/checkout")
         self.assertIn("ref: ${{ github.sha }}", checkout)
