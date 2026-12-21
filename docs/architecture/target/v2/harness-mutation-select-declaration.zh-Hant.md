@@ -1,0 +1,242 @@
+<!-- batch: v8-arch-gyo2-harness-mutation-select -->
+# 事前宣告：突變的選取（`harness-mutation-select`，2026-12-21）
+
+草稿，交主會話審。行號以 master `183ab3bd9` 為準。規則類（`tests/common/mutation/`）：每次合併等使用者說「合併」。
+
+## 0. 出處與核心
+
+- 方案 `docs/architecture/target/v2/harness-adjustment-proposal.zh-Hant.md`：
+  - §2.1（:131-207）：scope `change` 的三種選取、限界、`killed_by` 交集、共用模組、同批修的 (a)(b)(c)、改動行的自動產生（範圍、產生規則、身分與種子、target、判定、上限、檢證者加驗）；
+  - 第 2 節的表（:75，檢證者、停止條件 (1)(2)(3)）與 12-21 重估（:104，14～20 h）；
+  - 10.2 第 2、3 點（:513-596）：先後、人手清單與自動產生是兩種驗證器；
+  - 10.3（:603-645）：五類運算子、對照組的結果與「合判：高」；
+  - 10.8（:817-925）：上限 7 × 改動檔數、取捨順序 0～3、漏抓率（校準）。
+- #558 的交接：`docs/dev_logs/2026_12_21_gyo2_harness_mutation_ledger.zh-Hant.md`〈交給 `mutation-select` 的清單〉。
+- 研究 #538 `mutation-volume-research.zh-Hant.md` §2.1（PIT history、StrykerJS incremental）、§2.5（`killed_by`）、§4（Google 只對改動行產生少量突變）。
+- 流程文件 `card-flow.zh-Hant.md` 第 4.3 節（突變的三種與合併條件）。
+- **使用者的核心**（原話）：「我要的是快，全量作為里程碑收尾後才做的」（`-1219-process-global-plan`）。
+  - 每個 PR 只跑和這次改動有關的突變：選得準（該選的不漏，第 1～3 種＋自動產生）、跑得快（上限、沿用沒改到的結果）。完整清單的全量只在里程碑跑。
+  - 這張卡屬於**機制**（流程工具）：選取規則以後每張卡都會用。所以規則寫在一個模組裡，`container_run.py plan` 與本機 `run_mutations.py` 共用；可調的數（係數 7、運算子的順序）放資料檔，不寫在程式裡。
+
+## 1. 批次的分類與分工
+
+- **上段**：改的是每張卡的驗收關卡（合併條件第 3 項「突變已分類」選哪些），也是規則類。
+- **規則類**：是（`tests/common/mutation/`、各處的突變清單）。
+- 模型／檔位（navigator、gearbox）：
+  - 實作者：本卡 Opus／high（理解既有設計後的多檔實作）。
+  - 設計審查：Opus／high（對照本宣告）。
+  - 純淨 Code Review：Opus／high。突變工具是工具，不是 Engine 的機制（方案第 2 節的表、D3）。
+  - 檢證者：Opus／high，照方案第 2 節的表（第 5 節）。
+  - 問「合併」前的敵對式檢查：Opus／high，只給成果物與原始要求。
+  - 子代理都明示模型與檔位，不繼承。
+- 估時：14～20 h（方案 12-21 重估，含自動產生）；Q1 選 A 另加 5～7 h。不含 Linux 主機的排隊與機器時間。
+- 時間盒（流程文件 4.4）：實作不填。第 5 節的重放屬量測，估 3 h（只讀 git），超過 1.5 倍就停下回報四件事。
+
+## 2. 現況（照程式，不照文件）
+
+- `tests/common/mutation/container_run.py`
+  - `select()`（:99-114）：`changed-files`＝`file` 在 diff 裡，或 `before.get(id) != m`（新加或改過）。`SCOPES`（:61）只有 `changed-files`、`catalogs`、`all`；`plan` 預設 `changed-files`（:971）。
+  - `BASE_REF = "origin/master"`（:56），寫死的分支名。本機 `git symbolic-ref refs/remotes/origin/HEAD` 回 `refs/remotes/origin/master`。
+  - `group()`（:237-241）對沒有 `target` 也沒有 `command` 的突變丟 `KeyError`：`tests/common/authority_scan/mutations.json` 的 18 條（它有自己的 runner，`file` 相對於它自己的目錄）。
+  - 段（`segment()`，:901-）從 clone 裡讀清單：`source / catalog`（:915）；`start` 用 `docker.put` 把工具與 `run.json` 放進 seed volume（:573-574）。
+- `tests/common/mutation/run_mutations.py`：一次跑一份清單（`--catalog`），`--only` 手選 id；沒有依 diff 選取的入口。台帳的 `operator`、`line_sha` 固定寫 null（:284）。`expect` 為空字串時 `re.search("", …)` 一定成立，所以「目標失敗就算殺掉」不必改判定。
+- `tests/common/mutation/ledger.py`：分類以 (catalog, id, head) 為鍵；快照只收 master 清單上還在的突變（`retired_since`）。
+- 清單：97 份、6205 條（`command` 662、`cases` 5440、只有 `target` 85、都沒有 18）。`platforms` 的值：`darwin` 115、`linux` 82、`win32` 66、`windows` 1（`od-win-connreset-on`，`docs/architecture/plans/os-subsystem/scripts/mutations.json:2471`）。
+- 現有 `find` 不是剛好一處的（`find_replace.mutate`，HEAD 上掃全部清單；`authority_scan` 的 18 條另算，見上）：5 條，都是 0 處。
+  - `docs/architecture/target/v2/scripts/net_mutations.json`：`wg-pause-skipped`、`wg-peer-ready-before-asked`、`wt-f-refused-told-ready`、`wt-f-refused-sent`；
+  - `docs/architecture/target/v2/scripts/orchestration_mutations.json`：`or-skeleton-after-units`。
+  - 照 §2.1 第 1 點「列出交主會話，不在這批改寫別線的清單」。新規則下，碰到這兩個 `file` 的 PR，`plan` 會報錯（第 4.1 節）。
+- CMake：測試執行檔由 `add_executable` 與包裝函式定義，例 `gyo_kernel_test_executable()`（`tests/common/kernel/CMakeLists.txt:39`）、`gyo_game_add_executable()`（`build/cmake/GyoGameProject.cmake`）。#558 的 `select_proto.py` 只認 `add_executable`，kernel 的同目錄過濾因此失效（#558 dev_log 5.3）。
+- doctest 的 `-tc` 比對（doctest.h `wildcmp`）：只有 `*` 與 `?`，預設不分大小寫；逗號分隔、`\,` 跳脫（`run_mutations.case_filters`）。`fnmatch` 會把 `[...]` 當字元類，不同（#558 交接）。
+- 原型（主 checkout `build/evidence/`）：`v8-arch-gyo2-harness/adversarial-scripts/proto_v4.py`、`v8-arch-gyo2-harness/control-group/gen.py`、`v8-arch-gyo2-harness/review/b3b_recalc.py`、`v8-arch-gyo2-harness-mutation-ledger/replay527.py`。只當參考，正式實作重寫進模組。
+
+## 3. 成熟方案的對照
+
+- **只對改動行**：Google（研究 #538 §4，方案 10.4、10.7 補充 1）在 review 時只對改動行產生突變、每檔有上限、篩掉 arid 行；cargo-mutants 的 `--in-diff` 也只突變 diff 碰到的函式。本批的第 1 種與自動產生照這個做；上限照 10.8 放在「跑」，因為我們每條要重建一次。
+- **沿用上次的結果**：StrykerJS incremental（#538 §2.1，`incremental-differ.ts` 約 L397-439）在「突變的範圍沒被 diff 碰到、殺它的測試沒變」時沿用上次的結果；PIT history 也是同樣的條件。本批的「審查改了程式之後只重跑被改到的」（§2.1〈身分與種子〉）就是這個條件，把「上次」限定在同一條分支、已寫進台帳的結果（第 4.5 節）。
+  - 兩者的限界（被測程式的依賴變了抓不到）和 §2.1 的限界相同，照方案交給里程碑全量。
+- **誰殺了它**：PIT 的 killing test、Stryker 的 `killedBy`，本批用台帳的 `killed_by` 縮第 3 種（#538 §2.5）。
+- **測試屬於哪個執行檔**：成熟工具問建置系統（cargo-mutants 用 `cargo metadata`、Mull 用 `compile_commands.json`）。本批的 `plan` 只讀 git（不 configure），所以照方案用文字解析 CMake；偏離的理由與補法見第 4.2 節。
+
+## 4. 產出
+
+### 4.1 選取模組（新檔 `tests/common/mutation/select.py`）
+
+- 新的 scope `change`，`container_run.py plan` 的預設改成它；`changed-files`、`catalogs`、`all` 保留（搬 master 前的健檢、里程碑的全量照舊用）。
+- 輸入：base、head（commit）。全部從 git 讀，不 checkout、不 configure。
+- 輸出：每條選到的突變帶「理由」（下面四種來源的哪一種、對到哪一行或哪個案例）與「是否計入上限」；另外輸出自動產生的清單（第 4.3 節）。
+- **第 1 種：改動行上的**
+  - 檢查的突變：`file` 在這次 diff 裡（含刪除、改名）的，與這次新加或改過的。
+  - head 的 `file` 裡找 `find`（照 `find_replace` 的換行規則）。不是剛好一處 → `plan` 報錯並列出 id，不略過（#474）。
+  - `find` 的行範圍和 `git diff -U0 base head -- file` 的 head 側改動行相交就選；只刪不加的 hunk 算刪除點的上下兩行。
+  - `file` 被刪掉的突變：`plan` 報錯並列出（突變該跟著退役或改寫，同一個 PR 處理）。
+- **第 2 種：新加或改過的**：沿用 `before.get(id) != m`。清單改名時用 `git diff -M --name-status` 找 base 側的同一份。
+- **第 3 種：殺它的測試被改過的**
+  - 先求「被改的案例」（head 側與 base 側都算）：
+    - doctest 案例（`TEST_CASE`、`TEST_CASE_FIXTURE`、`SCENARIO`、`TEST_CASE_TEMPLATE`）裡的改動 → 那個案例；
+    - 案例外的改動（檔案層的 helper、fixture，含兩個案例之間的）→ 該檔所有案例（#558 交接：原型只算給前一個案例）；
+    - 沒有案例的測試原始檔（共用 helper 標頭）→ 測試目錄內遞移 `#include` 它的測試檔，所有案例（#558 交接：原型整個忽略）；
+    - 非原始碼（golden、fixture、測試 shader）→ 它所在測試目標的所有案例。
+  - 測試檔屬於哪個執行檔：第 4.2 節。
+  - 再選突變：
+    - 台帳快照有 `killed_by` 的（`tests/common/mutation/history/snapshot.jsonl`）：殺手 ∩ 被改的案例非空才選。
+    - 沒有有效紀錄的：照 glob。有 `cases` 的，被改案例在該突變 `target` 的執行檔裡、名字符合任一篩選（doctest 的比對：`*`、`?`、不分大小寫、`\,` 跳脫，不用 `fnmatch`）；只有 `target` 的，該執行檔有任一案例被改。
+    - `command` 型：`{exe:NAME}` 當 target、`--test-case=`／`-tc=` 當 cases；`ctest -R` 的樣式比對測試名稱；`command` 裡的 repo 路徑有改也選。
+- **自動產生**：第 4.3 節。
+- **上限**（10.8）：第 4.4 節。
+- **沿用**：第 4.5 節。
+- 「只跑自己這一層」不另寫規則：四種都從這次的 diff 出發。
+
+### 4.2 CMake 的解析（測試執行檔與原始檔）
+
+- 只讀 git 的文字解析，照方案：
+  - 測試執行檔：`add_executable(NAME …)` 與定義在 repo 裡、內部呼叫 `add_executable(${name} ${ARGN})` 的包裝函式（從 `function(...)` 的內容找出來，不寫死函式名）；來源列表展開 `set(VAR …)`／`list(APPEND|REVERSE …)` 的同檔變數。
+  - 原始檔所屬的 library：`add_library`／`target_sources`。測試執行檔連結哪些 library：`target_link_libraries`（含 `GYO::X` 這類 alias）。
+- **解析不出就報錯，不放寬**：清單引用的 `target`（或 `{exe:NAME}`）找不到定義 → `plan` 報錯並列出。
+- 偏離成熟做法（問建置系統）的理由：`plan` 要對任意 commit 只讀 git 就能算（Linux 的 `plan` 在 Mac 上跑，head 不一定 checkout）。補法：檢證時拿一個 configure 過的建置目錄，用 CMake File API（codemodel-v2）對 HEAD 上全部測試執行檔的原始檔清單比一次，差異逐條列出（第 5 節第 8 步）。有對不上的 → 停（第 7 節）。
+
+### 4.3 改動行的自動產生（`select.py` 的一部分）
+
+- **範圍**：head 側改動行；只看被測的 C/C++ 原始檔（`.cpp`、`.cc`、`.c`、`.hpp`、`.h`、`.inl`、`.mm`），不看測試檔（測試目錄與 `*Tests.cpp`）、CMake、腳本、清單、shader。Python 見 Q1。
+- **產生規則**：照 10.3 的五類，把對照組 `gen.py` 的產生器收進模組。每行最多一條，`find` 用整行（含換行）且必須剛好一處，否則跳過該行（跳過的行數印在 plan 的摘要裡）。對照組之後的兩項修正：
+  1. 不對字串串接產生 `+`↔`-`（運算元一邊是字串字面值、`std::string(…)`、`std::to_string(…)`）。
+  2. 降權：帶初值的區域變數宣告上的 `0`↔`1`；`if (A op B) A = B;`（或 `B = A;`）上的 `<`↔`<=`、`>`↔`>=`。排在同一行其他可套的運算子之後；整行只剩它時，排在上限取捨的最後。
+- **身分**：`id = auto:<file>:<行內容 sha256 前 12 碼>:<operator>`；`line_sha` 是行內容的 sha256。行號不進身分。日常不抽樣，所以不用種子。
+- **要跑的 target**，依序：
+  1. 同檔人手清單的 `target`（多個時取條目最多的；同數時取名字排序第一個，固定可重現）；
+  2. 第 4.2 節：原始檔所屬 library → 直接連結它的測試執行檔（多個時同上規則取一個）；標頭沒有出現在任何來源列表時，改用遞移 `#include` 它的 `.cpp` 所屬的 library；
+  3. 都取不到 → `plan` 報錯並列出檔案，不略過。
+  - `platforms`：同檔人手清單的條目都寫同一組 `platforms` 時沿用；否則不寫。
+- **判定**：`expect` 為空，目標任一失敗就算殺掉（runner 不改）。
+- **不寫進清單檔**：每次 plan 時產生一份暫時的清單，放在證據目錄（本機：主 checkout 的 `build/evidence/mutation-select/<分支名>/`；Linux：`<evidence>/<name>/`，`start` 用 `docker.put` 送進 seed 的 clone）。清單頂層帶 `"name": "auto"`，runner 的台帳以它當 `catalog`（第 4.6 節），快照的鍵因此穩定。
+  - 結果寫進台帳（`operator`、`line_sha` 有值）。存活由卡片用 `ledger.py classify` 分類；屬宣告條款的缺口再寫成人手突變進清單（10.2 第 3 點）。
+  - 快照照 #558 的規則只收 master 清單上的突變，所以自動產生的不進快照（10.8 的限界：漏抓率只量清單這一側）。運算子的有用率改從逐次台帳與分類檔算（第 4.4 節）。
+
+### 4.4 上限與取捨（10.8）
+
+- 上限 ＝ 係數 × 改動的檔數（原始檔＋測試檔）。係數 7 放在資料檔 `tests/common/mutation/select.json`（流程文件第 3 節第 6 項：預設值放資料），程式不寫數字。
+- 取捨順序：
+  - 0：條款突變全取、不計入上限。「這次宣告的條款」＝這次 PR 新加的條目所帶的 `guards` 標籤（10.8 的 (b)），加上 `--clause TAG`（可重複）給的；帶這些標籤的條目都算。其他帶 `guards` 的照一般選取、計入上限。
+  - 1：上限的至少一半保留給改動行（第 1 種＋自動產生）；第 3 種用其餘名額；哪一類用不完，名額給另一類。
+  - 2：改動行之內，既有清單的條目（含第 2 種）先，再取自動產生；每行最多 1 條。
+  - 3：自動產生的依運算子排序。台帳沒資料時用固定順序（關係 → 邏輯 → 算術 → 常數 → 回傳，降權的兩種最後）；某運算子在逐次台帳裡已分類的存活達到 `select.json` 的門檻後，依「有用率」（存活裡 `test-gap` 的比例）排。門檻也放 `select.json`。
+  - 同一層之內的先後固定（檔名、行號、id），同一份輸入兩次選出相同的集合。
+- 第 2 種（新加或改過的）放在哪一層：在改動行上的歸第 1 層；不在改動行上的歸第 3 層的名額（10.8 沒寫，本卡補；理由：它們是這次 PR 對清單的改動，和「測試被改」同屬「驗證本身變了」）。
+- plan 的摘要印出：上限、各層選到與被切掉的條數、被切掉的 id（存進 `plan.json`）。
+
+### 4.5 沿用同一條分支已跑過的結果（§2.1〈身分與種子〉）
+
+- `plan` 讀這條分支的逐次台帳（`build/evidence/mutation-history/<分支名>/`）：某條選到的突變在先前的 head P 上有結果（killed、survived 且已分類），而對 P..head 用同一套規則再選一次時**沒有**選到它（它的行沒被改、殺它的測試沒被改、條目沒變），就沿用 P 的結果，不重跑；plan 列出沿用了哪些、沿用自哪個 head。
+- 沿用的存活，分類在 P 上，`ledger.py unclassified` 照現行規則看最新結果，所以不必改 `ledger.py`。
+- `--no-reuse` 關掉沿用（例：跟上 master 之後想全部重跑）。
+- 這對應 #558 交接第 1 項：「同一條突變在新 head 上是否仍算 equivalent，是選取的規則」。本卡的規則：沒被重選就沿用，被重選就重跑、重分類。
+
+### 4.6 `run_mutations.py`
+
+- 加 `--changed-since BASE`：用 `select.py` 選這份 `--catalog` 的突變（取代 `--only` 手選），每條印出理由；`--catalog` 指向自動產生的清單時照常跑。
+- `select.py` 自己的 CLI 印出這次每份清單要下的 runner 指令（含自動產生的那份與它需要的 build），卡片照著跑，不手選。
+- 台帳：`operator`、`line_sha` 取自突變條目（沒有時 null）；清單頂層有 `name` 時以它當 `catalog`。判定不變。
+
+### 4.7 `container_run.py`
+
+- `plan` 改用 `select.py`，預設 scope `change`；`--base-ref` 的預設改讀 `git symbolic-ref refs/remotes/origin/HEAD`，讀不到 → 報錯、要求給 `--base-ref`，不換成另一個寫死的分支名（(c)）。
+- 自動產生的清單存進 `plan.json`，`start` 送進 seed，段照一般清單跑。
+- (a)：沒有 `target` 也沒有 `command` 的清單（`authority_scan`）在 `plan` 排除，摘要列出「用自己的 runner：<清單>」；`group()` 不再丟 `KeyError`。
+
+### 4.8 清單的修正
+
+- (b)：`od-win-connreset-on` 的 `platforms` 改成 `["win32"]`。全部清單的 `platforms` 值掃過一次，只有這一條（第 2 節）。不加常駐的檢查（AGENTS §3：不加防誤用的守衛）。這條帶 `guards`，改的是 `platforms`：收緊（原本哪裡都跳過，改後在 Windows 跑），列進核對清單。
+- 〈後續小事〉:162(b)：`docs/architecture/plans/kernel/scripts/mutations.json`、`docs/architecture/target/v2/scripts/base_mutations.json` 的 `description` 裡的 `python3 -I -B` 改成 `python3 -B`（只改說明文字）。
+
+### 4.9 條款突變（`tests/common/mutation/runner_mutations.json`，前綴 `sel-`）
+
+- 暫定 12 條，每條寫它捕捉、而清單裡別條捕捉不到的誤（README 基準 3）。在 Mac 上跑。
+  - 第 1 種：`find` 不是一處時略過而不報錯；只刪不加的 hunk 不算上下兩行。
+  - 第 3 種：案例外的改動只算前一個案例；`killed_by` 交集改成聯集（沒有縮）；沒有紀錄時不退回 glob；doctest 比對改回大小寫敏感或 `fnmatch`。
+  - CMake：包裝函式定義的執行檔找不到時不報錯。
+  - 自動產生：字串串接也產生 `+`↔`-`；降權的形狀排到前面。
+  - 上限：改動行的保留名額拿掉；條款突變計入上限。
+  - 沿用：行被改過仍沿用。
+- 實作時有增減，寫進宣告的修訂節並附理由。
+
+### 4.10 文件
+
+- `tests/common/mutation/README.md` 的〈完全な再実行〉改寫預設範圍，加〈選取〉一節（日語，照原檔語言）。
+- dev_log `docs/dev_logs/2026_12_2x_gyo2_harness_mutation_select.zh-Hant.md`，和程式同一個變更。
+- 流程文件第 4.3 節已寫好原則，本批不改流程文件。
+
+## 5. 驗證（檢證者 Opus／high，照方案第 2 節的表）
+
+1. 單元測試：`test_select.py`（新）與 `test_container_run.py` 補正例與反例：獨立 helper、golden／fixture、刪除或改名的案例、command 型、包裝函式定義的目標、沒有 target 的清單、`find` 對不到與對到兩處、`origin/HEAD` 不存在時 `plan` 報錯、上限的四層、沿用。
+2. 重放 #510（`acae64c75..f88256cff`）、#505（`6ab98fd07..7a97f489b`）、#521（`8158d14d5..3fe7fc9fe`）、#392（`fb052422f..3178a5d50`），舊 `changed-files` 與新 `change` 逐條比；舊選、新不選的逐類說明仍被什麼守住（改判定的檢證五點）。
+   - 必含：#392 的 `gh-linear-flag-not-pushed`；#505 的 4 條 `kr-*`（`kr-restore-no-maintain` 等，`kernel-follow-target-merge-approval.zh-Hant.md:56`）。
+   - 限界：重放用的是現在的快照（`killed_by` 是之後才記的），不是當時的資料；檢證者逐條標出因此而縮掉的。
+3. #474（`ac1767ecd..1fe1f6636`）：`pvp-stash-placer-drops-contents`、`pvp-i4u-stash-slot` 在 `find` 對不到的狀態下 `plan` 報錯。
+4. 自動產生：對照組三檔用工具重產，等於 `gen.py` 的候選、只少字串串接那幾條；對照組 29 條存活裡屬兩種形狀的都落進降權。
+5. 對照組三檔的 target 兩種來源（同檔清單、CMake）比對一致。
+6. Mac：`runner_mutations.json` 全部條目（含 `sel-`）跑一次，全 killed；本機用 `run_mutations.py --changed-since` 跑一個真的小 diff（一個測試目標）。
+7. Linux：一次端到端的 `container_run`（plan → start → wait → collect，≤ 40 條，含自動產生的），確認自動產生的清單進得了段、台帳帶 `operator`／`line_sha`。時段向主會話申請。
+8. CMake 文字解析和 File API（codemodel-v2）對 HEAD 上全部測試執行檔的原始檔清單比一次。
+
+## 6. 〈後續小事〉裡等這張卡的列（`rebuild-batch-plan.zh-Hant.md`，行號照 `183ab3bd9`）
+
+- :162(b) `python3 -I`：**做**（第 4.8 節）。本批動 `run_mutations.py`。(a) 的 4 條 render 已不在 HEAD 的 stale 清單裡（第 2 節的掃描），不屬本列的觸發，不處理。
+- :174 GPU 環境設定寫在兩處：**不做**。本批不動 `container_run.py` 的 GPU 段（`gpu_environment`，:794），觸發條件不成立；列保留。
+- :176 #516 的三件：
+  - (1) 用 `--list-test-cases` 取代萬用字元：**不做**。它要建好的執行檔，`plan` 只讀 git、在建置之前跑；本批改的是 plan 的 doctest 比對（第 4.1 節，照 doctest 的 `wildcmp`），段內的分組仍用現行比對。列保留，觸發條件不變。
+  - (2) `estimate` 少估基準次數：**不做**。和選取無關，只影響估時；列保留。
+  - (3) `authority_scan` 的 KeyError：**做**（(a)，第 4.7 節）。
+- :180 分段容器以 root 跑：**不做**。有條件的觸發（有突變因此 survived，或修分段環境），本批都不碰；列保留。
+- :196 render 的三條基點問題：**不做**。觸發是「和突變 runner 收斂同一次」或「動 render 突變目錄」，本批兩者都不做。`sm-linear-tonemapped` 在 HEAD 上不在 stale 的 5 條裡（第 2 節），寫進 dev_log 供主會話更新該列。
+- :210 runner 自身的突變 5→8：**不做**。綁「突變 runner 收斂」；本批的條款突變另立（第 4.9 節），不改這三條的判斷。
+- :219 突變 runner 收斂（`authority_scan` 的 runner 併進主 runner；`plugin_removal.py` 的 stderr）：**不做**。本批動 `run_mutations.py`，字面上觸發；但方案對 `authority_scan` 選的是「排除並列出」（(a)），併 runner 是另一個決定。請主會話把觸發條件改成可搜的形式（例：「`authority_scan` 的突變要進台帳或被 `container_run` 跑時」）。
+- :231 `ei-not-default`：**已處理**，不需要做。健檢 H 收尾（`v8-arch-gyo2-health-h-close`，12-19）已退役（列內已劃掉）；HEAD 的清單裡沒有這條。請主會話在該列標已完成。
+- :446 Python 改動行的自動產生：**Q1**。
+
+## 7. 停止條件（任一成立就停，回報主會話）
+
+1. 重放時，第 5 節第 2、3 步裡任一條已知該選的沒選到，或該報錯的沒報錯。
+2. 新選取（上限後、含自動產生、不含條款）比舊 `changed-files` 多出一半以上（#392 以外）。
+3. 要改 runner 的判定（killed、stale、wrong_failure 的意思）。
+4. 重放 #510、#505、#521、#392 時，改動的 C/C++ 原始檔裡有任一個第 4.3 節的 target 解析報錯（表示真的 PR 會被 plan 擋下）。
+5. 第 5 節第 5 步兩種 target 來源不一致，或第 8 步 CMake 文字解析和 File API 有差異。
+6. 要改台帳的格式（`operator`、`line_sha` 填值以外），或改 `ledger.py` 的快照、分類規則。
+7. 實作中發現方案的規則互相矛盾，或照方案做會改到流程文件第 4.3 節的原則。
+8. 估時超過 1.5 倍（30 h；Q1-A 時 40 h）。
+9. 被 hook 或權限擋下，或結果和本宣告的前提不同。
+
+## 8. PR 大小
+
+- 預估：`select.py` 約 700 行、`test_select.py` 約 700 行、`container_run.py`／`run_mutations.py`／測試的改動約 300 行、條款突變約 300 行、文件（宣告、dev_log、README）約 500 行，合計約 2500 行（Q1-A 再加約 600 行）。
+- **超過 2000 行，不拆**：
+  - 程式全是 Python。流程文件第 4.6 節的 ≥2000 行失敗率，大宗是 C++ 的平台警告（17 次裡 8 次），本批沒有這一類。
+  - 拆成「選取」與「自動產生」兩個 PR，兩個都是規則類，使用者要說兩次「合併」，L1 也多一輪；而上限的取捨（第 4.4 節）同時用到兩者，分開時第一個 PR 的上限規則不完整。
+
+## 9. 不做的
+
+- 全量、清單瘦身、條款以外的既有條目刪除（留到里程碑看漏抓率，§2.1）。
+- `ledger.py miss-rate` 的三處（`touched_by` 用 `--until` 的 find、`--until` 的預設、`gather_ledger` 不出聲；#558 交接第 3 項）：屬里程碑的校準工具，不是選取。登記〈後續小事〉，觸發條件「第一次里程碑報告之前」。
+- 殺手隨平台不同（#558 交接第 2 項）：照 #558 的判斷由漏抓率量，`platforms_differ` 當線索；本批不改。
+- `killed_by` 因 crash 截斷（#558 交接第 5 項）：選取這邊補不了（台帳不留輸出）；寫進限界。
+- 快照裡沒有有效紀錄的 238 條（#558 交接第 6 項）：照設計退回 glob（第 4.1 節），不另處理。
+- 現有 stale 的 5 條：列出交主會話，不改寫（§2.1）。
+- C4 的註解規則（(d)）：不屬這批（方案第 6 節 U5）。
+
+## 10. 要主會話定的
+
+- **Q1：Python 改動行的自動產生（〈後續小事〉:446）在不在這批？**
+  - 現況：Python 的被測檔（非 `test_*.py`、非 `docs/`）68 份；有人手清單的 30 份，清單裡的 `command` 都是 `{python} -B -m unittest discover -s <目錄> -p <樣式>`。
+  - 難處：C++ 的 target 可以從 CMake 推；Python 沒有對應的建置描述。要另訂「這個 `.py` 由哪個測試指令守」：同檔清單的 `command` → 沒有時，找 import 它的 `test_*.py`（遞移）→ 都沒有就報錯。沒有清單的 38 份，選「報錯」的話，改這些檔的 PR 都會被 plan 擋下，要先補對應。
+  - A：這批做。Python 的運算子表（比較、`and`／`or`、`not`、`+`／`-`、`True`／`False`、`0`／`1`、`return None`）＋上面的對應規則。加 5～7 h、約 600 行。
+  - B：另開卡，觸發條件「本批（`v8-arch-gyo2-harness-mutation-select`）合併」。本批把產生器做成「依副檔名選運算子表與 target 解析」，之後加 Python 只加一組表與一個解析。
+  - 本卡的看法：**B**。產生器的介面這批會定，Python 另一半的難處在「指令對應」，那是另一個要判的設計（報錯會擋多少 PR、要不要先補 38 份的對應），放進這批會讓本批的停止條件 4、5 多一個不熟的來源；#545 的改動行目前有 10 條條款突變守，不是沒守。
+- **Q2：replace 那一邊用到的符號被刪掉（§2.1 限界 1 的候選做法）要不要做？**
+  - 方案寫「實作時再判」。照方案的寫法（plan 時對**選到的**突變的 replace 識別字 `git grep -w`）抓不到 `wg-unbound-inputs-newest` 那一例：刪掉 `NewestGeneration` 的 PR 沒有碰到那條突變的 `file`，它不會被選到。
+  - A：改成從 diff 出發：這次 diff 刪掉、而且 head 上已找不到的識別字，對**全部清單**的 replace 找用到它的條目 → `plan` 報錯並列出。便宜（一次 `git grep`＋掃清單），抓得到那一例；改簽名、改型別仍抓不到（交全量）。
+  - B：不做，維持方案的限界，交里程碑全量。
+  - 本卡的看法：**A**。它守的是「清單隨程式過時」裡最常見、而且一定編不過的那種；報錯會擋下刪符號的 PR，要求同一個 PR 改寫或退役那條突變，這和 README 基準 7（刪功能時同一個變更退役突變）一致。
+
+## 11. 待開卡清單
+
+- Q1 選 B 時：「Python 改動行的突變自動產生」，觸發條件：`v8-arch-gyo2-harness-mutation-select` 合併。
+- 現有 stale 的 5 條（第 2 節）：觸發條件交主會話定（各清單的擁有線）。
