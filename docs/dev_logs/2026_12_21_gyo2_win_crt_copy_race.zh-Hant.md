@@ -47,4 +47,12 @@ log 存在工作樹 `build/evidence/v8-arch-gyo2-win-crt-copy-race/red-l1-<job>.
   - macos-arm64（job 156592102781）：Passed，375/375。
   - linux-x64（job 156592102709）：Passed，375/375；core 建置 318/318 也含此測試且通過。
   - Windows 的 2.26 秒表示 fixture 有實際 configure，不是非 Ninja 的略過（ctest 非 verbose 不印 STATUS 行，這點是由時間推得）。
-- 突變：沒有跑。
+
+## 突變（主會話指定：Mac 手動兩條，不用 Linux 主機）
+
+指令：在 `build/cmake/GyoRuntimeDeployment.cmake` 刪掉一行，跑 `cmake -DGENERATOR=Ninja -DMAKE_PROGRAM=<ninja> -DWORK_ROOT=<scratch> -P tests/common/cmake/RuntimeDeploymentTests.cmake`，再 `git checkout` 還原。diff 與輸出存在 `mutation-<id>.diff`／`mutation-<id>.txt`。
+
+- m1：刪掉 `add_dependencies(${P_TARGET} gyo_${P_PRODUCT}--crt)` → 殺死（判定二：plain、first、second、other 都「does not depend on a writer of」CRT）。「各 target 回到各自建一個 `--crt`」的那種寫法就是修正前，已由 `before-fix-mac.txt` 與修正前的 L1 證明會失敗。
+- m2：刪掉 `add_dependencies(${P_TARGET} ${native})` → 殺死（判定二：first、second、other 都沒依賴 `libSDL3.dylib` 的寫入步驟）。
+- `--runtime` 的依賴鏈（`add_dependencies(${P_TARGET}--runtime ${previous}--runtime)`）只在 Windows 產生，Mac 跑不出來。它的突變證據是修正前那一輪 L1：run 50742289975，job 156580380926，log 第 4131 行 `toolchain/bin/SDL3.dll: …/first-runtime-Release.cmake and …/second-runtime-Release.cmake have no order`。那一輪的程式碼正是沒有這條鏈。
+- 還原後重跑：通過（4 writers）；`git status` 乾淨。
