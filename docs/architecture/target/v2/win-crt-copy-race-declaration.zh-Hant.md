@@ -33,12 +33,13 @@
 
 核對結果：「各 target 的 `TARGET_RUNTIME_DLLS` 不同，所以沒辦法合成一份」不成立。產生器運算式可以在產生時把同產品所有 target 的清單合成一份，條件是在所有 target 登記完之後才產生那個腳本。不採用的理由是成本，不是做不到：
 - 要多一個 configure 結束時的延後呼叫（`cmake_language(DEFER)` 或併進 `gyo_finalize_product_packages`），現在的 `gyo_copy_runtime_dlls` 也被產品以外的地方用（`GyoGameProject.cmake:172`、`GyoTools.cmake:123`），要拆成兩條路。
-- 合成後，每個執行檔都依賴全產品的 DLL；依賴鏈也一樣（`second--runtime` 依賴 `first--runtime`，而它 `DEPENDS` first 的 DLL）。耦合相同，所以合成沒有多換到什麼。
+- 合成後，每個執行檔都依賴全產品的 DLL。依賴鏈是單向的：後登記的依賴所有先登記者的 DLL（`second--runtime` 依賴 `first--runtime`，而它 `DEPENDS` first 的 DLL），最後一個才等於全產品。鏈的耦合不多於合成，所以合成沒有多換到什麼（審查 should 1 更正：原寫「耦合相同」）。
 - Ninja 的 job pool（深度 1）不加依賴也能讓它們一次一個，但只有 Ninja 有，Visual Studio 產生器的平行建置照樣會撞，不採用。
 
 ## 5. 範圍外的殘留（不做，記〈後續小事〉）
 
 - 不可發布的工具（`GyoTools.cmake:117-124`）輸出到 `_tools/<tool>/bin`。同一個工具有兩個以上這種執行檔時，它們的 `--runtime` 也寫同一個目錄。現在有沒有這種工具：未確認。觸發條件：下一次動 `GyoTools.cmake` 或 `gyo_copy_runtime_dlls` 的批。
+- game 的非主執行檔（`GyoGameProject.cmake:97`、`:172`）輸出到該目錄的 `bin`，不在任何鏈上。現在唯一的非主執行檔（object_fps_pvp 的 match）已登記進產品，所以還沒觸發。觸發條件同上（審查 nit 3）。
 
 ## 6. 停止條件與範圍
 

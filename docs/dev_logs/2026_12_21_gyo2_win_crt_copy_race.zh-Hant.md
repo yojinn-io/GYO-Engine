@@ -27,8 +27,18 @@ master push run 50717992076（`ba22123fd`）的 `Quick acceptance / toolchain / 
 
 log 存在工作樹 `build/evidence/v8-arch-gyo2-win-crt-copy-race/red-l1-<job>.log`。
 
+## 審查（Opus／medium，`review.md`）
+
+沒有 blocker。處置：
+- should 1（宣告第 4 節「耦合相同」不準，實為「鏈 ≤ 合成」）：改寫宣告第 4 節。
+- should 2（fixture 沒有不需要 SDL 的 target）：fixture 加 `plain`（最先登記、不連共享庫），判定二改成「依賴它自己需要的檔」。在原本的程式碼上仍失敗（`before-fix-mac-r2.txt`，多出 plain 的 CRT 那兩組），在修正上通過（`after-review-mac.txt`）。
+- nit 3（game 的非主執行檔是同類殘留）：記進宣告第 5 節。
+- nit 4（`writes_of` 的正則沒錨在 fixture 的輸出根）：改成從 `${binary}/target/` 起算。
+- nit 6（判定一組 pattern 只跳脫 `.`）：改成逐檔 `IN_LIST`，不組正則。
+- nit 5（非 Ninja 時 `return()` 會記為通過）：不改，宣告第 2 節已寫這個取捨。
+
 ## 修正後
 
 - Mac 直接跑測試：通過，4 個寫入步驟（`after-fix-mac.txt`）。
 - 本機檢查（修正 commit `f2a34da1b`）：Mac 段、Linux 段都通過（`local-check-fix.txt`）。
-- 修正後的 L1：待跑。
+- 修正後的 L1：審查後的 commit 再跑（第一次 dispatch run 50744999486 被新的 dispatch 取代）。
