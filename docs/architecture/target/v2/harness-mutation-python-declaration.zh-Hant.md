@@ -80,12 +80,13 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
   - 關係：`<`↔`<=`、`>`↔`>=`、`==`↔`!=`、`is`↔`is not`、`in`↔`not in`。只取 `ast.Compare` 的運算子，所以 `for x in …` 不算。
   - 邏輯：`and`↔`or`（`ast.BoolOp`）；`not x` → `x`（`ast.UnaryOp(Not)`）。只拿掉 `not` 與它後面的空白，後面的括號留著（修訂 3）。
   - 算術：二元 `+`↔`-`、`+=`↔`-=`。**串接不產生**（4.3 修正 1 的 Python 版）：任一運算元是字串、bytes、f-string 字面值，或 list、tuple 的顯示式。型別不明的串接（兩個變數都是字串）照樣會產生；mutmut 和 cosmic-ray 都不分型別（第 7 節），這裡也不猜。
-  - 常數：`True`↔`False`、整數 `0`↔`1`。**降權**（4.3 修正 2 的 Python 版）：常數只是設定一個值：單純指定的值（`count = 0`、`self.done = False`）、關鍵字引數的值（`flush=True`）、參數的預設值（`def f(a=0)`）；後兩種是修訂 3 加的。Python 沒有宣告，這是 C++「帶初值的宣告」最接近的形狀；10.3 的對照組只有 C++，Python 沒有存活的資料，先照同一個理由降權，里程碑看有用率。C++ 的另一種降權（`if (A < B) A = B;`）在 Python 是兩行（條件與本體分行），以行為單位看不到，不做。
+  - 常數：`True`↔`False`、整數 `0`↔`1`。**降權**（4.3 修正 2 的 Python 版）：常數只是設定初值：單純指定的值（`count = 0`、`self.done = False`）、參數的預設值（`def f(a=0)`，修訂 3 加的）。呼叫端的關鍵字引數（`check=True`、`exist_ok=True`）不降權：那是呼叫的行為開關，不是初值（修訂 4，主會話把 Q8 改判為 D3-B）。Python 沒有宣告，這是 C++「帶初值的宣告」最接近的形狀；10.3 的對照組只有 C++，Python 沒有存活的資料，先照同一個理由降權，里程碑看有用率。C++ 的另一種降權（`if (A < B) A = B;`）在 Python 是兩行（條件與本體分行），以行為單位看不到，不做。
   - 回傳：`return <運算式>` → `return None`；運算式本來就是 `None` 的不產生。
   - 不產生的行：`assert`、`import`、decorator、`if __name__ == "__main__":`（被 import 時永遠不成立，改了也殺不掉），以及 C++ 那邊的 `SKIPPED` 同類（Python 沒有 `GYO_ASSERT`）。
 - **測試檔判定（`is_test_source`）**：下面任一成立就是測試程式碼，不產生突變：
   1. 檔名符合 `test*.py`（unittest 的預設樣式）或某條 CTest 的 `unittest discover` 對它的目錄寫的 `-p` 樣式；
   2. 測試 helper：`select.json` 的 `test_helpers`（fnmatch 樣式）列出的檔。現在 1 份：`tests/common/ci/game_copy_integration.py`（修訂 3，Q5-B）。
+  - 這個判定只決定「不產生自動突變」（修訂 4，D1-A'）。一條命令的檢查包含哪些檔，由下面的 `tests_run_by` 決定，和有沒有列名無關。
   - 條件 2 不從 import 推：Python 的產品腳本（`tools/merge_step.py`、各 guard）本來就只被自己的測試 import。原本的推法（只被測試 import、在測試目錄下、CTest 不直接跑、沒有清單以它為 `file`）靠清單有沒有寫它來判，清單一改判定就變（純審查 H2）。沒列的 helper 被當成產品、產生看得到的突變；反過來，產品被當成 helper 會靜默地沒有突變，所以取前者。
 - **import 圖**：head 上每個 `.py` 用 `ast` 讀 `import a.b` 與 `from a.b import c`（相對 import 照所在的套件）。解析照 C++ include 的規則：先找 import 它的檔所在目錄，沒有就找所有路徑以 `a/b.py`（或 `a/b/__init__.py`、`a/b/c.py`）結尾的檔。測試常用 `sys.path.insert` 指到 `build/ci/common` 之類的目錄，所以不追 `sys.path`，用路徑結尾比對（和 C++ 一樣會多對，不會少對）。讀法：經 `Repository` 已開著的 `cat-file --batch`，不另開 git 程序（#576 的 Windows 教訓）。
 - **要跑的測試（`target_of`）**：
@@ -98,8 +99,10 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
   6. 不採 C++ 的規則（1）「同檔清單的 target」：5 份 guard 的清單混有「guard 直接跑在 repo 上」的命令（第 2 節），拿它跑自動突變只會殺掉「讓 guard 對真 repo 誤報」的那一半，弱掉 guard 的一半一定存活、分類全變成漏測；照條目數取最多的那條命令也不保證是 `unittest`。
   - `platforms`：不寫。Python 的測試三個平台都跑；條件式登記的 CTest 測試看不到（Mac 的建置決定，同 #576 純審查 M1 的限界）。
 - **`tests_run_by`（第五個點，Q1-A）**：
-  - `… -m unittest discover -s D [-p P]`：D 底下符合 P（預設 `test*.py`）的模組，加上它們遞移 import 的測試 helper（上面的條件 2）。
-  - `{python} [選項] X.py …`：X，加上 X 遞移 import、在測試目錄下的模組（修訂 3，Q3）。X 是 guard 直接跑在 repo 上時，guard 就是這條突變的檢查：guard 被改弱，要重跑它殺的突變。原本回空集合：設計審查 H1 盤點清單，直接跑腳本的條目有 33 條，guard 被改時都選不到（修訂 3 的合成範圍量到其中 16 條）。
+  - 一條命令的檢查＝它載入的檔，加上這些檔遞移 import、在測試目錄下的模組（修訂 4，D1-A'；discover 與腳本同一條規則）。測試目錄下的模組不論是不是測試都算：guard 這類模組同時是產品（有自己的測試、有自動突變）和別的突變的檢查。
+  - 突變自己的 `file` 不算它的檢查（修訂 4）：那個檔被改，是改動行來源的事，和 C++ 一致（原始檔被改，只重選落在改動行上的突變）。
+  - `… -m unittest discover -s D [-p P]`：載入的是 D 底下符合 P（預設 `test*.py`）的模組。
+  - `{python} [選項] X.py …`：載入的是 X（修訂 3，Q3）。X 是 guard 直接跑在 repo 上時，guard 就是這條突變的檢查：guard 被改弱，要重跑它殺的突變。原本回空集合：設計審查 H1 盤點清單，直接跑腳本的條目有 33 條，guard 被改時都選不到（修訂 3 的合成範圍量到其中 16 條）。
   - 其他命令回 None。
 
 ### 4.2 Chooser 與共用部分
@@ -195,7 +198,8 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
 - 逐次台帳的有用率跨語言合算（運算子類別名相同）。要分語言時再加 `language` 欄位（改台帳格式，停止條件 6）。
 - 型別不明的字串串接仍會產生（第 7 節）。
 - 直接跑腳本的 CTest 測試不當候選（第 4.1 節第 5 點）。
-- catalog 不算 command 型命令的 fixture（第 9 節），前提是沒有測試直接讀 repo 裡真的 catalog。將來加了這種測試（例：檢查所有清單格式的測試），這條規則就不成立；登記 dev_log〈後續小事〉候選，觸發條件「新增讀 repo 真實清單檔的測試時」（修訂 1；CMake 的一半由修訂 3 撤回）。
+- catalog 不算 command 型命令的 fixture（第 9 節），前提是沒有被突變命令跑到的測試讀真的 catalog（`mutation.catalogs_at_head` 讀的是 HEAD，不受工作樹上的突變影響；find 檢查卡加的 CTest，由 `tests/common/mutation/catalog_finds.py` 直接執行，檔名不是 `test_*.py`，discover 的命令跑不到它）。將來加了這種測試（例：檢查所有清單格式的測試），這條規則就不成立；登記 dev_log〈後續小事〉候選，觸發條件「新增讀 repo 真實清單檔的測試時」（修訂 1；CMake 的一半由修訂 3 撤回）。
+- C++ 測試執行檔的 fixture（`touched`）仍用 `fixture_ignored_*`，command 型的 fixture（`is_fixture`）修訂 3 起用另一套規則：`CMakeLists.txt` 在兩條路徑上的判斷相反（command 型算 fixture，測試執行檔不算）。本批不動 `touched`（動了 C++ 的重放就會不同，停止條件 3），併進〈後續小事〉「C++ 測試側的不對稱」，觸發條件不變（修訂 4，D2；第 2 輪純審查 M1）。C++ 命令點名的目錄下有 `.cpp` 被改時，會蓋過 doctest 的 case filter 而整條重選：這是 master 的 `names_changed_path` 原本的行為，修訂 3 只是縮小，不是新造成的。
 - 以下是修訂 3 補寫的（設計審查、純審查提的，主會話定寫成限界）：
   - `if __name__ == "__main__":` 那一行跳過，但它的本體照樣產生突變；本體只在直接執行時跑，被 import 的測試殺不掉，會記成存活，分類時看得出（純審查 M1）。
   - import 用路徑結尾比對，同名模組會同時對到多份（純審查 M3）；和 C++ 的 include 一樣，多對不少對。
@@ -208,13 +212,14 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
 ## 9. 改判定的檢證（command 型「測試被改」的收窄）
 
 - (a) 守的性質：command 型突變的驗證本身被改時，這條突變要被重跑。
-- (b) 放寬的面：命令點名的目錄下，非測試、非 fixture 的檔被改，不再算「測試被改」。共四類：產品 `.py`、`.md`、catalog（`*mutations.json`，修訂 1）、別條命令的測試模組（同一目錄下、這條命令的 `-p` 不載入的 `test_*.py`；設計審查 M2，修訂 3 補列）。修訂 1 列的 CMake 建置檔由修訂 3 撤回，又算 fixture。
+- (b) 放寬的面：命令點名的目錄下，非測試、非 fixture 的檔被改，不再算「測試被改」。共四類：產品 `.py`（這條命令的測試不 import 的，或突變自己的 `file`；修訂 4 起，測試 import 的、在測試目錄下的產品算檢查）、`.md`、catalog（`*mutations.json`，修訂 1）、別條命令的測試模組（同一目錄下、這條命令的 `-p` 不載入的 `test_*.py`；設計審查 M2，修訂 3 補列）。修訂 1 列的 CMake 建置檔由修訂 3 撤回，又算 fixture。
 - (b2) 放寬的另一面（修訂 3，Q6）：自動產生的 Python 突變和其他突變共用上限。原本只有 C++ 與清單條目競爭的 PR，現在 Python 的改動行也進來，同一個上限下，原本會跑的清單條目或 C++ 自動突變可能被切掉。切掉的列在選取檔的 `cut`；分層照 10.8（改動行那一層先），不分語言。
 - (c) 收緊的面：
   - `test_helpers` 列名的 helper 被改，會選到載入 import 它的測試模組的命令（原本只有 helper 在點名的目錄下才選到）。
   - 直接跑腳本的命令：腳本本身，以及它 import 的、在測試目錄下的模組被改，都算「測試被改」（修訂 3，Q3）。原本只看命令點名的檔，import 的模組看不到。
+  - discover 的命令：測試模組 import 的、在測試目錄下的模組（沒列名的 helper、guard 這類產品）被改，都算「測試被改」，不論在不在點名的目錄下（修訂 4，D1-A'）。第 2 輪設計審查 M-1 指出的「沒列名的 helper 被改弱、看不到」因此不再發生。
 - (d) 放寬的那一面誰繼續守：
-  - 產品檔的改動，由第 1 種來源（`find` 落在改動行）與自動產生守。
+  - 產品檔的改動，由第 1 種來源（`find` 落在改動行）與自動產生守。突變自己的 `file` 被改時（修訂 4）：落在改動行上的由第 1 種來源選到，例：合成的 guard 範圍裡 `we-k5-entity-store-dropped`（kernel_guard 自己的突變、命令直接跑 kernel_guard），kernel_guard 改到它那一行時就會選到。
   - `.md` 不是驗證。
   - catalog（修訂 1）：清單條目的改動由 entry 來源（新加或改過的）守。command 型的命令不讀 repo 裡真的清單檔。
   - 別條命令的測試模組（修訂 3）：這條命令不載入它；它改了不改變這條命令的檢查。
@@ -292,7 +297,7 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
   - Q3（設計審查 H1）：直接跑腳本的命令，`tests_run_by` 回傳腳本本身，加上它遞移 import、在測試目錄下的模組（第 4.1 節）。修訂前，guard 被改弱時，guard 負責殺的突變一條都不會選到。合成的「只改 guard」範圍（`a5cd4103b..73ba02873`）：master 選 112 條，其中直接跑 guard 的 16 條；修訂前的本分支選 0 條，修訂後選回這 16 條（其餘 96 條是點名目錄下的產品 `.py`，第 9 節 (b)）。#539 本身在 master 與本分支都 Unresolved（那段範圍有 4 條過期的清單條目，#576 修掉的那些），無法直接重放。
   - Q4-A：上面。fixture 的判定改成：不是文件（`document_directories`、新設定 `document_extensions`）、不是 catalog、不是讀這條命令的語言的程式碼（第 4.2 節）。
   - Q5-B（純審查 H2）：測試 helper 改由 `select.json` 的 `test_helpers` 明列（第 4.1 節）。
-  - Q8（設計審查 M6）：關鍵字引數的值、參數的預設值也降權（第 4.1 節）。設計審查 M6 的統計：全 repo 的 `.py` 可產生的 5052 條裡，關鍵字引數的常數 576 條（約 11%）；#576 的重放裡，399 條 Python 自動突變中 constant 72 條（第 2 輪設計審查更正：原本這裡寫成「#576 的重放裡的大宗」，錯）。
+  - Q8（設計審查 M6）：關鍵字引數的值、參數的預設值也降權（第 4.1 節）。修訂 4 由主會話改判為 D3-B：只降權參數預設值。設計審查 M6 的統計：全 repo 的 `.py` 可產生的 5052 條裡，關鍵字引數的常數 576 條（約 11%）；#576 的重放裡，399 條 Python 自動突變中 constant 72 條（第 2 輪設計審查更正：原本這裡寫成「#576 的重放裡的大宗」，錯）。
   - 設計審查 L1：`not (a or b)` 原本會連括號一起拿掉，產生語法錯誤（記成被殺，5 處）；改成只拿掉 `not` 與它後面的空白。
   - 純審查 H1：改寫成 runner 的命令保留 CTest 的其餘引數（第 4.1 節）；M6：discover 的 `-k` 照取值的選項解析；M4：`ctest_modules` 的快取鍵改用建置模型的內容（原本用 `id()`）；L1：`Run.fields` 複製後再放進突變；L2、L3：`same` 改名 `compared_form`、`find` 與 `reusable` 的參數 `generated` 改名 `generated_mutants`（原名遮住同名函式）；L4：兩個語言「取第一個沒降權的候選、都降權才取第一個」抽成共用的 `first_kept`（抽出後 #510、#521、#545 與混合範圍的重放和抽出前逐欄相同）。
 - **沒寫進原宣告、實作時做了的**（設計審查 L4，補記）：
@@ -312,3 +317,26 @@ C++ 的測試這一側（doctest 案例、include 圖、fixture）仍在 Chooser
   - 改寫 5 條（被修訂 3 改到的程式）：`helper-mutated`、`imported-by-tests-is-test`、`catalog-fixture`、`generated-reused-after-test-change`、`start-not-relative`。
   - 改名 1 條：`ignored-extension-fixture` → `document-fixture`（`.md` 改由 `document_extensions` 說）。
   - #576 的 `sel-reuse-auto-test-ignored` 的 `find` 跟著參數改名，`sel-demoted-first` 的 `find` 跟著 `first_kept` 改。
+
+### 修訂 4（2026-12-22，第 2 輪審查之後，主會話定 D1～D3）
+
+- **經過**：修訂 3 的差異（`7ec25a535..f43e56ab5`）過第 2 輪審查（純審查、設計審查，各 Opus／high，讀 `f43e56ab5` 的乾淨臨時工作樹；證據 `review2/`）。設計審查的結論是可以進最後一次 L1，沒有程式回歸。要決定的三項由主會話判（主會話說明：三項都沒有推翻使用者的決定，Q5、Q8 是主會話判的，所以由主會話改）。
+- **D1-A'**（純審查 M2、設計審查 M-1）：discover 與腳本命令判「哪些 import 算檢查」原本用兩套規則；同一個檔在不在檢查裡，要看是誰 import 它，沒列名的 helper 被改弱時看不到。改成兩個概念分開：
+  - 檢查＝載入的檔＋它們遞移 import、在測試目錄下的模組，扣掉突變自己的 `file`（第 4.1 節）；
+  - `test_helpers`（Q5-B）的語意縮小成「只決定不產生自動突變」。
+  - 主會話的理由：B（兩邊都用 `test_helpers`）把兩件不相干的事綁在一起，列名一個 helper 就同時失去它的突變；C（只改文件）留著看不到的那一面。
+  - 重放：8 個範圍選到的集合和原型相同；只有合成的 guard 範圍和修訂 3 不同，少 1 條、多 2 條。少的是 `we-k5-entity-store-dropped`，由改動行來源守（第 9 節 (d)）；多的是經由 kernel_guard 殺的 `source_text.py` 的突變（第 2 輪設計審查 L-f）。C++ 仍和 master 逐欄相同（證據 `revision3/replay/r*-r2.json`）。
+- **D2**：`touched` 不動，寫成限界（第 8 節），併進〈後續小事〉「C++ 測試側的不對稱」。
+- **D3-B**：主會話改判 Q8，只降權參數預設值，呼叫端的關鍵字引數照常排序（第 4.1 節）。理由：`check=`、`exist_ok=` 是行為開關；降權後在上限下跑不到，台帳收不到有用率，判斷會自我封閉。登記〈後續小事〉候選「里程碑全量時，看關鍵字常數與參數預設值的有用率，再決定降權範圍」。重放：只有上限內的排序變了（#549 換 2 條、混合範圍換 1 條）。
+- **本卡自己處理的**（主會話同意）：
+  - discover 的參數照 unittest 自己的 parser（CPython `Lib/unittest/main.py` 的 `_getParentArgParser`、`_getDiscoveryArgParser`）用 argparse 讀：`--pattern=x`、`-pfoo`、`--durations 5` 都對（純審查 L4）。
+  - 改寫命令時，接在選項上的路徑（`--start-directory=<root>/x`）也改成相對於 repo（L7）。
+  - `ctest_modules` 的快取鍵加 root（L6）；測試的 `change()` 改成明確的 `model` 參數（L10）。
+  - 不改：`Run` 的 frozen 與 deepcopy（L5：deepcopy 在唯一的使用處，換成不可變型別要改 C++ 那邊的建構）、候選改 NamedTuple（L8：會動到 C++ 的運算子表）、`test*.py` 寫死（L9：第 1 輪 M7 已定，照 unittest 的預設）。
+  - 文件：第 2 輪設計審查指出的數字與事實錯誤（33、8、16、576）、第 9 節 (c)(e)、停止條件 4、第 8 節的 L-c、L-d、L-e、L-h、第 1 輪 L4 的補記。
+- **第 8 節 catalog 的前提**（主會話轉 find 檢查卡的消息）：find 檢查卡在 L1 加 `mutation.catalogs_at_head`，它讀 repo 裡所有真的清單檔，所以「沒有測試讀真的 catalog」字面上不成立。改寫成「沒有被突變命令跑到的測試讀真的 catalog」：它讀的是 HEAD，不受工作樹上的突變影響。
+- **單元測試**：先寫的 4 條失敗（argparse、`=` 路徑、D1、D3；證據 `review2/tests-before-D1-D3.txt` 與 commit `ef39dbae0` 的說明），修法後通過。`test_selection_python.py` 24 條。
+- **條款突變**：`sel-py-` 從 28 條增為 30 條：
+  - 新增 2 條：`joined-path-absolute`、`own-file-is-test`。
+  - 改寫 3 條：`k-taken-positional`（argparse）、`script-imports-ignored` → `test-directory-imports-ignored`（D1）、`keyword-constant-first` → `keyword-constant-demoted`（D3，方向反過來）。
+  - `default-constant-first` 跟著測試改名改 `expect`。

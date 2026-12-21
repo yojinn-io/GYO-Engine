@@ -45,9 +45,9 @@ class Operators(unittest.TestCase):
                                          3: ("relational", "if count != 0:", False)})
         self.assertEqual(mutated(text, ("constant", "relational"))[3], ("constant", "if count == 1:", False))
 
-    def test_a_keyword_argument_and_a_parameter_default_are_demoted(self):
+    def test_a_parameter_default_is_demoted_and_a_keyword_argument_is_not(self):
         text = "run(x, flush=True)\ndef f(a=0, *, b=False):\n    pass\nrun(x, flush=True, n=a < b)\n"
-        self.assertEqual(mutated(text), {1: ("constant", "run(x, flush=False)", True),
+        self.assertEqual(mutated(text), {1: ("constant", "run(x, flush=False)", False),
                                          2: ("constant", "def f(a=1, *, b=False):", True),
                                          4: ("relational", "run(x, flush=True, n=a <= b)", False)})
 
@@ -246,6 +246,24 @@ class Chosen(unittest.TestCase):
                 self.repo = Repo(directory)
                 result = self.change({path: content}, mutants)
                 self.assertEqual(self.reasons(result, "scan"), [f"test: {path} changed"])
+
+    def test_a_command_checks_with_what_its_tests_import_in_a_test_directory_but_not_with_the_mutated_file(self):
+        def mutant(identifier, path, find, command):
+            return {"id": identifier, "what": "w", "file": path, "find": find, "replace": "x\n", "expect": "x",
+                    "command": command}
+        discover = ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/py", "-p", "test_cli.py"]
+        script = ["{python}", "-B", "tests/py/scan.py"]
+        mutants = {"tests/py/mutations.json": catalog(
+            mutant("cli-other", "tools/calc.py", "    return value\n", discover),
+            mutant("cli-own", "tests/py/cli.py", "def ok(n):\n", discover),
+            mutant("scan-own", "tests/py/scan.py", "def scan(n):\n", script))}
+        result = self.change({"tests/py/cli.py": "def ok(n):\n    return n >= 0\n",
+                              "tests/py/scan.py": "import scan_support\n\ndef scan(n):\n    return n >= 0\n"}, mutants)
+        # cli.py is no listed test helper (it gets generated mutants), yet test_cli.py checks with it.
+        self.assertEqual(self.reasons(result, "cli-other"), ["test: tests/py/cli.py changed"])
+        # A change of the mutated file itself is the changed lines' source, not a change of its check.
+        self.assertEqual(self.reasons(result, "cli-own"), [])
+        self.assertEqual(self.reasons(result, "scan-own"), [])
 
     def ledger(self, directory, identifier, head):
         branch = os.path.join(directory, "main")

@@ -2905,15 +2905,37 @@
       ]
     },
     {
-      "id": "sel-py-script-imports-ignored",
-      "what": "what a script imports in a test directory is not part of its check",
+      "id": "sel-py-test-directory-imports-ignored",
+      "what": "a module in a test directory that a command's tests import counts in its check only when it is a test module or a named test helper, so weakening an unnamed helper selects nothing (round 2, D1-A')",
       "guards": [
         "harness-mutation-python-declaration 12"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "            belongs = functools.partial(is_test_path, names=chooser.test_names)",
-      "replace": "            belongs = functools.partial(self.is_test_source, chooser)",
-      "expect": "(?:FAIL|ERROR): test_a_script_command_is_chosen_by_its_script_and_what_it_imports_in_a_test_directory",
+      "find": "                if imported not in loaded and is_test_path(imported, chooser.test_names):",
+      "replace": "                if imported not in loaded and self.is_test_source(chooser, imported):",
+      "expect": "(?:FAIL|ERROR): test_a_command_checks_with_what_its_tests_import_in_a_test_directory_but_not_with_the_mutated_file",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-own-file-is-test",
+      "what": "a change of the mutated file itself counts as a change of its check, so every mutant of a guard or a tool is chosen again on any edit of it (round 2, D1-A')",
+      "guards": [
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "        tests = set().union(*readers.values()) - {own}\n",
+      "replace": "        tests = set().union(*readers.values())\n",
+      "expect": "(?:FAIL|ERROR): test_a_command_checks_with_what_its_tests_import_in_a_test_directory_but_not_with_the_mutated_file",
       "command": [
         "{python}",
         "-B",
@@ -2971,15 +2993,15 @@
       ]
     },
     {
-      "id": "sel-py-keyword-constant-first",
-      "what": "a constant a keyword argument passes is not demoted, so flush=True takes the line's mutant (revision 3, Q8)",
+      "id": "sel-py-keyword-constant-demoted",
+      "what": "a constant a call's keyword argument passes is demoted, so a switch like check=True rarely runs under the cap (round 2, D3-B)",
       "guards": [
         "harness-mutation-python-declaration 12"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "isinstance(node, (ast.Assign, ast.AnnAssign, ast.keyword))",
-      "replace": "isinstance(node, (ast.Assign, ast.AnnAssign))",
-      "expect": "(?:FAIL|ERROR): test_a_keyword_argument_and_a_parameter_default_are_demoted",
+      "find": "if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Constant)}",
+      "replace": "if isinstance(node, (ast.Assign, ast.AnnAssign, ast.keyword)) and isinstance(node.value, ast.Constant)}",
+      "expect": "(?:FAIL|ERROR): test_a_parameter_default_is_demoted_and_a_keyword_argument_is_not",
       "command": [
         "{python}",
         "-B",
@@ -3001,7 +3023,7 @@
       "file": "tests/common/mutation/selection.py",
       "find": "                    for value in (*node.defaults, *node.kw_defaults) if isinstance(value, ast.Constant)}",
       "replace": "                    for value in () if isinstance(value, ast.Constant)}",
-      "expect": "(?:FAIL|ERROR): test_a_keyword_argument_and_a_parameter_default_are_demoted",
+      "expect": "(?:FAIL|ERROR): test_a_parameter_default_is_demoted_and_a_keyword_argument_is_not",
       "command": [
         "{python}",
         "-B",

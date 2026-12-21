@@ -820,10 +820,10 @@ class PythonOperators:
     mutmut (libcst) and cosmic-ray (parso) do, so strings and comments are never changed and `for x in` is no
     comparison. Each operator becomes its one counterpart, as in mutmut's _operator_mapping and _keyword_mapping:
     one mutant per line, the first that applies in the order of `order`. A + or - next to a string, bytes or f-string
-    literal or a list or tuple display (concatenation) is left alone; a 0, 1, True or False that only sets a value (a
-    plain assignment, a keyword argument, a parameter default) is demoted (taken only when nothing else on the line
-    applies, and ranked last); the lines of an assert, an import, a decorator and the `if __name__ == "__main__":`
-    guard get none."""
+    literal or a list or tuple display (concatenation) is left alone; a 0, 1, True or False that only sets an initial
+    value (a plain assignment, a parameter default; not a call's keyword argument, a switch of what the call does) is
+    demoted (taken only when nothing else on the line applies, and ranked last); the lines of an assert, an import, a
+    decorator and the `if __name__ == "__main__":` guard get none."""
     NAMES = ("relational", "logical", "arithmetic", "constant", "return")
     COMPARE = {ast.Lt: ("<", "<="), ast.LtE: ("<=", "<"), ast.Gt: (">", ">="), ast.GtE: (">=", ">"),
                ast.Eq: ("==", "!="), ast.NotEq: ("!=", "=="), ast.Is: ("is", "is not"), ast.IsNot: ("is not", "is"),
@@ -881,9 +881,10 @@ class PythonOperators:
             if first and last and first.start[0] == last.end[0] and first.start[0] not in skipped:
                 found[first.start[0]].append((name, first.start[1], last.end[1], replacement, demoted))
 
-        # A constant that only sets a value (assigned, a keyword argument, a parameter default) is demoted.
-        written = {id(node.value) for node in ast.walk(tree) if isinstance(node, (ast.Assign, ast.AnnAssign, ast.keyword))
-                   and isinstance(node.value, ast.Constant)}
+        # A constant that only sets an initial value (assigned, a parameter default) is demoted; a keyword argument
+        # of a call is a switch of what it does (check=True), so it is not (revision 3, D3-B).
+        written = {id(node.value) for node in ast.walk(tree)
+                   if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Constant)}
         written |= {id(value) for node in ast.walk(tree) if isinstance(node, ast.arguments)
                     for value in (*node.defaults, *node.kw_defaults) if isinstance(value, ast.Constant)}
         for node in ast.walk(tree):
@@ -1125,7 +1126,8 @@ class Python:
     def is_test_source(self, chooser, path):
         """Whether a file is test code: a test module, or a test helper the settings name. A file only tests import
         is a product otherwise (a guard, a tool under tests/ is imported by its own test only too): a helper left
-        unnamed gets mutants one sees, a tool taken for a helper would get none unseen (revision 3, Q5-B)."""
+        unnamed gets mutants one sees, a tool taken for a helper would get none unseen (revision 3, Q5-B). This says
+        only which files get no generated mutants; which files a command checks with is tests_run_by's (D1-A')."""
         return self.is_test_module(chooser, path) or any(
             fnmatch.fnmatchcase(path, pattern) for pattern in chooser.settings["test_helpers"])
 
@@ -1150,24 +1152,23 @@ class Python:
         return Run({"command": best[1]}) if best else None
 
     def tests_run_by(self, chooser, command):
-        """The files a Python command checks with, a deleted one too: the test modules unittest discover loads and the
-        test helpers they import; or the script a command runs (a guard over the repository is the check of the
-        mutants it kills, revision 3) and what it imports in a test directory. None for a command that is not
-        Python's."""
+        """The files a Python command checks with, a deleted one too: what it loads (the test modules unittest
+        discover finds, or the script it runs: a guard over the repository is the check of the mutants it kills) and
+        the modules in a test directory those import, at any depth. A module there is part of a check whether or not
+        it is a test (a guard is a product with tests of its own too); test_helpers only says which get no generated
+        mutants (revision 3, D1-A'). None for a command that is not Python's."""
         parsed = python_command(command, chooser.relative)
         if parsed is None:
             return None
         files = chooser.repository.files(chooser.head) | chooser.repository.files(chooser.base)
         if parsed[0] == "discover":
             loaded = self.discovered(files, parsed[1], parsed[2]) if parsed[1] is not None else set()
-            belongs = functools.partial(self.is_test_source, chooser)
         else:
             loaded = {parsed[1]} if parsed[1] else set()
-            belongs = functools.partial(is_test_path, names=chooser.test_names)
         imports, todo = self.imports(chooser), list(loaded)
         while todo:
             for imported in imports.get(todo.pop(), ()):
-                if imported not in loaded and belongs(imported):
+                if imported not in loaded and is_test_path(imported, chooser.test_names):
                     loaded.add(imported)
                     todo.append(imported)
         return loaded
@@ -1464,7 +1465,7 @@ class Chooser:
         touched = self.touched.cases
         command = mutant.get("command")
         if command:
-            return self.command_reason(command, touched)
+            return self.command_reason(command, touched, mutant.get("file"))
         names = touched.get(mutant.get("target"), set())
         if not names:
             return None
@@ -1482,7 +1483,9 @@ class Chooser:
         met = sorted(n for n in names if any(wildcard(n, f) for f in filters))
         return Reason(TEST, f"case {met[0]!r} changed") if met else None
 
-    def command_reason(self, command, touched):
+    def command_reason(self, command, touched, own=None):
+        """Why a command mutant is chosen again because its test changed. `own`, the mutated file, is never its
+        test: a change of it is the changed lines' (as a C++ source's change reselects only its own lines)."""
         named = [n for n, part in enumerate(command) if part.startswith("{exe:") and part.endswith("}")]
         for at in named:
             names = touched.get(command[at][len("{exe:"):-1], set())
@@ -1497,7 +1500,7 @@ class Chooser:
                         any(touched.get(e) for e in self.model.runs.get(name, ()))
                         or self.test_changed(test_command)):
                     return Reason(TEST, f"ctest {name} changed")
-        path = self.test_changed(command)
+        path = self.test_changed(command, own)
         return Reason(TEST, f"{path} changed") if path else None
 
     def is_fixture(self, path, readers):
@@ -1507,7 +1510,7 @@ class Chooser:
         return not (self.in_documents(path) or path.endswith(tuple(self.settings["document_extensions"]))
                     or is_catalog(path) or language_of(path) in readers)
 
-    def test_changed(self, command):
+    def test_changed(self, command, own=None):
         """A changed path that is the test of a command: a file it checks with, as a language reads the command;
         else a file it names itself, of no language that read it; else a fixture under a directory it names
         (v8-arch-gyo2-harness-mutation-python 4.2, revision 3)."""
@@ -1517,7 +1520,7 @@ class Chooser:
             files = language.tests_run_by(self, command)
             if files is not None:
                 readers[language] = files
-        tests = set().union(*readers.values())
+        tests = set().union(*readers.values()) - {own}
         hit = next((path for path in changed if path in tests), None)
         if hit:
             return hit
