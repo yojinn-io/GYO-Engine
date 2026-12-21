@@ -541,6 +541,37 @@ class GatherTheLedger(unittest.TestCase):
         self.assertEqual(self.gather([[("a.jsonl", "1\n")]], {})[0], "mutation-history/detached/n.jsonl")
 
 
+class FetchedDocker(container_run.Docker):
+    """A Docker whose segments' outputs are already where collect fetches them to."""
+
+    def __init__(self):
+        super().__init__("test")
+
+    def fetch(self, container, path, directory):
+        pass
+
+
+class CollectKeepsTheLedger(unittest.TestCase):
+    def test_collect_puts_the_ledger_beside_the_runs_and_names_it_in_the_summary(self):
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()):
+            state = container_run.State(root, "n")
+            state.save("plan.json", dict(Judge.plan, branch="claude/x", not_on_linux={}))
+            state.save("run.json", {"image": "i", "segments": [{"c.json": ["m1", "m3"]}, {"c.json": ["m2"]}]})
+            for index, (ids, line) in enumerate(((["m1", "m3"], "1\n"), (["m2"], "2\n"))):
+                out = state.directory / f"seg{index}" / "out"
+                out.mkdir(parents=True)
+                (out / "c_cpu.log").write_text(Judge.texts[(index, "c_cpu.log")], encoding="utf-8")
+                (out / "c_cpu.jsonl").write_text(line, encoding="utf-8")
+                (out / "segment.json").write_text(json.dumps(
+                    {"head": "h1", "finished": True, "runs": [{"catalog": "c.json", "environment": "cpu", "ids": ids,
+                                                              "log": "c_cpu.log", "ledger": "c_cpu.jsonl",
+                                                              "exit": 1}]}), encoding="utf-8")
+            summary = container_run.collect(FetchedDocker(), state)
+            path = Path(root) / "mutation-history" / "claude" / "x" / "n.jsonl"
+            self.assertEqual(summary["ledger"], path.as_posix())
+            self.assertEqual(path.read_text(encoding="utf-8"), "1\n2\n")
+
+
 class BuildsOfAPlan(unittest.TestCase):
     known = {"builds": {"test": {"preset": "test", "cache": {}}, "tsan": {"preset": "test", "cache": {"X": "1"}}}}
     by_id = {"a.json": {"a1": {"target": "t1"}}, "s.json": {"s1": {"target": "gyo_audio_tests"}},

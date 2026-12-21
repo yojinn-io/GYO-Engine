@@ -149,8 +149,7 @@ def snapshot(previous, runs, classified, commits, present=None):
     chosen = latest(taken, lambda r: (commits.time(r["head"]), r["time"]))
     merged = {key(r): r for r in previous}
     for item, record in chosen.items():
-        merged[item] = {**{field: record.get(field) for field in STABLE},
-                        "classification": classified.get((record["catalog"], record["id"], record["head"]))}
+        merged[item] = {**record, "classification": classified.get((record["catalog"], record["id"], record["head"]))}
     retired = sorted(item for item in merged if present is not None and item not in present)
     lines = [{field: merged[item].get(field) for field in STABLE} for item in sorted(merged)
              if present is None or item in present]
