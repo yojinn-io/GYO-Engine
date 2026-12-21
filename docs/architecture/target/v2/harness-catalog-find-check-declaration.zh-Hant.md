@@ -176,7 +176,7 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
   - 選 A 的理由：
     1. 清單的定義只有一份。B 多一份要靠測試對齊；C 讓 L1 的範圍判斷依賴合併規則的資料檔，而且那一份本身已經是第二份定義。
     2. 「L1 的範圍」和「選取、檢查認哪些檔是清單」本來就該是同一件事：範圍判斷錯了，這條檢查就不跑。
-    3. `build/ci/common/` 已經依賴 repo 裡別處的模組：`product_registry.py:10-11` 把 `build/` 與 `acceptance/common` 放進 `sys.path`。`catalogs.py` 只用標準庫與 git（它的檔頭寫明，`container_run` 也因此把它送進容器），在 gate job 裡載入沒有額外的依賴。
+    3. ~~`build/ci/common/` 已經依賴 repo 裡別處的模組：`product_registry.py:10-11` 把 `build/` 與 `acceptance/common` 放進 `sys.path`。~~（修訂 4：先例不成立，那兩處都不是 `tests/`；這是 `build/ci` 第一條對 `tests/` 的依賴，設計審查指出。）可以接受的理由：`build/ci/` 與 `tests/common/mutation/` 同屬 `tools/rule_paths.json` 的 `rule_programs`（harness 的規則程式），不在 AGENTS §1-3 的 Engine／Game／Tool 分層裡；載入失敗很顯眼（scope job 先跑的 `test_ci_scope` 與分類都會紅）；模組之間沒有循環。`catalogs.py` 只用標準庫與 git（它的檔頭寫明，`container_run` 也因此把它送進容器），在 gate job 裡載入沒有額外的依賴。
   - A 的代價：`build/ci` 依賴 `tests/common/mutation/` 底下的一支檔；它改名或 `is_catalog` 改名時，`ci_scope` 會在載入時失敗（gate job 紅，不會靜默），`test_ci_scope.py` 也會失敗。`catalogs.py` 是 Python 卡在改的檔，本卡只讀它。
   - 設計審查請看這一點（依賴方向）。
 - `tests/common/ci/test_ci_scope.py`：只改 `docs/` 底下清單的改動是 L1；清單＋`.md` 一起也是 L1；只改 `.md` 照舊 docs-only。
@@ -312,3 +312,13 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 - 第 10.2 節：`ci_scope.py` docs-increment 的訊息「outside docs/」不改（現有測試斷言這段文字，停止條件 5）；登記〈後續小事〉候選。
 - 第 10.4 節：條款突變 11 條（加 `cf-field-unchecked`、`cf-not-utf8-unnamed`）；「未追蹤的清單不讀」由單元測試守，沒有突變。
 - 第 10.1.1 節的掃描：第一版腳本把 `test_catalog_finds.py` 也當成跑檢查本體，誤報 10 條；改成比對檔名，結果 0 條。
+
+### 修訂 4（2026-12-22，兩份審查之後；處置見 dev_log〈審查〉）
+
+- 10.1：`Check` 類別改成純函數 `check()`，回傳 frozen 的 `Result`；清單層級的失敗（不是 JSON、不是 UTF-8）在同一處產生（純淨審查 2、6，設計審查 N1）。
+- 第 9 節：清單層級的失敗 `mutant` 為 `None`；沒有 `id` 的條目以「`#N`」（第 N 條）表示（純淨審查 5）。
+- 10.3：`authority_scan` 的 runner 用 `catalogs.REPOSITORY`，不再自己寫 `parents[2]`（純淨審查 7）。
+- 10.4：條款突變 13 條（加 `cf-catalog-not-utf8-dropped`、`cf-no-id-unnamed`）。
+- 10.2 理由 3 的先例寫錯，改正（設計審查）。
+- 設計審查 S1（在 CI 的獨立 job 跑，可拿掉 Q1-B）推翻使用者定的 Q1-B，交主會話與使用者（Q3）；定了之前照現行（Q1-B）。
+

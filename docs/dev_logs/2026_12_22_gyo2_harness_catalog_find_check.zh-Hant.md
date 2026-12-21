@@ -23,14 +23,16 @@
 
 ## 驗證
 
-- **單元測試**（Mac）：`test_catalog_finds` 17 條 1.3 s；`test_ci_scope` 29 條（含新加的）通過。
+- **單元測試**（Mac）：`test_catalog_finds` 17 條 1.3 s（審查後 19 條）；`test_ci_scope` 28 條（`c03511856` 上 27 條，加 1 條；分類案例加在既有那條的子測試裡）通過。
 - **真 repo**：本分支的 head 98 份清單、6257 條、636 個檔，0 條不通過，0.8 s。
 - **修之前的 commit**（`check-old-commits.txt`）：`845071a7e`（#576 合併前）報出 #576 修的那 5 條；`d5f31762c`（#579 修 `find` 之前）報出 #579 修的那 4 條。兩者另外都報出 `authority_scan` 的 18 條：那些 commit 還沒有 Q2-A，`file` 是清單目錄基準（預期內）。`c03511856` 只報出這 18 條。
+  - **這 18 條為什麼不算停止條件 1**（設計審查 N3）：停止條件 1 是「在 master 上找到別的批的清單不通過就停」。這 18 條是 `authority_scan` 的 `file` 以清單目錄為基準，正是本卡經使用者核准的 Q2-A 要改的；改了之後在本分支 0 條。不是別的批的清單過期。
+  - 宣告第 12 節第 2 步列了 `7ec25a535`（#579 當時的 head）；實際沒有單獨跑，改在和更新的 `f43e56ab5` 合起來的樹上跑（下一條）。
 - **和 Python 卡合起來的樹**（`merge-579-f43e56ab5.txt`）：臨時工作樹的臨時分支上，把本分支 `0203009dc` 與 Python 卡工作樹最新的 `f43e56ab5` merge（沒有衝突）。檢查 98 份、6285 條，0 條不通過；`test_catalog_finds`、`test_find_replace`、`test_catalogs`、`test_ci_scope`、`test_selection_python` 都通過。臨時工作樹先列出忽略與未追蹤的檔（沒有），再移除。
 - **突變命令的掃描**（`scan_commands.py`、`scan-commands-implementation.txt`）：`c03511856`、`7ec25a535`、`f43e56ab5`、本分支 head、合起來的樹，跑得到 `mutation.catalogs_at_head` 的命令都是 0 條。
   - 掃描腳本第一版用子字串比對 `catalog_finds`，把 `cf-` 的 `-p test_catalog_finds.py` 也算進去（合起來的樹上誤報 10 條）。改成「命令裡有一段的檔名正好是 `catalog_finds.py`」，第一版保留為 `scan_commands-v1.py`。宣告修訂 1 時的掃描（`scan-commands-revision1.txt`）還沒有 `cf-` 條目，兩版結果相同。
-- **條款突變**（Mac，`clause-mac.log`、`clause-mac.jsonl`）：11／11 killed。
-- **Q2-A**（Mac，`authority-scan-q2a.log`、`authority-scan-q2a.json`）：`authority_scan` 自己的 runner 18／18 killed。
+- **條款突變**（Mac，`clause-mac.log`、`clause-mac.jsonl`）：11／11 killed。審查後改寫成 13 條，再跑 13／13 killed（`clause-mac-review1.log`、`.jsonl`）。
+- **Q2-A**（Mac，`authority-scan-q2a.log`、`authority-scan-q2a.json`）：`authority_scan` 自己的 runner 18／18 killed。審查後改用 `catalogs.REPOSITORY`，再跑 18／18 killed（`authority-scan-review1.log`）。
 - **宣告第 12 節第 8 步**（#579 合併後，在合起來的樹上對 `catalog_finds.py` 跑 change 選取）：#579 還沒合併，未做。
 
 ## 和宣告不同的地方（宣告修訂 3）
@@ -39,10 +41,27 @@
 - `ci_scope.py` 的 docs-increment 訊息「differs from the head outside docs/」沒改：現有測試斷言這段文字（宣告停止條件 5：現有的判定不改）。清單造成的不沿用也印這句，字面上不精確。
 - 條款突變：加 `cf-field-unchecked`、`cf-not-utf8-unnamed`；不加 `cf-untracked-listed`（初稿已刪）。「未追蹤的清單不讀」由單元測試 `test_an_untracked_catalog_is_not_read` 守，沒有對應的突變：`ls-tree` 換成檔案系統的 glob 要改好幾行，不是一個好寫的單點突變。
 
+## 審查（兩份都是 Opus／high；報告在證據目錄 `review-design-1.md`、`review-pure-1.md`）
+
+- 設計審查（對照宣告）：沒有 blocker；核心設計（只走 `mutate`、讀 HEAD 的 blob、L1 的 CTest）對；守衛論證（宣告第 7 節）成立。
+- 純淨 Code Review（只讀程式，pure-code-reviewer）：7 條，medium 2、low 5。
+- 處置：
+  - 純淨 2、6／設計 N1（`Check` 有狀態、清單層級的失敗分兩處）：**改**，`check()` 純函數＋frozen `Result`。
+  - 純淨 5（`""` 當哨兵）：**改**，清單層級 `None`、沒有 id 的條目「`#N`」；加 2 條單元測試、2 條條款突變。
+  - 純淨 7（`parents[2]`）：**改**，用 `catalogs.REPOSITORY`。
+  - 設計（10.2 理由 3 的先例不成立）：**改**宣告（修訂 4）。
+  - 設計 N3、N4：**改** dev_log（上面〈驗證〉）。
+  - 純淨 1／設計 S2（不是 UTF-8 就不通過，比 runner 嚴；runner 處理位元組）：**不改**。主會話在宣告修訂 2 要求「不是 UTF-8 要失敗、寫出檔名」；要改成讀位元組得動 `catalogs.py`（Python 卡的檔，停止條件 2）。現在 0 個實例。登記後續（下面），寫明屆時整套拿掉。
+  - 純淨 4／設計 N2（「`find` 一次」的判定三份）：**不改**，本卡沒有新增第四份；後續（下面）。
+  - 純淨 3／設計 S1（`build/ci` 載入 `tests/`；放在 CI 的獨立 job 可以拿掉 Q1-B，並補上「條目的 `file` 在 `docs/` 底下」的缺口，現在 0 條）：推翻使用者定的 Q1-B，**交主會話與使用者（Q3）**。
+  - 設計（`catalogs.py` 檔頭的匯入者清單過時、清單的樣式有兩份）：**不改**（`catalogs.py` 屬 Python 卡；樣式兩份是既有的）；後續（下面）。
+
 ## 〈後續小事〉候選（主會話合併時登記）
 
-- `selection.span_of`（`selection.py:804-816`）自己重寫了一次 `mutate()` 的 CRLF 處理；改用 `find_replace`。觸發條件：#579 合併後下次動 `selection.py`。
-- `catalogs.blobs_at` 回傳文字；檢查要位元組，現在照 UTF-8 編回去。觸發條件：下次動 `catalogs.py`（和 :452 (c) 同一次）。
+- **「`find` 剛好一次」的判定有三份**：`find_replace.mutate`、`selection.span_of`（`selection.py:804-816`，自己重寫了一次 CRLF 處理）、`ledger.find_span`（`ledger.py:274-279`，文字版、沒有 CRLF 處理）。由 `find_replace` 提供一個定位函數（次數或範圍），三處共用；`selection.check_find` 與本檢查的「不在 commit／不是一次」訊息也共用一份。觸發條件：#579 合併後下次動 `selection.py` 或 `ledger.py`。
+- **不是 UTF-8 的機制整套拿掉**：`catalogs.blobs_at` 有讀位元組的版本後（例：`decode=False`），本檢查改讀位元組，同一次拿掉 `Read.not_utf8`、`texts_at` 的逐檔重讀、清單層級的 UTF-8 失敗、`cf-not-utf8-skipped`、`cf-not-utf8-unnamed`、`cf-catalog-not-utf8-dropped`、對應的單元測試；只有清單本身（JSON）解碼。理由：runner 處理位元組，Latin-1 檔裡 ASCII 的 `find` runner 套得上，本檢查卻判不通過（兩份審查）。觸發條件：下次動 `catalogs.py`（和 :452 (c) 同一次）。
+- **`catalogs.py` 檔頭的匯入者清單**：補上 `catalog_finds.py`、`build/ci/common/ci_scope.py`（Q1-B 時）；「只用標準庫與 git」的約束也保護 CI 的 scope job。觸發條件：下次動 `catalogs.py`。
+- **清單的樣式有兩份**：`tests/common/mutation/catalogs.py` 的 `CATALOG_NAME` 與 `tools/rule_paths.json` 的 `mutant_lists`（`tools/merge_step.py` 用）。統一成一個出處。觸發條件：下次動 `merge_step.py` 或 `catalogs.py`。
 - `ci_scope.py` docs-increment 的訊息「outside docs/」：清單造成的不沿用也印這句。觸發條件：下次動 `ci_scope.py`。
 - 宣告第 12 節第 8 步：#579 合併後補跑（本卡未封存時由本卡做）。
 
