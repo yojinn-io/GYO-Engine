@@ -88,11 +88,25 @@
 - `sel-` 26 條（宣告暫定 16 條，增減見宣告第 13 節）：25／26 killed。存活的 `sel-edited-after-test`：上限改成算清單之後，該測試的條目數不再超過上限，看不出取捨順序；把條目數加到 20、加斷言上限 14 與切掉 7，重跑 killed（`891c52cfb`）。台帳 `sel-mac-891c52cfb.jsonl`、輸出 `sel-mac-891c52cfb.log`。
 - 審查後 38 條，Q9-A 後 39 條（加 13 條：`sel-language-fixed`（Q9-A）、`sel-reuse-other-platform`、`sel-container-host-platform`（F2）、`sel-reuse-auto-test-ignored`（F1）、`sel-missing-exe-ignored`（S1）、`sel-clause-not-forced`（Q10）、`sel-threshold-all-or-nothing`、`sel-rerun-counted-twice`（Q11）、`sel-line-share-fixed`、`sel-settings-unchecked`、`sel-own-runner-deleted-names`（Q12）、`sel-selection-file-ignored`（Q8-A）、`sel-catalogs-not-shipped`（Q7-A）；搬了位置的 7 條改寫 `find`）：Mac 上 38／38 killed。台帳 `sel-mac.jsonl`、輸出 `sel-mac.log`；審查前那次改名 `sel-mac-891c52cfb.*`。
 - 本批自己的 `change` 選取（`183ab3bd9..891c52cfb`）：跑 95（條款 26、測試被改 69），上限 84（12 個檔）；改動行上的 26 條都是新加的 `sel-`，歸條款層。
+- 宣告第 5 節第 6 步（Q9-A 之後，`a45b9306a`）：選取檔 `selection-a45b9306a.json`（`183ab3bd9..a45b9306a`，跑 108：條款 39、條目 1、測試被改 68；上限 105，15 個檔），用 `run_mutations.py --selection` 在 Mac 跑 runner 清單的 107 條（`od-win-connreset-on` 只在 win32 跑）：107／107 killed（`sel-` 39、`cr-` 25、`ml-` 22、`mc-` 16、`mr-` 5），12-21 22:58 到 12-22 00:28，約 1.5 小時。台帳 `runner-mac-a45b9306a.jsonl`、輸出 `runner-mac-a45b9306a.log`、選取的列印 `this-branch-select-a45b9306a.txt`。跑完工作樹還原（`git status` 只剩本來就沒 commit 的文件）。
+
+### 5.7 Linux 端到端（`container_run`，證據在 `linux-e2e/`）
+
+- 本分支沒有 C++ 改動，只用 `a45b9306a` 當 head 取不到自動產生的突變。把 base 往前移也不行：`9a1b90acd^1..a45b9306a` 裡唯一的 C++ 原始檔改動是改名，沒有可變的運算子（`dry-plans/dry1`）；再往前會包含 net 的改動，選取因下面〈HEAD 上 `find` 對不到的清單條目〉報錯。所以照主會話同意的做法，在臨時工作樹做一個 commit `c8de5bc87`（`a45b9306a` 加上 `PathUtils.cpp` 第 32 行 `>= 2` 改成 `> 1`，語意相同；第 10、44 行和 `Scheduler.cpp` 第 240 行只在行尾加註解），push 到臨時分支 `claude/harness-mutation-select-873759-e2e`，不進本分支（`temp-commit.txt`）。
+- 先 dry plan：4 條（自動產生 3 條、kernel 清單 1 條），上限 14（2 個檔）（`dry-plans/dry5`、`plan.txt`）。
+- `plan → start → wait → collect`：seed 14 CPU、2 段各 7 CPU、12 GiB；12-22 00:23 到 00:26。結果有效（VALID）：第 0 段跑自動產生的清單（0／3 killed），第 1 段跑 `ks-s3-declared-edge-as-stage`（killed）。台帳 `mutation-history/detached/sel-e2e.jsonl`：自動產生的 3 條都帶 `operator`（relational）和 `line_sha`；清單條目這兩欄是 null。`clean` 刪了這次的容器和 volume，`gyo-ccache` 保留（`clean.log`）。
+- 存活的 3 條都是 `PathUtils.cpp` 上 master 原本就有的運算子（第 32 行的寫法是臨時 commit 改的，語意相同）：
+  - `IsAlpha` 的 `c <= 'Z'` → `c < 'Z'`：漏測。`IsAlpha` 只在 `IsAbsoluteLike` 用到，測試裡沒有 `Z:`（磁碟代號只有 `C`、`c`、`s`）。
+  - `IsAbsoluteLike` 的 `s.size() > 1` → `>= 1`：漏測，不是等價。`s` 是 `std::string_view`，size 為 1 時讀 `s[1]` 是越界，讀到的是呼叫方緩衝區的下一個 byte。公開的 `Path::Normalize`、`Path::Parse` 都收 `string_view`，`Normalize(std::string_view{"C:", 1})` 原程式回傳 `"C"`，突變後把它當絕對路徑拒絕。現有的呼叫方（`Uri.cpp`）切出的 view 後面一律是 `?`、`#` 或字串結尾，所以現有測試碰不到。本機的小 diff（`small-diff.jsonl`）也存活。
+  - `ContainsTraversal` 的 `i >= s.size()` → `i > s.size()`：等價。`i == size` 時內層 `while` 先判斷 `j < s.size()`、不讀；`s.substr(size, 0)` 回傳空字串，不等於 `".."`；`i = j = size` 後外層迴圈結束，回傳 `false`，和 `break` 一樣。
 
 ## 〈後續小事〉候選（主會話合併時登記到批次表）
 
 - **漏抓率看不到被上限切掉的第 3 種**（Q6-A 的代價）：`ledger.py miss-rate` 只比對跑過的，被上限切掉的「測試被改」突變，在里程碑全量裡殺不殺都不會回到這次選取的統計。觸發條件：下次動 `ledger.py`。
 - **command 型突變的「測試被改」以目錄判定，非程式檔（`.md` 等）也會觸發**：命令點名的目錄下有任何檔被改就算，所以只改 `tests/common/mutation/README.md` 也會選到 runner 清單的全部 68 條（本批自己的選取，理由都印成「`README.md` changed」）。方向是過選、安全，本批不改。觸發條件：下次動 `selection.py`（原稿寫 `select.py`，已改名），或某個只改文件的 PR 因此被選到超過 30 條時。
+
+- **`PathUtils.cpp` 的兩條漏測**（5.7）：磁碟代號 `Z`（`IsAlpha` 的上界），和長度 1、後面接著 `:` 的 `string_view`。觸發條件：下次動 `engine/core/io/src/path/`。
+- **沒有檢查「每條清單條目的 `find` 在 head 剛好出現一次」**：改了程式卻沒改清單的 PR 照樣合併，要等下次選取碰到才報錯（下面那 5 條就是這樣過期的）。觸發條件：下次動清單的檢查（`find_replace.py` 或 L1 的清單驗證）。
 
 ## HEAD 上 `find` 對不到的清單條目（只列出，不在本批改寫；`stale_at_head.txt`）
 
@@ -100,4 +114,4 @@
 - `orchestration_mutations.json`：`or-skeleton-after-units`（`Product.cpp`）。
 - 這幾個檔下次被改時，`plan` 會報錯要求同一個 PR 改寫或退役。
 
-<!-- 待補：Mac 的 runner 清單全部、本機 --changed-since、Linux 端到端、審查、L1 -->
+<!-- 待補：L1 -->
