@@ -1,0 +1,192 @@
+"""catalog_finds: every entry of every mutation catalog applies to the file it names at HEAD, as the runner applies it
+(find_replace.mutate), or the check fails and names the catalog, the entry, the file and how many times its find is
+there."""
+import io
+import json
+import subprocess
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+import catalog_finds
+
+
+def catalog(*mutants):
+    return json.dumps({"mutants": list(mutants)})
+
+
+def mutant(identifier, file="src/a.cpp", find="return 1;", replace="return 2;", **fields):
+    return {"id": identifier, "file": file, "find": find, "replace": replace, **fields}
+
+
+def judged(catalogs, files):
+    """The failures of catalogs ({path: text}) against files ({path: bytes}) at a commit."""
+    return catalog_finds.Check(catalogs, lambda paths: catalog_finds.Read(
+        {p: files[p] for p in paths if p in files and files[p] is not None},
+        {p for p in paths if p in files and files[p] is None}), set(files)).failures()
+
+
+class Judge(unittest.TestCase):
+    def test_an_entry_whose_find_is_in_its_file_once_passes(self):
+        self.assertEqual(judged({"m/mutations.json": catalog(mutant("a"))}, {"src/a.cpp": b"int f() { return 1; }\n"}),
+                         [])
+
+    def test_a_find_that_is_not_there_once_fails_with_how_many_times_it_is(self):
+        for text, count in ((b"return 0;\n", 0), (b"return 1;\nreturn 1;\n", 2)):
+            with self.subTest(count=count):
+                failures = judged({"m/mutations.json": catalog(mutant("a"))}, {"src/a.cpp": text})
+                self.assertEqual([(f.catalog, f.mutant) for f in failures], [("m/mutations.json", "a")])
+                self.assertIn(f"src/a.cpp {count} times", failures[0].reason)
+
+    def test_line_breaks_are_matched_as_the_runner_matches_them(self):
+        find = "if (a) {\n    return 1;\n"
+        lf = b"if (a) {\n    return 1;\n}\n"
+        crlf = lf.replace(b"\n", b"\r\n")
+        mixed = b"if (a) {\r\n    return 1;\n}\n"
+        for name, text, passes in (("lf", lf, True), ("crlf", crlf, True), ("mixed", mixed, False)):
+            with self.subTest(name):
+                failures = judged({"m/mutations.json": catalog(mutant("a", find=find))}, {"src/a.cpp": text})
+                self.assertEqual(failures == [], passes, failures)
+
+    def test_a_file_that_is_not_at_the_commit_fails(self):
+        failures = judged({"m/mutations.json": catalog(mutant("a", file="src/gone.cpp"))}, {"src/a.cpp": b"return 1;"})
+        self.assertEqual(len(failures), 1)
+        self.assertIn("src/gone.cpp is not at", failures[0].reason)
+
+    def test_a_file_that_is_not_utf8_fails_and_the_others_are_still_judged(self):
+        catalogs = {"m/mutations.json": catalog(mutant("a", file="src/latin.cpp"), mutant("b", file="src/latin.cpp"),
+                                                mutant("c"), mutant("d", find="absent"))}
+        failures = judged(catalogs, {"src/latin.cpp": None, "src/a.cpp": b"return 1;"})
+        self.assertEqual([f.mutant for f in failures], ["a", "b", "d"])
+        self.assertIn("src/latin.cpp is not UTF-8", failures[0].reason)
+
+    def test_an_entry_without_a_field_the_runner_reads_fails(self):
+        for field in ("file", "find", "replace"):
+            with self.subTest(field=field):
+                entry = mutant("a")
+                del entry[field]
+                failures = judged({"m/mutations.json": catalog(entry)}, {"src/a.cpp": b"return 1;"})
+                self.assertEqual(len(failures), 1)
+                self.assertIn(field, failures[0].reason)
+
+    def test_a_catalog_that_is_not_json_fails_by_its_path(self):
+        failures = judged({"m/mutations.json": "{", "n/mutations.json": catalog(mutant("a"))}, {"src/a.cpp": b"return 1;"})
+        self.assertEqual([(f.catalog, f.mutant) for f in failures], [("m/mutations.json", "")])
+        self.assertIn("not JSON", failures[0].reason)
+
+    def test_a_file_named_as_a_catalog_without_mutants_is_not_one(self):
+        self.assertEqual(judged({"m/mutations_notes.json": json.dumps({"notes": []})}, {}), [])
+
+    def test_entries_for_a_platform_and_command_entries_are_judged_everywhere(self):
+        catalogs = {"m/mutations.json": catalog(
+            mutant("win", platforms=["win32"], target="t", find="absent"),
+            mutant("cmd", command=["{python}", "x.py"], find="absent"),
+            mutant("build", expect_build_failure=True, target="t", find="absent"))}
+        failures = judged(catalogs, {"src/a.cpp": b"return 1;"})
+        self.assertEqual(sorted(f.mutant for f in failures), ["build", "cmd", "win"])
+
+    def test_every_failure_is_listed_in_catalog_and_id_order(self):
+        catalogs = {"z/mutations.json": catalog(mutant("b", find="absent"), mutant("a", find="absent")),
+                    "a/mutations.json": catalog(mutant("y", find="absent"), mutant("ok"))}
+        failures = judged(catalogs, {"src/a.cpp": b"return 1;"})
+        self.assertEqual([(f.catalog, f.mutant) for f in failures],
+                         [("a/mutations.json", "y"), ("z/mutations.json", "a"), ("z/mutations.json", "b")])
+
+    def test_each_file_is_read_once_for_all_the_entries_that_name_it(self):
+        asked = []
+
+        def read(paths):
+            asked.append(sorted(paths))
+            return catalog_finds.Read({p: b"return 1;" for p in paths}, set())
+        check = catalog_finds.Check({"m/mutations.json": catalog(mutant("a"), mutant("b"), mutant("c", file="src/b.cpp"))},
+                                    read, {"src/a.cpp", "src/b.cpp"})
+        self.assertEqual(check.failures(), [])
+        self.assertEqual(asked, [["src/a.cpp", "src/b.cpp"]])
+
+
+class Report(unittest.TestCase):
+    def test_the_report_names_the_catalog_the_entry_the_file_and_the_count(self):
+        failures = judged({"m/mutations.json": catalog(mutant("a", find="absent"))}, {"src/a.cpp": b"return 1;"})
+        text = catalog_finds.report(failures, "c0ffee")
+        self.assertIn("c0ffee", text)
+        self.assertIn("m/mutations.json", text)
+        self.assertIn("a:", text)
+        self.assertIn("find is in src/a.cpp 0 times, not once", text)
+
+
+class Main(unittest.TestCase):
+    """The command on a git repository: it reads the commit, not the working tree."""
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.git("init", "-q")
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def git(self, *arguments):
+        subprocess.run(["git", "-C", str(self.root), *arguments], check=True, stdout=subprocess.DEVNULL)
+
+    def write(self, path, data):
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_bytes(data)
+
+    def commit(self):
+        self.git("add", "-A")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "c")
+
+    def run_main(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            status = catalog_finds.main([], root=self.root)
+        return status, out.getvalue()
+
+    def test_a_valid_commit_passes_and_says_what_it_checked(self):
+        self.write("src/a.cpp", b"return 1;\n")
+        self.write("m/x_mutations.json", catalog(mutant("a")).encode())
+        self.commit()
+        status, out = self.run_main()
+        self.assertEqual(status, 0, out)
+        self.assertIn("1 catalogs, 1 entries, 1 files", out)
+
+    def test_a_stale_entry_fails_with_its_catalog_and_id(self):
+        self.write("src/a.cpp", b"return 0;\n")
+        self.write("m/x_mutations.json", catalog(mutant("a")).encode())
+        self.commit()
+        status, out = self.run_main()
+        self.assertEqual(status, 1)
+        self.assertIn("m/x_mutations.json", out)
+        self.assertIn("find is in src/a.cpp 0 times", out)
+
+    def test_the_working_tree_is_not_read(self):
+        # A mutant the runner applied to the working tree must not fail the check (a fake kill), and an edit not
+        # committed is not what the check judges.
+        self.write("src/a.cpp", b"return 1;\n")
+        self.write("m/x_mutations.json", catalog(mutant("a")).encode())
+        self.commit()
+        self.write("src/a.cpp", b"return 2;\n")
+        self.assertEqual(self.run_main()[0], 0)
+        self.commit()
+        self.assertEqual(self.run_main()[0], 1)
+
+    def test_a_file_that_is_not_utf8_at_the_commit_is_named(self):
+        self.write("src/a.cpp", b"return 1;\n")
+        self.write("src/latin.cpp", b"return 1; /* \xe9 */\n")
+        self.write("m/x_mutations.json", catalog(mutant("a"), mutant("l", file="src/latin.cpp")).encode())
+        self.commit()
+        status, out = self.run_main()
+        self.assertEqual(status, 1)
+        self.assertIn("src/latin.cpp is not UTF-8", out)
+        self.assertNotIn(" a:", out)
+
+    def test_an_untracked_catalog_is_not_read(self):
+        self.write("src/a.cpp", b"return 1;\n")
+        self.commit()
+        self.write("m/x_mutations.json", catalog(mutant("a", find="absent")).encode())
+        self.assertEqual(self.run_main()[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

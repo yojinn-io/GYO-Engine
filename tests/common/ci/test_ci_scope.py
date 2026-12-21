@@ -78,6 +78,11 @@ class ScopePolicyTests(unittest.TestCase):
             (["docs"], Scope(True, False, "pull-request")),
             (["docsx/a.md"], Scope(True, False, "pull-request")),
             (["build/docs/a.md"], Scope(True, False, "pull-request")),
+            # A mutation catalog under docs/ is test data that L1 checks (mutation.catalogs_at_head), not documentation
+            # (v8-arch-gyo2-harness-catalog-find-check Q1-B).
+            (["docs/plans/scripts/mutations.json"], Scope(True, False, "pull-request")),
+            (["docs/a.md", "docs/v2/scripts/net_mutations.json"], Scope(True, False, "pull-request")),
+            (["docs/v2/scripts/notes.json"], Scope(False, False, "docs-only")),
             # An empty change list is unexpected; verify instead of skipping.
             ([], Scope(True, False, "pull-request")),
         ):
@@ -329,6 +334,15 @@ class DocumentationIncrementTests(GitRepositoryCase):
         self.assertEqual(asked, [docs2, docs1, code])
         self.assertEqual(self.find({code, docs1})[0], docs1)
         self.assertEqual(ci_scope.merge_parents(self.repository)[1], docs2)
+
+    def test_a_mutation_catalog_under_docs_is_not_a_documentation_increment(self):
+        code, catalog = self.branch(self.code("int a = 1;\n"),
+                                    lambda: self.write("docs/scripts/x_mutations.json", '{"mutants": []}\n'))
+        self.merge_into_main()
+        commit, note, asked = self.find({code})
+        self.assertIsNone(commit, note)
+        # The walk stops at the commit before the catalog changed: L1 never checked the catalog.
+        self.assertEqual(asked, [catalog])
 
     def test_a_verified_head_that_contains_the_base_is_reused(self):
         # A manual run passed L1 on the head while the pull request was a

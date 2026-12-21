@@ -7,6 +7,7 @@ toolchain table owned by product_registry; products are selected later by CMake.
 
 import argparse
 from dataclasses import dataclass
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -19,6 +20,14 @@ from product_registry import RELEASE_PLATFORMS, ROOT, TOOLCHAINS
 
 # A change set touching only these roots cannot affect any native build.
 DOCUMENTATION_ROOTS = ("docs/",)
+
+# A mutation catalog is test data that L1 checks (mutation.catalogs_at_head) wherever it lies, docs/ included, so it
+# is never documentation. What a catalog is comes from the one definition the mutation tools use, loaded by its path
+# so that nothing else of tests/common/mutation enters sys.path (v8-arch-gyo2-harness-catalog-find-check Q1-B, 10.2).
+_CATALOGS_SPEC = importlib.util.spec_from_file_location("mutation_catalogs",
+                                                        ROOT / "tests" / "common" / "mutation" / "catalogs.py")
+mutation_catalogs = importlib.util.module_from_spec(_CATALOGS_SPEC)
+_CATALOGS_SPEC.loader.exec_module(mutation_catalogs)
 
 # How many commits before a pull request head the reuse check examines beside
 # the head itself; past it, L1 simply runs again.
@@ -43,7 +52,7 @@ class Scope:
 
 
 def is_documentation(path: str) -> bool:
-    return any(path.startswith(root) for root in DOCUMENTATION_ROOTS)
+    return any(path.startswith(root) for root in DOCUMENTATION_ROOTS) and not mutation_catalogs.is_catalog(path)
 
 
 def docs_only(paths) -> bool:

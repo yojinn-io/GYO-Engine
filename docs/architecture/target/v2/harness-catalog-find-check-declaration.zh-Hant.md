@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-harness-catalog-find-check -->
 # 事前宣告：突變清單的 `find` 在 head 剛好一次的檢查（`harness-catalog-find-check`，2026-12-22）
 
-狀態：修訂 1（主會話審過初稿，12-22；修訂見第 18 節），等使用者核准動工。行號以 master `c03511856` 為準。改 L1 的判定，規則類（`tests/common/mutation/`、`build/ci/`、`tests/common/*/run_mutations.py`）：合併等使用者說「合併」。
+使用者 2026-12-22 核准動工並定 Q1-B、Q2-A（原話「照建議，Q1 選 B、Q2 選 A，核准動工」；主會話轉，依據修訂 2 `7199446ec`）。修訂見第 18 節。行號以 master `c03511856` 為準。改 L1 的判定，規則類（`tests/common/mutation/`、`build/ci/`、`tests/common/*/run_mutations.py`）：合併等使用者說「合併」。
 
 ## 0. 出處與核心
 
@@ -301,3 +301,7 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 
 - 不是 UTF-8 的 blob 要失敗、寫出檔名，不跳過：第 3 節代價 (iii) 之後加一段；10.1 的單元測試加一條；10.4 加 `cf-not-utf8-skipped`。估時不變。
 
+### 動工前核准（2026-12-22）
+
+- 使用者原話：「照建議，Q1 選 B、Q2 選 A，核准動工」（主會話轉）。依據：修訂 2（`7199446ec`）。
+- Q1-B：`ci_scope` 不把清單當文件（第 6 節、10.2）。Q2-A：`authority_scan` 改 repo 根目錄基準（第 5 節、10.3）。
