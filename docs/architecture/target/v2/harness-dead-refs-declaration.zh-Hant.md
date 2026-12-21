@@ -40,6 +40,7 @@
 - 舊節號：`git grep -l -P 'AGENTS(\.md)?\s?§\s?(1[0-6]|[5-9])(?![0-9])'`，命中 322 檔（正例：`tests/common/mutation/README.md:3` 的 §14.5 有命中）。現行 AGENTS 只有 §1～§4。
 - 路徑：範圍內每個反引號與 markdown 連結裡的路徑，對樹上的路徑與相對於該檔的路徑檢查存在（腳本放 scratchpad，不進 repo）。命中多數是相對名稱或範例（`games.csv`、`gyo.ui`、`YYYY_MM_DD_…`），逐條看過；真的斷的只有下表的 `docs/architecture/README.md` 三處，`apps/`、`engine/config` 等在健檢 README 裡是「檢查什麼」的說明，不是連結。
 - 冷庫索引 `docs/cold-index.tsv`（方案 10.9）還不存在，不適用。
+  - 2026-12-21 起（`harness-cold-store`）：引用的路徑在工作樹或在 `docs/cold-index.tsv` 裡都算有效，兩者都沒有才算斷參照；用 `python3 tools/cold_lookup.py --check <路徑>...` 判（印出兩邊都沒有的路徑）。抽取哪些字串算路徑，仍照上一項逐條看。
 - **補掃（12-20 敵對式檢查 S1、S2）**：方案的掃描式漏兩種——`AGENTS.md` 與 `§` 之間有反引號（改用 `AGENTS(\.md)?`?\s*§`，正例 `checkup/documentation/README.md:17`），以及 §1～§4 的舊引用（節號仍存在、意思已換）。範圍內的檔逐條看過 §1～§4 的引用，補了 X10、X11。
 - **範圍說明（敵對式檢查 S4）**：`docs/architecture/README.md` 那列在方案第 3 節標 `process-doc`，但第 1 表 M3 與本卡 brief 把它的斷參照交給本批。本批只改 `:5`、`:64`、`:75` 三處與「Updated」行；固定節的新增仍留 `process-doc`。檔案由圖書管理員持有，改動由主會話轉告。
 

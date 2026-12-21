@@ -313,6 +313,21 @@ class DocumentTests(WorkspaceTest):
         self.assertFalse(any("has one" in finding for finding in findings))
 
 
+    def status_findings(self, lines):
+        handoff = local_check.SETTINGS["documents"]["handoff"]
+        self.ws.write(handoff, "# HANDOFF\n\n## 現況\n\n" + "".join(f"- item {n}\n" for n in range(lines))
+                      + "\n## 決定\n\n- not counted\n")
+        self.ws.commit("status")
+        return [finding for finding in local_check.document_findings(self.ws.repository, "HEAD", "HEAD")
+                if finding.startswith(handoff)]
+
+    def test_the_status_at_its_limit_passes(self):
+        self.assertEqual([], self.status_findings(40))
+
+    def test_the_status_one_line_over_its_limit_is_reported(self):
+        self.assertEqual(1, len(self.status_findings(41)))
+
+
 class ResidentTests(WorkspaceTest):
     """The resident rules: the rules file alone stays short, and with its imports it does not grow."""
 

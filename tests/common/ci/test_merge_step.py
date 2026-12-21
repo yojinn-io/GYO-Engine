@@ -227,13 +227,18 @@ class MilestoneTests(unittest.TestCase):
 
 
 class ColdStoreTests(unittest.TestCase):
-    def test_a_missing_cold_store_is_skipped(self):
+    def test_a_missing_cold_store_is_an_error(self):
         repo = Repository()
         self.addCleanup(repo.close)
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            self.assertEqual(0, merge_step.main(["--root", str(repo.root), "cold-store", "v8-x"]))
-        self.assertIn("has not landed", output.getvalue())
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(1, merge_step.main(["--root", str(repo.root), "cold-store", "v8-x"]))
+
+    def test_a_failing_cold_store_is_an_error(self):
+        repo = Repository()
+        self.addCleanup(repo.close)
+        repo.write("tools/cold_store.py", "import sys\nsys.exit(1)\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(1, merge_step.main(["--root", str(repo.root), "cold-store", "v8-x"]))
 
     def test_the_cold_store_is_called_with_the_batch(self):
         repo = Repository()

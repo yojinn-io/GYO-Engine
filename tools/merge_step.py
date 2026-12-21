@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The mechanical parts of the main session's merge step. Read-only: it never merges and never writes the HANDOFF.
+"""The mechanical parts of the main session's merge step. It never merges, never commits and never writes the HANDOFF.
 
 ``rule-class``  whether a change may be merged under the standing permission, or waits for the user (exit 3).
 ``milestone``   how many merged pull requests changed programs since the last milestone (exit 3 when one is due).
-``cold-store``  move a finished batch's documents to the cold store, once that tool exists.
+``cold-store``  move a finished batch's documents to the cold store (tools/cold_store.py move): the removal and the
+                index are staged for the main session to commit with the batch's HANDOFF row.
 
 Exit 0 and 3 are verdicts; anything else (1 for an unexpected error, 2 for wrong arguments) is not.
 """
@@ -170,10 +171,7 @@ def run_milestone(root: Path, arguments) -> int:
 
 def run_cold_store(root: Path, arguments) -> int:
     store = root / "tools" / "cold_store.py"
-    if not store.exists():
-        print("cold-store has not landed yet: skipped")
-        return 0
-    # Any failure of the store is an error, never a verdict.
+    # Any failure of the store, a missing store included, is an error, never a verdict.
     return 1 if subprocess.run([sys.executable, str(store), "move", arguments.batch], cwd=root).returncode else 0
 
 
