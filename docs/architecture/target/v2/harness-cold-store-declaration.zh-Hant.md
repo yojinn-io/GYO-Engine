@@ -74,7 +74,7 @@ v8-arch-gyo2-harness-hooks	docs/architecture/target/v2/harness-hooks-declaration
 ### 2.5 一次性搬家（腳本與名單草稿；分類由圖書管理員定）
 
 - **名單草稿**：主 checkout `build/evidence/v8-arch-gyo2-harness-cold-store/migration-draft.tsv`，欄位：路徑、建議代號、建議（移／留／拿不準）、理由。範圍：`docs/` 底下的 md，不含任何 HANDOFF（決定列不進冷庫）、不含 `harness-*`、不含 `scripts/`、`mutations*.json` 與非 md、不含被程式或建置檔引用的檔（`git grep` 程式與建置檔）、不含進行中的卡引用的檔。
-  - **進行中的卡引用的檔**（主會話核准時定）：(a) 開著的 PR（核准時：#518、#429、#558、#559），以 `gh pr list` 取，以它們的批次代號和 PR 改到的檔為準；(b) HANDOFF〈現況〉提到的檔。這兩類建議「留」。名單草稿寫明 PR 清單取的時間點。
+  - **進行中的卡引用的檔**（主會話核准時定）：開著的 PR 改到的檔（核准時：#518、#429、#558、#559），以 `gh pr list` 取，以它們的批次代號和 PR 改到的檔為準；以及 HANDOFF〈現況〉提到的檔。這兩類建議「留」。名單草稿寫明 PR 清單取的時間點。
   - `rebuild-batch-plan.zh-Hant.md`〈後續小事〉裡還沒劃掉的列引用到的檔：標成「留」，另列一張清單，不算進「拿不準」。
   - 判準照方案 10.9：代號對到的 PR 已合併、而且沒有其他進行中的卡引用，才建議「移」；拿不準的留在熱庫。
   - dev_log：代號取檔名（方案 10.9「由腳本依目錄補上標記（代號取檔名）」）。
