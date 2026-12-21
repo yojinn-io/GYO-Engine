@@ -692,11 +692,12 @@ python() { printf '%s\\n' "$@" > python-arguments; }
             self.fail("Bash is required by the Ubuntu CI gate")
         gate = job_block(self.quick, "gate")
         self.assertRegex(gate, r"(?m)^    name: CI gate$")
-        self.assertRegex(gate, r"(?m)^    needs: \[scope, l1, quick\]$")
+        self.assertRegex(gate, r"(?m)^    needs: \[scope, catalogs, l1, quick\]$")
         # The policy below is only as good as its wiring to the real jobs.
         self.assertEqual(env_block(gate, 8), {
             "SCOPE_RESULT": "${{ needs.scope.result }}",
             "SCOPE_REASON": "${{ needs.scope.outputs.reason }}",
+            "CATALOGS_RESULT": "${{ needs.catalogs.result }}",
             "RUN_L1": "${{ needs.scope.outputs.run_l1 }}",
             "RUN_QUICK": "${{ needs.scope.outputs.run_quick }}",
             "L1_RESULT": "${{ needs.l1.result }}",
@@ -712,20 +713,44 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         outcomes = ("success", "failure", "cancelled", "skipped")
         selections = ("true", "false", "")
         accepted = {("true", "success"), ("false", "skipped")}
-        cases = [(scope, ("true", "success"), ("true", "success")) for scope in outcomes]
-        cases.append(("failure", ("false", "skipped"), ("false", "skipped")))
+        cases = [(scope, "success", ("true", "success"), ("true", "success")) for scope in outcomes]
+        cases.append(("failure", "success", ("false", "skipped"), ("false", "skipped")))
         tiers = list(itertools.product(selections, outcomes))
-        cases += [("success", tier, ("false", "skipped")) for tier in tiers]
-        cases += [("success", ("true", "success"), tier) for tier in tiers]
-        for scope, (run_l1, l1), (run_quick, quick) in cases:
-            with self.subTest(scope=scope, l1=(run_l1, l1), quick=(run_quick, quick)):
-                environment = dict(os.environ, SCOPE_RESULT=scope, SCOPE_REASON="fixture",
+        cases += [("success", "success", tier, ("false", "skipped")) for tier in tiers]
+        cases += [("success", "success", ("true", "success"), tier) for tier in tiers]
+        # The catalog check is never deselected: only its success passes, both
+        # when every tier runs and when a documentation-only change skips them.
+        for tier in (("true", "success"), ("false", "skipped")):
+            cases += [("success", catalogs, tier, tier) for catalogs in outcomes]
+        for scope, catalogs, (run_l1, l1), (run_quick, quick) in cases:
+            with self.subTest(scope=scope, catalogs=catalogs, l1=(run_l1, l1), quick=(run_quick, quick)):
+                environment = dict(os.environ, SCOPE_RESULT=scope, SCOPE_REASON="fixture", CATALOGS_RESULT=catalogs,
                                    RUN_L1=run_l1, L1_RESULT=l1, RUN_QUICK=run_quick, QUICK_RESULT=quick,
                                    GITHUB_STEP_SUMMARY="/dev/null")
                 result = subprocess.run([bash, "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script],
                                         env=environment, text=True, capture_output=True, timeout=10, check=False)
-                expected = scope == "success" and (run_l1, l1) in accepted and (run_quick, quick) in accepted
+                expected = (scope == "success" and catalogs == "success"
+                            and (run_l1, l1) in accepted and (run_quick, quick) in accepted)
                 self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
+
+    def test_catalog_find_check_runs_on_every_event_at_the_tested_commit(self):
+        catalogs = job_block(self.quick, "catalogs")
+        # Documentation-only events skip L1, so this job alone sees a change to a
+        # file a catalog entry names there; nothing may deselect or soften it.
+        self.assertNotRegex(catalogs, r"(?m)^    (needs|if|permissions|continue-on-error):")
+        self.assertRegex(catalogs, r"(?m)^    runs-on: ubuntu-24\.04$")
+        checkout = step_using(catalogs, "actions/checkout")
+        self.assertIn("ref: ${{ github.sha }}", checkout)
+        self.assertIn("persist-credentials: false", checkout)
+        steps = steps_of(catalogs)
+        tests = step_with(catalogs, "test_catalog_finds.py")
+        check = step_with(catalogs, "catalog_finds.py\n")
+        self.assertLess(steps.index(tests), steps.index(check))
+        self.assertIn("run: python -B -m unittest discover -s tests/common/mutation -p test_catalog_finds.py -v", tests)
+        self.assertIn("run: python -B tests/common/mutation/catalog_finds.py\n", check)
+        help_text = subprocess.run([sys.executable, "-B", str(ROOT / "tests/common/mutation/catalog_finds.py"), "--help"],
+                                   text=True, capture_output=True, timeout=30, check=False)
+        self.assertEqual(help_text.returncode, 0, help_text.stderr)
 
     def test_l1_builds_every_registered_product_once_per_platform_without_packaging(self):
         l1 = job_block(self.quick, "l1")
@@ -1167,7 +1192,7 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         self.assertEqual(help_text.returncode, 0, help_text.stderr)
         self.assertIn("--output", help_text.stdout)
         # The gate stays the only required check and never waits for publication.
-        self.assertRegex(job_block(self.quick, "gate"), r"(?m)^    needs: \[scope, l1, quick\]$")
+        self.assertRegex(job_block(self.quick, "gate"), r"(?m)^    needs: \[scope, catalogs, l1, quick\]$")
 
     def test_trial_channel_packages_labelled_pull_requests_and_manual_runs_only(self):
         trigger = [line.strip() for line in top_level_block(self.trial, "on").splitlines()

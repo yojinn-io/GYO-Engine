@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Mutants of the clauses of harness-catalog-find-check-declaration (v8-arch-gyo2-harness-catalog-find-check): catalog_finds.py, the check that every catalog entry applies at HEAD, and ci_scope.py's rule that a mutation catalog is not documentation. Each is killed by a unit test (test_catalog_finds.py, test_ci_scope.py), never by mutation.catalogs_at_head (declaration 10.1.1 (b)). Each changes the file's size; run with -B.",
+  "description": "Mutants of the clauses of harness-catalog-find-check-declaration (v8-arch-gyo2-harness-catalog-find-check): catalog_finds.py, the check that every catalog entry applies at HEAD, and the cross-platform.yml job that runs it on every event, whose result the CI gate requires. Each is killed by a unit test (test_catalog_finds.py, test_workflow_gates.py), never by mutation.catalogs_at_head (declaration 10.1.1 (b)). Each changes the file's size; run with -B.",
   "mutants": [
     {
       "id": "cf-stale-ignored",
@@ -268,16 +268,16 @@
       ]
     },
     {
-      "id": "cs-catalog-is-docs",
-      "what": "a mutation catalog under docs/ is documentation, so L1 skips a change to it",
+      "id": "cw-gate-ignores-catalogs",
+      "what": "the CI gate passes whatever the catalog check finished as",
       "guards": [
-        "harness-catalog-find-check-declaration 6",
+        "harness-catalog-find-check-declaration 4",
         "harness-catalog-find-check-declaration 10.2"
       ],
-      "file": "build/ci/common/ci_scope.py",
-      "find": "    return any(path.startswith(root) for root in DOCUMENTATION_ROOTS) and not mutation_catalogs.is_catalog(path)\n",
-      "replace": "    return any(path.startswith(root) for root in DOCUMENTATION_ROOTS)\n",
-      "expect": "(?:FAIL|ERROR): (?:test_ready_pull_request_classification|test_a_mutation_catalog_under_docs_is_not_a_documentation_increment)",
+      "file": ".github/workflows/cross-platform.yml",
+      "find": "          if [ \"$CATALOGS_RESULT\" = success ]; then\n",
+      "replace": "          if true; then\n",
+      "expect": "(?:FAIL|ERROR): (?:test_actual_ci_gate_accepts_only_selected_successes_and_unselected_skips)",
       "command": [
         "{python}",
         "-B",
@@ -287,7 +287,123 @@
         "-s",
         "tests/common/ci",
         "-p",
-        "test_ci_scope.py"
+        "test_workflow_gates.py"
+      ]
+    },
+    {
+      "id": "cw-gate-skip-passes",
+      "what": "the CI gate passes a skipped or cancelled catalog check",
+      "guards": [
+        "harness-catalog-find-check-declaration 4",
+        "harness-catalog-find-check-declaration 10.2"
+      ],
+      "file": ".github/workflows/cross-platform.yml",
+      "find": "          if [ \"$CATALOGS_RESULT\" = success ]; then\n",
+      "replace": "          if [ \"$CATALOGS_RESULT\" != failure ]; then\n",
+      "expect": "(?:FAIL|ERROR): (?:test_actual_ci_gate_accepts_only_selected_successes_and_unselected_skips)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ]
+    },
+    {
+      "id": "cw-gate-not-wired",
+      "what": "the CI gate does not read the catalog job's result",
+      "guards": [
+        "harness-catalog-find-check-declaration 4",
+        "harness-catalog-find-check-declaration 10.2"
+      ],
+      "file": ".github/workflows/cross-platform.yml",
+      "find": "          CATALOGS_RESULT: ${{ needs.catalogs.result }}\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): (?:test_actual_ci_gate_accepts_only_selected_successes_and_unselected_skips)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ]
+    },
+    {
+      "id": "cw-gate-not-waiting",
+      "what": "the CI gate does not wait for the catalog job",
+      "guards": [
+        "harness-catalog-find-check-declaration 4",
+        "harness-catalog-find-check-declaration 10.2"
+      ],
+      "file": ".github/workflows/cross-platform.yml",
+      "find": "    needs: [scope, catalogs, l1, quick]\n",
+      "replace": "    needs: [scope, l1, quick]\n",
+      "expect": "(?:FAIL|ERROR): (?:test_actual_ci_gate_accepts_only_selected_successes_and_unselected_skips|test_snapshot_channel_publishes_only_after_a_passed_default_branch_push)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ]
+    },
+    {
+      "id": "cw-job-follows-l1",
+      "what": "the catalog job is skipped whenever L1 is",
+      "guards": [
+        "harness-catalog-find-check-declaration 4",
+        "harness-catalog-find-check-declaration 6",
+        "harness-catalog-find-check-declaration 10.2"
+      ],
+      "file": ".github/workflows/cross-platform.yml",
+      "find": "    name: Mutation catalog finds\n",
+      "replace": "    name: Mutation catalog finds\n    needs: scope\n    if: needs.scope.outputs.run_l1 == 'true'\n",
+      "expect": "(?:FAIL|ERROR): (?:test_catalog_find_check_runs_on_every_event_at_the_tested_commit)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ]
+    },
+    {
+      "id": "cw-job-check-dropped",
+      "what": "the catalog job no longer runs the check",
+      "guards": [
+        "harness-catalog-find-check-declaration 4",
+        "harness-catalog-find-check-declaration 10.2"
+      ],
+      "file": ".github/workflows/cross-platform.yml",
+      "find": "        run: python -B tests/common/mutation/catalog_finds.py\n",
+      "replace": "        run: python -B tests/common/mutation/catalog_finds.py --help\n",
+      "expect": "(?:FAIL|ERROR): (?:test_catalog_find_check_runs_on_every_event_at_the_tested_commit)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
       ]
     }
   ]
