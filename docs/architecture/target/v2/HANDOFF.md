@@ -18,6 +18,7 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 - **其他已合併**：#561 Windows CRT 複製的競爭條件（同一產品的多個 target 平行寫同一個執行時檔；`GyoRuntimeDeployment.cmake` 的 CRT、`--native`、`--runtime` 三處加順序，測試 `cmake.RuntimeDeployment`）。起因：#556 合併後的 push run 50717992076 Windows 偶發失敗；同 run 的 macOS 失敗是 runner 連不上 codeload.github.com。 #563、#564、#565：標號格式（決定 `-1221-label-format`，本文在 `card-flow.zh-Hant.md` 第 2 節）。 #570：常駐文件的漢字標號換成固定格式。
 - **push 關卡**：只提示、不擋（`gate.blocking=false`）。Linux 段有 ccache 後熱建置 283 s（冷建置 1844 s 只在快取清空時）；Mac 新工作樹首次建置還沒量，改擋與否見批次表〈後續小事〉「Mac 的 ccache base_dir」。文件段已改成會擋（記成不通過）。
 - **Linux 主機**：空；只留常駐的 `gyo-ccache`。12-21 刪了已合併的 4 個分支的本機檢查 volume（各約 17.6 GB）；這些是本機檢查的快取，磁碟不夠時本來就會刪最久沒用的（`local_check.py` 的 `make_room`），合併後主會話可順手刪。主會話排程。
+- **分支與工作樹的清理**（12-21 使用者核准）：遠端只留 `master`、`gyo2`（受保護、鎖定，使用者定留著）與 #518、#429 的分支；已合併的遠端分支 36 條、本地分支約 365 條、已封存卡片的工作樹 6 棵已刪。只在本地、master 文件又引用其 commit 的分支，以及沒合併也沒 PR 的舊分支，共 9 條，推成 tag `archive/<分支名>` 後刪（例：狀態機宣告修訂 8 引用的 `claude/gyo2-state-machine-520d19` 25c3949b → `archive/gyo2-state-machine-520d19`）；文件裡寫的分支名找不到時，先查同名的 `archive/` tag。
 - **合併**：照 `card-flow.zh-Hant.md` 第 5 節（第 1 步：rule-class＋文件段 0 條）；規則類每次等使用者「合併」；合併後主會話工作樹與主 checkout 都跟上 origin/master。卡片工作樹裡的證據，合併前由主會話複製到主 checkout（`-1221-evidence-copy-before-merge`）。
 - **等使用者的**：目前沒有。
 
