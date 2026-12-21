@@ -13,8 +13,10 @@ from the diff of a base and a head:
          has them, else by its "cases" filters as doctest matches them; a command check by the executables, case
          filters, ctest names and repository paths it names
   auto   a mutant generated on a changed line of a source under test (one per line, the operator table of the
-         language its extension names; C and C++ for now), run against the test executable of the same file's catalog mutants, else the most focused
-         (fewest dependencies) of those the build says depend on the file; never written to a catalog
+         language its extension names), run the way that language's tests run: C and C++ against the test executable
+         of the same file's catalog mutants, else the most focused (fewest dependencies) of those the build says
+         depend on the file; Python by the most focused unittest command of the build's tests whose test modules
+         import it; never written to a catalog, and chosen again like a catalog mutant when its test changes
 Which test executable holds a file, and which depends on a library, comes from the build itself: the CMake File API
 (codemodel-v2) of a build directory configured at the head. A file this platform does not build is listed, not
 guessed; a changed source no test executable depends on is listed, not an error. What cannot be resolved (a find not
@@ -29,17 +31,22 @@ branch already ran on the same platform at an earlier head P (killed, or survive
 not select again keeps that result and is not run.
 """
 import argparse
+import ast
 import bisect
 import collections
 import dataclasses
+import fnmatch
 import functools
 import hashlib
+import io
 import json
 import math
 import os
 import re
 import subprocess
 import sys
+import tokenize
+import typing
 from pathlib import Path
 
 import find_replace
@@ -56,11 +63,19 @@ AUTO = "auto"
 DESCRIPTIVE = ("what", "note", "ran_as")
 CXX = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inl", ".ipp", ".mm")
 LINE, ENTRY, TEST, GENERATED, CLAUSE = "line", "entry", "test", "auto", "clause"
-OPERATORS = ("relational", "logical", "arithmetic", "constant", "return")
 REQUIRED = {"cap_per_file": int, "line_share": float, "counted_extensions": list, "counted_names": list,
             "fixture_ignored_extensions": list, "fixture_ignored_names": list, "operator_order": list,
             "usefulness_threshold": int, "auto_timeout": int, "test_directory_names": list,
             "document_directories": list}
+
+
+class Reason(typing.NamedTuple):
+    """Why a mutant was chosen: its source (LINE, ENTRY, TEST, GENERATED or CLAUSE) and what it met there."""
+    kind: str
+    detail: str
+
+    def __str__(self):
+        return f"{self.kind}: {self.detail}"
 
 
 class Unresolved(Exception):
@@ -72,17 +87,19 @@ class Unresolved(Exception):
 
 
 def settings(path=SETTINGS):
-    """select.json, checked once: every value there, of its type, and only operators the generator knows."""
+    """select.json, checked once: every value there, of its type, and only operators a language knows."""
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     return checked_settings(data, path)
 
 
 def checked_settings(data, where="settings"):
+    # bool is an int to isinstance; a setting of true is no number.
     problems = [f"{name} is missing or not a {kind.__name__}" for name, kind in REQUIRED.items()
-                if not isinstance(data.get(name), (kind, int) if kind is float else kind)]
+                if isinstance(data.get(name), bool)
+                or not isinstance(data.get(name), (kind, int) if kind is float else kind)]
     if not problems:
-        unknown = sorted(set(data["operator_order"]) - set(OPERATORS))
-        problems += [f"operator_order names operators the generator does not know: {', '.join(unknown)}"] if unknown else []
+        unknown = sorted(set(data["operator_order"]) - known_operators())
+        problems += [f"operator_order names operators no language knows: {', '.join(unknown)}"] if unknown else []
         problems += [] if data["cap_per_file"] >= 1 else ["cap_per_file is below 1"]
         problems += [] if 0 <= data["line_share"] <= 1 else ["line_share is not between 0 and 1"]
         problems += [] if data["usefulness_threshold"] >= 1 else ["usefulness_threshold is below 1"]
@@ -109,6 +126,8 @@ class Repository:
         self.blob = functools.cache(self._blob)
         self.catalogs = functools.cache(self._catalogs)
         self.includes = functools.cache(self._includes)
+        # What a language object reads of a commit once, by (its name, commit).
+        self.memo = {}
 
     def __enter__(self):
         return self
@@ -429,11 +448,17 @@ def same_path(path):
     return os.path.normcase(os.path.normpath(path))
 
 
+def same(path):
+    """A path as this system compares them, with forward slashes (a drive letter's case does not count on Windows)."""
+    return os.path.normcase(str(path)).replace("\\", "/")
+
+
 class BuildModel:
     """The targets of a configured build and the executables its tests run."""
 
-    def __init__(self, targets, tests=(), extra_tests=()):
+    def __init__(self, targets, tests=(), extra_tests=(), root=None):
         self.targets = {t.name: t for t in targets}
+        self.root = root  # the checkout it was configured from: the tests' commands name its files by absolute path
         self.tests = list(tests)  # [(ctest name, command)]
         built = {same_path(a): n for n, t in self.targets.items() if t.kind == "EXECUTABLE" for a in t.artifacts}
         # A test runs the executable its command starts with, and one it names in an argument (a script that drives a
@@ -454,8 +479,7 @@ class BuildModel:
 
     def with_tests(self, names):
         """The model with `names` (catalog targets) counted as test executables too."""
-        model = BuildModel(self.targets.values(), self.tests, set(self.test_executables) | set(names))
-        return model
+        return BuildModel(self.targets.values(), self.tests, set(self.test_executables) | set(names), self.root)
 
     def reach(self, target):
         """How many targets `target` depends on, directly or not: the fewer, the more focused a test executable is."""
@@ -559,7 +583,7 @@ def parse_reply(build, root):
         targets.append(Target(data["name"], data["type"], data["paths"]["source"], frozenset(sources),
                               frozenset(by_id[d["id"]] for d in data.get("dependencies", []) if d["id"] in by_id),
                               artifacts))
-    return BuildModel(targets, ctest_tests(build))
+    return BuildModel(targets, ctest_tests(build), root=root)
 
 
 ADD_TEST = re.compile(r"^\s*add_test\((.*)\)\s*$", re.M)
@@ -685,12 +709,27 @@ class CxxOperators:
         return found
 
 
+@dataclasses.dataclass(frozen=True)
+class Run:
+    """How the generated mutants of a file run: the fields their entries carry for the runner ({"target": T} or
+    {"command": [...]}), the platforms they run on (None: every one), and what they run when that lies outside the
+    test directories (listed, not an error)."""
+    fields: dict
+    platforms: list = None
+    outside: str = None
+
+
+# What target_of gives for a file this platform's build does not build (listed, not run).
+NOT_BUILT = "not built"
+
+
 class Cxx:
-    """C and C++: what the selection asks of a language (Q9-A, user 12-21). The four places a language answers
-    differently are its interface: the operator table of its lines, which of its lines are code, whether a file is
-    test code, and which test executable a generated mutant of a file runs. Another language (Python first) adds one
-    such object to LANGUAGES; how its tests map to a test command is its own card's question."""
+    """C and C++: what the selection asks of a language (Q9-A, user 12-21; Q1-A, user 12-22). The places a language
+    answers differently are its interface: the operator table of its lines, which of its lines are code, whether a
+    file is test code, how a generated mutant of a file runs, and which test files a command loads. The cases of a C
+    and C++ test (doctest's, through the includes) the selection still reads itself (Q9-A's least version)."""
     extensions = CXX
+    operator_names = (*CxxOperators.CLASSES, "return")
 
     def claims(self, path):
         return path.endswith(self.extensions)
@@ -713,8 +752,9 @@ class Cxx:
         return is_test_path(path, chooser.test_names)
 
     def target_of(self, chooser, path):
-        """The test executable a generated mutant of path runs, and the platforms of its file's catalog mutants
-        (None, None: no test runs it; False, None: this platform does not build it)."""
+        """The Run of a generated mutant of path: the test executable of its file's catalog mutants (with their
+        platforms, when they all name the same), else the most focused one that depends on what builds it; None when
+        no test executable does, NOT_BUILT when this platform's build does not build it."""
         catalog_targets = collections.Counter()
         platforms = set()
         for mutants in chooser.at_head.values():
@@ -723,25 +763,405 @@ class Cxx:
                 if mutant.get("file") == path and mutant.get("target") in chooser.model.targets:
                     catalog_targets[mutant["target"]] += 1
                     platforms.add(tuple(mutant.get("platforms") or ()))
-        shared = list(platforms.pop()) if len(platforms) == 1 and () not in platforms else None
         if catalog_targets:
-            return min(catalog_targets, key=lambda t: (-catalog_targets[t], t)), shared
-        held = chooser.holders(path)
-        if not held:
-            return False, None
-        tests = set().union(*(chooser.model.test_executables_of(t) for t in held))
-        # The most focused of them, as cargo-mutants runs the tests of the file's own package; then by name, so the
-        # choice is the same every time (Q5-A, main session 12-21: by name alone chose an application's smoke run
-        # for 378 of 595 files).
-        return (min(tests, key=lambda t: (chooser.model.reach(t), t)), None) if tests else (None, None)
+            target = min(catalog_targets, key=lambda t: (-catalog_targets[t], t))
+            shared = list(platforms.pop()) if len(platforms) == 1 and () not in platforms else None
+        else:
+            held = chooser.holders(path)
+            if not held:
+                return NOT_BUILT
+            tests = set().union(*(chooser.model.test_executables_of(t) for t in held))
+            if not tests:
+                return None
+            # The most focused of them, as cargo-mutants runs the tests of the file's own package; then by name, so
+            # the choice is the same every time (Q5-A, main session 12-21: by name alone chose an application's
+            # smoke run for 378 of 595 files).
+            target, shared = min(tests, key=lambda t: (chooser.model.reach(t), t)), None
+        inside = is_test_path(chooser.model.targets[target].directory + "/", chooser.test_names)
+        return Run({"target": target}, shared, None if inside else target)
+
+    def tests_run_by(self, chooser, command):
+        """None: a C or C++ test is an executable ({exe:NAME}), whose cases the selection reads itself."""
+        return None
 
 
-LANGUAGES = (Cxx(),)
+# ---- Python ---------------------------------------------------------------------------------------------------------
+
+def concatenates(node):
+    """Whether a + is a concatenation: a string, bytes or f-string literal, or a list or tuple display, on a side."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return concatenates(node.left) or concatenates(node.right)
+    return isinstance(node, (ast.JoinedStr, ast.List, ast.Tuple, ast.ListComp)) or (
+        isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)))
+
+
+def main_guard(test):
+    """Whether an if's test is `__name__ == "__main__"`: never true when a test imports the module."""
+    return (isinstance(test, ast.Compare) and isinstance(test.left, ast.Name) and test.left.id == "__name__"
+            and len(test.ops) == 1 and isinstance(test.ops[0], ast.Eq)
+            and isinstance(test.comparators[0], ast.Constant) and test.comparators[0].value == "__main__")
+
+
+def python_parsed(text):
+    """(syntax tree, tokens) of a Python source, or None when it does not parse."""
+    try:
+        return ast.parse(text), list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (SyntaxError, ValueError, tokenize.TokenError):
+        return None
+
+
+class PythonOperators:
+    """The operator table of Python sources (harness proposal 10.3's five classes), read from the syntax tree, as
+    mutmut (libcst) and cosmic-ray (parso) do, so strings and comments are never changed and `for x in` is no
+    comparison. Each operator becomes its one counterpart, as in mutmut's _operator_mapping and _keyword_mapping:
+    one mutant per line, the first that applies in the order of `order`. A + or - next to a string, bytes or f-string
+    literal or a list or tuple display (concatenation) is left alone; a 0, 1, True or False a plain assignment writes
+    is demoted (taken only when nothing else on the line applies, and ranked last); the lines of an assert, an
+    import, a decorator and the `if __name__ == "__main__":` guard get none."""
+    NAMES = ("relational", "logical", "arithmetic", "constant", "return")
+    COMPARE = {ast.Lt: ("<", "<="), ast.LtE: ("<=", "<"), ast.Gt: (">", ">="), ast.GtE: (">=", ">"),
+               ast.Eq: ("==", "!="), ast.NotEq: ("!=", "=="), ast.Is: ("is", "is not"), ast.IsNot: ("is not", "is"),
+               ast.In: ("in", "not in"), ast.NotIn: ("not in", "in")}
+    BOOLEAN = {ast.And: ("and", "or"), ast.Or: ("or", "and")}
+    ARITHMETIC = {ast.Add: ("+", "-"), ast.Sub: ("-", "+")}
+
+    def __init__(self, order):
+        self.order = list(order)
+
+    @staticmethod
+    def skipped(tree):
+        rows = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Assert, ast.Import, ast.ImportFrom)):
+                rows.update(range(node.lineno, node.end_lineno + 1))
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                for decorator in node.decorator_list:
+                    rows.update(range(decorator.lineno, decorator.end_lineno + 1))
+            elif isinstance(node, ast.If) and main_guard(node.test):
+                rows.update(range(node.test.lineno, node.test.end_lineno + 1))
+        return rows
+
+    def candidates(self, tree, tokens, lines):
+        """{line: [(operator, first column, end column, replacement, demoted)]}, columns in characters."""
+        tokens = [t for t in tokens if t.type in (tokenize.OP, tokenize.NAME, tokenize.NUMBER)]
+        starts = [t.start for t in tokens]
+        at = {t.start: t for t in tokens}
+
+        def column(row, offset):  # ast counts UTF-8 bytes, tokenize characters
+            return len(lines[row - 1].encode("utf-8")[:offset].decode("utf-8", errors="ignore"))
+
+        def start(node):
+            return node.lineno, column(node.lineno, node.col_offset)
+
+        def end(node):
+            return node.end_lineno, column(node.end_lineno, node.end_col_offset)
+
+        def operator(after, before, words):
+            """The first and last token of the words between two places, or None."""
+            index, between = bisect.bisect_left(starts, after), []
+            while index < len(tokens) and tokens[index].start < before:
+                between.append(tokens[index])
+                index += 1
+            strings = [t.string for t in between]
+            for first in range(len(between) - len(words) + 1):
+                if strings[first:first + len(words)] == list(words):
+                    return between[first], between[first + len(words) - 1]
+            return None
+
+        found = collections.defaultdict(list)
+        skipped = self.skipped(tree)
+
+        def add(name, first, last, replacement, demoted=False):
+            if first and last and first.start[0] == last.end[0] and first.start[0] not in skipped:
+                found[first.start[0]].append((name, first.start[1], last.end[1], replacement, demoted))
+
+        written = {id(node.value) for node in ast.walk(tree)
+                   if isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Constant)}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Compare):
+                left = node.left
+                for op, right in zip(node.ops, node.comparators):
+                    text, swapped = self.COMPARE[type(op)]
+                    add("relational", *(operator(end(left), start(right), text.split()) or (None, None)), swapped)
+                    left = right
+            elif isinstance(node, ast.BoolOp):
+                text, swapped = self.BOOLEAN[type(node.op)]
+                for left, right in zip(node.values, node.values[1:]):
+                    add("logical", *(operator(end(left), start(right), [text]) or (None, None)), swapped)
+            elif isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+                found_not = operator(start(node), start(node.operand), ["not"])
+                if found_not and found_not[0].start[0] == node.operand.lineno and found_not[0].start[0] not in skipped:
+                    # `not x` -> `x`: the keyword and the space after it go.
+                    found[found_not[0].start[0]].append(("logical", found_not[0].start[1], start(node.operand)[1], "",
+                                                         False))
+            elif isinstance(node, ast.BinOp) and type(node.op) in self.ARITHMETIC:
+                if not (concatenates(node.left) or concatenates(node.right)):
+                    text, swapped = self.ARITHMETIC[type(node.op)]
+                    add("arithmetic", *(operator(end(node.left), start(node.right), [text]) or (None, None)), swapped)
+            elif isinstance(node, ast.AugAssign) and type(node.op) in self.ARITHMETIC:
+                if not concatenates(node.value):
+                    text, swapped = self.ARITHMETIC[type(node.op)]
+                    add("arithmetic", *(operator(end(node.target), start(node.value), [text + "="]) or (None, None)),
+                        swapped + "=")
+            elif isinstance(node, ast.Constant) and (isinstance(node.value, bool) or (
+                    type(node.value) is int and node.value in (0, 1))):
+                token = at.get(start(node))
+                swapped = {"True": "False", "False": "True", "0": "1", "1": "0"}.get(token.string if token else "")
+                if swapped:
+                    add("constant", token, token, swapped, id(node) in written)
+            elif isinstance(node, ast.Return) and node.value is not None and node.value.lineno == node.value.end_lineno \
+                    and not (isinstance(node.value, ast.Constant) and node.value.value is None):
+                row = node.value.lineno
+                if row not in skipped:
+                    found[row].append(("return", start(node.value)[1], end(node.value)[1], "None", False))
+        return found
+
+    def mutants(self, text):
+        """{line number: (operator, replacement line, demoted)} of the lines of text a mutant can be made on."""
+        parsed = python_parsed(text)
+        if parsed is None:
+            return {}
+        lines = text.split("\n")
+        result = {}
+        for row, candidates in self.candidates(*parsed, lines).items():
+            raw, first = lines[row - 1], None
+            for name in self.order:
+                for operator, begin, finish, replacement, demoted in sorted(c for c in candidates if c[0] == name):
+                    candidate = (name, raw[:begin] + replacement + raw[finish:], demoted)
+                    if not demoted:
+                        result[row] = candidate
+                        break
+                    first = first or candidate
+                if row in result:
+                    break
+            if row not in result and first:
+                result[row] = first
+        return result
+
+
+def python_code_lines(text):
+    """The line numbers of a Python source that hold something besides comments, white space and docstrings (none
+    when it does not parse)."""
+    parsed = python_parsed(text)
+    if parsed is None:
+        return set()
+    tree, tokens = parsed
+    documents = set()
+    for node in ast.walk(tree):
+        body = getattr(node, "body", None)
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and body and isinstance(
+                body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+            documents.update(range(body[0].lineno, body[0].end_lineno + 1))
+    blank = (tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT, tokenize.DEDENT, tokenize.ENCODING,
+             tokenize.ENDMARKER)
+    rows = set()
+    for token in tokens:
+        if token.type not in blank:
+            rows.update(range(token.start[0], token.end[0] + 1))
+    return rows - documents
+
+
+def python_imports(repository, commit):
+    """{path: the repository .py files it imports} of the Python files at commit. A module resolves as an include
+    does: in the importing file's directory first, else to every file whose path ends with it (tests put directories
+    such as build/ci/common on sys.path, which is not followed)."""
+    files = sorted(p for p in repository.files(commit) if p.endswith(".py"))
+    present = set(files)
+    by_suffix = collections.defaultdict(set)
+    for path in files:
+        parts = path.split("/")
+        for start in range(len(parts)):
+            by_suffix["/".join(parts[start:])].add(path)
+    graph = {}
+    for path in files:
+        try:
+            tree = ast.parse(repository.text(commit, path) or "")
+        except (SyntaxError, ValueError):
+            graph[path] = set()
+            continue
+        here = path.rsplit("/", 1)[0] if "/" in path else ""
+        names = []  # (the package directory of a relative import, or None; the dotted module)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names += [(None, alias.name) for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = None
+                if node.level:
+                    base = here
+                    for _ in range(node.level - 1):
+                        base = base.rsplit("/", 1)[0] if "/" in base else ""
+                module = node.module or ""
+                names += [(base, module)] if module else []
+                names += [(base, f"{module}.{alias.name}" if module else alias.name) for alias in node.names]
+        imported = set()
+        for base, dotted in names:
+            relative = dotted.replace(".", "/")
+            candidates = (relative + ".py", relative + "/__init__.py")
+            if base is not None:
+                imported |= {f"{base}/{c}".lstrip("/") for c in candidates} & present
+                continue
+            local = {f"{here}/{c}".lstrip("/") for c in candidates} & present
+            imported |= local or set().union(*(by_suffix.get(c, set()) for c in candidates))
+        graph[path] = imported - {path}
+    return graph
+
+
+def python_command(command, relative):
+    """What a command runs under Python: ("discover", start directory, pattern) for unittest discover, ("script",
+    path) for a script, or None for no Python command or one that runs neither. relative(part) is the repository path
+    a path part names, or None."""
+    if not command or not (command[0] == "{python}" or Path(command[0]).name.lower().startswith("python")):
+        return None
+    at = 1
+    while at < len(command) and command[at].startswith("-") and command[at] not in ("-m", "-c"):
+        at += 2 if command[at] in ("-X", "-W") else 1
+    if at >= len(command) or command[at] == "-c":
+        return None
+    if command[at] != "-m":
+        return "script", relative(command[at])
+    if command[at + 1:at + 3] != ["unittest", "discover"]:
+        return None
+    options, positional, rest, index = {}, [], command[at + 3:], 0
+    while index < len(rest):
+        if rest[index] in ("-s", "--start-directory", "-p", "--pattern", "-t", "--top-level-directory"):
+            options[rest[index].lstrip("-")[0]] = rest[index + 1] if index + 1 < len(rest) else ""
+            index += 2
+        else:
+            positional += [] if rest[index].startswith("-") else [rest[index]]
+            index += 1
+    start = options.get("s") or (positional[0] if positional else ".")
+    pattern = options.get("p") or (positional[1] if len(positional) > 1 else "test*.py")
+    return "discover", relative(start), pattern
+
+
+class Python:
+    """Python: the same places as Cxx. A test is a unittest module (test*.py, or what a test's discover pattern
+    loads) or a helper only such modules import; a generated mutant runs the most focused of the build's unittest
+    discover tests whose modules import the file, as the runner runs a command."""
+    extensions = (".py",)
+    operator_names = PythonOperators.NAMES
+
+    def claims(self, path):
+        return path.endswith(self.extensions)
+
+    def operators(self, order):
+        return PythonOperators(order)
+
+    def code_lines(self, text):
+        return python_code_lines(text)
+
+    @staticmethod
+    def imports(chooser):
+        key = ("python imports", chooser.head)
+        if key not in chooser.repository.memo:
+            chooser.repository.memo[key] = python_imports(chooser.repository, chooser.head)
+        return chooser.repository.memo[key]
+
+    @staticmethod
+    def discovered(files, start, pattern):
+        """The modules unittest discover finds under `start` (a repository directory, "" for the top) by `pattern`:
+        those in it, and in the packages (directories with __init__.py) under it."""
+        prefix = start + "/" if start else ""
+        found = set()
+        for path in files:
+            if not path.endswith(".py") or not path.startswith(prefix):
+                continue
+            parts = path[len(prefix):].split("/")
+            if fnmatch.fnmatchcase(parts[-1], pattern) and all(
+                    prefix + "/".join(parts[:depth + 1]) + "/__init__.py" in files for depth in range(len(parts) - 1)):
+                found.add(path)
+        return found
+
+    def ctest_modules(self, chooser):
+        """{test name: (its command as the runner runs it, the modules it loads)} of the build's unittest discover
+        tests: the interpreter is the runner's, with -B, and the paths are the repository's."""
+        key = ("python tests", chooser.head, id(chooser.model))
+        if key in chooser.repository.memo:
+            return chooser.repository.memo[key]
+        files = chooser.repository.files(chooser.head)
+        tests = {}
+        for name, command in chooser.model.tests:
+            parsed = python_command(command, chooser.relative)
+            if not parsed or parsed[0] != "discover" or parsed[1] is None:
+                continue
+            modules = self.discovered(files, parsed[1], parsed[2])
+            if modules:
+                flags = [part for part in command[1:command.index("-m")] if part != "-B"]
+                run = ["{python}", "-B", *flags, "-m", "unittest", "discover", "-s", parsed[1] or ".", "-p", parsed[2]]
+                tests[name] = (run + (["-v"] if "-v" in command else []), modules)
+        chooser.repository.memo[key] = tests
+        return tests
+
+    def is_test_module(self, chooser, path):
+        return fnmatch.fnmatchcase(Path(path).name, "test*.py") or any(
+            path in modules for _, modules in self.ctest_modules(chooser).values())
+
+    def is_test_source(self, chooser, path):
+        """Whether a file is test code: a test module, or a helper that only test modules import, in a test directory,
+        that no test of the build runs itself and no catalog mutant is of (a product script, a guard, is imported by
+        its own test only too)."""
+        if self.is_test_module(chooser, path):
+            return True
+        importers = {f for f, imported in self.imports(chooser).items() if path in imported}
+        if not importers or not is_test_path(path, chooser.test_names) or not all(
+                self.is_test_module(chooser, f) for f in importers):
+            return False
+        if any(python_command(command, chooser.relative) == ("script", path) for _, command in chooser.model.tests):
+            return False
+        return not any(m.get("file") == path for mutants in chooser.at_head.values() for m in mutants)
+
+    def target_of(self, chooser, path):
+        """The Run of a generated mutant of path: the unittest discover test of the build whose modules reach it
+        through imports, the most focused one (Q5-A): one with a test_<name>.py that imports it first, then the
+        fewest imports away, then the fewest modules loaded, then by name; None when no such test does."""
+        imports, own = self.imports(chooser), f"test_{Path(path).stem}.py"
+        best = None
+        for name, (command, modules) in self.ctest_modules(chooser).items():
+            hops, layer, seen = 0, set(modules), set(modules)
+            while layer and path not in layer:
+                hops += 1
+                layer = set().union(*(imports.get(m, set()) for m in layer)) - seen
+                seen |= layer
+            if path not in layer or hops == 0:
+                continue
+            key = (not any(Path(m).name == own and path in imports.get(m, ()) for m in modules), hops, len(modules),
+                   name)
+            if best is None or key < best[0]:
+                best = (key, command)
+        return Run({"command": best[1]}) if best else None
+
+    def tests_run_by(self, chooser, command):
+        """The test files a Python command loads, and the test helpers they import (a deleted one too); none for a
+        script that is no test (a guard run over the repository is the product, whose lines are the change's); None
+        for a command that is not Python's."""
+        parsed = python_command(command, chooser.relative)
+        if parsed is None:
+            return None
+        files = chooser.repository.files(chooser.head) | chooser.repository.files(chooser.base)
+        if parsed[0] == "discover":
+            loaded = self.discovered(files, parsed[1], parsed[2]) if parsed[1] is not None else set()
+        else:
+            loaded = {parsed[1]} if parsed[1] and self.is_test_source(chooser, parsed[1]) else set()
+        imports, todo = self.imports(chooser), list(loaded)
+        while todo:
+            for imported in imports.get(todo.pop(), ()):
+                if imported not in loaded and self.is_test_source(chooser, imported):
+                    loaded.add(imported)
+                    todo.append(imported)
+        return loaded
+
+
+LANGUAGES = (Cxx(), Python())
 
 
 def language_of(path):
     """The language object of a file by its extension, or None for a file nothing is generated on."""
     return next((language for language in LANGUAGES if language.claims(path)), None)
+
+
+def known_operators():
+    """The operator names some language's table has: those operator_order may name."""
+    return set().union(*(language.operator_names for language in LANGUAGES))
 
 
 def generated(path, text, lines, operators):
@@ -845,6 +1265,23 @@ class Chooser:
         self.documents = tuple(d.rstrip("/") + "/" for d in settings_["document_directories"])
         self.reachers = functools.cache(self.reachers)
         self.cases_in = functools.cache(self.cases_in)
+        # The tests' commands name files by absolute path in the checkout the build was configured from, as given or
+        # resolved (a temporary directory on Windows has a short name and a long one).
+        self.roots = sorted({same(p) for r in (repository.root, model.root) if r is not None
+                             for p in (Path(r), Path(r).resolve())}, key=len, reverse=True)
+
+    def relative(self, part):
+        """The repository path a command part names ("" for the top), or None for one outside it or a stand-in."""
+        text = part.replace("\\", "/")
+        compared = same(text)
+        # A root can be joined with a doubled slash ("<root>//assets/x").
+        root = next((r for r in self.roots if compared == r or compared.startswith(r + "/")), None)
+        if root is not None:
+            text = text[len(root):].lstrip("/") or "."
+        elif "{" in text or text.startswith("/") or re.match(r"^[A-Za-z]:/", text):
+            return None
+        text = os.path.normpath(text).replace("\\", "/")
+        return "" if text == "." else text
 
     def in_documents(self, path):
         return path.startswith(self.documents)
@@ -982,9 +1419,9 @@ class Chooser:
                     if span:
                         found.spans[key] = (mutant["file"], *span)
                         if set(range(span[0], span[1] + 1)) & self.diff.touched(mutant["file"]):
-                            found.reasons[key].append(f"{LINE}: {mutant['file']}:{span[0]}")
+                            found.reasons[key].append(Reason(LINE, f"{mutant['file']}:{span[0]}"))
                 if edited:
-                    found.reasons[key].append(ENTRY + (": new" if new else ": edited"))
+                    found.reasons[key].append(Reason(ENTRY, "new" if new else "edited"))
                 reason = self.test_reason(catalog, mutant)
                 if reason:
                     found.reasons[key].append(reason)
@@ -1000,16 +1437,16 @@ class Chooser:
         killers = self.killers.get((catalog, mutant["id"]))
         if killers is not None:
             met = sorted({k.strip() for k in killers} & {n.strip() for n in names})
-            return f"{TEST}: killer {met[0]!r} changed" if met else None
+            return Reason(TEST, f"killer {met[0]!r} changed") if met else None
         filters = doctest_filters(mutant.get("cases", "")) or None
         return self.case_reason(names, filters)
 
     @staticmethod
     def case_reason(names, filters):
         if filters is None:
-            return f"{TEST}: {len(names)} case(s) of its executable changed"
+            return Reason(TEST, f"{len(names)} case(s) of its executable changed")
         met = sorted(n for n in names if any(wildcard(n, f) for f in filters))
-        return f"{TEST}: case {met[0]!r} changed" if met else None
+        return Reason(TEST, f"case {met[0]!r} changed") if met else None
 
     def command_reason(self, command, touched):
         named = [n for n, part in enumerate(command) if part.startswith("{exe:") and part.endswith("}")]
@@ -1024,22 +1461,39 @@ class Chooser:
             for name, test_command in self.model.tests:
                 if re.search(pattern, name) and test_command and (
                         any(touched.get(e) for e in self.model.runs.get(name, ()))
-                        or self.names_changed_path(test_command)):
-                    return f"{TEST}: ctest {name} changed"
-        path = self.names_changed_path(command)
-        return f"{TEST}: {path} changed" if path else None
+                        or self.test_changed(test_command)):
+                    return Reason(TEST, f"ctest {name} changed")
+        path = self.test_changed(command)
+        return Reason(TEST, f"{path} changed") if path else None
 
-    def names_changed_path(self, command):
-        """A changed repository path that a command part names (the part itself, or a file under it)."""
-        root = str(self.repository.root.resolve()) + "/"
+    def is_fixture(self, path):
+        """Whether a changed file under a directory a command names is an input of its test: not code, a document or
+        a catalog."""
+        return not (self.in_documents(path) or is_catalog(path) or path.endswith(
+            tuple(self.settings["fixture_ignored_extensions"])) or Path(path).name in set(
+            self.settings["fixture_ignored_names"]))
+
+    def test_changed(self, command):
+        """A changed path that is the test of a command: a test file it loads, as a language reads the command (with
+        the helpers they import); else a file it names itself, of no language that read it; else a fixture under a
+        directory it names (a change of a source or a document there is no change of the test,
+        v8-arch-gyo2-harness-mutation-python 4.2)."""
         changed = sorted(self.diff.paths)
+        loaded = [files for files in (language.tests_run_by(self, command) for language in LANGUAGES)
+                  if files is not None]
+        tests = set().union(*loaded)
+        hit = next((path for path in changed if path in tests), None)
+        if hit:
+            return hit
         for part in command:
             for token in re.split(r"[=,]", part):
-                token = token.removeprefix(root).strip("/")
-                if not token or "{" in token or token.startswith("-") or ("/" not in token and "." not in token):
+                token = self.relative(token)
+                if not token or token.startswith("-") or ("/" not in token and "." not in token):
                     continue
                 for path in changed:
-                    if path == token or path.startswith(token + "/"):
+                    if path == token and not (loaded and language_of(path)):
+                        return path
+                    if path.startswith(token + "/") and self.is_fixture(path):
                         return path
         return None
 
@@ -1058,18 +1512,19 @@ class Chooser:
             found.skipped_lines += skipped
             if not mutants:
                 continue
-            target, platforms = language.target_of(self, path)
-            if not target:
-                (found.not_built if target is False else found.untested)[path] |= {m["line"] for m in mutants}
+            run = language.target_of(self, path)
+            if run is None or run is NOT_BUILT:
+                (found.not_built if run is NOT_BUILT else found.untested)[path] |= {m["line"] for m in mutants}
                 continue
-            if not is_test_path(self.model.targets[target].directory + "/", self.test_names):
-                found.outside_tests[path] = target
+            if run.outside:
+                found.outside_tests[path] = run.outside
             for mutant in mutants:
-                mutant.update({"target": target, "expect": "", "timeout": self.settings["auto_timeout"]})
-                if platforms:
-                    mutant["platforms"] = platforms
+                mutant.update({**run.fields, "expect": "", "timeout": self.settings["auto_timeout"]})
+                if run.platforms:
+                    mutant["platforms"] = run.platforms
                 found.auto[mutant["id"]] = mutant
-                found.reasons[(AUTO, mutant["id"])].append(f"{GENERATED}: {path}:{mutant['line']} {mutant['operator']}")
+                found.reasons[(AUTO, mutant["id"])].append(Reason(GENERATED, f"{path}:{mutant['line']} "
+                                                                              f"{mutant['operator']}"))
 
     # -- the names the change deleted (Q2-A) --
 
@@ -1119,10 +1574,16 @@ class Chooser:
                                stdout=subprocess.PIPE, check=True).stdout
         return {word.decode() for word in set(re.findall(rb"[A-Za-z_]\w{2,}", blobs))} & set(names)
 
-    def find(self, order, deleted=True):
+    def find(self, order, deleted=True, generated=None):
+        """The Found of this diff. A generated mutant, of this change or one given (`generated`, those of a later
+        head), is chosen again when its test changed, as a catalog mutant is."""
         found = Found()
         self.catalog_sources(found)
         self.generated_source(found, order)
+        for identifier, mutant in sorted({**(generated or {}), **found.auto}.items()):
+            reason = self.test_reason(AUTO, mutant)
+            if reason:
+                found.reasons[(AUTO, identifier)].append(reason)
         if deleted:
             self.deleted_names(found)
         for path, lines in self.touched.unmapped.items():
@@ -1155,7 +1616,8 @@ class Selection:
         def keyed(mapping):
             return [{"catalog": c, "id": i, "value": v} for (c, i), v in sorted(mapping.items())]
         return {"base": self.base, "head": self.head, "cap": self.cap, "files": self.files,
-                "run": self.run, "reasons": keyed(self.reasons), "layers": keyed(self.layers),
+                "run": self.run, "reasons": keyed({k: [str(r) for r in v] for k, v in self.reasons.items()}),
+                "layers": keyed(self.layers),
                 "cut": [{"catalog": c, "id": i} for c, i in self.cut], "reused": keyed(self.reused),
                 "untested": self.untested, "not_built": self.not_built, "own_runner": self.own_runner,
                 "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests}
@@ -1216,7 +1678,7 @@ def take_clauses(chooser, found, labels):
         for mutant in mutants:
             held = sorted(set(mutant.get("guards") or ()) & labels)
             if held and not found.reasons.get((catalog, mutant["id"])):
-                found.reasons[(catalog, mutant["id"])].append(f"{CLAUSE}: {held[0]}")
+                found.reasons[(catalog, mutant["id"])].append(Reason(CLAUSE, held[0]))
 
 
 def unbuilt_names(at_head, found, model, platform):
@@ -1247,7 +1709,7 @@ def layered(found, chooser, labels, order):
         if key[0] == AUTO:
             continue
         reasons = found.reasons[key]
-        on_line = any(r.startswith(LINE) for r in reasons)
+        on_line = any(r.kind == LINE for r in reasons)
         if on_line:
             # Whichever layer takes it, a catalog mutant on a changed line runs, so that line needs no generated one.
             span = found.spans[key]
@@ -1256,7 +1718,7 @@ def layered(found, chooser, labels, order):
             clause.append(key)
         elif on_line:
             line.append(key)
-        elif any(r.startswith(ENTRY) for r in reasons):
+        elif any(r.kind == ENTRY for r in reasons):
             edited.append(key)
         else:
             test.append(key)
@@ -1277,10 +1739,10 @@ def capped(cap, line, rest, line_share):
     return line[:take_line] + rest[:take_rest], line[take_line:] + rest[take_rest:]
 
 
-def reusable(chooser_for, order, keys, targets, ledger_root, branch, head, repository, platform):
+def reusable(chooser_for, order, keys, generated, ledger_root, branch, head, repository, platform):
     """{key: P} of the keys whose latest result on the branch on this platform, at a head P before this one, stands:
-    killed, or survived and classified at P, and P..head would not select it again (a generated mutant is selected
-    again when a case of the test executable it runs changed, as a catalog mutant is by its killing test)."""
+    killed, or survived and classified at P, and P..head would not select it again (`generated`, this head's
+    generated mutants, are selected again by the test they run as catalog mutants are)."""
     if ledger_root is None:
         return {}
     directory = Path(ledger_root) / branch
@@ -1300,14 +1762,10 @@ def reusable(chooser_for, order, keys, targets, ledger_root, branch, head, repos
             candidates[key] = record["head"]
     kept = {}
     for earlier in sorted(set(candidates.values())):
-        again = chooser_for(earlier)
-        reasons, cases = again.find(order, deleted=False).reasons, again.touched.cases
+        reasons = chooser_for(earlier).find(order, deleted=False, generated=generated).reasons
         for key, at in candidates.items():
-            if at != earlier or reasons.get(key):
-                continue
-            if key[0] == AUTO and cases.get(targets.get(key[1])):
-                continue
-            kept[key] = earlier
+            if at == earlier and not reasons.get(key):
+                kept[key] = earlier
     return kept
 
 
@@ -1331,8 +1789,7 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
     files = program_files(chooser.diff, repository, settings_)
     cap = settings_["cap_per_file"] * len(files)
     clause, line, edited, test = layered(found, chooser, labels, order)
-    targets = {i: m["target"] for i, m in found.auto.items()}
-    reused = reusable(chooser_for, order, clause + line + edited + test, targets, ledger_root, branch, head,
+    reused = reusable(chooser_for, order, clause + line + edited + test, found.auto, ledger_root, branch, head,
                       repository, platform) if reuse else {}
     clause, line, edited, test = ([k for k in keys if k not in reused] for keys in (clause, line, edited, test))
     taken, cut = capped(cap, line, edited + test, settings_["line_share"])
@@ -1408,7 +1865,7 @@ def main(argv=None):
         print(f"       python3 -B tests/common/mutation/run_mutations.py --build-dir build/target/_build/{build} "
               f"--catalog {auto_path if catalog == AUTO else catalog} --selection {path}")
         for identifier in ids:
-            print(f"         {identifier}: {'; '.join(chosen.reasons[(catalog, identifier)])}")
+            print(f"         {identifier}: {'; '.join(map(str, chosen.reasons[(catalog, identifier)]))}")
     return 0
 
 

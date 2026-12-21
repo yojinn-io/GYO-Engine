@@ -41,7 +41,7 @@ TEST_CASE("Gamma [tag]") {
     CHECK(Clamp(5, 3) == 3);
 }
 """
-SETTINGS = {"cap_per_file": 7, "counted_extensions": [".cpp", ".hpp", ".py"], "counted_names": ["CMakeLists.txt"],
+SETTINGS = {"cap_per_file": 7, "counted_extensions": [".cpp", ".hpp", ".py", ".sh"], "counted_names": ["CMakeLists.txt"],
             "fixture_ignored_extensions": [".py", ".md"], "fixture_ignored_names": ["CMakeLists.txt"],
             "operator_order": ["relational", "logical", "arithmetic", "constant", "return"],
             "usefulness_threshold": 20, "auto_timeout": 900, "test_directory_names": ["tests", "test"],
@@ -131,7 +131,7 @@ class Lines(Case):
                              {"src/lib.cpp": LIBRARY.replace("value = high;", "value = high; // clamped")})
         self.assertIn("on", self.chosen(result))
         self.assertNotIn("off", self.chosen(result))
-        self.assertTrue(result.reasons[("cat/mutations.json", "on")][0].startswith("line"))
+        self.assertEqual(result.reasons[("cat/mutations.json", "on")][0].kind, "line")
 
     def test_a_catalog_under_a_path_that_is_not_ascii_is_read(self):
         mutants = catalog(mutant("on", find="value > high", replace="value >= high"))
@@ -259,6 +259,15 @@ class Tests(Case):
                              {"tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(Ready(4));")})
         self.assertEqual(self.chosen(result), {"exe", "ctest", "path"})
 
+    def test_a_ctest_command_joining_the_root_with_a_doubled_slash_names_the_directory_under_it(self):
+        # object_fps_pvp.match_process passes GYO_PVP_CONTENT=<root>//assets/object_fps_pvp to its test.
+        build = model(tests=(("t", ["/b/tests/t/t_tests"]),
+                             ("content", ["/usr/bin/go", "test", f"CONTENT={self.repo.root}//assets/game"])))
+        mutants = catalog(mutant("ctest", find="    return value;\n", replace="1\n", command=["ctest", "-R", "^content$"]))
+        result = self.change({"cat/mutations.json": mutants, "assets/game/menu.json": "{}"},
+                             {"assets/game/menu.json": "{\"a\": 1}"}, build=build)
+        self.assertEqual([str(r) for r in result.reasons[("cat/mutations.json", "ctest")]], ["test: ctest content changed"])
+
 
 class Generated(Case):
     def test_a_changed_line_of_a_tested_source_gets_one_mutant_against_the_test_executable(self):
@@ -381,15 +390,17 @@ class Generated(Case):
 
 
 class Languages(Case):
-    """The selection asks a language object, found by the file's extension, for the four things a language answers
-    differently: its operator table, its code lines, whether a file is test code, and the test a mutant runs."""
+    """The selection asks a language object, found by the file's extension, for the things a language answers
+    differently: its operator table, its code lines, whether a file is test code, how a mutant runs, and which test
+    files a command loads."""
 
     class StandIn:
-        """A stand-in language (not any real one's rules) for an extension the cap counts: a line is code unless it
-        starts with "#", no file is test code, and "exit 0" is its one operator."""
+        """A stand-in language (not any real one's rules): a line is code unless it starts with "#", no file is test
+        code, "exit 0" is its one operator, and it reads no command."""
+        operator_names = ("return",)
 
         def claims(self, path):
-            return path.endswith(".py")
+            return path.endswith(".sh")
 
         def operators(self, order):
             return types.SimpleNamespace(mutants=lambda text: {
@@ -403,20 +414,23 @@ class Languages(Case):
             return False
 
         def target_of(self, chooser, path):
-            return "t_tests", ["linux"]
+            return selection.Run({"target": "t_tests"}, ["linux"])
+
+        def tests_run_by(self, chooser, command):
+            return None
 
     def test_a_file_of_a_language_object_gets_its_mutants_its_way(self):
         with mock.patch.object(selection, "LANGUAGES", (selection.Cxx(), self.StandIn())):
-            result = self.change({"tool.py": "#!/bin/sh\nexit 0\n"},
-                                 {"tool.py": "#!/bin/sh\n# exit 0\ntrue && exit 0\n"})
+            result = self.change({"tool.sh": "#!/bin/sh\nexit 0\n"},
+                                 {"tool.sh": "#!/bin/sh\n# exit 0\ntrue && exit 0\n"})
         auto = result.auto["mutants"]
         self.assertEqual([(m["find"], m["replace"], m["target"], m["platforms"]) for m in auto],
                          [("true && exit 0\n", "true && exit 1\n", "t_tests", ["linux"])])
 
     def test_a_file_no_language_claims_gets_no_generated_mutant(self):
-        result = self.change({"tool.py": "#!/bin/sh\nexit 0\n"}, {"tool.py": "#!/bin/sh\n# exit 0\ntrue && exit 0\n"})
+        result = self.change({"tool.sh": "#!/bin/sh\nexit 0\n"}, {"tool.sh": "#!/bin/sh\n# exit 0\ntrue && exit 0\n"})
         self.assertEqual(result.auto["mutants"], [])
-        self.assertIsNone(selection.language_of("tool.py"))
+        self.assertIsNone(selection.language_of("tool.sh"))
         self.assertIsInstance(selection.language_of("src/lib.cpp"), selection.Cxx)
 
 

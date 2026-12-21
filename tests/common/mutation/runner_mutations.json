@@ -2462,6 +2462,425 @@
         "-p",
         "test_selection.py"
       ]
+    },
+    {
+      "id": "sel-py-operator-in-string",
+      "what": "an operator is replaced where its text first stands on the line, so one in a string before it is changed instead",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "                found[first.start[0]].append((name, first.start[1], last.end[1], replacement, demoted))",
+      "replace": "                at = lines[first.start[0] - 1].find(first.string)\n                found[first.start[0]].append((name, at, at + last.end[1] - first.start[1], replacement, demoted))",
+      "expect": "(?:FAIL|ERROR): test_a_for_a_string_and_a_comment_are_no_comparison",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-docstring-is-code",
+      "what": "a docstring counts as code, so an edit of one generates mutants",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "    return rows - documents\n",
+      "replace": "    return rows\n",
+      "expect": "(?:FAIL|ERROR): test_code_lines_leave_out_docstrings_comments_and_blank_lines",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-for-in-compared",
+      "what": "the in of a for loop is taken for a comparison",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "        for node in ast.walk(tree):\n            if isinstance(node, ast.Compare):",
+      "replace": "        for node in ast.walk(tree):\n            if isinstance(node, ast.For):\n                add(\"relational\", *(operator(end(node.target), start(node.iter), [\"in\"]) or (None, None)), \"not in\")\n            if isinstance(node, ast.Compare):",
+      "expect": "(?:FAIL|ERROR): test_a_for_a_string_and_a_comment_are_no_comparison",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-concatenation-mutated",
+      "what": "a + next to a string or a tuple (a concatenation) becomes a -, which fails with a TypeError rather than testing anything",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "                if not (concatenates(node.left) or concatenates(node.right)):",
+      "replace": "                if True:",
+      "expect": "(?:FAIL|ERROR): test_plus_and_minus_but_not_a_concatenation",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-assigned-constant-first",
+      "what": "a constant a plain assignment writes is not demoted, so it takes the line's mutant",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "add(\"constant\", token, token, swapped, id(node) in written)",
+      "replace": "add(\"constant\", token, token, swapped, False)",
+      "expect": "(?:FAIL|ERROR): test_a_constant_a_plain_assignment_writes_comes_only_when_nothing_else_does",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-main-guard-mutated",
+      "what": "the __name__ == \"__main__\" guard gets a mutant, which no test that imports the module can kill",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "            elif isinstance(node, ast.If) and main_guard(node.test):",
+      "replace": "            elif False:",
+      "expect": "(?:FAIL|ERROR): test_an_assert_an_import_a_decorator_and_the_main_guard_get_none",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-return-none-again",
+      "what": "return None becomes return None again (an equivalent mutant)",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "                    and not (isinstance(node.value, ast.Constant) and node.value.value is None):",
+      "replace": "                    and True:",
+      "expect": "(?:FAIL|ERROR): test_a_return_gives_none_unless_it_already_does",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-test-name-unknown",
+      "what": "a test*.py no CTest test loads is taken for a product file",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "        return fnmatch.fnmatchcase(Path(path).name, \"test*.py\") or any(",
+      "replace": "        return any(",
+      "expect": "(?:FAIL|ERROR): test_a_test_module_no_ctest_test_loads_is_still_a_test_and_its_module_is_listed_untested",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-helper-mutated",
+      "what": "a test helper is taken for a product file, so mutants are made of the test",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "        if self.is_test_module(chooser, path):\n            return True\n",
+      "replace": "        if self.is_test_module(chooser, path):\n            return True\n        return False\n",
+      "expect": "(?:FAIL|ERROR): test_a_product_script_only_its_test_imports_is_mutated_and_a_test_helper_is_not",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-imported-by-tests-is-test",
+      "what": "a file only tests import is a test helper wherever it lies, so a product script with its own test gets no mutant",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "        if not importers or not is_test_path(path, chooser.test_names) or not all(",
+      "replace": "        if not importers or not all(",
+      "expect": "(?:FAIL|ERROR): test_a_product_script_only_its_test_imports_is_mutated_and_a_test_helper_is_not",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-import-not-local-first",
+      "what": "an import resolves to every file of its name, not the one beside the importer first",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "            imported |= local or set().union(",
+      "replace": "            imported |= set().union(",
+      "expect": "(?:FAIL|ERROR): test_a_module_resolves_in_its_directory_first_then_by_the_end_of_its_path",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-own-test-not-first",
+      "what": "a test with a test_<name>.py that imports the file is not preferred to a smaller one",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "            key = (not any(Path(m).name == own and path in imports.get(m, ()) for m in modules), hops, len(modules),\n                   name)",
+      "replace": "            key = (False, hops, len(modules), name)",
+      "expect": "(?:FAIL|ERROR): test_a_generated_mutant_runs_the_test_of_its_own_name_as_the_runner_runs_it",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-ctest-pattern-ignored",
+      "what": "the modules of a CTest test are read without its -p, so a test module no test runs is taken for run",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "            modules = self.discovered(files, parsed[1], parsed[2])",
+      "replace": "            modules = self.discovered(files, parsed[1], \"test*.py\")",
+      "expect": "(?:FAIL|ERROR): test_a_test_module_no_ctest_test_loads_is_still_a_test_and_its_module_is_listed_untested",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-start-not-relative",
+      "what": "a generated command keeps CTest's absolute start directory, of the checkout the build was configured in",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "\"-s\", parsed[1] or \".\", \"-p\", parsed[2]]",
+      "replace": "\"-s\", command[command.index(\"-s\") + 1], \"-p\", parsed[2]]",
+      "expect": "(?:FAIL|ERROR): test_a_generated_mutant_runs_the_test_of_its_own_name_as_the_runner_runs_it",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-command-pattern-ignored",
+      "what": "a command's -p is not read, so any test module in its directory counts as its test",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "            loaded = self.discovered(files, parsed[1], parsed[2]) if parsed[1] is not None else set()",
+      "replace": "            loaded = self.discovered(files, parsed[1], \"test*.py\") if parsed[1] is not None else set()",
+      "expect": "(?:FAIL|ERROR): test_a_command_is_chosen_by_the_test_files_it_loads_and_the_helpers_they_import",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-ignored-extension-fixture",
+      "what": "a .md (an extension fixture_ignored_extensions names) under a directory a command names counts as its fixture",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "is_catalog(path) or path.endswith(\n            tuple(self.settings[\"fixture_ignored_extensions\"])) or Path(path)",
+      "replace": "is_catalog(path) or Path(path)",
+      "expect": "(?:FAIL|ERROR): test_a_command_is_chosen_by_the_test_files_it_loads_and_the_helpers_they_import",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-catalog-fixture",
+      "what": "another catalog under a directory a command names counts as its fixture (revision 1)",
+      "guards": [
+        "harness-mutation-python-declaration 4.4",
+        "harness-mutation-python-declaration 12"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "self.in_documents(path) or is_catalog(path) or ",
+      "replace": "self.in_documents(path) or ",
+      "expect": "(?:FAIL|ERROR): test_a_command_is_chosen_by_the_test_files_it_loads_and_the_helpers_they_import",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-generated-reused-after-test-change",
+      "what": "a generated mutant of an earlier head is reused although its test module changed since",
+      "guards": [
+        "harness-mutation-python-declaration 4.4"
+      ],
+      "file": "tests/common/mutation/selection.py",
+      "find": "        for identifier, mutant in sorted({**(generated or {}), **found.auto}.items()):",
+      "replace": "        for identifier, mutant in sorted(found.auto.items()):",
+      "expect": "(?:FAIL|ERROR): test_a_generated_result_is_reused_until_a_test_module_its_command_loads_changes",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_selection_python.py"
+      ]
+    },
+    {
+      "id": "sel-py-bytecode-written",
+      "what": "the runner lets checks write bytecode, so a .pyc of a mutant put back in the same second is read by the next check",
+      "guards": [
+        "harness-mutation-python-declaration 4.3"
+      ],
+      "file": "tests/common/mutation/run_mutations.py",
+      "find": "    os.environ[\"PYTHONDONTWRITEBYTECODE\"] = \"1\"\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_no_check_writes_python_bytecode",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_run_ledger.py"
+      ]
     }
   ]
 }

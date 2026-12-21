@@ -345,6 +345,10 @@ def main():
         print(f"baseline build {name!r} does not match {cache_file}: " + "; ".join(mismatches))
         return 2
     os.environ.update(builds[name]["env"])
+    # No Python process of a check writes bytecode: a .pyc is checked by its source's mtime in seconds and its size, so
+    # one written for a mutant put back within the same second at the same length (== and !=, 0 and 1) would be read
+    # for the next check (v8-arch-gyo2-harness-mutation-python 4.3).
+    os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     head = git_line("rev-parse", "HEAD")
     ledger = Ledger(Path(args.ledger).resolve() if args.ledger else default_ledger(
         head, datetime.datetime.now(datetime.timezone.utc)), {

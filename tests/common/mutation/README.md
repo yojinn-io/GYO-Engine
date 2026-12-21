@@ -67,7 +67,7 @@ find と replace は LF で書く。CRLF だけのファイル（Windows の `co
 自前の runner を持つ清単（`target` も `command` もない。例：`tests/common/authority_scan/mutations.json`）はどの範囲でも外し（選択の四つの出所と、消した名前の照合も見ない）、plan の要約に名前を出す。
 `container_run.py` は、同じディレクトリの `catalogs.py`（清単とは何か、各道具が共有するもの）を容器に一緒に送る。
 
-## 選択（`v8-arch-gyo2-harness-mutation-select`）
+## 選択（`v8-arch-gyo2-harness-mutation-select`、Python は `v8-arch-gyo2-harness-mutation-python`）
 
 PR ごとに、その変更に関わるミュータントだけを走らせる。`selection.py` が一度だけ選び、選んだものをそのまま走らせる。`container_run.py plan`（既定の範囲 `change`）は Linux で走らせる前提で選び、本機では `selection.py` が選択ファイルを書いて、`run_mutations.py --selection FILE` がそれを読む。
 
@@ -76,11 +76,21 @@ PR ごとに、その変更に関わるミュータントだけを走らせる�
   - line：`find` が変更した行にかかる清単のミュータント。削除だけの hunk は前後の行にかかる。変更したファイルの `find` がちょうど一か所でないときは止まる（#474）。
   - entry：この変更で加えた・変えたエントリ。runner が読まない欄（`what`、`note`、`ran_as`）だけの変更は数えない。
   - test：殺すテストが変わったミュータント。台帳のスナップショットに `killed_by` があればそれと突き合わせ、なければ `cases` を doctest と同じ規則（`*` と `?`、大文字小文字を区別しない、`\,`）で照合する。
-  - auto：変更した C/C++ の行に自動で作るミュータント（一行一つ、10.3 の五類）。同じファイルの清単の `target`、なければ依存するテスト実行ファイルのうち依存の最も少ないものに対して走らせる。清単には書かず、plan のたびに `"name": "auto"` の清単を作る。言語ごとに違う四つの点（演算子の表、コードの行、テストのファイルかどうか、走らせる target）は `selection.py` の言語オブジェクト（今は `Cxx` だけ）が答え、拡張子で選ぶ。
+    `command` のミュータントでは、次のどれかが変わったときに選ぶ。
+    - コマンドが読み込むテストファイル（Python なら `unittest discover` の `-s` と `-p` で見つかるモジュール）と、それらが import するテストの helper。
+    - 言語が読めないコマンドでは、コマンドが名指しするファイルそのもの。
+    - 名指しするディレクトリの下の fixture。fixture に数えないのは、コード（`fixture_ignored_extensions`）、`fixture_ignored_names`（`CMakeLists.txt` など）、文書、清単（`*mutations.json`）。コマンドはこれらを読まない。清単のエントリの変更は entry が拾う。
+  - auto：変更した C/C++ と Python の行に自動で作るミュータント（一行一つ、10.3 の五類）。清単には書かず、plan のたびに `"name": "auto"` の清単を作る。
+    言語ごとに違う五つの点は、`selection.py` の言語オブジェクト（`Cxx`、`Python`）が答え、拡張子で選ぶ。五つの点は、演算子の表、コードの行、テストのファイルかどうか、走らせ方（`target_of`）、コマンドが読み込むテストファイル（`tests_run_by`）。
+    - C/C++：同じファイルの清単の `target`、なければ依存するテスト実行ファイルのうち依存の最も少ないものに対して走らせる。
+    - Python：演算子は構文木（`ast`）と token から取る。文字列、コメント、`for x in`、文字列や tuple の連結の `+`、assert、import、decorator、`if __name__ == "__main__":` には作らない。単純な代入が書く 0、1、True、False は、その行にほかに何もないときだけ使う。
+    - Python の走らせ方：build の `unittest discover` の CTest テストのうち、そのモジュールが import でファイルに届くもの。選ぶ順は、そのファイルを直接 import する `test_<名前>.py` を持つもの、import の段数の少ないもの、読み込むモジュールの少ないもの。runner のコマンド（`{python} -B -m unittest discover -s <repo からの相対> -p <pattern>`）に書き直す。
+    - Python のテストのファイル：テストモジュール（`test*.py`、または CTest のテストが読み込むもの）と、テストモジュールにだけ import される helper。helper は、テストディレクトリの下にあり、CTest が直接走らせず、清単の `file` でもないものに限る。
 - 止まるもの：`find` がちょうど一か所でない、清単の `target` や `{exe:NAME}` がこの build に無い（その Platform で走るものだけ）、build dir が head と違う、変更で消した名前を清単の `replace` が使っている、`select.json` の値が欠けている。
 - 一覧に出すだけのもの：どのテストも走らせない変更行、この Platform で build しないファイル、テストディレクトリの外の実行ファイルで走らせる自動生成。
 - 上限：PR のミュータントは上限の中で走らせ、切ったものは承認ページに一つずつ出す（`docs/architecture/target/v2/card-flow.zh-Hant.md` 第 4.3 節）。`select.json` の係数 × 変更したファイル数（プログラム、テストディレクトリの下のファイル、清単）。この変更が加えたエントリの `guards` のラベル（と `--clause`）を持つエントリは、diff が届かなくても全部取り、上限の外に置く。上限の `line_share`（既定 0.5）以上は変更行に取っておく。自動生成の演算子の順は、台帳で分類済みの生き残りが閾値に届いた演算子だけ、そのうちテストの穴だった割合の高い順に並べ替え、届かないものは固定の順の位置に残る。
-- 再利用：同じブランチ、同じ Platform の前の head P で killed（または survived で分類済み）で、P..head では選ばれないミュータントは、走らせ直さない（`--no-reuse` で切る）。自動生成のものは、走らせるテスト実行ファイルの case が P..head で変わったら走らせ直す。
+- 再利用：同じブランチ、同じ Platform の前の head P で killed（または survived で分類済み）で、P..head では選ばれないミュータントは、走らせ直さない（`--no-reuse` で切る）。自動生成のものは、走らせるテスト（テスト実行ファイルの case、Python ならコマンドが読み込むテストファイル）が P..head で変わったら走らせ直す。
+- `run_mutations.py` は `PYTHONDONTWRITEBYTECODE=1` で走る。同じ秒に同じ長さで戻したミュータントの `.pyc` を、次の検査が読まないようにするため。
 - 本機：`python3 -B tests/common/mutation/selection.py --cmake <cmake>` が選択ファイル（既定は主 checkout の `build/evidence/mutation-select/<ブランチ名>/<head>.json`、自動生成の清単はその横の `-auto.json`）を書き、選んだものと理由、清単ごとの `run_mutations.py --selection` のコマンドを出す。そのコマンドを順に走らせる。
 
 ## 結果の台帳（`v8-arch-gyo2-harness-mutation-ledger`）
