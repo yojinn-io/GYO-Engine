@@ -1,5 +1,6 @@
-"""selection.py: which mutants a change runs (v8-arch-gyo2-harness-mutation-select). Each test builds a small git
-repository with a base and a head commit and a build model written out by hand (what the CMake File API would say)."""
+"""selection.py: which mutants a change runs (v8-arch-gyo2-harness-mutation-select). Each test writes a base
+and a head commit of its own into a git repository the module shares (Store), and a build model by hand (what the CMake
+File API would say)."""
 import gc
 import json
 import subprocess
@@ -98,12 +99,16 @@ class Store:
         self.importer.communicate()
         self.directory.cleanup()
 
+    def new_branch(self):
+        self.branches += 1
+        return f"line{self.branches}"
+
     def commit(self, branch, files):
         """The id of a new commit on `branch`: its last commit (none: an empty tree) with `files` written, or removed
         where the content is None."""
-        message = branch.encode()
+        ref = message = branch.encode()  # the message keeps equal commits of two branches apart
         request = [b"commit refs/heads/%s\nmark :1\ncommitter t <t@example.com> 1700000000 +0000\ndata %d\n%s\n"
-                   % (message, len(message), message)]
+                   % (ref, len(message), message)]
         for path, content in files.items():
             if content is None:
                 request.append(b"D %s\n" % path.encode())
@@ -119,7 +124,8 @@ class Store:
             pass  # it ended: no id comes back either
         identifier = self.importer.stdout.readline().decode().strip()
         if not identifier:
-            raise RuntimeError(f"git fast-import wrote no commit on {branch} (its message is on stderr)")
+            raise RuntimeError(f"git fast-import wrote no commit on {branch}: it ended with exit code "
+                               f"{self.importer.wait(10)} (git's message is on stderr, at the first test that failed so)")
         return identifier
 
 
@@ -128,11 +134,15 @@ class Repo:
 
     def __init__(self, store=None, branch=None):
         self.store = store or Store.shared()
-        self.store.branches += 1
-        self.branch = branch or f"line{self.store.branches}"
+        self.branch = branch or self.store.new_branch()
         self.root, self.repository = self.store.root, self.store.repository
+        self.paths = set()
 
     def commit(self, files):
+        removed = {path for path, content in files.items() if content is None}
+        if removed - self.paths:  # fast-import removes a path that is not there without a word
+            raise FileNotFoundError(f"not in the last commit, so not to be removed: {sorted(removed - self.paths)}")
+        self.paths = (self.paths | set(files)) - removed
         return self.store.commit(self.branch, files)
 
 
@@ -675,6 +685,7 @@ class Closing(Case):
             warnings.simplefilter("always", ResourceWarning)
             with selection.Repository(self.repo.root) as repository:
                 self.assertEqual(repository.text(base, "src/lib.hpp"), BASE_FILES["src/lib.hpp"])
+            del repository  # collected now: what it left open warns here, whatever ran before this test
             gc.collect()
         self.assertEqual([str(w.message) for w in caught if issubclass(w.category, ResourceWarning)], [])
 
