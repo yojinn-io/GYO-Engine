@@ -158,11 +158,20 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 
 合併時，最新一次 `pull_request` run 測的 merge commit，它的 base 必須等於當下 master 的 tip。不等時：master 新加的 commit 只動文件，可以沿用；有動到程式，就跟上主線一次再讓 L1 重算。「跟上主線」的 merge 只在最後一輪 L1 之前做一次，中途不跟（方案第 5 節，主會話 12-20）。理由：`ci_scope.py` 的 docs-increment 沿用 L1 的條件是「base 是該 commit 的祖先」；中途一跟，之後只改文件的 commit 都會讓 L1 三平台整套重跑。
 
+沿用的前提之一，是 `python3 tools/merge_step.py catalogs --base origin/master --head <head>` 通過（結束碼 0；3 是判定「合併後會有過期的 `find`」，其他非 0 是工具出錯）。它對 `git merge-tree --write-tree` 寫出的樹（合併後 master 的樣子）跑突變清單的 `find` 檢查（`tests/common/mutation/catalog_finds.py`，CI 的 job `catalogs` 跑的同一支）。
+
+它守的缺口：
+- 兩個 PR 各自的 merge commit 都通過 job `catalogs`，合併起來卻會留下過期的 `find`。
+- 例：只改文件的 PR 在 `docs/` 底下的清單加一條條目，指向程式檔 X；另一個 PR 改了 X。
+- 只改文件的 commit 照上面可以沿用 L1，所以沒有任何一次 CI 看過合併後的樹。
+- 不擋的話，過期的 `find` 要等 master 的 push run 才抓到，在修好之前，之後每個 PR 的 job `catalogs` 都會紅（`v8-arch-gyo2-harness-catalog-find-check` 修訂 8）。
+
 ### 5.3 合併步驟（主會話）
 
 `-1216-merge-when-done` 的步驟，加上 `-1210-merge-steps-followups-and-card-notice`、`-1212-followup-triggers`、`-1220-main-checkout-ff`、`-1220-hook-reads-launcher-dir`：
 
 1. `python3 tools/merge_step.py rule-class --base origin/master --head <head>`（第 5.1 節）：結束碼 3 → 停，等使用者說「合併」；核對清單逐條判（收緊／跟著程式改寫／放寬），結果記在核准頁，有放寬的也停。
+   - **突變清單 0 條過期**（`v8-arch-gyo2-harness-catalog-find-check` 修訂 8）：`python3 tools/merge_step.py catalogs --base origin/master --head <head>`，結束碼 3 → 停、退回卡片（第 5.2 節）。主會話自己的 PR 也跑。
    - **文件段 0 條**（主會話 12-21）：`python3 -B -c "import sys; sys.path.insert(0, 'build/ci/local'); import local_check as l; f = l.document_findings(l.Repository(l.Runner(l.Path('.'))), 'origin/master', '<head>'); print(*f, sep='\n'); sys.exit(bool(f))"`，有輸出就停、退回卡片。主會話自己的文件 PR 也跑。理由：文件段查的是整個 tree，L1 不跑它；master 帶著 finding 合併，之後跟上 master 的卡都會記成「不通過」。
 2. PR 轉成 ready。
 3. `gh pr merge <N> --merge --match-head-commit <head>`（`<head>` 和第 1 步同一個；repo 設定不允許 auto-merge）。

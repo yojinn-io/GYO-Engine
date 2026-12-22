@@ -35,7 +35,21 @@
   - S1（合併順序）：交主會話，宣告改寫〈限界〉。
   - S2、S3、N1：補測試與突變 4 條，24 條 24／24 killed（`clause-mac-adversarial.log`）。
   - S2 的重現：`red/adv-s2-dash-if-before-fix.txt` 通過、`red/adv-s2-dash-if-after-test.txt` 失敗。
-  - N2：改 docstring。N3、N4：不改。N5：改數字。
+  - N2：改 docstring。N3、N4：不改（N3 後來在修訂 8 改了）。N5：改數字。
+
+### 合併步驟 `merge_step.py catalogs`（宣告修訂 8，主會話判 S1 選 (b)）
+
+- `tools/merge_step.py catalogs --base origin/master --head <head>`：
+  - 對 `git merge-tree --write-tree` 的樹，跑目標 repo 的 `catalog_finds.py --tree`；
+  - 結束碼：3 判定、0 通過、1 出錯（含合併有衝突）。
+- `catalog_finds.py`：加 `--tree`；不通過的結束碼從 1 改成 3。
+- 流程文件 5.2 補「沿用的前提之一」與它守的缺口；5.3 第 1 步加這條命令。
+- 先失敗的測試（`red/merge-step-catalogs-before.txt`）：
+  - `test_merge_step` 新的 4 條：子命令不存在；
+  - `test_catalog_finds` 的 6 條：`VERDICT` 不存在。
+- 合成 repo 的情境：兩邊單獨檢查都通過，`catalogs` 是 3。
+- 實際對 origin/master 跑（`merge-step-catalogs-real.txt`）：第一次抓到我自己重構弄舊的 3 條 `cf-`（宣告修訂 8）；改寫後 0 條，0.9 s。
+- 條款突變 29 條，Mac 29／29 killed（`clause-mac-merge-step.log`）。
 
 ## 先失敗的測試（宣告：先寫測試，再寫檢查）
 
@@ -93,6 +107,6 @@
 - **`catalogs.py` 檔頭的匯入者清單**：補上 `catalog_finds.py`；「只用標準庫與 git」的約束也保護 CI 的 job `catalogs`（它只有 checkout，不裝套件）。觸發條件：下次動 `catalogs.py`。
 - **清單的樣式有兩份**：`tests/common/mutation/catalogs.py` 的 `CATALOG_NAME` 與 `tools/rule_paths.json` 的 `mutant_lists`（`tools/merge_step.py` 用）。統一成一個出處。觸發條件：下次動 `merge_step.py` 或 `catalogs.py`。
 - 宣告第 12 節第 8 步：#579 合併後補跑（本卡未封存時由本卡做）。
-- **合併流程對這條檢查的例外**（敵對式檢查 S1，宣告修訂 7）：流程文件 5.2「master 新加的 commit 只動文件，可以沿用」對 find 檢查不成立。改 5.2，或在 `merge_step.py` 對 merge-tree 的結果跑 `catalog_finds.py`。觸發條件：主會話與使用者決定時；本卡合併前先問。
+- ~~**合併流程對這條檢查的例外**（敵對式檢查 S1，宣告修訂 7）：流程文件 5.2「master 新加的 commit 只動文件，可以沿用」對 find 檢查不成立。改 5.2，或在 `merge_step.py` 對 merge-tree 的結果跑 `catalog_finds.py`。~~ **本卡已做**（主會話判 (b)，宣告修訂 8、10.6）。
 
 <!-- 待補：審查、L1 -->

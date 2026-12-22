@@ -149,6 +149,7 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 - 每列：清單的路徑、條目的 id、檔案、出現幾次（或「不在 HEAD」「缺 `find`」「不是 JSON」「不是 UTF-8」）。
 - 依清單、id 排序，所有不通過的一次列完，不在第一條就停。
 - 最後一行是統計，通過時也印（L1 的 log 上看得到查了多少）。
+- 結束碼（修訂 8）：0 通過；3 有不通過的條目（判定，同 `tools/merge_step.py` 的慣例）；其他非 0 是檢查本身出錯（1 是沒接住的例外，例：git 失敗；2 是參數錯）。修訂 8 之前，不通過是 1，和出錯分不開。
 
 ## 10. 產出
 
@@ -239,6 +240,34 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
   - 退役條件：清單不再用文字 `find` 定位（例：改成由工具從程式產生）時。
 - 批次表〈後續小事〉、HANDOFF 由主會話在合併時改（流程文件 5.3 第 8 步）；我在 dev_log 列出要改的列。
 
+### 10.6 合併步驟：`tools/merge_step.py catalogs`（修訂 8）
+
+- 守的缺口：第 12 節第 9 步〈限界〉。兩個 PR 各自的 merge commit 都通過，合併起來卻會留下過期的 `find`；只改文件的 commit 照流程文件 5.2 可以沿用 L1，沒有任何一次 CI 看過合併後的樹。
+- 做法：
+  - `merge_step.py catalogs --base origin/master --head <head>`：
+    - 先跑 `git merge-tree --write-tree`。不乾淨（衝突或 git 出錯）就結束碼 1：那是合併條件 4 的事，不是這一步的判定。
+    - 再對寫出的樹跑目標 repo 自己的 `tests/common/mutation/catalog_finds.py --tree <tree>`，和 CI 的 job 是同一支、同一種格式的訊息。
+    - 結束碼：3（判定）照傳；0 通過；其他都是 1（工具出錯）。
+  - 用子程序呼叫，不 import：比照 `cold-store` 呼叫 `tools/cold_store.py`。`tools/` 也不因此依賴 `tests/`（設計審查 S1 的顧慮）。
+  - `catalog_finds.py` 加 `--tree`，和 `--commit` 二選一；訊息寫「at tree <id>」。
+  - 不通過的結束碼改成 3（第 9 節），`merge_step` 才分得出「有過期的條目」和「檢查跑不起來」（Python 沒接住的例外，結束碼也是 1）。
+- 流程文件：5.2 補「沿用的前提之一是這一步通過」與它守的缺口；5.3 第 1 步加這一條命令。
+- 測試（`tests/common/ci/test_merge_step.py` 的 `CatalogsTests`，合成 repo；檢查的三支檔在建好分支之後才複製進去，不進任何 commit）：
+  - 情境：程式 PR 在文件 PR 之前分出去、改了 X；文件 PR 在 `docs/scripts/` 的清單加了指向 X 的條目，先合併。
+    - 兩邊單獨檢查都通過。
+    - `catalogs` 結束碼 3，訊息有那一列。
+  - 每條都剛好一次 → 0。
+  - 合併有衝突 → 1。
+  - 檢查跑不起來（少了 `catalogs.py`）→ 1。
+  - `test_catalog_finds.py`：`--tree` 讀指定的樹；git 出錯是例外，不是判定。
+- 條款突變（修訂 8）：
+  - `cf-tree-ignored`；
+  - `cf-verdict-is-one`；
+  - `ms-catalogs-head-only`（只查 head，不查合併後的樹）；
+  - `ms-catalogs-error-is-verdict`；
+  - `ms-catalogs-conflict-passes`。
+  - 另有 3 條 `cf-` 跟著程式改寫：`cf-commit-ignored`、`cf-docs-catalogs-dropped`、`cf-worktree-read`。
+
 ## 11. 和 Python 卡（#579）的分工與合併順序
 
 - 不動的檔見 10.1。會碰同一個目錄（`tests/common/mutation/`）但不同檔；`CMakeLists.txt` #579 沒有改。
@@ -279,7 +308,7 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
        - 敵對式檢查在合成的 repo 上重現過：兩個 merge commit 都通過，兩個都合併之後不通過。
      - 後果：master 的 push run 會抓到。但在修好之前，之後每個 PR 的 job `catalogs` 都會紅，包括無關的 PR。
      - branch protection 是 `strict: false`，GitHub 不要求 PR 在合併前跟上 master。
-     - 處置：這是合併流程（流程文件 5.2、`tools/merge_step.py`）的規則，不在本卡的檔裡。改法交主會話與使用者，見修訂 7。
+     - 處置：修訂 7 交主會話；主會話判 (b)，由本卡做（修訂 8、10.6）。合併前 `merge_step.py catalogs` 對合併後的樹跑同一個檢查，流程文件 5.2 把它列為沿用 L1 的前提之一。
    - **證據**：第 1～8 步的輸出，在主 checkout `build/evidence/v8-arch-gyo2-harness-catalog-find-check/`。修訂 5 的部分：`red/test_workflow_gates-q3c-before.txt`（先失敗的 3 條）、`clause-mac-q3c.log`／`.jsonl`（18/18）、`scan-commands-q3c.txt`。修訂 6 的部分：`red/s1-step-continue-on-error-before-fix.txt`（step 層的 `continue-on-error` 改法下，測試照樣通過）、`red/s1-step-continue-on-error-after-test.txt`（改了測試之後失敗）、`clause-mac-q3c-review.log`／`.jsonl`。
 
 ## 13. 〈後續小事〉裡等這張卡的列（行號照 `c03511856`）
@@ -423,10 +452,32 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 - S3：沒有測試確保 `docs/` 底下的清單被查。**改**：`Main` 加一條 `docs/` 深處的清單；補突變 `cf-docs-catalogs-dropped`。
 - N1（`--commit` 沒有測試）：**改**，加測試與突變 `cf-commit-ignored`。
 - N2：比 runner 嚴的兩處（不是 UTF-8、`./` 開頭的路徑），現在都是 0 個實例。**改** `catalog_finds.py` 的 docstring 寫明；不改行為。不是 UTF-8 的那處，已有〈後續小事〉候選。
-- N3（git 出錯時 traceback，結束碼和「有過期條目」一樣是 1）：**不改**。
+- N3（git 出錯時 traceback，結束碼和「有過期條目」一樣是 1）：**不改**。（修訂 8 推翻：`merge_step` 要分得出兩者，不通過改成 3。）
   - traceback 寫出了是哪個 git 指令失敗，CI log 上分得出來。
   - 對 gate 來說，兩者都該擋。
   - 台帳已經把「讀檔或 git 的錯誤」算成誤擋來量。
 - N4（CTest `mutation.catalogs_at_head` 沒有測試或突變守）：**不改**。主要的關卡是 CI job，CTest 只是讓本機檢查在 push 前先抓到。
 - N5：dev_log 的數字補上是哪個 commit 的、第 8 節的說法：**改**。dev_log 的「待補：L1」在最後一輪 L1 後補。
 - 條款突變 24 條（`cf-` 14、`cw-` 10），Mac 24/24 killed（`clause-mac-adversarial.log`）。
+
+### 修訂 8（2026-12-22，主會話判 S1 的改法）
+
+- 主會話的判斷：選 (b)，在本卡做。主會話說明這是流程改善，沒有推翻使用者的決定，由主會話判。
+- 主會話的理由：
+  - (a) 要人判斷「新加的 commit 是否動到條目指向的檔」，這本來就要讀清單才判得出來，容易漏；
+  - (b) 在合併前的樹上跑同一個檢查，和本卡的機制是同一套，契約「master 上每條都剛好一次」才補得完整；
+  - 放在本卡，機制和它在合併步驟上的那一段在同一個 PR 裡，審查一次看完。
+- 主會話的要求：
+  1. `merge_step.py` 加一步，對 `git merge-tree --write-tree origin/master <head>` 的結果跑檢查，不通過時結束碼非 0，訊息和 CI 同一種格式；`--commit` 只吃 commit 的話，加 `--tree`。
+  2. 先寫失敗的測試，用合成 repo 重現情境，並補條款突變。
+  3. 流程文件 5.2 補一句。
+  4. 本修訂；〈後續小事〉候選那一列改成「本卡已做」。
+  5. 估加的時數。
+- 做法見 10.6。和要求不同或多做的：
+  - 結束碼：不通過從 1 改成 3（第 9 節），修訂 7 的 N3 也因此推翻。理由：Python 沒接住的例外也是 1，`merge_step` 要分得出來。
+  - 流程文件 5.3 第 1 步也加了這條命令。5.2 只寫前提的話，合併步驟裡沒有地方實際去跑它。
+- 用新的步驟對真 repo 跑（`merge-step-catalogs-real.txt`）：
+  - 第一次跑，抓到我這次的重構弄舊了自己清單裡的 3 條（`cf-commit-ignored`、`cf-docs-catalogs-dropped`、`cf-worktree-read`），已跟著程式改寫；
+  - 改寫後 0 條，約 0.9 s。
+- 條款突變 29 條（`cf-` 16、`cw-` 10、`ms-` 3），Mac 29/29 killed（`clause-mac-merge-step.log`）。先失敗的測試：`red/merge-step-catalogs-before.txt`。
+- 估時：(b) 另加約 2～2.5 h：實作與測試 1.5 h、文件 0.5 h，加上 local_check 的處理。合計約 13.5～19 h；上限可能超過停止條件 7 的 18 h，回報主會話。
