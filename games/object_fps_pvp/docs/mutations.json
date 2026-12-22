@@ -7403,8 +7403,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            Depart(player, held, despawn);\n        }\n        state.byPeer.erase(peer);",
-   "replace": "        }\n        state.byPeer.erase(peer);",
+   "find": "            Depart(player, held, despawn);\n        }\n        if (peer == 0) continue;",
+   "replace": "        }\n        if (peer == 0) continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: EndRound settles the player*",
    "expect": "sv-settle-removes"
@@ -11243,7 +11243,7 @@
     "safehouse-phase1 declaration S1-g"
    ],
    "file": "games/object_fps_pvp/src/client/FixtureView.cpp",
-   "find": "found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure) : std::nullopt",
+   "find": "found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure, origin->afterMulti) : std::nullopt",
    "replace": "found->fixture.deploy ? std::optional<std::string>(\"[E] 出発する\") : std::nullopt",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: two players*",
@@ -16616,8 +16616,8 @@
     "pvp-extraction-loop declaration 5.1 J9"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (origin->room != 0) gateway->Ask(\"leave\", LeaveRequest(origin->room, RandomHex(16)));\n",
-   "replace": "",
+   "find": "    // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.\n    if (origin->room != 0) gateway->Ask(\"leave\", LeaveRequest(origin->room, RandomHex(16)));\n",
+   "replace": "    // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: survival: out*",
    "expect": "pvp\\-extract\\-survival\\-leave\\]"
