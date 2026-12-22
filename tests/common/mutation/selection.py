@@ -16,7 +16,7 @@ from the diff of a base and a head:
          language its extension names), run the way that language's tests run: C and C++ against the test executable
          of the same file's catalog mutants, else the nearest, by directory and includes, of those the build says
          depend on the file; Python by the most focused unittest command of the build's tests whose test modules
-         import it, then by the others that reach it through test files; never written to a catalog, and chosen again like a catalog mutant when its test changes
+         import it, then by the others that reach it through test files; never written to a catalog
 Which test executable holds a file, and which depends on a library, comes from the build itself: the CMake File API
 (codemodel-v2) of a build directory configured at the head. A file this platform does not build is listed, not
 guessed; a changed source no test executable depends on is listed, not an error. What cannot be resolved (a find not
