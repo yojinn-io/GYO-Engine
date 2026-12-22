@@ -21,6 +21,7 @@ before v8-arch-gyo2-harness-mutation-tool-fixes) is not known to be, and never c
 A ledger counts and never decides: no outcome of run_mutations.py depends on it.
 """
 import argparse
+import collections
 import datetime
 import functools
 import json
@@ -158,14 +159,15 @@ def open_results(directory, commits=None, records=None):
 
     clean = [r for r in records if is_clean(r)]
     verified = {by_platform(r) for r in clean if r["outcome"] not in NOT_RUN}
-    # A kill not known clean says nothing beside a clean result, so it hides nothing there.
-    telling = [r for r in records if is_clean(r) or r["outcome"] != "killed" or by_platform(r) not in verified]
+    # A kill not known clean hides nothing, and is itself left to judge where no result is clean.
+    telling = [r for r in records if is_clean(r) or r["outcome"] != "killed"]
+    unverified = [r for r in records if by_platform(r) not in verified]
 
     def judged(record):
         return record["outcome"] in NOT_RUN or record["outcome"] == "killed" and is_clean(record)
 
     found = {}
-    for among in (clean, telling):
+    for among in (clean, telling, unverified):
         for passed_over in (NOT_CHECKED, NOT_RUN):
             for record in latest(among, order, by_platform, passed_over).values():
                 item = *key(record), record["head"]
@@ -533,6 +535,8 @@ def main(argv=None):
         unknown = sum(not is_clean(r) for r in records)
         print(f"{directory}: {len(files)} files, {len(records)} results"
               + (f", {unknown} results not known to be of a clean checkout" if unknown else ""))
+        heads = collections.Counter(r["head"] or "no head" for r in records)
+        print("results of each head: " + ", ".join(f"{head[:9]} {count}" for head, count in heads.items()))
         if all(r["outcome"] in NOT_RUN for r in records):
             print("nothing to judge: is this the branch, and did it keep a ledger of mutants that ran?")
             return 2

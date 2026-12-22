@@ -80,6 +80,12 @@ class Classify(unittest.TestCase):
             found = ledger.open_results(Path(root), FakeCommits({"h1": 1, "h2": 2}))
         self.assertEqual([(r["head"], r["outcome"]) for r in found], [("h2", "survived")])
 
+    def test_a_kill_not_known_clean_hides_no_survivor_where_no_result_is_clean(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_lines(Path(root) / "a.jsonl", [record("m", "survived", clean=None), record("m", head="h2", clean=None)])
+            found = ledger.open_results(Path(root), FakeCommits({"h1": 1, "h2": 2}))
+        self.assertEqual([(r["head"], r["outcome"]) for r in found], [("h1", "survived"), ("h2", "killed")])
+
     def test_a_result_not_known_clean_does_not_hide_a_survivor(self):
         for unknown in ({"clean": False}, {"clean": None}):
             with self.subTest(unknown):
@@ -663,6 +669,7 @@ class CommandLine(unittest.TestCase):
             write_lines(Path(root) / "b" / "a.jsonl", [record("m", head=head), record("n", head=head, clean=None)])
             status, text = self.unclassified(root)
             self.assertIn("1 files, 2 results", text)
+            self.assertIn(f"results of each head: {head[:9]} 2", text)
             self.assertIn("1 results not known", text)
             self.assertEqual(self.unclassified(root, "bb")[0], 2)
             write_lines(Path(root) / "empty" / "a.jsonl", [])

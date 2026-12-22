@@ -111,7 +111,7 @@ PR ごとに、その変更に関わるミュータントだけを走らせる�
   true でない結果（この欄ができる前の記録を含む）は、分からないものとして扱う。スナップショットに入れず、生き残りを打ち消さない。commit してから走らせる。
 - `killed_by`：killed になった doctest 型のミュータントについて、失敗した Test case の名前を doctest の出力から読む。`command` 型と `expect_build_failure` 型は空。
 - 生き残ったミュータントの分類は、カードが `ledger.py classify` で書く。分類は `test-gap`、`equivalent`、`filterable`、`out-of-contract` のどれか。
-  まだ分類していないものは `ledger.py unclassified` で一覧できる。Platform ごとに見る。killed でも survived でもない結果（timeout、wrong_failure、build_failed、stale、no_case）と、clean と分からない killed しかないものも、分類するか走らせ直すまで一覧に残る。分類はその commit の結果にだけ効く。ほかの commit で付けた分類は、参考として理由と一緒に出す。終了コードは、なければ 0、あれば 1、走ったミュータントの記録がなければ 2。
+  まだ分類していないものは `ledger.py unclassified` で一覧できる。Platform ごとに見る。killed でも survived でもない結果（timeout、wrong_failure、build_failed、stale、no_case）と、clean と分からない killed しかないものも、分類するか走らせ直すまで一覧に残る。分類はその commit の結果にだけ効く。ほかの commit で付けた分類は、参考として理由と一緒に出す。終了コードは、なければ 0、あれば 1、走ったミュータントの記録がなければ 2。0 は「記録にある結果はすべて判定済み」で、「いまの head で走らせた」ではない（どの head の結果が何件かは出力に出る）。
 - 里程碑では次のものを作る。
   - `ledger.py snapshot`：`tests/common/mutation/history/snapshot.jsonl` と `summary.json`。ミュータントごとに一行で、安定した欄だけを持つ。master に合併済みの head の、clean な結果だけを使う。
     - 前のスナップショットを `--previous` で必ず渡す。最初の一回だけ `--first` とする。書く先にすでにあるスナップショットは、それ自身を `--previous` に渡したときだけ書き換える。一行もなければ書かない。
