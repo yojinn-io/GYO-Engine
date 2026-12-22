@@ -335,6 +335,11 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 5. ~~Q1-B 時，`test_ci_scope.py` 現有的判定有任何一條要改（新加的除外）。~~ 修訂 5：`test_workflow_gates.py` 現有的判定，除了 gate 的 `needs`、env 與案例要加上 catalogs 以外，有任何一條要改。
 6. Q2-A 時，`authority_scan` 的 runner 在 Mac 上不是 18/18 killed。
 7. 估時超過 1.5 倍（18 h）。
+   - 修訂 8 時估上限可能超過（合計約 13.5～19 h），已回報。
+   - 主會話 12-22 判斷繼續，理由：
+     - 超出的部分來自使用者定的 Q3-C 與主會話加的 (b)，都是範圍擴大，不是做錯重來；
+     - 剩下的工作範圍是定的：跟上 master、第 12 節第 8 步、local_check、最後一次 L1、合併前報告。
+   - 之後若又有新的範圍擴大，就停下回報。實際時數記在 dev_log。
 
 ## 15. PR 大小
 

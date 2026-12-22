@@ -109,4 +109,21 @@
 - 宣告第 12 節第 8 步：#579 合併後補跑（本卡未封存時由本卡做）。
 - ~~**合併流程對這條檢查的例外**（敵對式檢查 S1，宣告修訂 7）：流程文件 5.2「master 新加的 commit 只動文件，可以沿用」對 find 檢查不成立。改 5.2，或在 `merge_step.py` 對 merge-tree 的結果跑 `catalog_finds.py`。~~ **本卡已做**（主會話判 (b)，宣告修訂 8、10.6）。
 
-<!-- 待補：審查、L1 -->
+## L1
+
+- **第一輪**（run 50929818102，head `8b0b25792`；不是最後一輪，#579 合併後跟上 master 再跑一次）：
+  - 全部通過：CI gate、三個平台、新的 job「Mutation catalog finds」。
+  - job 的耗時：8 s（`gh run view` 的 startedAt／completedAt，`23:55:01Z`～`23:55:09Z`）。
+  - CTest 的耗時（主會話讀 L1 的 log）：
+
+    ```
+    平台      mutation.catalog_finds  mutation.catalogs_at_head
+    Windows   4.25 s                  1.22 s
+    Linux     0.30 s                  0.67 s
+    macOS     0.66 s                  0.70 s
+    ```
+
+    都遠低於停止條件 3 的 30 s。宣告第 8 節估 Windows「5 s 內」，實際是 4.25 s。
+  - 這一輪的 head 還沒有修訂 6～8 的改動（step 層的鎖、敵對式檢查的處置、`merge_step catalogs`）。
+
+<!-- 待補：最後一輪 L1、實際時數 -->
