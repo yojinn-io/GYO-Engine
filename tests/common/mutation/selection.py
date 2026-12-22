@@ -14,9 +14,9 @@ from the diff of a base and a head:
          filters, ctest names and repository paths it names
   auto   a mutant generated on a changed line of a source under test (one per line, the operator table of the
          language its extension names), run the way that language's tests run: C and C++ against the test executable
-         of the same file's catalog mutants, else the most focused (fewest dependencies) of those the build says
+         of the same file's catalog mutants, else the nearest, by directory and includes, of those the build says
          depend on the file; Python by the most focused unittest command of the build's tests whose test modules
-         import it; never written to a catalog, and chosen again like a catalog mutant when its test changes
+         import it, then by the others that reach it through test files; never written to a catalog, and chosen again like a catalog mutant when its test changes
 Which test executable holds a file, and which depends on a library, comes from the build itself: the CMake File API
 (codemodel-v2) of a build directory configured at the head. A file this platform does not build is listed, not
 guessed; a changed source no test executable depends on is listed, not an error. What cannot be resolved (a find not
@@ -26,9 +26,10 @@ a name the change deleted from the code) stops the selection with every such mes
 What runs is capped at cap_per_file (select.json) times the program files the change touched (10.8): every entry
 that carries a clause of this change (a guards label of an entry it adds, or --clause) is taken, outside the cap; at
 least line_share of it goes to the changed lines, catalog mutants first, then the generated ones in operator order;
-the rest to the entries edited off the changed lines, then the mutants whose killing test changed. A mutant this
-branch already ran on the same platform at an earlier head P (killed, or survived and classified) that P..head would
-not select again keeps that result and is not run.
+the rest to the entries edited off the changed lines, then the mutants whose killing test changed: those of a
+case that changed itself before those only a helper or a fixture reaches. A mutant this branch already ran, from a
+clean checkout, on the same platform at an earlier head P (killed, or survived and classified) that P..head would not
+select again keeps that result and is not run.
 """
 import argparse
 import ast
@@ -73,9 +74,11 @@ REQUIRED = {"cap_per_file": int, "line_share": float, "counted_extensions": list
 
 
 class Reason(typing.NamedTuple):
-    """Why a mutant was chosen: its source (LINE, ENTRY, TEST, GENERATED or CLAUSE) and what it met there."""
+    """Why a mutant was chosen: its source (LINE, ENTRY, TEST, GENERATED or CLAUSE), what it met there, and for a
+    case that did not change itself, the helper or fixture that did."""
     kind: str
     detail: str
+    through: str = ""
 
     def __str__(self):
         return f"{self.kind}: {self.detail}"
@@ -1291,9 +1294,11 @@ def is_test_path(path, names):
 @dataclasses.dataclass
 class Touched:
     """The test cases a change touched: {test executable: case names}, and the changed lines of test sources with
-    cases that no test executable of this build holds (another platform's), {path: lines}."""
+    cases that no test executable of this build holds (another platform's), {path: lines}. `through` is, of the
+    cases, those that did not change themselves: {test executable: {case name: the helper or fixture that did}}."""
     cases: dict
     unmapped: dict
+    through: dict
 
 
 class Chooser:
@@ -1418,24 +1423,30 @@ class Chooser:
     def touched(self):
         """The Touched of this change."""
         touched, unmapped = collections.defaultdict(set), collections.defaultdict(set)
+        reached = collections.defaultdict(dict)
         ignored_ext = tuple(self.settings["fixture_ignored_extensions"])
         ignored_names = set(self.settings["fixture_ignored_names"])
         for path in sorted(self.diff.paths):
             if self.in_documents(path) or is_catalog(path):
                 continue
             if path.endswith(CXX):
-                self.touch_source(path, touched, unmapped)
+                self.touch_source(path, touched, unmapped, reached)
             elif not path.endswith(ignored_ext) and Path(path).name not in ignored_names and is_test_path(
                     path, self.test_names):
                 for executable in self.model.nearest_test_executables(path):
-                    touched[executable] |= self.cases_in(executable)
-        return Touched(touched, unmapped)
+                    reached[executable].update(dict.fromkeys(self.cases_in(executable) - reached[executable].keys(),
+                                                             path))
+        through = {e: {name: path for name, path in names.items() if name not in touched.get(e, ())}
+                   for e, names in reached.items()}
+        for executable, names in through.items():
+            touched[executable] |= names.keys()
+        return Touched(touched, unmapped, through)
 
     def executables_of(self, path):
         held = self.model.holding.get(path, set()) & self.model.test_executables
         return held or self.model.nearest_test_executables(path)
 
-    def touch_source(self, path, touched, unmapped):
+    def touch_source(self, path, touched, unmapped, reached):
         head_text = self.repository.text(self.head, path)
         base_path = next((old for old, new in self.diff.renamed.items() if new == path), path)
         base_text = self.repository.text(self.base, base_path)
@@ -1454,14 +1465,17 @@ class Chooser:
             return
         # A helper: every case of the test files that include it; one no test file includes, every case of the
         # test executables that build it, or of the nearest.
-        reached = [r for r in self.reachers(path) if r != path and r.endswith(CXX)
-                   and cases_of(self.repository.text(self.head, r) or "")]
-        for reacher in reached:
-            for executable in self.executables_of(reacher):
-                touched[executable] |= {c.name for c in cases_of(self.repository.text(self.head, reacher))}
-        if not reached:
+        def reach(executable, names):
+            reached[executable].update(dict.fromkeys(names - reached[executable].keys(), path))
+
+        including = [r for r in self.reachers(path) if r != path and r.endswith(CXX)
+                     and cases_of(self.repository.text(self.head, r) or "")]
+        for source in including:
+            for executable in self.executables_of(source):
+                reach(executable, {c.name for c in cases_of(self.repository.text(self.head, source))})
+        if not including:
             for executable in (self.holders(path) & self.model.test_executables) or self.executables_of(path):
-                touched[executable] |= self.cases_in(executable)
+                reach(executable, self.cases_in(executable))
 
     # -- the four sources --
 
@@ -1521,26 +1535,31 @@ class Chooser:
         # A killer that is no case of the executable any more, nor one this change touched, was renamed or removed
         # since: which case kills the mutant now is not known.
         if killers and killers <= {n.strip() for n in names | self.cases_in(mutant["target"])}:
-            met = sorted(killers & {n.strip() for n in names})
-            return Reason(TEST, f"killer {met[0]!r} changed") if met else None
+            met = {n for n in names if n.strip() in killers}
+            return self.changed_reason(mutant["target"], "killer", met) if met else None
         filters = doctest_filters(mutant.get("cases", "")) or None
-        return self.case_reason(names, filters)
+        return self.case_reason(mutant["target"], names, filters)
 
-    @staticmethod
-    def case_reason(names, filters):
-        if filters is None:
-            return Reason(TEST, f"{len(names)} case(s) of its executable changed")
-        met = sorted(n for n in names if any(wildcard(n, f) for f in filters))
-        return Reason(TEST, f"case {met[0]!r} changed") if met else None
+    def case_reason(self, executable, names, filters):
+        met = names if filters is None else {n for n in names if any(wildcard(n, f) for f in filters)}
+        return self.changed_reason(executable, "case", met) if met else None
+
+    def changed_reason(self, executable, what, names):
+        """The Reason of the `names` of an executable's cases a change touched: one that changed itself, if any."""
+        through = self.touched.through.get(executable, {})
+        name = min(names, key=lambda n: (n in through, n))
+        path = through.get(name, "")
+        return Reason(TEST, f"{what} {name.strip()!r}{f', which uses {path},' if path else ''} changed", path)
 
     def command_reason(self, command, touched, own=None):
         """Why a command mutant is chosen again because its test changed. `own`, the mutated file, is never its
         test: a change of it is the changed lines' (as a C++ source's change reselects only its own lines)."""
         named = [n for n, part in enumerate(command) if part.startswith("{exe:") and part.endswith("}")]
         for at in named:
-            names = touched.get(command[at][len("{exe:"):-1], set())
+            executable = command[at][len("{exe:"):-1]
+            names = touched.get(executable, set())
             if names:
-                reason = self.case_reason(names, doctest_filters_of(command[at + 1:]))
+                reason = self.case_reason(executable, names, doctest_filters_of(command[at + 1:]))
                 if reason:
                     return reason
         if command[0] == "ctest" and "-R" in command:
@@ -1709,10 +1728,16 @@ class Selection:
         return {"base": self.base, "head": self.head, "cap": self.cap, "files": self.files,
                 "run": self.run, "reasons": keyed({k: [str(r) for r in v] for k, v in self.reasons.items()}),
                 "layers": keyed(self.layers),
-                "cut": [{"catalog": c, "id": i} for c, i in self.cut], "reused": keyed(self.reused),
+                "cut": [{"catalog": c, "id": i, **({"through": self.through((c, i))} if self.through((c, i)) else {})}
+                        for c, i in self.cut], "reused": keyed(self.reused),
                 "untested": self.untested, "not_built": self.not_built, "own_runner": self.own_runner,
                 "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests,
                 "checked_by": self.checked_by}
+
+    def through(self, key):
+        """The helper or fixture a mutant was chosen through; "" when anything else chose it too."""
+        reasons = self.reasons.get(key) or [Reason("", "")]
+        return reasons[0].through if all(r.through for r in reasons) else ""
 
     def summary(self):
         count = sum(len(ids) for ids in self.run.values())
@@ -1722,6 +1747,11 @@ class Selection:
         cut = collections.Counter(self.layers[key] for key in self.cut)
         lines.append("  " + ", ".join(f"{layer} {taken[layer]}" + (f" (cut {cut[layer]})" if layer != CLAUSE else "")
                                       for layer in LAYERS) + f"; reused {len(self.reused)}")
+        if cut[LINE]:
+            lines.insert(0, f"CHANGED LINES NOT CHECKED: {cut[LINE]} mutants on changed lines are over the cap and do "
+                            f"not run")
+        for path, number in sorted(collections.Counter(filter(None, map(self.through, self.cut))).items()):
+            lines.append(f"  cut, reached only through {path}: {number}")
         for path, numbers in sorted(self.untested.items()):
             lines.append(f"  no test runs the changed lines of {path}: {len(numbers)} ({_ranges(numbers)})")
         for path, numbers in sorted(self.not_built.items()):
@@ -1797,7 +1827,8 @@ def unbuilt_names(at_head, found, model, platform):
 def layered(found, chooser, labels, order):
     """The keys in the order the cap takes them: the clauses (outside the cap), the changed lines (catalog mutants,
     then the generated ones in operator order), the entries this change edited off its lines, the mutants whose
-    killing test changed."""
+    killing test changed: first those of a case that changed itself, then those only a helper or a fixture reaches,
+    which one change of a widely included helper makes many."""
     mutants = {(c, m["id"]): m for c, ms in chooser.at_head.items() for m in ms}
     clause, line, edited, test = [], [], [], []
     covered = set()
@@ -1818,6 +1849,7 @@ def layered(found, chooser, labels, order):
             edited.append(key)
         else:
             test.append(key)
+    test.sort(key=lambda key: all(r.through for r in found.reasons[key]))
     rank = {name: index for index, name in enumerate(order)}
     generated_keys = sorted(
         ((AUTO, i) for i, m in found.auto.items() if (m["file"], m["line"]) not in covered),

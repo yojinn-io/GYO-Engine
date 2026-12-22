@@ -1638,8 +1638,8 @@
         "harness-mutation-select-declaration 4.1"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "            met = sorted(killers & {n.strip() for n in names})",
-      "replace": "            met = sorted(killers | {n.strip() for n in names})",
+      "find": "            met = {n for n in names if n.strip() in killers}",
+      "replace": "            met = names | killers",
       "expect": "(?:FAIL|ERROR): test_the_ledger_killers_narrow_a_wide_filter_and_without_them_the_filter_decides",
       "command": [
         "{python}",
@@ -1660,7 +1660,7 @@
         "harness-mutation-select-declaration 4.1"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "        filters = doctest_filters(mutant.get(\"cases\", \"\")) or None\n        return self.case_reason(names, filters)",
+      "find": "        filters = doctest_filters(mutant.get(\"cases\", \"\")) or None\n        return self.case_reason(mutant[\"target\"], names, filters)",
       "replace": "        return None",
       "expect": "(?:FAIL|ERROR): test_a_change_inside_a_case_chooses_the_mutants_that_name_it",
       "command": [
@@ -3379,7 +3379,7 @@
       "find": "    if mutant.get(\"then\"):",
       "replace": "    if False:",
       "expect": "(?:FAIL|ERROR): test_the_commands_after_the_first_are_checks_too", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_container_run.py"]},
-    {"id": "sel-include-of-another-directory", "guards": ["harness-mutation-tool-fixes-declaration 2"], "file": "tests/common/mutation/selection.py",
+    {"id": "sel-include-of-another-directory", "guards": ["harness-mutation-tool-fixes-declaration 9"], "file": "tests/common/mutation/selection.py",
       "what": "a quoted include also stands for the files of its name in other directories, so a change of one helper chooses the mutants of another's tests",
       "find": "                found[path] |= ({beside} if match.group(1) == '\"' and beside in files\n                                else by_name.get(match.group(2).lstrip(\"./\"), set()))",
       "replace": "                found[path] |= by_name.get(match.group(2).lstrip(\"./\"), set())",
@@ -3393,6 +3393,26 @@
       "what": "a test with cases that includes nothing of the file is taken before the one without cases that does",
       "find": "distance == math.inf,\n",
       "replace": "\n",
-      "expect": "(?:FAIL|ERROR): test_one_without_cases_gives_way_to_a_test_that_includes_the_file", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]}
+      "expect": "(?:FAIL|ERROR): test_one_without_cases_gives_way_to_a_test_that_includes_the_file", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
+    {"id": "sel-reached-not-last", "guards": ["harness-mutation-tool-fixes-declaration 9"], "file": "tests/common/mutation/selection.py",
+      "what": "the mutants only a helper reaches take the cap from those whose own case changed",
+      "find": "    test.sort(key=lambda key: all(r.through for r in found.reasons[key]))\n",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_a_case_changed_itself_comes_before_those_a_helper_or_a_fixture_reaches", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
+    {"id": "sel-reached-before-changed", "guards": ["harness-mutation-tool-fixes-declaration 9"], "file": "tests/common/mutation/selection.py",
+      "what": "a mutant with one case changed itself and one only reached counts as only reached",
+      "find": "key=lambda n: (n in through, n))",
+      "replace": "key=lambda n: (n not in through, n))",
+      "expect": "(?:FAIL|ERROR): test_a_case_changed_itself_comes_before_those_a_helper_or_a_fixture_reaches", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
+    {"id": "sel-changed-case-also-reached", "guards": ["harness-mutation-tool-fixes-declaration 9"], "file": "tests/common/mutation/selection.py",
+      "what": "a case that changed itself counts as only reached when a helper it uses changed too",
+      "find": " if name not in touched.get(e, ())}",
+      "replace": "}",
+      "expect": "(?:FAIL|ERROR): test_a_case_changed_itself_comes_before_those_a_helper_or_a_fixture_reaches", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
+    {"id": "sel-changed-line-cut-unsaid", "guards": ["harness-mutation-tool-fixes-declaration 9"], "file": "tests/common/mutation/selection.py",
+      "what": "the mutants on changed lines the cap cuts are not said first",
+      "find": "        if cut[LINE]:\n",
+      "replace": "        if False:\n",
+      "expect": "(?:FAIL|ERROR): test_changed_lines_over_the_cap_are_said_first", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]}
   ]
 }

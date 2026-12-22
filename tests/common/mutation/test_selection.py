@@ -698,6 +698,34 @@ class Cap(Case):
         self.assertEqual(selection.capped(4, ["l1", "l2", "l3"], ["t1", "t2", "t3"], 0.75),
                          (["l1", "l2", "l3", "t1"], ["t2", "t3"]))
 
+    def test_a_case_changed_itself_comes_before_those_a_helper_or_a_fixture_reaches(self):
+        # By their names the ones only reached would take the whole cap.
+        reached = [mutant(f"a{n:02}", cases="beta*") for n in range(20)]
+        for path, text in (("tests/t/Support.hpp", '#include "lib.hpp"\nint Twice(int value);\n'),
+                           ("tests/t/data/golden.txt", "2\n")):
+            with self.subTest(path):
+                result = self.change(
+                    {"cat/mutations.json": catalog(*reached, mutant("z", cases="alpha"), mutant("zz", cases="*"))},
+                    {path: text, "tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(Ready(4));")})
+                self.assertEqual(result.cap, 14)
+                self.assertEqual(result.run["cat/mutations.json"], ["z", "zz", *(f"a{n:02}" for n in range(12))])
+                self.assertEqual(result.to_json()["cut"],
+                                 [{"catalog": "cat/mutations.json", "id": f"a{n:02}", "through": path}
+                                  for n in range(12, 20)])
+                self.assertIn(f"  cut, reached only through {path}: 8", result.summary())
+                self.assertIn(f"which uses {path}, changed", str(result.reasons[("cat/mutations.json", "a00")][0]))
+
+    def test_changed_lines_over_the_cap_are_said_first(self):
+        def of(count):
+            return self.change({"cat/mutations.json": catalog(*(
+                mutant(f"m{n}", find="return value;", replace=f"return {n};") for n in range(count)))},
+                {"src/lib.cpp": LIBRARY.replace("return value;", "return value;  ")})
+        over, within = of(9), of(7)
+        self.assertEqual(over.cap, 7)
+        self.assertEqual(over.summary()[0],
+                         "CHANGED LINES NOT CHECKED: 2 mutants on changed lines are over the cap and do not run")
+        self.assertTrue(within.summary()[0].startswith("change "))
+
     def test_the_cap_counts_program_files_and_the_clauses_of_this_change_are_outside_it(self):
         old = [mutant(f"old{n}", find="    return value;\n", replace=f"{n}\n", cases="alpha", guards=["decl 1"])
                for n in range(20)]
