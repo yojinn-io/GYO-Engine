@@ -14,7 +14,7 @@ class LeftoversTests(unittest.TestCase):
     """What card-flow 5.3 still owes after merges: a HANDOFF row, the cold store, follow-ups whose trigger has come."""
 
     V2 = "docs/architecture/target/v2/"
-    TABLE = "# plan\n\n## 後續小事（卡片交來、還沒排）\n\n| 項目 | 來源 | 什麼時候做 |\n|---|---|---|\n"
+    TABLE = "# plan\n\n## 後續小事（卡片交來、還沒排）\n\n| 項目 | 來源 | 什麼時候做 |\n| :-- |---|---|\n"
     ROW = "| `v8-x-1222-merge-{0}` | **merged** |\n"
 
     def setUp(self):
@@ -30,7 +30,7 @@ class LeftoversTests(unittest.TestCase):
         if "plan" in documents:
             rows = "".join(f"| {item} | source | {when} |\n" for item, when in documents["plan"])
             self.repo.write(self.V2 + "rebuild-batch-plan.zh-Hant.md",
-                            self.TABLE + rows + "\n## 別節\n\n| other | s | #10 合併後 |\n")
+                            "| before | s | #10 合併後 |\n\n" + self.TABLE + rows + "\n## 別節\n\n| other | s | #10 合併後 |\n")
         if "lines" in documents:
             self.repo.write(self.V2 + "feature-lines.zh-Hant.md", "".join(f"{line}\n" for line in documents["lines"]))
         self.repo.base = self.repo.commit("records")
@@ -74,11 +74,11 @@ class LeftoversTests(unittest.TestCase):
 
     def test_the_summary_says_what_was_not_judged(self):
         self.repo.merge(10, {"src/a.cpp": "int b;\n"})
-        self.assertEqual([], self.followups("下一次動 x 的批", "等 #11", "#12 合併後，且 `v8-one` 合併後", "#10 合併後；已處理",
+        self.assertEqual([], self.followups("下一次動 x 的批", "等 #11", "搬 master 之後", "#12 合併後，且 `v8-one` 合併後", "#10 合併後；已處理",
                                             lines=("├─ #9 已合併｜觸發：#10 合併後",)))
         self.assertIn(" (merges up to #10); waiting for #12, #99, v8-one\n", self.summary)
-        self.assertIn("2 triggers in no form this reads (1 of them name a pull request or batch), 2 rows marked handled",
-                      self.summary)
+        self.assertIn("\nnot judged: 3 triggers in no form this reads (1 of them name a pull request or batch),"
+                      " 2 rows marked handled", self.summary)
 
     def test_records_older_than_the_merges_are_an_error_not_a_list(self):
         old = self.repo.base
@@ -144,7 +144,7 @@ class LeftoversTests(unittest.TestCase):
             with self.subTest(when=when):
                 found = self.followups(when)
                 self.assertEqual(1, len(found), found)
-                self.assertIn("rebuild-batch-plan.zh-Hant.md:7: ", found[0])
+                self.assertIn("rebuild-batch-plan.zh-Hant.md:9: ", found[0])
                 self.assertIn("item 0", found[0])
 
     def test_a_follow_up_still_waiting_or_handled_is_not_left(self):
