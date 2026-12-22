@@ -111,7 +111,7 @@ Q1～Q5 都是 A；隨身 6 格取代 `v8-arch-gyo2-i4-data-no-rig` 的「口袋
 
 - 格的外觀與清單的起點在 `pvp_inventory.json`；這裡只有每一格相對清單的位置。
 - 做法：`fixed_step_list` 的 `item_step` 寫 `[0, 0]`，樣板元素的 `position` 讀清單欄位 `x`、`y`。`gyo.ui` 第 4 版起就收這種寫法（`UiValidation.cpp:166-184`、`UiLayout.cpp:526-537`）。**讀程式得到，沒跑過**，所以是實作的第 1 步（停止條件 1）。
-- 遊戲的某一格沒有對應的位置時，啟動時記進 log，和格名缺漏同一個做法（`LeftOutSlotLines`）。
+- 沒寫位置的格放進隨身物品的格子裡。啟動時記進 log 的有兩種（`SlotPlaceProblems`）：寫了角色沒有的格名；隨身物品的格子放不下、所以不顯示的格。
 
 ### 2.3 倉庫、翻找、商人
 
@@ -306,7 +306,7 @@ v8-product-pvp-inventory-ui-layout
 | J5 | 出貨資料的每一格都有位置，彼此不重疊，都在面板內 | `InventoryScreenTests` |
 | J6 | 倉庫 25 件以上、27 格的屍體，每一格都翻得到、拖得到 | `ClientTests`、`InventoryScreenTests` |
 | J7 | 畫面開著時按 R、X、G，不會換彈，也不會丟手上的槍；X 只丟選中的，而且只丟一次 | `ClientTests` |
-| J8 | 只有舊格名的版本 2 存檔照讀，內容不變 | `SaveTests` |
+| J8 | 只有舊格名的版本 2 存檔照讀，內容不變 | `StashTests` |
 
 每條至少一個突變，id 前綴 `pvp-invui-`。突變照 card-flow 第 4.3 節選取。
 
@@ -327,7 +327,7 @@ v8-product-pvp-inventory-ui-layout
 2. 第 1 個 PR 需要改 `engine/**`。
 3. 需要改存檔的版本，或改交換內容的格式。
 4. 除了第 6.2 節的四類，還要改既有判定超過 3 條。
-5. 不含 UI 的 JSON 與文件，改動超過 2000 行。
+5. 不含 UI 的 JSON 與文件，改動超過 2600 行。（原本 2000 行；主會話 2026-12-22 放寬，審查指出的問題照修。）
 
 時間盒：不適用（實作批）。
 
@@ -433,7 +433,6 @@ v8-product-pvp-inventory-ui-layout
 ### 11.3 範圍的補充
 
 - 第 1 步的測試放在 `tests/common/ui/UiPickingTests.cpp`，因為守的是 `gyo.ui` 的行為，不是遊戲的。沒有改 `engine/**`。
-- `ui/pvp_inventory.json` 目前只有不受第 1 步影響的部分（外框、標題、未開放的格、說明列、底列、數量框）。格子的清單等第 1 步通過才加，之後才登記進素材目錄、接上程式。
 - 訓練圖的背包撿點在 (3, 9)，30 秒後再出現。
 
 ### 11.4 版面（第 3～5 步）實作後與第 2 節不同的地方
@@ -442,8 +441,14 @@ v8-product-pvp-inventory-ui-layout
 - **背包欄**：打開東西時，裝備欄改放在清單右下角，主、副武器不動。所以 `ui/inventory.json` 的位置多一個選填的 `at_opened`，並用 `list` 寫這一格屬於武器清單還是裝備清單。
 - **選中跟著東西走**：選中的是那件東西，不是那一格。搬到別格後仍選中；不見了就取消。
 - **同一件不重複請求**：送出後到結果回來前，同一件不再送。這是批次表 #474 待辦的 (7)。
-- **倉庫多核對一次**：動存檔前核對那個位置還是畫面上的那件，不是就拒絕、不寫檔。這是 #474 待辦的 (5)。
+- **倉庫多核對一次**：動存檔前核對那個位置是否還是同一種物品，不是就拒絕、不寫檔。同種但數量不同時，照檔案的內容搬並照實顯示（`v8-product-stash-ui` 定的行為，`[st-page-behind]` 守著）。純淨審查 S1 建議核對整份存檔，會推翻這個行為，不採用；現在的做法不會遺失或複製物品。這是 #474 待辦的 (5)。
+- **#474 待辦的 (4)** 只做完一部分：binding 名字只集中了清單的五個。
+- **倉庫頁也能用 Tab 關**：底列寫著「TAB 閉じる」，原本只有 Esc 有效（設計審查 F3）。
 - **頁外**：畫面占滿整個設計畫布，所以「放到頁外丟棄」改成放到底列。
 - `gyo.ui` 的 container 預設也會擋住下面的點擊。清單因此直接放在畫布上，不包在整頁的 container 裡。
 
 既有案例的改動：`ClientTests` 15、`InventoryScreenTests` 5（其中 1 條改名重寫）、`InventoryTooltipTests` 1、`StashTests` 1，都屬於清單改名、分組或格數變多；另外 `MerchantTests`、`ItemTreeTests` 各 1 是第 11.2 節漏改的。停止條件 4 沒有再增加（仍是 2 條）。
+
+### 11.5 漏掉的共用資料
+
+`tests/item_editor/fixtures/shipped/items/items.item_db.json` 是出貨物品的另一份寫法，AssetBuilder 與 item editor 的測試拿它和出貨檔比對。第 2 步改了物品卻沒改它，因為我只跑了遊戲自己的測試；設計審查（F1）找到。改了 fixture 與 3 個測試檔裡的格數（6→18、7→19），守的性質不變。之後改出貨物品時要一起跑 `asset_builder` 與 `item_editor` 的測試。
