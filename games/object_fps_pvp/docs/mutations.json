@@ -16230,7 +16230,7 @@
    "replace": "return inventory.next < asked.seen;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the weapon in hand*",
-   "expect": "pvp\\-invui\\-equip\\-asks"
+   "expect": "pvp\\-weapon\\-put\\-drag"
   },
   {
    "id": "pvp-invui-discard-at-stash",
