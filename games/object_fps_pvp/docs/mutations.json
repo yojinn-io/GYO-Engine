@@ -15513,7 +15513,7 @@
    "replace": "    if (const std::optional<PW::PlaceProblem> problem = PW::CheckPlace(tree_, placing, into, number); problem && *problem != PW::PlaceProblem::WrongKind) return problem;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: taken out into a chosen slot*",
-   "expect": "a weapon into a pocket"
+   "expect": "the Nailer into the backpack"
   },
   {
    "id": "pvp-i4u-stash-slot-drops-contents",
@@ -16438,7 +16438,7 @@
    "replace": "{ \"name\": \"secondary\", \"kind\": \"secondary\",",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: weapon slots: any weapon in either*",
-   "expect": "pvp\\-weapon\\-slots\\-alike"
+   "expect": "plan\\.refused\\.empty\\(\\)"
   },
   {
    "id": "pvp-weapon-slots-merchant-raw-name",
