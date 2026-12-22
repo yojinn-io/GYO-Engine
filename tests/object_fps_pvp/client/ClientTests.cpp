@@ -4972,11 +4972,8 @@ GYO::Engine::Math::Vec2 RowCentre(Setup& setup, const std::string_view id, const
 
 // A drag with the left button from one point of the window to another (past picking's drag threshold, a few moves),
 // Shift held through it when split.
-// A point off the inventory page's panel (left of it, the canvas fitting the window: the same pixels).
-GYO::Engine::Math::Vec2 OffPage(Setup& setup) {
-    const GYO::Engine::Math::Vec2 panel = ElementCentre(setup, "inv_panel");
-    return {panel.x - 540.0F, panel.y};
-}
+// A point off the inventory page: its bottom bar, which the pointer does not find.
+GYO::Engine::Math::Vec2 OffPage(Setup& setup) { return ElementCentre(setup, "inv_bar"); }
 
 void DragFromTo(Setup& setup, const GYO::Engine::Math::Vec2 from, const GYO::Engine::Math::Vec2 to, const bool split = false) {
     if (split) {
@@ -5019,6 +5016,16 @@ std::string RowsOf(Setup& setup, const std::string_view list) {
     return text;
 }
 
+// The character's own slots on the page: the weapons', the gear's, then the pockets'.
+std::string OwnRowsOf(Setup& setup) { return RowsOf(setup, "inv_weapon") + RowsOf(setup, "inv_gear") + RowsOf(setup, "inv_pocket"); }
+
+// What OwnRowsOf reads when the slots hold these, the rest free.
+std::string CarriedRows(const std::string& primary, const std::string& pocket1, const std::string& pocket2 = {}, const std::string& pocket3 = {},
+                        const std::string& backpack = {}, const std::string& pocket4 = {}) {
+    return "[メイン武器|" + primary + "][サブ武器|][バックパック|" + backpack + "][ポケット 1|" + pocket1 + "][ポケット 2|" + pocket2 + "][ポケット 3|" + pocket3 +
+           "][ポケット 4|" + pocket4 + "][ポケット 5|][ポケット 6|]";
+}
+
 // A binding of the page's root as a value of T (none: not there, or another type).
 template <class T>
 std::optional<T> PageBinding(Setup& setup, const std::string_view id) {
@@ -5044,13 +5051,11 @@ TEST_CASE("client: inventory: Tab opens it over the game going on, Tab or Esc cl
     CHECK_MESSAGE(setup.Client().Resource<PC::ClientView>()->tick > opened, "[pvp-i4u-no-pause]");
     CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-i4u-no-pause] " << PageOf(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).cardAction.empty(); }), "[pvp-i4u-card-hidden] the card hides while it is open");
-    // The own column: the character's 7 slots by their lines, the Nailer and the four pockets' boxes in them.
-    const GYO::Engine::Ui::UiList* own = ListBinding(setup, "inv_own");
-    REQUIRE_MESSAGE(own != nullptr, "[pvp-i4u-binding-tree] inv_own");
-    REQUIRE_MESSAGE(own->items.size() == 7U, "[pvp-i4u-binding-tree] " << own->items.size());
-    CHECK_MESSAGE(ItemField(own->items[0], "label") == "メイン武器", "[pvp-i4u-slot-line] " << ItemField(own->items[0], "label"));
-    CHECK_MESSAGE(ItemField(own->items[2], "label") == "ポケット 1", "[pvp-i4u-slot-line] " << ItemField(own->items[2], "label"));
-    CHECK_MESSAGE(ItemField(own->items[2], "item") == "釘 ×60", "[pvp-i4u-binding-tree] " << ItemField(own->items[2], "item"));
+    // The character's 9 slots by their lines, the Nailer and a box in each pocket (LookAtGroundBox).
+    CHECK_MESSAGE(OwnRowsOf(setup) ==
+                      "[メイン武器|ネイラー（12）][サブ武器|][バックパック|][ポケット 1|釘 ×60][ポケット 2|釘 ×60][ポケット 3|釘 ×60][ポケット 4|釘 ×60]"
+                      "[ポケット 5|釘 ×60][ポケット 6|釘 ×60]",
+                  "[pvp-i4u-binding-tree] [pvp-i4u-slot-line] " << OwnRowsOf(setup));
     // Tab again: closed, the pointer the game's and the card back.
     TapTab(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-i4u-no-return] " << PageOf(setup));
@@ -5069,11 +5074,9 @@ TEST_CASE("client: inventory: dragging an item asks the Match: onto a slot a Mov
     TapTab(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
-    // The own column: the Nailer, a box of 60 in each of the four pockets (rows 2 to 5), no backpack.
-    REQUIRE_MESSAGE(RowsOf(setup, "inv_own") ==
-                        "[メイン武器|ネイラー（12）][サブ武器|][ポケット 1|釘 ×60][ポケット 2|釘 ×60][ポケット 3|釘 ×60][ポケット 4|釘 ×60][バックパック|]",
-                    RowsOf(setup, "inv_own"));
-    const auto row = [&setup](const std::size_t r) { return ItemField(ListBinding(setup, "inv_own")->items[r], "item"); };
+    // The Nailer, a box of 60 in each of the first four pockets, no backpack. row, waiting: a pocket's (from 0).
+    REQUIRE_MESSAGE(OwnRowsOf(setup) == CarriedRows("ネイラー（12）", "釘 ×60", "釘 ×60", "釘 ×60", "", "釘 ×60"), OwnRowsOf(setup));
+    const auto row = [&setup](const std::size_t r) { return ItemField(ListBinding(setup, "inv_pocket")->items[r], "item"); };
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     const auto boxesHeld = [&] {
@@ -5084,32 +5087,32 @@ TEST_CASE("client: inventory: dragging an item asks the Match: onto a slot a Mov
     };
     // Pocket 1's box released on the page but on no list (its title): nothing; dragged away and back onto itself (the
     // element it was dragged from): nothing.
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), ElementCentre(setup, "inv_title"));
-    const GYO::Engine::Math::Vec2 pocket1 = RowCentre(setup, "inv_own_item", 2);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), ElementCentre(setup, "inv_right_title"));
+    const GYO::Engine::Math::Vec2 pocket1 = RowCentre(setup, "inv_pocket_cell", 0);
     DragFromTo(setup, pocket1, {pocket1.x + 15.0F, pocket1.y});
     setup.Frames(20);
-    CHECK_MESSAGE((boxesHeld() == 4U && row(2) == "釘 ×60"), "[pvp-i4u-on-page] " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE((boxesHeld() == 4U && row(0) == "釘 ×60"), "[pvp-i4u-on-page] " << OwnRowsOf(setup));
     // Dragged off the page: dropped.
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), OffPage(setup));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), OffPage(setup));
     // Until the Match answers the page shows the tree as it is, the item marked as waiting (nothing predicted).
     const auto waiting = [&setup](const std::size_t r) {
-        const auto& fields = ListBinding(setup, "inv_own")->items[r].fields;
+        const auto& fields = ListBinding(setup, "inv_pocket")->items[r].fields;
         const auto found = fields.find("waiting");
         return found != fields.end() && std::get_if<bool>(&found->second) != nullptr && *std::get_if<bool>(&found->second);
     };
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return waiting(2) || boxesHeld() == 3U; }), "[pvp-i4u-predict] asked");
-    CHECK_MESSAGE((waiting(2) && row(2) == "釘 ×60"), "[pvp-i4u-predict] still in its slot, marked: " << RowsOf(setup, "inv_own"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return waiting(0) || boxesHeld() == 3U; }), "[pvp-i4u-predict] asked");
+    CHECK_MESSAGE((waiting(0) && row(0) == "釘 ×60"), "[pvp-i4u-predict] still in its slot, marked: " << OwnRowsOf(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return boxesHeld() == 3U; }), "[pvp-i4u-drop] the Match dropped it: " << boxesHeld());
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return row(2).empty(); }), "[pvp-i4u-drop] the page follows: " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return row(0).empty(); }), "[pvp-i4u-drop] the page follows: " << OwnRowsOf(setup));
     // Pocket 2's box onto pocket 1: moved there.
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 3), RowCentre(setup, "inv_own_label", 2));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return row(2) == "釘 ×60" && row(3).empty(); }), "[pvp-i4u-move] " << RowsOf(setup, "inv_own"));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 1), RowCentre(setup, "inv_pocket_cell", 0));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return row(0) == "釘 ×60" && row(1).empty(); }), "[pvp-i4u-move] " << OwnRowsOf(setup));
     // Back onto its own slot, and released between rows: nothing moves.
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), RowCentre(setup, "inv_own_label", 2));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pocket_cell", 0));
     setup.Frames(20);
-    CHECK_MESSAGE(row(2) == "釘 ×60", "[pvp-i4u-same-slot] " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE(row(0) == "釘 ×60", "[pvp-i4u-same-slot] " << OwnRowsOf(setup));
     // Shift-dragged onto the free pocket 2: the count box asks, at half (Esc closes the box, not the page).
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 4), RowCentre(setup, "inv_own_label", 3), true);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 2), RowCentre(setup, "inv_pocket_cell", 1), true);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }), "[pvp-i4u-split-asks]");
     CHECK_MESSAGE(PageBinding<std::int64_t>(setup, "inv_split_count") == 30, "[pvp-i4u-split-asks] half of 60");
     setup.Press(I::KeyCode::Escape);
@@ -5118,9 +5121,9 @@ TEST_CASE("client: inventory: dragging an item asks the Match: onto a slot a Mov
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_split_open") == false, "[pvp-i4u-split-esc] the box closes");
     CHECK_MESSAGE(PageOf(setup) == "inventory", "[pvp-i4u-split-esc] the page stays: " << PageOf(setup));
     setup.Frames(10);
-    CHECK_MESSAGE(row(3).empty(), "[pvp-i4u-split-esc] nothing split: " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE(row(1).empty(), "[pvp-i4u-split-esc] nothing split: " << OwnRowsOf(setup));
     // Again, a count near the slider's left end chosen, and 確定: that many of pocket 3's 60 to pocket 2.
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 4), RowCentre(setup, "inv_own_label", 3), true);
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 2), RowCentre(setup, "inv_pocket_cell", 1), true);
     REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_split_open") == true; }));
     const GYO::Engine::Math::Vec2 slider = ElementCentre(setup, "inv_split_slider");
     ClickAt(setup, {slider.x - 145.0F, slider.y});  // the slider is 300 wide: near its left end
@@ -5128,14 +5131,173 @@ TEST_CASE("client: inventory: dragging an item asks the Match: onto a slot a Mov
                     "[pvp-i4u-split-chosen] " << PageBinding<std::int64_t>(setup, "inv_split_count").value_or(-1));
     const std::int64_t chosen = *PageBinding<std::int64_t>(setup, "inv_split_count");
     ClickAt(setup, ElementCentre(setup, "inv_split_ok"));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return row(3) == "釘 ×" + std::to_string(chosen) && row(4) == "釘 ×" + std::to_string(60 - chosen); }),
-                  "[pvp-i4u-split-chosen] " << chosen << ": " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return row(1) == "釘 ×" + std::to_string(chosen) && row(2) == "釘 ×" + std::to_string(60 - chosen); }),
+                  "[pvp-i4u-split-chosen] " << chosen << ": " << OwnRowsOf(setup));
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_split_open") == false, "[pvp-i4u-split] the box closes");
     // Pocket 4's box onto the secondary weapon's slot: the Match refuses, the page says why, nothing moves.
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 5), RowCentre(setup, "inv_own_label", 1));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 3), RowCentre(setup, "inv_weapon_cell", 1));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_result") == std::optional<std::string>("その枠には入らない"); }),
                   "[pvp-i4u-refused] " << PageBinding<std::string>(setup, "inv_result").value_or("(none)"));
-    CHECK_MESSAGE(row(5) == "釘 ×60", "[pvp-i4u-refused] " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE(row(3) == "釘 ×60", "[pvp-i4u-refused] " << OwnRowsOf(setup));
+}
+
+namespace {
+
+// The running game's authority: an item made in a slot of holder.
+K::EntityId GiveItem(K::World& world, const K::EntityId id, const std::string& item, const K::EntityId holder, const std::uint32_t slot) {
+    world.Insert(id, PW::Item{*PW::FindItem(*world.Resource<PW::GameRules>(), item)});
+    world.Insert(id, PW::ItemIn{holder, slot});
+    return id;
+}
+
+void OpenInventoryPage(Setup& setup) {
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
+    setup.Frames(3);
+}
+
+void TapKey(Setup& setup, const I::KeyCode key) {
+    setup.Press(key);
+    setup.Next().keys.push_back(Key(key, I::ButtonState::Released));
+    setup.Frame();
+}
+
+constexpr std::uint32_t kPocket1 = 3;
+constexpr std::uint32_t kBackpackSlot = 7;
+
+} // namespace
+
+// J2, J3: the gun in hand put in a pocket (no pack worn) leaves the hand; 装備 puts it back.
+TEST_CASE("client: inventory: the weapon in hand dragged into a pocket leaves the hand; selected, 装備 puts it back in its slot; with none free it says so") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const K::EntityId gun = PW::ItemInSlot(match, own, 1);
+    REQUIRE(gun != 0);
+    const std::uint32_t rounds = match.Get<PW::Magazine>(gun)->rounds;
+    OpenInventoryPage(setup);
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_equip_shown") == false, "[pvp-invui-equip] nothing selected");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_detail_name") == std::optional<std::string>(""), "[pvp-invui-detail]");
+    DragFromTo(setup, RowCentre(setup, "inv_weapon_cell", 0), RowCentre(setup, "inv_pocket_cell", 4));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(gun)->slot == 8U; }), "[pvp-invui-pocket-gun] in pocket 5: " << OwnRowsOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ActiveItem>(own)->slot == 0U; }), "[pvp-invui-pocket-gun] out of the hand");
+    REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pocket")->items[4], "name") == "ネイラー"; }));
+    // A click selects it: the bar below says what it is, and 装備 is offered.
+    ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 4));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_equip_shown") == true; }), "[pvp-invui-select]");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_detail_name") == std::optional<std::string>("ネイラー（12）"), "[pvp-invui-detail]");
+    setup.Frames(2);
+    ClickAt(setup, ElementCentre(setup, "inv_equip"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(gun)->slot == 1U; }), "[pvp-invui-equip-asks] " << OwnRowsOf(setup));
+    CHECK_MESSAGE(match.Get<PW::Magazine>(gun)->rounds == rounds, "[pvp-invui-pocket-gun] its rounds as they were");
+    // In its slot already: 装備 is offered no more, the item still selected.
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_equip_shown") == false; }), "[pvp-invui-equip]");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_detail_name") == std::optional<std::string>("ネイラー（12）"), "[pvp-invui-follow] followed");
+    // Both weapon slots taken: said, and nothing moves.
+    const K::EntityId spare = GiveItem(match, 6'700'001, "nailer_v2", own, 9);
+    match.Insert(spare, PW::Magazine{5});
+    const K::EntityId rifle = GiveItem(match, 6'700'002, "patchwood_ak", own, 2);
+    match.Insert(rifle, PW::Magazine{5});
+    REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pocket")->items[5], "name") == "ネイラー"; }));
+    ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 5));
+    REQUIRE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_equip_shown") == true; }));
+    setup.Frames(2);
+    ClickAt(setup, ElementCentre(setup, "inv_equip"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_result") == std::optional<std::string>("その枠は埋まっている"); }),
+                  "[pvp-invui-equip-full] " << PageBinding<std::string>(setup, "inv_result").value_or("(none)"));
+    setup.Frames(10);
+    CHECK_MESSAGE((match.Get<PW::ItemIn>(spare)->slot == 9U && match.Get<PW::ItemIn>(gun)->slot == 1U), "[pvp-invui-equip-full] nothing swapped");
+}
+
+// J7.
+TEST_CASE("client: inventory: X drops the item selected, once; R and G do nothing while the page is open; with nothing selected X does nothing") {
+    Setup setup;
+    setup.Shown();
+    K::World& match = GameWorld(*setup.match);
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    const K::EntityId gun = PW::ItemInSlot(match, own, 1);
+    match.GetMut<PW::Magazine>(gun)->rounds = 4;
+    OpenInventoryPage(setup);
+    const std::size_t held = match.Get<PW::HeldItems>(own)->size();
+    for (const I::KeyCode key : {I::KeyCode::R, I::KeyCode::G, I::KeyCode::X}) TapKey(setup, key);
+    setup.Frames(100);
+    CHECK_MESSAGE(match.Get<PW::HeldItems>(own)->size() == held, "[pvp-invui-keys] nothing dropped");
+    CHECK_MESSAGE(match.Get<PW::Magazine>(gun)->rounds == 4U, "[pvp-invui-keys] not reloaded");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_drop_shown") == false, "[pvp-invui-discard]");
+    const K::EntityId box = PW::ItemInSlot(match, own, kPocket1);
+    ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 0));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_drop_shown") == true; }), "[pvp-invui-select]");
+    // Pressed on and on before the Match answers: one request.
+    const auto answered = [&] {
+        const auto* kept = match.Resource<PW::ItemRequestRecord>()->KeptOf(1);
+        return kept != nullptr ? kept->size() : std::size_t{0};
+    };
+    REQUIRE(answered() == 0U);
+    for (int i = 0; i < 6; ++i) TapKey(setup, I::KeyCode::X);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::OnGround>(box) != nullptr; }), "[pvp-invui-discard] on the ground");
+    setup.Frames(20);
+    CHECK_MESSAGE(answered() == 1U, "[pvp-invui-ask-once] one request: " << answered());
+    CHECK_MESSAGE(match.Get<PW::HeldItems>(own)->size() == held - 1, "[pvp-invui-discard] that one only");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_drop_shown") == false, "[pvp-invui-discard] gone: nothing selected");
+    // The page's next op goes as before.
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 1), RowCentre(setup, "inv_pocket_cell", 0));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::ItemInSlot(match, own, kPocket1) != 0; }), "[pvp-invui-ask-once] the next op is asked");
+}
+
+// J1: from the merchant to the field, into the pack and out again, and a shot.
+TEST_CASE("client: inventory: the merchant's pack, gun and boxes go to the field; on the page the gun and a box go in the pack and come back; the gun fires") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, PC::PlayerSave{}).has_value());
+    const auto content = ShippedContent();
+    const auto merchants = ShippedMerchants(*content);
+    const PW::GameRules rules = PW::GameRulesOf(*content, PW::RuleTables{}, 0);
+    REQUIRE(!merchants->merchants.empty());
+    for (const PC::MerchantOffer& offer : merchants->merchants.front().offers) {
+        const auto given = PC::GiveOfferToSave(path, rules, offer);
+        REQUIRE((given.has_value() && !given->refused));
+    }
+    const auto start = PC::ReadSave(path);
+    REQUIRE(start.has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "pvp_training_v1", .stage = "field", .carried = start->carried},
+                directory.Utf8());
+    PlaySolo(setup);
+    K::World& solo = setup.Solo();
+    const K::EntityId own = PW::OwnPlayer(solo);
+    const K::EntityId gun = PW::ItemInSlot(solo, own, 1);
+    const K::EntityId box = PW::ItemInSlot(solo, own, kPocket1);
+    const K::EntityId pack = PW::ItemInSlot(solo, own, kBackpackSlot);
+    REQUIRE_MESSAGE((gun != 0 && box != 0 && pack != 0), "[pvp-invui-through]");
+    const std::uint32_t rounds = solo.Get<PW::Magazine>(gun)->rounds;
+    REQUIRE(rounds > 0U);
+    OpenInventoryPage(setup);
+    CHECK_MESSAGE(ListBinding(setup, "inv_pack")->items.size() == 18U, "[pvp-invui-through] the pack's 18");
+    const auto in = [&](const K::EntityId item) { return *solo.Get<PW::ItemIn>(item); };
+    DragFromTo(setup, RowCentre(setup, "inv_weapon_cell", 0), RowCentre(setup, "inv_pack_cell", 0));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return in(gun) == PW::ItemIn{pack, 1}; }), "[pvp-invui-through] the gun in the pack: " << RowsOf(setup, "inv_pack"));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pack_cell", 17));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return in(box) == PW::ItemIn{pack, 18}; }), "[pvp-invui-through] the box in its last slot");
+    REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pack")->items[17], "item") == "釘 ×60"; }));
+    setup.Frames(3);
+    DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 17), RowCentre(setup, "inv_pocket_cell", 5));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return in(box) == PW::ItemIn{own, 9}; }), "[pvp-invui-through] and back");
+    DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 0), RowCentre(setup, "inv_weapon_cell", 0));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return in(gun) == PW::ItemIn{own, 1}; }), "[pvp-invui-through] and back");
+    CHECK_MESSAGE(solo.Get<PW::Magazine>(gun)->rounds == rounds, "[pvp-invui-through] its rounds as they were");
+    TapTab(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }, 20));
+    TapKey(setup, I::KeyCode::Digit1);
+    REQUIRE(FramesUntil(setup, [&] { return solo.Get<PW::ActiveItem>(own)->slot == 1U; }));
+    setup.Frames(120);
+    I::MouseButtonInput trigger;
+    trigger.button = I::MouseButton::Left;
+    trigger.state = I::ButtonState::Pressed;
+    setup.Next().buttons.push_back(trigger);
+    setup.Frames(3);
+    trigger.state = I::ButtonState::Released;
+    setup.Next().buttons.push_back(trigger);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return solo.Get<PW::Magazine>(gun)->rounds == rounds - 1; }), "[pvp-invui-through] it fires");
 }
 
 TEST_CASE("client: inventory: the pointer resting on an item shows its tooltip after the delay, by the pointer; not while dragging") {
@@ -5144,7 +5306,7 @@ TEST_CASE("client: inventory: the pointer resting on an item shows its tooltip a
     TapTab(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
-    const GYO::Engine::Math::Vec2 nailer = RowCentre(setup, "inv_own_item", 0);
+    const GYO::Engine::Math::Vec2 nailer = RowCentre(setup, "inv_weapon_cell", 0);
     setup.Next().moves.push_back(I::CursorMoved{nailer, {}});
     setup.Frames(2);
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_tip_shown") == false, "[pvp-i4u-tip-delay] not at once");
@@ -5157,11 +5319,11 @@ TEST_CASE("client: inventory: the pointer resting on an item shows its tooltip a
     CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_x").value_or(0.0) > at.x, "[pvp-i4u-tip-place]");
     CHECK_MESSAGE(PageBinding<double>(setup, "inv_tip_y").value_or(0.0) > at.y, "[pvp-i4u-tip-place]");
     // Off the items (onto the title): gone.
-    setup.Next().moves.push_back(I::CursorMoved{ElementCentre(setup, "inv_title"), {}});
+    setup.Next().moves.push_back(I::CursorMoved{ElementCentre(setup, "inv_right_title"), {}});
     setup.Frames(2);
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_tip_shown") == false, "[pvp-i4u-tip-leaves]");
     // A drag under way shows the dragged item by the pointer, and no tooltip.
-    const GYO::Engine::Math::Vec2 box = RowCentre(setup, "inv_own_item", 2);
+    const GYO::Engine::Math::Vec2 box = RowCentre(setup, "inv_pocket_cell", 0);
     setup.Next().moves.push_back(I::CursorMoved{box, {}});
     setup.Frame();
     I::MouseButtonInput button;
@@ -5179,7 +5341,7 @@ TEST_CASE("client: inventory: the pointer resting on an item shows its tooltip a
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_drag_label") == std::optional<std::string>("釘 ×60"), "[pvp-i4u-drag-shown]");
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_tip_shown") == false, "[pvp-i4u-tip-not-dragging]");
     // Esc during the drag ends the drag, not the page; the button then released off the page drops nothing.
-    const std::string before = RowsOf(setup, "inv_own");
+    const std::string before = OwnRowsOf(setup);
     setup.Press(I::KeyCode::Escape);
     setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
     setup.Frames(3);
@@ -5191,7 +5353,7 @@ TEST_CASE("client: inventory: the pointer resting on an item shows its tooltip a
     button.position = OffPage(setup);
     setup.Next().buttons.push_back(button);
     setup.Frames(20);
-    CHECK_MESSAGE(RowsOf(setup, "inv_own") == before, "[pvp-i4u-drag-esc] nothing dropped: " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE(OwnRowsOf(setup) == before, "[pvp-i4u-drag-esc] nothing dropped: " << OwnRowsOf(setup));
 }
 
 // The search's column (inventory-i4-ui declaration 7.1, the search's part): searching a pack on the ground, the page's
@@ -5241,11 +5403,11 @@ TEST_CASE("client: inventory: the search's column shows what was revealed; an it
     TapTab(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
-    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_searching") == true, "[pvp-i4u-search-column] shown while searching");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_opened_shown") == true, "[pvp-i4u-search-column] shown while searching");
     // Only the revealed: slot 1's 25, not slot 2's 35.
-    const std::string searched = RowsOf(setup, "inv_search");
+    const std::string searched = RowsOf(setup, "inv_opened");
     CHECK_MESSAGE((searched.find("釘 ×25") != std::string::npos && searched.find("釘 ×35") == std::string::npos), "[pvp-i4u-search-revealed] " << searched);
-    // Pocket 1's box onto the pack's slot 3 (the column's head, then a row a slot): the Match moves it into the pack.
+    // Pocket 1's box onto the pack's slot 3: the Match moves it into the pack.
     const K::EntityId pocket1 = [&] {
         for (const K::EntityId id : *match.Get<PW::HeldItems>(own)) {
             if (match.Get<PW::ItemIn>(id)->slot == 3U) return id;
@@ -5253,12 +5415,12 @@ TEST_CASE("client: inventory: the search's column shows what was revealed; an it
         return K::EntityId{0};
     }();
     REQUIRE(pocket1 != 0);
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), RowCentre(setup, "inv_search_label", 3));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_opened_cell", 2));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(pocket1)->holder == pack; }),
-                  "[pvp-i4u-search-move] into the pack searched: " << match.Get<PW::ItemIn>(pocket1)->holder << " " << RowsOf(setup, "inv_search"));
+                  "[pvp-i4u-search-move] into the pack searched: " << match.Get<PW::ItemIn>(pocket1)->holder << " " << RowsOf(setup, "inv_opened"));
     // The search stopped (the player steps away): the column goes, though the items are still known.
     match.GetMut<PW::PlayerBody>(own)->feet = {0.0F, 0.0F, 0.0F};
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_searching") == false; }, 400),
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_opened_shown") == false; }, 400),
                   "[pvp-i4u-search-column] gone once the search stops");
 }
 
@@ -5306,10 +5468,10 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::Revealed>(own)->Has(corpse, nails); }, 400));
     TapTab(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_search").find("釘 ×25") != std::string::npos; }, 400),
-                    "[pvp-i4u-search-corpse] what was revealed: " << RowsOf(setup, "inv_search"));
-    const std::string searched = RowsOf(setup, "inv_search");
-    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_searching") == true, "[pvp-i4u-search-corpse] shown while searching a corpse");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("釘 ×25") != std::string::npos; }, 400),
+                    "[pvp-i4u-search-corpse] what was revealed: " << RowsOf(setup, "inv_opened"));
+    const std::string searched = RowsOf(setup, "inv_opened");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_opened_shown") == true, "[pvp-i4u-search-corpse] shown while searching a corpse");
     CHECK_MESSAGE((searched.find("[メイン武器|]") != std::string::npos && searched.find("[ポケット 1|釘 ×25]") != std::string::npos &&
                    searched.find("[バックパック|]") != std::string::npos),
                   "[pvp-i4u-search-corpse] the character's slots: " << searched);
@@ -8924,8 +9086,13 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     CHECK_MESSAGE(rest == EmptyHanded(), "[mc-shop-solo] the stash, the record and the entry as they were");
     CHECK_MESSAGE(setup.Binding("result") == "ネイラー → primary、釘 ×60 → pocket_1、釘 ×60 → pocket_2",
                   "[mc-shop-solo] " << setup.Binding("result"));
-    // 受け取る again: primary is taken, nothing is given, the merchant says so; the file not written (it is laid out
-    // otherwise than WriteSave lays it out: written again, it would change).
+    // 受け取る again: primary is taken, the second one goes in the pockets. Once more: no room for all of it, nothing is
+    // given, the merchant says so; the file not written (it is laid out otherwise than WriteSave lays it out: written
+    // again, it would change).
+    setup.Press(I::KeyCode::Enter);
+    setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Binding("result") == "ネイラー → pocket_3、釘 ×60 → pocket_4、釘 ×60 → pocket_5", "[mc-shop-solo] " << setup.Binding("result"));
     const std::string once = FileText(path) + "\n  \n";
     {
         std::ofstream relaid(path, std::ios::binary);
@@ -9150,14 +9317,7 @@ PC::PlayerSave StashStart() {
 }
 
 // Whether the stash page shows: the inventory's screen, its titles the stash's.
-bool StashShown(Setup& setup) { return CanvasShown(setup, "inventory") && PageBinding<bool>(setup, "inv_stash") == true; }
-
-// The own player's slots as the stash page shows them, from the save: primary, secondary, pocket_1 to 4, backpack.
-std::string CarriedRows(const std::string& primary, const std::string& pocket1, const std::string& pocket2 = {}, const std::string& pocket3 = {},
-                        const std::string& backpack = {}) {
-    return "[メイン武器|" + primary + "][サブ武器|][ポケット 1|" + pocket1 + "][ポケット 2|" + pocket2 + "][ポケット 3|" + pocket3 + "][ポケット 4|][バックパック|" +
-           backpack + "]";
-}
+bool StashShown(Setup& setup) { return CanvasShown(setup, "inventory") && PageBinding<std::string>(setup, "inv_left_page") == std::optional<std::string>("stash"); }
 
 // The single player at the stash chest on the safehouse, the save as given, the page open.
 struct StashPageStage {
@@ -9243,8 +9403,8 @@ TEST_CASE("client: inventory: single player: the search's column shows only what
     TapTab(setup);
     REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
     setup.Frames(3);
-    const std::string searched = RowsOf(setup, "inv_search");
-    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_searching") == true, "[pvp-i4u-search-column] " << searched);
+    const std::string searched = RowsOf(setup, "inv_opened");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_opened_shown") == true, "[pvp-i4u-search-column] " << searched);
     CHECK_MESSAGE((searched.find("釘 ×25") != std::string::npos && searched.find("釘 ×35") == std::string::npos), "[pvp-i4u-solo-revealed] " << searched);
     // The page open, the single player's game goes on (only the pause stops the Solo World).
     const std::uint64_t tick = solo.Resource<WT::Tick>()->value;
@@ -9322,37 +9482,37 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
     K::World& solo = setup.Solo();
     // The page: the inventory's screen over the save, its carried tree on the left, the stash on the right; the world
     // goes on.
-    CHECK_MESSAGE(RowsOf(setup, "inv_own") == CarriedRows("ネイラー（12）", "釘 ×40"), "[st-page-open] " << RowsOf(setup, "inv_own"));
-    CHECK_MESSAGE(RowsOf(setup, "inv_search") == "[|釘 ×30]", "[st-page-open] " << RowsOf(setup, "inv_search"));
-    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_searching") == true, "[st-page-open] the stash's list shows");
+    CHECK_MESSAGE(OwnRowsOf(setup) == CarriedRows("ネイラー（12）", "釘 ×40"), "[st-page-open] " << OwnRowsOf(setup));
+    CHECK_MESSAGE(RowsOf(setup, "inv_opened") == "[|釘 ×30]", "[st-page-open] " << RowsOf(setup, "inv_opened"));
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_opened_shown") == true, "[st-page-open] the stash's list shows");
     const std::uint64_t openAt = TickOf(solo);
     setup.Frames(10);
     CHECK_MESSAGE(TickOf(solo) > openAt, "[st-page-open] the single player's game goes on at the stash page");
     CHECK_MESSAGE(PC::ReadSave(stage.path).value() == StashStart(), "[st-page-open] opening the page writes nothing");
 
     // The Nailer dragged onto the stash's list: put away.
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 0), RowCentre(setup, "inv_search_item", 0));
+    DragFromTo(setup, RowCentre(setup, "inv_weapon_cell", 0), RowCentre(setup, "inv_opened_cell", 0));
     PC::PlayerSave expected = StashStart();
     expected.carried = {{"nail_ammo", "pocket_1", 0, 40}};
     expected.stash = {{"nail_ammo", 0, 30}, {"nailer_v2", 12, 0}};
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value() == expected; }), "[st-page-move] put away, written; the record as it was");
-    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "ネイラー（12） → 倉庫", "[st-page-move] " << RowsOf(setup, "inv_own"));
-    CHECK_MESSAGE(RowsOf(setup, "inv_own") == CarriedRows("", "釘 ×40"), "[st-page-move] the lists read again");
-    CHECK_MESSAGE(RowsOf(setup, "inv_search") == "[|釘 ×30][|ネイラー（12）]", "[st-page-move] " << RowsOf(setup, "inv_search"));
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "ネイラー（12） → 倉庫", "[st-page-move] " << OwnRowsOf(setup));
+    CHECK_MESSAGE(OwnRowsOf(setup) == CarriedRows("", "釘 ×40"), "[st-page-move] the lists read again");
+    CHECK_MESSAGE(RowsOf(setup, "inv_opened") == "[|釘 ×30][|ネイラー（12）]", "[st-page-move] " << RowsOf(setup, "inv_opened"));
 
     // The stash's box dragged onto pocket_2: taken out whole into it.
-    DragFromTo(setup, RowCentre(setup, "inv_search_item", 0), RowCentre(setup, "inv_own_label", 3));
+    DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 0), RowCentre(setup, "inv_pocket_cell", 1));
     expected.carried = {{"nail_ammo", "pocket_1", 0, 40}, {"nail_ammo", "pocket_2", 0, 30}};
     expected.stash = {{"nailer_v2", 12, 0}};
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value() == expected; }), "[st-page-move] taken out, written");
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "釘 ×30 → ポケット 2", "[st-page-move] " << *PageBinding<std::string>(setup, "inv_result"));
     // The Nailer back onto primary; the stash empty.
-    DragFromTo(setup, RowCentre(setup, "inv_search_item", 0), RowCentre(setup, "inv_own_label", 0));
+    DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 0), RowCentre(setup, "inv_weapon_cell", 0));
     expected.carried.push_back({"nailer_v2", "primary", 12, 0});
     expected.stash.clear();
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value() == expected; }), "[st-page-move] the Nailer taken out");
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "ネイラー（12） → メイン武器", "[st-page-move]");
-    CHECK_MESSAGE(RowsOf(setup, "inv_search").empty(), "[st-page-move] the stash empty");
+    CHECK_MESSAGE(RowsOf(setup, "inv_opened").empty(), "[st-page-move] the stash empty");
 
     // A move refused (the box onto primary, a weapon's slot): nothing moves, the file not written (laid out otherwise
     // than WriteSave lays it out: written again, it would change).
@@ -9361,12 +9521,12 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
         std::ofstream out(stage.path, std::ios::binary);
         out << relaid;
     }
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), RowCentre(setup, "inv_own_label", 0));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_weapon_cell", 0));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_result") == "その枠には入らない"; }),
                   "[st-page-refused] " << *PageBinding<std::string>(setup, "inv_result"));
     CHECK_MESSAGE(FileText(stage.path) == relaid, "[st-page-refused] what moves nothing writes nothing");
     // Released off the page, or between rows: nothing (no ground at the stash).
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), OffPage(setup));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), OffPage(setup));
     setup.Frames(3);
     CHECK_MESSAGE(FileText(stage.path) == relaid, "[st-page-refused] off the lists: nothing");
 
@@ -9391,31 +9551,64 @@ TEST_CASE("client: stash: a carried item dragged to another slot, into the worn 
     start.carried.push_back({"pack_basic", "backpack", 0, 0});
     StashPageStage stage(start);
     Setup& setup = *stage.setup;
-    // The worn pack's rows: its head, then its six slots (the first two as given).
+    // The worn pack's 18 slots (the first two as given).
     const auto pack = [](const std::string& first, const std::string& second) {
-        return "[バックパック|][バッグ 1|" + first + "][バッグ 2|" + second + "][バッグ 3|][バッグ 4|][バッグ 5|][バッグ 6|]";
+        std::string rows = "[バッグ 1|" + first + "][バッグ 2|" + second + "]";
+        for (int slot = 3; slot <= 18; ++slot) rows += "[バッグ " + std::to_string(slot) + "|]";
+        return rows;
     };
-    REQUIRE_MESSAGE(RowsOf(setup, "inv_worn") == pack("", ""), RowsOf(setup, "inv_worn"));
+    REQUIRE_MESSAGE(RowsOf(setup, "inv_pack") == pack("", ""), RowsOf(setup, "inv_pack"));
     // pocket_1's box into the pack's first slot.
-    DragFromTo(setup, RowCentre(setup, "inv_own_item", 2), RowCentre(setup, "inv_worn_label", 1));
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_worn") == pack("釘 ×40", ""); }),
-                    "[st-page-carried-move] " << RowsOf(setup, "inv_worn") << " " << *PageBinding<std::string>(setup, "inv_result"));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 0), RowCentre(setup, "inv_pack_cell", 0));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pack") == pack("釘 ×40", ""); }),
+                    "[st-page-carried-move] " << RowsOf(setup, "inv_pack") << " " << *PageBinding<std::string>(setup, "inv_result"));
     auto read = PC::ReadSave(stage.path);
     REQUIRE(read.has_value());
     CHECK_MESSAGE((read->carried == std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 12, 0}, {"pack_basic", "backpack", 0, 0, {{"nail_ammo", "pack_1", 0, 40}}}}),
                   "[st-page-carried-move] written");
     CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "釘 ×40 → バッグ 1", "[st-page-carried-move]");
     // The stash's box into the pack's second slot.
-    DragFromTo(setup, RowCentre(setup, "inv_search_item", 0), RowCentre(setup, "inv_worn_label", 2));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_worn") == pack("釘 ×40", "釘 ×30"); }),
-                  "[st-page-carried-move] " << RowsOf(setup, "inv_worn"));
+    DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 0), RowCentre(setup, "inv_pack_cell", 1));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pack") == pack("釘 ×40", "釘 ×30"); }),
+                  "[st-page-carried-move] " << RowsOf(setup, "inv_pack"));
     // The pack's first box onto the stash (an item inside a container, by its place).
-    DragFromTo(setup, RowCentre(setup, "inv_worn_item", 1), ElementCentre(setup, "inv_search_list"));
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_search") == "[|釘 ×40]"; }), "[st-page-carried-move] " << RowsOf(setup, "inv_search"));
+    DragFromTo(setup, RowCentre(setup, "inv_pack_cell", 0), ElementCentre(setup, "inv_opened_list"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened") == "[|釘 ×40]"; }), "[st-page-carried-move] " << RowsOf(setup, "inv_opened"));
     read = PC::ReadSave(stage.path);
     REQUIRE(read.has_value());
     CHECK_MESSAGE((read->carried == std::vector<PW::CarriedItem>{{"nailer_v2", "primary", 12, 0}, {"pack_basic", "backpack", 0, 0, {{"nail_ammo", "pack_2", 0, 30}}}}),
                   "[st-page-carried-move] the pack's box put away, the other stays");
+}
+
+// J6: a stash of more than a page.
+TEST_CASE("client: stash: more than a page: ▶ shows the rest, the 25th taken out from there; 装備 takes a stashed gun to its slot; X drops nothing") {
+    PC::PlayerSave start;
+    for (std::uint32_t i = 1; i <= 24; ++i) start.stash.push_back({"nail_ammo", 0, i});
+    start.stash.push_back({"nailer_v2", 9, 0});
+    start.stash.push_back({"nail_ammo", 0, 26});
+    StashPageStage stage(start);
+    Setup& setup = *stage.setup;
+    REQUIRE_MESSAGE(ListBinding(setup, "inv_opened")->items.size() == 24U, "[pvp-invui-pages]");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_opened_page") == std::optional<std::string>("1 / 2"), "[pvp-invui-pages]");
+    setup.Frames(2);
+    ClickAt(setup, ElementCentre(setup, "inv_opened_next"));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened") == "[|ネイラー（9）][|釘 ×26]"; }), "[pvp-invui-pages] " << RowsOf(setup, "inv_opened"));
+    setup.Frames(2);
+    DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 1), RowCentre(setup, "inv_pocket_cell", 0));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value().carried == std::vector<PW::CarriedItem>{{"nail_ammo", "pocket_1", 0, 26}}; }),
+                  "[pvp-invui-pages] the 26th taken out");
+    setup.Frames(3);
+    const std::string before = FileText(stage.path);
+    ClickAt(setup, RowCentre(setup, "inv_opened_cell", 0));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_equip_shown") == true; }), "[pvp-invui-select]");
+    CHECK_MESSAGE(PageBinding<bool>(setup, "inv_drop_shown") == false, "[pvp-invui-discard] no ground at the stash");
+    TapKey(setup, I::KeyCode::X);
+    setup.Frames(5);
+    CHECK_MESSAGE(FileText(stage.path) == before, "[pvp-invui-discard] X does nothing");
+    ClickAt(setup, ElementCentre(setup, "inv_equip"));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_weapon")->items[0], "item") == "ネイラー（9）"; }), "[pvp-invui-stash-equip] " << OwnRowsOf(setup));
+    CHECK_MESSAGE(PC::ReadSave(stage.path).value().stash.size() == 24U, "[pvp-invui-stash-equip] out of the stash");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_opened_page") == std::optional<std::string>("1 / 1"), "[pvp-invui-pages] the last page gone, the one before shows");
 }
 
 TEST_CASE("client: stash: a save that does not read: the lists empty, the page says why; nothing is written") {
@@ -9431,24 +9624,24 @@ TEST_CASE("client: stash: a save that does not read: the lists empty, the page s
     REQUIRE(FramesUntil(*stage.setup, [&] { return StashShown(*stage.setup); }, 400));
     CHECK_MESSAGE(FileText(stage.path) == "{ not a save", "[st-page-unreadable] not written");
     CHECK_MESSAGE(!PageBinding<std::string>(*stage.setup, "inv_result").value_or("").empty(), "[st-page-unreadable] the result says why");
-    CHECK_MESSAGE(RowsOf(*stage.setup, "inv_own") == CarriedRows("", ""), "[st-page-unreadable] " << RowsOf(*stage.setup, "inv_own"));
-    CHECK_MESSAGE(RowsOf(*stage.setup, "inv_search").empty(), "[st-page-unreadable] " << RowsOf(*stage.setup, "inv_search"));
+    CHECK_MESSAGE(OwnRowsOf(*stage.setup) == CarriedRows("", ""), "[st-page-unreadable] " << OwnRowsOf(*stage.setup));
+    CHECK_MESSAGE(RowsOf(*stage.setup, "inv_opened").empty(), "[st-page-unreadable] " << RowsOf(*stage.setup, "inv_opened"));
 }
 
 TEST_CASE("client: stash: a save changed while the page is open: the move is the file's, and what it says and shows is what moved") {
     StashPageStage stage(StashStart());
     Setup& setup = *stage.setup;
-    REQUIRE(RowsOf(setup, "inv_search") == "[|釘 ×30]");
+    REQUIRE(RowsOf(setup, "inv_opened") == "[|釘 ×30]");
     // Written behind the page: the stash's box is 55.
     PC::PlayerSave behind = StashStart();
     behind.stash = {{"nail_ammo", 0, 55}};
     REQUIRE(PC::WriteSave(stage.path, behind).has_value());
     // The box the page shows as 30 dragged onto pocket_3: the file's 55 go.
-    DragFromTo(setup, RowCentre(setup, "inv_search_item", 0), RowCentre(setup, "inv_own_label", 4));
+    DragFromTo(setup, RowCentre(setup, "inv_opened_cell", 0), RowCentre(setup, "inv_pocket_cell", 2));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<std::string>(setup, "inv_result") == "釘 ×55 → ポケット 3"; }),
                   "[st-page-behind] " << *PageBinding<std::string>(setup, "inv_result"));
-    CHECK_MESSAGE(RowsOf(setup, "inv_search").empty(), "[st-page-behind] the stash the move left");
-    CHECK_MESSAGE(RowsOf(setup, "inv_own") == CarriedRows("ネイラー（12）", "釘 ×40", "", "釘 ×55"), "[st-page-behind] " << RowsOf(setup, "inv_own"));
+    CHECK_MESSAGE(RowsOf(setup, "inv_opened").empty(), "[st-page-behind] the stash the move left");
+    CHECK_MESSAGE(OwnRowsOf(setup) == CarriedRows("ネイラー（12）", "釘 ×40", "", "釘 ×55"), "[st-page-behind] " << OwnRowsOf(setup));
 }
 
 TEST_CASE("client: stash: where the stage takes the carried items (written back when the game ends), the stash page moves nothing") {
@@ -9458,10 +9651,10 @@ TEST_CASE("client: stash: where the stage takes the carried items (written back 
     }
     StashPageStage stage(StashStart(), taking);
     const std::string before = FileText(stage.path);
-    DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_own_item", 0), RowCentre(*stage.setup, "inv_search_item", 0));
+    DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_weapon_cell", 0), RowCentre(*stage.setup, "inv_opened_cell", 0));
     CHECK_MESSAGE(FramesUntil(*stage.setup, [&] { return PageBinding<std::string>(*stage.setup, "inv_result") == "ここでは使えません"; }),
                   "[st-page-carried-stage] " << *PageBinding<std::string>(*stage.setup, "inv_result"));
-    DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_search_item", 0), RowCentre(*stage.setup, "inv_own_label", 3));
+    DragFromTo(*stage.setup, RowCentre(*stage.setup, "inv_opened_cell", 0), RowCentre(*stage.setup, "inv_pocket_cell", 1));
     stage.setup->Frames(3);
     CHECK_MESSAGE(FileText(stage.path) == before, "[st-page-carried-stage] the save not written");
 }
@@ -9495,7 +9688,7 @@ TEST_CASE("client: stash: in a multiplayer safehouse the page moves the own save
     REQUIRE(saved.has_value());
     TapE(*setup);
     REQUIRE(FramesUntil(*setup, [&] { return StashShown(*setup); }, 400));
-    DragFromTo(*setup, RowCentre(*setup, "inv_own_item", 0), RowCentre(*setup, "inv_search_item", 0));
+    DragFromTo(*setup, RowCentre(*setup, "inv_weapon_cell", 0), RowCentre(*setup, "inv_opened_cell", 0));
     setup->Frames(2);
     const auto moved = PC::ReadSave(path);
     REQUIRE(moved.has_value());

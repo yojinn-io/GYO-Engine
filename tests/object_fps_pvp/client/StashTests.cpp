@@ -6,6 +6,7 @@
 #include "SaveFolder.hpp"
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/client/CarriedPlacer.hpp"
 #include "object_fps_pvp/client/Stash.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
@@ -341,12 +342,12 @@ TEST_CASE("client: stash: a move to the save writes it once and nothing else of 
     REQUIRE(PC::WriteSave(folder.Path(), SaveOf({Carried("nail_ammo", "pocket_1", 0, 30)}, {})).has_value());
     const std::vector<std::size_t> character;
     const std::vector<std::size_t> first{0};
-    const auto across = PC::MoveCarriedInSave(folder.Path(), rules, first, character, "pocket_4");
+    const auto across = PC::MoveCarriedInSave(folder.Path(), rules, first, character, "pocket_4", "nail_ammo");
     REQUIRE_MESSAGE((across.has_value() && !across->refused), "[st-save] moved");
     read = PC::ReadSave(folder.Path());
     REQUIRE(read.has_value());
     CHECK_MESSAGE(*read == SaveOf({Carried("nail_ammo", "pocket_4", 0, 30)}, {}), "[st-save] moved, written");
-    const auto away = PC::PutAwayInSave(folder.Path(), first);
+    const auto away = PC::PutAwayInSave(folder.Path(), first, "nail_ammo");
     REQUIRE_MESSAGE((away.has_value() && !away->refused), "[st-save] put away by place");
     read = PC::ReadSave(folder.Path());
     REQUIRE(read.has_value());
@@ -356,4 +357,33 @@ TEST_CASE("client: stash: a move to the save writes it once and nothing else of 
     CHECK_FALSE_MESSAGE(PC::PutAwayInSave(folder.Path(), 0).has_value(), "[st-save] a save that does not read");
     CHECK_FALSE_MESSAGE(PC::TakeOutOfSave(folder.Path(), rules, 0).has_value(), "[st-save] a save that does not read");
     CHECK_MESSAGE(folder.Bytes() == "{ not a save", "[st-save] a save that does not read is not written");
+}
+
+TEST_CASE("client: stash: a move is of the item the page showed: another at that place by now is refused, and the save not written") {
+    const PW::GameRules rules = ShippedRules();
+    SaveFolder folder;
+    REQUIRE(PC::WriteSave(folder.Path(), SaveOf({Carried("nail_ammo", "pocket_1", 0, 30)}, {{"nail_ammo", 0, 20}})).has_value());
+    const std::string before = folder.Bytes();
+    const std::vector<std::size_t> character;
+    const std::vector<std::size_t> first{0};
+    const auto refused = [](const auto& moved) { return moved.has_value() && moved->refused && moved->refused->code == PC::StashRefusalCode::NoEntry; };
+    CHECK_MESSAGE(refused(PC::PutAwayInSave(folder.Path(), first, "nailer_v2")), "[pvp-invui-stash-same]");
+    CHECK_MESSAGE(refused(PC::MoveCarriedInSave(folder.Path(), rules, first, character, "pocket_4", "nailer_v2")), "[pvp-invui-stash-same]");
+    CHECK_MESSAGE(refused(PC::TakeOutToSave(folder.Path(), rules, 0, character, "pocket_4", "nailer_v2")), "[pvp-invui-stash-same]");
+    CHECK_MESSAGE(folder.Bytes() == before, "[pvp-invui-stash-same] not written");
+    const auto taken = PC::TakeOutToSave(folder.Path(), rules, 0, character, "pocket_4", "nail_ammo");
+    CHECK_MESSAGE((taken.has_value() && !taken->refused), "[pvp-invui-stash-same] the item shown moves");
+}
+
+// J8: a save from when the character had four pockets and the pack six slots.
+TEST_CASE("client: stash: a save of the slots there were before reads, and each item stands in the slot it names") {
+    SaveFolder folder;
+    folder.Put(R"({"version":2,"carried":[{"item":"nailer_v2","slot":"primary","rounds":7},{"item":"nail_ammo","slot":"pocket_1","count":60},)"
+               R"({"item":"nail_ammo","slot":"pocket_4","count":10},{"item":"pack_basic","slot":"backpack","contents":[{"item":"nail_ammo","slot":"pack_6","count":5}]}],)"
+               R"("stash":[],"record":{"games":1,"deaths":2}})");
+    const auto read = PC::ReadSave(folder.Path());
+    REQUIRE_MESSAGE(read.has_value(), "[pvp-invui-old-save]");
+    REQUIRE(read->carried.size() == 4U);
+    const PC::CarriedPlacer placer(ShippedRules(), read->carried);
+    CHECK_MESSAGE(placer.Carried() == read->carried, "[pvp-invui-old-save] nothing moved or lost");
 }

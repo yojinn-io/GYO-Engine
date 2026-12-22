@@ -12579,7 +12579,7 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
-   "find": "    if (!PW::PlanInstance(rules, *definition, stashed.rounds, stashed.count, reason)) {\n        return Refused(save, StashRefusalCode::BadState, stashed, std::move(reason));\n    }\n",
+   "find": "    if (!PW::PlanInstance(rules, *definition, stashed.rounds, stashed.count, reason)) {\n        return refused(StashRefusalCode::BadState, std::move(reason));\n    }\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: what does not fit*",
@@ -12592,8 +12592,8 @@
     "safehouse-phase1-declaration 4.4"
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
-   "find": "    if (!definition) return Refused(save, StashRefusalCode::UnknownItem, stashed);",
-   "replace": "    if (!definition) return Refused(save, StashRefusalCode::NoEntry, stashed);",
+   "find": "    if (!definition) return refused(StashRefusalCode::UnknownItem);",
+   "replace": "    if (!definition) return refused(StashRefusalCode::NoEntry);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: what does not fit*",
    "expect": "st-take-refused"
@@ -15442,7 +15442,7 @@
    "find": "present::SlotLabel(lines, slot.name).value_or(std::string())",
    "replace": "slot.name",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: a column*",
+   "cases": "client: inventory: the cells*",
    "expect": "pvp-i4u-slot-line"
   },
   {
@@ -15600,7 +15600,7 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "    if (list == InventoryList::Search) return {StashDropKind::PutAway, from, to.value_or(InventoryRow{})};\n",
+   "find": "    if (list == InventoryList::Opened) return {StashDropKind::PutAway, from, to.value_or(InventoryRow{})};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash page: a drag released*",
@@ -15639,8 +15639,8 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, *item);",
-   "replace": "        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, item->first(1));",
+   "find": "        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, *item, drop.from.item->item);",
+   "replace": "        if (drop.kind == StashDropKind::PutAway) return PutAwayInSave(path, item->first(1), drop.from.item->item);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a carried item dragged*",
    "expect": "st-page-carried-move"
@@ -15652,7 +15652,7 @@
     "inventory-i4-ui-declaration 4.7"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, *rules, drop.from.slot - 1, *holder, slotOf(drop.to));",
+   "find": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, *rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);",
    "replace": "        if (drop.kind == StashDropKind::TakeOut) return TakeOutOfSave(path, *rules, drop.from.slot - 1);",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player*",
@@ -16166,6 +16166,175 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character digest follows each health*",
    "expect": "pvp\\-character\\-digest\\-slots"
+  },
+  {
+   "id": "pvp-invui-equip-pocket",
+   "what": "装備 offers any slot of the character, a pocket too",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 6.1 J4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": " || !rules.slots[slot.slot - 1].wield) continue;",
+   "replace": ") continue;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: 装備 takes*",
+   "expect": "pvp\\-invui\\-equip"
+  },
+  {
+   "id": "pvp-invui-equip-swaps",
+   "what": "装備 asks the slot although it is taken",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 6.1 J4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "if (!equip.to && !slot.item) equip.to",
+   "replace": "if (!equip.to) equip.to",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: 装備 takes*",
+   "expect": "pvp\\-invui\\-equip\\-full"
+  },
+  {
+   "id": "pvp-invui-equip-full-silent",
+   "what": "装備 with no free slot says nothing",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 6.1 J4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (gesture.said && gesture.said->after == gesture.shown.last) bindings.Set(\"inv_result\", gesture.said->text);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the weapon in hand*",
+   "expect": "pvp\\-invui\\-equip\\-full"
+  },
+  {
+   "id": "pvp-invui-ask-again",
+   "what": "an op of an item already asked about is asked again",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 6.1 J7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (std::any_of(g.asked.begin(), g.asked.end(), [&](const InventoryGesture::Asked& asked) { return asked.item == op.item; })) return;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: X drops*",
+   "expect": "pvp\\-invui\\-ask\\-once"
+  },
+  {
+   "id": "pvp-invui-asked-kept",
+   "what": "an item once asked about stays marked although its request was answered",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 6.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "return inventory.next > asked.number || inventory.next < asked.seen;",
+   "replace": "return inventory.next < asked.seen;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the weapon in hand*",
+   "expect": "pvp\\-invui\\-equip\\-asks"
+  },
+  {
+   "id": "pvp-invui-discard-at-stash",
+   "what": "the stash page offers X",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    bindings.Set(\"inv_drop_shown\", false);",
+   "replace": "    bindings.Set(\"inv_drop_shown\", gesture.page.selected.has_value());",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: more than a page*",
+   "expect": "pvp\\-invui\\-discard"
+  },
+  {
+   "id": "pvp-invui-select-lost",
+   "what": "the item selected is not followed to the slot it went to",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "    const InventorySlotSnapshot* now = FindSlotOf(inventory, was.item->id);\n    if (now == nullptr) return std::nullopt;",
+   "replace": "    const InventorySlotSnapshot* now = nullptr;\n    if (now == nullptr) return std::nullopt;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the item of a row*",
+   "expect": "pvp\\-invui\\-follow"
+  },
+  {
+   "id": "pvp-invui-page-first-only",
+   "what": "a list shows its first page whatever page is asked",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 6.1 J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "list.page = std::min(asked, list.pages - 1);",
+   "replace": "list.page = std::min(asked, std::uint32_t{0});",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a list of more slots*",
+   "expect": "pvp\\-invui\\-pages"
+  },
+  {
+   "id": "pvp-invui-page-past-end",
+   "what": "a page past the last shows nothing",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 6.1 J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "list.page = std::min(asked, list.pages - 1);",
+   "replace": "list.page = asked;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a list of more slots*",
+   "expect": "pvp\\-invui\\-pages"
+  },
+  {
+   "id": "pvp-invui-stash-other-item",
+   "what": "a move goes ahead although another item is at that place by now",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 5.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/Stash.cpp",
+   "find": "    if (!move.refused && move.item.item != shown) return Refused(save, StashRefusalCode::NoEntry);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a move is of the item*",
+   "expect": "pvp\\-invui\\-stash\\-same"
+  },
+  {
+   "id": "pvp-invui-grid-row-major",
+   "what": "the cells of a grid fill its columns first",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/present/InventoryTooltip.cpp",
+   "find": "{static_cast<float>(index % grid.columns) * grid.step[0], static_cast<float>(index / grid.columns) * grid.step[1]}",
+   "replace": "{static_cast<float>(index / grid.columns) * grid.step[0], static_cast<float>(index % grid.columns) * grid.step[1]}",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "inventory settings: where the slots stand*",
+   "expect": "pvp\\-invui\\-grid"
+  },
+  {
+   "id": "pvp-invui-place-left-out-silent",
+   "what": "a slot the layout has no cell for is not told",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "if (++cells > present::PageSize(layout.pocket)) left",
+   "replace": "if (++cells > 1000 * present::PageSize(layout.pocket)) left",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped lines*",
+   "expect": "pvp\\-invui\\-place\\-left\\-out"
+  },
+  {
+   "id": "pvp-invui-opened-gear-stays",
+   "what": "the gear stays at its place while something is opened",
+   "guards": [
+    "pvp-inventory-ui-layout declaration 6.1 J5"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "inventory.searched.empty() ? place->at : place->atOpened",
+   "replace": "place->at",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped page*",
+   "expect": "pvp\\-invui\\-canvas"
   }
  ]
 }

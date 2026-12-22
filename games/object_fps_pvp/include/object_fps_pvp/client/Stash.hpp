@@ -64,16 +64,19 @@ struct StashMove final {
                                   std::string_view slot);
 
 // The move done to the save at path: read, moved, and written once when something moved. Refused: not written. A save
-// that does not read is not written (its failure); a write that fails, its failure.
+// that does not read is not written (its failure); a write that fails, its failure. shown: the item (its id in the item
+// table) the player was shown at that place; another there now (the file written since) is refused: NoEntry.
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::size_t index);
-[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::span<const std::size_t> item);
+[[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> PutAwayInSave(const std::string& path, std::span<const std::size_t> item,
+                                                                              std::string_view shown);
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> MoveCarriedInSave(const std::string& path, const world::GameRules& rules,
                                                                                   std::span<const std::size_t> item,
-                                                                                  std::span<const std::size_t> holder, std::string_view slot);
+                                                                                  std::span<const std::size_t> holder, std::string_view slot,
+                                                                                  std::string_view shown);
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> TakeOutOfSave(const std::string& path, const world::GameRules& rules,
                                                                               std::size_t index);
 [[nodiscard]] GYO::Engine::Base::Result<StashMove, SaveFailure> TakeOutToSave(const std::string& path, const world::GameRules& rules,
                                                                               std::size_t index, std::span<const std::size_t> holder,
-                                                                              std::string_view slot);
+                                                                              std::string_view slot, std::string_view shown);
 
 } // namespace object_fps_pvp::client

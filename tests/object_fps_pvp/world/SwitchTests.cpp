@@ -630,12 +630,12 @@ TEST_CASE("world: a weapon in a pocket is carried, not held: not at the entry, b
     match.Steer(a, Selecting(3));
     match.Run(2);
     CHECK_MESSAGE(match.Active(a) == PW::ActiveItem::Holding(0), "[pvp-invui-wield-select] its slot selected: no change");
+    CHECK_MESSAGE(match.RoundsIn(a, 3) == 7U, "[pvp-invui-wield-entry] its rounds as they were");
     match.Steer(a, Input());
     match.Kill(a);
     match.Run(8);
     REQUIRE(match.Combat(a).life == sim::LifeState::Alive);
     CHECK_MESSAGE(match.Active(a).slot == 0U, "[pvp-invui-wield-respawn] the default weapon in hand");
-    CHECK_MESSAGE(match.RoundsIn(a, 3) == 7U, "[pvp-invui-wield-entry] its rounds as they were");
     // The same gun in a weapon slot: selected, it is taken out.
     match.World().Insert(gun, PW::ItemIn{a, 1});
     match.Steer(a, Selecting(1));

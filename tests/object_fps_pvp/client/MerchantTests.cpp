@@ -418,12 +418,16 @@ TEST_CASE("client: merchants: an offer given to the save changes its carried lis
     rest.carried.clear();
     CHECK_MESSAGE(rest == start, "[mc-give-to-save] the stash, the record and the entry as they were");
 
+    // A second one goes in the pockets; then there is no room for a third.
+    const auto pocketed = PC::GiveOfferToSave(folder.Path(), rules, kit);
+    REQUIRE((pocketed.has_value() && !pocketed->refused));
+
     // Laid out otherwise than WriteSave lays it out: written again, it would change.
     const std::string relaid = folder.Bytes() + "\n  \n";
     folder.Put(relaid);
     const auto second = PC::GiveOfferToSave(folder.Path(), rules, kit);
     REQUIRE_MESSAGE(second.has_value(), "[mc-give-to-save]");
-    CHECK_MESSAGE(second->refused.has_value(), "[mc-give-to-save] primary taken: not given");
+    CHECK_MESSAGE(second->refused.has_value(), "[mc-give-to-save] no room for all of it: not given");
     CHECK_MESSAGE(folder.Bytes() == relaid, "[mc-give-to-save] what does not fit is not written");
 
     folder.Put("{ not a save");
