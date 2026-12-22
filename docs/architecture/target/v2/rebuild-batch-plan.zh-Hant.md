@@ -49,7 +49,7 @@ Engine 機制
 ├─ 指標交互 picking Module（Pointer 抽象、多 backend〔UI／3D 射線／2D sprite〕、hover／pressed、事件冒泡、拖放、和焦點分工；主參考 bevy_picking）··· 研究卡 #479（2026-12-11 合併 `c34eb5a8e`；P1 #485 同日合併 `ad13ecc90`，P2～P6 見 feature-lines；Q2＝C 兩種都發〔`-1210-479-q2-c-and-kernel-propagation`〕、Q3＝A、Q4＝A、Q5＝A（預設值放在資料）、Q6＝A、Q7＝A、Q1＝B〔UI 節點模型 #482 選 B：每個 UI 元素一個實體，`-1210-482-ui-node-model-b`；實作宣告 local_f00dade8〕；`-1210-picking-module-research`，local_450edea3；含一般 gyo.ui 與 focus 分工）；I4-ui 拖放的前置
 ├─ high｜Kernel：推送式事件沿 `ChildOf` 傳播（照 Bevy `Traversal`＋`propagate`／`auto_propagate`，比 flecs 等；Kernel 公開介面、上段；picking 的 observer 那一路、受傷事件從部位到角色都會用）··· 已定（`-1210-479-q2-c-and-kernel-propagation`），研究 #481 定 Q1 D／Q2 不可（逐層計算交給 System）／Q3 承諾〔`-1210-481-propagation-d-noedit-order`〕，約 15 h；local_1513837d 寫事前宣告
 ├─ high｜Kernel：SystemParam 打包（照 Bevy 三種：tuple、具名 struct〔`derive(SystemParam)`〕、`ParamSet`；Kernel 公開介面、上段）··· 2026-12-12 開卡（`-1212-483-b5-a-and-systemparam-card`；使用者「Kernel SystemParam 開卡」，local_cc81d7a6，先寫宣告）；**2026-12-12 動工前核准**（PR #506，Q1～Q4＝A，19 h，純淨 Code Review Fable／high，`-1212-approve-506-start`）；觸發：#483 `MoveItems`、`client_main` `WatchFrame` 撞 16 個參數上限
-├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 未開卡：正式地圖那一期
+├─ 尋路（navigation Module＋工具烘 navmesh〔Recast，只在工具〕；#412 U4 A）········ 2026-12-23 開卡（`v8-arch-gyo2-navigation`）
 ├─ Match 換 World 的驗證（安全屋 S0；net 已有世代機制）··························· 未排：#414 D2 已定 A1（修訂 5），S0 → E2 在第二期
 ├─ 延遲補償（命中形狀回溯，PV3）··················································· 未排：歸屬未判，排在部位傷害 G6 之後
 ├─ 大地圖剩的：S5 km² 量測（11-26 擱著後同日恢復，#364 `50f7d85bd` 已合併，結果在宣告 5.2.2）、S7 代理網格（宣告寫延後）
@@ -69,7 +69,7 @@ Engine 機制
 | 過場動畫 | `local_0dfdc6ae`／#416 | Q1–Q9 已定（`-cutscene-q1-q6-q7`；Q6 安全屋出發的過場），已核准（`-approve-415-420`）；產品批 #443 已合併（`420f91344`） | 研究 #373、`-skill-cutscene-research-held` |
 | loader 宣告引用（`v8-arch-gyo2-asset-loader-deps`） | `local_29920dd3` | **2026-12-16 開卡**；**12-16 動工前核准**（Q1＝A、Q2＝A，E1＋P1）；範圍兩層（過場 → 片段素材；場景／關卡 → 過場 timeline）；合併前由產品自己把過場素材列進下一個場景的 Ready 群組；原估約 8 個測試、6～8 條突變（只算第一層，第二層待該批估） | `-cutscene-7b-loader-deps`、`-cutscene-assets-follow-scene`；Bevy `bevy_asset/src/loader.rs:672`、`:735`、`bevy_asset/src/server/mod.rs:1160-1171` |
 | 渲染 G 景深＋動態模糊 | `local_8d6a278a` | **2026-12-16 開卡**；排在 D3 之後；**12-16 動工前核准**（Q-G-1＝A）；**12-17 已合併**（#525 `d2cd92896`，`-1217-merge-525`） | `-cutscene-q1-q6-q7`（#416 Q7 A，推翻渲染總宣告第 8 節「不做／留給別條線」的這兩項） |
-| 尋路 Module | — | 方向已定（U4 A），未開卡；排在正式地圖那一期 | `-monster-ai-download-u2-u6`、`-core-first-training-safehouse` |
+| 尋路 Module | — | 方向已定（U4 A）；2026-12-23 開卡 `v8-arch-gyo2-navigation`，寫宣告中 | `-monster-ai-download-u2-u6`、`-core-first-training-safehouse` |
 | Match 換 World 驗證 | — | 未排（第二期：S0 → E2） | #414 安全屋研究 D2（修訂 5 定 A1：同一個 Match 程序換 World）、S0 |
 | 延遲補償 | — | 未排；歸 Engine 還是遊戲層未判 | 本頁「PV3 延遲補償」那一列 |
 | 大地圖 S5／S7 | — | S5 已量完（#364）；S7 延後（宣告） | `-s5-on-hold`、`-big-map-*` |
