@@ -1201,13 +1201,15 @@ K::EntityId RootOf(K::World& world, K::EntityId item) {
 
 // Conservation with deaths and departures (inventory-i4-death declaration 7.2): four users on the field play a seeded
 // random sequence of deaths (a fall), LeaveMatch, connections that end and come back with another request (refused to
-// come back), and settlements (EndRound, extracted or failed), with the death rules keeping the items on the player or leaving a corpse. Every
-// frame each item is in one place (ItemIn or OnGround), its holder there; an item leaves the World only with its player:
+// come back), and settlements (EndRound), with the death rules keeping the items on the player or leaving a corpse; and the
+// same with rounds that fail among them (pvp-extraction-loop declaration J4), a sequence of its own: a failed user does
+// not come back, so that one need not get to a refusal. Every frame each item is in one place (ItemIn or OnGround), its holder there; an item leaves the World only with its player:
 // settled, or (where the rules keep the items on the player) left as dead; where the rules leave a corpse, an item of a
 // player that left is on a corpse.
 TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and settlements, keeping the items or leaving corpses") {
-    for (const bool corpses : {false, true}) {
+    for (const auto& [corpses, failing] : {std::pair{false, false}, {true, false}, {false, true}, {true, true}}) {
         CAPTURE(corpses);
+        CAPTURE(failing);
         HandInSession session(4, corpses ? FieldLeavesCorpses() : HoldContent(30.0));
         K::World& match = session.Match();
         for (std::size_t i = 0; i < 4; ++i) SeatUser(session, i, i + 1, 400 + i);
@@ -1267,7 +1269,7 @@ TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and
                 }
                 break;
             case 5:
-                if (player != 0) {
+                if (failing && player != 0) {
                     match.ResourceMut<EndRounds>()->failed.push_back(user);
                     failed.insert(user);
                     ++failures;
@@ -1303,9 +1305,9 @@ TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and
         // The sequence did what it is for (seed-fixed: a change of the rules that stops one of these shows here).
         CHECK(deaths > 0);
         CHECK(leaves > 0);
-        CHECK(refusals > 0);
+        if (!failing) CHECK(refusals > 0);
         CHECK(settlements > 0);
-        CHECK(failures > 0);
+        if (failing) CHECK(failures > 0);
         if (corpses) CHECK_MESSAGE(!match.Keys<PW::Corpse>().empty(), "[pvp-i4death-conservation] corpses left");
         CHECK(OrphanItems(match).empty());
     }

@@ -6484,7 +6484,8 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
         REQUIRE(RunBoth(a, b, [] { return false; }, 0.03) == std::nullopt);
     };
     // A plays a single player game on the 250 m map first (the menu's first button; the room's map, the fourth
-    // installed arena; 開始), evacuates (Esc, 撤退する) and goes to the lobby (the menu's second button).
+    // installed arena; 開始), gives it up (Esc, 撤離せずに戻る: that map has extraction points, so back in the room), goes
+    // back to the menu (the room's third button) and on to the lobby (the menu's second button).
     REQUIRE(RunBoth(a, b, [&] { return a.Loaded(); }, 20).has_value());
     press(a, I::KeyCode::Enter);
     REQUIRE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::SoloRoom && a.Loaded(); }, 20).has_value());
@@ -6500,6 +6501,10 @@ TEST_CASE("network-room: A plays alone on the big map, then B joins A's room; A 
     REQUIRE(!RunBoth(a, b, [] { return false; }, 1).has_value());
     press(a, I::KeyCode::Escape);
     REQUIRE(RunBoth(a, b, [&] { return a.Loaded(); }, 5).has_value());
+    press(a, I::KeyCode::Enter);
+    REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::SoloRoom && a.Loaded(); }, 20).has_value(), a.Binding("status"));
+    press(a, I::KeyCode::Tab);
+    press(a, I::KeyCode::Tab);
     press(a, I::KeyCode::Enter);
     REQUIRE_MESSAGE(RunBoth(a, b, [&] { return a.Screen().screen == PC::Screen::Menu && a.Loaded(); }, 20).has_value(), a.Binding("status"));
     press(a, I::KeyCode::Tab);
@@ -10038,4 +10043,35 @@ TEST_CASE("client: extraction: a single player who gives the raid up on the paus
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 60), "[pvp-extract-home-leave]");
     CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-extract-home-leave] " << setup.Screen().status);
     CHECK_MESSAGE(FileText(path) == before, "[pvp-extract-home-leave] the save untouched");
+}
+
+// However much was taken out, the box shows all of it, a page at a time (▲ and ▼; none where one page holds it).
+TEST_CASE("client: extraction: the box turns the pages of a long list: every item once, in order") {
+    TempDirectory directory;
+    PC::RoundSummary round{.title = "撤離しました", .record = "記録しました"};
+    std::vector<std::string> expected;
+    for (std::uint32_t i = 1; i <= 27; ++i) {
+        round.items.push_back({"nail_ammo", "pack_" + std::to_string(i), 0, i});
+        expected.push_back("釘 ×" + std::to_string(i));
+    }
+    PC::ScreenChange back{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    back.round = round;
+    Setup setup(1, 4, 0, back, directory.Utf8());
+    HomeWithBox(setup);
+    const auto paged = [&] { return std::get<bool>(*setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("round_paged")); };
+    CHECK_MESSAGE(paged(), "[pvp-extract-box-pages] the pager is shown");
+    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 3", "[pvp-extract-box-pages] " << setup.Binding("round_page"));
+    std::vector<std::string> seen;
+    // Close, ▲, ▼: the third button turns to the next page.
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    for (int page = 0; page < 3; ++page) {
+        for (std::string& line : BoxItems(setup)) seen.push_back(std::move(line));
+        setup.Press(I::KeyCode::Enter);
+        setup.Frames(2);
+    }
+    CHECK_MESSAGE(seen == expected, "[pvp-extract-box-pages] every item once: " << seen.size());
+    CHECK_MESSAGE(setup.Binding("round_page") == "1 / 3", "[pvp-extract-box-pages] past the last, the first again");
+    TapEscape(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[pvp-extract-box-pages] Esc closes it");
 }

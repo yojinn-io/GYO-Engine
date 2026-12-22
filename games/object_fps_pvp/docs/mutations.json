@@ -16270,6 +16270,19 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player goes round twice*",
    "expect": "pvp\\-extract\\-box\\-items"
+  },
+  {
+   "id": "pvp-extract-box-page-stays",
+   "what": "the box's list shows its first page whichever page it is on",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J8"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoundPage.cpp",
+   "find": "    const std::size_t first = shown.page * kPageRows;",
+   "replace": "    const std::size_t first = 0;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: the box turns*",
+   "expect": "pvp\\-extract\\-box\\-pages"
   }
  ]
 }
