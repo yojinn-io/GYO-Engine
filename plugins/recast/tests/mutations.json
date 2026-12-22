@@ -9,37 +9,37 @@
     "navigation NV-2"
    ],
    "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
-   "find": "if (!DistinguishNeighbours(*compact)) return failed(\"regions\");",
-   "replace": "(void)&DistinguishNeighbours;",
+   "find": "if (!cut || !DistinguishNeighbours(compact)) return failed(\"regions\");",
+   "replace": "(void)&DistinguishNeighbours;\n    if (!cut) return failed(\"regions\");",
    "target": "gyo_recast_tests",
    "cases": "surface: the polygons are exactly*",
    "expect": "TEST CASE:\\s+surface: the polygons are exactly[^\\0]*ERROR: (REQUIRE|CHECK)"
   },
   {
-   "id": "recast-watershed-regions",
-   "what": "regions are cut the way Recast usually does, round holes, where it fills one of a single cell",
+   "id": "recast-no-second-way",
+   "what": "a surface the usual regions get wrong is refused at once, without the second way",
    "guards": [
     "navigation NV-2"
    ],
    "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
-   "find": "if (!rcBuildRegionsMonotone(&context, *compact, 0, 0, kMergeRegionCells)) return failed(\"regions\");",
-   "replace": "if (!rcBuildDistanceField(&context, *compact) || !rcBuildRegions(&context, *compact, 0, 0, kMergeRegionCells)) return failed(\"regions\");",
+   "find": "if (watershed) return watershed;",
+   "replace": "return watershed;",
    "target": "gyo_recast_tests",
    "cases": "surface: a single refused cell*",
    "expect": "surface\\.has_value\\(\\)"
   },
   {
    "id": "recast-polygons-unchecked",
-   "what": "polygons that are not the cells are given as if they were",
+   "what": "polygons that are not the cells are given as if they were, unless Recast warned",
    "guards": [
     "navigation NV-2"
    ],
    "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
-   "find": "if (const auto cells = FirstNotCovered(*compact, *mesh); cells ||",
-   "replace": "if (std::optional<CellBox> cells; (void)&FirstNotCovered, cells ||",
+   "find": "if (const auto where = WhereNotTheCells(compact, *mesh)) {",
+   "replace": "if (const std::optional<CellBox> where = (void(&WhereNotTheCells), std::nullopt)) {",
    "target": "gyo_recast_tests",
-   "cases": "surface: on worlds as fine*",
-   "expect": "surface\\.error\\(\\)\\.where\\.has_value\\(\\)"
+   "cases": "surface: a single refused cell*",
+   "expect": "where\\.has_value\\(\\)"
   }
  ]
 }

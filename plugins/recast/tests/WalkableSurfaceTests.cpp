@@ -141,6 +141,7 @@ struct Random final {
 TEST_CASE("surface: a floor loses the body's radius on every side") {
     const Built built = Build({Floor(20)}, Volume(20), kBody);
     CHECK(DoubleArea(built.surface) == 2 * 16 * 16);
+    CHECK_FALSE(built.surface.watershedRefused.has_value());
     for (const Vec3i vertex : built.surface.vertices) CHECK(vertex.y == 0);
     CheckExact(built, kBody.maxStep);
 }
@@ -188,10 +189,15 @@ TEST_CASE("surface: a cell the caller refuses is left out, and coordinates are t
     CheckExact(built, kBody.maxStep);
 }
 
-// Recast fills a hole of one cell when a region goes round it (WalkableSurface.cpp, rcBuildRegionsMonotone).
+// Recast fills a hole of one cell when a region goes round it, as its usual ones do (WalkableSurface.cpp).
 TEST_CASE("surface: a single refused cell stays out") {
     const Built built = Build({Floor(20)}, Volume(20), kBody, [](const Vec3i cell) { return cell.x != 9 || cell.z != 9; });
     CHECK(DoubleArea(built.surface) == 2 * (16 * 16 - 1));
+    REQUIRE(built.surface.watershedRefused.has_value());
+    CHECK(built.surface.watershedRefused->code == RecastErrorCode::BuildFailed);
+    REQUIRE(built.surface.watershedRefused->where.has_value());
+    CHECK(built.surface.watershedRefused->where->minimum == Vec3i{9, 0, 9});
+    CHECK(built.surface.watershedRefused->where->maximum == Vec3i{10, 1, 10});
     CheckExact(built, kBody.maxStep);
 }
 
@@ -264,11 +270,12 @@ void Count(Shapes& shapes, const Built& built, const std::vector<CellBox>& solid
 }
 
 // Boxes of any size and cells refused one by one: far finer than a map. Recast cannot cut every one of these
-// into polygons; then it has to say so and where, never give a surface that is not the cells.
+// into polygons, either way; then it has to say so and where, never give a surface that is not the cells.
 TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused with the place") {
     Shapes shapes;
     constexpr int kWorlds = 600;
     int refused = 0;
+    int secondWay = 0;
     std::int64_t cells = 0;
     std::int64_t lost = 0;
     for (std::uint64_t seed = 0; seed < kWorlds; ++seed) {
@@ -305,6 +312,7 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
             continue;
         }
         built.surface = *surface;
+        if (surface->watershedRefused) ++secondWay;
         CheckPolygons(built);
         const std::int64_t missing = 2 * ConnectedCells(built, body.maxStep) - DoubleArea(built.surface);
         CHECK(missing >= 0);
@@ -312,8 +320,12 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
         lost += missing / 2;
         Count(shapes, built, solids, body, side);
     }
-    MESSAGE("refused " << refused << " of " << kWorlds << ", lost " << lost << " of " << cells << " cells; lone holes " << shapes.loneHoles
+    MESSAGE("refused " << refused << " of " << kWorlds << ", cut the second way " << secondWay << ", lost " << lost << " of " << cells << " cells; lone holes " << shapes.loneHoles
                        << ", corners " << shapes.corners << ", low ceilings " << shapes.lowCeilings << ", narrows " << shapes.narrows);
+    // Each of the three ends is met: as usual, the second way, refused.
+    CHECK(refused > 0);
+    CHECK(secondWay > kWorlds / 10);
+    CHECK(refused + secondWay < kWorlds);
     CHECK(refused <= kWorlds / 50);
     CHECK(lost <= cells / 10000);
     CHECK(shapes.loneHoles > kWorlds);

@@ -89,6 +89,9 @@ struct WalkableSurface final {
     // and, seldom, a single cell between others that Recast joined to none of them. Each is convex, of 3 to 6 vertices, its signed area in (x, z) positive. Two that touch share a whole
     // side: one's (a, b) is the other's (b, a). Empty when the body can stand nowhere.
     std::vector<std::vector<std::uint32_t>> polygons;
+    // Why Recast's usual (watershed) regions did not give the cells, when they did not: the surface is then of monotone
+    // regions, whose polygons are long and thin, so paths over them can be longer and heights between corners further off.
+    std::optional<RecastError> watershedRefused;
 };
 
 [[nodiscard]] RecastResult<WalkableSurface> BuildWalkableSurface(const WalkableRequest& request);
