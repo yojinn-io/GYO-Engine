@@ -981,3 +981,4 @@ v8-arch-gyo2-harness-dead-refs	docs/dev_logs/2026_12_20_gyo2_harness_dead_refs.z
 2026_12_09_gyo2_render_f2_lod_fade	docs/dev_logs/2026_12_09_gyo2_render_f2_lod_fade.zh-Hant.md	82006ad8582ac6ba439c055ebcae966280f797cf
 2026_12_12_gyo2_asset_builder	docs/dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md	82006ad8582ac6ba439c055ebcae966280f797cf
 2026_12_16_gyo2_tools_ui_editor	docs/dev_logs/2026_12_16_gyo2_tools_ui_editor.zh-Hant.md	82006ad8582ac6ba439c055ebcae966280f797cf
+v8-arch-gyo2-harness-selection-test-time	docs/architecture/target/v2/harness-selection-test-time-declaration.zh-Hant.md	658acc0781642e4cd8736e908babac5a118a9e99
