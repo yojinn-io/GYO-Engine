@@ -43,6 +43,7 @@ import io
 import json
 import math
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -179,25 +180,28 @@ class Repository:
         return catalogs_in({path: self.text(commit, path) for path in named})[0]
 
     def _includes(self, commit):
-        """{path: {the repository files it includes}} of the C/C++ files at commit, an include resolved to every file
-        whose path ends with it."""
+        """{path: {the repository files it includes}} of the C/C++ files at commit: a quoted include is the file at
+        that path from the includer's directory, as the compiler looks there first; any other, every file whose path
+        ends with it."""
         done = subprocess.run(["git", "-C", str(self.root), "grep", "-I", "-E",
                                r"^[[:space:]]*#[[:space:]]*(include|import)[[:space:]]*[<\"]", commit, "--",
                                *(f"*{suffix}" for suffix in CXX)], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               text=True, encoding="utf-8", errors="replace")
         if done.returncode not in (0, 1):
             raise Unresolved([f"git grep of the includes at {commit[:9]} failed: {done.stderr.strip()}"])
-        by_name = collections.defaultdict(set)
-        for path in self.files(commit):
+        by_name, files = collections.defaultdict(set), self.files(commit)
+        for path in files:
             parts = path.split("/")
             for start in range(len(parts)):
                 by_name["/".join(parts[start:])].add(path)
         found = collections.defaultdict(set)
         for line in done.stdout.splitlines():
             _, path, text = line.split(":", 2)
-            match = re.search(r"#\s*(?:include|import)\s*[<\"]([^>\"]+)[>\"]", text)
+            match = re.search(r"#\s*(?:include|import)\s*([<\"])([^>\"]+)[>\"]", text)
             if match:
-                found[path] |= by_name.get(match.group(1).lstrip("./"), set())
+                beside = posixpath.normpath(posixpath.join(posixpath.dirname(path), match.group(2)))
+                found[path] |= ({beside} if match.group(1) == '"' and beside in files
+                                else by_name.get(match.group(2).lstrip("./"), set()))
         return found
 
 
@@ -776,12 +780,17 @@ class Cxx:
                      if chooser.cases_in(t) or t in model.run_bare]
             if not tests:
                 return None
-            # In whose directory it lies first, then how near its sources include the file: of the 462 files with
-            # catalog mutants this gives the target of 441, the fewest dependencies 235 (declaration 2).
+            # In whose directory it lies first, then how near its sources include the file; of those that include it at
+            # all, one without cases (a probe of one thing) comes last. Of the 462 files with catalog mutants this
+            # gives the target of 441, the fewest dependencies 235 (declaration 2).
             directories = set(path.split("/")[:-1])
-            target, platforms = min(tests, key=lambda t: (
-                -len(directories & set(model.targets[t].directory.split("/"))), chooser.include_distance(t, path),
-                -len(chooser.cases_in(t)), t)), None
+
+            def closeness(test):
+                distance, cases = chooser.include_distance(test, path), len(chooser.cases_in(test))
+                return (-len(directories & set(model.targets[test].directory.split("/"))), distance == math.inf,
+                        not cases, distance, -cases, test)
+
+            target, platforms = min(tests, key=closeness), None
         inside = is_test_path(model.targets[target].directory + "/", chooser.test_names)
         return Run({"target": target}, platforms, None if inside else target, (target,))
 

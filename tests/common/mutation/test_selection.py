@@ -307,6 +307,19 @@ class Tests(Case):
                              {"tests/t/Support.hpp": "#include \"lib.hpp\"\nint Twice(int value);\n"})
         self.assertEqual(self.chosen(result), {"a", "b"})
 
+    def test_a_quoted_include_is_the_file_beside_its_includer(self):
+        # Two directories have a Support.hpp of their own: a change of one touches no test of the other.
+        head = self.repo.commit({
+            "tests/t/LibTests.cpp": '#include "Support.hpp"\n#include "../common/Clock.hpp"\n#include <Support.hpp>\n',
+            "tests/z/Z.cpp": '#include "Support.hpp"\n#include "lib.hpp"\n',
+            "tests/t/Support.hpp": "", "tests/z/Support.hpp": "", "tests/common/Clock.hpp": "",
+            "other/common/Clock.hpp": "", "src/lib.hpp": ""})
+        with selection.Repository(self.repo.root) as repository:
+            includes = repository.includes(head)
+        self.assertEqual(includes["tests/z/Z.cpp"], {"tests/z/Support.hpp", "src/lib.hpp"})
+        self.assertEqual(includes["tests/t/LibTests.cpp"],
+                         {"tests/t/Support.hpp", "tests/common/Clock.hpp", "tests/z/Support.hpp"})
+
     def test_a_fixture_touches_every_case_of_its_test_executable(self):
         mutants = self.cases(("a", "alpha"), ("g", "Gamma*"))
         result = self.change({"cat/mutations.json": mutants}, {"tests/t/data/golden.txt": "2\n"})
@@ -579,6 +592,15 @@ class CxxTarget(unittest.TestCase):
         # A test with a main of its own.
         self.assertEqual(self.target({"src/t/main.cpp": "int main() { return Ready(3); }\n"},
                                      executable("own_main", "src", "src/t/main.cpp")), "own_main")
+
+    def test_one_without_cases_gives_way_to_a_test_that_includes_the_file(self):
+        # A probe of one thing includes it nearest; it stays the choice where the other includes nothing of it.
+        probe = executable("probe", "tests/t", "tests/t/probe.cpp")
+        files = {"tests/t/probe.cpp": '#include "lib.hpp"\nint main() { return Ready(3); }\n'}
+        far = {"tests/t/LibTests.cpp": '#include "Far.hpp"\nTEST_CASE("one") {}\n', "tests/t/Far.hpp":
+               '#include "lib.hpp"\n'}
+        self.assertEqual(self.target({**files, **far}, probe), "t_tests")
+        self.assertEqual(self.target({**files, "tests/t/LibTests.cpp": 'TEST_CASE("one") {}\n'}, probe), "probe")
 
     def test_the_executable_of_the_files_own_directory_is_chosen(self):
         # Of tests/lib/deep and one with fewer dependencies elsewhere, the first shares two directories with the file.
