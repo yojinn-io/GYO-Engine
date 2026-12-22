@@ -1,7 +1,7 @@
 <!-- spec -->
 # 卡片的流程（開卡到收卡）
 
-主會話開卡、卡片做事、主會話合併時照這份做。只收已經定過的規則，不在這裡新寫；每一節附出處（HANDOFF 的決定 id、`harness-adjustment-proposal.zh-Hant.md`（以下稱「方案」）的節號、搬來前的位置）。
+主會話開卡、卡片做事、主會話合併時照這份做。只收已經定過的規則，不在這裡新寫；每一節附出處（HANDOFF 的決定 id、「方案」的節號〔`harness-adjustment-proposal.zh-Hant.md`，在冷庫：`python3 tools/cold_lookup.py v8-arch-gyo2-harness`，「10.x」都是它的節號〕、搬來前的位置）。
 這份屬規則類：改它的 PR 要等使用者說「合併」。規則類的路徑清單只放在 [`tools/rule_paths.json`](../../../../tools/rule_paths.json)，這裡不重抄。
 AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、HANDOFF 的入口（檔頭），以及提示 hook 壓縮後注入的內容（`build/ci/local/hint_hook.json` 的 `process`）。side chat 與卡片的上下層，見使用者全域設定的 side chat 規則，這裡不複製。
 
@@ -48,7 +48,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 - **批次代號**：同時是批次文件第一行標記用的代號（`<!-- batch: <代號> -->`，第 4.5 節）。
 - **合併與分支**：照 AGENTS §4。常設授權的範圍與條件見第 5 節；規則類 PR 每次等使用者說「合併」。不 rebase、不 force push；跟上 master 用 fetch＋merge（第 5.2 節：只在最後一輪 L1 之前跟一次）；merge 與 push 寫在同一條命令時用 `&&` 接，merge 衝突就不會 push。commit 訊息有「rebase」字樣會被權限擋，改用 `git commit -F <檔案>`；給卡片的訊息不用「rebase」當指示。
 - **先後**：先寫事前宣告、動工前核准後才寫程式；模型／檔位照 navigator 與 gearbox 寫在宣告裡。
-- **時間盒**：查問題、量測、修補的工作填估時；實作不填（靠停止條件）。適不適用寫在宣告裡（第 4.4 節）。
+- **時間盒**：查問題、量測、修補的工作填估時；實作不填（靠停止條件）。適不適用寫在宣告裡；填了就附啟動與停止的指令（第 4.4 節）。
 - **PR 大小**：改動（additions＋deletions，含文件）超過 2000 行時，宣告寫明拆不拆、為什麼（第 4.6 節）。
 - **驗證**：不寫 dev_log，過程、數字與合併前核准頁寫在 PR 說明（第 4.7 節）；L1 是 Windows、Linux 兩個必過平台；改判定寫「改判定的檢證」五點；突變照第 4.3 節。
 - **工具**：見第 11 節。
@@ -77,13 +77,13 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 
 ### 4.1 本機檢查（push 前）
 
-`build/ci/local/local_check.py`：文件段、Mac 段（clang `-Wshadow`＋警告閘）、Linux 段（`gyo-linux` 容器，GCC＋警告閘＋`ctest -L cpu`）。由本機檢查 hook 保證一定被跑；擋不擋看 `local_check.json` 的 `gate.blocking` 與各段的 `blocking`，退役條件在機制台帳（`harness-mechanism-ledger.zh-Hant.md`）。細節見該檔與 `local_check.json`；當初的宣告在冷庫（`python3 tools/cold_lookup.py v8-arch-gyo2-harness-hooks`）。
+`build/ci/local/local_check.py`：文件段、Mac 段（clang `-Wshadow`＋警告閘）、Linux 段（`gyo-linux` 容器，GCC＋警告閘＋`ctest -L cpu`）。push 時由本機檢查 hook 查這個 tree 有沒有通過的紀錄，現在沒有也只提示、不擋；擋不擋看 `local_check.json` 的 `gate.blocking` 與各段的 `blocking`，退役條件在機制台帳（`harness-mechanism-ledger.zh-Hant.md`）。細節見該檔與 `local_check.json`；當初的宣告在冷庫（`python3 tools/cold_lookup.py v8-arch-gyo2-harness-hooks`）。
 
 ### 4.2 L1
 
 - 必過的只有 linux-x64、windows-x64。macos-arm64 是選配：`macos.yml` 只在 master 有程式改動時跑（也可手動觸發），不擋任何必過的檢查；job 是 `cancelled` 算沒跑，`failure` 才是真的失敗（使用者 2026-12-22，`v8-arch-gyo2-1222-macos-optional`）。
 - 看 L1：`gh run watch <id> --exit-status --interval 60`，同時只開一個；主會話已在看同一個 run，卡片不另開（12-05 預設 3 秒、多開，API 額度用光，gh 全部 403 約 13 分鐘）。
-- draft PR 的推送只跑範圍判斷，`L1 /` 開頭的 job 都是 skipped、run 本身仍顯示 success；回報 L1 前用 `gh run view <id> --json jobs` 確認 `L1 /` 的 job 是 success（run 的 success 不代表 L1 跑過）。
+- draft PR 的推送只跑範圍判斷與 job `catalogs`，`L1 /` 開頭的 job 都是 skipped、run 本身仍顯示 success；回報 L1 前用 `gh run view <id> --json jobs` 確認 `L1 /` 的 job 是 success（run 的 success 不代表 L1 跑過）。
 - 「L1 綠」的定義見第 5.2 節。
 - **實機驗證**：驗收以 CI 為主。實機只排 CI 做不到的項目：要人操作、真實網路、主控台或 GPU、CI runner 量不準的時序、CI 不跑的突變；宣告與卡片寫明這一項為什麼 CI 做不到（D76 同時要求寫「結果會改變哪個決定」）。實機上重複 CI 已涵蓋的檢查只當參考，實機的環境類失敗不拿來推翻 CI（使用者 2026-10-28）。
 
@@ -91,8 +91,8 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 
 `-1217-mutation-principle`：突變只檢查「這次的改動有沒有被測試守住」，只跑自己這一層、只跑改動處——(1) 改動行上的突變，(2) 本批新加或改過的突變，(3) 殺它的測試本批被改過的突變；沒動的層不跑。不因碰到一個檔就跑整個檔或整份清單。
 
-- 合併條件：上面三種在選取的上限內跑完、被上限切掉的在核准頁逐條列出、存活都在核准頁分好類（`-1219-merge-waits-mutation`）。上限照 `harness-adjustment-proposal.zh-Hant.md` 10.8：係數 × 改動的檔數（原始檔、測試檔、fixture、清單；係數在 `tests/common/mutation/select.json`，算法在 `tests/common/mutation/selection.py`）；本批條款的突變不計入上限、全部跑（使用者 12-21 Q6-A，`harness-mutation-select-declaration.zh-Hant.md` 第 13 節）。存活不擋合併（`-1219-survivors-do-not-block`）：宣告條文內的缺口在同一個 PR 補；其餘登記到〈後續小事〉，或留到里程碑。
-- Linux 主機不可用時記「突變未跑」，可以合併，主機恢復後補跑（`-1219-merge-waits-mutation` 的降級）。
+- 合併條件：上面三種在選取的上限內跑完、被上限切掉的在核准頁逐條列出、存活都在核准頁分好類（`-1219-merge-waits-mutation`）。上限（取捨的順序見 `tests/common/mutation/README.md`〈選択〉）：係數 × 改動的檔數（原始檔、測試檔、fixture、清單；係數在 `tests/common/mutation/select.json`，算法在 `tests/common/mutation/selection.py`）；本批條款的突變不計入上限、全部跑（使用者 12-21 Q6-A，`harness-mutation-select-declaration.zh-Hant.md` 第 13 節）。存活不擋合併（`-1219-survivors-do-not-block`）：宣告條文內的缺口在同一個 PR 補，帶 `guards` 的條目存活也算（不論是哪一份宣告的條文）；其餘登記到〈後續小事〉，或留到里程碑。
+- Linux 主機不可用（連不上或磁碟不足；排隊不算）時記「突變未跑」，可以合併，主機恢復後補跑（`-1219-merge-waits-mutation` 的降級）。
 - 日常以改動行的自動產生為主，人手清單只留給宣告裡的條款（方案 10.3 合判「高」）。
 - 全量只在里程碑跑（第 9 節；方案 10.2 第 3 點、10.8），每 PR 不再做「改動檔案上的既有突變」的完整重跑。
 - 純改名的批只跑 `find`／`expect` 受影響的突變；發版時跑完整目錄（純改名：使用者 11-22 #269，`v8-arch-gyo2-naming-cleanup-merged`；發版：舊線的 D185，`docs/architecture/plans/os-subsystem/HANDOFF.md`）。
@@ -100,7 +100,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 ### 4.4 停止條件、時間盒、改判定的檢證
 
 - **停止條件**：每份宣告都寫，寫成可以數的條件（例：「斷參照的正確指向要改規則的意思才寫得通 → 停，交主會話」「估時超過 1.5 倍 → 停下回報」）。觸發就停下回報，不自己換做法繼續。
-- **時間盒**（`-1219-timebox-field-hint-hook`）：只有查問題、量測、修補的工作填，寫估時；實作不填。超過估時 1.5 倍就停下回報四件事：已花多少時間、得到什麼、還差什麼、值不值得繼續。計時只算 Agent 實際工作的時間（`-1220-timebox-active-time`），提示 hook 超時後每次工具呼叫都提示。修補不設輪數。每個問題各自一個時間盒（取代舊的「單一問題超過 2 小時」）。每個關卡先問「這一步的結果會改變哪個決定？」，答不出來就不做（舊線 D76 的「結果會改變哪個決定」，`docs/architecture/plans/os-subsystem/README.md`）。
+- **時間盒**（`-1219-timebox-field-hint-hook`）：只有查問題、量測、修補的工作填，寫估時；實作不填。超過估時 1.5 倍就停下回報四件事：已花多少時間、得到什麼、還差什麼、值不值得繼續。計時只算 Agent 實際工作的時間（`-1220-timebox-active-time`），提示 hook 超時後每次工具呼叫都提示。**要先啟動才會計時**：brief 或宣告填了時間盒就附這兩條，在卡片的工作樹跑——開始時 `python3 -B build/ci/local/hint_hook.py timebox start --label <名> --hours <估時>`，結束時 `python3 -B build/ci/local/hint_hook.py timebox stop`；一個工作樹同時只有一個，再 `start` 就換掉舊的。修補不設輪數。每個問題各自一個時間盒（取代舊的「單一問題超過 2 小時」）。每個關卡先問「這一步的結果會改變哪個決定？」，答不出來就不做（舊線 D76 的「結果會改變哪個決定」，`docs/architecture/plans/os-subsystem/README.md`）。
 - **宣告的自查**（寫完、送檢查前）：
   - 判定（門）裡提到的每個對象，都在「範圍」裡、不在「不碰」裡；門的數字用範圍內改得到的東西算，範圍外的殘留另列「交後批」（11-12 兩份宣告的門照原文不成立，都是執行者開工後才發現）。
   - 搬檔、目錄重組的批，逐支查守衛「用目錄 glob 定掃描範圍」的地方（`git grep -n "glob(\|rglob(\|SOURCE *=\|INCLUDE *=" tests/<owner>/*.py`），每個 glob 問「搬走的檔還在範圍內嗎」；守衛的改動寫進判定。檔搬出目錄後守衛靜默縮小覆蓋、測試照樣綠（11-12 `-zones`）。
@@ -110,7 +110,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 
 ### 4.5 批次標記
 
-批次文件（宣告、研究、報告）建立時第一行就寫 `<!-- batch: <批次代號> -->`；持續維護的規格文件第一行寫 `<!-- spec -->`。本機檢查的文件段擋下 `docs/architecture/target/v2/` 與 `docs/dev_logs/` 底下新加、第一行兩者都沒有的 md。卡片做完時，`cold-store` 只搬第一行標了該批代號的檔（方案 10.9）。
+批次文件（宣告、研究、報告）建立時第一行就寫 `<!-- batch: <批次代號> -->`；持續維護的規格文件第一行寫 `<!-- spec -->`。本機檢查的文件段擋下 `docs/architecture/target/v2/` 與 `docs/dev_logs/` 底下新加、第一行兩者都沒有的 md。卡片做完時，`cold-store` 只搬第一行標了該批代號的檔（方案 10.9）；HANDOFF 的決定列不進冷庫，指向已搬走檔案的引用不改寫，用 `tools/cold_lookup.py <原路徑>` 查。
 
 ### 4.6 PR 大小
 
@@ -145,6 +145,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 - 要使用者決定的項目；沒有就寫「沒有」。
 - 判定清單：相對 master 的收緊、放寬、跟著程式改寫。
 - 審查發現的處置、突變結果與存活分類、被上限切掉的突變（第 3、4.3 節），都逐條列在這一節；太長時用 `<details>` 收起來。
+- **規則類 PR 必填：問「合併」前的敵對式檢查**（第 5.1 節）——對象 commit、結論、每條的處置；檢查之後又改了程式的，寫改了什麼、有沒有再看。沒有這一項，不可以問使用者「合併」。
 - 後續的候選，每條帶觸發條件。
 - 最後一輪 L1 的 run id 與結論、證據目錄。
 
@@ -157,21 +158,12 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
   2. L1 綠（第 5.2 節）；
   3. 突變已分類（第 4.3 節）；
   4. `git merge-tree` 對當時的 master 乾淨。
-- **規則類 PR** 不在常設授權內，每次等使用者說「合併」：`python3 tools/merge_step.py rule-class --base origin/master --head <PR 的 head>` 結束碼 3 的就是（0＝不是；其他結束碼是工具出錯，不是判定）。清單用 merge base 上的那一份，PR 改清單放寬不了自己的判定。問「合併」之前固定跑一次敵對式檢查（Opus／high，只給成果物與元要求），結果附在 PR 上（`-1219-rule-pr-and-loop-close`）。清單漏掉的檔，由敵對式檢查與設計審查補抓，抓到就補進 `tools/rule_paths.json`（12-20 process-doc 的敵對式檢查補了 `.claude/` 整個目錄、巢狀的 `CLAUDE.md`／`AGENTS.md`、`.mcp.json`、`build/ci/` 整個目錄、`.github/` 整個目錄、各處的 `run_mutations.py`）。
+- **規則類 PR** 不在常設授權內，每次等使用者說「合併」：`python3 tools/merge_step.py rule-class --base origin/master --head <PR 的 head>` 結束碼 3 的就是（0＝不是；其他結束碼是工具出錯，不是判定）。清單用 merge base 上的那一份，PR 改清單放寬不了自己的判定。問「合併」之前固定跑一次敵對式檢查（Opus／high，只給成果物與元要求），結果寫在核准頁（第 4.7 節）（`-1219-rule-pr-and-loop-close`）。清單漏掉的檔，由敵對式檢查與設計審查補抓，抓到就補進 `tools/rule_paths.json`（12-20 process-doc 的敵對式檢查補了 `.claude/` 整個目錄、巢狀的 `CLAUDE.md`／`AGENTS.md`、`.mcp.json`、`build/ci/` 整個目錄、`.github/` 整個目錄、各處的 `run_mutations.py`）。
   - **核對路徑**（`rule_paths.json` 的 `review_paths`：`tests/common/CMakeLists.txt`、`tools/milestones.json`）：改了就列進主會話核對清單，不影響結束碼；判成放寬的（例：拿掉 `add_subdirectory(ci)`、在 `milestones.json` 追加一筆不是里程碑的紀錄）改算規則類。理由：加測試目錄、主會話追加里程碑紀錄是常態，放寬與否程式判不了。
   - **帶 `guards` 的突變條目**（`-1220-guards-expect-review`）：
     - 刪掉它、或拿掉它的 `guards`：算規則類。刪除一定降低驗證強度。
     - 拿掉 `guards` 裡的任何一條條款：同上，算規則類（主會話 12-20）。
     - 改了它的其他欄位（`expect`、`find`、`replace`、`file`、`command`、`cases` 等；只有說明文字 `what` 不看，見 `tools/rule_paths.json` 的 `mutant_review_ignores`）：不自動算規則類。`rule-class` 把這些條目列成「主會話核對清單」，不影響結束碼。主會話合併前逐條判斷是收緊、跟著程式改寫、還是放寬，結果記在核准頁；判成放寬的，那個 PR 改算規則類。理由：產品 PR 改程式時跟著改 `expect` 是常態；收緊還是放寬程式判不了。
-    - 實例（12-20，#539 之後的 5 個 PR）：
-      ```
-      #540（健檢 H 收尾）  結束碼 3，規則類：刪了 3 條帶 guards 的突變（ei-not-default、nt-new-ledger-epoch-zero、lg-setlevel-unlocked），另動 tests/common/ci/；核對清單 9 條
-      （#543、#544、#547 結束碼 0：只動文件）
-      #541（#540 後的再檢證）結束碼 0，不是規則類；核對清單 1 條（wg-paused-message-sent 的 expect、find、replace）
-      #542  結束碼 3，規則類：突變 runner（tests/common/mutation/container_run.py）
-      #545  結束碼 3，規則類：hook、ci_scope、tests/common/ci/
-      #546  結束碼 3，規則類：AGENTS.md、agents/、.claude/agents/
-      ```
 - 動工前核准、方向、推翻決定、Engine 公開介面、封存，仍照舊由使用者定。
 
 ### 5.2 「L1 綠」的定義
@@ -192,6 +184,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 
 1. `python3 tools/merge_step.py rule-class --base origin/master --head <head>`（第 5.1 節）：結束碼 3 → 停，等使用者說「合併」；核對清單逐條判（收緊／跟著程式改寫／放寬），結果記在核准頁，有放寬的也停。
    - **突變清單 0 條過期**（`v8-arch-gyo2-harness-catalog-find-check` 修訂 8）：`python3 tools/merge_step.py catalogs --base origin/master --head <head>`，結束碼 3 → 停、退回卡片（第 5.2 節）。主會話自己的 PR 也跑。
+   - **突變都有分類**：`python3 tools/merge_step.py unclassified --branch <PR 的分支>`（只列出、不擋）。0＝台帳裡的結果都分類了；3＝對照核准頁，真的沒分類就退回卡片；1＝沒有台帳或工具出錯，核對分支名，以及核准頁有沒有寫「沒有突變」或「突變未跑」。該跑的有沒有跑完、是不是最後的 commit，仍看核准頁。
    - **文件段 0 條**（主會話 12-21）：`python3 -B -c "import sys; sys.path.insert(0, 'build/ci/local'); import local_check as l; f = l.document_findings(l.Repository(l.Runner(l.Path('.'))), 'origin/master', '<head>'); print(*f, sep='\n'); sys.exit(bool(f))"`，有輸出就停、退回卡片。主會話自己的文件 PR 也跑。理由：文件段查的是整個 tree，L1 不跑它；master 帶著 finding 合併，之後跟上 master 的卡都會記成「不通過」。
 2. PR 轉成 ready。
 3. `gh pr merge <N> --merge --match-head-commit <head>`（`<head>` 和第 1 步同一個；repo 設定不允許 auto-merge）。
@@ -207,8 +200,8 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 11. `python3 tools/merge_step.py milestone`：結束碼 3 就開里程碑（第 9 節；其他非 0 是工具出錯）。
 12. 卡片做完時（第 6 節），`python3 tools/merge_step.py cold-store <批次代號>`：第一行標了該代號的檔 `git rm` 出工作樹、`docs/cold-index.tsv` 追加列，兩者都只暫存，和那次的 HANDOFF 列同一個 commit（方案 10.9）。在 master 上跑：`HEAD` 不在 `origin/master` 上、對到 0 份、索引或標記檔有未提交的改動，都是結束碼 1，什麼都不動。該批沒有帶標記的檔（例：沒有宣告的小修）就跳過這一步。查冷庫用 `python3 tools/cold_lookup.py <代號或原路徑> [--page N]`。
 13. **列出漏做的**（`v8-arch-gyo2-harness-merge-leftovers`）：上面的補記 commit 之後、push 之前，跑 `python3 tools/merge_step.py leftovers`。它列出沒有合併列的 PR、還沒搬冷庫的已合併批次、觸發已到卻沒處理的後續；只列出，不改檔、不擋合併。
-    - 結束碼 3 → 補做；要留著的（例：卡片還沒做最後回報）在第 14 步的通知寫明理由。0＝認得出的部分沒有遺漏；其他是工具出錯。
-    - 最後兩行印出沒有判的（在等哪些 PR 與批次、幾列認不出），所以「none」不等於全部沒有遺漏。限界見 `merge_step.py --help`。
+    - 結束碼 3 → 補做；漏的是冷庫時，先回到 `origin/master` 上的 commit 做第 12 步，再併回補記分支。要留著的（例：卡片還沒做最後回報）在第 14 步的通知寫明理由。0＝認得出的部分沒有遺漏；其他是工具出錯。
+    - 最後兩行印出沒有判的（在等哪些 PR 與批次、幾列認不出、哪幾批因為有未合併的 commit 而跳過），所以「none」不等於全部沒有遺漏。限界見 `merge_step.py --help`。
     - 決定延後的列改寫成新的觸發條件，不引用舊觸發的原文，否則每次都會列出。
     - 第 1 步的 `rule-class` 最後也會印出同一份：這一步忘了跑時，下一次合併前還看得到。它不影響那一步的判定與結束碼。
 14. 合併後一則通知使用者（常設授權的合併）。
@@ -275,7 +268,7 @@ L1 失敗的分類取自 10.1 的 22 次（`pr-timing/l1_failure_classes.tsv`）
 - **報告**（下面都要有才算完成；完成時主會話在 `tools/milestones.json` 追加一筆）：
   - 快照 commit；
   - 校準的數字：漏抓率、本機檢查 hook 的三個數、降級次數、時間盒超時次數；`tools/pr_timing.py` 重算 10.1 的環節耗時與 token（10.6），比較調整前後同類 PR 的中位數；「審查 token ÷ 實作 token」；
-  - 突變全量（方案 10.2 第 3 點、10.8；漏抓率靠它對答案），存活開修正卡；
+  - 突變全量（方案 10.2 第 3 點、10.8；漏抓率靠它對答案），存活開修正卡。先把全量的存活分類完再算漏抓率，`ledger.py miss-rate` 結束碼非 0 時數字不算數；產生快照（`ledger.py snapshot`）要帶 `--previous`；
   - 機制台帳逐列清點：每列只能是留、提退役、改條件（`-1220-mechanism-ledger`；〈後續小事〉「機制台帳的清點流程」第 (1) 件）。既有的規則或機制碰到時，補進台帳（同一列第 (3) 件）；
   - 〈後續小事〉逐列清點：每列只能是已完成（寫 commit）、改期（寫新的觸發條件）、不做（寫理由）；
   - 問使用者一次：這一輪哪裡最慢、最煩（10.7 補充 5，不做問卷系統）。
@@ -304,3 +297,4 @@ L1 失敗的分類取自 10.1 的 22 次（`pr-timing/l1_failure_classes.tsv`）
 - 讓電腦休眠前，逐卡用 `get_session` 確認沒有在跑（11-17 把正在寫宣告的卡中途休眠；看清單的狀態或卡片上一則回報不夠）。
 - **實機場次**（Windows、Linux 實機、LAN）：每台機器一支腳本，包辦啟動、探測、收 log 與打包；交出前每條命令都在本機實際跑過（127.0.0.1 或合成環境）。程式與資產事先放好，不假設現場有網路；伺服器公告的位址不自動選，列出所有網卡讓使用者確認和 Client 同網段（10-29 lan15：現場離線，缺包、命令當場失敗）。
 - **重負載的本機量測**（吃滿 GPU 或大量記憶體）：開跑前告訴使用者要跑什麼、多久、機器會不會變慢，取得同意或請他選時段，宣告也寫明對機器的影響與時段；先用小量試出單位成本再定總量；失敗後不立刻重試同一個重負載（11-07 km² 預覽量測讓整台機器卡死）。
+- **功能卡在 Mac 上建置**（`v8-arch-gyo2-1222-feature-card-mac-builds`；只限功能卡，其他卡照上一條）：核准動工就包含首次建置、增量建置、該產品的測試、push 前的本機檢查；同時最多一張卡做大型建置，由主會話排；使用者說「先停」就停。起遊戲視窗、全量測試、下載仍先問。建置時設 `CMAKE_BUILD_PARALLEL_LEVEL`：只給 `ninja -j` 時，DXC 的子建置會用滿全部核心。
