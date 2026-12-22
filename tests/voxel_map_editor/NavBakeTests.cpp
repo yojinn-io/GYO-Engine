@@ -298,6 +298,19 @@ TEST_CASE("nav bake: a solid between voxels is refused, with the solid") {
     CHECK(refusal({{1, 0, 1}, {2, 1, 2.0625}}) == between + "(1, 0, 1) to (2, 1, 2.0625)");
 }
 
+// A map's boxes are floats: 21 times 0.1 is not 2.1 there.
+TEST_CASE("nav bake: voxels no binary fraction holds are whole ones too, far from the origin as near it") {
+    for (const float first : {0.0F, 21.0F, 639.0F, 4000.0F}) {
+        CAPTURE(first);
+        const double low = first * 0.1F;
+        const double high = (first + 40.0F) * 0.1F;
+        NavSource source = HumanSource({{{low, -0.1F, low}, {high, 0.0, high}}});
+        source.voxel = {0.1, 0.1};
+        const auto baked = BakeNav(source);
+        CHECK_MESSAGE(baked.has_value(), (baked ? std::string() : baked.error().message));
+    }
+}
+
 TEST_CASE("nav files: a map folder is baked, read again and known to be out of date after any change") {
     const auto work = Work("nav");
     GridDocument grid = TestGrid();
@@ -356,6 +369,26 @@ TEST_CASE("nav files: a map folder is baked, read again and known to be out of d
     REQUIRE(SaveNav(directory, *again).has_value());
     CHECK_FALSE(std::filesystem::exists(directory + "/" + baked->tileFile));
     CHECK(stale().empty());
+
+    // Also over an index of a format no longer read. Of what it lists only this tool's names go, and what it does not
+    // list stays.
+    const std::string old = "tiles/t_-1_0_0123456789abcdef.json";
+    const std::string unlisted = "tiles/t_0_0_fedcba9876543210.json";
+    const std::vector<std::string> others{"tiles/t_0_0_0123.json",  "tiles/t_0_0_0123456789abcdef.json.bak", "tiles/t_0_0123456789abcdef.json",
+                                          "tiles/notes.json",       "tiles/t_0_0_0123456789ABCDEF.json",     "t_0_0_0123456789abcdef.json",
+                                          "tiles/../t_kept_0.json"};
+    std::string listed = "{\"version\": 0, \"tiles\": [{\"file\": \"" + old + "\"}";
+    for (const std::string& file : others) listed += ", {\"file\": \"" + file + "\"}";
+    Write(directory + "/nav.json", listed + "]}");
+    for (const std::string& file : others) Write(directory + "/" + file, "kept");
+    Write(directory + "/" + old, "gone");
+    Write(directory + "/" + unlisted, "kept");
+    const auto removed = SaveNav(directory, *again);
+    REQUIRE(removed.has_value());
+    CHECK(*removed == std::vector<std::string>{old});
+    CHECK_FALSE(std::filesystem::exists(directory + "/" + old));
+    CHECK(ReadText(directory + "/" + unlisted) == "kept");
+    for (const std::string& file : others) CHECK_MESSAGE(ReadText(directory + "/" + file) == "kept", file);
     Write(directory + "/" + again->tileFile, again->tile + " ");
     const auto changed = CheckNav(directory, *ReadNavSource(inputs));
     REQUIRE_FALSE(changed.has_value());

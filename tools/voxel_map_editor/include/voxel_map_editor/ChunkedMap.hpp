@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
 #include <span>
@@ -89,10 +90,11 @@ struct MapFiles final {
     GYO::Engine::VoxelMap::VoxelMapDocument index;
     // Of the index's text, which names every region's: the whole map's.
     std::string indexSha256;
-    std::vector<GYO::Engine::VoxelMap::VoxelRegionDocument> regions; // in the index's order
     std::size_t bytes{}; // the index and every region file
 };
-[[nodiscard]] Result<MapFiles> ReadMapFiles(const std::string& directory);
+// Gives eachRegion every region in the index's order and keeps none: a large map's do not fit together in memory well.
+[[nodiscard]] Result<MapFiles> ReadMapFiles(const std::string& directory,
+                                            const std::function<void(const GYO::Engine::VoxelMap::VoxelRegionDocument&)>& eachRegion);
 
 // What a map holds; ReadMapFiles' errors.
 struct MapSummary final {

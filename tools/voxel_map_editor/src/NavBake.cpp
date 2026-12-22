@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <optional>
+#include <regex>
 #include <utility>
 
 namespace voxel_map_editor {
@@ -135,11 +136,12 @@ Result<T> ParseWith(const std::string_view text, const Read& read) {
 
 // ---- metres into cells
 
-// A value within a millionth of a cell of a whole one is that one, so that 0.3 / 0.1 is 3. The body is rounded to be no
-// smaller and to take no higher a step.
-constexpr double kCellTolerance = 1.0e-6;
-double Down(const double cells) { return std::floor(cells + kCellTolerance); }
-double Up(const double cells) { return std::ceil(cells - kCellTolerance); }
+// How far from a whole number still is that one, so that 0.3 / 0.1 is 3: a millionth of a cell, and what a float is off
+// by where that is more, since a map's boxes and the body are floats. The body is rounded to be no smaller and to take no
+// higher a step.
+double Slack(const double cells) { return std::max(1.0e-6, std::abs(cells) * 0x1p-22); }
+double Down(const double cells) { return std::floor(cells + Slack(cells)); }
+double Up(const double cells) { return std::ceil(cells - Slack(cells)); }
 
 struct CellSolids final {
     std::vector<Recast::CellBox> boxes;
@@ -177,7 +179,7 @@ Result<CellSolids> ToCells(const std::span<const Math::Aabbd> solids, const NavV
             inRange = false;
             return 0;
         }
-        whole = whole && std::abs(metres / unit - at) <= kCellTolerance;
+        whole = whole && std::abs(metres / unit - at) <= Slack(at);
         return static_cast<std::int32_t>(at);
     };
     const auto corner = [&](const Math::Vec3d& at) {
@@ -227,7 +229,7 @@ public:
         for (std::int32_t z = -reach; z <= reach; ++z) {
             for (std::int32_t x = -reach; x <= reach; ++x) {
                 const double nearest = std::sqrt(gap(x) * gap(x) + gap(z) * gap(z));
-                if (nearest < body.radius - kCellTolerance * voxel.size) near_.push_back({x, z});
+                if (nearest < body.radius - Slack(body.radius / voxel.size) * voxel.size) near_.push_back({x, z});
             }
         }
     }
@@ -388,6 +390,25 @@ Result<std::string> ReadText(const std::string& path, const std::size_t limit) {
     return std::string(AsText(*bytes));
 }
 
+// The tiles an index lists under a name BakeNav gives, also an index of an older format this version no longer reads.
+std::vector<std::string> ListedTiles(const std::string_view indexText) {
+    static const std::regex kTileFile(std::string(kNavTileDirectory) + "/t_-?[0-9]+_-?[0-9]+_[0-9a-f]{16}\\.json");
+    std::vector<std::string> files;
+    const auto document = Json::Parse(indexText);
+    if (!document) return files;
+    const auto root = document->Root().AsObject();
+    if (!root) return files;
+    const auto tiles = Get(*root, "tiles").AsArray();
+    if (!tiles) return files;
+    for (const Json::Value tile : *tiles) {
+        const auto entry = tile.AsObject();
+        if (!entry) continue;
+        const auto file = Get(*entry, "file").AsString();
+        if (file && std::regex_match(std::string(*file), kTileFile)) files.emplace_back(*file);
+    }
+    return files;
+}
+
 } // namespace
 
 Error SurfaceRefusal(const Recast::RecastError& cause, const NavSource& source) {
@@ -400,7 +421,7 @@ Error SurfaceRefusal(const Recast::RecastError& cause, const NavSource& source) 
 std::string FallbackNote(const Recast::RecastError& cause, const NavSource& source) {
     return TileName(source.tile) + " was cut the second way (" + std::string(kNavFallbackMethod) + "), so paths over it may be longer: the usual one (" +
            std::string(kNavUsualMethod) + ") failed" + (cause.where ? RangeText(*cause.where, source.voxel) : std::string()) + ", " +
-           cause.message + ". To avoid it, move a solid there by a voxel, or choose another voxel size";
+           cause.message + ". To avoid it, " + (cause.where ? "move a solid there by a voxel, or " : "") + "choose another voxel size";
 }
 
 Result<NavSettings> ParseNavSettings(const std::string_view text) { return ParseWith<NavSettings>(text, ReadSettings); }
@@ -466,17 +487,20 @@ Result<NavSource> ReadNavSource(const NavInputs& inputs) {
         return Base::Err(Error::Make(ErrorCode::InvalidNavSettings, "the body table has no '" + name + "'", "bodies[0]"));
     }
 
-    const auto map = ReadMapFiles(inputs.mapDirectory);
+    std::vector<VM::VoxelChunkDocument> chunks;
+    const auto map = ReadMapFiles(inputs.mapDirectory, [&chunks](const VM::VoxelRegionDocument& region) {
+        chunks.insert(chunks.end(), region.chunks.begin(), region.chunks.end());
+    });
     if (!map) return Base::Err(map.error());
-    if (map->regions.size() != 1) {
-        return Base::Err(Error::Make(ErrorCode::BuildRefused, "the map has " + std::to_string(map->regions.size()) +
+    if (map->index.regions.size() != 1) {
+        return Base::Err(Error::Make(ErrorCode::BuildRefused, "the map has " + std::to_string(map->index.regions.size()) +
                                                                   " regions; this version bakes a map of one"));
     }
     NavSource source;
     source.solids = settings->solids;
     // The boxes a game collides with, by the Module's own arithmetic.
     constexpr auto kUnits = static_cast<std::int32_t>(VM::kChunkUnits);
-    for (const VM::VoxelChunkDocument& chunk : map->regions.front().chunks) {
+    for (const VM::VoxelChunkDocument& chunk : chunks) {
         const Math::Vec3i corner{chunk.at.x * kUnits, chunk.at.y * kUnits, chunk.at.z * kUnits};
         for (const VM::VoxelBox& box : chunk.colliders) {
             source.solids.push_back(Math::ToAabbd({VM::MapUnitsToWorld(corner + box.minimum, map->index),
@@ -485,7 +509,7 @@ Result<NavSource> ReadNavSource(const NavInputs& inputs) {
     }
     source.voxel = settings->voxel;
     source.body = *body;
-    source.tile = {map->regions.front().at.x, map->regions.front().at.z};
+    source.tile = {map->index.regions.front().at.x, map->index.regions.front().at.z};
     source.mapSha256 = map->indexSha256;
     source.settingsSha256 =
         Base::Sha256(AsBytes(Base::Sha256(AsBytes(*settingsText)) + "\n" + Base::Sha256(AsBytes(*bodiesText)) + "\n"));
@@ -496,20 +520,17 @@ std::string NavBodyDirectory(const std::string_view navDirectory, const std::str
     return std::string(navDirectory) + "/" + std::string(body);
 }
 
-Result<void> SaveNav(const std::string& directory, const BakedNav& baked) {
+Result<std::vector<std::string>> SaveNav(const std::string& directory, const BakedNav& baked) {
     const std::string index = directory + "/" + std::string(kNavIndexFile);
-    std::vector<Nav::NavTileEntry> previous;
-    if (const auto text = ReadText(index, Nav::kMaxNavMeshTextBytes); text) {
-        if (auto mesh = Nav::ParseNavMesh(*text); mesh) previous = std::move(mesh->tiles);
+    std::vector<std::string> previous;
+    if (const auto text = ReadText(index, Nav::kMaxNavMeshTextBytes); text) previous = ListedTiles(*text);
+    std::erase(previous, baked.tileFile);
+    if (auto written = WriteFileReplacing(directory + "/" + baked.tileFile, baked.tile); !written) return Base::Err(std::move(written).error());
+    if (auto written = WriteFileReplacing(index, baked.index); !written) return Base::Err(std::move(written).error());
+    for (const std::string& tile : previous) {
+        if (auto removed = RemoveFileIfPresent(directory + "/" + tile); !removed) return Base::Err(std::move(removed).error());
     }
-    if (auto written = WriteFileReplacing(directory + "/" + baked.tileFile, baked.tile); !written) return written;
-    if (auto written = WriteFileReplacing(index, baked.index); !written) return written;
-    for (const Nav::NavTileEntry& tile : previous) {
-        // Only the names this tool gives.
-        if (tile.file == baked.tileFile || !tile.file.starts_with(std::string(kNavTileDirectory) + "/t_")) continue;
-        if (auto removed = RemoveFileIfPresent(directory + "/" + tile.file); !removed) return removed;
-    }
-    return {};
+    return previous;
 }
 
 Result<NavState> CheckNav(const std::string& directory, const NavSource& source) {

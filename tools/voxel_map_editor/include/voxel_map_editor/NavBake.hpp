@@ -88,9 +88,9 @@ struct NavInputs final {
 // Where a body's surface goes in a navigation folder.
 [[nodiscard]] std::string NavBodyDirectory(std::string_view navDirectory, std::string_view body);
 
-// The tile, then the index, then the removal of the tile only the previous index listed: a failure on the way leaves
-// the previous surface readable.
-[[nodiscard]] Result<void> SaveNav(const std::string& directory, const BakedNav& baked);
+// The tile, then the index, then the removal of the tiles only the previous index listed, which it gives: a failure on
+// the way leaves the previous surface readable. Of those, only files named as BakeNav names a tile are removed.
+[[nodiscard]] Result<std::vector<std::string>> SaveNav(const std::string& directory, const BakedNav& baked);
 
 struct NavState final {
     // Why the surface is not what the source bakes to; empty when it is.

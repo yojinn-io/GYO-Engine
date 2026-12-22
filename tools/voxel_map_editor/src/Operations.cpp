@@ -486,11 +486,13 @@ Reply BakeNavFiles(VoxelDocument&, const Shell::Arguments& arguments) {
     const auto baked = BakeNav(*source);
     if (!baked) return Base::Err(baked.error());
     const std::string directory = NavBodyDirectory(arguments.String("nav_dir"), source->body.name);
-    if (auto saved = SaveNav(directory, *baked); !saved) return Base::Err(std::move(saved).error());
+    const auto removed = SaveNav(directory, *baked);
+    if (!removed) return Base::Err(removed.error());
     const std::size_t bytes = baked->index.size() + baked->tile.size();
-    const std::string text = "baked " + directory + ": " + std::to_string(baked->polygons) + " polygons, " +
+    std::string text = "baked " + directory + ": " + std::to_string(baked->polygons) + " polygons, " +
                        std::to_string(baked->vertices) + " vertices, " + std::to_string(bytes) + " bytes, " +
                        std::to_string(static_cast<long long>(MillisecondsSince(start))) + " ms\n" + NoteLines(baked->notes);
+    for (const std::string& tile : *removed) text += "removed " + directory + "/" + tile + "\n";
     return Answer(text, [&](Json::Writer& writer) {
         writer.Key("polygons");
         writer.Uint(baked->polygons);

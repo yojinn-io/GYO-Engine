@@ -1007,6 +1007,32 @@
    "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
   },
   {
+   "id": "vme-nav-removes-any-listed",
+   "what": "bake-nav removes whatever file the old index lists",
+   "guards": [
+    "navigation 4.1"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "if (file && std::regex_match(std::string(*file), kTileFile))",
+   "replace": "if (file)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav files: a map folder*",
+   "expect": "(removed == |kept)"
+  },
+  {
+   "id": "vme-nav-float-voxels",
+   "what": "a box on whole voxels is refused where a float is further off than a millionth",
+   "guards": [
+    "navigation 4.1"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "return std::max(1.0e-6, std::abs(cells) * 0x1p-22);",
+   "replace": "(void)cells;\n    return 1.0e-6;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: voxels no binary*",
+   "expect": "baked\\.has_value\\(\\)"
+  },
+  {
    "id": "vme-nav-second-way-unsaid",
    "what": "bake-nav is silent about a tile cut the second way",
    "guards": [
