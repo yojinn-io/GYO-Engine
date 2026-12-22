@@ -727,8 +727,8 @@
     "big-map-declaration 4.1 (d1)"
    ],
    "file": "tools/voxel_map_editor/src/Main.cpp",
-   "find": "    if (operation == \"voxel.verify_map\" && Different(reply.data)) {\n        std::cerr << reply.text;\n        return 4;",
-   "replace": "    if (operation == \"voxel.verify_map\" && Different(reply.data)) {\n        std::cerr << reply.text;\n        return 0;",
+   "find": "    if (Different(reply.data)) {\n        std::cerr << reply.text;\n        return 4;",
+   "replace": "    if (Different(reply.data)) {\n        std::cerr << reply.text;\n        return 0;",
    "target": "gyo_voxel_map_editor",
    "command": [
     "{cmake}",
@@ -968,17 +968,43 @@
    "expect": "CHECK\\( crossed\\(0\\.5, 0\\.5F\\) \\)"
   },
   {
-   "id": "vme-nav-solids-inwards",
-   "what": "a solid off the cells is rounded inwards, so the surface reaches into it",
+   "id": "vme-nav-solids-between",
+   "what": "a solid between voxels is rounded instead of refused, so the surface is of other solids than the game's",
    "guards": [
     "navigation NV-2"
    ],
    "file": "tools/voxel_map_editor/src/NavBake.cpp",
-   "find": "const double up = Up(high / unit);",
-   "replace": "const double up = Down(high / unit);",
+   "find": "if (!whole) {",
+   "replace": "if (false) {",
    "target": "gyo_voxel_map_editor_tests",
-   "cases": "nav bake: the surface is where*",
-   "expect": "CHECK\\( agreement\\.unsafe == 0 \\)"
+   "cases": "nav bake: a solid between*",
+   "expect": "CHECK\\( refusal\\(\\{\\{1\\.0625, 0, 1\\}, \\{2, 1, 2\\}\\}\\) == between"
+  },
+  {
+   "id": "vme-nav-lift-too-high",
+   "what": "the check starts one voxel above a step, so a ledge that high is walked into across a corner",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "lift_(cells.maxStep)",
+   "replace": "lift_(cells.maxStep + 1)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: a body moved*",
+   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
+  },
+  {
+   "id": "vme-nav-head-too-low",
+   "what": "the check ends one voxel below the head, so a ceiling that low is walked into across a corner",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "height_(cells.height)",
+   "replace": "height_(cells.height - 1)",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: a body moved*",
+   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-stale-map",

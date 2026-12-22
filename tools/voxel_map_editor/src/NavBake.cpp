@@ -9,7 +9,9 @@
 #include "plugins/recast/WalkableSurface.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <optional>
 #include <utility>
 
@@ -133,8 +135,8 @@ Result<T> ParseWith(const std::string_view text, const Read& read) {
 
 // ---- metres into cells
 
-// Whole cells from below and from above. A value within a millionth of a cell of a whole one is that one, so that
-// 0.3 / 0.1 is 3.
+// A value within a millionth of a cell of a whole one is that one, so that 0.3 / 0.1 is 3. The body is rounded to be no
+// smaller and to take no higher a step.
 constexpr double kCellTolerance = 1.0e-6;
 double Down(const double cells) { return std::floor(cells + kCellTolerance); }
 double Up(const double cells) { return std::ceil(cells - kCellTolerance); }
@@ -142,30 +144,46 @@ double Up(const double cells) { return std::ceil(cells - kCellTolerance); }
 struct CellSolids final {
     std::vector<Recast::CellBox> boxes;
     Recast::CellBox volume;
-    std::size_t rounded = 0;
 };
 
-// Every cell a solid touches. False when a coordinate leaves the range the format holds.
-bool ToCells(const std::span<const Math::Aabbd> solids, const NavVoxel& voxel, CellSolids& out) {
+std::string PointText(const Math::Vec3d& point) {
+    std::array<char, 96> text{};
+    std::snprintf(text.data(), text.size(), "(%.7g, %.7g, %.7g)", point.x, point.y, point.z);
+    return text.data();
+}
+
+Error BakeRefused(std::string message, std::string detail = {}) {
+    return Error::Make(ErrorCode::BuildRefused, std::move(message), std::move(detail));
+}
+
+// The solids in whole cells. One between cells is refused, not rounded: rounded out, its top would be a floor the body
+// does not stand on, higher than the real one or over a cell the solid covers in part, and what is measured from there
+// (a step, a wall beside it) would be wrong by up to a cell.
+Result<CellSolids> ToCells(const std::span<const Math::Aabbd> solids, const NavVoxel& voxel) {
+    CellSolids out;
     bool inRange = true;
-    const auto cells = [&inRange](const double low, const double high, const double unit, std::int32_t& from, std::int32_t& to) {
-        const double down = Down(low / unit);
-        const double up = Up(high / unit);
-        if (!(down >= -Nav::kNavCoordinateLimit && up <= Nav::kNavCoordinateLimit)) {
+    bool whole = true;
+    const auto cells = [&](const double metres, const double unit) {
+        const double at = std::round(metres / unit);
+        if (!(std::abs(at) <= Nav::kNavCoordinateLimit)) {
             inRange = false;
-            return false;
+            return 0;
         }
-        from = static_cast<std::int32_t>(down);
-        to = static_cast<std::int32_t>(up);
-        return Up(low / unit) != down || Down(high / unit) != up;
+        whole = whole && std::abs(metres / unit - at) <= kCellTolerance;
+        return static_cast<std::int32_t>(at);
+    };
+    const auto corner = [&](const Math::Vec3d& at) {
+        return Math::Vec3i{cells(at.x, voxel.size), cells(at.y, voxel.height), cells(at.z, voxel.size)};
     };
     for (const Math::Aabbd& solid : solids) {
-        Recast::CellBox box;
-        const bool x = cells(solid.minimum.x, solid.maximum.x, voxel.size, box.minimum.x, box.maximum.x);
-        const bool y = cells(solid.minimum.y, solid.maximum.y, voxel.height, box.minimum.y, box.maximum.y);
-        const bool z = cells(solid.minimum.z, solid.maximum.z, voxel.size, box.minimum.z, box.maximum.z);
-        if (!inRange) return false;
-        if (x || y || z) ++out.rounded;
+        const Recast::CellBox box{corner(solid.minimum), corner(solid.maximum)};
+        const std::string where = PointText(solid.minimum) + " to " + PointText(solid.maximum);
+        if (!inRange) return Base::Err(BakeRefused("a solid is more than 2^20 cells from the origin", where));
+        if (!whole) {
+            return Base::Err(BakeRefused("a solid is not on whole voxels: move its sides onto them, or choose a voxel size and "
+                                         "height that divide them",
+                                         where));
+        }
         if (out.boxes.empty()) out.volume = box;
         out.volume.minimum = {std::min(out.volume.minimum.x, box.minimum.x), std::min(out.volume.minimum.y, box.minimum.y),
                               std::min(out.volume.minimum.z, box.minimum.z)};
@@ -173,7 +191,7 @@ bool ToCells(const std::span<const Math::Aabbd> solids, const NavVoxel& voxel, C
                               std::max(out.volume.maximum.z, box.maximum.z)};
         out.boxes.push_back(box);
     }
-    return true;
+    return out;
 }
 
 // ---- the check behind the bake's promise
@@ -338,6 +356,17 @@ Error Refused(const std::string_view what, const E& cause) {
     return Error::Make(ErrorCode::BuildRefused, std::string(what) + ": " + cause.message, Base::CauseDetail(cause));
 }
 
+// What Recast could not do, and what the author can.
+Error NotCut(const Recast::RecastError& cause, const NavSource& source) {
+    if (!cause.where) return Refused("Recast", cause);
+    const auto metres = [&](const Math::Vec3i cell) {
+        return PointText({cell.x * source.voxel.size, cell.y * source.voxel.height, cell.z * source.voxel.size});
+    };
+    return BakeRefused("Recast could not cut the floor from " + metres(cause.where->minimum) + " to " + metres(cause.where->maximum) +
+                           " into polygons: move a solid there by a voxel, or choose another voxel size",
+                       "tile (" + std::to_string(source.tile.x) + ", " + std::to_string(source.tile.z) + "); " + cause.message);
+}
+
 struct ReadNav final {
     Nav::NavMeshDocument index;
     Nav::NavTileDocument tile;
@@ -369,13 +398,13 @@ Result<std::vector<Nav::NavBody>> ParseNavBodies(const std::string_view text) {
 }
 
 Result<BakedNav> BakeNav(const NavSource& source) {
-    const auto refused = [](std::string message) { return Base::Err(Error::Make(ErrorCode::BuildRefused, std::move(message))); };
-    CellSolids solids;
-    if (!ToCells(source.solids, source.voxel, solids)) return refused("a solid is more than 2^20 cells from the origin");
-    if (solids.boxes.empty()) return refused("there is nothing solid to stand on");
+    const auto cells = ToCells(source.solids, source.voxel);
+    if (!cells) return Base::Err(cells.error());
+    const CellSolids& solids = *cells;
+    if (solids.boxes.empty()) return Base::Err(BakeRefused("there is nothing solid to stand on"));
     const Math::Vec3i size = solids.volume.maximum - solids.volume.minimum;
     if (size.x > Recast::kMaxSurfaceSide || size.z > Recast::kMaxSurfaceSide || size.y > Recast::kMaxSurfaceHeight) {
-        return refused("the solids span more cells than a tile holds (4096 sideways, 8190 up): larger voxels are needed");
+        return Base::Err(BakeRefused("the solids span more cells than a tile holds (4096 sideways, 8190 up): larger voxels are needed"));
     }
     const auto across = [](const double metres, const double unit) { return static_cast<std::int32_t>(Up(metres / unit)); };
     const Recast::WalkableBody body{across(source.body.radius, source.voxel.size), across(source.body.height, source.voxel.height),
@@ -383,13 +412,12 @@ Result<BakedNav> BakeNav(const NavSource& source) {
     const Clearance clearance(solids, source.body, source.voxel, body);
     auto surface = Recast::BuildWalkableSurface(
         {solids.volume, solids.boxes, body, [&clearance](const Math::Vec3i cell) { return clearance.Holds(cell); }});
-    if (!surface) return Base::Err(Refused("Recast", surface.error()));
-    if (surface->polygons.empty()) return refused("the body '" + source.body.name + "' can stand nowhere");
+    if (!surface) return Base::Err(NotCut(surface.error(), source));
+    if (surface->polygons.empty()) return Base::Err(BakeRefused("the body '" + source.body.name + "' can stand nowhere"));
 
     BakedNav baked;
     baked.vertices = surface->vertices.size();
     baked.polygons = surface->polygons.size();
-    baked.roundedSolids = solids.rounded;
     baked.tile = TileText(source.tile, *surface);
     const std::string sha256 = Base::Sha256(AsBytes(baked.tile));
     baked.tileFile = std::string(kNavTileDirectory) + "/t_" + std::to_string(source.tile.x) + "_" + std::to_string(source.tile.z) +
@@ -405,7 +433,7 @@ Result<BakedNav> BakeNav(const NavSource& source) {
     const auto read = ReadBack(baked.index, baked.tile);
     if (!read) return Base::Err(read.error());
     if (read->index != mesh || read->tile.vertices != surface->vertices || read->tile.polygons != surface->polygons) {
-        return refused("the navigation data reads back different");
+        return Base::Err(BakeRefused("the navigation data reads back different"));
     }
     return baked;
 }

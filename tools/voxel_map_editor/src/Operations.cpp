@@ -475,22 +475,16 @@ Reply BakeNavFiles(VoxelDocument&, const Shell::Arguments& arguments) {
     const std::string directory = NavBodyDirectory(arguments.String("nav_dir"), source->body.name);
     if (auto saved = SaveNav(directory, *baked); !saved) return Base::Err(std::move(saved).error());
     const std::size_t bytes = baked->index.size() + baked->tile.size();
-    std::string text = "baked " + directory + ": " + std::to_string(baked->polygons) + " polygons, " +
+    const std::string text = "baked " + directory + ": " + std::to_string(baked->polygons) + " polygons, " +
                        std::to_string(baked->vertices) + " vertices, " + std::to_string(bytes) + " bytes, " +
                        std::to_string(static_cast<long long>(MillisecondsSince(start))) + " ms\n";
-    if (baked->roundedSolids != 0) {
-        text += "note: " + std::to_string(baked->roundedSolids) +
-                " solids are not on whole voxels and count as every voxel they touch\n";
-    }
-    return Answer(std::move(text), [&](Json::Writer& writer) {
+    return Answer(text, [&](Json::Writer& writer) {
         writer.Key("polygons");
         writer.Uint(baked->polygons);
         writer.Key("vertices");
         writer.Uint(baked->vertices);
         writer.Key("bytes");
         writer.Uint(bytes);
-        writer.Key("rounded_solids");
-        writer.Uint(baked->roundedSolids);
     });
 }
 

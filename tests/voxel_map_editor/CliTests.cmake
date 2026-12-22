@@ -165,8 +165,8 @@ expect_missing(synthesize_errors "${WORK}/city")
 
 # bake-nav writes where a body can walk on a built map; verify-nav says what changed since. The map has no floor of its
 # own: the settings add one.
-file(CONFIGURE OUTPUT "${WORK}/nav-boxes.json" CONTENT "[{\"min\": [2, 0, 2], \"max\": [4, 2, 4]}]\n" @ONLY NEWLINE_STYLE LF)
-check(0 nav_import import-boxes "${WORK}/nav-boxes.json" "" "${WORK}/nav.voxel_grid.json")
+file(CONFIGURE OUTPUT "${WORK}/nav-boxes.json" CONTENT "{\"boxes\": [{\"min\": [2, 0, 2], \"max\": [4, 2, 4]}]}\n" @ONLY NEWLINE_STYLE LF)
+check(0 nav_import import-boxes "${WORK}/nav-boxes.json" /boxes "${WORK}/nav.voxel_grid.json")
 check(0 nav_map build-map "${WORK}/nav.voxel_grid.json" "${WORK}/nav-map")
 set(nav_settings "{\"version\": 1, \"bodies\": [\"human\"], \"voxel\": {\"size\": 0.125, \"height\": 0.0625}, \"solids\": [{\"min\": [0, -1, 0], \"max\": [8, 0, 8]}]}\n")
 file(CONFIGURE OUTPUT "${WORK}/nav.json" CONTENT "${nav_settings}" @ONLY NEWLINE_STYLE LF)

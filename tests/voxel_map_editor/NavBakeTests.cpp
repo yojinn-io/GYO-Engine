@@ -58,14 +58,28 @@ std::vector<Aabbd> DiagonalSteps() {
     return {Ground(6), {{3, 0, 0}, {6, 0.5, 3}}, {{0, 0, 3}, {3, 0.5, 6}}, {{3, 0, 3}, {6, 1, 6}}};
 }
 
-// A step, a ledge too high to take, a lintel too low to pass and one high enough, and a box off the cells.
+// The same with the highest one voxel more than a step up from the lowest: only seen across the corner.
+std::vector<Aabbd> DiagonalLedge() {
+    return {Ground(6), {{3, 0, 0}, {6, 0.25, 3}}, {{0, 0, 3}, {3, 0.25, 6}}, {{3, 0, 3}, {6, 0.5625, 6}}};
+}
+
+// A ceiling with room for the body under it and beside it, but one voxel too low for who stands on the quarter across
+// the corner, 0.5 higher.
+std::vector<Aabbd> DiagonalCeiling() {
+    return {Ground(6), {{3, 0, 0}, {6, 0.25, 3}}, {{0, 0, 3}, {3, 0.25, 6}}, {{3, 0, 3}, {6, 0.5, 6}}, {{0, 2.25, 0}, {3, 2.75, 3}}};
+}
+
+// The hanging box is too low over one cell of the block only, and the cells round that one are walkable.
+std::vector<Aabbd> LoneCell() { return {Ground(2.5), {{1, 0, 1}, {1.5, 0.5, 1.5}}, {{1.625, 2.0625, 1.625}, {2.125, 2.5, 2.125}}}; }
+
+// A step, a ledge too high to take, a lintel too low to pass and one high enough, and a wall.
 std::vector<Aabbd> Mixed() {
     return {Ground(8),
             {{5, 0, 0}, {8, 0.5, 3}},
             {{6, 0, 5}, {8, 1.25, 8}},
             {{1, 1.5, 5}, {2.5, 2, 6}},
             {{3, 1.875, 5}, {4.5, 2.5, 6}},
-            {{1.03, 0, 1.03}, {1.97, 3, 1.97}}};
+            {{1, 0, 1}, {2, 3, 2}}};
 }
 
 void CheckSurface(const BakedSurface& surface) {
@@ -150,10 +164,12 @@ TEST_CASE("nav bodies: a valid text reads as what it says, and each rule refuses
 TEST_CASE("nav bake: the surface is where a body fits, and only a solid or an edge near by takes any away") {
     SUBCASE("a post") { CheckSurface(BakeSurface(HumanSource(Post()))); }
     SUBCASE("two steps that meet diagonally") { CheckSurface(BakeSurface(HumanSource(DiagonalSteps()))); }
-    SUBCASE("steps, ledges, lintels and a box off the cells") {
+    SUBCASE("a ledge across a corner") { CheckSurface(BakeSurface(HumanSource(DiagonalLedge()))); }
+    SUBCASE("a ceiling across a corner") { CheckSurface(BakeSurface(HumanSource(DiagonalCeiling()))); }
+    SUBCASE("one cell among walkable ones") { CheckSurface(BakeSurface(HumanSource(LoneCell()))); }
+    SUBCASE("steps, ledges, lintels and a wall") {
         const BakedSurface surface = BakeSurface(HumanSource(Mixed()));
         CheckSurface(surface);
-        CHECK(surface.baked.roundedSolids == 1);
         CHECK(OnSurface(surface.mesh, 6.5, 0.5, 1.5));
         CHECK_FALSE(OnSurface(surface.mesh, 1.75, 0, 5.5));
         CHECK(OnSurface(surface.mesh, 3.75, 0, 5.5));
@@ -164,6 +180,10 @@ TEST_CASE("nav bake: the surface is where a body fits, and only a solid or an ed
 TEST_CASE("nav bake: a body moved along any path touches nothing above one step") {
     SUBCASE("a post") { CheckPaths(BakeSurface(HumanSource(Post())), 1000); }
     SUBCASE("two steps that meet diagonally") { CheckPaths(BakeSurface(HumanSource(DiagonalSteps())), 1000); }
+    SUBCASE("a ledge across a corner") { CheckPaths(BakeSurface(HumanSource(DiagonalLedge())), 1000); }
+    SUBCASE("a ceiling across a corner") { CheckPaths(BakeSurface(HumanSource(DiagonalCeiling())), 1000); }
+    SUBCASE("one cell among walkable ones") { CheckPaths(BakeSurface(HumanSource(LoneCell())), 1000); }
+    SUBCASE("steps, ledges, lintels and a wall") { CheckPaths(BakeSurface(HumanSource(Mixed())), 1000); }
 }
 
 // The check above has to see the least the bake could get wrong: a surface made for a body one cell narrower.
@@ -214,6 +234,22 @@ TEST_CASE("nav bake: what cannot be baked is refused") {
     NavSource unnamed = HumanSource({Ground(4)});
     unnamed.body.name = "..";
     CHECK(refusal(unnamed).starts_with("the navigation index: N4"));
+}
+
+// Rounded either way, the surface would be of other solids than the game's.
+TEST_CASE("nav bake: a solid between voxels is refused, with the solid") {
+    const auto refusal = [](const Aabbd& solid) {
+        const auto baked = BakeNav(HumanSource({Ground(4), solid}));
+        return baked ? std::string("baked") : baked.error().message + " | " + baked.error().detail;
+    };
+    const std::string between = "a solid is not on whole voxels: move its sides onto them, or choose a voxel size and height that divide them | ";
+    CHECK(refusal({{1, 0, 1}, {2, 1, 2}}) == "baked");
+    CHECK(refusal({{1.0625, 0, 1}, {2, 1, 2}}) == between + "(1.0625, 0, 1) to (2, 1, 2)");
+    CHECK(refusal({{1, 0.03, 1}, {2, 1, 2}}) == between + "(1, 0.03, 1) to (2, 1, 2)");
+    CHECK(refusal({{1, 0, 1.01}, {2, 1, 2}}) == between + "(1, 0, 1.01) to (2, 1, 2)");
+    CHECK(refusal({{1, 0, 1}, {2.12, 1, 2}}) == between + "(1, 0, 1) to (2.12, 1, 2)");
+    CHECK(refusal({{1, 0, 1}, {2, 0.55, 2}}) == between + "(1, 0, 1) to (2, 0.55, 2)");
+    CHECK(refusal({{1, 0, 1}, {2, 1, 2.0625}}) == between + "(1, 0, 1) to (2, 1, 2.0625)");
 }
 
 TEST_CASE("nav files: a map folder is baked, read again and known to be out of date after any change") {

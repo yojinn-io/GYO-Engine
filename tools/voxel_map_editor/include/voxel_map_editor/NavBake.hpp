@@ -46,7 +46,7 @@ struct NavSettings final {
 
 // What one body's surface is baked from.
 struct NavSource final {
-    // The map's and the settings', in the world. Every top face is a floor.
+    // The map's and the settings', in the world, their sides on whole voxels. Every top face is a floor.
     std::vector<GYO::Engine::Math::Aabbd> solids;
     NavVoxel voxel;
     GYO::Engine::Navigation::NavBody body;
@@ -62,11 +62,10 @@ struct BakedNav final {
     std::string tile;
     std::size_t vertices = 0;
     std::size_t polygons = 0;
-    // Solids whose sides are not on whole cells. They count as every cell they touch, so the surface is smaller there.
-    std::size_t roundedSolids = 0;
 };
 
-// BuildRefused when there is nowhere to stand, or Recast or the Module refuses.
+// BuildRefused for a solid between voxels, when there is nowhere to stand, or when Recast or the Module refuses; what
+// is about a place says where, in metres.
 [[nodiscard]] Result<BakedNav> BakeNav(const NavSource& source);
 
 // Where the inputs are: a map folder, the map's settings and the game's body table.
