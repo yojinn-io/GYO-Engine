@@ -311,6 +311,32 @@ class UnclassifiedTests(unittest.TestCase):
                 self.assertEqual(0, code)
                 self.assertIn("the ledger names no commit with results that master contains\n", output)
 
+    def test_the_real_ledger_is_read_as_the_stand_ins_above_are(self):
+        # Those fix what this step does with an exit code and a line; this, that the ledger still writes them so.
+        head = self.repo.branch_with({"src/a.cpp": "int b;\n"})
+        for name in ("tests/common/mutation/catalogs.py",
+                     "tests/common/mutation/find_replace.py", "build/ci/common/ci_scope.py"):
+            (self.repo.root / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / name, self.repo.root / name)
+        program = (ROOT / "tests/common/mutation/ledger.py").read_text("utf-8")
+        code, output, errors = self.unclassified(program, head)
+        self.assertEqual(1, code, output + errors)
+        self.assertIn("nothing to judge", output)
+        self.assertIn("the ledger names no commit with results", output)
+
+        for outcome, clean, verdict, shown in (
+                ("survived", True, merge_step.VERDICT, "m-1 on linux-x64: survived (head"),
+                ("killed", None, merge_step.VERDICT, "m-1 on linux-x64: killed, not known to be of a clean checkout"),
+                ("killed", True, 0, "0 survivors and 0 results without a verdict")):
+            with self.subTest(outcome=outcome, clean=clean):
+                record = {"catalog": "x.json", "id": "m-1", "platform": "linux-x64", "outcome": outcome, "head": head,
+                          "time": "2026-12-23T00:00:00Z", **({} if clean is None else {"clean": clean})}
+                self.repo.write("build/evidence/mutation-history/claude/card/run.jsonl", json.dumps(record) + "\n")
+                code, output, errors = self.unclassified(program, head)
+                self.assertEqual((verdict, ""), (code, errors), output)
+                self.assertIn(shown, output)
+                self.assertIn(f"since {head[:9]}, the last commit with results, 0 of the files", output)
+
     def test_a_result_without_a_classification_is_a_verdict_and_is_shown(self):
         code, output, _ = self.unclassified("print('x.json m-1: survived')\nsys.exit(1)\n")
         self.assertEqual(merge_step.VERDICT, code)
