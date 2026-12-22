@@ -1,7 +1,7 @@
 <!-- batch: v8-arch-gyo2-ci-macos-optional -->
 # 事前宣告：macOS 從必過的 CI 移出（`ci-macos-optional`，2026-12-22）
 
-狀態：等主會話審。行號以 master `416c7c33c` 為準。規則類（`.github/`、`build/ci/`、`tests/common/ci/`、`AGENTS.md`、`card-flow.zh-Hant.md`）：合併等使用者說「合併」。
+狀態：**已核准動工**（使用者 2026-12-22，原話「合併，macOS 選配核准動工，量測分支量完後刪掉」，主會話轉達；句中的「合併」指 #585，不是這張卡的 PR）。依據 `64e973329`；Q1-A、Q2-A 由主會話判。行號以 master `416c7c33c` 為準。規則類（`.github/`、`build/ci/`、`tests/common/ci/`、`AGENTS.md`、`card-flow.zh-Hant.md`）：合併等使用者說「合併」。
 
 ## 0. 核心與出處
 
@@ -193,10 +193,10 @@ TOOLCHAINS（product_registry.py）仍有三列
                └─ 敵對式檢查 → 問「合併」→ V4
 ```
 
-## 9. 要決定的項目
+## 9. 已定的項目
 
-沒有要使用者決定的。請主會話確認兩個我選的做法：
-- **Q1** L1 的步驟：A 搬進可重用的 `l1.yml`（建議）／B 在 `macos.yml` 另抄一份。
-- **Q2** `macos.yml` 的內容：A 只跑 L1 那一列（建議）／B 連封裝與安裝驗收也跑。B 會多佔 3 個 macOS job，接近現在會堆積的量。
+沒有要使用者決定的。主會話 2026-12-22 判：
+- **Q1-A** L1 的步驟搬進可重用的 `l1.yml`←選（比過 B：在 `macos.yml` 另抄一份）。
+- **Q2-A** `macos.yml` 只跑 L1 那一列←選（比過 B：連封裝與安裝驗收也跑，會多佔 3 個 macOS job，接近現在會堆積的量）。
 
 待開卡：沒有。
