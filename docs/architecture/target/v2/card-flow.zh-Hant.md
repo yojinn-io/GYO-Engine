@@ -196,17 +196,22 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 2. PR 轉成 ready。
 3. `gh pr merge <N> --merge --match-head-commit <head>`（`<head>` 和第 1 步同一個；repo 設定不允許 auto-merge）。
 4. 取消 PR 那邊還在跑的 run。
-5. HANDOFF 加一列合併列，**只寫一行**：merge commit、核准頁連結、四條件的結論、規則對照；數字留在核准頁（方案 D1）。
+5. HANDOFF 加一列合併列，**只寫一行**：merge commit、核准頁連結、四條件的結論、規則對照；數字留在核准頁（方案 D1）。代號寫成 `…-merge-<PR 號碼>`，第 13 步靠它對。
 6. 主 checkout 與主會話的工作樹都跟上 origin/master：主 checkout `git -C <主 checkout> merge --ff-only origin/master`（在 master 上、沒有未提交的改動才做，不符合就跳過並記下，不 stash、不切分支）；主會話的工作樹 detach 到最新的 origin/master。每次都做，不分 PR 有沒有改到 hook：hook 從啟動該會話的 project 目錄讀（12-20 實測：由主會話開的卡讀主會話的工作樹；「`${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄」「從主 checkout 開的會話讀主 checkout」是推論，未直接證實；`-1220-hook-reads-launcher-dir`，隨 #548 進 master）。
 7. master dispatch cross-platform。
    - 看 `macos.yml` 的 job `macOS / macos-arm64` 最近一次有結論（`success` 或 `failure`）的結果，看 job、不看 run：`failure` 就登記〈後續小事〉，不擋合併；沒跑到的不登記、不等。
    - 刪掉這張卡在 Linux 主機上的本機檢查 volume（`gyo-localcheck-<卡的分支>`；方案 10.2 第 2 點）。
 8. **搬後續**：把合併前核准頁列的「後續」逐條對照〈後續小事〉：新的加、重複的併成一列、已處理的標 commit。
-9. **列出觸發到的後續**：用 `#N` 搜〈後續小事〉的「什麼時候做」欄與 `feature-lines.zh-Hant.md` 的「待開卡」，觸發條件到齊的逐列寫進給使用者的合併回報（「這些前置到齊了，要開嗎？」）；沒有就寫「沒有觸發到的後續」。
+9. **列出觸發到的後續**：先看 `python3 tools/merge_step.py leftovers` 列出的列；它只認「`#N` 合併後」與「`<批次代號>` 合併後」，其他寫法照舊用 `#N` 搜〈後續小事〉的「什麼時候做」欄與 `feature-lines.zh-Hant.md` 的「待開卡」，觸發條件到齊的逐列寫進給使用者的合併回報（「這些前置到齊了，要開嗎？」）；沒有就寫「沒有觸發到的後續」。
 10. **通知卡片**：告訴被合併的卡合併結果，請它對 origin/master 核對殘留再做最後回報。**也通知在等這次合併的卡**（feature-lines、各卡最後一則回報、Linux 主機排隊輪到的卡）動工。
 11. `python3 tools/merge_step.py milestone`：結束碼 3 就開里程碑（第 9 節；其他非 0 是工具出錯）。
 12. 卡片做完時（第 6 節），`python3 tools/merge_step.py cold-store <批次代號>`：第一行標了該代號的檔 `git rm` 出工作樹、`docs/cold-index.tsv` 追加列，兩者都只暫存，和那次的 HANDOFF 列同一個 commit（方案 10.9）。在 master 上跑：`HEAD` 不在 `origin/master` 上、對到 0 份、索引或標記檔有未提交的改動，都是結束碼 1，什麼都不動。該批沒有帶標記的檔（例：沒有宣告的小修）就跳過這一步。查冷庫用 `python3 tools/cold_lookup.py <代號或原路徑> [--page N]`。
-13. 合併後一則通知使用者（常設授權的合併）。
+13. **列出漏做的**（`v8-arch-gyo2-harness-merge-leftovers`）：上面的補記 commit 之後、push 之前，跑 `python3 tools/merge_step.py leftovers`。它列出沒有合併列的 PR、還沒搬冷庫的已合併批次、觸發已到卻沒處理的後續；只列出，不改檔、不擋合併。
+    - 結束碼 3 → 補做；要留著的（例：卡片還沒做最後回報）在第 14 步的通知寫明理由。0＝認得出的部分沒有遺漏；其他是工具出錯。
+    - 最後兩行印出沒有判的（在等哪些 PR 與批次、幾列認不出），所以「none」不等於全部沒有遺漏。限界見 `merge_step.py --help`。
+    - 決定延後的列改寫成新的觸發條件，不引用舊觸發的原文，否則每次都會列出。
+    - 第 1 步的 `rule-class` 最後也會印出同一份：這一步忘了跑時，下一次合併前還看得到。它不影響那一步的判定與結束碼。
+14. 合併後一則通知使用者（常設授權的合併）。
 
 HANDOFF 的「現況」：每批開始、到里程碑（子批完成、PR 開或合併、驗收、決定）、停下時，和那件工作同一變更更新；停下等使用者或回報里程碑之前，先更新現況再回報。「等你決定」只列真的要使用者定的，定了就搬進決定列（使用者 2026-10-02「交接文件也是一個記錄器」；10-09 加現況節，因為 HANDOFF 一再落後於實際）。
 
