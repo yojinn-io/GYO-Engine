@@ -31,6 +31,11 @@
   - S1：step 層的 `if`／`continue-on-error` 沒被鎖，測試補上，並加 2 條突變。
   - N1～N4：改文件與 `catalog_finds.py` 的 docstring。
   - N5：不改。
+- **問「合併」前的敵對式檢查**（Opus／high，只給成果物與原始要求；`review-adversarial.md`）：沒有 blocker。處置見宣告修訂 7。
+  - S1（合併順序）：交主會話，宣告改寫〈限界〉。
+  - S2、S3、N1：補測試與突變 4 條，24 條 24／24 killed（`clause-mac-adversarial.log`）。
+  - S2 的重現：`red/adv-s2-dash-if-before-fix.txt` 通過、`red/adv-s2-dash-if-after-test.txt` 失敗。
+  - N2：改 docstring。N3、N4：不改。N5：改數字。
 
 ## 先失敗的測試（宣告：先寫測試，再寫檢查）
 
@@ -42,7 +47,7 @@
 ## 驗證
 
 - **單元測試**（Mac）：`test_catalog_finds` 17 條 1.3 s（審查後 19 條）；`test_ci_scope` 28 條（`c03511856` 上 27 條，加 1 條；分類案例加在既有那條的子測試裡）通過。修訂 5 撤回 Q1-B 後回到 27 條。
-- **真 repo**：本分支的 head 98 份清單、6257 條、636 個檔，0 條不通過，0.8 s。
+- **真 repo**：本分支當時的 head（`6d54543ad`）98 份清單、6257 條、636 個檔，0 條不通過，0.8 s。`8b0b25792` 上是 98 份、6266 條、635 個檔。
 - **修之前的 commit**（`check-old-commits.txt`）：`845071a7e`（#576 合併前）報出 #576 修的那 5 條；`d5f31762c`（#579 修 `find` 之前）報出 #579 修的那 4 條。兩者另外都報出 `authority_scan` 的 18 條：那些 commit 還沒有 Q2-A，`file` 是清單目錄基準（預期內）。`c03511856` 只報出這 18 條。
   - **這 18 條為什麼不算停止條件 1**（設計審查 N3）：停止條件 1 是「在 master 上找到別的批的清單不通過就停」。這 18 條是 `authority_scan` 的 `file` 以清單目錄為基準，正是本卡經使用者核准的 Q2-A 要改的；改了之後在本分支 0 條。不是別的批的清單過期。
   - 宣告第 12 節第 2 步列了 `7ec25a535`（#579 當時的 head）；實際沒有單獨跑，改在和更新的 `f43e56ab5` 合起來的樹上跑（下一條）。
@@ -88,5 +93,6 @@
 - **`catalogs.py` 檔頭的匯入者清單**：補上 `catalog_finds.py`；「只用標準庫與 git」的約束也保護 CI 的 job `catalogs`（它只有 checkout，不裝套件）。觸發條件：下次動 `catalogs.py`。
 - **清單的樣式有兩份**：`tests/common/mutation/catalogs.py` 的 `CATALOG_NAME` 與 `tools/rule_paths.json` 的 `mutant_lists`（`tools/merge_step.py` 用）。統一成一個出處。觸發條件：下次動 `merge_step.py` 或 `catalogs.py`。
 - 宣告第 12 節第 8 步：#579 合併後補跑（本卡未封存時由本卡做）。
+- **合併流程對這條檢查的例外**（敵對式檢查 S1，宣告修訂 7）：流程文件 5.2「master 新加的 commit 只動文件，可以沿用」對 find 檢查不成立。改 5.2，或在 `merge_step.py` 對 merge-tree 的結果跑 `catalog_finds.py`。觸發條件：主會話與使用者決定時；本卡合併前先問。
 
 <!-- 待補：審查、L1 -->

@@ -74,7 +74,7 @@ d5f31762c（#579 修 find 之前）    97      6265            4   ← #579 修�
   - 理由：L1 不跑的事件也可能讓 `find` 過期（第 6 節）；放進 scope job（Q3-B）會讓分類 job 多一個無關的責任，失敗時 gate 只印「no tier can be judged」，又跑在較寬的權限裡（`pull-requests: read`、`checks: read`）。出處：設計審查 S1、純淨審查 3。
   - 不寫 job 層的 `permissions:`，沿用 workflow 層的 `contents: read`。
 - **L1 的 CTest 保留**（使用者 Q3-C 時定）：給本機檢查 Linux 段的 `ctest -L cpu` 用，push 前就抓得到；L1 上多跑一次，約 1 s。
-- 下面 1～4 是修訂 5 之前放在 L1 的理由。1、4 現在也適用於 job（merge commit、master 的 push run 都跑）；2 的三平台只剩 L1 的 CTest；3 仍是保留 CTest 的理由。
+- 下面 1～4 是修訂 5 之前放在 L1 的理由。1、4 現在也適用於 job（merge commit、master 的 push run 都跑；1 的例外見第 12 節第 9 步〈限界〉，修訂 7）；2 的三平台只剩 L1 的 CTest；3 仍是保留 CTest 的理由。
 - **L1 的 CTest**（`mutation.` 前綴、標籤 `cpu`、TIMEOUT 120 s）。理由：
   1. 會出事的是「別的 PR 改了程式」。只有 L1 在 merge commit 上跑；本機檢查只看分支自己的 head，抓不到合併之後才過期的。
   2. 三個平台都跑（修訂 1：讀 HEAD 的 blob 之後，三個平台讀到的內容相同；多平台的意義在 Windows 上 git 與 Python 的行為，例：路徑與程序）。
@@ -129,7 +129,7 @@ d5f31762c（#579 修 find 之前）    97      6265            4   ← #579 修�
 
 - git 程序：檢查本體 3 次（修訂 1）：`ls-tree -r -z --name-only HEAD`、`catalogs.blobs_at` 讀清單、`catalogs.blobs_at` 讀被引用的檔。同一個檔只讀一次（現在 634 個）。
 - 參考：同樣讀法的重算腳本在 Mac 上 1.1 s（含 6246 次 `mutate()`）。
-- Windows：#576 量到的倍率約 4.6 倍（相對 Mac），估 5 s 內。單元測試用暫存目錄、不建 git repo，只有 CLI 的一條測試建一個暫存 repo（約 5 次 git）。
+- Windows：#576 量到的倍率約 4.6 倍（相對 Mac），估 5 s 內。單元測試用暫存目錄、不建 git repo，只有 CLI 的一條測試建一個暫存 repo（約 5 次 git）。（修訂 7：實際是 `Main` 類別的每條測試各建一個暫存 repo，現在 7 條。）
 - 每個 CTest 各自 120 s（#576 拆成 `mutation.<module>` 之後）；新的檢查與它的單元測試是兩個 CTest，不和別的模組分時間。
 - Windows 上新的 CTest 超過 30 s 就停（停止條件 3）。
 
@@ -223,6 +223,11 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
   - 修訂 6（Q3-C 的設計審查 S1）：
     - `cw-step-check-softened`（4、10.2）：檢查的 step 加 `continue-on-error: true`，檢查失敗時 job 照樣 success。
     - `cw-step-check-conditional`（4、10.2）：檢查的 step 加 `if`，只在 push 跑。
+  - 修訂 7（敵對式檢查）：
+    - `cw-step-check-conditional-first-key`（4、10.2）：檢查的 step 以 `- if:` 開頭（S2）。
+    - `cw-step-check-shell-noop`（4、10.2）：檢查的 step 加 `shell: true {0}`，命令不執行，結束碼 0（S2 的 nit）。
+    - `cf-docs-catalogs-dropped`（3、6）：不查 `docs/` 底下的清單（S3）。
+    - `cf-commit-ignored`（9）：`--commit` 被忽略，一律查 HEAD（N1）。
 - Q2-A 不加突變：`authority_scan` 的 runner 沒有自己的測試，基準錯了會丟例外（第 5 節）；證據是改完的 18/18 killed。
 
 ### 10.5 文件
@@ -265,7 +270,16 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
    - **放寬的性質由誰守**：沒有放寬。`docs/` 底下的缺口現在由 job `catalogs` 守：條目的 `file` 指向 `docs/` 底下任何檔時（現在 0 條；`docs/` 底下有 12 個 `.py` 等），只改那個檔的 PR 被判成只改文件、L1 跳過；job 不看範圍，照樣跑，gate 擋下。
      - 守「過期的 find 被放行」的：gate 的實跑測試（catalogs 不是 `success` 就失敗，含「沒選、skipped」的組）、`test_catalog_find_check_runs_on_every_event_at_the_tested_commit`（job 和 step 都沒有 `if`、`continue-on-error`，檢查的命令逐字比對）。突變：`cw-gate-*`、`cw-step-*`、`cw-job-check-dropped`。
      - 守「只改文件的 PR 被誤擋」的（修訂 6，設計審查 N1：job 跟著 L1 跳過時，gate 會擋而不是放行）：同一條 job 測試（job 沒有 `needs`、`if`）。突變：`cw-job-follows-l1`。
-   - **沒有改變的限界**：pull_request 的 merge commit 是事件發生當時的。master 之後又前進時，要到 PR 的下一個事件或 master 的 push run 才會再查，這點和 L1 相同（流程文件 5.2 要求最後一輪 L1 之前跟上 master）。
+   - **限界**（修訂 7 改寫，敵對式檢查 S1）：
+     - pull_request 的 merge commit 是事件發生當時的。master 之後又前進，要到 PR 的下一個事件或 master 的 push run 才會再查。
+     - 對 L1，流程文件 5.2 補上了這一點：master 新加的 commit 動到程式，就要跟上主線再跑一次。
+     - 對這條檢查，5.2 的例外「master 新加的 commit 只動文件，可以沿用」**不成立**。
+       - 情境：只改文件的 PR 在 `docs/` 底下的清單加條目，指向程式檔 X（`docs/` 底下有 27 份清單）；同時另一個程式 PR 改了 X。兩個 PR 各自的 merge commit 都通過。文件 PR 先合併，程式 PR 照 5.2 沿用、直接合併後，master 上就有過期的 `find`。
+       - 反過來也一樣：只改文件的 PR 改了某條條目指向的 `docs/` 底下的檔。
+       - 敵對式檢查在合成的 repo 上重現過：兩個 merge commit 都通過，兩個都合併之後不通過。
+     - 後果：master 的 push run 會抓到。但在修好之前，之後每個 PR 的 job `catalogs` 都會紅，包括無關的 PR。
+     - branch protection 是 `strict: false`，GitHub 不要求 PR 在合併前跟上 master。
+     - 處置：這是合併流程（流程文件 5.2、`tools/merge_step.py`）的規則，不在本卡的檔裡。改法交主會話與使用者，見修訂 7。
    - **證據**：第 1～8 步的輸出，在主 checkout `build/evidence/v8-arch-gyo2-harness-catalog-find-check/`。修訂 5 的部分：`red/test_workflow_gates-q3c-before.txt`（先失敗的 3 條）、`clause-mac-q3c.log`／`.jsonl`（18/18）、`scan-commands-q3c.txt`。修訂 6 的部分：`red/s1-step-continue-on-error-before-fix.txt`（step 層的 `continue-on-error` 改法下，測試照樣通過）、`red/s1-step-continue-on-error-after-test.txt`（改了測試之後失敗）、`clause-mac-q3c-review.log`／`.jsonl`。
 
 ## 13. 〈後續小事〉裡等這張卡的列（行號照 `c03511856`）
@@ -393,3 +407,26 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
   - 10.5「量什麼」**改**成和台帳一致；
   - `catalog_finds.py` 檔頭的 docstring **改**成寫出 CI job 與 CTest 兩處。
 - N5（scope 失敗時，summary 不記 catalogs 的結果）：**不改**。gate 的判定照樣正確；scope 失敗時，既有的寫法也不判 L1、Quick。
+
+### 修訂 7（2026-12-22，問「合併」前的敵對式檢查之後；Opus／high，只給成果物與原始要求，報告在證據目錄 `review-adversarial.md`）
+
+- 結論：沒有 blocker。漏抓方向上，判定和 runner 一致。
+- S1（合併順序）：流程文件 5.2 的「只動文件可以沿用」，對這條檢查不成立（第 12 節第 9 步〈限界〉）。
+  - **改**宣告的說法。原本寫「和 L1 相同」，不精確。
+  - 規則本身不在本卡的檔裡，**交主會話**。建議二選一：
+    - 5.2 寫明「master 新加的 commit 動到 `*mutations*.json`，或動到任何條目指向的檔，就不能沿用」；
+    - 或在 `merge_step.py` 合併前，對 `git merge-tree` 的結果跑一次 `catalog_finds.py --commit`（約 1 s）。
+- S2：job 的測試沒鎖住 `- if:` 開頭的 step 與 `shell:`。我在本機重現過：用 `- if:` 改法，測試照樣通過。**改**：
+  - `(?m)^\s+(?:-\s+)?(?:if|shell):` 都不准；
+  - job 的 step 必須正好是 checkout、單元測試、檢查三個，中間不能插 step（例：`git checkout` 到別的 commit）。
+  - 補突變 2 條。
+- S3：沒有測試確保 `docs/` 底下的清單被查。**改**：`Main` 加一條 `docs/` 深處的清單；補突變 `cf-docs-catalogs-dropped`。
+- N1（`--commit` 沒有測試）：**改**，加測試與突變 `cf-commit-ignored`。
+- N2：比 runner 嚴的兩處（不是 UTF-8、`./` 開頭的路徑），現在都是 0 個實例。**改** `catalog_finds.py` 的 docstring 寫明；不改行為。不是 UTF-8 的那處，已有〈後續小事〉候選。
+- N3（git 出錯時 traceback，結束碼和「有過期條目」一樣是 1）：**不改**。
+  - traceback 寫出了是哪個 git 指令失敗，CI log 上分得出來。
+  - 對 gate 來說，兩者都該擋。
+  - 台帳已經把「讀檔或 git 的錯誤」算成誤擋來量。
+- N4（CTest `mutation.catalogs_at_head` 沒有測試或突變守）：**不改**。主要的關卡是 CI job，CTest 只是讓本機檢查在 push 前先抓到。
+- N5：dev_log 的數字補上是哪個 commit 的、第 8 節的說法：**改**。dev_log 的「待補：L1」在最後一輪 L1 後補。
+- 條款突變 24 條（`cf-` 14、`cw-` 10），Mac 24/24 killed（`clause-mac-adversarial.log`）。
