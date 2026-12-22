@@ -3,11 +3,13 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[3]
 for folder in ("build", "tools"):
@@ -314,14 +316,13 @@ class UnclassifiedTests(unittest.TestCase):
     def test_the_real_ledger_is_read_as_the_stand_ins_above_are(self):
         # Those fix what this step does with an exit code and a line; this, that the ledger still writes them so.
         head = self.repo.branch_with({"src/a.cpp": "int b;\n"})
-        for name in ("tests/common/mutation/catalogs.py",
-                     "tests/common/mutation/find_replace.py", "build/ci/common/ci_scope.py"):
-            (self.repo.root / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(ROOT / name, self.repo.root / name)
+        # Its modules are this repository's; its git history and its records are those of the one it is put in.
+        modules = os.pathsep.join(str(ROOT / folder) for folder in ("tests/common/mutation", "build/ci/common"))
+        self.enterContext(mock.patch.dict(os.environ, PYTHONPATH=modules))
         program = (ROOT / "tests/common/mutation/ledger.py").read_text("utf-8")
         code, output, errors = self.unclassified(program, head)
         self.assertEqual(1, code, output + errors)
-        self.assertIn("nothing to judge", output)
+        self.assertIn("nothing to judge", output, errors)
         self.assertIn("the ledger names no commit with results", output)
 
         for outcome, clean, verdict, shown in (
