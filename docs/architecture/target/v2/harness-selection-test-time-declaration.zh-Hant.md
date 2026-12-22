@@ -1,7 +1,13 @@
 <!-- batch: v8-arch-gyo2-harness-selection-test-time -->
 # 事前宣告：縮短 `mutation.selection`（`harness-selection-test-time`，2026-12-22）
 
-**狀態**：待主會話審、動工前核准。分支上的測試與產品程式還沒有改；下面的數字都來自暫存複本上的原型。
+**狀態**：**已核准動工**（2026-12-22，依據 `986c85847` 的宣告）。
+
+- 使用者原話「照建議」，回答主會話的問題「Q1 選 A、Q2 選 A，並核准部位傷害和 mutation.selection 兩張卡動工，可以嗎？」（那裡的 Q1、Q2 是部位傷害卡的題目）。由主會話轉達。
+- 本宣告的 Q1 由主會話判 **Q1-B**（只改測試，做法 BU）；目標改成 L1 中位約 25 s 以下，取代 brief 的 20 s。
+- 主會話同意 62 條突變全部在 Mac 重跑，同意加 CRLF 測試。
+
+第 1～3 節的數字來自動工前暫存複本上的原型；實作後的數字寫在 PR 說明。
 
 ## 0. 核心與範圍
 
@@ -112,7 +118,7 @@ BUP     20        13               ≥ 38      （BU ＋ 產品端併成一次�
 2. **放寬的面**：
    - fixture 不再經過 `git add`／`git commit`／`git mv`。產品只讀 commit，不讀 index；改名由 `diff -M` 從內容判定，和怎麼寫進去無關。
    - commit 時間從「現在」變成固定值。`reusable` 用它排序同一個鍵的多筆紀錄；現有測試每個鍵都只有一筆，沒有測試依賴它。
-   - **Windows 的行尾（未確認）**：現在 `write_text` 在 Windows 寫 CRLF，進 blob 後是 CRLF 還是 LF 取決於 runner 的 `core.autocrlf`，沒有查到。若是 CRLF，現在的測試在 Windows 上順便跑到了 `span_of` 的 CRLF 分支（`selection.py:1250`）。改完之後三個平台的 blob 都是 LF。
+   - **Windows 的行尾：沒有放寬**（動工後確認）。原本擔心現有測試在 Windows 上順便跑到 `span_of` 的 CRLF 分支（`selection.py:1250`）。`Closing` 的測試把 blob 的文字和 `\n` 版本的 `BASE_FILES` 直接比相等，而它在 Windows 上通過（`win-job-157335310651.log`:3446），所以那裡的 blob 本來就是 LF，那個分支沒有被跑到。改完後三個平台一樣是 LF。
 3. **收緊的面**：加一個 CRLF 檔的測試，明確守 `span_of` 那個分支。現在沒有任何測試點名它；加了之後三個平台都守。
 4. **由誰繼續守**：`runner_mutations.json` 裡由這兩個模組殺的突變共 62 條，在新的測試上全部重跑，必須仍全部 killed、而且由原本 `expect` 的測試殺掉。這超出 card-flow 第 4.3 節的上限，理由是整個 fixture 換掉了；Mac 單執行緒約 10 分鐘。
 5. **證據的位置**：證據目錄的 `mutants-after.txt`（實作後產生）與第 4 節的隔離輸出。

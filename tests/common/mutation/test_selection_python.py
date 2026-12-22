@@ -140,11 +140,7 @@ class Chosen(unittest.TestCase):
     """End to end on a repository: the build's unittest discover tests, as CTest gives their commands."""
 
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.repo = Repo(self.directory.name)
-
-    def tearDown(self):
-        self.directory.cleanup()
+        self.repo = Repo()
 
     def discover(self, pattern, *flags):
         return [sys.executable, "-B", "-m", "unittest", "discover", "-s", f"{self.repo.root}/tests/py", "-p", pattern,
@@ -159,9 +155,8 @@ class Chosen(unittest.TestCase):
     def change(self, head_files, base_files=None, model=None, **options):
         base = self.repo.commit({**FILES, **(base_files or {})})
         head = self.repo.commit(head_files)
-        with selection.Repository(self.repo.root) as repository:
-            return selection.select(repository, base, head, model or self.model(), settings_=HELPERS, snapshot={},
-                                    **options)
+        return selection.select(self.repo.repository, base, head, model or self.model(), settings_=HELPERS,
+                                snapshot={}, **options)
 
     @staticmethod
     def command_of(result, path):
@@ -230,8 +225,8 @@ class Chosen(unittest.TestCase):
                 ("tests/py/rules.cmake", "x\n", ["test: tests/py/rules.cmake changed"]),
                 ("tests/py/other.py", "x = 1\n", []),
                 ("tests/py/more_mutations.json", "{}", [])):
-            with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
-                self.repo = Repo(directory)
+            with self.subTest(path=path):
+                self.repo = Repo()
                 result = self.change({path: content}, self.command_mutants())
                 self.assertEqual(self.reasons(result, "wide"), expected)
 
@@ -242,8 +237,8 @@ class Chosen(unittest.TestCase):
              "replace": "    return high\n", "expect": "x", "command": command})}
         for path, content in (("tests/py/scan.py", "import scan_support\n\ndef scan(n):\n    return n >= 0\n"),
                               ("tests/py/scan_support.py", "def words(n):\n    return n >= 0\n")):
-            with self.subTest(path=path), tempfile.TemporaryDirectory() as directory:
-                self.repo = Repo(directory)
+            with self.subTest(path=path):
+                self.repo = Repo()
                 result = self.change({path: content}, mutants)
                 self.assertEqual(self.reasons(result, "scan"), [f"test: {path} changed"])
 
@@ -275,17 +270,16 @@ class Chosen(unittest.TestCase):
     def test_a_generated_result_is_reused_until_a_test_module_its_command_loads_changes(self):
         base = self.repo.commit(FILES)
         earlier = self.repo.commit({"tools/guard.py": "def ok(n):\n    return n >= 0\n"})
-        with selection.Repository(self.repo.root) as repository:
-            (identifier,) = selection.select(repository, base, earlier, self.model(), settings_=HELPERS, snapshot={},
-                                             reuse=False).run["auto"]
+        (identifier,) = selection.select(self.repo.repository, base, earlier, self.model(), settings_=HELPERS,
+                                         snapshot={}, reuse=False).run["auto"]
         unrelated = self.repo.commit({"tests/py/test_other.py": "import unittest\nimport calc\n# more\n"})
         weakened = self.repo.commit({"tests/py/test_guard.py": "import unittest\nimport guard\n# less\n"})
         found = {}
         for name, head in (("unrelated", unrelated), ("weakened", weakened)):
-            with tempfile.TemporaryDirectory() as ledgers, selection.Repository(self.repo.root) as repository:
+            with tempfile.TemporaryDirectory() as ledgers:
                 self.ledger(ledgers, identifier, earlier)
-                found[name] = selection.select(repository, base, head, self.model(), settings_=HELPERS, snapshot={},
-                                               ledger_root=ledgers, branch="main", platform="darwin")
+                found[name] = selection.select(self.repo.repository, base, head, self.model(), settings_=HELPERS,
+                                               snapshot={}, ledger_root=ledgers, branch="main", platform="darwin")
         self.assertEqual(set(found["unrelated"].reused), {("auto", identifier)})
         self.assertEqual(found["weakened"].reused, {})
         self.assertIn(identifier, found["weakened"].run["auto"])

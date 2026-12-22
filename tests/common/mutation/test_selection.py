@@ -60,33 +60,80 @@ def mutant(identifier, **fields):
     return {"id": identifier, "what": "w", "file": "src/lib.cpp", "target": "t_tests", "expect": "x", **fields}
 
 
-class Repo:
-    """A git repository in a temporary directory: write files, commit, and get the commit."""
+class Store:
+    """A git repository whose commits one `git fast-import` writes and one selection.Repository reads. Every test of
+    the module shares one (Store.shared): a repository per test, with its init, add, commit and rev-parse, was two
+    thirds of the module's time on Windows, where a process starts slowly, and a busy runner took it to the time limit.
 
-    def __init__(self, directory):
-        self.root = Path(directory)
-        self.git("init", "-q", "-b", "main")
+    A test sees nothing of another's: it names commits by id only, no commit of one Repo is a commit of another (the
+    message holds the Repo's branch), everything the reader keeps is kept by commit, and nothing is checked out."""
+    _shared = None
 
-    def git(self, *arguments):
-        return subprocess.run(["git", "-C", str(self.root), *arguments], check=True, stdout=subprocess.PIPE,
-                              text=True).stdout.strip()
+    def __init__(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.branches = 0
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.root)], check=True)
+        # unpackLimit 0: a small pack stays a pack, without a git process per checkpoint that unpacks it.
+        self.importer = subprocess.Popen(["git", "-C", str(self.root), "-c", "fastimport.unpackLimit=0", "fast-import",
+                                          "--quiet"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self.repository = selection.Repository(self.root)
 
-    def write(self, files):
+    @classmethod
+    def shared(cls):
+        """The module's store, opened by the first test that needs it and closed after the module's last test."""
+        if cls._shared is None:
+            cls._shared = cls()
+            unittest.addModuleCleanup(cls._close_shared)
+        return cls._shared
+
+    @classmethod
+    def _close_shared(cls):
+        store, cls._shared = cls._shared, None
+        store.close()
+
+    def close(self):
+        # Both processes end before the directory goes: Windows does not delete a file a process holds open.
+        self.repository.close()
+        self.importer.communicate()
+        self.directory.cleanup()
+
+    def commit(self, branch, files):
+        """The id of a new commit on `branch`: its last commit (none: an empty tree) with `files` written, or removed
+        where the content is None."""
+        message = branch.encode()
+        request = [b"commit refs/heads/%s\nmark :1\ncommitter t <t@example.com> 1700000000 +0000\ndata %d\n%s\n"
+                   % (message, len(message), message)]
         for path, content in files.items():
-            target = self.root / path
             if content is None:
-                target.unlink()
+                request.append(b"D %s\n" % path.encode())
                 continue
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+            data = (content if isinstance(content, str) else json.dumps(content)).encode()
+            request.append(b"M 100644 inline %s\ndata %d\n%s\n" % (path.encode(), len(data), data))
+        # The checkpoint writes the commit where other git processes find it; the mark's id is printed after it.
+        request.append(b"\ncheckpoint\nget-mark :1\n")
+        try:
+            self.importer.stdin.write(b"".join(request))
+            self.importer.stdin.flush()
+        except OSError:
+            pass  # it ended: no id comes back either
+        identifier = self.importer.stdout.readline().decode().strip()
+        if not identifier:
+            raise RuntimeError(f"git fast-import wrote no commit on {branch} (its message is on stderr)")
+        return identifier
 
-    def commit(self, files, message="c"):
-        self.write(files)
-        self.git("add", "-A")
-        # The author on the command line, not in the config: a git process fewer per repository (Windows starts them
-        # slowly).
-        self.git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", message)
-        return self.git("rev-parse", "HEAD")
+
+class Repo:
+    """One line of history in a store, the shared one unless given: its first commit has no parent."""
+
+    def __init__(self, store=None, branch=None):
+        self.store = store or Store.shared()
+        self.store.branches += 1
+        self.branch = branch or f"line{self.store.branches}"
+        self.root, self.repository = self.store.root, self.store.repository
+
+    def commit(self, files):
+        return self.store.commit(self.branch, files)
 
 
 def catalog(*mutants, build=None):
@@ -103,11 +150,7 @@ BASE_FILES = {"src/lib.cpp": LIBRARY, "src/lib.hpp": "int Clamp(int, int);\n",
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
-        self.repo = Repo(self.directory.name)
-
-    def tearDown(self):
-        self.directory.cleanup()
+        self.repo = Repo()
 
     def change(self, base_files, head_files, build=None, snapshot=None, **options):
         base = self.repo.commit({**BASE_FILES, **base_files})
@@ -115,9 +158,8 @@ class Case(unittest.TestCase):
         return self.select(base, head, build, snapshot, **options)
 
     def select(self, base, head, build=None, snapshot=None, **options):
-        with selection.Repository(self.repo.root) as repository:
-            return selection.select(repository, base, head, build or model(), settings_=SETTINGS,
-                                    snapshot=snapshot if snapshot is not None else {}, **options)
+        return selection.select(self.repo.repository, base, head, build or model(), settings_=SETTINGS,
+                                snapshot=snapshot if snapshot is not None else {}, **options)
 
     def chosen(self, result):
         return {i for ids in result.run.values() for i in ids}
@@ -140,6 +182,13 @@ class Lines(Case):
         self.assertEqual(self.chosen(result), {"on"})
         self.assertIn(("données/mutations.json", "on"), result.reasons)
 
+    def test_a_find_of_several_lines_is_found_in_a_file_with_crlf_line_breaks(self):
+        mutants = catalog(mutant("on", find="value = high;\n    return value;\n", replace="x\n"),
+                          mutant("off", find="    int total = 0;\n    total = n + 1;\n", replace="x\n"))
+        base, head = (text.replace("\n", "\r\n") for text in (LIBRARY, LIBRARY.replace("value > high", "value >= high")))
+        result = self.change({"cat/mutations.json": mutants, "src/lib.cpp": base}, {"src/lib.cpp": head})
+        self.assertEqual({i for c, i in result.reasons if c == "cat/mutations.json"}, {"on"})
+
     def test_a_deletion_touches_the_lines_around_it(self):
         mutants = catalog(mutant("after", find="    return value;\n", replace="x\n"))
         result = self.change({"cat/mutations.json": mutants},
@@ -148,8 +197,8 @@ class Lines(Case):
 
     def test_a_find_not_there_once_in_a_changed_file_stops_the_selection(self):
         for find in ("    nowhere();\n", "    return value;\n    return value;\n", "{\n"):
-            with self.subTest(find=find), tempfile.TemporaryDirectory() as directory:
-                self.repo = Repo(directory)
+            with self.subTest(find=find):
+                self.repo = Repo()
                 with self.assertRaises(selection.Unresolved) as stopped:
                     self.change({"cat/mutations.json": catalog(mutant("stale", find=find, replace="x\n"))},
                                 {"src/lib.cpp": LIBRARY + "// more\n"})
@@ -179,10 +228,8 @@ class Entries(Case):
 
     def test_a_renamed_catalog_keeps_its_mutants(self):
         mutants = catalog(*(mutant(f"m{n}", find="    return value;\n", replace=f"{n}\n") for n in range(5)))
-        self.repo.commit({**BASE_FILES, "cat/mutations.json": mutants})
-        base = self.repo.git("rev-parse", "HEAD")
-        self.repo.git("mv", "cat/mutations.json", "cat/renamed_mutations.json")
-        head = self.repo.commit({})
+        base = self.repo.commit({**BASE_FILES, "cat/mutations.json": mutants})
+        head = self.repo.commit({"cat/mutations.json": None, "cat/renamed_mutations.json": mutants})
         result = self.select(base, head)
         self.assertEqual(self.chosen(result), set())
 
@@ -282,10 +329,9 @@ class Generated(Case):
 
     def test_the_identity_holds_the_line_text_not_its_number(self):
         first = self.change({}, {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")})
-        with tempfile.TemporaryDirectory() as directory:
-            self.repo = Repo(directory)
-            moved = self.change({}, {"src/lib.cpp": "// a new first line\n" + LIBRARY.replace(
-                "count > 2 &&", "count > 3 &&")})
+        self.repo = Repo()
+        moved = self.change({}, {"src/lib.cpp": "// a new first line\n" + LIBRARY.replace(
+            "count > 2 &&", "count > 3 &&")})
         ids = {m["id"] for m in moved.auto["mutants"]}
         self.assertTrue({m["id"] for m in first.auto["mutants"]} <= ids)
 
@@ -511,10 +557,9 @@ class Deleted(Case):
         result = self.change({**base, "src/third.cpp": "int UseIt() { return OldName(); }\n"},
                              {"src/other.cpp": "int NewName() { return 1; }\n"})
         self.assertNotIn("uses", self.chosen(result))
-        with tempfile.TemporaryDirectory() as directory:
-            self.repo = Repo(directory)
-            with self.assertRaises(selection.Unresolved):
-                self.change(base, {"src/other.cpp": "int NewName() { return 1; }\n"})
+        self.repo = Repo()
+        with self.assertRaises(selection.Unresolved):
+            self.change(base, {"src/other.cpp": "int NewName() { return 1; }\n"})
 
 
     def test_a_catalog_with_its_own_runner_is_not_held_to_the_removed_names(self):
@@ -533,13 +578,15 @@ class Settled(Case):
         self.assertEqual(result.run, {})
 
     def test_a_build_directory_of_another_head_is_an_error(self):
-        first = self.repo.commit(BASE_FILES)
-        self.repo.commit({"src/x.cpp": "int x;\n"})
-        build = self.repo.root / "build"
-        build.mkdir()
-        (build / "CMakeCache.txt").write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={self.repo.root}\n", encoding="utf-8")
-        with self.assertRaises(selection.Unresolved) as stopped:
-            selection.read_model(build, "cmake", first)
+        store = Store()  # its own: the only test that reads HEAD
+        self.addCleanup(store.close)
+        repo = Repo(store, "main")
+        first = repo.commit(BASE_FILES)
+        repo.commit({"src/x.cpp": "int x;\n"})
+        with tempfile.TemporaryDirectory() as build:
+            (Path(build) / "CMakeCache.txt").write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={repo.root}\n", encoding="utf-8")
+            with self.assertRaises(selection.Unresolved) as stopped:
+                selection.read_model(build, "cmake", first)
         self.assertIn("not at the head", str(stopped.exception))
 
 
@@ -566,7 +613,8 @@ class Reuse(Case):
         changed = changed.replace("count < 9;", "count < 9; // c")
         earlier = self.repo.commit({"src/lib.cpp": changed})
         later = self.repo.commit({"src/lib.cpp": changed.replace("count < 9; // c", "count < 9; // d")})
-        mutants_later = {m["id"]: m for m in json.loads((self.repo.root / "cat/mutations.json").read_text())["mutants"]}
+        mutants_later = {m["id"]: m for m in json.loads(
+            self.repo.repository.text(later, "cat/mutations.json"))["mutants"]}
         self.assertEqual(set(mutants_later), {"kept", "redo", "open"})
         with tempfile.TemporaryDirectory() as ledgers:
             self.ledger(ledgers, [{"id": "kept", "head": earlier}, {"id": "redo", "head": earlier},
