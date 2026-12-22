@@ -939,7 +939,7 @@
    "replace": "(void)solid;",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( deepest < 1e-3 \\)"
+   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-clearance-cell-middle",
@@ -952,7 +952,7 @@
    "replace": "std::max(0.0, std::abs(cellsAway) - 0.5) * voxel.size",
    "target": "gyo_voxel_map_editor_tests",
    "cases": "nav bake: a body moved*",
-   "expect": "CHECK\\( deepest < 1e-3 \\)"
+   "expect": "CHECK\\( walked\\.deepest < kTouching \\)"
   },
   {
    "id": "vme-nav-step-ignored",

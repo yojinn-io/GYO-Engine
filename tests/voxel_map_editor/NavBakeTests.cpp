@@ -75,24 +75,36 @@ void CheckSurface(const BakedSurface& surface) {
     CHECK(agreement.unexplained == 0);
 }
 
-void CheckPaths(const BakedSurface& surface, const int pairs) {
+struct Walked final {
+    int reached = 0;
+    // How deep the body was in a solid at worst.
+    double deepest = 0.0;
+};
+
+Walked Walk(const BakedSurface& surface, const int pairs) {
     const Physics::BoxSet solids = BoxesOf(surface.source);
     SurfacePoints points(surface, 11);
     Nav::PathSearch search;
-    double deepest = 0.0;
-    int reached = 0;
+    Walked walked;
     for (int i = 0; i < pairs; ++i) {
         const Math::Vec3 start = points.Next();
         const Math::Vec3 goal = points.Next();
         CAPTURE(i);
         const auto path = Nav::FindPath(surface.mesh, search, start, goal, {{0.0F, surface.source.body.maxStep}, 0});
         REQUIRE(path.has_value());
-        if (path->end == Nav::PathEnd::Goal) ++reached;
-        deepest = std::max(deepest, DeepestOnPath(surface, solids, *path));
+        if (path->end == Nav::PathEnd::Goal) ++walked.reached;
+        walked.deepest = std::max(walked.deepest, DeepestOnPath(surface, solids, *path));
     }
-    CHECK(reached > pairs / 2);
-    // Float rounding only: standing exactly a radius away counts as touching with 0.
-    CHECK(deepest < 1e-3);
+    return walked;
+}
+
+// Float rounding only: standing exactly a radius away counts as touching with 0.
+constexpr double kTouching = 1e-3;
+
+void CheckPaths(const BakedSurface& surface, const int pairs) {
+    const Walked walked = Walk(surface, pairs);
+    CHECK(walked.reached > pairs / 2);
+    CHECK(walked.deepest < kTouching);
 }
 
 } // namespace
@@ -152,6 +164,21 @@ TEST_CASE("nav bake: the surface is where a body fits, and only a solid or an ed
 TEST_CASE("nav bake: a body moved along any path touches nothing above one step") {
     SUBCASE("a post") { CheckPaths(BakeSurface(HumanSource(Post())), 1000); }
     SUBCASE("two steps that meet diagonally") { CheckPaths(BakeSurface(HumanSource(DiagonalSteps())), 1000); }
+}
+
+// The check above has to see the least the bake could get wrong: a surface made for a body one cell narrower.
+TEST_CASE("nav bake: a surface one cell too large is found by moving the body") {
+    for (const std::vector<Aabbd>& solids : {Post(), DiagonalSteps()}) {
+        NavSource narrow = HumanSource(solids);
+        const float radius = narrow.body.radius;
+        narrow.body.radius = radius - static_cast<float>(narrow.voxel.size);
+        BakedSurface surface = BakeSurface(narrow);
+        surface.source.body.radius = radius;
+        const double deepest = Walk(surface, 1000).deepest;
+        CAPTURE(solids.size());
+        CHECK(deepest > kTouching);
+        CHECK(std::isfinite(deepest));
+    }
 }
 
 TEST_CASE("nav bake: takes a step of max_step and no more") {
