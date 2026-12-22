@@ -207,8 +207,11 @@ function(gyo_read_tool_project file requested_variant output)
     set(${output} "${result}" PARENT_SCOPE)
 endfunction()
 
-# Every release platform gets a toolchain row. A registry that lists an enabled
-# release tool must select a release tool on every platform. A registry without
+# Every package platform gets a toolchain row. A registry that lists an enabled
+# release tool must select a release tool on every required platform: the package
+# platforms given as further arguments, or all of them when none is given. The
+# caller names them because which platforms are published is not decided here
+# (RELEASE_PLATFORMS, build/acceptance/common/package_contract.py). A registry without
 # one (no tool at all, or only tools that are not released or not enabled, such
 # as a command-line tool for content) yields rows with no tools, announced on
 # stderr, so the engine still builds and tests on every platform (the user's
@@ -258,11 +261,12 @@ function(gyo_export_tool_matrix registry root output)
             endforeach()
         endif()
         string(JSON selected_count LENGTH "${tools}")
-        if(selected_count EQUAL 0 AND release_count GREATER 0)
-            message(FATAL_ERROR "No release tools selected for ${platform}")
-        endif()
         _gyo_registry_package_platforms("${platform}" matrix_platforms)
         foreach(matrix_platform IN LISTS matrix_platforms)
+            if(selected_count EQUAL 0 AND release_count GREATER 0
+                    AND (NOT ARGN OR matrix_platform IN_LIST ARGN))
+                message(FATAL_ERROR "No release tools selected for ${platform}")
+            endif()
             _gyo_registry_json_quote("${matrix_platform}" json_platform)
             string(JSON entry SET "{}" platform "${json_platform}")
             string(JSON entry SET "${entry}" tools "${tools}")

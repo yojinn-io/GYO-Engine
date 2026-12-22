@@ -12,7 +12,7 @@ ui_editor,GYO UI Editor,1,true,true,true,true,true,true
 model_viewer,GYO Model Viewer,1,true,true,false,true,true,true
 ```
 
-Boolean columns accept `true`, `false`, `1` or `0`. The description/version fields are notes. `enabled` and platform flags permit selection; `default` selects a tool in `AUTO`; `release` selects its default variant for that platform's toolchain. Release selection must be nonempty on every supported package platform (windows-x64, linux-x64, macos-arm64, macos-x64; the `macos` flag covers both macOS architectures). The CMake parser is authoritative for both local builds and CI; directory discovery and a second Python CSV parser are not selection mechanisms.
+Boolean columns accept `true`, `false`, `1` or `0`. The description/version fields are notes. `enabled` and platform flags permit selection; `default` selects a tool in `AUTO`; `release` selects its default variant for that platform's toolchain. Once an enabled release tool is registered, release selection must be nonempty on every published platform (windows-x64, linux-x64; `RELEASE_PLATFORMS` in `build/acceptance/common/package_contract.py`); `product_registry.py` passes that list to CMake. `ExportToolRegistry.cmake` run without it requires every package platform (also macos-arm64 and macos-x64; the `macos` flag covers both). The CMake parser is authoritative for both local builds and CI; directory discovery and a second Python CSV parser are not selection mechanisms.
 
 ```sh
 # Games only; no tool sources are required.
