@@ -12871,7 +12871,7 @@
    ],
    "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
    "find": "    values.reloading = Reloading(input);",
-   "replace": "    values.reloading = Reloading(input) && values.hit == ActionHit::None;",
+   "replace": "    values.reloading = Reloading(input) && values.hit == HitPart::None;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP animation: each action of this life*",
    "expect": "reloading\\.reloading|hit\\.reloading"
