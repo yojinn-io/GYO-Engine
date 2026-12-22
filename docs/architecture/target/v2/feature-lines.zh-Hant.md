@@ -37,6 +37,8 @@
 │     ├─ P3 UI 的 backend｜**2026-12-12 合併**（PR #507，`fac5da0e4`，`-1212-merge-507`；DI UI-1 補、UI-12、UI-13）；**前置到齊**（P2 #496 2026-12-12 合併；#482 PR-1 2026-12-11 合併 `40893ee2b`）；**2026-12-12 開卡**（使用者「P3 開卡」，「任務卡」picking P3 UI backend local_5073cf83，Opus／high，先寫宣告；上段，純淨 Code Review Fable／high）；**2026-12-12 動工前核准**（PR #507 宣告修訂 1，8 h、停 12 h，`gyo.ui` v5 加 `pickable`，`-1212-approve-507-start`）；合併後觸發 P4 開卡與 I4-ui 第二段
 │     ├─ P4 一般 gyo.ui 的指標互動改走 picking（按鈕、滑桿、hover 外觀、UI-RC3 遮擋）｜**前置到齊**（P3 #507 2026-12-12 合併）；**2026-12-12 開卡**（使用者「P4 開卡」，「任務卡」picking P4 local_a7b8d2d2，Opus／high，先寫宣告；上段，純淨 Code Review Fable／high；`-1212-open-picking-p4`）；**2026-12-12 動工前核准**（宣告修訂 1，PR #509，第 0 步讀設定檔收斂放在 P4，估 16.5 h、停止線 25 h；`-1212-approve-509-start`）；brief 帶 P3 宣告第 6 節六列、`gyo.ui` v6、拆 `UiRootState`（〈後續小事〉#491 那列）、「讀設定檔第三份」那列（P4 開卡之前）、命中用哪一幀
 │     └─ P5 2D sprite、P6 3D 物理的 backend｜**2026-12-16 開卡**（`local_b8ca9ff6`，先寫宣告）；**12-16 動工前核准**（#524，Q1＝A 兩個都做 13.5 h、Q3 射線＋共用 `PointerRays`，偏離研究 F0）；**#524 已合併（2026-12-17，`4a3767271`，`-1217-merge-524`）**；待開卡（觸發見 #524 宣告第 13 節）：mesh 射線 backend `mesh_picking`（6～8 h，第一個要點「畫出來的 mesh」而非 collider 的產品或工具，例 `model_viewer` 點 mesh／骨頭）、產品接上 picking（第一個用指標點 2D sprite 或 3D 物件的產品卡，例安全屋改滑鼠點物件）、2D `Shape2d`／2D mesh 點選（2～3 h，有 2D 產品點名要用時）；照研究 #479 定的先後；I4-ui 第二段（拖放）的 picking 前置（P1、#481、P2、#482、P3）已到齊（2026-12-12）；#474 本身仍等 #483 等前置；brief 帶 P3 宣告第 10 節的 Esc 注意事項
+├─ 進行中（2026-12-22）
+│  └─ 背包與裝備畫面改版（UI 01）｜`local_1d21ee17`，`v8-product-pvp-inventory-ui-layout`，**動工前核准** `-1222-inventory-ui-approved`；兩個 PR
 └─ 更後面
    ├─ I5 格子、轉向、重量
    ├─ I6 護甲｜I7 戰利品點
