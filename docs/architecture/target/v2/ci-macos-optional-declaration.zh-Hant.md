@@ -58,6 +58,23 @@ RELEASE_PLATFORMS（package_contract.py:18）
 
 同一個 run 的 `Quick acceptance / toolchain / windows-x64` 也失敗：`mutation.selection` 在 Windows 逾時（120.06 s，上限 120 s）。這張卡做完，這種 run 還是會紅；修它的是 `selection-test-time` 卡。log 在證據目錄。
 
+### 2.4 macOS job 最近兩天的數據
+
+主會話查的，範圍是 `cross-platform.yml` 最近 100 個 run（約 12-21～12-22 05:30Z）；原始資料是證據目錄的 `mac.tsv`、`l1.tsv`。本卡從 `mac.tsv` 重算過件數與時間（中位數主會話算的是 4.1 分，這裡用重算的值），也用 API 核對了失敗的那 2 個 run。「容量不足」是主會話的判讀，本卡沒有逐個查 annotation。
+
+```
+已結束的 macOS job 135 個
+├─ 成功                 124
+├─ 失敗                   2
+├─ 跑到一半被取消         2
+└─ 沒分到 runner 被取消   7（6 個等了 15～42 分鐘，屬容量不足；1 個約 1 分鐘，被新的 push 取代）
+
+有跑起來的 128 個的排隊時間（建立到開始）：中位數 3.8 分、p90 36.5 分、最長 101.9 分
+```
+
+- 失敗的 2 個（run 50766955740 `mutation.runner`、50742289975 `cmake.RuntimeDeployment`），同一個 run 的 Windows、Linux 也在同一個測試步驟失敗。這段期間沒有「只有 macOS 抓到」的失敗。
+- **限制**：樣本只有兩天，多半是 harness 的改動，沒有渲染或平台層的功能 PR。它說明 macOS 的等待有多長，**不能**推論 macOS 抓不到獨有的問題。所以留著 `macos.yml`，第 4 節也照樣把放寬的面列成損失。
+
 ## 3. 做法
 
 ```
