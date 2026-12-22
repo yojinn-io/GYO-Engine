@@ -5,7 +5,9 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import subprocess
 import unittest
+from unittest import mock
 
 from test_merge_step import git, merge_step, Repository, RULES
 
@@ -112,11 +114,21 @@ class LeftoversTests(unittest.TestCase):
         self.repo.commit("archive")
         self.assertEqual([], self.leftovers())
 
+    def test_a_row_in_any_other_document_does_not_count(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        self.repo.write(self.V2 + "x-merge-approval.zh-Hant.md", self.ROW.format(10))
+        self.repo.commit("other")
+        self.assertEqual(1, len(self.leftovers()))
+
     def test_the_documents_are_read_at_the_head_not_on_master(self):
         self.repo.merge(10, {"src/a.cpp": "int b;\n"})
         records = self.repo.branch_with({self.V2 + "HANDOFF.md": self.ROW.format(10)}, name="records")
         self.assertEqual(1, len(self.leftovers()))
         self.assertEqual([], self.leftovers(records))
+        self.assertIn(f" at {git(self.repo.root, 'rev-parse', '--short', records)} ", self.summary)
+        # Without --head it is the checkout, so the main session's commit counts before it is pushed.
+        git(self.repo.root, "switch", "-q", "records")
+        self.assertEqual(0, self.run_step(*self.rules(), "leftovers", "--master", "master")[0])
 
     def test_a_merged_batch_still_in_the_tree_is_left(self):
         self.repo.merge(10, {"docs/d.md": "<!-- batch: v8-done -->\n# d\n", "docs/e.md": "<!-- batch: v8-done -->\n",
@@ -125,6 +137,17 @@ class LeftoversTests(unittest.TestCase):
         self.assertEqual(1, len(found), found)
         self.assertIn("v8-done: ", found[0])
         self.assertIn("docs/d.md docs/e.md", found[0])
+
+    def test_a_search_for_batches_that_fails_is_an_error_not_a_pass(self):
+        run = subprocess.run
+
+        def broken(command, **options):
+            if command[:2] == ["git", "grep"]:
+                return subprocess.CompletedProcess(command, 128, "", "fatal: broken\n")
+            return run(command, **options)
+
+        with mock.patch.object(merge_step.subprocess, "run", broken):
+            self.assertIn("git grep: fatal: broken", self.error())
 
     def test_a_batch_with_unmerged_commits_is_still_going(self):
         self.repo.merge(10, {"docs/d.md": "<!-- batch: v8-card -->\n"})
@@ -156,6 +179,13 @@ class LeftoversTests(unittest.TestCase):
             "#11 合併後", "#10 與 #11 都合併後", "#10 合併後，且 #11 已合併", "#10 合併後，下一次動 x 的批",
             "#10 合併後，下次動 x", "下一次動 #10 的檔", "#10 合併後；**已完成**：#10", "#10 合併後 **已處理**",
             "已開卡：#10 合併後", "2026-12-12 開卡，#10 合併後", "#10 合併後；2026-12-12 合併 `abc`", "搬 master 之後"))
+
+    def test_a_pull_request_merged_into_another_has_merged_with_it(self):
+        self.repo.merge(11, {"src/b.cpp": "int b;\n"})
+        inner = self.repo.base
+        git(self.repo.root, "reset", "-q", "--hard", "HEAD^1")
+        git(self.repo.root, "merge", "-q", "--no-ff", "-m", "Merge pull request #10 from x/pr10", inner)
+        self.assertEqual(1, len(self.followups("#11 合併後")))
 
     def test_a_follow_up_waits_for_the_batches_it_names(self):
         when = "第 1 輪之後：`v8-one` 與 `v8-two` 都合併後（PR 開了再補號碼）"
@@ -237,7 +267,8 @@ class LeftoversTests(unittest.TestCase):
         head = self.repo.branch_with({"src/a.cpp": "x\n"})
         code, _, errors = self.run_step(*self.rules(), "rule-class", "--base", "master", "--head", head)
         self.assertEqual(0, code)
-        self.assertIn("leftovers: could not be read", errors)
+        self.assertIn("leftovers: could not be read: docs/architecture/target/v2/rebuild-batch-plan.zh-Hant.md: no table",
+                      errors)
 
 
 if __name__ == "__main__":

@@ -20,6 +20,8 @@
 What ``leftovers`` cannot tell, by choice (a list with false entries stops being read):
 - It does not ask a documentation-only pull request for a row, nor any merged up to handoff_rows_since
   (tools/rule_paths.json).
+- A row that records several merges in one name (merge-476-495-491) counts for the first number only. None has been
+  written that way since handoff_rows_since.
 - A batch counts as over when no branch, local or remote, holds an unmerged commit titled with its code (and, for a
   trigger, master holds one that is). So a batch between two of its pull requests, or whose declaration another one merged ahead, is listed
   too early, and a batch whose branch keeps an unmerged commit is not listed: the last line names those.

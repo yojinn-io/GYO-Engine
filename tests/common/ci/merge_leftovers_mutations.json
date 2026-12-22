@@ -463,6 +463,138 @@
    "guards": [
     "harness-audit-followups-declaration §2"
    ]
+  },
+  {
+   "id": "ml-search-failure-passes",
+   "what": "a failed search for batch markers reads as no batch",
+   "file": "tools/merge_step.py",
+   "find": "    if listing.returncode not in (0, 1):",
+   "replace": "    if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_search_for_batches_that_fails_is_an_error_not_a_pass ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "ml-summary-names-master",
+   "what": "the summary names master's commit, not the one the records were read at",
+   "file": "tools/merge_step.py",
+   "find": "git(root, \"rev-parse\", \"--short\", head)",
+   "replace": "git(root, \"rev-parse\", \"--short\", master)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_documents_are_read_at_the_head_not_on_master ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "ml-nested-merge-unseen",
+   "what": "a pull request merged into another before master counts as still open",
+   "file": "tools/merge_step.py",
+   "find": "self.titles = git(root, \"log\", \"--format=%s\", master)",
+   "replace": "self.titles = git(root, \"log\", \"--first-parent\", \"--format=%s\", master)",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_pull_request_merged_into_another_has_merged_with_it ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "ml-row-any-document",
+   "what": "a row in any document beside the HANDOFF counts",
+   "file": "tools/merge_step.py",
+   "find": "folder + \"handoff-*.md\"",
+   "replace": "folder + \"*.md\"",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_row_in_any_other_document_does_not_count ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "ml-head-default-pushed",
+   "what": "without --head the records are read on origin/master, not in the checkout",
+   "file": "tools/merge_step.py",
+   "find": "left.add_argument(\"--head\", default=\"HEAD\"",
+   "replace": "left.add_argument(\"--head\", default=\"origin/master\"",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_documents_are_read_at_the_head_not_on_master ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "ml-rule-class-no-reason",
+   "what": "rule-class does not say why the leftovers could not be read",
+   "file": "tools/merge_step.py",
+   "find": "above stands.\n        print(f\"leftovers: could not be read: {error}\"",
+   "replace": "above stands.\n        print(\"leftovers: could not be read\"",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_leftovers_that_cannot_be_read_do_not_change_the_rule_class_verdict ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
   }
  ]
 }
