@@ -927,6 +927,84 @@
    "target": "gyo_voxel_map_editor_tests",
    "cases": "*[voxel-ops-blocks]*",
    "expect": "TEST CASE:\\s+\\[voxel-ops-blocks\\]"
+  },
+  {
+   "id": "vme-nav-no-clearance",
+   "what": "a cell where the body would touch a solid is kept",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "if (solid.low < to && solid.high > from) return false;",
+   "replace": "(void)solid;",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: a body moved*",
+   "expect": "CHECK\\( deepest < 1e-3 \\)"
+  },
+  {
+   "id": "vme-nav-clearance-cell-middle",
+   "what": "the check asks whether the body fits in the middle of a cell, not anywhere in it",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "std::max(0, std::abs(cellsAway) - 1) * voxel.size",
+   "replace": "std::max(0.0, std::abs(cellsAway) - 0.5) * voxel.size",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: a body moved*",
+   "expect": "CHECK\\( deepest < 1e-3 \\)"
+  },
+  {
+   "id": "vme-nav-step-ignored",
+   "what": "the body takes no step whatever its max_step",
+   "guards": [
+    "navigation-declaration 4.1"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "static_cast<std::int32_t>(Down(source.body.maxStep / source.voxel.height))",
+   "replace": "0",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: takes a step*",
+   "expect": "CHECK\\( crossed\\(0\\.5, 0\\.5F\\) \\)"
+  },
+  {
+   "id": "vme-nav-solids-inwards",
+   "what": "a solid off the cells is rounded inwards, so the surface reaches into it",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "const double up = Up(high / unit);",
+   "replace": "const double up = Down(high / unit);",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav bake: the surface is where*",
+   "expect": "CHECK\\( agreement\\.unsafe == 0 \\)"
+  },
+  {
+   "id": "vme-nav-stale-map",
+   "what": "data baked from another map is called up to date",
+   "guards": [
+    "navigation-declaration 8"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "if (mesh->mapSha256 != source.mapSha256) reasons.push_back(\"the map changed\");",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav files: a map folder*",
+   "expect": "\"the map changed\""
+  },
+  {
+   "id": "vme-nav-stale-settings",
+   "what": "data baked from other settings is called up to date",
+   "guards": [
+    "navigation-declaration 8"
+   ],
+   "file": "tools/voxel_map_editor/src/NavBake.cpp",
+   "find": "if (mesh->settingsSha256 != source.settingsSha256 || mesh->body != source.body) reasons.push_back(\"the settings or the body table changed\");",
+   "replace": "",
+   "target": "gyo_voxel_map_editor_tests",
+   "cases": "nav files: a map folder*",
+   "expect": "\"the settings or the body table changed\""
   }
  ]
 }

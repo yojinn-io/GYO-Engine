@@ -83,8 +83,18 @@ struct MapText final {
 // Whether a file name (without directory) has the form WriteMap gives region files.
 [[nodiscard]] bool IsRegionFileName(std::string_view name) noexcept;
 
-// What a map holds, read from its directory with the Module only (as a game reads it). Errors: ReadFailed, or
-// BuildRefused when the Module refuses the index or a region.
+// A map read from its directory with the Module only (as a game reads it). Errors: ReadFailed, or BuildRefused when the
+// Module refuses the index or a region.
+struct MapFiles final {
+    GYO::Engine::VoxelMap::VoxelMapDocument index;
+    // Of the index's text, which names every region's: the whole map's.
+    std::string indexSha256;
+    std::vector<GYO::Engine::VoxelMap::VoxelRegionDocument> regions; // in the index's order
+    std::size_t bytes{}; // the index and every region file
+};
+[[nodiscard]] Result<MapFiles> ReadMapFiles(const std::string& directory);
+
+// What a map holds; ReadMapFiles' errors.
 struct MapSummary final {
     GYO::Engine::VoxelMap::VoxelMapDocument index;
     std::size_t chunks{};

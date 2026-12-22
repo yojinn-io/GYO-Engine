@@ -1,0 +1,311 @@
+// The navigation bake (tools/voxel_map_editor/include/voxel_map_editor/NavBake.hpp; navigation.zh-Hant.md, "The tool"):
+// the author's files rule by rule, the surface against the boxes it was baked from, a body moved along its paths, and
+// data that is out of date.
+#include "NavSurvey.hpp"
+#include "TestSupport.hpp"
+
+#include "engine/base/Error.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace voxel_map_editor;
+using namespace voxel_map_editor::test;
+
+namespace {
+
+using Math::Aabbd;
+
+std::string SettingsRefusal(const std::string& text) {
+    const auto read = ParseNavSettings(text);
+    if (read) return "accepted";
+    CHECK(read.error().code == ErrorCode::InvalidNavSettings);
+    return read.error().detail;
+}
+std::string BodiesRefusal(const std::string& text) {
+    const auto read = ParseNavBodies(text);
+    if (read) return "accepted";
+    CHECK(read.error().code == ErrorCode::InvalidNavSettings);
+    return read.error().detail;
+}
+
+const std::string kSettings =
+    R"({"version": 1, "bodies": ["human"], "voxel": {"size": 0.125, "height": 0.0625}, "solids": [{"min": [0, -1, 0], "max": [8, 0, 8]}]})";
+const std::string kBodies = R"({"version": 1, "bodies": [{"name": "human", "radius": 0.25, "height": 1.8, "max_step": 0.5}]})";
+
+std::string Replaced(std::string text, const std::string& what, const std::string& with) {
+    const auto at = text.find(what);
+    REQUIRE(at != std::string::npos);
+    return text.replace(at, what.size(), with);
+}
+
+void Write(const std::filesystem::path& path, const std::string& text) {
+    std::ofstream(path, std::ios::binary).write(text.data(), static_cast<std::streamsize>(text.size()));
+}
+
+Aabbd Ground(const double side) { return {{0, -1, 0}, {side, 0, side}}; }
+
+// A post in the open: going round it takes the body past four outer corners.
+std::vector<Aabbd> Post() { return {Ground(6), {{2.5, 0, 2.5}, {3.5, 2, 3.5}}}; }
+
+// Two steps that meet diagonally: seen from the lowest quarter, the highest is a corner away and nothing between them is
+// more than one step.
+std::vector<Aabbd> DiagonalSteps() {
+    return {Ground(6), {{3, 0, 0}, {6, 0.5, 3}}, {{0, 0, 3}, {3, 0.5, 6}}, {{3, 0, 3}, {6, 1, 6}}};
+}
+
+// A step, a ledge too high to take, a lintel too low to pass and one high enough, and a box off the cells.
+std::vector<Aabbd> Mixed() {
+    return {Ground(8),
+            {{5, 0, 0}, {8, 0.5, 3}},
+            {{6, 0, 5}, {8, 1.25, 8}},
+            {{1, 1.5, 5}, {2.5, 2, 6}},
+            {{3, 1.875, 5}, {4.5, 2.5, 6}},
+            {{1.03, 0, 1.03}, {1.97, 3, 1.97}}};
+}
+
+void CheckSurface(const BakedSurface& surface) {
+    const Agreement agreement = CompareWithSolids(surface);
+    CHECK(agreement.walkable > 0);
+    CHECK(agreement.unsafe == 0);
+    CHECK(agreement.unexplained == 0);
+}
+
+void CheckPaths(const BakedSurface& surface, const int pairs) {
+    const Physics::BoxSet solids = BoxesOf(surface.source);
+    SurfacePoints points(surface, 11);
+    Nav::PathSearch search;
+    double deepest = 0.0;
+    int reached = 0;
+    for (int i = 0; i < pairs; ++i) {
+        const Math::Vec3 start = points.Next();
+        const Math::Vec3 goal = points.Next();
+        CAPTURE(i);
+        const auto path = Nav::FindPath(surface.mesh, search, start, goal, {{0.0F, surface.source.body.maxStep}, 0});
+        REQUIRE(path.has_value());
+        if (path->end == Nav::PathEnd::Goal) ++reached;
+        deepest = std::max(deepest, DeepestOnPath(surface, solids, *path));
+    }
+    CHECK(reached > pairs / 2);
+    // Float rounding only: standing exactly a radius away counts as touching with 0.
+    CHECK(deepest < 1e-3);
+}
+
+} // namespace
+
+TEST_CASE("nav settings: a valid text reads as what it says, and each rule refuses with the path") {
+    const auto settings = ParseNavSettings(kSettings);
+    REQUIRE(settings.has_value());
+    CHECK(settings->bodies == std::vector<std::string>{"human"});
+    CHECK(settings->voxel.size == 0.125);
+    CHECK(settings->voxel.height == 0.0625);
+    REQUIRE(settings->solids.size() == 1);
+    CHECK(settings->solids[0].minimum.y == -1.0);
+    CHECK(settings->solids[0].maximum.z == 8.0);
+
+    CHECK(SettingsRefusal("{") == "");
+    CHECK(SettingsRefusal(Replaced(kSettings, "\"solids\"", "\"walls\"")) == "");
+    CHECK(SettingsRefusal(Replaced(kSettings, "\"version\": 1", "\"version\": 2")) == "version");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[\"human\"]", "[]")) == "bodies");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[\"human\"]", "[\"a\", \"b\"]")) == "bodies");
+    CHECK(SettingsRefusal(Replaced(kSettings, "\"human\"", "\"A B\"")) == "bodies[0]");
+    CHECK(SettingsRefusal(Replaced(kSettings, "0.125", "0")) == "voxel.size");
+    CHECK(SettingsRefusal(Replaced(kSettings, "0.0625", "-1")) == "voxel.height");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, -1]")) == "solids[0].min");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, \"a\", 0]")) == "solids[0].min[1]");
+    CHECK(SettingsRefusal(Replaced(kSettings, "[0, -1, 0]", "[0, 0, 0]")) == "solids[0]");
+}
+
+TEST_CASE("nav bodies: a valid text reads as what it says, and each rule refuses with the path") {
+    const auto bodies = ParseNavBodies(kBodies);
+    REQUIRE(bodies.has_value());
+    CHECK(*bodies == std::vector<Nav::NavBody>{{"human", 0.25F, 1.8F, 0.5F}});
+
+    CHECK(BodiesRefusal(Replaced(kBodies, "\"version\": 1", "\"version\": 2")) == "version");
+    CHECK(BodiesRefusal(Replaced(kBodies, "\"radius\"", "\"size\"")) == "bodies[0]");
+    CHECK(BodiesRefusal(Replaced(kBodies, "0.25", "0")) == "bodies[0].radius");
+    CHECK(BodiesRefusal(Replaced(kBodies, "1.8", "\"1.8\"")) == "bodies[0].height");
+    CHECK(BodiesRefusal(Replaced(kBodies, "0.5}", "1.8}")) == "bodies[0].max_step");
+    CHECK(BodiesRefusal(Replaced(kBodies, "0.5}", "-0.5}")) == "bodies[0].max_step");
+    const std::string one = R"({"name": "human", "radius": 0.25, "height": 1.8, "max_step": 0.5})";
+    CHECK(BodiesRefusal(Replaced(kBodies, one, one + ", " + one)) == "bodies[1].name");
+}
+
+TEST_CASE("nav bake: the surface is where a body fits, and only a solid or an edge near by takes any away") {
+    SUBCASE("a post") { CheckSurface(BakeSurface(HumanSource(Post()))); }
+    SUBCASE("two steps that meet diagonally") { CheckSurface(BakeSurface(HumanSource(DiagonalSteps()))); }
+    SUBCASE("steps, ledges, lintels and a box off the cells") {
+        const BakedSurface surface = BakeSurface(HumanSource(Mixed()));
+        CheckSurface(surface);
+        CHECK(surface.baked.roundedSolids == 1);
+        CHECK(OnSurface(surface.mesh, 6.5, 0.5, 1.5));
+        CHECK_FALSE(OnSurface(surface.mesh, 1.75, 0, 5.5));
+        CHECK(OnSurface(surface.mesh, 3.75, 0, 5.5));
+    }
+}
+
+// What the bake promises: standing exactly on the surface's rim included.
+TEST_CASE("nav bake: a body moved along any path touches nothing above one step") {
+    SUBCASE("a post") { CheckPaths(BakeSurface(HumanSource(Post())), 1000); }
+    SUBCASE("two steps that meet diagonally") { CheckPaths(BakeSurface(HumanSource(DiagonalSteps())), 1000); }
+}
+
+TEST_CASE("nav bake: takes a step of max_step and no more") {
+    const auto crossed = [](const double height, const float maxStep) {
+        NavSource source = HumanSource({Ground(4), {{2, 0, 0}, {4, height, 4}}});
+        source.body.maxStep = maxStep;
+        const BakedSurface surface = BakeSurface(source);
+        Nav::PathSearch search;
+        const auto path = Nav::FindPath(surface.mesh, search, {1, 0, 2}, {3, static_cast<float>(height), 2}, {{0.0F, 0.5F}, 0});
+        REQUIRE(path.has_value());
+        return path->end == Nav::PathEnd::Goal;
+    };
+    CHECK(crossed(0.5, 0.5F));
+    CHECK_FALSE(crossed(0.5625, 0.5F));
+    CHECK_FALSE(crossed(0.5, 0.25F));
+}
+
+TEST_CASE("nav bake: what cannot be baked is refused") {
+    const auto refusal = [](const NavSource& source) {
+        const auto baked = BakeNav(source);
+        REQUIRE_FALSE(baked.has_value());
+        CHECK(baked.error().code == ErrorCode::BuildRefused);
+        return baked.error().message;
+    };
+    CHECK(refusal(HumanSource({})) == "there is nothing solid to stand on");
+    CHECK(refusal(HumanSource({Ground(0.25)})) == "the body 'human' can stand nowhere");
+    CHECK(refusal(HumanSource({Ground(513)})) ==
+          "the solids span more cells than a tile holds (4096 sideways, 8190 up): larger voxels are needed");
+    CHECK(refusal(HumanSource({Ground(200000)})) == "a solid is more than 2^20 cells from the origin");
+    NavSource wide = HumanSource({Ground(100)});
+    wide.body.radius = 20.0F;
+    CHECK(refusal(wide).starts_with("Recast: "));
+    NavSource unnamed = HumanSource({Ground(4)});
+    unnamed.body.name = "..";
+    CHECK(refusal(unnamed).starts_with("the navigation index: N4"));
+}
+
+TEST_CASE("nav files: a map folder is baked, read again and known to be out of date after any change") {
+    const auto work = Work("nav");
+    GridDocument grid = TestGrid();
+    for (int y = 0; y < 4; ++y) grid.Set({4, y, 4}, {1, 0});
+    const auto saveMap = [&] {
+        const auto map = BakeMap(grid);
+        REQUIRE(map.has_value());
+        REQUIRE(SaveMap((work / "map").string(), Texts(*map)).has_value());
+    };
+    saveMap();
+    Write(work / "map.nav.json", kSettings);
+    Write(work / "bodies.json", kBodies);
+    const NavInputs inputs{(work / "map").string(), (work / "map.nav.json").string(), (work / "bodies.json").string()};
+    const std::string directory = NavBodyDirectory((work / "nav").string(), "human");
+
+    const auto source = ReadNavSource(inputs);
+    REQUIRE(source.has_value());
+    // The settings' ground, then the map's one column.
+    REQUIRE(source->solids.size() == 2);
+    CHECK(source->solids[1].minimum.x == 4.0);
+    CHECK(source->solids[1].maximum.y == 4.0);
+    const auto baked = BakeNav(*source);
+    REQUIRE(baked.has_value());
+    REQUIRE(SaveNav(directory, *baked).has_value());
+    CHECK(ReadText(directory + "/nav.json") == baked->index);
+    CHECK(ReadText(directory + "/" + baked->tileFile) == baked->tile);
+    // The same inputs give the same bytes.
+    CHECK(BakeNav(*source)->index == baked->index);
+
+    const auto stale = [&]() -> std::vector<std::string> {
+        const auto now = ReadNavSource(inputs);
+        REQUIRE(now.has_value());
+        const auto reasons = StaleNavReasons(directory, *now);
+        REQUIRE(reasons.has_value());
+        return *reasons;
+    };
+    CHECK(stale().empty());
+    Write(work / "map.nav.json", kSettings + "\n");
+    CHECK(stale() == std::vector<std::string>{"the settings or the body table changed"});
+    Write(work / "map.nav.json", kSettings);
+    Write(work / "bodies.json", Replaced(kBodies, "1.8", "1.7"));
+    CHECK(stale() == std::vector<std::string>{"the settings or the body table changed"});
+    Write(work / "bodies.json", kBodies);
+    CHECK(stale().empty());
+    Write(directory + "/nav.json", Replaced(baked->index, std::string(kNavBuildVersion), "voxel_map_editor nav 0"));
+    CHECK(stale() == std::vector<std::string>{"it was baked by 'voxel_map_editor nav 0', this is 'voxel_map_editor nav 1'"});
+    Write(directory + "/nav.json", baked->index);
+    grid.Set({6, 0, 6}, {1, 0});
+    saveMap();
+    CHECK(stale() == std::vector<std::string>{"the map changed"});
+
+    // A bake over the old data removes the tile the new index does not name; a tile changed by hand is refused.
+    const auto again = BakeNav(*ReadNavSource(inputs));
+    REQUIRE(again.has_value());
+    REQUIRE(SaveNav(directory, *again).has_value());
+    CHECK_FALSE(std::filesystem::exists(directory + "/" + baked->tileFile));
+    CHECK(stale().empty());
+    Write(directory + "/" + again->tileFile, again->tile + " ");
+    const auto changed = StaleNavReasons(directory, *ReadNavSource(inputs));
+    REQUIRE_FALSE(changed.has_value());
+    CHECK(changed.error().code == ErrorCode::BuildRefused);
+}
+
+TEST_CASE("nav files: inputs that do not fit together are refused") {
+    const auto work = Work("nav_refused");
+    GridDocument grid = TestGrid();
+    grid.Set({0, 0, 0}, {1, 0});
+    grid.Set({200, 0, 0}, {1, 0});
+    const auto map = BakeMap(grid);
+    REQUIRE(map.has_value());
+    REQUIRE(SaveMap((work / "map").string(), Texts(*map)).has_value());
+    Write(work / "map.nav.json", kSettings);
+    Write(work / "bodies.json", kBodies);
+    NavInputs inputs{(work / "map").string(), (work / "map.nav.json").string(), (work / "bodies.json").string()};
+    const auto regions = ReadNavSource(inputs);
+    REQUIRE_FALSE(regions.has_value());
+    CHECK(regions.error().code == ErrorCode::BuildRefused);
+    CHECK(regions.error().message == "the map has 2 regions; this version bakes a map of one");
+    Write(work / "map.nav.json", Replaced(kSettings, "\"human\"", "\"giant\""));
+    const auto body = ReadNavSource(inputs);
+    REQUIRE_FALSE(body.has_value());
+    CHECK(body.error().code == ErrorCode::InvalidNavSettings);
+    inputs.settings += ".none";
+    CHECK(ReadNavSource(inputs).error().code == ErrorCode::ReadFailed);
+}
+
+#if defined(GYO_SHIPPED_MAP)
+// The training arena as it ships, with its own settings.
+TEST_CASE("nav bake: the training arena: the surface, the paths, and their length against the shortest") {
+    const auto source = ReadNavSource({GYO_SHIPPED_MAP, GYO_SHIPPED_MAP_SETTINGS, GYO_SHIPPED_MAP_BODIES});
+    REQUIRE_MESSAGE(source.has_value(), (source ? std::string() : GYO::Engine::Base::Describe(source.error())));
+    const BakedSurface surface = BakeSurface(*source);
+    CheckSurface(surface);
+    CheckPaths(surface, 1000);
+
+    const FlatBaseline baseline(surface);
+    SurfacePoints points(surface, 23);
+    // The tops of the walls are surface too, but the baseline knows the ground only.
+    points.KeepHeight(0.0F);
+    Nav::PathSearch search;
+    constexpr int kPairs = 200;
+    std::vector<double> ratios;
+    for (int i = 0; i < kPairs; ++i) {
+        const Math::Vec3 start = points.Next();
+        const Math::Vec3 goal = points.Next();
+        const auto path = Nav::FindPath(surface.mesh, search, start, goal, {{0.0F, 0.5F}, 0});
+        REQUIRE(path.has_value());
+        const double shortest = baseline.Length(start, goal);
+        CHECK((path->end == Nav::PathEnd::Goal) == (shortest >= 0.0));
+        if (shortest > 0.0) ratios.push_back(path->length / shortest);
+    }
+    std::sort(ratios.begin(), ratios.end());
+    REQUIRE(ratios.size() > kPairs / 2);
+    const auto longer = std::count_if(ratios.begin(), ratios.end(), [](const double ratio) { return ratio > 1.1; });
+    MESSAGE("path length / shortest: median " << ratios[ratios.size() / 2] << ", p95 " << ratios[ratios.size() * 95 / 100] << ", most "
+                                              << ratios.back() << "; over 1.1: " << longer << " of " << ratios.size());
+    // The declaration's limit (navigation-declaration.zh-Hant.md, section 8).
+    CHECK(static_cast<double>(longer) <= 0.05 * static_cast<double>(ratios.size()));
+}
+#endif

@@ -1,0 +1,491 @@
+#include "voxel_map_editor/NavBake.hpp"
+
+#include "JsonRules.hpp"
+#include "voxel_map_editor/ChunkedMap.hpp"
+
+#include "engine/base/Sha256.hpp"
+#include "engine/navigation/NavMesh.hpp"
+#include "engine/voxel_map/VoxelMap.hpp"
+#include "plugins/recast/WalkableSurface.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <utility>
+
+namespace voxel_map_editor {
+namespace {
+
+namespace Base = GYO::Engine::Base;
+namespace Math = GYO::Engine::Math;
+namespace Nav = GYO::Engine::Navigation;
+namespace Recast = GYO::Plugins::Recast;
+namespace VM = GYO::Engine::VoxelMap;
+using namespace JsonRules;
+
+// ---- the author's files
+
+constexpr std::int64_t kNavSettingsVersion = 1;
+
+Check Metres(const Json::Value& value, const std::string& path, double& out) {
+    constexpr double kLimit = 65536.0;
+    const auto number = value.AsDouble();
+    if (!number || !(std::abs(*number) <= kLimit)) return Broken("a number within +-65536 is expected", path);
+    out = *number;
+    return std::nullopt;
+}
+
+Check PositiveMetres(const Json::Value& value, const std::string& path, double& out) {
+    if (Check broken = Metres(value, path, out)) return broken;
+    if (!(out > 0.0)) return Broken("a number above 0 is expected", path);
+    return std::nullopt;
+}
+
+Check Version(const Json::ObjectView& root) {
+    std::int64_t version = 0;
+    if (Check broken = Integer(Get(root, "version"), "version", version)) return broken;
+    if (version != kNavSettingsVersion) return Broken("version 1 is expected", "version");
+    return std::nullopt;
+}
+
+Check Corner(const Json::Value& value, const std::string& path, Math::Vec3d& out) {
+    const auto array = value.AsArray();
+    if (!array || array->Size() != 3) return Broken("three numbers are expected", path);
+    double* const axes[] = {&out.x, &out.y, &out.z};
+    std::size_t i = 0;
+    for (const Json::Value item : *array) {
+        if (Check broken = Metres(item, At(path, i), *axes[i])) return broken;
+        ++i;
+    }
+    return std::nullopt;
+}
+
+Check ReadSettings(const Json::Value& value, NavSettings& out) {
+    std::optional<Json::ObjectView> root;
+    if (Check broken = ExactObject(value, {"version", "bodies", "voxel", "solids"}, "", "the settings", root)) return broken;
+    if (Check broken = Version(*root)) return broken;
+    const auto bodies = Get(*root, "bodies").AsArray();
+    if (!bodies || bodies->Size() != 1) return Broken("the name of one body is expected (this version bakes one)", "bodies");
+    for (const Json::Value item : *bodies) {
+        if (Check broken = Name(item, At("bodies", out.bodies.size()), out.bodies.emplace_back())) return broken;
+    }
+    std::optional<Json::ObjectView> voxel;
+    if (Check broken = ExactObject(Get(*root, "voxel"), {"size", "height"}, "voxel", "voxel", voxel)) return broken;
+    if (Check broken = PositiveMetres(Get(*voxel, "size"), "voxel.size", out.voxel.size)) return broken;
+    if (Check broken = PositiveMetres(Get(*voxel, "height"), "voxel.height", out.voxel.height)) return broken;
+    const auto solids = Get(*root, "solids").AsArray();
+    if (!solids) return Broken("solids is an array", "solids");
+    for (const Json::Value item : *solids) {
+        const std::string path = At("solids", out.solids.size());
+        std::optional<Json::ObjectView> box;
+        Math::Aabbd solid;
+        if (Check broken = ExactObject(item, {"min", "max"}, path, "a solid", box)) return broken;
+        if (Check broken = Corner(Get(*box, "min"), Field(path, "min"), solid.minimum)) return broken;
+        if (Check broken = Corner(Get(*box, "max"), Field(path, "max"), solid.maximum)) return broken;
+        if (!(solid.minimum.x < solid.maximum.x && solid.minimum.y < solid.maximum.y && solid.minimum.z < solid.maximum.z)) {
+            return Broken("min is below max on every axis", path);
+        }
+        out.solids.push_back(solid);
+    }
+    return std::nullopt;
+}
+
+Check ReadBodies(const Json::Value& value, std::vector<Nav::NavBody>& out) {
+    std::optional<Json::ObjectView> root;
+    if (Check broken = ExactObject(value, {"version", "bodies"}, "", "the body table", root)) return broken;
+    if (Check broken = Version(*root)) return broken;
+    const auto bodies = Get(*root, "bodies").AsArray();
+    if (!bodies) return Broken("bodies is an array", "bodies");
+    for (const Json::Value item : *bodies) {
+        const std::string path = At("bodies", out.size());
+        std::optional<Json::ObjectView> object;
+        if (Check broken = ExactObject(item, {"name", "radius", "height", "max_step"}, path, "a body", object)) return broken;
+        Nav::NavBody body;
+        double radius = 0.0;
+        double height = 0.0;
+        double step = 0.0;
+        if (Check broken = Name(Get(*object, "name"), Field(path, "name"), body.name)) return broken;
+        if (std::any_of(out.begin(), out.end(), [&](const Nav::NavBody& other) { return other.name == body.name; })) {
+            return Broken("another body has this name", Field(path, "name"));
+        }
+        if (Check broken = PositiveMetres(Get(*object, "radius"), Field(path, "radius"), radius)) return broken;
+        if (Check broken = PositiveMetres(Get(*object, "height"), Field(path, "height"), height)) return broken;
+        if (Check broken = Metres(Get(*object, "max_step"), Field(path, "max_step"), step)) return broken;
+        if (step < 0.0 || !(step < height)) return Broken("max_step is 0 or more and below height", Field(path, "max_step"));
+        body.radius = static_cast<float>(radius);
+        body.height = static_cast<float>(height);
+        body.maxStep = static_cast<float>(step);
+        out.push_back(std::move(body));
+    }
+    return std::nullopt;
+}
+
+template <class T, class Read>
+Result<T> ParseWith(const std::string_view text, const Read& read) {
+    T out;
+    const auto document = Json::Parse(text);
+    if (!document) return Base::Err(Error::Make(ErrorCode::InvalidNavSettings, "not JSON: " + document.error().message));
+    if (Check broken = read(document->Root(), out)) {
+        return Base::Err(Error::Make(ErrorCode::InvalidNavSettings, std::move(broken->message), std::move(broken->path)));
+    }
+    return out;
+}
+
+// ---- metres into cells
+
+// Whole cells from below and from above. A value within a millionth of a cell of a whole one is that one, so that
+// 0.3 / 0.1 is 3.
+constexpr double kCellTolerance = 1.0e-6;
+double Down(const double cells) { return std::floor(cells + kCellTolerance); }
+double Up(const double cells) { return std::ceil(cells - kCellTolerance); }
+
+struct CellSolids final {
+    std::vector<Recast::CellBox> boxes;
+    Recast::CellBox volume;
+    std::size_t rounded = 0;
+};
+
+// Every cell a solid touches. False when a coordinate leaves the range the format holds.
+bool ToCells(const std::span<const Math::Aabbd> solids, const NavVoxel& voxel, CellSolids& out) {
+    bool inRange = true;
+    const auto cells = [&inRange](const double low, const double high, const double unit, std::int32_t& from, std::int32_t& to) {
+        const double down = Down(low / unit);
+        const double up = Up(high / unit);
+        if (!(down >= -Nav::kNavCoordinateLimit && up <= Nav::kNavCoordinateLimit)) {
+            inRange = false;
+            return false;
+        }
+        from = static_cast<std::int32_t>(down);
+        to = static_cast<std::int32_t>(up);
+        return Up(low / unit) != down || Down(high / unit) != up;
+    };
+    for (const Math::Aabbd& solid : solids) {
+        Recast::CellBox box;
+        const bool x = cells(solid.minimum.x, solid.maximum.x, voxel.size, box.minimum.x, box.maximum.x);
+        const bool y = cells(solid.minimum.y, solid.maximum.y, voxel.height, box.minimum.y, box.maximum.y);
+        const bool z = cells(solid.minimum.z, solid.maximum.z, voxel.size, box.minimum.z, box.maximum.z);
+        if (!inRange) return false;
+        if (x || y || z) ++out.rounded;
+        if (out.boxes.empty()) out.volume = box;
+        out.volume.minimum = {std::min(out.volume.minimum.x, box.minimum.x), std::min(out.volume.minimum.y, box.minimum.y),
+                              std::min(out.volume.minimum.z, box.minimum.z)};
+        out.volume.maximum = {std::max(out.volume.maximum.x, box.maximum.x), std::max(out.volume.maximum.y, box.maximum.y),
+                              std::max(out.volume.maximum.z, box.maximum.z)};
+        out.boxes.push_back(box);
+    }
+    return true;
+}
+
+// ---- the check behind the bake's promise
+
+// Whether a body can stand anywhere in a cell and, lifted by one step, touch no solid. Keeping Recast's radius is not
+// enough: it counts in steps between cells, so it stays too near to an outer corner, and where two steps meet
+// diagonally it does not see the higher one at all (every cell is within a step of the one beside it).
+class Clearance final {
+public:
+    // The volume must be one the Plugin takes: a column is kept for each of its cells.
+    Clearance(const CellSolids& solids, const Nav::NavBody& body, const NavVoxel& voxel, const Recast::WalkableBody& cells)
+        : volume_(solids.volume), width_(volume_.maximum.x - volume_.minimum.x), depth_(volume_.maximum.z - volume_.minimum.z),
+          lift_(cells.maxStep), height_(cells.height),
+          columns_(static_cast<std::size_t>(width_) * static_cast<std::size_t>(depth_)) {
+        for (const Recast::CellBox& box : solids.boxes) {
+            for (std::int32_t z = box.minimum.z; z < box.maximum.z; ++z) {
+                for (std::int32_t x = box.minimum.x; x < box.maximum.x; ++x) {
+                    columns_[Column(x - volume_.minimum.x, z - volume_.minimum.z)].push_back({box.minimum.y, box.maximum.y});
+                }
+            }
+        }
+        // The columns some point of a cell is nearer to than the radius.
+        const auto reach = static_cast<std::int32_t>(std::ceil(static_cast<double>(body.radius) / voxel.size)) + 1;
+        const auto gap = [&voxel](const std::int32_t cellsAway) { return std::max(0, std::abs(cellsAway) - 1) * voxel.size; };
+        for (std::int32_t z = -reach; z <= reach; ++z) {
+            for (std::int32_t x = -reach; x <= reach; ++x) {
+                const double nearest = std::sqrt(gap(x) * gap(x) + gap(z) * gap(z));
+                if (nearest < body.radius - kCellTolerance * voxel.size) near_.push_back({x, z});
+            }
+        }
+    }
+
+    [[nodiscard]] bool Holds(const Math::Vec3i cell) const {
+        const std::int32_t from = cell.y + lift_;
+        const std::int32_t to = cell.y + height_;
+        for (const Math::Vec2i offset : near_) {
+            const std::int32_t x = cell.x - volume_.minimum.x + offset.x;
+            const std::int32_t z = cell.z - volume_.minimum.z + offset.y;
+            if (x < 0 || x >= width_ || z < 0 || z >= depth_) continue;
+            for (const Span& solid : columns_[Column(x, z)]) {
+                if (solid.low < to && solid.high > from) return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    struct Span final {
+        std::int32_t low = 0;
+        std::int32_t high = 0;
+    };
+    [[nodiscard]] std::size_t Column(const std::int32_t x, const std::int32_t z) const {
+        return static_cast<std::size_t>(z) * static_cast<std::size_t>(width_) + static_cast<std::size_t>(x);
+    }
+
+    Recast::CellBox volume_;
+    std::int32_t width_;
+    std::int32_t depth_;
+    std::int32_t lift_;
+    std::int32_t height_;
+    std::vector<std::vector<Span>> columns_;
+    std::vector<Math::Vec2i> near_;
+};
+
+// ---- the texts
+
+// One value a line down to a vertex or a polygon, so a change shows as the lines it touches.
+constexpr Json::Layout kNavLayout{.indent = 1, .lines = 2};
+
+std::string TileText(const Nav::NavTileKey at, const Recast::WalkableSurface& surface) {
+    std::string text;
+    Json::Writer writer(text, kNavLayout);
+    writer.BeginObject();
+    writer.Key("schema");
+    writer.String(Nav::kNavTileSchema);
+    writer.Key("version");
+    writer.Int(Nav::kNavMeshVersion);
+    writer.Key("at");
+    writer.BeginArray();
+    writer.Int(at.x);
+    writer.Int(at.z);
+    writer.EndArray();
+    writer.Key("vertices");
+    writer.BeginArray();
+    for (const Math::Vec3i& vertex : surface.vertices) {
+        writer.BeginArray();
+        writer.Int(vertex.x);
+        writer.Int(vertex.y);
+        writer.Int(vertex.z);
+        writer.EndArray();
+    }
+    writer.EndArray();
+    writer.Key("polygons");
+    writer.BeginArray();
+    for (const auto& polygon : surface.polygons) {
+        writer.BeginArray();
+        for (const std::uint32_t vertex : polygon) writer.Uint(vertex);
+        writer.EndArray();
+    }
+    writer.EndArray();
+    writer.EndObject();
+    // Integers and names only: always written.
+    (void)writer.Finish();
+    return text + "\n";
+}
+
+std::string IndexText(const Nav::NavMeshDocument& mesh) {
+    std::string text;
+    Json::Writer writer(text, kNavLayout);
+    writer.BeginObject();
+    writer.Key("schema");
+    writer.String(Nav::kNavMeshSchema);
+    writer.Key("version");
+    writer.Int(Nav::kNavMeshVersion);
+    writer.Key("map_sha256");
+    writer.String(mesh.mapSha256);
+    writer.Key("settings_sha256");
+    writer.String(mesh.settingsSha256);
+    writer.Key("build_version");
+    writer.String(mesh.buildVersion);
+    writer.Key("body");
+    writer.BeginObject();
+    writer.Key("name");
+    writer.String(mesh.body.name);
+    writer.Key("radius");
+    writer.Double(mesh.body.radius);
+    writer.Key("height");
+    writer.Double(mesh.body.height);
+    writer.Key("max_step");
+    writer.Double(mesh.body.maxStep);
+    writer.EndObject();
+    writer.Key("unit");
+    writer.BeginObject();
+    writer.Key("horizontal");
+    writer.Double(mesh.horizontalUnit);
+    writer.Key("vertical");
+    writer.Double(mesh.verticalUnit);
+    writer.EndObject();
+    writer.Key("tiles");
+    writer.BeginArray();
+    for (const Nav::NavTileEntry& tile : mesh.tiles) {
+        writer.BeginObject();
+        writer.Key("at");
+        writer.BeginArray();
+        writer.Int(tile.at.x);
+        writer.Int(tile.at.z);
+        writer.EndArray();
+        writer.Key("file");
+        writer.String(tile.file);
+        writer.Key("sha256");
+        writer.String(tile.sha256);
+        writer.EndObject();
+    }
+    writer.EndArray();
+    writer.EndObject();
+    (void)writer.Finish();
+    return text + "\n";
+}
+
+template <class E>
+Error Refused(const std::string_view what, const E& cause) {
+    return Error::Make(ErrorCode::BuildRefused, std::string(what) + ": " + cause.message, Base::CauseDetail(cause));
+}
+
+struct ReadNav final {
+    Nav::NavMeshDocument index;
+    Nav::NavTileDocument tile;
+};
+
+// The two texts as a game reads them.
+Result<ReadNav> ReadBack(const std::string_view index, const std::string_view tile) {
+    auto mesh = Nav::ParseNavMesh(index);
+    if (!mesh) return Base::Err(Refused("the navigation index", mesh.error()));
+    auto document = Nav::ParseNavTile(tile);
+    if (!document) return Base::Err(Refused("a navigation tile", document.error()));
+    const Nav::NavTileDocument* const tiles[] = {&*document};
+    if (auto built = Nav::NavMesh::Build(*mesh, tiles); !built) return Base::Err(Refused("the navigation data", built.error()));
+    return ReadNav{std::move(*mesh), std::move(*document)};
+}
+
+Result<std::string> ReadText(const std::string& path, const std::size_t limit) {
+    auto bytes = ReadFile(path, limit);
+    if (!bytes) return Base::Err(std::move(bytes).error());
+    return std::string(AsText(*bytes));
+}
+
+} // namespace
+
+Result<NavSettings> ParseNavSettings(const std::string_view text) { return ParseWith<NavSettings>(text, ReadSettings); }
+
+Result<std::vector<Nav::NavBody>> ParseNavBodies(const std::string_view text) {
+    return ParseWith<std::vector<Nav::NavBody>>(text, ReadBodies);
+}
+
+Result<BakedNav> BakeNav(const NavSource& source) {
+    const auto refused = [](std::string message) { return Base::Err(Error::Make(ErrorCode::BuildRefused, std::move(message))); };
+    CellSolids solids;
+    if (!ToCells(source.solids, source.voxel, solids)) return refused("a solid is more than 2^20 cells from the origin");
+    if (solids.boxes.empty()) return refused("there is nothing solid to stand on");
+    const Math::Vec3i size = solids.volume.maximum - solids.volume.minimum;
+    if (size.x > Recast::kMaxSurfaceSide || size.z > Recast::kMaxSurfaceSide || size.y > Recast::kMaxSurfaceHeight) {
+        return refused("the solids span more cells than a tile holds (4096 sideways, 8190 up): larger voxels are needed");
+    }
+    const auto across = [](const double metres, const double unit) { return static_cast<std::int32_t>(Up(metres / unit)); };
+    const Recast::WalkableBody body{across(source.body.radius, source.voxel.size), across(source.body.height, source.voxel.height),
+                                    static_cast<std::int32_t>(Down(source.body.maxStep / source.voxel.height))};
+    const Clearance clearance(solids, source.body, source.voxel, body);
+    auto surface = Recast::BuildWalkableSurface(
+        {solids.volume, solids.boxes, body, [&clearance](const Math::Vec3i cell) { return clearance.Holds(cell); }});
+    if (!surface) return Base::Err(Refused("Recast", surface.error()));
+    if (surface->polygons.empty()) return refused("the body '" + source.body.name + "' can stand nowhere");
+
+    BakedNav baked;
+    baked.vertices = surface->vertices.size();
+    baked.polygons = surface->polygons.size();
+    baked.roundedSolids = solids.rounded;
+    baked.tile = TileText(source.tile, *surface);
+    const std::string sha256 = Base::Sha256(AsBytes(baked.tile));
+    baked.tileFile = std::string(kNavTileDirectory) + "/t_" + std::to_string(source.tile.x) + "_" + std::to_string(source.tile.z) +
+                     "_" + sha256.substr(0, 16) + ".json";
+    const Nav::NavMeshDocument mesh{source.mapSha256,
+                                    source.settingsSha256,
+                                    std::string(kNavBuildVersion),
+                                    source.body,
+                                    static_cast<float>(source.voxel.size),
+                                    static_cast<float>(source.voxel.height),
+                                    {{source.tile, baked.tileFile, sha256}}};
+    baked.index = IndexText(mesh);
+    const auto read = ReadBack(baked.index, baked.tile);
+    if (!read) return Base::Err(read.error());
+    if (read->index != mesh || read->tile.vertices != surface->vertices || read->tile.polygons != surface->polygons) {
+        return refused("the navigation data reads back different");
+    }
+    return baked;
+}
+
+Result<NavSource> ReadNavSource(const NavInputs& inputs) {
+    auto settingsText = ReadText(inputs.settings, kMaxGridTextBytes);
+    if (!settingsText) return Base::Err(std::move(settingsText).error());
+    auto bodiesText = ReadText(inputs.bodies, kMaxGridTextBytes);
+    if (!bodiesText) return Base::Err(std::move(bodiesText).error());
+    const auto settings = ParseNavSettings(*settingsText);
+    if (!settings) return Base::Err(settings.error());
+    const auto bodies = ParseNavBodies(*bodiesText);
+    if (!bodies) return Base::Err(bodies.error());
+    const std::string& name = settings->bodies.front();
+    const auto body = std::find_if(bodies->begin(), bodies->end(), [&](const Nav::NavBody& candidate) { return candidate.name == name; });
+    if (body == bodies->end()) {
+        return Base::Err(Error::Make(ErrorCode::InvalidNavSettings, "the body table has no '" + name + "'", "bodies[0]"));
+    }
+
+    const auto map = ReadMapFiles(inputs.mapDirectory);
+    if (!map) return Base::Err(map.error());
+    if (map->regions.size() != 1) {
+        return Base::Err(Error::Make(ErrorCode::BuildRefused, "the map has " + std::to_string(map->regions.size()) +
+                                                                  " regions; this version bakes a map of one"));
+    }
+    NavSource source;
+    source.solids = settings->solids;
+    // The boxes a game collides with, by the Module's own arithmetic.
+    constexpr auto kUnits = static_cast<std::int32_t>(VM::kChunkUnits);
+    for (const VM::VoxelChunkDocument& chunk : map->regions.front().chunks) {
+        const Math::Vec3i corner{chunk.at.x * kUnits, chunk.at.y * kUnits, chunk.at.z * kUnits};
+        for (const VM::VoxelBox& box : chunk.colliders) {
+            source.solids.push_back(Math::ToAabbd({VM::MapUnitsToWorld(corner + box.minimum, map->index),
+                                                   VM::MapUnitsToWorld(corner + box.maximum, map->index)}));
+        }
+    }
+    source.voxel = settings->voxel;
+    source.body = *body;
+    source.tile = {map->regions.front().at.x, map->regions.front().at.z};
+    source.mapSha256 = map->indexSha256;
+    source.settingsSha256 =
+        Base::Sha256(AsBytes(Base::Sha256(AsBytes(*settingsText)) + "\n" + Base::Sha256(AsBytes(*bodiesText)) + "\n"));
+    return source;
+}
+
+std::string NavBodyDirectory(const std::string_view navDirectory, const std::string_view body) {
+    return std::string(navDirectory) + "/" + std::string(body);
+}
+
+Result<void> SaveNav(const std::string& directory, const BakedNav& baked) {
+    const std::string index = directory + "/" + std::string(kNavIndexFile);
+    std::vector<Nav::NavTileEntry> previous;
+    if (const auto text = ReadText(index, Nav::kMaxNavMeshTextBytes); text) {
+        if (auto mesh = Nav::ParseNavMesh(*text); mesh) previous = std::move(mesh->tiles);
+    }
+    if (auto written = WriteFileReplacing(directory + "/" + baked.tileFile, baked.tile); !written) return written;
+    if (auto written = WriteFileReplacing(index, baked.index); !written) return written;
+    for (const Nav::NavTileEntry& tile : previous) {
+        // Only the names this tool gives.
+        if (tile.file == baked.tileFile || !tile.file.starts_with(std::string(kNavTileDirectory) + "/t_")) continue;
+        if (auto removed = RemoveFileIfPresent(directory + "/" + tile.file); !removed) return removed;
+    }
+    return {};
+}
+
+Result<std::vector<std::string>> StaleNavReasons(const std::string& directory, const NavSource& source) {
+    const auto index = ReadText(directory + "/" + std::string(kNavIndexFile), Nav::kMaxNavMeshTextBytes);
+    if (!index) return Base::Err(index.error());
+    const auto mesh = Nav::ParseNavMesh(*index);
+    if (!mesh) return Base::Err(Refused("the navigation index", mesh.error()));
+    std::vector<std::string> reasons;
+    if (mesh->mapSha256 != source.mapSha256) reasons.push_back("the map changed");
+    if (mesh->settingsSha256 != source.settingsSha256 || mesh->body != source.body) reasons.push_back("the settings or the body table changed");
+    if (mesh->buildVersion != kNavBuildVersion) {
+        reasons.push_back("it was baked by '" + mesh->buildVersion + "', this is '" + std::string(kNavBuildVersion) + "'");
+    }
+    const auto tile = ReadText(directory + "/" + mesh->tiles.front().file, Nav::kMaxNavTileTextBytes);
+    if (!tile) return Base::Err(tile.error());
+    if (const auto read = ReadBack(*index, *tile); !read) return Base::Err(read.error());
+    return reasons;
+}
+
+} // namespace voxel_map_editor
