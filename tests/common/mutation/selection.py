@@ -1271,6 +1271,7 @@ class Found:
     errors: list = dataclasses.field(default_factory=list)
     untested: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(set))
     not_built: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(set))
+    other_platform: dict = dataclasses.field(default_factory=dict)  # path: changed lines whose mutants run elsewhere
     no_mutant: dict = dataclasses.field(default_factory=dict)   # path: changed lines of code none is generated on
     no_language: dict = dataclasses.field(default_factory=dict)  # path: the changed lines of a file no language reads
     skipped_lines: int = 0
@@ -1670,7 +1671,8 @@ class Chooser:
             run = language.target_of(self, path)
             # The runner would skip a mutant of another platform: chosen, it would pass for a check of its line.
             if isinstance(run, Run) and not runs_on({"platforms": run.platforms}, platform):
-                run = NOT_BUILT
+                found.other_platform[path] = changed
+                continue
             if run is None or run is NOT_BUILT:
                 (found.not_built if run is NOT_BUILT else found.untested)[path] |= changed
                 continue
@@ -1761,7 +1763,8 @@ class Selection:
     files: int
     auto: dict          # the generated catalog ({"name": AUTO, "mutants": [...]})
     untested: dict      # path: [lines] of changed code no test executable runs
-    not_built: dict     # path: [lines] this platform does not build, or whose mutants it skips
+    not_built: dict     # path: [lines] this platform does not build
+    other_platform: dict  # path: [lines] of a file whose catalog mutants all run on another platform only
     no_mutant: dict     # path: [lines] of changed code that a test runs and no mutant of this selection changes
     no_language: list   # the changed files no mutant is generated for, but those whose own mutants cover the change
     own_runner: list
@@ -1778,7 +1781,7 @@ class Selection:
                 "layers": keyed(self.layers),
                 "cut": [{"catalog": c, "id": i, **({"through": self.through((c, i))} if self.through((c, i)) else {})}
                         for c, i in self.cut],
-                "untested": self.untested, "not_built": self.not_built,
+                "untested": self.untested, "not_built": self.not_built, "other_platform": self.other_platform,
                 "no_mutant": self.no_mutant, "no_language": self.no_language, "own_runner": self.own_runner,
                 "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests,
                 "checked_by": self.checked_by}
@@ -1804,7 +1807,9 @@ class Selection:
         for path, numbers in sorted(self.untested.items()):
             lines.append(f"  no test runs the changed lines of {path}: {len(numbers)} ({_ranges(numbers)})")
         for path, numbers in sorted(self.not_built.items()):
-            lines.append(f"  not built or not run on this platform: {path}: {len(numbers)} changed lines")
+            lines.append(f"  not built on this platform: {path}: {len(numbers)} changed lines")
+        for path, numbers in sorted(self.other_platform.items()):
+            lines.append(f"  mutants run on another platform only: {path}: {len(numbers)} changed lines")
         if self.no_mutant:
             lines.append(f"  changed lines of code no mutant changes: {sum(map(len, self.no_mutant.values()))} in "
                          f"{len(self.no_mutant)} files (which: no_mutant of the selection file)")
@@ -1961,6 +1966,7 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
         cap=cap, files=len(files), auto={"name": AUTO, "build": DEFAULT_BUILD, "mutants": auto_mutants},
         untested={p: sorted(v) for p, v in found.untested.items()},
         not_built={p: sorted(v) for p, v in found.not_built.items()},
+        other_platform=uncovered(found.other_platform, covered),
         no_mutant=uncovered(found.no_mutant, covered),
         no_language=sorted(p for p, v in found.no_language.items() if not v or uncovered({p: v}, covered)),
         own_runner=found.own_runner,

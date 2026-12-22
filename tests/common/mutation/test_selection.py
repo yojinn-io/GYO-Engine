@@ -619,7 +619,8 @@ class Generated(Case):
         change = {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")}
         result = self.change(files, change, platform="linux")
         self.assertNotIn("auto", result.run)
-        self.assertEqual(list(result.not_built), ["src/lib.cpp"])
+        self.assertEqual((result.to_json()["other_platform"], result.not_built), ({"src/lib.cpp": [7]}, {}))
+        self.assertTrue(any("run on another platform only: src/lib.cpp" in line for line in result.summary()))
         self.repo = Repo()
         self.assertEqual(len(self.change(files, change, platform="darwin").run["auto"]), 1)
 

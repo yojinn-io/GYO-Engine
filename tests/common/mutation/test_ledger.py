@@ -654,7 +654,6 @@ class CommandLine(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             write_lines(Path(root) / "b" / "a.jsonl", [record("m", head=head), record("n", head=head, clean=None)])
             status, text = self.unclassified(root)
-            self.assertEqual(status, 0)
             self.assertIn("1 files, 2 results", text)
             self.assertIn("1 results not known", text)
             self.assertEqual(self.unclassified(root, "bb")[0], 2)
@@ -675,6 +674,18 @@ class CommandLine(unittest.TestCase):
             self.assertIn("0 survivors and 1 results without a verdict have no classification", text)
             write_lines(Path(root) / "none" / "a.jsonl", [record("m", "skipped", head=head)])
             self.assertEqual(self.unclassified(root, "none")[0], 2)
+
+    def test_a_mutant_only_unclean_runs_killed_has_no_verdict(self):
+        head = head_of(ledger.REPOSITORY)
+        for clean, others, expected in ((None, [], 1), (False, [], 1), (True, [], 0),
+                                        (None, [record("m", head=head)], 0),
+                                        (None, [record("m", "skipped", head=head)], 1),
+                                        (None, [record("m", head=head, platform="macos-arm64")], 1)):
+            with self.subTest(clean=clean, others=others), tempfile.TemporaryDirectory() as root:
+                write_lines(Path(root) / "b" / "a.jsonl", [record("m", head=head, clean=clean), *others])
+                status, text = self.unclassified(root)
+                self.assertEqual(status, expected)
+                self.assertEqual("m on linux-x64: killed, not known to be of a clean checkout" in text, bool(expected))
 
     def test_a_survivor_classified_at_another_head_shows_it_and_stays_open(self):
         head = head_of(ledger.REPOSITORY)

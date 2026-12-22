@@ -148,7 +148,7 @@ def open_results(directory, commits=None, records=None):
     already), the survivors and those without a verdict that have no classification. Latest as in the snapshot: the
     latest head first, so a rerun of the base written after the head's run does not hide a survivor of the head. A run
     that could not check the mutant hides no survivor, and one not known clean hides no clean result, classified or
-    not: what was judged there is the other checkout's."""
+    not: what was judged there is the other checkout's. A mutant only such runs killed has no verdict either (Q11-A)."""
     commits = commits or Commits("HEAD")
     known = classifications(classification_files(directory))
     records = branch_records(directory) if records is None else records
@@ -156,12 +156,18 @@ def open_results(directory, commits=None, records=None):
     def order(record):
         return commits.time(record["head"]), record["time"]
 
+    clean = [r for r in records if is_clean(r)]
+    verified = {by_platform(r) for r in clean if r["outcome"] not in NOT_RUN}
+
+    def settled(record):
+        return record["outcome"] in NOT_RUN or record["outcome"] == "killed" and by_platform(record) in verified
+
     found = {}
-    for among in ([r for r in records if is_clean(r)], records):
+    for among in (clean, records):
         for passed_over in (NOT_CHECKED, NOT_RUN):
             for record in latest(among, order, by_platform, passed_over).values():
                 item = *key(record), record["head"]
-                if record["outcome"] not in ("killed", *NOT_RUN) and item not in known:
+                if not settled(record) and item not in known:
                     found[(*item, str(record.get("platform")), record["outcome"])] = record
     return [found[item] for item in sorted(found)]
 
@@ -517,8 +523,8 @@ def main(argv=None):
             print(f"cannot judge {directory}: {type(error).__name__}: {error}")
             return 2
         for record in left:
-            print(f"{record['catalog']} {record['id']} on {record.get('platform')}: {record['outcome']} "
-                  f"(head {record['head']})")
+            print(f"{record['catalog']} {record['id']} on {record.get('platform')}: {record['outcome']}"
+                  + ("" if is_clean(record) else ", not known to be of a clean checkout") + f" (head {record['head']})")
             if key(record) in before:
                 entry = before[key(record)]
                 print(f"  at {entry['head'][:9]} it was classified {entry['classification']}: {entry.get('note', '')}")

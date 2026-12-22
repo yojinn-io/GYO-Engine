@@ -89,9 +89,9 @@ PR ごとに、その変更に関わるミュータントだけを走らせる�
     - Python のテストのファイル：テストモジュール（`test*.py`、または CTest のテストが読み込むもの）と、`select.json` の `test_helpers` に書いた helper。テストにだけ import されるファイルでも、書いていなければ製品として扱う（guard や tool も自分のテストにだけ import される）。`test_helpers` が決めるのは、自動のミュータントを作らないことだけ。
 - 止まるもの：`find` がちょうど一か所でない、清単の `target` や `{exe:NAME}` がこの build に無い（その Platform で走るものだけ）、build dir が head と違う、変更で消した名前を清単の `replace` が使っている、`select.json` の値が欠けている。
 - 変更した製品のコードの行には、この Platform で走るミュータント（清単か自動）があるか、次の一覧のどれかに出る（上限で切ったミュータントは `cut` に出る）。コメントと空行、文書、清単、テストのファイル、テストディレクトリの下のデータ、丸ごと消したファイルは数えない。コードを消しただけの所は、その前後の行を数える。
-  - `untested`：どのテストも走らせない行。`not_built`：この Platform で build しないファイルの行。
+  - `untested`：どのテストも走らせない行。`not_built`：この Platform で build しないファイルの行。`other_platform`：清単のミュータントがどれもほかの Platform でだけ走るファイルの行（自動生成もそれに合わせるので、ここでは走らない）。
   - `no_mutant`：テストはあるが、変えるミュータントのない行（演算子がないなど）。要約には数だけ、行番号は選択ファイルに出す。
-  - `no_language`：自動生成が扱えない種類のファイル（`.go`、`.cmake`、`.sh`、データなど）。自分の清単のミュータントが変更行を全部覆うものは除く。
+  - `no_language`：自動生成が扱えない種類のファイル（`.go`、`.cmake`、`.sh`、データなど）と、解析できない Python のファイル。自分の清単のミュータントが変更行を全部覆うものは除く。
 - ほかの Platform でだけ走る清単のミュータントは、その行の自動生成を止めない。
 - ファイルごとに、自動生成を確かめるテストも出す（テストディレクトリの外の実行ファイルなら、そのことも）。
 - 上限：PR のミュータントは上限の中で走らせ、切ったものは承認ページに一つずつ出す（`docs/architecture/target/v2/card-flow.zh-Hant.md` 第 4.3 節）。`select.json` の係数 × 変更したファイル数（プログラム、テストディレクトリの下のファイル、清単、清単のミュータントの `file` になっているデータファイル）。テストが変わったミュータントは、case そのものが変わったものを先に、helper か fixture を通してだけ届くものを後に取る。選択ファイルの `cut` は、後者にその helper か fixture のパス（`through`）を付ける。変更した行のミュータントが切られたら、その数を要約の最初に出す。この変更が加えたエントリの `guards` のラベル（と `--clause`）を持つエントリは、diff が届かなくても全部取り、上限の外に置く。上限の `line_share`（既定 0.5）以上は変更行に取っておく。自動生成の演算子の順は、台帳で分類済みの生き残りが閾値に届いた演算子だけ、そのうちテストの穴だった割合の高い順に並べ替え、届かないものは固定の順の位置に残る。
@@ -111,7 +111,7 @@ PR ごとに、その変更に関わるミュータントだけを走らせる�
   true でない結果（この欄ができる前の記録を含む）は、分からないものとして扱う。スナップショットに入れず、生き残りを打ち消さない。commit してから走らせる。
 - `killed_by`：killed になった doctest 型のミュータントについて、失敗した Test case の名前を doctest の出力から読む。`command` 型と `expect_build_failure` 型は空。
 - 生き残ったミュータントの分類は、カードが `ledger.py classify` で書く。分類は `test-gap`、`equivalent`、`filterable`、`out-of-contract` のどれか。
-  まだ分類していないものは `ledger.py unclassified` で一覧できる。Platform ごとに見る。killed でも survived でもない結果（timeout、wrong_failure、build_failed、stale、no_case）も、分類するか走らせ直すまで一覧に残る。分類はその commit の結果にだけ効く。ほかの commit で付けた分類は、参考として理由と一緒に出す。終了コードは、なければ 0、あれば 1、走ったミュータントの記録がなければ 2。
+  まだ分類していないものは `ledger.py unclassified` で一覧できる。Platform ごとに見る。killed でも survived でもない結果（timeout、wrong_failure、build_failed、stale、no_case）と、clean と分からない killed しかないものも、分類するか走らせ直すまで一覧に残る。分類はその commit の結果にだけ効く。ほかの commit で付けた分類は、参考として理由と一緒に出す。終了コードは、なければ 0、あれば 1、走ったミュータントの記録がなければ 2。
 - 里程碑では次のものを作る。
   - `ledger.py snapshot`：`tests/common/mutation/history/snapshot.jsonl` と `summary.json`。ミュータントごとに一行で、安定した欄だけを持つ。master に合併済みの head の、clean な結果だけを使う。
     - 前のスナップショットを `--previous` で必ず渡す。最初の一回だけ `--first` とする。書く先にすでにあるスナップショットは、それ自身を `--previous` に渡したときだけ書き換える。一行もなければ書かない。
