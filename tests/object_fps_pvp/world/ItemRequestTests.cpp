@@ -514,6 +514,48 @@ TEST_CASE("world: item requests: another weapon in the place of the one in hand 
     CHECK_MESSAGE(match.World().Get<PW::Magazine>(ak)->rounds == 30U, "[pvp-swap-chain] no shot before the draw ends");
 }
 
+TEST_CASE("world: item requests: a step tells of at most one weapon taken a player: another's many moves push out none") {
+    ItemMatch match;
+    // The first (the smaller id), empty-handed, picks a rifle up and equips its pocket's Nailer in one step.
+    const K::EntityId first = match.Carrying({Entry("nailer_v2", "pocket_1", 5, 0)});
+    const K::EntityId second = match.Carrying({Entry("nailer_v2", "primary", 12, 0), Entry("patchwood_ak", "pocket_1", 30, 0)}, {9.0F, 0.0F, 4.0F});
+    REQUIRE(first < second);
+    const K::EntityId rifle = match.Lay(*PW::FindItem(*match.World().Resource<PW::GameRules>(), "patchwood_ak"), {6.5F, 0.0F, 5.0F});
+    const K::EntityId equipped = match.InSlot(first, kPocket1);
+    const K::EntityId of[2] = {match.InSlot(second, kPocket1), match.InSlot(second, kPrimary)};
+    *match.World().GetMut<PW::ActiveItem>(second) = PW::ActiveItem::Holding(kPrimary);
+    match.Run(3);
+    PW::PlayerInput press = match.LookAt(first, rifle);
+    press.Press(PW::kPressInteract, true);
+    match.Steer(first, press);
+    // The other's requests of the step: its two weapons change places over and over, more often than messages are kept.
+    PW::ItemInbox& inbox = *match.World().ResourceMut<PW::ItemInbox>();
+    inbox.Put(PW::ItemAsked{match.World().Get<PW::Owner>(first)->userId, 0, 1, Move(equipped, first, kPrimary + 1)});
+    for (std::uint64_t i = 0; i < 1101; ++i) inbox.Put(PW::ItemAsked{match.World().Get<PW::Owner>(second)->userId, 0, i + 1, Move(of[i % 2], second, kPrimary)});
+    match.World().ResourceMut<ItemDriver>()->taken.clear();
+    const std::uint64_t tick = TickOf(match.World());
+    while (TickOf(match.World()) == tick) match.Run(1);
+    match.Steer(first, PW::PlayerInput{});
+    match.Run(3);
+    REQUIRE((match.InSlot(first, kPrimary) == rifle && match.InSlot(first, kPrimary + 1) == equipped && match.InSlot(second, kPrimary) == of[0]));
+    std::map<K::EntityId, std::vector<K::EntityId>> taken;
+    for (const PW::WeaponTaken& weapon : match.World().Resource<ItemDriver>()->taken) taken[weapon.actor].push_back(weapon.item);
+    CHECK_MESSAGE(taken[first] == std::vector<K::EntityId>{rifle}, "[pvp-taken-once] the first weapon taken: " << taken[first].size());
+    CHECK_MESSAGE(taken[second] == std::vector<K::EntityId>{of[0]}, "[pvp-taken-once] the one now in hand: " << taken[second].size());
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(first)->target == kPrimary, "[pvp-taken-flood] taken out all the same");
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(second)->readyTick > tick, "[pvp-taken-flood] over its draw");
+    // Nothing brought into a weapon slot: nothing is told.
+    match.World().ResourceMut<ItemDriver>()->taken.clear();
+    REQUIRE(!match.Ask(second, Move(of[1], second, kPocket1 + 1)).refused);
+    CHECK_MESSAGE(match.World().Resource<ItemDriver>()->taken.empty(), "[pvp-taken-once] none by a move between pockets");
+    // Put in and away again, then another put in: that one is told of.
+    match.AskAll({{first, 10, Move(rifle, first, kPocket1)}, {first, 11, Move(equipped, first, kPocket1 + 1)}});
+    *match.World().GetMut<PW::ActiveItem>(first) = PW::ActiveItem::Holding(0);
+    match.AskAll({{first, 12, Move(equipped, first, kPrimary)}, {first, 13, Move(equipped, first, kPocket1 + 1)}, {first, 14, Move(rifle, first, kPrimary)}});
+    const std::vector<PW::WeaponTaken>& told = match.World().Resource<ItemDriver>()->taken;
+    CHECK_MESSAGE((told.size() == 1 && told.front().item == rifle), "[pvp-taken-kept] the one in a weapon slot still");
+}
+
 TEST_CASE("world: item requests: SwitchWeapons: the slot in hand holding no weapon any more, the default weapon is taken out") {
     ItemMatch match;
     const K::EntityId player = match.Carrying(PackAndNails());

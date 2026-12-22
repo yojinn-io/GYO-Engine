@@ -20,6 +20,7 @@
 #include "engine/rollback/Registrations.hpp"
 #include "engine/world_time/TimeTypes.hpp"
 
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <string>
@@ -119,6 +120,8 @@ struct MoveStep final {
     MovePlayers& players;
     ItemEffects& effects;
     std::uint64_t now = 0;
+    // The weapons the actor whose moves are carried out took so far, in order (HandFollows tells of one).
+    std::vector<K::EntityId> taken{};
 };
 
 // Whether an item is in one of the actor's own slots that wield what they hold.
@@ -176,7 +179,7 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
         StopReload(step.effects.timings, id);
         // A weapon put in one of the actor's weapon slots is taken as one picked up is (pvp-inventory-ui-layout declaration
         // 11.8): what the hand does is SwitchWeapons'.
-        if (wieldable(id)) step.effects.weapons.Send(WeaponTaken{actor, id, step.now});
+        if (wieldable(id)) step.taken.push_back(id);
     }
     // What comes into the searched holder's tree from the actor's (or is made there) is revealed to it: it knows what it
     // put there (declaration 4.5).
@@ -217,11 +220,13 @@ void Interact(MoveStep& step, ItemTree& tree, const Interacted& used) {
         if (step.effects.timings.Get<WeaponTiming>(target) != nullptr) step.effects.timings.GetMut<WeaponTiming>(target).Get() = WeaponTiming{};
         // A weapon picked up: SwitchWeapons takes it out the next step if the actor is still empty-handed and it is
         // in one of the actor's own slots then (one put in a container is not in hand; declaration 4.3.3).
-        if (BaseWeaponRules(step.rules, item) != nullptr) step.effects.weapons.Send(WeaponTaken{used.actor, target, used.tick});
+        if (BaseWeaponRules(step.rules, item) != nullptr) step.taken.push_back(target);
     }
 }
 
 // The hand after the actor's moves of the step, in the step itself: a Client never sees the items moved and the hand not.
+// Then the weapon SwitchWeapons takes out, at most one a player and step however many moves there were: the messages of a
+// World are kept up to a number, and one player's moves must not push out another's.
 void HandFollows(MoveStep& step, const ItemReads& reads, const ItemTree& tree, const K::EntityId actor) {
     auto cell = step.effects.hands.GetMut<ActiveItem>(actor);
     if (!cell) return;
@@ -236,7 +241,14 @@ void HandFollows(MoveStep& step, const ItemReads& reads, const ItemTree& tree, c
     const HeldEntry* there = active.slot != 0 ? tree.In(actor, active.slot) : nullptr;
     if (there != nullptr && there->id != inHand && InWeaponSlot(step.rules, *there, actor)) {
         step.effects.weapons.Send(WeaponTaken{actor, there->id, step.now});
+        return;
     }
+    // Else the first weapon taken that is in a weapon slot still.
+    const auto kept = std::find_if(step.taken.begin(), step.taken.end(), [&](const K::EntityId id) {
+        const HeldEntry* entry = tree.Find(id);
+        return entry != nullptr && InWeaponSlot(step.rules, *entry, actor);
+    });
+    if (kept != step.taken.end()) step.effects.weapons.Send(WeaponTaken{actor, *kept, step.now});
 }
 
 // A request asked again: the result kept for it.
@@ -308,6 +320,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
     const bool playing = requests.info->phase == MatchPhase::Playing && requests.tick->value >= requests.info->startTick;
     for (const auto& [actor, todo] : work) {
         ItemTree& tree = itemStep.PlayerTree(actor);
+        step.taken.clear();
         for (const Interacted* used : todo.uses) Interact(step, tree, *used);
         for (const ItemAsked& request : todo.requests) {
             if (const ItemRequestRecord::Kept* kept = requests.record.Read().Find(request.user, request.request)) {
