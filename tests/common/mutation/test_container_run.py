@@ -86,6 +86,10 @@ class Split(unittest.TestCase):
     def test_more_segments_than_files_leaves_no_empty_segment(self):
         self.assertEqual(len(container_run.split(self.selection, 9, self.files)), 5)
 
+    def test_files_of_no_seconds_leave_no_empty_segment(self):
+        seconds = {c: dict.fromkeys(ids, 0.0) for c, ids in self.selection.items()}
+        self.assertNotIn({}, container_run.split(self.selection, 5, self.files, seconds))
+
     def test_segments_are_even_in_seconds_not_in_mutants(self):
         # One file of one slow mutant against three files of many quick ones: by count the slow one gets company.
         selection = {"c.json": ["slow", "q1", "q2", "r1", "r2", "t1", "t2"]}
@@ -100,7 +104,7 @@ class ExpectedSeconds(unittest.TestCase):
     head = {"c.json": [mutant("m1"), mutant("m2"), mutant("m3"), mutant("n1", file="b.cpp"), mutant("w1")],
             "d.json": [mutant("d1", file="a.cpp"), mutant("d2", file="new.cpp")]}
 
-    def expected(self, summaries=(), ledger=(), not_on_linux=None):
+    def expected(self, summaries=(), ledger=()):
         with tempfile.TemporaryDirectory() as root:
             for name, seconds in enumerate(summaries):
                 container_run.State(root, f"run{name}").save("summary.json", {"seconds": seconds})
@@ -109,7 +113,7 @@ class ExpectedSeconds(unittest.TestCase):
             path.parent.mkdir(parents=True)
             path.write_text("".join(json.dumps(record) + "\n" for record in ledger))
             selection = {c: [m["id"] for m in mutants] for c, mutants in self.head.items()}
-            return container_run.expected_seconds(Path(root), self.head, selection, not_on_linux or {})
+            return container_run.expected_seconds(Path(root), self.head, selection)
 
     def record(self, identifier, build, test=1.0, time="1", platform="linux-x64", outcome="killed"):
         return {"catalog": "c.json", "id": identifier, "platform": platform, "outcome": outcome, "time": time,
@@ -121,19 +125,18 @@ class ExpectedSeconds(unittest.TestCase):
         self.assertEqual(seconds["d.json"], {"d1": 30.0, "d2": 20.0})
 
     def test_the_newest_ledger_line_wins_over_the_summaries_median(self):
-        summaries = [{"c.json": {"m1": 10.0, "m2": 30.0}}, {"c.json": {"m1": 20.0}}]
+        summaries = [{"c.json": {"m1": 10.0, "m2": 30.0}}, {"c.json": {"m1": 11.0}}, {"c.json": {"m1": 90.0}}]
         ledger = [self.record("m2", 6.0, time="2"), self.record("m2", 50.0, time="1")]
         seconds = self.expected(summaries, ledger)["c.json"]
-        self.assertEqual((seconds["m1"], seconds["m2"]), (15.0, 7.0))
+        self.assertEqual((seconds["m1"], seconds["m2"]), (11.0, 7.0))
 
     def test_a_ledger_line_of_another_platform_or_of_a_mutant_not_run_is_no_time(self):
         ledger = [self.record("m1", 4.0), self.record("m2", 99.0, platform="macos-x64"),
                   self.record("m3", None, None, outcome="skipped"), self.record("w1", 0.0, 0.0, outcome="stale")]
         self.assertEqual(self.expected(ledger=ledger)["c.json"], dict.fromkeys(["m1", "m2", "m3", "n1", "w1"], 5.0))
 
-    def test_a_mutant_not_run_on_linux_takes_no_time_and_with_nothing_timed_all_take_the_same(self):
-        seconds = self.expected(not_on_linux={"c.json": ["w1"]})
-        self.assertEqual(seconds["c.json"], {"m1": 1.0, "m2": 1.0, "m3": 1.0, "n1": 1.0, "w1": 0.0})
+    def test_with_nothing_timed_all_take_the_same(self):
+        self.assertEqual(self.expected()["c.json"], dict.fromkeys(["m1", "m2", "m3", "n1", "w1"], 1.0))
 
 
 def log(*lines):

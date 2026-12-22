@@ -137,17 +137,16 @@ def measured(root):
         for key, record in ledger.latest(records).items()}
 
 
-def expected_seconds(root, catalogs, selection, not_on_linux):
+def expected_seconds(root, catalogs, selection):
     """{catalog: {id: seconds}}: how long each selected mutant is expected to take, for split. One never timed takes
-    the median of its file's timed mutants (the same file rebuilds the same things), or else of all; one the
-    containers skip takes none. With nothing timed every mutant takes the same, so split counts mutants."""
+    the median of its file's timed mutants (the same file rebuilds the same things), or else of all that were timed.
+    With nothing timed every mutant takes the same, so split counts mutants."""
     timed, of_file = measured(root), {}
     file_of = {(c, m["id"]): m.get("file") for c, mutants in catalogs.items() for m in mutants}
     for mutant in timed.keys() & file_of.keys():
         of_file.setdefault(file_of[mutant], []).append(timed[mutant])
     every = list(timed.values()) or [1.0]
-    return {c: {i: 0.0 if i in not_on_linux.get(c, ()) else
-                timed.get((c, i), statistics.median(of_file.get(file_of[c, i], every))) for i in ids}
+    return {c: {i: timed.get((c, i), statistics.median(of_file.get(file_of[c, i], every))) for i in ids}
             for c, ids in selection.items()}
 
 
@@ -158,7 +157,8 @@ def split(selection, segments, files=None, seconds=None):
     processing time first rule). In a segment the runner itself runs a catalog's mutants file by file
     (run_mutations.file_by_file), so the order of the ids here does not matter; they are sorted only to be
     deterministic. files: {catalog: {id: file}}; a mutant without one is a unit of its own. seconds: {catalog: {id:
-    seconds}} (expected_seconds); a mutant without any counts as one."""
+    seconds}} (expected_seconds); a mutant counts as one at least: times are read in whole seconds, and files of none
+    would all go to one segment and leave another empty."""
     files, seconds = files or {}, seconds or {}
     units = {}
     for catalog, ids in selection.items():
@@ -167,7 +167,7 @@ def split(selection, segments, files=None, seconds=None):
             units.setdefault((catalog, file or "\0" + identifier), []).append(identifier)
     parts = [{} for _ in range(min(segments, len(units)))]
     loads = [0] * len(parts)
-    times = {unit: sum(seconds.get(unit[0], {}).get(i, 1) for i in ids) for unit, ids in units.items()}
+    times = {unit: sum(max(1, seconds.get(unit[0], {}).get(i, 1)) for i in ids) for unit, ids in units.items()}
     for (catalog, file), ids in sorted(units.items(), key=lambda unit: (-times[unit[0]], unit[0])):
         lightest = min(range(len(parts)), key=lambda index: (loads[index], index))
         loads[lightest] += times[catalog, file]
@@ -548,7 +548,7 @@ def make_plan(state, head, base, scope, only=None, change=None, generated=None):
             "branch": branch, "catalog_builds": catalog_builds, "builds": builds_of(head, catalog_builds, by_id),
             "groups": {c: {i: group(by_id[c][i]) for i in ids} for c, ids in selection.items()},
             "files": {c: {i: by_id[c][i].get("file", "") for i in ids} for c, ids in selection.items()},
-            "seconds": expected_seconds(state.root, at_head, selection, not_on_linux),
+            "seconds": expected_seconds(state.root, at_head, selection),
             "not_on_linux": {c: ids for c, ids in not_on_linux.items() if ids},
             "own_runner": own, "generated": {c: g for c, g in (generated or {}).items() if c in selection}}
     if chosen is not None:

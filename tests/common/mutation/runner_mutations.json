@@ -953,8 +953,8 @@
       "what": "segments are even in mutants, not in seconds: the one with the slow files ends hours after the others",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "seconds.get(unit[0], {}).get(i, 1) for i in ids)",
-      "replace": "1 for i in ids)",
+      "find": "sum(max(1, seconds.get(unit[0], {}).get(i, 1)) for i in ids)",
+      "replace": "len(ids)",
       "expect": "(?:FAIL|ERROR): test_segments_are_even_in_seconds_not_in_mutants",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },
@@ -970,7 +970,7 @@
     },
     {
       "id": "mb-plan-reads-no-earlier-run",
-      "what": "the plan expects the same of every mutant, whatever earlier runs took",
+      "what": "the summaries of earlier runs, which hold most of the times, are not read",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
       "find": "root.glob(\"*/summary.json\")",
@@ -1009,13 +1009,13 @@
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },
     {
-      "id": "mb-skipped-on-linux-takes-time",
-      "what": "a mutant the containers skip takes up a share of a segment",
+      "id": "mb-files-of-no-seconds-weigh-nothing",
+      "what": "files measured at 0 s all go to one segment and another starts empty, with a share of the host",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "0.0 if i in not_on_linux.get(c, ()) else\n                ",
-      "replace": "",
-      "expect": "(?:FAIL|ERROR): test_a_mutant_not_run_on_linux_takes_no_time",
+      "find": "max(1, seconds.get(unit[0], {}).get(i, 1)) for i in ids)",
+      "replace": "seconds.get(unit[0], {}).get(i, 1) for i in ids)",
+      "expect": "(?:FAIL|ERROR): test_files_of_no_seconds_leave_no_empty_segment",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },
     {
