@@ -6,14 +6,14 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 
 ## 現況
 
-（2026-12-22 主會話更新；master `c4dc79f3a`）
+（2026-12-22 主會話更新；master `1261d75b0`）
 
 - **方針**：做新功能，照 `-1222-features-round1` 的順序。第 1 輪：撤離與回程、部位傷害資料化；第 2 輪：怪物本體與大腦（M1、M2）、尋路（N1、M3）、寶箱與戰利品表（I7）、怪物掉落（M4）；第 3 輪：任務白板與解謎（先研究）、Boss。設定頁重整＋開發者模式可隨時並行。先放著：#518、場景編輯器、#429 門。
 - **進行中的卡**（都是 Opus 5.6／high，12-22 開）：撤離與回程（`local_669329e6`，`v8-product-pvp-extraction-loop`，12-22 動工前核准，分三個 PR：單人→生存→合作，實作中）。
 - **harness**：方案 #528 的批次與 #576、#579、#581 都已合併，流程照 `card-flow.zh-Hant.md`；#585 起不寫 dev_log（第 4.7 節）。各批的內容在合併列與冷庫（代號 `v8-arch-gyo2-harness-*`）。留到以後：Mac 的 `CCACHE_BASEDIR` 與 push 關卡改擋（功能之後）。里程碑 21/23。
 - **冷庫的一次性搬家**：**已完成**（使用者 12-21 定在 ledger 合併後，`-1221-cold-migration-after-ledger`）。名單是圖書管理員定案（移 950、留 312；主 checkout `build/evidence/v8-docs-cold-migration/migration-final.tsv`）。第 1 步 #567 標記 949 件（1 件原本已有同一個標記）；第 2 步 #568 `tools/cold_store.py move` 一次搬 950 件、712 個代號，索引 `docs/cold-index.tsv`（`commit` 欄都是 `2aba71e9f`）；#569 圖書管理員改 `docs/architecture/README.md` 那行。查舊文件用 `tools/cold_lookup.py <代號或原路徑>`。
 - **記憶整理**（12-21 使用者核准）已完成：衝突 10 處已改；73 條搬進 `memory/_archive/`（已併進 repo 或過時）、6 組重複已合併；索引 35 KB → 13.7 KB（台帳上限 15 KB）。架構健檢會話的記憶檔（約 72 KB、大半過時）：使用者 12-21 指示由那個會話下次開工時自己整理，提示寫在它的記憶檔開頭。
-- **等回報**：上面的卡；harness 審核的後續小卡（`local_8a1e0f9c`，`v8-arch-gyo2-harness-audit-followups`，12-22 動工前核准、實作中；合併排在突變工具修補之後）；突變工具的修補（`local_611010c9`，`v8-arch-gyo2-harness-mutation-tool-fixes`，12-22 動工前核准、實作中；#587 已合併；排在 #591 之前，要趕在里程碑快照之前）；加上背包與裝備畫面改版（`local_1d21ee17`，`v8-product-pvp-inventory-ui-layout`，12-22 動工前核准、實作中；PR #592，互換機制加做中；合併排在 #591 之後）。macOS 選配卡與 mutation.selection 卡已封存、遠端分支已刪（12-22 使用者）。
+- **等回報**：上面的卡；harness 審核的後續小卡（`local_8a1e0f9c`，`v8-arch-gyo2-harness-audit-followups`，12-22 動工前核准、實作中；合併排在突變工具修補之後）；突變工具的修補（`local_611010c9`，`v8-arch-gyo2-harness-mutation-tool-fixes`，12-22 動工前核准、實作中；#587 已合併；排在 #591 之前，要趕在里程碑快照之前）；加上背包與裝備畫面改版（`local_1d21ee17`，`v8-product-pvp-inventory-ui-layout`，12-22 動工前核准、實作中；PR #592，含互換機制，使用者已試過並同意檢查通過後合併；排在 #591 之後）。macOS 選配卡與 mutation.selection 卡已封存、遠端分支已刪（12-22 使用者）。
 - **開著的 PR**：#518、#429 延後。
 - **其他已合併**：#561 Windows CRT 複製的競爭條件（同一產品的多個 target 平行寫同一個執行時檔；`GyoRuntimeDeployment.cmake` 的 CRT、`--native`、`--runtime` 三處加順序，測試 `cmake.RuntimeDeployment`）。起因：#556 合併後的 push run 50717992076 Windows 偶發失敗；同 run 的 macOS 失敗是 runner 連不上 codeload.github.com。 #563、#564、#565：標號格式（決定 `-1221-label-format`，本文在 `card-flow.zh-Hant.md` 第 2 節）。 #570：常駐文件的漢字標號換成固定格式。
 - **push 關卡**：只提示、不擋（`gate.blocking=false`）。Linux 段有 ccache 後熱建置 283 s（冷建置 1844 s 只在快取清空時）；Mac 新工作樹首次建置還沒量，改擋與否見批次表〈後續小事〉「Mac 的 ccache base_dir」（使用者 12-22 定排在功能之後，`-1222-basedir-after-features`）。文件段已改成會擋（記成不通過）。
@@ -72,3 +72,4 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 | `v8-arch-gyo2-1222-inventory-ui-swap-now` | **武器 1、武器 2 直接互換，放進 #592**（2026-12-22 使用者，在卡 `local_1d21ee17` 說，原話「在加一個功能，武器1、武器2 可以直接換。」；卡片複述「把武器 1 的槍直接拖到武器 2，兩把互換」，使用者回「對 。」）。取代同日稍早的「互換放第 2 個 PR」（`-any-weapon-slot`、`-q4-q5`）；使用者沒指明哪個 PR，由卡片與主會話判放 #592（本來就要等 #587、#591）。Q5-A（手上的槍換格後仍拿著）一起做，第 2 個 PR 取消。主會話判：搬動的同一步更新手上的格號，算同一把槍改編號、不算換武器，「換武器只由 `SwitchWeapons` 寫」照舊。做完要再請使用者看畫面、再問合併；`-look-approved` 的合併同意不涵蓋互換。 |
 | `v8-arch-gyo2-1222-inventory-ui-swap-mechanism` | **物品互換做成通用機制，不只武器**（2026-12-22 使用者，在卡 `local_1d21ee17` 說，由卡片轉述，原話「同樣的item之間也可以。你不要只做成武器，做成機制。」「就像未來我替換裝備一樣。」）。擴大 `-swap-now` 的範圍。規則：把 A 拖到 B 的格上，能併就先併；併不進去時，兩邊都放得下對方就互換，否則整個拒絕。身上、背包、翻找中的容器用同一個 `PlanMove`，倉庫頁同規則、換下來的回倉庫；wire 格式不變；拆疊不互換。主會話判：行數上限 2600→2800；既有「滿的格就拒絕」的判定改寫另列一組，最多 8 條。 |
 | `v8-arch-gyo2-1222-merge-587` | **合併 #587 部位傷害資料化**（2026-12-22，常設授權）。merge `c4dc79f3a`；核准頁＝PR 說明，沒有待決；L1 兩個必過平台綠（run 51040525162，head `573667d3f`，含當時的 master `8c56e1784`）；突變三輪已分類（第三輪 65 條：殺 53、存活 12＝等價 11、越界讀 1）；merge-tree 乾淨、`catalogs` 0、文件段 0。規則對照：`rule-class` 0；11 條帶 `guards` 的清單改寫逐條看過，都是跟著程式改寫（`pvp-profile-hit-part-swapped` 的 `expect` 因斷言改寫成 `kHead`），沒有放寬、沒有刪除。 |
+| `v8-arch-gyo2-1222-inventory-ui-swap-approved` | **背包 UI（#592，含互換）：試過，同意檢查都通過後合併**（2026-12-22 使用者，在卡 `local_1d21ee17` 說，原話「維持空手，互換可以，檢查都通過後就合併」）。試的是 `396844d67`。Q6 空手時對調武器 1 和武器 2：A 維持空手←選／B 拿起被拖的那把。Q7 互換可以。Q8 同意突變、本機檢查、CI 都通過後合併；取代 `-look-approved` 的合併同意（那時沒有互換）。合併排在 #591 之後；跟上 master 後看得見的畫面或操作有變，要再請使用者看。 |
