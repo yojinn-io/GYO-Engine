@@ -326,7 +326,7 @@ v8-product-pvp-inventory-ui-layout
 1. 第 1 步證實清單項目不能自己帶位置，或 picking 點不到對的格。
 2. 第 1 個 PR 需要改 `engine/**`。
 3. 需要改存檔的版本，或改交換內容的格式。
-4. 除了第 6.2 節的四類，還要改既有判定超過 3 條。
+4. 除了第 6.2 節的四類，還要改既有判定超過 4 條。（原本 3 條；2026-12-22 碰到後停下回報，主會話放寬，條目見第 11.4 節。）
 5. 不含 UI 的 JSON 與文件，改動超過 2600 行。（原本 2000 行；主會話 2026-12-22 放寬，審查指出的問題照修。）
 
 時間盒：不適用（實作批）。
@@ -424,9 +424,8 @@ v8-product-pvp-inventory-ui-layout
 `MerchantTests` 5、`PickupTests` 6、`StashTests` 3、`ItemRequestTests` 2，`ClientTests`、`InventoryTests`、`InventoryRulesTests`、`FocusCardTests`、`LocalTests` 各 1。
 
 - 20 條屬於第 6.2 節前三類。
-- 1 條在四類之外：`MerchantTests` 的「出貨的商人只有一個商品」改成兩個，因為 Q1-A 多了背包（停止條件 4 的 3 條用掉 1 條）。
-- Q6 另外改 1 條四類之外的案例：`SwitchTests` 的「三把武器」自己加了一格，要標明那格能拿在手上，判定不變（停止條件 4 用掉 2 條）。`InventoryTests` 比對出貨格的那條也跟著加 `wield`，已算在上面。
-- 兩條既有突變（`pvp-pickup-holstered-kept`、`pvp-i4m-wield-in-pack`）的比對文字跟著程式更新，意思不變。
+- 1 條在四類之外：`MerchantTests` 的「出貨的商人只有一個商品」改成兩個，因為 Q1-A 多了背包。
+- Q6 另外改 1 條四類之外的案例：`SwitchTests` 的「三把武器」自己加了一格，要標明那格能拿在手上，判定不變。`InventoryTests` 比對出貨格的那條也跟著加 `wield`，已算在上面。
 - 畫面類（第 6.2 節第四類）留到第 3 步，結果在第 11.4 節。
 - 首次建置後基準測試有 11 條沒過：10 條是格數變多而第 2 步漏改的（`ItemTreeTests`、`InventoryScreenTests`、`MerchantTests` 各 1，`ClientTests` 7），1 條是我為 Q6 新寫的案例順序錯了（重生本來就補滿彈匣，彈數要在死亡之前比）。規則沒有錯。
 
@@ -447,7 +446,22 @@ v8-product-pvp-inventory-ui-layout
 - **頁外**：畫面占滿整個設計畫布，所以「放到頁外丟棄」改成放到底列。
 - `gyo.ui` 的 container 預設也會擋住下面的點擊。清單因此直接放在畫布上，不包在整頁的 container 裡。
 
-既有案例的改動：`ClientTests` 15、`InventoryScreenTests` 5（其中 1 條改名重寫）、`InventoryTooltipTests` 1、`StashTests` 1，都屬於清單改名、分組或格數變多；另外 `MerchantTests`、`ItemTreeTests` 各 1 是第 11.2 節漏改的。停止條件 4 沒有再增加（仍是 2 條）。
+- **翻找時標出容器的名字**：標題右邊顯示正在翻的容器（例：バックパック），屍體沒有名字，不顯示。舊畫面有、第一版漏掉，檢證者找到。只標最外層的容器；裡面再有容器時不分開標（舊畫面每層都有一列名字）。
+
+版面這幾步改的既有案例：`ClientTests` 13、`InventoryScreenTests` 5（其中 1 條改名重寫）、`InventoryTooltipTests` 1、`StashTests` 1；另外 `MerchantTests`、`ItemTreeTests` 各 1 是第 11.2 節漏改的，`item_editor` 2 是第 11.5 節的。Q6 另在 `InventoryTests` 2 條、`InventoryRulesTests` 1 條加了判定，都是收緊。
+
+**停止條件 4：四類之外共 4 條。** 我原本寫 2 條，是少算；檢證者數出來後停下回報，主會話放寬到 4 條。
+
+| 案例 | 改了什麼 | 來源 | 判定有沒有變 |
+|---|---|---|---|
+| `MerchantTests`「出貨的商人」 | 商品 1 個變 2 個 | Q1-A | 有 |
+| `InventoryTooltipTests`「ui/inventory.json」 | 版本 1 變 2，多一項缺漏說明 | 第 2.2 節 | 有 |
+| `SwitchTests`「三把武器」 | 自己加的格標明能拿在手上 | Q6-A | 沒有 |
+| `StashTests`「寫一次存檔」 | 兩個函數多一個引數 | #474 待辦 (5) | 沒有 |
+
+既有突變跟著改的有 10 條，種的缺陷相同。其中 `pvp-i4u-stash-path-top` 的後果變了：以前會收走外層的背包，現在先發現不是同一種物品而拒絕，`what` 已改寫。
+
+本批突變第一次跑 32 條，2 條存活，都補了測試：`pvp-invui-data-old-slot-renamed` 說明 **J8 的測試原本等於沒驗證**（只把讀到的清單原樣比回去），改成用進場的檢查 `PlanCarried`；`pvp-invui-ask-again` 是同一個 frame 內送兩次的情況沒測到。
 
 ### 11.5 漏掉的共用資料
 
