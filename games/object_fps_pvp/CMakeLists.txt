@@ -128,6 +128,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/DepartureView.cpp
     src/client/CorpseView.cpp
     src/client/FixtureView.cpp
+    src/client/GameEnd.cpp
     src/client/GroundView.cpp
     src/client/InteractionView.cpp
     src/client/InventoryScreen.cpp

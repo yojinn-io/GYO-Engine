@@ -925,7 +925,7 @@
    "guards": [
     "start-to-loading-declaration 6"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "reason = from.room != 0 && sim->endCause == N::DisconnectReason::HandshakeTimeout",
    "replace": "reason = false && sim->endCause == N::DisconnectReason::HandshakeTimeout",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -1674,7 +1674,7 @@
    "guards": [
     "game-flow-declaration 4 (segment 1)"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    request->next = ScreenChange{.screen = Screen::Lobby, .status = std::move(reason)};",
    "replace": "    static_cast<void>(reason);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -1947,7 +1947,7 @@
    "guards": [
     "game-flow-declaration 4 (segment 3)"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "            if (origin->room != 0) gateway->Ask(\"leave\", LeaveRequest(origin->room, RandomHex(16)));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -2285,7 +2285,7 @@
    "guards": [
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": ".status = WithNote(\"中止しました\", entry->problem), .expedition = origin->expedition};",
    "replace": ".status = WithNote(\"中止しました\", entry->problem)};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -2624,7 +2624,7 @@
    "guards": [
     "big-map declaration 15.3, 15.6"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "replace": "request->next = GameAgainOn(from, std::string{}, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -3448,7 +3448,7 @@
    "guards": [
     "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "replace": "request->next = GameAgainOn(from, leg.arena, std::string{}, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -3623,7 +3623,7 @@
     "mode-config-declaration 3.3 (design review S5)",
     "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    } else if (const PW::ContentMismatch& mismatch = sim->mismatch; mismatch.kind != PW::MismatchKind::None) {",
    "replace": "    } else if (const PW::ContentMismatch& mismatch = sim->mismatch; false) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7155,7 +7155,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (sim->refused.empty()) {",
    "replace": "    if (!sim->refused.empty()) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7428,7 +7428,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "        if (!sim->connected || !sim->mismatch.same) return {};",
    "replace": "        if (!sim->connected) return {};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7441,7 +7441,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.entry = written; });",
    "replace": "            const auto changed = RewriteSave(origin->savePath, [](PlayerSave&) {});",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7454,7 +7454,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "        state->lastSent = now;\n        ++state->sends;",
    "replace": "        state->lastSent = now;",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7467,7 +7467,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp)) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7480,7 +7480,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "        LeaveGame(request.Get(), \"記録を書けません: \" + SaveText(written.error()));",
    "replace": "        static_cast<void>(written);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7493,7 +7493,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    const auto written = RewriteSave(origin->savePath, [count](PlayerSave& save) { save.record.deaths += count; });",
    "replace": "    static_cast<void>(count);\n    const auto written = ReadSave(origin->savePath);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7506,7 +7506,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "[count](PlayerSave& save) { save.record.deaths += count; }",
    "replace": "[count](PlayerSave& save) { save.record.deaths += count; save.stash.clear(); }",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7519,7 +7519,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "replace": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, std::nullopt, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7978,7 +7978,7 @@
     "disconnect-keep-seat-declaration 4.3",
     "save-loadout-declaration 17.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (!hold || origin->resume->spent + real->elapsed < SecondsOf(*hold)) return {};",
    "replace": "    if (origin->resume->spent + real->elapsed < SecondsOf(hold.value_or(0.0))) return {};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7992,7 +7992,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "SaveEntry written{entry.Read().request, sim->matchId, origin->user, EntryAddress{}, origin->holdSeconds, false};",
    "replace": "SaveEntry written{entry.Read().request, sim->matchId, origin->user, EntryAddress{}, 0.0, false};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8006,7 +8006,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "EntryInSave(from, handIn.Read()) && sim->endCause == N::DisconnectReason::Timeout",
    "replace": "EntryInSave(from, handIn.Read()) && sim->endCause != N::DisconnectReason::Refused",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8020,7 +8020,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "if (from.screen == Screen::MultiGame && EntryInSave(from, handIn.Read()) && sim->endCause",
    "replace": "if (false && EntryInSave(from, handIn.Read()) && sim->endCause",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8034,7 +8034,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "request->next = ResumeChange(*origin, asked, entry.Read(), *deaths, now, \"Match から受け取りの返事がありません\");",
    "replace": "LeaveGame(request.Get(), \"Match から受け取りの返事がありません\");",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8048,7 +8048,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": ".deaths = deaths.count, .deathSeen = deaths.respawnSeen, .resume = ResumeOf(origin, state, elapsed)};",
    "replace": ".deaths = 0, .deathSeen = deaths.respawnSeen, .resume = ResumeOf(origin, state, elapsed)};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8062,7 +8062,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "const bool sameMatch = save->entry->match == sim->matchId;",
    "replace": "const bool sameMatch = true;",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8076,7 +8076,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "if (JudgeAttemptEnd(*sim->endCause, sim->endDetail) == ResumeVerdict::Ended) {",
    "replace": "if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8090,7 +8090,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (!hold || origin->resume->spent + real->elapsed < SecondsOf(*hold)) return {};",
    "replace": "    if (true) return {};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8284,7 +8284,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "        change.status = WithNote(std::move(change.status), \"死亡数を記録できません: \" + SaveText(written.error()));",
    "replace": "        static_cast<void>(change);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8297,7 +8297,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    entry->stashed = stashed.has_value();",
    "replace": "    entry->stashed = true;",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8367,7 +8367,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "                    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n                    continue;\n",
    "replace": "                    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8381,7 +8381,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "if (sim->left || now - asked.firstSent >= SecondsOf(origin->reconnect.leaveWait)) {",
    "replace": "if (true) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9828,7 +9828,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (!origin.takesCarried) return what + \"（死亡 \"",
    "replace": "    if (false) return what + \"（死亡 \"",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9841,7 +9841,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (origin->screen != Screen::MultiGame || !origin->takesCarried || request.Read().next || state.Read().settled || state.Read().answered ||",
    "replace": "    if (origin->screen != Screen::MultiGame || request.Read().next || state.Read().settled || state.Read().answered ||",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9854,7 +9854,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (origin->screen != Screen::MultiGame || !origin->takesCarried || !next || next->screen == Screen::MultiGame ||",
    "replace": "    if (origin->screen != Screen::MultiGame || !next || next->screen == Screen::MultiGame ||",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9867,7 +9867,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "replace": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, std::string{}, *entry, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9894,7 +9894,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "            entry->items = save->carried;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9907,7 +9907,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "            if (EntryInSave(*origin, *handIn) || (!origin->takesCarried && sim->connected)) {",
    "replace": "            if (EntryInSave(*origin, *handIn)) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9920,7 +9920,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "            // A stage that takes nothing writes nothing: the leave is only asked.\n            if (origin->takesCarried) {",
    "replace": "            // A stage that takes nothing writes nothing: the leave is only asked.\n            if (true) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9933,7 +9933,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (!origin->takesCarried) {\n        LeaveGame(request.Get(), \"対戦が終わりました。記録しません\");",
    "replace": "    if (false) {\n        LeaveGame(request.Get(), \"対戦が終わりました。記録しません\");",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -11229,7 +11229,7 @@
    "guards": [
     "safehouse-phase1 declaration S1-g"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (origin->screen != Screen::SoloGame || request.Read().next) return {};\n    request->next = ScreenChange{.screen = Screen::SoloRoom,",
    "replace": "    if (origin->screen != Screen::SoloGame || true || request.Read().next) return {};\n    request->next = ScreenChange{.screen = Screen::SoloRoom,",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -12154,7 +12154,7 @@
     "cutscene product-deploy-shot declaration J6",
     "cutscene product-deploy-shot declaration revision 3, section 8.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "{EvacuateSystem{}, TrackDepartureSystem{}}, {DepartureReady()}));",
    "replace": "{EvacuateSystem{}, TrackDepartureSystem{}}, {DepartureOver()}));",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -14237,7 +14237,7 @@
    "guards": [
     "safehouse-phase2-declaration 3.4"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    ScreenChange change{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = arena, .teamRules = teamRules,\n",
    "replace": "    ScreenChange change{.screen = Screen::MultiGame, .connect = from.connect ? std::optional<N::NetConnectTarget>(N::NetConnectTarget{from.connect->server, from.connect->userId, [&] { auto token = from.connect->token; token.push_back(std::byte{0x5a}); return token; }()}) : std::nullopt, .room = from.room, .arena = arena, .teamRules = teamRules,\n",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -14250,7 +14250,7 @@
    "guards": [
     "safehouse-phase2-declaration 3.4"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "        if (Installs(*from.game, leg.arena, leg.teamRules, leg.stage)) {\n",
    "replace": "        if (false) {\n",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -14263,7 +14263,7 @@
    "guards": [
     "safehouse-phase2-declaration 3.4"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "                        .expedition = from.expedition, .stage = stage, .entry = std::move(entry)};\n",
    "replace": "                        .expedition = from.expedition, .stage = stage};\n",
    "target": "gyo_object_fps_pvp_client_tests",
