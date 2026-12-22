@@ -247,6 +247,12 @@ class MainWritesTheLedger(unittest.TestCase):
                 status = run_mutations.main()
             return status, (records(ledger) if ledger.exists() else []), out.getvalue()
 
+    def test_no_check_writes_python_bytecode(self):
+        # A .pyc of a mutant put back within its second at its length would be read by the next check.
+        with mock.patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": ""}):
+            self.run_main({})
+            self.assertEqual(os.environ["PYTHONDONTWRITEBYTECODE"], "1")
+
     def test_a_catalog_with_a_name_is_recorded_under_it(self):
         _, lines, _ = self.run_main({"name": "auto"})
         self.assertEqual({line["catalog"] for line in lines}, {"auto"})
