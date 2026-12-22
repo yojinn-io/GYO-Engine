@@ -596,9 +596,9 @@ void TakeOut(ActiveItem& active, const std::uint32_t slot, const Wielded& weapon
 // over its drawSeconds (ActiveItem::readyTick). A dead player's change waits; its respawn starts it over (RespawnPlayers).
 // SwitchWeapons is the one writer of a change (item-funnel-refactor declaration 4.3; the starting values at a spawn, a
 // respawn and PutCarried aside), so what the items' moves do to the hand follows from the state it reads:
-//   - a weapon picked up empty-handed (WeaponTaken, the step before): while the player is still empty-handed and the
-//     weapon is in one of its own slots that can wield it (not in a pocket or a container), a change to that slot
-//     begins as of the step it was picked up;
+//   - a weapon picked up or put in a slot empty-handed (WeaponTaken, the step before): while the player is still
+//     empty-handed and the weapon is in one of its own slots that can wield it (not in a pocket or a container), a
+//     change to that slot begins as of the step it was taken;
 //   - (a) no change under way and the slot in hand (not 0) holds no weapon any more: a change to the default weapon
 //     begins (nothing to put away: it ends at once, over the default weapon's draw);
 //   - (b) the weapon put away and the slot it goes to holds no weapon: the change ends where it began; when that slot

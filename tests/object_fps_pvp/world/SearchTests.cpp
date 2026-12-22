@@ -311,6 +311,12 @@ TEST_CASE("world: search: what is revealed moves, splits and drops; what is not 
     CHECK(match.CountOf(match.InSlot(player, kPocket1 + 1)) == 10U);
     CHECK_MESSAGE(!match.Ask(player, Drop(thirty)).refused, "[pvp-i4s-take] a revealed item drops");
     CHECK(match.World().Get<PW::OnGround>(thirty) != nullptr);
+    // The gun, revealed, taken into a weapon slot empty-handed: taken out (pvp-inventory-ui-layout declaration 11.8).
+    match.UntilRevealed(player);
+    REQUIRE(match.World().Get<PW::ActiveItem>(player)->slot == 0U);
+    REQUIRE(!match.Ask(player, Move(hidden, player, kPrimary)).refused);
+    match.Run(static_cast<int>(sim::TicksFor(2.0, static_cast<std::uint64_t>(kStep))));
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->slot == kPrimary, "[pvp-weapon-put-searched] in hand");
 }
 
 TEST_CASE("world: search: what a player puts into the pack it searches is revealed to it, not to another searcher, whose search reveals it in turn; one item asked by two in one step goes to the smaller id") {

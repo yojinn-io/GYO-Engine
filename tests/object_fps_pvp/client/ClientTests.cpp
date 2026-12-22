@@ -5170,8 +5170,9 @@ constexpr std::uint32_t kBackpackSlot = 7;
 
 } // namespace
 
-// J2, J3: the gun in hand put in a pocket (no pack worn) leaves the hand; 装備 puts it back.
-TEST_CASE("client: inventory: the weapon in hand dragged into a pocket leaves the hand; selected, 装備 puts it back in its slot; with none free it says so") {
+// J2, J3: the gun in hand put in a pocket (no pack worn) leaves the hand; a drag and 装備 each put it back in its slot
+// and, empty-handed, in hand (declaration 11.8).
+TEST_CASE("client: inventory: the weapon in hand dragged into a pocket leaves the hand; dragged back or by 装備 it is in hand again; with none free it says so") {
     Setup setup;
     setup.Shown();
     K::World& match = GameWorld(*setup.match);
@@ -5186,6 +5187,12 @@ TEST_CASE("client: inventory: the weapon in hand dragged into a pocket leaves th
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(gun)->slot == 8U; }), "[pvp-invui-pocket-gun] in pocket 5: " << OwnRowsOf(setup));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ActiveItem>(own)->slot == 0U; }), "[pvp-invui-pocket-gun] out of the hand");
     REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pocket")->items[4], "name") == "ネイラー"; }));
+    DragFromTo(setup, RowCentre(setup, "inv_pocket_cell", 4), RowCentre(setup, "inv_weapon_cell", 0));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ActiveItem>(own)->slot == 1U; }), "[pvp-weapon-put-drag] dragged back: in hand");
+    REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pocket")->items[4], "name") != "ネイラー"; }));
+    DragFromTo(setup, RowCentre(setup, "inv_weapon_cell", 0), RowCentre(setup, "inv_pocket_cell", 4));
+    REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::ActiveItem>(own)->slot == 0U; }));
+    REQUIRE(FramesUntil(setup, [&] { return ItemField(ListBinding(setup, "inv_pocket")->items[4], "name") == "ネイラー"; }));
     // A click selects it: the bar below says what it is, and 装備 is offered.
     ClickAt(setup, RowCentre(setup, "inv_pocket_cell", 4));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_equip_shown") == true; }), "[pvp-invui-select]");
@@ -5193,6 +5200,7 @@ TEST_CASE("client: inventory: the weapon in hand dragged into a pocket leaves th
     setup.Frames(2);
     ClickAt(setup, ElementCentre(setup, "inv_equip"));
     CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ItemIn>(gun)->slot == 1U; }), "[pvp-invui-equip-asks] " << OwnRowsOf(setup));
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return match.Get<PW::ActiveItem>(own)->slot == 1U; }), "[pvp-weapon-put-equip] in hand again");
     CHECK_MESSAGE(match.Get<PW::Magazine>(gun)->rounds == rounds, "[pvp-invui-pocket-gun] its rounds as they were");
     // In its slot already: 装備 is offered no more, the item still selected.
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PageBinding<bool>(setup, "inv_equip_shown") == false; }), "[pvp-invui-equip]");

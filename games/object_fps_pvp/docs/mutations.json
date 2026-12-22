@@ -16441,6 +16441,45 @@
    "expect": "plan\\.refused\\.empty\\(\\)"
   },
   {
+   "id": "pvp-weapon-put-unsent",
+   "what": "a weapon put in a weapon slot empty-handed is not taken out",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "        step.effects.weapons.Send(WeaponTaken{actor, place->item, step.now});\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a weapon put in a weapon slot empty-handed*",
+   "expect": "pvp\\-weapon\\-put\\-hand"
+  },
+  {
+   "id": "pvp-weapon-put-own-only",
+   "what": "a weapon taken from the holder searched into a weapon slot empty-handed is not taken out",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "place != nullptr && place->holder == actor &&",
+   "replace": "place != nullptr && plan.from == Reached::Own && place->holder == actor &&",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: what is revealed moves*",
+   "expect": "pvp\\-weapon\\-put\\-searched"
+  },
+  {
+   "id": "pvp-weapon-put-armed-switches",
+   "what": "a weapon put in a weapon slot with another in hand is changed to",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (active.slot != 0 || active.Changing() || in == nullptr",
+   "replace": "if (active.Changing() || in == nullptr",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a weapon put in a weapon slot empty-handed*",
+   "expect": "pvp\\-weapon\\-put\\-armed"
+  },
+  {
    "id": "pvp-weapon-slots-merchant-raw-name",
    "what": "the merchant says the slot's own name instead of its line",
    "guards": [

@@ -346,9 +346,7 @@ TEST_CASE("world: item requests: the weapon in hand moved away or dropped: a cha
     CHECK_MESSAGE(active.since == moved + 1, "[pvp-i4m-s6-draw] begun the step after the move: since " << active.since << ", moved " << moved);
     CHECK_MESSAGE(active.readyTick == moved + 1 + draw, "[pvp-i4m-s6-draw] ready the step it was before: " << active.readyTick);
     CHECK_MESSAGE(match.World().Get<PW::WeaponTiming>(gun)->reloadEndTick == 0U, "[pvp-i4m-s6] the reload stopped");
-    // Back into primary: not taken into hand by the move.
     REQUIRE(!match.Ask(player, Move(gun, player, kPrimary)).refused);
-    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->target == 0U, "[pvp-i4m-s6] a move into the hand's slot does not wield it");
     // In hand again, dropped: the same change.
     *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
     match.Run(1);
@@ -369,6 +367,44 @@ TEST_CASE("world: item requests: without a backpack the gun in hand goes into a 
     CHECK_MESSAGE(match.World().Get<PW::Magazine>(gun)->rounds == 7U, "[pvp-invui-gun-pocket] its rounds as they were");
     REQUIRE_MESSAGE(!match.Ask(player, Move(gun, player, kPrimary)).refused, "[pvp-invui-gun-pocket] back into primary");
     CHECK_MESSAGE((match.InSlot(player, kPrimary) == gun && match.World().Get<PW::Magazine>(gun)->rounds == 7U), "[pvp-invui-gun-pocket] back, with its rounds");
+}
+
+// The user's decision (pvp-inventory-ui-layout declaration 11.8): a weapon put in a weapon slot empty-handed is taken out
+// as one picked up is; by a move, nothing else about the hand changes.
+TEST_CASE("world: item requests: a weapon put in a weapon slot empty-handed is taken out as one picked up is; into a pocket or with a weapon in hand, the hand stays") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying(
+        {Entry("nailer_v2", "primary", 12, 0), Entry("patchwood_ak", "pocket_1", 30, 0), Entry("pack_basic", "backpack", 0, 0)});
+    const K::EntityId nailer = match.InSlot(player, kPrimary);
+    const K::EntityId ak = match.InSlot(player, kPocket1);
+    const K::EntityId pack = match.InSlot(player, kBackpack);
+    const auto hand = [&]() -> const PW::ActiveItem& { return *match.World().Get<PW::ActiveItem>(player); };
+    const auto settle = [&] { match.Run(static_cast<int>(sim::TicksFor(2.0, static_cast<std::uint64_t>(kStep)))); };
+    // The Nailer in its slot and the default weapon in hand: as after a holster (F).
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(0);
+    match.Run(1);
+    REQUIRE(!match.Ask(player, Move(ak, player, kPocket1 + 1)).refused);
+    settle();
+    CHECK_MESSAGE(hand() == PW::ActiveItem::Holding(0), "[pvp-weapon-put-pocket] into a pocket: the hand as it was");
+    // Into the free weapon slot: the step after the move, a change to it as of the move's step.
+    match.World().ResourceMut<PW::ItemInbox>()->Put(
+        PW::ItemAsked{match.World().Get<PW::Owner>(player)->userId, 0, ++match.number, Move(ak, player, kPrimary + 1)});
+    std::uint64_t moved = 0;
+    for (int frame = 0; frame < 10 && moved == 0; ++frame) {
+        match.Run(1);
+        if (match.World().Get<PW::ItemIn>(ak)->slot == kPrimary + 1) moved = TickOf(match.World());
+    }
+    REQUIRE_MESSAGE(moved != 0, "the move is carried out");
+    CHECK_MESSAGE(hand() == PW::ActiveItem::Holding(0), "[pvp-weapon-put-hand] the move itself leaves the hand to SwitchWeapons");
+    while (TickOf(match.World()) == moved) match.Run(1);
+    CHECK_MESSAGE(hand() == (PW::ActiveItem{0, kPrimary + 1, moved, 0}), "[pvp-weapon-put-hand] a change to it, as of the move's step");
+    settle();
+    CHECK_MESSAGE((hand().slot == kPrimary + 1 && !hand().Changing()), "[pvp-weapon-put-hand] the AK in hand");
+    // A weapon in hand: another put in the other slot is not changed to.
+    REQUIRE(!match.Ask(player, Move(nailer, pack, 1)).refused);
+    REQUIRE(!match.Ask(player, Move(nailer, player, kPrimary)).refused);
+    settle();
+    CHECK_MESSAGE((hand().slot == kPrimary + 1 && !hand().Changing()), "[pvp-weapon-put-armed] the AK stays in hand");
 }
 
 // item-funnel-refactor declaration 4.3: SwitchWeapons alone writes a change, from the state it reads -- however the slot in

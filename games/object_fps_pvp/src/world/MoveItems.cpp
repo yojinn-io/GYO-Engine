@@ -81,7 +81,7 @@ struct ItemReads final {
 };
 // What the step writes besides the counts. Only Commit writes where an item is, whether it is still there and what was
 // taken off the ground (commit); a move writes the rest as it is carried out (effects): a new stack's entity, a reload
-// stopped, a weapon picked up.
+// stopped, a weapon taken.
 struct ItemCommit final {
     using ParamFields = K::TypeList<MoveCommands, K::Despawn, K::MessageWriter<TakenOffGround>>;
     MoveCommands commands;
@@ -117,6 +117,7 @@ struct MoveStep final {
     MoveItemStep& itemStep;
     MovePlayers& players;
     ItemEffects& effects;
+    std::uint64_t now = 0;
 };
 
 struct MoveOutcome final {
@@ -154,6 +155,12 @@ Base::Result<MoveOutcome, K::KernelError> Carry(MoveStep& step, ItemTree& own, c
     if (plan.from == Reached::Own) {
         if (const PlaceItem* place = std::get_if<PlaceItem>(&plan.effect)) StopReload(step.effects.timings, place->item);
         if (const DetachItem* detach = std::get_if<DetachItem>(&plan.effect)) StopReload(step.effects.timings, detach->item);
+    }
+    // A weapon put in one of the actor's own slots is taken as one picked up is: an empty-handed actor takes it out
+    // (pvp-inventory-ui-layout declaration 11.8; the slot and the hand are SwitchWeapons' to read).
+    if (const PlaceItem* place = std::get_if<PlaceItem>(&plan.effect);
+        place != nullptr && place->holder == actor && step.effects.timings.Get<WeaponTiming>(place->item) != nullptr) {
+        step.effects.weapons.Send(WeaponTaken{actor, place->item, step.now});
     }
     // What goes into the searched holder's tree from the actor's (or is made there) is revealed to it: it knows what it
     // put there (declaration 4.5).
@@ -263,7 +270,7 @@ K::SystemResult MoveItems(K::MessageReader<Interacted> interacted, MovePlayers p
     }
     if (work.empty()) return {};
     MoveItemStep itemStep(*rules, reads.held, reads.items, reads.stacks, reads.holders.ground, reads.holders.corpses);
-    MoveStep step{*rules, itemStep, players, writes.effects};
+    MoveStep step{*rules, itemStep, players, writes.effects, requests.tick->value};
     const bool playing = requests.info->phase == MatchPhase::Playing && requests.tick->value >= requests.info->startTick;
     for (const auto& [actor, todo] : work) {
         ItemTree& tree = itemStep.PlayerTree(actor);
