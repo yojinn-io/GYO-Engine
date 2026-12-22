@@ -1,6 +1,7 @@
 {
-  "version": 1,
+  "version": 2,
   "character_asset_id": "object_fps_pvp.player.character",
+  "label_part": "head",
   "shapes": [
     {"part": "head", "kind": "sphere", "bone": "Head", "offset": [0.000786, 0.023344, -0.005024], "radius": 0.184},
     {"part": "body", "kind": "capsule", "from": "spine_01", "to": "spine_03", "radius": 0.181},

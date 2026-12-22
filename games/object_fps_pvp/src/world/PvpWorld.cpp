@@ -1,4 +1,5 @@
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
@@ -110,6 +111,8 @@ void HashValue(K::Hasher& h, const HitLog& v) {
         HashValue(h, static_cast<std::uint8_t>(hit.part));
     }
 }
+
+void HashValue(K::Hasher& h, const PartHealth& v) { HashValue(h, v.hp); }
 
 bool HitLog::ApplyDiff(HitLog& log, const Diff& diff) {
     switch (diff.op) {
@@ -272,8 +275,22 @@ N::Codec<ShotRecord> ShotCodec() {
                 return r.Value(v.tick) && r.Value(v.kind) && r.Value(v.target) && r.Value(v.part) && r.Value(v.damage) &&
                        r.Value(v.distance);
             },
-            // 2: a World hit names the Shootable it met in target (overhead-ui declaration 3.5); the bytes are as in 1.
-            2};
+            // 2: a World hit names the Shootable it met in target (overhead-ui declaration 3.5); 3: part is a number of the
+            // target's kind's parts, no fixed head, body and leg (limb-damage-data declaration 7); the bytes are as in 1.
+            3};
+}
+N::Codec<PartHealth> PartHealthCodec() {
+    return {[](N::NetWriter& w, const PartHealth& v) {
+                w.Value(static_cast<std::uint8_t>(v.hp.size()));  // at most sim::kMaxBodyParts
+                for (const std::uint32_t hp : v.hp) w.Value(hp);
+            },
+            [](N::NetReader& r, PartHealth& v) {
+                std::uint8_t count = 0;
+                if (!r.Value(count)) return false;
+                v.hp.resize(count);
+                return std::all_of(v.hp.begin(), v.hp.end(), [&r](std::uint32_t& hp) { return r.Value(hp); });
+            },
+            1};
 }
 N::Codec<PickupRecord> PickupCodec() {
     return {[](N::NetWriter& w, const PickupRecord& v) { w.Value(v.tick); }, [](N::NetReader& r, PickupRecord& v) { return r.Value(v.tick); },
@@ -566,7 +583,8 @@ K::SystemResult MovePlayers(K::Query<K::Read<PlayerInput>, K::Write<PlayerCombat
         const bool fellOut = sim::BelowKillHeight(rules->arena, next.feet.y);
         if (damage == 0 && !fellOut) return;
         PlayerCombat after = combat.Read();
-        after.hp = fellOut ? 0 : after.hp - std::min(damage, after.hp);
+        // The landing meets no part: it takes from the whole.
+        after.hp = fellOut ? 0 : sim::Hurt({.hp = after.hp}, nullptr, damage).left.hp;
         if (after.hp == 0) Die(after, WieldedBy(*rules, active, held, items, id), timings, rules->tables.death, now, StepNanos(*time));
         combat.Get() = after;
     });
@@ -733,6 +751,7 @@ K::SystemResult RemoveEmptyStacks(K::Query<K::Read<Stack>> stacks, K::Despawn de
 
 K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>, K::Write<ShotRecord>, K::Write<HitLog>> players,
                            K::Query<K::Write<N::DiffHistory<HitLog>>> hitHistories,
+                           K::Query<K::Write<PartHealth>> partHealths,
                            K::Query<K::Read<PlayerMotion>, K::Read<Owner>> motions, ActiveQuery active, HeldQuery held, ItemQuery items,
                            K::Query<K::Write<WeaponTiming>> timings, Walls walls, K::Query<K::Read<Shootable>> shootable,
                            K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time, K::Local<character::KeptPoser> kept,
@@ -766,30 +785,28 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
             const PlayerBody& targetBody = *players.Get<PlayerBody>(target);
             const PlayerMotion* motion = motions.Get<PlayerMotion>(target);
             if (motion == nullptr) continue;  // not seated by SeatPlayers: not in the match
-            // The shapes on the target's bones in this step's pose (port inventory PV2): its nearest shape counts; at
-            // one distance the higher part.
-            const auto& rig = *rules->character;
-            const std::optional<Wielded> targetWeapon = WieldedBy(*rules, active, held, items, target);
-            const sim::AnimationInput input =
-                AnimationInputOf(*motions.Get<Owner>(target), targetBody, targetCombat, *players.Get<HitLog>(target),
-                                 ReloadOf(targetWeapon, targetWeapon ? timings.Get<WeaponTiming>(targetWeapon->state) : nullptr), now,
-                                 StepNanos(*time), ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));
+            // The shapes of the target's kind, on its bones in this step's pose (port inventory PV2) when it has any.
+            const CharacterKind kind = KindOf(*rules, target);
             std::vector<Math::Matrix4> modelSpace;
-            character::BodyPoser& poser = character::PoserFor(*kept, rules->character);
-            // The fades as AnimatePlayers left them, on a copy: a shot judged on the pose moves nothing.
-            *judged = motion->fades;
-            character::ResolveBody(rig, motion->locomotion, input, *judged, poser);
-            character::PoseBody(rig, poser, modelSpace);
-            std::optional<sim::PlayerHitCandidate> nearest;
-            for (const character::HitShape& shape : character::PlaceHitShapes(rig, modelSpace, targetBody.feet, targetBody.yaw)) {
-                const auto hit = P::CastRay(P::Shape{P::Capsule{shape.a, shape.b, shape.radius}}, P::Pose{}, ray, range);
-                if (!hit) continue;
-                if (!nearest || hit->t < nearest->distance ||
-                    (hit->t == nearest->distance && sim::PartRank(shape.part) > sim::PartRank(nearest->part))) {
-                    nearest = sim::PlayerHitCandidate{target, hit->t, shape.part};
-                }
+            std::optional<character::PosedBody> posed;
+            if (kind.rig) {
+                const std::optional<Wielded> targetWeapon = WieldedBy(*rules, active, held, items, target);
+                const sim::AnimationInput input =
+                    AnimationInputOf(*motions.Get<Owner>(target), targetBody, targetCombat, *players.Get<HitLog>(target),
+                                     ReloadOf(targetWeapon, targetWeapon ? timings.Get<WeaponTiming>(targetWeapon->state) : nullptr), now,
+                                     StepNanos(*time), ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));
+                character::BodyPoser& poser = character::PoserFor(*kept, kind.rig);
+                // The fades as AnimatePlayers left them, on a copy: a shot judged on the pose moves nothing.
+                *judged = motion->fades;
+                character::ResolveBody(*kind.rig, motion->locomotion, input, *judged, poser);
+                character::PoseBody(*kind.rig, poser, modelSpace);
+                posed.emplace(character::PosedBody{*kind.rig, modelSpace});
             }
-            if (nearest) candidates.push_back(*nearest);
+            const std::vector<character::HitShape> shapes =
+                character::PlaceHitShapes(kind.shapes, posed ? &*posed : nullptr, targetBody.feet, targetBody.yaw);
+            if (const auto met = StrikeBody(shapes, kind.parts, ray, range, world ? std::optional<float>(world->distance) : std::nullopt)) {
+                candidates.push_back(sim::PlayerHitCandidate{target, met->distance, met->part});
+            }
         }
         const sim::ShotOutcome outcome = sim::ChooseShotOutcome(world, candidates, range);
         ShotRecord record;
@@ -804,8 +821,16 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
             const K::EntityId target = record.target;
             auto targetCombat = players.GetMut<PlayerCombat>(target);
             // The part's share is the target's: how much its body takes there (its final values).
-            record.damage = sim::ShotDamage(weapon->rules, FinalCharacterStats(view, target), outcome.part, targetCombat.Read().hp);
-            targetCombat->hp -= record.damage;
+            const std::optional<sim::BodyPart> part = FinalBodyPart(view, target, outcome.part);
+            GYO_ASSERT(part && "the struck part is one of its kind's (StrikeBody)");
+            const std::size_t own = sim::IndexOf(outcome.part);
+            auto partHealth = partHealths.GetMut<PartHealth>(target);
+            GYO_ASSERT((!part->maximumHp || partHealth) && "a character with a part of its own HP is spawned with PartHealth");
+            const sim::HitPoints before{targetCombat.Read().hp, part->maximumHp ? partHealth.Read().hp[own] : 0};
+            const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon->rules, *part));
+            record.damage = hurt.damage;
+            targetCombat->hp = hurt.left.hp;
+            if (hurt.left.partHp != before.partHp) partHealth->hp[own] = hurt.left.partHp;
             (void)N::ApplyDiff(players.GetMut<HitLog>(target), hitHistories.GetMut<N::DiffHistory<HitLog>>(target),
                                HitLog::Diff{HitLog::Diff::Op::Add, Hit{now, shooter, outcome.part}});
             if (targetCombat.Read().hp == 0) {
@@ -891,7 +916,7 @@ PlayerCombat FreshCombat(const sim::CharacterStats& stats, const std::uint32_t l
 // its items: each weapon's magazine full (no rounds taken from its stacks) and its timing cleared (its default weapon's
 // too, on the player), and ActiveItem on the first slot that holds a weapon (0: none, its default weapon).
 K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCombat>, K::Write<HitLog>> players,
-                               K::Query<K::Write<N::DiffHistory<HitLog>>> hitHistories,
+                               K::Query<K::Write<N::DiffHistory<HitLog>>> hitHistories, K::Query<K::Write<PartHealth>> partHealths,
                                K::Query<K::Write<ActiveItem>> active, HeldQuery held, ItemQuery items,
                                K::Query<K::Write<Magazine>> magazines, K::Query<K::Write<WeaponTiming>> timings, Walls walls,
                                K::Res<GameRules> rules, K::Res<WT::Tick> tick) {
@@ -921,6 +946,9 @@ K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCom
         fresh.shots = shots;
         fresh.lastDryTick = lastDry;
         *players.GetMut<PlayerCombat>(id) = fresh;
+        if (auto parts = partHealths.GetMut<PartHealth>(id)) {
+            if (std::optional<PartHealth> whole = WholePartHealth(view, id)) parts.Get() = std::move(*whole);
+        }
         (void)N::ApplyDiff(players.GetMut<HitLog>(id), hitHistories.GetMut<N::DiffHistory<HitLog>>(id), HitLog::Diff{HitLog::Diff::Op::Clear, Hit{}});
         if (auto own = timings.GetMut<WeaponTiming>(id); own && !(own.Read() == WeaponTiming{})) own.Get() = WeaponTiming{};
         std::vector<std::pair<std::uint32_t, Item>> holding;
@@ -951,6 +979,12 @@ using PlayerSpawn = K::Spawn<PlayerBundle>;
 // Spawns a player from what it starts from, with an id from the World's allotter.
 Base::Result<K::EntityId, K::KernelError> SpawnPlayer(PlayerSpawn& spawn, const PlayerStart& start) {
     return std::apply([&](auto&&... parts) { return spawn.New(std::move(parts)...); }, PlayerParts(start));
+}
+
+// The parts' own HP of a character just spawned, in the same System (no step sees one without the other).
+template <class Commands>
+void InsertPartHealth(const GameRules& rules, const K::EntityId id, Commands& commands) {
+    if (std::optional<PartHealth> whole = WholePartHealth(rules, id)) commands.Insert(id, std::move(*whole));
 }
 
 using ItemSpawn = K::Spawn<K::Bundle<Item, ItemIn>>;
@@ -1214,6 +1248,7 @@ Base::Result<K::EntityId, K::KernelError> SpawnSeated(const K::EntityId peer, co
     combat.lifeTick = tick;
     auto id = SpawnPlayer(spawn, {.body = body, .combat = combat, .user = user, .active = plan ? plan->active : ActiveItem::Holding(0)});
     if (!id) return Base::Err(std::move(id).error());
+    InsertPartHealth(rules, *id, controls);
     if (auto items = SpawnCarried(plan, *id, spawnItem, controls); !items) return Base::Err(std::move(items).error());
     controls.Insert(peer, N::PeerControls{*id});
     living.push_back(body);
@@ -1239,7 +1274,7 @@ K::SystemResult SeatPlayers(K::MessageReader<N::PeerConnected> connected, K::Mes
                             K::Res<MatchSeats> seats, K::ResMut<N::NetWorldLink> link, K::ResMut<SeatedPlayers> seated,
                             K::Res<WT::Tick> tick, K::Res<O::WorldGeneration> generation, K::ResMut<CarriedAtEntry> carried,
                             PlayerSpawn spawn, ItemSpawn spawnItem, K::Query<K::Write<PlayerInput>> inputs,
-                            K::CommandsFor<K::Inserts<N::PeerControls, WeaponTiming, Magazine, Stack>, K::Removes<N::PeerControls>> controls) {
+                            K::CommandsFor<K::Inserts<N::PeerControls, WeaponTiming, Magazine, Stack, PartHealth>, K::Removes<N::PeerControls>> controls) {
     // No walls yet: the connections wait, unread. This System runs every frame, so its readers' cursors exist from the
     // first frame and hold the records (a reader that has never run holds none: a mount condition would lose them).
     if (generation->Generating()) return {};
@@ -1346,7 +1381,7 @@ K::SystemResult SeatHandedIn(K::Query<K::Read<Owner>, K::Read<PlayerBody>, K::Re
                              K::ResMut<SeatedPlayers> seated, K::Res<MatchSeats> seats, K::Res<WT::Tick> tick, K::Res<WT::FixedTime> fixed,
                              K::ResMut<CarriedAtEntry> carried, K::MessageWriter<CarriedReceived> receipts, PlayerSpawn spawn,
                              ItemSpawn spawnItem,
-                             K::CommandsFor<K::Inserts<N::PeerControls, WeaponTiming, Magazine, Stack>, K::Removes<N::PeerControls>> controls) {
+                             K::CommandsFor<K::Inserts<N::PeerControls, WeaponTiming, Magazine, Stack, PartHealth>, K::Removes<N::PeerControls>> controls) {
     if (seated.Read().waiting.empty()) return {};
     SeatedPlayers& state = seated.Get();
     std::vector<PlayerBody> living;
@@ -1716,7 +1751,7 @@ K::SystemResult ShowPlayers(K::Query<K::Read<N::PeerControls>> controlling, K::Q
 // player's randomness is not decision data two ends must agree on). It holds a PlayerInput the World writes itself.
 K::SystemResult SpawnLocalPlayer(K::Query<K::Read<Owner>> players, K::Res<LocalUser> user, K::Res<LocalSpawn> chosen,
                                  K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::ResMut<CarriedAtEntry> carried, PlayerSpawn spawn, ItemSpawn spawnItem,
-                                 K::CommandsFor<K::Inserts<WeaponTiming, Magazine, Stack>, K::Removes<>> commands) {
+                                 K::CommandsFor<K::Inserts<WeaponTiming, Magazine, Stack, PartHealth>, K::Removes<>> commands) {
     bool there = false;
     players.ForEach([&](K::EntityId, const Owner& owner) { there = there || owner.userId == user->userId; });
     if (there) return {};
@@ -1728,6 +1763,7 @@ K::SystemResult SpawnLocalPlayer(K::Query<K::Read<Owner>> players, K::Res<LocalU
     auto id = SpawnPlayer(spawn, {.body = BodyAt(point), .combat = combat, .user = user->userId,
                                   .active = plan ? plan->active : ActiveItem::Holding(0)});
     if (!id) return Base::Err(std::move(id).error());
+    InsertPartHealth(*rules, *id, commands);
     return SpawnCarried(plan, *id, spawnItem, commands);
 }
 
@@ -2439,6 +2475,11 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         setup.CarryOver<KnownLegs>("KnownLegs");
         r.AddSystem<&FollowWorldLeg>(FrameSystem("FollowWorldLeg", update, N::OnClient()));
     }
+    // The parts' own HP (limb-damage-data declaration 4.3): written only at the authority, by the Systems that write the
+    // ShotRecord and the HitLog, and rolled back as those are; after every other registration, so their authority numbers
+    // and wire ids stay.
+    A::AuthorityEntry(setup).Component<PartHealth>("PartHealth");
+    if (networked) N::NetEntry(setup).Replicate<PartHealth>("PartHealth", PartHealthCodec());
 
     setup.Prepare([options, end](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         const sim::ArenaContent& arena = options.content->arenas[options.arena];
