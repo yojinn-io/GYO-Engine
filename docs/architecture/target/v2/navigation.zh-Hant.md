@@ -88,7 +88,7 @@ const auto path = Navigation::FindPath(mesh, search, feet, goal, {.reach = {0.5F
 | `reach` 內沒有可走面 | 錯誤 `StartNotWalkable`、`GoalNotWalkable` |
 | 座標或範圍不是有限值、範圍是負的 | 錯誤 `InvalidQuery` |
 
-- `reach`（水平、垂直各幾公尺）由呼叫的人給，Module 不猜；預設 0，也就是點要在面上。**跨過台階的多邊形，面的高度是頂點之間的內插**，和腳下的地面會差一些，所以垂直範圍要給（第 2 批加上真正的高度）。`NearestPoint` 單獨問同一件事，範圍內沒有就回空值。
+- `reach`（水平、垂直各幾公尺）由呼叫的人給，Module 不猜；預設 0，也就是點要剛好在面上，捨入後幾乎都不是，所以實際使用都要給：水平一點點，垂直至少身體的 `max_step`。**跨過台階的多邊形，面的高度是頂點之間的內插**，和腳下的地面會差一些，所以垂直範圍要給（第 2 批加上真正的高度）。`NearestPoint` 單獨問同一件事，範圍內沒有就回空值。
 - `points` 第一個是面上的起點，之後是每個轉角與終點；終點和起點相同時只有一個點。
 - A* 進入下一片的點取「共用的邊上離上一個點最近的點」，所以路不保證最短。差多少由工具的測試量（第 4.4 節）。
 - `NavMesh` 不可變，幾個執行緒同時問都可以。平手時依多邊形編號。
@@ -110,10 +110,12 @@ const auto path = Navigation::FindPath(mesh, search, feet, goal, {.reach = {0.5F
 
 ```text
 voxel_map_editor bake-nav   <地圖目錄> <設定> <身體表> <nav 目錄>
-voxel_map_editor verify-nav <地圖目錄> <設定> <身體表> <nav 目錄>    過期時結束碼 4，列出原因
+voxel_map_editor verify-nav <地圖目錄> <設定> <身體表> <nav 目錄>    過期時結束碼 4，列出原因；讀不懂的格式（舊版）是錯誤，結束碼 1
 ```
 
 `verify-nav` 比對地圖、設定與身體表的雜湊和工具的版本，再把資料讀回一次；它**不重烘**，因為 Recast 內用到 `qsort`，不同平台的輸出不保證位元相同。改了烘焙的程式而結果會變時，`kNavBuildVersion` 要加一。
+
+`bake-nav` 寫完新的塊與索引後，刪掉只有舊索引列出的塊並印出。只刪檔名是 `tiles/t_<x>_<z>_<16 位十六進位>.json` 的；舊索引是讀不懂的舊版時也一樣。
 
 地圖超過一個 region、水平超過 4096 格或垂直超過 8190 格時回錯。
 
@@ -131,10 +133,10 @@ Recast 依半徑退開的做法有兩個缺口：凸角的斜方向退得不夠�
 
 - 官方 v1.6.0，建置時從 GitHub 下載，釘 commit 與 SHA-256；沒有選到時不下載。Recast 的型別只在 `src/adapters/recast/`。
 - 它沒有 World 的單位，產品選不到（`library_only`）。連它的工具在自己的 CMake 用 `gyo_request_plugins(recast)` 要求它。
-- **不交出錯的面**：切完後，每個 region 的多邊形面積要等於它的格數；多邊形階段的 warning 也當失敗。所以依序：
+- **不交出錯的面**：切完後，每個 region 的多邊形面積要等於它的格數，相連的格子在面上也要走得到（兩個 region 的角高度差太多時，Recast 不給它們共用的邊）；多邊形階段的 warning 也當失敗。所以依序：
   1. 先用 Recast 慣用的 watershed 分區。它的 region 會圍住洞，而 Recast 算洞的面積時把一格的洞捨成 0，那一格就被補回面上（`RecastContour.cpp:462`、`:1022`）。
   2. 核對不過，整塊改用 monotone 重切：它的 region 圍不出洞。代價是片又長又窄，路徑可能較長，內插的高度也離地面較遠，所以不當第一選擇。
-  3. 還是不過就回錯。
+  3. 還是不過就回錯。region 多到 Recast 編不下時也回錯：它的 monotone 分區不檢查自己的上限（每列的段數、總數 16 位元），超過會讀寫陣列外面。
 - **改用第二種時要說**：`bake-nav` 印出哪一塊、哪個位置、為什麼、作者怎麼避免；索引的 `method` 記下 `watershed` 或 `monotone`；`verify-nav` 看到不是 `watershed` 也會說。錯誤與提示的位置來自 `RecastError::where`，工具換成公尺。
 - 相鄰的 region 要給不同的 area（`DistinguishNeighbours`）：Recast 只在 area 不同的邊保留完整的邊界，同 area 的 region 之間會拉直線，切過不能走的格子。
 
