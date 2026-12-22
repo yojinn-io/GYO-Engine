@@ -138,8 +138,8 @@
    "id": "ml-trigger-any-merged",
    "what": "one merged pull request of several is enough",
    "file": "tools/merge_step.py",
-   "find": "all(int(number) in self.numbers",
-   "replace": "any(int(number) in self.numbers",
+   "find": "if set() in missing:",
+   "replace": "if any(len(names) < 2 for names in missing):",
    "command": [
     "{python}",
     "-B",
@@ -160,8 +160,8 @@
    "id": "ml-trigger-handled-listed",
    "what": "a row marked handled is listed",
    "file": "tools/merge_step.py",
-   "find": "return None if HANDLED.search(text) else [",
-   "replace": "return None if False else [",
+   "find": "trigger is None or HANDLED.search(text)",
+   "replace": "trigger is None",
    "command": [
     "{python}",
     "-B",

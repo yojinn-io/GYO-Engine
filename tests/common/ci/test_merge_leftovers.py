@@ -49,10 +49,18 @@ class LeftoversTests(unittest.TestCase):
 
     def leftovers(self, head="master"):
         code, output, _ = self.run_step(*self.rules(), "leftovers", "--master", "master", "--head", head)
-        *found, self.summary = output.splitlines()
+        *found, first, second = output.splitlines()
+        self.summary = f"{first}\n{second}"
         self.assertEqual(merge_step.VERDICT if found else 0, code, output)
         self.assertTrue(self.summary.startswith(f"leftovers: {len(found) or 'none'} at "), output)
         return found
+
+    def error(self, head="master", rules=None):
+        """What the command says when it cannot tell: one line and exit 1, never a verdict."""
+        code, output, errors = self.run_step(*(rules or self.rules()), "leftovers", "--master", "master",
+                                             "--head", head)
+        self.assertEqual((1, "", 1), (code, output, len(errors.splitlines())), errors)
+        return errors
 
     def followups(self, *triggers, lines=()):
         self.record(handoff=self.ROW.format(10), plan=[(f"item {n}", when) for n, when in enumerate(triggers)],
@@ -64,16 +72,23 @@ class LeftoversTests(unittest.TestCase):
         self.record(handoff=self.ROW.format(10))
         self.assertEqual([], self.leftovers())
 
-    def test_the_summary_counts_the_triggers_it_did_not_judge(self):
+    def test_the_summary_says_what_was_not_judged(self):
         self.repo.merge(10, {"src/a.cpp": "int b;\n"})
-        self.assertEqual([], self.followups("下一次動 x 的批", "#11 合併後", "已完成", "搬 master 之後"))
-        self.assertIn("; 2 open triggers name no pull request or batch", self.summary)
+        self.assertEqual([], self.followups("下一次動 x 的批", "等 #11", "#12 合併後，且 `v8-one` 合併後", "#10 合併後；已處理",
+                                            lines=("├─ #9 已合併｜觸發：#10 合併後",)))
+        self.assertIn(" (merges up to #10); waiting for #12, #99, v8-one\n", self.summary)
+        self.assertIn("2 triggers in no form this reads (1 of them name a pull request or batch), 2 rows marked handled",
+                      self.summary)
 
     def test_records_older_than_the_merges_are_an_error_not_a_list(self):
         old = self.repo.base
         self.repo.merge(10, {"src/a.cpp": "int b;\n"})
-        with self.assertRaisesRegex(ValueError, "does not contain master"):
-            self.leftovers(old)
+        self.assertIn("does not contain master", self.error(old))
+
+    def test_rules_from_before_the_starting_point_are_an_error_that_says_what_to_do(self):
+        self.repo.write("tools/rule_paths.json", json.dumps({}))
+        self.repo.commit("old rules")
+        self.assertIn("handoff_rows_since; give --rules tools/rule_paths.json", self.error(rules=("--root", str(self.repo.root))))
 
     def test_a_program_merge_without_its_row_is_left(self):
         self.repo.merge(10, {"src/a.cpp": "int b;\n"})
@@ -151,6 +166,10 @@ class LeftoversTests(unittest.TestCase):
         self.repo.branch_with({"src/a.cpp": "int e;\n"}, name="more（v8-one）")
         self.assertEqual([], self.leftovers(), "one still has an unmerged commit")
 
+    def test_one_item_of_a_row_that_has_come_is_enough(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        self.assertEqual(1, len(self.followups("(1) #10 合併後；(2) #11 合併後")))
+
     def test_a_struck_item_is_not_left(self):
         self.repo.merge(10, {"src/a.cpp": "int b;\n"})
         self.record(handoff=self.ROW.format(10), plan=[("~~gone~~", "#10 合併後")])
@@ -174,19 +193,16 @@ class LeftoversTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.repo.write(plan, text)
                 self.repo.commit("plan")
-                with self.assertRaises(ValueError):
-                    self.leftovers()
+                self.error()
 
         self.record(plan=[], lines=["├─ no line has a trigger"])
-        with self.assertRaises(ValueError):
-            self.leftovers()
+        self.error()
 
     def test_a_missing_document_is_an_error_not_a_pass(self):
         for name in ("HANDOFF.md", "rebuild-batch-plan.zh-Hant.md", "feature-lines.zh-Hant.md"):
             with self.subTest(name=name):
                 head = self.repo.branch_with({self.V2 + name: None}, name="without-" + name)
-                with self.assertRaises(ValueError):
-                    self.leftovers(head)
+                self.error(head)
 
     def test_rule_class_shows_the_leftovers_and_keeps_its_verdict(self):
         self.repo.merge(10, {"docs/d.md": "<!-- batch: v8-done -->\n"})
@@ -198,6 +214,15 @@ class LeftoversTests(unittest.TestCase):
                 own, _, owed = output.partition("owed from earlier merges, not about this change")
                 self.assertIn("rule-class", own)
                 self.assertIn("\n  v8-done: ", owed)
+
+    def test_rule_class_on_a_checkout_behind_the_base_reads_the_records_of_the_base(self):
+        behind = self.repo.base
+        self.repo.merge(10, {"docs/d.md": "<!-- batch: v8-done -->\n"})
+        head = self.repo.branch_with({"src/a.cpp": "x\n"})
+        git(self.repo.root, "switch", "-q", "--detach", behind)
+        code, output, _ = self.run_step(*self.rules(), "rule-class", "--base", "master", "--head", head)
+        self.assertEqual(0, code)
+        self.assertIn("\n  v8-done: ", output)
 
     def test_leftovers_that_cannot_be_read_do_not_change_the_rule_class_verdict(self):
         self.repo.write(self.V2 + "rebuild-batch-plan.zh-Hant.md", "# plan\n")
