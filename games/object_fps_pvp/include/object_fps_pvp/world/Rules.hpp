@@ -30,7 +30,7 @@
 // connection ended), harm (sim/HarmRules.hpp, neither; none: the players are hurt), teammates
 // (sim/TeammateRules.hpp, neither; none: a player's shot hurts another) and departure (sim/DepartureRules.hpp,
 // neither; none: the players set off together) and search (sim/SearchRules.hpp, both: how a player searches a holder that
-// is no player). The weapons
+// is no player) and time_limit (sim/TimeLimitRules.hpp, neither; none: a leg has no limit). The weapons
 // and the items are the game's content (sim/WeaponRules.hpp, sim/ItemDefinition.hpp), the same in every match, and go
 // into every rules digest. The arena a match plays adapts to the rules: it decides none of them (arena-rules-split
 // declaration).
@@ -46,6 +46,7 @@
 #include "object_fps_pvp/sim/SearchRules.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/TeammateRules.hpp"
+#include "object_fps_pvp/sim/TimeLimitRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 
@@ -109,6 +110,7 @@ struct RuleTables final {
     sim::TeammateRules teammates;
     sim::DepartureRules departure;
     sim::SearchRules search;
+    sim::TimeLimitRules timeLimit;
 };
 
 // Which end's rules a World plays: the solo end (a Local World) or the multiplayer end (the Match, a Client).
