@@ -5,6 +5,7 @@ import datetime
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -101,6 +102,24 @@ class CheckSeconds(unittest.TestCase):
         self.assertEqual(result.status, "passed")
         self.assertEqual(result.build_seconds, 0.0)
         self.assertGreaterEqual(result.test_seconds, 0.05)
+
+    def test_the_next_command_runs_only_when_the_first_passed(self):
+        ran = []
+        outcomes = {"one": ("passed", "1", 1.0), "two": ("failed", "2", 2.0), "three": ("passed", "3", 4.0)}
+
+        def timed(command, timeout):
+            ran.append(command[0])
+            return outcomes[command[0]]
+
+        with mock.patch.object(run_mutations, "timed", timed):
+            result = run_mutations.check({"id": "m", "command": ["one"], "then": [["two"], ["three"]]}, Path("."),
+                                         "cmake")
+        self.assertEqual(ran, ["one", "two"])
+        self.assertEqual(result, run_mutations.Check("failed", "2", 0.0, 3.0))
+
+    def test_a_check_that_runs_more_commands_has_a_baseline_of_its_own(self):
+        one = {"id": "a", "command": ["x"]}
+        self.assertNotEqual(run_mutations.check_key(one), run_mutations.check_key({**one, "then": [["y"]]}))
 
     def test_a_target_build_and_its_test_are_timed_apart(self):
         steps = iter([("passed", "built", 3.0), ("failed", "tested", 7.0)])
@@ -200,6 +219,74 @@ class PlatformName(unittest.TestCase):
                 self.assertEqual(run_mutations.platform_name(), name)
 
 
+class CleanCheckout(unittest.TestCase):
+    """The runner in a repository of its own: a result is the head's only when the checkout was the head's."""
+
+    CHECK = """import pathlib, subprocess, sys
+LEFT = 0
+MOVED = 0
+FAILS = 0
+if LEFT:
+    pathlib.Path("left.txt").write_text("")
+if MOVED:
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "2"],
+                   check=True)
+sys.exit("wrong" if FAILS or LEFT or MOVED else 0)
+"""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.out = Path(directory.name) / "out"
+        self.root = Path(directory.name) / "repository"
+        self.root.mkdir()
+        (self.root / "check.py").write_text(self.CHECK, encoding="utf-8")
+        (self.root / ".gitignore").write_text("build/\n", encoding="utf-8")
+        (self.root / "build").mkdir()
+        (self.root / "build" / "CMakeCache.txt").write_text("", encoding="utf-8")
+        for arguments in (["init", "-q"], ["add", "-A"],
+                          ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "1"]):
+            subprocess.run(["git", "-C", str(self.root), *arguments], check=True)
+
+    def clean(self, *names):
+        """[clean] of the ledger lines of one mutant per name, which sets that variable of check.py to 1."""
+        mutants = [{"id": n, "file": "check.py", "find": f"{n} = 0", "replace": f"{n} = 1", "expect": "wrong",
+                    "command": ["{python}", "check.py"]} for n in names]
+        self.out.mkdir(exist_ok=True)
+        (self.out / "mutations.json").write_text(json.dumps({"mutants": mutants}), encoding="utf-8")
+        ledger, text = self.out / "l.jsonl", io.StringIO()
+        with mock.patch.object(run_mutations, "REPOSITORY", self.root), redirect_stdout(text), \
+                mock.patch.object(sys, "argv", ["run_mutations.py", "--build-dir", "build", "--catalog",
+                                                str(self.out / "mutations.json"), "--ledger", str(ledger)]):
+            self.assertEqual(run_mutations.main(), 0)
+        self.text = text.getvalue()
+        return [line.get("clean", "no such field") for line in records(ledger)]
+
+    def test_a_result_of_the_committed_head_is_clean(self):
+        self.assertEqual(self.clean("FAILS"), [True])
+        self.assertNotIn("uncommitted", self.text)
+
+    def test_an_uncommitted_change_is_not_clean(self):
+        (self.root / "check.py").write_text(self.CHECK + "# more\n", encoding="utf-8")
+        self.assertEqual(self.clean("FAILS"), [False])
+        self.assertIn("uncommitted", self.text)
+
+    def test_a_file_not_added_is_not_clean(self):
+        (self.root / "new.py").write_text("", encoding="utf-8")
+        self.assertEqual(self.clean("FAILS"), [False])
+
+    def test_a_change_made_during_the_run_is_not_clean(self):
+        # The change comes while LEFT is checked: neither its result nor a later one is the head's.
+        self.assertEqual(self.clean("FAILS", "LEFT", "FAILS"), [True, False, False])
+
+    def test_a_head_that_moved_during_the_run_is_not_clean(self):
+        self.assertEqual(self.clean("FAILS", "MOVED", "FAILS"), [True, False, False])
+
+    def test_without_git_it_is_not_known(self):
+        with mock.patch.object(run_mutations, "git_line", lambda *a: None):
+            self.assertEqual(self.clean("FAILS"), [None])
+
+
 class MainWritesTheLedger(unittest.TestCase):
     def test_every_mutant_run_is_one_line_with_the_runners_own_outcome(self):
         passes = ["{python}", "-c", ""]
@@ -258,12 +345,43 @@ class MainWritesTheLedger(unittest.TestCase):
         self.assertEqual({line["catalog"] for line in lines}, {"auto"})
 
     def test_a_selection_file_runs_what_it_chose_for_this_catalog_and_nothing_is_selected_again(self):
-        chosen = {"base": "b" * 40, "head": "h" * 40, "run": {"auto": ["b"], "other/mutations.json": ["a"]},
-                  "reasons": [{"catalog": "auto", "id": "b", "value": ["auto: f.cpp:3 relational"]},
-                              {"catalog": "other/mutations.json", "id": "a", "value": ["line: x:1"]}]}
+        chosen = self.chosen({"auto": ["b"], "other/mutations.json": ["a"]})
         status, lines, out = self.run_main({"name": "auto"}, "--selection", "{selection}", chosen=chosen)
         self.assertEqual([line["id"] for line in lines], ["b"])
         self.assertIn("b: selected (auto: f.cpp:3 relational)", out)
+
+    @staticmethod
+    def chosen(run, head=None):
+        """A selection file's content, made at this checkout's head: `run`, a reason for each."""
+        return {"base": "b" * 40, "head": head or run_mutations.git_line("rev-parse", "HEAD"), "run": run,
+                "reasons": [{"catalog": c, "id": i, "value": ["auto: f.cpp:3 relational"]}
+                            for c, ids in run.items() for i in ids]}
+
+    def assert_refused(self, why, *arguments, chosen=None):
+        status, lines, out = self.run_main({"name": "auto"}, *arguments, chosen=chosen)
+        self.assertEqual((status, lines), (2, []))
+        self.assertIn(why, out)
+
+    def test_a_selection_of_another_head_is_refused(self):
+        self.assert_refused("made at hhhhhhhhh", "--selection", "{selection}",
+                            chosen=self.chosen({"auto": ["b"]}, "h" * 40))
+
+    def test_a_selected_mutant_the_catalog_does_not_have_is_refused(self):
+        self.assert_refused("has no mutant gone", "--selection", "{selection}",
+                            chosen=self.chosen({"auto": ["b", "gone"]}))
+
+    def test_a_catalog_the_selection_does_not_name_is_refused(self):
+        self.assert_refused("does not name auto", "--selection", "{selection}",
+                            chosen=self.chosen({"other/mutations.json": ["a"]}))
+
+    def test_an_only_the_catalog_does_not_have_is_refused(self):
+        self.assert_refused("has no mutant gone", "--only", "a", "gone")
+
+    def test_a_catalog_whose_mutants_were_all_cut_runs_none_and_says_so(self):
+        chosen = {**self.chosen({"auto": ["b"]}), "run": {}}
+        status, lines, out = self.run_main({"name": "auto"}, "--selection", "{selection}", chosen=chosen)
+        self.assertEqual((status, lines), (0, []))
+        self.assertIn("none of auto to run", out)
 
     def test_a_selection_file_and_only_do_not_go_together(self):
         with redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \

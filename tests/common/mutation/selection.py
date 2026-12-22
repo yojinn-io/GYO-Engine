@@ -58,8 +58,8 @@ from catalogs import (CATALOG_NAME, DEFAULT_BUILD, catalogs_at, catalogs_in, def
 REPOSITORY = Path(__file__).resolve().parents[3]
 SETTINGS = Path(__file__).resolve().with_name("select.json")
 SNAPSHOT = "tests/common/mutation/history/snapshot.jsonl"
-# The catalog name of the generated mutants, in the ledger and the snapshot keys.
-AUTO = "auto"
+# The catalog name of the generated mutants, in the ledger.
+AUTO = ledger.AUTO
 # Fields of a catalog entry that say nothing about how it runs (the runner reads none of them).
 DESCRIPTIVE = ("what", "note", "ran_as")
 CXX = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inl", ".ipp", ".mm")

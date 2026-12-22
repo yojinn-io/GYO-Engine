@@ -10,7 +10,8 @@ for the --cmake executable, "{exe:NAME}" for the built executable NAME and "{bui
 for the --build-dir) runs that command from the
 repository root instead of the target's executable, for checks that are
 scripts (a source guard, or a script that drives a built probe); with a
-"target" as well, that target is built first. A mutant with "platforms" (prefixes
+"target" as well, that target is built first, and with "then" (a list of commands) as well, those run in turn while
+all before them passed: the other tests that check its file. A mutant with "platforms" (prefixes
 of sys.platform, such as "win32", "darwin", "linux") runs only there: it
 mutates code that is compiled on those platforms only, and elsewhere it is
 reported as skipped and left out of the count. A catalog with a top-level "build" (a name of
@@ -25,8 +26,10 @@ the same on Windows, Linux and macOS.
 
 Each mutant run (skipped, stale and no_case included) appends one JSON line to a ledger: the head, the catalog and
 its hash, the id, the file, the build, the platform, the outcome, the doctest test cases that failed when it was killed
-("killed_by"), and the build and test seconds. The ledger is for counting (ledger.py), never for the outcome: one that
-cannot be written is warned about and the run goes on. By default it is
+("killed_by"), the build and test seconds, and whether the checkout was exactly the head while it ran ("clean": true, false, or null
+when git does not say; only true makes it a result of the head, v8-arch-gyo2-harness-mutation-tool-fixes 7). The
+ledger is for counting (ledger.py), never for the outcome: one that cannot be written is warned about and the run
+goes on. By default it is
 build/evidence/mutation-history/<branch>/<time>-<head>.jsonl in the main checkout; --ledger names another file
 (v8-arch-gyo2-harness-mutation-ledger 4.1).
 
@@ -37,9 +40,12 @@ Usage (from the repository root):
 --catalog runs another Engine plan's catalog in the same format (default: the
 mutations.json next to this script). --selection runs the mutants of the catalog that a selection file of
 selection.py chose (it prints the command for each catalog, the generated one included), each printed with why; the
-selection is not made again. A catalog with a top-level "name" (the generated one: "auto") is recorded under that
+selection is not made again. A selection of another head, a catalog it does not name and an id (of it or of --only)
+the catalog does not have are errors: nothing would run, and "0/0 killed" would read as success. A catalog with a
+top-level "name" (the generated one: "auto") is recorded under that
 name; a mutant's "operator" and "line_sha" go to its line.
-Exit status: 0 when every selected mutant is killed, 1 otherwise, 2 on a baseline error.
+Exit status: 0 when every selected mutant is killed, 1 otherwise, 2 on a baseline error or a selection that does not
+fit the checkout.
 """
 import argparse
 import datetime
@@ -155,7 +161,8 @@ def build_mismatches(build, cache):
 
 def check_key(mutant):
     if "command" in mutant:
-        return "command|" + mutant.get("target", "") + "|" + "\0".join(mutant["command"])
+        return "command|" + mutant.get("target", "") + "|" + "\0\0".join(
+            "\0".join(command) for command in (mutant["command"], *mutant.get("then", ())))
     return mutant["target"] + "|" + mutant.get("cases", "")
 
 
@@ -201,12 +208,18 @@ def check(mutant, build_dir, cmake):
         if status != "passed":
             return Check("build_failed", output, build_seconds)
     if "command" in mutant:
-        command = [command_part(part, build_dir, cmake) for part in mutant["command"]]
+        commands = [[command_part(part, build_dir, cmake) for part in command]
+                    for command in (mutant["command"], *mutant.get("then", ()))]
     else:
-        command = [str(executable(build_dir, mutant["target"]))]
+        commands = [[str(executable(build_dir, mutant["target"]))]]
         if mutant.get("cases"):
-            command.append("-tc=" + mutant["cases"])
-    status, output, test_seconds = timed(command, mutant.get("timeout", 300))
+            commands[0].append("-tc=" + mutant["cases"])
+    test_seconds = 0.0
+    for command in commands:
+        status, output, seconds = timed(command, mutant.get("timeout", 300))
+        test_seconds = round(test_seconds + seconds, 3)
+        if status != "passed":
+            break
     return Check(status, output, build_seconds, test_seconds)
 
 
@@ -248,6 +261,21 @@ def git_line(*arguments):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def clean_at(head):
+    """Whether the checkout is exactly commit `head` (files not added count, ignored ones do not): True, False, or
+    None when git does not say."""
+    at = git_line("rev-parse", "HEAD")
+    changes = git_line("--no-optional-locks", "status", "--porcelain", "--untracked-files=normal")
+    if head is None or at is None or changes is None:
+        return None
+    return at == head and not changes
+
+
+def both_clean(before, after):
+    """clean_at over an interval, from its two ends."""
+    return False if False in (before, after) else None if None in (before, after) else True
+
+
 def platform_name():
     """linux-x64, macos-arm64, windows-x64 and the like."""
     system = {"linux": "linux", "darwin": "macos", "win32": "windows"}.get(sys.platform, sys.platform)
@@ -276,12 +304,12 @@ class Ledger:
         if self.broken:
             print("ledger: no main checkout to write it in; this run is not recorded")
 
-    def write(self, mutant, outcome, result=None):
+    def write(self, mutant, outcome, result=None, clean=None):
         if self.broken:
             return
         killed_by = (failed_cases(result.output) if outcome == "killed" and result is not None
                      and "command" not in mutant and not mutant.get("expect_build_failure") else [])
-        record = {**self.common, "id": mutant["id"], "file": mutant.get("file"), "outcome": outcome,
+        record = {**self.common, "id": mutant["id"], "file": mutant.get("file"), "outcome": outcome, "clean": clean,
                   "killed_by": killed_by,
                   "build_seconds": result.build_seconds if result else 0.0,
                   "test_seconds": result.test_seconds if result else 0.0,
@@ -304,13 +332,25 @@ def catalog_name(path):
         return path.as_posix()
 
 
-def selected(path, name):
-    """{id: reasons} of the mutants of catalog `name` that a selection file (selection.py) chose, printed with their
-    reasons (v8-arch-gyo2-harness-mutation-select 4.6, Q8-A: selected once, run as selected)."""
+class Misfit(Exception):
+    """A selection that does not fit the checkout or the catalog: running what is left of it would hide the rest."""
+
+
+def selected(path, name, head):
+    """{id: reasons} of the mutants of catalog `name` that a selection file (selection.py) made at `head` chose,
+    printed with their reasons (v8-arch-gyo2-harness-mutation-select 4.6, Q8-A: selected once, run as selected)."""
     chosen = json.loads(Path(path).read_text(encoding="utf-8"))
     reasons = {(r["catalog"], r["id"]): r["value"] for r in chosen["reasons"]}
     print(f"selection {chosen['base'][:9]}..{chosen['head'][:9]}: {path}")
+    if chosen["head"] != head:
+        raise Misfit(f"it was made at {chosen['head'][:9]}, the checkout is at {(head or 'no commit')[:9]}: "
+                     f"select again")
+    named = {catalog for catalog, _ in reasons}
+    if name not in named:
+        raise Misfit(f"it does not name {name}, only {', '.join(sorted(named)) or 'nothing'}")
     picked = {i: reasons.get((name, i), []) for i in chosen["run"].get(name, [])}
+    if not picked:
+        print(f"none of {name} to run: what it chose there was cut by the cap or keeps an earlier result")
     for identifier, why in picked.items():
         print(f"{identifier}: selected ({'; '.join(why)})")
     return picked
@@ -354,15 +394,26 @@ def main():
         head, datetime.datetime.now(datetime.timezone.utc)), {
         "head": head, "catalog": catalog.get("name") or catalog_name(catalog_path),
         "catalog_sha256": hashlib.sha256(catalog_bytes).hexdigest(), "build": name, "platform": platform_name()})
-    if args.only:
-        mutants = [m for m in mutants if m["id"] in args.only]
-    elif args.selection:
-        picked = selected(args.selection, catalog.get("name") or catalog_name(catalog_path))
-        mutants = [m for m in mutants if m["id"] in picked]
+    try:
+        wanted = args.only or None
+        if args.selection:
+            wanted = selected(args.selection, catalog.get("name") or catalog_name(catalog_path), head)
+        if wanted is not None:
+            gone = sorted(set(wanted) - {m["id"] for m in mutants})
+            if gone:
+                raise Misfit(f"{catalog_path} has no mutant {', '.join(gone)}")
+            mutants = [m for m in mutants if m["id"] in wanted]
+    except Misfit as misfit:
+        print(f"selection error: {misfit}")
+        return 2
+    clean = clean_at(head)
+    if clean is False:
+        print("warning: uncommitted changes: the results are recorded as not clean, so they are no results of the head "
+              "(not reused, not in the snapshot)")
     skipped = [m for m in mutants if m.get("platforms") and not sys.platform.startswith(tuple(m["platforms"]))]
     for mutant in skipped:
         print(f"{mutant['id']}: skipped (runs on {', '.join(mutant['platforms'])}; this is {sys.platform})")
-        ledger.write(mutant, "skipped")
+        ledger.write(mutant, "skipped", clean=clean)
     mutants = file_by_file([m for m in mutants if m not in skipped])
     for mutant in {check_key(m): m for m in mutants}.values():
         status, output, *_ = check(mutant, build_dir, args.cmake)
@@ -380,7 +431,7 @@ def main():
     for mutant in mutants:
         if mutant["id"] in unmatched:
             print(f"{mutant['id']}: no_case ({', '.join(map(repr, unmatched[mutant['id']]))} select no test case)")
-            ledger.write(mutant, "no_case")
+            ledger.write(mutant, "no_case", clean=clean)
             continue
         path = REPOSITORY / mutant["file"]
         # Bytes, so a restore is byte-identical whatever the line endings are.
@@ -389,7 +440,7 @@ def main():
             mutated = find_replace.mutate(original, mutant["find"], mutant["replace"])
         except find_replace.Stale as stale:
             print(f"{mutant['id']}: stale ({stale})")
-            ledger.write(mutant, "stale")
+            ledger.write(mutant, "stale", clean=clean)
             continue
         try:
             path.write_bytes(mutated)
@@ -406,7 +457,9 @@ def main():
         else:
             outcome = status if status != "passed" else "survived"
         print(f"{mutant['id']}: {outcome}")
-        ledger.write(mutant, outcome, result)
+        # Asked once between two mutants: the end of one check is the start of the next.
+        before, clean = clean, clean_at(head)
+        ledger.write(mutant, outcome, result, both_clean(before, clean))
     # Rebuild the restored sources so the build tree matches the checkout again.
     for target in sorted({m["target"] for m in mutants if "target" in m}):
         run([args.cmake, "--build", str(build_dir), "--target", target], 1800)
