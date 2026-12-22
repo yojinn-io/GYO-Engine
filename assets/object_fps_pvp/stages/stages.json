@@ -3,6 +3,7 @@
   "stages": [
     "training.json",
     "field.json",
-    "safehouse.json"
+    "safehouse.json",
+    "raid.json"
   ]
 }

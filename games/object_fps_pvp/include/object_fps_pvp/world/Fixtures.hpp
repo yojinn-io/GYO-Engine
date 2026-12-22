@@ -1,7 +1,8 @@
 #pragma once
 
-// What stands in a safehouse (safehouse research #414 6.1; safehouse-phase1 declaration S1-J4): the merchants, the
-// stash chests and the deploy gates, three scene kinds (world/SceneKinds.hpp) of one shape, a box standing on the
+// What stands in a safehouse (safehouse research #414 6.1; safehouse-phase1 declaration S1-J4) -- the merchants, the
+// stash chests and the deploy gates -- and a map's extraction points (pvp-extraction-loop declaration 2.1: what using one
+// does is world/RoundEnd.hpp), four scene kinds (world/SceneKinds.hpp) of one shape, a box standing on the
 // floor that a player's view meets (Interactable, a collider among the walls). Both ends put them before the first
 // frame from the same scene. What a merchant or a chest opens is the Client's page (S3, S4: not the Match's, as
 // opening a page changes no decision data); a gate is the leg's way out (S1-J5):
@@ -66,6 +67,12 @@ struct DeployGate final {
 };
 void HashValue(K::Hasher&, const DeployGate&);
 
+// An extraction point: its box. A player that uses it is out with what it carries (world/RoundEnd.hpp JudgeRounds).
+struct ExtractPoint final {
+    FixtureShape shape;
+};
+void HashValue(K::Hasher&, const ExtractPoint&);
+
 // The cutscene a Client plays when its player sets off from a gate (cutscene product-deploy-shot revision 3, section
 // 8.2): its timeline's asset id. Only on a gate whose data names one (none: no cutscene). The picture's, as a fixture's
 // color: not in the scene digest (the authority never uses it), not replicated (both ends put it from the scene).
@@ -96,8 +103,10 @@ inline constexpr std::size_t kMaxMerchantIdBytes = 64;
 inline constexpr const char* kMerchantsKind = "merchants";
 inline constexpr const char* kStashKind = "stash";
 inline constexpr const char* kDeployKind = "deploy";
+inline constexpr const char* kExtractsKind = "extracts";
 [[nodiscard]] SceneKind MerchantsKind();
 [[nodiscard]] SceneKind StashKind();
 [[nodiscard]] SceneKind DeployKind();
+[[nodiscard]] SceneKind ExtractsKind();
 
 } // namespace object_fps_pvp::world

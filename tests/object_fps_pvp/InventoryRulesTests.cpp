@@ -515,10 +515,15 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
     std::string error;
     const auto shipped = ParseDeathRules(ReadShipped("rules/death_rules.json"), error);
     REQUIRE_MESSAGE(shipped.has_value(), error);
-    CHECK_MESSAGE(shipped->respawnSeconds == 3.0, "[pvp-death-read]");
+    CHECK_MESSAGE(shipped->afterSeconds == 3.0, "[pvp-death-read]");
     const auto other = ParseDeathRules(R"({"version": 2, "after_death": {"respawn": {"seconds": 0.25}}, "items": {"on_death": "corpse"}})", error);
     REQUIRE_MESSAGE(other.has_value(), error);
-    CHECK_MESSAGE(other->respawnSeconds == 0.25, "[pvp-death-read]");
+    CHECK_MESSAGE(other->afterSeconds == 0.25, "[pvp-death-read]");
+    CHECK_MESSAGE(other->after == AfterDeath::Respawn, "[pvp-extract-death-read]");
+    const auto end = ParseDeathRules(R"({"version": 2, "after_death": {"end": {"seconds": 2}}, "items": {"on_death": "corpse"}})", error);
+    REQUIRE_MESSAGE(end.has_value(), error);
+    CHECK_MESSAGE(end->after == AfterDeath::End, "[pvp-extract-death-read] the round ends");
+    CHECK_MESSAGE(end->afterSeconds == 2.0, "[pvp-extract-death-read]");
     const std::string items = R"({"on_death": "keep"})";
     const auto death = [&items](const std::string& after, const std::string& version = "2") {
         return R"({"version": )" + version + R"(, "after_death": )" + after + R"(, "items": )" + items + "}";
@@ -532,6 +537,8 @@ TEST_CASE("PvP death rules: the shipped rules respawn after three seconds; each 
         {death(R"({"respawn": {"seconds": 3}, "settle": {}})"), "after_death names"},
         {death(R"({"settle": {}})"), "after_death names a way the game does not know: 'settle'"},
         {death(R"({"respawn": 3})"), "after_death.respawn"},
+        {death(R"({"respawn": {"seconds": 3}, "end": {"seconds": 3}})"), "after_death names 2 ways, not one"},
+        {death(R"({"end": {"seconds": 0}})"), "after_death.end.seconds is not a finite positive number"},
         {death(R"({"respawn": {}})"), "missing member seconds"},
         {death(R"({"respawn": {"seconds": 0}})"), "after_death.respawn.seconds is not a finite positive number"},
         {death(R"({"respawn": {"seconds": -3}})"), "after_death.respawn.seconds is not a finite positive number"},
@@ -556,7 +563,7 @@ TEST_CASE("PvP death rules: items: the shipped values, each word read, and each 
     CHECK_MESSAGE(shipped->onDeath == ItemsOnDeath::Keep, "[pvp-i4death-items-shipped] death_rules.json on_death");
     const auto training = ParseDeathRules(ReadShipped("rules/death_training.json"), error);
     REQUIRE_MESSAGE(training.has_value(), error);
-    CHECK(training->respawnSeconds == 3.0);
+    CHECK(training->afterSeconds == 3.0);
     CHECK_MESSAGE(training->onDeath == ItemsOnDeath::Corpse, "[pvp-i4death-items-shipped] death_training.json on_death");
     const auto rules = [](const std::string& items, const std::string& more = "") {
         return R"({"version": 2, "after_death": {"respawn": {"seconds": 3}}, "items": )" + items + more + "}";

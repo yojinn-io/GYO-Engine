@@ -128,8 +128,16 @@ N::Codec<CarriedOut> CarriedOutCodec() {
                 w.Value(v.request);
                 WriteRefused(w, v.refused);
                 WriteItems(w, v.items);
+                w.Value(static_cast<std::uint8_t>(v.result));
             },
-            [](N::NetReader& r, CarriedOut& v) { return r.Value(v.request) && ReadRefused(r, v.refused) && ReadItems(r, v.items); }, 2};
+            [](N::NetReader& r, CarriedOut& v) {
+                std::uint8_t result = 0;
+                if (!(r.Value(v.request) && ReadRefused(r, v.refused) && ReadItems(r, v.items) && r.Value(result))) return false;
+                if (result > static_cast<std::uint8_t>(RoundResult::Failed)) return false;
+                v.result = static_cast<RoundResult>(result);
+                return true;
+            },
+            3};
 }
 
 // Neither has a field on the wire (LeftMatch's Peer is the recipient's; a Client reads 0).

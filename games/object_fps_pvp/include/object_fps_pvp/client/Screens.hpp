@@ -83,6 +83,16 @@ struct ResumeState final {
 enum class ResumeVerdict : std::uint8_t { Ended, Retry };
 [[nodiscard]] ResumeVerdict JudgeAttemptEnd(GYO::Engine::Net::DisconnectReason reason, std::string_view detail) noexcept;
 
+// What a single player's round came to (pvp-extraction-loop declaration 2.6), for the box the game shows once the player
+// is back on a leg: how it ended, in the player's words; what the save's carried list was written with (empty: nothing was
+// taken out); the round's deaths; and whether the save was written (or why not).
+struct RoundSummary final {
+    std::string title;
+    std::vector<world::CarriedItem> items{};
+    std::uint64_t deaths = 0;
+    std::string record{};
+};
+
 // A screen to go to and what it needs.
 struct ScreenChange final {
     Screen screen = Screen::Menu;
@@ -104,8 +114,10 @@ struct ScreenChange final {
     // SoloGame, MultiGame: the stage played, by its id (the leg's); empty, or one this Client does not have: the first
     // installed one (a Match then says which it plays).
     std::string stage{};
-    // SoloGame: what the player enters carrying (the save's carried list, read by the single player's room when the
-    // stage takes it; none otherwise).
+    // SoloGame: the leg of the expedition it is (an index; its arena and stage are the leg's).
+    std::size_t leg = 0;
+    // SoloGame: what the player enters carrying (the save's carried list, read by EnterSoloGame when the stage takes it;
+    // none otherwise).
     std::vector<world::CarriedItem> carried{};
     // MultiGame: its entry. Given by a game built again for the same Match (another team rule or arena: LeaveOnEnd) and
     // by ResumeMatch (the entry it joins again); none: entering the screen makes a new one (EnterGame), whose carried
@@ -118,6 +130,8 @@ struct ScreenChange final {
     std::uint64_t deathSeen = 0;
     // ResumeMatch, and a MultiGame that is its attempt.
     std::optional<ResumeState> resume{};
+    // SoloGame: the round the player comes back from (none: it does not come from one).
+    std::optional<RoundSummary> round{};
 };
 
 // The Frame World's request for the next screen (written by a screen's System; the runner reads it between frames).
