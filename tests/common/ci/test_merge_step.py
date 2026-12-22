@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[3]
 for folder in ("build", "tools"):
@@ -312,6 +313,167 @@ class CatalogsTests(unittest.TestCase):
         code = self.repo.branch_with({"src/b.cpp": "int b;\n"}, name="code")
         self.install(names=("catalog_finds.py", "find_replace.py"))
         self.assertEqual(1, self.catalogs(code)[0])
+
+
+class LeftoversTests(unittest.TestCase):
+    """What card-flow 5.3 still owes after merges: a HANDOFF row, the cold store, follow-ups whose trigger has come."""
+
+    V2 = "docs/architecture/target/v2/"
+    TABLE = "# plan\n\n## 後續小事（x）\n\n| 項目 | 來源 | 什麼時候做 |\n|---|---|---|\n"
+    ROW = "| `v8-x-1222-merge-{0}` | **merged** |\n"
+
+    def setUp(self):
+        self.repo = Repository()
+        self.addCleanup(self.repo.close)
+        self.record(handoff="", plan=[], lines=[])
+        self.since = self.repo.base
+
+    def record(self, **documents):
+        """Commit on master what the main session writes: decision rows, follow-up rows, feature lines."""
+        if "handoff" in documents:
+            self.repo.write(self.V2 + "HANDOFF.md", "# H\n\n| 代號 | 內容 |\n|---|---|\n" + documents["handoff"])
+        if "plan" in documents:
+            rows = "".join(f"| {item} | source | {when} |\n" for item, when in documents["plan"])
+            self.repo.write(self.V2 + "rebuild-batch-plan.zh-Hant.md",
+                            self.TABLE + rows + "\n## 別節\n\n| other | s | #10 合併後 |\n")
+        if "lines" in documents:
+            self.repo.write(self.V2 + "feature-lines.zh-Hant.md", "".join(f"{line}\n" for line in documents["lines"]))
+        self.repo.base = self.repo.commit("records")
+
+    def run_step(self, *arguments):
+        output, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            code = merge_step.main(["--root", str(self.repo.root), *arguments])
+        return code, output.getvalue(), errors.getvalue()
+
+    def leftovers(self, head="master"):
+        code, output, _ = self.run_step("leftovers", "--master", "master", "--head", head, "--since", self.since)
+        found = [line for line in output.splitlines() if not line.startswith("leftovers: ")]
+        self.assertEqual(merge_step.VERDICT if found else 0, code, output)
+        return found
+
+    def followups(self, *triggers, lines=()):
+        self.record(handoff=self.ROW.format(10), plan=[(f"item {n}", when) for n, when in enumerate(triggers)],
+                    lines=list(lines))
+        return self.leftovers()
+
+    def test_nothing_left_passes(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        self.record(handoff=self.ROW.format(10))
+        code, output, _ = self.run_step("leftovers", "--master", "master", "--head", "master", "--since", self.since)
+        self.assertEqual(0, code, output)
+        self.assertIn("leftovers: none", output)
+
+    def test_a_program_merge_without_its_row_is_left(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        self.record(handoff=self.ROW.format(100) + "| `v8-y` | mentions merge-10 and #10 |\n")
+        found = self.leftovers()
+        self.assertEqual(1, len(found), found)
+        self.assertIn("#10: ", found[0])
+
+    def test_a_documentation_merge_needs_no_row(self):
+        self.repo.merge(10, {"docs/a.md": "b\n"})
+        self.assertEqual([], self.leftovers())
+
+    def test_merges_up_to_the_start_need_no_row(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        self.since = self.repo.base
+        self.assertEqual([], self.leftovers())
+
+    def test_a_row_in_an_archived_handoff_counts(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        self.repo.write(self.V2 + "handoff-2026-11-14_2026-12-21.zh-Hant.md", self.ROW.format(10))
+        self.repo.commit("archive")
+        self.assertEqual([], self.leftovers())
+
+    def test_the_documents_are_read_at_the_head_not_on_master(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        records = self.repo.branch_with({self.V2 + "HANDOFF.md": self.ROW.format(10)}, name="records")
+        self.assertEqual(1, len(self.leftovers()))
+        self.assertEqual([], self.leftovers(records))
+
+    def test_a_merged_batch_still_in_the_tree_is_left(self):
+        self.repo.merge(10, {"docs/d.md": "<!-- batch: v8-done -->\n# d\n", "docs/e.md": "<!-- batch: v8-done -->\n",
+                             "docs/f.md": "# f\n<!-- batch: v8-later -->\n", "docs/g.md": "<!-- spec -->\n"})
+        found = self.leftovers()
+        self.assertEqual(1, len(found), found)
+        self.assertIn("v8-done: ", found[0])
+        self.assertIn("docs/d.md docs/e.md", found[0])
+
+    def test_a_batch_with_unmerged_commits_is_still_going(self):
+        self.repo.merge(10, {"docs/d.md": "<!-- batch: v8-card -->\n"})
+        self.repo.branch_with({"src/a.cpp": "int c;\n"}, name="next（v8-card-two）")
+        self.assertEqual(1, len(self.leftovers()), "a longer code is another batch")
+        self.repo.branch_with({"src/a.cpp": "int d;\n"}, name="next（v8-card）")
+        self.assertEqual([], self.leftovers())
+
+    def test_a_follow_up_whose_pull_requests_have_merged_is_left(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        for when in ("#10 合併後", "**#10 合併後**（x）", "C 線（#10）合併時", "等別的；#10（已合併）合併後開卡",
+                     "~~搬 master 後，已完成~~ → #10 合併後"):
+            with self.subTest(when=when):
+                found = self.followups(when)
+                self.assertEqual(1, len(found), found)
+                self.assertIn("rebuild-batch-plan.zh-Hant.md:7: ", found[0])
+                self.assertIn("item 0", found[0])
+
+    def test_a_follow_up_still_waiting_or_handled_is_not_left(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        self.assertEqual([], self.followups(
+            "#11 合併後", "#10 與 #11 都合併後", "#10 合併後，且 #11 已合併", "#10 合併後，下一次動 x 的批",
+            "#10 合併後，下次動 x", "下一次動 #10 的檔", "#10 合併後；**已完成**：#10", "#10 合併後 **已處理**",
+            "已開卡：#10 合併後", "2026-12-12 開卡，#10 合併後", "搬 master 之後"))
+
+    def test_a_struck_item_is_not_left(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        self.record(handoff=self.ROW.format(10), plan=[("~~gone~~", "#10 合併後")])
+        self.assertEqual([], self.leftovers())
+
+    def test_a_cell_that_holds_a_bar_does_not_hide_the_trigger(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        self.record(handoff=self.ROW.format(10), plan=[("`a|b` and `c\\|d`", "#10 合併後")])
+        self.assertEqual(1, len(self.leftovers()))
+
+    def test_a_feature_line_is_judged_by_what_follows_its_trigger(self):
+        self.repo.merge(10, {"src/a.cpp": "int b;\n"})
+        found = self.followups(lines=("├─ 待開卡｜one｜觸發：#10 合併後", "├─ #12 已合併｜two｜觸發：#10 合併後",
+                                      "├─ three｜#10 合併後做的", "└─ four｜觸發：#11 合併後"))
+        self.assertEqual(1, len(found), found)
+        self.assertIn("feature-lines.zh-Hant.md:1: ", found[0])
+
+    def test_a_table_that_cannot_be_read_is_an_error_not_a_pass(self):
+        plan = self.V2 + "rebuild-batch-plan.zh-Hant.md"
+        for text in ("# plan\n", self.TABLE.split("|")[0], self.TABLE + "| item | #10 合併後 |\n"):
+            with self.subTest(text=text):
+                self.repo.write(plan, text)
+                self.repo.commit("plan")
+                with self.assertRaises(ValueError):
+                    self.leftovers()
+
+    def test_a_missing_document_is_an_error_not_a_pass(self):
+        for name in ("HANDOFF.md", "rebuild-batch-plan.zh-Hant.md", "feature-lines.zh-Hant.md"):
+            with self.subTest(name=name):
+                head = self.repo.branch_with({self.V2 + name: None}, name="without-" + name)
+                with self.assertRaises(ValueError):
+                    self.leftovers(head)
+
+    def test_rule_class_shows_the_leftovers_and_keeps_its_verdict(self):
+        self.repo.merge(10, {"docs/d.md": "<!-- batch: v8-done -->\n"})
+        for path, verdict in (("src/a.cpp", 0), ("AGENTS.md", merge_step.VERDICT)):
+            head = self.repo.branch_with({path: "x\n"}, name="b-" + path.replace("/", "-"))
+            with self.subTest(path=path), unittest.mock.patch.object(merge_step, "ROWS_SINCE", self.since):
+                code, output, _ = self.run_step("rule-class", "--base", "master", "--head", head)
+                self.assertEqual(verdict, code)
+                self.assertIn("v8-done: ", output)
+
+    def test_leftovers_that_cannot_be_read_do_not_change_the_rule_class_verdict(self):
+        self.repo.write(self.V2 + "rebuild-batch-plan.zh-Hant.md", "# plan\n")
+        self.repo.base = self.repo.commit("broken")
+        head = self.repo.branch_with({"src/a.cpp": "x\n"})
+        with unittest.mock.patch.object(merge_step, "ROWS_SINCE", self.since):
+            code, _, errors = self.run_step("rule-class", "--base", "master", "--head", head)
+        self.assertEqual(0, code)
+        self.assertIn("leftovers: could not be read", errors)
 
 
 if __name__ == "__main__":

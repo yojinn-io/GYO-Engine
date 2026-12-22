@@ -9,6 +9,17 @@
                 a line another pull request rewrites.
 ``cold-store``  move a finished batch's documents to the cold store (tools/cold_store.py move): the removal and the
                 index are staged for the main session to commit with the batch's HANDOFF row.
+``leftovers``   what the steps after a merge (card-flow 5.3) still owe (exit 3 when anything is): a merged pull
+                request without its HANDOFF row, a merged batch's documents still in the tree, a follow-up whose
+                trigger has come. ``rule-class``, which runs before every merge, prints them too, whatever its verdict.
+
+What ``leftovers`` cannot tell, by choice (a list with false entries stops being read):
+- It does not ask a documentation-only pull request for a row, nor any merged up to ROWS_SINCE.
+- A batch is over when a marked document of it is in the tree and no branch, local or remote, holds an unmerged
+  commit titled with its code. So a declaration merged ahead by another pull request is listed until its own branch
+  has a commit, and a batch whose branch keeps an unmerged commit is not listed.
+- A trigger is read only as "#N 合併後" or "#N 合併時", and only when every #N in that clause has merged. "The next
+  time X is touched", a name instead of a number, or an item of a row that another item marks handled is not seen.
 
 Exit 0 and 3 are verdicts; anything else (1 for an unexpected error, 2 for wrong arguments) is not.
 """
@@ -29,6 +40,20 @@ VERDICT = 3
 RULES = HERE / "rule_paths.json"
 MILESTONES = HERE / "milestones.json"
 MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) ")
+
+# #576, the first merge whose decision row is named after its pull request (merge-<N>).
+ROWS_SINCE = "1bf83d244"
+RECORDS = "docs/architecture/target/v2/"
+HANDOFF = RECORDS + "HANDOFF.md"
+HANDOFF_ARCHIVES = RECORDS + "handoff-*.md"
+FOLLOWUPS = RECORDS + "rebuild-batch-plan.zh-Hant.md"
+FOLLOWUPS_HEADING = "## 後續小事"
+FEATURE_LINES = RECORDS + "feature-lines.zh-Hant.md"
+FEATURE_TRIGGER = "觸發："
+BATCH_MARKER = re.compile(r"<!-- batch: (\S+) -->\s*")
+# "#N 合併後，下一次動 X" waits for a second condition no program can read.
+AFTER_MERGE = re.compile(r"#\d+[^#；。，]{0,12}合併[後時](?!，(?:下一次|下次))")
+HANDLED = re.compile(r"已(?:完成|處理|做|開卡)|做完|\d{4}-\d\d-\d\d[^；。]{0,8}(?:開卡|另開|完成)")
 
 
 def git(root: Path, *arguments: str) -> str:
@@ -135,6 +160,94 @@ def milestone_due(root: Path, head: str, milestones: dict, every: int) -> tuple[
     return len(merged) >= every, summary
 
 
+def document(root: Path, revision: str, path: str) -> str:
+    """A record the leftovers are judged from; without it nothing can be said, which is not the same as none left."""
+    text = show(root, revision, path)
+    if text is None:
+        raise ValueError(f"{path} is not at {revision}")
+    return text
+
+
+def cells(row: str) -> list[str]:
+    return [cell.strip() for cell in re.split(r"(?<!\\)\|", row.strip().removeprefix("|").removesuffix("|"))]
+
+
+def missing_rows(root: Path, since: str, master: str, head: str) -> list[str]:
+    archives = [path for path in git(root, "ls-tree", "--name-only", head, RECORDS).splitlines()
+                if fnmatch.fnmatchcase(path, HANDOFF_ARCHIVES)]
+    rows = [cells(line)[0] for path in (HANDOFF, *archives) for line in document(root, head, path).splitlines()
+            if line.startswith("|")]
+    return [f"#{number}: no HANDOFF row (a decision named ...-merge-{number})"
+            for number in code_merges(root, since, master)
+            if not any(re.search(rf"merge-{number}(?!\d)", row) for row in rows)]
+
+
+def warm_batches(root: Path, master: str, head: str) -> list[str]:
+    marked: dict[str, list[str]] = {}
+    listing = subprocess.run(["git", "grep", "-z", "-n", "--full-name", "-I", "-e", "^<!-- batch: ", head, "--", "*.md"],
+                             cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if listing.returncode not in (0, 1):  # 1: no match at all
+        raise ValueError(f"git grep: {listing.stderr.strip()}")
+    for record in listing.stdout.split("\n"):
+        if record:
+            name, number, text = record.split("\0", 2)
+            marker = BATCH_MARKER.fullmatch(text)
+            if number == "1" and marker:
+                marked.setdefault(marker[1], []).append(name.removeprefix(f"{head}:"))
+    unmerged = git(root, "log", "--format=%s", head, "--branches", "--remotes", "--not", master)
+    return [f"{batch}: merged, not in the cold store: {' '.join(paths)}" for batch, paths in sorted(marked.items())
+            if f"（{batch}）" not in unmerged]
+
+
+def trigger_has_come(trigger: str, merged: set[int]) -> bool:
+    text = re.sub(r"~~.*?~~", "", trigger).replace("*", "")
+    if HANDLED.search(text):
+        return False
+    return any(AFTER_MERGE.search(clause) and merged.issuperset(map(int, re.findall(r"#(\d+)", clause)))
+               for clause in re.split("[；。]", text))
+
+
+def followups(root: Path, head: str) -> list[tuple[str, str, str]]:
+    """(where, item, trigger) of every open row of the follow-up table and every feature line with a trigger."""
+    found, inside, rows = [], False, 0
+    for number, line in enumerate(document(root, head, FOLLOWUPS).splitlines(), 1):
+        if line.startswith("## "):
+            inside = line.startswith(FOLLOWUPS_HEADING)
+        elif inside and line.startswith("|"):
+            row = cells(line)
+            rows += 1
+            if len(row) < 3:
+                raise ValueError(f"{FOLLOWUPS}:{number}: not a row of item, source and when")
+            if not row[0].startswith("~~"):
+                # The last cell: an item's code may hold a bar.
+                found.append((f"{FOLLOWUPS}:{number}", row[0], row[-1]))
+    if not rows:
+        raise ValueError(f"{FOLLOWUPS}: no table under {FOLLOWUPS_HEADING}")
+    for number, line in enumerate(document(root, head, FEATURE_LINES).splitlines(), 1):
+        item, separator, trigger = line.partition(FEATURE_TRIGGER)
+        if separator and "已合併" not in item:
+            found.append((f"{FEATURE_LINES}:{number}", item, trigger))
+    return found
+
+
+def ripe_followups(root: Path, master: str, head: str) -> list[str]:
+    merged = {int(match[1]) for subject in git(root, "log", "--merges", "--format=%s", master).splitlines()
+              if (match := MERGE_SUBJECT.match(subject))}
+    return [f"{where}: its trigger has come: {item.replace('*', '').strip(' │├└─')[:60]}" for where, item, trigger in followups(root, head)
+            if trigger_has_come(trigger, merged)]
+
+
+def leftovers(root: Path, since: str, master: str, head: str) -> list[str]:
+    return [*missing_rows(root, since, master, head), *warm_batches(root, master, head),
+            *ripe_followups(root, master, head)]
+
+
+def print_leftovers(found: list[str], head: str) -> None:
+    for item in found:
+        print(item)
+    print(f"leftovers: {len(found) or 'none'} (documents at {head})")
+
+
 def read_json(path: Path) -> dict:
     return json.loads(path.read_text("utf-8"))
 
@@ -160,6 +273,11 @@ def run_rule_class(root: Path, arguments) -> int:
               " loosened makes it rule-class):")
         for item in review:
             print(f"  {item}")
+    # Shown here because this step cannot be skipped, while the one that lists them after a merge can be forgotten.
+    try:
+        print_leftovers(leftovers(root, ROWS_SINCE, arguments.base, "HEAD"), "HEAD")
+    except Exception as error:  # Whatever fails here, the verdict above stands.
+        print(f"leftovers: could not be read: {error}", file=sys.stderr)
     return VERDICT if reasons else 0
 
 
@@ -197,6 +315,12 @@ def run_cold_store(root: Path, arguments) -> int:
     return 1 if subprocess.run([sys.executable, str(store), "move", *arguments.batches], cwd=root).returncode else 0
 
 
+def run_leftovers(root: Path, arguments) -> int:
+    found = leftovers(root, arguments.since, arguments.master, arguments.head)
+    print_leftovers(found, arguments.head)
+    return VERDICT if found else 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=HERE.parent)
@@ -218,6 +342,12 @@ def main(argv=None) -> int:
     cold = commands.add_parser("cold-store")
     cold.add_argument("batches", nargs="+", metavar="batch")
     cold.set_defaults(run=run_cold_store)
+    left = commands.add_parser("leftovers")
+    left.add_argument("--master", default="origin/master", help="whose merges count (default: origin/master)")
+    left.add_argument("--head", default="HEAD", help="where the records are read, so the main session can check its"
+                      " commit before pushing it (default: HEAD)")
+    left.add_argument("--since", default=ROWS_SINCE, help="merges after this one need a HANDOFF row")
+    left.set_defaults(run=run_leftovers)
     arguments = parser.parse_args(argv)
     return arguments.run(arguments.root.resolve(), arguments)
 
