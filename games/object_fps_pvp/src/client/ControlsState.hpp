@@ -23,6 +23,8 @@ struct ClientControls final {
     bool escapePressed = false;
     bool tabPressed = false;
     bool discardPressed = false;
+    // How often E was pressed at a way out (a gate, an extraction point: the picture's focus at the press), this one too.
+    std::uint32_t exitsAsked = 0;
     bool focused = true;  // the window had the focus last frame
     // The life the view was turned to (a new life faces its spawn's yaw).
     std::uint32_t facedLife = 0;

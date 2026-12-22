@@ -5082,6 +5082,10 @@ TEST_CASE("client: inventory: Tab opens it over the game going on, Tab or Esc cl
     setup.Press(I::KeyCode::Escape);
     setup.Next().keys.push_back(Key(I::KeyCode::Escape, I::ButtonState::Released));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PageOf(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-i4u-esc-closes] " << PageOf(setup));
+    REQUIRE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured && !PC::StatusOf(setup.Client()).cardAction.empty(); }));
+    setup.Next().keys.push_back(Key(I::KeyCode::E));
+    TapTab(setup);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 60), "[pvp-invui-exit-only] E at an item holds no Tab");
 }
 
 TEST_CASE("client: inventory: dragging an item asks the Match: onto a slot a Move, off the lists a Drop, back onto its slot nothing; Shift splits a stack by the count chosen") {
@@ -9579,6 +9583,41 @@ TEST_CASE("client: departure cutscene: the inventory open as the own player sets
     CHECK_MESSAGE(Canvas(*setup).empty(), "[pvp-i4u-depart-closes] Tab opens nothing once set off: " << Canvas(*setup));
 }
 
+TEST_CASE("client: departure: multiplayer: with the inventory open E at the gate asks nothing; E asked, Tab opens none until the Match answered") {
+    TestCutscene cutscene({.together = true});
+    TempDirectory directory;
+    auto setup = SafehouseGame(directory, cutscene.game);
+    setup->Shown();
+    K::World& match = GameWorld(*setup->match);
+    REQUIRE(TurnTo(*setup, match, PW::OwnPlayer(setup->Sim()), 0.0F));
+    match.GetMut<PW::PlayerBody>(PW::OwnPlayer(setup->Sim()))->feet = kAtGateEnd;
+    const auto opens = [&](const int frames) {
+        TapTab(*setup);
+        return FramesUntil(*setup, [&] { return CanvasShown(*setup, "inventory"); }, frames);
+    };
+    const auto shut = [&] {
+        TapTab(*setup);
+        REQUIRE(FramesUntil(*setup, [&] { return Canvas(*setup).empty() && PC::StatusOf(setup->Client()).captured; }, 60));
+    };
+    REQUIRE(FramesUntil(*setup, [&] { return Prompt(*setup) == DeployPrompt(0, 2); }));
+    REQUIRE(opens(400));
+    TapE(*setup);
+    setup->Frames(60);
+    shut();
+    CHECK_MESSAGE(Prompt(*setup) == DeployPrompt(0, 2), "[pvp-invui-exit-open] " << Prompt(*setup) << "; next, a press lost: its step is confirmed too");
+    CutLink(*setup, true);
+    TapE(*setup);
+    CHECK_MESSAGE(!opens(20), "[pvp-invui-exit-asked] the Match not heard");
+    CutLink(*setup, false);
+    setup->Frames(60);
+    CHECK_MESSAGE((Canvas(*setup).empty() && Prompt(*setup) == DeployPrompt(0, 2)), "[pvp-invui-exit-asked] that Tab is not kept");
+    CHECK_MESSAGE(opens(60), "[pvp-invui-exit-answered] lost");
+    shut();
+    TapE(*setup);
+    CHECK_MESSAGE((!opens(60) && Prompt(*setup) == DeployPrompt(1, 2)), "[pvp-invui-exit-asked]");
+    CHECK_MESSAGE(opens(60), "[pvp-invui-exit-answered] waiting for the other");
+}
+
 TEST_CASE("client: stash: a single player opens it at the stash chest, puts away and takes out by dragging; each move written, the rest of the save as it was") {
     StashPageStage stage(StashStart());
     Setup& setup = *stage.setup;
@@ -10225,7 +10264,8 @@ TEST_CASE("client: extraction: a single player goes round twice: out by a point,
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, RaidSave()).has_value());
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    // Two frames a step: what E asks is answered some frames later, as in play.
+    Setup setup(2, 4, 0, PC::ScreenChange{}, directory.Utf8());
     SoloSafehouse(setup);
     CHECK_MESSAGE(!RoundTimeShown(setup), "[pvp-extract-time] no limit in the safehouse");
     std::vector<PW::CarriedItem> carried = RaidSave().carried;
@@ -10242,7 +10282,18 @@ TEST_CASE("client: extraction: a single player goes round twice: out by a point,
         carried.front().rounds = 7 - lap;
         StandAtPoint(setup, own);
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 撤離する"; }), "[pvp-extract-prompt] " << Prompt(setup));
+        // The inventory and going out exclude each other: E in the frame after Tab does nothing; of the two in one frame, E counts.
+        setup.Press(I::KeyCode::Tab);
+        setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
         TapE(setup);
+        setup.Frames(60);
+        CHECK_MESSAGE((CanvasShown(setup, "inventory") && setup.Screen().stage == "raid"), "[pvp-invui-exit-open] " << Canvas(setup));
+        TapTab(setup);
+        REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60));
+        setup.Next().keys.push_back(Key(I::KeyCode::Tab));
+        TapE(setup);
+        CHECK_MESSAGE((FramesUntil(setup, [&] { return !Canvas(setup).empty() || OnSafehouse(setup); }, 400) && OnSafehouse(setup)), "[pvp-invui-exit-asked]");
+        setup.Next().keys.push_back(Key(I::KeyCode::Tab, I::ButtonState::Released));
         HomeWithBox(setup);
         const PC::PlayerSave save = SaveAt(path);
         CHECK_MESSAGE(save.carried == carried, "[pvp-extract-solo-out] " << FileText(path));

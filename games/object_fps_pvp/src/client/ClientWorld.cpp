@@ -195,6 +195,8 @@ struct SimControls final {
     std::optional<WT::Nanoseconds> lastArrival;  // when controls last came (none yet: stale)
     std::vector<WT::Nanoseconds> recent;         // the recent intervals between two arrivals, oldest first
     bool stale = true;
+    std::uint32_t exitsAsked = 0;                // StepInput::exitsAsked as the steps have it
+    std::uint64_t exitTick = 0;                  // ... since this step: the press went to it (or was dropped there)
 };
 
 // The game's own numbers (not master's): 200 ms is four frames at 20 frames a second (taken here as the lowest rate
@@ -619,7 +621,7 @@ K::SystemResult RequestAssets(K::Res<WA::AssetRequests> requests, K::Res<ClientS
 K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::ButtonInput<I::MouseButton>> mouse,
                              K::Res<I::AccumulatedMouseMotion> motion, K::Res<I::CursorPosition> cursor,
                              K::Res<W::WindowState> window, K::Res<PW::LocalUser> user, K::Res<WT::RealTime> real,
-                             K::Res<ClientSettings> settings,
+                             K::Res<ClientSettings> settings, K::Res<GamePageRequest> pages,
                              K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>> players,
                              K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> boxes,
                              K::ResMut<ClientControls> state, K::ResMut<CutsceneSkip> skip, K::ResMut<W::WindowRequest> request) {
@@ -653,7 +655,8 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     if (const bool asked = keys->JustPressed(kCutsceneSkipKey.key); skip.Read().asked != asked) skip->asked = asked;
     frame.jumpHeld = keys->Pressed(I::KeyCode::Space);
     frame.reload = keys->JustPressed(I::KeyCode::R);
-    frame.interact = keys->JustPressed(kInteractKey.key);
+    // E is not the game's in the frame a page is about to open in, before its box has the pointer: no one extracts under the inventory.
+    frame.interact = keys->JustPressed(kInteractKey.key) && !pages->Pending();
     frame.drop = keys->JustPressed(I::KeyCode::G);
     // The number keys 1 to 9 ask for the equipment slots 1 to 9 (whether a slot holds a weapon is the rules' to say).
     for (std::uint8_t n = 1; n <= 9; ++n) {
@@ -699,8 +702,12 @@ K::SystemResult PrepareOwnInput(K::Res<N::NetWorldLink> link, K::Query<K::Read<N
 // key asks for a jump every step). Stale controls (SimControls), and those of a player who has set off (locked: its
 // cutscene follows, cutscene product-deploy-shot J9): no movement, no press, no held jump; the view and the crouch stay.
 // The drop key is no PlayerInput's: a press this step takes is the item requests' (ClientItemRequests::dropAsked).
-PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules, ClientItemRequests& requests) {
+PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules, ClientItemRequests& requests, const std::uint64_t tick) {
     present::StepInput step = state.pending;
+    if (step.exitsAsked != state.exitsAsked) {
+        state.exitsAsked = step.exitsAsked;
+        state.exitTick = tick;
+    }
     state.pending.ClearPresses();
     if (state.stale || step.locked) {
         step.forward = step.right = 0.0F;
@@ -739,7 +746,7 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
                                K::Res<PW::GameRules> rules, K::Query<K::Write<N::PeerInput<PW::PlayerInput>>> inputs,
                                K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
     if (link->clientPeer == 0 || !inputs.Contains(link->clientPeer)) return {};
-    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get());
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get(), tick->value);
     // The time the player saw (net F2): the other players' timeline of the frame the controls came from (a tick and
     // its fraction in a byte), or the confirmed point before it is timed.
     N::ViewTime seen{replica->latestConfirmed.value_or(0), 0};
@@ -755,8 +762,8 @@ K::SystemResult WriteStepInput(K::Res<WT::Tick> tick, K::Res<N::NetWorldLink> li
 // The Solo World (no net): the step's input straight into the local player's PlayerInput, FixedUpdate/First (before
 // the game's Systems read it).
 K::SystemResult WriteLocalInput(K::Query<K::Read<PW::Owner>, K::Write<PW::PlayerInput>> players, K::Res<PW::LocalUser> user,
-                                K::Res<PW::GameRules> rules, K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
-    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get());
+                                K::Res<PW::GameRules> rules, K::Res<WT::Tick> tick, K::ResMut<SimControls> state, K::ResMut<ClientItemRequests> requests) {
+    const PW::PlayerInput input = StepInputOf(*state, rules->tables.movement, requests.Get(), tick->value);
     for (const K::EntityId id : players.Entities()) {
         if (players.Get<PW::Owner>(id)->userId == user->userId) *players.GetMut<PW::PlayerInput>(id) = input;
     }
@@ -2465,6 +2472,9 @@ WorldSnapshot SnapshotOf(K::World& world) {
     if (const auto* replica = Find<N::NetReplicaState>(world)) {
         if (replica->latestConfirmed) view.latestConfirmed = *replica->latestConfirmed;
     }
+    // A step is confirmed whether its input arrived or not: a lost press is answered too.
+    const SimControls& sent = *world.Resource<SimControls>();
+    if (view.latestConfirmed.value_or(view.tick) >= sent.exitTick) view.exitsAnswered = sent.exitsAsked;
     // Connected: the own Peer is there; a World without net (Solo) has nothing to connect to and is always there.
     const auto* link = Find<N::NetWorldLink>(world);
     view.connected = link == nullptr || (link->clientPeer != 0 && world.Alive(link->clientPeer));
@@ -3091,6 +3101,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         present::StepInput step = controls.controls.Take();
         const GameReadiness& readiness = *world.Resource<GameReadiness>();
         step.ready = readiness.ready;
+        step.exitsAsked = controls.exitsAsked;
         // Locked once the own player has set off (cutscene product-deploy-shot J9); ready to go on once what comes next
         // has loaded and its cutscene is over (revision 3, section 8.5).
         step.locked = world.Resource<DeparturePhase>()->setOff;

@@ -16896,6 +16896,97 @@
    "expect": "pvp\\-invui\\-ask\\-once"
   },
   {
+   "id": "pvp-invui-exit-e-under-page",
+   "what": "E in the frame after Tab, before the box has the pointer, is still the game's: it extracts under the inventory",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": " && !pages->Pending()",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-invui\\-exit\\-open"
+  },
+  {
+   "id": "pvp-invui-exit-tab-at-once",
+   "what": "Tab opens the inventory while E at a way out waits for its answer",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "controls.Read().tabPressed && answered && OwnAlive",
+   "replace": "controls.Read().tabPressed && OwnAlive",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure: multiplayer: with the inventory open E*",
+   "expect": "pvp\\-invui\\-exit\\-asked"
+  },
+  {
+   "id": "pvp-invui-exit-no-gate",
+   "what": "E at a gate holds no Tab",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract",
+   "replace": "used->fixture.kind == FixtureKind::Extract",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure: multiplayer: with the inventory open E*",
+   "expect": "pvp\\-invui\\-exit\\-asked"
+  },
+  {
+   "id": "pvp-invui-exit-no-point",
+   "what": "E at an extraction point holds no Tab",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract",
+   "replace": "used->fixture.kind == FixtureKind::Deploy",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-invui\\-exit\\-asked"
+  },
+  {
+   "id": "pvp-invui-exit-any-target",
+   "what": "E at an item holds Tab too",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "if (used != nullptr && (used->fixture.kind == FixtureKind::Deploy || used->fixture.kind == FixtureKind::Extract)) ++",
+   "replace": "if (controls.Read().interactPressed && card->target) ++",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: Tab opens it over the game going on*",
+   "expect": "pvp\\-invui\\-exit\\-only"
+  },
+  {
+   "id": "pvp-invui-exit-answered-unconfirmed",
+   "what": "E is answered as its step runs here, not as the Match confirms it",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "if (view.latestConfirmed.value_or(view.tick) >= sent.exitTick) view",
+   "replace": "view",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure: multiplayer: with the inventory open E*",
+   "expect": "pvp\\-invui\\-exit\\-asked"
+  },
+  {
+   "id": "pvp-invui-exit-never-answered",
+   "what": "E is never answered: Tab opens nothing after it",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.11"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "view.exitsAnswered = sent.exitsAsked;",
+   "replace": "view.exitsAnswered = 0;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: departure: multiplayer: with the inventory open E*",
+   "expect": "pvp\\-invui\\-exit\\-answered"
+  },
+  {
    "id": "pvp-invui-opened-title-unsaid",
    "what": "the container searched is not named",
    "guards": [
