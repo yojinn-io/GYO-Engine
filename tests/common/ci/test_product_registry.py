@@ -41,10 +41,10 @@ class RegistryMatrixTests(unittest.TestCase):
         self.write_registry('sample_game,"中文, ""quoted""",arbitrary,true,true,false,true\r\n'
                             'disabled,,anything,false,true,true,true\r\n'
                             'linux_only,,,true,false,true,false\r\n')
-        # The macos column also enables the local-only macos-x64 build target,
-        # which the release export drops: no CI row builds or packages it.
+        # The macos column enables macos-arm64 and macos-x64, which the release
+        # export drops: no required CI row builds or packages them.
         self.assertEqual(set(export_registry(self.registry)), {
-            ("sample_game", "windows-x64"), ("sample_game", "macos-arm64"), ("linux_only", "linux-x64")})
+            ("sample_game", "windows-x64"), ("linux_only", "linux-x64")})
 
     def test_empty_registry_still_builds_every_core_tool_baseline(self):
         self.write_registry("")
@@ -87,7 +87,21 @@ class RegistryMatrixTests(unittest.TestCase):
                 "variants": {"native": {"components": [], "packageable": owner != "local"}}}))
         tools = product_registry.export_tools(registry, repository_root=self.root)
         self.assertEqual(tools, {"windows-x64": ["alpha:native"],
-            "linux-x64": ["alpha:native", "beta:native"], "macos-arm64": ["alpha:native"]})
+            "linux-x64": ["alpha:native", "beta:native"]})
+
+    def test_only_a_release_platform_needs_a_release_tool(self):
+        # macOS is optional: a register whose tools all leave it still
+        # exports, while a release platform without a tool stays an error.
+        registry = self.root / "tools.csv"
+        header = "name,description,version,enabled,default,release,windows,linux,macos\n"
+        registry.write_text(header + "alpha,First,,1,0,1,1,1,0\n", encoding="utf-8")
+        self.assertEqual(product_registry.export_tools(registry, repository_root=self.root),
+                         {"windows-x64": ["alpha:native"], "linux-x64": ["alpha:native"]})
+        for name, flags in (("windows", "0,1,1"), ("linux", "1,0,1")):
+            registry.write_text(header + f"alpha,First,,1,0,1,{flags}\n", encoding="utf-8")
+            with self.subTest(missing=name), \
+                    self.assertRaisesRegex(ValueError, f"No release tools selected for {name}"):
+                product_registry.export_tools(registry, repository_root=self.root)
 
     def test_registered_tools_without_a_release_tool_select_none_and_say_so(self):
         # The release rule applies once a release tool is registered (the user's decision of 2026-11-26): tools that
