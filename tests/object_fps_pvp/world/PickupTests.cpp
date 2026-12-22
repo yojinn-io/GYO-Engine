@@ -1,9 +1,9 @@
 // The items on the ground and the pickup points (world/Pickups.hpp; inventory-i2 declaration section 4), from outside,
 // with the shipped content: the shipped interaction rules give an item on the ground a reach of 2 m, and pvp_arena's
-// scene has six pickup points: a Nailer with a full magazine at (6.5, 0, 5.5) coming back after 30 s (id 201), and two
+// scene has seven pickup points: a Nailer with a full magazine at (6.5, 0, 5.5) coming back after 30 s (id 201), and two
 // boxes of 60 nails at (7.0, 0, 5.0) and (7.4, 0, 5.0) coming back after 15 s (ids 202, 203); the AK with a full
 // magazine at (6.5, 0, 6.5), 30 s (id 204), and two boxes of 60 rifle rounds at (7.3, 0, 6.3) and (7.7, 0, 6.3), 15 s
-// (ids 205, 206; weapon-switch declaration 0.6).
+// (ids 205, 206; weapon-switch declaration 0.6); a backpack at (3.0, 0, 9.0), 30 s (id 207), away from the others.
 #include <doctest/doctest.h>
 
 #include "PickupPlanSupport.hpp"
@@ -23,6 +23,7 @@
 #include "engine/physics_3d/Shapes.hpp"
 #include "engine/transform/Transform.hpp"
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -45,6 +46,8 @@ constexpr K::EntityId kRifleAmmoPoint = PW::SceneEntity(205);
 constexpr K::EntityId kScreen = 6'900'001;
 constexpr std::uint32_t kPrimary = 1;
 constexpr std::uint32_t kPocket1 = 3;
+// The six pockets' slots (the last two come after the backpack's).
+constexpr std::array<std::uint32_t, 6> kPockets{3, 4, 5, 6, 8, 9};
 
 std::size_t Training() {
     const auto arena = ShippedContent()->FindArena("pvp_training_v1");
@@ -285,8 +288,12 @@ TEST_CASE("world: pickups: PlanPickup puts a weapon in the first free slot of it
     PW::PickupPlan plan = PW::PlanPickup(Worn(rules, {}), kLying, gun, std::nullopt, 1);
     CHECK_MESSAGE(!plan.refused, "[pu-plan-weapon]");
     CHECK_MESSAGE(Spread(plan).slot == kPrimary, "[pu-plan-weapon] the first free slot of its kind");
-    // The primary taken: the gun goes nowhere (it goes only in a primary slot).
-    const std::vector<PW::HeldEntry> armed{{100, kPrimary, gun, std::nullopt, kWearer}};
+    // The primary taken: into the first free pocket (never the secondary, a slot of another kind).
+    std::vector<PW::HeldEntry> armed{{100, kPrimary, gun, std::nullopt, kWearer}};
+    plan = PW::PlanPickup(Worn(rules, armed), kLying, gun, std::nullopt, 1);
+    CHECK_MESSAGE(Spread(plan).slot == kPocket1, "[pu-plan-weapon] the primary taken: a pocket");
+    // The pockets taken too: nowhere, though the secondary is free.
+    for (const std::uint32_t pocket : kPockets) armed.push_back({200 + pocket, pocket, nails, 60, kWearer});
     plan = PW::PlanPickup(Worn(rules, armed), kLying, gun, std::nullopt, 1);
     CHECK_MESSAGE(plan.refused == PW::PickupRefusal::NoSlot, "[pu-plan-weapon] no free slot of its kinds");
     // A stack with none held: whole into the first pocket.
@@ -312,16 +319,16 @@ TEST_CASE("world: pickups: PlanPickup puts a weapon in the first free slot of it
                    std::get<PW::PlaceItem>(plan.effects[2]).item == kLying),
                   "[pu-plan-effects] the merges, then the place, each naming the item");
     // Pockets full: what fits is added, the rest stays on the ground.
-    const std::vector<PW::HeldEntry> full{{101, kPocket1, nails, 50, kWearer}, {102, kPocket1 + 1, nails, 60, kWearer}, {103, kPocket1 + 2, nails, 60, kWearer},
-                                          {104, kPocket1 + 3, nails, 60, kWearer}};
+    const std::vector<PW::HeldEntry> full{{101, kPockets[0], nails, 50, kWearer}, {102, kPockets[1], nails, 60, kWearer}, {103, kPockets[2], nails, 60, kWearer},
+                                          {104, kPockets[3], nails, 60, kWearer}, {105, kPockets[4], nails, 60, kWearer}, {106, kPockets[5], nails, 60, kWearer}};
     plan = PW::PlanPickup(Worn(rules, full), kLying, nails, 60, 1);
     CHECK(!plan.refused);
     CHECK(Spread(plan).merges.size() == 1);
     CHECK(Spread(plan).slot == 0);
     CHECK_MESSAGE(plan.left == 50, "[pu-plan-stack] the rest stays on the ground");
     // Nothing fits: refused.
-    const std::vector<PW::HeldEntry> brim{{101, kPocket1, nails, 60, kWearer}, {102, kPocket1 + 1, nails, 60, kWearer}, {103, kPocket1 + 2, nails, 60, kWearer},
-                                          {104, kPocket1 + 3, nails, 60, kWearer}};
+    const std::vector<PW::HeldEntry> brim{{101, kPockets[0], nails, 60, kWearer}, {102, kPockets[1], nails, 60, kWearer}, {103, kPockets[2], nails, 60, kWearer},
+                                          {104, kPockets[3], nails, 60, kWearer}, {105, kPockets[4], nails, 60, kWearer}, {106, kPockets[5], nails, 60, kWearer}};
     plan = PW::PlanPickup(Worn(rules, brim), kLying, nails, 60, 1);
     CHECK_MESSAGE(plan.refused == PW::PickupRefusal::NoRoom, "[pu-plan-stack] full: refused");
     CHECK(Spread(plan).merges.empty());
@@ -344,20 +351,20 @@ TEST_CASE("world: pickups: PlanPickup through a tree: the character's slots firs
     const PW::Item pack{Definition("pack_basic")};
     constexpr std::uint32_t kBackpack = 7;
     constexpr K::EntityId kPack = 200;
-    // The places: the character's seven slots, then the pack's six (one deeper).
+    // The places: the character's nine slots, then the pack's eighteen (one deeper).
     const std::vector<PW::HeldEntry> worn{{kPack, kBackpack, pack, std::nullopt, kWearer}};
     const std::vector<PW::HeldPlace> places = Worn(rules, worn).Places();
-    REQUIRE_MESSAGE(places.size() == 13, "[i4m-places] seven slots, then the pack's six: " << places.size());
-    CHECK_MESSAGE((places[6].holder == kWearer && places[6].slot == kBackpack && places[6].depth == 0), "[i4m-places] the character's slots first");
-    CHECK_MESSAGE((places[7].holder == kPack && places[7].slot == 1 && places[7].kind == "pack" && places[7].depth == 1),
+    REQUIRE_MESSAGE(places.size() == 27, "[i4m-places] nine slots, then the pack's eighteen: " << places.size());
+    CHECK_MESSAGE((places[8].holder == kWearer && places[8].slot == 9 && places[8].depth == 0), "[i4m-places] the character's slots first");
+    CHECK_MESSAGE((places[9].holder == kPack && places[9].slot == 1 && places[9].kind == "pack" && places[9].depth == 1),
                   "[i4m-places] then the pack's slots, one deeper");
     // Pockets full of other things: the nails go into the pack's first slot.
     std::vector<PW::HeldEntry> held = worn;
-    for (std::uint32_t pocket = kPocket1; pocket < kPocket1 + 4; ++pocket) held.push_back({300 + pocket, pocket, nails, 60, kWearer});
+    for (const std::uint32_t pocket : kPockets) held.push_back({300 + pocket, pocket, nails, 60, kWearer});
     PW::PickupPlan plan = PW::PlanPickup(Worn(rules, held), kLying, nails, 30, 1);
     CHECK_MESSAGE(!plan.refused, "[i4m-plan-pack] the pockets full: into the pack");
     CHECK_MESSAGE((Spread(plan).into == kPack && Spread(plan).slot == 1), "[i4m-plan-pack] the pack's first slot: " << Spread(plan).into << " " << Spread(plan).slot);
-    // A weapon whose slot is taken goes into the pack too (its slots name "pack").
+    // A weapon whose slot and the pockets are taken goes into the pack too (its slots name "pack").
     held.push_back({400, kPrimary, gun, std::nullopt, kWearer});
     plan = PW::PlanPickup(Worn(rules, held), kLying, gun, std::nullopt, 1);
     CHECK_MESSAGE((Spread(plan).into == kPack && Spread(plan).slot == 1), "[i4m-plan-pack] a weapon into the pack");
@@ -371,8 +378,8 @@ TEST_CASE("world: pickups: PlanPickup through a tree: the character's slots firs
     CHECK(Spread(plan).slot == 0);
     // Every place taken: refused.
     std::vector<PW::HeldEntry> brim = worn;
-    for (std::uint32_t pocket = kPocket1; pocket < kPocket1 + 4; ++pocket) brim.push_back({300 + pocket, pocket, nails, 60, kWearer});
-    for (std::uint32_t slot = 1; slot <= 6; ++slot) brim.push_back({500 + slot, slot, nails, 60, kPack});
+    for (const std::uint32_t pocket : kPockets) brim.push_back({300 + pocket, pocket, nails, 60, kWearer});
+    for (std::uint32_t slot = 1; slot <= 18; ++slot) brim.push_back({500 + slot, slot, nails, 60, kPack});
     plan = PW::PlanPickup(Worn(rules, brim), kLying, nails, 10, 1);
     CHECK_MESSAGE(plan.refused == PW::PickupRefusal::NoRoom, "[i4m-plan-pack] the pack full too: refused");
     // Without a container the order is the character's slots alone (as before the tree).
@@ -402,12 +409,12 @@ TEST_CASE("world: pickups: PlanPickup skips a place an item's tree would go deep
         held.push_back({id, 1, pouchItem, std::nullopt, in});
         in = id;
     }
-    // Places free: pack slots 2..6 (depth 2) and the last pouch's p1 (depth 8). A tree of height 1 takes the pack's slot 2.
+    // Places free: pack slots 2..18 (depth 2) and the last pouch's p1 (depth 8). A tree of height 1 takes the pack's slot 2.
     PW::PickupPlan plan = PW::PlanPickup(Worn(rules, held), kLying, pouchItem, std::nullopt, 1);
     CHECK((Spread(plan).into == 100 && Spread(plan).slot == 2));
     // Fill the pack's other slots: only depth 8 is left; height 1 fits, height 2 does not.
     const PW::Item nails{Definition("nail_ammo")};
-    for (std::uint32_t slot = 2; slot <= 6; ++slot) held.push_back({200 + slot, slot, nails, 60, 100});
+    for (std::uint32_t slot = 2; slot <= 18; ++slot) held.push_back({200 + slot, slot, nails, 60, 100});
     plan = PW::PlanPickup(Worn(rules, held), kLying, pouchItem, std::nullopt, 1);
     CHECK_MESSAGE((Spread(plan).into == 106 && Spread(plan).slot == 1), "[i4m-plan-depth] depth 8 takes a tree of height 1");
     plan = PW::PlanPickup(Worn(rules, held), kLying, pouchItem, std::nullopt, 2);
@@ -431,7 +438,9 @@ TEST_CASE("world: pickups: two players at one gun in one step: the smaller id ha
     const K::EntityId third = match.AddPlayer({7.4F, 0.0F, 4.0F}, 0.0F, {{"nail_ammo", "pocket_1", 0, 40},
                                                                   {"nail_ammo", "pocket_2", 0, 60},
                                                                   {"nail_ammo", "pocket_3", 0, 60},
-                                                                  {"nail_ammo", "pocket_4", 0, 60}});
+                                                                  {"nail_ammo", "pocket_4", 0, 60},
+                                                                  {"nail_ammo", "pocket_5", 0, 60},
+                                                                  {"nail_ammo", "pocket_6", 0, 60}});
     const K::EntityId fourth = match.AddPlayer({7.9F, 0.0F, 4.1F}, 0.0F, {});
     match.Run(2);
     const Math::Vec3 boxTop = TopOf(match.World(), box);
@@ -458,10 +467,11 @@ TEST_CASE("world: pickups: a point places again its respawn time after its item 
     REQUIRE_MESSAGE(again != 0, "[pu-respawn] placed again after 15 s");
     CHECK(again != first);
     CHECK_MESSAGE(CountOf(match.World(), again) == 60, "[pu-respawn] as the content says");
-    // Part of it taken (the player's pockets: 55 in the first, the other three full: room for 5): it stays the point's,
+    // Part of it taken (the player's pockets: 55 in the first, the others full: room for 5): it stays the point's,
     // nothing more is placed.
     match.World().GetMut<PW::Stack>(first)->count = 55;
-    Equip(match.World(), player, match.nextItem, {{"nail_ammo", "pocket_2", 0, 60}, {"nail_ammo", "pocket_3", 0, 60}, {"nail_ammo", "pocket_4", 0, 60}});
+    Equip(match.World(), player, match.nextItem, {{"nail_ammo", "pocket_2", 0, 60}, {"nail_ammo", "pocket_3", 0, 60}, {"nail_ammo", "pocket_4", 0, 60},
+                                                   {"nail_ammo", "pocket_5", 0, 60}, {"nail_ammo", "pocket_6", 0, 60}});
     match.PickAt(player, again);
     CHECK(CountOf(match.World(), again) == 55);
     match.Run(60 * 16);
@@ -1191,7 +1201,9 @@ TEST_CASE("world: pickups: a pickup that moves something writes the step's tick 
         const K::EntityId player = match.AddPlayer({7.0F, 0.0F, 4.0F}, 0.0F, {{"nail_ammo", "pocket_1", 0, 40},
                                                                        {"nail_ammo", "pocket_2", 0, 60},
                                                                        {"nail_ammo", "pocket_3", 0, 60},
-                                                                       {"nail_ammo", "pocket_4", 0, 60}});
+                                                                       {"nail_ammo", "pocket_4", 0, 60},
+                                                                       {"nail_ammo", "pocket_5", 0, 60},
+                                                                       {"nail_ammo", "pocket_6", 0, 60}});
         match.Run(2);
         const std::uint64_t before = picked(match, player, box);
         REQUIRE(CountOf(match.World(), box) == 40);
@@ -1204,7 +1216,9 @@ TEST_CASE("world: pickups: a pickup that moves something writes the step's tick 
         const K::EntityId player = match.AddPlayer({7.0F, 0.0F, 4.0F}, 0.0F, {{"nail_ammo", "pocket_1", 0, 60},
                                                                        {"nail_ammo", "pocket_2", 0, 60},
                                                                        {"nail_ammo", "pocket_3", 0, 60},
-                                                                       {"nail_ammo", "pocket_4", 0, 60}});
+                                                                       {"nail_ammo", "pocket_4", 0, 60},
+                                                                       {"nail_ammo", "pocket_5", 0, 60},
+                                                                       {"nail_ammo", "pocket_6", 0, 60}});
         match.Run(2);
         picked(match, player, box);
         REQUIRE(CountOf(match.World(), box) == 60);

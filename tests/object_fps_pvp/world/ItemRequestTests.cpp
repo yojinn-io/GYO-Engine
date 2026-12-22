@@ -189,7 +189,7 @@ TEST_CASE("world: item requests: each refusal says what happened, and nothing mo
     CHECK_MESSAGE(match.Ask(player, Move(otherNails, pack, 1)).refused == PW::ItemRefusal::OutOfReach, "[pvp-i4m-reach] another's item");
     CHECK_MESSAGE(match.Ask(player, Move(nails, otherPack, 1)).refused == PW::ItemRefusal::OutOfReach, "[pvp-i4m-reach] into another's pack");
     CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 0)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-i4m-refuse] NoSuchSlot: 0");
-    CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 7)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-i4m-refuse] NoSuchSlot: past the pack's six");
+    CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 19)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-i4m-refuse] NoSuchSlot: past the pack's eighteen");
     CHECK_MESSAGE(match.Ask(player, Move(nails, gun, 1)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-i4m-refuse] NoSuchSlot: a gun holds nothing");
     CHECK_MESSAGE(match.Ask(player, Move(nails, player, kPrimary)).refused == PW::ItemRefusal::WrongKind, "[pvp-i4m-refuse] WrongKind");
     CHECK_MESSAGE(match.Ask(player, Move(gun, pack, 1)).refused == std::nullopt, "the gun into the pack");
@@ -602,7 +602,8 @@ TEST_CASE("world: item requests: moves in one step on what the step's earlier mo
 TEST_CASE("world: item requests: E at a pack on the ground searches it; E again while searching picks it up with what is inside it; a weapon put in a pack is not wielded") {
     ItemMatch match;
     const K::EntityId player = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 60), Entry("nail_ammo", "pocket_2", 0, 60),
-                                               Entry("nail_ammo", "pocket_3", 0, 60), Entry("nail_ammo", "pocket_4", 0, 60)},
+                                               Entry("nail_ammo", "pocket_3", 0, 60), Entry("nail_ammo", "pocket_4", 0, 60),
+                                               Entry("nail_ammo", "pocket_5", 0, 60), Entry("nail_ammo", "pocket_6", 0, 60)},
                                               {4.5F, 0.0F, 4.0F});
     PW::GameRules& rules = *match.World().ResourceMut<PW::GameRules>();
     const std::uint32_t packDefinition = *PW::FindItem(rules, "pack_basic");
@@ -641,7 +642,7 @@ TEST_CASE("world: item requests: E at a pack on the ground searches it; E again 
     REQUIRE_MESSAGE(match.World().Get<PW::ItemIn>(pack) != nullptr, "[pvp-i4m-pick-pack] E picks the pack up");
     CHECK((match.World().Get<PW::ItemIn>(pack)->holder == player && match.World().Get<PW::ItemIn>(pack)->slot == kBackpack));
     CHECK_MESSAGE(match.World().Get<PW::ItemIn>(inside)->holder == pack, "[pvp-i4m-pick-pack] with what is inside it");
-    // A Nailer in primary; another from the ground goes into the pack's first free slot (2: the pack's own Nailer is in 1).
+    // A Nailer in primary and the pockets full; another from the ground goes into the pack's first free slot (2: the pack's own Nailer is in 1).
     const K::EntityId second = match.nextItem++;
     match.World().Insert(second, PW::Item{gunDefinition});
     match.World().Insert(second, PW::Magazine{12});

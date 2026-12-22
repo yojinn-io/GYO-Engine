@@ -1679,16 +1679,23 @@ TEST_CASE("client: a door looked at within reach is prompted; E opens it, its pi
 }
 
 // The items on the ground (inventory-i2 declaration 4.10) in the shipped survival on pvp_arena: a box of 60 nails lies at
-// (7.0, 0, 5.0). The own player (entering with a Nailer and four full pockets) is put by the Match 1 m before it along
+// (7.0, 0, 5.0). The own player (entering with a Nailer and four full pockets, the other two filled here) is put by the Match 1 m before it along
 // +Z (its view turned there: TurnTo) and looks down at it with the mouse: the box is drawn where it lies and prompted as not fitting; its
 // pockets emptied, as one to pick up; E picks it up and the prompt goes.
 namespace {
 // The own player put 1 m before the box of nail ammunition at (7, 0, 5), looking down at its top (eye 1.6 m, top
-// 0.12 m): the box.
+// 0.12 m), with no room for it (the two pockets it entered with free, slots 8 and 9, filled at the Match): the box.
 K::EntityId LookAtGroundBox(Setup& setup) {
     K::World& match = GameWorld(*setup.match);
     const K::EntityId own = PW::OwnPlayer(setup.Sim());
     REQUIRE(own != 0);
+    K::EntityId filling = 6'500'001;
+    for (const std::uint32_t slot : {8U, 9U}) {
+        match.Insert(filling, PW::Item{*PW::FindItem(*match.Resource<PW::GameRules>(), "nail_ammo")});
+        match.Insert(filling, PW::ItemIn{own, slot});
+        match.Insert(filling, PW::Stack{60});
+        ++filling;
+    }
     K::EntityId box = 0;
     for (const K::EntityId id : match.Keys<PW::OnGround>()) {
         if (match.Get<PW::OnGround>(id)->position.x == 7.0F) box = id;
@@ -1712,7 +1719,7 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     const auto prompt = [&] { return setup.Client().Resource<PC::FocusCard>()->action; };
     const auto info = [&] { return setup.Client().Resource<PC::FocusCard>()->info; };
     // The card (focus-card declaration 3.5): the action on its line, the item's name and count under it.
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない"; }), "[pu-prompt] four full pockets: " << prompt());
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない"; }), "[pu-prompt] six full pockets: " << prompt());
     CHECK_MESSAGE(info() == std::vector<std::string>{"釘 ×60"}, "[pvp-focus-card-pickup-info] its name and count");
     // The card on the HUD: its action and its info line are two of the HUD's text pictures (gone with the card below).
     const std::size_t withCard = TextPictures(setup.Client());
@@ -1729,7 +1736,7 @@ TEST_CASE("client: an item on the ground is drawn and prompted, as not fitting w
     for (const K::EntityId id : *match.Get<PW::HeldItems>(own)) {
         if (match.Get<PW::Stack>(id) != nullptr) pockets.push_back(id);
     }
-    REQUIRE(pockets.size() == 4);
+    REQUIRE(pockets.size() == 6);
     for (const K::EntityId id : pockets) REQUIRE(match.Despawn(id));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return prompt() == "[E] 拾う"; }), "[pu-prompt] room: " << prompt());
     CHECK_MESSAGE(info() == std::vector<std::string>{"釘 ×60"}, "[pvp-focus-card-pickup-info]");

@@ -190,12 +190,12 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     CHECK(content.items[2].weapon == std::optional<std::uint32_t>{1});
     CHECK(content.items[3].id == "rifle_ammo");
     CHECK(content.items[4].id == "pack_basic");
-    CHECK_MESSAGE(content.items[4].container.size() == 6, "[pvp-shipped-item-container] the backpack's six slots");
+    CHECK_MESSAGE(content.items[4].container.size() == 18, "[pvp-shipped-item-container] the backpack's eighteen slots");
     CHECK_MESSAGE(content.character->stats == (sim::CharacterStats{100'000, 2000, 1000, 750}), "[pvp-shipped-health]");
     const std::vector<sim::EquipmentSlot> slots = {{"primary", "primary"},   {"secondary", "secondary"}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"},
-                                                   {"backpack", "backpack"}};
-    CHECK_MESSAGE(content.character->equipmentSlots == slots, "[pvp-shipped-slots] seven slots in order");
+                                                   {"backpack", "backpack"}, {"pocket_5", "pocket"},     {"pocket_6", "pocket"}};
+    CHECK_MESSAGE(content.character->equipmentSlots == slots, "[pvp-shipped-slots] nine slots in order, the later pockets after the backpack");
     REQUIRE_FALSE(content.rules.teamRules.empty());
     for (std::size_t index = 0; index < content.rules.teamRules.size(); ++index) {
         CAPTURE(content.rules.teamRules[index].id);

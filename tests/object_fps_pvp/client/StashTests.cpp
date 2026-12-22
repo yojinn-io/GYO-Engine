@@ -20,7 +20,7 @@ namespace sim = object_fps_pvp::sim;
 namespace {
 
 // The rules a World plays the shipped content with (only the items and the character's slots matter here): primary
-// takes the Nailer (a magazine of 12), secondary the rifle, pocket_1 to pocket_4 the boxes (60 to a stack).
+// takes the Nailer (a magazine of 12), secondary the rifle, pocket_1 to pocket_6 the boxes (60 to a stack) and either weapon.
 PW::GameRules ShippedRules() { return PW::GameRulesOf(*ShippedContent(), PW::RuleTables{}, 0); }
 
 PW::CarriedItem Carried(const std::string& item, const std::string& slot, const std::uint32_t rounds = 0, const std::uint32_t count = 0) {
@@ -37,10 +37,10 @@ PC::PlayerSave SaveOf(std::vector<PW::CarriedItem> carried, std::vector<PC::Stas
     return save;
 }
 
-// The four pockets full of boxes.
+// The six pockets full of boxes.
 std::vector<PW::CarriedItem> FullPockets() {
     return {Carried("nail_ammo", "pocket_1", 0, 60), Carried("nail_ammo", "pocket_2", 0, 60), Carried("nail_ammo", "pocket_3", 0, 60),
-            Carried("nail_ammo", "pocket_4", 0, 60)};
+            Carried("nail_ammo", "pocket_4", 0, 60), Carried("nail_ammo", "pocket_5", 0, 60), Carried("nail_ammo", "pocket_6", 0, 60)};
 }
 
 // Refused: the save as it was, no slot; the item the move is about (none given: the stash's first, as a take-out's).
@@ -114,8 +114,10 @@ TEST_CASE("client: stash: a stack partly taken out: what fits goes, the rest sta
 
 TEST_CASE("client: stash: what does not fit, an item the game does not know or a state not its item's is not taken out") {
     const PW::GameRules rules = ShippedRules();
-    const PC::PlayerSave slotTaken = SaveOf({Carried("nailer_v2", "primary", 3)}, {{"nailer_v2", 12, 0}});
-    CheckRefused(PC::TakeOut(rules, slotTaken, 0), slotTaken, PC::StashRefusalCode::NoSlot, "primary taken");
+    std::vector<PW::CarriedItem> armed = FullPockets();
+    armed.push_back(Carried("nailer_v2", "primary", 3));
+    const PC::PlayerSave slotTaken = SaveOf(armed, {{"nailer_v2", 12, 0}});
+    CheckRefused(PC::TakeOut(rules, slotTaken, 0), slotTaken, PC::StashRefusalCode::NoSlot, "primary and the pockets taken");
     const PC::PlayerSave pocketsFull = SaveOf(FullPockets(), {{"nail_ammo", 0, 10}});
     CheckRefused(PC::TakeOut(rules, pocketsFull, 0), pocketsFull, PC::StashRefusalCode::NoRoom, "the pockets full");
     const PC::PlayerSave unknown = SaveOf({}, {{"mystery", 0, 1}});
@@ -204,9 +206,12 @@ TEST_CASE("client: stash: taken out into a chosen slot, the item goes there whol
     const PC::StashMove worn = PC::TakeOutTo(rules, SaveOf({}, {{"pack_basic", 0, 0, full.contents}}), 0, character, "backpack");
     REQUIRE_MESSAGE(!worn.refused, "[i4u-stash-slot] a backpack");
     CHECK_MESSAGE(worn.save.carried == std::vector<PW::CarriedItem>{full}, "[i4u-stash-slot-contents] what is inside it goes with it");
-    // The Nailer into a pocket: a slot of another kind.
-    CheckRefused(PC::TakeOutTo(rules, SaveOf({}, {{"nailer_v2", 7, 0}}), 0, character, "pocket_1"), SaveOf({}, {{"nailer_v2", 7, 0}}),
-                 PC::StashRefusalCode::WrongKind, "a weapon into a pocket");
+    // The Nailer into a pocket, its magazine with it; into the secondary: a slot of another kind.
+    const PC::PlayerSave stashedGun = SaveOf({}, {{"nailer_v2", 7, 0}});
+    const PC::StashMove pocketed = PC::TakeOutTo(rules, stashedGun, 0, character, "pocket_1");
+    REQUIRE_MESSAGE(!pocketed.refused, "[pvp-invui-gun-pocket] a weapon into a pocket");
+    CHECK_MESSAGE(pocketed.save == SaveOf({Carried("nailer_v2", "pocket_1", 7)}, {}), "[pvp-invui-gun-pocket] with its rounds");
+    CheckRefused(PC::TakeOutTo(rules, stashedGun, 0, character, "secondary"), stashedGun, PC::StashRefusalCode::WrongKind, "the Nailer into the secondary");
     // A pocket another box is in (the stash's box joins no stack this way).
     const PC::PlayerSave taken = SaveOf({Carried("nail_ammo", "pocket_1", 0, 10)}, {{"nail_ammo", 0, 25}});
     CheckRefused(PC::TakeOutTo(rules, taken, 0, character, "pocket_1"), taken, PC::StashRefusalCode::SlotTaken, "a pocket with a box in it");
@@ -280,9 +285,9 @@ TEST_CASE("client: stash: a carried item moved to another carried slot goes ther
     emptied.contents.clear();
     CHECK_MESSAGE(out.save == SaveOf({Carried("nail_ammo", "pocket_1", 0, 40), nailer, emptied, Carried("nail_ammo", "pocket_2", 0, 10)}, {}),
                   "[i4u-stash-move] out of the pack");
-    // The Nailer to a pocket: another kind. A taken pocket. The pack into itself. Nothing there.
+    // The Nailer to the secondary: another kind. A taken pocket. The pack into itself. Nothing there.
     const std::vector<std::size_t> gun{1};
-    CheckRefused(PC::MoveCarried(rules, save, gun, character, "pocket_2"), save, PC::StashRefusalCode::WrongKind, "a weapon into a pocket",
+    CheckRefused(PC::MoveCarried(rules, save, gun, character, "secondary"), save, PC::StashRefusalCode::WrongKind, "the Nailer into the secondary",
                  PC::StashedItem{"nailer_v2", 7, 0});
     CheckRefused(PC::MoveCarried(rules, save, packBox, character, "pocket_1"), save, PC::StashRefusalCode::SlotTaken, "a taken pocket",
                  PC::StashedItem{"nail_ammo", 0, 10});

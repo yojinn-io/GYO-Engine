@@ -20,7 +20,9 @@
     { "name": "pocket_2",  "kind": "pocket" },
     { "name": "pocket_3",  "kind": "pocket" },
     { "name": "pocket_4",  "kind": "pocket" },
-    { "name": "backpack",  "kind": "backpack" }
+    { "name": "backpack",  "kind": "backpack" },
+    { "name": "pocket_5",  "kind": "pocket" },
+    { "name": "pocket_6",  "kind": "pocket" }
   ],
   "health": { "maximum_hp": 100, "part_permille": { "head": 2000, "body": 1000, "leg": 750 } }
 }
