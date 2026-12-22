@@ -86,7 +86,7 @@
 兩種規則的資料：
 
 - `death` 加一種 `after_death`：`{ "end": { "seconds": 3 } }`（死後 3 秒結算）。I1 宣告已預留「進結算由帶來這局結束的那一批加」。
-- 新種類 `time_limit`（可不寫；不寫＝沒有期限）：`{ "version": 1, "seconds": 900 }`。從 `Playing` 開始算，換段重算。
+- 新種類 `time_limit`（可不寫；不寫＝沒有期限）：`{ "version": 1, "seconds": 900 }`。從 `Playing` 開始算，換段重算。**新增的規則（2026-12-22，純淨審查後補）**：到期限時，已經從門出發（有 `DepartureRecord`）、正在等過場或載入的人不算失敗；否則成敗會取決於載入的快慢。目前沒有出貨內容同時有門和期限。
 
 兩者進 `rulesDigest`，`kRulesDigestTag` 加一。
 
