@@ -1,3 +1,4 @@
+<!-- batch: v8-arch-gyo2-harness-dead-refs -->
 # 事前宣告：斷參照與規則文字（`harness-dead-refs`，2026-12-20）
 
 批次代號：`v8-arch-gyo2-harness-dead-refs`。規格：`harness-adjustment-proposal.zh-Hant.md`（以下稱「方案」）第 2 節表 `harness-dead-refs` 列、第 3 節表最後一欄標 `dead-refs` 的各列、第 1 表 M3、第 4 節 D5。

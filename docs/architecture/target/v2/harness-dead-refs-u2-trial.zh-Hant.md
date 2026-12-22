@@ -1,3 +1,4 @@
+<!-- batch: v8-arch-gyo2-harness-dead-refs -->
 # 純淨 Code Review 的模型試行結果（2026-12-09～12-20；`harness-dead-refs` 的附件）
 
 方案 `harness-adjustment-proposal.zh-Hant.md` 第 6 節 U2 的條件：把「機構級才用 Fable」寫成 `agents/navigator.md` 條文的 PR，要附 12-09 之後實際用 Fable 與用 Opus 的批次清單，以及各自抓到幾條、誤報幾條。

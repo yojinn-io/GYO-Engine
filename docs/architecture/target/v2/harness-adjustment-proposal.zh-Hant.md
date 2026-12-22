@@ -965,7 +965,7 @@ HANDOFF 決定列：`-1217-527-stop-four`、`-1217-527-q2-explicit-resync`、`-1
       - 批次表〈開卡 brief 的固定項〉（`rebuild-batch-plan.zh-Hant.md:27`）加一項「批次代號＝標記用的代號」，列為 `harness-process-doc` 要改的地方。
     - 現況：`origin/gyo2` `c25b4ab4b` 的 `docs/` 全量掃描，md 共 **1232** 份，第一行有標記的 **0** 份（檔內任何位置有標記的也是 0）；dev_log 583 份全在 `docs/dev_logs/`，同一個目錄、全是批次紀錄，一次性搬家時由腳本依目錄補上標記（代號取檔名）。其他已存在的檔，由圖書管理員一次性決定補不補標記（見下面「一次性的搬家」），之後就只看標記。
   - 卡片做完時（上面「批次文件何時搬」）加一步：由腳本把該批代號的文件從工作樹移除、寫進冷庫的索引（下面），和那次的 HANDOFF 列同一個 commit。這只是在既有步驟裡加一個腳本呼叫，不改合併條件。
-  - dev_log 照「每批都寫」的規則寫在熱庫，隨批次一起進冷庫。
+  - dev_log 照「每批都寫」的規則寫在熱庫，隨批次一起進冷庫。（2026-12-22 起不再寫 dev_log，見 `card-flow.zh-Hant.md` 第 4.7 節）
 - **冷庫＝git 歷史**（使用者 12-19 同意本卡建議；取代原本的「`archive/` 目錄＋hook 擋」）：
   - 起因：兩份審查都指出原設計的問題。字面比對會誤擋（`plugins/cvtt/CMakeLists.txt:12` 的 `…/archive/<sha>.tar.gz` URL、commit 訊息）；`git grep` 與從上層目錄的遞迴搜尋擋不到；`GYO_COLD_ACCESS` 傳不到 hook；冷庫完全搜不到，又和「判斷前先查歷史」衝突（純淨審查 F-S11 第 3 點、敵對式檢查 O-S16、O-S17）。
   - 做法：`tools/cold_store.py move <批次代號>` 把第一行標了該代號的檔 `git rm` 出工作樹，並在索引 `docs/cold-index.tsv` 追加一列：代號、原路徑、最後一版所在的 commit（移除之前的 `HEAD`）。內容留在 git 歷史裡；master 不改寫歷史（不 rebase、不 force push），所以那個 commit 一直找得到。
