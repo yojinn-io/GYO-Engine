@@ -3,6 +3,10 @@
 
 ``rule-class``  whether a change may be merged under the standing permission, or waits for the user (exit 3).
 ``milestone``   how many merged pull requests changed programs since the last milestone (exit 3 when one is due).
+``catalogs``    whether every mutation catalog entry's find is there once in the tree the merge would make (exit 3
+                when one is not). Each pull request's own merge commit may pass while their merge does not: a
+                documentation-only change, which card-flow 5.2 lets a later merge reuse L1 over, can add an entry on
+                a line another pull request rewrites.
 ``cold-store``  move a finished batch's documents to the cold store (tools/cold_store.py move): the removal and the
                 index are staged for the main session to commit with the batch's HANDOFF row.
 
@@ -169,6 +173,24 @@ def run_milestone(root: Path, arguments) -> int:
     return VERDICT if due else 0
 
 
+def run_catalogs(root: Path, arguments) -> int:
+    merged = subprocess.run(["git", "-C", str(root), "merge-tree", "--write-tree", arguments.base, arguments.head],
+                            capture_output=True, text=True)
+    if merged.returncode:
+        # A conflict (or a git error) is not this step's verdict; the merge conditions judge it (card-flow 5.1).
+        print(f"catalogs: {arguments.head} does not merge cleanly into {arguments.base}", file=sys.stderr)
+        return 1
+    tree = merged.stdout.split("\n", 1)[0].strip()
+    # The target repository's own check, run as the CI job runs it; its 3 is a verdict, anything else an error.
+    check = subprocess.run([sys.executable, "-B", str(root / "tests" / "common" / "mutation" / "catalog_finds.py"),
+                            "--tree", tree], cwd=root, capture_output=True, text=True)
+    print(check.stdout, end="")
+    print(check.stderr, end="", file=sys.stderr)
+    if check.returncode == VERDICT:
+        print(f"catalogs: merging {arguments.head} would leave a stale find on {arguments.base}")
+    return check.returncode if check.returncode in (0, VERDICT) else 1
+
+
 def run_cold_store(root: Path, arguments) -> int:
     store = root / "tools" / "cold_store.py"
     # Any failure of the store, a missing store included, is an error, never a verdict.
@@ -189,6 +211,10 @@ def main(argv=None) -> int:
     milestone.add_argument("--head", default="origin/master")
     milestone.add_argument("--milestones", type=Path, help="default: tools/milestones.json at --head")
     milestone.set_defaults(run=run_milestone)
+    catalogs = commands.add_parser("catalogs")
+    catalogs.add_argument("--base", default="origin/master")
+    catalogs.add_argument("--head", required=True)
+    catalogs.set_defaults(run=run_catalogs)
     cold = commands.add_parser("cold-store")
     cold.add_argument("batches", nargs="+", metavar="batch")
     cold.set_defaults(run=run_cold_store)

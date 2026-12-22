@@ -14,3 +14,9 @@ foreach(module_path IN LISTS GYO_MUTATION_TEST_MODULES)
              COMMAND "${Python3_EXECUTABLE}" -B -m unittest discover -s "${CMAKE_CURRENT_SOURCE_DIR}" -p "${module}.py" -v)
     set_tests_properties(mutation.${short} PROPERTIES LABELS "cpu" TIMEOUT 120)
 endforeach()
+# mutation.catalogs_at_head: every entry of every catalog in the repository applies at HEAD the way the runner applies
+# it (v8-arch-gyo2-harness-catalog-find-check). The script reads HEAD's blobs, not the working tree, so a mutant the
+# runner applied cannot fail it; it is not a test_*.py module, so no unittest discover of a mutant's command runs it.
+add_test(NAME mutation.catalogs_at_head
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/catalog_finds.py")
+set_tests_properties(mutation.catalogs_at_head PROPERTIES LABELS "cpu" TIMEOUT 120)

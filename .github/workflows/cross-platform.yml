@@ -74,6 +74,25 @@ jobs:
           fi
           python build/ci/common/ci_scope.py "${arguments[@]}" --output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
 
+  # Every mutation catalog entry's find must occur exactly once at the tested
+  # commit, or the runner cannot apply it. This runs on every event, because a
+  # documentation-only change skips L1 yet can change a file an entry names.
+  catalogs:
+    name: Mutation catalog finds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      # The check's own tests run first: a broken check must not pass silently,
+      # and documentation-only events run no other copy of these tests.
+      - name: Test the catalog find check
+        run: python -B -m unittest discover -s tests/common/mutation -p test_catalog_finds.py -v
+      - name: Check every catalog entry at the tested commit
+        run: python -B tests/common/mutation/catalog_finds.py
+
   l1:
     name: L1 / ${{ matrix.platform }}
     needs: scope
@@ -399,10 +418,11 @@ jobs:
       profile: quick
 
   # The only required check. It always runs (a skipped job would count as
-  # passing) and accepts exactly a selected success or an unselected skip.
+  # passing) and accepts exactly a selected success or an unselected skip, and
+  # only a success of the catalog check, which no event deselects.
   gate:
     name: CI gate
-    needs: [scope, l1, quick]
+    needs: [scope, catalogs, l1, quick]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -411,6 +431,7 @@ jobs:
         env:
           SCOPE_RESULT: ${{ needs.scope.result }}
           SCOPE_REASON: ${{ needs.scope.outputs.reason }}
+          CATALOGS_RESULT: ${{ needs.catalogs.result }}
           RUN_L1: ${{ needs.scope.outputs.run_l1 }}
           RUN_QUICK: ${{ needs.scope.outputs.run_quick }}
           L1_RESULT: ${{ needs.l1.result }}
@@ -421,6 +442,13 @@ jobs:
             exit 1
           fi
           status=0
+          # The catalog check is never deselected, so only its success passes.
+          if [ "$CATALOGS_RESULT" = success ]; then
+            echo "- Mutation catalog finds: passed." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::The mutation catalog find check finished as '$CATALOGS_RESULT'; only a success passes."
+            status=1
+          fi
           for tier in L1 Quick; do
             if [ "$tier" = L1 ]; then
               selected=$RUN_L1 result=$L1_RESULT
