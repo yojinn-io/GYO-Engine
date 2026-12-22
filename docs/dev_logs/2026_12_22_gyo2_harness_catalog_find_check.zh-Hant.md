@@ -106,8 +106,22 @@
 - **不是 UTF-8 的機制整套拿掉**：`catalogs.blobs_at` 有讀位元組的版本後（例：`decode=False`），本檢查改讀位元組，同一次拿掉 `Read.not_utf8`、`texts_at` 的逐檔重讀、清單層級的 UTF-8 失敗、`cf-not-utf8-skipped`、`cf-not-utf8-unnamed`、`cf-catalog-not-utf8-dropped`、對應的單元測試；只有清單本身（JSON）解碼。理由：runner 處理位元組，Latin-1 檔裡 ASCII 的 `find` runner 套得上，本檢查卻判不通過（兩份審查）。觸發條件：下次動 `catalogs.py`（和 :452 (c) 同一次）。
 - **`catalogs.py` 檔頭的匯入者清單**：補上 `catalog_finds.py`；「只用標準庫與 git」的約束也保護 CI 的 job `catalogs`（它只有 checkout，不裝套件）。觸發條件：下次動 `catalogs.py`。
 - **清單的樣式有兩份**：`tests/common/mutation/catalogs.py` 的 `CATALOG_NAME` 與 `tools/rule_paths.json` 的 `mutant_lists`（`tools/merge_step.py` 用）。統一成一個出處。觸發條件：下次動 `merge_step.py` 或 `catalogs.py`。
-- 宣告第 12 節第 8 步：#579 合併後補跑（本卡未封存時由本卡做）。
+- ~~宣告第 12 節第 8 步：#579 合併後補跑（本卡未封存時由本卡做）。~~ **本卡已做**（下面〈#579 合併之後〉）。
 - ~~**合併流程對這條檢查的例外**（敵對式檢查 S1，宣告修訂 7）：流程文件 5.2「master 新加的 commit 只動文件，可以沿用」對 find 檢查不成立。改 5.2，或在 `merge_step.py` 對 merge-tree 的結果跑 `catalog_finds.py`。~~ **本卡已做**（主會話判 (b)，宣告修訂 8、10.6）。
+
+## #579 合併之後（宣告第 12 節第 8 步）
+
+- 跟上 master：merge `origin/master` `8398ec92f` 一次（`1e284e260`），沒有衝突。
+- change 選取（#579 的 `selection.py`，`8398ec92f..1e284e260`，build 目錄是本工作樹的 `localcheck-mac`）：選了 92 條（上限 63，條款條目 29 條不受上限）。
+  - 逐條列出命令（`check_selected_commands.py`），沒有一條是 10.1.1 (a) 的 1、2。
+  - `runner_mutations.json` 有 28 條，是以「殺它的測試改了：`catalog_finds.py`」被選到的。它們的命令是 `unittest discover -s tests/common/mutation -p test_*.py`，這個命令會跑到 `test_catalog_finds.py`，而它 import `catalog_finds.py`。這是 (a) 3：不執行 `main()`，不讀真的清單。
+- 10.1.1 的掃描：本分支 762 條 command 型條目（`ctest` 命令 40 條），新 master 733 條，都是 0 條跑到 `mutation.catalogs_at_head`。
+- 檢查本身（#579 新加的 `runner_mutations.json` 條目，現在 141 條）：
+  - `ctest -R mutation.catalogs_at_head` 通過（0.80 s）。
+  - `catalog_finds.py --commit HEAD` 通過：98 份清單，6305 條。
+  - `merge_step.py catalogs --base origin/master --head HEAD` 通過，結束碼 0。
+  - 新 master 自己（`--commit origin/master`）有 18 條不通過，都是 `authority_scan/mutations.json` 的條目：master 上它們的 `file` 以清單所在目錄為基準，Q2-A 把這 18 條改成 repo 根目錄基準（宣告第 2 節）。本分支合併後就沒有了。
+- 證據：`select-after-579.txt`／`.json`／`-auto.json`、`select-after-579-commands.txt`、`check_selected_commands.py`、`scan-commands-after-579.txt`、`catalogs-after-579.txt`。
 
 ## L1
 
