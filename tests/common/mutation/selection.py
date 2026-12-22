@@ -1789,8 +1789,8 @@ class Selection:
         for path, numbers in sorted(self.not_built.items()):
             lines.append(f"  not built on this platform: {path}: {len(numbers)} changed lines")
         if self.no_mutant:
-            lines.append(f"  changed lines of code no mutant changes: {sum(map(len, self.no_mutant.values()))} ("
-                         + "; ".join(f"{p}: {_ranges(n)}" for p, n in sorted(self.no_mutant.items())) + ")")
+            lines.append(f"  changed lines of code no mutant changes: {sum(map(len, self.no_mutant.values()))} in "
+                         f"{len(self.no_mutant)} files (which: no_mutant of the selection file)")
         if self.no_language:
             lines.append(f"  changed files no mutant is generated for: {', '.join(self.no_language)}")
         for path, names in sorted(self.checked_by.items()):

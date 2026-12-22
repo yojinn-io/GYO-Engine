@@ -591,7 +591,7 @@ class Generated(Case):
         result = self.change({"cat/mutations.json": mutants}, {"src/lib.cpp": changed})
         # Line 7 has a generated mutant, line 14 one of its own, line 15 a catalog mutant: only line 9 has none.
         self.assertEqual(result.to_json()["no_mutant"], {"src/lib.cpp": [9]})
-        self.assertTrue(any("no mutant changes: 1 " in line and "src/lib.cpp" in line for line in result.summary()))
+        self.assertTrue(any("no mutant changes: 1 in 1 files" in line for line in result.summary()))
         self.repo = Repo()
         self.assertEqual(self.change({}, {"src/lib.cpp": LIBRARY.replace("    return value;\n", "")}).no_mutant,
                          {"src/lib.cpp": [3, 4]})
