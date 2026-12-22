@@ -16595,6 +16595,110 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a character whose parts and profile disagree*",
    "expect": "lt\\-hit\\-value"
+  },
+  {
+   "id": "pvp-extract-survival-leave-unsent",
+   "what": "the room's leave is asked but nobody sends it",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (origin->screen == Screen::SoloGame) static_cast<void>(gateway->Update(real->elapsed));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: out*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\]"
+  },
+  {
+   "id": "pvp-extract-survival-room-kept",
+   "what": "a player that extracted stays a member of its room",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (origin->room != 0) gateway->Ask(\"leave\", LeaveRequest(origin->room, RandomHex(16)));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: out*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\]"
+  },
+  {
+   "id": "pvp-extract-survival-unwritten-goes-on",
+   "what": "a settlement that was not written goes on to the safehouse all the same",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J9"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (!written || !home) {",
+   "replace": "    if (!home) {",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: a settlement that cannot be written*",
+   "expect": "pvp\\-extract\\-survival\\-unwritten"
+  },
+  {
+   "id": "pvp-extract-survival-failed-says-out",
+   "what": "the box of a failed multiplayer round says the player got out",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J10"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": ".title = failed ? \"撤離できませんでした\" : \"撤離しました\"",
+   "replace": ".title = \"撤離しました\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: failed*",
+   "expect": "pvp\\-extract\\-survival\\-failed"
+  },
+  {
+   "id": "pvp-extract-survival-forgets-lobby",
+   "what": "the safehouse forgets that the player came from a multiplayer game",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J11"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": ".afterMulti = origin.screen == Screen::MultiGame || origin.afterMulti}",
+   "replace": ".afterMulti = false}",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: from the safehouse*",
+   "expect": "pvp\\-extract\\-survival\\-(alone|lobby)"
+  },
+  {
+   "id": "pvp-extract-resume-forgets-expedition",
+   "what": "a game joined again does not know its expedition",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/ResumeScreen.cpp",
+   "find": "    attempt.expedition = room->map;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: resume: through the entry's Gateway*",
+   "expect": "pvp\\-extract\\-resume\\-home"
+  },
+  {
+   "id": "pvp-extract-line-dropped-loses",
+   "what": "one that extracts in the frame its connection ends is let go with nothing kept",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            !found && !failed && away != state.vacant.end()",
+   "replace": "            false && !found && !failed && away != state.vacant.end()",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
+  },
+  {
+   "id": "pvp-extract-line-dropped-holds",
+   "what": "the seat of one settled in its vacant seat is held for ever",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12, J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            state.vacant.erase(away);\n            if (seats->seats) seats->seats->Unhold(end->userId);\n",
+   "replace": "            state.vacant.erase(away);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
   }
  ]
 }

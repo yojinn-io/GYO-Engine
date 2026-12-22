@@ -3724,6 +3724,11 @@ public:
     void GarbleRoomReads(const bool garble) { garbleRoomReads_ = garble; }
     // A started room 3 gives a connect whose server is not an address.
     void BadConnect(const bool bad) { badConnect_ = bad; }
+    // Room 3's map, as its answers say it (an expedition's id; a room made here says the one it was made with).
+    void PlayMap(std::string expedition) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        map_ = std::move(expedition);
+    }
     // The room's match has ended: reads of the room answer 410 match_ended.
     void EndMatch() {
         const std::lock_guard<std::mutex> lock(mutex_);
@@ -7632,8 +7637,11 @@ TEST_CASE("client: resume: through the entry's Gateway: a new connect from the r
         TempDirectory directory;
         WriteStart(directory, EntrySave(entryAt(7)));
         gateway.StartRoom();
+        gateway.PlayMap("safehouse_team");
         auto setup = StartSetup(directory);
         REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame; }, 400), "[ks-resume-gateway-connect]");
+        CHECK_MESSAGE(setup->Screen().expedition == "safehouse_team",
+                      "[pvp-extract-resume-home] the room's expedition: settled after it joined again, the player still has a safehouse to go to");
         CHECK_MESSAGE(Asked(gateway, "GET", "/v1/rooms/3"), "[ks-resume-gateway-connect] the room read at the entry's Gateway");
         const PC::ScreenChange& attempt = setup->Screen();
         CHECK(attempt.room == 3);
@@ -9911,11 +9919,11 @@ PC::PlayerSave SaveAt(const std::string& path) {
 
 // From the safehouse (the game shown, no page over it) through the gate, its cutscene skipped, until the raid is played:
 // the own player there. The raid's map is a big one: it is given longer than a small map's game (PlaySolo).
-K::EntityId IntoRaid(Setup& setup) {
+K::EntityId IntoRaid(Setup& setup, const std::string& prompt = kDeployPrompt) {
     const K::EntityId home = PW::OwnPlayer(setup.Solo());
     REQUIRE(home != 0);
     setup.Solo().GetMut<PW::PlayerBody>(home)->feet = kAtGateSide;
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kDeployPrompt; }), "at the gate: " << Prompt(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == prompt; }), "at the gate: " << Prompt(setup));
     TapE(setup);
     REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }));
     static_cast<void>(SkipCutscene(setup));
@@ -10096,4 +10104,220 @@ TEST_CASE("client: extraction: the box turns the pages of a long list: every ite
     CHECK_MESSAGE(setup.Binding("round_page") == "3 / 3", "[pvp-extract-box-pages] before the first, the last: " << setup.Binding("round_page"));
     TapEscape(setup);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[pvp-extract-box-pages] Esc closes it");
+}
+
+// Survival's way back (pvp-extraction-loop declaration 2.4; J9 to J11): the Match settles the player's round, and the
+// player is on its own in the safehouse, the room left behind it.
+namespace {
+
+const std::string kAlonePrompt = "[E] 一人で出発する";
+
+// A multiplayer game of a Gateway's room 3 (none given: a Gateway nobody answers at) whose map is the shipped expedition,
+// handed in and played, against a hand-in Match (the leg it plays does not matter here: what the settlement does is the
+// expedition's).
+std::unique_ptr<Setup> RoomGame(const TempDirectory& directory, std::optional<GYO::Engine::OS::SocketAddress> gateway = std::nullopt) {
+    WriteStart(directory, MultiSave());
+    PC::ScreenChange game = GameScreen();
+    game.room = 3;
+    game.expedition = "safehouse_team";
+    auto setup = std::make_unique<Setup>(1, 4, 0, game, directory.Utf8(), gateway, std::vector<std::uint64_t>{}, 0,
+                                         std::function<void(PC::ClientStart&)>{}, nullptr, ShippedContent(), 0, nullptr, HandInMatch());
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    return setup;
+}
+
+int LeavesAsked(FakeGateway& gateway) {
+    int asked = 0;
+    for (const FakeGateway::Seen& seen : gateway.Requests()) asked += seen.method == "POST" && seen.target == "/v1/rooms/3/leave" ? 1 : 0;
+    return asked;
+}
+
+// The box closed, the safehouse is played: the game has the pointer, and its gate says the player goes alone.
+void PlayHome(Setup& setup) {
+    PressOn(setup, "round");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60),
+                    "[pvp-extract-survival-plays] " << Canvas(setup));
+    const K::EntityId home = PW::OwnPlayer(setup.Solo());
+    REQUIRE(home != 0);
+    setup.Solo().GetMut<PW::PlayerBody>(home)->feet = kAtGateSide;
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kAlonePrompt; }), "[pvp-extract-survival-alone] " << Prompt(setup));
+}
+
+// The safehouse's pause leads to the lobby.
+void HomeToLobby(Setup& setup) {
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    CHECK_MESSAGE(setup.Binding("evacuate_label") == "ロビーに戻る", "[pvp-extract-survival-lobby] " << setup.Binding("evacuate_label"));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 60), "[pvp-extract-survival-lobby]");
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::Lobby, "[pvp-extract-survival-lobby] " << setup.Screen().status);
+}
+
+} // namespace
+
+TEST_CASE("client: extraction: survival: out: the save written, then the room left, the safehouse alone with the box; a slow Gateway holds nothing up; left once") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.Hold("POST", "/v1/rooms/3/leave");
+    auto setup = RoomGame(directory, gateway.Address());
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200), "[pvp-extract-survival-home]");
+    REQUIRE_MESSAGE(OnSafehouse(*setup), "[pvp-extract-survival-home] " << setup->Screen().status);
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(save.carried == PlayerLoadout(), "[pvp-extract-survival-save-first] written before the screen changes");
+    CHECK_MESSAGE(!save.entry, "[pvp-extract-survival-save-first] the entry cleared");
+    CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-survival-save-first] the room is left after it");
+    REQUIRE_MESSAGE(RunUntil(*setup, [&] { return gateway.Held() == 1; }), "[pvp-extract-survival-leave] the leave is sent from the safehouse");
+    HomeWithBox(*setup);
+    CHECK_MESSAGE(setup->client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-extract-survival-home] connected to no Match");
+    CHECK_MESSAGE(setup->Binding("title") == "撤離しました", "[pvp-extract-survival-box] " << setup->Binding("title"));
+    CHECK_MESSAGE(setup->Binding("result") == "死亡 0 回。記録しました", "[pvp-extract-survival-box] " << setup->Binding("result"));
+    CHECK_MESSAGE(BoxItems(*setup).size() == PlayerLoadout().size(), "[pvp-extract-survival-box] what the save was written with");
+    PlayHome(*setup);
+    CHECK_MESSAGE(LeavesAsked(gateway) == 1, "[pvp-extract-survival-leave] still not answered: the safehouse is played all the same");
+    gateway.Release();
+    const std::string before = FileText(PC::SavePath(directory.Utf8()));
+    HomeToLobby(*setup);
+    // The lobby lists the rooms once the leave is over: the calls go one at a time.
+    REQUIRE(RunUntil(*setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }));
+    setup->Frames(60);
+    CHECK_MESSAGE(LeavesAsked(gateway) == 1, "[pvp-extract-survival-leave-once] " << LeavesAsked(gateway));
+    CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[pvp-extract-survival-lobby] the save untouched");
+}
+
+TEST_CASE("client: extraction: survival: failed: nothing carried, the entry cleared, the box says so; with no Gateway to answer the safehouse is played") {
+    TempDirectory directory;
+    auto setup = RoomGame(directory);
+    KillAtMatch(*setup);
+    setup->Frames(60);
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->failed.push_back(1);
+    HomeWithBox(*setup);
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(save.carried.empty(), "[pvp-extract-survival-failed] " << FileText(PC::SavePath(directory.Utf8())));
+    CHECK_MESSAGE(!save.entry, "[pvp-extract-survival-failed]");
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[pvp-extract-survival-failed] " << save.record.deaths);
+    CHECK_MESSAGE(setup->Binding("title") == "撤離できませんでした", "[pvp-extract-survival-failed] " << setup->Binding("title"));
+    CHECK_MESSAGE(setup->Binding("result") == "死亡 1 回。記録しました", "[pvp-extract-survival-failed] " << setup->Binding("result"));
+    CHECK_MESSAGE(BoxItems(*setup) == std::vector<std::string>{"持ち帰った物はありません"}, "[pvp-extract-survival-failed]");
+    PlayHome(*setup);
+}
+
+TEST_CASE("client: extraction: survival: a settlement that cannot be written: the lobby says why, once; the room is kept for the next try") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    auto setup = RoomGame(directory, gateway.Address());
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    // The player's directory becomes a file: the save at its path can be neither read nor written.
+    const std::filesystem::path moved = directory.path.string() + ".moved";
+    std::filesystem::rename(directory.path, moved);
+    { std::ofstream(directory.path, std::ios::binary) << "not a directory"; }
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
+    const bool left = FramesUntil(*setup, [&] { return setup->Screen().screen != PC::Screen::MultiGame; }, 200);
+    const std::string status = setup->Screen().status;
+    std::filesystem::remove(directory.path);
+    std::filesystem::rename(moved, directory.path);
+    REQUIRE(left);
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::Lobby, "[pvp-extract-survival-unwritten]");
+    CHECK_MESSAGE(status.starts_with("対戦が終わりました。記録できません: "), "[pvp-extract-survival-unwritten] " << status);
+    CHECK_MESSAGE(status.find("死亡数") == std::string::npos, "[pvp-extract-survival-unwritten] the deaths are not tried again: " << status);
+    REQUIRE(RunUntil(*setup, [&] { return Asked(gateway, "GET", "/v1/rooms"); }));
+    CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-survival-unwritten] the room is kept");
+    CHECK_MESSAGE(ReadBack(directory).entry.has_value(), "[pvp-extract-survival-unwritten] the entry stays: the next start asks the Match again");
+}
+
+TEST_CASE("client: extraction: survival: from the safehouse the player sets off alone, by the single player's rules; its way out stays the lobby") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, RaidSave()).has_value());
+    Setup setup(1, 4, 0,
+                PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse", .afterMulti = true},
+                directory.Utf8());
+    PlaySolo(setup);
+    static_cast<void>(IntoRaid(setup, kAlonePrompt));
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-extract-survival-solo-rules]");
+    CHECK_MESSAGE(setup.Screen().carried == RaidSave().carried, "[pvp-extract-survival-solo-rules] with what the save carries");
+    CHECK_MESSAGE(setup.client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-extract-survival-solo-rules] no Match");
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    setup.Press(I::KeyCode::Enter);
+    CheckNothingOut(setup, path, 0, "撤離せずに戻りました");
+    PlayHome(setup);
+    HomeToLobby(setup);
+}
+
+// What the multiplayer's hand-in, leave and reconnection promise and nothing else here would notice broken (the gaps the
+// first pull request's mutation run found).
+TEST_CASE("client: multiplayer: the hand-in and the leave are sent at once, not at their first resend; the resend gets through") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content);
+    REQUIRE(FramesUntil(*setup, [&] { return ReadBack(directory).entry.has_value(); }, 2000));
+    // client.json's hand_in.resend_seconds and reconnect.leave_resend_seconds: a second, 64 frames of a step.
+    CHECK_MESSAGE(FramesUntil(*setup, [&] { return Received(directory); }, 40), "[sv-hand-in-at-once]");
+    setup->Shown();
+    KillAtMatch(*setup);
+    setup->Frames(90);
+    AskLeave(*setup);
+    SUBCASE("at once") {
+        setup->Press(I::KeyCode::Enter);
+        CHECK_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) == 0; }, 40), "[ks-leave-at-once]");
+        REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Menu; }, 400));
+        setup->Frames(5);
+        CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-leave-deaths-once] the death and the leaving: " << ReadBack(directory).record.deaths);
+    }
+    SUBCASE("the first lost: the first resend") {
+        N::MemoryLinkImpairment lost;
+        lost.lossPer10000 = 10000;
+        setup->first.second.SetOutgoingImpairment(lost);
+        setup->Press(I::KeyCode::Enter);
+        setup->Frames(32);
+        setup->first.second.SetOutgoingImpairment({});
+        CHECK_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) == 0; }, 60), "[ks-leave-first-resend]");
+    }
+}
+
+TEST_CASE("client: multiplayer: a hand-in answered is not given up, however long the game lasts") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory, 0, ShippedContent(), nullptr, [](PC::ClientStart& start) { start.config.handIn.giveUp = 2.0; });
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    setup->Frames(64 * 3);
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[sv-answered-stays] " << setup->Screen().status);
+}
+
+TEST_CASE("client: resume: joined again, the game is not given up once the entry's hold_seconds are over") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(4.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    CutLink(*setup, false);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup->Client()).playing; }, 2000));
+    setup->Frames(64 * 5);
+    CHECK_MESSAGE(setup->Screen().screen == PC::Screen::MultiGame, "[ks-resume-answered-stays] " << setup->Screen().status);
+}
+
+TEST_CASE("client: resume: an attempt that meets another game counts the deaths once") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    const auto content = HoldContent(30.0);
+    auto setup = MultiSetup(directory, 0, content, content, QuickReconnect);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(60);
+    CutLink(*setup, true);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::ResumeMatch; }, 400));
+    REQUIRE(setup->Screen().deaths == 1);
+    PC::PlayerSave other = ReadBack(directory);
+    other.entry->match = kMatchId + 1;
+    REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), other).has_value());
+    CutLink(*setup, false);
+    REQUIRE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 3000));
+    CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-attempt-deaths-once] the death and the leaving: " << ReadBack(directory).record.deaths);
 }

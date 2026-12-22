@@ -64,8 +64,9 @@ struct PromptExtractSystem final {
 // What the focus card's action says at a deploy gate under the team rule's departure rules: the interaction key sets
 // off (prompt.deploy), and, when the players set off together, how many of the players there have
 // (prompt.deploy.together; cutscene product-deploy-shot U7 A: each sets off alone, and the count would say to wait).
-// nullopt: the file does not write that line.
+// alone: a single player come from a multiplayer game, told it goes without the others (prompt.deploy.alone;
+// pvp-extraction-loop declaration 2.4). nullopt: the file does not write that line.
 [[nodiscard]] std::optional<std::string> DeployPrompt(const present::UiLines& lines, const world::DeployState& state,
-                                                      const sim::DepartureRules& departure);
+                                                      const sim::DepartureRules& departure, bool alone);
 
 } // namespace object_fps_pvp::client

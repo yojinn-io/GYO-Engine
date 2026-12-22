@@ -1,6 +1,7 @@
 #include "client/FixtureView.hpp"
 
 #include "client/BoxModel.hpp"
+#include "client/GameOrigin.hpp"
 #include "client/GroundView.hpp"
 #include "client/InteractionView.hpp"
 
@@ -22,8 +23,10 @@ namespace N = GYO::Engine::Net;
 namespace R = GYO::Engine::Render;
 namespace T = GYO::Engine::Transform;
 
-std::optional<std::string> DeployPrompt(const present::UiLines& lines, const world::DeployState& state, const sim::DepartureRules& departure) {
+std::optional<std::string> DeployPrompt(const present::UiLines& lines, const world::DeployState& state, const sim::DepartureRules& departure,
+                                        const bool alone) {
     const std::string key(kInteractKey.name);
+    if (alone) return present::Say(lines, present::UiLine::DeployAlone, {{"key", key}});
     if (!departure.together) return present::Say(lines, present::UiLine::Deploy, {{"key", key}});
     return present::Say(lines, present::UiLine::DeployTogether,
                         {{"key", key}, {"ready", std::to_string(state.ready)}, {"needed", std::to_string(state.needed)}});
@@ -39,12 +42,12 @@ R::Color8 FixtureColor(const PW::FixtureShape& shape) {
 // Frame World, Main/Update, before ShowHud: when the focus is a deploy gate the Match is sending, what the interaction key
 // would do.
 K::SystemResult PromptDeploy(K::Query<K::Read<ShownFixture>> shown, K::Res<PW::GameRules> rules, K::Res<InterfaceLines> lines,
-                             K::ResMut<FocusCard> card) {
+                             K::Res<GameOrigin> origin, K::ResMut<FocusCard> card) {
     if (!card.Read().target) return {};
     const ShownFixture* found = shown.Get<ShownFixture>(*card.Read().target);
     if (found == nullptr || found->fixture.kind != FixtureKind::Deploy) return {};
     const std::optional<std::string> action =
-        found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure) : std::nullopt;
+        found->fixture.deploy ? DeployPrompt(lines->lines, *found->fixture.deploy, rules->tables.departure, origin->afterMulti) : std::nullopt;
     WriteCard(card, action.value_or(std::string()), {});
     return {};
 }

@@ -101,6 +101,14 @@
 
 撤離 → `CarriedOut` → 寫檔 → 對房間送 `leave` → 換到 `SoloGame` 的第一段（連線照現有規則結束）→ 彈框。死亡、到期走同一條，彈框寫失敗。之後的門是單人出發（D20 A），門的提示寫明是一個人出發。
 
+**補充（第 2 個 PR，2026-12-23）**
+
+- 進本機安全屋的條件：這個遠征的 `after_last` 是 `first`（第一段就是安全屋）。其他遠征，以及直接連位址、沒有遠征的 Match，照舊回大廳。
+- 寫檔失敗：照舊回大廳並說明原因，不送 `leave`。房間與存檔的 `entry` 都留著，下次啟動會再向 Match 要一次結算。
+- 送 `leave`：`GatewayClient` 會跟著換畫面，但只有呼叫 `Update` 的畫面才會真的收送。`SoloGame` 原本沒人呼叫，所以加一個小 System `SendGatewayCalls`（主會話 2026-12-23 選 Q1-A）。沒有人等它的回答：Gateway 慢或連不上時，安全屋照常玩。
+- 重連後才撤離：重連的嘗試補上房間的遠征 id，撤離後一樣進本機安全屋。
+- 撤離和斷線落在同一個畫面更新：原本東西會遺失，這個 PR 修掉。原因是 `SeatPlayers` 先把玩家放進空席，`SettleRounds` 對空席的玩家只收走、不留結算。現在已撤離的人照連線者結算，`CarriedOut` 留在 Match，使用者用同一個 request 回來時重送。斷線之後才輪到結算的其他情況不變。
+
 ### 2.5 合作的回程（Q1 選 A 才做）
 
 - 隊伍層新種類 `after_extract`：`wait`／`leave`；出貨隊伍規則 `cooperation`（不傷隊友、一起出發、`wait`），生存填 `leave`。
@@ -241,7 +249,8 @@ v8-product-pvp-extraction-loop
 | J9 | 生存撤離：先寫檔，再送 `leave`，再到本機安全屋；`leave` 失敗不影響存檔與換畫面 | `ClientTests`（`FakeGateway`） |
 | J10 | 生存死亡或到期：存檔的「身上」是空的、`entry` 清掉、彈框寫失敗 | `ClientTests` |
 | J11 | 本機安全屋出發是單機規則；「離開」回大廳 | `ClientTests` |
-| J12 | 兩人中一人撤離，另一人的 Match 不受影響；最後一人離開後 `Taken()` 歸零 | `ExtractionTests` |
+| J12 | 兩人中一人撤離，另一人的 Match 不受影響；最後一人離開後 `Taken()` 歸零 | `HandInTests`（原寫 `ExtractionTests`；席位與連線的工具在前者） |
+| J12a | 撤離和斷線落在同一個畫面更新：東西不遺失，同一個 request 回來拿到同一份結算（2026-12-23 補） | `HandInTests` |
 
 第 3 個 PR（Q1-A）：
 
@@ -272,11 +281,13 @@ v8-product-pvp-extraction-loop
 1. 需要改 `engine/**` 任何一個檔。
 2. 要改第 5.2 節以外的既有判定超過 3 條。
 3. 除了 `kiriyu_extraction_250m` 因撤離點而來的改變（第 2.2 節）以外，`field` 或 `training` 的任何一局權威結果改變（2026-12-22 使用者選接受後改寫；原本沒有這個例外）。
-4. 換到 `SoloGame` 後，`leave` 在現有的 `GatewayClient` 上送不完，而且把該畫面列入需要 Gateway 的畫面（`Screens.cpp` 的 `gatewayNeeded`）也不能解決。
+4. 換到 `SoloGame` 後，`leave` 在現有的 `GatewayClient` 上送不完，而且只動遊戲層（`games/object_fps_pvp` 的 Client）不能解決。`engine/**` 與 Gateway 的協議不准動。
+   - 2026-12-23 更正（主會話同意，Q1-A）：原本寫的解法是「把該畫面列入 `gatewayNeeded`」，不成立。`gatewayNeeded` 只決定要不要建立 `GatewayClient`；送不出去是因為 `SoloGame` 沒人呼叫 `Update`。改用 `SendGatewayCalls`（第 2.4 節補充）。
 5. 第 3 個 PR 先寫的 J16 測試顯示 Match 端也要改上繳協議。
 6. 第 1 個 PR 扣掉純搬移的 commit（`842f7b9c0`，1298 行）後超過 3500 行：停下，和主會話重新切。行數照 [card-flow](card-flow.zh-Hant.md) 第 4.6 節算：新增＋刪除、含文件。
    - 2026-12-22 更正：原本寫「超過 3500 行（含測試與文件）」，沒寫算法，實作時我只算了新增，算錯。照第 4.6 節是 4015 行，已經碰到；扣掉純搬移是 2717 行。主會話判不重切：搬移已是獨立的 commit，重切不會讓任何一塊更好審。
 7. 同一個測試失敗，照 gearbox〈失敗の判定〉判到第 3 類。
+8. 第 2 個 PR 超過 2,000 行（新增＋刪除、含文件；主會話 2026-12-23 定，估計 900～1,300 行）。
 
 時間盒：不適用（實作批）。
 

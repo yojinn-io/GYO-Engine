@@ -74,8 +74,9 @@
 //                                   player's items when the mode writes the result back) into the save and goes to the
 //                                   menu; where the arena has an extraction point it gives the round up instead (the save's
 //                                   carried list as it was), back to the expedition's safehouse; from the safehouse, to
-//                                   the room; multiplayer, once the entry is in the save, asks the leave's confirmation
-//                                   (GamePage::Leaving), before it goes back to the lobby (the connection closes)
+//                                   the room (the lobby, come from a multiplayer game); multiplayer, once the entry is in the
+//                                   save, asks the leave's confirmation (GamePage::Leaving), before it goes back to the lobby
+//                                   (the connection closes)
 //                    EndSoloLeg     single player: the Solo World's leg ended (its LegEnd: every player set off at a
 //                                   deploy gate) settles the game as Evacuate does and goes on to the expedition's next
 //                                   leg, or back to the room after the last
@@ -95,7 +96,10 @@
 //                    WriteReceipt   the first receipt: the carried list to the Match, the refused entries to the stash,
 //                                   one more game, the entry received, in one write (a write that fails leaves)
 //                    WriteOutcome   the settlement (CarriedOut): written when the stage took the carried items, the deaths
-//                                   added, the entry cleared, in one write; back to the lobby
+//                                   added, the entry cleared, in one write; then the room left and the expedition's
+//                                   safehouse as a single player, where the box says what came of it (pvp-extraction-loop
+//                                   declaration 2.4); an expedition without one, or a write that failed: the lobby
+//                    SendGatewayCalls single player: the calls a multiplayer game left behind (the room's leave) go on
 //   Main/Last        WriteDeathsOnLeave a game left otherwise: its deaths into the record (one write, the rest as it is)
 //
 // The pictures are drawn by "Render" (render_world, camera_render, sprite_render, mesh_render and sdl_gpu). The
