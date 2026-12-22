@@ -140,4 +140,34 @@
     都遠低於停止條件 3 的 30 s。宣告第 8 節估 Windows「5 s 內」，實際是 4.25 s。
   - 這一輪的 head 還沒有修訂 6～8 的改動（step 層的鎖、敵對式檢查的處置、`merge_step catalogs`）。
 
-<!-- 待補：最後一輪 L1、實際時數 -->
+- **最後一輪**（run 50965040075，pull_request，head `dc631a2cd`，含修訂 6～8 與跟上 master `8398ec92f`）：
+  - 全部通過：CI gate、Select CI scope、三個平台（linux 9m58s、macOS 13m10s、windows 17m22s；主會話讀的）。
+  - job「Mutation catalog finds」10 s（`03:41:16Z`～`03:41:26Z`）。job 的 log：單元測試 `Ran 23 tests`、OK；檢查 `checked at a960b7973…: 98 catalogs, 6305 entries, 635 files`。
+  - CTest 的耗時（我從三個 job 的 log 讀的）：
+
+    ```
+    平台      mutation.catalog_finds  mutation.catalogs_at_head
+    Windows   15.69 s                 0.86 s
+    Linux     0.27 s／0.16 s          0.51 s／0.37 s   （兩個 build 各跑一次）
+    macOS     1.19 s                  0.77 s
+    ```
+
+    - 都低於停止條件 3 的 30 s。
+    - Windows 的 `mutation.catalog_finds` 是第一輪（4.25 s）的 3.7 倍，到 30 s 的一半左右。
+      - 已知的原因：`Main` 類別的測試從 5 條變成 9 條（敵對式檢查的 S3、N1，修訂 8 的 `--tree`、git 出錯），每條各建一個暫存 git repo；Windows 上 git 程序的啟動代價大（#576 量過）。
+      - 條數加倍解釋不了全部。同一時間 ctest 平行跑著 `mutation.selection`（99.73 s）與 `mutation.selection_python`（32.61 s），負載的影響沒有查。
+      - 再往上加 `Main` 的測試時要留意 30 s；可行的減法是一個類別共用一個暫存 repo（`setUpClass`）。沒有登記成〈後續小事〉，交主會話判斷。
+  - gate：
+    - env 是 `CATALOGS_RESULT: success`，log 裡沒有 `##[error]`，結束碼 0。
+    - 照 script，這種情況會在 summary 寫「Mutation catalog finds: passed.」。
+    - summary 的文字本身沒有讀到：check run 的 `output` 是空的，run 的頁面要登入才顯示 job summary。所以第 12 節第 6 步的這一點，是從 env 與 script 推出來的，不是直接看到的。
+
+## 實際時數
+
+- 量法：本卡會話紀錄（transcript）的時間戳。
+  - 牆鐘：07:48～13:31（JST），5.7 h。
+  - 其中等待：等 #579 合併 09:20～12:31（3.2 h）、等最後一輪 L1 12:40～13:30（約 0.8 h）。
+  - 扣掉等待約 1.7 h，含兩份審查、敵對式檢查（子代理）、條款突變與 local_check 的執行時間。
+- 對照估時：P8 估 8～12 h，修訂 5、8 加到 13.5～19 h；實際約 1.7 h，遠低於估時。
+  - P8 的單位和這裡的量法（agent 會話的牆鐘扣等待）是不是同一種，我沒有核對；`tools/pr_timing.py` 在里程碑重算時會有正式的數字。
+  - 停止條件 7 的判斷（主會話 12-22 繼續）建立在估時上，實際沒有接近 18 h。
