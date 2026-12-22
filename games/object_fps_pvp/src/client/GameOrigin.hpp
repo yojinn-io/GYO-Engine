@@ -31,6 +31,10 @@ struct GameOrigin final {
     // player has when it ends: not, it neither reads nor hands in, nor writes the save in any way.
     bool takesCarried = false;
     std::string expedition;  // the screen's (ScreenChange::expedition): the single player's room comes back to it
+    std::size_t leg = 0;     // single player: the leg of that expedition (ScreenChange::leg)
+    // Whether the arena's scene has an extraction point: a single player who leaves by the pause then takes nothing out
+    // (without one, the pause is the only way out, and does).
+    bool extraction = false;
     std::optional<GYO::Engine::Net::NetConnectTarget> connect;  // the screen's (ScreenChange::connect): the game again on another arena
     std::shared_ptr<const world::GameContent> game;  // the arenas and team rules this Client has
     world::HandInSeconds handIn;

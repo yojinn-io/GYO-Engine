@@ -254,8 +254,8 @@
 │  ├─ 待開卡｜產品場景檔改經 asset store 載入｜觸發：下一次改 `LoadGameContent` 的場景讀取段，或產品要在執行中載入新場景（#523 宣告）
 │  └─ 待開卡｜過場的產品接上景深（硬切時設相機旗標）｜前置都到齊（#525、#539）｜觸發：功能第 1 輪之後：`v8-product-pvp-extraction-loop` 與 `v8-product-pvp-limb-damage-data` 都合併後（主會話 2026-12-22；PR 開了再補號碼）
 └─ 更後面
-   ├─ B1｜撤離口接過場（隨 S2）
-   ├─ B2｜上繳／下發存檔的時機改到按 E（隨 S2＋S5）
+   ├─ B1｜撤離口接過場｜觸發：要做第一支撤離過場時（`v8-product-pvp-extraction-loop` 宣告第 4.4 節判不做）
+   ├─ B2｜上繳存檔的時機改到按 E（撤離側按 E 就結算由 `v8-product-pvp-extraction-loop` 做）｜觸發：進場的 loading 期間斷線造成問題，或動出發流程時
    ├─ B3｜合作的等待分支（合作模式那一批）
    ├─ 渲染 G 景深＋動態模糊（Engine，排在 D3 之後）→〈機制層總覽〉
    └─ CG 2D 圖（loading 背景、主選單、結算插圖；#464 Q1）

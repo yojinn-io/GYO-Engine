@@ -90,7 +90,8 @@ void HashValue(GYO::Kernel::Hasher& h, const ItemDefinition& v) {
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const DeathRules& v) {
-    HashValue(h, v.respawnSeconds);
+    HashValue(h, static_cast<std::uint8_t>(v.after));
+    HashValue(h, v.afterSeconds);
     HashValue(h, static_cast<std::uint8_t>(v.onDeath));
 }
 
@@ -113,6 +114,11 @@ void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v) { HashValue(h, static
 void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v) { HashValue(h, static_cast<std::uint8_t>(v.friendlyFire ? 1 : 0)); }
 
 void HashValue(GYO::Kernel::Hasher& h, const DepartureRules& v) { HashValue(h, static_cast<std::uint8_t>(v.together ? 1 : 0)); }
+
+void HashValue(GYO::Kernel::Hasher& h, const TimeLimitRules& v) {
+    HashValue(h, static_cast<std::uint8_t>(v.seconds.has_value() ? 1 : 0));
+    if (v.seconds) HashValue(h, *v.seconds);
+}
 
 void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v) {
     HashValue(h, static_cast<std::uint8_t>(v.holdSeconds.has_value() ? 1 : 0));
