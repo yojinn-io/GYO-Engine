@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_09_gyo2_render_e3_forward_decal -->
 # 2026-12-09 渲染管線線 E3：forward decal（`v8-arch-gyo2-render-e3`）
 
 Owner：渲染 E 段的任務卡。分支 `claude/gyo2-render-e3`（從 `origin/gyo2` `df9589974`）。作者 Opus 5.5／high。宣告：[E 段小宣告](../architecture/target/v2/render-effects-declaration.zh-Hant.md)第 E.6 節（上段：公開介面、ABI、資料形式），實作記錄在第 E.6.7 節。
