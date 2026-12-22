@@ -933,8 +933,8 @@
         "harness-mutation-cost revision 4 (v8-arch-gyo2-harness-mutation-cost)"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "    parts = split(plan[\"selection\"], limits.wanted(fit), plan.get(\"files\"))",
-      "replace": "    parts = split(plan[\"selection\"], limits.wanted(fit))",
+      "find": "    parts = split(plan[\"selection\"], limits.wanted(fit), plan.get(\"files\"), plan.get(\"seconds\"))",
+      "replace": "    parts = split(plan[\"selection\"], limits.wanted(fit), None, plan.get(\"seconds\"))",
       "expect": "(?:FAIL|ERROR): test_the_plans_files_keep_one_files_mutants_in_one_segment",
       "command": [
         "{python}",
@@ -947,6 +947,76 @@
         "-p",
         "test_*.py"
       ]
+    },
+    {
+      "id": "mb-split-counts-mutants",
+      "what": "segments are even in mutants, not in seconds: the one with the slow files ends hours after the others",
+      "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "seconds.get(unit[0], {}).get(i, 1) for i in ids)",
+      "replace": "1 for i in ids)",
+      "expect": "(?:FAIL|ERROR): test_segments_are_even_in_seconds_not_in_mutants",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
+    },
+    {
+      "id": "mb-start-drops-the-seconds",
+      "what": "start deals the files without the plan's seconds",
+      "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "    parts = split(plan[\"selection\"], limits.wanted(fit), plan.get(\"files\"), plan.get(\"seconds\"))",
+      "replace": "    parts = split(plan[\"selection\"], limits.wanted(fit), plan.get(\"files\"))",
+      "expect": "(?:FAIL|ERROR): test_the_plans_seconds_even_the_segments",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
+    },
+    {
+      "id": "mb-plan-reads-no-earlier-run",
+      "what": "the plan expects the same of every mutant, whatever earlier runs took",
+      "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "root.glob(\"*/summary.json\")",
+      "replace": "()",
+      "expect": "(?:FAIL|ERROR): test_the_plan_says_how_long_each_mutant_is_expected_to_take",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
+    },
+    {
+      "id": "mb-ledger-does-not-win",
+      "what": "the summaries' median stands over the newest ledger line, though the runner got faster",
+      "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "for key, record in ledger.latest(records).items()}",
+      "replace": "for key, record in ledger.latest(records).items() if key not in seen}",
+      "expect": "(?:FAIL|ERROR): test_the_newest_ledger_line_wins_over_the_summaries_median",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
+    },
+    {
+      "id": "mb-other-platforms-times-count",
+      "what": "a mutant's time on macOS stands for its time in the Linux containers",
+      "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": " and ledger.system_of(record) == \"linux\"]",
+      "replace": "]",
+      "expect": "(?:FAIL|ERROR): test_a_ledger_line_of_another_platform_or_of_a_mutant_not_run_is_no_time",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
+    },
+    {
+      "id": "mb-untimed-takes-the-median-of-all",
+      "what": "a mutant never timed on a slow file is expected to take as long as any",
+      "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "medians.get(m.get(\"file\"), usual)",
+      "replace": "usual",
+      "expect": "(?:FAIL|ERROR): test_a_mutant_never_timed_takes_its_files_median_or_else_the_median_of_all",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
+    },
+    {
+      "id": "mb-skipped-on-linux-takes-time",
+      "what": "a mutant the containers skip takes up a share of a segment",
+      "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
+      "file": "tests/common/mutation/container_run.py",
+      "find": "0.0 if i in not_on_linux.get(c, ()) else ",
+      "replace": "",
+      "expect": "(?:FAIL|ERROR): test_a_mutant_not_run_on_linux_takes_no_time",
+      "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },
     {
       "id": "mc-plan-without-files",
