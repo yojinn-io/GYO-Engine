@@ -1013,7 +1013,7 @@
       "what": "a mutant the containers skip takes up a share of a segment",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "0.0 if i in not_on_linux.get(c, ()) else ",
+      "find": "0.0 if i in not_on_linux.get(c, ()) else\n                ",
       "replace": "",
       "expect": "(?:FAIL|ERROR): test_a_mutant_not_run_on_linux_takes_no_time",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
