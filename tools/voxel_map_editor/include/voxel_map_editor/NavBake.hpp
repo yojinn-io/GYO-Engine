@@ -55,6 +55,10 @@ struct NavSource final {
     std::string settingsSha256;
 };
 
+// How a tile was cut, as its index says (NavTileEntry::method).
+inline constexpr std::string_view kNavUsualMethod = "watershed";
+inline constexpr std::string_view kNavFallbackMethod = "monotone";
+
 struct BakedNav final {
     std::string index;
     // Relative to the index's directory: tiles/t_<x>_<z>_<h>.json, h the first 16 hexadecimal digits of its SHA-256.
@@ -62,6 +66,8 @@ struct BakedNav final {
     std::string tile;
     std::size_t vertices = 0;
     std::size_t polygons = 0;
+    // For the author: that the tile is not of the usual method, why, and what to do. Empty when it is.
+    std::vector<std::string> notes;
 };
 
 // BuildRefused for a solid between voxels, when there is nowhere to stand, or when Recast or the Module refuses; what
@@ -86,9 +92,15 @@ struct NavInputs final {
 // the previous surface readable.
 [[nodiscard]] Result<void> SaveNav(const std::string& directory, const BakedNav& baked);
 
-// Why the surface in directory is not what source bakes to, or empty when it is: what it was baked from, the body, the
-// tool's version and the tile's text are compared, without baking again. ReadFailed without the files, BuildRefused for
-// files the Module refuses.
-[[nodiscard]] Result<std::vector<std::string>> StaleNavReasons(const std::string& directory, const NavSource& source);
+struct NavState final {
+    // Why the surface is not what the source bakes to; empty when it is.
+    std::vector<std::string> stale;
+    // The tiles that are not of the usual method.
+    std::vector<std::string> notes;
+};
+
+// The surface in directory against source: what it was baked from, the body, the tool's version and the tile's text are
+// compared, without baking again. ReadFailed without the files, BuildRefused for files the Module refuses.
+[[nodiscard]] Result<NavState> CheckNav(const std::string& directory, const NavSource& source);
 
 } // namespace voxel_map_editor

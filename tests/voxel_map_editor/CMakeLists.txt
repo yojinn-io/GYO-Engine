@@ -6,7 +6,9 @@ set(_gyo_voxel_map_editor_fixtures "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 add_executable(gyo_voxel_map_editor_tests GridTests.cpp MapTests.cpp GoxImportTests.cpp EditingTests.cpp ToolsTests.cpp
     OperationsTests.cpp VisibilityTests.cpp NavBakeTests.cpp TestMain.cpp)
 target_link_libraries(gyo_voxel_map_editor_tests PRIVATE gyo_voxel_map_editor_core GYO::VoxelMap GYO::Camera GYO::Transform
-    GYO::Physics3d doctest::doctest)
+    GYO::Physics3d GYO::Recast doctest::doctest)
+# SurfaceRefusal.hpp is the core's own.
+target_include_directories(gyo_voxel_map_editor_tests PRIVATE "${GYO_REPOSITORY_ROOT}/tools/voxel_map_editor/src")
 target_compile_definitions(gyo_voxel_map_editor_tests PRIVATE
     GYO_VOXEL_MAP_FIXTURES="${_gyo_voxel_map_editor_fixtures}"
     GYO_VOXEL_MAP_WORK="${CMAKE_CURRENT_BINARY_DIR}/work")

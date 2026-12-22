@@ -2,6 +2,7 @@
 // the author's files rule by rule, the surface against the boxes it was baked from, a body moved along its paths, and
 // data that is out of date.
 #include "NavSurvey.hpp"
+#include "SurfaceRefusal.hpp"
 #include "TestSupport.hpp"
 
 #include "engine/base/Error.hpp"
@@ -236,6 +237,51 @@ TEST_CASE("nav bake: what cannot be baked is refused") {
     CHECK(refusal(unnamed).starts_with("the navigation index: N4"));
 }
 
+TEST_CASE("nav bake: a floor Recast cannot cut is refused with its place in metres and what to do") {
+    using GYO::Plugins::Recast::CellBox;
+    using GYO::Plugins::Recast::RecastError;
+    using GYO::Plugins::Recast::RecastErrorCode;
+    NavSource source = HumanSource({Ground(6)});
+    source.tile = {2, -1};
+    const Error placed =
+        SurfaceRefusal(RecastError(RecastErrorCode::BuildFailed, "why", "polygons", CellBox{{12, 0, -17}, {24, 9, 32}}), source);
+    CHECK(placed.code == ErrorCode::BuildRefused);
+    CHECK(placed.message == "Recast could not cut the floor from (1.5, 0, -2.125) to (3, 0.5625, 4) into polygons: move a solid there by a "
+                            "voxel, or choose another voxel size");
+    CHECK(placed.detail == "tile (2, -1); why");
+    const Error unplaced = SurfaceRefusal(RecastError(RecastErrorCode::BuildFailed, "out of memory", "outlines"), source);
+    CHECK(unplaced.code == ErrorCode::BuildRefused);
+    CHECK(unplaced.message == "Recast: out of memory");
+}
+
+// Recast's usual regions fill the lone cell. The surface is right either way (above); that it was cut the second way has to
+// be said where the author looks: at the bake, in the file and at the check.
+TEST_CASE("nav bake: a tile cut the second way says so, with why, where and what to do") {
+    const NavSource usual = HumanSource(Post());
+    const auto plain = BakeNav(usual);
+    REQUIRE(plain.has_value());
+    CHECK(plain->notes.empty());
+    CHECK(Nav::ParseNavMesh(plain->index)->tiles.front().method == "watershed");
+
+    const NavSource source = HumanSource(LoneCell());
+    const auto baked = BakeNav(source);
+    REQUIRE(baked.has_value());
+    CHECK(Nav::ParseNavMesh(baked->index)->tiles.front().method == "monotone");
+    REQUIRE(baked->notes.size() == 1);
+    CHECK(baked->notes.front() ==
+          "tile (0, 0) was cut the second way (monotone), so paths over it may be longer: the usual one (watershed) failed from "
+          "(1.375, 0.5, 1.375) to (1.5, 0.5625, 1.5), the polygons are not the cells. To avoid it, move a solid there by a voxel, "
+          "or choose another voxel size");
+
+    const std::string directory = (Work("nav_second_way") / "nav").string();
+    REQUIRE(SaveNav(directory, *baked).has_value());
+    const auto state = CheckNav(directory, source);
+    REQUIRE(state.has_value());
+    CHECK(state->stale.empty());
+    CHECK(state->notes == std::vector<std::string>{"tile (0, 0) was cut the second way (monotone), so paths over it may be longer; "
+                                                   "bake-nav says why and what to do"});
+}
+
 // Rounded either way, the surface would be of other solids than the game's.
 TEST_CASE("nav bake: a solid between voxels is refused, with the solid") {
     const auto refusal = [](const Aabbd& solid) {
@@ -284,9 +330,10 @@ TEST_CASE("nav files: a map folder is baked, read again and known to be out of d
     const auto stale = [&]() -> std::vector<std::string> {
         const auto now = ReadNavSource(inputs);
         REQUIRE(now.has_value());
-        const auto reasons = StaleNavReasons(directory, *now);
-        REQUIRE(reasons.has_value());
-        return *reasons;
+        const auto state = CheckNav(directory, *now);
+        REQUIRE(state.has_value());
+        CHECK(state->notes.empty());
+        return state->stale;
     };
     CHECK(stale().empty());
     Write(work / "map.nav.json", kSettings + "\n");
@@ -310,7 +357,7 @@ TEST_CASE("nav files: a map folder is baked, read again and known to be out of d
     CHECK_FALSE(std::filesystem::exists(directory + "/" + baked->tileFile));
     CHECK(stale().empty());
     Write(directory + "/" + again->tileFile, again->tile + " ");
-    const auto changed = StaleNavReasons(directory, *ReadNavSource(inputs));
+    const auto changed = CheckNav(directory, *ReadNavSource(inputs));
     REQUIRE_FALSE(changed.has_value());
     CHECK(changed.error().code == ErrorCode::BuildRefused);
 }

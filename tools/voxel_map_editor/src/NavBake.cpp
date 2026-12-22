@@ -1,12 +1,12 @@
 #include "voxel_map_editor/NavBake.hpp"
 
 #include "JsonRules.hpp"
+#include "SurfaceRefusal.hpp"
 #include "voxel_map_editor/ChunkedMap.hpp"
 
 #include "engine/base/Sha256.hpp"
 #include "engine/navigation/NavMesh.hpp"
 #include "engine/voxel_map/VoxelMap.hpp"
-#include "plugins/recast/WalkableSurface.hpp"
 
 #include <algorithm>
 #include <array>
@@ -150,6 +150,14 @@ std::string PointText(const Math::Vec3d& point) {
     std::array<char, 96> text{};
     std::snprintf(text.data(), text.size(), "(%.7g, %.7g, %.7g)", point.x, point.y, point.z);
     return text.data();
+}
+
+std::string TileName(const Nav::NavTileKey at) { return "tile (" + std::to_string(at.x) + ", " + std::to_string(at.z) + ")"; }
+
+// " from (x, y, z) to (x, y, z)" in metres.
+std::string RangeText(const Recast::CellBox& cells, const NavVoxel& voxel) {
+    const auto metres = [&voxel](const Math::Vec3i at) { return PointText({at.x * voxel.size, at.y * voxel.height, at.z * voxel.size}); };
+    return " from " + metres(cells.minimum) + " to " + metres(cells.maximum);
 }
 
 Error BakeRefused(std::string message, std::string detail = {}) {
@@ -343,6 +351,8 @@ std::string IndexText(const Nav::NavMeshDocument& mesh) {
         writer.String(tile.file);
         writer.Key("sha256");
         writer.String(tile.sha256);
+        writer.Key("method");
+        writer.String(tile.method);
         writer.EndObject();
     }
     writer.EndArray();
@@ -354,17 +364,6 @@ std::string IndexText(const Nav::NavMeshDocument& mesh) {
 template <class E>
 Error Refused(const std::string_view what, const E& cause) {
     return Error::Make(ErrorCode::BuildRefused, std::string(what) + ": " + cause.message, Base::CauseDetail(cause));
-}
-
-// What Recast could not do, and what the author can.
-Error NotCut(const Recast::RecastError& cause, const NavSource& source) {
-    if (!cause.where) return Refused("Recast", cause);
-    const auto metres = [&](const Math::Vec3i cell) {
-        return PointText({cell.x * source.voxel.size, cell.y * source.voxel.height, cell.z * source.voxel.size});
-    };
-    return BakeRefused("Recast could not cut the floor from " + metres(cause.where->minimum) + " to " + metres(cause.where->maximum) +
-                           " into polygons: move a solid there by a voxel, or choose another voxel size",
-                       "tile (" + std::to_string(source.tile.x) + ", " + std::to_string(source.tile.z) + "); " + cause.message);
 }
 
 struct ReadNav final {
@@ -391,6 +390,19 @@ Result<std::string> ReadText(const std::string& path, const std::size_t limit) {
 
 } // namespace
 
+Error SurfaceRefusal(const Recast::RecastError& cause, const NavSource& source) {
+    if (!cause.where) return Refused("Recast", cause);
+    return BakeRefused("Recast could not cut the floor" + RangeText(*cause.where, source.voxel) +
+                           " into polygons: move a solid there by a voxel, or choose another voxel size",
+                       TileName(source.tile) + "; " + cause.message);
+}
+
+std::string FallbackNote(const Recast::RecastError& cause, const NavSource& source) {
+    return TileName(source.tile) + " was cut the second way (" + std::string(kNavFallbackMethod) + "), so paths over it may be longer: the usual one (" +
+           std::string(kNavUsualMethod) + ") failed" + (cause.where ? RangeText(*cause.where, source.voxel) : std::string()) + ", " +
+           cause.message + ". To avoid it, move a solid there by a voxel, or choose another voxel size";
+}
+
 Result<NavSettings> ParseNavSettings(const std::string_view text) { return ParseWith<NavSettings>(text, ReadSettings); }
 
 Result<std::vector<Nav::NavBody>> ParseNavBodies(const std::string_view text) {
@@ -412,12 +424,13 @@ Result<BakedNav> BakeNav(const NavSource& source) {
     const Clearance clearance(solids, source.body, source.voxel, body);
     auto surface = Recast::BuildWalkableSurface(
         {solids.volume, solids.boxes, body, [&clearance](const Math::Vec3i cell) { return clearance.Holds(cell); }});
-    if (!surface) return Base::Err(NotCut(surface.error(), source));
+    if (!surface) return Base::Err(SurfaceRefusal(surface.error(), source));
     if (surface->polygons.empty()) return Base::Err(BakeRefused("the body '" + source.body.name + "' can stand nowhere"));
 
     BakedNav baked;
     baked.vertices = surface->vertices.size();
     baked.polygons = surface->polygons.size();
+    if (surface->watershedRefused) baked.notes.push_back(FallbackNote(*surface->watershedRefused, source));
     baked.tile = TileText(source.tile, *surface);
     const std::string sha256 = Base::Sha256(AsBytes(baked.tile));
     baked.tileFile = std::string(kNavTileDirectory) + "/t_" + std::to_string(source.tile.x) + "_" + std::to_string(source.tile.z) +
@@ -428,7 +441,7 @@ Result<BakedNav> BakeNav(const NavSource& source) {
                                     source.body,
                                     static_cast<float>(source.voxel.size),
                                     static_cast<float>(source.voxel.height),
-                                    {{source.tile, baked.tileFile, sha256}}};
+                                    {{source.tile, baked.tileFile, sha256, std::string(surface->watershedRefused ? kNavFallbackMethod : kNavUsualMethod)}}};
     baked.index = IndexText(mesh);
     const auto read = ReadBack(baked.index, baked.tile);
     if (!read) return Base::Err(read.error());
@@ -499,21 +512,28 @@ Result<void> SaveNav(const std::string& directory, const BakedNav& baked) {
     return {};
 }
 
-Result<std::vector<std::string>> StaleNavReasons(const std::string& directory, const NavSource& source) {
+Result<NavState> CheckNav(const std::string& directory, const NavSource& source) {
     const auto index = ReadText(directory + "/" + std::string(kNavIndexFile), Nav::kMaxNavMeshTextBytes);
     if (!index) return Base::Err(index.error());
     const auto mesh = Nav::ParseNavMesh(*index);
     if (!mesh) return Base::Err(Refused("the navigation index", mesh.error()));
-    std::vector<std::string> reasons;
-    if (mesh->mapSha256 != source.mapSha256) reasons.push_back("the map changed");
-    if (mesh->settingsSha256 != source.settingsSha256 || mesh->body != source.body) reasons.push_back("the settings or the body table changed");
+    NavState state;
+    if (mesh->mapSha256 != source.mapSha256) state.stale.push_back("the map changed");
+    if (mesh->settingsSha256 != source.settingsSha256 || mesh->body != source.body) {
+        state.stale.push_back("the settings or the body table changed");
+    }
     if (mesh->buildVersion != kNavBuildVersion) {
-        reasons.push_back("it was baked by '" + mesh->buildVersion + "', this is '" + std::string(kNavBuildVersion) + "'");
+        state.stale.push_back("it was baked by '" + mesh->buildVersion + "', this is '" + std::string(kNavBuildVersion) + "'");
     }
     const auto tile = ReadText(directory + "/" + mesh->tiles.front().file, Nav::kMaxNavTileTextBytes);
     if (!tile) return Base::Err(tile.error());
     if (const auto read = ReadBack(*index, *tile); !read) return Base::Err(read.error());
-    return reasons;
+    for (const Nav::NavTileEntry& entry : mesh->tiles) {
+        if (entry.method == kNavUsualMethod) continue;
+        state.notes.push_back(TileName(entry.at) + " was cut the second way (" + entry.method +
+                              "), so paths over it may be longer; bake-nav says why and what to do");
+    }
+    return state;
 }
 
 } // namespace voxel_map_editor

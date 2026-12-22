@@ -15,6 +15,6 @@
   "vertical": 0.0625
  },
  "tiles": [
-  {"at": [0, 0], "file": "tiles/t_0_0_396359ecd5839de8.json", "sha256": "396359ecd5839de8ca7b39a7cdd0c387e8ac178f136e8dff30322b2cf2d5c273"}
+  {"at": [0, 0], "file": "tiles/t_0_0_f1f5bbff3f47389d.json", "sha256": "f1f5bbff3f47389d3606ee9fa1f71ee709527352dc035246f4dc994ef77fff0e", "method": "watershed"}
  ]
 }
