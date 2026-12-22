@@ -61,9 +61,11 @@ class Judge(unittest.TestCase):
     def test_a_file_that_is_not_utf8_fails_and_the_others_are_still_judged(self):
         catalogs = {"m/mutations.json": catalog(mutant("a", file="src/latin.cpp"), mutant("b", file="src/latin.cpp"),
                                                 mutant("c"), mutant("d", find="absent"))}
-        failures = judged(catalogs, {"src/latin.cpp": None, "src/a.cpp": b"return 1;"})
-        self.assertEqual([f.mutant for f in failures], ["a", "b", "d"])
-        self.assertIn("src/latin.cpp is not UTF-8", failures[0].reason)
+        result = checked(catalogs, {"src/latin.cpp": None, "src/a.cpp": b"return 1;"})
+        self.assertEqual([f.mutant for f in result.failures], ["a", "b", "d"])
+        self.assertIn("src/latin.cpp is not UTF-8", result.failures[0].reason)
+        # The count of files checked takes in the one that could not be read as text.
+        self.assertEqual(result.files, 2)
 
     def test_an_entry_without_a_field_the_runner_reads_fails(self):
         for field in ("file", "find", "replace"):
