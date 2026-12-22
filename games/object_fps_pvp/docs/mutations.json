@@ -16374,6 +16374,58 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a character whose parts and profile disagree*",
    "expect": "lt\\-hit\\-value"
+  },
+  {
+   "id": "pvp-own-life-dead-steers",
+   "what": "the controls of a dead player are sent as its life's: the next one takes them",
+   "guards": [
+    "pvp-respawn-yaw-declaration 3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        c.ownLife = combat.life == sim::LifeState::Alive;\n",
+   "replace": "        c.ownLife = true;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a player who respawns faces*",
+   "expect": "pvp-respawn-faces-spawn\\]"
+  },
+  {
+   "id": "pvp-own-life-unseen-steers",
+   "what": "the controls sent before the own player is seen are taken as its own",
+   "guards": [
+    "pvp-respawn-yaw-declaration 3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "    c.ownLife = false;\n",
+   "replace": "    c.ownLife = true;\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a player who joins faces*",
+   "expect": "pvp-join-faces-spawn\\]"
+  },
+  {
+   "id": "pvp-own-life-not-locked",
+   "what": "the steps take the controls that are not the present life's",
+   "guards": [
+    "pvp-respawn-yaw-declaration 3"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "->setOff || !controls.ownLife;",
+   "replace": "->setOff;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: a player who respawns faces*",
+   "expect": "pvp-respawn-old-controls\\]"
+  },
+  {
+   "id": "pvp-own-life-presses-kept",
+   "what": "a press of the frames before the new life is seen adds up with that life's first controls",
+   "guards": [
+    "pvp-respawn-yaw-declaration 5"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "        if (!controls.ownLife) step.ClearPresses();\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the trigger pulled while dead*",
+   "expect": "pvp-respawn-old-trigger\\]"
   }
  ]
 }

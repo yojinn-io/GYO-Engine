@@ -649,7 +649,9 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
                              K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> boxes,
                              K::ResMut<ClientControls> state, K::ResMut<CutsceneSkip> skip, K::ResMut<W::WindowRequest> request) {
     ClientControls& c = state.Get();
-    // A new life of the own player (joined or respawned) faces its spawn.
+    // A new life of the own player (joined or respawned) faces its spawn (the user's decision,
+    // v8-product-pvp-respawn-yaw-q1).
+    c.ownLife = false;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat) {
         if (owner.userId != user->userId) return;
         if (id != c.facedPlayer || combat.lives != c.facedLife) {
@@ -657,6 +659,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
             c.facedPlayer = id;
             c.facedLife = combat.lives;
         }
+        c.ownLife = combat.life == sim::LifeState::Alive;
     });
     // A box over the game (a UI root of this World that takes the input and is shown: the loading screen, the pause,
     // the leave's confirmation, the inventory) has the pointer, whichever way it came up: its clicks are its own. Derived
@@ -720,8 +723,8 @@ K::SystemResult PrepareOwnInput(K::Res<N::NetWorldLink> link, K::Query<K::Read<N
 
 // The input of the step that runs now from the controls the Frame World sent: the held keys and the view as last
 // sent; the presses go to this step only, and the jump is the movement rules' (sim::StepJumps: with hold_jump a held
-// key asks for a jump every step). Stale controls (SimControls), and those of a player who has set off (locked: its
-// cutscene follows, cutscene product-deploy-shot J9): no movement, no press, no held jump; the view and the crouch stay.
+// key asks for a jump every step). Stale controls (SimControls), and locked ones (StepInput::locked): no movement, no
+// press, no held jump; the view and the crouch stay.
 // The drop key is no PlayerInput's: a press this step takes is the item requests' (ClientItemRequests::dropAsked).
 PW::PlayerInput StepInputOf(SimControls& state, const sim::MovementRules& rules, ClientItemRequests& requests) {
     present::StepInput step = state.pending;
@@ -3613,7 +3616,10 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         step.ready = readiness.ready;
         // Locked once the own player has set off (cutscene product-deploy-shot J9); ready to go on once what comes next
         // has loaded and its cutscene is over (revision 3, section 8.5).
-        step.locked = world.Resource<DeparturePhase>()->setOff;
+        step.locked = world.Resource<DeparturePhase>()->setOff || !controls.ownLife;
+        // The presses go here, not in the step: the exchange adds a frame's presses to the next one's, which may be the
+        // new life's already.
+        if (!controls.ownLife) step.ClearPresses();
         step.readyToGo = world.Resource<DepartureLoad>()->readyToGo;
         const RemoteView& remote = *world.Resource<RemoteView>();
         exchange->AddControls(step, remote.timeline.synced ? std::optional<double>(remote.timeline.tick) : std::nullopt);
