@@ -155,10 +155,10 @@ class Main(unittest.TestCase):
         self.git("add", "-A")
         self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "c")
 
-    def run_main(self):
+    def run_main(self, *argv):
         out = io.StringIO()
         with redirect_stdout(out):
-            status = catalog_finds.main([], root=self.root)
+            status = catalog_finds.main(list(argv), root=self.root)
         return status, out.getvalue()
 
     def test_a_valid_commit_passes_and_says_what_it_checked(self):
@@ -198,6 +198,25 @@ class Main(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertIn("src/latin.cpp is not UTF-8", out)
         self.assertNotIn(" a:", out)
+
+    def test_a_catalog_anywhere_in_the_tree_is_checked(self):
+        # Documentation-only changes skip L1, so a catalog under docs/ is exactly one this check must not miss.
+        self.write("src/a.cpp", b"return 0;\n")
+        self.write("docs/architecture/v2/scripts/net_mutations.json", catalog(mutant("a")).encode())
+        self.commit()
+        status, out = self.run_main()
+        self.assertEqual(status, 1, out)
+        self.assertIn("docs/architecture/v2/scripts/net_mutations.json  a:", out)
+
+    def test_the_commit_option_names_the_commit_checked(self):
+        self.write("src/a.cpp", b"return 1;\n")
+        self.write("m/x_mutations.json", catalog(mutant("a")).encode())
+        self.commit()
+        self.write("src/a.cpp", b"return 2;\n")
+        self.commit()
+        self.assertEqual(self.run_main()[0], 1)
+        status, out = self.run_main("--commit", "HEAD~1")
+        self.assertEqual(status, 0, out)
 
     def test_an_untracked_catalog_is_not_read(self):
         self.write("src/a.cpp", b"return 1;\n")

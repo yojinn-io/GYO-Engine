@@ -268,6 +268,51 @@
       ]
     },
     {
+      "id": "cf-docs-catalogs-dropped",
+      "what": "catalogs under docs/ are not checked",
+      "guards": [
+        "harness-catalog-find-check-declaration 3",
+        "harness-catalog-find-check-declaration 6"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "    texts, not_utf8 = texts_at(commit, sorted(p for p in present if catalogs.is_catalog(p)), root)\n",
+      "replace": "    texts, not_utf8 = texts_at(commit, sorted(p for p in present if catalogs.is_catalog(p) and not p.startswith(\"docs/\")), root)\n",
+      "expect": "(?:FAIL|ERROR): (?:test_a_catalog_anywhere_in_the_tree_is_checked)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-commit-ignored",
+      "what": "--commit is ignored and HEAD is checked",
+      "guards": [
+        "harness-catalog-find-check-declaration 9"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "    commit = catalogs.git(\"rev-parse\", \"--verify\", f\"{args.commit}^{{commit}}\", root=root)\n",
+      "replace": "    commit = catalogs.git(\"rev-parse\", \"--verify\", \"HEAD^{commit}\", root=root)\n",
+      "expect": "(?:FAIL|ERROR): (?:test_the_commit_option_names_the_commit_checked)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
       "id": "cw-gate-ignores-catalogs",
       "what": "the CI gate passes whatever the catalog check finished as",
       "guards": [
@@ -439,6 +484,52 @@
       "file": ".github/workflows/cross-platform.yml",
       "find": "        run: python -B tests/common/mutation/catalog_finds.py\n",
       "replace": "        run: python -B tests/common/mutation/catalog_finds.py\n        if: github.event_name == 'push'\n",
+      "expect": "(?:FAIL|ERROR): (?:test_catalog_find_check_runs_on_every_event_at_the_tested_commit)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ]
+    },
+    {
+      "id": "cw-step-check-conditional-first-key",
+      "what": "the catalog job's check step opens with an if and skips pull requests",
+      "guards": [
+        "harness-catalog-find-check-declaration 4",
+        "harness-catalog-find-check-declaration 10.2"
+      ],
+      "file": ".github/workflows/cross-platform.yml",
+      "find": "      - name: Check every catalog entry at the tested commit\n",
+      "replace": "      - if: github.event_name == 'push'\n        name: Check every catalog entry at the tested commit\n",
+      "expect": "(?:FAIL|ERROR): (?:test_catalog_find_check_runs_on_every_event_at_the_tested_commit)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_workflow_gates.py"
+      ]
+    },
+    {
+      "id": "cw-step-check-shell-noop",
+      "what": "the catalog job's check step runs under a shell that executes nothing",
+      "guards": [
+        "harness-catalog-find-check-declaration 4",
+        "harness-catalog-find-check-declaration 10.2"
+      ],
+      "file": ".github/workflows/cross-platform.yml",
+      "find": "        run: python -B tests/common/mutation/catalog_finds.py\n",
+      "replace": "        run: python -B tests/common/mutation/catalog_finds.py\n        shell: true {0}\n",
       "expect": "(?:FAIL|ERROR): (?:test_catalog_find_check_runs_on_every_event_at_the_tested_commit)",
       "command": [
         "{python}",

@@ -7,6 +7,9 @@ that made it so, naming the catalog, the entry, the file and how many times the 
 It reads the commit's blobs, never the working tree: the runner mutates the working tree without committing, so no
 mutant makes this check fail but a mutant of the check itself (or of what it imports). A catalog is what
 catalogs.is_catalog and catalogs.catalogs_in say one is; every entry's file is relative to the repository root.
+It is stricter than the runner in two ways, both with no instance today: a file that is not UTF-8 fails even when
+its find is ASCII (catalogs.blobs_at decodes), and an entry's file must be the path git lists it at ("./src/a.cpp"
+is not at the commit, though the runner would open it).
 The CI workflow's catalogs job runs this script on every event, the documentation-only ones that skip L1 included,
 and the CI gate requires its success; CTest also runs it as mutation.catalogs_at_head, so the local check's
 ctest -L cpu reports a stale find before a push. It is not a test_*.py module, so no unittest discover of a mutant's

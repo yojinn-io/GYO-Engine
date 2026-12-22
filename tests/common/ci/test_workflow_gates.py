@@ -739,16 +739,19 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         # file a catalog entry names there; nothing may deselect or soften it,
         # neither the job nor one of its steps.
         self.assertNotRegex(catalogs, r"(?m)^    (needs|permissions):")
-        self.assertNotRegex(catalogs, r"(?m)^\s+if:")
+        # A key may open a step ("- if:"), and a shell can turn a command into a no-op.
+        self.assertNotRegex(catalogs, r"(?m)^\s+(?:-\s+)?(?:if|shell):")
         self.assertNotRegex(catalogs, r"continue-on-error")
         self.assertRegex(catalogs, r"(?m)^    runs-on: ubuntu-24\.04$")
         checkout = step_using(catalogs, "actions/checkout")
         self.assertIn("ref: ${{ github.sha }}", checkout)
         self.assertIn("persist-credentials: false", checkout)
-        steps = steps_of(catalogs)
+        # Exactly the checkout, the check's own tests and the check: no step may
+        # move HEAD away from the tested commit or run in between.
+        steps = steps_of(catalogs)[1:]
         tests = step_with(catalogs, "test_catalog_finds.py")
         check = step_with(catalogs, "catalog_finds.py\n")
-        self.assertLess(steps.index(tests), steps.index(check))
+        self.assertEqual(steps, [checkout, tests, check])
         self.assertIn("run: python -B -m unittest discover -s tests/common/mutation -p test_catalog_finds.py -v", tests)
         self.assertIn("run: python -B tests/common/mutation/catalog_finds.py\n", check)
         help_text = subprocess.run([sys.executable, "-B", str(ROOT / "tests/common/mutation/catalog_finds.py"), "--help"],
