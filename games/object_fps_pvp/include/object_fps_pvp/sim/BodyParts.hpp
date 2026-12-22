@@ -37,7 +37,7 @@ struct BodyPart final {
     // The shooter's hit marker shows its strong colour.
     bool critical = false;
     // Its own HP, in milli-points, besides the character's (nullopt: it has none).
-    std::optional<std::uint32_t> maximumHp;
+    std::optional<std::uint32_t> maximumHp{};
     // The character dies when this part's own HP is gone.
     bool lethal = false;
     friend bool operator==(const BodyPart&, const BodyPart&) = default;

@@ -81,7 +81,7 @@ struct HitShape final {
     Math::Vec3 a{};
     Math::Vec3 b{};
     float radius = 0.0F;
-    std::optional<Box> box;
+    std::optional<Box> box{};
 };
 
 // A kind's hit shapes as hitbox.json gives them.
