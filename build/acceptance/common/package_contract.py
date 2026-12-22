@@ -12,10 +12,13 @@ from content_contract import decode_json, relative_path, validate_content, catal
 
 # Every package platform a build can target and a product may declare checks for.
 PLATFORMS = ("windows-x64", "linux-x64", "macos-arm64", "macos-x64")
-# The platforms CI builds and verifies and release trains publish. macos-x64
-# stays a local build target (Intel Mac development hosts) that no CI row
-# verifies, so it is never packaged for a release.
-RELEASE_PLATFORMS = ("windows-x64", "linux-x64", "macos-arm64")
+# The platforms the merge gate requires and release trains publish; the CI
+# rows, the trains and the service archives all follow this one list. macOS has
+# no users yet and its hosted runners are scarce, so nothing waits for it:
+# macos-arm64 runs in an optional workflow (.github/workflows/macos.yml), and
+# macos-x64 stays a local build target that no CI row verifies. To require and
+# publish macos-arm64 again, add it here and delete that workflow.
+RELEASE_PLATFORMS = ("windows-x64", "linux-x64")
 assert set(RELEASE_PLATFORMS) <= set(PLATFORMS)
 PROFILES = ("quick", "release")
 

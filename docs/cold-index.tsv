@@ -973,3 +973,11 @@ v8-arch-gyo2-harness-catalog-find-check	docs/architecture/target/v2/harness-cata
 v8-arch-gyo2-harness-catalog-find-check	docs/dev_logs/2026_12_22_gyo2_harness_catalog_find_check.zh-Hant.md	416c7c33c82ba116aaefb62a4df5c5c3273f8f5e
 v8-arch-gyo2-win-crt-copy-race	docs/architecture/target/v2/win-crt-copy-race-declaration.zh-Hant.md	416c7c33c82ba116aaefb62a4df5c5c3273f8f5e
 v8-arch-gyo2-win-crt-copy-race	docs/dev_logs/2026_12_21_gyo2_win_crt_copy_race.zh-Hant.md	416c7c33c82ba116aaefb62a4df5c5c3273f8f5e
+v8-arch-gyo2-harness-dead-refs	docs/architecture/target/v2/harness-dead-refs-declaration.zh-Hant.md	82006ad8582ac6ba439c055ebcae966280f797cf
+v8-arch-gyo2-harness-dead-refs	docs/architecture/target/v2/harness-dead-refs-u2-trial.zh-Hant.md	82006ad8582ac6ba439c055ebcae966280f797cf
+v8-arch-gyo2-harness-dead-refs	docs/dev_logs/2026_12_20_gyo2_harness_dead_refs.zh-Hant.md	82006ad8582ac6ba439c055ebcae966280f797cf
+2026_12_09_gyo2_gw_mut_filewatch	docs/dev_logs/2026_12_09_gyo2_gw_mut_filewatch.zh-Hant.md	82006ad8582ac6ba439c055ebcae966280f797cf
+2026_12_09_gyo2_render_e3_forward_decal	docs/dev_logs/2026_12_09_gyo2_render_e3_forward_decal.zh-Hant.md	82006ad8582ac6ba439c055ebcae966280f797cf
+2026_12_09_gyo2_render_f2_lod_fade	docs/dev_logs/2026_12_09_gyo2_render_f2_lod_fade.zh-Hant.md	82006ad8582ac6ba439c055ebcae966280f797cf
+2026_12_12_gyo2_asset_builder	docs/dev_logs/2026_12_12_gyo2_asset_builder.zh-Hant.md	82006ad8582ac6ba439c055ebcae966280f797cf
+2026_12_16_gyo2_tools_ui_editor	docs/dev_logs/2026_12_16_gyo2_tools_ui_editor.zh-Hant.md	82006ad8582ac6ba439c055ebcae966280f797cf
