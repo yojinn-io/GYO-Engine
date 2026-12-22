@@ -644,8 +644,8 @@
    "id": "uc-documents-named",
    "what": "a document changed since the results counts as a program",
    "file": "tools/merge_step.py",
-   "find": "diff_paths(root, last, head) if not ci_scope.is_documentation(path)]",
-   "replace": "diff_paths(root, last, head)]",
+   "find": "               if not ci_scope.is_documentation(path) or fnmatch.fnmatchcase(Path(path).name, mutant_lists)]",
+   "replace": "               ]",
    "command": [
     "{python}",
     "-B",
@@ -680,6 +680,50 @@
     "test_merge_step.py"
    ],
    "expect": "(FAIL|ERROR): test_results_of_no_commit_in_the_change_are_said_to_be_so ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "uc-docs-catalog-unseen",
+   "what": "a mutation catalog under docs/ that changed after the results is taken for a document",
+   "file": "tools/merge_step.py",
+   "find": " or fnmatch.fnmatchcase(Path(path).name, mutant_lists)]",
+   "replace": "]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_mutation_catalog_under_docs_is_no_document ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "uc-wrong-head-passes",
+   "what": "a head that is not there reads as a branch without results",
+   "file": "tools/merge_step.py",
+   "find": "    for revision in (arguments.base, arguments.head):",
+   "replace": "    for revision in (arguments.base,):",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_revision_that_is_not_there_is_an_error_not_a_branch_without_results ",
    "guards": [
     "harness-audit-followups-declaration §6"
    ]

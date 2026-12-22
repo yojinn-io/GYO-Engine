@@ -11,7 +11,7 @@
                 the ledger's own command (tests/common/mutation/ledger.py), and which programs and tests changed after
                 the last commit that has results. It shows, and blocks nothing: a result of an earlier commit counts
                 as classified, and whether every chosen mutant ran is not known. That last commit may hold a run of a few mutants
-                only: the ledger's count for each commit, printed above it, tells. A branch without a ledger is exit 1,
+                only: the ledger's count for each commit, printed above it, tells (skipped ones are counted too). A branch without a ledger is exit 1,
                 not a pass: a wrong branch name and a change without mutants look the same. A result "not known to be
                 of a clean checkout" is an old record, not a survivor, when its run is older than
                 v8-arch-gyo2-harness-mutation-tool-fixes: the runner did not note it before.
@@ -382,16 +382,20 @@ def run_catalogs(root: Path, arguments) -> int:
     return check.returncode if check.returncode in (0, VERDICT) else 1
 
 
-def changed_since_results(root: Path, base: str, head: str, listing: str) -> str:
+def changed_since_results(root: Path, base: str, head: str, listing: str, mutant_lists: str) -> str:
     """What the last commit with results did not have yet. The files that came with the base are only counted: following
     it does not call for another run, and their names would hide the ones that may."""
     line = LEDGER_HEADS.search(listing)
-    ran = [commit for commit in re.findall(r"\b([0-9a-f]{9}) \d+", line[1] if line else "")
+    if not line:
+        return "the ledger did not say which commits its results are of"
+    ran = [commit for commit in re.findall(r"\b([0-9a-f]{9}) \d+", line[1])
            if contains(root, head, commit)]
     if not ran:
         return f"the ledger names no commit with results that {head} contains"
     last = min(ran, key=lambda commit: int(git(root, "rev-list", "--count", f"{commit}..{head}")))
-    changed = [path for path in ci_scope.diff_paths(root, last, head) if not ci_scope.is_documentation(path)]
+    # A catalog under docs/ is no document here: the entries it gained have not run.
+    changed = [path for path in ci_scope.diff_paths(root, last, head)
+               if not ci_scope.is_documentation(path) or fnmatch.fnmatchcase(Path(path).name, mutant_lists)]
     made = set(ci_scope.diff_paths(root, git(root, "merge-base", base, head).strip(), head))
     own = [path for path in changed if path in made]
     return (f"since {last}, the last commit with results, {len(own)} of the files this change makes differ: "
@@ -399,12 +403,18 @@ def changed_since_results(root: Path, base: str, head: str, listing: str) -> str
 
 
 def run_unclassified(root: Path, arguments) -> int:
+    for revision in (arguments.base, arguments.head):
+        if subprocess.run(["git", "rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}"], cwd=root,
+                          capture_output=True, timeout=60).returncode:
+            print(f"unclassified: {revision} is not a commit here", file=sys.stderr)
+            return 1
     ledger = root / "tests" / "common" / "mutation" / "ledger.py"
     result = subprocess.run([sys.executable, "-B", str(ledger), "unclassified", "--branch", arguments.branch], cwd=root,
                             capture_output=True, text=True, encoding="utf-8")
     print(result.stdout, end="")
     print(result.stderr, end="", file=sys.stderr)
-    print(changed_since_results(root, arguments.base, arguments.head, result.stdout))
+    print(changed_since_results(root, arguments.base, arguments.head, result.stdout,
+                                settings_at(root, arguments.base, arguments.rules, RULES)["mutant_lists"]))
     # The ledger's 1 is also what Python exits with when the ledger itself breaks; only then is there an error text.
     if result.returncode == 1 and not result.stderr:
         return VERDICT
@@ -433,8 +443,8 @@ def run_leftovers(root: Path, arguments) -> int:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=HERE.parent)
-    parser.add_argument("--rules", type=Path, help="default: tools/rule_paths.json at the merge base (rule-class)"
-                        " or at --head (milestone, leftovers)")
+    parser.add_argument("--rules", type=Path, help="default: tools/rule_paths.json at the merge base (rule-class),"
+                        " at --base (unclassified) or at --head (milestone, leftovers)")
     commands = parser.add_subparsers(dest="command", required=True)
     rule = commands.add_parser("rule-class")
     rule.add_argument("--base", default="origin/master")

@@ -175,7 +175,7 @@ class RuleClassTests(unittest.TestCase):
     def test_unguarded_and_added_mutants_are_free(self):
         self.assertEqual([], self.repo.reasons(self.mutants_after(mutant("kept"), mutant("new"))))
 
-    def test_the_command_exits_one_only_for_rule_class(self):
+    def test_the_command_exits_with_the_verdict_only_for_rule_class(self):
         program = self.repo.branch_with({"src/a.cpp": "int b;\n"})
         rule = self.repo.branch_with({"AGENTS.md": "x\n"}, name="rule")
         with contextlib.redirect_stdout(io.StringIO()):
@@ -307,11 +307,26 @@ class UnclassifiedTests(unittest.TestCase):
 
     def test_results_of_no_commit_in_the_change_are_said_to_be_so(self):
         elsewhere = self.repo.branch_with({"src/a.cpp": "int b;\n"})
-        for ledger in (self.ran(elsewhere), self.ran("0" * 40), "print('results of each head: no head 3')\n", ""):
+        for ledger in (self.ran(elsewhere), self.ran("0" * 40), "print('results of each head: no head 3')\n"):
             with self.subTest(ledger=ledger):
                 code, output, _ = self.unclassified(ledger)
                 self.assertEqual(0, code)
                 self.assertIn("the ledger names no commit with results that master contains\n", output)
+
+    def test_a_ledger_that_lists_no_commits_is_not_said_to_have_none_in_the_change(self):
+        self.assertEqual("the ledger did not say which commits its results are of\n", self.unclassified("")[1])
+
+    def test_a_mutation_catalog_under_docs_is_no_document(self):
+        ran = self.repo.branch_with({"src/a.cpp": "int b;\n"})
+        git(self.repo.root, "switch", "-q", "card")
+        self.repo.write("docs/scripts/x_mutations.json", "{}\n")
+        self.assertIn("1 of the files this change makes differ: docs/scripts/x_mutations.json;",
+                      self.unclassified(self.ran(ran), self.repo.commit("catalog"))[1])
+
+    def test_a_revision_that_is_not_there_is_an_error_not_a_branch_without_results(self):
+        code, output, errors = self.unclassified("print('asked')\n", "no-such-head")
+        self.assertEqual((1, ""), (code, output))
+        self.assertIn("no-such-head is not a commit here", errors)
 
     def test_the_real_ledger_is_read_as_the_stand_ins_above_are(self):
         # Those fix what this step does with an exit code and a line; this, that the ledger still writes them so.
