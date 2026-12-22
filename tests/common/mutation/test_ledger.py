@@ -676,6 +676,15 @@ class CommandLine(unittest.TestCase):
             write_lines(Path(root) / "none" / "a.jsonl", [record("m", "skipped", head=head)])
             self.assertEqual(self.unclassified(root, "none")[0], 2)
 
+    def test_a_survivor_classified_at_another_head_shows_it_and_stays_open(self):
+        head = head_of(ledger.REPOSITORY)
+        with tempfile.TemporaryDirectory() as root:
+            write_lines(Path(root) / "b" / "a.jsonl", [record("m", "survived", head=head)])
+            ledger.classify(Path(root) / "b", "c.json", "m", "0" * 40, "equivalent", "same either way")
+            status, text = self.unclassified(root)
+        self.assertEqual(status, 1)
+        self.assertIn("at 000000000 it was classified equivalent: same either way", text)
+
     def test_classify_keeps_the_full_head_a_short_one_names(self):
         head = head_of(ledger.REPOSITORY)
         with tempfile.TemporaryDirectory() as root:

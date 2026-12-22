@@ -122,7 +122,7 @@ def is_clean(record):
 def latest(records, order=lambda record: record["time"], by=key, passed_over=NOT_RUN):
     """{by(record): the record `order` puts last}; one with a `passed_over` outcome loses to any without."""
     chosen = {}
-    for record in sorted(records, key=lambda r: (r["outcome"] not in passed_over, order(r))):
+    for record in sorted(records, key=lambda r: (r.get("outcome") not in passed_over, order(r))):
         chosen[by(record)] = record
     return chosen
 
@@ -511,12 +511,17 @@ def main(argv=None):
         try:
             files, records = run_files(directory), branch_records(directory)
             left = open_results(directory, records=records)
+            # Of another head, so it settles nothing here: shown for whoever judges the mutant again.
+            before = latest((e for p in classification_files(directory) for e in read_lines(p)), passed_over=())
         except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
             print(f"cannot judge {directory}: {type(error).__name__}: {error}")
             return 2
         for record in left:
             print(f"{record['catalog']} {record['id']} on {record.get('platform')}: {record['outcome']} "
                   f"(head {record['head']})")
+            if key(record) in before:
+                entry = before[key(record)]
+                print(f"  at {entry['head'][:9]} it was classified {entry['classification']}: {entry.get('note', '')}")
         unknown = sum(not is_clean(r) for r in records)
         print(f"{directory}: {len(files)} files, {len(records)} results"
               + (f", {unknown} results not known to be of a clean checkout" if unknown else ""))
