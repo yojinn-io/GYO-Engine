@@ -5,7 +5,7 @@
 // nodes no library animates) into one pool, the animation profile that picks and plays them
 // (characters/player/animation_profile.json: what each hold of a weapon plays is its equipment's rules, and a weapon may
 // join rules of its own) bound to the body and its bone masks (bone_masks.json), how the model stands in the world (scaled to its body's height, its
-// lowest point on the feet, turned by the yaw), the hit shapes on its bones (hitbox.json: port inventory PV2) and the
+// lowest point on the feet, turned by the yaw), its parts and hit shapes (character.json, hitbox.json: port inventory PV2) and the
 // third-person weapon's mount. The models are the catalog entries the character files name (asset_catalog.json, with
 // their settings: the library without meshes). Both ends read them before the World is built, without any renderer
 // (port inventory 4.5); a Client draws the same body.
@@ -14,6 +14,7 @@
 // the model library samples, retargets and makes the model-space matrices. What a player does, in the profile's words,
 // is the game's (sim/PlayerAnimation.hpp: ProfileValuesOf).
 
+#include "object_fps_pvp/sim/BodyParts.hpp"
 #include "object_fps_pvp/sim/BodySize.hpp"
 #include "object_fps_pvp/sim/CharacterStats.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
@@ -27,11 +28,16 @@
 #include "engine/animation_model/Binding.hpp"
 #include "engine/animation_model/Evaluate.hpp"
 #include "engine/math/linear/Matrix4.hpp"
+#include "engine/math/linear/Quaternion.hpp"
+#include "engine/math/linear/Vec3.hpp"
 #include "engine/model/ModelData.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -44,24 +50,56 @@ namespace AnimationModel = GYO::Engine::AnimationModel;
 namespace Math = GYO::Engine::Math;
 namespace Model = GYO::Engine::Model;
 
-// A hit shape on the bones: a ball on one node (offset in that node's space), or a capsule between two nodes;
-// radius in world units.
+// A hit shape of a kind of character (hitbox.json): the part it is of, and where it hangs. radius and half are in world
+// units.
 struct HitShapeDefinition final {
-    sim::HitPart part = sim::HitPart::Body;
-    bool ball = false;
-    std::uint32_t node = 0;
-    std::uint32_t nodeTo = 0;
+    // On the bones: a ball on one node (from; offset in that node's space), or a capsule between two.
+    struct Bones final {
+        std::uint32_t from = 0;
+        std::uint32_t to = 0;
+    };
+    enum class Kind : std::uint8_t { Ball, Capsule, Box };
+
+    sim::HitPart part = sim::HitPart::None;
+    Kind kind = Kind::Ball;
+    // nullopt: on the entity itself, its offsets in world units from where it stands, turned with it.
+    std::optional<Bones> bones;
+    // A ball's or a box's middle; a capsule's two ends when it hangs on the entity.
     Math::Vec3 offset{};
+    Math::Vec3 offsetTo{};
+    Math::Vec3 half{};
     float radius = 0.0F;
 };
 
-// One placed hit shape in world space: a capsule from a to b (a ball has a == b).
+// One placed hit shape in world space: a capsule from a to b (a ball has a == b), or a box with its middle at a (== b).
 struct HitShape final {
-    sim::HitPart part = sim::HitPart::Body;
+    struct Box final {
+        Math::Vec3 half{};
+        Math::Quaternion rotation{};
+    };
+    sim::HitPart part = sim::HitPart::None;
     Math::Vec3 a{};
     Math::Vec3 b{};
     float radius = 0.0F;
+    std::optional<Box> box{};
 };
+
+// A kind's hit shapes as hitbox.json gives them.
+struct HitShapes final {
+    std::vector<HitShapeDefinition> shapes;
+    // The shape the name over the head hangs from (nullopt: a kind without a name).
+    std::optional<std::size_t> label;
+};
+
+// Reads a hitbox.json (version 2) for a kind of these parts: { shapes: [...], label_part? }. A shape: { part, kind } and
+// for a "sphere" { offset, radius, bone? }, for a "capsule" { from, to, radius } between two bones or { offset, offset_to,
+// radius } on the entity, for a "box" { offset, half } on the entity. label_part: the part whose first shape the name
+// hangs from. node: the node of a bone's name (nullopt: none of that name, as every name for a kind without a skeleton).
+// nullopt with error: another version; a member missing or unknown; a part not in parts, or a part no shape is of (a
+// shot could never strike it); a bone node does not find; a radius or a half extent not positive.
+[[nodiscard]] std::optional<HitShapes> ParseHitShapes(std::string_view text, const sim::BodyParts& parts,
+                                                      const std::function<std::optional<std::uint32_t>(std::string_view)>& node,
+                                                      std::string& error);
 
 // Where each of sim::ProfileValues goes in the character's animation profile (characters/player/animation_profile.json
 // names them), found once at load: the dimensions of the player's state, the parameters and the clocks, each in the
@@ -72,6 +110,9 @@ struct ProfileSlots final {
         std::vector<Animation::ValueId> values;
     };
     std::vector<Dimension> states;
+    // The hit, by the struck part's number (0: none): the value of the part's own name when the profile has one, else its
+    // "any"; one more at the end, "any", for a number past the character's parts.
+    Dimension hit;
     // By sim::AnimationInput::holding: the equipment, none without a weapon or a weapon's third_person, else its hold;
     // the weapon, none but for a weapon with rules of its own, then the weapon's (its path in the weapon table).
     Dimension equipment;
@@ -89,8 +130,10 @@ struct CharacterRig final {
     sim::BodySize bodySize;
     // What its legs can do (character.json's movement): the speeds and the jump, under the world's gravity.
     sim::MovementAbility movementAbility;
-    // Its base values (character.json's health) and its equipment slots, in order (character.json's equipment_slots).
+    // Its base values and its parts (character.json's health) and its equipment slots, in order (character.json's
+    // equipment_slots).
     sim::CharacterStats stats;
+    sim::BodyParts parts;
     std::vector<sim::EquipmentSlot> equipmentSlots;
     // The weapon it fights with when its hand holds no item (character.json's default_weapon: a weapon file, relative
     // to weapons/ as the weapon table names it; the table resolves it, world::LoadGameContent). It is no item: no
@@ -109,16 +152,17 @@ struct CharacterRig final {
     float scale = 1.0F;
     Math::Vec3 anchor{};
     std::vector<HitShapeDefinition> hitShapes;
+    // The hit shape the name over its head hangs from (HitShapes::label).
+    std::optional<std::size_t> labelShape;
     // The presentation's sockets: each name and the body node it is.
     std::vector<std::pair<std::string, std::uint32_t>> sockets;
 };
 
 // Reads the character under root (the game's asset directory), with how it holds each of the weapons (the weapon table,
-// read: sim::ParseWeapon). nullopt with error naming the file and what was wrong (character.json not of version 6, its
+// read: sim::ParseWeapon). nullopt with error naming the file and what was wrong (character.json not of version 7, its
 // body not read (sim::ParseBodySize), its movement not read (sim::ParseMovementAbility), its equipment slots not an array of objects with a name and a kind of 1 to 32
-// bytes, two slots of one name, its health's maximum_hp not a whole number of milli-points from 1 to 2^32 - 1, a
-// part's permille (head, body, leg) not a whole number from 0 to 2^32 - 1, its default_weapon not a path inside the
-// content; presentation.json not read (sim::ParsePresentation), its gait's clips not in
+// bytes, two slots of one name, its health not read (sim::ParseHealth), its default_weapon not a path inside the
+// content; hitbox.json not read (ParseHitShapes); presentation.json not read (sim::ParsePresentation), its gait's clips not in
 // the models; a weapon's rules not in the
 // catalog or not read (Animation::ParseRules), its hold no value of the profile's equipment; a library the catalog does not name,
 // a clip or node the files name that the models do not have, a library that leaves a body node unanimated that
@@ -175,7 +219,17 @@ void ModelSpace(const CharacterRig& rig, const std::vector<Model::LocalTransform
 // The model's placement in the world for a player standing at feet and looking at yaw.
 [[nodiscard]] Math::Matrix4 BodyToWorld(const CharacterRig& rig, const Math::Vec3& feet, float yaw);
 
-// The hit shapes of a pose (model-space matrices) in the world.
+// A posed body its shapes on the bones are placed from: the character and its pose (model-space matrices).
+struct PosedBody final {
+    const CharacterRig& rig;
+    const std::vector<Math::Matrix4>& modelSpace;
+};
+
+// A kind's hit shapes in the world, in their order, for a character standing at feet and looking at yaw. posed: the body
+// under them (nullptr: a kind without a skeleton, whose shapes all hang on the entity).
+[[nodiscard]] std::vector<HitShape> PlaceHitShapes(std::span<const HitShapeDefinition> shapes, const PosedBody* posed, const Math::Vec3& feet,
+                                                   float yaw);
+// The character's own hit shapes of a pose.
 [[nodiscard]] std::vector<HitShape> PlaceHitShapes(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace,
                                                    const Math::Vec3& feet, float yaw);
 
