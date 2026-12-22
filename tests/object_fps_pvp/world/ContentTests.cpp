@@ -86,6 +86,17 @@ TEST_CASE("world: the character digest follows the body model's id, the body, th
     CHECK_MESSAGE(shapeChanged([](Shape& shape) { shape.offsetTo.x += 0.1F; }), "[lt-digest-shape] its other end");
     CHECK_MESSAGE(shapeChanged([](Shape& shape) { shape.half.y += 0.1F; }), "[lt-digest-shape] its half extents");
     CHECK_MESSAGE(changed([](auto& rig) { rig.labelShape.reset(); }) != base, "[lt-digest-shape] what the name hangs from");
+    // Nothing given is not the first of what can be given.
+    CHECK_MESSAGE(changed([](auto& rig) { rig.hitShapes.back().bones.reset(); }) !=
+                      changed([](auto& rig) { rig.hitShapes.back().bones = Shape::Bones{0, 0}; }),
+                  "[lt-digest-none] on the entity, or on the first bone");
+    for (const std::size_t label : {0U, 1U}) {
+        CAPTURE(label);
+        CHECK_MESSAGE(changed([](auto& rig) { rig.labelShape.reset(); }) != changed([&](auto& rig) { rig.labelShape = label; }),
+                      "[lt-digest-none] no label, or on this shape");
+    }
+    CHECK_MESSAGE(changed([](auto& rig) { rig.parts.list[0].maximumHp.reset(); }) != changed([](auto& rig) { rig.parts.list[0].maximumHp = 0; }),
+                  "[lt-digest-none] no HP of its own, or none left");
 }
 
 TEST_CASE("world: the arena digest follows the arena's own values -- map, bounds, floor, kill height, spawns -- not its id or scene") {

@@ -164,11 +164,38 @@ TEST_CASE("world: hits: what a hitbox.json is refused for") {
     refused(with(R"({"part": "body", "kind": "sphere", "offset": [0, 0, 0], "radius": 0})"), "radius");
     refused(with(R"({"part": "body", "kind": "sphere", "ofset": [0, 0, 0], "radius": 1})"), "takes no 'ofset'");
     refused(with(R"({"part": "body", "kind": "box", "offset": [0, 0, 0], "half": [1, 0, 1]})"), "half extent");
+    refused(with(R"({"part": "body", "kind": "box", "offset": [0, 0, 0], "half": [0, 1, 1]})"), "half extent");
+    refused(with(R"({"part": "body", "kind": "box", "offset": [0, 0, 0], "half": [1, 1, 0]})"), "half extent");
     refused(with(R"({"part": "body", "kind": "capsule", "from": "a", "radius": 1})"), "no node 'a'");
     refused(with(R"({"part": "body", "kind": "cone"})"), "unknown kind 'cone'");
     std::string label = kCubeShapes;
     label.insert(1, R"("label_part": "head", )");
     refused(label, "no part 'head' for its label");
+}
+
+TEST_CASE("world: a part says its name and its share; the rest has a default, and each number goes to its limit") {
+    const auto read = [](const std::string& parts) {
+        std::string error;
+        const auto health = sim::ParseHealth(R"({"health": {"maximum_hp": 1, "parts": [)" + parts + "]}}", error);
+        REQUIRE_MESSAGE(health.has_value(), "[lt-part-limits] " << error);
+        return health->parts;
+    };
+    const sim::BodyPart plain{
+        .name = "only", .permille = 0, .rank = 0, .blocks = true, .critical = false, .maximumHp = std::nullopt, .lethal = false};
+    CHECK_MESSAGE(read(R"({"name": "only", "permille": 0})").list == std::vector{plain}, "[lt-part-defaults]");
+    CHECK_MESSAGE(read(R"({"name": "only", "permille": 0, "rank": 0})").list == std::vector{plain}, "[lt-part-limits] the least rank");
+    CHECK_MESSAGE(read(R"({"name": "only", "permille": 0, "maximum_hp": 0.001})").list[0].maximumHp == std::optional<std::uint32_t>{1},
+                  "[lt-part-limits] the least HP");
+    const std::string longest(sim::kMaxPartNameBytes, 'n');
+    CHECK_MESSAGE(read(R"({"name": ")" + longest + R"(", "permille": 0})").list[0].name == longest, "[lt-part-limits] the longest name");
+    std::string most;
+    for (std::size_t i = 1; i <= sim::kMaxBodyParts; ++i) {
+        most += (i == 1 ? "" : ", ") + (R"({"name": "p)" + std::to_string(i) + R"(", "permille": 0})");
+    }
+    const sim::BodyParts all = read(most);
+    CHECK_MESSAGE(all.Named("p255") == sim::HitPart{255}, "[lt-part-limits] the last number a part can have");
+    const sim::BodyParts one = read(R"({"name": "only", "permille": 0})");
+    CHECK_MESSAGE(one.Find(sim::HitPart{2}) == nullptr, "[lt-part-limits] a number past the list");
 }
 
 namespace {

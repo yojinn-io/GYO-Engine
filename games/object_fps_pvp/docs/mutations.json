@@ -16181,6 +16181,32 @@
    "expect": "lt\\-rank"
   },
   {
+   "id": "lt-lethal-without-pool-loads",
+   "what": "a part is lethal without HP of its own, so its end never comes",
+   "guards": [
+    "limb-damage-data-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/BodyParts.cpp",
+   "find": "if (part.lethal && !part.maximumHp) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a character whose health or equipment slots the reader refuses does not load; one with other values loads them*",
+   "expect": "is lethal without a maximum_hp"
+  },
+  {
+   "id": "lt-part-blocks-not-default",
+   "what": "a part that does not say so lets a shot through",
+   "guards": [
+    "limb-damage-data-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/BodyParts.hpp",
+   "find": "bool blocks = true;",
+   "replace": "bool blocks = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a part says its name and its share*",
+   "expect": "lt\\-part\\-defaults"
+  },
+  {
    "id": "lt-pool-not-taken",
    "what": "a hit takes nothing from the struck part's own HP",
    "guards": [
