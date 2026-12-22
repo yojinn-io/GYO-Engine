@@ -5,7 +5,7 @@
 // nodes no library animates) into one pool, the animation profile that picks and plays them
 // (characters/player/animation_profile.json: what each hold of a weapon plays is its equipment's rules, and a weapon may
 // join rules of its own) bound to the body and its bone masks (bone_masks.json), how the model stands in the world (scaled to its body's height, its
-// lowest point on the feet, turned by the yaw), the hit shapes on its bones (hitbox.json: port inventory PV2) and the
+// lowest point on the feet, turned by the yaw), its parts and hit shapes (character.json, hitbox.json: port inventory PV2) and the
 // third-person weapon's mount. The models are the catalog entries the character files name (asset_catalog.json, with
 // their settings: the library without meshes). Both ends read them before the World is built, without any renderer
 // (port inventory 4.5); a Client draws the same body.

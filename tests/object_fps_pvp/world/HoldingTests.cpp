@@ -477,3 +477,23 @@ TEST_CASE("world: a profile that declares what the game does not give stops the 
     CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[pvp-profile-slots]");
     CHECK_MESSAGE(error.find("clock 'extra' the game does not give") != std::string::npos, "[pvp-profile-slots] " << error);
 }
+
+TEST_CASE("world: a character whose parts and profile disagree on a name does not load") {
+    std::string error;
+    {
+        // The head's hit misspelt: a hit on the head would play any part's.
+        CharacterFolder folder;
+        folder.Profile(R"("values": ["none", "any", "head"])", R"("values": ["none", "any", "haed"])");
+        folder.Profile(R"("when": { "hit": "head" })", R"("when": { "hit": "haed" })");
+        CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[lt-hit-value]");
+        CHECK_MESSAGE(error.find("hit 'haed' the game does not give") != std::string::npos, "[lt-hit-value] " << error);
+    }
+    {
+        // A part named as the profile names no hit: a hit on it would play nothing.
+        CharacterFolder folder;
+        folder.Replace("characters/player/character.json", R"({ "name": "leg", )", R"({ "name": "none", "permille": 1 }, { "name": "leg", )");
+        folder.Replace("characters/player/hitbox.json", R"("shapes": [)", R"("shapes": [{"part": "none", "kind": "sphere", "offset": [0, 0, 0], "radius": 1}, )");
+        CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[lt-hit-value]");
+        CHECK_MESSAGE(error.find("a part is named 'none'") != std::string::npos, "[lt-hit-value] " << error);
+    }
+}

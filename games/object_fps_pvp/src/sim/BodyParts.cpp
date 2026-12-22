@@ -10,8 +10,7 @@ namespace object_fps_pvp::sim {
 namespace Json = GYO::Engine::Json;
 
 const BodyPart* BodyParts::Find(const HitPart part) const noexcept {
-    const auto number = static_cast<std::size_t>(part);
-    return number == 0 || number > list.size() ? nullptr : &list[number - 1];
+    return part == HitPart::None || IndexOf(part) >= list.size() ? nullptr : &list[IndexOf(part)];
 }
 
 HitPart BodyParts::Named(const std::string_view name) const noexcept {
@@ -49,7 +48,9 @@ BodyPart ReadPart(const Json::Value& value) {
     data::OnlyMembers(json, {"name", "permille", "rank", "blocks", "critical", "maximum_hp", "lethal"}, "health.parts: a part");
     BodyPart part;
     part.name = data::String(data::Member(json, "name"), "health.parts: a name");
-    if (part.name.empty() || part.name.size() > 32) throw std::runtime_error("health.parts: a name is not of 1 to 32 bytes");
+    if (part.name.empty() || part.name.size() > kMaxPartNameBytes) {
+        throw std::runtime_error("health.parts: a name is not of 1 to " + std::to_string(kMaxPartNameBytes) + " bytes");
+    }
     const std::string where = "health.parts." + part.name;
     part.permille = Count(json, "permille", where + ".permille");
     if (data::HasMember(json, "rank")) part.rank = Count(json, "rank", where + ".rank");
@@ -74,7 +75,9 @@ std::optional<CharacterHealth> ParseHealth(const std::string_view characterText,
         health.stats.maximumHp = MilliPoints(json, "health.maximum_hp");
         const auto parts = data::Member(json, "parts").AsArray();
         if (!parts) throw std::runtime_error("health.parts is not an array");
-        if (parts->Size() == 0 || parts->Size() > kMaxBodyParts) throw std::runtime_error("health.parts does not have 1 to 255 parts");
+        if (parts->Size() == 0 || parts->Size() > kMaxBodyParts) {
+            throw std::runtime_error("health.parts does not have 1 to " + std::to_string(kMaxBodyParts) + " parts");
+        }
         for (const auto item : parts.value()) {
             BodyPart part = ReadPart(item);
             if (health.parts.Named(part.name) != HitPart::None) throw std::runtime_error("health.parts has two parts '" + part.name + "'");

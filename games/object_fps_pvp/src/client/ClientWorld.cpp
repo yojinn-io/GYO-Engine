@@ -1011,15 +1011,18 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         poseOne(id, input);
         characters->corpses.insert(id);
     });
-    // The hit shapes, from the same pose (the shapes the Match judges a shot on: port inventory PV2): the middle of
-    // the one its kind hangs the label from, a living player's every shape for the crosshair (a shot passes the dead: JudgeShots). A corpse has
-    // neither.
+    // The hit shapes of each body's kind, from the same pose when it has one (the shapes the Match judges a shot on: port
+    // inventory PV2): the middle of the one the label hangs from, and a living player's every shape for the crosshair (a
+    // shot passes the dead: JudgeShots). A corpse has neither.
     characters->heads.clear();
     characters->shapes.clear();
-    for (const auto& [id, nodes] : modelSpace) {
+    for (const auto& [id, at] : bodies) {
         if (characters->corpses.contains(id)) continue;
-        const std::vector<character::HitShape> placed = character::PlaceHitShapes(rig, nodes, bodies[id].feet, bodies[id].yaw);
-        if (rig.labelShape) characters->heads.emplace(id, (placed[*rig.labelShape].a + placed[*rig.labelShape].b) * 0.5F);
+        const PW::CharacterKind kind = PW::KindOf(*rules, id);
+        std::optional<character::PosedBody> posed;
+        if (kind.rig) posed.emplace(character::PosedBody{*kind.rig, modelSpace.at(id)});
+        const std::vector<character::HitShape> placed = character::PlaceHitShapes(kind.shapes, posed ? &*posed : nullptr, at.feet, at.yaw);
+        if (kind.label) characters->heads.emplace(id, (placed[*kind.label].a + placed[*kind.label].b) * 0.5F);
         if (living.count(id) == 0) continue;
         for (const character::HitShape& shape : placed) characters->shapes.push_back(AimShape{shape, id});
     }

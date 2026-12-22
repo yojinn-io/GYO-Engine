@@ -246,6 +246,7 @@ ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const sim::Bod
     std::vector<std::string_view> hits{kNoHit};
     const auto hitDimension = Animation::FindDimension(profile, kHit);
     for (const sim::BodyPart& part : parts.list) {
+        if (part.name == kNoHit) throw std::runtime_error("character.json: a part is named '" + part.name + "', the profile's word for no hit");
         hits.push_back(hitDimension && Animation::FindValue(profile, *hitDimension, part.name) ? std::string_view(part.name) : kAnyPart);
     }
     hits.push_back(kAnyPart);
@@ -268,6 +269,11 @@ ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const sim::Bod
         const bool state = std::any_of(StateDimensions().begin(), StateDimensions().end(),
                                        [&declared](const StateDimension& entry) { return entry.name == declared.name; });
         given("dimension", declared.name, state || declared.name == kHit || declared.name == kEquipment || declared.name == kWeapon);
+        if (declared.name != kHit) continue;
+        // A part's name misspelt would play the clip of any part.
+        for (const std::string& value : declared.values) {
+            given("hit", value, value == kNoHit || value == kAnyPart || parts.Named(value) != sim::HitPart::None);
+        }
     }
     for (const std::string& declared : profile.params) given("param", declared, named(kParams, declared));
     for (const std::string& declared : profile.clocks) given("clock", declared, named(kClocks, declared));

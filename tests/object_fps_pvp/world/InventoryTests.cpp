@@ -198,6 +198,12 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     CHECK_MESSAGE(content.items[4].container.size() == 6, "[pvp-shipped-item-container] the backpack's six slots");
     CHECK_MESSAGE(content.character->stats == sim::CharacterStats{100'000}, "[pvp-shipped-health]");
     // The numbers are exchanged and recorded: the body 1, the head 2, the leg 3. None has HP of its own.
+    const auto number = [&](const std::string_view name) { return static_cast<int>(content.character->parts.Named(name)); };
+    CHECK_MESSAGE(number("body") == 1, "[lt-part-number]");
+    CHECK_MESSAGE(number("head") == 2, "[lt-part-number]");
+    CHECK_MESSAGE(number("leg") == 3, "[lt-part-number]");
+    CHECK_MESSAGE(content.character->parts.Find(sim::HitPart{2}) == &content.character->parts.list[1], "[lt-part-number]");
+    CHECK_MESSAGE(content.character->parts.Find(sim::HitPart::None) == nullptr, "[lt-part-number] no part");
     CHECK_MESSAGE(content.character->parts == (sim::BodyParts{{{.name = "body", .permille = 1000, .rank = 2},
                                                                {.name = "head", .permille = 2000, .rank = 3, .critical = true},
                                                                {.name = "leg", .permille = 750, .rank = 1}}}),
@@ -349,7 +355,7 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         {part("body", R"(, "permille": 1000, "lethal": true)"), "health.parts.body is lethal without a maximum_hp of its own"},
         {part("body", R"(, "permille": 1000, "armour": 1)"), "takes no 'armour'"},
         // The hit shapes name a part the list lacks.
-        {part("body", R"(, "permille": 1000)"), "hitbox.json: the character has no part 'head'"},
+        {part("body", R"(, "permille": 1000}, {"name": "head", "permille": 2000)"), "hitbox.json: the character has no part 'leg'"},
         {R"("equipment_slots": {}, )" + kShippedHealth, "equipment_slots is not an array"},
         {R"("equipment_slots": [)" + slot("", "primary") + "], " + kShippedHealth, "an equipment slot's name or kind is not 1 to 32 bytes"},
         {R"("equipment_slots": [)" + slot(std::string(33, 'n'), "primary") + "], " + kShippedHealth,

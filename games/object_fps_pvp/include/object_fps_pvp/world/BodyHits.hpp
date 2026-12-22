@@ -21,6 +21,8 @@ namespace object_fps_pvp::world {
 struct CharacterKind final {
     const sim::BodyParts& parts;
     std::span<const character::HitShapeDefinition> shapes;
+    // Which of the shapes the name hangs from (nullopt: none is shown).
+    std::optional<std::size_t> label;
     std::shared_ptr<const character::CharacterRig> rig;
 };
 

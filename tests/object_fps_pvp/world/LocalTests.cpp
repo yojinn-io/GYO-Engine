@@ -4,16 +4,19 @@
 
 #include "WorldTestSupport.hpp"
 
+#include "object_fps_pvp/world/ContentHash.hpp"
+
 using namespace object_fps_pvp::test;
 
 namespace {
 
-std::unique_ptr<O::Product> BuildLocal(const std::size_t spawn, const std::uint64_t user = 9, std::vector<PW::CarriedItem> carried = {}) {
+std::unique_ptr<O::Product> BuildLocal(const std::size_t spawn, const std::uint64_t user = 9, std::vector<PW::CarriedItem> carried = {},
+                                       std::shared_ptr<const PW::GameContent> content = ShippedContent()) {
     O::ProductDescription description;
     description.name = "pvp-solo";
     ReadShippedMaps(description);
     description.worlds.push_back(
-        Stepped(PW::LocalWorld({.content = ShippedContent(), .arena = 0, .localUser = user, .spawn = spawn, .carried = {{user, std::move(carried)}}})));
+        Stepped(PW::LocalWorld({.content = std::move(content), .arena = 0, .localUser = user, .spawn = spawn, .carried = {{user, std::move(carried)}}})));
     auto built = O::Product::Build(std::move(description), O::MakeRegisteredUnits());
     REQUIRE_MESSAGE(static_cast<bool>(built), Reported(built));
     auto product = std::move(built).value();
@@ -52,6 +55,21 @@ TEST_CASE("world: a Local World seats its own player at the spawn it was given, 
         REQUIRE(static_cast<bool>(product->RunFrame()));
     }
     CHECK_MESSAGE(GYO::Engine::Math::Length(world.Get<PW::PlayerBody>(player)->feet - start) > 0.5F, "[pvp-local-moves]");
+}
+
+TEST_CASE("world: a Local World's player of a kind with parts of their own HP has them whole") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    auto rig = std::make_shared<object_fps_pvp::character::CharacterRig>(*content->character);
+    PartOf(*rig, "leg").maximumHp = 30'000;
+    content->character = rig;
+    content->characterDigest = PW::CharacterDigest(*rig);
+    auto product = BuildLocal(0, 9, {}, content);
+    REQUIRE(static_cast<bool>(product->RunFrame()));
+    const K::EntityId player = PlayerOf(GameWorld(*product), 9);
+    REQUIRE(player != 0);
+    const PW::PartHealth* health = GameWorld(*product).Get<PW::PartHealth>(player);
+    REQUIRE_MESSAGE(health != nullptr, "[lt-local-spawn-whole]");
+    CHECK_MESSAGE((health->hp == std::vector<std::uint32_t>{0, 0, 30'000}), "[lt-local-spawn-whole]");
 }
 
 TEST_CASE("world: a Local World's spawn index wraps around the arena's spawns") {

@@ -9,8 +9,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 namespace object_fps_pvp::sim {
@@ -19,7 +21,10 @@ namespace object_fps_pvp::sim {
 // the struck character's BodyParts. The number is what is exchanged and recorded, so a part added later goes at the
 // list's end.
 enum class HitPart : std::uint8_t { None = 0 };
-inline constexpr std::size_t kMaxBodyParts = 255;
+inline constexpr std::size_t kMaxBodyParts = std::numeric_limits<std::underlying_type_t<HitPart>>::max();
+inline constexpr std::size_t kMaxPartNameBytes = 32;
+// Where a part's own value is in a list kept by number (BodyParts::list, world::PartHealth::hp). Not for None.
+[[nodiscard]] constexpr std::size_t IndexOf(const HitPart part) noexcept { return static_cast<std::size_t>(part) - 1; }
 
 struct BodyPart final {
     std::string name;

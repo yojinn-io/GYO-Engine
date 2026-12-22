@@ -46,6 +46,8 @@ struct Wielded final {
 
 // The parts' own HP of a character that begins a life (nullopt: no part of its kind has any).
 [[nodiscard]] std::optional<PartHealth> WholePartHealth(const StatView& view, K::EntityId character);
+// ... of one just made, which has no items yet.
+[[nodiscard]] std::optional<PartHealth> WholePartHealth(const GameRules& rules, K::EntityId character);
 
 // What a character (a player entity) moves with: its movement ability under the world's movement rules
 // (sim::MovementOf; movement-split declaration 3.1).

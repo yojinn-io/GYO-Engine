@@ -3,6 +3,7 @@
 #include "engine/base/Assert.hpp"
 
 #include <algorithm>
+#include <tuple>
 
 namespace object_fps_pvp::world {
 
@@ -10,8 +11,8 @@ namespace P = GYO::Engine::Physics3d;
 
 CharacterKind KindOf(const GameRules& rules, K::EntityId) {
     static const sim::BodyParts kNoParts;
-    if (!rules.character) return CharacterKind{kNoParts, {}, nullptr};
-    return CharacterKind{rules.character->parts, rules.character->hitShapes, rules.character};
+    if (!rules.character) return CharacterKind{kNoParts, {}, std::nullopt, nullptr};
+    return CharacterKind{rules.character->parts, rules.character->hitShapes, rules.character->labelShape, rules.character};
 }
 
 std::optional<P::RayHit> CastAt(const character::HitShape& shape, const Math::Ray& ray, const float maxT) {
@@ -32,8 +33,9 @@ std::optional<BodyHit> StrikeBody(const std::span<const character::HitShape> sha
         GYO_ASSERT(part != nullptr && "a kind's shapes name parts of its own list (character::ParseHitShapes)");
         if (!body) body = BodyHit{sim::HitPart::None, hit->t};
         body->distance = std::min(body->distance, hit->t);
-        const bool counts = struck == nullptr || (part->blocks != struck->blocks ? part->blocks : hit->t < at || (hit->t == at && part->rank > struck->rank));
-        if (!counts) continue;
+        // In order: one that blocks, the nearer, the higher rank (its side holds the other's, so more is less); all
+        // equal, the one written first.
+        if (struck != nullptr && std::tuple(!part->blocks, hit->t, struck->rank) >= std::tuple(!struck->blocks, at, part->rank)) continue;
         body->part = shape.part;
         struck = part;
         at = hit->t;

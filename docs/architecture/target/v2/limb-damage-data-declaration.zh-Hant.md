@@ -98,7 +98,7 @@
 
 ### 3.2 種類的查找只留一個出口
 
-新增 `KindOf(rules, entity)`，回傳種類的部位表、形狀與 rig；`JudgeShots`、扣血、Client 的標記都從它拿。這批的實作只回 `rules.character`（屍體的 `CharacterOf` 已經是這個樣子，`src/world/ItemTree.cpp:10`）。M1 有了種類表，只改這個函式的內容。最終值照 S10 的慣例，由 `FinalBodyPart(view, entity, part)` 給，之後護甲（I6）的修正也掛在那裡。
+新增 `KindOf(rules, entity)`，回傳種類的部位表、形狀與 rig；`JudgeShots`、扣血、Client 的標記都從它拿。這批的實作只回 `rules.character`（屍體的 `CharacterOf` 已經是這個樣子，`src/world/ItemTree.cpp:10`）。M1 有了種類表，改這個函式的內容，並讓它收得到實體的種類（簽名與呼叫處會動，見第 14 節）。最終值照 S10 的慣例，由 `FinalBodyPart(view, entity, part)` 給，之後護甲（I6）的修正也掛在那裡。
 
 ### 3.3 測試與突變清單
 
@@ -174,7 +174,8 @@
 
 **M1 還要動的程式**（照怪物研究第 9.1 節的 M1，不是這張卡漏掉的）：
 
-- `KindOf` 改成查種類表；`GameRules` 從一個角色改成角色表。
+- `KindOf` 改成查種類表，並加上「實體是哪個種類」的來源；`StatView` 與呼叫處跟著改。`GameRules` 從一個角色改成角色表。
+- Client 的 `PoseCharacters` 只收玩家與屍體：沒有骨架的實體要另一個來源；收進來之後的名字位置與準星形狀不改。
 - `JudgeShots` 收集候選的迴圈：現在只走玩家，而且要 `Owner`、`PlayerMotion`。怪物要多一個來源；收集之後的判定、扣血、紀錄不改。
 - `ShotHitKind::Player` 的意思要擴到怪物。
 - `LoadCharacterRig` 必須有模型與 Profile（`CharacterRig.cpp:347` 起），沒有模型的種類要另一個入口；它會用這批抽出來的兩個讀檔函式。
@@ -337,7 +338,9 @@
 
 ## 13. 沒有跑、沒有確認的
 
-- 這一回合只讀程式與文件，**沒有編譯、沒有跑測試、沒有跑 A/B**。
+以下是寫宣告當時（2026-12-22 動工前）的狀態；後來的結果在 PR 說明。
+
+- 這一回合只讀程式與文件，**沒有編譯、沒有跑測試、沒有跑 A/B**。第 4.3 節原寫的 `NoRollback` 就是因此沒發現不成立，更正見第 14 節。
 - 「bytes 與 digest 不變」是讀程式的推論，由第 6 步的 A/B 證明。
 - `HitLog` 的 Codec 版本是「欄位形狀的文字＋`kNetVersion`」的雜湊（`engine/modules/net/include/engine/net/FieldCodec.hpp:597-606`），所以升版後 `report` 裡它的版本數字會變；這是讀程式得到的，實際輸出在第 6 步對照。
 - DOOM 3 把命中點換成關節號的程式（`Projectile.cpp`）本機沒有，未確認。
@@ -348,4 +351,6 @@
 - **名稱**：第 4.1 節的 `StruckPart` 實作叫 `StrikeBody`（`include/…/world/BodyHits.hpp`），因為它也回報第一次碰到身體的距離。
 - **`ShotDamage` 與 `Hurt` 的分工**：`ShotDamage(武器, 部位)` 只算份量（含武器的上限）；不超過剩下的血由 `Hurt` 限制。結果和現在相同。
 - **掛在實體的形狀**：膠囊寫 `offset` 與 `offset_to` 兩端；`box` 只能掛在實體，不能掛骨頭（沒有種類需要）。
-- **受擊片段**：編號超出部位表時落到 `any`。
+- **受擊片段**：編號超出部位表時落到 `any`；部位不能叫 `none`；Profile 的 `hit` 有不是部位名的值就不載入（審查後加，防拼錯時靜默播錯片段）。
+- **`KindOf` 的簽名在 M1 會動**（設計審查 S1）：它現在只收規則和實體編號，而「實體是哪個種類」會是實體上的元件，M1 才定。現在先加只會是沒人用的參數，所以不加；第 3.2、5 節已改。部位表、形狀、`StrikeBody`、`Hurt`、Codec 不受影響。
+- **Client 的名字與準星也走 `KindOf`**（設計審查 S2）：原本仍直接讀 `rules.character`，已改。

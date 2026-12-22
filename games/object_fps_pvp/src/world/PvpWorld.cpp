@@ -787,14 +787,14 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
             if (motion == nullptr) continue;  // not seated by SeatPlayers: not in the match
             // The shapes of the target's kind, on its bones in this step's pose (port inventory PV2) when it has any.
             const CharacterKind kind = KindOf(*rules, target);
-            const std::optional<Wielded> targetWeapon = WieldedBy(*rules, active, held, items, target);
-            const sim::AnimationInput input =
-                AnimationInputOf(*motions.Get<Owner>(target), targetBody, targetCombat, *players.Get<HitLog>(target),
-                                 ReloadOf(targetWeapon, targetWeapon ? timings.Get<WeaponTiming>(targetWeapon->state) : nullptr), now,
-                                 StepNanos(*time), ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));
             std::vector<Math::Matrix4> modelSpace;
             std::optional<character::PosedBody> posed;
             if (kind.rig) {
+                const std::optional<Wielded> targetWeapon = WieldedBy(*rules, active, held, items, target);
+                const sim::AnimationInput input =
+                    AnimationInputOf(*motions.Get<Owner>(target), targetBody, targetCombat, *players.Get<HitLog>(target),
+                                     ReloadOf(targetWeapon, targetWeapon ? timings.Get<WeaponTiming>(targetWeapon->state) : nullptr), now,
+                                     StepNanos(*time), ChangeOf(active, target, targetWeapon), HoldingOf(WeaponIndexOf(targetWeapon)));
                 character::BodyPoser& poser = character::PoserFor(*kept, kind.rig);
                 // The fades as AnimatePlayers left them, on a copy: a shot judged on the pose moves nothing.
                 *judged = motion->fades;
@@ -823,7 +823,7 @@ K::SystemResult JudgeShots(K::Query<K::Read<PlayerBody>, K::Write<PlayerCombat>,
             // The part's share is the target's: how much its body takes there (its final values).
             const std::optional<sim::BodyPart> part = FinalBodyPart(view, target, outcome.part);
             GYO_ASSERT(part && "the struck part is one of its kind's (StrikeBody)");
-            const std::size_t own = static_cast<std::size_t>(outcome.part) - 1;
+            const std::size_t own = sim::IndexOf(outcome.part);
             auto partHealth = partHealths.GetMut<PartHealth>(target);
             GYO_ASSERT((!part->maximumHp || partHealth) && "a character with a part of its own HP is spawned with PartHealth");
             const sim::HitPoints before{targetCombat.Read().hp, part->maximumHp ? partHealth.Read().hp[own] : 0};
@@ -981,12 +981,10 @@ Base::Result<K::EntityId, K::KernelError> SpawnPlayer(PlayerSpawn& spawn, const 
     return std::apply([&](auto&&... parts) { return spawn.New(std::move(parts)...); }, PlayerParts(start));
 }
 
-// The parts' own HP of a character just spawned, in the same System (no step sees one without the other). As it enters
-// it has no items: its final values are its kind's.
+// The parts' own HP of a character just spawned, in the same System (no step sees one without the other).
 template <class Commands>
 void InsertPartHealth(const GameRules& rules, const K::EntityId id, Commands& commands) {
-    const StatView view{rules, [](K::EntityId) -> const Item* { return nullptr; }};
-    if (std::optional<PartHealth> whole = WholePartHealth(view, id)) commands.Insert(id, std::move(*whole));
+    if (std::optional<PartHealth> whole = WholePartHealth(rules, id)) commands.Insert(id, std::move(*whole));
 }
 
 using ItemSpawn = K::Spawn<K::Bundle<Item, ItemIn>>;

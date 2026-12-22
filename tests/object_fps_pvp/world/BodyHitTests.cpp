@@ -8,12 +8,15 @@
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/ContentHash.hpp"
 
+#include "engine/physics_3d/Collider.hpp"
+
 #include <cmath>
 #include <memory>
 #include <numbers>
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -73,6 +76,10 @@ TEST_CASE("world: hits: a kind without a skeleton is struck by its own shapes: t
     // It turns around: the core comes to the front with it. A quarter turn: the shell faces the side.
     CHECK_MESSAGE(Struck(cube, front, feet, kHalfTurn) == "core", "[lt-entity-mount-yaw] half a turn");
     CHECK_MESSAGE(Struck(cube, side, feet, kHalfTurn / 2) == "shell", "[lt-entity-mount-yaw] a quarter turn toward +X");
+    // The box itself turns, not its middle alone: its thin side faces the ray (unturned, its half metre would reach out).
+    const auto turned = PW::StrikeBody(C::PlaceHitShapes(cube.hits.shapes, nullptr, feet, kHalfTurn / 2), cube.health.parts, side, 100.0F, std::nullopt);
+    REQUIRE(turned.has_value());
+    CHECK_MESSAGE(turned->distance == doctest::Approx(4.45F), "[lt-box-turned]");
     // Where the ray first meets it: the shell's face, 0.55 ahead of its middle.
     const auto met = PW::StrikeBody(C::PlaceHitShapes(cube.hits.shapes, nullptr, feet, 0.0F), cube.health.parts, front, 100.0F, std::nullopt);
     REQUIRE(met.has_value());
@@ -105,6 +112,13 @@ TEST_CASE("world: hits: a part that does not block lets the part behind it count
     const auto through = PW::StrikeBody(shapes, cube.health.parts, front, 100.0F, std::nullopt);
     REQUIRE(through.has_value());
     CHECK_MESSAGE(through->distance == doctest::Approx(4.45F), "[lt-first-contact]");
+    // The same whichever the file writes first.
+    std::vector<C::HitShape> shellFirst = shapes;
+    std::swap(shellFirst.front(), shellFirst.back());
+    const auto again = PW::StrikeBody(shellFirst, cube.health.parts, front, 100.0F, std::nullopt);
+    REQUIRE(again.has_value());
+    CHECK_MESSAGE(cube.health.parts.Find(again->part)->name == "body", "[lt-blocks] the shell written first");
+    CHECK_MESSAGE(again->distance == doctest::Approx(4.45F), "[lt-first-contact] the shell written first");
     // A wall between the shell (4.45 to 4.55) and the body (4.6): the shell is struck, not the body behind the wall.
     CHECK_MESSAGE(Struck(cube, front, {}, 0.0F, 4.58F) == "shell", "[lt-through-only-before-wall]");
     // A wall in front of the whole, or at the very face of it: nothing of it is met.
@@ -172,7 +186,7 @@ std::shared_ptr<PW::GameContent> WithPartHealth() {
 std::uint32_t PartLeft(K::World& world, const K::EntityId id, const std::string_view part) {
     const PW::PartHealth* health = world.Get<PW::PartHealth>(id);
     REQUIRE(health != nullptr);
-    return health->hp.at(static_cast<std::size_t>(PartNamed(part)) - 1);
+    return health->hp.at(sim::IndexOf(PartNamed(part)));
 }
 } // namespace
 
@@ -229,7 +243,7 @@ TEST_CASE("world: hits: a seated player of a kind with parts of their own HP has
     REQUIRE(player != 0);
     CHECK_MESSAGE(PartLeft(session.Match(), player, "leg") == 30'000U, "[lt-spawn-whole]");
     REQUIRE_MESSAGE(session.Client(1).Get<PW::PartHealth>(player) != nullptr, "[lt-part-health-wire]");
-    session.Match().GetMut<PW::PartHealth>(player)->hp.at(static_cast<std::size_t>(PartNamed("leg")) - 1) = 1'234;
+    session.Match().GetMut<PW::PartHealth>(player)->hp.at(sim::IndexOf(PartNamed("leg"))) = 1'234;
     session.Frames(20);
     CHECK_MESSAGE(*session.Client(1).Get<PW::PartHealth>(player) == *session.Match().Get<PW::PartHealth>(player), "[lt-part-health-wire]");
     CHECK(PartLeft(session.Client(1), player, "leg") == 1'234U);
@@ -238,4 +252,70 @@ TEST_CASE("world: hits: a seated player of a kind with parts of their own HP has
     shipped.Frames(90);
     REQUIRE(PlayerOf(shipped.Match(), 1) != 0);
     CHECK_MESSAGE(shipped.Match().Get<PW::PartHealth>(PlayerOf(shipped.Match(), 1)) == nullptr, "[lt-no-part-health]");
+}
+
+TEST_CASE("world: hits: a shot in a World goes through a part that does not block, and not through a wall behind it") {
+    // The shipped character carrying a shield before its chest: a box on the entity, which blocks nothing.
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    auto rig = std::make_shared<C::CharacterRig>(*content->character);
+    rig->parts.list.push_back(sim::BodyPart{.name = "shield", .permille = 200, .blocks = false});
+    C::HitShapeDefinition shield;
+    shield.part = rig->parts.Named("shield");
+    shield.kind = C::HitShapeDefinition::Kind::Box;
+    shield.offset = {0.0F, 1.2F, 0.6F};
+    shield.half = {0.4F, 0.4F, 0.05F};
+    rig->hitShapes.push_back(shield);
+    content->character = rig;
+    content->characterDigest = PW::CharacterDigest(*rig);
+    // The shot of a player at z 3 at one at z 8 that faces it, whose shield's face is at z 7.35.
+    const auto shot = [&](const std::vector<Math::Aabb>& boxes) {
+        PlayedMatch match(content, 0);
+        auto walls = GYO::Engine::Physics3d::BoxSet::Build(boxes);
+        REQUIRE(static_cast<bool>(walls));
+        match.World().Insert(PW::kArenaEntity, GYO::Engine::Physics3d::Collider{GYO::Engine::Physics3d::Shape{std::move(*walls)}});
+        const K::EntityId b = match.AddPlayer({5, 0, 8}, kHalfTurn);
+        const K::EntityId a = match.AddPlayer({5, 0, 3});
+        PW::PlayerInput aim;
+        aim.present = 1;
+        aim.pitch = std::atan2(0.4F, 5.0F);  // from the eye at 1.6 to 1.2 at the target
+        match.Steer(a, aim);
+        match.Run(2);
+        aim.Press(PW::kPressFire, true);
+        match.Steer(a, aim);
+        match.Run(1);
+        const PW::ShotRecord record = *match.World().Get<PW::ShotRecord>(a);
+        CHECK(record.target == b);
+        return record;
+    };
+    const float face = 4.35F / std::cos(std::atan2(0.4F, 5.0F));
+    const PW::ShotRecord through = shot({{{100.0F, 0.0F, 100.0F}, {101.0F, 1.0F, 101.0F}}});
+    CHECK_MESSAGE(through.part == PartNamed("body"), "[lt-shot-through]");
+    CHECK_MESSAGE(through.damage == 25'000U, "[lt-shot-through] the body's share");
+    CHECK_MESSAGE(through.distance == doctest::Approx(face).epsilon(0.002), "[lt-shot-through] as far as the shield's face");
+    // A wall between the shield and the body.
+    const PW::ShotRecord walled = shot({{{4.0F, 0.0F, 7.5F}, {6.0F, 3.0F, 7.55F}}});
+    CHECK_MESSAGE(walled.part == rig->parts.Named("shield"), "[lt-shot-wall] the shield, not the body behind the wall");
+    CHECK_MESSAGE(walled.damage == 5'000U, "[lt-shot-wall] the shield's share");
+}
+
+TEST_CASE("world: hits: a corpse's box holds a hit shape that is a box") {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    auto rig = std::make_shared<C::CharacterRig>(*content->character);
+    C::HitShapeDefinition wide;
+    wide.part = rig->parts.Named("body");
+    wide.kind = C::HitShapeDefinition::Kind::Box;
+    wide.offset = {0.0F, 1.0F, 0.0F};
+    wide.half = {3.0F, 0.1F, 2.0F};
+    rig->hitShapes.push_back(wide);
+    content->character = rig;
+    content->characterDigest = PW::CharacterDigest(*rig);
+    PlayedMatch match(content, 0);
+    const K::EntityId corpse = match.nextItem++;
+    match.World().Insert(corpse, PW::Corpse{.character = 0, .user = 9'000, .at = {5.0F, 0.0F, 5.0F}, .yaw = 0.0F, .tick = TickOf(match.World())});
+    match.Run(4);
+    const auto* collider = match.World().Get<GYO::Engine::Physics3d::Collider>(corpse);
+    REQUIRE(collider != nullptr);
+    const Math::Vec3 half = std::get<GYO::Engine::Physics3d::Cuboid>(collider->shape).halfExtents;
+    CHECK_MESSAGE(half.x == doctest::Approx(3.0F), "[lt-corpse-box]");
+    CHECK_MESSAGE(half.z == doctest::Approx(2.0F), "[lt-corpse-box]");
 }

@@ -2,9 +2,11 @@
 
 // The components of a player, in one place: every way a player is made (the entry, a local game, a test or a script
 // that puts its players in itself) takes them from PlayerParts, whose types are PlayerBundle's, the entry's spawn's;
-// a component a player needs is added here.
+// a component a player needs is added here. PartHealth alone is not among them: only a player of a kind with parts of
+// their own HP has it, put on where a player is made (InsertPartHealth, PutPlayer).
 
 #include "object_fps_pvp/world/Components.hpp"
+#include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 
 #include "engine/kernel/Kernel.hpp"
@@ -47,6 +49,7 @@ struct PartsOf<K::Bundle<C...>> {
 // players in itself (its items: PutCarried, world/Carried.hpp).
 inline void PutPlayer(K::World& world, const K::EntityId id, const PlayerStart& start) {
     std::apply([&](auto&&... parts) { (world.Insert(id, std::move(parts)), ...); }, PlayerParts(start));
+    if (std::optional<PartHealth> whole = WholePartHealth(*world.Resource<GameRules>(), id)) world.Insert(id, std::move(*whole));
 }
 
 } // namespace object_fps_pvp::world

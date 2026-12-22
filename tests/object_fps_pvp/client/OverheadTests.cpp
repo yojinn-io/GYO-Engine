@@ -207,6 +207,9 @@ TEST_CASE("client: overhead: the crosshair rests on the nearest of the walls, th
     // A standing body 10 m ahead (a capsule from the hips to the neck), whose id is 7.
     const std::vector<AimShape> one{AimShape{{.a = {0.0F, 1.0F, 10.0F}, .b = {0.0F, 1.7F, 10.0F}, .radius = 0.25F}, 7}};
     CHECK_MESSAGE(AimedAt(ray, 150.0F, {}, one) == 7, "[pvp-overhead-aim-body] on the body");
+    // A hit shape that is a box, which reaches wider than a capsule of its ends would.
+    const std::vector<AimShape> square{AimShape{{.a = {0.4F, 1.6F, 10.0F}, .b = {0.4F, 1.6F, 10.0F}, .box = object_fps_pvp::character::HitShape::Box{{0.5F, 0.5F, 0.5F}, {}}}, 7}};
+    CHECK_MESSAGE(AimedAt(ray, 150.0F, {}, square) == 7, "[lt-aim-box]");
     // Beside it: nothing.
     const std::vector<AimShape> beside{AimShape{{.a = {0.6F, 1.0F, 10.0F}, .b = {0.6F, 1.7F, 10.0F}, .radius = 0.25F}, 7}};
     CHECK_MESSAGE(AimedAt(ray, 150.0F, {}, beside) == 0, "[pvp-overhead-aim-miss]");

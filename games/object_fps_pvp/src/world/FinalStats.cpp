@@ -49,6 +49,10 @@ std::optional<PartHealth> WholePartHealth(const StatView& view, const K::EntityI
     return whole;
 }
 
+std::optional<PartHealth> WholePartHealth(const GameRules& rules, const K::EntityId character) {
+    return WholePartHealth(StatView{rules, [](K::EntityId) -> const Item* { return nullptr; }}, character);
+}
+
 sim::Movement FinalMovement(const StatView& view, K::EntityId) { return sim::MovementOf(view.rules.movementAbility, view.rules.tables.movement); }
 
 } // namespace object_fps_pvp::world
