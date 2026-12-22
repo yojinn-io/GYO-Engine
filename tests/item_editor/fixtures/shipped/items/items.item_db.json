@@ -7,6 +7,7 @@
       "name": "ネイラー",
       "slots": [
         "primary",
+        "pocket",
         "pack"
       ],
       "weapon": "../weapons/nailer_v2/weapon.json",
@@ -46,6 +47,7 @@
       "name": "パッチウッド AK",
       "slots": [
         "secondary",
+        "pocket",
         "pack"
       ],
       "weapon": "../weapons/patchwood_ak/weapon.json",
@@ -109,6 +111,54 @@
         },
         {
           "name": "pack_6",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_7",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_8",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_9",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_10",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_11",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_12",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_13",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_14",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_15",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_16",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_17",
+          "kind": "pack"
+        },
+        {
+          "name": "pack_18",
           "kind": "pack"
         }
       ],

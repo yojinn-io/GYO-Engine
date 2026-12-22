@@ -93,7 +93,7 @@
           "count": "12",
           "key": "1",
           "filled": true,
-          "selected": true,
+          "selected": false,
           "waiting": false
         },
         {
@@ -255,7 +255,7 @@
           "count": "30",
           "key": "1",
           "filled": true,
-          "selected": false,
+          "selected": true,
           "waiting": false
         },
         {
@@ -539,12 +539,12 @@
     {
       "id": "inv_detail_name",
       "type": "string",
-      "preview": "ネイラー（12）"
+      "preview": "パッチウッド AK（30）"
     },
     {
       "id": "inv_detail_text",
       "type": "string",
-      "preview": "釘を打ち出す工具。"
+      "preview": ""
     },
     {
       "id": "inv_equip_shown",
@@ -559,7 +559,7 @@
     {
       "id": "inv_result",
       "type": "string",
-      "preview": "その枠は埋まっている"
+      "preview": ""
     },
     {
       "id": "inv_dragging",

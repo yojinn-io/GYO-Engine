@@ -58,6 +58,8 @@ constexpr std::array<LineKind, kUiLines> kKinds{{
     {"refusal.stash.no_slot", {}, 0},
     {"refusal.stash.no_room", {}, 0},
     {"refusal.stash.carried_stage", {}, 0},
+    {"stash.put_away", {"item"}, 1},
+    {"stash.moved", {"item", "slot"}, 2},
 }};
 
 // A slot's line: slot.<name>, the name of a to z, 0 to 9 and _ (as the data names slots).

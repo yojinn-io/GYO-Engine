@@ -156,7 +156,7 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
     const auto parsed = Ui::UiDocumentCodec::Parse(ShippedText("ui/pvp_inventory.json"));
     REQUIRE(parsed.has_value());
     REQUIRE(parsed->canvases.size() == 1U);
-    CHECK_MESSAGE(PC::LeftOutSlotPlaces(*object_fps_pvp::test::ShippedContent(), ShippedLayout()).empty(), "[pvp-invui-place-left-out]");
+    CHECK_MESSAGE(PC::SlotPlaceProblems(*object_fps_pvp::test::ShippedContent(), ShippedLayout()).empty(), "[pvp-invui-place-left-out]");
     struct Box {
         double x, y, w, h;
         [[nodiscard]] bool In(const Box& o) const { return x >= o.x && y >= o.y && x + w <= o.x + o.w && y + h <= o.y + o.h; }
@@ -184,6 +184,10 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
             REQUIRE(which.has_value());
             REQUIRE(list->itemTemplate.size() == 1U);
             CHECK_MESSAGE(cells.Of(*which).rows.size() <= list->maxItems, "[pvp-invui-canvas] the canvas shows them all");
+            const present::InventoryLayout layout = ShippedLayout();
+            if (*which == PC::InventoryList::Pocket) CHECK_MESSAGE(present::PageSize(layout.pocket) <= list->maxItems, "[pvp-invui-canvas] a full page");
+            if (*which == PC::InventoryList::Pack) CHECK_MESSAGE(present::PageSize(layout.pack) <= list->maxItems, "[pvp-invui-canvas] a full page");
+            if (*which == PC::InventoryList::Opened) CHECK_MESSAGE(present::PageSize(layout.opened) <= list->maxItems, "[pvp-invui-canvas] a full page");
             const Box area = boxOf(*list);
             const Box cell = boxOf(list->itemTemplate[0]);
             for (const Ui::UiListItem& item : cells.Of(*which).list.items) {
@@ -323,9 +327,16 @@ TEST_CASE("client: inventory: the shipped lines name every slot of the game; a s
     // Of the places: the pockets that the grid has no cell for.
     present::InventoryLayout layout = ShippedLayout();
     layout.pocket.columns = 4;
-    const std::vector<std::string> unplaced = PC::LeftOutSlotPlaces(*object_fps_pvp::test::ShippedContent(), layout);
+    std::vector<std::string> unplaced = PC::SlotPlaceProblems(*object_fps_pvp::test::ShippedContent(), layout);
     REQUIRE_MESSAGE(unplaced.size() == 2U, "[pvp-invui-place-left-out] " << unplaced.size());
-    CHECK_MESSAGE(unplaced.front() == "a place for the slot pocket_5 (it does not show)", "[pvp-invui-place-left-out] " << unplaced.front());
+    CHECK_MESSAGE(unplaced.front() == "does not write a place for the slot pocket_5 (it does not show)", "[pvp-invui-place-left-out] " << unplaced.front());
+    // A place misnamed: said by its name, though its slot still shows, among the pockets.
+    layout = ShippedLayout();
+    layout.pocket.columns = 7;
+    layout.places.front().slot = "primry";
+    unplaced = PC::SlotPlaceProblems(*object_fps_pvp::test::ShippedContent(), layout);
+    REQUIRE_MESSAGE(unplaced.size() == 1U, "[pvp-invui-place-unknown] " << unplaced.size());
+    CHECK_MESSAGE(unplaced.front() == "places primry, which is no slot of the character", "[pvp-invui-place-unknown] " << unplaced.front());
 }
 
 TEST_CASE("client: inventory: a drag released asks what DropOf says: another slot a Move to it, Shift on a stack its count first, off the lists a Drop, else nothing") {

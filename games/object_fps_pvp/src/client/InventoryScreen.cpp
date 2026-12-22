@@ -478,11 +478,12 @@ K::SystemResult OpenInventory(K::Res<ClientControls> controls, K::Res<ClientView
     return {};
 }
 
-// No gesture under way: where the pointer is stays known, and the ops asked still go.
+// No gesture under way: where the pointer is stays known, and the ops asked still go, their items still waiting.
 InventoryGesture Afresh(InventoryGesture& was) {
     InventoryGesture next;
     next.pointer = was.pointer;
     next.ops = std::move(was.ops);
+    next.asked = std::move(was.asked);
     return next;
 }
 
@@ -682,13 +683,11 @@ std::string StashRefusalText(const StashRefusal& refusal, const std::string& ite
 std::string StashMoveText(const StashMove& moved, const bool away, const PW::GameRules& rules, const present::UiLines& lines) {
     if (moved.refused) return StashRefusalText(*moved.refused, moved.item.item, lines);
     const std::string item = present::ItemLabel(lines, present::ItemName(rules.items, moved.item.item), moved.item.rounds, moved.item.count);
-    if (away) return item + " → 倉庫";
-    std::string text = item + " →";
-    for (std::size_t s = 0; s < moved.slots.size(); ++s) {
-        text += (s == 0 ? " " : ", ") + present::SlotLabel(lines, moved.slots[s]).value_or(moved.slots[s]);
-    }
-    if (moved.left != 0) text += "（倉庫に " + std::to_string(moved.left) + " 残り）";
-    return text;
+    if (away) return present::Say(lines, present::UiLine::StashPutAway, {{"item", item}}).value_or(std::string());
+    // Dragged or equipped to one slot.
+    const std::string& slot = moved.slots.front();
+    const std::string label = present::SlotLabel(lines, slot).value_or(slot);
+    return present::Say(lines, present::UiLine::StashMoved, {{"item", item}, {"slot", label}}).value_or(std::string());
 }
 
 // Stash: a drag released does what StashDropOf says to the save (one read and, when it moved, one write); the page then
@@ -719,8 +718,6 @@ K::SystemResult MoveInStash(K::MessageReader<Ui::UiAction> actions, K::Res<GameO
         shown.result = present::Say(lines->lines, present::UiLine::StashCarriedStage, {}).value_or(std::string());
         return {};
     }
-    // The items' ids are their places in the list: after a move, the one selected may name another.
-    gesture->page.selected.reset();
     const std::string& path = origin->savePath;
     // A carried item's indices in the list (the character: none; an id the page does not show: not known).
     const auto pathOf = [&](const K::EntityId id) -> std::optional<std::span<const std::size_t>> {
@@ -741,6 +738,8 @@ K::SystemResult MoveInStash(K::MessageReader<Ui::UiAction> actions, K::Res<GameO
         if (drop.kind == StashDropKind::TakeOut) return TakeOutToSave(path, *rules, drop.from.slot - 1, *holder, slotOf(drop.to), drop.from.item->item);
         return MoveCarriedInSave(path, *rules, *item, *holder, slotOf(drop.to), drop.from.item->item);
     }();
+    // The items' ids are their places in the list: after a move, the one selected may name another.
+    if (!moved || !moved->refused) gesture->page.selected.reset();
     if (moved) {
         shown = StashOf(*rules, std::move(moved->save), StashMoveText(*moved, drop.kind == StashDropKind::PutAway, *rules, lines->lines));
     } else {
@@ -752,12 +751,12 @@ K::SystemResult MoveInStash(K::MessageReader<Ui::UiAction> actions, K::Res<GameO
     return {};
 }
 
-// Stash: Esc goes back to the game (which takes the pointer as the box goes: EnterPlaying); during a drag it ends the
-// drag only. Before the frame's picking events, as CloseInventory.
+// Stash: Tab or Esc goes back to the game (which takes the pointer as the box goes: EnterPlaying); during a drag Esc
+// ends the drag only. Before the frame's picking events, as CloseInventory.
 K::SystemResult CloseStash(K::Res<ClientControls> controls, K::ResMut<GamePageRequest> page, K::ResMut<InventoryGesture> gesture) {
     if (controls->escapePressed && gesture.Read().drag) {
         gesture->drag.reset();
-    } else if (controls->escapePressed) {
+    } else if (controls->tabPressed || controls->escapePressed) {
         page->Request(GamePage::Playing);
     }
     return {};

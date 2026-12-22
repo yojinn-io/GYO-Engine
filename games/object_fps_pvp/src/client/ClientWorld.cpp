@@ -4038,7 +4038,7 @@ std::optional<PresentationContent> LoadPresentation(const std::string& root, std
         load("ui/overhead.json", "the labels over the heads", present::ParseOverheadSettings, leftOut, content.overhead);
         load("ui/lines.json", "the interface's texts", present::ParseUiLines, leftOut, content.lines);
         load("ui/focus_card.json", "the focus card's settings", present::ParseFocusCardSettings, leftOut, content.focusCard);
-        load("ui/inventory.json", "the inventory's tooltip settings", present::ParseInventorySettings, leftOut, content.inventory);
+        load("ui/inventory.json", "the inventory page's settings", present::ParseInventorySettings, leftOut, content.inventory);
         {
             // The controls are no presentation: their file is needed.
             const std::string path = root + "/controls/controls.json";

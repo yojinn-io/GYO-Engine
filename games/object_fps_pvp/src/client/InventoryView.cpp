@@ -47,15 +47,20 @@ std::vector<std::string> LeftOutSlotLines(const PW::GameContent& game, const pre
     return present::LeftOutSlots(lines, slots);
 }
 
-std::vector<std::string> LeftOutSlotPlaces(const PW::GameContent& game, const present::InventoryLayout& layout) {
-    std::vector<std::string> left;
-    if (!game.character) return left;
-    std::uint32_t cells = 0;
-    for (const sim::EquipmentSlot& slot : game.character->equipmentSlots) {
-        if (layout.PlaceOf(slot.name) != nullptr) continue;
-        if (++cells > present::PageSize(layout.pocket)) left.push_back("a place for the slot " + slot.name + " (it does not show)");
+std::vector<std::string> SlotPlaceProblems(const PW::GameContent& game, const present::InventoryLayout& layout) {
+    std::vector<std::string> problems;
+    if (!game.character) return problems;
+    const std::vector<sim::EquipmentSlot>& slots = game.character->equipmentSlots;
+    for (const present::SlotPlace& place : layout.places) {
+        const bool known = std::any_of(slots.begin(), slots.end(), [&](const sim::EquipmentSlot& slot) { return slot.name == place.slot; });
+        if (!known) problems.push_back("places " + place.slot + ", which is no slot of the character");
     }
-    return left;
+    std::uint32_t cells = 0;
+    for (const sim::EquipmentSlot& slot : slots) {
+        if (layout.PlaceOf(slot.name) != nullptr) continue;
+        if (++cells > present::PageSize(layout.pocket)) problems.push_back("does not write a place for the slot " + slot.name + " (it does not show)");
+    }
+    return problems;
 }
 
 const InventorySlotSnapshot* FindSlot(const InventorySnapshot& inventory, const GYO::Kernel::EntityId holder, const std::uint32_t slot) noexcept {
@@ -148,11 +153,10 @@ InventoryEquip EquipOf(const PW::GameRules& rules, const InventorySnapshot& inve
     if (!inventory.own || !selected || !selected->item) return equip;
     const std::optional<std::uint32_t> definition = PW::FindItem(rules, selected->item->item);
     if (!definition) return equip;
-    const std::vector<std::string>& kinds = rules.items[*definition].slots;
     for (const InventorySlotSnapshot& slot : inventory.own->slots) {
-        if (slot.slot > rules.slots.size() || !rules.slots[slot.slot - 1].wield) continue;
+        if (!PW::CanWield(rules, slot.slot)) continue;
         if (selected->holder == slot.holder && selected->slot == slot.slot) return {};
-        if (std::find(kinds.begin(), kinds.end(), rules.slots[slot.slot - 1].kind) == kinds.end()) continue;
+        if (!sim::GoesIn(rules.items[*definition], rules.slots[slot.slot - 1])) continue;
         equip.offered = true;
         if (!equip.to && !slot.item) equip.to = InventoryRow{slot.holder, slot.slot, std::nullopt};
     }
@@ -209,14 +213,14 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     Ui::UiBindings bindings;
     const InventoryCells::List& pack = cells.Of(InventoryList::Pack);
     const InventoryCells::List& opened = cells.Of(InventoryList::Opened);
-    const bool searching = !inventory.searched.empty();
+    const bool something = !inventory.searched.empty();
     bindings.Set("inv_pack_paged", pack.pages > 1);
     bindings.Set("inv_pack_page", PageText(pack));
     bindings.Set("inv_opened_paged", opened.pages > 1);
     bindings.Set("inv_opened_page", PageText(opened));
-    bindings.Set("inv_left_page", std::string(searching ? "searched" : "worn"));
-    bindings.Set("inv_worn_shown", !searching);
-    bindings.Set("inv_opened_shown", searching);
+    bindings.Set("inv_left_page", std::string(something ? "searched" : "worn"));
+    bindings.Set("inv_worn_shown", !something);
+    bindings.Set("inv_opened_shown", something);
     bindings.Set("inv_no_pack", inventory.own.has_value() && inventory.worn.empty());
     const std::uint64_t per = sim::TicksFor(searchSeconds, stepNanoseconds);
     const std::optional<double> progress = SearchProgress(inventory.searching, per, t);

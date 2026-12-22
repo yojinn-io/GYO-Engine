@@ -9536,8 +9536,8 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).captured; }), "[st-page-close] the game takes the pointer");
     TapE(setup);
     REQUIRE(FramesUntil(setup, [&] { return StashShown(setup); }, 400));
-    TapEscape(setup);
-    CHECK_MESSAGE(Canvas(setup).empty(), "[st-page-close] Esc: the game " << Canvas(setup));
+    TapTab(setup);
+    CHECK_MESSAGE(Canvas(setup).empty(), "[pvp-invui-stash-tab] Tab: the game " << Canvas(setup));
     // E at the merchant opens its talk, not the stash page; E at nothing opens nothing.
     solo.GetMut<PW::PlayerBody>(PW::OwnPlayer(solo))->feet = {14.0F, 0.0F, 6.0F};
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup).empty(); }), "[st-page-open] turned away: " << Prompt(setup));

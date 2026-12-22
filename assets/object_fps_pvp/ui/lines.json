@@ -31,6 +31,8 @@
     { "line": "refusal.stash.no_slot", "text": "空いている枠がありません" },
     { "line": "refusal.stash.no_room", "text": "入る場所がありません" },
     { "line": "refusal.stash.carried_stage", "text": "ここでは使えません" },
+    { "line": "stash.put_away", "text": "{item} → 倉庫" },
+    { "line": "stash.moved", "text": "{item} → {slot}" },
     { "line": "slot.primary", "text": "メイン武器" },
     { "line": "slot.secondary", "text": "サブ武器" },
     { "line": "slot.pocket_1", "text": "ポケット 1" },

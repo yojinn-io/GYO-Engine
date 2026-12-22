@@ -27,6 +27,7 @@
 
 #include "engine/math/linear/Vec3.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -76,6 +77,11 @@ struct ItemDefinition final {
     GroundShape ground;
     friend bool operator==(const ItemDefinition&, const ItemDefinition&) = default;
 };
+
+// Whether the item goes in a slot of this kind (its slots name the kind).
+[[nodiscard]] inline bool GoesIn(const ItemDefinition& item, const EquipmentSlot& slot) {
+    return std::find(item.slots.begin(), item.slots.end(), slot.kind) != item.slots.end();
+}
 
 // How an item is drawn (its file's look): which item (its id) and its colour.
 struct ItemLook final {

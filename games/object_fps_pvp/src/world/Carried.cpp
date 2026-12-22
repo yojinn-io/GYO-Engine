@@ -95,7 +95,7 @@ void PlanLevel(const GameRules& rules, const std::uint64_t userId, const std::sp
             refuse("the " + std::string(holder) + " has no slot of this name");
             continue;
         }
-        if (std::find(definition->slots.begin(), definition->slots.end(), slot->kind) == definition->slots.end()) {
+        if (!sim::GoesIn(*definition, *slot)) {
             refuse("the item does not go in a slot of kind '" + slot->kind + "'");
             continue;
         }

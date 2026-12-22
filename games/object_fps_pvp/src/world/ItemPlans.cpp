@@ -15,8 +15,7 @@ std::optional<PlaceProblem> CheckPlace(const ItemTree& into, const Placing& what
     const std::span<const sim::EquipmentSlot> slots = into.SlotsOf(holder);
     if (slot == 0 || slot > slots.size()) return PlaceProblem::NoSuchSlot;
     // What goes into a place is an item the rules know (on the ground, or in the authority's trees).
-    const std::vector<std::string>& kinds = into.DefinitionOf(what.item)->slots;
-    if (std::find(kinds.begin(), kinds.end(), slots[slot - 1].kind) == kinds.end()) return PlaceProblem::WrongKind;
+    if (!sim::GoesIn(*into.DefinitionOf(what.item), slots[slot - 1])) return PlaceProblem::WrongKind;
     if (what.id && (holder == *what.id || into.Within(holder, *what.id))) return PlaceProblem::Cycle;
     if (into.DepthOf(holder) + what.height > kMaxCarriedDepth) return PlaceProblem::TooDeep;
     const HeldEntry* there = into.In(holder, slot);

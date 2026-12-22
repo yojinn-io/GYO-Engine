@@ -26,8 +26,8 @@
 // The stash page (GamePage::Stash; inventory-i4-ui declaration 4.7) is the same screen over the player's save: what is
 // opened is the stash, the other lists the save's carried tree. A drag released asks what StashDropOf says, each move
 // done to the save file at once (client/Stash.hpp: one read and, when it moved, one write), the page then showing the
-// save the move left and what the move says. No count box (a save's move is of a whole item); Esc goes back to the
-// game. Like a merchant's pages it goes through no Match and the world goes on; a stage that takes the carried items
+// save the move left and what the move says. No count box (a save's move is of a whole item); Tab or Esc goes back
+// to the game. Like a merchant's pages it goes through no Match and the world goes on; a stage that takes the carried items
 // (written back when the game ends) moves nothing.
 
 #include "client/ClientExchange.hpp"

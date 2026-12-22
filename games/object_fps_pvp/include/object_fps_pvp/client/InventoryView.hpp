@@ -72,9 +72,9 @@ struct InventorySnapshot final {
 // Of the game's slots (the character's, then each item's container's, each name once), those whose slot.<name> line
 // the lines do not write (present::LeftOutSlots).
 [[nodiscard]] std::vector<std::string> LeftOutSlotLines(const world::GameContent& game, const present::UiLines& lines);
-// Of the character's slots, those the layout shows nowhere (more without a place of their own than the pockets' grid
-// has cells), one line each.
-[[nodiscard]] std::vector<std::string> LeftOutSlotPlaces(const world::GameContent& game, const present::InventoryLayout& layout);
+// What of the layout's places does not fit the character, one line each: a place of a slot it does not have; a slot shown
+// nowhere (more without a place of their own than the pockets' grid has cells).
+[[nodiscard]] std::vector<std::string> SlotPlaceProblems(const world::GameContent& game, const present::InventoryLayout& layout);
 
 // A place of the page: a slot (from 1) of a holder and the item in it, if any (slot 0: the holder itself, no slot).
 struct InventoryRow final {
@@ -94,7 +94,7 @@ struct InventoryRow final {
 // The page's lists: the character's weapon slots and its other equipment, its pockets, the slots of the containers it
 // wears, and those of what is opened (the holder it searches; on the stash page, the stash).
 enum class InventoryList : std::uint8_t { Weapon, Gear, Pocket, Pack, Opened };
-inline constexpr std::size_t kInventoryLists = 5;
+inline constexpr std::size_t kInventoryLists = static_cast<std::size_t>(InventoryList::Opened) + 1;
 // A list's binding, and the list of a binding (none: not one of the page's).
 [[nodiscard]] std::string_view BindingOf(InventoryList list) noexcept;
 [[nodiscard]] std::optional<InventoryList> InventoryListOf(std::string_view binding) noexcept;
