@@ -2,7 +2,7 @@
 
 > Status: target, not implemented
 
-Updated 2026-11-22 (`v8-arch-gyo2-authority-rollback` step 7: Design Invariant 1 removed with kernel DI-KS 8, Design Invariant 2 without zones; approved by the user on 2026-11-22); 2026-11-20 (`v8-arch-gyo2-time-events` step 6: the kernel has no clock and no domain tick; the tick is the time Module's `Tick` in `engine/modules/world_time`. Sections 4.7b and 11 and Design Invariant 2 follow; the final text of the invariant is settled at the merge approval); 2026-11-13 (`v8-arch-a6-revision`). Owner: architecture (architect session). English because the file it will replace is English.
+Updated 2026-12-22 (`v8-arch-gyo2-1222-macos-optional`: macos-arm64 is no longer a required L1 platform; the Platforms paragraph and the guards in sections 4.1, 4.3 and 4.8 that named three platforms follow); 2026-11-22 (`v8-arch-gyo2-authority-rollback` step 7: Design Invariant 1 removed with kernel DI-KS 8, Design Invariant 2 without zones; approved by the user on 2026-11-22); 2026-11-20 (`v8-arch-gyo2-time-events` step 6: the kernel has no clock and no domain tick; the tick is the time Module's `Tick` in `engine/modules/world_time`. Sections 4.7b and 11 and Design Invariant 2 follow; the final text of the invariant is settled at the merge approval); 2026-11-13 (`v8-arch-a6-revision`). Owner: architecture (architect session). English because the file it will replace is English.
 
 This page now carries two things:
 
@@ -21,7 +21,7 @@ This page records only what the user has decided.
 | **(b) same binary, same platform** | A given binary produces the same bits on every run on that platform, given the same inputs. (a) plus: no uninitialized reads, no dependence on addresses, environment or load order. | Incident replay on the same platform; the same-host two-tree digest comparison (`compare_authority_trees.py`); "Match-consistent only" (entity-requirements 4-6). |
 | **(c) cross-platform, bit for bit** | Every supported platform produces the same bits. (b) plus: no contraction, no FMA intrinsics, no platform libm except the exact functions, no `long double`, no x87, integer or single-rounding arithmetic where stated. | One golden file for every CI platform; a Windows Client predicting a Linux Match compared without tolerance; a Linux Match incident replayed on a developer's Mac or Windows; the content-identity digests Client and Match compare at join (section 4.9); the zero-angle authority golden today. |
 
-**Platforms.** The L1 platforms are linux-x64, windows-x64 and macos-arm64 (`build/acceptance/common/package_contract.py:18`, `RELEASE_PLATFORMS`). macos-x64 (the user's Intel Mac, the Match of the 2026-11-09 session) is a local build target with no L1 row since 2026-10-31 (commit `5ea8fcc0`; `cross-platform.yml:287`). "Cross-platform guard" below means those three CI platforms; macos-x64 is covered only by local runs and field sessions. Measurements written before 2026-10-31 (B3) speak of four platforms.
+**Platforms.** The L1 platforms, which every change passes before it is merged, are linux-x64 and windows-x64 (`build/acceptance/common/package_contract.py`, `RELEASE_PLATFORMS`). macos-arm64 runs the same L1 steps in an optional workflow after a merge (`.github/workflows/macos.yml`, since 2026-12-22) and blocks nothing; it is the only arm64 row, so what only arm64 can show (section 2: contraction) is checked only when that workflow has a result. macos-x64 (the user's Intel Mac, the Match of the 2026-11-09 session) is a local build target with no L1 row since 2026-10-31 (commit `5ea8fcc0`; `cross-platform.yml:287`). "Cross-platform guard" below means the two L1 platforms before a merge, and macos-arm64 only when its workflow has a result; macos-x64 is covered only by local runs and field sessions. Measurements written before 2026-10-31 (B3) speak of four platforms, and text written before 2026-12-22 of three.
 
 Levels are nested. A promise is only as strong as its guard: a module "designed for (c)" whose goldens are checked on one platform is guarded at (b).
 
@@ -65,7 +65,7 @@ Rules every inside path obeys, with where each is stated and guarded today:
 ### 4.1 Authority digest (product `object_fps_pvp`, inside)
 
 - 42 scenarios, 37 golden (`authority_golden.txt`, 37 non-comment lines). Golden means every yaw and pitch in the scenario is exactly zero, so `sin(0) = 0`, `cos(0) = 1` by C Annex F and no libm value enters. The five non-golden scenarios are `move-turning/*`, `combat-kill-respawn-aimed/product`, `combat-kill-respawn-aimed/contract` and `combat-graze/corridor`.
-- Guard (`authority_digest_check.cmake`, test `object_fps_pvp.authority_digest`, labels `cpu;gameplay;pvp`): the optimized and `-O0` runners must agree on the golden subset, and the optimized runner must match the golden file. Run on every L1 platform, so the 37 goldens are a **(c) guard over linux-x64, windows-x64 and macos-arm64**. Differences in the five others are "information only" because Apple clang fuses `sinf`/`cosf` of one angle into `__sincosf_stret`, whose arm64 result can differ by an ULP (comment in the check script).
+- Guard (`authority_digest_check.cmake`, test `object_fps_pvp.authority_digest`, labels `cpu;gameplay;pvp`): the optimized and `-O0` runners must agree on the golden subset, and the optimized runner must match the golden file. Run on every L1 platform, so the 37 goldens are a **(c) guard over linux-x64 and windows-x64 before a merge**; macos-arm64 checks them only when the optional workflow has a result. Differences in the five others are "information only" because Apple clang fuses `sinf`/`cosf` of one angle into `__sincosf_stret`, whose arm64 result can differ by an ULP (comment in the check script).
 - What it pays: every golden scenario is axis-aligned; turning, aimed shots and grazes are never cross-checked across platforms. The aimed scenarios take their angles from `std::atan2` and `std::hypot` in the driver (`AuthorityDigest.cpp:385-391`), so even a deterministic `sin`/`cos` would not make them golden unless the driver's aim is deterministic too (E1 includes `Atan2`, or the driver uses literal angles). The hit model in the runner is synthetic (results do not move with clips), so clip sampling is not in the digest at all.
 - Missing: non-zero angles (E1), sampled-pose hits (E3, only if DET-1 chooses (c)), a stated definition of the subset in the product contract (entity-model E-9 names the 37 goldens but not why they are 37).
 
@@ -82,7 +82,7 @@ Legacy section 4.2a (animation advance entering the digest's `animations` segmen
 ### 4.3 Movement (product, predicted core)
 
 - `StepMovement` is one function used by Match and Client. Per step: `WrapRadians` (exact), `sin`/`cos` of yaw once (`PlanarMovement.cpp:17-18`), `Normalize` (sqrt, exact), Collision sweeps (double, one rounding), `sqrt` for the jump.
-- Guard: digest goldens (zero yaw, three platforms); the 2026-11-09 field comparison (section 5) for arbitrary headings on windows-x64 against macos-x64, once, not in CI.
+- Guard: digest goldens (zero yaw, the L1 platforms); the 2026-11-09 field comparison (section 5) for arbitrary headings on windows-x64 against macos-x64, once, not in CI.
 - Missing: the cause of the `sweep_fraction` ULP divergence (E0); a CI guard for non-zero yaw (E1 removes the libm dependence; until then `move-turning` stays non-golden).
 
 ### 4.4 Collision (`GYO::Collision`, predicted core)
@@ -123,7 +123,7 @@ Two (c) paths the table missed, named by what they are rather than by the librar
 
 - Pays: `-ffp-contract=off` for all GYO code (B1b, 2026-10-03, user decision), `constexpr` only for single-multiplication conversions, run-time data on both sides of every bit comparison (math.md Numeric policy).
 - States: `sin`, `cos`, `tan`, `pow`, `acos` are platform libm (math.md:78). The callers inside the boundary are `Quaternion.hpp:67-68` (`MakeQuaternionFromAxisAngle`) and `:93-96` (`Slerp`), `Matrix4.hpp:88-113` (rotations), `PlanarMovement.cpp:17-18`, `ShotQuery.cpp:82-84`, `PlayerAnimation.cpp:172`, `PlayerPose.cpp:363`, and the digest driver's `atan2`/`hypot`. E1 gives Math its own `Sin`, `Cos`, `Acos`, `Atan2` (fixed polynomials built under the same flags, so the same bits everywhere) and switches **every** Math caller, presentation included, because the hitbox must be placed as the renderer draws the body (`PlayerHitbox.hpp:59`).
-- Guard: characterization against frozen legacy helpers (same host); the digest goldens (three platforms, zero angle); the UI layout literal golden.
+- Guard: characterization against frozen legacy helpers (same host); the digest goldens (the L1 platforms, zero angle); the UI layout literal golden.
 
 ### 4.9 Content-identity digests (product, inside by rule 4)
 

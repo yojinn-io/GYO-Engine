@@ -184,7 +184,7 @@ TOOLCHAINS（product_registry.py）仍有三列
 - 機制台帳：加一列（macOS 選配 CI）。量：里程碑之間 `failure` 裡真正的 macOS 問題有幾個。退役條件：連續兩個里程碑都是 0 → 提退役，由使用者定。`find` 檢查那一列的「L1 三平台」跟著改。
 - 〈後續小事〉：「object_connect 的 macOS Quick 冷建置可能異常」→ 不做（CI 不再跑 macOS Quick）。`object_fps_pvp.client.4` 在 macOS 逾時的那一列保留，它現在只會出現在 `macos.yml`。
 - `docs/releasing.ja.md`、`docs/releasing.zh-Hant.md`：平台表、列數、附件數、下載範例。
-- `docs/architecture/target/determinism.md`：平台段把三個 CI 平台寫成 L1 平台，要改成兩個必過平台加選配的 arm64。這一頁由架構師持有，改之前先給主會話看。
+- `docs/architecture/target/determinism.md`：平台段把三個 CI 平台寫成 L1 平台，改成兩個必過平台加選配的 arm64；其他寫「三個平台」的兩處跟著改（主會話核可在這個 PR 改）。
 - HANDOFF 決定列：`v8-arch-gyo2-1222-macos-optional`。
 - 封存檔、舊宣告、已合併的紀錄不改。
 
