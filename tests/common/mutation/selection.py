@@ -58,6 +58,7 @@ from catalogs import (CATALOG_NAME, DEFAULT_BUILD, catalogs_at, catalogs_in, def
 REPOSITORY = Path(__file__).resolve().parents[3]
 SETTINGS = Path(__file__).resolve().with_name("select.json")
 SNAPSHOT = "tests/common/mutation/history/snapshot.jsonl"
+SNAPSHOT_SUMMARY = "tests/common/mutation/history/summary.json"
 # The catalog name of the generated mutants, in the ledger.
 AUTO = ledger.AUTO
 # Fields of a catalog entry that say nothing about how it runs (the runner reads none of them).
@@ -154,11 +155,12 @@ class Repository:
                                            stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         self._batch.stdin.write(f"{commit}:{path}\n".encode())
         self._batch.stdin.flush()
-        header = self._batch.stdout.readline().split()
-        if len(header) != 3:
+        # "<object> <type> <size>"; for what is not there "<commit>:<path> missing", whose path may hold spaces.
+        header = re.fullmatch(rb"[0-9a-f]+ (\w+) (\d+)\n", self._batch.stdout.readline())
+        if not header:
             return None
-        data = self._batch.stdout.read(int(header[2]) + 1)[:-1]
-        return data if header[1] == b"blob" else None
+        data = self._batch.stdout.read(int(header.group(2)) + 1)[:-1]
+        return data if header.group(1) == b"blob" else None
 
     def close(self):
         if self._batch is not None:
@@ -468,6 +470,8 @@ class BuildModel:
                             if same_path(token) in built} for name, command in self.tests}
         executables = {n for n, t in self.targets.items() if t.kind == "EXECUTABLE"}
         self.test_executables = (set().union(*self.runs.values()) | set(extra_tests)) & executables
+        # Those a test runs without arguments, as the runner runs a target.
+        self.run_bare = set().union(*(self.runs[name] for name, command in self.tests if len(command) == 1))
         self.holding = collections.defaultdict(set)
         for target in self.targets.values():
             for source in target.sources:
@@ -476,35 +480,19 @@ class BuildModel:
         for target in self.targets.values():
             for dependency in target.dependencies:
                 self.dependents[dependency].add(target.name)
-        self.reach = functools.cache(self.reach)
 
     def with_tests(self, names):
         """The model with `names` (catalog targets) counted as test executables too."""
         return BuildModel(self.targets.values(), self.tests, set(self.test_executables) | set(names), self.root)
 
-    def reach(self, target):
-        """How many targets `target` depends on, directly or not: the fewer, the more focused a test executable is."""
-        seen, todo = set(), [target]
+    def dependents_of(self, targets):
+        """`targets` and every target that depends on one of them, directly or not."""
+        seen, todo = set(targets), list(targets)
         while todo:
-            for dependency in self.targets[todo.pop()].dependencies - seen:
-                if dependency in self.targets:
-                    seen.add(dependency)
-                    todo.append(dependency)
-        return len(seen)
-
-    def test_executables_of(self, target):
-        """The test executables that are `target` or depend on it: the direct ones, else the nearest."""
-        if target in self.test_executables:
-            return {target}
-        seen, layer = {target}, {target}
-        while layer:
-            found = set().union(*(self.dependents[t] for t in layer)) - seen
-            tests = found & self.test_executables
-            if tests:
-                return tests
+            found = self.dependents[todo.pop()] - seen
             seen |= found
-            layer = found
-        return set()
+            todo.extend(found)
+        return seen
 
     def nearest_test_executables(self, path):
         """The test executables whose directory is the longest that holds path."""
@@ -717,11 +705,12 @@ class CxxOperators:
 @dataclasses.dataclass(frozen=True)
 class Run:
     """How the generated mutants of a file run: the fields their entries carry for the runner ({"target": T} or
-    {"command": [...]}), the platforms they run on (None: every one), and what they run when that lies outside the
-    test directories (listed, not an error)."""
+    {"command": [...], "then": [...]}), the platforms they run on (None: every one), what they run when that lies
+    outside the test directories (listed, not an error), and the names of what checks them, in turn."""
     fields: dict
     platforms: list = None
     outside: str = None
+    names: tuple = ()
 
 
 # What target_of gives for a file this platform's build does not build (listed, not run).
@@ -746,44 +735,55 @@ class Cxx:
         return code_lines(text)
 
     def is_test_source(self, chooser, path):
-        """Whether a file is test code: it has doctest cases, or only test executables build it (or a file that
-        includes it), or no target does and it lies in a test directory."""
+        """Whether a file is test code: it has doctest cases, or it lies in a test directory. Which targets build it
+        says nothing: CTest runs applications too, and only their smoke run builds their main
+        (v8-arch-gyo2-harness-mutation-tool-fixes 1)."""
         text = chooser.repository.text(chooser.head, path) or chooser.repository.text(chooser.base, path) or ""
-        if cases_of(text):
-            return True
-        held = chooser.holders(path)
-        if held:
-            return held <= chooser.model.test_executables
-        return is_test_path(path, chooser.test_names)
+        return bool(cases_of(text)) or is_test_path(path, chooser.test_names)
 
-    def target_of(self, chooser, path):
-        """The Run of a generated mutant of path: the test executable of its file's catalog mutants (with their
-        platforms, when they all name the same), else the most focused one that depends on what builds it; None when
-        no test executable does, NOT_BUILT when this platform's build does not build it."""
-        catalog_targets = collections.Counter()
-        platforms = set()
+    def catalog_target(self, chooser, path):
+        """(target, its platforms) most of the file's catalog mutants run, the platforms when they all name the same;
+        None when no mutant that runs an executable by itself names one of this build."""
+        targets, platforms = collections.Counter(), set()
         for mutants in chooser.at_head.values():
             for mutant in mutants:
-                # A target this build does not define (built on another platform only) cannot run here.
-                if mutant.get("file") == path and mutant.get("target") in chooser.model.targets:
-                    catalog_targets[mutant["target"]] += 1
+                # A target this build does not define (built on another platform only) cannot run here; that of a
+                # command or of an expected build failure is only built, so it need not run bare.
+                if (mutant.get("file") == path and mutant.get("target") in chooser.model.targets
+                        and "command" not in mutant and not mutant.get("expect_build_failure")):
+                    targets[mutant["target"]] += 1
                     platforms.add(tuple(mutant.get("platforms") or ()))
-        if catalog_targets:
-            target = min(catalog_targets, key=lambda t: (-catalog_targets[t], t))
-            shared = list(platforms.pop()) if len(platforms) == 1 and () not in platforms else None
+        if not targets:
+            return None
+        return (min(targets, key=lambda t: (-targets[t], t)),
+                list(platforms.pop()) if len(platforms) == 1 and () not in platforms else None)
+
+    def target_of(self, chooser, path):
+        """The Run of a generated mutant of path: catalog_target's, else the test executable that is about the file,
+        of all that depend on what builds it; None when no test executable does, NOT_BUILT when this platform's build
+        does not build it."""
+        model = chooser.model
+        known = self.catalog_target(chooser, path)
+        if known:
+            target, platforms = known
         else:
             held = chooser.holders(path)
             if not held:
                 return NOT_BUILT
-            tests = set().union(*(chooser.model.test_executables_of(t) for t in held))
+            # One the runner can run: it holds cases, or CTest runs it without arguments (a test with its own main). A
+            # program or a probe that needs arguments fails on the unmutated tree, and stops the whole batch.
+            tests = [t for t in model.dependents_of(held) & model.test_executables
+                     if chooser.cases_in(t) or t in model.run_bare]
             if not tests:
                 return None
-            # The most focused of them, as cargo-mutants runs the tests of the file's own package; then by name, so
-            # the choice is the same every time (Q5-A, main session 12-21: by name alone chose an application's
-            # smoke run for 378 of 595 files).
-            target, shared = min(tests, key=lambda t: (chooser.model.reach(t), t)), None
-        inside = is_test_path(chooser.model.targets[target].directory + "/", chooser.test_names)
-        return Run({"target": target}, shared, None if inside else target)
+            # In whose directory it lies first, then how near its sources include the file: of the 462 files with
+            # catalog mutants this gives the target of 441, the fewest dependencies 235 (declaration 2).
+            directories = set(path.split("/")[:-1])
+            target, platforms = min(tests, key=lambda t: (
+                -len(directories & set(model.targets[t].directory.split("/"))), chooser.include_distance(t, path),
+                -len(chooser.cases_in(t)), t)), None
+        inside = is_test_path(model.targets[target].directory + "/", chooser.test_names)
+        return Run({"target": target}, platforms, None if inside else target, (target,))
 
     def tests_run_by(self, chooser, command):
         """None: a C or C++ test is an executable ({exe:NAME}), whose cases the selection reads itself."""
@@ -1134,22 +1134,37 @@ class Python:
     def target_of(self, chooser, path):
         """The Run of a generated mutant of path: the unittest discover test of the build whose modules reach it
         through imports, the most focused one (Q5-A): one with a test_<name>.py that imports it first, then the
-        fewest imports away, then the fewest modules loaded, then by name; None when no such test does."""
+        fewest imports away, then the fewest modules loaded, then by name; None when no such test does. After it, in
+        the same order, every other test whose modules reach the file through test files alone, so it is about the file
+        too: a survivor of one module may be what another checks (v8-arch-gyo2-harness-mutation-tool-fixes 2)."""
         imports, own = self.imports(chooser), f"test_{Path(path).stem}.py"
-        best = None
+        found = []
         for name, (command, modules) in self.ctest_modules(chooser).items():
-            hops, layer, seen = 0, set(modules), set(modules)
-            while layer and path not in layer:
-                hops += 1
-                layer = set().union(*(imports.get(m, set()) for m in layer)) - seen
-                seen |= layer
-            if path not in layer or hops == 0:
-                continue
-            key = (not any(Path(m).name == own and path in imports.get(m, ()) for m in modules), hops, len(modules),
-                   name)
-            if best is None or key < best[0]:
-                best = (key, command)
-        return Run({"command": best[1]}) if best else None
+            hops = self.import_distance(imports, modules, path)
+            if hops:
+                found.append(((not any(Path(m).name == own and path in imports.get(m, ()) for m in modules), hops,
+                               len(modules), name), command, modules))
+        if not found:
+            return None
+        found.sort(key=lambda entry: entry[0])
+        checks = {}  # one of each command: a build can register it twice
+        for key, command, modules in found:
+            if not checks or self.import_distance(imports, modules, path,
+                                                  lambda m: is_test_path(m, chooser.test_names)):
+                checks.setdefault(tuple(command), key[-1])
+        first, *others = map(list, checks)
+        return Run({"command": first, **({"then": others} if others else {})}, names=tuple(checks.values()))
+
+    @staticmethod
+    def import_distance(imports, modules, path, through=lambda module: True):
+        """How many imports away from `modules` path is, by way of modules `through` takes; None when it is not
+        reached, 0 when it is one of them."""
+        hops, layer, seen = 0, set(modules), set(modules)
+        while layer and path not in layer:
+            hops += 1
+            layer = set().union(*(imports.get(m, set()) for m in layer if through(m))) - seen
+            seen |= layer
+        return hops if path in layer else None
 
     def tests_run_by(self, chooser, command):
         """The files a Python command checks with, a deleted one too: what it loads (the test modules unittest
@@ -1242,6 +1257,7 @@ class Found:
     own_runner: list = dataclasses.field(default_factory=list)
     new_labels: set = dataclasses.field(default_factory=set)
     outside_tests: dict = dataclasses.field(default_factory=dict)  # path: the executable outside the test directories
+    checked_by: dict = dataclasses.field(default_factory=dict)  # path: what checks its generated mutants, in turn
 
 
 def span_of(data, find):
@@ -1322,12 +1338,21 @@ class Chooser:
         return path.startswith(self.documents)
 
     def read_snapshot(self):
+        """{(catalog, id): the cases that killed it} of the snapshot at the head, for the entries that still run as at
+        the commit whose catalogs it was made with; none when it does not name that commit."""
         text = self.repository.text(self.head, SNAPSHOT) or ""
+        at = json.loads(self.repository.text(self.head, SNAPSHOT_SUMMARY) or "{}").get("catalogs_at")
+        if not text or not at:
+            return {}
+        then, now = ({(catalog, m["id"]): executing(m) for catalog, mutants in catalogs.items() for m in mutants}
+                     for catalogs in (self.repository.catalogs(at), self.at_head))
         killers = {}
         for line in text.splitlines():
             record = json.loads(line) if line.strip() else None
             if record and record.get("outcome") == "killed" and record.get("killed_by"):
-                killers[(record["catalog"], record["id"])] = set(record["killed_by"])
+                item = (record["catalog"], record["id"])
+                if item in then and then[item] == now.get(item):
+                    killers[item] = set(record["killed_by"])
         return killers
 
     # -- what kind of file --
@@ -1353,6 +1378,19 @@ class Chooser:
             for reacher in self.reachers(path):
                 held |= self.model.holding.get(reacher, set())
         return held
+
+    def include_distance(self, target, path):
+        """How many includes away from the sources of `target` the file is, or, for a source, the header of its name
+        it includes; more than any when they do not reach it."""
+        includes = self.repository.includes(self.head)
+        goals = {path} | {i for i in includes.get(path, ()) if Path(i).stem == Path(path).stem}
+        layer = {s for s in self.model.targets[target].sources if s.endswith(CXX)}
+        seen, hops = set(layer), 0
+        while layer and not layer & goals:
+            hops += 1
+            layer = set().union(*(includes.get(source, set()) for source in layer)) - seen
+            seen |= layer
+        return hops if layer else math.inf
 
     def is_test_source(self, path):
         language = language_of(path)
@@ -1465,13 +1503,16 @@ class Chooser:
         touched = self.touched.cases
         command = mutant.get("command")
         if command:
-            return self.command_reason(command, touched, mutant.get("file"))
+            reasons = (self.command_reason(c, touched, mutant.get("file")) for c in (command, *mutant.get("then", ())))
+            return next(filter(None, reasons), None)
         names = touched.get(mutant.get("target"), set())
         if not names:
             return None
-        killers = self.killers.get((catalog, mutant["id"]))
-        if killers is not None:
-            met = sorted({k.strip() for k in killers} & {n.strip() for n in names})
+        killers = {k.strip() for k in self.killers.get((catalog, mutant["id"])) or ()}
+        # A killer that is no case of the executable any more, nor one this change touched, was renamed or removed
+        # since: which case kills the mutant now is not known.
+        if killers and killers <= {n.strip() for n in names | self.cases_in(mutant["target"])}:
+            met = sorted(killers & {n.strip() for n in names})
             return Reason(TEST, f"killer {met[0]!r} changed") if met else None
         filters = doctest_filters(mutant.get("cases", "")) or None
         return self.case_reason(names, filters)
@@ -1557,6 +1598,7 @@ class Chooser:
                 continue
             if run.outside:
                 found.outside_tests[path] = run.outside
+            found.checked_by[path] = list(run.names)
             for mutant in mutants:
                 mutant.update({**copy.deepcopy(run.fields), "expect": "", "timeout": self.settings["auto_timeout"]})
                 if run.platforms:
@@ -1650,6 +1692,7 @@ class Selection:
     skipped_lines: int
     clauses: list
     outside_tests: dict  # path: the executable outside the test directories its generated mutants run
+    checked_by: dict     # path: what checks its generated mutants, in turn: test executables, or CTest tests
 
     def to_json(self):
         def keyed(mapping):
@@ -1659,7 +1702,8 @@ class Selection:
                 "layers": keyed(self.layers),
                 "cut": [{"catalog": c, "id": i} for c, i in self.cut], "reused": keyed(self.reused),
                 "untested": self.untested, "not_built": self.not_built, "own_runner": self.own_runner,
-                "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests}
+                "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests,
+                "checked_by": self.checked_by}
 
     def summary(self):
         count = sum(len(ids) for ids in self.run.values())
@@ -1673,8 +1717,9 @@ class Selection:
             lines.append(f"  no test runs the changed lines of {path}: {len(numbers)} ({_ranges(numbers)})")
         for path, numbers in sorted(self.not_built.items()):
             lines.append(f"  not built on this platform: {path}: {len(numbers)} changed lines")
-        for path, target in sorted(self.outside_tests.items()):
-            lines.append(f"  generated mutants of {path} run {target}, outside the test directories")
+        for path, names in sorted(self.checked_by.items()):
+            lines.append(f"  generated mutants of {path} run {', then '.join(names)}"
+                         + (", outside the test directories" if path in self.outside_tests else ""))
         for catalog in self.own_runner:
             lines.append(f"  run by its own runner, not here: {catalog}")
         if self.skipped_lines:
@@ -1698,14 +1743,17 @@ def _ranges(numbers):
 def program_files(diff, repository, settings_):
     """The files the cap counts: sources and tests the change touched and the head still has. A test is any file
     under a test directory (a fixture too) or a catalog, so a change of only tests, fixtures or catalog entries still
-    runs the mutants they choose (10.8: sources and tests, so that a test-only change is not capped at 0)."""
+    runs the mutants they choose (10.8: sources and tests, so that a test-only change is not capped at 0). A file of
+    any kind with catalog mutants of its own (a data file) is a source."""
     extensions = tuple(settings_["counted_extensions"])
     names = set(settings_["counted_names"])
     directories = settings_["test_directory_names"]
     documents = tuple(d.rstrip("/") + "/" for d in settings_["document_directories"])
     head_files = repository.files(diff.head)
-    return sorted(p for p in diff.paths if p in head_files and (is_catalog(p) or not p.startswith(documents) and (
-        p.endswith(extensions) or Path(p).name in names or is_test_path(p, directories))))
+    mutated = {m.get("file") for ms in repository.catalogs(diff.head).values() if not own_runner(ms) for m in ms}
+    return sorted(p for p in diff.paths if p in head_files and (is_catalog(p) or p in mutated or (
+        not p.startswith(documents)
+        and (p.endswith(extensions) or Path(p).name in names or is_test_path(p, directories)))))
 
 
 def take_clauses(chooser, found, labels):
@@ -1780,7 +1828,7 @@ def capped(cap, line, rest, line_share):
 
 def reusable(chooser_for, order, keys, generated_mutants, ledger_root, branch, head, repository, platform):
     """{key: P} of the keys whose latest result on the branch on this platform, at a head P before this one, stands:
-    killed, or survived and classified at P, and P..head would not select it again (`generated_mutants`, this head's
+    killed, or survived and classified at P, known to be of P's clean checkout, and P..head would not select it again (`generated_mutants`, this head's
     generated mutants, are selected again by the test they run as catalog mutants are)."""
     if ledger_root is None:
         return {}
@@ -1795,7 +1843,7 @@ def reusable(chooser_for, order, keys, generated_mutants, ledger_root, branch, h
     candidates = {}
     for key in keys:
         record = results.get(key)
-        if not record or record["head"] == head or not commits.merged(record["head"]):
+        if not record or record["head"] == head or not ledger.is_clean(record) or not commits.merged(record["head"]):
             continue
         if record["outcome"] == "killed" or (record["outcome"] == "survived" and (*key, record["head"]) in known):
             candidates[key] = record["head"]
@@ -1845,7 +1893,8 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
         cap=cap, files=len(files), auto={"name": AUTO, "build": DEFAULT_BUILD, "mutants": auto_mutants},
         untested={p: sorted(v) for p, v in found.untested.items()},
         not_built={p: sorted(v) for p, v in found.not_built.items()}, own_runner=found.own_runner,
-        skipped_lines=found.skipped_lines, clauses=sorted(labels), outside_tests=dict(found.outside_tests))
+        skipped_lines=found.skipped_lines, clauses=sorted(labels), outside_tests=dict(found.outside_tests),
+        checked_by=dict(found.checked_by))
 
 
 def select_change(root, base, head, build_dir, cmake, *, clauses=(), reuse=True, platform=sys.platform,

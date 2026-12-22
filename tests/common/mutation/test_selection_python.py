@@ -183,6 +183,38 @@ class Chosen(unittest.TestCase):
                          [["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/py", "-p", "test_cli.py"]])
         self.assertEqual(self.command_of(result, "tests/py/helper.py"), [])
 
+    @staticmethod
+    def patterns(mutant):
+        """The modules' patterns of a mutant's command and of those after it."""
+        return [c[c.index("-p") + 1] for c in (mutant["command"], *mutant.get("then", []))]
+
+    def test_modules_that_reach_a_file_through_test_files_follow_the_best(self):
+        # test_other.py imports calc, test_far.py imports test_other.py; test_product.py reaches it through a product.
+        model = selection.BuildModel([], [
+            ("py.a_far", self.discover("test_far.py")), ("py.product", self.discover("test_product.py")),
+            ("py.b_other", self.discover("test_other.py")), ("py.calc", self.discover("test_calc.py")),
+            ("py.calc_again", self.discover("test_calc.py")), ("py.guard", self.discover("test_guard.py"))])
+        result = self.change({"tools/calc.py": CALC.replace("value > high", "value >= high")},
+                             {"tests/py/test_far.py": "import test_other\n", "tools/user.py": "import calc\n",
+                              "tests/py/test_product.py": "import user\n"}, model=model)
+        [generated] = result.auto["mutants"]
+        self.assertEqual(self.patterns(generated), ["test_calc.py", "test_other.py", "test_far.py"])
+        self.assertEqual(result.checked_by, {"tools/calc.py": ["py.calc", "py.b_other", "py.a_far"]})
+
+    def test_a_file_one_module_reaches_has_no_more_commands(self):
+        [generated] = self.change({"tools/guard.py": "def ok(n):\n    return n >= 0\n"}).auto["mutants"]
+        self.assertEqual(self.patterns(generated)[0], "test_guard.py")
+        self.assertNotIn("test_calc.py", self.patterns(generated))
+
+    def test_the_imports_are_read_anew_at_each_head(self):
+        base = self.repo.commit(FILES)
+        first = self.repo.commit({"tools/guard.py": "def ok(n):\n    return n >= 0\n"})
+        dropped = self.repo.commit({"tests/py/test_guard.py": "import unittest\n"})
+        model = selection.BuildModel([], [("py.guard", self.discover("test_guard.py"))])
+        found = [selection.select(self.repo.repository, base, head, model, settings_=HELPERS, snapshot={}).untested
+                 for head in (first, dropped)]
+        self.assertEqual(found, [{}, {"tools/guard.py": [2]}])
+
     def test_a_generated_command_keeps_the_options_of_its_ctest_command(self):
         root = str(self.repo.root)
         model = selection.BuildModel([], [("py.guard", [sys.executable, "-m", "unittest", "discover", "-k", "fast", "-s",
@@ -265,7 +297,7 @@ class Chosen(unittest.TestCase):
         os.makedirs(branch)
         with open(os.path.join(branch, "run.jsonl"), "w", encoding="utf-8") as file:
             file.write(json.dumps({"time": "2026-12-22T00:00:00.000000Z", "outcome": "killed", "catalog": "auto",
-                                   "platform": "macos-arm64", "id": identifier, "head": head}) + "\n")
+                                   "platform": "macos-arm64", "clean": True, "id": identifier, "head": head}) + "\n")
 
     def test_a_generated_result_is_reused_until_a_test_module_its_command_loads_changes(self):
         base = self.repo.commit(FILES)
@@ -283,6 +315,21 @@ class Chosen(unittest.TestCase):
         self.assertEqual(set(found["unrelated"].reused), {("auto", identifier)})
         self.assertEqual(found["weakened"].reused, {})
         self.assertIn(identifier, found["weakened"].run["auto"])
+
+
+    def test_a_generated_result_is_run_again_when_the_test_of_a_later_command_changes(self):
+        model = selection.BuildModel([], [("py.calc", self.discover("test_calc.py")),
+                                          ("py.other", self.discover("test_other.py"))])
+        base = self.repo.commit(FILES)
+        earlier = self.repo.commit({"tools/calc.py": CALC.replace("value > high", "value >= high")})
+        (identifier,) = selection.select(self.repo.repository, base, earlier, model, settings_=HELPERS, snapshot={},
+                                         reuse=False).run["auto"]
+        weakened = self.repo.commit({"tests/py/test_other.py": "import unittest\nimport calc\n# less\n"})
+        with tempfile.TemporaryDirectory() as ledgers:
+            self.ledger(ledgers, identifier, earlier)
+            result = selection.select(self.repo.repository, base, weakened, model, settings_=HELPERS, snapshot={},
+                                      ledger_root=ledgers, branch="main", platform="darwin")
+        self.assertEqual(result.reused, {})
 
 
 if __name__ == "__main__":

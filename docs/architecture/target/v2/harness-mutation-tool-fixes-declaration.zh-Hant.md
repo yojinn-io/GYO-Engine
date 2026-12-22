@@ -57,7 +57,7 @@
   - 沒有候選就列 `untested`。摘要與選取檔列出每個檔配到哪個執行檔，配錯時看得到。
 - **修法（Python）**：Q2-A。`then` 由 runner 的 `check`／`check_key`、`container_run.checked_tests`、選取的 `test_reason` 一起支援；基準也要每個指令都通過。不設模組數上限：70 個 Python 產品檔裡 18 個有兩個以上的模組，最多 16 個（`build/workspace.py`），而且只有存活的突變才會跑完全部。
 - **實例的結果**
-  - `merge-leftovers` 的 19 條存活：17 條被 `test_merge_leftovers.py` 殺，2 條是真的存活（`025e752d2ab1`、`85384b6efacf`）（`r2q-first.txt`；獨立 clone 重跑的狀態見第 8 節）。
+  - `merge-leftovers` 的 19 條存活：17 條被 `test_merge_leftovers.py` 殺，2 條是真的存活（`025e752d2ab1`、`85384b6efacf`）（`r2q.txt`，獨立的 clone；和第一次的 `r2q-first.txt` 逐條相同）。
   - `limb-damage` 的錯配：新規則改掉的正好是該卡手動改計畫檔的 7 條。
 - **先失敗的測試**
   - `test_selection.py`：`test_a_program_that_needs_arguments_is_no_target`、`test_a_test_run_without_arguments_or_cases_is_one`、`test_the_executable_of_the_files_own_directory_is_chosen`、`test_an_include_breaks_the_tie_of_directories`、`test_a_command_entry_teaches_no_target`。
@@ -211,8 +211,6 @@
 - 第 3 步：設計審查、純淨審查各一次，處置發現。
 - 第 4 步：檢證者用真實資料核對第 7 節；跟上 master、開 PR、L1。Windows 上 `mutation.selection` 與 `mutation.selection_python` 的耗時寫進 PR 說明。
 - 第 5 步：敵對式檢查（只給成果物與開卡 brief），對象 commit、結論與處置寫進核准頁，再回報。
-
-**重現階段還沒收尾的一項**：`merge-leftovers` 的 19 條第一次重放時，我可能在最後幾條期間切換了同一個 clone，所以在獨立的 clone 重跑中（`r2q.txt`）。它只影響「17 殺、2 存活」這個數字，不影響修法。
 
 **停止條件**（任一成立就停下回報）
 

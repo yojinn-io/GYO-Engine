@@ -765,6 +765,14 @@ class CaseFilters(unittest.TestCase):
         self.assertFalse(container_run.overlap("*x", "*y"))
 
 
+class CheckedTests(unittest.TestCase):
+    def test_the_commands_after_the_first_are_checks_too(self):
+        tests = {"{build}": [{"name": "a", "command": ["/b/one"]}, {"name": "b", "command": ["/b/two"]},
+                             {"name": "c", "command": ["/b/three"]}]}
+        mutant = {"command": ["{python}", "check.py"], "then": [["{exe:two}"], ["{exe:one}"], ["{exe:two}"]]}
+        self.assertEqual([t["name"] for t in container_run.checked_tests(mutant, tests.get)], ["b", "a"])
+
+
 class FakeRunner:
     """A run_mutations.py run that reports every mutant it is given killed."""
 

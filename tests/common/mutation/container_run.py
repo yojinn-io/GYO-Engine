@@ -885,7 +885,12 @@ def checked_tests(mutant, tests_of):
     """The CTest tests a mutant's check repeats: those it runs through ctest (-R), or the tests of the doctest
     executable it runs whose cases meet its own. tests_of(directory) lists the tests of a build directory ("{build}"
     stands for the build tree) as `ctest --show-only=json-v1` does. A check that runs a script runs the tests of the
-    first executable ({exe:NAME}) it names, with the arguments after it; one that names none repeats no test."""
+    first executable ({exe:NAME}) it names, with the arguments after it; one that names none repeats no test. The
+    commands of "then" are checks too."""
+    if mutant.get("then"):
+        found = [t for command in (mutant["command"], *mutant["then"])
+                 for t in checked_tests({"command": command}, tests_of)]
+        return [t for n, t in enumerate(found) if t not in found[:n]]
     command = mutant.get("command")
     if command and command[0] == "ctest":
         directory = command[command.index("--test-dir") + 1] if "--test-dir" in command else "."
