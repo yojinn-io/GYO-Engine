@@ -215,9 +215,9 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     REQUIRE_FALSE(content.rules.teamRules.empty());
     for (std::size_t index = 0; index < content.rules.teamRules.size(); ++index) {
         CAPTURE(content.rules.teamRules[index].id);
-        CHECK_MESSAGE(MatchTables(content, index).death.respawnSeconds == 3.0, "[pvp-shipped-death]");
+        CHECK_MESSAGE(MatchTables(content, index).death.afterSeconds == 3.0, "[pvp-shipped-death]");
     }
-    CHECK_MESSAGE(content.RulesOf(PW::WorldEnd::Local, 0, 0).tables.death.respawnSeconds == 3.0, "[pvp-shipped-death]");
+    CHECK_MESSAGE(content.RulesOf(PW::WorldEnd::Local, 0, 0).tables.death.afterSeconds == 3.0, "[pvp-shipped-death]");
     // A World's rules carry them.
     const PW::GameRules rules = MatchRules(content);
     CHECK_MESSAGE(rules.weapons == content.weapons, "[pvp-rules-weapons]");
@@ -966,7 +966,7 @@ TEST_CASE("world: a shot deals the target's share of its character's health; the
     rig->stats.maximumHp = 80'000;
     content->character = rig;
     // The death rules are each stage's (safehouse phase 1 declaration, T).
-    for (PW::StageContent& stage : content->rules.stages) stage.layer.tables.death.respawnSeconds = 2.0;
+    for (PW::StageContent& stage : content->rules.stages) stage.layer.tables.death.afterSeconds = 2.0;
     InventoryMatch match(content);
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F);
     const K::EntityId b = match.AddPlayer({5, 0, 8}, std::numbers::pi_v<float>);

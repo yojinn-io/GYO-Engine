@@ -141,12 +141,13 @@ TEST_CASE("world: expeditions: content with two expeditions of one id, or an exp
     }
 }
 
-TEST_CASE("world: expeditions: the shipped ones are the arenas, one leg each, in their order, then leave, but the safehouse's; the training ground's on the training stage, the safehouse's on the safehouse stage, then the extraction map on the training stage, then the safehouse again") {
+TEST_CASE("world: expeditions: the shipped ones are the arenas, one leg each, in their order, then leave, but the safehouse's; the training ground's on the training stage, the safehouse's on the safehouse stage, then the extraction map on the raid stage, then the safehouse again") {
     const PW::GameContent& content = *ShippedContent();
     const auto training = content.FindStage("training");
     const auto field = content.FindStage("field");
     const auto safehouse = content.FindStage("safehouse");
-    REQUIRE((training && field && safehouse));
+    const auto raid = content.FindStage("raid");
+    REQUIRE((training && field && safehouse && raid));
     const auto stageOf = [&](const std::string& id) {
         if (id == "pvp_training_v1") return *training;
         return id == "safehouse_team" ? *safehouse : *field;
@@ -166,15 +167,15 @@ TEST_CASE("world: expeditions: the shipped ones are the arenas, one leg each, in
         CHECK(expedition.legs.size() == 1);
         CHECK(expedition.afterLast == PW::AfterLast::Leave);
     }
-    // The safehouse's (safehouse-phase2 declaration Q-E2-3 B): out to the extraction map, on the training stage (no save
-    // read or written until its extraction points are there: S2), then the safehouse again.
+    // The safehouse's (pvp-extraction-loop declaration 2.2): out to the extraction map, on the raid stage, then the
+    // safehouse again.
     const auto trip = content.FindExpedition("safehouse_team");
     const auto extraction = content.FindArena("kiriyu_extraction_250m");
     REQUIRE((trip && extraction));
     const PW::ExpeditionContent& legs = content.expeditions[*trip];
     REQUIRE_MESSAGE(legs.legs.size() == 2, "[pvp-legs-shipped]");
     CHECK_MESSAGE(legs.legs[1].arena == *extraction, "[pvp-legs-shipped]");
-    CHECK_MESSAGE(legs.legs[1].stage == *training, "[pvp-legs-shipped]");
+    CHECK_MESSAGE(legs.legs[1].stage == *raid, "[pvp-legs-shipped]");
     CHECK_MESSAGE(legs.afterLast == PW::AfterLast::First, "[pvp-legs-shipped]");
     CHECK_FALSE(content.FindExpedition("no_such_trip").has_value());
 }

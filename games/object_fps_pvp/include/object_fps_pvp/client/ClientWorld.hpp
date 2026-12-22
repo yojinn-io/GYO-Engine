@@ -36,6 +36,7 @@
 //                                   region with its box (the visibility Module culls it); MapLoad says how far
 //                    ShowHud        the 2D layer: crosshair, HP, ammo, what the player should do; a hit's feedback
 //                                   (present/HitFeedback): the red flash, the arc toward the attacker, the HP in red
+//                    ShowRoundTime  the time left before the leg's limit
 //                    PlaceCamera    the first-person camera at the own player's eye, turned by the Client's view
 //                                   (and shaken by a hit: the camera only, not the view the player controls)
 //                    MoveBodies     a stand-in body for every other living player follows it (or goes)
@@ -71,11 +72,16 @@
 //                                   from the save's carried list to its stash (client/Save.hpp)
 //                    Evacuate       pvp.evacuate: single player settles the game (the Solo World's deaths, and its
 //                                   player's items when the mode writes the result back) into the save and goes to the
-//                                   menu; multiplayer, once the entry is in the save, asks the leave's confirmation
+//                                   menu; where the arena has an extraction point it gives the round up instead (the save's
+//                                   carried list as it was), back to the expedition's safehouse; from the safehouse, to
+//                                   the room; multiplayer, once the entry is in the save, asks the leave's confirmation
 //                                   (GamePage::Leaving), before it goes back to the lobby (the connection closes)
 //                    EndSoloLeg     single player: the Solo World's leg ended (its LegEnd: every player set off at a
-//                                   deploy gate) settles the game as Evacuate does and goes back to the room, on the
-//                                   same expedition (safehouse-phase1 declaration S1-J6)
+//                                   deploy gate) settles the game as Evacuate does and goes on to the expedition's next
+//                                   leg, or back to the room after the last
+//                    EndSoloRound   single player: its round is over (world::RoundOver): extracted, what it carries is
+//                                   written into the save; failed, only the record; then the next leg, or the
+//                                   safehouse, where the box says what came of it (client/RoundPage.hpp)
 //   Multiplayer's save (save-loadout declaration 6.3, 6.5, 6.7; the game's entry, EntryCarried, from its ScreenChange)
 //   and its leaving (disconnect-keep-seat declaration 4.7, 4.11):
 //                    LeaveByMenu    the confirmed leave: the save first (the entry cleared, the leaving counted), then
@@ -108,6 +114,7 @@
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/Doors.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
+#include "object_fps_pvp/world/RoundEnd.hpp"
 
 #include "object_fps_pvp/client/Settings.hpp"
 
@@ -366,6 +373,8 @@ struct ClientView final {
         std::string cutscene;
     };
     std::optional<Departure> departure;
+    std::optional<world::RoundResult> roundOver;    // a Local World's: how its player's round ended (world::RoundOver; none: it goes on)
+    std::optional<std::uint64_t> limitTick;         // the first step after the leg's time limit (world::LimitTick; none: no limit)
     std::vector<world::CarriedItem> carried;        // what the own player carries now (world::CarriedOf; empty: none yet)
     std::vector<world::CarriedRefusal> refused;     // this user's entries the World's entry refused (world::CarriedAtEntry)
     std::uint64_t matchId = 0;                      // the Match's id (world::MatchInfo::matchId; 0: not known yet)
