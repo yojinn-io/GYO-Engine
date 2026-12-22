@@ -112,7 +112,7 @@ class ReadRun(unittest.TestCase):
 
     def test_a_baseline_error_does_not_count(self):
         _, problems = container_run.read_run(["m1"], 2, log("m1: killed", "1/1 killed"))
-        self.assertEqual(problems, ["baseline failed (exit 2)"])
+        self.assertEqual(problems, ["a baseline failed, or the run was refused (exit 2)"])
 
     def test_a_run_without_its_total_line_does_not_count(self):
         _, problems = container_run.read_run(["m1"], 1, log("m1: killed"))

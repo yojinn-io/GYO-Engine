@@ -269,7 +269,7 @@ def read_run(ids, exit_code, text):
         elif TOTAL.match(line):
             total = TOTAL.match(line)
     if exit_code == 2:
-        problems.append("baseline failed (exit 2)")
+        problems.append("a baseline failed, or the run was refused (exit 2)")
     missing = [i for i in ids if i not in outcomes]
     if missing:
         problems.append(f"no result for {len(missing)}: {' '.join(missing[:10])}")

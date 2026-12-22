@@ -44,7 +44,8 @@ selection is not made again. A selection of another head, a catalog it does not 
 the catalog does not have are errors: nothing would run, and "0/0 killed" would read as success. A catalog with a
 top-level "name" (the generated one: "auto") is recorded under that
 name; a mutant's "operator" and "line_sha" go to its line.
-Exit status: 0 when every selected mutant is killed, 1 otherwise, 2 on a baseline error or a selection that does not
+Exit status: 0 when every selected mutant that runs on this platform is killed (also when there is none: the cap cut
+them all, or all are skipped; it says so), 1 otherwise, 2 on a baseline error or a selection that does not
 fit the checkout.
 """
 import argparse
