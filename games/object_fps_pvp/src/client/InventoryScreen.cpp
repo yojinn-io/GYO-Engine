@@ -436,12 +436,13 @@ Ui::UiBindings WithGestures(Ui::UiBindings bindings, const InterfaceLines& lines
     return bindings;
 }
 
-// The inventory page's own bindings: InventoryBindings, inv_drop_shown (X drops the item selected), and inv_result what
-// the page itself said last, if no result came since.
+// The inventory page's own bindings: InventoryBindings, inv_drop_shown (X drops the item selected), inv_time_left (the HUD
+// under the page is covered), and inv_result what the page itself said last, if no result came since.
 Ui::UiBindings InventoryPageBindings(const InventoryGesture& gesture, const InterfaceLines& lines, const ClientView& view, const PW::GameRules& rules) {
     Ui::UiBindings bindings =
         InventoryBindings(gesture.shown, gesture.cells, lines.lines, view.stepNanoseconds, rules.tables.search.seconds, SearchClock(view));
     bindings.Set("inv_drop_shown", gesture.page.selected.has_value());
+    bindings.Set("inv_time_left", RoundTimeLeft(view));
     if (gesture.said && gesture.said->after == gesture.shown.last) bindings.Set("inv_result", gesture.said->text);
     return bindings;
 }
@@ -455,6 +456,7 @@ Ui::UiBindings StashPageBindings(const InventoryGesture& gesture, const std::str
     bindings.Set("inv_left_page", std::string("stash"));
     bindings.Set("inv_drop_shown", false);
     bindings.Set("inv_result", result);
+    bindings.Set("inv_time_left", RoundTimeLeft(view));
     return bindings;
 }
 

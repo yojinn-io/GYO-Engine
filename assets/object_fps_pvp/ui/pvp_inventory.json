@@ -512,6 +512,11 @@
       "preview": ""
     },
     {
+      "id": "inv_time_left",
+      "type": "string",
+      "preview": "残り 14:59"
+    },
+    {
       "id": "inv_search_running",
       "type": "boolean",
       "preview": false
@@ -979,6 +984,41 @@
             "color": "ink"
           },
           "horizontal_align": "left",
+          "vertical_align": "center"
+        },
+        {
+          "type": "text",
+          "id": "inv_time_left",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              1536,
+              64
+            ],
+            "size_delta": [
+              320,
+              44
+            ]
+          },
+          "text": {
+            "binding": "inv_time_left"
+          },
+          "point_size": 28,
+          "text_color": {
+            "color": "ink"
+          },
+          "horizontal_align": "right",
           "vertical_align": "center"
         },
         {
