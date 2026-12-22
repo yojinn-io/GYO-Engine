@@ -10,11 +10,12 @@
 ``unclassified``  which mutation results of the pull request's branch have no classification yet (exit 3 when any), by
                 the ledger's own command (tests/common/mutation/ledger.py), and which programs and tests changed after
                 the last commit that has results. It shows, and blocks nothing: a result of an earlier commit counts
-                as classified, and whether every chosen mutant ran is not known. That last commit may hold a run of a few mutants
-                only: the ledger's count for each commit, printed above it, tells (skipped ones are counted too). A branch without a ledger is exit 1,
-                not a pass: a wrong branch name and a change without mutants look the same. A result "not known to be
-                of a clean checkout" is an old record, not a survivor, when its run is older than
-                v8-arch-gyo2-harness-mutation-tool-fixes: the runner did not note it before.
+                as classified, and whether every chosen mutant ran is not known. That last commit may hold a run of a
+                few mutants only: the ledger's count for each commit, printed above it, tells (skipped ones are
+                counted too). A branch without a ledger is exit 1, not a pass: a wrong branch name and a change
+                without mutants look the same. "killed, not known to be of a clean checkout" is an old record when its
+                run is older than v8-arch-gyo2-harness-mutation-tool-fixes: the runner did not note it before. A line
+                that says "survived" is a survivor, with that suffix or without.
 ``cold-store``  move a finished batch's documents to the cold store (tools/cold_store.py move): the removal and the
                 index are staged for the main session to commit with the batch's HANDOFF row.
 ``leftovers``   what the steps after a merge (card-flow 5.3) still owe (exit 3 when anything is): a merged pull

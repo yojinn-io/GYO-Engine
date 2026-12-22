@@ -164,7 +164,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
     - 刪掉它、或拿掉它的 `guards`：算規則類。刪除一定降低驗證強度。
     - 拿掉 `guards` 裡的任何一條條款：同上，算規則類（主會話 12-20）。
     - 改了它的其他欄位（`expect`、`find`、`replace`、`file`、`command`、`cases` 等；只有說明文字 `what` 不看，見 `tools/rule_paths.json` 的 `mutant_review_ignores`）：不自動算規則類。`rule-class` 把這些條目列成「主會話核對清單」，不影響結束碼。主會話合併前逐條判斷是收緊、跟著程式改寫、還是放寬，結果記在核准頁；判成放寬的，那個 PR 改算規則類。理由：產品 PR 改程式時跟著改 `expect` 是常態；收緊還是放寬程式判不了。
-- **仍由使用者定或先問**（`v8-arch-gyo2-1223-standing-open-archive-mac`；開卡、封存、Mac 建置放手之後剩下的，只列在這裡）：動工前核准、新方向或改已定的順序、推翻決定、Engine 公開介面、規則類的合併、看得到的畫面與操作、下載、起遊戲視窗、全量測試、重負載的本機量測（第 11 節）、刪 GitHub 上的其他東西（卡片自己已合併的分支除外）。
+- **仍由使用者定或先問**（`v8-arch-gyo2-1223-standing-open-archive-mac`；開卡、封存、Mac 建置放手之後剩下的；另有第 9 節的退役、`agents/navigator.md`〈モデルを決める人〉的模型與檔位、`agents/effort-gearbox.md` 的 ultracode）：動工前核准、新方向或改已定的順序、推翻決定、Engine 公開介面、規則類的合併、看得到的畫面與操作、下載、起遊戲視窗、全量測試、重負載的本機量測（第 11 節）、刪 GitHub 上的其他東西（卡片自己已合併的分支除外）。
 
 ### 5.2 「L1 綠」的定義
 
@@ -184,7 +184,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 
 1. `python3 tools/merge_step.py rule-class --base origin/master --head <head>`（第 5.1 節）：結束碼 3 → 停，等使用者說「合併」；核對清單逐條判（收緊／跟著程式改寫／放寬），結果記在核准頁，有放寬的也停。
    - **突變清單 0 條過期**（`v8-arch-gyo2-harness-catalog-find-check` 修訂 8）：`python3 tools/merge_step.py catalogs --base origin/master --head <head>`，結束碼 3 → 停、退回卡片（第 5.2 節）。主會話自己的 PR 也跑。
-   - **突變都有分類**：`python3 tools/merge_step.py unclassified --branch <PR 的分支> --head <PR 的 head>`（只列出、不擋）。0＝台帳裡的結果都分類了；3＝有存活，或沒有判定的結果（逾時、錯的失敗、`not known to be of a clean checkout`）沒分類，是哪一種看它印的每一列（最後這種若是舊執行器寫的，是舊紀錄、不是有存活，由主會話判）：對照核准頁，真的沒分類就退回卡片；1＝沒有台帳或工具出錯，核對分支名，以及核准頁有沒有寫「沒有突變」或「突變未跑」。0 只代表台帳裡的結果都判過：最後一行列出最新有結果的 commit 之後，這個 PR 自己又改了哪些產品與測試檔，有列出的就對照核准頁；該跑的有沒有跑完，仍看核准頁。
+   - **突變都有分類**：`python3 tools/merge_step.py unclassified --branch <PR 的分支> --head <PR 的 head>`（只列出、不擋）。0＝台帳裡的結果都分類了；3＝有存活，或沒有判定的結果（逾時、錯的失敗、`killed, not known to be of a clean checkout`）沒分類，是哪一種看它印的每一列（寫著 `survived` 的，不論有沒有後綴都是存活；`killed, not known…` 若是舊執行器寫的，是舊紀錄，由主會話判）：對照核准頁，真的沒分類就退回卡片；1＝沒有台帳或工具出錯，核對分支名，以及核准頁有沒有寫「沒有突變」或「突變未跑」。0 只代表台帳裡的結果都判過：最後一行列出最新有結果的 commit 之後，這個 PR 自己又改了哪些產品與測試檔，有列出的就對照核准頁；該跑的有沒有跑完，仍看核准頁。
    - **文件段 0 條**（主會話 12-21）：`python3 -B -c "import sys; sys.path.insert(0, 'build/ci/local'); import local_check as l; f = l.document_findings(l.Repository(l.Runner(l.Path('.'))), 'origin/master', '<head>'); print(*f, sep='\n'); sys.exit(bool(f))"`，有輸出就停、退回卡片。主會話自己的文件 PR 也跑。理由：文件段查的是整個 tree，L1 不跑它；master 帶著 finding 合併，之後跟上 master 的卡都會記成「不通過」。
 2. PR 轉成 ready。
 3. `gh pr merge <N> --merge --match-head-commit <head>`（`<head>` 和第 1 步同一個；repo 設定不允許 auto-merge）。
@@ -195,7 +195,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
    - 看 `macos.yml` 的 job `macOS / macos-arm64` 最近一次有結論（`success` 或 `failure`）的結果，看 job、不看 run：`failure` 就登記〈後續小事〉，不擋合併；沒跑到的不登記、不等。
    - 刪掉這張卡在 Linux 主機上的本機檢查 volume（`gyo-localcheck-<卡的分支>`；方案 10.2 第 2 點）。
 8. **搬後續**：把合併前核准頁列的「後續」逐條對照〈後續小事〉：新的加、重複的併成一列、已處理的標 commit。
-9. **列出觸發到的後續**：先看 `python3 tools/merge_step.py leftovers` 列出的列；它只認「`#N` 合併後」與「`<批次代號>` 合併後」，其他寫法照舊用 `#N` 搜〈後續小事〉的「什麼時候做」欄與 `feature-lines.zh-Hant.md` 的「待開卡」，觸發條件到齊的由主會話直接開卡，開了哪些寫進合併通知（`v8-arch-gyo2-1223-standing-open-archive-mac`；仍要先問的見第 5.1 節）；沒有就寫「沒有觸發到的後續」。
+9. **列出觸發到的後續**：先看 `python3 tools/merge_step.py leftovers` 列出的列；它只認「`#N` 合併後」與「`<批次代號>` 合併後」，其他寫法照舊用 `#N` 搜〈後續小事〉的「什麼時候做」欄與 `feature-lines.zh-Hant.md` 的「待開卡」，觸發條件到齊、而且屬於這三類的由主會話直接開卡：使用者核准過的順序裡的下一張、已登記的小修正、harness／文件／流程的後續；開了哪些寫進合併通知（`v8-arch-gyo2-1223-standing-open-archive-mac`）。其他的、和那一列自己寫了先問的，先問（第 5.1 節）；沒有就寫「沒有觸發到的後續」。
 10. **通知卡片**：告訴被合併的卡合併結果，請它對 origin/master 核對殘留再做最後回報。**也通知在等這次合併的卡**（feature-lines、各卡最後一則回報、Linux 主機排隊輪到的卡）動工。
 11. `python3 tools/merge_step.py milestone`：結束碼 3 就開里程碑（第 9 節；其他非 0 是工具出錯）。
 12. 卡片做完時（第 6 節），`python3 tools/merge_step.py cold-store <批次代號>`：第一行標了該代號的檔 `git rm` 出工作樹、`docs/cold-index.tsv` 追加列，兩者都只暫存，和那次的 HANDOFF 列同一個 commit（方案 10.9）。在 master 上跑：`HEAD` 不在 `origin/master` 上、對到 0 份、索引或標記檔有未提交的改動，都是結束碼 1，什麼都不動。該批沒有帶標記的檔（例：沒有宣告的小修）就跳過這一步。查冷庫用 `python3 tools/cold_lookup.py <代號或原路徑> [--page N]`。

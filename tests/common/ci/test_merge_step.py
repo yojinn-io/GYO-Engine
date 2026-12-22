@@ -342,9 +342,12 @@ class UnclassifiedTests(unittest.TestCase):
 
         for outcome, clean, verdict, shown in (
                 ("survived", True, merge_step.VERDICT, "m-1 on linux-x64: survived (head"),
+                # An old runner's survivor carries the suffix of its old kills, and is counted as a survivor still.
+                ("survived", None, merge_step.VERDICT, "m-1 on linux-x64: survived, not known to be of a clean checkout"),
+                ("survived", None, merge_step.VERDICT, "1 survivors and 0 results without a verdict"),
                 ("killed", None, merge_step.VERDICT, "m-1 on linux-x64: killed, not known to be of a clean checkout"),
                 ("killed", True, 0, "0 survivors and 0 results without a verdict")):
-            with self.subTest(outcome=outcome, clean=clean):
+            with self.subTest(outcome=outcome, clean=clean, shown=shown):
                 record = {"catalog": "x.json", "id": "m-1", "platform": "linux-x64", "outcome": outcome, "head": head,
                           "time": "2026-12-23T00:00:00Z", **({} if clean is None else {"clean": clean})}
                 self.repo.write("build/evidence/mutation-history/claude/card/run.jsonl", json.dumps(record) + "\n")
