@@ -63,6 +63,10 @@
   - Windows：`mutation.selection_python` 15.75 s，`mutation.selection` 65.62 s（#576 時 61.54 s）；
   - macOS：4.17 s，13.70 s；
   - Linux：0.76 s，2.55 s。
+- 最後一次 L1（`4c8f4907d`，修訂 4 之後；run 50929396968）：三個平台與 CI gate 都通過；macOS 前兩次因 GitHub runner 容量不足被取消，第三次重跑通過。耗時：
+  - Windows：`mutation.selection_python` 20.42 s，`mutation.selection` 49.92 s；
+  - macOS：5.49 s，12.64 s；
+  - Linux：0.97 s，2.36 s。
 
 ### 5.2 重放（`replay/`；old＝master `a5cd4103b` 的 `selection.py`，new＝本分支）
 
