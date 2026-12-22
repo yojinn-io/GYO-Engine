@@ -2,7 +2,10 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/base/Error.hpp"
@@ -22,7 +25,7 @@ namespace Math = GYO::Engine::Math;
 enum class RecastErrorCode : std::uint8_t {
     // A size or a box outside what BuildWalkableSurface takes.
     InvalidRequest = 1,
-    // Recast gave up (message is its own), or gave a polygon that is not convex.
+    // Recast gave up (message is its own), or did not turn the cells into polygons that are them.
     BuildFailed,
 };
 
@@ -34,12 +37,6 @@ enum class RecastErrorCode : std::uint8_t {
     return "Unknown";
 }
 
-using RecastError = Base::Error<RecastErrorCode>;
-static_assert(Base::CodedError<RecastError>);
-
-template <class T>
-using RecastResult = Base::Result<T, RecastError>;
-
 inline constexpr std::int32_t kMaxSurfaceSide = 4096;
 inline constexpr std::int32_t kMaxSurfaceHeight = 8190;
 
@@ -48,6 +45,22 @@ struct CellBox final {
     Math::Vec3i minimum{};
     Math::Vec3i maximum{};
 };
+
+struct RecastError final {
+    RecastErrorCode code;
+    std::string message;
+    std::string detail;
+    // The cells it is about, for whoever has to change what stands there; none when it is not about a place.
+    std::optional<CellBox> where;
+
+    RecastError(const RecastErrorCode errorCode, std::string errorMessage, std::string errorDetail = {},
+                std::optional<CellBox> errorWhere = std::nullopt)
+        : code(errorCode), message(std::move(errorMessage)), detail(std::move(errorDetail)), where(std::move(errorWhere)) {}
+};
+static_assert(Base::CodedError<RecastError>);
+
+template <class T>
+using RecastResult = Base::Result<T, RecastError>;
 
 struct WalkableBody final {
     // Kept free sideways of walls and drops, in cells.
@@ -72,8 +85,8 @@ struct WalkableRequest final {
 struct WalkableSurface final {
     // Cell corners; y is a floor's height near by.
     std::vector<Math::Vec3i> vertices;
-    // Together exactly the cells that were kept, no more and no less, but for a cell with none connected beside it, which
-    // is left out. Each is convex, of 3 to 6 vertices, its signed area in (x, z) positive. Two that touch share a whole
+    // Together the cells that were kept, and never one that was not. Left out are a cell with none connected beside it
+    // and, seldom, a single cell between others that Recast joined to none of them. Each is convex, of 3 to 6 vertices, its signed area in (x, z) positive. Two that touch share a whole
     // side: one's (a, b) is the other's (b, a). Empty when the body can stand nowhere.
     std::vector<std::vector<std::uint32_t>> polygons;
 };

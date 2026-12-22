@@ -14,6 +14,32 @@
    "target": "gyo_recast_tests",
    "cases": "surface: the polygons are exactly*",
    "expect": "TEST CASE:\\s+surface: the polygons are exactly[^\\0]*ERROR: (REQUIRE|CHECK)"
+  },
+  {
+   "id": "recast-watershed-regions",
+   "what": "regions are cut the way Recast usually does, round holes, where it fills one of a single cell",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (!rcBuildRegionsMonotone(&context, *compact, 0, 0, kMergeRegionCells)) return failed(\"regions\");",
+   "replace": "if (!rcBuildDistanceField(&context, *compact) || !rcBuildRegions(&context, *compact, 0, 0, kMergeRegionCells)) return failed(\"regions\");",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a single refused cell*",
+   "expect": "surface\\.has_value\\(\\)"
+  },
+  {
+   "id": "recast-polygons-unchecked",
+   "what": "polygons that are not the cells are given as if they were",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (const auto cells = FirstNotCovered(*compact, *mesh); cells ||",
+   "replace": "if (std::optional<CellBox> cells; (void)&FirstNotCovered, cells ||",
+   "target": "gyo_recast_tests",
+   "cases": "surface: on worlds as fine*",
+   "expect": "surface\\.error\\(\\)\\.where\\.has_value\\(\\)"
   }
  ]
 }

@@ -3,7 +3,7 @@
 # asks the build for it with gyo_request_plugins(recast) and links GYO::Recast; no product carries it. Nothing is
 # downloaded or built when no tool asks.
 #
-# Recast (Zlib) appears only in src/adapters/recast/ (Design Invariant NV-2).
+# Recast (Zlib) appears only in src/adapters/recast/ and is linked by tools only (Design Invariant NV-5).
 include(FetchContent)
 
 # Recast 1.6.0, the tag's commit (the version Godot carries), checked by its SHA-256 so the fetched content cannot

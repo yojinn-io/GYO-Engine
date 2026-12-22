@@ -2,14 +2,18 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <cstdlib>
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <Recast.h>
 
-// The one place that knows Recast: its types and calls appear only in this directory (Design Invariant NV-2 of
+// The one place that knows Recast: its types and calls appear only in this directory (Design Invariant NV-5 of
 // docs/architecture/target/v2/navigation.zh-Hant.md). The order of the calls is Recast's own, as in Godot's
 // modules/navigation_3d/3d/nav_mesh_generator_3d.cpp:410-526, with the boxes put in as spans instead of triangles.
 
@@ -17,17 +21,21 @@ namespace GYO::Plugins::Recast {
 
 namespace {
 
-// Recast says why it failed in its log only. Its warnings are left out: some (the contour array growing) are no fault.
+// Recast says why it failed in its log only. A warning is a failure too where the caller says so: cutting the polygons,
+// Recast warns that an outline was not cut and goes on without it, but while tracing it also warns of what is no fault
+// (an array growing).
 class LastError final : public rcContext {
 public:
     LastError() : rcContext(true) { enableTimer(false); }
     [[nodiscard]] const std::string& Text() const noexcept { return text_; }
+    void WarningsAreFailures() noexcept { warnings_ = true; }
 
 private:
     void doLog(const rcLogCategory category, const char* message, const int length) override {
-        if (category == RC_LOG_ERROR) text_.assign(message, static_cast<std::size_t>(length));
+        if (category == RC_LOG_ERROR || (warnings_ && category == RC_LOG_WARNING)) text_.assign(message, static_cast<std::size_t>(length));
     }
     std::string text_;
+    bool warnings_ = false;
 };
 
 template <auto Free>
@@ -38,7 +46,7 @@ struct FreedBy final {
     }
 };
 
-RecastError Invalid(std::string message) { return RecastError::Make(RecastErrorCode::InvalidRequest, std::move(message)); }
+RecastError Invalid(std::string message) { return RecastError(RecastErrorCode::InvalidRequest, std::move(message)); }
 
 bool Within(const CellBox& box, const CellBox& volume) {
     const auto axis = [](const std::int32_t low, const std::int32_t high, const std::int32_t from, const std::int32_t to) {
@@ -90,6 +98,46 @@ bool DistinguishNeighbours(rcCompactHeightfield& compact) {
     return true;
 }
 
+// The cells of the first region whose polygons are not as large as its cells together: some were filled, lost or covered
+// twice. A region of one cell has no polygon, since Recast traces no outline round it.
+std::optional<CellBox> FirstNotCovered(const rcCompactHeightfield& compact, const rcPolyMesh& mesh) {
+    struct Region final {
+        std::int64_t cells = 0;
+        std::int64_t doubleArea = 0;
+        CellBox bounds;
+    };
+    std::vector<Region> regions(std::size_t{compact.maxRegions} + 1);
+    for (int z = 0; z < compact.height; ++z) {
+        for (int x = 0; x < compact.width; ++x) {
+            const rcCompactCell& cell = compact.cells[x + z * compact.width];
+            for (std::uint32_t i = cell.index; i < cell.index + cell.count; ++i) {
+                Region& region = regions[compact.spans[i].reg];
+                const Math::Vec3i low{x, compact.spans[i].y, z};
+                const Math::Vec3i high = low + Math::Vec3i{1, 1, 1};
+                if (region.cells++ == 0) region.bounds = {low, high};
+                CellBox& bounds = region.bounds;
+                bounds.minimum = {std::min(bounds.minimum.x, low.x), std::min(bounds.minimum.y, low.y), std::min(bounds.minimum.z, low.z)};
+                bounds.maximum = {std::max(bounds.maximum.x, high.x), std::max(bounds.maximum.y, high.y), std::max(bounds.maximum.z, high.z)};
+            }
+        }
+    }
+    for (int p = 0; p < mesh.npolys; ++p) {
+        const unsigned short* indices = &mesh.polys[p * mesh.nvp * 2];
+        const auto vertex = [&](const int i) {
+            const unsigned short* at = &mesh.verts[indices[i] * 3];
+            return Math::Vec3i{at[0], at[1], at[2]};
+        };
+        for (int i = 1; i + 1 < mesh.nvp && indices[i + 1] != RC_MESH_NULL_IDX; ++i) {
+            regions[mesh.regs[p]].doubleArea += std::abs(Turn(vertex(0), vertex(i), vertex(i + 1)));
+        }
+    }
+    for (std::size_t region = 1; region < regions.size(); ++region) {
+        const Region& is = regions[region];
+        if (is.doubleArea != 2 * is.cells && !(is.cells == 1 && is.doubleArea == 0)) return is.bounds;
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 RecastResult<WalkableSurface> BuildWalkableSurface(const WalkableRequest& request) {
@@ -113,7 +161,7 @@ RecastResult<WalkableSurface> BuildWalkableSurface(const WalkableRequest& reques
 
     LastError context;
     const auto failed = [&context](const char* step) {
-        return Base::Err(RecastError::Make(RecastErrorCode::BuildFailed, context.Text().empty() ? std::string("out of memory") : context.Text(), step));
+        return Base::Err(RecastError(RecastErrorCode::BuildFailed, context.Text().empty() ? std::string("out of memory") : context.Text(), step));
     };
     // One unit is one cell, so every height and coordinate stays a whole number.
     const float low[3] = {0.0F, 0.0F, 0.0F};
@@ -151,9 +199,10 @@ RecastResult<WalkableSurface> BuildWalkableSurface(const WalkableRequest& reques
     }
     // Small regions stay (a small floor is a floor) and join a neighbour up to this many cells, Recast's own default.
     constexpr int kMergeRegionCells = 20 * 20;
-    if (!rcBuildDistanceField(&context, *compact) || !rcBuildRegions(&context, *compact, 0, 0, kMergeRegionCells)) {
-        return failed("regions");
-    }
+    // Monotone regions, not Recast's usual watershed ones, because none goes round a hole: a hole parts them, and two that
+    // touch in two places are not joined (canMergeWithRegion). A hole inside a region is where Recast fails. It fills one
+    // of a single cell, whose area it rounds to 0 (calcAreaOfPolygon2D), and gives up on many small ones.
+    if (!rcBuildRegionsMonotone(&context, *compact, 0, 0, kMergeRegionCells)) return failed("regions");
     if (!DistinguishNeighbours(*compact)) return failed("regions");
     // No simplification: a straighter outline would lean over cells that were taken away.
     std::unique_ptr<rcContourSet, FreedBy<rcFreeContourSet>> contours(rcAllocContourSet());
@@ -161,9 +210,13 @@ RecastResult<WalkableSurface> BuildWalkableSurface(const WalkableRequest& reques
     if (contours->nconts == 0) return WalkableSurface{};
     constexpr int kPolygonVertices = 6;
     std::unique_ptr<rcPolyMesh, FreedBy<rcFreePolyMesh>> mesh(rcAllocPolyMesh());
+    context.WarningsAreFailures();
     if (!mesh || !rcBuildPolyMesh(&context, *contours, kPolygonVertices, *mesh)) return failed("polygons");
-    // It reports what it could not cut into triangles as a warning or an error and goes on without it.
-    if (!context.Text().empty()) return failed("polygons");
+    if (const auto cells = FirstNotCovered(*compact, *mesh); cells || !context.Text().empty()) {
+        RecastError error(RecastErrorCode::BuildFailed, context.Text().empty() ? "the polygons are not the cells" : context.Text(), "polygons");
+        if (cells) error.where = CellBox{cells->minimum + origin, cells->maximum + origin};
+        return Base::Err(std::move(error));
+    }
 
     WalkableSurface surface;
     surface.vertices.reserve(static_cast<std::size_t>(mesh->nverts));
@@ -180,7 +233,9 @@ RecastResult<WalkableSurface> BuildWalkableSurface(const WalkableRequest& reques
             area += Turn(surface.vertices[polygon[0]], surface.vertices[polygon[i]], surface.vertices[polygon[i + 1]]);
         }
         if (area == 0) {
-            return Base::Err(RecastError::Make(RecastErrorCode::BuildFailed, "a polygon without an area", "polygons"));
+            const Math::Vec3i at = surface.vertices[polygon[0]];
+            return Base::Err(RecastError(RecastErrorCode::BuildFailed, "a polygon without an area", "polygons",
+                                         CellBox{at - Math::Vec3i{1, 1, 1}, at + Math::Vec3i{1, 1, 1}}));
         }
         if (area < 0) std::reverse(polygon.begin(), polygon.end());
         surface.polygons.push_back(std::move(polygon));

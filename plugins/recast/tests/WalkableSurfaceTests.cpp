@@ -13,8 +13,8 @@
 #include <utility>
 #include <vector>
 
-// The Recast Plugin's contract (navigation.zh-Hant.md): the polygons are exactly the cells kept, on small worlds whose
-// answer is counted by hand and on random ones, and the requests it refuses.
+// The Recast Plugin's contract (navigation.zh-Hant.md): the polygons are the cells kept, on small worlds whose answer is
+// counted by hand and on random ones, and the requests it refuses.
 
 using namespace GYO::Plugins::Recast;
 using GYO::Engine::Math::Vec3i;
@@ -93,9 +93,8 @@ std::int64_t ConnectedCells(const Built& built, const std::int32_t maxStep) {
     return cells;
 }
 
-// The contract: same area, no polygon over a cell that was not kept, convex, a side in one direction once.
-void CheckExact(const Built& built, const std::int32_t maxStep) {
-    CHECK(DoubleArea(built.surface) == 2 * ConnectedCells(built, maxStep));
+// No polygon over a cell that was not kept, each convex, a side in one direction once.
+void CheckPolygons(const Built& built) {
     std::set<std::pair<std::uint32_t, std::uint32_t>> sides;
     for (std::size_t p = 0; p < built.surface.polygons.size(); ++p) {
         const auto& polygon = built.surface.polygons[p];
@@ -115,6 +114,12 @@ void CheckExact(const Built& built, const std::int32_t maxStep) {
             }
         }
     }
+}
+
+// And the same area.
+void CheckExact(const Built& built, const std::int32_t maxStep) {
+    CHECK(DoubleArea(built.surface) == 2 * ConnectedCells(built, maxStep));
+    CheckPolygons(built);
 }
 
 // A floor of side cells with its top at 0, and room above.
@@ -183,6 +188,13 @@ TEST_CASE("surface: a cell the caller refuses is left out, and coordinates are t
     CheckExact(built, kBody.maxStep);
 }
 
+// Recast fills a hole of one cell when a region goes round it (WalkableSurface.cpp, rcBuildRegionsMonotone).
+TEST_CASE("surface: a single refused cell stays out") {
+    const Built built = Build({Floor(20)}, Volume(20), kBody, [](const Vec3i cell) { return cell.x != 9 || cell.z != 9; });
+    CHECK(DoubleArea(built.surface) == 2 * (16 * 16 - 1));
+    CheckExact(built, kBody.maxStep);
+}
+
 TEST_CASE("surface: nowhere to stand is an empty surface") {
     CHECK(Build({}, Volume(20), kBody).surface.polygons.empty());
     CHECK(Build({Floor(4)}, Volume(20), kBody).surface.polygons.empty());
@@ -213,6 +225,101 @@ TEST_CASE("surface: the polygons are exactly the cells kept, on random worlds") 
         const WalkableBody body{1 + random.Next(3), 20, 8};
         CheckExact(Build(solids, Volume(side), body), body.maxStep);
     }
+}
+
+// What the worlds below have to contain to say anything: each is a shape some step of the bake can get wrong.
+struct Shapes final {
+    // A cell not kept, all eight round it kept.
+    int loneHoles = 0;
+    // Two kept cells that meet in a corner only.
+    int corners = 0;
+    // A floor with a solid over it, lower than the body.
+    int lowCeilings = 0;
+    // A kept cell with none on two opposite sides and one on both others.
+    int narrows = 0;
+};
+
+void Count(Shapes& shapes, const Built& built, const std::vector<CellBox>& solids, const WalkableBody& body, const std::int32_t side) {
+    const auto kept = [&](const std::int32_t x, const std::int32_t z) { return built.kept.contains({x, z}) ? 1 : 0; };
+    for (std::int32_t z = 1; z + 1 < side; ++z) {
+        for (std::int32_t x = 1; x + 1 < side; ++x) {
+            const int across = kept(x - 1, z) + kept(x + 1, z);
+            const int along = kept(x, z - 1) + kept(x, z + 1);
+            const int diagonal = kept(x - 1, z - 1) + kept(x + 1, z - 1) + kept(x - 1, z + 1) + kept(x + 1, z + 1);
+            if (kept(x, z) == 0 && across + along + diagonal == 8) ++shapes.loneHoles;
+            if (kept(x, z) == 1 && ((across == 0 && along == 2) || (across == 2 && along == 0))) ++shapes.narrows;
+            if (kept(x, z) + kept(x + 1, z + 1) == 2 && kept(x + 1, z) + kept(x, z + 1) == 0) ++shapes.corners;
+            if (kept(x, z) + kept(x + 1, z + 1) == 0 && kept(x + 1, z) + kept(x, z + 1) == 2) ++shapes.corners;
+        }
+    }
+    for (const CellBox& floor : solids) {
+        for (const CellBox& over : solids) {
+            const std::int32_t room = over.minimum.y - floor.maximum.y;
+            if (room > 0 && room < body.height && over.minimum.x < floor.maximum.x && floor.minimum.x < over.maximum.x &&
+                over.minimum.z < floor.maximum.z && floor.minimum.z < over.maximum.z) {
+                ++shapes.lowCeilings;
+            }
+        }
+    }
+}
+
+// Boxes of any size and cells refused one by one: far finer than a map. Recast cannot cut every one of these
+// into polygons; then it has to say so and where, never give a surface that is not the cells.
+TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused with the place") {
+    Shapes shapes;
+    constexpr int kWorlds = 600;
+    int refused = 0;
+    std::int64_t cells = 0;
+    std::int64_t lost = 0;
+    for (std::uint64_t seed = 0; seed < kWorlds; ++seed) {
+        CAPTURE(seed);
+        Random random{seed * 91 + 17};
+        const std::int32_t side = 10 + random.Next(40);
+        std::vector<CellBox> solids{Floor(side)};
+        const std::int32_t boxes = 2 + random.Next(40);
+        for (std::int32_t i = 0; i < boxes; ++i) {
+            const std::int32_t x = random.Next(static_cast<std::uint32_t>(side));
+            const std::int32_t z = random.Next(static_cast<std::uint32_t>(side));
+            const std::int32_t y = 4 * random.Next(7);
+            const std::int32_t width = 1 + random.Next(12);
+            const std::int32_t height = 4 * (1 + random.Next(4));
+            const std::int32_t depth = 1 + random.Next(12);
+            solids.push_back({{x, y, z}, {std::min(side, x + width), y + height, std::min(side, z + depth)}});
+        }
+        const WalkableBody body{random.Next(3), 20, 8};
+        std::set<Column> gone;
+        for (std::int32_t i = random.Next(60); i > 0; --i) {
+            const std::int32_t x = random.Next(static_cast<std::uint32_t>(side));
+            gone.insert({x, random.Next(static_cast<std::uint32_t>(side))});
+        }
+        Built built;
+        const auto surface = BuildWalkableSurface({Volume(side), solids, body, [&](const Vec3i cell) {
+                                                       if (gone.contains({cell.x, cell.z})) return false;
+                                                       built.kept[{cell.x, cell.z}].insert(cell.y);
+                                                       return true;
+                                                   }});
+        if (!surface) {
+            ++refused;
+            CHECK(surface.error().code == RecastErrorCode::BuildFailed);
+            CHECK(surface.error().where.has_value());
+            continue;
+        }
+        built.surface = *surface;
+        CheckPolygons(built);
+        const std::int64_t missing = 2 * ConnectedCells(built, body.maxStep) - DoubleArea(built.surface);
+        CHECK(missing >= 0);
+        cells += ConnectedCells(built, body.maxStep);
+        lost += missing / 2;
+        Count(shapes, built, solids, body, side);
+    }
+    MESSAGE("refused " << refused << " of " << kWorlds << ", lost " << lost << " of " << cells << " cells; lone holes " << shapes.loneHoles
+                       << ", corners " << shapes.corners << ", low ceilings " << shapes.lowCeilings << ", narrows " << shapes.narrows);
+    CHECK(refused <= kWorlds / 50);
+    CHECK(lost <= cells / 10000);
+    CHECK(shapes.loneHoles > kWorlds);
+    CHECK(shapes.corners > kWorlds);
+    CHECK(shapes.lowCeilings > kWorlds);
+    CHECK(shapes.narrows > kWorlds);
 }
 
 TEST_CASE("surface: what it does not take is refused") {
