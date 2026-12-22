@@ -260,9 +260,10 @@ TEST_CASE("client: merchants: asked again, an offer that does not fit is not giv
     const PC::MerchantOffer& kit = NailerKit(merchants);
     const PC::GiveResult first = PC::GiveOffer(rules, {}, kit);
     REQUIRE_MESSAGE(!first.refused, "[mc-give-repeat] the first");
-    // Asked again with primary taken and the pockets full (the Nailer goes nowhere else): nothing is given.
+    // Asked again with the weapon slots taken and the pockets full (the Nailer goes nowhere else): nothing is given.
     std::vector<PW::CarriedItem> filled = FullPockets();
     filled.insert(filled.begin(), first.carried.front());
+    filled.push_back(Carried("patchwood_ak", "secondary", 30));
     const PC::GiveResult second = PC::GiveOffer(rules, filled, kit);
     REQUIRE_MESSAGE(second.refused.has_value(), "[mc-give-repeat] the second does not fit");
     CHECK_MESSAGE(second.refused->item == 0, "[mc-give-repeat] the Nailer is what does not fit");
@@ -295,18 +296,21 @@ TEST_CASE("client: merchants: a box fills the stacks carried first (the box befo
     CHECK_MESSAGE(given.given == where, "[mc-give-merge]");
 }
 
-TEST_CASE("client: merchants: a weapon whose slot is taken goes in a pocket, in no slot of another weapon; a box in no weapon slot") {
+TEST_CASE("client: merchants: a weapon goes in the free weapon slot, then in a pocket; a box in no weapon slot, a weapon in no other") {
     const PC::MerchantContent merchants = ShippedMerchantContent();
     const PW::GameRules rules = ShippedRules();
     const PC::MerchantOffer& kit = NailerKit(merchants);
-    // The pockets free, primary taken: the Nailer goes to the first pocket.
-    const std::vector<PW::CarriedItem> armed{Carried("nailer_v2", "primary", 3)};
+    // One weapon slot taken: the other. Both taken, the pockets free: the first pocket.
+    const PC::GiveResult beside = PC::GiveOffer(rules, std::vector<PW::CarriedItem>{Carried("patchwood_ak", "primary", 3)}, kit);
+    REQUIRE_MESSAGE(!beside.refused, "[pvp-weapon-slots-alike]");
+    CHECK_MESSAGE(beside.given.front() == PC::GivenItem{{"secondary"}}, "[pvp-weapon-slots-alike] beside the AK");
+    const std::vector<PW::CarriedItem> armed{Carried("nailer_v2", "primary", 3), Carried("patchwood_ak", "secondary", 3)};
     const PC::GiveResult pocketed = PC::GiveOffer(rules, armed, kit);
     REQUIRE_MESSAGE(!pocketed.refused, "[mc-give-slot-kind] the weapon into a pocket");
     CHECK_MESSAGE(pocketed.given.front() == PC::GivenItem{{"pocket_1"}}, "[mc-give-slot-kind]");
-    // The pockets full too: not into secondary, though it is free.
+    // The pockets full too: not into the backpack's slot, though it is free.
     std::vector<PW::CarriedItem> crowded = FullPockets();
-    crowded.push_back(armed.front());
+    crowded.insert(crowded.end(), armed.begin(), armed.end());
     const PC::GiveResult weapon = PC::GiveOffer(rules, crowded, kit);
     REQUIRE_MESSAGE(weapon.refused.has_value(), "[mc-give-slot-kind] the weapon");
     CHECK_MESSAGE(weapon.refused->item == 0, "[mc-give-slot-kind]");
@@ -318,7 +322,7 @@ TEST_CASE("client: merchants: a weapon whose slot is taken goes in a pocket, in 
     CHECK_MESSAGE(boxes.refused->refusal == PW::PickupRefusal::NoRoom, "[mc-give-slot-kind]");
 }
 
-TEST_CASE("client: merchants: an offer that does not fit -- a weapon slot taken, the pockets full, one box left over -- gives nothing") {
+TEST_CASE("client: merchants: an offer that does not fit -- the weapon slots taken, the pockets full, one box left over -- gives nothing") {
     const PC::MerchantContent merchants = ShippedMerchantContent();
     const PW::GameRules rules = ShippedRules();
     const PC::MerchantOffer& kit = NailerKit(merchants);
@@ -334,7 +338,8 @@ TEST_CASE("client: merchants: an offer that does not fit -- a weapon slot taken,
     };
     std::vector<PW::CarriedItem> armed = FullPockets();
     armed.push_back(Carried("nailer_v2", "primary", 0));
-    refused(armed, 0, PW::PickupRefusal::NoSlot, "the weapon slot");
+    armed.push_back(Carried("patchwood_ak", "secondary", 0));
+    refused(armed, 0, PW::PickupRefusal::NoSlot, "the weapon slots");
     refused(FullPockets(), 1, PW::PickupRefusal::NoRoom, "the pockets");
     // Five pockets full and one holding 30: the first box adds 30 there and has no free pocket for the other 30.
     std::vector<PW::CarriedItem> part = FullPockets();
@@ -370,12 +375,13 @@ TEST_CASE("client: merchants: an item the save carries keeps what is inside it w
     CHECK_MESSAGE(given.carried[0] == pack, "[mc-give-keeps-contents] the backpack and its contents as they were");
 }
 
-TEST_CASE("client: merchants: the pockets and the weapon slot full, an offer goes into the worn backpack by the pickup's order") {
+TEST_CASE("client: merchants: the pockets and the weapon slots full, an offer goes into the worn backpack by the pickup's order") {
     const PC::MerchantContent merchants = ShippedMerchantContent();
     PW::CarriedItem pack = Carried("pack_basic", "backpack");
     pack.contents = {Carried("rifle_ammo", "pack_1", 0, 10)};
     std::vector<PW::CarriedItem> carried = FullPockets();
     carried.push_back(Carried("nailer_v2", "primary", 3));
+    carried.push_back(Carried("patchwood_ak", "secondary", 3));
     carried.push_back(pack);
     const PC::GiveResult given = PC::GiveOffer(ShippedRules(), carried, NailerKit(merchants));
     REQUIRE_MESSAGE(!given.refused, "[i4m-merchant-pack] the backpack has room");

@@ -6,7 +6,7 @@
       "id": "nailer_v2",
       "name": "ネイラー",
       "slots": [
-        "primary",
+        "weapon",
         "pocket",
         "pack"
       ],
@@ -46,7 +46,7 @@
       "id": "patchwood_ak",
       "name": "パッチウッド AK",
       "slots": [
-        "secondary",
+        "weapon",
         "pocket",
         "pack"
       ],

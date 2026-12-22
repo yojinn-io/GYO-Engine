@@ -103,7 +103,7 @@ TEST_CASE("client: inventory: the cells: each slot in its list and at its place,
     const PC::InventoryCells cells = PC::CellsOf(inventory, lines, ShippedLayout(), page);
     const auto& weapon = cells.Of(PC::InventoryList::Weapon);
     REQUIRE(weapon.rows.size() == 1U);
-    CHECK_MESSAGE(Field(weapon.list.items[0], "label") == "メイン武器", "[pvp-i4u-slot-line] " << Field(weapon.list.items[0], "label"));
+    CHECK_MESSAGE(Field(weapon.list.items[0], "label") == "武器 1", "[pvp-i4u-slot-line] " << Field(weapon.list.items[0], "label"));
     CHECK_MESSAGE(Field(weapon.list.items[0], "item") == "ネイラー（12）", "[pvp-i4u-binding-tree]");
     CHECK_MESSAGE((Field(weapon.list.items[0], "name") == "ネイラー" && Field(weapon.list.items[0], "count") == "12"), "[pvp-invui-cell-name-count]");
     CHECK_MESSAGE(Field(weapon.list.items[0], "key") == "1", "[pvp-invui-cell-name-count] the number key of its slot");
@@ -156,6 +156,10 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
     const auto parsed = Ui::UiDocumentCodec::Parse(ShippedText("ui/pvp_inventory.json"));
     REQUIRE(parsed.has_value());
     REQUIRE(parsed->canvases.size() == 1U);
+    // On a screen that is not 16:9 the canvas leaves strips beside it: its backdrop covers them, no game shows through.
+    const auto backdrop = parsed->colors.find(parsed->canvases[0].backdropColor);
+    REQUIRE(backdrop != parsed->colors.end());
+    CHECK_MESSAGE(backdrop->second.alpha == 1.0F, "[pvp-invui-whole-screen]");
     CHECK_MESSAGE(PC::SlotPlaceProblems(*object_fps_pvp::test::ShippedContent(), ShippedLayout()).empty(), "[pvp-invui-place-left-out]");
     struct Box {
         double x, y, w, h;
@@ -214,11 +218,7 @@ TEST_CASE("client: inventory: 装備 takes the first free slot whose item can be
     CHECK_MESSAGE((PC::EquipOf(rules, inventory, pocketed) == PC::InventoryEquip{true, PC::InventoryRow{1, 1, std::nullopt}}), "[pvp-invui-equip] primary, not the free pockets");
     slots[0].item = gun(40);
     const PC::InventoryEquip second = PC::EquipOf(rules, inventory, pocketed);
-    const bool secondaryTakes = [&] {
-        const auto& kinds = rules.items[*PW::FindItem(rules, "nailer_v2")].slots;
-        return std::find(kinds.begin(), kinds.end(), rules.slots[1].kind) != kinds.end();
-    }();
-    CHECK_MESSAGE((second.offered && second.to.has_value() == secondaryTakes), "[pvp-invui-equip] secondary only if it takes the Nailer");
+    CHECK_MESSAGE((second == PC::InventoryEquip{true, PC::InventoryRow{1, 2, std::nullopt}}), "[pvp-weapon-slots-alike] the other weapon slot");
     slots[1].item = gun(42);
     CHECK_MESSAGE((PC::EquipOf(rules, inventory, pocketed) == PC::InventoryEquip{true, std::nullopt}), "[pvp-invui-equip-full] all taken: offered, to none");
     CHECK_MESSAGE(PC::EquipOf(rules, inventory, PC::InventoryRow{1, 1, gun(40)}) == PC::InventoryEquip{}, "[pvp-invui-equip] in its slot already");

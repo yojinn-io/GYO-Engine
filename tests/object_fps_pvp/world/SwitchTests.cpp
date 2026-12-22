@@ -621,6 +621,30 @@ TEST_CASE("world: three weapons: each slot that holds one can be changed to; the
     }
 }
 
+// The user's decision of 2026-12-22: the weapon slots are alike, only the key that takes the weapon out differs.
+TEST_CASE("world: weapon slots: any weapon in either, the same one in both; a select goes by the slot; each its own rounds") {
+    SwitchMatch match;
+    const K::EntityId swapped = match.AddPlayer({5, 0, 3}, 0.0F, {{"patchwood_ak", "primary", 30, 0}, {"nailer_v2", "secondary", 12, 0}});
+    const K::EntityId twins = match.AddPlayer({8, 0, 3}, 0.0F, {{"nailer_v2", "primary", 5, 0}, {"nailer_v2", "secondary", 9, 0}});
+    REQUIRE_MESSAGE((match.InSlot(swapped, 1) != 0 && match.InSlot(swapped, 2) != 0), "[pvp-weapon-slots-alike] each in the other's slot");
+    REQUIRE_MESSAGE((match.InSlot(twins, 1) != 0 && match.InSlot(twins, 2) != 0), "[pvp-weapon-slots-alike] the same in both");
+    CHECK_MESSAGE((match.Active(swapped).slot == 1U && match.Active(twins).slot == 1U), "[pvp-weapon-slots-alike] the first slot's at the entry");
+    for (const std::uint32_t slot : {2U, 1U, 2U}) {
+        CAPTURE(slot);
+        for (const K::EntityId player : {swapped, twins}) match.Steer(player, Selecting(static_cast<std::uint8_t>(slot)));
+        match.Run(1);
+        for (const K::EntityId player : {swapped, twins}) match.Steer(player, Input());
+        match.RunTo(match.Now() + Ticks(1.5));
+        CHECK_MESSAGE((match.Active(swapped).slot == slot && match.Active(twins).slot == slot), "[pvp-weapon-slots-alike] by the slot");
+    }
+    // The second slot's in hand: it alone fires.
+    match.Steer(twins, Pressing(PW::kPressFire));
+    match.Run(2);
+    match.Steer(twins, Input());
+    match.Run(2);
+    CHECK_MESSAGE((match.RoundsIn(twins, 1) == 5U && match.RoundsIn(twins, 2) == 8U), "[pvp-weapon-slots-alike] its own rounds");
+}
+
 TEST_CASE("world: a weapon in a pocket is carried, not held: not at the entry, by a select or at a respawn, until it is moved to a weapon slot") {
     SwitchMatch match;
     const K::EntityId a = match.AddPlayer({5, 0, 3}, 0.0F, {{"nailer_v2", "pocket_1", 7, 0}, {"nail_ammo", "pocket_2", 0, 60}});

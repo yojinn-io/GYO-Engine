@@ -142,7 +142,7 @@
     {
       "id": "result",
       "type": "string",
-      "preview": "nailer_v2 → primary、nail_ammo 60 → pocket_1、nail_ammo 60 → pocket_2"
+      "preview": "ネイラー → 武器 1、釘 ×60 → ポケット 1、釘 ×60 → ポケット 2"
     }
   ],
   "canvases": [

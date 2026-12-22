@@ -2235,7 +2235,10 @@ std::string GivenText(const PW::GameRules& rules, const present::UiLines& lines,
         if (!text.empty()) text += "、";
         text += present::ItemLabel(lines, rules.items[item.definition].name.text, 0, item.count);
         text += " →";
-        for (std::size_t s = 0; s < given.given[i].slots.size(); ++s) text += (s == 0 ? " " : ", ") + given.given[i].slots[s];
+        for (std::size_t s = 0; s < given.given[i].slots.size(); ++s) {
+            const std::string& slot = given.given[i].slots[s];
+            text += (s == 0 ? " " : ", ") + present::SlotLabel(lines, slot).value_or(slot);
+        }
     }
     return text;
 }

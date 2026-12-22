@@ -279,7 +279,7 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     CHECK(nailer->id == "nailer_v2");
     CHECK_MESSAGE(nailer->name == (ItemLine{"item.nailer_v2.name", "ネイラー"}), "[pvp-item-name-read]");
     CHECK_MESSAGE(!nailer->description.has_value(), "[pvp-item-description-read] none written");
-    CHECK(nailer->slots == (std::vector<std::string>{"primary", "pocket", "pack"}));
+    CHECK(nailer->slots == (std::vector<std::string>{"weapon", "pocket", "pack"}));
     CHECK_MESSAGE(nailer->container.empty(), "[pvp-item-container-read] not a container");
     CHECK_MESSAGE(nailer->weaponPath == std::optional<std::string>{"nailer_v2/weapon.json"}, "[pvp-item-read]");
     CHECK_MESSAGE(!nailer->weapon.has_value(), "[pvp-item-read] the weapon's index is the content's to resolve");
@@ -293,11 +293,11 @@ TEST_CASE("PvP items: the shipped item table and items read") {
     CHECK(!ammo->weaponPath.has_value());
     CHECK_MESSAGE(ammo->stack == std::optional<std::uint32_t>{60}, "[pvp-item-stack-read]");
     CHECK_MESSAGE(ammo->ammoCaliber == std::optional<std::string>{"nail"}, "[pvp-item-ammo-read]");
-    // The AK (weapon-switch declaration 0.6): the secondary slot, its own rounds.
+    // The AK (weapon-switch declaration 0.6): a weapon slot, its own rounds.
     const auto ak = ParseItem(ReadShipped("items/patchwood_ak/item.json"), error);
     REQUIRE_MESSAGE(ak.has_value(), error);
     CHECK(ak->name.text == "パッチウッド AK");
-    CHECK(ak->slots == (std::vector<std::string>{"secondary", "pocket", "pack"}));
+    CHECK(ak->slots == (std::vector<std::string>{"weapon", "pocket", "pack"}));
     CHECK(ak->weaponPath == std::optional<std::string>{"patchwood_ak/weapon.json"});
     const auto rifle = ParseItem(ReadShipped("items/rifle_ammo/item.json"), error);
     REQUIRE_MESSAGE(rifle.has_value(), error);

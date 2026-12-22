@@ -5024,7 +5024,7 @@ std::string OwnRowsOf(Setup& setup) { return RowsOf(setup, "inv_weapon") + RowsO
 // What OwnRowsOf reads when the slots hold these, the rest free.
 std::string CarriedRows(const std::string& primary, const std::string& pocket1, const std::string& pocket2 = {}, const std::string& pocket3 = {},
                         const std::string& backpack = {}, const std::string& pocket4 = {}) {
-    return "[メイン武器|" + primary + "][サブ武器|][バックパック|" + backpack + "][ポケット 1|" + pocket1 + "][ポケット 2|" + pocket2 + "][ポケット 3|" + pocket3 +
+    return "[武器 1|" + primary + "][武器 2|][バックパック|" + backpack + "][ポケット 1|" + pocket1 + "][ポケット 2|" + pocket2 + "][ポケット 3|" + pocket3 +
            "][ポケット 4|" + pocket4 + "][ポケット 5|][ポケット 6|]";
 }
 
@@ -5055,7 +5055,7 @@ TEST_CASE("client: inventory: Tab opens it over the game going on, Tab or Esc cl
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).cardAction.empty(); }), "[pvp-i4u-card-hidden] the card hides while it is open");
     // The character's 9 slots by their lines, the Nailer and a box in each pocket (LookAtGroundBox).
     CHECK_MESSAGE(OwnRowsOf(setup) ==
-                      "[メイン武器|ネイラー（12）][サブ武器|][バックパック|][ポケット 1|釘 ×60][ポケット 2|釘 ×60][ポケット 3|釘 ×60][ポケット 4|釘 ×60]"
+                      "[武器 1|ネイラー（12）][武器 2|][バックパック|][ポケット 1|釘 ×60][ポケット 2|釘 ×60][ポケット 3|釘 ×60][ポケット 4|釘 ×60]"
                       "[ポケット 5|釘 ×60][ポケット 6|釘 ×60]",
                   "[pvp-i4u-binding-tree] [pvp-i4u-slot-line] " << OwnRowsOf(setup));
     // Tab again: closed, the pointer the game's and the card back.
@@ -5490,7 +5490,7 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
                     "[pvp-i4u-search-corpse] what was revealed: " << RowsOf(setup, "inv_opened"));
     const std::string searched = RowsOf(setup, "inv_opened");
     CHECK_MESSAGE(PageBinding<bool>(setup, "inv_opened_shown") == true, "[pvp-i4u-search-corpse] shown while searching a corpse");
-    CHECK_MESSAGE((searched.find("[メイン武器|]") != std::string::npos && searched.find("[ポケット 1|釘 ×25]") != std::string::npos &&
+    CHECK_MESSAGE((searched.find("[武器 1|]") != std::string::npos && searched.find("[ポケット 1|釘 ×25]") != std::string::npos &&
                    searched.find("[バックパック|]") != std::string::npos),
                   "[pvp-i4u-search-corpse] the character's slots: " << searched);
 }
@@ -7017,7 +7017,7 @@ namespace {
 PC::PlayerSave MultiSave() {
     PC::PlayerSave save;
     save.carried = PlayerLoadout();
-    save.carried.push_back({"nailer_v2", "secondary", 12, 0});
+    save.carried.push_back({"nailer_v2", "backpack", 12, 0});
     save.stash = {{"nail_ammo", 0, 5}};
     return save;
 }
@@ -9102,15 +9102,15 @@ TEST_CASE("client: merchant: a single player talks to it and takes its offer; wh
     PC::PlayerSave rest = *given;
     rest.carried.clear();
     CHECK_MESSAGE(rest == EmptyHanded(), "[mc-shop-solo] the stash, the record and the entry as they were");
-    CHECK_MESSAGE(setup.Binding("result") == "ネイラー → primary、釘 ×60 → pocket_1、釘 ×60 → pocket_2",
+    CHECK_MESSAGE(setup.Binding("result") == "ネイラー → 武器 1、釘 ×60 → ポケット 1、釘 ×60 → ポケット 2",
                   "[mc-shop-solo] " << setup.Binding("result"));
-    // 受け取る again: primary is taken, the second one goes in the pockets. Once more: no room for all of it, nothing is
+    // 受け取る again: the first weapon slot is taken, the second one goes in the other. Once more: no room for all of it, nothing is
     // given, the merchant says so; the file not written (it is laid out otherwise than WriteSave lays it out: written
     // again, it would change).
     setup.Press(I::KeyCode::Enter);
     setup.Next().keys.push_back(Key(I::KeyCode::Enter, I::ButtonState::Released));
     setup.Frames(2);
-    CHECK_MESSAGE(setup.Binding("result") == "ネイラー → pocket_3、釘 ×60 → pocket_4、釘 ×60 → pocket_5", "[mc-shop-solo] " << setup.Binding("result"));
+    CHECK_MESSAGE(setup.Binding("result") == "ネイラー → 武器 2、釘 ×60 → ポケット 3、釘 ×60 → ポケット 4", "[mc-shop-solo] " << setup.Binding("result"));
     const std::string once = FileText(path) + "\n  \n";
     {
         std::ofstream relaid(path, std::ios::binary);
@@ -9529,7 +9529,7 @@ TEST_CASE("client: stash: a single player opens it at the stash chest, puts away
     expected.carried.push_back({"nailer_v2", "primary", 12, 0});
     expected.stash.clear();
     CHECK_MESSAGE(FramesUntil(setup, [&] { return PC::ReadSave(stage.path).value() == expected; }), "[st-page-move] the Nailer taken out");
-    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "ネイラー（12） → メイン武器", "[st-page-move]");
+    CHECK_MESSAGE(PageBinding<std::string>(setup, "inv_result") == "ネイラー（12） → 武器 1", "[st-page-move]");
     CHECK_MESSAGE(RowsOf(setup, "inv_opened").empty(), "[st-page-move] the stash empty");
 
     // A move refused (the box onto primary, a weapon's slot): nothing moves, the file not written (laid out otherwise

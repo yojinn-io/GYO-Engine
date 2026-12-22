@@ -16343,8 +16343,8 @@
     "pvp-inventory-ui-layout-declaration 6.1 J2"
    ],
    "file": "assets/object_fps_pvp/items/nailer_v2/item.json",
-   "find": "\"slots\": [\"primary\", \"pocket\", \"pack\"]",
-   "replace": "\"slots\": [\"primary\", \"pack\"]",
+   "find": "\"slots\": [\"weapon\", \"pocket\", \"pack\"]",
+   "replace": "\"slots\": [\"weapon\", \"pack\"]",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the weapon in hand*",
    "expect": "pvp\\-invui\\-pocket\\-gun"
@@ -16356,8 +16356,8 @@
     "pvp-inventory-ui-layout-declaration 6.1 J1"
    ],
    "file": "assets/object_fps_pvp/items/nailer_v2/item.json",
-   "find": "\"slots\": [\"primary\", \"pocket\", \"pack\"]",
-   "replace": "\"slots\": [\"primary\", \"pocket\"]",
+   "find": "\"slots\": [\"weapon\", \"pocket\", \"pack\"]",
+   "replace": "\"slots\": [\"weapon\", \"pocket\"]",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the merchant*",
    "expect": "pvp\\-invui\\-through"
@@ -16426,6 +16426,45 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the page's bindings*",
    "expect": "pvp\\-invui\\-opened\\-title"
+  },
+  {
+   "id": "pvp-weapon-slots-second-own-kind",
+   "what": "the second weapon slot has a kind of its own again: no shipped weapon goes in it",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.6"
+   ],
+   "file": "assets/object_fps_pvp/characters/player/character.json",
+   "find": "{ \"name\": \"secondary\", \"kind\": \"weapon\",",
+   "replace": "{ \"name\": \"secondary\", \"kind\": \"secondary\",",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: weapon slots: any weapon in either*",
+   "expect": "pvp\\-weapon\\-slots\\-alike"
+  },
+  {
+   "id": "pvp-weapon-slots-merchant-raw-name",
+   "what": "the merchant says the slot's own name instead of its line",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.6"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "present::SlotLabel(lines, slot).value_or(slot);\n        }\n",
+   "replace": "slot;\n        }\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: merchant: a single player talks to it*",
+   "expect": "mc\\-shop\\-solo"
+  },
+  {
+   "id": "pvp-invui-data-backdrop-clear",
+   "what": "the game shows beside the page on a screen that is not 16:9",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.7"
+   ],
+   "file": "assets/object_fps_pvp/ui/pvp_inventory.json",
+   "find": "\"backdrop_color\": \"bar\"",
+   "replace": "\"backdrop_color\": \"clear\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the shipped page: every slot*",
+   "expect": "pvp\\-invui\\-whole\\-screen"
   }
  ]
 }

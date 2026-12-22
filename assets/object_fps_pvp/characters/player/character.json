@@ -14,8 +14,8 @@
   "movement": {"movement_speed": 3, "crouch_speed_scale": 0.5, "jump_speed": 4.64758, "sprint_speed_scale": 1},
   "default_weapon": "fists/weapon.json",
   "equipment_slots": [
-    { "name": "primary",   "kind": "primary",   "wield": true },
-    { "name": "secondary", "kind": "secondary", "wield": true },
+    { "name": "primary",   "kind": "weapon",   "wield": true },
+    { "name": "secondary", "kind": "weapon",   "wield": true },
     { "name": "pocket_1",  "kind": "pocket" },
     { "name": "pocket_2",  "kind": "pocket" },
     { "name": "pocket_3",  "kind": "pocket" },

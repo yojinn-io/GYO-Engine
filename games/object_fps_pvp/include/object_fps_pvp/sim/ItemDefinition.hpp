@@ -4,7 +4,7 @@
 // relative to items/, in order), and each item's file, items/<i>/item.json (version 4; focus-card declaration 3.1):
 //
 //   { "version": 4, "id": "nailer_v2", "name": { "line": "item.nailer_v2.name", "text": "ネイラー" },
-//     "slots": ["primary", "pack"], "weapon": "nailer_v2/weapon.json",
+//     "slots": ["weapon", "pack"], "weapon": "nailer_v2/weapon.json",
 //     "ground": { "size": [0.5, 0.12, 0.2] }, "look": { "color": [0.35, 0.35, 0.4] } }
 //   { "version": 4, "id": "nail_ammo", "name": { "line": "item.nail_ammo.name", "text": "釘" },
 //     "slots": ["pocket", "pack"], "stack": 60, "ammo": { "caliber": "nail" }, "ground": { "size": [0.2, 0.12, 0.15] } }

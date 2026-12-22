@@ -87,7 +87,7 @@
         {
           "x": 0.0,
           "y": 0.0,
-          "label": "メイン武器",
+          "label": "武器 1",
           "item": "ネイラー（12）",
           "name": "ネイラー",
           "count": "12",
@@ -99,7 +99,7 @@
         {
           "x": 424.0,
           "y": 0.0,
-          "label": "サブ武器",
+          "label": "武器 2",
           "item": "",
           "name": "",
           "count": "",
@@ -625,7 +625,7 @@
   "canvases": [
     {
       "id": "inventory",
-      "backdrop_color": "clear",
+      "backdrop_color": "bar",
       "focus_order": [
         "inv_opened_prev",
         "inv_opened_next",

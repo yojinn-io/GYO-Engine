@@ -72,7 +72,7 @@ std::uint32_t ItemIndex(const std::vector<sim::ItemDefinition>& items, const std
 
 // The shipped content with a weapon added to the weapon table and an item for it (in the slot kinds given).
 std::shared_ptr<PW::GameContent> WithWeapon(std::shared_ptr<PW::GameContent> content, const std::string& id, const sim::WeaponRules& rules,
-                                            const std::vector<std::string>& slots = {"primary"}) {
+                                            const std::vector<std::string>& slots = {"weapon"}) {
     sim::WeaponDefinition weapon;
     weapon.path = id + "/weapon.json";
     weapon.rules = rules;
@@ -143,7 +143,7 @@ std::size_t ItemsHeldBy(K::World& world, const K::EntityId holder) {
 }
 
 const std::string kShippedSlots =
-    R"("equipment_slots": [{"name": "primary", "kind": "primary"}, {"name": "secondary", "kind": "secondary"},)"
+    R"("equipment_slots": [{"name": "primary", "kind": "weapon"}, {"name": "secondary", "kind": "weapon"},)"
     R"( {"name": "pocket_1", "kind": "pocket"}, {"name": "pocket_2", "kind": "pocket"}, {"name": "pocket_3", "kind": "pocket"},)"
     R"( {"name": "pocket_4", "kind": "pocket"}, {"name": "backpack", "kind": "backpack"}])";
 const std::string kShippedHealth = R"("health": {"maximum_hp": 100, "part_permille": {"head": 2000, "body": 1000, "leg": 750}})";
@@ -192,7 +192,7 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     CHECK(content.items[4].id == "pack_basic");
     CHECK_MESSAGE(content.items[4].container.size() == 18, "[pvp-shipped-item-container] the backpack's eighteen slots");
     CHECK_MESSAGE(content.character->stats == (sim::CharacterStats{100'000, 2000, 1000, 750}), "[pvp-shipped-health]");
-    const std::vector<sim::EquipmentSlot> slots = {{"primary", "primary", true}, {"secondary", "secondary", true}, {"pocket_1", "pocket"},
+    const std::vector<sim::EquipmentSlot> slots = {{"primary", "weapon", true}, {"secondary", "weapon", true}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"},
                                                    {"backpack", "backpack"}, {"pocket_5", "pocket"},     {"pocket_6", "pocket"}};
     CHECK_MESSAGE(content.character->equipmentSlots == slots, "[pvp-shipped-slots] nine slots in order, the later pockets after the backpack");
@@ -249,7 +249,7 @@ TEST_CASE("world: content whose item names a weapon not in the table, a slot kin
     // A character without slots: no item has a slot of its kind.
     CharacterTail(folder, R"("equipment_slots": [], )" + kShippedHealth);
     CHECK_FALSE_MESSAGE(PW::LoadGameContent(folder.root.string(), error).has_value(), "[pvp-content-item-slot-kind] no slots");
-    CHECK_MESSAGE(error.find("the character has no equipment slot of the kind 'primary'") != std::string::npos, "[pvp-content-item-slot-kind] " << error);
+    CHECK_MESSAGE(error.find("the character has no equipment slot of the kind 'weapon'") != std::string::npos, "[pvp-content-item-slot-kind] " << error);
     // Restored, it loads.
     CharacterTail(folder, kShippedSlots + ", " + kShippedHealth);
     folder.Write("items/nailer_v2/item.json", nailer);
@@ -344,16 +344,16 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
         CHECK_MESSAGE(error.find(named) != std::string::npos, "[pvp-character-health-slots-refused] " << error << " names " << named);
     }
     // Names of 32 bytes; other health values: read as given, and another character digest. (The shipped items need a
-    // slot of each of their kinds: the AK a secondary one, the backpack a backpack one.)
+    // slot of each of their kinds: the guns a weapon one, the backpack a backpack one.)
     const std::string longest(32, 'n');
-    CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "primary") + ", " + slot("secondary", "secondary") + ", " + slot(longest, "pocket") + ", " +
+    CharacterTail(folder, R"("equipment_slots": [)" + slot("primary", "weapon") + ", " + slot("secondary", "weapon") + ", " + slot(longest, "pocket") + ", " +
                               slot("backpack", "backpack") + R"(], )" +
                               R"("health": {"maximum_hp": 80, "part_permille": {"head": 1500, "body": 900, "leg": 600}})");
     const auto other = PW::LoadGameContent(folder.root.string(), error);
     REQUIRE_MESSAGE(other.has_value(), error);
     CHECK_MESSAGE(other->character->stats == (sim::CharacterStats{80'000, 1500, 900, 600}), "[pvp-character-health-read]");
     CHECK_MESSAGE(other->character->equipmentSlots ==
-                      (std::vector<sim::EquipmentSlot>{{"primary", "primary"}, {"secondary", "secondary"}, {longest, "pocket"}, {"backpack", "backpack"}}),
+                      (std::vector<sim::EquipmentSlot>{{"primary", "weapon"}, {"secondary", "weapon"}, {longest, "pocket"}, {"backpack", "backpack"}}),
                   "[pvp-character-slots-read]");
     CHECK(other->characterDigest != ShippedContent()->characterDigest);
 }
@@ -410,7 +410,7 @@ TEST_CASE("world: the entry's plan: an empty list is empty-handed; the first wea
     PW::GameRules sidearm = rules;
     sim::ItemDefinition pistol = rules.items[ItemIndex(rules.items, "nailer_v2")];
     pistol.id = "sidearm";
-    pistol.slots = {"secondary"};
+    pistol.slots = {"weapon"};
     sidearm.items.push_back(pistol);
     const PW::CarriedPlan second = PW::PlanCarried(sidearm, 1, List{{"sidearm", "secondary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}});
     CHECK(second.refused.empty());
@@ -426,7 +426,7 @@ TEST_CASE("world: the entry's plan refuses each bad entry with its reason and ma
     const std::vector<std::pair<PW::CarriedItem, std::string>> bad = {
         {{"ghost", "primary", 0, 0}, "no item has this id"},
         {{"nail_ammo", "pocket_9", 0, 10}, "the character has no slot of this name"},
-        {{"nail_ammo", "primary", 0, 10}, "the item does not go in a slot of kind 'primary'"},
+        {{"nail_ammo", "primary", 0, 10}, "the item does not go in a slot of kind 'weapon'"},
         {{"nail_ammo", "pocket_1", 0, 10}, "an earlier entry took the slot"},
         {{"nailer_v2", "primary", 13, 0}, "more rounds than the magazine holds"},
         {{"nail_ammo", "pocket_2", 1, 10}, "rounds for an item without a magazine"},
@@ -657,14 +657,14 @@ TEST_CASE("world: a seated player enters with its list: the Nailer in slot 1, fo
 TEST_CASE("world: a seated player's bad entries are told in CarriedAtEntry and the rest is made; a user without a list enters empty-handed") {
     std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried;
     carried[1] = PlayerLoadout();
-    carried[1].push_back({"nailer_v2", "secondary", 12, 0});
+    carried[1].push_back({"nailer_v2", "backpack", 12, 0});
     carried[1].push_back({"ghost", "secondary", 0, 0});
     Session session(2, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, 0, {}, carried);
     session.Frames(90);
     K::World& match = session.Match();
     const PW::CarriedAtEntry& entry = *match.Resource<PW::CarriedAtEntry>();
     REQUIRE_MESSAGE(entry.refused.size() == 2, "[pvp-seat-refused]");
-    CHECK_MESSAGE(entry.refused[0] == (PW::CarriedRefusal{1, "nailer_v2", "secondary", "the item does not go in a slot of kind 'secondary'", 5}),
+    CHECK_MESSAGE(entry.refused[0] == (PW::CarriedRefusal{1, "nailer_v2", "backpack", "the item does not go in a slot of kind 'backpack'", 5}),
                   "[pvp-seat-refused] " << entry.refused[0].reason);
     CHECK_MESSAGE(entry.refused[1] == (PW::CarriedRefusal{1, "ghost", "secondary", "no item has this id", 6}), "[pvp-seat-refused] " << entry.refused[1].reason);
     const K::EntityId one = PlayerOf(match, 1);

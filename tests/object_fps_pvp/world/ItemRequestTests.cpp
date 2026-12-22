@@ -657,12 +657,17 @@ TEST_CASE("world: item requests: E at a pack on the ground searches it; E again 
     REQUIRE_MESSAGE(match.World().Get<PW::ItemIn>(pack) != nullptr, "[pvp-i4m-pick-pack] E picks the pack up");
     CHECK((match.World().Get<PW::ItemIn>(pack)->holder == player && match.World().Get<PW::ItemIn>(pack)->slot == kBackpack));
     CHECK_MESSAGE(match.World().Get<PW::ItemIn>(inside)->holder == pack, "[pvp-i4m-pick-pack] with what is inside it");
-    // A Nailer in primary and the pockets full; another from the ground goes into the pack's first free slot (2: the pack's own Nailer is in 1).
+    // A Nailer in each weapon slot and the pockets full; another from the ground goes into the pack's first free slot (2: the pack's own Nailer is in 1).
     const K::EntityId second = match.nextItem++;
     match.World().Insert(second, PW::Item{gunDefinition});
     match.World().Insert(second, PW::Magazine{12});
     match.World().Insert(second, PW::WeaponTiming{});
     match.World().Insert(second, PW::ItemIn{player, kPrimary});
+    const K::EntityId other = match.nextItem++;
+    match.World().Insert(other, PW::Item{gunDefinition});
+    match.World().Insert(other, PW::Magazine{12});
+    match.World().Insert(other, PW::WeaponTiming{});
+    match.World().Insert(other, PW::ItemIn{player, kPrimary + 1});
     const K::EntityId third = match.nextItem++;
     match.World().Insert(third, PW::Item{gunDefinition});
     match.World().Insert(third, PW::Magazine{12});
