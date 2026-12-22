@@ -157,7 +157,7 @@ checked 97 catalogs, 6246 entries, 634 files (0 with CRLF)
 
 - `catalog_finds.py`（新）：
   - 純函數：給 `{清單路徑: 清單文字}`、HEAD 上有的路徑、`{路徑: 內容}`，回傳不通過的條目；路徑基準照 Q2 的結果。
-  - `main()`：讀 HEAD（第 3 節，3 個 git 程序）、判定、印第 9 節的訊息，不通過結束碼 1。
+  - `main()`：讀 HEAD（第 3 節，3 個 git 程序）、判定、印第 9 節的訊息，不通過結束碼 1（修訂 8 改成 3，第 9 節）。
   - 清單的定義與讀法用 `catalogs.is_catalog`、`catalogs.catalogs_in`、`catalogs.blobs_at`（只 import，不改 `catalogs.py`）。
 - `test_catalog_finds.py`（新）：合成資料，不讀 repo 真的清單。LF、CRLF、混合換行；0 次、2 次；不在 HEAD；不是 UTF-8 的 blob（失敗、訊息含檔名與引用它的條目，其他條目照常判定）；缺欄位；壞 JSON；帶 `platforms` 的照查；command 型照查；訊息含清單、id、次數；全部列完不中途停；CLI 在暫存 git repo 上的結束碼與訊息，以及「工作樹改了、沒 commit，結果照 HEAD」。
 - `CMakeLists.txt`：另加一條 `add_test(NAME mutation.catalogs_at_head COMMAND python -B catalog_finds.py)`，標籤 `cpu`、TIMEOUT 120。檔名不叫 `test_*.py`，不讓 `unittest discover` 收進去：讀真 repo 的那一次只該由這條 CTest 跑。
