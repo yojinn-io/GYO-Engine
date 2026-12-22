@@ -159,7 +159,7 @@ def open_results(directory, commits=None, records=None):
     clean = [r for r in records if is_clean(r)]
     verified = {by_platform(r) for r in clean if r["outcome"] not in NOT_RUN}
 
-    def settled(record):
+    def judged(record):
         return record["outcome"] in NOT_RUN or record["outcome"] == "killed" and by_platform(record) in verified
 
     found = {}
@@ -167,7 +167,7 @@ def open_results(directory, commits=None, records=None):
         for passed_over in (NOT_CHECKED, NOT_RUN):
             for record in latest(among, order, by_platform, passed_over).values():
                 item = *key(record), record["head"]
-                if not settled(record) and item not in known:
+                if not judged(record) and item not in known:
                     found[(*item, str(record.get("platform")), record["outcome"])] = record
     return [found[item] for item in sorted(found)]
 
