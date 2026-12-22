@@ -6076,7 +6076,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    combat.respawnTick = now + sim::TicksFor(death.respawnSeconds, stepNanos);",
+   "find": "    combat.respawnTick = now + sim::TicksFor(death.afterSeconds, stepNanos);",
    "replace": "    combat.respawnTick = now + sim::TicksFor(3.0, stepNanos);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot deals the target's share*",
@@ -7403,8 +7403,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        Depart(player, held, despawn);\n        state.byPeer.erase(peer);",
-   "replace": "        state.byPeer.erase(peer);",
+   "find": "            Depart(player, held, despawn);\n        }\n        state.byPeer.erase(peer);",
+   "replace": "        }\n        state.byPeer.erase(peer);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: EndRound settles the player*",
    "expect": "sv-settle-removes"
@@ -7779,7 +7779,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            DepartVacant(state, *seats, end->userId, held, despawn);\n            continue;",
+   "find": "            DepartVacant(state, *seats, end->userId, failed, held, despawn);\n            continue;",
    "replace": "            continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: EndRound for a player in its vacant seat*",
@@ -11204,8 +11204,8 @@
     "safehouse-phase1 declaration S1-f"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    for (const std::uint64_t user : users) ends.Send(EndRound{user});",
-   "replace": "    for (const std::uint64_t user : users) ends.Send(EndRound{user + 1000});",
+   "find": "ends.Send(EndRound{user, result});",
+   "replace": "ends.Send(EndRound{user + 1000, result});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: deploy: one of two*",
    "expect": "pvp-safe-deploy-ends"
@@ -11399,8 +11399,8 @@
     "cutscene product-deploy-shot declaration J4, J23"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (together ? everyone : goes(id, owner)) users.insert(owner.userId);",
-   "replace": "            if (leg->ended && (together ? everyone : goes(id, owner))) users.insert(owner.userId);",
+   "find": "            if (together ? everyone : goes(id, owner)) users.emplace(",
+   "replace": "            if (leg->ended && (together ? everyone : goes(id, owner))) users.emplace(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: departure: each: the one who uses*",
    "expect": "pvp-depart-each-alone"
@@ -12358,8 +12358,8 @@
     "revision 3, section 5.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (together ? everyone : goes(id, owner)) users.insert(owner.userId);",
-   "replace": "            if (everyone) users.insert(owner.userId);",
+   "find": "            if (together ? everyone : goes(id, owner)) users.emplace(",
+   "replace": "            if (everyone) users.emplace(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: departure: each: of two set off*",
    "expect": "pvp-depart-each-own-ready"
@@ -14160,8 +14160,8 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (next.Read().due || !leg->ended || !everyone) return {};\n",
-   "replace": "        if (next.Read().due || !leg->ended) return {};\n",
+   "find": "        if (!next.Read().due && leg->ended && everyone) {\n",
+   "replace": "        if (!next.Read().due && leg->ended) {\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: a gate with a leg after it*",
    "expect": "pvp-legs-ready-wait"
@@ -14173,8 +14173,8 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (next.Read().due || !leg->ended || !everyone) return {};\n",
-   "replace": "        if (next.Read().due || going == 0) return {};\n",
+   "find": "        if (!next.Read().due && leg->ended && everyone) {\n",
+   "replace": "        if (!next.Read().due && going != 0) {\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: a gate with a leg after it*",
    "expect": "pvp-legs-each-wait"
@@ -14212,7 +14212,7 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        for (const auto& [user, seat] : seated->vacant) ends.Send(EndRound{user});\n",
+   "find": "            for (const auto& [user, seat] : seated->vacant) users.emplace(user, RoundResult::Extracted);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: the match plays the next leg*",
@@ -14719,8 +14719,8 @@
     "inventory-i4-death declaration 4.8 (revision 6, correction 1)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        asDead.mounts.front().before = {SettleRoundsSystem{}};\n        r.AddSystem<&LeaveAsDead>(std::move(asDead));",
-   "replace": "        asDead.mounts.front().before = {SettleRoundsSystem{}};",
+   "find": "        r.AddSystem<&LeaveAsDead>(std::move(asDead));",
+   "replace": "        (void)asDead;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: refusing to come back where the death rules leave a corpse*",
    "expect": "pvp-i4death-refuse"

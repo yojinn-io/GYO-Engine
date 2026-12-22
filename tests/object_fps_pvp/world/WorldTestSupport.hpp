@@ -306,16 +306,20 @@ inline Math::Vec3 HeadOf(const std::vector<object_fps_pvp::character::HitShape>&
     return {};
 }
 
-// The users whose game a test ends (a Resource of a test's Match): EndRounds writes an EndRound for each, once.
+// The users whose game a test ends (a Resource of a test's Match): EndRounds writes an EndRound for each, once; failed:
+// those whose round failed.
 struct EndRounds final {
     static constexpr bool kInSummary = false;
     std::vector<std::uint64_t> users;
+    std::vector<std::uint64_t> failed;
 };
 
 inline K::SystemResult WriteEndRounds(K::ResMut<EndRounds> ends, K::MessageWriter<PW::EndRound> writer) {
-    if (ends.Read().users.empty()) return {};
+    if (ends.Read().users.empty() && ends.Read().failed.empty()) return {};
     for (const std::uint64_t user : ends.Read().users) writer.Send(PW::EndRound{user});
+    for (const std::uint64_t user : ends.Read().failed) writer.Send(PW::EndRound{user, PW::RoundResult::Failed});
     ends->users.clear();
+    ends->failed.clear();
     return {};
 }
 
@@ -374,7 +378,7 @@ inline std::size_t Field() {
 // death rules are each stage's): a Client of it cannot play with a Match of the shipped.
 inline std::shared_ptr<PW::GameContent> OtherRules() {
     auto other = std::make_shared<PW::GameContent>(*ShippedContent());
-    for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.respawnSeconds += 1.0;
+    for (PW::StageContent& stage : other->rules.stages) stage.layer.tables.death.afterSeconds += 1.0;
     return other;
 }
 

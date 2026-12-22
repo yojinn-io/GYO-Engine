@@ -71,6 +71,8 @@ struct PlayerCombat final {
     std::uint32_t lives = 1;
     // The tick this life (or this death) began.
     std::uint64_t lifeTick = 0;
+    // The tick the death rules' wait after this death is over (after_death): the player respawns, or its round ends
+    // (world/RoundEnd.hpp).
     std::uint64_t respawnTick = 0;
     // The tick of the last shot this player fired (0: none yet) and the shots fired in all.
     std::uint64_t lastShotTick = 0;

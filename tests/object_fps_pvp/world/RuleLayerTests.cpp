@@ -345,7 +345,7 @@ TEST_CASE("world: rule layers that name an unknown rule kind, leave out a requir
 // ---- The stages (safehouse phase 1 declaration, T; map-is-map declaration 4): what changes from one place to another,
 // an expedition's leg names its stage.
 
-TEST_CASE("world: stages: a list and its files read; the shipped ones are training first, then field, then the safehouse") {
+TEST_CASE("world: stages: a list and its files read; the shipped ones are training first, then field, the safehouse and the raid") {
     std::string error;
     const auto list = PW::ParseStageList(R"({"version": 1, "stages": ["a.json", "b.json"]})", error);
     REQUIRE_MESSAGE(list.has_value(), error);
@@ -356,19 +356,20 @@ TEST_CASE("world: stages: a list and its files read; the shipped ones are traini
     const PW::RuleFiles expected{{"entry", "rules/entry_empty.json"}};
     CHECK_MESSAGE(file->rules == expected, "[pvp-stage-read]");
     const PW::GameContent& content = *ShippedContent();
-    REQUIRE(content.rules.stages.size() == 3);
+    REQUIRE(content.rules.stages.size() == 4);
     CHECK_MESSAGE(content.rules.stages[0].id == "training", "[pvp-stage-shipped] the first is the one played when none is said");
     CHECK(content.rules.stages[1].id == "field");
     CHECK(content.FindStage("field") == std::optional<std::size_t>{1});
     CHECK(content.rules.stages[2].id == "safehouse");
+    CHECK(content.rules.stages[3].id == "raid");
     CHECK_FALSE(content.FindStage("no_such_stage").has_value());
     // Back after 3 s on both (map-is-map declaration 4: the field is the behaviour before stages); the items differ
     // (inventory-i4-death declaration 4.1): the training ground leaves a corpse at a death, the field keeps them on
     // the player.
     const sim::DeathRules training = content.RulesOf(PW::WorldEnd::Match, 0, 0).tables.death;
     const sim::DeathRules field = content.RulesOf(PW::WorldEnd::Match, 0, 1).tables.death;
-    CHECK(training.respawnSeconds == 3.0);
-    CHECK(field.respawnSeconds == 3.0);
+    CHECK(training.afterSeconds == 3.0);
+    CHECK(field.afterSeconds == 3.0);
     CHECK_MESSAGE(training.onDeath == sim::ItemsOnDeath::Corpse, "[pvp-i4death-stage-death] the training ground leaves a corpse");
     CHECK_MESSAGE(field.onDeath == sim::ItemsOnDeath::Keep, "[pvp-i4death-stage-death] the field keeps the items on the player");
 }

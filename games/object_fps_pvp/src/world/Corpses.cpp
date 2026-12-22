@@ -7,6 +7,7 @@
 #include "object_fps_pvp/world/GroundItems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/RoundEnd.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/net/NetModule.hpp"
@@ -104,8 +105,9 @@ N::Codec<Corpse> CorpseCodec() {
 // Dead since this tick; a respawn takes a positive time, so none died and came back in one step), by ascending id,
 // leaves what it holds itself on a corpse under its feet. By state, not a message: the fixed step writes none (rollback
 // RB-E8). Its commands apply at the stage's end: MoveItems, later in the step, still sees the items on the dead, whose
-// requests it refuses (NotAlive) and whose items no one else reaches.
-K::SystemResult LeaveCorpses(K::Query<K::Read<PlayerCombat>, K::Read<PlayerBody>, K::Read<Owner>> players, HeldQuery held, ItemQuery items,
+// requests it refuses (NotAlive) and whose items no one else reaches. A player whose round is over (RoundOver) leaves
+// none: it is settled after this frame's steps, and what it carried when it extracted is what it takes out.
+K::SystemResult LeaveCorpses(K::Query<K::Read<PlayerCombat>, K::Read<PlayerBody>, K::Read<Owner>, K::Without<RoundOver>> players, HeldQuery held, ItemQuery items,
                              Walls walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick, CorpseSpawn spawn, CorpseCommands commands) {
     if (rules->tables.death.onDeath != sim::ItemsOnDeath::Corpse) return {};
     const std::uint64_t now = tick->value;

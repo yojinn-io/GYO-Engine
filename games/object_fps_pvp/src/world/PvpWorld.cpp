@@ -5,6 +5,7 @@
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/Pickups.hpp"
 #include "object_fps_pvp/world/Player.hpp"
+#include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Search.hpp"
 #include "object_fps_pvp/world/Sight.hpp"
 #include "world/ContentText.hpp"
@@ -522,13 +523,13 @@ std::uint64_t PutAwayTick(const std::uint64_t since, const std::optional<double>
     return since + (hideSeconds ? sim::TicksFor(*hideSeconds, stepNanos) : 0);
 }
 
-// A living player dies at this tick: the respawn waits the death rules' time, and a reload in progress of the weapon it
+// A living player dies at this tick: what follows (a respawn, or its round's end) waits the death rules' time, and a reload in progress of the weapon it
 // holds (wielded) is dropped.
 void Die(PlayerCombat& combat, const std::optional<Wielded>& wielded, K::Query<K::Write<WeaponTiming>>& timings,
          const sim::DeathRules& death, const std::uint64_t now, const std::uint64_t stepNanos) {
     combat.life = sim::LifeState::Dead;
     combat.lifeTick = now;
-    combat.respawnTick = now + sim::TicksFor(death.respawnSeconds, stepNanos);
+    combat.respawnTick = now + sim::TicksFor(death.afterSeconds, stepNanos);
     if (wielded) StopReload(timings, wielded->state);
 }
 
@@ -887,14 +888,15 @@ PlayerCombat FreshCombat(const sim::CharacterStats& stats, const std::uint32_t l
     return combat;
 }
 
-// The Match (and a Local World): a dead player reappears after the death rules' time at the farthest free spawn, with
-// its items: each weapon's magazine full (no rounds taken from its stacks) and its timing cleared (its default weapon's
+// The Match (and a Local World), where the death rules respawn the dead (else JudgeRounds ends their round): a dead
+// player reappears after the rules' time at the farthest free spawn, with its items: each weapon's magazine full (no rounds taken from its stacks) and its timing cleared (its default weapon's
 // too, on the player), and ActiveItem on the first slot that holds a weapon (0: none, its default weapon).
 K::SystemResult RespawnPlayers(K::Query<K::Write<PlayerBody>, K::Write<PlayerCombat>, K::Write<HitLog>> players,
                                K::Query<K::Write<N::DiffHistory<HitLog>>> hitHistories,
                                K::Query<K::Write<ActiveItem>> active, HeldQuery held, ItemQuery items,
                                K::Query<K::Write<Magazine>> magazines, K::Query<K::Write<WeaponTiming>> timings, Walls walls,
                                K::Res<GameRules> rules, K::Res<WT::Tick> tick) {
+    if (rules->tables.death.after != sim::AfterDeath::Respawn) return {};
     const std::uint64_t now = tick->value;
     const StatView view = ViewOf(*rules, items);
     // Ascending EntityId: a later respawn sees the bodies placed by earlier ones.
@@ -1018,24 +1020,31 @@ void NoteLeft(const SeatedPlayers& state, const MatchSeats& seats, const std::ui
 // Whether the user left the match (NoteLeft).
 bool HasLeft(const MatchSeats& seats, const std::uint64_t user) { return seats.seats && seats.seats->Left(user); }
 
-// A vacant seat's player departs: its seat is no longer held, and its user has left the match.
-void DepartVacant(SeatedPlayers& state, const MatchSeats& seats, const std::uint64_t user, const HeldQuery& held, K::Despawn& despawn) {
-    const auto vacant = state.vacant.find(user);
-    if (vacant == state.vacant.end()) return;
-    Depart(vacant->second.player, held, despawn);
-    state.vacant.erase(vacant);
-    if (seats.seats) seats.seats->Unhold(user);
-    NoteLeft(state, seats, user);
-}
-
 // A player whose user left the match by itself -- it asked to leave (LeaveOnRequest) or refused to come back (a
-// hand-in with another request: HandInDesk::Answer) -- dies as a death does (inventory-i4-death declaration 4.8): noted
+// hand-in with another request: HandInDesk::Answer) --, or whose round failed (SettleRounds), dies as a death does
+// (inventory-i4-death declaration 4.8): noted
 // for LeaveAsDead, later in this frame, once (two hand-ins of the user in one frame may both find the player there: its
 // removal applies at the stage's end).
 void LeaveAsDeadLater(SeatedPlayers& state, const K::EntityId player) {
     if (std::find(state.leavingAsDead.begin(), state.leavingAsDead.end(), player) == state.leavingAsDead.end()) {
         state.leavingAsDead.push_back(player);
     }
+}
+
+// A vacant seat's player departs: its seat is no longer held, and its user has left the match. One whose round failed
+// leaves as dead (LeaveAsDead: what it holds stays as the death rules say).
+void DepartVacant(SeatedPlayers& state, const MatchSeats& seats, const std::uint64_t user, const bool failed, const HeldQuery& held,
+                  K::Despawn& despawn) {
+    const auto vacant = state.vacant.find(user);
+    if (vacant == state.vacant.end()) return;
+    if (failed) {
+        LeaveAsDeadLater(state, vacant->second.player);
+    } else {
+        Depart(vacant->second.player, held, despawn);
+    }
+    state.vacant.erase(vacant);
+    if (seats.seats) seats.seats->Unhold(user);
+    NoteLeft(state, seats, user);
 }
 
 // The connection that controls a player (0: none).
@@ -1330,7 +1339,7 @@ K::SystemResult ExpireVacantSeats(K::ResMut<SeatedPlayers> seated, K::Res<MatchS
     for (const auto& [user, seat] : state.vacant) {
         if (tick->value - seat.sinceTick >= limit) expired.push_back(user);
     }
-    for (const std::uint64_t user : expired) DepartVacant(state, *seats, user, held, despawn);
+    for (const std::uint64_t user : expired) DepartVacant(state, *seats, user, false, held, despawn);
     return {};
 }
 
@@ -1415,14 +1424,26 @@ struct ItemStates final {
 // only them). Each: every such player goes on its own. Together: they go in one step, once every one of them is ready.
 // Once the leg has ended, a player there without a record (seated after the leg ended) goes at once. Going is an
 // EndRound for its user, in ascending id (one in a vacant seat too: SettleRounds makes it depart). SettleRounds takes a
-// player away in the step it settles it, so each step finds only those not settled yet.
+// player away in the step it settles it, so each step finds only those not settled yet. A player without a record has
+// not set off: it failed.
+// A player whose round is over (RoundOver: JudgeRounds, in this frame's steps) goes at once with its result, whatever
+// the leg does.
 // With a next leg (NextLeg::exists; safehouse-phase2 declaration E2-J3, Q-E2-1 A): nobody's game ends. Once the leg has
 // ended and every player that set off goes, in either departure rule, the next leg is due (once): the users of the
 // connected players are those it waits for, and an EndRound for each user in a vacant seat makes its player depart (its
 // seat is no longer held, E2-J4). A player seated after the leg ended is not waited for: it comes along.
 K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<SeatedPlayers> seated,
                        K::Query<K::Read<Owner>, K::Read<PlayerBody>> players, K::Query<K::Read<DepartureRecord>> departed,
-                       K::Query<K::Read<PlayerInput>> inputs, K::ResMut<NextLeg> next, K::MessageWriter<EndRound> ends) {
+                       K::Query<K::Read<RoundOver>> over, K::Query<K::Read<PlayerInput>> inputs, K::ResMut<NextLeg> next,
+                       K::MessageWriter<EndRound> ends) {
+    // Each user whose game ends in this frame, and how.
+    std::map<std::uint64_t, RoundResult> users;
+    players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) {
+        if (const RoundOver* round = over.Get<RoundOver>(id)) users.emplace(owner.userId, round->result);
+    });
+    const auto endRounds = [&] {
+        for (const auto& [user, result] : users) ends.Send(EndRound{user, result});
+    };
     const auto goes = [&](const K::EntityId id, const Owner& owner) {
         if (seated->vacant.contains(owner.userId)) return true;
         const PlayerInput* input = inputs.Get<PlayerInput>(id);
@@ -1439,26 +1460,27 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
     });
     const bool everyone = going == setOff;
     if (next.Read().exists) {
-        if (next.Read().due || !leg->ended || !everyone) return {};
-        NextLeg& moving = next.Get();
-        moving.due = true;
-        std::set<std::uint64_t> connected;
-        players.ForEach([&](K::EntityId, const Owner& owner, const PlayerBody&) {
-            if (!seated->vacant.contains(owner.userId)) connected.insert(owner.userId);
-        });
-        moving.expect.assign(connected.begin(), connected.end());
-        for (const auto& [user, seat] : seated->vacant) ends.Send(EndRound{user});
+        if (!next.Read().due && leg->ended && everyone) {
+            NextLeg& moving = next.Get();
+            moving.due = true;
+            std::set<std::uint64_t> connected;
+            players.ForEach([&](K::EntityId, const Owner& owner, const PlayerBody&) {
+                if (!seated->vacant.contains(owner.userId)) connected.insert(owner.userId);
+            });
+            moving.expect.assign(connected.begin(), connected.end());
+            for (const auto& [user, seat] : seated->vacant) users.emplace(user, RoundResult::Extracted);
+        }
+        endRounds();
         return {};
     }
-    std::set<std::uint64_t> users;
     players.ForEach([&](const K::EntityId id, const Owner& owner, const PlayerBody&) {
         if (departed.Contains(id)) {
-            if (together ? everyone : goes(id, owner)) users.insert(owner.userId);
+            if (together ? everyone : goes(id, owner)) users.emplace(owner.userId, RoundResult::Extracted);
         } else if (leg->ended) {
-            users.insert(owner.userId);
+            users.emplace(owner.userId, RoundResult::Failed);
         }
     });
-    for (const std::uint64_t user : users) ends.Send(EndRound{user});
+    endRounds();
     return {};
 }
 
@@ -1509,8 +1531,8 @@ K::SystemResult FollowWorldLeg(K::MessageReader<N::FromServerWorld<WorldLeg>> le
     return {};
 }
 
-// Match, Main/Update after LeaveOnRequest, TakeHandIns and SeatHandedIn, before SettleRounds: each player whose user
-// left the match by itself (SeatedPlayers::leavingAsDead, in the order noted) dies as a death does (inventory-i4-death
+// Match, Main/Update after LeaveOnRequest, TakeHandIns, SeatHandedIn and SettleRounds: each player whose user left the
+// match by itself or whose round failed (SeatedPlayers::leavingAsDead, in the order noted) dies as a death does (inventory-i4-death
 // declaration 4.8; the user's decision, revision 6): where the death rules leave the items on a corpse (items.on_death),
 // what it holds goes to a corpse under its feet at this tick (LeaveOnCorpse, as LeaveCorpses does; the weapon's reload
 // dropped, as a death drops it) and the player alone is removed; else (the rules keep the items on the player, who is
@@ -1548,11 +1570,12 @@ K::SystemResult LeaveAsDead(K::ResMut<SeatedPlayers> seated, K::Query<K::Read<Ow
 }
 
 // Match, Main/Update after SeatPlayers: each EndRound (save-loadout declaration 6.5): the user's player's items
-// (CarriedOf, in the slots' order) go to its connection as CarriedOut, with the entry's request and refusals, and are
+// (CarriedOf, in the slots' order; none when its round failed) go to its connection as CarriedOut, with the entry's request and refusals, and are
 // kept for that request (a later hand-in of it gets them again); then the player and its items are gone in this System
 // (no step sees the items once their values are sent), its connection controls nothing (its end removes nothing) and
 // the request is settled (a hand-in of it seats nothing again). A user whose player is in a vacant seat (away when its
-// game ends: disconnect-keep-seat declaration 4.4, P5) departs instead, and nothing is sent. A user without a player
+// game ends: disconnect-keep-seat declaration 4.4, P5) departs instead, and nothing is sent. A player whose round failed
+// leaves as dead (LeaveAsDead, later in this frame): what it holds stays as the death rules say. A user without a player
 // here: nothing.
 K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<Owner>> players, HeldQuery held, ItemQuery items,
                              K::Query<K::Read<Magazine>> magazines, K::Query<K::Read<Stack>> stacks, K::Res<GameRules> rules,
@@ -1567,12 +1590,14 @@ K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<O
             const Owner* owner = players.Get<Owner>(player);
             if (owner != nullptr && owner->userId == end->userId) found = {peer, player};
         }
+        const bool failed = end->result == RoundResult::Failed;
         if (!found) {
-            DepartVacant(state, *seats, end->userId, held, despawn);
+            DepartVacant(state, *seats, end->userId, failed, held, despawn);
             continue;
         }
         const auto [peer, player] = *found;
-        CarriedOut out{peer, 0, {}, CarriedOf(*rules, held, items, states, player)};
+        CarriedOut out{peer, 0, {}, {}, end->result};
+        if (!failed) out.items = CarriedOf(*rules, held, items, states, player);
         const auto entry = state.entries.find(end->userId);
         if (entry != state.entries.end()) {
             out.request = entry->second.request;
@@ -1581,7 +1606,11 @@ K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<O
             state.entries.erase(entry);
         }
         settlements.Send(std::move(out));
-        Depart(player, held, despawn);
+        if (failed) {
+            LeaveAsDeadLater(state, player);
+        } else {
+            Depart(player, held, despawn);
+        }
         state.byPeer.erase(peer);
         controls.Remove<N::PeerControls>(peer);
     }
@@ -2363,8 +2392,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         handedIn.mounts.front().after = {SeatPlayersSystem{}};
         r.AddSystem<&SeatHandedIn>(std::move(handedIn));
         K::SystemOptions asDead = FrameSystem("LeaveAsDead", update, N::OnServer());
-        asDead.mounts.front().after = {LeaveOnRequestSystem{}, TakeHandInsSystem{}, SeatHandedInSystem{}};
-        asDead.mounts.front().before = {SettleRoundsSystem{}};
+        asDead.mounts.front().after = {LeaveOnRequestSystem{}, TakeHandInsSystem{}, SeatHandedInSystem{}, SettleRoundsSystem{}};
         r.AddSystem<&LeaveAsDead>(std::move(asDead));
         K::SystemOptions expire = FrameSystem("ExpireVacantSeats", update, N::OnServer());
         expire.mounts.front().after = {SeatPlayersSystem{}};
@@ -2432,6 +2460,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     // The leg of each Match World (world-generation-gate declaration revision 2, 3). WorldLeg itself is the
     // Product's (SetGameNet): the net Module registers it in every networked World.
     if (networked) r.Resource<ThisLeg>({.name = "ThisLeg"});
+    // How a round ends, after all of the above: every authority number before it stays.
+    RegisterRoundEnd(setup);
     if (end == WorldEnd::Match) r.AddSystem<&TellWorldLeg>(FrameSystem("TellWorldLeg", update, N::OnServer()));
     if (end == WorldEnd::Client) {
         r.Resource<KnownLegs>({.name = "KnownLegs"});
