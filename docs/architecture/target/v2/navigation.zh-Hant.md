@@ -28,7 +28,10 @@ Module 是作者選用的（`library_only`），只連 Base、Math、Asset（loa
 
 **保證**：身體（膠囊）沿著路徑平移時，除了不高於一個台階（`max_step`）的東西，不會碰到烘焙時的任何實心盒。剛好貼著（距離等於半徑）不算碰到。由工具做到，見第 4.2 節。
 
-**不保證**：scene 物件（門、靶子）與其他身體；數學上最短的路；路徑中間的高度（是近似值，貼地由遊戲的物理負責）。
+**不保證**：
+
+- scene 物件（門、靶子）與其他身體；數學上最短的路；路徑中間的高度（是近似值，貼地由遊戲的物理負責）。
+- **低天花板旁邊的台階**：保證裡的身體在中心越過台階邊時才抬高。真的膠囊要更早抬起來（還差一個半徑時就碰到台階邊），如果旁邊的天花板只夠低的那一階站直，它在台階邊可能沒有高度放得下。路徑有效，但遊戲的移動程式會不會卡住還沒有試過；M2（怪物的移動）開卡前要確認。
 
 ## 2. 格式
 
@@ -103,6 +106,8 @@ const auto path = Navigation::FindPath(mesh, search, feet, goal, {.reach = {0.5F
 | `voxel` | 格的水平大小 `size` 與垂直大小 `height`（公尺） |
 | `solids` | 地圖以外的實心盒 `{"min", "max"}`（公尺，世界座標），例如遊戲自己畫的地面 |
 
+**每個實心盒的六個面都要對齊格線**（地圖的和 `solids` 都是）。沒有對齊時烘焙回錯，寫出是哪個盒子；作者移動盒子，或換 `voxel` 的大小。不幫作者取整，因為取整後的盒頂不是遊戲裡的盒頂：可能放行比 `max_step` 高的台階，或把盒子只蓋到一部分的格當成整格盒頂。
+
 ```text
 voxel_map_editor bake-nav   <地圖目錄> <設定> <身體表> <nav 目錄>
 voxel_map_editor verify-nav <地圖目錄> <設定> <身體表> <nav 目錄>    過期時結束碼 4，列出原因
@@ -116,21 +121,25 @@ voxel_map_editor verify-nav <地圖目錄> <設定> <身體表> <nav 目錄>    
 
 Recast 依半徑退開的做法有兩個缺口：凸角的斜方向退得不夠；斜對角的兩級台階，上下左右都只差一級，完全不退。所以 Recast 退完之後，工具逐格用原始的盒子再查一次（`NavBake.cpp` 的 `Clearance`）：身體站在這格的**任何位置**，從腳上一個台階到頭頂這一段會碰到實心，就剔除。
 
-- 盒子往外取整，半徑與高往上取整，台階往下取整：可走面只會少，不會多。沒有對齊格線的盒子有幾個，`bake-nav` 會說。
+- 身體的半徑與高往上取整，台階往下取整：可走面只會少，不會多。
 - 輪廓不簡化：面的邊界就是格子的邊界。
 - 剔除之後，面少掉的只在離實心或邊緣一格左右的地方（測試逐格比對）。
 
 ### 4.3 Recast Plugin
 
-`BuildWalkableSurface`：整數格的實心盒、身體（格數）、`keeps`（每格問一次要不要留）→ 頂點與凸多邊形。留下的格子和多邊形蓋住的範圍完全相同；唯一的例外是旁邊沒有相連格的單獨一格，Recast 會丟掉。
+`BuildWalkableSurface`：整數格的實心盒、身體（格數）、`keeps`（每格問一次要不要留）→ 頂點與凸多邊形。多邊形絕不蓋到沒留下的格子。留下的格子也都蓋住，例外是單獨一格：旁邊沒有相連的格，或（很少）Recast 沒有把它併進任何一個 region。
 
 - 官方 v1.6.0，建置時從 GitHub 下載，釘 commit 與 SHA-256；沒有選到時不下載。Recast 的型別只在 `src/adapters/recast/`。
 - 它沒有 World 的單位，產品選不到（`library_only`）。連它的工具在自己的 CMake 用 `gyo_request_plugins(recast)` 要求它。
+- region 用 monotone 分法（`rcBuildRegionsMonotone`），不用 Recast 慣用的 watershed：watershed 的 region 會圍住洞，而 Recast 算洞的面積時把一格的洞捨成 0，那一格就被補回面上（`RecastContour.cpp:462`、`:1022`）。monotone 的 region 圍不出洞。片數變少，但片又長又窄，路徑的長度與內插的高度會差一點。
+- **切不出來就回錯，不交出錯的面**：多邊形階段的 warning 一律當失敗，每個 region 的多邊形面積也要等於它的格數。錯誤帶著那一塊的範圍（`RecastError::where`），工具換成公尺，並告訴作者移動那裡的盒子或換格的大小。
 - 相鄰的 region 要給不同的 area（`DistinguishNeighbours`）：Recast 只在 area 不同的邊保留完整的邊界，同 area 的 region 之間會拉直線，切過不能走的格子。
 
 ### 4.4 測試看什麼
 
-`tests/voxel_map_editor/NavBakeTests.cpp` 不用 Recast 也不用格子，由盒子重算「哪裡能站」逐格比對；固定種子抽 1,000 對，用 `physics_3d` 沿路徑移動膠囊；和細格最短路比長度。
+`tests/voxel_map_editor/NavBakeTests.cpp` 不用 Recast 也不用格子，由盒子重算「哪裡能站」逐格比對；固定種子抽 1,000 對，用 `physics_3d` 沿路徑移動膠囊；和細格最短路比長度。反向的測試確認掃掠看得到「面多出一格」。
+
+`plugins/recast/tests/WalkableSurfaceTests.cpp` 另有細到一格的隨機世界，並檢查這些世界真的含有單格洞、斜對角、低天花板與一格寬的通道。
 
 ## 5. Design Invariants
 
