@@ -72,7 +72,14 @@
 
 ### 2.2 新場地 `raid`
 
-現在 6 個只有一段的遠征裡，有 5 個用 `field`（核心 PvP 的練習場：3 秒復活、沒有撤離點）。直接改 `field`，這 5 張圖會變成死一次就結束、而且到期限全員失敗。所以新增場地 `raid`，只給 `safehouse_team` 遠征的第二段用；`field` 一個值都不動。
+現在 6 個只有一段的遠征裡，有 5 個用 `field`（核心 PvP 的練習場：3 秒復活）。直接改 `field`，這 5 張圖會變成死一次就結束、而且到期限全員失敗。所以新增場地 `raid`，只給 `safehouse_team` 遠征的第二段用；`field` 一個值都不動。
+
+**更正（2026-12-22）**：原本寫這 5 張圖都「沒有撤離點」，錯了。4 張沒有，1 張有：`kiriyu_extraction_250m` 同時是 `safehouse_team` 的第二段和一個單段的 `field` 遠征，撤離點照地圖生成（第 2.1 節），所以單段遠征也能撤離。設計審查查出，碰到停止條件 3，停下重問；使用者 2026-12-22 原話「照建議，練習圖也能撤離，合併 #588」（「合併」指 PR #588，不是本批），選接受。這個單段遠征的改變只有：
+
+- 按 E 撤離：結束自己這一局、帶出身上的東西（單人與多人）。
+- 單人從暫停頁退出：不寫存檔的「身上」，回單人房（原本寫存檔、回主菜單）。
+
+死亡 3 秒復活、沒有期限，都不變。
 
 `raid`＝傷害玩家、收「身上」、死亡照 Q2、清算期限照 Q3。
 
@@ -222,7 +229,7 @@ v8-product-pvp-extraction-loop
 | J2 | 按 E 撤離：那一步結算，結果是撤離，清單等於身上的東西；另一個玩家繼續玩 | `ExtractionTests` |
 | J3 | 到期限沒撤離、`end` 的死亡滿秒數、期限時仍掉線：都是失敗、清單是空的；屍體照 `on_death` | `ExtractionTests`、`CorpseTests` |
 | J4 | 每件物品在結算後恰好在一個地方（帶出、屍體、或刪除） | 擴充 `HandInTests` 的守恆隨機測試 |
-| J5 | `field` 與 `training` 的規則值不變；出貨遠征只有 `safehouse_team` 第二段改變 | `RuleLayerTests`、`ExpeditionTests` |
+| J5 | `field` 與 `training` 的規則值不變；出貨遠征的清單只有 `safehouse_team` 第二段改變；`field` 的遠征裡只有 `kiriyu_extraction_250m` 有撤離點，其他 4 張沒有（2026-12-22 更正，見第 2.2 節） | `RuleLayerTests`、`ExpeditionTests`、`ExtractionTests` |
 | J6 | 單人：安全屋 → 正式地圖 → 撤離 → 安全屋 → 再出發，連續兩圈；第二圈帶入第一圈帶出的東西 | `ClientTests` |
 | J7 | 單人：死亡、到期、中途退出後，存檔的「身上」與進場前逐位元相同 | `ClientTests` |
 | J8 | 彈框顯示的物品等於寫進存檔的物品 | `ClientTests` |
@@ -264,7 +271,7 @@ v8-product-pvp-extraction-loop
 
 1. 需要改 `engine/**` 任何一個檔。
 2. 要改第 5.2 節以外的既有判定超過 3 條。
-3. `field` 或 `training` 的任何一局權威結果改變。
+3. 除了 `kiriyu_extraction_250m` 因撤離點而來的改變（第 2.2 節）以外，`field` 或 `training` 的任何一局權威結果改變（2026-12-22 使用者選接受後改寫；原本沒有這個例外）。
 4. 換到 `SoloGame` 後，`leave` 在現有的 `GatewayClient` 上送不完，而且把該畫面列入需要 Gateway 的畫面（`Screens.cpp` 的 `gatewayNeeded`）也不能解決。
 5. 第 3 個 PR 先寫的 J16 測試顯示 Match 端也要改上繳協議。
 6. 第 1 個 PR 扣掉純搬移的 commit（`842f7b9c0`，1298 行）後超過 3500 行：停下，和主會話重新切。行數照 [card-flow](card-flow.zh-Hant.md) 第 4.6 節算：新增＋刪除、含文件。
