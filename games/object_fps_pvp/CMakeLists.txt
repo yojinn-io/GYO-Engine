@@ -45,9 +45,11 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/Interpolation.cpp
     src/present/InventoryTooltip.cpp
     src/present/Overhead.cpp
+    src/present/RoundTexts.cpp
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
     src/sim/Arena.cpp
+    src/sim/BodyParts.cpp
     src/sim/BodySize.cpp
     src/sim/CombatRules.cpp
     src/sim/DamageRules.cpp
@@ -66,6 +68,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/sim/SearchRules.cpp
     src/sim/SeatRules.cpp
     src/sim/TeammateRules.cpp
+    src/sim/TimeLimitRules.cpp
     src/sim/WeaponRules.cpp)
 target_include_directories(${object_fps_pvp_logic} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
@@ -83,6 +86,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     SOURCES
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
+    src/world/BodyHits.cpp
     src/world/Carried.cpp
     src/world/CarriedWire.cpp
     src/world/Config.cpp
@@ -105,6 +109,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     src/world/Rules.cpp
     src/world/Interaction.cpp
     src/world/Pickups.cpp
+    src/world/RoundEnd.cpp
     src/world/PvpWorld.cpp
     src/world/Scene.cpp
     src/world/Sight.cpp)
@@ -128,6 +133,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/DepartureView.cpp
     src/client/CorpseView.cpp
     src/client/FixtureView.cpp
+    src/client/GameEnd.cpp
     src/client/GroundView.cpp
     src/client/InteractionView.cpp
     src/client/InventoryScreen.cpp
@@ -143,6 +149,7 @@ gyo_game_add_library(client OUT_TARGET object_fps_pvp_client
     src/client/OverlayLines.cpp
     src/client/ResumeScreen.cpp
     src/client/RoomScreen.cpp
+    src/client/RoundPage.cpp
     src/client/Save.cpp
     src/client/Screens.cpp
     src/client/Settings.cpp

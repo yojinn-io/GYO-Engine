@@ -110,4 +110,3 @@ def selection_arguments(parser):
     parser.add_argument("--clause", action="append", default=[], metavar="LABEL",
                         help="a guards label of this change's declaration: every entry that carries it is taken, "
                              "outside the cap")
-    parser.add_argument("--no-reuse", action="store_true", help="run again what an earlier head of this branch ran")

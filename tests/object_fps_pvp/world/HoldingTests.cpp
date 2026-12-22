@@ -254,7 +254,7 @@ TEST_CASE("world: the hold in hand poses the upper body; the lowered pose and a 
     const sim::AnimationInput halfLater = Lowered(Holding(1, 1.0), 0.5);
     sim::AnimationInput hit = halfLater;
     hit.hitSeconds = hit.seconds - 0.5 * rig.rules.hitSeconds;
-    hit.hitPart = sim::HitPart::Body;
+    hit.hitPart = PartNamed("body");
     CHECK_MESSAGE(Math::Length(Compose(rig, hit).shapes[0].a - Compose(rig, halfLater).shapes[0].a) > 1e-3F,
                   "[tp-compose-lowered-hit] the hit still plays");
     // A shot with no weapon in hand (equipment none: a weapon just dropped) plays the idle's motion.
@@ -292,7 +292,7 @@ TEST_CASE("world: a shot plays the hold's shot clip the shot names, modulo their
     // The pistol has no hit of its own: the character's.
     sim::AnimationInput hit = Holding(1, 1.0);
     hit.hitSeconds = hit.seconds - 0.1;
-    hit.hitPart = sim::HitPart::Body;
+    hit.hitPart = PartNamed("body");
     CHECK_MESSAGE(RuleOf(rig, hit, "action") == "action.hit_body", "[tp-role-fallback]");
     CHECK_MESSAGE(RuleOf(rig, Shooting(rig, Holding(0, 1.0)), "action") == "action.idle", "[tp-role-fallback] no weapon does not shoot");
 }
@@ -346,7 +346,7 @@ TEST_CASE("world: a weapon of a new hold plays rules of its own or the profile's
     CHECK_MESSAGE(RuleOf(*rig, Holding(1), "base") == "base.idle", "[pvp-equipment-own-rules] what it has no rule for: the character's");
     sim::AnimationInput hit = Holding(1, 1.0);
     hit.hitSeconds = hit.seconds - 0.1;
-    hit.hitPart = sim::HitPart::Body;
+    hit.hitPart = PartNamed("body");
     CHECK(RuleOf(*rig, hit, "action") == "action.hit_body");
     // Its rules are its alone: the pistol and no weapon play as before.
     CHECK_MESSAGE(RuleOf(*rig, Holding(2), "aim") == "aim.pistol", "[pvp-equipment-own-rules] another weapon's rules untouched");
@@ -476,4 +476,24 @@ TEST_CASE("world: a profile that declares what the game does not give stops the 
     folder.Profile(R"("shot"],)", R"("shot", "extra"],)");
     CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[pvp-profile-slots]");
     CHECK_MESSAGE(error.find("clock 'extra' the game does not give") != std::string::npos, "[pvp-profile-slots] " << error);
+}
+
+TEST_CASE("world: a character whose parts and profile disagree on a name does not load") {
+    std::string error;
+    {
+        // The head's hit misspelt: a hit on the head would play any part's.
+        CharacterFolder folder;
+        folder.Profile(R"("values": ["none", "any", "head"])", R"("values": ["none", "any", "haed"])");
+        folder.Profile(R"("when": { "hit": "head" })", R"("when": { "hit": "haed" })");
+        CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[lt-hit-value]");
+        CHECK_MESSAGE(error.find("hit 'haed' the game does not give") != std::string::npos, "[lt-hit-value] " << error);
+    }
+    {
+        // A part named as the profile names no hit: a hit on it would play nothing.
+        CharacterFolder folder;
+        folder.Replace("characters/player/character.json", R"({ "name": "leg", )", R"({ "name": "none", "permille": 1 }, { "name": "leg", )");
+        folder.Replace("characters/player/hitbox.json", R"("shapes": [)", R"("shapes": [{"part": "none", "kind": "sphere", "offset": [0, 0, 0], "radius": 1}, )");
+        CHECK_FALSE_MESSAGE(C::LoadCharacterRig(folder.root.string(), {}, error).has_value(), "[lt-hit-value]");
+        CHECK_MESSAGE(error.find("a part is named 'none'") != std::string::npos, "[lt-hit-value] " << error);
+    }
 }

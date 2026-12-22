@@ -131,6 +131,11 @@ void AddToStash(PlayerSave& save, const world::CarriedItem& item);
 // list is what the player has now. Only a game that took the carried items is settled (sim::EntryRules).
 void SettleSoloGame(PlayerSave& save, std::span<const world::CarriedItem> now, std::uint64_t deaths);
 
+// A single player's round that failed, or was given up (pvp-extraction-loop declaration 2.3): one more game and its
+// deaths; the carried list stays what the player entered with. Not so at a Match: there the items were handed in, and a
+// failed round is settled with none (SettleMultiGame).
+void FailSoloGame(PlayerSave& save, std::uint64_t deaths);
+
 // The Match's first receipt of a multiplayer entry (save-loadout declaration 6.3 point 4, 6.7): the carried list is
 // in the Match now (empty here), the entries of entered it refused (RefusedEntry::index, in pre-order as StashRefused;
 // one outside entered is no entry) go to the stash with their state and what is inside them, one more game, and the entry's receipt is written (when the save's entry is

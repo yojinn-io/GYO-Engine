@@ -340,6 +340,11 @@ void SettleSoloGame(PlayerSave& save, const std::span<const world::CarriedItem> 
     save.carried.assign(now.begin(), now.end());
 }
 
+void FailSoloGame(PlayerSave& save, const std::uint64_t deaths) {
+    ++save.record.games;
+    save.record.deaths += deaths;
+}
+
 void TakeReceipt(PlayerSave& save, const std::uint64_t request, const std::span<const world::CarriedItem> entered,
                  const std::span<const world::RefusedEntry> refused) {
     StashAll(save, SplitRefused(entered, RefusedOf(entered, refused)).refused);

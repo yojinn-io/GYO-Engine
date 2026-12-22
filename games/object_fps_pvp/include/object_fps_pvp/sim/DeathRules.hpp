@@ -14,19 +14,27 @@ enum class ItemsOnDeath : std::uint8_t {
     Corpse,  // "corpse": they go to a corpse left where the player died
 };
 
+// What follows a player's death, after the seconds its rules give (the death rules' after_death).
+enum class AfterDeath : std::uint8_t {
+    Respawn,  // "respawn": the player reappears
+    End,      // "end": the player's game ends, failed (world/RoundEnd.hpp)
+};
+
 // What follows a player's death (rules/death_rules.json and the stages' own, version 2; rule kind "death", required;
-// inventory-i1 declaration 2.6, inventory-i4-death declaration 4.1): after_death holds one way, and the game knows
-// one, respawn after seconds; items says where the items go at a death:
+// inventory-i1 declaration 2.6, inventory-i4-death declaration 4.1): after_death holds one way, respawn or
+// end, after seconds; items says where the items go at a death:
 //
 //   { "version": 2, "after_death": { "respawn": { "seconds": 3 } }, "items": { "on_death": "keep" } }
+//   { "version": 2, "after_death": { "end": { "seconds": 3 } }, "items": { "on_death": "corpse" } }
 struct DeathRules final {
-    double respawnSeconds = 0.0;
+    AfterDeath after = AfterDeath::Respawn;
+    double afterSeconds = 0.0;
     ItemsOnDeath onDeath = ItemsOnDeath::Keep;
     friend bool operator==(const DeathRules&, const DeathRules&) = default;
 };
 
 // Reads the death rules. nullopt with error: not version 2, a member it does not know (at the top or in items),
-// after_death not an object or naming no way or more than one, a way the game does not know, respawn's seconds not a
+// after_death not an object or naming no way or more than one, a way the game does not know, the way's seconds not a
 // finite positive number, or items missing, on_death missing or a value it does not know.
 [[nodiscard]] std::optional<DeathRules> ParseDeathRules(std::string_view text, std::string& error);
 
