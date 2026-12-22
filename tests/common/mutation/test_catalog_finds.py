@@ -6,7 +6,7 @@ import json
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 import catalog_finds
@@ -174,7 +174,7 @@ class Main(unittest.TestCase):
         self.write("m/x_mutations.json", catalog(mutant("a")).encode())
         self.commit()
         status, out = self.run_main()
-        self.assertEqual(status, 1)
+        self.assertEqual(status, catalog_finds.VERDICT)
         self.assertIn("m/x_mutations.json", out)
         self.assertIn("find is in src/a.cpp 0 times", out)
 
@@ -187,7 +187,7 @@ class Main(unittest.TestCase):
         self.write("src/a.cpp", b"return 2;\n")
         self.assertEqual(self.run_main()[0], 0)
         self.commit()
-        self.assertEqual(self.run_main()[0], 1)
+        self.assertEqual(self.run_main()[0], catalog_finds.VERDICT)
 
     def test_a_file_that_is_not_utf8_at_the_commit_is_named(self):
         self.write("src/a.cpp", b"return 1;\n")
@@ -195,7 +195,7 @@ class Main(unittest.TestCase):
         self.write("m/x_mutations.json", catalog(mutant("a"), mutant("l", file="src/latin.cpp")).encode())
         self.commit()
         status, out = self.run_main()
-        self.assertEqual(status, 1)
+        self.assertEqual(status, catalog_finds.VERDICT)
         self.assertIn("src/latin.cpp is not UTF-8", out)
         self.assertNotIn(" a:", out)
 
@@ -205,7 +205,7 @@ class Main(unittest.TestCase):
         self.write("docs/architecture/v2/scripts/net_mutations.json", catalog(mutant("a")).encode())
         self.commit()
         status, out = self.run_main()
-        self.assertEqual(status, 1, out)
+        self.assertEqual(status, catalog_finds.VERDICT, out)
         self.assertIn("docs/architecture/v2/scripts/net_mutations.json  a:", out)
 
     def test_the_commit_option_names_the_commit_checked(self):
@@ -214,9 +214,29 @@ class Main(unittest.TestCase):
         self.commit()
         self.write("src/a.cpp", b"return 2;\n")
         self.commit()
-        self.assertEqual(self.run_main()[0], 1)
+        self.assertEqual(self.run_main()[0], catalog_finds.VERDICT)
         status, out = self.run_main("--commit", "HEAD~1")
         self.assertEqual(status, 0, out)
+
+    def test_the_tree_option_checks_a_tree_no_commit_holds(self):
+        # The merge step checks the tree a merge would make (git merge-tree --write-tree) before any commit has it.
+        self.write("src/a.cpp", b"return 1;\n")
+        self.write("m/x_mutations.json", catalog(mutant("a")).encode())
+        self.commit()
+        self.write("src/a.cpp", b"return 2;\n")
+        self.commit()
+        before = subprocess.run(["git", "-C", str(self.root), "rev-parse", "HEAD~1^{tree}"], check=True,
+                                capture_output=True, text=True).stdout.strip()
+        status, out = self.run_main("--tree", before)
+        self.assertEqual(status, 0, out)
+        self.assertIn(f"checked at tree {before}:", out)
+        status, out = self.run_main("--tree", "HEAD")
+        self.assertEqual(status, catalog_finds.VERDICT, out)
+        self.assertIn("failures at tree ", out)
+
+    def test_a_git_error_is_an_error_not_a_verdict(self):
+        with self.assertRaises(subprocess.CalledProcessError), redirect_stderr(io.StringIO()):
+            self.run_main("--commit", "no-such-revision")
 
     def test_an_untracked_catalog_is_not_read(self):
         self.write("src/a.cpp", b"return 1;\n")

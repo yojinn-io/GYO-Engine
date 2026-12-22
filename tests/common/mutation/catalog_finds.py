@@ -15,8 +15,11 @@ and the CI gate requires its success; CTest also runs it as mutation.catalogs_at
 ctest -L cpu reports a stale find before a push. It is not a test_*.py module, so no unittest discover of a mutant's
 command loads it.
 
-Usage: python3 -B tests/common/mutation/catalog_finds.py [--commit REV]
-Exit status: 0 when every entry applies, 1 otherwise.
+Usage: python3 -B tests/common/mutation/catalog_finds.py [--commit REV | --tree TREE]
+--tree checks a tree no commit holds yet: tools/merge_step.py catalogs gives it the tree git merge-tree writes, so
+the merge step sees an entry that each side's own merge commit passes but their merge strands.
+Exit status: 0 when every entry applies, 3 (a verdict) when one does not; anything else is an error of the check
+(1 for an unexpected one, such as a git failure; 2 for wrong arguments), never a verdict.
 """
 import argparse
 import dataclasses
@@ -29,6 +32,8 @@ import find_replace
 
 # The fields the runner reads to apply an entry (run_mutations.py, authority_scan/run_mutations.py).
 FIELDS = ("file", "find", "replace")
+# A verdict, as tools/merge_step.py's: an uncaught error exits 1 and must not read as one.
+VERDICT = 3
 
 
 @dataclasses.dataclass(frozen=True)
@@ -122,8 +127,8 @@ def texts_at(commit, paths, root):
         return texts, frozenset(not_utf8)
 
 
-def report(failures, commit):
-    lines = [f"{len(failures)} failures at {commit}: mutation catalog entries the runner cannot apply "
+def report(failures, where):
+    lines = [f"{len(failures)} failures at {where}: mutation catalog entries the runner cannot apply "
              f"(find_replace.mutate), or catalogs it cannot read:"]
     lines += [f"  {f.catalog}:  {f.reason}" if f.mutant is None else f"  {f.catalog}  {f.mutant}:  {f.reason}"
               for f in failures]
@@ -134,20 +139,27 @@ def report(failures, commit):
 
 def main(argv=None, root=catalogs.REPOSITORY):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--commit", default="HEAD")
+    where = parser.add_mutually_exclusive_group()
+    where.add_argument("--commit", default="HEAD")
+    where.add_argument("--tree")
     args = parser.parse_args(argv)
-    commit = catalogs.git("rev-parse", "--verify", f"{args.commit}^{{commit}}", root=root)
-    present = {p for p in catalogs.git("ls-tree", "-r", "-z", "--name-only", commit, root=root).split("\0") if p}
-    texts, not_utf8 = texts_at(commit, sorted(p for p in present if catalogs.is_catalog(p)), root)
+    if args.tree is None:
+        treeish = catalogs.git("rev-parse", "--verify", f"{args.commit}^{{commit}}", root=root)
+        label = treeish
+    else:
+        treeish = catalogs.git("rev-parse", "--verify", f"{args.tree}^{{tree}}", root=root)
+        label = f"tree {treeish}"
+    present = {p for p in catalogs.git("ls-tree", "-r", "-z", "--name-only", treeish, root=root).split("\0") if p}
+    texts, not_utf8 = texts_at(treeish, sorted(p for p in present if catalogs.is_catalog(p)), root)
 
     def read(paths):
-        contents, bad = texts_at(commit, sorted(paths), root)
+        contents, bad = texts_at(treeish, sorted(paths), root)
         return Read({p: text.encode("utf-8") for p, text in contents.items()}, bad)
     result = check(texts, read, present, not_utf8)
     if result.failures:
-        print(report(result.failures, commit))
-    print(f"checked at {commit}: {result.catalogs} catalogs, {result.entries} entries, {result.files} files")
-    return 1 if result.failures else 0
+        print(report(result.failures, label))
+    print(f"checked at {label}: {result.catalogs} catalogs, {result.entries} entries, {result.files} files")
+    return VERDICT if result.failures else 0
 
 
 if __name__ == "__main__":

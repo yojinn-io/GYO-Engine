@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Mutants of the clauses of harness-catalog-find-check-declaration (v8-arch-gyo2-harness-catalog-find-check): catalog_finds.py, the check that every catalog entry applies at HEAD, and the cross-platform.yml job that runs it on every event, whose result the CI gate requires. Each is killed by a unit test (test_catalog_finds.py, test_workflow_gates.py), never by mutation.catalogs_at_head (declaration 10.1.1 (b)). Each changes the file's size; run with -B.",
+  "description": "Mutants of the clauses of harness-catalog-find-check-declaration (v8-arch-gyo2-harness-catalog-find-check): catalog_finds.py, the check that every catalog entry applies at HEAD, the cross-platform.yml job that runs it on every event, whose result the CI gate requires, and tools/merge_step.py catalogs, which runs it on the tree a merge would make. Each is killed by a unit test (test_catalog_finds.py, test_workflow_gates.py, test_merge_step.py), never by mutation.catalogs_at_head (declaration 10.1.1 (b)). Each changes the file's size; run with -B.",
   "mutants": [
     {
       "id": "cf-stale-ignored",
@@ -164,7 +164,7 @@
         "harness-catalog-find-check-declaration 10.1.1"
       ],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "    def read(paths):\n        contents, bad = texts_at(commit, sorted(paths), root)\n        return Read({p: text.encode(\"utf-8\") for p, text in contents.items()}, bad)\n",
+      "find": "    def read(paths):\n        contents, bad = texts_at(treeish, sorted(paths), root)\n        return Read({p: text.encode(\"utf-8\") for p, text in contents.items()}, bad)\n",
       "replace": "    def read(paths):\n        return Read({p: (root / p).read_bytes() for p in paths if (root / p).exists()}, set())\n",
       "expect": "(?:FAIL|ERROR): (?:test_the_working_tree_is_not_read)",
       "command": [
@@ -275,8 +275,8 @@
         "harness-catalog-find-check-declaration 6"
       ],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "    texts, not_utf8 = texts_at(commit, sorted(p for p in present if catalogs.is_catalog(p)), root)\n",
-      "replace": "    texts, not_utf8 = texts_at(commit, sorted(p for p in present if catalogs.is_catalog(p) and not p.startswith(\"docs/\")), root)\n",
+      "find": "    texts, not_utf8 = texts_at(treeish, sorted(p for p in present if catalogs.is_catalog(p)), root)\n",
+      "replace": "    texts, not_utf8 = texts_at(treeish, sorted(p for p in present if catalogs.is_catalog(p) and not p.startswith(\"docs/\")), root)\n",
       "expect": "(?:FAIL|ERROR): (?:test_a_catalog_anywhere_in_the_tree_is_checked)",
       "command": [
         "{python}",
@@ -297,8 +297,8 @@
         "harness-catalog-find-check-declaration 9"
       ],
       "file": "tests/common/mutation/catalog_finds.py",
-      "find": "    commit = catalogs.git(\"rev-parse\", \"--verify\", f\"{args.commit}^{{commit}}\", root=root)\n",
-      "replace": "    commit = catalogs.git(\"rev-parse\", \"--verify\", \"HEAD^{commit}\", root=root)\n",
+      "find": "        treeish = catalogs.git(\"rev-parse\", \"--verify\", f\"{args.commit}^{{commit}}\", root=root)\n",
+      "replace": "        treeish = catalogs.git(\"rev-parse\", \"--verify\", \"HEAD^{commit}\", root=root)\n",
       "expect": "(?:FAIL|ERROR): (?:test_the_commit_option_names_the_commit_checked)",
       "command": [
         "{python}",
@@ -310,6 +310,50 @@
         "tests/common/mutation",
         "-p",
         "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-tree-ignored",
+      "what": "--tree is ignored and HEAD's tree is checked",
+      "guards": [
+        "harness-catalog-find-check-declaration 10.6"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "        treeish = catalogs.git(\"rev-parse\", \"--verify\", f\"{args.tree}^{{tree}}\", root=root)\n",
+      "replace": "        treeish = catalogs.git(\"rev-parse\", \"--verify\", \"HEAD^{tree}\", root=root)\n",
+      "expect": "(?:FAIL|ERROR): (?:test_the_tree_option_checks_a_tree_no_commit_holds)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/mutation",
+        "-p",
+        "test_catalog_finds.py"
+      ]
+    },
+    {
+      "id": "cf-verdict-is-one",
+      "what": "a stale find exits 1, as an uncaught error does",
+      "guards": [
+        "harness-catalog-find-check-declaration 10.6"
+      ],
+      "file": "tests/common/mutation/catalog_finds.py",
+      "find": "VERDICT = 3\n",
+      "replace": "VERDICT = 1\n",
+      "expect": "(?:FAIL|ERROR): (?:test_a_merge_that_strands_a_find_is_a_verdict_though_each_side_passed)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_merge_step.py"
       ]
     },
     {
@@ -541,6 +585,72 @@
         "tests/common/ci",
         "-p",
         "test_workflow_gates.py"
+      ]
+    },
+    {
+      "id": "ms-catalogs-head-only",
+      "what": "the merge step checks the head, not the tree the merge would make",
+      "guards": [
+        "harness-catalog-find-check-declaration 10.6"
+      ],
+      "file": "tools/merge_step.py",
+      "find": "                            \"--tree\", tree], cwd=root, capture_output=True, text=True)\n",
+      "replace": "                            \"--commit\", arguments.head], cwd=root, capture_output=True, text=True)\n",
+      "expect": "(?:FAIL|ERROR): (?:test_a_merge_that_strands_a_find_is_a_verdict_though_each_side_passed)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_merge_step.py"
+      ]
+    },
+    {
+      "id": "ms-catalogs-error-is-verdict",
+      "what": "the merge step reads a check that cannot run as a stale find",
+      "guards": [
+        "harness-catalog-find-check-declaration 10.6"
+      ],
+      "file": "tools/merge_step.py",
+      "find": "    return check.returncode if check.returncode in (0, VERDICT) else 1\n",
+      "replace": "    return VERDICT if check.returncode else 0\n",
+      "expect": "(?:FAIL|ERROR): (?:test_a_check_that_cannot_run_is_an_error_not_a_verdict)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_merge_step.py"
+      ]
+    },
+    {
+      "id": "ms-catalogs-conflict-passes",
+      "what": "the merge step passes a head that does not merge cleanly",
+      "guards": [
+        "harness-catalog-find-check-declaration 10.6"
+      ],
+      "file": "tools/merge_step.py",
+      "find": "        print(f\"catalogs: {arguments.head} does not merge cleanly into {arguments.base}\", file=sys.stderr)\n        return 1\n",
+      "replace": "        print(f\"catalogs: {arguments.head} does not merge cleanly into {arguments.base}\", file=sys.stderr)\n        return 0\n",
+      "expect": "(?:FAIL|ERROR): (?:test_a_head_that_does_not_merge_cleanly_is_an_error_not_a_verdict)",
+      "command": [
+        "{python}",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tests/common/ci",
+        "-p",
+        "test_merge_step.py"
       ]
     }
   ]

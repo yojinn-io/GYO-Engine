@@ -249,5 +249,68 @@ class ColdStoreTests(unittest.TestCase):
         self.assertEqual("move v8-x v8-y", (repo.root / "called").read_text())
 
 
+
+class CatalogsTests(unittest.TestCase):
+    """Whether every catalog entry's find is there once in the tree the merge would make (card-flow 5.2)."""
+
+    CHECK = ("catalog_finds.py", "catalogs.py", "find_replace.py")
+
+    def setUp(self):
+        self.repo = Repository()
+        self.addCleanup(self.repo.close)
+
+    def install(self, names=CHECK):
+        # The step runs the target repository's own check, as cold-store runs its own store. Copied untracked, after
+        # the branches are made, so no commit carries it and switching branches does not take it away.
+        folder = self.repo.root / "tests" / "common" / "mutation"
+        folder.mkdir(parents=True, exist_ok=True)
+        for name in names:
+            shutil.copy(ROOT / "tests" / "common" / "mutation" / name, folder / name)
+        return folder / "catalog_finds.py"
+
+    def catalogs(self, head):
+        output, errors = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+            code = merge_step.main(["--root", str(self.repo.root), "catalogs", "--base", "master", "--head", head])
+        return code, output.getvalue() + errors.getvalue()
+
+    def entry(self, find):
+        return json.dumps({"mutants": [{"id": "e", "file": "src/a.cpp", "find": find, "replace": "x",
+                                        "expect": "FAIL: y"}]})
+
+    def test_a_merge_that_strands_a_find_is_a_verdict_though_each_side_passed(self):
+        # The code change branches off before a documentation-only change adds an entry on the line it rewrites:
+        # each pull request's own merge commit passes, the merge of both does not.
+        code = self.repo.branch_with({"src/a.cpp": "int a; // x\n"}, name="code")
+        self.repo.merge(20, {"docs/scripts/x_mutations.json": self.entry("int a;\n")})
+        check = self.install()
+        for side in ("master", code):
+            alone = subprocess.run([sys.executable, "-B", str(check), "--commit", side], capture_output=True, text=True)
+            self.assertEqual(0, alone.returncode, alone.stdout + alone.stderr)
+        status, output = self.catalogs(code)
+        self.assertEqual(merge_step.VERDICT, status, output)
+        self.assertIn("docs/scripts/x_mutations.json  e:  find is in src/a.cpp 0 times, not once", output)
+
+    def test_a_merge_with_every_find_once_passes(self):
+        code = self.repo.branch_with({"src/b.cpp": "int b;\n"}, name="code")
+        self.repo.merge(20, {"docs/scripts/x_mutations.json": self.entry("int a;\n")})
+        self.install()
+        status, output = self.catalogs(code)
+        self.assertEqual(0, status, output)
+        self.assertIn("checked at tree ", output)
+        self.assertIn("2 catalogs, 3 entries", output)
+
+    def test_a_head_that_does_not_merge_cleanly_is_an_error_not_a_verdict(self):
+        code = self.repo.branch_with({"src/a.cpp": "int b;\n"}, name="code")
+        self.repo.merge(20, {"src/a.cpp": "int c;\n"})
+        self.install()
+        self.assertEqual(1, self.catalogs(code)[0])
+
+    def test_a_check_that_cannot_run_is_an_error_not_a_verdict(self):
+        code = self.repo.branch_with({"src/b.cpp": "int b;\n"}, name="code")
+        self.install(names=("catalog_finds.py", "find_replace.py"))
+        self.assertEqual(1, self.catalogs(code)[0])
+
+
 if __name__ == "__main__":
     unittest.main()
