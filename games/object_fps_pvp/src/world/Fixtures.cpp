@@ -39,6 +39,7 @@ void HashValue(K::Hasher& h, const MerchantStand& v) {
 }
 void HashValue(K::Hasher& h, const StashChest& v) { HashValue(h, v.shape); }
 void HashValue(K::Hasher& h, const DeployGate& v) { HashValue(h, v.shape); }
+void HashValue(K::Hasher& h, const ExtractPoint& v) { HashValue(h, v.shape); }
 void HashValue(K::Hasher& h, const DeployCutscene& v) { HashValue(h, v.timeline); }
 void HashValue(K::Hasher& h, const DeployState& v) {
     HashValue(h, v.ready);
@@ -141,6 +142,15 @@ std::optional<SceneData> ReadStash(const Json::ObjectView& data, const ItemTable
         data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach"}, "a stash chest");
         const FixtureData read = ReadFixture(data);
         return FixtureObject("gyo.object_fps_pvp.stash/1", read, StashChest{read.shape});
+    });
+}
+
+// An extraction point's data: the fixture's.
+std::optional<SceneData> ReadExtract(const Json::ObjectView& data, const ItemTables&, std::string& error) {
+    return Guarded(error, [&] {
+        data::OnlyMembers(data, {"at", "yaw", "size", "color", "reach"}, "an extraction point");
+        const FixtureData read = ReadFixture(data);
+        return FixtureObject("gyo.object_fps_pvp.extract/1", read, ExtractPoint{read.shape});
     });
 }
 
@@ -262,6 +272,15 @@ SceneKind DeployKind() {
         });
     };
     kind.readScene = &ReadDeploy;
+    return kind;
+}
+
+SceneKind ExtractsKind() {
+    SceneKind kind;
+    kind.name = kExtractsKind;
+    // Its component is JudgeRounds', which ends rounds on an arena without a point too (RegisterRoundEnd).
+    kind.build = [](O::WorldSetup&) {};
+    kind.readScene = &ReadExtract;
     return kind;
 }
 

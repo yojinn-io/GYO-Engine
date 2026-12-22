@@ -295,3 +295,8 @@ struct SDLWindowBetweenFrames final {
   - 3.4：遠征有下一段時，門的後續是換段而不是結算回大廳：等連著的人都出發、都好了，Match 在兩幀之間換成下一段的 World（`after_last: first` 的最後一段之後回第一段）；保留中的座位在換段時放掉，下一段只等換段當下連著的人。Client 知道 Match 現在的段不是自己的（`LegFollow::moveTo`，上一條）就在同一條連線上換（`LeaveOnEnd` 的換段分支；`v8-arch-gyo2-world-generation-gate` 修訂 2 換掉 `LegMovesOn`），帶著 `entry`：換到收「身上」的一段時照 3.4 上繳。過場照舊在舊 World 播；換段後由 loading 頁蓋住讀圖。
   - 3.7：跳轉表加「遊戲 → 遊戲（換段）」。
   - 出貨的「セーフハウス」遠征改成兩段：安全屋 → `kiriyu_extraction_250m`（場地 `training`：不讀不寫存檔）→ 安全屋。
+- 修訂 20（撤離與回程第 1 個 PR `v8-product-pvp-extraction-loop`，[宣告](../../../docs/architecture/target/v2/pvp-extraction-loop-declaration.zh-Hant.md)第 2 節；使用者 2026-12-22「照建議，同意新增 raid 場地，核准撤離與回程動工」）：
+  - 出貨的「セーフハウス」遠征第二段的場地由 `training` 改成新的 `raid`：收「身上」、死亡結束這一局、15 分鐘期限。取代 Q-E2-3 B 的「第二段改成 `field`」。
+  - 一局的結果是 `RoundResult`（撤離、失敗）。撤離點按 E 的那一步結算成撤離；死亡滿秒數、到期限還沒撤離是失敗，結算的清單是空的。`CarriedOut` 帶結果。
+  - 3.3：單人出發後進遠征的下一段（`ScreenChange::leg`），不再回單人房；沒有下一段才回單人房。撤離後照遠征回安全屋，失敗也回安全屋；存檔在那一刻寫，失敗時「身上」維持進場前的樣子。回到安全屋先顯示結果的彈框（`GamePage::Round`）。
+  - 3.3：單人暫停頁的按鈕依所在的段：有撤離點的地圖是「撤離せずに戻る」（算失敗）、安全屋是「部屋に戻る」、其餘照舊「撤退する」（寫檔、回主菜單）。

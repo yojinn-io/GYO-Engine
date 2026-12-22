@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "raid",
+  "rules": {
+    "death": "rules/death_raid.json",
+    "harm": "rules/harm_players.json",
+    "entry": "rules/entry_carried.json",
+    "time_limit": "rules/time_limit_raid.json"
+  }
+}

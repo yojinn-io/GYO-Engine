@@ -10,7 +10,10 @@
 //                                                the empty click's tick)
 //                       RemoveEmptyStacks        Match only: a stack a reload emptied is removed
 //   FixedUpdate/PostUpdate JudgeShots            Match only: the shot's ray, the hit, the damage, death
-//                       RespawnPlayers           Match only: the farthest free spawn after the respawn time
+//                       RespawnPlayers           Match only: the farthest free spawn after the respawn time, where the
+//                                                death rules respawn the dead
+//                       JudgeRounds              Match only: whose round is over (world/RoundEnd.hpp: extracted, or
+//                                                failed by its death or the time limit)
 //   Main/Update         LeaveOnRequest           Match only: each Client's LeaveMatch: its player departs (its items,
 //                                                then itself), its user has left the match, LeftMatch goes back
 //                       TakeHandIns              Match only: each Client's hand-in (world/CarriedWire.hpp): kept for
@@ -23,7 +26,8 @@
 //                                                made from (or the wait's time is over: the Match closes it)
 //                       ExpireVacantSeats        Match only: a vacant seat held for the seat rules' hold_seconds: its
 //                                                player departs, its user has left the match
-//                       EndLeg                   Match only: an EndRound for every player that has set off
+//                       EndLeg                   Match only: an EndRound for every player whose round is over
+//                                                (RoundOver, with its result), and for every player that has set off
 //                                                (DepartureRecord) once it is ready to go (kHoldReadyToGo; together:
 //                                                all of them at once), and once the leg has ended (LegEnd) for every
 //                                                player there without a record (each step: one seated later too);
@@ -31,7 +35,8 @@
 //                                                next leg is due (the program builds the World again on it)
 //                       SettleRounds             Match only: each EndRound: the player's items to its Client
 //                                                (CarriedOut), then the player and its items are gone (one in a vacant
-//                                                seat departs, nothing sent)
+//                                                seat departs, nothing sent); a failed one's items are not sent and
+//                                                stay as the death rules say (LeaveAsDead, after it)
 //                       ControlOwnPlayer         Client only: PeerControls and PlayerInput on the player it owns
 //                       TellWorldLeg             Match only: each Peer that connects is told this World's leg
 //                                                (WorldLeg, connection-scoped)
@@ -262,7 +267,7 @@ struct PendingHandIn final {
 // vacant seats (disconnect-keep-seat declaration 4.2), by user: a player nobody controls, kept for the seat rules'
 // hold_seconds (ExpireVacantSeats), taken over by a connection of its user (with waitForHandIn, once its hand-in names
 // the player's entry: TakeHandIns). And the players that leave as dead (their users left the match by themselves:
-// LeaveOnRequest, HandInDesk::Answer), for LeaveAsDead, which takes each in the frame it is noted (one seated in that
+// LeaveOnRequest, HandInDesk::Answer; or their rounds failed: SettleRounds), for LeaveAsDead, which takes each in the frame it is noted (one seated in that
 // frame, in the next).
 struct SeatedPlayers final {
     static constexpr bool kInSummary = false;
