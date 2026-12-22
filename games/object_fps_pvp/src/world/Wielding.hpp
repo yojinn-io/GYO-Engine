@@ -69,6 +69,16 @@ inline void BeginChange(ActiveItem& active, const std::uint32_t to, const std::u
     if (inHand != 0) StopReload(timings, inHand);
 }
 
+// The weapons of a player moved between its slots: the hand goes with them (pvp-inventory-ui-layout declaration 11.9).
+// Only the numbers of the slots change, so a hide or a draw under way goes on; what begins or carries on a change is
+// SwitchWeapons alone. nowIn: the slot the weapon that was in a slot is in now (the slot itself: it is in no weapon slot
+// of the player any more, or none was in it).
+template <class NowIn>
+void FollowWeapons(ActiveItem& active, const NowIn& nowIn) {
+    active.slot = nowIn(active.slot);
+    active.target = nowIn(active.target);
+}
+
 // The stacks a player carries of a caliber, in the one order items are put in and taken from (ItemTree::Places: the
 // character's slots, then the worn containers'; inventory-i4-move declaration 4.8, the user's Q1 B): what a reload of a
 // weapon of that caliber takes from. Stacks: any source of Stack.

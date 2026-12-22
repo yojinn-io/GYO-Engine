@@ -17,6 +17,7 @@
 #include "engine/transform/Transform.hpp"
 
 #include <cmath>
+#include <algorithm>
 #include <optional>
 #include <utility>
 
@@ -123,9 +124,10 @@ TEST_CASE("world: item requests: a stack moved onto a stack of the same item add
     CHECK(match.CountOf(fifty) == 60U);
     CHECK(match.CountOf(thirty) == 20U);
     CHECK_MESSAGE(match.World().Get<PW::ItemIn>(thirty)->slot == kPocket1 + 1, "[pvp-i4m-merge] the rest where it was");
-    // Onto a full stack: nothing fits.
+    // Onto a full stack: nothing fits, the two change places.
     result = match.Ask(player, Move(thirty, player, kPocket1));
-    CHECK_MESSAGE(result.refused == PW::ItemRefusal::SlotTaken, "[pvp-i4m-merge] onto a full stack: SlotTaken");
+    CHECK_MESSAGE((!result.refused && match.InSlot(player, kPocket1) == thirty && match.InSlot(player, kPocket1 + 1) == fifty), "[pvp-swap] stacks of the same item");
+    CHECK_MESSAGE((match.CountOf(fifty) == 60U && match.CountOf(thirty) == 20U), "[pvp-swap] their counts as they were");
     // All of it fits: the source goes.
     const K::EntityId pack = match.InSlot(player, kBackpack);
     REQUIRE(!match.Ask(player, Split(fifty, pack, 1, 30)).refused);
@@ -192,8 +194,9 @@ TEST_CASE("world: item requests: each refusal says what happened, and nothing mo
     CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 19)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-i4m-refuse] NoSuchSlot: past the pack's eighteen");
     CHECK_MESSAGE(match.Ask(player, Move(nails, gun, 1)).refused == PW::ItemRefusal::NoSuchSlot, "[pvp-i4m-refuse] NoSuchSlot: a gun holds nothing");
     CHECK_MESSAGE(match.Ask(player, Move(nails, player, kPrimary)).refused == PW::ItemRefusal::WrongKind, "[pvp-i4m-refuse] WrongKind");
+    CHECK_MESSAGE(match.Ask(player, Move(gun, player, kPocket1)).refused == PW::ItemRefusal::SlotTaken,
+                  "[pvp-i4m-refuse] SlotTaken: the nails there do not go in the gun's slot");
     CHECK_MESSAGE(match.Ask(player, Move(gun, pack, 1)).refused == std::nullopt, "the gun into the pack");
-    CHECK_MESSAGE(match.Ask(player, Move(nails, pack, 1)).refused == PW::ItemRefusal::SlotTaken, "[pvp-i4m-refuse] SlotTaken: the gun is there");
     // Dead, with no respawn to come (it would be alive again before the step).
     match.World().GetMut<PW::PlayerCombat>(player)->life = sim::LifeState::Dead;
     match.World().GetMut<PW::PlayerCombat>(player)->respawnTick = ~std::uint64_t{0};
@@ -405,6 +408,77 @@ TEST_CASE("world: item requests: a weapon put in a weapon slot empty-handed is t
     REQUIRE(!match.Ask(player, Move(nailer, player, kPrimary)).refused);
     settle();
     CHECK_MESSAGE((hand().slot == kPrimary + 1 && !hand().Changing()), "[pvp-weapon-put-armed] the AK stays in hand");
+}
+
+// The user's decision (pvp-inventory-ui-layout declaration 11.9): an item put on another changes places with it, as worn
+// equipment is replaced; the hand goes with the weapon it holds.
+TEST_CASE("world: item requests: a weapon put on another changes places with it: the hand goes with its weapon; one put in the place of the weapon in hand is taken out") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 12, 0), Entry("patchwood_ak", "secondary", 30, 0),
+                                               Entry("nailer_v2", "pocket_1", 5, 0)});
+    const K::EntityId nailer = match.InSlot(player, kPrimary);
+    const K::EntityId ak = match.InSlot(player, kPrimary + 1);
+    const K::EntityId spare = match.InSlot(player, kPocket1);
+    const auto hand = [&]() -> PW::ActiveItem& { return *match.World().GetMut<PW::ActiveItem>(player); };
+    // What the player holds, each once.
+    const auto all = [&] {
+        const PW::HeldItems& held = *match.World().Get<PW::HeldItems>(player);
+        std::vector<K::EntityId> ids(held.begin(), held.end());
+        std::sort(ids.begin(), ids.end());
+        return ids;
+    };
+    const std::vector<K::EntityId> before = all();
+    REQUIRE(before.size() == 3);
+    // In hand, while it reloads and is drawn: the Nailer changes places with the AK, all of it going on.
+    const std::uint64_t now = TickOf(match.World());
+    hand() = PW::ActiveItem{kPrimary, kPrimary, now, now + 500};
+    match.World().GetMut<PW::WeaponTiming>(nailer)->reloadEndTick = now + 1000;
+    match.World().GetMut<PW::WeaponTiming>(nailer)->nextShotTick = now + 900;
+    REQUIRE_MESSAGE(!match.Ask(player, Move(nailer, player, kPrimary + 1)).refused, "[pvp-swap]");
+    CHECK_MESSAGE((match.InSlot(player, kPrimary) == ak && match.InSlot(player, kPrimary + 1) == nailer), "[pvp-swap] each in the other's slot");
+    CHECK_MESSAGE(all() == before, "[pvp-swap] the same items, none more, none less");
+    CHECK_MESSAGE((match.World().Get<PW::Magazine>(nailer)->rounds == 12U && match.World().Get<PW::Magazine>(ak)->rounds == 30U), "[pvp-swap] each its rounds");
+    CHECK_MESSAGE(hand() == (PW::ActiveItem{kPrimary + 1, kPrimary + 1, now, now + 500}), "[pvp-swap-hand] still the Nailer, its draw going on");
+    const PW::WeaponTiming& timing = *match.World().Get<PW::WeaponTiming>(nailer);
+    CHECK_MESSAGE((timing.reloadEndTick == now + 1000 && timing.nextShotTick == now + 900), "[pvp-swap-reload] its reload and its cooldown going on");
+    // The change under way to the AK goes on to it.
+    hand() = PW::ActiveItem{kPrimary + 1, kPrimary, TickOf(match.World()), 0};
+    REQUIRE(!match.Ask(player, Move(ak, player, kPrimary + 1)).refused);
+    match.Run(static_cast<int>(sim::TicksFor(2.0, static_cast<std::uint64_t>(kStep))));
+    CHECK_MESSAGE((hand().slot == kPrimary + 1 && match.InSlot(player, kPrimary + 1) == ak), "[pvp-swap-target] the AK, where it is now");
+    // The pocket's Nailer in the place of the AK in hand: in hand, over its draw.
+    const std::uint64_t asked = TickOf(match.World());
+    REQUIRE(!match.Ask(player, Move(spare, player, kPrimary + 1)).refused);
+    CHECK_MESSAGE((match.InSlot(player, kPrimary + 1) == spare && match.InSlot(player, kPocket1) == ak), "[pvp-swap] with a pocket's");
+    CHECK_MESSAGE((hand().slot == kPrimary + 1 && !hand().Changing() && hand().readyTick > asked), "[pvp-swap-draw] taken out: " << hand().readyTick);
+    CHECK_MESSAGE(all() == before, "[pvp-swap] the same items");
+    // To a free weapon slot: the hand goes with it too. Empty-handed, weapons that change slots stay put away.
+    REQUIRE(!match.Ask(player, Drop(nailer)).refused);
+    REQUIRE(!match.Ask(player, Move(spare, player, kPrimary)).refused);
+    CHECK_MESSAGE((hand().slot == kPrimary && !hand().Changing()), "[pvp-swap-hand] moved to the free weapon slot, still in hand");
+    hand() = PW::ActiveItem::Holding(0);
+    REQUIRE(!match.Ask(player, Move(spare, player, kPrimary + 1)).refused);
+    match.Run(5);
+    CHECK_MESSAGE(hand() == PW::ActiveItem::Holding(0), "[pvp-swap-empty] the hand stays empty");
+}
+
+TEST_CASE("world: item requests: a Match and a Client: two weapons change places, the own Client sees the same weapon in hand throughout") {
+    std::map<std::uint64_t, std::vector<PW::CarriedItem>> carried{{1, {Entry("nailer_v2", "primary", 12, 0), Entry("patchwood_ak", "secondary", 30, 0)}}};
+    Session session(1, 4, 0, ShippedContent(), {}, 60, std::nullopt, nullptr, Survival(), {}, carried, &WithItemDriver);
+    session.Frames(60);
+    const K::EntityId player = PlayerOf(session.Match(), 1);
+    REQUIRE(player != 0);
+    const K::EntityId gun = PW::ItemInSlot(session.Match(), player, kPrimary);
+    REQUIRE(session.Client(0).Get<PW::ActiveItem>(player)->slot == kPrimary);
+    session.Match().ResourceMut<PW::ItemInbox>()->Put(PW::ItemAsked{1, 0, 1, Move(gun, player, kPrimary + 1)});
+    int other = 0;
+    for (int i = 0; i < 60; ++i) {
+        session.Frame({std::nullopt});
+        const PW::ActiveItem now = *session.Client(0).Get<PW::ActiveItem>(player);
+        if (now.Changing() || PW::ItemInSlot(session.Client(0), player, now.slot) != gun) ++other;
+    }
+    CHECK_MESSAGE(session.Client(0).Get<PW::ActiveItem>(player)->slot == kPrimary + 1, "[pvp-swap-client] in its new slot");
+    CHECK_MESSAGE(other == 0, "[pvp-swap-client] frames with another weapon in hand, or a change: " << other);
 }
 
 // item-funnel-refactor declaration 4.3: SwitchWeapons alone writes a change, from the state it reads -- however the slot in

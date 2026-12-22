@@ -598,7 +598,8 @@ void TakeOut(ActiveItem& active, const std::uint32_t slot, const Wielded& weapon
 // respawn and PutCarried aside), so what the items' moves do to the hand follows from the state it reads:
 //   - a weapon picked up or put in a slot empty-handed (WeaponTaken, the step before): while the player is still
 //     empty-handed and the weapon is in one of its own slots that can wield it (not in a pocket or a container), a
-//     change to that slot begins as of the step it was taken;
+//     change to that slot begins as of the step it was taken; one put in the place of the weapon in hand is taken out
+//     over its draw. (A weapon moved from one weapon slot to another: MoveItems has the hand follow, FollowWeapons);
 //   - (a) no change under way and the slot in hand (not 0) holds no weapon any more: a change to the default weapon
 //     begins (nothing to put away: it ends at once, over the default weapon's draw);
 //   - (b) the weapon put away and the slot it goes to holds no weapon: the change ends where it began; when that slot
@@ -617,6 +618,10 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
         if (const auto found = picked.find(id); found != picked.end()) {
             for (const WeaponTaken* weapon : found->second) {
                 const ItemIn* in = items.Get<ItemIn>(weapon->item);
+                if (active.slot != 0 && !active.Changing() && in != nullptr && in->holder == id && in->slot == active.slot) {
+                    TakeOut(active, active.slot, *WeaponInSlot(*rules, held, items, id, active.slot), weapon->tick, step);
+                    continue;
+                }
                 if (active.slot != 0 || active.Changing() || in == nullptr || in->holder != id || !CanWield(*rules, in->slot)) continue;
                 // The default weapon in hand keeps its state on the player.
                 BeginChange(active, in->slot, weapon->tick, id, timings);

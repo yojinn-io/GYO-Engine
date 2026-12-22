@@ -140,14 +140,22 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
     }
     // Onto another item: a stack of the same item takes what fits, up to the item's stack.
     const bool merges = there->id != op.item && there->item.definition == from.item.definition && there->count && from.count;
-    if (!merges) return refuse(ItemRefusal::SlotTaken);
-    const std::uint32_t count = op.kind == ItemOpKind::Move ? *from.count : op.count;
-    // Both stacks are of one item the rules know: it stacks (merges said so).
-    const std::uint32_t most = *into.DefinitionOf(there->item)->stack;
-    const std::uint32_t added = std::min(count, most - std::min(most, *there->count));
-    if (added == 0) return refuse(ItemRefusal::SlotTaken);
-    plan.effect = MoveCount{op.item, there->id, added};
-    plan.left = count - added;
+    if (merges) {
+        const std::uint32_t count = op.kind == ItemOpKind::Move ? *from.count : op.count;
+        // Both stacks are of one item the rules know: it stacks (merges said so).
+        const std::uint32_t most = *into.DefinitionOf(there->item)->stack;
+        const std::uint32_t added = std::min(count, most - std::min(most, *there->count));
+        if (added != 0) {
+            plan.effect = MoveCount{op.item, there->id, added};
+            plan.left = count - added;
+            return plan;
+        }
+    }
+    // Nothing of it goes onto that item: moved whole, the two change places when that one goes where this one was (its
+    // place there is taken by this one alone).
+    const Placing back{there->item, there->id, into.HeightOf(there->id)};
+    if (op.kind != ItemOpKind::Move || CheckPlace(source, back, from.in, from.slot) != PlaceProblem::Taken) return refuse(ItemRefusal::SlotTaken);
+    plan.effect = SwapItems{op.item, there->id};
     return plan;
 }
 

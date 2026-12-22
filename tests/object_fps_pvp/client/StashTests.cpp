@@ -214,9 +214,13 @@ TEST_CASE("client: stash: taken out into a chosen slot, the item goes there whol
     REQUIRE_MESSAGE(!pocketed.refused, "[pvp-invui-gun-pocket] a weapon into a pocket");
     CHECK_MESSAGE(pocketed.save == SaveOf({Carried("nailer_v2", "pocket_1", 7)}, {}), "[pvp-invui-gun-pocket] with its rounds");
     CheckRefused(PC::TakeOutTo(rules, stashedGun, 0, character, "backpack"), stashedGun, PC::StashRefusalCode::WrongKind, "the Nailer into the backpack's slot");
-    // A pocket another box is in (the stash's box joins no stack this way).
-    const PC::PlayerSave taken = SaveOf({Carried("nail_ammo", "pocket_1", 0, 10)}, {{"nail_ammo", 0, 25}});
-    CheckRefused(PC::TakeOutTo(rules, taken, 0, character, "pocket_1"), taken, PC::StashRefusalCode::SlotTaken, "a pocket with a box in it");
+    // A pocket another box is in: it takes what fits. Full, or another item: it goes into the stash in the other's place.
+    const PC::PlayerSave taken = SaveOf({Carried("nail_ammo", "pocket_1", 0, 40)}, {{"nail_ammo", 0, 25}});
+    const PC::StashMove joined = PC::TakeOutTo(rules, taken, 0, character, "pocket_1");
+    CHECK_MESSAGE((joined.left == 5U && joined.save == SaveOf({Carried("nail_ammo", "pocket_1", 0, 60)}, {{"nail_ammo", 0, 5}})), "[pvp-swap-stash-merge]");
+    const PC::PlayerSave armed = SaveOf({Carried("nailer_v2", "primary", 7)}, {{"nail_ammo", 0, 25}, {"patchwood_ak", 30, 0}});
+    CHECK_MESSAGE(PC::TakeOutTo(rules, armed, 1, character, "primary").save == SaveOf({Carried("patchwood_ak", "primary", 30)}, {{"nail_ammo", 0, 25}, {"nailer_v2", 7, 0}}),
+                  "[pvp-swap-stash] a weapon worn replaced from the stash");
     // No such slot, no such holder.
     CheckRefused(PC::TakeOutTo(rules, taken, 0, character, "pocket_9"), taken, PC::StashRefusalCode::NoSuchSlot, "a slot the character has not");
     const std::vector<std::size_t> nowhere{5};
@@ -291,8 +295,17 @@ TEST_CASE("client: stash: a carried item moved to another carried slot goes ther
     const std::vector<std::size_t> gun{1};
     CheckRefused(PC::MoveCarried(rules, save, gun, character, "backpack"), save, PC::StashRefusalCode::WrongKind, "the Nailer into the backpack's slot",
                  PC::StashedItem{"nailer_v2", 7, 0});
-    CheckRefused(PC::MoveCarried(rules, save, packBox, character, "pocket_1"), save, PC::StashRefusalCode::SlotTaken, "a taken pocket",
-                 PC::StashedItem{"nail_ammo", 0, 10});
+    CheckRefused(PC::MoveCarried(rules, save, gun, character, "pocket_1"), save, PC::StashRefusalCode::SlotTaken, "a pocket whose box does not go in the Nailer's slot",
+                 PC::StashedItem{"nailer_v2", 7, 0});
+    // Onto a box with room: joined, the one emptied gone. Onto another item, each going where the other was: changed over.
+    CHECK_MESSAGE(PC::MoveCarried(rules, save, packBox, character, "pocket_1").save == SaveOf({Carried("nail_ammo", "pocket_1", 0, 50), nailer, emptied}, {}),
+                  "[pvp-swap-stash-merge] a carried box onto another");
+    PW::CarriedItem armed = pack;
+    armed.contents = {Carried("patchwood_ak", "pack_1", 30)};
+    PW::CarriedItem changed = pack;
+    changed.contents = {Carried("nailer_v2", "pack_1", 7)};
+    CHECK_MESSAGE(PC::MoveCarried(rules, SaveOf({nailer, armed}, {}), std::vector<std::size_t>{1, 0}, character, "primary").save ==
+                      SaveOf({Carried("patchwood_ak", "primary", 30), changed}, {}), "[pvp-swap-stash] carried weapons changed over");
     CheckRefused(PC::MoveCarried(rules, save, inPack, inPack, "pack_2"), save, PC::StashRefusalCode::Cycle, "the pack into itself",
                  PC::StashedItem{"pack_basic", 0, 0, pack.contents});
     const std::vector<std::size_t> nowhere{7};

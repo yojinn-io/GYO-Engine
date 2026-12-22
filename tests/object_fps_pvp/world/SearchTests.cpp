@@ -317,6 +317,14 @@ TEST_CASE("world: search: what is revealed moves, splits and drops; what is not 
     REQUIRE(!match.Ask(player, Move(hidden, player, kPrimary)).refused);
     match.Run(static_cast<int>(sim::TicksFor(2.0, static_cast<std::uint64_t>(kStep))));
     CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->slot == kPrimary, "[pvp-weapon-put-searched] in hand");
+    // Another item of the pack put on one the player carries: that one goes into the pack, and the player knows of it.
+    const K::EntityId mine = match.InSlot(player, kPocket1 + 1);
+    const K::EntityId rifle = match.Put(*PW::FindItem(*match.World().Resource<PW::GameRules>(), "patchwood_ak"), bag, 4);
+    match.Run(2);
+    match.World().GetMut<PW::Revealed>(player)->Add(bag, rifle);
+    REQUIRE_MESSAGE(!match.Ask(player, Move(rifle, player, kPocket1 + 1)).refused, "[pvp-swap-searched]");
+    CHECK_MESSAGE((match.InSlot(player, kPocket1 + 1) == rifle && match.InSlot(bag, 4) == mine), "[pvp-swap-searched] each in the other's place");
+    CHECK_MESSAGE(match.RevealedTo(player).Has(bag, mine), "[pvp-swap-searched] what went into the pack is revealed");
 }
 
 TEST_CASE("world: search: what a player puts into the pack it searches is revealed to it, not to another searcher, whose search reveals it in turn; one item asked by two in one step goes to the smaller id") {
@@ -334,6 +342,15 @@ TEST_CASE("world: search: what a player puts into the pack it searches is reveal
     REQUIRE((match.SearchOf(a).next == 0U && match.SearchOf(b).next == 0U));
 
     const K::EntityId forty = match.InSlot(a, kPocket1);
+    // Both ask their own rifle onto one item of the pack in one step: the first has it, the other moves nothing.
+    const std::uint32_t rifle = *PW::FindItem(*match.World().Resource<PW::GameRules>(), "patchwood_ak");
+    const K::EntityId of[2] = {match.Put(rifle, a, kPocket1 + 1), match.Put(rifle, b, kPocket1 + 1)};
+    match.Run(2);
+    const std::vector<PW::ItemRequestResult> both = match.AskAll({{a, 9001, Move(of[0], bag, 1)}, {b, 9002, Move(of[1], bag, 1)}});
+    CHECK_MESSAGE((!both[0].refused && both[1].refused == PW::ItemRefusal::NotRevealed), "[pvp-swap-one-step] what is there now is not told to b");
+    CHECK_MESSAGE((match.InSlot(bag, 1) == of[0] && match.InSlot(a, kPocket1 + 1) == shared && match.InSlot(b, kPocket1 + 1) == of[1]), "[pvp-swap-one-step]");
+    REQUIRE(!match.Ask(a, Move(shared, bag, 1)).refused);
+    match.World().GetMut<PW::Revealed>(b)->Add(bag, shared);
     REQUIRE_FALSE_MESSAGE(match.Ask(a, Move(forty, bag, 4)).refused, "[pvp-i4s-put] a puts its nails into the pack");
     CHECK(match.World().Get<PW::ItemIn>(forty)->holder == bag);
     CHECK_MESSAGE(match.RevealedTo(a).Has(bag, forty), "[pvp-i4s-put-unrevealed] what a put is revealed to a");

@@ -310,10 +310,10 @@ struct ActiveItem final {
     friend bool operator==(const ActiveItem&, const ActiveItem&) = default;
 };
 
-// A player took a weapon at this step: picked it up, or put it in one of its own slots by a request (a decision
-// message: written by the authority's MoveItems, in ascending actor order). SwitchWeapons, the one writer of a change
-// of weapons, reads it the next step: an empty-handed player whose own slot then holds that weapon begins to take it
-// out, as of the step it was taken.
+// A player took a weapon at this step: picked it up, or put it in one of its weapon slots by a request, from anywhere but
+// another of them (a decision message: written by the authority's MoveItems, in ascending actor order). SwitchWeapons,
+// the one writer of a change of weapons, reads it the next step: an empty-handed player whose own slot then holds that
+// weapon begins to take it out, as of the step it was taken; in the slot in hand, it is taken out there.
 struct WeaponTaken final {
     K::EntityId actor = 0;
     K::EntityId item = 0;
