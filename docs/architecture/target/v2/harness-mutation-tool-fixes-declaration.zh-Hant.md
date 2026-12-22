@@ -200,8 +200,10 @@
 2. **放寬的面**
    - 測試目錄裡沒有 doctest 案例的 C++ helper 不再產生自動突變（重放裡 34 條）。它們是測試碼，和 Python 的 `test_helpers` 一致。它們改動時仍算「測試被改」，會選到靠它們的突變。
    - 改配執行檔之後，原本配對的執行檔不再跑那條突變。原配對在 49% 的檔上和人手清單不同。
+   - Q4 之後，改同名標頭不再選到其他目錄的突變（重放裡少選 916 條）。這些測試沒有 include 被改的那個檔。
+   - 退役 4 條帶 `guards` 的條目：`sel-reuse-reselected`、`sel-reuse-other-platform`、`sel-reuse-auto-test-ignored`、`sel-py-generated-reused-after-test-change`。它們守的是沿用，沿用已拿掉（第 11 節），行為變成一律重跑。
 3. **收緊的面**：第 5、6、9、10 條的結束碼從 0 變成非 0；沒有 `clean` 的結果不進快照（沿用已拿掉，第 11 節）。
-4. **由誰繼續守**：每條修法至少一條條款突變進 `runner_mutations.json`（估約 25 條，含 5 個測試缺口）；既有 141 條裡 `find` 受影響的跟著改，全份重跑。
+4. **由誰繼續守**：每條修法至少一條條款突變進 `runner_mutations.json`（估約 25 條，含 5 個測試缺口；實際新增 70 條，因為每個決定各配一條，審查又補了 15 條）；既有 141 條改 18 條、退役 4 條。新增與改過的 88 條在 Mac 重跑，其餘由 Linux 那次的選取決定。
 5. **證據**：`build/evidence/v8-arch-gyo2-harness-mutation-tool-fixes/`。
 
 ## 8. 步驟、驗證、停止條件
