@@ -184,7 +184,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 
 1. `python3 tools/merge_step.py rule-class --base origin/master --head <head>`（第 5.1 節）：結束碼 3 → 停，等使用者說「合併」；核對清單逐條判（收緊／跟著程式改寫／放寬），結果記在核准頁，有放寬的也停。
    - **突變清單 0 條過期**（`v8-arch-gyo2-harness-catalog-find-check` 修訂 8）：`python3 tools/merge_step.py catalogs --base origin/master --head <head>`，結束碼 3 → 停、退回卡片（第 5.2 節）。主會話自己的 PR 也跑。
-   - **突變都有分類**：`python3 tools/merge_step.py unclassified --branch <PR 的分支>`（只列出、不擋）。0＝台帳裡的結果都分類了；3＝有存活，或沒有判定的結果（逾時、錯的失敗、不知是否在乾淨的 commit 上跑的）沒分類，是哪一種看它印的每一列：對照核准頁，真的沒分類就退回卡片；1＝沒有台帳或工具出錯，核對分支名，以及核准頁有沒有寫「沒有突變」或「突變未跑」。該跑的有沒有跑完、是不是最後的 commit，仍看核准頁。
+   - **突變都有分類**：`python3 tools/merge_step.py unclassified --branch <PR 的分支> --head <PR 的 head>`（只列出、不擋）。0＝台帳裡的結果都分類了；3＝有存活，或沒有判定的結果（逾時、錯的失敗、`not known to be of a clean checkout`）沒分類，是哪一種看它印的每一列（最後這種若是舊執行器寫的，是舊紀錄、不是有存活，由主會話判）：對照核准頁，真的沒分類就退回卡片；1＝沒有台帳或工具出錯，核對分支名，以及核准頁有沒有寫「沒有突變」或「突變未跑」。0 只代表台帳裡的結果都判過：最後一行列出最新有結果的 commit 之後，這個 PR 自己又改了哪些產品與測試檔，有列出的就對照核准頁；該跑的有沒有跑完，仍看核准頁。
    - **文件段 0 條**（主會話 12-21）：`python3 -B -c "import sys; sys.path.insert(0, 'build/ci/local'); import local_check as l; f = l.document_findings(l.Repository(l.Runner(l.Path('.'))), 'origin/master', '<head>'); print(*f, sep='\n'); sys.exit(bool(f))"`，有輸出就停、退回卡片。主會話自己的文件 PR 也跑。理由：文件段查的是整個 tree，L1 不跑它；master 帶著 finding 合併，之後跟上 master 的卡都會記成「不通過」。
 2. PR 轉成 ready。
 3. `gh pr merge <N> --merge --match-head-commit <head>`（`<head>` 和第 1 步同一個；repo 設定不允許 auto-merge）。

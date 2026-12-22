@@ -595,6 +595,94 @@
    "guards": [
     "harness-audit-followups-declaration §6"
    ]
+  },
+  {
+   "id": "uc-farthest-results",
+   "what": "the oldest commit with results is compared, not the last",
+   "file": "tools/merge_step.py",
+   "find": "last = min(ran,",
+   "replace": "last = max(ran,",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_what_changed_since_the_last_commit_with_results_is_named_and_changes_no_verdict ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "uc-base-files-named",
+   "what": "the files that came with the base are named as the change's own",
+   "file": "tools/merge_step.py",
+   "find": "own = [path for path in changed if path in made]",
+   "replace": "own = changed",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_what_changed_since_the_last_commit_with_results_is_named_and_changes_no_verdict ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "uc-documents-named",
+   "what": "a document changed since the results counts as a program",
+   "file": "tools/merge_step.py",
+   "find": "diff_paths(root, last, head) if not ci_scope.is_documentation(path)]",
+   "replace": "diff_paths(root, last, head)]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_only_documents_changed_since_the_results_says_none ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
+  },
+  {
+   "id": "uc-results-elsewhere",
+   "what": "results of a commit the change does not contain count",
+   "file": "tools/merge_step.py",
+   "find": "           if contains(root, head, commit)]",
+   "replace": "           ]",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_results_of_no_commit_in_the_change_are_said_to_be_so ",
+   "guards": [
+    "harness-audit-followups-declaration §6"
+   ]
   }
  ]
 }

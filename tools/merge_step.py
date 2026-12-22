@@ -8,9 +8,13 @@
                 documentation-only change, which card-flow 5.2 lets a later merge reuse L1 over, can add an entry on
                 a line another pull request rewrites.
 ``unclassified``  which mutation results of the pull request's branch have no classification yet (exit 3 when any), by
-                the ledger's own command (tests/common/mutation/ledger.py). It shows, and blocks nothing: the ledger
-                knows neither whether every chosen mutant ran nor whether it ran on the last commit. A branch without
-                a ledger is exit 1, not a pass: a wrong branch name and a change without mutants look the same.
+                the ledger's own command (tests/common/mutation/ledger.py), and which programs and tests changed after
+                the last commit that has results. It shows, and blocks nothing: a result of an earlier commit counts
+                as classified, and whether every chosen mutant ran is not known. That last commit may hold a run of a few mutants
+                only: the ledger's count for each commit, printed above it, tells. A branch without a ledger is exit 1,
+                not a pass: a wrong branch name and a change without mutants look the same. A result "not known to be
+                of a clean checkout" is an old record, not a survivor, when its run is older than
+                v8-arch-gyo2-harness-mutation-tool-fixes: the runner did not note it before.
 ``cold-store``  move a finished batch's documents to the cold store (tools/cold_store.py move): the removal and the
                 index are staged for the main session to commit with the batch's HANDOFF row.
 ``leftovers``   what the steps after a merge (card-flow 5.3) still owe (exit 3 when anything is): a merged pull
@@ -61,6 +65,7 @@ BATCH_CODE = r"v8-[A-Za-z0-9_.-]+"
 AFTER_MERGE = re.compile(rf"(?:#\d+|`{BATCH_CODE}`)[^#`；。，]{{0,12}}合併[後時](?!，(?:下一次|下次))")
 HANDLED = re.compile(r"已(?:完成|處理|做|開卡)|\d{4}-\d\d-\d\d[^；。]{0,8}(?:開卡|另開|完成|做完|合併(?![後時]))")
 TITLE_LENGTH = 60
+LEDGER_HEADS = re.compile(r"^results of each head: (.*)$", re.MULTILINE)
 
 
 def git(root: Path, *arguments: str) -> str:
@@ -377,12 +382,29 @@ def run_catalogs(root: Path, arguments) -> int:
     return check.returncode if check.returncode in (0, VERDICT) else 1
 
 
+def changed_since_results(root: Path, base: str, head: str, listing: str) -> str:
+    """What the last commit with results did not have yet. The files that came with the base are only counted: following
+    it does not call for another run, and their names would hide the ones that may."""
+    line = LEDGER_HEADS.search(listing)
+    ran = [commit for commit in re.findall(r"\b([0-9a-f]{9}) \d+", line[1] if line else "")
+           if contains(root, head, commit)]
+    if not ran:
+        return f"the ledger names no commit with results that {head} contains"
+    last = min(ran, key=lambda commit: int(git(root, "rev-list", "--count", f"{commit}..{head}")))
+    changed = [path for path in ci_scope.diff_paths(root, last, head) if not ci_scope.is_documentation(path)]
+    made = set(ci_scope.diff_paths(root, git(root, "merge-base", base, head).strip(), head))
+    own = [path for path in changed if path in made]
+    return (f"since {last}, the last commit with results, {len(own)} of the files this change makes differ: "
+            f"{' '.join(own) or 'none'}; and {len(changed) - len(own)} it does not make")
+
+
 def run_unclassified(root: Path, arguments) -> int:
     ledger = root / "tests" / "common" / "mutation" / "ledger.py"
     result = subprocess.run([sys.executable, "-B", str(ledger), "unclassified", "--branch", arguments.branch], cwd=root,
                             capture_output=True, text=True, encoding="utf-8")
     print(result.stdout, end="")
     print(result.stderr, end="", file=sys.stderr)
+    print(changed_since_results(root, arguments.base, arguments.head, result.stdout))
     # The ledger's 1 is also what Python exits with when the ledger itself breaks; only then is there an error text.
     if result.returncode == 1 and not result.stderr:
         return VERDICT
@@ -428,6 +450,8 @@ def main(argv=None) -> int:
     catalogs.set_defaults(run=run_catalogs)
     results = commands.add_parser("unclassified")
     results.add_argument("--branch", required=True, help="the pull request's branch, as its card's worktree names it")
+    results.add_argument("--base", default="origin/master")
+    results.add_argument("--head", required=True, help="the commit to merge")
     results.set_defaults(run=run_unclassified)
     cold = commands.add_parser("cold-store")
     cold.add_argument("batches", nargs="+", metavar="batch")
