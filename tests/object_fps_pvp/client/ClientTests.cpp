@@ -1585,6 +1585,8 @@ TEST_CASE("client: a player who respawns faces its spawn from its first tick at 
             CAPTURE(delay);
             CAPTURE(static_cast<int>(turned));
             Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+            WatchedLife came;
+            setup.afterMatchFrame = [&] { came.Look(GameWorld(*setup.match), 1, 1); };
             setup.Shown();
             K::World& match = GameWorld(*setup.match);
             const K::EntityId own = PW::OwnPlayer(setup.Sim());
@@ -1594,13 +1596,12 @@ TEST_CASE("client: a player who respawns faces its spawn from its first tick at 
                 const float quarter = std::numbers::pi_v<float> / 2 / object_fps_pvp::present::MouseRadiansPerCount;
                 setup.Next().motions.push_back(I::MouseMotion{{quarter, 0.4F / object_fps_pvp::present::MouseRadiansPerCount}, {}});
             };
-            const PW::PlayerBody first = *match.Get<PW::PlayerBody>(own);
             if (turned == Turned::Alive) {
                 turn();
                 REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::PlayerBody>(own)->pitch > 0.3F; }));
             }
             // The rival where the own player came in: the farthest spawn from it is one that looks the other way.
-            match.GetMut<PW::PlayerBody>(PlayerOf(match, 2))->feet = first.feet;
+            match.GetMut<PW::PlayerBody>(PlayerOf(match, 2))->feet = came.spawn.feet;
             setup.Next().keys.push_back(Key(I::KeyCode::W));
             setup.Frames(4);
             const std::uint32_t life = match.Get<PW::PlayerCombat>(own)->lives + 1;
@@ -1618,7 +1619,7 @@ TEST_CASE("client: a player who respawns faces its spawn from its first tick at 
             setup.Frames(30 + 60);
             setup.afterMatchFrame = nullptr;
             REQUIRE_MESSAGE(seen.ticks > 40U, "it respawned: " << seen.ticks);
-            REQUIRE_MESSAGE(std::cos(seen.spawn.yaw - first.yaw) < 0.0F, "at a spawn that looks the other way: " << seen.Told());
+            REQUIRE_MESSAGE(std::cos(seen.spawn.yaw - came.spawn.yaw) < 0.0F, "at a spawn that looks the other way: " << seen.Told());
             CHECK_MESSAGE(seen.turned == 0U, "[pvp-respawn-faces-spawn] " << seen.Told());
             CHECK_MESSAGE(seen.astray < 0.01F, "[pvp-respawn-old-controls] " << seen.Told());
             const PW::PlayerBody& now = *match.Get<PW::PlayerBody>(own);
