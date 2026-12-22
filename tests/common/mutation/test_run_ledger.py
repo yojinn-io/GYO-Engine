@@ -248,23 +248,26 @@ sys.exit("wrong" if FAILS or LEFT or MOVED else 0)
                           ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "1"]):
             subprocess.run(["git", "-C", str(self.root), *arguments], check=True)
 
-    def clean(self, *names):
-        """[clean] of the ledger lines of one mutant per name, which sets that variable of check.py to 1."""
+    def clean(self, *names, status=0, **others):
+        """[clean] of the ledger lines of one mutant per name, which sets that variable of check.py to 1, and of one
+        per keyword with those fields instead; the runner's exit status is `status`."""
         mutants = [{"id": n, "file": "check.py", "find": f"{n} = 0", "replace": f"{n} = 1", "expect": "wrong",
-                    "command": ["{python}", "check.py"]} for n in names]
+                    "command": ["{python}", "check.py"], **others.get(n, {})} for n in (*names, *others)]
         self.out.mkdir(exist_ok=True)
         (self.out / "mutations.json").write_text(json.dumps({"mutants": mutants}), encoding="utf-8")
         ledger, text = self.out / "l.jsonl", io.StringIO()
+        ledger.unlink(missing_ok=True)
         with mock.patch.object(run_mutations, "REPOSITORY", self.root), redirect_stdout(text), \
                 mock.patch.object(sys, "argv", ["run_mutations.py", "--build-dir", "build", "--catalog",
                                                 str(self.out / "mutations.json"), "--ledger", str(ledger)]):
-            self.assertEqual(run_mutations.main(), 0)
+            self.assertEqual(run_mutations.main(), status)
         self.text = text.getvalue()
         return [line.get("clean", "no such field") for line in records(ledger)]
 
     def test_a_result_of_the_committed_head_is_clean(self):
         self.assertEqual(self.clean("FAILS"), [True])
         self.assertNotIn("uncommitted", self.text)
+        self.assertNotIn("not known to be", self.text)
 
     def test_an_uncommitted_change_is_not_clean(self):
         (self.root / "check.py").write_text(self.CHECK + "# more\n", encoding="utf-8")
@@ -278,9 +281,17 @@ sys.exit("wrong" if FAILS or LEFT or MOVED else 0)
     def test_a_change_made_during_the_run_is_not_clean(self):
         # The change comes while LEFT is checked: neither its result nor a later one is the head's.
         self.assertEqual(self.clean("FAILS", "LEFT", "FAILS"), [True, False, False])
+        self.assertIn("2 of the results are not known to be of a clean checkout", self.text)
 
     def test_a_head_that_moved_during_the_run_is_not_clean(self):
         self.assertEqual(self.clean("FAILS", "MOVED", "FAILS"), [True, False, False])
+
+    def test_a_mutant_that_was_not_run_says_the_checkout_was_not_clean_too(self):
+        (self.root / "new.py").write_text("", encoding="utf-8")
+        stale = {"find": "nowhere"}
+        elsewhere = {"platforms": ["no-such-platform"]}
+        self.assertEqual(self.clean("FAILS", FAILS_=stale, status=1), [False, False])
+        self.assertEqual(self.clean("FAILS", FAILS_=elsewhere), [False, False])
 
     def test_without_git_it_is_not_known(self):
         with mock.patch.object(run_mutations, "git_line", lambda *a: None):

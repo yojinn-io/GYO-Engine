@@ -4,15 +4,16 @@ Linux run's lines back there; this tool reads them (v8-arch-gyo2-harness-mutatio
 
   classify      record a card's classification of a survivor (the judgement stays the card's; this is its
                 structured copy) in <branch>/classifications.jsonl
-  unclassified  list the survivors of a branch's latest results, per platform, that have no classification (exit 1
-                when any, 2 when there is no result to judge)
+  unclassified  list a branch's latest results, per platform, that are survivors or have no verdict (a time out, a
+                check that could not run) and no classification (exit 1 when any, 2 when nothing was run)
   snapshot      merge the last snapshot, the given runs and their classifications into
                 tests/common/mutation/history/snapshot.jsonl and summary.json: one line per mutant, its latest result
                 from heads merged into master only, the stable fields only, sorted, so a milestone's diff is the
                 mutants that changed; it needs the last snapshot (--previous) or --first
   miss-rate     the milestone's calibration: the survivors of a whole run classified as test gaps, on lines changed
                 since the last milestone, that no pull request's ledger in between has; no number while a result of the
-                whole run is not settled (exit 1 then, and on any miss; 2 when the run is empty or not clean)
+                whole run is not settled (exit 1 then, and on any miss; 2 when the run is not one clean run of every
+                mutant at --until)
 
 A result is its head's only when the runner recorded the checkout as clean ("clean": true): one without the field (from
 before v8-arch-gyo2-harness-mutation-tool-fixes) is not known to be, and never counts as clean.
@@ -34,12 +35,14 @@ SNAPSHOT_DIRECTORY = REPOSITORY / "tests" / "common" / "mutation" / "history"
 MILESTONES = REPOSITORY / "tools" / "milestones.json"
 sys.path.insert(0, str(REPOSITORY / "build" / "ci" / "common"))
 import ci_scope  # noqa: E402
-from catalogs import catalogs_at  # noqa: E402
+from catalogs import catalogs_at, own_runner  # noqa: E402
 
 TEST_GAP = "test-gap"
 CLASSES = (TEST_GAP, "equivalent", "filterable", "out-of-contract")
 CLASSIFICATIONS = "classifications.jsonl"
 STABLE = ("catalog", "id", "file", "operator", "outcome", "killed_by", "classification")
+# The fields of a catalog entry that only describe it.
+DESCRIPTIVE = ("what", "note", "ran_as")
 # A run that did not run the mutant says nothing about it.
 NOT_RUN = ("skipped",)
 # Nor does one that could not check it, but that is a defect of the entry, so the snapshot keeps it.
@@ -94,6 +97,11 @@ def classification_files(directory):
     return sorted(Path(directory).rglob(CLASSIFICATIONS))
 
 
+def executing(mutant):
+    """A catalog entry without the fields that only describe it."""
+    return {name: value for name, value in mutant.items() if name not in DESCRIPTIVE}
+
+
 def key(record):
     return record["catalog"], record["id"]
 
@@ -135,11 +143,12 @@ def classify(directory, catalog, identifier, head, classification, note):
         file.write(json.dumps(entry, ensure_ascii=False, sort_keys=True) + "\n")
 
 
-def unclassified(directory, commits=None, records=None):
-    """The survivors among the latest result of each mutant on each platform the branch ran (`records`, read already)
-    that have no classification. Latest as in the snapshot: the latest head first, so a rerun of the base written after
-    the head's run does not hide a survivor of the head; a run that could not check the mutant hides none, and one not
-    known clean hides no clean one."""
+def open_results(directory, commits=None, records=None):
+    """The results left to judge: of the latest results of each mutant on each platform the branch ran (`records`, read
+    already), the survivors and those without a verdict that have no classification. Latest as in the snapshot: the
+    latest head first, so a rerun of the base written after the head's run does not hide a survivor of the head. A run
+    that could not check the mutant hides no survivor, and one not known clean hides no clean result, classified or
+    not: what was judged there is the other checkout's."""
     commits = commits or Commits("HEAD")
     known = classifications(classification_files(directory))
     records = branch_records(directory) if records is None else records
@@ -147,12 +156,19 @@ def unclassified(directory, commits=None, records=None):
     def order(record):
         return commits.time(record["head"]), record["time"]
 
-    survivors = {}
+    found = {}
     for among in ([r for r in records if is_clean(r)], records):
-        survivors.update({item: r for item, r in latest(among, order, by_platform, NOT_CHECKED).items()
-                          if r["outcome"] == "survived"})
-    return sorted((r for r in survivors.values() if (r["catalog"], r["id"], r["head"]) not in known),
-                  key=lambda r: (*key(r), str(r.get("platform"))))
+        for passed_over in (NOT_CHECKED, NOT_RUN):
+            for record in latest(among, order, by_platform, passed_over).values():
+                item = *key(record), record["head"]
+                if record["outcome"] not in ("killed", *NOT_RUN) and item not in known:
+                    found[(*item, str(record.get("platform")), record["outcome"])] = record
+    return [found[item] for item in sorted(found)]
+
+
+def unclassified(directory, commits=None, records=None):
+    """The survivors among the open results."""
+    return [r for r in open_results(directory, commits, records) if r["outcome"] == "survived"]
 
 
 def branch_records(directory):
@@ -185,16 +201,20 @@ class Catalogs:
 
     def __init__(self, at, root=REPOSITORY):
         self.at, self.root = at, root
-        mutants, self.builds = catalogs_at(at, builds=True, root=root)
-        self.entries = {(catalog, m["id"]): m for catalog, ms in mutants.items() for m in ms}
+        self.entries = self.entries_at(at)
         self.present = set(self.entries)
+        # A catalog with a runner of its own keeps no ledger.
+        self.recorded = {(catalog, m["id"]) for catalog, ms in catalogs_at(at, root=root).items()
+                         if not own_runner(ms) for m in ms}
 
     @functools.cache
     def entries_at(self, head):
-        return {(catalog, m["id"]): m for catalog, ms in catalogs_at(head, root=self.root).items() for m in ms}
+        """{(catalog, id): (what runs of the entry, the build its catalog asks for)} at `head`."""
+        mutants, builds = catalogs_at(head, builds=True, root=self.root)
+        return {(catalog, m["id"]): (executing(m), builds.get(catalog)) for catalog, ms in mutants.items() for m in ms}
 
     def unchanged_since(self, item, commit):
-        """Whether the mutant's entry at `commit` is the one there is now: its result of then still says something."""
+        """Whether the mutant at `commit` ran as the one there is now: its result of then still says something."""
         return self.entries_at(commit).get(item) == self.entries.get(item)
 
     def reasons(self, record):
@@ -202,13 +222,13 @@ class Catalogs:
         the one it ran, its build the one the catalog asks for and its platform one the mutant runs on: a result of
         another find, another build or a platform the mutant is equivalent or not built on is no result of it."""
         item = key(record)
-        entry = self.entries.get(item)
-        if entry is None:
+        if item not in self.entries:
             return []  # retired: dropped with the previous snapshot's lines of it, and counted (retired_since)
+        entry, build = self.entries[item]
         reasons = []
-        if self.entries_at(record["head"]).get(item) != entry:
+        if self.entries_at(record["head"]).get(item, (None,))[0] != entry:
             reasons.append("entry")
-        if record.get("build") != self.builds.get(record["catalog"]):
+        if record.get("build") != build:
             reasons.append("build")
         system = system_of(record)
         if entry.get("platforms") and not (system and system.startswith(tuple(entry["platforms"]))):
@@ -303,7 +323,7 @@ def changed_lines(base, head, path, root=REPOSITORY):
     """The lines of `path` at `head` that differ from `base` (an added or rewritten line; a deletion marks the line
     after it)."""
     lines = set()
-    diff = git("diff", "-U0", base, head, "--", path, root=root)
+    diff = git("diff", "--no-ext-diff", "--no-color", "-U0", base, head, "--", path, root=root)
     for match in re.finditer(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", diff, re.M):
         start, count = int(match.group(1)), int(match.group(2) if match.group(2) is not None else 1)
         lines.update(range(start, start + count) if count else (start, start + 1))
@@ -315,7 +335,7 @@ def find_span(text, find):
     if text is None or text.count(find) != 1:
         return None
     start = text.count("\n", 0, text.index(find)) + 1
-    return set(range(start, start + find.count("\n") + 1))
+    return set(range(start, start + find.removesuffix("\n").count("\n") + 1))
 
 
 def show(commit, path, root=REPOSITORY):
@@ -351,13 +371,30 @@ def touched_by(merge, mutant, root=REPOSITORY):
 
 def whole_run(full):
     """[record] of the milestone's whole run, one per mutant: a survivor on any platform (a killer elsewhere does not
-    guard it there), else a check without a verdict (a time out) on one, else a killer, else none was checked."""
-    per_platform = latest(full, by=by_platform, passed_over=NOT_CHECKED).values()
-    weight = {"survived": 3, "killed": 1, **dict.fromkeys(NOT_CHECKED, 0)}
+    guard it there), else a check without a verdict (a time out, one that could not run) on one, else a killer, else
+    none was run."""
+    weight = {"survived": 3, "killed": 1, **dict.fromkeys(NOT_RUN, 0)}
     chosen = {}
-    for record in sorted(per_platform, key=lambda r: (weight.get(r["outcome"], 2), r["time"])):
+    for record in sorted(latest(full, by=by_platform).values(), key=lambda r: (weight.get(r["outcome"], 2), r["time"])):
         chosen[key(record)] = record
     return list(chosen.values())
+
+
+def not_whole(records, catalogs):
+    """Why `records` are not one clean run of every mutant of `catalogs` at its commit (empty: they are)."""
+    if not any(r["outcome"] not in NOT_RUN for r in records):
+        return ["the whole run ran no mutant"]
+    problems = []
+    unknown = sum(not is_clean(r) for r in records)
+    if unknown:
+        problems.append(f"{unknown} of {len(records)} results of the whole run are not known to be of a clean checkout")
+    for head in sorted({r["head"] or "no head" for r in records} - {catalogs.at}):
+        problems.append(f"the whole run has results of {head}, not of {catalogs.at}")
+    missing = catalogs.recorded - {key(r) for r in records}
+    if missing:
+        problems.append(f"{len(missing)} mutants of the catalogs have no result in the whole run, one is "
+                        f"{' '.join(min(missing))}")
+    return problems
 
 
 def miss_rate(full, ledgers, classified, since, until, root=REPOSITORY):
@@ -473,22 +510,28 @@ def main(argv=None):
         directory = history / (args.branch or current_branch())
         try:
             files, records = run_files(directory), branch_records(directory)
-            left = unclassified(directory, records=records)
+            left = open_results(directory, records=records)
         except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
             print(f"cannot judge {directory}: {type(error).__name__}: {error}")
             return 2
         for record in left:
-            print(f"{record['catalog']} {record['id']} on {record.get('platform')} (head {record['head']})")
+            print(f"{record['catalog']} {record['id']} on {record.get('platform')}: {record['outcome']} "
+                  f"(head {record['head']})")
         unknown = sum(not is_clean(r) for r in records)
         print(f"{directory}: {len(files)} files, {len(records)} results"
               + (f", {unknown} results not known to be of a clean checkout" if unknown else ""))
-        if not records:
-            print("nothing to judge: is this the branch, and did it keep a ledger?")
+        if all(r["outcome"] in NOT_RUN for r in records):
+            print("nothing to judge: is this the branch, and did it keep a ledger of mutants that ran?")
             return 2
-        print(f"{len(left)} survivors without a classification")
+        survivors = sum(r["outcome"] == "survived" for r in left)
+        print(f"{survivors} survivors and {len(left) - survivors} results without a verdict have no classification")
         return 1 if left else 0
     if args.command == "snapshot":
         previous, previous_at = [], None
+        place = args.out / "snapshot.jsonl"
+        if place.exists() and not (args.previous and place.samefile(args.previous)):
+            print(f"{args.out} has a snapshot: give it (--previous), or its results are lost")
+            return 2
         if args.previous:
             previous = read_lines(args.previous)
             beside = args.previous.with_name("summary.json")
@@ -496,9 +539,6 @@ def main(argv=None):
             if not previous_at:
                 print(f"{beside} has no catalogs_at: which entries its results are of is not known")
                 return 2
-        elif (args.out / "snapshot.jsonl").exists():
-            print(f"{args.out} has a snapshot: give it (--previous), or its results are lost")
-            return 2
         runs = [record for path in args.runs for record in read_lines(path)]
         classified = classifications(classification_files(history) if args.classifications is None
                                      else args.classifications)
@@ -529,14 +569,13 @@ def main(argv=None):
         since = args.since or last_milestone()
         ledgers = [record for path in run_files(history) for record in read_lines(path)]
         full = [record for path in args.full for record in read_lines(path)]
-        catalog_results = [record for record in full if record["catalog"] != AUTO]
-        unknown = sum(not is_clean(record) for record in catalog_results)
-        if unknown or not catalog_results:
-            print(f"{unknown} of {len(catalog_results)} results of the whole run are not known to be of a clean checkout"
-                  if unknown else "the whole run has no result")
+        until = git("rev-parse", "--verify", args.until + "^{commit}").strip()
+        problems = not_whole([record for record in full if record["catalog"] != AUTO], Catalogs(until))
+        if problems:
+            print("no rate: " + "; ".join(problems))
             return 2
         known = classifications(classification_files(history))
-        report = miss_rate(full, ledgers, known, git("rev-parse", since).strip(), git("rev-parse", args.until).strip())
+        report = miss_rate(full, ledgers, known, git("rev-parse", since).strip(), until)
         print(json.dumps(report, ensure_ascii=False, indent=1))
         print(f"whole run: {report['full']} mutants, {report['survivors']} survived, {len(report['skipped'])} not run "
               f"on its platforms")

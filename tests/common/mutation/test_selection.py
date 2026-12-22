@@ -354,6 +354,26 @@ class Tests(Case):
                              snapshot={("cat/mutations.json", "killed"): {"alpha"}})
         self.assertEqual(self.chosen(result), {"killed"})
 
+    def test_a_command_with_a_case_that_changed_itself_is_not_put_with_those_a_helper_reaches(self):
+        # The first command's case is only reached, the second's changed.
+        both = mutant("both", find="    return value;\n", replace="x\n", command=["{exe:t_tests}", "-tc=alpha"],
+                      then=[["{exe:t_tests}", "-tc=Gamma*"]])
+        result = self.change({"cat/mutations.json": catalog(both)},
+                             {"tests/t/Support.hpp": "#include \"lib.hpp\"\nint Twice(int value);\n",
+                              "tests/t/LibTests.cpp": TESTS.replace("Clamp(5, 3) == 3", "Clamp(6, 3) == 3")})
+        [reason] = result.reasons[("cat/mutations.json", "both")]
+        self.assertEqual((reason.through, "Gamma" in reason.detail), ("", True))
+
+    def test_a_snapshot_of_a_commit_this_clone_does_not_have_gives_no_killers(self):
+        line = {"catalog": "cat/mutations.json", "id": "wide", "outcome": "killed", "killed_by": ["Gamma [tag]"]}
+        base = self.repo.commit({
+            **BASE_FILES, "tests/common/mutation/history/snapshot.jsonl": json.dumps(line) + "\n",
+            "tests/common/mutation/history/summary.json": {"catalogs_at": "0" * 40},
+            "cat/mutations.json": self.cases(("wide", "*"))})
+        head = self.repo.commit({"tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(true);")})
+        result = selection.select(self.repo.repository, base, head, model(), settings_=SETTINGS)
+        self.assertEqual(self.chosen(result), {"wide"})
+
     def test_the_killers_of_an_edited_entry_are_not_used(self):
         same, edited = self.cases(("same", "*"), ("edited", "*"))["mutants"]
         then = self.repo.commit({**BASE_FILES, "cat/mutations.json": catalog(same, edited)})
@@ -518,12 +538,76 @@ class Generated(Case):
         self.assertIn("no_such_tests", str(stopped.exception))
         self.assertNotIn("win_only_tests", str(stopped.exception))
 
+    def test_an_executable_a_later_command_names_is_one_the_build_must_have(self):
+        then = mutant("lost", find="return value", replace="return 0", command=["{exe:t_tests}"],
+                      then=[["{exe:no_such_tests}"]])
+        with self.assertRaises(selection.Unresolved) as stopped:
+            self.change({}, {"cat/mutations.json": catalog(then)})
+        self.assertIn("no_such_tests", str(stopped.exception))
+
+    def test_an_executable_only_a_later_command_names_is_a_test_executable(self):
+        # CTest runs it with arguments, so only the catalog says it is one.
+        later = mutant("later", find="return value", replace="return 0", command=["{python}", "check.py"],
+                       then=[["{exe:own_tests}", "-tc=own"]])
+        own = '#include "lib.hpp"\nTEST_CASE("own") {\n    CHECK(1);\n}\n'
+        build = model(extra_targets=[selection.Target(
+            "own_tests", "EXECUTABLE", "tests/own", frozenset({"tests/own/Own.cpp"}), frozenset({"lib"}),
+            frozenset({"/b/own_tests"}))])
+        result = self.change({"cat/mutations.json": catalog(later), "tests/own/Own.cpp": own},
+                             {"tests/own/Own.cpp": own.replace("CHECK(1)", "CHECK(2)")}, build=build)
+        self.assertEqual(self.chosen(result), {"later"})
+
     def test_a_line_a_catalog_mutant_covers_gets_no_generated_one(self):
         mutants = catalog(mutant("on", find="    return count > 3 && count < 9;\n", replace="x\n"))
         result = self.change({}, {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&"),
                                   "cat/mutations.json": mutants})
         self.assertEqual(result.auto["mutants"], [])
         self.assertIn("on", self.chosen(result))
+
+    def test_a_line_only_another_platforms_catalog_mutant_covers_gets_a_generated_one(self):
+        mutants = catalog(mutant("on", find="    return count > 3 && count < 9;\n", replace="x\n", platforms=["win32"]))
+        change = {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&"), "cat/mutations.json": mutants}
+        self.assertEqual(len(self.change({}, change, platform="darwin").run["auto"]), 1)
+        self.repo = Repo()
+        self.assertNotIn("auto", self.change({}, change, platform="win32").run)
+
+    def test_every_changed_line_of_an_untested_file_is_listed_whether_it_has_an_operator_or_not(self):
+        main = "int main(int count, char**) {\n    Start();\n    return count > 2;\n}\n"
+        build = model(extra_targets=[executable("app", "src", "src/main.cpp")],
+                      tests=[("t", ["/b/tests/t/t_tests"]), ("app.smoke", ["/b/app", "--smoke"])])
+        for head, lines in ((main.replace("Start()", "StartWithoutChecks()"), [2]),
+                            (main.replace("    Start();\n", ""), [1, 2]),
+                            (main.replace("Start()", "Run()").replace("> 2", "> 3"), [2, 3])):
+            with self.subTest(head):
+                self.repo = Repo()
+                result = self.change({"src/main.cpp": main}, {"src/main.cpp": head}, build=build)
+                self.assertEqual(result.untested, {"src/main.cpp": lines})
+
+    def test_the_changed_lines_of_code_no_mutant_changes_are_listed(self):
+        mutants = catalog(mutant("on", find="    total = n + 1;", replace="x"))
+        changed = (LIBRARY.replace("std::string Label(int n) {", "std::string Label(int m) {")
+                   .replace("count > 2 &&", "count > 3 &&").replace("int total = 0;", "long total = 0; // wide")
+                   .replace("total = n + 1;", "total = n + 1; // one"))
+        result = self.change({"cat/mutations.json": mutants}, {"src/lib.cpp": changed})
+        # Line 7 has a generated mutant, line 14 one of its own, line 15 a catalog mutant: only line 9 has none.
+        self.assertEqual(result.to_json()["no_mutant"], {"src/lib.cpp": [9]})
+        self.assertTrue(any("no mutant changes: 1 " in line and "src/lib.cpp" in line for line in result.summary()))
+        self.repo = Repo()
+        self.assertEqual(self.change({}, {"src/lib.cpp": LIBRARY.replace("    return value;\n", "")}).no_mutant,
+                         {"src/lib.cpp": [3, 4]})
+        self.repo = Repo()
+        self.assertEqual(self.change({}, {"src/lib.cpp": "// a comment\n" + LIBRARY}).no_mutant, {})
+        self.repo = Repo()
+        self.assertEqual(self.change({"src/lib.cpp": "// a comment\n" + LIBRARY}, {"src/lib.cpp": LIBRARY}).no_mutant,
+                         {})
+
+    def test_a_changed_file_no_mutant_is_generated_for_is_listed(self):
+        mutants = catalog(mutant("own", file="tool/b.go", find="var b = 2", replace="var b = 0"))
+        result = self.change({"tool/a.go": "var a = 1\n", "cat/mutations.json": mutants, "tool/b.go": "var b = 1\n"},
+                             {"tool/a.go": "var a = 2\n", "docs/a.txt": "x\n", "src/README.md": "x\n",
+                              "tests/t/data/golden.txt": "2\n", "tool/b.go": "var b = 2\n"})
+        self.assertEqual(result.to_json()["no_language"], ["tool/a.go"])
+        self.assertTrue(any("tool/a.go" in line for line in result.summary()))
 
     def test_a_line_a_clause_entry_covers_gets_no_generated_one(self):
         mutants = catalog(mutant("on", find="    return count > 3 && count < 9;\n", replace="x\n", guards=["decl 3"]))

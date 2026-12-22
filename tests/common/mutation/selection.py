@@ -63,8 +63,6 @@ SNAPSHOT = "tests/common/mutation/history/snapshot.jsonl"
 SNAPSHOT_SUMMARY = "tests/common/mutation/history/summary.json"
 # The catalog name of the generated mutants, in the ledger.
 AUTO = ledger.AUTO
-# Fields of a catalog entry that say nothing about how it runs (the runner reads none of them).
-DESCRIPTIVE = ("what", "note", "ran_as")
 CXX = (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inl", ".ipp", ".mm")
 LINE, ENTRY, TEST, GENERATED, CLAUSE = "line", "entry", "test", "auto", "clause"
 REQUIRED = {"cap_per_file": int, "line_share": float, "counted_extensions": list, "counted_names": list,
@@ -206,11 +204,6 @@ class Repository:
                 found[path] |= ({beside} if match.group(1) == '"' and beside in files
                                 else by_name.get(match.group(2).lstrip("./"), set()))
         return found
-
-
-def executing(mutant):
-    """A catalog entry without the fields that only describe it."""
-    return {name: value for name, value in mutant.items() if name not in DESCRIPTIVE}
 
 
 # ---- the diff -----------------------------------------------------------------------------------------------------
@@ -1265,6 +1258,8 @@ class Found:
     errors: list = dataclasses.field(default_factory=list)
     untested: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(set))
     not_built: dict = dataclasses.field(default_factory=lambda: collections.defaultdict(set))
+    no_mutant: dict = dataclasses.field(default_factory=dict)   # path: changed lines of code none is generated on
+    no_language: dict = dataclasses.field(default_factory=dict)  # path: the changed lines of a file no language reads
     skipped_lines: int = 0
     own_runner: list = dataclasses.field(default_factory=list)
     new_labels: set = dataclasses.field(default_factory=set)
@@ -1301,6 +1296,21 @@ class Touched:
     through: dict
 
 
+def commands_of(mutant):
+    """The commands that check a mutant, in turn; none for one its target checks."""
+    return [mutant["command"], *mutant.get("then", ())] if mutant.get("command") else []
+
+
+def executables_named(mutant):
+    """[(part, NAME)] of the executables of the build ({exe:NAME}) a mutant's commands name."""
+    return [(part, part[len("{exe:"):-1]) for command in commands_of(mutant) for part in command
+            if part.startswith("{exe:") and part.endswith("}")]
+
+
+def runs_on(mutant, platform):
+    return not mutant.get("platforms") or platform.startswith(tuple(mutant["platforms"]))
+
+
 class Chooser:
     """The selection of one base..head: the four sources, before the cap."""
 
@@ -1311,8 +1321,7 @@ class Chooser:
         self.at_head, self.at_base = repository.catalogs(head), repository.catalogs(base)
         self.killers = snapshot if snapshot is not None else self.read_snapshot()
         names = {m["target"] for ms in self.at_head.values() for m in ms if "target" in m}
-        names |= {p[len("{exe:"):-1] for ms in self.at_head.values() for m in ms for p in m.get("command", [])
-                  if p.startswith("{exe:") and p.endswith("}")}
+        names |= {name for ms in self.at_head.values() for m in ms for _, name in executables_named(m)}
         self.model = model.with_tests(names & set(model.targets))
         self.test_names = set(settings_["test_directory_names"])
         self.documents = tuple(d.rstrip("/") + "/" for d in settings_["document_directories"])
@@ -1353,12 +1362,12 @@ class Chooser:
 
     def read_snapshot(self):
         """{(catalog, id): the cases that killed it} of the snapshot at the head, for the entries that still run as at
-        the commit whose catalogs it was made with; none when it does not name that commit."""
+        the commit whose catalogs it was made with; none when it does not name one this clone has."""
         text = self.repository.text(self.head, SNAPSHOT) or ""
         at = json.loads(self.repository.text(self.head, SNAPSHOT_SUMMARY) or "{}").get("catalogs_at")
-        if not text or not at:
+        if not text or not at or not ledger.git_ok("cat-file", "-e", at + "^{commit}", root=self.repository.root):
             return {}
-        then, now = ({(catalog, m["id"]): executing(m) for catalog, mutants in catalogs.items() for m in mutants}
+        then, now = ({(catalog, m["id"]): ledger.executing(m) for catalog, mutants in catalogs.items() for m in mutants}
                      for catalogs in (self.repository.catalogs(at), self.at_head))
         killers = {}
         for line in text.splitlines():
@@ -1503,11 +1512,11 @@ class Chooser:
             if own_runner(mutants):
                 found.own_runner.append(catalog)
                 continue
-            before = {m["id"]: executing(m) for m in self.at_base.get(renamed.get(catalog, catalog), [])}
+            before = {m["id"]: ledger.executing(m) for m in self.at_base.get(renamed.get(catalog, catalog), [])}
             for mutant in mutants:
                 key = (catalog, mutant["id"])
                 new = mutant["id"] not in before
-                edited = new or before[mutant["id"]] != executing(mutant)
+                edited = new or before[mutant["id"]] != ledger.executing(mutant)
                 if new:
                     found.new_labels.update(mutant.get("guards") or ())
                 if edited or self.mutant_of_changed_file(mutant):
@@ -1524,10 +1533,11 @@ class Chooser:
 
     def test_reason(self, catalog, mutant):
         touched = self.touched.cases
-        command = mutant.get("command")
-        if command:
-            reasons = (self.command_reason(c, touched, mutant.get("file")) for c in (command, *mutant.get("then", ())))
-            return next(filter(None, reasons), None)
+        commands = commands_of(mutant)
+        if commands:
+            reasons = [r for r in (self.command_reason(c, touched, mutant.get("file")) for c in commands) if r]
+            # A case that changed itself says more than one a helper reaches, whichever command runs it.
+            return min(reasons, key=lambda r: bool(r.through), default=None)
         names = touched.get(mutant.get("target"), set())
         if not names:
             return None
@@ -1607,22 +1617,41 @@ class Chooser:
 
     # -- generated mutants --
 
+    def changed_code(self, path, language, text):
+        """The lines of code of a file at the head that the change added or changed, or that lie around code it only
+        deleted."""
+        code = language.code_lines(text)
+        before = next((old for old, new in self.diff.renamed.items() if new == path), path)
+        gone = self.diff.base_lines.get(before, set())
+        deleted_code = gone and gone & language.code_lines(self.repository.text(self.base, before) or "")
+        return code & (self.diff.touched(path) if deleted_code else self.diff.head_lines.get(path, set()))
+
     def generated_source(self, found, order):
-        for path in sorted(self.diff.head_lines):
-            language = language_of(path)
-            if language is None or self.in_documents(path) or language.is_test_source(self, path):
-                continue
+        """The generated mutants, and every changed line of a product that has none: a line is checked or listed."""
+        for path in sorted(self.diff.paths):
             text = self.repository.text(self.head, path)
-            lines = self.diff.head_lines[path] & language.code_lines(text or "")
-            if text is None or not lines:
+            if text is None or self.in_documents(path) or is_catalog(path):
                 continue
-            mutants, skipped = generated(path, text, lines, language.operators(order))
+            language = language_of(path)
+            if language is None:
+                if not (is_test_path(path, self.test_names)
+                        or path.endswith(tuple(self.settings["document_extensions"]))):
+                    found.no_language[path] = self.diff.touched(path)
+                continue
+            if language.is_test_source(self, path):
+                continue
+            changed = self.changed_code(path, language, text)
+            if not changed:
+                continue
+            mutants, skipped = generated(path, text, self.diff.head_lines.get(path, set()) & changed,
+                                         language.operators(order))
             found.skipped_lines += skipped
-            if not mutants:
-                continue
             run = language.target_of(self, path)
             if run is None or run is NOT_BUILT:
-                (found.not_built if run is NOT_BUILT else found.untested)[path] |= {m["line"] for m in mutants}
+                (found.not_built if run is NOT_BUILT else found.untested)[path] |= changed
+                continue
+            found.no_mutant[path] = changed - {m["line"] for m in mutants}
+            if not mutants:
                 continue
             if run.outside:
                 found.outside_tests[path] = run.outside
@@ -1714,8 +1743,10 @@ class Selection:
     cap: int
     files: int
     auto: dict          # the generated catalog ({"name": AUTO, "mutants": [...]})
-    untested: dict      # path: [lines] of changed lines no test executable runs
+    untested: dict      # path: [lines] of changed code no test executable runs
     not_built: dict     # path: [lines] this platform does not build
+    no_mutant: dict     # path: [lines] of changed code that a test runs and no mutant of this selection changes
+    no_language: list   # the changed files no mutant is generated for, but those whose own mutants cover the change
     own_runner: list
     skipped_lines: int
     clauses: list
@@ -1730,7 +1761,8 @@ class Selection:
                 "layers": keyed(self.layers),
                 "cut": [{"catalog": c, "id": i, **({"through": self.through((c, i))} if self.through((c, i)) else {})}
                         for c, i in self.cut], "reused": keyed(self.reused),
-                "untested": self.untested, "not_built": self.not_built, "own_runner": self.own_runner,
+                "untested": self.untested, "not_built": self.not_built,
+                "no_mutant": self.no_mutant, "no_language": self.no_language, "own_runner": self.own_runner,
                 "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests,
                 "checked_by": self.checked_by}
 
@@ -1756,6 +1788,11 @@ class Selection:
             lines.append(f"  no test runs the changed lines of {path}: {len(numbers)} ({_ranges(numbers)})")
         for path, numbers in sorted(self.not_built.items()):
             lines.append(f"  not built on this platform: {path}: {len(numbers)} changed lines")
+        if self.no_mutant:
+            lines.append(f"  changed lines of code no mutant changes: {sum(map(len, self.no_mutant.values()))} ("
+                         + "; ".join(f"{p}: {_ranges(n)}" for p, n in sorted(self.no_mutant.items())) + ")")
+        if self.no_language:
+            lines.append(f"  changed files no mutant is generated for: {', '.join(self.no_language)}")
         for path, names in sorted(self.checked_by.items()):
             lines.append(f"  generated mutants of {path} run {', then '.join(names)}"
                          + (", outside the test directories" if path in self.outside_tests else ""))
@@ -1813,34 +1850,43 @@ def unbuilt_names(at_head, found, model, platform):
     errors = []
     for catalog, mutants in sorted(at_head.items()):
         for mutant in mutants:
-            if (catalog, mutant["id"]) not in found.reasons or (
-                    mutant.get("platforms") and not platform.startswith(tuple(mutant["platforms"]))):
+            if (catalog, mutant["id"]) not in found.reasons or not runs_on(mutant, platform):
                 continue
             if mutant.get("target") and mutant["target"] not in model.targets:
                 errors.append(f"{catalog}: target {mutant['target']} is not a target of the build")
-            for part in mutant.get("command", []):
-                if part.startswith("{exe:") and part.endswith("}") and part[len("{exe:"):-1] not in model.targets:
+            for part, name in executables_named(mutant):
+                if name not in model.targets:
                     errors.append(f"{catalog} {mutant['id']}: {part} names no target of the build")
     return errors
 
 
-def layered(found, chooser, labels, order):
+def covered_lines(found, chooser, platform):
+    """{(file, line)} of the finds of the catalog mutants chosen by a changed line that run on `platform`: whichever
+    layer takes one, it runs, so its lines need no generated mutant. One of another platform checks nothing here."""
+    mutants = {(c, m["id"]): m for c, ms in chooser.at_head.items() for m in ms}
+    return {(found.spans[key][0], line) for key, reasons in found.reasons.items()
+            if key in found.spans and any(r.kind == LINE for r in reasons) and runs_on(mutants[key], platform)
+            for line in range(found.spans[key][1], found.spans[key][2] + 1)}
+
+
+def uncovered(lines, covered):
+    """{path: sorted lines} of `lines` without the `covered` ones; no path with none left."""
+    left = {path: sorted(n for n in numbers if (path, n) not in covered) for path, numbers in lines.items()}
+    return {path: numbers for path, numbers in left.items() if numbers}
+
+
+def layered(found, chooser, labels, order, covered):
     """The keys in the order the cap takes them: the clauses (outside the cap), the changed lines (catalog mutants,
     then the generated ones in operator order), the entries this change edited off its lines, the mutants whose
     killing test changed: first those of a case that changed itself, then those only a helper or a fixture reaches,
     which one change of a widely included helper makes many."""
     mutants = {(c, m["id"]): m for c, ms in chooser.at_head.items() for m in ms}
     clause, line, edited, test = [], [], [], []
-    covered = set()
     for key in sorted(found.reasons, key=lambda k: (found.spans.get(k, ("", 0))[:2], k)):
         if key[0] == AUTO:
             continue
         reasons = found.reasons[key]
         on_line = any(r.kind == LINE for r in reasons)
-        if on_line:
-            # Whichever layer takes it, a catalog mutant on a changed line runs, so that line needs no generated one.
-            span = found.spans[key]
-            covered.update((span[0], n) for n in range(span[1], span[2] + 1))
         if set(mutants[key].get("guards") or ()) & labels:
             clause.append(key)
         elif on_line:
@@ -1916,7 +1962,8 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
         raise Unresolved(found.errors)
     files = program_files(chooser.diff, repository, settings_)
     cap = settings_["cap_per_file"] * len(files)
-    clause, line, edited, test = layered(found, chooser, labels, order)
+    covered = covered_lines(found, chooser, platform)
+    clause, line, edited, test = layered(found, chooser, labels, order, covered)
     reused = reusable(chooser_for, order, clause + line + edited + test, found.auto, ledger_root, branch, head,
                       repository, platform) if reuse else {}
     clause, line, edited, test = ([k for k in keys if k not in reused] for keys in (clause, line, edited, test))
@@ -1933,7 +1980,10 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
         base=base, head=head, run=dict(run), reasons=dict(found.reasons), layers=layers, cut=cut, reused=reused,
         cap=cap, files=len(files), auto={"name": AUTO, "build": DEFAULT_BUILD, "mutants": auto_mutants},
         untested={p: sorted(v) for p, v in found.untested.items()},
-        not_built={p: sorted(v) for p, v in found.not_built.items()}, own_runner=found.own_runner,
+        not_built={p: sorted(v) for p, v in found.not_built.items()},
+        no_mutant=uncovered(found.no_mutant, covered),
+        no_language=sorted(p for p, v in found.no_language.items() if not v or uncovered({p: v}, covered)),
+        own_runner=found.own_runner,
         skipped_lines=found.skipped_lines, clauses=sorted(labels), outside_tests=dict(found.outside_tests),
         checked_by=dict(found.checked_by))
 

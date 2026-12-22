@@ -301,10 +301,12 @@ class Ledger:
 
     def __init__(self, path, common):
         self.path, self.common, self.broken = path, common, path is None
+        self.not_clean = 0
         if self.broken:
             print("ledger: no main checkout to write it in; this run is not recorded")
 
     def write(self, mutant, outcome, result=None, clean=None):
+        self.not_clean += clean is not True
         if self.broken:
             return
         killed_by = (failed_cases(result.output) if outcome == "killed" and result is not None
@@ -464,6 +466,9 @@ def main():
     for target in sorted({m["target"] for m in mutants if "target" in m}):
         run([args.cmake, "--build", str(build_dir), "--target", target], 1800)
     print(f"{killed}/{len(mutants)} killed" + (f", {len(skipped)} skipped on this platform" if skipped else ""))
+    if ledger.not_clean:
+        print(f"warning: {ledger.not_clean} of the results are not known to be of a clean checkout: they are "
+              f"no results of the head")
     return 0 if killed == len(mutants) else 1
 
 
