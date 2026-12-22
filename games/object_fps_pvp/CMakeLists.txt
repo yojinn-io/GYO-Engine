@@ -45,6 +45,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/Interpolation.cpp
     src/present/InventoryTooltip.cpp
     src/present/Overhead.cpp
+    src/present/RoundTexts.cpp
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
     src/sim/Arena.cpp

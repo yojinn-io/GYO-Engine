@@ -29,6 +29,7 @@
 #include "object_fps_pvp/match/AdmissionRefusal.hpp"
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/Interpolation.hpp"
+#include "object_fps_pvp/present/RoundTexts.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
 #include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
@@ -1241,11 +1242,6 @@ std::string AmmoText(const HeldView* held) {
            std::to_string(held->carried.value_or(0));
 }
 
-// What a dead player waits for, by the death rules.
-std::string DeadText(const sim::DeathRules& rules) {
-    return rules.after == sim::AfterDeath::Respawn ? "倒されました。まもなく復活します" : "倒されました。この出撃は終わりです";
-}
-
 // The game's HUD, and the departure's cutscene's skip while it is offered (cutscene product-deploy-shot J7; while the
 // cutscene shows, the HUD camera draws only that: CoverHudForCutscene).
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
@@ -1337,7 +1333,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
         status = "参加しています…";
     } else {
         hpText = "HP " + std::to_string(sim::DisplayPoints(combat->hp));
-        if (combat->life == sim::LifeState::Dead) status = DeadText(rules->tables.death);
+        if (combat->life == sim::LifeState::Dead) status = present::DeadText(rules->tables.death);
         ammoText = AmmoText(held);
     }
     const auto setText = [&](const K::EntityId id, const std::string& text, const float size) {
@@ -1367,16 +1363,13 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     return {};
 }
 
-// The time left before the leg's limit, whoever has not extracted then failing ("残り 14:59", its seconds rounded up;
+// The time left before the leg's limit, whoever has not extracted then failing (TimeLeftText;
 // pvp-extraction-loop declaration Q3-A): shown all the while the own player is there. Nothing on a leg without a limit.
 K::SystemResult ShowRoundTime(K::Res<ClientView> sim, K::ResMut<ClientHud> hud, K::Query<K::Write<R::Sprite>> sprites) {
     std::string text;
     if (sim->limitTick && sim->ownPlayer != 0 && sim->stepNanoseconds != 0) {
         const std::uint64_t steps = *sim->limitTick > sim->tick ? *sim->limitTick - sim->tick : 0;
-        const auto left = std::chrono::ceil<std::chrono::seconds>(std::chrono::nanoseconds(steps * sim->stepNanoseconds));
-        const auto minutes = std::chrono::floor<std::chrono::minutes>(left);
-        const std::string rest = std::to_string((left - minutes).count());
-        text = "残り " + std::to_string(minutes.count()) + ":" + (rest.size() < 2 ? "0" : "") + rest;
+        text = present::TimeLeftText(std::chrono::nanoseconds(steps * sim->stepNanoseconds));
     }
     auto sprite = sprites.GetMut<R::Sprite>(kRoundTimeText);
     if (!sprite) return {};

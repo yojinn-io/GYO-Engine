@@ -3427,6 +3427,7 @@ TEST_CASE("client: single player: the room, a game without a server, the pause, 
             if (state != nullptr && state->shown) break;
             setup.Frames(1);
         }
+        CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤退する", "[pvp-extract-withdraw] no point to extract at: " << setup.Binding("evacuate_label"));
         // Enter on the focused button (撤退する) evacuates.
         setup.Press(I::KeyCode::Enter);
         REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::Menu, "[pvp-solo-evacuate] back to the menu: " << setup.Binding("status"));
@@ -9951,6 +9952,9 @@ std::vector<std::string> BoxItems(Setup& setup) {
     return lines;
 }
 
+// Whether the box shows its pager.
+bool Paged(Setup& setup) { return std::get<bool>(*setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("round_paged")); }
+
 // Whether the HUD shows the time left (its text's picture).
 bool RoundTimeShown(Setup& setup) {
     const auto* sprite = setup.Client().Get<R::Sprite>(3'000'028);
@@ -10002,6 +10006,7 @@ TEST_CASE("client: extraction: a single player goes round twice: out by a point,
         CHECK_MESSAGE(setup.Binding("title") == "撤離しました", "[pvp-extract-box] " << setup.Binding("title"));
         CHECK_MESSAGE(BoxItems(setup) == (std::vector<std::string>{"ネイラー（" + std::to_string(7 - lap) + "）", "釘 ×30"}),
                       "[pvp-extract-box-items] what the save was written with");
+        CHECK_MESSAGE(!Paged(setup), "[pvp-extract-box-pages] one page: no pager");
         // 閉じる: the safehouse, played.
         PressOn(setup, "round");
         REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60),
@@ -10070,8 +10075,7 @@ TEST_CASE("client: extraction: the box turns the pages of a long list: every ite
     back.round = round;
     Setup setup(1, 4, 0, back, directory.Utf8());
     HomeWithBox(setup);
-    const auto paged = [&] { return std::get<bool>(*setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("round_paged")); };
-    CHECK_MESSAGE(paged(), "[pvp-extract-box-pages] the pager is shown");
+    CHECK_MESSAGE(Paged(setup), "[pvp-extract-box-pages] the pager is shown");
     CHECK_MESSAGE(setup.Binding("round_page") == "1 / 3", "[pvp-extract-box-pages] " << setup.Binding("round_page"));
     std::vector<std::string> seen;
     // Close, ▲, ▼: the third button turns to the next page.
@@ -10084,6 +10088,12 @@ TEST_CASE("client: extraction: the box turns the pages of a long list: every ite
     }
     CHECK_MESSAGE(seen == expected, "[pvp-extract-box-pages] every item once: " << seen.size());
     CHECK_MESSAGE(setup.Binding("round_page") == "1 / 3", "[pvp-extract-box-pages] past the last, the first again");
+    // ▲, two on from ▼ (past the last button, the first again): from the first page, the last.
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Tab);
+    setup.Press(I::KeyCode::Enter);
+    setup.Frames(2);
+    CHECK_MESSAGE(setup.Binding("round_page") == "3 / 3", "[pvp-extract-box-pages] before the first, the last: " << setup.Binding("round_page"));
     TapEscape(setup);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty(); }, 60), "[pvp-extract-box-pages] Esc closes it");
 }

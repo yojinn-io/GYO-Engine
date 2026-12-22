@@ -397,7 +397,7 @@ TEST_CASE("world: extraction: at the time limit whoever is still there has faile
     CHECK_MESSAGE((match.Over(match.a) == nullptr && match.Over(match.b) == nullptr), "[pvp-extract-limit] not before");
     match.Steer(match.a, Pressed(Look(kAlongX), PW::kPressInteract));
     match.RunTo(*limit);
-    REQUIRE((match.Over(match.a) != nullptr && match.Over(match.b) != nullptr));
+    REQUIRE_MESSAGE((match.Over(match.a) != nullptr && match.Over(match.b) != nullptr), "[pvp-extract-limit] both rounds are over");
     CHECK_MESSAGE(match.Over(match.b)->result == PW::RoundResult::Failed, "[pvp-extract-limit]");
     CHECK_MESSAGE(match.Over(match.b)->tick == *limit, "[pvp-extract-limit] at that step");
     CHECK_MESSAGE(match.Over(match.a)->result == PW::RoundResult::Extracted, "[pvp-extract-limit-last-step]");

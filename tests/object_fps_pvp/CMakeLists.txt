@@ -22,6 +22,7 @@ add_executable(gyo_object_fps_pvp_logic_tests
     LoadThreadsTests.cpp
     PlanarMovementTests.cpp
     PlayerRosterTests.cpp
+    RoundTextsTests.cpp
     RulesTests.cpp
     SoundCuesTests.cpp)
 # SoundCuesTests loads the shipped sounds with the Engine's WavLoader.
