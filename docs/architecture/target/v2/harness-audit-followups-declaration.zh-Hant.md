@@ -72,6 +72,7 @@
 - **`unclassified` 用真的 `ledger.py` 再測一次**（純淨審查）：現在的測試用假的，分支沒有台帳時真的 `ledger.py` 在 master 上仍回 0。等 `mutation-tool-fixes` 合併、跟上之後加，順序錯了測試就會失敗。
 - **`ledger.py` 的 1 變寬**（主會話 2026-12-22 轉告，`mutation-tool-fixes` 還沒合併）：只有「不知是否乾淨」的結果時也回 1，舊執行器寫的台帳都會這樣。第 2 節的對應不變，`merge_step.py` 照它的輸出原樣印、不自己再判；合併後用真的程式實跑，確認分得出是存活還是不知是否乾淨。
 - **`unclassified` 再印「跑完突變之後又改了什麼」**（主會話 Q13-A）：回 0 只代表台帳裡的結果都判過，不代表要合併的 commit 跑過。加必填的 `--head`；每個 commit 的筆數照 `ledger.py` 轉印，再印最新有結果的 commit 到 head 之間，這個 PR 自己改的產品與測試檔（列名），跟上 master 帶進來的只報件數。只印出、不影響結束碼，也不要求 head 上每條都有結果。舊紀錄沒有 `clean`，寫一句說明，不遷移、不加例外。限界：最後一次只補跑幾條時，也算「最新」，要看上面各 commit 的筆數。
+- **使用者的新常設授權寫進 card-flow**（`v8-arch-gyo2-1223-standing-open-archive-mac`，2026-12-23，原話「等等現在開卡為何都需要我確認了」「照建議，封存、刪分支和 Mac 建置都放手」）：第 5.3 節第 9 步（直接開卡）、第 6 節（直接封存、刪已合併的遠端分支）、第 11 節（Mac 建置擴大到所有卡）。這是放寬使用者自己的關卡；仍要問的集中列在第 5.1 節最後一項，原本那句「封存仍由使用者定」一起改掉。全量測試保留先問：原通則有這一項，新決定沒有說要放掉。
 - 不在這次做：`ledger.py` 改用專屬的結束碼、`merge_step.py` 原有的三個小問題，登記〈後續小事〉。
 
 證據：主 checkout `build/evidence/v8-arch-gyo2-harness-audit-followups/`（`low-items.md`、`proposal-references.md`、`unclassified-probe.txt`）。查證用了時間盒 2 h，沒有超時。
