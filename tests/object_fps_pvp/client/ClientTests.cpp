@@ -1499,6 +1499,136 @@ bool TurnTo(Setup& setup, K::World& match, const K::EntityId own, const float ya
 
 } // namespace
 
+namespace {
+
+// Where a user's player looks at the Match, after each of its frames while it is watched (Setup::afterMatchFrame), in
+// the life it began with: what the other players are sent.
+struct WatchedLife final {
+    std::uint32_t life = 0;
+    PW::PlayerBody spawn;          // as the life began
+    std::uint64_t began = 0;       // the tick it was first seen at
+    std::uint64_t ticks = 0;       // how many ticks it was watched for
+    std::uint64_t turned = 0;      // how many of them it did not look where it began
+    std::uint64_t firstTurned = 0; // the first of those, from the beginning
+    float yaw = 0.0F;              // and where it looked then
+    float pitch = 0.0F;
+    float astray = 0.0F;           // the farthest it went across its spawn's facing, or against it
+
+    void Look(K::World& match, const std::uint64_t user, const std::uint32_t wanted) {
+        const K::EntityId player = PlayerOf(match, user);
+        if (player == 0) return;
+        const PW::PlayerCombat& combat = *match.Get<PW::PlayerCombat>(player);
+        const PW::PlayerBody& body = *match.Get<PW::PlayerBody>(player);
+        if (combat.lives != wanted || combat.life != sim::LifeState::Alive) return;
+        if (life != wanted) {
+            life = wanted;
+            spawn = body;
+            began = TickOf(match);
+        }
+        ++ticks;
+        const float x = body.feet.x - spawn.feet.x;
+        const float z = body.feet.z - spawn.feet.z;
+        const float sine = std::sin(spawn.yaw);
+        const float cosine = std::cos(spawn.yaw);
+        astray = std::max({astray, std::abs(x * cosine - z * sine), -(x * sine + z * cosine)});
+        if (std::abs(GYO::Engine::Math::WrapRadians(body.yaw - spawn.yaw)) < 1e-3F && std::abs(body.pitch - spawn.pitch) < 1e-3F) return;
+        if (turned++ == 0) {
+            firstTurned = TickOf(match) - began;
+            yaw = body.yaw;
+            pitch = body.pitch;
+        }
+    }
+    [[nodiscard]] std::string Told() const {
+        return "spawn yaw " + std::to_string(spawn.yaw) + ", turned in " + std::to_string(turned) + " of " + std::to_string(ticks) +
+               " ticks, first " + std::to_string(firstTurned) + " ticks in to yaw " + std::to_string(yaw) + " pitch " + std::to_string(pitch) +
+               ", astray " + std::to_string(astray);
+    }
+};
+
+} // namespace
+
+// A player who comes in looks where its spawn does from its first tick at the Match: the controls its Client sends before
+// it has seen the player (the view it starts with, 0) turn nobody. Over a link without latency and one of eight frames
+// each way, and with the maps' work held back (a slow load).
+TEST_CASE("client: a player who joins faces its spawn from its first tick at the Match") {
+    for (const auto& [delay, held] : {std::pair{0U, 0}, std::pair{8U, 0}, std::pair{0U, 60}, std::pair{8U, 60}}) {
+        CAPTURE(delay);
+        CAPTURE(held);
+        HeldJobs jobs;
+        Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay, {}, &jobs);
+        WatchedLife seen;
+        setup.afterMatchFrame = [&] {
+            if (setup.frame >= held) {
+                while (jobs.RunOne()) {
+                }
+            }
+            seen.Look(GameWorld(*setup.match), 1, 1);
+        };
+        setup.Shown();
+        setup.Frames(60);
+        setup.afterMatchFrame = nullptr;
+        REQUIRE_MESSAGE(std::abs(seen.spawn.yaw) > 1.0F, "the spawn does not look where a Client's view starts: " << seen.spawn.yaw);
+        CHECK_MESSAGE(seen.turned == 0U, "[pvp-join-faces-spawn] " << seen.Told());
+        const float to = std::numbers::pi_v<float> / 2;
+        CHECK_MESSAGE(TurnTo(setup, GameWorld(*setup.match), PW::OwnPlayer(setup.Sim()), to), "[pvp-join-faces-spawn] then it turns with the view");
+    }
+}
+
+// So does a player who respawns: what its Client sent before it saw the new life (the old life's view, up or down too, or
+// where the mouse turned it while the player was dead, and the keys still held) is the old life's. Forward is held all
+// the while: the new life walks the way it faces only. The old life's view turned by the player, left as it spawned, and
+// turned only while it was dead.
+TEST_CASE("client: a player who respawns faces its spawn from its first tick at the Match, and no control of the old life moves it") {
+    enum class Turned { Alive, Never, Dead };
+    for (const std::uint32_t delay : {0U, 8U}) {
+        for (const Turned turned : {Turned::Alive, Turned::Never, Turned::Dead}) {
+            CAPTURE(delay);
+            CAPTURE(static_cast<int>(turned));
+            Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, delay);
+            setup.Shown();
+            K::World& match = GameWorld(*setup.match);
+            const K::EntityId own = PW::OwnPlayer(setup.Sim());
+            REQUIRE(own != 0);
+            // A quarter turn and down: where no spawn looks.
+            const auto turn = [&] {
+                const float quarter = std::numbers::pi_v<float> / 2 / object_fps_pvp::present::MouseRadiansPerCount;
+                setup.Next().motions.push_back(I::MouseMotion{{quarter, 0.4F / object_fps_pvp::present::MouseRadiansPerCount}, {}});
+            };
+            const PW::PlayerBody first = *match.Get<PW::PlayerBody>(own);
+            if (turned == Turned::Alive) {
+                turn();
+                REQUIRE(FramesUntil(setup, [&] { return match.Get<PW::PlayerBody>(own)->pitch > 0.3F; }));
+            }
+            // The rival where the own player came in: the farthest spawn from it is one that looks the other way.
+            match.GetMut<PW::PlayerBody>(PlayerOf(match, 2))->feet = first.feet;
+            setup.Next().keys.push_back(Key(I::KeyCode::W));
+            setup.Frames(4);
+            const std::uint32_t life = match.Get<PW::PlayerCombat>(own)->lives + 1;
+            {
+                auto combat = match.GetMut<PW::PlayerCombat>(own);
+                combat->hp = 0;
+                combat->life = sim::LifeState::Dead;
+                combat->lifeTick = TickOf(match);
+                combat->respawnTick = TickOf(match) + 60;
+            }
+            WatchedLife seen;
+            setup.afterMatchFrame = [&] { seen.Look(match, 1, life); };
+            setup.Frames(30);
+            if (turned == Turned::Dead) turn();
+            setup.Frames(30 + 60);
+            setup.afterMatchFrame = nullptr;
+            REQUIRE_MESSAGE(seen.ticks > 40U, "it respawned: " << seen.ticks);
+            REQUIRE_MESSAGE(std::cos(seen.spawn.yaw - first.yaw) < 0.0F, "at a spawn that looks the other way: " << seen.Told());
+            CHECK_MESSAGE(seen.turned == 0U, "[pvp-respawn-faces-spawn] " << seen.Told());
+            CHECK_MESSAGE(seen.astray < 0.01F, "[pvp-respawn-old-controls] " << seen.Told());
+            const PW::PlayerBody& now = *match.Get<PW::PlayerBody>(own);
+            CHECK_MESSAGE(std::hypot(now.feet.x - seen.spawn.feet.x, now.feet.z - seen.spawn.feet.z) > 0.1F,
+                          "[pvp-respawn-old-controls] the key still held walks the new life");
+            CHECK_MESSAGE(TurnTo(setup, match, own, std::numbers::pi_v<float> / 2), "[pvp-respawn-faces-spawn] then it turns with the view");
+        }
+    }
+}
+
 // The loading waits for both Worlds' maps: the picture made in the Frame World is not enough while the Sim World's
 // walls are still being built (its fixed steps have not started).
 TEST_CASE("client: the loading screen waits for the Sim World's walls, not only for the Frame World's picture") {
