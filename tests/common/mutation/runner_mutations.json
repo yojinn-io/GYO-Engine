@@ -1003,8 +1003,8 @@
       "what": "a mutant never timed on a slow file is expected to take as long as any",
       "guards": ["container_run.split, expected_seconds (v8-arch-gyo2-harness-mutation-balance)"],
       "file": "tests/common/mutation/container_run.py",
-      "find": "medians.get(m.get(\"file\"), usual)",
-      "replace": "usual",
+      "find": "of_file.get(file_of[c, i], every)",
+      "replace": "every",
       "expect": "(?:FAIL|ERROR): test_a_mutant_never_timed_takes_its_files_median_or_else_the_median_of_all",
       "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_*.py"]
     },

@@ -17,8 +17,7 @@ Every container is named gyo-mut-<name>-... and labelled gyo.mutation.name=<name
 which clones the repository, has a network. By default start sizes everything from the host (`docker info`): the
 seed is capped at the CPUs the local check leaves and builds with as many jobs, and the segments share CPUs - 2 and
 memory - 4 GiB. Each segment gets whole files: a catalog's mutants of one file run in a row in one segment, so a
-segment rebuilds what a restore changed only when it moves to another file. The files are dealt by the time their
-mutants took in earlier runs, so the segments end together. --seed-jobs,
+segment rebuilds what a restore changed only when it moves to another file. Files are dealt by their earlier times. --seed-jobs,
 --seed-cpus, --seed-memory, --segments, --segment-cpus and --segment-memory set each part apart, so a run can share
 the host with others; classify takes the same options for its reruns.
 
@@ -142,15 +141,13 @@ def expected_seconds(root, catalogs, selection, not_on_linux):
     """{catalog: {id: seconds}}: how long each selected mutant is expected to take, for split. One never timed takes
     the median of its file's timed mutants (the same file rebuilds the same things), or else of all; one the
     containers skip takes none. With nothing timed every mutant takes the same, so split counts mutants."""
-    timed, files = measured(root), {}
-    for catalog, mutants in catalogs.items():
-        for mutant in mutants:
-            if (catalog, mutant["id"]) in timed:
-                files.setdefault(mutant.get("file"), []).append(timed[catalog, mutant["id"]])
-    usual = statistics.median(timed.values()) if timed else 1.0
-    medians = {file: statistics.median(values) for file, values in files.items()}
-    guess = {(c, m["id"]): medians.get(m.get("file"), usual) for c, mutants in catalogs.items() for m in mutants}
-    return {c: {i: 0.0 if i in not_on_linux.get(c, ()) else timed.get((c, i), guess[c, i]) for i in ids}
+    timed, of_file = measured(root), {}
+    file_of = {(c, m["id"]): m.get("file") for c, mutants in catalogs.items() for m in mutants}
+    for mutant in timed.keys() & file_of.keys():
+        of_file.setdefault(file_of[mutant], []).append(timed[mutant])
+    every = list(timed.values()) or [1.0]
+    return {c: {i: 0.0 if i in not_on_linux.get(c, ()) else
+                timed.get((c, i), statistics.median(of_file.get(file_of[c, i], every))) for i in ids}
             for c, ids in selection.items()}
 
 
