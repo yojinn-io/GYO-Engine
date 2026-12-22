@@ -158,12 +158,14 @@ def open_results(directory, commits=None, records=None):
 
     clean = [r for r in records if is_clean(r)]
     verified = {by_platform(r) for r in clean if r["outcome"] not in NOT_RUN}
+    # A kill not known clean says nothing beside a clean result, so it hides nothing there.
+    telling = [r for r in records if is_clean(r) or r["outcome"] != "killed" or by_platform(r) not in verified]
 
     def judged(record):
-        return record["outcome"] in NOT_RUN or record["outcome"] == "killed" and by_platform(record) in verified
+        return record["outcome"] in NOT_RUN or record["outcome"] == "killed" and is_clean(record)
 
     found = {}
-    for among in (clean, records):
+    for among in (clean, telling):
         for passed_over in (NOT_CHECKED, NOT_RUN):
             for record in latest(among, order, by_platform, passed_over).values():
                 item = *key(record), record["head"]

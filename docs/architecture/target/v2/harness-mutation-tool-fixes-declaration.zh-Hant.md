@@ -205,7 +205,7 @@
    - Q5：只經由 helper 選到的突變先被切。
    - 退役 4 條帶 `guards` 的條目：`sel-reuse-reselected`、`sel-reuse-other-platform`、`sel-reuse-auto-test-ignored`、`sel-py-generated-reused-after-test-change`。它們守的是沿用，沿用已拿掉（第 11 節），行為變成一律重跑。
 3. **收緊的面**：第 5、6、9、10 條的結束碼從 0 變成非 0；沒有 `clean` 的結果不進快照（沿用已拿掉，第 11 節）。
-4. **由誰繼續守**：每條修法至少一條條款突變進 `runner_mutations.json`（估約 25 條，含 5 個測試缺口；實際新增 70 條，因為每個決定各配一條，審查又補了 15 條）；既有 141 條改 18 條、退役 4 條。新增與改過的 88 條在 Mac 重跑，其餘由 Linux 那次的選取決定。
+4. **由誰繼續守**：每條修法至少一條條款突變進 `runner_mutations.json`（估約 25 條，含 5 個測試缺口；實際新增 76 條，因為每個決定各配一條，審查與檢證又補了 21 條）；既有 141 條改 18 條、退役 4 條。新增與改過的 94 條在 Mac 重跑，其餘由 Linux 那次的選取決定。
 5. **證據**：`build/evidence/v8-arch-gyo2-harness-mutation-tool-fixes/`。
 
 ## 8. 步驟、驗證、停止條件
@@ -324,7 +324,15 @@
 - **(c) 解析不了的 Python 檔，哪裡都不列**。修法：列在 `no_language`。
 - **(d) 有自己 `main` 的整套測試被當成探針**。`gyo_object_connect_logic_tests` 有 13 個原始檔、沒有 doctest 案例，18 個檔因此改配到別的執行檔。修法：只有一個原始檔的才算探針。
   - 第 2 條的準確度看不到這個錯，因為它排除了沒有案例的執行檔。
-  - 另用「`<檔名>Tests.cpp` 在哪個執行檔」當標準：修前 244／277，修後 261／277；人手清單的標準不變。
+  - 另用「`<檔名>Tests.cpp` 在哪個執行檔」當標準（不看人手清單）：修前 244／277，修後 261／277；人手清單的標準不變。
   - 沒對上的 16 個，8 個是這個標準不準（別的模組有同名的測試檔，或那個測試沒有 include 它）：`json/Document.hpp`、`render/Material.cpp`、`rollback/Runtime.hpp`、`orchestration/Module.hpp`、`WorldGeneration.hpp`／`.cpp`、`world/Rules.hpp`／`.cpp`。
   - 另外 8 個是工具配錯：兩個測試離得一樣近時，選了案例多的那個。`Fnv1a.hpp`、`macos/FileWatch.cpp`、`AdmissionToken.hpp`／`.cpp`、`HitFeedback.hpp`／`.cpp`、`world/Config.hpp`／`.cpp`。後三個 `.cpp` 有清單突變，實際照清單配，所以受影響的是其餘 5 個檔。後果是假存活，不是漏列；登記〈後續小事〉。
 - **(e) `unclassified` 在結果全都不知是否乾淨時回 0**。主會話判 **Q11-A**：一條突變在一個平台上只有這種結果時，算沒有結論，回 1。舊執行器寫的台帳沒有 `clean`，用新工具查都會回 1。
+
+**第二次檢證**（只看上面這些修改；34 個真實變更、三個平台，漏列 0 行）又找到：
+
+- **修**：舊 commit 上乾淨的「已殺」，加上新 commit 上不乾淨的「已殺」，會蓋掉新 commit 上不乾淨的存活。現在不乾淨的「已殺」蓋不掉任何結果。
+- **已知限制，不在本卡修**（登記〈後續小事〉）
+  - 清單突變的 `platforms` 不一致或沒寫時，這個平台沒編譯的檔也會選到自動突變，例：在 Mac 上改 `linux/FileWatch.cpp`。後果是假存活。
+  - 反過來，清單突變全限同一個平台時，在這裡有編譯的檔也列在 `other_platform`，例：`engine/os/Files.hpp`。行有列出。
+  - 哪裡都不列的：用獨立成行的 `/*`、`*/` 或 docstring 包住程式碼；測試目錄下解析不了的 Python 工具。前者在 master 最近 315 個 commit 裡 0 次；後者沒有掃歷史，目前 repo 裡沒有這種檔。

@@ -72,6 +72,14 @@ class Classify(unittest.TestCase):
                 self.assertEqual(self.left([record("m", "survived"), record("m", outcome, head="h2")],
                                            {"h1": 1, "h2": 2}), [("m", "h1", "linux-x64")])
 
+    def test_a_kill_not_known_clean_hides_no_later_survivor_of_an_older_clean_kill(self):
+        with tempfile.TemporaryDirectory() as root:
+            write_lines(Path(root) / "a.jsonl", [
+                record("m", head="h1"), record("m", "survived", head="h2", clean=False),
+                record("m", head="h2", clean=False, time="2026-12-21T01:00:00.000000Z")])
+            found = ledger.open_results(Path(root), FakeCommits({"h1": 1, "h2": 2}))
+        self.assertEqual([(r["head"], r["outcome"]) for r in found], [("h2", "survived")])
+
     def test_a_result_not_known_clean_does_not_hide_a_survivor(self):
         for unknown in ({"clean": False}, {"clean": None}):
             with self.subTest(unknown):
