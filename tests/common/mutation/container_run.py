@@ -17,13 +17,14 @@ Every container is named gyo-mut-<name>-... and labelled gyo.mutation.name=<name
 which clones the repository, has a network. By default start sizes everything from the host (`docker info`): the
 seed is capped at the CPUs the local check leaves and builds with as many jobs, and the segments share CPUs - 2 and
 memory - 4 GiB. Each segment gets whole files: a catalog's mutants of one file run in a row in one segment, so a
-segment rebuilds what a restore changed only when it moves to another file. --seed-jobs,
+segment rebuilds what a restore changed only when it moves to another file. The files are dealt by the time their
+mutants took in earlier runs, so the segments end together. --seed-jobs,
 --seed-cpus, --seed-memory, --segments, --segment-cpus and --segment-memory set each part apart, so a run can share
 the host with others; classify takes the same options for its reruns.
 
 Subcommands, run from this checkout (results go to <evidence>/<name>/, by default build/evidence of the main checkout):
   plan      choose the mutants of a commit (--scope changed-files | catalogs | all, against --base, by default the
-            merge base with --base-ref) and write plan.json; reads git only
+            merge base with --base-ref) and write plan.json; reads git and earlier runs' times
   start     make the image if the host lacks it, build the commit, copy it per segment, start the segments (run.json)
   wait      block until every segment has stopped (docker wait); --timeout-hours stops them when it runs out
   collect   fetch every segment's logs, judge whether the run counts, write summary.json and summary.txt, and put
@@ -48,6 +49,7 @@ import json
 import math
 import os
 import re
+import statistics
 import subprocess
 import sys
 import tarfile
@@ -118,14 +120,49 @@ def select(head, base, changed, scope):
     return selection
 
 
-def split(selection, segments, files=None):
+def measured(root):
+    """{(catalog, id): seconds} of the mutants earlier runs under the evidence `root` timed on Linux: the median of the
+    runs' summaries, or the newest ledger line where there is one (the ledgers began with the runner that takes a
+    file's mutants in a row, which is the one that runs now)."""
+    # Imported here: a container gets this file and catalogs.py, and only plan, on the host, reads the ledgers.
+    import ledger
+    seen = {}
+    for path in root.glob("*/summary.json"):
+        for catalog, seconds in json.loads(path.read_text(encoding="utf-8")).get("seconds", {}).items():
+            for identifier, value in seconds.items():
+                seen.setdefault((catalog, identifier), []).append(value)
+    records = [record for path in ledger.run_files(root / "mutation-history") for record in ledger.read_lines(path)
+               if record["outcome"] in TIMED and ledger.system_of(record) == "linux"]
+    return {key: statistics.median(values) for key, values in seen.items()} | {
+        key: (record["build_seconds"] or 0) + (record["test_seconds"] or 0)
+        for key, record in ledger.latest(records).items()}
+
+
+def expected_seconds(root, catalogs, selection, not_on_linux):
+    """{catalog: {id: seconds}}: how long each selected mutant is expected to take, for split. One never timed takes
+    the median of its file's timed mutants (the same file rebuilds the same things), or else of all; one the
+    containers skip takes none. With nothing timed every mutant takes the same, so split counts mutants."""
+    timed, files = measured(root), {}
+    for catalog, mutants in catalogs.items():
+        for mutant in mutants:
+            if (catalog, mutant["id"]) in timed:
+                files.setdefault(mutant.get("file"), []).append(timed[catalog, mutant["id"]])
+    usual = statistics.median(timed.values()) if timed else 1.0
+    medians = {file: statistics.median(values) for file, values in files.items()}
+    guess = {(c, m["id"]): medians.get(m.get("file"), usual) for c, mutants in catalogs.items() for m in mutants}
+    return {c: {i: 0.0 if i in not_on_linux.get(c, ()) else timed.get((c, i), guess[c, i]) for i in ids}
+            for c, ids in selection.items()}
+
+
+def split(selection, segments, files=None, seconds=None):
     """Deal the selected mutants into at most `segments` segments, keeping each file's mutants of a catalog together:
     a segment that moves to another file rebuilds what the last mutant's restore changed, so mixing files costs a
-    rebuild per switch. Whole files go, largest first, to the segment with the fewest mutants so far (the longest
+    rebuild per switch. Whole files go, longest first, to the segment with the least to do so far (the longest
     processing time first rule). In a segment the runner itself runs a catalog's mutants file by file
     (run_mutations.file_by_file), so the order of the ids here does not matter; they are sorted only to be
-    deterministic. files: {catalog: {id: file}}; a mutant without one is a unit of its own."""
-    files = files or {}
+    deterministic. files: {catalog: {id: file}}; a mutant without one is a unit of its own. seconds: {catalog: {id:
+    seconds}} (expected_seconds); a mutant without any counts as one."""
+    files, seconds = files or {}, seconds or {}
     units = {}
     for catalog, ids in selection.items():
         for identifier in ids:
@@ -133,9 +170,10 @@ def split(selection, segments, files=None):
             units.setdefault((catalog, file or "\0" + identifier), []).append(identifier)
     parts = [{} for _ in range(min(segments, len(units)))]
     loads = [0] * len(parts)
-    for (catalog, file), ids in sorted(units.items(), key=lambda unit: (-len(unit[1]), unit[0])):
+    times = {unit: sum(seconds.get(unit[0], {}).get(i, 1) for i in ids) for unit, ids in units.items()}
+    for (catalog, file), ids in sorted(units.items(), key=lambda unit: (-times[unit[0]], unit[0])):
         lightest = min(range(len(parts)), key=lambda index: (loads[index], index))
-        loads[lightest] += len(ids)
+        loads[lightest] += times[catalog, file]
         parts[lightest].setdefault(catalog, []).extend(ids)
     return [{catalog: sorted(ids) for catalog, ids in sorted(part.items())} for part in parts]
 
@@ -513,6 +551,7 @@ def make_plan(state, head, base, scope, only=None, change=None, generated=None):
             "branch": branch, "catalog_builds": catalog_builds, "builds": builds_of(head, catalog_builds, by_id),
             "groups": {c: {i: group(by_id[c][i]) for i in ids} for c, ids in selection.items()},
             "files": {c: {i: by_id[c][i].get("file", "") for i in ids} for c, ids in selection.items()},
+            "seconds": expected_seconds(state.root, at_head, selection, not_on_linux),
             "not_on_linux": {c: ids for c, ids in not_on_linux.items() if ids},
             "own_runner": own, "generated": {c: g for c, g in (generated or {}).items() if c in selection}}
     if chosen is not None:
@@ -615,7 +654,7 @@ def start(docker, state, limits, repository_url):
         "du -sk /work | cut -f1; df -k --output=avail /work | tail -1").split())
     tree_gib, free_gib = tree_kib / 2**20, free_kib / 2**20
     fit = limits.fit(cpus, memory_gib, tree_gib, free_gib, cache.max_gib)
-    parts = split(plan["selection"], limits.wanted(fit), plan.get("files"))
+    parts = split(plan["selection"], limits.wanted(fit), plan.get("files"), plan.get("seconds"))
     share_cpus, share_memory = limits.segment(cpus, memory_gib, len(parts), reserved)
     run_record = {"context": docker.context, "repository": repository_url, "image": image, "image_id": image_id,
                   "dockerfile_sha256": sha256(dockerfile), "tool_sha256": sha256(tool),
