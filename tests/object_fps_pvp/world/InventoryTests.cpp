@@ -192,7 +192,7 @@ TEST_CASE("world: the shipped content: the Nailer's rules are the old combat val
     CHECK(content.items[4].id == "pack_basic");
     CHECK_MESSAGE(content.items[4].container.size() == 18, "[pvp-shipped-item-container] the backpack's eighteen slots");
     CHECK_MESSAGE(content.character->stats == (sim::CharacterStats{100'000, 2000, 1000, 750}), "[pvp-shipped-health]");
-    const std::vector<sim::EquipmentSlot> slots = {{"primary", "primary"},   {"secondary", "secondary"}, {"pocket_1", "pocket"},
+    const std::vector<sim::EquipmentSlot> slots = {{"primary", "primary", true}, {"secondary", "secondary", true}, {"pocket_1", "pocket"},
                                                    {"pocket_2", "pocket"}, {"pocket_3", "pocket"},       {"pocket_4", "pocket"},
                                                    {"backpack", "backpack"}, {"pocket_5", "pocket"},     {"pocket_6", "pocket"}};
     CHECK_MESSAGE(content.character->equipmentSlots == slots, "[pvp-shipped-slots] nine slots in order, the later pockets after the backpack");
@@ -333,6 +333,7 @@ TEST_CASE("world: a character whose health or equipment slots the reader refuses
          "two equipment slots are named 'primary'"},
         // One reader with the containers' slots (inventory-i4-data declaration 4.1): a member it does not know is named.
         {R"("equipment_slots": [{"name": "primary", "kind": "primary", "size": 1}], )" + kShippedHealth, "size"},
+        {R"("equipment_slots": [{"name": "primary", "kind": "primary", "wield": 1}], )" + kShippedHealth, "an equipment slot's wield"},
     };
     for (const auto& pair : refused) {
         const std::string& tail = pair.first;
@@ -372,6 +373,7 @@ TEST_CASE("world: the character digest follows each health value and the equipme
     CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.pop_back(); }) != base, "[pvp-character-digest-slots] the slots' count");
     CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().name = "pocket_9"; }) != base, "[pvp-character-digest-slots] a slot's name");
     CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().kind = "holster"; }) != base, "[pvp-character-digest-slots] a slot's kind");
+    CHECK_MESSAGE(changed([](auto& rig) { rig.equipmentSlots.back().wield = true; }) != base, "[pvp-character-digest-slots] whether a slot wields");
     CHECK_MESSAGE(changed([](auto& rig) { std::swap(rig.equipmentSlots[0], rig.equipmentSlots[1]); }) != base,
                   "[pvp-character-digest-slots] the slots' order");
 }

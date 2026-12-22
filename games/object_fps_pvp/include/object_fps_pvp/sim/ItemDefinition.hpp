@@ -52,10 +52,12 @@ struct ItemLine final {
 
 // One equipment slot of a character (character.json's equipment_slots; inventory-i1 declaration 3.2) or of a container
 // (item.json's container): its name (what a save and the list a player enters with name) and its kind (what an item's
-// slots name). An item in it says which by its place in its holder's list, from 1 (ItemIn::slot).
+// slots name). An item in it says which by its place in its holder's list, from 1 (ItemIn::slot). wield: a weapon in it
+// can be held in hand; without it the slot only carries (a character's slots alone say it, never a container's).
 struct EquipmentSlot final {
     std::string name;
     std::string kind;
+    bool wield = false;
     friend bool operator==(const EquipmentSlot&, const EquipmentSlot&) = default;
 };
 

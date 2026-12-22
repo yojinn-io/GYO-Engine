@@ -31,10 +31,12 @@ StatView ViewOf(const GameRules& rules, Items& items) {
 }
 
 // The weapon in one of a holder's slots and its final rules (FinalStats.hpp Wielded): slot 0 is no slot, the holder's
-// default weapon; another slot, the item in it when that is a weapon (none: the slot is empty or holds no weapon).
+// default weapon; another slot, the item in it when that is a weapon (none: the slot is empty, holds no weapon, or only
+// carries -- CanWield).
 template <class Held, class Items>
 std::optional<Wielded> WeaponInSlot(const GameRules& rules, Held& held, Items& items, const K::EntityId holder, const std::uint32_t slot) {
     if (slot == 0) return Wielded{0, holder, *FinalWeaponRules(ViewOf(rules, items), 0, holder), rules.defaultWeapon};
+    if (!CanWield(rules, slot)) return std::nullopt;
     const K::EntityId item = ItemTree::InSlot(held, items, holder, slot);
     if (item == 0) return std::nullopt;
     auto final = FinalWeaponRules(ViewOf(rules, items), item, holder);

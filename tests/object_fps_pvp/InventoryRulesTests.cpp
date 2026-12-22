@@ -394,6 +394,7 @@ TEST_CASE("PvP items: each thing an item file may not say is refused, naming it"
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1"}])"}, "missing member kind"},
         {ItemText{.weapon = "", .container = R"([{"kind": "pack"}])"}, "missing member name"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "size": 2}])"}, "size"},
+        {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": "pack", "wield": true}])"}, "slot 'pack_1' has wield"},
         {ItemText{.weapon = "", .container = R"([{"name": "", "kind": "pack"}])"}, "container: an equipment slot's name or kind is not 1 to 32 bytes"},
         {ItemText{.weapon = "", .container = R"([{"name": "pack_1", "kind": ""}])"}, "container: an equipment slot's name or kind is not 1 to 32 bytes"},
         {ItemText{.weapon = "", .container = R"([{"name": ")" + std::string(33, 'n') + R"(", "kind": "pack"}])"},

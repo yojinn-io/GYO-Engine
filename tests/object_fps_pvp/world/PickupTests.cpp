@@ -1086,6 +1086,21 @@ TEST_CASE("world: pickups: a weapon picked up and moved away in the same step is
     CHECK_MESSAGE(*match.World().Get<PW::ActiveItem>(player) == PW::ActiveItem{}, "[ws-taken-moved] its slot no longer holds it: no change");
 }
 
+// The secondary slot taken, the AK picked up goes into a pocket: carried, the hand left alone (no change begun and undone).
+TEST_CASE("world: pickups: a weapon picked up empty-handed into a pocket is not taken out") {
+    PickupMatch match;
+    const K::EntityId player = match.AddPlayer({6.9F, 0.0F, 7.0F}, 0.0F, {{"patchwood_ak", "secondary", 30, 0}});
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(0);
+    const K::EntityId ak = PointItem(match.World(), kRiflePoint);
+    REQUIRE(ak != 0);
+    match.PickAt(player, ak);
+    REQUIRE_MESSAGE(match.InSlot(player, 3) == ak, "[pvp-invui-wield-pickup] into the first pocket");
+    for (int frame = 0; frame < 6; ++frame) {
+        CHECK_MESSAGE(*match.World().Get<PW::ActiveItem>(player) == PW::ActiveItem::Holding(0), "[pvp-invui-wield-pickup] the hand as it was");
+        match.Run(1);
+    }
+}
+
 // The default weapon in hand while changing to the Nailer: the AK picked up goes to its slot, the change goes on.
 TEST_CASE("world: pickups: a weapon picked up while changing from the default weapon leaves the change to finish") {
     PickupMatch match;
