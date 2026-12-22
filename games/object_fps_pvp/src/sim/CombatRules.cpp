@@ -10,17 +10,19 @@ namespace object_fps_pvp::sim {
 
 namespace Math = GYO::Engine::Math;
 
-std::uint32_t ShotDamage(const WeaponRules& weapon, const CharacterStats& target, const HitPart part, const std::uint32_t targetHp) noexcept {
-    std::uint32_t permille = 0;
-    switch (part) {
-    case HitPart::Head: permille = target.headPermille; break;
-    case HitPart::Body: permille = target.bodyPermille; break;
-    case HitPart::Leg: permille = target.legPermille; break;
-    case HitPart::None: return 0;
+std::uint32_t ShotDamage(const WeaponRules& weapon, const BodyPart& part) noexcept {
+    const std::uint64_t scaled = std::uint64_t{weapon.shotDamage} * part.permille / 1000;
+    return static_cast<std::uint32_t>(std::min<std::uint64_t>(scaled, weapon.maximumShotDamage));
+}
+
+Hurting Hurt(const HitPoints& before, const BodyPart* part, const std::uint32_t amount) noexcept {
+    Hurting hurt{before, std::min(amount, before.hp)};
+    hurt.left.hp -= hurt.damage;
+    if (part != nullptr && part->maximumHp) {
+        hurt.left.partHp -= std::min(amount, before.partHp);
+        if (part->lethal && hurt.left.partHp == 0) hurt.left.hp = 0;
     }
-    const std::uint64_t scaled = std::uint64_t{weapon.shotDamage} * permille / 1000;
-    const std::uint64_t capped = std::min<std::uint64_t>(scaled, weapon.maximumShotDamage);
-    return static_cast<std::uint32_t>(std::min<std::uint64_t>(capped, targetHp));
+    return hurt;
 }
 
 std::uint32_t ShotDamage(const WeaponRules& weapon, const std::uint32_t targetHp) noexcept {
@@ -38,16 +40,6 @@ std::uint64_t TicksFor(const double seconds, const std::uint64_t stepNanoseconds
 Math::Vec3 ViewDirection(const float yaw, const float pitch) noexcept {
     const float cosinePitch = std::cos(pitch);
     return Math::Normalize(Math::Vec3{std::sin(yaw) * cosinePitch, -std::sin(pitch), std::cos(yaw) * cosinePitch});
-}
-
-int PartRank(const HitPart part) noexcept {
-    switch (part) {
-    case HitPart::Head: return 3;
-    case HitPart::Body: return 2;
-    case HitPart::Leg: return 1;
-    case HitPart::None: return 0;
-    }
-    return 0;
 }
 
 ShotOutcome ChooseShotOutcome(const std::optional<WorldHitCandidate> world, const std::span<const PlayerHitCandidate> players,

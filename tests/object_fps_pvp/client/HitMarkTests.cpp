@@ -11,6 +11,9 @@ using object_fps_pvp::client::KilledBy;
 constexpr GYO::Kernel::EntityId kShooter = 3;
 constexpr GYO::Kernel::EntityId kVictim = 5;
 constexpr std::uint64_t kTick = 400;
+// Any two parts: who killed does not ask which.
+constexpr sim::HitPart kPart{1};
+constexpr sim::HitPart kOtherPart{2};
 
 PW::ShotRecord ShotAt(const GYO::Kernel::EntityId target, const sim::ShotHitKind kind) {
     PW::ShotRecord shot;
@@ -28,7 +31,7 @@ PW::PlayerCombat Died(const std::uint64_t tick) {
 // A life's hits, the last at tick by attacker.
 PW::HitLog HitBy(const GYO::Kernel::EntityId attacker, const std::uint64_t tick) {
     PW::HitLog hits;
-    hits.hits = {PW::Hit{tick - 20, 9, sim::HitPart::Body}, PW::Hit{tick - 10, attacker, sim::HitPart::Leg}, PW::Hit{tick, attacker, sim::HitPart::Body}};
+    hits.hits = {PW::Hit{tick - 20, 9, kPart}, PW::Hit{tick - 10, attacker, kOtherPart}, PW::Hit{tick, attacker, kPart}};
     return hits;
 }
 } // namespace
@@ -52,7 +55,7 @@ TEST_CASE("client: hit marks: a player that died at the shot's tick by the shoot
     CHECK(!KilledBy(kShooter, shot, &dead, &earlier, nullptr));
     // The shooter's hit of that tick, then another's in the same step: the last one is the death's.
     PW::HitLog after = mine;
-    after.hits.push_back(PW::Hit{kTick, 9, sim::HitPart::Head});
+    after.hits.push_back(PW::Hit{kTick, 9, kOtherPart});
     CHECK_MESSAGE(!KilledBy(kShooter, shot, &dead, &after, nullptr), "[pvp-kill-last-hit] the last hit is the death's");
     // No hit in this life.
     const PW::HitLog none;

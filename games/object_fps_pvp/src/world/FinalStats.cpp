@@ -1,5 +1,7 @@
 #include "object_fps_pvp/world/FinalStats.hpp"
 
+#include "object_fps_pvp/world/BodyHits.hpp"
+
 #include "engine/base/Assert.hpp"
 
 namespace object_fps_pvp::world {
@@ -27,6 +29,29 @@ std::optional<sim::WeaponRules> FinalWeaponRules(const StatView& view, const K::
 }
 
 sim::CharacterStats FinalCharacterStats(const StatView& view, K::EntityId) { return view.rules.stats; }
+
+std::optional<sim::BodyPart> FinalBodyPart(const StatView& view, const K::EntityId character, const sim::HitPart part) {
+    const sim::BodyPart* base = KindOf(view.rules, character).parts.Find(part);
+    if (base == nullptr) return std::nullopt;
+    return *base;
+}
+
+std::optional<PartHealth> WholePartHealth(const StatView& view, const K::EntityId character) {
+    PartHealth whole;
+    bool any = false;
+    const std::size_t parts = KindOf(view.rules, character).parts.list.size();
+    for (std::size_t number = 1; number <= parts; ++number) {
+        const std::optional<std::uint32_t> own = FinalBodyPart(view, character, static_cast<sim::HitPart>(number))->maximumHp;
+        whole.hp.push_back(own.value_or(0));
+        any = any || own.has_value();
+    }
+    if (!any) return std::nullopt;
+    return whole;
+}
+
+std::optional<PartHealth> WholePartHealth(const GameRules& rules, const K::EntityId character) {
+    return WholePartHealth(StatView{rules, [](K::EntityId) -> const Item* { return nullptr; }}, character);
+}
 
 sim::Movement FinalMovement(const StatView& view, K::EntityId) { return sim::MovementOf(view.rules.movementAbility, view.rules.tables.movement); }
 

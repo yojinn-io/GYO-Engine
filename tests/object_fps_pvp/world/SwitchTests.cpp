@@ -43,7 +43,6 @@ struct SwitchMatch : PlayedMatch {
     }
     std::uint64_t Now() { return TickOf(World()); }
     const PW::ActiveItem& Active(const K::EntityId id) { return *World().Get<PW::ActiveItem>(id); }
-    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
     K::EntityId InSlot(const K::EntityId id, const std::uint32_t slot) { return PW::ItemInSlot(World(), id, slot); }
     std::uint32_t RoundsIn(const K::EntityId id, const std::uint32_t slot) {
         const K::EntityId item = InSlot(id, slot);
@@ -138,7 +137,7 @@ std::optional<PW::PlayerInput> AimBetween(K::World& world, const K::EntityId sho
             const Math::Ray ray = PW::ViewRay(rules, body);
             bool good = true;
             for (const auto& shapes : hit) {
-                good = good && shapes.front().part == sim::HitPart::Head && Meets(ray, shapes.front(), shapes.front().radius - margin);
+                good = good && shapes.front().part == PartNamed("head") && Meets(ray, shapes.front(), shapes.front().radius - margin);
                 for (std::size_t s = 1; s < shapes.size(); ++s) good = good && !Meets(ray, shapes[s], shapes[s].radius + margin);
             }
             for (const auto& shapes : clear) {
@@ -201,7 +200,7 @@ TEST_CASE("world: the Match judges a shot on the pose of the set in the target's
         REQUIRE(empty.Combat(shooter).shots == 1U);
         const PW::ShotRecord& onArmed = *armed.World().Get<PW::ShotRecord>(shooter);
         CHECK_MESSAGE(onArmed.kind == sim::ShotHitKind::Player, "[tp-judge-set] the Nailer's head is met");
-        CHECK_MESSAGE(onArmed.part == sim::HitPart::Head, "[tp-judge-set]");
+        CHECK_MESSAGE(onArmed.part == PartNamed("head"), "[tp-judge-set]");
         CHECK_MESSAGE(empty.World().Get<PW::ShotRecord>(shooter)->kind != sim::ShotHitKind::Player,
                       "[tp-judge-set] the empty hand's pose has nothing there");
     }
@@ -253,7 +252,7 @@ TEST_CASE("world: the Match judges a shot on the pose of a player punching: its 
     REQUIRE(standing.Combat(shooter).shots == 1U);
     const PW::ShotRecord& onPunching = *punching.World().Get<PW::ShotRecord>(shooter);
     CHECK_MESSAGE(onPunching.kind == sim::ShotHitKind::Player, "[pvp-punch-pose-judged] the punching head is met");
-    CHECK_MESSAGE(onPunching.part == sim::HitPart::Head, "[pvp-punch-pose-judged]");
+    CHECK_MESSAGE(onPunching.part == PartNamed("head"), "[pvp-punch-pose-judged]");
     CHECK_MESSAGE(standing.World().Get<PW::ShotRecord>(shooter)->kind != sim::ShotHitKind::Player,
                   "[pvp-punch-pose-judged] the standing pose has nothing there");
 }
@@ -288,7 +287,7 @@ TEST_CASE("world: the Match judges a shot on the lowered pose of a player puttin
     REQUIRE(match.Combat(shooter).shots == 1U);
     const PW::ShotRecord& record = *match.World().Get<PW::ShotRecord>(shooter);
     CHECK_MESSAGE(record.kind == sim::ShotHitKind::Player, "[tp-judge-change] the lowered head is met");
-    CHECK_MESSAGE(record.part == sim::HitPart::Head, "[tp-judge-change]");
+    CHECK_MESSAGE(record.part == PartNamed("head"), "[tp-judge-change]");
 }
 
 TEST_CASE("world: the shipped AK is an automatic weapon of its own rounds, with its put-away and take-out seconds") {
