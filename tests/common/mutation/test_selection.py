@@ -2,6 +2,7 @@
 and a head commit of its own into a git repository the module shares (Store), and a build model by hand (what the CMake
 File API would say)."""
 import collections
+import functools
 import gc
 import json
 import re
@@ -63,6 +64,17 @@ def mutant(identifier, **fields):
     return {"id": identifier, "what": "w", "file": "src/lib.cpp", "target": "t_tests", "expect": "x", **fields}
 
 
+class Written(selection.Repository):
+    """The shared store's reader: it knows the files of a commit a Repo wrote, so no git process lists them (two per
+    selection, and a process starts slowly on Windows). StoreFiles holds what it knows to what git lists."""
+    def __init__(self, root):
+        super().__init__(root)
+        self.written = {}
+
+    def _files(self, commit):
+        return self.written[commit] if commit in self.written else super()._files(commit)
+
+
 class Store:
     """A git repository whose commits one `git fast-import` writes and one selection.Repository reads. Every test of
     the module shares one (Store.shared): a repository per test, with its init, add, commit and rev-parse, was two
@@ -90,7 +102,7 @@ class Store:
         # unpackLimit 0: a small pack stays a pack, without a git process per checkpoint that unpacks it.
         self.importer = subprocess.Popen(["git", "-C", str(self.root), "-c", "fastimport.unpackLimit=0", "fast-import",
                                           "--quiet"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        self.repository = selection.Repository(self.root)
+        self.repository = Written(self.root)
 
     @classmethod
     def shared(cls):
@@ -115,9 +127,9 @@ class Store:
         self.branches += 1
         return f"line{self.branches}"
 
-    def commit(self, branch, files):
-        """The id of a new commit on `branch`: its last commit (none: an empty tree) with `files` written, or removed
-        where the content is None."""
+    def commit(self, branch, files, modes=()):
+        """The id of a new commit on `branch`: its last commit (none: an empty tree) with `files` written (a plain file
+        unless `modes` has the path), or removed where the content is None."""
         ref = message = branch.encode()  # the message keeps equal commits of two branches apart
         request = [b"commit refs/heads/%s\nmark :1\ncommitter t <t@example.com> 1700000000 +0000\ndata %d\n%s\n"
                    % (ref, len(message), message)]
@@ -126,7 +138,8 @@ class Store:
                 request.append(b"D %s\n" % path.encode())
                 continue
             data = (content if isinstance(content, str) else json.dumps(content)).encode()
-            request.append(b"M 100644 inline %s\ndata %d\n%s\n" % (path.encode(), len(data), data))
+            mode = dict(modes).get(path, "100644").encode()
+            request.append(b"M %s inline %s\ndata %d\n%s\n" % (mode, path.encode(), len(data), data))
         # The checkpoint writes the commit where other git processes find it; the mark's id is printed after it.
         request.append(b"\ncheckpoint\nget-mark :1\n")
         try:
@@ -150,12 +163,17 @@ class Repo:
         self.root, self.repository = self.store.root, self.store.repository
         self.paths = set()
 
-    def commit(self, files):
+    def commit(self, files, modes=()):
         removed = {path for path, content in files.items() if content is None}
         if removed - self.paths:  # fast-import removes a path that is not there without a word
             raise FileNotFoundError(f"not in the last commit, so not to be removed: {sorted(removed - self.paths)}")
-        self.paths = (self.paths | set(files)) - removed
-        return self.store.commit(self.branch, files)
+        added = set(files) - removed
+        # As git does: a file in the place of a directory takes away what was under it, and the other way round.
+        self.paths = added | {path for path in self.paths - removed
+                              if not any(path.startswith(a + "/") or a.startswith(path + "/") for a in added)}
+        commit = self.store.commit(self.branch, files, modes)
+        self.repository.written[commit] = frozenset(self.paths)
+        return commit
 
 
 def catalog(*mutants, build=None):
@@ -198,6 +216,8 @@ class Lines(Case):
         self.assertEqual(result.reasons[("cat/mutations.json", "on")][0].kind, "line")
 
     def test_a_catalog_under_a_path_that_is_not_ascii_is_read(self):
+        listed = functools.partial(selection.Repository._files, self.repo.repository)
+        self.enterContext(mock.patch.object(self.repo.repository, "files", listed))  # as git lists them
         mutants = catalog(mutant("on", find="value > high", replace="value >= high"))
         result = self.change({"données/mutations.json": mutants},
                              {"src/lib.cpp": LIBRARY.replace("value = high;", "value = high; // clamped")})
@@ -951,6 +971,23 @@ class Settled(Case):
             with self.assertRaises(selection.Unresolved) as stopped:
                 selection.read_model(build, "cmake", first)
         self.assertIn("not at the head", str(stopped.exception))
+
+
+class StoreFiles(Case):
+    def test_the_files_the_store_knows_are_those_git_lists(self):
+        commits = [self.repo.commit({**BASE_FILES, "donn\u00e9es/a b.txt": "1\n", 'say "it".txt': "1\n", "dir/x.txt": "1\n",
+                                     "file": "1\n", "run.sh": "1\n", "link": "run.sh"},
+                                    {"run.sh": "100755", "link": "120000"}),
+                   self.repo.commit({"src/lib.cpp": None, "src/renamed.cpp": LIBRARY}),
+                   self.repo.commit({"dir": "1\n", "file/x.txt": "1\n", 'say "it".txt': None}),
+                   self.repo.commit({"run.sh": "1\n", "link": "2\n"}, {"run.sh": "100644", "link": "100755"})]
+        with selection.Repository(self.repo.root) as git:
+            for number, commit in enumerate(commits):
+                with self.subTest(number):
+                    self.assertIn(commit, self.repo.repository.written)
+                    self.assertEqual(self.repo.repository.files(commit), git.files(commit))
+        self.assertEqual(self.repo.paths, set(BASE_FILES) - {"src/lib.cpp"} | {
+            "src/renamed.cpp", "donn\u00e9es/a b.txt", "dir", "file/x.txt", "run.sh", "link"})
 
 
 class Closing(Case):
