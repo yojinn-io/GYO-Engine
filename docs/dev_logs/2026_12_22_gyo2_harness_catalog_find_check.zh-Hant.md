@@ -123,6 +123,20 @@
   - 新 master 自己（`--commit origin/master`）有 18 條不通過，都是 `authority_scan/mutations.json` 的條目：master 上它們的 `file` 以清單所在目錄為基準，Q2-A 把這 18 條改成 repo 根目錄基準（宣告第 2 節）。本分支合併後就沒有了。
 - 證據：`select-after-579.txt`／`.json`／`-auto.json`、`select-after-579-commands.txt`、`check_selected_commands.py`、`scan-commands-after-579.txt`、`catalogs-after-579.txt`。
 
+## change 選取的突變（Linux 主機，card-flow 4.3）
+
+- 主會話判：第 12 節第 8 步選到的 92 條，合併前要跑（4.3 的三種：改動行、本批新加或改過的、殺它的測試被改過的）。宣告沒寫，不等於可以免跑。
+- `container_run.py plan --scope change`（`db369e814..7a70950c6`）選了 92 條，和第 8 步的 92 條逐條相同（id 集合一樣，被上限切掉的 121 條也一樣）。
+- 執行：seed 14 CPU，之後 6 段各 2.3 CPU；跑完 `clean`，`gyo-ccache` 留著。
+- 結果：VALID，92 條裡 killed 87、存活 5，wrong_failure 0，stale 0。證據在主 checkout `build/evidence/catalog-find-check/`（`summary.txt`、`plan.json`、各段 log），台帳在 `build/evidence/mutation-history/claude/harness-catalog-find-check-993d3e/catalog-find-check.jsonl`。
+- 存活 5 條都是改動行上自動產生的，分類（已用 `ledger.py classify` 記進台帳）：
+  - `catalog_finds.py:86`（`+` → `-`，統計行的檔數）：**漏測，本卡條文內**（第 9 節：最後一行是統計）。沒有測試在有不是 UTF-8 的檔時斷言檔數。本 PR 補：`test_catalog_finds.py` 斷言 `files == 2`。
+  - `merge_step.py:189`（`== VERDICT` → `!=`，「would leave a stale find」那一行）：**漏測，本卡條文內**（10.6 的輸出）。本 PR 補：`test_merge_step.py` 判定時斷言有這一行，通過時斷言沒有。
+  - `merge_step.py:183`（`split("\n", 1)` → `split("\n", 0)`）：**等價**。合併成功時，`git merge-tree --write-tree` 只印一行（git 文件 OUTPUT 一節；實測輸出 `'3065123…\n'`），有衝突時在前一步就結束了。
+  - `catalog_finds.py:141`（`--help` 的說明取 docstring 的第 2 段）：**漏測，不在契約內**。只改說明文字，判定、統計、結束碼都不受影響。不補。
+  - `merge_step.py:216`（`--head` 改成非必填）：**漏測，不在契約內**。少了 `--head` 照樣是出錯、不是判定（argparse 的結束碼 2 變成 TypeError 的 1）；10.6 只分判定與出錯。不補。
+- 補的兩條：把突變手動套上，新斷言都會失敗，原始檔已還原（證據 `red/survivor-28b2f64e2558-after-test.txt`、`red/survivor-dfcc5a4661d5-after-test.txt`）。
+
 ## L1
 
 - **第一輪**（run 50929818102，head `8b0b25792`；不是最後一輪，#579 合併後跟上 master 再跑一次）：
