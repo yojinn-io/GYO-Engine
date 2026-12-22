@@ -566,7 +566,9 @@ xvfb-run() {
                                    "types: [opened, synchronize, reopened, ready_for_review]",
                                    "workflow_dispatch:"])
         self.assertNotRegex(self.quick, r"paths(-ignore)?:|branches-ignore:|tags(-ignore)?:")
-        self.assertNotIn("pull_request.draft", self.quick)
+        # The L1 steps live in the called workflow: a draft condition there would skip them just as silently.
+        for workflow in (self.quick, self.l1_workflow):
+            self.assertNotIn("pull_request.draft", workflow)
 
     def test_pull_request_and_manual_runs_supersede_each_other_but_pushes_never_do(self):
         concurrency = top_level_block(self.quick, "concurrency")
@@ -715,7 +717,8 @@ python() { printf '%s\\n' "$@" > python-arguments; }
         runs = list(re.finditer(r"(?m)^        run: \|\s*$", gate))
         self.assertEqual(len(runs), 1, "The gate job must have one executable policy block")
         script = textwrap.dedent(gate[runs[0].end():]).strip()
-        outcomes = ("success", "failure", "cancelled", "skipped")
+        # GitHub documents four results; it also reports "abandoned" for a matrix whose row never got a runner.
+        outcomes = ("success", "failure", "cancelled", "skipped", "abandoned")
         selections = ("true", "false", "")
         accepted = {("true", "success"), ("false", "skipped")}
         cases = [(scope, "success", ("true", "success"), ("true", "success")) for scope in outcomes]

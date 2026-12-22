@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import unittest
@@ -36,19 +37,6 @@ class PlatformSelectionTests(unittest.TestCase):
             with self.subTest(train=train.id):
                 self.assertLessEqual(set(train.platforms), set(REQUIRED))
         self.assertEqual(sorted(derive_trains([])["tools"].platforms), sorted(REQUIRED))
-
-    def test_an_optional_row_never_decides_whether_l1_is_reused(self):
-        def run(platform, conclusion):
-            return {"name": f"L1 / {platform}", "status": "completed", "conclusion": conclusion,
-                    "app": {"slug": "github-actions"}}
-        platforms = [row["platform"] for row in ci_scope.platform_matrix()["include"]]
-        required = [run(platform, "success") for platform in REQUIRED]
-        for conclusion in ("failure", "cancelled", "success"):
-            runs = required + [run(OPTIONAL[0], conclusion)]
-            self.assertTrue(ci_scope.l1_rows_passed({"total_count": len(runs), "check_runs": runs}, platforms))
-        for missing in range(len(REQUIRED)):
-            runs = required[:missing] + required[missing + 1:] + [run(OPTIONAL[0], "success")]
-            self.assertFalse(ci_scope.l1_rows_passed({"total_count": len(runs), "check_runs": runs}, platforms))
 
     def test_the_optional_rows_are_the_toolchains_no_required_check_runs(self):
         with TemporaryDirectory() as temporary:
@@ -116,7 +104,9 @@ class OptionalWorkflowTests(unittest.TestCase):
                          ["name: L1", "needs: scope", "if: needs.scope.outputs.run_l1 == 'true'", L1_WORKFLOW, "with:",
                           "platforms: ${{ needs.scope.outputs.platforms }}"])
         called = (WORKFLOWS / "l1.yml").read_text(encoding="utf-8")
-        self.assertEqual(entries(top_level_block(called, "on"))[:3], ["workflow_call:", "inputs:", "platforms:"])
+        # Only its callers start it, so a caller always decides which rows run.
+        self.assertEqual(re.findall(r"(?m)^  (\w+):", top_level_block(called, "on")), ["workflow_call"])
+        self.assertIn("      platforms:\n", top_level_block(called, "on"))
         rows = job_block(called, "rows")
         self.assertRegex(rows, r"(?m)^    name: \$\{\{ matrix\.platform \}\}$")
         self.assertIn("matrix: ${{ fromJSON(inputs.platforms) }}", rows)

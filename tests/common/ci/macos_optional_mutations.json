@@ -241,7 +241,51 @@
    ],
    "expect": "(FAIL|ERROR): test_no_optional_platform_left_is_an_error_that_names_the_workflow_to_delete ",
    "guards": [
-    "ci-macos-optional-declaration §3 (6)"
+    "ci-macos-optional-declaration §3 (4)"
+   ]
+  },
+  {
+   "id": "mo-every-platform-needs-a-release-tool",
+   "what": "a register whose release tools all leave macOS fails the required checks again",
+   "file": "build/cmake/GyoToolRegistry.cmake",
+   "find": "                    AND (NOT ARGN OR matrix_platform IN_LIST ARGN))\n",
+   "replace": "                    )\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_product_registry.py"
+   ],
+   "expect": "(FAIL|ERROR): test_only_a_release_platform_needs_a_release_tool ",
+   "guards": [
+    "ci-macos-optional-declaration §3 (7)"
+   ]
+  },
+  {
+   "id": "mo-linux-needs-no-release-tool",
+   "what": "CMake is told that only the first release platform needs a release tool",
+   "file": "build/ci/common/product_registry.py",
+   "find": "-DGYO_REQUIRED_PLATFORMS={';'.join(RELEASE_PLATFORMS)}",
+   "replace": "-DGYO_REQUIRED_PLATFORMS={';'.join(RELEASE_PLATFORMS[:1])}",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_product_registry.py"
+   ],
+   "expect": "(FAIL|ERROR): test_only_a_release_platform_needs_a_release_tool ",
+   "guards": [
+    "ci-macos-optional-declaration §3 (7)"
    ]
   },
   {

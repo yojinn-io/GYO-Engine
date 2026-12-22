@@ -89,6 +89,20 @@ class RegistryMatrixTests(unittest.TestCase):
         self.assertEqual(tools, {"windows-x64": ["alpha:native"],
             "linux-x64": ["alpha:native", "beta:native"]})
 
+    def test_only_a_release_platform_needs_a_release_tool(self):
+        # macOS is optional: a register whose tools all leave it still
+        # exports, while a release platform without a tool stays an error.
+        registry = self.root / "tools.csv"
+        header = "name,description,version,enabled,default,release,windows,linux,macos\n"
+        registry.write_text(header + "alpha,First,,1,0,1,1,1,0\n", encoding="utf-8")
+        self.assertEqual(product_registry.export_tools(registry, repository_root=self.root),
+                         {"windows-x64": ["alpha:native"], "linux-x64": ["alpha:native"]})
+        for name, flags in (("windows", "0,1,1"), ("linux", "1,0,1")):
+            registry.write_text(header + f"alpha,First,,1,0,1,{flags}\n", encoding="utf-8")
+            with self.subTest(missing=name), \
+                    self.assertRaisesRegex(ValueError, f"No release tools selected for {name}"):
+                product_registry.export_tools(registry, repository_root=self.root)
+
     def test_registered_tools_without_a_release_tool_select_none_and_say_so(self):
         # The release rule applies once a release tool is registered (the user's decision of 2026-11-26): tools that
         # are not released (a command-line tool for content) select no tool on any platform.

@@ -26,7 +26,7 @@
 
 ### 2.1 誰決定平台清單
 
-只有一處：`build/acceptance/common/package_contract.py:18` 的 `RELEASE_PLATFORMS`。其他都從它推導：
+`build/acceptance/common/package_contract.py:18` 的 `RELEASE_PLATFORMS`。其他都從它推導，只有一處例外（設計審查找到，見第 3 節第 7 項）：`GyoToolRegistry.cmake` 自己寫死「三個平台都要有 release tool」。
 
 ```
 RELEASE_PLATFORMS（package_contract.py:18）
@@ -52,7 +52,7 @@ RELEASE_PLATFORMS（package_contract.py:18）
 | 警告閘的 baseline | macOS 的列還要用（獨立 workflow、`local_check` 的 Mac 段），**保留** |
 | `local_check` | 讀 `TOOLCHAINS` 的 linux-x64，Mac 段讀 `local_check.json`，不受影響 |
 | 帶 `guards` 的突變條目 | 沒有一條守著「三平台」。`gdir-gates-positive-l1-copy` 的 `find` 在 L1 的步驟裡，跟著搬檔改 `file`。`catalog_finds_mutations.json` 的 10 條指向 gate 與 `catalogs`，那些行都不動 |
-| 分不到 runner 時 job 的結論 | `cancelled`、步驟 0（run 50963753864、50964492985 的 job 列表），不是 `failure` |
+| 分不到 runner 時 job 的結論 | `cancelled`、步驟 0（run 50963753864、50964492985 的 job 列表），不是 `failure`。gate 讀到的 `needs.l1.result` 則是 `abandoned`（run 49859661973；GitHub 文件沒列這個值），gate 照樣失敗 |
 
 ### 2.3 更正：50964492985 不只因為 macOS 失敗
 
@@ -103,6 +103,8 @@ TOOLCHAINS（product_registry.py）仍有三列
 
 6. `release_pipeline.py` 認「受管附件」的規則從 `RELEASE_PLATFORMS` 改成全部套件平台（`PLATFORMS`）。實作時補的：照原樣只改常數，draft 裡殘留的 macOS 套件會認不出來，不再擋下。
 
+7. 「登記了 release tool 時，每個平台都要選到一個」只套用在 `RELEASE_PLATFORMS`：`product_registry.export_tools` 把清單傳給 `GyoToolRegistry.cmake`。設計審查後補的：不改的話，`tools.csv` 的 `macos` 欄全關時，必過的檢查仍會因為 macOS 失敗（已重現）。Windows、Linux 少了 release tool 仍然是錯誤。
+
 **加回必過**：把 `macos-arm64` 加回 `RELEASE_PLATFORMS`，刪掉 `macos.yml`。只加回、忘了刪時，`--optional` 沒有列可輸出，會報錯說明要刪檔，不會默默不跑。
 
 ### 比過的做法
@@ -120,19 +122,20 @@ TOOLCHAINS（product_registry.py）仍有三列
 | 通過 | `success` | — |
 
 - **未確認**：整個 run 只有「沒分到 runner」這一種失敗時，run 的結論與 commit 頁的圖示長什麼樣，現有的 run 都混了別的 job，看不出來。判斷以 job 的結論為準。
-- **已知的代價**：連續合併時新的一直取代舊的，macOS 可能好幾個 commit 都沒有結果。這是「新的取代舊的」的必然結果。
+- **已知的代價**：連續合併時新的一直取代舊的，macOS 可能好幾個 commit 都沒有結果。這是「新的取代舊的」的必然結果。手動觸發也在同一組，會取代正在跑的 master 執行，反過來也是。
 
 ## 4. 改判定的檢證（五點）
 
 1. **守的性質**：進 master 的 commit，在必過的平台上建置、測試、封裝都通過；發出去的 train 剛好包含它宣告的每個套件。
 2. **放寬的面**（只有 macOS）：
-   - (a) macOS 的建置、CPU 測試、警告閘不再擋合併。
+   - (a) macOS 的建置、CPU 測試、警告閘不再擋合併。macos-arm64 是唯一的 arm64 列，所以「跨架構逐位元相同」（`target/determinism.md` 的 (c)）合併前也只剩 x64 在查。舊 commit 若只有 macOS 沒通過，它的 L1 現在可以被沿用。
    - (b) macOS 的 Quick、Release 封裝與安裝驗收、離線 Metal 編譯檢查，CI 不再跑。
    - (c) 快照與正式發版不再要求 macOS 套件；Go service 不再封裝 macOS 版。
-   - (d) 只在 `macos` 欄啟用的遊戲，CI 不會建它，也沒有 train。現在兩個遊戲三欄都啟用。
-3. **收緊的面**：發版目錄或 draft 裡出現 macOS 套件（含 `macos-x64`），從「期望的」或「不認得」變成「拒收」。
-4. **放寬的性質由誰繼續守**：(a) `macos.yml`（合併後、不擋）與 `local_check` 的 Mac 段（push 前）。**(b)、(c)、(d) 沒有人守**，由使用者「現在沒有真實用戶」「發版不出 macOS 套件」的決定承擔。
-5. **Windows、Linux 不變的證據**：gate 與 `CI validation` 的 diff 是零行；`l1.yml` 的步驟和搬之前逐字相同（證據目錄放比對結果）；gate 對 `failure`、`cancelled`、`skipped` 的測試照舊；第 6 節 V2。
+   - (d) 只在 `macos` 欄啟用的遊戲或工具，CI 不會封裝它，也沒有 train。現在兩個遊戲、六個工具三欄都啟用。
+   - (e) 正式發版不再要求 macOS 的實機證據。
+3. **收緊的面**：發版目錄或 draft 裡出現 macOS 套件（含 `macos-x64`），從「期望的」或「不認得」變成「拒收」。Go service 或 `release_evidence` 只寫 `macos-arm64` 時，從合法變成報錯（和 `macos-x64` 現在一樣）；目前沒有產品這樣寫。
+4. **放寬的性質由誰繼續守**：(a) 的建置與警告閘：`macos.yml`（合併後、不擋）與 `local_check` 的 Mac 段（push 前，目前只提示）；(a) 的 CPU 測試：**只有 `macos.yml`**，Mac 段不跑測試。**(b)～(e) 沒有人守**，由使用者「現在沒有真實用戶」「發版不出 macOS 套件」的決定承擔。
+5. **Windows、Linux 不變的證據**：gate 與 `CI validation` 的 diff 是零行；`l1.yml` 的步驟和搬之前逐字相同（證據目錄放比對結果）；gate 對 `failure`、`cancelled`、`skipped` 的測試照舊，並加上 `abandoned`；第 6 節 V2。
 
 ## 5. 測試與突變
 
@@ -151,15 +154,16 @@ TOOLCHAINS（product_registry.py）仍有三列
 | `test_release_channels.py`、`test_release_pipeline.py`、`test_product_registry.py`、`test_go_checks.py` 裡把 `macos-arm64` 當發版平台的資料 | 跟著改寫：「只在部分平台的遊戲」改用單一平台；macOS 改當「可宣告、不發布」的例子（和 `macos-x64` 同一類） |
 | `test_workflow_gates.py` 的警告閘 baseline＝`RELEASE_PLATFORMS` | 跟著改寫成＝`TOOLCHAINS`：每個會跑 L1 步驟的列都要有 baseline |
 | `test_warning_gate.py` 的三平台字面值 | 不改 |
-| `test_workflow_gates.py` 讀 `l1` job 的各條 | 只改讀取的檔（`l1.yml`），斷言不改 |
+| `test_workflow_gates.py` 讀 `l1` job 的各條 | 只改讀取的檔（`l1.yml`），斷言不改；「沒有 draft 條件」那條兩個檔都查 |
+| `test_archive_package.py` 走訪 `RELEASE_PLATFORMS` 的兩條 | 不改檔；不再涵蓋 macOS 的套件，屬於 (b) 的放寬 |
 | 權限清單 | 收緊：加兩個新檔，都只有 `contents: read` |
 
-**條款突變**：新清單 `tests/common/ci/macos_optional_mutations.json`，12 條（macOS 回到必過的列、少掉 Linux 或 Windows、L1 名稱改掉、L1 的列可以自己略過、`macos.yml` 在 PR 觸發、各跑各的不取代、可寫、選配沒有列時不報錯、draft 收下 macOS 套件）。都是 Python，在 Mac 跑。改動行的自動突變照 card-flow 第 4.3 節。
+**條款突變**：新清單 `tests/common/ci/macos_optional_mutations.json`，14 條（macOS 回到必過的列、少掉 Linux 或 Windows、L1 名稱改掉、L1 的列可以自己略過、`macos.yml` 在 PR 觸發、各跑各的不取代、可寫、選配沒有列時不報錯、draft 收下 macOS 套件、macOS 沒有 release tool 就失敗、Linux 沒有 release tool 卻不管）。都是 Python，在 Mac 跑。改動行的自動突變照 card-flow 第 4.3 節。
 
 ## 6. 驗證
 
 - V1：`tests/common/ci` 全部、`catalog_finds.py`、條款突變。
-- V2：PR 開成 draft 後，在分支手動觸發一次 Cross-platform CI，跑起來後取消，看 gate 讀到的 `L1_RESULT` 不是 `success`、gate 失敗。順便確認檢查名稱是 `L1 / linux-x64`、`L1 / windows-x64`。
+- V2：PR 開成 draft 後，在分支手動觸發一次 Cross-platform CI，跑起來後取消，看 gate 讀到的 `L1_RESULT` 不是 `success`、gate 失敗。順便確認檢查名稱是 `L1 / linux-x64`、`L1 / windows-x64`。結果（run 50986172370）：`L1_RESULT` 是 `cancelled`，gate 失敗，名稱相符。那次兩列都被取消；「只有一列被取消」看搬檔前的舊 run：50973089948 讀到 `cancelled`、49859661973 讀到 `abandoned`，gate 都失敗。搬檔後的單列取消沒有真實的 run。
 - V3：最後一輪 L1 的 job 列表裡沒有任何 macOS。
 - V4（合併後，主會話或我做）：master 的 push run 沒有 macOS job；`macos.yml` 手動觸發一次。`workflow_dispatch` 要檔案在預設分支才能用，合併前測不到。
 - 本機檢查（Mac 段、Linux 段）跑之前先問主會話。
@@ -180,6 +184,7 @@ TOOLCHAINS（product_registry.py）仍有三列
 - 機制台帳：加一列（macOS 選配 CI）。量：里程碑之間 `failure` 裡真正的 macOS 問題有幾個。退役條件：連續兩個里程碑都是 0 → 提退役，由使用者定。`find` 檢查那一列的「L1 三平台」跟著改。
 - 〈後續小事〉：「object_connect 的 macOS Quick 冷建置可能異常」→ 不做（CI 不再跑 macOS Quick）。`object_fps_pvp.client.4` 在 macOS 逾時的那一列保留，它現在只會出現在 `macos.yml`。
 - `docs/releasing.ja.md`、`docs/releasing.zh-Hant.md`：平台表、列數、附件數、下載範例。
+- `docs/architecture/target/determinism.md`：平台段把三個 CI 平台寫成 L1 平台，要改成兩個必過平台加選配的 arm64。這一頁由架構師持有，改之前先給主會話看。
 - HANDOFF 決定列：`v8-arch-gyo2-1222-macos-optional`。
 - 封存檔、舊宣告、已合併的紀錄不改。
 

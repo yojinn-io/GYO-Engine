@@ -88,12 +88,13 @@ def export_tools(registry: Path | None = None, *, cmake="cmake", repository_root
     Every release platform selects at least one tool, except when no enabled
     release tool is registered: then CMake selects none on every platform and
     says why on stderr, and this repeats CMake's notice as it is (the rule is
-    decided in GyoToolRegistry.cmake alone). A selection that is empty on some
-    platforms only is invalid.
+    decided in GyoToolRegistry.cmake alone; this only names the platforms it
+    applies to). A selection that is empty on some release platforms only is
+    invalid.
     """
     with TemporaryDirectory(prefix="gyo-tools-registry-") as work:
         output = Path(work) / "tools.json"
-        command = [cmake, f"-DGYO_OUTPUT={output}"]
+        command = [cmake, f"-DGYO_OUTPUT={output}", f"-DGYO_REQUIRED_PLATFORMS={';'.join(RELEASE_PLATFORMS)}"]
         if registry is not None:
             command.append(f"-DGYO_TOOL_REGISTRY_FILE={registry.resolve()}")
         if repository_root is not None:
@@ -118,12 +119,13 @@ def export_tools(registry: Path | None = None, *, cmake="cmake", repository_root
         selected[platform] = tools
     if not set(RELEASE_PLATFORMS) <= set(selected):
         raise ValueError("CMake tool registry exporter must select tools for every release platform")
-    if any(selected.values()) and not all(selected.values()):
+    released = {platform: selected[platform] for platform in RELEASE_PLATFORMS}
+    if any(released.values()) and not all(released.values()):
         raise ValueError("CMake tool registry exporter returned an invalid tool selection")
-    if not any(selected.values()):
+    if not any(released.values()):
         notices = [line.strip() for line in result.stderr.splitlines() if "is registered:" in line]
         print(notices[0] if notices else "No tool is selected on any release platform", file=sys.stderr)
-    return {platform: selected[platform] for platform in RELEASE_PLATFORMS}
+    return released
 
 
 def release_products(registry=None):
