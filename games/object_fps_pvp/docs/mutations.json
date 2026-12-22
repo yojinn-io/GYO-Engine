@@ -15634,7 +15634,7 @@
   },
   {
    "id": "pvp-i4u-stash-path-top",
-   "what": "the stash page puts away the top-level item a carried item is inside, not the item",
+   "what": "a carried item inside a container is looked for at the container's own place: nothing it was asked to move moves",
    "guards": [
     "inventory-i4-ui-declaration 4.7"
    ],
@@ -16208,7 +16208,7 @@
   },
   {
    "id": "pvp-invui-ask-again",
-   "what": "an op of an item already asked about is asked again",
+   "what": "two ops of one item asked in one frame (a drag released as X is pressed) both go",
    "guards": [
     "pvp-inventory-ui-layout-declaration 6.1 J7"
    ],
@@ -16400,6 +16400,32 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: a single player opens it at the stash chest*",
    "expect": "pvp\\-invui\\-stash\\-tab"
+  },
+  {
+   "id": "pvp-invui-ask-pending-again",
+   "what": "an op of an item whose request waits for its result is asked again",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 6.1 J7"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "    if (slot != nullptr && slot->item->waiting) return;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: X drops*",
+   "expect": "pvp\\-invui\\-ask\\-once"
+  },
+  {
+   "id": "pvp-invui-opened-title-unsaid",
+   "what": "the container searched is not named",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "container ? ItemText(lines, *container) : std::string()",
+   "replace": "std::string()",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: the page's bindings*",
+   "expect": "pvp\\-invui\\-opened\\-title"
   }
  ]
 }

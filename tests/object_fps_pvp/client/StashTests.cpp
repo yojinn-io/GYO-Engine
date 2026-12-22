@@ -6,8 +6,8 @@
 #include "SaveFolder.hpp"
 #include "WorldTestSupport.hpp"
 
-#include "object_fps_pvp/client/CarriedPlacer.hpp"
 #include "object_fps_pvp/client/Stash.hpp"
+#include "object_fps_pvp/world/Carried.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
 #include <optional>
@@ -384,6 +384,8 @@ TEST_CASE("client: stash: a save of the slots there were before reads, and each 
     const auto read = PC::ReadSave(folder.Path());
     REQUIRE_MESSAGE(read.has_value(), "[pvp-invui-old-save]");
     REQUIRE(read->carried.size() == 4U);
-    const PC::CarriedPlacer placer(ShippedRules(), read->carried);
-    CHECK_MESSAGE(placer.Carried() == read->carried, "[pvp-invui-old-save] nothing moved or lost");
+    // What a game does with it on entry: every item has its slot, none is refused.
+    const PW::CarriedPlan plan = PW::PlanCarried(ShippedRules(), 1, read->carried);
+    CHECK_MESSAGE(plan.refused.empty(), "[pvp-invui-old-save] refused: " << plan.refused.size());
+    CHECK_MESSAGE(plan.items.size() == 5U, "[pvp-invui-old-save] with the pack's: " << plan.items.size());
 }

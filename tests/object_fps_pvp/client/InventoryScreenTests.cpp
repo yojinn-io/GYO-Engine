@@ -300,6 +300,7 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     const auto bindingsAt = [&](const double t) { return PC::InventoryBindings(inventory, PC::CellsOf(inventory, lines, ShippedLayout(), {}), lines, kStep, 0.5, t); };
     GYO::Engine::Ui::UiBindings bindings = bindingsAt(100.0);
     CHECK_MESSAGE(*bindings.Find("inv_left_page") == GYO::Engine::Ui::UiBindingValue{std::string("worn")}, "[pvp-invui-left-page]");
+    CHECK_MESSAGE(*bindings.Find("inv_opened_title") == GYO::Engine::Ui::UiBindingValue{std::string()}, "[pvp-invui-opened-title] nothing opened");
     CHECK_MESSAGE(*bindings.Find("inv_worn_shown") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-invui-left-page]");
     CHECK_MESSAGE(*bindings.Find("inv_no_pack") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-i4u-binding-tree] no pack worn");
     CHECK_MESSAGE(*bindings.Find("inv_opened_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-i4u-search-column] not searching");
@@ -310,6 +311,7 @@ TEST_CASE("client: inventory: the page's bindings: no pack worn, the search's co
     CHECK_MESSAGE(*bindings.Find("inv_search_running") == GYO::Engine::Ui::UiBindingValue{true}, "[pvp-i4u-search-progress]");
     CHECK_MESSAGE(*bindings.Find("inv_search_percent") == GYO::Engine::Ui::UiBindingValue{std::int64_t{50}}, "[pvp-i4u-search-progress]");
     CHECK_MESSAGE(*bindings.Find("inv_left_page") == GYO::Engine::Ui::UiBindingValue{std::string("searched")}, "[pvp-invui-left-page]");
+    CHECK_MESSAGE(*bindings.Find("inv_opened_title") == GYO::Engine::Ui::UiBindingValue{std::string("バックパック")}, "[pvp-invui-opened-title] the container searched");
     CHECK_MESSAGE(*bindings.Find("inv_worn_shown") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-invui-left-page]");
     CHECK_MESSAGE(*bindings.Find("inv_opened_paged") == GYO::Engine::Ui::UiBindingValue{false}, "[pvp-invui-pages]");
     CHECK_MESSAGE(*bindings.Find("inv_opened_page") == GYO::Engine::Ui::UiBindingValue{std::string("1 / 1")}, "[pvp-invui-pages]");

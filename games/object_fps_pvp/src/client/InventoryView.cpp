@@ -221,6 +221,9 @@ Ui::UiBindings InventoryBindings(const InventorySnapshot& inventory, const Inven
     bindings.Set("inv_left_page", std::string(something ? "searched" : "worn"));
     bindings.Set("inv_worn_shown", !something);
     bindings.Set("inv_opened_shown", something);
+    // A corpse or the stash is no item: its title alone says it.
+    const std::optional<InventoryItemSnapshot> container = something ? inventory.searched.front().item : std::nullopt;
+    bindings.Set("inv_opened_title", container ? ItemText(lines, *container) : std::string());
     bindings.Set("inv_no_pack", inventory.own.has_value() && inventory.worn.empty());
     const std::uint64_t per = sim::TicksFor(searchSeconds, stepNanoseconds);
     const std::optional<double> progress = SearchProgress(inventory.searching, per, t);

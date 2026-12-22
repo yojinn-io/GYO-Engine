@@ -507,6 +507,11 @@
       "preview": "1 / 2"
     },
     {
+      "id": "inv_opened_title",
+      "type": "string",
+      "preview": ""
+    },
+    {
       "id": "inv_search_running",
       "type": "boolean",
       "preview": false
@@ -844,6 +849,41 @@
           "point_size": 34,
           "text_color": {
             "color": "ink"
+          },
+          "horizontal_align": "left",
+          "vertical_align": "center"
+        },
+        {
+          "type": "text",
+          "id": "inv_opened_title",
+          "rect": {
+            "anchor_min": [
+              0,
+              0
+            ],
+            "anchor_max": [
+              0,
+              0
+            ],
+            "pivot": [
+              0,
+              0
+            ],
+            "position": [
+              320,
+              64
+            ],
+            "size_delta": [
+              560,
+              44
+            ]
+          },
+          "text": {
+            "binding": "inv_opened_title"
+          },
+          "point_size": 24,
+          "text_color": {
+            "color": "muted"
           },
           "horizontal_align": "left",
           "vertical_align": "center"

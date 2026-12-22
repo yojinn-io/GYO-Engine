@@ -94,7 +94,8 @@ TEST_CASE("inventory settings: ui/inventory.json gives the tooltip's delay, re-a
     CHECK_MESSAGE(LeftOut(*read) == std::vector<std::string>{"the places and grids (the inventory shows no slot)"}, "[pvp-invui-layout-left-out]");
     const auto none = ParseInventorySettings(R"({"version": 2})", error);
     REQUIRE_MESSAGE(none.has_value(), error);
-    CHECK_MESSAGE(LeftOut(*none).front() == "the tooltip (no tooltip shows)", "[pvp-i4u-tip-left-out]");
+    CHECK_MESSAGE((LeftOut(*none) == std::vector<std::string>{"the tooltip (no tooltip shows)", "the places and grids (the inventory shows no slot)"}),
+                  "[pvp-i4u-tip-left-out]");
     CHECK(!ParseInventorySettings(R"({"version": 1})", error));
     CHECK(!ParseInventorySettings(R"({"version": 2, "tooltip": {"delay_seconds": -1, "rearm_pixels": 3, "offset_pixels": [10, 12]}})", error));
     CHECK(!ParseInventorySettings(R"({"version": 2, "tooltip": {"delay_seconds": 1, "rearm_pixels": 3, "offset_pixels": [10]}})", error));
