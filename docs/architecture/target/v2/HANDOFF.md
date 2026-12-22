@@ -9,17 +9,18 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 （2026-12-22 主會話更新；master `82006ad85`）
 
 - **方針**：做新功能，照 `-1222-features-round1` 的順序。第 1 輪：撤離與回程、部位傷害資料化；第 2 輪：怪物本體與大腦（M1、M2）、尋路（N1、M3）、寶箱與戰利品表（I7）、怪物掉落（M4）；第 3 輪：任務白板與解謎（先研究）、Boss。設定頁重整＋開發者模式可隨時並行。先放著：#518、場景編輯器、#429 門。
-- **進行中的卡**（都是 Opus 5.6／high，12-22 開）：撤離與回程（`local_669329e6`，`v8-product-pvp-extraction-loop`，寫宣告）；部位傷害資料化（`local_a8b74339`，`v8-product-pvp-limb-damage-data`，寫宣告；不含手臂）；macOS 選配（`local_e275899c`，`v8-arch-gyo2-ci-macos-optional`，動工前核准、實作中）；`mutation.selection` 在 Windows 太慢（`local_3eaa68c5`，`v8-arch-gyo2-harness-selection-test-time`，量測、寫宣告）。
+- **進行中的卡**（都是 Opus 5.6／high，12-22 開）：撤離與回程（`local_669329e6`，`v8-product-pvp-extraction-loop`，寫宣告）；部位傷害資料化（`local_a8b74339`，`v8-product-pvp-limb-damage-data`，寫宣告；不含手臂）；macOS 選配（`local_e275899c`，`v8-arch-gyo2-ci-macos-optional`，動工前核准、實作中）；`mutation.selection` 在 Windows 太慢（`local_3eaa68c5`，`v8-arch-gyo2-harness-selection-test-time`，量測、寫宣告）；合併後漏做檢查（`local_5623d3a8`，`v8-arch-gyo2-harness-merge-leftovers`，寫宣告）。
 - **harness**：方案 #528 的批次與 #576、#579、#581 都已合併，流程照 `card-flow.zh-Hant.md`；#585 起不寫 dev_log（第 4.7 節）。各批的內容在合併列與冷庫（代號 `v8-arch-gyo2-harness-*`）。留到以後：Mac 的 `CCACHE_BASEDIR` 與 push 關卡改擋（功能之後）。里程碑 17/23。
 - **冷庫的一次性搬家**：**已完成**（使用者 12-21 定在 ledger 合併後，`-1221-cold-migration-after-ledger`）。名單是圖書管理員定案（移 950、留 312；主 checkout `build/evidence/v8-docs-cold-migration/migration-final.tsv`）。第 1 步 #567 標記 949 件（1 件原本已有同一個標記）；第 2 步 #568 `tools/cold_store.py move` 一次搬 950 件、712 個代號，索引 `docs/cold-index.tsv`（`commit` 欄都是 `2aba71e9f`）；#569 圖書管理員改 `docs/architecture/README.md` 那行。查舊文件用 `tools/cold_lookup.py <代號或原路徑>`。
 - **記憶整理**（12-21 使用者核准）已完成：衝突 10 處已改；73 條搬進 `memory/_archive/`（已併進 repo 或過時）、6 組重複已合併；索引 35 KB → 13.7 KB（台帳上限 15 KB）。架構健檢會話的記憶檔（約 72 KB、大半過時）：使用者 12-21 指示由那個會話下次開工時自己整理，提示寫在它的記憶檔開頭。
-- **等回報**：上面 4 張卡。
+- **等回報**：上面 5 張卡。
 - **開著的 PR**：#518、#429 延後。
 - **其他已合併**：#561 Windows CRT 複製的競爭條件（同一產品的多個 target 平行寫同一個執行時檔；`GyoRuntimeDeployment.cmake` 的 CRT、`--native`、`--runtime` 三處加順序，測試 `cmake.RuntimeDeployment`）。起因：#556 合併後的 push run 50717992076 Windows 偶發失敗；同 run 的 macOS 失敗是 runner 連不上 codeload.github.com。 #563、#564、#565：標號格式（決定 `-1221-label-format`，本文在 `card-flow.zh-Hant.md` 第 2 節）。 #570：常駐文件的漢字標號換成固定格式。
 - **push 關卡**：只提示、不擋（`gate.blocking=false`）。Linux 段有 ccache 後熱建置 283 s（冷建置 1844 s 只在快取清空時）；Mac 新工作樹首次建置還沒量，改擋與否見批次表〈後續小事〉「Mac 的 ccache base_dir」（使用者 12-22 定排在功能之後，`-1222-basedir-after-features`）。文件段已改成會擋（記成不通過）。
 - **Linux 主機**：空；只留常駐的 `gyo-ccache`。12-21 刪了已合併的 4 個分支的本機檢查 volume（各約 17.6 GB）；這些是本機檢查的快取，磁碟不夠時本來就會刪最久沒用的（`local_check.py` 的 `make_room`），合併後主會話可順手刪。主會話排程。
 - **分支與工作樹的清理**（12-21 使用者核准）：遠端只留 `master`、`gyo2`（受保護、鎖定，使用者定留著）與 #518、#429 的分支；已合併的遠端分支 36 條、本地分支約 380 條、工作樹 22 棵、本地多出的 snapshot tag 439 個已刪。只在本地、master 或冷庫文件引用其 commit 的分支，以及沒合併也沒 PR 的舊分支與 spike、演示分支，共 16 條，推成 tag `archive/<分支名>` 後刪（例：狀態機宣告修訂 8 引用的 `claude/gyo2-state-machine-520d19` 25c3949b → `archive/gyo2-state-machine-520d19`；pointrun 演示 → `archive/pointrun-demo-tmp`）；文件裡寫的分支名找不到時，先查同名的 `archive/` tag。
 - **合併**：照 `card-flow.zh-Hant.md` 第 5 節（第 1 步：rule-class＋文件段 0 條＋`merge_step.py catalogs`）；規則類每次等使用者「合併」；合併後主會話工作樹與主 checkout 都跟上 origin/master。卡片工作樹裡的證據，合併前由主會話複製到主 checkout（`-1221-evidence-copy-before-merge`）。
+- **觸發已到、還沒開卡**（條件是「搬 master 之後」，#539 起到齊；主會話 12-22 才列給使用者，建議排在功能第 1 輪之後）：Engine 模組的設計審核、macOS 全螢幕關 VSync 約 56 FPS、過場接上景深、編譯警告旗標收成共用函式。
 - **等使用者的**：目前沒有。S2 會用到安全屋的 Goxel 圖，能不能先用現有的圖等撤離卡的宣告查完再問。
 
 ## 決定（使用者）
@@ -46,3 +47,4 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 | `v8-arch-gyo2-1222-merge-585` | **合併 #585 不再寫 dev_log（規則類）**（2026-12-22 使用者，原話「合併，macOS 選配核准動工，量測分支量完後刪掉」）。merge `82006ad85`；核准頁＝PR 說明的〈合併前核准頁〉，沒有待決；L1 三平台綠（run 50981212792）；突變未跑（只改文件與一個提示字串）；merge-tree 乾淨。規則對照：`rule-class` 結束碼 3；沒有帶 `guards` 條目的變更。敵對式檢查一次，指摘全部採用，修正後沒有再檢查。切換點自此生效。 |
 | `v8-arch-gyo2-1222-macos-optional` | **macOS 從必過的 CI 移出，改成選配；發版不出 macOS 套件**（2026-12-22 使用者）。原話：「macos-arm64 做一額設計，如果沒有就不用，不擋整體的job」「macos-arm64 現在沒有真實用戶，build其實也沒有過多的意義。」「照建議，發版不出 macOS 套件，開任務卡」「…macOS 選配核准動工…」（依據宣告 `64e973329`）。比過的：只在 gate 放過 macOS（gate 仍要等它排隊，最久約 40 分）／移到獨立的 `macos.yml`←選；發版出／不出 macOS 套件←不出。主會話判宣告的 Q1-A（L1 步驟搬進共用的 `l1.yml`）、Q2-A（`macos.yml` 只跑 L1 那一列）。 |
 | `v8-arch-gyo2-1222-features-round1` | **功能的順序與第 1 輪開卡**（2026-12-22 使用者，原話「照建議，開撤離與回程和部位傷害兩張任務卡」，回答主會話的 Q1；比過的：A 兩張並行←選／B 只開撤離與回程／C 再加設定頁）。主會話建議的順序在現況〈方針〉。理由：先讓一局走得完，再放怪物、寶箱、任務；延後清單漏了撤離（S5、S2）與部位傷害（G6）這兩個前置。部位傷害只做資料化，手臂等 G3 左手 IK（等移動動畫包）。更正 `-1216-pathfinding-later` 的前提：第一隻怪物用方塊（研究 #412 第 2.2.7 節），尋路不必等模型。同日使用者「opus5.6更新了，開卡注意版本」：開卡後查實際模型與檔位，重啟舊卡前先換版本。 |
+| `v8-arch-gyo2-1222-merge-leftovers` | **開小卡：合併後漏做的事由工具列出**（2026-12-22 使用者，原話「？？？你怎麼又漏任務了？」「照建議，開小卡做漏做檢查」）。比過的：A 現在開小卡←選／B 維持登記，先靠主會話逐條對。範圍：`tools/merge_step.py` 加子命令，列出沒有合併列的 PR、沒搬冷庫的已結束批次、觸發已到卻沒處理的後續；只列出、不擋。原因：card-flow 第 5.3 節的第 5、9、12 步在 12-21、12-22 一再漏做，主會話憑記憶做、沒有逐條對。 |
