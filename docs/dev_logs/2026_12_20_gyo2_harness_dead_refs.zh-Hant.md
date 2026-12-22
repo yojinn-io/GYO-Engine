@@ -1,3 +1,4 @@
+<!-- batch: v8-arch-gyo2-harness-dead-refs -->
 # 2026-12-20 斷參照與規則文字（`v8-arch-gyo2-harness-dead-refs`）
 
 Owner：任務卡 `harness-dead-refs`（GYO2 主會話開）。分支 `claude/harness-dead-refs-8089aa`，開向 `master`，基礎 `907740ff9`（#528 合併後）。實作 Opus 5.5／medium。宣告：[harness-dead-refs-declaration.zh-Hant.md](../architecture/target/v2/harness-dead-refs-declaration.zh-Hant.md)。

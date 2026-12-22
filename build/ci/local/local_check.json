@@ -4,7 +4,7 @@
   "reuse_window": 50,
   "gate": {
     "blocking": false,
-    "declaration": "docs/architecture/target/v2/harness-hooks-declaration.zh-Hant.md"
+    "declaration": "docs/architecture/target/v2/card-flow.zh-Hant.md"
   },
   "documents": {
     "blocking": true,
