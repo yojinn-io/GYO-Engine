@@ -396,9 +396,6 @@ struct ClientView final {
     std::string endDetail;                          // ... and its detail (a refusal's text)
 };
 
-// The time left before the leg's limit, as the HUD and the inventory page over it say it (empty: no limit, no own player).
-[[nodiscard]] std::string RoundTimeLeft(const ClientView& view);
-
 // The doors the Frame World shows (a Resource of the Frame World; interact-door declaration section 8), from the Sim
 // World's pictures: each door's shape, its last state from the Sim World (none: it never had one; a state the Match
 // stops sending stays), whether the Match is sending it now (net's NotReceiving: no prompt then), how far its picture

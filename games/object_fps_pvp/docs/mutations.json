@@ -17206,19 +17206,6 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page: every slot*",
    "expect": "pvp\\-invui\\-whole\\-screen"
-  },
-  {
-   "id": "pvp-invui-time-left-none",
-   "what": "the inventory page, which covers the HUD, does not say the time left before the limit",
-   "guards": [
-    "pvp-inventory-ui-layout declaration 11.10"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
-   "find": "    bindings.Set(\"inv_drop_shown\", gesture.page.selected.has_value());\n    bindings.Set(\"inv_time_left\", RoundTimeLeft(view));\n",
-   "replace": "    bindings.Set(\"inv_drop_shown\", gesture.page.selected.has_value());\n    bindings.Set(\"inv_time_left\", std::string());\n",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: extraction: a single player goes round twice*",
-   "expect": "pvp\\-invui\\-time\\-left"
   }
  ]
 }

@@ -1364,11 +1364,17 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     return {};
 }
 
-// The time left before the leg's limit (RoundTimeLeft), on the HUD.
+// The time left before the leg's limit, whoever has not extracted then failing (TimeLeftText;
+// pvp-extraction-loop declaration Q3-A): shown all the while the own player is there. Nothing on a leg without a limit.
 K::SystemResult ShowRoundTime(K::Res<ClientView> sim, K::ResMut<ClientHud> hud, K::Query<K::Write<R::Sprite>> sprites) {
+    std::string text;
+    if (sim->limitTick && sim->ownPlayer != 0 && sim->stepNanoseconds != 0) {
+        const std::uint64_t steps = *sim->limitTick > sim->tick ? *sim->limitTick - sim->tick : 0;
+        text = present::TimeLeftText(std::chrono::nanoseconds(steps * sim->stepNanoseconds));
+    }
     auto sprite = sprites.GetMut<R::Sprite>(kRoundTimeText);
     if (!sprite) return {};
-    if (const auto image = HudImage(hud.Get(), kRoundTimeText, RoundTimeLeft(*sim), 28.0F)) {
+    if (const auto image = HudImage(hud.Get(), kRoundTimeText, text, 28.0F)) {
         R::Sprite shown = sprite.Read();
         PutPicture(shown, *image, R::Color8{255, 255, 255, 255});
         sprite.Get() = shown;
@@ -3738,11 +3744,6 @@ O::WorldDescription ClientRenderWorld(const bool gpu) {
         setup.Registrar().AddSystem<&CopyPresentation>(std::move(copy));
     };
     return world;
-}
-
-std::string RoundTimeLeft(const ClientView& view) {
-    if (!view.limitTick || view.ownPlayer == 0 || view.stepNanoseconds == 0) return {};
-    return present::TimeLeftText(std::chrono::nanoseconds((*view.limitTick - std::min(view.tick, *view.limitTick)) * view.stepNanoseconds));
 }
 
 ClientStatus StatusOf(K::World& world) {

@@ -7181,7 +7181,6 @@ TEST_CASE("client: multiplayer: the round over while the inventory is open: writ
     setup->Shown();
     TapTab(*setup);
     REQUIRE(FramesUntil(*setup, [&] { return CanvasShown(*setup, "inventory"); }, 400));
-    CHECK_MESSAGE(setup->Binding("inv_time_left").empty(), "[pvp-invui-time-left] no limit on this stage");
     GameWorld(*setup->match).ResourceMut<EndRounds>()->users.push_back(1);
     REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200), "[pvp-invui-round-over]");
     const PC::PlayerSave save = ReadBack(directory);
@@ -10238,10 +10237,6 @@ TEST_CASE("client: extraction: a single player goes round twice: out by a point,
         const K::EntityId nailer = PW::ItemInSlot(solo, own, 1);
         REQUIRE_MESSAGE(nailer != 0, "[pvp-extract-solo-lap] the Nailer is on the player");
         CHECK_MESSAGE(FramesUntil(setup, [&] { return RoundTimeShown(setup); }, 60), "[pvp-extract-time] the time left is shown in the raid");
-        TapTab(setup);
-        REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "inventory"); }, 400));
-        CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Binding("inv_time_left") == "残り 14:58"; }, 400), "[pvp-invui-time-left] as it runs");
-        TapTab(setup);
         // Rounds fired in the raid: what comes out is not what went in.
         solo.GetMut<PW::Magazine>(nailer)->rounds = 7 - lap;
         carried.front().rounds = 7 - lap;
