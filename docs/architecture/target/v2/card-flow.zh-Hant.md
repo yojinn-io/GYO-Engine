@@ -77,7 +77,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 
 ### 4.1 本機檢查（push 前）
 
-`build/ci/local/local_check.py`：文件段、Mac 段（clang `-Wshadow`＋警告閘）、Linux 段（`gyo-linux` 容器，GCC＋警告閘＋`ctest -L cpu`）。push 時由本機檢查 hook 查這個 tree 有沒有通過的紀錄，現在沒有也只提示、不擋；擋不擋看 `local_check.json` 的 `gate.blocking` 與各段的 `blocking`，退役條件在機制台帳（`harness-mechanism-ledger.zh-Hant.md`）。細節見該檔與 `local_check.json`；當初的宣告在冷庫（`python3 tools/cold_lookup.py v8-arch-gyo2-harness-hooks`）。
+`build/ci/local/local_check.py`：文件段、Mac 段（clang `-Wshadow`＋警告閘）、Linux 段（`gyo-linux` 容器，GCC＋警告閘＋`ctest -L cpu`）。push 時由本機檢查 hook 查這個 tree 有沒有通過的紀錄；沒有時擋不擋看 `local_check.json` 的 `gate.blocking` 與各段的 `blocking`，退役條件在機制台帳（`harness-mechanism-ledger.zh-Hant.md`）。細節見該檔與 `local_check.json`；當初的宣告在冷庫（`python3 tools/cold_lookup.py v8-arch-gyo2-harness-hooks`）。
 
 ### 4.2 L1
 
@@ -93,7 +93,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 
 - 合併條件：上面三種在選取的上限內跑完、被上限切掉的在核准頁逐條列出、存活都在核准頁分好類（`-1219-merge-waits-mutation`）。上限（取捨的順序見 `tests/common/mutation/README.md`〈選択〉）：係數 × 改動的檔數（原始檔、測試檔、fixture、清單；係數在 `tests/common/mutation/select.json`，算法在 `tests/common/mutation/selection.py`）；本批條款的突變不計入上限、全部跑（使用者 12-21 Q6-A，`harness-mutation-select-declaration.zh-Hant.md` 第 13 節）。存活不擋合併（`-1219-survivors-do-not-block`）：宣告條文內的缺口在同一個 PR 補，帶 `guards` 的條目存活也算（不論是哪一份宣告的條文）；其餘登記到〈後續小事〉，或留到里程碑。
 - Linux 主機不可用（連不上或磁碟不足；排隊不算）時記「突變未跑」，可以合併，主機恢復後補跑（`-1219-merge-waits-mutation` 的降級）。
-- 日常以改動行的自動產生為主，人手清單只留給宣告裡的條款（方案 10.3 合判「高」）。
+- 日常以改動行的自動產生為主，新的人手條目只寫宣告裡的條款（方案 10.3 合判「高」）；既有的條目不刪，去留等里程碑看漏抓率再判。
 - 全量只在里程碑跑（第 9 節；方案 10.2 第 3 點、10.8），每 PR 不再做「改動檔案上的既有突變」的完整重跑。
 - 純改名的批只跑 `find`／`expect` 受影響的突變；發版時跑完整目錄（純改名：使用者 11-22 #269，`v8-arch-gyo2-naming-cleanup-merged`；發版：舊線的 D185，`docs/architecture/plans/os-subsystem/HANDOFF.md`）。
 
@@ -144,7 +144,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 
 - 要使用者決定的項目；沒有就寫「沒有」。
 - 判定清單：相對 master 的收緊、放寬、跟著程式改寫。
-- 審查發現的處置、突變結果與存活分類、被上限切掉的突變（第 3、4.3 節），都逐條列在這一節；太長時用 `<details>` 收起來。
+- 審查發現的處置、突變結果與存活分類、被上限切掉的突變（第 3、4.3 節）、本機檢查降級沒檢到的部分，都逐條列在這一節；太長時用 `<details>` 收起來。
 - **規則類 PR 必填：問「合併」前的敵對式檢查**（第 5.1 節）——對象 commit、結論、每條的處置；檢查之後又改了程式的，寫改了什麼、有沒有再看。沒有這一項，不可以問使用者「合併」。
 - 後續的候選，每條帶觸發條件。
 - 最後一輪 L1 的 run id 與結論、證據目錄。
@@ -184,7 +184,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 
 1. `python3 tools/merge_step.py rule-class --base origin/master --head <head>`（第 5.1 節）：結束碼 3 → 停，等使用者說「合併」；核對清單逐條判（收緊／跟著程式改寫／放寬），結果記在核准頁，有放寬的也停。
    - **突變清單 0 條過期**（`v8-arch-gyo2-harness-catalog-find-check` 修訂 8）：`python3 tools/merge_step.py catalogs --base origin/master --head <head>`，結束碼 3 → 停、退回卡片（第 5.2 節）。主會話自己的 PR 也跑。
-   - **突變都有分類**：`python3 tools/merge_step.py unclassified --branch <PR 的分支>`（只列出、不擋）。0＝台帳裡的結果都分類了；3＝對照核准頁，真的沒分類就退回卡片；1＝沒有台帳或工具出錯，核對分支名，以及核准頁有沒有寫「沒有突變」或「突變未跑」。該跑的有沒有跑完、是不是最後的 commit，仍看核准頁。
+   - **突變都有分類**：`python3 tools/merge_step.py unclassified --branch <PR 的分支>`（只列出、不擋）。0＝台帳裡的結果都分類了；3＝有存活，或沒有判定的結果（逾時、錯的失敗等）沒分類：對照核准頁，真的沒分類就退回卡片；1＝沒有台帳或工具出錯，核對分支名，以及核准頁有沒有寫「沒有突變」或「突變未跑」。該跑的有沒有跑完、是不是最後的 commit，仍看核准頁。
    - **文件段 0 條**（主會話 12-21）：`python3 -B -c "import sys; sys.path.insert(0, 'build/ci/local'); import local_check as l; f = l.document_findings(l.Repository(l.Runner(l.Path('.'))), 'origin/master', '<head>'); print(*f, sep='\n'); sys.exit(bool(f))"`，有輸出就停、退回卡片。主會話自己的文件 PR 也跑。理由：文件段查的是整個 tree，L1 不跑它；master 帶著 finding 合併，之後跟上 master 的卡都會記成「不通過」。
 2. PR 轉成 ready。
 3. `gh pr merge <N> --merge --match-head-commit <head>`（`<head>` 和第 1 步同一個；repo 設定不允許 auto-merge）。
@@ -200,7 +200,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 11. `python3 tools/merge_step.py milestone`：結束碼 3 就開里程碑（第 9 節；其他非 0 是工具出錯）。
 12. 卡片做完時（第 6 節），`python3 tools/merge_step.py cold-store <批次代號>`：第一行標了該代號的檔 `git rm` 出工作樹、`docs/cold-index.tsv` 追加列，兩者都只暫存，和那次的 HANDOFF 列同一個 commit（方案 10.9）。在 master 上跑：`HEAD` 不在 `origin/master` 上、對到 0 份、索引或標記檔有未提交的改動，都是結束碼 1，什麼都不動。該批沒有帶標記的檔（例：沒有宣告的小修）就跳過這一步。查冷庫用 `python3 tools/cold_lookup.py <代號或原路徑> [--page N]`。
 13. **列出漏做的**（`v8-arch-gyo2-harness-merge-leftovers`）：上面的補記 commit 之後、push 之前，跑 `python3 tools/merge_step.py leftovers`。它列出沒有合併列的 PR、還沒搬冷庫的已合併批次、觸發已到卻沒處理的後續；只列出，不改檔、不擋合併。
-    - 結束碼 3 → 補做；漏的是冷庫時，先回到 `origin/master` 上的 commit 做第 12 步，再併回補記分支。要留著的（例：卡片還沒做最後回報）在第 14 步的通知寫明理由。0＝認得出的部分沒有遺漏；其他是工具出錯。
+    - 結束碼 3 → 補做；漏的是冷庫時，先回到 `origin/master` 上的 commit 做第 12 步並 commit，再併回補記分支（`docs/cold-index.tsv` 衝突時兩邊的列都留）。要留著的（例：卡片還沒做最後回報）在第 14 步的通知寫明理由。0＝認得出的部分沒有遺漏；其他是工具出錯。
     - 最後兩行印出沒有判的（在等哪些 PR 與批次、幾列認不出、哪幾批因為有未合併的 commit 而跳過），所以「none」不等於全部沒有遺漏。限界見 `merge_step.py --help`。
     - 決定延後的列改寫成新的觸發條件，不引用舊觸發的原文，否則每次都會列出。
     - 第 1 步的 `rule-class` 最後也會印出同一份：這一步忘了跑時，下一次合併前還看得到。它不影響那一步的判定與結束碼。
@@ -237,7 +237,7 @@ L1 失敗的分類取自 10.1 的 22 次（`pr-timing/l1_failure_classes.tsv`）
 | 本機檢查降級（主機不可用） | 不退回 | 照降級規則放行並記下；次數在里程碑看 |
 | 權限擋下（做不到的操作） | 停下回報 | 不硬做、不叫使用者自己去跑；把擋下的經過、對象、推測的原因、還原紀錄回報主會話。轉述使用者的話給別的會話時，標明那句是對誰說的（12-17 branch 清理） |
 | 時間盒超時 | 停下回報 | 回報四件事（第 4.4 節），由主會話或使用者定要不要繼續 |
-| 突變存活 | 核准頁 | 分類：宣告條文內的缺口在同一個 PR 補；其他登記〈後續小事〉或留到里程碑 |
+| 突變存活 | 核准頁 | 照第 4.3 節分類 |
 | 審查的發現 | 實作 | 每條處置寫進核准頁；不改的寫理由 |
 
 方案 10.2 第 2 點要這張表「照 10.1 的分類各退回哪裡」。標「本批定」的是 `harness-process-doc` 在 10.2 第 2 點的處理之外補上的做法，在 L1：CI 本身、L1：平台其他、L1：合併交互三列（主會話 12-20 核可）；其餘照已有的規則。
@@ -268,7 +268,7 @@ L1 失敗的分類取自 10.1 的 22 次（`pr-timing/l1_failure_classes.tsv`）
 - **報告**（下面都要有才算完成；完成時主會話在 `tools/milestones.json` 追加一筆）：
   - 快照 commit；
   - 校準的數字：漏抓率、本機檢查 hook 的三個數、降級次數、時間盒超時次數；`tools/pr_timing.py` 重算 10.1 的環節耗時與 token（10.6），比較調整前後同類 PR 的中位數；「審查 token ÷ 實作 token」；
-  - 突變全量（方案 10.2 第 3 點、10.8；漏抓率靠它對答案），存活開修正卡。先把全量的存活分類完再算漏抓率，`ledger.py miss-rate` 結束碼非 0 時數字不算數；產生快照（`ledger.py snapshot`）要帶 `--previous`；
+  - 突變全量（方案 10.2 第 3 點、10.8；漏抓率靠它對答案），存活開修正卡；降級記「突變未跑」的 PR 核對有沒有補跑。先把全量的存活分類完再算漏抓率：`ledger.py miss-rate` 印出 `no rate` 時數字不算數（有漏抓時結束碼也是 1，那時數字有效）；產生快照（`ledger.py snapshot`）要帶 `--previous`；
   - 機制台帳逐列清點：每列只能是留、提退役、改條件（`-1220-mechanism-ledger`；〈後續小事〉「機制台帳的清點流程」第 (1) 件）。既有的規則或機制碰到時，補進台帳（同一列第 (3) 件）；
   - 〈後續小事〉逐列清點：每列只能是已完成（寫 commit）、改期（寫新的觸發條件）、不做（寫理由）；
   - 問使用者一次：這一輪哪裡最慢、最煩（10.7 補充 5，不做問卷系統）。

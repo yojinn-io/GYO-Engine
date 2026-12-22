@@ -15,7 +15,7 @@
 | 4 | 方案搬冷庫的準備（第 3 節） | card-flow :4、:94、4.3、4.5；`tools/pr_timing.py` 檔頭；方案第一行加標記 |
 | 5 | HANDOFF :37「改了方案 :141、:178」旁加更正：當時沒有改到，現行做法見 `tests/common/mutation/README.md`〈選択〉。原句不動 | HANDOFF |
 | 6 | `Records.built()` 的檢證五點（dev_log 已寫過，在冷庫） | 機制台帳文件段那一列；程式不改 |
-| 7 | 先把全量的存活分類完再算漏抓率，`miss-rate` 結束碼非 0 時數字不算數；產生快照要帶 `--previous` | card-flow 9 |
+| 7 | 先把全量的存活分類完再算漏抓率，~~`miss-rate` 結束碼非 0 時數字不算數~~ → 印出 `no rate` 時不算數（修訂 1）；產生快照要帶 `--previous` | card-flow 9 |
 | 8 | `leftovers` 結尾印出因為有未合併 commit 而跳過的批次代號；`rule-class` 改讀 master 的紀錄時，註明讀的是哪一版、工作樹沒有含它。結束碼都不變 | `tools/merge_step.py`；card-flow 5.3 第 13 步補「漏的是冷庫時」那一句 |
 | 9 | 功能卡在 Mac 上建置的通則，加上設 `CMAKE_BUILD_PARALLEL_LEVEL`（只給 `ninja -j` 時，DXC 的子建置會用滿核心；背包 UI 卡實測，本卡沒有重量） | card-flow 11 |
 | 10 | **已經做了**：帳本拆三個 Resource 在 #512（`5624c05d7`），現行程式是 `ItemRequestRecord`、`ItemInbox`、`ItemOutbox`。不拆列，在批次表 :195 標完成 | 批次表 |
@@ -44,7 +44,7 @@
 
 全部引用逐處列在證據目錄 `proposal-references.md`。card-flow 有 30 行引用它，28 行只是出處，不用改：把 :4 對「方案」的定義改成冷庫的查法，節號就都還查得到。
 
-仍有效、但只寫在方案裡的規則有四條，搬到現行文件：
+仍有效、但只寫在方案裡的規則有四條（修訂 1 再加三條），搬到現行文件：
 1. 突變只在主機連不上或磁碟不足時可以記「未跑」，排隊不算（4.3）。
 2. 帶 `guards` 的條目存活，不論哪一份宣告的，都當條款缺口在同一個 PR 補（4.3）。
 3. HANDOFF 的決定列不進冷庫；指向已搬走檔案的引用不改寫（4.5）。
@@ -63,5 +63,13 @@
 - **card-flow 不變長**：現在 306 行、41803 bytes。加的約 5 行，刪掉實例 9 行；改前改後的數字寫進 PR 說明。
 - **不碰**：`tests/common/mutation/`、`.github/`、AGENTS.md、`agents/`、`build/ci/local/` 的程式。
 - **停止條件**：增刪超過 800 行（預估 400～500，含本宣告）；card-flow 改完比 306 行長；要動「不碰」的檔；`mutation-tool-fixes` 合併時 `unclassified` 的結束碼和第 2 節不同。
+
+## 6. 修訂 1（2026-12-22，審查與主會話的追加）
+
+- **第 7 項原文是錯的**（設計審查 blocker）：有漏抓時 `miss-rate` 也回 1，照原文做，漏抓率大於 0 的數字會全部作廢。改成看有沒有印出 `no rate`。
+- **方案裡再搬三條**（設計審查）：本機檢查降級沒檢到的部分要列在核准頁；「突變未跑」的 PR 在里程碑核對有沒有補跑；既有的人手突變條目不刪，等里程碑看漏抓率再判。
+- **主會話追加：`leftovers` 與 `rule-class` 的測試太鬆，有六種改壞測不出來**。六種都補測試，各加一條突變：`git grep` 失敗、結尾印的 commit、併進別的 PR 的 PR、封存檔的樣式、`--head` 的預設值、錯誤訊息的原因（主會話靠它知道要修哪份文件，所以也守）。一列記多個 PR 的代號只認第一個號碼，寫進 `merge_step.py` 的說明，不改程式。
+- **`unclassified` 用真的 `ledger.py` 再測一次**（純淨審查）：現在的測試用假的，分支沒有台帳時真的 `ledger.py` 在 master 上仍回 0。等 `mutation-tool-fixes` 合併、跟上之後加，順序錯了測試就會失敗。
+- 不在這次做：`ledger.py` 改用專屬的結束碼、`merge_step.py` 原有的三個小問題，登記〈後續小事〉。
 
 證據：主 checkout `build/evidence/v8-arch-gyo2-harness-audit-followups/`（`low-items.md`、`proposal-references.md`、`unclassified-probe.txt`）。查證用了時間盒 2 h，沒有超時。
