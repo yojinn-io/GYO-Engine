@@ -244,8 +244,8 @@
     "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (combat->life == sim::LifeState::Dead) status = DeadText(rules->tables.death);\n",
-   "replace": "        if (combat->life == sim::LifeState::Dead) status = DeadText(rules->tables.death);\n        else if (!controls->controls.Captured()) status = \"クリックで操作開始\";\n",
+   "find": "        if (combat->life == sim::LifeState::Dead) status = present::DeadText(rules->tables.death);\n",
+   "replace": "        if (combat->life == sim::LifeState::Dead) status = present::DeadText(rules->tables.death);\n        else if (!controls->controls.Captured()) status = \"クリックで操作開始\";\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a window without the focus when the loading screen goes*",
    "expect": "pvp\\-enter\\-no\\-hint"
