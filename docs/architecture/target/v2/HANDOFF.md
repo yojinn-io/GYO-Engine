@@ -22,6 +22,7 @@ GYO2 線的入口：現況（停下時覆寫）與 2026-12-21 以後使用者的
 - **分支與工作樹的清理**（12-21 使用者核准）：遠端只留 `master`、`gyo2`（受保護、鎖定，使用者定留著）與 #518、#429 的分支；已合併的遠端分支 36 條、本地分支約 380 條、工作樹 22 棵、本地多出的 snapshot tag 439 個已刪。只在本地、master 或冷庫文件引用其 commit 的分支，以及沒合併也沒 PR 的舊分支與 spike、演示分支，共 16 條，推成 tag `archive/<分支名>` 後刪（例：狀態機宣告修訂 8 引用的 `claude/gyo2-state-machine-520d19` 25c3949b → `archive/gyo2-state-machine-520d19`；pointrun 演示 → `archive/pointrun-demo-tmp`）；文件裡寫的分支名找不到時，先查同名的 `archive/` tag。
 - **合併**：照 `card-flow.zh-Hant.md` 第 5 節（第 1 步：rule-class＋文件段 0 條＋`merge_step.py catalogs`）；規則類每次等使用者「合併」；合併後主會話工作樹與主 checkout 都跟上 origin/master。卡片工作樹裡的證據，合併前由主會話複製到主 checkout（`-1221-evidence-copy-before-merge`）。
 - **觸發已到、還沒開卡**（條件是「搬 master 之後」，#539 起到齊；主會話 12-22 才列給使用者，建議排在功能第 1 輪之後）：Engine 模組的設計審核、macOS 全螢幕關 VSync 約 56 FPS、過場接上景深、編譯警告旗標收成共用函式；另有遊戲改用 Engine 預設字型（觸發 12-17 到齊）。
+- **Mac 停擺**（12-23 04:10 起）：新編譯的程式都啟動不了，多半是一個沒人回答的除錯權限視窗（見〈後續小事〉「lldb」列）；要使用者按「取消」，不行再 `sudo killall syspolicyd` 或重開機。恢復後要補：#595 的 Mac 段、尋路的測試、撤離第 2 個 PR 的突變與畫面。
 - **等使用者的**：怪物本體的動工核准與 Q1；harness 後續小卡與分段改善（`-harness-mutation-balance`）的「合併」，兩個都還在收尾。S2 會用到安全屋的 Goxel 圖，能不能先用現有的圖等撤離卡的宣告查完再問。
 
 ## 決定（使用者）
