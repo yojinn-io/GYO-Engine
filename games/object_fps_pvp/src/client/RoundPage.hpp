@@ -25,7 +25,7 @@ namespace object_fps_pvp::client {
 struct ReturnedRound final {
     static constexpr bool kInSummary = false;
     std::optional<RoundSummary> round;
-    std::vector<std::string> lines;
+    std::vector<std::string> lines{};
     std::size_t page = 0;
 };
 
