@@ -172,10 +172,27 @@
       - 已知的原因：`Main` 類別的測試從 5 條變成 9 條（敵對式檢查的 S3、N1，修訂 8 的 `--tree`、git 出錯），每條各建一個暫存 git repo；Windows 上 git 程序的啟動代價大（#576 量過）。
       - 條數加倍解釋不了全部。同一時間 ctest 平行跑著 `mutation.selection`（99.73 s）與 `mutation.selection_python`（32.61 s），負載的影響沒有查。
       - 再往上加 `Main` 的測試時要留意 30 s；可行的減法是一個類別共用一個暫存 repo（`setUpClass`）。沒有登記成〈後續小事〉，交主會話判斷。
+      - **更正**（下一輪 `35b28d66d`）：同樣 9 條 `Main` 測試，Windows 是 4.05 s。所以 15.69 s 主要是那一輪的負載波動，不是條數；上面「已知的原因」不成立。
   - gate：
     - env 是 `CATALOGS_RESULT: success`，log 裡沒有 `##[error]`，結束碼 0。
     - 照 script，這種情況會在 summary 寫「Mutation catalog finds: passed.」。
     - summary 的文字本身沒有讀到：check run 的 `output` 是空的，run 的頁面要登入才顯示 job summary。所以第 12 節第 6 步的這一點，是從 env 與 script 推出來的，不是直接看到的。
+
+- `4217cd7c6`、`7a70950c6` 的 run 都整輪重跑了 L1（base 不是「L1 通過的 commit」的祖先，`ci_scope.verified_increment`，`build/ci/common/ci_scope.py:84-115`），結果沒有等。
+- **合併前的最後一輪**（run 50975443025，pull_request，head `35b28d66d`；含 change 選取補的兩條斷言；base `db369e814` 是它的祖先）：
+  - 全部通過：CI gate、Select CI scope、三個平台（linux 10m50s、macOS 13m44s、windows 14m18s；主會話讀的）。
+  - job「Mutation catalog finds」10 s（`04:50:11Z`～`04:50:21Z`）。job 的 log：單元測試 `Ran 23 tests`；檢查 `checked at 0e884293c…: 98 catalogs, 6305 entries, 635 files`。
+  - CTest 的耗時（我從三個 job 的 log 讀的）：
+
+    ```
+    平台      mutation.catalog_finds  mutation.catalogs_at_head
+    Windows   4.05 s                  0.65 s
+    Linux     0.38 s／0.23 s          0.48 s／0.36 s   （兩個 build 各跑一次）
+    macOS     1.08 s                  0.76 s
+    ```
+
+  - gate：env `CATALOGS_RESULT: success`，log 沒有 `##[error]`，結束碼 0。summary 的文字照樣沒有直接讀到（理由同上一輪）。
+  - 之後這個 commit 只補本節（文件），ci_scope 應該沿用這一輪。
 
 ## 實際時數
 
