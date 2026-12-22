@@ -54,7 +54,7 @@ Module 是作者選用的（`library_only`），只連 Base、Math、Asset（loa
 | N3 | 兩個雜湊是 64 個小寫十六進位；`build_version` 1～64 個可印 ASCII |
 | N4 | `body`：`name`（`a-z 0-9 _`）、`radius` 與 `height` 大於 0、不超過 1024；`max_step` 0 以上且小於 `height` |
 | N5 | `unit.horizontal`、`unit.vertical` 在 1/1024～1024 |
-| N6 | `tiles`：這一版恰好一塊；`file` 是索引所在目錄底下的相對路徑；`sha256` |
+| N6 | `tiles`：這一版恰好一塊；`file` 是索引所在目錄底下的相對路徑；`sha256`；`method` 是工具怎麼切這一塊（1～64 個可印 ASCII），Module 不解讀 |
 | N7 | 文字的大小上限（索引與塊都是），解析前就檢查 |
 
 **塊**（`ParseNavTile`，錯誤 `InvalidNavTile`）
@@ -131,8 +131,11 @@ Recast 依半徑退開的做法有兩個缺口：凸角的斜方向退得不夠�
 
 - 官方 v1.6.0，建置時從 GitHub 下載，釘 commit 與 SHA-256；沒有選到時不下載。Recast 的型別只在 `src/adapters/recast/`。
 - 它沒有 World 的單位，產品選不到（`library_only`）。連它的工具在自己的 CMake 用 `gyo_request_plugins(recast)` 要求它。
-- region 用 monotone 分法（`rcBuildRegionsMonotone`），不用 Recast 慣用的 watershed：watershed 的 region 會圍住洞，而 Recast 算洞的面積時把一格的洞捨成 0，那一格就被補回面上（`RecastContour.cpp:462`、`:1022`）。monotone 的 region 圍不出洞。片數變少，但片又長又窄，路徑的長度與內插的高度會差一點。
-- **切不出來就回錯，不交出錯的面**：多邊形階段的 warning 一律當失敗，每個 region 的多邊形面積也要等於它的格數。錯誤帶著那一塊的範圍（`RecastError::where`），工具換成公尺，並告訴作者移動那裡的盒子或換格的大小。
+- **不交出錯的面**：切完後，每個 region 的多邊形面積要等於它的格數；多邊形階段的 warning 也當失敗。所以依序：
+  1. 先用 Recast 慣用的 watershed 分區。它的 region 會圍住洞，而 Recast 算洞的面積時把一格的洞捨成 0，那一格就被補回面上（`RecastContour.cpp:462`、`:1022`）。
+  2. 核對不過，整塊改用 monotone 重切：它的 region 圍不出洞。代價是片又長又窄，路徑可能較長，內插的高度也離地面較遠，所以不當第一選擇。
+  3. 還是不過就回錯。
+- **改用第二種時要說**：`bake-nav` 印出哪一塊、哪個位置、為什麼、作者怎麼避免；索引的 `method` 記下 `watershed` 或 `monotone`；`verify-nav` 看到不是 `watershed` 也會說。錯誤與提示的位置來自 `RecastError::where`，工具換成公尺。
 - 相鄰的 region 要給不同的 area（`DistinguishNeighbours`）：Recast 只在 area 不同的邊保留完整的邊界，同 area 的 region 之間會拉直線，切過不能走的格子。
 
 ### 4.4 測試看什麼
