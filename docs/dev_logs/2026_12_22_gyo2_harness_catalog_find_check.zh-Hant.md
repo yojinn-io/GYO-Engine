@@ -128,8 +128,9 @@
 - 主會話判：第 12 節第 8 步選到的 92 條，合併前要跑（4.3 的三種：改動行、本批新加或改過的、殺它的測試被改過的）。宣告沒寫，不等於可以免跑。
 - `container_run.py plan --scope change`（`db369e814..7a70950c6`）選了 92 條，和第 8 步的 92 條逐條相同（id 集合一樣，被上限切掉的 121 條也一樣）。
 - 執行：seed 14 CPU，之後 6 段各 2.3 CPU；跑完 `clean`，`gyo-ccache` 留著。
+- 被上限切掉的 121 條（上限 63，9 個程式檔；全是「殺它的測試被改過」這一層）：逐條列在證據 `cut-by-cap-7a70950c6.txt`。分布：`runner_mutations.json` 111、`harness_hooks_mutations.json` 8、`cold_store_mutations.json` 1、`r0b3_mutations.json` 1。
 - 結果：VALID，92 條裡 killed 87、存活 5，wrong_failure 0，stale 0。證據在主 checkout `build/evidence/catalog-find-check/`（`summary.txt`、`plan.json`、各段 log），台帳在 `build/evidence/mutation-history/claude/harness-catalog-find-check-993d3e/catalog-find-check.jsonl`。
-- 存活 5 條都是改動行上自動產生的，分類（已用 `ledger.py classify` 記進台帳）：
+- 存活 5 條都是改動行上自動產生的，分類（已用 `ledger.py classify` 記進台帳；主會話同意，不在契約內的 2 條也不登記〈後續小事〉）：
   - `catalog_finds.py:86`（`+` → `-`，統計行的檔數）：**漏測，本卡條文內**（第 9 節：最後一行是統計）。沒有測試在有不是 UTF-8 的檔時斷言檔數。本 PR 補：`test_catalog_finds.py` 斷言 `files == 2`。
   - `merge_step.py:189`（`== VERDICT` → `!=`，「would leave a stale find」那一行）：**漏測，本卡條文內**（10.6 的輸出）。本 PR 補：`test_merge_step.py` 判定時斷言有這一行，通過時斷言沒有。
   - `merge_step.py:183`（`split("\n", 1)` → `split("\n", 0)`）：**等價**。合併成功時，`git merge-tree --write-tree` 只印一行（git 文件 OUTPUT 一節；實測輸出 `'3065123…\n'`），有衝突時在前一步就結束了。
