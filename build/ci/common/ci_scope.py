@@ -14,7 +14,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from product_registry import RELEASE_PLATFORMS, ROOT, TOOLCHAINS
+from product_registry import RELEASE_PLATFORMS, ROOT, toolchain_matrix
 
 
 # A change set touching only these roots cannot affect any native build.
@@ -197,7 +197,7 @@ def select_scope(event_name: str, event, changed_paths, live_draft: bool | None 
 
 def platform_matrix() -> dict:
     """One L1 row per release platform, straight from the toolchain table."""
-    return {"include": [dict(platform=platform, **TOOLCHAINS[platform]) for platform in RELEASE_PLATFORMS]}
+    return toolchain_matrix(RELEASE_PLATFORMS)
 
 
 def main():
