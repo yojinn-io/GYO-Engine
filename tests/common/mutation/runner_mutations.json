@@ -1967,28 +1967,6 @@
       ]
     },
     {
-      "id": "sel-reuse-reselected",
-      "what": "an earlier result is kept even where the later change selects the mutant again",
-      "guards": [
-        "harness-mutation-select-declaration 4.5"
-      ],
-      "file": "tests/common/mutation/selection.py",
-      "find": "            if at == earlier and not reasons.get(key):",
-      "replace": "            if at == earlier:",
-      "expect": "(?:FAIL|ERROR): test_a_result_of_an_earlier_head_stands_where_nothing_it_depends_on_changed_since",
-      "command": [
-        "{python}",
-        "-B",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "tests/common/mutation",
-        "-p",
-        "test_selection.py"
-      ]
-    },
-    {
       "id": "sel-deleted-names-in-docs",
       "what": "a removed name kept only by docs or a catalog's replace looks still there, so the stale replacement is never caught (Q2-A)",
       "guards": [
@@ -2120,52 +2098,6 @@
         "tests/common/mutation",
         "-p",
         "test_run_ledger.py"
-      ]
-    },
-    {
-      "id": "sel-reuse-other-platform",
-      "what": "a result of another platform is reused, so a mutant killed on Linux is not run on the Mac (F2)",
-      "guards": [
-        "harness-mutation-select-declaration 4.5",
-        "harness-mutation-select-declaration 13"
-      ],
-      "file": "tests/common/mutation/selection.py",
-      "find": "               if r.get(\"head\") and ledger.system_of(r) and platform.startswith(ledger.system_of(r))]",
-      "replace": "               if r.get(\"head\")]",
-      "expect": "(?:FAIL|ERROR): test_a_result_of_another_platform_is_not_reused",
-      "command": [
-        "{python}",
-        "-B",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "tests/common/mutation",
-        "-p",
-        "test_selection.py"
-      ]
-    },
-    {
-      "id": "sel-reuse-auto-test-ignored",
-      "what": "a generated mutant keeps an earlier result after a case of its test executable was weakened (F1)",
-      "guards": [
-        "harness-mutation-select-declaration 4.5",
-        "harness-mutation-select-declaration 13"
-      ],
-      "file": "tests/common/mutation/selection.py",
-      "find": "        reasons = chooser_for(earlier).find(order, deleted=False, generated_mutants=generated_mutants).reasons",
-      "replace": "        reasons = chooser_for(earlier).find(order, deleted=False).reasons",
-      "expect": "(?:FAIL|ERROR): test_a_generated_result_is_run_again_when_a_case_of_its_test_executable_changed",
-      "command": [
-        "{python}",
-        "-B",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "tests/common/mutation",
-        "-p",
-        "test_selection.py"
       ]
     },
     {
@@ -2376,14 +2308,14 @@
     },
     {
       "id": "sel-container-host-platform",
-      "what": "the container plan selects for the host's platform, so Mac results are reused for the Linux run (F2)",
+      "what": "the container plan selects for the host's platform, so what the Mac does not build or run decides what Linux runs (F2)",
       "guards": [
         "harness-mutation-select-declaration 4.5",
         "harness-mutation-select-declaration 13"
       ],
       "file": "tests/common/mutation/container_run.py",
-      "find": "clauses=change[\"clauses\"], reuse=change[\"reuse\"], platform=\"linux\",",
-      "replace": "clauses=change[\"clauses\"], reuse=change[\"reuse\"],",
+      "find": "clauses=change[\"clauses\"], platform=\"linux\",",
+      "replace": "clauses=change[\"clauses\"],",
       "expect": "(?:FAIL|ERROR): test_the_change_scope_selects_for_the_linux_containers_on_whatever_host_plans",
       "command": [
         "{python}",
@@ -2826,28 +2758,6 @@
       "find": "                    or is_catalog(path) or language_of(path) in readers)",
       "replace": "                    or language_of(path) in readers)",
       "expect": "(?:FAIL|ERROR): test_a_command_is_chosen_by_the_test_files_it_loads_and_the_helpers_they_import",
-      "command": [
-        "{python}",
-        "-B",
-        "-m",
-        "unittest",
-        "discover",
-        "-s",
-        "tests/common/mutation",
-        "-p",
-        "test_selection_python.py"
-      ]
-    },
-    {
-      "id": "sel-py-generated-reused-after-test-change",
-      "what": "a generated mutant of an earlier head is reused although its test module changed since",
-      "guards": [
-        "harness-mutation-python-declaration 4.4"
-      ],
-      "file": "tests/common/mutation/selection.py",
-      "find": "        for identifier, mutant in sorted({**(generated_mutants or {}), **found.auto}.items()):",
-      "replace": "        for identifier, mutant in sorted(found.auto.items()):",
-      "expect": "(?:FAIL|ERROR): test_a_generated_result_is_reused_until_a_test_module_its_command_loads_changes",
       "command": [
         "{python}",
         "-B",
@@ -3329,21 +3239,6 @@
       "find": "is_catalog(p) or p in mutated or (",
       "replace": "is_catalog(p) or (",
       "expect": "(?:FAIL|ERROR): test_a_data_file_with_catalog_mutants_counts", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
-    {"id": "sel-reuse-unclean", "guards": ["harness-mutation-tool-fixes-declaration 3"], "file": "tests/common/mutation/selection.py",
-      "what": "a result of uncommitted changes is kept",
-      "find": " or not ledger.is_clean(record) or",
-      "replace": " or",
-      "expect": "(?:FAIL|ERROR): test_a_result_not_known_clean_is_run_again", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
-    {"id": "sel-reuse-unmerged", "guards": ["harness-mutation-tool-fixes-declaration 6"], "file": "tests/common/mutation/selection.py",
-      "what": "a result of a head outside this history is kept",
-      "find": " or not commits.merged(record[\"head\"]):",
-      "replace": ":",
-      "expect": "(?:FAIL|ERROR): test_a_result_of_a_head_not_in_this_history_is_run_again", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
-    {"id": "sel-reuse-oldest-head", "guards": ["harness-mutation-tool-fixes-declaration 6"], "file": "tests/common/mutation/selection.py",
-      "what": "the result of the oldest head decides",
-      "find": "    results = ledger.latest(records, lambda r: (commits.time(r[\"head\"]), r[\"time\"]))",
-      "replace": "    results = ledger.latest(records, lambda r: (-commits.time(r[\"head\"]), r[\"time\"]))",
-      "expect": "(?:FAIL|ERROR): test_the_result_of_the_latest_head_decides_whichever_was_written_last", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
     {"id": "sel-patch-without-renames", "guards": ["harness-mutation-tool-fixes-declaration 6"], "file": "tests/common/mutation/selection.py",
       "what": "the patch depends on the user's diff.renames, so a renamed file can count as new",
       "find": "\"--no-ext-diff\", \"-M\", \"-U0\",",

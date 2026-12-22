@@ -547,7 +547,7 @@ class MakeAPlan(unittest.TestCase):
                 mock.patch.object(container_run, "change_selection", return_value=picked) as selecting:
             state = container_run.State(root, "n")
             container_run.make_plan(state, "HEAD", "HEAD", "change", change={"build_dir": "b", "cmake": "cmake",
-                                                                            "clauses": [], "reuse": True})
+                                                                            "clauses": []})
             plan = state.load("plan.json")
         self.assertEqual(selecting.call_args.args[2]["ledger_root"], Path(root) / "mutation-history")
         self.assertEqual(plan["generated"], {container_run.GENERATED: generated})
@@ -561,10 +561,10 @@ class MakeAPlan(unittest.TestCase):
         chosen = types.SimpleNamespace(run={"c.json": ["m"]}, auto={"name": "auto", "mutants": []})
         with mock.patch.object(selection, "select_change", return_value=chosen) as selecting:
             run, generated, _ = container_run.change_selection("h", "b", {
-                "build_dir": "d", "cmake": "cmake", "clauses": ["x 1"], "reuse": False, "branch": "br",
+                "build_dir": "d", "cmake": "cmake", "clauses": ["x 1"],
                 "ledger_root": Path("l")})
         self.assertEqual(selecting.call_args.kwargs["platform"], "linux")
-        self.assertEqual((selecting.call_args.kwargs["clauses"], selecting.call_args.kwargs["reuse"]), (["x 1"], False))
+        self.assertEqual(selecting.call_args.kwargs["clauses"], ["x 1"])
         self.assertEqual((run, generated), ({"c.json": ["m"]}, {}))
 
     def test_a_rerun_of_a_plan_keeps_its_generated_catalog(self):

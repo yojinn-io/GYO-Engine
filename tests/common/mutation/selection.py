@@ -27,9 +27,9 @@ What runs is capped at cap_per_file (select.json) times the program files the ch
 that carries a clause of this change (a guards label of an entry it adds, or --clause) is taken, outside the cap; at
 least line_share of it goes to the changed lines, catalog mutants first, then the generated ones in operator order;
 the rest to the entries edited off the changed lines, then the mutants whose killing test changed: those of a
-case that changed itself before those only a helper or a fixture reaches. A mutant this branch already ran, from a
-clean checkout, on the same platform at an earlier head P (killed, or survived and classified) that P..head would not
-select again keeps that result and is not run.
+case that changed itself before those only a helper or a fixture reaches. What a branch ran at an
+earlier head is run again: nothing recorded says that all its test read is still the same
+(v8-arch-gyo2-harness-mutation-tool-fixes 11).
 """
 import argparse
 import ast
@@ -1712,24 +1712,18 @@ class Chooser:
                                stdout=subprocess.PIPE, check=True).stdout
         return {word.decode() for word in set(re.findall(rb"[A-Za-z_]\w{2,}", blobs))} & set(names)
 
-    def find(self, order, deleted=True, generated_mutants=None):
-        """The Found of this diff. A generated mutant, of this change or one given (`generated_mutants`, those of a later
-        head), is chosen again when its test changed, as a catalog mutant is."""
+    def find(self, order):
+        """The Found of this diff."""
         found = Found()
         self.catalog_sources(found)
         self.generated_source(found, order)
-        for identifier, mutant in sorted({**(generated_mutants or {}), **found.auto}.items()):
-            reason = self.test_reason(AUTO, mutant)
-            if reason:
-                found.reasons[(AUTO, identifier)].append(reason)
-        if deleted:
-            self.deleted_names(found)
+        self.deleted_names(found)
         for path, lines in self.touched.unmapped.items():
             found.not_built[path] |= lines
         return found
 
 
-# ---- the cap and the reuse ----------------------------------------------------------------------------------------
+# ---- the cap ------------------------------------------------------------------------------------------------------
 
 @dataclasses.dataclass(kw_only=True)
 class Selection:
@@ -1739,7 +1733,6 @@ class Selection:
     reasons: dict       # (catalog, id): [reasons]
     layers: dict        # (catalog, id): clause | line | entry | test
     cut: list           # [(catalog, id)] over the cap
-    reused: dict        # (catalog, id): the head whose result it keeps
     cap: int
     files: int
     auto: dict          # the generated catalog ({"name": AUTO, "mutants": [...]})
@@ -1760,7 +1753,7 @@ class Selection:
                 "run": self.run, "reasons": keyed({k: [str(r) for r in v] for k, v in self.reasons.items()}),
                 "layers": keyed(self.layers),
                 "cut": [{"catalog": c, "id": i, **({"through": self.through((c, i))} if self.through((c, i)) else {})}
-                        for c, i in self.cut], "reused": keyed(self.reused),
+                        for c, i in self.cut],
                 "untested": self.untested, "not_built": self.not_built,
                 "no_mutant": self.no_mutant, "no_language": self.no_language, "own_runner": self.own_runner,
                 "skipped_lines": self.skipped_lines, "clauses": self.clauses, "outside_tests": self.outside_tests,
@@ -1778,7 +1771,7 @@ class Selection:
         taken = collections.Counter(self.layers[(c, i)] for c, ids in self.run.items() for i in ids)
         cut = collections.Counter(self.layers[key] for key in self.cut)
         lines.append("  " + ", ".join(f"{layer} {taken[layer]}" + (f" (cut {cut[layer]})" if layer != CLAUSE else "")
-                                      for layer in LAYERS) + f"; reused {len(self.reused)}")
+                                      for layer in LAYERS))
         if cut[LINE]:
             lines.insert(0, f"CHANGED LINES NOT CHECKED: {cut[LINE]} mutants on changed lines are over the cap and do "
                             f"not run")
@@ -1913,47 +1906,13 @@ def capped(cap, line, rest, line_share):
     return line[:take_line] + rest[:take_rest], line[take_line:] + rest[take_rest:]
 
 
-def reusable(chooser_for, order, keys, generated_mutants, ledger_root, branch, head, repository, platform):
-    """{key: P} of the keys whose latest result on the branch on this platform, at a head P before this one, stands:
-    killed, or survived and classified at P, known to be of P's clean checkout, and P..head would not select it again (`generated_mutants`, this head's
-    generated mutants, are selected again by the test they run as catalog mutants are)."""
-    if ledger_root is None:
-        return {}
-    directory = Path(ledger_root) / branch
-    if not directory.is_dir():
-        return {}
-    known = ledger.classifications(ledger.classification_files(directory))
-    records = [r for path in ledger.run_files(directory) for r in ledger.read_lines(path)
-               if r.get("head") and ledger.system_of(r) and platform.startswith(ledger.system_of(r))]
-    commits = ledger.Commits(head, root=repository.root)
-    results = ledger.latest(records, lambda r: (commits.time(r["head"]), r["time"]))
-    candidates = {}
-    for key in keys:
-        record = results.get(key)
-        if not record or record["head"] == head or not ledger.is_clean(record) or not commits.merged(record["head"]):
-            continue
-        if record["outcome"] == "killed" or (record["outcome"] == "survived" and (*key, record["head"]) in known):
-            candidates[key] = record["head"]
-    kept = {}
-    for earlier in sorted(set(candidates.values())):
-        reasons = chooser_for(earlier).find(order, deleted=False, generated_mutants=generated_mutants).reasons
-        for key, at in candidates.items():
-            if at == earlier and not reasons.get(key):
-                kept[key] = earlier
-    return kept
-
-
-def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_root=None, branch=None, reuse=True,
+def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_root=None,
            snapshot=None, platform=sys.platform):
     """The Selection of base..head (commits) against a BuildModel of the head, for mutants run on `platform` (a
     sys.platform value); Unresolved when it cannot be made."""
     settings_ = checked_settings(settings_) if settings_ is not None else settings()
     order = operator_order(settings_, ledger_root)
-
-    def chooser_for(start):
-        return Chooser(repository, start, head, model, settings_, snapshot)
-
-    chooser = chooser_for(base)
+    chooser = Chooser(repository, base, head, model, settings_, snapshot)
     found = chooser.find(order)
     labels = set(clauses) | found.new_labels
     take_clauses(chooser, found, labels)
@@ -1964,9 +1923,6 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
     cap = settings_["cap_per_file"] * len(files)
     covered = covered_lines(found, chooser, platform)
     clause, line, edited, test = layered(found, chooser, labels, order, covered)
-    reused = reusable(chooser_for, order, clause + line + edited + test, found.auto, ledger_root, branch, head,
-                      repository, platform) if reuse else {}
-    clause, line, edited, test = ([k for k in keys if k not in reused] for keys in (clause, line, edited, test))
     taken, cut = capped(cap, line, edited + test, settings_["line_share"])
     layers = ({k: CLAUSE for k in clause} | {k: LINE for k in line} | {k: ENTRY for k in edited}
               | {k: TEST for k in test})
@@ -1977,7 +1933,7 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
                     | {"what": "generated on a changed line (v8-arch-gyo2-harness-mutation-select 4.3)"}
                     for i in run.get(AUTO, [])]
     return Selection(
-        base=base, head=head, run=dict(run), reasons=dict(found.reasons), layers=layers, cut=cut, reused=reused,
+        base=base, head=head, run=dict(run), reasons=dict(found.reasons), layers=layers, cut=cut,
         cap=cap, files=len(files), auto={"name": AUTO, "build": DEFAULT_BUILD, "mutants": auto_mutants},
         untested={p: sorted(v) for p, v in found.untested.items()},
         not_built={p: sorted(v) for p, v in found.not_built.items()},
@@ -1988,15 +1944,14 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
         checked_by=dict(found.checked_by))
 
 
-def select_change(root, base, head, build_dir, cmake, *, clauses=(), reuse=True, platform=sys.platform,
-                  ledger_root=None, branch=None):
+def select_change(root, base, head, build_dir, cmake, *, clauses=(), platform=sys.platform,
+                  ledger_root=None):
     """The Selection of base..head in the checkout at `root`, against its build directory configured at head; the
-    ledgers and the branch default to the checkout's."""
+    ledgers default to the checkout's."""
     with Repository(root) as repository:
         model = read_model(build_dir, cmake, head, root)
-        return select(repository, base, head, model, clauses=clauses, reuse=reuse, platform=platform,
-                      ledger_root=ledger.history_root(root) if ledger_root is None else ledger_root,
-                      branch=branch or ledger.current_branch(root))
+        return select(repository, base, head, model, clauses=clauses, platform=platform,
+                      ledger_root=ledger.history_root(root) if ledger_root is None else ledger_root)
 
 
 # ---- command line -------------------------------------------------------------------------------------------------
@@ -2022,8 +1977,7 @@ def main(argv=None):
     base = git("rev-parse", "--verify", (args.base or git(
         "merge-base", head, args.base_ref or default_base_ref(REPOSITORY)).strip()) + "^{commit}").strip()
     try:
-        chosen = select_change(REPOSITORY, base, head, REPOSITORY / args.build_dir, args.cmake, clauses=args.clause,
-                               reuse=not args.no_reuse)
+        chosen = select_change(REPOSITORY, base, head, REPOSITORY / args.build_dir, args.cmake, clauses=args.clause)
     except Unresolved as error:
         print("the selection cannot be made:")
         for message in error.messages:

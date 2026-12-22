@@ -292,45 +292,6 @@ class Chosen(unittest.TestCase):
         self.assertEqual(self.reasons(result, "cli-own"), [])
         self.assertEqual(self.reasons(result, "scan-own"), [])
 
-    def ledger(self, directory, identifier, head):
-        branch = os.path.join(directory, "main")
-        os.makedirs(branch)
-        with open(os.path.join(branch, "run.jsonl"), "w", encoding="utf-8") as file:
-            file.write(json.dumps({"time": "2026-12-22T00:00:00.000000Z", "outcome": "killed", "catalog": "auto",
-                                   "platform": "macos-arm64", "clean": True, "id": identifier, "head": head}) + "\n")
-
-    def test_a_generated_result_is_reused_until_a_test_module_its_command_loads_changes(self):
-        base = self.repo.commit(FILES)
-        earlier = self.repo.commit({"tools/guard.py": "def ok(n):\n    return n >= 0\n"})
-        (identifier,) = selection.select(self.repo.repository, base, earlier, self.model(), settings_=HELPERS,
-                                         snapshot={}, reuse=False).run["auto"]
-        unrelated = self.repo.commit({"tests/py/test_other.py": "import unittest\nimport calc\n# more\n"})
-        weakened = self.repo.commit({"tests/py/test_guard.py": "import unittest\nimport guard\n# less\n"})
-        found = {}
-        for name, head in (("unrelated", unrelated), ("weakened", weakened)):
-            with tempfile.TemporaryDirectory() as ledgers:
-                self.ledger(ledgers, identifier, earlier)
-                found[name] = selection.select(self.repo.repository, base, head, self.model(), settings_=HELPERS,
-                                               snapshot={}, ledger_root=ledgers, branch="main", platform="darwin")
-        self.assertEqual(set(found["unrelated"].reused), {("auto", identifier)})
-        self.assertEqual(found["weakened"].reused, {})
-        self.assertIn(identifier, found["weakened"].run["auto"])
-
-
-    def test_a_generated_result_is_run_again_when_the_test_of_a_later_command_changes(self):
-        model = selection.BuildModel([], [("py.calc", self.discover("test_calc.py")),
-                                          ("py.other", self.discover("test_other.py"))])
-        base = self.repo.commit(FILES)
-        earlier = self.repo.commit({"tools/calc.py": CALC.replace("value > high", "value >= high")})
-        (identifier,) = selection.select(self.repo.repository, base, earlier, model, settings_=HELPERS, snapshot={},
-                                         reuse=False).run["auto"]
-        weakened = self.repo.commit({"tests/py/test_other.py": "import unittest\nimport calc\n# less\n"})
-        with tempfile.TemporaryDirectory() as ledgers:
-            self.ledger(ledgers, identifier, earlier)
-            result = selection.select(self.repo.repository, base, weakened, model, settings_=HELPERS, snapshot={},
-                                      ledger_root=ledgers, branch="main", platform="darwin")
-        self.assertEqual(result.reused, {})
-
 
 if __name__ == "__main__":
     unittest.main()

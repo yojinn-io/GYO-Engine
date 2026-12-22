@@ -353,7 +353,7 @@ def selected(path, name, head):
         raise Misfit(f"it does not name {name}, only {', '.join(sorted(named)) or 'nothing'}")
     picked = {i: reasons.get((name, i), []) for i in chosen["run"].get(name, [])}
     if not picked:
-        print(f"none of {name} to run: what it chose there was cut by the cap or keeps an earlier result")
+        print(f"none of {name} to run: what it chose there was cut by the cap")
     for identifier, why in picked.items():
         print(f"{identifier}: selected ({'; '.join(why)})")
     return picked
@@ -412,7 +412,7 @@ def main():
     clean = clean_at(head)
     if clean is False:
         print("warning: uncommitted changes: the results are recorded as not clean, so they are no results of the head "
-              "(not reused, not in the snapshot)")
+              "(not in the snapshot)")
     skipped = [m for m in mutants if m.get("platforms") and not sys.platform.startswith(tuple(m["platforms"]))]
     for mutant in skipped:
         print(f"{mutant['id']}: skipped (runs on {', '.join(mutant['platforms'])}; this is {sys.platform})")

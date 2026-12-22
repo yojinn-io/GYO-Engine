@@ -115,12 +115,12 @@ class Store:
         self.branches += 1
         return f"line{self.branches}"
 
-    def commit(self, branch, files, minute=0):
+    def commit(self, branch, files):
         """The id of a new commit on `branch`: its last commit (none: an empty tree) with `files` written, or removed
-        where the content is None; committed `minute` minutes into the store's time."""
+        where the content is None."""
         ref = message = branch.encode()  # the message keeps equal commits of two branches apart
-        request = [b"commit refs/heads/%s\nmark :1\ncommitter t <t@example.com> %d +0000\ndata %d\n%s\n"
-                   % (ref, 1700000000 + 60 * minute, len(message), message)]
+        request = [b"commit refs/heads/%s\nmark :1\ncommitter t <t@example.com> 1700000000 +0000\ndata %d\n%s\n"
+                   % (ref, len(message), message)]
         for path, content in files.items():
             if content is None:
                 request.append(b"D %s\n" % path.encode())
@@ -150,12 +150,12 @@ class Repo:
         self.root, self.repository = self.store.root, self.store.repository
         self.paths = set()
 
-    def commit(self, files, minute=0):
+    def commit(self, files):
         removed = {path for path, content in files.items() if content is None}
         if removed - self.paths:  # fast-import removes a path that is not there without a word
             raise FileNotFoundError(f"not in the last commit, so not to be removed: {sorted(removed - self.paths)}")
         self.paths = (self.paths | set(files)) - removed
-        return self.store.commit(self.branch, files, minute)
+        return self.store.commit(self.branch, files)
 
 
 def catalog(*mutants, build=None):
@@ -918,120 +918,6 @@ class Settled(Case):
             with self.assertRaises(selection.Unresolved) as stopped:
                 selection.read_model(build, "cmake", first)
         self.assertIn("not at the head", str(stopped.exception))
-
-
-class Reuse(Case):
-    def ledger(self, directory, records, classifications=()):
-        branch = Path(directory) / "main"
-        branch.mkdir(parents=True, exist_ok=True)
-        with open(branch / "run.jsonl", "w", encoding="utf-8") as file:
-            for record in records:
-                file.write(json.dumps({"time": "2026-12-21T00:00:00.000000Z", "outcome": "killed",
-                                       "catalog": "cat/mutations.json", "platform": "macos-arm64", "clean": True,
-                                       **record}) + "\n")
-        with open(branch / "classifications.jsonl", "w", encoding="utf-8") as file:
-            for entry in classifications:
-                file.write(json.dumps({"time": "2026-12-21T00:00:01.000000Z", "catalog": "cat/mutations.json",
-                                       **entry}) + "\n")
-
-    def test_a_result_of_an_earlier_head_stands_where_nothing_it_depends_on_changed_since(self):
-        mutants = catalog(mutant("kept", find="value > high", replace="value >= high"),
-                          mutant("redo", find="count > 2 && count < 9", replace="count > 2 || count < 9"),
-                          mutant("open", find="return value", replace="return 0"))
-        base = self.repo.commit({**BASE_FILES, "cat/mutations.json": mutants})
-        changed = LIBRARY.replace("value = high;", "value = high; // a").replace("return value;", "return value; // b")
-        changed = changed.replace("count < 9;", "count < 9; // c")
-        earlier = self.repo.commit({"src/lib.cpp": changed})
-        later = self.repo.commit({"src/lib.cpp": changed.replace("count < 9; // c", "count < 9; // d")})
-        mutants_later = {m["id"]: m for m in json.loads(
-            self.repo.repository.text(later, "cat/mutations.json"))["mutants"]}
-        self.assertEqual(set(mutants_later), {"kept", "redo", "open"})
-        with tempfile.TemporaryDirectory() as ledgers:
-            self.ledger(ledgers, [{"id": "kept", "head": earlier}, {"id": "redo", "head": earlier},
-                                  {"id": "open", "head": earlier, "outcome": "survived"}])
-            result = self.select(base, later, ledger_root=ledgers, branch="main", platform="darwin")
-            unclassified = set(result.reused)
-            self.ledger(ledgers, [{"id": "kept", "head": earlier}, {"id": "redo", "head": earlier},
-                                  {"id": "open", "head": earlier, "outcome": "survived"}],
-                        [{"id": "open", "head": earlier, "classification": "equivalent"}])
-            classified = self.select(base, later, ledger_root=ledgers, branch="main", platform="darwin")
-        self.assertEqual(unclassified, {("cat/mutations.json", "kept")})
-        self.assertEqual(set(classified.reused), {("cat/mutations.json", "kept"), ("cat/mutations.json", "open")})
-        self.assertIn("redo", self.chosen(classified))
-        self.assertNotIn("kept", self.chosen(classified))
-
-
-    def history(self):
-        """(base, [two later heads], head): the line of the mutant `m` changed before both and in neither after."""
-        mutants = catalog(mutant("m", find="value > high", replace="value >= high"))
-        base = self.repo.commit({**BASE_FILES, "cat/mutations.json": mutants})
-        changed = {"src/lib.cpp": LIBRARY.replace("value = high;", "value = high; // a")}
-        return base, [self.repo.commit(changed, minute=1), self.repo.commit({"notes.txt": "1\n"}, minute=2)], \
-            self.repo.commit({"notes.txt": "2\n"}, minute=3)
-
-    def reused_from(self, history, *records):
-        """The ids whose result is kept at the head of `history` from `records` of `m` ({field: value}, `at`: which of
-        the two later heads)."""
-        base, at, head = history
-        with tempfile.TemporaryDirectory() as ledgers:
-            self.ledger(ledgers, [{"id": "m", **{k: v for k, v in r.items() if k != "at"}, "head": at[r.get("at", 0)]}
-                                  for r in records])
-            return {i for _, i in self.select(base, head, ledger_root=ledgers, branch="main",
-                                              platform="darwin").reused}
-
-    def test_a_result_not_known_clean_is_run_again(self):
-        history = self.history()
-        self.assertEqual(self.reused_from(history, {"clean": False}), set())
-        self.assertEqual(self.reused_from(history, {"clean": None}), set())
-        # Nor does an earlier clean result stand once a later one says otherwise.
-        self.assertEqual(self.reused_from(history, {}, {"at": 1, "outcome": "survived", "clean": None}), set())
-
-    def test_the_result_of_the_latest_head_decides_whichever_was_written_last(self):
-        history, late = self.history(), {"time": "2026-12-21T09:00:00.000000Z"}
-        self.assertEqual(self.reused_from(history, {**late}, {"at": 1, "outcome": "survived"}), set())
-        self.assertEqual(self.reused_from(history, {**late, "outcome": "survived"}, {"at": 1}), {"m"})
-
-    def test_a_result_of_a_head_not_in_this_history_is_run_again(self):
-        base, heads, head = self.history()
-        self.repo = Repo()
-        _, elsewhere, _ = self.history()
-        self.assertEqual(self.reused_from((base, elsewhere, head), {}), set())
-
-    def test_a_result_of_another_platform_is_not_reused(self):
-        mutants = catalog(mutant("kept", find="value > high", replace="value >= high"))
-        base = self.repo.commit({**BASE_FILES, "cat/mutations.json": mutants})
-        earlier = self.repo.commit({"src/lib.cpp": LIBRARY.replace("value = high;", "value = high; // a")})
-        later = self.repo.commit({"src/lib.cpp": LIBRARY.replace("value = high;", "value = high; // a")
-                                 .replace("count < 9;", "count < 9; // c")})
-        with tempfile.TemporaryDirectory() as ledgers:
-            self.ledger(ledgers, [{"id": "kept", "head": earlier, "platform": "linux-x64"}])
-            elsewhere = self.select(base, later, ledger_root=ledgers, branch="main",
-                                         platform="darwin")
-            here = self.select(base, later, ledger_root=ledgers, branch="main",
-                                    platform="linux")
-        self.assertEqual(elsewhere.reused, {})
-        self.assertEqual(set(here.reused), {("cat/mutations.json", "kept")})
-
-    def test_a_generated_result_is_run_again_when_a_case_of_its_test_executable_changed(self):
-        base = self.repo.commit(BASE_FILES)
-        source = LIBRARY.replace("count > 2 &&", "count > 3 &&")
-        earlier = self.repo.commit({"src/lib.cpp": source})
-        first = self.select(base, earlier, reuse=False)
-        (identifier,) = first.run["auto"]
-        weakened = self.repo.commit({"tests/t/LibTests.cpp": TESTS.replace("CHECK(Ready(3));", "CHECK(true);")})
-        unrelated = self.repo.commit({"README.md": "x\n"})
-        with tempfile.TemporaryDirectory() as ledgers:
-            self.ledger(ledgers, [{"catalog": "auto", "id": identifier, "head": earlier,
-                                   "platform": "macos-arm64"}])
-            after_test = self.select(base, weakened, ledger_root=ledgers, branch="main",
-                                          platform="darwin")
-            self.ledger(ledgers, [{"catalog": "auto", "id": identifier, "head": weakened,
-                                   "platform": "macos-arm64"}])
-            after_other = self.select(base, unrelated, ledger_root=ledgers, branch="main",
-                                           platform="darwin")
-        self.assertEqual(after_test.reused, {})
-        self.assertIn(identifier, after_test.run["auto"])
-        self.assertEqual(set(after_other.reused), {("auto", identifier)})
 
 
 class Closing(Case):

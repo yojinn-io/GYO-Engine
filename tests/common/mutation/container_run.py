@@ -468,14 +468,14 @@ def catalogs_with(commit, generated=None):
 def change_selection(head, base, change):
     """The scope "change": selection.py's choice of base..head for the Linux containers ({catalog: ids}, the
     generated catalog under GENERATED), the generated catalogs and the Selection; change holds build_dir, cmake,
-    clauses, reuse, branch and ledger_root."""
+    clauses and ledger_root."""
     # Imported here: a container gets this file and catalogs.py, and the plan, the one step that selects, runs on the
     # host.
     import selection as chooser
     try:
         chosen = chooser.select_change(REPOSITORY, base, head, change["build_dir"], change["cmake"],
-                                       clauses=change["clauses"], reuse=change["reuse"], platform="linux",
-                                       ledger_root=change["ledger_root"], branch=change["branch"])
+                                       clauses=change["clauses"], platform="linux",
+                                       ledger_root=change["ledger_root"])
     except chooser.Unresolved as error:
         raise SystemExit("the selection cannot be made:\n  " + "\n  ".join(error.messages))
     run = {GENERATED if c == chooser.AUTO else c: ids for c, ids in chosen.run.items()}
@@ -494,7 +494,7 @@ def make_plan(state, head, base, scope, only=None, change=None, generated=None):
     chosen = None
     if scope == "change":
         selection, generated, chosen = change_selection(
-            head, base, {**change, "branch": branch, "ledger_root": state.root / "mutation-history"})
+            head, base, {**change, "ledger_root": state.root / "mutation-history"})
     at_head, catalog_builds = catalogs_with(head, generated)
     own = sorted(c for c, mutants in at_head.items() if own_runner(mutants))
     at_head = {c: mutants for c, mutants in at_head.items() if c not in own}
@@ -1045,8 +1045,7 @@ def main():
     docker, state = Docker(args.context), State(root, args.name)
     if args.command == "plan":
         base = args.base or git("merge-base", args.head, args.base_ref or default_base_ref())
-        change = {"build_dir": REPOSITORY / args.build_dir, "cmake": args.cmake, "clauses": args.clause,
-                  "reuse": not args.no_reuse}
+        change = {"build_dir": REPOSITORY / args.build_dir, "cmake": args.cmake, "clauses": args.clause}
         make_plan(state, args.head, base, args.scope, read_only_file(args.only_file) if args.only_file else None,
                   change)
     elif args.command == "start":
