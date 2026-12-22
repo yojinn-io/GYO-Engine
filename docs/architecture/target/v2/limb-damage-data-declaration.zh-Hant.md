@@ -1,7 +1,7 @@
 <!-- batch: v8-product-pvp-limb-damage-data -->
 # 部位傷害資料化（G6 的資料與判定）：事前宣告
 
-任務卡，2026-12-22。基底 master `82006ad85`。這份只宣告，**動工前核准之前不寫程式**。行號都以基底為準；路徑省略 `games/object_fps_pvp/`（`include/object_fps_pvp/` 再縮成 `include/…/`）。
+任務卡，2026-12-22。基底 master `82006ad85`。**動工前核准已下**（2026-12-22，使用者原話「照建議」，由主會話轉述；依據 commit `2e01251f5`）：Q1 選 A、Q2 選 A。實作時補定的在第 14 節。行號都以基底為準；路徑省略 `games/object_fps_pvp/`（`include/object_fps_pvp/` 再縮成 `include/…/`）。
 
 - **使用者的核心**：「怪物形狀，弱點都不一樣」（2026-12-02）。部位與弱點由每個種類的資料決定，程式不寫死人形的頭、身、腿。
 - **種類**：功能（遊戲層）。Engine 不改。
@@ -138,7 +138,7 @@
 
 - 新元件 `PartHealth`：依部位編號的剩餘值。**登記固定，只有部位表裡有血池的種類才掛**，在生成玩家的同一個 System 裡放上去，重生時補滿。
 - 登記在其他權威元件之後。權威 digest 是每個元件各自的和相加，沒有實體持有就加 0（`engine/modules/authority/include/engine/authority/Registrations.hpp:253-262`），所以核心 PvP 的 digest 不變。
-- 只有 Match 寫（`JudgeShots`），`NoRollback`。之後做 (Z4) 會讓預測讀它，那時要改成會回滾。
+- 只有 Match 寫（`JudgeShots`、`RespawnPlayers`），回滾的登記和 `ShotRecord`、`HitLog` 相同（原寫 `NoRollback`，更正見第 14 節）。
 - `JudgeShots` 的參數從 14 個變 15 個，在 16 個的上限內。
 
 ### 4.4 參考的實作
@@ -341,3 +341,11 @@
 - 「bytes 與 digest 不變」是讀程式的推論，由第 6 步的 A/B 證明。
 - `HitLog` 的 Codec 版本是「欄位形狀的文字＋`kNetVersion`」的雜湊（`engine/modules/net/include/engine/net/FieldCodec.hpp:597-606`），所以升版後 `report` 裡它的版本數字會變；這是讀程式得到的，實際輸出在第 6 步對照。
 - DOOM 3 把命中點換成關節號的程式（`Projectile.cpp`）本機沒有，未確認。
+
+## 14. 實作時補定的
+
+- **`PartHealth` 不能登記成 `NoRollback`**：權威單元的檢查 AU-E6 不准會重算的 System 寫不回滾的決策資料，Product 起不來（改後第一次跑 A/B 時出現）。改成預設的回滾登記，和同樣由 `JudgeShots` 寫的 `ShotRecord`、`HitLog` 一致。不用改 Engine，核心 PvP 的 digest 不變。
+- **名稱**：第 4.1 節的 `StruckPart` 實作叫 `StrikeBody`（`include/…/world/BodyHits.hpp`），因為它也回報第一次碰到身體的距離。
+- **`ShotDamage` 與 `Hurt` 的分工**：`ShotDamage(武器, 部位)` 只算份量（含武器的上限）；不超過剩下的血由 `Hurt` 限制。結果和現在相同。
+- **掛在實體的形狀**：膠囊寫 `offset` 與 `offset_to` 兩端；`box` 只能掛在實體，不能掛骨頭（沒有種類需要）。
+- **受擊片段**：編號超出部位表時落到 `any`。

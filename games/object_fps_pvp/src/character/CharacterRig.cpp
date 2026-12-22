@@ -179,20 +179,15 @@ const std::vector<StateDimension>& StateDimensions() {
              GYO_UNREACHABLE();
          }},
         {"stance", {"stand", "crouch"}, [](const V& v) -> std::size_t { return v.crouched ? 1 : 0; }},
-        {"hit", {"none", "body", "head"},
-         [](const V& v) -> std::size_t {
-             switch (v.hit) {
-             case sim::ActionHit::None: return 0;
-             case sim::ActionHit::Body: return 1;
-             case sim::ActionHit::Head: return 2;
-             }
-             GYO_UNREACHABLE();
-         }},
         {"reloading", {"no", "yes"}, [](const V& v) -> std::size_t { return v.reloading ? 1 : 0; }},
         {"firing", {"no", "yes"}, [](const V& v) -> std::size_t { return v.firing ? 1 : 0; }},
     };
     return table;
 }
+// The dimension of the hit: its values are the character's parts' (ProfileSlots::hit).
+constexpr std::string_view kHit = "hit";
+constexpr std::string_view kNoHit = "none";
+constexpr std::string_view kAnyPart = "any";
 // The dimensions of what a player holds (by holding, not by name: their values are the weapons').
 constexpr std::string_view kEquipment = "equipment";
 constexpr std::string_view kWeapon = "weapon";
@@ -218,8 +213,8 @@ constexpr std::string_view kShotVariant = "shot";
 
 // Where the game's values go in the profile (ProfileSlots). Throws for a name the profile lacks, and for a dimension,
 // parameter, clock or variant the game does not give (the profile needs a value for each, every step), naming it.
-// equipment and weapon: those dimensions' values by holding.
-ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const std::vector<std::string>& equipment,
+// parts: the character's; equipment and weapon: those dimensions' values by holding.
+ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const sim::BodyParts& parts, const std::vector<std::string>& equipment,
                        const std::vector<std::string>& weapon) {
     const auto missing = [](const std::string_view what, const std::string_view name) {
         return std::runtime_error("animation_profile.json: no " + std::string(what) + " '" + std::string(name) + "'");
@@ -248,6 +243,13 @@ ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const std::vec
     };
     ProfileSlots slots;
     for (const StateDimension& state : StateDimensions()) slots.states.push_back(dimension(state.name, state.values));
+    std::vector<std::string_view> hits{kNoHit};
+    const auto hitDimension = Animation::FindDimension(profile, kHit);
+    for (const sim::BodyPart& part : parts.list) {
+        hits.push_back(hitDimension && Animation::FindValue(profile, *hitDimension, part.name) ? std::string_view(part.name) : kAnyPart);
+    }
+    hits.push_back(kAnyPart);
+    slots.hit = dimension(kHit, hits);
     slots.equipment = dimension(kEquipment, equipment);
     slots.weapon = dimension(kWeapon, weapon);
     for (const auto& [name, value] : kParams) slots.params.push_back(param(name));
@@ -265,7 +267,7 @@ ProfileSlots FindSlots(const Animation::CompiledProfile& profile, const std::vec
     for (const Animation::CompiledDimension& declared : profile.dimensions) {
         const bool state = std::any_of(StateDimensions().begin(), StateDimensions().end(),
                                        [&declared](const StateDimension& entry) { return entry.name == declared.name; });
-        given("dimension", declared.name, state || declared.name == kEquipment || declared.name == kWeapon);
+        given("dimension", declared.name, state || declared.name == kHit || declared.name == kEquipment || declared.name == kWeapon);
     }
     for (const std::string& declared : profile.params) given("param", declared, named(kParams, declared));
     for (const std::string& declared : profile.clocks) given("clock", declared, named(kClocks, declared));
@@ -277,15 +279,6 @@ std::uint32_t NodeOf(const Model::ModelData& model, const std::string& name, con
     const auto found = model.FindNode(name);
     if (!found) throw std::runtime_error(std::string{what} + ": the body has no node '" + name + "'");
     return *found;
-}
-
-Math::Vec3 Triple(const Json::Value& value, const std::string_view what) {
-    const auto array = value.AsArray();
-    if (!array || array.value().Size() != 3) throw std::runtime_error(std::string{what} + " is three numbers");
-    float v[3]{};
-    std::size_t i = 0;
-    for (const auto item : array.value()) v[i++] = static_cast<float>(data::Number(item, what));
-    return {v[0], v[1], v[2]};
 }
 
 // The model's height and lowest point in its rest pose, skinned as render skins it (model.zh-Hant.md 2.1).
@@ -317,28 +310,85 @@ void RestBounds(const Model::ModelData& model, float& minimum, float& maximum) {
     }
 }
 
-// A whole number from least to 2^32 - 1 (of milli-points: written in points, times scale).
-std::uint32_t WholeOf(const Json::Value& value, const double scale, const double least, const std::string_view what) {
-    const double number = data::Number(value, what) * scale;
-    if (!std::isfinite(number) || number < least || number > 4'294'967'295.0 || number != std::floor(number)) {
-        throw std::runtime_error("character.json: " + std::string(what) + " is not a whole number" +
-                                 (scale == 1.0 ? "" : " of milli-points") + " from " + std::to_string(static_cast<int>(least)) + " to 2^32 - 1");
+// One shape of hitbox.json.
+HitShapeDefinition ReadHitShape(const Json::Value& value, const sim::BodyParts& parts,
+                                const std::function<std::optional<std::uint32_t>(std::string_view)>& node) {
+    const auto json = data::AsObject(value, "a hit shape");
+    const auto bone = [&](const std::string_view key) {
+        const std::string name = data::String(data::Member(json, key), key);
+        const std::optional<std::uint32_t> found = node(name);
+        if (!found) throw std::runtime_error("the body has no node '" + name + "'");
+        return *found;
+    };
+    HitShapeDefinition shape;
+    const std::string part = data::String(data::Member(json, "part"), "part");
+    shape.part = parts.Named(part);
+    if (shape.part == sim::HitPart::None) throw std::runtime_error("the character has no part '" + part + "'");
+    const std::string kind = data::String(data::Member(json, "kind"), "kind");
+    if (kind == "sphere") {
+        data::OnlyMembers(json, {"part", "kind", "bone", "offset", "radius"}, "a sphere");
+        shape.kind = HitShapeDefinition::Kind::Ball;
+        if (data::HasMember(json, "bone")) shape.bones = HitShapeDefinition::Bones{bone("bone"), 0};
+        shape.offset = data::Vector3(data::Member(json, "offset"), "offset");
+        shape.radius = data::Positive(data::Member(json, "radius"), "radius");
+    } else if (kind == "capsule") {
+        shape.kind = HitShapeDefinition::Kind::Capsule;
+        if (data::HasMember(json, "from") || data::HasMember(json, "to")) {
+            data::OnlyMembers(json, {"part", "kind", "from", "to", "radius"}, "a capsule between bones");
+            shape.bones = HitShapeDefinition::Bones{bone("from"), bone("to")};
+        } else {
+            data::OnlyMembers(json, {"part", "kind", "offset", "offset_to", "radius"}, "a capsule on the entity");
+            shape.offset = data::Vector3(data::Member(json, "offset"), "offset");
+            shape.offsetTo = data::Vector3(data::Member(json, "offset_to"), "offset_to");
+        }
+        shape.radius = data::Positive(data::Member(json, "radius"), "radius");
+    } else if (kind == "box") {
+        data::OnlyMembers(json, {"part", "kind", "offset", "half"}, "a box");
+        shape.kind = HitShapeDefinition::Kind::Box;
+        shape.offset = data::Vector3(data::Member(json, "offset"), "offset");
+        shape.half = data::Vector3(data::Member(json, "half"), "half");
+        if (!(shape.half.x > 0 && shape.half.y > 0 && shape.half.z > 0)) throw std::runtime_error("a half extent is not positive");
+    } else {
+        throw std::runtime_error("unknown kind '" + kind + "'");
     }
-    return static_cast<std::uint32_t>(number);
-}
-
-// character.json's health: maximum_hp in points, read as milli-points, and part_permille's head, body and leg.
-sim::CharacterStats ReadHealth(const Json::ObjectView& health) {
-    sim::CharacterStats stats;
-    stats.maximumHp = WholeOf(data::Member(health, "maximum_hp"), 1000.0, 1.0, "health.maximum_hp");
-    const auto parts = data::AsObject(data::Member(health, "part_permille"), "character.json: health.part_permille");
-    stats.headPermille = WholeOf(data::Member(parts, "head"), 1.0, 0.0, "health.part_permille.head");
-    stats.bodyPermille = WholeOf(data::Member(parts, "body"), 1.0, 0.0, "health.part_permille.body");
-    stats.legPermille = WholeOf(data::Member(parts, "leg"), 1.0, 0.0, "health.part_permille.leg");
-    return stats;
+    return shape;
 }
 
 } // namespace
+
+std::optional<HitShapes> ParseHitShapes(const std::string_view text, const sim::BodyParts& parts,
+                                        const std::function<std::optional<std::uint32_t>(std::string_view)>& node, std::string& error) {
+    error.clear();
+    try {
+        const auto document = data::ParseDocument(text);
+        const auto json = data::AsObject(document.Root(), "the hit shapes");
+        data::OnlyMembers(json, {"version", "character_asset_id", "shapes", "label_part"}, "the file");
+        if (data::Integer(data::Member(json, "version"), "version") != 2) throw std::runtime_error("unsupported version");
+        const auto list = data::Member(json, "shapes").AsArray();
+        if (!list) throw std::runtime_error("shapes is not an array");
+        HitShapes hits;
+        for (const auto item : list.value()) hits.shapes.push_back(ReadHitShape(item, parts, node));
+        // The first shape of a part.
+        const auto first = [&hits](const sim::HitPart part) -> std::optional<std::size_t> {
+            for (std::size_t i = 0; i < hits.shapes.size(); ++i) {
+                if (hits.shapes[i].part == part) return i;
+            }
+            return std::nullopt;
+        };
+        for (const sim::BodyPart& part : parts.list) {
+            if (!first(parts.Named(part.name))) throw std::runtime_error("no shape is of the part '" + part.name + "'");
+        }
+        if (data::HasMember(json, "label_part")) {
+            const std::string label = data::String(data::Member(json, "label_part"), "label_part");
+            hits.label = first(parts.Named(label));
+            if (!hits.label) throw std::runtime_error("the character has no part '" + label + "' for its label");
+        }
+        return hits;
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return std::nullopt;
+    }
+}
 
 std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std::vector<sim::WeaponDefinition>& weapons, std::string& error) {
     error.clear();
@@ -351,7 +401,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         const std::string characterText = ReadText(fs, dir + "character.json");
         const auto characterDocument = data::ParseDocument(characterText);
         const auto character = data::AsObject(characterDocument.Root(), "character.json");
-        if (data::Integer(data::Member(character, "version"), "version") != 6) throw std::runtime_error("character.json: unsupported version");
+        if (data::Integer(data::Member(character, "version"), "version") != 7) throw std::runtime_error("character.json: unsupported version");
         auto bodySize = sim::ParseBodySize(characterText, error);
         if (!bodySize) throw std::runtime_error("character.json: " + error);
         rig.bodySize = *bodySize;
@@ -359,7 +409,10 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         if (!movementAbility) throw std::runtime_error("character.json: " + error);
         rig.movementAbility = *movementAbility;
         rig.equipmentSlots = sim::ReadEquipmentSlots(data::Member(character, "equipment_slots"), "character.json: equipment_slots");
-        rig.stats = ReadHealth(data::AsObject(data::Member(character, "health"), "character.json: health"));
+        auto health = sim::ParseHealth(characterText, error);
+        if (!health) throw std::runtime_error("character.json: " + error);
+        rig.stats = health->stats;
+        rig.parts = std::move(health->parts);
         rig.defaultWeapon = data::ContentPath(data::Member(character, "default_weapon"), "character.json: default_weapon");
         rig.bodyAssetId = data::String(data::Member(character, "model_asset_id"), "model_asset_id");
         auto body = std::make_shared<Model::ModelData>(LoadFbx(fs, root, catalog, rig.bodyAssetId));
@@ -445,7 +498,7 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
                 }
             }
         }
-        rig.slots = FindSlots(rig.profile, equipmentValues, weaponValues);
+        rig.slots = FindSlots(rig.profile, rig.parts, equipmentValues, weaponValues);
         auto masks = AnimationModel::ParseBoneMasks(
             CatalogText(fs, root, catalog, data::String(data::Member(character, "bone_masks_asset_id"), "bone_masks_asset_id")));
         if (!masks) throw std::runtime_error("bone_masks.json: " + Base::Describe(masks.error()));
@@ -471,31 +524,10 @@ std::optional<CharacterRig> LoadCharacterRig(const std::string& root, const std:
         rig.anchor = {0.0F, minimum, 0.0F};
         // hitbox.json: the shapes on the bones.
         const std::string hitText = ReadText(fs, dir + "hitbox.json");
-        const auto hitDocument = data::ParseDocument(hitText);
-        const auto hits = data::AsObject(hitDocument.Root(), "hitbox.json");
-        const auto shapes = data::Member(hits, "shapes").AsArray();
-        if (!shapes) throw std::runtime_error("hitbox.json: shapes is not an array");
-        for (const auto item : shapes.value()) {
-            const auto shape = data::AsObject(item, "a hit shape");
-            HitShapeDefinition definition;
-            const std::string part = data::String(data::Member(shape, "part"), "part");
-            definition.part = part == "head" ? sim::HitPart::Head : part == "leg" ? sim::HitPart::Leg : sim::HitPart::Body;
-            if (part != "head" && part != "body" && part != "leg") throw std::runtime_error("hitbox.json: unknown part '" + part + "'");
-            definition.radius = static_cast<float>(data::Number(data::Member(shape, "radius"), "radius"));
-            if (!(definition.radius > 0)) throw std::runtime_error("hitbox.json: a radius is not positive");
-            const std::string kind = data::String(data::Member(shape, "kind"), "kind");
-            if (kind == "sphere") {
-                definition.ball = true;
-                definition.node = NodeOf(*body, data::String(data::Member(shape, "bone"), "bone"), "hitbox.json");
-                definition.offset = Triple(data::Member(shape, "offset"), "offset");
-            } else if (kind == "capsule") {
-                definition.node = NodeOf(*body, data::String(data::Member(shape, "from"), "from"), "hitbox.json");
-                definition.nodeTo = NodeOf(*body, data::String(data::Member(shape, "to"), "to"), "hitbox.json");
-            } else {
-                throw std::runtime_error("hitbox.json: unknown kind '" + kind + "'");
-            }
-            rig.hitShapes.push_back(definition);
-        }
+        auto hits = ParseHitShapes(hitText, rig.parts, [&body](const std::string_view bone) { return body->FindNode(bone); }, error);
+        if (!hits) throw std::runtime_error("hitbox.json: " + error);
+        rig.hitShapes = std::move(hits->shapes);
+        rig.labelShape = hits->label;
         rig.body = std::move(body);
         return rig;
     } catch (const std::exception& exception) {
@@ -525,6 +557,7 @@ const Animation::PlaybackPlan& ResolveBody(const CharacterRig& rig, const sim::L
         poser.values[static_cast<std::size_t>(dimension.id)] = dimension.values[value];
     };
     for (std::size_t d = 0; d < slots.states.size(); ++d) put(slots.states[d], StateDimensions()[d].of(v));
+    put(slots.hit, std::min(static_cast<std::size_t>(v.hit), slots.hit.values.size() - 1));
     put(slots.equipment, v.holding);
     put(slots.weapon, v.holding);
     for (std::size_t p = 0; p < slots.params.size(); ++p) poser.params[static_cast<std::size_t>(slots.params[p])] = v.*kParams[p].second;
@@ -579,24 +612,36 @@ Math::Matrix4 BodyToWorld(const CharacterRig& rig, const Math::Vec3& feet, const
                           Math::MakeTranslation(Math::Vec3{0.0F, 0.0F, 0.0F} - rig.anchor));
 }
 
-std::vector<HitShape> PlaceHitShapes(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet,
+std::vector<HitShape> PlaceHitShapes(const std::span<const HitShapeDefinition> shapes, const PosedBody* const posed, const Math::Vec3& feet,
                                      const float yaw) {
-    const Math::Matrix4 world = BodyToWorld(rig, feet, yaw);
+    const Math::Matrix4 entity = Math::Multiply(Math::MakeTranslation(feet), Math::MakeRotationY(yaw));
+    const Math::Matrix4 world = posed != nullptr ? BodyToWorld(posed->rig, feet, yaw) : entity;
+    // A point of a shape: in a node's space, or the entity's.
+    const auto onBone = [&](const std::uint32_t node, const Math::Vec3& offset) {
+        GYO_ASSERT(posed != nullptr && "a shape on a bone is placed from a posed body");
+        return Math::TransformPoint(world, Math::TransformPoint(posed->modelSpace[node], offset));
+    };
     std::vector<HitShape> placed;
-    placed.reserve(rig.hitShapes.size());
-    for (const HitShapeDefinition& shape : rig.hitShapes) {
+    placed.reserve(shapes.size());
+    for (const HitShapeDefinition& shape : shapes) {
         HitShape out;
         out.part = shape.part;
         out.radius = shape.radius;
-        if (shape.ball) {
-            out.a = out.b = Math::TransformPoint(world, Math::TransformPoint(modelSpace[shape.node], shape.offset));
-        } else {
-            out.a = Math::TransformPoint(world, Math::TransformPoint(modelSpace[shape.node], {}));
-            out.b = Math::TransformPoint(world, Math::TransformPoint(modelSpace[shape.nodeTo], {}));
+        const bool capsule = shape.kind == HitShapeDefinition::Kind::Capsule;
+        out.a = shape.bones ? onBone(shape.bones->from, shape.offset) : Math::TransformPoint(entity, shape.offset);
+        out.b = !capsule ? out.a : shape.bones ? onBone(shape.bones->to, shape.offsetTo) : Math::TransformPoint(entity, shape.offsetTo);
+        if (shape.kind == HitShapeDefinition::Kind::Box) {
+            out.box = HitShape::Box{shape.half, Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, yaw)};
         }
         placed.push_back(out);
     }
     return placed;
+}
+
+std::vector<HitShape> PlaceHitShapes(const CharacterRig& rig, const std::vector<Math::Matrix4>& modelSpace, const Math::Vec3& feet,
+                                     const float yaw) {
+    const PosedBody posed{rig, modelSpace};
+    return PlaceHitShapes(rig.hitShapes, &posed, feet, yaw);
 }
 
 std::optional<std::uint32_t> SocketNode(const CharacterRig& rig, const std::string_view socket) {

@@ -41,6 +41,12 @@ struct Wielded final {
 // The values a character (a player entity) acts with.
 [[nodiscard]] sim::CharacterStats FinalCharacterStats(const StatView& view, K::EntityId character);
 
+// What a hit on a part of a character does (its kind's row: KindOf; nullopt: the kind has no part of that number).
+[[nodiscard]] std::optional<sim::BodyPart> FinalBodyPart(const StatView& view, K::EntityId character, sim::HitPart part);
+
+// The parts' own HP of a character that begins a life (nullopt: no part of its kind has any).
+[[nodiscard]] std::optional<PartHealth> WholePartHealth(const StatView& view, K::EntityId character);
+
 // What a character (a player entity) moves with: its movement ability under the world's movement rules
 // (sim::MovementOf; movement-split declaration 3.1).
 [[nodiscard]] sim::Movement FinalMovement(const StatView& view, K::EntityId character);

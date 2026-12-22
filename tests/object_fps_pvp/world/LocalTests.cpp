@@ -77,7 +77,7 @@ TEST_CASE("world: a Local World is its own authority: its dead player respawns, 
     dead.respawnTick = TickOf(world) + 10;
     world.Insert(player, dead);
     // The hits of the life that ended.
-    world.GetMut<PW::HitLog>(player)->hits = {PW::Hit{TickOf(world), 77, object_fps_pvp::sim::HitPart::Body}};
+    world.GetMut<PW::HitLog>(player)->hits = {PW::Hit{TickOf(world), 77, object_fps_pvp::test::PartNamed("body")}};
     for (int i = 0; i < 16; ++i) REQUIRE(static_cast<bool>(product->RunFrame()));
     const PW::PlayerCombat& now = *world.Get<PW::PlayerCombat>(player);
     CHECK_MESSAGE(now.life == object_fps_pvp::sim::LifeState::Alive, "[pvp-local-respawns] RespawnPlayers runs in a Local World");

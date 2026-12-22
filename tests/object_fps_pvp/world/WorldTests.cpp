@@ -112,12 +112,12 @@ TEST_CASE("world: a HitLog operation the game does not know is refused and leave
     // The operations go by the codec the net Module makes from their fields, which reads any op byte: the game's
     // ApplyDiff is what refuses one it does not know (a client then asks for the HitLog whole: net's own tests).
     PW::HitLog log;
-    log.hits = {PW::Hit{40, 7, sim::HitPart::Head}};
+    log.hits = {PW::Hit{40, 7, PartNamed("head")}};
     const PW::HitLog before = log;
-    const PW::HitLog::Diff unknown{static_cast<PW::HitLog::Diff::Op>(7), PW::Hit{41, 8, sim::HitPart::Body}};
+    const PW::HitLog::Diff unknown{static_cast<PW::HitLog::Diff::Op>(7), PW::Hit{41, 8, PartNamed("body")}};
     CHECK_MESSAGE(!PW::HitLog::ApplyDiff(log, unknown), "[pvp-hitlog-unknown-op] an unknown op is refused");
     CHECK(log == before);
-    CHECK(PW::HitLog::ApplyDiff(log, PW::HitLog::Diff{PW::HitLog::Diff::Op::Add, PW::Hit{41, 8, sim::HitPart::Body}}));
+    CHECK(PW::HitLog::ApplyDiff(log, PW::HitLog::Diff{PW::HitLog::Diff::Op::Add, PW::Hit{41, 8, PartNamed("body")}}));
     CHECK(log.Count() == 2);
 }
 
@@ -194,7 +194,7 @@ TEST_CASE("world: a shot hits the player in front, the cooldown holds the next, 
     const PW::ShotRecord& shot = *match.World().Get<PW::ShotRecord>(a);
     CHECK(shot.kind == sim::ShotHitKind::Player);
     CHECK(shot.target == b);
-    CHECK(shot.part == sim::HitPart::Body);
+    CHECK(shot.part == PartNamed("body"));
     CHECK(shot.damage == 25'000);
     // On B's front, short of its feet's line (5 ahead) by less than a body's depth.
     CHECK(shot.distance > 4.5F);
@@ -622,13 +622,13 @@ TEST_CASE("world: with the bones' hit shapes a head shot, a body shot and a leg 
     match.Run(4);
     const PW::ShotRecord head = shootAt(1.68F);
     CHECK(head.kind == sim::ShotHitKind::Player);
-    CHECK(head.part == sim::HitPart::Head);
+    CHECK(head.part == PartNamed("head"));
     CHECK(head.damage == 50'000);
     const PW::ShotRecord body = shootAt(1.2F);
-    CHECK(body.part == sim::HitPart::Body);
+    CHECK(body.part == PartNamed("body"));
     CHECK(body.damage == 25'000);
     const PW::ShotRecord leg = shootAt(0.7F, 0.18F);  // a thigh (the legs stand apart: the middle passes between them)
-    CHECK(leg.part == sim::HitPart::Leg);
+    CHECK(leg.part == PartNamed("leg"));
     CHECK(leg.damage == 18'750);
     CHECK(match.Combat(b).hp == MaximumHp() - 50'000 - 25'000 - 18'750);
     // Over the head: no part of the body.
@@ -660,8 +660,8 @@ TEST_CASE("world: a shot a stride ahead of a walking player meets its front leg 
             ++misses;
         }
     }
-    INFO("legs " << parts[sim::HitPart::Leg] << ", body " << parts[sim::HitPart::Body] << ", misses " << misses);
-    CHECK(parts[sim::HitPart::Leg] > 0);
+    INFO("legs " << parts[PartNamed("leg")] << ", body " << parts[PartNamed("body")] << ", misses " << misses);
+    CHECK(parts[PartNamed("leg")] > 0);
 }
 
 TEST_CASE("world: the character loads with its skeleton, its clips, seven hit shapes and the arenas' body height") {
@@ -675,7 +675,7 @@ TEST_CASE("world: the character loads with its skeleton, its clips, seven hit sh
     sim::AnimationInput input;
     const auto shapes = PosedShapes(sim::Locomotion{}, input);
     REQUIRE(shapes.size() == 7);
-    CHECK(shapes[0].part == sim::HitPart::Head);
+    CHECK(shapes[0].part == PartNamed("head"));
     CHECK(shapes[0].a.y > 1.4F);
     CHECK(shapes[0].a.y < 1.9F);
     // Crouched (the clip lowers the hips a long way: the retarget's translation scale carries it to this body).

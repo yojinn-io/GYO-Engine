@@ -1,0 +1,241 @@
+// What a hit means on a body, whatever its kind (limb-damage-data declaration 4, 5): a kind without a skeleton whose weak
+// point is on its back, walked through the reading, the placing, the strike and the hurt, as the players' kind is; and
+// the parts' own HP in a World.
+#include <doctest/doctest.h>
+
+#include "WorldTestSupport.hpp"
+
+#include "object_fps_pvp/world/BodyHits.hpp"
+#include "object_fps_pvp/world/ContentHash.hpp"
+
+#include <cmath>
+#include <memory>
+#include <numbers>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+using namespace object_fps_pvp::test;
+namespace C = object_fps_pvp::character;
+namespace sim = object_fps_pvp::sim;
+
+constexpr float kHalfTurn = std::numbers::pi_v<float>;
+
+// A cube: a body, a weak core on its back (the strong colour), and a shell on its front that takes most of a shot away.
+const std::string kCubeHealth = R"({"health": {"maximum_hp": 200, "parts": [
+    {"name": "body", "permille": 1000},
+    {"name": "core", "permille": 3000, "critical": true},
+    {"name": "shell", "permille": 200}]}})";
+const std::string kCubeShapes = R"({"version": 2, "shapes": [
+    {"part": "body", "kind": "box", "offset": [0, 0.6, 0], "half": [0.4, 0.6, 0.4]},
+    {"part": "core", "kind": "sphere", "offset": [0, 0.9, -0.45], "radius": 0.2},
+    {"part": "shell", "kind": "box", "offset": [0, 0.6, 0.5], "half": [0.5, 0.6, 0.05]}]})";
+
+// A kind without a skeleton, from its two files' texts.
+struct Kind {
+    sim::CharacterHealth health;
+    C::HitShapes hits;
+};
+std::optional<std::uint32_t> NoBones(std::string_view) { return std::nullopt; }
+Kind KindFrom(const std::string& health, const std::string& shapes) {
+    std::string error;
+    const auto read = sim::ParseHealth(health, error);
+    REQUIRE_MESSAGE(read.has_value(), error);
+    auto hits = C::ParseHitShapes(shapes, read->parts, NoBones, error);
+    REQUIRE_MESSAGE(hits.has_value(), error);
+    return Kind{*read, std::move(*hits)};
+}
+
+Math::Ray Toward(const Math::Vec3 from, const Math::Vec3 to) { return Math::Ray{from, Math::Normalize(to - from)}; }
+
+// The name of the part a ray strikes on a kind standing at feet ("": none).
+std::string Struck(const Kind& kind, const Math::Ray& ray, const Math::Vec3 feet = {}, const float yaw = 0.0F,
+                   const std::optional<float> wall = std::nullopt) {
+    const auto hit = PW::StrikeBody(C::PlaceHitShapes(kind.hits.shapes, nullptr, feet, yaw), kind.health.parts, ray, 100.0F, wall);
+    return hit ? kind.health.parts.Find(hit->part)->name : std::string();
+}
+
+sim::WeaponRules Nailer() { return ShippedContent()->weapons.front().rules; }
+} // namespace
+
+TEST_CASE("world: hits: a kind without a skeleton is struck by its own shapes: the shell in front, the weak core behind, turned with it") {
+    const Kind cube = KindFrom(kCubeHealth, kCubeShapes);
+    CHECK_FALSE(cube.hits.label.has_value());
+    const Math::Vec3 feet{10.0F, 1.0F, 20.0F};
+    const Math::Ray front = Toward(feet + Math::Vec3{0, 0.9F, 5}, feet + Math::Vec3{0, 0.9F, 0});
+    const Math::Ray back = Toward(feet + Math::Vec3{0, 0.9F, -5}, feet + Math::Vec3{0, 0.9F, 0});
+    const Math::Ray side = Toward(feet + Math::Vec3{5, 0.3F, 0}, feet + Math::Vec3{0, 0.3F, 0});
+    CHECK_MESSAGE(Struck(cube, front, feet) == "shell", "[lt-part-by-name] from the front");
+    CHECK_MESSAGE(Struck(cube, back, feet) == "core", "[lt-part-by-name] from behind");
+    CHECK_MESSAGE(Struck(cube, side, feet) == "body", "[lt-part-by-name] from the side");
+    // It turns around: the core comes to the front with it. A quarter turn: the shell faces the side.
+    CHECK_MESSAGE(Struck(cube, front, feet, kHalfTurn) == "core", "[lt-entity-mount-yaw] half a turn");
+    CHECK_MESSAGE(Struck(cube, side, feet, kHalfTurn / 2) == "shell", "[lt-entity-mount-yaw] a quarter turn toward +X");
+    // Where the ray first meets it: the shell's face, 0.55 ahead of its middle.
+    const auto met = PW::StrikeBody(C::PlaceHitShapes(cube.hits.shapes, nullptr, feet, 0.0F), cube.health.parts, front, 100.0F, std::nullopt);
+    REQUIRE(met.has_value());
+    CHECK(met->distance == doctest::Approx(4.45F));
+    // The share of a Nailer's 25 points: a fifth on the shell; three times on the core, at most the weapon's 50.
+    const auto& parts = cube.health.parts;
+    CHECK_MESSAGE(sim::ShotDamage(Nailer(), *parts.Find(parts.Named("shell"))) == 5'000U, "[lt-cube-share]");
+    CHECK_MESSAGE(sim::ShotDamage(Nailer(), *parts.Find(parts.Named("core"))) == 50'000U, "[lt-cube-share] capped");
+    CHECK(parts.Find(parts.Named("core"))->critical);
+    CHECK_FALSE(parts.Find(parts.Named("shell"))->critical);
+    // A capsule on the entity: across, at its height.
+    const Kind log = KindFrom(R"({"health": {"maximum_hp": 1, "parts": [{"name": "log", "permille": 1}]}})",
+                              R"({"version": 2, "label_part": "log", "shapes": [{"part": "log", "kind": "capsule", "offset": [-1, 0.5, 0], "offset_to": [1, 0.5, 0], "radius": 0.1}]})");
+    CHECK(log.hits.label == std::optional<std::size_t>{0});
+    CHECK_MESSAGE(Struck(log, Toward({0.9F, 0.5F, 5}, {0.9F, 0.5F, 0})) == "log", "[lt-entity-capsule]");
+    CHECK_MESSAGE(Struck(log, Toward({0.9F, 0.5F, 5}, {0.9F, 0.5F, 0}), {}, kHalfTurn / 2).empty(), "[lt-entity-capsule] turned away");
+}
+
+TEST_CASE("world: hits: a part that does not block lets the part behind it count, but not one behind a wall") {
+    std::string open = kCubeHealth;
+    const std::string shell = R"("name": "shell", )";
+    open.replace(open.find(shell), shell.size(), shell + R"("blocks": false, )");
+    const Kind cube = KindFrom(open, kCubeShapes);
+    const Math::Ray front = Toward({0, 0.9F, 5}, {0, 0.9F, 0});
+    CHECK_MESSAGE(Struck(cube, front) == "body", "[lt-blocks] through the shell");
+    // Past the body's side only the shell is there.
+    CHECK_MESSAGE(Struck(cube, Toward({0.45F, 0.6F, 5}, {0.45F, 0.6F, 0})) == "shell", "[lt-blocks] nothing behind it");
+    const auto shapes = C::PlaceHitShapes(cube.hits.shapes, nullptr, {}, 0.0F);
+    // How far the body is: where the ray first meets it, the shell's face, though the part behind it is struck.
+    const auto through = PW::StrikeBody(shapes, cube.health.parts, front, 100.0F, std::nullopt);
+    REQUIRE(through.has_value());
+    CHECK_MESSAGE(through->distance == doctest::Approx(4.45F), "[lt-first-contact]");
+    // A wall between the shell (4.45 to 4.55) and the body (4.6): the shell is struck, not the body behind the wall.
+    CHECK_MESSAGE(Struck(cube, front, {}, 0.0F, 4.58F) == "shell", "[lt-through-only-before-wall]");
+    // A wall in front of the whole, or at the very face of it: nothing of it is met.
+    CHECK_MESSAGE(Struck(cube, front, {}, 0.0F, 4.0F).empty(), "[lt-through-only-before-wall] a wall in front");
+    CHECK_MESSAGE(Struck(cube, front, {}, 0.0F, through->distance).empty(), "[lt-through-only-before-wall] a wall at its face");
+    // Two bodies: the second stands between the first's shell and its core's side. The one met first is the shot's.
+    const std::vector<sim::PlayerHitCandidate> bodies{{7, through->distance, through->part}, {3, 4.5F, sim::HitPart{1}}};
+    CHECK_MESSAGE(sim::ChooseShotOutcome(std::nullopt, bodies, 100.0F).target == 7U, "[lt-first-contact] the body met first");
+}
+
+TEST_CASE("world: hits: of two shapes met at one distance the higher rank counts, equal ranks the one written first") {
+    const auto two = [](const std::string& first, const std::string& second) {
+        return KindFrom(R"({"health": {"maximum_hp": 1, "parts": [{"name": "a", "permille": 1, "rank": )" + first + R"(}, {"name": "b", "permille": 1, "rank": )" + second + "}]}}",
+                        R"({"version": 2, "shapes": [{"part": "a", "kind": "box", "offset": [0, 0.5, 0], "half": [0.5, 0.5, 0.5]},
+                                                     {"part": "b", "kind": "box", "offset": [0, 0.5, 0], "half": [0.5, 0.5, 0.5]}]})");
+    };
+    const Math::Ray ray = Toward({0, 0.5F, 5}, {0, 0.5F, 0});
+    CHECK_MESSAGE(Struck(two("1", "2"), ray) == "b", "[lt-rank] the higher, written second");
+    CHECK_MESSAGE(Struck(two("2", "1"), ray) == "a", "[lt-rank] the higher, written first");
+    CHECK_MESSAGE(Struck(two("1", "1"), ray) == "a", "[lt-rank] equal: written first");
+    // The shipped character's: the head over the body over the leg.
+    const auto& parts = ShippedContent()->character->parts;
+    CHECK(parts.Find(PartNamed("head"))->rank > parts.Find(PartNamed("body"))->rank);
+    CHECK(parts.Find(PartNamed("body"))->rank > parts.Find(PartNamed("leg"))->rank);
+}
+
+TEST_CASE("world: hits: what a hitbox.json is refused for") {
+    std::string error;
+    const auto health = sim::ParseHealth(kCubeHealth, error);
+    REQUIRE(health.has_value());
+    const auto refused = [&](const std::string& text, const std::string& named) {
+        CAPTURE(text);
+        CHECK_FALSE_MESSAGE(C::ParseHitShapes(text, health->parts, NoBones, error).has_value(), "[lt-hitbox-refused]");
+        CHECK_MESSAGE(error.find(named) != std::string::npos, "[lt-hitbox-refused] " << error << " names " << named);
+    };
+    const auto with = [](const std::string& shape) { return R"({"version": 2, "shapes": [)" + shape + "]}"; };
+    std::string old = kCubeShapes;
+    old.replace(old.find(R"("version": 2)"), std::string(R"("version": 2)").size(), R"("version": 1)");
+    refused(old, "unsupported version");
+    refused(with(R"({"part": "head", "kind": "sphere", "offset": [0, 0, 0], "radius": 1})"), "no part 'head'");
+    refused(with(R"({"part": "body", "kind": "sphere", "offset": [0, 0, 0], "radius": 1})"), "no shape is of the part 'core'");
+    refused(with(R"({"part": "body", "kind": "sphere", "bone": "Head", "offset": [0, 0, 0], "radius": 1})"), "no node 'Head'");
+    refused(with(R"({"part": "body", "kind": "sphere", "offset": [0, 0, 0], "radius": 0})"), "radius");
+    refused(with(R"({"part": "body", "kind": "sphere", "ofset": [0, 0, 0], "radius": 1})"), "takes no 'ofset'");
+    refused(with(R"({"part": "body", "kind": "box", "offset": [0, 0, 0], "half": [1, 0, 1]})"), "half extent");
+    refused(with(R"({"part": "body", "kind": "capsule", "from": "a", "radius": 1})"), "no node 'a'");
+    refused(with(R"({"part": "body", "kind": "cone"})"), "unknown kind 'cone'");
+    std::string label = kCubeShapes;
+    label.insert(1, R"("label_part": "head", )");
+    refused(label, "no part 'head' for its label");
+}
+
+namespace {
+// The shipped content, its character's leg with 30 points of its own and its body with 40, whose end kills.
+std::shared_ptr<PW::GameContent> WithPartHealth() {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    auto rig = std::make_shared<C::CharacterRig>(*content->character);
+    PartOf(*rig, "leg").maximumHp = 30'000;
+    PartOf(*rig, "body").maximumHp = 40'000;
+    PartOf(*rig, "body").lethal = true;
+    content->character = rig;
+    content->characterDigest = PW::CharacterDigest(*rig);
+    return content;
+}
+std::uint32_t PartLeft(K::World& world, const K::EntityId id, const std::string_view part) {
+    const PW::PartHealth* health = world.Get<PW::PartHealth>(id);
+    REQUIRE(health != nullptr);
+    return health->hp.at(static_cast<std::size_t>(PartNamed(part)) - 1);
+}
+} // namespace
+
+TEST_CASE("world: hits: a shot takes from the struck part's own HP too; a lethal part's end kills; a new life has them whole") {
+    PlayedMatch match(WithPartHealth(), 0);
+    K::World& world = match.World();
+    const K::EntityId b = match.AddPlayer({5, 0, 8}, kHalfTurn);
+    // A new shooter a shot, at a height of b (as the bones' hit shapes are shot at, WorldTests.cpp).
+    const auto shootAt = [&](const float height, const float side = 0.0F) {
+        const K::EntityId a = match.AddPlayer({5, 0, 3});
+        PW::PlayerInput aim;
+        aim.present = 1;
+        aim.yaw = std::atan2(side, 5.0F);
+        aim.pitch = -std::atan2(height - 1.6F, 5.0F);
+        match.Steer(a, aim);
+        match.Run(2);
+        aim.Press(PW::kPressFire, true);
+        match.Steer(a, aim);
+        match.Run(1);
+        const PW::ShotRecord shot = *world.Get<PW::ShotRecord>(a);
+        world.Despawn(a);
+        return shot;
+    };
+    match.Run(4);
+    const auto leg = shootAt(0.7F, 0.18F);
+    REQUIRE(leg.part == PartNamed("leg"));
+    CHECK_MESSAGE(PartLeft(world, b, "leg") == 30'000U - 18'750U, "[lt-pool-taken]");
+    CHECK_MESSAGE(match.Combat(b).hp == 100'000U - 18'750U, "[lt-pool-hurts-total]");
+    CHECK_MESSAGE(PartLeft(world, b, "body") == 40'000U, "[lt-pool-taken] no other part's");
+    CHECK_MESSAGE(PartLeft(world, b, "head") == 0U, "[lt-pool-taken] a part without its own");
+    (void)shootAt(0.7F, 0.18F);
+    CHECK_MESSAGE(PartLeft(world, b, "leg") == 0U, "[lt-pool-taken] its end");
+    CHECK_MESSAGE(match.Combat(b).life == sim::LifeState::Alive, "[lt-pool-taken] a part's end alone kills no one");
+    CHECK(match.Combat(b).hp == 62'500U);
+    (void)shootAt(1.2F);
+    REQUIRE(PartLeft(world, b, "body") == 15'000U);
+    REQUIRE(match.Combat(b).life == sim::LifeState::Alive);
+    const auto last = shootAt(1.2F);
+    CHECK_MESSAGE(match.Combat(b).life == sim::LifeState::Dead, "[lt-lethal] the body's end, with HP left");
+    CHECK_MESSAGE(match.Combat(b).hp == 0U, "[lt-lethal]");
+    CHECK_MESSAGE(last.damage == 25'000U, "[lt-lethal] the shot's own damage is recorded");
+    // The respawn.
+    for (int i = 0; i < 400 && match.Combat(b).life == sim::LifeState::Dead; ++i) match.Run(1);
+    REQUIRE(match.Combat(b).life == sim::LifeState::Alive);
+    CHECK_MESSAGE(PartLeft(world, b, "leg") == 30'000U, "[lt-respawn-whole]");
+    CHECK_MESSAGE(PartLeft(world, b, "body") == 40'000U, "[lt-respawn-whole]");
+}
+
+TEST_CASE("world: hits: a seated player of a kind with parts of their own HP has them, at its Client too; the shipped kind has none") {
+    const auto content = WithPartHealth();
+    Session session(2, 4, 0, content, {}, 60, std::nullopt, content);
+    session.Frames(90);
+    const K::EntityId player = PlayerOf(session.Match(), 1);
+    REQUIRE(player != 0);
+    CHECK_MESSAGE(PartLeft(session.Match(), player, "leg") == 30'000U, "[lt-spawn-whole]");
+    REQUIRE_MESSAGE(session.Client(1).Get<PW::PartHealth>(player) != nullptr, "[lt-part-health-wire]");
+    session.Match().GetMut<PW::PartHealth>(player)->hp.at(static_cast<std::size_t>(PartNamed("leg")) - 1) = 1'234;
+    session.Frames(20);
+    CHECK_MESSAGE(*session.Client(1).Get<PW::PartHealth>(player) == *session.Match().Get<PW::PartHealth>(player), "[lt-part-health-wire]");
+    CHECK(PartLeft(session.Client(1), player, "leg") == 1'234U);
+
+    Session shipped(1, 4);
+    shipped.Frames(90);
+    REQUIRE(PlayerOf(shipped.Match(), 1) != 0);
+    CHECK_MESSAGE(shipped.Match().Get<PW::PartHealth>(PlayerOf(shipped.Match(), 1)) == nullptr, "[lt-no-part-health]");
+}
