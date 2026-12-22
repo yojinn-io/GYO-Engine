@@ -7779,7 +7779,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            DepartVacant(state, *seats, end->userId, failed, held, despawn);\n            continue;",
+   "find": "            DepartVacant(state, *seats, end->userId, end->result, held, despawn);\n            continue;",
    "replace": "            continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: EndRound for a player in its vacant seat*",
@@ -12155,8 +12155,8 @@
     "cutscene product-deploy-shot declaration revision 3, section 8.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "{EvacuateSystem{}, TrackDepartureSystem{}}, {DepartureReady()}));",
-   "replace": "{EvacuateSystem{}, TrackDepartureSystem{}}, {DepartureOver()}));",
+   "find": "{EvacuateSystem{}, TrackDepartureSystem{}, EndSoloRoundSystem{}}, {DepartureReady()}));",
+   "replace": "{EvacuateSystem{}, TrackDepartureSystem{}, EndSoloRoundSystem{}}, {DepartureOver()}));",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: a single player: played to its end*",
    "expect": "pvp-depart-ready-when"
@@ -14225,8 +14225,8 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (!seated->vacant.contains(owner.userId)) connected.insert(owner.userId);\n",
-   "replace": "            connected.insert(owner.userId);\n",
+   "find": "!seated->vacant.contains(owner.userId) && !users.contains(owner.userId)",
+   "replace": "!users.contains(owner.userId)",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: the match plays the next leg*",
    "expect": "pvp-legs-expect-connected"
@@ -16252,8 +16252,8 @@
     "pvp-extraction-loop declaration 5.1 J7"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "SoloEnd::Fails, \"撤離せずに戻りました\"",
-   "replace": "SoloEnd::TakesOut, \"撤離せずに戻りました\"",
+   "find": "PW::RoundResult::Failed, \"撤離せずに戻りました\"",
+   "replace": "PW::RoundResult::Extracted, \"撤離せずに戻りました\"",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player who gives*",
    "expect": "pvp\\-extract\\-solo\\-kept"
@@ -16265,7 +16265,7 @@
     "pvp-extraction-loop declaration 5.1 J8"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (settled && end == SoloEnd::TakesOut) round.items = settled->carried;\n",
+   "find": "    if (settled && result == PW::RoundResult::Extracted) round.items = settled->carried;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: a single player goes round twice*",
@@ -16278,11 +16278,63 @@
     "pvp-extraction-loop declaration 5.1 J8"
    ],
    "file": "games/object_fps_pvp/src/client/RoundPage.cpp",
-   "find": "    const std::size_t first = shown.page * kPageRows;",
+   "find": "    const std::size_t first = shown.page * shown.pageRows;",
    "replace": "    const std::size_t first = 0;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: the box turns*",
    "expect": "pvp\\-extract\\-box\\-pages"
+  },
+  {
+   "id": "pvp-extract-departed-late",
+   "what": "one that has set off fails at the time limit",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundEnd.cpp",
+   "find": "(late && !departed.Contains(id))",
+   "replace": "late",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: one that has set off*",
+   "expect": "pvp\\-extract\\-limit\\-departed"
+  },
+  {
+   "id": "pvp-extract-late-seated-takes-out",
+   "what": "a player seated after the leg ended takes out what it carries",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            users.emplace(owner.userId, RoundResult::Failed);",
+   "replace": "            users.emplace(owner.userId, RoundResult::Extracted);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: a player without a departure*",
+   "expect": "pvp\\-extract\\-late\\-seated"
+  },
+  {
+   "id": "pvp-extract-next-leg-expects-gone",
+   "what": "the next leg waits for one whose round ended as the leg moved on",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": " && !users.contains(owner.userId)) connected",
+   "replace": ") connected",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the next leg does not wait*",
+   "expect": "pvp\\-extract\\-next\\-expects"
+  },
+  {
+   "id": "pvp-extract-field-limited",
+   "what": "the shipped field takes the raid's time limit",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J5"
+   ],
+   "file": "assets/object_fps_pvp/stages/field.json",
+   "find": "    \"entry\": \"rules/entry_carried.json\"\n",
+   "replace": "    \"entry\": \"rules/entry_carried.json\",\n    \"time_limit\": \"rules/time_limit_raid.json\"\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the shipped raid ends*",
+   "expect": "pvp\\-extract\\-others\\-same"
   }
  ]
 }

@@ -21,11 +21,12 @@
 namespace object_fps_pvp::client {
 
 // The round the player came back from (a Resource of the game screen's Frame World; ScreenChange::round), until its box
-// was shown; then the lines of the box's list and the page of them it shows.
+// was shown; then the lines of the box's list, how many a page shows and the page it is on.
 struct ReturnedRound final {
     static constexpr bool kInSummary = false;
     std::optional<RoundSummary> round;
     std::vector<std::string> lines{};
+    std::size_t pageRows = 1;
     std::size_t page = 0;
 };
 

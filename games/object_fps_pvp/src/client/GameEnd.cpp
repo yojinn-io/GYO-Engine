@@ -123,20 +123,17 @@ void EndAttempt(const GameOrigin& origin, const EntryCarried& entry, const Multi
     request.next = EndResume(origin.savePath, entry.request, deaths.count, origin.resume->atStart, origin.afterStart, std::move(why));
 }
 
-// How a single player's game ends for what it carries: taken out, or lost with the round.
-enum class SoloEnd : std::uint8_t { TakesOut, Fails };
-
 // The single player's game ends (title: how, in the player's words). On a stage that takes the carried items, it is
 // settled into the save in one write (save-loadout declaration 6.2, 6.7): one more game and the deaths the Solo World
 // counted; taken out, the carried list is what the player has now, and the refused entries are stashed when that was not
 // written yet; failed, the carried list stays as the player entered with it (pvp-extraction-loop declaration 2.3). On a
 // stage that takes nothing, nothing is written. What the player is told: what was written (or why not).
-RoundSummary EndSoloGame(const GameOrigin& origin, const SoloEntry& entry, const ClientView& sim, const SoloEnd end, std::string title) {
+RoundSummary EndSoloGame(const GameOrigin& origin, const SoloEntry& entry, const ClientView& sim, const PW::RoundResult result, std::string title) {
     RoundSummary round{.title = std::move(title), .deaths = sim.deaths, .record = "記録しません"};
     // A game that took nothing from the save writes nothing into it.
     if (!origin.takesCarried) return round;
     const auto settled = RewriteSave(origin.savePath, [&](PlayerSave& save) {
-        if (end == SoloEnd::Fails) {
+        if (result == PW::RoundResult::Failed) {
             FailSoloGame(save, sim.deaths);
             return;
         }
@@ -144,7 +141,7 @@ RoundSummary EndSoloGame(const GameOrigin& origin, const SoloEntry& entry, const
         SettleSoloGame(save, sim.carried, sim.deaths);
     });
     round.record = settled ? "記録しました" : "記録できません: " + SaveText(settled.error());
-    if (settled && end == SoloEnd::TakesOut) round.items = settled->carried;
+    if (settled && result == PW::RoundResult::Extracted) round.items = settled->carried;
     return round;
 }
 
@@ -173,6 +170,17 @@ std::optional<std::size_t> NextLegOf(const GameOrigin& origin) {
     return expedition != nullptr ? PW::LegAfter(*expedition, origin.leg) : std::nullopt;
 }
 
+// Where the single player's pause leads out of the game (Evacuate does it, SoloWayOut names it).
+enum class SoloWay : std::uint8_t {
+    GiveUp,   // the arena has an extraction point: the round failed, back to the safehouse
+    ToRoom,   // from the expedition's safehouse
+    Withdraw  // no other way out of the arena: taking out what is carried, to the menu
+};
+SoloWay SoloWayOf(const GameOrigin& origin) {
+    if (origin.extraction) return SoloWay::GiveUp;
+    return AtHome(origin) ? SoloWay::ToRoom : SoloWay::Withdraw;
+}
+
 // The single player's room, on the same expedition.
 ScreenChange BackToRoom(const GameOrigin& origin, std::string status) {
     return ScreenChange{.screen = Screen::SoloRoom, .status = std::move(status), .expedition = origin.expedition};
@@ -188,7 +196,7 @@ ScreenChange AfterSoloGame(const GameOrigin& origin, const std::optional<std::si
     const PW::ExpeditionContent::Leg& next = expedition->legs[*leg];
     auto entered = EnterSoloGame({.screen = Screen::SoloGame, .arena = game.arenas[next.arena].id, .expedition = expedition->id,
                                   .stage = game.rules.stages[next.stage].id, .leg = *leg},
-                                 game.RulesOf(PW::WorldEnd::Local, game.rules.solo, next.stage).tables.entry.carried, origin.savePath);
+                                 SoloTakesCarried(game, next.stage), origin.savePath);
     if (!entered) return BackToRoom(origin, WithNote(std::move(status), SaveText(entered.error())));
     entered->round = std::move(round);
     return std::move(*entered);
@@ -225,14 +233,15 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
             request->next = ScreenChange{.screen = Screen::Lobby, .status = "撤退しました"};
             continue;
         }
-        if (origin->extraction) {
-            RoundSummary round = EndSoloGame(*origin, *entry, *sim, SoloEnd::Fails, "撤離せずに戻りました");
+        const SoloWay way = SoloWayOf(*origin);
+        if (way == SoloWay::GiveUp) {
+            RoundSummary round = EndSoloGame(*origin, *entry, *sim, PW::RoundResult::Failed, "撤離せずに戻りました");
             std::string status = RoundStatus(round);
             request->next = AfterSoloGame(*origin, HomeLeg(*origin), std::move(status), std::move(round));
             continue;
         }
-        std::string status = RoundStatus(EndSoloGame(*origin, *entry, *sim, SoloEnd::TakesOut, "撤退しました"));
-        request->next = AtHome(*origin) ? BackToRoom(*origin, std::move(status)) : ScreenChange{.screen = Screen::Menu, .status = std::move(status)};
+        std::string status = RoundStatus(EndSoloGame(*origin, *entry, *sim, PW::RoundResult::Extracted, "撤退しました"));
+        request->next = way == SoloWay::ToRoom ? BackToRoom(*origin, std::move(status)) : ScreenChange{.screen = Screen::Menu, .status = std::move(status)};
     }
     return {};
 }
@@ -243,7 +252,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
 // declaration 2.3), or back in the room it came from after the last.
 K::SystemResult EndSoloLeg(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry, K::ResMut<ScreenRequest> request) {
     if (origin->screen != Screen::SoloGame || request.Read().next) return {};
-    std::string status = RoundStatus(EndSoloGame(*origin, *entry, *sim, SoloEnd::TakesOut, "出発しました"));
+    std::string status = RoundStatus(EndSoloGame(*origin, *entry, *sim, PW::RoundResult::Extracted, "出発しました"));
     request->next = AfterSoloGame(*origin, NextLegOf(*origin), std::move(status), std::nullopt);
     return {};
 }
@@ -254,8 +263,7 @@ K::SystemResult EndSoloLeg(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K:
 K::SystemResult EndSoloRound(K::Res<GameOrigin> origin, K::Res<ClientView> sim, K::Res<SoloEntry> entry, K::ResMut<ScreenRequest> request) {
     if (origin->screen != Screen::SoloGame || request.Read().next || !sim->roundOver) return {};
     const bool extracted = *sim->roundOver == PW::RoundResult::Extracted;
-    RoundSummary round = extracted ? EndSoloGame(*origin, *entry, *sim, SoloEnd::TakesOut, "撤離しました")
-                                   : EndSoloGame(*origin, *entry, *sim, SoloEnd::Fails, "撤離できませんでした");
+    RoundSummary round = EndSoloGame(*origin, *entry, *sim, *sim->roundOver, extracted ? "撤離しました" : "撤離できませんでした");
     std::string status = RoundStatus(round);
     request->next = AfterSoloGame(*origin, extracted ? NextLegOf(*origin) : HomeLeg(*origin), std::move(status), std::move(round));
     return {};
@@ -578,6 +586,9 @@ K::SystemResult LeaveOnEnd(K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::R
 struct StashRefusedEntriesSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.StashRefusedEntries";
 };
+struct EndSoloRoundSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.EndSoloRound";
+};
 struct EvacuateSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.Evacuate";
 };
@@ -606,8 +617,12 @@ std::string MismatchText(const PW::ContentMismatch& mismatch) {
 }
 
 std::string SoloWayOut(const GameOrigin& origin) {
-    if (origin.extraction) return "撤離せずに戻る";
-    return AtHome(origin) ? "部屋に戻る" : "撤退する";
+    switch (SoloWayOf(origin)) {
+    case SoloWay::GiveUp: return "撤離せずに戻る";
+    case SoloWay::ToRoom: return "部屋に戻る";
+    case SoloWay::Withdraw: break;
+    }
+    return "撤退する";
 }
 
 void RegisterGameEndTypes(O::WorldSetup& setup) { setup.Registrar().Resource<SoloEntry>({.name = "object_fps_pvp.SoloEntry"}); }
@@ -617,8 +632,9 @@ void BuildGameEnd(O::WorldSetup& setup) {
     r.AddSystem<&LeaveOnEnd>(InUpdate("object_fps_pvp.LeaveOnEnd"));
     r.AddSystem<&StashRefusedEntries>(InUpdate(std::string(StashRefusedEntriesSystem::kName)));
     r.AddSystem<&Evacuate>(InUpdate(std::string(EvacuateSystem::kName), {StashRefusedEntriesSystem{}}));
-    r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}, TrackDepartureSystem{}}, {DepartureReady()}));
-    r.AddSystem<&EndSoloRound>(InUpdate("object_fps_pvp.EndSoloRound", {EvacuateSystem{}}));
+    r.AddSystem<&EndSoloRound>(InUpdate(std::string(EndSoloRoundSystem::kName), {EvacuateSystem{}}));
+    // After EndSoloRound: a round that is over goes before a departure, as at the Match (EndLeg).
+    r.AddSystem<&EndSoloLeg>(InUpdate("object_fps_pvp.EndSoloLeg", {EvacuateSystem{}, TrackDepartureSystem{}, EndSoloRoundSystem{}}, {DepartureReady()}));
     r.Resource<EntryCarried>({.name = "object_fps_pvp.EntryCarried"});
     r.Resource<HandInState>({.name = "object_fps_pvp.HandInState"});
     r.Resource<MultiDeaths>({.name = "object_fps_pvp.MultiDeaths"});

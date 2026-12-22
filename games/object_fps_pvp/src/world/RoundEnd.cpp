@@ -40,6 +40,7 @@ bool DeathEndsRound(const sim::DeathRules& death, const PlayerCombat& combat, co
 
 K::SystemResult JudgeRounds(K::MessageReader<Interacted> interacted, K::Query<K::Read<ExtractPoint>> points,
                             K::Query<K::Read<Owner>, K::Read<PlayerCombat>> players, K::Query<K::Read<RoundOver>> over,
+                            K::Query<K::Read<DepartureRecord>> departed,
                             K::Res<GameRules> rules, K::Res<MatchInfo> info, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
                             K::CommandsFor<K::Inserts<RoundOver>, K::Removes<>> commands) {
     const std::uint64_t now = tick->value;
@@ -53,7 +54,8 @@ K::SystemResult JudgeRounds(K::MessageReader<Interacted> interacted, K::Query<K:
     const bool late = limit && now >= *limit;
     players.ForEach([&](const K::EntityId id, const Owner&, const PlayerCombat& combat) {
         if (over.Contains(id) || out.contains(id)) return;
-        if (late || DeathEndsRound(rules->tables.death, combat, now)) commands.Insert(id, RoundOver{RoundResult::Failed, now});
+        // One that has set off at a gate is on its way: how fast what comes next loads does not make it late.
+        if ((late && !departed.Contains(id)) || DeathEndsRound(rules->tables.death, combat, now)) commands.Insert(id, RoundOver{RoundResult::Failed, now});
     });
     return {};
 }

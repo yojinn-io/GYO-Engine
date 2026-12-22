@@ -132,7 +132,8 @@ void AddToStash(PlayerSave& save, const world::CarriedItem& item);
 void SettleSoloGame(PlayerSave& save, std::span<const world::CarriedItem> now, std::uint64_t deaths);
 
 // A single player's round that failed, or was given up (pvp-extraction-loop declaration 2.3): one more game and its
-// deaths; the carried list stays what the player entered with.
+// deaths; the carried list stays what the player entered with. Not so at a Match: there the items were handed in, and a
+// failed round is settled with none (SettleMultiGame).
 void FailSoloGame(PlayerSave& save, std::uint64_t deaths);
 
 // The Match's first receipt of a multiplayer entry (save-loadout declaration 6.3 point 4, 6.7): the carried list is

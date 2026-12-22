@@ -88,6 +88,8 @@ void BuildSplash(O::WorldSetup& setup, std::shared_ptr<ClientContent> content, S
 // dataDirectory: the player's (ClientStart); choices: what a room can be made with (the single player plays the solo team
 // rule, on any installed expedition).
 void BuildSoloRoom(O::WorldSetup& setup, const ScreenChange& change, const std::string& dataDirectory, const RoomChoices& choices);
+// Whether a single player's game on a stage takes the save's carried list.
+[[nodiscard]] bool SoloTakesCarried(const world::GameContent& game, std::size_t stage);
 // A single player's game about to be entered (its room's start, or the next leg of the expedition): with the save's carried
 // list on a stage that takes the carried items; the save is not read for one that does not.
 [[nodiscard]] GYO::Engine::Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, bool takesCarried, const std::string& savePath);

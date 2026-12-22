@@ -8,11 +8,16 @@
 #include "object_fps_pvp/present/UiLines.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
+#include "engine/ui/UiAsset.hpp"
+#include "engine/ui/UiRoot.hpp"
+#include "engine/world_asset/WorldAssetModule.hpp"
+
 #include <algorithm>
 #include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -21,11 +26,22 @@ namespace object_fps_pvp::client {
 namespace K = GYO::Kernel;
 namespace SM = GYO::Engine::StateMachine;
 namespace Ui = GYO::Engine::Ui;
+namespace WA = GYO::Engine::WorldAsset;
 
 namespace {
 
-// The rows of a page of the list (pvp_game.json: round_items' max_items).
-constexpr std::size_t kPageRows = 13;
+constexpr std::string_view kCanvas = "round";
+constexpr std::string_view kList = "round_items";
+
+// The rows the page's list shows, as its document says (max_items; 1: the document has no such list).
+std::size_t PageRows(const Ui::UiAsset* asset) {
+    const Ui::UiCanvas* canvas = asset != nullptr ? Ui::FindCanvas(*asset->document, kCanvas) : nullptr;
+    if (canvas == nullptr) return 1;
+    for (const Ui::UiElement& element : canvas->children) {
+        if (element.id == kList) return std::max<std::size_t>(element.maxItems, 1);
+    }
+    return 1;
+}
 
 // Each item as a line, what is inside it below it, set in.
 void AddLines(const std::span<const world::CarriedItem> items, const std::vector<sim::ItemDefinition>& definitions, const present::UiLines& lines,
@@ -36,27 +52,28 @@ void AddLines(const std::span<const world::CarriedItem> items, const std::vector
     }
 }
 
-std::size_t PagesOf(const ReturnedRound& shown) { return (shown.lines.size() + kPageRows - 1) / kPageRows; }
+std::size_t PagesOf(const ReturnedRound& shown) { return (shown.lines.size() + shown.pageRows - 1) / shown.pageRows; }
 
 // The list's page, and the pager where there is more than one.
 void SetPage(Ui::UiBindings& bindings, const ReturnedRound& shown) {
     Ui::UiList rows;
-    const std::size_t first = shown.page * kPageRows;
-    for (std::size_t i = first; i < std::min(first + kPageRows, shown.lines.size()); ++i) {
+    const std::size_t first = shown.page * shown.pageRows;
+    for (std::size_t i = first; i < std::min(first + shown.pageRows, shown.lines.size()); ++i) {
         Ui::UiListItem row;
         row.fields["line"] = shown.lines[i];
         rows.items.push_back(std::move(row));
     }
-    bindings.Set("round_items", std::move(rows));
+    bindings.Set(std::string(kList), std::move(rows));
     bindings.Set("round_paged", PagesOf(shown) > 1);
     bindings.Set("round_page", std::to_string(shown.page + 1) + " / " + std::to_string(PagesOf(shown)));
 }
 
 // GamePage.Enter.Round: the box, once (the round is taken).
-K::SystemResult EnterRound(K::Res<OverlayDocument> overlay, K::Res<world::GameRules> rules, K::Res<InterfaceLines> lines,
+K::SystemResult EnterRound(K::Res<OverlayDocument> overlay, K::Res<WA::AssetView> assets, K::Res<world::GameRules> rules, K::Res<InterfaceLines> lines,
                            K::ResMut<ReturnedRound> returned, OverlayRoots roots) {
     if (!returned.Read().round) return {};
     ReturnedRound& shown = returned.Get();
+    shown.pageRows = PageRows(assets->Get(overlay->document));
     const RoundSummary round = *std::exchange(shown.round, std::nullopt);
     AddLines(round.items, rules->items, lines->lines, {}, shown.lines);
     if (shown.lines.empty()) shown.lines.emplace_back("持ち帰った物はありません");
@@ -64,7 +81,7 @@ K::SystemResult EnterRound(K::Res<OverlayDocument> overlay, K::Res<world::GameRu
     bindings.Set("title", round.title);
     SetPage(bindings, shown);
     bindings.Set("result", "死亡 " + std::to_string(round.deaths) + " 回。" + round.record);
-    PutOverlay(roots, *overlay, "round", std::move(bindings));
+    PutOverlay(roots, *overlay, std::string(kCanvas), std::move(bindings));
     return {};
 }
 

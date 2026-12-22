@@ -229,6 +229,20 @@ TEST_CASE("world: extraction: the shipped raid's map has extraction points, each
 
 // ---- The rules of the raid.
 
+TEST_CASE("world: extraction: of the shipped fields only the extraction map's has extraction points; the training ground and the safehouse have none") {
+    const PW::GameContent& content = *ShippedContent();
+    std::size_t fields = 0;
+    for (const PW::ExpeditionContent& expedition : content.expeditions) {
+        CAPTURE(expedition.id);
+        const PW::ExpeditionContent::Leg& leg = expedition.legs.front();
+        if (leg.stage == Stage("field")) ++fields;
+        const auto& objects = content.scenes[leg.arena].objects;
+        const bool has = std::any_of(objects.begin(), objects.end(), [](const PW::SceneObject& object) { return object.kind == PW::kExtractsKind; });
+        CHECK_MESSAGE(has == (expedition.id == "kiriyu_extraction_250m"), "[pvp-extract-fields-same]");
+    }
+    CHECK_MESSAGE(fields == 5, "[pvp-extract-fields-same] the fields looked at: " << fields);
+}
+
 TEST_CASE("world: extraction: the time limit rules read strictly; unsaid, a leg has none; the value is in the rules digest") {
     std::string error;
     const auto read = sim::ParseTimeLimitRules(R"({"version": 1, "seconds": 900})", error);
@@ -387,4 +401,34 @@ TEST_CASE("world: extraction: at the time limit whoever is still there has faile
     CHECK_MESSAGE(match.Over(match.b)->result == PW::RoundResult::Failed, "[pvp-extract-limit]");
     CHECK_MESSAGE(match.Over(match.b)->tick == *limit, "[pvp-extract-limit] at that step");
     CHECK_MESSAGE(match.Over(match.a)->result == PW::RoundResult::Extracted, "[pvp-extract-limit-last-step]");
+}
+
+TEST_CASE("world: extraction: one that has set off at a gate before the time limit is not late; the other has failed") {
+    PointMatch match(PointContent(1.0));
+    const auto limit = PW::LimitTick(*match.World().Resource<PW::GameRules>(), *match.World().Resource<PW::MatchInfo>(),
+                                     static_cast<std::uint64_t>(kStep));
+    REQUIRE(limit.has_value());
+    match.World().Insert(match.a, PW::DepartureRecord{});
+    match.RunTo(*limit + 1);
+    CHECK_MESSAGE(match.Over(match.a) == nullptr, "[pvp-extract-limit-departed]");
+    REQUIRE(match.Over(match.b) != nullptr);
+    CHECK(match.Over(match.b)->result == PW::RoundResult::Failed);
+}
+
+TEST_CASE("world: extraction: a player without a departure once the leg has ended has failed") {
+    PointMatch match;
+    match.World().ResourceMut<PW::LegEnd>()->ended = true;
+    match.Run(1);
+    REQUIRE((match.Seen().ended.contains(match.a) && match.Seen().ended.contains(match.b)));
+    CHECK_MESSAGE(match.Seen().ended.at(match.a) == PW::RoundResult::Failed, "[pvp-extract-late-seated] it takes nothing out");
+}
+
+TEST_CASE("world: extraction: the next leg does not wait for one whose round ends in the frame the leg moves on") {
+    PointMatch match;
+    match.World().ResourceMut<PW::LegEnd>()->ended = true;
+    match.World().ResourceMut<PW::NextLeg>()->exists = true;
+    match.Use(match.b);
+    REQUIRE(match.Seen().ended.contains(match.b));
+    REQUIRE(match.World().Resource<PW::NextLeg>()->due);
+    CHECK_MESSAGE(match.World().Resource<PW::NextLeg>()->expect == std::vector<std::uint64_t>{match.a}, "[pvp-extract-next-expects]");
 }

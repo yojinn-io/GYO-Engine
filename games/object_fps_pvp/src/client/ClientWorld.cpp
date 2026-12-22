@@ -1364,9 +1364,10 @@ K::SystemResult ShowRoundTime(K::Res<ClientView> sim, K::ResMut<ClientHud> hud, 
     std::string text;
     if (sim->limitTick && sim->ownPlayer != 0 && sim->stepNanoseconds != 0) {
         const std::uint64_t steps = *sim->limitTick > sim->tick ? *sim->limitTick - sim->tick : 0;
-        const std::uint64_t seconds = (steps * sim->stepNanoseconds + 999'999'999) / 1'000'000'000;
-        const std::string rest = std::to_string(seconds % 60);
-        text = "残り " + std::to_string(seconds / 60) + ":" + (rest.size() < 2 ? "0" : "") + rest;
+        const auto left = std::chrono::ceil<std::chrono::seconds>(std::chrono::nanoseconds(steps * sim->stepNanoseconds));
+        const auto minutes = std::chrono::floor<std::chrono::minutes>(left);
+        const std::string rest = std::to_string((left - minutes).count());
+        text = "残り " + std::to_string(minutes.count()) + ":" + (rest.size() < 2 ? "0" : "") + rest;
     }
     auto sprite = sprites.GetMut<R::Sprite>(kRoundTimeText);
     if (!sprite) return {};
@@ -3681,9 +3682,8 @@ O::WorldDescription ClientFrameWorld(ClientOptions options, const bool window) {
             for (const world::TeamRulesContent& installed : game.rules.teamRules) made.teamRules.push_back(TeamRulesChoice{installed.id, installed.name});
             for (const world::ExpeditionContent& expedition : game.expeditions) {
                 const world::ExpeditionContent::Leg& first = expedition.legs.front();
-                const bool soloTakesCarried = game.RulesOf(world::WorldEnd::Local, game.rules.solo, first.stage).tables.entry.carried;
                 made.expeditions.push_back(ExpeditionChoice{expedition.id, expedition.name, game.arenas[first.arena].id,
-                                                            game.rules.stages[first.stage].id, soloTakesCarried});
+                                                            game.rules.stages[first.stage].id, SoloTakesCarried(game, first.stage)});
             }
             made.soloTeamRules = game.rules.solo;
             return made;

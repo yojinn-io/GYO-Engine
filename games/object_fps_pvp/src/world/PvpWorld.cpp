@@ -1033,11 +1033,11 @@ void LeaveAsDeadLater(SeatedPlayers& state, const K::EntityId player) {
 
 // A vacant seat's player departs: its seat is no longer held, and its user has left the match. One whose round failed
 // leaves as dead (LeaveAsDead: what it holds stays as the death rules say).
-void DepartVacant(SeatedPlayers& state, const MatchSeats& seats, const std::uint64_t user, const bool failed, const HeldQuery& held,
+void DepartVacant(SeatedPlayers& state, const MatchSeats& seats, const std::uint64_t user, const RoundResult result, const HeldQuery& held,
                   K::Despawn& despawn) {
     const auto vacant = state.vacant.find(user);
     if (vacant == state.vacant.end()) return;
-    if (failed) {
+    if (result == RoundResult::Failed) {
         LeaveAsDeadLater(state, vacant->second.player);
     } else {
         Depart(vacant->second.player, held, despawn);
@@ -1339,7 +1339,7 @@ K::SystemResult ExpireVacantSeats(K::ResMut<SeatedPlayers> seated, K::Res<MatchS
     for (const auto& [user, seat] : state.vacant) {
         if (tick->value - seat.sinceTick >= limit) expired.push_back(user);
     }
-    for (const std::uint64_t user : expired) DepartVacant(state, *seats, user, false, held, despawn);
+    for (const std::uint64_t user : expired) DepartVacant(state, *seats, user, RoundResult::Extracted, held, despawn);
     return {};
 }
 
@@ -1465,7 +1465,8 @@ K::SystemResult EndLeg(K::Res<LegEnd> leg, K::Res<GameRules> rules, K::Res<Seate
             moving.due = true;
             std::set<std::uint64_t> connected;
             players.ForEach([&](K::EntityId, const Owner& owner, const PlayerBody&) {
-                if (!seated->vacant.contains(owner.userId)) connected.insert(owner.userId);
+                // Whoever's game ends in this frame does not come along.
+                if (!seated->vacant.contains(owner.userId) && !users.contains(owner.userId)) connected.insert(owner.userId);
             });
             moving.expect.assign(connected.begin(), connected.end());
             for (const auto& [user, seat] : seated->vacant) users.emplace(user, RoundResult::Extracted);
@@ -1592,7 +1593,7 @@ K::SystemResult SettleRounds(K::MessageReader<EndRound> ends, K::Query<K::Read<O
         }
         const bool failed = end->result == RoundResult::Failed;
         if (!found) {
-            DepartVacant(state, *seats, end->userId, failed, held, despawn);
+            DepartVacant(state, *seats, end->userId, end->result, held, despawn);
             continue;
         }
         const auto [peer, player] = *found;
