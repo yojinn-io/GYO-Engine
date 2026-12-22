@@ -598,6 +598,10 @@ A 拖到 B 的格
 - 互換也是把對方的東西放進原本的容器，所以那個容器同樣要已揭露，否則 `NotRevealed`。測試 `[pvp-swap-hidden-holder]`。
 - 互換的檢查不再靠「`Taken` 剛好最後才查」：`CheckFits` 不看佔用，`CheckPlace` 另加佔用。倉庫頁與 `PlanMove` 共用 `StackTakes` 算能疊幾個。
 
-**已知限制**：口袋等處的槍取代手上那把時，Client 有一個 frame 以為新槍已可用，下一步收到 `ActiveItem` 就更正；權威端的判定正確。要消除，搬動就得自己寫拔槍時間，和上面的界線衝突。
+**已知限制**（主會話 2026-12-22 選 A）：口袋、背包或翻找的容器裡的槍取代手上那把時（一次普通的互換就會），Client 有 1 個 frame 以為新槍已可用，下一步收到 `ActiveItem` 就更正。
+
+- 那個 frame 按著開火：Client 先播槍聲與後座力、少算一發，再更正；權威端沒有射出，也沒有扣彈。背包頁開著時點擊歸頁面，所以要剛關掉頁面就按著開火才碰得到。
+- 實測（測試的連線，按著與不按各量一次）：單程 0、32、48、64、96 ms 都是 1 個 frame。單程 48 ms 加掉包各 40 次：1% 全是 1 個；5% 有 38 次 1 個、1 次 2 個、1 次 0 個。槍聲與後座力是從程式碼讀出來的（`ClientWorld.cpp` 看 `lastShotTick`），測試量到的是 `lastShotTick`、`shots` 與彈數。
+- 要消除，搬動就得自己寫拔槍時間，和上面的界線衝突。已登記 `rebuild-batch-plan.zh-Hant.md`〈後續小事〉。
 
 **留到第 2 個 PR**：`MoveCarried` 仍有自己的一段（成環、索引補正、`PlaceIn`），改成整個走 `PlanMove`；`MovePlan::from`／`into` 只剩測試在讀，一併移除。
