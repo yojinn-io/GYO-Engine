@@ -226,11 +226,17 @@ void HandFollows(MoveStep& step, const ItemReads& reads, const ItemTree& tree, c
     auto cell = step.effects.hands.GetMut<ActiveItem>(actor);
     if (!cell) return;
     ActiveItem active = cell.Read();
+    const K::EntityId inHand = active.slot != 0 ? ItemTree::InSlot(reads.held, reads.items, actor, active.slot) : 0;
     FollowWeapons(active, [&](const std::uint32_t slot) {
         const HeldEntry* now = slot != 0 ? tree.Find(ItemTree::InSlot(reads.held, reads.items, actor, slot)) : nullptr;
         return now != nullptr && InWeaponSlot(step.rules, *now, actor) ? now->slot : slot;
     });
     if (!(active == cell.Read())) cell.Get() = active;
+    // Another weapon in the hand's slot, from another weapon slot too: SwitchWeapons takes it out.
+    const HeldEntry* there = active.slot != 0 ? tree.In(actor, active.slot) : nullptr;
+    if (there != nullptr && there->id != inHand && InWeaponSlot(step.rules, *there, actor)) {
+        step.effects.weapons.Send(WeaponTaken{actor, there->id, step.now});
+    }
 }
 
 // A request asked again: the result kept for it.

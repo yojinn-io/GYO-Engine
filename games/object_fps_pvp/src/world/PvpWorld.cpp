@@ -618,8 +618,10 @@ K::SystemResult SwitchWeapons(K::Query<K::Read<PlayerInput>, K::Read<PlayerComba
         if (const auto found = picked.find(id); found != picked.end()) {
             for (const WeaponTaken* weapon : found->second) {
                 const ItemIn* in = items.Get<ItemIn>(weapon->item);
-                if (active.slot != 0 && !active.Changing() && in != nullptr && in->holder == id && in->slot == active.slot) {
-                    TakeOut(active, active.slot, *WeaponInSlot(*rules, held, items, id, active.slot), weapon->tick, step);
+                if (active.slot != 0 && in != nullptr && in->holder == id && in->slot == active.slot) {
+                    // Its draw, a change under way or not: a change that ends where it began leaves this weapon in hand.
+                    const std::optional<Wielded> drawn = WeaponInSlot(*rules, held, items, id, active.slot);
+                    if (drawn) active.readyTick = weapon->tick + sim::TicksFor(drawn->rules.drawSeconds, step);
                     continue;
                 }
                 if (active.slot != 0 || active.Changing() || in == nullptr || in->holder != id || !CanWield(*rules, in->slot)) continue;

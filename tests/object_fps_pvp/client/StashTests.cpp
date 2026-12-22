@@ -300,6 +300,10 @@ TEST_CASE("client: stash: a carried item moved to another carried slot goes ther
     // Onto a box with room: joined, the one emptied gone. Onto another item, each going where the other was: changed over.
     CHECK_MESSAGE(PC::MoveCarried(rules, save, packBox, character, "pocket_1").save == SaveOf({Carried("nail_ammo", "pocket_1", 0, 50), nailer, emptied}, {}),
                   "[pvp-swap-stash-merge] a carried box onto another");
+    const PC::StashMove part = PC::MoveCarried(rules, SaveOf({Carried("nail_ammo", "pocket_1", 0, 50), Carried("nail_ammo", "pocket_2", 0, 25)}, {}),
+                                               std::vector<std::size_t>{1}, character, "pocket_1");
+    CHECK_MESSAGE((part.left == 15U && part.item.count == 10U), "[pvp-swap-stash-merge] what fits, the rest where it was");
+    CHECK(part.save == SaveOf({Carried("nail_ammo", "pocket_1", 0, 60), Carried("nail_ammo", "pocket_2", 0, 15)}, {}));
     PW::CarriedItem armed = pack;
     armed.contents = {Carried("patchwood_ak", "pack_1", 30)};
     PW::CarriedItem changed = pack;

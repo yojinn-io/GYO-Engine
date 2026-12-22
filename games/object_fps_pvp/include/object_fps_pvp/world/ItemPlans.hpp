@@ -39,6 +39,8 @@ enum class PlaceProblem : std::uint8_t { NoSuchSlot, WrongKind, Cycle, TooDeep, 
 
 // The one check of a place: the first problem in the order above (none: the item goes there).
 [[nodiscard]] std::optional<PlaceProblem> CheckPlace(const ItemTree& into, const Placing& what, K::EntityId holder, std::uint32_t slot);
+// How many of count go onto a stack of the same item that has there of them (none: it is full, or does not stack).
+[[nodiscard]] std::uint32_t StackTakes(const sim::ItemDefinition& definition, std::uint32_t there, std::uint32_t count);
 
 // The trees a player's request reaches: its own and (inventory-i4-search) the tree of the holder it searches, with what
 // has been revealed to it.

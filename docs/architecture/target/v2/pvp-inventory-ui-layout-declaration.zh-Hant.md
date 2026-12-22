@@ -590,4 +590,14 @@ A 拖到 B 的格
 | `[pvp-swap-searched]`、`-one-step` | 和翻找的容器互換；兩人同一步搶同一件，先到的成立，後到的不變且不被告知那格有什麼 |
 | `[pvp-swap-stash]`、`-merge` | 倉庫頁的互換與合併 |
 
-突變 `pvp-swap-*` 十條。倉庫沒有容量上限，換下來的一定放得下。
+突變 `pvp-swap-*` 十三條。倉庫沒有容量上限，換下來的一定放得下。
+
+**第三輪審查**（`46c6e97da..15783302a`；純淨 Code Review 與敵對式檢查，都是 Opus／high）後的修正：
+
+- 手上那格換成另一把槍，不論怎麼換來（同一步先拿走再搬進來、收槍途中換掉），都要先過拔槍時間。`HandFollows` 在一步的搬動全部做完後比對一次；收槍途中的由 `SwitchWeapons` 記下拔槍時間，換槍回到原格時才用得到。測試 `[pvp-swap-chain]`、`[pvp-swap-hiding]`。
+- 互換也是把對方的東西放進原本的容器，所以那個容器同樣要已揭露，否則 `NotRevealed`。測試 `[pvp-swap-hidden-holder]`。
+- 互換的檢查不再靠「`Taken` 剛好最後才查」：`CheckFits` 不看佔用，`CheckPlace` 另加佔用。倉庫頁與 `PlanMove` 共用 `StackTakes` 算能疊幾個。
+
+**已知限制**：口袋等處的槍取代手上那把時，Client 有一個 frame 以為新槍已可用，下一步收到 `ActiveItem` 就更正；權威端的判定正確。要消除，搬動就得自己寫拔槍時間，和上面的界線衝突。
+
+**留到第 2 個 PR**：`MoveCarried` 仍有自己的一段（成環、索引補正、`PlaceIn`），改成整個走 `PlanMove`；`MovePlan::from`／`into` 只剩測試在讀，一併移除。

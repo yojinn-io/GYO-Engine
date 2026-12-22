@@ -483,6 +483,37 @@ TEST_CASE("world: item requests: a Match and a Client: two weapons change places
 
 // item-funnel-refactor declaration 4.3: SwitchWeapons alone writes a change, from the state it reads -- however the slot in
 // hand came to be empty (here the test moves the items itself, no request).
+TEST_CASE("world: item requests: another weapon in the place of the one in hand is never ready before its draw, however the step's moves brought it there") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 12, 0), Entry("patchwood_ak", "secondary", 30, 0), Entry("nailer_v2", "pocket_1", 5, 0)});
+    const K::EntityId nailer = match.InSlot(player, kPrimary);
+    const K::EntityId ak = match.InSlot(player, kPrimary + 1);
+    const K::EntityId spare = match.InSlot(player, kPocket1);
+    PW::ActiveItem& hand = *match.World().GetMut<PW::ActiveItem>(player);
+    const std::uint64_t asked = TickOf(match.World());
+    PW::ItemOp away = Move(nailer, player, kPocket1 + 1);
+    SUBCASE("the other weapon slot's, once the one in hand is in a pocket") {}
+    SUBCASE("the other weapon slot's, once the one in hand is dropped") { away = Drop(nailer); }
+    SUBCASE("a pocket's, the weapon the change goes to then dropped") {
+        hand = PW::ActiveItem{kPrimary, kPrimary + 1, asked, 0};
+        match.AskAll({{player, 900, Move(spare, player, kPrimary)}, {player, 901, Drop(ak)}});
+        REQUIRE(match.InSlot(player, kPrimary) == spare);
+        for (int i = 0; i < 200 && match.World().Get<PW::ActiveItem>(player)->Changing(); ++i) match.Run(1);
+        const PW::ActiveItem now = *match.World().Get<PW::ActiveItem>(player);
+        CHECK_MESSAGE((now.slot == kPrimary && !now.Ready(TickOf(match.World()))), "[pvp-swap-hiding] ready " << now.readyTick);
+        return;
+    }
+    hand = PW::ActiveItem::Holding(kPrimary);
+    match.AskAll({{player, 900, away}, {player, 901, Move(ak, player, kPrimary)}});
+    REQUIRE(match.InSlot(player, kPrimary) == ak);
+    match.Run(1);
+    const PW::ActiveItem now = *match.World().Get<PW::ActiveItem>(player);
+    CHECK_MESSAGE((now.slot == kPrimary && !now.Changing() && now.readyTick > asked), "[pvp-swap-chain] ready " << now.readyTick);
+    match.Press(player, PW::kPressFire);
+    match.Run(2);
+    CHECK_MESSAGE(match.World().Get<PW::Magazine>(ak)->rounds == 30U, "[pvp-swap-chain] no shot before the draw ends");
+}
+
 TEST_CASE("world: item requests: SwitchWeapons: the slot in hand holding no weapon any more, the default weapon is taken out") {
     ItemMatch match;
     const K::EntityId player = match.Carrying(PackAndNails());

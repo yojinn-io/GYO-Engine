@@ -327,6 +327,29 @@ TEST_CASE("world: search: what is revealed moves, splits and drops; what is not 
     CHECK_MESSAGE(match.RevealedTo(player).Has(bag, mine), "[pvp-swap-searched] what went into the pack is revealed");
 }
 
+TEST_CASE("world: search: an item changing places does not go into a container not revealed to the player") {
+    SearchMatch match;
+    const std::uint32_t pouch = AddPouch(match.World());
+    const K::EntityId player = match.Carrying({Entry("patchwood_ak", "pocket_1", 30, 0)}, kFeet);
+    const K::EntityId ak = match.InSlot(player, kPocket1);
+    const K::EntityId bag = match.Lay(match.pack, kBefore);
+    const K::EntityId box = match.Put(match.nails, bag, 1, 10);
+    match.Run(3);
+    match.Use(player, bag);
+    match.UntilRevealed(player);
+    REQUIRE(match.RevealedTo(player).Has(bag, box));
+    // As another searcher does by two requests: its pouch into the pack, then the box into the pouch.
+    const K::EntityId inner = match.Put(pouch, bag, 2);
+    match.World().Insert(box, PW::ItemIn{inner, 1});
+    match.Run(1);
+    REQUIRE((match.RevealedTo(player).Has(bag, box) && !match.RevealedTo(player).Has(bag, inner)));
+    // Put there by a plain move, it is refused.
+    REQUIRE(match.Ask(player, Move(ak, inner, 1)).refused == PW::ItemRefusal::NotRevealed);
+    CHECK_MESSAGE(match.Ask(player, Move(box, player, kPocket1)).refused == PW::ItemRefusal::NotRevealed, "[pvp-swap-hidden-holder]");
+    REQUIRE(!match.RevealedTo(player).Has(bag, inner));
+    CHECK_MESSAGE(match.InSlot(player, kPocket1) == ak, "[pvp-swap-hidden-holder] nothing moves");
+}
+
 TEST_CASE("world: search: what a player puts into the pack it searches is revealed to it, not to another searcher, whose search reveals it in turn; one item asked by two in one step goes to the smaller id") {
     SearchMatch match;
     const K::EntityId a = match.Carrying({Entry("nail_ammo", "pocket_1", 0, 40)}, kFeet);

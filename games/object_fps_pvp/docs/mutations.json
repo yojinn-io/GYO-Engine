@@ -15200,7 +15200,7 @@
     "item-funnel-refactor-declaration 4.1"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "    const std::uint32_t added = std::min(count, most - std::min(most, *there->count));",
+   "find": "    const std::uint32_t added = StackTakes(*into.DefinitionOf(there->item), *there->count, count);",
    "replace": "    const std::uint32_t added = count;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: PlanMove's effects*",
@@ -16486,11 +16486,24 @@
     "pvp-inventory-ui-layout-declaration 11.9"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "if (op.kind != ItemOpKind::Move || CheckPlace(source, back, from.in, from.slot) != PlaceProblem::Taken) return",
+   "find": "if (op.kind != ItemOpKind::Move || CheckFits(source, back, from.in, from.slot)) return",
    "replace": "if (op.kind != ItemOpKind::Move) return",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: PlanMove refuses*",
    "expect": "plan\\-slot\\-taken"
+  },
+  {
+   "id": "pvp-swap-hidden-holder",
+   "what": "changing places puts an item into a container not revealed to the actor",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.9"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "    if (op.kind == ItemOpKind::Move && accessToHolder(from.in) == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: an item changing places*",
+   "expect": "pvp\\-swap\\-hidden\\-holder"
   },
   {
    "id": "pvp-swap-split",
@@ -16499,8 +16512,8 @@
     "pvp-inventory-ui-layout-declaration 11.9"
    ],
    "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
-   "find": "if (op.kind != ItemOpKind::Move || CheckPlace(source, back",
-   "replace": "if (CheckPlace(source, back",
+   "find": "if (op.kind != ItemOpKind::Move || CheckFits(source, back",
+   "replace": "if (CheckFits(source, back",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: PlanMove refuses*",
    "expect": "plan\\-slot\\-taken"
@@ -16538,11 +16551,37 @@
     "pvp-inventory-ui-layout-declaration 11.9"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "                    TakeOut(active, active.slot, *WeaponInSlot(*rules, held, items, id, active.slot), weapon->tick, step);\n                    continue;\n",
-   "replace": "                    continue;\n",
+   "find": "                    if (drawn) active.readyTick = weapon->tick + sim::TicksFor(drawn->rules.drawSeconds, step);\n",
+   "replace": "                    static_cast<void>(drawn);\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item requests: a weapon put on another changes places*",
    "expect": "pvp\\-swap\\-draw"
+  },
+  {
+   "id": "pvp-swap-chain-ready",
+   "what": "the other weapon slot's weapon brought to the slot in hand in the step the one in hand left it is ready at once",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.9"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "        step.effects.weapons.Send(WeaponTaken{actor, there->id, step.now});\n",
+   "replace": "        static_cast<void>(there);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: another weapon in the place of the one in hand*",
+   "expect": "pvp\\-swap\\-chain"
+  },
+  {
+   "id": "pvp-swap-hiding-ready",
+   "what": "a weapon put in the place of the one being put away has no draw when the change ends where it began",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.9"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "                if (active.slot != 0 && in != nullptr && in->holder == id && in->slot == active.slot) {",
+   "replace": "                if (active.slot != 0 && !active.Changing() && in != nullptr && in->holder == id && in->slot == active.slot) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: another weapon in the place of the one in hand*",
+   "expect": "pvp\\-swap\\-hiding"
   },
   {
    "id": "pvp-swap-as-new",
@@ -16603,8 +16642,8 @@
     "pvp-inventory-ui-layout-declaration 11.9"
    ],
    "file": "games/object_fps_pvp/src/client/Stash.cpp",
-   "find": "there.item == stashed.item && there.count < most",
-   "replace": "there.item == stashed.item && most == 0",
+   "find": "there.item == stashed.item ? PW::StackTakes(",
+   "replace": "false ? PW::StackTakes(",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: stash: taken out into a chosen slot*",
    "expect": "pvp\\-swap\\-stash\\-merge"

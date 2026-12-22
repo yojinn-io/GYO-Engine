@@ -214,10 +214,9 @@ StashMove TakeOutTo(const PW::GameRules& rules, const PlayerSave& save, const st
     const CarriedPlacer before(rules, save.carried);
     if (const std::span<const std::size_t> path = before.PathOf(before.InSlot(holder, slot)); !path.empty()) {
         PW::CarriedItem& there = (*ListAt(move.save.carried, path))[path.back()];
-        const std::uint32_t most = rules.items[*takeable].stack.value_or(0);
-        if (there.item == stashed.item && there.count < most) {
+        const std::uint32_t added = there.item == stashed.item ? PW::StackTakes(rules.items[*takeable], there.count, stashed.count) : 0;
+        if (added != 0) {
             // A stack there takes what fits.
-            const std::uint32_t added = std::min(stashed.count, most - there.count);
             there.count += added;
             move.left = stashed.count - added;
             if (move.left != 0) move.save.stash.insert(stashAt, stashed)->count = move.left;
