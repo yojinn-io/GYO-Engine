@@ -63,7 +63,8 @@ private:
 };
 
 // How far the walkable surface may be from a given point, in world units, sideways and up or down. The default asks
-// for a point exactly on the surface.
+// for a point exactly on the surface, which rounding seldom leaves and the feet of a body on a step never are: give at
+// least a little sideways, and Body().maxStep up and down.
 struct SearchReach final {
     float horizontal = 0.0F;
     float vertical = 0.0F;
