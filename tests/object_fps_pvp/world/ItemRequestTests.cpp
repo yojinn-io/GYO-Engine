@@ -544,7 +544,6 @@ TEST_CASE("world: item requests: a step tells of at most one weapon taken a play
     CHECK_MESSAGE(taken[second] == std::vector<K::EntityId>{of[0]}, "[pvp-taken-once] the one now in hand: " << taken[second].size());
     CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(first)->target == kPrimary, "[pvp-taken-flood] taken out all the same");
     CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(second)->readyTick > tick, "[pvp-taken-flood] over its draw");
-    // Nothing brought into a weapon slot: nothing is told.
     match.World().ResourceMut<ItemDriver>()->taken.clear();
     REQUIRE(!match.Ask(second, Move(of[1], second, kPocket1 + 1)).refused);
     CHECK_MESSAGE(match.World().Resource<ItemDriver>()->taken.empty(), "[pvp-taken-once] none by a move between pockets");
@@ -554,6 +553,10 @@ TEST_CASE("world: item requests: a step tells of at most one weapon taken a play
     match.AskAll({{first, 12, Move(equipped, first, kPrimary)}, {first, 13, Move(equipped, first, kPocket1 + 1)}, {first, 14, Move(rifle, first, kPrimary)}});
     const std::vector<PW::WeaponTaken>& told = match.World().Resource<ItemDriver>()->taken;
     CHECK_MESSAGE((told.size() == 1 && told.front().item == rifle), "[pvp-taken-kept] the one in a weapon slot still");
+    // The weapon in hand put away and back, after another was put in: its draw starts over, as it does alone.
+    *match.World().GetMut<PW::ActiveItem>(first) = PW::ActiveItem::Holding(kPrimary);
+    match.AskAll({{first, 15, Move(equipped, first, kPrimary + 1)}, {first, 16, Move(rifle, first, kPocket1)}, {first, 17, Move(rifle, first, kPrimary)}});
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(first)->readyTick > tick, "[pvp-taken-back]");
 }
 
 TEST_CASE("world: item requests: SwitchWeapons: the slot in hand holding no weapon any more, the default weapon is taken out") {

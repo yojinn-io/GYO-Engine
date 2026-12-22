@@ -16480,6 +16480,19 @@
    "expect": "pvp\\-taken\\-kept"
   },
   {
+   "id": "pvp-taken-back-ready",
+   "what": "the weapon in hand put away and back in a step in which another was put in is ready at once",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.8"
+   ],
+   "file": "games/object_fps_pvp/src/world/MoveItems.cpp",
+   "find": "(there->id != inHand || anew)",
+   "replace": "there->id != inHand",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: item requests: a step tells of at most one weapon taken*",
+   "expect": "pvp\\-taken\\-back"
+  },
+  {
    "id": "pvp-weapon-put-own-only",
    "what": "a weapon taken from the holder searched into a weapon slot empty-handed is not taken out",
    "guards": [

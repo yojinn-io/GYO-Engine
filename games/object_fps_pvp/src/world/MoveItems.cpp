@@ -237,9 +237,10 @@ void HandFollows(MoveStep& step, const ItemReads& reads, const ItemTree& tree, c
         return now != nullptr && InWeaponSlot(step.rules, *now, actor) ? now->slot : slot;
     });
     if (!(active == cell.Read())) cell.Get() = active;
-    // Another weapon in the hand's slot, from another weapon slot too: SwitchWeapons takes it out.
+    // Another weapon in the hand's slot, from another weapon slot too, or the same one put in anew: SwitchWeapons takes it out.
     const HeldEntry* there = active.slot != 0 ? tree.In(actor, active.slot) : nullptr;
-    if (there != nullptr && there->id != inHand && InWeaponSlot(step.rules, *there, actor)) {
+    const bool anew = there != nullptr && std::find(step.taken.begin(), step.taken.end(), there->id) != step.taken.end();
+    if (there != nullptr && (there->id != inHand || anew) && InWeaponSlot(step.rules, *there, actor)) {
         step.effects.weapons.Send(WeaponTaken{actor, there->id, step.now});
         return;
     }
