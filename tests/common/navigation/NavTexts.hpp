@@ -39,8 +39,9 @@ struct IndexText final {
     std::string tiles = Tiles("[0, -1]", "tiles/t_0_-1.json", Sha(TileText{}.Text()));
     std::string extra;
 
-    [[nodiscard]] static std::string Tiles(const std::string& at, const std::string& file, const std::string& sha) {
-        return "[{\"at\": " + at + ", \"file\": \"" + file + "\", \"sha256\": \"" + sha + "\"}]";
+    [[nodiscard]] static std::string Tiles(const std::string& at, const std::string& file, const std::string& sha,
+                                           const std::string& method = "\"some way\"") {
+        return "[{\"at\": " + at + ", \"file\": \"" + file + "\", \"sha256\": \"" + sha + "\", \"method\": " + method + "}]";
     }
     [[nodiscard]] std::string Text() const {
         return "{\"schema\": " + schema + ", \"version\": " + version + ", \"map_sha256\": " + map +

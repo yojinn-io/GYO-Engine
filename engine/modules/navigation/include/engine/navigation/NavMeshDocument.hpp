@@ -51,6 +51,9 @@ struct NavTileEntry final {
     std::string file;
     // SHA-256 of the tile's text, 64 lowercase hexadecimal digits.
     std::string sha256;
+    // How the tool made this tile, in the tool's own word; opaque here. A tool that has a second way to cut a surface
+    // says with it which tiles are not of its best.
+    std::string method;
 
     friend bool operator==(const NavTileEntry&, const NavTileEntry&) = default;
 };

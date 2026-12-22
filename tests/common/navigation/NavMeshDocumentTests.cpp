@@ -54,7 +54,7 @@ TEST_CASE("index: a valid text reads as what it says") {
     const auto mesh = ParseNavMesh(IndexText{}.Text());
     REQUIRE(mesh.has_value());
     CHECK(*mesh == NavMeshDocument{kHexA, kHexB, "some tool 1", {"human", 0.25F, 1.8F, 0.5F}, 0.5F, 0.25F,
-                                   {{{0, -1}, "tiles/t_0_-1.json", Sha(TileText{}.Text())}}});
+                                   {{{0, -1}, "tiles/t_0_-1.json", Sha(TileText{}.Text()), "some way"}}});
 }
 
 TEST_CASE("index rule N1: JSON with exactly the fields") {
@@ -118,6 +118,8 @@ TEST_CASE("index rule N6: one tile, in a file under the index's directory") {
     CHECK(Index(&IndexText::tiles, IndexText::Tiles("[0]", "a", kHexA)) == "N6 tiles[0].at");
     CHECK(Index(&IndexText::tiles, IndexText::Tiles("[0, 0.5]", "a", kHexA)) == "N6 tiles[0].at[1]");
     CHECK(Index(&IndexText::tiles, IndexText::Tiles("[0, 0]", "a", "b")) == "N6 tiles[0].sha256");
+    CHECK(Index(&IndexText::tiles, IndexText::Tiles("[0, 0]", "a", kHexA, "\"\"")) == "N6 tiles[0].method");
+    CHECK(Index(&IndexText::tiles, IndexText::Tiles("[0, 0]", "a", kHexA, "1")) == "N6 tiles[0].method");
     for (const char* const file : {"", "/a", "a/", "a//b", ".", "..", "../a", "a/../b", "a/./b", "a\\\\b", "A", "a."}) {
         CAPTURE(file);
         CHECK(Index(&IndexText::tiles, IndexText::Tiles("[0, 0]", file, kHexA)) == "N6 tiles[0].file");

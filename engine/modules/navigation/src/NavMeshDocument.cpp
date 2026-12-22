@@ -113,6 +113,8 @@ Check Word(const Json::Value& value, const std::string& path, const std::string_
     return std::nullopt;
 }
 
+bool IsPrintable(const char c) { return c >= 0x20 && c <= 0x7E; }
+
 Check SchemaAndVersion(const Json::ObjectView& root, const std::string_view schema, const std::string_view rule) {
     const auto found = Get(root, "schema").AsString();
     if (!found || *found != schema) return Broken(std::string(rule) + ": schema is not " + std::string(schema), "schema");
@@ -166,7 +168,7 @@ Check ReadTiles(const Json::Value& value, std::vector<NavTileEntry>& out) {
     if (entries->Size() != 1) return Broken("N6: version 1 has exactly one tile", "tiles");
     const std::string path = Index("tiles", 0);
     std::optional<Json::ObjectView> object;
-    if (Check broken = ExactObject(*entries->begin(), {"at", "file", "sha256"}, path, "N6", object)) return broken;
+    if (Check broken = ExactObject(*entries->begin(), {"at", "file", "sha256", "method"}, path, "N6", object)) return broken;
     NavTileEntry entry;
     std::array<std::int32_t, 2> at{};
     if (Check broken = Coordinates(Get(*object, "at"), Field(path, "at"), "N6", at)) return broken;
@@ -175,6 +177,7 @@ Check ReadTiles(const Json::Value& value, std::vector<NavTileEntry>& out) {
     if (!file || !ValidTileFile(*file)) return Broken("N6: a file name the contract does not allow", Field(path, "file"));
     entry.file = std::string(*file);
     if (Check broken = Hash(Get(*object, "sha256"), Field(path, "sha256"), "N6", entry.sha256)) return broken;
+    if (Check broken = Word(Get(*object, "method"), Field(path, "method"), "N6", IsPrintable, entry.method)) return broken;
     out.push_back(std::move(entry));
     return std::nullopt;
 }
@@ -195,8 +198,7 @@ Check ReadMesh(const std::string_view text, NavMeshDocument& mesh) {
     }
     if (Check broken = Hash(Get(*root, "map_sha256"), "map_sha256", "N3", mesh.mapSha256)) return broken;
     if (Check broken = Hash(Get(*root, "settings_sha256"), "settings_sha256", "N3", mesh.settingsSha256)) return broken;
-    const auto isPrintable = [](const char c) { return c >= 0x20 && c <= 0x7E; };
-    if (Check broken = Word(Get(*root, "build_version"), "build_version", "N3", isPrintable, mesh.buildVersion)) return broken;
+    if (Check broken = Word(Get(*root, "build_version"), "build_version", "N3", IsPrintable, mesh.buildVersion)) return broken;
     if (Check broken = ReadBody(Get(*root, "body"), mesh.body)) return broken;
     std::optional<Json::ObjectView> unit;
     if (Check broken = ExactObject(Get(*root, "unit"), {"horizontal", "vertical"}, "unit", "N5", unit)) return broken;
