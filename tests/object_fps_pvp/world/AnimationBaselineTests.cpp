@@ -137,13 +137,13 @@ Case Situation(const std::string& situation, const std::uint32_t set, const int 
         in.reloadEnd = in.reloadStart.value() + 2.0;
     } else if (situation == "hit_body") {
         in.hitSeconds = now - 0.1 - 0.1 * v;
-        in.hitPart = sim::HitPart::Body;
+        in.hitPart = PartNamed("body");
     } else if (situation == "hit_head") {
         in.hitSeconds = now - 0.1 - 0.1 * v;
-        in.hitPart = sim::HitPart::Head;
+        in.hitPart = PartNamed("head");
     } else if (situation == "hit_over_reload") {
         in.hitSeconds = now - 0.05 - 0.1 * v;
-        in.hitPart = sim::HitPart::Body;
+        in.hitPart = PartNamed("body");
         in.reloadStart = now - 0.5;
         in.reloadEnd = now + 1.5;
     } else if (situation == "reload_over_shot") {

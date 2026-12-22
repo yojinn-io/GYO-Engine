@@ -50,7 +50,6 @@ struct DryMatch : PlayedMatch {
     void RunTo(const std::uint64_t tick) {
         while (Now() < tick) Run(1);
     }
-    const PW::PlayerCombat& Combat(const K::EntityId id) { return *World().Get<PW::PlayerCombat>(id); }
     std::uint32_t Rounds(const K::EntityId id, const std::uint32_t slot) {
         const K::EntityId item = PW::ItemInSlot(World(), id, slot);
         REQUIRE(item != 0);

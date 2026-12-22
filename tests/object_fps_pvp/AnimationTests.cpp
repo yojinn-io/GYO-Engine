@@ -15,6 +15,10 @@
 using namespace object_fps_pvp::sim;
 
 namespace {
+// Any two parts: which clip a part plays is the profile's.
+constexpr HitPart kBody{1};
+constexpr HitPart kHead{2};
+constexpr HitPart kLeg{3};
 AnimationRules Rules() {
     AnimationRules rules;
     rules.walkCycleDistance = 1.0;
@@ -86,10 +90,10 @@ TEST_CASE("PvP animation: an action's clock holds at its end once it is over, th
     input.lifeSeconds = 5.0;
     input.shotSeconds = 9.0;
     input.hitSeconds = 9.5;
-    input.hitPart = HitPart::Body;
+    input.hitPart = kBody;
     const ProfileValues over = ProfileValuesOf(state, input, rules);
     CHECK_FALSE(over.firing);
-    CHECK(over.hit == ActionHit::None);
+    CHECK(over.hit == HitPart::None);
     CHECK_MESSAGE(over.shotProgress == 1.0, "[pvp-profile-clocks-held] the shot's clip at its end");
     CHECK_MESSAGE(over.hitProgress == 1.0, "[pvp-profile-clocks-held] the hit's clip at its end");
     // A reload: the input gives it while it lasts; once over, the state's.
@@ -157,7 +161,7 @@ TEST_CASE("PvP animation: each action of this life while it lasts, with its prog
     const ProfileValues shooting = ProfileValuesOf(state, input, rules);
     CHECK(shooting.firing);
     CHECK_FALSE(shooting.reloading);
-    CHECK(shooting.hit == ActionHit::None);
+    CHECK(shooting.hit == HitPart::None);
     CHECK(shooting.shotProgress == doctest::Approx(0.05 / rules.shotSeconds));
     // Each on its own: a reload does not end the shot (which one shows is the profile's priorities).
     input.reloadStart = 9.5;
@@ -167,17 +171,17 @@ TEST_CASE("PvP animation: each action of this life while it lasts, with its prog
     CHECK(reloading.reloadProgress == doctest::Approx(0.5 / 1.5));
     CHECK(reloading.firing);
     input.hitSeconds = 9.9;
-    input.hitPart = HitPart::Head;
+    input.hitPart = kHead;
     const ProfileValues hit = ProfileValuesOf(state, input, rules);
-    CHECK(hit.hit == ActionHit::Head);
+    CHECK(hit.hit == kHead);
     CHECK(hit.hitProgress == doctest::Approx(0.1 / rules.hitSeconds));
     CHECK(hit.reloading);
-    input.hitPart = HitPart::Leg;
-    CHECK_MESSAGE(ProfileValuesOf(state, input, rules).hit == ActionHit::Body, "any part but the head plays the body's hit");
+    input.hitPart = kLeg;
+    CHECK_MESSAGE(ProfileValuesOf(state, input, rules).hit == kLeg, "the part struck, whichever it is");
     // A hit or a reload of the last life does not play; nor a shot over, nor a reload of no time.
     input.lifeSeconds = 9.92;
     const ProfileValues lastLife = ProfileValuesOf(state, input, rules);
-    CHECK(lastLife.hit == ActionHit::None);
+    CHECK(lastLife.hit == HitPart::None);
     CHECK(lastLife.hitProgress == 0.0);
     CHECK_FALSE(lastLife.reloading);
     CHECK(lastLife.firing);

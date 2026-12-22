@@ -242,6 +242,6 @@ plugins/<名>/
 - `remove` 要 checkout 的追蹤檔沒有改動（否則拒絕、請用 `copy`），`restore` 把所有追蹤檔放回 HEAD；中途失敗時 checkout 停在拿掉的狀態（CI 的那個 job 已經失敗）。`copy` 建的是 HEAD 的工作樹：本機還沒 commit 的改動不在裡面。
 - **examples**：一個 example 一個目錄、各有 `CMakeLists.txt`，`examples/CMakeLists.txt` 照目錄加入、不寫名字；`plugin_removal.py` 拿掉 CMake 檔提到被拿掉的 Plugin 的 `examples/<名>`（W；`build.ci` 的 `test_plugin_removal.py`「an example directory…」）。
 - 「帶 SDL 的產品」以產品目錄（與它的 `tests/`、`build/acceptance/`、`assets/` 底下同名目錄）的 CMake 檔裡有沒有 `sdl*` 的名字判（`#` 註解不算；多行的 `#[[ ]]` 註解只去掉第一行，後面的名字會多報、不會漏報）；產品與 example 目錄以外的 CMake 檔還提到被拿掉的名字時，`remove`／`copy` 失敗並列出檔案。
-- SDL-2 的 CI 步驟只在 Linux（L1）與打包的 toolchain 列跑；Windows、macOS 的 L1 列建的是帶 SDL 的組態。
+- SDL-2 的 CI 步驟只在 Linux（L1）與打包的 toolchain 列跑；Windows 的 L1 列與選配的 macOS 列（`macos.yml`）建的是帶 SDL 的組態。
 - 本機重用的建置目錄若留著以前抓的 `_deps/sdl3-*`，`check` 會報錯：用新的建置目錄。`copy` 會在本機 repo 登記一個 worktree（`git worktree remove` 拿掉）。
 - master 留下的舊「component」機制（`GyoComponents.cmake` 的 `SDL_*`、`GYO_ENABLE_SDL3`，`GyoRuntimeDeployment.cmake` 的 `SDL3-shared`，`core` preset 的 `GYO_BUILD_SDL_*`）和 `plugins/sdl` 沒有接上；`GyoRuntimeDeployment` 在產品 configure 時查 `TARGET SDL3-shared`，早於 Plugin 加入，永遠是 false。留給重審產品登記機制的那批（Object_Connect 移植）處理，這批不動。

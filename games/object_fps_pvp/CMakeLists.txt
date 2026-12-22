@@ -48,6 +48,7 @@ gyo_game_add_library(logic OUT_TARGET object_fps_pvp_logic
     src/present/SoundCues.cpp
     src/present/UiLines.cpp
     src/sim/Arena.cpp
+    src/sim/BodyParts.cpp
     src/sim/BodySize.cpp
     src/sim/CombatRules.cpp
     src/sim/DamageRules.cpp
@@ -84,6 +85,7 @@ gyo_game_add_library(world OUT_TARGET object_fps_pvp_world
     SOURCES
     src/data/ArenaMap.cpp
     src/world/ArenaLoad.cpp
+    src/world/BodyHits.cpp
     src/world/Carried.cpp
     src/world/CarriedWire.cpp
     src/world/Config.cpp

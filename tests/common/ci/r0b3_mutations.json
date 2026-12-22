@@ -196,7 +196,7 @@
       "id": "ci-python-partial-empty",
       "what": "the Python consumer accepts a selection that is empty on some platforms only",
       "file": "build/ci/common/product_registry.py",
-      "find": "if any(selected.values()) and not all(selected.values()):",
+      "find": "if any(released.values()) and not all(released.values()):",
       "replace": "if False:",
       "command": [
         "{python}",
@@ -234,7 +234,7 @@
       "id": "ci-cmake-empty-never-refused",
       "what": "CMake exports an empty selection for a platform although an enabled release tool is registered (the rule kept after 2026-11-26)",
       "file": "build/cmake/GyoToolRegistry.cmake",
-      "find": "if(selected_count EQUAL 0 AND release_count GREATER 0)",
+      "find": "if(selected_count EQUAL 0 AND release_count GREATER 0\n                    AND (NOT ARGN OR matrix_platform IN_LIST ARGN))",
       "replace": "if(FALSE)",
       "command": [
         "{cmake}",
@@ -371,7 +371,7 @@
     {
       "id": "gdir-gates-positive-l1-copy",
       "what": "real-tree positive control: the L1 tests step runs the game copy integration; the L1 guard must refuse it (it would survive if the forbidden name were left at the old script name)",
-      "file": ".github/workflows/cross-platform.yml",
+      "file": ".github/workflows/l1.yml",
       "find": "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n      - name: Run host shader reflection and rejection tests\n",
       "replace": "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n          python tests/common/ci/game_copy_integration.py --help\n\n      - name: Run host shader reflection and rejection tests\n",
       "command": [

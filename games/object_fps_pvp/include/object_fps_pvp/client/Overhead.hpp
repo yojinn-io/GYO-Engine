@@ -1,5 +1,6 @@
 #pragma once
 
+#include "object_fps_pvp/character/CharacterRig.hpp"
 #include "object_fps_pvp/present/Overhead.hpp"
 
 #include "engine/camera/Camera.hpp"
@@ -63,9 +64,7 @@ struct Occluders final {
 // One shape of a drawn body the crosshair can rest on (a hit shape of another player in the pose the Frame World draws
 // it in), and whose body it is.
 struct AimShape final {
-    GYO::Engine::Math::Vec3 a{};
-    GYO::Engine::Math::Vec3 b{};
-    float radius = 0.0F;
+    character::HitShape shape;
     GYO::Kernel::EntityId owner = 0;
 };
 

@@ -127,9 +127,17 @@ void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v) {
 
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v) {
     HashValue(h, v.maximumHp);
-    HashValue(h, v.headPermille);
-    HashValue(h, v.bodyPermille);
-    HashValue(h, v.legPermille);
+}
+
+void HashValue(GYO::Kernel::Hasher& h, const BodyPart& v) {
+    HashValue(h, v.name);
+    HashValue(h, v.permille);
+    HashValue(h, v.rank);
+    HashValue(h, static_cast<std::uint8_t>(v.blocks ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.critical ? 1 : 0));
+    HashValue(h, static_cast<std::uint8_t>(v.maximumHp.has_value() ? 1 : 0));
+    HashValue(h, v.maximumHp.value_or(0));
+    HashValue(h, static_cast<std::uint8_t>(v.lethal ? 1 : 0));
 }
 
 void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v) {
@@ -168,10 +176,13 @@ void HashVec3(GYO::Kernel::Hasher& h, const GYO::Engine::Math::Vec3& v) {
 
 void HashValue(GYO::Kernel::Hasher& h, const HitShapeDefinition& v) {
     HashValue(h, v.part);
-    HashValue(h, v.ball);
-    HashValue(h, v.node);
-    HashValue(h, v.nodeTo);
+    HashValue(h, v.kind);
+    HashValue(h, static_cast<std::uint8_t>(v.bones.has_value() ? 1 : 0));
+    HashValue(h, v.bones ? v.bones->from : 0U);
+    HashValue(h, v.bones ? v.bones->to : 0U);
     HashVec3(h, v.offset);
+    HashVec3(h, v.offsetTo);
+    HashVec3(h, v.half);
     HashValue(h, v.radius);
 }
 
@@ -238,7 +249,7 @@ void HashClip(K::Hasher& h, const Model::AnimationClip& clip) {
 
 std::uint64_t CharacterDigest(const character::CharacterRig& character) {
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.character/8"));
+    HashValue(h, std::string("gyo.object_fps_pvp.character/9"));
     HashValue(h, character.bodyAssetId);
     HashValue(h, character.bodySize);
     HashValue(h, character.movementAbility);
@@ -258,9 +269,12 @@ std::uint64_t CharacterDigest(const character::CharacterRig& character) {
     HashValue(h, character.scale);
     HashVec3(h, character.anchor);
     HashValue(h, character.hitShapes);
+    HashValue(h, static_cast<std::uint64_t>(character.labelShape ? *character.labelShape + 1 : 0));
     HashValue(h, static_cast<std::uint64_t>(character.equipmentSlots.size()));
     for (const sim::EquipmentSlot& slot : character.equipmentSlots) HashValue(h, slot);
     HashValue(h, character.stats);
+    HashValue(h, static_cast<std::uint64_t>(character.parts.list.size()));
+    for (const sim::BodyPart& part : character.parts.list) HashValue(h, part);
     HashValue(h, character.defaultWeapon);
     return Digest64(h);
 }

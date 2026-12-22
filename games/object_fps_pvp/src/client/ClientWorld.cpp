@@ -30,6 +30,7 @@
 #include "object_fps_pvp/present/Controls.hpp"
 #include "object_fps_pvp/present/Interpolation.hpp"
 #include "object_fps_pvp/sim/CombatRules.hpp"
+#include "object_fps_pvp/world/BodyHits.hpp"
 #include "object_fps_pvp/world/FinalStats.hpp"
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/sim/MovementRules.hpp"
@@ -984,17 +985,20 @@ K::SystemResult PoseCharacters(K::Res<PW::GameRules> rules, K::Res<PW::LocalUser
         poseOne(id, input);
         characters->corpses.insert(id);
     });
-    // The hit shapes, from the same pose (the shapes the Match judges a shot on: port inventory PV2): the head's middle
-    // for the label, a living player's every shape for the crosshair (a shot passes the dead: JudgeShots). A corpse has
-    // neither.
+    // The hit shapes of each body's kind, from the same pose when it has one (the shapes the Match judges a shot on: port
+    // inventory PV2): the middle of the one the label hangs from, and a living player's every shape for the crosshair (a
+    // shot passes the dead: JudgeShots). A corpse has neither.
     characters->heads.clear();
     characters->shapes.clear();
-    for (const auto& [id, nodes] : modelSpace) {
+    for (const auto& [id, at] : bodies) {
         if (characters->corpses.contains(id)) continue;
-        for (const character::HitShape& shape : character::PlaceHitShapes(rig, nodes, bodies[id].feet, bodies[id].yaw)) {
-            if (shape.part == sim::HitPart::Head) characters->heads.try_emplace(id, (shape.a + shape.b) * 0.5F);
-            if (living.count(id) != 0) characters->shapes.push_back(AimShape{shape.a, shape.b, shape.radius, id});
-        }
+        const PW::CharacterKind kind = PW::KindOf(*rules, id);
+        std::optional<character::PosedBody> posed;
+        if (kind.rig) posed.emplace(character::PosedBody{*kind.rig, modelSpace.at(id)});
+        const std::vector<character::HitShape> placed = character::PlaceHitShapes(kind.shapes, posed ? &*posed : nullptr, at.feet, at.yaw);
+        if (kind.label) characters->heads.emplace(id, (placed[*kind.label].a + placed[*kind.label].b) * 0.5F);
+        if (living.count(id) == 0) continue;
+        for (const character::HitShape& shape : placed) characters->shapes.push_back(AimShape{shape, id});
     }
     for (auto it = characters->motions.begin(); it != characters->motions.end();) {
         it = bodies.count(it->first) == 0 ? characters->motions.erase(it) : std::next(it);
@@ -1295,7 +1299,12 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
     h.sample = feedback;
     // A hit on what a shot answers for is marked: the shot named it (a player, or a Shootable: overhead-ui declaration
     // 3.5), as the labels' bars count it (NoteOwnHits).
-    if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now)) h.marked = *shot;
+    // The strong colour is the struck part's to ask for, by its own kind's list (a part it does not have: the plain one).
+    const auto critical = [&](const PW::ShotRecord& of) {
+        const sim::BodyPart* part = PW::KindOf(*rules, of.target).parts.Find(of.part);
+        return part != nullptr && part->critical;
+    };
+    if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, critical(*shot), now)) h.marked = *shot;
     // A kill turns it red (overhead-ui-followup declaration 2.2: K1 (a), from the Match's states, which may come a few
     // frames after the shot's, after a newer shot too).
     // No hit marker part: no marker (nor its kill).

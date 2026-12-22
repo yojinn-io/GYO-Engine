@@ -1037,7 +1037,7 @@ TEST_CASE("client: an own shot that hits shows the hit marker, in the head colou
         *match.GetMut<PW::ShotRecord>(own) = record;
     };
     const auto byte = [](const float v) { return static_cast<std::uint8_t>(std::lround(v * 255.0F)); };
-    judged(sim::HitPart::Body);
+    judged(PartNamed("body"));
     std::optional<R::Color8> body;
     for (int i = 0; i < 20 && !body; ++i) {
         setup.Frame();
@@ -1050,7 +1050,7 @@ TEST_CASE("client: an own shot that hits shows the hit marker, in the head colou
     // Gone after its seconds (64 frames a second here).
     setup.Frames(static_cast<int>(marker.seconds * 64) + 4);
     CHECK_MESSAGE(!HitMarkerColor(setup.Client()).has_value(), "[pvp-hit-marker] the marker fades away");
-    judged(sim::HitPart::Head);
+    judged(PartNamed("head"));
     std::optional<R::Color8> head;
     for (int i = 0; i < 20 && !head; ++i) {
         setup.Frame();
@@ -1059,6 +1059,18 @@ TEST_CASE("client: an own shot that hits shows the hit marker, in the head colou
     REQUIRE_MESSAGE(head.has_value(), "[pvp-hit-marker] a head hit shows the marker");
     CHECK_MESSAGE(head->g == byte(marker.headColor[1]), "[pvp-hit-marker-head] the head colour");
     CHECK(head->b == byte(marker.headColor[2]));
+    // A part the struck kind does not have (a broken message): the plain colour.
+    setup.Frames(static_cast<int>(marker.seconds * 64) + 4);
+    REQUIRE_FALSE(HitMarkerColor(setup.Client()).has_value());
+    judged(static_cast<sim::HitPart>(200));
+    std::optional<R::Color8> unknown;
+    for (int i = 0; i < 20 && !unknown; ++i) {
+        setup.Frame();
+        unknown = HitMarkerColor(setup.Client());
+    }
+    REQUIRE_MESSAGE(unknown.has_value(), "[lt-wire-part-range] a hit all the same");
+    CHECK_MESSAGE(unknown->g == byte(marker.color[1]), "[lt-wire-part-range] the plain colour");
+    CHECK_MESSAGE(unknown->b == byte(marker.color[2]), "[lt-wire-part-range] the plain colour");
 }
 
 // The kill's marker (overhead-ui-followup declaration 2.2, K3): from the Match's states, even when the death comes a
@@ -1094,7 +1106,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
         combat->lifeTick = tick;
         combat->respawnTick = tick + 100'000;  // no respawn while this case looks
         // Written directly from outside a System (no Net::ApplyDiff): the Match sends the log whole (the approved path).
-        match.GetMut<PW::HitLog>(rival)->hits.push_back(PW::Hit{tick, own, sim::HitPart::Head});
+        match.GetMut<PW::HitLog>(rival)->hits.push_back(PW::Hit{tick, own, PartNamed("head")});
     };
     const auto until = [&](const auto& want) {
         for (int i = 0; i < 20; ++i) {
@@ -1105,7 +1117,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
     };
     const auto isKill = [&](const R::Color8& c) { return c.r == byte(marker.kill->color[0]) && c.g == byte(marker.kill->color[1]) && c.b == byte(marker.kill->color[2]); };
     // A kill on the head: the kill's colour (over the head's).
-    die(judged(sim::HitPart::Head));
+    die(judged(PartNamed("head")));
     CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-client] a killing shot shows the kill's colour");
     // Gone after the kill's seconds; the rival back to life (the Match's respawn).
     setup.Frames(static_cast<int>(marker.kill->seconds * 64) + 4);
@@ -1120,7 +1132,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
     }
     setup.Frames(10);
     // A body hit that does not kill: the hit colour, never the kill's.
-    judged(sim::HitPart::Body);
+    judged(PartNamed("body"));
     bool killShown = false;
     const bool body = until([&](const R::Color8& c) {
         killShown = killShown || isKill(c);
@@ -1130,7 +1142,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
     CHECK_FALSE(killShown);
     setup.Frames(static_cast<int>(marker.seconds * 64) + 4);
     // The death a few frames after the shot (its state in a later part): still the kill's.
-    const std::uint64_t tick = judged(sim::HitPart::Body);
+    const std::uint64_t tick = judged(PartNamed("body"));
     REQUIRE(until([&](const R::Color8&) { return true; }));
     die(tick);
     CHECK_MESSAGE(until(isKill), "[pvp-kill-marker-late-state] the death that came after the shot");
@@ -1145,7 +1157,7 @@ TEST_CASE("client: an own shot that kills turns the hit marker into the kill's c
         combat->lifeTick = TickOf(match);
     }
     setup.Frames(10);
-    const std::uint64_t first = judged(sim::HitPart::Body);
+    const std::uint64_t first = judged(PartNamed("body"));
     REQUIRE(until([&](const R::Color8&) { return true; }));
     {
         K::World& match = GameWorld(*setup.match);
@@ -1190,7 +1202,7 @@ TEST_CASE("client: an own hit sounds at the target: heard near, not across the b
         record.tick = TickOf(match);
         record.kind = sim::ShotHitKind::Player;
         record.target = rival;
-        record.part = sim::HitPart::Body;
+        record.part = PartNamed("body");
         record.damage = 1;
         *match.GetMut<PW::ShotRecord>(own) = record;
         bool marked = false;
@@ -1233,7 +1245,7 @@ TEST_CASE("client: a cue the sound settings do not write is not played, and the 
         record.tick = TickOf(match);
         record.kind = sim::ShotHitKind::Player;
         record.target = rival;
-        record.part = sim::HitPart::Body;
+        record.part = PartNamed("body");
         record.damage = 1;
         *match.GetMut<PW::ShotRecord>(own) = record;
         bool marked = false;
@@ -3018,7 +3030,7 @@ TEST_CASE("client: a hit shows where it came from: the arc toward the attacker, 
     // The Match records a hit on the own player by the other one (as JudgeShots does).
     {
         K::World& match = GameWorld(*setup.match);
-        match.GetMut<PW::HitLog>(own)->hits.push_back(PW::Hit{TickOf(match), rival, object_fps_pvp::sim::HitPart::Body});
+        match.GetMut<PW::HitLog>(own)->hits.push_back(PW::Hit{TickOf(match), rival, object_fps_pvp::test::PartNamed("body")});
         match.GetMut<PW::PlayerCombat>(own)->hp -= 25'000;
     }
     const auto arc = [&setup]() -> const R::Shape2d* {
@@ -6133,7 +6145,7 @@ TEST_CASE("client: overhead: the other player hit many times still has no health
         record.tick = TickOf(match);
         record.kind = sim::ShotHitKind::Player;
         record.target = rival;
-        record.part = sim::HitPart::Body;
+        record.part = PartNamed("body");
         record.damage = 20'000;
         *match.GetMut<PW::ShotRecord>(own) = record;
         setup.Frames(10);

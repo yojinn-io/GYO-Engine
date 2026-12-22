@@ -35,6 +35,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::test {
@@ -297,10 +298,21 @@ inline std::vector<object_fps_pvp::character::HitShape> ShapesHeldAlong(K::World
     return PosedShapes(motion->locomotion, input, {}, body.feet, body.yaw);
 }
 
+// The number of a part of the shipped character, by its name.
+inline object_fps_pvp::sim::HitPart PartNamed(const std::string_view name) {
+    const object_fps_pvp::sim::HitPart part = ShippedContent()->character->parts.Named(name);
+    REQUIRE_MESSAGE(part != object_fps_pvp::sim::HitPart::None, "the character has a part " << name);
+    return part;
+}
+// A part of a character, to change in a copy of it.
+inline object_fps_pvp::sim::BodyPart& PartOf(object_fps_pvp::character::CharacterRig& rig, const std::string_view name) {
+    return rig.parts.list.at(object_fps_pvp::sim::IndexOf(rig.parts.Named(name)));
+}
+
 // The middle of the head among a pose's hit shapes.
 inline Math::Vec3 HeadOf(const std::vector<object_fps_pvp::character::HitShape>& shapes) {
     for (const auto& shape : shapes) {
-        if (shape.part == object_fps_pvp::sim::HitPart::Head) return (shape.a + shape.b) * 0.5F;
+        if (shape.part == PartNamed("head")) return (shape.a + shape.b) * 0.5F;
     }
     FAIL("the pose has no head");
     return {};

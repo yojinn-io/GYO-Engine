@@ -1,0 +1,45 @@
+name: macOS (optional)
+run-name: macOS (optional) / ${{ github.event_name }} / ${{ github.ref_name }}
+
+# macOS has no users yet and its hosted runners are scarce, so no required
+# check, package or release waits for this workflow. A failed build or test
+# shows red here and blocks nothing; a job that never gets a runner, or that a
+# newer push replaces, ends as cancelled and says nothing about the commit.
+# The platforms are the toolchain table's rows outside RELEASE_PLATFORMS
+# (build/acceptance/common/package_contract.py).
+on:
+  push:
+    branches: [master]
+    paths-ignore: ['docs/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gyo-macos-optional
+  cancel-in-progress: true
+
+jobs:
+  select:
+    name: Select the optional platforms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      platforms: ${{ steps.rows.outputs.platforms }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Read the rows from the toolchain table
+        id: rows
+        run: python build/ci/common/product_registry.py --optional --output "$GITHUB_OUTPUT"
+
+  # Not named L1: only the merge gate's rows verify a commit.
+  macos:
+    name: macOS
+    needs: select
+    uses: ./.github/workflows/l1.yml
+    with:
+      platforms: ${{ needs.select.outputs.platforms }}

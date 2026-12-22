@@ -18,6 +18,7 @@
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -63,9 +64,19 @@ CorpseShape CorpseShapeOf(const character::CharacterRig* const rig, const sim::B
     Math::Vec3 low{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
     Math::Vec3 high = low * -1.0F;
     for (const character::HitShape& shape : character::PlaceHitShapes(*rig, character::FinalDeathPose(*rig), Math::Vec3{}, 0.0F)) {
+        // How far it reaches from its ends on each axis: a box turned, the sum of its half edges'.
+        Math::Vec3 reach{shape.radius, shape.radius, shape.radius};
+        if (shape.box) {
+            reach = {};
+            const Math::Vec3& half = shape.box->half;
+            for (const Math::Vec3& edge : {Math::Vec3{half.x, 0.0F, 0.0F}, Math::Vec3{0.0F, half.y, 0.0F}, Math::Vec3{0.0F, 0.0F, half.z}}) {
+                const Math::Vec3 turned = Math::Rotate(shape.box->rotation, edge);
+                reach = reach + Math::Vec3{std::abs(turned.x), std::abs(turned.y), std::abs(turned.z)};
+            }
+        }
         for (const Math::Vec3& end : {shape.a, shape.b}) {
-            low = Math::Vec3{std::min(low.x, end.x - shape.radius), std::min(low.y, end.y - shape.radius), std::min(low.z, end.z - shape.radius)};
-            high = Math::Vec3{std::max(high.x, end.x + shape.radius), std::max(high.y, end.y + shape.radius), std::max(high.z, end.z + shape.radius)};
+            low = Math::Vec3{std::min(low.x, end.x - reach.x), std::min(low.y, end.y - reach.y), std::min(low.z, end.z - reach.z)};
+            high = Math::Vec3{std::max(high.x, end.x + reach.x), std::max(high.y, end.y + reach.y), std::max(high.z, end.z + reach.z)};
         }
     }
     return CorpseShape{(low + high) * 0.5F, (high - low) * 0.5F};

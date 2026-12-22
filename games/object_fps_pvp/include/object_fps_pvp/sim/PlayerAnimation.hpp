@@ -141,9 +141,6 @@ struct Locomotion final {
 // out (its fades made anew: character::ResolveBody).
 bool Advance(Locomotion& state, const AnimationInput& input, const AnimationRules& rules) noexcept;
 
-// The hit a player's upper body plays: the head's, or the body's for any other part.
-enum class ActionHit : std::uint8_t { None = 0, Body = 1, Head = 2 };
-
 // What the character's animation profile (characters/player/animation_profile.json) picks and plays by, for one player
 // at a moment, in the game's words: its dimensions, parameters, clocks and variant. The character turns them into the
 // profile's indices (character/CharacterRig.hpp); which clip each means is the profile's.
@@ -153,7 +150,7 @@ struct ProfileValues final {
     JumpPhase jump = JumpPhase::Grounded;
     bool crouched = false;
     // Only actions of this life, each while it lasts.
-    ActionHit hit = ActionHit::None;
+    HitPart hit = HitPart::None;  // the part struck: which clip it plays is the profile's (character::ProfileSlots::hit)
     bool reloading = false;
     bool firing = false;
     std::uint32_t holding = 0;  // AnimationInput::holding

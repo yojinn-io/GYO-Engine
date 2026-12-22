@@ -100,5 +100,5 @@ GYO::Base、GYO::Math ◄── GYO::Kernel ◄── GYO::Orchestration ◄─�
 
 - 沒有剛體、角色移動規則（只有 move-and-slide 的機制）、子實體 collider、縮放、半空間、凸包、三角網格。
 - `BoxSet` 的內部邊只在 `BoxSetFlags::FixInternalEdges`（預設）時處理，且只認同一個 `BoxSet` 內恰好貼齊的鄰居（差 1 ULP 不算；跨 `BoxSet` 或和 `Cuboid` 之間不算；射線的法線不夾）。**重疊的方塊不算延續**（只有恰好相接才算）；體素契約不禁止重疊（`docs/architecture/voxel-mesh.md:189` 只禁止重複），重疊處的內部邊照舊會出現。
-- golden 是在 Intel Mac（macos-x64）產生的；三平台由 L1 確認。
+- golden 是在 Intel Mac（macos-x64）產生的；linux-x64、windows-x64 由 L1 確認，macos-arm64 由合併後的選配 `macos.yml` 確認（2026-12-22 起）。
 - 和 avian、parry、rapier、Jolt 的對照（檔名行號）在[事前宣告](physics-3d-declaration.zh-Hant.md)第 5 節。

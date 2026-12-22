@@ -268,7 +268,7 @@ ProfileValues ProfileValuesOf(const Locomotion& state, const AnimationInput& inp
     values.jumpAirSeconds = std::max(0.0, now - (state.leftGround + rules.jumpStartSeconds));
     values.jumpLandProgress = std::clamp((now - state.landed) / rules.jumpLandSeconds, 0.0, 1.0);
     // Each action on its own, while it lasts: which one shows is the profile's (its priorities).
-    if (During(input, input.hitSeconds, rules.hitSeconds)) values.hit = input.hitPart == HitPart::Head ? ActionHit::Head : ActionHit::Body;
+    if (During(input, input.hitSeconds, rules.hitSeconds)) values.hit = input.hitPart;
     values.reloading = Reloading(input);
     const double shotSpan = ShotSecondsOf(rules, input.holding);
     values.firing = During(input, input.shotSeconds, shotSpan);

@@ -101,7 +101,7 @@ GYO::Audio、GYO::Model、GYO::IO、GYO::OS（PRIVATE） ◄── gyo_asset_bui
 工具和遊戲各寫一份同樣的規則時（工具不連遊戲，AB-DI2），一致靠對齊測試：
 
 - 測試 target 只在那個遊戲在 `GYO_ACTIVE_GAMES` 時建，連遊戲的邏輯函式庫（`gyo_get_game_target(<game> logic …)`）；工具本身不連。不選遊戲時工具與它的其他測試照樣建得起來、全過（AGENTS §1-8）。
-- 工具在 `config/tools.csv` 寫 `default=true`，L1 的 `AUTO` 才會同時有遊戲與工具，對齊測試在三平台都建、都跑。
+- 工具在 `config/tools.csv` 寫 `default=true`，L1 的 `AUTO` 才會同時有遊戲與工具，對齊測試在 L1 的兩個平台與選配的 macOS 都建、都跑。
 - 正向：工具的產物用遊戲的讀法讀，等於出貨檔讀出的。反向：工具拒絕的每一種遊戲規則，把那個值強行寫進產物，遊戲的讀法也拒；邊界值兩邊都收。AB-core 是四條：增益 4.5、`sync_seconds` 1e300、沒有 `group`、不認得的 `group`（`tests/asset_builder/AlignmentTests.cpp`）。AB-items：物品編輯器的出貨 5 筆改寫（#502 的 fixture，複製到 `tests/asset_builder/fixtures/items.item_db.json`）產生的物品表與物品檔，用 `ParseItemList`、`ParseItem`、`ParseItemLook` 讀，等於出貨檔讀出的；反向是物品檔的每一條 `GameRule`（`tests/asset_builder/ItemAlignmentTests.cpp`）。武器不在表裡、槽沒有地方放兩條在遊戲的 `LoadItems` 裡、不是可呼叫的函式，只測 AssetBuilder 這邊。
 - 寫法照 item_editor 的 `tests/item_editor/CMakeLists.txt`（#502）。這一條不登記到 `docs/cross-component-rules.md`（那一頁收 Engine 契約推出的規則；這是工具與遊戲之間的測試慣例）；圖書管理員判要登記時照他的判。
 

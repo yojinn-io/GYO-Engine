@@ -127,10 +127,14 @@ TEST_CASE("world: the character's profile picks each layer's rule as the game's 
     acting.input.reloadEnd = 11.0;
     CHECK_MESSAGE(Choose(rig, acting).Rule("action") == "action.pistol_reload", "[pvp-profile-actions] a reload over a shot");
     acting.input.hitSeconds = 9.9;
-    acting.input.hitPart = sim::HitPart::Head;
+    acting.input.hitPart = PartNamed("head");
     CHECK_MESSAGE(Choose(rig, acting).Rule("action") == "action.hit_head", "[pvp-profile-actions] a hit over a reload (the character's)");
-    acting.input.hitPart = sim::HitPart::Body;
+    acting.input.hitPart = PartNamed("body");
     CHECK(Choose(rig, acting).Rule("action") == "action.hit_body");
+    acting.input.hitPart = PartNamed("leg");
+    CHECK_MESSAGE(Choose(rig, acting).Rule("action") == "action.hit_body", "[lt-hit-any] a part the profile has no value for");
+    acting.input.hitPart = static_cast<sim::HitPart>(200);
+    CHECK_MESSAGE(Choose(rig, acting).Rule("action") == "action.hit_body", "[lt-hit-any] a part the character does not have");
     // No weapon in hand (equipment none) has no shot: its idle's motion, as before the profile.
     Moment bare = At(kCharacter);
     bare.input.shotSeconds = 9.95;
