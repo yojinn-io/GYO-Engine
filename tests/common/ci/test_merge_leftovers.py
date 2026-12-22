@@ -130,8 +130,11 @@ class LeftoversTests(unittest.TestCase):
         self.repo.merge(10, {"docs/d.md": "<!-- batch: v8-card -->\n"})
         self.repo.branch_with({"src/a.cpp": "int c;\n"}, name="next（v8-card-two）")
         self.assertEqual(1, len(self.leftovers()), "a longer code is another batch")
+        self.assertTrue(self.summary.endswith("; batches in the tree an unmerged commit still names: none"), self.summary)
         card = self.repo.branch_with({"src/a.cpp": "int d;\n"}, name="next（v8-card）")
         self.assertEqual([], self.leftovers())
+        # Moving it and forgetting it look the same from here, so the summary names it.
+        self.assertTrue(self.summary.endswith("an unmerged commit still names: v8-card"), self.summary)
         # The card of another machine or worktree may be here only as what was pushed.
         git(self.repo.root, "update-ref", "refs/remotes/origin/card", card)
         git(self.repo.root, "branch", "-q", "-D", "next（v8-card）")
@@ -219,10 +222,14 @@ class LeftoversTests(unittest.TestCase):
         behind = self.repo.base
         self.repo.merge(10, {"docs/d.md": "<!-- batch: v8-done -->\n"})
         head = self.repo.branch_with({"src/a.cpp": "x\n"})
+        note = "records read at master: HEAD does not contain it"
+        _, output, _ = self.run_step(*self.rules(), "rule-class", "--base", "master", "--head", head)
+        self.assertNotIn(note, output)
         git(self.repo.root, "switch", "-q", "--detach", behind)
         code, output, _ = self.run_step(*self.rules(), "rule-class", "--base", "master", "--head", head)
         self.assertEqual(0, code)
         self.assertIn("\n  v8-done: ", output)
+        self.assertIn(note, output)
 
     def test_leftovers_that_cannot_be_read_do_not_change_the_rule_class_verdict(self):
         self.repo.write(self.V2 + "rebuild-batch-plan.zh-Hant.md", "# plan\n")

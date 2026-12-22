@@ -1,6 +1,6 @@
 {
  "version": 1,
- "description": "Clause mutants of v8-arch-gyo2-harness-merge-leftovers (docs/architecture/target/v2/harness-merge-leftovers-declaration.zh-Hant.md): what tools/merge_step.py leftovers lists, what it leaves out, and that rule-class shows it without changing its verdict. A mutant is killed only when the named case fails. Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <any existing directory> --catalog tests/common/ci/merge_leftovers_mutations.json (no target is built; remove __pycache__ under tests/common/ci, tools and build/ first).",
+ "description": "Clause mutants of v8-arch-gyo2-harness-merge-leftovers (docs/architecture/target/v2/harness-merge-leftovers-declaration.zh-Hant.md): what tools/merge_step.py leftovers lists, what it leaves out, and that rule-class shows it without changing its verdict; and (ml-batch-going-unnamed, ml-records-version-silent, uc-*) those of v8-arch-gyo2-harness-audit-followups. A mutant is killed only when the named case fails. Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <any existing directory> --catalog tests/common/ci/merge_leftovers_mutations.json (no target is built; remove __pycache__ under tests/common/ci, tools and build/ first).",
  "mutants": [
   {
    "id": "ml-row-any-mention",
@@ -352,6 +352,116 @@
    "expect": "(FAIL|ERROR): test_a_follow_up_waits_for_the_batches_it_names ",
    "guards": [
     "harness-merge-leftovers-declaration §2 Q3-A"
+   ]
+  },
+  {
+   "id": "ml-batch-going-unnamed",
+   "what": "a batch skipped because an unmerged commit names it is not named in the summary",
+   "file": "tools/merge_step.py",
+   "find": "{', '.join(going) or 'none'}",
+   "replace": "none",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_batch_with_unmerged_commits_is_still_going ",
+   "guards": [
+    "harness-audit-followups-declaration §1-8"
+   ]
+  },
+  {
+   "id": "ml-records-version-silent",
+   "what": "rule-class reads the records of the base without saying so",
+   "file": "tools/merge_step.py",
+   "find": "if records != \"HEAD\":",
+   "replace": "if False:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_leftovers.py"
+   ],
+   "expect": "(FAIL|ERROR): test_rule_class_on_a_checkout_behind_the_base_reads_the_records_of_the_base ",
+   "guards": [
+    "harness-audit-followups-declaration §1-8"
+   ]
+  },
+  {
+   "id": "uc-unclassified-passes",
+   "what": "a survivor without a classification passes",
+   "file": "tools/merge_step.py",
+   "find": "if result.returncode == 1 and not result.stderr:\n        return VERDICT",
+   "replace": "if result.returncode == 1 and not result.stderr:\n        return 0",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_result_without_a_classification_is_a_verdict_and_is_shown ",
+   "guards": [
+    "harness-audit-followups-declaration §2"
+   ]
+  },
+  {
+   "id": "uc-no-ledger-passes",
+   "what": "a branch without a ledger passes",
+   "file": "tools/merge_step.py",
+   "find": "return 1 if result.returncode else 0\n\n\ndef run_cold_store",
+   "replace": "return 1 if result.returncode == 1 else 0\n\n\ndef run_cold_store",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_branch_without_a_ledger_is_neither_a_pass_nor_a_verdict ",
+   "guards": [
+    "harness-audit-followups-declaration §2"
+   ]
+  },
+  {
+   "id": "uc-broken-ledger-is-a-verdict",
+   "what": "a ledger that breaks reads as a survivor left to classify",
+   "file": "tools/merge_step.py",
+   "find": "if result.returncode == 1 and not result.stderr:",
+   "replace": "if result.returncode == 1:",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_merge_step.py"
+   ],
+   "expect": "(FAIL|ERROR): test_a_ledger_that_breaks_is_an_error_not_a_verdict ",
+   "guards": [
+    "harness-audit-followups-declaration §2"
    ]
   }
  ]

@@ -7,6 +7,10 @@
                 when one is not). Each pull request's own merge commit may pass while their merge does not: a
                 documentation-only change, which card-flow 5.2 lets a later merge reuse L1 over, can add an entry on
                 a line another pull request rewrites.
+``unclassified``  which mutation results of the pull request's branch have no classification yet (exit 3 when any), by
+                the ledger's own command (tests/common/mutation/ledger.py). It shows, and blocks nothing: the ledger
+                knows neither whether every chosen mutant ran nor whether it ran on the last commit. A branch without
+                a ledger is exit 1, not a pass: a wrong branch name and a change without mutants look the same.
 ``cold-store``  move a finished batch's documents to the cold store (tools/cold_store.py move): the removal and the
                 index are staged for the main session to commit with the batch's HANDOFF row.
 ``leftovers``   what the steps after a merge (card-flow 5.3) still owe (exit 3 when anything is): a merged pull
@@ -18,7 +22,7 @@ What ``leftovers`` cannot tell, by choice (a list with false entries stops being
   (tools/rule_paths.json).
 - A batch counts as over when no branch, local or remote, holds an unmerged commit titled with its code (and, for a
   trigger, master holds one that is). So a batch between two of its pull requests, or whose declaration another one merged ahead, is listed
-  too early, and a batch whose branch keeps an unmerged commit is not listed.
+  too early, and a batch whose branch keeps an unmerged commit is not listed: the last line names those.
 - A trigger is read only as "#N 合併後" or "`<batch code>` 合併後" (or 合併時), and only when everything that clause
   names has merged. "The next time X is touched" and any other name are not judged, nor is a row any item of which is
   marked handled. The last line counts both.
@@ -212,7 +216,8 @@ class Merged:
                 | {code for code in re.findall(rf"`({BATCH_CODE})`", clause) if not self.batch(code)})
 
 
-def warm_batches(root: Path, merged: Merged, head: str) -> list[str]:
+def warm_batches(root: Path, merged: Merged, head: str) -> tuple[list[str], list[str]]:
+    """(batches over whose documents are still in the tree, those an unmerged commit still names)."""
     marked: dict[str, list[str]] = {}
     listing = subprocess.run(["git", "grep", "-z", "-n", "--full-name", "-I", "-e", "^<!-- batch: ", head, "--", "*.md"],
                              cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=60)
@@ -224,8 +229,9 @@ def warm_batches(root: Path, merged: Merged, head: str) -> list[str]:
             marker = BATCH_MARKER.fullmatch(text)
             if number == "1" and marker:
                 marked.setdefault(marker[1], []).append(name.removeprefix(f"{head}:"))
-    return [f"{batch}: still in the tree, no unmerged commit names it (cold-store it once its card is done): "
+    over = [f"{batch}: still in the tree, no unmerged commit names it (cold-store it once its card is done): "
             + " ".join(paths) for batch, paths in sorted(marked.items()) if not merged.going(batch)]
+    return over, [batch for batch in sorted(marked) if merged.going(batch)]
 
 
 def conditions(trigger: str | None) -> list[str] | None:
@@ -280,8 +286,8 @@ def leftovers(root: Path, rules: dict, master: str, head: str) -> tuple[list[str
         raise ValueError("the rules read are older than handoff_rows_since; give --rules tools/rule_paths.json")
     settings = settings_at(root, head, None, LOCAL_CHECK)
     merged = Merged(root, master, head)
-    found = [*missing_rows(root, settings["documents"]["handoff"], since, master, head),
-             *warm_batches(root, merged, head)]
+    warm, going = warm_batches(root, merged, head)
+    found = [*missing_rows(root, settings["documents"]["handoff"], since, master, head), *warm]
     waiting, unread, named, handled = set(), 0, 0, 0
     for where, item, trigger in followups(root, settings["followups"], head):
         clauses = conditions(trigger)
@@ -296,7 +302,8 @@ def leftovers(root: Path, rules: dict, master: str, head: str) -> tuple[list[str
     commit = git(root, "rev-parse", "--short", head).strip()
     return found, (f"leftovers: {len(found) or 'none'} at {commit} (merges up to #{next(iter(merged.numbers), 0)});"
                    f" waiting for {', '.join(sorted(waiting)) or 'none'}\nnot judged: {unread} triggers in no form this"
-                   f" reads ({named} of them name a pull request or batch), {handled} rows marked handled")
+                   f" reads ({named} of them name a pull request or batch), {handled} rows marked handled;"
+                   f" batches in the tree an unmerged commit still names: {', '.join(going) or 'none'}")
 
 
 def read_json(path: Path) -> dict:
@@ -333,6 +340,8 @@ def run_rule_class(root: Path, arguments) -> int:
         for item in found:
             print(f"  {item}")
         print(summary)
+        if records != "HEAD":
+            print(f"records read at {records}: HEAD does not contain it, and what HEAD alone records is not seen")
     except Exception as error:  # Whatever fails here, the verdict above stands.
         print(f"leftovers: could not be read: {error}", file=sys.stderr)
     return VERDICT if reasons else 0
@@ -364,6 +373,20 @@ def run_catalogs(root: Path, arguments) -> int:
     if check.returncode == VERDICT:
         print(f"catalogs: merging {arguments.head} would leave a stale find on {arguments.base}")
     return check.returncode if check.returncode in (0, VERDICT) else 1
+
+
+def run_unclassified(root: Path, arguments) -> int:
+    ledger = root / "tests" / "common" / "mutation" / "ledger.py"
+    result = subprocess.run([sys.executable, "-B", str(ledger), "unclassified", "--branch", arguments.branch], cwd=root,
+                            capture_output=True, text=True, encoding="utf-8")
+    print(result.stdout, end="")
+    print(result.stderr, end="", file=sys.stderr)
+    # The ledger's 1 is also what Python exits with when the ledger itself breaks; only then is there an error text.
+    if result.returncode == 1 and not result.stderr:
+        return VERDICT
+    if result.returncode:
+        print(f"unclassified: {arguments.branch} could not be judged", file=sys.stderr)
+    return 1 if result.returncode else 0
 
 
 def run_cold_store(root: Path, arguments) -> int:
@@ -401,6 +424,9 @@ def main(argv=None) -> int:
     catalogs.add_argument("--base", default="origin/master")
     catalogs.add_argument("--head", required=True)
     catalogs.set_defaults(run=run_catalogs)
+    results = commands.add_parser("unclassified")
+    results.add_argument("--branch", required=True, help="the pull request's branch, as its card's worktree names it")
+    results.set_defaults(run=run_unclassified)
     cold = commands.add_parser("cold-store")
     cold.add_argument("batches", nargs="+", metavar="batch")
     cold.set_defaults(run=run_cold_store)

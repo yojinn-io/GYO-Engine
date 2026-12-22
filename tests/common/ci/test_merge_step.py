@@ -249,6 +249,43 @@ class ColdStoreTests(unittest.TestCase):
         self.assertEqual("move v8-x v8-y", (repo.root / "called").read_text())
 
 
+class UnclassifiedTests(unittest.TestCase):
+    """What the mutation ledger says of the pull request's branch, its exit code read as a verdict or an error."""
+
+    def unclassified(self, ledger):
+        with TemporaryDirectory() as name:
+            root = Path(name)
+            if ledger is not None:
+                (root / "tests" / "common" / "mutation").mkdir(parents=True)
+                (root / "tests" / "common" / "mutation" / "ledger.py").write_text("import sys\n" + ledger, "utf-8")
+            output, errors = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                code = merge_step.main(["--root", str(root), "unclassified", "--branch", "claude/card"])
+            return code, output.getvalue(), errors.getvalue()
+
+    def test_a_branch_with_every_result_classified_passes_and_its_name_is_handed_on(self):
+        code, output, _ = self.unclassified("print(*sys.argv[1:])\n")
+        self.assertEqual((0, "unclassified --branch claude/card\n"), (code, output))
+
+    def test_a_result_without_a_classification_is_a_verdict_and_is_shown(self):
+        code, output, _ = self.unclassified("print('x.json m-1: survived')\nsys.exit(1)\n")
+        self.assertEqual(merge_step.VERDICT, code)
+        self.assertIn("x.json m-1: survived\n", output)
+
+    def test_a_branch_without_a_ledger_is_neither_a_pass_nor_a_verdict(self):
+        code, output, errors = self.unclassified("print('nothing to judge')\nsys.exit(2)\n")
+        self.assertEqual(1, code)
+        self.assertIn("nothing to judge\n", output)
+        self.assertIn("claude/card", errors)
+
+    def test_a_ledger_that_breaks_is_an_error_not_a_verdict(self):
+        # Python itself exits 1 on an uncaught error, the ledger's own code for a result left to classify.
+        for ledger in ("raise RuntimeError('broken')\n", None):
+            with self.subTest(ledger=ledger):
+                code, _, errors = self.unclassified(ledger)
+                self.assertEqual(1, code)
+                self.assertNotEqual("", errors)
+
 
 class CatalogsTests(unittest.TestCase):
     """Whether every catalog entry's find is there once in the tree the merge would make (card-flow 5.2)."""
