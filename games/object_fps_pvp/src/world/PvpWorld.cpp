@@ -2441,7 +2441,8 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         asDead.mounts.front().after = {LeaveOnRequestSystem{}, TakeHandInsSystem{}, SeatHandedInSystem{}, SettleRoundsSystem{}};
         r.AddSystem<&LeaveAsDead>(std::move(asDead));
         K::SystemOptions expire = FrameSystem("ExpireVacantSeats", update, N::OnServer());
-        expire.mounts.front().after = {SeatPlayersSystem{}};
+        // After the settlement: a seat not held at all would else be given up before what its player took out is settled.
+        expire.mounts.front().after = {SeatPlayersSystem{}, SettleRoundsSystem{}};
         r.AddSystem<&ExpireVacantSeats>(std::move(expire));
         K::SystemOptions endLeg = FrameSystem(std::string(EndLegSystem::kName), update, N::OnServer());
         endLeg.mounts.front().before = {SettleRoundsSystem{}};

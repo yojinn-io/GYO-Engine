@@ -1948,8 +1948,8 @@
     "game-flow-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "            if (origin->room != 0) gateway->Ask(\"leave\", LeaveRequest(origin->room, RandomHex(16)));\n",
-   "replace": "",
+   "find": "            LeaveRoom(*origin, gateway);\n            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
+   "replace": "            request->next = ScreenChange{.screen = Screen::Lobby, .status = \"撤退しました\"};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: gateway: the lobby lists*",
    "expect": "pvp-gw-leave-sent"
@@ -16603,7 +16603,7 @@
     "pvp-extraction-loop declaration 5.1 J9"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (origin->screen == Screen::SoloGame) static_cast<void>(gateway->Update(real->elapsed));\n",
+   "find": "    if (origin->screen == Screen::SoloGame && origin->afterMulti) static_cast<void>(gateway->Update(real->elapsed));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: survival: out*",
@@ -16616,21 +16616,21 @@
     "pvp-extraction-loop declaration 5.1 J9"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.\n    if (origin->room != 0) gateway->Ask(\"leave\", LeaveRequest(origin->room, RandomHex(16)));\n",
+   "find": "    // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.\n    LeaveRoom(*origin, gateway);\n",
    "replace": "    // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: survival: out*",
    "expect": "pvp\\-extract\\-survival\\-leave\\]"
   },
   {
-   "id": "pvp-extract-survival-unwritten-goes-on",
-   "what": "a settlement that was not written goes on to the safehouse all the same",
+   "id": "pvp-extract-survival-unwritten-leaves-room",
+   "what": "the room is left though the settlement was not written",
    "guards": [
     "pvp-extraction-loop declaration 5.1 J9"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (!written || !home) {",
-   "replace": "    if (!home) {",
+   "replace": "    if (!written) LeaveRoom(*origin, gateway);\n    if (!written || !home) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: survival: a settlement that cannot be written*",
    "expect": "pvp\\-extract\\-survival\\-unwritten"
@@ -16655,7 +16655,7 @@
     "pvp-extraction-loop declaration 5.1 J11"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": ".afterMulti = origin.screen == Screen::MultiGame || origin.afterMulti}",
+   "find": ".afterMulti = EntranceOf(origin) == Screen::Lobby}",
    "replace": ".afterMulti = false}",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: extraction: survival: from the safehouse*",
@@ -16696,6 +16696,32 @@
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
    "find": "            state.vacant.erase(away);\n            if (seats->seats) seats->seats->Unhold(end->userId);\n",
    "replace": "            state.vacant.erase(away);\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: keep seat: a player that extracts in the very frame*",
+   "expect": "pvp\\-extract\\-line\\-dropped"
+  },
+  {
+   "id": "pvp-extract-survival-leave-any-game",
+   "what": "every single player's game sends what the lobby left waiting",
+   "guards": [
+    "pvp-extraction-loop declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": " && origin->afterMulti) static_cast<void>(gateway->Update",
+   "replace": ") static_cast<void>(gateway->Update",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: survival: a single player's own game*",
+   "expect": "pvp\\-extract\\-survival\\-leave\\-only"
+  },
+  {
+   "id": "pvp-extract-line-dropped-expires",
+   "what": "a seat not kept is given up before what its player took out is settled",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J12a"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        expire.mounts.front().after = {SeatPlayersSystem{}, SettleRoundsSystem{}};",
+   "replace": "        expire.mounts.front().after = {SeatPlayersSystem{}};\n        expire.mounts.front().before = {SettleRoundsSystem{}};",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: a player that extracts in the very frame*",
    "expect": "pvp\\-extract\\-line\\-dropped"

@@ -3021,13 +3021,12 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
             }
         }
         const bool solo = origin.screen == Screen::SoloGame;
-        const bool toRoom = solo && !origin.afterMulti;
         PrepareDepartureView(world, DepartureViewSetup{.projection = C::Projection{perspective},
                                                        .clear = kSky,
                                                        .playback = {.stopsOnPause = solo,
                                                                     .submitter = port != nullptr ? &port->submitter : nullptr,
                                                                     .presentation = options.content->presentation},
-                                                       .nextDocument = std::string(toRoom ? SoloRoomDocument() : LobbyDocument()),
+                                                       .nextDocument = std::string(EntranceOf(origin) == Screen::SoloRoom ? SoloRoomDocument() : LobbyDocument()),
                                                        .timelines = std::move(cutscenes)});
         // The HUD camera: 2D, after the world camera, clears nothing, sees the HUD layer only.
         C::OrthographicProjection flat = C::OrthographicProjection::Default2d();

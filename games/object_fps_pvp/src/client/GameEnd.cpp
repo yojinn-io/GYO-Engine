@@ -181,11 +181,16 @@ SoloWay SoloWayOf(const GameOrigin& origin) {
     return AtHome(origin) ? SoloWay::Back : SoloWay::Withdraw;
 }
 
-// Where the single player's game was entered from: the lobby after a multiplayer game, else its room, on the same
-// expedition.
+// Back to where the game was entered from (EntranceOf): the lobby, or the single player's room on the same expedition.
 ScreenChange BackToEntrance(const GameOrigin& origin, std::string status) {
-    if (origin.screen == Screen::MultiGame || origin.afterMulti) return ScreenChange{.screen = Screen::Lobby, .status = std::move(status)};
+    if (EntranceOf(origin) == Screen::Lobby) return ScreenChange{.screen = Screen::Lobby, .status = std::move(status)};
     return ScreenChange{.screen = Screen::SoloRoom, .status = std::move(status), .expedition = origin.expedition};
+}
+
+// The player stops being a member of the Gateway's room it played in (none: nothing). Only asked here: the call goes on in
+// the next screen, which the GatewayClient is carried to.
+void LeaveRoom(const GameOrigin& origin, K::ResMut<GatewayClient>& gateway) {
+    if (origin.room != 0) gateway->Ask("leave", LeaveRequest(origin.room, RandomHex(16)));
 }
 
 // Where the player goes, as a single player, after a game: the leg given, its save read again when it takes the carried
@@ -198,7 +203,7 @@ ScreenChange GoOnAlone(const GameOrigin& origin, const std::optional<std::size_t
     const PW::ExpeditionContent::Leg& next = expedition->legs[*leg];
     auto entered = EnterSoloGame({.screen = Screen::SoloGame, .arena = game.arenas[next.arena].id, .expedition = expedition->id,
                                   .stage = game.rules.stages[next.stage].id, .leg = *leg,
-                                  .afterMulti = origin.screen == Screen::MultiGame || origin.afterMulti},
+                                  .afterMulti = EntranceOf(origin) == Screen::Lobby},
                                  SoloTakesCarried(game, next.stage), origin.savePath);
     if (!entered) return BackToEntrance(origin, WithNote(std::move(status), SaveText(entered.error())));
     entered->round = std::move(round);
@@ -232,7 +237,7 @@ K::SystemResult Evacuate(K::MessageReader<Ui::UiAction> actions, K::Res<GameOrig
             }
             // The player leaves the room too (it gives no connect any more: a later game is a new room). The call
             // goes on in the lobby, which the GatewayClient is carried to.
-            if (origin->room != 0) gateway->Ask("leave", LeaveRequest(origin->room, RandomHex(16)));
+            LeaveRoom(*origin, gateway);
             request->next = ScreenChange{.screen = Screen::Lobby, .status = "撤退しました"};
             continue;
         }
@@ -310,7 +315,7 @@ K::SystemResult LeaveByMenu(K::MessageReader<Ui::UiAction> actions, K::Res<GameO
     }
     const LeaveState& asked = leave.Read();
     if (sim->left || now - asked.firstSent >= SecondsOf(origin->reconnect.leaveWait)) {
-        if (origin->room != 0) gateway->Ask("leave", LeaveRequest(origin->room, RandomHex(16)));
+        LeaveRoom(*origin, gateway);
         request->next = ScreenChange{.screen = origin->room != 0 ? Screen::Lobby : Screen::Menu, .status = "この対戦を離れました"};
         return {};
     }
@@ -462,18 +467,19 @@ K::SystemResult WriteOutcome(K::Res<GameOrigin> origin, K::Res<ClientView> sim, 
         return {};
     }
     // The call goes on in the safehouse (SendGatewayCalls), which the GatewayClient is carried to.
-    if (origin->room != 0) gateway->Ask("leave", LeaveRequest(origin->room, RandomHex(16)));
+    LeaveRoom(*origin, gateway);
     RoundSummary round{.title = failed ? "撤離できませんでした" : "撤離しました", .items = written->carried, .deaths = deaths->count, .record = "記録しました"};
     std::string status = RoundStatus(round);
     request->next = GoOnAlone(*origin, home, std::move(status), std::move(round));
     return {};
 }
 
-// Frame World, single player: the calls to the Gateway a multiplayer game left behind (the leave of its room) go on: the
-// GatewayClient is carried from screen to screen, but sends and hears only while a screen updates it. Nobody waits for an
-// answer here: a Gateway that is slow or away changes nothing of the game.
+// Frame World, a single player come from a multiplayer game: the call that game left behind (the leave of its room) goes on:
+// the GatewayClient is carried from screen to screen, but sends and hears only while a screen updates it. Nobody waits for an
+// answer here: a Gateway that is slow or away changes nothing of the game. No other single player's game sends: what the
+// lobby still had waiting (a room to make) would be done with nobody there to hear it.
 K::SystemResult SendGatewayCalls(K::Res<GameOrigin> origin, K::Res<WT::RealTime> real, K::ResMut<GatewayClient> gateway) {
-    if (origin->screen == Screen::SoloGame) static_cast<void>(gateway->Update(real->elapsed));
+    if (origin->screen == Screen::SoloGame && origin->afterMulti) static_cast<void>(gateway->Update(real->elapsed));
     return {};
 }
 
@@ -644,7 +650,7 @@ std::string MismatchText(const PW::ContentMismatch& mismatch) {
 std::string SoloWayOut(const GameOrigin& origin) {
     switch (SoloWayOf(origin)) {
     case SoloWay::GiveUp: return "撤離せずに戻る";
-    case SoloWay::Back: return origin.afterMulti ? "ロビーに戻る" : "部屋に戻る";
+    case SoloWay::Back: return EntranceOf(origin) == Screen::Lobby ? "ロビーに戻る" : "部屋に戻る";
     case SoloWay::Withdraw: break;
     }
     return "撤退する";

@@ -79,7 +79,7 @@
 //                                   (the connection closes)
 //                    EndSoloLeg     single player: the Solo World's leg ended (its LegEnd: every player set off at a
 //                                   deploy gate) settles the game as Evacuate does and goes on to the expedition's next
-//                                   leg, or back to the room after the last
+//                                   leg, or back to the room (the lobby, as above) after the last
 //                    EndSoloRound   single player: its round is over (world::RoundOver): extracted, what it carries is
 //                                   written into the save; failed, only the record; then the next leg, or the
 //                                   safehouse, where the box says what came of it (client/RoundPage.hpp)
@@ -99,7 +99,8 @@
 //                                   added, the entry cleared, in one write; then the room left and the expedition's
 //                                   safehouse as a single player, where the box says what came of it (pvp-extraction-loop
 //                                   declaration 2.4); an expedition without one, or a write that failed: the lobby
-//                    SendGatewayCalls single player: the calls a multiplayer game left behind (the room's leave) go on
+//                    SendGatewayCalls single player come from a multiplayer game: the call it left behind (the room's leave)
+//                                   goes on
 //   Main/Last        WriteDeathsOnLeave a game left otherwise: its deaths into the record (one write, the rest as it is)
 //
 // The pictures are drawn by "Render" (render_world, camera_render, sprite_render, mesh_render and sdl_gpu). The

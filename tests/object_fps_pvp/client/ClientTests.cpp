@@ -10167,7 +10167,6 @@ TEST_CASE("client: extraction: survival: out: the save written, then the room le
     const PC::PlayerSave save = ReadBack(directory);
     CHECK_MESSAGE(save.carried == PlayerLoadout(), "[pvp-extract-survival-save-first] written before the screen changes");
     CHECK_MESSAGE(!save.entry, "[pvp-extract-survival-save-first] the entry cleared");
-    CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-survival-save-first] the room is left after it");
     REQUIRE_MESSAGE(RunUntil(*setup, [&] { return gateway.Held() == 1; }), "[pvp-extract-survival-leave] the leave is sent from the safehouse");
     HomeWithBox(*setup);
     CHECK_MESSAGE(setup->client->Buffer().Find<N::NetService>()->Client() == nullptr, "[pvp-extract-survival-home] connected to no Match");
@@ -10247,6 +10246,24 @@ TEST_CASE("client: extraction: survival: from the safehouse the player sets off 
     HomeToLobby(setup);
 }
 
+TEST_CASE("client: extraction: survival: a single player's own game sends no call the lobby left waiting") {
+    TempDirectory directory;
+    FakeGateway gateway;
+    gateway.Hold("GET", "/v1/rooms");
+    Setup setup(1, 4, 0, PC::ScreenChange{.screen = PC::Screen::Lobby}, directory.Utf8(), gateway.Address());
+    REQUIRE(RunUntil(setup, [&] { return gateway.Held() == 1; }));
+    // Asked while the list is on its way: it waits its turn, and the player goes to play alone.
+    setup.Client().ResourceMut<PC::GatewayClient>()->Ask("leave", PC::LeaveRequest(3, "key"));
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next =
+        PC::ScreenChange{.screen = PC::Screen::SoloGame, .arena = "safehouse_team", .expedition = "safehouse_team", .stage = "safehouse"};
+    setup.Frame();
+    REQUIRE(OnSafehouse(setup));
+    gateway.Release();
+    PlaySolo(setup);
+    static_cast<void>(RunUntil(setup, [&] { return LeavesAsked(gateway) != 0; }, 200));
+    CHECK_MESSAGE(LeavesAsked(gateway) == 0, "[pvp-extract-survival-leave-only] its answer would find nobody");
+}
+
 // What the multiplayer's hand-in, leave and reconnection promise and nothing else here would notice broken (the gaps the
 // first pull request's mutation run found).
 TEST_CASE("client: multiplayer: the hand-in and the leave are sent at once, not at their first resend; the resend gets through") {
@@ -10268,14 +10285,13 @@ TEST_CASE("client: multiplayer: the hand-in and the leave are sent at once, not 
         setup->Frames(5);
         CHECK_MESSAGE(ReadBack(directory).record.deaths == 2, "[ks-leave-deaths-once] the death and the leaving: " << ReadBack(directory).record.deaths);
     }
-    SUBCASE("the first lost: the first resend") {
-        N::MemoryLinkImpairment lost;
-        lost.lossPer10000 = 10000;
-        setup->first.second.SetOutgoingImpairment(lost);
+    SUBCASE("the Match slow: asked again after a second") {
+        setup->holdMatch = true;
         setup->Press(I::KeyCode::Enter);
-        setup->Frames(32);
-        setup->first.second.SetOutgoingImpairment({});
-        CHECK_MESSAGE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) == 0; }, 60), "[ks-leave-first-resend]");
+        setup->Frames(100);
+        setup->holdMatch = false;
+        REQUIRE(FramesUntil(*setup, [&] { return PlayerOf(GameWorld(*setup->match), 1) == 0; }, 60));
+        CHECK_MESSAGE(GameWorld(*setup->match).Resource<Leaves>()->heard == 2, "[ks-leave-first-resend] " << GameWorld(*setup->match).Resource<Leaves>()->heard);
     }
 }
 

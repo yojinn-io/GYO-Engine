@@ -47,4 +47,10 @@ struct GameOrigin final {
     ScreenChange afterStart;
 };
 
+// Where the game was entered from, and a single player's way out leads: the lobby (a multiplayer game, or a single player's
+// after one), or the single player's room.
+[[nodiscard]] inline Screen EntranceOf(const GameOrigin& origin) {
+    return origin.screen == Screen::MultiGame || origin.afterMulti ? Screen::Lobby : Screen::SoloRoom;
+}
+
 } // namespace object_fps_pvp::client

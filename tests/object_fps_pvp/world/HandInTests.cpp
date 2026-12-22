@@ -880,7 +880,10 @@ TEST_CASE("world: keep seat: EndRound for a player in its vacant seat: it depart
 }
 
 TEST_CASE("world: keep seat: a player that extracts in the very frame its connection ends is settled: its user comes back for what it took out") {
-    HandInSession session(1);
+    std::optional<double> hold;
+    SUBCASE("a seat kept until the game ends") {}
+    SUBCASE("a seat not kept at all") { hold = 0.0; }
+    HandInSession session(1, HandInMatch(), hold);
     const K::EntityId player = SeatUser(session, 0, 1, 182);
     K::World& match = session.Match();
     match.Insert(player, PW::RoundOver{PW::RoundResult::Extracted, TickOf(match)});
