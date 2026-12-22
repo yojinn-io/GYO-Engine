@@ -4,7 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <map>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <string>
@@ -49,7 +51,7 @@ struct FreedBy final {
 RecastError Invalid(std::string message) { return RecastError(RecastErrorCode::InvalidRequest, std::move(message)); }
 
 RecastError Failed(const LastError& context, const char* step) {
-    return RecastError(RecastErrorCode::BuildFailed, context.Text().empty() ? std::string("out of memory") : context.Text(), step);
+    return RecastError(RecastErrorCode::BuildFailed, context.Text().empty() ? std::string("out of memory, or more than Recast has numbers for") : context.Text(), step);
 }
 
 bool Within(const CellBox& box, const CellBox& volume) {
@@ -65,27 +67,84 @@ std::int64_t Turn(const Math::Vec3i a, const Math::Vec3i b, const Math::Vec3i c)
     return std::int64_t{b.x - a.x} * (c.z - a.z) - std::int64_t{b.z - a.z} * (c.x - a.x);
 }
 
+// Calls visit(x, z, span) for every span.
+template <class Visit>
+void ForEachSpan(const rcCompactHeightfield& compact, const Visit& visit) {
+    for (int z = 0; z < compact.height; ++z) {
+        for (int x = 0; x < compact.width; ++x) {
+            const rcCompactCell& cell = compact.cells[x + z * compact.width];
+            for (std::uint32_t i = cell.index; i < cell.index + cell.count; ++i) visit(x, z, i);
+        }
+    }
+}
+
+// The span connected to this one in one of Recast's four directions.
+std::optional<std::uint32_t> Beside(const rcCompactHeightfield& compact, const int x, const int z, const std::uint32_t span,
+                                    const int direction) {
+    const int connection = rcGetCon(compact.spans[span], direction);
+    if (connection == RC_NOT_CONNECTED) return std::nullopt;
+    const int beside = x + rcGetDirOffsetX(direction) + (z + rcGetDirOffsetY(direction)) * compact.width;
+    return compact.cells[beside].index + static_cast<std::uint32_t>(connection);
+}
+
+// Whether rcBuildRegionsMonotone can take this many regions. It looks at neither of its limits and goes outside its
+// arrays past them: a row's runs of connected cells, on every storey, against the longer side in cells, and the regions
+// against 16 bits. It numbers them row by row: a run goes on with the number of the run before it
+// when the two touch each other only, and gets a new one otherwise, which is what is counted here.
+bool MonotoneFits(const rcCompactHeightfield& compact) {
+    constexpr std::uint32_t kNone = 0;
+    constexpr std::uint32_t kMany = ~std::uint32_t{0};
+    std::vector<std::uint32_t> runOf(static_cast<std::size_t>(compact.spanCount), kNone);
+    // By run, from 1: the only one it touches in the row before, and in the row after.
+    std::vector<std::uint32_t> before{kNone};
+    std::vector<std::uint32_t> after{kNone};
+    const auto touch = [](std::uint32_t& only, const std::uint32_t run) { only = only == kNone || only == run ? run : kMany; };
+    const auto rowLimit = static_cast<std::size_t>(std::max(compact.width, compact.height));
+    int row = -1;
+    std::size_t rowStart = 0;
+    bool rowsFit = true;
+    ForEachSpan(compact, [&](const int x, const int z, const std::uint32_t i) {
+        if (compact.areas[i] == RC_NULL_AREA) return;
+        if (z != row) rowStart = before.size();
+        row = z;
+        const auto left = Beside(compact, x, z, i, 0);
+        std::uint32_t run = left ? runOf[*left] : kNone;
+        if (run == kNone) {
+            run = static_cast<std::uint32_t>(before.size());
+            before.push_back(kNone);
+            after.push_back(kNone);
+            rowsFit = rowsFit && before.size() - rowStart < rowLimit;
+        }
+        runOf[i] = run;
+        const auto behind = Beside(compact, x, z, i, 3);
+        if (!behind || runOf[*behind] == kNone) return;
+        touch(before[run], runOf[*behind]);
+        touch(after[runOf[*behind]], run);
+    });
+    std::size_t numbers = 1;
+    for (std::size_t run = 1; run < before.size(); ++run) {
+        const std::uint32_t only = before[run];
+        if (only == kNone || only == kMany || after[only] != run) ++numbers;
+    }
+    return rowsFit && numbers < RC_BORDER_REG;
+}
+
 // Gives every region an area id none of its neighbours has. Recast keeps the whole outline only where the area
 // changes (simplifyContour); between regions of one area it draws a straight line from corner to corner, which can cut
-// across cells that are not walkable. False when a region has more neighbours than there are ids.
+// across cells that are not walkable. False when a region has more neighbours than there are ids, or when there were so
+// many regions that Recast took some for its border's and left them out of its count.
 bool DistinguishNeighbours(rcCompactHeightfield& compact) {
+    if (std::any_of(compact.spans, compact.spans + compact.spanCount,
+                    [&compact](const rcCompactSpan& span) { return span.reg > compact.maxRegions; })) {
+        return false;
+    }
     std::vector<std::set<unsigned short>> neighbours(std::size_t{compact.maxRegions} + 1);
-    const auto forEachSpan = [&compact](const auto& visit) {
-        for (int z = 0; z < compact.height; ++z) {
-            for (int x = 0; x < compact.width; ++x) {
-                const rcCompactCell& cell = compact.cells[x + z * compact.width];
-                for (std::uint32_t i = cell.index; i < cell.index + cell.count; ++i) visit(x, z, i);
-            }
-        }
-    };
-    forEachSpan([&](const int x, const int z, const std::uint32_t i) {
+    ForEachSpan(compact, [&](const int x, const int z, const std::uint32_t i) {
         for (int direction = 0; direction < 4; ++direction) {
-            const int connection = rcGetCon(compact.spans[i], direction);
-            if (connection == RC_NOT_CONNECTED) continue;
-            const rcCompactCell& beside =
-                compact.cells[x + rcGetDirOffsetX(direction) + (z + rcGetDirOffsetY(direction)) * compact.width];
-            const unsigned short other = compact.spans[beside.index + static_cast<unsigned>(connection)].reg;
-            if (other != compact.spans[i].reg) neighbours[compact.spans[i].reg].insert(other);
+            const auto beside = Beside(compact, x, z, i, direction);
+            if (beside && compact.spans[*beside].reg != compact.spans[i].reg) {
+                neighbours[compact.spans[i].reg].insert(compact.spans[*beside].reg);
+            }
         }
     });
     // Region 0 is what no region has, area 0 what is not walkable.
@@ -98,7 +157,7 @@ bool DistinguishNeighbours(rcCompactHeightfield& compact) {
         if (area > RC_WALKABLE_AREA) return false;
         areas[region] = area;
     }
-    forEachSpan([&](int, int, const std::uint32_t i) { compact.areas[i] = areas[compact.spans[i].reg]; });
+    ForEachSpan(compact, [&](int, int, const std::uint32_t i) { compact.areas[i] = areas[compact.spans[i].reg]; });
     return true;
 }
 
@@ -170,20 +229,15 @@ std::optional<CellBox> WhereNotTheCells(const rcCompactHeightfield& compact, con
         CellBox bounds;
     };
     std::vector<Region> regions(std::size_t{compact.maxRegions} + 1);
-    for (int z = 0; z < compact.height; ++z) {
-        for (int x = 0; x < compact.width; ++x) {
-            const rcCompactCell& cell = compact.cells[x + z * compact.width];
-            for (std::uint32_t i = cell.index; i < cell.index + cell.count; ++i) {
-                Region& region = regions[compact.spans[i].reg];
-                const Math::Vec3i low{x, compact.spans[i].y, z};
-                const Math::Vec3i high = low + Math::Vec3i{1, 1, 1};
-                if (region.cells++ == 0) region.bounds = {low, high};
-                CellBox& bounds = region.bounds;
-                bounds.minimum = {std::min(bounds.minimum.x, low.x), std::min(bounds.minimum.y, low.y), std::min(bounds.minimum.z, low.z)};
-                bounds.maximum = {std::max(bounds.maximum.x, high.x), std::max(bounds.maximum.y, high.y), std::max(bounds.maximum.z, high.z)};
-            }
-        }
-    }
+    ForEachSpan(compact, [&](const int x, const int z, const std::uint32_t i) {
+        Region& region = regions[compact.spans[i].reg];
+        const Math::Vec3i low{x, compact.spans[i].y, z};
+        const Math::Vec3i high = low + Math::Vec3i{1, 1, 1};
+        if (region.cells++ == 0) region.bounds = {low, high};
+        CellBox& bounds = region.bounds;
+        bounds.minimum = {std::min(bounds.minimum.x, low.x), std::min(bounds.minimum.y, low.y), std::min(bounds.minimum.z, low.z)};
+        bounds.maximum = {std::max(bounds.maximum.x, high.x), std::max(bounds.maximum.y, high.y), std::max(bounds.maximum.z, high.z)};
+    });
     for (int p = 0; p < mesh.npolys; ++p) {
         const std::vector<Math::Vec3i> corners = CornersOf(mesh, p);
         for (std::size_t i = 1; i + 1 < corners.size(); ++i) {
@@ -199,6 +253,45 @@ std::optional<CellBox> WhereNotTheCells(const rcCompactHeightfield& compact, con
     return std::nullopt;
 }
 
+// Two connected cells that no way over the polygons joins. Recast gives two regions one corner only when they put it at
+// nearly the same height (addVertex); where they do not, there is no side in common and a path would end there.
+std::optional<CellBox> WhereParted(const rcCompactHeightfield& compact, const rcPolyMesh& mesh, const WalkableSurface& surface) {
+    constexpr std::size_t kNone = ~std::size_t{0};
+    std::vector<std::size_t> joined(surface.polygons.size());
+    std::iota(joined.begin(), joined.end(), std::size_t{0});
+    const auto group = [&joined](std::size_t polygon) {
+        while (joined[polygon] != polygon) polygon = joined[polygon] = joined[joined[polygon]];
+        return polygon;
+    };
+    std::vector<std::size_t> polygonOf(std::size_t{compact.maxRegions} + 1, kNone);
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> sides;
+    for (std::size_t p = 0; p < surface.polygons.size(); ++p) {
+        polygonOf[mesh.regs[p]] = p;
+        const auto& polygon = surface.polygons[p];
+        for (std::size_t i = 0; i < polygon.size(); ++i) {
+            const std::uint32_t next = polygon[(i + 1) % polygon.size()];
+            sides.emplace(std::pair{polygon[i], next}, p);
+            if (const auto other = sides.find({next, polygon[i]}); other != sides.end()) joined[group(p)] = group(other->second);
+        }
+    }
+    std::optional<CellBox> parted;
+    ForEachSpan(compact, [&](const int x, const int z, const std::uint32_t i) {
+        for (int direction = 0; direction < 4 && !parted; ++direction) {
+            const auto beside = Beside(compact, x, z, i, direction);
+            if (!beside || compact.spans[i].reg == 0 || compact.spans[*beside].reg == 0) continue;
+            // A region without a polygon, a single cell, counts as part of the first one beside it.
+            std::size_t& here = polygonOf[compact.spans[i].reg];
+            std::size_t& there = polygonOf[compact.spans[*beside].reg];
+            if (here == kNone) here = there;
+            if (there == kNone) there = here;
+            if (here == kNone || group(here) == group(there)) continue;
+            const std::int32_t floor = compact.spans[i].y;
+            parted = CellBox{{x, floor, z}, {x + 1, floor + 1, z + 1}};
+        }
+    });
+    return parted;
+}
+
 enum class Regions : std::uint8_t { Watershed, Monotone };
 
 // The walkable cells into polygons, or why not. Changes the regions and areas of compact.
@@ -207,6 +300,9 @@ RecastResult<WalkableSurface> Cut(rcCompactHeightfield& compact, const Regions w
     const auto failed = [&context](const char* step) { return Base::Err(Failed(context, step)); };
     // Small regions stay (a small floor is a floor) and join a neighbour up to this many cells, Recast's own default.
     constexpr int kMergeRegionCells = 20 * 20;
+    if (way == Regions::Monotone && !MonotoneFits(compact)) {
+        return Base::Err(RecastError(RecastErrorCode::BuildFailed, "too many regions", "regions"));
+    }
     const bool cut = way == Regions::Watershed
                          ? rcBuildDistanceField(&context, compact) && rcBuildRegions(&context, compact, 0, 0, kMergeRegionCells)
                          : rcBuildRegionsMonotone(&context, compact, 0, 0, kMergeRegionCells);
@@ -247,6 +343,10 @@ RecastResult<WalkableSurface> Cut(rcCompactHeightfield& compact, const Regions w
         }
         if (area < 0) std::reverse(polygon.begin(), polygon.end());
         surface.polygons.push_back(std::move(polygon));
+    }
+    if (const auto where = WhereParted(compact, *mesh, surface)) {
+        return Base::Err(RecastError(RecastErrorCode::BuildFailed, "connected cells are parted", "polygons",
+                                     CellBox{where->minimum + origin, where->maximum + origin}));
     }
     return surface;
 }

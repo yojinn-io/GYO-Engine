@@ -29,6 +29,32 @@
    "expect": "surface\\.has_value\\(\\)"
   },
   {
+   "id": "recast-monotone-limits",
+   "what": "Recast's monotone regions are asked for past the limits it does not check",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "    return rowsFit && numbers < RC_BORDER_REG;",
+   "replace": "    return rowsFit || numbers > 0;",
+   "target": "gyo_recast_tests",
+   "cases": "surface: more *",
+   "expect": "(REQUIRE_FALSE|SIGSEGV|SIGBUS|SIGABRT)"
+  },
+  {
+   "id": "recast-parted-unchecked",
+   "what": "connected cells no way over the polygons joins are given as a surface",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (const auto where = WhereParted(compact, *mesh, surface)) {",
+   "replace": "if (const std::optional<CellBox> where = (void(&WhereParted), std::nullopt)) {",
+   "target": "gyo_recast_tests",
+   "cases": "surface: on worlds as fine*",
+   "expect": "PolygonParts"
+  },
+  {
    "id": "recast-polygons-unchecked",
    "what": "polygons that are not the cells are given as if they were, unless Recast warned",
    "guards": [

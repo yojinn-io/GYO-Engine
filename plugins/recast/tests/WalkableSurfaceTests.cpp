@@ -122,6 +122,66 @@ void CheckExact(const Built& built, const std::int32_t maxStep) {
     CheckPolygons(built);
 }
 
+// How many parts of more than one cell the kept cells make, going from cell to cell where the body has room for the step.
+std::size_t CellParts(const Built& built, const std::vector<CellBox>& solids, const WalkableBody& body) {
+    const auto ceiling = [&solids](const Vec3i cell) {
+        std::int32_t lowest = kMaxSurfaceHeight;
+        for (const CellBox& solid : solids) {
+            const bool over = solid.minimum.x <= cell.x && cell.x < solid.maximum.x && solid.minimum.z <= cell.z && cell.z < solid.maximum.z;
+            if (over && solid.minimum.y >= cell.y) lowest = std::min(lowest, solid.minimum.y);
+        }
+        return lowest;
+    };
+    std::set<std::pair<Column, std::int32_t>> left;
+    for (const auto& [column, floors] : built.kept) {
+        for (const std::int32_t floor : floors) left.insert({column, floor});
+    }
+    std::size_t parts = 0;
+    while (!left.empty()) {
+        std::vector<std::pair<Column, std::int32_t>> found{*left.begin()};
+        left.erase(left.begin());
+        for (std::size_t i = 0; i < found.size(); ++i) {
+            const auto [column, floor] = found[i];
+            for (const Column offset : {Column{1, 0}, Column{-1, 0}, Column{0, 1}, Column{0, -1}}) {
+                const Column beside{column.first + offset.first, column.second + offset.second};
+                for (std::int32_t other = floor - body.maxStep; other <= floor + body.maxStep; ++other) {
+                    if (!left.contains({beside, other})) continue;
+                    const std::int32_t top = std::min(ceiling({column.first, floor, column.second}), ceiling({beside.first, other, beside.second}));
+                    if (top - std::max(floor, other) < body.height) continue;
+                    left.erase({beside, other});
+                    found.push_back({beside, other});
+                }
+            }
+        }
+        if (found.size() > 1) ++parts;
+    }
+    return parts;
+}
+
+// And how many the polygons make, going over the sides they share.
+std::size_t PolygonParts(const WalkableSurface& surface) {
+    std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> sides;
+    const auto next = [](const auto& polygon, const std::size_t i) { return polygon[(i + 1) % polygon.size()]; };
+    for (std::size_t p = 0; p < surface.polygons.size(); ++p) {
+        for (std::size_t i = 0; i < surface.polygons[p].size(); ++i) sides[{surface.polygons[p][i], next(surface.polygons[p], i)}] = p;
+    }
+    std::set<std::size_t> left;
+    for (std::size_t p = 0; p < surface.polygons.size(); ++p) left.insert(p);
+    std::size_t parts = 0;
+    for (; !left.empty(); ++parts) {
+        std::vector<std::size_t> found{*left.begin()};
+        left.erase(left.begin());
+        for (std::size_t f = 0; f < found.size(); ++f) {
+            const auto polygon = surface.polygons[found[f]];
+            for (std::size_t i = 0; i < polygon.size(); ++i) {
+                const auto beside = sides.find({next(polygon, i), polygon[i]});
+                if (beside != sides.end() && left.erase(beside->second) == 1) found.push_back(beside->second);
+            }
+        }
+    }
+    return parts;
+}
+
 // A floor of side cells with its top at 0, and room above.
 CellBox Floor(const std::int32_t side) { return {{0, -16, 0}, {side, 0, side}}; }
 CellBox Volume(const std::int32_t side) { return {{0, -16, 0}, {side, 64, side}}; }
@@ -316,6 +376,7 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
         CheckPolygons(built);
         const std::int64_t missing = 2 * ConnectedCells(built, body.maxStep) - DoubleArea(built.surface);
         CHECK(missing >= 0);
+        if (missing == 0) CHECK(PolygonParts(built.surface) == CellParts(built, solids, body));
         cells += ConnectedCells(built, body.maxStep);
         lost += missing / 2;
         Count(shapes, built, solids, body, side);
@@ -332,6 +393,19 @@ TEST_CASE("surface: on worlds as fine as a cell it is the cells kept, or refused
     CHECK(shapes.corners > kWorlds);
     CHECK(shapes.lowCeilings > kWorlds);
     CHECK(shapes.narrows > kWorlds);
+}
+
+// More pillars than Recast has numbers for regions, in a volume it does take.
+TEST_CASE("surface: more detail than Recast can number is refused") {
+    constexpr std::int32_t kPillars = 190;
+    constexpr std::int32_t kSide = 6 * kPillars + 6;
+    std::vector<CellBox> solids{Floor(kSide)};
+    for (std::int32_t z = 0; z < kPillars; ++z) {
+        for (std::int32_t x = 0; x < kPillars; ++x) solids.push_back({{6 * x + 5, 0, 6 * z + 5}, {6 * x + 6, 30, 6 * z + 6}});
+    }
+    const auto surface = BuildWalkableSurface({Volume(kSide), solids, {1, 20, 8}, {}});
+    REQUIRE_FALSE(surface.has_value());
+    CHECK(surface.error().code == RecastErrorCode::BuildFailed);
 }
 
 TEST_CASE("surface: what it does not take is refused") {
