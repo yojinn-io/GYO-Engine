@@ -56,13 +56,13 @@
   },
   {
    "id": "pvp-head-multiplier-ignored",
-   "what": "a head hit deals the body's damage",
+   "what": "a part's share of the damage is ignored: a head hit deals the body's damage",
    "guards": [
     "port-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/sim/CombatRules.cpp",
-   "find": "case HitPart::Head: permille = target.headPermille; break;",
-   "replace": "case HitPart::Head: permille = target.bodyPermille; break;",
+   "find": "weapon.shotDamage} * part.permille / 1000;",
+   "replace": "weapon.shotDamage};",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP combat rules: the damage*",
    "expect": "the damage of each part"
@@ -244,8 +244,8 @@
     "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "            status = \"倒されました。まもなく復活します\";\n        }\n",
-   "replace": "            status = \"倒されました。まもなく復活します\";\n        } else if (!controls->controls.Captured()) {\n            status = \"クリックで操作開始\";\n        }\n",
+   "find": "        if (combat->life == sim::LifeState::Dead) status = present::DeadText(rules->tables.death);\n",
+   "replace": "        if (combat->life == sim::LifeState::Dead) status = present::DeadText(rules->tables.death);\n        else if (!controls->controls.Captured()) status = \"クリックで操作開始\";\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a window without the focus when the loading screen goes*",
    "expect": "pvp\\-enter\\-no\\-hint"
@@ -344,13 +344,13 @@
   },
   {
    "id": "pvp-bone-part-ignored",
-   "what": "every bone's shape counts as the body",
+   "what": "every bone's shape counts as the first part, the body",
    "guards": [
     "port-declaration 4 (segment 3)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "nearest = sim::PlayerHitCandidate{target, hit->t, shape.part};",
-   "replace": "nearest = sim::PlayerHitCandidate{target, hit->t, sim::HitPart::Body};",
+   "find": "candidates.push_back(sim::PlayerHitCandidate{target, met->distance, met->part});",
+   "replace": "candidates.push_back(sim::PlayerHitCandidate{target, met->distance, sim::HitPart{1}});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: with the bones*",
    "expect": "each deal their part"
@@ -925,7 +925,7 @@
    "guards": [
     "start-to-loading-declaration 6"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "reason = from.room != 0 && sim->endCause == N::DisconnectReason::HandshakeTimeout",
    "replace": "reason = false && sim->endCause == N::DisconnectReason::HandshakeTimeout",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -1674,7 +1674,7 @@
    "guards": [
     "game-flow-declaration 4 (segment 1)"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    request->next = ScreenChange{.screen = Screen::Lobby, .status = std::move(reason)};",
    "replace": "    static_cast<void>(reason);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -1779,7 +1779,7 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            request->next = ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, .expedition = chosen.id, .stage = chosen.stage,\n                                        .carried = std::move(carried)};\n",
+   "find": "            request->next = std::move(*game);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
@@ -1857,8 +1857,8 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n",
-   "replace": "    save.record.games = 1;\n    save.record.deaths += deaths;\n",
+   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n    save.carried.assign(now",
+   "replace": "    save.record.games = 1;\n    save.record.deaths += deaths;\n    save.carried.assign(now",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
    "expect": "pvp-solo-games"
@@ -1947,7 +1947,7 @@
    "guards": [
     "game-flow-declaration 4 (segment 3)"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "            if (origin->room != 0) gateway->Ask(\"leave\", LeaveRequest(origin->room, RandomHex(16)));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -2208,8 +2208,8 @@
     "game-flow-declaration 4 (segment 5)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (!departing && GameShows(*readiness, *sim)) {\n        page->Request(GamePage::Playing);\n        return {};",
-   "replace": "    if (!departing && GameShows(*readiness, *sim)) {\n        return {};",
+   "find": "        page->Request(returned->round ? GamePage::Round : GamePage::Playing);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the loading screen covers*",
    "expect": "pvp-loading-gone"
@@ -2260,8 +2260,8 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, ",
-   "replace": "ScreenChange{.screen = Screen::SoloGame, ",
+   "find": "EnterSoloGame({.screen = Screen::SoloGame, .arena = chosen.arena, ",
+   "replace": "EnterSoloGame({.screen = Screen::SoloGame, ",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
    "expect": "pvp-solo-map"
@@ -2285,9 +2285,9 @@
    "guards": [
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": ".status = WithNote(\"中止しました\", entry->problem), .expedition = origin->expedition};",
-   "replace": ".status = WithNote(\"中止しました\", entry->problem)};",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    return ScreenChange{.screen = Screen::SoloRoom, .status = std::move(status), .expedition = origin.expedition};",
+   "replace": "    return ScreenChange{.screen = Screen::SoloRoom, .status = std::move(status)};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
    "expect": "pvp-solo-map-kept"
@@ -2624,7 +2624,7 @@
    "guards": [
     "big-map declaration 15.3, 15.6"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "replace": "request->next = GameAgainOn(from, std::string{}, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -3052,8 +3052,8 @@
    "id": "pvp-marker-no-head",
    "what": "a head hit shows the body's marker",
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "shot->part == sim::HitPart::Head, now)) h.marked = *shot;",
-   "replace": "false, now)) h.marked = *shot;",
+   "find": "shot->target != 0, critical(*shot), now)) h.marked = *shot;",
+   "replace": "shot->target != 0, critical(*shot) && false, now)) h.marked = *shot;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own shot that hits*",
    "expect": "pvp-hit-marker-head",
@@ -3448,7 +3448,7 @@
    "guards": [
     "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "replace": "request->next = GameAgainOn(from, leg.arena, std::string{}, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -3577,13 +3577,13 @@
   },
   {
    "id": "pvp-character-digest-no-leg-permille",
-   "what": "the character digest leaves the leg's share out (the combat rules' part permilles moved to the character's health: v8-arch-gyo2-inventory-i1)",
+   "what": "the character digest leaves the parts' shares out",
    "guards": [
     "inventory-i1-declaration 4"
    ],
    "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
-   "find": "    HashValue(h, v.legPermille);",
-   "replace": "    (void)v.legPermille;",
+   "find": "    HashValue(h, v.permille);",
+   "replace": "    (void)v.permille;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character digest follows each health*",
    "expect": "pvp\\-character\\-digest\\-health"
@@ -3623,7 +3623,7 @@
     "mode-config-declaration 3.3 (design review S5)",
     "map-is-map-declaration 2.3"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    } else if (const PW::ContentMismatch& mismatch = sim->mismatch; mismatch.kind != PW::MismatchKind::None) {",
    "replace": "    } else if (const PW::ContentMismatch& mismatch = sim->mismatch; false) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -4902,13 +4902,13 @@
   },
   {
    "id": "pvp-character-version-unchecked",
-   "what": "a character file of version 1, 3, 4 or 5 loads",
+   "what": "a character file of version 1, 3, 4, 5, 6 or 7 loads",
    "guards": [
     "arena-rules-split-declaration 6.3 (design review S1)",
     "movement-split-declaration 6.4"
    ],
    "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
-   "find": "\"version\") != 6) throw std::runtime_error(\"character.json: unsupported version\");",
+   "find": "\"version\") != 8) throw std::runtime_error(\"character.json: unsupported version\");",
    "replace": "\"version\") < 1) throw std::runtime_error(\"character.json: unsupported version\");",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the character's body is read*",
@@ -6076,7 +6076,7 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    combat.respawnTick = now + sim::TicksFor(death.respawnSeconds, stepNanos);",
+   "find": "    combat.respawnTick = now + sim::TicksFor(death.afterSeconds, stepNanos);",
    "replace": "    combat.respawnTick = now + sim::TicksFor(3.0, stepNanos);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot deals the target's share*",
@@ -6090,7 +6090,7 @@
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
    "find": "        PlayerCombat fresh = FreshCombat(FinalCharacterStats(view, id), lives);",
-   "replace": "        PlayerCombat fresh = FreshCombat(sim::CharacterStats{100'000, 2000, 1000, 750}, lives);",
+   "replace": "        PlayerCombat fresh = FreshCombat(sim::CharacterStats{100'000}, lives);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot deals the target's share*",
    "expect": "pvp\\-final\\-maximum\\-hp"
@@ -6102,8 +6102,8 @@
     "inventory-i1-declaration 7.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "record.damage = sim::ShotDamage(weapon->rules, FinalCharacterStats(view, target), outcome.part, targetCombat.Read().hp);",
-   "replace": "record.damage = sim::ShotDamage(weapon->rules, sim::CharacterStats{100'000, 2000, 1000, 750}, outcome.part, targetCombat.Read().hp);",
+   "find": "const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon->rules, *part));",
+   "replace": "const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon->rules, sim::BodyPart{.name = \"body\", .permille = 1000}));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: a shot deals the target's share*",
    "expect": "pvp\\-final\\-target\\-permille"
@@ -6766,8 +6766,8 @@
     "overhead-ui-followup-declaration 3.1"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now)) h.marked = *shot;",
-   "replace": "    if (shot != nullptr) {\n        h.marker.Observe(shot->tick, shot->target != 0, shot->part == sim::HitPart::Head, now);\n        h.marked = *shot;\n    }",
+   "find": "    if (shot != nullptr && h.marker.Observe(shot->tick, shot->target != 0, critical(*shot), now)) h.marked = *shot;",
+   "replace": "    if (shot != nullptr) {\n        h.marker.Observe(shot->tick, shot->target != 0, critical(*shot), now);\n        h.marked = *shot;\n    }",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: an own shot that kills*",
    "expect": "pvp-kill-marker-rapid-fire"
@@ -7155,7 +7155,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (sim->refused.empty()) {",
    "replace": "    if (!sim->refused.empty()) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7182,8 +7182,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            auto save = ReadSave(room.savePath);\n",
-   "replace": "            auto save = ReadSave(room.savePath);\n            if (!save) save = PlayerSave{};\n",
+   "find": "    auto save = ReadSave(savePath);\n",
+   "replace": "    auto save = ReadSave(savePath);\n    if (!save) save = PlayerSave{};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: a save that does not read keeps the player in the room*",
    "expect": "sv-solo-unreadable-stays"
@@ -7195,8 +7195,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "                carried = std::move(save->carried);",
-   "replace": "                carried.clear();",
+   "find": "    game.carried = std::move(save->carried);",
+   "replace": "    game.carried.clear();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the save's carried list is the player's*",
    "expect": "sv-solo-entry"
@@ -7403,8 +7403,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        Depart(player, held, despawn);\n        state.byPeer.erase(peer);",
-   "replace": "        state.byPeer.erase(peer);",
+   "find": "            Depart(player, held, despawn);\n        }\n        state.byPeer.erase(peer);",
+   "replace": "        }\n        state.byPeer.erase(peer);",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: hand-in: EndRound settles the player*",
    "expect": "sv-settle-removes"
@@ -7428,7 +7428,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "        if (!sim->connected || !sim->mismatch.same) return {};",
    "replace": "        if (!sim->connected) return {};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7441,7 +7441,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "            const auto changed = RewriteSave(origin->savePath, [&written](PlayerSave& now) { now.entry = written; });",
    "replace": "            const auto changed = RewriteSave(origin->savePath, [](PlayerSave&) {});",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7454,7 +7454,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "        state->lastSent = now;\n        ++state->sends;",
    "replace": "        state->lastSent = now;",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7467,7 +7467,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (now - asked.firstSent >= SecondsOf(origin->handIn.giveUp)) {",
    "replace": "    if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7480,7 +7480,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "        LeaveGame(request.Get(), \"記録を書けません: \" + SaveText(written.error()));",
    "replace": "        static_cast<void>(written);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7493,7 +7493,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    const auto written = RewriteSave(origin->savePath, [count](PlayerSave& save) { save.record.deaths += count; });",
    "replace": "    static_cast<void>(count);\n    const auto written = ReadSave(origin->savePath);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7506,7 +7506,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "[count](PlayerSave& save) { save.record.deaths += count; }",
    "replace": "[count](PlayerSave& save) { save.record.deaths += count; save.stash.clear(); }",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7519,7 +7519,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "replace": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, std::nullopt, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7779,7 +7779,7 @@
     "save-loadout-declaration 17.11"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            DepartVacant(state, *seats, end->userId, held, despawn);\n            continue;",
+   "find": "            DepartVacant(state, *seats, end->userId, end->result, held, despawn);\n            continue;",
    "replace": "            continue;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: EndRound for a player in its vacant seat*",
@@ -7978,7 +7978,7 @@
     "disconnect-keep-seat-declaration 4.3",
     "save-loadout-declaration 17.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (!hold || origin->resume->spent + real->elapsed < SecondsOf(*hold)) return {};",
    "replace": "    if (origin->resume->spent + real->elapsed < SecondsOf(hold.value_or(0.0))) return {};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -7992,7 +7992,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "SaveEntry written{entry.Read().request, sim->matchId, origin->user, EntryAddress{}, origin->holdSeconds, false};",
    "replace": "SaveEntry written{entry.Read().request, sim->matchId, origin->user, EntryAddress{}, 0.0, false};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8006,7 +8006,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "EntryInSave(from, handIn.Read()) && sim->endCause == N::DisconnectReason::Timeout",
    "replace": "EntryInSave(from, handIn.Read()) && sim->endCause != N::DisconnectReason::Refused",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8020,7 +8020,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "if (from.screen == Screen::MultiGame && EntryInSave(from, handIn.Read()) && sim->endCause",
    "replace": "if (false && EntryInSave(from, handIn.Read()) && sim->endCause",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8034,7 +8034,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "request->next = ResumeChange(*origin, asked, entry.Read(), *deaths, now, \"Match から受け取りの返事がありません\");",
    "replace": "LeaveGame(request.Get(), \"Match から受け取りの返事がありません\");",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8048,7 +8048,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": ".deaths = deaths.count, .deathSeen = deaths.respawnSeen, .resume = ResumeOf(origin, state, elapsed)};",
    "replace": ".deaths = 0, .deathSeen = deaths.respawnSeen, .resume = ResumeOf(origin, state, elapsed)};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8062,7 +8062,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "const bool sameMatch = save->entry->match == sim->matchId;",
    "replace": "const bool sameMatch = true;",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8076,7 +8076,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "if (JudgeAttemptEnd(*sim->endCause, sim->endDetail) == ResumeVerdict::Ended) {",
    "replace": "if (false) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8090,7 +8090,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (!hold || origin->resume->spent + real->elapsed < SecondsOf(*hold)) return {};",
    "replace": "    if (true) return {};",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8284,7 +8284,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "        change.status = WithNote(std::move(change.status), \"死亡数を記録できません: \" + SaveText(written.error()));",
    "replace": "        static_cast<void>(change);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8297,7 +8297,7 @@
    "guards": [
     "save-loadout-declaration 8.2"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    entry->stashed = stashed.has_value();",
    "replace": "    entry->stashed = true;",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8367,7 +8367,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "                    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n                    continue;\n",
    "replace": "                    if (auto bindings = roots.GetMut<Ui::UiBindings>(kOverlay)) bindings->Set(\"leave_status\", leave.Read().problem);\n",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -8381,7 +8381,7 @@
     "disconnect-keep-seat-declaration 9.2",
     "save-loadout-declaration 17.11"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "if (sim->left || now - asked.firstSent >= SecondsOf(origin->reconnect.leaveWait)) {",
    "replace": "if (true) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9816,8 +9816,8 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            if (chosen.soloTakesCarried) {",
-   "replace": "            if (true) {",
+   "find": "    if (!takesCarried) return game;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a single player*",
    "expect": "pvp-train-solo-reads"
@@ -9828,9 +9828,9 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (!origin.takesCarried) return what + \"（死亡 \"",
-   "replace": "    if (false) return what + \"（死亡 \"",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (!origin.takesCarried) return round;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a single player*",
    "expect": "pvp-train-solo-writes"
@@ -9841,7 +9841,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (origin->screen != Screen::MultiGame || !origin->takesCarried || request.Read().next || state.Read().settled || state.Read().answered ||",
    "replace": "    if (origin->screen != Screen::MultiGame || request.Read().next || state.Read().settled || state.Read().answered ||",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9854,7 +9854,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (origin->screen != Screen::MultiGame || !origin->takesCarried || !next || next->screen == Screen::MultiGame ||",
    "replace": "    if (origin->screen != Screen::MultiGame || !next || next->screen == Screen::MultiGame ||",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9867,7 +9867,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, leg.stage, *entry, *deaths, handIn.Read(), real->elapsed);",
    "replace": "request->next = GameAgainOn(from, leg.arena, leg.teamRules, std::string{}, *entry, *deaths, handIn.Read(), real->elapsed);",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9894,7 +9894,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "            entry->items = save->carried;\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9907,7 +9907,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "            if (EntryInSave(*origin, *handIn) || (!origin->takesCarried && sim->connected)) {",
    "replace": "            if (EntryInSave(*origin, *handIn)) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9920,7 +9920,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "            // A stage that takes nothing writes nothing: the leave is only asked.\n            if (origin->takesCarried) {",
    "replace": "            // A stage that takes nothing writes nothing: the leave is only asked.\n            if (true) {",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -9933,7 +9933,7 @@
    "guards": [
     "safehouse-phase1-declaration 2.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    if (!origin->takesCarried) {\n        LeaveGame(request.Get(), \"対戦が終わりました。記録しません\");",
    "replace": "    if (false) {\n        LeaveGame(request.Get(), \"対戦が終わりました。記録しません\");",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -10077,8 +10077,8 @@
     "unarmed-punch-declaration 9.8"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            record.damage = sim::ShotDamage(weapon->rules, FinalCharacterStats(view, target), outcome.part, targetCombat.Read().hp);",
-   "replace": "            record.damage = sim::ShotDamage(weapon->rules, FinalCharacterStats(view, target), outcome.part, targetCombat.Read().hp) *\n                            (1U + ShotClipOf(*motions.Get<Owner>(shooter), *players.Get<PlayerCombat>(shooter)) % 2U);",
+   "find": "            const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon->rules, *part));",
+   "replace": "            const sim::Hurting hurt = sim::Hurt(before, &*part, sim::ShotDamage(weapon->rules, *part) *\n                                                (1U + ShotClipOf(*motions.Get<Owner>(shooter), *players.Get<PlayerCombat>(shooter)) % 2U));",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: the shot's clip picks an animation only*",
    "expect": "pvp\\-shot\\-clip\\-only"
@@ -11204,8 +11204,8 @@
     "safehouse-phase1 declaration S1-f"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "    for (const std::uint64_t user : users) ends.Send(EndRound{user});",
-   "replace": "    for (const std::uint64_t user : users) ends.Send(EndRound{user + 1000});",
+   "find": "ends.Send(EndRound{user, result});",
+   "replace": "ends.Send(EndRound{user + 1000, result});",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: deploy: one of two*",
    "expect": "pvp-safe-deploy-ends"
@@ -11229,9 +11229,9 @@
    "guards": [
     "safehouse-phase1 declaration S1-g"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (origin->screen != Screen::SoloGame || request.Read().next) return {};\n    request->next = ScreenChange{.screen = Screen::SoloRoom,",
-   "replace": "    if (origin->screen != Screen::SoloGame || true || request.Read().next) return {};\n    request->next = ScreenChange{.screen = Screen::SoloRoom,",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (origin->screen != Screen::SoloGame || request.Read().next) return {};\n    std::string status",
+   "replace": "    if (origin->screen != Screen::SoloGame || true || request.Read().next) return {};\n    std::string status",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: a single player*",
    "expect": "pvp-safe-client-solo-deploy"
@@ -11399,8 +11399,8 @@
     "cutscene product-deploy-shot declaration J4, J23"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (together ? everyone : goes(id, owner)) users.insert(owner.userId);",
-   "replace": "            if (leg->ended && (together ? everyone : goes(id, owner))) users.insert(owner.userId);",
+   "find": "            if (together ? everyone : goes(id, owner)) users.emplace(",
+   "replace": "            if (leg->ended && (together ? everyone : goes(id, owner))) users.emplace(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: departure: each: the one who uses*",
    "expect": "pvp-depart-each-alone"
@@ -12154,9 +12154,9 @@
     "cutscene product-deploy-shot declaration J6",
     "cutscene product-deploy-shot declaration revision 3, section 8.5"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "{EvacuateSystem{}, TrackDepartureSystem{}}, {DepartureReady()}));",
-   "replace": "{EvacuateSystem{}, TrackDepartureSystem{}}, {DepartureOver()}));",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "{EvacuateSystem{}, TrackDepartureSystem{}, EndSoloRoundSystem{}}, {DepartureReady()}));",
+   "replace": "{EvacuateSystem{}, TrackDepartureSystem{}, EndSoloRoundSystem{}}, {DepartureOver()}));",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: departure cutscene: a single player: played to its end*",
    "expect": "pvp-depart-ready-when"
@@ -12358,8 +12358,8 @@
     "revision 3, section 5.2"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (together ? everyone : goes(id, owner)) users.insert(owner.userId);",
-   "replace": "            if (everyone) users.insert(owner.userId);",
+   "find": "            if (together ? everyone : goes(id, owner)) users.emplace(",
+   "replace": "            if (everyone) users.emplace(",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: departure: each: of two set off*",
    "expect": "pvp-depart-each-own-ready"
@@ -12852,16 +12852,16 @@
   },
   {
    "id": "pvp-profile-hit-part-swapped",
-   "what": "a head hit plays the body's hit and the rest the head's",
+   "what": "the hit played is not the struck part's",
    "guards": [
     "animation-profile-declaration 6.1 (M3)"
    ],
    "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
-   "find": "values.hit = input.hitPart == HitPart::Head ? ActionHit::Head : ActionHit::Body;",
-   "replace": "values.hit = input.hitPart == HitPart::Head ? ActionHit::Body : ActionHit::Head;",
+   "find": "values.hit = input.hitPart;",
+   "replace": "values.hit = input.hitPart == HitPart{2} ? HitPart{1} : HitPart{2};",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP animation: each action of this life*",
-   "expect": "ActionHit::Head"
+   "expect": "kHead"
   },
   {
    "id": "pvp-profile-reload-blocked-by-hit",
@@ -12871,7 +12871,7 @@
    ],
    "file": "games/object_fps_pvp/src/sim/PlayerAnimation.cpp",
    "find": "    values.reloading = Reloading(input);",
-   "replace": "    values.reloading = Reloading(input) && values.hit == ActionHit::None;",
+   "replace": "    values.reloading = Reloading(input) && values.hit == HitPart::None;",
    "target": "gyo_object_fps_pvp_logic_tests",
    "cases": "PvP animation: each action of this life*",
    "expect": "reloading\\.reloading|hit\\.reloading"
@@ -14160,8 +14160,8 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (next.Read().due || !leg->ended || !everyone) return {};\n",
-   "replace": "        if (next.Read().due || !leg->ended) return {};\n",
+   "find": "        if (!next.Read().due && leg->ended && everyone) {\n",
+   "replace": "        if (!next.Read().due && leg->ended) {\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: a gate with a leg after it*",
    "expect": "pvp-legs-ready-wait"
@@ -14173,8 +14173,8 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        if (next.Read().due || !leg->ended || !everyone) return {};\n",
-   "replace": "        if (next.Read().due || going == 0) return {};\n",
+   "find": "        if (!next.Read().due && leg->ended && everyone) {\n",
+   "replace": "        if (!next.Read().due && going != 0) {\n",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: a gate with a leg after it*",
    "expect": "pvp-legs-each-wait"
@@ -14212,7 +14212,7 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        for (const auto& [user, seat] : seated->vacant) ends.Send(EndRound{user});\n",
+   "find": "            for (const auto& [user, seat] : seated->vacant) users.emplace(user, RoundResult::Extracted);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: the match plays the next leg*",
@@ -14225,8 +14225,8 @@
     "safehouse-phase2-declaration 3.4"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "            if (!seated->vacant.contains(owner.userId)) connected.insert(owner.userId);\n",
-   "replace": "            connected.insert(owner.userId);\n",
+   "find": "!seated->vacant.contains(owner.userId) && !users.contains(owner.userId)",
+   "replace": "!users.contains(owner.userId)",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs: the match plays the next leg*",
    "expect": "pvp-legs-expect-connected"
@@ -14237,7 +14237,7 @@
    "guards": [
     "safehouse-phase2-declaration 3.4"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "    ScreenChange change{.screen = Screen::MultiGame, .connect = from.connect, .room = from.room, .arena = arena, .teamRules = teamRules,\n",
    "replace": "    ScreenChange change{.screen = Screen::MultiGame, .connect = from.connect ? std::optional<N::NetConnectTarget>(N::NetConnectTarget{from.connect->server, from.connect->userId, [&] { auto token = from.connect->token; token.push_back(std::byte{0x5a}); return token; }()}) : std::nullopt, .room = from.room, .arena = arena, .teamRules = teamRules,\n",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -14250,7 +14250,7 @@
    "guards": [
     "safehouse-phase2-declaration 3.4"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "        if (Installs(*from.game, leg.arena, leg.teamRules, leg.stage)) {\n",
    "replace": "        if (false) {\n",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -14263,7 +14263,7 @@
    "guards": [
     "safehouse-phase2-declaration 3.4"
    ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
    "find": "                        .expedition = from.expedition, .stage = stage, .entry = std::move(entry)};\n",
    "replace": "                        .expedition = from.expedition, .stage = stage};\n",
    "target": "gyo_object_fps_pvp_client_tests",
@@ -14719,8 +14719,8 @@
     "inventory-i4-death declaration 4.8 (revision 6, correction 1)"
    ],
    "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
-   "find": "        asDead.mounts.front().before = {SettleRoundsSystem{}};\n        r.AddSystem<&LeaveAsDead>(std::move(asDead));",
-   "replace": "        asDead.mounts.front().before = {SettleRoundsSystem{}};",
+   "find": "        r.AddSystem<&LeaveAsDead>(std::move(asDead));",
+   "replace": "        (void)asDead;",
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: keep seat: refusing to come back where the death rules leave a corpse*",
    "expect": "pvp-i4death-refuse"
@@ -16114,6 +16114,487 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs a Client World told of a replacement before*",
    "expect": "pvp\\-legs\\-notice\\-first"
+  },
+  {
+   "id": "pvp-extract-point-walled-in",
+   "what": "an extraction point of the shipped raid stands where nobody can walk",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J1"
+   ],
+   "file": "assets/object_fps_pvp/scenes/kiriyu_extraction_250m.json",
+   "find": "\"at\": [103.0, 11.5, 104.0]",
+   "replace": "\"at\": [103.0, 40.0, 104.0]",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the shipped raid*",
+   "expect": "pvp\\-extract\\-walk"
+  },
+  {
+   "id": "pvp-extract-use-ignored",
+   "what": "using an extraction point does nothing",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J2"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundEnd.cpp",
+   "find": "        if (out.insert(used->actor).second) commands.Insert(",
+   "replace": "        if (false) commands.Insert(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: E at a point*",
+   "expect": "pvp\\-extract\\-use"
+  },
+  {
+   "id": "pvp-extract-limit-ignored",
+   "what": "the time limit passes and nobody has failed",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundEnd.cpp",
+   "find": "    const bool late = limit && now >= *limit;",
+   "replace": "    const bool late = false && limit && now >= *limit;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: at the time limit*",
+   "expect": "pvp\\-extract\\-limit"
+  },
+  {
+   "id": "pvp-extract-limit-before-use",
+   "what": "one who uses a point in the last step has failed",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundEnd.cpp",
+   "find": "        if (over.Contains(id) || out.contains(id)) return;",
+   "replace": "        if (over.Contains(id)) return;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: at the time limit*",
+   "expect": "pvp\\-extract\\-limit\\-last\\-step"
+  },
+  {
+   "id": "pvp-extract-death-at-once",
+   "what": "a death ends the round without its seconds",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundEnd.cpp",
+   "find": " && now >= combat.respawnTick;",
+   "replace": ";",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: where a death ends the round*",
+   "expect": "pvp\\-extract\\-death\\-seconds"
+  },
+  {
+   "id": "pvp-extract-failed-takes-out",
+   "what": "a failed round is settled with what the player carried",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3, J4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (!failed) out.items = CarriedOf(*rules, held, items, states, player);",
+   "replace": "        out.items = CarriedOf(*rules, held, items, states, player);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a failed round*",
+   "expect": "pvp\\-extract\\-failed\\-empty"
+  },
+  {
+   "id": "pvp-extract-raid-limit-short",
+   "what": "the shipped raid ends after a minute",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J5"
+   ],
+   "file": "assets/object_fps_pvp/rules/time_limit_raid.json",
+   "find": "900",
+   "replace": "60",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the shipped raid ends*",
+   "expect": "pvp\\-extract\\-raid\\-shipped"
+  },
+  {
+   "id": "pvp-extract-solo-leg-carries-nothing",
+   "what": "the expedition's next leg is entered with nothing",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    entered->round = std::move(round);\n",
+   "replace": "    entered->round = std::move(round);\n    entered->carried.clear();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-extract\\-solo\\-lap"
+  },
+  {
+   "id": "pvp-extract-solo-round-ignored",
+   "what": "a single player's round that is over does not end the game",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": " || !sim->roundOver) return {};",
+   "replace": " || true || !sim->roundOver) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-extract\\-solo\\-home"
+  },
+  {
+   "id": "pvp-extract-solo-failure-empties",
+   "what": "a single player's failed round empties what the save carries",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J7"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    save.record.deaths += deaths;\n}\n\nvoid TakeReceipt",
+   "replace": "    save.record.deaths += deaths;\n    save.carried.clear();\n}\n\nvoid TakeReceipt",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who dies*",
+   "expect": "pvp\\-extract\\-solo\\-kept"
+  },
+  {
+   "id": "pvp-extract-give-up-takes-out",
+   "what": "a single player who gives the raid up keeps what is on the player",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J7"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "PW::RoundResult::Failed, \"撤離せずに戻りました\"",
+   "replace": "PW::RoundResult::Extracted, \"撤離せずに戻りました\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who gives*",
+   "expect": "pvp\\-extract\\-solo\\-kept"
+  },
+  {
+   "id": "pvp-extract-box-empty",
+   "what": "the box does not list what was taken out",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J8"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (settled && result == PW::RoundResult::Extracted) round.items = settled->carried;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-extract\\-box\\-items"
+  },
+  {
+   "id": "pvp-extract-box-page-stays",
+   "what": "the box's list shows its first page whichever page it is on",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J8"
+   ],
+   "file": "games/object_fps_pvp/src/client/RoundPage.cpp",
+   "find": "    const std::size_t first = shown.page * shown.pageRows;",
+   "replace": "    const std::size_t first = 0;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: the box turns*",
+   "expect": "pvp\\-extract\\-box\\-pages"
+  },
+  {
+   "id": "pvp-extract-departed-late",
+   "what": "one that has set off fails at the time limit",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundEnd.cpp",
+   "find": "(late && !departed.Contains(id))",
+   "replace": "late",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: one that has set off*",
+   "expect": "pvp\\-extract\\-limit\\-departed"
+  },
+  {
+   "id": "pvp-extract-late-seated-takes-out",
+   "what": "a player seated after the leg ended takes out what it carries",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "            users.emplace(owner.userId, RoundResult::Failed);",
+   "replace": "            users.emplace(owner.userId, RoundResult::Extracted);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: a player without a departure*",
+   "expect": "pvp\\-extract\\-late\\-seated"
+  },
+  {
+   "id": "pvp-extract-next-leg-expects-gone",
+   "what": "the next leg waits for one whose round ended as the leg moved on",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": " && !users.contains(owner.userId)) connected",
+   "replace": ") connected",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the next leg does not wait*",
+   "expect": "pvp\\-extract\\-next\\-expects"
+  },
+  {
+   "id": "pvp-extract-field-limited",
+   "what": "the shipped field takes the raid's time limit",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J5"
+   ],
+   "file": "assets/object_fps_pvp/stages/field.json",
+   "find": "    \"entry\": \"rules/entry_carried.json\"\n",
+   "replace": "    \"entry\": \"rules/entry_carried.json\",\n    \"time_limit\": \"rules/time_limit_raid.json\"\n",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the shipped raid ends*",
+   "expect": "pvp\\-extract\\-others\\-same"
+  },
+  {
+   "id": "lt-part-by-name",
+   "what": "every hit shape is of the first part, whatever part it names",
+   "guards": [
+    "limb-damage-data-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/world/BodyHits.cpp",
+   "find": "        body->part = shape.part;",
+   "replace": "        body->part = sim::HitPart{1};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hits: a kind without a skeleton*",
+   "expect": "lt\\-part\\-by\\-name"
+  },
+  {
+   "id": "lt-blocks-ignored",
+   "what": "a part that does not block stops the shot as one that does",
+   "guards": [
+    "limb-damage-data-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/BodyHits.cpp",
+   "find": "std::tuple(!part->blocks, hit->t, struck->rank) >= std::tuple(!struck->blocks, at, part->rank)",
+   "replace": "std::tuple(hit->t, struck->rank) >= std::tuple(at, part->rank)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hits: a part that does not block*",
+   "expect": "lt\\-blocks"
+  },
+  {
+   "id": "lt-through-only-before-wall",
+   "what": "a part behind a wall counts",
+   "guards": [
+    "limb-damage-data-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/BodyHits.cpp",
+   "find": "if (!hit || (wall && hit->t >= *wall)) continue;",
+   "replace": "if (!hit) continue;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hits: a part that does not block*",
+   "expect": "lt\\-through\\-only\\-before\\-wall"
+  },
+  {
+   "id": "lt-first-contact",
+   "what": "a body is as far as its struck part, not as where the ray first meets it",
+   "guards": [
+    "limb-damage-data-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/BodyHits.cpp",
+   "find": "        at = hit->t;",
+   "replace": "        at = hit->t;\n        body->distance = at;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hits: a part that does not block*",
+   "expect": "lt\\-first\\-contact"
+  },
+  {
+   "id": "lt-rank-ignored",
+   "what": "of two shapes at one distance the one written first counts, whatever their ranks",
+   "guards": [
+    "limb-damage-data-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/BodyHits.cpp",
+   "find": "std::tuple(!part->blocks, hit->t, struck->rank) >= std::tuple(!struck->blocks, at, part->rank)",
+   "replace": "std::tuple(!part->blocks, hit->t) >= std::tuple(!struck->blocks, at)",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hits: of two shapes met at one distance*",
+   "expect": "lt\\-rank"
+  },
+  {
+   "id": "lt-lethal-without-pool-loads",
+   "what": "a part is lethal without HP of its own, so its end never comes",
+   "guards": [
+    "limb-damage-data-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/src/sim/BodyParts.cpp",
+   "find": "if (part.lethal && !part.maximumHp) throw",
+   "replace": "if (false) throw",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a character whose health or equipment slots the reader refuses does not load; one with other values loads them*",
+   "expect": "is lethal without a maximum_hp"
+  },
+  {
+   "id": "lt-part-blocks-not-default",
+   "what": "a part that does not say so lets a shot through",
+   "guards": [
+    "limb-damage-data-declaration 2.1"
+   ],
+   "file": "games/object_fps_pvp/include/object_fps_pvp/sim/BodyParts.hpp",
+   "find": "bool blocks = true;",
+   "replace": "bool blocks = false;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a part says its name and its share*",
+   "expect": "lt\\-part\\-defaults"
+  },
+  {
+   "id": "lt-pool-not-taken",
+   "what": "a hit takes nothing from the struck part's own HP",
+   "guards": [
+    "limb-damage-data-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/CombatRules.cpp",
+   "find": "hurt.left.partHp -= std::min(amount, before.partHp);",
+   "replace": "(void)before.partHp;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP combat rules: a hurt takes*",
+   "expect": "lt\\-hurt\\-both"
+  },
+  {
+   "id": "lt-lethal-ignored",
+   "what": "a lethal part's end kills no one",
+   "guards": [
+    "limb-damage-data-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/CombatRules.cpp",
+   "find": "if (part->lethal && hurt.left.partHp == 0) hurt.left.hp = 0;",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP combat rules: a hurt takes*",
+   "expect": "lt\\-hurt\\-lethal"
+  },
+  {
+   "id": "lt-pool-hurts-total",
+   "what": "a hit on a part with its own HP takes from that alone",
+   "guards": [
+    "limb-damage-data-declaration 4.2"
+   ],
+   "file": "games/object_fps_pvp/src/sim/CombatRules.cpp",
+   "find": "hurt.left.hp -= hurt.damage;",
+   "replace": "if (part == nullptr || !part->maximumHp) hurt.left.hp -= hurt.damage;",
+   "target": "gyo_object_fps_pvp_logic_tests",
+   "cases": "PvP combat rules: a hurt takes*",
+   "expect": "lt\\-hurt\\-both"
+  },
+  {
+   "id": "lt-respawn-pool-kept",
+   "what": "a new life keeps the parts' HP of the last",
+   "guards": [
+    "limb-damage-data-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "if (std::optional<PartHealth> whole = WholePartHealth(view, id)) parts.Get() = std::move(*whole);",
+   "replace": "(void)parts;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hits: a shot takes from the struck part's own*",
+   "expect": "lt\\-respawn\\-whole"
+  },
+  {
+   "id": "lt-digest-part",
+   "what": "the character digest leaves a part's strong colour out",
+   "guards": [
+    "limb-damage-data-declaration 2.4"
+   ],
+   "file": "games/object_fps_pvp/src/world/ContentHash.cpp",
+   "find": "    HashValue(h, static_cast<std::uint8_t>(v.critical ? 1 : 0));\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character digest follows each health*",
+   "expect": "lt\\-digest\\-part"
+  },
+  {
+   "id": "lt-wire-part-range",
+   "what": "a hit on a part the struck kind does not have shows the strong colour",
+   "guards": [
+    "limb-damage-data-declaration 7"
+   ],
+   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
+   "find": "return part != nullptr && part->critical;",
+   "replace": "return part == nullptr || part->critical;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: an own shot that hits*",
+   "expect": "lt\\-wire\\-part\\-range"
+  },
+  {
+   "id": "lt-entity-mount-yaw",
+   "what": "a shape on the entity does not turn with it",
+   "guards": [
+    "limb-damage-data-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "const Math::Matrix4 entity = Math::Multiply(Math::MakeTranslation(feet), Math::MakeRotationY(yaw));",
+   "replace": "const Math::Matrix4 entity = Math::MakeTranslation(feet);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hits: a kind without a skeleton*",
+   "expect": "lt\\-entity\\-mount\\-yaw"
+  },
+  {
+   "id": "lt-hit-any",
+   "what": "a hit on a part the profile has no value for plays nothing",
+   "guards": [
+    "limb-damage-data-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "std::string_view(part.name) : kAnyPart);",
+   "replace": "std::string_view(part.name) : kNoHit);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: the character's profile picks each layer's rule*",
+   "expect": "lt\\-hit\\-any"
+  },
+  {
+   "id": "lt-box-not-turned",
+   "what": "a box on the entity keeps the World's axes when the entity turns",
+   "guards": [
+    "limb-damage-data-declaration 2.2"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "Math::MakeQuaternionFromAxisAngle(Math::Vec3{0.0F, 1.0F, 0.0F}, yaw)};",
+   "replace": "Math::Quaternion{}};",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hits: a kind without a skeleton*",
+   "expect": "lt\\-box\\-turned"
+  },
+  {
+   "id": "lt-shot-wall-not-told",
+   "what": "JudgeShots does not say where the wall is: a part behind it counts",
+   "guards": [
+    "limb-damage-data-declaration 4.1"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "world ? std::optional<float>(world->distance) : std::nullopt)) {",
+   "replace": "std::nullopt)) {",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hits: a shot in a World goes through*",
+   "expect": "lt\\-shot\\-wall"
+  },
+  {
+   "id": "lt-seated-no-part-health",
+   "what": "a seated player enters without its parts' own HP",
+   "guards": [
+    "limb-damage-data-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    InsertPartHealth(rules, *id, controls);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hits: a seated player of a kind*",
+   "expect": "REQUIRE.*health"
+  },
+  {
+   "id": "lt-local-no-part-health",
+   "what": "a Local World's player enters without its parts' own HP",
+   "guards": [
+    "limb-damage-data-declaration 4.3"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "    InsertPartHealth(*rules, *id, commands);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a Local World's player of a kind*",
+   "expect": "lt\\-local\\-spawn\\-whole"
+  },
+  {
+   "id": "lt-hit-value-unknown",
+   "what": "a hit value of the profile that names no part of the character loads",
+   "guards": [
+    "limb-damage-data-declaration 2.3"
+   ],
+   "file": "games/object_fps_pvp/src/character/CharacterRig.cpp",
+   "find": "value == kNoHit || value == kAnyPart || parts.Named(value) != sim::HitPart::None",
+   "replace": "true",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: a character whose parts and profile disagree*",
+   "expect": "lt\\-hit\\-value"
   },
   {
    "id": "pvp-invui-wield-any-slot",

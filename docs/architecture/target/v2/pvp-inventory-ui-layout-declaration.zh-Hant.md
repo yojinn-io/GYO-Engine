@@ -416,7 +416,7 @@ v8-product-pvp-inventory-ui-layout
 - `character.json` 的格加選填的 `wield`（沒寫就是不能），只有 `primary`、`secondary` 寫 `true`。物品的容器格不能寫，讀取時拒絕。
 - 判斷只有一個函數 `CanWield`：按數字鍵與換槍（`WeaponInSlot`）、進場與重生（`FirstWeaponSlot`）、空手撿槍（`SwitchWeapons`）都用它。
 - 空手時撿到槍、武器格已滿：槍進口袋，手上不變。
-- `character.json` 的版本號先不動。#587 用掉版本 7，它合併、我跟上之後，在同一個 commit 升到 8。在那之前這個分支不能合併。
+- `character.json` 的版本：#587 用掉版本 7；2026-12-23 跟上 master（`b8dec3282`）時，在同一個 merge commit 升到 8。讀取端只收 8，版本 7 不讀（`[pvp-character-version]`）。
 
 ### 11.2 實際要改的既有案例
 
@@ -618,3 +618,13 @@ A 拖到 B 的格
 - 已登記 `rebuild-batch-plan.zh-Hant.md`〈後續小事〉，必須在第 2 個 PR 的整理（R）動工前解決。重現的測試不進測試組，和比較檔一起放在主 checkout 的 `build/evidence/v8-product-pvp-inventory-ui-layout/`（`hand-state-tests.cpp`、`hand-state-red.log`、`pvp-inventory-weapon-draw-comparison.zh-Hant.md`）。
 
 **留到第 2 個 PR**：`MoveCarried` 仍有自己的一段（成環、索引補正、`PlaceIn`），改成整個走 `PlanMove`；`MovePlan::from`／`into` 只剩測試在讀，一併移除。
+
+### 11.10 跟上 master（2026-12-23，`b8dec3282`：#587、#591）
+
+- 衝突三個檔。`mutations.json`：兩邊沒有改到同一條，依 id 三方合併（1251 與 1241 條合成 1288 條）。`ui/pvp_game.json`：依 id 合併，保留這張卡刪掉的舊背包頁，加進撤離的結算框。`InventoryTests`：格子與容器取這張卡的，部位與血量取 master 的。
+- `ClientWorld.cpp` 搬去 `GameEnd.cpp` 的那一段，這張卡沒有改過，自動合併。
+- 和撤離的互動，用臨時測試查過（存在證據目錄 `extraction-inventory-tests.cpp`、`extraction-inventory.log`，不進測試組）：
+  - 背包頁開著時到期限：頁面關掉，回安全屋後出現結算框，存檔的「身上」不變。
+  - 背包頁開著時在撤離點按 E：沒有作用；關掉頁面再按才撤離。按 E 的下一個 frame 就按 Tab，仍會撤離。
+  - 背包頁開著時死亡：頁面先關，再照規則結算。
+  - 結算框開著時按 Tab：沒有作用；關掉後可以開背包。

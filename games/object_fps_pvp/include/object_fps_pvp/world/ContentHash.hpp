@@ -22,6 +22,7 @@
 #include "object_fps_pvp/sim/HarmRules.hpp"
 #include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/TeammateRules.hpp"
+#include "object_fps_pvp/sim/TimeLimitRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 
 #include "engine/kernel/Hash.hpp"
@@ -55,6 +56,7 @@ void HashValue(GYO::Kernel::Hasher& h, const SeatRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const HarmRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const TeammateRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const DepartureRules& v);
+void HashValue(GYO::Kernel::Hasher& h, const TimeLimitRules& v);
 void HashValue(GYO::Kernel::Hasher& h, const CharacterStats& v);
 void HashValue(GYO::Kernel::Hasher& h, const EquipmentSlot& v);
 void HashValue(GYO::Kernel::Hasher& h, const AnimationRules& v);
@@ -72,8 +74,8 @@ namespace object_fps_pvp::world {
 // The character's digest (the user's decision U1, mode-config declaration 11.7): what the Match judges the shots on
 // and a Client predicts and draws with -- the body model's catalog id, the body (its size), its skeleton (each node's
 // name, parent and rest pose), the clips as retargeted onto it (every key), the upper body's nodes, the animation
-// rules, the scale and anchor to the world, the hit shapes on the bones (hitbox.json), its equipment slots (each one's
-// name and kind, in order) and its base values (health). Left out: the meshes' vertices and the materials, and the
+// rules, the scale and anchor to the world, the hit shapes and the one the name hangs from (hitbox.json), its
+// equipment slots (each one's name and kind, in order), its base values (health) and its parts (each one's row, in order). Left out: the meshes' vertices and the materials, and the
 // third-person weapon's mount (the picture, not the play).
 [[nodiscard]] std::uint64_t CharacterDigest(const character::CharacterRig& character);
 

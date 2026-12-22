@@ -5,7 +5,7 @@
 //   HandInCarried    Client -> Match (net ClientMessage)  this entry's request and the list it carries in
 //   CarriedReceived  Match -> the Client that handed in   the receipt: whether its player was made from that list, and
 //                    (net ServerMessage)                  the entries it refused
-//   CarriedOut       Match -> the player's Client         the settlement: what the player carries out
+//   CarriedOut       Match -> the player's Client         the settlement: how its round ended and what it carries out
 //   EndRound         a World message at the Match         the game or the map's rules end a player's game (SettleRounds)
 //   LeaveMatch       Client -> Match (net ClientMessage)  the player leaves this match (who: the connection's user)
 //   LeftMatch        Match -> the Client that left        the Match let its player depart (LeaveOnRequest)
@@ -18,6 +18,7 @@
 // wire's limits, not the game's numbers.
 
 #include "object_fps_pvp/world/Carried.hpp"
+#include "object_fps_pvp/world/RoundEnd.hpp"
 
 #include "engine/kernel/Kernel.hpp"
 #include "engine/net/Codec.hpp"
@@ -62,21 +63,26 @@ struct CarriedReceived final {
 };
 
 // Match -> the settled player's Client (peer): the request it entered with, the entries the entry refused (as its
-// receipt said: a Client that missed the receipt takes them from here), and what the player carries out.
+// receipt said: a Client that missed the receipt takes them from here), what the player carries out, and how its round
+// ended (a failed one carries out nothing).
 struct CarriedOut final {
     static constexpr bool kInSummary = false;
     K::EntityId peer = 0;
     std::uint64_t request = 0;
     std::vector<RefusedEntry> refused;
     std::vector<CarriedItem> items;
+    RoundResult result = RoundResult::Extracted;
     friend bool operator==(const CarriedOut&, const CarriedOut&) = default;
 };
 
 // The game of the user's player ends now (save-loadout decision G1): written by the game's or the map's rules (EndLeg,
-// once the leg ended: world/PvpWorld.hpp); SettleRounds settles it at the Match.
+// once the leg ended or the player's round is over: world/PvpWorld.hpp); SettleRounds settles it at the Match. Extracted:
+// the player takes out what it carries (setting off from a leg too). Failed: nothing, and what it holds stays as the
+// death rules say (as a player that leaves the match by itself).
 struct EndRound final {
     static constexpr bool kInSummary = false;
     std::uint64_t userId = 0;
+    RoundResult result = RoundResult::Extracted;
 };
 
 // Client -> Match: the player leaves this match for good (the menu's leave; disconnect-keep-seat declaration 4.11). No

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "id": "kiriyu_extraction_250m",
+  "objects": [
+    {"id": 601, "set": "extracts", "data": {"at": [103.0, 11.5, 104.0], "yaw": 0.0, "size": [1.2, 2.4, 1.2], "color": [0.2, 0.8, 0.9]}},
+    {"id": 602, "set": "extracts", "data": {"at": [98.0, 11.5, 205.0], "yaw": 0.0, "size": [1.2, 2.4, 1.2], "color": [0.2, 0.8, 0.9]}}
+  ]
+}

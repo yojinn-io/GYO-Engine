@@ -7,6 +7,7 @@
 #include "object_fps_pvp/world/GroundItems.hpp"
 #include "object_fps_pvp/world/Interaction.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
+#include "object_fps_pvp/world/RoundEnd.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/net/NetModule.hpp"
@@ -17,6 +18,7 @@
 #include "engine/world_time/TimeTypes.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -62,9 +64,19 @@ CorpseShape CorpseShapeOf(const character::CharacterRig* const rig, const sim::B
     Math::Vec3 low{std::numeric_limits<float>::max(), std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
     Math::Vec3 high = low * -1.0F;
     for (const character::HitShape& shape : character::PlaceHitShapes(*rig, character::FinalDeathPose(*rig), Math::Vec3{}, 0.0F)) {
+        // How far it reaches from its ends on each axis: a box turned, the sum of its half edges'.
+        Math::Vec3 reach{shape.radius, shape.radius, shape.radius};
+        if (shape.box) {
+            reach = {};
+            const Math::Vec3& half = shape.box->half;
+            for (const Math::Vec3& edge : {Math::Vec3{half.x, 0.0F, 0.0F}, Math::Vec3{0.0F, half.y, 0.0F}, Math::Vec3{0.0F, 0.0F, half.z}}) {
+                const Math::Vec3 turned = Math::Rotate(shape.box->rotation, edge);
+                reach = reach + Math::Vec3{std::abs(turned.x), std::abs(turned.y), std::abs(turned.z)};
+            }
+        }
         for (const Math::Vec3& end : {shape.a, shape.b}) {
-            low = Math::Vec3{std::min(low.x, end.x - shape.radius), std::min(low.y, end.y - shape.radius), std::min(low.z, end.z - shape.radius)};
-            high = Math::Vec3{std::max(high.x, end.x + shape.radius), std::max(high.y, end.y + shape.radius), std::max(high.z, end.z + shape.radius)};
+            low = Math::Vec3{std::min(low.x, end.x - reach.x), std::min(low.y, end.y - reach.y), std::min(low.z, end.z - reach.z)};
+            high = Math::Vec3{std::max(high.x, end.x + reach.x), std::max(high.y, end.y + reach.y), std::max(high.z, end.z + reach.z)};
         }
     }
     return CorpseShape{(low + high) * 0.5F, (high - low) * 0.5F};
@@ -104,8 +116,9 @@ N::Codec<Corpse> CorpseCodec() {
 // Dead since this tick; a respawn takes a positive time, so none died and came back in one step), by ascending id,
 // leaves what it holds itself on a corpse under its feet. By state, not a message: the fixed step writes none (rollback
 // RB-E8). Its commands apply at the stage's end: MoveItems, later in the step, still sees the items on the dead, whose
-// requests it refuses (NotAlive) and whose items no one else reaches.
-K::SystemResult LeaveCorpses(K::Query<K::Read<PlayerCombat>, K::Read<PlayerBody>, K::Read<Owner>> players, HeldQuery held, ItemQuery items,
+// requests it refuses (NotAlive) and whose items no one else reaches. A player whose round is over (RoundOver) leaves
+// none: it is settled after this frame's steps, and what it carried when it extracted is what it takes out.
+K::SystemResult LeaveCorpses(K::Query<K::Read<PlayerCombat>, K::Read<PlayerBody>, K::Read<Owner>, K::Without<RoundOver>> players, HeldQuery held, ItemQuery items,
                              Walls walls, K::Res<GameRules> rules, K::Res<WT::Tick> tick, CorpseSpawn spawn, CorpseCommands commands) {
     if (rules->tables.death.onDeath != sim::ItemsOnDeath::Corpse) return {};
     const std::uint64_t now = tick->value;

@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 8,
   "model_asset_id": "object_fps_pvp.model.character.player_v20",
   "animation_profile_asset_id": "object_fps_pvp.player.animation_profile",
   "bone_masks_asset_id": "object_fps_pvp.player.bone_masks",
@@ -24,5 +24,12 @@
     { "name": "pocket_5",  "kind": "pocket" },
     { "name": "pocket_6",  "kind": "pocket" }
   ],
-  "health": { "maximum_hp": 100, "part_permille": { "head": 2000, "body": 1000, "leg": 750 } }
+  "health": {
+    "maximum_hp": 100,
+    "parts": [
+      { "name": "body", "permille": 1000, "rank": 2 },
+      { "name": "head", "permille": 2000, "rank": 3, "critical": true },
+      { "name": "leg",  "permille": 750,  "rank": 1 }
+    ]
+  }
 }

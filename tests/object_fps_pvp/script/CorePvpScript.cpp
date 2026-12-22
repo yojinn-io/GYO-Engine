@@ -404,12 +404,8 @@ struct Coverage {
             Note("miss");
             return;
         }
-        switch (shot.part) {
-        case sim::HitPart::Head: Note("head"); break;
-        case sim::HitPart::Body: Note("body"); break;
-        case sim::HitPart::Leg: Note("leg"); break;
-        default: Note("part?"); break;
-        }
+        const sim::BodyPart* part = Shipped()->character->parts.Find(shot.part);
+        Note(part != nullptr ? part->name : "part?");
     }
 };
 

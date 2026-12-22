@@ -71,6 +71,8 @@ struct PlayerCombat final {
     std::uint32_t lives = 1;
     // The tick this life (or this death) began.
     std::uint64_t lifeTick = 0;
+    // The tick the death rules' wait after this death is over (after_death): the player respawns, or its round ends
+    // (world/RoundEnd.hpp).
     std::uint64_t respawnTick = 0;
     // The tick of the last shot this player fired (0: none yet) and the shots fired in all.
     std::uint64_t lastShotTick = 0;
@@ -93,7 +95,8 @@ struct Shootable final {
 };
 
 // The Match's judgement of a player's last shot (written only at the Match): kind Player, target the player hit (the
-// core dealt the damage); kind World, target the Shootable met (0: the floor, or a collider that is not Shootable), no
+// core dealt the damage); part, the number of the struck part in the target's kind (KindOf: only its own list says what
+// the number means); distance, how far the shot first met the target; kind World, target the Shootable met (0: the floor, or a collider that is not Shootable), no
 // damage; kind Miss, target 0.
 struct ShotRecord final {
     std::uint64_t tick = 0;
@@ -105,7 +108,7 @@ struct ShotRecord final {
     friend bool operator==(const ShotRecord&, const ShotRecord&) = default;
 };
 
-// One hit a player took: when, by whom, where.
+// One hit a player took: when, by whom, where (the number of the part in its own kind's list).
 struct Hit final {
     std::uint64_t tick = 0;
     K::EntityId attacker = 0;
@@ -117,6 +120,9 @@ struct Hit final {
 // new life clears them; the net Module sends these changes, not the whole list). The hit feedback, the hit sounds, the
 // kill mark and the animation read it.
 struct HitLog final {
+    // Of the wire's meaning (net's FieldCodec). 2: Hit::part is a number of the struck player's kind's parts, no fixed
+    // head, body and leg (limb-damage-data declaration 7); the bytes are as in 1.
+    static constexpr std::uint32_t kNetVersion = 2;
     std::vector<Hit> hits;
     struct Diff final {
         enum class Op : std::uint8_t { Add, Clear };
@@ -368,6 +374,15 @@ struct Corpse final {
     }
 };
 void HashValue(K::Hasher& h, const Corpse& v);
+
+// What each part of a character has left of its own HP, in milli-points, by the part's number less one (0 too for a part
+// that has none of its own). Only a character of a kind with such a part has it, from its spawn; whole again at its
+// respawn (WholePartHealth). Written only at the authority (JudgeShots, RespawnPlayers).
+struct PartHealth final {
+    std::vector<std::uint32_t> hp;
+    friend bool operator==(const PartHealth&, const PartHealth&) = default;
+};
+void HashValue(K::Hasher& h, const PartHealth& v);
 
 // The match's arena, the rule tables it plays with (world/Rules.hpp: the common rules, the end's and the team rule's) and
 // its character's body, the same at the Match and every Client (a Client World plays only the Match World of its own

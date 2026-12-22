@@ -261,20 +261,21 @@ TEST_CASE("PvP combat rules: the damage of each part") {
     WeaponRules rules;
     rules.shotDamage = 25'000;
     rules.maximumShotDamage = 50'000;
-    const CharacterStats body{100'000, 2000, 1000, 750};
-    CHECK(ShotDamage(rules, body, HitPart::Body, body.maximumHp) == 25'000);
-    CHECK(ShotDamage(rules, body, HitPart::Head, body.maximumHp) == 50'000);
-    CHECK(ShotDamage(rules, body, HitPart::Leg, body.maximumHp) == 18'750);
-    CHECK(ShotDamage(rules, body, HitPart::None, body.maximumHp) == 0);
+    const BodyPart body{.name = "body", .permille = 1000};
+    const BodyPart head{.name = "head", .permille = 2000};
+    const BodyPart leg{.name = "leg", .permille = 750};
+    CHECK(ShotDamage(rules, body) == 25'000);
+    CHECK(ShotDamage(rules, head) == 50'000);
+    CHECK(ShotDamage(rules, leg) == 18'750);
     // At most maximumShotDamage, and at most what the target has left.
-    CharacterStats soft = body;
-    soft.headPermille = 5000;
-    CHECK(ShotDamage(rules, soft, HitPart::Head, body.maximumHp) == rules.maximumShotDamage);
-    CHECK(ShotDamage(rules, body, HitPart::Head, 10'000) == 10'000);
+    BodyPart soft = head;
+    soft.permille = 5000;
+    CHECK(ShotDamage(rules, soft) == rules.maximumShotDamage);
+    CHECK((Hurt({.hp = 10'000}, &head, ShotDamage(rules, head)).damage == 10'000));
     // The part's share is the target's: another target's permille changes the damage, the weapon the same.
-    CharacterStats armoured = body;
-    armoured.bodyPermille = 500;
-    CHECK_MESSAGE(ShotDamage(rules, armoured, HitPart::Body, body.maximumHp) == 12'500, "[pvp-damage-target-permille]");
+    BodyPart armoured = body;
+    armoured.permille = 500;
+    CHECK_MESSAGE(ShotDamage(rules, armoured) == 12'500, "[pvp-damage-target-permille]");
     // Without parts (a target of the scene): the shot damage, at most the maximum and what is left.
     CHECK_MESSAGE(ShotDamage(rules, 100'000) == 25'000, "[pvp-damage-partless]");
     WeaponRules heavy = rules;
@@ -284,6 +285,28 @@ TEST_CASE("PvP combat rules: the damage of each part") {
     CHECK(DisplayPoints(1) == 1);
     CHECK(DisplayPoints(100'000) == 100);
     CHECK(DisplayPoints(75'001) == 76);
+}
+
+TEST_CASE("PvP combat rules: a hurt takes from the HP and from the struck part's own; a lethal part's end takes the rest") {
+    const BodyPart plain{.name = "body", .permille = 1000};
+    const BodyPart tail{.name = "tail", .permille = 1000, .maximumHp = 30'000};
+    BodyPart core = tail;
+    core.lethal = true;
+    // No part (a fall), and a part without HP of its own: the HP alone, never below 0.
+    CHECK_MESSAGE((Hurt({100'000, 0}, nullptr, 40'000).left == HitPoints{60'000, 0}), "[lt-hurt-whole]");
+    CHECK_MESSAGE((Hurt({100'000, 0}, &plain, 40'000).left == HitPoints{60'000, 0}), "[lt-hurt-whole]");
+    CHECK_MESSAGE((Hurt({30'000, 0}, nullptr, 40'000).left == HitPoints{0, 0}), "[lt-hurt-whole] at most what is left");
+    CHECK_MESSAGE((Hurt({30'000, 0}, nullptr, 40'000).damage == 30'000), "[lt-hurt-whole] at most what is left");
+    // A part with its own: both lose the amount.
+    CHECK_MESSAGE((Hurt({100'000, 30'000}, &tail, 20'000).left == HitPoints{80'000, 10'000}), "[lt-hurt-both]");
+    // The part's end: it stays at 0, the character lives on, and later hits there still hurt it.
+    CHECK_MESSAGE((Hurt({80'000, 10'000}, &tail, 20'000).left == HitPoints{60'000, 0}), "[lt-hurt-part-end]");
+    CHECK_MESSAGE((Hurt({60'000, 0}, &tail, 20'000).left == HitPoints{40'000, 0}), "[lt-hurt-part-end]");
+    // A lethal part: the same until its end, which takes the rest; the damage recorded is the amount's alone.
+    CHECK_MESSAGE((Hurt({100'000, 30'000}, &core, 20'000).left == HitPoints{80'000, 10'000}), "[lt-hurt-lethal] not yet");
+    const Hurting last = Hurt({80'000, 10'000}, &core, 20'000);
+    CHECK_MESSAGE((last.left == HitPoints{0, 0}), "[lt-hurt-lethal]");
+    CHECK_MESSAGE(last.damage == 20'000, "[lt-hurt-lethal] the damage recorded");
 }
 
 TEST_CASE("PvP combat rules: a duration in steps rounds up and is at least one") {
@@ -313,11 +336,11 @@ TEST_CASE("PvP combat rules: the shot's outcome and its ties") {
     CHECK(miss.kind == ShotHitKind::Miss);
     CHECK(miss.distance == range);
     // The nearest wins.
-    const std::vector<PlayerHitCandidate> two{{7, 5.0F, HitPart::Body}, {3, 4.0F, HitPart::Leg}};
+    const std::vector<PlayerHitCandidate> two{{7, 5.0F, HitPart{1}}, {3, 4.0F, HitPart{3}}};
     ShotOutcome nearest = ChooseShotOutcome(WorldHitCandidate{10.0F, 0}, two, range);
     CHECK(nearest.kind == ShotHitKind::Player);
     CHECK(nearest.target == 3);
-    CHECK(nearest.part == HitPart::Leg);
+    CHECK(nearest.part == HitPart{3});
     // A wall nearer than the players stops the shot.
     CHECK(ChooseShotOutcome(WorldHitCandidate{3.0F, 0}, two, range).kind == ShotHitKind::World);
     // A wall at the same distance as a player wins.
@@ -334,13 +357,11 @@ TEST_CASE("PvP combat rules: the shot's outcome and its ties") {
     CHECK(ChooseShotOutcome(WorldHitCandidate{150.0F, 3'100'101}, {}, range).kind == ShotHitKind::Miss);
     CHECK(ChooseShotOutcome(WorldHitCandidate{150.0F, 3'100'101}, {}, range).target == 0);
     // Players at one distance: the lowest id, whatever the order.
-    const std::vector<PlayerHitCandidate> tied{{9, 6.0F, HitPart::Body}, {4, 6.0F, HitPart::Body}, {6, 6.0F, HitPart::Body}};
+    const std::vector<PlayerHitCandidate> tied{{9, 6.0F, HitPart{1}}, {4, 6.0F, HitPart{1}}, {6, 6.0F, HitPart{1}}};
     CHECK(ChooseShotOutcome(std::nullopt, tied, range).target == 4);
     // Beyond the range: not hit.
-    const std::vector<PlayerHitCandidate> far{{1, 150.0F, HitPart::Body}};
+    const std::vector<PlayerHitCandidate> far{{1, 150.0F, HitPart{1}}};
     CHECK(ChooseShotOutcome(std::nullopt, far, range).kind == ShotHitKind::Miss);
-    CHECK(PartRank(HitPart::Head) > PartRank(HitPart::Body));
-    CHECK(PartRank(HitPart::Body) > PartRank(HitPart::Leg));
 }
 
 TEST_CASE("PvP combat rules: the spawn farthest from the nearest enemy, ties in content order") {

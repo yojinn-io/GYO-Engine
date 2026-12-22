@@ -188,6 +188,16 @@ TEST_CASE("world: hand-in: the codecs read back what they write; an id longer th
     REQUIRE(PW::CarriedOutCodec().decode(outReader, outBack));
     outBack.peer = out.peer;
     CHECK(outBack == out);
+    PW::CarriedOut failed{77, 6, {}, {}, PW::RoundResult::Failed};
+    bytes.clear();
+    N::NetWriter failedWriter(bytes);
+    PW::CarriedOutCodec().encode(failedWriter, failed);
+    N::NetReader failedReader(bytes);
+    REQUIRE(PW::CarriedOutCodec().decode(failedReader, outBack));
+    CHECK_MESSAGE(outBack.result == PW::RoundResult::Failed, "[pvp-extract-wire] how the round ended");
+    bytes.back() = std::byte{2};
+    N::NetReader unknownReader(bytes);
+    CHECK_MESSAGE(!PW::CarriedOutCodec().decode(unknownReader, outBack), "[pvp-extract-wire] a result it does not know");
 
     bytes.clear();
     N::NetWriter longWriter(bytes);
@@ -251,7 +261,7 @@ TEST_CASE("world: hand-in: the codecs carry a tree: what is inside each item, at
     outBack.peer = out.peer;
     CHECK_MESSAGE(outBack == out, "[pvp-i4d-wire-tree] CarriedOut");
     CHECK_MESSAGE(PW::HandInCarriedCodec().version == 2U, "[pvp-i4d-wire-version] the encoding changed");
-    CHECK_MESSAGE(PW::CarriedOutCodec().version == 2U, "[pvp-i4d-wire-version]");
+    CHECK_MESSAGE(PW::CarriedOutCodec().version == 3U, "[pvp-i4d-wire-version] 3: how the round ended");
     CHECK_MESSAGE(PW::CarriedReceivedCodec().version == 1U, "[pvp-i4d-wire-version] the receipt's encoding did not");
     // 8 deep reads; 9 does not (the tree, not the message, is broken).
     REQUIRE(object_fps_pvp::test::Depth(Chain(8)) == 8U);
@@ -868,6 +878,51 @@ TEST_CASE("world: keep seat: EndRound for a player in its vacant seat: it depart
     CHECK(session.seats->Taken() == 0);
 }
 
+TEST_CASE("world: hand-in: a failed round is settled with nothing: what the player held stays as the death rules say, and the request is settled") {
+    for (const bool corpses : {false, true}) {
+        CAPTURE(corpses);
+        HandInSession session(1, corpses ? FieldLeavesCorpses() : HoldContent(30.0));
+        const K::EntityId player = SeatUser(session, 0, 1, 195);
+        K::World& match = session.Match();
+        const std::set<K::EntityId> held = HeldSet(match, player);
+        REQUIRE(!held.empty());
+        match.ResourceMut<EndRounds>()->failed.push_back(1);
+        session.Frame();
+        CHECK_MESSAGE(!match.Alive(player), "[pvp-extract-failed-settled] gone in that frame");
+        CHECK(Seated(match).byPeer.empty());
+        CHECK(Seated(match).leavingAsDead.empty());
+        CHECK(OrphanItems(match).empty());
+        const std::vector<K::EntityId> left = match.Keys<PW::Corpse>();
+        REQUIRE_MESSAGE(left.size() == (corpses ? 1U : 0U), "[pvp-extract-failed-corpse]");
+        if (corpses) CHECK_MESSAGE(HeldSet(match, left.front()) == held, "[pvp-extract-failed-corpse] all it held is there to be taken");
+        if (!corpses) CHECK_MESSAGE(Items(match) == 0, "[pvp-extract-failed-corpse] kept on it: gone with it");
+        REQUIRE(session.FramesUntil([&] { return !session.Driver(0).outs.empty(); }, 30));
+        const PW::CarriedOut& out = session.Driver(0).outs.front();
+        CHECK(out.request == 195);
+        CHECK_MESSAGE(out.result == PW::RoundResult::Failed, "[pvp-extract-failed-settled]");
+        CHECK_MESSAGE(out.items.empty(), "[pvp-extract-failed-empty] nothing is carried out");
+        CHECK_MESSAGE(Seated(match).settled.at(1).at(195).result == PW::RoundResult::Failed, "[pvp-extract-failed-settled] kept for a hand-in of it");
+    }
+}
+
+TEST_CASE("world: keep seat: a round that fails while its player is away: it leaves as dead, its items on a corpse, its user has left") {
+    HandInSession session(1, FieldLeavesCorpses());
+    const K::EntityId player = SeatUser(session, 0, 1, 196);
+    K::World& match = session.Match();
+    const std::set<K::EntityId> held = HeldSet(match, player);
+    session.Close(0);
+    REQUIRE(session.FramesUntil([&] { return Vacant(match, 1); }, 60));
+    match.ResourceMut<EndRounds>()->failed.push_back(1);
+    session.Frames(2);
+    CHECK_MESSAGE(!match.Alive(player), "[pvp-extract-failed-away]");
+    CHECK(!Vacant(match, 1));
+    const std::vector<K::EntityId> left = match.Keys<PW::Corpse>();
+    REQUIRE_MESSAGE(left.size() == 1, "[pvp-extract-failed-away] what it held is on its corpse");
+    CHECK(HeldSet(match, left.front()) == held);
+    CHECK_MESSAGE(session.seats->Left(1), "[pvp-extract-failed-away]");
+    CHECK(session.seats->Taken() == 0);
+}
+
 TEST_CASE("world: keep seat: a settled game's items leave no orphan") {
     HandInSession session(1);
     SeatUser(session, 0, 1, 191);
@@ -1146,13 +1201,15 @@ K::EntityId RootOf(K::World& world, K::EntityId item) {
 
 // Conservation with deaths and departures (inventory-i4-death declaration 7.2): four users on the field play a seeded
 // random sequence of deaths (a fall), LeaveMatch, connections that end and come back with another request (refused to
-// come back), and settlements (EndRound), with the death rules keeping the items on the player or leaving a corpse. Every
-// frame each item is in one place (ItemIn or OnGround), its holder there; an item leaves the World only with its player:
+// come back), and settlements (EndRound), with the death rules keeping the items on the player or leaving a corpse; and the
+// same with rounds that fail among them (pvp-extraction-loop declaration J4), a sequence of its own: a failed user does
+// not come back, so that one need not get to a refusal. Every frame each item is in one place (ItemIn or OnGround), its holder there; an item leaves the World only with its player:
 // settled, or (where the rules keep the items on the player) left as dead; where the rules leave a corpse, an item of a
 // player that left is on a corpse.
 TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and settlements, keeping the items or leaving corpses") {
-    for (const bool corpses : {false, true}) {
+    for (const auto& [corpses, failing] : {std::pair{false, false}, {true, false}, {false, true}, {true, true}}) {
         CAPTURE(corpses);
+        CAPTURE(failing);
         HandInSession session(4, corpses ? FieldLeavesCorpses() : HoldContent(30.0));
         K::World& match = session.Match();
         for (std::size_t i = 0; i < 4; ++i) SeatUser(session, i, i + 1, 400 + i);
@@ -1164,6 +1221,8 @@ TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and
         std::size_t leaves = 0;
         std::size_t refusals = 0;
         std::size_t settlements = 0;
+        std::size_t failures = 0;
+        std::set<std::uint64_t> failed;  // users whose round failed: where corpses are left, none of their items goes
         for (int frame = 0; frame < 900; ++frame) {
             // Where each item is before the frame.
             // Where each item is before the frame: the user of the player at the top of its tree (0: a corpse, the
@@ -1209,6 +1268,13 @@ TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and
                     ++settlements;
                 }
                 break;
+            case 5:
+                if (failing && player != 0) {
+                    match.ResourceMut<EndRounds>()->failed.push_back(user);
+                    failed.insert(user);
+                    ++failures;
+                }
+                break;
             default: break;
             }
             for (auto it = comingBack.begin(); it != comingBack.end();) {
@@ -1232,14 +1298,16 @@ TEST_CASE("world: hand-in: conservation over random deaths, leaves, refusals and
                 REQUIRE_MESSAGE(owner != 0, "[pvp-i4death-conservation] only a player's items leave the World, item " << id << ", frame " << frame);
                 const bool settled = Seated(match).settled.contains(owner);
                 const bool leftAsDead = !corpses && session.seats->Left(owner);
+                CHECK_MESSAGE(!(corpses && failed.contains(owner)), "[pvp-extract-conservation] a failed player's item " << id << " gone, frame " << frame);
                 CHECK_MESSAGE((settled || leftAsDead), "[pvp-i4death-conservation] item " << id << " gone with user " << owner << ", frame " << frame);
             }
         }
         // The sequence did what it is for (seed-fixed: a change of the rules that stops one of these shows here).
         CHECK(deaths > 0);
         CHECK(leaves > 0);
-        CHECK(refusals > 0);
+        if (!failing) CHECK(refusals > 0);
         CHECK(settlements > 0);
+        if (failing) CHECK(failures > 0);
         if (corpses) CHECK_MESSAGE(!match.Keys<PW::Corpse>().empty(), "[pvp-i4death-conservation] corpses left");
         CHECK(OrphanItems(match).empty());
     }

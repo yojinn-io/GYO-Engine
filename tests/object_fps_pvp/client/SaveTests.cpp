@@ -214,6 +214,18 @@ TEST_CASE("client: save: the single player's refused entries go to the stash onc
     CHECK(back.stash == save.stash);
 }
 
+TEST_CASE("client: save: a single player's failed round counts a game and its deaths; the rest of the save stays as it was") {
+    PC::PlayerSave save;
+    save.carried = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}};
+    save.stash = {{"nail_ammo", 0, 5}};
+    save.record = {2, 1};
+    PC::PlayerSave failed = save;
+    PC::FailSoloGame(failed, 1);
+    CHECK_MESSAGE(failed.record == (PC::PlayerRecord{3, 2}), "[pvp-extract-save-failed] " << failed.record.games << " " << failed.record.deaths);
+    failed.record = save.record;
+    CHECK_MESSAGE(failed == save, "[pvp-extract-save-failed] nothing else is written");
+}
+
 TEST_CASE("client: save: a single player's refusal outside the entered list names no entry") {
     const std::vector<PW::CarriedItem> entered = {{"nailer_v2", "primary", 12, 0}, {"nail_ammo", "pocket_1", 0, 60}};
     PC::PlayerSave save;

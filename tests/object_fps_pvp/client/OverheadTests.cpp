@@ -205,10 +205,13 @@ TEST_CASE("client: overhead: the crosshair rests on the nearest of the walls, th
     using object_fps_pvp::client::AimShape;
     const Math::Ray ray{{0.0F, 1.6F, 0.0F}, {0.0F, 0.0F, 1.0F}};
     // A standing body 10 m ahead (a capsule from the hips to the neck), whose id is 7.
-    const std::vector<AimShape> one{AimShape{{0.0F, 1.0F, 10.0F}, {0.0F, 1.7F, 10.0F}, 0.25F, 7}};
+    const std::vector<AimShape> one{AimShape{{.a = {0.0F, 1.0F, 10.0F}, .b = {0.0F, 1.7F, 10.0F}, .radius = 0.25F}, 7}};
     CHECK_MESSAGE(AimedAt(ray, 150.0F, {}, one) == 7, "[pvp-overhead-aim-body] on the body");
+    // A hit shape that is a box, which reaches wider than a capsule of its ends would.
+    const std::vector<AimShape> square{AimShape{{.a = {0.4F, 1.6F, 10.0F}, .b = {0.4F, 1.6F, 10.0F}, .box = object_fps_pvp::character::HitShape::Box{{0.5F, 0.5F, 0.5F}, {}}}, 7}};
+    CHECK_MESSAGE(AimedAt(ray, 150.0F, {}, square) == 7, "[lt-aim-box]");
     // Beside it: nothing.
-    const std::vector<AimShape> beside{AimShape{{0.6F, 1.0F, 10.0F}, {0.6F, 1.7F, 10.0F}, 0.25F, 7}};
+    const std::vector<AimShape> beside{AimShape{{.a = {0.6F, 1.0F, 10.0F}, .b = {0.6F, 1.7F, 10.0F}, .radius = 0.25F}, 7}};
     CHECK_MESSAGE(AimedAt(ray, 150.0F, {}, beside) == 0, "[pvp-overhead-aim-miss]");
     // Beyond the range: nothing.
     CHECK(AimedAt(ray, 5.0F, {}, one) == 0);
@@ -222,8 +225,8 @@ TEST_CASE("client: overhead: the crosshair rests on the nearest of the walls, th
     const P::BoxSet far = Walls({Math::Aabb{{-2.0F, 0.0F, 20.0F}, {2.0F, 3.0F, 20.5F}}});
     CHECK(AimedAt(ray, 150.0F, Occluders{&far, {}}, one) == 7);
     // Two bodies one behind the other: the one in front.
-    const std::vector<AimShape> two{AimShape{{0.0F, 1.0F, 20.0F}, {0.0F, 1.7F, 20.0F}, 0.25F, 8},
-                                    AimShape{{0.0F, 1.0F, 10.0F}, {0.0F, 1.7F, 10.0F}, 0.25F, 7}};
+    const std::vector<AimShape> two{AimShape{{.a = {0.0F, 1.0F, 20.0F}, .b = {0.0F, 1.7F, 20.0F}, .radius = 0.25F}, 8},
+                                    AimShape{{.a = {0.0F, 1.0F, 10.0F}, .b = {0.0F, 1.7F, 10.0F}, .radius = 0.25F}, 7}};
     CHECK_MESSAGE(AimedAt(ray, 150.0F, {}, two) == 7, "[pvp-overhead-aim-front]");
     // A scene box (a target, a door) is aimed at as its owner, and hides what is behind it.
     const std::vector<OccluderBox> box{OccluderBox{P::Cuboid{{0.5F, 1.0F, 0.2F}}, P::Pose{{0.0F, 1.0F, 6.0F}, {}}, 103}};
