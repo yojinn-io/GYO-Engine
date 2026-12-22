@@ -41,6 +41,6 @@
 - **測試先寫、先看它失敗**，加在 `tests/common/ci/test_merge_step.py`：三項各有命中與不命中，加上表格壞掉算出錯、結束碼三種。條款突變放新的 `tests/common/ci/merge_leftovers_mutations.json`。實作後對 `416c7c33c`、`82006ad85` 與補記分支實跑，要和第 1 節的數字相同。
 - **不碰**：`build/ci/local/`、`.github/`、`tests/common/mutation/`、`tools/cold_store.py`。
 - **先後**：`ci-macos-optional` 也改 card-flow，規則類不並行改同一檔（第 10 節），所以本卡等它合併後再跟上 master、跑最後一輪 L1。
-- **停止條件**：超過 600 行或 4 h；要動「不碰」的檔；實跑出現第 1 節沒寫的誤報，而且要再加排除字詞才壓得下去。
+- **停止條件**：超過 800 行（原本 600，主會話 2026-12-22 放寬：多的是突變清單的格式行）、程式本體 `tools/merge_step.py` 的改動超過 200 行，或 4 h；要動「不碰」的檔；實跑出現第 1 節沒寫的誤報，而且要再加排除字詞才壓得下去。
 
 證據：主 checkout `build/evidence/v8-arch-gyo2-harness-merge-leftovers/`（`probe_a`、`probe_b`、`probe_c`、`probe_c_count` 的 `.py` 與輸出）。
