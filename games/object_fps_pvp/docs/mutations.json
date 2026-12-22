@@ -16506,6 +16506,19 @@
    "expect": "pvp\\-swap\\-hidden\\-holder"
   },
   {
+   "id": "pvp-swap-shown-holder",
+   "what": "changing places is refused from a container inside the searched one though it is revealed",
+   "guards": [
+    "pvp-inventory-ui-layout-declaration 11.9"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "accessToHolder(from.in) == Access::Unrevealed)",
+   "replace": "accessToHolder(from.in) != Access::Own && from.in != searched->Root())",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: search: an item changing places*",
+   "expect": "pvp\\-swap\\-shown\\-holder"
+  },
+  {
    "id": "pvp-swap-split",
    "what": "a split onto a full stack changes places with it",
    "guards": [

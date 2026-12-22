@@ -348,6 +348,10 @@ TEST_CASE("world: search: an item changing places does not go into a container n
     CHECK_MESSAGE(match.Ask(player, Move(box, player, kPocket1)).refused == PW::ItemRefusal::NotRevealed, "[pvp-swap-hidden-holder]");
     REQUIRE(!match.RevealedTo(player).Has(bag, inner));
     CHECK_MESSAGE(match.InSlot(player, kPocket1) == ak, "[pvp-swap-hidden-holder] nothing moves");
+    // Once the pouch is revealed too, the two change places.
+    match.World().GetMut<PW::Revealed>(player)->Add(bag, inner);
+    CHECK_MESSAGE(!match.Ask(player, Move(box, player, kPocket1)).refused, "[pvp-swap-shown-holder]");
+    CHECK_MESSAGE((match.InSlot(player, kPocket1) == box && match.InSlot(inner, 1) == ak), "[pvp-swap-shown-holder] each in the other's place");
 }
 
 TEST_CASE("world: search: what a player puts into the pack it searches is revealed to it, not to another searcher, whose search reveals it in turn; one item asked by two in one step goes to the smaller id") {
