@@ -57,7 +57,7 @@ Client 每一步都送 `present=1` 加目前的視角，不管這個視角屬不
 - **Unity Netcode**：只替本機擁有、開了 `AutoCommandTarget` 的 ghost 送命令（`Runtime/Command/CommandSendSystem.cs:178`）；伺服器用 ghostId＋spawnTick 找對象，找不到就不套用（`CommandReceiveSystem.cs:355-375`）。
 - 兩家的共同點：**輸入屬於某一個 entity，Client 沒看到它就不送**。A 對應這一點。GYO 的輸入屬於連線（`PeerInput`），重生沿用同一個 entity，所以「哪一條命」要由遊戲層補上。
 
-選 A 的理由：它擋的是原因（控制屬於不存在或已結束的命），一次蓋住視角、移動、開火；用的是現有的中性輸入路徑（`step.locked`，`ClientWorld.cpp:729`），不加新的傳輸內容。
+選 A 的理由：它擋的是原因（控制屬於不存在或已結束的命），一次蓋住視角、移動、開火；送的是現有的中性輸入（空的 `StepInput`，`present=0`；修訂 2 前寫的是 `step.locked`），不加新的傳輸內容。
 
 ### 3.1 A 的限制：重生秒數比網路延遲還短
 
@@ -71,8 +71,7 @@ Client 每一步都送 `present=1` 加目前的視角，不管這個視角屬不
 
 ## 4. 要改的檔（A）
 
-- `src/client/ControlsState.hpp`、`src/client/ClientWorld.cpp`：`ReadControls` 記下「視角是不是屬於自己現在活著的這條命」；送出時不是就設 `step.locked`。約 10 行。
-- `include/object_fps_pvp/present/Controls.hpp`：`locked` 的說明補上這個情況。約 3 行。
+- `src/client/ControlsState.hpp`、`src/client/ClientWorld.cpp`：`ReadControls` 記下「視角是不是屬於自己現在活著的這條命」；送出時不是就送空的 `StepInput`（修訂 2）。約 10 行。
 - `include/object_fps_pvp/sim/DeathRules.hpp`：第 3.1 節的限制，約 3 行註解（`#591` 也動這個檔）。
 - `tests/object_fps_pvp/client/ClientTests.cpp`：第 5 節，約 145 行。`docs/mutations.json`：約 30 行。
 - `rebuild-batch-plan.zh-Hant.md`：改正一列、加兩列。
@@ -87,7 +86,7 @@ Client 每一步都送 `present=1` 加目前的視角，不管這個視角屬不
   - 兩案最後都確認之後仍能正常轉向。
 - **開火**（核准條件 3）：死亡期間一直點左鍵，點到畫面看到新生命的前一幀，重生後不會射出殘留的一發；延遲 0／8 幀，另有一步三幀的一組。重生後仍按著的算「按住」，不算新的一次按下，沿用現在的規則：自動武器會繼續開火，非自動武器要放開再按。
 - 12-17 那 4 案的繞法：屍體提示、翻找兩案的 `TurnTo` 逐一拿掉（要人面向特定方向才成立的，保留並寫理由）；靈敏度案改回從 Match 的 yaw 量。用 `slowload.py` 扣 60／150 幀各跑一次，再各連跑 20 次，全過才算能拿掉。其他案的 `TurnTo` 是測試需要 +Z，不是繞這個缺陷，不動。
-- 突變四條：不看「活著」、沒看到自己就放行、送出時不設 `locked`、不清掉看到新生命之前的按下。現有的 `pvp-stale-ignored`、`pvp-depart-input-not-locked` 的 `find` 不受影響。
+- 突變三條：不看「活著」、沒看到自己就放行、送出時不問是誰的命。現有的 `pvp-stale-ignored`、`pvp-depart-input-not-locked` 的 `find` 不受影響。
 
 ## 6. 停止條件
 
@@ -134,3 +133,11 @@ Client 每一步都送 `present=1` 加目前的視角，不管這個視角屬不
 
 - **決定**：重生與開火兩案先等「Client 的領先量回到回滾深度以內」再讓玩家死亡。深度取 Engine 的值（`NetWorldLink::rollbackDepth`），等不到就失敗並印出領先量。這是新測試的前提，不是改既有判定。加入案不等。
 - 第 8 節的缺陷留給後續的卡，登記在〈後續小事〉。
+
+## 11. 修訂 2：送空的 `StepInput`，不借用 `locked`（審查後，2026-12-23）
+
+設計審查與純淨 Code Review 都指出：借用 `locked` 時，看到新生命之前的按下要另外清一次（`ClientExchange::Merge` 只留最新的 `locked`，卻累加按下），規則散在兩處。改成 `Take()` 之後直接送空的 `StepInput`：
+
+- `locked` 維持單一意思（已出發），`Controls.hpp` 不用改。
+- 按下、移動、視角、蹲下一次清掉。和之前唯一的差別：死亡時按住蹲下，新生命要等看到自己之後才蹲，不會一重生就蹲著，和 Q1-A 一致。
+- 修法 A 的做法、wire、Engine 都不變。

@@ -83,9 +83,8 @@ struct StepInput final {
     std::uint8_t select = 0;
     // Not the player's: the Frame World's readiness (the game loaded and drawn), carried with the controls.
     bool ready = false;
-    // Not the player's: the steps take no view, no movement and no press from these controls. The own player has set off
-    // (its departure's cutscene follows: cutscene product-deploy-shot J9), or they are not its present life's (none seen
-    // yet, dead: v8-product-pvp-respawn-yaw).
+    // Not the player's: the own player has set off (its departure's cutscene follows: cutscene product-deploy-shot J9); the
+    // steps take no movement and no press from these controls.
     bool locked = false;
     // Not the player's: the own player has set off and its Client is ready to go on (what comes next has loaded, its
     // cutscene is over: cutscene product-deploy-shot revision 3, section 8.5); carried to the authority as ready is.

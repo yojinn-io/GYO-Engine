@@ -7081,10 +7081,7 @@ void KillAtMatch(Setup& setup) {
     K::World& match = GameWorld(*setup.match);
     const K::EntityId player = PlayerOf(match, 1);
     REQUIRE(player != 0);
-    auto combat = match.GetMut<PW::PlayerCombat>(player);
-    combat->life = object_fps_pvp::sim::LifeState::Dead;
-    combat->hp = 0;
-    combat->respawnTick = TickOf(match) + 20;
+    KillAt(match, player, 20);
 }
 
 } // namespace

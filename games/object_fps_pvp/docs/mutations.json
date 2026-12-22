@@ -16402,30 +16402,18 @@
    "expect": "pvp-join-faces-spawn\\]"
   },
   {
-   "id": "pvp-own-life-not-locked",
-   "what": "the steps take the controls that are not the present life's",
+   "id": "pvp-own-life-not-asked",
+   "what": "the steps are given the controls whoever's life they are",
    "guards": [
-    "pvp-respawn-yaw-declaration 3"
-   ],
-   "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "->setOff || !controls.ownLife;",
-   "replace": "->setOff;",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: a player who respawns faces*",
-   "expect": "pvp-respawn-old-controls\\]"
-  },
-  {
-   "id": "pvp-own-life-presses-kept",
-   "what": "a press of the frames before the new life is seen adds up with that life's first controls",
-   "guards": [
+    "pvp-respawn-yaw-declaration 3",
     "pvp-respawn-yaw-declaration 5"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "        if (!controls.ownLife) step.ClearPresses();\n",
+   "find": "        if (!controls.ownLife) step = {};\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: the trigger pulled while dead*",
-   "expect": "pvp-respawn-old-trigger\\]"
+   "cases": "client: a player who respawns faces*,client: the trigger pulled while dead*",
+   "expect": "(?=[\\s\\S]*(?:pvp-respawn-old-controls\\]))[\\s\\S]*(?:pvp-respawn-old-trigger\\])"
   }
  ]
 }
