@@ -1,0 +1,231 @@
+<!-- batch: v8-arch-gyo2-harness-mutation-tool-fixes -->
+# 事前宣告：突變工具的修補（`harness-mutation-tool-fixes`，2026-12-22）
+
+**狀態**：待主會話審。還沒有任何實作。
+
+12 條全部重現，沒有不成立的。行號以 master `658acc078` 為準。證據在主 checkout `build/evidence/v8-arch-gyo2-harness-mutation-tool-fixes/repro/`，以下只寫檔名。
+
+## 0. 核心與範圍
+
+- **核心**（開卡 brief）：突變工具不可以讓「沒檢查過」看起來像「守住了」。使用者 2026-12-22 核准開卡，原話「照建議，封存並刪遠端分支，現在開突變工具修補卡」。
+- **層**：底層（harness）。上段：改的是所有卡用來判斷「有沒有被測試守住」的工具，並改台帳的資料格式。規則類，合併等使用者說「合併」。
+- **範圍**：`tests/common/mutation/` 的 `selection.py`、`run_mutations.py`、`ledger.py`、`container_run.py`（只有 `checked_tests` 與分組）、它們的測試、`runner_mutations.json`、`README.md`、`history/summary.json`；〈後續小事〉本卡處理的各列。
+- **不碰**：`tools/merge_step.py`、`build/ci/local/`、`.github/`、card-flow、`catalogs.py`、上限係數與分層（`select.json`）、`history/snapshot.jsonl` 的內容。
+
+## 1. 要主會話判的
+
+- **Q1：分幾個 PR**
+  - **Q1-A（建議）**：一個 PR，內部分 commit。理由：一條功能線一個 PR（card-flow 4.6）；規則類每次合併都要使用者說「合併」，還要各做一次敵對式檢查與 L1；第 8、9 條必須趕在里程碑產生快照之前，拆出去就多一次趕不上的風險。估 900～1200 行（含測試、本宣告），不到 2000。
+  - **Q1-B**：照 brief 的建議分兩個（1、2、5、6、7 先，其餘後）。好處是會誤導判斷的先進 master；代價是 `ledger.py` 的 `snapshot` 與 `miss-rate` 改兩輪，里程碑計數也多 1。
+- **Q2：Python 檔由多個測試模組測時（〈後續小事〉Q7）**
+  - **Q2-A（建議）**：最佳指令通過後，接著跑其他「只經過測試目錄的檔就到得了它」的模組，第一個失敗就停。條目多一個欄位 `then`。
+  - **Q2-B**：維持只跑一個模組，存活時在輸出標明「另有模組沒跑」。改動小，但每張卡仍要人工判假存活。
+  - 不採用：「所有直接 import 它的模組」抓不到 `merge-leftovers` 的實例（`test_merge_leftovers.py` 是經由 `test_merge_step.py` 拿到 `merge_step`）；把多個模組併成一個 `unittest` 指令，選取要多解析一種指令形狀，也會載入不相干的模組。
+- **Q3：重掃要不要實跑**：建議不跑，理由在第 4 節。
+
+## 2. 選取的修法
+
+### 第 1 條（blocker）：產品檔被當成測試碼
+
+- **重現**（`r1.txt`）：26 檔、670 行可突變的產品碼。改 `client_main.cpp`：自動突變 0 條，任何警告清單都沒有這個檔名。
+- **原因**：`Cxx.is_test_source`（:748）用「建它的 target 全是測試執行檔」判定，而 CTest 直接跑的應用程式也算測試執行檔。
+- **修法**：測試碼＝有 doctest 案例，或在測試目錄下。
+- **修後的樣子**：`client_main.cpp`、`match_main.cpp`、各工具的 `Main.cpp` 列在 `untested`，不產生突變。**沒有測試守它們，修法只是讓這件事看得到。** `Intersection.hpp` 這類有測試的檔會產生突變。
+- **先失敗的測試**（`test_selection.py` 的 `Generated`）：`test_a_product_only_a_smoke_run_builds_is_listed_as_untested`、`test_a_product_header_only_tests_include_gets_mutants`。
+
+### 第 2 條：`target_of` 配錯
+
+- **重現 (a)**（`r2.txt`）：40 檔配到不帶參數就跑不起來的 target，例 `gyo_asset_builder` 17 檔、`gyo_os_console_probe` 16 檔。runner 遇到基準失敗就結束碼 2，同批其他正常的突變也沒跑。
+- **重現 (b)**（`r2b.txt`、`r2c.txt`）：以人手清單的 target 為正解（462 檔、5304 條），逐檔比對：
+
+  ```
+  現行：最近一層、依賴最少                       235／462（51%）
+  共同目錄數 → 案例數                            412（89%）
+  共同目錄數 → include 距離 → 案例數  ← 採用     441（95.5%）
+  include 距離 → 共同目錄數 → 案例數             405（88%）
+  ```
+
+  這個比率是在同一批資料上挑規則得到的，不是對新檔的保證。
+- **修法（C++）**
+  - 候選：依賴該檔（遞移全部，不只最近一層）的測試執行檔，且有 doctest 案例，或 CTest 不帶參數直接跑它。後者保留 `gyo_object_connect_logic_tests` 這種合法的自製測試。
+  - 排序：共同目錄數 → include 距離 → 案例數 → 名稱。
+  - 從清單學 target 時，不看 `command` 型與 `expect_build_failure` 的條目。
+  - 沒有候選就列 `untested`。摘要與選取檔列出每個檔配到哪個執行檔，配錯時看得到。
+- **修法（Python）**：Q2-A。`then` 由 runner 的 `check`／`check_key`、`container_run.checked_tests`、選取的 `test_reason` 一起支援；基準也要每個指令都通過。不設模組數上限：70 個 Python 產品檔裡 18 個有兩個以上的模組，最多 16 個（`build/workspace.py`），而且只有存活的突變才會跑完全部。
+- **實例的結果**
+  - `merge-leftovers` 的 19 條存活：17 條被 `test_merge_leftovers.py` 殺，2 條是真的存活（`025e752d2ab1`、`85384b6efacf`）（`r2q-first.txt`；獨立 clone 重跑的狀態見第 8 節）。
+  - `limb-damage` 的錯配：新規則改掉的正好是該卡手動改計畫檔的 7 條。
+- **先失敗的測試**
+  - `test_selection.py`：`test_a_program_that_needs_arguments_is_no_target`、`test_a_test_run_without_arguments_or_cases_is_one`、`test_the_executable_of_the_files_own_directory_is_chosen`、`test_an_include_breaks_the_tie_of_directories`、`test_a_command_entry_teaches_no_target`。
+  - `test_selection_python.py`：`test_modules_that_reach_a_file_through_test_files_follow_the_best`。
+  - `test_run_ledger.py`：`test_the_next_command_runs_only_when_the_first_passed`。
+
+### 第 3 條：測試改名後 `killed_by` 過期
+
+- **重現**（`r3.txt`）：`kr-drop-before-onremove`，殺它的測試改名後被掏空，不選也不列；沒有改名或不用快照時會選到。
+- **修法**：紀錄的 killer 只要有一個不在該執行檔 head 的案例裡，也不是這次碰到的案例，就當作沒有 killer 紀錄，退回條目的 `cases` 過濾。方向是多選，安全。
+- **先失敗的測試**（`Tests`）：`test_a_killer_renamed_since_falls_back_to_the_entrys_cases`。
+
+### 第 4 條：只改資料檔的 PR 上限是 0
+
+- **重現**（`r4.txt`、`cap.txt`）：13 個資料檔有 49 條突變。只改 `animation_profile.json` 或 `config/modules.csv`，上限 0，全部被切。
+- **修法**：改動檔是某條清單條目的 `file` 時也計入檔數（自備 runner 的清單除外，它們不走這個選取）。係數不變。
+- **影響**：功能卡的檔數 limb 42→43、extraction 51→53、inventory 44→47；近期 PR 最多 +3 檔（#586 14→17）。
+- **先失敗的測試**（`Cap`）：`test_a_data_file_with_catalog_mutants_counts`。
+
+### 第 5 條：`--selection` 不核對
+
+- **重現**（`r5.txt`）：head 不符、id 不在清單、選取檔沒有這份清單，三種都印 `0/0 killed` 或照跑，結束碼 0。`--only` 打錯 id 也一樣。
+- **修法**：四種都印原因、結束碼 2。
+- **邊界**：選取檔有列這份清單、但選中 0 條，是正常結果，維持結束碼 0，並印「選取檔對這份清單選了 0 條」。
+- **先失敗的測試**（`test_run_ledger.py` 的 `MainWritesTheLedger`）：四種各一條，另一條守上面的邊界。
+
+## 3. 台帳的修法
+
+### 第 6 條（blocker）：`miss-rate` 略過未分類的存活
+
+- **重現**（`r-ledger.txt` E3）：全量有 1 條未分類的存活，印 `missed 0`、結束碼 0；分類後才變成 `missed 1`。
+- **修法**
+  - 先印全量筆數與存活數，再分列：漏抓、未分類、沒有結論的（stale、no_case、逾時等）、找不到位置的條目。
+  - 有漏抓、未分類、沒有結論或找不到位置的 → 結束碼非 0。未分類不是 0 時不印漏抓率，只印「還不能算」。
+  - 全量是空的，或含非乾淨的紀錄 → 結束碼 2。
+  - PR 的 `stale`、`no_case` 不算「跑過」（報告沒列，重現時發現，`r-ledger.txt` E7）。
+- **先失敗的測試**（`MissRate`）：`test_an_unclassified_survivor_gives_no_rate`、`test_an_empty_full_run_is_an_error`、`test_a_result_without_a_verdict_is_listed`、`test_a_stale_record_of_a_pull_request_did_not_run`。
+
+### 第 7 條（blocker）：未提交的改動被記成 HEAD 的結果
+
+- **重現**（`r-ledger2.txt`）：同一條突變在 HEAD 是存活；加一行未提交的斷言後是 killed，紀錄的 `head` 相同，並進了快照。
+- **修法**：每筆紀錄多一個欄位 `clean`。runner 在套用每條突變之前看 `git status --porcelain`（含未追蹤的檔，不含忽略的）與 HEAD；兩者都沒變才是 `true`，有改動是 `false`，git 問不到是 `null`。一次約 0.05～0.2 s。
+  - 每條都量，不只在開始時量：跑到一半有人改檔也要抓到。
+  - 有未提交的改動時照跑（開發中本來就會這樣用），開頭印一行警告。
+- **舊紀錄**：沒有 `clean` 就是**未知，一律不當乾淨**，也不回填；事後無法證明當時的工作樹。各處的行為：
+
+  ```
+  reusable（沿用結果）   不沿用，重跑
+  snapshot               不收，印排除的筆數
+  unclassified           不可以蓋掉同一條的乾淨結果，另外列出筆數
+  miss-rate 的全量       結束碼 2
+  miss-rate 的 PR 台帳   算「選到過」，另列筆數
+  ```
+
+  最後一項的理由：漏抓率問的是「當時有沒有選到它」，不是當時的結果，所以髒的紀錄仍能回答。
+- **已知的 26 筆**（清單與 head 不符，全在 `harness-mutation-python-7388aa`；`real.txt`）：沒有 `clean`，照上面排除。不另外刪。
+- **現有的正式快照**：5967 行不含乾淨與否。照用，只由第 8 條檢查條目有沒有改過；里程碑的全量會用乾淨的紀錄逐條換掉。
+- **先失敗的測試**：`test_run_ledger.py` 的 `test_an_uncommitted_change_is_not_clean`、`test_a_change_made_during_the_run_is_not_clean`；`test_ledger.py` 的 `test_a_record_not_known_clean_is_left_out`；`test_selection.py` 的 `Reuse`：`test_a_result_not_known_clean_is_run_again`。
+
+### 第 8 條：條目改過，快照仍留舊結果
+
+- **重現**（`r-ledger.txt` E1）：條目的 `replace` 改過，舊的 killed 與 `killed_by` 照留。真實快照有 8 行條目已變，都沒有 killer。
+- **修法**：`summary.json` 記 `catalogs_at`（這份快照的清單是哪個 commit）。下次產生時，條目在那個 commit 與現在不同的行就丟掉並計數。選取讀快照時，也忽略條目已變的 killer。另印「清單裡沒有結果的條數」。
+- **現有檔**：手動補 `catalogs_at`＝`360dadbb3`；已驗過 5967 行在那個 commit 都找得到條目。
+- **先失敗的測試**：`test_an_entry_edited_since_loses_its_previous_result`（`Snapshot`）、`test_the_killers_of_an_edited_entry_are_not_used`（`Tests`）。
+
+### 第 9 條：`snapshot` 用殘缺的內容覆寫
+
+- **重現**（`r-ledger.txt` E2）：3 行的正式快照變 1 行，再變 0 bytes，兩次結束碼都是 0。
+- **修法**：`--out` 已有快照卻沒給 `--previous` → 結束碼 2、不寫；第一份要明寫 `--first`；結果 0 行 → 結束碼 2、不寫。
+- **先失敗的測試**（`CommandLine`）：`test_an_existing_snapshot_needs_the_previous_one`、`test_an_empty_snapshot_is_not_written`。
+
+### 第 10 條：`unclassified` 誤報 0
+
+- **重現**（`r-ledger.txt` E4）：分支名打錯、同一條在另一個平台通過、後來的 `no_case` 蓋掉存活，三種都印 `0 survivors`、結束碼 0。
+- **修法**：沒有任何紀錄或讀不懂 → 結束碼 2；最新結果依（條目，平台）取；`stale`、`no_case` 不蓋掉跑過的結果。輸出印讀了幾個檔、幾筆紀錄。結束碼：0＝有紀錄且全部分類、1＝有未分類、2＝沒東西可判。
+- 接進 `merge_step.py` 由之後的小卡做，它可以直接用這三個結束碼。
+- **先失敗的測試**（`CommandLine`、`Classify`）：`test_a_branch_without_records_is_an_error`、`test_a_survivor_on_one_platform_is_listed`、`test_a_result_without_a_check_does_not_hide_a_survivor`。
+
+### 第 11 條（nit）：自動突變混進退役數
+
+- **重現**（`r-ledger.txt` E8）：一條自動突變讓 `retired_since` 變 1，時間中位數也混入。
+- **修法**：`snapshot` 先濾掉自動突變，另外計數。
+- **先失敗的測試**（`Snapshot`）：`test_a_generated_mutant_is_not_counted_as_retired`。
+
+## 4. 重放與重掃
+
+以原型（`prototype.diff`）重放，實作後以正式程式重跑。
+
+- **#539 之後的 19 個改程式的 PR**（`replay-539.txt`）：完整 `select` 新舊完全相同。**因第 1、2(C++) 條漏掉的改動行是 0**，因為這段期間幾乎只有 Python 與流程的改動。唯一的 `untested` 是 #581 的 1 行，當時已列出。
+- **#539 之前的 19 個 C++ PR，加上進行中的三條分支**（`replay-cxx.txt`；這次只比自動突變）：
+
+  ```
+  自動突變總數         2752 → 2718
+  改配執行檔           100
+  消失                 34    全是測試目錄的 helper（例 WorldTestSupport.hpp），本來就不該有
+  新增                 0
+  靜默漏掉的檔         13 → 0
+  列為 untested 的行   0 → 57  （match_main.cpp、兩個編輯器的 Main.cpp、RunEditor.cpp）
+  ```
+
+- **重掃的估算**
+  - 缺陷造成的漏抓：0 條，沒有可補的。
+  - 工具出現之前就合併的 PR 本來就沒有自動突變，這不是本卡的缺陷。全補是 Python 約 602 條（每條中位約 2.1 s，約 21 分）、C++ 16 條（每條約 31 s，約 8 分）；算上 Q2-A 與長尾約 50 分，另加建置。
+  - 建議不跑（Q3）：里程碑的全量會檢查清單突變；真要補，只補 #541 的 16 條 C++。
+- **實作後的重放檢證**：對上面全部 PR 跑**完整** `select`（含清單的測試層，因為 `is_test_source` 也影響它），新舊每一條差異要歸到第 1～4 條之一或 Q2；Q2 的 `then` 單獨列，不混進差異。
+
+## 5. 對進行中的卡的影響與合併時機
+
+- 選取結果的變動：limb（#587）自動突變 90→88、改配 5；extraction（#591）168→167、改配 2；inventory 129→129、改配 3，多列一個沒有測試的檔。四條分支都沒有動 `tests/common/mutation/`，合併不會衝突。
+- **已經選好的計畫檔不受影響**，工具只在重新選取時才用新規則。
+- **會讓人重來的是沿用**：舊紀錄沒有 `clean`，合併後若重新選取，舊的自動突變結果不沿用、要重跑。
+- **建議的順序**：#590 → #587 → 本卡 → 其他。#587 的突變已跑完，不需要重選。#591 與 inventory 之後的突變用新工具跑；它們若在本卡合併前已跑完，跟上 master 之後不要重選，照舊計畫檔的結果寫核准頁。
+- **里程碑**：現在 19；#590、#587、#591 合併後是 22，本卡自己是第 23 個。所以第 6～9 條一定要在產生里程碑快照之前合併。
+
+## 6. 〈後續小事〉各列
+
+觸發條件是下次動 `selection.py`、`ledger.py`、`target_of` 的各列。
+
+**這次做**
+
+- Python 由兩個測試模組測時的假漏測（Q7）：Q2-A。
+- 突變的測試缺口（9 條）裡 `selection.py:768` 那一條：補測試。其他 8 條不在本卡的檔，留著。
+- `selection.py:158` 的 `ValueError`：改回 `None`，補測試。
+- `selection.py` 的 5 個測試缺口（主會話 `1078c0f2c` 登記）：patch diff 的 `-M`、沿用時的 `commits.merged`、commit 時間的排序、檔案不在 commit 時讀工作樹、import 圖的快取鍵。只補測試，各配一條條款突變。
+
+**這次不做**
+
+- 漏抓率看不到被上限切掉的突變：要把各 PR 被切的清單存進台帳，是新功能。第 6 條已讓輸出不再假裝有答案。觸發條件不變。
+- command 型的「測試被改」以目錄判定：方向是多選，安全。留後半的觸發條件（選到超過 30 條時）。
+- 七項重構：(a)(b)(f)(g) 讀程式已經不在；剩 (c)(d)(e)，是重構，沒有錯誤的結果。更新該列。
+- C++ 測試側的不對稱：重構。觸發條件「下一個語言物件」不變。
+- 「`find` 剛好一次」有三份：三份現在的行為一致，合併要動 `find_replace.py` 與檢查的訊息。觸發條件改成「其中一份的判定要改時」。
+
+**沒有觸發**：platform 由 BuildModel 帶、常數降權、上限不分語言，以及 `catalogs.py` 的三列（不是 UTF-8 的機制、檔頭的匯入者、樣式有兩份）；本卡不動 `catalogs.py`。
+
+## 7. 改判定的檢證
+
+1. **守的性質**：每個改動行要嘛有突變、要嘛被列出來；結果只歸給實際跑過的那個 commit；沒有結論時不印成功。
+2. **放寬的面**
+   - 測試目錄裡沒有 doctest 案例的 C++ helper 不再產生自動突變（重放裡 34 條）。它們是測試碼，和 Python 的 `test_helpers` 一致。它們改動時仍算「測試被改」，會選到靠它們的突變。
+   - 改配執行檔之後，原本配對的執行檔不再跑那條突變。原配對在 49% 的檔上和人手清單不同。
+3. **收緊的面**：第 5、6、9、10 條的結束碼從 0 變成非 0；沒有 `clean` 的結果不沿用、不進快照。
+4. **由誰繼續守**：每條修法至少一條條款突變進 `runner_mutations.json`（估約 25 條，含 5 個測試缺口）；既有 141 條裡 `find` 受影響的跟著改，全份重跑。
+5. **證據**：`build/evidence/v8-arch-gyo2-harness-mutation-tool-fixes/`。
+
+## 8. 步驟、驗證、停止條件
+
+- 第 1 步：每條先寫失敗的測試並存下失敗輸出，再改。順序：7 → 6、10、9、8、11 → 5 → 1、2 → 3、4 → 小事。
+- 第 2 步：`README.md`（日語）更新；條款突變；完整 `select` 重放。
+- 第 3 步：設計審查、純淨審查各一次，處置發現。
+- 第 4 步：檢證者用真實資料核對第 7 節；跟上 master、開 PR、L1。Windows 上 `mutation.selection` 與 `mutation.selection_python` 的耗時寫進 PR 說明。
+- 第 5 步：敵對式檢查（只給成果物與開卡 brief），對象 commit、結論與處置寫進核准頁，再回報。
+
+**重現階段還沒收尾的一項**：`merge-leftovers` 的 19 條第一次重放時，我可能在最後幾條期間切換了同一個 clone，所以在獨立的 clone 重跑中（`r2q.txt`）。它只影響「17 殺、2 存活」這個數字，不影響修法。
+
+**停止條件**（任一成立就停下回報）
+
+1. 完整重放有一條差異歸不到第 1～4 條或 Q2。
+2. 正式程式的 C++ target 準確度低於 90%（同一批 462 檔）。
+3. L1 的 Windows 上 `mutation.selection` 單次超過 60 s（#588 後的 L1 是 31.85、35.05 s）。
+4. 需要動範圍以外的檔。
+5. PR 超過 2000 行。
+6. 要改既有測試的期望值，而理由不是上面列出的判定改變。
+
+**要主會話安排的**
+
+- Mac 的一次 configure（完整重放要有建置目錄的 File API；不必編譯）。
+- Linux 主機一次：條款與自動突變合計估 80 條上下，多為 Python，約數分鐘，另加 seed 的建置。
+- `container_run.py` 不和其他批並行改（card-flow 第 10 節）。
+- 流程文字的提案（本卡不改）：card-flow 第 9 節寫明「先把全量的存活分類完，再算漏抓率；`miss-rate` 結束碼非 0 時數字不算數」，以及產生快照要帶 `--previous`。
+
+**時間盒**：重現階段 2 h，已結束、沒有超過。實作不用。
+
+**模型／檔位**：實作者為本卡（Opus／high）；設計審查、純淨審查、檢證者、敵對式檢查都是 Opus／high。突變工具是 Tool，不是 Engine 的機構，純淨審查不用 Fable。上段，不用小模型。
