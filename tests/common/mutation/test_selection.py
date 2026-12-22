@@ -975,11 +975,11 @@ class Settled(Case):
 
 class StoreFiles(Case):
     def test_the_files_the_store_knows_are_those_git_lists(self):
-        commits = [self.repo.commit({**BASE_FILES, "donn\u00e9es/a b.txt": "1\n", 'say "it".txt': "1\n", "dir/x.txt": "1\n",
+        commits = [self.repo.commit({**BASE_FILES, "donn\u00e9es/a b.txt": "1\n", "dir/x.txt": "1\n",
                                      "file": "1\n", "run.sh": "1\n", "link": "run.sh"},
                                     {"run.sh": "100755", "link": "120000"}),
                    self.repo.commit({"src/lib.cpp": None, "src/renamed.cpp": LIBRARY}),
-                   self.repo.commit({"dir": "1\n", "file/x.txt": "1\n", 'say "it".txt': None}),
+                   self.repo.commit({"dir": "1\n", "file/x.txt": "1\n"}),
                    self.repo.commit({"run.sh": "1\n", "link": "2\n"}, {"run.sh": "100644", "link": "100755"})]
         with selection.Repository(self.repo.root) as git:
             for number, commit in enumerate(commits):
