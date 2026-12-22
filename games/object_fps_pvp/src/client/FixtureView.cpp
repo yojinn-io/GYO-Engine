@@ -72,6 +72,13 @@ K::SystemResult PromptStash(K::Query<K::Read<ShownFixture>> shown, K::Res<Interf
     return {};
 }
 
+// Frame World, Main/Update, before ShowHud: when the focus is an extraction point, what the interaction key does (ends the
+// round, taking out what the player carries).
+K::SystemResult PromptExtract(K::Query<K::Read<ShownFixture>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
+    PromptAt(shown, *lines, card, FixtureKind::Extract, present::UiLine::Extract);
+    return {};
+}
+
 template <typename Own>
 void Gather(K::World& world, const FixtureKind kind, const bool net, std::vector<FixtureSnapshot>& fixtures) {
     if (!world.Types().ComponentIdOf<Own>()) return;
@@ -98,6 +105,7 @@ std::vector<FixtureSnapshot> FixturesOf(K::World& world) {
     Gather<PW::MerchantStand>(world, FixtureKind::Merchant, net, fixtures);
     Gather<PW::StashChest>(world, FixtureKind::Stash, net, fixtures);
     Gather<PW::DeployGate>(world, FixtureKind::Deploy, net, fixtures);
+    Gather<PW::ExtractPoint>(world, FixtureKind::Extract, net, fixtures);
     std::sort(fixtures.begin(), fixtures.end(), [](const FixtureSnapshot& a, const FixtureSnapshot& b) { return a.id < b.id; });
     return fixtures;
 }
@@ -149,6 +157,10 @@ void BuildFixtureView(O::WorldSetup& setup) {
     stash.name = std::string(PromptStashSystem::kName);
     stash.mounts.push_back(mount);
     setup.Registrar().AddSystem<&PromptStash>(std::move(stash));
+    K::SystemOptions extract;
+    extract.name = std::string(PromptExtractSystem::kName);
+    extract.mounts.push_back(mount);
+    setup.Registrar().AddSystem<&PromptExtract>(std::move(extract));
 }
 
 } // namespace object_fps_pvp::client

@@ -21,6 +21,7 @@
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/client/Stash.hpp"
 #include "client/Pages.hpp"
+#include "client/RoundPage.hpp"
 #include "client/ScreenBuilds.hpp"
 #include "client/SoundOut.hpp"
 #include "client/SystemMounts.hpp"
@@ -1236,11 +1237,16 @@ std::string AmmoText(const HeldView* held) {
            std::to_string(held->carried.value_or(0));
 }
 
+// What a dead player waits for, by the death rules.
+std::string DeadText(const sim::DeathRules& rules) {
+    return rules.after == sim::AfterDeath::Respawn ? "倒されました。まもなく復活します" : "倒されました。この出撃は終わりです";
+}
+
 // The game's HUD, and the departure's cutscene's skip while it is offered (cutscene product-deploy-shot J7; while the
 // cutscene shows, the HUD camera draws only that: CoverHudForCutscene).
 K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> controls,
                         K::Res<ClientAssets> assets, K::Res<WA::AssetView> view, K::Res<ClientView> sim, K::Res<WT::ActiveTime> time,
-                        K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip,
+                        K::Res<ClientScreen> screen, K::Res<CutsceneSkip> skip, K::Res<PW::GameRules> rules,
                         K::Query<K::Read<PW::Owner>, K::Read<PW::PlayerBody>, K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>,
                                  K::Read<PW::ShotRecord>> players,
                         K::Query<K::Read<HeldView>> helds, K::Query<K::Read<PW::PlayerCombat>, K::Read<PW::HitLog>> victims,
@@ -1322,9 +1328,7 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
         status = "参加しています…";
     } else {
         hpText = "HP " + std::to_string(sim::DisplayPoints(combat->hp));
-        if (combat->life == sim::LifeState::Dead) {
-            status = "倒されました。まもなく復活します";
-        }
+        if (combat->life == sim::LifeState::Dead) status = DeadText(rules->tables.death);
         ammoText = AmmoText(held);
     }
     const auto setText = [&](const K::EntityId id, const std::string& text, const float size) {
@@ -1350,6 +1354,26 @@ K::SystemResult ShowHud(K::Res<PW::LocalUser> user, K::Res<ClientControls> contr
                                     ? R::Color8{byte(highlight->color[0]), byte(highlight->color[1]), byte(highlight->color[2]), 255}
                                     : R::Color8{255, 255, 255, 255};
         if (sprite.Read().color.r != color.r || sprite.Read().color.g != color.g || sprite.Read().color.b != color.b) sprite->color = color;
+    }
+    return {};
+}
+
+// The time left before the leg's limit, whoever has not extracted then failing ("残り 14:59", its seconds rounded up;
+// pvp-extraction-loop declaration Q3-A): shown all the while the own player is there. Nothing on a leg without a limit.
+K::SystemResult ShowRoundTime(K::Res<ClientView> sim, K::ResMut<ClientHud> hud, K::Query<K::Write<R::Sprite>> sprites) {
+    std::string text;
+    if (sim->limitTick && sim->ownPlayer != 0 && sim->stepNanoseconds != 0) {
+        const std::uint64_t steps = *sim->limitTick > sim->tick ? *sim->limitTick - sim->tick : 0;
+        const std::uint64_t seconds = (steps * sim->stepNanoseconds + 999'999'999) / 1'000'000'000;
+        const std::string rest = std::to_string(seconds % 60);
+        text = "残り " + std::to_string(seconds / 60) + ":" + (rest.size() < 2 ? "0" : "") + rest;
+    }
+    auto sprite = sprites.GetMut<R::Sprite>(kRoundTimeText);
+    if (!sprite) return {};
+    if (const auto image = HudImage(hud.Get(), kRoundTimeText, text, 28.0F)) {
+        R::Sprite shown = sprite.Read();
+        PutPicture(shown, *image, R::Color8{255, 255, 255, 255});
+        sprite.Get() = shown;
     }
     return {};
 }
@@ -2065,12 +2089,13 @@ K::SystemResult EnterLeaving(K::Res<OverlayDocument> overlay, K::Res<LeaveState>
 // is over (cutscene product-deploy-shot revision 3, section 8.5: the default progress bar after a skip), the canvas, the
 // words and the bar are the departure's, and the page stays until the game ends.
 K::SystemResult ShowLoading(K::Res<GameReadiness> readiness, K::Res<ClientView> sim, K::Res<PW::MapLoad> map, K::Res<GameOrigin> origin,
-                            K::Res<PW::GameRules> rules, K::Res<DeparturePhase> phase, K::Res<DepartureLoad> departure,
+                            K::Res<PW::GameRules> rules, K::Res<DeparturePhase> phase, K::Res<DepartureLoad> departure, K::Res<ReturnedRound> returned,
                             K::Res<OverlayDocument> overlay, K::Query<K::Read<Ui::UiRoot>> pages, K::Query<K::Write<Ui::UiBindings>> roots,
                             OverlayRoots put, K::ResMut<GamePageRequest> page) {
     const bool departing = phase->over;
     if (!departing && GameShows(*readiness, *sim)) {
-        page->Request(GamePage::Playing);
+        // Back from a round: its box first.
+        page->Request(returned->round ? GamePage::Round : GamePage::Playing);
         return {};
     }
     // Set off and over while the page was already the loading screen (a Client that came back with no cutscene to
@@ -2456,6 +2481,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
             view.departure = ClientView::Departure{record->gate, cutscene != nullptr ? cutscene->timeline : std::string{}};
         }
         view.carried = PW::CarriedOf(world, view.ownPlayer);
+        if (const auto* over = world.Get<PW::RoundOver>(view.ownPlayer)) view.roundOver = over->result;
     }
     // The entries of this user's list the World's entry refused (the World keeps every user's).
     const auto* entry = Find<PW::CarriedAtEntry>(world);
@@ -2468,6 +2494,7 @@ WorldSnapshot SnapshotOf(K::World& world) {
     if (const auto* info = Find<PW::MatchInfo>(world)) {
         view.started = info->phase == PW::MatchPhase::Playing;
         view.matchId = info->matchId;
+        if (const auto* rules = world.Resource<PW::GameRules>()) view.limitTick = PW::LimitTick(*rules, *info, view.stepNanoseconds);
     }
     if (const auto* follow = Find<PW::LegFollow>(world); follow != nullptr && follow->moveTo) {
         view.movedTo = ClientView::MatchLeg{follow->moveTo->arenaId, follow->moveTo->teamRulesId, follow->moveTo->stageId};
@@ -2840,7 +2867,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&ShowHud>(InUpdate(std::string(ShowHudSystem::kName), {RunCutsceneSystem{}}));
     // After the focus's kinds wrote the card and ShowHud said whether it may show.
     r.AddSystem<&ShowFocusCard>(InUpdate("object_fps_pvp.ShowFocusCard", {ShowHudSystem{}, PromptDoorsSystem{}, PromptPickupsSystem{},
-                                                                          PromptCorpsesSystem{}, PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{}}));
+                                                                          PromptCorpsesSystem{}, PromptDeploySystem{}, PromptMerchantsSystem{}, PromptStashSystem{},
+                                                                          PromptExtractSystem{}}));
+    r.AddSystem<&ShowRoundTime>(InUpdate("object_fps_pvp.ShowRoundTime", {ShowHudSystem{}}));
     r.AddSystem<&GatherOccluders>(InUpdate(std::string(GatherOccludersSystem::kName), {ShowDoorsSystem{}}));
     r.AddSystem<&PlaySounds>(InUpdate("object_fps_pvp.PlaySounds", {GatherOccludersSystem{}}));
     r.AddSystem<&NoteOwnHits>(InUpdate("object_fps_pvp.NoteOwnHits"));
@@ -2894,6 +2923,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     r.AddSystem<&OpenStash>(inPage("object_fps_pvp.OpenStash", {SM::InState<GamePage, GamePage::Playing>(), DepartureStaying()}));
     BuildInventoryScreen(setup, options.content->presentation);
     BuildGameEnd(setup);
+    BuildRoundPage(setup);
     r.AddSystem<&CoverHudForCutscene>(InUpdate("object_fps_pvp.CoverHudForCutscene", {RevealUnderCoverSystem{}}));
     SoundPort* port = setup.ProductBuffer().Find<SoundPort>();
     ClientExchange* exchange = setup.ProductBuffer().Find<ClientExchange>();
@@ -2908,9 +2938,16 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
                       .holdSeconds = tables.seat.holdSeconds, .reconnect = start->config.reconnect, .resume = change.resume,
                       .afterStart = start->afterSplash};
     const std::size_t played = ArenaOf(change, options);
+    origin.leg = change.leg;
+    if (played < options.content->game->scenes.size()) {
+        for (const PW::SceneObject& object : options.content->game->scenes[played].objects) {
+            origin.extraction = origin.extraction || object.kind == PW::kExtractsKind;
+        }
+    }
     setup.Prepare([options, port, origin, change, user, played, tables](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         world.SetResource(origin);
         PrepareGameEnd(world, change);
+        world.SetResource(ReturnedRound{change.round});
         world.SetResource(GameReadiness{});
         world.SetResource(CoverState{});
         if (world.Resource<DrawnFrames>() == nullptr) world.SetResource(DrawnFrames{});
@@ -3025,6 +3062,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         text(kHpText, {-kHudWidth / 2 + 24, -kHudHeight / 2 + 20, 2}, {-0.5F, -0.5F});
         text(kAmmoText, {kHudWidth / 2 - 24, -kHudHeight / 2 + 20, 2}, {0.5F, -0.5F});
         text(kStatusText, {0, kHudHeight / 2 - 80, 2}, {0.0F, 0.5F});
+        text(kRoundTimeText, {0, kHudHeight / 2 - 24, 2}, {0.0F, 0.5F});
         // The focus card's lines (ShowFocusCard places them under the crosshair).
         for (const K::EntityId line : kCardLines) text(line, {0, -60, 2}, {0.0F, 0.5F});
         // The cutscene's skip, where the focus card's action is, on the HUD camera's layer while a cutscene shows.
@@ -3033,7 +3071,7 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
         // The overlay's document (the pages put their roots on kOverlay, there from the start: GamePage).
         Place(world, kOverlay, T::Transform{});
         world.SetResource(OverlayDocument{world.ResourceMut<WA::AssetRequests>()->Load<Ui::UiAsset>(A::AssetId("object_fps_pvp.ui.game")),
-                                          solo ? "一時停止" : "メニュー（対戦は続いています）", solo ? "撤退する" : "この対戦を離れる"});
+                                          solo ? "一時停止" : "メニュー（対戦は続いています）", solo ? SoloWayOut(origin) : "この対戦を離れる"});
         return {};
     });
     setup.ExchangeIn([exchange](K::World& world) -> Base::Result<void, O::OrchestrationError> {

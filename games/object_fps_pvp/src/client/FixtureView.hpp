@@ -3,8 +3,8 @@
 // What the Client shows of a safehouse's fixtures (safehouse-phase1 declaration S1-J4): the Sim World's picture
 // carries them (FixtureSnapshot); the Frame World puts each on the entity of the same id as a box of its colour where
 // the scene stands it, and the focus card says what the interaction key would do: PromptDeploy at a deploy gate (how
-// many of the players there have set off), PromptMerchants at a merchant (its talk: the merchant's pages, S3) and
-// PromptStash at a stash chest (the stash page, S4).
+// many of the players there have set off), PromptMerchants at a merchant (its talk: the merchant's pages, S3),
+// PromptStash at a stash chest (the stash page, S4) and PromptExtract at an extraction point.
 
 #include "client/ClientExchange.hpp"
 #include "object_fps_pvp/present/UiLines.hpp"
@@ -28,7 +28,7 @@ struct ShownFixture final {
     FixtureSnapshot fixture;
 };
 
-// Of the Sim (or Solo) World, for its picture: every merchant, stash chest and deploy gate, by ascending id; a gate's
+// Of the Sim (or Solo) World, for its picture: every merchant, stash chest, deploy gate and extraction point, by ascending id; a gate's
 // count only while the Match sends it (a World with net is told what it is not sending: net's NotReceiving).
 [[nodiscard]] std::vector<FixtureSnapshot> FixturesOf(K::World& world);
 
@@ -54,6 +54,11 @@ struct PromptMerchantsSystem final {
 // GamePage::Stash, ClientWorld.cpp OpenStash).
 struct PromptStashSystem final {
     static constexpr std::string_view kName = "object_fps_pvp.PromptStash";
+};
+
+// PromptExtract as an order target (ShowHud runs after it): at an extraction point, E ends the round (the World's own).
+struct PromptExtractSystem final {
+    static constexpr std::string_view kName = "object_fps_pvp.PromptExtract";
 };
 
 // What the focus card's action says at a deploy gate under the team rule's departure rules: the interaction key sets

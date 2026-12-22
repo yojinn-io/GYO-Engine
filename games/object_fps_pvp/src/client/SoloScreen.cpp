@@ -47,18 +47,13 @@ K::SystemResult SoloRoomActions(K::MessageReader<Ui::UiAction> actions, K::ResMu
             if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("map", MapLine(room));
         } else if (action->action == "pvp.start") {
             const ExpeditionChoice& chosen = room.expeditions[room.map];
-            // The save is read only for a stage that takes the carried items.
-            std::vector<world::CarriedItem> carried;
-            if (chosen.soloTakesCarried) {
-                auto save = ReadSave(room.savePath);
-                if (!save) {
-                    if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("status", SaveText(save.error()));
-                    continue;
-                }
-                carried = std::move(save->carried);
+            auto game = EnterSoloGame({.screen = Screen::SoloGame, .arena = chosen.arena, .expedition = chosen.id, .stage = chosen.stage},
+                                      chosen.soloTakesCarried, room.savePath);
+            if (!game) {
+                if (auto root = bindings.GetMut<Ui::UiBindings>(action->root)) root->Set("status", SaveText(game.error()));
+                continue;
             }
-            request->next = ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, .expedition = chosen.id, .stage = chosen.stage,
-                                        .carried = std::move(carried)};
+            request->next = std::move(*game);
         } else if (action->action == "pvp.back") {
             request->next = ScreenChange{.screen = Screen::Menu};
         }
@@ -73,6 +68,14 @@ std::string RecordText(const Base::Result<PlayerSave, SaveFailure>& read) {
 }
 
 } // namespace
+
+Base::Result<ScreenChange, SaveFailure> EnterSoloGame(ScreenChange game, const bool takesCarried, const std::string& savePath) {
+    if (!takesCarried) return game;
+    auto save = ReadSave(savePath);
+    if (!save) return Base::Err(std::move(save).error());
+    game.carried = std::move(save->carried);
+    return game;
+}
 
 std::string_view SoloRoomDocument() noexcept { return "object_fps_pvp.ui.room"; }
 

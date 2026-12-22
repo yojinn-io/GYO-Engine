@@ -4,6 +4,7 @@
 // settlement, multiplayer's entry, hand-in, receipt, outcome and leave, and the way back to the screen the game came from.
 // What each System does and when: ClientWorld.hpp (LeaveOnEnd, StashRefusedEntries .. WriteDeathsOnLeave).
 
+#include "client/GameOrigin.hpp"
 #include "object_fps_pvp/client/Screens.hpp"
 #include "object_fps_pvp/world/PvpWorld.hpp"
 
@@ -50,6 +51,11 @@ struct LeaveState final {
 
 // What the player reads for a content mismatch (world::ContentMismatch says what differs; the words are the Client's).
 [[nodiscard]] std::string MismatchText(const PW::ContentMismatch& mismatch);
+
+// Single player: the pause's way out in the player's words, as Evacuate takes it: back to the room from the leg the
+// expedition starts over at (a safehouse); the round given up where the arena has an extraction point; the evacuation
+// otherwise.
+[[nodiscard]] std::string SoloWayOut(const GameOrigin& origin);
 
 // Frame World: the types (in every screen, with the other Frame types); the Systems (the game screen); and what its
 // prepare function puts (what the game was entered with, change's: the list, the entry and the deaths so far).

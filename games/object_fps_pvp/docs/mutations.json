@@ -244,8 +244,8 @@
     "game-flow-declaration 3.3/3.7 (revision 17: the pointer on entering the game)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "            status = \"倒されました。まもなく復活します\";\n        }\n",
-   "replace": "            status = \"倒されました。まもなく復活します\";\n        } else if (!controls->controls.Captured()) {\n            status = \"クリックで操作開始\";\n        }\n",
+   "find": "        if (combat->life == sim::LifeState::Dead) status = DeadText(rules->tables.death);\n",
+   "replace": "        if (combat->life == sim::LifeState::Dead) status = DeadText(rules->tables.death);\n        else if (!controls->controls.Captured()) status = \"クリックで操作開始\";\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a window without the focus when the loading screen goes*",
    "expect": "pvp\\-enter\\-no\\-hint"
@@ -1779,7 +1779,7 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            request->next = ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, .expedition = chosen.id, .stage = chosen.stage,\n                                        .carried = std::move(carried)};\n",
+   "find": "            request->next = std::move(*game);\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
@@ -1857,8 +1857,8 @@
     "game-flow-declaration 4 (segment 2)"
    ],
    "file": "games/object_fps_pvp/src/client/Save.cpp",
-   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n",
-   "replace": "    save.record.games = 1;\n    save.record.deaths += deaths;\n",
+   "find": "    ++save.record.games;\n    save.record.deaths += deaths;\n    save.carried.assign(now",
+   "replace": "    save.record.games = 1;\n    save.record.deaths += deaths;\n    save.carried.assign(now",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player*",
    "expect": "pvp-solo-games"
@@ -2208,8 +2208,8 @@
     "game-flow-declaration 4 (segment 5)"
    ],
    "file": "games/object_fps_pvp/src/client/ClientWorld.cpp",
-   "find": "    if (!departing && GameShows(*readiness, *sim)) {\n        page->Request(GamePage::Playing);\n        return {};",
-   "replace": "    if (!departing && GameShows(*readiness, *sim)) {\n        return {};",
+   "find": "        page->Request(returned->round ? GamePage::Round : GamePage::Playing);\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: the loading screen covers*",
    "expect": "pvp-loading-gone"
@@ -2260,8 +2260,8 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "ScreenChange{.screen = Screen::SoloGame, .arena = chosen.arena, ",
-   "replace": "ScreenChange{.screen = Screen::SoloGame, ",
+   "find": "EnterSoloGame({.screen = Screen::SoloGame, .arena = chosen.arena, ",
+   "replace": "EnterSoloGame({.screen = Screen::SoloGame, ",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
    "expect": "pvp-solo-map"
@@ -2286,8 +2286,8 @@
     "game-flow-declaration 3.3 (revision 6: the single player's room)"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": ".status = WithNote(\"中止しました\", entry->problem), .expedition = origin->expedition};",
-   "replace": ".status = WithNote(\"中止しました\", entry->problem)};",
+   "find": "    return ScreenChange{.screen = Screen::SoloRoom, .status = std::move(status), .expedition = origin.expedition};",
+   "replace": "    return ScreenChange{.screen = Screen::SoloRoom, .status = std::move(status)};",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the room is the multiplayer's*",
    "expect": "pvp-solo-map-kept"
@@ -7182,8 +7182,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            auto save = ReadSave(room.savePath);\n",
-   "replace": "            auto save = ReadSave(room.savePath);\n            if (!save) save = PlayerSave{};\n",
+   "find": "    auto save = ReadSave(savePath);\n",
+   "replace": "    auto save = ReadSave(savePath);\n    if (!save) save = PlayerSave{};\n",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: a save that does not read keeps the player in the room*",
    "expect": "sv-solo-unreadable-stays"
@@ -7195,8 +7195,8 @@
     "save-loadout-declaration 8.2"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "                carried = std::move(save->carried);",
-   "replace": "                carried.clear();",
+   "find": "    game.carried = std::move(save->carried);",
+   "replace": "    game.carried.clear();",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: single player: the save's carried list is the player's*",
    "expect": "sv-solo-entry"
@@ -9816,8 +9816,8 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/SoloScreen.cpp",
-   "find": "            if (chosen.soloTakesCarried) {",
-   "replace": "            if (true) {",
+   "find": "    if (!takesCarried) return game;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a single player*",
    "expect": "pvp-train-solo-reads"
@@ -9829,8 +9829,8 @@
     "safehouse-phase1-declaration 2.5"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (!origin.takesCarried) return what + \"（死亡 \"",
-   "replace": "    if (false) return what + \"（死亡 \"",
+   "find": "    if (!origin.takesCarried) return round;\n",
+   "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: training: a single player*",
    "expect": "pvp-train-solo-writes"
@@ -11230,8 +11230,8 @@
     "safehouse-phase1 declaration S1-g"
    ],
    "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
-   "find": "    if (origin->screen != Screen::SoloGame || request.Read().next) return {};\n    request->next = ScreenChange{.screen = Screen::SoloRoom,",
-   "replace": "    if (origin->screen != Screen::SoloGame || true || request.Read().next) return {};\n    request->next = ScreenChange{.screen = Screen::SoloRoom,",
+   "find": "    if (origin->screen != Screen::SoloGame || request.Read().next) return {};\n    std::string status",
+   "replace": "    if (origin->screen != Screen::SoloGame || true || request.Read().next) return {};\n    std::string status",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: safehouse: a single player*",
    "expect": "pvp-safe-client-solo-deploy"
@@ -16114,6 +16114,162 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: legs a Client World told of a replacement before*",
    "expect": "pvp\\-legs\\-notice\\-first"
+  },
+  {
+   "id": "pvp-extract-point-walled-in",
+   "what": "an extraction point of the shipped raid stands where nobody can walk",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J1"
+   ],
+   "file": "assets/object_fps_pvp/scenes/kiriyu_extraction_250m.json",
+   "find": "\"at\": [103.0, 11.5, 104.0]",
+   "replace": "\"at\": [103.0, 40.0, 104.0]",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the shipped raid*",
+   "expect": "pvp\\-extract\\-walk"
+  },
+  {
+   "id": "pvp-extract-use-ignored",
+   "what": "using an extraction point does nothing",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J2"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundEnd.cpp",
+   "find": "        if (out.insert(used->actor).second) commands.Insert(",
+   "replace": "        if (false) commands.Insert(",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: E at a point*",
+   "expect": "pvp\\-extract\\-use"
+  },
+  {
+   "id": "pvp-extract-limit-ignored",
+   "what": "the time limit passes and nobody has failed",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundEnd.cpp",
+   "find": "    const bool late = limit && now >= *limit;",
+   "replace": "    const bool late = false && limit && now >= *limit;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: at the time limit*",
+   "expect": "pvp\\-extract\\-limit"
+  },
+  {
+   "id": "pvp-extract-limit-before-use",
+   "what": "one who uses a point in the last step has failed",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundEnd.cpp",
+   "find": "        if (over.Contains(id) || out.contains(id)) return;",
+   "replace": "        if (over.Contains(id)) return;",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: at the time limit*",
+   "expect": "pvp\\-extract\\-limit\\-last\\-step"
+  },
+  {
+   "id": "pvp-extract-death-at-once",
+   "what": "a death ends the round without its seconds",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3"
+   ],
+   "file": "games/object_fps_pvp/src/world/RoundEnd.cpp",
+   "find": " && now >= combat.respawnTick;",
+   "replace": ";",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: where a death ends the round*",
+   "expect": "pvp\\-extract\\-death\\-seconds"
+  },
+  {
+   "id": "pvp-extract-failed-takes-out",
+   "what": "a failed round is settled with what the player carried",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J3, J4"
+   ],
+   "file": "games/object_fps_pvp/src/world/PvpWorld.cpp",
+   "find": "        if (!failed) out.items = CarriedOf(*rules, held, items, states, player);",
+   "replace": "        out.items = CarriedOf(*rules, held, items, states, player);",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: hand-in: a failed round*",
+   "expect": "pvp\\-extract\\-failed\\-empty"
+  },
+  {
+   "id": "pvp-extract-raid-limit-short",
+   "what": "the shipped raid ends after a minute",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J5"
+   ],
+   "file": "assets/object_fps_pvp/rules/time_limit_raid.json",
+   "find": "900",
+   "replace": "60",
+   "target": "gyo_object_fps_pvp_world_tests",
+   "cases": "world: extraction: the shipped raid ends*",
+   "expect": "pvp\\-extract\\-raid\\-shipped"
+  },
+  {
+   "id": "pvp-extract-solo-leg-carries-nothing",
+   "what": "the expedition's next leg is entered with nothing",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    entered->round = std::move(round);\n",
+   "replace": "    entered->round = std::move(round);\n    entered->carried.clear();\n",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-extract\\-solo\\-lap"
+  },
+  {
+   "id": "pvp-extract-solo-round-ignored",
+   "what": "a single player's round that is over does not end the game",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J6"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": " || !sim->roundOver) return {};",
+   "replace": " || true || !sim->roundOver) return {};",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-extract\\-solo\\-home"
+  },
+  {
+   "id": "pvp-extract-solo-failure-empties",
+   "what": "a single player's failed round empties what the save carries",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J7"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "    save.record.deaths += deaths;\n}\n\nvoid TakeReceipt",
+   "replace": "    save.record.deaths += deaths;\n    save.carried.clear();\n}\n\nvoid TakeReceipt",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who dies*",
+   "expect": "pvp\\-extract\\-solo\\-kept"
+  },
+  {
+   "id": "pvp-extract-give-up-takes-out",
+   "what": "a single player who gives the raid up keeps what is on the player",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J7"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "SoloEnd::Fails, \"撤離せずに戻りました\"",
+   "replace": "SoloEnd::TakesOut, \"撤離せずに戻りました\"",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player who gives*",
+   "expect": "pvp\\-extract\\-solo\\-kept"
+  },
+  {
+   "id": "pvp-extract-box-empty",
+   "what": "the box does not list what was taken out",
+   "guards": [
+    "pvp-extraction-loop declaration 5.1 J8"
+   ],
+   "file": "games/object_fps_pvp/src/client/GameEnd.cpp",
+   "find": "    if (settled && end == SoloEnd::TakesOut) round.items = settled->carried;\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: extraction: a single player goes round twice*",
+   "expect": "pvp\\-extract\\-box\\-items"
   }
  ]
 }

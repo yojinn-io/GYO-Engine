@@ -20,6 +20,7 @@
 #include "object_fps_pvp/world/Fixtures.hpp"
 #include "object_fps_pvp/world/ItemTree.hpp"
 #include "object_fps_pvp/world/NetChannels.hpp"
+#include "object_fps_pvp/world/RoundEnd.hpp"
 #include "object_fps_pvp/world/Targets.hpp"
 
 #include "gyo_test/LoopbackListener.hpp"
@@ -6960,6 +6961,23 @@ TEST_CASE("client: multiplayer: the settlement written back: the carried list is
     CHECK_MESSAGE(ReadBack(directory).record.deaths == 1, "[sv-outcome-deaths-once] leaving does not add them again");
 }
 
+TEST_CASE("client: multiplayer: a failed round written back: nothing is carried, its death added, the entry cleared, and the player is told") {
+    TempDirectory directory;
+    WriteStart(directory, MultiSave());
+    auto setup = MultiSetup(directory);
+    REQUIRE(FramesUntil(*setup, [&] { return Received(directory); }, 2000));
+    REQUIRE(FramesUntil(*setup, [&] { return PC::StatusOf(setup->Client()).playing; }, 2000));
+    KillAtMatch(*setup);
+    setup->Frames(60);
+    GameWorld(*setup->match).ResourceMut<EndRounds>()->failed.push_back(1);
+    REQUIRE_MESSAGE(FramesUntil(*setup, [&] { return setup->Screen().screen == PC::Screen::Lobby; }, 200), "[pvp-extract-multi-failed]");
+    const PC::PlayerSave save = ReadBack(directory);
+    CHECK_MESSAGE(save.carried.empty(), "[pvp-extract-multi-failed] nothing came out");
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{1, 1}), "[pvp-extract-multi-failed] the death in the same write");
+    CHECK_MESSAGE(!save.entry, "[pvp-extract-multi-failed]");
+    CHECK_MESSAGE(setup->Screen().status == "撤離できませんでした。記録しました", "[pvp-extract-multi-failed] " << setup->Screen().status);
+}
+
 TEST_CASE("client: multiplayer: a game whose Match plays another stage is built again on it, the entry kept") {
     TempDirectory directory;
     WriteStart(directory, MultiSave());
@@ -8216,6 +8234,9 @@ struct HeldAssetThreads {
     HeldAssetThreads& operator=(const HeldAssetThreads&) = delete;
 };
 
+// Whether the single player's game is (still) the safehouse's leg.
+bool OnSafehouse(Setup& setup) { return setup.Screen().screen == PC::Screen::SoloGame && setup.Screen().stage == "safehouse"; }
+
 // A single player's game on the safehouse of the Setup's content, the game holding the pointer, the own player stood
 // at the gate's side looking at it (along +X) and its prompt shown: the own player.
 K::EntityId SoloAtGate(Setup& setup) {
@@ -8323,12 +8344,16 @@ TEST_CASE("client: safehouse: each: the player who uses the gate goes back to th
     CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
 }
 
-TEST_CASE("client: safehouse: a single player sets off at the gate: back to its room on the safehouse, the save as it was") {
+TEST_CASE("client: safehouse: a single player sets off at the gate of an expedition's last leg: back to its room on it, the save as it was") {
     TempDirectory directory;
     const std::string path = PC::SavePath(directory.Utf8());
     REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
     const std::string before = FileText(path);
-    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    auto oneLeg = std::make_shared<PW::GameContent>(*ShippedContent());
+    PW::ExpeditionContent& trip = oneLeg->expeditions[*oneLeg->FindExpedition("safehouse_team")];
+    trip.legs.resize(1);
+    trip.afterLast = PW::AfterLast::Leave;
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, oneLeg);
     setup.Load();
     setup.Press(I::KeyCode::Enter);  // シングルプレイ
     REQUIRE(setup.Screen().screen == PC::Screen::SoloRoom);
@@ -8364,6 +8389,27 @@ TEST_CASE("client: safehouse: a single player sets off at the gate: back to its 
     CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
 }
 
+// The expedition's next leg (pvp-extraction-loop declaration 2.3): the raid, entered with the save's carried list; the save
+// untouched by the departure.
+TEST_CASE("client: safehouse: a single player sets off at the gate: on to the expedition's next leg, the save as it was") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, EnteringSave()).has_value());
+    const std::string before = FileText(path);
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    static_cast<void>(SoloAtGate(setup));
+    CHECK_MESSAGE(setup.Screen().carried.empty(), "[pvp-extract-solo-leg] the safehouse takes nothing from the save");
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }));
+    static_cast<void>(SkipCutscene(setup));
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 400), "[pvp-extract-solo-leg] the leg ends");
+    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-extract-solo-leg] " << setup.Screen().status);
+    CHECK_MESSAGE(setup.Screen().arena == "kiriyu_extraction_250m", "[pvp-extract-solo-leg] " << setup.Screen().arena);
+    CHECK_MESSAGE(setup.Screen().stage == "raid", "[pvp-extract-solo-leg] " << setup.Screen().stage);
+    CHECK_MESSAGE(setup.Screen().carried == EnteringSave().carried, "[pvp-extract-solo-leg] with what the save carries");
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-safe-client-save] the save untouched: " << FileText(path));
+}
+
 // The departure's cutscene (cutscene product-deploy-shot J5-J10, J20), on a timeline of the test's own: a single player
 // sets off at the gate. While it plays the controls do nothing and the game waits for it; the skip's key is not taken
 // before the room's document is there (U1 A), then it skips the cutscene and the game ends at once.
@@ -8389,7 +8435,7 @@ TEST_CASE("client: departure cutscene: a single player: the controls locked and 
     setup.Frame();
     played += 31;
     CHECK_MESSAGE(GYO::Engine::Math::Length(solo.Get<PW::PlayerBody>(own)->feet - at) < 0.01F, "[pvp-depart-shot-locked] W moves nothing while it plays");
-    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-depart-solo-wait] the game waits for the cutscene");
+    CHECK_MESSAGE(OnSafehouse(setup), "[pvp-depart-solo-wait] the game waits for the cutscene");
     // The skip's key while the room's document cannot load: not offered, not taken.
     CHECK_MESSAGE(!SkipOffered(setup.Client()), "[pvp-depart-skip-ready] no skip offered before the document the game goes back to");
     TapSkip(setup);
@@ -8397,24 +8443,24 @@ TEST_CASE("client: departure cutscene: a single player: the controls locked and 
     played += 4;
     REQUIRE(PlayingCutscene(setup.Client()) != nullptr);
     CHECK_MESSAGE(!PlayingCutscene(setup.Client())->playhead.finished, "[pvp-depart-skip-ready] no skip before the document the game goes back to");
-    CHECK(setup.Screen().screen == PC::Screen::SoloGame);
+    CHECK(OnSafehouse(setup));
     held.Release();
-    const bool offered = FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame || SkipOffered(setup.Client()); }, 60);
-    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::SoloGame && !ReadyToGo(setup.Client())),
+    const bool offered = FramesUntil(setup, [&] { return !OnSafehouse(setup) || SkipOffered(setup.Client()); }, 60);
+    CHECK_MESSAGE((OnSafehouse(setup) && !ReadyToGo(setup.Client())),
                   "[pvp-depart-ready-when] the room's document there, the cutscene playing: not ready to go on, the game goes on");
-    REQUIRE_MESSAGE((offered && setup.Screen().screen == PC::Screen::SoloGame), "[pvp-depart-skip-ready] offered once the document is there");
+    REQUIRE_MESSAGE((offered && OnSafehouse(setup)), "[pvp-depart-skip-ready] offered once the document is there");
     const int skipping = SkipCutscene(setup);
     REQUIRE_MESSAGE(skipping >= 0, "[pvp-depart-solo-skip] the skip's key skips the cutscene once the document is there");
     played += skipping;
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 10),
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 10),
                     "[pvp-depart-solo-skip] skipped: the game ends at once");
-    CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
+    CHECK(setup.Screen().stage == "raid");
     CHECK_MESSAGE(played < kTestCutsceneFrames, "[pvp-depart-solo-skip] before the cutscene's end: " << played << " frames");
 }
 
 // The single player who does not skip (declaration 5.1 point 4): the game waits for the cutscene to its end (the room's
 // document loaded meanwhile: ready to go on then, revision 3), then ends.
-TEST_CASE("client: departure cutscene: a single player who does not skip is back in the room once the cutscene has played") {
+TEST_CASE("client: departure cutscene: a single player who does not skip is on the next leg once the cutscene has played") {
     TestCutscene cutscene;
     TempDirectory directory;
     REQUIRE(PC::WriteSave(PC::SavePath(directory.Utf8()), EnteringSave()).has_value());
@@ -8423,13 +8469,13 @@ TEST_CASE("client: departure cutscene: a single player who does not skip is back
     TapE(setup);
     REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60));
     int frames = 0;
-    while (frames < 2 * kTestCutsceneFrames && setup.Screen().screen == PC::Screen::SoloGame) {
+    while (frames < 2 * kTestCutsceneFrames && OnSafehouse(setup)) {
         setup.Frame();
         ++frames;
     }
     CHECK_MESSAGE(frames >= kTestCutsceneFrames - 10, "[pvp-depart-solo-wait] not before the cutscene's end: " << frames << " frames");
     CHECK_MESSAGE(frames <= kTestCutsceneFrames + 20, "[pvp-depart-solo-end] by the cutscene's end and a little: " << frames << " frames");
-    CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
+    CHECK(setup.Screen().stage == "raid");
 }
 
 // Revision 3 (section 8.5): ready to go on once the cutscene is over and what comes next has loaded, neither alone. Played
@@ -8445,15 +8491,15 @@ TEST_CASE("client: departure cutscene: a single player: played to its end, the r
     TapE(setup);
     REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }, 60));
     REQUIRE_MESSAGE(FramesUntil(setup, [&] {
-                        return setup.Screen().screen != PC::Screen::SoloGame || DepartureNow(setup.Client()) == PC::Departure::AfterCutscene;
+                        return !OnSafehouse(setup) || DepartureNow(setup.Client()) == PC::Departure::AfterCutscene;
                     }, kTestCutsceneFrames + 20),
                     "the cutscene played to its end");
     bool covered = true;
-    for (int i = 0; i < 20 && setup.Screen().screen == PC::Screen::SoloGame; ++i) {
+    for (int i = 0; i < 20 && OnSafehouse(setup); ++i) {
         setup.Frame();
-        covered = covered && setup.Screen().screen == PC::Screen::SoloGame && CanvasShown(setup, "departing");
+        covered = covered && OnSafehouse(setup) && CanvasShown(setup, "departing");
     }
-    REQUIRE_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-depart-ready-when] the cutscene over, the room's document not there: the game waits");
+    REQUIRE_MESSAGE(OnSafehouse(setup), "[pvp-depart-ready-when] the cutscene over, the room's document not there: the game waits");
     CHECK(!ReadyToGo(setup.Client()));
     CHECK_MESSAGE(covered, "[pvp-depart-progress-shown] from the cutscene's end the departure's loading screen covers the game, every frame");
     CHECK_MESSAGE(setup.Binding("loading") == "データを読み込んでいます…", "[pvp-depart-progress-shown] " << setup.Binding("loading"));
@@ -8461,12 +8507,12 @@ TEST_CASE("client: departure cutscene: a single player: played to its end, the r
     // screen's 中止, does nothing).
     setup.Press(I::KeyCode::Enter);
     setup.Frames(5);
-    CHECK_MESSAGE((setup.Screen().screen == PC::Screen::SoloGame && CanvasShown(setup, "departing")),
+    CHECK_MESSAGE((OnSafehouse(setup) && CanvasShown(setup, "departing")),
                   "[pvp-depart-no-abort] Enter on the departure's loading screen aborts nothing");
     held.Release();
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen != PC::Screen::SoloGame; }, 60),
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 60),
                     "[pvp-depart-ready-when] the document there: ready, the game ends");
-    CHECK(setup.Screen().screen == PC::Screen::SoloRoom);
+    CHECK(setup.Screen().stage == "raid");
 }
 
 // A cutscene whose timeline does not load (J16): the departure goes on as without one, told once (a warning with the
@@ -8513,7 +8559,7 @@ TEST_CASE("client: departure cutscene: its timeline failed to load: told once, n
     CHECK(PlayingCutscene(setup.Client()) == nullptr);
     CHECK_MESSAGE(WorldCamerasOn(setup.Client()) == eyes, "[pvp-depart-failed-without] the cameras at the eye stay on");
     setup.Frames(30);
-    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloGame, "[pvp-depart-without-waits-load] no cutscene, the room's document not there: the game waits");
+    CHECK_MESSAGE(OnSafehouse(setup), "[pvp-depart-without-waits-load] no cutscene, the room's document not there: the game waits");
     CHECK_MESSAGE(CanvasShown(setup, "departing"), "[pvp-depart-without-waits-load] the departure's loading screen covers it");
     {
         const auto& requests = *setup.Client().Resource<WA::AssetRequests>();
@@ -8526,7 +8572,7 @@ TEST_CASE("client: departure cutscene: its timeline failed to load: told once, n
                       "[pvp-depart-failed-told] with why it failed: " << departureTold.front());
     }
     held.Release();
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::SoloRoom; }, 60), "[pvp-depart-failed-without] the game ends");
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 60), "[pvp-depart-failed-without] the leg ends");
 }
 
 // The shipped gate's cutscene (cutscene product-deploy-shot item 1 of the review): the gate stands on its floor (its y
@@ -8544,7 +8590,7 @@ TEST_CASE("client: departure cutscene: the shipped gate slides along +Z on its f
     REQUIRE(Bound(setup.Client(), PC::kCutsceneGateBinding) == kGate);
     float last = stands.z;
     int seen = 0;
-    while (seen < frames && setup.Screen().screen == PC::Screen::SoloGame) {
+    while (seen < frames && OnSafehouse(setup)) {
         const auto* placed = setup.Client().Get<T::Transform>(kGate);
         REQUIRE(placed != nullptr);
         CHECK_MESSAGE(placed->translation.y == doctest::Approx(stands.y), "[pvp-depart-gate-floor] on its floor: " << placed->translation.y);
@@ -9816,4 +9862,180 @@ TEST_CASE("client: corpses: the other player's corpse is drawn once it is back, 
     REQUIRE(againDead);
     REQUIRE(match.Keys<PW::Corpse>().size() == 1);
     CHECK_MESSAGE(hidden == 0U, "[pvp-i4death-older-corpse] frames without the first corpse while its player died again: " << hidden);
+}
+
+// The single player's loop (pvp-extraction-loop declaration 2.3, 2.6; J6 to J8): the safehouse, the raid, an extraction
+// point, the safehouse again with the round's box, and out again with what was taken out; and the rounds that take nothing
+// out, which leave what the save carries as it was.
+namespace {
+
+// What a player sets out with, all of it accepted by the entry.
+PC::PlayerSave RaidSave() {
+    PC::PlayerSave save;
+    save.carried = {{"nailer_v2", "primary", 7, 0}, {"nail_ammo", "pocket_2", 0, 30}};
+    save.stash = {{"nail_ammo", 0, 5}};
+    save.record = {1, 4};
+    return save;
+}
+
+// The shipped content with the raid's time limit changed.
+std::shared_ptr<const PW::GameContent> RaidLimit(const double seconds) {
+    auto content = std::make_shared<PW::GameContent>(*ShippedContent());
+    content->rules.stages[*content->FindStage("raid")].layer.tables.timeLimit.seconds = seconds;
+    return content;
+}
+
+PC::PlayerSave SaveAt(const std::string& path) {
+    auto save = PC::ReadSave(path);
+    REQUIRE(save.has_value());
+    return *save;
+}
+
+// From the safehouse (the game shown, no page over it) through the gate, its cutscene skipped, until the raid is played:
+// the own player there. The raid's map is a big one: it is given longer than a small map's game (PlaySolo).
+K::EntityId IntoRaid(Setup& setup) {
+    const K::EntityId home = PW::OwnPlayer(setup.Solo());
+    REQUIRE(home != 0);
+    setup.Solo().GetMut<PW::PlayerBody>(home)->feet = kAtGateSide;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == kDeployPrompt; }), "at the gate: " << Prompt(setup));
+    TapE(setup);
+    REQUIRE(FramesUntil(setup, [&] { return PlayingCutscene(setup.Client()) != nullptr; }));
+    static_cast<void>(SkipCutscene(setup));
+    REQUIRE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 400));
+    REQUIRE_MESSAGE(setup.Screen().stage == "raid", setup.Screen().status);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PC::StatusOf(setup.Client()).playing; }, 20'000), "the raid's map was read");
+    PlaySolo(setup);
+    const K::EntityId own = PW::OwnPlayer(setup.Solo());
+    REQUIRE(own != 0);
+    return own;
+}
+
+// The own player before an extraction point, looking at it as it is turned.
+void StandAtPoint(Setup& setup, const K::EntityId own) {
+    const auto points = setup.Solo().Keys<PW::ExtractPoint>();
+    REQUIRE(!points.empty());
+    PW::PlayerBody& body = *setup.Solo().GetMut<PW::PlayerBody>(own);
+    body.feet = setup.Solo().Get<PW::ExtractPoint>(points.front())->shape.at -
+                GYO::Engine::Math::Vec3{std::sin(body.yaw), 0.0F, std::cos(body.yaw)} * 1.6F;
+}
+
+// The safehouse again, its round's box shown.
+void HomeWithBox(Setup& setup) {
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return OnSafehouse(setup); }, 400), "[pvp-extract-solo-home] " << setup.Screen().status);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return CanvasShown(setup, "round"); }, 4000), "[pvp-extract-box] shown: " << Canvas(setup));
+}
+
+// The lines of the box's list.
+std::vector<std::string> BoxItems(Setup& setup) {
+    std::vector<std::string> lines;
+    const auto* value = setup.Client().Get<GYO::Engine::Ui::UiBindings>(setup.Root())->Find("round_items");
+    REQUIRE(value != nullptr);
+    for (const auto& item : std::get<GYO::Engine::Ui::UiList>(*value).items) lines.push_back(std::get<std::string>(item.fields.at("line")));
+    return lines;
+}
+
+// Whether the HUD shows the time left (its text's picture).
+bool RoundTimeShown(Setup& setup) {
+    const auto* sprite = setup.Client().Get<R::Sprite>(3'000'028);
+    REQUIRE(sprite != nullptr);
+    return sprite->color.a != 0;
+}
+
+// After a round that took nothing out: the save carries what the player entered with, one more game and its deaths; the
+// box says so and holds no item.
+void CheckNothingOut(Setup& setup, const std::string& path, const std::uint64_t deaths, const std::string& title) {
+    HomeWithBox(setup);
+    const PC::PlayerSave save = SaveAt(path);
+    CHECK_MESSAGE(save.carried == RaidSave().carried, "[pvp-extract-solo-kept] what the save carries is as it was: " << FileText(path));
+    CHECK_MESSAGE(save.stash == RaidSave().stash, "[pvp-extract-solo-kept]");
+    CHECK_MESSAGE(save.record == (PC::PlayerRecord{2, 4 + deaths}), "[pvp-extract-solo-record] " << save.record.games << ", " << save.record.deaths);
+    CHECK_MESSAGE(setup.Binding("title") == title, "[pvp-extract-box] " << setup.Binding("title"));
+    CHECK_MESSAGE(BoxItems(setup) == std::vector<std::string>{"持ち帰った物はありません"}, "[pvp-extract-box-items] nothing taken out");
+    CHECK_MESSAGE(setup.Binding("result") == "死亡 " + std::to_string(deaths) + " 回。記録しました", "[pvp-extract-box] " << setup.Binding("result"));
+}
+
+} // namespace
+
+TEST_CASE("client: extraction: a single player goes round twice: out by a point, the safehouse with the box, out again with what was taken out") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, RaidSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    CHECK_MESSAGE(!RoundTimeShown(setup), "[pvp-extract-time] no limit in the safehouse");
+    std::vector<PW::CarriedItem> carried = RaidSave().carried;
+    for (std::uint32_t lap = 1; lap <= 2; ++lap) {
+        CAPTURE(lap);
+        const K::EntityId own = IntoRaid(setup);
+        CHECK_MESSAGE(setup.Screen().carried == carried, "[pvp-extract-solo-lap] entered with what the last lap took out");
+        K::World& solo = setup.Solo();
+        const K::EntityId nailer = PW::ItemInSlot(solo, own, 1);
+        REQUIRE_MESSAGE(nailer != 0, "[pvp-extract-solo-lap] the Nailer is on the player");
+        CHECK_MESSAGE(FramesUntil(setup, [&] { return RoundTimeShown(setup); }, 60), "[pvp-extract-time] the time left is shown in the raid");
+        // Rounds fired in the raid: what comes out is not what went in.
+        solo.GetMut<PW::Magazine>(nailer)->rounds = 7 - lap;
+        carried.front().rounds = 7 - lap;
+        StandAtPoint(setup, own);
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Prompt(setup) == "[E] 撤離する"; }), "[pvp-extract-prompt] " << Prompt(setup));
+        TapE(setup);
+        HomeWithBox(setup);
+        const PC::PlayerSave save = SaveAt(path);
+        CHECK_MESSAGE(save.carried == carried, "[pvp-extract-solo-out] " << FileText(path));
+        CHECK_MESSAGE(save.record == (PC::PlayerRecord{1 + lap, 4}), "[pvp-extract-solo-record] " << save.record.games);
+        CHECK_MESSAGE(setup.Binding("title") == "撤離しました", "[pvp-extract-box] " << setup.Binding("title"));
+        CHECK_MESSAGE(BoxItems(setup) == (std::vector<std::string>{"ネイラー（" + std::to_string(7 - lap) + "）", "釘 ×30"}),
+                      "[pvp-extract-box-items] what the save was written with");
+        // 閉じる: the safehouse, played.
+        PressOn(setup, "round");
+        REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60),
+                        "[pvp-extract-box] closed, the game goes on: " << Canvas(setup));
+    }
+}
+
+TEST_CASE("client: extraction: a single player who dies in the raid is back in the safehouse, the save's carried list as it was") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, RaidSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    const K::EntityId own = IntoRaid(setup);
+    setup.Solo().GetMut<PW::PlayerBody>(own)->feet.y = setup.Solo().Resource<PW::GameRules>()->arena.killHeight - 1.0F;
+    REQUIRE(FramesUntil(setup, [&] { return setup.Solo().Get<PW::PlayerCombat>(own)->life == object_fps_pvp::sim::LifeState::Dead; }, 60));
+    CheckNothingOut(setup, path, 1, "撤離できませんでした");
+}
+
+TEST_CASE("client: extraction: a single player still in the raid at the time limit is back in the safehouse, the save's carried list as it was") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, RaidSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8(), std::nullopt, {}, 0, {}, nullptr, RaidLimit(3.0));
+    SoloSafehouse(setup);
+    static_cast<void>(IntoRaid(setup));
+    CheckNothingOut(setup, path, 0, "撤離できませんでした");
+}
+
+TEST_CASE("client: extraction: a single player who gives the raid up on the pause takes nothing out; from the safehouse the pause goes to the room") {
+    TempDirectory directory;
+    const std::string path = PC::SavePath(directory.Utf8());
+    REQUIRE(PC::WriteSave(path, RaidSave()).has_value());
+    Setup setup(1, 4, 0, PC::ScreenChange{}, directory.Utf8());
+    SoloSafehouse(setup);
+    const K::EntityId own = IntoRaid(setup);
+    setup.Solo().GetMut<PW::Magazine>(PW::ItemInSlot(setup.Solo(), own, 1))->rounds = 1;
+    setup.Frames(2);
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    CHECK_MESSAGE(setup.Binding("evacuate_label") == "撤離せずに戻る", "[pvp-extract-give-up] " << setup.Binding("evacuate_label"));
+    setup.Press(I::KeyCode::Enter);
+    CheckNothingOut(setup, path, 0, "撤離せずに戻りました");
+    PressOn(setup, "round");
+    REQUIRE(FramesUntil(setup, [&] { return Canvas(setup).empty() && PC::StatusOf(setup.Client()).captured; }, 60));
+    const std::string before = FileText(path);
+    TapEscape(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "pause"); }, 400));
+    CHECK_MESSAGE(setup.Binding("evacuate_label") == "部屋に戻る", "[pvp-extract-home-leave] " << setup.Binding("evacuate_label"));
+    setup.Press(I::KeyCode::Enter);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return !OnSafehouse(setup); }, 60), "[pvp-extract-home-leave]");
+    CHECK_MESSAGE(setup.Screen().screen == PC::Screen::SoloRoom, "[pvp-extract-home-leave] " << setup.Screen().status);
+    CHECK_MESSAGE(FileText(path) == before, "[pvp-extract-home-leave] the save untouched");
 }
