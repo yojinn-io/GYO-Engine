@@ -356,6 +356,21 @@ TEST_CASE("world: item requests: the weapon in hand moved away or dropped: a cha
     CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->slot == 0U, "[pvp-i4m-s6] dropped: the default weapon");
 }
 
+TEST_CASE("world: item requests: without a backpack the gun in hand goes into a pocket and back into its slot, its rounds with it") {
+    ItemMatch match;
+    const K::EntityId player = match.Carrying({Entry("nailer_v2", "primary", 7, 0)});
+    const K::EntityId gun = match.InSlot(player, kPrimary);
+    *match.World().GetMut<PW::ActiveItem>(player) = PW::ActiveItem::Holding(kPrimary);
+    match.Run(1);
+    REQUIRE_MESSAGE(!match.Ask(player, Move(gun, player, kPocket1)).refused, "[pvp-invui-gun-pocket] into a pocket");
+    match.Run(3);
+    CHECK_MESSAGE(match.InSlot(player, kPocket1) == gun, "[pvp-invui-gun-pocket] in the pocket");
+    CHECK_MESSAGE(match.World().Get<PW::ActiveItem>(player)->slot == 0U, "[pvp-invui-gun-pocket] put away: the default weapon in hand");
+    CHECK_MESSAGE(match.World().Get<PW::Magazine>(gun)->rounds == 7U, "[pvp-invui-gun-pocket] its rounds as they were");
+    REQUIRE_MESSAGE(!match.Ask(player, Move(gun, player, kPrimary)).refused, "[pvp-invui-gun-pocket] back into primary");
+    CHECK_MESSAGE((match.InSlot(player, kPrimary) == gun && match.World().Get<PW::Magazine>(gun)->rounds == 7U), "[pvp-invui-gun-pocket] back, with its rounds");
+}
+
 // item-funnel-refactor declaration 4.3: SwitchWeapons alone writes a change, from the state it reads -- however the slot in
 // hand came to be empty (here the test moves the items itself, no request).
 TEST_CASE("world: item requests: SwitchWeapons: the slot in hand holding no weapon any more, the default weapon is taken out") {
