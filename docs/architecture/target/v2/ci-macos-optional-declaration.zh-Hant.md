@@ -163,7 +163,7 @@ TOOLCHAINS（product_registry.py）仍有三列
 ## 6. 驗證
 
 - V1：`tests/common/ci` 全部、`catalog_finds.py`、條款突變。
-- V2：PR 開成 draft 後，在分支手動觸發一次 Cross-platform CI，跑起來後取消，看 gate 讀到的 `L1_RESULT` 不是 `success`、gate 失敗。順便確認檢查名稱是 `L1 / linux-x64`、`L1 / windows-x64`。結果（run 50986172370）：`L1_RESULT` 是 `cancelled`，gate 失敗，名稱相符。那次兩列都被取消；「只有一列被取消」看搬檔前的舊 run：50973089948 讀到 `cancelled`、49859661973 讀到 `abandoned`，gate 都失敗。搬檔後的單列取消沒有真實的 run。
+- V2：PR 開成 draft 後，在分支手動觸發一次 Cross-platform CI，跑起來後取消，看 gate 讀到的 `L1_RESULT` 不是 `success`、gate 失敗。順便確認檢查名稱是 `L1 / linux-x64`、`L1 / windows-x64`。結果（run 50986172370）：`L1_RESULT` 是 `cancelled`，gate 失敗，名稱相符。那次兩列都被取消。補做「只有一列被取消」（run 50993625586）：linux-x64 成功後取消，windows-x64 是 `cancelled`，`L1_RESULT` 是 `cancelled`，gate 失敗。沒分到 runner 的那種看搬檔前的 run 49859661973：讀到 `abandoned`，gate 也失敗。
 - V3：最後一輪 L1 的 job 列表裡沒有任何 macOS。
 - V4（合併後，主會話或我做）：master 的 push run 沒有 macOS job；`macos.yml` 手動觸發一次。`workflow_dispatch` 要檔案在預設分支才能用，合併前測不到。
 - 本機檢查（Mac 段、Linux 段）跑之前先問主會話。
