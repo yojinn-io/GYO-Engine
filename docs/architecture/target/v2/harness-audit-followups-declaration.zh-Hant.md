@@ -70,6 +70,7 @@
 - **方案裡再搬三條**（設計審查）：本機檢查降級沒檢到的部分要列在核准頁；「突變未跑」的 PR 在里程碑核對有沒有補跑；既有的人手突變條目不刪，等里程碑看漏抓率再判。
 - **主會話追加：`leftovers` 與 `rule-class` 的測試太鬆，有六種改壞測不出來**。六種都補測試，各加一條突變：`git grep` 失敗、結尾印的 commit、併進別的 PR 的 PR、封存檔的樣式、`--head` 的預設值、錯誤訊息的原因（主會話靠它知道要修哪份文件，所以也守）。一列記多個 PR 的代號只認第一個號碼，寫進 `merge_step.py` 的說明，不改程式。
 - **`unclassified` 用真的 `ledger.py` 再測一次**（純淨審查）：現在的測試用假的，分支沒有台帳時真的 `ledger.py` 在 master 上仍回 0。等 `mutation-tool-fixes` 合併、跟上之後加，順序錯了測試就會失敗。
+- **`ledger.py` 的 1 變寬**（主會話 2026-12-22 轉告，`mutation-tool-fixes` 還沒合併）：只有「不知是否乾淨」的結果時也回 1，舊執行器寫的台帳都會這樣。第 2 節的對應不變，`merge_step.py` 照它的輸出原樣印、不自己再判；合併後用真的程式實跑，確認分得出是存活還是不知是否乾淨。
 - 不在這次做：`ledger.py` 改用專屬的結束碼、`merge_step.py` 原有的三個小問題，登記〈後續小事〉。
 
 證據：主 checkout `build/evidence/v8-arch-gyo2-harness-audit-followups/`（`low-items.md`、`proposal-references.md`、`unclassified-probe.txt`）。查證用了時間盒 2 h，沒有超時。
