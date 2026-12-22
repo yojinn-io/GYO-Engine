@@ -134,7 +134,7 @@ TOOLCHAINS（product_registry.py）仍有三列
    - (d) 只在 `macos` 欄啟用的遊戲或工具，CI 不會封裝它，也沒有 train。現在兩個遊戲、六個工具三欄都啟用。
    - (e) 正式發版不再要求 macOS 的實機證據。
 3. **收緊的面**：發版目錄或 draft 裡出現 macOS 套件（含 `macos-x64`），從「期望的」或「不認得」變成「拒收」。Go service 或 `release_evidence` 只寫 `macos-arm64` 時，從合法變成報錯（和 `macos-x64` 現在一樣）；目前沒有產品這樣寫。
-4. **放寬的性質由誰繼續守**：(a) 的建置與警告閘：`macos.yml`（合併後、不擋）與 `local_check` 的 Mac 段（push 前，目前只提示）；(a) 的 CPU 測試：**只有 `macos.yml`**，Mac 段不跑測試。**(b)～(e) 沒有人守**，由使用者「現在沒有真實用戶」「發版不出 macOS 套件」的決定承擔。
+4. **放寬的性質由誰繼續守**：(a) 的建置與警告閘：`macos.yml`（合併後、不擋）與 `local_check` 的 Mac 段（push 前，目前只提示；它建的是本機架構，這台 Mac 是 Intel，所以 arm64 的建置只有 `macos.yml` 在查）；(a) 的 CPU 測試：**只有 `macos.yml`**，Mac 段不跑測試。**(b)～(e) 沒有人守**，由使用者「現在沒有真實用戶」「發版不出 macOS 套件」的決定承擔。
 5. **Windows、Linux 不變的證據**：gate 與 `CI validation` 的 diff 是零行；`l1.yml` 的步驟和搬之前逐字相同（證據目錄放比對結果）；gate 對 `failure`、`cancelled`、`skipped` 的測試照舊，並加上 `abandoned`；第 6 節 V2。
 
 ## 5. 測試與突變
@@ -180,7 +180,7 @@ TOOLCHAINS（product_registry.py）仍有三列
   - 第 2 節〈驗證〉：「L1 只有三平台」→「L1 是 Windows、Linux 兩個必過平台」。
   - 第 4.2 節第一條 → 「必過的只有 linux-x64、windows-x64。macos-arm64 是選配：`macos.yml` 只在 master 有程式改動時跑（也可手動觸發），不擋任何必過的檢查；job 是 `cancelled` 算沒跑，`failure` 才是真的失敗。」
   - 第 5.2 節：「L1 三平台整套重跑」→「L1 整套重跑」。
-  - 第 5.3 節第 7 步加一項：看 `macos.yml` 最近一次有結論（`success` 或 `failure`）的 run，`failure` 就登記〈後續小事〉。
+  - 第 5.3 節第 7 步加一項：看 `macos.yml` 的 job 最近一次有結論（`success` 或 `failure`）的結果，`failure` 就登記〈後續小事〉。
 - 機制台帳：加一列（macOS 選配 CI）。量：里程碑之間 `failure` 裡真正的 macOS 問題有幾個。退役條件：連續兩個里程碑都是 0 → 提退役，由使用者定。`find` 檢查那一列的「L1 三平台」跟著改。
 - 〈後續小事〉：「object_connect 的 macOS Quick 冷建置可能異常」→ 不做（CI 不再跑 macOS Quick）。`object_fps_pvp.client.4` 在 macOS 逾時的那一列保留，它現在只會出現在 `macos.yml`。
 - `docs/releasing.ja.md`、`docs/releasing.zh-Hant.md`：平台表、列數、附件數、下載範例。

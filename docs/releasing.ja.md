@@ -281,7 +281,7 @@ Tag 末尾の 7 文字は master commit の SHA です。説明欄の「CI verif
    gh run watch <run-id> --exit-status
    ```
 
-   `gh workflow run` は run ID を返さず、run の登録にも数秒かかるため、一覧から `displayTitle` が `Prepare Release / tools / v2026.10.1 / master` の run を選び、その `databaseId` を `gh run watch` に渡します。`headSha` が手順 1 の commit と一致することも確認します。最初の job の Summary に train、tag、source commit が表示され、続いて toolchain 3 行を Release profile で build・検証し、成功すれば tag `tools-v2026.10.1` を作って Draft を準備します。
+   `gh workflow run` は run ID を返さず、run の登録にも数秒かかるため、一覧から `displayTitle` が `Prepare Release / tools / v2026.10.1 / master` の run を選び、その `databaseId` を `gh run watch` に渡します。`headSha` が手順 1 の commit と一致することも確認します。最初の job の Summary に train、tag、source commit が表示され、続いて toolchain 2 行を Release profile で build・検証し、成功すれば tag `tools-v2026.10.1` を作って Draft を準備します。
 
 3. Draft を確認します。
 

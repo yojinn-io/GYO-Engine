@@ -281,7 +281,7 @@ Tag 結尾的 7 個字元是 master commit 的 SHA。說明中的「CI verificat
    gh run watch <run-id> --exit-status
    ```
 
-   `gh workflow run` 不會回傳 run ID，run 登錄也需要幾秒，因此請從清單中找出 `displayTitle` 為 `Prepare Release / tools / v2026.10.1 / master` 的 run，把它的 `databaseId` 交給 `gh run watch`，並確認 `headSha` 與步驟 1 的 commit 相同。第一個 job 的 Summary 會列出 train、tag 與來源 commit；接著以 Release profile 建置並驗收三個 toolchain 列，通過後建立 tag `tools-v2026.10.1` 並準備 Draft。
+   `gh workflow run` 不會回傳 run ID，run 登錄也需要幾秒，因此請從清單中找出 `displayTitle` 為 `Prepare Release / tools / v2026.10.1 / master` 的 run，把它的 `databaseId` 交給 `gh run watch`，並確認 `headSha` 與步驟 1 的 commit 相同。第一個 job 的 Summary 會列出 train、tag 與來源 commit；接著以 Release profile 建置並驗收兩個 toolchain 列，通過後建立 tag `tools-v2026.10.1` 並準備 Draft。
 
 3. 檢查 Draft：
 

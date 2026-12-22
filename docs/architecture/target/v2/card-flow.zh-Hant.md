@@ -199,7 +199,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 5. HANDOFF 加一列合併列，**只寫一行**：merge commit、核准頁連結、四條件的結論、規則對照；數字留在核准頁（方案 D1）。
 6. 主 checkout 與主會話的工作樹都跟上 origin/master：主 checkout `git -C <主 checkout> merge --ff-only origin/master`（在 master 上、沒有未提交的改動才做，不符合就跳過並記下，不 stash、不切分支）；主會話的工作樹 detach 到最新的 origin/master。每次都做，不分 PR 有沒有改到 hook：hook 從啟動該會話的 project 目錄讀（12-20 實測：由主會話開的卡讀主會話的工作樹；「`${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄」「從主 checkout 開的會話讀主 checkout」是推論，未直接證實；`-1220-hook-reads-launcher-dir`，隨 #548 進 master）。
 7. master dispatch cross-platform。
-   - 看 `macos.yml` 最近一次有結論（`success` 或 `failure`）的 run：`failure` 就登記〈後續小事〉，不擋合併；沒跑到的不登記、不等。
+   - 看 `macos.yml` 的 job `macOS / macos-arm64` 最近一次有結論（`success` 或 `failure`）的結果，看 job、不看 run：`failure` 就登記〈後續小事〉，不擋合併；沒跑到的不登記、不等。
    - 刪掉這張卡在 Linux 主機上的本機檢查 volume（`gyo-localcheck-<卡的分支>`；方案 10.2 第 2 點）。
 8. **搬後續**：把合併前核准頁列的「後續」逐條對照〈後續小事〉：新的加、重複的併成一列、已處理的標 commit。
 9. **列出觸發到的後續**：用 `#N` 搜〈後續小事〉的「什麼時候做」欄與 `feature-lines.zh-Hant.md` 的「待開卡」，觸發條件到齊的逐列寫進給使用者的合併回報（「這些前置到齊了，要開嗎？」）；沒有就寫「沒有觸發到的後續」。
