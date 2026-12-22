@@ -2336,8 +2336,8 @@
         "harness-mutation-select-declaration 13"
       ],
       "file": "tests/common/mutation/selection.py",
-      "find": "            language = language_of(path)\n            if language is None:",
-      "replace": "            language = Cxx() if path.endswith(CXX) else None\n            if language is None:",
+      "find": "            language = language_of(path)\n            if language is None or",
+      "replace": "            language = Cxx() if path.endswith(CXX) else None\n            if language is None or",
       "expect": "(?:FAIL|ERROR): test_a_file_of_a_language_object_gets_its_mutants_its_way",
       "command": [
         "{python}",
@@ -3206,8 +3206,8 @@
       "expect": "(?:FAIL|ERROR): test_an_include_breaks_the_tie_of_directories", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
     {"id": "sel-target-cases-ignored", "guards": ["harness-mutation-tool-fixes-declaration 2"], "file": "tests/common/mutation/selection.py",
       "what": "how many cases an executable has does not count",
-      "find": "not cases, distance, -cases, test)",
-      "replace": "not cases, distance, test)",
+      "find": "probe, distance, -cases, test)",
+      "replace": "probe, distance, test)",
       "expect": "(?:FAIL|ERROR): test_the_cases_break_the_tie_of_includes", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
     {"id": "sel-target-of-a-command", "guards": ["harness-mutation-tool-fixes-declaration 2"], "file": "tests/common/mutation/selection.py",
       "what": "the target a command entry only builds is taken",
@@ -3281,7 +3281,7 @@
       "expect": "(?:FAIL|ERROR): test_a_quoted_include_is_the_file_beside_its_includer", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
     {"id": "sel-target-probe-first", "guards": ["harness-mutation-tool-fixes-declaration 9"], "file": "tests/common/mutation/selection.py",
       "what": "a probe without cases that includes the file nearest is taken before the tests of it",
-      "find": "                        not cases, distance, -cases, test)",
+      "find": "                        probe, distance, -cases, test)",
       "replace": "                        distance, -cases, test)",
       "expect": "(?:FAIL|ERROR): test_one_without_cases_gives_way_to_a_test_that_includes_the_file", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
     {"id": "sel-target-cases-that-do-not-include", "guards": ["harness-mutation-tool-fixes-declaration 9"], "file": "tests/common/mutation/selection.py",
@@ -3356,8 +3356,8 @@
       "expect": "(?:FAIL|ERROR): test_every_changed_line_of_an_untested_file_is_listed_whether_it_has_an_operator_or_not", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
     {"id": "sel-deleted-code-unlisted", "guards": ["harness-mutation-tool-fixes-declaration 10"], "file": "tests/common/mutation/selection.py",
       "what": "a change that only deletes code is neither checked nor listed",
-      "find": "deleted_code = gone and",
-      "replace": "deleted_code = False and",
+      "find": "                if before[old] & set(gone):",
+      "replace": "                if False:",
       "expect": "(?:FAIL|ERROR): test_every_changed_line_of_an_untested_file_is_listed_whether_it_has_an_operator_or_not", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
     {"id": "sel-no-mutant-unlisted", "guards": ["harness-mutation-tool-fixes-declaration 10"], "file": "tests/common/mutation/selection.py",
       "what": "a changed line of a tested file without a mutant is not listed",
@@ -3383,6 +3383,10 @@
       "what": "a stale result of an unclean checkout enters the snapshot as clean",
       "find": "ledger.write(mutant, \"stale\", clean=clean)",
       "replace": "ledger.write(mutant, \"stale\", clean=True)",
-      "expect": "(?:FAIL|ERROR): test_a_mutant_that_was_not_run_says_the_checkout_was_not_clean_too", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_run_ledger.py"]}
+      "expect": "(?:FAIL|ERROR): test_a_mutant_that_was_not_run_says_the_checkout_was_not_clean_too", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_run_ledger.py"]},
+    {"id": "sel-auto-of-another-platform", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/selection.py", "what": "a generated mutant this platform skips is chosen, so its line passes for checked", "find": "if isinstance(run, Run) and not runs_on({\"platforms\": run.platforms}, platform):", "replace": "if False:", "expect": "(?:FAIL|ERROR): test_a_generated_mutant_the_platform_would_skip_is_listed_not_chosen", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
+    {"id": "sel-deletion-between-blanks", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/selection.py", "what": "only a line of code right beside deleted code is listed", "find": "lines = set(ordered[max(at - 1, 0):at + 1])", "replace": "lines = code & {new.start - 1, new.start}", "expect": "(?:FAIL|ERROR): test_code_that_went_is_listed_by_the_code_around_it_whatever_lies_between", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]},
+    {"id": "sel-unread-source-unlisted", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/selection.py", "what": "a changed file its language cannot read is neither checked nor listed", "find": "if language is None or not language.reads(text):", "replace": "if language is None:", "expect": "(?:FAIL|ERROR): test_a_changed_module_that_does_not_parse_is_listed", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection_python.py"]},
+    {"id": "sel-target-suite-as-probe", "guards": ["harness-mutation-tool-fixes-declaration 12"], "file": "tests/common/mutation/selection.py", "what": "a suite with a main of its own comes after a test that includes the file from afar", "find": "probe = not cases and sum(p.endswith(CXX) for p in model.targets[test].sources) == 1", "replace": "probe = not cases", "expect": "(?:FAIL|ERROR): test_a_suite_with_a_main_of_its_own_is_no_probe", "command": ["{python}", "-B", "-m", "unittest", "discover", "-s", "tests/common/mutation", "-p", "test_selection.py"]}
   ]
 }

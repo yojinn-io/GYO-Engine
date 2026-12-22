@@ -236,6 +236,9 @@ class Chosen(unittest.TestCase):
         self.assertEqual(sorted(result.untested), ["tools/lonely.py"])
         self.assertEqual(self.command_of(result, "tests/py/test_orphan.py"), [])
 
+    def test_a_changed_module_that_does_not_parse_is_listed(self):
+        self.assertEqual(self.change({"tools/calc.py": "def f(n:\n    return n >= 0\n"}).no_language, ["tools/calc.py"])
+
     def reasons(self, result, identifier):
         return [str(r) for r in result.reasons.get(("tests/py/mutations.json", identifier), [])]
 

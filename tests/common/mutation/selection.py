@@ -218,6 +218,7 @@ class Diff:
     renamed: dict = dataclasses.field(default_factory=dict)    # base path: head path
     head_lines: dict = dataclasses.field(default_factory=dict)  # head path: lines added or changed
     around: dict = dataclasses.field(default_factory=dict)     # head path: the lines around a deletion
+    hunks: dict = dataclasses.field(default_factory=dict)       # head path: [(base path, base lines, head lines)]
     base_lines: dict = dataclasses.field(default_factory=dict)  # base path: lines removed or changed
     removed: list = dataclasses.field(default_factory=list)    # (base path, text) of each removed line
 
@@ -275,6 +276,10 @@ def parse_diff(base, head, name_status, patch):
             old_start, old_count = int(match.group(1)), int(match.group(2) if match.group(2) is not None else 1)
             new_start, new_count = int(match.group(3)), int(match.group(4) if match.group(4) is not None else 1)
             if new is not None:
+                # Without new lines the hunk lies after new_start.
+                first = new_start if new_count else new_start + 1
+                diff.hunks.setdefault(new, []).append(
+                    (old, range(old_start, old_start + old_count), range(first, first + new_count)))
                 if new_count:
                     diff.head_lines.setdefault(new, set()).update(range(new_start, new_start + new_count))
                 else:
@@ -719,9 +724,10 @@ NOT_BUILT = "not built"
 
 class Cxx:
     """C and C++: what the selection asks of a language (Q9-A, user 12-21; Q1-A, user 12-22). The places a language
-    answers differently are its interface: the operator table of its lines, which of its lines are code, whether a
-    file is test code, how a generated mutant of a file runs, and which test files a command loads. The cases of a C
-    and C++ test (doctest's, through the includes) the selection still reads itself (Q9-A's least version)."""
+    answers differently are its interface: whether it can read a file, the operator table of its lines, which of its
+    lines are code, whether a file is test code, how a generated mutant of a file runs, and which test files a command
+    loads. The cases of a C and C++ test (doctest's, through the includes) the selection still reads itself (Q9-A's
+    least version)."""
     extensions = CXX
     operator_names = (*CxxOperators.CLASSES, "return")
 
@@ -730,6 +736,9 @@ class Cxx:
 
     def operators(self, order):
         return CxxOperators(order)
+
+    def reads(self, text):
+        return True
 
     def code_lines(self, text):
         return code_lines(text)
@@ -777,14 +786,15 @@ class Cxx:
             if not tests:
                 return None
             # In whose directory it lies first, then how near its sources include the file; of those that include it at
-            # all, one without cases (a probe of one thing) comes last. Of the 462 files with catalog mutants this
+            # all, a probe of one thing (one source, no cases) comes last. Of the 462 files with catalog mutants this
             # gives the target of 441, the fewest dependencies 235 (declaration 2).
             directories = set(path.split("/")[:-1])
 
             def closeness(test):
                 distance, cases = chooser.include_distance(test, path), len(chooser.cases_in(test))
+                probe = not cases and sum(p.endswith(CXX) for p in model.targets[test].sources) == 1
                 return (-len(directories & set(model.targets[test].directory.split("/"))), distance == math.inf,
-                        not cases, distance, -cases, test)
+                        probe, distance, -cases, test)
 
             target, platforms = min(tests, key=closeness), None
         inside = is_test_path(model.targets[target].directory + "/", chooser.test_names)
@@ -1077,6 +1087,9 @@ class Python:
 
     def operators(self, order):
         return PythonOperators(order)
+
+    def reads(self, text):
+        return python_parsed(text) is not None
 
     def code_lines(self, text):
         return python_code_lines(text)
@@ -1618,22 +1631,30 @@ class Chooser:
     # -- generated mutants --
 
     def changed_code(self, path, language, text):
-        """The lines of code of a file at the head that the change added or changed, or that lie around code it only
-        deleted."""
+        """The lines of code of a file at the head that the change added or changed; where it left none of the code it
+        took away (deleted, or turned into a comment), the nearest line of code on each side."""
         code = language.code_lines(text)
-        before = next((old for old, new in self.diff.renamed.items() if new == path), path)
-        gone = self.diff.base_lines.get(before, set())
-        deleted_code = gone and gone & language.code_lines(self.repository.text(self.base, before) or "")
-        return code & (self.diff.touched(path) if deleted_code else self.diff.head_lines.get(path, set()))
+        ordered, before, changed = sorted(code), {}, set()
+        for old, gone, new in self.diff.hunks.get(path, ()):
+            lines = code & set(new)
+            if not lines and gone:
+                if old not in before:
+                    before[old] = language.code_lines(self.repository.text(self.base, old) or "")
+                if before[old] & set(gone):
+                    at = bisect.bisect_left(ordered, new.start)
+                    lines = set(ordered[max(at - 1, 0):at + 1])
+            changed |= lines
+        return changed
 
-    def generated_source(self, found, order):
-        """The generated mutants, and every changed line of a product that has none: a line is checked or listed."""
+    def generated_source(self, found, order, platform):
+        """The generated mutants that run on `platform`, and every changed line of a product that has none: a line is
+        checked or listed."""
         for path in sorted(self.diff.paths):
             text = self.repository.text(self.head, path)
             if text is None or self.in_documents(path) or is_catalog(path):
                 continue
             language = language_of(path)
-            if language is None:
+            if language is None or not language.reads(text):
                 if not (is_test_path(path, self.test_names)
                         or path.endswith(tuple(self.settings["document_extensions"]))):
                     found.no_language[path] = self.diff.touched(path)
@@ -1647,6 +1668,9 @@ class Chooser:
                                          language.operators(order))
             found.skipped_lines += skipped
             run = language.target_of(self, path)
+            # The runner would skip a mutant of another platform: chosen, it would pass for a check of its line.
+            if isinstance(run, Run) and not runs_on({"platforms": run.platforms}, platform):
+                run = NOT_BUILT
             if run is None or run is NOT_BUILT:
                 (found.not_built if run is NOT_BUILT else found.untested)[path] |= changed
                 continue
@@ -1712,11 +1736,11 @@ class Chooser:
                                stdout=subprocess.PIPE, check=True).stdout
         return {word.decode() for word in set(re.findall(rb"[A-Za-z_]\w{2,}", blobs))} & set(names)
 
-    def find(self, order):
-        """The Found of this diff."""
+    def find(self, order, platform=sys.platform):
+        """The Found of this diff, for mutants run on `platform`."""
         found = Found()
         self.catalog_sources(found)
-        self.generated_source(found, order)
+        self.generated_source(found, order, platform)
         self.deleted_names(found)
         for path, lines in self.touched.unmapped.items():
             found.not_built[path] |= lines
@@ -1737,7 +1761,7 @@ class Selection:
     files: int
     auto: dict          # the generated catalog ({"name": AUTO, "mutants": [...]})
     untested: dict      # path: [lines] of changed code no test executable runs
-    not_built: dict     # path: [lines] this platform does not build
+    not_built: dict     # path: [lines] this platform does not build, or whose mutants it skips
     no_mutant: dict     # path: [lines] of changed code that a test runs and no mutant of this selection changes
     no_language: list   # the changed files no mutant is generated for, but those whose own mutants cover the change
     own_runner: list
@@ -1780,7 +1804,7 @@ class Selection:
         for path, numbers in sorted(self.untested.items()):
             lines.append(f"  no test runs the changed lines of {path}: {len(numbers)} ({_ranges(numbers)})")
         for path, numbers in sorted(self.not_built.items()):
-            lines.append(f"  not built on this platform: {path}: {len(numbers)} changed lines")
+            lines.append(f"  not built or not run on this platform: {path}: {len(numbers)} changed lines")
         if self.no_mutant:
             lines.append(f"  changed lines of code no mutant changes: {sum(map(len, self.no_mutant.values()))} in "
                          f"{len(self.no_mutant)} files (which: no_mutant of the selection file)")
@@ -1913,7 +1937,7 @@ def select(repository, base, head, model, *, settings_=None, clauses=(), ledger_
     settings_ = checked_settings(settings_) if settings_ is not None else settings()
     order = operator_order(settings_, ledger_root)
     chooser = Chooser(repository, base, head, model, settings_, snapshot)
-    found = chooser.find(order)
+    found = chooser.find(order, platform)
     labels = set(clauses) | found.new_labels
     take_clauses(chooser, found, labels)
     found.errors.extend(unbuilt_names(chooser.at_head, found, model, platform))

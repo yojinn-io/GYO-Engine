@@ -565,9 +565,11 @@ class Generated(Case):
         self.assertIn("on", self.chosen(result))
 
     def test_a_line_only_another_platforms_catalog_mutant_covers_gets_a_generated_one(self):
-        mutants = catalog(mutant("on", find="    return count > 3 && count < 9;\n", replace="x\n", platforms=["win32"]))
+        mutants = catalog(mutant("on", find="    return count > 3 && count < 9;\n", replace="x\n", platforms=["win32"]),
+                          mutant("everywhere", find="    return value;\n", replace="y\n"))
         change = {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&"), "cat/mutations.json": mutants}
-        self.assertEqual(len(self.change({}, change, platform="darwin").run["auto"]), 1)
+        chosen = self.change({}, change, platform="darwin").auto["mutants"]
+        self.assertEqual([selection.runs_on(m, "darwin") for m in chosen], [True])
         self.repo = Repo()
         self.assertNotIn("auto", self.change({}, change, platform="win32").run)
 
@@ -600,6 +602,26 @@ class Generated(Case):
         self.repo = Repo()
         self.assertEqual(self.change({"src/lib.cpp": "// a comment\n" + LIBRARY}, {"src/lib.cpp": LIBRARY}).no_mutant,
                          {})
+
+    def test_code_that_went_is_listed_by_the_code_around_it_whatever_lies_between(self):
+        source = "int a = 1;\n\n// of b\nint b = 2;\n\n// of c\nint c = 3;\n"
+        for gone, head in (("deleted between blank and comment lines", source.replace("// of b\nint b = 2;\n", "")),
+                           ("turned into a comment", source.replace("int b", "// int b"))):
+            with self.subTest(gone):
+                self.repo = Repo()
+                result = self.change({"src/lib.cpp": source}, {"src/lib.cpp": head})
+                lines = [n for n, line in enumerate(head.split("\n"), 1) if line.startswith("int")]
+                self.assertEqual(result.no_mutant, {"src/lib.cpp": lines})
+
+    def test_a_generated_mutant_the_platform_would_skip_is_listed_not_chosen(self):
+        on = mutant("on", find="    return value;\n", replace="x\n", platforms=["darwin"])
+        files = {"cat/mutations.json": catalog(on)}
+        change = {"src/lib.cpp": LIBRARY.replace("count > 2 &&", "count > 3 &&")}
+        result = self.change(files, change, platform="linux")
+        self.assertNotIn("auto", result.run)
+        self.assertEqual(list(result.not_built), ["src/lib.cpp"])
+        self.repo = Repo()
+        self.assertEqual(len(self.change(files, change, platform="darwin").run["auto"]), 1)
 
     def test_a_changed_file_no_mutant_is_generated_for_is_listed(self):
         mutants = catalog(mutant("own", file="tool/b.go", find="var b = 2", replace="var b = 0"))
@@ -686,6 +708,13 @@ class CxxTarget(unittest.TestCase):
         self.assertEqual(self.target({**files, **far}, probe), "t_tests")
         self.assertEqual(self.target({**files, "tests/t/LibTests.cpp": 'TEST_CASE("one") {}\n'}, probe), "probe")
 
+    def test_a_suite_with_a_main_of_its_own_is_no_probe(self):
+        suite = executable("suite", "tests/t", "tests/t/main.cpp", "tests/t/Lib.cpp")
+        self.assertEqual(self.target({
+            "tests/t/main.cpp": "int main() { return RunLib(); }\n", "tests/t/Lib.cpp": '#include "lib.hpp"\n',
+            "tests/t/LibTests.cpp": '#include "Far.hpp"\nTEST_CASE("one") {}\n',
+            "tests/t/Far.hpp": '#include "lib.hpp"\n'}, suite), "suite")
+
     def test_the_executable_of_the_files_own_directory_is_chosen(self):
         # Of tests/lib/deep and one with fewer dependencies elsewhere, the first shares two directories with the file.
         more = selection.Target("more", "STATIC_LIBRARY", "more", frozenset(), frozenset({"lib"}))
@@ -744,6 +773,9 @@ class Languages(Case):
                 number: ("return", line.replace("exit 0", "exit 1"), False)
                 for number, line in enumerate(text.split("\n"), 1) if "exit 0" in line})
 
+        def reads(self, text):
+            return True
+
         def code_lines(self, text):
             return {n for n, line in enumerate(text.split("\n"), 1) if line and not line.startswith("#")}
 
@@ -759,7 +791,7 @@ class Languages(Case):
     def test_a_file_of_a_language_object_gets_its_mutants_its_way(self):
         with mock.patch.object(selection, "LANGUAGES", (selection.Cxx(), self.StandIn())):
             result = self.change({"tool.sh": "#!/bin/sh\nexit 0\n"},
-                                 {"tool.sh": "#!/bin/sh\n# exit 0\ntrue && exit 0\n"})
+                                 {"tool.sh": "#!/bin/sh\n# exit 0\ntrue && exit 0\n"}, platform="linux")
         auto = result.auto["mutants"]
         self.assertEqual([(m["find"], m["replace"], m["target"], m["platforms"]) for m in auto],
                          [("true && exit 0\n", "true && exit 1\n", "t_tests", ["linux"])])
