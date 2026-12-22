@@ -33,8 +33,8 @@ from test_release_pipeline import (APP, COMMIT, OTHER_COMMIT, FakeApi, FakeGit, 
 
 SECOND = "second_app"
 ROLE = "relay"
-# A game on every platform with a service on two of them, and a game without Linux.
-REGISTRY_PAIRS = [(APP, platform) for platform in RELEASE_PLATFORMS] + [(SECOND, "windows-x64"), (SECOND, "macos-arm64")]
+# A game on every platform with a service on both, and a game without Linux.
+REGISTRY_PAIRS = [(APP, platform) for platform in reversed(RELEASE_PLATFORMS)] + [(SECOND, "windows-x64")]
 SERVICE_PLATFORMS = ("linux-x64", "windows-x64")
 # 2026-10-02T12:00:00Z
 COMMITTED_AT = 1790942400
@@ -77,7 +77,7 @@ class TrainDerivationTests(unittest.TestCase):
         self.assertEqual(trains[TOOLS_TRAIN].pairs, [("toolchain", platform) for platform in RELEASE_PLATFORMS])
         self.assertEqual(trains[APP].pairs, [(APP, platform) for platform in RELEASE_PLATFORMS])
         # Platforms follow the release platform order, not registry order.
-        self.assertEqual(trains[SECOND].platforms, ("windows-x64", "macos-arm64"))
+        self.assertEqual(trains[SECOND].platforms, ("windows-x64",))
         self.assertEqual(derive_trains([]), {TOOLS_TRAIN: trains[TOOLS_TRAIN]})
         self.assertEqual(train_matrix(trains), {"include": [
             {"train": TOOLS_TRAIN, "product": "toolchain"}, {"train": APP, "product": APP},
@@ -85,7 +85,7 @@ class TrainDerivationTests(unittest.TestCase):
 
     def test_reserved_duplicate_and_invalid_registry_rows_fail(self):
         for pairs in ([("tools", "linux-x64")], [("toolchain", "linux-x64")], [(APP, "linux-x64")] * 2,
-                      [(APP, "linux-arm64")], [("Bad-Name", "linux-x64")]):
+                      [(APP, "linux-arm64")], [(APP, "macos-arm64")], [("Bad-Name", "linux-x64")]):
             with self.subTest(pairs=pairs), self.assertRaises((ReleaseError, ValueError)):
                 derive_trains(pairs)
 
@@ -491,10 +491,15 @@ class ManagedAssetTests(unittest.TestCase):
         items = [package(platform, product=SECOND) for platform in train.platforms]
         api = FakeApi()
         api.release["tag_name"] = f"{SECOND}-v1.0.0"
-        api.add_asset(f"gyo-{SECOND}-{ROLE}-windows-x64.tar.gz", b"stray")
-        with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(ReleaseError, "unexpected managed"):
-            prepare_draft(api, f"{SECOND}-v1.0.0", COMMIT, False, items, expected_pairs=train.pairs)
-        self.assertEqual(api.mutations, [])
+        # An archive of a platform that is not published (any more) is as unexpected as one of another role.
+        for stray in (f"gyo-{SECOND}-{ROLE}-windows-x64.tar.gz", f"gyo-{SECOND}-{ROLE}-macos-arm64.tar.gz"):
+            api = FakeApi()
+            api.release["tag_name"] = f"{SECOND}-v1.0.0"
+            api.add_asset(stray, b"stray")
+            with self.subTest(stray=stray), contextlib.redirect_stdout(io.StringIO()), \
+                    self.assertRaisesRegex(ReleaseError, "unexpected managed"):
+                prepare_draft(api, f"{SECOND}-v1.0.0", COMMIT, False, items, expected_pairs=train.pairs)
+            self.assertEqual(api.mutations, [])
 
 
 class NotesTests(unittest.TestCase):
@@ -567,18 +572,18 @@ class ReleaseEvidenceTests(unittest.TestCase):
 
     def test_schema_accepts_declared_items_in_platform_order_and_no_section(self):
         document = {"version": 1, "checks": [], "release_evidence": [
-            evidence_entry(), evidence_entry("gpu_visual", ["macos-arm64", "linux-x64"], "Physical GPU visual check")]}
+            evidence_entry(), evidence_entry("gpu_visual", ["linux-x64", "macos-arm64", "windows-x64"], "Physical GPU visual check")]}
         self.assertEqual(validate_release_evidence(document), (
             EvidenceItem("visible_latency", "Timed GUI latency run on a real display", tuple(RELEASE_PLATFORMS)),
-            EvidenceItem("gpu_visual", "Physical GPU visual check", ("linux-x64", "macos-arm64"))))
+            EvidenceItem("gpu_visual", "Physical GPU visual check", ("windows-x64", "linux-x64"))))
 
     def test_local_only_platforms_carry_no_release_evidence(self):
-        # Products declare evidence for every platform they build on; macos-x64
-        # is never published, so it is dropped, and an item naming only it fails.
-        mixed = {"release_evidence": [evidence_entry(platforms=["macos-x64", "linux-x64"])]}
+        # Products declare evidence for every platform they build on; macOS
+        # is not published, so it is dropped, and an item naming only it fails.
+        mixed = {"release_evidence": [evidence_entry(platforms=["macos-x64", "linux-x64", "macos-arm64"])]}
         self.assertEqual(validate_release_evidence(mixed)[0].platforms, ("linux-x64",))
         with self.assertRaisesRegex(ReleaseError, "names no release platform"):
-            validate_release_evidence({"release_evidence": [evidence_entry(platforms=["macos-x64"])]})
+            validate_release_evidence({"release_evidence": [evidence_entry(platforms=["macos-x64", "macos-arm64"])]})
         with self.assertRaisesRegex(ReleaseError, "needs unique platforms"):
             validate_release_evidence({"release_evidence": [evidence_entry(platforms=["macos-universal"])]})
         self.assertEqual(validate_release_evidence({"version": 1, "checks": []}), ())
@@ -619,7 +624,7 @@ class ReleaseEvidenceTests(unittest.TestCase):
         # SECOND has no Linux row, so the Linux-only item does not apply to it.
         required = train_release_evidence(self.trains[SECOND], self.root)
         self.assertEqual(required, (EvidenceItem("visible_latency", "Timed GUI latency run on a real display",
-                                                 ("windows-x64", "macos-arm64")),))
+                                                 ("windows-x64",)),))
         self.assertEqual(train_release_evidence(self.trains[APP], self.root), ())
 
     def test_tools_train_never_requires_evidence(self):
@@ -664,14 +669,14 @@ class ReleaseEvidenceTests(unittest.TestCase):
     def test_formal_notes_carry_a_checklist_and_snapshots_never_do(self):
         train = self.trains[APP]
         descriptions = [describe_item(quick_package(platform), "quick") for platform in RELEASE_PLATFORMS]
-        items = (EvidenceItem("visible_latency", "Timed GUI latency run", ("linux-x64", "macos-arm64")),
+        items = (EvidenceItem("visible_latency", "Timed GUI latency run", ("windows-x64", "linux-x64")),
                  EvidenceItem("gpu_visual", "Physical GPU visual check", ("windows-x64",)))
         notes = render_notes(train=train, commit=COMMIT, profile="release", descriptions=descriptions,
                              snapshot=False, evidence=items, evidence_reference="https://example.test/issues/42")
         self.assertIn("### Real-device evidence (L4)", notes)
         self.assertIn("Evidence: <https://example.test/issues/42>\n", notes)
         self.assertIn("the publisher confirms every item", notes)
-        self.assertIn("- [ ] `visible_latency` (linux-x64, macos-arm64): Timed GUI latency run\n", notes)
+        self.assertIn("- [ ] `visible_latency` (windows-x64, linux-x64): Timed GUI latency run\n", notes)
         self.assertIn("- [ ] `gpu_visual` (windows-x64): Physical GPU visual check\n", notes)
         self.assertLess(notes.index("### CI verification"), notes.index("### Real-device evidence (L4)"))
         plain = render_notes(train=train, commit=COMMIT, profile="release", descriptions=descriptions, snapshot=False)
@@ -893,7 +898,7 @@ class SnapshotPublishTests(unittest.TestCase):
             for item in self.items:
                 (directory / item.name).write_bytes(item.data)
                 (directory / (item.name + ".sha256")).write_bytes(checksum_document(item.name, item.data))
-            self.assertEqual(len(load_packages(directory, COMMIT, self.train.pairs, profile="quick")), 2)
+            self.assertEqual(len(load_packages(directory, COMMIT, self.train.pairs, profile="quick")), 1)
             with self.assertRaisesRegex(ReleaseError, "identity/profile"):
                 load_packages(directory, COMMIT, self.train.pairs)
 

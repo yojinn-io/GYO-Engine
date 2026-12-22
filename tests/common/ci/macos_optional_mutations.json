@@ -1,0 +1,270 @@
+{
+ "version": 1,
+ "description": "Clause mutants of v8-arch-gyo2-ci-macos-optional (docs/architecture/target/v2/ci-macos-optional-declaration.zh-Hant.md): which platforms the merge gate and the release trains require, how the optional macOS workflow runs, and what a release refuses. A mutant is killed only when the named case fails. Run from the repository root: python3 -B tests/common/mutation/run_mutations.py --build-dir <any existing directory> --catalog tests/common/ci/macos_optional_mutations.json (no target is built; remove __pycache__ under tests/common/ci, tools and build/ first).",
+ "mutants": [
+  {
+   "id": "mo-macos-required-again",
+   "what": "macOS is a required row again, so the merge gate waits for its runner",
+   "file": "build/acceptance/common/package_contract.py",
+   "find": "RELEASE_PLATFORMS = (\"windows-x64\", \"linux-x64\")\n",
+   "replace": "RELEASE_PLATFORMS = (\"windows-x64\", \"linux-x64\", \"macos-arm64\")\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_optional_macos.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_merge_gate_and_the_packages_have_exactly_the_required_platforms ",
+   "guards": [
+    "ci-macos-optional-declaration §3 (1)"
+   ]
+  },
+  {
+   "id": "mo-linux-dropped",
+   "what": "Linux leaves the required rows",
+   "file": "build/acceptance/common/package_contract.py",
+   "find": "RELEASE_PLATFORMS = (\"windows-x64\", \"linux-x64\")\n",
+   "replace": "RELEASE_PLATFORMS = (\"windows-x64\",)\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_optional_macos.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_merge_gate_and_the_packages_have_exactly_the_required_platforms ",
+   "guards": [
+    "ci-macos-optional-declaration §4 (5)"
+   ]
+  },
+  {
+   "id": "mo-windows-dropped",
+   "what": "Windows leaves the required rows",
+   "file": "build/acceptance/common/package_contract.py",
+   "find": "RELEASE_PLATFORMS = (\"windows-x64\", \"linux-x64\")\n",
+   "replace": "RELEASE_PLATFORMS = (\"linux-x64\",)\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_optional_macos.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_merge_gate_and_the_packages_have_exactly_the_required_platforms ",
+   "guards": [
+    "ci-macos-optional-declaration §4 (5)"
+   ]
+  },
+  {
+   "id": "mo-gate-runs-optional-rows",
+   "what": "L1 runs every toolchain row, the optional ones included",
+   "file": "build/ci/common/ci_scope.py",
+   "find": "    return toolchain_matrix(RELEASE_PLATFORMS)\n",
+   "replace": "    import product_registry\n    return toolchain_matrix(product_registry.TOOLCHAINS)\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_optional_macos.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_merge_gate_and_the_packages_have_exactly_the_required_platforms ",
+   "guards": [
+    "ci-macos-optional-declaration §3 (1)"
+   ]
+  },
+  {
+   "id": "mo-l1-check-renamed",
+   "what": "the called L1 jobs lose the name the reuse check looks for",
+   "file": ".github/workflows/cross-platform.yml",
+   "find": "    name: L1\n    needs: scope\n",
+   "replace": "    name: Rows\n    needs: scope\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_optional_macos.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_merge_gate_calls_the_same_steps_under_the_l1_check_names ",
+   "guards": [
+    "ci-macos-optional-declaration §3 (2)"
+   ]
+  },
+  {
+   "id": "mo-l1-row-conditional",
+   "what": "a called L1 row can skip itself",
+   "file": ".github/workflows/l1.yml",
+   "find": "    runs-on: ${{ matrix.runner }}\n",
+   "replace": "    if: matrix.platform != 'linux-x64'\n    runs-on: ${{ matrix.runner }}\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_optional_macos.py"
+   ],
+   "expect": "(FAIL|ERROR): test_the_merge_gate_calls_the_same_steps_under_the_l1_check_names ",
+   "guards": [
+    "ci-macos-optional-declaration §4 (5)"
+   ]
+  },
+  {
+   "id": "mo-runs-on-pull-requests",
+   "what": "the optional workflow also runs on pull requests",
+   "file": ".github/workflows/macos.yml",
+   "find": "  workflow_dispatch:\n",
+   "replace": "  pull_request:\n  workflow_dispatch:\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_optional_macos.py"
+   ],
+   "expect": "(FAIL|ERROR): test_only_master_code_pushes_and_manual_runs_start_it ",
+   "guards": [
+    "ci-macos-optional-declaration §3 (3)"
+   ]
+  },
+  {
+   "id": "mo-runs-pile-up",
+   "what": "each optional run has its own group",
+   "file": ".github/workflows/macos.yml",
+   "find": "  group: gyo-macos-optional\n",
+   "replace": "  group: gyo-macos-optional-${{ github.run_id }}\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_optional_macos.py"
+   ],
+   "expect": "(FAIL|ERROR): test_one_run_at_a_time_and_a_newer_one_replaces_it ",
+   "guards": [
+    "ci-macos-optional-declaration §3 (3)"
+   ]
+  },
+  {
+   "id": "mo-newer-run-waits",
+   "what": "a newer optional run waits for the older one",
+   "file": ".github/workflows/macos.yml",
+   "find": "  cancel-in-progress: true\n",
+   "replace": "  cancel-in-progress: false\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_optional_macos.py"
+   ],
+   "expect": "(FAIL|ERROR): test_one_run_at_a_time_and_a_newer_one_replaces_it ",
+   "guards": [
+    "ci-macos-optional-declaration §3 (3)"
+   ]
+  },
+  {
+   "id": "mo-may-write",
+   "what": "the optional workflow may write repository contents",
+   "file": ".github/workflows/macos.yml",
+   "find": "  contents: read\n",
+   "replace": "  contents: write\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_optional_macos.py"
+   ],
+   "expect": "(FAIL|ERROR): test_it_runs_the_l1_steps_of_the_optional_rows_and_writes_nothing ",
+   "guards": [
+    "ci-macos-optional-declaration §3 (3)"
+   ]
+  },
+  {
+   "id": "mo-no-optional-row-is-silent",
+   "what": "no optional platform left gives an empty matrix without saying which file to delete",
+   "file": "build/ci/common/product_registry.py",
+   "find": "    if not platforms:\n",
+   "replace": "    if False:\n",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_optional_macos.py"
+   ],
+   "expect": "(FAIL|ERROR): test_no_optional_platform_left_is_an_error_that_names_the_workflow_to_delete ",
+   "guards": [
+    "ci-macos-optional-declaration §3 (6)"
+   ]
+  },
+  {
+   "id": "mo-draft-keeps-macos-archive",
+   "what": "a macOS archive left in a draft is not recognized and stays in the release",
+   "file": "build/ci/common/release_pipeline.py",
+   "find": "re.escape(platform) for platform in PLATFORMS)",
+   "replace": "re.escape(platform) for platform in PLATFORMS[:2])",
+   "command": [
+    "{python}",
+    "-B",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tests/common/ci",
+    "-p",
+    "test_release_pipeline.py"
+   ],
+   "expect": "(FAIL|ERROR): test_an_archive_of_an_unpublished_platform_in_the_draft_blocks_every_mutation ",
+   "guards": [
+    "ci-macos-optional-declaration §4 (3)"
+   ]
+  }
+ ]
+}

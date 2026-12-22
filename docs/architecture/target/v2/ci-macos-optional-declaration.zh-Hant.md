@@ -101,6 +101,8 @@ TOOLCHAINS（product_registry.py）仍有三列
 4. **列從哪裡來**：`product_registry.py --optional --output` 輸出 `TOOLCHAINS` 裡不在 `RELEASE_PLATFORMS` 的列，不在 workflow 再抄一次 runner 與 Xcode 版本。
 5. `build-and-validate.yml` 不改。裡面離線 Metal 編譯的步驟（:110-118）暫時沒有列會跑到，留著：開關轉回去時就要用。
 
+6. `release_pipeline.py` 認「受管附件」的規則從 `RELEASE_PLATFORMS` 改成全部套件平台（`PLATFORMS`）。實作時補的：照原樣只改常數，draft 裡殘留的 macOS 套件會認不出來，不再擋下。
+
 **加回必過**：把 `macos-arm64` 加回 `RELEASE_PLATFORMS`，刪掉 `macos.yml`。只加回、忘了刪時，`--optional` 沒有列可輸出，會報錯說明要刪檔，不會默默不跑。
 
 ### 比過的做法
@@ -128,7 +130,7 @@ TOOLCHAINS（product_registry.py）仍有三列
    - (b) macOS 的 Quick、Release 封裝與安裝驗收、離線 Metal 編譯檢查，CI 不再跑。
    - (c) 快照與正式發版不再要求 macOS 套件；Go service 不再封裝 macOS 版。
    - (d) 只在 `macos` 欄啟用的遊戲，CI 不會建它，也沒有 train。現在兩個遊戲三欄都啟用。
-3. **收緊的面**：發版目錄裡出現 macOS 套件，從「期望的」變成「拒收」。
+3. **收緊的面**：發版目錄或 draft 裡出現 macOS 套件（含 `macos-x64`），從「期望的」或「不認得」變成「拒收」。
 4. **放寬的性質由誰繼續守**：(a) `macos.yml`（合併後、不擋）與 `local_check` 的 Mac 段（push 前）。**(b)、(c)、(d) 沒有人守**，由使用者「現在沒有真實用戶」「發版不出 macOS 套件」的決定承擔。
 5. **Windows、Linux 不變的證據**：gate 與 `CI validation` 的 diff 是零行；`l1.yml` 的步驟和搬之前逐字相同（證據目錄放比對結果）；gate 對 `failure`、`cancelled`、`skipped` 的測試照舊；第 6 節 V2。
 
@@ -152,7 +154,7 @@ TOOLCHAINS（product_registry.py）仍有三列
 | `test_workflow_gates.py` 讀 `l1` job 的各條 | 只改讀取的檔（`l1.yml`），斷言不改 |
 | 權限清單 | 收緊：加兩個新檔，都只有 `contents: read` |
 
-**條款突變**：新清單 `tests/common/ci/macos_optional_mutations.json`，約 8 條（macOS 回到必過的列、少掉 Linux、`macos.yml` 觸發 PR、拿掉 `cancel-in-progress`、加寫權限、選配沒有列時不報錯、L1 名稱改掉、發版收下 macOS 套件）。都是 Python，在 Mac 跑。改動行的自動突變照 card-flow 第 4.3 節。
+**條款突變**：新清單 `tests/common/ci/macos_optional_mutations.json`，12 條（macOS 回到必過的列、少掉 Linux 或 Windows、L1 名稱改掉、L1 的列可以自己略過、`macos.yml` 在 PR 觸發、各跑各的不取代、可寫、選配沒有列時不報錯、draft 收下 macOS 套件）。都是 Python，在 Mac 跑。改動行的自動突變照 card-flow 第 4.3 節。
 
 ## 6. 驗證
 

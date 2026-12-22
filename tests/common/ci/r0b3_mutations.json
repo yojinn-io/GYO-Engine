@@ -371,7 +371,7 @@
     {
       "id": "gdir-gates-positive-l1-copy",
       "what": "real-tree positive control: the L1 tests step runs the game copy integration; the L1 guard must refuse it (it would survive if the forbidden name were left at the old script name)",
-      "file": ".github/workflows/cross-platform.yml",
+      "file": ".github/workflows/l1.yml",
       "find": "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n      - name: Run host shader reflection and rejection tests\n",
       "replace": "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n          python tests/common/ci/game_copy_integration.py --help\n\n      - name: Run host shader reflection and rejection tests\n",
       "command": [

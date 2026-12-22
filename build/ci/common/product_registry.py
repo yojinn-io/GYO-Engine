@@ -21,7 +21,8 @@ from package_contract import PLATFORMS, RELEASE_PLATFORMS, validate_product
 
 
 ROOT = Path(__file__).resolve().parents[3]
-# One row per release platform. host is the package platform of the runner
+# One row per platform CI can run: the release platforms, which the merge gate
+# requires, and the optional ones. host is the package platform of the runner
 # itself: host tools such as the shader compiler run there and share its
 # caches. cpu_execution states how the row runs its target binaries; every
 # row runs them natively on its own host.
@@ -36,10 +37,24 @@ TOOLCHAINS = {
 }
 CPU_EXECUTION = ("native",)
 # A row executes its target natively exactly when it is built on that platform.
-assert set(TOOLCHAINS) == set(RELEASE_PLATFORMS)
-assert all(row["host"] in RELEASE_PLATFORMS and row["cpu_execution"] in CPU_EXECUTION
+assert set(RELEASE_PLATFORMS) <= set(TOOLCHAINS)
+assert all(row["host"] in TOOLCHAINS and row["cpu_execution"] in CPU_EXECUTION
            and (row["cpu_execution"] == "native") == (row["host"] == platform)
            for platform, row in TOOLCHAINS.items())
+
+
+def toolchain_matrix(platforms) -> dict:
+    """The L1 workflow's rows for these platforms, straight from the toolchain table."""
+    return {"include": [dict(platform=platform, **TOOLCHAINS[platform]) for platform in platforms]}
+
+
+def optional_matrix() -> dict:
+    """The rows no required check runs: every toolchain that is not a release platform's."""
+    platforms = [platform for platform in TOOLCHAINS if platform not in RELEASE_PLATFORMS]
+    if not platforms:
+        raise ValueError("Every CI platform is a release platform, so the merge gate already runs them all; "
+                         "delete the optional workflow .github/workflows/macos.yml")
+    return toolchain_matrix(platforms)
 
 
 def export_registry(registry: Path | None = None, *, cmake="cmake") -> list[tuple[str, str]]:
@@ -125,7 +140,16 @@ def main():
     parser.add_argument("--product", default="",
                         help="Build only this release train product beside the toolchain baseline "
                              "(toolchain alone selects no game); empty builds every product")
+    parser.add_argument("--optional", action="store_true",
+                        help="Output only the rows of the platforms no required check runs, as platforms")
     args = parser.parse_args()
+    if args.optional:
+        platforms = json.dumps(optional_matrix(), separators=(",", ":"))
+        if args.output:
+            with args.output.open("a", encoding="utf-8") as stream:
+                stream.write(f"platforms={platforms}\n")
+        print(platforms)
+        return
     pairs = export_registry(args.registry)
     if args.product:
         validate_product(args.product)
