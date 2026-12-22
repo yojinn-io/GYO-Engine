@@ -15,7 +15,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
          └─ 設計審查＋純淨審查（第 3 節；排在最後一次 L1 之前）
          ├─ 突變（第 4.3 節；和審查同時跑）── 關卡：突變已分類
             └─ 跟上主線一次（只在最後一輪 L1 之前）
-               └─ L1 三平台 ── 關卡：L1 綠（第 5.2 節）
+               └─ L1（Windows、Linux）── 關卡：L1 綠（第 5.2 節）
                   └─ 合併前核准頁（PR 說明的一節，第 4.7 節）── 關卡：沒有待決
                         └─ 合併（第 5 節：常設授權四條件，或規則類等「合併」）
                            └─ 卡片做完（最後回報、可封存，第 6 節）
@@ -50,7 +50,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 - **先後**：先寫事前宣告、動工前核准後才寫程式；模型／檔位照 navigator 與 gearbox 寫在宣告裡。
 - **時間盒**：查問題、量測、修補的工作填估時；實作不填（靠停止條件）。適不適用寫在宣告裡（第 4.4 節）。
 - **PR 大小**：改動（additions＋deletions，含文件）超過 2000 行時，宣告寫明拆不拆、為什麼（第 4.6 節）。
-- **驗證**：不寫 dev_log，過程、數字與合併前核准頁寫在 PR 說明（第 4.7 節）；L1 只有三平台；改判定寫「改判定的檢證」五點；突變照第 4.3 節。
+- **驗證**：不寫 dev_log，過程、數字與合併前核准頁寫在 PR 說明（第 4.7 節）；L1 是 Windows、Linux 兩個必過平台；改判定寫「改判定的檢證」五點；突變照第 4.3 節。
 - **工具**：見第 11 節。
 - **〈後續小事〉裡等這張卡的列**（2026-12-11 起）：開卡前搜〈後續小事〉的「什麼時候做」欄，凡觸發條件是「下一次動 X 的批」而這張卡會動 X、或寫明交給這張卡的，逐列列進 brief，請卡片在宣告裡判「這次做／明寫不做與理由」。
 - **待開卡清單**（2026-12-12 起）：宣告與核准頁裡要「另開卡」的項目列成一節，每項寫觸發條件（PR 號碼或批次代號）。
@@ -81,7 +81,7 @@ AGENTS 不指到這裡（方案 D9）：路徑寫在開卡 brief 的固定項、
 
 ### 4.2 L1
 
-- 只有三平台（linux-x64、windows-x64、macos-arm64）。
+- 必過的只有 linux-x64、windows-x64。macos-arm64 是選配：`macos.yml` 只在 master 有程式改動時跑（也可手動觸發），不擋任何必過的檢查；job 是 `cancelled` 算沒跑，`failure` 才是真的失敗（使用者 2026-12-22，`v8-arch-gyo2-1222-macos-optional`）。
 - 看 L1：`gh run watch <id> --exit-status --interval 60`，同時只開一個；主會話已在看同一個 run，卡片不另開（12-05 預設 3 秒、多開，API 額度用光，gh 全部 403 約 13 分鐘）。
 - draft PR 的推送只跑範圍判斷，`L1 /` 開頭的 job 都是 skipped、run 本身仍顯示 success；回報 L1 前用 `gh run view <id> --json jobs` 確認 `L1 /` 的 job 是 success（run 的 success 不代表 L1 跑過）。
 - 「L1 綠」的定義見第 5.2 節。
@@ -176,7 +176,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 
 ### 5.2 「L1 綠」的定義
 
-合併時，最新一次 `pull_request` run 測的 merge commit，它的 base 必須等於當下 master 的 tip。不等時：master 新加的 commit 只動文件，可以沿用；有動到程式，就跟上主線一次再讓 L1 重算。「跟上主線」的 merge 只在最後一輪 L1 之前做一次，中途不跟（方案第 5 節，主會話 12-20）。理由：`ci_scope.py` 的 docs-increment 沿用 L1 的條件是「base 是該 commit 的祖先」；中途一跟，之後只改文件的 commit 都會讓 L1 三平台整套重跑。
+合併時，最新一次 `pull_request` run 測的 merge commit，它的 base 必須等於當下 master 的 tip。不等時：master 新加的 commit 只動文件，可以沿用；有動到程式，就跟上主線一次再讓 L1 重算。「跟上主線」的 merge 只在最後一輪 L1 之前做一次，中途不跟（方案第 5 節，主會話 12-20）。理由：`ci_scope.py` 的 docs-increment 沿用 L1 的條件是「base 是該 commit 的祖先」；中途一跟，之後只改文件的 commit 都會讓 L1 整套重跑。
 
 沿用的前提之一，是 `python3 tools/merge_step.py catalogs --base origin/master --head <head>` 通過（結束碼 0；3 是判定「合併後會有過期的 `find`」，其他非 0 是工具出錯）。它對 `git merge-tree --write-tree` 寫出的樹（合併後 master 的樣子）跑突變清單的 `find` 檢查（`tests/common/mutation/catalog_finds.py`，CI 的 job `catalogs` 跑的同一支）。
 
@@ -199,6 +199,7 @@ PR 以功能線為準、盡量少開：一條功能線一個 PR（量測、實�
 5. HANDOFF 加一列合併列，**只寫一行**：merge commit、核准頁連結、四條件的結論、規則對照；數字留在核准頁（方案 D1）。
 6. 主 checkout 與主會話的工作樹都跟上 origin/master：主 checkout `git -C <主 checkout> merge --ff-only origin/master`（在 master 上、沒有未提交的改動才做，不符合就跳過並記下，不 stash、不切分支）；主會話的工作樹 detach 到最新的 origin/master。每次都做，不分 PR 有沒有改到 hook：hook 從啟動該會話的 project 目錄讀（12-20 實測：由主會話開的卡讀主會話的工作樹；「`${CLAUDE_PROJECT_DIR}` 指向開卡會話的目錄」「從主 checkout 開的會話讀主 checkout」是推論，未直接證實；`-1220-hook-reads-launcher-dir`，隨 #548 進 master）。
 7. master dispatch cross-platform。
+   - 看 `macos.yml` 最近一次有結論（`success` 或 `failure`）的 run：`failure` 就登記〈後續小事〉，不擋合併；沒跑到的不登記、不等。
    - 刪掉這張卡在 Linux 主機上的本機檢查 volume（`gyo-localcheck-<卡的分支>`；方案 10.2 第 2 點）。
 8. **搬後續**：把合併前核准頁列的「後續」逐條對照〈後續小事〉：新的加、重複的併成一列、已處理的標 commit。
 9. **列出觸發到的後續**：用 `#N` 搜〈後續小事〉的「什麼時候做」欄與 `feature-lines.zh-Hant.md` 的「待開卡」，觸發條件到齊的逐列寫進給使用者的合併回報（「這些前置到齊了，要開嗎？」）；沒有就寫「沒有觸發到的後續」。
@@ -257,7 +258,7 @@ L1 失敗的分類取自 10.1 的 22 次（`pr-timing/l1_failure_classes.tsv`）
 | 敵對式檢查 | 規則類 PR 問「合併」前固定一次（Opus／high）；其他照宣告 | `-1219-rule-pr-and-loop-close` |
 | 審查的輪數 | 不設上限，看時間盒 | `-1219-timebox-field-hint-hook` |
 | 本機檢查 | 每個 tree | 第 4.1 節 |
-| L1 三平台 | 每 PR | 第 4.2 節 |
+| L1（Windows、Linux） | 每 PR | 第 4.2 節 |
 | 突變 | 第 4.3 節的三種；人手清單只給宣告的條款（不分上段下段） | `-1217-mutation-principle`；方案 10.3 |
 | 合併 | 常設授權四條件；規則類等使用者說「合併」 | 第 5.1 節 |
 
