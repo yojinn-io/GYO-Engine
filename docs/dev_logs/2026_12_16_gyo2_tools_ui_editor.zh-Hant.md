@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_16_gyo2_tools_ui_editor -->
 # 2026-12-16 工具移植 T4：ui_editor 與中間文件 `gyo.ui_source`（`v8-arch-gyo2-tools-ui`）
 
 Owner：「任務卡」工具移植（主會話 2026-12-04 開）。分支 `claude/gyo2-tools-ui-editor`（開向 `gyo2`，draft PR #526）。主會話與實作者 Opus 5.5／high。宣告：[tools-port-declaration.zh-Hant.md](../architecture/target/v2/tools-port-declaration.zh-Hant.md) 第 7.8 節。

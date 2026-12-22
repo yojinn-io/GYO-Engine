@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_09_gyo2_gw_mut_filewatch -->
 # 2026-12-09 gateway 三條突變的缺口與 `os.file_watch` 的偶發失敗（`v8-arch-gyo2-gw-mut-filewatch`）
 
 Owner：「任務卡」gateway 突變＋file_watch（GYO2 主會話 2026-12-09 開）。分支 `claude/gyo2-gw-mut-filewatch-4a561a`（從 gyo2 `29ae9e4b8` 開，開向 `gyo2`，PR #470）。實作 Opus 5.5／high。

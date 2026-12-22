@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_12_gyo2_asset_builder -->
 # 2026-12-12 AssetBuilder：AB-core（`v8-arch-gyo2-asset-builder`）
 
 Owner：「任務卡」AssetBuilder（GYO2 重建主會話 local_cb825af5 開）。分支 `claude/gyo2-asset-builder-bbceb9`（draft PR #508，開向 `gyo2`）。作者 Opus 5.5／high。宣告：[asset-builder-declaration.zh-Hant.md](../architecture/target/v2/asset-builder-declaration.zh-Hant.md)（修訂 1）。架構頁：[asset-builder.zh-Hant.md](../architecture/target/v2/asset-builder.zh-Hant.md)（新）。

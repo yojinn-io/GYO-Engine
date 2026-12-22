@@ -1,3 +1,4 @@
+<!-- batch: 2026_12_09_gyo2_render_f2_lod_fade -->
 # 2026-12-09 渲染管線線 F2：LOD 漸變（`v8-arch-gyo2-render-f2`）
 
 Owner：渲染 F 段的任務卡。分支 `claude/gyo2-render-f-a2b51d`（從 `gyo2`；F1 的 PR #419 已合併），PR #467（base `gyo2`，draft）。作者 Opus 5.5／high。宣告：[F 段小宣告](../architecture/target/v2/render-pipeline-f-declaration.zh-Hant.md)第 2 節（實作時的調整在第 2.11 節）。
