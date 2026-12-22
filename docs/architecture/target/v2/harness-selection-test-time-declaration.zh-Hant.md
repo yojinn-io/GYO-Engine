@@ -85,7 +85,7 @@ BUP     20        13               ≥ 38      （BU ＋ 產品端併成一次�
 ### 2.3 不採用的
 
 - **S**：每個測試仍有 `init` 與每個 commit 一個程序，只到一半。
-- **測試直接呼叫真正的 `git.exe`**（跳過 `Git\bin\git.exe` 這層）：約省 14%，但要把 runner 的安裝路徑寫進測試。
+- **測試直接呼叫真正的 `git.exe`**（跳過 `Git\bin\git.exe` 這層）：A、B 約省 14～16%，現況版約 6～9%，但要把 runner 的安裝路徑寫進測試。
 - **用假的 repository 物件取代 git**：最快，但 `ls-tree`、`cat-file`、`diff` 的真實輸出就沒有測試守了。
 - **再拆一個 CTest 模組**：總工作量不變，只是把時限分開算。
 - **放寬時限、重跑**：brief 與 card-flow 第 7 節不允許。
@@ -103,7 +103,7 @@ BUP     20        13               ≥ 38      （BU ＋ 產品端併成一次�
 
 - (a) **commit**：每個 `Repo()` 寫自己的 ref，第一個 commit 沒有 parent。測試只用自己拿到的 commit id，不用 ref 名。
 - (b) **讀取端的快取**：`files`、`blob`、`catalogs`、`includes` 與 `memo` 的鍵都含 commit。BU 讓 commit 訊息帶該 `Repo` 的代號，任兩個 `Repo` 的 commit 一定不同，所以快取不可能跨 `Repo` 命中。
-- (c) **工作樹與 index**：fast-import 不寫這兩者，共用 repo 裡沒有可以互相看到的檔。
+- (c) **工作樹與 index**：fast-import 不寫這兩者。裡面只有 `Store` 建立時放的固定誘餌檔（第 5 節第 2 點），測試不改它。
 - (d) **`HEAD`**：只有 `test_a_build_directory_of_another_head_is_an_error` 讀 `HEAD`，它用自己的 repo 與自己的建置目錄，不用共用的。
 - (e) **台帳**：各測試照舊用自己的暫存目錄。
 - (f) **關閉讀取端**：`Closing` 照舊自己開、自己關一個 `selection.Repository`。
@@ -116,10 +116,10 @@ BUP     20        13               ≥ 38      （BU ＋ 產品端併成一次�
 
 1. **守的性質**：59＋24 個測試的斷言與期望值不變。只有一處改讀的來源：`Reuse` 裡核對清單 id 的那一條，從讀工作樹的檔改成讀該 commit 的 blob。
 2. **放寬的面**：
-   - fixture 不再經過 `git add`／`git commit`／`git mv`。產品只讀 commit，不讀 index；改名由 `diff -M` 從內容判定，和怎麼寫進去無關。
+   - fixture 不再經過 `git add`／`git commit`／`git mv`。改名由 `diff -M` 從內容判定，和怎麼寫進去無關。
    - commit 時間從「現在」變成固定值。`reusable` 用它排序同一個鍵的多筆紀錄；現有測試每個鍵都只有一筆，沒有測試依賴它。
    - **Windows 的行尾：沒有放寬**（動工後確認）。原本擔心現有測試在 Windows 上順便跑到 `span_of` 的 CRLF 分支（`selection.py:1250`）。`Closing` 的測試把 blob 的文字和 `\n` 版本的 `BASE_FILES` 直接比相等，而它在 Windows 上通過（`win-job-157335310651.log`:3446），所以那裡的 blob 本來就是 LF，那個分支沒有被跑到。改完後三個平台一樣是 LF。
-   - **產品誤讀工作樹**（設計審查補列）：舊 fixture 的工作樹有檔案，產品若在 blob 之外優先讀工作樹，舊版順便會有 5 個測試失敗，新版 0 個。沒有測試點名這件事；若一律改讀工作樹，新版會因為沒有檔而失敗（推論）。
+   - **產品誤讀工作樹或 index：補回，沒有放寬**（設計審查發現工作樹、敵對式檢查發現 index）。舊 fixture 的工作樹與 index 有檔案，順便守到這件事；共用 repo 起初兩者都是空的，守不到。現在 `Store` 在兩者各放同一組內容是 `decoy` 的誘餌檔，由選取測試守。實測（兩個模組的失敗數，含 error；`decoys.txt`）：優先讀工作樹，舊版 5＋0、新版 43＋0；`ls-tree` 併入 `git ls-files`，舊版 3＋1、新版 18＋18。
 3. **收緊的面**：
    - `Closing` 自己就抓得到「`close()` 完全不做事」。舊版單獨跑時抓不到，要靠前面的測試留下沒關的讀取端；共用讀取端之後那個來源沒有了，所以在回收前先放掉自己的物件（設計審查發現）。
    - 產品誤用 `HEAD` 會失敗：共用 repo 的 `HEAD` 沒有 commit。例：`includes(self.head)` 改成 `includes("HEAD")`，舊版 0 個失敗，新版 6 個。
@@ -145,6 +145,7 @@ Q1-A、Q1-B 都不動 `selection.py`、`ledger.py`、`catalogs.py`，下列觸�
 - 第 2 步：Mac 上跑兩個模組、隔離證明、62 條突變。
 - 第 3 步：設計審查與純淨審查各一次，處置發現。
 - 第 4 步：跟上 master 一次，開 PR，跑 L1；Windows 的實測值從 L1 log 讀，寫進 PR 說明。
+  - **合併前驗不到的**：超時發生在 `Quick acceptance / toolchain / windows-x64`，它只在 master 的 push 跑（`build/ci/common/ci_scope.py` 對 PR 給 `run_quick=False`）。合併前對它只有推算；合併後看第一次 push 的值。
 - 第 5 步：敵對式檢查，回報主會話，等使用者說「合併」。
 
 **停止條件**（任一成立就停下回報）：
@@ -153,7 +154,7 @@ Q1-A、Q1-B 都不動 `selection.py`、`ledger.py`、`catalogs.py`，下列觸�
 2. 隔離證明有任何一次失敗。
 3. 要改任何既有斷言的期望值才會通過。
 4. 需要動範圍以外的檔。
-5. L1 的 Windows 上 `mutation.selection` 超過 45 s（以現況最慢的樣本推算的上緣）。
+5. L1 的 Windows 上 `mutation.selection` 超過 45 s（約等於把現況最慢的樣本照比例推算的值；那個值本身是下限，所以這是停下來看原因的門檻，不是預測的上限）。
 6. 時間超過時間盒的 1.5 倍。
 
 **時間盒**：第 1 步（量測）估 2 h，用了約 40 分鐘。第 2 步以後（修補）估 2 h，不含等待。

@@ -68,6 +68,9 @@ class Store:
 
     A test sees nothing of another's: it names commits by id only, no commit of one Repo is a commit of another (the
     message holds the Repo's branch), everything the reader keeps is kept by commit, and nothing is checked out."""
+    # In the working tree and the index, never in a commit: a selection that reads either, not the commits it is given,
+    # finds these and fails.
+    DECOYS = ("src/lib.cpp", "src/lib.hpp", "tests/t/LibTests.cpp", "cat/mutations.json", "decoy/only_in_the_index.cpp")
     _shared = None
 
     def __init__(self):
@@ -75,6 +78,10 @@ class Store:
         self.root = Path(self.directory.name)
         self.branches = 0
         subprocess.run(["git", "init", "-q", "-b", "main", str(self.root)], check=True)
+        for path in self.DECOYS:
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text("decoy\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.root), "add", "-A"], check=True)
         # unpackLimit 0: a small pack stays a pack, without a git process per checkpoint that unpacks it.
         self.importer = subprocess.Popen(["git", "-C", str(self.root), "-c", "fastimport.unpackLimit=0", "fast-import",
                                           "--quiet"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)

@@ -1,6 +1,6 @@
 """selection.py on Python: the operator table, the code lines, the import graph, which unittest discover test a
 generated mutant runs, and what a Python command loads (v8-arch-gyo2-harness-mutation-python 4.1, 4.2). Apart from
-test_selection.py, which takes most of a CTest test's time on Windows (4.6)."""
+test_selection.py, so each module has a CTest time limit of its own (4.6)."""
 import json
 import os
 import sys
