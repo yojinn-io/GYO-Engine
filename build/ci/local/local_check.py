@@ -11,7 +11,10 @@
   The Mac and Linux segments run at the same time. Each part blocks only while its ``blocking`` setting is true;
   otherwise its findings are reported. A tree that differs from a passed tree of its branch only in documentation
   reuses that build result; a tree whose change from the base is documentation only, or nothing, needs no build
-  (build/ci/common/ci_scope.py decides what documentation is).
+  (build/ci/common/ci_scope.py decides what documentation is; the ``data`` files of the settings, which no build and
+  no test reads, count as documentation here, and L1 still runs for them).
+  ``run --only linux`` is for a Mac that cannot run new programs: the Mac segment is left out, so the record is not a
+  passed one and the exit status is 3, not 0, when the rest passed.
 
 ``gate`` is the PreToolUse hook of the Bash tool: each revision a ``git push`` sends needs a passed record of its
 tree. While ``gate.blocking`` is false the push goes on, Claude is told what the gate would have refused, and it is
@@ -47,6 +50,7 @@ from product_registry import TOOLCHAINS  # noqa: E402
 from support import evidence_folder, markdown_section, now  # noqa: E402
 
 SETTINGS = json.loads((HERE / "local_check.json").read_text(encoding="utf-8"))
+LINUX_ONLY = "linux-only"  # the build of a check that left the Mac segment out: no passed one
 STEPS = ("network", "configure", "build", "warnings", "tests")
 
 
@@ -174,6 +178,14 @@ class Records:
                 if entry.get("build") in ("passed", "degraded") and entry.get("schema") == SETTINGS["schema"]]
 
 
+def builds_nothing(paths) -> bool:
+    """Whether a change of `paths` needs no build: nothing but documentation and the settings' data files."""
+    data = SETTINGS["data"]
+    rest = [path for path in paths if not any(path == name or name.endswith("/") and path.startswith(name)
+                                              for name in data)]
+    return not rest or ci_scope.docs_only(rest)
+
+
 def build_reusable(repository: Repository, tree: str, branch: str, records: Records) -> dict | None:
     """A recent passed build of the branch whose tree differs from `tree` only in documentation (or is `tree`)."""
     candidates = [entry for entry in records.built() if entry.get("branch") == branch]
@@ -181,7 +193,7 @@ def build_reusable(repository: Repository, tree: str, branch: str, records: Reco
         if entry["tree"] == tree:
             return entry
         try:
-            if ci_scope.docs_only(repository.changed(entry["tree"], tree)):
+            if builds_nothing(repository.changed(entry["tree"], tree)):
                 return entry
         except ci_scope.ScopeError:
             continue
@@ -570,7 +582,14 @@ def build_segments(repository: Repository, host: Host, logs: Path, records: Reco
     return entry
 
 
-def check(repository: Repository, host: Host, records: Records) -> dict:
+def linux_alone(repository: Repository, host: Host, logs: Path, records: Records) -> dict:
+    """The Linux segment without the Mac's. A degraded one checked nothing, so nothing is left to stand on."""
+    linux = linux_segment(repository, host, logs, records)
+    return {"mac": {"result": "not run"}, "linux": linux,
+            "build": LINUX_ONLY if linux["result"] == "passed" else "failed"}
+
+
+def check(repository: Repository, host: Host, records: Records, segments=build_segments) -> dict:
     if not repository.clean():
         raise CheckError("commit first: the check records the committed tree")
     tree, base, branch = repository.tree(), repository.base(), repository.branch()
@@ -578,15 +597,14 @@ def check(repository: Repository, host: Host, records: Records) -> dict:
     logs.mkdir(parents=True, exist_ok=True)
     entry = {"time": now(), "tree": tree, "commit": repository.head(), "branch": branch,
              "documents": document_findings(repository, base, "HEAD")}
-    changed = repository.changed(base, "HEAD")
-    if not changed or ci_scope.docs_only(changed):
+    if builds_nothing(repository.changed(base, "HEAD")):
         entry["build"] = "exempt"
     elif reused := build_reusable(repository, tree, branch, records):
         entry["build"], entry["reused"] = reused["build"], reused["tree"]
     else:
-        entry.update(build_segments(repository, host, logs, records))
+        entry.update(segments(repository, host, logs, records))
     documents_block = SETTINGS["documents"]["blocking"] and bool(entry["documents"])
-    entry["passed"] = entry["build"] != "failed" and not documents_block
+    entry["passed"] = entry["build"] not in ("failed", LINUX_ONLY) and not documents_block
     records.append("records", entry)
     return entry
 
@@ -785,7 +803,8 @@ def gate(stdin, cwd: Path, records_for) -> int:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("run", help="check the committed HEAD and record the result")
+    commands.add_parser("run", help="check the committed HEAD and record the result").add_argument(
+        "--only", choices=("linux",), help="leave the Mac segment out: not a passed check (exit 3 when the rest passed)")
     commands.add_parser("gate", help="the PreToolUse hook: read the event on stdin")
     arguments = parser.parse_args(argv)
 
@@ -798,7 +817,8 @@ def main(argv=None) -> int:
     repository = Repository(Runner(Path(Runner(Path.cwd()).text(["git", "rev-parse", "--show-toplevel"]))))
     records = records_for(repository)
     try:
-        entry = check(repository, Host(Runner(repository.root)), records)
+        entry = check(repository, Host(Runner(repository.root)), records,
+                      linux_alone if arguments.only else build_segments)
     except CheckError as error:
         print(f"local check: no verdict: {error}", file=sys.stderr)
         return 1
@@ -810,6 +830,8 @@ def main(argv=None) -> int:
     for line in reported:
         print(f"(reported only) {line}")
     print(json.dumps(entry, ensure_ascii=False, indent=1))
+    if entry["build"] == LINUX_ONLY and not (SETTINGS["documents"]["blocking"] and entry["documents"]):
+        return 3
     return 0 if entry["passed"] else 1
 
 

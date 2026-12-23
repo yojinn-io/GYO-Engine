@@ -23,7 +23,8 @@ the host with others; classify takes the same options for its reruns.
 
 Subcommands, run from this checkout (results go to <evidence>/<name>/, by default build/evidence of the main checkout):
   plan      choose the mutants of a commit (--scope changed-files | catalogs | all, against --base, by default the
-            merge base with --base-ref) and write plan.json; reads git and earlier runs' times
+            merge base with --base-ref) and write plan.json; reads git and earlier runs' times. --in-container makes
+            it on the Docker host, where this machine cannot configure the build
   start     make the image if the host lacks it, build the commit, copy it per segment, start the segments (run.json)
   wait      block until every segment has stopped (docker wait); --timeout-hours stops them when it runs out
   collect   fetch every segment's logs, judge whether the run counts, write summary.json and summary.txt, and put
@@ -120,9 +121,10 @@ def select(head, base, changed, scope):
 
 
 def measured(root):
-    """{(catalog, id): seconds} of the mutants earlier runs under the evidence `root` timed on Linux: the median of the
-    runs' summaries, or the newest ledger line where there is one (the ledgers began with the runner that takes a
-    file's mutants in a row, which is the one that runs now)."""
+    """({(catalog, id): seconds}, {(catalog, id): file}) of the mutants earlier runs under the evidence `root` timed on
+    Linux: the median of the runs' summaries, or the newest ledger line where there is one (the ledgers began with the
+    runner that takes a file's mutants in a row, which is the one that runs now); the file where a ledger names it. The
+    generated mutants are under the plan's name for their catalog: the ledgers call it ledger.AUTO."""
     # Imported here: a container gets this file and catalogs.py, and only plan, on the host, reads the ledgers.
     import ledger
     seen = {}
@@ -132,19 +134,23 @@ def measured(root):
                 seen.setdefault((catalog, identifier), []).append(value)
     records = [record for path in ledger.run_files(root / "mutation-history") for record in ledger.read_lines(path)
                if record["outcome"] in TIMED and ledger.system_of(record) == "linux"]
-    return {key: statistics.median(values) for key, values in seen.items()} | {
-        key: (record["build_seconds"] or 0) + (record["test_seconds"] or 0)
-        for key, record in ledger.latest(records).items()}
+    newest = {(GENERATED if catalog == ledger.AUTO else catalog, identifier): record
+              for (catalog, identifier), record in ledger.latest(records).items()}
+    seconds = {key: statistics.median(values) for key, values in seen.items()} | {
+        key: (record["build_seconds"] or 0) + (record["test_seconds"] or 0) for key, record in newest.items()}
+    return seconds, {key: record.get("file") for key, record in newest.items()}
 
 
 def expected_seconds(root, catalogs, selection):
     """{catalog: {id: seconds}}: how long each selected mutant is expected to take, for split. One never timed takes
-    the median of its file's timed mutants (the same file rebuilds the same things), or else of all that were timed.
-    With nothing timed every mutant takes the same, so split counts mutants."""
-    timed, of_file = measured(root), {}
+    the median of its file's timed mutants (the same file rebuilds the same things), those no longer in a catalog and
+    the generated ones of other changes included, or else of all that were timed. With nothing timed every mutant takes the same, so split counts mutants."""
+    (timed, ran_on), of_file = measured(root), {}
     file_of = {(c, m["id"]): m.get("file") for c, mutants in catalogs.items() for m in mutants}
-    for mutant in timed.keys() & file_of.keys():
-        of_file.setdefault(file_of[mutant], []).append(timed[mutant])
+    for mutant, seconds in timed.items():
+        file = file_of.get(mutant) or ran_on.get(mutant)
+        if file:
+            of_file.setdefault(file, []).append(seconds)
     every = list(timed.values()) or [1.0]
     return {c: {i: timed.get((c, i), statistics.median(of_file.get(file_of[c, i], every))) for i in ids}
             for c, ids in selection.items()}
@@ -566,6 +572,56 @@ def make_plan(state, head, base, scope, only=None, change=None, generated=None):
     for catalog, ids in plan["not_on_linux"].items():
         print(f"  not on Linux, run them on their platform: {catalog}: {' '.join(ids)}")
     return plan
+
+
+PLAN_CPUS, PLAN_MEMORY_GIB = 2, 4
+ONLY_FILE = "only.txt"  # the --only-file's name in the evidence sent to it
+# plan_in_container's container: the evidence comes in on stdin and the plan goes out on stdout, everything else to
+# stderr; "$@" is the plan's own options.
+PLAN_SCRIPT = f"""set -eu
+mkdir -p "$HOME" {WORK}/evidence
+tar -x -C {WORK}/evidence
+{{
+git clone --quiet "$REPOSITORY" {WORK}/src
+cd {WORK}/src
+git cat-file -e "$HEAD^{{commit}}" 2>/dev/null || git fetch --quiet origin "$HEAD"
+if [ -n "$BRANCH" ]; then git checkout --quiet -B "$BRANCH" "$HEAD"; else git checkout --quiet --detach "$HEAD"; fi
+cmake --preset {DEFAULT_BUILD} -B {build_dir(DEFAULT_BUILD)} > {WORK}/configure.log 2>&1 || {{ tail -40 {WORK}/configure.log; exit 5; }}
+python3 -B tests/common/mutation/container_run.py --evidence {WORK}/evidence plan "$@"
+}} >&2
+cat "{WORK}/evidence/$NAME/plan.json"
+"""
+
+
+def earlier_runs(root, only_file=None):
+    """A tar of what a plan reads of the evidence `root` (the ledgers and the runs' summaries), and the --only-file."""
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w") as archive:
+        for path in (*root.glob("mutation-history/**/*.jsonl"), *root.glob("*/summary.json")):
+            archive.add(path, path.relative_to(root).as_posix())
+        if only_file:
+            archive.add(only_file, ONLY_FILE)
+    return stream.getvalue()
+
+
+def plan_in_container(docker, state, head, base, clauses, only_file, repository_url):
+    """The scope "change"'s plan made in a container on the Docker host, for a machine that cannot configure the build:
+    the pushed head is cloned and configured there, and its own container_run.py plans it from this machine's earlier
+    runs. Only plan.json comes back; the container is gone after it."""
+    head, base = (git("rev-parse", "--verify", commit + "^{commit}") for commit in (head, base))
+    branch = git("rev-parse", "--abbrev-ref", "HEAD")
+    image, _ = docker.image(DOCKERFILE.read_bytes())
+    variables = {"HOME": f"{WORK}/home", "REPOSITORY": repository_url, "HEAD": head, "NAME": state.name,
+                 "BRANCH": "" if branch == "HEAD" else branch}
+    options = ["--name", state.name, "--head", head, "--base", base, "--scope", "change",
+               *(part for clause in clauses for part in ("--clause", clause)),
+               *(["--only-file", f"{WORK}/evidence/{ONLY_FILE}"] if only_file else [])]
+    done = docker.run("run", "--rm", "-i",
+                      *container_options(state.name, "plan", network=True, cpus=PLAN_CPUS, memory_gib=PLAN_MEMORY_GIB),
+                      *(part for name, value in variables.items() for part in ("-e", f"{name}={value}")),
+                      image, "sh", "-c", PLAN_SCRIPT, "sh", *options,
+                      input=earlier_runs(state.root, only_file), stdout=subprocess.PIPE)
+    state.save("plan.json", json.loads(done.stdout))
 
 
 # ---- Docker -------------------------------------------------------------------------------------------------------
@@ -1044,6 +1100,8 @@ def main():
     plan.add_argument("--cmake", default="cmake", help="change: the cmake that configured --build-dir")
     selection_arguments(plan)
     plan.add_argument("--only-file", help="a file of 'catalog id' lines: keep only these of the selection")
+    plan.add_argument("--in-container", action="store_true",
+                      help="change: configure and plan the pushed head in a container on the Docker host")
     limits = argparse.ArgumentParser(add_help=False)
     limits.add_argument("--seed-jobs", type=int, help="the seed's build jobs (default: its --cpus)")
     limits.add_argument("--seed-cpus", type=float,
@@ -1081,6 +1139,11 @@ def main():
     docker, state = Docker(args.context), State(root, args.name)
     if args.command == "plan":
         base = args.base or git("merge-base", args.head, args.base_ref or default_base_ref())
+        if args.in_container:
+            if args.scope != "change":
+                parser.error("--in-container: only the scope change needs a configured build")
+            plan_in_container(docker, state, args.head, base, args.clause, args.only_file, args.repository_url)
+            return 0
         change = {"build_dir": REPOSITORY / args.build_dir, "cmake": args.cmake, "clauses": args.clause}
         make_plan(state, args.head, base, args.scope, read_only_file(args.only_file) if args.only_file else None,
                   change)

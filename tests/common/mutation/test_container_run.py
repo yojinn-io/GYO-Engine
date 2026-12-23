@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import tarfile
 import tempfile
 import types
 import unittest
@@ -134,6 +135,18 @@ class ExpectedSeconds(unittest.TestCase):
         ledger = [self.record("m1", 4.0), self.record("m2", 99.0, platform="macos-x64"),
                   self.record("m3", None, None, outcome="skipped"), self.record("w1", 0.0, 0.0, outcome="stale")]
         self.assertEqual(self.expected(ledger=ledger)["c.json"], dict.fromkeys(["m1", "m2", "m3", "n1", "w1"], 5.0))
+
+    def test_a_generated_mutant_takes_the_time_the_ledger_has_of_it(self):
+        self.head = {**self.head, container_run.GENERATED: [mutant("auto:a.cpp:1:relational"),
+                                                            mutant("auto:a.cpp:2:relational")]}
+        ledger = [{**self.record("auto:a.cpp:1:relational", 40.0), "catalog": "auto", "file": "a.cpp"},
+                  {**self.record("auto:a.cpp:gone:return", 50.0), "catalog": "auto", "file": "a.cpp"},
+                  {**self.record("auto:b.cpp:gone:return", 7.0), "catalog": "auto", "file": "b.cpp"}]
+        seconds = self.expected(ledger=ledger)
+        self.assertEqual(seconds[container_run.GENERATED],
+                         {"auto:a.cpp:1:relational": 41.0, "auto:a.cpp:2:relational": 46.0})
+        # One no longer there still says how long its file takes, the catalogs' mutants included.
+        self.assertEqual((seconds["c.json"]["m1"], seconds["c.json"]["n1"]), (46.0, 8.0))
 
     def test_with_nothing_timed_all_take_the_same(self):
         self.assertEqual(self.expected()["c.json"], dict.fromkeys(["m1", "m2", "m3", "n1", "w1"], 1.0))
@@ -643,6 +656,51 @@ class MakeAPlan(unittest.TestCase):
             plan = state.load("plan.json")
         self.assertEqual(plan["selection"], {container_run.GENERATED: ["g1"]})
         self.assertEqual(plan["generated"], generated)
+
+
+class PlanInAContainer(unittest.TestCase):
+    """plan --in-container: the pushed head is planned on the Docker host from this machine's earlier runs."""
+
+    def plan(self, plan, *arguments):
+        """What the command line gave to the one `docker run`, and the plan.json it left."""
+        calls = []
+
+        class Planning(RecordingDocker):
+            def run(self, *command, **options):
+                calls.append((command, options))
+                return subprocess.CompletedProcess(command, 0, stdout=json.dumps(plan).encode())
+
+        with tempfile.TemporaryDirectory() as root, contextlib.redirect_stdout(io.StringIO()), \
+                mock.patch.object(container_run, "Docker", Planning):
+            evidence = Path(root)
+            for path in ("mutation-history/claude/b/r.jsonl", "before/summary.json", "before/seg0/out/big.log"):
+                (evidence / path).parent.mkdir(parents=True, exist_ok=True)
+                (evidence / path).write_text("{}\n")
+            (evidence / "ids").write_text("c.json m1\n")
+            with mock.patch("sys.argv", ["container_run.py", "--evidence", root, "plan", "--name", "n", "--head", "HEAD",
+                                         "--base", "HEAD", "--in-container",
+                                         *(a.replace("ROOT", root) for a in arguments)]):
+                container_run.main()
+            return calls, container_run.State(root, "n").load("plan.json")
+
+    def test_the_head_is_planned_there_and_the_plan_comes_back(self):
+        calls, saved = self.plan({"name": "n", "head": "h"}, "--clause", "x 1", "--only-file", "ROOT/ids")
+        self.assertEqual(saved, {"name": "n", "head": "h"})
+        (command, options), = calls
+        head = container_run.git("rev-parse", "HEAD")
+        self.assertEqual(command[command.index("sh") + 4:],
+                         ("--name", "n", "--head", head, "--base", head, "--scope", "change", "--clause", "x 1",
+                          "--only-file", "/work/evidence/only.txt"))
+        self.assertIn(f"HEAD={head}", command)
+        self.assertNotIn("none", command)  # it clones, so it has a network
+        self.assertIn("--rm", command)
+        with tarfile.open(fileobj=io.BytesIO(options["input"])) as sent:
+            self.assertEqual(sorted(sent.getnames()),
+                             ["before/summary.json", "mutation-history/claude/b/r.jsonl", "only.txt"])
+
+    def test_only_the_change_scope_goes_there(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.plan({}, "--scope", "all")
 
 
 class SeedWritesTheGeneratedCatalog(unittest.TestCase):

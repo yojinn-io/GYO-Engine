@@ -327,6 +327,33 @@ class Tests(Case):
                              {"tests/t/Support.hpp": "#include \"lib.hpp\"\nint Twice(int value);\n"})
         self.assertEqual(self.chosen(result), {"a", "b"})
 
+    def two_test_files(self):
+        """A build whose t_tests has a second test file, which does not include Support.hpp, and a helper source."""
+        return model((selection.Target(
+            "t_tests", "EXECUTABLE", "tests/t", frozenset({"tests/t/LibTests.cpp", "tests/t/MoreTests.cpp",
+                                                           "tests/t/Helper.cpp"}), frozenset({"lib"}),
+            frozenset({"/b/tests/t/t_tests"})),))
+
+    def test_a_helper_does_not_touch_the_cases_of_a_test_file_that_does_not_include_it(self):
+        mutants = self.cases(("a", "alpha"), ("m", "more"))
+        result = self.change({"cat/mutations.json": mutants, "tests/t/MoreTests.cpp": 'TEST_CASE("more") {\n}\n'},
+                             {"tests/t/Support.hpp": "#include \"lib.hpp\"\nint Twice(int value);\n"},
+                             self.two_test_files())
+        self.assertEqual(self.chosen(result), {"a"})
+
+    def test_a_helper_no_test_file_includes_touches_every_case_of_the_executable_that_builds_it(self):
+        # Included by nothing, and by a source without cases only.
+        for path, text in (("tests/t/Helper.cpp", "int Twice(int n) { return n; }\n"),
+                           ("tests/t/Helper.hpp", "int Twice(int n);\n")):
+            with self.subTest(path):
+                self.repo = Repo()
+                mutants = self.cases(("a", "alpha"), ("m", "more"))
+                result = self.change({"cat/mutations.json": mutants, "tests/t/Helper.hpp": "int Twice(int);\n",
+                                      "tests/t/MoreTests.cpp": 'TEST_CASE("more") {\n}\n',
+                                      "tests/t/Helper.cpp": '#include "Helper.hpp"\n'},
+                                     {path: text}, self.two_test_files())
+                self.assertEqual(self.chosen(result), {"a", "m"})
+
     def test_a_quoted_include_is_the_file_beside_its_includer(self):
         # Two directories have a Support.hpp of their own: a change of one touches no test of the other.
         head = self.repo.commit({

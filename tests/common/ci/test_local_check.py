@@ -207,6 +207,20 @@ class ReuseTests(WorkspaceTest):
         second = self.ws.commit("docs")
         self.assertEqual(local_check.build_reusable(self.ws.repository, second, "card", self.ws.records)["tree"], first)
 
+    def test_a_tree_differing_only_in_a_data_file_reuses_the_build(self):
+        first = self.ws.repository.tree()
+        self.passed(first)
+        self.ws.write("tests/common/mutation/history/snapshot.jsonl", "{}\n")
+        self.ws.write("docs/a.md", "b\n")
+        second = self.ws.commit("snapshot")
+        self.assertEqual(local_check.build_reusable(self.ws.repository, second, "card", self.ws.records)["tree"], first)
+
+    def test_a_check_without_the_mac_is_not_reused(self):
+        self.ws.records.append("records", {"tree": self.ws.repository.tree(), "branch": "card", "passed": False,
+                                           "build": local_check.LINUX_ONLY})
+        self.assertIsNone(local_check.build_reusable(self.ws.repository, self.ws.repository.tree(), "card",
+                                                     self.ws.records))
+
     def test_a_build_whose_documents_failed_is_reused_once_they_are_fixed(self):
         first = self.ws.repository.tree()
         self.ws.records.append("records", {"tree": first, "branch": "card", "passed": False, "build": "passed"})
@@ -270,6 +284,45 @@ class CheckTests(WorkspaceTest):
         self.assertEqual(entry["build"], "exempt")
         self.assertTrue(entry["passed"])
         mac.assert_not_called()
+
+    def test_a_data_file_builds_nothing_and_one_beside_it_does(self):
+        for path, build in (("tests/common/mutation/history/snapshot.jsonl", "exempt"), ("tools/milestones.json", "exempt"),
+                            ("tools/milestones.json.py", "passed")):
+            with self.subTest(path):
+                self.ws.write(path, "{}\n")
+                self.ws.commit("data")
+                entry, _, _ = self.run_check({"result": "passed"}, {"result": "passed"})
+                self.assertEqual(entry["build"], build)
+
+    def run_without_the_mac(self, linux):
+        with mock.patch.object(local_check, "mac_segment") as mac, \
+             mock.patch.object(local_check, "linux_segment", return_value=linux), \
+             mock.patch.object(local_check, "Repository", return_value=self.ws.repository), \
+             mock.patch.object(local_check, "Records", return_value=self.ws.records), \
+             mock.patch.object(local_check.signal, "signal"), mock.patch("sys.stdout", io.StringIO()):
+            status = local_check.main(["run", "--only", "linux"])
+        mac.assert_not_called()
+        return status, self.ws.records.read("records")[-1]
+
+    def test_a_check_without_the_mac_is_no_passed_one(self):
+        self.code_change()
+        status, entry = self.run_without_the_mac({"result": "passed"})
+        self.assertEqual((status, entry["passed"], entry["mac"]), (3, False, {"result": "not run"}))
+        self.assertEqual(self.ws.records.passed(), [])
+
+    def test_a_check_without_the_mac_fails_when_the_linux_segment_gave_no_pass(self):
+        self.code_change()
+        for result in ("failed", "degraded"):
+            with self.subTest(result):
+                status, entry = self.run_without_the_mac({"result": result})
+                self.assertEqual((status, entry["build"], entry["passed"]), (1, "failed", False))
+
+    def test_a_check_without_the_mac_fails_on_its_documents(self):
+        self.code_change()
+        self.ws.write("docs/architecture/target/v2/new.md", "# no marker\n")
+        self.ws.commit("docs")
+        with mock.patch.dict(local_check.SETTINGS["documents"], {"blocking": True}):
+            self.assertEqual(self.run_without_the_mac({"result": "passed"})[0], 1)
 
     def test_document_findings_are_reported_without_failing(self):
         self.ws.write("docs/architecture/target/v2/new.md", "# no marker\n")
