@@ -105,22 +105,24 @@ TEST_CASE("world: item plans: PlanMove refuses in ItemRefusal's order, from what
     CHECK(p.Refused(own, nullptr, Move(11, Plans::kLying, 3)) == PW::ItemRefusal::OutOfReach);
 }
 
-// The user's rule of 2026-12-23: a pack goes into a pocket or a pack empty, and is taken off empty.
-TEST_CASE("world: item plans: a pack leaves its place on the back only empty; one not worn has no slots; a container that is not worn at all holds items anywhere") {
+// The user's rules of 2026-12-24: a pack goes into a pocket with what is in it, and into no pack.
+TEST_CASE("world: item plans: a pack leaves the back with what is in it, into a pocket, never into a pack; one not worn has no slots; a container that is not worn at all holds items anywhere") {
     const Plans p;
     const PW::ItemTree full = p.Own();
-    CHECK_MESSAGE(p.Refused(full, nullptr, Move(10, Plans::kWearer, kPocket1 + 1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] into a pocket");
-    CHECK_MESSAGE(p.Refused(full, nullptr, Move(10, Plans::kWearer, kPocket1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] onto the nails there");
+    CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(full, nullptr, Move(10, Plans::kWearer, kPocket1 + 1)).effect), "[pvp-pack-full-pocket] into a pocket");
+    CHECK_MESSAGE(p.Refused(full, nullptr, Move(10, Plans::kWearer, kPocket1)) == PW::ItemRefusal::SlotTaken, "nails are not worn in its place");
     CHECK_MESSAGE(p.Refused(full, nullptr, Move(14, Plans::kWearer, kBackpack)) == PW::ItemRefusal::WrongKind, "a pouch is not worn");
-    CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(full, nullptr, Move(14, 10, 5)).effect), "[pvp-pack-not-empty] a pouch goes with what is in it");
-    // A spare pack in the pocket, the one worn full: they do not change places, whichever is moved; empty, they do.
+    CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(full, nullptr, Move(14, 10, 5)).effect), "a pouch goes with what is in it");
+    // A spare pack in the pocket, the one worn full or empty: they change places, whichever is moved.
     const auto wearing = [&](const bool nails, const K::EntityId in, const std::uint32_t slot) {
         std::vector<PW::HeldEntry> held{{10, kBackpack, p.pack, std::nullopt, Plans::kWearer}, {20, slot, p.pack, std::nullopt, in}};
         if (nails) held.push_back({21, 9, p.nails, 5, 10});
         return PW::ItemTree(p.rules, Plans::kWearer, p.rules.slots, 0, held);
     };
     const PW::ItemTree spare = wearing(true, Plans::kWearer, kPocket1);
-    CHECK_MESSAGE(p.Refused(spare, nullptr, Move(20, Plans::kWearer, kBackpack)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] the one changed for it is not empty");
+    for (const PW::ItemOp& op : {Move(20, Plans::kWearer, kBackpack), Move(10, Plans::kWearer, kPocket1)}) {
+        CHECK_MESSAGE(std::holds_alternative<PW::SwapItems>(p.Plan(spare, nullptr, op).effect), "[pvp-pack-full-pocket] the one worn, full, changed for it: " << op.item);
+    }
     CHECK_MESSAGE(p.Refused(wearing(false, 10, 2), nullptr, Move(20, Plans::kWearer, kBackpack)) == PW::ItemRefusal::SlotTaken, "[pvp-pack-not-nested] the one worn does not go where the spare is");
     CHECK_MESSAGE(std::holds_alternative<PW::SwapItems>(p.Plan(wearing(false, Plans::kWearer, kPocket1), nullptr, Move(20, Plans::kWearer, kBackpack)).effect),
                   "[pvp-pack-pocket] both empty: they change places");
@@ -152,8 +154,8 @@ TEST_CASE("world: item plans: the pack worn goes to the ground, and from back to
     CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(wearer({}), &full, Move(51, Plans::kWearer, kBackpack)).effect), "[pvp-pack-whole] the corpse's put on");
     const PW::ItemTree bare = corpse({});
     CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(own, &bare, Move(10, Plans::kLying, kBackpack)).effect), "[pvp-pack-whole] the player's put on it");
-    CHECK_MESSAGE(p.Refused(own, &full, Move(51, Plans::kWearer, kPocket1 + 1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] the corpse's into a pocket");
-    CHECK_MESSAGE(p.Refused(own, &full, Move(51, Plans::kLying, kPocket1 + 1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] nor into one of its own");
+    CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(own, &full, Move(51, Plans::kWearer, kPocket1 + 1)).effect), "[pvp-pack-full-pocket] the corpse's into a pocket, one's own worn");
+    CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(own, &full, Move(51, Plans::kLying, kPocket1 + 1)).effect), "[pvp-pack-full-pocket] into one of its own");
     // Both worn: neither way, whatever is in them.
     const PW::ItemTree empty = corpse({theirs});
     const PW::ItemTree emptyOwn = wearer({{10, kBackpack, p.pack, std::nullopt, Plans::kWearer}, {20, kPocket1, p.pack, std::nullopt, Plans::kWearer}});
@@ -169,11 +171,13 @@ TEST_CASE("world: item plans: the pack worn goes to the ground, and from back to
     CHECK_MESSAGE(p.Refused(emptyOwn, &chest, Move(51, Plans::kWearer, kBackpack)) == PW::ItemRefusal::SlotTaken, "[pvp-worn-not-changed] a chest's");
     CHECK_MESSAGE(p.Refused(emptyOwn, &chest, Move(10, Plans::kLying, 1)) == PW::ItemRefusal::SlotTaken, "[pvp-worn-not-changed] onto a chest's");
     CHECK_MESSAGE(p.Refused(own, &chest, Move(10, Plans::kLying, 1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] one's own, not empty, into a chest");
+    const PW::ItemTree carrying = wearer({{20, kPocket1, p.pack, std::nullopt, Plans::kWearer}, {21, 1, p.nails, 5, 20}});
+    CHECK_MESSAGE(p.Refused(carrying, &chest, Move(51, Plans::kWearer, kPocket1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] a pocket's changed for a chest's");
     // What neither wears changes places as before.
     CHECK_MESSAGE(std::holds_alternative<PW::SwapItems>(p.Plan(emptyOwn, &chest, Move(51, Plans::kWearer, kPocket1)).effect), "[pvp-worn-not-changed] a pocket's and a chest's");
 }
 
-TEST_CASE("world: item plans: a pack picked up is worn when none is; else an empty one goes into the pockets alone, and one with items in it nowhere") {
+TEST_CASE("world: item plans: a pack picked up is worn when none is; else it goes into the pockets alone, with items in it or not") {
     const Plans p;
     std::vector<PW::HeldEntry> held;
     const auto taken = [&](const std::uint32_t height) {
@@ -183,9 +187,9 @@ TEST_CASE("world: item plans: a pack picked up is worn when none is; else an emp
     CHECK_MESSAGE(Spread(taken(2)).slot == kBackpack, "[pvp-pack-worn-first] with what is in it");
     held.push_back({10, kBackpack, p.pack, std::nullopt, Plans::kWearer});
     CHECK_MESSAGE((Spread(taken(1)).into == Plans::kWearer && Spread(taken(1)).slot == kPocket1), "[pvp-pack-worn-first] one worn: the first pocket");
-    CHECK_MESSAGE(taken(2).refused == PW::PickupRefusal::NoSlot, "[pvp-pack-not-empty] one worn, this one full");
+    CHECK_MESSAGE((Spread(taken(2)).into == Plans::kWearer && Spread(taken(2)).slot == kPocket1), "[pvp-pack-full-pocket] one worn, this one full");
     for (const std::uint32_t slot : {kPocket1, kPocket1 + 1, kPocket1 + 2, kPocket1 + 3, kBackpack + 1, kBackpack + 2}) held.push_back({20 + slot, slot, p.nails, 60, Plans::kWearer});
-    CHECK_MESSAGE(taken(1).refused == PW::PickupRefusal::NoSlot, "[pvp-pack-not-nested] the pockets full: not into the pack");
+    for (const std::uint32_t height : {1U, 2U}) CHECK_MESSAGE(taken(height).refused == PW::PickupRefusal::NoSlot, "[pvp-pack-not-nested] the pockets full: not into the pack");
 }
 
 TEST_CASE("world: item plans: TooDeep counts the item's whole tree from the holder's depth") {

@@ -24,9 +24,7 @@ struct ShownGroundItem final {
     std::string name;
     std::optional<std::uint32_t> count;
     bool fits = false;
-    std::string wornFirst;
     bool search = false;
-    friend bool operator==(const ShownGroundItem&, const ShownGroundItem&) = default;
 };
 
 // Of the Sim (or Solo) World, for its picture: every item with OnGround, by ascending id.

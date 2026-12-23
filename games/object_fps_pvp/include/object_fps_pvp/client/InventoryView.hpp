@@ -31,6 +31,7 @@ namespace object_fps_pvp::client {
 // The own player's inventory as the Sim World has it (inventory-i4-ui declaration 4.2, 4.4, 4.6), for its page.
 // An item: its entity, its item's id and name, its stack's count, a weapon's rounds (0: none), and whether a request of
 // the own player's about it waits for its result (nothing is predicted: the page shows the tree, the item marked).
+// holds: others in it, as far as they are shown to the own player.
 struct InventoryItemSnapshot final {
     GYO::Kernel::EntityId id = 0;
     std::string item;
@@ -38,6 +39,7 @@ struct InventoryItemSnapshot final {
     std::optional<std::uint32_t> count;
     std::uint32_t rounds = 0;
     bool waiting = false;
+    bool holds = false;
     friend bool operator==(const InventoryItemSnapshot&, const InventoryItemSnapshot&) = default;
 };
 // A slot: its holder and number (from 1, in the holder's slot list), its name, and the item in it (none: free, or nothing

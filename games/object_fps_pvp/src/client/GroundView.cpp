@@ -26,9 +26,8 @@ namespace T = GYO::Engine::Transform;
 namespace {
 
 // Frame World, Main/Update, before ShowHud: when the focus is an item on the ground, what the interaction key would do
-// (start a search of a holder searched, inventory-i4-search declaration 4.8; else pick it up, or why not: it does not
-// fit, or the one worn is put down first; a holder the own player is searching is picked up whole) and what it is (its
-// name and count).
+// (start a search of a holder searched, inventory-i4-search declaration 4.8; else pick it up, or it does not fit: a
+// holder the own player is searching is picked up whole) and what it is (its name and count).
 K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<InterfaceLines> lines, K::ResMut<FocusCard> card) {
     if (!card.Read().target) return {};
     const ShownGroundItem* item = shown.Get<ShownGroundItem>(*card.Read().target);
@@ -36,9 +35,7 @@ K::SystemResult PromptPickups(K::Query<K::Read<ShownGroundItem>> shown, K::Res<I
     const std::string key(kInteractKey.name);
     const std::optional<std::string> action = item->search ? present::Say(lines->lines, present::UiLine::Search, {{"key", key}})
                                               : item->fits ? present::Say(lines->lines, present::UiLine::Pickup, {{"key", key}})
-                                              : item->wornFirst.empty()
-                                                  ? present::Say(lines->lines, present::UiLine::PickupFull, {})
-                                                  : present::Say(lines->lines, present::UiLine::ItemWornFirst, {{"item", item->wornFirst}});
+                                                           : present::Say(lines->lines, present::UiLine::PickupFull, {});
     // Without its action's line the card says nothing (focus-card declaration 3.3: a line not written does not show).
     if (!action) {
         WriteCard(card, {}, {});
@@ -70,22 +67,13 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
         shown.name = definition.name.text;
         if (const PW::Stack* stack = world.Get<PW::Stack>(id)) shown.count = stack->count;
         if (focus == id && own != 0) {
-            const PW::Searching* searching = world.Get<PW::Searching>(own);
-            shown.search = PW::InteractKindOf(PW::SearchableItem(*rules, item->definition), true, searching, id) == PW::InteractKind::Search;
+            shown.search = PW::InteractKindOf(PW::SearchableItem(*rules, item->definition), true, world.Get<PW::Searching>(own), id) ==
+                           PW::InteractKind::Search;
             // The item's own tree as far as the Client sees it (what a search revealed to the own player; nothing else of a
             // container's contents is sent).
             const auto tree = PW::ItemTree::OfPlayer(*rules, world, world, world, own);
             const auto lying = PW::ItemTree::OfGround(*rules, world, world, world, id, item->definition);
-            const bool unknown = searching != nullptr && searching->holder == id && searching->next != 0;
-            const std::uint32_t height = std::max<std::uint32_t>(lying.HeightOf(id), unknown ? 2 : 1);
-            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, height).refused;
-            for (std::uint32_t slot = 1; !shown.fits && height > 1 && slot <= rules->slots.size(); ++slot) {
-                const PW::HeldEntry* worn = tree.In(own, slot);
-                const sim::ItemDefinition* first = worn != nullptr ? tree.DefinitionOf(worn->item) : nullptr;
-                if (first == nullptr || !rules->slots[slot - 1].wear || !sim::GoesIn(definition, rules->slots[slot - 1])) continue;
-                shown.wornFirst = first->name.text;
-                break;
-            }
+            shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, lying.HeightOf(id)).refused;
         }
         ground.push_back(std::move(shown));
     }
@@ -102,7 +90,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
     };
     for (const GroundItemSnapshot& item : snapshot.ground) {
         pictured.insert(item.id);
-        const ShownGroundItem now{item.name, item.count, item.fits, item.wornFirst, item.search};
+        const ShownGroundItem now{item.name, item.count, item.fits, item.search};
         const ShownGroundItem* had = world.Get<ShownGroundItem>(item.id);
         if (had == nullptr) {
             // Its box from its bottom's centre, where it lies (an item on the ground does not move). A World's own insert
@@ -116,7 +104,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
             mesh.color = R::Color8{byte(color.x), byte(color.y), byte(color.z), 255};
             world.Insert(item.id, std::move(mesh));
             world.Insert(item.id, now);
-        } else if (*had != now) {
+        } else if (had->name != now.name || had->count != now.count || had->fits != now.fits || had->search != now.search) {
             world.Insert(item.id, now);
         }
     }

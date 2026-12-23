@@ -32,7 +32,7 @@ struct Placing final {
 // Why an item does not go into a holder's slot, checked in this order:
 //   NoSuchSlot  the holder has no such slot (or is no holder in the tree, or a container not worn: ItemTree::SlotsOf)
 //   WrongKind   the slot's kind is none the item goes in (an item the rules do not know goes in none)
-//   NotEmpty    the item has others in it, and has none in that slot (world::HoldsIn)
+//   NotEmpty    the item can be worn, has others in it, and the holder has no slot to wear it in (a chest)
 //   Cycle       the holder is the item or inside it
 //   TooDeep     the item's tree would go deeper than kMaxCarriedDepth from there
 //   Taken       another item is in the slot
@@ -105,7 +105,7 @@ enum class PickupRefusal : std::uint8_t { NoSlot = 0, NoRoom = 1 };
 // placing into a save; inventory-i2 declaration 4.5, inventory-i4-move declaration 4.4), through the places in their
 // order (ItemTree::Places):
 //   - an item that does not stack goes whole into the first free place of a kind it goes in, a container first into one
-//     where it holds items (world::HoldsIn: a pack is worn before it is put in a pocket);
+//     where it is open (world::HoldsIn: a pack is worn before it is put in a pocket);
 //   - a stack adds its rounds to the holder's stacks of the same item, in the places' order, each up to the item's
 //     stack; what is left goes whole into the first free place of its kinds; what is left after that stays where it
 //     was (the same entity, its count the rest).

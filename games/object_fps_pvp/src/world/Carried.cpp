@@ -119,10 +119,6 @@ void PlanLevel(const GameRules& rules, const std::uint64_t userId, const std::sp
             refuse("contents for an item that is not a container");
             continue;
         }
-        if (!entry.contents.empty() && !HoldsIn(rules, *definition, &*slot)) {
-            refuse("contents for a container that is not worn");
-            continue;
-        }
         PlannedItem item;
         item.item = instance->item;
         item.parent = parent;

@@ -26,7 +26,7 @@ namespace object_fps_pvp::client {
 // item's, or it holds items but is no container (the reason in detail); no free slot of its kinds; no free slot and no
 // stack of its kind with room. Into a chosen slot: no such slot (or no such holder); the slot's kind is none the item
 // goes in; the item's tree would go too deep there; another item is in the slot. NotEmpty: a container the character
-// wears leaves its slot, for another or for the stash, only with nothing in it (world::HoldsIn).
+// can wear goes into the stash only with nothing in it.
 enum class StashRefusalCode : std::uint8_t { NoEntry = 1, UnknownItem, BadState, NoSlot, NoRoom, NoSuchSlot, WrongKind, Cycle, TooDeep, SlotTaken, NotEmpty };
 [[nodiscard]] const char* ToString(StashRefusalCode code) noexcept;
 struct StashRefusal final {
@@ -62,8 +62,7 @@ struct StashMove final {
 
 // The stash's item at index taken out whole into the slot named slot of the carried holder at holder (the indices that
 // reach it in the carried list; none: the character). Onto another item there: a stack
-// of the same item takes what fits (left: what stays in the stash), else that item is put in its place in the stash. A
-// container with items in it that holds none in that slot comes out empty: they stay in the stash, each on its own.
+// of the same item takes what fits (left: what stays in the stash), else that item is put in its place in the stash.
 [[nodiscard]] StashMove TakeOutTo(const world::GameRules& rules, const PlayerSave& save, std::size_t index, std::span<const std::size_t> holder,
                                   std::string_view slot);
 

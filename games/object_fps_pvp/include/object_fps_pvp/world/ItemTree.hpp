@@ -94,7 +94,7 @@ public:
     [[nodiscard]] const HeldEntry* Find(K::EntityId id) const;
     // Whether the holder is the root or an item in the tree.
     [[nodiscard]] bool Holds(K::EntityId holder) const { return holder == root_ || Find(holder) != nullptr; }
-    // A holder's slot list (empty: an item that is no container, or one that holds nothing where it is, HoldsIn).
+    // A holder's slot list (empty: an item that is no container, or one that is shut where it is, HoldsIn).
     [[nodiscard]] std::span<const sim::EquipmentSlot> SlotsOf(K::EntityId holder) const;
     // The item in a holder's slot (none: the slot is free).
     [[nodiscard]] const HeldEntry* In(K::EntityId holder, std::uint32_t slot) const;

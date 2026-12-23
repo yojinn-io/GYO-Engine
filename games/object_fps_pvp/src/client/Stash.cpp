@@ -87,7 +87,7 @@ StashRefusalCode RefusalOf(const PW::ItemRefusal refusal) {
     GYO_UNREACHABLE();
 }
 
-// Whether a carried item goes into the stash as it is: one that holds others only where it is worn goes empty.
+// Whether a carried item goes into the stash as it is: one that can be worn goes empty.
 bool Stashable(const PW::GameRules& rules, const PW::CarriedItem& item) {
     const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item);
     return item.contents.empty() || !definition || PW::HoldsIn(rules, rules.items[*definition], nullptr);
@@ -225,7 +225,7 @@ StashMove TakeOutTo(const PW::GameRules& rules, const PlayerSave& save, const st
     StashMove move;
     move.save = save;
     move.save.stash.erase(move.save.stash.begin() + static_cast<std::ptrdiff_t>(index));
-    auto stashAt = move.save.stash.begin() + static_cast<std::ptrdiff_t>(index);
+    const auto stashAt = move.save.stash.begin() + static_cast<std::ptrdiff_t>(index);
     const CarriedPlacer before(rules, save.carried);
     if (const std::span<const std::size_t> path = before.PathOf(before.InSlot(holder, slot)); !path.empty()) {
         PW::CarriedItem& there = (*ListAt(move.save.carried, path))[path.back()];
@@ -242,23 +242,14 @@ StashMove TakeOutTo(const PW::GameRules& rules, const PlayerSave& save, const st
         // Another item there goes into the stash, where this one was.
         const PW::CarriedItem out = *TakeCarried(move.save.carried, path);
         if (!Stashable(rules, out)) return Refused(save, StashRefusalCode::NotEmpty, stashed);
-        stashAt = move.save.stash.insert(stashAt, StashedItem{out.item, out.rounds, out.count, out.contents}) + 1;
+        move.save.stash.insert(stashAt, StashedItem{out.item, out.rounds, out.count, out.contents});
     }
     CarriedPlacer placer(rules, move.save.carried);
-    const PW::PickupContent content{*takeable, stashed.rounds, stashed.count};
-    std::optional<PW::PlaceProblem> problem = placer.PlaceIn(content, stashed.contents, holder, slot);
-    move.item = stashed;
-    if (problem == PW::PlaceProblem::NotEmpty) {
-        // A pack stashed with items in it (none is put away so; a save may have one) comes out empty: they stay in the
-        // stash, where it was, each an item of its own.
-        problem = placer.PlaceIn(content, {}, holder, slot);
-        move.item.contents.clear();
-        for (const PW::CarriedItem& inside : stashed.contents) {
-            stashAt = move.save.stash.insert(stashAt, StashedItem{inside.item, inside.rounds, inside.count, inside.contents}) + 1;
-        }
-    }
+    const std::optional<PW::PlaceProblem> problem =
+        placer.PlaceIn(PW::PickupContent{*takeable, stashed.rounds, stashed.count}, stashed.contents, holder, slot);
     if (problem) return Refused(save, RefusalOf(*problem), stashed);
     move.save.carried = placer.Carried();
+    move.item = stashed;
     move.slots.emplace_back(slot);
     return move;
 }

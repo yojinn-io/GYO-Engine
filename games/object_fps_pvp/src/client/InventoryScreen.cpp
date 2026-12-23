@@ -68,7 +68,10 @@ std::vector<InventoryRegionSnapshot> RegionsOf(const PW::ItemTree& tree, std::op
         const std::span<const sim::EquipmentSlot> slots = tree.SlotsOf(id);
         for (std::uint32_t slot = 1; slot <= slots.size(); ++slot) {
             InventorySlotSnapshot shown{id, slot, slots[slot - 1].name, std::nullopt, slots[slot - 1]};
-            if (const PW::HeldEntry* entry = tree.In(id, slot); entry != nullptr && shows(*entry)) shown.item = itemOf(*entry);
+            if (const PW::HeldEntry* entry = tree.In(id, slot); entry != nullptr && shows(*entry)) {
+                shown.item = itemOf(*entry);
+                shown.item->holds = std::ranges::any_of(tree.Entries(), [&](const PW::HeldEntry& in) { return in.in == entry->id && shows(in); });
+            }
             made.slots.push_back(std::move(shown));
         }
         regions.push_back(std::move(made));
@@ -273,6 +276,7 @@ ShownStash StashOf(const PW::GameRules& rules, PlayerSave save, std::string resu
         for (std::size_t i = 0; i < save.stash.size(); ++i) {
             const StashedItem& stashed = save.stash[i];
             stash.slots.push_back({kStashHolder, static_cast<std::uint32_t>(i + 1), {}, itemOf(stashed.item, stashed.rounds, stashed.count)});
+            stash.slots.back().item->holds = !stashed.contents.empty();
         }
         shown.inventory.searched.push_back(std::move(stash));
     }
@@ -407,14 +411,18 @@ void TurnPage(InventoryPageState& page, const std::string_view action) {
     if (action == "pvp.opened_next") ++page.openedPage;
 }
 
-// What the page says of an item: its label and, when its look has one, its description.
+// What the page says of an item: its label and, when its look has one, its description; that it has others in it, first.
 present::TooltipContent ContentOf(const InventoryItemSnapshot& item, const present::UiLines& lines, const PW::GameRules& rules,
                                   const PresentationContent& presentation) {
-    if (const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item)) {
-        return present::TooltipOf(lines, rules.items[*definition], item.rounds, item.count.value_or(0), presentation.itemLooks);
-    }
     present::TooltipContent content;
-    content.label = present::ItemLabel(lines, item.name, item.rounds, item.count.value_or(0));
+    if (const std::optional<std::uint32_t> definition = PW::FindItem(rules, item.item)) {
+        content = present::TooltipOf(lines, rules.items[*definition], item.rounds, item.count.value_or(0), presentation.itemLooks);
+    } else {
+        content.label = present::ItemLabel(lines, item.name, item.rounds, item.count.value_or(0));
+    }
+    if (const auto holds = item.holds ? present::Say(lines, present::UiLine::ItemHolds, {}) : std::nullopt) {
+        content.description = content.description ? *holds + "\n" + *content.description : *holds;
+    }
     return content;
 }
 

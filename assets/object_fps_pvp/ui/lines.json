@@ -20,6 +20,7 @@
     { "line": "item.wear.taken", "text": "{item} → 背負えない" },
     { "line": "item.not_here", "text": "{item} → 入らない" },
     { "line": "item.worn_first", "text": "先に自分の{item}を下ろしてください" },
+    { "line": "item.holds", "text": "中身あり" },
     { "line": "item.put_away", "text": "倉庫へ" },
     { "line": "refusal.item.no_player", "text": "プレイヤーがいない" },
     { "line": "refusal.item.not_playing", "text": "まだ始まっていない" },

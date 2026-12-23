@@ -55,7 +55,7 @@ struct ItemLine final {
 // (item.json's container): its name (what a save and the list a player enters with name) and its kind (what an item's
 // slots name). An item in it says which by its place in its holder's list, from 1 (ItemIn::slot). wield: a weapon in it
 // can be held in hand; without it the slot only carries. wear: what is in it is worn (world::HoldsIn: an item that can be
-// worn holds others only there). A character's slots alone say either, never a container's.
+// worn is open only there). A character's slots alone say either, never a container's.
 struct EquipmentSlot final {
     std::string name;
     std::string kind;
