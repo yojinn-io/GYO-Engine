@@ -169,7 +169,7 @@
 - HANDOFF：`v8-arch-gyo2-skeletal-animation-layers`、`v8-research-anim-inventory-q1-q5`、`-animation-profile-q1-q5`、`-1208-merge-460`、`-approve-462`、`-1209-462-s6-s7-s13-keep`、`-1209-462-full-mutation`（改 B：等 Linux）、`-1209-approve-466-linux-mutation`（範圍 1130 → 551）。
 - #462 OPEN、draft（gh）；PR 說明列 M0～M5 與 L1 run 48187692410。
 - #466 OPEN、draft（gh）。
-- 移動動畫包與 4 件：`-anim-locomotion-set-from-user`、`-anim-wait-and-i4-move`（7-1 A）；批次表〈後續小事〉拳頭 Draw／Hide 那一列。
+- 移動動畫包與 4 件：`-anim-locomotion-set-from-user`、`-anim-wait-and-i4-move`（7-1 A）；拳頭 Draw／Hide 是使用者 2026-12-06 定的（同一筆 7-1）。
 - 依部位受擊、多段死亡：只有 #423 的決定，HANDOFF 與批次表沒有排程（所以寫「未排」）。
 
 ---
@@ -193,10 +193,12 @@
 ├─ 排隊
 │  └─ （無已定未開的卡）
 └─ 更後面
-   ├─ G3 左手 IK、G4 CrossedEvents｜等移動動畫包（見動畫線）
+   ├─ G3 左手 IK、G4 CrossedEvents｜等移動動畫包（見動畫線）；G3 開批時判 `SolveTwoBoneIK` 要不要回傳「到達／夾住／沒做事」（E2 #377 純淨 Code Review 的候選，構不到握點時會用到）
    ├─ G6 部位傷害｜部位資料化（跟種類走，`-monster-u1-a`）、欄位模型：**已合併**（#587，merge `c4dc79f3a`，2026-12-22）；同日開卡（`local_a8b74339`，`v8-product-pvp-limb-damage-data`，**動工前核准** `-1222-limb-data-approved`）；手臂形狀留到 G3 之後
    ├─ G5 手臂量測｜調膠囊半徑與倍率（G6 已於 #587 合併，可排）
-   ├─ PV3 延遲補償｜G6 之後、第一個用手臂判定的模式試玩之前；歸 Engine 還是遊戲未判 →〈機制層總覽〉
+   ├─ 加手臂｜四個膠囊、部位 `arm` 加在表的最後、Match 端跑 IK，另有狀態效果 (Z4)；**開卡前先定**：玩家只有一份部位表，加了以後核心 PvP 也會判到手臂——核心 PvP 另用一份玩家種類（要 M1 的種類表），或加模式覆寫（`limb-damage-data-declaration.zh-Hant.md` 第 8.2 節）｜觸發：G3 左手 IK 做完
+   ├─ 對玩家開部位血池的模式｜開卡前先處理：斷掉的部位再挨打時傷害怎麼轉移 (Z2)、沒有總血量的角色、模式規則 `health`（同一份宣告第 9 節 Q1-A、Q2-A）；`PartHealth` 會複製給所有人，但 Client 還沒有程式讀它，也沒在出貨資料上試玩過（#587）｜觸發：第一個對玩家開部位血池的模式開卡前
+   ├─ PV3 延遲補償（hitbox 回溯）｜G6 之後、第一個用手臂判定的模式試玩之前；回溯開關與上限由模式資料帶（預設參考 250～500 ms，實值 LAN 量），核心 PvP 關、S5 基準不動（`v8-arch-gyo2-limb-damage-decisions` L2）；歸 Engine 還是遊戲未判 →〈機制層總覽〉
    ├─ 加第三把武器｜未排（排在持握類型之後；持握已併入 #462 M4）
    └─ 小事：「是不是武器」兩處規則（加武器修正值時）、遠端開槍聲晚到要不要跳過、Shootable／ShotRecord（第二種可射擊物時）
 ```
@@ -205,9 +207,9 @@
 - #380 `19a3caade`、#381 `ba02aa578`、#365 `6a0e2beaf`、#372 `242c2b190`、#400 `e709368a3`、#390 `6edddf264`、#384 `cdd3402ee`、#397 `efeb9dd2a`、#437 `60007b475`、#447 `8c2054a2c`、#451 `90af0fe3d`。
 - HANDOFF：`-weapon-switch-approved`、`-weapon-data-merge-into-i1`、`-unarmed-punch-approved`、`-1205-merge-397`、`-1205-merge-437`、`-unarmed-punch-review-a`、`-limb-damage`、`-limb-damage-decisions`。
 - 持握併入 M4：`-animation-profile-q1-q5` Q4 A；批次表〈遊戲流程規格帶出的功能〉「持握類型」2026-12-08 改。
-- G 系列內容與前後：`animation-layers-ik-stance-research.zh-Hant.md` 第 8 節；批次表〈後續小事〉肢體傷害 (3)、PV3 兩列。
+- G 系列內容與前後：`animation-layers-ik-stance-research.zh-Hant.md` 第 8 節；肢體傷害 (3) 與 PV3 原本在批次表〈後續小事〉，2026-12-23 移到上面。
 - 第三把武器：HANDOFF 第 745 行附近（`-tp-holding-dev-log-q3`）「排在『加第三把武器』之前」；批次表寫「那一批還沒排」。
-- 小事：批次表〈後續小事〉#447 兩列、#451 兩列。
+- 小事：批次表〈後續小事〉#447 兩列、#451 一列（`target==0`）；Client 端 `Shootable` 判不做（Client 沒有讀它）。
 
 ---
 
@@ -389,7 +391,7 @@
 ├─ 排隊
 │  └─ 安全屋的 Goxel 圖（使用者做；S2 開工前提醒）
 └─ 更後面
-   ├─ 正式地圖的天空 HDRI（Poly Haven CC0，正式地圖那一期；下載前要使用者同意）
+   ├─ 正式地圖的天空 HDRI（Poly Haven CC0，正式地圖那一期）｜2026-12-10 選定 `kloofendal_28d_misty_puresky`，兩張 4k（另一張 misty_pines）已在主 checkout `build/art-source/object_fps_pvp/sky/`；EV1 那一批（`v8-arch-gyo2-1210-sky-hdr-into-assets-at-ev1`）：產品相機掛 `Skybox`＋`EnvironmentMapLight`，使用者在遊戲裡切換確認後，只把選定的一張放進 `assets/object_fps_pvp/`，加三份 `ibl` recipe、登記 `asset_catalog.json`、`LICENSES/SOURCES.zh-Hant.md` 一列；沒選的那張不進 git
    ├─ 場景物件：Goxel 方塊模型 → Blender 轉 FBX（Q3 B）
    ├─ 角色與怪物：Blender 低多邊形、要骨架（Q3 B）；第一隻怪物 Hooded spirits（Q4 A）
    ├─ CG：2D 圖＋即時過場（Q1 A＋B）
@@ -400,7 +402,7 @@
 依據：
 - #424 `913345473`、#464 `4fb2eb3c8`。
 - HANDOFF：`v8-research-art-gap-q1-q5`、`v8-research-art-gap-q5-a`、`-1209-merge-461-464`、`v8-research-asset-inventory-q1-q5`。
-- 批次表〈後續小事〉安全屋 Goxel 圖、正式地圖天空兩列。
+- 安全屋 Goxel 圖、正式地圖天空原本在批次表〈後續小事〉，2026-12-23 移到上面與安全屋線。
 - 「排隊」放 Goxel 圖的理由：使用者已定在 S2 之前給，但它是使用者的工作，不是卡。
 
 ---
