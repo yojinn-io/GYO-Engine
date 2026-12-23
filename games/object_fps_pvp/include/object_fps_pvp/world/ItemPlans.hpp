@@ -39,6 +39,8 @@ enum class PlaceProblem : std::uint8_t { NoSuchSlot, WrongKind, Cycle, TooDeep, 
 
 // The one check of a place: the first problem in the order above (none: the item goes there).
 [[nodiscard]] std::optional<PlaceProblem> CheckPlace(const ItemTree& into, const Placing& what, K::EntityId holder, std::uint32_t slot);
+// How many of count go onto a stack of the same item that has there of them (none: it is full, or does not stack).
+[[nodiscard]] std::uint32_t StackTakes(const sim::ItemDefinition& definition, std::uint32_t there, std::uint32_t count);
 
 // The trees a player's request reaches: its own and (inventory-i4-search) the tree of the holder it searches, with what
 // has been revealed to it.
@@ -57,6 +59,7 @@ enum class Reached : std::uint8_t { Own, Searched };
 //   PlaceItem   the item and what is inside it go into the holder's free slot
 //   MoveCount   count of a stack goes onto another stack of the same item (the stack it leaves at 0 is gone)
 //   SplitNew    count of a stack becomes a new stack in the holder's free slot
+//   SwapItems   the item and the one in the slot it was put on, each with what is inside it, take each other's place
 //   DetachItem  the item and what is inside it leave the trees (a drop)
 // None (std::monostate): nothing changes (the item is already in the slot).
 struct PlaceItem final {
@@ -76,10 +79,14 @@ struct SplitNew final {
     std::uint32_t count = 0;
     Item item;
 };
+struct SwapItems final {
+    K::EntityId item = 0;
+    K::EntityId with = 0;
+};
 struct DetachItem final {
     K::EntityId item = 0;
 };
-using MoveEffect = std::variant<std::monostate, PlaceItem, MoveCount, SplitNew, DetachItem>;
+using MoveEffect = std::variant<std::monostate, PlaceItem, MoveCount, SplitNew, SwapItems, DetachItem>;
 // One function for each kind of MoveEffect, for std::visit: a kind no function takes does not compile.
 template <class... Each>
 struct EachEffect final : Each... {

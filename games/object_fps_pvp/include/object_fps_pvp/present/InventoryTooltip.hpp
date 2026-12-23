@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace object_fps_pvp::present {
@@ -27,11 +28,49 @@ struct TooltipSettings final {
     std::array<float, 2> offsetPixels{16.0F, 16.0F};
 };
 
-// The inventory page's presentation file (ui/inventory.json): the tooltip's settings (none: no tooltip shows).
+// Cells in rows of columns, rows of them a page (more go on the next page), step apart (the canvas's pixels), from the
+// top left of their list.
+struct SlotGrid final {
+    std::uint32_t columns = 1;
+    std::uint32_t rows = 1;
+    std::array<float, 2> step{};
+    friend bool operator==(const SlotGrid&, const SlotGrid&) = default;
+};
+[[nodiscard]] constexpr std::uint32_t PageSize(const SlotGrid& grid) noexcept { return grid.columns * grid.rows; }
+// The place of the grid's index-th cell of a page.
+[[nodiscard]] std::array<float, 2> PlaceIn(const SlotGrid& grid, std::uint32_t index) noexcept;
+
+// Where the inventory page puts the slots (the lists and how a cell looks are the canvas's, ui/pvp_inventory.json). An
+// equipment slot of the character has a place of its own, by its name: in the weapons' list (a wide cell) or the gear's
+// (a square one), at at from that list's corner; atOpened: there instead while the page shows something opened (a
+// search, the stash). The character's other slots, what it wears and what is opened stand in grids.
+enum class SlotList : std::uint8_t { Weapon, Gear };
+struct SlotPlace final {
+    std::string slot;
+    SlotList list = SlotList::Gear;
+    std::array<float, 2> at{};
+    std::array<float, 2> atOpened{};
+    friend bool operator==(const SlotPlace&, const SlotPlace&) = default;
+};
+struct InventoryLayout final {
+    std::vector<SlotPlace> places;
+    SlotGrid pocket;
+    SlotGrid pack;
+    SlotGrid opened;
+    // The place of the character's slot of this name (nullptr: it stands in the pockets' grid).
+    [[nodiscard]] const SlotPlace* PlaceOf(std::string_view slot) const noexcept;
+    friend bool operator==(const InventoryLayout&, const InventoryLayout&) = default;
+};
+
+// The inventory page's presentation file (ui/inventory.json): the tooltip's settings (none: no tooltip shows) and where
+// the slots stand (none: no slot shows).
 struct InventorySettings final {
     std::optional<TooltipSettings> tooltip;
+    std::optional<InventoryLayout> layout;
 };
-// Reads it (version 1: "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative); none, with error.
+// Reads it (version 2: "tooltip": delay_seconds, rearm_pixels, offset_pixels, each not negative; "places": by slot, list
+// "weapon" or "gear", at, and at_opened when it differs; "grids": pocket, pack and opened, each columns, rows and step;
+// places and grids come together); none, with error.
 [[nodiscard]] std::optional<InventorySettings> ParseInventorySettings(const std::string& text, std::string& error);
 // What it does not write, one line each.
 [[nodiscard]] std::vector<std::string> LeftOut(const InventorySettings& settings);
