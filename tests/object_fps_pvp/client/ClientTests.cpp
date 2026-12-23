@@ -10369,11 +10369,12 @@ TEST_CASE("client: worn save: a gun from the stash into the pack, 装備 in Tab,
                   "[pvp-wear-way] both guns in the stash");
 }
 
-TEST_CASE("client: worn save: the connection lost and joined again: the player wears the save as it is by then, nothing lost or made twice") {
+TEST_CASE("client: worn save: the connection lost, and the game joined again from the lobby: the player wears the save as it is by then, nothing lost or made twice") {
     TempDirectory directory;
-    PC::PlayerSave start = MultiSave();
-    start.carried = PackedStart().carried;
+    // One of its items the rules refuse: what is worn is not the save's list, so writing it back would show.
+    const PC::PlayerSave start = MultiSave();
     WriteStart(directory, start);
+    const std::string before = FileText(PC::SavePath(directory.Utf8()));
     const auto content = HoldContent(30.0);
     Setup setup(1, 4, SafehouseArena(), std::nullopt, directory.Utf8(), std::nullopt, std::vector<std::uint64_t>{}, 0, QuickReconnect, nullptr, content, 0, content,
                 [stage = SafehouseStage()](PW::WorldOptions& options) {
@@ -10381,19 +10382,25 @@ TEST_CASE("client: worn save: the connection lost and joined again: the player w
                     options.stage = stage;
                 });
     K::World& match = GameWorld(*setup.match);
+    const auto wears = [&](const std::vector<PW::CarriedItem>& carried) { return PW::WornList(*match.Resource<PW::GameRules>(), 1, carried); };
     REQUIRE(FramesUntil(setup, [&] { return PlayerOf(match, 1) != 0 && PC::StatusOf(setup.Client()).playing; }, 2000));
     const K::EntityId player = PlayerOf(match, 1);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(match, player) == start.carried; }, 200), "[pvp-wear-resume] worn");
+    REQUIRE(wears(start.carried) != start.carried);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(match, player) == wears(start.carried); }, 200), "[pvp-wear-resume] worn");
+    // No hand-in, so no entry in the save to join again by (ResumeMatch): the lobby.
     CutLink(setup, true);
-    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::ResumeMatch; }, 400), "[pvp-wear-resume] the connection lost");
-    CHECK_MESSAGE(ReadBack(directory).carried == start.carried, "[pvp-wear-resume] the save as it was");
-    const auto away = PC::PutAwayInSave(PC::SavePath(directory.Utf8()), std::vector<std::size_t>{0, 0}, "nailer_v2");
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::Lobby; }, 400), "[pvp-wear-resume] the connection lost");
+    CHECK_MESSAGE(FileText(PC::SavePath(directory.Utf8())) == before, "[pvp-wear-resume] the save as it was");
+    const auto away = PC::PutAwayInSave(PC::SavePath(directory.Utf8()), std::vector<std::size_t>{0}, start.carried[0].item);
     REQUIRE((away.has_value() && !away->refused));
     CutLink(setup, false);
+    setup.Client().ResourceMut<PC::ScreenRequest>()->next = GameScreen();
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Screen().screen == PC::Screen::MultiGame && PC::StatusOf(setup.Client()).playing; }, 2000),
                     "[pvp-wear-resume] " << setup.Screen().status);
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(match, player) == away->save.carried; }, 400), "[pvp-wear-resume] worn as the save is now");
-    CHECK_MESSAGE(MatchItems(setup) == 2, "[pvp-wear-resume] the pack and the box, once each: " << MatchItems(setup));
+    CHECK_MESSAGE(PlayerOf(match, 1) == player, "[pvp-wear-resume] the same player");
+    const std::vector<PW::CarriedItem> now = wears(away->save.carried);
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return PW::CarriedOf(match, player) == now; }, 400), "[pvp-wear-resume] worn as the save is now");
+    CHECK_MESSAGE(MatchItems(setup) == now.size(), "[pvp-wear-resume] each once: " << MatchItems(setup));
     CHECK_MESSAGE((ReadBack(directory).carried == away->save.carried && ReadBack(directory).stash == away->save.stash), "[pvp-wear-resume] nothing written back");
 }
 

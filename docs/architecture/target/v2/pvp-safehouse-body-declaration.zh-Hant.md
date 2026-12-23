@@ -277,7 +277,7 @@ Tab     選槍，按「装備」        存檔：背包格 → 空的武器格  
 | J7 | `worn` 時擊發、裝彈、丟、撿、重生都不改物品與子彈；`field` 的結果不變 | `WearTests` |
 | J8 | 兩人同在：看得到對方手上的槍，看不到對方背包內容與彈數 | `WearTests`（session） |
 | J9 | 出發到下一段：上繳的清單＝當時的存檔，手上的第一把由現在的規則決定；頁面開著時不會換段 | `LegSwitchTests`、`ClientTests` |
-| J10 | 重連後重送並穿回；舊連線遲到的清單不算；送出被拒一次後會再送，被拒的件不造成一直重送 | `WearTests`、`ClientTests` |
+| J10 | 重連後重送並穿回（安全屋斷線現在是回大廳、再進一次；自動重連歸撤離第 3 個 PR）；舊連線遲到的清單不算；送出被拒一次後會再送，被拒的件不造成一直重送 | `WearTests`、`ClientTests` |
 | J11 | 存檔讀不到：空手進場，不擋、不寫檔 | `ClientTests` |
 | J12 | 清單有不認得的物品：其他照穿，存檔不變 | `WearTests`、`ClientTests` |
 | J13 | `none`、`taken` 場地收到 `WearCarried`：物品不變；Client 在那些場地不送 | `WearTests`、`ClientTests` |
