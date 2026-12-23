@@ -16734,7 +16734,7 @@
     "pvp-settings-page-declaration revision 1"
    ],
    "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
-   "find": "    if (b < 0.0F) line.b = line.b + (line.a - line.b) * (b / (b - a));\n",
+   "find": "        if (insideB < 0.0F) to = std::min(to, insideA / (insideA - insideB));\n",
    "replace": "",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: outlines: a line is cut*",
@@ -16747,8 +16747,8 @@
     "pvp-settings-page-declaration revision 1"
    ],
    "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
-   "find": "pose.translation + Math::Rotate(pose.rotation, local)",
-   "replace": "pose.translation + local",
+   "find": "corners[i] = pose.translation + Math::Rotate(pose.rotation, local)",
+   "replace": "corners[i] = pose.translation + local",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: outlines: a turned box*",
    "expect": "pvp-outline-box-turned"
@@ -17467,6 +17467,45 @@
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: the shipped page: every slot*",
    "expect": "pvp\\-invui\\-whole\\-screen"
+  },
+  {
+   "id": "pvp-outline-far-not-cut",
+   "what": "a line past the far plane is drawn on",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/WireShapes.cpp",
+   "find": "if (!cut(a.z, b.z) || !cut(a.w - a.z, b.w - b.z)) return std::nullopt;",
+   "replace": "if (!cut(a.z, b.z)) return std::nullopt;",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: outlines: a line is cut*",
+   "expect": "pvp-outline-far"
+  },
+  {
+   "id": "pvp-console-targets-not-drawn",
+   "what": "the scene's targets have no outline",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        for (const OccluderBox& target : targets) AddOutline(hit.lines, P::Shape{target.box}, target.pose);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: the hit shapes of*",
+   "expect": "pvp-console-targets"
+  },
+  {
+   "id": "pvp-console-bodies-not-drawn",
+   "what": "the other players' hit shapes have no outline",
+   "guards": [
+    "pvp-settings-page-declaration revision 1"
+   ],
+   "file": "games/object_fps_pvp/src/client/DeveloperConsole.cpp",
+   "find": "        for (const AimShape& body : bodies) AddOutline(hit.lines, body.shape);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: the developer console: its key opens it*",
+   "expect": "pvp-console-hit-shapes"
   }
  ]
 }

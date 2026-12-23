@@ -1,7 +1,9 @@
 #include "object_fps_pvp/client/WireShapes.hpp"
 
 #include "engine/math/linear/Quaternion.hpp"
+#include "engine/math/linear/Vec4.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -10,10 +12,8 @@
 
 namespace object_fps_pvp::client {
 
-namespace C = GYO::Engine::Camera;
 namespace Math = GYO::Engine::Math;
 namespace P = GYO::Engine::Physics3d;
-namespace T = GYO::Engine::Transform;
 
 namespace {
 
@@ -77,14 +77,18 @@ void AddBox(std::vector<WorldLine>& lines, const Math::Vec3 half, const P::Pose&
 } // namespace
 
 void AddOutline(std::vector<WorldLine>& lines, const P::Shape& shape, const P::Pose& pose) {
-    if (const auto* box = std::get_if<P::Cuboid>(&shape)) {
-        AddBox(lines, box->halfExtents, pose);
-    } else if (const auto* ball = std::get_if<P::Ball>(&shape)) {
-        AddBall(lines, pose.translation, ball->radius);
-    } else if (const auto* capsule = std::get_if<P::Capsule>(&shape)) {
-        AddCapsule(lines, pose.translation + Math::Rotate(pose.rotation, capsule->a), pose.translation + Math::Rotate(pose.rotation, capsule->b),
-                   capsule->radius);
-    }
+    const auto at = [&pose](const Math::Vec3 local) { return pose.translation + Math::Rotate(pose.rotation, local); };
+    // One overload per kind: a new kind of Shape does not compile until it says what it draws.
+    struct Kinds final {
+        std::vector<WorldLine>& lines;
+        const P::Pose& pose;
+        const decltype(at)& place;
+        void operator()(const P::Ball& ball) const { AddBall(lines, pose.translation, ball.radius); }
+        void operator()(const P::Capsule& capsule) const { AddCapsule(lines, place(capsule.a), place(capsule.b), capsule.radius); }
+        void operator()(const P::Cuboid& box) const { AddBox(lines, box.halfExtents, pose); }
+        void operator()(const P::BoxSet&) const {}
+    };
+    std::visit(Kinds{lines, pose, at}, shape);
 }
 
 void AddOutline(std::vector<WorldLine>& lines, const character::HitShape& shape) {
@@ -95,31 +99,26 @@ void AddOutline(std::vector<WorldLine>& lines, const character::HitShape& shape)
     }
 }
 
-std::optional<std::pair<Math::Vec2, Math::Vec2>> PlaceLine(const C::ComputedCamera& world, const T::GlobalTransform& worldView, const float nearClip,
-                                                           const C::ComputedCamera& hud, const T::GlobalTransform& hudView, WorldLine line) {
-    // How far past the near plane an end is, along the view (the camera looks along its +Z).
-    const auto& m = worldView.matrix.values;
-    const Math::Vec3 eye{m[12], m[13], m[14]};
-    const Math::Vec3 forward{m[8], m[9], m[10]};
-    // A little past the plane, so that rounding does not put the cut end behind it.
-    const float cut = nearClip * 1.01F;
-    const auto past = [&](const Math::Vec3 point) { return Math::Dot(point - eye, forward) - cut; };
-    const float a = past(line.a);
-    const float b = past(line.b);
-    if (a < 0.0F && b < 0.0F) return std::nullopt;
-    if (a < 0.0F) line.a = line.a + (line.b - line.a) * (a / (a - b));
-    if (b < 0.0F) line.b = line.b + (line.a - line.b) * (b / (b - a));
-    const auto place = [&](const Math::Vec3 point) -> std::optional<Math::Vec2> {
-        const auto onPicture = C::WorldToViewport(world, worldView, point);
-        if (!onPicture) return std::nullopt;
-        const auto onHud = C::ViewportToWorld2d(hud, hudView, *onPicture);
-        if (!onHud) return std::nullopt;
-        return *onHud;
+std::optional<std::pair<Math::Vec2, Math::Vec2>> PlaceLine(const Math::Matrix4& clipFromWorld, const Math::Matrix4& hudFromClip, const WorldLine& line) {
+    const Math::Vec4 a = Math::Multiply(clipFromWorld, Math::Vec4{line.a.x, line.a.y, line.a.z, 1.0F});
+    const Math::Vec4 b = Math::Multiply(clipFromWorld, Math::Vec4{line.b.x, line.b.y, line.b.z, 1.0F});
+    // Cut before the divide by w (Liang and Barsky): an end behind the eye has a negative w, and dividing by it would
+    // mirror it to the other side of the picture. Inside is z >= 0 (near) and z <= w (far).
+    float from = 0.0F;
+    float to = 1.0F;
+    const auto cut = [&from, &to](const float insideA, const float insideB) {
+        if (insideA < 0.0F && insideB < 0.0F) return false;
+        if (insideA < 0.0F) from = std::max(from, insideA / (insideA - insideB));
+        if (insideB < 0.0F) to = std::min(to, insideA / (insideA - insideB));
+        return from <= to;
     };
-    const auto from = place(line.a);
-    const auto to = place(line.b);
-    if (!from || !to) return std::nullopt;
-    return std::pair{*from, *to};
+    if (!cut(a.z, b.z) || !cut(a.w - a.z, b.w - b.z)) return std::nullopt;
+    const auto place = [&](const float t) {
+        const Math::Vec4 clip = a + (b - a) * t;
+        const Math::Vec3 onHud = Math::TransformPoint(hudFromClip, Math::Vec3{clip.x / clip.w, clip.y / clip.w, 0.0F});
+        return Math::Vec2{onHud.x, onHud.y};
+    };
+    return std::pair{place(from), place(to)};
 }
 
 } // namespace object_fps_pvp::client

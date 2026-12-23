@@ -4,6 +4,7 @@
 
 #include "object_fps_pvp/client/WireShapes.hpp"
 
+#include "engine/camera/Camera.hpp"
 #include "engine/math/linear/Quaternion.hpp"
 
 #include <algorithm>
@@ -15,29 +16,29 @@ namespace {
 namespace C = GYO::Engine::Camera;
 namespace Math = GYO::Engine::Math;
 namespace P = GYO::Engine::Physics3d;
-namespace T = GYO::Engine::Transform;
 namespace PC = object_fps_pvp::client;
 
-// The Client's cameras, as in OverheadTests.cpp: the world camera at the origin looking along +Z, the HUD's 2D camera.
-constexpr float kNearClip = 0.05F;
+// The Client's cameras, as in OverheadTests.cpp, at the origin: the world camera looking along +Z, the HUD's 2D camera.
+// Their view matrices are the identity, so clipFromWorld is clipFromView.
 const C::TargetSize kWindow{{1280, 720}, 1.0F};
-const T::GlobalTransform kAtOrigin{T::ToMatrix(T::Transform{})};
 
-C::ComputedCamera WorldCamera() {
+Math::Matrix4 ClipFromWorld() {
     C::PerspectiveProjection perspective;
     perspective.verticalFov = 1.2F;
-    perspective.nearClip = kNearClip;
+    perspective.nearClip = 0.05F;
     perspective.farClip = 150.0F;
-    return C::Compute(C::Camera{}, C::Projection{perspective}, &kWindow);
+    return C::Compute(C::Camera{}, C::Projection{perspective}, &kWindow).clipFromView;
 }
 
-C::ComputedCamera HudCamera() {
+Math::Matrix4 HudFromClip() {
     C::OrthographicProjection flat = C::OrthographicProjection::Default2d();
     flat.scalingMode = C::ScalingFixed{1280.0F, 720.0F};
-    return C::Compute(C::Camera{}, C::Projection{flat}, &kWindow);
+    const auto inverse = Math::Inverse(C::Compute(C::Camera{}, C::Projection{flat}, &kWindow).clipFromView);
+    REQUIRE(inverse.has_value());
+    return *inverse;
 }
 
-auto Place(const PC::WorldLine line) { return PC::PlaceLine(WorldCamera(), kAtOrigin, kNearClip, HudCamera(), kAtOrigin, line); }
+auto Place(const PC::WorldLine& line) { return PC::PlaceLine(ClipFromWorld(), HudFromClip(), line); }
 
 // How far a point is from the segment from a to b.
 float FromSegment(const Math::Vec3 point, const Math::Vec3 a, const Math::Vec3 b) {
@@ -96,11 +97,16 @@ TEST_CASE("client: outlines: a capsule's and a ball's lines lie on their surface
     }
 }
 
-TEST_CASE("client: outlines: a line is cut at the camera's near plane; one behind it is not placed") {
+TEST_CASE("client: outlines: a line is cut at the camera's near and far planes; one wholly past either is not placed") {
     const auto before = Place({{-1.0F, 0.0F, 10.0F}, {1.0F, 0.0F, 10.0F}});
     REQUIRE(before.has_value());
-    CHECK_MESSAGE(before->first.x == doctest::Approx(-before->second.x), "[pvp-outline-place]");
-    CHECK(before->first.x < 0.0F);
+    // A metre aside at ten metres, by the field of view, on a HUD 720 units high.
+    const float aside = 0.1F / std::tan(0.6F) * 360.0F;
+    CHECK_MESSAGE(before->first.x == doctest::Approx(-aside).epsilon(0.001), "[pvp-outline-place]");
+    CHECK_MESSAGE(before->second.x == doctest::Approx(aside).epsilon(0.001), "[pvp-outline-place]");
+    const auto above = Place({{0.0F, 0.0F, 10.0F}, {0.0F, 1.0F, 10.0F}});
+    REQUIRE(above.has_value());
+    CHECK_MESSAGE(above->second.y == doctest::Approx(aside).epsilon(0.001), "[pvp-outline-place] y up");
     CHECK_MESSAGE(!Place({{-1.0F, 0.0F, -10.0F}, {1.0F, 0.0F, -1.0F}}).has_value(), "[pvp-outline-behind]");
     // From before the camera to behind it, a metre to the right: its far end where that point is alone, the other off
     // the right of the picture (not mirrored to the left).
@@ -114,4 +120,9 @@ TEST_CASE("client: outlines: a line is cut at the camera's near plane; one behin
         CHECK_MESSAGE(seen.x == doctest::Approx(before->second.x), "[pvp-outline-cut]");
         CHECK_MESSAGE(off.x > 640.0F, "[pvp-outline-cut] " << off.x);
     }
+    // To past the far plane (150 m): cut there, not dropped.
+    CHECK_MESSAGE(!Place({{0.0F, 0.0F, 200.0F}, {1.0F, 0.0F, 300.0F}}).has_value(), "[pvp-outline-far]");
+    const auto distant = Place({{1.0F, 0.0F, 10.0F}, {1.0F, 0.0F, 1000.0F}});
+    REQUIRE_MESSAGE(distant.has_value(), "[pvp-outline-far]");
+    CHECK_MESSAGE(distant->second.x == doctest::Approx(aside * 10.0F / 150.0F).epsilon(0.001), "[pvp-outline-far]");
 }

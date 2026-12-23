@@ -6385,6 +6385,14 @@ OutlineCount Outlines(Setup& setup) {
     return count;
 }
 
+// The vertices the scene's targets can have at most: a box's twelve strokes, four vertices each. More hit vertices are a
+// player's.
+std::size_t TargetVertices(Setup& setup) {
+    std::size_t targets = 0;
+    for (const K::EntityId id : setup.Client().Entities()) targets += setup.Client().Get<PW::TargetShape>(id) != nullptr ? 1 : 0;
+    return targets * 12 * 4;
+}
+
 void TapConsoleKey(Setup& setup) {
     setup.Press(I::KeyCode::Backquote);
     setup.Next().keys.push_back(Key(I::KeyCode::Backquote, I::ButtonState::Released));
@@ -6415,11 +6423,33 @@ TEST_CASE("client: the developer console: its key opens it only in the developer
     setup.Frames(2);
     CHECK_MESSAGE(setup.Binding("hit_shapes") == "当たり判定の枠: オン", "[pvp-console-switch] " << setup.Binding("hit_shapes"));
     CHECK_MESSAGE(PC::LoadSettings(path).settings.showHitShapes, "[pvp-console-saved]");
-    CHECK_MESSAGE(Outlines(setup).hit > 0, "[pvp-console-hit-shapes] the other player's shapes are drawn");
+    CHECK_MESSAGE(Outlines(setup).hit > TargetVertices(setup), "[pvp-console-hit-shapes] the other player's shapes are drawn");
     CHECK_MESSAGE(Outlines(setup).reachable == 0, "[pvp-console-one-each] the other check stays off");
     TapConsoleKey(setup);
     REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes]");
-    CHECK_MESSAGE(Outlines(setup).hit > 0, "[pvp-console-stays-on] drawn in the game");
+    CHECK_MESSAGE(Outlines(setup).hit > TargetVertices(setup), "[pvp-console-stays-on] drawn in the game");
+    // Esc closes it too, to the game and not to the pause.
+    TapConsoleKey(setup);
+    REQUIRE(FramesUntil(setup, [&] { return CanvasShown(setup, "console"); }, 400));
+    setup.Press(I::KeyCode::Escape);
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return setup.Root() == 0 && PC::StatusOf(setup.Client()).captured; }, 20), "[pvp-console-closes] by Esc");
+}
+
+TEST_CASE("client: the developer console: the hit shapes of the scene's targets are outlined, the dead player's are not") {
+    Setup setup(1, 4, 0, std::nullopt, {}, std::nullopt, {}, 0, [](PC::ClientStart& start) {
+        start.settings.developerMode = true;
+        start.settings.showHitShapes = true;
+    });
+    setup.Shown();
+    const K::EntityId rival = RivalBefore(setup, 4.0F);
+    REQUIRE(Outlines(setup).hit > TargetVertices(setup));
+    GameWorld(*setup.match).GetMut<PW::PlayerCombat>(rival)->life = object_fps_pvp::sim::LifeState::Dead;
+    REQUIRE_MESSAGE(FramesUntil(setup, [&] { return Outlines(setup).hit <= TargetVertices(setup); }), "[pvp-console-dead] a dead player has none");
+    // Six metres before the big target, looking at it.
+    const K::EntityId own = PW::OwnPlayer(setup.Sim());
+    REQUIRE(TurnTo(setup, GameWorld(*setup.match), own, 0.0F));
+    GameWorld(*setup.match).GetMut<PW::PlayerBody>(own)->feet = {15.0F, 0.0F, 10.0F};
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return Outlines(setup).hit >= 12 * 4; }), "[pvp-console-targets] the target's box");
 }
 
 TEST_CASE("client: the developer console: the things E can use are outlined, the one it would use now in its own color") {

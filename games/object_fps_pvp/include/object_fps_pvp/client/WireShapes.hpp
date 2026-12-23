@@ -6,11 +6,10 @@
 
 #include "object_fps_pvp/character/CharacterRig.hpp"
 
-#include "engine/camera/Camera.hpp"
+#include "engine/math/linear/Matrix4.hpp"
 #include "engine/math/linear/Vec2.hpp"
 #include "engine/math/linear/Vec3.hpp"
 #include "engine/physics_3d/Shapes.hpp"
-#include "engine/transform/Transform.hpp"
 
 #include <optional>
 #include <utility>
@@ -29,11 +28,11 @@ void AddOutline(std::vector<WorldLine>& lines, const GYO::Engine::Physics3d::Sha
 // ... and of a placed hit shape (what world::CastAt casts at).
 void AddOutline(std::vector<WorldLine>& lines, const character::HitShape& shape);
 
-// The part of the line before the world camera's near plane (nearClip metres from the eye), on the HUD camera's 2D plane
-// (as PlaceOverhead places a point). None: all of it is behind that plane, or a camera has no picture yet. An end off the
-// picture stays where it is, off it.
-[[nodiscard]] std::optional<std::pair<GYO::Engine::Math::Vec2, GYO::Engine::Math::Vec2>> PlaceLine(
-    const GYO::Engine::Camera::ComputedCamera& world, const GYO::Engine::Transform::GlobalTransform& worldView, float nearClip,
-    const GYO::Engine::Camera::ComputedCamera& hud, const GYO::Engine::Transform::GlobalTransform& hudView, WorldLine line);
+// The part of the line between the world camera's near and far planes, on the HUD camera's 2D plane. clipFromWorld: the
+// world camera's (Camera::CameraView); hudFromClip: the inverse of the HUD camera's. Both cameras show the whole window.
+// None: no part of it is between the planes. An end off the picture's sides stays where it is, off it.
+[[nodiscard]] std::optional<std::pair<GYO::Engine::Math::Vec2, GYO::Engine::Math::Vec2>> PlaceLine(const GYO::Engine::Math::Matrix4& clipFromWorld,
+                                                                                               const GYO::Engine::Math::Matrix4& hudFromClip,
+                                                                                               const WorldLine& line);
 
 } // namespace object_fps_pvp::client

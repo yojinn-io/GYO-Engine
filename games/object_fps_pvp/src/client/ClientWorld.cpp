@@ -684,7 +684,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
     c.interactPressed = frame.interact && before && c.controls.Captured();
     c.escapePressed = frame.escape;
     c.tabPressed = keys->JustPressed(I::KeyCode::Tab);
-    c.consolePressed = keys->JustPressed(kConsoleKey);
+    c.consolePressed = keys->JustPressed(kConsoleKey.key);
     c.discardPressed = keys->JustPressed(I::KeyCode::X);
     // The pointer: hidden and held while the game has it (window's Locked: relative motion).
     const bool captured = c.controls.Captured();
@@ -2069,26 +2069,26 @@ std::string_view LoadingCanvas(const DeparturePhase& departure) { return departu
 // Main/PostUpdate, after this frame's cameras: the developer console's outlines (OutlinesOf) as strokes on the HUD's
 // layer; nothing while none is asked for.
 K::SystemResult ShowOutlines(K::Res<ClientSettings> settings, K::Res<ClientCharacters> characters, K::Res<ShownReachables> reachables,
-                             K::Res<FocusCard> card, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<C::ComputedCamera>> cameras,
-                             K::Query<K::Read<T::GlobalTransform>> views, K::Query<K::Write<R::Shape2d>> shapes) {
+                             K::Res<FocusCard> card, K::Query<K::Read<PW::TargetShape>> targets, K::Query<K::Read<C::CameraView>> views,
+                             K::Query<K::Write<R::Shape2d>> shapes) {
     constexpr float kThickness = 1.5F;
     auto shape = shapes.GetMut<R::Shape2d>(kOutlines);
     if (!shape) return {};
+    std::vector<OccluderBox> boxes;
+    targets.ForEach([&](const K::EntityId id, const PW::TargetShape& target) {
+        const T::Transform pose = PW::TargetPose(target);
+        boxes.push_back(OccluderBox{PW::TargetBox(target), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
+    });
+    const std::vector<Outline> outlines = OutlinesOf(*settings, characters->shapes, boxes, reachables->things, card->target);
+    const C::CameraView* world = views.Get<C::CameraView>(kCamera);
+    const C::CameraView* flat = views.Get<C::CameraView>(kHudCamera);
     R::Shape2d drawn;
-    const C::ComputedCamera* world = cameras.Get<C::ComputedCamera>(kCamera);
-    const C::ComputedCamera* flat = cameras.Get<C::ComputedCamera>(kHudCamera);
-    const T::GlobalTransform* eye = views.Get<T::GlobalTransform>(kCamera);
-    const T::GlobalTransform* flatEye = views.Get<T::GlobalTransform>(kHudCamera);
-    if ((ShowsHitShapes(*settings) || ShowsReachables(*settings)) && world != nullptr && flat != nullptr && eye != nullptr && flatEye != nullptr) {
-        std::vector<OccluderBox> boxes;
-        targets.ForEach([&](const K::EntityId id, const PW::TargetShape& target) {
-            const T::Transform pose = PW::TargetPose(target);
-            boxes.push_back(OccluderBox{PW::TargetBox(target), GYO::Engine::Physics3d::Pose{pose.translation, pose.rotation}, id});
-        });
-        for (const Outline& outline : OutlinesOf(*settings, characters->shapes, boxes, reachables->things, card->target)) {
-            for (const WorldLine& line : outline.lines) {
-                if (const auto placed = PlaceLine(*world, *eye, kNear, *flat, *flatEye, line)) {
-                    Stroke(drawn.vertices, drawn.indices, placed->first, placed->second, kThickness, outline.color);
+    if (!outlines.empty() && world != nullptr && world->valid && flat != nullptr && flat->valid) {
+        if (const auto hudFromClip = Math::Inverse(flat->clipFromWorld)) {
+            for (const Outline& outline : outlines) {
+                for (const WorldLine& line : outline.lines) {
+                    const auto placed = PlaceLine(world->clipFromWorld, *hudFromClip, line);
+                    if (placed) Stroke(drawn.vertices, drawn.indices, placed->first, placed->second, kThickness, outline.color);
                 }
             }
         }
