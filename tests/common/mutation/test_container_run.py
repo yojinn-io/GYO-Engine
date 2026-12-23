@@ -685,7 +685,7 @@ class PlanInAContainer(unittest.TestCase):
             with mock.patch("sys.argv", ["container_run.py", "--evidence", root, "plan", "--name", "n", "--head", "HEAD",
                                          "--base", "HEAD", "--in-container",
                                          *(a.replace("ROOT", root) for a in arguments)]):
-                container_run.main()
+                self.assertEqual(container_run.main(), 0)
             return calls, container_run.State(root, "n").load("plan.json")
 
     def test_the_head_is_planned_there_and_the_plan_comes_back(self):
