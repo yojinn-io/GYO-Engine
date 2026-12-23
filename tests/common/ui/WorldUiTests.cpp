@@ -424,6 +424,55 @@ TEST_CASE("ui_world: editing a field asks for text input over it in logical pixe
     CHECK_MESSAGE(game.Resource<In::TextInputRequest>()->enabled, "[ui-world-request-not-every-frame]");
 }
 
+TEST_CASE("ui_world: an expanded canvas follows a window that changes shape; the field being edited goes on, the input method with it") {
+    // A field 5 units above the bottom edge.
+    constexpr std::string_view kChat = R"json({
+  "schema": "gyo.ui", "version": 7,
+  "design_canvas": {"size": [160, 90], "scale_mode": "expand"},
+  "fonts": {"ui": "test.font"}, "default_font": "ui", "colors": {"bg": "#00000000", "n": "#202020FF"},
+  "actions": [{"id": "say", "payload": "string"}], "bindings": [{"id": "line", "type": "string", "preview": ""}],
+  "canvases": [{
+    "id": "main", "backdrop_color": "bg", "focus_order": ["chat"],
+    "children": [
+      {"type": "text_field", "id": "chat", "rect": {"anchor_min": [0, 1], "anchor_max": [0, 1], "pivot": [0, 1], "position": [10, -5], "size_delta": [80, 10]},
+       "binding": "line", "max_length": 16, "point_size": 5, "action": "say", "background": {"normal": "n"}}
+    ]
+  }]
+})json";
+    auto p = Make(false);
+    K::World& game = GameOf(*p);
+    // 640 x 360 physical at scale 2, the design's shape: the field at (20, 150), 160 x 20 in logical pixels.
+    WindowOf(game, 640, 360, 2.0F);
+    CameraAt(game, 1);
+    const K::EntityId root = Menu(game, 2);
+    Ui::UiRoot shown = *game.Get<Ui::UiRoot>(root);
+    shown.document = GYO::Test::UiSupport::Parse(kChat);
+    game.Insert(root, shown);
+    game.Insert(root, Ui::UiBindings{{{"line", std::string()}}});
+    Frames(*p);
+    const std::optional<K::EntityId> field = StateOf(game, root).Node("chat");
+    REQUIRE(field.has_value());
+    Click(60.0F, 160.0F);
+    Frames(*p);
+    REQUIRE(EditingId(game, root) == "chat");
+    CHECK(game.Resource<In::TextInputRequest>()->areaPosition.y == 150.0F);
+
+    // 40 physical pixels taller: the field stays 5 units above the new bottom edge, from the next frame.
+    WindowOf(game, 640, 400, 2.0F);
+    Frames(*p);
+    const Ui::UiComputedNode* laid = game.Get<Ui::UiComputedNode>(*field);
+    REQUIRE_MESSAGE(laid != nullptr, "[ui-expand-resize] the element is spawned again");
+    CHECK_MESSAGE(laid->boundsPixels.y == 340.0F, "[ui-expand-resize] " << laid->boundsPixels.y);
+    CHECK_MESSAGE(laid->boundsPixels.height == 40.0F, "[ui-expand-resize] the scale is the same");
+    CHECK_MESSAGE(StateOf(game, root).Node("chat") == field, "[ui-expand-resize] the element is the same entity");
+    CHECK_MESSAGE(EditingId(game, root) == "chat", "[ui-expand-resize] still edited");
+    const In::TextInputRequest request = *game.Resource<In::TextInputRequest>();
+    CHECK_MESSAGE(request.enabled, "[ui-expand-ime]");
+    CHECK_MESSAGE((request.areaPosition.x == 20.0F && request.areaPosition.y == 170.0F),
+                  "[ui-expand-ime] " << request.areaPosition.x << "," << request.areaPosition.y);
+    CHECK_MESSAGE((request.areaSize.x == 160.0F && request.areaSize.y == 20.0F), "[ui-expand-ime]");
+}
+
 TEST_CASE("ui_world: the input method's Enter commits, it does not submit; the next Enter submits the committed text") {
     auto p = Make(false);
     K::World& game = GameOf(*p);

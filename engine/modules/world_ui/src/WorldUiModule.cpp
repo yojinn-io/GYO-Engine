@@ -1052,8 +1052,8 @@ std::vector<RootGroup> GroupsOf(const std::vector<RootCandidate>& candidates) {
 
 // The elements of root under the pointer at position (logical pixels of the root's camera's target), the one on top
 // first, each with the next depth: those of the last layout (the frame the player saw) whose bounds and clip hold the
-// point. A clip is in the design canvas, which the layout fits in the viewport (scale_mode fit): a point outside the
-// viewport is in none.
+// point. A clip is in the design canvas, which no scale mode lets out of the viewport: a point outside the viewport is
+// in none.
 void PickRoot(const RootCandidate& root, const Math::Vec2 position, ComputedQuery& computed, float& depth,
               std::vector<std::pair<Kernel::EntityId, Picking::HitData>>& picks) {
     const Ui::UiRootState& state = *root.state;

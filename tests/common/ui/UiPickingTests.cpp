@@ -489,6 +489,30 @@ TEST_CASE("ui_picking: a pointer's logical pixels are taken to the viewport's ph
     CHECK_MESSAGE(world.Frame().hits.empty(), "[ui-pick-viewport]");
 }
 
+TEST_CASE("ui_picking: an expanded canvas is hit up to its viewport's edges, where fit leaves bars, and not outside it") {
+    std::string board = GYO::Test::UiSupport::Replace(std::string(kBoard), "\"version\": 5", "\"version\": 7");
+    board = GYO::Test::UiSupport::Replace(std::move(board), R"("scale_mode": "fit")", R"("scale_mode": "expand")");
+    PickWorld world;
+    // A target of 600 x 400 physical pixels at scale 2; the camera draws in (200, 100), 400 x 300: the canvas at scale 2
+    // is 200 x 150, ok at (110, 60) to (150, 80) in logical pixels. Fitted, the viewport's first and last 50 physical
+    // pixels would be bars.
+    world.Target(0, 600, 400, 2.0F);
+    world.AddCamera(kCamera, 0, 0, C::Viewport{{200, 100}, {400, 300}});
+    world.AddRoot(kRoot, board, BoardBindings(), kCamera);
+    (void)world.Frame();
+
+    world.Move(kMouse, 130.0F, 70.0F);
+    CHECK_MESSAGE(WentOver(world.Frame()) == world.Node(kRoot, "ok"), "[ui-expand-pick] a button in the top bar");
+    world.Move(kMouse, 200.0F, 199.0F);
+    CHECK_MESSAGE(WentOver(world.Frame()) == world.Node(kRoot, "back"), "[ui-expand-pick] the last row of logical pixels");
+
+    world.Move(kMouse, 130.0F, 49.0F);
+    CHECK_MESSAGE(world.Frame().hits.empty(), "[ui-expand-pick] above the viewport");
+    // In the bounds of outside, left of the viewport.
+    world.Move(kMouse, 80.0F, 70.0F);
+    CHECK_MESSAGE(world.Frame().hits.empty(), "[ui-expand-pick] left of the viewport");
+}
+
 TEST_CASE("ui_picking: a pointer on another render target hits nothing of the roots on target 0") {
     PickWorld world;
     Board(world);
