@@ -624,7 +624,9 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
                              K::Query<K::Read<Ui::UiRoot>, K::Read<Ui::UiRootState>> boxes,
                              K::ResMut<ClientControls> state, K::ResMut<CutsceneSkip> skip, K::ResMut<W::WindowRequest> request) {
     ClientControls& c = state.Get();
-    // A new life of the own player (joined or respawned) faces its spawn.
+    // A new life of the own player (joined or respawned) faces its spawn (the user's decision,
+    // v8-product-pvp-respawn-yaw-q1).
+    c.ownLife = false;
     players.ForEach([&](const K::EntityId id, const PW::Owner& owner, const PW::PlayerBody& body, const PW::PlayerCombat& combat) {
         if (owner.userId != user->userId) return;
         if (id != c.facedPlayer || combat.lives != c.facedLife) {
@@ -632,6 +634,7 @@ K::SystemResult ReadControls(K::Res<I::ButtonInput<I::KeyCode>> keys, K::Res<I::
             c.facedPlayer = id;
             c.facedLife = combat.lives;
         }
+        c.ownLife = combat.life == sim::LifeState::Alive;
     });
     // A box over the game (a UI root of this World that takes the input and is shown: the loading screen, the pause,
     // the leave's confirmation, the inventory) has the pointer, whichever way it came up: its clicks are its own. Derived
@@ -3086,6 +3089,9 @@ void BuildGame(O::WorldSetup& setup, const ClientOptions& options, const ScreenC
     setup.ExchangeOut([exchange, solo](K::World& world) -> Base::Result<void, O::OrchestrationError> {
         ClientControls& controls = *world.ResourceMut<ClientControls>();
         present::StepInput step = controls.controls.Take();
+        // Not the present life's: the steps are given nothing (the presses are taken all the same: none waits for the
+        // new life).
+        if (!controls.ownLife) step = {};
         const GameReadiness& readiness = *world.Resource<GameReadiness>();
         step.ready = readiness.ready;
         // Locked once the own player has set off (cutscene product-deploy-shot J9); ready to go on once what comes next

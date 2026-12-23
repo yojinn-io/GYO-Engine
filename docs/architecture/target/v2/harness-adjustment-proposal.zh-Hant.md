@@ -1,3 +1,4 @@
+<!-- batch: v8-arch-gyo2-harness -->
 # harness 調整方案（`v8-arch-gyo2-harness`）
 
 「任務卡」harness 調整，2026-12-17。上層：GYO2 重建主會話（架構師）。
