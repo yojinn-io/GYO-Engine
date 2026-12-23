@@ -432,6 +432,9 @@ TEST_CASE("surface: more floors over one another than Recast can tell apart are 
     // Recast says so in its log only, and past 255 not even there.
     CHECK_FALSE(plates(64).has_value());
     CHECK_FALSE(plates(300).has_value());
+    CHECK(FloorsFit(16777216, 255));
+    CHECK_FALSE(FloorsFit(16777217, 255));
+    CHECK_FALSE(FloorsFit(16777216, 256));
 }
 
 TEST_CASE("surface: a body is as high as Recast can measure, or refused with the limit") {

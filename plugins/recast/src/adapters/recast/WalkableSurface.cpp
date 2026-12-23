@@ -31,6 +31,8 @@ public:
     LastError() : rcContext(true) { enableTimer(false); }
     [[nodiscard]] const std::string& Text() const noexcept { return text_; }
     void WarningsAreFailures() noexcept { warnings_ = true; }
+    // Whether a step was done: Recast also logs an error and still returns true (rcBuildCompactHeightfield, too many layers).
+    [[nodiscard]] bool Did(const bool returned) const noexcept { return returned && text_.empty(); }
 
 private:
     void doLog(const rcLogCategory category, const char* message, const int length) override {
@@ -85,6 +87,30 @@ std::optional<std::uint32_t> Beside(const rcCompactHeightfield& compact, const i
     if (connection == RC_NOT_CONNECTED) return std::nullopt;
     const int beside = x + rcGetDirOffsetX(direction) + (z + rcGetDirOffsetY(direction)) * compact.width;
     return compact.cells[beside].index + static_cast<std::uint32_t>(connection);
+}
+
+bool FloorsFit(const rcHeightfield& field) {
+    std::int64_t all = 0;
+    std::int64_t most = 0;
+    for (std::int64_t column = 0; column < std::int64_t{field.width} * field.height; ++column) {
+        std::int64_t floors = 0;
+        for (const rcSpan* span = field.spans[column]; span != nullptr; span = span->next) floors += span->area == RC_NULL_AREA ? 0 : 1;
+        all += floors;
+        most = std::max(most, floors);
+    }
+    return Recast::FloorsFit(all, most);
+}
+
+// A walkable cell in no region. The watershed starts from the cells furthest from a border; where every cell is at one it
+// makes no region at all and does not call that a failure.
+std::optional<CellBox> WhereNoRegion(const rcCompactHeightfield& compact) {
+    std::optional<CellBox> where;
+    ForEachSpan(compact, [&](const int x, const int z, const std::uint32_t i) {
+        if (where || compact.areas[i] == RC_NULL_AREA || compact.spans[i].reg != 0) return;
+        const std::int32_t floor = compact.spans[i].y;
+        where = CellBox{{x, floor, z}, {x + 1, floor + 1, z + 1}};
+    });
+    return where;
 }
 
 // Whether rcBuildRegionsMonotone can take this many regions. It looks at neither of its limits and goes outside its
@@ -306,15 +332,19 @@ RecastResult<WalkableSurface> Cut(rcCompactHeightfield& compact, const Regions w
     const bool cut = way == Regions::Watershed
                          ? rcBuildDistanceField(&context, compact) && rcBuildRegions(&context, compact, 0, 0, kMergeRegionCells)
                          : rcBuildRegionsMonotone(&context, compact, 0, 0, kMergeRegionCells);
+    if (const auto where = cut ? WhereNoRegion(compact) : std::nullopt) {
+        return Base::Err(RecastError(RecastErrorCode::BuildFailed, "cells in no region", "regions",
+                                     CellBox{where->minimum + origin, where->maximum + origin}));
+    }
     if (!cut || !DistinguishNeighbours(compact)) return failed("regions");
     // No simplification: a straighter outline would lean over cells that were taken away.
     std::unique_ptr<rcContourSet, FreedBy<rcFreeContourSet>> contours(rcAllocContourSet());
     if (!contours || !rcBuildContours(&context, compact, 0.0F, 0, *contours)) return failed("outlines");
-    if (contours->nconts == 0) return WalkableSurface{};
     constexpr int kPolygonVertices = 6;
     std::unique_ptr<rcPolyMesh, FreedBy<rcFreePolyMesh>> mesh(rcAllocPolyMesh());
     context.WarningsAreFailures();
-    if (!mesh || !rcBuildPolyMesh(&context, *contours, kPolygonVertices, *mesh)) return failed("polygons");
+    // Single cells have no outline; without any the mesh stays empty and is checked like another.
+    if (!mesh || (contours->nconts > 0 && !rcBuildPolyMesh(&context, *contours, kPolygonVertices, *mesh))) return failed("polygons");
     // The cells themselves are the check; what Recast says is only more of the reason.
     if (const auto where = WhereNotTheCells(compact, *mesh)) {
         return Base::Err(RecastError(RecastErrorCode::BuildFailed, "the polygons are not the cells", context.Text(),
@@ -366,9 +396,12 @@ RecastResult<WalkableSurface> BuildWalkableSurface(const WalkableRequest& reques
     }
     const WalkableBody& body = request.body;
     // Recast keeps the radius in a byte of half cells (rcErodeWalkableArea).
-    if (body.radius < 0 || body.radius > 127 || body.height < 1 || body.height > kMaxSurfaceHeight || body.maxStep < 0 ||
-        body.maxStep >= body.height) {
-        return Base::Err(Invalid("a radius of 0 to 127, a height of 1 to 8190 and a step below the height are expected"));
+    if (body.radius < 0 || body.radius > 127 || body.height < 1 || body.maxStep < 0 || body.maxStep >= body.height) {
+        return Base::Err(Invalid("a radius of 0 to 127, a height of at least 1 and a step below the height are expected"));
+    }
+    if (std::int64_t{body.height} + body.maxStep > kMaxBodyHeight) {
+        return Base::Err(Invalid("a body's height and step are at most " + std::to_string(kMaxBodyHeight) + " cells together, not " +
+                                 std::to_string(body.height) + " and " + std::to_string(body.maxStep)));
     }
     const Math::Vec3i size = end - origin;
 
@@ -378,25 +411,26 @@ RecastResult<WalkableSurface> BuildWalkableSurface(const WalkableRequest& reques
     const float low[3] = {0.0F, 0.0F, 0.0F};
     const float high[3] = {static_cast<float>(size.x), static_cast<float>(size.y), static_cast<float>(size.z)};
     std::unique_ptr<rcHeightfield, FreedBy<rcFreeHeightField>> field(rcAllocHeightfield());
-    if (!field || !rcCreateHeightfield(&context, *field, size.x, size.z, low, high, 1.0F, 1.0F)) return failed("heightfield");
+    if (!field || !context.Did(rcCreateHeightfield(&context, *field, size.x, size.z, low, high, 1.0F, 1.0F))) return failed("heightfield");
     for (const CellBox& solid : request.solids) {
         if (!Within(solid, request.volume)) return Base::Err(Invalid("a solid is empty or outside the volume"));
         const CellBox box{solid.minimum - origin, solid.maximum - origin};
         for (std::int32_t z = box.minimum.z; z < box.maximum.z; ++z) {
             for (std::int32_t x = box.minimum.x; x < box.maximum.x; ++x) {
-                if (!rcAddSpan(&context, *field, x, z, static_cast<unsigned short>(box.minimum.y),
-                               static_cast<unsigned short>(box.maximum.y), RC_WALKABLE_AREA, 1)) {
+                if (!context.Did(rcAddSpan(&context, *field, x, z, static_cast<unsigned short>(box.minimum.y),
+                                           static_cast<unsigned short>(box.maximum.y), RC_WALKABLE_AREA, 1))) {
                     return failed("spans");
                 }
             }
         }
     }
     rcFilterWalkableLowHeightSpans(&context, body.height, *field);
+    if (!FloorsFit(*field)) return Base::Err(Invalid("at most 16777216 floors are taken, 255 of them over one another"));
     std::unique_ptr<rcCompactHeightfield, FreedBy<rcFreeCompactHeightfield>> compact(rcAllocCompactHeightfield());
-    if (!compact || !rcBuildCompactHeightfield(&context, body.height, body.maxStep, *field, *compact)) return failed("floors");
+    if (!compact || !context.Did(rcBuildCompactHeightfield(&context, body.height, body.maxStep, *field, *compact))) return failed("floors");
     field.reset();
     if (compact->spanCount == 0) return WalkableSurface{};
-    if (!rcErodeWalkableArea(&context, body.radius, *compact)) return failed("radius");
+    if (!context.Did(rcErodeWalkableArea(&context, body.radius, *compact))) return failed("radius");
     if (request.keeps) {
         for (std::int32_t z = 0; z < size.z; ++z) {
             for (std::int32_t x = 0; x < size.x; ++x) {

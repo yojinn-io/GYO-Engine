@@ -38,8 +38,60 @@
    "find": "    return rowsFit && numbers < RC_BORDER_REG;",
    "replace": "    return rowsFit || numbers > 0;",
    "target": "gyo_recast_tests",
-   "cases": "surface: more *",
-   "expect": "(REQUIRE_FALSE|SIGSEGV|SIGBUS|SIGABRT)"
+   "cases": "surface: more detail*",
+   "expect": "(too many regions|REQUIRE_FALSE|SIGSEGV|SIGBUS|SIGABRT)"
+  },
+  {
+   "id": "recast-no-region",
+   "what": "a floor narrow all over, of which the usual regions leave out every cell, is given as an empty surface",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (const auto where = cut ? WhereNoRegion(compact) : std::nullopt) {",
+   "replace": "if (const std::optional<CellBox> where = (void(&WhereNoRegion), std::nullopt)) {",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a floor narrow*",
+   "expect": "DoubleArea"
+  },
+  {
+   "id": "recast-logged-error",
+   "what": "an error Recast logs while returning true is not seen",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "return returned && text_.empty(); }",
+   "replace": "return returned; }",
+   "target": "gyo_recast_tests",
+   "cases": "surface: more floors*",
+   "expect": "plates\\(64\\)"
+  },
+  {
+   "id": "recast-floors-uncounted",
+   "what": "more floors over one another than Recast has numbers for are left out unsaid",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "if (!FloorsFit(*field)) return",
+   "replace": "if (!FloorsFit(*field) && field->width < 0) return",
+   "target": "gyo_recast_tests",
+   "cases": "surface: more floors*",
+   "expect": "plates\\(300\\)"
+  },
+  {
+   "id": "recast-body-height",
+   "what": "a body too high for Recast to measure is taken, and stands nowhere",
+   "guards": [
+    "navigation NV-2"
+   ],
+   "file": "plugins/recast/src/adapters/recast/WalkableSurface.cpp",
+   "find": "body.maxStep > kMaxBodyHeight) {",
+   "replace": "body.maxStep > kMaxSurfaceHeight) {",
+   "target": "gyo_recast_tests",
+   "cases": "surface: a body is as high*",
+   "expect": "refused\\.has_value"
   },
   {
    "id": "recast-parted-unchecked",

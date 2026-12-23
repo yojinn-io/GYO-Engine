@@ -39,6 +39,14 @@ enum class RecastErrorCode : std::uint8_t {
 
 inline constexpr std::int32_t kMaxSurfaceSide = 4096;
 inline constexpr std::int32_t kMaxSurfaceHeight = 8190;
+// A body's height and step together: Recast keeps the room above a floor in 8 bits.
+inline constexpr std::int32_t kMaxBodyHeight = 255;
+
+// Whether Recast has numbers for this many floors, in all and in one column of cells: it keeps them in 24 and 8 bits and
+// does not look, so past them it would read another cell's floors.
+[[nodiscard]] constexpr bool FloorsFit(const std::int64_t all, const std::int64_t inOneColumn) noexcept {
+    return all <= (std::int64_t{1} << 24) && inOneColumn <= 255;
+}
 
 // The cells from minimum up to, not including, maximum.
 struct CellBox final {
@@ -65,7 +73,7 @@ using RecastResult = Base::Result<T, RecastError>;
 struct WalkableBody final {
     // Kept free sideways of walls and drops, in cells.
     std::int32_t radius = 0;
-    // Kept free above the floor.
+    // Kept free above the floor. With maxStep at most kMaxBodyHeight.
     std::int32_t height = 0;
     // The largest difference between the floors of two cells side by side that still counts as connected.
     std::int32_t maxStep = 0;
@@ -74,7 +82,7 @@ struct WalkableBody final {
 struct WalkableRequest final {
     // At most kMaxSurfaceSide cells in x and z and kMaxSurfaceHeight in y. Outside it there is nothing to stand on.
     CellBox volume;
-    // Not empty, each within volume. Every top face is a floor.
+    // Not empty, each within volume. Every top face is a floor; the floors have to fit (FloorsFit).
     std::span<const CellBox> solids;
     WalkableBody body;
     // Asked for every cell the body's radius left, with the floor as y; a cell it refuses is not walkable. Empty:
