@@ -13,6 +13,7 @@
 // wire ids do not move.
 
 #include "object_fps_pvp/world/ItemTables.hpp"
+#include "object_fps_pvp/world/LootTables.hpp"
 
 #include "engine/json/Document.hpp"
 #include "engine/kernel/Kernel.hpp"
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -43,6 +45,7 @@ struct SceneData final {
 // another parameter of every kind's reader.
 struct SceneTables final {
     ItemTables items;
+    std::span<const LootTable> loot;
 };
 
 // Reads one object of a scene file of the kind (its data, an object), against the tables it may name. nullopt with

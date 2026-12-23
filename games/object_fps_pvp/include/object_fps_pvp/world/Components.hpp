@@ -19,6 +19,7 @@
 #include "object_fps_pvp/sim/SeatRules.hpp"
 #include "object_fps_pvp/sim/WeaponRules.hpp"
 #include "object_fps_pvp/world/ItemTables.hpp"
+#include "object_fps_pvp/world/LootTables.hpp"
 #include "object_fps_pvp/world/Rules.hpp"
 
 #include "engine/animation/Resolve.hpp"
@@ -393,6 +394,8 @@ struct GameRules final {
     // The game's weapons and items (GameContent's: the same for every team rule). An Item names an index into items.
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
+    // The game's loot tables (world/Loot.hpp), the same everywhere too: a Client has the chances, never what was rolled.
+    std::vector<LootTable> loot;
     // The character's body, movement ability, base values, equipment slots (character->bodySize, movementAbility,
     // stats, equipmentSlots: one source, copied with the rules) and default weapon (GameContent::defaultWeapon, an
     // index into weapons: what ActiveItem 0 holds, FinalWeaponRules). A player moves with FinalMovement.

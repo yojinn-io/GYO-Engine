@@ -13,6 +13,8 @@
 //   gyo_object_fps_pvp --content DIR         reads the content from DIR (default: next to the executable)
 //   gyo_object_fps_pvp --verbose             logs who joins and leaves and every kill
 //   gyo_object_fps_pvp --capacity N          seats N players (default 4)
+//   gyo_object_fps_pvp --loot-seed N         rolls the match's loot from N (a match to be played again with what lay in
+//                                            it; without it, one drawn at random, logged and never sent to a Client)
 //   gyo_object_fps_pvp --load-threads N      parses the map's region files on N threads (1 to 8; without it, or
 //                                            outside 1 to 8, the machine's hardware threads between 2 and 8)
 //
@@ -141,6 +143,7 @@ int main(int argc, char** argv) {
     bool verbose = false;
     std::uint32_t capacity = 4;
     std::optional<std::uint64_t> matchId;
+    std::optional<std::uint64_t> lootSeed;
     bool keyOnStdin = false;
     bool namesOnStdin = false;
     std::optional<std::string_view> loadThreadsAsked;
@@ -180,6 +183,13 @@ int main(int argc, char** argv) {
                 return 2;
             }
             matchId = id;
+        } else if (argument == "--loot-seed" && hasValue) {
+            std::uint64_t seed = 0;
+            if (!ParseNumber(argv[++index], seed)) {
+                Log(GYO::Engine::Base::LogLevel::Error, "--loot-seed takes a whole number");
+                return 2;
+            }
+            lootSeed = seed;
         } else if (argument == "--load-threads" && hasValue) {
             loadThreadsAsked = argv[++index];
         } else if (argument == "--admission-key-stdin") {
@@ -213,7 +223,7 @@ int main(int argc, char** argv) {
         } else {
             Log(GYO::Engine::Base::LogLevel::Error,
                 "unknown argument '" + std::string(argument) +
-                    "' (--port P, --expedition ID, --team-rules ID, --ticks N, --content DIR, --verbose, --capacity N, --load-threads N, --match-id ID, "
+                    "' (--port P, --expedition ID, --team-rules ID, --ticks N, --content DIR, --verbose, --capacity N, --load-threads N, --match-id ID, --loot-seed N, "
                     "--admission-key-stdin, --player-names-stdin, --idle-seconds N, --expect-users ID,..., "
                     "--start-deadline-seconds N)");
             return 2;
@@ -284,6 +294,12 @@ int main(int argc, char** argv) {
         while (id == 0) id = std::uint64_t{device()} << 32 | device();
     }
     Log(GYO::Engine::Base::LogLevel::Info, "match id " + std::to_string(id));
+    // Drawn apart from the id: a Client is told the id.
+    if (!lootSeed) {
+        std::random_device device;
+        lootSeed = std::uint64_t{device()} << 32 | device();
+    }
+    Log(GYO::Engine::Base::LogLevel::Info, "loot seed " + std::to_string(*lootSeed));
     auto shared = std::make_shared<const PW::GameContent>(std::move(*content));
     std::size_t expedition = 0;
     if (!expeditionId.empty()) {
@@ -336,7 +352,8 @@ int main(int argc, char** argv) {
     O::WorldDescription world = PW::MatchWorld({.content = shared, .teamRules = teamRules, .seats = seats,
                                                 .startDeadlineSeconds = startDeadline, .playerNames = std::move(playerNames),
                                                 .jobs = &compute,
-                                                .handInTimeoutSeconds = config->handInTimeoutSeconds, .spawnBytesPerTick = config->spawnBytesPerTick, .matchId = id, .expedition = progress});
+                                                .handInTimeoutSeconds = config->handInTimeoutSeconds, .spawnBytesPerTick = config->spawnBytesPerTick, .matchId = id,
+                                                .lootSeed = *lootSeed, .expedition = progress});
     if (verbose) {
         world.build = [inner = std::move(world.build)](O::WorldSetup& setup) {
             inner(setup);

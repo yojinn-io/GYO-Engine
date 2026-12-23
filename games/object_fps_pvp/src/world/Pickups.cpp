@@ -7,6 +7,7 @@
 #include "object_fps_pvp/world/Interaction.hpp"
 
 #include "object_fps_pvp/world/Sight.hpp"
+#include "world/ItemContentJson.hpp"
 
 #include "engine/authority/Registrations.hpp"
 #include "engine/base/Assert.hpp"
@@ -20,6 +21,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace object_fps_pvp::world {
 
@@ -33,9 +35,14 @@ namespace WT = GYO::Engine::WorldTime;
 
 void HashValue(K::Hasher& h, const PickupPoint& v) {
     for (const float value : {v.at.x, v.at.y, v.at.z, v.yaw}) HashValue(h, value);
-    HashValue(h, v.content.definition);
-    HashValue(h, v.content.rounds);
-    HashValue(h, v.content.count);
+    HashValue(h, static_cast<std::uint8_t>(v.content.index()));
+    if (const auto* item = std::get_if<PickupContent>(&v.content)) {
+        HashValue(h, item->definition);
+        HashValue(h, item->rounds);
+        HashValue(h, item->count);
+    } else {
+        HashValue(h, std::get<PickupLoot>(v.content).table);
+    }
     HashValue(h, static_cast<std::uint8_t>(v.respawn ? 1 : 0));
     if (v.respawn) HashValue(h, v.respawn->seconds);
 }
@@ -43,22 +50,35 @@ void HashValue(K::Hasher& h, const PickupPoint& v) {
 void HashValue(K::Hasher& h, const PickupSlot& v) {
     HashValue(h, v.item);
     HashValue(h, v.readyTick);
+    HashValue(h, v.placed);
 }
 
-std::optional<ItemInstance> ResolvePickupContent(const GameRules& rules, const PickupContent& content, std::string& reason) {
-    if (content.definition >= rules.items.size()) {
-        reason = "no item has this index";
-        return std::nullopt;
+Base::Result<std::optional<ItemInstance>, K::KernelError> ResolvePickupContent(const GameRules& rules, const PickupPoint& point, const LootKey& key) {
+    const auto refuse = [](const std::string& reason) {
+        return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a pickup point's content is no item: " + reason));
+    };
+    if (const auto* loot = std::get_if<PickupLoot>(&point.content)) {
+        if (loot->table >= rules.loot.size()) return refuse("no loot table has this index");
+        std::vector<ItemInstance> made = RollLoot(rules.loot, TablesOf(rules), loot->table, key);
+        if (made.size() > 1) return refuse("the loot table gave more than one");
+        return made.empty() ? std::optional<ItemInstance>{} : std::optional<ItemInstance>{std::move(made.front())};
     }
-    return PlanInstance(rules, content.definition, content.rounds, content.count, reason);
+    const PickupContent& content = std::get<PickupContent>(point.content);
+    if (content.definition >= rules.items.size()) return refuse("no item has this index");
+    std::string reason;
+    std::optional<ItemInstance> made = PlanInstance(rules, content.definition, content.rounds, content.count, reason);
+    if (!made) return refuse(reason);
+    return made;
 }
+
 namespace {
 
 // The authority, FixedUpdate/Update: each point (by ascending id) whose item is no longer on the ground (picked up, or
 // merged into a holder's stacks) frees itself and, when it places again, waits its respawn time; a free point whose time
-// has come places its content as an item on the ground.
+// has come places its content as an item on the ground. A roll that gives nothing passes the point's turn: it waits as
+// it does once its item is gone.
 K::SystemResult SpawnPickups(K::Query<K::Read<PickupPoint>, K::Write<PickupSlot>> points, K::Query<K::Read<OnGround>> ground,
-                             K::Res<GameRules> rules, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
+                             K::Res<GameRules> rules, K::Res<LootSeed> seed, K::Res<WT::Tick> tick, K::Res<WT::ActiveTime> time,
                              K::Spawn<K::Bundle<Item, OnGround>> spawn,
                              K::CommandsFor<K::Inserts<WeaponTiming, Magazine, Stack>, K::Removes<>> commands) {
     const std::uint64_t now = tick->value;
@@ -66,16 +86,20 @@ K::SystemResult SpawnPickups(K::Query<K::Read<PickupPoint>, K::Write<PickupSlot>
     for (const K::EntityId id : points.Entities()) {
         const PickupPoint& point = *points.Get<PickupPoint>(id);
         auto slot = points.GetMut<PickupSlot>(id);
+        const std::uint64_t next = point.respawn ? now + sim::TicksFor(point.respawn->seconds, step) : std::numeric_limits<std::uint64_t>::max();
         if (slot.Read().item != 0) {
             if (ground.Contains(slot.Read().item)) continue;
             slot->item = 0;
-            slot->readyTick = point.respawn ? now + sim::TicksFor(point.respawn->seconds, step) : std::numeric_limits<std::uint64_t>::max();
+            slot->readyTick = next;
         }
         if (now < slot.Read().readyTick) continue;
-        std::string reason;
-        const std::optional<ItemInstance> made = ResolvePickupContent(*rules, point.content, reason);
+        auto resolved = ResolvePickupContent(*rules, point, LootKey{seed->value, LootSource::PickupPoint, id, slot.Read().placed});
+        if (!resolved) return Base::Err(std::move(resolved).error());
+        ++slot->placed;
+        const std::optional<ItemInstance>& made = *resolved;
         if (!made) {
-            return Base::Err(K::KernelError(K::KernelErrorCode::SystemFailed, "object_fps_pvp: a pickup point's content is no item: " + reason));
+            slot->readyTick = next;
+            continue;
         }
         auto item = spawn.New(made->item, OnGround{point.at, point.yaw});
         if (!item) return Base::Err(std::move(item).error());
@@ -92,10 +116,7 @@ PickupContent ReadItemContent(const Json::ObjectView& what, const ItemTables& ta
     const std::string at(name);
     data::OnlyMembers(what, {"item", "rounds", "count"}, at);
     PickupContent content;
-    const std::string id = data::String(data::Member(what, "item"), at + ".item");
-    const std::optional<std::uint32_t> definition = FindItem(tables, id);
-    if (!definition) throw std::runtime_error(at + ".item '" + id + "' is no item's id");
-    content.definition = *definition;
+    content.definition = ReadItemNamed(what, tables, at);
     const auto whole = [&](const char* key) -> std::uint32_t {
         if (!data::HasMember(what, key)) return 0;
         const std::uint64_t value = data::Unsigned(data::Member(what, key), at + "." + key);
@@ -104,15 +125,6 @@ PickupContent ReadItemContent(const Json::ObjectView& what, const ItemTables& ta
     };
     content.rounds = whole("rounds");
     content.count = whole("count");
-    // A weapon with a magazine names its rounds (an empty one: 0) and a stack its count; neither names the other's,
-    // not even as 0.
-    const sim::WeaponRules* weapon = BaseWeaponRules(tables, Item{*definition});
-    const bool magazine = weapon != nullptr && weapon->magazine.has_value();
-    const bool stacks = tables.items[*definition].stack.has_value();
-    if (magazine && !data::HasMember(what, "rounds")) throw std::runtime_error(at + ".rounds is missing for a weapon with a magazine");
-    if (!magazine && data::HasMember(what, "rounds")) throw std::runtime_error(at + ": rounds for an item without a magazine");
-    if (stacks && !data::HasMember(what, "count")) throw std::runtime_error(at + ".count is missing for an item that stacks");
-    if (!stacks && data::HasMember(what, "count")) throw std::runtime_error(at + ": count for an item that does not stack");
     std::string reason;
     if (!PlanInstance(tables, content.definition, content.rounds, content.count, reason)) throw std::runtime_error(at + ": " + reason);
     return content;
@@ -120,15 +132,28 @@ PickupContent ReadItemContent(const Json::ObjectView& what, const ItemTables& ta
 
 namespace {
 
-// A point's data: at, yaw, content {item, rounds (a weapon with a magazine), count (an item that stacks)}, and an
-// optional respawn {seconds}.
+// A point's content: {item, rounds (a weapon with a magazine), count (an item that stacks)}, or {table}: the id of a loot
+// table that gives at most one item (a point has one place).
+std::variant<PickupContent, PickupLoot> ReadPointContent(const Json::ObjectView& what, const SceneTables& tables) {
+    if (!data::HasMember(what, "table")) return ReadItemContent(what, tables.items, "content");
+    data::OnlyMembers(what, {"table"}, "content with a table");
+    const std::string id = data::String(data::Member(what, "table"), "content.table");
+    const std::optional<std::uint32_t> table = FindLootTable(tables.loot, id);
+    if (!table) throw std::runtime_error("content.table '" + id + "' is no loot table's id");
+    if (const std::uint32_t most = tables.loot[*table].maxItems; most > 1) {
+        throw std::runtime_error("content.table '" + id + "' can give " + std::to_string(most) + " items: a pickup point places one");
+    }
+    return PickupLoot{*table};
+}
+
+// A point's data: at, yaw, content (ReadPointContent), and an optional respawn {seconds}.
 std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const SceneTables& tables, std::string& error) {
     PickupPoint point;
     try {
         data::OnlyMembers(data, {"at", "yaw", "content", "respawn"}, "a pickup point");
         point.at = data::Vector3(data::Member(data, "at"), "at");
         point.yaw = data::Finite(data::Member(data, "yaw"), "yaw");
-        point.content = ReadItemContent(data::AsObject(data::Member(data, "content"), "content"), tables.items, "content");
+        point.content = ReadPointContent(data::AsObject(data::Member(data, "content"), "content"), tables);
         if (data::HasMember(data, "respawn")) {
             const auto respawn = data::AsObject(data::Member(data, "respawn"), "respawn");
             data::OnlyMembers(respawn, {"seconds"}, "respawn");
@@ -139,7 +164,7 @@ std::optional<SceneData> ReadPickupPoint(const Json::ObjectView& data, const Sce
         return std::nullopt;
     }
     K::Hasher h;
-    HashValue(h, std::string("gyo.object_fps_pvp.pickup_point/1"));
+    HashValue(h, std::string("gyo.object_fps_pvp.pickup_point/2"));
     HashValue(h, point);
     return SceneData{Digest64(h), [point](K::World& world, const K::EntityId entity) {
                          world.Insert(entity, point);

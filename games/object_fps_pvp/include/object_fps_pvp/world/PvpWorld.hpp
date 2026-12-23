@@ -135,6 +135,8 @@ struct GameContent final {
     std::uint64_t characterDigest = 0;
     std::vector<sim::WeaponDefinition> weapons;
     std::vector<sim::ItemDefinition> items;
+    // The loot tables, in loot/loot.json's order (world/Loot.hpp).
+    std::vector<LootTable> loot;
     std::shared_ptr<const character::CharacterRig> character;
     // The character's default weapon (its default_weapon resolved): an index into weapons.
     std::uint32_t defaultWeapon = 0;
@@ -323,6 +325,8 @@ struct ExpeditionProgress final {
     std::size_t expedition = 0;
     std::size_t leg = 0;
     std::vector<std::uint64_t> expectUsers;
+    // How many times the Match moved on: each World rolls its own loot, also one that plays a leg again (LootSeedOf).
+    std::uint64_t moves = 0;
 };
 
 struct WorldOptions final {
@@ -361,9 +365,13 @@ struct WorldOptions final {
     std::uint32_t spawnBytesPerTick = 0;
     // The Match: its id (MatchInfo::matchId).
     std::uint64_t matchId = 0;
+    // The Match and Local: the seed drawn for the match's loot (world/Loot.hpp LootSeed). It is no part of matchId, which
+    // every Client is told. A Client: 0, not read.
+    std::uint64_t lootSeed = 0;
     // The Match: where it is in its expedition (E2-J1; none: it plays arena and stage, and nothing follows them). The
     // Match World's description reads it each time it builds the World and sets arena, stage, expectUsers and movesOn
-    // from it (the values given for them are replaced); BuildWorld reads those, and this for the leg after it (NextLeg).
+    // from it (the values given for them are replaced), and lootSeed from it and the one given; BuildWorld reads those,
+    // and this for the leg after it (NextLeg).
     std::shared_ptr<const ExpeditionProgress> expedition{};
     // The Match: this leg has one after it the Match moves on to (NextLeg::exists): the expedition has a leg after it
     // and this leg's stage does not take the carried items (a leg that takes them ends as in the first phase: S2).

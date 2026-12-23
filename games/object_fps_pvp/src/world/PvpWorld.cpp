@@ -2086,7 +2086,7 @@ PlayedRules GameContent::RulesOf(const WorldEnd end, const std::size_t roomTeamR
     played.teamRules = play == PlayEnd::Solo ? rules.solo : roomTeamRules;
     played.stage = stage;
     played.tables = ComposeRules(rules, play, played.teamRules, stage);
-    played.digest = RulesDigest(played.tables, weapons, items);
+    played.digest = RulesDigest(played.tables, weapons, items, loot);
     return played;
 }
 
@@ -2096,6 +2096,7 @@ GameRules GameRulesOf(const GameContent& content, const RuleTables& tables, cons
     rules.tables = tables;
     rules.weapons = content.weapons;
     rules.items = content.items;
+    rules.loot = content.loot;
     rules.character = content.character;
     rules.characterDigest = content.characterDigest;
     rules.body = content.character->bodySize;
@@ -2161,9 +2162,13 @@ std::optional<GameContent> LoadGameContent(const std::string& root, std::string&
     content.character = std::make_shared<const character::CharacterRig>(std::move(*rig));
     content.characterDigest = CharacterDigest(*content.character);
     if (!LoadItems(fs, root, *content.character, content, error)) return std::nullopt;
-    // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the weapons and the items
-    // its objects may name are read.
-    const SceneTables tables{{content.weapons, content.items}};
+    const ItemTables items{content.weapons, content.items};
+    auto loot = LoadLootTables(root, items, error);
+    if (!loot) return std::nullopt;
+    content.loot = std::move(*loot);
+    // Each arena's scene, read with the kinds' table (each object's kind reads its data) once the tables its objects may
+    // name are read.
+    const SceneTables tables{items, content.loot};
     for (std::size_t a = 0; a < content.arenas.size(); ++a) {
         SceneContent scene;
         if (const std::optional<std::string>& relative = content.arenas[a].scene) {
@@ -2356,6 +2361,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
     r.Resource<MatchStart>({.name = "MatchStart"});
     r.Resource<ActiveRules>({.name = "ActiveRules"});
     r.Resource<CarriedAtEntry>({.name = "CarriedAtEntry"});
+    r.Resource<LootSeed>({.name = "LootSeed"});
     r.Resource<LegEnd>({.name = "LegEnd"});
     const bool networked = Networked(setup);
     {
@@ -2533,6 +2539,7 @@ void BuildWorld(O::WorldSetup& setup, const WorldOptions& options, const WorldEn
         world.SetResource(LocalDeaths{});
         world.SetResource(LegEnd{});
         world.SetResource(CarriedAtEntry{options.carried, {}});
+        world.SetResource(LootSeed{end == WorldEnd::Client ? 0 : options.lootSeed});
         if (end == WorldEnd::Match) world.SetResource(PlayerNames{options.playerNames});
         world.SetResource(NextLeg{.exists = end == WorldEnd::Match && options.movesOn, .due = false, .expect = {}});
         if (end != WorldEnd::Local) {
@@ -2584,8 +2591,8 @@ WT::WorldTimeOptions StepsAfterGenerating() {
     return time;
 }
 
-// The options the Match's World is built with: with an expedition's progress, its leg, the users its start waits for
-// and whether the Match moves on from it (WorldOptions::expedition).
+// The options the Match's World is built with: with an expedition's progress, its leg, the users its start waits for,
+// whether the Match moves on from it and this World's own loot seed (WorldOptions::expedition).
 WorldOptions OnProgressLeg(WorldOptions options) {
     if (!options.expedition) return options;
     const ExpeditionProgress& progress = *options.expedition;
@@ -2594,6 +2601,7 @@ WorldOptions OnProgressLeg(WorldOptions options) {
     options.arena = leg.arena;
     options.stage = leg.stage;
     options.expectUsers = progress.expectUsers;
+    options.lootSeed = LootSeedOf(options.lootSeed, progress.moves);
     options.movesOn = LegAfter(expedition, progress.leg).has_value() &&
                       !options.content->RulesOf(WorldEnd::Match, options.teamRules, leg.stage).tables.entry.carried;
     return options;
@@ -2639,6 +2647,7 @@ Base::Result<bool, O::OrchestrationError> MoveOnToNextLeg(O::Product& product, c
     // The description reads progress as it builds the World: moved on first, put back when it cannot be built.
     ExpeditionProgress before = progress;
     progress.leg = *after;
+    ++progress.moves;
     progress.expectUsers = next->expect;
     if (auto replaced = product.ReplaceWorld("Game", {}); !replaced) {
         progress = std::move(before);

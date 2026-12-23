@@ -3,7 +3,7 @@
 // scene has six pickup points: a Nailer with a full magazine at (6.5, 0, 5.5) coming back after 30 s (id 201), and two
 // boxes of 60 nails at (7.0, 0, 5.0) and (7.4, 0, 5.0) coming back after 15 s (ids 202, 203); the AK with a full
 // magazine at (6.5, 0, 6.5), 30 s (id 204), and two boxes of 60 rifle rounds at (7.3, 0, 6.3) and (7.7, 0, 6.3), 15 s
-// (ids 205, 206; weapon-switch declaration 0.6).
+// (ids 205, 206; weapon-switch declaration 0.6). A seventh (id 208) places from a loot table: LootTests.cpp.
 #include <doctest/doctest.h>
 
 #include "PickupPlanSupport.hpp"
@@ -480,7 +480,7 @@ TEST_CASE("world: pickups: a point places again its respawn time after its item 
 
 TEST_CASE("world: pickups: a pickup point's data is checked") {
     const PW::GameRules rules = PW::GameRulesOf(*ShippedContent(), MatchTables(*ShippedContent(), Survival()), Training());
-    const PW::SceneTables content{PW::TablesOf(rules)};
+    const PW::SceneTables content{PW::TablesOf(rules), rules.loot};
     const auto scene = [](const std::string& data) {
         return R"({"version": 1, "id": "s", "objects": [{"id": 201, "set": "pickups", "data": )" + data + "}]}";
     };
