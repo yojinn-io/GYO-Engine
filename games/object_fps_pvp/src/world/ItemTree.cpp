@@ -70,8 +70,9 @@ std::span<const sim::EquipmentSlot> ItemTree::SlotsOf(const K::EntityId holder) 
     const sim::ItemDefinition* definition = entry != nullptr ? DefinitionOf(entry->item) : nullptr;
     if (definition == nullptr || definition->container.empty()) return {};
     const std::span<const sim::EquipmentSlot> in = SlotsOf(entry->in);
-    const sim::EquipmentSlot* slot = entry->slot != 0 && entry->slot <= in.size() ? &in[entry->slot - 1] : nullptr;
-    if (!HoldsIn(*rules_, *definition, slot)) return {};
+    // In a holder that is shut, shut too.
+    if (entry->slot == 0 || entry->slot > in.size()) return {};
+    if (!HoldsIn(*rules_, *definition, &in[entry->slot - 1])) return {};
     return definition->container;
 }
 

@@ -122,6 +122,10 @@ struct CarriedPlan final {
 // container anywhere. Off the body such a container is shut, what is in it staying there; on the ground it is in no
 // holder and this is not asked.
 [[nodiscard]] bool HoldsIn(const GameRules& rules, const sim::ItemDefinition& item, const sim::EquipmentSlot* slot);
+// Whether the item goes with what is in it into a holder of these slots (none: the stash): one the character can wear
+// only where there is a slot to wear it in (a player, a corpse), open there or shut; into a chest or the stash it goes
+// empty.
+[[nodiscard]] bool KeepsContents(const GameRules& rules, const sim::ItemDefinition& item, std::span<const sim::EquipmentSlot> holder);
 
 // The first slot, in the character's order, among the slots given that holds a weapon and can wield it (0: none): a
 // player's ActiveItem when it is made and when it respawns. The slots given are the character's (what is inside a container is not held

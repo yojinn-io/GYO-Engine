@@ -190,7 +190,9 @@ TEST_CASE("world: search: a pack picked up and dropped back where it lay in the 
 
 TEST_CASE("world: search: a pack searched that does not fit is not picked up; the search goes on") {
     SearchMatch match;
-    const K::EntityId player = match.Carrying({Entry("pack_basic", "backpack", 0, 0)}, kFeet);
+    std::vector<PW::CarriedItem> carried{Entry("pack_basic", "backpack", 0, 0)};
+    for (int n = 1; n <= 6; ++n) carried.push_back(Entry("nail_ammo", "pocket_" + std::to_string(n), 0, 60));
+    const K::EntityId player = match.Carrying(carried, kFeet);
     const K::EntityId bag = match.Lay(match.pack, kBefore);
     const K::EntityId first = match.Put(match.nails, bag, 1, 10);
     const K::EntityId second = match.Put(match.nails, bag, 2, 20);
@@ -199,7 +201,7 @@ TEST_CASE("world: search: a pack searched that does not fit is not picked up; th
     match.UntilRevealed(player);
     REQUIRE(match.RevealedTo(player).Has(bag, first));
     match.PickUp(player, bag);
-    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "the backpack slot is taken: the pack does not fit");
+    REQUIRE_MESSAGE(match.World().Get<PW::OnGround>(bag) != nullptr, "the back and the pockets are taken: the pack does not fit");
     CHECK_MESSAGE(match.SearchOf(player).holder == bag, "[pvp-i4s-e-no-room] the search goes on");
     CHECK_MESSAGE(match.RevealedTo(player).Has(bag, first), "[pvp-i4s-e-no-room] what was revealed stays");
     match.UntilRevealed(player);

@@ -19,11 +19,7 @@ std::optional<PlaceProblem> CheckFits(const ItemTree& into, const Placing& what,
     if (slot == 0 || slot > slots.size()) return PlaceProblem::NoSuchSlot;
     const sim::ItemDefinition* definition = into.DefinitionOf(what.item);
     if (definition == nullptr || !sim::GoesIn(*definition, slots[slot - 1])) return PlaceProblem::WrongKind;
-    // What can be worn keeps what is in it wherever its holder has a slot to wear it in (a player, a corpse), though only
-    // worn it is open; into any other holder (a chest) it goes empty.
-    const bool keeps = HoldsIn(into.Rules(), *definition, nullptr) ||
-                       std::any_of(slots.begin(), slots.end(), [&](const sim::EquipmentSlot& own) { return own.wear && sim::GoesIn(*definition, own); });
-    if (what.height > 1 && !keeps) return PlaceProblem::NotEmpty;
+    if (what.height > 1 && !KeepsContents(into.Rules(), *definition, slots)) return PlaceProblem::NotEmpty;
     if (what.id && (holder == *what.id || into.Within(holder, *what.id))) return PlaceProblem::Cycle;
     if (into.DepthOf(holder) + what.height > kMaxCarriedDepth) return PlaceProblem::TooDeep;
     return std::nullopt;
