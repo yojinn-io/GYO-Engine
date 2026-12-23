@@ -39,13 +39,13 @@ feature branch ──PR──> L1 ──CI gate──> merge ──> master 完�
 
 | 製品 | Archive（各 `.sha256` 付き） | Platform | Owner |
 |---|---|---|---|
-| 設計ツール群（toolchain） | `gyo-toolchain-<platform>.tar.gz`（root `gyo-toolchain`） | `windows-x64`、`linux-x64` の 2 つを常に生成 | `config/tools.csv` で `release` が有効なツール（現在は UI Editor の GUI 既定 variant）と必要な runtime libraries |
-| ゲーム | `gyo-<game>-<platform>.tar.gz`（root `gyo-<game>`）。`object_fps_pvp` は client（`main`）と `match` を含む | `projects.csv` でそのゲームの `enabled` と platform 列が有効なもの。`macos` 列は `macos-arm64` と `macos-x64` の build を有効にしますが、どちらも公開しません（第 5 節） | `apps/<game>`、`assets/<game>`、`build/acceptance/<game>`、`projects.csv` の行 |
-| ゲームの Go service | `gyo-<game>-<role>-<platform>.tar.gz`。`object_fps_pvp` は `gyo-object_fps_pvp-gateway-linux-x64.tar.gz` と `...-windows-x64.tar.gz` | `gyo_app_add_go_service(... PLATFORMS ...)` で宣言した platform だけ（gateway は Linux と Windows） | そのゲーム（`apps/<game>/go.mod`） |
+| 設計ツール群（toolchain） | `gyo-toolchain-<platform>.tar.gz`（root `gyo-toolchain`） | `windows-x64`、`linux-x64` の 2 つを常に生成 | `config/tools.csv` で `release` が有効なツールと必要な runtime libraries |
+| ゲーム | `gyo-<game>-<platform>.tar.gz`（root `gyo-<game>`）。`object_fps_pvp` は client（`main`）と `match` を含む | `config/games.csv` でそのゲームの `enabled` と platform 列が有効なもの。`macos` 列は `macos-arm64` と `macos-x64` の build を有効にしますが、どちらも公開しません（第 5 節） | `games/<game>`、`assets/<game>`、`build/acceptance/<game>`（ある場合）、`config/games.csv` の行 |
+| ゲームの Go service | `gyo-<game>-<role>-<platform>.tar.gz`。`object_fps_pvp` は `gyo-object_fps_pvp-services-linux-x64.tar.gz` と `...-windows-x64.tar.gz` | `gyo_game_add_go_service(... PLATFORMS ...)` で宣言した platform だけ（リリースに入るのは Linux と Windows） | そのゲーム（`games/<game>/go.mod`） |
 
 - 現在有効なゲームは `object_connect` と `object_fps_pvp` です（`config/games.csv`）。`release=true` のツールは `config/tools.csv` に従います。ゲームに依存するツールはローカルツールなので配布しません。
 - Go module を持つのはゲームだけです。現在は `games/object_fps_pvp/go.mod` 一つで、ゲームの `CMakeLists.txt` が `gyo_game_add_go_service` で service を宣言するときに登録されます。L1 の Linux 行が、登録された module を検査します（vet／test／race）。登録がなければ、検査するものはありません。Engine 自身の Go module はありません。
-- Train は registry から導出します。`tools` train（toolchain 2 platform）と、有効なゲームごとに 1 train（例：`object_fps_pvp`）です。ゲーム train にはそのゲームの native package と、Linux パッケージング行が `go-services.json` に記録した service archive が入ります。同じ release の client、match、gateway は同じ commit と version から作ります。`tools`、`toolchain` はゲーム id として使えません。
+- Train は registry から導出します。`tools` train（toolchain 2 platform）と、有効なゲームごとに 1 train（例：`object_fps_pvp`）です。ゲーム train にはそのゲームの native package と、Linux パッケージング行が `go-services.json` に記録した service archive が入ります。同じ release の client、match、Go service は同じ commit と version から作ります。`tools`、`toolchain` はゲーム id として使えません。
 - 配布物は実行可能な製品と必要な依存物です。Engine SDK や source archive は作りません。Toolchain にゲームの source／assets は入らず、ゲームパッケージに CI、tests、acceptance executable、editor、元のアートソースは入りません。Engine は各製品に静的リンクし、必要な third-party dynamic runtime を配置します。
 - ゲームが 0 件でも（CSV が header だけ、全ゲーム無効でも）toolchain の 2 platform を公開できます。選択されたゲームの欠落、compile 失敗、必須検証の失敗は、その実行全体を失敗させます。
 
@@ -143,9 +143,9 @@ Branch protection（または ruleset）で master の required status check に
 ## 8. ゲーム train の L4 証拠
 
 - 項目はゲーム自身が `build/acceptance/<game>/checks.json` の任意フィールド `release_evidence` で宣言します。各項目は `name`（識別子）、`description`（1 行、300 文字以内）、`platforms`（4 platform の部分集合）の 3 つだけを持ちます。適用されるのはその train で有効な platform だけです。
-- `object_fps_pvp` は `gui_visible_latency`（実ディスプレイでの GUI 可視遅延の短時間測定）と `physical_gpu_visual`（実機 GPU での画面確認）を 4 platform（公開しない `macos-arm64` と `macos-x64` を含み、公開時は除外）で宣言しています。
+- 現在、項目を宣言しているゲームはありません。`object_fps_pvp` にも `object_connect` にも `build/acceptance/<game>/checks.json` がありません。この 2 つのゲームのリリースに L4 証拠は不要で、`l4_evidence` は空のままにします。
 - Self-hosted runner は置かず、CI はこれらを実行しません。人が実機で実行し、結果を issue、PR、discussion、artifact のいずれかに記録して、その参照（1 行、500 文字以内、`-` で始まらない）を Prepare Release の `l4_evidence` に入力します。
-- 項目を宣言したゲームで `l4_evidence` が空なら、Prepare Release は build 前の最初の job で失敗します。逆に、項目のない train（`tools` など）で `l4_evidence` を入力しても失敗します。Snapshot は L4 証拠を使いません。
+- 項目を宣言したゲームで `l4_evidence` が空なら、Prepare Release は build 前の最初の job で失敗します。逆に、項目のない train（`tools` と、現在の 2 つのゲーム）で `l4_evidence` を入力しても失敗します。Snapshot は L4 証拠を使いません。
 - Draft の説明には「Real-device evidence (L4)」節が入り、証拠参照（URL は autolink、それ以外は code span として表示し、Markdown として解釈しない）と各項目のチェックリストが並びます。CI が確かめるのは参照があることだけで、証拠の内容は公開者が確認します。
 
 ## 9. 運用規則
@@ -252,7 +252,7 @@ gh release list --exclude-drafts --limit 50 --json tagName,publishedAt \
 
 # 1 つの snapshot から必要な archive だけ取得（tag は例）
 gh release download tools-snapshot-20261002-1a2b3c4 -p 'gyo-toolchain-linux-x64.tar.gz*' -D snapshot
-gh release download object_fps_pvp-snapshot-20261002-1a2b3c4 -p 'gyo-object_fps_pvp-gateway-*' -D snapshot
+gh release download object_fps_pvp-snapshot-20261002-1a2b3c4 -p 'gyo-object_fps_pvp-services-*' -D snapshot
 cd snapshot && shasum -a 256 -c gyo-toolchain-linux-x64.tar.gz.sha256
 ```
 
@@ -271,7 +271,7 @@ Tag 末尾の 7 文字は master commit の SHA です。説明欄の「CI verif
 
    `conclusion` は Snapshot jobs を含む run 全体の結果なので、規則 4 の条件（`CI gate` の成功）より厳しくなります。Snapshot の公開だけが失敗した場合は、2 行目で `CI gate` job が `success` であることを確認します。Prepare Release は実行時点の `--ref master` の先頭 commit を固定するので、その後に master が動いて新しい commit の実行が終わっていない場合は、完了を待ってから進みます。
 
-2. Prepare Release を実行します。Input は `train`、`version`、`prerelease`（既定 `false`）、`l4_evidence`（tools では空のまま）です。
+2. Prepare Release を実行します。Input は `train`、`version`、`prerelease`（既定 `false`）、`l4_evidence`（項目を宣言していない train では空のまま。8 節）です。
 
    ```sh
    gh workflow run prepare-release.yml --ref master -f train=tools -f version=v2026.10.1
@@ -301,27 +301,28 @@ Tag 末尾の 7 文字は master commit の SHA です。説明欄の「CI verif
 
 RC として出す場合は `-f version=v2026.10.1-rc.1 -f prerelease=true` とします。
 
-### 10.6 ゲームのリリースを L4 証拠付きで準備する
+### 10.6 ゲームのリリースを準備する
 
 1. 10.5 節の手順 1 で master commit を確認します。
-2. 実機で宣言項目（`gui_visible_latency`、`physical_gpu_visual`）を実行します。具体的な方法は各項目の `description` とゲームの文書に従います。結果を 1 つの issue にまとめます。
+2. Prepare Release を実行します。現在 L4 項目を宣言しているゲームはないので（8 節）、`l4_evidence` は付けません。入力すると、最初の job が `l4_evidence is not used by train object_fps_pvp` で始まるエラー（前に `Release validation failed: ` が付きます）で失敗し、build は始まりません。
 
    ```sh
-   gh issue create --title "object_fps_pvp v5.0.0 L4 evidence" --body-file l4-evidence.md
+   gh workflow run prepare-release.yml --ref master -f train=object_fps_pvp -f version=v5.0.0
    ```
 
-3. Issue の URL を `l4_evidence` に入れて Prepare Release を実行します。
+   ゲームが `release_evidence` を宣言している場合は、先に実機で宣言項目を実行します。具体的な方法は各項目の `description` とゲームの文書に従います。結果を 1 つの issue にまとめ、その URL を `l4_evidence` に入れます。
 
    ```sh
+   gh issue create --title "<game> v5.0.0 L4 evidence" --body-file l4-evidence.md
    gh workflow run prepare-release.yml --ref master \
-     -f train=object_fps_pvp -f version=v5.0.0 \
+     -f train=<game> -f version=v5.0.0 \
      -f l4_evidence=https://github.com/yojinn-io/GYO-Engine/issues/<n>
    ```
 
-   `l4_evidence` を省くと、最初の job が `Train object_fps_pvp requires real-device (L4) release evidence for: gui_visible_latency, physical_gpu_visual` で始まるエラー（全体は `Release validation failed: ` が前に付き、issue・PR・discussion・artifact に記録して link を `l4_evidence` に入れるよう指示が続きます）で失敗し、build は始まりません。
+   この場合に `l4_evidence` を省くと、最初の job が `Train <game> requires real-device (L4) release evidence for: <項目名>` で始まるエラー（全体は `Release validation failed: ` が前に付き、issue・PR・discussion・artifact に記録して link を `l4_evidence` に入れるよう指示が続きます）で失敗し、build は始まりません。
 
-4. Toolchain baseline 2 行と `object_fps_pvp` の 2 行（Release profile）、Linux 行の gateway cross build が成功すると、tag `object_fps_pvp-v5.0.0` と Draft が作られます。添付は `gyo-object_fps_pvp-<platform>.tar.gz` 2 つ、`gyo-object_fps_pvp-gateway-linux-x64.tar.gz` と `...-windows-x64.tar.gz`、それぞれの `.sha256` の計 8 ファイルです。Toolchain の archive はゲームの Draft に入りません。
-5. Draft の「Real-device evidence (L4)」節で各項目を証拠と照合してから **Publish release** を押します（または `gh release edit object_fps_pvp-v5.0.0 --draft=false`）。
+3. Toolchain baseline 2 行と `object_fps_pvp` の 2 行（Release profile）、Linux 行の Go service cross build が成功すると、tag `object_fps_pvp-v5.0.0` と Draft が作られます。添付は `gyo-object_fps_pvp-<platform>.tar.gz` 2 つ、`gyo-object_fps_pvp-services-linux-x64.tar.gz` と `...-windows-x64.tar.gz`、それぞれの `.sha256` の計 8 ファイルです。Toolchain の archive はゲームの Draft に入りません。
+4. Draft を確認します（10.5 節の手順 3 と同じ）。「Real-device evidence (L4)」節があれば、各項目を証拠と照合します。その後 **Publish release** を押します（または `gh release edit object_fps_pvp-v5.0.0 --draft=false`）。
 
 ### 10.7 新しいゲームやツールをリリースに加える
 

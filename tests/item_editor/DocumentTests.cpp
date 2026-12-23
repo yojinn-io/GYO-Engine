@@ -63,7 +63,7 @@ TEST_CASE("the shipped items as a document read as their records and write back 
     CHECK(items[1].groundSize == Triple{0.2, 0.12, 0.15});
     CHECK(items[1].color == Triple{0.75, 0.6, 0.2});
     REQUIRE(items[4].container.has_value());
-    CHECK(items[4].container->size() == 6);
+    CHECK(items[4].container->size() == 18);
     CHECK(items[4].container->front() == ContainerSlot{"pack_1", "pack"});
     CHECK_FALSE(items[4].description.has_value());
     CHECK(Text(items) == text);

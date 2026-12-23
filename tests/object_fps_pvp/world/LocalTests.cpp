@@ -138,7 +138,7 @@ TEST_CASE("world: a Local World's player enters with its list; CarriedOf gives i
 
 TEST_CASE("world: a Local World's player enters with a tree; a refusal inside a container is numbered in pre-order; CarriedOf gives the tree back") {
     const std::vector<PW::CarriedItem> list = {
-        PW::CarriedItem{"pack_basic", "backpack", 0, 0, {PW::CarriedItem{"nail_ammo", "pack_3", 0, 25}, PW::CarriedItem{"nail_ammo", "pack_9", 0, 1}}},
+        PW::CarriedItem{"pack_basic", "backpack", 0, 0, {PW::CarriedItem{"nail_ammo", "pack_3", 0, 25}, PW::CarriedItem{"nail_ammo", "pack_19", 0, 1}}},
         PW::CarriedItem{"nailer_v2", "primary", 7, 0}};
     auto product = BuildLocal(0, 9, list);
     K::World& world = GameWorld(*product);
