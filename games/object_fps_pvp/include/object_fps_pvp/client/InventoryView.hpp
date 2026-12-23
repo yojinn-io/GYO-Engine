@@ -41,12 +41,13 @@ struct InventoryItemSnapshot final {
     friend bool operator==(const InventoryItemSnapshot&, const InventoryItemSnapshot&) = default;
 };
 // A slot: its holder and number (from 1, in the holder's slot list), its name, and the item in it (none: free, or nothing
-// of it is shown to the own player).
+// of it is shown to the own player). takes: the slot as the rules have it (none: a row of the stash, which takes any item).
 struct InventorySlotSnapshot final {
     GYO::Kernel::EntityId holder = 0;
     std::uint32_t slot = 0;
     std::string name;
     std::optional<InventoryItemSnapshot> item;
+    std::optional<sim::EquipmentSlot> takes = std::nullopt;
     friend bool operator==(const InventorySlotSnapshot&, const InventorySlotSnapshot&) = default;
 };
 // A holder's slots in their order: the own player's (item none) or a container's (the container as an item).
@@ -159,11 +160,12 @@ struct InventoryDrop final {
 
 // What letting go of a row dragged on another would do to what one wears: nothing (the slot is none of one's own that
 // wears the item, or it changes places with one's own); wears it; or cannot, one's own being worn and the item another
-// holder's (world::PlanMove changes no places there), which the page says before it asks.
+// holder's (world::PlanMove changes no places there), which the page says before it asks. One's own that a request is
+// about already counts as gone: the Match takes the requests in their order.
 enum class WearDrop : std::uint8_t { Nothing, Wears, Taken };
 [[nodiscard]] WearDrop WearDropOf(const world::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from, const std::optional<InventoryRow>& to);
 // Whether the row dragged is over another slot that its item does not go in (sim::GoesIn), which the page says before it
-// is let go; false for a holder whose slots the page does not know (the stash).
+// is let go; false over the stash.
 [[nodiscard]] bool OverWrongKind(const world::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from, const std::optional<InventoryRow>& to);
 
 // What a drag released on the stash page asks (inventory-i4-ui declaration 4.7). What is opened there is the stash: its

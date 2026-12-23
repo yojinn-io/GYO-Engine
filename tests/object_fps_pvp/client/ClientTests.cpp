@@ -2073,7 +2073,7 @@ TEST_CASE("client: a pack on the ground is prompted to search; while searching i
         match.Insert(filling.back(), PW::ItemIn{own, slot});
         match.Insert(filling.back(), PW::Stack{60});
     }
-    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない"; }), "[pvp-pack-not-nested] an empty one, and room only in the one worn: " << prompt());
+    CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == "持ちきれない"; }), "[pvp-worn-first-prompt] [pvp-pack-not-nested] an empty one, and room only in the one worn: " << prompt());
     putNails(7'400'003);
     CHECK_MESSAGE(FramesUntil(setup, [&] { return prompt() == first; }), "[pvp-worn-first-prompt] nails in it again: " << prompt());
     for (const K::EntityId id : filling) REQUIRE(match.Despawn(id));
@@ -5925,15 +5925,18 @@ TEST_CASE("client: inventory: a corpse searched shows its character's slots and 
     setup.Frames(3);
     DragFromTo(setup, theirs(), mine());
     CHECK_MESSAGE((FramesUntil(setup, [&] { return wornBy(second, own); }) && whole(second, 7)), "[pvp-wear-cell] then the corpse's put on");
-    // Onto the corpse's back, free now; and from there off the page to the ground, as anything of a corpse.
+    // Another the corpse wears off the page: to the ground, as anything of a corpse; one's own stays.
+    const K::EntityId third = 7'300'030;
+    putOn(third, 9);
+    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("[バックパック|バックパック]") != std::string::npos; }, 400));
+    setup.Frames(3);
+    DragFromTo(setup, theirs(), OffPage(setup));
+    CHECK_MESSAGE((FramesUntil(setup, [&] { return match.Get<PW::OnGround>(third) != nullptr; }) && whole(third, 9) && wornBy(second, own)), "[pvp-corpse-pack-ground] whole");
+    // One's own onto the corpse's back, free now.
     REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_pocket").ends_with("[バックパック|バックパック]"); }, 400));
     setup.Frames(3);
     DragFromTo(setup, mine(), theirs());
     CHECK_MESSAGE((FramesUntil(setup, [&] { return wornBy(second, corpse); }) && whole(second, 7)), "[pvp-wear-cell] back onto the corpse");
-    REQUIRE(FramesUntil(setup, [&] { return RowsOf(setup, "inv_opened").find("[バックパック|バックパック]") != std::string::npos; }, 400));
-    setup.Frames(3);
-    DragFromTo(setup, theirs(), OffPage(setup));
-    CHECK_MESSAGE((FramesUntil(setup, [&] { return match.Get<PW::OnGround>(second) != nullptr; }) && whole(second, 7)), "[pvp-corpse-pack-ground] whole");
 }
 
 TEST_CASE("client: inventory: the own player's death closes it; dead, Tab does not open it") {

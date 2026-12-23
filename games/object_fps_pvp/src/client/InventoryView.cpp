@@ -321,31 +321,23 @@ InventoryDrop DropOf(const InventoryRow& from, const std::optional<InventoryRow>
 }
 
 WearDrop WearDropOf(const PW::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from, const std::optional<InventoryRow>& to) {
-    if (!inventory.own || !from.item || !to || to->holder != inventory.own->holder || to->slot == 0 || to->slot > rules.slots.size()) return WearDrop::Nothing;
+    if (!inventory.own || !from.item || !to || to->holder != inventory.own->holder) return WearDrop::Nothing;
     if (from.holder == to->holder && from.slot == to->slot) return WearDrop::Nothing;
     const std::optional<std::uint32_t> definition = PW::FindItem(rules, from.item->item);
-    const sim::EquipmentSlot& slot = rules.slots[to->slot - 1];
-    if (!slot.wear || !definition || !sim::GoesIn(rules.items[*definition], slot)) return WearDrop::Nothing;
-    const InventorySlotSnapshot* worn = FindSlot(inventory, to->holder, to->slot);
-    if (worn == nullptr || !worn->item) return WearDrop::Wears;
-    const bool theirs = std::ranges::any_of(inventory.searched, [&](const InventoryRegionSnapshot& region) { return region.holder == from.holder; });
+    const InventorySlotSnapshot* slot = FindSlot(inventory, to->holder, to->slot);
+    if (slot == nullptr || !slot->takes || !slot->takes->wear) return WearDrop::Nothing;
+    if (!definition || !sim::GoesIn(rules.items[*definition], *slot->takes)) return WearDrop::Nothing;
+    if (!slot->item || slot->item->waiting) return WearDrop::Wears;
+    // The stash is no holder of the World: what is worn changes places with an item of it.
+    const bool theirs = !inventory.stash && std::ranges::any_of(inventory.searched, [&](const InventoryRegionSnapshot& region) { return region.holder == from.holder; });
     return theirs ? WearDrop::Taken : WearDrop::Nothing;
 }
 
 bool OverWrongKind(const PW::GameRules& rules, const InventorySnapshot& inventory, const InventoryRow& from, const std::optional<InventoryRow>& to) {
     if (!from.item || !to || (from.holder == to->holder && from.slot == to->slot)) return false;
     const std::optional<std::uint32_t> definition = PW::FindItem(rules, from.item->item);
-    const std::vector<sim::EquipmentSlot>* slots = nullptr;
-    const bool character = (inventory.own && inventory.own->holder == to->holder) ||
-                           (inventory.corpse && !inventory.searched.empty() && inventory.searched.front().holder == to->holder);
-    if (character) slots = &rules.slots;
-    for (const std::vector<InventoryRegionSnapshot>* regions : {&inventory.worn, &inventory.searched}) {
-        for (const InventoryRegionSnapshot& region : *regions) {
-            const std::optional<std::uint32_t> container = region.holder == to->holder && region.item ? PW::FindItem(rules, region.item->item) : std::nullopt;
-            if (container) slots = &rules.items[*container].container;
-        }
-    }
-    return definition && slots != nullptr && to->slot != 0 && to->slot <= slots->size() && !sim::GoesIn(rules.items[*definition], (*slots)[to->slot - 1]);
+    const InventorySlotSnapshot* slot = FindSlot(inventory, to->holder, to->slot);
+    return definition && slot != nullptr && slot->takes && !sim::GoesIn(rules.items[*definition], *slot->takes);
 }
 
 StashDrop StashDropOf(const InventoryRow& from, const std::optional<InventoryRow>& to, const std::optional<InventoryList> list,

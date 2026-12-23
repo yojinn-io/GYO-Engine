@@ -177,7 +177,7 @@ MoveDecision PlanMove(const MoveReach& reach, const ItemOp& op) {
     // one's own down first.
     const auto worn = [](const ItemTree& tree, const K::EntityId holder, const std::uint32_t slot) {
         const std::span<const sim::EquipmentSlot> slots = tree.SlotsOf(holder);
-        return slot <= slots.size() && slots[slot - 1].wear;
+        return slot != 0 && slot <= slots.size() && slots[slot - 1].wear;
     };
     if (plan.from != plan.into && (worn(source, from.in, from.slot) || worn(into, op.holder, op.slot))) return refuse(ItemRefusal::SlotTaken);
     if (const std::optional<PlaceProblem> kept = CheckFits(source, back, from.in, from.slot)) {

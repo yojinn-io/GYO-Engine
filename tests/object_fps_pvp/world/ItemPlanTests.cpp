@@ -135,6 +135,7 @@ TEST_CASE("world: item plans: a pack leaves its place on the back only empty; on
     CHECK_MESSAGE(p.Refused(spare, nullptr, Move(21, 20, 1)) == PW::ItemRefusal::NoSuchSlot, "[pvp-pack-closed] in a pocket");
     CHECK_MESSAGE((spare.SlotsOf(20).empty() && spare.SlotsOf(10).size() == 18U), "[pvp-pack-closed]");
     CHECK_MESSAGE(spare.Places().size() == p.rules.slots.size() + 18U, "[pvp-pack-closed] none of its slots is a place");
+    CHECK_MESSAGE(wearing(false, 10, 2).SlotsOf(20).empty(), "[pvp-pack-closed] one in another already (a save of before)");
     CHECK_MESSAGE(bag.SlotsOf(Plans::kLying).size() == 18U, "[pvp-pack-closed] on the ground it holds items");
 }
 
@@ -152,6 +153,7 @@ TEST_CASE("world: item plans: the pack worn goes to the ground, and from back to
     const PW::ItemTree bare = corpse({});
     CHECK_MESSAGE(std::holds_alternative<PW::PlaceItem>(p.Plan(own, &bare, Move(10, Plans::kLying, kBackpack)).effect), "[pvp-pack-whole] the player's put on it");
     CHECK_MESSAGE(p.Refused(own, &full, Move(51, Plans::kWearer, kPocket1 + 1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] the corpse's into a pocket");
+    CHECK_MESSAGE(p.Refused(own, &full, Move(51, Plans::kLying, kPocket1 + 1)) == PW::ItemRefusal::NotEmpty, "[pvp-pack-not-empty] nor into one of its own");
     // Both worn: neither way, whatever is in them.
     const PW::ItemTree empty = corpse({theirs});
     const PW::ItemTree emptyOwn = wearer({{10, kBackpack, p.pack, std::nullopt, Plans::kWearer}, {20, kPocket1, p.pack, std::nullopt, Plans::kWearer}});

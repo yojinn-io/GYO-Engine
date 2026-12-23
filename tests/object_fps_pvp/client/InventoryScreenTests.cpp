@@ -72,7 +72,7 @@ present::InventoryLayout ShippedLayout() {
 PC::InventoryRegionSnapshot ShippedOwn() {
     PC::InventoryRegionSnapshot own{1, std::nullopt, {}};
     for (const auto& slot : object_fps_pvp::test::ShippedContent()->character->equipmentSlots) {
-        own.slots.push_back({1, static_cast<std::uint32_t>(own.slots.size() + 1), slot.name, std::nullopt});
+        own.slots.push_back({1, static_cast<std::uint32_t>(own.slots.size() + 1), slot.name, std::nullopt, slot});
     }
     return own;
 }
@@ -180,7 +180,7 @@ TEST_CASE("client: inventory: a corpse's slots stand in parts of their own: its 
         return PC::CellsOf(inventory, ShippedLines(), layout, PC::InventoryPageState{0, page, std::nullopt}).Of(PC::InventoryList::Opened);
     };
     const PC::InventoryCells::List first = opened(0);
-    REQUIRE((first.pages == 2U && first.rows.size() == 9U + 18U));
+    REQUIRE_MESSAGE((first.pages == 2U && first.rows.size() == 9U + 18U), "[pvp-corpse-parts]");
     std::uint32_t pocket = 0;
     for (std::size_t i = 0; i < first.rows.size(); ++i) {
         CAPTURE(i);
@@ -240,6 +240,7 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
     inventory.own = ShippedOwn();
     inventory.worn = {Filled(12, 18)};
     enum class On : std::uint8_t { Nothing, Ground, Corpse, Stash };
+    std::optional<std::array<double, 2>> wearAt;
     for (const On on : {On::Nothing, On::Ground, On::Corpse, On::Stash}) {
         CAPTURE(static_cast<int>(on));
         const bool opened = on != On::Nothing;
@@ -292,6 +293,12 @@ TEST_CASE("client: inventory: the shipped page: every slot of the character and 
         const std::size_t hidden = on == On::Nothing ? 0U : on == On::Stash ? 3U : 2U;
         CHECK_MESSAGE(all.size() == inventory.own->slots.size() - hidden + 18U + (!opened ? 0U : inventory.corpse ? 27U : 30U), "[pvp-wear-cell] " << all.size());
         CHECK_MESSAGE(cells.wear == (on == On::Ground || on == On::Corpse), "[pvp-wear-cell]");
+        if (cells.wear) {
+            const GYO::Engine::Ui::UiListItem& cell = cells.Of(PC::InventoryList::Pocket).list.items.back();
+            const std::array<double, 2> at{Number(cell, "x"), Number(cell, "y")};
+            CHECK_MESSAGE(wearAt.value_or(at) == at, "[pvp-pack-still] the worn pack's cell");
+            wearAt = at;
+        }
     }
 }
 
@@ -443,6 +450,7 @@ TEST_CASE("client: inventory: the shipped page: the pockets and the pack are one
         CAPTURE(stash);
         inventory.searched = searched;
         inventory.stash = stash;
+        inventory.corpse = searched.size() == 2U;
         const auto now = carried();
         if (!first) first = now;
         CHECK_MESSAGE(now == *first, "[pvp-pack-still] the same whatever is opened");
@@ -584,6 +592,11 @@ TEST_CASE("client: inventory: an item dragged onto one's own slot that wears it 
     CHECK_MESSAGE(drop(theirs, wear) == PC::WearDrop::Taken, "[pvp-worn-first] one worn: another holder's");
     CHECK_MESSAGE(drop(mine, wear) == PC::WearDrop::Nothing, "[pvp-worn-first] one's own spare changes places with it");
     CHECK_MESSAGE(drop(PC::InventoryRow{1, slot, pack}, wear) == PC::WearDrop::Nothing, "[pvp-worn-first] onto itself");
+    inventory.own->slots[slot - 1].item->waiting = true;
+    CHECK_MESSAGE(drop(theirs, wear) == PC::WearDrop::Wears, "[pvp-worn-first] one's own on its way to the ground");
+    inventory.own->slots[slot - 1].item->waiting = false;
+    inventory.stash = true;
+    CHECK_MESSAGE(drop(theirs, wear) == PC::WearDrop::Nothing, "[pvp-worn-first] the stash's changes places with it");
 }
 
 TEST_CASE("client: inventory: over a slot its item does not go in, a drag says so: a pack over any pack's, nails over a weapon's; over its own, the stash's, or none, not") {
@@ -596,23 +609,18 @@ TEST_CASE("client: inventory: over a slot its item does not go in, a drag says s
     PC::InventorySnapshot inventory;
     inventory.own = ShippedOwn();
     inventory.worn = {Filled(5, 18)};
-    inventory.worn[0].item = item(5, "pack_basic");
-    inventory.searched = {ShippedOwn(), Filled(7, 18)};
-    inventory.searched[0].holder = 6;
-    inventory.searched[1].item = item(7, "pack_basic");
-    inventory.corpse = true;
+    inventory.searched = {Filled(6, 34)};
+    for (PC::InventorySlotSnapshot& slot : inventory.worn[0].slots) slot.takes = rules.items[*PW::FindItem(rules, "pack_basic")].container.front();
     const PC::InventoryRow pack{1, 3, item(51, "pack_basic")};
     const PC::InventoryRow nails{1, 4, item(52, "nail_ammo")};
     const auto wrong = [&](const PC::InventoryRow& from, const GYO::Kernel::EntityId holder, const std::uint32_t slot) {
         return PC::OverWrongKind(rules, inventory, from, PC::InventoryRow{holder, slot, std::nullopt});
     };
-    CHECK_MESSAGE((wrong(pack, 5, 1) && wrong(pack, 7, 18)), "[pvp-not-here-said] a pack over a pack's");
-    CHECK_MESSAGE((wrong(nails, 1, 1) && wrong(nails, 6, 1)), "[pvp-not-here-said] nails over a weapon's, a corpse's too");
-    CHECK_MESSAGE((!wrong(pack, 1, 4) && !wrong(pack, 6, 3) && !wrong(nails, 5, 1) && !wrong(nails, 7, 1)), "[pvp-not-here-said] where they go");
+    CHECK_MESSAGE((wrong(pack, 5, 1) && wrong(nails, 1, 1)), "[pvp-not-here-said] a pack over a pack's, nails over a weapon's");
+    CHECK_MESSAGE((!wrong(pack, 1, 4) && !wrong(nails, 5, 1)), "[pvp-not-here-said] where they go");
     CHECK_MESSAGE(!wrong(PC::InventoryRow{5, 2, item(53, "pack_basic")}, 5, 2), "[pvp-not-here-said] over its own slot");
     CHECK_MESSAGE((!PC::OverWrongKind(rules, inventory, pack, std::nullopt) && !wrong(pack, 5, 0) && !wrong(pack, 5, 19)), "[pvp-not-here-said] over none");
-    inventory.corpse = false;
-    CHECK_MESSAGE(!wrong(nails, 6, 1), "[pvp-not-here-said] a holder whose slots are not known (the stash)");
+    CHECK_MESSAGE(!wrong(nails, 6, 1), "[pvp-not-here-said] the stash's");
 }
 
 TEST_CASE("client: stash page: a drag released asks what StashDropOf says: onto the stash put away, a stashed item onto a carried slot taken out, a carried one moved") {

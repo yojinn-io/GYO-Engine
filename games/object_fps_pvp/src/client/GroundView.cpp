@@ -81,8 +81,10 @@ std::vector<GroundItemSnapshot> GroundItemsOf(K::World& world) {
             shown.fits = !PW::PlanPickup(tree, id, *item, shown.count, height).refused;
             for (std::uint32_t slot = 1; !shown.fits && height > 1 && slot <= rules->slots.size(); ++slot) {
                 const PW::HeldEntry* worn = tree.In(own, slot);
-                if (worn == nullptr || !rules->slots[slot - 1].wear || !sim::GoesIn(definition, rules->slots[slot - 1])) continue;
-                shown.wornFirst = tree.DefinitionOf(worn->item)->name.text;
+                const sim::ItemDefinition* first = worn != nullptr ? tree.DefinitionOf(worn->item) : nullptr;
+                if (first == nullptr || !rules->slots[slot - 1].wear || !sim::GoesIn(definition, rules->slots[slot - 1])) continue;
+                shown.wornFirst = first->name.text;
+                break;
             }
         }
         ground.push_back(std::move(shown));
@@ -114,7 +116,7 @@ void ApplyGroundItems(K::World& world, const WorldSnapshot& snapshot, const std:
             mesh.color = R::Color8{byte(color.x), byte(color.y), byte(color.z), 255};
             world.Insert(item.id, std::move(mesh));
             world.Insert(item.id, now);
-        } else if (had->name != now.name || had->count != now.count || had->fits != now.fits || had->wornFirst != now.wornFirst || had->search != now.search) {
+        } else if (*had != now) {
             world.Insert(item.id, now);
         }
     }

@@ -18154,7 +18154,7 @@
    "find": "        plan.effect = DetachItem{op.item};\n",
    "replace": "        if (source.HeightOf(op.item) > 1) return refuse(ItemRefusal::NotEmpty);\n        plan.effect = DetachItem{op.item};\n",
    "target": "gyo_object_fps_pvp_world_tests",
-   "cases": "world: item plans: the pack worn is dropped*",
+   "cases": "world: item plans: the pack worn goes to the ground*",
    "expect": "pvp\\-pack\\-whole|\\[plan\\]"
   },
   {
@@ -18359,8 +18359,8 @@
     "pvp-pack-rules-declaration 8"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "if (!slot.wear || !definition",
-   "replace": "if (!definition",
+   "find": " || !slot->takes->wear) return WearDrop::Nothing;",
+   "replace": ") return WearDrop::Nothing;",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: an item dragged onto one's own slot*",
    "expect": "pvp\\-wear\\-said"
@@ -18372,8 +18372,8 @@
     "pvp-pack-rules-declaration 8"
    ],
    "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "!definition || !sim::GoesIn(rules.items[*definition], slot)) return WearDrop::Nothing;",
-   "replace": "!definition) return WearDrop::Nothing;",
+   "find": "if (!definition || !sim::GoesIn(rules.items[*definition], *slot->takes)) return",
+   "replace": "if (!definition) return",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: inventory: an item dragged onto one's own slot*",
    "expect": "pvp\\-wear\\-said"
@@ -18593,49 +18593,23 @@
     "pvp-pack-rules-declaration 8"
    ],
    "file": "games/object_fps_pvp/src/client/GroundView.cpp",
-   "find": " || had->wornFirst != now.wornFirst",
-   "replace": "",
+   "find": "} else if (*had != now) {",
+   "replace": "} else if (had->fits != now.fits) {",
    "target": "gyo_object_fps_pvp_client_tests",
    "cases": "client: a pack on the ground*",
    "expect": "pvp\\-worn\\-first\\-prompt"
   },
   {
    "id": "pvp-not-here-container",
-   "what": "over a pack's slot the drag does not say that a pack does not go in",
+   "what": "the page does not know what its slots take: the drag says nothing over them",
    "guards": [
     "pvp-pack-rules-declaration 9"
    ],
-   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "if (container) slots = &rules.items[*container].container;",
-   "replace": "static_cast<void>(container);",
+   "file": "games/object_fps_pvp/src/client/InventoryScreen.cpp",
+   "find": "slots[slot - 1].name, std::nullopt, slots[slot - 1]};",
+   "replace": "slots[slot - 1].name, std::nullopt};",
    "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: over a slot its item does not go in*",
-   "expect": "pvp\\-not\\-here\\-said"
-  },
-  {
-   "id": "pvp-not-here-corpse",
-   "what": "over a corpse's weapon slot the drag does not say that nails do not go in",
-   "guards": [
-    "pvp-pack-rules-declaration 9"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "(inventory.corpse && !inventory.searched.empty() && ",
-   "replace": "(false && ",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: over a slot its item does not go in*",
-   "expect": "pvp\\-not\\-here\\-said"
-  },
-  {
-   "id": "pvp-not-here-stash",
-   "what": "a stash's place is taken for a character's slot",
-   "guards": [
-    "pvp-pack-rules-declaration 9"
-   ],
-   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
-   "find": "(inventory.corpse && !inventory.searched.empty() && ",
-   "replace": "(!inventory.searched.empty() && ",
-   "target": "gyo_object_fps_pvp_client_tests",
-   "cases": "client: inventory: over a slot its item does not go in*",
+   "cases": "client: inventory: a corpse searched shows*",
    "expect": "pvp\\-not\\-here\\-said"
   },
   {
@@ -18676,6 +18650,58 @@
    "target": "gyo_object_fps_pvp_world_tests",
    "cases": "world: item plans: a pack picked up is worn when none is*",
    "expect": "pvp\\-pack\\-not\\-nested"
+  },
+  {
+   "id": "pvp-worn-first-waiting",
+   "what": "one's own on its way to the ground still keeps another's from being worn",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "if (!slot->item || slot->item->waiting)",
+   "replace": "if (!slot->item)",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: an item dragged onto one's own slot*",
+   "expect": "pvp\\-worn\\-first"
+  },
+  {
+   "id": "pvp-worn-first-stash",
+   "what": "the stash's pack over the one worn is told of as another holder's",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/client/InventoryView.cpp",
+   "find": "const bool theirs = !inventory.stash && ",
+   "replace": "const bool theirs = ",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: an item dragged onto one's own slot*",
+   "expect": "pvp\\-worn\\-first"
+  },
+  {
+   "id": "pvp-corpse-pack-kept",
+   "what": "what a corpse holds is not dropped to the ground",
+   "guards": [
+    "pvp-pack-rules-declaration 8"
+   ],
+   "file": "games/object_fps_pvp/src/world/ItemPlans.cpp",
+   "find": "        if (item == Access::Unrevealed) return refuse(ItemRefusal::NotRevealed);\n        plan.effect",
+   "replace": "        if (item != Access::Own) return refuse(ItemRefusal::NotRevealed);\n        plan.effect",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: inventory: a corpse searched shows*",
+   "expect": "pvp\\-corpse\\-pack\\-ground"
+  },
+  {
+   "id": "pvp-pack-nested-lost",
+   "what": "a pack an old save has in another is gone once the entry refused it",
+   "guards": [
+    "pvp-pack-rules-declaration 9"
+   ],
+   "file": "games/object_fps_pvp/src/client/Save.cpp",
+   "find": "            refused.push_back(item);\n",
+   "replace": "",
+   "target": "gyo_object_fps_pvp_client_tests",
+   "cases": "client: stash: a pack goes into a pocket*",
+   "expect": "pvp\\-pack\\-nested\\-old"
   }
  ]
 }

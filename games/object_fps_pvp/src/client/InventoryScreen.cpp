@@ -67,7 +67,7 @@ std::vector<InventoryRegionSnapshot> RegionsOf(const PW::ItemTree& tree, std::op
         InventoryRegionSnapshot made{id, std::move(item), {}};
         const std::span<const sim::EquipmentSlot> slots = tree.SlotsOf(id);
         for (std::uint32_t slot = 1; slot <= slots.size(); ++slot) {
-            InventorySlotSnapshot shown{id, slot, slots[slot - 1].name, std::nullopt};
+            InventorySlotSnapshot shown{id, slot, slots[slot - 1].name, std::nullopt, slots[slot - 1]};
             if (const PW::HeldEntry* entry = tree.In(id, slot); entry != nullptr && shows(*entry)) shown.item = itemOf(*entry);
             made.slots.push_back(std::move(shown));
         }
