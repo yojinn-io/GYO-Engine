@@ -6364,10 +6364,10 @@ TEST_CASE("client: settings: the developer mode and its checks are saved, a file
     setup.Press(I::KeyCode::Tab);
     setup.Press(I::KeyCode::Enter);  // 設定
     setup.Load();
-    CHECK(setup.Binding("developer_mode") == "開発者モード: オフ");
+    CHECK(setup.Binding("developer_mode") == "開発者モード: オフ（押すとオン）");
     TabTo(setup, "developer_mode");
     setup.Press(I::KeyCode::Enter);
-    CHECK_MESSAGE(setup.Binding("developer_mode") == "開発者モード: オン（1 の左のキー）", "[pvp-settings-developer-switch] " << setup.Binding("developer_mode"));
+    CHECK_MESSAGE(setup.Binding("developer_mode") == "開発者モード: オン（押すとオフ）", "[pvp-settings-developer-switch] " << setup.Binding("developer_mode"));
     CHECK_FALSE(setup.Client().Resource<PC::ClientSettings>()->developerMode);
     TabTo(setup, "apply");
     setup.Press(I::KeyCode::Enter);

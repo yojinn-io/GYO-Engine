@@ -106,7 +106,7 @@
     {
       "id": "developer_mode",
       "type": "string",
-      "preview": "開発者モード: オフ"
+      "preview": "開発者モード: オフ（押すとオン）"
     },
     {
       "id": "settings_status",

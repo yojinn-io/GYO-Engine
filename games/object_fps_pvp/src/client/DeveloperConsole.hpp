@@ -23,12 +23,12 @@
 //   Main/PostUpdate        ShowOutlines    after this frame's cameras (ClientWorld.cpp)
 
 #include "object_fps_pvp/client/Console.hpp"
-#include "object_fps_pvp/client/NamedKey.hpp"
 #include "object_fps_pvp/client/Overhead.hpp"
 #include "object_fps_pvp/client/WireShapes.hpp"
 
 #include "client/ClientExchange.hpp"
 
+#include "engine/input/Input.hpp"
 #include "engine/kernel/Kernel.hpp"
 #include "engine/orchestration/Orchestration.hpp"
 #include "engine/render/RenderCommands.hpp"
@@ -40,7 +40,7 @@
 namespace object_fps_pvp::client {
 
 // The key left of 1 (the user's decision, 2026-12-23), by its place: ~ on a US keyboard, whatever the layout prints on it.
-inline constexpr NamedKey kConsoleKey{GYO::Engine::Input::KeyCode::Backquote, "1 の左のキー"};
+inline constexpr GYO::Engine::Input::KeyCode kConsoleKey = GYO::Engine::Input::KeyCode::Backquote;
 
 // The things the interaction key can use, of the last picture (a Resource of the Frame World; empty while not shown).
 struct ShownInteractables final {

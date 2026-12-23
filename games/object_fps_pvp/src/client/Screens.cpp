@@ -1,7 +1,6 @@
 #include "object_fps_pvp/client/Screens.hpp"
 
 #include "client/ClientExchange.hpp"
-#include "client/DeveloperConsole.hpp"
 #include "client/ScreenBuilds.hpp"
 
 #include "engine/asset/AssetStore.hpp"
@@ -117,7 +116,7 @@ void ShowSettings(const ClientSettings& settings, Ui::UiBindings& bindings) {
     bindings.Set("vsync", std::string(settings.vsync ? "VSync: オン" : "VSync: オフ"));
     bindings.Set("performance_overlay", PerformanceOverlayLabel(settings.performanceOverlay));
     bindings.Set("mouse_sensitivity", settings.mouseSensitivity);
-    bindings.Set("developer_mode", settings.developerMode ? "開発者モード: オン（" + std::string(kConsoleKey.name) + "）" : std::string("開発者モード: オフ"));
+    bindings.Set("developer_mode", std::string(settings.developerMode ? "開発者モード: オン（押すとオフ）" : "開発者モード: オフ（押すとオン）"));
 }
 
 // MenuPage.Enter.Main / Exit.Main.
